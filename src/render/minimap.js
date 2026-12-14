@@ -58,6 +58,8 @@ export class Minimap {
   // 开局重开换绑新世界（地形预渲染重建）
   setWorld(world) {
     this.world = world;
+    this.frame = 0;
+    this.dragging = false;
     this.prerender();
   }
 
@@ -77,7 +79,7 @@ export class Minimap {
   update(renderer) {
     this.frame++;
     if (this.frame % 150 === 0) this.prerender(); // 每 5s 重绘地形：矿区枯竭后不再残留金色矿点
-    if (this.frame % 10 !== 0) return; // 节流：每 1/3s
+    if (this.frame !== 1 && this.frame % (this.world.rift ? 3 : 10) !== 0) return;
     const { ctx, world: w, scale: s } = this;
     ctx.drawImage(this.terrain, 0, 0);
 
@@ -124,6 +126,43 @@ export class Minimap {
         ctx.fillStyle = f === 1 ? 'rgba(0,0,0,0.45)' : 'rgba(0,0,0,0.9)';
         ctx.fillRect(tx * s, ty * s, s + 0.5, s + 0.5);
       }
+
+    if (w.rift) {
+      const r = w.rift;
+      ctx.save();
+      ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center';
+      for (const [i, p] of r.sites.entries()) {
+        const x = p.x * s, y = p.y * s;
+        const active = i === r.index, next = i === (r.index + 1) % r.sites.length;
+        ctx.beginPath(); ctx.arc(x, y, active ? 10 : 7, 0, Math.PI * 2);
+        ctx.strokeStyle = active ? '#ffad52' : next ? '#d1f7ff' : '#687a8d';
+        ctx.setLineDash(next ? [3, 2] : []);
+        ctx.lineWidth = active ? 2.4 : 1.1; ctx.stroke();
+        ctx.fillStyle = '#f4f8ff'; ctx.fillText('ABC'[i], x, y - 11);
+      }
+      ctx.setLineDash([]);
+      if (r.orb) {
+        const ox = r.orb.x * s, oy = r.orb.y * s;
+        ctx.save(); ctx.translate(ox, oy); ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = '#7df9ff'; ctx.strokeStyle = '#ffd56b'; ctx.lineWidth = 1.6;
+        ctx.fillRect(-3.4, -3.4, 6.8, 6.8); ctx.strokeRect(-3.4, -3.4, 6.8, 6.8);
+        ctx.restore();
+      }
+      for (const n of r.novas) {
+        if (n.side !== 'player' && w.fog[w.idx(Math.floor(n.x), Math.floor(n.y))] < 1) continue;
+        ctx.beginPath(); ctx.arc(n.x * s, n.y * s, 7, 0, Math.PI * 2);
+        ctx.strokeStyle = n.side === 'player' ? '#7df9ff' : '#ff5238';
+        ctx.lineWidth = 2; ctx.stroke();
+      }
+      for (const [side, { unit }] of Object.entries(r.pilots)) {
+        if (!unit || (side !== 'player' && w.fog[w.idx(Math.floor(unit.x), Math.floor(unit.y))] < 2)) continue;
+        ctx.save(); ctx.translate(unit.x * s, unit.y * s); ctx.rotate(unit.dir);
+        ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(-4, 4); ctx.lineTo(-2, 0); ctx.lineTo(-4, -4); ctx.closePath();
+        ctx.lineWidth = 1.3; ctx.strokeStyle = '#fff'; ctx.fillStyle = SIDE_COLORS[side]; ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
 
     // 受击警报 ping（红色扩散圈）
     for (const a of w.alerts) {

@@ -41,6 +41,7 @@ export const WEAPONS = {
   kirovW:    { name: '重型航空炸弹', dmg: 80,  dtype: 'shell',   range: 4.5, cooldown: 45,  projSpeed: 0.45, canAir: false, splash: 1.1 },
   apocW:     { name: '双联反坦克导弹', dmg: 52, dtype: 'missile', range: 6,   cooldown: 55,  projSpeed: 0.55, canAir: true,  splash: 0.35, burst: 2, burstCd: 8 },
   // —— 未来战争：科幻终极单位 ——
+  ray:       { name: '弧光', dmg: 38, dtype: 'energy', range: 5, cooldown: 22, projSpeed: 0, canAir: true, splash: 0 },
   plasmaW:   { name: '等离子重炮',   dmg: 110, dtype: 'energy',  range: 7.5, cooldown: 75,  projSpeed: 0.45, canAir: false, splash: 0.7 },
   droneW:    { name: '舰载自爆机群', dmg: 60,  dtype: 'missile', range: 9,   cooldown: 150, projSpeed: 0.32, canAir: true,  splash: 0.8, burst: 3, burstCd: 9 },
 };
@@ -69,6 +70,7 @@ export const UNITS = {
   kirov:    { name: '基洛夫重型飞艇', cost: 2400, buildTime: 30, hp: 1400, armor: 'air',  speed: 0.9, sight: 7, weapon: 'kirovW', producer: 'factory', prereq: ['radar', 'npower'], fly: true, side: 'enemy' },
   apoc:     { name: '天启突击坦克',   cost: 2800, buildTime: 40, hp: 1150, armor: 'heavy', speed: 1.1, sight: 6.5, weapon: 'apocW', producer: 'factory', prereq: ['radar', 'npower'], side: 'enemy' },
   // —— 未来战争：科幻终极单位 ——
+  falcon:   { name: '白隼指挥机', cost: 0, hp: 880, armor: 'heavy', speed: 3.6, sight: 10, weapon: 'ray' },
   gunship:  { name: '浮空炮艇「晨曦」', cost: 3800, buildTime: 42, hp: 900, armor: 'air',  speed: 2.2, sight: 8, weapon: 'plasmaW', producer: 'factory', prereq: ['radar', 'npower'], fly: true, side: 'player' },
   carrier:  { name: '空天航母「陨星」', cost: 6500, buildTime: 60, hp: 3200, armor: 'air', speed: 0.55, sight: 10, weapon: 'droneW', producer: 'factory', prereq: ['radar', 'npower'], fly: true, side: 'enemy' },
 };
@@ -141,9 +143,28 @@ export const MAP_TYPES = {
   plains:   { name: '开放平原', desc: '一马平川 · 正面会战' },
 };
 
+export const RIFT = {
+  radius: 3.8, goal: 75 * TICK_RATE, rotation: 40 * TICK_RATE, respawn: 15 * TICK_RATE,
+  pilotSpacing: 2.2,
+  blink: { range: 6.5, radius: 2.6, damage: 85, recall: 4 * TICK_RATE, recovery: 0.5, cooldown: 10 * TICK_RATE },
+  field: { radius: 3.6, echoRadius: 1.5, duration: 3 * TICK_RATE, absorb: 0.55, damage: 40, cap: 160, cooldown: 14 * TICK_RATE },
+  nova: {
+    range: 8.0, radius: 3.4, delay: 24, damage: 180, stun: 36, heal: 90,
+    maxCharge: 100, dmgRate: 0.045, absorbRate: 0.14, holdRate: 0.05, killBonus: 18,
+  },
+  orb: {
+    firstAt: 22 * TICK_RATE, interval: 25 * TICK_RATE, offset: 4.1, pickupRadius: 1.45,
+    credits: 300, charge: 30, heal: 150, healRadius: 3.5,
+  },
+  killCdRefund: 2 * TICK_RATE,
+  pilotBounty: 400,
+  streakWindow: 8 * TICK_RATE,
+};
+
 // 玩法模式（开局参数包：aiWaveMul=AI 波次节奏倍率 trickleMul=AI 补贴倍率；
 // 初始资金由「初始资源」选单统一控制）
 export const GAME_MODES = {
+  rift:    { name: '星核争夺', desc: '地面作战单位独占光圈得分，先到 75 分获胜。双方同在圈内时停止计分。', rift: true },
   classic: { name: '经典歼灭', desc: '标准节奏', aiWaveMul: 1, trickleMul: 1, neutralMul: 1 },
   blitz:   { name: '闪电战', desc: '双倍节奏 · 快攻快守', aiWaveMul: 0.5, trickleMul: 2, neutralMul: 1 },
   standoff:{ name: '重装对决', desc: '开局泰坦 vs 天启', aiWaveMul: 1.2, trickleMul: 1, neutralMul: 1, eliteStart: true },

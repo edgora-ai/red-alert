@@ -1,17 +1,17 @@
 // 世界：地图、实体、tick 主逻辑（移动/生产/建造/采集/战斗/迷雾/胜负）
 
 import {
-  T, PASSABLE, MAP_W, MAP_H, UNITS, BUILDINGS, UPGRADES, ECON, VET, buildTicks, TICK_RATE,
+  T, PASSABLE, MAP_W, MAP_H, UNITS, BUILDINGS, UPGRADES, ECON, VET, buildTicks, TICK_RATE, RIFT, GAME_MODES,
 } from '../config.js';
 import { mulberry32, dist, clamp } from './util.js';
 import { findPath, nearestOpen } from './pathfind.js';
 import { updateHarvester, updatePower } from './economy.js';
 import { updateCombat, updateProjectiles, splashDamage } from './combat.js';
-
-let nextId = 1;
+import { initRift, updateRift, castRiftSkill, rallyRift, onRiftKill } from './rift.js';
 
 export class World {
   constructor(seed = 12345) {
+    this.nextId = 1; // 索敌初始相位依赖 ID，同种子重开不能受上一局影响。
     this.w = MAP_W; this.h = MAP_H;
     this.tiles = new Uint8Array(MAP_W * MAP_H);
     this.ore = new Uint16Array(MAP_W * MAP_H);
@@ -87,11 +87,11 @@ export class World {
       if (alt) { x = alt.x + 0.5; y = alt.y + 0.5; }
     }
     const u = {
-      id: nextId++, side, kind: 'unit', type, x, y,
+      id: this.nextId++, side, kind: 'unit', type, x, y,
       hp: def.hp, maxHp: def.hp, dir: -Math.PI / 2,
       speed: def.speed, sight: def.sight, weapon: def.weapon,
       path: null, pathi: 0, order: { type: 'idle' },
-      cooldown: 0, scanCd: (nextId * 7) % 10, repathCd: 0,
+      cooldown: 0, scanCd: (this.nextId * 7) % 10, repathCd: 0,
       targetId: null, load: 0, flash: 0,
       level: 0, xp: 0, dmgMul: 1, // 老兵等级（0=新兵 Lv1）
     };
@@ -103,7 +103,7 @@ export class World {
   addBuilding(side, type, tx, ty) {
     const def = BUILDINGS[type];
     const b = {
-      id: nextId++, side, kind: 'building', type, tx, ty, w: def.w, h: def.h,
+      id: this.nextId++, side, kind: 'building', type, tx, ty, w: def.w, h: def.h,
       x: tx + def.w / 2, y: ty + def.h / 2,
       hp: def.hp, maxHp: def.hp, sight: def.sight, weapon: def.weapon,
       queue: [], progress: 0, rally: null, cooldown: 0, scanCd: 0, flash: 0,
@@ -178,6 +178,9 @@ export class World {
   killEntity(e, killer = null) {
     if (e.dead) return;
     e.dead = true;
+    if (this.rift?.pilots[e.side]?.unit === e) {
+      this.rift.pilots[e.side] = { respawnAt: this.tickCount + RIFT.respawn };
+    }
     if (e.kind === 'building') {
       for (let dy = 0; dy < e.h; dy++)
         for (let dx = 0; dx < e.w; dx++)
@@ -204,6 +207,7 @@ export class World {
       if (killer.side === 'player') this.events.push({ type: 'killConfirm' }); // 击杀确认音（音频层限频）
       const def = this.defOf(e);
       this.addXp(killer, Math.round((def.cost || 300) * 0.3 + (e.maxHp || 100) * 0.35));
+      if (this.rift) onRiftKill(this, e, killer);
     }
   }
 
@@ -222,6 +226,7 @@ export class World {
       case 'produce': return this.cmdProduce(side, cmd.item, cmd.n);
       case 'cancelProduce': return this.cmdCancel(side, cmd.item);
       case 'build': return this.cmdPlace(side, cmd.tx, cmd.ty);
+      case 'placeNearBase': return this.cmdPlaceNearBase(side);
       case 'cancelPlace': return this.cmdCancelPlace(side);
       case 'move': return this.cmdMove(side, cmd.ids, cmd.x, cmd.y, 'move', cmd.queued);
       case 'attackmove': return this.cmdMove(side, cmd.ids, cmd.x, cmd.y, 'attackmove', cmd.queued);
@@ -236,6 +241,8 @@ export class World {
       case 'sell': return this.cmdSell(side, cmd.id);
       case 'repairBuilding': return this.cmdRepairBuilding(side, cmd.id);
       case 'superstrike': return this.cmdSuper(side, cmd.x, cmd.y);
+      case 'contest': return rallyRift(this, side);
+      case 'blink': case 'field': case 'nova': return castRiftSkill(this, side, cmd);
     }
   }
 
@@ -275,7 +282,8 @@ export class World {
       chk.producer.queue.push(item);
       // P0-3 反馈：下单建筑时明确告知“生产中，就绪后点地图放置”，不再让玩家对着地图干点
       if (side === 'player' && made === 0 && BUILDINGS[item]) {
-        this.messages.push({ side, text: `${def.name}已加入建造队列，生产完成后点击地图放置`, ttl: 150 });
+        const hint = this.rift ? '就绪后按 L 部署，或回基地选址' : '生产完成后点击地图放置';
+        this.messages.push({ side, text: `${def.name}已加入建造队列，${hint}`, ttl: 150 });
       }
       made++;
     }
@@ -291,7 +299,7 @@ export class World {
     b.queue.splice(i, 1);
     if (i === 0) b.progress = 0;
     // 若该建筑已就绪等待放置，取消订单必须同时撤掉放置状态——否则退款后还能免费放置
-    if (this.sides[side].placing === item) this.sides[side].placing = null;
+    if (i === 0 && this.sides[side].placing === item) this.sides[side].placing = null;
     const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
     this.credits[side] += def.cost;
     this.events.push({ type: 'select' });
@@ -309,7 +317,11 @@ export class World {
         if (this.bgrid[this.idx(x, y)] !== -1) return false;
       }
     }
-    // 须邻近己方建筑
+    return this.inBuildRange(side, btype, tx, ty);
+  }
+
+  inBuildRange(side, btype, tx, ty) {
+    const def = BUILDINGS[btype];
     for (const b of this.buildingsOf(side)) {
       const gapX = Math.max(0, Math.max(tx - (b.tx + b.w), b.tx - (tx + def.w)));
       const gapY = Math.max(0, Math.max(ty - (b.ty + b.h), b.ty - (ty + def.h)));
@@ -325,6 +337,24 @@ export class World {
       if (u.x >= tx && u.x < tx + w && u.y >= ty && u.y < ty + h) out.push(u);
     }
     return out;
+  }
+
+  cmdPlaceNearBase(side) {
+    const item = this.sides[side].placing;
+    if (!item || this.winner) return false;
+    const buildings = this.buildingsOf(side);
+    const yard = buildings.find(b => b.type === 'yard') || buildings[0];
+    if (!yard) return false;
+    for (let r = 2; r <= 14; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const tx = yard.tx + dx, ty = yard.ty + dy;
+          if (this.canPlace(side, item, tx, ty)) return this.cmdPlace(side, tx, ty);
+        }
+      }
+    }
+    return false;
   }
 
   cmdPlace(side, tx, ty) {
@@ -358,7 +388,10 @@ export class World {
     }
     const b = this.addBuilding(side, item, tx, ty);
     // P2-8 生产建筑默认集结点：朝敌方一侧 3 格（新兵不再散在基地被塔防逐个吃掉）
-    if (BUILDINGS[item]?.produces) {
+    if (this.rift && (item === 'barracks' || item === 'factory')) {
+      // 手动设置集结点会替换整个对象，之后不再跟随星核。
+      b.rally = { ...this.rift.sites[this.rift.index], followRift: true };
+    } else if (def.produces) {
       const foe = this.buildingsOf(side === 'player' ? 'enemy' : 'player')[0];
       const dx = foe ? Math.sign(foe.x - b.x) : 1, dy = foe ? Math.sign(foe.y - b.y) : 0;
       b.rally = { x: b.x + dx * 3, y: b.y + dy * 3 };
@@ -385,7 +418,7 @@ export class World {
     return true;
   }
 
-  cmdMove(side, ids, x, y, mode, queued = false) {
+  cmdMove(side, ids, x, y, mode, queued = false, offs = groupOffsets(ids.length)) {
     // P2-11 塔防威胁提示：attackmove 落点 9 格内有"迷雾中"的敌方防御塔 → 预警（防无准备推进被瞬吃）
     if (side === 'player' && mode === 'attackmove' && this.tickCount - (this.turretTipTick ?? -9999) > 1200) {
       let hidden = 0;
@@ -401,7 +434,6 @@ export class World {
         this.events.push({ type: 'error' });
       }
     }
-    const offs = groupOffsets(ids.length);
     const heavy = this.idsHeavy(ids);
     ids.forEach((id, i) => {
       const u = this.entities.get(id);
@@ -626,7 +658,7 @@ export class World {
     for (const u of this.entities.values()) {
       if (u.kind !== 'unit' || u.dead || u.hp >= u.maxHp * 0.35) continue;
       const def = UNITS[u.type];
-      if (def.fly || def.inf || !u.weapon) continue;
+      if (def.fly || def.inf || !u.weapon || u.type === 'falcon') continue;
       if (u.order && (u.order.type === 'attack' || u.order.type === 'attackmove' || u.order.type === 'patrol')) continue;
       if (u.targetId != null) continue;
       if (u.oq?.length) continue; // 有排队指令的不劫持
@@ -669,7 +701,7 @@ export class World {
         if (heal <= 0) continue;
         u.hp += heal;
         this.credits[b.side] -= heal * ECON.repair.costPerHp;
-        if (this.tickCount % 8 === 0) this.fx.push({ type: 'repair', x: u.x, y: u.y, ttl: 6, max: 6 });
+        if (this.tickCount % 8 === 0) this.fx.push({ type: 'repair', side: u.side, x: u.x, y: u.y, ttl: 6, max: 6 });
       }
     }
   }
@@ -716,15 +748,15 @@ export class World {
               if (b.id === a.id || !!UNITS[b.type]?.fly !== aFly) continue; // 空地分层
               const dx = b.x - a.x, dy = b.y - a.y;
               const d2 = dx * dx + dy * dy;
-              if (d2 >= R2 || d2 < 1e-8) continue;
-              const d = Math.sqrt(d2);
-              const push = ((R - d) / d) * 0.06;
-              const px = dx * push, py = dy * push;
+              if (d2 >= R2) continue;
+              const d = Math.sqrt(d2), push = (R - d) * 0.06;
+              // 生产集结点可能完全重合；固定初始方向，不消耗对局随机数。
+              const px = d ? dx / d * push : push, py = d ? dy / d * push : 0;
               // 前向阻挡检查：分离不许把单位推进建筑/岩石（否则会卡在 footprint 里）
               const nax = a.x - px, nay = a.y - py;
               if (aFly || !this.isBlocked(Math.floor(nax), Math.floor(nay))) { a.x = nax; a.y = nay; }
               const nbx = b.x + px, nby = b.y + py;
-              if (!aFly || !this.isBlocked(Math.floor(nbx), Math.floor(nby))) { b.x = nbx; b.y = nby; }
+              if (aFly || !this.isBlocked(Math.floor(nbx), Math.floor(nby))) { b.x = nbx; b.y = nby; }
             }
           }
         }
@@ -830,8 +862,8 @@ export class World {
           if (this.unitAtTile(tx, ty)) continue; // 不和别的单位叠罗汉
           const u = this.addUnit(side, type, tx + 0.5, ty + 0.5);
           this.stats[side].built++;
-          if (building.rally && u.type !== 'harvester') {
-            u.order = { type: 'move', x: building.rally.x, y: building.rally.y };
+          if (building.rally && u.type !== 'harvester' && (!building.rally.followRift || u.weapon)) {
+            u.order = { type: 'move', ...building.rally };
             this.setPath(u, building.rally.x, building.rally.y);
           }
           return u;
@@ -882,7 +914,8 @@ export class World {
     } else if (BUILDINGS[item]) {
       this.sides[b.side].placing = item;
       if (b.side === 'player') {
-        this.messages.push({ side: b.side, text: `${def.name} 已就绪，点击地图放置`, ttl: 180 });
+        const hint = this.rift ? '按 L 部署或回基地选址' : '点击地图放置';
+        this.messages.push({ side: b.side, text: `${def.name} 已就绪，${hint}`, ttl: 180 });
         this.events.push({ type: 'ready', kind: 'building' });
       }
     } else {
@@ -932,6 +965,7 @@ export class World {
 
   // ---------- 战争迷雾 ----------
   updateFog() {
+    this.fogVersion = (this.fogVersion ?? 0) + 1;
     const fog = this.fog;
     for (let i = 0; i < fog.length; i++) if (fog[i] === 2) fog[i] = 1;
     for (const e of this.entities.values()) {
@@ -995,7 +1029,13 @@ export class World {
 
   // ---------- 胜负 ----------
   checkWinner() {
+    if (this.winner) return;
     for (const side of ['player', 'enemy']) {
+      if (this.rift?.score[side] >= RIFT.goal) {
+        this.winner = side;
+        this.events.push({ type: side === 'player' ? 'win' : 'lose' });
+        return;
+      }
       let alive = false;
       for (const e of this.entities.values()) {
         if (e.side === side && !e.dead) { alive = true; break; }
@@ -1062,7 +1102,7 @@ export class World {
           if (heal > 0) {
             e.hp += heal;
             this.credits[e.side] -= heal * ECON.repair.costPerHp;
-            if (this.tickCount % 8 === 0) this.fx.push({ type: 'repair', x: e.x + (Math.random() - 0.5) * e.w, y: e.y + (Math.random() - 0.5) * e.h, ttl: 6, max: 6 });
+            if (this.tickCount % 8 === 0) this.fx.push({ type: 'repair', side: e.side, x: e.x + (this.rng() - 0.5) * e.w, y: e.y + (this.rng() - 0.5) * e.h, ttl: 6, max: 6 });
           }
         }
       }
@@ -1136,6 +1176,7 @@ export class World {
     if (this.alerts.length && this.tickCount % 5 === 0) {
       this.alerts = this.alerts.filter(a => (a.ttl -= 5) > 0);
     }
+    if (this.rift) updateRift(this);
     if (this.tickCount % 6 === 0) this.updateFog();
     if (this.tickCount % 30 === 0) this.checkWinner();
   }
@@ -1156,8 +1197,9 @@ function groupOffsets(n) {
 
 // ---------- 遭遇战地图生成 ----------
 // mapType：standard 标准 / river 河流对峙 / maze 绿洲迷宫 / plains 开放平原（见 config.MAP_TYPES）
-export function createSkirmish(seed = 20260801, mapType = 'standard') {
+export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAME_MODES.classic) {
   const w = new World(seed);
+  w.mode = mode;
   w.mapType = mapType; // 渲染层按类型加建地形装饰（桥梁等）
   const rng = w.rng;
   const isRiver = mapType === 'river';
@@ -1181,6 +1223,17 @@ export function createSkirmish(seed = 20260801, mapType = 'standard') {
   clearRect(w, px - 3, py - 14, 21, 21);
   clearRect(w, ex - 16, ey - 6, 21, 21);
 
+  // 星核局近矿按地块中心旋转 180°，不能用 3×3 建造厂的左上角作镜像轴。
+  if (!isRiver || mode.rift) {
+    const pair = (dx, dy, radius) => {
+      const x = px + dx, y = py + dy;
+      orePatch(w, x, y, radius);
+      if (mode.rift) orePatch(w, w.w - 1 - x, w.h - 1 - y, radius);
+      else orePatch(w, ex - dx, ey - dy, radius);
+    };
+    pair(17, -9, 4);
+    if (isPlains) pair(24, -3, 3);
+  }
   if (isRiver) {
     // 河流对峙：中央横贯大河 + 双桥（桥列保持净空，blob 杂物后重清）
     for (let ty = 44; ty <= 51; ty++)
@@ -1194,17 +1247,19 @@ export function createSkirmish(seed = 20260801, mapType = 'standard') {
     clearRect(w, 16, 41, 3, 3); clearRect(w, 70, 41, 3, 3);
     w.addBuilding('neutral', 'outpost', 17, 42);
     w.addBuilding('neutral', 'outpost', 71, 42);
-    w.addUnit('enemy', 'tyrant', 20.5, 42.5);
-    w.addUnit('enemy', 'tyrant', 74.5, 53.5);
+    if (!mode.rift) {
+      w.addUnit('enemy', 'tyrant', 20.5, 42.5);
+      w.addUnit('enemy', 'tyrant', 74.5, 53.5);
+    }
   } else {
-    // 矿区：双方近矿随基地相对布置，中场两片沿中线微抖动（保持中心对称）
+    // 中场两片沿中线微抖动（保持中心对称）
     const mj = Math.floor(rng() * 5) - 2; // -2..2
-    orePatch(w, px + 17, py - 9, 4); orePatch(w, ex - 17, ey + 9, 4);
-    if (isPlains) { orePatch(w, px + 24, py - 3, 3); orePatch(w, ex - 24, ey + 3, 3); }
     orePatch(w, 36 + mj, 48, 3); orePatch(w, 60 - mj, 48, 3);
     // 中场护卫（让玩家前期有仗可打）
-    w.addUnit('enemy', 'tyrant', 60 - mj + 0.5, 44.5);
-    w.addUnit('enemy', 'tyrant', 36 + mj + 0.5, 51.5);
+    if (!mode.rift) {
+      w.addUnit('enemy', 'tyrant', 60 - mj + 0.5, 44.5);
+      w.addUnit('enemy', 'tyrant', 36 + mj + 0.5, 51.5);
+    }
     // 中立补给站：双方工程师争夺的经济要点（紧邻中场矿区，随矿位布置）
     clearRect(w, 36 + mj, 42, 3, 3);
     clearRect(w, 58 - mj, 41, 3, 3);
@@ -1215,6 +1270,7 @@ export function createSkirmish(seed = 20260801, mapType = 'standard') {
   // 初始基地
   base(w, 'player', px, py);
   base(w, 'enemy', ex, ey);
+  if (mode.rift) initRift(w);
 
   w.updateFog();
   return w;
@@ -1268,10 +1324,11 @@ function clearRect(w, tx, ty, ww, hh) {
 
 function base(w, side, tx, ty) {
   // yard 3x3；power 2x2；refinery 3x2；附带初始部队
+  const mirrored = w.mode.rift && side === 'enemy';
   const yard = w.addBuilding(side, 'yard', tx, ty);
-  w.addBuilding(side, 'power', tx + 4, ty);
-  w.addBuilding(side, 'refinery', tx, ty - 3);
-  w.addUnit(side, 'harvester', tx + 4.5, ty - 1.5);
+  w.addBuilding(side, 'power', tx + (mirrored ? -3 : 4), ty + (mirrored ? 1 : 0));
+  w.addBuilding(side, 'refinery', tx, ty + (mirrored ? 4 : -3));
+  w.addUnit(side, 'harvester', tx + (mirrored ? -1.5 : 4.5), ty + (mirrored ? 4.5 : -1.5));
   const tankType = side === 'player' ? 'cheetah' : 'tyrant';
   w.addUnit(side, tankType, tx + 6.5, ty + 1.5);
   w.addUnit(side, tankType, tx + 7.5, ty + 3.5);

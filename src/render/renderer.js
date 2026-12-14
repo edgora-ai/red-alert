@@ -6,6 +6,8 @@ import { T, UNITS, BUILDINGS, WEAPONS, ECON } from '../config.js';
 import { buildUnitModel, buildBuildingModel, makeTree, makeTree2, makeRock, makeOre, makeCrate, makeBarrel, makeSandbags, makeWreck, SIDE_COLORS } from './models.js';
 import { PostFX } from './postfx.js';
 import { Particles } from './particles.js';
+import { animateFalcon } from './falcon.js';
+import { RiftScene, syncRiftBar } from './riftScene.js';
 
 export { SIDE_COLORS };
 
@@ -36,6 +38,70 @@ function vnoise(x, y, k = 0) {
   return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
 }
 
+function contactTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const c = cv.getContext('2d'), g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, '#030810df'); g.addColorStop(.47, '#03112195'); g.addColorStop(1, '#00000000');
+  c.fillStyle = g; c.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(cv);
+}
+
+function soil(c, size, px, w) {
+  const image = c.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      const coarse = vnoise(x / 61, y / 61, 7), fine = vnoise(x / 11, y / 11, 3);
+      const earth = Math.min(1, Math.max(0, (coarse * .63 + fine * .26 + vnoise(x / 4, y / 4, 71) * .11 - .4) * 3.8));
+      const grain = (hash2(x, y) - .5) * 23 + (fine - .5) * 23 + (vnoise(x / 142, y / 142, 6) - .5) * 40;
+      image.data[i] = 65 + earth * 51 + grain;
+      image.data[i + 1] = 92 + earth * 12 + grain;
+      image.data[i + 2] = 79 + earth * 4 + grain;
+      image.data[i + 3] = 255;
+    }
+  }
+  c.putImageData(image, 0, 0);
+  if (!w.rift) return;
+  // 科幻能量导轨：连接三座星核平台，形成整体竞技场视觉脉络
+  const [s0, s1, s2] = w.rift.sites;
+  c.save();
+  for (const [a, b] of [[s0, s1], [s0, s2]]) {
+    c.strokeStyle = 'rgba(20, 38, 52, 0.72)';
+    c.lineWidth = px * 0.78;
+    c.beginPath(); c.moveTo(a.x * px, a.y * px); c.lineTo(b.x * px, b.y * px); c.stroke();
+    c.strokeStyle = 'rgba(72, 218, 255, 0.28)';
+    c.lineWidth = Math.max(2, px * 0.14);
+    c.beginPath(); c.moveTo(a.x * px, a.y * px); c.lineTo(b.x * px, b.y * px); c.stroke();
+  }
+  c.restore();
+  for (const p of w.rift.sites) {
+    c.save(); c.translate(p.x * px, p.y * px);
+    const shade = c.createRadialGradient(0, 0, 4 * px, 0, 0, 5.8 * px);
+    shade.addColorStop(0, '#081a24ea'); shade.addColorStop(.36, '#14212a96'); shade.addColorStop(1, '#222d3000');
+    c.fillStyle = shade; c.fillRect(-6 * px, -6 * px, 12 * px, 12 * px);
+    c.rotate(Math.PI / 4);
+    for (let i = 0; i < 4; i++) {
+      const road = c.createLinearGradient(0, 4 * px, 0, 14 * px);
+      road.addColorStop(0, '#61717b'); road.addColorStop(1, '#555f6200');
+      c.fillStyle = road; c.fillRect(-1.65 * px, 4 * px, 3.3 * px, 10 * px);
+      for (let j = 0; j < 9; j++) {
+        c.globalAlpha = 1 - j / 9;
+        const y = (4 + j) * px;
+        c.fillStyle = '#18243173'; c.fillRect(-px * 1.65, y, px * 3.3, 1);
+        c.fillStyle = '#c0ccce80'; c.fillRect(-1, y + 3, 2, px * .4);
+        for (const s of [-1, 1]) {
+          c.fillStyle = '#222b3270'; c.fillRect(px * 1.62 * s, y, s * 2, px);
+          c.fillStyle = '#eeac54'; c.fillRect(px * 1.48 * s, y + 1, s, px * .75);
+          c.fillStyle = '#16232e54'; c.fillRect(px * .83 * s, y, s * 3, px);
+        }
+      }
+      c.globalAlpha = 1; c.rotate(Math.PI / 2);
+    }
+    c.restore();
+  }
+}
+
 export class Renderer {
   constructor(canvas, world, camera, game) {
     this.cv = canvas;
@@ -44,6 +110,9 @@ export class Renderer {
     this.game = game;
     this.meshMap = new Map(); // id → {group, bar, ring, topY, kind, ...}
     this.boomLights = [];
+    this.meshedFx = new Set();
+    this.fpsN = 0;
+    this.contactTex = contactTexture();
     this.iconCache = new Map();
     this.lastFogTick = -1;
     this.lastT = performance.now();
@@ -176,6 +245,7 @@ export class Renderer {
     const cv = document.createElement('canvas');
     cv.width = cv.height = size;
     const c = cv.getContext('2d');
+    soil(c, size, px, w);
     const at = (tx, ty) => w.inBounds(tx, ty) ? w.tiles[w.idx(tx, ty)] : T.ROCK;
 
     for (let ty = 0; ty < w.h; ty++) {
@@ -208,17 +278,14 @@ export class Renderer {
           c.fillStyle = 'rgba(200,205,215,0.16)';
           c.fillRect(x, y, px, 2);
         } else if (t === T.ORE) {
-          c.fillStyle = TERRAIN.ore;
-          c.fillRect(x, y, px, px);
-          c.fillStyle = 'rgba(0,0,0,0.18)';
-          if (h1 > 0.5) c.fillRect(x, y, px, px);
-          // 金矿晶簇
-          for (let k = 0; k < 4; k++) {
-            const ox = hash2(tx, ty, 21 + k) * (px - 3), oy = hash2(tx, ty, 31 + k) * (px - 3);
-            c.fillStyle = k % 2 ? '#d4af37' : '#e8c458';
-            c.fillRect(x + ox, y + oy, 3, 3);
-            c.fillStyle = 'rgba(255,224,138,0.9)';
-            c.fillRect(x + ox + 1, y + oy + 1, 1, 1);
+          const cx = x + px * (.25 + h1 * .5), cy = y + px * (.25 + h2 * .5);
+          const vein = c.createRadialGradient(cx, cy, 0, cx, cy, px * 1.1);
+          vein.addColorStop(0, '#312320f2'); vein.addColorStop(.6, '#80553385'); vein.addColorStop(1, '#81491100');
+          c.fillStyle = vein; c.fillRect(cx - px * 1.1, cy - px * 1.1, px * 2.2, px * 2.2);
+          for (let k = 0; k < 14; k++) {
+            const a = hash2(tx, ty, 21 + k) * 6.28, d = hash2(tx, ty, 41 + k) * px * .64;
+            c.fillStyle = ['#443429', '#a67941', '#eab453', '#f6d787'][k % 4];
+            c.beginPath(); c.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, .4 + h0, 0, Math.PI * 2); c.fill();
           }
         } else if (t === T.TREE) {
           c.fillStyle = TERRAIN.grass[(tx + ty) & 1];
@@ -228,14 +295,10 @@ export class Renderer {
           c.arc(x + px / 2, y + px / 2, px * 0.44, 0, 7);
           c.fill();
         } else {
-          // 草地：连续 value noise 调和双色（无瓦片棋盘感）+ 草叶纹理 + 尘斑
-          const gn = Math.min(1, Math.max(0, vnoise(tx / 3.8, ty / 3.8, 9) + macro * 2));
-          c.fillStyle = `rgb(${Math.round(56 + gn * 12)},${Math.round(84 + gn * 12)},${Math.round(52 + gn * 10)})`;
-          c.fillRect(x, y, px, px);
           for (let k = 0; k < 5; k++) {
             const gx = x + hash2(tx, ty, 41 + k) * (px - 1);
             const gy = y + hash2(tx, ty, 51 + k) * (px - 1);
-            c.fillStyle = k % 2 ? 'rgba(96,130,72,0.45)' : 'rgba(48,72,40,0.4)';
+            c.fillStyle = k % 2 ? 'rgba(176,177,100,0.17)' : 'rgba(31,58,52,0.24)';
             c.fillRect(gx, gy, 1, 2);
           }
           if (h2 > 0.88) { // 干土斑
@@ -370,6 +433,7 @@ export class Renderer {
     this.fogCv = document.createElement('canvas');
     this.fogCv.width = this.fogCv.height = w.w; // 1px/瓦片，线性放大即可
     this.fogTex = new THREE.CanvasTexture(this.fogCv);
+    this.fogTex.colorSpace = THREE.SRGBColorSpace;
     const mat = new THREE.MeshBasicMaterial({ map: this.fogTex, transparent: true, depthWrite: false });
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(w.w, w.h), mat);
     plane.rotation.x = -Math.PI / 2;
@@ -385,7 +449,8 @@ export class Renderer {
     const img = c.createImageData(w.w, w.h);
     for (let i = 0; i < w.fog.length; i++) {
       const f = w.fog[i];
-      img.data[i * 4 + 3] = f === 2 ? 0 : f === 1 ? 118 : 246;
+      img.data[i * 4] = 9; img.data[i * 4 + 1] = 22; img.data[i * 4 + 2] = 36;
+      img.data[i * 4 + 3] = f === 2 ? 0 : f === 1 ? 118 : 228;
     }
     c.putImageData(img, 0, 0);
     this.fogTex.needsUpdate = true;
@@ -435,6 +500,7 @@ export class Renderer {
     for (let ty = 2; ty < w.h - 2; ty++)
       for (let tx = 2; tx < w.w - 2; tx++) {
         if (w.tiles[w.idx(tx, ty)] !== T.GRASS) continue;
+        if (w.rift?.sites.some(p => Math.hypot(p.x - tx, p.y - ty) < 5)) continue;
         if (tx < 26 && ty > 70) continue;   // 玩家出生区
         if (tx > 70 && ty < 26) continue;   // 敌方出生区
         const seed = hash2(tx, ty, 99);
@@ -446,6 +512,11 @@ export class Renderer {
     inst(makeBarrel(), props[1]);
     inst(makeSandbags(), props[2]);
     if (w.mapType === 'river') this.buildBridges(w);
+    this.arena = w.rift ? new RiftScene(w) : null;
+    if (this.arena) {
+      this.scene.add(this.arena.group);
+      this.terrainLayers.push(this.arena.group);
+    }
   }
 
   // ---------- 桥梁装饰（河流对峙图：桥面/栏杆/桥墩——让渡河口一目了然） ----------
@@ -456,21 +527,24 @@ export class Renderer {
     for (const [x0, x1] of [[18, 22], [72, 76]]) {
       const cx = (x0 + x1 + 1) / 2, wdt = x1 - x0 + 1;
       const deck = new THREE.Mesh(new THREE.BoxGeometry(wdt, 0.08, 14), deckMat);
-      deck.position.set(cx, 0.02, 47.5);
+      deck.position.set(cx, w.rift ? -.034 : .02, 48);
       deck.receiveShadow = true;
       this.scene.add(deck);
       this.terrainLayers.push(deck);
       for (const s of [-1, 1]) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(wdt, 0.14, 0.1), railMat);
-        rail.position.set(cx, 0.12, 47.5 + s * (wdt / 2 - 0.05));
-        this.scene.add(rail);
-        this.terrainLayers.push(rail);
-      }
-      for (const pz of [43.5, 47.5, 51.5]) {
-        const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.2, 8), pierMat);
-        pier.position.set(cx, 0.02, pz);
-        this.scene.add(pier);
-        this.terrainLayers.push(pier);
+        const segments = w.rift ? [[41, 44.5], [52.5, 55]] : [[41, 55]];
+        for (const [start, end] of segments) {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(.1, .14, end - start), railMat);
+          rail.position.set(cx + s * (wdt / 2 - .05), .12, (end + start) / 2);
+          this.scene.add(rail);
+          this.terrainLayers.push(rail);
+        }
+        for (const z of [43, 53.5]) {
+          const pier = new THREE.Mesh(new THREE.CylinderGeometry(.17, .22, .22, 8), pierMat);
+          pier.position.set(cx + s * (wdt / 2 - .05), .07, z);
+          this.scene.add(pier);
+          this.terrainLayers.push(pier);
+        }
       }
     }
   }
@@ -499,12 +573,21 @@ export class Renderer {
       let rec = this.meshMap.get(e.id);
       if (!rec) {
         const group = e.kind === 'unit' ? buildUnitModel(e.type, e.side) : buildBuildingModel(e.type, e.side);
-        const unitTop = { ghost: 1.6, reaper: 1.95, titan: 1.4, kirov: 2.8, apoc: 0.95, prism: 0.8, gunship: 1.2, carrier: 1.0 }[e.type] ?? 0.65;
+        if (e.kind === 'unit' && !FLY_Y[e.type]) {
+          const size = e.type === 'falcon' ? 3.5 : UNITS[e.type].inf ? .46 : 1.42;
+          const contact = new THREE.Mesh(new THREE.PlaneGeometry(size, size * .82),
+            new THREE.MeshBasicMaterial({ map: this.contactTex, transparent: true, depthWrite: false }));
+          contact.rotation.x = -Math.PI / 2;
+          contact.position.set(-.06, .032, 0);
+          contact.renderOrder = 2;
+          group.add(contact);
+        }
+        const unitTop = { falcon: 1.23, ghost: 1.6, reaper: 1.95, titan: 1.4, kirov: 2.8, apoc: 0.95, prism: 0.8, gunship: 1.2, carrier: 1.0 }[e.type] ?? 0.65;
         rec = {
           group, kind: e.kind,
           topY: e.kind === 'building' ? (TOP_Y[e.type] ?? 1) : unitTop,
           bar: null, chev: null, ring: null, lastHp: -1, lastLevel: -1,
-          r: e.kind === 'building' ? Math.max(e.w, e.h) * 0.62 : 0.5,
+          r: e.kind === 'building' ? Math.max(e.w, e.h) * 0.62 : e.type === 'falcon' ? 1.54 : 0.58,
           baseY: FLY_Y[e.type] || 0,
           born: now, dustT: 0, smokeT: 0,
         };
@@ -524,7 +607,10 @@ export class Renderer {
       if (e.side !== 'player') {
         const fv = w.fog[w.idx(Math.floor(e.x), Math.floor(e.y))];
         rec.group.visible = e.kind === 'building' ? fv >= 1 : fv >= 2;
-        if (!rec.group.visible) continue; // 看不见的敌人跳过全部动画/血条计算（顺带省 CPU）
+        if (!rec.group.visible) {
+          rec.health = rec.hitTime = rec.shownChip = undefined;
+          continue;
+        }
       }
 
       // 建筑落成动画（0.5s 从地面立起）
@@ -534,6 +620,17 @@ export class Renderer {
       const gy = FLY_Y[e.type] ? rec.baseY + Math.sin(this.animTime * 2.1 + e.id) * 0.09 : rec.baseY;
       rec.group.position.set(e.x, gy, e.y);
       if (e.kind === 'unit') rec.group.rotation.y = -e.dir;
+      if (ud.airframe) {
+        animateFalcon(rec.group, this.animTime, !!e.path, !!e.field);
+        if (dt && e.path && (rec.jetTimer = (rec.jetTimer || 0) - dt) <= 0) {
+          rec.jetTimer = .044;
+          for (const z of [-.47, .47]) {
+            const p = ud.airframe.body.localToWorld(new THREE.Vector3(-1.3, .15, z));
+            this.particles.spawn({ x: p.x, y: p.y, z: p.z, life: .28, size: .23, sizeEnd: .04,
+              col0: 0xffffff, col1: e.side === 'player' ? 0x21adff : 0xff431a, alpha: .9 });
+          }
+        }
+      }
       // 建筑战损形变：33% 血以下结构歪斜+下沉（每栋倾斜方向固定，维修后平滑复原）
       if (rec.kind === 'building') {
         if (e.hp < e.maxHp * 0.33) {
@@ -698,22 +795,26 @@ export class Renderer {
       }
       if (rec.unitSmokeT !== undefined) rec.unitSmokeT -= dt;
 
-      // 受击闪白
       if (e.flash > 0) {
-        this.flashEntity(rec, 0.5);
+        const hit = Math.min(1, e.flash / 4);
+        this.flashEntity(rec, hit * (ud.airframe ? .24 : .38), e.side);
       } else if (rec.flashed) {
         this.flashEntity(rec, 0);
       }
 
       // 血条
       const sel = this.game.selection.has(e.id);
-      if (e.hp < e.maxHp - 0.5 || sel) {
+      if (w.rift && e.kind === 'unit' && e.weapon) {
+        const zoom = Math.min(1.8, Math.max(1, this.cam.dist * 26 / this.vh));
+        syncRiftBar(rec, e, sel, this.animTime, zoom);
+      } else if (e.hp < e.maxHp - 0.5 || sel) {
         if (!rec.bar) {
           const cv = document.createElement('canvas');
           cv.width = 64; cv.height = 10;
           const tex = new THREE.CanvasTexture(cv);
           const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
-          sp.scale.set(0.95, 0.15, 1);
+          if (ud.airframe) sp.scale.set(2.25, .2, 1);
+          else sp.scale.set(.95, .12, 1);
           sp.renderOrder = 20;
           rec.bar = sp; rec.barCv = cv; rec.barTex = tex;
           rec.group.add(sp);
@@ -729,7 +830,7 @@ export class Renderer {
           c.fillStyle = SIDE_COLORS[e.side]; c.fillRect(0, 0, 3, 10);
           rec.barTex.needsUpdate = true;
         }
-        rec.bar.position.y = rec.topY + 0.3;
+        rec.bar.position.y = rec.topY + (ud.airframe ? .85 : .3);
         rec.bar.visible = true;
       } else if (rec.bar) rec.bar.visible = false;
 
@@ -764,7 +865,7 @@ export class Renderer {
           }
           rec.chevTex.needsUpdate = true;
         }
-        rec.chev.position.y = rec.topY + 0.52;
+        rec.chev.position.y = rec.topY + (ud.airframe ? 1.9 : w.rift ? .73 : .52);
         rec.chev.visible = true;
       } else if (rec.chev) rec.chev.visible = false;
 
@@ -772,8 +873,8 @@ export class Renderer {
       if (sel && e.side === 'player') {
         if (!rec.ring) {
           const ring = new THREE.Mesh(
-            new THREE.RingGeometry(0.85, 1, 32),
-            new THREE.MeshBasicMaterial({ color: 0x7ee787, side: THREE.DoubleSide, transparent: true, depthWrite: false }),
+            new THREE.RingGeometry(ud.airframe ? .965 : .89, 1, 64),
+            new THREE.MeshBasicMaterial({ color: 0x59e9ff, side: THREE.DoubleSide, transparent: true, depthWrite: false }),
           );
           ring.rotation.x = -Math.PI / 2;
           ring.renderOrder = 6;
@@ -791,26 +892,30 @@ export class Renderer {
     // 移除死亡实体（连带释放血条纹理/选中环资源，防长局泄漏）
     for (const [id, rec] of this.meshMap) {
       if (seen.has(id)) continue;
-      this.scene.remove(rec.group);
-      if (rec.ring) {
-        this.scene.remove(rec.ring);
-        rec.ring.geometry.dispose();
-        rec.ring.material.dispose();
-      }
-      if (rec.bar) {
-        rec.barTex?.dispose();
-        rec.bar.material.dispose();
-      }
-      if (rec.chev) {
-        rec.chevTex?.dispose();
-        rec.chev.material.dispose();
-      }
-      rec.group.traverse(m => { if (m.isMesh) { m.geometry.dispose(); m.material.dispose?.(); } });
+      this.disposeEntity(rec);
       this.meshMap.delete(id);
     }
   }
 
-  flashEntity(rec, intensity) {
+  disposeModel(model) {
+    model.traverse(m => {
+      if (!m.isMesh && !m.isSprite) return;
+      if (!m.isSprite) m.geometry.dispose();
+      if (m.material.map !== this.contactTex) m.material.map?.dispose();
+      m.material.dispose();
+    });
+  }
+
+  disposeEntity(rec) {
+    this.scene.remove(rec.group);
+    this.disposeModel(rec.group);
+    if (rec.ring) {
+      this.scene.remove(rec.ring);
+      this.disposeModel(rec.ring);
+    }
+  }
+
+  flashEntity(rec, intensity, side) {
     rec.flashed = intensity > 0;
     rec.group.traverse(m => {
       if (!m.isMesh || !m.material || !m.material.emissive) return;
@@ -819,7 +924,7 @@ export class Renderer {
         m.userData._emiI = m.material.emissiveIntensity ?? 1;
       }
       if (intensity > 0) {
-        m.material.emissive.setHex(0xffffff);
+        m.material.emissive.setHex(side === 'enemy' ? 0xff9877 : 0x8cdbff);
         m.material.emissiveIntensity = intensity;
       } else {
         m.material.emissive.setHex(m.userData._emi);
@@ -889,11 +994,125 @@ export class Renderer {
     const w = this.world;
     const frozen = this.game.paused; // 暂停 = 冻结帧：特效/粒子计时全部停住
     for (const f of w.fx) {
-      // sim 侧 fx 上限截断会把"已挂 mesh 未到 ttl"的特效挤出列表——注册起来，帧末统一回收防泄漏
-      if (f._mesh) (this.meshedFx ??= new Set()).add(f);
-      if (!frozen) f.ttl -= 1;
+      // ttl 以 60 Hz 计；慢帧下多轮命中特效不能累积在同一位置。
+      if (!frozen) f.ttl -= f.ttl === f.max ? Math.min(1, this.animDt * 60) : this.animDt * 60;
       const a = Math.max(0, Math.min(1, f.ttl / f.max));
-      if (f.type === 'boom') {
+      // 战争迷雾过滤：敌方折跃/残影两端都须可见；普通弹道/虹吸任一端可见即显示；修理/裂变按落点判断
+      if (f.side === 'enemy') {
+        const seen = (x, y) => w.fog[w.idx(Math.floor(x), Math.floor(y))] === 2;
+        if ((f.blink || f.type === 'ghost') && (!seen(f.x1, f.y1) || !seen(f.x2, f.y2))) { f.ttl = 0; continue; }
+        if ((f.type === 'beam' || f.type === 'tracer' || f.type === 'absorb') && !f.blink && !seen(f.x1, f.y1) && !seen(f.x2, f.y2)) { f.ttl = 0; continue; }
+        if ((f.type === 'repair' || f.type === 'novaHit') && !seen(f.x, f.y)) { f.ttl = 0; continue; }
+      }
+      if (f.type === 'absorb' && !f._done) {
+        f._done = true;
+        const col = f.side === 'player' ? 0x52f2ff : 0xff6242;
+        for (let i = 0; i < 4; i++) {
+          const k = i / 4;
+          const sx = f.x1 + (f.x2 - f.x1) * k * 0.35, sz = f.y1 + (f.y2 - f.y1) * k * 0.35;
+          const dx = f.x2 - sx, dz = f.y2 - sz;
+          this.particles.spawn({
+            x: sx, y: 0.45 + Math.random() * 0.25, z: sz,
+            vx: dx * 3.6, vy: 0.35, vz: dz * 3.6,
+            life: 0.26, size: 0.16, sizeEnd: 0.04, col0: 0xffffff, col1: col, alpha: 0.9,
+          });
+        }
+      } else if (f.type === 'novaHit') {
+        if (!f._done) {
+          f._done = true;
+          const col = f.side === 'player' ? 0x55f0ff : 0xff462b;
+          const accent = f.side === 'player' ? 0xffd56b : 0xff9a52;
+          this.particles.ring(f.x, f.y, .2, f.r, col, .55);
+          this.particles.ring(f.x, f.y, .55, f.r * 1.18, accent, .78);
+          this.particles.ring(f.x, f.y, .12, f.r * .72, 0xffffff, .35);
+          for (let i = 0; i < 44; i++) {
+            const ang = (i / 44) * Math.PI * 2 + Math.random() * 0.12;
+            const spd = f.r * (1.3 + Math.random() * 1.4);
+            this.particles.spawn({
+              x: f.x + Math.cos(ang) * 0.35, y: 0.35 + Math.random() * 0.4, z: f.y + Math.sin(ang) * 0.35,
+              vx: Math.cos(ang) * spd, vy: 1.8 + Math.random() * 3.6, vz: Math.sin(ang) * spd,
+              life: 0.55 + Math.random() * 0.3, size: 0.24, sizeEnd: 0.02,
+              col0: 0xffffff, col1: i % 3 === 0 ? accent : col, alpha: 0.95, grav: -5.2,
+            });
+          }
+          const light = this.boomLights.find(l => !l.visible);
+          if (light) {
+            light.position.set(f.x, 2.2, f.y);
+            light.intensity = 28;
+            light.distance = 22;
+            light.visible = true;
+            light.userData.ttl = 0.48;
+          }
+          this.addShake(0.68);
+        }
+        if (!f._mesh) {
+          const col = f.side === 'player' ? 0x62f2ff : 0xff5436;
+          const g = new THREE.Group();
+          const pillar = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.45, f.r * 0.52, 26, 20, 1, true),
+            new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+          );
+          pillar.position.y = 13;
+          pillar.renderOrder = 8;
+          const core = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.18, f.r * 0.22, 26, 12, 1, true),
+            new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+          );
+          core.position.y = 13;
+          core.renderOrder = 8;
+          g.add(pillar, core);
+          g.position.set(f.x, 0.08, f.y);
+          f._mesh = g;
+          this.scene.add(g);
+        }
+        const fade = a * a;
+        f._mesh.scale.set(0.4 + (1 - a) * 0.85, 1, 0.4 + (1 - a) * 0.85);
+        for (const child of f._mesh.children) child.material.opacity = fade * 0.9;
+      } else if (f.type === 'ghost') {
+        if (!f._mesh) {
+          const g = new THREE.Group();
+          const col = f.echo ? 0xffce64 : f.side === 'player' ? 0x45ebff : 0xff5838;
+          // 沿折跃路径布置 3 枚渐变三角翼全息残影
+          const shape = new THREE.BufferGeometry();
+          shape.setAttribute('position', new THREE.Float32BufferAttribute([
+            1.1, 0, 0,  -0.75, 0, -1.05,  -0.35, 0, 0,
+            1.1, 0, 0,  -0.35, 0, 0,      -0.75, 0, 1.05,
+            0.7, 0.14, 0, -0.55, 0.12, -0.55, -0.55, 0.12, 0.55,
+          ], 3));
+          for (let k = 0; k < 3; k++) {
+            const t = 0.12 + k * 0.32;
+            const m = new THREE.Mesh(
+              shape.clone(),
+              new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+            );
+            m.position.set(f.x1 + (f.x2 - f.x1) * t, 0.62, f.y1 + (f.y2 - f.y1) * t);
+            m.rotation.y = -(f.dir ?? 0);
+            m.scale.setScalar(0.75 + k * 0.12);
+            m.renderOrder = 8;
+            m.userData.phase = (k + 1) / 3;
+            g.add(m);
+          }
+          shape.dispose();
+          f._mesh = g;
+          this.scene.add(g);
+        }
+        for (const m of f._mesh.children) {
+          m.material.opacity = Math.max(0, a * 0.72 * m.userData.phase);
+        }
+      } else if (f.type === 'pulse' && !f._done) {
+        f._done = true;
+        if (f.side === 'player' || w.fog[w.idx(Math.floor(f.x), Math.floor(f.y))] === 2) {
+          const color = f.side === 'player' ? 0x29deff : 0xff5422;
+          this.particles.ring(f.x, f.y, .1, f.r, color, .38);
+          this.particles.ring(f.x, f.y, .3, f.r, color, .65);
+          this.addShake(.23);
+          for (let i = 0; i < 32; i++) {
+            const a = i * Math.PI / 16;
+            this.particles.spawn({ x: f.x, y: .24, z: f.y, vx: Math.cos(a) * f.r * 2, vy: Math.random() * 3, vz: Math.sin(a) * f.r * 2,
+              life: .48, size: .21, sizeEnd: .01, col0: 0xffffff, col1: color, alpha: .86, grav: -4 });
+          }
+        }
+      } else if (f.type === 'boom') {
         if (!f._done) {
           f._done = true;
           const alt = f.alt || 0;
@@ -1016,29 +1235,33 @@ export class Renderer {
           }
         }
       } else if (f.type === 'text') {
-        // 飘字（入账/占领提示）：Canvas 精灵上浮渐隐
+        // 飘字（入账/占领/连击提示）：高对比深蓝描边 + 发光填充，在亮金回斩上也清晰锐利
         if (!f._mesh) {
           const cv = document.createElement('canvas');
-          cv.width = 192; cv.height = 56;
+          cv.width = 288; cv.height = 64;
           const c = cv.getContext('2d');
-          c.font = '700 34px "PingFang SC", system-ui, sans-serif';
+          c.font = '800 32px "PingFang SC", system-ui, sans-serif';
           c.textAlign = 'center';
           c.textBaseline = 'middle';
+          c.lineJoin = 'round';
+          c.strokeStyle = 'rgba(6, 13, 22, 0.94)';
+          c.lineWidth = 7;
+          c.strokeText(f.text, 144, 32);
           c.shadowColor = 'rgba(0,0,0,0.85)';
-          c.shadowBlur = 7;
+          c.shadowBlur = 6;
           c.fillStyle = f.color;
-          c.fillText(f.text, 96, 28);
+          c.fillText(f.text, 144, 32);
           const tex = new THREE.CanvasTexture(cv);
           tex.colorSpace = THREE.SRGBColorSpace;
           const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
-          sp.scale.set(2.6, 0.76, 1);
-          sp.renderOrder = 21;
+          sp.scale.set(3.4, 0.76, 1);
+          sp.renderOrder = 22;
           f._mesh = sp;
           f._rise = 0;
           this.scene.add(sp);
         }
         f._rise += this.animDt * 0.55;
-        f._mesh.position.set(f.x, 1.0 + f._rise, f.y);
+        f._mesh.position.set(f.x, 1.05 + f._rise, f.y);
         f._mesh.material.opacity = Math.max(0, Math.min(1, f.ttl / (f.max * 0.45)));
       } else if (f.type === 'muzzle') {
         if (!f._done) {
@@ -1116,17 +1339,17 @@ export class Renderer {
             }
           } else {
             const core = new THREE.Mesh(
-              new THREE.CylinderGeometry(beam ? 0.045 : 0.02, beam ? 0.045 : 0.02, 1, 6, 1, true),
-              new THREE.MeshBasicMaterial({ color: f.color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
+              new THREE.CylinderGeometry(beam ? (f.twin ? 0.055 : 0.045) : 0.02, beam ? (f.twin ? 0.055 : 0.045) : 0.02, 1, 6, 1, true),
+              new THREE.MeshBasicMaterial({ color: f.twin ? 0xffffff : f.color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
             );
             core.userData.baseO = 1;
             g.add(core);
             if (beam) {
               const glow = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.13, 0.13, 1, 6, 1, true),
-                new THREE.MeshBasicMaterial({ color: f.color, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false }),
+                new THREE.CylinderGeometry(f.twin ? 0.17 : 0.13, f.twin ? 0.17 : 0.13, 1, 6, 1, true),
+                new THREE.MeshBasicMaterial({ color: f.color, transparent: true, opacity: f.twin ? 0.48 : 0.3, blending: THREE.AdditiveBlending, depthWrite: false }),
               );
-              glow.userData.baseO = 0.3;
+              glow.userData.baseO = f.twin ? 0.48 : 0.3;
               g.add(glow);
             }
           }
@@ -1137,8 +1360,8 @@ export class Renderer {
             map: this.hitGlowTex, color: col, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
           }));
           hitGlow.position.copy(p2);
-          hitGlow.scale.setScalar(beam ? 0.85 : 0.5);
-          hitGlow.userData.baseO = 0.95;
+          hitGlow.scale.setScalar(beam ? 0.62 : 0.4);
+          hitGlow.userData.baseO = 0.68;
           g.add(hitGlow);
           // 光束/电弧 renderOrder 高于战争迷雾：雾边缘交火的弹道不被遮蔽
           g.traverse(o => { o.renderOrder = 7; });
@@ -1157,12 +1380,12 @@ export class Renderer {
           this.disposeFxMesh(f);
           f._mesh = null;
         }
-        this.meshedFx?.delete(f);
+        this.meshedFx.delete(f);
         w.fx.splice(i, 1);
-      }
+      } else if (f._mesh) this.meshedFx.add(f);
     }
     // 被截断挤出的特效：不再在 fx 列表里但 mesh 还挂在场景上，就地回收
-    if (this.meshedFx) {
+    if (this.meshedFx.size) {
       const alive = new Set(w.fx);
       for (const f of this.meshedFx) {
         if (alive.has(f)) continue;
@@ -1186,19 +1409,21 @@ export class Renderer {
 
   // 换绑新世界（开局重开所选地图）：重建地形层、清空实体网格与弹道/拖尾状态
   setWorld(world) {
+    for (const f of this.meshedFx) this.disposeFxMesh(f);
+    this.meshedFx.clear();
+    this.particles.reset();
+    this.trauma = 0;
+    for (const l of this.boomLights) { l.visible = false; l.intensity = 0; }
+    for (const a of this.stunArcs ?? []) { a.line.visible = false; a.ttl = 0; }
     for (const layer of this.terrainLayers) {
       this.scene.remove(layer);
-      layer.traverse?.(m => { m.geometry?.dispose?.(); m.material?.dispose?.(); });
-      if (layer.material?.map) layer.material.map.dispose();
+      layer.traverse(m => {
+        if (m.isInstancedMesh) m.dispose();
+        m.geometry?.dispose(); m.material?.map?.dispose(); m.material?.dispose();
+      });
     }
     this.terrainLayers.length = 0;
-    for (const [, rec] of this.meshMap) {
-      this.scene.remove(rec.group);
-      if (rec.ring) { this.scene.remove(rec.ring); rec.ring.geometry.dispose(); rec.ring.material.dispose(); }
-      if (rec.bar) { rec.barTex?.dispose(); rec.bar.material.dispose(); }
-      if (rec.chev) { rec.chevTex?.dispose(); rec.chev.material.dispose(); }
-      rec.group.traverse(m => { if (m.isMesh) { m.geometry.dispose(); m.material.dispose?.(); } });
-    }
+    for (const rec of this.meshMap.values()) this.disposeEntity(rec);
     this.meshMap.clear();
     this._bzItem = null; this._bzTick = -999; // 建造蒙版重建（tickCount 回绕防陈旧蒙版）
     this.trailMap.clear();
@@ -1308,7 +1533,8 @@ export class Renderer {
   // ---------- 标记/幽灵/集结 ----------
   syncHelpers() {
     const { game, world: w } = this;
-    this.syncBuildZone(w.sides.player.placing);
+    const item = !game.blinkTarget && !game.novaTarget && !game.superTargeting && w.sides.player.placing;
+    this.syncBuildZone(item);
 
     // 点击标记（暂停时冻结倒计时，与整帧冻结一致）
     for (let i = game.markers.length - 1; i >= 0; i--) {
@@ -1393,8 +1619,7 @@ export class Renderer {
     this.syncRangeRings(game, w);
 
     // 放置幽灵（呼吸闪烁）
-    const item = w.sides.player.placing;
-    if (item && game.mouseTile) {
+    if (item && game.mouseTile && (!w.rift || w.inBuildRange('player', item, game.mouseTile.tx, game.mouseTile.ty))) {
       const def = BUILDINGS[item];
       const ok = w.canPlace('player', item, game.mouseTile.tx, game.mouseTile.ty);
       const color = ok ? 0x50ff78 : 0xff5050;
@@ -1563,9 +1788,9 @@ export class Renderer {
     }
   }
 
-  screenToTile(px, py) {
+  screenToTile(px, py, camera = this.cam3) {
     const ndc = new THREE.Vector2((px / this.vw) * 2 - 1, -(py / this.vh) * 2 + 1);
-    this.ray.setFromCamera(ndc, this.cam3);
+    this.ray.setFromCamera(ndc, camera);
     const o = this.ray.ray.origin, d = this.ray.ray.direction;
     if (Math.abs(d.y) < 1e-6) return { x: 0, y: 0 };
     const t = -o.y / d.y;
@@ -1602,7 +1827,7 @@ export class Renderer {
     this.iconR.render(this.iconScene, this.iconCam);
     const url = this.iconR.domElement.toDataURL();
     this.iconScene.remove(model);
-    model.traverse(m => { if (m.isMesh) { m.geometry.dispose(); m.material.dispose?.(); } });
+    this.disposeModel(model);
     this.iconCache.set(item, url);
     return url;
   }
@@ -1631,11 +1856,17 @@ export class Renderer {
         this.particles.setBudgetFactor(this.dynLevel === 1 ? 0.6 : 0.35);
       }
     }
-    if (this.world.tickCount !== this.lastFogTick && this.world.tickCount % 6 === 0) {
-      this.lastFogTick = this.world.tickCount;
+    if (this.world.fogVersion !== this.lastFogTick) {
+      this.lastFogTick = this.world.fogVersion;
       this.updateFogTexture();
     }
     this.updateCamera();
+    if (this.arena) {
+      const mouse = this.game.blinkPointer;
+      this.cam3.updateMatrixWorld();
+      const point = (this.game.blinkTarget || this.game.novaTarget) && mouse?.inside ? this.screenToTile(mouse.x, mouse.y) : null;
+      this.arena.update(this.world, this.game, this.meshMap, point);
+    }
     // 场景渲入离屏 HDR 目标，后处理链合成到屏幕（lowfx 时直接上屏）
     const rt = this.postfx.begin();
     this.renderer.setRenderTarget(rt);

@@ -1,7 +1,8 @@
 // 侧边建造栏、资源/电力 HUD、消息、选中信息、警报横幅、结算面板、音频设置
 
-import { UNITS, BUILDINGS, UPGRADES, WEAPONS, buildTicks, DIFFS, TICK_RATE } from '../config.js';
+import { UNITS, BUILDINGS, UPGRADES, WEAPONS, buildTicks, DIFFS, RIFT, TICK_RATE } from '../config.js';
 import { SIDE_COLORS } from './renderer.js';
+import { anchorBlocked } from '../sim/rift.js';
 
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
 function defOfItem(item) { return UNITS[item] || BUILDINGS[item] || UPGRADES[item]; }
@@ -23,11 +24,12 @@ export class UI {
     return 'data:image/svg+xml,' + encodeURIComponent(svg);
   }
 
-  constructor(game, world, sound, renderer) {
+  constructor(game, world, sound, renderer, input) {
     this.game = game;
     this.world = world;
     this.sound = sound;
     this.renderer = renderer;
+    this.input = input;
     this.tab = 'buildings';
     this.buttons = new Map();
     this.timer = 0;
@@ -94,7 +96,39 @@ export class UI {
     this.el.diffBadge.textContent = `AI · ${diff.name}`;
     this.el.diffBadge.classList.add('show');
 
-    this.rebuildGrid();
+    this.setTab('buildings');
+    this.el.overlay.classList.add('hidden');
+    this.el.msg.textContent = '';
+    this.el.settings.classList.add('hidden');
+    this.el.tooltip.classList.add('hidden');
+    const hud = document.getElementById('riftHUD');
+    hud.hidden = !world.rift;
+    document.getElementById('riftHelp').hidden = !world.rift;
+    const pause = document.getElementById('pauseBtn');
+    pause.onclick = () => input.onKey({ key: 'p' }, true);
+    this.el.pause = pause;
+    document.getElementById('homeBtn').onclick = () => input.onKey({ key: 'h' }, true);
+    this.actions = {};
+    for (const button of hud.querySelectorAll('button')) {
+      const action = button.dataset.action;
+      this.actions[action] = button;
+      button.onclick = () => input.riftAction(action);
+    }
+    for (const el of hud.querySelectorAll('[id]')) this.el[el.id] = el;
+    this.el.killFeed?.classList.add('hidden');
+    clearTimeout(this.streakTimer);
+    this.timer = 5;
+    this.update();
+  }
+
+  showStreak(label, sub = '', tier = 2) {
+    const el = this.el.killFeed;
+    if (!el) return;
+    this.el.killTitle.textContent = label;
+    this.el.killSub.textContent = sub;
+    el.className = `tier-${Math.min(5, Math.max(2, tier))}`;
+    clearTimeout(this.streakTimer);
+    this.streakTimer = setTimeout(() => el.classList.add('hidden'), 2600);
   }
 
   setTab(tab) {
@@ -184,9 +218,72 @@ export class UI {
     tip.style.top = y + 'px';
   }
 
+  updateRift() {
+    const w = this.world, r = w.rift, a = this.actions;
+    const set = (name, label) => {
+      if (this.el[name].textContent !== label) this.el[name].textContent = label;
+    };
+    const seconds = tick => Math.max(0, Math.ceil((tick - w.tickCount) / TICK_RATE));
+    const remaining = tick => `${seconds(tick)}s`;
+    for (const [side, id] of [['player', 'blueScore'], ['enemy', 'redScore']]) {
+      const score = r.score[side];
+      set(id, String(Math.floor(score / TICK_RATE)).padStart(2, '0'));
+      const team = this.el[id].parentElement;
+      team.style.setProperty('--level', `${score * 100 / RIFT.goal}%`);
+      team.title = `${side === 'player' ? '我方' : '敌方'}占领 ${(score / TICK_RATE).toFixed(1)} / ${RIFT.goal / TICK_RATE} 秒`;
+    }
+    const state = { player: '我方占领', enemy: '敌方占领', contested: '争夺中' }[r.control] || '待占领';
+    set('siteName', `${'ABC'[r.index]} 区 · ${state}`);
+    set('shiftTime', `${remaining(r.until)} 转移至 ${'ABC'[(r.index + 1) % r.sites.length]}  ·  ${RIFT.goal / TICK_RATE} 分制`);
+    this.el.shiftTime.classList.toggle('soon', seconds(r.until) <= 7);
+    const { unit: u, respawnAt } = r.pilots.player;
+    const blocked = !u || u.stun > 0 || this.game.paused || !!w.winner;
+    a.pilot.disabled = !u;
+    a.pilot.style.setProperty('--level', `${u ? u.hp / u.maxHp * 100 : 0}%`);
+    set('pilotHp', u ? `${Math.ceil(u.hp)} / ${Math.ceil(u.maxHp)}` : w.buildingsOf('player').some(b => b.type === 'yard') ? `重返 ${remaining(respawnAt)}` : '缺建造厂');
+    const item = w.sides.player.placing;
+    a.placeNearBase.hidden = !item || !!w.winner;
+    a.placeNearBase.disabled = this.game.paused;
+    if (item) set('readyBuilding', w.tickCount < this.input.placeFailedUntil ? '无空位 · 请选址' : BUILDINGS[item].name);
+
+    const aim = this.game.blinkTarget, anchor = u?.anchor, field = u?.field;
+    const echo = !!(anchor && field), obstructed = anchor && anchorBlocked(w, anchor);
+    const status = ready => !u ? '离线' : u.stun > 0 ? '瘫痪' : seconds(ready) ? remaining(ready) : '就绪';
+    const timer = tick => `${(Math.ceil((tick - w.tickCount) * 10 / TICK_RATE) / 10).toFixed(1)}s`;
+    const until = echo ? Math.min(anchor.until, field.until) : anchor?.until;
+    a.blink.disabled = blocked || obstructed || (!anchor && w.tickCount < u.blinkReady);
+    a.blink.classList.toggle('on', !!anchor || aim);
+    a.blink.classList.toggle('echo', echo && !obstructed);
+    set('blinkName', echo ? '回斩' : anchor ? '回溯' : aim ? '取消' : '折跃');
+    set('blinkState', obstructed ? '锚点受阻' : u?.stun > 0 ? '瘫痪' : anchor ? timer(until) : aim ? '选择落点' : status(u?.blinkReady));
+    a.field.disabled = blocked || w.tickCount < u.fieldReady;
+    a.field.classList.toggle('on', !!field);
+    const charge = field ? `${Math.round(field.charge * 100 / RIFT.field.cap)}%` : '0%';
+    a.field.style.setProperty('--charge', charge);
+    set('fieldState', field ? `${remaining(field.until)} · ${charge}` : status(u?.fieldReady));
+    if (a.nova) {
+      const nc = Math.floor(r.charge.player);
+      const novaReady = nc >= RIFT.nova.maxCharge;
+      const novaAim = this.game.novaTarget;
+      a.nova.disabled = blocked || !novaReady;
+      a.nova.classList.toggle('ready', novaReady && !blocked);
+      a.nova.classList.toggle('on', !!novaAim);
+      a.nova.style.setProperty('--charge', `${Math.min(100, nc)}%`);
+      set('novaName', novaAim ? '取消' : '裂变');
+      set('novaState', !u ? '离线' : u.stun > 0 ? '瘫痪' : novaAim ? '选择落点' : novaReady ? '就绪' : `${nc}%`);
+    }
+    const size = w.unitsOf('player').filter(e => e.weapon).length;
+    a.rally.disabled = !size || this.game.paused || !!w.winner;
+    set('rallyState', `全军 ×${size}`);
+  }
+
   update() {
-    if (++this.timer % 6 !== 0 && !this.world.winner) return; // 100ms 节流
     const w = this.world;
+    if (w.rift) this.updateRift();
+    const pilot = w.rift?.pilots.player.unit;
+    const selectedHp = pilot && this.game.selection.size === 1 && this.game.selection.has(pilot.id) ? pilot.hp : null;
+    if (++this.timer % 6 !== 0 && !w.winner && selectedHp === this.lastPilotHp) return;
+    this.lastPilotHp = selectedHp;
 
     // 顶部栏：资金 + 电力条 + 实时战况（击毁/损失）
     this.el.credits.textContent = `${Math.floor(w.credits.player)}`;
@@ -218,6 +315,8 @@ export class UI {
     }
 
     // 暂停/变速徽章
+    this.el.pause.textContent = this.game.paused ? '▶' : 'Ⅱ';
+    this.el.pause.setAttribute('aria-pressed', String(this.game.paused));
     const gs = this.el.gameState;
     if (this.game.paused) { gs.textContent = '⏸ 已暂停（P 继续）'; gs.className = 'badge warn show'; }
     else if (this.game.SPEEDS[this.game.speedIdx] !== 1) {
@@ -274,13 +373,16 @@ export class UI {
     if (w.winner && !this.overlayShown) {
       this.overlayShown = true;
       this.el.overlay.classList.remove('hidden');
-      this.el.overlayText.textContent = w.winner === 'player' ? '任 务 完 成' : '基 地 陷 落';
+      const scoreWin = w.rift?.score[w.winner] >= RIFT.goal;
+      this.el.overlayText.textContent = scoreWin ? (w.winner === 'player' ? '星核夺取' : '星核失守')
+        : (w.winner === 'player' ? '任 务 完 成' : '基 地 陷 落');
       this.el.overlayText.className = w.winner === 'player' ? 'win' : 'lose';
       const s = w.stats, c = w.credits;
       const mm = String(Math.floor(w.tickCount / TICK_RATE / 60)).padStart(2, '0');
       const ss = String(Math.floor(w.tickCount / TICK_RATE) % 60).padStart(2, '0');
       this.el.statsGrid.innerHTML = [
         '<span class="h"></span><span class="h pl">蓝军（你）</span><span class="h en">红军（AI）</span><span class="h"></span>',
+        w.rift ? `<span class="h">星核积分</span><span class="pl">${Math.floor(w.rift.score.player / TICK_RATE)}</span><span class="en">${Math.floor(w.rift.score.enemy / TICK_RATE)}</span><span></span>` : '',
         `<span class="h">对局时长</span><span class="pl">${mm}:${ss}</span><span class="h"></span><span class="h"></span>`,
         `<span class="h">击毁</span><span class="pl">${s.player.kills}</span><span class="en">${s.enemy.kills}</span><span class="h"></span>`,
         `<span class="h">击毁价值</span><span class="pl">$${s.player.killsValue ?? 0}</span><span class="en">$${s.enemy.killsValue ?? 0}</span><span class="h"></span>`,

@@ -1,6 +1,7 @@
 // AI 指挥官：难度分级、建造序列、爆兵、分波次进攻、基地防守反应、争夺中立建筑、超级武器
 
-import { UNITS, UPGRADES, DIFFS, ECON } from '../config.js';
+import { BUILDINGS, UNITS, UPGRADES, DIFFS, ECON } from '../config.js';
+import { contestRift } from './rift.js';
 
 const BUILD_ORDER = [
   'power', 'refinery', 'barracks', 'factory', 'repair', 'power',
@@ -12,6 +13,8 @@ export class Commander {
     this.world = world;
     this.side = side;
     this.diff = DIFFS[diff] || DIFFS.normal;
+    this.riftRush = side === 'enemy' && !!world.rift && this.diff === DIFFS.hard;
+    this.infantryCounter = 0;
     const mode = world.mode ?? {};
     this.waveMul = mode.aiWaveMul ?? 1;   // 玩法模式：波次节奏倍率
     this.trickleMul = mode.trickleMul ?? 1; // 玩法模式：运营补贴倍率
@@ -38,6 +41,7 @@ export class Commander {
     }
     this.macro();
     this.produceArmy();
+    if (w.rift) contestRift(w, this.side, this.diff.incomeMul, this.graceMul);
     this.launchWaves();
     this.escortRanged();
     this.defendBase();
@@ -82,7 +86,7 @@ export class Commander {
     if (!harvs.length) return;
     const hunters = w.unitsOf(s).filter(u => u.type === 'hunter' && (!u.order || u.order.type === 'idle'));
     if (hunters.length < 2) return;
-    const target = harvs[Math.floor(Math.random() * harvs.length)];
+    const target = harvs[Math.floor(w.rng() * harvs.length)];
     w.issueCommand(s, { type: 'attack', ids: hunters.slice(0, 2).map(u => u.id), targetId: target.id });
     this.harassCd = 120; // 两次决策计数 = 60s
   }
@@ -100,7 +104,7 @@ export class Commander {
         // 恰好站在落点正中心时方向向量退化为零——随机选个方向逃
         let dx = u.x - st.x, dy = u.y - st.y;
         let len = Math.hypot(dx, dy);
-        if (len < 0.1) { const a = Math.random() * Math.PI * 2; dx = Math.cos(a); dy = Math.sin(a); len = 1; }
+        if (len < 0.1) { const a = w.rng() * Math.PI * 2; dx = Math.cos(a); dy = Math.sin(a); len = 1; }
         w.issueCommand(s, { type: 'move', ids: [u.id], x: u.x + (dx / len) * 6, y: u.y + (dy / len) * 6 });
       }
       this.dodgeCd = 2; // 两次决策（1s）内不再重复疏散
@@ -114,7 +118,10 @@ export class Commander {
   macro() {
     const w = this.world, s = this.side;
     const placing = w.sides[s].placing;
-    if (placing) { this.tryPlace(placing); return; }
+    if (placing) {
+      if (!w.issueCommand(s, { type: 'placeNearBase' }) && this.bi > 0) this.bi--;
+      return;
+    }
     const yard = w.buildingsOf(s).find(b => b.type === 'yard');
     if (!yard || yard.queue.length) return;
     const biBefore = this.bi;
@@ -127,7 +134,13 @@ export class Commander {
     const owned = w.buildingsOf(s).map(b => b.type);
     // 序列外的动态需求：缺电优先补电厂
     if (w.power[s] && w.power[s].supply - w.power[s].demand < 30) return 'power';
-    while (this.bi < BUILD_ORDER.length) {
+    if (this.riftRush) {
+      const missing = ['refinery', 'barracks', 'factory', 'radar'].find(t => !owned.includes(t));
+      if (missing) return missing;
+      if (w.credits[s] < 2800) return null;
+      if (!owned.includes('npower')) return 'npower';
+    }
+    while (!this.riftRush && this.bi < BUILD_ORDER.length) {
       const t = BUILD_ORDER[this.bi++];
       // 防御塔最多各两座，多了跳过
       if ((t === 'laser' || t === 'sam' || t === 'railgun' || t === 'tesla') && owned.filter(x => x === t).length >= 2) continue;
@@ -149,26 +162,18 @@ export class Commander {
     return null;
   }
 
-  tryPlace(btype) {
+  // 短局不能等雷达和核电站全部落地才出兵。两条生产线独立轮换，只为成功的订单计数。
+  reinforceRift(factory, barracks) {
     const w = this.world, s = this.side;
-    const yard = w.buildingsOf(s).find(b => b.type === 'yard') || w.buildingsOf(s)[0];
-    if (!yard) return;
-    // 围绕建造厂螺旋搜索可放置点
-    for (let r = 2; r <= 14; r++) {
-      for (let dy = -r; dy <= r; dy++) {
-        for (let dx = -r; dx <= r; dx++) {
-          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-          const tx = yard.tx + dx, ty = yard.ty + dy;
-          if (w.canPlace(s, btype, tx, ty)) {
-            w.issueCommand(s, { type: 'build', tx, ty });
-            return true;
-          }
-        }
-      }
+    const order = item => w.issueCommand(s, { type: 'produce', item });
+    if (factory && !factory.queue.length) {
+      if (w.unitsOf(s).filter(u => u.type === 'harvester').length < 2) order('harvester');
+      else if (order(this.armyCounter % 3 === 1 ? 'hunter' : 'tyrant')) this.armyCounter++;
     }
-    // 轮48：放不下（如 3x3 核电站被挤满）→ 序列回退，下次重试（否则 bi 已消费，该项永久丢失）
-    if (this.bi > 0) this.bi--;
-    return false;
+    if (!barracks || barracks.queue.length) return;
+    const item = this.infantryCounter % 3 === 1 ? 'rifle' : 'rocket';
+    if (!factory && w.credits[s] < BUILDINGS.factory.cost + UNITS[item].cost) return;
+    if (order(item)) this.infantryCounter++;
   }
 
   // 部队生产：保持矿车数量；玩家出空军时补对空；其余按轮换爆兵
@@ -179,6 +184,7 @@ export class Commander {
     const buildings = w.buildingsOf(s);
     const factory = buildings.find(b => b.type === 'factory');
     const barracks = buildings.find(b => b.type === 'barracks');
+    if (this.riftRush) return this.reinforceRift(factory, barracks);
     // 轮48修正：不限 bi——序列走完时 radar 可能还没建成（placing 失败/没钱），之后 yard 空转；
     // 只要没雷达且钱<2500 就让路，直到雷达落地；雷达落地后没核电同样让路（npower $1200 攒不够则终极单位永不出场）
     const hasRadar = buildings.some(b => b.type === 'radar');
@@ -269,7 +275,7 @@ export class Commander {
     if (!targets.length) return;
     const t = targets.find(b => b.type === 'yard')
       || targets.slice().sort((a, b) => b.maxHp - a.maxHp)[0];
-    w.issueCommand(s, { type: 'superstrike', x: t.x + (Math.random() - 0.5) * 1.2, y: t.y + (Math.random() - 0.5) * 1.2 });
+    w.issueCommand(s, { type: 'superstrike', x: t.x + (w.rng() - 0.5) * 1.2, y: t.y + (w.rng() - 0.5) * 1.2 });
   }
 
   // 科技研发：钱有余裕就升级（困难全序研发，普通优先经济）
@@ -297,7 +303,7 @@ export class Commander {
   // 固守/警戒是守备姿态：绝不被波次调走（否则防守塔后的驻军被一波带空）
   launchWaves() {
     const w = this.world, s = this.side;
-    const army = w.unitsOf(s).filter(u => u.weapon && !u.path
+    const army = w.unitsOf(s).filter(u => u.weapon && u.type !== 'falcon' && !u.path
       && u.order?.type !== 'attackmove' && u.order?.type !== 'attack'
       && u.order?.type !== 'hold' && u.order?.type !== 'guard');
     // 轮47 泄洪：简单难度首波之后囤兵超 10 个才提前发 6 人小波次（首波缓冲期内绝不泄，

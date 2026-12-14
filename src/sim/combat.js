@@ -1,7 +1,8 @@
 // 武器、弹道与伤害结算（含开火来源追踪 → 老兵经验/战报统计）
 
-import { WEAPONS, DAMAGE_MULT, ECON } from '../config.js';
+import { WEAPONS, DAMAGE_MULT, ECON, RIFT } from '../config.js';
 import { dist } from './util.js';
+import { addNovaCharge } from './rift.js';
 
 // 单个武装实体（单位/防御塔）的索敌与开火
 export function updateCombat(world, e) {
@@ -20,7 +21,7 @@ export function updateCombat(world, e) {
     else if (--e.burst.cd <= 0) {
       e.burst.cd = w.burstCd;
       e.dir = Math.atan2(t.y - e.y, t.x - e.x);
-      fireOne(world, e, w, t, (Math.random() - 0.5) * 0.3);
+      fireOne(world, e, w, t, (world.rng() - 0.5) * 0.3);
       if (--e.burst.left <= 0) e.burst = null;
     }
     return;
@@ -181,17 +182,20 @@ function fireOne(world, e, w, target, off = 0) {
   }
   const ups = world.upgrades?.[e.side];
   const dmg = w.dmg * (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1); // 老兵 + 全军火力 + 武器专属火力
+  // 白隼「弧光」升级为高能双联束标记（渲染层绘双核心 + 星爆）
   if (w.projSpeed <= 0) {
     // 即时命中：激光/粒子光束/子弹
     const energy = w.dtype === 'energy';
     world.fx.push({
       type: energy ? 'beam' : 'tracer',
+      side: e.side,
       x1: e.x, y1: e.y, x2: target.x, y2: target.y,
-      alt1: e.kind === 'building' ? 1.0 : undefined, // 磁暴线圈从塔顶出弧
-      alt2: target.kind === 'building' ? 0.9 : undefined, // 命中建筑打在体表而非贴地
-      color: w.color ?? (energy ? (e.side === 'player' ? '#7df9ff' : '#ffb347') : '#ffe9a8'),
+      alt1: e.kind === 'building' ? 1.0 : e.type === 'falcon' ? 0.65 : undefined, // 磁暴线圈从塔顶/白隼从机腹出束
+      alt2: target.kind === 'building' ? 0.9 : target.type === 'falcon' ? 0.65 : undefined,
+      color: w.color ?? (energy ? (e.side === 'player' ? '#7df9ff' : '#ff6842') : '#ffe9a8'),
       ttl: energy ? 9 : 4, max: energy ? 9 : 4,
       jag: w.jag, // 磁暴锯齿电弧
+      twin: e.type === 'falcon',
     });
     if (w.stun && target.kind === 'unit') target.stun = w.stun; // 磁暴麻痹
     applyDamage(world, target, dmg, w.dtype, e);
@@ -284,7 +288,21 @@ export function applyDamage(world, target, raw, dtype, src = null) {
   // 复合装甲护单位、装甲工事护建筑（独立科技线）。
   // 承伤倍率按"乘法"生效（value=1/1.2 即 ×0.833=-17%）——写成除法会把减伤变成增伤
   const armorUp = target.kind === 'building' ? (ups?.barmor || 1) : (ups?.armor || 1);
-  target.hp -= raw * mult * armorUp;
+  let damage = raw * mult * armorUp;
+  const hero = world.rift?.pilots[target.side]?.unit;
+  if (hero?.field && target.kind === 'unit' && dist(target.x, target.y, hero.x, hero.y) <= RIFT.field.radius) {
+    const absorbed = damage * RIFT.field.absorb;
+    damage -= absorbed;
+    hero.field.charge = Math.min(RIFT.field.cap, hero.field.charge + absorbed);
+    addNovaCharge(world, target.side, absorbed * RIFT.nova.absorbRate);
+    if (absorbed >= 4) {
+      world.fx.push({ type: 'absorb', side: target.side, x1: target.x, y1: target.y, x2: hero.x, y2: hero.y, ttl: 10, max: 10 });
+    }
+  }
+  if (world.rift && src?.type === 'falcon' && damage > 0 && src.side !== target.side) {
+    addNovaCharge(world, src.side, damage * RIFT.nova.dmgRate);
+  }
+  target.hp -= damage;
   target.flash = 4; // 受击闪白（渲染用）
   if (world.unitDef(target)?.stealth) target.cloak = Math.max(target.cloak || 0, 45); // 受击显形 1.5s
   world.onDamaged(target, src);

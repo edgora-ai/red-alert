@@ -176,6 +176,62 @@ export class Sound {
     const S = (x, y) => this.spatial(x, y, cam);
     switch (e.type) {
       case 'shot': return this.bankShot(e.w, S(e.x, e.y));
+      case 'shift': this.fanfare([440, 659, 880, 659], .105, 'triangle'); break;
+      case 'blink': {
+        const out = S(e.x, e.y);
+        this.whoosh(.19, 3200, 240, .4, out);
+        this.tone({ freq: 220, slideTo: 1320, dur: .21, gain: .2, out });
+        break;
+      }
+      case 'field': {
+        const out = S(e.x, e.y);
+        for (const freq of [196, 294, 392]) this.tone({ freq, slideTo: freq * 1.5, dur: .74, type: 'triangle', gain: .13, out });
+        break;
+      }
+      case 'release': {
+        const out = S(e.x, e.y);
+        this.thump(124, .48, .65, out, 0);
+        this.whoosh(.38, 490, 3000, .55, out);
+        if (e.echo) {
+          this.tone({ freq: 1760, slideTo: 440, dur: .17, type: 'triangle', gain: .2, out });
+          this.tone({ freq: 880, slideTo: 660, dur: .46, gain: .1, delay: .09, out });
+        }
+        break;
+      }
+      case 'novaReady':
+        this.fanfare([523, 659, 784, 1046], .085, 'triangle');
+        break;
+      case 'novaCast': {
+        const out = S(e.x, e.y);
+        this.whoosh(.52, 220, 2600, .5, out);
+        this.tone({ freq: 180, slideTo: 920, dur: .58, type: 'sawtooth', gain: .14, out });
+        this.tone({ freq: 440, slideTo: 1320, dur: .55, type: 'triangle', gain: .15, out });
+        break;
+      }
+      case 'novaHit': {
+        const out = S(e.x, e.y);
+        this.thump(86, .72, .85, out, 0);
+        this.whoosh(.48, 3200, 180, .62, out);
+        this.tone({ freq: 1320, slideTo: 330, dur: .34, type: 'triangle', gain: .22, out });
+        this.tone({ freq: 660, slideTo: 440, dur: .56, gain: .14, delay: .08, out });
+        break;
+      }
+      case 'orbSpawn': {
+        const out = S(e.x, e.y);
+        this.tone({ freq: 880, slideTo: 1320, dur: .24, type: 'sine', gain: .14, out });
+        break;
+      }
+      case 'orbPickup': {
+        const out = S(e.x, e.y);
+        this.fanfare([587, 880, 1175], .065, 'sine');
+        this.whoosh(.18, 600, 2400, .25, out);
+        break;
+      }
+      case 'streak': {
+        const base = [440, 523, 587, 659, 784][Math.min(4, Math.max(0, (e.tier || 2) - 1))];
+        this.fanfare([base, base * 1.25, base * 1.5, base * 2], .075, 'triangle');
+        break;
+      }
       case 'boom': return this.bankBoom(e.big, S(e.x, e.y));
       case 'deposit': this.coin(S(e.x, e.y)); break;
       case 'place': this.place(S(e.x, e.y)); break;
@@ -200,6 +256,10 @@ export class Sound {
   // ---------- 武器音色库（每次开火随机音高/响度抖动，避免复制感） ----------
   bankShot(kind, out) {
     switch (kind) {
+      case 'ray':
+        this.tone({ freq: 1350, slideTo: 210, dur: .15, type: 'triangle', gain: .29, out });
+        this.tone({ freq: 2300, slideTo: 420, dur: .09, gain: .085, delay: .03, out });
+        break;
       case 'mg': // 突击步枪：脆裂瞬态 + 中频主体
         this.noise({ dur: 0.035, type: 'highpass', freq: 3000, gain: 0.4, out });
         this.noise({ dur: 0.05, type: 'bandpass', freq: 1500 + Math.random() * 500, gain: 0.5, out });

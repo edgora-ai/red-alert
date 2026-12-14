@@ -5,6 +5,6 @@
   "type": "module",
   "scripts": {
     "start": "python3 server.py",
-    "test": "node test/smoke.mjs"
+    "test": "node test/smoke.mjs && node --test test/rift.mjs"
   }
 }

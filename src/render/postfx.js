@@ -52,7 +52,7 @@ void main() {
 
   // 晕影：边缘压暗聚拢视线
   vec2 p = vUv - 0.5;
-  float vig = smoothstep(0.92, 0.32, length(p) * 1.3);
+  float vig = 1.0 - smoothstep(0.32, 0.92, length(p) * 1.3);
   c *= mix(0.72, 1.0, vig);
 
   // 冷暖分级：暗部偏青、亮部偏暖，军事片质感
@@ -60,14 +60,11 @@ void main() {
   c = mix(c, c * vec3(0.94, 1.0, 1.08), (1.0 - smoothstep(0.0, 0.55, lum)) * 0.30);
   c = mix(c, c * vec3(1.05, 1.0, 0.94), smoothstep(0.35, 0.9, lum) * 0.18);
 
-  c = aces(c * 1.06);
+  c = pow(aces(c * 0.91), vec3(1.0 / 2.2));
 
-  // 胶片颗粒
+  // 在线性空间加入等幅噪声会被伽马转换放大，尤其是战争迷雾的暗部。
   float g = fract(sin(dot(vUv * resolution + mod(time, 10.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-  c += g * 0.018;
-
-  c = pow(max(c, 0.0), vec3(1.0 / 2.2)); // 手动线性→sRGB
-  gl_FragColor = vec4(c, 1.0);
+  gl_FragColor = vec4(c + g * 0.009, 1.0);
 }`;
 
 export class PostFX {
@@ -88,7 +85,7 @@ export class PostFX {
     this.brightMat = mk(BRIGHT_FRAG, { tex: { value: null }, threshold: { value: 0.82 } });
     this.blurMat = mk(BLUR_FRAG, { tex: { value: null }, dir: { value: new THREE.Vector2() } });
     this.compMat = mk(COMPOSITE_FRAG, {
-      scene: { value: null }, bloom: { value: null }, bloomStrength: { value: 0.85 },
+      scene: { value: null }, bloom: { value: null }, bloomStrength: { value: 0.42 },
       time: { value: 0 }, resolution: { value: new THREE.Vector2(1, 1) },
     });
 
@@ -131,7 +128,6 @@ export class PostFX {
     if (!this.enabled) return;
     // 亮度提取
     this.brightMat.uniforms.tex.value = this.rtScene.texture;
-    this.brightMat.uniforms.threshold.value = 0.82;
     this.pass(this.brightMat, this.rtA);
     // 两次迭代的高斯模糊（横向→纵向），ping-pong（方向向量预分配，避免每帧 GC）
     for (let i = 0; i < 2; i++) {
@@ -147,7 +143,6 @@ export class PostFX {
     // 合成到屏幕
     this.compMat.uniforms.scene.value = this.rtScene.texture;
     this.compMat.uniforms.bloom.value = this.rtA.texture;
-    this.compMat.uniforms.bloomStrength.value = 0.85;
     this.compMat.uniforms.time.value = timeSec;
     this.pass(this.compMat, null);
   }

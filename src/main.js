@@ -8,6 +8,7 @@ import { Renderer } from './render/renderer.js';
 import { Minimap } from './render/minimap.js';
 import { Input } from './render/input.js';
 import { UI } from './render/ui.js';
+import { showDeployment } from './render/deployment.js';
 import { Sound } from './audio.js';
 
 const params = new URLSearchParams(location.search);
@@ -51,6 +52,12 @@ try {
   sound = new Sound();
 } catch (e) { showFatal(e.message); console.error(e); }
 
+function frameRift() {
+  const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
+  camera.dist = Math.max(15.5, Math.min(34, 15 / aspect));
+  camera.yaw = aspect < .9 ? -.52 : .39;
+}
+
 // 开局：按所选地图/玩法/难度/初始资源，构建全新世界并换绑全部子系统
 function startGame() {
   const diffSel = document.querySelector('.diff-btn[data-diff].active')?.dataset.diff || 'normal';
@@ -61,19 +68,29 @@ function startGame() {
   const graceMul = parseFloat(document.querySelector('.grace-btn.active')?.dataset.grace || '1');
   const seed = seedParam > 0 ? seedParam : (Date.now() % 900000) + 10000;
 
-  world = createSkirmish(seed, mapKey);
-  world.mode = mode;
+  closeDeployment?.();
+  closeDeployment = null;
+  world = createSkirmish(seed, mapKey, mode);
   world.graceMul = graceMul; // 开局保护：AI 首波延迟倍率（Commander 消费）
   world.credits.player = fund;
   world.credits.enemy = fund;
   game.world = world;
+  Object.assign(game, { paused: false, blinkTarget: false, novaTarget: false, superTargeting: false, mouseTile: null, selectBox: null,
+    alertTtl: 0, vignette: 0, userCam: false, userPlay: false, speedIdx: 1 });
   game.diff = diffSel;
   game.selection.clear();
   game.markers.length = 0;
   ai = new Commander(world, 'enemy', diffSel, { graceMul });
   if (mode.eliteStart) applyEliteStart(world);
   const yard = world.buildingsOf('player').find(b => b.type === 'yard') || world.buildingsOf('player')[0];
-  camera.x = yard.x + 4; camera.y = yard.y + 3; camera.dist = 24; camera.yaw = 0.45;
+  if (world.rift) {
+    const hero = world.rift.pilots.player.unit, site = world.rift.sites[0];
+    game.selection.add(hero.id);
+    camera.x = (hero.x + site.x) / 2; camera.y = (hero.y + site.y) / 2;
+    frameRift();
+  } else {
+    camera.x = yard.x + 4; camera.y = yard.y + 3; camera.dist = 21; camera.yaw = 0.45;
+  }
 
   try {
     if (renderer) renderer.setWorld(world); // 复用渲染器：重建地形层+清空实体网格
@@ -85,7 +102,7 @@ function startGame() {
     else minimap = new Minimap(document.getElementById('minimap'), world, camera, game);
     input?.destroy(); // 旧监听不拆会跨局泄漏（幽灵命令作用于旧世界）
     input = new Input(game, canvas, world, camera, sound, renderer);
-    ui = new UI(game, world, sound, renderer);
+    ui = new UI(game, world, sound, renderer, input);
     ui.bindSuper(() => input.startSuperTarget());
     minimap.bindCmd((x, y, queued) => {
       game.userPlay = true;
@@ -97,10 +114,7 @@ function startGame() {
   }
   if (input) input.world = world;
   if (ui) ui.world = world;
-  window.addEventListener('resize', () => renderer?.resize());
-
-  // 上局败北标记复位：否则新局配乐保持淡出无声
-  if (sound) sound.musicPaused = false;
+  if (sound?.musicPaused) { sound.musicPaused = false; sound.applyVolumes(); }
   window.__dbg = { world, game, camera, renderer, input, sound, ui, ai };
   if (ui) ui.el.diffBadge.textContent = `AI · ${ai.diff.name} · ${mode.name}`;
   startEl.classList.add('hidden');
@@ -109,8 +123,9 @@ function startGame() {
   startBtn.blur?.();
   game.started = true;
   game.paused = false;
-  // 开局引导（只播一次）：电厂→兵营→采矿三步走
-  world.messages.push({ side: 'player', text: '指挥官：建造发电厂，再建兵营与矿车，扩张采矿线！（B/N/C/K 切换建造页）', ttl: 420 });
+  world.messages.push({ side: 'player', text: world.rift
+    ? '按 U 集结进圈 · 独占每秒得 1 分，先到 75 分获胜'
+    : '指挥官：建造发电厂，再建兵营与矿车，扩张采矿线！（B/N/C/K 切换建造页）', ttl: 420 });
   // 开局编组：初始坦克编 1 队、步兵编 2 队（双击数字键跳视角）
   try {
     const tanks = world.unitsOf('player').filter(u => u.type === 'cheetah' || u.type === 'tyrant').map(u => u.id);
@@ -137,53 +152,68 @@ window.__restartGame = () => {
 // 开始界面：选难度 → 开战（同时解锁 WebAudio）
 const startEl = document.getElementById('start');
 const startBtn = document.getElementById('startBtn');
-// 轮46：难度按钮用 [data-diff] 精确定位——此前 :not() 选择器会误伤同类的地图/玩法按钮，
-// 点一下难度就把地图+玩法默默重置为默认（选单配置丢失类 bug）
-document.querySelectorAll('.diff-btn[data-diff]').forEach(btn => {
-  btn.onclick = () => {
-    document.querySelectorAll('.diff-btn[data-diff]').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-  };
+const manual = document.getElementById('helpPanel');
+const soundBtn = document.getElementById('soundBtn');
+function syncSoundButton() {
+  soundBtn.setAttribute('aria-pressed', String(!!sound?.settings.muted));
+  soundBtn.title = sound?.settings.muted ? '开启声音' : '静音';
+}
+syncSoundButton();
+soundBtn.onclick = () => {
+  sound.unlock();
+  sound.setSetting('muted', !sound.settings.muted);
+  syncSoundButton();
+};
+document.getElementById('manualBtn').onclick = () => manual.classList.remove('hidden');
+document.getElementById('closeHelp').onclick = () => manual.classList.add('hidden');
+document.getElementById('backBtn').onclick = () => location.assign(location.pathname);
+window.addEventListener('keydown', e => {
+  if (game.started) return;
+  if (e.key === 'Escape') manual.classList.add('hidden');
+  if (e.key === 'F1') { e.preventDefault(); manual.classList.toggle('hidden'); }
 });
-// 开局保护期选项（AI 首波延迟倍率）：组内互斥，不干扰难度/资源选择
-document.querySelectorAll('.grace-btn').forEach(btn => {
-  btn.onclick = () => {
-    document.querySelectorAll('.grace-btn').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-  };
-});
-// 初始资源选项（遭遇战开局）：双端同步生效
-document.querySelectorAll('.fund-btn').forEach(btn => {
-  btn.onclick = () => {
-    document.querySelectorAll('.fund-btn').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-  };
-});
-// 地图 / 玩法选择
-document.querySelectorAll('.map-btn').forEach(btn => {
-  btn.onclick = () => {
-    document.querySelectorAll('.map-btn').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-  };
-});
-document.querySelectorAll('.mode-btn').forEach(btn => {
-  btn.onclick = () => {
-    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-  };
-});
-startBtn.onclick = () => {
+function updateRules() {
+  const mode = GAME_MODES[document.querySelector('.mode-btn.active').dataset.mode];
+  startEl.classList.toggle('classic', !mode.rift);
+  document.getElementById('riftHelp').hidden = !mode.rift;
+  document.getElementById('modeDesc').textContent = mode.desc;
+  const money = document.querySelector('.fund-btn.active').textContent;
+  const pace = document.querySelector('.grace-btn.active').textContent;
+  document.getElementById('rulesValue').textContent = `${money}　/　首波${pace}`;
+}
+for (const selector of ['.diff-btn[data-diff]', '.grace-btn', '.fund-btn', '.map-btn', '.mode-btn']) {
+  const group = document.querySelectorAll(selector);
+  for (const btn of group) {
+    btn.setAttribute('aria-pressed', btn.classList.contains('active'));
+    btn.onclick = () => {
+      for (const b of group) {
+        b.classList.toggle('active', b === btn);
+        b.setAttribute('aria-pressed', b === btn);
+      }
+      updateRules();
+    };
+  }
+}
+if (isDemo || params.has('ff')) document.querySelector('[data-mode="classic"]').click();
+const diff = params.get('diff');
+if (['easy', 'normal', 'hard'].includes(diff)) document.querySelector(`[data-diff="${diff}"]`).click();
+updateRules();
+let closeDeployment;
+startBtn.onclick = e => {
   try {
-    sound?.unlock();
+    if (e.isTrusted) sound?.unlock();
     startGame();
   } catch (e) { showFatal(e.message); console.error(e); }
 };
-// 无交互环境（自动化）直接开战
-if (isHeadless) startBtn.click();
-
-try {
-  window.addEventListener('resize', () => renderer?.resize());
-} catch { /* 忽略 */ }
+if (isHeadless || isDemo) startBtn.click();
+else {
+  try { closeDeployment = showDeployment(); }
+  catch (e) { console.warn('机库预览不可用', e); }
+}
+window.addEventListener('resize', () => {
+  if (world?.rift && !game.userCam) frameRift();
+  renderer?.resize();
+});
 boot();
 
 function boot() {
@@ -193,9 +223,10 @@ function boot() {
   let lastFrame = last;
   let autoPaused = false;
 
+  let frameId;
   function frame(now) {
-    requestAnimationFrame(frame);
-    lastFrame = now;
+    frameId = requestAnimationFrame(frame);
+    lastFrame = performance.now();
     try {
       let dt = (now - last) / 1000;
       last = now;
@@ -217,7 +248,7 @@ function boot() {
       }
 
       renderer?.render();
-      if (renderer) minimap?.update(renderer); // 渲染器初始化失败时小地图视口框无依赖可算，跳过
+      minimap?.update(renderer);
       ui?.update();
 
       // 音频：消费事件（空间化）+ 每帧烈度/配乐驱动（开局前 world 尚未构建：整段跳过）
@@ -226,6 +257,9 @@ function boot() {
         sound.drain(world.events, camera);
         sound.update(dt);
         for (const e of world.events) {
+          if (e.type === 'streak') {
+            ui?.showStreak(e.label, e.sub, e.tier);
+          }
           if (e.type === 'underAttack') {
             game.alertTtl = 2.2;
             game.vignette = Math.min(1, game.vignette + 0.55);
@@ -268,8 +302,7 @@ function boot() {
     }
   }
 
-  renderer?.resize();
-  requestAnimationFrame(frame);
+  frameId = requestAnimationFrame(frame);
 
   // rAF 饥饿兜底：窗口被其他窗口完全遮挡（visibilityState 仍为 visible）时，
   // Chromium 停发 requestAnimationFrame，游戏会整体假死（点按钮扣钱但一切无响应）。
@@ -277,6 +310,8 @@ function boot() {
   setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     if (performance.now() - lastFrame < 400) return;
+    // 接力时替换尚未执行的请求，防止窗口恢复后出现多条并发渲染循环。
+    cancelAnimationFrame(frameId);
     frame(performance.now());
   }, 80);
 

@@ -6,6 +6,8 @@
 <title>未来战争 Future War</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%23ff5545'/></svg>">
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/deployment.css">
+<link rel="stylesheet" href="css/battle.css">
 <script>
 // 错误采集器：异常写入 #errlog 和标题（便于无头验证与调试）
 window.__errors = [];
@@ -25,49 +27,57 @@ window.addEventListener('error', () => {
 </script>
 </head>
 <body>
-  <!-- 开始界面（选难度 + 解锁音频） -->
   <div id="start">
-    <div class="start-card">
-      <div class="start-crest"></div>
-      <div class="start-title">未 来 战 争</div>
-      <div class="start-sub">FUTURE WAR · 即时战略遭遇战</div>
-      <div class="start-desc">采矿经济 · 基地建造 · 战争迷雾 · AI 指挥官</div>
-      <div class="diff-label">选择 AI 难度</div>
-      <div class="diff-row">
-        <button class="diff-btn" data-diff="easy">简单<small>敌方经济迟缓</small></button>
-        <button class="diff-btn active" data-diff="normal">普通<small>旗鼓相当</small></button>
-        <button class="diff-btn" data-diff="hard">困难<small>坦克海攻势</small></button>
-      </div>
-      <div class="diff-label">地图</div>
-      <div class="diff-row">
-        <button class="diff-btn map-btn active" data-map="standard">标准<small>对称矿区</small></button>
-        <button class="diff-btn map-btn" data-map="river">河流<small>桥梁要冲</small></button>
-        <button class="diff-btn map-btn" data-map="maze">迷宫<small>伏击走廊</small></button>
-        <button class="diff-btn map-btn" data-map="plains">平原<small>正面会战</small></button>
-      </div>
-      <div class="diff-label">玩法</div>
-      <div class="diff-row">
-        <button class="diff-btn mode-btn active" data-mode="classic">歼灭<small>标准规则</small></button>
-        <button class="diff-btn mode-btn" data-mode="blitz">闪电<small>双倍节奏</small></button>
-        <button class="diff-btn mode-btn" data-mode="standoff">重装<small>开局巨兽</small></button>
-        <button class="diff-btn mode-btn" data-mode="neutral">中立<small>争夺加赛</small></button>
-      </div>
-      <div class="diff-label">初始资源</div>
-      <div class="diff-row">
-        <button class="diff-btn fund-btn active" data-fund="5000">标准<small>$5000</small></button>
-        <button class="diff-btn fund-btn" data-fund="10000">富矿<small>$10000 · 快速开局</small></button>
-      </div>
-      <div class="diff-label">开局保护（AI 首波延迟）</div>
-      <div class="diff-row">
-        <button class="diff-btn grace-btn" data-grace="0">无<small>职业节奏</small></button>
-        <button class="diff-btn grace-btn active" data-grace="1">标准<small>难度默认</small></button>
-        <button class="diff-btn grace-btn" data-grace="1.6">从容<small>首波 +60%</small></button>
-      </div>
-      <button id="startBtn">开 始 行 动</button>
-      <div class="start-keys">左键框选 · 右键移动/攻击 · <b>A</b> 攻击移动 · <b>R</b> 巡逻 · <b>G</b> 固守/警戒 · <b>Shift</b> 排队指令</div>
-      <div class="start-keys">1-9 编队 · 空格警报 · <b>F</b> 空闲部队 · <b>D</b> 展开 · <b>B/N/C/K</b> 建造页 · P 暂停 · 中键拖屏 · <b>F1</b> 指挥官手册</div>
-      <div class="start-keys">地图 / 玩法 / 初始资源：开局前自由搭配（受损建筑选中按 R 挂机维修）</div>
+    <canvas id="skyline" aria-hidden="true"></canvas>
+    <canvas id="hangar" aria-hidden="true"></canvas>
+    <div class="lobby-tools">
+      <button id="manualBtn"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>指挥官手册</button>
+      <button id="soundBtn" aria-label="静音" title="静音"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="waves" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="quiet" d="m16 9 6 6m0-6-6 6"/></svg></button>
     </div>
+    <div class="briefing">
+      <div class="wordmark">
+        <svg viewBox="0 0 100 83" aria-hidden="true"><path fill="#f0f7ff" d="M0 7h32l18 35L68 7h32L81 21H69L50 59 31 21H19z"/><path fill="#ff8738" d="M8 27h20l22 43 22-43h20L69 46 50 82 31 46zM40 0h20L50 25z"/></svg>
+        <h1>未来战争<small>FUTURE WAR</small></h1>
+      </div>
+      <div class="diff-label">作战模式</div>
+      <div class="diff-row modes">
+        <button class="diff-btn mode-btn active" data-mode="rift">星核争夺</button>
+        <button class="diff-btn mode-btn" data-mode="classic">歼灭</button>
+        <button class="diff-btn mode-btn" data-mode="blitz">闪电</button>
+        <button class="diff-btn mode-btn" data-mode="standoff">重装</button>
+        <button class="diff-btn mode-btn" data-mode="neutral">中立</button>
+      </div>
+      <p id="modeDesc" aria-live="polite"></p>
+      <div class="diff-label">选择战场</div>
+      <div class="diff-row maps">
+        <button class="diff-btn map-btn active" data-map="standard"><canvas></canvas>矿区</button>
+        <button class="diff-btn map-btn" data-map="river"><canvas></canvas>河谷</button>
+        <button class="diff-btn map-btn" data-map="maze"><canvas></canvas>迷宫</button>
+        <button class="diff-btn map-btn" data-map="plains"><canvas></canvas>平原</button>
+      </div>
+      <div class="diff-label">对手难度</div>
+      <div class="diff-row difficulty">
+        <button class="diff-btn" data-diff="easy"><i></i>简单</button>
+        <button class="diff-btn active" data-diff="normal"><i></i>普通</button>
+        <button class="diff-btn" data-diff="hard"><i></i>困难</button>
+      </div>
+      <details id="rules">
+        <summary>高级设置<span id="rulesValue"></span></summary>
+        <div class="extras">
+          <span>初始资金</span><div class="diff-row">
+            <button class="diff-btn fund-btn active" data-fund="5000">$5,000</button>
+            <button class="diff-btn fund-btn" data-fund="10000">$10,000</button>
+          </div>
+          <span>首波进攻</span><div class="diff-row">
+            <button class="diff-btn grace-btn" data-grace="0">立即</button>
+            <button class="diff-btn grace-btn active" data-grace="1">标准</button>
+            <button class="diff-btn grace-btn" data-grace="1.6">延迟</button>
+          </div>
+        </div>
+      </details>
+      <button id="startBtn">开始行动<svg viewBox="0 0 40 24" aria-hidden="true"><path d="m1 1 8 11-8 11h7l8-11L8 1zm11 0 8 11-8 11h7l8-11-8-11zm11 0 8 11-8 11h7l8-11-8-11z"/></svg></button>
+    </div>
+    <div class="craft-caption"><span>XF–01 &nbsp; / &nbsp; FALCON</span><b>白隼指挥机</b><p>折跃回溯　/　相位力场　/　星穹裂变</p></div>
   </div>
 
   <div id="topbar">
@@ -82,6 +92,8 @@ window.addEventListener('error', () => {
     <span id="msg"></span>
     <span id="gameState" class="badge"></span>
     <span id="diffBadge" class="badge diff"></span>
+    <button id="homeBtn" title="返回基地 H">基地</button>
+    <button id="pauseBtn" title="暂停 / 继续 P">Ⅱ</button>
     <button id="gearBtn" title="音频设置">⚙</button>
     <div id="settings" class="hidden">
       <div class="set-row"><span>音效</span><input id="sfxVol" type="range" min="0" max="100" value="80"></div>
@@ -93,6 +105,37 @@ window.addEventListener('error', () => {
   <div id="main">
     <div id="canvasWrap">
       <canvas id="game"></canvas>
+      <div id="riftHUD" hidden>
+        <button id="objective" data-action="site" title="定位当前星核 · 地面部队独占每秒得 1 分，双方在场暂停计分">
+          <span class="team">我方 <b id="blueScore"></b><i></i></span>
+          <span class="site"><b id="siteName"></b><small id="shiftTime"></small></span>
+          <span class="team red"><b id="redScore"></b> 敌方<i></i></span>
+        </button>
+        <div id="killFeed" class="hidden" aria-live="polite"><b id="killTitle"></b><small id="killSub"></small></div>
+        <button id="quickBuild" hidden data-action="placeNearBase" title="在建造厂附近自动选址，也可以直接点地图手动放置"><b id="readyBuilding"></b>部署到基地 <kbd>L</kbd></button>
+        <div id="deck">
+          <button data-action="pilot" title="选中并定位白隼指挥机">
+            <svg viewBox="0 0 32 32"><path fill="currentColor" d="m16 1 5 11 10 12-10-4 1 9-6-4-6 4 1-9-10 4 10-12z"/></svg>
+            <span>白隼 <kbd>J</kbd><small id="pilotHp"></small><i></i></span>
+          </button>
+          <button data-action="blink" title="选择落点，折跃冲击附近敌人。4 秒内再按可回溯并恢复期间损失耐久的一半。力场生效时回溯，沿金色路径释放回斩。">
+            <svg viewBox="0 0 32 32"><path d="M1 16h18m-9-8 8 8-8 8M17 3l13 13-13 13M6 9H2m4 14H2"/></svg>
+            <span><b id="blinkName">折跃</b> <kbd>Z</kbd><small id="blinkState"></small></span>
+          </button>
+          <button data-action="field" title="3 秒内为周围友军吸收 55% 伤害。等力场结束释放圆形冲击，或提前回溯打出回斩。">
+            <svg viewBox="0 0 32 32"><path d="m16 2 12 6v9q-2 8-12 13Q6 25 4 17V8zm0 7 6 3v5l-6 6-6-6v-5z"/></svg>
+            <span>力场 <kbd>W</kbd><small id="fieldState"></small></span>
+          </button>
+          <button data-action="nova" title="终极技「星穹裂变」：输出、吸收伤害、占圈、击杀与拾取能量核均可充能。满 100% 后按 Tab 选点释放，0.65 秒汇聚引爆造成高额伤害 + 1.2 秒瘫痪，并急救范围内友军。">
+            <svg viewBox="0 0 32 32"><path d="M16 2 20 12 30 16 20 20 16 30 12 20 2 16 12 12z"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg>
+            <span><b id="novaName">裂变</b> <kbd>Tab</kbd><small id="novaState"></small></span>
+          </button>
+          <button data-action="rally" title="命令所有作战单位前往当前星核">
+            <svg viewBox="0 0 32 32"><path d="M16 2v6m0 16v6M2 16h6m16 0h6M6 6l20 20M6 26 26 6"/><circle cx="16" cy="16" r="10"/><circle cx="16" cy="16" r="4" fill="currentColor"/></svg>
+            <span>集结 <kbd>U</kbd><small id="rallyState"></small></span>
+          </button>
+        </div>
+      </div>
       <div id="selbox"></div>
       <div id="vignette"></div>
       <div id="alarmGlow"></div>
@@ -123,7 +166,9 @@ window.addEventListener('error', () => {
   <!-- F1 游戏内帮助面板（P2-10：操作教学常驻游戏内，不再只有开始界面一屏文字） -->
   <div id="helpPanel" class="hidden">
     <div class="help-card">
-      <div class="help-title">指挥官手册 <span class="help-key">F1 / ESC 关闭</span></div>
+      <div class="help-title">指挥官手册 <button id="closeHelp" class="help-key">关闭　×</button></div>
+      <div id="riftHelp" class="help-tips"><b>星核争夺</b>　用地面作战单位独占光圈，每秒得 1 分，先到 75 分获胜。交战时双方在圈内不计分。每 40 秒轮换一次，换区前 10 秒点亮下一据点预告信标，点击比分定位当前星核。<br><b>U</b> 全军集结　<b>J</b> 选中白隼（保留建造厂，阵亡 15 秒后重返前线；参与击杀缩减基础技能冷却 2 秒，击坠敌方指挥机额外获 $400 悬赏）<br><b>Z</b> 选点折跃，4 秒内再按可回到原位并恢复期间损失耐久的一半。<br><b>W</b> 保护周围友军，吸收 55% 伤害，3 秒后在白隼身边释放蓄能冲击。<br><b>回斩 · Z 选点 → W → Z</b>　力场生效时回溯会提前结束保护，把蓄能释放在金色路径上。也可先开力场再折跃。<br><b>Tab · 星穹裂变（终极技）</b>　输出、护盾吸收、占圈与抢夺能量核均可积攒充能。满 100% 后选点释放，0.65 秒坍缩后造成大范围高伤 + 1.2 秒电磁瘫痪，同时急救范围内我方单位。<br><b>战术能量核</b>　每 25 秒在星核侧翼刷新，先拾取方立即获 +$300、+30% 终极充能与周围部队回血。<br><b>L</b> 将就绪建筑自动部署到基地，也可按 H 回去选址。兵营和工厂的作战增援自动奔赴星核，手动指定集结点后不再跟随。</div>
+      <p class="touch-tip">触屏：轻点选择，长按下令，双指拖动或缩放。折跃时拖动瞄准，松手施放。</p>
       <div class="help-grid">
         <div><b>左键</b> 框选 / 点选</div><div><b>右键</b> 移动 / 攻击 / 设集结点</div>
         <div><b>A</b> 攻击移动</div><div><b>R</b> 巡逻（部队）/ 维修（建筑）</div>
@@ -133,14 +178,14 @@ window.addEventListener('error', () => {
         <div><b>V</b> 轨道炮 <b>P</b> 暂停 <b>M</b> 静音</div><div><b>空格</b> 跳到警报点 <b>H</b> 回基地</div>
         <div><b>B/N/C/K</b> 建造页切换</div><div><b>+/-</b> 变速 <b>中键</b> 拖屏</div>
       </div>
-      <div class="help-tips">进阶：残血载具自动回修理厂 · 生产建筑自带朝敌集结点 · 空降前先用雷达/侦察确认塔防 · 工程师占领中立补给站（每5s+$100）</div>
+      <div class="help-tips">进阶：残血载具自动回修理厂 · 可右键改设生产建筑集结点 · 空降前先用雷达/侦察确认塔防 · 工程师占领中立补给站（每5s+$100）</div>
     </div>
   </div>
 
   <div id="overlay" class="hidden">
     <div id="overlayText"></div>
     <div id="statsGrid"></div>
-    <button id="restartBtn">再来一局</button>
+    <div><button id="restartBtn">再来一局</button><button id="backBtn">返回部署</button></div>
   </div>
   <div id="fatalTip" style="display:none"></div>
   <div id="errlog"></div>

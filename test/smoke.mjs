@@ -1309,7 +1309,33 @@ check('阵营门：玩家无法生产空天航母、AI 无法生产浮空炮艇'
     inputJs40.includes("addEventListener('touchstart'") && inputJs40.includes("addEventListener('touchmove'")
     && inputJs40.includes("addEventListener('touchend'") && inputJs40.includes("addEventListener('touchcancel'"));
   check('触控长按=右键命令（500ms）', inputJs40.includes('500') && inputJs40.includes('this.rightCommand(t.x, t.y, false)'));
-  check('触控双指缩放+拖屏', inputJs40.includes('this.pinch') && inputJs40.includes('pinch.dist0'));
+  const { Input } = await import('../src/render/input.js');
+  const { Renderer } = await import('../src/render/renderer.js');
+  const { PerspectiveCamera, Raycaster, Object3D } = await import('../vendor/three.module.min.js');
+  const cam = { x: 48, y: 48, dist: 24, yaw: 0.45 };
+  const renderer = Object.assign(Object.create(Renderer.prototype), {
+    cam, vw: 600, vh: 400, cam3: new PerspectiveCamera(45, 1.5, .1, 400), ray: new Raycaster(),
+    sun: new Object3D(), sunTarget: new Object3D(), fill: new Object3D(), sky: new Object3D(), trauma: 0, frameDt: 0,
+  });
+  const input = Object.assign(Object.create(Input.prototype), {
+    cam, renderer, world: { w: 96, h: 96 }, game: {}, mouse: {}, selboxEl: { style: {} },
+    cv: { getBoundingClientRect: () => ({ left: 12, top: 44 }) }, sound: { unlock() {} },
+  });
+  const gesture = (x, y, radius) => ({ preventDefault() {}, touches: [-radius, radius].map(dx =>
+    ({ clientX: x + 12 + dx, clientY: y + 44 })) });
+  const ground = (x, y) => {
+    renderer.updateCamera(); renderer.cam3.updateMatrixWorld();
+    return input.s2t(x, y);
+  };
+  const start = ground(250, 160);
+  input.onTouchStart(gesture(250, 160, 50));
+  input.onTouchMove(gesture(270, 180, 75));
+  ground(270, 180);
+  input.onTouchMove(gesture(310, 210, 100));
+  const end = ground(310, 210);
+  input.onTouchEnd({ type: 'touchend', preventDefault() {}, changedTouches: [] });
+  check('触控双指缩放+拖屏', cam.dist === 12 && input.game.userCam && !input.pinch
+    && Math.hypot(start.x - end.x, start.y - end.y) < 1e-6);
   check('触控监听可销毁（防重开泄漏）', inputJs40.includes("removeEventListener('touchstart'"));
   check('触控画布禁浏览器手势冲突', css40.includes('#game') && css40.includes('touch-action: none'));
   check('窄屏适配（侧栏收窄/小地图缩小）', css40.includes('@media (max-width: 900px)') && css40.includes('#minimap'));

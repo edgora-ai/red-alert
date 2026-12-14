@@ -1,6 +1,6 @@
 // 输入：框选、命令下发、相机控制（平移/旋转/缩放）、快捷键、编队
 
-import { T, BUILDINGS } from '../config.js';
+import { T, BUILDINGS, RIFT } from '../config.js';
 
 export class Input {
   constructor(game, canvas, world, camera, sound, renderer) {
@@ -14,13 +14,14 @@ export class Input {
     this.attackMove = false;
     this.groups = {};
     this.dragStart = null;
-    this.mouse = { x: 0, y: 0, inside: false };
+    this.mouse = game.blinkPointer = { x: 0, y: 0, inside: false };
     this.selboxEl = document.getElementById('selbox');
 
     canvas.addEventListener('contextmenu', this._ctxMenu = e => e.preventDefault());
     // 中键拖拽平移视角（经典 RTS 右键拖屏的替代，右键已用于命令）
     canvas.addEventListener('mousedown', this._onMd = e => {
       if (e.button === 1) {
+        if (!this.renderer) return;
         e.preventDefault();
         this.panDrag = { x: e.clientX, y: e.clientY, cx: this.cam.x, cy: this.cam.y };
         this.game.userCam = true;
@@ -103,14 +104,93 @@ export class Input {
 
   // 拾取：优先最近的单位，其次建筑
   pickAt(wx, wy) {
-    let unit = null, bestD = 0.65;
-    for (const u of this.world.entities.values()) {
+    let unit = null, bestD = Infinity;
+    const w = this.world;
+    for (const u of w.entities.values()) {
       if (u.kind !== 'unit' || u.dead) continue;
+      if (u.side !== 'player' && w.fog[w.idx(Math.floor(u.x), Math.floor(u.y))] < 2) continue;
       const d = Math.hypot(u.x - wx, u.y - wy);
-      if (d < bestD) { bestD = d; unit = u; }
+      if (d < bestD && d < (u.type === 'falcon' ? 1.1 : .65)) { bestD = d; unit = u; }
     }
     if (unit) return unit;
     return this.world.buildingAt(Math.floor(wx), Math.floor(wy));
+  }
+
+  setBlink(active) {
+    this.game.blinkTarget = active;
+    if (active) {
+      this.game.novaTarget = false;
+      this._clearSuperTarget();
+      this.attackMove = this.patrolMode = false;
+      this.dragStart = null;
+      this.game.selectBox = null;
+      this.selboxEl.style.display = 'none';
+    }
+    this.updateCursorState();
+  }
+
+  setNova(active) {
+    this.game.novaTarget = active;
+    if (active) {
+      this.game.blinkTarget = false;
+      this._clearSuperTarget();
+      this.attackMove = this.patrolMode = false;
+      this.dragStart = null;
+      this.game.selectBox = null;
+      this.selboxEl.style.display = 'none';
+    }
+    this.updateCursorState();
+  }
+
+  riftAction(action) {
+    const w = this.world, r = w.rift, game = this.game;
+    if (!r || w.winner) return;
+    const u = r.pilots.player.unit, p = r.sites[r.index];
+    this.sound.unlock();
+    if (action === 'site' || action === 'pilot') {
+      const focus = action === 'site' ? p : u;
+      if (!focus) return;
+      if (focus === u) game.selection = new Set([u.id]);
+      this.cam.x = focus.x; this.cam.y = focus.y;
+      game.userCam = true;
+      return;
+    }
+    if (game.paused) return;
+    game.userPlay = true;
+    if (action === 'placeNearBase') {
+      if (w.sides.player.placing && !w.issueCommand('player', { type: action })) {
+        this.placeFailedUntil = w.tickCount + 90;
+        this.sound.play({ type: 'error' });
+        w.messages.push({ side: 'player', text: '基地周围无空位，请手动选址', ttl: 90 });
+      }
+    } else if (action === 'rally') {
+      if (!w.issueCommand('player', { type: 'contest' })) return;
+      this.setBlink(false);
+      this.setNova(false);
+      this._clearSuperTarget();
+      this.attackMove = this.patrolMode = false;
+      game.markers.push({ x: p.x, y: p.y, type: 'move', ttl: 30, max: 30 });
+      this.riftAction('site');
+    } else if (u && !u.stun) {
+      if (action === 'nova') {
+        if (r.charge.player >= RIFT.nova.maxCharge) {
+          this.setNova(!game.novaTarget);
+          if (game.novaTarget && Math.hypot(u.x - this.cam.x, u.y - this.cam.y) > this.cam.dist * .5) this.riftAction('pilot');
+        } else this.sound.play({ type: 'error' });
+      } else if (action === 'blink' && !u.anchor && w.tickCount >= u.blinkReady) {
+        this.setBlink(!game.blinkTarget);
+        if (game.blinkTarget && Math.hypot(u.x - this.cam.x, u.y - this.cam.y) > this.cam.dist * .5) this.riftAction('pilot');
+      } else if (!w.issueCommand('player', { type: action })) {
+        this.sound.play({ type: 'error' });
+      }
+    }
+    this.updateCursorState();
+  }
+
+  placingAt(t) {
+    const w = this.world, item = w.sides.player.placing;
+    // 星核前线仍可选兵下令，只有基地建造范围内的点击才交给放置操作。
+    return item && (!w.rift || w.inBuildRange('player', item, Math.floor(t.x), Math.floor(t.y)));
   }
 
   onDown(e) {
@@ -121,6 +201,22 @@ export class Input {
     const t = this.s2t(px, py);
     const w = this.world;
 
+    if (this.game.novaTarget) {
+      if (e.button === 2 || this.game.paused) this.setNova(false);
+      else if (e.button === 0 && this.renderer) {
+        if (w.issueCommand('player', { type: 'nova', x: t.x, y: t.y })) this.setNova(false);
+        else this.sound.play({ type: 'error' });
+      }
+      return;
+    }
+    if (this.game.blinkTarget) {
+      if (e.button === 2 || this.game.paused) this.setBlink(false);
+      else if (e.button === 0 && this.renderer) {
+        if (w.issueCommand('player', { type: 'blink', x: t.x, y: t.y })) this.setBlink(false);
+        else this.sound.play({ type: 'error' });
+      }
+      return;
+    }
     if (e.button === 0) {
       // 超级武器落点瞄准
       if (this.superTarget) {
@@ -131,7 +227,8 @@ export class Input {
         return;
       }
       // 建筑放置模式
-      if (w.sides.player.placing) {
+      if (this.placingAt(t)) {
+        if (w.rift && (this.game.paused || w.winner)) return;
         w.issueCommand('player', { type: 'build', tx: t.x, ty: t.y });
         return;
       }
@@ -163,7 +260,7 @@ export class Input {
       this.dragStart = { x: px, y: py, shift: e.shiftKey };
     } else if (e.button === 2) {
       if (this.superTarget) { this._clearSuperTarget(); this.updateCursorState(); return; }
-      if (w.sides.player.placing) { w.issueCommand('player', { type: 'cancelPlace' }); return; }
+      if (this.placingAt(t)) { w.issueCommand('player', { type: 'cancelPlace' }); return; }
       if (this.attackMove && !e.shiftKey) { this.attackMove = false; this.updateCursorState(); return; }
       if (this.patrolMode && !e.shiftKey) { this.patrolMode = false; this.updateCursorState(); return; }
       this.rightCommand(t.x, t.y, e.shiftKey);
@@ -179,6 +276,8 @@ export class Input {
       this.sound.play({ type: 'error' });
       return;
     }
+    this.setBlink(false);
+    this.setNova(false);
     this.superTarget = true;
     this.game.superTargeting = true; // 渲染层画落点预览圈
     this.attackMove = false;
@@ -244,9 +343,10 @@ export class Input {
 
   onMove(e) {
     const { px, py, inside, cx, cy } = this.canvasPos(e);
-    this.mouse = { x: px, y: py, inside };
+    const overMap = inside && (!e.target || e.target === this.cv);
+    Object.assign(this.mouse, { x: px, y: py, inside: overMap });
     const t = this.s2t(cx, cy);
-    this.game.mouseTile = { tx: Math.floor(t.x), ty: Math.floor(t.y) };
+    this.game.mouseTile = overMap ? { tx: Math.floor(t.x), ty: Math.floor(t.y) } : null;
 
     // 悬停敌人检测（节流）：有武装部队选中时切换攻击光标
     if ((this.hoverCd = (this.hoverCd || 0) - 1) <= 0) {
@@ -332,6 +432,7 @@ export class Input {
 
   // 单位是否在当前视口内（世界坐标包围盒近似）
   onScreen(u) {
+    if (!this.renderer) return false;
     const a = this.s2t(0, 0), b = this.s2t(this.renderer.vw, this.renderer.vh);
     if (!this._viewBox || this._viewBoxT !== performance.now()) {
       this._viewBox = { x0: Math.min(a.x, b.x) - 1, x1: Math.max(a.x, b.x) + 1, y0: Math.min(a.y, b.y) - 1, y1: Math.max(a.y, b.y) + 1 };
@@ -341,126 +442,106 @@ export class Input {
     return u.x >= v.x0 && u.x <= v.x1 && u.y >= v.y0 && u.y <= v.y1;
   }
 
-  // ---------- 触控：点选=左键 / 拖拽=框选 / 长按=右键命令 / 双指=缩放+拖屏 ----------
-  _touchPos(t) {
+  // ---------- 触控：点选 / 拖拽框选 / 长按下令 / 双指缩放+拖屏 ----------
+  cancelTouch() {
+    clearTimeout(this.longTimer);
+    this.touchTap = this.dragStart = this.pinch = null;
+    this.game.selectBox = this.game.mouseTile = null;
+    this.mouse.inside = false;
+    this.selboxEl.style.display = 'none';
+    if (this.game.blinkTarget) this.setBlink(false);
+    if (this.game.novaTarget) this.setNova(false);
+  }
+
+  pinchPoints([a, b]) {
     const rect = this.cv.getBoundingClientRect();
-    return { x: t.clientX, y: t.clientY, rect };
+    return {
+      x: (a.clientX + b.clientX) / 2 - rect.left,
+      y: (a.clientY + b.clientY) / 2 - rect.top,
+      d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+    };
   }
 
   onTouchStart(e) {
     e.preventDefault();
     this.sound.unlock();
     this.game.userPlay = true;
-    const ts = e.touches;
-    if (ts.length >= 2) {
-      // 双指：进入缩放+拖屏模式，取消点选/长按状态
-      if (this.longTimer) { clearTimeout(this.longTimer); this.longTimer = null; }
-      this.dragStart = null;
-      this.game.selectBox = null;
-      if (this.selboxEl) this.selboxEl.style.display = 'none';
-      const a = this._touchPos(ts[0]), b = this._touchPos(ts[1]);
+    if (e.touches.length >= 2) {
+      this.cancelTouch();
+      if (!this.renderer) return;
+      const { x, y, d } = this.pinchPoints(e.touches);
       this.pinch = {
-        d0: Math.hypot(a.x - b.x, a.y - b.y),
-        dist0: this.cam.dist,
-        mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2,
-        cx: this.cam.x, cy: this.cam.y,
-        rect: a.rect,
+        d0: d, dist0: this.cam.dist, cx: this.cam.x, cy: this.cam.y,
+        anchor: this.s2t(x, y), camera: this.renderer.cam3.clone(),
       };
-      this.touchTap = null;
       return;
     }
-    if (this.pinch) return; // 双指中忽略新手指
-    const p = this._touchPos(ts[0]);
-    this.touchTap = { x: p.x, y: p.y, t: performance.now(), moved: false, longFired: false };
-    // 长按 500ms 不动 = 右键命令（移动/攻击/放置确认）
+    const finger = e.touches[0];
+    const { clientX: x, clientY: y } = finger;
+    // 第一指也可能是双指手势的开头，落点类命令只能在松手时执行。
+    const targeting = this.game.blinkTarget || this.game.novaTarget || this.superTarget || this.attackMove || this.patrolMode;
+    let build = null;
+    if (!targeting && this.world.sides.player.placing) {
+      const { px, py } = this.canvasPos(finger);
+      if (this.placingAt(this.s2t(px, py))) build = this.world.sides.player.placing;
+    }
+    this.touchTap = { x, y, targeting: targeting || build, build, blink: this.game.blinkTarget, nova: this.game.novaTarget };
+    if (this.touchTap.targeting) {
+      this.onMove(finger);
+      return;
+    }
+    this.onDown({ button: 0, clientX: x, clientY: y });
     this.longTimer = setTimeout(() => {
       this.longTimer = null;
-      const tap = this.touchTap;
-      if (!tap || tap.moved) return;
-      const t = this.s2t(p.x - p.rect.left, p.y - p.rect.top);
-      tap.longFired = true;
-      this.dragStart = null;
-      this.game.selectBox = null;
-      if (this.selboxEl) this.selboxEl.style.display = 'none';
-      // 复用左键模式进入逻辑：超武落点 / 建筑放置直接落子，否则走右键命令
-      const w = this.world;
-      if (this.superTarget) {
-        const ok = w.issueCommand('player', { type: 'superstrike', x: t.x, y: t.y });
-        if (ok) this.game.markers.push({ x: t.x, y: t.y, type: 'attack', ttl: 30, max: 30 });
-        this._clearSuperTarget();
-        this.updateCursorState();
-        return;
-      }
-      if (w.sides.player.placing) {
-        w.issueCommand('player', { type: 'build', tx: t.x, ty: t.y });
-        return;
-      }
-      this.rightCommand(t.x, t.y, false);
-      this.game.markers.push({ x: t.x, y: t.y, type: 'move', ttl: 30, max: 30 });
+      const { px, py } = this.canvasPos(finger);
+      const t = this.s2t(px, py);
+      this.cancelTouch();
+      if (!this.world.winner && this.renderer) this.rightCommand(t.x, t.y, false);
     }, 500);
-    // 点选起点：先走左键按下（框选逻辑挂 dragStart；纯点选在抬起时落子）
-    this.onDown({ button: 0, clientX: p.x, clientY: p.y, shiftKey: false });
   }
 
   onTouchMove(e) {
     e.preventDefault();
-    const ts = e.touches;
-    if (this.pinch && ts.length >= 2) {
-      // 双指缩放（以中点为锚）+ 中点位移拖屏
-      const a = this._touchPos(ts[0]), b = this._touchPos(ts[1]);
-      const d = Math.hypot(a.x - b.x, a.y - b.y);
-      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-      if (this.pinch.d0 > 0) {
-        const newDist = Math.min(70, Math.max(10, this.pinch.dist0 * (d / this.pinch.d0)));
-        const before = this.s2t(mx - this.pinch.rect.left, my - this.pinch.rect.top);
-        const k = 1 - newDist / this.pinch.dist0;
-        this.cam.x = Math.min(this.world.w, Math.max(0, this.cam.x + (before.x - this.cam.x) * k));
-        this.cam.y = Math.min(this.world.h, Math.max(0, this.cam.y + (before.y - this.cam.y) * k));
-        this.cam.dist = newDist;
-      }
-      // 中点位移 → 拖屏（相对 pinch 起点）
-      const dxPx = mx - this.pinch.mx, dyPx = my - this.pinch.my;
-      if (Math.abs(dxPx) + Math.abs(dyPx) > 2 && this.renderer) {
-        const scale = this.cam.dist * 1.1 / Math.max(1, this.renderer.vw);
-        const fx = -Math.sin(this.cam.yaw), fy = -Math.cos(this.cam.yaw);
-        const rx = -fy, ry = fx;
-        this.cam.x = Math.min(this.world.w, Math.max(0, this.pinch.cx - (rx * dxPx + fx * dyPx) * scale));
-        this.cam.y = Math.min(this.world.h, Math.max(0, this.pinch.cy - (ry * dxPx + fy * dyPx) * scale));
-        this.game.userCam = true;
-      }
+    if (this.pinch && e.touches.length >= 2) {
+      // 同一手势内始终用起始投影，避免连续 move 在两帧之间累积缩放和位移。
+      const { x, y, d } = this.pinchPoints(e.touches);
+      const { d0, dist0, cx, cy, anchor, camera } = this.pinch;
+      const point = this.renderer.screenToTile(x, y, camera);
+      this.cam.dist = Math.min(70, Math.max(10, dist0 * d0 / Math.max(1, d)));
+      const k = this.cam.dist / dist0;
+      this.cam.x = Math.min(this.world.w, Math.max(0, anchor.x - (point.x - cx) * k));
+      this.cam.y = Math.min(this.world.h, Math.max(0, anchor.y - (point.y - cy) * k));
+      this.game.userCam = true;
       return;
     }
-    if (ts.length !== 1 || !this.touchTap) return;
-    const p = this._touchPos(ts[0]);
-    const tap = this.touchTap;
-    if (Math.abs(p.x - tap.x) + Math.abs(p.y - tap.y) > 10) {
-      tap.moved = true;
-      if (this.longTimer) { clearTimeout(this.longTimer); this.longTimer = null; }
-      // 拖拽=框选：复用鼠标移动路径
-      this.onMove({ clientX: p.x, clientY: p.y });
+    const tap = this.touchTap, finger = e.touches[0];
+    if (!tap || e.touches.length !== 1) return;
+    if (tap.targeting || this.game.selectBox || Math.abs(finger.clientX - tap.x) + Math.abs(finger.clientY - tap.y) > 10) {
+      clearTimeout(this.longTimer);
+      this.onMove(finger);
     }
   }
 
   onTouchEnd(e) {
     e.preventDefault();
-    if (this.longTimer) { clearTimeout(this.longTimer); this.longTimer = null; }
-    if (this.pinch) {
-      // 双指结束：整体重置（残留手指需抬起重触，避免半截手势误触发点选）
-      this.pinch = null;
-      this.touchTap = null;
-      this.dragStart = null;
-      this.game.selectBox = null;
-      if (this.selboxEl) this.selboxEl.style.display = 'none';
+    const tap = this.touchTap, finger = e.changedTouches[0];
+    if (e.type === 'touchcancel' || !tap || !finger || this.world.winner) {
+      this.cancelTouch();
       return;
     }
-    const tap = this.touchTap;
+    clearTimeout(this.longTimer);
     this.touchTap = null;
-    if (!tap) return;
-    if (tap.longFired) return; // 长按已下命令，不再落点选
-    const t = e.changedTouches[0];
-    const x = t ? t.clientX : tap.x, y = t ? t.clientY : tap.y;
-    // 抬起=左键单击落子（点选 / 放置确认 / 模式落点）
-    this.onUp({ button: 0, clientX: x, clientY: y, shiftKey: false });
+    this.mouse.inside = false;
+    this.game.mouseTile = null;
+    const { clientX, clientY } = finger;
+    const point = { button: 0, clientX, clientY };
+    if (tap.targeting) {
+      if (document.elementFromPoint(clientX, clientY) !== this.cv) this.cancelTouch();
+      else if (tap.build) {
+        const { px, py } = this.canvasPos(point);
+        if (tap.build === this.world.sides.player.placing && this.placingAt(this.s2t(px, py))) this.onDown(point);
+      } else if ((!tap.blink || this.game.blinkTarget) && (!tap.nova || this.game.novaTarget)) this.onDown(point);
+    } else this.onUp(point);
   }
 
   onWheel(e) {
@@ -487,7 +568,18 @@ export class Input {
       if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'q', 'e'].includes(k)) { this.keys.add(k); if (k.startsWith('arrow')) e.preventDefault(); }
       const w = this.world;
       const ids = this.selectedUnits().map(u => u.id);
+      if ((this.game.blinkTarget || this.game.novaTarget) && ['a', 'r', 'h', 'escape', 'p'].includes(k)) {
+        this.setBlink(false);
+        this.setNova(false);
+        if (k === 'escape') return;
+      }
       switch (k) {
+        case 'tab': if (w.rift) { e.preventDefault?.(); this.riftAction('nova'); } break;
+        case 'z': this.riftAction('blink'); break;
+        case 'w': this.riftAction('field'); break;
+        case 'u': this.riftAction('rally'); break;
+        case 'j': this.riftAction('pilot'); break;
+        case 'l': this.riftAction('placeNearBase'); break;
         case 'a': if (ids.length) this.attackMove = true; break;
         case 'r': // 巡逻模式：再左键/右键定第二点（Shift=排队追加，右键/Esc退出）
           if (this.selectedUnits().some(u => u.type !== 'harvester')) { this.patrolMode = true; this.attackMove = false; break; }
@@ -554,7 +646,10 @@ export class Input {
           break;
         }
         case 'p': this.game.paused = !this.game.paused; break;
-        case 'm': this.sound.setSetting('muted', !this.sound.settings.muted); break;
+        case 'm':
+          this.sound.setSetting('muted', !this.sound.settings.muted);
+          document.getElementById('muteChk').checked = this.sound.settings.muted;
+          break;
         case 'h': {
           const yard = w.buildingsOf('player').find(b => b.type === 'yard') || w.buildingsOf('player')[0];
           if (yard) { this.cam.x = yard.x; this.cam.y = yard.y; this.game.userCam = true; }
@@ -623,10 +718,12 @@ export class Input {
     const armed = this.selectedUnits().some(u => u.weapon);
     const attacking = this.superTarget || this.attackMove || this.patrolMode || (armed && this.hoverEnemy);
     this.cv.classList.toggle('cursor-attack', !!attacking);
-    this.cv.classList.toggle('cursor-super', !!this.superTarget);
+    this.cv.classList.toggle('cursor-super', !!this.superTarget || this.game.blinkTarget || this.game.novaTarget);
   }
 
   updateCamera(dt) {
+    if (this.game.blinkTarget && (this.game.paused || this.world.winner || !this.world.rift?.pilots.player.unit)) this.setBlink(false);
+    if (this.game.novaTarget && (this.game.paused || this.world.winner || !this.world.rift?.pilots.player.unit || this.world.rift.charge.player < RIFT.nova.maxCharge)) this.setNova(false);
     // Q/E 旋转视角
     if (this.keys.has('q')) { this.cam.yaw += dt * 1.8; this.game.userCam = true; }
     if (this.keys.has('e')) { this.cam.yaw -= dt * 1.8; this.game.userCam = true; }
@@ -641,7 +738,7 @@ export class Input {
     if (this.keys.has('arrowleft')) { mx -= rx; my -= ry; }
     if (this.keys.has('arrowright')) { mx += rx; my += ry; }
     // 边缘滚动（框选/中键拖屏中禁用，防止视野跑偏）
-    if (this.mouse.inside && !this.dragStart && !this.panDrag) {
+    if (this.renderer && this.mouse.inside && !this.dragStart && !this.panDrag && !this.game.blinkTarget && !this.game.novaTarget) {
       const m = 26;
       if (this.mouse.x < m) { mx -= rx; my -= ry; }
       if (this.mouse.x > this.renderer.vw - m) { mx += rx; my += ry; }

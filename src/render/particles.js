@@ -125,7 +125,7 @@ class Layer {
     geo.setDrawRange(0, 0);
     this.geo = geo;
     this.mat = new THREE.ShaderMaterial({
-      vertexShader: VERT, fragmentShader: FRAG, map,
+      vertexShader: VERT, fragmentShader: FRAG,
       uniforms: {
         map: { value: map },
         uScale: { value: 600 },
@@ -199,6 +199,17 @@ export class Particles {
     }
     this.spriteI = 0;
     this.cam = null;
+  }
+
+  reset() {
+    for (const layer of [this.add, this.smoke]) {
+      layer.parts.length = layer.wi = 0;
+      layer.geo.setDrawRange(0, 0);
+    }
+    for (const pool of [this.rings, this.decals, this.sprites]) {
+      for (const entry of pool) entry.m.visible = false;
+    }
+    this.ringI = this.decalI = this.spriteI = 0;
   }
 
   setCamera(cam3) { this.cam = cam3; }

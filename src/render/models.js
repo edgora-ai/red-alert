@@ -2,6 +2,7 @@
 // 所有模型以原点为中心、y=0 落地、车头朝 +x；1 单位 = 1 瓦片
 
 import * as THREE from '../../vendor/three.module.min.js';
+import { falcon, Shell } from './falcon.js';
 import { metalPanel, concrete, camo, hazard, planks } from './textures.js';
 
 // 阵营涂装：玩家藏青钢 / 红军锈红钢 / 中立沙金，炮塔顶部与细节用阵营亮色
@@ -10,6 +11,22 @@ const HULL = { player: 0x3a5f82, enemy: 0x7d3d33, neutral: 0x8a7a5c };
 const ACCENT = { player: 0x4da3ff, enemy: 0xff5545, neutral: 0xd8c46a };
 const DARK = 0x22262b;   // 履带/轮胎
 const METAL = 0x3a4048;  // 炮管等深色金属
+
+// 统一次世代装甲配色（与白隼/猎豹/暴君/建造厂同源，自发光乘数触发 HDR Bloom）
+function palette(side) {
+  const isP = side === 'player', isE = side === 'enemy';
+  return {
+    paint: isP ? 0x1676d6 : isE ? 0xcc3222 : 0xb89c54,
+    trim: isP ? 0xc7dae2 : isE ? 0xf59855 : 0xe4d9b5,
+    deep: HULL[side],
+    steel: 0x536479,
+    carbon: 0x17212c,
+    ink: 0x132031,
+    ivory: 0xc9d7df,
+    light: new THREE.Color(isP ? 0x47f4ff : isE ? 0xff5021 : 0xffd268).multiplyScalar(2.4),
+    amber: new THREE.Color(0xff9a38).multiplyScalar(2.0),
+  };
+}
 
 // 蒙皮纹理单例（懒生成，clone 调整平铺）
 let _metal, _conc, _camo, _haz, _plk;
@@ -92,17 +109,6 @@ function rws(x, y, z) {
   g.position.set(x, y, z);
   return g;
 }
-// 烟幕弹发射器（炮塔侧群组小管）
-function smokeLaunchers(x, y, z) {
-  const g = new THREE.Group();
-  for (let i = 0; i < 3; i++) {
-    const t = cyl(0.015, 0.015, 0.05, 0x3a4048, (i - 1) * 0.045, 0, 0);
-    t.rotation.z = -0.6; t.rotation.y = 0.5;
-    g.add(t);
-  }
-  g.position.set(x, y, z);
-  return g;
-}
 // 通信天线
 function antenna(x, y, z, h = 0.3) {
   const g = new THREE.Group();
@@ -125,313 +131,342 @@ function trackAssembly(len, cx, z) {
   return g;
 }
 
-// 猎豹II 主战坦克：斜首装甲 + 单人炮塔 + 长滑膛炮 + 遥控武器站/烟幕弹/热成像仪
-function cheetah(side) {
-  const h = HULL[side], a = ACCENT[side];
-  const g = new THREE.Group();
+function cheetah(side) { return vanguard(side, false); }
+function tyrant(side) { return vanguard(side, true); }
+
+function vanguard(side, heavy) {
+  const g = new THREE.Group(), tur = new THREE.Group();
+  const hull = new Shell(), crown = new Shell(), lights = new Shell();
+  const paint = side === 'player' ? 0x1676d6 : 0xcc3222;
+  const trim = side === 'player' ? 0xc7dae2 : 0xf59855;
+  const steel = 0x536479, carbon = 0x17212c, deep = HULL[side];
+  const light = new THREE.Color(side === 'player' ? 0x47f4ff : 0xff5021).multiplyScalar(2.4);
+  hull.panel(carbon, [[-.47,.16,0,.12,.24],[.32,.15,0,.115,.255],[.52,.17,0,.057,.21]]);
+  hull.panel(deep, [[-.46,.265,0,.068,.33],[-.18,.28,0,.11,.31],[.26,.26,0,.09,.3],[.52,.21,0,.04,.19]]);
+  const width = heavy ? .34 : .286;
   for (const s of [-1, 1]) {
-    g.add(trackAssembly(0.78, 0, s * 0.25));                     // 履带行走装置
-    g.add(box(0.72, 0.09, 0.02, h, -0.02, 0.2, s * 0.33));       // 侧裙板
-    // 侧裙附加反应装甲块
-    for (const bx of [-0.22, 0.02, 0.24]) g.add(box(0.14, 0.06, 0.02, 0x2c343e, bx, 0.22, s * 0.345));
+    const z = s * width;
+    hull.panel(DARK, [[-.51,.13,z,.046,.077],[-.415,.119,z,.106,.094],[.412,.119,z,.106,.094],[.525,.15,z,.044,.071]]);
+    for (let i = 0; i < 7; i++) {
+      const x = -.42 + i * .128;
+      hull.panel(steel, [[x,.123,z*1.31,.061,.009],[x+.078,.123,z*1.31,.061,.009]]);
+    }
+    hull.panel(steel, [[-.5,.225,z,.065,.091],[.36,.215,z,.063,.104],[.55,.195,z,.045,.064]]);
+    for (let i = 0; i < 3; i++) {
+      const x = -.49 + .282 * i;
+      hull.panel(i === 0 ? deep : paint, [[x,.245,z,.067,.098],[x+.185,.25,z,.082,.106],[x+.269,.238,z,.065,.094]]);
+    }
+    hull.panel(heavy ? carbon : trim, [[.35,.242,z,.09,.1],[.49,.243,z,.077,.09],[.574,.208,z,.024,.054]]);
+    hull.panel(trim, [[.29,.304,z,.035,.091],[.337,.295,z,.032,.09]]);
+    lights.panel(light, [[.484,.278,z,.033,.071],[.557,.243,z,.011,.046]]);
+    lights.panel(0xff5923, [[-.514,.24,z,.023,.06],[-.482,.242,z,.024,.06]]);
+    for (let i = 0; i < 4; i++) {
+      const x = -.45 + i * .044;
+      hull.panel(carbon, [[x,.342,s*.108,.018,.084],[x+.021,.353,s*.108,.013,.084]]);
+    }
+    hull.panel(paint, [[.204,.342,s*.132,.019,.083],[.505,.246,s*.125,.019,.041]]);
+    crown.panel(heavy ? paint : trim, [[-.303,.067,s*.172,.063,.052],[-.16,.086,s*.198,.084,.063],[.059,.071,s*.21,.081,.046],[.206,.041,s*.13,.033,.034]]);
   }
-  g.add(box(0.72, 0.13, 0.38, h, 0, 0.2, 0));                    // 车体
-  const glacis = box(0.18, 0.12, 0.36, h, 0.38, 0.19, 0);        // 首上斜甲
-  glacis.rotation.z = -0.55; g.add(glacis);
-  const tur = new THREE.Group(); tur.position.set(-0.04, 0.3, 0);
-  tur.add(box(0.36, 0.11, 0.3, h, 0, 0.02, 0));
-  tur.add(box(0.2, 0.03, 0.2, a, -0.03, 0.09, 0, { em: a, emi: 0.25 })); // 阵营识别板
-  const gun = barrel(0.58, 0.028, 0.2, 0.04, 0);                 // 125mm 滑膛炮
-  tur.add(gun);
-  tur.userData.barrels = [gun];
-  tur.add(box(0.06, 0.05, 0.06, METAL, -0.16, 0.08, 0));         // 车长周视镜
-  tur.add(box(0.09, 0.045, 0.09, 0x2c343e, -0.02, 0.095, -0.1)); // 热成像仪箱
-  tur.add(rws(-0.12, 0.09, 0.08));                               // 遥控武器站
-  tur.add(smokeLaunchers(0.08, 0.05, -0.16));                    // 烟幕弹
-  tur.add(antenna(-0.2, 0.05, -0.12));                           // 通信天线
-  g.add(tur);
+  crown.panel(carbon, [[-.33,.024,0,.06,.18],[.218,.024,0,.055,.153]]);
+  crown.panel(paint, [[-.277,.082,0,.077,.148],[-.17,.109,0,.108,.181],[.056,.1,0,.094,.174],[.251,.048,0,.039,.115]]);
+  crown.panel(heavy ? carbon : deep, [[-.25,.157,0,.053,.09],[-.158,.19,0,.044,.123],[.04,.168,0,.039,.081]]);
+  crown.panel(trim, [[-.112,.221,0,.016,.119],[-.069,.216,0,.018,.106]]);
+  crown.panel(steel, [[-.2,.198,.118,.036,.059],[-.08,.188,.118,.035,.061]]);
+  crown.panel(light, [[-.09,.193,.118,.027,.052],[-.064,.194,.118,.024,.048]]);
+  if (heavy) {
+    for (const s of [-1, 1]) crown.panel(steel, [[-.37,.13,.232*s,.062,.066],[-.124,.146,.24*s,.069,.067],[.15,.071,.203*s,.039,.037]]);
+    hull.panel(carbon, [[.23,.34,0,.035,.24],[.556,.247,0,.034,.18]]);
+  }
+  const guns = heavy ? [barrel(.64,.036,.42,.066,-.085), barrel(.64,.036,.42,.066,.085)] : [barrel(.62,.034,.422,.062,0)];
+  tur.position.set(-.018, .345, 0);
+  tur.add(crown.mesh(), ...guns);
+  tur.userData.barrels = guns;
+  g.add(hull.mesh(), lights.mesh(true), tur);
   g.userData.turret = tur;
   return g;
 }
 
-// 暴君重型坦克：加宽车体 + 双联 152mm 重炮 + 爆反装甲
-function tyrant(side) {
-  const h = HULL[side], a = ACCENT[side];
-  const g = new THREE.Group();
-  for (const s of [-1, 1]) {
-    g.add(trackAssembly(0.92, 0, s * 0.3));
-    g.add(box(0.86, 0.1, 0.02, h, -0.02, 0.23, s * 0.4));
-  }
-  g.add(box(0.86, 0.16, 0.46, h, 0, 0.23, 0));
-  const glacis = box(0.2, 0.15, 0.44, h, 0.44, 0.22, 0);
-  glacis.rotation.z = -0.5; g.add(glacis);
-  // 首上爆反装甲块
-  for (const [bx, bz] of [[0.36, -0.12], [0.36, 0.12], [0.5, 0]]) {
-    const era = box(0.12, 0.03, 0.12, 0x2c343e, bx, 0.3, bz);
-    era.rotation.z = -0.5; g.add(era);
-  }
-  const tur = new THREE.Group(); tur.position.set(-0.06, 0.35, 0);
-  tur.add(box(0.44, 0.13, 0.36, h, 0, 0.02, 0));
-  tur.add(box(0.24, 0.03, 0.24, a, -0.05, 0.1, 0, { em: a, emi: 0.25 }));
-  const gun1 = barrel(0.62, 0.032, 0.24, 0.05, -0.08);           // 双联重炮
-  const gun2 = barrel(0.62, 0.032, 0.24, 0.05, 0.08);
-  tur.add(gun1); tur.add(gun2);
-  tur.userData.barrels = [gun1, gun2];
-  tur.add(rws(-0.16, 0.1, 0.1));
-  tur.add(antenna(-0.24, 0.06, -0.14, 0.34));
-  g.add(tur);
-  g.userData.turret = tur;
-  return g;
-}
-
-// 猎手弹炮合一：六轮装甲车 + 双肩导弹箱 + 传感桅杆
+// 猎手弹炮合一：六轮次世代突击车 + 削面装甲底盘 + 双肩导弹发射箱
 function hunter(side) {
-  const h = HULL[side], a = ACCENT[side];
-  const g = new THREE.Group();
-  g.add(box(0.66, 0.2, 0.4, h, 0, 0.22, 0));
-  const nose = box(0.14, 0.14, 0.36, h, 0.38, 0.2, 0);
-  nose.rotation.z = -0.45; g.add(nose);
-  g.add(wheels(0.09, 0.06, [-0.24, 0, 0.24], 0.23));
-  g.add(antenna(-0.3, 0.3, -0.1, 0.28));                         // 传感/通信桅杆
-  const tur = new THREE.Group(); tur.position.set(-0.05, 0.36, 0);
+  const { paint, trim, deep, steel, carbon, light } = palette(side);
+  const g = new THREE.Group(), hull = new Shell(), lights = new Shell();
+  hull.panel(carbon, [[-.44,.14,0,.09,.22],[.34,.14,0,.09,.22],[.46,.16,0,.05,.17]]);
+  hull.panel(deep, [[-.42,.24,0,.085,.23],[-.05,.27,0,.095,.24],[.3,.25,0,.08,.22],[.48,.19,0,.04,.16]]);
+  hull.panel(paint, [[-.34,.31,0,.045,.19],[.18,.31,0,.045,.18],[.42,.24,0,.03,.13]]);
+  hull.panel(trim, [[.22,.32,0,.025,.14],[.4,.26,0,.022,.1]]);
   for (const s of [-1, 1]) {
-    const pod = box(0.26, 0.1, 0.1, METAL, 0, 0.02, s * 0.13);   // 导弹箱
-    pod.rotation.z = 0.35; tur.add(pod);
-    for (let i = 0; i < 3; i++) tur.add(cyl(0.02, 0.02, 0.02, 0xdddddd, 0.12 + i * 0.001, 0.05 + i * 0.0, s * 0.13 + (i - 1) * 0.035, { rz: -Math.PI / 2 }));
+    hull.panel(steel, [[-.36,.22,s*.24,.065,.04],[.32,.22,s*.24,.065,.04]]);
+    lights.panel(light, [[.41,.23,s*.14,.022,.038],[.47,.2,s*.12,.014,.028]]);
+    lights.panel(0xff5522, [[-.44,.25,s*.14,.018,.035],[-.41,.25,s*.14,.018,.035]]);
   }
-  tur.add(box(0.08, 0.04, 0.08, a, -0.08, 0.06, 0, { em: a, emi: 0.3 }));
+  g.add(hull.mesh(), lights.mesh(true));
+  g.add(wheels(0.095, 0.065, [-0.26, 0, 0.26], 0.24));
+  g.add(antenna(-0.34, 0.32, -0.14, 0.3));
+  const tur = new THREE.Group(); tur.position.set(-0.04, 0.37, 0);
+  const crown = new Shell(), tlit = new Shell();
+  crown.panel(carbon, [[-.15,.03,0,.05,.12],[.14,.03,0,.05,.11]]);
+  crown.panel(paint, [[-.12,.09,0,.045,.1],[.1,.08,0,.04,.09]]);
+  tlit.panel(light, [[.06,.11,0,.016,.05],[.12,.1,0,.016,.04]]);
+  for (const s of [-1, 1]) {
+    crown.panel(steel, [[-.14,.07,s*.16,.065,.058],[.15,.12,s*.16,.065,.058]]);
+    crown.panel(trim, [[-.12,.14,s*.16,.018,.045],[.12,.18,s*.16,.018,.045]]);
+    tlit.panel(0xff8c38, [[.15,.12,s*.16,.042,.042],[.17,.12,s*.16,.035,.035]]);
+  }
+  tur.add(crown.mesh(), tlit.mesh(true));
   g.add(tur);
   g.userData.turret = tur;
   return g;
 }
 
-// 雷霆远程火箭炮：高机动卡车底盘 + 箱式定向管束（现代化模块化发射箱）
+// 雷霆远程火箭炮：重型装甲越野载具 + 模块化六联装定向发射箱
 function mlrs(side) {
-  const h = HULL[side], a = ACCENT[side];
-  const g = new THREE.Group();
-  g.add(box(0.92, 0.09, 0.42, h, 0, 0.15, 0));                   // 底盘
-  g.add(box(0.2, 0.2, 0.38, h, 0.36, 0.28, 0));                  // 装甲驾驶室
-  g.add(box(0.14, 0.07, 0.32, 0x1a1e24, 0.44, 0.31, 0));         // 防弹风挡
-  g.add(box(0.1, 0.1, 0.36, 0x3c444e, 0.2, 0.24, 0));            // 动力舱
-  g.add(wheels(0.1, 0.06, [-0.32, -0.05, 0.26], 0.24));
-  const tur = new THREE.Group(); tur.position.set(-0.16, 0.24, 0);
-  const pod = box(0.42, 0.26, 0.34, 0x3c444e, 0.02, 0.16, 0);    // 发射箱
-  pod.rotation.z = 0.42;
-  tur.add(pod);
-  const face = box(0.03, 0.22, 0.3, 0x14181e, 0.23, 0.25, 0);    // 箱口
-  face.rotation.z = 0.42;
-  tur.add(face);
-  for (let i = 0; i < 6; i++) {                                  // 3x2 定向管口
-    const tx = 0.245, ty = 0.19 + (i % 3) * 0.07, tz = (Math.floor(i / 3) - 0.5) * 0.1;
-    const tube = cyl(0.026, 0.026, 0.04, 0x0d1015, tx, ty, tz, { rz: -Math.PI / 2 + 0.42 });
-    tur.add(tube);
-  }
-  tur.add(box(0.1, 0.03, 0.1, a, -0.14, 0.12, 0, { em: a, emi: 0.3 })); // 阵营灯
-  g.add(tur);
-  g.userData.turret = tur;
-  return g;
-}
-
-// 长剑巡航导弹车：越野卡车底盘 + 起竖的发射箱
-function longsword(side) {
-  const h = HULL[side];
-  const g = new THREE.Group();
-  g.add(box(0.8, 0.1, 0.4, h, 0, 0.16, 0));                      // 底盘
-  g.add(box(0.18, 0.18, 0.38, h, 0.32, 0.3, 0));                 // 驾驶室
-  g.add(box(0.16, 0.06, 0.34, 0x1a1e24, 0.4, 0.26, 0));          // 风挡
-  g.add(wheels(0.1, 0.06, [-0.3, -0.1, 0.12, 0.3], 0.23));
-  // 液压支撑腿 ×4（起竖发射姿态）
-  for (const [lx, lz] of [[-0.32, 0.22], [-0.32, -0.22], [0.22, 0.22], [0.22, -0.22]])
-    g.add(cyl(0.028, 0.038, 0.12, 0x3c444e, lx, 0.08, lz));
-  // 车长导航雷达（板状）
-  g.add(box(0.03, 0.3, 0.02, 0x8a939c, 0.18, 0.5, -0.16));
-  g.add(box(0.14, 0.18, 0.015, 0xdde2e8, 0.18, 0.66, -0.16));
-  const tur = new THREE.Group(); tur.position.set(-0.12, 0.28, 0);
-  const tube = cyl(0.11, 0.11, 0.66, 0xdde2e8, 0.1, 0.18, 0, { rz: -Math.PI / 3.2 }); // 发射筒起竖
-  tur.add(tube);
-  tur.add(cone(0.11, 0.14, 0xc0392b, 0.36, 0.35, 0));            // 红色弹头
-  tur.children[1].rotation.z = -Math.PI / 3.2 + Math.PI / 2;
-  g.add(tur);
-  g.userData.turret = tur;
-  return g;
-}
-
-// 极光粒子束坦克：未来风格悬浮感 + 发光棱镜
-function aurora(side) {
-  const h = HULL[side];
-  const g = new THREE.Group();
+  const { paint, trim, deep, steel, carbon, light, amber } = palette(side);
+  const g = new THREE.Group(), hull = new Shell(), lights = new Shell();
+  hull.panel(carbon, [[-.5,.15,0,.07,.23],[.46,.15,0,.07,.23]]);
+  hull.panel(deep, [[.16,.28,0,.12,.21],[.42,.27,0,.11,.2],[.52,.22,0,.06,.17]]);
+  hull.panel(paint, [[.18,.37,0,.04,.18],[.38,.36,0,.04,.17]]);
+  hull.panel(0x112536, [[.41,.32,0,.05,.17],[.49,.28,0,.04,.15]]);
+  hull.panel(steel, [[-.48,.22,0,.055,.21],[.14,.22,0,.055,.21]]);
   for (const s of [-1, 1]) {
-    g.add(box(0.74, 0.12, 0.14, 0x1c2128, 0, 0.1, s * 0.24));
-    g.add(cyl(0.09, 0.11, 0.02, 0x7df9ff, 0.12, 0.045, s * 0.24, { em: 0x7df9ff, emi: 1.6 })); // 悬浮辉光垫
+    lights.panel(light, [[.47,.21,s*.13,.02,.035],[.52,.2,s*.13,.014,.025]]);
+    hull.panel(trim, [[.17,.26,s*.21,.03,.02],[.4,.26,s*.21,.03,.02]]);
   }
-  g.add(box(0.7, 0.12, 0.36, h, 0, 0.2, 0));
-  g.add(box(0.03, 0.1, 0.03, 0x1a1e24, -0.36, 0.3, 0));          // 尾部传感天线
-  const tur = new THREE.Group(); tur.position.set(-0.02, 0.3, 0);
-  tur.add(cyl(0.16, 0.2, 0.08, 0x2c343e, 0, 0, 0));
-  const prism = oct(0.13, 0x7df9ff, 0, 0.18, 0, { em: 0x7df9ff, emi: 1.6 }); // 充能棱镜
+  g.add(hull.mesh(), lights.mesh(true));
+  g.add(wheels(0.105, 0.07, [-0.34, -0.06, 0.28], 0.25));
+  const tur = new THREE.Group(); tur.position.set(-0.18, 0.28, 0);
+  const rack = new THREE.Group(); rack.rotation.z = 0.42;
+  const pod = new Shell(), plit = new Shell();
+  pod.panel(steel, [[-.22,.12,0,.135,.185],[.22,.12,0,.135,.185]]);
+  pod.panel(paint, [[-.18,.24,0,.035,.16],[.18,.24,0,.035,.16]]);
+  pod.panel(carbon, [[.21,.12,0,.11,.155],[.25,.12,0,.11,.155]]);
+  plit.panel(amber, [[.24,.15,0,.07,.12],[.26,.15,0,.05,.1]]);
+  plit.panel(light, [[-.18,.27,0,.018,.08],[-.08,.27,0,.018,.08]]);
+  rack.add(pod.mesh(), plit.mesh(true));
+  tur.add(rack);
+  g.add(tur);
+  g.userData.turret = tur;
+  return g;
+}
+
+// 长剑巡航导弹车：八轮重型底盘 + 装甲驾驶室 + 起竖巡航弹筒 + 相控阵雷达
+function longsword(side) {
+  const { paint, trim, deep, steel, carbon, light } = palette(side);
+  const g = new THREE.Group(), hull = new Shell(), lights = new Shell();
+  hull.panel(carbon, [[-.46,.16,0,.07,.22],[.44,.16,0,.07,.22]]);
+  hull.panel(deep, [[.16,.29,0,.11,.2],[.4,.28,0,.1,.19],[.48,.22,0,.055,.16]]);
+  hull.panel(0x112536, [[.38,.31,0,.045,.16],[.46,.27,0,.035,.14]]);
+  hull.panel(paint, [[-.44,.24,0,.05,.21],[.15,.24,0,.05,.2]]);
+  for (const s of [-1, 1]) lights.panel(light, [[.44,.22,s*.12,.02,.03],[.48,.21,s*.12,.015,.02]]);
+  g.add(hull.mesh(), lights.mesh(true));
+  g.add(wheels(0.1, 0.065, [-0.32, -0.1, 0.12, 0.32], 0.24));
+  for (const [lx, lz] of [[-0.34, 0.23], [-0.34, -0.23], [0.2, 0.23], [0.2, -0.23]])
+    g.add(cyl(0.028, 0.04, 0.14, 0x3c444e, lx, 0.08, lz));
+  g.add(box(0.03, 0.3, 0.02, 0x8a939c, 0.18, 0.5, -0.16));
+  g.add(box(0.15, 0.18, 0.02, 0xdde2e8, 0.18, 0.66, -0.16));
+  const tur = new THREE.Group(); tur.position.set(-0.12, 0.29, 0);
+  const tube = new Shell(), tlit = new Shell();
+  tube.panel(trim, [[-.22,.02,0,.115,.115],[.32,.36,0,.115,.115]]);
+  tube.panel(0xd4382a, [[.32,.36,0,.11,.11],[.47,.46,0,.03,.03]]);
+  tlit.panel(light, [[.1,.24,0,.122,.025],[.22,.32,0,.122,.025]]);
+  tur.add(tube.mesh(), tlit.mesh(true));
+  g.add(tur);
+  g.userData.turret = tur;
+  return g;
+}
+
+// 极光粒子束坦克：悬浮双浮筒底盘 + 发光引擎垫 + 充能棱镜炮塔
+function aurora(side) {
+  const { paint, trim, deep, steel, carbon, light } = palette(side);
+  const g = new THREE.Group(), hull = new Shell(), lights = new Shell();
+  hull.panel(carbon, [[-.44,.19,0,.07,.24],[.38,.19,0,.07,.23],[.5,.17,0,.04,.16]]);
+  hull.panel(paint, [[-.4,.26,0,.06,.22],[.3,.25,0,.055,.2],[.46,.21,0,.03,.13]]);
+  for (const s of [-1, 1]) {
+    hull.panel(deep, [[-.46,.14,s*.25,.075,.095],[.34,.14,s*.25,.075,.095],[.52,.13,s*.23,.04,.065]]);
+    hull.panel(trim, [[-.32,.21,s*.26,.028,.075],[.32,.2,s*.26,.028,.075]]);
+    lights.panel(light, [[-.34,.08,s*.25,.02,.075],[.36,.08,s*.25,.02,.075]]);
+    lights.panel(light, [[.42,.17,s*.23,.02,.045],[.51,.15,s*.22,.012,.03]]);
+  }
+  g.add(hull.mesh(), lights.mesh(true));
+  const tur = new THREE.Group(); tur.position.set(-0.02, 0.31, 0);
+  const crown = new Shell(), tlit = new Shell();
+  crown.panel(steel, [[-.2,.05,0,.06,.18],[.18,.05,0,.055,.16]]);
+  crown.panel(trim, [[-.15,.1,0,.04,.13],[.12,.09,0,.035,.11]]);
+  tlit.panel(light, [[.1,.09,0,.025,.025],[.45,.09,0,.018,.018]]);
+  tur.add(crown.mesh(), tlit.mesh(true));
+  const prism = oct(0.14, 0x7df9ff, 0, 0.21, 0, { em: 0x7df9ff, emi: 1.9 });
   tur.add(prism);
-  tur.add(box(0.3, 0.02, 0.02, 0x7df9ff, 0.22, 0.06, 0, { em: 0x7df9ff, emi: 0.8 }));
   g.add(tur);
   g.userData.turret = tur;
   g.userData.prism = prism;
   return g;
 }
 
-// 驮马无人采矿车：重卡驾驶室 + 自卸货斗
+// 驮马无人采矿车：重型装甲矿车 + 发光车灯 + 宽体自卸货斗
 function harvester(side) {
-  const h = HULL[side];
-  const g = new THREE.Group();
-  g.add(box(0.95, 0.12, 0.5, h, 0, 0.18, 0));
-  g.add(box(0.2, 0.22, 0.46, h, 0.38, 0.32, 0));                 // 驾驶室
-  g.add(box(0.14, 0.08, 0.4, 0x10141a, 0.44, 0.36, 0));          // 风挡
-  g.add(box(0.2, 0.05, 0.478, 0xffffff, 0.38, 0.235, 0, { map: tex(skin('haz'), 0.7, 0.4) })); // 驾驶室警示条
-  g.add(box(0.55, 0.2, 0.48, 0x4a4436, -0.14, 0.34, 0));         // 货斗
-  const ore = box(0.48, 0.08, 0.4, 0xd4af37, -0.14, 0.44, 0, { em: 0xd4af37, emi: 0.3 });
-  ore.visible = false;                                            // 有矿才显示
-  // 满载矿石晶簇（随货斗矿石一起显隐）
-  ore.add(oct(0.09, 0xe8c458, 0.12, 0.09, 0.08, { em: 0xe8c458, emi: 0.5 }));
-  ore.add(oct(0.07, 0xd4af37, -0.1, 0.08, -0.09, { em: 0xd4af37, emi: 0.5 }));
-  ore.add(oct(0.06, 0xffe08a, 0, 0.1, -0.02, { em: 0xffe08a, emi: 0.6 }));
+  const { paint, trim, deep, steel, carbon, light, amber } = palette(side);
+  const g = new THREE.Group(), hull = new Shell(), lights = new Shell();
+  hull.panel(carbon, [[-.52,.17,0,.08,.27],[.48,.17,0,.08,.26]]);
+  hull.panel(deep, [[.24,.32,0,.14,.25],[.46,.3,0,.12,.23],[.54,.24,0,.065,.2]]);
+  hull.panel(paint, [[.25,.42,0,.04,.22],[.44,.4,0,.035,.2]]);
+  hull.panel(0x112536, [[.44,.34,0,.05,.2],[.52,.29,0,.04,.18]]);
+  hull.panel(steel, [[-.5,.31,0,.13,.26],[.2,.31,0,.13,.26]]);
+  for (const s of [-1, 1]) {
+    hull.panel(trim, [[-.44,.38,s*.25,.035,.035],[.18,.38,s*.25,.035,.035]]);
+    lights.panel(amber, [[.48,.24,s*.16,.024,.042],[.54,.22,s*.16,.018,.032]]);
+    lights.panel(light, [[.3,.46,s*.14,.016,.03],[.36,.46,s*.14,.016,.03]]);
+  }
+  g.add(hull.mesh(), lights.mesh(true));
+  g.add(box(0.22, 0.05, 0.51, 0xffffff, 0.36, 0.23, 0, { map: tex(skin('haz'), 0.8, 0.4) }));
+  const ore = box(0.5, 0.08, 0.42, 0xd4af37, -0.15, 0.44, 0, { em: 0xd4af37, emi: 0.4 });
+  ore.visible = false;
+  ore.add(oct(0.1, 0xe8c458, 0.12, 0.09, 0.08, { em: 0xe8c458, emi: 0.7 }));
+  ore.add(oct(0.08, 0xd4af37, -0.1, 0.08, -0.09, { em: 0xd4af37, emi: 0.7 }));
+  ore.add(oct(0.07, 0xffe08a, 0, 0.11, -0.02, { em: 0xffe08a, emi: 0.9 }));
   g.add(ore);
-  g.add(wheels(0.11, 0.08, [-0.32, 0, 0.32], 0.27));
+  g.add(wheels(0.115, 0.085, [-0.34, 0, 0.34], 0.28));
   g.userData.oreFill = ore;
   return g;
 }
 
-// 基地车 MCV：八轮超重型底盘 + 折叠建筑模块
+// 基地车 MCV：八轮超重型装甲平台 + 折叠模块化舱体 + 警示信标
 function mcv(side) {
-  const h = HULL[side], a = ACCENT[side];
-  const g = new THREE.Group();
-  g.add(box(1.15, 0.16, 0.6, h, 0, 0.22, 0));
-  g.add(box(0.24, 0.24, 0.52, h, 0.44, 0.36, 0));                // 驾驶室
-  g.add(box(0.18, 0.1, 0.46, 0x10141a, 0.5, 0.38, 0));
-  g.add(box(0.24, 0.05, 0.53, 0xffffff, 0.44, 0.27, 0, { map: tex(skin('haz'), 0.8, 0.4) })); // 驾驶室警示条
-  const mod1 = box(0.5, 0.2, 0.52, 0x3c444e, -0.2, 0.4, 0);      // 折叠模块
-  mod1.rotation.z = 0.12; g.add(mod1);
-  const mod2 = box(0.3, 0.14, 0.52, a, -0.44, 0.44, 0, { em: a, emi: 0.2 });
-  mod2.rotation.z = 0.25; g.add(mod2);
-  const beacon = sph(0.038, 0xffc94d, -0.44, 0.56, 0, { em: 0xffc94d, emi: 1.8 }); // 展开警示灯
+  const { paint, trim, deep, steel, carbon, light, amber } = palette(side);
+  const g = new THREE.Group(), hull = new Shell(), lights = new Shell();
+  hull.panel(carbon, [[-.62,.2,0,.1,.32],[.56,.2,0,.1,.3]]);
+  hull.panel(deep, [[.3,.36,0,.15,.27],[.54,.34,0,.13,.25],[.62,.26,0,.07,.21]]);
+  hull.panel(0x112536, [[.5,.38,0,.055,.22],[.6,.32,0,.045,.19]]);
+  hull.panel(steel, [[-.56,.38,0,.14,.28],[.24,.36,0,.13,.28]]);
+  hull.panel(paint, [[-.5,.48,0,.06,.24],[.16,.46,0,.06,.24]]);
+  hull.panel(trim, [[-.44,.52,0,.025,.18],[-.1,.52,0,.025,.18]]);
+  for (const s of [-1, 1]) {
+    lights.panel(light, [[-.5,.42,s*.28,.025,.02],[.18,.42,s*.28,.025,.02]]);
+    lights.panel(amber, [[.56,.26,s*.16,.024,.04],[.62,.24,s*.16,.018,.03]]);
+  }
+  g.add(hull.mesh(), lights.mesh(true));
+  g.add(box(0.24, 0.05, 0.55, 0xffffff, 0.44, 0.27, 0, { map: tex(skin('haz'), 0.8, 0.4) }));
+  const beacon = sph(0.045, 0xffc94d, -0.44, 0.59, 0, { em: 0xffc94d, emi: 2.2 });
   g.add(beacon);
-  g.userData.bob = { obj: beacon, y: 0.56 };
-  g.add(wheels(0.13, 0.09, [-0.42, -0.14, 0.14, 0.42], 0.32));
+  g.userData.bob = { obj: beacon, y: 0.59 };
+  g.add(wheels(0.13, 0.09, [-0.44, -0.15, 0.15, 0.44], 0.33));
   return g;
 }
 
 // —— 超级进化：阵营专属兵种 ——
 
-// 基洛夫重型飞艇：巨型气囊 + 三鳍尾 + 武装吊舱 + 双引擎旋转螺旋桨 + 挂弹架
+// 基洛夫重型飞艇：削面装甲重型飞艇 + 肋甲壳 + 能量识别带 + 武装吊舱 + 双螺旋桨
 function kirov(side) {
-  const h = HULL[side], a = ACCENT[side];
-  const g = new THREE.Group();
-  const env = sph(0.62, 0x6a7078, 0, 0, 0, { seg: 14 }); // 灰色巨型气囊
-  env.scale.set(2.0, 0.78, 0.82);
-  g.add(env);
-  // 气囊环向肋条（结构缝质感）+ 鼻锥
-  for (const [rx, rr] of [[-0.4, 0.4], [0.12, 0.48], [0.6, 0.42]]) {
-    const rib = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.014, 6, 22), mat(0x565c64, { metal: 0.4, rough: 0.5 }));
-    rib.rotation.y = Math.PI / 2;
-    rib.position.set(rx, 0, 0);
-    rib.scale.set(1, 0.8, 0.86);
-    g.add(rib);
+  const { paint, trim, deep, steel, carbon, light, amber } = palette(side);
+  const g = new THREE.Group(), hull = new Shell(), lights = new Shell();
+  hull.panel(steel, [[-1.32,0,0,.16,.14],[-.85,.02,0,.44,.42],[.15,.03,0,.52,.5],[.98,.01,0,.38,.36],[1.42,0,0,.1,.1]]);
+  hull.panel(paint, [[-.75,.42,0,.12,.34],[.2,.48,0,.13,.38],[.92,.32,0,.09,.28]]);
+  hull.panel(carbon, [[-1.18,.38,0,.22,.05],[-.82,.38,0,.16,.05]]);
+  for (const s of [-1, 1]) {
+    hull.panel(deep, [[-1.22,.06,s*.42,.04,.22],[-.82,.06,s*.38,.05,.18]]);
+    lights.panel(light, [[-.78,.1,s*.48,.035,.04],[.88,.1,s*.44,.035,.04]]);
   }
-  const nose = cone(0.16, 0.28, 0x6a7078, 1.34, 0, 0);
-  nose.rotation.z = -Math.PI / 2;
-  g.add(nose);
-  const stripe = box(1.6, 0.06, 0.02, a, 0, 0.1, 0.51, { em: a, emi: 0.4 }); // 阵营识别条纹
-  stripe.rotation.z = 0.05;
-  g.add(stripe);
-  // 尾鳍：垂尾 + 左右平尾
-  g.add(box(0.03, 0.4, 0.3, 0x555b63, -1.08, 0.34, 0));
-  for (const s of [-1, 1]) g.add(box(0.34, 0.03, 0.26, 0x555b63, -1.08, 0.14, s * 0.14));
-  // 武装吊舱（阵营涂装）+ 舷窗
-  g.add(box(0.56, 0.16, 0.2, h, 0.08, -0.52, 0));
-  for (let i = 0; i < 4; i++) g.add(box(0.05, 0.04, 0.012, 0xffe9a8, -0.08 + i * 0.11, -0.5, 0.104, { em: 0xffe9a8, emi: 1.2 })); // 发光舷窗
-  // 双引擎短舱 + 旋转螺旋桨模糊盘
+  hull.panel(deep, [[-.26,-.52,0,.11,.14],[.42,-.52,0,.11,.14],[.54,-.5,0,.07,.1]]);
+  lights.panel(amber, [[-.14,-.5,0,.04,.145],[.38,-.5,0,.04,.145]]);
+  hull.panel(trim, [[.96,.02,0,.39,.38],[1.12,.01,0,.3,.28]]);
+  g.add(hull.mesh(), lights.mesh(true));
   const rotors = [];
   for (const s of [-1, 1]) {
-    g.add(cyl(0.05, 0.07, 0.3, 0x3c444e, -0.62, -0.22, s * 0.44, { rz: -Math.PI / 2 }));
-    const prop = cyl(0.3, 0.3, 0.012, 0x181c22, -0.8, -0.22, s * 0.44, { rz: -Math.PI / 2, alpha: 0.45 });
+    g.add(cyl(0.055, 0.08, 0.34, 0x2a3440, -0.62, -0.22, s * 0.48, { rz: -Math.PI / 2 }));
+    const prop = cyl(0.32, 0.32, 0.014, 0x181c22, -0.82, -0.22, s * 0.48, { rz: -Math.PI / 2, alpha: 0.45 });
     rotors.push(prop);
     g.add(prop);
+    g.add(box(0.05, 0.14, 0.03, 0x3c444e, 0.16, -0.64, s * 0.22));
+    g.add(cyl(0.045, 0.045, 0.18, 0x2c343e, 0.16, -0.75, s * 0.22, { rz: -Math.PI / 2 }));
   }
   g.userData.rotors = rotors;
-  // 两侧挂弹架
-  for (const s of [-1, 1]) {
-    g.add(box(0.05, 0.14, 0.03, 0x3c444e, 0.16, -0.63, s * 0.22));
-    g.add(cyl(0.045, 0.045, 0.16, 0x2c343e, 0.16, -0.74, s * 0.22, { rz: -Math.PI / 2 }));
-  }
   return g;
 }
 
-// 天启突击坦克：宽体双履带 + 4×爆反 + 四联炮管炮塔 + 肩部防空导弹巢
+// 天启突击坦克：超宽双履带削面装甲车体 + 四联重炮塔 + 肩部导弹巢 + 反应核辉光
 function apoc(side) {
-  const h = HULL[side], a = ACCENT[side];
-  const g = new THREE.Group();
+  const { paint, trim, deep, steel, carbon, light } = palette(side);
+  const g = new THREE.Group(), hull = new Shell(), lights = new Shell();
+  hull.panel(carbon, [[-.56,.2,0,.14,.32],[.4,.2,0,.14,.33],[.6,.22,0,.07,.27]]);
+  hull.panel(deep, [[-.54,.32,0,.09,.4],[.34,.32,0,.11,.38],[.62,.25,0,.05,.25]]);
+  hull.panel(paint, [[-.44,.38,0,.05,.32],[.28,.37,0,.05,.3]]);
   for (const s of [-1, 1]) {
-    g.add(trackAssembly(1.0, 0, s * 0.34));
-    g.add(box(0.9, 0.12, 0.04, h, -0.02, 0.26, s * 0.45));
+    const z = s * .39;
+    hull.panel(DARK, [[-.58,.15,z,.06,.1],[-.48,.14,z,.13,.12],[.48,.14,z,.13,.12],[.62,.17,z,.06,.09]]);
+    hull.panel(steel, [[-.56,.27,z,.08,.11],[.44,.27,z,.08,.12],[.64,.23,z,.05,.08]]);
+    hull.panel(paint, [[-.48,.31,z,.06,.115],[.38,.31,z,.06,.115]]);
+    lights.panel(light, [[.54,.3,z,.035,.07],[.62,.26,z,.018,.045]]);
   }
-  g.add(box(0.95, 0.2, 0.56, h, 0, 0.28, 0));
-  const glacis = box(0.22, 0.18, 0.5, h, 0.48, 0.27, 0);
-  glacis.rotation.z = -0.5;
-  g.add(glacis);
-  for (const [bx, bz] of [[0.38, -0.16], [0.38, 0.16], [0.56, 0]]) {
-    const era = box(0.13, 0.04, 0.13, 0x2c343e, bx, 0.38, bz);
-    era.rotation.z = -0.5;
-    g.add(era);
-  }
-  const tur = new THREE.Group();
-  tur.position.set(-0.06, 0.44, 0);
-  tur.add(box(0.5, 0.16, 0.44, h, 0, 0.02, 0));
-  tur.add(box(0.26, 0.04, 0.28, a, -0.08, 0.12, 0, { em: a, emi: 0.3 }));
+  g.add(hull.mesh(), lights.mesh(true));
+  const tur = new THREE.Group(); tur.position.set(-0.06, 0.46, 0);
+  const crown = new Shell(), tlit = new Shell();
+  crown.panel(carbon, [[-.38,.04,0,.08,.26],[.26,.04,0,.075,.24]]);
+  crown.panel(paint, [[-.34,.12,0,.1,.24],[.22,.11,0,.09,.22],[.3,.07,0,.05,.16]]);
+  crown.panel(steel, [[-.36,.22,0,.07,.19],[-.12,.22,0,.07,.19]]);
+  crown.panel(trim, [[-.26,.24,0,.025,.22],[.14,.2,0,.025,.16]]);
+  tlit.panel(light, [[-.28,.16,0,.03,.25],[.14,.15,0,.03,.23]]);
   const barrels = [];
-  for (const [bx, bz] of [[0.24, -0.13], [0.24, 0.13], [0.34, -0.05], [0.34, 0.05]]) {
-    const gun = barrel(0.6, 0.026, bx, 0.05, bz);
+  for (const [bx, bz] of [[0.28, -0.14], [0.28, 0.14], [0.38, -0.055], [0.38, 0.055]]) {
+    const gun = barrel(0.64, 0.028, bx, 0.06, bz);
     barrels.push(gun);
     tur.add(gun);
   }
+  tur.add(crown.mesh(), tlit.mesh(true));
   tur.userData.barrels = barrels;
-  tur.add(box(0.2, 0.1, 0.3, 0x3c444e, -0.2, 0.16, 0)); // 肩部防空导弹巢
-  tur.add(rws(-0.18, 0.14, 0.12));
-  tur.add(antenna(-0.28, 0.08, -0.16, 0.3));
+  tur.add(antenna(-0.34, 0.12, -0.18, 0.34));
   g.add(tur);
   g.userData.turret = tur;
   return g;
 }
 
-// 光棱坦克：轻型底盘 + 晶体折射阵列（中央大晶 + 双侧小晶）+ 聚焦导轨
+// 光棱坦克：轻型次世代削面底盘 + 晶体折射阵列（中央大晶 + 双侧小晶）+ 能量导轨
 function prism(side) {
-  const h = HULL[side];
-  const g = new THREE.Group();
-  for (const s of [-1, 1]) g.add(trackAssembly(0.7, 0, s * 0.24));
-  g.add(box(0.66, 0.14, 0.4, h, 0, 0.22, 0));
-  const tur = new THREE.Group();
-  tur.position.set(-0.02, 0.32, 0);
-  tur.add(cyl(0.16, 0.2, 0.09, 0x2c343e, 0, 0, 0));
-  const c1 = oct(0.15, 0xbfff9f, 0.06, 0.2, 0, { em: 0xbfff9f, emi: 1.8 });
-  const c2 = oct(0.09, 0xd6ffb8, 0.06, 0.2, 0.16, { em: 0xbfff9f, emi: 1.4 });
-  const c3 = oct(0.09, 0xd6ffb8, 0.06, 0.2, -0.16, { em: 0xbfff9f, emi: 1.4 });
+  const { paint, trim, deep, steel, carbon, light } = palette(side);
+  const g = new THREE.Group(), hull = new Shell(), lights = new Shell();
+  hull.panel(carbon, [[-.44,.16,0,.09,.22],[.36,.16,0,.09,.22],[.48,.17,0,.05,.17]]);
+  hull.panel(deep, [[-.42,.25,0,.07,.27],[.3,.25,0,.07,.25],[.46,.21,0,.04,.17]]);
+  for (const s of [-1, 1]) {
+    const z = s * .25;
+    hull.panel(DARK, [[-.44,.12,z,.09,.075],[.42,.12,z,.09,.075]]);
+    hull.panel(paint, [[-.4,.23,z,.065,.085],[.38,.23,z,.065,.085]]);
+    hull.panel(trim, [[.28,.27,z,.03,.075],[.44,.23,z,.022,.055]]);
+    lights.panel(0xbfff9f, [[.38,.25,z,.022,.05],[.46,.22,z,.014,.035]]);
+  }
+  g.add(hull.mesh(), lights.mesh(true));
+  const tur = new THREE.Group(); tur.position.set(-0.02, 0.33, 0);
+  const crown = new Shell(), tlit = new Shell();
+  crown.panel(steel, [[-.22,.05,0,.06,.18],[.18,.05,0,.055,.16]]);
+  crown.panel(trim, [[-.16,.11,0,.035,.13],[.12,.1,0,.03,.11]]);
+  tlit.panel(new THREE.Color(0xbfff9f).multiplyScalar(2.2), [[.08,.15,0,.022,.028],[.46,.15,0,.016,.02]]);
+  tur.add(crown.mesh(), tlit.mesh(true));
+  const c1 = oct(0.16, 0xbfff9f, 0.06, 0.22, 0, { em: 0xbfff9f, emi: 2.0 });
+  const c2 = oct(0.095, 0xd6ffb8, 0.06, 0.21, 0.17, { em: 0xbfff9f, emi: 1.5 });
+  const c3 = oct(0.095, 0xd6ffb8, 0.06, 0.21, -0.17, { em: 0xbfff9f, emi: 1.5 });
   tur.add(c1, c2, c3);
-  tur.add(box(0.3, 0.02, 0.03, 0xbfff9f, 0.24, 0.16, 0, { em: 0xbfff9f, emi: 1 }));
   g.add(tur);
   g.userData.turret = tur;
   g.userData.prism = c1;
   return g;
 }
 
-// 幻影坦克：轻型光束坦克 + 树形伪装形态（renderer 按迷彩状态切换两个子组可见性）
+// 幻影坦克：隐身多面削角车体 + 树形伪装形态（renderer 按迷彩状态切换两个子组可见性）
 function mirage(side) {
-  const h = HULL[side], a = ACCENT[side];
+  const { paint, trim, deep, steel, carbon, light } = palette(side);
   const g = new THREE.Group();
-  const tank = new THREE.Group();
-  for (const s of [-1, 1]) tank.add(trackAssembly(0.66, 0, s * 0.22));
-  tank.add(box(0.6, 0.13, 0.36, h, 0, 0.2, 0));
-  const tur = new THREE.Group();
-  tur.position.set(0, 0.3, 0);
-  tur.add(box(0.3, 0.1, 0.26, h, 0, 0.01, 0));
-  tur.add(cyl(0.035, 0.035, 0.4, 0xdde2e8, 0.2, 0.05, 0, { rz: -Math.PI / 2 }));
-  tur.add(sph(0.05, 0xc9f2ff, 0.4, 0.05, 0, { em: 0xc9f2ff, emi: 1.6 }));
-  tur.add(box(0.14, 0.03, 0.14, a, -0.1, 0.08, 0, { em: a, emi: 0.35 }));
+  const tank = new THREE.Group(), hull = new Shell(), lights = new Shell();
+  hull.panel(carbon, [[-.4,.14,0,.08,.21],[.36,.14,0,.08,.2],[.48,.16,0,.04,.14]]);
+  hull.panel(deep, [[-.38,.23,0,.07,.25],[.26,.23,0,.07,.24],[.46,.19,0,.035,.14]]);
+  for (const s of [-1, 1]) {
+    hull.panel(DARK, [[-.4,.11,s*.23,.085,.07],[.38,.11,s*.23,.085,.07]]);
+    hull.panel(paint, [[-.34,.22,s*.23,.05,.07],[.34,.21,s*.22,.05,.065]]);
+    lights.panel(light, [[.36,.22,s*.16,.018,.04],[.44,.2,s*.14,.012,.03]]);
+  }
+  tank.add(hull.mesh(), lights.mesh(true));
+  const tur = new THREE.Group(); tur.position.set(0, 0.31, 0);
+  const crown = new Shell();
+  crown.panel(steel, [[-.22,.04,0,.06,.16],[.16,.04,0,.055,.14],[.24,.02,0,.03,.09]]);
+  crown.panel(trim, [[-.15,.1,0,.025,.12],[.08,.09,0,.022,.1]]);
+  tur.add(crown.mesh());
+  tur.add(cyl(0.032, 0.038, 0.44, 0xdde2e8, 0.24, 0.05, 0, { rz: -Math.PI / 2 }));
+  tur.add(sph(0.052, 0xc9f2ff, 0.46, 0.05, 0, { em: 0xc9f2ff, emi: 2.0 }));
   tank.add(tur);
   tank.userData.turret = tur;
   g.add(tank);
@@ -444,99 +479,107 @@ function mirage(side) {
   return g;
 }
 
-// 泰坦重型机甲：双足行走机构（髋/膝关节摆动）+ 重装甲躯干 + 双联电磁轨道炮 + 发光反应核心
+// 泰坦重型机甲：双足削面装甲腿 + 重型削面胸甲 + 发光反应核心 + 双联电磁轨道炮
 function titan(side) {
-  const h = HULL[side], a = ACCENT[side];
+  const { paint, trim, deep, steel, carbon, light } = palette(side);
   const g = new THREE.Group();
   const legs = [];
   for (const s of [-1, 1]) {
-    const hip = new THREE.Group(); hip.position.set(-0.05, 0.66, s * 0.24);
-    hip.add(cyl(0.095, 0.095, 0.14, 0x2c343e, 0.02, 0, 0, { rx: Math.PI / 2 }));  // 髋关节
-    hip.add(box(0.2, 0.28, 0.15, 0x3c444e, 0.02, -0.17, 0));                       // 大腿液压杆
-    hip.add(box(0.14, 0.06, 0.17, a, 0.02, -0.05, 0, { em: a, emi: 0.3 }));        // 大腿识别带
-    const knee = new THREE.Group(); knee.position.set(0.03, -0.33, 0);
-    knee.add(cyl(0.075, 0.075, 0.12, 0x2c343e, 0, 0, 0, { rx: Math.PI / 2 }));     // 膝关节
-    knee.add(box(0.17, 0.26, 0.13, 0x333a44, 0, -0.14, 0));                        // 小腿
-    knee.add(cyl(0.035, 0.035, 0.2, 0x1a1e24, 0.06, -0.08, s * 0.07, { rx: -0.4 })); // 踝部液压
-    knee.add(box(0.28, 0.06, 0.2, DARK, 0.03, -0.3, 0));                           // 防滑脚掌
+    const hip = new THREE.Group(); hip.position.set(-0.05, 0.68, s * 0.26);
+    const thigh = new Shell();
+    thigh.panel(steel, [[-.09,-.02,0,.1,.09],[.12,-.02,0,.1,.09]]);
+    thigh.panel(deep, [[-.08,-.17,0,.14,.095],[.12,-.17,0,.14,.095]]);
+    thigh.panel(paint, [[-.06,-.1,0,.05,.11],[.11,-.1,0,.05,.11]]);
+    hip.add(thigh.mesh());
+    const knee = new THREE.Group(); knee.position.set(0.03, -0.34, 0);
+    const shin = new Shell();
+    shin.panel(carbon, [[-.07,0,0,.08,.08],[.09,0,0,.08,.08]]);
+    shin.panel(steel, [[-.08,-.15,0,.14,.085],[.1,-.15,0,.14,.085]]);
+    shin.panel(DARK, [[-.15,-.31,0,.045,.12],[.18,-.31,0,.045,.12]]);
+    knee.add(shin.mesh());
     hip.add(knee);
     g.add(hip);
     legs.push({ hip, knee });
   }
   g.userData.legs = legs;
-  const tur = new THREE.Group(); tur.position.set(0, 0.84, 0);
-  tur.add(box(0.52, 0.32, 0.46, h, 0, 0.06, 0));                 // 主装甲箱体
-  tur.add(box(0.16, 0.13, 0.28, 0x1a1e24, 0.27, 0.1, 0));        // 装甲座舱
-  tur.add(box(0.04, 0.06, 0.2, 0x7df9ff, 0.3, 0.1, 0, { em: 0x7df9ff, emi: 1.2 })); // 座舱传感缝
-  tur.add(box(0.22, 0.04, 0.3, a, -0.22, 0.16, 0, { em: a, emi: 0.35 }));  // 阵营识别带
-  for (const s of [-1, 1]) tur.add(box(0.18, 0.14, 0.13, 0x3c444e, -0.12, 0.28, s * 0.26)); // 肩部导弹巢
-  const gun1 = barrel(0.5, 0.032, 0.32, 0.05, -0.14);            // 双联电磁轨道炮
-  const gun2 = barrel(0.5, 0.032, 0.32, 0.05, 0.14);
-  tur.add(gun1); tur.add(gun2);
+  const tur = new THREE.Group(); tur.position.set(0, 0.86, 0);
+  const torso = new Shell(), tlit = new Shell();
+  torso.panel(carbon, [[-.32,.04,0,.17,.26],[.26,.06,0,.19,.27],[.36,.04,0,.12,.2]]);
+  torso.panel(paint, [[-.28,.16,0,.14,.28],[.22,.18,0,.15,.27],[.34,.12,0,.09,.19]]);
+  torso.panel(trim, [[-.22,.28,0,.04,.22],[.16,.28,0,.04,.2]]);
+  tlit.panel(light, [[.28,.14,0,.048,.16],[.36,.12,0,.038,.13]]);
+  for (const s of [-1, 1]) {
+    torso.panel(steel, [[-.22,.32,s*.29,.1,.095],[.08,.32,s*.29,.1,.095]]);
+    tlit.panel(0xff8c38, [[.08,.32,s*.29,.06,.06],[.11,.32,s*.29,.05,.05]]);
+  }
+  tur.add(torso.mesh(), tlit.mesh(true));
+  const gun1 = barrel(0.56, 0.034, 0.36, 0.06, -0.17);
+  const gun2 = barrel(0.56, 0.034, 0.36, 0.06, 0.17);
+  tur.add(gun1, gun2);
   tur.userData.barrels = [gun1, gun2];
-  const core = oct(0.09, 0x7df9ff, 0.08, 0.05, 0, { em: 0x7df9ff, emi: 1.5 }); // 反应核心
+  const core = oct(0.11, 0x7df9ff, 0.12, 0.06, 0, { em: 0x7df9ff, emi: 2.0 });
   tur.add(core);
-  tur.add(antenna(-0.28, 0.28, -0.18, 0.36));
+  tur.add(antenna(-0.28, 0.32, -0.18, 0.38));
   g.add(tur);
   g.userData.turret = tur;
   g.userData.prism = core;
   return g;
 }
 
-// 空天航母「陨星」（红军终极飞行单位）：扁平巨舰 + 舰岛 + 悬浮引擎阵 + 舰载机挂架
+// 空天航母「陨星」：削面飞翼巨舰 + 装甲舰岛 + 舰首等离子炮 + 四发悬浮引擎
 function carrier(side) {
-  const h = HULL[side], a = ACCENT[side];
-  const g = new THREE.Group();
-  g.add(box(2.6, 0.28, 0.9, h, 0, 0, 0));                          // 主舰体
-  g.add(box(1.8, 0.16, 0.68, 0x3c444e, -0.1, 0.21, 0));            // 上层甲板
-  g.add(box(0.42, 0.3, 0.24, h, 0.28, 0.4, 0.22));                 // 舰岛（右舷）
-  g.add(box(0.16, 0.1, 0.16, 0x1a1e24, 0.28, 0.6, 0.22));          // 雷达罩
-  g.add(antenna(0.28, 0.64, 0.22, 0.3));
-  g.add(cyl(0.06, 0.09, 0.7, METAL, 1.45, 0.06, 0, { rz: -Math.PI / 2 })); // 舰首能量炮
-  g.add(cyl(0.12, 0.16, 0.06, 0x7df9ff, 1.78, 0.06, 0, { rz: -Math.PI / 2, em: 0x7df9ff, emi: 1.8 })); // 炮口辉光
-  // 四台悬浮引擎（尾部，旋翼模糊盘发光）
+  const { paint, trim, deep, steel, carbon, light } = palette(side);
+  const g = new THREE.Group(), hull = new Shell(), lights = new Shell();
+  hull.panel(carbon, [[-1.4,0,0,.14,.42],[.8,0,0,.16,.5],[1.5,0,0,.08,.24]]);
+  hull.panel(deep, [[-1.3,.14,0,.11,.46],[.75,.16,0,.12,.48],[1.42,.09,0,.06,.22]]);
+  hull.panel(steel, [[-1.1,.26,0,.07,.34],[.55,.26,0,.07,.34]]);
+  hull.panel(paint, [[.05,.44,.22,.16,.15],[.52,.44,.22,.14,.14]]);
+  hull.panel(trim, [[.1,.58,.22,.04,.12],[.44,.58,.22,.04,.11]]);
+  for (const s of [-1, 1]) {
+    hull.panel(paint, [[-1.2,.08,s*.55,.06,.24],[.5,.08,s*.58,.06,.26],[1.1,.06,s*.35,.04,.12]]);
+    lights.panel(light, [[-1.15,.1,s*.72,.025,.04],[.75,.1,s*.68,.025,.04]]);
+  }
+  lights.panel(light, [[1.38,.08,0,.05,.07],[1.78,.08,0,.06,.06]]);
+  g.add(hull.mesh(), lights.mesh(true));
+  g.add(antenna(0.28, 0.64, 0.22, 0.32));
   const rotors = [];
-  for (const [ex, ez] of [[-1.15, -0.28], [-1.15, 0.28], [-0.75, -0.34], [-0.75, 0.34]]) {
-    g.add(cyl(0.15, 0.19, 0.12, 0x2c343e, ex, -0.08, ez));
-    const r = cyl(0.2, 0.2, 0.02, 0x7df9ff, ex - 0.1, -0.08, ez, { rz: -Math.PI / 2, em: 0x7df9ff, emi: 1.5, alpha: 0.55 });
+  for (const [ex, ez] of [[-1.15, -0.32], [-1.15, 0.32], [-0.72, -0.4], [-0.72, 0.4]]) {
+    g.add(cyl(0.16, 0.2, 0.12, 0x2c343e, ex, -0.08, ez));
+    const r = cyl(0.22, 0.22, 0.02, 0x7df9ff, ex - 0.1, -0.08, ez, { rz: -Math.PI / 2, em: 0x7df9ff, emi: 1.8, alpha: 0.6 });
     rotors.push(r); g.add(r);
   }
   g.userData.rotors = rotors;
-  // 舰载自爆机挂架（两舷 2+2）
   for (const s of [-1, 1]) for (const dx of [-0.35, 0.35]) {
     const drone = new THREE.Group();
     drone.add(box(0.16, 0.03, 0.12, 0x2c343e, 0, 0, 0));
-    drone.add(box(0.02, 0.012, 0.1, 0x3c444e, 0.06, 0.005, 0));
-    drone.add(box(0.05, 0.02, 0.05, 0xc0392b, 0.09, 0, 0));
-    drone.position.set(dx, -0.22, s * 0.5);
+    drone.add(box(0.05, 0.02, 0.05, 0xff5021, 0.09, 0, 0, { em: 0xff5021, emi: 1.4 }));
+    drone.position.set(dx, -0.22, s * 0.52);
     g.add(drone);
   }
-  // 阵营识别灯带（两舷）
-  g.add(box(2.3, 0.04, 0.02, a, -0.1, 0.06, 0.46, { em: a, emi: 0.5 }));
-  g.add(box(2.3, 0.04, 0.02, a, -0.1, 0.06, -0.46, { em: a, emi: 0.5 }));
   return g;
 }
 
-// 浮空炮艇「晨曦」（蓝军科幻单位）：流线机身 + 双等离子吊舱 + 涵道风扇
+// 浮空炮艇「晨曦」：次世代前掠翼科幻炮艇 + 双等离子炮舱 + 尾部涵道风扇
 function gunship(side) {
-  const h = HULL[side], a = ACCENT[side];
-  const g = new THREE.Group();
-  g.add(cyl(0.16, 0.22, 0.8, h, 0, 0, 0, { rz: -Math.PI / 2 }));   // 流线机身
-  g.add(sph(0.1, 0x7df9ff, 0.42, -0.02, 0, { em: 0x7df9ff, emi: 1.4 })); // 前部传感球
-  g.add(box(0.5, 0.03, 0.5, 0x2c343e, -0.05, 0.15, 0));            // 环形顶翼盘
-  // 双等离子吊舱（炮口辉光）
+  const { paint, trim, deep, steel, carbon, light } = palette(side);
+  const g = new THREE.Group(), hull = new Shell(), lights = new Shell();
+  hull.panel(carbon, [[-.52,0,0,.1,.16],[.12,.02,0,.15,.22],[.58,-.01,0,.06,.1]]);
+  hull.panel(paint, [[-.44,.12,0,.07,.15],[.14,.14,0,.09,.18],[.48,.05,0,.04,.1]]);
+  hull.panel(0x167da1, [[.08,.17,0,.07,.13],[.42,.08,0,.04,.09]]);
+  hull.panel(trim, [[-.32,.18,0,.028,.12],[.08,.19,0,.028,.12]]);
   for (const s of [-1, 1]) {
-    g.add(cyl(0.05, 0.06, 0.3, METAL, 0.15, -0.12, s * 0.2, { rz: -Math.PI / 2 }));
-    g.add(sph(0.05, 0x9fe8ff, 0.31, -0.12, s * 0.2, { em: 0x9fe8ff, emi: 1.8 }));
+    hull.panel(deep, [[-.42,.04,s*.24,.06,.16],[.16,.02,s*.34,.05,.18],[.42,-.02,s*.24,.03,.08]]);
+    hull.panel(steel, [[-.05,-.12,s*.22,.055,.06],[.32,-.12,s*.22,.045,.05]]);
+    lights.panel(light, [[.3,-.12,s*.22,.04,.04],[.38,-.12,s*.22,.03,.03]]);
+    lights.panel(light, [[-.28,.06,s*.38,.018,.03],[.22,.03,s*.46,.018,.03]]);
   }
-  // 尾部双涵道风扇（旋转让模糊盘）
+  g.add(hull.mesh(), lights.mesh(true));
   const rotors = [];
   for (const s of [-1, 1]) {
-    const r = cyl(0.16, 0.16, 0.02, 0x181c22, -0.42, 0.12, s * 0.12, { alpha: 0.5 });
+    const r = cyl(0.17, 0.17, 0.02, 0x7df9ff, -0.45, 0.1, s * 0.18, { em: 0x7df9ff, emi: 1.2, alpha: 0.55 });
     rotors.push(r); g.add(r);
   }
   g.userData.rotors = rotors;
-  g.add(box(0.12, 0.02, 0.02, a, -0.42, 0.2, 0, { em: a, emi: 0.5 })); // 尴部识别灯
   return g;
 }
 
@@ -592,262 +635,341 @@ function reaper(side) {
   return g;
 }
 
-// ================= 步兵 =================
+// ================= 步兵（次世代动力外骨骼单兵） =================
 
 function infantry(type, side) {
-  const h = HULL[side];
+  const { paint, trim, deep, steel, carbon, light } = palette(side);
   const g = new THREE.Group();
-  // 双腿（行走摆动：渲染层驱动 hip 关节）
   const legs = [];
   for (const s of [-1, 1]) {
     const hip = new THREE.Group();
-    hip.position.set(0, 0.13, s * 0.032);
-    hip.add(box(0.045, 0.13, 0.05, DARK, 0, -0.065, 0));
+    hip.position.set(0, 0.14, s * 0.036);
+    hip.add(box(0.05, 0.14, 0.052, carbon, 0, -0.07, 0));
+    hip.add(box(0.056, 0.05, 0.058, steel, 0.005, -0.05, 0));
     g.add(hip);
     legs.push({ hip });
   }
   g.userData.legs = legs;
-  g.add(cyl(0.06, 0.075, 0.14, type === 'sniper' ? 0x2e3a2e : h, 0, 0.19, 0)); // 作战服（狙击手吉利布色）
-  g.add(box(0.05, 0.1, 0.07, 0x2c343e, -0.065, 0.2, 0));   // 背包（背在 -x 后侧）
-  g.add(box(0.09, 0.05, 0.11, 0x39424c, 0, 0.243, 0));     // 战术背心
-  for (const s of [-1, 1]) g.add(box(0.055, 0.025, 0.04, 0x39424c, 0, 0.262, s * 0.06)); // 护肩
-  g.add(sph(0.055, type === 'engineer' ? 0xffd866 : type === 'sniper' ? 0x2e3a2e : h, 0, 0.3, 0)); // 头盔
-  const yaw = new THREE.Group(); yaw.position.y = 0.21;
-  if (type === 'rocket') yaw.add(cyl(0.03, 0.03, 0.26, 0x555f6a, 0.06, 0.06, 0, { rz: -Math.PI / 2.4 })); // 肩扛火箭筒
-  else if (type === 'sniper') {                                   // 反器材狙击枪（长枪管+瞄具+两脚架）
-    yaw.add(box(0.34, 0.02, 0.02, 0x1a1e24, 0.17, 0.03, 0));
-    yaw.add(cyl(0.014, 0.014, 0.05, 0x0d1015, 0.12, 0.06, 0, { rz: -Math.PI / 2 })); // 瞄具
-    yaw.add(box(0.02, 0.06, 0.01, 0x1a1e24, 0.26, -0.01, 0));
+  const suit = new Shell(), slit = new Shell();
+  const bodyCol = type === 'sniper' ? 0x2c3e32 : paint;
+  suit.panel(bodyCol, [[-.06,.2,0,.075,.07],[.06,.2,0,.075,.07]]);
+  suit.panel(steel, [[-.085,.22,0,.06,.055],[-.04,.22,0,.06,.055]]); // 动力背包
+  suit.panel(type === 'engineer' ? 0xffd866 : type === 'sniper' ? 0x2c3e32 : trim,
+    [[-.045,.31,0,.052,.052],[.05,.31,0,.052,.052]]); // 战术头盔
+  for (const s of [-1, 1]) suit.panel(deep, [[-.035,.26,s*.075,.028,.03],[.035,.26,s*.075,.028,.03]]); // 护肩
+  slit.panel(light, [[.042,.31,0,.018,.042],[.062,.31,0,.014,.035]]); // 发光战术目镜
+  g.add(suit.mesh(), slit.mesh(true));
+  const yaw = new THREE.Group(); yaw.position.y = 0.22;
+  if (type === 'rocket') {
+    yaw.add(cyl(0.032, 0.035, 0.28, steel, 0.06, 0.06, 0, { rz: -Math.PI / 2.4 }));
+    yaw.add(box(0.05, 0.04, 0.04, 0xff8c38, 0.18, 0.1, 0, { em: 0xff8c38, emi: 1.5 }));
+  } else if (type === 'sniper') {
+    yaw.add(box(0.36, 0.024, 0.022, carbon, 0.18, 0.03, 0));
+    yaw.add(cyl(0.015, 0.015, 0.055, 0x0d1015, 0.12, 0.062, 0, { rz: -Math.PI / 2 }));
+    yaw.add(box(0.04, 0.014, 0.014, 0x47f4ff, 0.34, 0.032, 0, { em: 0x47f4ff, emi: 1.8 }));
+  } else if (type === 'rifle') {
+    yaw.add(box(0.22, 0.028, 0.026, steel, 0.11, 0.02, 0));
+    yaw.add(box(0.05, 0.012, 0.014, 0x47f4ff, 0.18, 0.025, 0, { em: 0x47f4ff, emi: 1.4 }));
+  } else {
+    yaw.add(box(0.09, 0.065, 0.055, 0xffd866, 0.08, -0.04, 0, { em: 0xffc040, emi: 0.4 }));
   }
-  else if (type === 'rifle') yaw.add(box(0.2, 0.025, 0.025, METAL, 0.1, 0.02, 0)); // 步枪
-  else yaw.add(box(0.08, 0.06, 0.05, 0xffd866, 0.08, -0.04, 0));  // 工程师工具箱
   g.add(yaw);
   g.userData.turret = yaw;
   return g;
 }
 
-// ================= 建筑 =================
+// ================= 建筑（统一科幻削面底座 + Shell 装甲建筑群） =================
 
 function slab(w, h, side) {
+  const { carbon, light } = palette(side);
   const g = new THREE.Group();
-  g.add(box(w * 0.94, 0.07, h * 0.94, 0xffffff, 0, 0.035, 0, { map: tex(skin('conc'), w * 0.7, h * 0.7) }));
-  g.add(box(w * 0.94, 0.075, 0.1, ACCENT[side], 0, 0.036, h * 0.44, { em: ACCENT[side], emi: 0.35 }));
+  g.add(box(w * 0.96, 0.075, h * 0.96, carbon, 0, 0.037, 0, { rough: 0.55, metal: 0.45 }));
+  g.add(box(w * 0.88, 0.082, h * 0.88, 0xffffff, 0, 0.041, 0, { map: tex(skin('conc'), w * 0.7, h * 0.7) }));
+  g.add(box(w * 0.88, 0.086, 0.09, ACCENT[side], 0, 0.043, h * 0.43, { em: ACCENT[side], emi: 0.95 }));
+  const marks = new Shell();
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    marks.panel(light, [[sx * w * .44, .085, sz * h * .44, .016, .06], [sx * w * .38, .085, sz * h * .44, .016, .04]]);
+  }
+  g.add(marks.mesh(true));
   return g;
 }
 
 const BUILDING_BUILDERS = {
   yard(side) {
-    const g = slab(3, 3, side), h = HULL[side];
-    g.add(box(1.7, 0.5, 1.7, 0xffffff, -0.3, 0.32, -0.3, { map: tex(skin('metal'), 1.6, 1) })); // 主厂房金属蒙皮
-    g.add(box(1.2, 0.2, 1.2, 0x3c444e, -0.3, 0.66, -0.3));
-    g.add(box(0.9, 0.3, 0.05, 0xffffff, -0.3, 0.22, 0.56, { map: tex(skin('haz'), 1.4, 0.5) })); // 警示条纹大门
-    // 大门警灯 ×2
-    for (const lx of [-0.68, 0.08]) g.add(sph(0.03, 0xff6a5c, lx, 0.42, 0.57, { em: 0xff6a5c, emi: 1.8 }));
-    const crane = new THREE.Group(); crane.position.set(0.9, 0.07, 0.9);
-    crane.add(cyl(0.07, 0.09, 1.15, 0xc8a03c, 0, 0.58, 0));       // 塔吊立柱
-    crane.add(box(1.5, 0.07, 0.07, 0xc8a03c, 0.55, 1.12, 0));     // 吊臂
-    crane.add(box(0.2, 0.14, 0.14, 0x3c444e, -0.28, 1.12, 0));    // 配重
-    crane.add(box(0.1, 0.12, 0.1, METAL, 1.1, 0.9, 0));           // 吊钩
+    const g = slab(3, 3, side);
+    const shell = new Shell(), lights = new Shell();
+    const steel = 0x495b69, ivory = 0xc5d4da, ink = 0x132031, paint = HULL[side];
+    const strip = new THREE.Color(ACCENT[side]).multiplyScalar(2);
+    shell.panel(ink, [[-1.3,.32,-.15,.25,.88],[-1,.39,-.15,.32,1.02],[.92,.39,-.15,.32,1.02],[1.27,.3,-.15,.22,.88]]);
+    shell.panel(steel, [[-1.18,.62,-.25,.12,.73],[-.81,.65,-.25,.25,.88],[.67,.65,-.25,.25,.88],[1.18,.6,-.25,.15,.77]]);
+    for (const s of [-1, 1]) {
+      const x = s * .94;
+      shell.panel(paint, [[x-.31,.49,-.19,.36,.89],[x,.51,-.19,.44,1.11],[x+.31,.49,-.19,.36,.89]]);
+      for (const z of [-.97,.62]) {
+        shell.panel(ivory, [[x-.31,.55,z,.38,.167],[x,.57,z,.45,.247],[x+.31,.55,z,.38,.167]]);
+        lights.panel(strip, [[x-.17,1,z,.021,.056],[x+.17,1,z,.021,.056]]);
+      }
+      for (let i=0; i<5; i++) {
+        const z = -.62 + i * .18;
+        shell.panel(ink, [[x-.16,.911,z,.033,.053],[x+.16,.911,z,.033,.053]]);
+      }
+    }
+    shell.panel(ink, [[-.66,1,-.48,.138,.32],[-.39,1.045,-.48,.18,.476],[.41,1.045,-.48,.18,.476],[.66,1,-.48,.138,.32]]);
+    lights.panel(strip, [[-.56,1.06,-.46,.039,.427],[.56,1.06,-.46,.039,.427]]);
+    shell.panel(ivory, [[-.64,1.16,-.465,.038,.394],[-.38,1.205,-.465,.06,.498],[.38,1.205,-.465,.06,.498],[.64,1.16,-.465,.038,.394]]);
+    shell.panel(ACCENT[side], [[-.13,1.266,-.46,.015,.47],[.13,1.266,-.46,.015,.47]]);
+    shell.panel(steel, [[-.65,.39,.845,.34,.144],[.65,.39,.845,.34,.144]]);
+    lights.panel(strip, [[-.56,.733,.91,.033,.057],[.56,.733,.91,.033,.057]]);
+    g.add(shell.mesh(), lights.mesh(true));
+    g.add(box(.98,.46,.07,0xffffff,0,.324,1,{map:tex(skin('metal'),1,1)}));
+    g.add(box(1.04,.079,.08,0xffffff,0,.57,1,{map:tex(skin('haz'),1.4,.5)}));
+    const crane = new THREE.Group(); crane.position.set(.96, .27, 1.06);
+    crane.add(cyl(0.07, 0.09, 1.15, 0xc8a03c, 0, 0.58, 0));
+    crane.add(box(1.5, 0.07, 0.07, 0xc8a03c, 0.55, 1.12, 0));
+    crane.add(box(0.2, 0.14, 0.14, 0x3c444e, -0.28, 1.12, 0));
+    crane.add(box(0.1, 0.12, 0.1, METAL, 1.1, 0.9, 0));
     g.add(crane);
     g.userData.spin = { obj: crane, speed: 0.15 };
     return g;
   },
   power(side) {
-    const g = slab(2, 2, side), h = HULL[side];
-    g.add(box(1.1, 0.42, 1.1, 0xffffff, 0, 0.28, 0.1, { map: tex(skin('conc'), 1.4, 0.8) })); // 汽轮机厂房
-    for (const x of [-0.3, 0.3]) {
-      g.add(cyl(0.13, 0.16, 0.85, 0x8a4a3a, x, 0.5, -0.5));       // 红砖烟囱
-      g.add(cyl(0.14, 0.14, 0.05, 0x1a1e24, x, 0.94, -0.5));
+    const { paint, trim, deep, steel, carbon, light } = palette(side);
+    const g = slab(2, 2, side), sh = new Shell(), lt = new Shell();
+    sh.panel(carbon, [[-.78,.28,.12,.22,.64],[.78,.28,.12,.22,.64]]);
+    sh.panel(deep, [[-.68,.42,.12,.16,.58],[.68,.42,.12,.16,.58]]);
+    sh.panel(steel, [[-.62,.54,.12,.06,.48],[.14,.54,.12,.06,.48]]);
+    for (const z of [-.14, .36]) {
+      sh.panel(carbon, [[-.6,.56,z,.05,.15],[.1,.56,z,.05,.15]]);
+      lt.panel(light, [[-.52,.61,z,.028,.08],[.04,.61,z,.028,.08]]);
     }
-    // 屋顶通风机（持续旋转）
-    const vent = new THREE.Group(); vent.position.set(0.35, 0.52, 0.45);
-    vent.add(cyl(0.1, 0.12, 0.09, 0x3c444e, 0, 0, 0));
+    sh.panel(paint, [[.16,.44,.12,.18,.52],[.68,.44,.12,.18,.48]]);
+    sh.panel(trim, [[.2,.61,.12,.03,.42],[.62,.61,.12,.03,.38]]);
+    for (const x of [-0.36, 0.36]) {
+      sh.panel(steel, [[x-.16,.52,-.5,.44,.16],[x+.16,.52,-.5,.44,.16]]);
+      sh.panel(carbon, [[x-.15,.94,-.5,.06,.15],[x+.15,.94,-.5,.06,.15]]);
+      lt.panel(light, [[x-.16,.76,-.5,.035,.165],[x+.16,.76,-.5,.035,.165]]);
+    }
+    g.add(sh.mesh(), lt.mesh(true));
+    const vent = new THREE.Group(); vent.position.set(0.4, 0.66, 0.34);
+    vent.add(cyl(0.14, 0.16, 0.08, carbon, 0, 0, 0));
     for (let i = 0; i < 3; i++) {
-      const blade = box(0.15, 0.015, 0.05, 0x8a939c, 0, 0.05, 0);
+      const blade = box(0.22, 0.02, 0.06, 0xa8bac8, 0, 0.05, 0);
       blade.rotation.y = (i / 3) * Math.PI * 2;
       vent.add(blade);
     }
     g.add(vent);
-    g.userData.spin = { obj: vent, speed: 2.4 };
-    g.userData.smokeStacks = [{ x: -0.3, y: 0.98, z: -0.5 }, { x: 0.3, y: 0.98, z: -0.5 }];
+    g.userData.spin = { obj: vent, speed: 2.6 };
+    g.userData.smokeStacks = [{ x: -0.36, y: 1.0, z: -0.5 }, { x: 0.36, y: 1.0, z: -0.5 }];
     return g;
   },
   npower(side) {
-    const g = slab(3, 3, side), h = HULL[side];
-    g.add(cyl(0.48, 0.62, 1.0, 0xb8bfc6, -0.5, 0.57, -0.5));      // 冷却塔
-    g.add(cyl(0.5, 0.5, 0.06, 0x8a939c, -0.5, 1.08, -0.5));
-    g.add(cyl(0.53, 0.56, 0.07, 0xd8a013, -0.5, 0.3, -0.5));      // 冷却塔警示环
-    g.add(box(1.2, 0.5, 1.2, 0xffffff, 0.6, 0.32, 0.6, { map: tex(skin('conc'), 1.6, 1) })); // 反应堆厂房
-    g.add(sph(0.3, 0xdde2e8, 0.6, 0.62, 0.6));                    // 安全壳穹顶
-    g.userData.smokeStacks = [{ x: -0.5, y: 1.12, z: -0.5 }];     // 冷却塔蒸汽
+    const { paint, trim, deep, steel, carbon, light, amber } = palette(side);
+    const g = slab(3, 3, side), sh = new Shell(), lt = new Shell();
+    sh.panel(carbon, [[-1.18,.32,.42,.26,.78],[1.18,.32,.42,.26,.78]]);
+    sh.panel(deep, [[-.95,.54,.46,.22,.68],[1.05,.54,.46,.22,.68]]);
+    sh.panel(paint, [[.1,.72,.52,.14,.58],[1.05,.72,.52,.14,.58]]);
+    sh.panel(trim, [[.2,.84,.52,.06,.48],[.96,.84,.52,.06,.48]]);
+    lt.panel(light, [[-.88,.58,.46,.045,.71],[.05,.58,.46,.045,.71]]);
+    lt.panel(new THREE.Color(0x6affb8).multiplyScalar(2.2), [[.32,.88,.52,.04,.35],[.82,.88,.52,.04,.35]]);
+    g.add(sh.mesh(), lt.mesh(true));
+    g.add(cyl(0.46, 0.64, 1.08, 0x9aa9b6, -0.55, 0.6, -0.55, { seg: 16 }));
+    g.add(cyl(0.49, 0.49, 0.08, carbon, -0.55, 1.12, -0.55, { seg: 16 }));
+    g.add(cyl(0.55, 0.58, 0.08, 0xffa038, -0.55, 0.36, -0.55, { em: 0xffa038, emi: 1.1, seg: 16 }));
+    g.add(sph(0.38, trim, 0.58, 0.88, 0.52, { seg: 14 }));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.032, 6, 20), new THREE.MeshBasicMaterial({ color: 0x58ffd2 }));
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(0.58, 0.84, 0.52);
+    g.add(ring);
+    g.userData.smokeStacks = [{ x: -0.55, y: 1.18, z: -0.55 }];
     return g;
   },
   refinery(side) {
-    const g = slab(3, 2, side), h = HULL[side];
-    for (const x of [-0.8, 0, 0.8]) {
-      g.add(cyl(0.18, 0.18, 0.75, 0x9aa2ab, x, 0.45, -0.45));     // 储料罐
-      g.add(cyl(0.19, 0.19, 0.055, 0xd8a013, x, 0.7, -0.45));     // 罐体警示环
-      g.add(cyl(0.19, 0.19, 0.04, 0x3c444e, x, 0.16, -0.45));     // 罐底基座环
+    const { paint, trim, deep, steel, carbon, light, amber } = palette(side);
+    const g = slab(3, 2, side), sh = new Shell(), lt = new Shell();
+    sh.panel(carbon, [[-1.25,.24,.36,.18,.48],[1.22,.24,.36,.18,.48]]);
+    sh.panel(steel, [[-1.12,.38,.36,.14,.42],[1.1,.38,.36,.14,.42]]);
+    sh.panel(paint, [[.15,.48,.36,.14,.38],[1.08,.48,.36,.14,.38]]);
+    sh.panel(trim, [[.24,.6,.36,.045,.3],[1.0,.6,.36,.045,.3]]);
+    lt.panel(light, [[.28,.54,.72,.035,.04],[.98,.54,.72,.035,.04]]);
+    for (const x of [-0.82, 0, 0.82]) {
+      sh.panel(steel, [[x-.24,.46,-.46,.38,.24],[x+.24,.46,-.46,.38,.24]]);
+      sh.panel(deep, [[x-.22,.82,-.46,.07,.2],[x+.22,.82,-.46,.07,.2]]);
+      lt.panel(amber, [[x-.25,.66,-.46,.035,.245],[x+.25,.66,-.46,.035,.245]]);
     }
-    const beacon = sph(0.035, 0xff6a5c, 0, 0.86, -0.45, { em: 0xff6a5c, emi: 2 }); // 航空障碍灯
+    g.add(sh.mesh(), lt.mesh(true));
+    const beacon = sph(0.05, 0xff6a5c, 0, 0.94, -0.46, { em: 0xff6a5c, emi: 2.2 });
     g.add(beacon);
-    g.userData.bob = { obj: beacon, y: 0.86 };
-    const hopper = cone(0.35, 0.5, 0xc8a03c, -0.6, 0.5, 0.45);    // 卸矿斗
+    g.userData.bob = { obj: beacon, y: 0.94 };
+    const hopper = cone(0.38, 0.52, 0xd8a83c, -0.62, 0.52, 0.38, { seg: 8 });
     hopper.rotation.x = Math.PI; g.add(hopper);
-    g.add(box(1.6, 0.24, 0.6, 0xffffff, 0.2, 0.19, 0.45, { map: tex(skin('metal'), 2, 0.8) }));
+    g.add(box(1.1, 0.08, 0.06, 0xffffff, -0.58, 0.14, 0.82, { map: tex(skin('haz'), 1.5, 0.4) }));
     return g;
   },
   barracks(side) {
-    const g = slab(2, 2, side), h = HULL[side];
-    g.add(box(1.3, 0.42, 1.3, 0xffffff, 0, 0.28, 0, { map: tex(skin('conc'), 1.6, 1.2) })); // 营房
-    g.add(box(1.34, 0.06, 1.34, 0xffffff, 0, 0.52, 0, { map: tex(skin('camo'), 1.2, 1.2) })); // 迷彩伪装网檐
-    g.add(box(0.3, 0.3, 0.06, 0x1a1e24, 0, 0.22, 0.66));          // 大门
-    // 门口沙袋掩体（3+2 叠层）
-    const bag = (x, y, z) => {
-      const b = sph(0.07, 0x9a8a62, x, y, z, { seg: 8 });
-      b.scale.set(1.25, 0.55, 0.7);
-      return b;
-    };
-    for (let i = 0; i < 3; i++) g.add(bag(-0.34 + i * 0.15, 0.09, 0.74));
-    for (let i = 0; i < 2; i++) g.add(bag(-0.26 + i * 0.15, 0.16, 0.75));
-    g.add(cyl(0.02, 0.02, 0.7, 0x8a939c, 0.5, 0.42, 0.5));        // 旗杆
-    g.add(box(0.22, 0.14, 0.01, ACCENT[side], 0.62, 0.68, 0.5, { em: ACCENT[side], emi: 0.4 }));
+    const { paint, trim, deep, steel, carbon, light } = palette(side);
+    const g = slab(2, 2, side), sh = new Shell(), lt = new Shell();
+    sh.panel(carbon, [[-.76,.26,-.04,.2,.66],[.76,.26,-.04,.2,.66]]);
+    sh.panel(deep, [[-.68,.44,-.06,.18,.6],[.68,.44,-.06,.18,.6]]);
+    sh.panel(paint, [[-.56,.58,-.1,.1,.52],[.56,.58,-.1,.1,.52]]);
+    sh.panel(trim, [[-.48,.66,-.1,.04,.44],[.48,.66,-.1,.04,.44]]);
+    sh.panel(steel, [[-.44,.32,.6,.22,.16],[.44,.32,.6,.22,.16]]);
+    lt.panel(light, [[-.48,.58,.46,.035,.04],[.48,.58,.46,.035,.04]]);
+    lt.panel(light, [[-.26,.5,.68,.025,.05],[.26,.5,.68,.025,.05]]);
+    g.add(sh.mesh(), lt.mesh(true));
+    g.add(box(0.38, 0.34, 0.06, 0x0e1824, 0, 0.24, 0.72));
+    g.add(cyl(0.025, 0.03, 0.8, steel, 0.58, 0.48, 0.52));
+    g.add(box(0.28, 0.16, 0.02, ACCENT[side], 0.73, 0.78, 0.52, { em: ACCENT[side], emi: 0.9 }));
     return g;
   },
   factory(side) {
-    const g = slab(3, 3, side), h = HULL[side];
-    g.add(box(2.3, 0.5, 1.9, 0xffffff, 0, 0.32, 0, { map: tex(skin('metal'), 2.6, 1) })); // 主厂房
-    for (const x of [-0.75, 0, 0.75]) {                           // 锯齿屋顶
-      const tooth = box(0.55, 0.28, 1.9, 0x3c444e, x, 0.68, 0);
-      tooth.rotation.z = 0.5; g.add(tooth);
+    const { paint, trim, deep, steel, carbon, light, amber } = palette(side);
+    const g = slab(3, 3, side), sh = new Shell(), lt = new Shell();
+    sh.panel(carbon, [[-1.24,.34,-.08,.28,.96],[1.24,.34,-.08,.28,.96]]);
+    sh.panel(deep, [[-1.12,.54,-.1,.22,.88],[1.12,.54,-.1,.22,.88]]);
+    for (const x of [-0.74, 0, 0.74]) {
+      sh.panel(steel, [[x-.26,.76,-.1,.15,.84],[x+.26,.76,-.1,.15,.84]]);
+      sh.panel(paint, [[x-.18,.88,-.1,.05,.72],[x+.18,.88,-.1,.05,.72]]);
     }
-    g.add(box(0.8, 0.4, 0.06, 0xffffff, 0, 0.28, 0.96, { map: tex(skin('haz'), 1, 0.6) })); // 警示条纹大门
-    // 双烟囱（持续冒烟）
-    for (const x of [-0.95, 0.95]) g.add(cyl(0.09, 0.11, 0.5, 0x8a4a3a, x, 0.78, -0.75));
-    g.userData.smokeStacks = [{ x: -0.95, y: 1.05, z: -0.75 }, { x: 0.95, y: 1.05, z: -0.75 }];
+    sh.panel(trim, [[-1.08,.62,.86,.1,.14],[1.08,.62,.86,.1,.14]]);
+    lt.panel(light, [[-.96,.68,.95,.035,.06],[.96,.68,.95,.035,.06]]);
+    lt.panel(amber, [[-.6,.54,.96,.03,.04],[.6,.54,.96,.03,.04]]);
+    for (const x of [-0.95, 0.95]) {
+      sh.panel(steel, [[x-.12,.86,-.78,.3,.12],[x+.12,.86,-.78,.3,.12]]);
+    }
+    g.add(sh.mesh(), lt.mesh(true));
+    g.add(box(0.96, 0.44, 0.07, 0x0e1824, 0, 0.28, 0.96));
+    g.add(box(1.06, 0.09, 0.09, 0xffffff, 0, 0.52, 0.96, { map: tex(skin('haz'), 1.4, 0.5) }));
+    g.userData.smokeStacks = [{ x: -0.95, y: 1.15, z: -0.78 }, { x: 0.95, y: 1.15, z: -0.78 }];
     return g;
   },
   radar(side) {
-    const g = slab(2, 2, side), h = HULL[side];
-    g.add(box(1.0, 0.3, 1.0, 0xffffff, 0, 0.22, 0, { map: tex(skin('metal'), 1.2, 1.2) }));
-    g.add(cyl(0.08, 0.1, 0.5, 0x8a939c, 0, 0.6, 0));
-    // 辅助板状天线
-    g.add(box(0.03, 0.3, 0.02, 0x8a939c, 0.4, 0.35, 0.35));
-    g.add(box(0.16, 0.18, 0.015, 0xdde2e8, 0.4, 0.52, 0.35));
-    const dish = new THREE.Group(); dish.position.set(0, 0.9, 0);
-    const bowl = sph(0.42, 0xdde2e8, 0, 0, 0);                    // 抛物面天线
-    bowl.scale.y = 0.45; dish.add(bowl);
-    dish.add(box(0.04, 0.3, 0.04, METAL, 0.35, 0.1, 0));
-    dish.rotation.z = -0.5;
+    const { paint, trim, deep, steel, carbon, light } = palette(side);
+    const g = slab(2, 2, side), sh = new Shell(), lt = new Shell();
+    sh.panel(carbon, [[-.68,.24,0,.18,.64],[.68,.24,0,.18,.64]]);
+    sh.panel(deep, [[-.52,.42,0,.16,.5],[.52,.42,0,.16,.5]]);
+    sh.panel(paint, [[-.38,.56,0,.09,.38],[.38,.56,0,.09,.38]]);
+    lt.panel(light, [[-.54,.44,0,.03,.52],[.54,.44,0,.03,.52]]);
+    g.add(sh.mesh(), lt.mesh(true));
+    g.add(cyl(0.1, 0.14, 0.42, steel, 0, 0.72, 0));
+    const dish = new THREE.Group(); dish.position.set(0, 0.98, 0);
+    const bowl = sph(0.44, trim, 0, 0, 0, { seg: 14 });
+    bowl.scale.y = 0.42; dish.add(bowl);
+    dish.add(cyl(0.03, 0.04, 0.34, steel, 0.22, 0.14, 0, { rz: -0.6 }));
+    dish.add(sph(0.06, ACCENT[side], 0.35, 0.24, 0, { em: ACCENT[side], emi: 2.0 }));
+    dish.rotation.z = -0.45;
     g.add(dish);
-    g.userData.spin = { obj: dish, speed: 1.2 };
+    g.userData.spin = { obj: dish, speed: 1.35 };
     return g;
   },
   repair(side) {
-    const g = slab(2, 2, side);
-    // 四角立柱 + 平顶棚（开放式维修车间）
-    for (const [px, pz] of [[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]])
-      g.add(box(0.15, 0.52, 0.15, 0x3c444e, px, 0.33, pz));
-    g.add(box(1.92, 0.1, 1.92, 0xffffff, 0, 0.64, 0, { map: tex(skin('metal'), 2, 2) }));
-    g.add(box(1.94, 0.04, 0.14, 0xd8a013, 0, 0.62, 0.9));          // 檐口警示条
-    g.add(box(0.14, 0.04, 1.94, 0xd8a013, 0.9, 0.62, 0));
-    // 中央维修机械臂：旋转 + 悬浮焊头（渲染层 bob）
-    const arm = new THREE.Group(); arm.position.set(0, 0.7, 0);
-    arm.add(cyl(0.06, 0.09, 0.26, 0x8a939c, 0, 0.13, 0));
+    const { paint, trim, deep, steel, carbon, light } = palette(side);
+    const g = slab(2, 2, side), sh = new Shell(), lt = new Shell();
+    for (const [px, pz] of [[-0.78, -0.78], [0.78, -0.78], [-0.78, 0.78], [0.78, 0.78]]) {
+      sh.panel(steel, [[px-.1,.36,pz,.3,.1],[px+.1,.36,pz,.3,.1]]);
+      lt.panel(light, [[px-.11,.56,pz,.04,.11],[px+.11,.56,pz,.04,.11]]);
+    }
+    sh.panel(carbon, [[-.92,.68,0,.07,.92],[.92,.68,0,.07,.92]]);
+    sh.panel(paint, [[-.76,.74,0,.04,.76],[.76,.74,0,.04,.76]]);
+    g.add(sh.mesh(), lt.mesh(true));
+    const arm = new THREE.Group(); arm.position.set(0, 0.74, 0);
+    arm.add(cyl(0.07, 0.1, 0.28, steel, 0, 0.14, 0));
     const head = new THREE.Group();
-    head.add(box(0.13, 0.09, 0.13, 0x2c343e, 0, -0.08, 0));
-    head.add(cyl(0.032, 0.032, 0.06, 0x7df9ff, 0, -0.16, 0, { em: 0x7df9ff, emi: 2.2 })); // 等离子焊头
+    head.add(box(0.16, 0.1, 0.16, carbon, 0, -0.08, 0));
+    head.add(cyl(0.04, 0.04, 0.08, 0x7df9ff, 0, -0.17, 0, { em: 0x7df9ff, emi: 2.4 }));
     arm.add(head);
     g.add(arm);
-    // 待修工具箱与备用履带
-    g.add(box(0.3, 0.2, 0.24, 0xffffff, -0.62, 0.17, 0.55, { map: tex(skin('haz'), 0.8, 0.5) }));
-    g.add(cyl(0.09, 0.09, 0.06, 0x22262b, 0.55, 0.09, 0.6, { rx: Math.PI / 2 }));
-    g.userData.spin = { obj: arm, speed: 0.55 };
+    g.userData.spin = { obj: arm, speed: 0.65 };
     g.userData.bob = { obj: head, y: 0 };
     return g;
   },
-  // 磁暴线圈（红军专属）：铜柱 + 三层磁暴环 + 悬浮充能球（bob 呼吸）
   tesla(side) {
-    const g = slab(1, 1, side);
-    g.add(cyl(0.3, 0.38, 0.16, 0xffffff, 0, 0.12, 0, { map: tex(skin('metal'), 1, 0.5) }));
-    g.add(cyl(0.09, 0.14, 0.6, 0x8a4a3a, 0, 0.48, 0));             // 铜柱
+    const { paint, deep, steel, carbon, light } = palette(side);
+    const g = slab(1, 1, side), sh = new Shell(), lt = new Shell();
+    sh.panel(carbon, [[-.4,.2,0,.14,.4],[.4,.2,0,.14,.4]]);
+    sh.panel(deep, [[-.28,.34,0,.1,.28],[.28,.34,0,.1,.28]]);
+    lt.panel(light, [[-.32,.34,0,.025,.3],[.32,.34,0,.025,.3]]);
+    g.add(sh.mesh(), lt.mesh(true));
+    g.add(cyl(0.1, 0.15, 0.62, 0x9c5540, 0, 0.52, 0));
     for (let i = 0; i < 3; i++) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2 - i * 0.045, 0.028, 8, 18), mat(0xc8a03c, { metal: 0.6, rough: 0.35 }));
-      ring.rotation.x = Math.PI / 2;
-      ring.position.y = 0.34 + i * 0.17;
-      g.add(ring);
+      const r = new THREE.Mesh(new THREE.TorusGeometry(0.22 - i * 0.045, 0.03, 8, 18), mat(0xd8a848, { metal: 0.7, rough: 0.3 }));
+      r.rotation.x = Math.PI / 2;
+      r.position.y = 0.38 + i * 0.17;
+      g.add(r);
     }
-    const orb = sph(0.13, 0x8fd4ff, 0, 0.95, 0, { em: 0x8fd4ff, emi: 2.2 }); // 充能球
+    const orb = sph(0.15, 0x8fd4ff, 0, 0.98, 0, { em: 0x8fd4ff, emi: 2.5 });
     g.add(orb);
-    g.userData.bob = { obj: orb, y: 0.95 };
+    g.userData.bob = { obj: orb, y: 0.98 };
     g.userData.orb = orb;
     return g;
   },
-  // 中立补给站：沙金涂装岗楼 + 库房 + 补给箱（工程师占领后持续产出资金）
   outpost(side) {
-    const g = slab(2, 2, side);
-    g.add(cyl(0.15, 0.19, 0.92, 0x8a7a5c, -0.55, 0.51, -0.55));    // 岗楼
-    g.add(box(0.46, 0.3, 0.46, 0x9a8a68, -0.55, 1.08, -0.55));     // 瞭望舱
-    g.add(box(0.52, 0.05, 0.52, 0x6a5c42, -0.55, 1.27, -0.55));    // 顶檐
-    g.add(box(1.2, 0.4, 0.8, 0xffffff, 0.25, 0.28, 0.25, { map: tex(skin('conc'), 1.4, 1) })); // 主库房
-    g.add(box(1.26, 0.05, 0.86, 0x6a5c42, 0.25, 0.51, 0.25));
-    for (const [cx, cz, s] of [[-0.3, 0.62, 1], [0.02, 0.58, 0.85], [-0.16, 0.36, 0.7]])
-      g.add(box(0.3 * s, 0.22 * s, 0.26 * s, 0xffffff, cx, 0.11 * s + 0.04, cz, { map: tex(skin('planks'), 1, 1) }));
-    g.add(antenna(0.72, 0.55, -0.62, 0.5));
+    const { paint, trim, deep, steel, carbon, light } = palette(side);
+    const g = slab(2, 2, side), sh = new Shell(), lt = new Shell();
+    // 科幻前线能源中继站（替代旧木箱/沙土岗楼）
+    sh.panel(carbon, [[-.76,.26,.16,.2,.58],[.8,.26,.16,.2,.58]]);
+    sh.panel(steel, [[-.15,.4,.2,.22,.5],[.74,.4,.2,.22,.5]]);
+    sh.panel(paint, [[-.08,.56,.2,.08,.44],[.68,.56,.2,.08,.44]]);
+    sh.panel(trim, [[0,.64,.2,.04,.34],[.6,.64,.2,.04,.34]]);
+    // 通讯瞭望塔
+    sh.panel(deep, [[-.72,.58,-.46,.52,.22],[-.34,.58,-.46,.52,.22]]);
+    sh.panel(trim, [[-.76,1.1,-.46,.16,.28],[-.3,1.1,-.46,.16,.28]]);
+    lt.panel(light, [[-.77,1.1,-.46,.05,.29],[-.29,1.1,-.46,.05,.29]]);
+    lt.panel(light, [[.04,.58,.66,.04,.04],[.62,.58,.66,.04,.04]]);
+    g.add(sh.mesh(), lt.mesh(true));
+    g.add(antenna(0.66, 0.66, -0.52, 0.55));
     return g;
   },
   laser(side) {
-    const g = slab(1, 1, side);
-    g.add(cyl(0.3, 0.38, 0.28, 0xffffff, 0, 0.2, 0, { map: tex(skin('metal'), 1, 0.6) })); // 装甲基座
+    const { paint, trim, deep, steel, carbon, light } = palette(side);
+    const g = slab(1, 1, side), sh = new Shell(), lt = new Shell();
+    sh.panel(carbon, [[-.4,.2,0,.14,.4],[.4,.2,0,.14,.4]]);
+    sh.panel(deep, [[-.3,.34,0,.12,.3],[.3,.34,0,.12,.3]]);
+    sh.panel(paint, [[-.22,.44,0,.06,.22],[.22,.44,0,.06,.22]]);
+    lt.panel(light, [[-.32,.32,0,.03,.32],[.32,.32,0,.03,.32]]);
+    g.add(sh.mesh(), lt.mesh(true));
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * Math.PI * 2 + 0.5;
-      g.add(box(0.055, 0.32, 0.055, 0x3c444e, Math.cos(a) * 0.25, 0.19, Math.sin(a) * 0.25)); // 三向支柱
+      g.add(box(0.06, 0.36, 0.06, steel, Math.cos(a) * 0.24, 0.34, Math.sin(a) * 0.24));
     }
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.018, 6, 16), mat(0x3c444e, { metal: 0.5, rough: 0.4 }));
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.37;
-    g.add(ring);                                                    // 聚焦环
-    const crystal = oct(0.17, 0x7df9ff, 0, 0.55, 0, { em: 0x7df9ff, emi: 1.8 }); // 激光棱镜
+    const crystal = oct(0.19, 0x7df9ff, 0, 0.64, 0, { em: 0x7df9ff, emi: 2.3 });
     g.add(crystal);
-    g.userData.bob = { obj: crystal, y: 0.55 };
+    g.userData.bob = { obj: crystal, y: 0.64 };
     return g;
   },
   sam(side) {
-    const g = slab(1, 1, side);
-    g.add(box(0.7, 0.18, 0.7, 0xffffff, 0, 0.16, 0, { map: tex(skin('metal'), 1, 1) }));
-    for (const [dx, dz] of [[-0.13, -0.13], [-0.13, 0.13], [0.13, -0.13], [0.13, 0.13]]) {
-      const t = cyl(0.07, 0.07, 0.5, 0xdde2e8, dx, 0.42, dz);     // 四联发射筒
+    const { paint, trim, deep, steel, carbon, light, amber } = palette(side);
+    const g = slab(1, 1, side), sh = new Shell(), lt = new Shell();
+    sh.panel(carbon, [[-.4,.18,0,.12,.4],[.4,.18,0,.12,.4]]);
+    sh.panel(deep, [[-.3,.3,0,.1,.3],[.3,.3,0,.1,.3]]);
+    lt.panel(light, [[-.32,.28,0,.025,.32],[.32,.28,0,.025,.32]]);
+    g.add(sh.mesh(), lt.mesh(true));
+    for (const [dx, dz] of [[-0.14, -0.14], [-0.14, 0.14], [0.14, -0.14], [0.14, 0.14]]) {
+      const t = cyl(0.072, 0.072, 0.52, trim, dx, 0.46, dz);
       t.rotation.x = dz * 0.7; t.rotation.z = -dx * 0.7;
       g.add(t);
-      g.add(cone(0.07, 0.1, 0xc0392b, dx - dx * 0.24, 0.64, dz - dz * 0.24));
+      g.add(cone(0.072, 0.11, 0xff4c38, dx - dx * 0.24, 0.69, dz - dz * 0.24, { em: 0xff4c38, emi: 0.8 }));
     }
-    // 旋转搜索雷达
-    const radar = new THREE.Group(); radar.position.set(0, 0.6, 0);
-    radar.add(cyl(0.02, 0.03, 0.08, 0x8a939c, 0, 0, 0));
-    radar.add(box(0.28, 0.02, 0.09, 0xdde2e8, 0, 0.05, 0));
-    radar.add(box(0.02, 0.02, 0.28, 0xdde2e8, 0, 0.05, 0));
+    const radar = new THREE.Group(); radar.position.set(0, 0.66, 0);
+    radar.add(cyl(0.025, 0.035, 0.09, steel, 0, 0, 0));
+    radar.add(box(0.32, 0.025, 0.1, trim, 0, 0.05, 0));
+    radar.add(box(0.025, 0.025, 0.32, trim, 0, 0.05, 0));
     g.add(radar);
-    g.userData.spin = { obj: radar, speed: 1.6 };
+    g.userData.spin = { obj: radar, speed: 1.8 };
     return g;
   },
   railgun(side) {
-    const g = slab(1, 1, side);
-    g.add(box(0.7, 0.22, 0.7, 0xffffff, 0, 0.18, 0, { map: tex(skin('metal'), 1, 1) }));
-    const tur = new THREE.Group(); tur.position.set(-0.1, 0.34, 0);
-    for (const s of [-1, 1]) {                                    // 双导轨
-      const rail = box(0.85, 0.05, 0.05, METAL, 0.3, 0.08, s * 0.09);
-      rail.rotation.z = 0.28; tur.add(rail);
-    }
-    // 加速线圈 ×3（套在轨道上）
-    for (let i = 0; i < 3; i++) {
-      const coil = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.022, 6, 14), mat(0xc8a03c, { metal: 0.55, rough: 0.4 }));
-      coil.position.set(0.1 + i * 0.24, 0.1, 0);
-      coil.rotation.y = Math.PI / 2;
-      coil.rotation.z = 0.28;
-      tur.add(coil);
-    }
-    const core = box(0.7, 0.02, 0.06, 0xffb347, 0.3, 0.08, 0, { em: 0xffb347, emi: 1.2 });
-    core.rotation.z = 0.28; tur.add(core);
+    const { paint, trim, deep, steel, carbon, light, amber } = palette(side);
+    const g = slab(1, 1, side), sh = new Shell(), lt = new Shell();
+    sh.panel(carbon, [[-.4,.2,0,.14,.4],[.4,.2,0,.14,.4]]);
+    sh.panel(deep, [[-.32,.32,0,.1,.32],[.32,.32,0,.1,.32]]);
+    g.add(sh.mesh(), lt.mesh(true));
+    const tur = new THREE.Group(); tur.position.set(-0.08, 0.38, 0);
+    const tsh = new Shell(), tlt = new Shell();
+    tsh.panel(paint, [[-.28,.08,0,.1,.22],[.16,.12,0,.1,.18]]);
+    tsh.panel(steel, [[.02,.14,-.1,.04,.045],[.82,.35,-.1,.035,.04]]);
+    tsh.panel(steel, [[.02,.14,.1,.04,.045],[.82,.35,.1,.035,.04]]);
+    tlt.panel(amber, [[.06,.16,0,.028,.055],[.78,.34,0,.022,.045]]);
+    tur.add(tsh.mesh(), tlt.mesh(true));
     g.add(tur);
     g.userData.turret = tur;
     return g;
@@ -946,7 +1068,7 @@ export function makeWreck(heavy) {
 
 // ================= 入口 =================
 
-const UNIT_BUILDERS = { cheetah, tyrant, hunter, mlrs, longsword, aurora, reaper, harvester, mcv, ghost, titan, kirov, apoc, prism, mirage, carrier, gunship };
+const UNIT_BUILDERS = { falcon, cheetah, tyrant, hunter, mlrs, longsword, aurora, reaper, harvester, mcv, ghost, titan, kirov, apoc, prism, mirage, carrier, gunship };
 
 // 飞行单位悬停高度
 const FLY_Y = { ghost: 1.05, reaper: 1.45, kirov: 2.2, gunship: 1.6, carrier: 2.8 };
@@ -955,7 +1077,7 @@ const INFANTRY = new Set(['rifle', 'rocket', 'sniper', 'engineer']);
 export function buildUnitModel(type, side) {
   const g = (UNIT_BUILDERS[type] || (() => infantry(type, side)))(side);
   if (FLY_Y[type]) g.position.y = FLY_Y[type];
-  if (!INFANTRY.has(type)) g.scale.setScalar(1.16); // 载具放大，剪影更有存在感
+  g.scale.setScalar(type === 'falcon' ? .71 : INFANTRY.has(type) ? 1.48 : 1.16);
   return g;
 }
 
