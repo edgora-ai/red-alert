@@ -1,73 +1,65 @@
-// 运营型矩阵脚本：建造→补兵→分段推进→超武，全流程运营玩家
 import { createSkirmish } from '../src/sim/world.js';
 import { Commander } from '../src/sim/ai.js';
+import { DIFFS, MAP_TYPES } from '../src/config.js';
+import { createOperations } from './operations.mjs';
 
-const MAPS = ['standard', 'river', 'maze', 'plains'];
-const DIFFS = ['easy', 'normal', 'hard'];
 const SEEDS = [42, 7, 99, 1234, 777];
-const COST = { power: 600, barracks: 500, factory: 1800, refinery: 1800, radar: 1200, laser: 800, npower: 1200 };
+const PLANS = {
+  baseline: ['power', 'barracks', 'factory', 'laser', 'refinery', 'radar', 'laser', 'npower', 'ap'],
+  fortified: ['power', 'barracks', 'refinery', 'factory', 'laser', 'power', 'laser', 'radar', 'npower', 'ap'],
+};
+const strategy = process.argv[2] ?? 'baseline', difficulty = process.argv[3];
+if (!Object.hasOwn(PLANS, strategy) || (difficulty !== undefined && !Object.hasOwn(DIFFS, difficulty))) {
+  throw Error('用法：node test/e2e-ops.mjs [baseline|fortified] [easy|normal|hard]');
+}
 
-let round = 44;
-let done = 0, playerWin = 0, enemyWin = 0, stalls = 0;
-const issues = [];
-
-function findPlace(w, btype) {
-  const yard = w.buildingsOf('player').find(b => b.type === 'yard');
-  if (!yard) return null;
-  for (let r = 2; r <= 14; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
-    if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-    if (w.canPlace('player', btype, yard.tx + dx, yard.ty + dy)) return { tx: yard.tx + dx, ty: yard.ty + dy };
+function opening(world, produce) {
+  const fortified = strategy === 'fortified';
+  const yard = world.buildingsOf('player').find(building => building.type === 'yard');
+  const line = [6, 5].map(offset => ({ tx: yard.tx + offset, ty: yard.ty - 5 }));
+  const muster = { x: yard.x + 5, y: yard.y - 5 };
+  for (const item of PLANS[strategy]) {
+    const position = fortified && item === 'laser' && line.find(tile => world.canPlace('player', item, tile.tx, tile.ty));
+    if (!produce(item, position)) return item;
+    if (item === 'barracks') {
+      const infantry = fortified ? { item: 'rocket', n: 3 } : { item: 'rifle', n: 2 };
+      if (!world.issueCommand('player', { type: 'produce', ...infantry })) return infantry.item;
+    }
+    if (fortified && item === 'factory') {
+      const ids = world.unitsOf('player').filter(unit => unit.weapon).map(unit => unit.id);
+      const factory = world.buildingsOf('player').find(building => building.type === 'factory');
+      world.issueCommand('player', { type: 'move', ids, ...muster });
+      world.issueCommand('player', { type: 'rally', id: factory.id, ...muster });
+    }
   }
   return null;
 }
 
-for (const map of MAPS) {
-  for (const diff of DIFFS) {
+let round = 44;
+let done = 0, playerWin = 0, enemyWin = 0, stalls = 0, interrupted = 0;
+const issues = [];
+
+for (const map of Object.keys(MAP_TYPES)) {
+  for (const diff of difficulty ? [difficulty] : Object.keys(DIFFS)) {
     for (const seed of SEEDS) {
-      if (done >= 50) break;
       const R = round++;
       try {
         const w = createSkirmish(seed, map);
         const ai = new Commander(w, 'enemy', diff);
-        const defend = () => {
-          const fac = w.buildingsOf('player').find(b => b.type === 'factory');
-          if (fac && fac.queue.length < 2 && w.credits.player > 900) w.issueCommand('player', { type: 'produce', item: 'cheetah' });
-          const idle = w.unitsOf('player').filter(u => u.type === 'cheetah' && (!u.order || u.order.type === 'idle'));
-          if (idle.length >= 2) w.issueCommand('player', { type: 'hold', ids: idle.map(u => u.id) });
-        };
-        const afford = (c) => { let n = 0; while (w.credits.player < c && n++ < 15000 && !w.winner) { w.tick(); ai.tick(); defend(); } return w.credits.player >= c; };
-        const buildLine = (it) => {
-          if (!afford(COST[it])) return false;
-          w.issueCommand('player', { type: 'produce', item: it });
-          let n = 0;
-          while (w.sides.player.placing !== it && n++ < 6000 && !w.winner) { w.tick(); ai.tick(); defend(); }
-          if (w.sides.player.placing !== it) return false;
-          const s = findPlace(w, it);
-          return s ? w.issueCommand('player', { type: 'build', tx: s.tx, ty: s.ty }) : false;
-        };
-        let fail = null;
-        // 轮47：4分钟防线门槛——激光塔提前到精炼厂前（首波4分钟到，塔比矿重要）；
-        // 步兵先出2枪（便宜即战力），工厂一好坦克不停
-        for (const b of ['power', 'barracks', 'factory', 'laser', 'refinery', 'radar', 'laser', 'npower']) {
-          if (w.winner) { fail = 'died-building'; break; }
-          if (!buildLine(b === 'laser' ? 'laser' : b)) { fail = 'build-' + b; break; }
-          if (b === 'barracks') {
-            // 兵营一好立刻出2步兵协防（不占用建造队列等待）
-            for (let k = 0; k < 2; k++) w.issueCommand('player', { type: 'produce', item: 'rifle' });
-          }
-        }
-        if (!fail && !w.winner) {
-          if (!afford(1500)) fail = 'afford-ap';
-          else {
-            w.issueCommand('player', { type: 'produce', item: 'ap' });
-            for (let i = 0; i < 3600 && !w.upgrades.player.owned.has('ap') && !w.winner; i++) { w.tick(); ai.tick(); defend(); }
-          }
+        const { defend, produce } = createOperations(w, ai);
+        const fail = opening(w, produce);
+        const endedDuringPlan = fail && !!w.winner;
+        if (endedDuringPlan) interrupted++;
+        else if (fail) {
+          const { reason, missing } = w.canProduce('player', fail);
+          const status = [reason, missing].filter(Boolean).join(':') || '检查队列或落点';
+          issues.push(`R${R} ${map}/${diff}/s${seed} 运营计划未完成: ${fail} tick=${w.tickCount} 当时状态=${status}`);
         }
         let waves = 0;
         const posMap = new Map();
         let maxStall = 0;
         for (let t = 0; t < 60000 && !w.winner; t++) {
-          w.tick(); ai.tick();
+          w.tick(); ai.tick(); w.events.length = 0;
           if (t % 300 === 0) {
             defend();
             const fac2 = w.buildingsOf('player').find(b => b.type === 'factory');
@@ -75,13 +67,18 @@ for (const map of MAPS) {
               const harvs = w.unitsOf('player').filter(u => u.type === 'harvester').length;
               w.issueCommand('player', { type: 'produce', item: harvs < 2 ? 'harvester' : 'cheetah' });
             }
-            // 护矿：2辆 guard 拴矿车（轮45：无护矿矿车被偷是脚本连败主因）
-            const harvsE = w.unitsOf('player').filter(u => u.type === 'harvester');
-            const tanks = w.unitsOf('player').filter(u => u.type === 'cheetah' && (!u.order || u.order.type === 'idle' || u.order.type === 'hold'));
-            if (harvsE.length && tanks.length >= 4) {
-              for (const g of tanks.slice(0, 2)) { g.order = { type: 'guard', x: harvsE[0].x, y: harvsE[0].y }; g.path = null; g.targetId = null; }
+            const units = w.unitsOf('player');
+            const harvester = units.find(unit => unit.type === 'harvester');
+            const tanks = units.filter(unit => unit.type === 'cheetah');
+            const guardCount = tanks.filter(unit => unit.order?.type === 'guard').length;
+            const available = tanks.filter(unit => !unit.order || unit.order.type === 'idle' || unit.order.type === 'hold');
+            if (harvester && guardCount < 2 && available.length >= 4) {
+              for (const guard of available.slice(0, 2 - guardCount)) {
+                if (guard.order?.type !== 'hold') w.issueCommand('player', { type: 'hold', ids: [guard.id] });
+                w.issueCommand('player', { type: 'hold', ids: [guard.id] });
+              }
             }
-            const army = w.unitsOf('player').filter(u => u.weapon && u.type !== 'harvester' && u.order?.type !== 'attackmove' && u.order?.type !== 'guard');
+            const army = units.filter(unit => unit.weapon && unit.order?.type !== 'attackmove' && unit.order?.type !== 'guard');
             if (army.length >= 10) {
               const ey = w.buildingsOf('enemy').find(b => b.type === 'yard') || w.buildingsOf('enemy')[0];
               if (ey) { w.issueCommand('player', { type: 'attackmove', ids: army.map(u => u.id), x: ey.x, y: ey.y }); waves++; }
@@ -105,7 +102,8 @@ for (const map of MAPS) {
         if (w.winner === 'enemy') enemyWin++;
         if (maxStall >= 2000) { stalls++; issues.push(`R${R} ${map}/${diff}/s${seed} 停摆${maxStall}`); }
         if (!w.winner) issues.push(`R${R} ${map}/${diff}/s${seed} 未终局${fail ? '(' + fail + ')' : ''} k=${w.stats.player.kills}/${w.stats.player.lost}`);
-        console.log(`R${R} ${map}/${diff}/s${seed} winner=${w.winner ?? '-'}${fail ? ' FAIL:' + fail : ''} k=${w.stats.player.kills}/${w.stats.player.lost} mined=${w.stats.player.mined} waves=${waves} stall=${maxStall}`);
+        const plan = endedDuringPlan ? ` END_DURING_PLAN:${fail}` : fail ? ` FAIL:${fail}` : '';
+        console.log(`R${R} ${map}/${diff}/s${seed} winner=${w.winner ?? '-'}${plan} k=${w.stats.player.kills}/${w.stats.player.lost} mined=${w.stats.player.mined} waves=${waves} stall=${maxStall}`);
       } catch (e) {
         done++;
         issues.push(`R${R} ${map}/${diff}/s${seed} 异常: ${e.message}`);
@@ -114,6 +112,7 @@ for (const map of MAPS) {
     }
   }
 }
-console.log(`\n=== 运营矩阵 ${done} 局：终局 ${playerWin + enemyWin}/${done}（player ${playerWin} / enemy ${enemyWin}）停摆局 ${stalls} ===`);
+console.log(`\n=== 运营矩阵 ${strategy} ${done} 局：终局 ${playerWin + enemyWin}/${done}（player ${playerWin} / enemy ${enemyWin}）计划中提前终局 ${interrupted}，停摆局 ${stalls} ===`);
 console.log(`问题数: ${issues.length}`);
 for (const i of issues) console.log('ISSUE: ' + i);
+if (issues.length) process.exitCode = 1;

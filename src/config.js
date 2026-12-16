@@ -52,8 +52,8 @@ export const UNITS = {
   rifle:    { name: '突击兵',         cost: 150,  buildTime: 5,  hp: 120, armor: 'light', speed: 1.6, sight: 5, weapon: 'mg',  producer: 'barracks', inf: true },
   rocket:   { name: '火箭兵',         cost: 300,  buildTime: 8,  hp: 100, armor: 'light', speed: 1.4, sight: 6, weapon: 'rpg', producer: 'barracks', inf: true },
   sniper:   { name: '幽灵狙击手',     cost: 450,  buildTime: 10, hp: 90,  armor: 'light', speed: 1.4, sight: 9, weapon: 'sniperW', producer: 'barracks', inf: true, side: 'player', stealth: true },
-  engineer: { name: '工程师',         cost: 500,  buildTime: 12, hp: 80,  armor: 'light', speed: 1.5, sight: 4, capture: true, producer: 'barracks', inf: true },
-  harvester:{ name: '驮马采矿车',     cost: 900,  buildTime: 18, hp: 550, armor: 'heavy', speed: 1.8, sight: 4, harvester: true, producer: 'factory' },
+  engineer: { name: '工程师',         cost: 500,  buildTime: 12, hp: 80,  armor: 'light', speed: 1.5, sight: 4, capture: true, buildingReach: 0.6, producer: 'barracks', inf: true },
+  harvester:{ name: '驮马采矿车',     cost: 900,  buildTime: 18, hp: 550, armor: 'heavy', speed: 1.8, sight: 4, harvester: true, buildingReach: 1.2, producer: 'factory' },
   cheetah:  { name: '猎豹II主战坦克', cost: 800,  buildTime: 16, hp: 420, armor: 'heavy', speed: 2.2, sight: 6, weapon: 'cannon', producer: 'factory', side: 'player' },
   tyrant:   { name: '暴君重型坦克',   cost: 1100, buildTime: 22, hp: 620, armor: 'heavy', speed: 1.8, sight: 6, weapon: 'hcannon', producer: 'factory', side: 'enemy' },
   hunter:   { name: '猎手弹炮合一',   cost: 700,  buildTime: 14, hp: 320, armor: 'light', speed: 2.6, sight: 7, weapon: 'aamissile', producer: 'factory' },
@@ -81,9 +81,9 @@ export const BUILDINGS = {
   power:    { name: '燃气电厂',     cost: 600,  buildTime: 12, w: 2, h: 2, hp: 600,  power: 100,  sight: 4 },
   npower:   { name: '核电站',       cost: 1200, buildTime: 24, w: 3, h: 3, hp: 750,  power: 250,  sight: 4, prereq: ['radar'] },
   refinery: { name: '矿石精炼厂',   cost: 1800, buildTime: 30, w: 3, h: 2, hp: 1000, power: -40,  sight: 5, grants: 'harvester', refinery: true },
-  barracks: { name: '兵营',         cost: 500,  buildTime: 10, w: 2, h: 2, hp: 750,  power: -20,  sight: 5, produces: ['rifle', 'rocket', 'engineer'] },
-  factory:  { name: '战车工厂',     cost: 1800, buildTime: 32, w: 3, h: 3, hp: 1100, power: -30,  sight: 5, prereq: ['barracks'], produces: ['harvester', 'cheetah', 'tyrant', 'hunter', 'longsword', 'aurora', 'ghost', 'mcv', 'titan', 'prism', 'mirage', 'kirov', 'apoc', 'gunship', 'carrier'] },
-  radar:    { name: '雷达站',       cost: 1200, buildTime: 20, w: 2, h: 2, hp: 850,  power: -50,  sight: 10, prereq: ['factory'], produces: ['ap', 'composite', 'engine', 'mining', 'super', 'lens', 'overload'] },
+  barracks: { name: '兵营',         cost: 500,  buildTime: 10, w: 2, h: 2, hp: 750,  power: -20,  sight: 5 },
+  factory:  { name: '战车工厂',     cost: 1800, buildTime: 32, w: 3, h: 3, hp: 1100, power: -30,  sight: 5, prereq: ['barracks'] },
+  radar:    { name: '雷达站',       cost: 1200, buildTime: 20, w: 2, h: 2, hp: 850,  power: -50,  sight: 10, prereq: ['factory'] },
   laser:    { name: '激光防御塔',   cost: 800,  buildTime: 14, w: 1, h: 1, hp: 550,  power: -30,  sight: 7, weapon: 'laserT', defense: true },
   sam:      { name: '防空导弹阵地', cost: 700,  buildTime: 12, w: 1, h: 1, hp: 500,  power: -20,  sight: 9, weapon: 'samW', defense: true },
   railgun:  { name: '电磁轨道炮塔', cost: 1400, buildTime: 24, w: 1, h: 1, hp: 650,  power: -60,  sight: 8, weapon: 'railW', defense: true, prereq: ['radar'] },
@@ -106,6 +106,10 @@ export const UPGRADES = {
   overload:  { name: '磁暴过载',   cost: 900,  buildTime: 30, producer: 'radar', prereq: ['npower'], side: 'enemy', effect: 'wfire', value: 1.25, affects: ['teslaW'], desc: '磁暴线圈伤害 +25%' },
 };
 
+for (const [item, { producer }] of Object.entries({ ...UNITS, ...UPGRADES })) {
+  if (producer) (BUILDINGS[producer].produces ??= []).push(item);
+}
+
 export const ECON = {
   startCredits: 5000,
   orePerTile: 4000,     // 单格矿量
@@ -125,10 +129,15 @@ export const VET = { thresholds: [240, 640], dmgPerLevel: 0.15, hpPerLevel: 0.2 
 // AI 难度：trickle = 每 2 秒被动资金（模拟更优运营）；waveCd0 = 首波缓冲，waveGap = 波次间隔（均为 world tick，30/s）
 // 节奏曲线（职业 RTS 标准）：简单 6min 首波/5min 间隔·小波次；普通 3.5min/2.3min；困难 2min/70s 坦克海
 export const DIFFS = {
-  easy:   { name: '简单', trickle: 2,  waveBase: 3, waveStep: 1, maxWave: 6,  incomeMul: 0.7, waveCd0: 10800, waveGap: 9000 }, // 轮45 trickle 4→2；轮47：waveBase 4→3/maxWave 8→6（6分钟憋48头=死刑倒计时，缓冲变催命）
+  easy:   { name: '简单', trickle: 2,  waveBase: 3, waveStep: 1, maxWave: 6,  incomeMul: 0.7, waveCd0: 10800, waveGap: 9000,
+    extraWave: { minIdle: 10, gap: 30 * TICK_RATE, advance: 90 * TICK_RATE } },
   normal: { name: '普通', trickle: 10, waveBase: 6, waveStep: 2, maxWave: 13, incomeMul: 1.0, waveCd0: 6300,  waveGap: 4200 },
   hard:   { name: '困难', trickle: 20, waveBase: 8, waveStep: 3, maxWave: 16, incomeMul: 1.3, waveCd0: 3600,  waveGap: 2100 },
 };
+
+export function firstWaveTicks(difficulty, mode, graceMul = 1) {
+  return difficulty.waveCd0 * (mode.aiWaveMul ?? 1) * graceMul;
+}
 
 // 单位建造时间换算（秒 → tick）
 export function buildTicks(def) {
@@ -145,6 +154,7 @@ export const MAP_TYPES = {
 
 export const RIFT = {
   radius: 3.8, goal: 75 * TICK_RATE, rotation: 40 * TICK_RATE, respawn: 15 * TICK_RATE,
+  bridgeColumns: [26, 69],
   pilotSpacing: 2.2,
   blink: { range: 6.5, radius: 2.6, damage: 85, recall: 4 * TICK_RATE, recovery: 0.5, cooldown: 10 * TICK_RATE },
   field: { radius: 3.6, echoRadius: 1.5, duration: 3 * TICK_RATE, absorb: 0.55, damage: 40, cap: 160, cooldown: 14 * TICK_RATE },
@@ -164,7 +174,7 @@ export const RIFT = {
 // 玩法模式（开局参数包：aiWaveMul=AI 波次节奏倍率 trickleMul=AI 补贴倍率；
 // 初始资金由「初始资源」选单统一控制）
 export const GAME_MODES = {
-  rift:    { name: '星核争夺', desc: '地面作战单位独占光圈得分，先到 75 分获胜。双方同在圈内时停止计分。', rift: true },
+  rift:    { name: '星核争夺', desc: '同队地面作战单位独占光圈得分，先到 75 分获胜。多队同在圈内时停止计分。', rift: true },
   classic: { name: '经典歼灭', desc: '标准节奏', aiWaveMul: 1, trickleMul: 1, neutralMul: 1 },
   blitz:   { name: '闪电战', desc: '双倍节奏 · 快攻快守', aiWaveMul: 0.5, trickleMul: 2, neutralMul: 1 },
   standoff:{ name: '重装对决', desc: '开局泰坦 vs 天启', aiWaveMul: 1.2, trickleMul: 1, neutralMul: 1, eliteStart: true },

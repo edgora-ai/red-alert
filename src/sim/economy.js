@@ -3,6 +3,26 @@
 import { T, ECON } from '../config.js';
 import { nearestOpen } from './pathfind.js';
 
+function deliverCargo(world, truck) {
+  const harvest = truck.harvest;
+  const refinery = findRefinery(world, truck);
+  if (!refinery) {
+    harvest.state = 'idle';
+    harvest.scanCd = 15;
+    truck.path = null;
+    if (truck.side === world.humanSide && world.tickCount - (world.noRefAlertTick ?? -9999) > 900) {
+      world.noRefAlertTick = world.tickCount;
+      world.messages.push({ side: 'player', text: '⚠ 精炼厂全部被摧毁！矿车无法卸货，重建精炼厂恢复经济', ttl: 200 });
+      world.events.push({ type: 'lowPower' });
+    }
+    return;
+  }
+  harvest.state = 'toRefinery';
+  harvest.refId = refinery.id;
+  harvest.stallN = 0; harvest.stallX = truck.x; harvest.stallY = truck.y;
+  world.setPath(truck, refinery.x, refinery.y);
+}
+
 // 矿车状态：idle → toOre → loading → toRefinery → idle …
 export function updateHarvester(world, u) {
   const h = (u.harvest ??= { state: 'idle', timer: 0 });
@@ -11,7 +31,9 @@ export function updateHarvester(world, u) {
     case 'idle': {
       // 全图无矿待命时限频重扫（96×96 全图扫描不是每 tick 都该做的）
       if ((h.scanCd ?? 0) > 0) { h.scanCd--; return; }
+      if (u.load >= ECON.loadAmount * 0.5) return deliverCargo(world, u);
       const ore = findNearestOre(world, u.x, u.y);
+      if (!ore && u.load > 0) return deliverCargo(world, u);
       if (!ore) { h.scanCd = 15; return; } // 半秒后再找
       h.oreTx = ore.x; h.oreTy = ore.y;
       world.setPath(u, ore.x + 0.5, ore.y + 0.5);
@@ -31,45 +53,27 @@ export function updateHarvester(world, u) {
       // 被推挤离矿格就重找（修复隔空采矿：位置不校验会贴着矿边远程装货）
       if (Math.floor(u.x) !== h.oreTx || Math.floor(u.y) !== h.oreTy) { h.state = 'idle'; u.path = null; break; }
       const i = world.idx(h.oreTx, h.oreTy);
-      const perTick = (ECON.loadAmount * (world.upgrades?.[u.side]?.mine || 1)) / ECON.harvestTicks;
-      const take = Math.min(perTick, world.ore[i]);
+      const capacity = Math.round(ECON.loadAmount * world.upgrades[u.side].mine);
+      const perTick = Math.floor(capacity * h.timer / ECON.harvestTicks)
+        - Math.floor(capacity * (h.timer - 1) / ECON.harvestTicks);
+      const take = Math.min(perTick, world.ore[i], Math.max(0, capacity - u.load));
       world.ore[i] -= take;
-      u.load = (u.load || 0) + take;
-      if (world.ore[i] <= 0) world.tiles[i] = T.GRASS; // 矿格枯竭
-      if (--h.timer <= 0 || world.ore[i] <= 0) {
-        if (u.load >= ECON.loadAmount * 0.5) {
-          const ref = findRefinery(world, u);
-          if (!ref) { h.state = 'idle'; break; } // 没有精炼厂，抱着矿待命
-          h.refId = ref.id;
-          world.setPath(u, ref.x, ref.y);
-          h.state = 'toRefinery';
-        } else {
-          h.state = 'idle'; // 没采够半车，找下一块矿
-        }
+      u.load += take;
+      if (world.ore[i] === 0 && world.tiles[i] === T.ORE) {
+        world.tiles[i] = T.GRASS;
+        world.terrainVersion++;
+      }
+      if (--h.timer <= 0 || world.ore[i] === 0 || u.load >= capacity) {
+        if (u.load >= ECON.loadAmount * 0.5) return deliverCargo(world, u);
+        h.state = 'idle';
       }
       break;
     }
     case 'toRefinery': {
       const ref = world.entities.get(h.refId);
-      if (!ref || ref.side !== u.side) { // 精炼厂没了
-        const alt = findRefinery(world, u);
-        if (!alt) {
-          h.state = 'idle'; u.path = null;
-          // 精炼厂不可达全基地广播（限频）：否则矿车抱着矿待命，玩家全程无感知
-          if (u.side === 'player' && world.tickCount - (world.noRefAlertTick ?? -9999) > 900) {
-            world.noRefAlertTick = world.tickCount;
-            world.messages.push({ side: 'player', text: '⚠ 精炼厂全部被摧毁！矿车无法卸货，重建精炼厂恢复经济', ttl: 200 });
-            world.events.push({ type: 'lowPower' });
-          }
-          break;
-        }
-        h.refId = alt.id;
-        world.setPath(u, alt.x, alt.y);
-        h.stallN = 0; h.stallX = u.x; h.stallY = u.y;
-        break;
-      }
+      if (!ref || ref.side !== u.side) return deliverCargo(world, u);
       // 靠近精炼厂边缘即卸货
-      if (world.distToBuilding(u, ref) < 1.2) {
+      if (world.distToBuilding(u, ref) <= world.unitDef(u).buildingReach) {
         const gain = Math.round(u.load || 0);
         world.credits[u.side] += gain;
         if (world.stats[u.side]) world.stats[u.side].mined += gain; // 采矿总量战报
@@ -79,7 +83,7 @@ export function updateHarvester(world, u) {
         u.path = null;
         h.state = 'idle';
         h.stallN = 0;
-        world.events.push({ type: 'deposit', side: u.side, x: ref.x, y: ref.y }); // 带坐标：金币音按精炼厂位置空间化
+        if (u.side === world.humanSide) world.events.push({ type: 'deposit', side: u.side, x: ref.x, y: ref.y });
       } else if (!u.path) {
         world.setPath(u, ref.x, ref.y); // 被挡停，重新寻路
       }
@@ -92,12 +96,12 @@ export function updateHarvester(world, u) {
           h.stallN = (h.stallN ?? 0) + 1;
           if (h.stallN === 600) {
             world.setPath(u, ref.x, ref.y);
-            if (u.side === 'player') world.messages.push({ side: 'player', text: '矿车受阻，正在重新规划卸货路线', ttl: 120 });
+            if (u.side === world.humanSide) world.messages.push({ side: 'player', text: '矿车受阻，正在重新规划卸货路线', ttl: 120 });
           } else if (h.stallN >= 1200) {
             const alt = nearestOpen(world, Math.floor(ref.x), Math.floor(ref.y), 6);
             if (alt) { u.x = alt.x + 0.5; u.y = alt.y + 0.5; u.path = null; }
             h.stallN = 0;
-            if (u.side === 'player') {
+            if (u.side === world.humanSide) {
               world.messages.push({ side: 'player', text: '⚠ 矿车严重受阻，已就近调度并标记检查路线', ttl: 180 });
               world.events.push({ type: 'error' });
             }
@@ -135,16 +139,21 @@ export function findRefinery(world, u) {
 
 // 电力结算：供 < 需 时低电（生产减速、防御塔停摆）
 export function updatePower(world) {
-  for (const side of ['player', 'enemy']) {
-    let supply = 0, demand = 0;
-    for (const b of world.entities.values()) {
-      if (b.kind !== 'building' || b.side !== side || b.dead) continue;
-      const p = world.buildingDef(b).power || 0;
-      if (p > 0) supply += p; else demand += -p;
-    }
-    const was = world.power[side]?.low;
-    world.power[side] = { supply, demand, low: demand > supply };
-    if (side === 'player') {
+  for (const side of world.sideIds) {
+    world.power[side].supply = world.power[side].demand = 0;
+    world.productionLines[side].barracks = world.productionLines[side].factory = 0;
+  }
+  for (const building of world.entities.values()) {
+    if (building.kind !== 'building' || building.dead || !world.power[building.side]) continue;
+    if (building.type === 'barracks' || building.type === 'factory') world.productionLines[building.side][building.type]++;
+    const amount = world.buildingDef(building).power || 0;
+    if (amount > 0) world.power[building.side].supply += amount;
+    else world.power[building.side].demand -= amount;
+  }
+  for (const side of world.sideIds) {
+    const { supply, demand, low: was } = world.power[side];
+    world.power[side].low = demand > supply;
+    if (side === world.humanSide) {
       if (world.power[side].low && !was) {
         // P1-7 低电明细：缺口数值 + 耗电大头（原提示不说明原因）
         let hog = null, hogP = 0;

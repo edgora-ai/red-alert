@@ -1,0 +1,122 @@
+import { DIFFS } from '../config.js';
+import { PAINTS, SPAWNS, presetSeats, resolveSeats } from '../sim/roster.js';
+
+const named = values => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value.name]));
+const fields = {
+  role: ['控制', { human: '真人', ai: '电脑' }],
+  difficulty: ['难度', named(DIFFS)],
+  faction: ['阵营', { player: '蓝军', enemy: '红军' }],
+  team: ['队伍', Object.fromEntries(SPAWNS.map((_, index) => [index + 1, `${index + 1} 队`]))],
+  color: ['颜色', named(PAINTS)],
+  spawn: ['出生点', named([{ name: '自动' }, ...SPAWNS])],
+};
+
+export function describeSeats(seats) {
+  const sizes = new Map();
+  for (const seat of seats) sizes.set(seat.team, (sizes.get(seat.team) ?? 0) + 1);
+  const format = sizes.size === seats.length && seats.length > 2 ? `${seats.length} 人混战` : [...sizes.values()].join('v');
+  return seats.some(seat => seat.role === 'human') ? format : `观战 · ${format}`;
+}
+
+export function editSeat(seats, index, field, value) {
+  const seat = seats[index];
+  if (field === 'team' || field === 'spawn') value = Number(value);
+  if (field === 'color' || (field === 'spawn' && value) || (field === 'role' && value === 'human')) {
+    const other = seats.find(row => row !== seat && row[field] === value);
+    if (other) other[field] = seat[field];
+  }
+  seat[field] = value;
+}
+
+function seatRow(seat, index) {
+  const controls = Object.entries(fields).map(([field, [label, values]]) => {
+    const options = Object.entries(values).map(([key, text]) =>
+      `<option value="${key}" ${String(seat[field]) === key ? 'selected' : ''}>${text}</option>`).join('');
+    const disabled = field === 'difficulty' && seat.role === 'human';
+    return `<label><span>${label}</span><select data-field="${field}" aria-label="席位 ${index + 1} ${label}" ${disabled ? 'disabled' : ''}>${options}</select></label>`;
+  });
+  return `<div class="seat-row" data-index="${index}" style="--paint:${PAINTS[seat.color].color}"><b>${index + 1}</b>${controls.join('')}</div>`;
+}
+
+export function setupLobby(onChange) {
+  const dialog = document.getElementById('rosterDialog');
+  const rows = document.getElementById('seatRows');
+  const count = document.getElementById('seatCount');
+  const watch = document.getElementById('watchMatch');
+  const limit = document.getElementById('matchLimit');
+  const status = document.getElementById('rosterStatus');
+  const apply = document.getElementById('applyRoster');
+  const lobby = {
+    seats: presetSeats(), limit: 'auto',
+    setDifficulty(difficulty) {
+      for (const seat of this.seats) seat.difficulty = difficulty;
+    },
+  };
+  let draft;
+  count.innerHTML = SPAWNS.slice(1).map((_, index) => `<option>${index + 2}</option>`).join('');
+  function refresh() {
+    count.value = String(draft.length);
+    watch.checked = draft.every(seat => seat.role === 'ai');
+    rows.innerHTML = draft.map(seatRow).join('');
+    try {
+      resolveSeats(draft);
+      status.textContent = `${describeSeats(draft)} · ${draft.filter(seat => seat.role === 'ai').length} 名电脑`;
+      apply.disabled = false;
+    } catch (error) {
+      status.textContent = error.message;
+      apply.disabled = true;
+    }
+  }
+  document.getElementById('rosterBtn').onclick = () => {
+    draft = lobby.seats.map(seat => ({ ...seat }));
+    limit.value = lobby.limit;
+    refresh();
+    dialog.showModal();
+  };
+  document.getElementById('cancelRoster').onclick = () => dialog.close();
+  for (const button of dialog.querySelectorAll('[data-preset]')) {
+    button.onclick = () => {
+      const format = button.dataset.preset;
+      if (format === 'ffa') {
+        if (draft.length === 2) resize(4);
+        draft.forEach((seat, index) => { seat.team = index + 1; });
+      }
+      else draft = presetSeats(Number(format), true, draft.find(seat => seat.role === 'ai').difficulty, watch.checked);
+      refresh();
+    };
+  }
+  function resize(size) {
+    const defaults = presetSeats(size, false, draft.find(seat => seat.role === 'ai').difficulty, true);
+    draft = draft.slice(0, size);
+    while (draft.length < size) {
+      const seat = defaults[draft.length];
+      seat.color = Object.keys(PAINTS).find(key => !draft.some(row => row.color === key));
+      seat.team = SPAWNS.map((_, index) => index + 1).find(team => !draft.some(row => row.team === team));
+      draft.push(seat);
+    }
+    if (!watch.checked && !draft.some(seat => seat.role === 'human')) draft[0].role = 'human';
+  }
+  count.onchange = () => {
+    resize(Number(count.value));
+    refresh();
+  };
+  watch.onchange = () => {
+    if (watch.checked) draft.forEach(seat => { seat.role = 'ai'; });
+    else draft[0].role = 'human';
+    refresh();
+  };
+  rows.onchange = event => {
+    const control = event.target;
+    const index = Number(control.closest('[data-index]').dataset.index);
+    editSeat(draft, index, control.dataset.field, control.value);
+    refresh();
+    rows.querySelector(`[data-index="${index}"] [data-field="${control.dataset.field}"]`).focus({ preventScroll: true });
+  };
+  apply.onclick = () => {
+    lobby.seats = draft;
+    lobby.limit = limit.value;
+    dialog.close();
+    onChange();
+  };
+  return lobby;
+}

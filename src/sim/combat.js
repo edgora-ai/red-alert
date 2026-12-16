@@ -3,6 +3,7 @@
 import { WEAPONS, DAMAGE_MULT, ECON, RIFT } from '../config.js';
 import { dist } from './util.js';
 import { addNovaCharge } from './rift.js';
+import { PAINTS } from './roster.js';
 
 // 单个武装实体（单位/防御塔）的索敌与开火
 export function updateCombat(world, e) {
@@ -17,7 +18,7 @@ export function updateCombat(world, e) {
   // 火箭炮齐射进行中：按 burstCd 逐发发射，期间不索敌
   if (e.burst) {
     const t = world.entities.get(e.burst.targetId);
-    if (!t || t.dead) { e.burst = null; }
+    if (!t || t.dead || !world.hostile(e.side, t.side)) { e.burst = null; }
     else if (--e.burst.cd <= 0) {
       e.burst.cd = w.burstCd;
       e.dir = Math.atan2(t.y - e.y, t.x - e.x);
@@ -60,12 +61,9 @@ export function updateCombat(world, e) {
   if (!target && --e.scanCd <= 0) {
     e.scanCd = 10;
     const o = e.order?.type;
-    if (e.kind === 'unit' && (o === 'guard' || o === 'hold')) {
-      target = acquireLeashed(world, e, w, o === 'hold' ? w.range : 8);
-    } else {
-      const r = ((o === 'attackmove' || o === 'patrol') && e.sight) ? Math.max(e.sight, w.range) : w.range;
-      target = acquireTarget(world, e, w, r);
-    }
+    const range = (o === 'attackmove' || o === 'patrol') && e.sight ? Math.max(e.sight, w.range) : w.range;
+    const leash = e.kind === 'unit' && (o === 'guard' || o === 'hold') ? (o === 'hold' ? w.range : 8) : null;
+    target = acquireTarget(world, e, w, range, leash);
     if (target) e.targetId = target.id;
   }
 
@@ -105,51 +103,36 @@ export function updateCombat(world, e) {
   fire(world, e, w, target);
 }
 
+export function canTargetLayer(weapon, airborne) {
+  return airborne ? weapon.canAir : !weapon.airOnly;
+}
+
 function canEngage(world, e, w, target, slack = 1) {
-  if (target.side === e.side) return false;
-  const isAir = !!world.unitDef(target)?.fly;
-  if (isAir && !w.canAir) return false;
-  if (!isAir && w.airOnly) return false;
+  if (!world.hostile(e.side, target.side)) return false;
+  if (!canTargetLayer(w, world.unitDef(target)?.fly)) return false;
   return dist(e.x, e.y, target.x, target.y) <= w.range * slack;
 }
 
-// 警戒索敌：以锚点为圆心 leash 格内找敌（hold 传射程=原地，guard 传 8=小范围）
-function acquireLeashed(world, e, w, leash) {
-  const ax = e.order?.x ?? e.x, ay = e.order?.y ?? e.y;
+function acquireTarget(world, e, w, range, leash) {
   let best = null, bestD = Infinity;
-  for (const t of world.entities.values()) {
-    if (t.dead || t.side === e.side) continue;
-    const def = world.unitDef(t);
-    const isAir = !!def?.fly;
-    if (isAir && !w.canAir) continue;
-    if (!isAir && w.airOnly) continue;
-    if (def?.stealth && !(t.cloak > 0) && dist(e.x, e.y, t.x, t.y) > ECON.cloak.near) continue;
-    if (dist(ax, ay, t.x, t.y) > leash) continue;
-    const d = dist(e.x, e.y, t.x, t.y);
-    // 集火微操：残血目标距离打 65 折——优先送走快死的
-    const score = d * (t.hp < t.maxHp * 0.35 ? 0.65 : 1);
-    if (d <= w.range && score < bestD) { bestD = score; best = t; }
-  }
-  return best;
-}
-
-function acquireTarget(world, e, w, range) {
-  let best = null, bestD = Infinity;
+  const anchorX = e.order?.x ?? e.x, anchorY = e.order?.y ?? e.y;
   // 防空单位优先打空（距离打 5 折参与最近比较），避免被地面肉盾吸火力
-  const aaBias = w.canAir && (e.type === 'hunter' || e.kind === 'building') ? 0.5 : 1;
+  const aaBias = leash === null && w.canAir && (e.type === 'hunter' || e.kind === 'building') ? 0.5 : 1;
   for (const t of world.entities.values()) {
     if (t.dead || t.side === e.side) continue;
+    if (Math.abs(e.x - t.x) > range || Math.abs(e.y - t.y) > range) continue;
+    if (!world.hostile(e.side, t.side)) continue;
+    const distance = dist(e.x, e.y, t.x, t.y);
+    if (distance > range || (leash !== null && dist(anchorX, anchorY, t.x, t.y) > leash)) continue;
     const def = world.unitDef(t);
     const isAir = !!def?.fly;
-    if (isAir && !w.canAir) continue;
-    if (!isAir && w.airOnly) continue;
+    if (!canTargetLayer(w, isAir)) continue;
     // 光学迷彩：隐形单位只有近身（或现形倒计时中）才能被索敌
-    if (def?.stealth && !(t.cloak > 0) && dist(e.x, e.y, t.x, t.y) > ECON.cloak.near) continue;
-    const d = dist(e.x, e.y, t.x, t.y);
+    if (def?.stealth && !(t.cloak > 0) && distance > ECON.cloak.near) continue;
     // 集火微操：残血目标（<35%）距离打 65 折——优先补刀，火力不浪费在满血肉盾上
     const dmgBias = t.hp < t.maxHp * 0.35 ? 0.65 : 1;
-    const score = (isAir ? d * aaBias : d) * dmgBias;
-    if (d <= range && score < bestD) { bestD = score; best = t; }
+    const score = (isAir ? distance * aaBias : distance) * dmgBias;
+    if (score < bestD) { bestD = score; best = t; }
   }
   return best;
 }
@@ -192,7 +175,7 @@ function fireOne(world, e, w, target, off = 0) {
       x1: e.x, y1: e.y, x2: target.x, y2: target.y,
       alt1: e.kind === 'building' ? 1.0 : e.type === 'falcon' ? 0.65 : undefined, // 磁暴线圈从塔顶/白隼从机腹出束
       alt2: target.kind === 'building' ? 0.9 : target.type === 'falcon' ? 0.65 : undefined,
-      color: w.color ?? (energy ? (e.side === 'player' ? '#7df9ff' : '#ff6842') : '#ffe9a8'),
+      color: w.color ?? (energy ? PAINTS[world.paint(e.side)].color : '#ffe9a8'),
       ttl: energy ? 9 : 4, max: energy ? 9 : 4,
       jag: w.jag, // 磁暴锯齿电弧
       twin: e.type === 'falcon',
@@ -223,7 +206,7 @@ function chainArcs(world, e, w, first, dmg) {
   for (let i = 0; i < w.chain; i++) {
     let best = null, bd = Infinity;
     for (const t of world.entities.values()) {
-      if (t.dead || t.side === e.side || hit.has(t.id) || t.kind !== 'unit') continue;
+      if (t.dead || hit.has(t.id) || t.kind !== 'unit' || !world.hostile(e.side, t.side)) continue;
       const def = world.unitDef(t);
       if (def?.fly) continue; // 电弧/折射贴地跳跃，不打空中
       if (def?.stealth && !(t.cloak > 0) && dist(from.x, from.y, t.x, t.y) > ECON.cloak.near) continue;
@@ -249,16 +232,18 @@ export function updateProjectiles(world) {  const list = world.projectiles;
     const p = list[i];
     const w = WEAPONS[p.weapon];
     const target = p.targetId != null ? world.entities.get(p.targetId) : null;
-    if (p.homing && target && !target.dead) { p.tx = target.x; p.ty = target.y; }
+    const tracking = p.homing && target && !target.dead && world.hostile(p.side, target.side);
+    if (tracking) { p.tx = target.x; p.ty = target.y; }
 
     const d = dist(p.x, p.y, p.tx, p.ty);
     if (d <= Math.max(p.speed, 0.35)) {
       // 命中
-      const src = p.srcId != null ? world.entities.get(p.srcId) : null;
-      if (p.homing && target && !target.dead) {
+      const source = world.entities.get(p.srcId);
+      const src = source?.side === p.side ? source : null;
+      if (tracking) {
         applyDamage(world, target, w.dmg * p.dmgMul, w.dtype, src);
       }
-      if (w.splash > 0) splashDamage(world, p.tx, p.ty, w, src);
+      if (w.splash > 0) splashDamage(world, p.tx, p.ty, w, src, p.side);
       world.fx.push({ type: 'boom', x: p.tx, y: p.ty, r: w.splash > 0 ? w.splash : 0.5, ttl: 12, max: 12 });
       world.events.push({ type: 'boom', big: w.splash >= 1, x: p.tx, y: p.ty });
       list.splice(i, 1);
@@ -269,9 +254,9 @@ export function updateProjectiles(world) {  const list = world.projectiles;
   }
 }
 
-export function splashDamage(world, x, y, w, src = null) {
+export function splashDamage(world, x, y, w, src = null, side = src?.side) {
   for (const t of [...world.entities.values()]) {
-    if (t.dead) continue;
+    if (t.dead || (side && !world.hostile(side, t.side))) continue;
     const d = dist(x, y, t.x, t.y);
     if (d > w.splash) continue;
     const falloff = d < w.splash * 0.5 ? 1 : 0.5;
@@ -280,7 +265,7 @@ export function splashDamage(world, x, y, w, src = null) {
 }
 
 export function applyDamage(world, target, raw, dtype, src = null) {
-  if (target.dead) return;
+  if (target.dead || (src && world.allied(src.side, target.side))) return;
   const armor = target.kind === 'building' ? 'building' : world.unitDef(target).armor;
   const mult = DAMAGE_MULT[dtype][armor] ?? 1;
   if (mult <= 0) return;
@@ -289,15 +274,17 @@ export function applyDamage(world, target, raw, dtype, src = null) {
   // 承伤倍率按"乘法"生效（value=1/1.2 即 ×0.833=-17%）——写成除法会把减伤变成增伤
   const armorUp = target.kind === 'building' ? (ups?.barmor || 1) : (ups?.armor || 1);
   let damage = raw * mult * armorUp;
-  const hero = world.rift?.pilots[target.side]?.unit;
-  if (hero?.field && target.kind === 'unit' && dist(target.x, target.y, hero.x, hero.y) <= RIFT.field.radius) {
+  if (world.rift && target.kind === 'unit') for (const side of world.sideIds) {
+    const hero = world.rift.pilots[side].unit;
+    if (!hero?.field || !world.allied(side, target.side) || dist(target.x, target.y, hero.x, hero.y) > RIFT.field.radius) continue;
     const absorbed = damage * RIFT.field.absorb;
     damage -= absorbed;
     hero.field.charge = Math.min(RIFT.field.cap, hero.field.charge + absorbed);
-    addNovaCharge(world, target.side, absorbed * RIFT.nova.absorbRate);
+    addNovaCharge(world, side, absorbed * RIFT.nova.absorbRate);
     if (absorbed >= 4) {
-      world.fx.push({ type: 'absorb', side: target.side, x1: target.x, y1: target.y, x2: hero.x, y2: hero.y, ttl: 10, max: 10 });
+      world.fx.push({ type: 'absorb', side, x1: target.x, y1: target.y, x2: hero.x, y2: hero.y, ttl: 10, max: 10 });
     }
+    break;
   }
   if (world.rift && src?.type === 'falcon' && damage > 0 && src.side !== target.side) {
     addNovaCharge(world, src.side, damage * RIFT.nova.dmgRate);

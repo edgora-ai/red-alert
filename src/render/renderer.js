@@ -3,11 +3,14 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { T, UNITS, BUILDINGS, WEAPONS, ECON } from '../config.js';
+import { visibleToPlayer } from '../sim/visibility.js';
+import { UnitBatches } from './unitBatches.js';
 import { buildUnitModel, buildBuildingModel, makeTree, makeTree2, makeRock, makeOre, makeCrate, makeBarrel, makeSandbags, makeWreck, SIDE_COLORS } from './models.js';
 import { PostFX } from './postfx.js';
 import { Particles } from './particles.js';
 import { animateFalcon } from './falcon.js';
 import { RiftScene, syncRiftBar } from './riftScene.js';
+import { PAINT_HEX } from '../sim/roster.js';
 
 export { SIDE_COLORS };
 
@@ -110,6 +113,7 @@ export class Renderer {
     this.game = game;
     this.meshMap = new Map(); // id → {group, bar, ring, topY, kind, ...}
     this.boomLights = [];
+    this.markerPool = [];
     this.meshedFx = new Set();
     this.fpsN = 0;
     this.contactTex = contactTexture();
@@ -129,6 +133,7 @@ export class Renderer {
     this.renderer.toneMapping = THREE.NoToneMapping; // 色调映射在后处理里做 ACES
 
     this.scene = new THREE.Scene();
+    this.unitBatches = new UnitBatches(this.scene, this.contactTex);
     this.scene.background = new THREE.Color(0x0d1117);
     this.scene.fog = new THREE.FogExp2(0x93a8bc, 0.0042);
 
@@ -431,7 +436,14 @@ export class Renderer {
   buildFogPlane() {
     const w = this.world;
     this.fogCv = document.createElement('canvas');
-    this.fogCv.width = this.fogCv.height = w.w; // 1px/瓦片，线性放大即可
+    this.fogCv.width = w.w;
+    this.fogCv.height = w.h;
+    this.fogPixels = this.fogCv.getContext('2d').createImageData(w.w, w.h);
+    for (let index = 0; index < this.fogPixels.data.length; index += 4) {
+      this.fogPixels.data[index] = 9;
+      this.fogPixels.data[index + 1] = 22;
+      this.fogPixels.data[index + 2] = 36;
+    }
     this.fogTex = new THREE.CanvasTexture(this.fogCv);
     this.fogTex.colorSpace = THREE.SRGBColorSpace;
     const mat = new THREE.MeshBasicMaterial({ map: this.fogTex, transparent: true, depthWrite: false });
@@ -446,10 +458,9 @@ export class Renderer {
   updateFogTexture() {
     const w = this.world;
     const c = this.fogCv.getContext('2d');
-    const img = c.createImageData(w.w, w.h);
+    const img = this.fogPixels;
     for (let i = 0; i < w.fog.length; i++) {
       const f = w.fog[i];
-      img.data[i * 4] = 9; img.data[i * 4 + 1] = 22; img.data[i * 4 + 2] = 36;
       img.data[i * 4 + 3] = f === 2 ? 0 : f === 1 ? 118 : 228;
     }
     c.putImageData(img, 0, 0);
@@ -524,8 +535,7 @@ export class Renderer {
     const deckMat = new THREE.MeshStandardMaterial({ color: 0x8d887a, roughness: 0.9, metalness: 0.05 });
     const railMat = new THREE.MeshStandardMaterial({ color: 0x5a6570, roughness: 0.6, metalness: 0.3 });
     const pierMat = new THREE.MeshStandardMaterial({ color: 0x6f6a60, roughness: 0.95 });
-    for (const [x0, x1] of [[18, 22], [72, 76]]) {
-      const cx = (x0 + x1 + 1) / 2, wdt = x1 - x0 + 1;
+    for (const { x: cx, width: wdt } of w.bridges) {
       const deck = new THREE.Mesh(new THREE.BoxGeometry(wdt, 0.08, 14), deckMat);
       deck.position.set(cx, w.rift ? -.034 : .02, 48);
       deck.receiveShadow = true;
@@ -567,24 +577,29 @@ export class Renderer {
   syncEntities() {
     const w = this.world;
     const now = performance.now();
-    const seen = new Set();
+    this.unitBatches.setCamera(this.cam3);
     for (const e of w.entities.values()) {
-      seen.add(e.id);
       let rec = this.meshMap.get(e.id);
-      if (!rec) {
-        const group = e.kind === 'unit' ? buildUnitModel(e.type, e.side) : buildBuildingModel(e.type, e.side);
-        if (e.kind === 'unit' && !FLY_Y[e.type]) {
-          const size = e.type === 'falcon' ? 3.5 : UNITS[e.type].inf ? .46 : 1.42;
-          const contact = new THREE.Mesh(new THREE.PlaneGeometry(size, size * .82),
-            new THREE.MeshBasicMaterial({ map: this.contactTex, transparent: true, depthWrite: false }));
-          contact.rotation.x = -Math.PI / 2;
-          contact.position.set(-.06, .032, 0);
-          contact.renderOrder = 2;
-          group.add(contact);
+      if (rec && rec.side !== e.side) {
+        this.disposeEntity(rec);
+        this.meshMap.delete(e.id);
+        rec = null;
+      }
+      if (!visibleToPlayer(w, e) || (e.kind === 'unit' && !this.unitBatches.inView(e))) {
+        if (rec) {
+          rec.group.visible = false;
+          if (rec.ring) rec.ring.visible = false;
+          rec.health = rec.hitTime = rec.shownChip = undefined;
         }
+        continue;
+      }
+      if (!rec) {
+        const paint = w.paint(e.side);
+        const model = e.kind === 'unit' ? this.unitBatches.create(e.type, paint) : { group: buildBuildingModel(e.type, paint) };
+        const { group } = model;
         const unitTop = { falcon: 1.23, ghost: 1.6, reaper: 1.95, titan: 1.4, kirov: 2.8, apoc: 0.95, prism: 0.8, gunship: 1.2, carrier: 1.0 }[e.type] ?? 0.65;
         rec = {
-          group, kind: e.kind,
+          ...model, kind: e.kind, side: e.side, paint,
           topY: e.kind === 'building' ? (TOP_Y[e.type] ?? 1) : unitTop,
           bar: null, chev: null, ring: null, lastHp: -1, lastLevel: -1,
           r: e.kind === 'building' ? Math.max(e.w, e.h) * 0.62 : e.type === 'falcon' ? 1.54 : 0.58,
@@ -594,24 +609,14 @@ export class Renderer {
         group.position.set(e.x, rec.baseY, e.y);
         this.scene.add(group);
         this.meshMap.set(e.id, rec);
-        if (e.kind === 'building') {
+        if (e.kind === 'building' && e.side === w.humanSide) {
           group.scale.y = 0.05; // 出生起立动画
           this.particles.buildDust(e.x, e.y, Math.max(e.w, e.h) * 0.55);
         }
       }
+      rec.group.visible = true;
       const ud = rec.group.userData;
       const dt = this.animDt;
-
-      // 战争迷雾剔除：雾中敌方单位整体隐藏——血条/袖标 depthTest:false 且 renderOrder 最高，
-      // 不剔除会直接穿透迷雾泄露敌情；建筑探索过（fog>=1）即常驻显示，单位须当前可见（fog=2）
-      if (e.side !== 'player') {
-        const fv = w.fog[w.idx(Math.floor(e.x), Math.floor(e.y))];
-        rec.group.visible = e.kind === 'building' ? fv >= 1 : fv >= 2;
-        if (!rec.group.visible) {
-          rec.health = rec.hitTime = rec.shownChip = undefined;
-          continue;
-        }
-      }
 
       // 建筑落成动画（0.5s 从地面立起）
       if (rec.kind === 'building' && rec.group.scale.y < 1) {
@@ -627,7 +632,7 @@ export class Renderer {
           for (const z of [-.47, .47]) {
             const p = ud.airframe.body.localToWorld(new THREE.Vector3(-1.3, .15, z));
             this.particles.spawn({ x: p.x, y: p.y, z: p.z, life: .28, size: .23, sizeEnd: .04,
-              col0: 0xffffff, col1: e.side === 'player' ? 0x21adff : 0xff431a, alpha: .9 });
+              col0: 0xffffff, col1: PAINT_HEX[rec.paint], alpha: .9 });
           }
         }
       }
@@ -797,7 +802,7 @@ export class Renderer {
 
       if (e.flash > 0) {
         const hit = Math.min(1, e.flash / 4);
-        this.flashEntity(rec, hit * (ud.airframe ? .24 : .38), e.side);
+        this.flashEntity(rec, hit * (ud.airframe ? .24 : .38), rec.paint);
       } else if (rec.flashed) {
         this.flashEntity(rec, 0);
       }
@@ -806,7 +811,7 @@ export class Renderer {
       const sel = this.game.selection.has(e.id);
       if (w.rift && e.kind === 'unit' && e.weapon) {
         const zoom = Math.min(1.8, Math.max(1, this.cam.dist * 26 / this.vh));
-        syncRiftBar(rec, e, sel, this.animTime, zoom);
+        syncRiftBar(rec, e, sel, this.animTime, zoom, !w.spectating && w.hostile('player', e.side));
       } else if (e.hp < e.maxHp - 0.5 || sel) {
         if (!rec.bar) {
           const cv = document.createElement('canvas');
@@ -827,7 +832,7 @@ export class Renderer {
           const ratio = Math.max(0, e.hp / e.maxHp);
           c.fillStyle = ratio > 0.5 ? '#7ee787' : ratio > 0.25 ? '#ffd866' : '#ff7b72';
           c.fillRect(1, 1, 62 * ratio, 8);
-          c.fillStyle = SIDE_COLORS[e.side]; c.fillRect(0, 0, 3, 10);
+          c.fillStyle = SIDE_COLORS[rec.paint]; c.fillRect(0, 0, 3, 10);
           rec.barTex.needsUpdate = true;
         }
         rec.bar.position.y = rec.topY + (ud.airframe ? .85 : .3);
@@ -887,19 +892,25 @@ export class Renderer {
         rec.ring.material.opacity = 0.75 + Math.sin(now / 180 + e.id) * 0.2;
         rec.ring.visible = true;
       } else if (rec.ring) rec.ring.visible = false;
+      rec.batch?.submit(rec);
     }
+    this.unitBatches.flush();
 
     // 移除死亡实体（连带释放血条纹理/选中环资源，防长局泄漏）
     for (const [id, rec] of this.meshMap) {
-      if (seen.has(id)) continue;
+      if (w.entities.has(id)) continue;
       this.disposeEntity(rec);
       this.meshMap.delete(id);
     }
   }
 
-  disposeModel(model) {
+  disposeModel(model, sharedMaterials = null) {
     model.traverse(m => {
       if (!m.isMesh && !m.isSprite) return;
+      if (m.isMesh && sharedMaterials) {
+        if (!sharedMaterials.has(m.material)) m.material.dispose();
+        return;
+      }
       if (!m.isSprite) m.geometry.dispose();
       if (m.material.map !== this.contactTex) m.material.map?.dispose();
       m.material.dispose();
@@ -908,7 +919,7 @@ export class Renderer {
 
   disposeEntity(rec) {
     this.scene.remove(rec.group);
-    this.disposeModel(rec.group);
+    this.disposeModel(rec.group, rec.batch?.materials);
     if (rec.ring) {
       this.scene.remove(rec.ring);
       this.disposeModel(rec.ring);
@@ -920,6 +931,7 @@ export class Renderer {
     rec.group.traverse(m => {
       if (!m.isMesh || !m.material || !m.material.emissive) return;
       if (m.userData._emi === undefined) {
+        if (rec.batch) m.material = m.material.clone();
         m.userData._emi = m.material.emissive.getHex();
         m.userData._emiI = m.material.emissiveIntensity ?? 1;
       }
@@ -998,7 +1010,7 @@ export class Renderer {
       if (!frozen) f.ttl -= f.ttl === f.max ? Math.min(1, this.animDt * 60) : this.animDt * 60;
       const a = Math.max(0, Math.min(1, f.ttl / f.max));
       // 战争迷雾过滤：敌方折跃/残影两端都须可见；普通弹道/虹吸任一端可见即显示；修理/裂变按落点判断
-      if (f.side === 'enemy') {
+      if (f.side && !w.spectating && w.hostile('player', f.side)) {
         const seen = (x, y) => w.fog[w.idx(Math.floor(x), Math.floor(y))] === 2;
         if ((f.blink || f.type === 'ghost') && (!seen(f.x1, f.y1) || !seen(f.x2, f.y2))) { f.ttl = 0; continue; }
         if ((f.type === 'beam' || f.type === 'tracer' || f.type === 'absorb') && !f.blink && !seen(f.x1, f.y1) && !seen(f.x2, f.y2)) { f.ttl = 0; continue; }
@@ -1006,7 +1018,7 @@ export class Renderer {
       }
       if (f.type === 'absorb' && !f._done) {
         f._done = true;
-        const col = f.side === 'player' ? 0x52f2ff : 0xff6242;
+        const col = PAINT_HEX[w.paint(f.side)];
         for (let i = 0; i < 4; i++) {
           const k = i / 4;
           const sx = f.x1 + (f.x2 - f.x1) * k * 0.35, sz = f.y1 + (f.y2 - f.y1) * k * 0.35;
@@ -1020,8 +1032,8 @@ export class Renderer {
       } else if (f.type === 'novaHit') {
         if (!f._done) {
           f._done = true;
-          const col = f.side === 'player' ? 0x55f0ff : 0xff462b;
-          const accent = f.side === 'player' ? 0xffd56b : 0xff9a52;
+          const col = PAINT_HEX[w.paint(f.side)];
+          const accent = w.allied('player', f.side) ? 0xffd56b : 0xff9a52;
           this.particles.ring(f.x, f.y, .2, f.r, col, .55);
           this.particles.ring(f.x, f.y, .55, f.r * 1.18, accent, .78);
           this.particles.ring(f.x, f.y, .12, f.r * .72, 0xffffff, .35);
@@ -1046,7 +1058,7 @@ export class Renderer {
           this.addShake(0.68);
         }
         if (!f._mesh) {
-          const col = f.side === 'player' ? 0x62f2ff : 0xff5436;
+          const col = PAINT_HEX[w.paint(f.side)];
           const g = new THREE.Group();
           const pillar = new THREE.Mesh(
             new THREE.CylinderGeometry(0.45, f.r * 0.52, 26, 20, 1, true),
@@ -1071,7 +1083,7 @@ export class Renderer {
       } else if (f.type === 'ghost') {
         if (!f._mesh) {
           const g = new THREE.Group();
-          const col = f.echo ? 0xffce64 : f.side === 'player' ? 0x45ebff : 0xff5838;
+          const col = f.echo ? 0xffce64 : PAINT_HEX[w.paint(f.side)];
           // 沿折跃路径布置 3 枚渐变三角翼全息残影
           const shape = new THREE.BufferGeometry();
           shape.setAttribute('position', new THREE.Float32BufferAttribute([
@@ -1101,8 +1113,8 @@ export class Renderer {
         }
       } else if (f.type === 'pulse' && !f._done) {
         f._done = true;
-        if (f.side === 'player' || w.fog[w.idx(Math.floor(f.x), Math.floor(f.y))] === 2) {
-          const color = f.side === 'player' ? 0x29deff : 0xff5422;
+        if (w.allied('player', f.side) || w.fog[w.idx(Math.floor(f.x), Math.floor(f.y))] === 2) {
+          const color = PAINT_HEX[w.paint(f.side)];
           this.particles.ring(f.x, f.y, .1, f.r, color, .38);
           this.particles.ring(f.x, f.y, .3, f.r, color, .65);
           this.addShake(.23);
@@ -1425,6 +1437,12 @@ export class Renderer {
     this.terrainLayers.length = 0;
     for (const rec of this.meshMap.values()) this.disposeEntity(rec);
     this.meshMap.clear();
+    this.unitBatches.reset();
+    for (const ring of this.markerPool) {
+      this.scene.remove(ring);
+      this.disposeModel(ring);
+    }
+    this.markerPool.length = 0;
     this._bzItem = null; this._bzTick = -999; // 建造蒙版重建（tickCount 回绕防陈旧蒙版）
     this.trailMap.clear();
     this.projMeshMap?.clear();
@@ -1530,35 +1548,41 @@ export class Renderer {
     this.buildZonePlane.visible = true;
   }
 
+  syncMarkers() {
+    const { markers, paused } = this.game;
+    let count = 0;
+    for (const marker of markers) {
+      if (!paused) marker.ttl--;
+      if (marker.ttl <= 0) continue;
+      let ring = this.markerPool[count];
+      if (!ring) {
+        ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.2, 0.28, 24),
+          new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.renderOrder = 6;
+        this.markerPool.push(ring);
+        this.scene.add(ring);
+      }
+      const alpha = marker.ttl / marker.max;
+      ring.visible = true;
+      ring.position.set(marker.x, 0.07, marker.y);
+      ring.scale.setScalar(0.5 + (1 - alpha) * 1.6);
+      ring.material.color.setHex(marker.type === 'attack' ? 0xff7b72 : 0x7ee787);
+      ring.material.opacity = alpha;
+      markers[count++] = marker;
+    }
+    markers.length = count;
+    for (let index = count; index < this.markerPool.length; index++) this.markerPool[index].visible = false;
+  }
+
   // ---------- 标记/幽灵/集结 ----------
   syncHelpers() {
     const { game, world: w } = this;
-    const item = !game.blinkTarget && !game.novaTarget && !game.superTargeting && w.sides.player.placing;
+    const item = !w.observing && !game.blinkTarget && !game.novaTarget && !game.superTargeting && w.sides.player.placing;
     this.syncBuildZone(item);
-
-    // 点击标记（暂停时冻结倒计时，与整帧冻结一致）
-    for (let i = game.markers.length - 1; i >= 0; i--) {
-      const m = game.markers[i];
-      if (!game.paused) m.ttl -= 1;
-      if (m.ttl <= 0) {
-        if (m._mesh) { this.scene.remove(m._mesh); m._mesh = null; }
-        game.markers.splice(i, 1);
-        continue;
-      }
-      if (!m._mesh) {
-        m._mesh = new THREE.Mesh(
-          new THREE.RingGeometry(0.2, 0.28, 24),
-          new THREE.MeshBasicMaterial({ color: m.type === 'attack' ? 0xff7b72 : 0x7ee787, side: THREE.DoubleSide, transparent: true, depthWrite: false }),
-        );
-        m._mesh.rotation.x = -Math.PI / 2;
-        m._mesh.position.set(m.x, 0.07, m.y);
-        m._mesh.renderOrder = 6;
-        this.scene.add(m._mesh);
-      }
-      const a = m.ttl / m.max;
-      m._mesh.scale.setScalar(0.5 + (1 - a) * 1.6);
-      m._mesh.material.opacity = a;
-    }
+    this.syncMarkers();
 
     // 集结点航线（选中生产建筑时显示虚线航向 + 落点旗帜）
     const selProd = [...game.selection].map(id => w.entities.get(id))
@@ -1799,7 +1823,9 @@ export class Renderer {
 
   // ---------- 3D 图标快照（建造栏用） ----------
   getItemIcon(item) {
-    if (this.iconCache.has(item)) return this.iconCache.get(item);
+    const paint = this.world.paint('player');
+    const key = `${paint}:${item}`;
+    if (this.iconCache.has(key)) return this.iconCache.get(key);
     if (!this.iconR) {
       this.iconR = new THREE.WebGLRenderer({ antialias: true, alpha: true });
       this.iconR.setSize(128, 96);
@@ -1818,7 +1844,7 @@ export class Renderer {
     const isUnit = !!UNITS[item];
     const modelItem = isUnit ? item : (BUILDINGS[item] ? item : (UPGRADE_ICON[item] || 'radar'));
     const def = UNITS[modelItem] || BUILDINGS[modelItem];
-    const model = isUnit ? buildUnitModel(modelItem, 'player') : buildBuildingModel(modelItem, 'player');
+    const model = isUnit ? buildUnitModel(modelItem, paint) : buildBuildingModel(modelItem, paint);
     const span = isUnit ? 1.1 : Math.max(def.w, def.h) * 0.85 + 0.4;
     const d = span * 2.1;
     this.iconCam.position.set(d * 0.75, d * 0.62, d * 0.75);
@@ -1828,7 +1854,7 @@ export class Renderer {
     const url = this.iconR.domElement.toDataURL();
     this.iconScene.remove(model);
     this.disposeModel(model);
-    this.iconCache.set(item, url);
+    this.iconCache.set(key, url);
     return url;
   }
 
@@ -1841,6 +1867,7 @@ export class Renderer {
     this.animDt = this.game.paused ? 0 : this.frameDt;
     this.animTime = (this.animTime ?? 0) + this.animDt; // 动画时钟：悬挂晃动/飞行浮沉用它，暂停即冻结
 
+    this.updateCamera();
     this.syncEntities();
     this.syncProjectiles();
     this.syncFx();
@@ -1860,10 +1887,8 @@ export class Renderer {
       this.lastFogTick = this.world.fogVersion;
       this.updateFogTexture();
     }
-    this.updateCamera();
     if (this.arena) {
       const mouse = this.game.blinkPointer;
-      this.cam3.updateMatrixWorld();
       const point = (this.game.blinkTarget || this.game.novaTarget) && mouse?.inside ? this.screenToTile(mouse.x, mouse.y) : null;
       this.arena.update(this.world, this.game, this.meshMap, point);
     }

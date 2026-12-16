@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/deployment.css">
 <link rel="stylesheet" href="css/battle.css">
+<link rel="stylesheet" href="css/skirmish.css">
 <script>
 // 错误采集器：异常写入 #errlog 和标题（便于无头验证与调试）
 window.__errors = [];
@@ -55,7 +56,7 @@ window.addEventListener('error', () => {
         <button class="diff-btn map-btn" data-map="maze"><canvas></canvas>迷宫</button>
         <button class="diff-btn map-btn" data-map="plains"><canvas></canvas>平原</button>
       </div>
-      <div class="diff-label">对手难度</div>
+      <div class="diff-label">电脑难度 <button id="rosterBtn" aria-haspopup="dialog">席位与组队 <span id="rosterSummary"></span> ›</button></div>
       <div class="diff-row difficulty">
         <button class="diff-btn" data-diff="easy"><i></i>简单</button>
         <button class="diff-btn active" data-diff="normal"><i></i>普通</button>
@@ -75,10 +76,28 @@ window.addEventListener('error', () => {
           </div>
         </div>
       </details>
-      <button id="startBtn">开始行动<svg viewBox="0 0 40 24" aria-hidden="true"><path d="m1 1 8 11-8 11h7l8-11L8 1zm11 0 8 11-8 11h7l8-11-8-11zm11 0 8 11-8 11h7l8-11-8-11z"/></svg></button>
+      <button id="startBtn"><span id="startLabel">开始行动</span><svg viewBox="0 0 40 24" aria-hidden="true"><path d="m1 1 8 11-8 11h7l8-11L8 1zm11 0 8 11-8 11h7l8-11-8-11zm11 0 8 11-8 11h7l8-11-8-11z"/></svg></button>
     </div>
     <div class="craft-caption"><span>XF–01 &nbsp; / &nbsp; FALCON</span><b>白隼指挥机</b><p>折跃回溯　/　相位力场　/　星穹裂变</p></div>
   </div>
+
+  <dialog id="rosterDialog" aria-labelledby="rosterTitle">
+    <div class="roster-head"><h2 id="rosterTitle">席位与组队</h2><button id="cancelRoster" aria-label="取消配置">×</button></div>
+    <div class="roster-presets">
+      <button data-preset="2">1v1</button><button data-preset="4">2v2</button><button data-preset="6">3v3</button><button data-preset="8">4v4</button>
+      <button data-preset="ffa">自由混战</button>
+      <label><input id="watchMatch" type="checkbox"> 纯电脑观战</label>
+    </div>
+    <div class="roster-options">
+      <label>参战席位 <select id="seatCount" aria-label="参战席位"></select></label>
+      <label>对局时限 <select id="matchLimit"><option value="auto">自动</option><option value="0">不限时</option><option value="10">10 分钟</option><option value="20">20 分钟</option><option value="30">30 分钟</option></select></label>
+    </div>
+    <div class="seat-row seat-head"><span>席</span><span>控制</span><span>难度</span><span>阵营</span><span>队伍</span><span>颜色</span><span>出生点</span></div>
+    <div id="seatRows"></div>
+    <p class="roster-hint">本机最多一名真人。队友共享视野和星核积分，资金与指挥独立。选择已用颜色或出生点会自动互换。</p>
+    <p class="roster-hint">自动时限：多人或纯观战 20 分钟，真人单挑不限时。到时按存活队伍的星核积分、击毁价值依次决胜，同分平局。</p>
+    <div class="roster-foot"><span id="rosterStatus" role="status"></span><button id="applyRoster">确认配置</button></div>
+  </dialog>
 
   <div id="topbar">
     <span class="brand">未来战争</span>
@@ -92,6 +111,7 @@ window.addEventListener('error', () => {
     <span id="msg"></span>
     <span id="gameState" class="badge"></span>
     <span id="diffBadge" class="badge diff"></span>
+    <button id="scoreBtn" aria-expanded="false" aria-controls="battleRoster">战况</button>
     <button id="homeBtn" title="返回基地 H">基地</button>
     <button id="pauseBtn" title="暂停 / 继续 P">Ⅱ</button>
     <button id="gearBtn" title="音频设置">⚙</button>
@@ -99,6 +119,7 @@ window.addEventListener('error', () => {
       <div class="set-row"><span>音效</span><input id="sfxVol" type="range" min="0" max="100" value="80"></div>
       <div class="set-row"><span>音乐</span><input id="musVol" type="range" min="0" max="100" value="50"></div>
       <div class="set-row"><label><input id="muteChk" type="checkbox"> 静音（M）</label></div>
+      <button id="leaveBtn">结束本局，返回部署</button>
     </div>
   </div>
 
@@ -106,10 +127,10 @@ window.addEventListener('error', () => {
     <div id="canvasWrap">
       <canvas id="game"></canvas>
       <div id="riftHUD" hidden>
-        <button id="objective" data-action="site" title="定位当前星核 · 地面部队独占每秒得 1 分，双方在场暂停计分">
-          <span class="team">我方 <b id="blueScore"></b><i></i></span>
+        <button id="objective" data-action="site" title="定位当前星核 · 单队独占每秒得 1 分，多队在场暂停计分">
+          <span class="team"><span id="leftTeam">我方</span> <b id="blueScore"></b><i></i></span>
           <span class="site"><b id="siteName"></b><small id="shiftTime"></small></span>
-          <span class="team red"><b id="redScore"></b> 敌方<i></i></span>
+          <span class="team red"><b id="redScore"></b> <span id="rightTeam">敌方</span><i></i></span>
         </button>
         <div id="killFeed" class="hidden" aria-live="polite"><b id="killTitle"></b><small id="killSub"></small></div>
         <button id="quickBuild" hidden data-action="placeNearBase" title="在建造厂附近自动选址，也可以直接点地图手动放置"><b id="readyBuilding"></b>部署到基地 <kbd>L</kbd></button>
@@ -126,11 +147,11 @@ window.addEventListener('error', () => {
             <svg viewBox="0 0 32 32"><path d="m16 2 12 6v9q-2 8-12 13Q6 25 4 17V8zm0 7 6 3v5l-6 6-6-6v-5z"/></svg>
             <span>力场 <kbd>W</kbd><small id="fieldState"></small></span>
           </button>
-          <button data-action="nova" title="终极技「星穹裂变」：输出、吸收伤害、占圈、击杀与拾取能量核均可充能。满 100% 后按 Tab 选点释放，0.65 秒汇聚引爆造成高额伤害 + 1.2 秒瘫痪，并急救范围内友军。">
+          <button data-action="nova" title="终极技「星穹裂变」：输出、吸收伤害、占圈、击杀与拾取能量核均可充能。满 100% 后按 Tab 选点释放，0.8 秒后引爆，造成高额伤害和 1.2 秒瘫痪，并急救范围内的友方地面作战单位。">
             <svg viewBox="0 0 32 32"><path d="M16 2 20 12 30 16 20 20 16 30 12 20 2 16 12 12z"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg>
             <span><b id="novaName">裂变</b> <kbd>Tab</kbd><small id="novaState"></small></span>
           </button>
-          <button data-action="rally" title="命令所有作战单位前往当前星核">
+          <button data-action="rally" title="全军前往当前星核。白隼停在圈外时，可按 U 重新集结。">
             <svg viewBox="0 0 32 32"><path d="M16 2v6m0 16v6M2 16h6m16 0h6M6 6l20 20M6 26 26 6"/><circle cx="16" cy="16" r="10"/><circle cx="16" cy="16" r="4" fill="currentColor"/></svg>
             <span>集结 <kbd>U</kbd><small id="rallyState"></small></span>
           </button>
@@ -144,6 +165,7 @@ window.addEventListener('error', () => {
       <div id="alertBanner">⚠ 遭到攻击</div>
     </div>
     <div id="sidebar">
+      <section id="battleRoster" hidden aria-label="战况列表"></section>
       <div id="tabs">
         <button class="tab active" data-tab="buildings">建筑</button>
         <button class="tab" data-tab="infantry">步兵</button>
@@ -167,7 +189,17 @@ window.addEventListener('error', () => {
   <div id="helpPanel" class="hidden">
     <div class="help-card">
       <div class="help-title">指挥官手册 <button id="closeHelp" class="help-key">关闭　×</button></div>
-      <div id="riftHelp" class="help-tips"><b>星核争夺</b>　用地面作战单位独占光圈，每秒得 1 分，先到 75 分获胜。交战时双方在圈内不计分。每 40 秒轮换一次，换区前 10 秒点亮下一据点预告信标，点击比分定位当前星核。<br><b>U</b> 全军集结　<b>J</b> 选中白隼（保留建造厂，阵亡 15 秒后重返前线；参与击杀缩减基础技能冷却 2 秒，击坠敌方指挥机额外获 $400 悬赏）<br><b>Z</b> 选点折跃，4 秒内再按可回到原位并恢复期间损失耐久的一半。<br><b>W</b> 保护周围友军，吸收 55% 伤害，3 秒后在白隼身边释放蓄能冲击。<br><b>回斩 · Z 选点 → W → Z</b>　力场生效时回溯会提前结束保护，把蓄能释放在金色路径上。也可先开力场再折跃。<br><b>Tab · 星穹裂变（终极技）</b>　输出、护盾吸收、占圈与抢夺能量核均可积攒充能。满 100% 后选点释放，0.65 秒坍缩后造成大范围高伤 + 1.2 秒电磁瘫痪，同时急救范围内我方单位。<br><b>战术能量核</b>　每 25 秒在星核侧翼刷新，先拾取方立即获 +$300、+30% 终极充能与周围部队回血。<br><b>L</b> 将就绪建筑自动部署到基地，也可按 H 回去选址。兵营和工厂的作战增援自动奔赴星核，手动指定集结点后不再跟随。</div>
+      <div class="help-tips"><b>席位与组队</b>　部署时可配置 2～8 个席位，最多一名真人。队友共享视野和星核积分，资源与指挥独立。点「战况」查看各席状态并定位友军。纯电脑观战时可点席位或按 H 切换基地，空格跳转交战区，按 + / − 调整速度。</div>
+      <div id="riftHelp" class="help-tips">
+        <b>星核争夺</b>　用地面作战单位独占光圈，每队每秒得 1 分，先到 75 分获胜。多队同时在圈内不计分。每 40 秒轮换一次，换区前 10 秒点亮下一据点预告信标，点击比分定位当前星核。<br>
+        <b>U</b> 全军集结　<b>J</b> 选中白隼（保留建造厂，阵亡 15 秒后重返前线；参与击杀缩减基础技能冷却 2 秒，击坠敌方指挥机额外获 $400 悬赏）<br>
+        <b>Z</b> 选点折跃，4 秒内再按可回到原位并恢复期间损失耐久的一半。<br>
+        <b>W</b> 保护周围友军，吸收 55% 伤害，3 秒后在白隼身边释放蓄能冲击。<br>
+        <b>回斩 · Z 选点 → W → Z</b>　力场生效时回溯会提前结束保护，把蓄能释放在金色路径上。也可先开力场再折跃。<br>
+        <b>Tab · 星穹裂变（终极技）</b>　输出、护盾吸收、占圈、击杀与抢夺能量核均可积攒充能。满 100% 后选点释放，0.8 秒后引爆，造成大范围高伤和 1.2 秒瘫痪，同时急救范围内的友方地面作战单位。<br>
+        <b>战术能量核</b>　开局 22 秒首次投放，拾取后 25 秒再次投放。地面作战单位拾取后立即获 +$300、+30% 终极充能，并治疗周围的友方地面作战单位。<br>
+        <b>L</b> 将就绪建筑自动部署到基地，也可按 H 回去选址。兵营和工厂的作战增援自动奔赴星核，手动指定集结点后不再跟随。
+      </div>
       <p class="touch-tip">触屏：轻点选择，长按下令，双指拖动或缩放。折跃时拖动瞄准，松手施放。</p>
       <div class="help-grid">
         <div><b>左键</b> 框选 / 点选</div><div><b>右键</b> 移动 / 攻击 / 设集结点</div>

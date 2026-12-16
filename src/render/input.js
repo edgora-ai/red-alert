@@ -1,6 +1,7 @@
 // 输入：框选、命令下发、相机控制（平移/旋转/缩放）、快捷键、编队
 
 import { T, BUILDINGS, RIFT } from '../config.js';
+import { visibleToPlayer } from '../sim/visibility.js';
 
 export class Input {
   constructor(game, canvas, world, camera, sound, renderer) {
@@ -107,13 +108,13 @@ export class Input {
     let unit = null, bestD = Infinity;
     const w = this.world;
     for (const u of w.entities.values()) {
-      if (u.kind !== 'unit' || u.dead) continue;
-      if (u.side !== 'player' && w.fog[w.idx(Math.floor(u.x), Math.floor(u.y))] < 2) continue;
+      if (u.kind !== 'unit' || !visibleToPlayer(w, u)) continue;
       const d = Math.hypot(u.x - wx, u.y - wy);
       if (d < bestD && d < (u.type === 'falcon' ? 1.1 : .65)) { bestD = d; unit = u; }
     }
     if (unit) return unit;
-    return this.world.buildingAt(Math.floor(wx), Math.floor(wy));
+    const building = w.buildingAt(Math.floor(wx), Math.floor(wy));
+    return visibleToPlayer(w, building) ? building : null;
   }
 
   setBlink(active) {
@@ -144,7 +145,7 @@ export class Input {
 
   riftAction(action) {
     const w = this.world, r = w.rift, game = this.game;
-    if (!r || w.winner) return;
+    if (!r || w.winner || (w.observing && action !== 'site')) return;
     const u = r.pilots.player.unit, p = r.sites[r.index];
     this.sound.unlock();
     if (action === 'site' || action === 'pilot') {
@@ -190,11 +191,12 @@ export class Input {
   placingAt(t) {
     const w = this.world, item = w.sides.player.placing;
     // 星核前线仍可选兵下令，只有基地建造范围内的点击才交给放置操作。
-    return item && (!w.rift || w.inBuildRange('player', item, Math.floor(t.x), Math.floor(t.y)));
+    return !w.observing && item && (!w.rift || w.inBuildRange('player', item, Math.floor(t.x), Math.floor(t.y)));
   }
 
   onDown(e) {
     this.sound.unlock();
+    if (this.world.observing) return;
     this.game.userPlay = true; // 玩家任何指令 = 接管玩家侧（演示模式停止自动化）
     const rect = this.cv.getBoundingClientRect();
     const px = e.clientX - rect.left, py = e.clientY - rect.top;
@@ -237,7 +239,7 @@ export class Input {
         const ids = this.selectedUnits().map(u => u.id);
         if (ids.length) {
           const foe = this.pickAt(t.x, t.y);
-          if (foe && foe.side !== 'player') {
+          if (foe && !w.allied('player', foe.side)) {
             w.issueCommand('player', { type: 'attack', ids, targetId: foe.id, queued: e.shiftKey });
           } else {
             w.issueCommand('player', { type: 'attackmove', ids, x: t.x, y: t.y, queued: e.shiftKey });
@@ -270,6 +272,7 @@ export class Input {
   // 超级武器瞄准模式（侧栏按钮 / V 键进入，左键落点，右键/ESC 取消）
   startSuperTarget() {
     const w = this.world;
+    if (w.observing) return;
     if (!w.upgrades.player.owned.has('super')) return;
     if ((w.superCd.player ?? 0) > 0) {
       w.messages.push({ side: 'player', text: `轨道炮充能中（${Math.ceil(w.superCd.player / 30)}s）`, ttl: 70 });
@@ -292,6 +295,7 @@ export class Input {
 
   rightCommand(wx, wy, queued = false) {
     const w = this.world;
+    if (w.observing) return;
     const units = this.selectedUnits();
     const buildings = this.selectedBuildings();
     if (!units.length && !buildings.length) return;
@@ -320,7 +324,7 @@ export class Input {
       return;
     }
 
-    if (target && target.side !== 'player') {
+    if (target && !w.allied('player', target.side)) {
       w.issueCommand('player', { type: 'attack', ids, targetId: target.id, queued });
       this.game.markers.push({ x: wx, y: wy, type: 'attack', ttl: 30, max: 30 });
       return;
@@ -353,7 +357,7 @@ export class Input {
       this.hoverCd = 6;
       const armed = this.selectedUnits().some(u => u.weapon);
       const picked = inside ? this.pickAt(t.x, t.y) : null;
-      this.hoverEnemy = !!(armed && picked?.side && picked.side !== 'player');
+      this.hoverEnemy = !!(armed && picked?.side && this.world.hostile('player', picked.side));
       this.updateCursorState();
     }
 
@@ -465,7 +469,6 @@ export class Input {
   onTouchStart(e) {
     e.preventDefault();
     this.sound.unlock();
-    this.game.userPlay = true;
     if (e.touches.length >= 2) {
       this.cancelTouch();
       if (!this.renderer) return;
@@ -476,6 +479,8 @@ export class Input {
       };
       return;
     }
+    if (this.world.observing) return;
+    this.game.userPlay = true;
     const finger = e.touches[0];
     const { clientX: x, clientY: y } = finger;
     // 第一指也可能是双指手势的开头，落点类命令只能在松手时执行。
@@ -560,6 +565,16 @@ export class Input {
     this.cam.y = Math.min(this.world.h, Math.max(0, this.cam.y + (before.y - this.cam.y) * k));
   }
 
+  focusSeat(side) {
+    const world = this.world;
+    if (!world.spectating && !world.allied('player', side)) return;
+    const buildings = world.buildingsOf(side);
+    const target = buildings.find(building => building.type === 'yard') ?? buildings[0] ?? world.unitsOf(side)[0];
+    if (!target) return;
+    this.cam.x = target.x; this.cam.y = target.y;
+    this.game.userCam = true;
+  }
+
   onKey(e, down) {
     const k = e.key.toLowerCase();
     if (down) {
@@ -567,6 +582,7 @@ export class Input {
       this.sound.unlock();
       if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'q', 'e'].includes(k)) { this.keys.add(k); if (k.startsWith('arrow')) e.preventDefault(); }
       const w = this.world;
+      if (w.observing && !['p', 'm', 'h', '=', '+', '-', '_', 'f1', 'escape', ' '].includes(k)) return;
       const ids = this.selectedUnits().map(u => u.id);
       if ((this.game.blinkTarget || this.game.novaTarget) && ['a', 'r', 'h', 'escape', 'p'].includes(k)) {
         this.setBlink(false);
@@ -651,8 +667,12 @@ export class Input {
           document.getElementById('muteChk').checked = this.sound.settings.muted;
           break;
         case 'h': {
-          const yard = w.buildingsOf('player').find(b => b.type === 'yard') || w.buildingsOf('player')[0];
-          if (yard) { this.cam.x = yard.x; this.cam.y = yard.y; this.game.userCam = true; }
+          if (w.observing) {
+            const living = w.sideIds.filter(side => !w.eliminated.has(side) && (w.spectating || w.allied('player', side)));
+            if (!living.length) break;
+            this.baseIndex = ((this.baseIndex ?? -1) + 1) % living.length;
+            this.focusSeat(living[this.baseIndex]);
+          } else this.focusSeat('player');
           break;
         }
         case '=': case '+': this.game.speedIdx = Math.min(this.game.SPEEDS.length - 1, this.game.speedIdx + 1); break;
@@ -666,14 +686,14 @@ export class Input {
             document.getElementById('helpPanel')?.classList.add('hidden');
             break;
           }
-          if (w.sides.player.placing) w.issueCommand('player', { type: 'cancelPlace' });
+          if (!w.observing && w.sides.player.placing) w.issueCommand('player', { type: 'cancelPlace' });
           this.attackMove = false;
           this._clearSuperTarget();
           this.patrolMode = false;
           document.getElementById('settings')?.classList.add('hidden'); // 顺手收起设置面板
           break;
         case ' ': { // 空格：循环跳转警报点（多线作战逐个巡检，再按下一个）
-          const al = w.alerts.filter(a => a.side === 'player');
+          const al = w.alerts.filter(alert => w.spectating || w.allied('player', alert.side));
           if (al.length) {
             this.alertCycle = (this.alertCycle ?? -1) + 1;
             const a = al[this.alertCycle % al.length];
@@ -688,7 +708,7 @@ export class Input {
             if (e.ctrlKey || e.metaKey) { this.groups[k] = ids; e.preventDefault(); }
             else if (this.groups[k]?.length) {
               // 召回即剔除死亡/失散 id 并持久化，编组不会越用越"虚"
-              this.groups[k] = this.groups[k].filter(id => w.entities.has(id));
+              this.groups[k] = this.groups[k].filter(id => w.entities.get(id)?.side === 'player');
               this.game.selection = new Set(this.groups[k]);
               this.sound.play({ type: 'select' });
               // 双击编组键：视角跳到编组中心

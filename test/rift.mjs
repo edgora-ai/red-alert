@@ -3,7 +3,7 @@ import test from 'node:test';
 import { GAME_MODES, MAP_TYPES, RIFT, T, TICK_RATE, UNITS, BUILDINGS, buildTicks } from '../src/config.js';
 import { Commander } from '../src/sim/ai.js';
 import { applyDamage } from '../src/sim/combat.js';
-import { blinkPoint, novaPoint, updateRift } from '../src/sim/rift.js';
+import { blinkPoint, novaPoint, pilotNeedsRally, updateRift } from '../src/sim/rift.js';
 import { createSkirmish } from '../src/sim/world.js';
 
 const match = (map = 'standard') => createSkirmish(2333, map, GAME_MODES.rift);
@@ -45,6 +45,56 @@ for (const map of Object.keys(MAP_TYPES)) {
   });
 }
 
+test('河谷两桥与星核对齐，桥头矿区、补给站和重返点两侧对称', () => {
+  const world = match('river');
+  const [west, east] = world.rift.sites.slice(1);
+  near(west.x + east.x, world.w);
+  assert.deepEqual(world.bridges.map(bridge => bridge.x), [west.x, east.x]);
+  const stations = world.buildingsOf('neutral');
+  assert.equal(stations.length, 2);
+  near(stations[0].x + stations[1].x, world.w);
+  near(stations[0].y + stations[1].y, world.h);
+  assert.deepEqual(world.ore, world.ore.slice().reverse());
+  for (const site of [west, east]) {
+    for (const offset of [-7, 7]) assert.ok(!world.isBlocked(Math.floor(site.x), Math.floor(site.y + offset)));
+  }
+});
+
+test('河谷慢速步兵从 B 到 C 不穿水或障碍，换区前能进圈', () => {
+  for (let seed = 2333; seed < 2433; seed++) {
+    const world = createSkirmish(seed, 'river', GAME_MODES.rift);
+    const [, west, east] = world.rift.sites;
+    const unit = world.addUnit('player', 'rocket', west.x, west.y);
+    world.issueCommand('player', { type: 'move', ids: [unit.id], ...east });
+    for (let tick = 0; tick < RIFT.rotation && distance(unit, east) > RIFT.radius; tick++) {
+      world.updateMovement(unit);
+      assert.ok(!world.isBlocked(Math.floor(unit.x), Math.floor(unit.y)), `seed ${seed} tick ${tick}`);
+    }
+    assert.ok(distance(unit, east) <= RIFT.radius, `seed ${seed} 未进圈`);
+  }
+});
+
+test('各图两侧能量核都在圈外、折跃距离内，桥面投放与两侧重返点等距', () => {
+  for (const map of Object.keys(MAP_TYPES)) {
+    const world = match(map), rift = world.rift;
+    for (const [index, site] of rift.sites.entries()) {
+      rift.index = index;
+      for (const side of [0, 1]) {
+        rift.orb = null;
+        rift.orbSide = side;
+        rift.nextOrbAt = world.tickCount;
+        updateRift(world);
+        const orb = rift.orb;
+        assert.ok(orb && !world.isBlocked(Math.floor(orb.x), Math.floor(orb.y)));
+        assert.ok(distance(orb, site) > RIFT.radius && distance(orb, site) <= RIFT.blink.range);
+        if (map === 'river' && index !== 0) near(orb.y, site.y);
+        if (side === 0) assert.ok(orb.x < site.x);
+        else assert.ok(orb.x > site.x);
+      }
+    }
+  }
+});
+
 test('集结采用双方镜像落点，保留矿车、生产集结点和普通排队移动', () => {
   const w = match(), p = w.rift.sites[0];
   const yard = w.buildingsOf('player').find(b => b.type === 'yard');
@@ -63,6 +113,27 @@ test('集结采用双方镜像落点，保留矿车、生产集结点和普通�
   assert.ok(distance(a.order, b.order) >= RIFT.pilotSpacing);
   w.issueCommand('player', { type: 'move', ids: [a.id], queued: true, x: 30, y: 35 });
   assert.deepEqual(a.oq, [{ type: 'move', x: 30, y: 35 }]);
+});
+
+test('只在指挥机停在圈外且可行动、无回溯锚点时提示重新集结', () => {
+  const world = match(), pilot = player(world), rift = world.rift;
+  const needed = () => pilotNeedsRally(rift, 'player');
+  assert.equal(needed(), true);
+  world.issueCommand('player', { type: 'contest' });
+  assert.equal(needed(), false);
+  world.issueCommand('player', { type: 'stop', ids: [pilot.id] });
+  assert.equal(needed(), true);
+  pilot.stun = 1;
+  assert.equal(needed(), false);
+  pilot.stun = 0;
+  assert.ok(world.issueCommand('player', { type: 'blink', x: pilot.x + 1, y: pilot.y }));
+  assert.equal(needed(), false);
+  assert.ok(world.issueCommand('player', { type: 'blink' }));
+  assert.equal(needed(), true);
+  Object.assign(pilot, rift.sites[rift.index]);
+  assert.equal(needed(), false);
+  world.killEntity(pilot);
+  assert.equal(needed(), false);
 });
 
 test('早集结和延迟集结均能进圈争夺，两架指挥机逐 tick 保持间距', () => {
@@ -292,6 +363,27 @@ test('一键部署与增援自动跟随星核轮转；手动集结点和排队�
   w.tickCount = 2 * RIFT.rotation - 1;
   w.tick();
   near(bar.rally.x, 18);
+});
+
+test('易主的生产建筑清除旧队列与手动集结点，恢复跟随星核', () => {
+  for (const type of ['factory', 'barracks']) {
+    const world = match(), rift = world.rift;
+    const building = world.addBuilding('enemy', type, 8, 12);
+    building.hp = 1;
+    building.queue.push(type === 'factory' ? 'tyrant' : 'rifle');
+    building.progress = 50;
+    world.issueCommand('enemy', { type: 'rally', id: building.id, x: 2, y: 3 });
+    const engineer = world.addUnit('player', 'engineer', building.x, building.ty - .5);
+    world.issueCommand('player', { type: 'capture', ids: [engineer.id], targetId: building.id });
+    world.updateCapture(engineer);
+    assert.equal(building.side, 'player');
+    assert.deepEqual(building.queue, []);
+    assert.equal(building.progress, 0);
+    assert.deepEqual(building.rally, { ...rift.sites[0], followRift: true });
+    world.tickCount = rift.until - 1;
+    world.tick();
+    assert.deepEqual(building.rally, { ...rift.sites[1], followRift: true });
+  }
 });
 
 test('星穹裂变终极技：充能校验、射程钳制、延迟引爆伤害瘫痪并急救友军', () => {

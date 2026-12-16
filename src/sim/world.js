@@ -1,19 +1,22 @@
 // 世界：地图、实体、tick 主逻辑（移动/生产/建造/采集/战斗/迷雾/胜负）
 
 import {
-  T, PASSABLE, MAP_W, MAP_H, UNITS, BUILDINGS, UPGRADES, ECON, VET, buildTicks, TICK_RATE, RIFT, GAME_MODES,
+  T, PASSABLE, MAP_W, MAP_H, UNITS, BUILDINGS, UPGRADES, WEAPONS, ECON, VET, buildTicks, TICK_RATE, RIFT, GAME_MODES,
 } from '../config.js';
 import { mulberry32, dist, clamp } from './util.js';
 import { findPath, nearestOpen } from './pathfind.js';
 import { updateHarvester, updatePower } from './economy.js';
-import { updateCombat, updateProjectiles, splashDamage } from './combat.js';
+import { updateVisibility } from './visibility.js';
+import { resolveSeats, SPAWNS } from './roster.js';
+import { canTargetLayer, updateCombat, updateProjectiles, splashDamage } from './combat.js';
 import { initRift, updateRift, castRiftSkill, rallyRift, onRiftKill } from './rift.js';
 
 export class World {
-  constructor(seed = 12345) {
+  constructor(seed = 12345, seats) {
     this.nextId = 1; // 索敌初始相位依赖 ID，同种子重开不能受上一局影响。
     this.w = MAP_W; this.h = MAP_H;
     this.tiles = new Uint8Array(MAP_W * MAP_H);
+    this.terrainVersion = 0;
     this.ore = new Uint16Array(MAP_W * MAP_H);
     this.bgrid = new Int32Array(MAP_W * MAP_H).fill(-1); // 建筑占位
     this.entities = new Map();
@@ -21,28 +24,47 @@ export class World {
     this.fx = [];       // 渲染特效（渲染层消费后自行衰减）
     this.events = [];   // 音效事件（main 每帧清空）
     this.messages = []; // 文字提示（UI 消费）
-    this.credits = { player: ECON.startCredits, enemy: ECON.startCredits };
-    this.power = { player: { supply: 0, demand: 0, low: false }, enemy: { supply: 0, demand: 0, low: false } };
-    this.sides = { player: { placing: null }, enemy: { placing: null } };
+    this.seats = resolveSeats(seats);
+    this.sideIds = this.seats.map(seat => seat.side);
+    this.sides = Object.fromEntries(this.seats.map(seat => [seat.side, seat]));
+    this.teams = [...new Set(this.seats.map(seat => seat.teamSide))];
+    this.humanSide = this.sides.player.role === 'human' ? 'player' : null;
+    this.spectating = !this.humanSide;
+    this.eliminated = new Set();
+    this.standardDuel = this.seats.length === 2 && this.seats[0].role === 'human'
+      && this.seats.every(seat => !seat.spawn && seat.faction === seat.side);
+    this.credits = this.perSide(() => ECON.startCredits);
+    this.power = this.perSide(() => ({ supply: 0, demand: 0, low: false }));
+    this.productionLines = this.perSide(() => ({ barracks: 0, factory: 0 }));
     this.fog = new Uint8Array(MAP_W * MAP_H); // 0 未见 1 探索 2 可见（玩家视角）
+    this.visionMask = new Uint8Array(this.fog.length);
+    this.fogVersion = 0;
     this.alerts = [];   // 受击警报点（小地图红点ping + AI 防守），UI 消费
-    this.stats = {      // 战报统计（结算面板用）
-      player: { kills: 0, lost: 0, built: 0, spent: 0, mined: 0, superFired: 0, killsValue: 0 },
-      enemy: { kills: 0, lost: 0, built: 0, spent: 0, mined: 0, superFired: 0, killsValue: 0 },
-    };
-    // 全局科技加成（fire/armor/speed/mine 倍率，owned=已研发集合，wf=武器专属火力）
-    this.upgrades = {
-      player: { fire: 1, armor: 1, speed: 1, mine: 1, owned: new Set(), wf: {} },
-      enemy: { fire: 1, armor: 1, speed: 1, mine: 1, owned: new Set(), wf: {} },
-    };
+    this.stats = this.perSide(() => ({ kills: 0, lost: 0, built: 0, spent: 0, mined: 0, superFired: 0, killsValue: 0 }));
+    this.upgrades = this.perSide(() => ({ fire: 1, armor: 1, speed: 1, mine: 1, owned: new Set(), wf: {} }));
     this.tickCount = 0;
     this.winner = null;
     this.rng = mulberry32(seed);
-    this.superCd = { player: 0, enemy: 0 }; // 超级武器冷却（tick）
+    this.superCd = this.perSide(() => 0);
     this.strikes = [];                      // 进行中的轨道打击 {x, y, t}
   }
 
   // ---------- 基础查询 ----------
+  perSide(create) { return Object.fromEntries(this.sideIds.map(side => [side, create(side)])); }
+  teamOf(side) { return this.sides[side]?.teamSide ?? side; }
+  allied(side, other) { return side === other || this.teamOf(side) === this.teamOf(other); }
+  hostile(side, other) { return other !== 'neutral' && !this.allied(side, other); }
+  paint(side) { return this.sides[side]?.color ?? side; }
+  get observing() { return this.spectating || this.eliminated.has('player'); }
+
+  opponents(side, kind) {
+    const result = [];
+    for (const entity of this.entities.values()) {
+      if (!entity.dead && entity.kind === kind && this.hostile(side, entity.side)) result.push(entity);
+    }
+    return result;
+  }
+
   idx(tx, ty) { return ty * this.w + tx; }
   inBounds(tx, ty) { return tx >= 0 && ty >= 0 && tx < this.w && ty < this.h; }
   tileAt(tx, ty) { return this.inBounds(tx, ty) ? this.tiles[this.idx(tx, ty)] : T.ROCK; }
@@ -129,7 +151,7 @@ export class World {
       u.hp += bonus;
       u.flash = 10; // 晋升瞬间模型闪白（渲染层复用受击闪白，更长的窗口）
       this.events.push({ type: 'promote', x: u.x, y: u.y });
-      if (u.side === 'player') {
+      if (u.side === this.humanSide) {
         this.messages.push({ side: 'player', text: `${UNITS[u.type].name} 晋升为老兵（Lv${u.level + 1}）`, ttl: 120 });
       }
     }
@@ -138,7 +160,7 @@ export class World {
   // 受击警报：玩家侧弹警报消息/小地图红点；双方都记录供 AI 防守判读
   // 矿车被打：丢下矿石逃向最近精炼厂（经典 RTS 保矿车行为）
   onDamaged(target, src) {
-    if (src && src.side === target.side) return;
+    if (src && this.allied(src.side, target.side)) return;
     if (target.kind === 'unit' && target.type === 'harvester' && src && !target.dead) {
       if ((target.fleeCd ?? 0) <= this.tickCount) {
         target.fleeCd = this.tickCount + 60;
@@ -167,7 +189,7 @@ export class World {
       }
     }
     this.alerts.push({ x: target.x, y: target.y, ttl: 75, max: 75, side: target.side });
-    if (target.side !== 'player') return;
+    if (target.side !== this.humanSide) return;
     if (this.tickCount - (this.lastAlarmTick ?? -999) < 110) return;
     this.lastAlarmTick = this.tickCount;
     const isBase = target.kind === 'building';
@@ -182,6 +204,7 @@ export class World {
       this.rift.pilots[e.side] = { respawnAt: this.tickCount + RIFT.respawn };
     }
     if (e.kind === 'building') {
+      this.discardProduction(e);
       for (let dy = 0; dy < e.h; dy++)
         for (let dx = 0; dx < e.w; dx++)
           this.bgrid[this.idx(e.tx + dx, e.ty + dy)] = -1;
@@ -201,10 +224,10 @@ export class World {
     }
     // 战报与经验
     if (e.kind === 'unit') this.stats[e.side].lost++;
-    if (killer && !killer.dead && killer.side !== e.side) {
+    if (killer && !killer.dead && this.hostile(killer.side, e.side)) {
       this.stats[killer.side].kills++;
       this.stats[killer.side].killsValue += this.defOf(e).cost || 0; // 击毁价值：战果质量维度
-      if (killer.side === 'player') this.events.push({ type: 'killConfirm' }); // 击杀确认音（音频层限频）
+      if (killer.side === this.humanSide) this.events.push({ type: 'killConfirm' });
       const def = this.defOf(e);
       this.addXp(killer, Math.round((def.cost || 300) * 0.3 + (e.maxHp || 100) * 0.35));
       if (this.rift) onRiftKill(this, e, killer);
@@ -222,6 +245,7 @@ export class World {
 
   // ---------- 命令 ----------
   issueCommand(side, cmd) {
+    if (this.winner || !Object.hasOwn(this.sides, side) || this.eliminated.has(side)) return false;
     switch (cmd.type) {
       case 'produce': return this.cmdProduce(side, cmd.item, cmd.n);
       case 'cancelProduce': return this.cmdCancel(side, cmd.item);
@@ -246,22 +270,28 @@ export class World {
     }
   }
 
-  hasPrereq(side, def) {
-    if (!def.prereq) return true;
-    const owned = new Set(this.buildingsOf(side).map(b => b.type));
-    return def.prereq.every(t => owned.has(t));
+  missingPrereq(side, def, buildings = this.buildingsOf(side)) {
+    return def.prereq?.find(key => UPGRADES[key]
+      ? !this.upgrades[side].owned.has(key)
+      : !buildings.some(building => building.type === key));
   }
 
-  canProduce(side, item) {
+  hasPrereq(side, def) {
+    return !this.missingPrereq(side, def);
+  }
+
+  canProduce(side, item, buildings = this.buildingsOf(side)) {
     const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
     if (!def) return { ok: false, reason: '未知项目' };
     if (UPGRADES[item] && this.upgrades[side].owned.has(item)) return { ok: false, reason: '已研发' };
-    if (def.side && def.side !== side) return { ok: false, reason: '阵营限定' };
-    const producerType = UNITS[item] ? UNITS[item].producer : (UPGRADES[item]?.producer || 'yard');
-    const producer = this.buildingsOf(side).find(b => b.type === producerType && BUILDINGS[b.type].produces?.includes(item));
-    if (!producer) return { ok: false, reason: '缺少生产建筑' };
-    if (!this.hasPrereq(side, def)) return { ok: false, reason: '前置科技未解锁' };
-    if (this.credits[side] < def.cost) return { ok: false, reason: '资金不足' };
+    if (def.side && def.side !== this.sides[side].faction) return { ok: false, reason: '阵营限定' };
+    const producerType = def.producer ?? 'yard';
+    const producer = buildings.find(building => building.type === producerType && BUILDINGS[producerType].produces?.includes(item));
+    if (!producer) return { ok: false, reason: '缺少生产建筑', missing: producerType };
+    if (UPGRADES[item] && buildings.some(building => building.queue.includes(item))) return { ok: false, reason: '研发中' };
+    const missing = this.missingPrereq(side, def, buildings);
+    if (missing) return { ok: false, reason: '前置科技未解锁', missing };
+    if (this.credits[side] < def.cost) return { ok: false, reason: '资金不足', insufficientFunds: true };
     return { ok: true, producer };
   }
 
@@ -270,25 +300,36 @@ export class World {
     if (!def) return false;
     // Shift×5：按 Shift 连点一次排 5 个（钱不够排到空为止）
     n = UPGRADES[item] ? 1 : Math.max(1, Math.min(5, n | 0));
-    let made = 0;
-    for (let i = 0; i < n; i++) {
-      const chk = this.canProduce(side, item);
-      if (!chk.ok) {
-        if (side === 'player' && made === 0) { this.messages.push({ side, text: chk.reason, ttl: 90 }); this.events.push({ type: 'error' }); }
-        break;
-      }
-      this.credits[side] -= def.cost;
-      this.stats[side].spent += def.cost;
-      chk.producer.queue.push(item);
-      // P0-3 反馈：下单建筑时明确告知“生产中，就绪后点地图放置”，不再让玩家对着地图干点
-      if (side === 'player' && made === 0 && BUILDINGS[item]) {
-        const hint = this.rift ? '就绪后按 L 部署，或回基地选址' : '生产完成后点击地图放置';
-        this.messages.push({ side, text: `${def.name}已加入建造队列，${hint}`, ttl: 150 });
-      }
-      made++;
+    const check = this.canProduce(side, item);
+    if (!check.ok) {
+      if (side === this.humanSide) { this.messages.push({ side, text: check.reason, ttl: 90 }); this.events.push({ type: 'error' }); }
+      return false;
     }
-    if (made) this.events.push({ type: 'select' });
-    return made > 0;
+    const count = def.cost ? Math.min(n, Math.floor(this.credits[side] / def.cost)) : n;
+    this.credits[side] -= count * def.cost;
+    this.stats[side].spent += count * def.cost;
+    for (let index = 0; index < count; index++) check.producer.queue.push(item);
+    if (side === this.humanSide && BUILDINGS[item]) {
+      const hint = this.rift ? '就绪后按 L 部署，或回基地选址' : '生产完成后点击地图放置';
+      this.messages.push({ side, text: `${def.name}已加入建造队列，${hint}`, ttl: 150 });
+    }
+    if (side === this.humanSide) this.events.push({ type: 'select' });
+    return true;
+  }
+
+  refundProduction(side, item) {
+    const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
+    this.credits[side] += def.cost;
+    this.stats[side].spent -= def.cost;
+    if (side === this.humanSide) this.events.push({ type: 'select' });
+  }
+
+  discardProduction(building) {
+    if (building.type === 'yard' && this.sides[building.side].placing === building.queue[0]) {
+      this.sides[building.side].placing = null;
+    }
+    building.queue.length = 0;
+    building.progress = 0;
   }
 
   cmdCancel(side, item) {
@@ -300,9 +341,7 @@ export class World {
     if (i === 0) b.progress = 0;
     // 若该建筑已就绪等待放置，取消订单必须同时撤掉放置状态——否则退款后还能免费放置
     if (i === 0 && this.sides[side].placing === item) this.sides[side].placing = null;
-    const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
-    this.credits[side] += def.cost;
-    this.events.push({ type: 'select' });
+    this.refundProduction(side, item);
     return true;
   }
 
@@ -357,12 +396,22 @@ export class World {
     return false;
   }
 
+  defaultRally(building) {
+    if (this.rift && (building.type === 'barracks' || building.type === 'factory')) {
+      return { ...this.rift.sites[this.rift.index], followRift: true };
+    }
+    if (!BUILDINGS[building.type].produces) return null;
+    const foe = this.opponents(building.side, 'building')[0];
+    const dx = foe ? Math.sign(foe.x - building.x) : 1, dy = foe ? Math.sign(foe.y - building.y) : 0;
+    return { x: building.x + dx * 3, y: building.y + dy * 3 };
+  }
+
   cmdPlace(side, tx, ty) {
     const item = this.sides[side].placing;
     // P0-3： placing 未就绪时点地图静默 return——现在给明确反馈（原 bug：按钮排队生产 12s，
     // placing=null 期间点地图零提示，玩家以为游戏卡死）
     if (!item) {
-      if (side === 'player' && this.tickCount - (this.placeIdleTick ?? -9999) > 30) {
+      if (side === this.humanSide && this.tickCount - (this.placeIdleTick ?? -9999) > 30) {
         this.placeIdleTick = this.tickCount;
         const queued = this.buildingsOf(side).some(b => b.queue.length);
         this.messages.push({ side, text: queued ? '建筑生产中…就绪后点击地图放置（可按右键取消）' : '没有待放置的建筑：先在建造栏下单', ttl: 120 });
@@ -372,7 +421,7 @@ export class World {
     }
     tx = Math.floor(tx); ty = Math.floor(ty);
     if (!this.canPlace(side, item, tx, ty)) {
-      if (side === 'player') { this.messages.push({ side, text: '无法在此建造', ttl: 60 }); this.events.push({ type: 'error' }); }
+      if (side === this.humanSide) { this.messages.push({ side, text: '无法在此建造', ttl: 60 }); this.events.push({ type: 'error' }); }
       return false;
     }
     // 落点里的单位推开到旁边（经典红警行为）。
@@ -387,20 +436,12 @@ export class World {
       if (alt) { u.x = alt.x + 0.5; u.y = alt.y + 0.5; u.path = null; }
     }
     const b = this.addBuilding(side, item, tx, ty);
-    // P2-8 生产建筑默认集结点：朝敌方一侧 3 格（新兵不再散在基地被塔防逐个吃掉）
-    if (this.rift && (item === 'barracks' || item === 'factory')) {
-      // 手动设置集结点会替换整个对象，之后不再跟随星核。
-      b.rally = { ...this.rift.sites[this.rift.index], followRift: true };
-    } else if (def.produces) {
-      const foe = this.buildingsOf(side === 'player' ? 'enemy' : 'player')[0];
-      const dx = foe ? Math.sign(foe.x - b.x) : 1, dy = foe ? Math.sign(foe.y - b.y) : 0;
-      b.rally = { x: b.x + dx * 3, y: b.y + dy * 3 };
-    }
+    b.rally = this.defaultRally(b);
     this.sides[side].placing = null;
     // 从建造厂队列移除该项目
     const yard = this.buildingsOf(side).find(y => y.queue[0] === item);
     if (yard) { yard.queue.shift(); yard.progress = 0; }
-    this.events.push({ type: 'place' });
+    if (side === this.humanSide) this.events.push({ type: 'place' });
     // 精炼厂附赠采矿车
     if (def.grants) this.spawnUnitNear(side, def.grants, b);
     return true;
@@ -411,19 +452,18 @@ export class World {
     const item = this.sides[side].placing;
     if (!item) return false;
     this.sides[side].placing = null;
-    this.credits[side] += BUILDINGS[item].cost;
     const yard = this.buildingsOf(side).find(y => y.queue[0] === item);
     if (yard) { yard.queue.shift(); yard.progress = 0; }
-    this.events.push({ type: 'select' });
+    this.refundProduction(side, item);
     return true;
   }
 
   cmdMove(side, ids, x, y, mode, queued = false, offs = groupOffsets(ids.length)) {
     // P2-11 塔防威胁提示：attackmove 落点 9 格内有"迷雾中"的敌方防御塔 → 预警（防无准备推进被瞬吃）
-    if (side === 'player' && mode === 'attackmove' && this.tickCount - (this.turretTipTick ?? -9999) > 1200) {
+    if (side === this.humanSide && mode === 'attackmove' && this.tickCount - (this.turretTipTick ?? -9999) > 1200) {
       let hidden = 0;
       for (const b of this.entities.values()) {
-        if (b.kind !== 'building' || b.side === 'player' || b.dead || !b.weapon) continue;
+        if (b.kind !== 'building' || !this.hostile(side, b.side) || b.dead || !b.weapon) continue;
         if (Math.hypot(b.x - x, b.y - y) > 9) continue;
         if (this.fog[this.idx(Math.floor(b.x), Math.floor(b.y))] === 2) continue; // 可见的不用提醒
         hidden++;
@@ -434,28 +474,26 @@ export class World {
         this.events.push({ type: 'error' });
       }
     }
-    const heavy = this.idsHeavy(ids);
     ids.forEach((id, i) => {
       const u = this.entities.get(id);
       if (!u || u.kind !== 'unit' || u.side !== side || u.dead) return;
       if (u.type === 'harvester' && mode === 'attackmove') return; // 采矿车不理会攻击移动，继续干活
       const order = { type: mode, x: x + offs[i].x, y: y + offs[i].y };
-      if (queued && u.order && u.order.type !== 'idle') { u.oq ??= []; u.oq.push(order); this.events.push({ type: 'move', heavy }); return; }
+      if (queued && u.order && u.order.type !== 'idle') { this.queueOrder(u, order); return; }
       if (u.type === 'harvester' && mode === 'move') u.harvest = { state: 'idle', timer: 0 }; // 手动打断采矿
       u.oq = []; // 新指令清空旧队列（Shift 追加走 queued 分支）
       u.order = order;
       u.targetId = null;
       this.setPath(u, x + offs[i].x, y + offs[i].y, mode === 'move');
     });
-    this.events.push({ type: 'move', heavy });
+    if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids) });
   }
 
   // 排队指令：Shift+右键追加，不打断当前任务
   queueOrder(u, order) {
     u.oq ??= [];
-    if (u.oq.length > 12) u.oq.shift(); // 队列上限，防刷屏卡死
+    if (u.oq.length >= 12) u.oq.shift();
     u.oq.push(order);
-    this.events.push({ type: 'move', heavy: this.idsHeavy([u.id]) });
   }
 
   // 从队列取下一条指令并执行；返回 false 表示队列已空
@@ -471,7 +509,7 @@ export class World {
     }
     if (nx.type === 'attack' || nx.type === 'capture') {
       const t = this.entities.get(nx.targetId);
-      if (!t || t.dead) return this.popQueued(u); // 目标已没，跳过
+      if (!t || t.dead || this.allied(u.side, t.side)) return this.popQueued(u);
       u.order = nx; u.targetId = nx.targetId;
       return true;
     }
@@ -492,7 +530,7 @@ export class World {
       u.order = order; u.targetId = null;
       this.setPath(u, x, y);
     }
-    this.events.push({ type: 'move', heavy: this.idsHeavy(ids) });
+    if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids) });
   }
 
   cmdHold(side, ids, queued = false) {
@@ -505,17 +543,18 @@ export class World {
       u.oq = [];
       u.order = order; u.path = null; u.targetId = null;
     }
-    this.events.push({ type: 'move', heavy: this.idsHeavy(ids) });
+    if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids) });
   }
 
   cmdAttack(side, ids, targetId, queued = false) {
     const t = this.entities.get(targetId);
-    if (!t) return;
+    if (!t || this.allied(side, t.side)) return false;
     for (const id of ids) {
       const u = this.entities.get(id);
       if (!u || u.kind !== 'unit' || u.side !== side || u.dead) continue;
       const def = UNITS[u.type];
-      if (def.capture && t.kind === 'building' && t.side !== side) { this.cmdCapture(side, [id], targetId, queued); continue; }
+      if (def.capture && t.kind === 'building') { this.cmdCapture(side, [id], targetId, queued); continue; }
+      if (t.side === 'neutral') continue;
       if (queued && u.order && u.order.type !== 'idle') { this.queueOrder(u, { type: 'attack', targetId }); continue; }
       u.oq = [];
       u.order = { type: 'attack' };
@@ -523,7 +562,7 @@ export class World {
       // 立刻向目标寻路：远距离点名也要马上动身（ combat 层 chase 分支负责后续重寻路）
       this.setPath(u, t.x, t.y);
     }
-    this.events.push({ type: 'move', heavy: this.idsHeavy(ids) });
+    if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids) });
   }
 
   cmdHarvest(side, ids, x, y, queued = false) {
@@ -535,15 +574,20 @@ export class World {
       u.harvest = { state: 'idle', timer: 0 };
       u.order = { type: 'harvest' };
     }
-    this.events.push({ type: 'move', heavy: this.idsHeavy(ids) });
+    if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids) });
   }
 
   cmdCapture(side, ids, targetId, queued = false) {
+    const target = this.entities.get(targetId);
+    if (target?.kind !== 'building' || this.allied(side, target.side)) return false;
     for (const id of ids) {
       const u = this.entities.get(id);
-      if (!u || u.side !== side || u.dead || !UNITS[u.type].capture) continue;
+      if (!u || u.side !== side || u.dead || !UNITS[u.type]?.capture) continue;
       if (queued && u.order && u.order.type !== 'idle') { this.queueOrder(u, { type: 'capture', targetId }); continue; }
       u.oq = [];
+      u.path = null;
+      u.targetId = null;
+      u.repathCd = 0;
       u.order = { type: 'capture', targetId };
     }
   }
@@ -561,7 +605,7 @@ export class World {
         for (let dx = 0; dx < def.w && ok; dx++)
           if (this.isBlocked(tx + dx, ty + dy)) ok = false;
       if (!ok) {
-        if (side === 'player') { this.messages.push({ side, text: '此处无法展开', ttl: 60 }); this.events.push({ type: 'error' }); }
+        if (side === this.humanSide) { this.messages.push({ side, text: '此处无法展开', ttl: 60 }); this.events.push({ type: 'error' }); }
         continue;
       }
       // 脚印内的单位先推出去（与 cmdPlace 一致）：哨兵先占位，防止被推进同脚印相邻格
@@ -574,7 +618,7 @@ export class World {
       }
       this.entities.delete(u.id);
       this.addBuilding(side, deploys, tx, ty);
-      this.events.push({ type: 'place' });
+      if (side === this.humanSide) this.events.push({ type: 'place' });
     }
   }
 
@@ -607,7 +651,7 @@ export class World {
     const b = this.entities.get(id);
     if (!b || b.kind !== 'building' || b.side !== side) return false;
     this.credits[side] += Math.floor(BUILDINGS[b.type].cost / 2);
-    if (side === 'player') {
+    if (side === this.humanSide) {
       this.fx.push({ type: 'text', text: `+$${Math.floor(BUILDINGS[b.type].cost / 2)}`, color: '#ffd866', x: b.x, y: b.y - 0.9, ttl: 80, max: 80 });
       this.events.push({ type: 'deposit', x: b.x, y: b.y }); // 变卖回款金币音
     }
@@ -619,7 +663,7 @@ export class World {
   cmdSuper(side, x, y) {
     if (!this.upgrades[side]?.owned.has('super')) return false;
     if ((this.superCd[side] ?? 0) > 0) {
-      if (side === 'player') { this.messages.push({ side, text: '轨道炮充能中', ttl: 60 }); this.events.push({ type: 'error' }); }
+      if (side === this.humanSide) { this.messages.push({ side, text: '轨道炮充能中', ttl: 60 }); this.events.push({ type: 'error' }); }
       return false;
     }
     x = clamp(x, 1, this.w - 1); y = clamp(y, 1, this.h - 1);
@@ -628,9 +672,8 @@ export class World {
     this.fx.push({ type: 'superAim', x, y, ttl: ECON.super.delay * 2, max: ECON.super.delay * 2, side });
     this.strikes.push({ x, y, t: ECON.super.delay, side });
     this.events.push({ type: 'superLaunch', x, y });
-    if (side === 'player') this.messages.push({ side, text: '轨道动能炮已锁定目标', ttl: 90 });
-    else {
-      // 敌方超武预警：给玩家 1.7s 拉开部队的公平机会（职业级标配）
+    if (side === this.humanSide) this.messages.push({ side, text: '轨道动能炮已锁定目标', ttl: 90 });
+    else if (!this.observing && this.hostile('player', side)) {
       this.messages.push({ side: 'player', text: '⚠ 侦测到敌方轨道打击充能！立即疏散部队！', ttl: 150 });
       this.events.push({ type: 'underAttack', x, y });
       this.strikeAlarm = { x, y, ttl: ECON.super.delay };
@@ -642,7 +685,7 @@ export class World {
     for (let i = this.strikes.length - 1; i >= 0; i--) {
       const s = this.strikes[i];
       // 敌方打击预警期：周期性警报声浪（配合全屏红脉冲）
-      if (s.side === 'enemy' && s.t > 0 && s.t % 12 === 0) this.events.push({ type: 'siren', x: s.x, y: s.y });
+      if (!this.observing && this.hostile('player', s.side) && s.t > 0 && s.t % 12 === 0) this.events.push({ type: 'siren', x: s.x, y: s.y });
       if (--s.t > 0) continue;
       this.strikes.splice(i, 1);
       // 伪击杀方携带阵营：轨道炮击杀计入战报击毁数并触发击杀确认音（经验不给——不是具体单位的战功）
@@ -674,7 +717,7 @@ export class World {
       u.autoRepair = true;
       u.order = { type: 'move', x: best.x, y: best.y };
       this.setPath(u, best.x, best.y);
-      if (u.side === 'player' && this.tickCount - (this.repairTipTick ?? -9999) > 1800) {
+      if (u.side === this.humanSide && this.tickCount - (this.repairTipTick ?? -9999) > 1800) {
         this.repairTipTick = this.tickCount;
         this.messages.push({ side: 'player', text: `🔧 ${def.name}残血，已自动返回修理厂（战斗指令可随时打断）`, ttl: 150 });
       }
@@ -712,10 +755,12 @@ export class World {
     const income = ECON.neutral.income * mul;
     for (const b of this.entities.values()) {
       if (b.kind !== 'building' || b.dead || b.type !== 'outpost') continue;
-      if (b.side !== 'player' && b.side !== 'enemy') continue;
+      if (!this.sides[b.side]) continue;
       this.credits[b.side] += income;
-      if (b.side === 'player') this.fx.push({ type: 'text', text: `+$${income}`, color: '#ffd866', x: b.x, y: b.y - 0.9, ttl: 80, max: 80 });
-      this.events.push({ type: 'deposit', x: b.x, y: b.y });
+      if (b.side === this.humanSide) {
+        this.fx.push({ type: 'text', text: `+$${income}`, color: '#ffd866', x: b.x, y: b.y - 0.9, ttl: 80, max: 80 });
+        this.events.push({ type: 'deposit', x: b.x, y: b.y });
+      }
     }
   }
 
@@ -767,20 +812,23 @@ export class World {
   // ---------- 寻路/移动 ----------
   setPath(u, x, y, snap = true) {
     const def = UNITS[u.type];
-    let tx = Math.floor(x), ty = Math.floor(y);
-    if (!def.fly && snap && this.isBlocked(tx, ty)) {
+    let tx = clamp(Math.floor(x), 0, this.w - 1), ty = clamp(Math.floor(y), 0, this.h - 1);
+    if (!def.fly && snap && this.isBlocked(tx, ty) && !this.buildingAt(tx, ty)) {
       const alt = nearestOpen(this, tx, ty, 4);
       if (alt) { tx = alt.x; ty = alt.y; }
     }
-    const path = findPath(this, u.x, u.y, tx, ty, def.fly);
-    if (path === null) {
-      // 不可达（封闭区域等）：直线逼近，保证部队对命令有响应而不是罚站
-      u.path = [{ x: tx + 0.5, y: ty + 0.5 }];
-      u.pathi = 0;
-      return true;
+    let reach = def.buildingReach;
+    if (!this.standardDuel && u.weapon && (u.order?.type === 'attackmove' || u.order?.type === 'attack')) {
+      const target = this.buildingAt(tx, ty);
+      if (target && this.hostile(u.side, target.side)) {
+        const halfDiagonal = Math.hypot(target.w, target.h) / 2;
+        reach = Math.max(Math.SQRT1_2, WEAPONS[u.weapon].range - halfDiagonal);
+      }
     }
-    u.path = path; u.pathi = 0;
-    return true;
+    const path = findPath(this, u.x, u.y, tx, ty, def.fly, Infinity, reach);
+    u.path = path ?? [];
+    u.pathi = 0;
+    return path !== null;
   }
 
   // 巡逻：两点往返，接敌停火（combat 开火不追击），战后继续走当前腿——
@@ -830,9 +878,20 @@ export class World {
       return;
     }
     const step = (u.speed * (this.upgrades[u.side]?.speed || 1)) / TICK_RATE;
-    const d = dist(u.x, u.y, wp.x, wp.y);
-    if (d <= step) {
-      u.x = wp.x; u.y = wp.y;
+    const distance = dist(u.x, u.y, wp.x, wp.y);
+    const reached = distance <= step;
+    const nextX = reached ? wp.x : u.x + (wp.x - u.x) * step / distance;
+    const nextY = reached ? wp.y : u.y + (wp.y - u.y) * step / distance;
+    if (!UNITS[u.type].fly && this.isBlocked(Math.floor(nextX), Math.floor(nextY))) {
+      const refinery = u.harvest?.state === 'toRefinery' && this.entities.get(u.harvest.refId);
+      const destination = refinery || u.path[u.path.length - 1];
+      this.setPath(u, destination.x, destination.y);
+      return;
+    }
+    if (!reached) u.dir = Math.atan2(wp.y - u.y, wp.x - u.x);
+    u.x = clamp(nextX, 0.5, this.w - 0.5);
+    u.y = clamp(nextY, 0.5, this.h - 0.5);
+    if (reached) {
       if (++u.pathi >= u.path.length) {
         u.path = null;
         if (u.order?.type === 'move') this.arriveAdvance(u);
@@ -841,14 +900,7 @@ export class World {
           else this.setPath(u, u.order.x, u.order.y); // 被挡停就地重寻
         }
       }
-      return;
     }
-    u.dir = Math.atan2(wp.y - u.y, wp.x - u.x);
-    u.x += Math.cos(u.dir) * step;
-    u.y += Math.sin(u.dir) * step;
-    // 边界钳制：后撤寻路失败/直线逼近可能把单位引出地图，绝不允许走出战场
-    u.x = clamp(u.x, 0.5, this.w - 0.5);
-    u.y = clamp(u.y, 0.5, this.h - 0.5);
   }
 
   // ---------- 生产 ----------
@@ -880,7 +932,7 @@ export class World {
     return null;
   }
 
-  updateProduction(b) {
+  updateProduction(b, lines) {
     if (!b.queue.length) return;
     const item = b.queue[0];
     const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
@@ -890,7 +942,7 @@ export class World {
     // 多兵营/多战车工厂并行加速：+35%/座（上限 170%），经济扩张的建造深度
     let rate = this.power[b.side]?.low ? 0.5 : 1;
     if (b.type === 'barracks' || b.type === 'factory') {
-      const same = this.buildingsOf(b.side).filter(x => x.type === b.type).length;
+      const same = lines?.[b.type] ?? this.buildingsOf(b.side).filter(building => building.type === b.type).length;
       rate *= Math.min(ECON.prodSpeed.cap, 1 + (same - 1) * ECON.prodSpeed.bonus);
     }
     b.progress += rate;
@@ -907,13 +959,13 @@ export class World {
       }
       this.upgrades[b.side].owned.add(item);
       b.queue.shift(); b.progress = 0;
-      if (b.side === 'player') {
+      if (b.side === this.humanSide) {
         this.messages.push({ side: b.side, text: `${up.name} 研发完成：${up.desc}`, ttl: 180 });
         this.events.push({ type: 'techDone' });
       }
     } else if (BUILDINGS[item]) {
       this.sides[b.side].placing = item;
-      if (b.side === 'player') {
+      if (b.side === this.humanSide) {
         const hint = this.rift ? '按 L 部署或回基地选址' : '点击地图放置';
         this.messages.push({ side: b.side, text: `${def.name} 已就绪，${hint}`, ttl: 180 });
         this.events.push({ type: 'ready', kind: 'building' });
@@ -923,7 +975,7 @@ export class World {
       if (!u) { b.progress = total; return; } // 出口被堵，等待
       b.queue.shift(); b.progress = 0;
       this.fx.push({ type: 'spawn', x: u.x, y: u.y, ttl: 6, max: 6 }); // 出兵扬尘（渲染层）
-      if (b.side === 'player') {
+      if (b.side === this.humanSide) {
         this.messages.push({ side: b.side, text: `${def.name} 训练完成`, ttl: 90 });
         this.events.push({ type: 'ready', kind: UNITS[item].inf ? 'inf' : 'veh' });
       }
@@ -933,9 +985,14 @@ export class World {
   // ---------- 工程师占领 ----------
   updateCapture(u) {
     const t = this.entities.get(u.order.targetId);
-    if (!t || t.dead || t.side === u.side) { u.order = { type: 'idle' }; return; }
-    if (this.distToBuilding(u, t) > 0.6) {
-      if ((u.repathCd = (u.repathCd || 0) - 1) <= 0) {
+    if (!t || t.dead || this.allied(u.side, t.side)) {
+      u.path = null;
+      u.targetId = null;
+      this.arriveAdvance(u);
+      return;
+    }
+    if (this.distToBuilding(u, t) > UNITS[u.type].buildingReach) {
+      if (!u.path && --u.repathCd <= 0) {
         u.repathCd = 15;
         this.setPath(u, t.x, t.y);
       }
@@ -945,107 +1002,116 @@ export class World {
     // 中立建筑可直接占领；敌方建筑需先打残（<50%）
     if (t.side === 'neutral' || t.hp < t.maxHp * 0.5) {
       const wasNeutral = t.side === 'neutral';
+      this.discardProduction(t);
       t.side = u.side;
-      t.queue = []; t.progress = 0;
+      t.rally = this.defaultRally(t);
+      t.repairSelf = false;
+      t.targetId = null;
+      t.burst = null;
+      for (const other of this.entities.values()) {
+        if (other === u || !this.allied(other.side, t.side)) continue;
+        if (other.burst?.targetId === t.id) other.burst = null;
+        const capturing = other.order?.type === 'capture' && other.order.targetId === t.id;
+        if (other.targetId !== t.id && !capturing) continue;
+        other.targetId = null;
+        if (capturing || other.order?.type === 'attack') {
+          other.path = null;
+          this.arriveAdvance(other);
+        }
+      }
       const label = BUILDINGS[t.type].name;
       // 玩法模式占领奖金（中立争夺线）
       const bonus = this.mode?.captureBonus || 0;
       if (bonus && wasNeutral) this.credits[u.side] += bonus;
-      if (u.side === 'player') {
+      if (u.side === this.humanSide) {
         this.fx.push({ type: 'text', text: wasNeutral ? (bonus ? `占领！+$${bonus}` : '占领！') : '夺占！', color: '#7ee787', x: t.x, y: t.y - 1, ttl: 90, max: 90 });
+        this.messages.push({ side: u.side, text: `${wasNeutral ? '已占领中立' : '已占领敌方'}${label}！`, ttl: 150 });
+        this.events.push({ type: 'capture' });
       }
-      this.messages.push({ side: u.side, text: `${wasNeutral ? '已占领中立' : '已占领敌方'}${label}！`, ttl: 150 });
-      this.events.push({ type: 'capture' });
       this.entities.delete(u.id);
     } else {
-      if (u.side === 'player') this.messages.push({ side: u.side, text: '目标血量过高，无法占领（需低于50%）', ttl: 120 });
+      if (u.side === this.humanSide) this.messages.push({ side: u.side, text: '目标血量过高，无法占领（需低于50%）', ttl: 120 });
       u.order = { type: 'idle' };
     }
   }
 
   // ---------- 战争迷雾 ----------
   updateFog() {
-    this.fogVersion = (this.fogVersion ?? 0) + 1;
-    const fog = this.fog;
-    for (let i = 0; i < fog.length; i++) if (fog[i] === 2) fog[i] = 1;
-    for (const e of this.entities.values()) {
-      if (e.side !== 'player' || e.dead) continue;
-      const r = e.sight || 5;
-      const cx = Math.floor(e.x), cy = Math.floor(e.y);
-      for (let dy = -r; dy <= r; dy++) {
-        for (let dx = -r; dx <= r; dx++) {
-          if (dx * dx + dy * dy > r * r) continue;
-          const x = cx + dx, y = cy + dy;
-          if (this.inBounds(x, y)) fog[this.idx(x, y)] = 2;
-        }
-      }
-    }
-    // 敌方飞行单位首次进入视野：一次性防空预警（RA 式威胁播报，整个单位只报一次）
-    for (const e of this.entities.values()) {
-      if (e.side === 'player' || e.dead || e.kind !== 'unit' || !UNITS[e.type]?.fly) continue;
-      if (this.announcedFly?.has(e.id)) continue;
-      if (fog[this.idx(Math.floor(e.x), Math.floor(e.y))] !== 2) continue;
-      (this.announcedFly ??= new Set()).add(e.id);
-      this.messages.push({ side: 'player', text: `⚠ 侦测到敌方${UNITS[e.type].name}！部署防空火力！`, ttl: 180 });
-      this.events.push({ type: 'siren', x: e.x, y: e.y });
-      this.alerts.push({ x: e.x, y: e.y, ttl: 75, max: 75, side: 'player' });
-    }
+    updateVisibility(this);
   }
 
   // 残部指示：一方建筑全毁且只剩 ≤2 散兵 → 给对手指向最后敌人的警报点（限频，避免“推平基地找不到人”僵局）
   updateLastStand() {
-    if (this.tickCount % 150 !== 0) return;
-    for (const loser of ['enemy', 'player']) {
+    if (this.observing || this.tickCount % 150 !== 0) return;
+    for (const loser of this.sideIds) {
+      if (!this.hostile('player', loser)) continue;
       if (this.buildingsOf(loser).length > 0) continue;
       const rem = this.unitsOf(loser);
       if (rem.length === 0 || rem.length > 2) continue;
-      const foe = loser === 'enemy' ? 'player' : 'enemy';
       if (this.tickCount - (this.lastStandTick ?? -9999) < 900) continue;
       this.lastStandTick = this.tickCount;
-      const c = rem.reduce((a, u) => ({ x: a.x + u.x / rem.length, y: a.y + u.y / rem.length }), { x: 0, y: 0 });
-      this.alerts.push({ x: c.x, y: c.y, ttl: 150, max: 150, side: foe });
-      if (foe === 'player') {
-        this.messages.push({ side: 'player', text: `📍 敌军残部位置已标定（小地图红圈），全歼即胜利！`, ttl: 220 });
-        this.events.push({ type: 'siren' });
-      }
+      for (const unit of rem) this.alerts.push({ x: unit.x, y: unit.y, ttl: 150, max: 150, side: 'player' });
+      const hint = rem.every(unit => UNITS[unit.type].fly) ? '只剩空中单位，请派猎手或火箭兵' : '可派部队清剿';
+      this.messages.push({ side: 'player', text: `📍 敌军残部位置已标定（小地图红圈），${hint}！`, ttl: 220 });
+      this.events.push({ type: 'siren' });
     }
   }
 
   // 歼灭后自动索敌：attackmove/idle 部队无目标时，朝已知残敌方向接力（防“基地推平人挂机”）
   updateMopup(side) {
     if (this.tickCount % 60 !== 0) return;
-    if (this.buildingsOf(side === 'player' ? 'enemy' : 'player').length > 0) return;
-    const foes = this.unitsOf(side === 'player' ? 'enemy' : 'player');
+    if (this.eliminated.has(side) || this.opponents(side, 'building').length) return;
+    const foes = this.opponents(side, 'unit');
     if (!foes.length) return;
-    const c = foes.reduce((a, u) => ({ x: a.x + u.x / foes.length, y: a.y + u.y / foes.length }), { x: 0, y: 0 });
-    for (const u of this.unitsOf(side)) {
-      if (!u.weapon || u.targetId != null || u.path) continue;
-      if (u.order?.type !== 'attackmove' && u.order?.type !== 'idle') continue;
-      if (Math.hypot(u.x - c.x, u.y - c.y) < 3) continue;
-      u.order = { type: 'attackmove', x: c.x, y: c.y };
-      this.setPath(u, c.x, c.y);
+    for (const unit of this.unitsOf(side)) {
+      if (!unit.weapon || unit.targetId != null || unit.path) continue;
+      if (unit.order?.type !== 'attackmove' && unit.order?.type !== 'idle') continue;
+      const weapon = WEAPONS[unit.weapon];
+      let closest = null, bestDistance = Infinity;
+      for (const foe of foes) {
+        if (!canTargetLayer(weapon, UNITS[foe.type].fly)) continue;
+        const distance = dist(unit.x, unit.y, foe.x, foe.y);
+        if (distance < bestDistance) { closest = foe; bestDistance = distance; }
+      }
+      if (!closest || bestDistance < 3) continue;
+      unit.order = { type: 'attackmove', x: closest.x, y: closest.y };
+      this.setPath(unit, closest.x, closest.y);
     }
   }
 
   // ---------- 胜负 ----------
+  teamValue(team) {
+    let value = 0;
+    for (const seat of this.seats) if (seat.teamSide === team) value += this.stats[seat.side].killsValue;
+    return value;
+  }
+
   checkWinner() {
     if (this.winner) return;
-    for (const side of ['player', 'enemy']) {
-      if (this.rift?.score[side] >= RIFT.goal) {
-        this.winner = side;
-        this.events.push({ type: side === 'player' ? 'win' : 'lose' });
-        return;
-      }
-      let alive = false;
-      for (const e of this.entities.values()) {
-        if (e.side === side && !e.dead) { alive = true; break; }
-      }
-      if (!alive) {
-        this.winner = side === 'player' ? 'enemy' : 'player';
-        this.events.push({ type: this.winner === 'player' ? 'win' : 'lose' });
-        return;
-      }
+    const alive = new Set(), teams = new Set();
+    for (const entity of this.entities.values()) {
+      if (entity.dead || !this.sides[entity.side]) continue;
+      alive.add(entity.side);
+      teams.add(this.teamOf(entity.side));
     }
+    for (const side of this.sideIds) {
+      if (!alive.has(side)) this.eliminated.add(side);
+    }
+    const scored = this.teams.find(team => this.rift?.score[team] >= RIFT.goal);
+    if (scored || teams.size <= 1) {
+      this.winner = scored ?? teams.values().next().value ?? 'draw';
+      this.winReason = scored ? '星核达标' : '歼灭';
+    } else if (this.timeLimit && this.tickCount >= this.timeLimit) {
+      const compare = (left, right) => (this.rift ? this.rift.score[right] - this.rift.score[left] : 0)
+        || this.teamValue(right) - this.teamValue(left);
+      const [best, second] = [...teams].sort(compare);
+      this.winner = compare(best, second) ? best : 'draw';
+      this.winReason = '限时结算';
+    } else if (!this.spectating && !teams.has('player')) {
+      this.spectating = true;
+      this.updateFog();
+    }
+    if (this.winner && this.winner !== 'draw') this.events.push({ type: !this.humanSide || this.winner === 'player' ? 'win' : 'lose' });
   }
 
   // ---------- 主 tick ----------
@@ -1094,7 +1160,7 @@ export class World {
         if (e.weapon) updateCombat(this, e);
         else if (!e.path && (e.order?.type === 'move' || e.order?.type === 'attackmove')) this.arriveAdvance(e);
       } else {
-        this.updateProduction(e);
+        this.updateProduction(e, this.productionLines[e.side]);
         if (e.weapon) updateCombat(this, e);
         // 挂机维修：按修理厂同价自修（每 tick 10HP/s ÷ 30，钱不够自动停）
         if (e.repairSelf && e.hp < e.maxHp) {
@@ -1109,7 +1175,7 @@ export class World {
     }
 
     // 经济断档告警：60s 无采矿入账且有存活矿车非采矿态 → 提示+一键补矿车入口
-    if (this.tickCount % 90 === 0) {
+    if (!this.observing && this.tickCount % 90 === 0) {
       for (const s of ['player']) {
         const last = this.lastMineTick?.[s] ?? 0;
         const gap = this.tickCount - last;
@@ -1129,7 +1195,7 @@ export class World {
     }
     // 轮44 战时配给：玩家矿车全灭且无采矿收入时，每 5s 发 $60 保底（对称 AI 被动 trickle，
     // 长局采矿线断后不再干等死；有矿车干活时不触发，不养挂机）
-    if (this.tickCount % 150 === 0 && this.tickCount > 2000) {
+    if (!this.observing && this.tickCount % 150 === 0 && this.tickCount > 2000) {
       const harvs44 = this.unitsOf('player').filter(u => u.type === 'harvester' && !u.dead);
       const last44 = this.lastMineTick?.player ?? 0;
       if (harvs44.length === 0 && this.tickCount - last44 > 1800 && !this.winner) {
@@ -1157,13 +1223,12 @@ export class World {
     this.updateRepairPads();
     this.updateAutoRepair();
     this.updateLastStand();
-    this.updateMopup('player');
-    this.updateMopup('enemy');
     if (this.tickCount % ECON.neutral.period === 0) this.updateNeutralIncome();
-    for (const s of ['player', 'enemy']) {
+    for (const s of this.sideIds) {
+      this.updateMopup(s);
       if (this.superCd[s] > 0) {
         this.superCd[s]--;
-        if (this.superCd[s] === 0 && s === 'player' && this.upgrades.player.owned.has('super')) {
+        if (this.superCd[s] === 0 && s === this.humanSide && this.upgrades.player.owned.has('super')) {
           // 充能完毕：以往只能盯着按钮倒数，现在有明确的声音+文字提示
           this.messages.push({ side: 'player', text: '轨道动能炮充能完毕（V 键发射）', ttl: 150 });
           this.events.push({ type: 'ready' });
@@ -1197,8 +1262,8 @@ function groupOffsets(n) {
 
 // ---------- 遭遇战地图生成 ----------
 // mapType：standard 标准 / river 河流对峙 / maze 绿洲迷宫 / plains 开放平原（见 config.MAP_TYPES）
-export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAME_MODES.classic) {
-  const w = new World(seed);
+export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAME_MODES.classic, seats) {
+  const w = new World(seed, seats);
   w.mode = mode;
   w.mapType = mapType; // 渲染层按类型加建地形装饰（桥梁等）
   const rng = w.rng;
@@ -1220,11 +1285,20 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
   const ex = 93 - px, ey = 93 - py;
 
   // 出生区域清场（覆盖基地+精炼厂+矿区外沿）——先清场后铺矿，矿不被清掉
-  clearRect(w, px - 3, py - 14, 21, 21);
-  clearRect(w, ex - 16, ey - 6, 21, 21);
+  if (w.standardDuel) {
+    clearRect(w, px - 3, py - 14, 21, 21);
+    clearRect(w, ex - 16, ey - 6, 21, 21);
+  } else {
+    for (const seat of w.seats) {
+      const { tx, ty } = SPAWNS[seat.position - 1];
+      const direction = ty > 48 ? -1 : 1;
+      clearRect(w, tx - 8, ty - 14, 19, 31);
+      orePatch(w, tx + 1 - 4 * direction, ty + 1 + 11 * direction, 3);
+    }
+  }
 
   // 星核局近矿按地块中心旋转 180°，不能用 3×3 建造厂的左上角作镜像轴。
-  if (!isRiver || mode.rift) {
+  if (w.standardDuel && (!isRiver || mode.rift)) {
     const pair = (dx, dy, radius) => {
       const x = px + dx, y = py + dy;
       orePatch(w, x, y, radius);
@@ -1236,27 +1310,36 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
   }
   if (isRiver) {
     // 河流对峙：中央横贯大河 + 双桥（桥列保持净空，blob 杂物后重清）
-    for (let ty = 44; ty <= 51; ty++)
-      for (let tx = 0; tx < MAP_W; tx++)
-        if (!(tx >= 18 && tx <= 22) && !(tx >= 72 && tx <= 76)) w.tiles[w.idx(tx, ty)] = T.WATER;
-    for (let ty = 42; ty <= 53; ty++)
-      for (const bxs of [[18, 22], [72, 76]])
-        for (let tx = bxs[0]; tx <= bxs[1]; tx++) w.tiles[w.idx(tx, ty)] = T.GRASS;
+    const columns = mode.rift ? RIFT.bridgeColumns : [20, 74];
+    w.bridges = columns.map(column => ({ x: column + 0.5, width: 5 }));
+    w.tiles.fill(T.WATER, w.idx(0, 44), w.idx(0, 52));
+    for (const bridge of w.bridges) clearRect(w, bridge.x - bridge.width / 2, 42, bridge.width, 12);
     // 桥头矿区（渡河跳板）+ 桥头中立站 + 守桥护卫
-    orePatch(w, 20, 38, 3); orePatch(w, 75, 38, 3); orePatch(w, 20, 58, 3); orePatch(w, 75, 58, 3);
-    clearRect(w, 16, 41, 3, 3); clearRect(w, 70, 41, 3, 3);
-    w.addBuilding('neutral', 'outpost', 17, 42);
-    w.addBuilding('neutral', 'outpost', 71, 42);
-    if (!mode.rift) {
-      w.addUnit('enemy', 'tyrant', 20.5, 42.5);
-      w.addUnit('enemy', 'tyrant', 74.5, 53.5);
+    if (mode.rift) {
+      for (const column of columns) {
+        orePatch(w, column, 38, 3);
+        orePatch(w, column, MAP_H - 1 - 38, 3);
+      }
+      for (const [left, top] of [[columns[0] - 4, 42], [columns[1] + 3, 52]]) {
+        clearRect(w, left, top, BUILDINGS.outpost.w, BUILDINGS.outpost.h);
+        w.addBuilding('neutral', 'outpost', left, top);
+      }
+    } else {
+      orePatch(w, 20, 38, 3); orePatch(w, 75, 38, 3); orePatch(w, 20, 58, 3); orePatch(w, 75, 58, 3);
+      clearRect(w, 16, 41, 3, 3); clearRect(w, 70, 41, 3, 3);
+      w.addBuilding('neutral', 'outpost', 17, 42);
+      w.addBuilding('neutral', 'outpost', 71, 42);
+      if (w.standardDuel) {
+        w.addUnit('enemy', 'tyrant', w.bridges[0].x, 42.5);
+        w.addUnit('enemy', 'tyrant', w.bridges[1].x, 53.5);
+      }
     }
   } else {
     // 中场两片沿中线微抖动（保持中心对称）
     const mj = Math.floor(rng() * 5) - 2; // -2..2
     orePatch(w, 36 + mj, 48, 3); orePatch(w, 60 - mj, 48, 3);
     // 中场护卫（让玩家前期有仗可打）
-    if (!mode.rift) {
+    if (w.standardDuel && !mode.rift) {
       w.addUnit('enemy', 'tyrant', 60 - mj + 0.5, 44.5);
       w.addUnit('enemy', 'tyrant', 36 + mj + 0.5, 51.5);
     }
@@ -1268,8 +1351,15 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
   }
 
   // 初始基地
-  base(w, 'player', px, py);
-  base(w, 'enemy', ex, ey);
+  if (w.standardDuel) {
+    base(w, 'player', px, py);
+    base(w, 'enemy', ex, ey);
+  } else {
+    for (const seat of w.seats) {
+      const { tx, ty } = SPAWNS[seat.position - 1];
+      base(w, seat.side, tx, ty);
+    }
+  }
   if (mode.rift) initRift(w);
 
   w.updateFog();
@@ -1278,8 +1368,6 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
 
 // 玩法模式「重装对决」：双方开局获得一台终极单位（玩家泰坦 / 红军天启）
 export function applyEliteStart(world) {
-  const py = world.buildingsOf('player').find(b => b.type === 'yard');
-  const ey = world.buildingsOf('enemy').find(b => b.type === 'yard');
   const spawn = (side, type, yard) => {
     if (!yard) return null;
     let u = world.spawnUnitNear(side, type, yard);
@@ -1290,8 +1378,9 @@ export function applyEliteStart(world) {
     }
     return u;
   };
-  spawn('player', 'titan', py);
-  spawn('enemy', 'apoc', ey);
+  for (const { side, faction } of world.seats) {
+    spawn(side, faction === 'player' ? 'titan' : 'apoc', world.buildingsOf(side).find(building => building.type === 'yard'));
+  }
 }
 
 function blob(w, rng, cx, cy, r, tile) {
@@ -1324,15 +1413,16 @@ function clearRect(w, tx, ty, ww, hh) {
 
 function base(w, side, tx, ty) {
   // yard 3x3；power 2x2；refinery 3x2；附带初始部队
-  const mirrored = w.mode.rift && side === 'enemy';
+  const mirrored = w.standardDuel ? w.mode.rift && side === 'enemy' : ty < 48;
   const yard = w.addBuilding(side, 'yard', tx, ty);
   w.addBuilding(side, 'power', tx + (mirrored ? -3 : 4), ty + (mirrored ? 1 : 0));
   w.addBuilding(side, 'refinery', tx, ty + (mirrored ? 4 : -3));
   w.addUnit(side, 'harvester', tx + (mirrored ? -1.5 : 4.5), ty + (mirrored ? 4.5 : -1.5));
-  const tankType = side === 'player' ? 'cheetah' : 'tyrant';
-  w.addUnit(side, tankType, tx + 6.5, ty + 1.5);
-  w.addUnit(side, tankType, tx + 7.5, ty + 3.5);
-  w.addUnit(side, 'rifle', tx + 5.5, ty + 5.5);
-  w.addUnit(side, 'rifle', tx + 7.5, ty + 5.5);
+  const tankType = w.sides[side].faction === 'player' ? 'cheetah' : 'tyrant';
+  const direction = !w.standardDuel && mirrored ? -1 : 1;
+  w.addUnit(side, tankType, tx + 1.5 + 5 * direction, ty + 1.5);
+  w.addUnit(side, tankType, tx + 1.5 + 6 * direction, ty + 1.5 + 2 * direction);
+  w.addUnit(side, 'rifle', tx + 1.5 + 4 * direction, ty + 1.5 + 4 * direction);
+  w.addUnit(side, 'rifle', tx + 1.5 + 6 * direction, ty + 1.5 + 4 * direction);
   return yard;
 }

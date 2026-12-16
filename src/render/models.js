@@ -4,11 +4,13 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { falcon, Shell } from './falcon.js';
 import { metalPanel, concrete, camo, hazard, planks } from './textures.js';
+import { PAINTS, PAINT_HEX } from '../sim/roster.js';
 
 // 阵营涂装：玩家藏青钢 / 红军锈红钢 / 中立沙金，炮塔顶部与细节用阵营亮色
-export const SIDE_COLORS = { player: '#4da3ff', enemy: '#ff5545', neutral: '#d8c46a' };
+export const SIDE_COLORS = { ...Object.fromEntries(Object.entries(PAINTS).map(([key, paint]) => [key, paint.color])), neutral: '#d8c46a' };
 const HULL = { player: 0x3a5f82, enemy: 0x7d3d33, neutral: 0x8a7a5c };
-const ACCENT = { player: 0x4da3ff, enemy: 0xff5545, neutral: 0xd8c46a };
+const ACCENT = { ...PAINT_HEX, neutral: 0xd8c46a };
+for (const [key, color] of Object.entries(PAINT_HEX)) HULL[key] ??= new THREE.Color(color).multiplyScalar(.28).getHex();
 const DARK = 0x22262b;   // 履带/轮胎
 const METAL = 0x3a4048;  // 炮管等深色金属
 
@@ -16,14 +18,14 @@ const METAL = 0x3a4048;  // 炮管等深色金属
 function palette(side) {
   const isP = side === 'player', isE = side === 'enemy';
   return {
-    paint: isP ? 0x1676d6 : isE ? 0xcc3222 : 0xb89c54,
+    paint: isP ? 0x1676d6 : isE ? 0xcc3222 : PAINT_HEX[side] ?? 0xb89c54,
     trim: isP ? 0xc7dae2 : isE ? 0xf59855 : 0xe4d9b5,
     deep: HULL[side],
     steel: 0x536479,
     carbon: 0x17212c,
     ink: 0x132031,
     ivory: 0xc9d7df,
-    light: new THREE.Color(isP ? 0x47f4ff : isE ? 0xff5021 : 0xffd268).multiplyScalar(2.4),
+    light: new THREE.Color(isP ? 0x47f4ff : isE ? 0xff5021 : PAINT_HEX[side] ?? 0xffd268).multiplyScalar(2.4),
     amber: new THREE.Color(0xff9a38).multiplyScalar(2.0),
   };
 }
@@ -137,10 +139,7 @@ function tyrant(side) { return vanguard(side, true); }
 function vanguard(side, heavy) {
   const g = new THREE.Group(), tur = new THREE.Group();
   const hull = new Shell(), crown = new Shell(), lights = new Shell();
-  const paint = side === 'player' ? 0x1676d6 : 0xcc3222;
-  const trim = side === 'player' ? 0xc7dae2 : 0xf59855;
-  const steel = 0x536479, carbon = 0x17212c, deep = HULL[side];
-  const light = new THREE.Color(side === 'player' ? 0x47f4ff : 0xff5021).multiplyScalar(2.4);
+  const { paint, trim, steel, carbon, deep, light } = palette(side);
   hull.panel(carbon, [[-.47,.16,0,.12,.24],[.32,.15,0,.115,.255],[.52,.17,0,.057,.21]]);
   hull.panel(deep, [[-.46,.265,0,.068,.33],[-.18,.28,0,.11,.31],[.26,.26,0,.09,.3],[.52,.21,0,.04,.19]]);
   const width = heavy ? .34 : .286;

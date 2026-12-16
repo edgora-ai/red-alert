@@ -1,4 +1,5 @@
 import * as THREE from '../../vendor/three.module.min.js';
+import { PAINT_HEX } from '../sim/roster.js';
 
 // 截面沿 +X 排列：[纵向位置、中心高度、侧移、半高、半宽]。同一活动部件的蒙皮合并为一次绘制。
 export class Shell {
@@ -48,9 +49,9 @@ const steel = 0x8095a7, ink = 0x101b2c, carbon = 0x293950, amber = 0xff9725;
 export function falcon(side) {
   const g = new THREE.Group();
   const blue = side === 'player';
-  const ivory = blue ? 0xe4edf2 : 0xd53124;
-  const paint = blue ? 0x1677ee : 0x4b1a25;
-  const light = new THREE.Color(blue ? 0x29eaff : 0xff461a).multiplyScalar(3);
+  const ivory = blue ? 0xe4edf2 : side === 'enemy' ? 0xd53124 : PAINT_HEX[side];
+  const paint = blue ? 0x1677ee : side === 'enemy' ? 0x4b1a25 : ink;
+  const light = new THREE.Color(blue ? 0x29eaff : side === 'enemy' ? 0xff461a : PAINT_HEX[side]).multiplyScalar(3);
   const hull = new Shell(), lights = new Shell();
   hull.panel(carbon, [[-1.06, .08, 0, .12, .17], [-.44, .12, 0, .25, .37], [.2, .09, 0, .29, .35], [1.04, .04, 0, .07, .1]]);
   hull.panel(paint, [[-.82, .3, 0, .08, .14], [-.42, .39, 0, .11, .23], [.18, .38, 0, .07, .18], [.53, .24, 0, .04, .09]]);

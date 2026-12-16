@@ -1,19 +1,29 @@
 import { RIFT, T, TICK_RATE, UNITS } from '../config.js';
 import { applyDamage } from './combat.js';
 import { nearestOpen } from './pathfind.js';
+import { PAINTS } from './roster.js';
 
-const teams = ['player', 'enemy'];
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const orbDistance = RIFT.orb.offset * Math.SQRT2;
+const angles = [157.5, 337.5, 22.5, 202.5, 112.5, 292.5, 67.5, 247.5];
+
+function formationPoint(world, side, site, depth, flank) {
+  const angle = angles[world.sides[side].position - 1] * Math.PI / 180;
+  return {
+    x: site.x + Math.cos(angle) * depth - Math.sin(angle) * flank,
+    y: site.y + Math.sin(angle) * depth + Math.cos(angle) * flank,
+  };
+}
 
 export function initRift(w) {
-  const river = w.mapType === 'river';
-  const sites = [{ x: 48.5, y: 48.5 }, ...river
-    ? [{ x: 20.5, y: 48.5 }, { x: 74.5, y: 48.5 }]
-    : [{ x: 32.5, y: 32.5 }, { x: 63.5, y: 63.5 }]];
+  const flanks = w.bridges
+    ? w.bridges.map(bridge => ({ x: bridge.x, y: 48.5 }))
+    : [{ x: 32.5, y: 32.5 }, { x: 63.5, y: 63.5 }];
+  const sites = [{ x: 48.5, y: 48.5 }, ...flanks];
   w.rift = {
-    sites, index: 0, until: RIFT.rotation, control: null, score: { player: 0, enemy: 0 },
-    pilots: { player: {}, enemy: {} },
-    charge: { player: 0, enemy: 0 },
+    sites, index: 0, until: RIFT.rotation, control: null, score: Object.fromEntries(w.teams.map(team => [team, 0])),
+    pilots: w.perSide(() => ({})),
+    charge: w.perSide(() => 0),
     novas: [],
     orb: null,
     nextOrbAt: RIFT.orb.firstAt,
@@ -22,7 +32,7 @@ export function initRift(w) {
   };
   // 河图的两侧桥面在圆盘处加宽；中央平台是第三条通路。
   for (const p of sites) {
-    const radius = p === sites[0] ? 10 : 5;
+    const radius = p === sites[0] ? 10 : Math.ceil(orbDistance);
     for (let y = p.y - radius; y <= p.y + radius; y++) {
       for (let x = p.x - radius; x <= p.x + radius; x++) {
         if (Math.hypot(x - p.x, y - p.y) > radius) continue;
@@ -31,13 +41,19 @@ export function initRift(w) {
       }
     }
   }
-  for (const side of teams) {
+  for (const side of w.sideIds) {
     const dir = side === 'player' ? -1 : 1;
     const p = sites[0];
     // 三辆轻型与两辆重型的总耐久接近；指挥机前方留出折跃通道。
-    if (side === 'player') w.addUnit(side, 'cheetah', p.x, p.y);
+    if (w.sides[side].faction === 'player') w.addUnit(side, 'cheetah', p.x, p.y);
     const squad = w.unitsOf(side).filter(u => u.weapon);
     squad.forEach((u, i) => {
+      if (!w.standardDuel) {
+        const point = formationPoint(w, side, p, i < 2 ? 7.4 : 8.5, i === 4 ? 0 : (i % 2 ? 1 : -1) * 1.5);
+        u.x = point.x; u.y = point.y;
+        u.dir = Math.atan2(p.y - u.y, p.x - u.x);
+        return;
+      }
       const flank = i === 4 ? 0 : (i % 2 ? 1 : -1) * (i < 2 ? 1.5 : 2.35);
       const offset = dir * (i < 2 ? 5 : 6.1);
       u.x = p.x + offset + flank;
@@ -53,6 +69,7 @@ function deployPilot(w, side) {
   const dir = side === 'player' ? -1 : 1;
   const bridge = w.mapType === 'river' && r.index !== 0;
   let x = p.x + dir * (bridge ? 0 : 4.5), y = p.y - dir * (bridge ? 7 : 4.5);
+  if (!w.standardDuel) ({ x, y } = formationPoint(w, side, p, 6.35, 0));
   if (w.isBlocked(Math.floor(x), Math.floor(y))) {
     const tile = nearestOpen(w, Math.floor(x), Math.floor(y), 6);
     if (!tile) return;
@@ -64,7 +81,7 @@ function deployPilot(w, side) {
   r.pilots[side] = { unit: u };
   if (w.tickCount) {
     w.fx.push({ type: 'pulse', side, x, y, r: 1.6, ttl: 12, max: 12 });
-    if (side === 'player') w.events.push({ type: 'ready' });
+    if (side === w.humanSide) w.events.push({ type: 'ready' });
   }
 }
 
@@ -81,7 +98,7 @@ function pulse(w, u, radius, damage, end = u) {
   const dx = end.x - u.x, dy = end.y - u.y, len2 = dx * dx + dy * dy;
   let hits = 0;
   for (const t of w.entities.values()) {
-    if (t.kind !== 'unit' || t.side === u.side || t.side === 'neutral') continue;
+    if (t.kind !== 'unit' || !w.hostile(u.side, t.side)) continue;
     const x = t.x - u.x, y = t.y - u.y;
     const k = len2 ? Math.max(0, Math.min(1, (x * dx + y * dy) / len2)) : 0;
     if (Math.hypot(x - k * dx, y - k * dy) > radius) continue;
@@ -95,7 +112,7 @@ function releaseField(w, u, anchor) {
   const damage = RIFT.field.damage + u.field.charge;
   u.field = null;
   const hits = pulse(w, u, anchor ? RIFT.field.echoRadius : RIFT.field.radius, damage, anchor);
-  if (anchor && hits && u.side === 'player') {
+  if (anchor && hits && u.side === w.humanSide) {
     w.fx.push({ type: 'text', text: `回斩 ×${hits}`, color: '#ffcf70', x: u.x, y: u.y, ttl: 60, max: 60 });
   }
   w.events.push({ type: 'release', x: u.x, y: u.y, echo: !!anchor });
@@ -111,7 +128,7 @@ export function addNovaCharge(w, side, amount) {
   if (c[side] === undefined) return;
   const wasReady = c[side] >= RIFT.nova.maxCharge;
   c[side] = Math.min(RIFT.nova.maxCharge, c[side] + amount);
-  if (!wasReady && c[side] >= RIFT.nova.maxCharge && side === 'player') {
+  if (!wasReady && c[side] >= RIFT.nova.maxCharge && side === w.humanSide) {
     w.messages.push({ side: 'player', text: '✦ 终极技「星穹裂变」充能完毕！按 Tab 选点释放', ttl: 160 });
     w.events.push({ type: 'novaReady' });
   }
@@ -138,11 +155,11 @@ export function onRiftKill(w, victim, killer) {
   const killedPilot = victim.type === 'falcon';
   if (killedPilot) {
     w.credits[side] += RIFT.pilotBounty;
-    if (side === 'player') {
+    if (side === w.humanSide) {
       w.fx.push({ type: 'text', text: `击坠指挥机 +$${RIFT.pilotBounty}`, color: '#ffd866', x: victim.x, y: victim.y, ttl: 75, max: 75 });
     }
   }
-  if (side === 'player' && victim.weapon) {
+  if (side === w.humanSide && victim.weapon) {
     if (w.tickCount <= r.streak.until) r.streak.count++;
     else r.streak.count = 1;
     r.streak.until = w.tickCount + RIFT.streakWindow;
@@ -158,9 +175,9 @@ export function onRiftKill(w, victim, killer) {
 function spawnOrb(w) {
   const r = w.rift, p = r.sites[r.index];
   const sign = (r.orbSide++ % 2) ? 1 : -1;
-  // 垂直于基地对角线（SW↔NE）的 NW/SE 方向，保证双方出生基地距离完全相等。
-  let x = p.x + sign * RIFT.orb.offset;
-  let y = p.y + sign * RIFT.orb.offset;
+  const bridge = w.mapType === 'river' && r.index !== 0;
+  let x = p.x + sign * (bridge ? orbDistance : RIFT.orb.offset);
+  let y = p.y + (bridge ? 0 : sign * RIFT.orb.offset);
   if (w.isBlocked(Math.floor(x), Math.floor(y))) {
     const tile = nearestOpen(w, Math.floor(x), Math.floor(y), 5);
     if (!tile) { r.nextOrbAt = w.tickCount + RIFT.orb.interval; return; }
@@ -177,7 +194,7 @@ function detonateNova(w, n) {
   for (const t of [...w.entities.values()]) {
     if (t.dead || t.side === 'neutral') continue;
     if (distance(t, n) > RIFT.nova.radius) continue;
-    if (t.side !== n.side) {
+    if (!w.allied(t.side, n.side)) {
       const dmg = t.kind === 'building' ? RIFT.nova.damage * 0.5 : RIFT.nova.damage;
       if (t.kind === 'unit') {
         t.stun = Math.max(t.stun || 0, RIFT.nova.stun);
@@ -193,7 +210,7 @@ function detonateNova(w, n) {
     }
   }
   w.fx.push({ type: 'novaHit', side: n.side, x: n.x, y: n.y, r: RIFT.nova.radius, ttl: 28, max: 28 });
-  if (n.side === 'player' && hits >= 2) {
+  if (n.side === w.humanSide && hits >= 2) {
     w.fx.push({ type: 'text', text: `星穹裂变 ×${hits}`, color: '#7df9ff', x: n.x, y: n.y, ttl: 65, max: 65 });
   }
   w.events.push({ type: 'novaHit', side: n.side, x: n.x, y: n.y });
@@ -209,8 +226,8 @@ export function castRiftSkill(w, side, cmd) {
     w.rift.charge[side] = 0;
     w.rift.novas.push({ side, x: dest.x, y: dest.y, t: RIFT.nova.delay, max: RIFT.nova.delay });
     w.events.push({ type: 'novaCast', side, x: dest.x, y: dest.y });
-    if (side === 'enemy' && w.fog[w.idx(Math.floor(dest.x), Math.floor(dest.y))] === 2) {
-      w.messages.push({ side: 'player', text: '⚠ 敌方白隼启动星穹裂变，注意规避红圈！', ttl: 90 });
+    if (!w.observing && w.hostile('player', side) && w.fog[w.idx(Math.floor(dest.x), Math.floor(dest.y))] === 2) {
+      w.messages.push({ side: 'player', text: '⚠ 敌方白隼启动星穹裂变，注意规避预警圈！', ttl: 90 });
     }
     return true;
   }
@@ -234,7 +251,7 @@ export function castRiftSkill(w, side, cmd) {
     }
     const ttl = echo ? 26 : 14;
     w.fx.push({ type: 'beam', side, echo, blink: true, x1: u.x, y1: u.y, x2: dest.x, y2: dest.y, alt1: 0.65, alt2: 0.65,
-      color: side === 'player' ? (echo ? '#ffca66' : '#52edff') : '#ff6546', ttl, max: ttl });
+      color: echo ? '#ffca66' : PAINTS[w.paint(side)].color, ttl, max: ttl });
     // 全息残影特效：沿折跃/回溯路径生成 3 枚渐隐机影
     w.fx.push({ type: 'ghost', side, echo, x1: u.x, y1: u.y, x2: dest.x, y2: dest.y, dir: Math.atan2(dest.y - u.y, dest.x - u.x), ttl: 20, max: 20 });
     w.cmdStop(side, [u.id]);
@@ -243,17 +260,25 @@ export function castRiftSkill(w, side, cmd) {
     u.scanCd = 0;
     if (!a) pulse(w, u, RIFT.blink.radius, RIFT.blink.damage);
     else w.fx.push({ type: 'repair', side, x: u.x, y: u.y, ttl: 6, max: 6 });
-    if (side === 'player') w.updateFog();
+    if (w.allied('player', side)) w.updateFog();
   }
   w.events.push({ type: cmd.type, x: u.x, y: u.y });
   return true;
 }
 
-// 每方只有一架指挥机，直接检查这一对，不必放大所有单位的半格邻域。
 function separatePilots(w) {
-  const { player, enemy } = w.rift.pilots;
-  const a = player.unit, b = enemy.unit;
-  if (!a || !b) return;
+  const pilots = w.rift.pilots;
+  for (let index = 0; index < w.sideIds.length; index++) {
+    const first = pilots[w.sideIds[index]].unit;
+    if (!first) continue;
+    for (let next = index + 1; next < w.sideIds.length; next++) {
+      const second = pilots[w.sideIds[next]].unit;
+      if (second) separatePair(w, first, second);
+    }
+  }
+}
+
+function separatePair(w, a, b) {
   const d = distance(a, b), gap = RIFT.pilotSpacing - d;
   if (gap < 1e-6) return;
   const nx = d ? (b.x - a.x) / d : Math.SQRT1_2;
@@ -304,7 +329,7 @@ export function updateRift(w) {
       detonateNova(w, n);
     }
   }
-  for (const side of teams) {
+  for (const side of w.sideIds) {
     const { unit: u, respawnAt } = r.pilots[side];
     if (!u) {
       if (now >= respawnAt && w.buildingsOf(side).some(b => b.type === 'yard')) deployPilot(w, side);
@@ -325,7 +350,7 @@ export function updateRift(w) {
       w.credits[side] += RIFT.orb.credits;
       addNovaCharge(w, side, RIFT.orb.charge);
       for (const ally of w.entities.values()) {
-        if (ally.kind !== 'unit' || ally.dead || ally.side !== side || !ally.weapon || UNITS[ally.type].fly) continue;
+        if (ally.kind !== 'unit' || ally.dead || !w.allied(ally.side, side) || !ally.weapon || UNITS[ally.type].fly) continue;
         if (distance(ally, { x: ox, y: oy }) > RIFT.orb.healRadius) continue;
         const heal = Math.min(ally.maxHp - ally.hp, RIFT.orb.heal);
         if (heal > 0) {
@@ -334,7 +359,7 @@ export function updateRift(w) {
         }
       }
       w.fx.push({ type: 'pulse', side, x: ox, y: oy, r: 2.8, ttl: 16, max: 16 });
-      if (side === 'player') {
+      if (side === w.humanSide) {
         w.fx.push({ type: 'text', text: `+$${RIFT.orb.credits} · 充能 +${RIFT.orb.charge}%`, color: '#7df9ff', x: ox, y: oy, ttl: 75, max: 75 });
       }
       w.events.push({ type: 'orbPickup', side, x: ox, y: oy });
@@ -343,15 +368,23 @@ export function updateRift(w) {
   }
   const p = r.sites[r.index];
   r.control = null;
+  const holders = new Set();
   for (const u of w.entities.values()) {
     if (u.kind !== 'unit' || !u.weapon || UNITS[u.type].fly || u.side === 'neutral' || distance(u, p) > RIFT.radius) continue;
-    if (r.control && r.control !== u.side) { r.control = 'contested'; break; }
-    r.control = u.side;
+    const team = w.teamOf(u.side);
+    if (r.control && r.control !== team) { r.control = 'contested'; break; }
+    r.control = team;
+    holders.add(u.side);
   }
   if (r.control && r.control !== 'contested') {
-    addNovaCharge(w, r.control, RIFT.nova.holdRate);
+    for (const side of holders) addNovaCharge(w, side, RIFT.nova.holdRate);
     if (++r.score[r.control] >= RIFT.goal) w.checkWinner();
   }
+}
+
+export function pilotNeedsRally(rift, side) {
+  const pilot = rift.pilots[side].unit;
+  return !!pilot && !pilot.path && !pilot.anchor && !pilot.stun && distance(pilot, rift.sites[rift.index]) > RIFT.radius;
 }
 
 // 两侧以星核为中心镜像展开。路径终点吸附到格心，偏移量必须用整数格。
@@ -369,7 +402,11 @@ export function rallyRift(w, side, auto = false) {
       || u.order.type === 'attackmove' || (u.path && u.riftIndex === r.index))) continue;
     u.riftIndex = r.index;
     ids.push(u.id);
-    offsets.push({ x: x * dir, y: y * dir });
+    if (w.standardDuel) offsets.push({ x: x * dir, y: y * dir });
+    else {
+      const point = formationPoint(w, side, p, (y - x) * Math.SQRT1_2, (x + y) * Math.SQRT1_2);
+      offsets.push({ x: Math.round(point.x - p.x), y: Math.round(point.y - p.y) });
+    }
   }
   if (ids.length) w.cmdMove(side, ids, p.x, p.y, 'move', false, offsets);
   return ids.length > 0;
@@ -381,7 +418,7 @@ export function contestRift(w, side, difficulty, graceMul = 1) {
   if (now < (difficulty < 1 ? 8 : difficulty > 1 ? 2 : 4) * TICK_RATE * graceMul) return;
   const hero = r.pilots[side].unit;
   if (hero && difficulty >= 1) {
-    const foes = w.unitsOf(side === 'enemy' ? 'player' : 'enemy')
+    const foes = w.opponents(side, 'unit')
       .filter(u => u.weapon && distance(u, hero) < RIFT.nova.range && (!UNITS[u.type].stealth || u.cloak > 0))
       .sort((a, b) => distance(a, hero) - distance(b, hero));
     const foe = foes.find(u => distance(u, hero) < RIFT.blink.range);

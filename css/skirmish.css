@@ -1,0 +1,84 @@
+#rosterBtn, #rosterDialog button, #rosterDialog select {
+  background: #142b40; border: 1px solid #516b81; color: #e0edf6;
+  font: inherit; letter-spacing: 0; padding: 7px 10px; cursor: pointer;
+}
+#rosterBtn { order: 1; color: #ffb879; border-color: #b27445; background: #281f1cbd; font-size: 13px; padding: 5px 9px; }
+#rosterSummary { margin-inline: 6px; color: #f2f7fb; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#rosterBtn:hover, #rosterDialog button:hover { border-color: #ffac6a; background: #392c25; }
+#rosterDialog {
+  color-scheme: dark; color: #ecf5ff; background: linear-gradient(145deg,#142c43,#091723 78%);
+  border: 1px solid #58718a; border-top: 3px solid #ff9348; box-shadow: 0 24px 90px #01060ccc;
+  width: min(820px, 96vw); max-width: none; max-height: 94dvh; margin: auto; padding: 0 24px;
+  font-size: 14px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+}
+#rosterDialog::backdrop { background: #020913c9; backdrop-filter: blur(6px); }
+.roster-head, .roster-foot, .roster-options, .roster-presets { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.roster-head, .roster-foot { justify-content: space-between; padding-block: 16px; }
+.roster-head h2 { font-size: 20px; letter-spacing: 2px; }
+#rosterDialog #cancelRoster { font-size: 23px; line-height: 1; padding: 4px 9px; background: transparent; border-color: transparent; }
+.roster-presets label { margin-left: auto; font-weight: 600; cursor: pointer; }
+#watchMatch { accent-color: #ff9348; width: 16px; height: 16px; vertical-align: middle; }
+.roster-options { gap: 16px; margin: 14px 0; color: #b3cede; }
+#rosterDialog select { border-color: #415d75; padding: 7px 4px; border-radius: 2px; }
+#rosterDialog select:disabled { opacity: .42; cursor: default; }
+.seat-row { display: grid; grid-template-columns: 30px repeat(5,minmax(0,1fr)) 1.25fr; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid #38516880; }
+.seat-row b { padding: 6px 0; color: var(--paint); border-left: 3px solid; text-align: center; }
+.seat-head { font-size: 12px; color: #a3bdd0; padding: 9px 0; }
+.seat-row label span { display: none; }
+.seat-row select { width: 100%; min-width: 0; }
+#rosterDialog [data-field=color] { color: var(--paint); font-weight: 700; }
+#rosterDialog option { color: #eef7ff; background: #132537; }
+.roster-hint { margin-top: 8px; color: #a9c1d3; font-size: 12px; line-height: 1.6; }
+.roster-foot { position: sticky; bottom: 0; margin-top: 12px; background: #0a1927; border-top: 1px solid #426380; }
+#rosterDialog #applyRoster { background: #fe984b; border-color: #ffb979; color: #18120d; font-weight: 800; padding: 10px 24px; }
+#rosterDialog #applyRoster:disabled { opacity: .4; cursor: not-allowed; }
+.roster-foot:has(:disabled) { color: #ffac92; }
+#battleRoster:not([hidden]) { flex: 1; overflow: auto; min-height: 0; grid-row: 1 / 3; scrollbar-width: thin; }
+#battleRoster:not([hidden]) ~ :is(#tabs,#buildgrid,#superWrap,#selinfo),
+.observing :is(#deck,#quickBuild,#credits,#powerWrap,#killsBadge,#superWrap,#alertBanner) { display: none; }
+#battleRoster header { font-weight: 600; padding: 8px 0; color: #d2ebfc; font-size: 13px; }
+#battleRoster button {
+  display: grid; width: 100%; grid-template-columns: auto auto; text-align: left; gap: 4px; padding: 9px;
+  color: #d2e2ef; background: #122b40; margin-bottom: 4px; border: 0; border-left: 3px solid var(--paint);
+  font-size: 13px; font-variant-numeric: tabular-nums;
+}
+#battleRoster button:not(:disabled) { cursor: pointer; }
+#battleRoster button:not(:disabled):hover { background: #254761; }
+#battleRoster button.out { opacity: .55; }
+#battleRoster strong { color: var(--paint); }
+#battleRoster span { text-align: right; }
+#battleRoster small { grid-column: 1 / -1; font-size: 12px; }
+#topbar #scoreBtn[aria-expanded=true] { color: #ffb174; border-color: #bb774b; }
+#topbar #leaveBtn { width: 100%; margin-top: 8px; }
+#objective .team i::after, #objective .team.red i::after { background: var(--paint); }
+#statsGrid { display: block; max-width: 96vw; overflow: auto; flex: none; }
+#statsGrid table { border-collapse: collapse; text-align: right; white-space: nowrap; }
+#statsGrid caption { text-align: left; font-size: 14px; padding: 6px; color: #c5dded; }
+#statsGrid :is(td,th) { padding: 8px; border-bottom: 1px solid #36536b80; }
+#statsGrid thead { color: #99b6ce; }
+#statsGrid th:first-child { text-align: left; position: sticky; left: 0; background: #101b28; }
+#overlayText { font-size: clamp(22px, 5vw, 48px); letter-spacing: .12em; text-indent: 0; }
+@media (max-width: 650px) {
+  .diff-label:has(#rosterBtn) { gap: 6px; letter-spacing: 0; }
+  #rosterBtn { font-size: 12px; padding: 6px; max-width: 70%; }
+  #rosterSummary { margin-inline: 2px; }
+  #rosterDialog { padding-inline: 12px; font-size: 13px; }
+  .roster-head, .roster-foot { padding-block: 10px; }
+  .roster-presets { gap: 5px; }
+  #rosterDialog .roster-presets button { padding-inline: 7px; }
+  .roster-presets label { margin-left: 0; padding-block: 5px; }
+  .roster-options { margin-block: 8px; gap: 10px; }
+  .seat-row { grid-template-columns: 24px repeat(3, minmax(0,1fr)); gap: 6px; padding: 10px 0; }
+  .seat-head { display: none; }
+  .seat-row b { grid-row: 1 / 3; }
+  .seat-row label span { display: block; font-size: 11px; color: #a3bdd0; margin-bottom: 3px; }
+  #rosterDialog #applyRoster { padding: 9px 12px; }
+  #rosterStatus { flex: 1; }
+  #battleRoster button { font-size: 11px; padding: 6px 3px; }
+  #battleRoster small { font-size: 10px; }
+  #topbar { padding-inline: 4px; gap: 4px; }
+  #topbar button { font-size: 12px; padding-inline: 4px; }
+}
+@media (max-width: 400px) {
+  #topbar #homeBtn, #topbar #gameState { display: none; }
+}

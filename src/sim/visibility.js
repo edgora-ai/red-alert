@@ -1,0 +1,60 @@
+import { UNITS } from '../config.js';
+
+const sightRows = new Map();
+
+function rowsFor(radius) {
+  if (sightRows.has(radius)) return sightRows.get(radius);
+  const rows = [];
+  for (let offset = -Math.floor(radius); offset <= radius; offset++) {
+    rows.push({ offset, span: Math.floor(Math.sqrt(radius * radius - offset * offset)) });
+  }
+  sightRows.set(radius, rows);
+  return rows;
+}
+
+export function visibleToPlayer(world, entity) {
+  if (!entity || entity.dead) return false;
+  if (world.spectating || world.allied('player', entity.side)) return true;
+  const tile = world.idx(Math.floor(entity.x), Math.floor(entity.y));
+  return world.fog[tile] >= (entity.kind === 'building' ? 1 : 2);
+}
+
+export function updateVisibility(world) {
+  const { fog, visionMask, w: width, h: height } = world;
+  if (world.spectating) {
+    if (!world.fullVision) {
+      fog.fill(2);
+      world.fogVersion++;
+      world.fullVision = true;
+    }
+    return;
+  }
+  visionMask.fill(0);
+  for (const entity of world.entities.values()) {
+    if (entity.dead || !world.allied('player', entity.side)) continue;
+    const column = Math.floor(entity.x), row = Math.floor(entity.y);
+    for (const { offset, span } of rowsFor(entity.sight || 5)) {
+      const line = row + offset;
+      if (line < 0 || line >= height) continue;
+      const start = line * width;
+      visionMask.fill(2, start + Math.max(0, column - span), start + Math.min(width, column + span + 1));
+    }
+  }
+  let changed = false;
+  for (let tile = 0; tile < fog.length; tile++) {
+    const next = visionMask[tile] || (fog[tile] ? 1 : 0);
+    if (fog[tile] === next) continue;
+    fog[tile] = next;
+    changed = true;
+  }
+  if (changed) world.fogVersion++;
+
+  for (const unit of world.entities.values()) {
+    if (unit.kind !== 'unit' || !UNITS[unit.type]?.fly || !world.hostile('player', unit.side)) continue;
+    if (world.announcedFly?.has(unit.id) || !visibleToPlayer(world, unit)) continue;
+    (world.announcedFly ??= new Set()).add(unit.id);
+    world.messages.push({ side: 'player', text: `⚠ 侦测到敌方${UNITS[unit.type].name}！部署防空火力！`, ttl: 180 });
+    world.events.push({ type: 'siren', x: unit.x, y: unit.y });
+    world.alerts.push({ x: unit.x, y: unit.y, ttl: 75, max: 75, side: 'player' });
+  }
+}

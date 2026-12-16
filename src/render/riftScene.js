@@ -1,9 +1,10 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { RIFT, TICK_RATE } from '../config.js';
 import { anchorBlocked, blinkPoint, novaPoint } from '../sim/rift.js';
+import { PAINTS, PAINT_HEX } from '../sim/roster.js';
 
 const TAU = Math.PI * 2;
-const colors = { player: 0x2ddcff, enemy: 0xff4425, contested: 0xffcb34 };
+const colors = { ...PAINT_HEX, player: 0x2ddcff, enemy: 0xff4425, contested: 0xffcb34 };
 
 function padTexture() {
   const cv = document.createElement('canvas');
@@ -106,7 +107,7 @@ function echoTrail(parent, side) {
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
     uniforms: {
-      tint: { value: new THREE.Color(side === 'player' ? 0xffb638 : 0xff4931) },
+      tint: { value: new THREE.Color(side === 'player' ? 0xffb638 : colors[side]) },
       radius: { value: RIFT.field.echoRadius }, span: { value: 0 },
       time: { value: 0 }, power: { value: 0 }, burst: { value: 0 },
     },
@@ -167,7 +168,7 @@ function abilityLayer(parent, side) {
   return { shield, anchor, surface, meter, trail: echoTrail(parent, side) };
 }
 
-export function syncRiftBar(rec, e, selected, time, zoom) {
+export function syncRiftBar(rec, e, selected, time, zoom, enemy) {
   const pilot = !!rec.group.userData.airframe;
   if (!pilot && !selected && e.hp >= e.maxHp - .5) {
     if (rec.bar) rec.bar.visible = false;
@@ -202,10 +203,10 @@ export function syncRiftBar(rec, e, selected, time, zoom) {
   const live = Math.ceil(width * hp), chip = Math.ceil(width * rec.shownChip);
   if (rec.lastHp === live && rec.lastChip === chip) return;
   rec.lastHp = live; rec.lastChip = chip;
-  const c = cv.getContext('2d'), enemy = e.side === 'enemy';
+  const c = cv.getContext('2d');
   c.fillStyle = '#0a1620'; c.fillRect(0, 0, cv.width, cv.height);
   c.fillStyle = '#ffdf9a'; c.fillRect(2, 2, chip, h);
-  c.fillStyle = enemy ? '#ef5039' : '#159fdf'; c.fillRect(2, 2, live, h);
+  c.fillStyle = PAINTS[rec.paint].color; c.fillRect(2, 2, live, h);
   if (enemy) {
     c.save();
     c.beginPath(); c.rect(2, 2, live, h); c.clip();
@@ -256,7 +257,7 @@ export class RiftScene {
       const m = shard.clone(); m.position.set(.86 * Math.cos(i * TAU / 4), .86 * Math.sin(i * TAU / 4), 0);
       frame.add(m);
     }
-    this.teams = { player: abilityLayer(this.group, 'player'), enemy: abilityLayer(this.group, 'enemy') };
+    this.teams = w.perSide(side => abilityLayer(this.group, w.paint(side)));
     this.range = ring(this.group, RIFT.blink.range, .034, colors.player, .74);
     this.target = ring(this.group, RIFT.blink.radius, .08, colors.player);
     this.fill = ring(this.group, RIFT.blink.radius, RIFT.blink.radius, colors.player, .13);
@@ -295,7 +296,7 @@ export class RiftScene {
     this.novaTarget = ring(this.group, RIFT.nova.radius, .1, 0x7df9ff, .95);
     this.novaFill = ring(this.group, RIFT.nova.radius, RIFT.nova.radius, 0x7df9ff, .16);
     this.novaRange.visible = this.novaTarget.visible = this.novaFill.visible = false;
-    this.novaPool = Array.from({ length: 4 }, () => {
+    this.novaPool = Array.from({ length: Math.max(4, w.seats.length) }, () => {
       const g = new THREE.Group();
       g.visible = false;
       this.group.add(g);
@@ -316,7 +317,7 @@ export class RiftScene {
   update(w, game, meshMap, point) {
     const r = w.rift, p = r.sites[r.index], t = w.tickCount / TICK_RATE;
     this.active.position.set(p.x, .088, p.y);
-    const tint = colors[r.control] || 0xffa02f;
+    const tint = colors[w.paint(r.control)] || 0xffa02f;
     this.core.material.emissive.setHex(tint);
     this.shard.color.setHex(tint).multiplyScalar(2);
     for (const part of [this.boundary, this.halo, this.clock, this.orbit, this.baseGlow]) part.material.color.copy(this.shard.color);
@@ -361,18 +362,18 @@ export class RiftScene {
     let ni = 0;
     for (const n of r.novas) {
       if (ni >= this.novaPool.length) break;
-      const seen = n.side === 'player' || w.fog[w.idx(Math.floor(n.x), Math.floor(n.y))] >= 1;
+      const seen = w.allied('player', n.side) || w.fog[w.idx(Math.floor(n.x), Math.floor(n.y))] >= 1;
       if (!seen) continue;
       const slot = this.novaPool[ni++];
       const k = 1 - Math.max(0, n.t) / n.max;
-      const col = n.side === 'player' ? 0x55f0ff : 0xff462b;
+      const col = colors[w.paint(n.side)];
       slot.g.visible = true;
       slot.g.position.set(n.x, .13, n.y);
       slot.outer.material.color.setHex(col);
       slot.disk.material.color.setHex(col);
       slot.disk.material.opacity = .14 + .28 * k;
       slot.collapse.scale.setScalar(Math.max(.08, 1 - k * .92));
-      slot.collapse.material.color.setHex(n.side === 'player' ? 0xffe48f : 0xffaa70);
+      slot.collapse.material.color.setHex(w.allied('player', n.side) ? 0xffe48f : 0xffaa70);
       slot.lance.material.color.setHex(col);
       slot.lance.material.opacity = .18 + .72 * k * k;
       slot.lance.scale.set(1.3 - k * .7, 1, 1.3 - k * .7);
@@ -382,7 +383,7 @@ export class RiftScene {
     for (const [side, layer] of Object.entries(this.teams)) {
       const u = r.pilots[side].unit, visible = u && meshMap.get(u.id)?.group.visible;
       layer.shield.visible = !!(visible && u.field);
-      layer.anchor.visible = !!(visible && u.anchor && side === 'player');
+      layer.anchor.visible = !!(visible && u.anchor && (w.spectating || w.allied('player', side)));
       if (layer.shield.visible) {
         layer.shield.position.set(u.x, .1, u.y);
         layer.surface.time.value = t;

@@ -1,26 +1,51 @@
 // 小地图：地形预渲染 + 实体点 + 迷雾 + 视口框 + 雷达扫描 + 受击警报 ping，点击/拖动跳转视角
 
 import { T } from '../config.js';
-import { SIDE_COLORS } from './renderer.js';
+import { visibleToPlayer } from '../sim/visibility.js';
+import { SIDE_COLORS } from './models.js';
 
 const MCOLORS = {
   [T.GRASS]: '#31492c', [T.TREE]: '#1e3619', [T.ROCK]: '#474750',
   [T.WATER]: '#152c44', [T.ORE]: '#a8863a',
 };
+const FOG_COLORS = ['rgba(0,0,0,0.9)', 'rgba(0,0,0,0.45)', null];
+
+function paintLayer(canvas, world, tiles, colors) {
+  const context = canvas.getContext('2d');
+  const scale = canvas.width / world.w;
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  for (let row = 0; row < world.h; row++) {
+    const start = row * world.w;
+    let left = 0;
+    while (left < world.w) {
+      const tile = tiles[start + left];
+      let right = left + 1;
+      while (right < world.w && tiles[start + right] === tile) right++;
+      if (colors[tile]) {
+        context.fillStyle = colors[tile];
+        context.fillRect(left * scale, row * scale, (right - left) * scale, scale);
+      }
+      left = right;
+    }
+  }
+}
 
 export class Minimap {
   constructor(canvas, world, camera, game = null) {
     this.cv = canvas;
     this.ctx = canvas.getContext('2d');
-    this.world = world;
     this.cam = camera;
     this.game = game;
-    this.scale = canvas.width / world.w; // 像素/瓦片
-    this.frame = 0;
-    this.prerender();
+    this.terrain = document.createElement('canvas');
+    this.fogLayer = document.createElement('canvas');
+    for (const layer of [this.terrain, this.fogLayer]) {
+      layer.width = canvas.width;
+      layer.height = canvas.height;
+    }
+    this.setWorld(world);
     const toWorld = (e) => {
       const r = canvas.getBoundingClientRect();
-      return { x: (e.clientX - r.left) / r.width * world.w, y: (e.clientY - r.top) / r.height * world.h };
+      return { x: (e.clientX - r.left) / r.width * this.world.w, y: (e.clientY - r.top) / r.height * this.world.h };
     };
     const jump = (e) => {
       const p = toWorld(e);
@@ -58,33 +83,28 @@ export class Minimap {
   // 开局重开换绑新世界（地形预渲染重建）
   setWorld(world) {
     this.world = world;
+    this.scale = this.cv.width / world.w;
     this.frame = 0;
     this.dragging = false;
-    this.prerender();
-  }
-
-  prerender() {
-    const t = document.createElement('canvas');
-    t.width = t.height = this.cv.width;
-    const c = t.getContext('2d');
-    const s = this.scale, w = this.world;
-    for (let ty = 0; ty < w.h; ty++)
-      for (let tx = 0; tx < w.w; tx++) {
-        c.fillStyle = MCOLORS[w.tiles[w.idx(tx, ty)]];
-        c.fillRect(tx * s, ty * s, s + 0.5, s + 0.5);
-      }
-    this.terrain = t;
+    this.terrainVersion = this.fogVersion = -1;
   }
 
   update(renderer) {
     this.frame++;
-    if (this.frame % 150 === 0) this.prerender(); // 每 5s 重绘地形：矿区枯竭后不再残留金色矿点
     if (this.frame !== 1 && this.frame % (this.world.rift ? 3 : 10) !== 0) return;
     const { ctx, world: w, scale: s } = this;
+    if (this.terrainVersion !== w.terrainVersion) {
+      paintLayer(this.terrain, w, w.tiles, MCOLORS);
+      this.terrainVersion = w.terrainVersion;
+    }
+    if (this.fogVersion !== w.fogVersion) {
+      paintLayer(this.fogLayer, w, w.fog, FOG_COLORS);
+      this.fogVersion = w.fogVersion;
+    }
     ctx.drawImage(this.terrain, 0, 0);
 
     // 雷达扫描线（建有雷达站后启用）
-    if (w.buildingsOf('player').some(b => b.type === 'radar')) {
+    if (!w.observing && w.buildingsOf('player').some(b => b.type === 'radar')) {
       const a = (performance.now() / 1200) % (Math.PI * 2);
       const cx = this.cv.width / 2, cy = this.cv.height / 2;
       const grad = ctx.createLinearGradient(cx, cy, cx + Math.cos(a) * cx, cy + Math.sin(a) * cy);
@@ -100,9 +120,8 @@ export class Minimap {
 
     // 实体点（建筑带外框，单位实心）
     for (const e of w.entities.values()) {
-      const fogged = e.side !== 'player' && w.fog[w.idx(Math.floor(e.x), Math.floor(e.y))] < (e.kind === 'unit' ? 2 : 1);
-      if (fogged) continue;
-      ctx.fillStyle = SIDE_COLORS[e.side];
+      if (!visibleToPlayer(w, e)) continue;
+      ctx.fillStyle = SIDE_COLORS[w.paint(e.side)];
       if (e.kind === 'building') {
         ctx.fillRect(e.x * s - 2.2, e.y * s - 2.2, 4.4, 4.4);
         ctx.strokeStyle = 'rgba(255,255,255,0.55)';
@@ -119,13 +138,7 @@ export class Minimap {
     }
 
     // 迷雾
-    for (let ty = 0; ty < w.h; ty++)
-      for (let tx = 0; tx < w.w; tx++) {
-        const f = w.fog[w.idx(tx, ty)];
-        if (f === 2) continue;
-        ctx.fillStyle = f === 1 ? 'rgba(0,0,0,0.45)' : 'rgba(0,0,0,0.9)';
-        ctx.fillRect(tx * s, ty * s, s + 0.5, s + 0.5);
-      }
+    ctx.drawImage(this.fogLayer, 0, 0);
 
     if (w.rift) {
       const r = w.rift;
@@ -149,16 +162,16 @@ export class Minimap {
         ctx.restore();
       }
       for (const n of r.novas) {
-        if (n.side !== 'player' && w.fog[w.idx(Math.floor(n.x), Math.floor(n.y))] < 1) continue;
+        if (!w.allied('player', n.side) && w.fog[w.idx(Math.floor(n.x), Math.floor(n.y))] < 1) continue;
         ctx.beginPath(); ctx.arc(n.x * s, n.y * s, 7, 0, Math.PI * 2);
-        ctx.strokeStyle = n.side === 'player' ? '#7df9ff' : '#ff5238';
+        ctx.strokeStyle = SIDE_COLORS[w.paint(n.side)];
         ctx.lineWidth = 2; ctx.stroke();
       }
       for (const [side, { unit }] of Object.entries(r.pilots)) {
-        if (!unit || (side !== 'player' && w.fog[w.idx(Math.floor(unit.x), Math.floor(unit.y))] < 2)) continue;
+        if (!visibleToPlayer(w, unit)) continue;
         ctx.save(); ctx.translate(unit.x * s, unit.y * s); ctx.rotate(unit.dir);
         ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(-4, 4); ctx.lineTo(-2, 0); ctx.lineTo(-4, -4); ctx.closePath();
-        ctx.lineWidth = 1.3; ctx.strokeStyle = '#fff'; ctx.fillStyle = SIDE_COLORS[side]; ctx.fill(); ctx.stroke();
+        ctx.lineWidth = 1.3; ctx.strokeStyle = '#fff'; ctx.fillStyle = SIDE_COLORS[w.paint(side)]; ctx.fill(); ctx.stroke();
         ctx.restore();
       }
       ctx.restore();
@@ -166,7 +179,7 @@ export class Minimap {
 
     // 受击警报 ping（红色扩散圈）
     for (const a of w.alerts) {
-      if (a.side !== 'player') continue;
+      if (!w.spectating && !w.allied('player', a.side)) continue;
       const k = 1 - a.ttl / a.max;
       ctx.strokeStyle = `rgba(255,90,80,${(1 - k) * 0.9})`;
       ctx.lineWidth = 1.5;

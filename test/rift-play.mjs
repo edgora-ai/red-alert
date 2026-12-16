@@ -1,7 +1,9 @@
-// node test/rift-play.mjs [种子数] [easy|normal|hard]
 import { createSkirmish } from '../src/sim/world.js';
 import { Commander } from '../src/sim/ai.js';
+import { pilotNeedsRally } from '../src/sim/rift.js';
 import { DIFFS, GAME_MODES, MAP_TYPES, RIFT, TICK_RATE } from '../src/config.js';
+
+const usesEconomy = strategy => strategy === 'economy' || strategy === 'regroup';
 
 function reinforce(w) {
   const side = 'player';
@@ -24,14 +26,14 @@ function reinforce(w) {
 function play(seed, map, diff, strategy) {
   const w = createSkirmish(seed, map, GAME_MODES.rift), r = w.rift;
   const ai = new Commander(w, 'enemy', diff);
-  const economy = strategy === 'economy';
+  const economy = usesEconomy(strategy);
   const issue = cmd => w.issueCommand('player', cmd);
   const firstSpawn = w.nextId, arrivals = { player: new Set(), enemy: new Set() };
   let site = -1, pilot;
   for (let t = 0; t < TICK_RATE * 480 && !w.winner; t++) {
     if (strategy !== 'idle' && t >= TICK_RATE * 2 && t % (TICK_RATE / 2) === 0) {
       const u = r.pilots.player.unit, p = r.sites[r.index];
-      if (site !== r.index || (u && u !== pilot)) {
+      if (site !== r.index || (u && u !== pilot) || (strategy === 'regroup' && pilotNeedsRally(r, 'player'))) {
         issue({ type: 'contest' });
         site = r.index; pilot = u;
       }
@@ -54,8 +56,8 @@ function play(seed, map, diff, strategy) {
         const target = nearFoes.find(e => Math.hypot(e.x - p.x, e.y - p.y) < RIFT.radius);
         if (!u.anchor && r.orb && t >= u.blinkReady && Math.hypot(r.orb.x - u.x, r.orb.y - u.y) < RIFT.blink.range) {
           issue({ type: 'blink', x: r.orb.x, y: r.orb.y });
-        } else if (target && t >= u.blinkReady) issue({ type: 'blink', x: target.x, y: target.y });
-        if (u.anchor && (u.hp < u.anchor.hp * .5 || Math.hypot(u.x - p.x, u.y - p.y) > RIFT.radius)) issue({ type: 'blink' });
+        } else if (!u.anchor && target && t >= u.blinkReady) issue({ type: 'blink', x: target.x, y: target.y });
+        else if (u.anchor && (u.hp < u.anchor.hp * .5 || Math.hypot(u.x - p.x, u.y - p.y) > RIFT.radius)) issue({ type: 'blink' });
       }
     }
     w.tick(); ai.tick(); w.events.length = 0;
@@ -64,21 +66,28 @@ function play(seed, map, diff, strategy) {
     spent: w.stats.player.spent, arrived: arrivals.player.size, enemyArrived: arrivals.enemy.size };
 }
 
-const count = Number(process.argv[2] || 1), diff = process.argv[3] || 'normal';
-if (!Number.isSafeInteger(count) || count < 1 || !Object.hasOwn(DIFFS, diff)) throw Error('用法：node test/rift-play.mjs [正整数] [easy|normal|hard]');
-for (const strategy of ['idle', 'rally', 'skills', 'economy']) {
+const count = Number(process.argv[2] ?? 1), diff = process.argv[3] ?? 'normal';
+const strategies = ['idle', 'rally', 'skills', 'economy', 'regroup'];
+const selectedStrategy = process.argv[4], selectedMap = process.argv[5];
+if (!Number.isSafeInteger(count) || count < 1 || !Object.hasOwn(DIFFS, diff)
+  || (selectedStrategy !== undefined && !strategies.includes(selectedStrategy))
+  || (selectedMap !== undefined && !Object.hasOwn(MAP_TYPES, selectedMap))) {
+  throw Error('用法：node test/rift-play.mjs [正整数] [easy|normal|hard] [idle|rally|skills|economy|regroup] [standard|river|maze|plains]');
+}
+const maps = selectedMap ? [selectedMap] : Object.keys(MAP_TYPES);
+for (const strategy of selectedStrategy ? [selectedStrategy] : strategies) {
   const games = [];
-  for (const map of Object.keys(MAP_TYPES)) {
+  for (const map of maps) {
     for (let i = 0; i < count; i++) games.push(play(2333 + i, map, diff, strategy));
   }
   const durations = games.map(g => g.seconds);
   const unfinished = games.filter(g => !g.winner);
   const wins = games.filter(g => g.winner === 'player');
-  const perMap = Object.keys(MAP_TYPES).map(k => `${MAP_TYPES[k].name} ${wins.filter(g => g.map === k).length}`).join('，');
-  const arrivals = strategy === 'economy'
+  const perMap = maps.map(map => `${MAP_TYPES[map].name} ${wins.filter(game => game.map === map).length}`).join('，');
+  const arrivals = usesEconomy(strategy)
     ? `，进圈增援最少：我方 ${Math.min(...games.map(g => g.arrived))}，敌方 ${Math.min(...games.map(g => g.enemyArrived))}` : '';
   console.log(diff, strategy, `玩家获胜 ${wins.length}/${games.length}（${perMap}），未结束 ${unfinished.length}，时长 ${Math.min(...durations)}–${Math.max(...durations)}s${arrivals}`);
-  const failed = games.filter(g => !g.winner || (strategy === 'economy'
+  const failed = games.filter(g => !g.winner || (usesEconomy(strategy)
     && (!g.spent || !g.arrived || (diff === 'hard' && !g.enemyArrived))));
   if (failed.length) {
     console.error('超时或增援未进圈：', failed);
