@@ -416,8 +416,10 @@ test('八种席位涂装均进入模型和地图色表，不改变阵营生产�
     const model = buildUnitModel('cheetah', key);
     let sample;
     model.traverse(mesh => {
+      if (!mesh.isMesh || sample) return;
       const color = mesh.geometry?.getAttribute('color');
-      if (color && !sample) sample = color.array;
+      if (color) sample = color.array;
+      else if (mesh.material?.color) sample = mesh.material.color.toArray();
     });
     assert.ok(sample?.every(Number.isFinite));
     colors.add(sample.join(','));

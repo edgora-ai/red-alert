@@ -417,6 +417,91 @@ const shots = [
     renderer.render();
     game.paused = true; ui.update();
   })()`, wait: 2 },
+  // PR #10 常规主力装备、无人机与全套基地建筑/防御炮塔 CAD 近景验收
+  { name: 'eq-armor-lineup', url: '?ff&map=plains&tod=day&weather=clear&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    // 清除原有单位，在战火草原开阔平地 (30,66) 排布盟军（蓝钢）与红军（锈红）全套升级主力装备近景阅兵阵
+    for (const e of [...world.entities.values()]) if (e.kind === 'unit') world.killEntity(e);
+    const cx = 33.5, cy = 61.5;
+    const alliedRow = [
+      ['cheetah', -5.4, 1.3], ['hunter', -3.2, 1.3], ['mirage', -1.0, 1.3],
+      ['aurora', 1.2, 1.3], ['harvester', 3.5, 1.3], ['mcv', 5.9, 1.3],
+    ];
+    for (const [t, dx, dz] of alliedRow) {
+      const u = world.addUnit('player', t, cx + dx, cy + dz);
+      u.dir = 0.55;
+      if (t === 'mirage') u.cloak = 90; // 现形展示隐身坦克本体
+      if (t === 'harvester') u.load = 300; // 满载金矿晶体
+    }
+    const redRow = [
+      ['tyrant', -5.2, -1.6], ['cheetah', -2.9, -1.6], ['hunter', -0.7, -1.6],
+      ['harvester', 1.7, -1.6], ['mcv', 4.3, -1.6],
+    ];
+    for (const [t, dx, dz] of redRow) {
+      const u = world.addUnit('enemy', t, cx + dx, cy + dz);
+      u.dir = 0.55;
+      if (t === 'harvester') u.load = 300;
+    }
+    // 空中盘旋升级版幽灵四涵道无人机与死神隐身察打无人机（错开地面载具位置，轮廓完整）
+    const g1 = world.addUnit('player', 'ghost', cx - 3.6, cy - 3.3); g1.dir = 0.55;
+    const r1 = world.addUnit('player', 'reaper', cx + 0.4, cy - 3.5); r1.dir = 0.55;
+    const r2 = world.addUnit('enemy', 'reaper', cx + 3.6, cy - 3.5); r2.dir = 0.55;
+    world.fog.fill(2); world.fogVersion++;
+    camera.x = cx + 1.0; camera.y = cy - 0.6; camera.dist = 13.0; camera.yaw = 0.24;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.25; renderer.animTime = 2.6;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    // 再推进一帧让 oreFill 满载金晶完全平滑展开
+    renderer.animDt = 0.5;
+    renderer.syncEntities();
+    renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
+  { name: 'eq-base-complex', url: '?ff&map=plains&tod=day&weather=clear&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    // 在开阔草坪 (28,64) 构建完整升级版 CAD 军事基地建筑群与全套防御炮塔阵地
+    const bx = 28, by = 64;
+    const layout = [
+      ['player', 'yard', bx - 4, by - 4],
+      ['player', 'factory', bx, by - 4],
+      ['player', 'npower', bx + 4, by - 4],
+      ['player', 'refinery', bx - 4, by],
+      ['player', 'radar', bx, by],
+      ['player', 'power', bx + 3, by],
+      ['player', 'barracks', bx + 6, by],
+      ['player', 'repair', bx - 4, by + 3],
+      ['player', 'outpost', bx - 1, by + 3],
+      ['player', 'tesla', bx + 2, by + 3],
+      ['player', 'laser', bx + 4, by + 3],
+      ['player', 'sam', bx + 6, by + 3],
+      ['player', 'railgun', bx + 8, by + 3],
+    ];
+    for (const [side, type, tx, ty] of layout) {
+      const b = world.addBuilding(side, type, tx, ty);
+      if (b && type === 'factory') b.queue.push('cheetah');
+      if (b && type === 'railgun') b.dir = 0.4;
+    }
+    const harv = world.addUnit('player', 'harvester', bx - 2.4, by + 2.1); harv.dir = -0.7; harv.load = 300;
+    const tank = world.addUnit('player', 'cheetah', bx + 0.5, by + 2.0); tank.dir = 0.45;
+    world.fog.fill(2); world.fogVersion++;
+    camera.x = bx + 2.8; camera.y = by + 0.4; camera.dist = 15.8; camera.yaw = 0.34;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.22; renderer.animTime = 2.8;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    // 跳过建造脚手架过渡动画，直接展示已落成的完整精雕基地与满载采矿车
+    for (const rec of renderer.meshMap.values()) {
+      if (rec.buildFx) { renderer.disposeBuildFx(rec); rec.buildProg = undefined; }
+    }
+    renderer.animDt = 0.45;
+    renderer.syncEntities();
+    renderer.particles.update(0.16);
+    renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });
