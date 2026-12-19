@@ -681,6 +681,26 @@ const shots = [
     renderer.render();
     game.paused = true; ui.update();
   })()`, wait: 2 },
+  // PR #14 大厅布局重构 + 三幕战役简报卡 + 机库 3D 检视与参数卡片 + 商业战后结算评级页
+  { name: 'lobby-campaign-dossier', url: '?seed=2333', prepare: `(() => {
+    document.querySelector('.mode-btn[data-mode="campaign"]').click();
+    document.querySelector('.mission-btn[data-mission="obsidian_core"]').click();
+  })()`, wait: 8 },
+  { name: 'lobby-prism-hangar', url: '?seed=2333', prepare: `(() => {
+    document.querySelector('.sc-btn[data-showcase="prism"]').click();
+  })()`, wait: 8 },
+  { name: 'debrief-victory-rank', url: '?ff&mission=bridge_hold&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, ui, renderer } = window.__dbg;
+    world.tickCount = 30 * 312;
+    world.stats.player = { kills: 31, lost: 5, killsValue: 21400, mined: 26800, built: 14, superFired: 1, spent: 22900 };
+    world.stats.enemy = { kills: 5, lost: 31, killsValue: 3400, mined: 18200, built: 11, superFired: 0, spent: 17400 };
+    world.winner = 'player';
+    world.winReason = '成功守住河谷双桥并摧毁红军北岸指挥部';
+    ui.overlayShown = false;
+    ui.update();
+    renderer.render();
+    game.paused = true;
+  })()`, wait: 3 },
 ];
 
 mkdirSync(outDir, { recursive: true });

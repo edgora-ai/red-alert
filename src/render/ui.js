@@ -4,7 +4,8 @@ import { UNITS, BUILDINGS, UPGRADES, WEAPONS, buildTicks, DIFFS, RIFT, RIFT_MODU
 import { SIDE_COLORS } from './renderer.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
-import { Scoreboard, scoreTeams, resultTable } from './scoreboard.js';
+import { Scoreboard, scoreTeams, resultTable, computeMatchRank, debriefCrestSvg } from './scoreboard.js';
+import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../sim/campaign.js';
 import { getQualityPreset, loadUserSettings, resolveQualityTier, saveUserSettings } from '../platform.js';
 
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
@@ -96,7 +97,11 @@ export class UI {
       modulePicker: document.getElementById('modulePicker'),
       moduleBadges: document.getElementById('moduleBadges'),
       overlay: document.getElementById('overlay'),
+      overlayCrest: document.getElementById('overlayCrest'),
+      overlaySub: document.getElementById('overlaySub'),
       overlayText: document.getElementById('overlayText'),
+      overlayRank: document.getElementById('overlayRank'),
+      nextMissionBtn: document.getElementById('nextMissionBtn'),
       statsGrid: document.getElementById('statsGrid'),
       tooltip: document.getElementById('tooltip'),
       alertBanner: document.getElementById('alertBanner'),
@@ -655,15 +660,42 @@ export class UI {
       this.el.cmdDock.hidden = true;
     }
 
-    // 胜负结算（附战报统计）
+    // 胜负结算（商业级勋章评级 + 双边对比条 + 战报明细 + 战役下一幕推进）
     if (w.winner && !this.overlayShown) {
       this.overlayShown = true;
       this.el.overlay.classList.remove('hidden');
       const won = w.winner === 'player';
+      const state = w.winner === 'draw' ? 'draw' : (!w.humanSide || won ? 'win' : 'lose');
       const outcome = !w.humanSide ? '获胜' : won ? '胜利' : '战败';
-      this.el.overlayText.textContent = w.winner === 'draw' ? '平局'
-        : w.humanSide && !won ? `战败 · ${w.sides[w.winner].team} 队获胜` : `${w.sides[w.winner].team} 队${outcome}`;
-      this.el.overlayText.className = w.winner === 'draw' ? '' : !w.humanSide || won ? 'win' : 'lose';
+      this.el.overlay.dataset.outcome = state;
+      if (this.el.overlayCrest) {
+        this.el.overlayCrest.innerHTML = debriefCrestSvg(state);
+        this.el.overlayCrest.className = `crest-${state}`;
+      }
+      if (this.el.overlaySub) {
+        this.el.overlaySub.textContent = w.campaignState
+          ? `${w.campaignState.act}《${w.campaignState.name}》 · ${w.winReason || '行动结束'}`
+          : `${w.mode?.name || '战区对抗'} · ${w.winReason || '作战结算'}`;
+      }
+      this.el.overlayText.textContent = w.winner === 'draw' ? '战局平手'
+        : w.campaignState && won ? `${w.campaignState.act} 凯旋`
+        : w.humanSide && !won ? `战败 · ${w.sides[w.winner].team} 队获胜`
+        : `${w.sides[w.winner].team} 队${outcome}`;
+      this.el.overlayText.className = state === 'draw' ? '' : state;
+      if (this.el.overlayRank) {
+        const rank = computeMatchRank(w);
+        this.el.overlayRank.className = `rank-${rank.tone}`;
+        this.el.overlayRank.innerHTML = `<b>${rank.grade}</b><small>${rank.label}</small>`;
+      }
+      if (this.el.nextMissionBtn) {
+        const curIdx = w.campaignState ? CAMPAIGN_ORDER.indexOf(w.campaignState.missionId) : -1;
+        const nextId = won && curIdx >= 0 ? CAMPAIGN_ORDER[curIdx + 1] : null;
+        this.el.nextMissionBtn.hidden = !nextId;
+        if (nextId) {
+          const nm = CAMPAIGN_MISSIONS[nextId];
+          this.el.nextMissionBtn.textContent = `进入下一幕 · ${nm.act}《${nm.name}》 →`;
+        }
+      }
       this.el.statsGrid.innerHTML = resultTable(w);
     }
   }

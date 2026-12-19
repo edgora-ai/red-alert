@@ -270,11 +270,11 @@
   box-shadow: 0 0 14px rgba(255, 190, 77, 0.45), inset 0 0 10px rgba(255, 190, 77, 0.18);
 }
 .bbtn img {
-  width: 66px;
-  height: 46px;
+  width: 72px;
+  height: 50px;
   object-fit: contain;
   margin: 0 auto 2px;
-  filter: drop-shadow(0 4px 5px rgba(0, 0, 0, 0.65));
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.72));
 }
 .bbtn.is-tech {
   background:
@@ -785,20 +785,162 @@
 #deck [data-action=nova].on { border-color: #7df9ff; background: linear-gradient(120deg, #186c82, #425624); }
 #deck small { margin-top: 3px; }
 
-/* 结算页军工勋章质感 */
-#overlayText { font-family: var(--font-display); }
-#statsGrid {
-  background: linear-gradient(160deg, rgba(16, 32, 48, 0.92), rgba(8, 17, 27, 0.96));
-  border: 1px solid #3f607d;
-  clip-path: var(--chamfer-md);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
+/* PR #14 商业级战后勋章评级与对比战报结算页 */
+#overlay {
+  overflow: auto;
+  justify-content: safe center;
+  padding: 20px;
+  backdrop-filter: blur(10px);
+  background: radial-gradient(960px 540px at 50% 34%, rgba(18, 36, 56, 0.90), rgba(5, 9, 15, 0.96));
 }
-#restartBtn, #backBtn {
+#overlay[data-outcome=lose] {
+  background: radial-gradient(960px 540px at 50% 34%, rgba(56, 16, 18, 0.88), rgba(6, 8, 12, 0.96));
+}
+.debrief-card {
+  width: min(860px, 95vw);
+  padding: 24px 28px 22px;
+  background: linear-gradient(160deg, rgba(13, 27, 42, 0.95), rgba(7, 15, 24, 0.98));
+  border: 1px solid rgba(98, 184, 232, 0.44);
+  border-top: 3px solid #6df2ff;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  clip-path: polygon(18px 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%, 0 18px);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+#overlay[data-outcome=lose] .debrief-card { border-color: rgba(255, 96, 80, 0.48); border-top-color: #ff6259; }
+.debrief-head {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(110, 174, 214, 0.22);
+}
+#overlayCrest {
+  width: 64px; height: 64px; flex: none;
+  display: grid; place-items: center;
+  border-radius: 6px;
+  background: radial-gradient(circle, rgba(89, 233, 255, 0.16), rgba(8, 18, 30, 0.9));
+  border: 1px solid rgba(108, 224, 255, 0.42);
+  color: #7df9ff;
+}
+#overlayCrest.crest-win { color: #ffd864; border-color: rgba(255, 212, 74, 0.55); background: radial-gradient(circle, rgba(255, 210, 74, 0.22), rgba(14, 20, 28, 0.92)); }
+#overlayCrest.crest-lose { color: #ff6e5e; border-color: rgba(255, 96, 80, 0.52); background: radial-gradient(circle, rgba(255, 76, 62, 0.20), rgba(22, 10, 12, 0.92)); }
+#overlayCrest svg { width: 46px; height: 46px; }
+.debrief-titles { flex: 1; min-width: 0; }
+#overlaySub {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #8cc4e4;
+  margin-bottom: 3px;
+}
+#overlayText {
+  font-family: var(--font-display);
+  font-size: clamp(26px, 3.6vw, 42px);
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-indent: 0;
+  line-height: 1.1;
+}
+#overlayRank {
+  flex: none;
+  min-width: 78px;
+  padding: 7px 14px;
+  text-align: center;
+  background: rgba(9, 20, 32, 0.92);
+  border: 1px solid rgba(114, 194, 240, 0.42);
+  clip-path: var(--chamfer-sm);
+}
+#overlayRank b { display: block; font-family: var(--font-display); font-size: 32px; line-height: 1; font-weight: 900; color: #7df9ff; }
+#overlayRank small { display: block; font-size: 10.5px; letter-spacing: 0.08em; color: #a7cce4; margin-top: 2px; }
+#overlayRank.rank-gold { border-color: rgba(255, 212, 74, 0.72); box-shadow: 0 0 22px rgba(255, 206, 68, 0.24); }
+#overlayRank.rank-gold b { color: #ffe066; text-shadow: 0 0 18px rgba(255, 214, 74, 0.55); }
+#overlayRank.rank-danger { border-color: rgba(255, 102, 84, 0.56); }
+#overlayRank.rank-danger b { color: #ff7e6b; }
+
+#statsGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  clip-path: none;
+  box-shadow: none;
+}
+.debrief-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+.dk-card {
+  padding: 11px 14px;
+  background: linear-gradient(150deg, rgba(16, 34, 52, 0.84), rgba(9, 20, 32, 0.92));
+  border: 1px solid rgba(94, 162, 206, 0.28);
+  border-top: 2px solid rgba(102, 218, 255, 0.52);
+  clip-path: var(--chamfer-sm);
+}
+.dk-card span { display: block; font-size: 10.5px; letter-spacing: 0.08em; color: #8cb2cc; }
+.dk-card strong { display: block; font-family: var(--font-display); font-size: 21px; font-weight: 800; color: #f0f8ff; margin: 3px 0 2px; font-variant-numeric: tabular-nums; }
+.dk-card small { display: block; font-size: 10.5px; color: #7ca2bd; }
+
+.debrief-bars {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 22px;
+  padding: 12px 16px;
+  background: rgba(7, 16, 26, 0.72);
+  border: 1px solid rgba(84, 146, 188, 0.24);
+  border-radius: 4px;
+}
+.db-bar-row { display: grid; grid-template-columns: 76px 1fr 76px; align-items: center; gap: 10px; }
+.db-val { font-family: var(--font-display); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.db-val.a { text-align: right; color: #8cecff; }
+.db-val.b { text-align: left; color: #ff9c8a; }
+.db-bar-mid small { display: block; text-align: center; font-size: 10px; letter-spacing: 0.08em; color: #96b8d0; margin-bottom: 4px; }
+.db-track { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: rgba(16, 30, 46, 0.9); gap: 2px; }
+.db-track i, .db-track em { display: block; height: 100%; font-style: normal; }
+
+#statsGrid table {
+  width: 100%;
+  border-collapse: collapse;
+  background: rgba(8, 18, 28, 0.78);
+  border: 1px solid rgba(84, 146, 188, 0.26);
+  font-size: 12px;
+}
+#statsGrid caption {
+  text-align: left; padding: 6px 10px; font-size: 11px; color: #8cb2cc;
+  background: rgba(14, 30, 46, 0.72); border-bottom: 1px solid rgba(84, 146, 188, 0.22);
+}
+#statsGrid th, #statsGrid td { padding: 7px 10px; text-align: right; border-bottom: 1px solid rgba(70, 120, 158, 0.16); }
+#statsGrid thead th { font-size: 10.5px; color: #8ab0ca; font-weight: 600; letter-spacing: 0.05em; }
+#statsGrid tbody th { text-align: left; font-weight: 700; }
+
+.debrief-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  padding-top: 6px;
+}
+#nextMissionBtn, #restartBtn, #backBtn {
   font-family: var(--font-display);
   font-weight: 700;
   clip-path: var(--chamfer-sm);
+  cursor: pointer;
 }
-#backBtn { padding: 10px 24px; margin-left: 12px; color: white; font-size: 15px; border: 1px solid #597b96; background: linear-gradient(180deg, #1d364b, #112233); cursor: pointer; }
+#nextMissionBtn {
+  padding: 11px 26px; font-size: 14px; letter-spacing: 0.08em; border: none;
+  color: #16181d;
+  background: linear-gradient(110deg, #ffd866, #ff9632);
+  box-shadow: 0 0 22px rgba(255, 198, 66, 0.35);
+}
+#nextMissionBtn:hover { filter: brightness(1.12); }
+#nextMissionBtn[hidden] { display: none; }
+#backBtn { padding: 10px 24px; margin-left: 0; color: white; font-size: 14px; border: 1px solid #597b96; background: linear-gradient(180deg, #1d364b, #112233); }
 #backBtn:hover { border-color: var(--accent-cyan); }
 
 #helpPanel { z-index: 55; }
@@ -807,7 +949,6 @@
 #riftHelp { margin: 14px 0; color: #cfdeea; }
 #riftHelp b { color: #ffad63; }
 .touch-tip { display: none; font-size: 13px; line-height: 1.6; margin-bottom: 12px; }
-#overlay { overflow: auto; justify-content: safe center; padding: 12px; }
 
 /* ============ 响应式适配 ============ */
 @media (hover: none) { .touch-tip { display: block; } #riftHUD kbd, #cmdDock kbd, .tab kbd { display: none; } }
@@ -816,6 +957,11 @@
   #quickBuild { bottom: calc(max(16px, 3.5%) + 76px); }
 }
 @media (max-width: 900px), (max-height: 520px) {
+  .debrief-card { padding: 14px 16px; gap: 10px; }
+  .debrief-kpis { grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .debrief-bars { grid-template-columns: 1fr; gap: 6px; padding: 8px 10px; }
+  #overlayCrest { width: 46px; height: 46px; }
+  #overlayCrest svg { width: 32px; height: 32px; }
   #quickBuild { bottom: 66px; left: 6px; padding: 5px 10px; }
   #powerBar, .brand, #killsBadge, .clock { display: none; }
   #topbar { gap: 7px; height: 38px; }

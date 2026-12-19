@@ -191,16 +191,46 @@
   text-overflow: ellipsis;
 }
 
-/* 开始部署页：三幕战役选择器 */
-#campaignPicker { margin-top: 6px; }
+/* 开始部署页：三幕战役简报卡 */
+#campaignPicker { margin-top: 4px; }
 #campaignPicker[hidden] { display: none; }
+#campaignPicker .diff-label { margin-top: 10px; margin-bottom: 7px; }
+.diff-row.campaigns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
 .diff-row.campaigns .mission-btn {
-  flex: 1;
-  font-size: 11.5px;
-  padding: 6px 6px;
+  height: auto;
+  min-height: 62px;
+  padding: 7px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  text-align: left;
+  border-top: 2px solid rgba(255, 206, 78, 0.35);
 }
-.mode-btn.mode-campaign.active {
+.diff-row.campaigns .mission-btn span {
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #ffd864;
+}
+.diff-row.campaigns .mission-btn b {
+  font-size: 13px;
+  font-weight: 750;
+  color: #f0f8ff;
+  letter-spacing: 0.04em;
+}
+.diff-row.campaigns .mission-btn small {
+  font-size: 10px;
+  color: rgba(182, 212, 236, 0.78);
+  letter-spacing: 0.02em;
+}
+.diff-row.campaigns .mission-btn.active {
   border-color: #ffd452;
-  color: #ffe27a;
-  box-shadow: 0 0 14px rgba(255, 206, 68, 0.25);
+  border-top-color: #ffe88a;
+  background: linear-gradient(145deg, rgba(114, 78, 16, 0.85), rgba(34, 24, 12, 0.88));
+  box-shadow: inset 0 0 16px rgba(255, 210, 74, 0.22), 0 0 12px rgba(255, 204, 64, 0.20);
 }
+.diff-row.campaigns .mission-btn.active::after { background: #ffd452; }
+.diff-row.campaigns .mission-btn.active small { color: #ffe8a8; }
