@@ -266,10 +266,11 @@ export const RIFT_MODULES = {
 // 玩法模式（开局参数包：aiWaveMul=AI 波次节奏倍率 trickleMul=AI 补贴倍率；
 // 初始资金由「初始资源」选单统一控制）
 export const GAME_MODES = {
-  rift:    { name: '星核争夺', desc: '同队地面作战单位独占光圈得分，先到 75 分获胜。多队同在圈内时停止计分。', rift: true },
-  apex:    { name: '机甲决战', desc: '开局轨道空投旗舰机甲编队并解锁阵营超武（蓝军离子炮 / 红军核弹），10 秒开启终极决战！', apex: true, aiWaveMul: 0.65, trickleMul: 1.8, neutralMul: 2 },
-  classic: { name: '经典歼灭', desc: '标准节奏', aiWaveMul: 1, trickleMul: 1, neutralMul: 1 },
-  blitz:   { name: '闪电战', desc: '双倍节奏 · 快攻快守', aiWaveMul: 0.5, trickleMul: 2, neutralMul: 1 },
-  standoff:{ name: '重装对决', desc: '开局泰坦 vs 天启', aiWaveMul: 1.2, trickleMul: 1, neutralMul: 1, eliteStart: true },
-  neutral: { name: '中立争夺', desc: '补给站收入 ×3 · 占领奖金', aiWaveMul: 1, trickleMul: 1, neutralMul: 3, captureBonus: 800 },
+  rift:     { name: '星核争夺', desc: '同队地面作战单位独占光圈得分，先到 75 分获胜。多队同在圈内时停止计分。', rift: true },
+  apex:     { name: '机甲决战', desc: '开局轨道空投旗舰机甲编队并解锁阵营超武（蓝军离子炮 / 红军核弹），10 秒开启终极决战！', apex: true, aiWaveMul: 0.65, trickleMul: 1.8, neutralMul: 2 },
+  campaign: { name: '剧情战役', desc: '三幕剧本任务：EVA 实时战术播报、轨道援军空降与战场天象骤变！', campaign: true, aiWaveMul: 0.9, trickleMul: 1.1, neutralMul: 1 },
+  classic:  { name: '经典歼灭', desc: '标准节奏', aiWaveMul: 1, trickleMul: 1, neutralMul: 1 },
+  blitz:    { name: '闪电战', desc: '双倍节奏 · 快攻快守', aiWaveMul: 0.5, trickleMul: 2, neutralMul: 1 },
+  standoff: { name: '重装对决', desc: '开局泰坦 vs 天启', aiWaveMul: 1.2, trickleMul: 1, neutralMul: 1, eliteStart: true },
+  neutral:  { name: '中立争夺', desc: '补给站收入 ×3 · 占领奖金', aiWaveMul: 1, trickleMul: 1, neutralMul: 3, captureBonus: 800 },
 };

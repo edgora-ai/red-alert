@@ -16,7 +16,11 @@ import {
   WEAPON_VFX, getWeaponVfx, projectileHeight, createProjectilePool, updateProjectileVisual,
   buildSignatureBeam, triggerWeaponMuzzle, triggerWeaponImpact, DebrisSystem,
   createMachRingPool, buildEmpDomeAndTendrils,
+  triggerMaterialHit, buildMaterialHitMesh, buildPromotePillar, getEliteHaloTexture,
 } from '../src/render/weaponVfx.js';
+import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../src/sim/campaign.js';
+import { createMatch } from '../src/sim/match.js';
+import { applyDamage } from '../src/sim/combat.js';
 import { WEAPONS } from '../src/config.js';
 import { BIOMES, getBiome, createTerrainField, createWorldFog, updateWorldFog } from '../src/render/terrain.js';
 import { loadManifest, getLoadedModel, applyTeamPaint } from '../src/render/assetLoader.js';
@@ -725,4 +729,75 @@ test('PR11 全 23 款武器专属弹道/光束/炮口焰/命中毁伤、3D 弹�
   assert.ok(empGroup.children.length >= 25, 'EMP 应生成 3D 线框穹顶与 6 条辐射地电弧触须');
   const machPool = createMachRingPool(scene, 4);
   assert.equal(machPool.pool.length, 4);
+});
+
+test('PR12 装备成长可视进化、分材质克制受击反馈、Boss 警报与三幕剧情战役全流程校验', () => {
+  // 1) 晋升 Lv2/Lv3 产出 promote 光柱特效与事件；敌方终极单位入场触发 bossAlert（去重）
+  const w = createSkirmish(2333, 'standard', GAME_MODES.classic);
+  w.tickCount = 25;
+  const tank = w.addUnit('player', 'cheetah', 20, 70);
+  w.addXp(tank, 700);
+  assert.equal(tank.level, 2, '700 XP 应晋升至 Lv3 精英王牌（level=2）');
+  assert.ok(w.fx.some(f => f.type === 'promote' && f.level === 2), '晋升应产出 promote 冲天光柱特效');
+  assert.ok(w.events.some(e => e.type === 'promote' && e.level === 2 && e.unitType === 'cheetah'));
+  const pillar = buildPromotePillar(20, 70, 2);
+  assert.equal(pillar.children.length, 4, '晋升光柱应含渐变光幕、双升腾光环与星徽');
+  assert.ok(pillar.children[0].userData.veilMat, '晋升光幕应使用垂直渐隐 ShaderMaterial');
+
+  w.addUnit('enemy', 'kirov', 70, 20);
+  w.addUnit('enemy', 'kirov', 72, 22);
+  assert.equal(w.events.filter(e => e.type === 'bossAlert' && e.unitType === 'kirov').length, 1, '同种 Boss 首现仅警报一次');
+
+  // 2) 分材质与分克制受击反馈（重甲跳弹 / 混凝土建筑粉尘 / 复合甲偏导 / 王牌破甲星爆）
+  const enemyTank = w.addUnit('enemy', 'tyrant', 24, 70);
+  const enemyBld = w.addBuilding('enemy', 'barracks', 28, 70);
+  w.upgrades.enemy.owned.add('composite');
+  const rifle = w.addUnit('player', 'rifle', 22, 70);
+  applyDamage(w, enemyTank, 12, 'bullet', rifle);
+  const ricochetFx = w.fx.find(f => f.type === 'hitMat' && f.armor === 'heavy' && f.mult <= 0.5);
+  assert.ok(ricochetFx, '步兵子弹打重坦应产出 mult <= 0.5 跳弹受击事件');
+  applyDamage(w, enemyBld, 50, 'shell', tank);
+  const bldFx = w.fx.find(f => f.type === 'hitMat' && f.armor === 'building');
+  assert.ok(bldFx, '炮弹命中建筑应产出 building 混凝土受击事件');
+
+  const spawned = [];
+  const fakeParts = { spawn: o => spawned.push(o), ring: (...a) => spawned.push({ ring: a }) };
+  const fakeRend = {
+    particles: fakeParts,
+    debris: { burst: (...a) => spawned.push({ debris: a }) },
+    stretchBetween(m, a, b) { m.position.copy(a).lerp(b, 0.5); m.scale.y = a.distanceTo(b); },
+  };
+  triggerMaterialHit(fakeRend, ricochetFx);
+  assert.ok(spawned.some(s => s.layer === 'spark' && s.bounce), '重甲跳弹应迸发反弹跳弹火星');
+  const ricMesh = buildMaterialHitMesh(fakeRend, { ...ricochetFx, comp: true });
+  assert.ok(ricMesh && ricMesh.children.length >= 5, '跳弹+复合甲应生成 3D 擦弹光针与钢蓝偏导盾弧');
+  spawned.length = 0;
+  triggerMaterialHit(fakeRend, bldFx);
+  assert.ok(spawned.some(s => s.layer === 'smoke' && s.col0 === 0xd0cbc0), '建筑受击应扬起灰白混凝土粉尘');
+  assert.ok(spawned.some(s => s.debris), '建筑受击应崩飞水泥碎块');
+  const bldMesh = buildMaterialHitMesh(fakeRend, { ...bldFx, vet: 0 });
+  assert.ok(bldMesh && bldMesh.children.length === 6, '建筑受击应生成 6 块崩飞水泥石块');
+  spawned.length = 0;
+  triggerMaterialHit(fakeRend, { x: 24, y: 70, armor: 'heavy', mult: 1.3, vet: 2, comp: true });
+  assert.ok(spawned.some(s => s.ring && s.ring[4] === 0xffe066), '克制破甲/Lv3 精英应释放白金破甲微环');
+  const critMesh = buildMaterialHitMesh(fakeRend, { x: 24, y: 70, armor: 'heavy', mult: 1.3, vet: 2, comp: false });
+  assert.ok(critMesh && critMesh.children.length === 5, '克制破甲/Lv3 暴击应生成四向白金星芒与高压微环');
+
+  // 3) 三幕剧情战役初始化与中期戏剧触发（援军空降 + 天象切换 + 目标推进）
+  assert.deepEqual(CAMPAIGN_ORDER, ['bridge_hold', 'obsidian_core', 'orbital_endgame']);
+  for (const id of CAMPAIGN_ORDER) {
+    const m = CAMPAIGN_MISSIONS[id];
+    const match = createMatch({ seed: m.seed, map: m.map, mode: GAME_MODES.campaign, mission: id, fund: m.fund });
+    assert.ok(match.campaign, `战役 ${id} 应挂载 CampaignDirector`);
+    assert.equal(match.world.campaignState.stage, 1);
+    assert.ok(match.world.events.some(e => e.type === 'eva'), `战役 ${id} 开局应触发 EVA 通讯简报`);
+    assert.ok(match.world.events.some(e => e.type === 'weatherShift'), `战役 ${id} 开局应设置剧情天象`);
+  }
+  const bridge = createMatch({ seed: 2333, map: 'river', mode: GAME_MODES.campaign, mission: 'bridge_hold', fund: 6500 });
+  bridge.world.events.length = 0;
+  bridge.world.stats.player.kills = 4;
+  bridge.campaign.tick();
+  assert.equal(bridge.world.campaignState.stage, 2, '击退先锋后应推进至阶段 2');
+  assert.ok(bridge.world.events.some(e => e.type === 'dramaBanner' && e.level === 'gold'), '援军抵达应触发金色高光横幅');
+  assert.ok(bridge.world.events.some(e => e.type === 'weatherShift' && e.lightning), '高潮事件应触发雷暴闪电天象切换');
 });

@@ -178,17 +178,21 @@ function fireOne(world, e, w, target, off = 0) {
   // 枪口焰：磁暴线圈/激光塔等建筑即时能量武器从塔顶出弧，不再喷塔脚枪口焰；
   // 飞行单位（基洛夫/无人机）携带高度，枪口焰跟着挂载点走而不是喷在地面；
   // 步兵枪短，焰口贴身（0.3）而非按载具的 0.55 悬在半格外
+  const ups = world.upgrades?.[e.side];
+  const vet = e.level || 0;
+  const techBoost = (ups?.owned?.has('lens') && (e.weapon === 'prismW' || e.weapon === 'beam' || e.weapon === 'mirageW')) ? 'lens'
+    : (ups?.owned?.has('overload') && e.weapon === 'teslaW') ? 'overload'
+    : ups?.owned?.has('ap') ? 'ap' : null;
   if (!(e.kind === 'building' && w.projSpeed <= 0)) {
     const mo = world.unitDef(e)?.inf ? 0.3 : 0.55;
     world.fx.push({
       type: 'muzzle',
-      weapon: e.weapon,
+      weapon: e.weapon, vet, techBoost,
       x: e.x + Math.cos(e.dir) * mo, y: e.y + Math.sin(e.dir) * mo,
-      dir: e.dir, big: w.dmg >= 60 || isAmbush, ttl: 4, max: 4,
+      dir: e.dir, big: w.dmg >= 60 || isAmbush || vet >= 2, ttl: 4, max: 4,
       alt: world.unitDef(e)?.fly ? 2.2 : 0,
     });
   }
-  const ups = world.upgrades?.[e.side];
   let dmg = w.dmg * (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1); // 老兵 + 全军火力 + 武器专属火力
   if (isAmbush) {
     dmg *= UNIT_SKILLS.mirage.ambushMul;
@@ -202,15 +206,15 @@ function fireOne(world, e, w, target, off = 0) {
     const energy = w.dtype === 'energy';
     world.fx.push({
       type: energy ? 'beam' : 'tracer',
-      weapon: e.weapon,
+      weapon: e.weapon, vet, techBoost,
       side: e.side,
       x1: e.x, y1: e.y, x2: target.x, y2: target.y,
       alt1: e.kind === 'building' ? 1.0 : e.type === 'falcon' ? 0.65 : undefined, // 磁暴线圈从塔顶/白隼从机腹出束
       alt2: target.kind === 'building' ? 0.9 : target.type === 'falcon' ? 0.65 : undefined,
       color: isAmbush ? '#ffffff' : (w.color ?? (energy ? PAINTS[world.paint(e.side)].color : '#ffe9a8')),
-      ttl: energy ? (isAmbush ? 12 : 9) : 4, max: energy ? (isAmbush ? 12 : 9) : 4,
+      ttl: energy ? (isAmbush || vet >= 2 ? 12 : 9) : 4, max: energy ? (isAmbush || vet >= 2 ? 12 : 9) : 4,
       jag: w.jag, // 磁暴锯齿电弧
-      twin: e.type === 'falcon' || isAmbush,
+      twin: e.type === 'falcon' || isAmbush || vet >= 2,
     });
     if (w.stun && target.kind === 'unit') target.stun = w.stun; // 磁暴麻痹
     applyDamage(world, target, dmg, w.dtype, e);
@@ -218,7 +222,7 @@ function fireOne(world, e, w, target, off = 0) {
   } else {
     world.projectiles.push({
       x: e.x, y: e.y + off, targetId: target.id, tx: target.x, ty: target.y,
-      speed: w.projSpeed, weapon: e.weapon, side: e.side, srcId: e.id,
+      speed: w.projSpeed, weapon: e.weapon, side: e.side, srcId: e.id, vet, techBoost,
       dmgMul: (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1),
       // 轮49：homing 与 dtype 解耦（此前只有导弹追踪；泰坦电磁炮弹末端制导，设定自洽，
       // 否则高速炮打移动靶全脱靶，$3200 终极被 $2800 碾压）
@@ -277,7 +281,7 @@ export function updateProjectiles(world) {  const list = world.projectiles;
         applyDamage(world, target, w.dmg * p.dmgMul, w.dtype, src);
       }
       if (w.splash > 0) splashDamage(world, p.tx, p.ty, w, src, p.side);
-      world.fx.push({ type: 'boom', weapon: p.weapon, dir: p.dir, x: p.tx, y: p.ty, r: w.splash > 0 ? w.splash : 0.5, ttl: 12, max: 12 });
+      world.fx.push({ type: 'boom', weapon: p.weapon, vet: p.vet || 0, techBoost: p.techBoost, dir: p.dir, x: p.tx, y: p.ty, r: w.splash > 0 ? w.splash : 0.5, ttl: 12, max: 12 });
       world.events.push({ type: 'boom', big: w.splash >= 1, x: p.tx, y: p.ty });
       list.splice(i, 1);
       continue;
@@ -345,6 +349,19 @@ export function applyDamage(world, target, raw, dtype, src = null) {
   }
   target.hp -= damage;
   target.flash = 4; // 受击闪白（渲染用）
+  // PR #12 分材质+分克制打击反馈（跳弹刮痧 / 混凝土碎石粉尘 / 复合甲偏导 / 克制破甲星爆）
+  if (damage > 0 && world.fx.length < 180) {
+    world.fx.push({
+      type: 'hitMat',
+      x: target.x, y: target.y,
+      alt: target.kind === 'building' ? 0.65 : (world.unitDef(target)?.fly ? 1.8 : 0.42),
+      armor, mult, dtype,
+      dir: src ? Math.atan2(target.y - src.y, target.x - src.x) : 0,
+      vet: src?.level || 0,
+      comp: !!(ups?.owned?.has('composite') && armor === 'heavy'),
+      ttl: 8, max: 8,
+    });
+  }
   if (world.unitDef(target)?.stealth) target.cloak = Math.max(target.cloak || 0, 45); // 受击显形 1.5s
   world.onDamaged(target, src);
   if (target.hp <= 0) world.killEntity(target, src);
