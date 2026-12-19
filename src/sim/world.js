@@ -234,16 +234,18 @@ export class World {
     this.entities.delete(e.id);
     const fly = e.kind === 'unit' && UNITS[e.type]?.fly;
     const isNuke = e.kind === 'building' && e.type === 'npower'; // 核电站殉爆：核爆级特效
+    const heavy = e.kind === 'unit' && !fly && !UNITS[e.type]?.inf
+      && ['cheetah', 'tyrant', 'titan', 'apoc', 'prism', 'aurora', 'mlrs', 'longsword'].includes(e.type);
     const r = e.kind === 'building' ? Math.max(e.w, e.h) * (isNuke ? 1.5 : 0.8) : fly ? 1.1 : 0.6;
     this.fx.push({
       type: 'boom', x: e.x, y: e.y, r, ttl: 16, max: 16,
       alt: fly ? (e.alt ?? 2.2) : 0, nuke: isNuke, shake: isNuke ? 1.2 : undefined,
       bw: e.kind === 'building' ? e.w : 0, bh: e.kind === 'building' ? e.h : 0,
     });
-    this.events.push({ type: 'boom', big: e.kind === 'building' || fly, x: e.x, y: e.y });
+    const boomKind = isNuke ? 'nuke' : e.kind === 'building' ? 'building' : fly ? 'air' : heavy ? 'heavyTank' : 'unit';
+    this.events.push({ type: 'boom', big: e.kind === 'building' || fly || heavy, kind: boomKind, x: e.x, y: e.y });
     // 地面载具留下燃烧残骸 + 炮塔殉爆飞天演出；基洛夫坠毁引发二次巨爆
     if (e.kind === 'unit' && !fly && !UNITS[e.type]?.inf) {
-      const heavy = ['cheetah', 'tyrant', 'titan', 'apoc', 'prism', 'aurora', 'mlrs', 'longsword'].includes(e.type);
       this.fx.push({ type: 'wreck', x: e.x, y: e.y, ttl: 600, max: 600, heavy });
       if (heavy) this.fx.push({ type: 'turretPop', x: e.x, y: e.y, side: e.side, ttl: 52, max: 52 });
     }

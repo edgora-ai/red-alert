@@ -160,7 +160,12 @@ function acquireTarget(world, e, w, range, leash) {
 }
 
 function fire(world, e, w, target) {
-  world.events.push({ type: 'shot', w: e.weapon, side: e.side, x: e.x, y: e.y });
+  const ups = world.upgrades?.[e.side];
+  const vet = e.level || 0;
+  const techBoost = (ups?.owned?.has('lens') && (e.weapon === 'prismW' || e.weapon === 'beam' || e.weapon === 'mirageW')) ? 'lens'
+    : (ups?.owned?.has('overload') && e.weapon === 'teslaW') ? 'overload'
+    : ups?.owned?.has('ap') ? 'ap' : null;
+  world.events.push({ type: 'shot', w: e.weapon, side: e.side, x: e.x, y: e.y, vet, techBoost });
   // 齐射武器：先发第一枚，剩余进入连发队列
   if (w.burst) {
     e.burst = { left: w.burst - 1, targetId: target.id, cd: w.burstCd };
@@ -282,7 +287,7 @@ export function updateProjectiles(world) {  const list = world.projectiles;
       }
       if (w.splash > 0) splashDamage(world, p.tx, p.ty, w, src, p.side);
       world.fx.push({ type: 'boom', weapon: p.weapon, vet: p.vet || 0, techBoost: p.techBoost, dir: p.dir, x: p.tx, y: p.ty, r: w.splash > 0 ? w.splash : 0.5, ttl: 12, max: 12 });
-      world.events.push({ type: 'boom', big: w.splash >= 1, x: p.tx, y: p.ty });
+      world.events.push({ type: 'boom', big: w.splash >= 1, weapon: p.weapon, vet: p.vet || 0, x: p.tx, y: p.ty });
       list.splice(i, 1);
       continue;
     }
@@ -345,11 +350,13 @@ export function applyDamage(world, target, raw, dtype, src = null) {
     damage -= absorbed;
     if (absorbed >= 4) {
       world.fx.push({ type: 'shieldHit', x: target.x, y: target.y, r: 1.0, ttl: 10, max: 10 });
+      world.events.push({ type: 'shieldHit', x: target.x, y: target.y });
     }
   }
   target.hp -= damage;
   target.flash = 4; // 受击闪白（渲染用）
-  // PR #12 分材质+分克制打击反馈（跳弹刮痧 / 混凝土碎石粉尘 / 复合甲偏导 / 克制破甲星爆）
+  // PR #12/#13 分材质+分克制打击视觉与听觉反馈（跳弹刮痧 / 混凝土碎石粉尘 / 复合甲偏导 / 克制破甲星爆）
+  const isCompHit = !!(ups?.owned?.has('composite') && armor === 'heavy');
   if (damage > 0 && world.fx.length < 180) {
     world.fx.push({
       type: 'hitMat',
@@ -358,8 +365,15 @@ export function applyDamage(world, target, raw, dtype, src = null) {
       armor, mult, dtype,
       dir: src ? Math.atan2(target.y - src.y, target.x - src.x) : 0,
       vet: src?.level || 0,
-      comp: !!(ups?.owned?.has('composite') && armor === 'heavy'),
+      comp: isCompHit,
       ttl: 8, max: 8,
+    });
+  }
+  if (damage > 0 && world.events.length < 160
+    && ((mult <= 0.5 && armor === 'heavy') || armor === 'building' || isCompHit || mult >= 1.2 || (src?.level || 0) >= 2)) {
+    world.events.push({
+      type: 'hitMat', x: target.x, y: target.y,
+      armor, mult, dtype, vet: src?.level || 0, comp: isCompHit,
     });
   }
   if (world.unitDef(target)?.stealth) target.cloak = Math.max(target.cloak || 0, 45); // 受击显形 1.5s

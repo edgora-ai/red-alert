@@ -572,9 +572,10 @@ export class ScenicWorld {
     this.lightningBolt.visible = true;
     this.lightningFlash = 0.36;
     if (this.lightningLight) this.lightningLight.intensity = 6.8;
-    // 雷击落地溅起蓝白电花与冲击环
+    // 雷击落地溅起蓝白电花与冲击环，并触发空间雷声事件供音频引擎消费
     this.r.particles?.impact?.(lx, lz, 0xa8ecff, true);
     this.r.particles?.ring?.(lx, lz, 0.2, 2.2, 0x9ce8ff, 0.32);
+    this.pendingThunder = { x: lx, y: lz };
   }
 
   // ---------- 活态野生动物（林间梅花鹿群 + 河面游弋白天鹅）与基地地勤/桥头哨兵人物 ----------
