@@ -2,7 +2,7 @@
 
 #evaComms {
   position: absolute;
-  top: 56px;
+  top: 78px;
   left: 14px;
   z-index: 26;
   width: min(390px, calc(100vw - 320px));
@@ -234,3 +234,181 @@
 }
 .diff-row.campaigns .mission-btn.active::after { background: #ffd452; }
 .diff-row.campaigns .mission-btn.active small { color: #ffe8a8; }
+.mission-rank {
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 3px;
+  color: #ffe270;
+  background: rgba(255, 206, 68, 0.16);
+  border: 1px solid rgba(255, 212, 74, 0.45);
+}
+
+/* 大厅生涯勋章角标 */
+#careerBadge {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 38px; padding: 0 13px;
+  font-family: var(--font-display); font-size: 12px; font-weight: 700; letter-spacing: 0.06em;
+  color: #ffe27a;
+  background: linear-gradient(180deg, rgba(38, 28, 12, 0.88), rgba(16, 14, 12, 0.94));
+  border: 1px solid rgba(255, 210, 74, 0.48);
+  clip-path: var(--chamfer-sm);
+  box-shadow: 0 0 14px rgba(255, 204, 64, 0.16);
+}
+
+/* 支线悬赏目标条（位于主目标条正下方） */
+#campaignBonus {
+  position: absolute;
+  top: 43px;
+  left: 14px;
+  z-index: 25;
+  max-width: min(350px, calc(50% - 210px));
+  padding: 3px 10px;
+  border-radius: 3px;
+  font-size: 10.5px;
+  color: #b8ddf5;
+  background: rgba(8, 20, 34, 0.84);
+  border: 1px solid rgba(90, 206, 255, 0.32);
+  border-left: 2.5px solid #ffd864;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+#campaignBonus.done {
+  color: #8cf2b0;
+  border-color: rgba(102, 238, 152, 0.5);
+  border-left-color: #5ee69c;
+  background: rgba(10, 32, 22, 0.88);
+}
+#campaignBonus[hidden] { display: none; }
+
+/* 右上角连杀悬赏肾上腺素弹条 */
+#comboToast {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  z-index: 27;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px 7px 11px;
+  background: linear-gradient(135deg, rgba(34, 22, 8, 0.92), rgba(14, 18, 28, 0.90));
+  border: 1px solid rgba(255, 206, 74, 0.65);
+  border-right: 3px solid #ffd452;
+  clip-path: var(--chamfer-sm);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 18px rgba(255, 198, 64, 0.24);
+  pointer-events: none;
+}
+#comboToast[hidden] { display: none; }
+#comboToast strong {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1;
+  color: #ffe270;
+  text-shadow: 0 0 14px rgba(255, 210, 74, 0.6);
+}
+#comboToast span { display: flex; flex-direction: column; }
+#comboToast b { font-size: 12.5px; color: #fff6d8; letter-spacing: 0.06em; }
+#comboToast small { font-family: var(--font-display); font-size: 11px; color: #7ef2a8; font-weight: 700; }
+#comboToast.tier-4, #comboToast.tier-5 {
+  border-color: #ff9a38;
+  border-right-color: #ff6238;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 26px rgba(255, 130, 48, 0.42);
+}
+
+/* 战中互动战术三选一浮层（位于底部指挥坞正上方，不暂停战斗） */
+#tacticalPicker {
+  position: absolute;
+  left: 50%;
+  bottom: 92px;
+  transform: translateX(-50%);
+  z-index: 28;
+  width: min(620px, calc(100% - 28px));
+  padding: 10px 14px 12px;
+  background: linear-gradient(155deg, rgba(8, 20, 34, 0.94), rgba(5, 13, 22, 0.96));
+  border: 1px solid rgba(255, 212, 74, 0.62);
+  border-top: 2px solid #ffd864;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72), 0 0 28px rgba(255, 204, 68, 0.16);
+  backdrop-filter: blur(8px);
+  clip-path: var(--chamfer-md);
+}
+#tacticalPicker[hidden] { display: none; }
+.tp-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.tp-head b { font-size: 13px; letter-spacing: 0.08em; color: #ffe27a; }
+.tp-head small { font-size: 10.5px; color: #9fc4de; }
+.tp-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.tp-card {
+  position: relative;
+  text-align: left;
+  padding: 9px 10px;
+  cursor: pointer;
+  background: linear-gradient(155deg, rgba(18, 42, 66, 0.90), rgba(9, 22, 36, 0.95));
+  border: 1px solid rgba(102, 202, 246, 0.42);
+  clip-path: var(--chamfer-sm);
+  color: #e8f5ff;
+  transition: transform .12s, border-color .14s, box-shadow .14s;
+}
+.tp-card:hover { transform: translateY(-2px); border-color: #7df9ff; box-shadow: 0 6px 18px rgba(72, 222, 255, 0.24); }
+.tp-card.tone-gold { border-color: rgba(255, 212, 74, 0.5); }
+.tp-card.tone-gold:hover { border-color: #ffe066; box-shadow: 0 6px 18px rgba(255, 206, 68, 0.30); }
+.tp-card.tone-amber { border-color: rgba(255, 152, 66, 0.5); }
+.tp-card span { display: inline-block; font-size: 9.5px; font-weight: 800; letter-spacing: 0.08em; color: #7df9ff; margin-bottom: 2px; }
+.tp-card.tone-gold span { color: #ffe066; }
+.tp-card.tone-amber span { color: #ffae5c; }
+.tp-card strong { display: block; font-size: 12.5px; color: #ffffff; margin-bottom: 3px; }
+.tp-card p { margin: 0; font-size: 10.5px; line-height: 1.4; color: #b5d2e8; }
+.tp-card kbd {
+  position: absolute; top: 6px; right: 7px;
+  font-family: var(--font-display); font-size: 9.5px; color: #a8d4f0;
+  padding: 1px 4px; border: 1px solid rgba(140, 206, 240, 0.4); border-radius: 2px;
+}
+
+/* 底部指挥坞：战术狂热充能爆发键 */
+#surgeBtn.dock-surge {
+  border-color: rgba(255, 198, 66, 0.42);
+  background: linear-gradient(0deg, rgba(255, 174, 42, 0.34) 0 var(--surge, 0%), rgba(14, 24, 38, 0.92) var(--surge, 0%) 100%);
+}
+#surgeBtn.dock-surge b { color: #ffe08a; }
+#surgeBtn.dock-surge.ready {
+  border-color: #ffd858;
+  background: linear-gradient(125deg, rgba(168, 102, 14, 0.92), rgba(114, 48, 12, 0.92));
+  box-shadow: 0 0 18px rgba(255, 204, 64, 0.52), inset 0 0 12px rgba(255, 232, 122, 0.32);
+  animation: surgeGlow 1.3s ease-in-out infinite alternate;
+}
+#surgeBtn.dock-surge.active {
+  border-color: #ff8e38;
+  background: linear-gradient(125deg, rgba(196, 86, 16, 0.94), rgba(128, 34, 14, 0.94));
+  box-shadow: 0 0 22px rgba(255, 126, 48, 0.62);
+}
+@keyframes surgeGlow {
+  from { box-shadow: 0 0 12px rgba(255, 204, 64, 0.35); }
+  to { box-shadow: 0 0 24px rgba(255, 214, 78, 0.72); }
+}
+
+/* 战后结算页：新解锁成就勋章横条 */
+#overlayMedals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  background: linear-gradient(90deg, rgba(58, 42, 12, 0.78), rgba(22, 32, 46, 0.72));
+  border: 1px solid rgba(255, 212, 74, 0.55);
+  border-left: 3px solid #ffd858;
+  border-radius: 4px;
+}
+#overlayMedals[hidden] { display: none; }
+.om-label { font-size: 11px; font-weight: 800; letter-spacing: 0.08em; color: #ffe066; margin-right: 4px; }
+.om-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 9px; border-radius: 3px;
+  font-size: 11.5px; font-weight: 700; color: #fff6d6;
+  background: rgba(255, 206, 68, 0.16);
+  border: 1px solid rgba(255, 216, 88, 0.45);
+}

@@ -222,7 +222,7 @@ export class Sound {
       promote: 320, superLaunch: 1200, superHit: 900, siren: 550,
       killConfirm: 1100, lowPower: 2500, railbeam: 220, juggernaut: 260,
       swarm: 220, podLand: 140, eva: 420, bossAlert: 1400, dramaBanner: 420,
-      objective: 420, thunder: 650,
+      objective: 420, thunder: 650, combo: 260, surgeReady: 800, surge: 800, choiceReady: 600,
     };
     for (const e of events) {
       if (e.type === 'shot') this.eventHeat = Math.min(1.25, this.eventHeat + 0.025);
@@ -384,6 +384,10 @@ export class Sound {
       case 'bossAlert': return this.bossAlert(S(e.x, e.y));
       case 'dramaBanner': return this.dramaBanner(e.level || 'info');
       case 'objective': return this.objectivePing();
+      case 'combo': return this.comboChime(e.tier || 1);
+      case 'surgeReady': return this.fanfare([523, 784, 1046, 1568], 0.08, 'triangle');
+      case 'surge': return this.surgeActivate(S(e.x, e.y));
+      case 'choiceReady': return this.choicePrompt();
       case 'shift': this.fanfare([440, 659, 880, 659], .105, 'triangle'); break;
       case 'blink': {
         const out = S(e.x, e.y);
@@ -835,6 +839,32 @@ export class Sound {
     if (now - (this.last.eva || 0) < 350) return;
     this.tone({ freq: 740, dur: 0.07, type: 'sine', gain: 0.09, vary: false });
     this.tone({ freq: 1108, dur: 0.12, type: 'sine', gain: 0.08, delay: 0.08, vary: false });
+  }
+
+  comboChime(tier = 1) {
+    // 连杀悬赏递进音阶（从双杀到 7 连杀逐级扬升，清脆带赏金金属感）
+    const base = [587, 659, 784, 880, 1046][Math.min(4, Math.max(0, tier - 1))];
+    this.tone({ freq: base, dur: 0.09, type: 'triangle', gain: 0.13, vary: false });
+    this.tone({ freq: base * 1.25, dur: 0.11, type: 'triangle', gain: 0.12, delay: 0.055, vary: false });
+    if (tier >= 3) {
+      this.tone({ freq: base * 1.5, dur: 0.16, type: 'sine', gain: 0.12, delay: 0.11, vary: false });
+    }
+  }
+
+  surgeActivate(out) {
+    // 战术狂热激活：震撼号角和弦 + 低频能量爆发 + 高频超频扫频
+    this.duckBuses(0.55, 0.55, 0.5, 0.55);
+    this.thump(74, 0.55, 0.85, out);
+    this.whoosh(0.58, 320, 3400, 0.52, out);
+    for (const [f, d] of [[262, 0], [330, 0.04], [392, 0.08], [523, 0.12]]) {
+      this.tone({ freq: f, dur: 0.52, type: 'sawtooth', gain: 0.12, delay: d, lp: 2800, vary: false });
+    }
+  }
+
+  choicePrompt() {
+    this.tone({ freq: 660, dur: 0.08, type: 'triangle', gain: 0.10, vary: false });
+    this.tone({ freq: 880, dur: 0.09, type: 'triangle', gain: 0.10, delay: 0.07, vary: false });
+    this.tone({ freq: 1320, dur: 0.15, type: 'sine', gain: 0.09, delay: 0.14, vary: false });
   }
 
   // ---------- UI / 战术操作触感音效 ----------

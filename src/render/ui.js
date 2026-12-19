@@ -6,6 +6,7 @@ import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
 import { Scoreboard, scoreTeams, resultTable, computeMatchRank, debriefCrestSvg } from './scoreboard.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../sim/campaign.js';
+import { recordMatchResult } from '../progression.js';
 import { getQualityPreset, loadUserSettings, resolveQualityTier, saveUserSettings } from '../platform.js';
 
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
@@ -94,6 +95,9 @@ export class UI {
       powerBtns: [document.getElementById('powerBtn0'), document.getElementById('powerBtn1')],
       powerNames: [document.getElementById('powerName0'), document.getElementById('powerName1')],
       powerStates: [document.getElementById('powerState0'), document.getElementById('powerState1')],
+      surgeBtn: document.getElementById('surgeBtn'),
+      surgeState: document.getElementById('surgeState'),
+      tacticalPicker: document.getElementById('tacticalPicker'),
       modulePicker: document.getElementById('modulePicker'),
       moduleBadges: document.getElementById('moduleBadges'),
       overlay: document.getElementById('overlay'),
@@ -101,6 +105,7 @@ export class UI {
       overlaySub: document.getElementById('overlaySub'),
       overlayText: document.getElementById('overlayText'),
       overlayRank: document.getElementById('overlayRank'),
+      overlayMedals: document.getElementById('overlayMedals'),
       nextMissionBtn: document.getElementById('nextMissionBtn'),
       statsGrid: document.getElementById('statsGrid'),
       tooltip: document.getElementById('tooltip'),
@@ -116,6 +121,14 @@ export class UI {
       superLabel: document.getElementById('superLabel'),
       superCd: document.getElementById('superCd'),
     };
+
+    if (this.el.surgeBtn) {
+      this.el.surgeBtn.onclick = () => {
+        if (this.game.paused || this.world.winner || this.world.observing) return;
+        this.game.userPlay = true;
+        this.world.issueCommand('player', { type: 'surge' });
+      };
+    }
 
     // 超级武器按钮（旧缓存页面可能没有该元素：缺失时跳过，不影响其他功能）
     if (this.el.superBtn) {
@@ -656,8 +669,9 @@ export class UI {
     if (!w.observing) {
       this.updateSelInfo();
       this.updateDock();
-    } else if (this.el.cmdDock) {
-      this.el.cmdDock.hidden = true;
+    } else {
+      if (this.el.cmdDock) this.el.cmdDock.hidden = true;
+      if (this.el.tacticalPicker) this.el.tacticalPicker.hidden = true;
     }
 
     // 胜负结算（商业级勋章评级 + 双边对比条 + 战报明细 + 战役下一幕推进）
@@ -686,6 +700,14 @@ export class UI {
         const rank = computeMatchRank(w);
         this.el.overlayRank.className = `rank-${rank.tone}`;
         this.el.overlayRank.innerHTML = `<b>${rank.grade}</b><small>${rank.label}</small>`;
+        const { newlyUnlocked } = recordMatchResult(w, rank);
+        if (this.el.overlayMedals) {
+          this.el.overlayMedals.hidden = newlyUnlocked.length === 0;
+          if (newlyUnlocked.length) {
+            this.el.overlayMedals.innerHTML = `<span class="om-label">✦ 解锁新勋章</span>`
+              + newlyUnlocked.map(m => `<span class="om-pill" title="${m.desc}">${m.icon} ${m.name}</span>`).join('');
+          }
+        }
       }
       if (this.el.nextMissionBtn) {
         const curIdx = w.campaignState ? CAMPAIGN_ORDER.indexOf(w.campaignState.missionId) : -1;
@@ -794,7 +816,10 @@ export class UI {
     if (!dock) return;
     const w = this.world;
     dock.hidden = !!w.rift || !!w.observing || !!w.winner;
-    if (dock.hidden) return;
+    if (dock.hidden) {
+      if (this.el.tacticalPicker) this.el.tacticalPicker.hidden = true;
+      return;
+    }
     const sel = [...this.game.selection].map(id => w.entities.get(id)).filter(e => e && !e.dead);
     const units = sel.filter(e => e.kind === 'unit' && e.side === 'player');
     const bld = sel.find(e => e.kind === 'building' && e.side === 'player');
@@ -906,5 +931,43 @@ export class UI {
         this.el.powerStates[idx].textContent = aiming ? '选目标' : cd > 0 ? `${Math.ceil(cd / TICK_RATE)}s` : '就绪';
       }
     });
+    // PR #15 战术狂热爆发键 & 战中战术三选一浮层实时刷新
+    const rw = w.rewards;
+    if (this.el.surgeBtn && rw) {
+      const activeLeft = Math.max(0, rw.surgeActiveUntil - w.tickCount);
+      const pct = Math.min(100, Math.floor(rw.surge || 0));
+      const ready = pct >= 100 && !this.game.paused && !w.winner;
+      this.el.surgeBtn.style.setProperty('--surge', `${activeLeft > 0 ? 100 : pct}%`);
+      this.el.surgeBtn.classList.toggle('ready', ready && activeLeft <= 0);
+      this.el.surgeBtn.classList.toggle('active', activeLeft > 0);
+      this.el.surgeBtn.disabled = this.game.paused || !!w.winner || (!ready && activeLeft <= 0);
+      if (this.el.surgeState) {
+        this.el.surgeState.textContent = activeLeft > 0 ? `狂热 ${Math.ceil(activeLeft / TICK_RATE)}s` : pct >= 100 ? '就绪!' : `${pct}%`;
+      }
+    }
+    const tp = this.el.tacticalPicker;
+    if (tp && rw) {
+      const pending = !w.winner && !w.observing ? rw.pendingChoice : null;
+      tp.hidden = !pending;
+      const key = pending ? `${pending.title}:${pending.options.map(o => o.id).join(',')}` : '';
+      if (key !== this.lastChoiceKey) {
+        this.lastChoiceKey = key;
+        if (pending) {
+          tp.innerHTML = `<div class="tp-head"><b>${pending.title}</b><small>${pending.subtitle}</small></div><div class="tp-cards">`
+            + pending.options.map((opt, idx) =>
+              `<button type="button" class="tp-card tone-${opt.tone || 'cyan'}" data-choice="${opt.id}"><kbd>F${idx + 5}</kbd><span>${opt.tag}</span><strong>${opt.name}</strong><p>${opt.desc}</p></button>`
+            ).join('') + '</div>';
+          for (const btn of tp.querySelectorAll('.tp-card[data-choice]')) {
+            btn.onclick = () => {
+              this.game.userPlay = true;
+              this.world.issueCommand('player', { type: 'pickChoice', id: btn.dataset.choice });
+              this.updateDock();
+            };
+          }
+        } else {
+          tp.innerHTML = '';
+        }
+      }
+    }
   }
 }

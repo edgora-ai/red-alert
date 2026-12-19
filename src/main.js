@@ -4,6 +4,7 @@
 import { TICK_RATE, GAME_MODES } from './config.js';
 import { createMatch, matchMinutes } from './sim/match.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from './sim/campaign.js';
+import { loadCareer, CAREER_MEDALS } from './progression.js';
 import { presetSeats } from './sim/roster.js';
 import { setupLobby, describeSeats } from './render/lobby.js';
 import { Renderer } from './render/renderer.js';
@@ -339,6 +340,21 @@ if (['easy', 'normal', 'hard'].includes(diff)) document.querySelector(`[data-dif
 const mapParam = params.get('map');
 if (mapParam && document.querySelector(`.map-btn[data-map="${mapParam}"]`)) {
   document.querySelector(`.map-btn[data-map="${mapParam}"]`).click();
+}
+const career = loadCareer();
+const careerBadge = document.getElementById('careerBadge');
+if (careerBadge) {
+  careerBadge.textContent = `★ 勋章 ${career.medals.length}/${CAREER_MEDALS.length}${career.wins ? ` · ${career.wins} 胜` : ''}`;
+  careerBadge.title = CAREER_MEDALS.map(m => `${career.medals.includes(m.id) ? '✓' : '○'} ${m.name}：${m.desc}`).join('\n');
+}
+for (const btn of document.querySelectorAll('.mission-btn[data-mission]')) {
+  const grade = career.missionRanks[btn.dataset.mission];
+  if (grade) {
+    const tag = document.createElement('em');
+    tag.className = 'mission-rank';
+    tag.textContent = `★ ${grade}`;
+    btn.appendChild(tag);
+  }
 }
 updateRules();
 startBtn.onclick = e => {

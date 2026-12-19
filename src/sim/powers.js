@@ -4,6 +4,7 @@ import { CRATES, ECON, HERO_SKILLS, POWERS, TICK_RATE, UNITS, UNIT_SKILLS } from
 import { clamp, dist } from './util.js';
 import { nearestOpen } from './pathfind.js';
 import { applyDamage, splashDamage } from './combat.js';
+import { addSurge } from './rewards.js';
 
 export function factionPowers(faction) {
   return faction === 'enemy'
@@ -237,6 +238,7 @@ export function applyCrateReward(world, picker, crate, forcedRoll = null) {
   if (side === world.humanSide) {
     world.fx.push({ type: 'text', text: label, color: '#ffd866', x: crate.x, y: crate.y - 0.6, ttl: 80, max: 80 });
     world.messages.push({ side: 'player', text: msg, ttl: 150 });
+    addSurge(world, 18, crate.x, crate.y);
   }
   world.events.push({ type: 'cratePickup', side, x: crate.x, y: crate.y });
   return roll;
