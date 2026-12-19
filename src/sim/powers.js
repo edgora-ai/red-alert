@@ -1,10 +1,11 @@
 // M5 指挥官支援技能与中场战术补给箱系统（纯模拟层，全部随机走 world.rng()，确定性可复现）
 
-import { CRATES, ECON, HERO_SKILLS, POWERS, TICK_RATE, UNITS, UNIT_SKILLS } from '../config.js';
+import { CRATES, ECON, HERO_SKILLS, POWERS, TERRAIN_RULES, TICK_RATE, UNITS, UNIT_SKILLS } from '../config.js';
 import { clamp, dist } from './util.js';
 import { nearestOpen } from './pathfind.js';
 import { applyDamage, splashDamage } from './combat.js';
 import { addSurge } from './rewards.js';
+import { hasTechUplink } from './terrainOps.js';
 
 export function factionPowers(faction) {
   return faction === 'enemy'
@@ -136,7 +137,7 @@ export function castPower(world, side, powerId, x, y) {
     }
   }
 
-  const cdScale = world.cdMul?.[side] ?? 1;
+  const cdScale = (world.cdMul?.[side] ?? 1) * (hasTechUplink(world, side) ? TERRAIN_RULES.uplink.cdMul : 1);
   world.powerCd[side][powerId] = Math.max(90, Math.round(power.cooldown * cdScale));
   if (world.stats[side]) world.stats[side].powersUsed = (world.stats[side].powersUsed || 0) + 1;
   return true;

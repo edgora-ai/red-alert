@@ -1,6 +1,6 @@
 // PR #16 确定性局内快存 / 读档快照系统（纯模拟层，无 DOM 依赖，支持刷新续局与本地战局恢复）
 
-import { GAME_MODES, TICK_RATE } from '../config.js';
+import { GAME_MODES, T, TICK_RATE } from '../config.js';
 import { createMatch } from './match.js';
 import { updatePower } from './economy.js';
 
@@ -154,6 +154,7 @@ export function serializeMatch(match, camera = null) {
     flankBonus: w.flankBonus ? clonePlain(w.flankBonus) : null,
     surgeRateMul: w.surgeRateMul ? clonePlain(w.surgeRateMul) : null,
     appliedTalents: w.appliedTalents ? clonePlain(w.appliedTalents) : null,
+    bridges: w.bridges ? clonePlain(w.bridges) : null,
     commanders,
     camera: camera ? { x: camera.x, y: camera.y, dist: camera.dist, yaw: camera.yaw } : null,
   };
@@ -257,6 +258,20 @@ export function deserializeMatch(snap) {
   if (snap.flankBonus) w.flankBonus = clonePlain(snap.flankBonus);
   if (snap.surgeRateMul) w.surgeRateMul = clonePlain(snap.surgeRateMul);
   if (snap.appliedTalents) w.appliedTalents = clonePlain(snap.appliedTalents);
+  if (snap.bridges) {
+    w.bridges = clonePlain(snap.bridges);
+    for (const br of w.bridges) {
+      if (!br.broken) continue;
+      const x0 = Math.floor(br.x - br.width / 2);
+      const x1 = x0 + Math.round(br.width) - 1;
+      for (let ty = (br.yStart ?? 44); ty <= (br.yEnd ?? 51); ty++) {
+        for (let tx = x0; tx <= x1; tx++) {
+          if (w.inBounds(tx, ty)) w.tiles[w.idx(tx, ty)] = T.WATER;
+        }
+      }
+    }
+    w.terrainVersion++;
+  }
   if (Array.isArray(snap.commanders)) {
     for (const saved of snap.commanders) {
       const c = match.commanders.find(cmd => cmd.side === saved.side);

@@ -974,6 +974,72 @@ const shots = [
     game.paused = true;
     ui.update();
   })()`, wait: 2 },
+  // PR #23 可破坏跨河大桥（断桥坠河 + 桥头维修小屋）与战略高地/油井/科技卫星站专项视觉验收
+  { name: 'gameplay-bridge-collapse', url: '?ff&map=river&tod=dawn&weather=clear&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer, drama } = window.__dbg;
+    world.fog.fill(2); world.fogVersion++;
+    const br = world.bridges[0];
+    // 桥面上放 2 台敌重坦后引爆炸毁大桥 → 断桥残垣 + 落水水花 + 桥头维修小屋 + 工程兵驰援
+    world.addUnit('enemy', 'tyrant', br.x - 0.6, 47.4);
+    world.addUnit('enemy', 'apoc', br.x + 0.8, 49.0);
+    const bomber = world.addUnit('player', 'prism', br.x - 2.6, 54.4); bomber.dir = -1.2;
+    const bomber2 = world.addUnit('player', 'cheetah', br.x - 0.8, 55.0); bomber2.dir = -1.5;
+    const southHut = world.entities.get(br.hutIds?.[1]);
+    const eng = world.addUnit('player', 'engineer', (southHut?.x ?? br.x + 3) + 1.2, (southHut?.y ?? 52.5) + 1.4);
+    eng.dir = -2.4;
+    // 手动触发断桥爆破态
+    br.hp = 0; br.broken = true;
+    const x0 = Math.floor(br.x - br.width / 2), x1 = x0 + Math.round(br.width) - 1;
+    for (let ty = 44; ty <= 51; ty++) for (let tx = x0; tx <= x1; tx++) world.tiles[world.idx(tx, ty)] = 3;
+    world.terrainVersion++;
+    for (const u of [...world.entities.values()]) {
+      if (u.kind === 'unit' && u.side === 'enemy' && Math.abs(u.x - br.x) <= 3 && u.y >= 44 && u.y <= 52) {
+        world.fx.push({ type: 'waterSplash', x: u.x, y: u.y, r: 1.7, ttl: 24, max: 24 });
+        world.fx.push({ type: 'text', text: '🌊 落水!', color: '#7eeeff', x: u.x, y: u.y - 0.6, ttl: 55, max: 55 });
+        world.killEntity(u, bomber);
+      }
+    }
+    world.fx.push({ type: 'boom', x: br.x, y: 48, r: 2.2, ttl: 16, max: 20 });
+    world.fx.push({ type: 'shatter', x: br.x, y: 48, r: 1.6, side: 'neutral', ttl: 30, max: 38 });
+    drama?.showBanner?.('💥 大桥炸毁！2 支过桥部队坠河', '派工程兵点击桥头「桥梁维修小屋」可立即重建通车', 'danger');
+    game.selection = new Set([eng.id]);
+    camera.x = br.x + 0.8; camera.y = 49.0; camera.dist = 16.5; camera.yaw = 0.36;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.12;
+    renderer.updateCamera();
+    renderer.syncBridges();
+    renderer.syncEntities();
+    renderer.syncFx();
+    renderer.particles.update(0.16);
+    renderer.render();
+    game.paused = true;
+    ui.update();
+  })()`, wait: 2 },
+  { name: 'gameplay-highground-tech', url: '?ff&map=standard&tod=day&weather=clear&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.fog.fill(2); world.fogVersion++;
+    // 高地台地 (30, 35) 部署光棱坦克 + 电磁轨道炮塔（展现高地 +0.88m 地形差、绿色 +15% 射程扩张环与 [⛰高地] 标识）
+    const prism = world.addUnit('player', 'prism', 30.5, 35.5); prism.dir = 0.35;
+    world.addBuilding('player', 'railgun', 29, 34);
+    // 山脚平地展示己方已占领的战略油井（游梁抽油机 + 🛢 +$75）与科技卫星站（大型深空旋转抛物面天线碟）
+    const derrick = world.addBuilding('player', 'derrick', 35, 37);
+    const uplink = world.addBuilding('player', 'uplink', 35, 32);
+    if (derrick) world.fx.push({ type: 'text', text: '🛢 +$75', color: '#ffd866', x: derrick.x, y: derrick.y - 1.1, ttl: 70, max: 80 });
+    if (uplink) world.fx.push({ type: 'text', text: '🛰 卫星站上线!', color: '#6df2ff', x: uplink.x, y: uplink.y - 1.1, ttl: 70, max: 95 });
+    const foe = world.addUnit('enemy', 'tyrant', 36.8, 40.4); foe.dir = -2.2;
+    world.fx.push({ type: 'beam', weapon: 'prismW', side: 'player', x1: prism.x, y1: prism.y, x2: foe.x, y2: foe.y, color: '#6df2ff', ttl: 10, max: 10, twin: true });
+    game.selection = new Set([prism.id]);
+    camera.x = 32.8; camera.y = 35.8; camera.dist = 16.0; camera.yaw = 0.42;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.14;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    renderer.syncFx();
+    renderer.particles.update(0.12);
+    renderer.render();
+    game.paused = true;
+    ui.update();
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

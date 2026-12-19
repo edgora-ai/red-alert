@@ -1,4 +1,5 @@
-import { UNITS } from '../config.js';
+import { TERRAIN_RULES, UNITS } from '../config.js';
+import { entityOnHighGround } from './terrainOps.js';
 
 const sightRows = new Map();
 
@@ -35,7 +36,8 @@ export function updateVisibility(world) {
   for (const entity of world.entities.values()) {
     if (entity.dead || !world.allied(me, entity.side)) continue;
     const column = Math.floor(entity.x), row = Math.floor(entity.y);
-    for (const { offset, span } of rowsFor(entity.sight || 5)) {
+    const radius = (entity.sight || 5) + (entityOnHighGround(world, entity) ? TERRAIN_RULES.highGround.sightBonus : 0);
+    for (const { offset, span } of rowsFor(radius)) {
       const line = row + offset;
       if (line < 0 || line >= height) continue;
       const start = line * width;

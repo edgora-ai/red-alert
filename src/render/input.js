@@ -3,6 +3,7 @@
 import { T, BUILDINGS, RIFT, POWERS, HERO_SKILLS, TICK_RATE } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
+import { bridgeAt } from '../sim/terrainOps.js';
 import { classifyUnitVoice, pickGroupVoiceClass } from '../voiceCatalog.js';
 import { DEFAULT_KEYBINDS, resolveKeyAction } from '../keybinds.js';
 
@@ -418,6 +419,29 @@ export class Input {
       w.issueCommand(me, { type: 'attack', ids, targetId: target.id, queued });
       this.game.markers.push({ x: wx, y: wy, type: 'attack', ttl: 30, max: 30 });
       return;
+    }
+    // PR #23 可破坏跨河桥梁交互：
+    // 1) 攻击移动 (A) 点选完整桥梁 → 火力轰炸炸毁大桥切断通路
+    // 2) 选中工程师右键断桥 → 自动奔赴最近桥头「桥梁维修小屋」重建通车
+    const br = bridgeAt(w, wx, wy, 0.5);
+    if (br && br.destructible) {
+      const engIds = units.filter(u => u.type === 'engineer').map(u => u.id);
+      if (br.broken && engIds.length && br.hutIds?.length) {
+        const huts = br.hutIds.map(id => w.entities.get(id)).filter(h => h && !h.dead);
+        const lead = units.find(u => u.type === 'engineer');
+        const bestHut = huts.sort((a, b) => Math.hypot(a.x - lead.x, a.y - lead.y) - Math.hypot(b.x - lead.x, b.y - lead.y))[0];
+        if (bestHut) {
+          w.issueCommand(me, { type: 'capture', ids: engIds, targetId: bestHut.id, queued });
+          this.game.markers.push({ x: bestHut.x, y: bestHut.y, type: 'move', ttl: 30, max: 30 });
+          return;
+        }
+      }
+      if (!br.broken && this.attackMove && units.some(u => u.weapon)) {
+        w.issueCommand(me, { type: 'attackBridge', ids, bridgeId: br.id, queued });
+        this.game.markers.push({ x: br.x, y: 48, type: 'attack', ttl: 30, max: 30 });
+        if (!queued) { this.attackMove = false; this.updateCursorState(); }
+        return;
+      }
     }
     const tile = w.tileAt(Math.floor(wx), Math.floor(wy));
     if (tile === T.ORE && units.some(u => u.type === 'harvester')) {

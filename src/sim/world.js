@@ -1,7 +1,7 @@
 // 世界：地图、实体、tick 主逻辑（移动/生产/建造/采集/战斗/迷雾/胜负）
 
 import {
-  T, PASSABLE, MAP_W, MAP_H, UNITS, BUILDINGS, UPGRADES, WEAPONS, ECON, VET, buildTicks, TICK_RATE, RIFT, GAME_MODES, CRATES, UNIT_SKILLS, HERO_SKILLS,
+  T, PASSABLE, MAP_W, MAP_H, UNITS, BUILDINGS, UPGRADES, WEAPONS, ECON, VET, buildTicks, TICK_RATE, RIFT, GAME_MODES, CRATES, UNIT_SKILLS, HERO_SKILLS, TERRAIN_RULES,
 } from '../config.js';
 import { mulberry32, dist, clamp } from './util.js';
 import { findPath, nearestOpen } from './pathfind.js';
@@ -13,6 +13,9 @@ import { initRift, updateRift, castRiftSkill, rallyRift, onRiftKill, pickRiftMod
 import { initPowers, castPower, castHeroSkill, updatePowersAndCrates } from './powers.js';
 import { initRewards, onRewardKill, addSurge, triggerSurge, pickTacticalChoice, tickRewards } from './rewards.js';
 import { onSurvivalKill } from './survival.js';
+import {
+  bridgeById, clearHighPlateau, hasTechUplink, placeNeutralStructure, repairBridge, updateBridgeAttack,
+} from './terrainOps.js';
 import { pickGroupVoiceClass } from '../voiceCatalog.js';
 
 // 重型履带/机甲载具：行进中可直接碾压敌方步兵
@@ -317,6 +320,7 @@ export class World {
       case 'move': return this.cmdMove(side, cmd.ids, cmd.x, cmd.y, 'move', cmd.queued);
       case 'attackmove': return this.cmdMove(side, cmd.ids, cmd.x, cmd.y, 'attackmove', cmd.queued);
       case 'attack': return this.cmdAttack(side, cmd.ids, cmd.targetId, cmd.queued);
+      case 'attackBridge': return this.cmdAttackBridge(side, cmd.ids, cmd.bridgeId, cmd.queued);
       case 'harvest': return this.cmdHarvest(side, cmd.ids, cmd.x, cmd.y, cmd.queued);
       case 'capture': return this.cmdCapture(side, cmd.ids, cmd.targetId, cmd.queued);
       case 'patrol': return this.cmdPatrol(side, cmd.ids, cmd.x, cmd.y, cmd.queued);
@@ -422,7 +426,8 @@ export class World {
       for (let dx = 0; dx < def.w; dx++) {
         const x = tx + dx, y = ty + dy;
         if (!this.inBounds(x, y)) return false;
-        if (this.tiles[this.idx(x, y)] !== T.GRASS) return false; // 只能压草地（不压矿）
+        const tile = this.tiles[this.idx(x, y)];
+        if (tile !== T.GRASS && tile !== T.HIGH) return false; // 可建于平地或战略高地（不压矿）
         if (this.bgrid[this.idx(x, y)] !== -1) return false;
       }
     }
@@ -636,13 +641,40 @@ export class World {
       // 已架设单位若目标在架设射程内则保持阵地开火；否则收起支架追击
       if (u.sieged) {
         const w = WEAPONS[u.weapon];
-        if (w && dist(u.x, u.y, t.x, t.y) <= effectiveRange(u, w)) { u.path = null; continue; }
+        if (w && dist(u.x, u.y, t.x, t.y) <= effectiveRange(u, w, this)) { u.path = null; continue; }
         u.sieged = false;
       }
       // 立刻向目标寻路：远距离点名也要马上动身（ combat 层 chase 分支负责后续重寻路）
       this.setPath(u, t.x, t.y);
     }
     if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids), unitClass: this.idsVoiceClass(ids) });
+  }
+
+  cmdAttackBridge(side, ids, bridgeId, queued = false) {
+    const br = bridgeById(this, bridgeId);
+    if (!br || !br.destructible || br.broken) return false;
+    let issued = false;
+    for (const id of ids) {
+      const u = this.entities.get(id);
+      if (!u || u.kind !== 'unit' || u.side !== side || u.dead || !u.weapon) continue;
+      if (WEAPONS[u.weapon]?.airOnly) continue;
+      if (queued && u.order && u.order.type !== 'idle') {
+        this.queueOrder(u, { type: 'attackBridge', bridgeId: br.id });
+        issued = true;
+        continue;
+      }
+      u.oq = [];
+      u.targetId = null;
+      u.path = null;
+      u.repathCd = 0;
+      u.order = { type: 'attackBridge', bridgeId: br.id };
+      issued = true;
+    }
+    if (issued && side === this.humanSide) {
+      this.events.push({ type: 'move', heavy: this.idsHeavy(ids), unitClass: this.idsVoiceClass(ids) });
+      this.messages.push({ side, text: '🎯 部队正在轰炸河谷大桥！', ttl: 95 });
+    }
+    return issued;
   }
 
   cmdHarvest(side, ids, x, y, queued = false) {
@@ -777,7 +809,7 @@ export class World {
     }
     x = clamp(x, 1, this.w - 1); y = clamp(y, 1, this.h - 1);
     const kind = isNuke ? 'nuke' : 'ion';
-    const cdScale = this.cdMul?.[side] ?? 1;
+    const cdScale = (this.cdMul?.[side] ?? 1) * (hasTechUplink(this, side) ? TERRAIN_RULES.uplink.cdMul : 1);
     this.superCd[side] = Math.max(150, Math.round(ECON.super.cooldown * cdScale));
     if (this.stats[side]) this.stats[side].superFired++; // 超武发射次数战报
     this.fx.push({ type: isNuke ? 'nukeAim' : 'ionAim', x, y, ttl: ECON.super.delay, max: ECON.super.delay, side });
@@ -868,16 +900,18 @@ export class World {
     }
   }
 
-  // 中立补给站持续产出资金
+  // 中立补给站 & 战略油井持续产出资金
   updateNeutralIncome() {
     const mul = this.mode?.neutralMul ?? 1;
-    const income = ECON.neutral.income * mul;
     for (const b of this.entities.values()) {
-      if (b.kind !== 'building' || b.dead || b.type !== 'outpost') continue;
-      if (!this.sides[b.side]) continue;
+      if (b.kind !== 'building' || b.dead || !this.sides[b.side]) continue;
+      if (b.type !== 'outpost' && b.type !== 'derrick') continue;
+      const base = b.type === 'derrick' ? TERRAIN_RULES.derrick.income : ECON.neutral.income;
+      const income = Math.round(base * mul);
       this.credits[b.side] += income;
       if (b.side === this.humanSide) {
-        this.fx.push({ type: 'text', text: `+$${income}`, color: '#ffd866', x: b.x, y: b.y - 0.9, ttl: 80, max: 80 });
+        const tag = b.type === 'derrick' ? `🛢 +$${income}` : `+$${income}`;
+        this.fx.push({ type: 'text', text: tag, color: '#ffd866', x: b.x, y: b.y - 0.9, ttl: 80, max: 80 });
         this.events.push({ type: 'deposit', x: b.x, y: b.y });
       }
     }
@@ -999,7 +1033,8 @@ export class World {
     }
     const step = (u.speed * (this.upgrades[u.side]?.speed || 1)
       * (u.overclock > 0 ? CRATES.overclockSpeedMul : 1)
-      * (u.juggernaut > 0 ? HERO_SKILLS.apoc.speedMul : 1)) / TICK_RATE;
+      * (u.juggernaut > 0 ? HERO_SKILLS.apoc.speedMul : 1)
+      * (hasTechUplink(this, u.side) ? TERRAIN_RULES.uplink.speedMul : 1)) / TICK_RATE;
     const distance = dist(u.x, u.y, wp.x, wp.y);
     const reached = distance <= step;
     const nextX = reached ? wp.x : u.x + (wp.x - u.x) * step / distance;
@@ -1145,6 +1180,17 @@ export class World {
       return;
     }
     u.path = null;
+    // PR #23 桥梁维修小屋：工程师抵达即刻重建/加固对应跨河大桥（不转移小屋归属，保障永不锁死）
+    if (BUILDINGS[t.type]?.bridgeHut) {
+      const br = bridgeById(this, t.bridgeId);
+      if (br && br.destructible && (br.broken || br.hp < br.maxHp)) {
+        repairBridge(this, br, u.side, u);
+      } else {
+        if (u.side === this.humanSide) this.messages.push({ side: u.side, text: '大桥结构完好无损，无需维修', ttl: 100 });
+        u.order = { type: 'idle' };
+      }
+      return;
+    }
     // 中立建筑可直接占领；敌方建筑需先打残（<50%）
     if (t.side === 'neutral' || t.hp < t.maxHp * 0.5) {
       const wasNeutral = t.side === 'neutral';
@@ -1165,13 +1211,22 @@ export class World {
           this.arriveAdvance(other);
         }
       }
-      const label = BUILDINGS[t.type].name;
-      // 玩法模式占领奖金（中立争夺线）
-      const bonus = this.mode?.captureBonus || 0;
-      if (bonus && wasNeutral) this.credits[u.side] += bonus;
+      const bDef = BUILDINGS[t.type];
+      const label = bDef.name;
+      // 玩法模式占领奖金 + 战略油井首次占领启动奖金 (+$500)
+      const bonus = (wasNeutral ? (this.mode?.captureBonus || 0) : 0) + (wasNeutral ? (bDef.captureBonus || 0) : 0);
+      if (bonus) this.credits[u.side] += bonus;
       if (u.side === this.humanSide) {
-        this.fx.push({ type: 'text', text: wasNeutral ? (bonus ? `占领！+$${bonus}` : '占领！') : '夺占！', color: '#7ee787', x: t.x, y: t.y - 1, ttl: 90, max: 90 });
-        this.messages.push({ side: u.side, text: `${wasNeutral ? '已占领中立' : '已占领敌方'}${label}！`, ttl: 150 });
+        const fxTxt = t.type === 'derrick' && bonus ? `🛢 油井启用 +$${bonus}`
+          : t.type === 'uplink' ? '🛰 卫星站上线!'
+          : wasNeutral ? (bonus ? `占领！+$${bonus}` : '占领！') : '夺占！';
+        this.fx.push({ type: 'text', text: fxTxt, color: t.type === 'uplink' ? '#6df2ff' : '#7ee787', x: t.x, y: t.y - 1, ttl: 95, max: 95 });
+        const msgTxt = t.type === 'derrick'
+          ? `🛢 已占领${label}！${bonus ? `获启采奖金 +$${bonus}，` : ''}持续产出 +$${TERRAIN_RULES.derrick.income}/5s`
+          : t.type === 'uplink'
+            ? `🛰 已占领${label}！解锁 13 格雷达视野、指挥官冷却 -20%、全军移速 +10%！`
+            : `${wasNeutral ? '已占领中立' : '已占领敌方'}${label}！`;
+        this.messages.push({ side: u.side, text: msgTxt, ttl: 165 });
         this.events.push({ type: 'capture' });
         addSurge(this, 22, t.x, t.y);
       }
@@ -1320,7 +1375,10 @@ export class World {
         // hold/guard 每 tick 都要跑姿态判定：guard 的 8 格拴绳必须在追击路径存在时也生效，
         // 否则目标跑远后 path 挂着，警戒变成无限追击
         else if ((e.order?.type === 'hold' || e.order?.type === 'guard') && e.weapon) this.updateStance(e);
-        if (e.weapon) updateCombat(this, e);
+        if (e.order?.type === 'attackBridge' && e.weapon) {
+          if (e.cooldown > 0) e.cooldown--;
+          updateBridgeAttack(this, e, effectiveRange);
+        } else if (e.weapon) updateCombat(this, e);
         else if (!e.path && (e.order?.type === 'move' || e.order?.type === 'attackmove')) this.arriveAdvance(e);
       } else {
         if (e.buildAnim > 0) e.buildAnim--;
@@ -1476,9 +1534,20 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
     if (isPlains) pair(24, -3, 3);
   }
   if (isRiver) {
-    // 河流对峙：中央横贯大河 + 双桥（桥列保持净空，blob 杂物后重清）
+    // 河流对峙：中央横贯大河 + 双桥（非星核模式支持真实炸毁断桥与工程兵修复重建）
     const columns = mode.rift ? RIFT.bridgeColumns : [20, 74];
-    w.bridges = columns.map(column => ({ x: column + 0.5, width: 5 }));
+    w.bridges = columns.map((column, id) => ({
+      id,
+      x: column + 0.5,
+      width: 5,
+      yStart: TERRAIN_RULES.bridge.yStart,
+      yEnd: TERRAIN_RULES.bridge.yEnd,
+      hp: TERRAIN_RULES.bridge.hp,
+      maxHp: TERRAIN_RULES.bridge.hp,
+      broken: false,
+      destructible: !mode.rift,
+      hutIds: [],
+    }));
     w.tiles.fill(T.WATER, w.idx(0, 44), w.idx(0, 52));
     for (const bridge of w.bridges) clearRect(w, bridge.x - bridge.width / 2, 42, bridge.width, 12);
     // 桥头矿区（渡河跳板）+ 桥头中立站 + 守桥护卫
@@ -1496,6 +1565,24 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
       clearRect(w, 16, 41, 3, 3); clearRect(w, 70, 41, 3, 3);
       w.addBuilding('neutral', 'outpost', 17, 42);
       w.addBuilding('neutral', 'outpost', 71, 42);
+      // PR #23 桥头维修小屋（两岸各 1 座无敌维修亭，工程兵抵达即可重建已炸毁的大桥）
+      for (const br of w.bridges) {
+        const hx = Math.floor(br.x + br.width / 2) + 1;
+        for (const hy of [43, 52]) {
+          clearRect(w, hx, hy, 1, 1);
+          const hut = placeNeutralStructure(w, 'bridge_hut', hx, hy, 3);
+          if (hut) {
+            hut.bridgeId = br.id;
+            br.hutIds.push(hut.id);
+          }
+        }
+      }
+      // 河谷两岸对称战略高地俯瞰阵地 + 沿河双战略油井
+      clearHighPlateau(w, 34, 34, 2, 2);
+      clearHighPlateau(w, 61, 61, 2, 2);
+      clearRect(w, 46, 35, 3, 3); clearRect(w, 46, 57, 3, 3);
+      placeNeutralStructure(w, 'derrick', 47, 36, 4);
+      placeNeutralStructure(w, 'derrick', 47, 58, 4);
       if (w.standardDuel) {
         w.addUnit('enemy', 'tyrant', w.bridges[0].x, 42.5);
         w.addUnit('enemy', 'tyrant', w.bridges[1].x, 53.5);
@@ -1515,6 +1602,18 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
     clearRect(w, 58 - mj, 41, 3, 3);
     w.addBuilding('neutral', 'outpost', 37 + mj, 43);
     w.addBuilding('neutral', 'outpost', 59 - mj, 42);
+    // PR #23 非星核模式：对称战术高地台地（+15% 射程/+12% 俯射/+2 视野）+ 战略油井 + 中央科技卫星站
+    if (!mode.rift) {
+      clearHighPlateau(w, 30, 35, 2, 2);
+      clearHighPlateau(w, 65, 60, 2, 2);
+      clearRect(w, 23, 47, 3, 3); clearRect(w, 69, 45, 3, 3);
+      placeNeutralStructure(w, 'derrick', 24, 48, 4);
+      placeNeutralStructure(w, 'derrick', 70, 46, 4);
+      if (mapType === 'standard' || mapType === 'plains') {
+        clearRect(w, 46, 43, 4, 4);
+        placeNeutralStructure(w, 'uplink', 47, 44, 4);
+      }
+    }
   }
 
   // 初始基地

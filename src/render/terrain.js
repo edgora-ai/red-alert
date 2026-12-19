@@ -92,7 +92,7 @@ export const BIOMES = {
     defaultWeather: 'clear',
     waterShallow: [0.032, 0.168, 0.215],
     waterDeep: [0.006, 0.026, 0.058],
-    mini: { [T.GRASS]: '#425638', [T.TREE]: '#263d24', [T.ROCK]: '#555963', [T.WATER]: '#173d56', [T.ORE]: '#b9903d' },
+    mini: { [T.GRASS]: '#425638', [T.TREE]: '#263d24', [T.ROCK]: '#555963', [T.WATER]: '#173d56', [T.ORE]: '#b9903d', [T.HIGH]: '#7a8862' },
   },
   river: {
     name: '晨雾河谷',
@@ -124,7 +124,7 @@ export const BIOMES = {
     defaultWeather: 'mist',
     waterShallow: [0.026, 0.215, 0.272],
     waterDeep: [0.005, 0.034, 0.076],
-    mini: { [T.GRASS]: '#38573f', [T.TREE]: '#203d27', [T.ROCK]: '#4f5e61', [T.WATER]: '#164965', [T.ORE]: '#be9842' },
+    mini: { [T.GRASS]: '#38573f', [T.TREE]: '#203d27', [T.ROCK]: '#4f5e61', [T.WATER]: '#164965', [T.ORE]: '#be9842', [T.HIGH]: '#6c876e' },
   },
   maze: {
     name: '玄武峡谷',
@@ -157,7 +157,7 @@ export const BIOMES = {
     defaultWeather: 'clear',
     waterShallow: [0.024, 0.124, 0.178],
     waterDeep: [0.006, 0.019, 0.044],
-    mini: { [T.GRASS]: '#40493e', [T.TREE]: '#29382a', [T.ROCK]: '#3f4352', [T.WATER]: '#153247', [T.ORE]: '#c49642' },
+    mini: { [T.GRASS]: '#40493e', [T.TREE]: '#29382a', [T.ROCK]: '#3f4352', [T.WATER]: '#153247', [T.ORE]: '#c49642', [T.HIGH]: '#6b7268' },
   },
   plains: {
     name: '战火草原',
@@ -189,7 +189,7 @@ export const BIOMES = {
     defaultWeather: 'clear',
     waterShallow: [0.030, 0.188, 0.232],
     waterDeep: [0.006, 0.030, 0.066],
-    mini: { [T.GRASS]: '#4a5f3b', [T.TREE]: '#2e4727', [T.ROCK]: '#64645e', [T.WATER]: '#18445c', [T.ORE]: '#c69d43' },
+    mini: { [T.GRASS]: '#4a5f3b', [T.TREE]: '#2e4727', [T.ROCK]: '#64645e', [T.WATER]: '#18445c', [T.ORE]: '#c69d43', [T.HIGH]: '#889464' },
   },
 };
 
@@ -234,6 +234,7 @@ export function createTerrainField(world) {
   const rockF = new Float32Array(w * h);
   const treeF = new Float32Array(w * h);
   const oreF = new Float32Array(w * h);
+  const highF = new Float32Array(w * h);
   const flatMask = new Uint8Array(w * h);
 
   // 桥梁路面、星核平台陆地区强制平地（y = 0），水格保持下凹、岩格保持隆起
@@ -272,6 +273,7 @@ export function createTerrainField(world) {
       else if (t === T.ROCK) rockF[i] = 1;
       else if (t === T.TREE) treeF[i] = 1;
       else if (t === T.ORE) oreF[i] = 1;
+      else if (t === T.HIGH) highF[i] = 1;
     }
   }
 
@@ -300,6 +302,7 @@ export function createTerrainField(world) {
   const sRock = blur(rockF, 1);
   const sTree = blur(treeF, 1);
   const sOre = blur(oreF, 1);
+  const sHigh = blur(highF, 1);
 
   const sampleField = (arr, x, y) => {
     const cx = Math.max(0, Math.min(w - 1.001, x - 0.5));
@@ -336,7 +339,7 @@ export function createTerrainField(world) {
       const txB = Math.max(0, Math.min(w - 1, Math.floor(x + 0.25)));
 
       // 格中心只查本格，边界顶点取相邻 2/4 格均值
-      let walkSum = 0, waterSum = 0, rockSum = 0, treeSum = 0, flatAny = 0, cnt = 0;
+      let walkSum = 0, waterSum = 0, rockSum = 0, treeSum = 0, highSum = 0, flatAny = 0, cnt = 0;
       const xs = isEdgeX ? [txA, txB] : [Math.min(w - 1, Math.floor(x))];
       const ys = isEdgeY ? [tyA, tyB] : [Math.min(h - 1, Math.floor(y))];
       for (const ty of ys) {
@@ -348,6 +351,7 @@ export function createTerrainField(world) {
           if (t === T.WATER) waterSum++;
           if (t === T.ROCK) rockSum++;
           if (t === T.TREE) treeSum++;
+          if (t === T.HIGH) highSum++;
           cnt++;
         }
       }
@@ -355,34 +359,40 @@ export function createTerrainField(world) {
       const waterRaw = waterSum / cnt;
       const rockRaw = rockSum / cnt;
       const treeRaw = treeSum / cnt;
+      const highRaw = highSum / cnt;
       const sw = sampleField(sWater, x, y);
       const sr = sampleField(sRock, x, y);
       const st = sampleField(sTree, x, y);
 
       let elev = 0;
-      // 1) 河床/湖泊自然下凹（中心 -0.74 ~ -0.94，岸线带有机弯曲过渡）
-      const waterMix = Math.max(waterRaw, sw * (1 - walkW));
-      if (waterMix > 0.05 && (!flatAny || waterRaw > 0.5)) {
-        const wobble = (fbm(x * 0.22, y * 0.22, 11) - 0.5) * 0.14;
-        const basin = smoothstep(0.08, 0.85, waterMix + wobble * (1 - waterRaw));
-        elev -= basin * (0.76 + fbm(x * 0.15, y * 0.15, 19) * 0.18);
+      // 0) PR #23 战略高地台地（可通行与筑防，台顶平齐 +0.88m，边缘自动形成光滑坡道）
+      if (highRaw > 0 && waterRaw === 0 && !flatAny) {
+        elev = highRaw * 0.88;
+      } else {
+        // 1) 河床/湖泊自然下凹（中心 -0.74 ~ -0.94，岸线带有机弯曲过渡）
+        const waterMix = Math.max(waterRaw, sw * (1 - walkW));
+        if (waterMix > 0.05 && (!flatAny || waterRaw > 0.5)) {
+          const wobble = (fbm(x * 0.22, y * 0.22, 11) - 0.5) * 0.14;
+          const basin = smoothstep(0.08, 0.85, waterMix + wobble * (1 - waterRaw));
+          elev -= basin * (0.76 + fbm(x * 0.15, y * 0.15, 19) * 0.18);
+        }
+        // 2) 岩石山体/玄武岩台地真实隆起（中心 +0.90 ~ +2.45，带阶梯层理与脊线）
+        const rockMix = Math.max(rockRaw, sr * (1 - walkW));
+        if (rockMix > 0.05 && !flatAny) {
+          const ridge = 1 - Math.abs(fbm(x * 0.18, y * 0.18, 29) * 2 - 1);
+          const coreBoost = smoothstep(0.45, 0.95, sr) * 0.72; // 多格岩群中央更高更巍峨
+          const mesa = smoothstep(0.12, 0.92, rockMix);
+          const rawH = mesa * (0.98 + ridge * 0.85 + coreBoost);
+          const terraced = rawH * 0.74 + Math.floor(rawH * 2.2 + 0.35) / 2.2 * 0.26;
+          elev += terraced;
+        }
+        // 3) 树林林下缓丘（纯不可通行格轻微隆起，增强森林立体感）
+        if (treeRaw > 0.2 && walkW < 0.5 && !flatAny && waterRaw === 0) {
+          elev += smoothstep(0.2, 0.95, treeRaw * 0.7 + st * 0.3) * (0.11 + fbm(x * 0.2, y * 0.2, 43) * 0.12);
+        }
+        // 严格守护可通行平地格中心与平坦掩码区域 y=0
+        if (walkW >= 0.99 || (flatAny && waterRaw === 0)) elev = 0;
       }
-      // 2) 岩石山体/玄武岩台地真实隆起（中心 +0.90 ~ +2.45，带阶梯层理与脊线）
-      const rockMix = Math.max(rockRaw, sr * (1 - walkW));
-      if (rockMix > 0.05 && !flatAny) {
-        const ridge = 1 - Math.abs(fbm(x * 0.18, y * 0.18, 29) * 2 - 1);
-        const coreBoost = smoothstep(0.45, 0.95, sr) * 0.72; // 多格岩群中央更高更巍峨
-        const mesa = smoothstep(0.12, 0.92, rockMix);
-        const rawH = mesa * (0.98 + ridge * 0.85 + coreBoost);
-        const terraced = rawH * 0.74 + Math.floor(rawH * 2.2 + 0.35) / 2.2 * 0.26;
-        elev += terraced;
-      }
-      // 3) 树林林下缓丘（纯不可通行格轻微隆起，增强森林立体感）
-      if (treeRaw > 0.2 && walkW < 0.5 && !flatAny && waterRaw === 0) {
-        elev += smoothstep(0.2, 0.95, treeRaw * 0.7 + st * 0.3) * (0.11 + fbm(x * 0.2, y * 0.2, 43) * 0.12);
-      }
-      // 严格守护可通行格中心与平坦掩码区域 y=0
-      if (walkW >= 0.99 || (flatAny && waterRaw === 0)) elev = 0;
       heights[gy * gw + gx] = elev;
     }
   }
@@ -415,7 +425,7 @@ export function createTerrainField(world) {
     return base;
   }
 
-  return { w, h, step, gw, gh, heights, sWater, sRock, sTree, sOre, sampleField, heightAt };
+  return { w, h, step, gw, gh, heights, sWater, sRock, sTree, sOre, sHigh, sampleField, heightAt };
 }
 
 // ---------- 程序化 512px 无缝 PBR 贴图库（单次生成全局缓存） ----------
@@ -696,18 +706,21 @@ function createSplatCanvas(world, field) {
       const sr = field.sampleField(field.sRock, wx, wy);
       const st = field.sampleField(field.sTree, wx, wy);
       const so = field.sampleField(field.sOre, wx, wy);
+      const sh = field.sHigh ? field.sampleField(field.sHigh, wx, wy) : 0;
 
-      // 岸线沙砾带（水陆交界） + 宏观干土纹理变化
+      // 岸线沙砾带（水陆交界） + 宏观干土纹理变化 + 战略高地斜坡石檐与战术平台混凝土
       const shore = smoothstep(0.04, 0.30, sw) * (1 - smoothstep(0.45, 0.85, sw));
       const dryPatch = smoothstep(0.56, 0.82, fbm(wx * 0.07, wy * 0.07, 5));
-      const dirt = clamp01(shore * 0.95 + dryPatch * 0.42 + st * 0.35);
-      const rock = clamp01(smoothstep(0.08, 0.65, sr));
+      const highRim = smoothstep(0.08, 0.48, sh) * (1 - smoothstep(0.62, 0.92, sh));
+      const highPad = smoothstep(0.52, 0.86, sh);
+      const dirt = clamp01(shore * 0.95 + dryPatch * 0.42 + st * 0.35 + highRim * 0.48);
+      const rock = clamp01(smoothstep(0.08, 0.65, sr) + highRim * 0.72);
       const ore = clamp01(smoothstep(0.06, 0.62, so));
 
       const i = (py * S + px) * 4;
       d[i] = Math.round(dirt * 255);
       d[i + 1] = Math.round(rock * 255);
-      d[i + 2] = 0; // B 通道：工业地基与道路（下方动态绘制）
+      d[i + 2] = Math.round(highPad * 205); // B 通道：高地战术台地 + 工业地基与道路
       d[i + 3] = Math.round(ore * 255);
     }
   }
