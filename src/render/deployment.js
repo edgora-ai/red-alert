@@ -180,22 +180,92 @@ function createStudioEnv(renderer) {
 function createTurntable() {
   const g = new THREE.Group();
   const pad = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.42, 1.54, 0.08, 36),
-    new THREE.MeshStandardMaterial({ color: 0x142230, roughness: 0.35, metalness: 0.8 }),
+    new THREE.CylinderGeometry(1.48, 1.66, 0.1, 40),
+    new THREE.MeshStandardMaterial({ color: 0x101c28, roughness: 0.3, metalness: 0.85 }),
   );
-  pad.position.y = -0.04;
+  pad.position.y = -0.05;
+  const innerPad = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.22, 1.28, 0.03, 36),
+    new THREE.MeshStandardMaterial({ color: 0x192a3c, roughness: 0.4, metalness: 0.78 }),
+  );
+  innerPad.position.y = 0.01;
   const ring1 = new THREE.Mesh(
-    new THREE.TorusGeometry(1.48, 0.018, 8, 48),
-    new THREE.MeshBasicMaterial({ color: 0x4ef0ff, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false }),
+    new THREE.TorusGeometry(1.54, 0.022, 10, 56),
+    new THREE.MeshBasicMaterial({ color: 0x38ecff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }),
   );
-  ring1.rotation.x = Math.PI / 2; ring1.position.y = 0.01;
+  ring1.rotation.x = Math.PI / 2; ring1.position.y = 0.015;
   const ring2 = new THREE.Mesh(
-    new THREE.RingGeometry(1.12, 1.18, 48),
-    new THREE.MeshBasicMaterial({ color: 0x7ef8ff, transparent: true, opacity: 0.35, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+    new THREE.RingGeometry(1.16, 1.24, 48),
+    new THREE.MeshBasicMaterial({ color: 0x7ef8ff, transparent: true, opacity: 0.42, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
   );
-  ring2.rotation.x = -Math.PI / 2; ring2.position.y = 0.012;
-  g.add(pad, ring1, ring2);
-  g.userData = { ring1, ring2 };
+  ring2.rotation.x = -Math.PI / 2; ring2.position.y = 0.028;
+  const accents = [ring1, ring2];
+  const pylons = new THREE.Group();
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const p = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.22, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0x243444, roughness: 0.35, metalness: 0.8 }),
+    );
+    p.position.set(Math.cos(a) * 1.62, 0.06, Math.sin(a) * 1.62);
+    p.rotation.y = -a;
+    const tip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.1, 0.04, 0.1),
+      new THREE.MeshBasicMaterial({ color: 0x38ecff }),
+    );
+    tip.position.set(Math.cos(a) * 1.62, 0.18, Math.sin(a) * 1.62);
+    tip.rotation.y = -a;
+    accents.push(tip);
+    pylons.add(p, tip);
+  }
+  const outerArcs = new THREE.Group();
+  for (let i = 0; i < 6; i++) {
+    const seg = new THREE.Mesh(
+      new THREE.RingGeometry(1.74, 1.82, 12, 1, (i / 6) * Math.PI * 2, 0.65),
+      new THREE.MeshBasicMaterial({ color: 0x38ecff, transparent: true, opacity: 0.55, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    seg.rotation.x = -Math.PI / 2; seg.position.y = 0.015;
+    accents.push(seg);
+    outerArcs.add(seg);
+  }
+  g.add(pad, innerPad, ring1, ring2, pylons, outerArcs);
+  g.userData = { accents, outerArcs };
+  return g;
+}
+
+// 电影级机库体积聚光灯锥 + 64 颗 3D 浮升能量火花尘埃
+function createHangarAtmosphere() {
+  const g = new THREE.Group();
+  const beamMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    uniforms: { uColor: { value: new THREE.Color(0x45dcff) } },
+    vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform vec3 uColor; varying vec2 vUv; void main() { float fade = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.15, vUv.y); gl_FragColor = vec4(uColor, fade * 0.095); }`,
+  });
+  const cone1 = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 2.6, 8.5, 24, 1, true), beamMat);
+  cone1.position.set(0.6, 2.8, -0.4); cone1.rotation.z = 0.24;
+  const cone2 = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 1.8, 7.5, 20, 1, true), beamMat);
+  cone2.position.set(-1.1, 2.5, 0.9); cone2.rotation.z = -0.32;
+  g.add(cone1, cone2);
+
+  const count = 64;
+  const pos = new Float32Array(count * 3);
+  const meta = [];
+  for (let i = 0; i < count; i++) {
+    const ang = (i * 2.39996) % (Math.PI * 2);
+    const r = 0.7 + ((i * 73) % 100) / 100 * 2.6;
+    const y = -0.8 + ((i * 37) % 100) / 100 * 4.2;
+    pos[i * 3] = Math.cos(ang) * r;
+    pos[i * 3 + 1] = y;
+    pos[i * 3 + 2] = Math.sin(ang) * r;
+    meta.push({ ang, r, y0: y, spd: 0.18 + (i % 7) * 0.05 });
+  }
+  const pGeo = new THREE.BufferGeometry();
+  pGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pMat = new THREE.PointsMaterial({ color: 0x6ef6ff, size: 0.065, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false });
+  const sparks = new THREE.Points(pGeo, pMat);
+  g.add(sparks);
+  g.userData = { beamMat, sparks, pGeo, pMat, meta };
   return g;
 }
 
@@ -207,45 +277,48 @@ export function showDeployment() {
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.14;
+  renderer.toneMappingExposure = 1.18;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(31, 1, .1, 40);
   const envRT = createStudioEnv(renderer);
   scene.environment = envRT.texture;
   scene.add(new THREE.HemisphereLight(0xdff2ff, 0x385888, 1.35));
-  const key = new THREE.DirectionalLight(0xfff1d8, 3.2), rim = new THREE.DirectionalLight(0x5fcfff, 5.2);
-  const fill = new THREE.DirectionalLight(0x98c4e8, 1.1);
+  const key = new THREE.DirectionalLight(0xfff1d8, 3.4), rim = new THREE.DirectionalLight(0x5fcfff, 5.6);
+  const fill = new THREE.DirectionalLight(0x98c4e8, 1.15);
   key.position.set(2.4, 4.2, -1.8); rim.position.set(-2.2, 1.4, 3.2); fill.position.set(1.5, 1.2, 2.8);
   scene.add(key, rim, fill);
   const turntable = createTurntable();
   turntable.visible = false;
-  scene.add(turntable);
-  let model = null, currentKey = null, modelStartMs = 0;
+  const atmos = createHangarAtmosphere();
+  scene.add(turntable, atmos);
+  let model = null, currentKey = null, modelStartMs = 0, dragYaw = 0, dragging = false, dragX = 0;
   const buildShowcase = (kind = 'falcon', faction = 'player') => {
     const keyId = `${kind}:${faction}`;
     if (currentKey === keyId && model) return;
     if (model) { scene.remove(model); disposeHangarModel(model); }
     currentKey = keyId;
     modelStartMs = performance.now();
+    dragYaw = 0;
     const paint = faction === 'enemy' ? 'enemy' : 'player';
     const isGround = kind === 'titan' || kind === 'apoc';
     turntable.visible = isGround;
-    const accent = paint === 'enemy' ? 0xff5a36 : 0x4ef0ff;
-    turntable.userData.ring1.material.color.setHex(accent);
-    turntable.userData.ring2.material.color.setHex(accent);
+    const accent = paint === 'enemy' ? 0xff5a36 : 0x38ecff;
+    for (const m of turntable.userData.accents) m.material.color.setHex(accent);
+    atmos.userData.beamMat.uniforms.uColor.value.setHex(accent);
+    atmos.userData.pMat.color.setHex(paint === 'enemy' ? 0xffaa62 : 0x6ef6ff);
     if (kind === 'titan') {
       model = buildHeroTitan(paint);
-      model.scale.setScalar(1.06);
-      model.position.set(0.05, -0.22, 0.1);
-      turntable.position.set(0.05, -0.22, 0.1);
+      model.scale.setScalar(0.95);
+      model.position.set(0.05, -0.34, 0.1);
+      turntable.position.set(0.05, -0.34, 0.1);
     } else if (kind === 'apoc') {
       model = buildHeroApoc(paint);
-      model.scale.setScalar(1.36);
+      model.scale.setScalar(1.34);
       model.position.set(0.05, -0.02, 0.08);
       turntable.position.set(0.05, -0.02, 0.08);
     } else if (kind === 'kirov') {
       model = buildHeroKirov(paint);
-      model.scale.setScalar(0.95);
-      model.position.set(0, 0.55, 0);
+      model.scale.setScalar(0.96);
+      model.position.set(0, 0.56, 0);
     } else if (kind === 'carrier') {
       model = buildHeroCarrier(paint);
       model.scale.setScalar(0.84);
@@ -273,19 +346,31 @@ export function showDeployment() {
     const t = now / 1000;
     const localT = Math.max(0, (performance.now() - modelStartMs) / 1000);
     const ud = model.userData;
-    if (turntable.visible) turntable.rotation.y = -t * 0.22;
+    if (turntable.visible) {
+      turntable.rotation.y = -t * 0.22;
+      turntable.userData.outerArcs.rotation.y = t * 0.55;
+    }
+    const pa = atmos.userData.pGeo.attributes.position;
+    for (let i = 0; i < atmos.userData.meta.length; i++) {
+      const m = atmos.userData.meta[i];
+      const y = -0.8 + ((m.y0 + 0.8 + t * m.spd) % 4.2);
+      const a = m.ang + t * 0.12;
+      pa.setXYZ(i, Math.cos(a) * m.r, y, Math.sin(a) * m.r);
+    }
+    pa.needsUpdate = true;
     if (ud.airframe) {
       animateFalcon(model, t, false, false);
       model.rotation.x = -.17 + Math.cos(t * .51) * .055;
       model.rotation.z = -.15 + Math.sin(t * .71) * .025;
-      model.rotation.y += ((cursor * .23 + Math.sin(t * .36) * .085) - model.rotation.y) * .06;
+      model.rotation.y += ((cursor * .23 + dragYaw + Math.sin(t * .36) * .085) - model.rotation.y) * .06;
     } else {
-      // 切换机型时从最具威慑力的前 3/4 英雄视角平缓展示（正对炮管/鲨鱼嘴/双前甲板）
-      const baseYaw = { titan: 0.72, apoc: 0.42, kirov: 0.36, carrier: 0.32 }[ud.showcaseKind] ?? 0.4;
+      // 切换机型时从最具威慑力的前 3/4 英雄视角平缓展示（支持鼠标左键拖拽 360° 自由旋转）
+      const baseYaw = { titan: 0.58, apoc: 0.42, kirov: 0.36, carrier: 0.32 }[ud.showcaseKind] ?? 0.4;
       model.rotation.x = 0.04;
       model.rotation.z = 0;
-      model.rotation.y = baseYaw + localT * 0.16 + cursor * 0.85;
+      model.rotation.y = baseYaw + localT * 0.16 + cursor * 0.6 + dragYaw;
       if (ud.prism) ud.prism.rotation.y = t * 2.2;
+      if (ud.spinRings) ud.spinRings.forEach((r, i) => { r.rotation.z = t * (i % 2 ? -1.4 : 1.8); });
       if (ud.shieldDome) {
         ud.shieldDome.rotation.y = t * 0.45;
         if (ud.shieldDome.userData?.shaderMat) ud.shieldDome.userData.shaderMat.uniforms.uTime.value = t;
@@ -306,7 +391,15 @@ export function showDeployment() {
     }
     renderer.render(scene, camera);
   };
-  const aim = e => { cursor = e.clientX / innerWidth - .5; };
+  const onDown = e => {
+    if (e.button !== 0 || e.target?.closest?.('.briefing, .lobby-tools, #showcaseBar, dialog')) return;
+    dragging = true; dragX = e.clientX;
+  };
+  const aim = e => {
+    if (dragging) { dragYaw += (e.clientX - dragX) * 0.008; dragX = e.clientX; return; }
+    cursor = e.clientX / innerWidth - .5;
+  };
+  const onUp = () => { dragging = false; };
   const resize = () => {
     landscape(bg);
     const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -317,15 +410,20 @@ export function showDeployment() {
     camera.lookAt(center); camera.updateProjectionMatrix();
     cancelAnimationFrame(frame); draw(0);
   };
+  window.addEventListener('pointerdown', onDown);
   window.addEventListener('pointermove', aim);
+  window.addEventListener('pointerup', onUp);
   window.addEventListener('resize', resize);
   resize();
   const close = () => {
+    window.removeEventListener('pointerdown', onDown);
     window.removeEventListener('pointermove', aim);
+    window.removeEventListener('pointerup', onUp);
     window.removeEventListener('resize', resize);
     cancelAnimationFrame(frame);
     disposeHangarModel(model);
     disposeHangarModel(turntable);
+    atmos.traverse(o => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
     envRT?.dispose();
     renderer.dispose();
   };

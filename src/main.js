@@ -191,12 +191,12 @@ window.addEventListener('keydown', e => {
 });
 const SHOWCASE_INFO = {
   falcon: f => f === 'enemy'
-    ? ['XF–01R  /  CRIMSON FALCON', '赤隼指挥机', '折跃回溯　/　相位力场　/　星穹裂变　/　模组三选一']
-    : ['XF–01  /  FALCON', '白隼指挥机', '折跃回溯　/　相位力场　/　星穹裂变　/　模组三选一'],
-  titan: () => ['MK–IV  /  AEGIS TITAN', '泰坦重型机甲', '3D 偏导能量护盾　/　双联电磁轨炮　/　主动技[W] 电磁贯穿炮'],
-  apoc: () => ['HV–09  /  APOCALYPSE', '天启四履带重坦', '四履带破城撞角　/　180mm 双联主炮　/　主动技[W] 聚变冲锋'],
-  kirov: () => ['KZ–77  /  KIROV DREADNOUGHT', '基洛夫重型飞艇', '鲨鱼嘴重装甲　/　拆建伤害 +35%　/　坠毁引发范围巨爆'],
-  carrier: () => ['CVN–X  /  METEOR CARRIER', '空天航母「陨星」', '6 架 3D 盘旋拦截机　/　四反重力引擎　/　主动技[W] 蜂群突袭'],
+    ? ['XF–01R  /  CRIMSON FALCON', '赤隼指挥机', '折跃回溯　/　相位力场　/　星穹裂变　·　拖动可 360° 检视']
+    : ['XF–01  /  FALCON', '白隼指挥机', '折跃回溯　/　相位力场　/　星穹裂变　·　拖动可 360° 检视'],
+  titan: () => ['MK–IV  /  AEGIS TITAN', '泰坦重型机甲', '四翼等离子光刃　/　全息前臂盾　/　主动技[W] 电磁贯穿炮'],
+  apoc: () => ['HV–09  /  APOCALYPSE', '天启四履带重坦', '热能激光瞄准　/　180mm 助推双炮　/　主动技[W] 聚变冲锋'],
+  kirov: () => ['KZ–77  /  KIROV DREADNOUGHT', '基洛夫重型飞艇', '铁甲鲨鱼嘴　/　磁暴背脊　/　主动技[W] 地狱毯式轰炸'],
+  carrier: () => ['CVN–X  /  METEOR CARRIER', '空天航母「陨星」', '力场机库峡谷　/　6 隐身光尾无人机　/　主动技[W] 蜂群突袭'],
 };
 let showcaseKind = 'falcon';
 let manualShowcase = false;

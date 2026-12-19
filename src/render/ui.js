@@ -339,7 +339,7 @@ export class UI {
       if (item === 'titan') tags.push('护盾 250', '贯穿炮[W]');
       if (item === 'apoc') tags.push('四履带', '聚变冲锋[W]');
       if (item === 'carrier') tags.push('6 无人机', '蜂群突袭[W]');
-      if (item === 'kirov') tags.push('拆建 +35%', '坠毁巨爆');
+      if (item === 'kirov') tags.push('拆建 +35%', '毯式轰炸[W]', '坠毁巨爆');
       bars.push(statBar('耐久', def.hp, 1200, def.hp, 'hp'));
       if (w) {
         const dps = Math.round((w.dmg * (w.burst || 1)) * 30 / w.cooldown);
@@ -354,7 +354,7 @@ export class UI {
       if (item === 'titan') notes.push('内置 250 3D 能量护盾，主动技[W]「电磁贯穿炮」直线高伤+瘫痪');
       if (item === 'apoc') notes.push('主动技[W]「聚变冲锋」加速 75%、减伤 55% 并碾压撞击周身敌军');
       if (item === 'carrier') notes.push('6 架 3D 拦截无人机护航，主动技[W]「蜂群突袭」瞬间 6 连集中俯冲打击');
-      if (item === 'kirov') notes.push('升空触发全图警报，对建筑伤害 135%，坠毁触发 360 范围巨爆');
+      if (item === 'kirov') notes.push('升空触发全图警报，对建筑伤害 135%，主动技[W]「地狱毯式轰炸 ×5」，坠毁触发 360 范围巨爆');
       if (def.stealth && item !== 'mirage') notes.push('静止隐形/伪装，开火现形');
       if (def.deploys) notes.push('按 D 就地展开为建造厂');
     } else {
@@ -805,7 +805,7 @@ export class UI {
         const pct = cd <= 0 ? 100 : Math.max(0, Math.min(100, (1 - cd / spec.cooldown) * 100));
         const ready = cd <= 0 && !(hero.stun > 0) && !this.game.paused;
         skillBtn.classList.toggle('ready', ready);
-        skillBtn.classList.toggle('is-red', hero.type === 'apoc');
+        skillBtn.classList.toggle('is-red', hero.type === 'apoc' || hero.type === 'kirov');
         skillBtn.classList.toggle('is-amber', hero.type === 'carrier');
         skillBtn.disabled = this.game.paused || !!w.winner || !ready;
         skillBtn.style.setProperty('--cd', `${pct.toFixed(1)}%`);

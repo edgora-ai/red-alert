@@ -215,6 +215,11 @@ export const HERO_SKILLS = {
     cooldown: 26 * TICK_RATE, range: 10.5, strikes: 6, dmg: 95,
     desc: '释放 6 架舰载拦截机齐射俯冲，对 10.5 格内敌军发动高能激光风暴',
   },
+  kirov: {
+    id: 'carpet', name: '地狱毯式轰炸', hotkey: 'W',
+    cooldown: 26 * TICK_RATE, bombs: 5, step: 1.55, dmg: 145, radius: 2.6,
+    desc: '沿航向连续投掷 5 枚高爆燃烧航弹，掀起 8 格连环烈焰轰炸带',
+  },
 };
 
 // M5 指挥官支援技能（蓝军：卫星扫描/电磁脉冲；红军：前沿空降/战术铁幕）

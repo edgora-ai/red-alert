@@ -117,6 +117,20 @@ test('基洛夫坠毁巨爆与重坦殉爆炮塔飞天：击毁基洛夫触发 k
   assert.ok(w.fx.some(f => f.type === 'turretPop'), '重型战车击毁应产出 turretPop 炮塔飞天特效');
 });
 
+test('英雄主动技 4：基洛夫「地狱毯式轰炸」沿航向 5 连爆破与燃烧残焰，老兵英雄大招冷却缩减 25%', () => {
+  const w = createSkirmish(60607, 'plains', GAME_MODES.classic, redPlayerSeats());
+  const kirov = w.addUnit('player', 'kirov', 42.5, 48.5);
+  kirov.level = 1; // 老兵解锁 -25% 终极冷却
+  const foeA = w.addUnit('enemy', 'cheetah', 44.0, 48.5);
+  const foeB = w.addUnit('enemy', 'cheetah', 47.0, 48.5);
+  const hpA0 = foeA.hp, hpB0 = foeB.hp;
+
+  assert.equal(w.issueCommand('player', { type: 'unitSkill', ids: [kirov.id], x: 52, y: 48.5 }), true);
+  assert.ok(foeA.hp < hpA0 && foeB.hp < hpB0, '毯式轰炸带沿途两辆敌坦都应受到高爆轰炸伤害');
+  assert.equal(w.fx.filter(f => f.type === 'carpetFlame').length, HERO_SKILLS.kirov.bombs);
+  assert.equal(kirov.skillCd, Math.round(HERO_SKILLS.kirov.cooldown * 0.75), '老兵英雄主动技冷却应缩减 25%');
+});
+
 test('玩法模式「机甲决战 · APEX」：全科技就位、旗舰轨道空投落地、45s 超武解禁且 AI 对战确定性可复现', () => {
   const runApex = () => {
     const m = createMatch({ seed: 60699, map: 'plains', mode: GAME_MODES.apex, seats: presetSeats(2, false, 'normal', true) });

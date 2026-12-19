@@ -589,7 +589,7 @@ export class Renderer {
         const paint = w.paint(e.side);
         const model = e.kind === 'unit' ? this.unitBatches.create(e.type, paint) : { group: buildBuildingModel(e.type, paint) };
         const { group } = model;
-        const unitTop = { falcon: 1.23, ghost: 1.6, reaper: 1.95, titan: 1.98, kirov: 1.25, apoc: 1.08, prism: 0.92, gunship: 1.2, carrier: 1.2 }[e.type] ?? 0.65;
+        const unitTop = { falcon: 1.23, ghost: 1.6, reaper: 1.95, titan: 2.38, kirov: 1.25, apoc: 1.08, prism: 0.92, gunship: 1.2, carrier: 1.2 }[e.type] ?? 0.65;
         const unitRad = { falcon: 1.54, titan: 0.95, apoc: 1.05, kirov: 1.68, carrier: 1.88, gunship: 1.05, prism: 0.72, mlrs: 0.72, longsword: 0.72 }[e.type] ?? 0.58;
         rec = {
           ...model, kind: e.kind, side: e.side, paint,
@@ -1126,7 +1126,26 @@ export class Renderer {
         }
         rec.chev.position.y = rec.topY + (ud.airframe ? 1.9 : w.rift ? .73 : .52);
         rec.chev.visible = true;
-      } else if (rec.chev) rec.chev.visible = false;
+        // 老兵英雄单位脚下浮现旋转金色光环（直观体现 -25% 终极技冷却加速）
+        if (['titan', 'apoc', 'kirov', 'carrier'].includes(e.type)) {
+          if (!rec.vetRing) {
+            const vr = new THREE.Mesh(
+              new THREE.RingGeometry(rec.r * 0.92, rec.r * 1.05, 32),
+              new THREE.MeshBasicMaterial({ color: 0xffd25a, side: THREE.DoubleSide, transparent: true, opacity: 0.58, blending: THREE.AdditiveBlending, depthWrite: false }),
+            );
+            vr.rotation.x = -Math.PI / 2;
+            vr.renderOrder = 6;
+            rec.vetRing = vr;
+            this.scene.add(vr);
+          }
+          rec.vetRing.visible = true;
+          rec.vetRing.position.set(e.x, 0.052, e.y);
+          rec.vetRing.rotation.z = -this.animTime * 0.8;
+        }
+      } else {
+        if (rec.chev) rec.chev.visible = false;
+        if (rec.vetRing) rec.vetRing.visible = false;
+      }
 
       // 选中战术准星环（四段角标 + 缓慢轨道旋转 + 呼吸脉冲）
       if (sel && e.side === 'player') {
@@ -1226,6 +1245,10 @@ export class Renderer {
     if (rec.siegeRing) {
       this.scene.remove(rec.siegeRing);
       this.disposeModel(rec.siegeRing);
+    }
+    if (rec.vetRing) {
+      this.scene.remove(rec.vetRing);
+      this.disposeModel(rec.vetRing);
     }
   }
 
@@ -1359,10 +1382,20 @@ export class Renderer {
             new THREE.CylinderGeometry(0.44, 0.44, 1, 12, 1, true),
             new THREE.MeshBasicMaterial({ color: 0x38e8ff, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
           );
+          // 地面熔融等离子灼烧裂痕带（沿电磁光束在地面烧出炽热青白沟壑）
+          const gp1 = new THREE.Vector3(f.x1, 0.06, f.y1), gp2 = new THREE.Vector3(f.x2, 0.06, f.y2);
+          const scar = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.75, gp1.distanceTo(gp2)),
+            new THREE.MeshBasicMaterial({ color: 0x6ef8ff, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+          );
+          scar.position.copy(gp1).add(gp2).multiplyScalar(0.5);
+          scar.rotation.x = -Math.PI / 2;
+          scar.rotation.z = -Math.atan2(f.x2 - f.x1, f.y2 - f.y1);
+          scar.userData.baseO = 0.72;
           this.stretchBetween(core, p1, p2);
           this.stretchBetween(outer, p1, p2);
           core.userData.baseO = 1; outer.userData.baseO = 0.65;
-          g.add(core, outer);
+          g.add(core, outer, scar);
           const dir = p2.clone().sub(p1).normalize();
           const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
           for (let i = 1; i <= 4; i++) {
@@ -1383,6 +1416,21 @@ export class Renderer {
         f._mesh.children[0].scale.x = f._mesh.children[0].scale.z = wScale;
         f._mesh.children[1].scale.x = f._mesh.children[1].scale.z = wScale;
         for (const c of f._mesh.children) if (c.material) c.material.opacity = (c.userData.baseO ?? 1) * a;
+      } else if (f.type === 'carpetFlame') {
+        // 基洛夫「地狱毯式轰炸」持续燃烧火海残焰环
+        if (!f._done) {
+          f._done = true;
+          this.spawnScorch(f.x, f.y, 2.3);
+          this.particles.ring(f.x, f.y, 0.25, f.r || 2.1, 0xff5a18, 0.48);
+        }
+        if (this.animDt > 0 && Math.random() < this.animDt * 18) {
+          const ang = Math.random() * Math.PI * 2, rr = Math.random() * 1.1;
+          this.particles.spawn({
+            x: f.x + Math.cos(ang) * rr, y: 0.2, z: f.y + Math.sin(ang) * rr,
+            vx: (Math.random() - 0.5) * 0.4, vy: 1.5 + Math.random() * 1.4, vz: (Math.random() - 0.5) * 0.4,
+            life: 0.45, size: 0.34, sizeEnd: 0.05, col0: 0xffe080, col1: 0xd92808, alpha: 0.88,
+          });
+        }
       } else if (f.type === 'juggernautStart' && !f._done) {
         f._done = true;
         const r = f.r || 2.8;

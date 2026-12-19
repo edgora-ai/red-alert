@@ -428,7 +428,10 @@ export function aiContestCrate(world, side, diff) {
   world.issueCommand(side, { type: 'attackmove', ids: idle.slice(0, 2).map(u => u.id), x: nearest.x, y: nearest.y });
 }
 
-// 终极英雄单位主动大招（泰坦电磁贯穿炮 / 天启聚变冲锋 / 空天航母蜂群突袭）
+// 终极英雄单位主动大招（泰坦电磁贯穿炮 / 天启聚变冲锋 / 空天航母蜂群突袭 / 基洛夫地狱毯式轰炸；老兵冷却 -25%）
+function heroSkillCd(u, spec) {
+  return (u.level || 0) >= 1 ? Math.round(spec.cooldown * 0.75) : spec.cooldown;
+}
 export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
   if (world.winner || !world.sides[side] || world.eliminated.has(side)) return false;
   let castAny = false;
@@ -468,7 +471,7 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
         applyDamage(world, t, spec.dmg, 'energy', u);
         hits++;
       }
-      u.skillCd = spec.cooldown;
+      u.skillCd = heroSkillCd(u, spec);
       u.recoil = 6;
       world.fx.push({ type: 'railbeam', side, x1: u.x, y1: u.y, x2, y2, ttl: 26, max: 26 });
       world.events.push({ type: 'railbeam', x: u.x, y: u.y });
@@ -478,7 +481,7 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
       castAny = true;
     } else if (u.type === 'apoc') {
       u.juggernaut = spec.duration;
-      u.skillCd = spec.cooldown;
+      u.skillCd = heroSkillCd(u, spec);
       splashDamage(world, u.x, u.y, { dmg: 100, dtype: 'shell', splash: 2.5 }, u, side);
       world.fx.push({ type: 'juggernautStart', side, x: u.x, y: u.y, r: 2.8, ttl: 24, max: 24 });
       world.events.push({ type: 'juggernaut', x: u.x, y: u.y });
@@ -509,10 +512,32 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
           ttl: 18, max: 18,
         });
       }
-      u.skillCd = spec.cooldown;
+      u.skillCd = heroSkillCd(u, spec);
       world.events.push({ type: 'swarm', x: u.x, y: u.y });
       if (side === world.humanSide) {
         world.fx.push({ type: 'text', text: '蜂群突袭 ×6！', color: '#ffaa54', x: u.x, y: u.y - 0.9, ttl: 65, max: 65 });
+      }
+      castAny = true;
+    } else if (u.type === 'kirov') {
+      let dir = u.dir;
+      if (typeof tx === 'number' && typeof ty === 'number' && Math.hypot(tx - u.x, ty - u.y) > 0.2) {
+        dir = Math.atan2(ty - u.y, tx - u.x);
+      } else {
+        const lock = u.targetId != null ? world.entities.get(u.targetId) : null;
+        if (lock && !lock.dead && world.hostile(side, lock.side)) dir = Math.atan2(lock.y - u.y, lock.x - u.x);
+      }
+      u.dir = dir;
+      for (let i = 0; i < spec.bombs; i++) {
+        const bx = clamp(u.x + Math.cos(dir) * (i * spec.step), 1, world.w - 1);
+        const by = clamp(u.y + Math.sin(dir) * (i * spec.step), 1, world.h - 1);
+        splashDamage(world, bx, by, { dmg: spec.dmg, dtype: 'shell', splash: spec.radius }, u, side);
+        world.fx.push({ type: 'boom', x: bx, y: by, r: 1.65, ttl: 18, max: 18, shake: i === 0 ? 0.45 : 0.15 });
+        world.fx.push({ type: 'carpetFlame', x: bx, y: by, r: 2.1, ttl: 54, max: 54 });
+      }
+      u.skillCd = heroSkillCd(u, spec);
+      world.events.push({ type: 'boom', big: true, x: u.x, y: u.y });
+      if (side === world.humanSide) {
+        world.fx.push({ type: 'text', text: '地狱毯式轰炸 ×5！', color: '#ff6e38', x: u.x, y: u.y - 0.9, ttl: 70, max: 70 });
       }
       castAny = true;
     }
@@ -536,6 +561,9 @@ export function aiUseHeroSkills(world, side, diff) {
       if (foes.filter(f => dist(u.x, u.y, f.x, f.y) <= HERO_SKILLS.carrier.range).length >= 2) {
         castHeroSkill(world, side, [u.id]);
       }
+    } else if (u.type === 'kirov') {
+      const target = foes.find(f => dist(u.x, u.y, f.x, f.y) <= 6);
+      if (target) castHeroSkill(world, side, [u.id], target.x, target.y);
     }
   }
 }
