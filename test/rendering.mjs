@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from '../vendor/three.module.min.js';
 import { Renderer } from '../src/render/renderer.js';
+import { Particles } from '../src/render/particles.js';
 import { UnitBatches } from '../src/render/unitBatches.js';
 import { BIOMES, getBiome, createTerrainField, createWorldFog, updateWorldFog } from '../src/render/terrain.js';
 import { loadManifest, getLoadedModel, applyTeamPaint } from '../src/render/assetLoader.js';
@@ -348,6 +349,90 @@ test('M2/M4 资产管线兜底回退、载具炮塔独立跟踪与 3D 放置全�
     assert.equal(renderer.ghostModelSlot.children.length, 1);
     renderer.ensureGhostModel(null);
     assert.equal(renderer.ghostModelSlot.children.length, 0);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('PR7 三批次粒子反弹物理、冷却熔岩弹坑、履带压痕与氛围迷雾隔离', () => {
+  const prevDoc = globalThis.document;
+  const grad = { addColorStop() {} };
+  const stubCtx = new Proxy({
+    createLinearGradient: () => grad,
+    createRadialGradient: () => grad,
+    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+  }, { get: (t, k) => t[k] ?? (() => {}) });
+  globalThis.document = { createElement: () => ({ width: 64, height: 64, getContext: () => stubCtx }) };
+  try {
+    // 1) 三批次粒子系统：爆炸填充光晕/星芒火花/有机烟团三层，且反弹火花触地后向上回弹
+    const scene = new THREE.Scene();
+    const parts = new Particles(scene, 1);
+    assert.equal(parts.layers.length, 3);
+    parts.explosion(10, 10, 1.0, false);
+    assert.ok(parts.add.parts.length > 0 && parts.sparks.parts.length > 0 && parts.smoke.parts.length > 0, '陆地爆炸应同时生成三层粒子');
+    parts.reset();
+    parts.spawn({ layer: 'spark', x: 5, y: 0.08, z: 5, vy: -4, life: 1, size: 0.1, col0: 0xffffff, grav: -10, bounce: true });
+    parts.update(0.05);
+    assert.ok(parts.sparks.parts[0].vy > 0, 'bounce 弹片火花落地后应向上反弹而非归零');
+
+    // 水面爆炸只生成水花与双涟漪，不生成火球与焦土
+    parts.reset();
+    parts.explosion(12, 12, 0.9, true);
+    assert.equal(parts.sprites.filter(s => s.m.visible).length, 0, '水面爆炸不应出现火球精灵');
+    assert.equal(parts.decals.filter(d => d.m.visible).length, 0, '水面爆炸不应留下焦土');
+    assert.equal(parts.rings.filter(r => r.m.visible).length, 2, '水面爆炸应激起双层扩散涟漪');
+
+    // 2) 冷却熔岩弹坑、装甲履带压痕及换局 GPU 回收
+    const renderer = fixture();
+    renderer.scorchTex = new THREE.Texture();
+    renderer.moltenTex = new THREE.Texture();
+    renderer.trackTex = new THREE.Texture();
+    renderer.scorchPool = [];
+    renderer.moltenPool = [];
+    renderer.trackPool = [];
+    renderer.scorchCursor = renderer.moltenCursor = renderer.trackCursor = 0;
+    renderer.spawnScorch(15, 15, 1.8, true);
+    renderer.stampTrack(14, 15, 0.5, 1.0);
+    assert.equal(renderer.scorchPool.length, 1);
+    assert.equal(renderer.moltenPool.length, 1);
+    assert.equal(renderer.trackPool.length, 1);
+    const molten = renderer.moltenPool[0];
+    const ttl0 = molten.userData.ttl;
+    renderer.meshedFx = new Set();
+    renderer.boomLights = [];
+    renderer.game.paused = true;
+    renderer.syncFx();
+    assert.equal(molten.userData.ttl, ttl0, '暂停时熔岩弹坑冷却应完全冻结');
+    renderer.game.paused = false;
+    renderer.frameDt = 0.5;
+    renderer.syncFx();
+    assert.ok(molten.userData.ttl < ttl0, '恢复运行后熔岩弹坑应平滑降温');
+
+    // 3) 氛围粒子严守战争迷雾：全黑未探索地图绝不泄漏粒子
+    renderer.particles = parts;
+    parts.reset();
+    renderer.world.fog.fill(0);
+    renderer.viewCam = { x: 48, y: 48, dist: 20 };
+    renderer.quality = { particleBudget: 1 };
+    renderer.ambientT = 0;
+    renderer.animDt = 0.2;
+    for (let i = 0; i < 10; i++) { renderer.ambientT = 0; renderer.syncAmbient(); }
+    assert.equal(parts.add.parts.length + parts.sparks.parts.length + parts.smoke.parts.length, 0, '未探索迷雾区绝不能生成环境氛围粒子');
+
+    // 换局清理三个贴花池（释放几何体与材质但不破坏共享纹理）
+    let disposed = 0;
+    molten.geometry.addEventListener('dispose', () => disposed++);
+    molten.material.addEventListener('dispose', () => disposed++);
+    Object.assign(renderer, {
+      terrainLayers: [], trailMap: new Map(),
+      buildGround() {}, buildWater() {}, buildDeco() {}, buildFogPlane() {},
+    });
+    renderer.setWorld(new World());
+    assert.equal(disposed, 2);
+    assert.equal(renderer.scorchPool.length, 0);
+    assert.equal(renderer.moltenPool.length, 0);
+    assert.equal(renderer.trackPool.length, 0);
   } finally {
     globalThis.document = prevDoc;
   }

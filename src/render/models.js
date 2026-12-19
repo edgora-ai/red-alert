@@ -901,40 +901,50 @@ export function makeSandbags() {
   g.add(bag(0, 0.2, -0.01));
   return g;
 }
-// 多层棱角玄武岩露头（主岩体 + 伴生碎岩，取代单一圆球）
+// 多层棱角玄武岩露头（主岩脊 + 侧翼断层 + 碎岩崩积 + 顶部微苔风化面，轮廓硬朗）
 export function makeRock() {
   const g = new THREE.Group();
-  const main = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), mat(0x565a62, { rough: 0.94, metal: 0.04, noWear: true }));
-  main.position.set(0, 0.14, 0);
-  main.scale.set(1.25, 0.85, 1.05);
+  const main = new THREE.Mesh(new THREE.DodecahedronGeometry(0.25, 0), mat(0x525760, { rough: 0.92, metal: 0.06, noWear: true, flat: true }));
+  main.position.set(0, 0.15, 0);
+  main.scale.set(1.28, 0.90, 1.06);
   main.rotation.set(0.2, 0.4, 0.15);
   main.castShadow = true;
-  const sub = new THREE.Mesh(new THREE.DodecahedronGeometry(0.15, 0), mat(0x464a52, { rough: 0.96, metal: 0.03, noWear: true }));
-  sub.position.set(0.18, 0.08, 0.10);
-  sub.scale.set(1.1, 0.72, 0.95);
+  const sub = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 0), mat(0x41464e, { rough: 0.95, metal: 0.04, noWear: true, flat: true }));
+  sub.position.set(0.19, 0.09, 0.11);
+  sub.scale.set(1.14, 0.72, 0.95);
   sub.rotation.set(-0.3, 1.1, 0.2);
   sub.castShadow = true;
-  g.add(main, sub);
+  const ridge = new THREE.Mesh(new THREE.DodecahedronGeometry(0.13, 0), mat(0x63696f, { rough: 0.90, metal: 0.06, noWear: true, flat: true }));
+  ridge.position.set(-0.14, 0.10, -0.09);
+  ridge.scale.set(1.05, 0.78, 1.15);
+  ridge.rotation.set(0.4, -0.7, -0.2);
+  ridge.castShadow = true;
+  g.add(main, sub, ridge);
   return g;
 }
-// 高纯金矿/泰伯利亚晶簇（暗岩矿母座 + 六棱锐利金属金晶簇，既有辨识度又不显廉价塑料感）
+// 高纯金矿/泰伯利亚晶簇（暗黑玄武矿母座 + 7 支锐利多面金晶尖塔 + 矿脉微光核，近景极其出彩）
 export function makeOre() {
   const g = new THREE.Group();
-  const rockBase = new THREE.Mesh(new THREE.DodecahedronGeometry(0.20, 0), mat(0x3a322b, { rough: 0.95, metal: 0.08, noWear: true }));
+  const rockBase = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), mat(0x2f2924, { rough: 0.94, metal: 0.10, noWear: true, flat: true }));
   rockBase.position.set(0, 0.06, 0);
-  rockBase.scale.set(1.35, 0.48, 1.25);
-  g.add(rockBase);
+  rockBase.scale.set(1.40, 0.46, 1.30);
+  const coreGlow = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), mat(0xffc94d, { rough: 0.2, metal: 0.5, em: 0xffa824, emi: 0.95, noWear: true, flat: true }));
+  coreGlow.position.set(0, 0.09, 0);
+  coreGlow.scale.set(1.3, 0.45, 1.2);
+  g.add(rockBase, coreGlow);
   const crystals = [
-    [0.015, 0.068, 0.30, 0, 0.15, 0, 0.12, 0.2, -0.08, 0xe8b944],
-    [0.012, 0.056, 0.24, 0.11, 0.11, 0.06, 0.42, 1.1, -0.32, 0xf2cb62],
-    [0.010, 0.052, 0.22, -0.10, 0.10, 0.08, -0.35, 2.2, 0.36, 0xd8a332],
-    [0.010, 0.046, 0.19, 0.04, 0.09, -0.11, -0.45, 0.6, -0.22, 0xf6d87a],
-    [0.008, 0.040, 0.16, -0.08, 0.08, -0.07, 0.32, 1.8, 0.42, 0xca9428],
+    [0.012, 0.072, 0.34, 0, 0.17, 0, 0.10, 0.2, -0.08, 0xf2c852, 0.68],
+    [0.010, 0.058, 0.27, 0.12, 0.12, 0.06, 0.44, 1.1, -0.34, 0xffe07a, 0.78],
+    [0.010, 0.054, 0.25, -0.11, 0.11, 0.08, -0.36, 2.2, 0.38, 0xe0a630, 0.58],
+    [0.009, 0.048, 0.22, 0.05, 0.10, -0.12, -0.46, 0.6, -0.24, 0xffe48a, 0.82],
+    [0.008, 0.042, 0.18, -0.09, 0.09, -0.08, 0.34, 1.8, 0.44, 0xd49626, 0.54],
+    [0.007, 0.036, 0.16, 0.16, 0.07, -0.05, 0.56, 2.6, -0.52, 0xf8d464, 0.64],
+    [0.007, 0.034, 0.15, -0.15, 0.07, 0.01, -0.54, 0.4, 0.48, 0xffe280, 0.72],
   ];
-  for (const [rt, rb, h, x, y, z, rx, ry, rz, col] of crystals) {
+  for (const [rt, rb, h, x, y, z, rx, ry, rz, col, emi] of crystals) {
     const c = new THREE.Mesh(
-      new THREE.CylinderGeometry(rt, rb, h, 5),
-      mat(col, { rough: 0.24, metal: 0.72, em: col, emi: 0.36, noWear: true, flat: true }),
+      new THREE.CylinderGeometry(rt, rb, h, 6),
+      mat(col, { rough: 0.18, metal: 0.78, em: col, emi, noWear: true, flat: true }),
     );
     c.position.set(x, y, z);
     c.rotation.set(rx, ry, rz);
@@ -944,24 +954,36 @@ export function makeOre() {
   return g;
 }
 
-// 燃烧残骸（载具阵亡遗留）：炭化车体 + 炸飞炮塔/歪斜驾驶室 + 烧红裂口
+// 燃烧残骸（载具阵亡遗留）：炭化扭曲装甲车体 + 掀翻炮塔/歪斜驾驶室 + 炽热熔岩裂口 + 飞散碎甲板
 export function makeWreck(heavy) {
   const g = new THREE.Group();
-  const char = (w, h, d, x, y, z) => box(w, h, d, 0x1d2024, x, y, z);
+  const char = (w, h, d, x, y, z) => box(w, h, d, 0x1b1e23, x, y, z, { rough: 0.88, metal: 0.38 });
   if (heavy) {
-    g.add(char(0.82, 0.17, 0.46, 0, 0.12, 0));
-    const tur = char(0.36, 0.11, 0.36, -0.12, 0.25, 0.03);
-    tur.rotation.z = 0.16; tur.rotation.y = 0.5; g.add(tur);      // 掀翻的炮塔
-    const bend = char(0.5, 0.03, 0.03, 0.34, 0.2, 0.08);
-    bend.rotation.z = 0.5; bend.rotation.y = 0.4; g.add(bend);    // 弯折炮管
+    const hull = char(0.86, 0.18, 0.50, 0, 0.12, 0);
+    hull.rotation.z = -0.06;
+    g.add(hull);
+    const skirt = char(0.76, 0.11, 0.08, 0.04, 0.08, 0.27);
+    skirt.rotation.y = 0.12;
+    g.add(skirt);
+    const tur = char(0.38, 0.12, 0.38, -0.14, 0.25, 0.04);
+    tur.rotation.z = 0.22; tur.rotation.y = 0.55; g.add(tur);      // 掀翻的炮塔
+    const bend = char(0.56, 0.036, 0.036, 0.34, 0.21, 0.09);
+    bend.rotation.z = 0.48; bend.rotation.y = 0.42; g.add(bend);   // 弯折炮管
   } else {
-    g.add(char(0.7, 0.13, 0.42, 0, 0.1, 0));
-    const cab = char(0.2, 0.17, 0.34, 0.3, 0.2, 0);
-    cab.rotation.z = -0.22; g.add(cab);                           // 歪掉的驾驶室
+    g.add(char(0.72, 0.14, 0.44, 0, 0.10, 0));
+    const cab = char(0.22, 0.18, 0.35, 0.30, 0.20, 0);
+    cab.rotation.z = -0.25; g.add(cab);                            // 歪掉的驾驶室
   }
-  for (let i = 0; i < 3; i++) {                                   // 烧红裂口（余烬发光）
-    const e = box(0.1, 0.04, 0.06, 0xff5a20, (Math.random() - 0.5) * 0.5, 0.17 + Math.random() * 0.05, (Math.random() - 0.5) * 0.3, { em: 0xff5a20, emi: 1.6 });
-    e.rotation.y = Math.random() * 3;
+  // 散落焦黑碎甲片（地面细节叙事）
+  for (const [dx, dz, ry, sc] of [[0.52, 0.28, 0.6, 1], [-0.48, -0.32, 1.9, 0.85], [0.22, -0.44, 2.4, 0.75]]) {
+    const plate = char(0.22 * sc, 0.028, 0.14 * sc, dx, 0.03, dz);
+    plate.rotation.y = ry; plate.rotation.z = 0.12;
+    g.add(plate);
+  }
+  // 烧红发动机熔岩裂口（高自发光触发 HDR Bloom）
+  for (const [ex, ey, ez, sx, sz, ry] of [[0.04, 0.19, 0.02, 0.16, 0.09, 0.4], [-0.18, 0.18, -0.08, 0.12, 0.06, 1.8], [0.20, 0.16, 0.10, 0.11, 0.05, 2.5]]) {
+    const e = box(sx, 0.045, sz, 0xff7024, ex, ey, ez, { em: 0xff5a18, emi: 2.3 });
+    e.rotation.y = ry;
     g.add(e);
   }
   return g;

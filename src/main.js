@@ -280,6 +280,10 @@ if (modeParam && document.querySelector(`.mode-btn[data-mode="${modeParam}"]`)) 
 }
 const diff = params.get('diff');
 if (['easy', 'normal', 'hard'].includes(diff)) document.querySelector(`[data-diff="${diff}"]`).click();
+const mapParam = params.get('map');
+if (mapParam && document.querySelector(`.map-btn[data-map="${mapParam}"]`)) {
+  document.querySelector(`.map-btn[data-map="${mapParam}"]`).click();
+}
 updateRules();
 startBtn.onclick = e => {
   try {

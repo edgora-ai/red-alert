@@ -160,6 +160,89 @@ const shots = [
     game.paused = true;
     ui.update();
   })()`, wait: 2 },
+  // PR #7 战斗特效与战场环境细节专项近景验收
+  { name: 'vfx-combat-closeup', url: '?ff&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    const y = world.buildingsOf('player')[0];
+    const cx = y.x + 7.5, cy = y.y + 1.5;
+    // 蓝方钢铁突击群 + 持久坦克履带压痕
+    const cheetah = world.addUnit('player', 'cheetah', cx - 3.6, cy + 1.2); cheetah.dir = -0.15;
+    const titan = world.addUnit('player', 'titan', cx - 4.2, cy - 1.4); titan.dir = 0.2; titan.shield = 250;
+    const prism = world.addUnit('player', 'prism', cx - 2.6, cy + 3.0); prism.dir = -0.45;
+    // 红方重装防线 + 磁暴线圈 + 燃烧残骸
+    const apoc = world.addUnit('enemy', 'apoc', cx + 3.2, cy + 0.6); apoc.dir = Math.PI + 0.1;
+    const tyrant = world.addUnit('enemy', 'tyrant', cx + 2.8, cy - 2.2); tyrant.dir = Math.PI - 0.12;
+    const tesla = world.addBuilding('enemy', 'tesla', Math.floor(cx + 4), Math.floor(cy + 2));
+    // 压出一串沿途坦克双轨履带印 + 留下一枚清晰可见的冷却熔岩裂纹弹坑
+    for (let i = 1; i <= 6; i++) {
+      renderer.stampTrack(cheetah.x - i * 0.82, cheetah.y + i * 0.12, cheetah.dir, 0.9);
+      renderer.stampTrack(apoc.x + i * 0.85, apoc.y - i * 0.08, apoc.dir, 1.18);
+    }
+    renderer.spawnScorch(cx + 0.3, cy - 2.3, 2.35, true);
+    // 触发 5 层复合陆地爆炸 + 冷却熔岩弹坑 + 炮口激尘 + 3D 立体多分支磁暴闪电 + 光棱束 + 飞驰带尾焰导弹 + 燃烧残骸
+    world.fx.push({ type: 'boom', x: cx + 0.4, y: cy - 0.5, r: 1.45, ttl: 26, max: 26 });
+    world.fx.push({ type: 'boom', x: cx - 0.6, y: cy + 1.8, r: 1.05, ttl: 24, max: 24 });
+    world.fx.push({ type: 'muzzle', x: cheetah.x + 0.7, y: cheetah.y - 0.1, dir: cheetah.dir, big: true, alt: 0.45, ttl: 6, max: 6 });
+    world.fx.push({ type: 'muzzle', x: apoc.x - 0.9, y: apoc.y + 0.1, dir: apoc.dir, big: true, alt: 0.55, ttl: 6, max: 6 });
+    world.fx.push({ type: 'beam', side: 'enemy', x1: tesla.x, y1: tesla.y, x2: cheetah.x, y2: cheetah.y, alt1: 1.1, alt2: 0.45, color: '#62e8ff', jag: true, ttl: 12, max: 12 });
+    world.fx.push({ type: 'beam', side: 'player', x1: prism.x + 0.4, y1: prism.y - 0.2, x2: apoc.x, y2: apoc.y, alt1: 0.55, alt2: 0.55, color: '#ffdf6b', ttl: 12, max: 12 });
+    world.fx.push({ type: 'wreck', x: cx + 0.8, y: cy + 2.3, heavy: true, ttl: 260, max: 300 });
+    world.projectiles.push(
+      { x: cx - 1.2, y: cy - 1.2, tx: tyrant.x, ty: tyrant.y, totalDist: 6.5, alt0: 0.6, homing: true, splash: 1.4, dtype: 'explosive' },
+      { x: cx + 1.0, y: cy - 1.6, tx: titan.x, ty: titan.y, totalDist: 6.2, alt0: 0.7, homing: true, splash: 1.4, dtype: 'explosive' },
+      { x: cx - 0.8, y: cy + 0.2, tx: apoc.x, ty: apoc.y, totalDist: 5.5, alt0: 0.5, dtype: 'energy' },
+    );
+    world.updateFog();
+    game.selection = new Set([cheetah.id, titan.id]);
+    camera.x = cx; camera.y = cy + 0.4; camera.dist = 13.5; camera.yaw = 0.42;
+    renderer?.snapCamera?.();
+    // CPU 同步特效并推进 0.16s 粒子演化（避免 SwiftShader 连续重复 4 次全帧 WebGL 渲染）
+    renderer.animDt = 0.016;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    renderer.syncProjectiles();
+    renderer.syncFx();
+    // 补一次短距导弹位移，拉出清晰翻滚导弹尾烟与灼热尾焰火花
+    for (const p of world.projectiles) {
+      const dx = p.tx - p.x, dy = p.ty - p.y, len = Math.hypot(dx, dy) || 1;
+      for (let s = 1; s <= 4; s++) {
+        p.x += (dx / len) * 0.35; p.y += (dy / len) * 0.35;
+        renderer.syncProjectiles();
+      }
+    }
+    renderer.particles.update(0.15);
+    renderer.render();
+    game.paused = true;
+    ui.update();
+  })()`, wait: 2 },
+  { name: 'vfx-env-river', url: '?ff&map=river&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    // 定位到晨雾河谷西侧桥梁 + 临岸金矿/松林/玄武岩，全图开视野以便近景验收水体焦散/岸线白沫/桥梁航标/矿晶反光
+    const br = world.bridges?.[0] || { x: 20.5, width: 6 };
+    const cx = br.x + 2.5, cy = 48;
+    const lead = world.addUnit('player', 'apoc', br.x - 0.8, cy - 1.6); lead.dir = Math.PI / 2;
+    const tank = world.addUnit('player', 'cheetah', br.x + 1.1, cy - 3.6); tank.dir = Math.PI / 2;
+    const harv = world.addUnit('player', 'harvester', cx + 4.8, cy - 7.0); harv.dir = 0.4;
+    for (let i = 1; i <= 5; i++) renderer.stampTrack(br.x - 0.8, cy - 1.6 - i * 0.82, Math.PI / 2, 1.15);
+    // 补一发落水炮弹激起水柱与双层扩散涟漪 + 触发一批河谷晨雾与金矿反光微粒
+    world.fx.push({ type: 'boom', x: br.x + 6.4, y: 47.8, r: 1.0, ttl: 18, max: 18 });
+    world.fog.fill(2);
+    world.fogVersion++;
+    camera.x = cx + 1.2; camera.y = cy - 1.5; camera.dist = 16.5; camera.yaw = 0.38;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.04;
+    renderer.updateCamera();
+    if (renderer.waterMat) renderer.waterMat.uniforms.uTime.value = 3.2;
+    renderer.syncEntities();
+    renderer.syncFx();
+    for (let a = 0; a < 14; a++) { renderer.ambientT = 0; renderer.syncAmbient(); }
+    renderer.particles.update(0.18);
+    renderer.render();
+    game.paused = true;
+    ui.update();
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });
