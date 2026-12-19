@@ -166,13 +166,13 @@ const shots = [
     world.tick();
     const y = world.buildingsOf('player')[0];
     const cx = y.x + 7.5, cy = y.y + 1.5;
-    // 蓝方钢铁突击群 + 持久坦克履带压痕
-    const cheetah = world.addUnit('player', 'cheetah', cx - 3.6, cy + 1.2); cheetah.dir = -0.15;
+    // 蓝方钢铁突击群 + 持久坦克履带压痕 + 残血冒火载具 + 开炮车身后坐
+    const cheetah = world.addUnit('player', 'cheetah', cx - 3.6, cy + 1.2); cheetah.dir = -0.15; cheetah.recoil = 4;
     const titan = world.addUnit('player', 'titan', cx - 4.2, cy - 1.4); titan.dir = 0.2; titan.shield = 250;
     const prism = world.addUnit('player', 'prism', cx - 2.6, cy + 3.0); prism.dir = -0.45;
     // 红方重装防线 + 磁暴线圈 + 燃烧残骸
-    const apoc = world.addUnit('enemy', 'apoc', cx + 3.2, cy + 0.6); apoc.dir = Math.PI + 0.1;
-    const tyrant = world.addUnit('enemy', 'tyrant', cx + 2.8, cy - 2.2); tyrant.dir = Math.PI - 0.12;
+    const apoc = world.addUnit('enemy', 'apoc', cx + 3.2, cy + 0.6); apoc.dir = Math.PI + 0.1; apoc.recoil = 5;
+    const tyrant = world.addUnit('enemy', 'tyrant', cx + 2.8, cy - 2.2); tyrant.dir = Math.PI - 0.12; tyrant.hp = tyrant.maxHp * 0.3;
     const tesla = world.addBuilding('enemy', 'tesla', Math.floor(cx + 4), Math.floor(cy + 2));
     // 压出一串沿途坦克双轨履带印 + 留下一枚清晰可见的冷却熔岩裂纹弹坑
     for (let i = 1; i <= 6; i++) {
@@ -224,21 +224,52 @@ const shots = [
     const cx = br.x + 2.5, cy = 48;
     const lead = world.addUnit('player', 'apoc', br.x - 0.8, cy - 1.6); lead.dir = Math.PI / 2;
     const tank = world.addUnit('player', 'cheetah', br.x + 1.1, cy - 3.6); tank.dir = Math.PI / 2;
-    const harv = world.addUnit('player', 'harvester', cx + 4.8, cy - 7.0); harv.dir = 0.4;
+    const harv = world.addUnit('player', 'harvester', cx + 1.2, cy - 9.2); harv.dir = -0.6; harv.state = 'harvest';
     for (let i = 1; i <= 5; i++) renderer.stampTrack(br.x - 0.8, cy - 1.6 - i * 0.82, Math.PI / 2, 1.15);
     // 补一发落水炮弹激起水柱与双层扩散涟漪 + 触发一批河谷晨雾与金矿反光微粒
     world.fx.push({ type: 'boom', x: br.x + 6.4, y: 47.8, r: 1.0, ttl: 18, max: 18 });
     world.fog.fill(2);
     world.fogVersion++;
-    camera.x = cx + 1.2; camera.y = cy - 1.5; camera.dist = 16.5; camera.yaw = 0.38;
+    camera.x = cx + 0.6; camera.y = cy - 2.6; camera.dist = 16.5; camera.yaw = 0.38;
     renderer?.snapCamera?.();
-    renderer.animDt = 0.04;
+    renderer.animDt = 0.2;
     renderer.updateCamera();
     if (renderer.waterMat) renderer.waterMat.uniforms.uTime.value = 3.2;
     renderer.syncEntities();
     renderer.syncFx();
     for (let a = 0; a < 14; a++) { renderer.ambientT = 0; renderer.syncAmbient(); }
     renderer.particles.update(0.18);
+    renderer.render();
+    game.paused = true;
+    ui.update();
+  })()`, wait: 2 },
+  { name: 'vfx-base-living', url: '?ff&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    const y = world.buildingsOf('player')[0];
+    const cx = y.x + 2.0, cy = y.y - 1.2;
+    const fac = world.addBuilding('player', 'factory', y.tx + 4, y.ty - 1);
+    fac.queue.push('cheetah');
+    const radar = world.addBuilding('player', 'radar', y.tx + 1, y.ty - 4);
+    const pwr = world.addBuilding('player', 'power', y.tx - 3, y.ty - 3);
+    pwr.hp = pwr.maxHp * 0.36; // 展示轻战损冒烟+电路打火细节
+    const harv = world.unitsOf('player').find(u => u.type === 'harvester') || world.addUnit('player', 'harvester', cx + 4.5, cy + 2.0);
+    harv.x = y.x + 5.6; harv.y = y.y + 3.2; harv.dir = 0.4; harv.state = 'harvest';
+    const c1 = world.addUnit('player', 'cheetah', y.x + 1.8, y.y + 3.2); c1.dir = -0.35;
+    const c2 = world.addUnit('player', 'apoc', y.x + 3.6, y.y + 2.4); c2.dir = -0.5;
+    for (let i = 1; i <= 4; i++) renderer.stampTrack(c2.x - Math.cos(c2.dir) * i * 0.82, c2.y - Math.sin(c2.dir) * i * 0.82, c2.dir, 1.15);
+    game.markers.push({ x: y.x + 6.2, y: y.y - 0.8, type: 'move', ttl: 24, max: 30 });
+    world.fog.fill(2);
+    world.fogVersion++;
+    camera.x = cx + 1.2; camera.y = cy + 0.6; camera.dist = 15.2; camera.yaw = 0.42;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.35;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    renderer.syncHelpers();
+    renderer.syncFx();
+    for (let a = 0; a < 10; a++) { renderer.ambientT = 0; renderer.syncAmbient(); }
+    renderer.particles.update(0.16);
     renderer.render();
     game.paused = true;
     ui.update();

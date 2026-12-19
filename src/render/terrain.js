@@ -735,15 +735,57 @@ function createSplatCanvas(world, field) {
     ctx.restore();
   }
 
-  // 河谷桥梁引道
+  // 河谷桥梁引道 + 桥头战术检查站碎石广场
   if (world.bridges) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = 'rgba(90, 0, 175, 0.8)';
     for (const br of world.bridges) {
-      ctx.fillRect((br.x - br.width * 0.55) * scaleX, 39 * scaleY, br.width * 1.1 * scaleX, 18 * scaleY);
+      ctx.fillStyle = 'rgba(115, 0, 175, 0.78)';
+      ctx.fillRect((br.x - br.width * 0.58) * scaleX, 38.5 * scaleY, br.width * 1.16 * scaleX, 19 * scaleY);
+      // 桥头南北两端碾压集结坪
+      for (const bz of [39.5, 56.5]) {
+        const gr = ctx.createRadialGradient(br.x * scaleX, bz * scaleY, 0.8 * scaleX, br.x * scaleX, bz * scaleY, (br.width * 0.82) * scaleX);
+        gr.addColorStop(0, 'rgba(165, 0, 95, 0.68)');
+        gr.addColorStop(0.6, 'rgba(135, 0, 28, 0.42)');
+        gr.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = gr;
+        ctx.fillRect((br.x - br.width) * scaleX, (bz - br.width) * scaleY, br.width * 2 * scaleX, br.width * 2 * scaleY);
+      }
     }
     ctx.restore();
+  }
+
+  // 战略补给干道：连接开局建造厂与最近桥头/中立补给站的自然微弯碎石土路（让地图拥有“手工布局感”）
+  {
+    const yards = [...world.entities.values()].filter(b => b.kind === 'building' && b.type === 'yard');
+    const hubs = [
+      ...(world.bridges ? world.bridges.flatMap(br => [{ x: br.x, y: 39.5 }, { x: br.x, y: 56.5 }]) : []),
+      ...[...world.entities.values()].filter(b => b.kind === 'building' && b.type === 'outpost').map(o => ({ x: o.x, y: o.y })),
+    ];
+    if (yards.length && hubs.length) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      for (const y of yards) {
+        let best = null, bestD = 9999;
+        for (const hub of hubs) {
+          const d = Math.hypot(hub.x - y.x, hub.y - y.y);
+          if (d > 6 && d < bestD && d < 46) { bestD = d; best = hub; }
+        }
+        if (!best) continue;
+        const mx = (y.x + best.x) * 0.5, my = (y.y + best.y) * 0.5;
+        const dx = best.x - y.x, dy = best.y - y.y, len = Math.hypot(dx, dy) || 1;
+        const bend = ((y.x + y.y) % 2 === 0 ? 1 : -1) * Math.min(3.5, len * 0.12);
+        const cx = mx - (dy / len) * bend, cy = my + (dx / len) * bend;
+        ctx.strokeStyle = 'rgba(128, 0, 12, 0.36)';
+        ctx.lineWidth = 3.6 * scaleX;
+        ctx.beginPath(); ctx.moveTo(y.x * scaleX, y.y * scaleY); ctx.quadraticCurveTo(cx * scaleX, cy * scaleY, best.x * scaleX, best.y * scaleY); ctx.stroke();
+        ctx.strokeStyle = 'rgba(182, 0, 22, 0.54)';
+        ctx.lineWidth = 1.75 * scaleX;
+        ctx.beginPath(); ctx.moveTo(y.x * scaleX, y.y * scaleY); ctx.quadraticCurveTo(cx * scaleX, cy * scaleY, best.x * scaleX, best.y * scaleY); ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 
   // 开局为每座初始精炼厂与邻近矿区之间压出自然微弯碎石矿道 + 调头压实坪
@@ -1029,10 +1071,14 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         // 河岸湿润压暗与河床深水浸湿带（岸边 0.12m 湿泥反光过渡，增强水陆交界真实感）
         float wetShore = smoothstep(0.12, -0.28, vTerrWorldPos.y);
         albedo *= mix(1.0, 0.52, wetShore);
-        // 山体高度微环境遮蔽 + 岩壁裂缝阴影（谷底略暗、岩棱受光更立）
+        // 山体高度微环境遮蔽 + 岩壁裂缝阴影 + 缓缓漂移的地表云隙光影（零过绘，随 animTime 流动且暂停冻结）
         float ao = mix(0.82, 1.14, smoothstep(-0.3, 1.6, vTerrWorldPos.y));
         albedo *= 1.0 - cliffW * (1.0 - detNear.g) * 0.18;
-        diffuseColor.rgb *= albedo * ao;`)
+        vec2 cloudUvA = vTerrWorldPos.xz * 0.015 + vec2(uFogTime * 0.0042, uFogTime * 0.0018);
+        vec2 cloudUvB = vTerrWorldPos.xz * 0.028 + vec2(-uFogTime * 0.0024, uFogTime * 0.0031);
+        float cloudN = texture2D(uDetail, cloudUvA).r * 0.65 + texture2D(uDetail, cloudUvB).r * 0.35;
+        float cloudShade = mix(0.82, 1.07, smoothstep(0.30, 0.72, cloudN));
+        diffuseColor.rgb *= albedo * ao * cloudShade;`)
       .replace('#include <normal_fragment_maps>', `
         #ifdef USE_NORMALMAP_TANGENTSPACE
           vec2 nMapUv = clamp(vTerrWorldPos.xz / uFogWorldSize, vec2(0.002), vec2(0.998));
