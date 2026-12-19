@@ -372,10 +372,11 @@ export class Sound {
     }
   }
 
-  // ---------- UI / 语音位 ----------
+  // ---------- UI / 战术操作触感音效（金属机械开关 + 双谐波电台确认，增强点击手感） ----------
   ack(freq, dur, gain) {
-    this.tone({ freq, dur, type: 'sine', gain, vary: false });
-    this.tone({ freq: freq * 1.5, dur: dur + 0.03, type: 'sine', gain: gain * 0.7, delay: dur * 0.5, vary: false });
+    this.noise({ dur: 0.016, type: 'bandpass', freq: 3400, gain: gain * 0.75 }); // 清脆按键触点微响
+    this.tone({ freq, dur, type: 'triangle', gain: gain * 1.1, lp: 3600, vary: false });
+    this.tone({ freq: freq * 1.5, dur: dur + 0.035, type: 'sine', gain: gain * 0.72, delay: dur * 0.48, vary: false });
   }
   // 就绪音分调：建筑就绪双音上扬 / 战车出库低音双响 / 步兵出营哨音
   ready(kind = 'building') {
@@ -409,9 +410,12 @@ export class Sound {
     }
   }
   place(out) {
-    this.noise({ dur: 0.22, type: 'lowpass', freq: 320, gain: 0.55, out });
-    this.tone({ freq: 175, dur: 0.2, type: 'sine', gain: 0.32, slideTo: 85, out });
-    this.tone({ freq: 440, dur: 0.12, type: 'triangle', gain: 0.1, out, delay: 0.18, vary: false });
+    // 重型液压锁扣 + 低频落地闷响 + 金属到位双提示音
+    this.noise({ dur: 0.24, type: 'lowpass', freq: 380, freqEnd: 110, gain: 0.65, out });
+    this.tone({ freq: 145, dur: 0.24, type: 'sine', gain: 0.44, slideTo: 52, out });
+    this.noise({ dur: 0.035, type: 'bandpass', freq: 2400, gain: 0.22, out, delay: 0.14 });
+    this.tone({ freq: 480, dur: 0.10, type: 'triangle', gain: 0.11, out, delay: 0.16, vary: false });
+    this.tone({ freq: 720, dur: 0.14, type: 'sine', gain: 0.09, out, delay: 0.22, vary: false });
   }
   promote() {
     this.fanfare([587, 740, 880], 0.14, 'sawtooth');

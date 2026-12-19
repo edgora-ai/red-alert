@@ -1,5 +1,6 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { PAINT_HEX } from '../sim/roster.js';
+import { armorPbr } from './textures.js';
 
 // 截面沿 +X 排列：[纵向位置、中心高度、侧移、半高、半宽]。同一活动部件的蒙皮合并为一次绘制。
 export class Shell {
@@ -36,8 +37,29 @@ export class Shell {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(this.vertices, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3));
     geo.computeVertexNormals();
-    const m = new THREE.Mesh(geo, lit ? new THREE.MeshBasicMaterial({ vertexColors: true })
-      : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .34, metalness: .43 }));
+    // 按面法线主轴做盒式 UV 投影，让所有装甲板自动承载微面板法线与拉丝磨损粗糙度
+    const pos = geo.attributes.position, norm = geo.attributes.normal;
+    const uvs = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const ax = Math.abs(norm.getX(i)), ay = Math.abs(norm.getY(i)), az = Math.abs(norm.getZ(i));
+      if (ay >= ax && ay >= az) { uvs[i * 2] = x * 1.15; uvs[i * 2 + 1] = z * 1.15; }
+      else if (ax >= az) { uvs[i * 2] = z * 1.15; uvs[i * 2 + 1] = y * 1.15; }
+      else { uvs[i * 2] = x * 1.15; uvs[i * 2 + 1] = y * 1.15; }
+    }
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    const armor = !lit ? armorPbr() : null;
+    const m = new THREE.Mesh(geo, lit
+      ? new THREE.MeshBasicMaterial({ vertexColors: true })
+      : new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: armor ? 0.82 : 0.36,
+          metalness: 0.48,
+          normalMap: armor?.normalMap ?? null,
+          normalScale: new THREE.Vector2(0.42, 0.42),
+          roughnessMap: armor?.roughnessMap ?? null,
+          envMapIntensity: 0.95,
+        }));
     m.castShadow = !lit;
     m.receiveShadow = !lit;
     return m;

@@ -4,6 +4,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { Renderer } from '../src/render/renderer.js';
 import { UnitBatches } from '../src/render/unitBatches.js';
 import { BIOMES, getBiome, createTerrainField, createWorldFog, updateWorldFog } from '../src/render/terrain.js';
+import { loadManifest, getLoadedModel, applyTeamPaint } from '../src/render/assetLoader.js';
 import { GAME_MODES, T } from '../src/config.js';
 import { World, createSkirmish } from '../src/sim/world.js';
 
@@ -300,6 +301,53 @@ test('M1 全息建筑脚手架在落成或提前摧毁时完整回收几何体�
     updateWorldFog(fog, world);
     assert.equal(fog.lastVersion, world.fogVersion);
     fog.tex.dispose();
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('M2/M4 资产管线兜底回退、载具炮塔独立跟踪与 3D 放置全息幽灵射程环', async () => {
+  const manifest = await loadManifest();
+  assert.ok(manifest && typeof manifest.models === 'object');
+  assert.equal(getLoadedModel('units', 'cheetah', 'player'), null);
+
+  // TeamMask 材质着色测试
+  const sample = new THREE.Group();
+  const teamMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ name: 'TeamPaint_Mat' }));
+  sample.add(teamMesh);
+  applyTeamPaint(sample, 'enemy');
+  assert.notEqual(teamMesh.material.color.getHex(), 0xffffff);
+
+  // 炮塔独立瞄准测试：车体朝东 (dir=0)，敌人在正南 (y+6) 时炮塔独立右转跟踪目标
+  const renderer = fixture(), { world, meshMap } = renderer;
+  const tank = world.addUnit('player', 'cheetah', 15, 15);
+  const foe = world.addUnit('enemy', 'tyrant', 15, 21);
+  tank.dir = 0;
+  tank.targetId = foe.id;
+  world.updateFog();
+  renderer.animDt = 0.25;
+  renderer.syncEntities();
+  const rec = meshMap.get(tank.id);
+  assert.ok(Math.abs(rec.group.rotation.y) < 1e-6, '车体朝向保持不变');
+  assert.ok(Math.abs(rec.group.userData.turret.rotation.y + Math.PI / 2) < 0.05, '炮塔应独立转向正南目标');
+
+  // 真 3D 放置幽灵 + 防御塔射程环
+  const prevDoc = globalThis.document;
+  const grad = { addColorStop() {} };
+  const stubCtx = new Proxy({
+    createLinearGradient: () => grad,
+    createRadialGradient: () => grad,
+    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+  }, { get: (t, k) => t[k] ?? (() => {}) });
+  globalThis.document = { createElement: () => ({ width: 64, height: 64, getContext: () => stubCtx }) };
+  try {
+    renderer.buildGhost();
+    renderer.ensureGhostModel('laser');
+    assert.equal(renderer.ghostItem, 'laser');
+    assert.equal(renderer.ghostModelSlot.children.length, 1);
+    renderer.ensureGhostModel(null);
+    assert.equal(renderer.ghostModelSlot.children.length, 0);
   } finally {
     globalThis.document = prevDoc;
   }

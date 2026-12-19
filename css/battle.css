@@ -1,39 +1,480 @@
-#topbar { background: linear-gradient(115deg,#0d2032,#081421); border-color: #31465a; gap: 10px; }
-.brand { color: #f1f5fa; transform: skew(-9deg); }
-.brand::after { background: #ff8e41; }
-#topbar .stat, #power { min-width: auto; }
-#msg { min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: #f4dfbb; }
-#topbar button { flex: none; white-space: nowrap; border: 1px solid #5a778c77; background: #183044; color: #c7dfed; height: 30px; min-width: 32px; cursor: pointer; padding: 0 6px; font-weight: 600; }
-#topbar button:hover { color: white; border-color: var(--cyan); }
-#sidebar { background: linear-gradient(150deg, #102336, #06111e); border-color: #2d485f; }
-.tab, .bbtn, #minimapWrap { border-radius: 1px; }
-.tab { font-weight: 600; color: #a1bbc9; }
-.tab.active { border-color: #ff9a50; color: #ffaf68; background: #3b302c; }
-#buildgrid { grid-auto-rows: max-content; }
-.bbtn { background: radial-gradient(ellipse at 50% 36%, #374f64, #142536 70%); border-color: #344a5e; padding-block: 4px; }
-.bbtn .block { line-height: 1.3; color: #ffc3ad; }
-.bbtn img { width: 72px; height: 54px; }
-.bbtn .bname, .bbtn .bcost { font-size: 12px; }
+/* ============ 商业级军工战术 HUD（叠加 tokens.css + style.css） ============ */
+
+/* 顶栏：拉丝深钢仪表台 + 顶部高光细线 + 军工几何数字 */
+#topbar {
+  height: 46px;
+  gap: 10px;
+  padding: 0 12px 0 14px;
+  background:
+    linear-gradient(180deg, rgba(114, 178, 224, 0.10) 0%, rgba(16, 32, 48, 0.0) 14%),
+    linear-gradient(115deg, #0c1d2e 0%, #091522 52%, #07111c 100%);
+  border-bottom: 1px solid #2b4760;
+  box-shadow: 0 4px 20px rgba(2, 8, 16, 0.65), inset 0 -1px 0 rgba(90, 232, 255, 0.14);
+}
+#main { height: calc(100% - 46px); }
+
+.brand {
+  font-family: var(--font-display);
+  color: #f4f9ff;
+  font-weight: 700;
+  letter-spacing: 3.5px;
+  font-size: 15px;
+  transform: skew(-9deg);
+  text-shadow: 0 0 14px rgba(90, 232, 255, 0.28);
+}
+.brand::after {
+  background: linear-gradient(135deg, #ffb454, #ff6c36);
+  box-shadow: 0 0 8px rgba(255, 142, 65, 0.6);
+}
+
+.res-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px 3px 9px;
+  background: linear-gradient(180deg, #132537, #0a1622);
+  border: 1px solid #355068;
+  border-left: 2.5px solid var(--accent-amber);
+  clip-path: var(--chamfer-sm);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+#credits {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: #ffd06b;
+  min-width: 56px;
+  text-shadow: 0 0 10px rgba(255, 190, 77, 0.3);
+}
+#credits::before { content: '$'; margin-right: 3px; color: #ff9c42; opacity: 0.95; }
+
+.rate-pill {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #6fe8a6;
+  padding: 1px 5px;
+  background: rgba(24, 72, 54, 0.55);
+  border: 1px solid rgba(99, 230, 150, 0.35);
+  border-radius: 2px;
+  white-space: nowrap;
+}
+.rate-pill:empty { display: none; }
+.rate-pill.warn { color: #ff9d8c; background: rgba(96, 26, 22, 0.6); border-color: rgba(255, 91, 82, 0.45); }
+
+#topbar .stat, #power { min-width: auto; font-family: var(--font-display); }
+#killsBadge {
+  padding: 3px 8px;
+  background: rgba(12, 26, 38, 0.85);
+  border: 1px solid #284158;
+  border-radius: 2px;
+  color: #a9c1d6;
+  font-size: 12.5px;
+}
+
+#powerWrap {
+  padding: 3px 9px;
+  gap: 7px;
+  background: rgba(10, 22, 34, 0.85);
+  border: 1px solid #284158;
+  border-radius: 2px;
+}
+#powerBar {
+  width: 88px;
+  height: 9px;
+  background: #060d14;
+  border: 1px solid #30495e;
+  border-radius: 1px;
+  position: relative;
+}
+#powerBar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(90deg, transparent 0 10px, rgba(5, 12, 20, 0.72) 10px 12px);
+}
+#powerFill {
+  background: linear-gradient(90deg, #3bd484, #7ef5a8);
+  box-shadow: 0 0 8px rgba(99, 230, 150, 0.45);
+}
+#powerWrap.standby #powerFill { background: #3b5369; box-shadow: none; }
+#powerWrap.low { border-color: rgba(255, 91, 82, 0.65); background: rgba(62, 16, 16, 0.65); }
+#powerWrap.low #powerFill { background: linear-gradient(90deg, #ff4f42, #ff8d5c); box-shadow: 0 0 10px rgba(255, 80, 66, 0.6); }
+#power { font-size: 12px; color: #9eb9d0; letter-spacing: 0.4px; }
+
+#msg {
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: #f6e4c1;
+  font-size: 12.5px;
+  letter-spacing: 0.6px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+
+.clock {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: #cfe4f5;
+  padding: 3px 8px;
+  background: rgba(8, 18, 28, 0.9);
+  border: 1px solid #2b455b;
+  border-radius: 2px;
+}
+
+.badge.diff {
+  font-family: var(--font-display);
+  background: rgba(16, 36, 56, 0.75);
+  color: #82c8ff;
+  border-color: rgba(84, 164, 240, 0.45);
+  font-size: 11.5px;
+  letter-spacing: 1px;
+}
+
+#topbar button {
+  flex: none;
+  white-space: nowrap;
+  border: 1px solid #3f607a;
+  background: linear-gradient(180deg, #1b344a, #102132);
+  color: #cfe4f2;
+  height: 30px;
+  min-width: 32px;
+  cursor: pointer;
+  padding: 0 9px;
+  font-weight: 600;
+  font-size: 12.5px;
+  clip-path: var(--chamfer-sm);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition: border-color .14s, background .14s, color .14s, transform .08s;
+}
+#topbar button:hover {
+  color: #fff;
+  border-color: var(--accent-cyan);
+  background: linear-gradient(180deg, #244763, #132d42);
+}
+#topbar button:active { transform: translateY(1px); }
+
+/* ============ 右侧装甲指挥台 ============ */
+#sidebar {
+  width: 258px;
+  padding: 7px 9px 7px;
+  gap: 6px;
+  background:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.012) 0 2px, transparent 2px 10px),
+    linear-gradient(165deg, #112437 0%, #0b1826 48%, #06101a 100%);
+  border-left: 1px solid #31516c;
+  box-shadow: -6px 0 24px rgba(2, 8, 16, 0.65), inset 1px 0 0 rgba(120, 195, 245, 0.14);
+}
+
+#tabs { gap: 4px; }
+.tab {
+  position: relative;
+  padding: 6px 2px 5px;
+  background: linear-gradient(180deg, #182b3e, #0f1e2d);
+  color: #8faec4;
+  border: 1px solid #2b455c;
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  transition: background .14s, color .14s, border-color .14s;
+}
+.tab kbd {
+  display: inline-block;
+  margin-left: 3px;
+  font: 700 9.5px/1 var(--font-display);
+  color: #6b89a0;
+  vertical-align: 1px;
+}
+.tab:hover { color: #e2f1ff; border-color: #4f7b9e; }
+.tab.active {
+  border-color: #ff9c4e;
+  color: #ffcb88;
+  background: linear-gradient(180deg, #3e2e24, #221b18);
+  box-shadow: inset 0 -2px 0 #ff9a44, 0 0 12px rgba(255, 146, 60, 0.18);
+}
+.tab.active kbd { color: #ffba7a; }
+
+/* 建造网格：更紧凑精雕，1440x900 完整展示 5 行 10 项不截断 */
+#buildgrid {
+  grid-template-columns: 1fr 1fr;
+  grid-auto-rows: max-content;
+  gap: 5px;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: #35546e transparent;
+}
+.bbtn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 4px 5px;
+  border-radius: 0;
+  clip-path: var(--chamfer-sm);
+  background:
+    radial-gradient(ellipse at 50% 34%, rgba(72, 118, 152, 0.36), rgba(14, 29, 44, 0.94) 72%),
+    linear-gradient(180deg, #172b3e, #0d1a27);
+  border: 1px solid #304b63;
+  box-shadow: inset 0 1px 0 rgba(168, 218, 250, 0.14), 0 2px 6px rgba(0, 0, 0, 0.35);
+  transition: border-color .14s, transform .08s, box-shadow .14s, background .14s;
+}
+.bbtn::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 8px; height: 1px;
+  background: linear-gradient(90deg, rgba(90, 232, 255, 0.45), transparent);
+  pointer-events: none;
+}
+.bbtn:hover:not(.disabled) {
+  border-color: var(--accent-cyan);
+  box-shadow: inset 0 1px 0 rgba(168, 236, 255, 0.32), 0 0 12px rgba(90, 232, 255, 0.24);
+  transform: translateY(-1px);
+}
+.bbtn:active:not(.disabled) { transform: translateY(0); }
+.bbtn.disabled { opacity: 0.56; filter: saturate(0.55); }
+.bbtn.placing {
+  border-color: var(--accent-amber);
+  box-shadow: 0 0 14px rgba(255, 190, 77, 0.45), inset 0 0 10px rgba(255, 190, 77, 0.18);
+}
+.bbtn img {
+  width: 66px;
+  height: 46px;
+  object-fit: contain;
+  margin: 0 auto 2px;
+  filter: drop-shadow(0 4px 5px rgba(0, 0, 0, 0.65));
+}
+.bbtn.is-tech {
+  background:
+    radial-gradient(ellipse at 50% 34%, rgba(44, 128, 162, 0.32), rgba(11, 24, 38, 0.96) 72%),
+    linear-gradient(180deg, #13283d, #0a1724);
+}
+.bbtn.is-tech img { width: 52px; height: 46px; filter: drop-shadow(0 0 8px rgba(90, 232, 255, 0.35)); }
+.bbtn .bname {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #e4f0fa;
+  line-height: 1.25;
+  letter-spacing: 0.2px;
+}
+.bbtn .bcost {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #ffca63;
+  line-height: 1.2;
+}
+.bbtn .bpow {
+  position: absolute;
+  top: 3px;
+  left: 4px;
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 0 3px;
+  border-radius: 1px;
+  background: rgba(6, 15, 24, 0.78);
+  color: #79e8a8;
+  border: 1px solid rgba(99, 230, 150, 0.28);
+}
+.bbtn .bpow.drain { color: #ffba6b; border-color: rgba(255, 186, 107, 0.28); }
+.bbtn .bpow:empty { display: none; }
+.bbtn .bcount {
+  top: 3px; right: 6px;
+  font-family: var(--font-display);
+  background: linear-gradient(135deg, #2d9cff, #1566cf);
+  border: 1px solid rgba(170, 224, 255, 0.55);
+  border-radius: 2px;
+  padding: 0 5px;
+  font-size: 10.5px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+.bbtn .block { font-size: 10px; line-height: 1.2; color: #ffae98; margin-top: 1px; }
 .bbtn .block:empty { display: none; }
-.bbtn.disabled { opacity: .65; }
-#minimapWrap { border-color: #40586f; }
-#minimapWrap::before { color: #94afc7; }
+.bbtn .bprog {
+  height: 3px;
+  background: linear-gradient(90deg, #3be091, #7df9ff);
+  box-shadow: 0 0 8px rgba(90, 232, 255, 0.7);
+}
+
+/* 雷达小地图框：斜角装甲外壳 + 内嵌顶部标题条（绝不被 clip-path 裁切） */
+#minimapWrap {
+  position: relative;
+  padding: 17px 6px 6px;
+  border-radius: 0;
+  clip-path: var(--chamfer-md);
+  background: linear-gradient(180deg, #112438 0%, #0a1724 18px, #050c14 100%);
+  border: 1px solid #3c5f7c;
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.8), 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+#minimapWrap::before {
+  content: '● TACTICAL RADAR';
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1.8px;
+  color: #7cc6e8;
+  background: transparent;
+  padding: 0;
+  top: 3px;
+  left: 8px;
+}
+#minimap { border-radius: 1px; border: 1px solid rgba(90, 232, 255, 0.22); }
+
+#selinfo {
+  font-size: 11.5px;
+  color: #9bb4c9;
+  min-height: 36px;
+  line-height: 1.5;
+  border-top: 1px solid #264056;
+  padding-top: 6px;
+}
+
+/* ============ 经典模式底部统一战术指挥坞 ============ */
+#cmdDock {
+  position: absolute;
+  left: 50%;
+  bottom: max(14px, 2.6%);
+  transform: translateX(-50%);
+  z-index: 7;
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  padding: 5px 8px;
+  background:
+    linear-gradient(180deg, rgba(90, 232, 255, 0.08), transparent 24%),
+    linear-gradient(160deg, rgba(12, 28, 44, 0.94), rgba(6, 15, 25, 0.96));
+  border: 1px solid #48708e;
+  clip-path: var(--chamfer-md);
+  box-shadow: 0 10px 28px rgba(2, 8, 18, 0.72), inset 0 1px 0 rgba(164, 224, 255, 0.22);
+  pointer-events: auto;
+  font-variant-numeric: tabular-nums;
+}
+#cmdDock[hidden] { display: none; }
+
+#dockSel {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 158px;
+  max-width: 210px;
+  padding: 2px 10px 2px 6px;
+  border-right: 1px solid rgba(92, 138, 174, 0.35);
+}
+#dockUnit {
+  font-size: 13px;
+  font-weight: 700;
+  color: #eef7ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#dockMeta {
+  font-size: 10.5px;
+  color: #93b3ca;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#dockHpBar {
+  margin-top: 5px;
+  height: 4px;
+  width: 100%;
+  background: rgba(6, 14, 22, 0.9);
+  border: 1px solid rgba(110, 158, 194, 0.3);
+  overflow: hidden;
+}
+#dockHpBar i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #3bd484, #70f0ff);
+  transition: width .15s;
+}
+
+.dock-cmds { display: flex; gap: 5px; align-items: stretch; }
+.dock-cmds button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 60px;
+  height: 48px;
+  padding: 3px 7px;
+  background: linear-gradient(180deg, #18344d, #0c1d2d);
+  border: 1px solid #3c6584;
+  clip-path: var(--chamfer-sm);
+  color: #d9eefc;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(170, 226, 255, 0.16);
+  transition: border-color .12s, background .12s, transform .08s, box-shadow .12s;
+}
+.dock-cmds button svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: #76e4ff;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.dock-cmds button kbd {
+  font: 700 9.5px/1 var(--font-display);
+  color: #8cc2de;
+  margin-left: 3px;
+  padding: 0 3px;
+  border: 1px solid rgba(130, 196, 232, 0.35);
+}
+.dock-cmds button:hover:enabled {
+  border-color: var(--accent-cyan);
+  background: linear-gradient(180deg, #214a6b, #112a40);
+  box-shadow: 0 0 12px rgba(90, 232, 255, 0.25);
+  transform: translateY(-1px);
+}
+.dock-cmds button.active {
+  border-color: var(--accent-amber);
+  background: linear-gradient(180deg, #4b3821, #261d14);
+  color: #ffe09e;
+  box-shadow: 0 0 14px rgba(255, 190, 77, 0.32);
+}
+.dock-cmds button.active svg { stroke: #ffd271; }
+.dock-cmds button.danger:hover:enabled {
+  border-color: var(--accent-crimson);
+  background: linear-gradient(180deg, #522323, #291214);
+}
+.dock-cmds button:disabled { opacity: 0.42; cursor: default; filter: saturate(0.4); }
+
+/* ============ 星核 HUD（与商业军工令牌统一） ============ */
 #riftHUD { position: absolute; inset: 0; pointer-events: none; z-index: 7; font-variant-numeric: tabular-nums; }
 #riftHUD button { color: #edf7ff; cursor: pointer; pointer-events: auto; font-variant-numeric: inherit; touch-action: manipulation; }
 #objective, #deck {
   position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: stretch;
-  background: #091722ed; box-shadow: 0 8px 24px #020d1b77; border: 1px solid #6a859888;
+  background: linear-gradient(165deg, rgba(11, 27, 42, 0.95), rgba(6, 15, 24, 0.96));
+  box-shadow: 0 10px 28px rgba(2, 10, 20, 0.72), inset 0 1px 0 rgba(164, 224, 255, 0.2);
+  border: 1px solid #4e7694;
 }
 #objective {
   top: -1px; padding: 6px 26px 9px; gap: 20px; white-space: nowrap;
-  clip-path: polygon(0 0,100% 0,calc(100% - 18px) 100%,18px 100%);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 100%, 18px 100%);
 }
 #objective:hover { background: #133047; }
 #objective .team { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 14px; min-width: 86px; color: #bfd4e1; font-size: 12px; }
-#objective .team b { font: 800 27px/1.15 'Avenir Next', monospace; color: #f3faff; }
-#objective .team i, #deck i { position: absolute; bottom: 0; height: 4px; width: 100%; left: 0; background: #263846; border-radius: 3px; }
-#objective i::after, #deck i::after { content: ''; display: block; width: var(--level,0); border-radius: 3px; height: 100%; background: #3395ee; }
-#objective .team.red i::after { margin-left: auto; background: repeating-linear-gradient(-60deg,#ed5b41 0 4px,#ff927a 4px 5px); }
+#objective .team b { font: 700 28px/1.1 var(--font-display); color: #f3faff; }
+#objective .team i, #deck i { position: absolute; bottom: 0; height: 4px; width: 100%; left: 0; background: #1c2e3d; border-radius: 2px; }
+#objective i::after, #deck i::after { content: ''; display: block; width: var(--level, 0); border-radius: 2px; height: 100%; background: #3395ee; }
+#objective .team.red i::after { margin-left: auto; background: repeating-linear-gradient(-60deg, #ed5b41 0 4px, #ff927a 4px 5px); }
 #objective .site { display: grid; gap: 2px; min-width: 110px; letter-spacing: 1px; }
 #objective small, #deck small { display: block; color: #bfd4e1; font-size: 11px; font-weight: 500; letter-spacing: .05em; }
 #objective small.soon { color: #ffb175; }
@@ -46,25 +487,27 @@
   transition: opacity .28s ease, transform .28s ease;
 }
 #killFeed.hidden { opacity: 0; transform: translate(-50%, -10px) scale(.94); }
-#killFeed b { display: block; font-size: 19px; font-weight: 900; letter-spacing: 3px; color: #ffdf82; text-shadow: 0 0 18px #ffaa2b99, 0 2px 6px #000; }
+#killFeed b { display: block; font-family: var(--font-display); font-size: 20px; font-weight: 700; letter-spacing: 3px; color: #ffdf82; text-shadow: 0 0 18px #ffaa2b99, 0 2px 6px #000; }
 #killFeed small { display: block; font-size: 11px; letter-spacing: 1px; color: #b7ebff; margin-top: 2px; }
 #killFeed.tier-4 b, #killFeed.tier-5 b { color: #ff8e66; text-shadow: 0 0 22px #ff4e2b99, 0 2px 6px #000; }
 #quickBuild {
-  position: absolute; left: 14px; bottom: max(16px,3.5%); padding: 8px 14px; text-align: left;
-  background: linear-gradient(115deg,#164e53f5,#071c29f5); border: 1px solid #5cccbf; border-left: 4px solid #73f4cf;
+  position: absolute; left: 14px; bottom: max(16px, 3.5%); padding: 8px 14px; text-align: left;
+  background: linear-gradient(115deg, #164e53f5, #071c29f5); border: 1px solid #5cccbf; border-left: 4px solid #73f4cf;
+  clip-path: var(--chamfer-sm);
   box-shadow: 0 4px 16px #03121c88; font-size: 12px; line-height: 1.35;
 }
 #quickBuild b { display: block; color: #8bf7d9; font-size: 14px; }
 #quickBuild:hover:enabled { background: #196264; }
 #quickBuild:disabled { opacity: .6; }
-#deck { bottom: max(16px,3.5%); padding: 5px; gap: 4px; border-color: #6893ac; border-radius: 3px; }
+#deck { bottom: max(16px, 3.5%); padding: 5px; gap: 4px; border-color: #54819e; clip-path: var(--chamfer-md); }
 #deck button {
-  background: linear-gradient(135deg, #1a4562, #0b1c2b); border: 1px solid #42789c; min-width: 102px;
+  background: linear-gradient(145deg, #1b4461, #0b1c2b); border: 1px solid #42789c; min-width: 102px;
+  clip-path: var(--chamfer-sm);
   font-size: 14px; height: 56px; font-weight: bold; padding: 0 11px; display: flex; align-items: center; justify-content: center; text-align: left; gap: 8px;
 }
 #deck button:disabled { filter: saturate(.33); opacity: .74; cursor: default; }
 #deck button:hover:enabled, #deck button.on { border-color: #77edff; background: #175269; }
-#deck [data-action=rally] { background: linear-gradient(115deg,#713b21,#36291f); border-color: #ff9e59; }
+#deck [data-action=rally] { background: linear-gradient(115deg, #713b21, #36291f); border-color: #ff9e59; }
 #deck [data-action=rally]:hover { background: #88411e; }
 #deck svg { width: 30px; color: #71e6ff; filter: drop-shadow(0 0 5px #28b6ff66); }
 #deck [data-action=rally] svg { color: #ffb776; }
@@ -73,45 +516,62 @@
 #deck [data-action=pilot] span { padding-bottom: 7px; }
 #deck [data-action=pilot] svg { transform: rotate(35deg); width: 35px; }
 #deck i::after { background: #5adbb6; }
-#riftHUD kbd { font: 600 11px/1.2 monospace; border: 1px solid #c3e6ff6e; padding: 0 4px; margin-left: 2px; vertical-align: 2px; }
+#riftHUD kbd { font: 700 10.5px/1.2 var(--font-display); border: 1px solid #c3e6ff6e; padding: 0 4px; margin-left: 2px; vertical-align: 2px; }
 #deck button.echo, #deck button.echo:hover:enabled {
-  background: linear-gradient(115deg,#704524,#362d26); border-color: #ffd371; box-shadow: 0 0 14px #ffb44b40;
+  background: linear-gradient(115deg, #704524, #362d26); border-color: #ffd371; box-shadow: 0 0 14px #ffb44b40;
 }
 #deck button.echo svg, #deck button.echo small { color: #ffda89; }
-#deck [data-action=field].on { background: linear-gradient(0deg,#168797 0 var(--charge),#144760 var(--charge) 100%); }
-#deck [data-action=nova] { background: linear-gradient(0deg,#1a5e7a 0 var(--charge),#0d1e2e var(--charge) 100%); border-color: #4d7e9e; }
+#deck [data-action=field].on { background: linear-gradient(0deg, #168797 0 var(--charge), #144760 var(--charge) 100%); }
+#deck [data-action=nova] { background: linear-gradient(0deg, #1a5e7a 0 var(--charge), #0d1e2e var(--charge) 100%); border-color: #4d7e9e; }
 #deck [data-action=nova].ready, #deck [data-action=nova].ready:hover:enabled {
-  background: linear-gradient(120deg,#1e6282,#5c3e1b); border-color: #ffd56b;
+  background: linear-gradient(120deg, #1e6282, #5c3e1b); border-color: #ffd56b;
   box-shadow: 0 0 16px #4deeff55, inset 0 0 12px #ffd56b44;
 }
 #deck [data-action=nova].ready svg, #deck [data-action=nova].ready small { color: #ffe08a; }
-#deck [data-action=nova].on { border-color: #7df9ff; background: linear-gradient(120deg,#186c82,#425624); }
+#deck [data-action=nova].on { border-color: #7df9ff; background: linear-gradient(120deg, #186c82, #425624); }
 #deck small { margin-top: 3px; }
+
+/* 结算页军工勋章质感 */
+#overlayText { font-family: var(--font-display); }
+#statsGrid {
+  background: linear-gradient(160deg, rgba(16, 32, 48, 0.92), rgba(8, 17, 27, 0.96));
+  border: 1px solid #3f607d;
+  clip-path: var(--chamfer-md);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
+}
+#restartBtn, #backBtn {
+  font-family: var(--font-display);
+  font-weight: 700;
+  clip-path: var(--chamfer-sm);
+}
+#backBtn { padding: 10px 24px; margin-left: 12px; color: white; font-size: 15px; border: 1px solid #597b96; background: linear-gradient(180deg, #1d364b, #112233); cursor: pointer; }
+#backBtn:hover { border-color: var(--accent-cyan); }
+
 #helpPanel { z-index: 55; }
-.help-card { max-height: 94vh; overflow: auto; }
+.help-card { max-height: 94vh; overflow: auto; clip-path: var(--chamfer-md); }
 .help-key { height: 26px; }
 #riftHelp { margin: 14px 0; color: #cfdeea; }
 #riftHelp b { color: #ffad63; }
 .touch-tip { display: none; font-size: 13px; line-height: 1.6; margin-bottom: 12px; }
-#backBtn { padding: 10px 24px; margin-left: 12px; color: white; font-size: 15px; border: 1px solid #7b96ac; background: #1b3040; cursor: pointer; }
 #overlay { overflow: auto; justify-content: safe center; padding: 12px; }
-@media (hover: none) { .touch-tip { display: block; } #riftHUD kbd { display: none; } }
+
+/* ============ 响应式适配 ============ */
+@media (hover: none) { .touch-tip { display: block; } #riftHUD kbd, #cmdDock kbd, .tab kbd { display: none; } }
 @media (max-width: 1100px) {
-  #diffBadge.show { display: none; }
-  #quickBuild { bottom: calc(max(16px,3.5%) + 76px); }
+  #diffBadge.show, .rate-pill { display: none; }
+  #quickBuild { bottom: calc(max(16px, 3.5%) + 76px); }
 }
 @media (max-width: 900px), (max-height: 520px) {
   #quickBuild { bottom: 66px; left: 6px; padding: 5px 10px; }
-}
-@media (max-width: 620px) and (max-height: 520px) {
-  #quickBuild { bottom: 116px; }
-}
-@media (max-width: 900px), (max-height: 520px) {
-  #powerBar,.brand,#killsBadge { display: none; }
-  #topbar { gap: 7px; height: 36px; }
-  #main { height: calc(100% - 36px); }
+  #powerBar, .brand, #killsBadge, .clock { display: none; }
+  #topbar { gap: 7px; height: 38px; }
+  #main { height: calc(100% - 38px); }
   .bbtn img { width: 46px; height: 34px; }
-  .bbtn .bname { font-size: 11px; }
+  .bbtn .bname { font-size: 10.5px; }
+  .bbtn .bpow { display: none; }
+  #cmdDock { bottom: 6px; padding: 4px 6px; gap: 5px; }
+  #dockSel { min-width: 112px; padding-right: 6px; }
+  .dock-cmds button { min-width: 48px; height: 42px; padding: 2px 4px; font-size: 10px; }
   #objective { padding: 3px 20px 6px; gap: 10px; }
   #objective .team { min-width: 54px; gap: 5px; font-size: 11px; }
   #objective .team b { font-size: 21px; }
@@ -123,6 +583,9 @@
   #riftHUD:not([hidden]) ~ #alertBanner { top: 44px; font-size: 12px; padding: 3px 12px; }
   #killFeed { top: 76px; padding: 4px 16px; }
   #killFeed b { font-size: 14px; letter-spacing: 2px; }
+}
+@media (max-width: 620px) and (max-height: 520px) {
+  #quickBuild { bottom: 116px; }
 }
 @media (max-height: 520px) {
   #selinfo { display: none; }
@@ -137,11 +600,13 @@
 @media (max-width: 620px) {
   #sidebar { width: 112px; padding: 4px; }
   #tabs { display: grid; grid-template-columns: 1fr 1fr; }
+  .tab kbd { display: none; }
   #buildgrid { grid-template-columns: 1fr; }
   #minimapWrap { padding: 0; }
   #minimap { width: 98px !important; height: 98px !important; }
+  #dockSel { display: none; }
   #deck { display: grid; grid-template-columns: repeat(3, 1fr); }
-  #deck kbd,#objective small,#selinfo { display: none; }
+  #deck kbd, #objective small, #selinfo { display: none; }
   #objective { gap: 5px; padding: 6px 10px; clip-path: none; }
   #objective .site { min-width: 80px; align-content: center; }
   #statsGrid { gap: 6px 14px; padding: 12px; }
@@ -154,7 +619,7 @@
   #main { flex-direction: column; }
   #canvasWrap { min-height: 0; }
   #sidebar {
-    display: grid; grid-template-columns: minmax(0,1fr) auto; grid-template-rows: 34px 98px;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 34px 98px;
     width: 100%; gap: 4px; padding: 4px; border: 0; border-top: 1px solid #40586f;
   }
   #tabs { display: flex; }
@@ -165,10 +630,10 @@
   }
   .bbtn { padding: 2px; scroll-snap-align: start; }
   #minimapWrap { grid-column: 2; grid-row: 1 / 3; }
-  #minimap { width: min(32vw,132px) !important; height: min(32vw,132px) !important; }
+  #minimap { width: min(32vw, 132px) !important; height: min(32vw, 132px) !important; }
   #superWrap:not(.hidden) { position: absolute; right: 6px; bottom: 100%; margin-bottom: 70px; }
   #superBtn { padding: 6px; font-size: 11px; }
-  #deck { width: calc(100% - 12px); grid-template-columns: repeat(5,minmax(0,1fr)); }
+  #deck { width: calc(100% - 12px); grid-template-columns: repeat(5, minmax(0, 1fr)); }
   #deck button, #deck [data-action=pilot] { min-width: 0; padding: 0 2px; gap: 3px; font-size: 12px; }
   #deck button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   #objective { gap: 12px; padding: 4px 16px 8px; }

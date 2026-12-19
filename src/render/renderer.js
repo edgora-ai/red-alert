@@ -5,7 +5,7 @@ import * as THREE from '../../vendor/three.module.min.js';
 import { T, UNITS, BUILDINGS, WEAPONS, ECON } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { UnitBatches } from './unitBatches.js';
-import { buildUnitModel, buildBuildingModel, makeTree, makeTree2, makeRock, makeOre, makeCrate, makeBarrel, makeSandbags, makeWreck, SIDE_COLORS } from './models.js';
+import { buildUnitModel, buildBuildingModel, makeTree, makeTree2, makeGrassTuft, makeRock, makeOre, makeCrate, makeBarrel, makeSandbags, makeWreck, SIDE_COLORS } from './models.js';
 import { PostFX } from './postfx.js';
 import { Particles } from './particles.js';
 import { animateFalcon } from './falcon.js';
@@ -13,8 +13,9 @@ import { RiftScene, syncRiftBar } from './riftScene.js';
 import { PAINT_HEX } from '../sim/roster.js';
 import {
   getBiome, hash2, createTerrainField, createWorldFog, updateWorldFog,
-  applyWorldFog, buildTerrainSystem, buildWaterSurface,
+  applyWorldFog, buildTerrainSystem, buildWaterSurface, waitTerrainAssets,
 } from './terrain.js';
+import { preloadModels } from './assetLoader.js';
 
 export { SIDE_COLORS };
 
@@ -32,6 +33,32 @@ function contactTexture() {
   return new THREE.CanvasTexture(cv);
 }
 
+// 弹坑焦痕贴图：外圈烟熏扩散 + 中心焦黑辐射纹（战场留痕质感）
+function scorchTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const c = cv.getContext('2d');
+  const g = c.createRadialGradient(64, 64, 4, 64, 64, 60);
+  g.addColorStop(0, 'rgba(8, 7, 6, 0.88)');
+  g.addColorStop(0.35, 'rgba(18, 15, 12, 0.68)');
+  g.addColorStop(0.68, 'rgba(34, 28, 22, 0.30)');
+  g.addColorStop(1, 'rgba(34, 28, 22, 0)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, 128, 128);
+  c.strokeStyle = 'rgba(10, 8, 7, 0.45)';
+  c.lineWidth = 2;
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2 + (i % 3) * 0.17;
+    c.beginPath();
+    c.moveTo(64 + Math.cos(a) * 10, 64 + Math.sin(a) * 10);
+    c.lineTo(64 + Math.cos(a) * (36 + (i % 4) * 6), 64 + Math.sin(a) * (36 + (i % 4) * 6));
+    c.stroke();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export class Renderer {
   constructor(canvas, world, camera, game) {
     this.cv = canvas;
@@ -46,7 +73,11 @@ export class Renderer {
     this.meshedFx = new Set();
     this.fpsN = 0;
     this.contactTex = contactTexture();
+    this.scorchTex = scorchTexture();
+    this.scorchPool = [];
+    this.scorchCursor = 0;
     this.iconCache = new Map();
+    this.assetsReady = Promise.all([waitTerrainAssets(), preloadModels()]);
     this.lastFogTick = -1;
     this.lastT = performance.now();
     this.trauma = 0;        // 相机震动能量
@@ -347,6 +378,49 @@ export class Renderer {
     inst(makeCrate(), props[0]);
     inst(makeBarrel(), props[1]);
     inst(makeSandbags(), props[2]);
+    // 3D 植被草簇点缀树缘、岩麓与水岸边缘（单次 InstancedMesh，零 draw-call 负担）
+    const tufts = [];
+    for (let ty = 1; ty < w.h - 1; ty++) {
+      for (let tx = 1; tx < w.w - 1; tx++) {
+        if (w.tiles[w.idx(tx, ty)] !== T.GRASS) continue;
+        if (w.rift?.sites.some(p => Math.hypot(p.x - tx, p.y - ty) < 7)) continue;
+        let nearNature = false;
+        for (let dy = -1; dy <= 1 && !nearNature; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const nt = w.tileAt(tx + dx, ty + dy);
+            if (nt === T.TREE || nt === T.ROCK || nt === T.WATER) { nearNature = true; break; }
+          }
+        }
+        const seed = hash2(tx, ty, 137);
+        if ((nearNature && seed > 0.66) || (!nearNature && seed > 0.968)) {
+          const x = tx + 0.18 + hash2(tx, ty, 149) * 0.64;
+          const z = ty + 0.18 + hash2(tx, ty, 163) * 0.64;
+          const sc = 0.72 + seed * 0.65;
+          tufts.push({ x, y: heightAt(x, z), z, sx: sc, sy: sc * (0.85 + hash2(tx, ty, 179) * 0.45), sz: sc, ry: seed * 6.28 });
+        }
+      }
+    }
+    if (tufts.length) {
+      const tuftModel = makeGrassTuft();
+      const tMeshes = [];
+      tuftModel.traverse(m => { if (m.isMesh) tMeshes.push(m); });
+      for (const src of tMeshes) {
+        if (this.worldFog) applyWorldFog(src.material, this.worldFog.uniforms);
+        const im = new THREE.InstancedMesh(src.geometry, src.material, tufts.length);
+        im.castShadow = false;
+        im.receiveShadow = false;
+        tufts.forEach((p, i) => {
+          dummy.position.set(p.x, p.y, p.z);
+          dummy.scale.set(p.sx, p.sy, p.sz);
+          dummy.rotation.set(0, p.ry, 0);
+          dummy.updateMatrix();
+          const local = new THREE.Matrix4().compose(src.position, src.quaternion, src.scale);
+          im.setMatrixAt(i, dummy.matrix.clone().multiply(local));
+        });
+        this.scene.add(im);
+        this.terrainLayers.push(im);
+      }
+    }
     if (w.mapType === 'river') this.buildBridges(w);
     this.arena = w.rift ? new RiftScene(w, this.worldFog?.uniforms) : null;
     if (this.arena) {
@@ -390,18 +464,62 @@ export class Renderer {
     }
   }
 
-  // ---------- 放置幽灵 ----------
+  // ---------- 真 3D 全息建筑放置幽灵 + 防御塔/修理厂实时射程环 ----------
   buildGhost() {
-    this.ghostBox = new THREE.Mesh(
-      new THREE.BoxGeometry(1, 0.5, 1),
-      new THREE.MeshBasicMaterial({ color: 0x50ff78, transparent: true, opacity: 0.26, depthWrite: false }),
+    this.ghostRoot = new THREE.Group();
+    this.ghostRoot.visible = false;
+    this.ghostModelSlot = new THREE.Group();
+    this.ghostHoloMat = new THREE.MeshBasicMaterial({
+      color: 0x4df7a8, transparent: true, opacity: 0.34, depthWrite: false, wireframe: false,
+    });
+    this.ghostPad = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ color: 0x4df7a8, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }),
     );
+    this.ghostPad.rotation.x = -Math.PI / 2;
+    this.ghostPad.position.y = 0.05;
     this.ghostEdge = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 0.5, 1)),
-      new THREE.LineBasicMaterial({ color: 0x50ff78 }),
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 0.16, 1)),
+      new THREE.LineBasicMaterial({ color: 0x4df7a8, transparent: true, opacity: 0.9 }),
     );
-    this.ghostBox.visible = this.ghostEdge.visible = false;
-    this.scene.add(this.ghostBox, this.ghostEdge);
+    this.ghostEdge.position.y = 0.09;
+    // 防御塔/修理厂实时作用半径圈（单位圆，按实际射程缩放）
+    const rPts = [];
+    for (let i = 0; i <= 64; i++) {
+      const a = (i / 64) * Math.PI * 2;
+      rPts.push(new THREE.Vector3(Math.cos(a), 0.08, Math.sin(a)));
+    }
+    this.ghostRange = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(rPts),
+      new THREE.LineBasicMaterial({ color: 0x57e8ff, transparent: true, opacity: 0.55, depthWrite: false }),
+    );
+    this.ghostRange.visible = false;
+    this.ghostRange.renderOrder = 7;
+    this.ghostRoot.add(this.ghostModelSlot, this.ghostPad, this.ghostEdge, this.ghostRange);
+    this.ghostItem = null;
+    this.scene.add(this.ghostRoot);
+  }
+
+  ensureGhostModel(item) {
+    if (this.ghostItem === item) return;
+    while (this.ghostModelSlot.children.length) {
+      const ch = this.ghostModelSlot.children[0];
+      this.ghostModelSlot.remove(ch);
+      ch.traverse(m => { if (m.isMesh) m.geometry?.dispose(); });
+    }
+    this.ghostItem = item;
+    if (!item || !BUILDINGS[item]) return;
+    const model = buildBuildingModel(item, this.world.paint('player'));
+    model.traverse(m => {
+      if (!m.isMesh) return;
+      if (m.material?.map !== this.contactTex) m.material?.map?.dispose?.();
+      m.material?.dispose?.();
+      m.material = this.ghostHoloMat;
+      m.castShadow = false;
+      m.receiveShadow = false;
+      m.renderOrder = 8;
+    });
+    this.ghostModelSlot.add(model);
   }
 
   // ---------- 实体同步 ----------
@@ -605,6 +723,24 @@ export class Renderer {
         const k = (e.recoil || 0) / 5;
         for (const b of barrels) b.position.x = (b.userData.baseX ?? 0) - k * 0.07;
       }
+      // 载具炮塔独立瞄准跟踪（车体行进方向与炮塔指向分离，接敌时炮塔先转、脱战平滑回正）
+      if (ud.turret && e.kind === 'unit' && !UNITS[e.type]?.inf) {
+        let wantRel = 0;
+        const tgt = e.targetId != null ? w.entities.get(e.targetId) : null;
+        if (tgt && !tgt.dead) {
+          const aimWorld = Math.atan2(tgt.y - e.y, tgt.x - e.x);
+          wantRel = ((aimWorld - e.dir + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+        }
+        if (rec.turretYaw === undefined) rec.turretYaw = wantRel;
+        if ((e.recoil || 0) >= 3 && tgt) {
+          rec.turretYaw = wantRel;
+        } else {
+          const diff = ((wantRel - rec.turretYaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+          const step = Math.min(1, dt * 11);
+          rec.turretYaw += diff * step;
+        }
+        ud.turret.rotation.y = -rec.turretYaw;
+      }
       // 建筑炮塔瞄准（轨道炮塔）
       if (ud.turret && e.kind === 'building' && e.weapon && e.dir !== undefined) {
         ud.turret.rotation.y = -e.dir;
@@ -670,37 +806,64 @@ export class Renderer {
         this.flashEntity(rec, 0);
       }
 
-      // 血条
+      // 统一商业级延迟掉血芯片血条（全模式共享：暗钢底框 + 延迟金色扣血条 + 阵营主色 + 刻度线 + 高光边）
       const sel = this.game.selection.has(e.id);
       if (w.rift && e.kind === 'unit' && e.weapon) {
         const zoom = Math.min(1.8, Math.max(1, (this.viewCam?.dist ?? this.cam.dist) * 26 / this.vh));
         syncRiftBar(rec, e, sel, this.animTime, zoom, !w.spectating && w.hostile('player', e.side));
       } else if (e.hp < e.maxHp - 0.5 || sel) {
+        const heavyBar = e.kind === 'building' || e.maxHp >= 550;
         if (!rec.bar) {
           const cv = document.createElement('canvas');
-          cv.width = 64; cv.height = 10;
+          cv.width = heavyBar ? 96 : 64; cv.height = heavyBar ? 12 : 10;
           const tex = new THREE.CanvasTexture(cv);
-          const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
-          if (ud.airframe) sp.scale.set(2.25, .2, 1);
-          else sp.scale.set(.95, .12, 1);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, fog: false }));
+          if (ud.airframe) sp.scale.set(2.25, 0.21, 1);
+          else if (e.kind === 'building') sp.scale.set(Math.min(2.4, Math.max(1.25, (e.w || 2) * 0.62)), 0.17, 1);
+          else sp.scale.set(heavyBar ? 1.18 : 0.96, 0.135, 1);
           sp.renderOrder = 20;
           rec.bar = sp; rec.barCv = cv; rec.barTex = tex;
+          rec.health = 1;
           rec.group.add(sp);
         }
-        if (rec.lastHp !== Math.ceil(e.hp)) {
-          rec.lastHp = Math.ceil(e.hp);
+        const hp = Math.max(0, e.hp / e.maxHp);
+        if (hp < (rec.health ?? 1)) {
+          rec.chip = Math.max(rec.health ?? 1, rec.shownChip ?? hp);
+          rec.hitTime = this.animTime;
+        }
+        rec.health = hp;
+        const elapsed = this.animTime - (rec.hitTime ?? -1);
+        rec.shownChip = elapsed < 0.52 ? hp + Math.max(0, (rec.chip ?? hp) - hp) * Math.min(1, (0.52 - elapsed) / 0.38) : hp;
+        const bw = rec.barCv.width - 4, bh = rec.barCv.height - 4;
+        const live = Math.ceil(bw * hp), chip = Math.ceil(bw * rec.shownChip);
+        if (rec.lastHp !== live || rec.lastChip !== chip) {
+          rec.lastHp = live; rec.lastChip = chip;
           const c = rec.barCv.getContext('2d');
-          c.clearRect(0, 0, 64, 10);
-          c.fillStyle = 'rgba(0,0,0,0.72)'; c.fillRect(0, 0, 64, 10);
-          const ratio = Math.max(0, e.hp / e.maxHp);
-          c.fillStyle = ratio > 0.5 ? '#7ee787' : ratio > 0.25 ? '#ffd866' : '#ff7b72';
-          c.fillRect(1, 1, 62 * ratio, 8);
-          c.fillStyle = SIDE_COLORS[rec.paint]; c.fillRect(0, 0, 3, 10);
+          c.fillStyle = '#071019'; c.fillRect(0, 0, rec.barCv.width, rec.barCv.height);
+          c.strokeStyle = 'rgba(180,210,235,0.38)'; c.lineWidth = 1;
+          c.strokeRect(0.5, 0.5, rec.barCv.width - 1, rec.barCv.height - 1);
+          // 延迟掉血金光芯片
+          c.fillStyle = '#ffdf9a'; c.fillRect(2, 2, chip, bh);
+          // 主血条色（健康阵营色 / 危急琥珀 / 濒死猩红）
+          c.fillStyle = hp > 0.32 ? SIDE_COLORS[rec.paint] : hp > 0.18 ? '#ffbe4d' : '#ff5a52';
+          c.fillRect(2, 2, live, bh);
+          // 顶部光泽高光
+          c.fillStyle = 'rgba(255,255,255,0.32)'; c.fillRect(2, 2, live, 1.5);
+          // 重甲/建筑分段刻度
+          if (heavyBar) {
+            c.fillStyle = 'rgba(7,16,25,0.72)';
+            const segs = e.kind === 'building' ? 5 : 4;
+            for (let i = 1; i < segs; i++) c.fillRect(Math.round(2 + (bw * i) / segs), 2, 1.5, bh);
+          }
           rec.barTex.needsUpdate = true;
         }
-        rec.bar.position.y = rec.topY + (ud.airframe ? .85 : .3);
+        rec.bar.position.y = rec.topY + (ud.airframe ? 0.85 : 0.32);
         rec.bar.visible = true;
-      } else if (rec.bar) rec.bar.visible = false;
+      } else if (rec.bar) {
+        rec.bar.visible = false;
+        rec.health = 1;
+      }
 
       // 老兵军衔标志（金袖标）
       const lvl = e.level || 0;
@@ -845,16 +1008,15 @@ export class Renderer {
     });
   }
 
-  // ---------- 弹道 ----------
+  // ---------- 3D 定向弹体（炮弹/导弹/航弹按飞行向量指向与尾焰区分，取代圆球） ----------
   syncProjectiles() {
     const list = this.world.projectiles;
-    // 弹体 mesh 池 + 按对象稳定映射：炮弹亮球；导弹有烟迹跟随。
-    // 若按下标映射，齐射中某发销毁（splice）会让余弹在池间瞬移
     if (!this.projPool) {
       this.projPool = [];
-      const geo = new THREE.SphereGeometry(0.09, 8, 6);
+      const geo = new THREE.CylinderGeometry(0.036, 0.056, 0.34, 6);
+      geo.rotateX(Math.PI / 2); // 沿 +Z 朝向，配合 lookAt 直接指向目标
       for (let i = 0; i < 160; i++) {
-        const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffd8a0 }));
+        const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffdfa0 }));
         m.visible = false;
         this.scene.add(m);
         this.projPool.push(m);
@@ -870,16 +1032,21 @@ export class Renderer {
     for (const p of list) {
       if (!this.projMeshMap.has(p)) {
         while (pi < this.projPool.length && used.has(this.projPool[pi])) pi++;
-        if (pi >= this.projPool.length) break; // 池耗尽：多余弹体不渲染（不崩）
+        if (pi >= this.projPool.length) break;
         used.add(this.projPool[pi]);
         this.projMeshMap.set(p, this.projPool[pi]);
       }
       const m = this.projMeshMap.get(p);
       m.visible = true;
-      // 空投弹道：从飞行高度随进度降落到地面爆炸高度
       const alt0 = p.alt0 ?? 0.35;
       const k = Math.min(1, Math.max(0, 1 - Math.hypot(p.x - p.tx, p.y - p.ty) / (p.totalDist || 1)));
-      m.position.set(p.x, alt0 + (0.35 - alt0) * k, p.y);
+      const cy = alt0 + (0.35 - alt0) * k;
+      m.position.set(p.x, cy, p.y);
+      m.lookAt(p.tx, 0.35, p.ty);
+      const isMissile = !!p.homing || (p.splash || 0) >= 1.2;
+      const isPlasma = p.dtype === 'energy';
+      m.material.color.setHex(isPlasma ? 0x7ef7ff : isMissile ? 0xffae66 : 0xffe49c);
+      m.scale.set(isMissile ? 1.2 : 0.9, isMissile ? 1.2 : 0.9, isMissile ? 1.45 : 1.0);
     }
 
     // 导弹烟迹：按位移补插粒子
@@ -1030,6 +1197,7 @@ export class Renderer {
           const alt = f.alt || 0;
           const inWater = this.world.tileAt(Math.floor(f.x), Math.floor(f.y)) === T.WATER;
           this.particles.explosion(f.x, f.y, f.r, inWater);
+          if (!inWater && !alt && (f.r ?? 0.6) >= 0.72) this.spawnScorch(f.x, f.y, Math.min(2.8, f.r * 1.65));
           if (f.nuke) {
             // 核电站殉爆：辐射绿闪 + 第二道大冲击波环 + 放射性烟柱
             this.particles.ring(f.x, f.y, 0.3, f.r * 3.2, 0xbfffb0, 0.7);
@@ -1348,6 +1516,12 @@ export class Renderer {
     this.projMeshMap?.clear();
     this.projPool?.forEach(m => { m.visible = false; });
     this.lastFogTick = -1;
+    for (const sc of this.scorchPool ?? []) sc.visible = false;
+    this.scorchCursor = 0;
+    if (this.ghostRoot) {
+      this.ghostRoot.visible = false;
+      this.ensureGhostModel(null);
+    }
     this.worldFog?.tex?.dispose();
     this.worldFog = null;
     this.terrainSplat?.tex?.dispose();
@@ -1359,6 +1533,28 @@ export class Renderer {
     this.buildGround();
     this.buildWater();
     this.buildDeco();
+  }
+
+  // 持久弹坑焦痕（环形池最多 36 枚，自动采样世界坐标迷雾，绝不穿雾）
+  spawnScorch(x, y, radius = 1.2) {
+    if (!this.scorchTex || !this.scorchPool) return;
+    let m = this.scorchPool[this.scorchCursor];
+    if (!m) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.scorchTex, transparent: true, opacity: 0.78, depthWrite: false,
+      });
+      if (this.worldFog) applyWorldFog(mat, this.worldFog.uniforms);
+      m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+      m.rotation.x = -Math.PI / 2;
+      m.renderOrder = 2;
+      this.scene.add(m);
+      this.scorchPool[this.scorchCursor] = m;
+    }
+    this.scorchCursor = (this.scorchCursor + 1) % 36;
+    m.position.set(x, 0.024, y);
+    m.rotation.z = Math.random() * Math.PI * 2;
+    m.scale.setScalar(radius);
+    m.visible = true;
   }
 
   // 特效 mesh 统一回收：飘字纹理独享需释放；Sprite 共享内置几何体不能 dispose（会毁掉全局血条）
@@ -1548,23 +1744,33 @@ export class Renderer {
     // 选中防御塔/修理厂：显示射程/工作半径圈（战术决策刚需）
     this.syncRangeRings(game, w);
 
-    // 放置幽灵（呼吸闪烁）
-    if (item && game.mouseTile && (!w.rift || w.inBuildRange('player', item, game.mouseTile.tx, game.mouseTile.ty))) {
+    // 真 3D 全息放置幽灵 + 防御塔/修理厂射程预览环
+    if (this.ghostRoot && item && game.mouseTile && (!w.rift || w.inBuildRange('player', item, game.mouseTile.tx, game.mouseTile.ty))) {
       const def = BUILDINGS[item];
       const ok = w.canPlace('player', item, game.mouseTile.tx, game.mouseTile.ty);
-      const color = ok ? 0x50ff78 : 0xff5050;
-      const blink = 0.22 + Math.sin(performance.now() / 160) * 0.08;
-      this.ghostBox.material.color.setHex(color);
+      const color = ok ? 0x4df7a8 : 0xff5550;
+      const blink = 0.28 + Math.sin(performance.now() / 150) * 0.07;
+      this.ensureGhostModel(item);
+      this.ghostHoloMat.color.setHex(color);
+      this.ghostHoloMat.opacity = blink;
+      this.ghostPad.material.color.setHex(color);
       this.ghostEdge.material.color.setHex(color);
-      this.ghostBox.material.opacity = blink;
-      this.ghostBox.scale.set(def.w, 1, def.h);
+      this.ghostPad.scale.set(def.w, def.h, 1);
       this.ghostEdge.scale.set(def.w, 1, def.h);
       const cx = game.mouseTile.tx + def.w / 2, cy = game.mouseTile.ty + def.h / 2;
-      this.ghostBox.position.set(cx, 0.25, cy);
-      this.ghostEdge.position.set(cx, 0.25, cy);
-      this.ghostBox.visible = this.ghostEdge.visible = true;
-    } else {
-      this.ghostBox.visible = this.ghostEdge.visible = false;
+      this.ghostRoot.position.set(cx, 0, cy);
+      // 放防御塔/修理厂时同步显示射程圈
+      const range = def.weapon && WEAPONS[def.weapon] ? WEAPONS[def.weapon].range : def.repair ? ECON.repair.radius : 0;
+      if (range > 0) {
+        this.ghostRange.visible = true;
+        this.ghostRange.scale.setScalar(range);
+        this.ghostRange.material.color.setHex(ok ? (def.repair ? 0x57e8ff : 0x7ee787) : 0xff5550);
+      } else {
+        this.ghostRange.visible = false;
+      }
+      this.ghostRoot.visible = true;
+    } else if (this.ghostRoot) {
+      this.ghostRoot.visible = false;
     }
   }
 
@@ -1744,34 +1950,39 @@ export class Renderer {
     return { x: o.x + d.x * t, y: o.z + d.z * t };
   }
 
-  // ---------- 3D 图标快照（建造栏用） ----------
+  // ---------- 3D 影棚级肖像图标快照（高对比三点布光 + 微倾英雄视角） ----------
   getItemIcon(item) {
     const paint = this.world.paint('player');
     const key = `${paint}:${item}`;
     if (this.iconCache.has(key)) return this.iconCache.get(key);
     if (!this.iconR) {
       this.iconR = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-      this.iconR.setSize(128, 96);
+      this.iconR.setSize(160, 120);
+      this.iconR.toneMapping = THREE.ACESFilmicToneMapping;
+      this.iconR.toneMappingExposure = 1.15;
       this.iconScene = new THREE.Scene();
-      this.iconScene.add(new THREE.HemisphereLight(0x8fb8d8, 0x2a3328, 1.1));
-      const key = new THREE.DirectionalLight(0xfff2dd, 2.2);
-      key.position.set(2, 3, 1.5);
-      this.iconScene.add(key);
-      const rim = new THREE.DirectionalLight(0x7fb8ff, 1.1);
-      rim.position.set(-2, 1, -2);
+      this.iconScene.add(new THREE.HemisphereLight(0xb2d4f0, 0x1a2430, 1.25));
+      const keyLight = new THREE.DirectionalLight(0xfff0d4, 2.8);
+      keyLight.position.set(2.4, 3.6, 1.8);
+      this.iconScene.add(keyLight);
+      const rim = new THREE.DirectionalLight(0x52d4ff, 1.9);
+      rim.position.set(-2.6, 1.4, -2.4);
       this.iconScene.add(rim);
-      this.iconCam = new THREE.PerspectiveCamera(40, 128 / 96, 0.1, 50);
+      const fill = new THREE.DirectionalLight(0xffad60, 0.65);
+      fill.position.set(-1.5, 0.5, 2.5);
+      this.iconScene.add(fill);
+      this.iconCam = new THREE.PerspectiveCamera(36, 160 / 120, 0.1, 50);
     }
-    // 科技研发没有专属模型：借用代表建筑出图
     const UPGRADE_ICON = { ap: 'radar', composite: 'radar', engine: 'radar', mining: 'refinery', super: 'npower' };
     const isUnit = !!UNITS[item];
     const modelItem = isUnit ? item : (BUILDINGS[item] ? item : (UPGRADE_ICON[item] || 'radar'));
     const def = UNITS[modelItem] || BUILDINGS[modelItem];
     const model = isUnit ? buildUnitModel(modelItem, paint) : buildBuildingModel(modelItem, paint);
-    const span = isUnit ? 1.1 : Math.max(def.w, def.h) * 0.85 + 0.4;
-    const d = span * 2.1;
-    this.iconCam.position.set(d * 0.75, d * 0.62, d * 0.75);
-    this.iconCam.lookAt(0, span * 0.2, 0);
+    if (isUnit) model.rotation.y = 0.25;
+    const span = isUnit ? 1.02 : Math.max(def.w, def.h) * 0.82 + 0.36;
+    const d = span * 2.05;
+    this.iconCam.position.set(d * 0.78, d * 0.56, d * 0.76);
+    this.iconCam.lookAt(0, span * 0.22, 0);
     this.iconScene.add(model);
     this.iconR.render(this.iconScene, this.iconCam);
     const url = this.iconR.domElement.toDataURL();

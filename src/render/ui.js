@@ -14,6 +14,28 @@ function playerProducts(producer, faction = 'player') {
 }
 const ARMOR_NAMES = { light: '轻甲', heavy: '重甲', air: '空中' };
 
+// 8 项专属高对比军工科技矢量图标（彻底取代 6 个重复雷达缩略图）
+function techSvg(inner, accent = '#5ae8ff', accent2 = '#ffbe4d') {
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 56'>` +
+    `<defs><radialGradient id='g' cx='50%' cy='46%' r='54%'><stop offset='0%' stop-color='${accent}' stop-opacity='0.28'/><stop offset='100%' stop-color='#08131f' stop-opacity='0'/></radialGradient></defs>` +
+    `<rect width='64' height='56' fill='url(#g)'/>` +
+    `<path d='M6 10V4h8M58 10V4h-8M6 46v6h8M58 46v6h-8' fill='none' stroke='${accent}' stroke-opacity='0.4' stroke-width='1.5'/>` +
+    inner.replaceAll('$A', accent).replaceAll('$B', accent2) +
+    `</svg>`;
+  return 'data:image/svg+xml,' + encodeURIComponent(svg);
+}
+
+const TECH_ICONS = {
+  ap: techSvg(`<circle cx='32' cy='28' r='16' fill='none' stroke='$A' stroke-width='2' stroke-dasharray='5 3'/><path d='M32 7v8M32 41v8M11 28h8M45 28h8' stroke='$A' stroke-width='2'/><path d='M25 38 35 16l5 2-10 22z' fill='$B' stroke='#fff' stroke-width='1'/><path d='M35 16l4-6 1 8z' fill='#fff'/>`, '#ff9c42', '#ffd46b'),
+  composite: techSvg(`<path d='M32 6 50 14v14c0 12-7.5 18-18 22-10.5-4-18-10-18-22V14z' fill='$A' fill-opacity='0.18' stroke='$A' stroke-width='2.4'/><path d='M32 13 44 19v9c0 8-5 12-12 15-7-3-12-7-12-15v-9z' fill='none' stroke='$B' stroke-width='1.8'/><path d='M24 27h16M32 19v16' stroke='#fff' stroke-width='2'/>`, '#5ae8ff', '#a8f2ff'),
+  engine: techSvg(`<path d='M10 28h12M14 20h10M14 36h10' stroke='$B' stroke-width='2.4' stroke-linecap='round'/><path d='M24 14 38 28 24 42h8l14-14-14-14z' fill='$A'/><path d='M37 14 51 28 37 42h7l14-14-14-14z' fill='$B' fill-opacity='0.9'/>`, '#4dd4ff', '#ffc94d'),
+  mining: techSvg(`<polygon points='32,8 46,18 42,38 22,38 18,18' fill='$B' fill-opacity='0.24' stroke='$B' stroke-width='2.2'/><polygon points='32,14 40,22 36,34 28,34 24,22' fill='$B'/><path d='M16 44h32M22 49h20' stroke='$A' stroke-width='2.4' stroke-linecap='round'/>`, '#63e696', '#ffcf54'),
+  bunker: techSvg(`<path d='M12 42V22l8-10h24l8 10v20z' fill='$A' fill-opacity='0.22' stroke='$A' stroke-width='2.2'/><rect x='24' y='24' width='16' height='7' fill='$B'/><path d='M10 44h44' stroke='#fff' stroke-width='2.6'/><path d='M22 12v10M42 12v10' stroke='$A' stroke-width='1.8'/>`, '#7fb8e8', '#ffc94d'),
+  super: techSvg(`<path d='M32 4v32' stroke='#fff' stroke-width='3.5'/><path d='M32 4v32' stroke='$A' stroke-width='9' stroke-opacity='0.32'/><ellipse cx='32' cy='41' rx='18' ry='6' fill='$B' fill-opacity='0.28' stroke='$B' stroke-width='2'/><ellipse cx='32' cy='41' rx='9' ry='3' fill='none' stroke='#fff' stroke-width='1.6'/><path d='M18 11 26 17M46 11 38 17' stroke='$A' stroke-width='2'/>`, '#67f0ff', '#ff8c42'),
+  lens: techSvg(`<polygon points='32,9 48,43 16,43' fill='$A' fill-opacity='0.22' stroke='$A' stroke-width='2.4'/><path d='M6 30h21' stroke='#fff' stroke-width='2.5'/><path d='M36 27 58 17M38 31 58 31M36 35 58 45' stroke='$B' stroke-width='2.2' stroke-linecap='round'/><circle cx='32' cy='30' r='3.5' fill='#fff'/>`, '#59eeff', '#ffd666'),
+  overload: techSvg(`<path d='M36 6 19 30h12l-5 20 19-26H33z' fill='$B' stroke='#fff' stroke-width='1.5' stroke-linejoin='round'/><circle cx='32' cy='28' r='20' fill='none' stroke='$A' stroke-width='1.5' stroke-dasharray='4 4'/>`, '#ff6259', '#7ef4ff'),
+};
+
 export function describeMode(mode, difficulty, graceMul) {
   if (mode.rift) return mode.desc;
   const settings = DIFFS[difficulty] ?? DIFFS.normal;
@@ -48,6 +70,8 @@ export class UI {
 
     this.el = {
       credits: document.getElementById('credits'),
+      incomeRate: document.getElementById('incomeRate'),
+      matchClock: document.getElementById('matchClock'),
       kills: document.getElementById('killsBadge'),
       powerWrap: document.getElementById('powerWrap'),
       powerFill: document.getElementById('powerFill'),
@@ -55,6 +79,12 @@ export class UI {
       msg: document.getElementById('msg'),
       grid: document.getElementById('buildgrid'),
       selinfo: document.getElementById('selinfo'),
+      cmdDock: document.getElementById('cmdDock'),
+      dockUnit: document.getElementById('dockUnit'),
+      dockMeta: document.getElementById('dockMeta'),
+      dockHpBar: document.getElementById('dockHpBar'),
+      dockHoldLabel: document.getElementById('dockHoldLabel'),
+      dockCtxLabel: document.getElementById('dockCtxLabel'),
       overlay: document.getElementById('overlay'),
       overlayText: document.getElementById('overlayText'),
       statsGrid: document.getElementById('statsGrid'),
@@ -125,8 +155,39 @@ export class UI {
     }
     for (const el of hud.querySelectorAll('[id]')) this.el[el.id] = el;
     this.el.killFeed?.classList.add('hidden');
+    this.shownCredits = Math.floor(world.credits.player);
+    this.minedHist = [{ tick: world.tickCount, mined: world.stats.player.mined || 0 }];
+    this.dockBtns = {};
+    if (this.el.cmdDock) {
+      this.el.cmdDock.hidden = !!world.rift || !!world.observing;
+      for (const btn of this.el.cmdDock.querySelectorAll('button[data-cmd]')) {
+        const cmd = btn.dataset.cmd;
+        this.dockBtns[cmd] = btn;
+        btn.onclick = () => this.triggerDockCommand(cmd);
+      }
+    }
     this.timer = 5;
     this.update();
+  }
+
+  triggerDockCommand(cmd) {
+    if (this.world.observing || this.world.winner) return;
+    const keyMap = { attackmove: 'a', patrol: 'r', hold: 'g', stop: 's', idle: 'f' };
+    if (keyMap[cmd]) {
+      this.input.onKey({ key: keyMap[cmd] }, true);
+      this.updateDock();
+      return;
+    }
+    if (cmd === 'context') {
+      const sel = [...this.game.selection].map(id => this.world.entities.get(id)).filter(Boolean);
+      const b = sel.find(e => e.kind === 'building' && e.side === 'player');
+      const mcv = sel.find(e => e.type === 'mcv' && e.side === 'player');
+      if (mcv) this.input.onKey({ key: 'd' }, true);
+      else if (b && b.hp < b.maxHp) this.input.onKey({ key: 'r' }, true);
+      else if (b) this.input.onKey({ key: 'x' }, true);
+      else this.input.onKey({ key: 'h' }, true);
+      this.updateDock();
+    }
   }
 
   destroy() {
@@ -160,20 +221,27 @@ export class UI {
     for (const item of playerProducts(TABS[this.tab], this.world.sides.player.faction)) {
       const def = defOfItem(item);
       const btn = document.createElement('button');
-      btn.className = 'bbtn';
+      const isTech = !!UPGRADES[item];
+      btn.className = isTech ? 'bbtn is-tech' : 'bbtn';
       const img = document.createElement('img');
-      // 真机兜底：无 GL 环境下 Renderer 构造失败（null），建造栏用占位图而不抛异常
-      // （逻辑层继续跑，3D 画布黑屏但游戏不崩；有 GL 时正常走 3D 快照图标）
-      try {
-        img.src = this.renderer ? this.renderer.getItemIcon(item) : UI.placeholderIcon(item);
-      } catch {
-        img.src = UI.placeholderIcon(item);
+      // 科技项使用专属高对比军工 SVG 徽章；单位/建筑使用影棚级 3D 渲染图标（无 GL 自动降级占位）
+      if (TECH_ICONS[item]) {
+        img.src = TECH_ICONS[item];
+      } else {
+        try {
+          img.src = this.renderer ? this.renderer.getItemIcon(item) : UI.placeholderIcon(item);
+        } catch {
+          img.src = UI.placeholderIcon(item);
+        }
       }
-      img.width = 64; img.height = 48;
+      img.width = 66; img.height = 46;
       img.alt = def.name;
       btn.appendChild(img);
+      const powBadge = BUILDINGS[item]?.power
+        ? `<span class="bpow${BUILDINGS[item].power < 0 ? ' drain' : ''}">${BUILDINGS[item].power > 0 ? `+${BUILDINGS[item].power}` : BUILDINGS[item].power}⚡</span>`
+        : '<span class="bpow"></span>';
       btn.insertAdjacentHTML('beforeend',
-        `<span class="bname">${def.name}</span><span class="bcost">$${def.cost}</span>` +
+        `${powBadge}<span class="bname">${def.name}</span><span class="bcost">$${def.cost}</span>` +
         `<span class="bcount" style="display:none"></span><span class="block"></span><span class="bprog"></span>`);
       // 左键下单（Shift=×5），右键取消一个
       btn.onclick = (e) => { this.game.userPlay = true; this.world.issueCommand('player', { type: 'produce', item, n: e.shiftKey ? 5 : 1 }); };
@@ -308,14 +376,44 @@ export class UI {
     this.lastPilotHp = selectedHp;
     this.scoreboard.update();
 
-    // 顶部栏：资金 + 电力条 + 实时战况（击毁/损失）
-    this.el.credits.textContent = `${Math.floor(w.credits.player)}`;
+    // 顶部栏：平滑滚动资金 + 实时采矿速率 + 对局时钟 + 电力条（修复星核 0/0 误满条）+ 战况
+    const targetCred = Math.floor(w.credits.player);
+    const diffCred = targetCred - (this.shownCredits ?? targetCred);
+    this.shownCredits = Math.abs(diffCred) < 6 ? targetCred : Math.round((this.shownCredits ?? targetCred) + diffCred * 0.42);
+    this.el.credits.textContent = `${this.shownCredits}`;
+    if (this.el.incomeRate) {
+      const mined = w.stats.player.mined || 0;
+      const hist = this.minedHist;
+      if (!hist.length || w.tickCount - hist[hist.length - 1].tick >= 30) {
+        hist.push({ tick: w.tickCount, mined });
+        while (hist.length > 1 && w.tickCount - hist[0].tick > 900) hist.shift();
+      }
+      const spanSec = (w.tickCount - hist[0].tick) / TICK_RATE;
+      const hasHarv = w.unitsOf('player').some(u => u.type === 'harvester');
+      if (!w.observing && !w.rift && !hasHarv && w.tickCount > 180) {
+        this.el.incomeRate.textContent = '⚠ 无矿车';
+        this.el.incomeRate.classList.add('warn');
+      } else if (spanSec >= 4) {
+        const rate = Math.round((mined - hist[0].mined) / spanSec);
+        this.el.incomeRate.textContent = rate > 0 ? `+$${rate}/s` : '';
+        this.el.incomeRate.classList.remove('warn');
+      } else {
+        this.el.incomeRate.textContent = '';
+        this.el.incomeRate.classList.remove('warn');
+      }
+    }
+    if (this.el.matchClock) {
+      const sec = Math.floor(w.tickCount / TICK_RATE);
+      this.el.matchClock.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+    }
     this.el.kills.textContent = `${w.stats.player.kills}/${w.stats.player.lost}`;
     const p = w.power.player;
-    const pct = p.supply > 0 ? Math.min(100, (p.demand / p.supply) * 100) : 100;
+    const standby = p.supply === 0 && p.demand === 0;
+    const pct = standby ? 0 : p.supply > 0 ? Math.min(100, (p.demand / p.supply) * 100) : 100;
     this.el.powerFill.style.width = pct + '%';
-    this.el.power.textContent = `${p.demand}/${p.supply}`;
+    this.el.power.textContent = standby ? '待建' : `${p.demand}/${p.supply}`;
     this.el.powerWrap.classList.toggle('low', p.low);
+    this.el.powerWrap.classList.toggle('standby', standby);
 
     // 消息
     const msgs = w.messages.filter(m => m.side === 'player');
@@ -364,8 +462,13 @@ export class UI {
     // 建造按钮状态
     if (this.scoreboard.board.hidden) this.updateBuildGrid();
 
-    // 选中信息
-    if (!w.observing) this.updateSelInfo();
+    // 选中信息与底部统一战术指挥坞
+    if (!w.observing) {
+      this.updateSelInfo();
+      this.updateDock();
+    } else if (this.el.cmdDock) {
+      this.el.cmdDock.hidden = true;
+    }
 
     // 胜负结算（附战报统计）
     if (w.winner && !this.overlayShown) {
@@ -448,5 +551,75 @@ export class UI {
     }
     this.el.selinfo.innerHTML = Object.entries(counts).map(([n, c]) => `${n}×${c}`).join('　') +
       (vet ? `<br><span class="vet">★ 含 ${vet} 名老兵</span>` : '');
+  }
+
+  updateDock() {
+    const dock = this.el.cmdDock;
+    if (!dock) return;
+    const w = this.world;
+    dock.hidden = !!w.rift || !!w.observing || !!w.winner;
+    if (dock.hidden) return;
+    const sel = [...this.game.selection].map(id => w.entities.get(id)).filter(e => e && !e.dead);
+    const units = sel.filter(e => e.kind === 'unit' && e.side === 'player');
+    const bld = sel.find(e => e.kind === 'building' && e.side === 'player');
+    const hpFill = this.el.dockHpBar?.firstElementChild;
+    if (sel.length === 1) {
+      const e = sel[0], def = w.defOf(e);
+      const pct = Math.max(0, Math.min(100, (e.hp / e.maxHp) * 100));
+      if (this.el.dockUnit) this.el.dockUnit.textContent = `${def.name}${(e.level || 0) > 0 ? ` ★Lv${e.level + 1}` : ''}`;
+      if (this.el.dockMeta) this.el.dockMeta.textContent = `HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}` +
+        (e.kind === 'unit' && e.weapon ? ` · 火力 ${WEAPONS[e.weapon]?.dmg ?? 0}` : e.type === 'harvester' ? ` · 载矿 ${Math.round(e.load || 0)}` : '');
+      if (hpFill) hpFill.style.width = `${pct}%`;
+    } else if (sel.length > 1) {
+      const hpSum = sel.reduce((s, e) => s + e.hp, 0), maxSum = sel.reduce((s, e) => s + e.maxHp, 0) || 1;
+      if (this.el.dockUnit) this.el.dockUnit.textContent = `战术编队 ×${sel.length}`;
+      if (this.el.dockMeta) this.el.dockMeta.textContent = `作战单位 ${units.filter(u => u.weapon).length} · 整体耐久 ${Math.round(hpSum * 100 / maxSum)}%`;
+      if (hpFill) hpFill.style.width = `${Math.max(0, Math.min(100, hpSum * 100 / maxSum))}%`;
+    } else {
+      const armed = w.unitsOf('player').filter(u => u.weapon).length;
+      const idle = w.unitsOf('player').filter(u => u.weapon && (!u.order || u.order.type === 'idle')).length;
+      if (this.el.dockUnit) this.el.dockUnit.textContent = '战术指挥部';
+      if (this.el.dockMeta) this.el.dockMeta.textContent = `作战部队 ${armed} · 空闲 ${idle} · 按 F 集结`;
+      if (hpFill) hpFill.style.width = '100%';
+    }
+    const b = this.dockBtns;
+    const hasCombat = units.some(u => u.weapon);
+    if (b.attackmove) {
+      b.attackmove.disabled = !units.length;
+      b.attackmove.classList.toggle('active', !!this.input.attackMove);
+    }
+    if (b.patrol) {
+      b.patrol.disabled = !units.some(u => u.type !== 'harvester');
+      b.patrol.classList.toggle('active', !!this.input.patrolMode);
+    }
+    if (b.hold) {
+      const allHold = units.length > 0 && units.every(u => u.order?.type === 'hold');
+      const allGuard = units.length > 0 && units.every(u => u.order?.type === 'guard');
+      b.hold.disabled = !units.length;
+      b.hold.classList.toggle('active', allHold || allGuard);
+      if (this.el.dockHoldLabel) this.el.dockHoldLabel.innerHTML = `${allHold ? '警戒' : '固守'}<kbd>G</kbd>`;
+    }
+    if (b.stop) b.stop.disabled = !units.length;
+    if (b.idle) {
+      const idleN = w.unitsOf('player').filter(u => u.weapon && (!u.order || u.order.type === 'idle')).length;
+      b.idle.disabled = !idleN;
+      b.idle.classList.toggle('active', idleN > 0 && !hasCombat);
+    }
+    if (b.context && this.el.dockCtxLabel) {
+      const mcv = units.find(u => u.type === 'mcv');
+      b.context.classList.remove('active', 'danger');
+      if (mcv) {
+        this.el.dockCtxLabel.innerHTML = '展开<kbd>D</kbd>';
+        b.context.classList.add('active');
+      } else if (bld && bld.hp < bld.maxHp) {
+        this.el.dockCtxLabel.innerHTML = `${bld.repairSelf ? '停修' : '自修'}<kbd>R</kbd>`;
+        b.context.classList.toggle('active', !!bld.repairSelf);
+      } else if (bld) {
+        this.el.dockCtxLabel.innerHTML = '变卖<kbd>X</kbd>';
+        b.context.classList.add('danger');
+      } else {
+        this.el.dockCtxLabel.innerHTML = '基地<kbd>H</kbd>';
+      }
+    }
   }
 }

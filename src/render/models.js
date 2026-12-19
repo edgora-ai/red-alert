@@ -3,7 +3,8 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { falcon, Shell } from './falcon.js';
-import { metalPanel, concrete, camo, hazard, planks } from './textures.js';
+import { metalPanel, concrete, camo, hazard, planks, armorPbr } from './textures.js';
+import { getLoadedModel } from './assetLoader.js';
 import { PAINTS, PAINT_HEX } from '../sim/roster.js';
 
 // 阵营涂装：玩家藏青钢 / 红军锈红钢 / 中立沙金，炮塔顶部与细节用阵营亮色
@@ -48,14 +49,20 @@ export function skin(kind) {
 }
 
 function mat(color, o = {}) {
+  const useArmor = !o.map && !o.em && !o.noWear && (o.metal ?? 0.22) >= 0.14;
+  const armor = useArmor ? armorPbr() : null;
   return new THREE.MeshStandardMaterial({
     color: o.map ? 0xffffff : color,
     map: o.map ?? null,
-    roughness: o.rough ?? 0.62, metalness: o.metal ?? 0.22,
-    flatShading: o.flat ?? true,
+    normalMap: o.normalMap ?? (armor?.normalMap ?? null),
+    normalScale: new THREE.Vector2(0.32, 0.32),
+    roughnessMap: armor?.roughnessMap ?? null,
+    roughness: o.rough ?? (armor ? 0.78 : 0.62),
+    metalness: o.metal ?? (armor ? 0.34 : 0.22),
+    flatShading: o.flat ?? !armor,
     emissive: o.em ?? 0x000000, emissiveIntensity: o.emi ?? 1,
     transparent: o.alpha !== undefined, opacity: o.alpha ?? 1,
-    envMapIntensity: 0.5,
+    envMapIntensity: armor ? 0.88 : 0.55,
   });
 }
 function box(w, h, d, color, x = 0, y = 0, z = 0, o = {}) {
@@ -680,14 +687,27 @@ function infantry(type, side) {
 // ================= 建筑（统一科幻削面底座 + Shell 装甲建筑群） =================
 
 function slab(w, h, side) {
-  const { carbon, light } = palette(side);
+  const { carbon, light, steel } = palette(side);
   const g = new THREE.Group();
-  g.add(box(w * 0.96, 0.075, h * 0.96, carbon, 0, 0.037, 0, { rough: 0.55, metal: 0.45 }));
-  g.add(box(w * 0.88, 0.082, h * 0.88, 0xffffff, 0, 0.041, 0, { map: tex(skin('conc'), w * 0.7, h * 0.7) }));
-  g.add(box(w * 0.88, 0.086, 0.09, ACCENT[side], 0, 0.043, h * 0.43, { em: ACCENT[side], emi: 0.95 }));
+  // 贴地环境光遮蔽暗缘（让建筑扎实“钉”进工业混凝土地基，消除漂浮玩具感）
+  const aoPlinth = new THREE.Mesh(
+    new THREE.BoxGeometry(w * 1.03, 0.028, h * 1.03),
+    new THREE.MeshBasicMaterial({ color: 0x070d14, transparent: true, opacity: 0.52, depthWrite: false }),
+  );
+  aoPlinth.position.y = 0.014;
+  g.add(aoPlinth);
+  // 重型斜角钢混基座 + 混凝土预制台面 + 工业警示前沿条
+  g.add(box(w * 0.97, 0.085, h * 0.97, carbon, 0, 0.042, 0, { rough: 0.58, metal: 0.48 }));
+  g.add(box(w * 0.90, 0.095, h * 0.90, 0xffffff, 0, 0.048, 0, { map: tex(skin('conc'), w * 0.75, h * 0.75), rough: 0.82, metal: 0.08 }));
+  g.add(box(w * 0.64, 0.098, 0.11, 0xffffff, 0, 0.050, h * 0.44, { map: tex(skin('haz'), Math.max(1, w * 0.8), 1), rough: 0.72, metal: 0.1 }));
+  g.add(box(w * 0.88, 0.102, 0.06, ACCENT[side], 0, 0.052, h * 0.37, { em: ACCENT[side], emi: 1.05 }));
+  // 四角重型固定锚栓柱
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    g.add(box(0.14, 0.13, 0.14, steel, sx * w * 0.44, 0.065, sz * h * 0.44, { rough: 0.45, metal: 0.55 }));
+  }
   const marks = new Shell();
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    marks.panel(light, [[sx * w * .44, .085, sz * h * .44, .016, .06], [sx * w * .38, .085, sz * h * .44, .016, .04]]);
+    marks.panel(light, [[sx * w * .44, .135, sz * h * .44, .016, .048], [sx * w * .38, .135, sz * h * .44, .016, .036]]);
   }
   g.add(marks.mesh(true));
   return g;
@@ -975,22 +995,67 @@ const BUILDING_BUILDERS = {
   },
 };
 
-// ================= 地表装饰（实例化用） =================
+// ================= 地表装饰（实例化用：精细多层植被、玄武岩块、晶簇矿脉与草簇） =================
 
+// 战术寒带松：深褐树干 + 四层非对称错落针叶冠（暗底明顶自然分层，告别“双圆锥积木树”）
 export function makeTree() {
   const g = new THREE.Group();
-  g.add(cyl(0.03, 0.05, 0.22, 0x5a4326, 0, 0.11, 0));
-  g.add(cone(0.2, 0.42, 0x1d3a1a, 0, 0.42, 0));
-  g.add(cone(0.14, 0.3, 0x2c5b27, 0, 0.62, 0));
+  const trunk = cyl(0.025, 0.058, 0.34, 0x3b2c1e, 0, 0.16, 0, { seg: 7, rough: 0.95, metal: 0.0, noWear: true });
+  g.add(trunk);
+  const tiers = [
+    { r: 0.25, h: 0.30, y: 0.34, x: 0.01, z: -0.01, col: 0x162a17, tilt: 0.04 },
+    { r: 0.21, h: 0.28, y: 0.50, x: -0.02, z: 0.015, col: 0x1f3a1e, tilt: -0.05 },
+    { r: 0.16, h: 0.25, y: 0.65, x: 0.015, z: 0.01, col: 0x2a4a24, tilt: 0.04 },
+    { r: 0.10, h: 0.22, y: 0.78, x: 0, z: -0.01, col: 0x385c2d, tilt: -0.03 },
+  ];
+  for (const t of tiers) {
+    const m = cone(t.r, t.h, t.col, t.x, t.y, t.z, { seg: 7, rough: 0.92, metal: 0.0, noWear: true });
+    m.rotation.z = t.tilt;
+    m.rotation.y = t.y * 4;
+    g.add(m);
+  }
   return g;
 }
-// 阔叶树：圆冠，与松树混种增加自然感
+// 集群阔叶林木：分叉深树干 + 五簇不规则多面体树冠（告别“三颗圆球”）
 export function makeTree2() {
   const g = new THREE.Group();
-  g.add(cyl(0.035, 0.055, 0.24, 0x6a5030, 0, 0.12, 0));
-  g.add(sph(0.17, 0x2e5a28, 0, 0.36, 0, { seg: 8 }));
-  g.add(sph(0.12, 0x3c6e33, 0.08, 0.48, 0.05, { seg: 8 }));
-  g.add(sph(0.1, 0x27501f, -0.09, 0.44, -0.06, { seg: 8 }));
+  g.add(cyl(0.028, 0.062, 0.32, 0x433322, 0, 0.15, 0, { seg: 7, rough: 0.95, metal: 0.0, noWear: true }));
+  const branch = cyl(0.016, 0.028, 0.20, 0x433322, 0.05, 0.28, 0.02, { seg: 6, rz: -0.52, rough: 0.95, metal: 0.0, noWear: true });
+  g.add(branch);
+  const lobes = [
+    [0.17, 0x203b1e, 0, 0.40, 0, [1.18, 0.78, 1.1]],
+    [0.14, 0x2b4d25, 0.11, 0.45, 0.06, [1.05, 0.82, 1.05]],
+    [0.13, 0x1a3319, -0.10, 0.38, -0.07, [1.12, 0.76, 1.08]],
+    [0.12, 0x365c2c, 0.02, 0.53, -0.04, [1.08, 0.72, 1.02]],
+    [0.10, 0x264422, -0.06, 0.48, 0.09, [0.95, 0.78, 1.12]],
+  ];
+  for (const [r, col, x, y, z, sc] of lobes) {
+    const m = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(r, 0),
+      mat(col, { rough: 0.92, metal: 0.0, noWear: true, flat: true }),
+    );
+    m.position.set(x, y, z);
+    m.scale.set(...sc);
+    m.rotation.set(x * 3, y * 5, z * 4);
+    m.castShadow = true;
+    g.add(m);
+  }
+  return g;
+}
+
+// 3D 草簇/野灌丛（3 片交叉刀叶草丛，点缀树缘与岸坡，瞬间提升户外场景精致度）
+export function makeGrassTuft() {
+  const g = new THREE.Group();
+  const bladeGeo = new THREE.ConeGeometry(0.055, 0.24, 3);
+  const cols = [0x3d542d, 0x4d6435, 0x5d6a3c];
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.3;
+    const m = new THREE.Mesh(bladeGeo, mat(cols[i % cols.length], { rough: 0.95, metal: 0.0, noWear: true, flat: true }));
+    m.position.set(Math.cos(a) * 0.07, 0.10, Math.sin(a) * 0.07);
+    m.rotation.set(Math.sin(a) * 0.32, a, -Math.cos(a) * 0.32);
+    m.scale.set(0.8 + (i % 2) * 0.35, 0.75 + (i % 3) * 0.22, 0.55);
+    g.add(m);
+  }
   return g;
 }
 
@@ -1027,18 +1092,46 @@ export function makeSandbags() {
   g.add(bag(0, 0.2, -0.01));
   return g;
 }
+// 多层棱角玄武岩露头（主岩体 + 伴生碎岩，取代单一圆球）
 export function makeRock() {
   const g = new THREE.Group();
-  const r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.2), mat(0x6a6a72, { rough: 0.95, metal: 0.05 }));
-  r.position.y = 0.12; r.castShadow = true;
-  g.add(r);
+  const main = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), mat(0x565a62, { rough: 0.94, metal: 0.04, noWear: true }));
+  main.position.set(0, 0.14, 0);
+  main.scale.set(1.25, 0.85, 1.05);
+  main.rotation.set(0.2, 0.4, 0.15);
+  main.castShadow = true;
+  const sub = new THREE.Mesh(new THREE.DodecahedronGeometry(0.15, 0), mat(0x464a52, { rough: 0.96, metal: 0.03, noWear: true }));
+  sub.position.set(0.18, 0.08, 0.10);
+  sub.scale.set(1.1, 0.72, 0.95);
+  sub.rotation.set(-0.3, 1.1, 0.2);
+  sub.castShadow = true;
+  g.add(main, sub);
   return g;
 }
+// 高纯金矿/泰伯利亚晶簇（暗岩矿母座 + 六棱锐利金属金晶簇，既有辨识度又不显廉价塑料感）
 export function makeOre() {
   const g = new THREE.Group();
-  g.add(oct(0.13, 0xd4af37, 0, 0.12, 0, { em: 0xd4af37, emi: 0.5 }));
-  g.add(oct(0.09, 0xe8c458, 0.12, 0.08, 0.06, { em: 0xe8c458, emi: 0.5 }));
-  g.add(oct(0.08, 0xd4af37, -0.1, 0.07, 0.09, { em: 0xd4af37, emi: 0.5 }));
+  const rockBase = new THREE.Mesh(new THREE.DodecahedronGeometry(0.20, 0), mat(0x3a322b, { rough: 0.95, metal: 0.08, noWear: true }));
+  rockBase.position.set(0, 0.06, 0);
+  rockBase.scale.set(1.35, 0.48, 1.25);
+  g.add(rockBase);
+  const crystals = [
+    [0.015, 0.068, 0.30, 0, 0.15, 0, 0.12, 0.2, -0.08, 0xe8b944],
+    [0.012, 0.056, 0.24, 0.11, 0.11, 0.06, 0.42, 1.1, -0.32, 0xf2cb62],
+    [0.010, 0.052, 0.22, -0.10, 0.10, 0.08, -0.35, 2.2, 0.36, 0xd8a332],
+    [0.010, 0.046, 0.19, 0.04, 0.09, -0.11, -0.45, 0.6, -0.22, 0xf6d87a],
+    [0.008, 0.040, 0.16, -0.08, 0.08, -0.07, 0.32, 1.8, 0.42, 0xca9428],
+  ];
+  for (const [rt, rb, h, x, y, z, rx, ry, rz, col] of crystals) {
+    const c = new THREE.Mesh(
+      new THREE.CylinderGeometry(rt, rb, h, 5),
+      mat(col, { rough: 0.24, metal: 0.72, em: col, emi: 0.36, noWear: true, flat: true }),
+    );
+    c.position.set(x, y, z);
+    c.rotation.set(rx, ry, rz);
+    c.castShadow = true;
+    g.add(c);
+  }
   return g;
 }
 
@@ -1074,6 +1167,11 @@ const FLY_Y = { ghost: 1.05, reaper: 1.45, kirov: 2.2, gunship: 1.6, carrier: 2.
 const INFANTRY = new Set(['rifle', 'rocket', 'sniper', 'engineer']);
 
 export function buildUnitModel(type, side) {
+  const loaded = getLoadedModel('units', type, side);
+  if (loaded) {
+    if (FLY_Y[type]) loaded.position.y = FLY_Y[type];
+    return loaded;
+  }
   const g = (UNIT_BUILDERS[type] || (() => infantry(type, side)))(side);
   if (FLY_Y[type]) g.position.y = FLY_Y[type];
   g.scale.setScalar(type === 'falcon' ? .71 : INFANTRY.has(type) ? 1.48 : 1.16);
@@ -1081,6 +1179,8 @@ export function buildUnitModel(type, side) {
 }
 
 export function buildBuildingModel(type, side) {
+  const loaded = getLoadedModel('buildings', type, side);
+  if (loaded) return loaded;
   const g = BUILDING_BUILDERS[type](side);
   // 建筑坐标对齐：模型中心在 footprint 中心
   return g;

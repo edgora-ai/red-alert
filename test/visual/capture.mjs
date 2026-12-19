@@ -109,6 +109,7 @@ try {
     await send('Page.navigate', { url: base + shot.url });
     await loaded;
     for (let i = 0; i < 100 && !await run('Boolean(window.__dbg)').catch(() => false); i++) await new Promise(done => setTimeout(done, 100));
+    await run('window.__dbg?.renderer?.assetsReady').catch(() => {});
     await frames(2);
     if (shot.forward) await fastForward(shot.forward);
     if (shot.fight) await focusFight();
