@@ -12,7 +12,7 @@ function deliverCargo(world, truck) {
     truck.path = null;
     if (truck.side === world.humanSide && world.tickCount - (world.noRefAlertTick ?? -9999) > 900) {
       world.noRefAlertTick = world.tickCount;
-      world.messages.push({ side: 'player', text: '⚠ 精炼厂全部被摧毁！矿车无法卸货，重建精炼厂恢复经济', ttl: 200 });
+      world.messages.push({ side: truck.side, text: '⚠ 精炼厂全部被摧毁！矿车无法卸货，重建精炼厂恢复经济', ttl: 200 });
       world.events.push({ type: 'lowPower' });
     }
     return;
@@ -96,13 +96,13 @@ export function updateHarvester(world, u) {
           h.stallN = (h.stallN ?? 0) + 1;
           if (h.stallN === 600) {
             world.setPath(u, ref.x, ref.y);
-            if (u.side === world.humanSide) world.messages.push({ side: 'player', text: '矿车受阻，正在重新规划卸货路线', ttl: 120 });
+            if (u.side === world.humanSide) world.messages.push({ side: u.side, text: '矿车受阻，正在重新规划卸货路线', ttl: 120 });
           } else if (h.stallN >= 1200) {
             const alt = nearestOpen(world, Math.floor(ref.x), Math.floor(ref.y), 6);
             if (alt) { u.x = alt.x + 0.5; u.y = alt.y + 0.5; u.path = null; }
             h.stallN = 0;
             if (u.side === world.humanSide) {
-              world.messages.push({ side: 'player', text: '⚠ 矿车严重受阻，已就近调度并标记检查路线', ttl: 180 });
+              world.messages.push({ side: u.side, text: '⚠ 矿车严重受阻，已就近调度并标记检查路线', ttl: 180 });
               world.events.push({ type: 'error' });
             }
           }

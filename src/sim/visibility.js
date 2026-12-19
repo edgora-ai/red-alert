@@ -14,13 +14,15 @@ function rowsFor(radius) {
 
 export function visibleToPlayer(world, entity) {
   if (!entity || entity.dead) return false;
-  if (world.spectating || world.replaying || world.allied('player', entity.side)) return true;
+  const me = world.localSide;
+  if (world.spectating || world.replaying || world.allied(me, entity.side)) return true;
   const tile = world.idx(Math.floor(entity.x), Math.floor(entity.y));
   return world.fog[tile] >= (entity.kind === 'building' ? 1 : 2);
 }
 
 export function updateVisibility(world) {
   const { fog, visionMask, w: width, h: height } = world;
+  const me = world.localSide;
   if (world.spectating) {
     if (!world.fullVision) {
       fog.fill(2);
@@ -31,7 +33,7 @@ export function updateVisibility(world) {
   }
   visionMask.fill(0);
   for (const entity of world.entities.values()) {
-    if (entity.dead || !world.allied('player', entity.side)) continue;
+    if (entity.dead || !world.allied(me, entity.side)) continue;
     const column = Math.floor(entity.x), row = Math.floor(entity.y);
     for (const { offset, span } of rowsFor(entity.sight || 5)) {
       const line = row + offset;
@@ -42,7 +44,7 @@ export function updateVisibility(world) {
   }
   // M5 卫星扫描临时视野：与友军视野共同写入 visionMask（自然驱动迷雾纹理与小地图）
   for (const scan of world.scans ?? []) {
-    if (!world.allied('player', scan.side)) continue;
+    if (!world.allied(me, scan.side)) continue;
     const column = Math.floor(scan.x), row = Math.floor(scan.y);
     for (const { offset, span } of rowsFor(scan.r)) {
       const line = row + offset;
@@ -61,11 +63,11 @@ export function updateVisibility(world) {
   if (changed) world.fogVersion++;
 
   for (const unit of world.entities.values()) {
-    if (unit.kind !== 'unit' || !UNITS[unit.type]?.fly || !world.hostile('player', unit.side)) continue;
+    if (unit.kind !== 'unit' || !UNITS[unit.type]?.fly || !world.hostile(me, unit.side)) continue;
     if (world.announcedFly?.has(unit.id) || !visibleToPlayer(world, unit)) continue;
     (world.announcedFly ??= new Set()).add(unit.id);
-    world.messages.push({ side: 'player', text: `⚠ 侦测到敌方${UNITS[unit.type].name}！部署防空火力！`, ttl: 180 });
+    world.messages.push({ side: me, text: `⚠ 侦测到敌方${UNITS[unit.type].name}！部署防空火力！`, ttl: 180 });
     world.events.push({ type: 'siren', x: unit.x, y: unit.y });
-    world.alerts.push({ x: unit.x, y: unit.y, ttl: 75, max: 75, side: 'player' });
+    world.alerts.push({ x: unit.x, y: unit.y, ttl: 75, max: 75, side: me });
   }
 }

@@ -64,8 +64,8 @@ function dropVeteranUnit(world, side, type, ax, ay, xp = 260) {
   return u;
 }
 
-export function initRewards(world) {
-  world.rewards = {
+function makeRewardSlot() {
+  return {
     streak: { count: 0, until: 0, best: 0 },
     surge: 0,
     surgeReadyNotified: false,
@@ -77,39 +77,58 @@ export function initRewards(world) {
   };
 }
 
-export function addSurge(world, amount, x = null, y = null) {
-  const r = world.rewards;
-  if (!r || world.winner || world.observing || amount <= 0) return;
+function rewardOf(world, side) {
+  return world.rewardsBySide?.[side] ?? world.rewards;
+}
+
+export function initRewards(world) {
+  world.rewardsBySide = Object.fromEntries((world.sideIds || ['player']).map(s => [s, makeRewardSlot()]));
+  Object.defineProperty(world, 'rewards', {
+    get() { return this.rewardsBySide[this.localSide] ?? this.rewardsBySide.player; },
+    set(val) { this.rewardsBySide[this.localSide] = val; },
+    configurable: true,
+    enumerable: true,
+  });
+}
+
+export function addSurge(world, amount, x = null, y = null, side = world.localSide) {
+  const r = rewardOf(world, side);
+  if (!r || world.winner || !world.isHumanSeat(side) || amount <= 0) return;
   const prev = r.surge;
   r.surge = Math.min(SURGE_MAX, r.surge + amount);
   if (prev < SURGE_MAX && r.surge >= SURGE_MAX && !r.surgeReadyNotified) {
     r.surgeReadyNotified = true;
-    world.events.push({ type: 'surgeReady', x: x ?? world.w / 2, y: y ?? world.h / 2 });
-    world.messages.push({ side: 'player', text: '🔥 战术狂热已充能 100%！按 T 键激活全军 10 秒超频爆发与急救！', ttl: 180 });
+    if (side === world.humanSide) {
+      world.events.push({ type: 'surgeReady', x: x ?? world.w / 2, y: y ?? world.h / 2 });
+      world.messages.push({ side, text: '🔥 战术狂热已充能 100%！按 T 键激活全军 10 秒超频爆发与急救！', ttl: 180 });
+    }
   }
 }
 
-export function offerTacticalChoice(world, title, subtitle, options = null) {
-  const r = world.rewards;
-  if (!r || world.winner || world.observing) return false;
+export function offerTacticalChoice(world, title, subtitle, options = null, side = world.localSide) {
+  const r = rewardOf(world, side);
+  if (!r || world.winner || !world.isHumanSeat(side)) return false;
   r.pendingChoice = {
     title: title || '战区战术增援抉择',
     subtitle: subtitle || '点选一项立即生效的战场扭转指令（不暂停战斗）',
     options: options || DEFAULT_TACTICAL_CHOICES,
   };
-  world.events.push({ type: 'choiceReady', title: r.pendingChoice.title });
+  if (side === world.humanSide) {
+    world.events.push({ type: 'choiceReady', title: r.pendingChoice.title });
+  }
   return true;
 }
 
 export function onRewardKill(world, victim, killer) {
-  const r = world.rewards;
-  if (!r || world.winner || world.observing || world.rift) return;
-  if (!killer || killer.side !== world.humanSide || !world.hostile(killer.side, victim.side)) return;
+  if (world.winner || world.rift) return;
+  if (!killer || !world.isHumanSeat(killer.side) || !world.hostile(killer.side, victim.side)) return;
   const side = killer.side;
+  const r = rewardOf(world, side);
+  if (!r) return;
   const def = world.defOf(victim);
   const cost = def?.cost || 300;
 
-  // 1) 连杀窗口与递进悬赏金
+  // 1) 连杀窗口与递进悬赏金（全真人席对称结算，保障多人锁步 100% 一致）
   if (world.tickCount <= r.streak.until) r.streak.count++;
   else r.streak.count = 1;
   r.streak.until = world.tickCount + COMBO_WINDOW;
@@ -119,25 +138,27 @@ export function onRewardKill(world, victim, killer) {
   if (comboTier) {
     world.credits[side] += comboTier.bounty;
     r.bountyEarned += comboTier.bounty;
-    world.fx.push({
-      type: 'text',
-      text: `${comboTier.label} ×${r.streak.count}  +$${comboTier.bounty}`,
-      color: comboTier.tier >= 4 ? '#ffbe4d' : '#ffe478',
-      x: victim.x, y: victim.y - 0.7, ttl: 68, max: 68,
-    });
-    world.events.push({
-      type: 'combo',
-      count: r.streak.count,
-      label: comboTier.label,
-      bounty: comboTier.bounty,
-      tier: comboTier.tier,
-      x: victim.x, y: victim.y,
-    });
+    if (side === world.humanSide) {
+      world.fx.push({
+        type: 'text',
+        text: `${comboTier.label} ×${r.streak.count}  +$${comboTier.bounty}`,
+        color: comboTier.tier >= 4 ? '#ffbe4d' : '#ffe478',
+        x: victim.x, y: victim.y - 0.7, ttl: 68, max: 68,
+      });
+      world.events.push({
+        type: 'combo',
+        count: r.streak.count,
+        label: comboTier.label,
+        bounty: comboTier.bounty,
+        tier: comboTier.tier,
+        x: victim.x, y: victim.y,
+      });
+    }
   }
 
   // 2) 战术狂热充能（击毁重型/Boss/建筑充能更多）
   const surgeGain = victim.kind === 'building' ? 14 : (cost >= 2000 ? 24 : cost >= 900 ? 12 : 8);
-  addSurge(world, surgeGain, victim.x, victim.y);
+  addSurge(world, surgeGain, victim.x, victim.y, side);
 
   // 3) 非星核模式战中里程碑三选一（10 杀 / 25 杀；战役由剧本掌控，无尽生存由每波清场掌控）
   if (!world.rift && !world.mode?.campaign && !world.mode?.survival && !r.pendingChoice) {
@@ -149,6 +170,8 @@ export function onRewardKill(world, victim, killer) {
           world,
           ms === 10 ? '✦ 战功卓著 · 空投战术抉择' : '✦ 统帅嘉奖 · 终局突破抉择',
           `已达成 ${ms} 次击毁！从以下三项即时增援中任选其一扭转战局`,
+          null,
+          side,
         );
         break;
       }
@@ -157,8 +180,8 @@ export function onRewardKill(world, victim, killer) {
 }
 
 export function triggerSurge(world, side) {
-  const r = world.rewards;
-  if (!r || world.winner || side !== world.humanSide || r.surge < SURGE_MAX) {
+  const r = rewardOf(world, side);
+  if (!r || world.winner || !world.isHumanSeat(side) || r.surge < SURGE_MAX) {
     if (side === world.humanSide) world.events.push({ type: 'error' });
     return false;
   }
@@ -180,20 +203,23 @@ export function triggerSurge(world, side) {
     }
     buffed++;
   }
-  world.fx.push({ type: 'text', text: `🔥 战术狂热 ×${buffed}  +$400`, color: '#ffd858', x: anchor.x, y: anchor.y - 0.8, ttl: 85, max: 85 });
-  world.events.push({ type: 'surge', x: anchor.x, y: anchor.y, count: buffed });
-  world.events.push({ type: 'dramaBanner', level: 'gold', title: '🔥 战术狂热激活！全军超频冲锋', sub: `${buffed} 个作战单位攻速机动飙升 10 秒 · 耐久急救 +22% · 军费 +$400` });
+  if (side === world.humanSide) {
+    world.fx.push({ type: 'text', text: `🔥 战术狂热 ×${buffed}  +$400`, color: '#ffd858', x: anchor.x, y: anchor.y - 0.8, ttl: 85, max: 85 });
+    world.events.push({ type: 'surge', x: anchor.x, y: anchor.y, count: buffed });
+    world.events.push({ type: 'dramaBanner', level: 'gold', title: '🔥 战术狂热激活！全军超频冲锋', sub: `${buffed} 个作战单位攻速机动飙升 10 秒 · 耐久急救 +22% · 军费 +$400` });
+  }
   return true;
 }
 
 export function pickTacticalChoice(world, side, choiceId) {
-  const r = world.rewards;
-  if (!r || world.winner || side !== world.humanSide || !r.pendingChoice) return false;
+  const r = rewardOf(world, side);
+  if (!r || world.winner || !world.isHumanSeat(side) || !r.pendingChoice) return false;
   const opt = r.pendingChoice.options.find(o => o.id === choiceId);
   if (!opt) return false;
 
   const faction = world.sides[side]?.faction === 'enemy' ? 'enemy' : 'player';
   const anchor = frontlineAnchor(world, side);
+  const isLocal = side === world.humanSide;
 
   if (choiceId.startsWith('perk_')) {
     applySurvivalPerk(world, side, choiceId);
@@ -205,8 +231,10 @@ export function pickTacticalChoice(world, side, choiceId) {
         : faction === 'enemy' ? [['tyrant', 260], ['apoc', 180]] : [['cheetah', 260], ['prism', 260]];
     dropVeteranUnit(world, side, pair[0][0], anchor.x - 1.8, anchor.y + 1.2, pair[0][1]);
     dropVeteranUnit(world, side, pair[1][0], anchor.x + 1.8, anchor.y + 1.2, pair[1][1]);
-    world.events.push({ type: 'podLand', x: anchor.x, y: anchor.y });
-    world.fx.push({ type: 'text', text: `轨道精锐抵达！`, color: '#6df2ff', x: anchor.x, y: anchor.y - 0.8, ttl: 80, max: 80 });
+    if (isLocal) {
+      world.events.push({ type: 'podLand', x: anchor.x, y: anchor.y });
+      world.fx.push({ type: 'text', text: `轨道精锐抵达！`, color: '#6df2ff', x: anchor.x, y: anchor.y - 0.8, ttl: 80, max: 80 });
+    }
   } else if (choiceId === 'surge_ammo') {
     world.credits[side] += 1000;
     r.bountyEarned += 1000;
@@ -217,8 +245,10 @@ export function pickTacticalChoice(world, side, choiceId) {
       if (u.maxShield > 0) u.shield = u.maxShield;
     }
     world.fx.push({ type: 'pulse', side, x: anchor.x, y: anchor.y, r: 3.4, ttl: 20, max: 20 });
-    world.fx.push({ type: 'text', text: '全军超频急救 +$1,000', color: '#ffd858', x: anchor.x, y: anchor.y - 0.8, ttl: 80, max: 80 });
-    world.events.push({ type: 'surge', x: anchor.x, y: anchor.y });
+    if (isLocal) {
+      world.fx.push({ type: 'text', text: '全军超频急救 +$1,000', color: '#ffd858', x: anchor.x, y: anchor.y - 0.8, ttl: 80, max: 80 });
+      world.events.push({ type: 'surge', x: anchor.x, y: anchor.y });
+    }
   } else if (choiceId === 'tech_rush') {
     const cds = world.powerCd?.[side];
     if (cds) for (const k of Object.keys(cds)) cds[k] = Math.floor(cds[k] * 0.4);
@@ -228,20 +258,24 @@ export function pickTacticalChoice(world, side, choiceId) {
       if (HERO_SKILLS[u.type] && u.skillCd > 0) u.skillCd = Math.floor(u.skillCd * 0.3);
       world.addXp(u, 260);
     }
-    world.fx.push({ type: 'text', text: '冷却 -60% · 三军授勋！', color: '#ffbe4d', x: anchor.x, y: anchor.y - 0.8, ttl: 80, max: 80 });
-    world.events.push({ type: 'techDone' });
+    if (isLocal) {
+      world.fx.push({ type: 'text', text: '冷却 -60% · 三军授勋！', color: '#ffbe4d', x: anchor.x, y: anchor.y - 0.8, ttl: 80, max: 80 });
+      world.events.push({ type: 'techDone' });
+    }
   }
 
   r.choicesMade++;
   r.pendingChoice = null;
-  world.messages.push({ side: 'player', text: `✦ 战术抉择已执行：${opt.name}！`, ttl: 150 });
+  if (isLocal) world.messages.push({ side, text: `✦ 战术抉择已执行：${opt.name}！`, ttl: 150 });
   return true;
 }
 
 export function tickRewards(world) {
-  const r = world.rewards;
-  if (!r) return;
-  if (r.streak.count > 0 && world.tickCount > r.streak.until) {
-    r.streak.count = 0;
+  const map = world.rewardsBySide;
+  if (!map) return;
+  for (const r of Object.values(map)) {
+    if (r.streak.count > 0 && world.tickCount > r.streak.until) {
+      r.streak.count = 0;
+    }
   }
 }

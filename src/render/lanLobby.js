@@ -1,0 +1,352 @@
+// PR #20 局域网联机房间弹窗控制器（建房/扫房/混编真人与 AI 机器人/战前聊天/邀请链接与顶栏状态）
+
+import { LanClient, defaultLanWsUrl } from '../net/lanClient.js';
+import { PAINTS } from '../sim/roster.js';
+import { isEn } from '../i18n.js';
+
+const PAINT_KEYS = Object.keys(PAINTS);
+const MAP_NAMES = {
+  standard: ['工业矿区', 'Industrial Ore'],
+  river: ['晨雾河谷', 'Misty River'],
+  maze: ['玄武峡谷', 'Basalt Canyon'],
+  plains: ['战火草原', 'War Plains'],
+};
+const MODE_NAMES = {
+  classic: ['经典歼灭', 'Classic'],
+  apex: ['机甲决战', 'Apex Mechs'],
+  fast: ['极速交锋', 'Blitz'],
+  rift: ['星核争夺', 'Star Rift'],
+};
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+export function updateLanHudBadge(el, { active, rttMs, waiting, syncOk, roomCode }) {
+  if (!el) return;
+  el.hidden = !active;
+  if (!active) return;
+  const en = isEn();
+  const ping = rttMs != null ? `${rttMs}ms` : '--ms';
+  el.classList.toggle('wait', !!waiting && syncOk);
+  el.classList.toggle('err', !syncOk);
+  if (!syncOk) {
+    el.textContent = en ? `⚠ LAN DESYNC · ${roomCode || ''}` : `⚠ 帧同步异常 · ${roomCode || ''}`;
+  } else if (waiting) {
+    el.textContent = en ? `⏳ LAN SYNCING · ${ping}` : `⏳ 等待联机同步 · ${ping}`;
+  } else {
+    el.textContent = en ? `🌐 LAN · ${ping} · SYNC` : `🌐 局域网 · ${ping} · 同步`;
+  }
+}
+
+export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync, onChatInGame } = {}) {
+  const dialog = document.getElementById('lanDialog');
+  const dot = document.getElementById('lanConnDot');
+  const statusEl = document.getElementById('lanConnStatus');
+  const urlInp = document.getElementById('lanServerUrl');
+  const connectBtn = document.getElementById('lanConnectBtn');
+  const homeView = document.getElementById('lanHomeView');
+  const roomView = document.getElementById('lanRoomView');
+  const nickInp = document.getElementById('lanNickInput');
+  const joinCodeInp = document.getElementById('lanJoinCode');
+  const joinBtn = document.getElementById('lanJoinBtn');
+  const refreshBtn = document.getElementById('lanRefreshBtn');
+  const roomsList = document.getElementById('lanRoomsList');
+  const codeEl = document.getElementById('lanRoomCode');
+  const copyUrlBtn = document.getElementById('lanCopyUrlBtn');
+  const leaveBtn = document.getElementById('lanLeaveBtn');
+  const mapSel = document.getElementById('lanMapSel');
+  const modeSel = document.getElementById('lanModeSel');
+  const fundSel = document.getElementById('lanFundSel');
+  const limitSel = document.getElementById('lanLimitSel');
+  const seatRows = document.getElementById('lanSeatRows');
+  const hostSeatTools = document.getElementById('lanHostSeatTools');
+  const addBotBtn = document.getElementById('lanAddBotBtn');
+  const addOpenBtn = document.getElementById('lanAddOpenBtn');
+  const chatLog = document.getElementById('lanChatLog');
+  const chatInp = document.getElementById('lanChatInput');
+  const chatSendBtn = document.getElementById('lanChatSendBtn');
+  const readyBtn = document.getElementById('lanReadyBtn');
+  const startBtn = document.getElementById('lanStartBtn');
+  const msgEl = document.getElementById('lanMsg');
+
+  let pendingJoinCode = null;
+  let inMatch = false;
+
+  const savedNick = (() => {
+    try { return localStorage.getItem('fw-lan-nick') || ''; } catch { return ''; }
+  })();
+  if (nickInp && savedNick) nickInp.value = savedNick;
+  if (urlInp) urlInp.value = defaultLanWsUrl();
+
+  function setMsg(text) {
+    if (msgEl) msgEl.textContent = text || '';
+  }
+
+  function renderConn(state) {
+    const en = isEn();
+    if (dot) {
+      dot.classList.toggle('on', state === 'connected');
+      dot.classList.toggle('busy', state === 'connecting');
+    }
+    if (statusEl) {
+      statusEl.textContent = state === 'connected'
+        ? (en ? 'Connected to LAN Host' : '已连接局域网主机')
+        : state === 'connecting'
+          ? (en ? 'Connecting…' : '正在连接…')
+          : (en ? 'Offline' : '未连接');
+    }
+  }
+
+  function renderRooms(rooms) {
+    if (!roomsList) return;
+    const en = isEn();
+    if (!rooms?.length) {
+      roomsList.innerHTML = `<div class="rp-empty">${en ? 'No open LAN rooms yet. Pick a preset above to host one!' : '当前局域网暂无等待中的房间，点击上方预设一键开房！'}</div>`;
+      return;
+    }
+    roomsList.innerHTML = rooms.map(r => {
+      const mName = MAP_NAMES[r.map]?.[en ? 1 : 0] || r.map;
+      const modeName = MODE_NAMES[r.modeKey]?.[en ? 1 : 0] || r.modeKey;
+      const sub = en
+        ? `${modeName} · ${mName} · Humans ${r.humans}/${r.humans + r.opens} · Bots ${r.bots}`
+        : `${modeName} · ${mName} · 真人 ${r.humans}/${r.humans + r.opens} · 机器人 ${r.bots}`;
+      return `<div class="lan-room-card"><div><b>[${esc(r.code)}] ${esc(r.hostName)}</b><small>${sub}</small></div>` +
+        `<button type="button" data-join="${esc(r.code)}">${en ? 'Join' : '加入'}</button></div>`;
+    }).join('');
+    for (const btn of roomsList.querySelectorAll('button[data-join]')) {
+      btn.onclick = () => {
+        const nick = nickInp?.value.trim() || '指挥官';
+        client.joinRoom(btn.dataset.join, nick);
+      };
+    }
+  }
+
+  function renderChat(list) {
+    if (!chatLog) return;
+    chatLog.innerHTML = (list || []).map(item =>
+      item.from === 'SYSTEM'
+        ? `<div class="sys">✦ ${esc(item.text)}</div>`
+        : `<div><b>${esc(item.from)}:</b>${esc(item.text)}</div>`,
+    ).join('');
+    chatLog.scrollTop = chatLog.scrollHeight;
+  }
+
+  function renderRoom(room) {
+    if (!homeView || !roomView) return;
+    homeView.hidden = !!room;
+    roomView.hidden = !room;
+    if (!room) return;
+    const en = isEn();
+    const isHost = room.hostId === client.clientId;
+    if (codeEl) codeEl.textContent = room.code;
+
+    if (mapSel) { mapSel.value = room.config.map; mapSel.disabled = !isHost; }
+    if (modeSel) { modeSel.value = room.config.modeKey; modeSel.disabled = !isHost; }
+    if (fundSel) { fundSel.value = String(room.config.fund); fundSel.disabled = !isHost; }
+    if (limitSel) { limitSel.value = String(room.config.limit); limitSel.disabled = !isHost; }
+
+    if (hostSeatTools) hostSeatTools.hidden = !isHost;
+    if (addBotBtn) addBotBtn.disabled = room.seats.length >= 8;
+    if (addOpenBtn) addOpenBtn.disabled = room.seats.length >= 8;
+
+    const mySeat = room.seats.find(s => s.clientId === client.clientId);
+    if (startBtn) startBtn.hidden = !isHost;
+    if (readyBtn) {
+      readyBtn.hidden = isHost || !mySeat;
+      const ready = !!mySeat?.ready;
+      readyBtn.classList.toggle('is-ready', ready);
+      readyBtn.textContent = ready
+        ? (en ? '✓ Ready (Click to cancel)' : '✓ 已准备（点击取消）')
+        : (en ? 'Ready Up' : '准备就绪');
+    }
+
+    if (seatRows) {
+      seatRows.innerHTML = room.seats.map(s => {
+        const isSelf = s.clientId === client.clientId;
+        const canEdit = isHost || isSelf;
+        const paint = PAINTS[s.color]?.color || '#4da3ff';
+        const roleHtml = s.kind === 'human'
+          ? `<div class="lan-seat-name"><span>👤 ${esc(s.name)}</span><small class="${s.ready ? 'ok' : 'wait'}">${s.clientId === room.hostId ? (en ? 'HOST' : '房主') : s.ready ? (en ? 'READY' : '就绪') : (en ? 'WAIT' : '未备')}</small></div>`
+          : `<select data-field="kind" ${isHost ? '' : 'disabled'}>` +
+            `<option value="open"${s.kind === 'open' ? ' selected' : ''}>${en ? '🟢 Open LAN Slot' : '🟢 等待局域网加入'}</option>` +
+            `<option value="ai"${s.kind === 'ai' ? ' selected' : ''}>${en ? '🤖 AI Bot' : '🤖 AI 机器人'}</option></select>`;
+
+        const diffHtml = s.kind === 'ai'
+          ? `<select data-field="difficulty" ${isHost ? '' : 'disabled'}>` +
+            `<option value="easy"${s.difficulty === 'easy' ? ' selected' : ''}>${en ? 'Easy' : '简单'}</option>` +
+            `<option value="normal"${s.difficulty === 'normal' ? ' selected' : ''}>${en ? 'Normal' : '普通'}</option>` +
+            `<option value="hard"${s.difficulty === 'hard' ? ' selected' : ''}>${en ? 'Hard' : '困难'}</option></select>`
+          : `<span style="font-size:11px;color:#7ca4bf;text-align:center">${s.kind === 'human' ? (en ? 'Player' : '真人') : (en ? 'Auto-AI' : '空位')}</span>`;
+
+        const facHtml = `<select data-field="faction" ${canEdit ? '' : 'disabled'}>` +
+          `<option value="player"${s.faction === 'player' ? ' selected' : ''}>${en ? 'Allies' : '蓝军'}</option>` +
+          `<option value="enemy"${s.faction === 'enemy' ? ' selected' : ''}>${en ? 'Soviet' : '红军'}</option></select>`;
+
+        const teamHtml = `<select data-field="team" ${canEdit ? '' : 'disabled'}>` +
+          [1, 2, 3, 4, 5, 6, 7, 8].map(t => `<option value="${t}"${s.team === t ? ' selected' : ''}>${en ? `T${t}` : `${t} 队`}</option>`).join('') +
+          `</select>`;
+
+        const colorHtml = `<select data-field="color" ${canEdit ? '' : 'disabled'}>` +
+          PAINT_KEYS.map(k => `<option value="${k}"${s.color === k ? ' selected' : ''}>${en ? k : PAINTS[k].name}</option>`).join('') +
+          `</select>`;
+
+        const rmHtml = (isHost && room.seats.length > 2 && s.clientId !== room.hostId)
+          ? `<button type="button" class="lan-seat-rm" data-rm="${s.index}" title="${en ? 'Remove seat' : '移除席位'}">×</button>`
+          : `<span></span>`;
+
+        return `<div class="lan-seat" data-idx="${s.index}" style="--paint:${paint}"><span class="lan-seat-num">${s.index + 1}</span>${roleHtml}${diffHtml}${facHtml}${teamHtml}${colorHtml}${rmHtml}</div>`;
+      }).join('');
+
+      for (const row of seatRows.querySelectorAll('.lan-seat[data-idx]')) {
+        const idx = Number(row.dataset.idx);
+        for (const sel of row.querySelectorAll('select[data-field]')) {
+          sel.onchange = () => {
+            const field = sel.dataset.field;
+            const val = field === 'team' ? Number(sel.value) : sel.value;
+            client.updateSeat(idx, { [field]: val });
+          };
+        }
+        const rm = row.querySelector('button[data-rm]');
+        if (rm) rm.onclick = () => client.removeSeat(idx);
+      }
+    }
+    renderChat(room.chat);
+  }
+
+  const client = new LanClient({
+    onState: state => {
+      renderConn(state);
+      if (state === 'disconnected' && !inMatch) {
+        renderRoom(null);
+      }
+    },
+    onWelcome: () => {
+      setMsg('');
+      if (pendingJoinCode) {
+        const code = pendingJoinCode;
+        pendingJoinCode = null;
+        client.joinRoom(code, nickInp?.value.trim() || client.name);
+      }
+    },
+    onRooms: list => renderRooms(list),
+    onRoom: room => { setMsg(''); renderRoom(room); },
+    onChat: msg => {
+      if (inMatch) onChatInGame?.(msg);
+      else if (client.room) renderChat(client.room.chat);
+    },
+    onMatchStart: payload => {
+      inMatch = true;
+      dialog?.close?.();
+      onMatchStart?.(payload);
+    },
+    onTurn: pkt => onTurn?.(pkt),
+    onSyncStatus: info => onSyncStatus?.(info),
+    onPauseSync: info => onPauseSync?.(info),
+    onError: err => setMsg(`⚠ ${err}`),
+  });
+
+  function ensureConnected() {
+    const nick = nickInp?.value.trim() || '指挥官';
+    try { localStorage.setItem('fw-lan-nick', nick); } catch { /* ignore */ }
+    if (client.state === 'disconnected') {
+      client.connect(urlInp?.value.trim() || defaultLanWsUrl(), nick);
+    }
+  }
+
+  document.getElementById('lanBtn')?.addEventListener('click', () => {
+    inMatch = false;
+    setMsg('');
+    renderConn(client.state);
+    renderRooms(client.rooms);
+    renderRoom(client.room);
+    dialog?.showModal?.();
+    ensureConnected();
+  });
+  document.getElementById('closeLan')?.addEventListener('click', () => dialog?.close?.());
+  connectBtn?.addEventListener('click', () => {
+    setMsg('');
+    const nick = nickInp?.value.trim() || '指挥官';
+    try { localStorage.setItem('fw-lan-nick', nick); } catch { /* ignore */ }
+    client.connect(urlInp?.value.trim() || defaultLanWsUrl(), nick);
+  });
+  refreshBtn?.addEventListener('click', () => client.listRooms());
+  joinBtn?.addEventListener('click', () => {
+    const code = joinCodeInp?.value.trim().toUpperCase();
+    if (!code) return;
+    const nick = nickInp?.value.trim() || '指挥官';
+    try { localStorage.setItem('fw-lan-nick', nick); } catch { /* ignore */ }
+    if (client.state !== 'connected') {
+      pendingJoinCode = code;
+      client.connect(urlInp?.value.trim() || defaultLanWsUrl(), nick);
+    } else {
+      client.joinRoom(code, nick);
+    }
+  });
+  for (const btn of document.querySelectorAll('.lan-preset[data-lan-preset]')) {
+    btn.onclick = () => {
+      const nick = nickInp?.value.trim() || '指挥官';
+      try { localStorage.setItem('fw-lan-nick', nick); } catch { /* ignore */ }
+      if (client.state !== 'connected') {
+        setMsg(isEn() ? '⚠ Connect to LAN server first (run: npm run lan)' : '⚠ 请先连接局域网主机（在终端运行 npm run lan）');
+        return;
+      }
+      client.createRoom(btn.dataset.lanPreset, nick);
+    };
+  }
+  copyUrlBtn?.addEventListener('click', async () => {
+    const code = client.room?.code;
+    if (!code) return;
+    const base = client.lanUrls?.[0] || `${location.origin}${location.pathname}`;
+    const invite = `${base.replace(/\/$/, '')}/?lan=${code}`;
+    try { await navigator.clipboard?.writeText?.(invite); } catch { /* ignore */ }
+    setMsg(isEn() ? `✓ Copied invite link: ${invite}` : `✓ 已复制局域网邀请链接：${invite}`);
+  });
+  leaveBtn?.addEventListener('click', () => client.leaveRoom());
+  mapSel?.addEventListener('change', () => client.updateConfig({ map: mapSel.value }));
+  modeSel?.addEventListener('change', () => client.updateConfig({ modeKey: modeSel.value }));
+  fundSel?.addEventListener('change', () => client.updateConfig({ fund: Number(fundSel.value) }));
+  limitSel?.addEventListener('change', () => client.updateConfig({ limit: limitSel.value }));
+  addBotBtn?.addEventListener('click', () => client.addSeat('ai', 'normal'));
+  addOpenBtn?.addEventListener('click', () => client.addSeat('open', 'normal'));
+  readyBtn?.addEventListener('click', () => client.toggleReady());
+  startBtn?.addEventListener('click', () => client.startMatch());
+
+  const pushChat = () => {
+    const txt = chatInp?.value.trim();
+    if (!txt) return;
+    client.sendChat(txt);
+    chatInp.value = '';
+  };
+  chatSendBtn?.addEventListener('click', pushChat);
+  chatInp?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); pushChat(); } });
+
+  return {
+    client,
+    openWithPreviewRoom(mockRoom = null) {
+      inMatch = false;
+      renderConn(mockRoom ? 'connected' : client.state);
+      if (mockRoom) {
+        client.clientId = mockRoom.hostId;
+        client.room = mockRoom;
+        renderRoom(mockRoom);
+      } else {
+        renderRooms(client.rooms);
+        renderRoom(client.room);
+      }
+      dialog?.showModal?.();
+    },
+    autoJoinCode(code) {
+      if (!code) return;
+      pendingJoinCode = String(code).trim().toUpperCase();
+      dialog?.showModal?.();
+      ensureConnected();
+    },
+    refresh() {
+      renderConn(client.state);
+      renderRooms(client.rooms);
+      renderRoom(client.room);
+    },
+    resetMatchFlag() { inMatch = false; },
+  };
+}

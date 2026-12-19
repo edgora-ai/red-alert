@@ -102,7 +102,7 @@ export class Minimap {
     ctx.drawImage(this.terrain, 0, 0);
 
     // 雷达扫描线（建有雷达站后启用）
-    if (!w.observing && w.buildingsOf('player').some(b => b.type === 'radar')) {
+    if (!w.observing && w.buildingsOf(w.localSide).some(b => b.type === 'radar')) {
       const a = (performance.now() / 1200) % (Math.PI * 2);
       const cx = this.cv.width / 2, cy = this.cv.height / 2;
       const grad = ctx.createLinearGradient(cx, cy, cx + Math.cos(a) * cx, cy + Math.sin(a) * cy);
@@ -140,7 +140,7 @@ export class Minimap {
 
     // M5 卫星扫描范围（青色脉冲虚线圆）
     for (const sc of w.scans ?? []) {
-      if (!w.spectating && !w.allied('player', sc.side)) continue;
+      if (!w.spectating && !w.allied(w.localSide, sc.side)) continue;
       ctx.save();
       ctx.beginPath();
       ctx.arc(sc.x * s, sc.y * s, sc.r * s, 0, Math.PI * 2);
@@ -201,7 +201,7 @@ export class Minimap {
         ctx.restore();
       }
       for (const n of r.novas) {
-        if (!w.allied('player', n.side) && w.fog[w.idx(Math.floor(n.x), Math.floor(n.y))] < 1) continue;
+        if (!w.allied(w.localSide, n.side) && w.fog[w.idx(Math.floor(n.x), Math.floor(n.y))] < 1) continue;
         ctx.beginPath(); ctx.arc(n.x * s, n.y * s, 7, 0, Math.PI * 2);
         ctx.strokeStyle = SIDE_COLORS[w.paint(n.side)];
         ctx.lineWidth = 2; ctx.stroke();
@@ -218,7 +218,7 @@ export class Minimap {
 
     // 受击警报 ping（红色扩散圈；补给箱空投采用金色信标圈）
     for (const a of w.alerts) {
-      if (!w.spectating && !w.allied('player', a.side)) continue;
+      if (!w.spectating && !w.allied(w.localSide, a.side)) continue;
       const k = 1 - a.ttl / a.max;
       ctx.strokeStyle = a.kind === 'crate'
         ? `rgba(255,212,84,${(1 - k) * 0.95})`

@@ -25,10 +25,10 @@ export function presetSeats(count = 2, teams = false, difficulty = 'normal', wat
   }));
 }
 
-export function resolveSeats(seats = presetSeats()) {
+export function resolveSeats(seats = presetSeats(), { allowMultiHuman = false } = {}) {
   if (!Array.isArray(seats) || seats.length < 2 || seats.length > SPAWNS.length) throw new Error('参战席位须为 2～8 个');
   const humans = seats.filter(seat => seat.role === 'human');
-  if (humans.length > 1) throw new Error('本地对局最多支持一名真人');
+  if (!allowMultiHuman && humans.length > 1) throw new Error('本地对局最多支持一名真人');
   const colors = new Set(), reserved = new Set();
   for (const { role, difficulty, faction, team, color, spawn } of seats) {
     if (!['human', 'ai'].includes(role) || !Object.hasOwn(DIFFS, difficulty)) throw new Error('请选择席位类型和电脑难度');
@@ -41,7 +41,7 @@ export function resolveSeats(seats = presetSeats()) {
   }
   if (new Set(seats.map(seat => seat.team)).size < 2) throw new Error('至少需要两支不同的队伍');
   const open = SPAWNS.map((_, index) => index + 1).filter(point => !reserved.has(point));
-  const first = humans[0] ?? seats[0];
+  const first = allowMultiHuman ? seats[0] : (humans[0] ?? seats[0]);
   const ordered = [first, ...seats.filter(seat => seat !== first)];
   const ids = ['player', 'enemy', 'seat3', 'seat4', 'seat5', 'seat6', 'seat7', 'seat8'];
   const resolved = seats.map((seat, index) => ({ ...seat, slot: index + 1, side: ids[ordered.indexOf(seat)],

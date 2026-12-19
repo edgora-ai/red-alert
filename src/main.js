@@ -9,9 +9,11 @@ import {
   attachReplayRecorder, createReplayPlayer, encodeReplayCode, decodeReplayCode,
   loadReplayLibrary, saveReplayToLibrary, deleteReplayFromLibrary,
 } from './sim/replay.js';
+import { createLockstepController } from './sim/lockstep.js';
 import { loadCareer, CAREER_MEDALS } from './progression.js';
 import { presetSeats } from './sim/roster.js';
 import { setupLobby, describeSeats } from './render/lobby.js';
+import { setupLanLobby, updateLanHudBadge } from './render/lanLobby.js';
 import { Renderer } from './render/renderer.js';
 import { DramaHUD } from './render/drama.js';
 import { OnboardingCoach } from './render/onboarding.js';
@@ -64,6 +66,7 @@ function showFatal(msg) {
 let renderer = null, input = null, ui = null, sound = null, minimap = null, drama = null, onboarding = null;
 let lastAutoSaveTick = 0;
 let replayRecorder = null, lastFinishedReplay = null, replayPlayer = null;
+let lockstep = null, lanRoomCode = null, lanLobby = null;
 const REPLAY_SPEEDS = [0.5, 1, 2, 4, 8];
 let replaySpeedIdx = 1;
 
@@ -81,23 +84,28 @@ try {
 } catch (e) { showFatal(e.message); console.error(e); }
 
 function quickSaveMatch(silent = false) {
-  if (!match || !world || world.winner || world.observing) return false;
+  if (!match || !world || world.winner || world.observing || world.replaying) return false;
+  if (lockstep) {
+    if (!silent) world.messages.push({ side: world.localSide, text: isEn() ? 'LAN match auto-saves replay on finish' : '局域网联机暂不支持本地快存，完局自动归档录像', ttl: 140 });
+    return false;
+  }
   const snap = saveSnapshotToStorage(match, camera);
   if (!snap) return false;
   if (!silent) {
-    world.messages.push({ side: 'player', text: `💾 战局已保存（${snap.meta.label} · ${snap.meta.clock}，按 F9 随时快存）`, ttl: 160 });
+    world.messages.push({ side: world.localSide, text: `💾 战局已保存（${snap.meta.label} · ${snap.meta.clock}，按 F9 随时快存）`, ttl: 160 });
     sound?.play?.({ type: 'ready', kind: 'building', silentVoice: true });
   }
   return true;
 }
 
 function quickLoadMatch() {
+  if (lockstep) return false;
   const raw = loadSnapshotFromStorage();
   if (!raw) return false;
   const restored = deserializeMatch(raw);
   if (!restored) return false;
   startGame(restored);
-  world.messages.push({ side: 'player', text: `📂 已读取战局存档（${restored.meta.label} · ${restored.meta.clock}）`, ttl: 160 });
+  world.messages.push({ side: world.localSide, text: `📂 已读取战局存档（${restored.meta.label} · ${restored.meta.clock}）`, ttl: 160 });
   sound?.play?.({ type: 'ready', kind: 'building', silentVoice: true });
   return true;
 }
@@ -121,7 +129,7 @@ function frameRift() {
 }
 
 // 开局（支持全新开局、存档快照恢复或确定性录像回放）：构建/接管世界并换绑全部子系统
-function bindWorldSubsystems(targetMatch, { restored = null, mission = null, modeKey = 'classic', isReplay = false } = {}) {
+function bindWorldSubsystems(targetMatch, { restored = null, mission = null, modeKey = 'classic', isReplay = false, isLan = false, roomCode = null } = {}) {
   match = targetMatch;
   world = match.world;
   lastAutoSaveTick = world.tickCount;
@@ -130,19 +138,22 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   closeDeployment?.();
   closeDeployment = null;
   game.world = world;
+  game.isLan = !!isLan;
+  game.onTogglePause = isLan ? () => lanLobby?.client?.sendPause(!game.paused) : null;
   Object.assign(game, {
     paused: false, blinkTarget: false, novaTarget: false, superTargeting: false, powerTarget: null, mouseTile: null, selectBox: null,
     alertTtl: 0, vignette: 0, userCam: false, userPlay: false, speedIdx: 1,
   });
   game.selection.clear();
   game.markers.length = 0;
-  const yard = world.buildingsOf('player').find(b => b.type === 'yard') || world.buildingsOf('player')[0];
+  const me = world.localSide;
+  const yard = world.buildingsOf(me).find(b => b.type === 'yard') || world.buildingsOf(me)[0];
   document.body.classList.toggle('observing', world.observing || !!isReplay);
   document.body.classList.toggle('survival-mode', !!world.mode?.survival);
   if (restored?.camera) {
     Object.assign(camera, restored.camera);
   } else if (world.rift) {
-    const hero = world.rift.pilots.player.unit, site = world.rift.sites[0];
+    const hero = world.rift.pilots[me]?.unit, site = world.rift.sites[0];
     if (!world.observing && !isReplay && hero) game.selection.add(hero.id);
     camera.x = world.observing || isReplay || !hero ? site.x : (hero.x + site.x) / 2;
     camera.y = world.observing || isReplay || !hero ? site.y : (hero.y + site.y) / 2;
@@ -188,15 +199,20 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   if (input) input.world = world;
   if (ui) ui.world = world;
   if (sound?.musicPaused) { sound.musicPaused = false; sound.applyVolumes(); }
-  window.__dbg = { world, game, camera, renderer, input, sound, ui, drama, onboarding, ai, commanders, match, replayPlayer };
+  window.__dbg = { world, game, camera, renderer, input, sound, ui, drama, onboarding, ai, commanders, match, replayPlayer, lockstep, lanLobby };
   const mode = GAME_MODES[modeKey] ?? world.mode ?? GAME_MODES.classic;
   if (ui) {
     ui.el.diffBadge.textContent = isReplay
       ? (isEn() ? `REPLAY · ${locText(mode.name)}` : `录像回放 · ${mode.name}`)
-      : mission
-        ? `${locText(mission.act)} · ${locText(mission.name)}`
-        : `${describeSeats(world.seats)} · ${locModeName(modeKey, mode.name)}`;
+      : isLan
+        ? (isEn() ? `LAN [${roomCode || ''}] · ${locModeName(modeKey, mode.name)}` : `局域网 [${roomCode || ''}] · ${mode.name}`)
+        : mission
+          ? `${locText(mission.act)} · ${locText(mission.name)}`
+          : `${describeSeats(world.seats)} · ${locModeName(modeKey, mode.name)}`;
   }
+  updateLanHudBadge(document.getElementById('lanHudBadge'), {
+    active: !!isLan, rttMs: lanLobby?.client?.rttMs, waiting: false, syncOk: true, roomCode,
+  });
   if (mission) {
     if (restored && world.campaignState) {
       const cs = world.campaignState;
@@ -215,7 +231,66 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   return { ai };
 }
 
+function startLanMatch({ config, localSide, roomCode }) {
+  lockstep?.destroy?.();
+  lockstep = null;
+  replayPlayer = null;
+  lastFinishedReplay = null;
+  lanRoomCode = roomCode || '';
+  const modeKey = config.modeKey || 'classic';
+  const mode = GAME_MODES[modeKey] ?? GAME_MODES.classic;
+  const builtMatch = createMatch({
+    seed: config.seed,
+    map: config.map || 'standard',
+    mode,
+    seats: config.seats,
+    fund: config.fund ?? 5000,
+    graceMul: config.graceMul ?? 1,
+    limit: config.limit ?? 'auto',
+    allowMultiHuman: true,
+    localSide,
+  });
+  // 先挂录像再挂锁步：锁步执行各席权威指令时自动入录，完局可回放整局联机大战！
+  replayRecorder = attachReplayRecorder(builtMatch, { ...config, modeKey, allowMultiHuman: true });
+  lockstep = createLockstepController({
+    match: builtMatch,
+    localSide,
+    sendTurn: payload => lanLobby?.client?.sendTurn(payload),
+    onTakeover: (side, seat) => {
+      builtMatch.world.messages.push({
+        side: builtMatch.world.localSide,
+        text: isEn()
+          ? `🤖 ${seat.name || side} disconnected — AI Bot took over their base!`
+          : `🤖 ${seat.name || side} 断线，AI 机器人已无缝接管其基地！`,
+        ttl: 200,
+      });
+    },
+  });
+  bindWorldSubsystems(builtMatch, { modeKey, isReplay: false, isLan: true, roomCode });
+  const me = builtMatch.world.localSide;
+  builtMatch.world.messages.push({
+    side: me,
+    text: isEn()
+      ? `🌐 LAN Match [${roomCode}] live! ${builtMatch.world.seats.length} seats synchronized.`
+      : `🌐 局域网联机 [${roomCode}] 已开战！${builtMatch.world.seats.length} 席确定性帧同步就绪`,
+    ttl: 360,
+  });
+  try {
+    const tanks = builtMatch.world.unitsOf(me).filter(u => u.type === 'cheetah' || u.type === 'tyrant').map(u => u.id);
+    const infs = builtMatch.world.unitsOf(me).filter(u => u.type === 'rifle' || u.type === 'rocket').map(u => u.id);
+    if (input) {
+      input.groups = {};
+      if (tanks.length) input.groups['1'] = tanks;
+      if (infs.length) input.groups['2'] = infs;
+    }
+  } catch { /* ignore */ }
+}
+
 function startGame(restored = null) {
+  lockstep?.destroy?.();
+  lockstep = null;
+  lanRoomCode = null;
+  lanLobby?.resetMatchFlag?.();
   replayPlayer = null;
   lastFinishedReplay = null;
   const diffSel = document.querySelector('.diff-btn[data-diff].active')?.dataset.diff || 'normal';
@@ -524,6 +599,7 @@ function switchLanguage(nextLang = null, audition = false) {
   if (careerDialog?.open) renderCareerDialog();
   if (keybindDialog?.open) renderKeybindGrid();
   if (document.getElementById('replayDialog')?.open) renderReplayDialog();
+  if (document.getElementById('lanDialog')?.open) lanLobby?.refresh?.();
   updateRules();
   ui?.refreshLanguage?.();
   if (onboarding?.active) onboarding.renderStep();
@@ -716,6 +792,41 @@ document.getElementById('rpCopyBtn')?.addEventListener('click', () => { if (repl
 document.getElementById('rpExitBtn')?.addEventListener('click', () => location.assign(location.pathname));
 game.startReplay = startReplay;
 
+lanLobby = setupLanLobby({
+  onMatchStart: payload => { sound?.unlock?.(); startLanMatch(payload); },
+  onTurn: pkt => lockstep?.deliverTurn(pkt),
+  onSyncStatus: info => {
+    if (!info.ok && world) {
+      world.messages.push({
+        side: world.localSide,
+        text: isEn() ? `⚠ LAN sync drift at tick ${info.tick}` : `⚠ 检测到帧同步偏差（tick ${info.tick}）`,
+        ttl: 240,
+      });
+    }
+  },
+  onPauseSync: info => {
+    game.paused = !!info.paused;
+    if (world) {
+      world.messages.push({
+        side: world.localSide,
+        text: isEn()
+          ? (info.paused ? `⏸ ${info.by} paused the LAN match` : `▶ ${info.by} resumed the match`)
+          : (info.paused ? `⏸ ${info.by} 暂停了联机对战` : `▶ ${info.by} 恢复了联机对战`),
+        ttl: 140,
+      });
+    }
+  },
+  onChatInGame: msg => {
+    if (world) {
+      world.messages.push({ side: world.localSide, text: `💬 ${msg.from}: ${msg.text}`, ttl: 180 });
+    }
+  },
+});
+const lanCodeParam = params.get('lan');
+if (lanCodeParam && !isHeadless && !isDemo) {
+  setTimeout(() => lanLobby?.autoJoinCode(lanCodeParam), 120);
+}
+
 game.onToggleLang = (audition = true) => switchLanguage(null, audition);
 const langBtn = document.getElementById('langBtn');
 if (langBtn) langBtn.onclick = () => switchLanguage(null, true);
@@ -818,6 +929,26 @@ function boot() {
           }
           if (acc > step * 24) acc = 0;
           syncReplayBar();
+        } else if (lockstep) {
+          acc += dt;
+          const step = 1 / TICK_RATE;
+          let n = 0;
+          while (acc >= step && n++ < 6) {
+            const st = lockstep.stepTick();
+            if (!st.advanced) {
+              if (st.waiting) acc = 0;
+              break;
+            }
+            acc -= step;
+          }
+          if (acc > step * 6) acc = 0;
+          updateLanHudBadge(document.getElementById('lanHudBadge'), {
+            active: true,
+            rttMs: lanLobby?.client?.rttMs,
+            waiting: lockstep.waiting,
+            syncOk: lanLobby?.client?.syncOk !== false,
+            roomCode: lanRoomCode,
+          });
         } else {
           acc += dt * game.SPEEDS[game.speedIdx];
           const step = 1 / TICK_RATE;
@@ -831,7 +962,7 @@ function boot() {
 
       // 清理已阵亡的选中实体
       for (const id of game.selection) {
-        if (world.observing || world.replaying || world.entities.get(id)?.side !== 'player') game.selection.delete(id);
+        if (world.observing || world.replaying || world.entities.get(id)?.side !== world.localSide) game.selection.delete(id);
       }
 
       renderer?.render();
@@ -839,8 +970,8 @@ function boot() {
       ui?.update();
       onboarding?.update();
 
-      // 局内自动存盘（每 45 秒静默保存一次；分出胜负后自动清空旧存档避免误续局）
-      if (world && !isHeadless && !isDemo && !world.observing && !world.replaying) {
+      // 局内自动存盘（每 45 秒静默保存一次；联机/回放不写本地覆盖；分出胜负后自动清空旧存档）
+      if (world && !isHeadless && !isDemo && !world.observing && !world.replaying && !lockstep) {
         if (world.winner) {
           if (lastAutoSaveTick >= 0) { clearSavedSnapshot(); lastAutoSaveTick = -1; }
         } else if (world.tickCount - lastAutoSaveTick >= 45 * TICK_RATE) {
@@ -858,13 +989,14 @@ function boot() {
           world.events.push({ type: 'thunder', ...renderer.scenic.pendingThunder });
           renderer.scenic.pendingThunder = null;
         }
+        const me = world.localSide;
         const hasBossFoe = [...world.entities.values()].some(e =>
-          !e.dead && e.kind === 'unit' && world.hostile('player', e.side) && ['kirov', 'apoc', 'carrier', 'titan'].includes(e.type));
+          !e.dead && e.kind === 'unit' && world.hostile(me, e.side) && ['kirov', 'apoc', 'carrier', 'titan'].includes(e.type));
         const riftClimax = !!(world.rift && Math.max(...Object.values(world.rift.score || { a: 0 })) >= world.rift.goal * 0.6);
         const survBoss = !!(world.mode?.survival && world.survivalState?.isBoss && world.survivalState?.phase === 'active');
         const musicTheme = (world.mode?.apex || world.campaignState?.missionId === 'orbital_endgame' || world.strikeAlarm || hasBossFoe || riftClimax || survBoss)
           ? 'boss'
-          : (world.sides.player.faction === 'enemy' ? 'soviet' : 'allied');
+          : (world.sides[me].faction === 'enemy' ? 'soviet' : 'allied');
         sound.drain(world.events, camera);
         sound.update(dt, {
           mapType: world.mapType,
@@ -910,7 +1042,7 @@ function boot() {
       }
       const powerGlowEl = document.getElementById('lowPowerGlow');
       if (powerGlowEl) {
-        const low = !!world && !world.observing && !!world.power.player.low && game.started && !world.winner;
+        const low = !!world && !world.observing && !!world.power[world.localSide]?.low && game.started && !world.winner;
         powerGlowEl.style.opacity = low ? (0.3 + 0.18 * Math.sin(now / 240)).toFixed(2) : 0;
       }
     } catch (e) {
@@ -933,8 +1065,9 @@ function boot() {
     frame(performance.now());
   }, 80);
 
-  // 切到后台标签自动暂停（避免回来时基地被 AI 偷家），回来自动恢复
+  // 切到后台标签自动暂停（单人局避免基地被 AI 偷家；联机锁步局不可本地私自暂停）
   document.addEventListener('visibilitychange', () => {
+    if (lockstep) return;
     if (document.visibilityState === 'hidden') {
       if (game.started && !game.paused) { game.paused = true; autoPaused = true; }
     } else if (autoPaused) {
@@ -945,4 +1078,4 @@ function boot() {
 }
 
 // 调试句柄（自动化测试/排查用）
-if (!game.started) window.__dbg = { world, game, camera, renderer, input, sound, ui, ai: null, commanders: [], match };
+if (!game.started) window.__dbg = { world, game, camera, renderer, input, sound, ui, ai: null, commanders: [], match, lanLobby };

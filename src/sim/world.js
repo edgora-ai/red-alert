@@ -15,7 +15,8 @@ import { initRewards, onRewardKill, addSurge, triggerSurge, pickTacticalChoice, 
 import { pickGroupVoiceClass } from '../voiceCatalog.js';
 
 export class World {
-  constructor(seed = 12345, seats) {
+  constructor(seed = 12345, seats, opts = {}) {
+    const { allowMultiHuman = false, localSide = null } = opts;
     this.nextId = 1; // 索敌初始相位依赖 ID，同种子重开不能受上一局影响。
     this.w = MAP_W; this.h = MAP_H;
     this.tiles = new Uint8Array(MAP_W * MAP_H);
@@ -27,11 +28,15 @@ export class World {
     this.fx = [];       // 渲染特效（渲染层消费后自行衰减）
     this.events = [];   // 音效事件（main 每帧清空）
     this.messages = []; // 文字提示（UI 消费）
-    this.seats = resolveSeats(seats);
+    this.seats = resolveSeats(seats, { allowMultiHuman });
     this.sideIds = this.seats.map(seat => seat.side);
     this.sides = Object.fromEntries(this.seats.map(seat => [seat.side, seat]));
     this.teams = [...new Set(this.seats.map(seat => seat.teamSide))];
-    this.humanSide = this.sides.player.role === 'human' ? 'player' : null;
+    this.multiHuman = allowMultiHuman || this.seats.filter(seat => seat.role === 'human').length > 1;
+    const defaultHuman = this.sides.player.role === 'human' ? 'player' : null;
+    this.humanSide = localSide && this.sides[localSide]
+      ? (this.sides[localSide].role === 'human' ? localSide : null)
+      : defaultHuman;
     this.spectating = !this.humanSide;
     this.eliminated = new Set();
     this.standardDuel = this.seats.length === 2 && this.seats[0].role === 'human'
@@ -62,7 +67,9 @@ export class World {
   allied(side, other) { return side === other || this.teamOf(side) === this.teamOf(other); }
   hostile(side, other) { return other !== 'neutral' && !this.allied(side, other); }
   paint(side) { return this.sides[side]?.color ?? side; }
-  get observing() { return this.spectating || this.eliminated.has('player'); }
+  get localSide() { return this.humanSide || this.seats[0]?.side || 'player'; }
+  isHumanSeat(side) { return this.sides[side]?.role === 'human'; }
+  get observing() { return this.spectating || (this.humanSide ? this.eliminated.has(this.humanSide) : true); }
 
   opponents(side, kind) {
     const result = [];
@@ -762,8 +769,8 @@ export class World {
     this.strikes.push({ x, y, t: ECON.super.delay, max: ECON.super.delay, side, kind });
     this.events.push({ type: 'superLaunch', kind, x, y });
     if (side === this.humanSide) this.messages.push({ side, text: `${label}已锁定目标！`, ttl: 100 });
-    else if (!this.observing && this.hostile('player', side)) {
-      this.messages.push({ side: 'player', text: `⚠ 侦测到敌方${label}发射！立即疏散部队！`, ttl: 150 });
+    else if (!this.observing && this.hostile(this.localSide, side)) {
+      this.messages.push({ side: this.localSide, text: `⚠ 侦测到敌方${label}发射！立即疏散部队！`, ttl: 150 });
       this.events.push({ type: 'underAttack', x, y });
       this.strikeAlarm = { x, y, ttl: ECON.super.delay, kind };
     }
@@ -773,7 +780,7 @@ export class World {
   updateStrikes() {
     for (let i = this.strikes.length - 1; i >= 0; i--) {
       const s = this.strikes[i];
-      if (!this.observing && this.hostile('player', s.side) && s.t > 0 && s.t % 12 === 0) this.events.push({ type: 'siren', x: s.x, y: s.y });
+      if (!this.observing && this.hostile(this.localSide, s.side) && s.t > 0 && s.t % 12 === 0) this.events.push({ type: 'siren', x: s.x, y: s.y });
       if (--s.t > 0) continue;
       this.strikes.splice(i, 1);
       splashDamage(this, s.x, s.y, { dmg: ECON.super.dmg, dtype: 'shell', splash: ECON.super.radius }, { side: s.side, dead: false, id: -1 });
@@ -1078,12 +1085,12 @@ export class World {
       if (item === 'kirov') {
         // M5 基洛夫升空全图警报广播
         if (b.side === this.humanSide) {
-          this.messages.push({ side: 'player', text: '✦ 基洛夫重型飞艇已升空（对建筑伤害 +35%）', ttl: 180 });
+          this.messages.push({ side: b.side, text: '✦ 基洛夫重型飞艇已升空（对建筑伤害 +35%）', ttl: 180 });
           this.events.push({ type: 'kirovAlert', x: u.x, y: u.y });
-        } else if (!this.observing && this.hostile('player', b.side)) {
-          this.messages.push({ side: 'player', text: '⚠ 警告：侦测到敌方基洛夫重型飞艇升空！速建防空火力！', ttl: 220 });
+        } else if (!this.observing && this.hostile(this.localSide, b.side)) {
+          this.messages.push({ side: this.localSide, text: '⚠ 警告：侦测到敌方基洛夫重型飞艇升空！速建防空火力！', ttl: 220 });
           this.events.push({ type: 'kirovAlert', x: u.x, y: u.y });
-          this.alerts.push({ x: u.x, y: u.y, ttl: 150, max: 150, side: 'player' });
+          this.alerts.push({ x: u.x, y: u.y, ttl: 150, max: 150, side: this.localSide });
         }
       } else if (b.side === this.humanSide) {
         this.messages.push({ side: b.side, text: `${def.name} 训练完成`, ttl: 90 });
@@ -1154,16 +1161,17 @@ export class World {
   // 残部指示：一方建筑全毁且只剩 ≤2 散兵 → 给对手指向最后敌人的警报点（限频，避免“推平基地找不到人”僵局）
   updateLastStand() {
     if (this.observing || this.tickCount % 150 !== 0) return;
+    const me = this.localSide;
     for (const loser of this.sideIds) {
-      if (!this.hostile('player', loser)) continue;
+      if (!this.hostile(me, loser)) continue;
       if (this.buildingsOf(loser).length > 0) continue;
       const rem = this.unitsOf(loser);
       if (rem.length === 0 || rem.length > 2) continue;
       if (this.tickCount - (this.lastStandTick ?? -9999) < 900) continue;
       this.lastStandTick = this.tickCount;
-      for (const unit of rem) this.alerts.push({ x: unit.x, y: unit.y, ttl: 150, max: 150, side: 'player' });
+      for (const unit of rem) this.alerts.push({ x: unit.x, y: unit.y, ttl: 150, max: 150, side: me });
       const hint = rem.every(unit => UNITS[unit.type].fly) ? '只剩空中单位，请派猎手或火箭兵' : '可派部队清剿';
-      this.messages.push({ side: 'player', text: `📍 敌军残部位置已标定（小地图红圈），${hint}！`, ttl: 220 });
+      this.messages.push({ side: me, text: `📍 敌军残部位置已标定（小地图红圈），${hint}！`, ttl: 220 });
       this.events.push({ type: 'siren' });
     }
   }
@@ -1230,11 +1238,14 @@ export class World {
       const [best, second] = [...teams].sort(compare);
       this.winner = compare(best, second) ? best : 'draw';
       this.winReason = '限时结算';
-    } else if (!this.spectating && !teams.has('player')) {
+    } else if (!this.spectating && this.humanSide && !teams.has(this.teamOf(this.humanSide))) {
       this.spectating = true;
       this.updateFog();
     }
-    if (this.winner && this.winner !== 'draw') this.events.push({ type: !this.humanSide || this.winner === 'player' ? 'win' : 'lose' });
+    if (this.winner && this.winner !== 'draw') {
+      const won = !this.humanSide || this.winner === this.teamOf(this.humanSide);
+      this.events.push({ type: won ? 'win' : 'lose' });
+    }
   }
 
   // ---------- 主 tick ----------
@@ -1299,42 +1310,43 @@ export class World {
 
     // 经济断档告警：60s 无采矿入账且有存活矿车非采矿态 → 提示+一键补矿车入口
     if (!this.observing && this.tickCount % 90 === 0) {
-      for (const s of ['player']) {
-        const last = this.lastMineTick?.[s] ?? 0;
-        const gap = this.tickCount - last;
-        if (gap > 1800 && this.tickCount > 2000) {
-          const harvs = this.unitsOf(s).filter(u => u.type === 'harvester' && !u.dead);
-          const mining = harvs.filter(u => u.harvest && (u.harvest.state === 'loading' || u.harvest.state === 'toOre' || u.harvest.state === 'toRefinery'));
-          if (harvs.length === 0 || mining.length === 0) {
-            if (this.tickCount - (this.mineAlertTick ?? -9999) > 1800) {
-              this.mineAlertTick = this.tickCount;
-              // 轮44：一键补矿车指引具体到建筑+费用（新手不知道去哪补是真实流失点）
-              this.messages.push({ side: 'player', text: harvs.length === 0 ? '⚠ 采矿线中断：矿车全部损失！战车工厂 → 驮马采矿车（$900）补线' : '⚠ 采矿线中断：60s 无矿石入账，检查矿车是否受阻（I 键定位矿车）', ttl: 220 });
-              this.events.push({ type: 'error' });
-            }
+      const s = this.localSide;
+      const last = this.lastMineTick?.[s] ?? 0;
+      const gap = this.tickCount - last;
+      if (gap > 1800 && this.tickCount > 2000) {
+        const harvs = this.unitsOf(s).filter(u => u.type === 'harvester' && !u.dead);
+        const mining = harvs.filter(u => u.harvest && (u.harvest.state === 'loading' || u.harvest.state === 'toOre' || u.harvest.state === 'toRefinery'));
+        if (harvs.length === 0 || mining.length === 0) {
+          if (this.tickCount - (this.mineAlertTick ?? -9999) > 1800) {
+            this.mineAlertTick = this.tickCount;
+            // 轮44：一键补矿车指引具体到建筑+费用（新手不知道去哪补是真实流失点）
+            this.messages.push({ side: s, text: harvs.length === 0 ? '⚠ 采矿线中断：矿车全部损失！战车工厂 → 驮马采矿车（$900）补线' : '⚠ 采矿线中断：60s 无矿石入账，检查矿车是否受阻（I 键定位矿车）', ttl: 220 });
+            this.events.push({ type: 'error' });
           }
         }
       }
     }
-    // 轮44 战时配给：玩家矿车全灭且无采矿收入时，每 5s 发 $60 保底（对称 AI 被动 trickle，
-    // 长局采矿线断后不再干等死；有矿车干活时不触发，不养挂机）
-    if (!this.observing && this.tickCount % 150 === 0 && this.tickCount > 2000) {
-      const harvs44 = this.unitsOf('player').filter(u => u.type === 'harvester' && !u.dead);
-      const last44 = this.lastMineTick?.player ?? 0;
-      if (harvs44.length === 0 && this.tickCount - last44 > 1800 && !this.winner) {
-        this.credits.player += 60;
-        if (this.stats.player) this.stats.player.mined += 0; // 保底不计入采矿战报（口径纯洁）
+    // 轮44 战时配给：对所有未淘汰真人席对称执行（矿车全灭且无采矿收入时每 5s 发 $60 保底，保障多人锁步一致）
+    if (this.tickCount % 150 === 0 && this.tickCount > 2000 && !this.winner) {
+      for (const s of this.sideIds) {
+        if (!this.isHumanSeat(s) || this.eliminated.has(s)) continue;
+        const harvs44 = this.unitsOf(s).filter(u => u.type === 'harvester' && !u.dead);
+        const last44 = this.lastMineTick?.[s] ?? 0;
+        if (harvs44.length === 0 && this.tickCount - last44 > 1800) {
+          this.credits[s] += 60;
+        }
       }
     }
-    // 雷达预警：AI 波次出发且玩家有雷达站 → 侦测播报+波次出发位置警报点（小地图进攻方向）
-    if (this.tickCount % 15 === 0) {
+    // 雷达预警：AI 波次出发且本方有雷达站 → 侦测播报+波次出发位置警报点（小地图进攻方向）
+    if (!this.observing && this.tickCount % 15 === 0) {
+      const me = this.localSide;
       const sinceWave = this.tickCount - (this.lastEnemyWaveTick ?? -99999);
-      if (sinceWave < 30 && this.buildingsOf('player').some(b => b.type === 'radar')) {
+      if (sinceWave < 30 && this.buildingsOf(me).some(b => b.type === 'radar')) {
         if (this.tickCount - (this.radarAlertTick ?? -9999) > 600) {
           this.radarAlertTick = this.tickCount;
-          this.messages.push({ side: 'player', text: '📡 雷达预警：侦测到敌方部队集结来袭，做好防御！', ttl: 200 });
+          this.messages.push({ side: me, text: '📡 雷达预警：侦测到敌方部队集结来袭，做好防御！', ttl: 200 });
           this.events.push({ type: 'siren' });
-          this.alerts.push({ x: this.lastWaveX ?? 48, y: this.lastWaveY ?? 48, ttl: 150, max: 150, side: 'player' });
+          this.alerts.push({ x: this.lastWaveX ?? 48, y: this.lastWaveY ?? 48, ttl: 150, max: 150, side: me });
         }
       }
     }
@@ -1353,9 +1365,9 @@ export class World {
       this.updateMopup(s);
       if (this.superCd[s] > 0) {
         this.superCd[s]--;
-        if (this.superCd[s] === 0 && s === this.humanSide && this.upgrades.player.owned.has('super')) {
+        if (this.superCd[s] === 0 && s === this.humanSide && this.upgrades[s].owned.has('super')) {
           // 充能完毕：以往只能盯着按钮倒数，现在有明确的声音+文字提示
-          this.messages.push({ side: 'player', text: '轨道动能炮充能完毕（V 键发射）', ttl: 150 });
+          this.messages.push({ side: s, text: '轨道动能炮充能完毕（V 键发射）', ttl: 150 });
           this.events.push({ type: 'ready' });
         }
       }
@@ -1387,8 +1399,8 @@ function groupOffsets(n) {
 
 // ---------- 遭遇战地图生成 ----------
 // mapType：standard 标准 / river 河流对峙 / maze 绿洲迷宫 / plains 开放平原（见 config.MAP_TYPES）
-export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAME_MODES.classic, seats) {
-  const w = new World(seed, seats);
+export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAME_MODES.classic, seats, opts = {}) {
+  const w = new World(seed, seats, opts);
   w.mode = mode;
   w.mapType = mapType; // 渲染层按类型加建地形装饰（桥梁等）
   const rng = w.rng;

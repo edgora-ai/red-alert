@@ -855,6 +855,37 @@ const shots = [
     ]));
     document.getElementById('replayBtn')?.click();
   })()`, wait: 4 },
+  // PR #20 局域网联机与人机对战专项视觉验收（2v2 双人打电脑建房界面 + 局内顶栏锁步遥测与战况）
+  { name: 'lobby-lan-room', url: '?seed=2333', prepare: `(() => {
+    window.__dbg?.lanLobby?.openWithPreviewRoom({
+      code: 'A7K2',
+      hostId: 'c1',
+      status: 'lobby',
+      config: { map: 'river', modeKey: 'classic', fund: 5000, graceMul: 1, limit: 'auto' },
+      seats: [
+        { index: 0, kind: 'human', clientId: 'c1', name: 'Alpha', ready: true, difficulty: 'normal', faction: 'player', team: 1, color: 'player', spawn: 0 },
+        { index: 1, kind: 'human', clientId: 'c2', name: 'Bravo', ready: true, difficulty: 'normal', faction: 'enemy', team: 1, color: 'green', spawn: 0 },
+        { index: 2, kind: 'ai', clientId: null, name: '', ready: true, difficulty: 'normal', faction: 'enemy', team: 2, color: 'enemy', spawn: 0 },
+        { index: 3, kind: 'ai', clientId: null, name: '', ready: true, difficulty: 'hard', faction: 'player', team: 2, color: 'gold', spawn: 0 },
+      ],
+      chat: [
+        { from: 'SYSTEM', text: '房间 A7K2 已创建 · 可自由混合添加局域网真人与 AI 机器人' },
+        { from: 'Alpha', text: '我走蓝军光棱控桥，Bravo 出红军天启顶前排！' },
+        { from: 'Bravo', text: '收到，准备就绪，随时开战！' },
+      ],
+    });
+  })()`, wait: 4 },
+  { name: 'gameplay-lan-hud', url: '?ff&map=standard&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, ui, renderer } = window.__dbg;
+    const badge = document.getElementById('lanHudBadge');
+    if (badge) { badge.hidden = false; badge.textContent = '🌐 局域网 · 8ms · 同步'; }
+    const diff = document.getElementById('diffBadge');
+    if (diff) diff.textContent = '局域网 [A7K2] · 经典歼灭';
+    world.messages.push({ side: 'player', text: '🌐 局域网联机 [A7K2] 已开战！4 席（2 真人 + 2 AI 机器人）确定性帧同步就绪', ttl: 240 });
+    renderer.render();
+    game.paused = true;
+    ui.update();
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

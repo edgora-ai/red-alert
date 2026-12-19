@@ -260,9 +260,10 @@ export class RiftScene {
       frame.add(m);
     }
     this.teams = w.perSide(side => abilityLayer(this.group, w.paint(side)));
-    this.range = ring(this.group, RIFT.blink.range, .034, colors.player, .74);
-    this.target = ring(this.group, RIFT.blink.radius, .08, colors.player);
-    this.fill = ring(this.group, RIFT.blink.radius, RIFT.blink.radius, colors.player, .13);
+    const myColor = colors[w.localSide] ?? colors.player;
+    this.range = ring(this.group, RIFT.blink.range, .034, myColor, .74);
+    this.target = ring(this.group, RIFT.blink.radius, .08, myColor);
+    this.fill = ring(this.group, RIFT.blink.radius, RIFT.blink.radius, myColor, .13);
 
     // 下一据点 10s 预告全息信标
     this.nextBeacon = new THREE.Group();
@@ -364,7 +365,8 @@ export class RiftScene {
     let ni = 0;
     for (const n of r.novas) {
       if (ni >= this.novaPool.length) break;
-      const seen = w.allied('player', n.side) || w.fog[w.idx(Math.floor(n.x), Math.floor(n.y))] >= 1;
+      const me = w.localSide;
+      const seen = w.allied(me, n.side) || w.fog[w.idx(Math.floor(n.x), Math.floor(n.y))] >= 1;
       if (!seen) continue;
       const slot = this.novaPool[ni++];
       const k = 1 - Math.max(0, n.t) / n.max;
@@ -375,7 +377,7 @@ export class RiftScene {
       slot.disk.material.color.setHex(col);
       slot.disk.material.opacity = .14 + .28 * k;
       slot.collapse.scale.setScalar(Math.max(.08, 1 - k * .92));
-      slot.collapse.material.color.setHex(w.allied('player', n.side) ? 0xffe48f : 0xffaa70);
+      slot.collapse.material.color.setHex(w.allied(w.localSide, n.side) ? 0xffe48f : 0xffaa70);
       slot.lance.material.color.setHex(col);
       slot.lance.material.opacity = .18 + .72 * k * k;
       slot.lance.scale.set(1.3 - k * .7, 1, 1.3 - k * .7);
@@ -385,7 +387,7 @@ export class RiftScene {
     for (const [side, layer] of Object.entries(this.teams)) {
       const u = r.pilots[side].unit, visible = u && meshMap.get(u.id)?.group.visible;
       layer.shield.visible = !!(visible && u.field);
-      layer.anchor.visible = !!(visible && u.anchor && (w.spectating || w.allied('player', side)));
+      layer.anchor.visible = !!(visible && u.anchor && (w.spectating || w.allied(w.localSide, side)));
       if (layer.shield.visible) {
         layer.shield.position.set(u.x, .1, u.y);
         layer.surface.time.value = t;
@@ -404,7 +406,7 @@ export class RiftScene {
     for (const f of w.fx) {
       if (f.echo && f._mesh) showTrail(this.teams[f.side].trail, f.x1, f.y1, f.x2, f.y2, t, 1, f.ttl / f.max);
     }
-    const u = r.pilots.player.unit;
+    const u = r.pilots[w.localSide]?.unit;
     this.range.visible = !!(game.blinkTarget && u);
     if (this.range.visible) this.range.position.set(u.x, .11, u.y);
     this.target.visible = this.fill.visible = !!(this.range.visible && point);
@@ -412,7 +414,7 @@ export class RiftScene {
       const dest = blinkPoint(w, u, point.x, point.y);
       for (const m of [this.target, this.fill]) {
         m.position.set(dest.x, .12, dest.y);
-        m.material.color.setHex(dest.valid ? colors.player : colors.enemy);
+        m.material.color.setHex(dest.valid ? (colors[w.localSide] ?? colors.player) : colors.enemy);
       }
     }
     this.novaRange.visible = !!(game.novaTarget && u);
