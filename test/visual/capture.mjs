@@ -274,6 +274,149 @@ const shots = [
     game.paused = true;
     ui.update();
   })()`, wait: 2 },
+  // PR #9 四张地图生态与专属地标专项验收（工业矿区 / 晨雾河谷钢拱桥 / 玄武峡谷 / 战火草原）
+  { name: 'map-standard', url: '?ff&map=standard&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    const out = [...world.entities.values()].find(e => e.kind === 'building' && e.type === 'outpost');
+    const cx = out ? out.x : 38, cy = out ? out.y + 1.5 : 46;
+    const t1 = world.addUnit('player', 'cheetah', cx - 2.6, cy + 3.2); t1.dir = -0.6;
+    const t2 = world.addUnit('player', 'harvester', cx + 1.6, cy + 4.4); t2.dir = -1.2; t2.state = 'harvest';
+    world.fog.fill(2); world.fogVersion++;
+    camera.x = cx - 0.6; camera.y = cy + 1.0; camera.dist = 16.5; camera.yaw = 0.42;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.25; renderer.updateCamera(); renderer.syncEntities(); renderer.syncFx();
+    for (let a = 0; a < 10; a++) { renderer.ambientT = 0; renderer.syncAmbient(); }
+    renderer.particles.update(0.16); renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
+  { name: 'map-maze', url: '?ff&map=maze&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    // 定位到地图上最密集的玄武岩峭壁山脊旁（同步展示六棱柱状玄武岩峰、峭壁层理熔岩赤缝、焦褐松林与赤核警示灯塔）
+    let bestX = 48, bestY = 48, bestScore = -1;
+    for (let ty = 18; ty < 78; ty += 3) {
+      for (let tx = 18; tx < 78; tx += 3) {
+        let rocks = 0, grass = 0;
+        for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
+          const t = world.tileAt(tx + dx, ty + dy);
+          if (t === 2) rocks++;
+          if (t === 0) grass++;
+        }
+        const score = rocks > 8 && grass > 20 ? rocks : -1;
+        if (score > bestScore) { bestScore = score; bestX = tx; bestY = ty; }
+      }
+    }
+    const findFree = (ox, oy) => {
+      for (let r = 0; r < 10; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        const x = bestX + ox + dx, y = bestY + oy + dy;
+        if (world.inBounds(x, y) && world.tileAt(x, y) === 0 && world.bgrid[world.idx(x, y)] === -1) return [x + 0.5, y + 0.5];
+      }
+      return [bestX, bestY];
+    };
+    const [ax, ay] = findFree(3, 3);
+    const [tx, ty] = findFree(-3, 3);
+    const a1 = world.addUnit('enemy', 'apoc', ax, ay); a1.dir = -2.4;
+    const c1 = world.addUnit('player', 'titan', tx, ty); c1.dir = -0.4; c1.shield = 250;
+    world.fog.fill(2); world.fogVersion++;
+    camera.x = bestX; camera.y = bestY + 0.5; camera.dist = 18.0; camera.yaw = 0.44;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.25; renderer.updateCamera(); renderer.syncEntities(); renderer.syncFx();
+    for (let a = 0; a < 22; a++) { renderer.ambientT = 0; renderer.syncAmbient(); }
+    renderer.particles.update(0.22); renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
+  { name: 'map-plains', url: '?ff&map=plains&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    // 聚焦战火草原中场 (48,48) 战略十字公路、断壁残垣、反坦克拒马与历史弹坑
+    const c1 = world.addUnit('player', 'cheetah', 46.2, 49.4); c1.dir = -0.7;
+    const c2 = world.addUnit('player', 'prism', 44.5, 50.8); c2.dir = -0.65;
+    const e1 = world.addUnit('enemy', 'tyrant', 50.6, 46.4); e1.dir = 2.45;
+    for (let i = 1; i <= 5; i++) renderer.stampTrack(c1.x - Math.cos(c1.dir) * i * 0.82, c1.y - Math.sin(c1.dir) * i * 0.82, c1.dir, 0.9);
+    world.fog.fill(2); world.fogVersion++;
+    camera.x = 48.0; camera.y = 48.0; camera.dist = 18.0; camera.yaw = 0.40;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.25; renderer.updateCamera(); renderer.syncEntities(); renderer.syncFx();
+    for (let a = 0; a < 12; a++) { renderer.ambientT = 0; renderer.syncAmbient(); }
+    renderer.particles.update(0.18); renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
+  // PR #9 扩展：自然生态、时间光线、风雨雷电、瀑布雪山与动植物人物实拍图集
+  { name: 'scenic-waterfall-dawn', url: '?ff&map=river&tod=dawn&weather=mist&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    const wf = renderer.scenic?.waterfalls?.[0] || { x: 31, z: 44 };
+    // 把一只梅花鹿群与白天鹅安排在瀑布河畔观赏区，直观验收瀑布/雪松/垂柳/天鹅/睡莲/鹿群/丁达尔晨光
+    if (renderer.scenic?.deer?.[0]) {
+      const d = renderer.scenic.deer[0];
+      d.x = wf.x - 4.2; d.z = 40.6; d.homeX = d.x; d.homeZ = d.z; d.dir = 0.6; d.speed = 0;
+    }
+    if (renderer.scenic?.deer?.[1]) {
+      const d = renderer.scenic.deer[1];
+      d.x = wf.x - 3.1; d.z = 41.2; d.homeX = d.x; d.homeZ = d.z; d.dir = 2.1; d.speed = 0;
+    }
+    if (renderer.scenic?.swans?.[0]) {
+      renderer.scenic.swans[0].cx = wf.x + 2.8; renderer.scenic.swans[0].cz = 47.4;
+    }
+    if (renderer.scenic?.swans?.[1]) {
+      renderer.scenic.swans[1].cx = wf.x - 2.6; renderer.scenic.swans[1].cz = 48.0;
+    }
+    world.fog.fill(2); world.fogVersion++;
+    camera.x = wf.x - 0.8; camera.y = wf.z + 1.6; camera.dist = 15.8; camera.yaw = 0.28;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.22; renderer.animTime = 4.2;
+    renderer.updateCamera();
+    if (renderer.waterMat) renderer.waterMat.uniforms.uTime.value = 4.2;
+    renderer.syncEntities();
+    for (let k = 0; k < 6; k++) renderer.scenic?.update(0.18, 4.2 + k * 0.18);
+    renderer.particles.update(0.24);
+    renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
+  { name: 'scenic-thunderstorm', url: '?ff&map=standard&tod=dusk&weather=rain&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    const y = world.buildingsOf('player')[0];
+    const c1 = world.addUnit('player', 'apoc', y.x + 4.2, y.y + 1.8); c1.dir = -0.35;
+    const c2 = world.addUnit('player', 'cheetah', y.x + 2.2, y.y + 3.0); c2.dir = -0.5;
+    world.fog.fill(2); world.fogVersion++;
+    camera.x = y.x + 2.5; camera.y = y.y + 0.8; camera.dist = 16.5; camera.yaw = 0.42;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.05; renderer.animTime = 2.0;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    // 触发一道划破暮色暴风雨夜空的 3D 锯齿天际闪电 + 打开设置浮窗展示实时天时/天气切换
+    renderer.scenic?.triggerLightning(y.x + 5.8, y.y - 2.5);
+    renderer.scenic?.update(0.02, 2.0);
+    renderer.particles.update(0.08);
+    document.getElementById('gearBtn')?.click();
+    renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
+  { name: 'scenic-snow-meadow', url: '?ff&map=plains&tod=dawn&weather=snow&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    // 晨光飘雪战火草原：白雪皑皑的十字公路、断壁残垣、林间鹿群与飘飞雪花
+    if (renderer.scenic?.deer?.length >= 3) {
+      const pts = [[46.8, 46.2, 0.4], [47.9, 45.6, 2.2], [45.6, 47.0, -0.5]];
+      pts.forEach(([x, z, dir], i) => {
+        const d = renderer.scenic.deer[i];
+        d.x = x; d.z = z; d.homeX = x; d.homeZ = z; d.dir = dir; d.speed = 0;
+      });
+    }
+    const c1 = world.addUnit('player', 'cheetah', 51.6, 50.8); c1.dir = -2.35;
+    world.fog.fill(2); world.fogVersion++;
+    camera.x = 48.2; camera.y = 47.8; camera.dist = 16.8; camera.yaw = 0.38;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.16; renderer.animTime = 3.0;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    for (let k = 0; k < 28; k++) { renderer.scenic.weatherFxT = 0; renderer.scenic.update(0.12, 3.0 + k * 0.12); }
+    renderer.particles.update(0.5);
+    renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

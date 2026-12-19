@@ -87,6 +87,9 @@ export const BIOMES = {
     concrete: [0.148, 0.172, 0.200],
     concTint: [0.86, 0.92, 1.00],
     oreBed: [0.102, 0.056, 0.022],
+    snowLine: 1.32,
+    defaultTod: 'day',
+    defaultWeather: 'clear',
     waterShallow: [0.032, 0.168, 0.215],
     waterDeep: [0.006, 0.026, 0.058],
     mini: { [T.GRASS]: '#425638', [T.TREE]: '#263d24', [T.ROCK]: '#555963', [T.WATER]: '#173d56', [T.ORE]: '#b9903d' },
@@ -116,6 +119,9 @@ export const BIOMES = {
     concrete: [0.152, 0.184, 0.208],
     concTint: [0.88, 0.96, 1.02],
     oreBed: [0.108, 0.062, 0.026],
+    snowLine: 1.02,
+    defaultTod: 'dawn',
+    defaultWeather: 'mist',
     waterShallow: [0.026, 0.215, 0.272],
     waterDeep: [0.005, 0.034, 0.076],
     mini: { [T.GRASS]: '#38573f', [T.TREE]: '#203d27', [T.ROCK]: '#4f5e61', [T.WATER]: '#164965', [T.ORE]: '#be9842' },
@@ -145,6 +151,10 @@ export const BIOMES = {
     concrete: [0.128, 0.148, 0.178],
     concTint: [0.78, 0.84, 0.94],
     oreBed: [0.118, 0.054, 0.024],
+    lavaGlow: 1.0,
+    snowLine: 9.9,
+    defaultTod: 'dusk',
+    defaultWeather: 'clear',
     waterShallow: [0.024, 0.124, 0.178],
     waterDeep: [0.006, 0.019, 0.044],
     mini: { [T.GRASS]: '#40493e', [T.TREE]: '#29382a', [T.ROCK]: '#3f4352', [T.WATER]: '#153247', [T.ORE]: '#c49642' },
@@ -174,6 +184,9 @@ export const BIOMES = {
     concrete: [0.168, 0.188, 0.202],
     concTint: [0.92, 0.94, 0.96],
     oreBed: [0.124, 0.074, 0.028],
+    snowLine: 1.55,
+    defaultTod: 'day',
+    defaultWeather: 'clear',
     waterShallow: [0.030, 0.188, 0.232],
     waterDeep: [0.006, 0.030, 0.066],
     mini: { [T.GRASS]: '#4a5f3b', [T.TREE]: '#2e4727', [T.ROCK]: '#64645e', [T.WATER]: '#18445c', [T.ORE]: '#c69d43' },
@@ -788,6 +801,30 @@ function createSplatCanvas(world, field) {
     }
   }
 
+  // 战火草原专属：纵横贯穿中场 (48,48) 的战略十字碎石公路与中央集结广场
+  if (world.mapType === 'plains' && !world.rift) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(135, 0, 18, 0.36)';
+    ctx.lineWidth = 4.2 * scaleX;
+    for (const [x1, y1, x2, y2] of [[18, 78, 78, 18], [26, 26, 70, 70]]) {
+      ctx.beginPath(); ctx.moveTo(x1 * scaleX, y1 * scaleY); ctx.lineTo(x2 * scaleX, y2 * scaleY); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(190, 0, 32, 0.52)';
+    ctx.lineWidth = 2.0 * scaleX;
+    for (const [x1, y1, x2, y2] of [[18, 78, 78, 18], [26, 26, 70, 70]]) {
+      ctx.beginPath(); ctx.moveTo(x1 * scaleX, y1 * scaleY); ctx.lineTo(x2 * scaleX, y2 * scaleY); ctx.stroke();
+    }
+    const gr = ctx.createRadialGradient(48 * scaleX, 48 * scaleY, 1.5 * scaleX, 48 * scaleX, 48 * scaleY, 6.2 * scaleX);
+    gr.addColorStop(0, 'rgba(175, 0, 120, 0.72)');
+    gr.addColorStop(0.6, 'rgba(145, 0, 38, 0.42)');
+    gr.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = gr;
+    ctx.fillRect(41 * scaleX, 41 * scaleY, 14 * scaleX, 14 * scaleY);
+    ctx.restore();
+  }
+
   // 开局为每座初始精炼厂与邻近矿区之间压出自然微弯碎石矿道 + 调头压实坪
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
@@ -946,6 +983,11 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
     uRockNor: { value: scanned?.nor.rock ?? pbr.rockNormal },
     uConcNor: { value: scanned?.nor.concrete ?? pbr.groundNormal },
   };
+  const envUniforms = {
+    uSnowLine: { value: biome.snowLine ?? 1.35 },
+    uSnowCover: { value: 0.0 },
+    uRainWet: { value: 0.0 },
+  };
   if (scanned && !scanned.ready) {
     _scannedListeners.add((s) => {
       sharedUniforms.uGrassDiff.value = s.diff.grass;
@@ -979,6 +1021,10 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
     shader.uniforms.uDirtTint = { value: new THREE.Vector3(...(biome.dirtTint || [1, 1, 1])) };
     shader.uniforms.uRockTint = { value: new THREE.Vector3(...(biome.rockTint || [1, 1, 1])) };
     shader.uniforms.uConcTint = { value: new THREE.Vector3(...(biome.concTint || [1, 1, 1])) };
+    shader.uniforms.uLavaGlow = { value: biome.lavaGlow ?? 0.0 };
+    shader.uniforms.uSnowLine = envUniforms.uSnowLine;
+    shader.uniforms.uSnowCover = envUniforms.uSnowCover;
+    shader.uniforms.uRainWet = envUniforms.uRainWet;
 
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
@@ -1002,6 +1048,7 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         uniform float uFogTime;
         uniform vec3 uGrassA, uGrassB, uDirt, uRock, uConcrete, uOreBed;
         uniform vec3 uGrassTint, uDirtTint, uRockTint, uConcTint;
+        uniform float uLavaGlow, uSnowLine, uSnowCover, uRainWet;
         varying vec3 vTerrWorldPos;
         varying vec3 vTerrWorldNormal;
 
@@ -1048,6 +1095,12 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
           concCol = sConc;
         }
 
+        // 峭壁三平面感垂直岩层条带 + 荒山风化碎石过渡（中海拔荒石 → 高海拔积雪）
+        float strataBand = 0.78 + 0.34 * sin(vTerrWorldPos.y * 8.6 + detNear.g * 3.8 + detFar.g * 2.2);
+        rockCol *= mix(1.0, strataBand, smoothstep(0.06, 0.32, slope));
+        float barrenScree = smoothstep(0.35, 1.05, vTerrWorldPos.y) * smoothstep(0.10, 0.36, slope);
+        rockCol = mix(rockCol, mix(rockCol, dirtCol * vec3(0.76, 0.72, 0.68), 0.38), barrenScree);
+
         // 矿床焦土 + 晶体金矿闪光矿脉（阳光照射下呈现细碎金属矿脉微闪）
         float oreGrain = detNear.r * 0.58 + detFar.r * 0.42;
         vec3 oreCol = mix(uOreBed * mix(0.68, 1.32, oreGrain), dirtCol * vec3(0.68, 0.48, 0.28), uUseScanned * 0.55);
@@ -1068,17 +1121,34 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         float padRim = smoothstep(0.24, 0.38, sp.b + concNoise * 0.6) * (1.0 - smoothstep(0.42, 0.58, sp.b + concNoise * 0.6));
         albedo *= 1.0 - padRim * 0.26;
 
-        // 河岸湿润压暗与河床深水浸湿带（岸边 0.12m 湿泥反光过渡，增强水陆交界真实感）
-        float wetShore = smoothstep(0.12, -0.28, vTerrWorldPos.y);
-        albedo *= mix(1.0, 0.52, wetShore);
+        // 河岸湿润压暗与河床深水浸湿带 + 雷雨全图湿润反光
+        float wetShore = max(smoothstep(0.12, -0.28, vTerrWorldPos.y), uRainWet * 0.42);
+        albedo *= mix(1.0, 0.54, wetShore);
+
+        // 高海拔雪山积雪覆盖 + 飘雪天气平地霜雪（顺微地形缝隙自然堆积，蓝白冷调反光）
+        float upSlope = smoothstep(0.46, 0.86, vTerrWorldNormal.y + (detNear.r - 0.5) * 0.28);
+        float peakSnow = smoothstep(uSnowLine - 0.18, uSnowLine + 0.46, vTerrWorldPos.y + (detFar.r - 0.5) * 0.35) * upSlope;
+        float weatherSnow = uSnowCover * smoothstep(0.24, 0.72, detNear.r * 0.6 + detFar.r * 0.4) * (1.0 - smoothstep(0.04, -0.18, vTerrWorldPos.y)) * (1.0 - concW * 0.55);
+        float snowMask = clamp(max(peakSnow, weatherSnow * 0.86), 0.0, 0.94);
+        vec3 snowCol = vec3(0.68, 0.78, 0.88) * mix(0.90, 1.12, detNear.r);
+        albedo = mix(albedo, snowCol, snowMask);
+
         // 山体高度微环境遮蔽 + 岩壁裂缝阴影 + 缓缓漂移的地表云隙光影（零过绘，随 animTime 流动且暂停冻结）
         float ao = mix(0.82, 1.14, smoothstep(-0.3, 1.6, vTerrWorldPos.y));
-        albedo *= 1.0 - cliffW * (1.0 - detNear.g) * 0.18;
+        albedo *= 1.0 - cliffW * (1.0 - detNear.g) * 0.18 * (1.0 - snowMask);
         vec2 cloudUvA = vTerrWorldPos.xz * 0.015 + vec2(uFogTime * 0.0042, uFogTime * 0.0018);
         vec2 cloudUvB = vTerrWorldPos.xz * 0.028 + vec2(-uFogTime * 0.0024, uFogTime * 0.0031);
         float cloudN = texture2D(uDetail, cloudUvA).r * 0.65 + texture2D(uDetail, cloudUvB).r * 0.35;
         float cloudShade = mix(0.82, 1.07, smoothstep(0.30, 0.72, cloudN));
         diffuseColor.rgb *= albedo * ao * cloudShade;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        // 玄武峡谷峭壁深缝地热余烬微光（仅 maze 生态激活，低频呼吸发光，触发轻度 HDR Bloom）
+        if (uLavaGlow > 0.5) {
+          float crack = smoothstep(0.68, 0.90, (1.0 - texture2D(uDetail, vTerrWorldPos.xz * 0.24).g) * 1.15);
+          float cliffMask = smoothstep(0.18, 0.50, 1.0 - clamp(vTerrWorldNormal.y, 0.0, 1.0)) * smoothstep(0.15, 0.75, vTerrWorldPos.y);
+          float pulse = 0.76 + 0.24 * sin(uFogTime * 1.8 + vTerrWorldPos.x * 0.5 + vTerrWorldPos.z * 0.4);
+          totalEmissiveRadiance += vec3(1.15, 0.24, 0.04) * crack * cliffMask * pulse * 0.85;
+        }`)
       .replace('#include <normal_fragment_maps>', `
         #ifdef USE_NORMALMAP_TANGENTSPACE
           vec2 nMapUv = clamp(vTerrWorldPos.xz / uFogWorldSize, vec2(0.002), vec2(0.998));
@@ -1111,7 +1181,7 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         roughnessFactor = clamp(mix(0.76, 0.96, microR), 0.18, 1.0);
         roughnessFactor = mix(roughnessFactor, 0.64, clamp(rSp.b, 0.0, 1.0) * 0.68);
         roughnessFactor = mix(roughnessFactor, 0.44, clamp(rSp.a, 0.0, 1.0) * 0.5);
-        roughnessFactor = mix(roughnessFactor, 0.20, wetR * 0.82);`)
+        roughnessFactor = mix(roughnessFactor, 0.20, max(wetR * 0.82, uRainWet * 0.74));`)
       .replace('#include <tonemapping_fragment>', `
         vec2 fowUv = clamp(vTerrWorldPos.xz / uFogWorldSize, vec2(0.002), vec2(0.998));
         float fowVis = texture2D(uFogMap, fowUv).r;
@@ -1148,7 +1218,7 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.castShadow = false; // 山体已通过 3D 顶点法线+岩石法线贴图+谷底 AO 呈现立体明暗，省去阴影 Pass 双倍重绘
-  return { mesh, field, splat, biome };
+  return { mesh, field, splat, biome, envUniforms };
 }
 
 // ---------- 自然岸线泡沫水面（仅在水域及岸线缓冲格生成网格，省去 90%+ 空片元开销） ----------

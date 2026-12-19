@@ -1,0 +1,866 @@
+// 自然生态、时间光线、天气雷电、3D 飞瀑、丁达尔景光与活态动植物/人物系统
+// 纯渲染装饰层：严守战争迷雾、暂停完全冻结、换局完整回收 GPU 资源、零外部 CDN 依赖。
+
+import * as THREE from '../../vendor/three.module.min.js';
+import { T } from '../config.js';
+import { getBiome, hash2 } from './terrain.js';
+import { makeDeer, makeSwan, makeCrew, makeSnowPine, makeWillow } from './models.js';
+
+export const TIME_PRESETS = {
+  dawn: {
+    id: 'dawn', label: '晨光',
+    sunOffset: [28, 16, 16], sunColor: 0xffcfa0, sunMul: 0.96,
+    hemiSky: 0x9ec6eb, hemiGround: 0x382b24, hemiMul: 0.98,
+    rimColor: 0x8cd8ff, rimMul: 1.05,
+    skyZenith: [0.09, 0.21, 0.42], skyHorizon: [0.68, 0.56, 0.48], skyGround: [0.06, 0.07, 0.08],
+    fogTint: 0x8ca2b4, fogMul: 1.15,
+    beamColor: 0xffe0a8, beamAlpha: 0.14, headlightAlpha: 0.30, fireflies: false,
+  },
+  day: {
+    id: 'day', label: '晴昼',
+    sunOffset: [25, 24, 14], sunColor: 0xfff0d6, sunMul: 1.04,
+    hemiSky: 0xa4cef0, hemiGround: 0x2d3224, hemiMul: 1.0,
+    rimColor: 0x7ac6ff, rimMul: 1.0,
+    skyZenith: null, skyHorizon: null, skyGround: null,
+    fogTint: null, fogMul: 1.0,
+    beamColor: 0xfff0c8, beamAlpha: 0.09, headlightAlpha: 0.22, fireflies: false,
+  },
+  dusk: {
+    id: 'dusk', label: '暮色',
+    sunOffset: [-26, 13, 18], sunColor: 0xff9a58, sunMul: 0.94,
+    hemiSky: 0x6f7ca8, hemiGround: 0x2a1c1e, hemiMul: 0.92,
+    rimColor: 0x9aa4ff, rimMul: 1.18,
+    skyZenith: [0.06, 0.09, 0.24], skyHorizon: [0.64, 0.34, 0.28], skyGround: [0.05, 0.04, 0.06],
+    fogTint: 0x5c4654, fogMul: 1.18,
+    beamColor: 0xffa668, beamAlpha: 0.15, headlightAlpha: 0.36, fireflies: true,
+  },
+  night: {
+    id: 'night', label: '夜战',
+    sunOffset: [-20, 22, -16], sunColor: 0x8cb8f0, sunMul: 0.42,
+    hemiSky: 0x3b5882, hemiGround: 0x101822, hemiMul: 0.88,
+    rimColor: 0x56b2ff, rimMul: 1.35,
+    skyZenith: [0.015, 0.032, 0.085], skyHorizon: [0.07, 0.12, 0.22], skyGround: [0.012, 0.018, 0.028],
+    fogTint: 0x1a283c, fogMul: 1.32,
+    beamColor: 0x7ab8ff, beamAlpha: 0.07, headlightAlpha: 0.56, fireflies: true,
+  },
+};
+
+export const WEATHER_PRESETS = {
+  clear: { id: 'clear', label: '晴朗', fogMul: 1.0, sunMul: 1.0, rainWet: 0.0, snowCover: 0.0 },
+  mist:  { id: 'mist',  label: '晨雾', fogMul: 1.42, sunMul: 0.92, rainWet: 0.15, snowCover: 0.0 },
+  rain:  { id: 'rain',  label: '雷雨', fogMul: 1.55, sunMul: 0.64, rainWet: 1.0, snowCover: 0.0 },
+  snow:  { id: 'snow',  label: '飘雪', fogMul: 1.35, sunMul: 0.86, rainWet: 0.0, snowCover: 0.82 },
+};
+
+// 3D 动态飞流瀑布着色器（高速倾泻水帘 + 顶缘亮沫 + 底端白雾 + 世界迷雾严格同步）
+function makeWaterfallMaterial(fogUniforms) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uFogMap: fogUniforms.uFogMap,
+      uFogWorldSize: fogUniforms.uFogWorldSize,
+    },
+    vertexShader: /* glsl */`
+      varying vec2 vUv;
+      varying vec3 vWp;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWp = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float uTime;
+      uniform sampler2D uFogMap;
+      uniform vec2 uFogWorldSize;
+      varying vec2 vUv;
+      varying vec3 vWp;
+
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1,0)), f.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y);
+      }
+
+      void main() {
+        // 向下奔腾双层水流丝带
+        float n1 = noise(vec2(vUv.x * 11.0, vUv.y * 4.5 + uTime * 3.4));
+        float n2 = noise(vec2(vUv.x * 22.0 + 3.1, vUv.y * 7.5 + uTime * 5.2));
+        float streak = smoothstep(0.28, 0.86, n1 * 0.62 + n2 * 0.38);
+        float edgeFade = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x);
+        float topCrest = smoothstep(0.76, 1.0, vUv.y) * 0.68;
+        float botSplash = (1.0 - smoothstep(0.0, 0.24, vUv.y)) * 0.78;
+
+        vec3 aqua = vec3(0.24, 0.64, 0.78);
+        vec3 foam = vec3(0.88, 0.96, 1.0);
+        vec3 col = mix(aqua, foam, clamp(streak * 0.75 + topCrest + botSplash, 0.0, 1.0));
+        float alpha = edgeFade * clamp(0.62 + streak * 0.34 + topCrest * 0.3 + botSplash * 0.25, 0.0, 0.94);
+
+        vec2 fowUv = clamp(vWp.xz / uFogWorldSize, vec2(0.002), vec2(0.998));
+        float vis = texture2D(uFogMap, fowUv).r;
+        float explored = smoothstep(0.06, 0.44, vis);
+        float live = smoothstep(0.56, 0.90, vis);
+        col = mix(vec3(0.009, 0.017, 0.030), col * mix(vec3(0.72, 0.84, 1.02), vec3(1.0), live), mix(0.06, mix(0.46, 1.0, live), explored));
+        gl_FragColor = vec4(col, alpha * smoothstep(0.04, 0.22, vis));
+      }`,
+  });
+}
+
+// 瀑底翻滚浪花环着色器
+function makePlungePoolMaterial(fogUniforms) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uFogMap: fogUniforms.uFogMap,
+      uFogWorldSize: fogUniforms.uFogWorldSize,
+    },
+    vertexShader: /* glsl */`
+      varying vec2 vUv;
+      varying vec3 vWp;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWp = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float uTime;
+      uniform sampler2D uFogMap;
+      uniform vec2 uFogWorldSize;
+      varying vec2 vUv;
+      varying vec3 vWp;
+      void main() {
+        vec2 d = (vUv - 0.5) * 2.0;
+        float r = length(d);
+        if (r > 1.0) discard;
+        float ang = atan(d.y, d.x);
+        float waves = 0.5 + 0.5 * sin(r * 18.0 - uTime * 5.2 + sin(ang * 5.0) * 0.9);
+        float core = 1.0 - smoothstep(0.0, 0.52, r);
+        float ring = smoothstep(0.42, 0.88, waves) * (1.0 - smoothstep(0.25, 0.98, r));
+        float alpha = clamp((core * 0.85 + ring * 0.62) * (1.0 - smoothstep(0.76, 1.0, r)), 0.0, 0.92);
+        vec3 col = mix(vec3(0.55, 0.82, 0.92), vec3(0.94, 0.99, 1.0), core * 0.8 + ring * 0.4);
+        vec2 fowUv = clamp(vWp.xz / uFogWorldSize, vec2(0.002), vec2(0.998));
+        float vis = texture2D(uFogMap, fowUv).r;
+        float explored = smoothstep(0.06, 0.44, vis);
+        float live = smoothstep(0.56, 0.90, vis);
+        col = mix(vec3(0.009, 0.017, 0.030), col, mix(0.08, mix(0.48, 1.0, live), explored));
+        gl_FragColor = vec4(col, alpha * smoothstep(0.05, 0.25, vis));
+      }`,
+  });
+}
+
+// 丁达尔斜射景光着色器（柔和体积光束，零硬边，不干扰战场清晰度）
+function makeSunbeamMaterial(fogUniforms) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uColor: { value: new THREE.Color(0xffe0a8) },
+      uOpacity: { value: 0.13 },
+      uFogMap: fogUniforms.uFogMap,
+      uFogWorldSize: fogUniforms.uFogWorldSize,
+    },
+    vertexShader: /* glsl */`
+      varying vec2 vUv;
+      varying vec3 vWp;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWp = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float uTime, uOpacity;
+      uniform vec3 uColor;
+      uniform sampler2D uFogMap;
+      uniform vec2 uFogWorldSize;
+      varying vec2 vUv;
+      varying vec3 vWp;
+      void main() {
+        float hFade = sin(vUv.x * 3.14159);
+        hFade = pow(max(0.0, hFade), 1.6);
+        float vFade = smoothstep(0.0, 0.34, vUv.y) * smoothstep(1.0, 0.58, vUv.y);
+        float shafts = 0.62 + 0.38 * sin(vUv.x * 16.0 + uTime * 0.35) * cos(vUv.x * 9.0 - uTime * 0.2);
+        vec2 fowUv = clamp(vWp.xz / uFogWorldSize, vec2(0.002), vec2(0.998));
+        float vis = smoothstep(0.20, 0.80, texture2D(uFogMap, fowUv).r);
+        float a = hFade * vFade * shafts * uOpacity * vis;
+        if (a < 0.003) discard;
+        gl_FragColor = vec4(uColor, a);
+      }`,
+  });
+}
+
+export class ScenicWorld {
+  constructor(renderer) {
+    this.r = renderer;
+    this.group = new THREE.Group();
+    this.r.scene.add(this.group);
+    this.tod = 'day';
+    this.weather = 'clear';
+    this.userPinnedTod = false;
+    this.userPinnedWeather = false;
+    this.waterfalls = [];
+    this.sunbeams = [];
+    this.deer = [];
+    this.swans = [];
+    this.crew = [];
+    this.rainLines = null;
+    this.rainDrops = [];
+    this.lightningBolt = null;
+    this.lightningLight = null;
+    this.lightningFlash = 0;
+    this.lightningCd = 3.5;
+    this.weatherFxT = 0;
+    this.waterfallFxT = 0;
+    this.envUniforms = null;
+  }
+
+  disposeGroup() {
+    while (this.group.children.length) {
+      const ch = this.group.children[0];
+      this.group.remove(ch);
+      ch.traverse(o => {
+        if (o.isMesh || o.isLine || o.isLineSegments) {
+          o.geometry?.dispose();
+          if (Array.isArray(o.material)) o.material.forEach(m => m.dispose());
+          else o.material?.dispose();
+        }
+      });
+    }
+    this.waterfalls.length = 0;
+    this.sunbeams.length = 0;
+    this.deer.length = 0;
+    this.swans.length = 0;
+    this.crew.length = 0;
+    this.rainLines = null;
+    this.rainDrops.length = 0;
+    this.lightningBolt = null;
+    this.lightningLight = null;
+  }
+
+  rebuild(world, field, fogUniforms, envUniforms) {
+    this.disposeGroup();
+    this.world = world;
+    this.field = field;
+    this.fogUniforms = fogUniforms;
+    this.envUniforms = envUniforms;
+    const biome = getBiome(world.mapType);
+    if (!this.userPinnedTod) this.tod = biome.defaultTod || 'day';
+    if (!this.userPinnedWeather) this.weather = biome.defaultWeather || 'clear';
+
+    this.buildWaterfalls();
+    if (!this.r.lowfx) this.buildSunbeams();
+    this.buildWeatherRig();
+    this.buildActors();
+    this.applyEnvironment();
+  }
+
+  setTimeOfDay(tod, pinned = true) {
+    if (!TIME_PRESETS[tod]) return;
+    this.tod = tod;
+    if (pinned) this.userPinnedTod = true;
+    this.applyEnvironment();
+  }
+
+  setWeather(weather, pinned = true) {
+    if (!WEATHER_PRESETS[weather]) return;
+    this.weather = weather;
+    if (pinned) this.userPinnedWeather = true;
+    this.applyEnvironment();
+  }
+
+  // 实时同步时段光影、天空穹顶、雾效、地表积雪/雨湿、景光光柱与车灯亮度
+  applyEnvironment() {
+    const r = this.r;
+    const w = this.world;
+    if (!w) return;
+    const biome = getBiome(w.mapType);
+    const tp = TIME_PRESETS[this.tod] || TIME_PRESETS.day;
+    const wp = WEATHER_PRESETS[this.weather] || WEATHER_PRESETS.clear;
+
+    // 同步地形着色器雪线与雨湿 uniform
+    if (this.envUniforms) {
+      this.envUniforms.uSnowLine.value = this.weather === 'snow' ? 0.35 : (biome.snowLine ?? 1.35);
+      this.envUniforms.uSnowCover.value = wp.snowCover;
+      this.envUniforms.uRainWet.value = wp.rainWet;
+    }
+
+    // 同步太阳/半球/轮廓光
+    if (r.sun) {
+      const sunCol = new THREE.Color(this.tod === 'day' ? biome.sunColor : tp.sunColor);
+      if (this.weather === 'rain') sunCol.lerp(new THREE.Color(0x9bb2c8), 0.45);
+      r.sun.color.copy(sunCol);
+      r.sun.intensity = biome.sunIntensity * tp.sunMul * wp.sunMul;
+      r._sunOffset = tp.sunOffset;
+    }
+    if (r.hemi) {
+      r.hemi.color.setHex(this.tod === 'day' ? biome.hemiSky : tp.hemiSky);
+      r.hemi.groundColor.setHex(this.tod === 'day' ? biome.hemiGround : tp.hemiGround);
+      r.hemi.intensity = biome.hemiIntensity * tp.hemiMul * (this.weather === 'rain' ? 0.85 : 1.0);
+    }
+    if (r.rim) {
+      r.rim.color.setHex(tp.rimColor);
+      r.rim.intensity = (w.mapType === 'maze' ? 0.85 : 0.72) * tp.rimMul;
+    }
+    if (r.scene?.fog) {
+      const fogCol = new THREE.Color(tp.fogTint ?? biome.fogColor);
+      if (this.weather === 'rain') fogCol.lerp(new THREE.Color(0x283645), 0.55);
+      else if (this.weather === 'snow') fogCol.lerp(new THREE.Color(0x889eb2), 0.48);
+      else if (this.weather === 'mist') fogCol.lerp(new THREE.Color(0x9ab8c8), 0.38);
+      r.scene.fog.color.copy(fogCol);
+      r.scene.fog.density = biome.fogDensity * tp.fogMul * wp.fogMul;
+    }
+    if (r.skyMat) {
+      r.skyMat.uniforms.uZenith.value.set(...(tp.skyZenith ?? biome.skyZenith));
+      r.skyMat.uniforms.uHorizon.value.set(...(tp.skyHorizon ?? biome.skyHorizon));
+      r.skyMat.uniforms.uGround.value.set(...(tp.skyGround ?? biome.skyGround));
+      if (this.weather === 'rain') {
+        r.skyMat.uniforms.uHorizon.value.multiplyScalar(0.58);
+        r.skyMat.uniforms.uZenith.value.multiplyScalar(0.55);
+      }
+    }
+    // 丁达尔景光随天时天气平滑调整
+    const beamOpacity = this.weather === 'rain' ? 0.0 : tp.beamAlpha * (this.weather === 'mist' ? 1.35 : 1.0);
+    for (const sb of this.sunbeams) {
+      sb.mesh.visible = beamOpacity > 0.01;
+      sb.mat.uniforms.uColor.value.setHex(tp.beamColor);
+      sb.mat.uniforms.uOpacity.value = beamOpacity;
+    }
+    // 雨丝显隐
+    if (this.rainLines) this.rainLines.visible = this.weather === 'rain';
+    // 更新所有已存在载具的车灯亮度（暮色/夜战/雷雨自动加亮探照灯！）
+    const hlAlpha = Math.min(0.62, tp.headlightAlpha + (this.weather === 'rain' ? 0.14 : 0));
+    r._headlightAlpha = hlAlpha;
+    for (const rec of r.meshMap?.values() ?? []) {
+      if (rec.headlight?.material) rec.headlight.material.opacity = hlAlpha;
+    }
+  }
+
+  // ---------- 3D 动态飞流瀑布（河谷/湖畔峭壁崖台 + 奔腾水帘着色器 + 翻滚瀑底浪花） ----------
+  buildWaterfalls() {
+    const w = this.world;
+    if (!this.fogUniforms) return;
+    const spots = [];
+    if (w.mapType === 'river') {
+      // 在河谷北岸找两处避开桥梁与建筑的自然景观崖位（西桥东侧 + 东桥西侧）
+      const candidates = [
+        { x: (w.bridges?.[0]?.x ?? 20.5) + 10.5, z: 43.2, faceZ: 1 },
+        { x: (w.bridges?.[1]?.x ?? 74.5) - 10.5, z: 43.2, faceZ: 1 },
+      ];
+      for (const c of candidates) {
+        const tx = Math.floor(c.x), ty = Math.floor(c.z);
+        if (w.inBounds(tx, ty) && w.bgrid[w.idx(tx, ty)] === -1 && w.tileAt(tx, ty + 2) === T.WATER) {
+          spots.push(c);
+        }
+      }
+    } else if (w.mapType === 'standard' || w.mapType === 'plains') {
+      // 在非河谷图寻找湖泊北岸一处可建瀑布崖景的水岸
+      for (let ty = 22; ty < 72 && !spots.length; ty += 2) {
+        for (let tx = 22; tx < 72 && !spots.length; tx += 2) {
+          if (w.tileAt(tx, ty) !== T.WATER && w.tileAt(tx, ty + 1) === T.WATER && w.tileAt(tx, ty + 2) === T.WATER
+            && w.tileAt(tx - 1, ty + 1) === T.WATER && w.tileAt(tx + 1, ty + 1) === T.WATER
+            && w.bgrid[w.idx(tx, ty)] === -1 && w.bgrid[w.idx(tx, ty - 1)] === -1) {
+            spots.push({ x: tx + 0.5, z: ty + 0.2, faceZ: 1 });
+          }
+        }
+      }
+    }
+    if (!spots.length) return;
+
+    const fallMat = makeWaterfallMaterial(this.fogUniforms);
+    const poolMat = makePlungePoolMaterial(this.fogUniforms);
+    const cliffMat = new THREE.MeshStandardMaterial({ color: 0x3b4448, roughness: 0.90, metalness: 0.08, flatShading: true });
+    const mossMat = new THREE.MeshStandardMaterial({ color: 0x2c4e32, roughness: 0.94, metalness: 0.02, flatShading: true });
+    const snowMat = new THREE.MeshStandardMaterial({ color: 0xd8e8f4, roughness: 0.72, metalness: 0.04, flatShading: true });
+
+    for (const s of spots) {
+      const g = new THREE.Group();
+      g.position.set(s.x, 0, s.z);
+
+      // 多层阶梯峭壁瀑布崖台（主崖后收让出正面垂直跌水崖壁，顶部盖雪与苍苔，水帘完全清晰外露）
+      const cliffMain = new THREE.Mesh(new THREE.DodecahedronGeometry(1.65, 0), cliffMat);
+      cliffMain.scale.set(1.55, 1.32, 0.62);
+      cliffMain.position.set(0, 1.12, -1.05);
+      cliffMain.castShadow = true; cliffMain.receiveShadow = true;
+      const sideL = new THREE.Mesh(new THREE.DodecahedronGeometry(1.12, 0), cliffMat);
+      sideL.scale.set(0.95, 1.28, 0.78);
+      sideL.position.set(-1.68, 0.88, -0.42);
+      sideL.castShadow = true;
+      const sideR = new THREE.Mesh(new THREE.DodecahedronGeometry(1.06, 0), cliffMat);
+      sideR.scale.set(0.92, 1.18, 0.75);
+      sideR.position.set(1.64, 0.82, -0.38);
+      sideR.castShadow = true;
+      const mossCap = new THREE.Mesh(new THREE.DodecahedronGeometry(1.18, 0), mossMat);
+      mossCap.scale.set(1.52, 0.28, 0.68);
+      mossCap.position.set(0, 2.28, -1.05);
+      // 崖顶汇水泉口（明亮清澈水流涌出崖沿）
+      const topPool = new THREE.Mesh(new THREE.PlaneGeometry(1.85, 0.9), poolMat);
+      topPool.rotation.x = -Math.PI / 2;
+      topPool.position.set(0, 2.38, -0.38);
+      topPool.renderOrder = 4;
+      g.add(cliffMain, sideL, sideR, mossCap, topPool);
+      if (w.mapType === 'river') {
+        const snowPeak = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15, 0), snowMat);
+        snowPeak.scale.set(1.48, 0.42, 0.65);
+        snowPeak.position.set(-0.35, 2.62, -1.28);
+        const snowSide = new THREE.Mesh(new THREE.DodecahedronGeometry(0.85, 0), snowMat);
+        snowSide.scale.set(1.15, 0.35, 0.62);
+        snowSide.position.set(1.18, 2.36, -1.08);
+        g.add(snowPeak, snowSide);
+        // 崖顶积雪寒松清晰矗立于雪峰两侧 + 瀑畔垂柳拂水
+        const sp1 = makeSnowPine(); sp1.position.set(-1.65, 1.85, -0.78); sp1.scale.setScalar(1.38);
+        const sp2 = makeSnowPine(); sp2.position.set(1.55, 1.75, -0.82); sp2.scale.setScalar(1.26);
+        const sp3 = makeSnowPine(); sp3.position.set(-0.85, 2.48, -1.42); sp3.scale.setScalar(1.15);
+        const wil = makeWillow(); wil.position.set(2.55, 0.02, 0.12); wil.scale.setScalar(1.45);
+        g.add(sp1, sp2, sp3, wil);
+      }
+
+      // 主飞流弯曲水帘 + 外层轻纱飞沫幕（完整悬垂于峭壁正前方，从 y=2.36 直落 y=-0.20 河面！）
+      const buildCurtain = (width, zPush) => {
+        const sheetGeo = new THREE.PlaneGeometry(width, 2.66, 8, 10);
+        const posAttr = sheetGeo.attributes.position;
+        for (let i = 0; i < posAttr.count; i++) {
+          const py = posAttr.getY(i);
+          const topK = (py + 1.33) / 2.66; // 0=水潭底 1=崖顶
+          // 抛物线自然前倾弧面：从崖顶 z=-0.12 流畅倾泻至河面 z=+0.78
+          const arcZ = (1 - topK * topK) * 0.92 + Math.sin(topK * Math.PI) * 0.18 + zPush;
+          posAttr.setZ(i, arcZ);
+        }
+        sheetGeo.computeVertexNormals();
+        const m = new THREE.Mesh(sheetGeo, fallMat);
+        m.position.set(0, 1.08, -0.05);
+        m.renderOrder = 5;
+        return m;
+      };
+      const sheetMain = buildCurtain(2.05, 0.0);
+      const sheetVeil = buildCurtain(1.55, 0.14);
+
+      // 瀑底翻滚浪花水潭
+      const pool = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 2.9), poolMat);
+      pool.rotation.x = -Math.PI / 2;
+      pool.position.set(0, -0.17, 1.05);
+      pool.renderOrder = 3;
+
+      g.add(sheetMain, sheetVeil, pool);
+      this.group.add(g);
+      this.waterfalls.push({ g, x: s.x, z: s.z + 1.05, fallMat, poolMat });
+    }
+  }
+
+  // ---------- 丁达尔斜射景光（Crepuscular God-Rays：流光穿林掠瀑，赏心悦目） ----------
+  buildSunbeams() {
+    if (!this.fogUniforms) return;
+    const spots = [];
+    for (const wf of this.waterfalls) spots.push({ x: wf.x, z: wf.z, w: 5.5, h: 16 });
+    if (this.world.bridges) {
+      for (const br of this.world.bridges) spots.push({ x: br.x + 2, z: 48, w: 6.2, h: 17 });
+    }
+    spots.push({ x: 48, z: 48, w: 7.0, h: 18 }, { x: 26, z: 66, w: 6.0, h: 16 }, { x: 68, z: 28, w: 6.0, h: 16 });
+    for (const s of spots.slice(0, 6)) {
+      const mat = makeSunbeamMaterial(this.fogUniforms);
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), mat);
+      mesh.position.set(s.x, s.h * 0.42, s.z);
+      mesh.rotation.y = 0.58;
+      mesh.rotation.z = -0.34;
+      mesh.renderOrder = 6;
+      this.group.add(mesh);
+      this.sunbeams.push({ mesh, mat });
+    }
+  }
+
+  // ---------- 3D 风雨雨丝系统 + 3D 立体分叉天际雷电与爆闪光源 ----------
+  buildWeatherRig() {
+    const COUNT = this.r.lowfx ? 140 : 420;
+    const pos = new Float32Array(COUNT * 6);
+    this.rainDrops = [];
+    for (let i = 0; i < COUNT; i++) {
+      this.rainDrops.push({
+        ox: (Math.random() - 0.5) * 34,
+        oy: Math.random() * 14,
+        oz: (Math.random() - 0.5) * 34,
+        spd: 17 + Math.random() * 8,
+        len: 0.78 + Math.random() * 0.48,
+      });
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.LineBasicMaterial({
+      color: 0xc8e8ff, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    this.rainLines = new THREE.LineSegments(geo, mat);
+    this.rainLines.frustumCulled = false;
+    this.rainLines.renderOrder = 12;
+    this.rainLines.visible = this.weather === 'rain';
+    this.group.add(this.rainLines);
+
+    // 雷雨天顶闪电光源 + 3D 立体分叉雷电组（白热电芯 + 蔚蓝等离子光鞘）
+    this.lightningLight = new THREE.DirectionalLight(0xbce4ff, 0);
+    this.lightningLight.position.set(12, 36, -12);
+    this.group.add(this.lightningLight);
+    this.lightningBolt = new THREE.Group();
+    this.lightningBolt.visible = false;
+    this.group.add(this.lightningBolt);
+  }
+
+  clearLightningBolt() {
+    if (!this.lightningBolt) return;
+    while (this.lightningBolt.children.length) {
+      const ch = this.lightningBolt.children[0];
+      this.lightningBolt.remove(ch);
+      ch.geometry?.dispose();
+      ch.material?.dispose();
+    }
+  }
+
+  triggerLightning(cx = null, cz = null) {
+    const cam = this.r.viewCam || this.r.cam || { x: 48, y: 48 };
+    const lx = cx ?? (cam.x + (Math.random() - 0.5) * 14);
+    const lz = cz ?? (cam.y - 4 + (Math.random() - 0.5) * 12);
+    const pts = [];
+    for (let i = 0; i <= 8; i++) {
+      const k = i / 8;
+      pts.push(new THREE.Vector3(
+        lx + (Math.random() - 0.5) * 2.4 * Math.sin(k * Math.PI),
+        17.5 * (1 - k) + 0.1,
+        lz + (Math.random() - 0.5) * 2.4 * Math.sin(k * Math.PI),
+      ));
+    }
+    this.clearLightningBolt();
+    const stretchSeg = (pA, pB, rad, color, baseO) => {
+      const m = new THREE.Mesh(
+        new THREE.CylinderGeometry(rad, rad, 1, 6, 1, true),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: baseO, blending: THREE.AdditiveBlending, depthWrite: false }),
+      );
+      const mid = pA.clone().add(pB).multiplyScalar(0.5);
+      m.position.copy(mid);
+      m.scale.y = pA.distanceTo(pB);
+      m.lookAt(pB);
+      m.rotateX(Math.PI / 2);
+      m.renderOrder = 13;
+      m.userData.baseO = baseO;
+      this.lightningBolt.add(m);
+    };
+    for (let i = 0; i < pts.length - 1; i++) {
+      stretchSeg(pts[i], pts[i + 1], 0.065, 0xffffff, 0.98);
+      stretchSeg(pts[i], pts[i + 1], 0.24, 0x62d4ff, 0.52);
+    }
+    // 两条撕裂天际的分叉雷枝
+    for (const idx of [2, 5]) {
+      let cur = pts[idx].clone();
+      const ang = idx === 2 ? 0.55 : -2.35;
+      for (let s = 0; s < 3; s++) {
+        const nxt = new THREE.Vector3(
+          cur.x + Math.cos(ang) * (1.2 + Math.random() * 0.7),
+          Math.max(0.2, cur.y - (1.8 + Math.random() * 1.1)),
+          cur.z + Math.sin(ang) * (1.2 + Math.random() * 0.7),
+        );
+        stretchSeg(cur, nxt, 0.036, 0xe8faff, 0.85);
+        stretchSeg(cur, nxt, 0.13, 0x52c4ff, 0.42);
+        cur = nxt;
+      }
+    }
+    this.lightningBolt.visible = true;
+    this.lightningFlash = 0.36;
+    if (this.lightningLight) this.lightningLight.intensity = 6.8;
+    // 雷击落地溅起蓝白电花与冲击环
+    this.r.particles?.impact?.(lx, lz, 0xa8ecff, true);
+    this.r.particles?.ring?.(lx, lz, 0.2, 2.2, 0x9ce8ff, 0.32);
+  }
+
+  // ---------- 活态野生动物（林间梅花鹿群 + 河面游弋白天鹅）与基地地勤/桥头哨兵人物 ----------
+  buildActors() {
+    const w = this.world;
+    const heightAt = (x, z) => this.field ? this.field.heightAt(x, z) : 0;
+    const yards = [...w.entities.values()].filter(e => e.kind === 'building' && e.type === 'yard');
+
+    // 1) 林间与草原梅花鹿群（3 组共 7~9 只，远离基地，非火山图）
+    if (w.mapType !== 'maze') {
+      let groups = 0;
+      for (let ty = 12; ty < w.h - 12 && groups < 3; ty += 9) {
+        for (let tx = 12; tx < w.w - 12 && groups < 3; tx += 11) {
+          const idx = w.idx(tx, ty);
+          if (w.tiles[idx] !== T.GRASS || w.bgrid[idx] !== -1) continue;
+          if (yards.some(y => Math.hypot(y.x - tx, y.y - ty) < 15)) continue;
+          if (w.bridges?.some(br => Math.abs(tx - br.x) < 5 && Math.abs(ty - 48) < 10)) continue;
+          const h = hash2(tx, ty, 311);
+          if (h < 0.72) continue;
+          groups++;
+          for (let m = 0; m < 3; m++) {
+            const dx = tx + 0.5 + (m - 1) * 1.1, dz = ty + 0.5 + (m % 2) * 0.9;
+            if (!w.inBounds(Math.floor(dx), Math.floor(dz)) || w.tileAt(Math.floor(dx), Math.floor(dz)) !== T.GRASS) continue;
+            const mesh = makeDeer(m === 0);
+            const sc = m === 0 ? 1.15 : 0.95;
+            mesh.scale.setScalar(sc);
+            mesh.position.set(dx, heightAt(dx, dz), dz);
+            this.group.add(mesh);
+            this.deer.push({
+              mesh, x: dx, z: dz, homeX: dx, homeZ: dz, dir: h * 6.28 + m,
+              speed: 0, stateT: 1 + m * 1.2, phase: m * 1.9 + groups,
+            });
+          }
+        }
+      }
+    }
+
+    // 2) 河面与湖湾游弋白天鹅（优先河谷桥畔及湖泊中心）
+    const waterPools = [];
+    if (w.mapType === 'river') {
+      const b0 = w.bridges?.[0]?.x ?? 20.5, b1 = w.bridges?.[1]?.x ?? 74.5;
+      waterPools.push([b0 + 7.5, 48.2], [b0 - 7.5, 47.6], [48, 48], [b1 - 7.5, 48.4], [b1 + 7.5, 47.8]);
+    } else {
+      for (let ty = 18; ty < w.h - 18 && waterPools.length < 4; ty += 5) {
+        for (let tx = 18; tx < w.w - 18 && waterPools.length < 4; tx += 5) {
+          if (w.tileAt(tx, ty) === T.WATER && w.tileAt(tx + 1, ty) === T.WATER && w.tileAt(tx - 1, ty) === T.WATER) {
+            waterPools.push([tx + 0.5, ty + 0.5]);
+          }
+        }
+      }
+    }
+    for (let i = 0; i < waterPools.length; i++) {
+      const [wx, wz] = waterPools[i];
+      if (!w.inBounds(Math.floor(wx), Math.floor(wz)) || w.tileAt(Math.floor(wx), Math.floor(wz)) !== T.WATER) continue;
+      const mesh = makeSwan();
+      mesh.scale.setScalar(1.22);
+      mesh.position.set(wx, -0.205, wz);
+      this.group.add(mesh);
+      this.swans.push({ mesh, cx: wx, cz: wz, rx: 1.45, rz: 0.95, spd: 0.24 + (i % 3) * 0.06, phase: i * 1.7 });
+    }
+
+    // 3) 基地地勤人物与河谷桥头哨兵（在停机坪与桥肩外侧慢步巡检、挥动荧光棒）
+    const addCrew = (x1, z1, x2, z2, role) => {
+      if (!w.inBounds(Math.floor(x1), Math.floor(z1)) || w.tileAt(Math.floor(x1), Math.floor(z1)) !== T.GRASS) return;
+      const mesh = makeCrew(role);
+      mesh.scale.setScalar(1.38);
+      mesh.position.set(x1, heightAt(x1, z1), z1);
+      this.group.add(mesh);
+      this.crew.push({ mesh, x1, z1, x2, z2, t: Math.random(), dirSign: 1, spd: 0.14 + Math.random() * 0.06, phase: Math.random() * 6 });
+    };
+    for (const y of yards) {
+      addCrew(y.x - 2.2, y.y + 2.2, y.x + 1.8, y.y + 2.2, 'tech');
+      addCrew(y.x + 2.3, y.y - 1.8, y.x + 2.3, y.y + 1.4, 'sentry');
+    }
+    if (w.bridges) {
+      for (const br of w.bridges) {
+        addCrew(br.x - br.width * 0.5 - 0.85, 39.2, br.x - br.width * 0.5 - 0.85, 40.6, 'sentry');
+        addCrew(br.x + br.width * 0.5 + 0.85, 55.2, br.x + br.width * 0.5 + 0.85, 56.6, 'tech');
+      }
+    }
+  }
+
+  // ---------- 帧更新（暂停时 dt=0 完全冻结） ----------
+  update(dt, animTime) {
+    const w = this.world;
+    if (!w) return;
+    const isSeen = (x, z) => {
+      const tx = Math.floor(x), ty = Math.floor(z);
+      return w.inBounds(tx, ty) && (w.spectating || w.fog[w.idx(tx, ty)] === 2);
+    };
+
+    // 1) 瀑布着色器推进 + 瀑底水雾微粒
+    for (const wf of this.waterfalls) {
+      wf.fallMat.uniforms.uTime.value = animTime;
+      wf.poolMat.uniforms.uTime.value = animTime;
+    }
+    if (dt > 0 && this.waterfalls.length && (this.waterfallFxT -= dt) <= 0) {
+      this.waterfallFxT = 0.16;
+      for (const wf of this.waterfalls) {
+        if (!isSeen(wf.x, wf.z)) continue;
+        this.r.particles?.spawn?.({
+          layer: 'smoke',
+          x: wf.x + (Math.random() - 0.5) * 1.4, y: 0.05 + Math.random() * 0.3, z: wf.z + (Math.random() - 0.5) * 0.7,
+          vx: (Math.random() - 0.5) * 0.55, vy: 0.45 + Math.random() * 0.45, vz: 0.35 + Math.random() * 0.4,
+          life: 1.4 + Math.random() * 0.7, size: 0.55, sizeEnd: 1.55,
+          col0: 0xe6f8ff, col1: 0xaad4e6, alpha: 0.28, drag: 0.7,
+        });
+        this.r.particles?.spawn?.({
+          layer: 'spark',
+          x: wf.x + (Math.random() - 0.5) * 1.3, y: 0.12 + Math.random() * 0.45, z: wf.z + (Math.random() - 0.5) * 0.4,
+          vx: (Math.random() - 0.5) * 0.9, vy: 0.9 + Math.random() * 1.1, vz: 0.4 + Math.random() * 0.5,
+          life: 0.45, size: 0.14, sizeEnd: 0.02, col0: 0xffffff, col1: 0x9ce8ff, alpha: 0.82, grav: -3.2,
+        });
+      }
+    }
+
+    // 2) 丁达尔景光缓慢脉动
+    for (const sb of this.sunbeams) sb.mat.uniforms.uTime.value = animTime;
+
+    // 3) 3D 风雨雨丝 + 雷雨闪电 + 飘雪 / 晨雾 / 彩蝶与萤火虫
+    const cam = this.r.viewCam || this.r.cam || { x: 48, y: 48, dist: 20 };
+    if (this.weather === 'rain' && this.rainLines) {
+      const pos = this.rainLines.geometry.attributes.position.array;
+      const windX = 4.6, windZ = 1.6;
+      for (let i = 0; i < this.rainDrops.length; i++) {
+        const d = this.rainDrops[i];
+        if (dt > 0) {
+          d.oy -= d.spd * dt;
+          d.ox += windX * dt;
+          d.oz += windZ * dt;
+          if (d.oy < 0) { d.oy += 14; d.ox = (Math.random() - 0.5) * 34; d.oz = (Math.random() - 0.5) * 34; }
+        }
+        const x = cam.x + d.ox, y = d.oy, z = cam.y + d.oz;
+        const off = i * 6;
+        pos[off] = x; pos[off + 1] = y; pos[off + 2] = z;
+        pos[off + 3] = x - windX * 0.055 * d.len;
+        pos[off + 4] = y + d.len;
+        pos[off + 5] = z - windZ * 0.055 * d.len;
+      }
+      this.rainLines.geometry.attributes.position.needsUpdate = true;
+
+      // 定时天空闪电与爆闪衰减
+      if (dt > 0) {
+        if ((this.lightningCd -= dt) <= 0) {
+          this.lightningCd = 4.5 + Math.random() * 5.0;
+          this.triggerLightning();
+        }
+        if (this.lightningFlash > 0) {
+          this.lightningFlash = Math.max(0, this.lightningFlash - dt);
+          const k = this.lightningFlash / 0.36;
+          if (this.lightningLight) this.lightningLight.intensity = k * k * 6.8;
+          if (this.lightningBolt) {
+            for (const ch of this.lightningBolt.children) ch.material.opacity = (ch.userData.baseO ?? 0.9) * k;
+            if (k <= 0.02) this.lightningBolt.visible = false;
+          }
+        }
+      }
+    } else if (this.lightningLight) {
+      this.lightningLight.intensity = 0;
+      if (this.lightningBolt) this.lightningBolt.visible = false;
+    }
+
+    // 天气环境粒子（雨滴水花 / 漫天雪花 / 晨雾飘带 / 花间彩蝶与暮色萤火虫）
+    if (dt > 0 && (this.weatherFxT -= dt) <= 0) {
+      this.weatherFxT = this.weather === 'snow' ? 0.045 : this.weather === 'rain' ? 0.06 : 0.16;
+      const sx = cam.x + (Math.random() - 0.5) * 26;
+      const sz = cam.y + (Math.random() - 0.5) * 26;
+      if (isSeen(sx, sz)) {
+        if (this.weather === 'snow') {
+          this.r.particles?.spawn?.({
+            layer: 'spark', x: sx, y: 7.5 + Math.random() * 4, z: sz,
+            vx: 0.75 + (Math.random() - 0.5) * 0.8, vy: -1.6 - Math.random() * 0.7, vz: 0.35 + (Math.random() - 0.5) * 0.6,
+            life: 3.6 + Math.random() * 1.4, size: 0.095, sizeEnd: 0.075,
+            col0: 0xffffff, col1: 0xd8f0ff, alpha: 0.88,
+          });
+        } else if (this.weather === 'rain') {
+          this.r.particles?.spawn?.({
+            layer: 'spark', x: sx, y: 0.08, z: sz,
+            vx: (Math.random() - 0.5) * 0.8, vy: 0.8 + Math.random() * 0.6, vz: (Math.random() - 0.5) * 0.8,
+            life: 0.22, size: 0.11, sizeEnd: 0.02, col0: 0xd8f2ff, col1: 0x7eb8d8, alpha: 0.7, grav: -6.5,
+          });
+        } else if (this.weather === 'mist') {
+          this.r.particles?.spawn?.({
+            layer: 'smoke', x: sx, y: 0.25 + Math.random() * 0.8, z: sz,
+            vx: 0.45 + Math.random() * 0.3, vy: 0.06, vz: 0.15,
+            life: 3.2 + Math.random() * 1.6, size: 1.4, sizeEnd: 3.0,
+            col0: 0xe6f4fa, col1: 0xbad4e2, alpha: 0.14,
+          });
+        } else {
+          // 晴朗天气：暮色/夜战飘飞微光萤火虫，晨光/晴昼飘飞暖色花间彩蝶
+          const tp = TIME_PRESETS[this.tod] || TIME_PRESETS.day;
+          if (tp.fireflies) {
+            this.r.particles?.spawn?.({
+              layer: 'spark', x: sx, y: 0.35 + Math.random() * 1.2, z: sz,
+              vx: (Math.random() - 0.5) * 0.45, vy: 0.18 + Math.random() * 0.2, vz: (Math.random() - 0.5) * 0.45,
+              life: 2.0 + Math.random() * 1.2, size: 0.15, sizeEnd: 0.05,
+              col0: 0xe8ff78, col1: 0x76ff4d, alpha: 0.92,
+            });
+          } else {
+            const bCol = [0xffde68, 0xffeef6, 0x9ce2ff][Math.floor(Math.random() * 3)];
+            this.r.particles?.spawn?.({
+              layer: 'spark', x: sx, y: 0.45 + Math.random() * 1.1, z: sz,
+              vx: (Math.random() - 0.5) * 1.1, vy: 0.12 + (Math.random() - 0.5) * 0.35, vz: (Math.random() - 0.5) * 1.1,
+              life: 1.6 + Math.random() * 1.0, size: 0.13, sizeEnd: 0.10,
+              col0: bCol, col1: 0xffffff, alpha: 0.82,
+            });
+          }
+        }
+      }
+    }
+
+    // 4) 活态动物与基地人物同步（严守战争迷雾，零透视）
+    const heightAt = (x, z) => this.field ? this.field.heightAt(x, z) : 0;
+    for (const d of this.deer) {
+      d.mesh.visible = isSeen(d.x, d.z);
+      if (!d.mesh.visible) continue;
+      if (dt > 0) {
+        // 检测附近军用单位：有坦克靠近则敏捷慢跑避让
+        let threat = null;
+        for (const e of w.entities.values()) {
+          if (e.kind !== 'unit' || e.dead) continue;
+          if (Math.hypot(e.x - d.x, e.y - d.z) < 4.8) { threat = e; break; }
+        }
+        if (threat) {
+          d.dir = Math.atan2(d.z - threat.y, d.x - threat.x);
+          d.speed = 1.65;
+          d.stateT = 1.4;
+        } else if ((d.stateT -= dt) <= 0) {
+          d.stateT = 2.0 + Math.random() * 3.0;
+          if (d.speed > 0.1) d.speed = 0;
+          else {
+            d.dir = Math.atan2(d.homeZ - d.z, d.homeX - d.x) + (Math.random() - 0.5) * 2.2;
+            d.speed = 0.48;
+          }
+        }
+        if (d.speed > 0) {
+          const nx = d.x + Math.cos(d.dir) * d.speed * dt;
+          const nz = d.z + Math.sin(d.dir) * d.speed * dt;
+          if (w.inBounds(Math.floor(nx), Math.floor(nz)) && w.tileAt(Math.floor(nx), Math.floor(nz)) === T.GRASS && w.bgrid[w.idx(Math.floor(nx), Math.floor(nz))] === -1) {
+            d.x = nx; d.z = nz;
+          } else { d.speed = 0; d.dir += Math.PI * 0.7; }
+        }
+      }
+      d.mesh.position.set(d.x, heightAt(d.x, d.z), d.z);
+      d.mesh.rotation.y = -d.dir;
+      const { legs, neck } = d.mesh.userData;
+      if (d.speed > 0.05) {
+        const stride = animTime * (d.speed > 1 ? 12 : 6) + d.phase;
+        legs.forEach((l, i) => { l.rotation.z = Math.sin(stride + (i < 2 ? 0 : Math.PI) + (i % 2) * 0.8) * 0.45; });
+        neck.rotation.z = -0.06;
+      } else {
+        legs.forEach(l => { l.rotation.z *= 0.85; });
+        // 悠闲低头吃草动作
+        neck.rotation.z = -0.35 - Math.sin(animTime * 2.4 + d.phase) * 0.16;
+      }
+    }
+
+    for (const s of this.swans) {
+      const a = animTime * s.spd + s.phase;
+      const x = s.cx + Math.cos(a) * s.rx;
+      const z = s.cz + Math.sin(a * 0.5) * s.rz;
+      s.mesh.visible = isSeen(x, z);
+      if (!s.mesh.visible) continue;
+      const vx = -Math.sin(a) * s.rx * s.spd;
+      const vz = Math.cos(a * 0.5) * s.rz * s.spd * 0.5;
+      s.mesh.position.set(x, -0.205 + Math.sin(animTime * 2.8 + s.phase) * 0.012, z);
+      s.mesh.rotation.y = -Math.atan2(vz, vx);
+    }
+
+    for (const c of this.crew) {
+      if (dt > 0) {
+        c.t += c.dirSign * c.spd * dt;
+        if (c.t >= 1) { c.t = 1; c.dirSign = -1; }
+        else if (c.t <= 0) { c.t = 0; c.dirSign = 1; }
+      }
+      const x = c.x1 + (c.x2 - c.x1) * c.t;
+      const z = c.z1 + (c.z2 - c.z1) * c.t;
+      c.mesh.visible = isSeen(x, z);
+      if (!c.mesh.visible) continue;
+      c.mesh.position.set(x, heightAt(x, z), z);
+      c.mesh.rotation.y = -Math.atan2((c.z2 - c.z1) * c.dirSign, (c.x2 - c.x1) * c.dirSign);
+      const { legs, arm } = c.mesh.userData;
+      const walk = animTime * 7.5 + c.phase;
+      legs[0].rotation.z = Math.sin(walk) * 0.42;
+      legs[1].rotation.z = -Math.sin(walk) * 0.42;
+      arm.rotation.x = Math.sin(animTime * 4.5 + c.phase) * 0.45 - 0.35;
+    }
+  }
+}

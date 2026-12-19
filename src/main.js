@@ -99,6 +99,10 @@ function startGame() {
   try {
     if (renderer) renderer.setWorld(world); // 复用渲染器：重建地形层+清空实体网格
     else renderer = new Renderer(canvas, world, camera, game);
+    const todParam = params.get('tod');
+    if (todParam) renderer.setTimeOfDay(todParam);
+    const weatherParam = params.get('weather');
+    if (weatherParam) renderer.setWeather(weatherParam);
   } catch (e) { showFatal(e.message); console.error(e); }
 
   try {
