@@ -388,13 +388,23 @@ function boot() {
       minimap?.update(renderer);
       ui?.update();
 
-      // 音频与战场戏剧播报：消费事件（空间化）+ 每帧烈度/配乐驱动
+      // 音频与战场戏剧播报：消费事件（空间化）+ 场景声景/烈度/配乐驱动
       if (sound && world) {
         if (world.winner) sound.musicPaused = true; // 胜负已分：战斗配乐淡出，把舞台留给胜负 jingle
         drama?.consumeEvents(world.events, world);
         drama?.update(dt);
+        if (renderer?.scenic?.pendingThunder) {
+          world.events.push({ type: 'thunder', ...renderer.scenic.pendingThunder });
+          renderer.scenic.pendingThunder = null;
+        }
         sound.drain(world.events, camera);
-        sound.update(dt);
+        sound.update(dt, {
+          mapType: world.mapType,
+          tod: renderer?.scenic?.tod || 'day',
+          weather: renderer?.scenic?.weather || 'clear',
+          cam: camera,
+          waterfalls: renderer?.scenic?.waterfalls,
+        });
         for (const e of world.events) {
           if (e.type === 'streak') {
             ui?.showStreak(e.label, e.sub, e.tier);
