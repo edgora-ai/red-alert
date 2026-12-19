@@ -1,8 +1,9 @@
 // M5 指挥官支援技能与中场战术补给箱系统（纯模拟层，全部随机走 world.rng()，确定性可复现）
 
-import { CRATES, POWERS, TICK_RATE, UNITS, UNIT_SKILLS } from '../config.js';
+import { CRATES, ECON, HERO_SKILLS, POWERS, TICK_RATE, UNITS, UNIT_SKILLS } from '../config.js';
 import { clamp, dist } from './util.js';
 import { nearestOpen } from './pathfind.js';
+import { applyDamage, splashDamage } from './combat.js';
 
 export function factionPowers(faction) {
   return faction === 'enemy'
@@ -218,11 +219,11 @@ export function applyCrateReward(world, picker, crate, forcedRoll = null) {
     const unitType = world.sides[side].faction === 'player' ? 'cheetah' : 'tyrant';
     const alt = nearestOpen(world, Math.floor(crate.x), Math.floor(crate.y), 4) || { x: Math.floor(crate.x), y: Math.floor(crate.y) };
     const bonus = world.addUnit(side, unitType, alt.x + 0.5, alt.y + 0.5);
-    bonus.drop = 28;
-    bonus.maxDrop = 28;
+    bonus.dropPod = 26;
+    bonus.maxDropPod = 26;
     world.stats[side].built++;
-    label = `空降增援：${UNITS[unitType].name}`;
-    msg = `📦 抢获装甲空投箱：获得 1 辆${UNITS[unitType].name}增援！`;
+    label = `轨道空投：${UNITS[unitType].name}`;
+    msg = `📦 抢获装甲空投箱：轨道空投舱携 1 辆${UNITS[unitType].name}砸落战场！`;
   } else {
     for (const ally of world.entities.values()) {
       if (ally.kind !== 'unit' || ally.dead || !world.allied(ally.side, side) || !ally.weapon) continue;
@@ -289,10 +290,49 @@ export function updatePowersAndCrates(world) {
     if (e.ironCurtain > 0) e.ironCurtain--;
     if (e.overclock > 0) e.overclock--;
     if (e.drop > 0) e.drop--;
+    if (e.dropPod > 0) {
+      e.dropPod--;
+      if (e.dropPod === 0) {
+        world.fx.push({ type: 'podLand', x: e.x, y: e.y, r: 2.2, ttl: 22, max: 22 });
+        world.events.push({ type: 'podLand', x: e.x, y: e.y });
+      }
+    }
+    if (e.skillCd > 0) e.skillCd--;
+    if (e.juggernaut > 0) {
+      e.juggernaut--;
+      if (e.juggernaut % 12 === 0) {
+        let rammed = 0;
+        for (const t of [...world.entities.values()]) {
+          if (t.dead || !world.hostile(e.side, t.side)) continue;
+          if (t.kind === 'unit' && UNITS[t.type]?.fly) continue;
+          if (dist(e.x, e.y, t.x, t.y) > HERO_SKILLS.apoc.ramRadius) continue;
+          applyDamage(world, t, HERO_SKILLS.apoc.ramDmg, 'shell', e);
+          rammed++;
+        }
+        if (rammed > 0) {
+          world.fx.push({ type: 'boom', x: e.x, y: e.y, r: 1.8, ttl: 14, max: 14, shake: 0.25 });
+          world.events.push({ type: 'boom', big: true, x: e.x, y: e.y });
+        }
+      }
+    }
     if (e.maxShield > 0 && e.shield < e.maxShield && !(e.stun > 0)
       && world.tickCount - (e.lastHitTick ?? -999) >= UNIT_SKILLS.titan.regenDelay) {
       e.shield = Math.min(e.maxShield, e.shield + regenStep);
     }
+  }
+
+  // 3.5 红军战术核导弹残留辐射区（每 0.5s 对敌军造成持续辐射灼伤）
+  for (let i = (world.fallouts?.length ?? 0) - 1; i >= 0; i--) {
+    const f = world.fallouts[i];
+    if (f.ttl % 15 === 0) {
+      for (const t of [...world.entities.values()]) {
+        if (t.dead || t.kind !== 'unit' || !world.hostile(f.side, t.side)) continue;
+        if (dist(t.x, t.y, f.x, f.y) <= f.r) {
+          applyDamage(world, t, ECON.nukeFallout.dps * 0.5, 'energy', { side: f.side, dead: false, id: -1 });
+        }
+      }
+    }
+    if (--f.ttl <= 0) world.fallouts.splice(i, 1);
   }
 
   // 4. 非星核模式：对称中场战术补给箱
@@ -386,4 +426,116 @@ export function aiContestCrate(world, side, diff) {
     .sort((a, b) => dist(a.x, a.y, nearest.x, nearest.y) - dist(b.x, b.y, nearest.x, nearest.y));
   if (idle.length < 2) return;
   world.issueCommand(side, { type: 'attackmove', ids: idle.slice(0, 2).map(u => u.id), x: nearest.x, y: nearest.y });
+}
+
+// 终极英雄单位主动大招（泰坦电磁贯穿炮 / 天启聚变冲锋 / 空天航母蜂群突袭）
+export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
+  if (world.winner || !world.sides[side] || world.eliminated.has(side)) return false;
+  let castAny = false;
+  for (const id of ids) {
+    const u = world.entities.get(id);
+    if (!u || u.dead || u.side !== side || u.stun > 0) continue;
+    const spec = HERO_SKILLS[u.type];
+    if (!spec || (u.skillCd || 0) > 0) continue;
+
+    if (u.type === 'titan') {
+      let dir = u.dir;
+      if (typeof tx === 'number' && typeof ty === 'number' && Math.hypot(tx - u.x, ty - u.y) > 0.2) {
+        dir = Math.atan2(ty - u.y, tx - u.x);
+      } else {
+        const lock = u.targetId != null ? world.entities.get(u.targetId) : null;
+        if (lock && !lock.dead && world.hostile(side, lock.side)) {
+          dir = Math.atan2(lock.y - u.y, lock.x - u.x);
+        } else {
+          const near = world.opponents(side, 'unit')
+            .concat(world.opponents(side, 'building'))
+            .filter(t => dist(u.x, u.y, t.x, t.y) <= spec.range + 2)
+            .sort((a, b) => dist(u.x, u.y, a.x, a.y) - dist(u.x, u.y, b.x, b.y))[0];
+          if (near) dir = Math.atan2(near.y - u.y, near.x - u.x);
+        }
+      }
+      u.dir = dir;
+      const x2 = clamp(u.x + Math.cos(dir) * spec.range, 0.5, world.w - 0.5);
+      const y2 = clamp(u.y + Math.sin(dir) * spec.range, 0.5, world.h - 0.5);
+      const dx = x2 - u.x, dy = y2 - u.y, len2 = dx * dx + dy * dy || 1;
+      let hits = 0;
+      for (const t of [...world.entities.values()]) {
+        if (t.dead || !world.hostile(side, t.side)) continue;
+        const px = t.x - u.x, py = t.y - u.y;
+        const k = Math.max(0, Math.min(1, (px * dx + py * dy) / len2));
+        if (Math.hypot(px - k * dx, py - k * dy) > spec.width) continue;
+        if (t.kind === 'unit') t.stun = Math.max(t.stun || 0, spec.stun);
+        applyDamage(world, t, spec.dmg, 'energy', u);
+        hits++;
+      }
+      u.skillCd = spec.cooldown;
+      u.recoil = 6;
+      world.fx.push({ type: 'railbeam', side, x1: u.x, y1: u.y, x2, y2, ttl: 26, max: 26 });
+      world.events.push({ type: 'railbeam', x: u.x, y: u.y });
+      if (side === world.humanSide) {
+        world.fx.push({ type: 'text', text: hits ? `电磁贯穿 ×${hits}` : '电磁贯穿炮！', color: '#6ff6ff', x: u.x, y: u.y - 0.8, ttl: 65, max: 65 });
+      }
+      castAny = true;
+    } else if (u.type === 'apoc') {
+      u.juggernaut = spec.duration;
+      u.skillCd = spec.cooldown;
+      splashDamage(world, u.x, u.y, { dmg: 100, dtype: 'shell', splash: 2.5 }, u, side);
+      world.fx.push({ type: 'juggernautStart', side, x: u.x, y: u.y, r: 2.8, ttl: 24, max: 24 });
+      world.events.push({ type: 'juggernaut', x: u.x, y: u.y });
+      if (side === world.humanSide) {
+        world.fx.push({ type: 'text', text: '聚变冲锋！', color: '#ff7048', x: u.x, y: u.y - 0.8, ttl: 65, max: 65 });
+      }
+      castAny = true;
+    } else if (u.type === 'carrier') {
+      const foes = world.opponents(side, 'unit')
+        .concat(world.opponents(side, 'building'))
+        .filter(t => dist(u.x, u.y, t.x, t.y) <= spec.range)
+        .sort((a, b) => dist(u.x, u.y, a.x, a.y) - dist(u.x, u.y, b.x, b.y));
+      if (!foes.length) {
+        if (side === world.humanSide) {
+          world.messages.push({ side: 'player', text: '空天航母 10.5 格内无敌方目标', ttl: 70 });
+          world.events.push({ type: 'error' });
+        }
+        continue;
+      }
+      for (let i = 0; i < spec.strikes; i++) {
+        const t = foes[i % foes.length];
+        if (!t || t.dead) continue;
+        applyDamage(world, t, spec.dmg, 'energy', u);
+        world.fx.push({
+          type: 'swarmBeam', side,
+          x1: u.x + Math.cos(i * 1.05) * 1.4, y1: u.y + Math.sin(i * 1.05) * 1.4,
+          x2: t.x, y2: t.y, alt1: 2.6, alt2: t.kind === 'building' ? 0.8 : 0.45,
+          ttl: 18, max: 18,
+        });
+      }
+      u.skillCd = spec.cooldown;
+      world.events.push({ type: 'swarm', x: u.x, y: u.y });
+      if (side === world.humanSide) {
+        world.fx.push({ type: 'text', text: '蜂群突袭 ×6！', color: '#ffaa54', x: u.x, y: u.y - 0.9, ttl: 65, max: 65 });
+      }
+      castAny = true;
+    }
+  }
+  return castAny;
+}
+
+// AI 智能释放终极单位主动大招（普通/困难）
+export function aiUseHeroSkills(world, side, diff) {
+  if ((diff.incomeMul ?? 1) < 1) return;
+  if (world.tickCount % 45 !== ((world.sides[side]?.slot ?? 1) * 9) % 45) return;
+  for (const u of world.unitsOf(side)) {
+    if (!HERO_SKILLS[u.type] || (u.skillCd || 0) > 0 || u.stun > 0) continue;
+    const foes = world.opponents(side, 'unit').concat(world.opponents(side, 'building'));
+    if (u.type === 'titan') {
+      const target = foes.find(f => dist(u.x, u.y, f.x, f.y) <= HERO_SKILLS.titan.range - 1);
+      if (target) castHeroSkill(world, side, [u.id], target.x, target.y);
+    } else if (u.type === 'apoc') {
+      if (foes.some(f => dist(u.x, u.y, f.x, f.y) <= 5.5)) castHeroSkill(world, side, [u.id]);
+    } else if (u.type === 'carrier') {
+      if (foes.filter(f => dist(u.x, u.y, f.x, f.y) <= HERO_SKILLS.carrier.range).length >= 2) {
+        castHeroSkill(world, side, [u.id]);
+      }
+    }
+  }
 }

@@ -1,5 +1,6 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { falcon, animateFalcon } from './falcon.js';
+import { buildHeroTitan, buildHeroApoc, buildHeroKirov, buildHeroCarrier, isHeroSharedTexture } from './heroModels.js';
 
 // 山脊和建筑用固定种子，切换尺寸不会改变天际线的轮廓。
 function landscape(canvas, map) {
@@ -147,7 +148,7 @@ function disposeHangarModel(group) {
     if (!m.isMesh) return;
     if (m.geometry) geos.add(m.geometry);
     if (m.material) {
-      if (m.material.map) maps.add(m.material.map);
+      if (m.material.map && !isHeroSharedTexture(m.material.map)) maps.add(m.material.map);
       mats.add(m.material);
     }
   });
@@ -167,23 +168,45 @@ export function showDeployment() {
   scene.add(new THREE.HemisphereLight(0xe2f6ff, 0x486dab, 1.67));
   const key = new THREE.DirectionalLight(0xfff0d7, 3.75), rim = new THREE.DirectionalLight(0x5fcfff, 5.8);
   key.position.set(1, 4, -1); rim.position.set(-1, 1, 3); scene.add(key, rim);
-  let model = null, currentFaction = null;
-  const buildCraft = faction => {
-    if (currentFaction === faction && model) return;
+  let model = null, currentKey = null;
+  const buildShowcase = (kind = 'falcon', faction = 'player') => {
+    const keyId = `${kind}:${faction}`;
+    if (currentKey === keyId && model) return;
     const prevRotY = model?.rotation.y ?? 0;
     if (model) { scene.remove(model); disposeHangarModel(model); }
-    currentFaction = faction;
-    model = falcon(faction === 'enemy' ? 'enemy' : 'player');
-    model.rotation.y = prevRotY;
-    const plume = enginePlume(faction);
-    for (const s of [-1, 1]) {
-      const stream = plume.clone(); stream.position.set(-2.3, .15, s * .47);
-      model.userData.airframe.body.add(stream);
+    currentKey = keyId;
+    const paint = faction === 'enemy' ? 'enemy' : 'player';
+    if (kind === 'titan') {
+      model = buildHeroTitan(paint);
+      model.scale.setScalar(1.06);
+      model.position.set(0.05, -0.18, 0.12);
+    } else if (kind === 'apoc') {
+      model = buildHeroApoc(paint);
+      model.scale.setScalar(1.36);
+      model.position.set(0.05, 0.08, 0.08);
+    } else if (kind === 'kirov') {
+      model = buildHeroKirov(paint);
+      model.scale.setScalar(0.92);
+      model.position.set(0, 0.55, 0);
+    } else if (kind === 'carrier') {
+      model = buildHeroCarrier(paint);
+      model.scale.setScalar(0.84);
+      model.position.set(0, 0.52, 0);
+    } else {
+      model = falcon(paint);
+      const plume = enginePlume(paint);
+      for (const s of [-1, 1]) {
+        const stream = plume.clone(); stream.position.set(-2.3, .15, s * .47);
+        model.userData.airframe.body.add(stream);
+      }
     }
-    rim.color.setHex(faction === 'enemy' ? 0xff7048 : 0x5fcfff);
+    model.userData.showcaseKind = kind;
+    model.rotation.y = prevRotY;
+    rim.color.setHex(paint === 'enemy' ? 0xff7048 : 0x5fcfff);
     scene.add(model);
   };
-  buildCraft('player');
+  let activeKind = 'falcon', activeFaction = 'player';
+  buildShowcase(activeKind, activeFaction);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let frame, cursor = 0, last = 0;
   const draw = now => {
@@ -191,10 +214,32 @@ export function showDeployment() {
     if (now - last < 32 && now) return;
     last = now;
     const t = now / 1000;
-    animateFalcon(model, t, false, false);
-    model.rotation.x = -.17 + Math.cos(t * .51) * .055;
-    model.rotation.z = -.15 + Math.sin(t * .71) * .025;
-    model.rotation.y += ((cursor * .23 + Math.sin(t * .36) * .085) - model.rotation.y) * .06;
+    const ud = model.userData;
+    if (ud.airframe) {
+      animateFalcon(model, t, false, false);
+      model.rotation.x = -.17 + Math.cos(t * .51) * .055;
+      model.rotation.z = -.15 + Math.sin(t * .71) * .025;
+      model.rotation.y += ((cursor * .23 + Math.sin(t * .36) * .085) - model.rotation.y) * .06;
+    } else {
+      model.rotation.x = 0.05;
+      model.rotation.z = 0;
+      model.rotation.y = (ud.showcaseKind === 'titan' ? 1.05 : ud.showcaseKind === 'apoc' ? 0.85 : 0.35) + t * 0.35 + cursor * 0.9;
+      if (ud.prism) ud.prism.rotation.y = t * 2.2;
+      if (ud.shieldDome) ud.shieldDome.rotation.y = t * 0.65;
+      if (ud.rotors) for (const r of ud.rotors) {
+        const axis = r.userData?.spinAxis || 'y';
+        r.rotation[axis] += axis === 'z' ? 0.12 : 0.34;
+      }
+      if (ud.orbitDrones) {
+        for (const d of ud.orbitDrones) {
+          const a = t * 1.9 + d.userData.phase;
+          const r = d.userData.radius;
+          d.position.set(Math.cos(a) * r, d.userData.alt + Math.sin(a * 2) * 0.16, Math.sin(a) * r);
+          d.rotation.y = -a + Math.PI / 2;
+        }
+      }
+      if (ud.overdriveFx) ud.overdriveFx.visible = true;
+    }
     renderer.render(scene, camera);
   };
   const aim = e => { cursor = e.clientX / innerWidth - .5; };
@@ -219,7 +264,14 @@ export function showDeployment() {
     renderer.dispose();
   };
   close.setFaction = faction => {
-    buildCraft(faction);
+    activeFaction = faction;
+    buildShowcase(activeKind, activeFaction);
+    draw(0);
+  };
+  close.setShowcase = (kind, faction = activeFaction) => {
+    activeKind = kind || 'falcon';
+    activeFaction = faction;
+    buildShowcase(activeKind, activeFaction);
     draw(0);
   };
   return close;

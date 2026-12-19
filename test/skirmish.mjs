@@ -122,7 +122,8 @@ test('所有地图和模式均支持八席，出生区互不覆盖，地面单�
     }
     for (const { side, faction } of world.seats) {
       const units = world.unitsOf(side);
-      assert.equal(world.buildingsOf(side).length, 3);
+      if (mode.apex) assert.ok(world.buildingsOf(side).length >= 5);
+      else assert.equal(world.buildingsOf(side).length, 3);
       assert.equal(units.filter(unit => unit.type === 'harvester').length, 1);
       if (mode.eliteStart) assert.ok(units.some(unit => unit.type === (faction === 'player' ? 'titan' : 'apoc')));
       if (mode.rift) assert.ok(units.includes(world.rift.pilots[side].unit));

@@ -151,6 +151,20 @@ export class Minimap {
       ctx.restore();
     }
 
+    // 红军战术核爆辐射沾染区（绿色放射性预警圈）
+    for (const fl of w.fallouts ?? []) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(fl.x * s, fl.y * s, fl.r * s, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(88, 255, 106, 0.18)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(96, 255, 118, 0.88)';
+      ctx.setLineDash([3, 2]);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // M5 中场空投战术补给箱（金钻菱形标识，穿透迷雾全图可见）
     for (const c of w.crates ?? []) {
       const cx = c.x * s, cy = c.y * s;

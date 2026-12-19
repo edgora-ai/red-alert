@@ -116,7 +116,8 @@ export const ECON = {
   loadAmount: 700,      // 每车矿入账
   harvestTicks: 90,     // 装满一车所需 tick
   placeMargin: 2,       // 建筑须邻近己方建筑的格距
-  super: { dmg: 950, radius: 3.4, delay: 50, cooldown: 5400 }, // 轨道炮：预警 1.7s，冷却 180s
+  super: { dmg: 950, radius: 3.4, delay: 50, cooldown: 5400 }, // 超武：蓝军天基离子炮 / 红军战术核导弹
+  nukeFallout: { duration: 12 * TICK_RATE, radius: 4.4, dps: 32 }, // 红军核弹残留辐射区
   repair: { radius: 3.2, rate: 10, costPerHp: 0.5 },           // 修理厂：10 HP/s，$0.5/HP
   neutral: { period: 150, income: 100 },                       // 中立补给站：每 5s +$100
   cloak: { reveal: 90, near: 2.6 },                            // 狙击手迷彩：开火后现形 3s，近身 2.6 格内现形
@@ -194,7 +195,26 @@ export const UNIT_SKILLS = {
   siege: { units: ['mlrs', 'longsword'], rangeBonus: 2.5, cdMul: 0.8 },
   mirage: { ambushMul: 1.5 },
   titan: { maxShield: 250, regenDelay: 5 * TICK_RATE, regenRate: 25 },
-  kirov: { buildingMul: 1.35 },
+  kirov: { buildingMul: 1.35, crashDmg: 360, crashRadius: 3.5 },
+};
+
+// 终极英雄单位主动大招（非星核模式按 W 或底部指挥坞大招键施放）
+export const HERO_SKILLS = {
+  titan: {
+    id: 'railbeam', name: '电磁贯穿炮', hotkey: 'W',
+    cooldown: 28 * TICK_RATE, range: 11.5, width: 1.8, dmg: 320, stun: 45,
+    desc: '蓄能发射横贯 11.5 格的巨型青色电磁光柱，穿透沿途全部敌军并附加 1.5s 瘫痪',
+  },
+  apoc: {
+    id: 'juggernaut', name: '聚变冲锋', hotkey: 'W',
+    cooldown: 25 * TICK_RATE, duration: 5 * TICK_RATE, speedMul: 1.75, dmgMul: 0.45, ramRadius: 2.2, ramDmg: 140,
+    desc: '5s 内引燃核融推进器：移速 +75%、减伤 55%，并对周边敌军持续引爆烈焰冲撞',
+  },
+  carrier: {
+    id: 'swarm', name: '蜂群突袭', hotkey: 'W',
+    cooldown: 26 * TICK_RATE, range: 10.5, strikes: 6, dmg: 95,
+    desc: '释放 6 架舰载拦截机齐射俯冲，对 10.5 格内敌军发动高能激光风暴',
+  },
 };
 
 // M5 指挥官支援技能（蓝军：卫星扫描/电磁脉冲；红军：前沿空降/战术铁幕）
@@ -242,6 +262,7 @@ export const RIFT_MODULES = {
 // 初始资金由「初始资源」选单统一控制）
 export const GAME_MODES = {
   rift:    { name: '星核争夺', desc: '同队地面作战单位独占光圈得分，先到 75 分获胜。多队同在圈内时停止计分。', rift: true },
+  apex:    { name: '机甲决战', desc: '开局轨道空投旗舰机甲编队并解锁阵营超武（蓝军离子炮 / 红军核弹），10 秒开启终极决战！', apex: true, aiWaveMul: 0.65, trickleMul: 1.8, neutralMul: 2 },
   classic: { name: '经典歼灭', desc: '标准节奏', aiWaveMul: 1, trickleMul: 1, neutralMul: 1 },
   blitz:   { name: '闪电战', desc: '双倍节奏 · 快攻快守', aiWaveMul: 0.5, trickleMul: 2, neutralMul: 1 },
   standoff:{ name: '重装对决', desc: '开局泰坦 vs 天启', aiWaveMul: 1.2, trickleMul: 1, neutralMul: 1, eliteStart: true },

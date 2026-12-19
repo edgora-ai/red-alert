@@ -518,6 +518,66 @@
 }
 .dock-cmds button:disabled { opacity: 0.42; cursor: default; filter: saturate(0.4); }
 
+/* 终极英雄单位主动大招按钮（泰坦电磁贯穿炮 / 天启聚变冲锋 / 空天航母蜂群突袭） */
+#unitSkillBtn[hidden] { display: none; }
+.dock-hero-skill {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 110px;
+  height: 48px;
+  padding: 4px 26px 4px 10px;
+  border: 1px solid #59e9ff;
+  clip-path: var(--chamfer-sm);
+  background: linear-gradient(0deg, rgba(46, 178, 214, 0.52) 0 var(--cd, 100%), rgba(10, 24, 38, 0.96) var(--cd, 100%) 100%);
+  color: #f4fbff;
+  cursor: pointer;
+  text-align: left;
+  box-shadow: 0 0 14px rgba(89, 233, 255, 0.34), inset 0 1px 0 rgba(200, 244, 255, 0.25);
+  transition: transform .08s, box-shadow .14s, filter .14s;
+}
+.dock-hero-skill b { font-size: 12px; font-weight: 800; line-height: 1.2; letter-spacing: 0.5px; }
+.dock-hero-skill small { font-family: var(--font-display); font-size: 10px; color: #9cf5ff; margin-top: 2px; font-weight: 700; }
+.dock-hero-skill kbd {
+  position: absolute; top: 5px; right: 6px;
+  font: 700 9.5px/1.2 var(--font-display);
+  padding: 1px 4px;
+  color: #ffffff;
+  border: 1px solid rgba(160, 232, 255, 0.55);
+  background: rgba(6, 18, 30, 0.78);
+}
+.dock-hero-skill.ready {
+  animation: hero-pulse 1.5s ease-in-out infinite;
+}
+.dock-hero-skill.is-red {
+  border-color: #ff6248;
+  background: linear-gradient(0deg, rgba(212, 62, 38, 0.58) 0 var(--cd, 100%), rgba(32, 12, 14, 0.96) var(--cd, 100%) 100%);
+  box-shadow: 0 0 16px rgba(255, 86, 52, 0.42), inset 0 1px 0 rgba(255, 200, 170, 0.24);
+}
+.dock-hero-skill.is-red small { color: #ffca8a; }
+.dock-hero-skill.is-amber {
+  border-color: #ffbe4d;
+  background: linear-gradient(0deg, rgba(214, 142, 38, 0.55) 0 var(--cd, 100%), rgba(28, 20, 10, 0.96) var(--cd, 100%) 100%);
+  box-shadow: 0 0 16px rgba(255, 186, 66, 0.4), inset 0 1px 0 rgba(255, 238, 180, 0.24);
+}
+.dock-hero-skill.is-amber small { color: #ffe699; }
+.dock-hero-skill:hover:enabled { transform: translateY(-1px); filter: brightness(1.15); }
+.dock-hero-skill:disabled { opacity: 0.55; cursor: default; animation: none; }
+@keyframes hero-pulse {
+  0%, 100% { box-shadow: 0 0 12px rgba(89, 233, 255, 0.34); }
+  50% { box-shadow: 0 0 22px rgba(120, 245, 255, 0.68); }
+}
+#superBtn.is-nuke {
+  border-color: #ff5a42;
+  background: linear-gradient(120deg, #5c1a16, #2b1012);
+  color: #ffd8cc;
+}
+#superBtn.is-nuke.ready {
+  box-shadow: 0 0 18px rgba(255, 76, 48, 0.52), inset 0 0 10px rgba(255, 160, 66, 0.28);
+}
+
 /* M5 指挥官支援技能槽（嵌于底部指挥坞右侧） */
 .dock-powers {
   display: flex;

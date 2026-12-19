@@ -1,6 +1,6 @@
 // 输入：框选、命令下发、相机控制（平移/旋转/缩放）、快捷键、编队
 
-import { T, BUILDINGS, RIFT, POWERS, TICK_RATE } from '../config.js';
+import { T, BUILDINGS, RIFT, POWERS, HERO_SKILLS, TICK_RATE } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
 
@@ -118,7 +118,8 @@ export class Input {
     for (const u of w.entities.values()) {
       if (u.kind !== 'unit' || !visibleToPlayer(w, u)) continue;
       const d = Math.hypot(u.x - wx, u.y - wy);
-      if (d < bestD && d < (u.type === 'falcon' ? 1.1 : .65)) { bestD = d; unit = u; }
+      const pickR = ['falcon', 'titan', 'apoc', 'kirov', 'carrier'].includes(u.type) ? 1.15 : .65;
+      if (d < bestD && d < pickR) { bestD = d; unit = u; }
     }
     if (unit) return unit;
     const building = w.buildingAt(Math.floor(wx), Math.floor(wy));
@@ -331,8 +332,10 @@ export class Input {
     const w = this.world;
     if (w.observing) return;
     if (!w.upgrades.player.owned.has('super')) return;
+    const isNuke = w.sides.player.faction === 'enemy';
+    const label = isNuke ? '战术核导弹' : '天基离子炮';
     if ((w.superCd.player ?? 0) > 0) {
-      w.messages.push({ side: 'player', text: `轨道炮充能中（${Math.ceil(w.superCd.player / 30)}s）`, ttl: 70 });
+      w.messages.push({ side: 'player', text: `${label}充能中（${Math.ceil(w.superCd.player / 30)}s）`, ttl: 70 });
       this.sound.play({ type: 'error' });
       return;
     }
@@ -342,8 +345,33 @@ export class Input {
     this.superTarget = true;
     this.game.superTargeting = true; // 渲染层画落点预览圈
     this.attackMove = false;
-    w.messages.push({ side: 'player', text: '选择轨道打击落点（右键取消）', ttl: 110 });
+    w.messages.push({ side: 'player', text: `选择${label}落点（右键取消）`, ttl: 110 });
     this.updateCursorState();
+  }
+
+  // 终极英雄单位主动大招（W 键 / 指挥坞按钮）：泰坦朝光标或锁定目标发射电磁贯穿炮，天启冲锋，航母蜂群齐射
+  castSelectedHeroSkill() {
+    const w = this.world;
+    if (w.observing || w.winner || this.game.paused) return false;
+    this.sound.unlock();
+    const heroUnits = this.selectedUnits().filter(u => HERO_SKILLS[u.type]);
+    if (!heroUnits.length) return false;
+    let tx = null, ty = null;
+    if (this.mouse.inside && this.renderer) {
+      const p = this.s2t(this.mouse.x, this.mouse.y);
+      tx = p.x; ty = p.y;
+    }
+    this.game.userPlay = true;
+    const ok = w.issueCommand('player', { type: 'unitSkill', ids: heroUnits.map(u => u.id), x: tx, y: ty });
+    if (!ok) {
+      const minCd = Math.min(...heroUnits.map(u => u.skillCd || 0));
+      if (minCd > 0) {
+        const spec = HERO_SKILLS[heroUnits[0].type];
+        w.messages.push({ side: 'player', text: `${spec.name}冷却中（${Math.ceil(minCd / TICK_RATE)}s）`, ttl: 70 });
+      }
+      this.sound.play({ type: 'error' });
+    }
+    return ok;
   }
 
   _clearSuperTarget() {
@@ -652,7 +680,10 @@ export class Input {
       switch (k) {
         case 'tab': if (w.rift) { e.preventDefault?.(); this.riftAction('nova'); } break;
         case 'z': this.riftAction('blink'); break;
-        case 'w': this.riftAction('field'); break;
+        case 'w':
+          if (w.rift) this.riftAction('field');
+          else this.castSelectedHeroSkill();
+          break;
         case 'u': this.riftAction('rally'); break;
         case 'j': this.riftAction('pilot'); break;
         case 'l': this.riftAction('placeNearBase'); break;
@@ -799,7 +830,7 @@ export class Input {
       }
       this.updateCursorState();
       // 命令类按键 = 玩家接管（演示模式停止自动化）
-      if (['a', 'r', 'g', 'f', 'i', 's', 'd', 'x', 't', 'y', 'v'].includes(k) || /^[1-9]$/.test(k)) this.game.userPlay = true;
+      if (['a', 'r', 'g', 'f', 'i', 's', 'd', 'x', 't', 'y', 'v', 'w'].includes(k) || /^[1-9]$/.test(k)) this.game.userPlay = true;
     } else {
       this.keys.delete(k);
     }

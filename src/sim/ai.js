@@ -2,7 +2,7 @@
 
 import { BUILDINGS, UNITS, UPGRADES, DIFFS, ECON, firstWaveTicks } from '../config.js';
 import { contestRift } from './rift.js';
-import { aiUsePowers, aiContestCrate } from './powers.js';
+import { aiUsePowers, aiContestCrate, aiUseHeroSkills } from './powers.js';
 
 const BUILD_ORDER = [
   'power', 'refinery', 'barracks', 'factory', 'repair', 'power',
@@ -56,6 +56,7 @@ export class Commander {
     this.research();
     this.fireSuper();
     aiUsePowers(w, this.side, this.diff, this.waveNo);
+    aiUseHeroSkills(w, this.side, this.diff);
   }
 
   // 远程梯队保持：火箭炮/导弹车 A 过去会冲到敌人脸上拉锯——

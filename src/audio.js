@@ -133,9 +133,10 @@ export class Sound {
       if (e.type === 'boom') this.eventHeat = Math.min(1.2, this.eventHeat + (e.big ? 0.16 : 0.08));
       if (e.type === 'underAttack') this.eventHeat = Math.min(1.2, this.eventHeat + 0.2);
       if (e.type === 'superHit') this.eventHeat = Math.min(1.2, this.eventHeat + 0.5); // 超武落点直接拉满段位
+      if (e.type === 'railbeam' || e.type === 'juggernaut' || e.type === 'swarm') this.eventHeat = Math.min(1.2, this.eventHeat + 0.25);
       if (e.type === 'siren') this.eventHeat = Math.min(1.2, this.eventHeat + 0.15);
       // 开火限频按武器分级：重炮/导弹齐射要听清每一响（45ms），步枪/机炮扫射合并（70ms）
-      const gapTable = { shot: null, boom: 80, deposit: 350, move: 140, select: 90, ready: 400, error: 250, underAttack: 1500, promote: 300, superLaunch: 1200, superHit: 900, siren: 550, killConfirm: 1200, lowPower: 2500 };
+      const gapTable = { shot: null, boom: 80, deposit: 350, move: 140, select: 90, ready: 400, error: 250, underAttack: 1500, promote: 300, superLaunch: 1200, superHit: 900, siren: 550, killConfirm: 1200, lowPower: 2500, railbeam: 220, juggernaut: 260, swarm: 220, podLand: 140 };
       let gap = gapTable[e.type] ?? 60;
       if (e.type === 'shot') {
         gap = ['cannon', 'hcannon', 'railW', 'titanW', 'kirovW', 'cruise', 'mlrsW', 'apocW'].includes(e.w) ? 45 : 70;
@@ -242,8 +243,38 @@ export class Sound {
       case 'capture': this.fanfare([523, 659, 784, 1046], 0.12, 'sine'); break;
       case 'promote': this.promote(); break;
       case 'underAttack': this.klaxon(S(e.x, e.y)); break; // 受击警报空间化：听得出威胁方向
-      case 'superLaunch': this.superCharge(S(e.x, e.y)); break;
-      case 'superHit': this.superBoom(S(e.x, e.y)); break;
+      case 'superLaunch': this.superCharge(S(e.x, e.y), e.kind); break;
+      case 'superHit': this.superBoom(S(e.x, e.y), e.kind); break;
+      case 'railbeam': {
+        const out = S(e.x, e.y);
+        this.tone({ freq: 210, slideTo: 2300, dur: 0.22, type: 'sawtooth', gain: 0.24, out, lp: 4200 });
+        this.noise({ dur: 0.14, type: 'highpass', freq: 2600, gain: 0.8, out, delay: 0.14 });
+        this.thump(72, 0.65, 1.0, out, 0.14);
+        this.tone({ freq: 1180, slideTo: 140, dur: 0.45, type: 'triangle', gain: 0.22, delay: 0.16, out });
+        break;
+      }
+      case 'juggernaut': {
+        const out = S(e.x, e.y);
+        this.tone({ freq: 62, slideTo: 165, dur: 0.68, type: 'sawtooth', gain: 0.34, out, lp: 960 });
+        this.thump(76, 0.55, 0.95, out, 0);
+        this.whoosh(0.5, 300, 1800, 0.48, out, 0.05);
+        break;
+      }
+      case 'swarm': {
+        const out = S(e.x, e.y);
+        for (let i = 0; i < 6; i++) {
+          this.tone({ freq: 1480 - i * 80, slideTo: 360, dur: 0.14, type: 'triangle', gain: 0.18, delay: i * 0.045, out });
+        }
+        this.whoosh(0.35, 900, 3200, 0.36, out, 0.02);
+        break;
+      }
+      case 'podLand': {
+        const out = S(e.x, e.y);
+        this.whoosh(0.24, 2800, 220, 0.55, out);
+        this.thump(68, 0.45, 0.95, out, 0.04);
+        this.noise({ dur: 0.22, type: 'lowpass', freq: 520, freqEnd: 120, gain: 0.72, out, delay: 0.04 });
+        break;
+      }
       case 'siren': this.strikeSiren(S(e.x, e.y)); break; // 敌方超武充能循环警报
       case 'killConfirm': this.killConfirm(); break;      // 击杀确认
       case 'lowPower': this.lowPowerAlarm(); break;       // 低电力闷警报
@@ -477,22 +508,37 @@ export class Sound {
       this.tone({ freq: i % 2 ? 466 : 622, dur: 0.16, type: 'square', gain: 0.13, delay: i * 0.17, vary: false, lp: 2200, out });
     }
   }
-  // 超级武器：天顶充能爬升（预警期）
-  superCharge(out) {
-    this.tone({ freq: 80, dur: 1.6, type: 'sawtooth', gain: 0.13, slideTo: 920, out, lp: 2400 });
-    this.tone({ freq: 130, dur: 1.6, type: 'sine', gain: 0.09, slideTo: 1350, out });
+  // 超级武器：天顶充能爬升（蓝军离子炮高频谐振 / 红军核导弹推进轰鸣）
+  superCharge(out, kind = 'ion') {
+    if (kind === 'nuke') {
+      this.tone({ freq: 72, dur: 1.5, type: 'sawtooth', gain: 0.22, slideTo: 42, out, lp: 720 });
+      this.whoosh(1.5, 220, 1900, 0.48, out);
+      this.tone({ freq: 520, dur: 0.25, type: 'square', gain: 0.11, slideTo: 380, out, lp: 1800 });
+      this.tone({ freq: 520, dur: 0.25, type: 'square', gain: 0.11, slideTo: 380, delay: 0.35, out, lp: 1800 });
+      return;
+    }
+    this.tone({ freq: 80, dur: 1.6, type: 'sawtooth', gain: 0.14, slideTo: 980, out, lp: 2600 });
+    this.tone({ freq: 130, dur: 1.6, type: 'sine', gain: 0.11, slideTo: 1480, out });
     this.noise({ dur: 1.7, type: 'bandpass', freq: 3200, gain: 0.09, out });
   }
   // 超级武器落点：史诗级分层爆响 + 更长闪避
-  superBoom(out) {
+  superBoom(out, kind = 'ion') {
     const t = this.ctx.currentTime;
     this.musicBus.gain.cancelScheduledValues(t);
-    this.musicBus.gain.setTargetAtTime(this.musicBase * 0.28, t, 0.02);
-    this.musicBus.gain.setTargetAtTime(this.musicBase, t + 1.0, 0.9);
-    this.noise({ dur: 0.06, type: 'highpass', freq: 2200, gain: 0.8, out });
-    this.noise({ dur: 0.95, type: 'lowpass', freq: 700, freqEnd: 110, gain: 1.1, out });
-    this.tone({ freq: 46, dur: 1.5, type: 'sine', gain: 1.05, slideTo: 18, out });
-    this.noise({ dur: 2.6, type: 'lowpass', freq: 140, gain: 0.4, out, delay: 0.18 });
+    this.musicBus.gain.setTargetAtTime(this.musicBase * 0.26, t, 0.02);
+    this.musicBus.gain.setTargetAtTime(this.musicBase, t + 1.15, 0.9);
+    if (kind === 'nuke') {
+      this.noise({ dur: 0.08, type: 'highpass', freq: 1800, gain: 0.9, out });
+      this.noise({ dur: 1.35, type: 'lowpass', freq: 520, freqEnd: 90, gain: 1.2, out });
+      this.tone({ freq: 38, dur: 2.1, type: 'sine', gain: 1.15, slideTo: 14, out });
+      this.noise({ dur: 3.1, type: 'lowpass', freq: 120, gain: 0.48, out, delay: 0.22 });
+      return;
+    }
+    this.noise({ dur: 0.06, type: 'highpass', freq: 2600, gain: 0.85, out });
+    this.tone({ freq: 1850, dur: 0.45, type: 'sawtooth', gain: 0.25, slideTo: 160, out, lp: 3800 });
+    this.noise({ dur: 0.95, type: 'lowpass', freq: 720, freqEnd: 120, gain: 1.1, out });
+    this.tone({ freq: 48, dur: 1.5, type: 'sine', gain: 1.05, slideTo: 18, out });
+    this.noise({ dur: 2.4, type: 'lowpass', freq: 150, gain: 0.38, out, delay: 0.18 });
     for (let i = 0; i < 5; i++) {
       this.noise({ dur: 0.05 + Math.random() * 0.06, type: 'bandpass', freq: 700 + Math.random() * 1600, gain: 0.24, out, delay: 0.2 + Math.random() * 0.7 });
     }

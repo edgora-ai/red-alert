@@ -1,7 +1,7 @@
 // 世界：地图、实体、tick 主逻辑（移动/生产/建造/采集/战斗/迷雾/胜负）
 
 import {
-  T, PASSABLE, MAP_W, MAP_H, UNITS, BUILDINGS, UPGRADES, WEAPONS, ECON, VET, buildTicks, TICK_RATE, RIFT, GAME_MODES, CRATES, UNIT_SKILLS,
+  T, PASSABLE, MAP_W, MAP_H, UNITS, BUILDINGS, UPGRADES, WEAPONS, ECON, VET, buildTicks, TICK_RATE, RIFT, GAME_MODES, CRATES, UNIT_SKILLS, HERO_SKILLS,
 } from '../config.js';
 import { mulberry32, dist, clamp } from './util.js';
 import { findPath, nearestOpen } from './pathfind.js';
@@ -10,7 +10,7 @@ import { updateVisibility } from './visibility.js';
 import { resolveSeats, SPAWNS } from './roster.js';
 import { canTargetLayer, effectiveRange, updateCombat, updateProjectiles, splashDamage } from './combat.js';
 import { initRift, updateRift, castRiftSkill, rallyRift, onRiftKill, pickRiftModule } from './rift.js';
-import { initPowers, castPower, updatePowersAndCrates } from './powers.js';
+import { initPowers, castPower, castHeroSkill, updatePowersAndCrates } from './powers.js';
 
 export class World {
   constructor(seed = 12345, seats) {
@@ -47,7 +47,8 @@ export class World {
     this.winner = null;
     this.rng = mulberry32(seed);
     this.superCd = this.perSide(() => 0);
-    this.strikes = [];                      // 进行中的轨道打击 {x, y, t}
+    this.strikes = [];                      // 进行中的超武打击 {x, y, t, side, kind}
+    this.fallouts = [];                     // 红军战术核弹残留辐射区
     initPowers(this);
   }
 
@@ -222,12 +223,15 @@ export class World {
     const r = e.kind === 'building' ? Math.max(e.w, e.h) * (isNuke ? 1.5 : 0.8) : fly ? 1.1 : 0.6;
     this.fx.push({ type: 'boom', x: e.x, y: e.y, r, ttl: 16, max: 16, alt: fly ? (e.alt ?? 2.2) : 0, nuke: isNuke, shake: isNuke ? 1.2 : undefined });
     this.events.push({ type: 'boom', big: e.kind === 'building' || fly, x: e.x, y: e.y });
-    // 地面载具留下燃烧残骸；空中单位（基洛夫）坠落爆燃（渲染层消费 alt）
+    // 地面载具留下燃烧残骸 + 炮塔殉爆飞天演出；基洛夫坠毁引发二次巨爆
     if (e.kind === 'unit' && !fly && !UNITS[e.type]?.inf) {
-      this.fx.push({
-        type: 'wreck', x: e.x, y: e.y, ttl: 600, max: 600,
-        heavy: e.type === 'cheetah' || e.type === 'tyrant' || e.type === 'titan',
-      });
+      const heavy = ['cheetah', 'tyrant', 'titan', 'apoc', 'prism', 'aurora', 'mlrs', 'longsword'].includes(e.type);
+      this.fx.push({ type: 'wreck', x: e.x, y: e.y, ttl: 600, max: 600, heavy });
+      if (heavy) this.fx.push({ type: 'turretPop', x: e.x, y: e.y, side: e.side, ttl: 52, max: 52 });
+    }
+    if (e.type === 'kirov') {
+      this.fx.push({ type: 'kirovCrash', x: e.x, y: e.y, r: UNIT_SKILLS.kirov.crashRadius, ttl: 34, max: 34 });
+      splashDamage(this, e.x, e.y, { dmg: UNIT_SKILLS.kirov.crashDmg, dtype: 'shell', splash: UNIT_SKILLS.kirov.crashRadius }, { side: e.side, dead: false, id: -1 }, e.side);
     }
     // 战报与经验
     if (e.kind === 'unit') this.stats[e.side].lost++;
@@ -273,6 +277,7 @@ export class World {
       case 'repairBuilding': return this.cmdRepairBuilding(side, cmd.id);
       case 'superstrike': return this.cmdSuper(side, cmd.x, cmd.y);
       case 'power': return castPower(this, side, cmd.power, cmd.x, cmd.y);
+      case 'unitSkill': return castHeroSkill(this, side, cmd.ids, cmd.x, cmd.y);
       case 'contest': return rallyRift(this, side);
       case 'pickModule': return pickRiftModule(this, side, cmd.id);
       case 'blink': case 'field': case 'nova': return castRiftSkill(this, side, cmd);
@@ -699,24 +704,27 @@ export class World {
     return true;
   }
 
-  // 超级武器「轨道动能炮」：研发授权后可全图打击，预警后落地毁灭伤害
+  // 超级武器双阵营分化：蓝军「天基离子炮」（螺旋汇聚光柱+EMP瘫痪） / 红军「战术核导弹」（3D蘑菇云+12s辐射区）
   cmdSuper(side, x, y) {
     if (!this.upgrades[side]?.owned.has('super')) return false;
+    const isNuke = this.sides[side]?.faction === 'enemy';
+    const label = isNuke ? '战术核导弹' : '天基离子炮';
     if ((this.superCd[side] ?? 0) > 0) {
-      if (side === this.humanSide) { this.messages.push({ side, text: '轨道炮充能中', ttl: 60 }); this.events.push({ type: 'error' }); }
+      if (side === this.humanSide) { this.messages.push({ side, text: `${label}充能中`, ttl: 60 }); this.events.push({ type: 'error' }); }
       return false;
     }
     x = clamp(x, 1, this.w - 1); y = clamp(y, 1, this.h - 1);
+    const kind = isNuke ? 'nuke' : 'ion';
     this.superCd[side] = ECON.super.cooldown;
     if (this.stats[side]) this.stats[side].superFired++; // 超武发射次数战报
-    this.fx.push({ type: 'superAim', x, y, ttl: ECON.super.delay * 2, max: ECON.super.delay * 2, side });
-    this.strikes.push({ x, y, t: ECON.super.delay, side });
-    this.events.push({ type: 'superLaunch', x, y });
-    if (side === this.humanSide) this.messages.push({ side, text: '轨道动能炮已锁定目标', ttl: 90 });
+    this.fx.push({ type: isNuke ? 'nukeAim' : 'ionAim', x, y, ttl: ECON.super.delay, max: ECON.super.delay, side });
+    this.strikes.push({ x, y, t: ECON.super.delay, max: ECON.super.delay, side, kind });
+    this.events.push({ type: 'superLaunch', kind, x, y });
+    if (side === this.humanSide) this.messages.push({ side, text: `${label}已锁定目标！`, ttl: 100 });
     else if (!this.observing && this.hostile('player', side)) {
-      this.messages.push({ side: 'player', text: '⚠ 侦测到敌方轨道打击充能！立即疏散部队！', ttl: 150 });
+      this.messages.push({ side: 'player', text: `⚠ 侦测到敌方${label}发射！立即疏散部队！`, ttl: 150 });
       this.events.push({ type: 'underAttack', x, y });
-      this.strikeAlarm = { x, y, ttl: ECON.super.delay };
+      this.strikeAlarm = { x, y, ttl: ECON.super.delay, kind };
     }
     return true;
   }
@@ -724,14 +732,22 @@ export class World {
   updateStrikes() {
     for (let i = this.strikes.length - 1; i >= 0; i--) {
       const s = this.strikes[i];
-      // 敌方打击预警期：周期性警报声浪（配合全屏红脉冲）
       if (!this.observing && this.hostile('player', s.side) && s.t > 0 && s.t % 12 === 0) this.events.push({ type: 'siren', x: s.x, y: s.y });
       if (--s.t > 0) continue;
       this.strikes.splice(i, 1);
-      // 伪击杀方携带阵营：轨道炮击杀计入战报击毁数并触发击杀确认音（经验不给——不是具体单位的战功）
       splashDamage(this, s.x, s.y, { dmg: ECON.super.dmg, dtype: 'shell', splash: ECON.super.radius }, { side: s.side, dead: false, id: -1 });
+      if (s.kind === 'nuke') {
+        this.fallouts.push({ side: s.side, x: s.x, y: s.y, r: ECON.nukeFallout.radius, ttl: ECON.nukeFallout.duration, max: ECON.nukeFallout.duration });
+        this.fx.push({ type: 'nukeHit', x: s.x, y: s.y, r: 4.8, ttl: 105, max: 105, side: s.side });
+      } else {
+        for (const t of this.entities.values()) {
+          if (t.dead || t.kind !== 'unit' || !this.hostile(s.side, t.side)) continue;
+          if (dist(t.x, t.y, s.x, s.y) <= 4.2) t.stun = Math.max(t.stun || 0, 60);
+        }
+        this.fx.push({ type: 'ionHit', x: s.x, y: s.y, r: 4.2, ttl: 42, max: 42, side: s.side });
+      }
       this.fx.push({ type: 'boom', x: s.x, y: s.y, r: ECON.super.radius, ttl: 20, max: 20, shake: 1 });
-      this.events.push({ type: 'superHit', x: s.x, y: s.y });
+      this.events.push({ type: 'superHit', kind: s.kind, x: s.x, y: s.y });
     }
   }
 
@@ -918,7 +934,9 @@ export class World {
       if (u.order?.type === 'move' || u.order?.type === 'attackmove') this.arriveAdvance(u);
       return;
     }
-    const step = (u.speed * (this.upgrades[u.side]?.speed || 1) * (u.overclock > 0 ? CRATES.overclockSpeedMul : 1)) / TICK_RATE;
+    const step = (u.speed * (this.upgrades[u.side]?.speed || 1)
+      * (u.overclock > 0 ? CRATES.overclockSpeedMul : 1)
+      * (u.juggernaut > 0 ? HERO_SKILLS.apoc.speedMul : 1)) / TICK_RATE;
     const distance = dist(u.x, u.y, wp.x, wp.y);
     const reached = distance <= step;
     const nextX = reached ? wp.x : u.x + (wp.x - u.x) * step / distance;
@@ -1437,6 +1455,59 @@ export function applyEliteStart(world) {
   };
   for (const { side, faction } of world.seats) {
     spawn(side, faction === 'player' ? 'titan' : 'apoc', world.buildingsOf(side).find(building => building.type === 'yard'));
+  }
+}
+
+// 玩法模式「机甲决战 · APEX」：全科技前置就位 + 轨道空投旗舰机甲编队 + 开局授权阵营超级武器
+export function applyApexStart(world) {
+  const placeNear = (side, type, yard) => {
+    const def = BUILDINGS[type];
+    for (let r = 2; r <= 12; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const tx = yard.tx + dx, ty = yard.ty + dy;
+          if (world.canPlace(side, type, tx, ty) && world.unitsInFootprint(tx, ty, def.w, def.h).length === 0) {
+            return world.addBuilding(side, type, tx, ty);
+          }
+        }
+      }
+    }
+    return null;
+  };
+  const spawnOpen = (side, type, yard) => {
+    const u = world.spawnUnitNear(side, type, yard);
+    if (u) return u;
+    const cx = Math.floor(yard.x), cy = Math.floor(yard.y);
+    for (let r = 2; r <= 14; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const tx = cx + dx, ty = cy + dy;
+          if (!world.inBounds(tx, ty) || world.isBlocked(tx, ty) || world.unitAtTile(tx, ty)) continue;
+          return world.addUnit(side, type, tx + 0.5, ty + 0.5);
+        }
+      }
+    }
+    return null;
+  };
+  for (const { side, faction } of world.seats) {
+    world.credits[side] = Math.max(world.credits[side], 10000);
+    const yard = world.buildingsOf(side).find(b => b.type === 'yard');
+    if (!yard) continue;
+    for (const btype of ['barracks', 'factory', 'radar', 'npower']) placeNear(side, btype, yard);
+    world.upgrades[side].owned.add('super');
+    world.superCd[side] = 45 * TICK_RATE; // 45s 后即可爆发离子炮 / 战术核弹对轰
+    const roster = faction === 'player'
+      ? ['titan', 'prism', 'gunship', 'mlrs']
+      : ['apoc', 'kirov', 'carrier', 'mlrs'];
+    roster.forEach((type, idx) => {
+      const u = spawnOpen(side, type, yard);
+      if (u && !UNITS[type].fly) {
+        u.dropPod = 22 + idx * 5;
+        u.maxDropPod = u.dropPod;
+      }
+    });
   }
 }
 

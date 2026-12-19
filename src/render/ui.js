@@ -1,6 +1,6 @@
 // 侧边建造栏、资源/电力 HUD、消息、选中信息、警报横幅、结算面板、音频设置
 
-import { UNITS, BUILDINGS, UPGRADES, WEAPONS, buildTicks, DIFFS, RIFT, RIFT_MODULES, UNIT_SKILLS, TICK_RATE, firstWaveTicks } from '../config.js';
+import { UNITS, BUILDINGS, UPGRADES, WEAPONS, buildTicks, DIFFS, RIFT, RIFT_MODULES, UNIT_SKILLS, HERO_SKILLS, TICK_RATE, firstWaveTicks } from '../config.js';
 import { SIDE_COLORS } from './renderer.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
@@ -87,6 +87,9 @@ export class UI {
       dockHpBar: document.getElementById('dockHpBar'),
       dockHoldLabel: document.getElementById('dockHoldLabel'),
       dockCtxLabel: document.getElementById('dockCtxLabel'),
+      unitSkillBtn: document.getElementById('unitSkillBtn'),
+      unitSkillName: document.getElementById('unitSkillName'),
+      unitSkillState: document.getElementById('unitSkillState'),
       powerBtns: [document.getElementById('powerBtn0'), document.getElementById('powerBtn1')],
       powerNames: [document.getElementById('powerName0'), document.getElementById('powerName1')],
       powerStates: [document.getElementById('powerState0'), document.getElementById('powerState1')],
@@ -105,6 +108,7 @@ export class UI {
       settings: document.getElementById('settings'),
       superWrap: document.getElementById('superWrap'),
       superBtn: document.getElementById('superBtn'),
+      superLabel: document.getElementById('superLabel'),
       superCd: document.getElementById('superCd'),
     };
 
@@ -215,6 +219,9 @@ export class UI {
       this.el.powerBtns.forEach((btn, idx) => {
         if (btn) btn.onclick = () => { this.game.userPlay = true; this.input.startPowerTarget(idx); this.updateDock(); };
       });
+      if (this.el.unitSkillBtn) {
+        this.el.unitSkillBtn.onclick = () => { this.input.castSelectedHeroSkill(); this.updateDock(); };
+      }
     }
     this.timer = 5;
     this.update();
@@ -329,8 +336,10 @@ export class UI {
       if (def.harvester) tags.push('采矿');
       if (def.deploys) tags.push('可展开');
       if (UNIT_SKILLS.siege.units.includes(item)) tags.push('可架设');
-      if (item === 'titan') tags.push('护盾 250');
-      if (item === 'kirov') tags.push('拆建 +35%');
+      if (item === 'titan') tags.push('护盾 250', '贯穿炮[W]');
+      if (item === 'apoc') tags.push('四履带', '聚变冲锋[W]');
+      if (item === 'carrier') tags.push('6 无人机', '蜂群突袭[W]');
+      if (item === 'kirov') tags.push('拆建 +35%', '坠毁巨爆');
       bars.push(statBar('耐久', def.hp, 1200, def.hp, 'hp'));
       if (w) {
         const dps = Math.round((w.dmg * (w.burst || 1)) * 30 / w.cooldown);
@@ -342,8 +351,10 @@ export class UI {
       if (w?.stun) notes.push('命中附加电磁麻痹');
       if (UNIT_SKILLS.siege.units.includes(item)) notes.push(`按 D 切换架设模式：射程 +${UNIT_SKILLS.siege.rangeBonus}、装填 -20%`);
       if (item === 'mirage') notes.push('隐形状态下首击触发 150% 伏击暴击');
-      if (item === 'titan') notes.push('内置 250 偏导能量护盾，脱战 5 秒自动回充');
-      if (item === 'kirov') notes.push('升空触发全图警报，对建筑造成 135% 伤害');
+      if (item === 'titan') notes.push('内置 250 3D 能量护盾，主动技[W]「电磁贯穿炮」直线高伤+瘫痪');
+      if (item === 'apoc') notes.push('主动技[W]「聚变冲锋」加速 75%、减伤 55% 并碾压撞击周身敌军');
+      if (item === 'carrier') notes.push('6 架 3D 拦截无人机护航，主动技[W]「蜂群突袭」瞬间 6 连集中俯冲打击');
+      if (item === 'kirov') notes.push('升空触发全图警报，对建筑伤害 135%，坠毁触发 360 范围巨爆');
       if (def.stealth && item !== 'mirage') notes.push('静止隐形/伪装，开火现形');
       if (def.deploys) notes.push('按 D 就地展开为建造厂');
     } else {
@@ -562,7 +573,9 @@ export class UI {
     const strikeIncoming = (w.strikeAlarm?.ttl ?? 0) > 0;
     if (this.game.alertTtl > 0 || strikeIncoming) {
       this.el.alertBanner.style.display = 'block';
-      this.el.alertBanner.textContent = strikeIncoming ? '⚠ 轨道打击来袭 — 疏散！' : '⚠ 遭到攻击';
+      this.el.alertBanner.textContent = strikeIncoming
+        ? (w.strikeAlarm?.kind === 'nuke' ? '☢ 战术核导弹来袭 — 立即疏散！' : '⚡ 天基离子炮锁定 — 立即疏散！')
+        : '⚠ 遭到攻击';
     } else {
       this.el.alertBanner.style.display = 'none';
     }
@@ -577,12 +590,18 @@ export class UI {
       gs.className = 'badge show';
     } else gs.className = 'badge';
 
-    // 超级武器按钮：研发授权后显示，冷却倒数（元素缺失时静默跳过）
+    // 超级武器按钮：研发授权后显示，双阵营动态名称（蓝军天基离子炮 / 红军战术核导弹）
     if (this.el.superWrap && this.el.superBtn && this.el.superCd) {
       const supReady = !w.observing && w.upgrades.player.owned.has('super');
       this.el.superWrap.classList.toggle('hidden', !supReady);
       if (supReady) {
+        const isNuke = w.sides.player.faction === 'enemy';
         const cd = w.superCd.player ?? 0;
+        if (this.el.superLabel) this.el.superLabel.textContent = isNuke ? '战术核导弹' : '天基离子炮';
+        this.el.superBtn.classList.toggle('is-nuke', isNuke);
+        this.el.superBtn.title = isNuke
+          ? '战术核导弹（V）：3D 核爆蘑菇云 + 12 秒辐射沾染区'
+          : '天基离子炮（V）：8 束天顶激光汇聚 + 离子巨柱 + EMP 瘫痪';
         this.el.superCd.textContent = cd > 0 ? `${Math.ceil(cd / 30)}s` : '就绪 · V';
         this.el.superBtn.classList.toggle('ready', cd <= 0);
       }
@@ -672,8 +691,10 @@ export class UI {
       if (e.maxShield > 0) html += `　<span style="color:#6df2ff">🛡 ${Math.ceil(e.shield || 0)}/${e.maxShield}</span>`;
       if ((e.level || 0) > 0) html += `　<span class="vet">★ 老兵 Lv${e.level + 1}</span>`;
       if (e.sieged) html += '　<span style="color:#ffbe4d">⚙ 已架设</span>';
+      if (e.juggernaut > 0) html += '　<span style="color:#ff6a42">🔥 聚变冲锋</span>';
       if (e.ironCurtain > 0) html += '　<span style="color:#ff667e">🛡 铁幕</span>';
       if (e.overclock > 0) html += '　<span style="color:#ffd866">⚡ 超频</span>';
+      if (HERO_SKILLS[e.type]) html += `<br><span style="color:#7ef7ff">按 W 释放「${HERO_SKILLS[e.type].name}」</span>`;
       if (e.kind === 'unit' && e.order?.type && e.order.type !== 'idle') html += `　${STANCE[e.order.type] || e.order.type}`;
       if (e.kind === 'unit' && e.oq?.length) html += `　队列×${e.oq.length}（Shift 追加）`;
       if (e.kind === 'building' && e.queue?.length) html += `<br>${UPGRADES[e.queue[0]] ? '研发中' : '生产中'}：${defOfItem(e.queue[0]).name} ×${e.queue.length}`;
@@ -770,6 +791,29 @@ export class UI {
         b.context.classList.add('danger');
       } else {
         this.el.dockCtxLabel.innerHTML = '基地<kbd>H</kbd>';
+      }
+    }
+    // 终极英雄单位主动技能按钮（仅选中泰坦/天启/航母时闪耀浮现）
+    const skillBtn = this.el.unitSkillBtn;
+    if (skillBtn) {
+      const heroUnits = units.filter(u => HERO_SKILLS[u.type]);
+      const hero = heroUnits.find(u => !(u.skillCd > 0) && !(u.stun > 0)) || heroUnits[0];
+      skillBtn.hidden = !hero;
+      if (hero) {
+        const spec = HERO_SKILLS[hero.type];
+        const cd = hero.skillCd || 0;
+        const pct = cd <= 0 ? 100 : Math.max(0, Math.min(100, (1 - cd / spec.cooldown) * 100));
+        const ready = cd <= 0 && !(hero.stun > 0) && !this.game.paused;
+        skillBtn.classList.toggle('ready', ready);
+        skillBtn.classList.toggle('is-red', hero.type === 'apoc');
+        skillBtn.classList.toggle('is-amber', hero.type === 'carrier');
+        skillBtn.disabled = this.game.paused || !!w.winner || !ready;
+        skillBtn.style.setProperty('--cd', `${pct.toFixed(1)}%`);
+        skillBtn.title = `${spec.name} (W)：${spec.desc}`;
+        if (this.el.unitSkillName) this.el.unitSkillName.textContent = spec.name;
+        if (this.el.unitSkillState) {
+          this.el.unitSkillState.textContent = hero.juggernaut > 0 ? '冲锋中!' : hero.stun > 0 ? '瘫痪' : cd > 0 ? `${Math.ceil(cd / TICK_RATE)}s` : '就绪';
+        }
       }
     }
     // M5 指挥官支援技能槽实时刷新

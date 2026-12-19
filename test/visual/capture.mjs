@@ -101,6 +101,63 @@ const shots = [
   { name: 'rift-90s', url: '?lowfx&seed=2333', forward: 90, fight: true, wait: 8 },
   { name: 'result', url: '?ff&seed=2333', forward: 30, prepare: `(() => { const { world, ui } = window.__dbg; world.timeLimit = world.tickCount; world.checkWinner(); ui.update(); })()`, wait: 4 },
   { name: 'mobile-rift', url: '?lowfx&seed=2333', width: 844, height: 390, mobile: true, wait: 8 },
+  // PR #6 英雄级 3D 模型与史诗玩法视觉验收图集
+  { name: 'hero-hangar-titan', url: '?seed=2333', prepare: `document.querySelector('.mode-btn[data-mode="apex"]').click();`, wait: 10 },
+  { name: 'hero-hangar-carrier', url: '?seed=2333', prepare: `document.querySelector('.faction-btn[data-faction="enemy"]').click(); document.querySelector('.sc-btn[data-showcase="carrier"]').click();`, wait: 10 },
+  { name: 'hero-apex-battle', url: '?ff&mode=apex&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    for (let i = 0; i < 40; i++) world.tick();
+    const y = world.buildingsOf('player')[0];
+    const cx = y.x + 8, cy = y.y + 1;
+    // 布置全明星旗舰决战阵型（拉开站位防空天航母遮挡天启重坦）
+    const titan = world.unitsOf('player').find(u => u.type === 'titan') || world.addUnit('player', 'titan', cx - 3.6, cy + 0.6);
+    titan.x = cx - 3.6; titan.y = cy + 0.6; titan.dir = -0.08; titan.shield = 250; titan.dropPod = 0; titan.skillCd = 0;
+    const prism = world.unitsOf('player').find(u => u.type === 'prism') || world.addUnit('player', 'prism', cx - 5.2, cy - 2.0);
+    prism.x = cx - 5.2; prism.y = cy - 2.0; prism.dir = 0.1; prism.dropPod = 0;
+    const mlrs = world.unitsOf('player').find(u => u.type === 'mlrs') || world.addUnit('player', 'mlrs', cx - 5.0, cy + 3.2);
+    mlrs.x = cx - 5.0; mlrs.y = cy + 3.2; mlrs.dir = -0.22; mlrs.dropPod = 0; mlrs.sieged = true;
+    const gunship = world.unitsOf('player').find(u => u.type === 'gunship') || world.addUnit('player', 'gunship', cx - 2.2, cy - 2.8);
+    gunship.x = cx - 2.2; gunship.y = cy - 2.8; gunship.dir = 0.18;
+    const apoc = world.addUnit('enemy', 'apoc', cx + 2.8, cy + 0.3);
+    apoc.dir = Math.PI + 0.1; apoc.juggernaut = 180;
+    const kirov = world.addUnit('enemy', 'kirov', cx + 4.4, cy - 2.8);
+    kirov.dir = Math.PI - 0.18;
+    const carrier = world.addUnit('enemy', 'carrier', cx + 2.6, cy + 4.2);
+    carrier.dir = Math.PI + 0.35;
+    world.fx.push({ type: 'railbeam', side: 'player', x1: titan.x + 0.5, y1: titan.y, x2: apoc.x + 2.4, y2: apoc.y - 0.1, ttl: 24, max: 26 });
+    world.fx.push({ type: 'swarmBeam', side: 'enemy', x1: carrier.x - 1.1, y1: carrier.y - 0.8, x2: titan.x, y2: titan.y, alt1: 2.7, alt2: 1.0, ttl: 16, max: 18 });
+    world.fx.push({ type: 'swarmBeam', side: 'enemy', x1: carrier.x + 0.8, y1: carrier.y - 1.2, x2: prism.x, y2: prism.y, alt1: 2.8, alt2: 0.5, ttl: 16, max: 18 });
+    world.superCd.player = 0;
+    world.powerCd.player.scan = 0; world.powerCd.player.emp = 0;
+    world.updateFog();
+    game.selection = new Set([titan.id]);
+    camera.x = cx + 0.2; camera.y = cy + 0.6; camera.dist = 16.5; camera.yaw = 0.36;
+    renderer?.snapCamera?.();
+    renderer?.render?.();
+    game.paused = true;
+    ui.update();
+  })()`, wait: 2 },
+  { name: 'hero-nuke-ion', url: '?ff&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    const y = world.buildingsOf('player')[0];
+    const cx = y.x + 7, cy = y.y + 1;
+    const titan = world.addUnit('player', 'titan', cx - 5.4, cy + 3.4); titan.shield = 250; titan.dir = -0.35;
+    const apoc = world.addUnit('enemy', 'apoc', cx + 5.4, cy + 3.4); apoc.juggernaut = 180; apoc.dir = Math.PI + 0.3;
+    const carrier = world.addUnit('enemy', 'carrier', cx + 0.2, cy + 4.8); carrier.dir = -1.2;
+    // 同时呈现蓝军「天基离子炮」与红军「战术核导弹 3D 蘑菇云 + 辐射区」双阵营终极史诗场面
+    world.fx.push({ type: 'ionHit', side: 'player', x: cx - 3.8, y: cy - 1.0, r: 4.2, ttl: 34, max: 42 });
+    world.fx.push({ type: 'nukeHit', side: 'enemy', x: cx + 3.8, y: cy - 0.6, r: 4.8, ttl: 66, max: 105 });
+    world.fallouts.push({ side: 'enemy', x: cx + 3.8, y: cy - 0.6, r: 4.4, ttl: 320, max: 360 });
+    world.upgrades.player.owned.add('super'); world.superCd.player = 0;
+    world.updateFog();
+    game.selection = new Set([titan.id]);
+    camera.x = cx; camera.y = cy + 0.8; camera.dist = 23.0; camera.yaw = 0.32;
+    renderer?.snapCamera?.();
+    renderer?.render?.();
+    game.paused = true;
+    ui.update();
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

@@ -1,6 +1,6 @@
 import { ECON, GAME_MODES, TICK_RATE } from '../config.js';
 import { Commander } from './ai.js';
-import { createSkirmish, applyEliteStart } from './world.js';
+import { createSkirmish, applyEliteStart, applyApexStart } from './world.js';
 
 export function matchMinutes(seats, limit) {
   if (limit === 'auto') return seats.length === 2 && seats.some(seat => seat.role === 'human') ? 0 : 20;
@@ -18,6 +18,7 @@ export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic,
     if (role === 'ai') commanders.push(new Commander(world, side, difficulty, { graceMul }));
   }
   if (mode.eliteStart) applyEliteStart(world);
+  if (mode.apex) applyApexStart(world);
   return {
     world, commanders,
     tick() {
