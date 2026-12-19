@@ -19,6 +19,58 @@ export const WEAPON_SOUND_KEYS = [
   'kirovW', 'apocW', 'ray', 'plasmaW', 'droneW',
 ];
 
+// PR #18 三套动态原声主题（盟军精密电子进行曲 / 红军重工业铁幕进行曲 / 终极 Boss 决战超频曲）
+export const MUSIC_THEMES = {
+  allied: {
+    id: 'allied',
+    baseBpm: 98,
+    boostBpm: 20,
+    roots: [55.0, 43.65, 65.41, 49.0], // Am - F - C - G
+    minorBars: [true, false, false, false],
+    perc: 'electro',
+    bassLp: 420,
+    leadType: 'triangle',
+    melody: [
+      0, -1, -1, 2, 3, -1, 2, -1, 0, -1, -1, -1, -1, -1, 4, -1,
+      3, -1, -1, 2, 3, -1, 5, -1, 4, -1, 3, -1, 2, -1, -1, -1,
+      0, -1, -1, 2, 3, -1, 2, -1, 5, -1, -1, 4, 3, -1, 2, -1,
+      1, -1, 2, -1, 3, -1, -1, -1, 2, -1, 1, -1, 0, -1, -1, -1,
+    ],
+  },
+  soviet: {
+    id: 'soviet',
+    baseBpm: 92,
+    boostBpm: 18,
+    roots: [41.20, 43.65, 49.0, 43.65], // E1 - F1 - G1 - F1（弗里吉亚铁幕进行曲）
+    minorBars: [true, false, false, true],
+    perc: 'industrial',
+    bassLp: 310,
+    leadType: 'sawtooth',
+    melody: [
+      0, -1, 0, -1, 1, -1, 4, -1, 5, -1, 4, -1, 1, -1, 0, -1,
+      0, -1, 0, -1, 7, -1, 5, -1, 4, -1, 1, -1, 0, -1, -1, -1,
+      5, -1, 4, -1, 1, -1, 0, -1, 7, -1, 8, -1, 7, -1, 5, -1,
+      4, -1, 1, -1, 0, -1, -1, 1, 0, -1, -1, -1, -1, -1, -1, -1,
+    ],
+  },
+  boss: {
+    id: 'boss',
+    baseBpm: 114,
+    boostBpm: 20,
+    roots: [36.71, 46.25, 49.0, 55.0], // Dm - Bb - Gm - A（高燃终局决战）
+    minorBars: [true, false, true, false],
+    perc: 'overdrive',
+    bassLp: 520,
+    leadType: 'sawtooth',
+    melody: [
+      0, -1, 3, -1, 7, -1, 5, -1, 3, -1, 7, -1, 10, -1, 7, -1,
+      12, -1, 10, -1, 7, -1, 8, -1, 7, -1, 5, -1, 3, -1, -1, -1,
+      0, 3, 7, -1, 10, -1, 12, -1, 15, -1, 12, -1, 10, -1, 7, -1,
+      8, -1, 7, -1, 5, -1, 4, -1, 7, -1, 4, -1, 0, -1, -1, -1,
+    ],
+  },
+};
+
 const PREWARM_VOICE_IDS = [
   'building_ready', 'unit_ready', 'veh_ready', 'under_attack',
   'inf_sel', 'inf_move', 'tank_sel', 'tank_move', 'heavy_sel', 'titan_sel',
@@ -71,7 +123,8 @@ export class Sound {
     this.eventHeat = 0;
     this.step = 0;
     this.nextStepT = 0;
-    this.bpm = 92;
+    this.bpm = 98;
+    this.musicTheme = 'allied';
     this.musicPaused = false;
     this.sceneState = { mapType: 'standard', tod: 'day', weather: 'clear', waterProx: 0 };
     this.ambEventT = 2.4;
@@ -88,6 +141,11 @@ export class Sound {
   setLang(lang) {
     this.lang = lang === 'en' ? 'en' : 'zh';
     if (this.ctx) this.prewarmVoices();
+  }
+
+  setMusicTheme(theme) {
+    if (!Object.hasOwn(MUSIC_THEMES, theme) || this.musicTheme === theme) return;
+    this.musicTheme = theme;
   }
 
   prewarmVoices() {
@@ -510,10 +568,14 @@ export class Sound {
 
   update(dt, sceneCtx = null) {
     if (!this.ctx) return;
-    if (sceneCtx) this.updateScene(sceneCtx, dt);
+    if (sceneCtx) {
+      this.updateScene(sceneCtx, dt);
+      if (sceneCtx.musicTheme) this.setMusicTheme(sceneCtx.musicTheme);
+    }
     this.eventHeat = Math.max(0, this.eventHeat - dt * 0.28);
     this.heat += (Math.min(1, this.eventHeat) - this.heat) * Math.min(1, dt * 2.2);
-    const targetBpm = 92 + Math.max(0, this.heat - 0.5) * 16;
+    const theme = MUSIC_THEMES[this.musicTheme] || MUSIC_THEMES.allied;
+    const targetBpm = theme.baseBpm + Math.max(0, this.heat - 0.35) * theme.boostBpm;
     if (Math.abs(targetBpm - this.bpm) > 0.2) {
       this.bpm = targetBpm;
       this.delay.delayTime.setTargetAtTime(60 / this.bpm / 2, this.ctx.currentTime, 1.5);
@@ -1372,12 +1434,16 @@ export class Sound {
 
   step16(i, t) {
     const ctx = this.ctx;
-    const heat = this.heat;
+    const theme = MUSIC_THEMES[this.musicTheme] || MUSIC_THEMES.allied;
+    const isSoviet = theme.id === 'soviet';
+    const isBoss = theme.id === 'boss';
+    // Boss 曲默认带中等基础张力，确保决战时刻永不冷场
+    const heat = isBoss ? Math.max(0.42, this.heat) : this.heat;
     const bar = Math.floor(i / 16);
     const barInPhrase = bar % 8;
     const s = i % 16;
-    const roots = [55.0, 43.65, 65.41, 49.0]; // Am F C G
-    const third = bar % 4 === 0 ? Math.pow(2, 3 / 12) : Math.pow(2, 4 / 12);
+    const roots = theme.roots;
+    const third = theme.minorBars[bar % 4] ? Math.pow(2, 3 / 12) : Math.pow(2, 4 / 12);
     const lift = heat > 0.78 && barInPhrase >= 6 ? 1.189 : 1;
     const root = roots[bar % 4] * lift;
     const delay = t - ctx.currentTime;
@@ -1389,6 +1455,7 @@ export class Sound {
     const brightMood = this.sceneState.tod === 'dawn' || this.sceneState.mapType === 'plains';
     const moodMul = darkMood ? 0.78 : brightMood ? 1.14 : 1.0;
 
+    // 1) 和声弦垫 / 红军低音铜管齐奏 / Boss 宏大管弦重击
     if (s === 0 && heat > 0.08) {
       const open = barInPhrase >= 4;
       const voicing = open
@@ -1401,61 +1468,88 @@ export class Sound {
         osc.detune.value = det;
         const f = ctx.createBiquadFilter();
         f.type = 'lowpass';
-        f.frequency.value = (420 + heat * 900 + (open ? 200 : 0)) * moodMul;
+        f.frequency.value = ((isSoviet ? 340 : 420) + heat * (isBoss ? 1050 : 900) + (open ? 200 : 0)) * moodMul;
         const g = ctx.createGain();
-        const g0 = 0.014 + heat * 0.03;
+        const g0 = (isBoss ? 0.018 : 0.014) + heat * 0.03;
         g.gain.setValueAtTime(0, t);
-        g.gain.linearRampToValueAtTime(g0, t + 0.4);
+        g.gain.linearRampToValueAtTime(g0, t + (isBoss ? 0.16 : 0.4));
         g.gain.setValueAtTime(g0, t + spb16 * 14);
         g.gain.linearRampToValueAtTime(0, t + spb16 * 16);
         osc.connect(f).connect(g).connect(this.musicBus);
         osc.start(t); osc.stop(t + spb16 * 16 + 0.05);
       }
+      if (isBoss && bar % 2 === 0) {
+        // Boss 主题：电影级低频铜管脉冲 (BRAAAM)
+        this.tone({ freq: root * 2, slideTo: root * 1.96, dur: spb16 * 4.5, type: 'sawtooth', gain: 0.075, delay, out: this.musicBus, lp: 580, vary: false });
+      }
     }
-    if (s % 2 === 0 && heat > 0.12) {
-      const duck = (s === 0 || s === 8) ? 0.6 : 1;
+
+    // 2) 贝斯驱动线（红军工业铁蹄八分重音 / 盟军电子律动 / Boss 十六分急促推进）
+    const bassHit = isBoss ? (s % 2 === 0 || (heat > 0.65 && s % 4 === 3))
+      : isSoviet ? (s === 0 || s === 2 || s === 3 || s === 6 || s === 8 || s === 10 || s === 12 || s === 14)
+      : (s % 2 === 0);
+    if (bassHit && heat > 0.10) {
+      const duck = (s === 0 || s === 8) ? (isSoviet ? 1.15 : 0.65) : 1;
+      const bassMul = isSoviet && (s === 3 || s === 14) ? Math.pow(2, 1 / 12) : 1; // 弗里吉亚小二度重音
       this.tone({
-        freq: root * 2, dur: spb16 * 0.85, type: 'sawtooth', gain: (0.055 + heat * 0.07) * duck,
-        delay, out: this.musicBus, lp: (350 + heat * 900) * moodMul, vary: false,
+        freq: root * 2 * bassMul, dur: spb16 * (isSoviet ? 0.72 : 0.85), type: 'sawtooth',
+        gain: (0.055 + heat * 0.072) * duck,
+        delay, out: this.musicBus, lp: (theme.bassLp + heat * 860) * moodMul, vary: false,
       });
     }
+
+    // 3) 打击乐分层（红军重步军鼓 / 盟军清脆电鼓 / Boss 疾风双踩）
     if (heat <= t1 && (s === 0 || s === 8)) {
-      this.tone({ freq: 68, dur: 0.3, type: 'sine', gain: 0.09, slideTo: 40, delay, out: this.musicBus, vary: false });
+      this.tone({ freq: isSoviet ? 58 : 68, dur: 0.3, type: 'sine', gain: 0.09, slideTo: 36, delay, out: this.musicBus, vary: false });
     }
-    if (heat > t1 && (s === 0 || s === 8 || (heat > 0.45 && s === 11) || (heat > t3 && s === 4))) {
-      this.tone({ freq: 950, dur: 0.014, type: 'sine', gain: 0.06, delay, out: this.musicBus, vary: false });
-      this.tone({ freq: 135, dur: 0.17, type: 'sine', gain: 0.17 + heat * 0.1, slideTo: 36, delay, out: this.musicBus, vary: false });
+    const kickHit = isSoviet ? (s % 4 === 0 || (heat > 0.6 && s === 14))
+      : isBoss ? (s === 0 || s === 3 || s === 6 || s === 8 || s === 11 || (heat > 0.7 && s === 14))
+      : (s === 0 || s === 8 || (heat > 0.45 && s === 11) || (heat > t3 && s === 4));
+    if (heat > t1 && kickHit) {
+      this.tone({ freq: isSoviet ? 720 : 950, dur: 0.014, type: 'sine', gain: 0.06, delay, out: this.musicBus, vary: false });
+      this.tone({ freq: isSoviet ? 122 : 135, dur: 0.17, type: 'sine', gain: 0.17 + heat * 0.1, slideTo: 34, delay, out: this.musicBus, vary: false });
     }
-    if (heat > 0.55 && (s === 4 || s === 12)) {
-      this.noise({ dur: 0.055, type: 'highpass', freq: 3500, gain: 0.08, delay, out: this.musicBus });
-      this.noise({ dur: 0.13, type: 'bandpass', freq: 1800, gain: 0.11 + heat * 0.06, delay, out: this.musicBus });
+    const snareThresh = isSoviet ? 0.28 : 0.55;
+    if (heat > snareThresh && (s === 4 || s === 12)) {
+      this.noise({ dur: 0.055, type: 'highpass', freq: isSoviet ? 2600 : 3500, gain: 0.085, delay, out: this.musicBus });
+      this.noise({ dur: 0.14, type: 'bandpass', freq: isSoviet ? 1250 : 1800, gain: 0.12 + heat * 0.06, delay, out: this.musicBus });
+      if (isSoviet) {
+        // 工业铁砧金属敲击泛音
+        this.tone({ freq: 290, slideTo: 180, dur: 0.06, type: 'square', gain: 0.055, delay, out: this.musicBus, lp: 1100, vary: false });
+      }
     }
-    if (heat > 0.55 && barInPhrase === 7 && s >= 12) {
+    if (heat > 0.52 && barInPhrase === 7 && s >= 12) {
       const k = (s - 12) / 4;
       this.noise({ dur: 0.04, type: 'bandpass', freq: 1800, gain: 0.05 + k * 0.09, delay, out: this.musicBus });
     }
     if (heat > t2 && s === 0 && barInPhrase === 0) {
       this.noise({ dur: 0.8, type: 'highpass', freq: 6000, gain: 0.06, delay, out: this.musicBus });
     }
-    if (heat > 0.3 && (s % 4 === 2 || (heat > t3 && s % 2 === 1))) {
+    if (heat > 0.3 && (s % 4 === 2 || ((heat > t3 || isBoss) && s % 2 === 1))) {
       this.noise({ dur: 0.045, type: 'highpass', freq: 7500, gain: 0.03 + heat * 0.04, delay, out: this.musicBus });
     }
+
+    // 4) 战术琶音与主旋律（三主题独立音阶动机）
     if (heat > t1) {
       const chord = [root * 4, root * 4 * third, root * 6, root * 8];
-      const f = chord[[0, 2, 1, 3, 0, 3, 1, 2, 0, 2, 3, 1, 0, 1, 2, 3][s]] * (heat > t3 ? 2 : 1);
+      const pat = isBoss ? [0, 1, 2, 3, 2, 1, 3, 2, 0, 1, 3, 2, 1, 2, 3, 1]
+        : isSoviet ? [0, 0, 2, 1, 0, 2, 3, 2, 0, 0, 1, 2, 3, 2, 1, 0]
+        : [0, 2, 1, 3, 0, 3, 1, 2, 0, 2, 3, 1, 0, 1, 2, 3];
+      const f = chord[pat[s]] * (heat > t3 ? 2 : 1);
       this.tone({
-        freq: f, dur: spb16 * 0.55, type: 'square', gain: 0.02 + heat * 0.038,
-        delay, out: this.arpOut ?? (this.arpOut = this.makeArpBus()), lp: 2600 * moodMul, vary: false,
+        freq: f, dur: spb16 * 0.55, type: isSoviet ? 'sawtooth' : 'square', gain: 0.02 + heat * 0.036,
+        delay, out: this.arpOut ?? (this.arpOut = this.makeArpBus()), lp: (isSoviet ? 1850 : 2600) * moodMul, vary: false,
       });
     }
-    if (heat > t2) {
-      const step = Sound.MELODY[(bar % 4) * 16 + s];
+    if (heat > (isBoss ? 0.38 : t2)) {
+      const step = theme.melody[(bar % 4) * 16 + s];
       if (step >= 0) {
-        const melOct = barInPhrase >= 4 ? 12 : 8;
+        const melOct = barInPhrase >= 4 ? (isSoviet ? 8 : 12) : (isSoviet ? 4 : 8);
         const freq = root * melOct * Math.pow(2, step / 12);
         this.tone({
-          freq, dur: spb16 * 1.5, type: 'triangle', gain: 0.05 + (heat - t2) * 0.08,
-          delay, out: this.arpOut, lp: 3400 * moodMul, vary: false,
+          freq, dur: spb16 * (isBoss ? 1.25 : 1.5), type: theme.leadType,
+          gain: (isBoss ? 0.055 : 0.05) + Math.max(0, heat - 0.4) * 0.075,
+          delay, out: this.arpOut ?? (this.arpOut = this.makeArpBus()), lp: (isSoviet ? 2400 : 3400) * moodMul, vary: false,
         });
       }
     }

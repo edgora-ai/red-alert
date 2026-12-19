@@ -1,5 +1,6 @@
 import { DIFFS, TICK_RATE } from '../config.js';
 import { PAINTS } from '../sim/roster.js';
+import { isEn, locDiffName, locRankLabel, locText } from '../i18n.js';
 
 function clock(ticks) {
   const seconds = Math.ceil(ticks / TICK_RATE);
@@ -7,6 +8,7 @@ function clock(ticks) {
 }
 
 function seatName(seat) {
+  if (isEn()) return `${seat.slot} · ${seat.role === 'human' ? 'YOU' : `${locDiffName(seat.difficulty, DIFFS[seat.difficulty].name)} AI`}`;
   return `${seat.slot} · ${seat.role === 'human' ? '你' : `${DIFFS[seat.difficulty].name} AI`}`;
 }
 
@@ -43,20 +45,23 @@ export class Scoreboard {
   setOpen(open) {
     this.board.hidden = !open;
     this.toggle.setAttribute('aria-expanded', String(open));
-    this.toggle.textContent = open ? '建造' : '战况';
+    this.toggle.textContent = isEn() ? (open ? 'BUILD' : 'STATUS') : (open ? '建造' : '战况');
   }
 
   update() {
     const world = this.world;
+    const en = isEn();
     if (world.observing !== this.observing) {
       this.observing = world.observing;
       document.body.classList.toggle('observing', world.observing);
       if (world.observing) this.setOpen(true);
     }
-    if (world.observing) setText(this.toggle, `观战 ${this.game.SPEEDS[this.game.speedIdx]}×`);
+    if (world.observing) setText(this.toggle, `${en ? 'SPEC' : '观战'} ${this.game.SPEEDS[this.game.speedIdx]}×`);
     if (this.board.hidden) return;
-    const time = world.timeLimit ? `剩余 ${clock(Math.max(0, world.timeLimit - world.tickCount))}` : clock(world.tickCount);
-    const label = world.spectating ? '全图观战' : world.observing ? '队友视野' : '战况';
+    const time = world.timeLimit ? `${en ? 'Left ' : '剩余 '}${clock(Math.max(0, world.timeLimit - world.tickCount))}` : clock(world.tickCount);
+    const label = en
+      ? (world.spectating ? 'Spectator' : world.observing ? 'Ally Vision' : 'Battle Status')
+      : (world.spectating ? '全图观战' : world.observing ? '队友视野' : '战况');
     setText(this.board.firstElementChild, `${label} · ${time}`);
     for (const row of this.rows) {
       const side = row.dataset.side, seat = world.sides[side];
@@ -65,11 +70,13 @@ export class Scoreboard {
       const disabled = out || (!world.spectating && !ally);
       if (row.disabled !== disabled) row.disabled = disabled;
       row.classList.toggle('out', out);
-      const relation = world.spectating ? (seat.faction === 'player' ? '蓝军' : '红军') : side === 'player' ? '本方' : ally ? '友军' : '敌军';
-      const score = world.rift ? ` · ${Math.floor(world.rift.score[seat.teamSide] / TICK_RATE)} 分` : '';
+      const relation = en
+        ? (world.spectating ? (seat.faction === 'player' ? 'Allies' : 'Soviet') : side === 'player' ? 'You' : ally ? 'Ally' : 'Enemy')
+        : (world.spectating ? (seat.faction === 'player' ? '蓝军' : '红军') : side === 'player' ? '本方' : ally ? '友军' : '敌军');
+      const score = world.rift ? ` · ${Math.floor(world.rift.score[seat.teamSide] / TICK_RATE)}${en ? 'pt' : ' 分'}` : '';
       const stats = world.stats[side];
-      setText(row.querySelector('small'), `${relation}${out ? ' · 出局' : ''}${score} · 击毁 ${stats.kills}`);
-      const title = disabled ? relation : `定位基地 · ${seatName(seat)}`;
+      setText(row.querySelector('small'), `${relation}${out ? (en ? ' · OUT' : ' · 出局') : ''}${score} · ${en ? 'Kills' : '击毁'} ${stats.kills}`);
+      const title = disabled ? relation : `${en ? 'Focus Base' : '定位基地'} · ${seatName(seat)}`;
       if (row.title !== title) row.title = title;
     }
   }
@@ -79,7 +86,8 @@ export function computeMatchRank(world) {
   const focusSide = world.humanSide || world.winner || 'player';
   const stats = world.stats[focusSide] || { kills: 0, lost: 0, killsValue: 0, mined: 0 };
   const won = !world.humanSide ? world.winner !== 'draw' : world.winner === 'player';
-  if (world.winner === 'draw') return { grade: 'B', label: '势均力敌', tone: 'info' };
+  const wrap = (grade, label, tone) => ({ grade, label: locRankLabel(label), tone });
+  if (world.winner === 'draw') return wrap('B', '势均力敌', 'info');
   const kd = stats.kills / Math.max(1, stats.lost);
   const mins = world.tickCount / (TICK_RATE * 60);
   let score = won ? 52 : 18;
@@ -87,10 +95,10 @@ export function computeMatchRank(world) {
   score += Math.min(14, (stats.killsValue || 0) / 800);
   if (won && mins < 8) score += 10;
   else if (won && mins < 14) score += 5;
-  if (won && score >= 84) return { grade: 'S', label: '传奇统帅', tone: 'gold' };
-  if (won && score >= 68) return { grade: 'A', label: '王牌指挥', tone: 'cyan' };
-  if (score >= 46) return { grade: 'B', label: won ? '精锐上校' : '浴血奋战', tone: 'info' };
-  return { grade: 'C', label: won ? '险胜过关' : '重整旗鼓', tone: 'danger' };
+  if (won && score >= 84) return wrap('S', '传奇统帅', 'gold');
+  if (won && score >= 68) return wrap('A', '王牌指挥', 'cyan');
+  if (score >= 46) return wrap('B', won ? '精锐上校' : '浴血奋战', 'info');
+  return wrap('C', won ? '险胜过关' : '重整旗鼓', 'danger');
 }
 
 export function debriefCrestSvg(state = 'win') {
@@ -126,27 +134,29 @@ export function resultTable(world) {
     return `<div class="db-bar-row"><span class="db-val a">${fmt(aVal)}</span><div class="db-bar-mid"><small>${label}</small><div class="db-track"><i style="width:${aPct}%;background:${myTeam.color}"></i><em style="width:${100 - aPct}%;background:${rivalTeam.color}"></em></div></div><span class="db-val b">${fmt(bVal)}</span></div>`;
   };
 
+  const en = isEn();
+  const reason = locText(world.winReason || (en ? 'Operation Complete' : '战役结算'));
   const kpis = `<div class="debrief-kpis">
-    <div class="dk-card"><span>作战时长</span><strong>${clock(world.tickCount)}</strong><small>${world.winReason || '战役结算'}</small></div>
-    <div class="dk-card"><span>击毁 / 战损</span><strong>${ps.kills} / ${ps.lost}</strong><small>K/D 比 ${kdText}</small></div>
-    <div class="dk-card"><span>总击毁价值</span><strong>$${(ps.killsValue || 0).toLocaleString()}</strong><small>火力压制估值</small></div>
-    <div class="dk-card"><span>累计采矿军费</span><strong>$${(ps.mined || 0).toLocaleString()}</strong><small>建造 ${ps.built || 0} 项设施</small></div>
+    <div class="dk-card"><span>${en ? 'DURATION' : '作战时长'}</span><strong>${clock(world.tickCount)}</strong><small>${reason}</small></div>
+    <div class="dk-card"><span>${en ? 'KILLS / LOSSES' : '击毁 / 战损'}</span><strong>${ps.kills} / ${ps.lost}</strong><small>K/D ${kdText}</small></div>
+    <div class="dk-card"><span>${en ? 'DESTROYED VALUE' : '总击毁价值'}</span><strong>$${(ps.killsValue || 0).toLocaleString()}</strong><small>${en ? 'Combat value' : '火力压制估值'}</small></div>
+    <div class="dk-card"><span>${en ? 'ORE HARVESTED' : '累计采矿军费'}</span><strong>$${(ps.mined || 0).toLocaleString()}</strong><small>${en ? `Built ${ps.built || 0}` : `建造 ${ps.built || 0} 项设施`}</small></div>
   </div>`;
 
   const bars = myTeam && rivalTeam ? `<div class="debrief-bars">
-    ${barRow('击毁价值', myTeam.killsValue, rivalTeam.killsValue, v => `$${v.toLocaleString()}`)}
-    ${barRow('累计采矿', myTeam.mined, rivalTeam.mined, v => `$${v.toLocaleString()}`)}
-    ${barRow('击毁单位', myTeam.kills, rivalTeam.kills)}
-    ${barRow('设施建造', myTeam.built, rivalTeam.built)}
+    ${barRow(en ? 'Kill Value' : '击毁价值', myTeam.killsValue, rivalTeam.killsValue, v => `$${v.toLocaleString()}`)}
+    ${barRow(en ? 'Ore Mined' : '累计采矿', myTeam.mined, rivalTeam.mined, v => `$${v.toLocaleString()}`)}
+    ${barRow(en ? 'Units Destroyed' : '击毁单位', myTeam.kills, rivalTeam.kills)}
+    ${barRow(en ? 'Built' : '设施建造', myTeam.built, rivalTeam.built)}
   </div>` : '';
 
   const rows = world.seats.map(seat => {
     const stats = world.stats[seat.side];
     const points = world.rift ? `<td>${(world.rift.score[seat.teamSide] / TICK_RATE).toFixed(1)}</td>` : '';
-    return `<tr><th style="color:${PAINTS[seat.color].color}">${seatName(seat)}</th><td>${seat.team} 队</td>${points}
+    return `<tr><th style="color:${PAINTS[seat.color].color}">${seatName(seat)}</th><td>${en ? `T${seat.team}` : `${seat.team} 队`}</td>${points}
       <td>${stats.kills} / ${stats.lost}</td><td>$${stats.killsValue}</td><td>$${stats.mined}</td><td>${stats.built}</td>
       <td>${stats.superFired}</td><td>$${stats.spent}</td><td>$${Math.floor(world.credits[seat.side])}</td></tr>`;
   });
-  return `${kpis}${bars}<table><caption>${world.winReason} · ${clock(world.tickCount)}</caption><thead><tr><th>席位</th><th>队伍</th>${world.rift ? '<th>队分</th>' : ''}
-    <th>击毁 / 损失</th><th>击毁价值</th><th>采矿</th><th>建造</th><th>超武</th><th>军费</th><th>余额</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
+  return `${kpis}${bars}<table><caption>${reason} · ${clock(world.tickCount)}</caption><thead><tr><th>${en ? 'Seat' : '席位'}</th><th>${en ? 'Team' : '队伍'}</th>${world.rift ? `<th>${en ? 'Pts' : '队分'}</th>` : ''}
+    <th>${en ? 'K / L' : '击毁 / 损失'}</th><th>${en ? 'Value' : '击毁价值'}</th><th>${en ? 'Mined' : '采矿'}</th><th>${en ? 'Built' : '建造'}</th><th>${en ? 'SW' : '超武'}</th><th>${en ? 'Spent' : '军费'}</th><th>${en ? 'Bank' : '余额'}</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
 }

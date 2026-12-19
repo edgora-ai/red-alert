@@ -3661,41 +3661,74 @@ export class Renderer {
     }
   }
 
-  // ---------- 选中防御建筑的范围圈（10 帧重建一次） ----------
+  // ---------- PR #18 池化零分配 3D 射程圈（选中防御塔/修理厂 + 远程/单选作战单位 + 悬停敌方炮塔威胁半径） ----------
   syncRangeRings(game, w) {
-    if (!this.rrGroup) {
-      this.rrGroup = new THREE.Group();
-      this.rrGroup.frustumCulled = false;
-      this.scene.add(this.rrGroup);
-      this._rrTick = 0;
+    if (!this.rrPool) {
+      this.rrPool = [];
+      this._rrGeo = new THREE.RingGeometry(0.980, 1.0, 72);
+      this._rrFillGeo = new THREE.CircleGeometry(0.980, 56);
     }
-    if (++this._rrTick % 10 !== 0) return;
-    const g = this.rrGroup;
-    for (let i = g.children.length - 1; i >= 0; i--) {
-      const c = g.children[i];
-      g.remove(c);
-      c.geometry.dispose();
-      c.material.dispose();
-    }
-    for (const id of game.selection) {
-      const b = w.entities.get(id);
-      if (!b || b.kind !== 'building' || b.side !== 'player' || b.dead) continue;
-      let radius = 0, color = 0x7ee787;
-      if (b.weapon && WEAPONS[b.weapon]) { radius = WEAPONS[b.weapon].range; }
-      else if (BUILDINGS[b.type]?.repair) { radius = ECON.repair.radius; color = 0x57d7e8; }
-      else continue;
-      const pts = [];
-      for (let i = 0; i <= 64; i++) {
-        const a = (i / 64) * Math.PI * 2;
-        pts.push(new THREE.Vector3(b.x + Math.cos(a) * radius, 0.07, b.y + Math.sin(a) * radius));
+    const specs = [];
+    const selList = [...game.selection].map(id => w.entities.get(id)).filter(e => e && !e.dead && e.side === 'player');
+    const LONG_RANGE_UNITS = new Set(['mlrs', 'longsword', 'sniper', 'prism', 'titan', 'carrier', 'aurora', 'gunship']);
+    for (const e of selList) {
+      if (e.kind === 'building') {
+        if (e.weapon && WEAPONS[e.weapon]) {
+          specs.push({ x: e.x, y: e.y, r: WEAPONS[e.weapon].range, color: 0x7ee787, op: 0.52, fillOp: 0.05 });
+        } else if (BUILDINGS[e.type]?.repair) {
+          specs.push({ x: e.x, y: e.y, r: ECON.repair.radius, color: 0x57e8ff, op: 0.52, fillOp: 0.06 });
+        }
+      } else if (e.kind === 'unit' && e.weapon && WEAPONS[e.weapon] && (selList.length === 1 || LONG_RANGE_UNITS.has(e.type))) {
+        const wep = WEAPONS[e.weapon];
+        const range = wep.range + (e.sieged ? 2.5 : 0);
+        specs.push({ x: e.x, y: e.y, r: range, color: e.sieged ? 0xffc94d : 0x5eeeff, op: 0.44, fillOp: 0.03 });
+        if (wep.minRange > 0) {
+          specs.push({ x: e.x, y: e.y, r: wep.minRange, color: 0xff8a4c, op: 0.36, fillOp: 0 });
+        }
       }
-      const ring = new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(pts),
-        new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.38, depthWrite: false }),
-      );
-      ring.renderOrder = 6;
-      g.add(ring);
+      if (specs.length >= 16) break;
     }
+    // 悬停可见敌方防御塔：实时显示猩红火力威胁半径，辅助玩家微操切入
+    const hov = game.hoverId != null ? w.entities.get(game.hoverId) : null;
+    if (hov && !hov.dead && hov.kind === 'building' && hov.weapon && WEAPONS[hov.weapon]
+      && w.hostile('player', hov.side) && visibleToPlayer(w, hov)) {
+      specs.push({ x: hov.x, y: hov.y, r: WEAPONS[hov.weapon].range, color: 0xff5a52, op: 0.58, fillOp: 0.06 });
+    }
+
+    for (let i = 0; i < specs.length; i++) {
+      let item = this.rrPool[i];
+      if (!item) {
+        const g = new THREE.Group();
+        const ring = new THREE.Mesh(
+          this._rrGeo,
+          new THREE.MeshBasicMaterial({ color: 0x7ee787, side: THREE.DoubleSide, transparent: true, opacity: 0.45, depthWrite: false }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.renderOrder = 6;
+        const fill = new THREE.Mesh(
+          this._rrFillGeo,
+          new THREE.MeshBasicMaterial({ color: 0x7ee787, side: THREE.DoubleSide, transparent: true, opacity: 0.04, depthWrite: false }),
+        );
+        fill.rotation.x = -Math.PI / 2;
+        fill.renderOrder = 5;
+        g.add(fill, ring);
+        this.scene.add(g);
+        item = { g, ring, fill };
+        this.rrPool.push(item);
+      }
+      const s = specs[i];
+      item.g.visible = true;
+      item.g.position.set(s.x, 0.075, s.y);
+      item.g.scale.setScalar(s.r);
+      item.ring.material.color.setHex(s.color);
+      item.ring.material.opacity = s.op;
+      item.fill.visible = s.fillOp > 0;
+      if (s.fillOp > 0) {
+        item.fill.material.color.setHex(s.color);
+        item.fill.material.opacity = s.fillOp;
+      }
+    }
+    for (let i = specs.length; i < this.rrPool.length; i++) this.rrPool[i].g.visible = false;
   }
 
   snapCamera() {

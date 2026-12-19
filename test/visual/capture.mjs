@@ -755,6 +755,31 @@ const shots = [
     renderer.render();
     game.paused = true; ui.update();
   })()`, wait: 2 },
+  // PR #18 商业品质收口：全英文局内 HUD + 1-9 编队栏 + 实时己方/敌塔 3D 射程圈 + 自定义快捷键弹窗
+  { name: 'gameplay-en-hud-groups', url: '?ff&lang=en&mission=bridge_hold&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, input, renderer } = window.__dbg;
+    world.fog.fill(2); world.fogVersion++;
+    const pYard = world.buildingsOf('player')[0];
+    const bx = (pYard?.x ?? 18) + 8, by = (pYard?.y ?? 78) - 8;
+    const mlrs = world.addUnit('player', 'mlrs', bx, by);
+    mlrs.sieged = true;
+    const enemyTurret = world.addBuilding('enemy', 'laser', Math.floor(bx + 7), Math.floor(by - 5));
+    game.selection = new Set([mlrs.id]);
+    game.hoverId = enemyTurret?.id ?? null;
+    input.groups['3'] = [mlrs.id];
+    camera.x = bx + 2.5; camera.y = by - 1.5; camera.dist = 20; camera.yaw = 0.36;
+    renderer?.snapCamera?.();
+    renderer.render();
+    game.paused = true;
+    ui.lastGroupKey = '';
+    ui.update();
+  })()`, wait: 2 },
+  { name: 'gameplay-keybinds-modal', url: '?ff&map=standard&quality=medium&seed=2333', prepare: `(() => {
+    const { game, ui, renderer } = window.__dbg;
+    game.onOpenKeybinds?.();
+    renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

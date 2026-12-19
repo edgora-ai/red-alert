@@ -1,0 +1,288 @@
+// PR #18 完整局内双语词库（全 22 单位 / 13 建筑 / 8 科技 / 指挥官技能 / 英雄大招 / 星核模组 / 三幕剧情 / 战报 / 手册）
+// 纯数据模块，无 DOM 依赖，严格保证英文模式全链路零中文残留。
+
+export const EN_ITEMS = {
+  // 22 Units
+  rifle: 'Assault Rifleman',
+  rocket: 'Rocket Trooper',
+  sniper: 'Ghost Sniper',
+  engineer: 'Combat Engineer',
+  harvester: 'Ore Harvester',
+  cheetah: 'Cheetah II MBT',
+  tyrant: 'Tyrant Heavy Tank',
+  hunter: 'Hunter AA Guntruck',
+  mlrs: 'Thunder MLRS',
+  longsword: 'Longsword Cruise',
+  aurora: 'Aurora Particle Tank',
+  reaper: 'Reaper UCAV',
+  ghost: 'Phantom Drone',
+  mcv: 'Mobile Constr. Vehicle',
+  titan: 'Aegis Titan Mech',
+  prism: 'Prism Tank',
+  mirage: 'Mirage Tank',
+  kirov: 'Kirov Airship',
+  apoc: 'Apocalypse Tank',
+  falcon: 'Falcon Commander',
+  gunship: 'Dawn Plasma Gunship',
+  carrier: 'Meteor Sky Carrier',
+  // 13 Buildings
+  yard: 'Construction Yard',
+  power: 'Power Plant',
+  npower: 'Nuclear Reactor',
+  refinery: 'Ore Refinery',
+  barracks: 'Barracks',
+  factory: 'War Factory',
+  radar: 'Radar Spire',
+  laser: 'Laser Turret',
+  sam: 'SAM Battery',
+  railgun: 'Railgun Tower',
+  repair: 'Repair Bay',
+  tesla: 'Tesla Coil',
+  outpost: 'Supply Outpost',
+  // 8 Upgrades
+  ap: 'AP Munitions',
+  composite: 'Composite Armor',
+  engine: 'Turbo Engines',
+  mining: 'Ore Extraction',
+  bunker: 'Fortified Concrete',
+  super: 'Orbital Strike Auth',
+  lens: 'Prism Focusing Lens',
+  overload: 'Tesla Overcharge',
+};
+
+export const EN_UPGRADE_DESC = {
+  ap: 'All units weapon damage +20%',
+  composite: 'All units incoming damage -17%',
+  engine: 'All units movement speed +25%',
+  mining: 'Ore harvesting income +30%',
+  bunker: 'All buildings incoming damage -23%',
+  super: 'Unlocks Faction Superweapon (Ion Cannon / Tactical Nuke, 180s CD)',
+  lens: 'Prism, Particle Beam & Mirage damage +25%',
+  overload: 'Tesla Coil arc damage +25%',
+};
+
+export const EN_POWERS = {
+  scan: { name: 'Sat Scan', desc: 'Reveal a 10-tile area and detect stealth anywhere for 12s' },
+  emp: { name: 'EMP Blast', desc: 'Disable enemy vehicles & turrets in 4.5 tiles for 3.5s and strip shields' },
+  paradrop: { name: 'Front Drop', desc: 'Paradrop 4 Riflemen and 2 Rocket Troopers into target zone' },
+  ironcurtain: { name: 'Iron Curtain', desc: 'Grant 70% damage reduction to allied vehicles in 4.2 tiles for 4s' },
+};
+
+export const EN_HERO_SKILLS = {
+  titan: { name: 'Rail Pierce', desc: 'Fire an 11.5-tile piercing electromagnetic beam dealing 320 dmg + 1.5s stun' },
+  apoc: { name: 'Fusion Rush', desc: 'For 5s: +75% speed, -55% dmg taken, and fiery ram blasts around tank' },
+  carrier: { name: 'Swarm Strike', desc: 'Launch 6 interceptor drones for concentrated high-energy laser dives' },
+  kirov: { name: 'Carpet Bomb', desc: 'Drop 5 heavy incendiary bombs along flight vector' },
+};
+
+export const EN_MODULES = {
+  doubleBlink: { name: 'Twin Blink', tag: 'MOBILITY', desc: 'Blink holds 2 charges for consecutive dives or escapes' },
+  fieldStun: { name: 'Shock Field', tag: 'CONTROL', desc: 'Field release or Echo Slash stuns enemies for 1.2s' },
+  fieldHeal: { name: 'Nano Field', tag: 'SUSTAIN', desc: 'Converts 45% absorbed damage into area healing for allies' },
+  novaBurn: { name: 'Ember Nova', tag: 'BURST', desc: 'Star Nova leaves a 5s plasma burn zone (28 DPS)' },
+  fireAura: { name: 'Command Aura', tag: 'SQUAD', desc: 'Allies within 5 tiles of Falcon gain +20% attack speed' },
+  overcharge: { name: 'Overcharge', tag: 'TEMPO', desc: 'Falcon basic skill cooldown -20%, Nova charge +25%' },
+};
+
+export const EN_MODES = {
+  rift: 'Star Rift',
+  apex: 'Apex Mechs',
+  campaign: 'Campaign',
+  classic: 'Classic',
+  blitz: 'Blitz',
+  standoff: 'Standoff',
+  neutral: 'Outposts',
+};
+
+export const EN_BOSS_LINES = {
+  kirov: ['WARNING · KIROV AIRSHIP INBOUND', 'Soviet Kirov heavy dreadnought detected! Mobilize anti-air defenses immediately!'],
+  apoc: ['WARNING · APOCALYPSE TANK DEPLOYED', 'Enemy quad-track Apocalypse heavy tank has entered the sector — avoid head-on infantry trades!'],
+  carrier: ['CRITICAL ALERT · METEOR CARRIER AIRBORNE', 'Enemy Meteor Sky Carrier detected! Focus anti-air fire to neutralize its drone swarm!'],
+  titan: ['WARNING · ENEMY TITAN MECH DETECTED', 'Hostile Aegis Titan walking onto the field — spread units to dodge its Rail Pierce beam!'],
+  gunship: ['WARNING · DAWN GUNSHIP APPROACHING', 'Hostile plasma gunship advancing low — deploy SAM batteries immediately!'],
+};
+
+export const EN_STANCES = {
+  hold: 'Hold',
+  guard: 'Guard',
+  patrol: 'Patrol',
+  attackmove: 'Atk-Move',
+  attack: 'Attack',
+  move: 'Move',
+  harvest: 'Harvest',
+  capture: 'Capture',
+};
+
+export const EN_ARMOR = { light: 'Light', heavy: 'Heavy', air: 'Air' };
+
+export const EN_RANKS = {
+  '传奇统帅': 'LEGENDARY MARSHAL',
+  '王牌指挥': 'ACE COMMANDER',
+  '精锐上校': 'ELITE COLONEL',
+  '浴血奋战': 'HARD FOUGHT',
+  '险胜过关': 'NARROW VICTORY',
+  '重整旗鼓': 'REGROUP',
+  '势均力敌': 'STALEMATE',
+};
+
+// 三幕战役台词、目标与呼号精准英译表（保持模拟层确定性中文事件，在 UI/Drama 渲染层无损转译）
+export const EN_TEXT_MAP = {
+  '第 I 幕': 'ACT I',
+  '第 II 幕': 'ACT II',
+  '第 III 幕': 'ACT III',
+  '晨雾桥头': 'Misty Bridge',
+  '黑曜石核灾': 'Obsidian Core',
+  '天基终局': 'Orbital Endgame',
+  '第 I 幕《晨雾桥头》': 'ACT I · MISTY BRIDGE',
+  '第 II 幕《黑曜石核灾》': 'ACT II · OBSIDIAN CORE',
+  '第 III 幕《天基终局》': 'ACT III · ORBITAL ENDGAME',
+  '第 I 幕 · 晨雾桥头': 'ACT I · MISTY BRIDGE',
+  '第 II 幕 · 黑曜石核灾': 'ACT II · OBSIDIAN CORE',
+  '第 III 幕 · 天基终局': 'ACT III · ORBITAL ENDGAME',
+  'EVA · 战术情报中枢': 'EVA · TACTICAL INTEL',
+  'EVA · 空降指挥部': 'EVA · ORBITAL DROP',
+  'EVA · 最高战术警报': 'EVA · CRITICAL ALERT',
+  'EVA · 荣誉授勋频道': 'EVA · CITATION',
+  '陈凛上校 · 第一装甲旅': 'COL. CHEN · 1ST ARMOR',
+  '陈凛上校 · 幽灵突击队': 'COL. CHEN · GHOST OPS',
+  '陈凛上校 · 战地突击': 'COL. CHEN · ASSAULT',
+  '陈凛上校 · 轨道总指挥部': 'COL. CHEN · ORBITAL HQ',
+  '陈凛上校 · 战地嘉奖': 'COL. CHEN · COMMENDATION',
+  '陈凛上校 · 战区捷报': 'COL. CHEN · VICTORY',
+  '沃尔科夫元帅 · 加密嘲讽': 'MARSHAL VOLKOV · INTERCEPT',
+  '沃尔科夫元帅 · 绝境反击': 'MARSHAL VOLKOV · COUNTER',
+  '沃尔科夫元帅 · 紧急指令': 'MARSHAL VOLKOV · ALERT',
+  '沃尔科夫元帅 · 加密广播': 'MARSHAL VOLKOV · BROADCAST',
+  '沃尔科夫元帅 · 轨道突击': 'MARSHAL VOLKOV · ORBITAL',
+  '沃尔科夫元帅 · 胜利宣告': 'MARSHAL VOLKOV · DEFEAT',
+  '支线悬赏：占领任意河谷中立补给站（+$1,200 & 战术狂热 +40%）': 'BONUS: Capture any river Supply Outpost (+$1,200 & +40% Surge)',
+  '✓ 支线悬赏：占领任意河谷中立补给站（+$1,200 & 战术狂热 +40%）': '✓ BONUS COMPLETE: River Supply Outpost Secured',
+  '支线悬赏：3 分钟内炸毁首座敌方核电站（+$1,500 闪电突袭奖）': 'BONUS: Destroy first enemy Nuclear Reactor within 3m (+$1,500)',
+  '✓ 支线悬赏：3 分钟内炸毁首座敌方核电站（+$1,500 闪电突袭奖）': '✓ BONUS COMPLETE: Blitz Reactor Strike',
+  '支线悬赏：击坠敌方「陨星」航母或基洛夫旗舰（+$2,000 & 离子炮冷却 -25s）': 'BONUS: Shoot down Meteor Carrier or Kirov (+$2,000 & -25s Ion CD)',
+  '✓ 支线悬赏：击坠敌方「陨星」航母或基洛夫旗舰（+$2,000 & 离子炮冷却 -25s）': '✓ BONUS COMPLETE: Enemy Flagship Destroyed',
+  '守住河谷双桥，击退沃尔科夫先头部队突击': 'Hold the twin valley bridges against Marshal Volkov\'s vanguard.',
+  '雷暴增援已空降就位！做出战术抉择并渡桥强攻北岸指挥部': 'Storm reinforcements landed! Pick a command boost and storm the north HQ.',
+  '敌方指挥部告急！击溃沃尔科夫终极天启近卫队完成收官': 'Enemy HQ critical! Destroy Volkov\'s Veteran Apocalypse Guard to win.',
+  '突入玄武峡谷，摧毁敌方核电站引爆电网连锁过载': 'Breach the basalt canyon and destroy enemy Nuclear Reactors to overload their Tesla grid.',
+  '电网崩塌！迎击红军紧急升空的基洛夫反扑并推进主基地': 'Power grid collapsed! Intercept emergency Kirov airships and push the HQ.',
+  '荡平黑曜石峡谷红军指挥中心': 'Raze the Soviet Command Center in Obsidian Canyon.',
+  '迎战红军空天旗舰舰队，击坠「陨星」航母与基洛夫编队': 'Engage the Soviet Sky Armada — bring down the Meteor Carrier and Kirovs.',
+  '破晓总攻！携手满级 Lv3 王牌泰坦与天基离子炮踏平红军堡垒': 'Dawn Offensive! Lead your Lv3 Ace Titan & Ion Cannon into the Soviet fortress.',
+  '彻底摧毁红军总司令部，赢下未来战争最终胜利': 'Destroy the Soviet Supreme HQ to win the Future War.',
+  '指挥官！沃尔科夫的钢铁先锋正借晨雾强渡河谷双桥。顶住这波突击，轨道空降旅 35 秒后抵达桥头！':
+    'Commander! Volkov\'s armored vanguard is pushing through the mist across the bridges. Hold the line — orbital drop arrives in 35s!',
+  '雷暴已封锁玄武峡谷！敌方磁暴线圈全靠谷底两座核电站供能——炸毁首座核电站即可瘫痪整片电网！':
+    'Thunderstorm over Basalt Canyon! Enemy Tesla Coils run on two Nuclear Reactors — blow the first one to black out their grid!',
+  '「陨星」空天航母与基洛夫舰队已封锁夜空！指挥官，今夜平原将是你们的钢铁坟场！':
+    'Meteor Sky Carrier and Kirov Armada own the night sky! Tonight these plains become your graveyard, Commander!',
+  '东桥侧翼装甲突击！': 'EAST BRIDGE FLANK ASSAULT!',
+  '光盯着西桥可不够！我的火箭炮与暴君纵队已从东桥包抄你们的后方！':
+    'Watching only the West Bridge? My MLRS and Tyrant column are flanking your rear across the East Bridge!',
+  '盟军援军空降到达': 'ALLIED REINFORCEMENTS DROPPED',
+  '猎豹 II、光棱坦克与步兵小队已空降河谷桥头！': 'Cheetah II, Prism Tank, and infantry squads have landed at the bridgehead!',
+  '援军已就位 · 战术抉择就绪': 'REINFORCEMENTS READY · COMMAND CHOICE',
+  '雷暴掩护已到位！轨道空降增援已落位南岸桥头，请立即选择一项前线强化指令，渡桥反攻！':
+    'Storm cover established! Orbital drop has landed on the south bank — choose your tactical upgrade and counter-attack!',
+  '⚠ 沃尔科夫近卫天启出击！': '⚠ VOLKOV\'S GUARD APOCALYPSE!',
+  '敌方指挥部濒临崩塌，终极老兵天启坦克已投入死守！': 'Enemy HQ is falling — a Veteran Apocalypse heavy tank has deployed!',
+  '休想踏入指挥部半步！': 'NOT ONE STEP CLOSER TO MY HQ!',
+  '启动近卫装甲协议！老兵「天启」重坦，碾碎这群渡桥的入侵者！':
+    'Activating Imperial Guard Protocol! Veteran Apocalypse, crush these bridge-crossing invaders!',
+  '连锁核爆 · 电网瘫痪！': 'CHAIN MELTDOWN · TESLA GRID OFFLINE!',
+  '就是现在！核电殉爆引发了全谷过载，敌方磁暴线圈暂时停机！选好增援立刻全军突击！':
+    'Now! Reactor detonation overloaded the canyon grid — enemy Tesla Coils are disabled! Pick your strike and push!',
+  '基洛夫空艇紧急升空！': 'EMERGENCY KIROV LAUNCH!',
+  '炸毁反应堆又怎样？让高空基洛夫把整条峡谷炸成废墟！':
+    'You destroyed my reactors? Then my Kirov airship will carpet-bomb this entire canyon to rubble!',
+  '重装天启空降中线！': 'APOCALYPSE DROP AT CENTER!',
+  '你们的地面阵线不堪一击！天启突击群，给我碾平盟军中轴！':
+    'Your ground line is paper! Apocalypse drop pod, smash right through the Allied center!',
+  '破晓总攻 · Lv3 王牌泰坦空降': 'DAWN OFFENSIVE · LV3 ACE TITAN',
+  '晨光划破夜空，满级王牌泰坦与浮空炮艇加入终局决战！': 'Dawn breaks! A maxed Lv3 Ace Titan and Dawn Gunship join the final assault!',
+  '天基破晓 · 决胜时刻': 'ORBITAL DAWN · FINAL PUSH',
+  '黎明来了！满级 Lv3 精英王牌「泰坦」已空降战区，下达最终增援命令，一举终结这场战争！':
+    'Dawn is here! A Lv3 Ace Titan has dropped into the theater — issue the final command and end this war!',
+  '🔥 战术狂热激活！全军超频冲锋': '🔥 TACTICAL SURGE! ALL FORCES OVERCLOCKED',
+  '双杀连破': 'DOUBLE KILL',
+  '三杀破阵': 'TRIPLE BREAK',
+  '四杀主宰': 'QUAD DOMINANCE',
+  '钢铁洪流': 'STEEL TIDE',
+  '无双战神': 'UNSTOPPABLE',
+  '毁天灭地': 'APOCALYPTIC',
+  '缺少生产建筑': 'Missing Producer',
+  '前置科技未解锁': 'Tech Locked',
+  '资金不足': 'Insufficient Funds',
+  '已研发': 'Researched',
+  '研发中': 'Researching',
+  '阵营限定': 'Faction Only',
+  '全歼敌方建筑': 'All Enemy Buildings Destroyed',
+  '星核积分达标': 'Star Rift Score Reached',
+  '时限结算': 'Time Limit Decision',
+  '星核争夺': 'Star Rift',
+  '机甲决战': 'Apex Mechs',
+  '剧情战役': 'Campaign',
+  '经典歼灭': 'Classic',
+  '闪电战': 'Blitz',
+  '重装对决': 'Standoff',
+  '中立争夺': 'Outposts',
+};
+
+export function translateZhToEn(text) {
+  if (!text) return text;
+  if (EN_TEXT_MAP[text]) return EN_TEXT_MAP[text];
+  // 常见动态模板兜底翻译
+  const mBonus = text.match(/^✦ 支线悬赏达成 · \+\$([\d,]+)$/);
+  if (mBonus) return `✦ BONUS COMPLETE · +$${mBonus[1]}`;
+  const mNuke = text.match(/^敌方核电殉爆 · 军费 \+\$([\d,]+)$/);
+  if (mNuke) return `REACTOR MELTDOWN · +$${mNuke[1]}`;
+  const mSurge = text.match(/^(\d+) 个作战单位攻速机动飙升 10 秒/);
+  if (mSurge) return `${mSurge[1]} units overclocked for 10s · +22% Emergency Repair · +$400`;
+  const mDone = text.match(/^✦ 新手战术特训完成/);
+  if (mDone) return '✦ TACTICAL DRILL COMPLETE · +$300';
+  return text;
+}
+
+export function helpManualHtml(lang, keys = {}) {
+  const k = (id, def) => (keys[id] || def).toUpperCase();
+  if (lang === 'en') {
+    return `<div class="help-title">COMMANDER FIELD MANUAL <button id="closeHelp" class="help-key">CLOSE ×</button></div>
+      <div class="help-tips"><b>Roster & Teams</b> Configure 2–8 seats before deployment (up to 1 human). Teammates share vision and Star Rift points while managing independent funds. Click STATUS to inspect seats or jump camera; in Spectator mode press Space to jump to active combat and +/- to adjust speed.</div>
+      <div id="riftHelp" class="help-tips">
+        <b>Star Rift Domination</b> Hold the active Rift ring with ground combat units (+1 pt/s, first team to 75 wins; contested rings pause scoring). The site rotates every 40s with a 10s beacon preview.<br>
+        <b>U</b> Rally All Forces · <b>J</b> Select Falcon Commander (respawns 15s after loss if Yard stands; kills refund 2s basic cooldown)<br>
+        <b>Z</b> Phase Blink (press again within 4s to Recall & heal 50% of damage taken) · <b>W</b> Aegis Field (55% ally damage absorb; Recall during Field unleashes golden Echo Slash)<br>
+        <b>Tab</b> Star Nova Ultimate (100% charge → 0.8s blast dealing heavy AoE damage + 1.2s stun + allied ground heal) · <b>L</b> Quick-deploy ready building near Yard.
+      </div>
+      <p class="touch-tip">Touch: Tap to select, long-press to command, two-finger drag/pinch to pan & zoom.</p>
+      <div class="help-grid">
+        <div><b>Left Drag/Click</b> Select / Box-Select</div><div><b>Right Click</b> Move / Attack / Rally</div>
+        <div><b>${k('attackmove', 'A')}</b> Attack-Move</div><div><b>${k('patrol', 'R')}</b> Patrol (Units) / Repair (Buildings)</div>
+        <div><b>${k('hold', 'G')}</b> Hold ⇄ Guard Stance</div><div><b>${k('stop', 'S')}</b> Stop & Clear Queue</div>
+        <div><b>Shift</b> Queue Orders / ×5 Production</div><div><b>1–9</b> Control Groups (Ctrl+# assign, double-tap focus)</div>
+        <div><b>${k('idle', 'F')}</b> Idle Combat Unit · <b>I</b> Idle Harvester</div><div><b>${k('deploy', 'D')}</b> Deploy MCV / Artillery Siege · <b>${k('sell', 'X')}</b> Sell</div>
+        <div><b>F2 / F3</b> Commander Powers · <b>${k('superweapon', 'V')}</b> Superweapon</div><div><b>${k('heroSkill', 'W')}</b> Hero Ultimate · <b>${k('surge', 'T')}</b> Surge · <b>${k('pause', 'P')}</b> Pause · <b>${k('home', 'H')}</b> Base</div>
+        <div><b>${k('tabBuildings', 'B')}/${k('tabInfantry', 'N')}/${k('tabVehicles', 'C')}/${k('tabTech', 'K')}</b> Build Tabs</div><div><b>+/-</b> Speed · <b>F9</b> Quick Save · <b>Space</b> Jump to Alert</div>
+      </div>
+      <div class="help-tips">Pro Tip: Hover enemy defense towers to inspect their live firing range; customize all hotkeys anytime via the in-match Settings drawer (⚙).</div>`;
+  }
+  return `<div class="help-title">指挥官手册 <button id="closeHelp" class="help-key">关闭　×</button></div>
+    <div class="help-tips"><b>席位与组队</b>　部署时可配置 2～8 个席位，最多一名真人。队友共享视野和星核积分，资源与指挥独立。点「战况」查看各席状态并定位友军。纯电脑观战时可点席位或按 ${k('home', 'H')} 切换基地，空格跳转交战区，按 + / − 调整速度。</div>
+    <div id="riftHelp" class="help-tips">
+      <b>星核争夺</b>　用地面作战单位独占光圈，每队每秒得 1 分，先到 75 分获胜。多队同时在圈内不计分。每 40 秒轮换一次，换区前 10 秒点亮下一据点预告信标，点击比分定位当前星核。<br>
+      <b>U</b> 全军集结　<b>J</b> 选中白隼（保留建造厂，阵亡 15 秒后重返前线；参与击杀缩减基础技能冷却 2 秒）<br>
+      <b>Z</b> 选点折跃（4 秒内再按回溯并恢复期间损血的一半）　<b>W</b> 相位力场（吸收 55% 伤害，力场期间回溯释放金色回斩）<br>
+      <b>Tab · 星穹裂变</b>（满 100% 选点引爆高伤+1.2s 瘫痪+友军急救）　<b>L</b> 就绪建筑自动部署到基地。
+    </div>
+    <p class="touch-tip">触屏：轻点选择，长按下令，双指拖动或缩放。折跃时拖动瞄准，松手施放。</p>
+    <div class="help-grid">
+      <div><b>左键</b> 框选 / 点选</div><div><b>右键</b> 移动 / 攻击 / 设集结点</div>
+      <div><b>${k('attackmove', 'A')}</b> 攻击移动</div><div><b>${k('patrol', 'R')}</b> 巡逻（部队）/ 维修（建筑）</div>
+      <div><b>${k('hold', 'G')}</b> 固守 ⇄ 警戒</div><div><b>${k('stop', 'S')}</b> 停止（清空队列）</div>
+      <div><b>Shift</b> 排队指令 / ×5 生产</div><div><b>1-9</b> 编队（Ctrl+数字保存，双击跳视角）</div>
+      <div><b>${k('idle', 'F')}</b> 空闲部队　<b>I</b> 空闲矿车</div><div><b>${k('deploy', 'D')}</b> 基地车展开 / 火炮架设　<b>${k('sell', 'X')}</b> 变卖</div>
+      <div><b>F2/F3</b> 指挥官支援　<b>${k('superweapon', 'V')}</b> 超级武器</div><div><b>${k('heroSkill', 'W')}</b> 终极技　<b>${k('surge', 'T')}</b> 战术狂热　<b>${k('pause', 'P')}</b> 暂停　<b>${k('home', 'H')}</b> 回基地</div>
+      <div><b>${k('tabBuildings', 'B')}/${k('tabInfantry', 'N')}/${k('tabVehicles', 'C')}/${k('tabTech', 'K')}</b> 建造页切换</div><div><b>+/-</b> 变速　<b>F9</b> 快存　<b>空格</b> 跳警报</div>
+    </div>
+    <div class="help-tips">进阶技巧：悬停敌方防御塔可实时预览火力覆盖半径；局内点击右上角 ⚙ 设置可随时自定义全部快捷键。</div>`;
+}

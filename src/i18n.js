@@ -1,4 +1,9 @@
-// PR #17 双语国际化系统（中文 ZH / English EN）：覆盖大厅部署、机库遥测、荣誉勋章墙、局内设置、指挥坞与语音语言同步
+// PR #17/#18 全量双语国际化系统（中文 ZH / English EN）：覆盖大厅、机库、勋章墙、局内建造/提示/指挥坞/剧情/战报/手册与语音同步
+
+import {
+  EN_ITEMS, EN_UPGRADE_DESC, EN_POWERS, EN_HERO_SKILLS, EN_MODULES, EN_MODES,
+  EN_BOSS_LINES, EN_STANCES, EN_ARMOR, EN_RANKS, translateZhToEn, helpManualHtml,
+} from './i18nCatalog.js';
 
 export const SUPPORTED_LANGS = ['zh', 'en'];
 
@@ -90,8 +95,15 @@ export const I18N = {
     setCamSpeed: '镜速',
     saveBtn: '💾 保存战局',
     loadBtn: '📂 读取战局',
+    keybindsBtn: '⌨ 自定义快捷键',
     reopenOnboard: '🎓 重开新手 90 秒引导',
     leaveBtn: '结束本局，返回部署',
+    keybindTitle: '自定义快捷键',
+    keybindHint: '点击任意按键后按下新字母键即可改键（冲突键自动对调；1–9 保留给战术编队）',
+    keybindReset: '恢复默认',
+    keybindPresetStd: '未来战争标准',
+    keybindPresetClassic: '经典 RTS 预设',
+    keybindPress: '请按键…',
     onboardHeader: (i, tot) => `新手特训 · ${i} / ${tot}`,
     onboardSkip: '跳过',
     onboardDone: '完成特训 · 领取 $300',
@@ -202,8 +214,15 @@ export const I18N = {
     setCamSpeed: 'Cam',
     saveBtn: '💾 Save Match',
     loadBtn: '📂 Load Save',
+    keybindsBtn: '⌨ Custom Keybinds',
     reopenOnboard: '🎓 Replay 90s Training',
     leaveBtn: 'Abort Match · Return to Lobby',
+    keybindTitle: 'CUSTOM KEYBINDS',
+    keybindHint: 'Click any binding and press a letter key to remap (conflicts auto-swap; 1–9 reserved for control groups).',
+    keybindReset: 'Reset Defaults',
+    keybindPresetStd: 'Standard Layout',
+    keybindPresetClassic: 'Classic RTS Layout',
+    keybindPress: 'Press key…',
     onboardHeader: (i, tot) => `TACTICAL DRILL · ${i} / ${tot}`,
     onboardSkip: 'SKIP',
     onboardDone: 'COMPLETE DRILL · +$300',
@@ -237,6 +256,87 @@ export function setLang(lang) {
 
 export function dict(lang = currentLang) {
   return I18N[normalizeLang(lang)] || I18N.zh;
+}
+
+export function isEn(lang = currentLang) {
+  return normalizeLang(lang) === 'en';
+}
+
+export function locItemName(id, fallback = '') {
+  if (!isEn()) return fallback || id;
+  return EN_ITEMS[id] || fallback || id;
+}
+
+export function locUpgradeDesc(id, fallback = '') {
+  if (!isEn()) return fallback;
+  return EN_UPGRADE_DESC[id] || fallback;
+}
+
+export function locPower(power) {
+  if (!power || !isEn()) return power;
+  const en = EN_POWERS[power.id];
+  return en ? { ...power, name: en.name, desc: en.desc } : power;
+}
+
+export function locHeroSkill(unitType, spec) {
+  if (!spec || !isEn()) return spec;
+  const en = EN_HERO_SKILLS[unitType];
+  return en ? { ...spec, name: en.name, desc: en.desc } : spec;
+}
+
+export function locModule(id, mod) {
+  if (!mod || !isEn()) return mod;
+  const en = EN_MODULES[id];
+  return en ? { ...mod, name: en.name, tag: en.tag, desc: en.desc } : mod;
+}
+
+export function locModeName(modeKey, fallback = '') {
+  if (!isEn()) return fallback;
+  return EN_MODES[modeKey] || fallback;
+}
+
+export function locDiffName(diffKey, fallback = '') {
+  if (!isEn()) return fallback;
+  return I18N.en.diffs[diffKey] || fallback;
+}
+
+export function locArmor(armor) {
+  if (!isEn()) return { light: '轻甲', heavy: '重甲', air: '空中' }[armor] || armor;
+  return EN_ARMOR[armor] || armor;
+}
+
+export function locStance(stance) {
+  if (!isEn()) {
+    return { hold: '固守', guard: '警戒', patrol: '巡逻', attackmove: '攻击移动', attack: '攻击', move: '移动', harvest: '采矿', capture: '占领' }[stance] || stance;
+  }
+  return EN_STANCES[stance] || stance;
+}
+
+export function locBossLine(unitType, fallback) {
+  if (!isEn()) return fallback;
+  return EN_BOSS_LINES[unitType] || fallback;
+}
+
+export function locRankLabel(zhLabel) {
+  if (!isEn()) return zhLabel;
+  return EN_RANKS[zhLabel] || zhLabel;
+}
+
+export function locText(zhText) {
+  if (!isEn()) return zhText;
+  return translateZhToEn(zhText);
+}
+
+export function refreshHelpManual(lang = currentLang, keys = {}, doc = typeof document !== 'undefined' ? document : null) {
+  const card = doc?.querySelector?.('#helpPanel .help-card');
+  if (!card) return;
+  const riftHidden = doc.getElementById('riftHelp')?.hidden;
+  card.innerHTML = helpManualHtml(normalizeLang(lang), keys);
+  const closeBtn = doc.getElementById('closeHelp');
+  const panel = doc.getElementById('helpPanel');
+  if (closeBtn && panel) closeBtn.onclick = () => panel.classList.add('hidden');
+  const riftHelp = doc.getElementById('riftHelp');
+  if (riftHelp && riftHidden !== undefined) riftHelp.hidden = riftHidden;
 }
 
 function setText(el, text) {
@@ -357,8 +457,14 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setLabelKeepInput('edgeScrollChk', d.setEdgeScroll, doc);
   setText(doc.getElementById('saveGameBtn'), d.saveBtn);
   setText(doc.getElementById('loadGameBtn'), d.loadBtn);
+  setText(doc.getElementById('keybindsBtn'), d.keybindsBtn);
   setText(doc.getElementById('reopenOnboardBtn'), d.reopenOnboard);
   setText(doc.getElementById('leaveBtn'), d.leaveBtn);
+  setText(doc.getElementById('keybindTitle'), d.keybindTitle);
+  setText(doc.getElementById('keybindHint'), d.keybindHint);
+  setText(doc.getElementById('resetKeybindsBtn'), d.keybindReset);
+  setText(doc.getElementById('presetStdBtn'), d.keybindPresetStd);
+  setText(doc.getElementById('presetClassicBtn'), d.keybindPresetClassic);
   setText(doc.getElementById('onboardSkip'), d.onboardSkip);
   setText(doc.getElementById('onboardDone'), d.onboardDone);
   setText(doc.getElementById('restartBtn'), d.restartBtn);

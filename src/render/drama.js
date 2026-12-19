@@ -2,6 +2,7 @@
 // 自动响应全模式高光事件（Boss 首现红警、首个 Lv3 王牌授勋、超武锁定、战役剧情播报与天象骤变）
 
 import { UNITS } from '../config.js';
+import { isEn, locBossLine, locItemName, locText } from '../i18n.js';
 
 const PORTRAITS = {
   eva: `<svg viewBox="0 0 64 64" aria-hidden="true">
@@ -79,9 +80,9 @@ export class DramaHUD {
   showEva({ speaker = 'eva', callsign = 'EVA · 战术情报中枢', tone = 'ally', title = '', text = '' }, duration = 6.2) {
     if (!this.commsEl) return;
     if (this.portraitEl) this.portraitEl.innerHTML = PORTRAITS[speaker] || PORTRAITS.eva;
-    if (this.callsignEl) this.callsignEl.textContent = callsign;
-    if (this.titleEl) this.titleEl.textContent = title;
-    if (this.textEl) this.textEl.textContent = text;
+    if (this.callsignEl) this.callsignEl.textContent = locText(callsign);
+    if (this.titleEl) this.titleEl.textContent = locText(title);
+    if (this.textEl) this.textEl.textContent = locText(text);
     this.commsEl.className = `tone-${tone} show`;
     this.commsEl.hidden = false;
     this.commsTtl = duration;
@@ -89,8 +90,8 @@ export class DramaHUD {
 
   showBanner(level, title, sub = '', duration = 4.2) {
     if (!this.bannerEl) return;
-    if (this.bannerTitleEl) this.bannerTitleEl.textContent = title;
-    if (this.bannerSubEl) this.bannerSubEl.textContent = sub;
+    if (this.bannerTitleEl) this.bannerTitleEl.textContent = locText(title);
+    if (this.bannerSubEl) this.bannerSubEl.textContent = locText(sub);
     this.bannerEl.className = `lvl-${level} show`;
     this.bannerEl.hidden = false;
     this.bannerTtl = duration;
@@ -99,7 +100,7 @@ export class DramaHUD {
   showCombo(count, label, bounty, tier = 1) {
     if (!this.comboEl) return;
     if (this.comboCountEl) this.comboCountEl.textContent = `×${count}`;
-    if (this.comboLabelEl) this.comboLabelEl.textContent = label;
+    if (this.comboLabelEl) this.comboLabelEl.textContent = locText(label);
     if (this.comboBountyEl) this.comboBountyEl.textContent = `+$${bounty}`;
     this.comboEl.className = `tier-${Math.min(5, tier)} show`;
     this.comboEl.hidden = false;
@@ -108,11 +109,11 @@ export class DramaHUD {
 
   setObjective(act, name, stage, total, text, bonusText = null, bonusDone = false) {
     if (!this.objEl) return;
-    if (this.objActEl) this.objActEl.textContent = `${act} · ${name} (${stage}/${total})`;
-    if (this.objTextEl) this.objTextEl.textContent = text;
+    if (this.objActEl) this.objActEl.textContent = `${locText(act)} · ${locText(name)} (${stage}/${total})`;
+    if (this.objTextEl) this.objTextEl.textContent = locText(text);
     this.objEl.hidden = false;
     if (this.bonusEl && bonusText) {
-      this.bonusEl.textContent = bonusText;
+      this.bonusEl.textContent = locText(bonusText);
       this.bonusEl.classList.toggle('done', !!bonusDone);
       this.bonusEl.hidden = false;
     }
@@ -137,30 +138,35 @@ export class DramaHUD {
           this.renderer.scenic.triggerLightning(cx + 3, cy - 3);
         }
       } else if (e.type === 'bossAlert') {
-        const line = BOSS_LINES[e.unitType];
+        const line = locBossLine(e.unitType, BOSS_LINES[e.unitType]);
         if (line) {
-          this.showBanner('danger', line[0], '战区高威胁目标现身 · 请立即部署反制力量', 4.6);
-          this.showEva({ speaker: 'eva', callsign: 'EVA · 最高战术警报', tone: 'danger', title: line[0], text: line[1] }, 5.6);
+          this.showBanner('danger', line[0], isEn() ? 'High-threat dreadnought detected · Deploy countermeasures!' : '战区高威胁目标现身 · 请立即部署反制力量', 4.6);
+          this.showEva({ speaker: 'eva', callsign: isEn() ? 'EVA · CRITICAL ALERT' : 'EVA · 最高战术警报', tone: 'danger', title: line[0], text: line[1] }, 5.6);
           if (this.renderer?.scenic && this.renderer.scenic.weather === 'rain') {
             this.renderer.scenic.triggerLightning(e.x, e.y);
           }
         }
       } else if (e.type === 'promote' && e.level >= 2 && e.side === world?.humanSide) {
-        const name = UNITS[e.unitType]?.name || '作战单位';
-        this.showBanner('gold', `★ 王牌授勋 · ${name} 晋升 Lv3 精英`, '解锁赤金强化火力、暴击穿透与贴地王牌光环！', 4.2);
+        const name = locItemName(e.unitType, UNITS[e.unitType]?.name || (isEn() ? 'Combat Unit' : '作战单位'));
+        this.showBanner('gold',
+          isEn() ? `★ ACE PROMOTION · ${name} LV3 ELITE` : `★ 王牌授勋 · ${name} 晋升 Lv3 精英`,
+          isEn() ? 'Unlocked golden firepower boost, critical penetration & Ace halo!' : '解锁赤金强化火力、暴击穿透与贴地王牌光环！', 4.2);
         if (!this.aceAnnounced) {
           this.aceAnnounced = true;
           this.showEva({
-            speaker: 'eva', callsign: 'EVA · 荣誉授勋频道', tone: 'gold',
-            title: '首位 Lv3 精英王牌诞生',
-            text: `${name} 在激战中晋升为最高级 Lv3 精英王牌！火力弹道全面强化并获得地面金环标识。`,
+            speaker: 'eva', callsign: isEn() ? 'EVA · CITATION' : 'EVA · 荣誉授勋频道', tone: 'gold',
+            title: isEn() ? 'First Lv3 Elite Ace Promoted' : '首位 Lv3 精英王牌诞生',
+            text: isEn() ? `${name} reached Lv3 Elite Ace rank with upgraded firepower and golden chevron halo.`
+              : `${name} 在激战中晋升为最高级 Lv3 精英王牌！火力弹道全面强化并获得地面金环标识。`,
           }, 5.4);
         }
       } else if (e.type === 'superLaunch') {
         const isEnemy = world && world.hostile(world.humanSide, e.side);
         this.showBanner(isEnemy ? 'danger' : 'info',
-          isEnemy ? '⚠ 最高警报 · 敌方超级武器发射！' : '✦ 我方超级武器轨道锁定！',
-          isEnemy ? '立即分散部队避开落点冲击波！' : '毁灭性打击即将降临目标坐标！', 4.2);
+          isEnemy ? (isEn() ? '⚠ ALERT · ENEMY SUPERWEAPON LAUNCHED!' : '⚠ 最高警报 · 敌方超级武器发射！')
+            : (isEn() ? '✦ ORBITAL SUPERWEAPON LOCKED!' : '✦ 我方超级武器轨道锁定！'),
+          isEnemy ? (isEn() ? 'Scatter forces immediately to evade blast impact!' : '立即分散部队避开落点冲击波！')
+            : (isEn() ? 'Catastrophic orbital strike inbound on target coordinates!' : '毁灭性打击即将降临目标坐标！'), 4.2);
       }
     }
   }

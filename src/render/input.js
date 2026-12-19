@@ -4,6 +4,7 @@ import { T, BUILDINGS, RIFT, POWERS, HERO_SKILLS, TICK_RATE } from '../config.js
 import { visibleToPlayer } from '../sim/visibility.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
 import { classifyUnitVoice, pickGroupVoiceClass } from '../voiceCatalog.js';
+import { DEFAULT_KEYBINDS, resolveKeyAction } from '../keybinds.js';
 
 export class Input {
   constructor(game, canvas, world, camera, sound, renderer) {
@@ -678,79 +679,133 @@ export class Input {
     this.game.userCam = true;
   }
 
+  selectControlGroup(k, forceFocus = false) {
+    const w = this.world;
+    if (!this.groups[k]?.length) return false;
+    this.groups[k] = this.groups[k].filter(id => w.entities.get(id)?.side === 'player');
+    if (!this.groups[k].length) return false;
+    this.game.selection = new Set(this.groups[k]);
+    const grpUnits = this.groups[k].map(id => w.entities.get(id)).filter(u => u?.kind === 'unit');
+    this.sound.play({
+      type: 'select',
+      heavy: grpUnits.some(u => !w.unitDef(u)?.inf),
+      unitClass: pickGroupVoiceClass(grpUnits, u => w.unitDef(u)),
+    });
+    const now2 = performance.now();
+    if (forceFocus || (this.lastGroup === k && now2 - this.lastGroupT < 350)) {
+      const sel2 = [...this.game.selection].map(id => w.entities.get(id)).filter(Boolean);
+      if (sel2.length) {
+        this.cam.x = sel2.reduce((s, u) => s + u.x, 0) / sel2.length;
+        this.cam.y = sel2.reduce((s, u) => s + u.y, 0) / sel2.length;
+        this.game.userCam = true;
+      }
+    }
+    this.lastGroup = k;
+    this.lastGroupT = now2;
+    this.updateCursorState();
+    return true;
+  }
+
   onKey(e, down) {
-    const k = e.key.toLowerCase();
+    if (typeof document !== 'undefined' && document.getElementById('keybindDialog')?.open && !e._action) return;
+    const k = (e.key || '').toLowerCase();
+    const binds = this.game.keybinds || DEFAULT_KEYBINDS;
+    const action = e._action || resolveKeyAction(binds, k);
     if (down) {
       if (e.repeat) return; // 按住不松的 keydown repeat 一律忽略：否则 G 疯狂切换固守/警戒、P 抖动暂停
       this.sound.unlock();
-      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'q', 'e'].includes(k)) { this.keys.add(k); if (k.startsWith('arrow')) e.preventDefault(); }
+      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'q', 'e'].includes(k) && !action) {
+        this.keys.add(k);
+        if (k.startsWith('arrow')) e.preventDefault?.();
+      }
       const w = this.world;
-      if (w.observing && !['p', 'm', 'h', '=', '+', '-', '_', 'f1', 'escape', ' '].includes(k)) return;
+      const obsAllowed = ['pause', 'home'].includes(action) || ['m', '=', '+', '-', '_', 'f1', 'escape', ' '].includes(k);
+      if (w.observing && !obsAllowed) return;
       const ids = this.selectedUnits().map(u => u.id);
-      if ((this.game.blinkTarget || this.game.novaTarget || this.game.powerTarget) && ['a', 'r', 'h', 'escape', 'p'].includes(k)) {
+      if ((this.game.blinkTarget || this.game.novaTarget || this.game.powerTarget)
+        && (['attackmove', 'patrol', 'home', 'pause'].includes(action) || k === 'escape')) {
         this.setBlink(false);
         this.setNova(false);
         this.setPowerTarget(null);
         if (k === 'escape') return;
       }
+      if (action) {
+        switch (action) {
+          case 'heroSkill':
+            if (w.rift) this.riftAction('field');
+            else this.castSelectedHeroSkill();
+            this.updateCursorState();
+            return;
+          case 'surge': if (!w.observing) w.issueCommand('player', { type: 'surge' }); this.updateCursorState(); return;
+          case 'attackmove': if (ids.length) this.attackMove = true; this.updateCursorState(); return;
+          case 'patrol':
+            if (this.selectedUnits().some(u => u.type !== 'harvester')) { this.patrolMode = true; this.attackMove = false; this.updateCursorState(); return; }
+            {
+              const bs = this.selectedBuildings().filter(b => b.hp < b.maxHp || b.repairSelf);
+              if (bs.length) {
+                const turningOn = bs.some(b => !b.repairSelf);
+                for (const b of bs) w.issueCommand('player', { type: 'repairBuilding', id: b.id });
+                w.messages.push({ side: 'player', text: turningOn ? '建筑开始挂机维修（$0.5/HP）' : '已停止维修', ttl: 90 });
+                this.game.userPlay = true;
+              }
+            }
+            this.updateCursorState();
+            return;
+          case 'hold': if (ids.length) w.issueCommand('player', { type: 'hold', ids }); this.updateCursorState(); return;
+          case 'idle': {
+            const idle = w.unitsOf('player').filter(u => u.weapon && (!u.order || u.order.type === 'idle') && (!u.oq || !u.oq.length));
+            if (idle.length) {
+              this.idleIdx = ((this.idleIdx ?? -1) + 1) % idle.length;
+              const pick = idle[this.idleIdx % idle.length];
+              if (e.shiftKey) this.game.selection.add(pick.id);
+              else this.game.selection = new Set([pick.id]);
+              this.cam.x = pick.x; this.cam.y = pick.y; this.game.userCam = true;
+              this.sound.play({
+                type: 'select',
+                heavy: !w.unitDef(pick)?.inf,
+                unitClass: classifyUnitVoice(pick.type, w.unitDef(pick)),
+              });
+            }
+            this.updateCursorState();
+            return;
+          }
+          case 'superweapon': this.startSuperTarget(); this.updateCursorState(); return;
+          case 'stop': w.issueCommand('player', { type: 'stop', ids }); this.updateCursorState(); return;
+          case 'deploy': w.issueCommand('player', { type: 'deploy', ids }); this.updateCursorState(); return;
+          case 'tabBuildings': document.querySelector('.tab[data-tab="buildings"]')?.click(); this.updateCursorState(); return;
+          case 'tabInfantry': document.querySelector('.tab[data-tab="infantry"]')?.click(); this.updateCursorState(); return;
+          case 'tabVehicles': document.querySelector('.tab[data-tab="vehicles"]')?.click(); this.updateCursorState(); return;
+          case 'tabTech': document.querySelector('.tab[data-tab="tech"]')?.click(); this.updateCursorState(); return;
+          case 'sell': {
+            const b = this.selectedBuildings()[0];
+            if (b) { w.issueCommand('player', { type: 'sell', id: b.id }); this.game.selection.delete(b.id); }
+            this.updateCursorState();
+            return;
+          }
+          case 'pause': this.game.paused = !this.game.paused; this.updateCursorState(); return;
+          case 'home': {
+            if (w.observing) {
+              const living = w.sideIds.filter(side => !w.eliminated.has(side) && (w.spectating || w.allied('player', side)));
+              if (!living.length) break;
+              this.baseIndex = ((this.baseIndex ?? -1) + 1) % living.length;
+              this.focusSeat(living[this.baseIndex]);
+            } else this.focusSeat('player');
+            this.updateCursorState();
+            return;
+          }
+        }
+      }
       switch (k) {
         case 'tab': if (w.rift) { e.preventDefault?.(); this.riftAction('nova'); } break;
         case 'z': this.riftAction('blink'); break;
-        case 'w':
-          if (w.rift) this.riftAction('field');
-          else this.castSelectedHeroSkill();
-          break;
         case 'u': this.riftAction('rally'); break;
         case 'j': this.riftAction('pilot'); break;
         case 'l': this.riftAction('placeNearBase'); break;
-        case 't': if (!w.observing) w.issueCommand('player', { type: 'surge' }); break;
-        case 'a': if (ids.length) this.attackMove = true; break;
-        case 'r': // 巡逻模式：再左键/右键定第二点（Shift=排队追加，右键/Esc退出）
-          if (this.selectedUnits().some(u => u.type !== 'harvester')) { this.patrolMode = true; this.attackMove = false; break; }
-          { // 选中建筑：R = 挂机维修开关（按修理厂同价自修 $0.5/HP）
-            const bs = this.selectedBuildings().filter(b => b.hp < b.maxHp || b.repairSelf);
-            if (bs.length) {
-              const turningOn = bs.some(b => !b.repairSelf);
-              for (const b of bs) w.issueCommand('player', { type: 'repairBuilding', id: b.id });
-              w.messages.push({ side: 'player', text: turningOn ? '建筑开始挂机维修（$0.5/HP）' : '已停止维修', ttl: 90 });
-              this.game.userPlay = true;
-            }
-          }
-          break;
-        case 'g': // 固守/警戒切换：HOLD 原地开火 → GUARD 小范围追击，来回切
-          if (ids.length) w.issueCommand('player', { type: 'hold', ids }); break;
-        case 'f': { // 选中空闲战斗单位（再按轮切下一个，Shift=追加选中）
-          const idle = w.unitsOf('player').filter(u => u.weapon && (!u.order || u.order.type === 'idle') && (!u.oq || !u.oq.length));
-          if (idle.length) {
-            this.idleIdx = ((this.idleIdx ?? -1) + 1) % idle.length;
-            const pick = idle[this.idleIdx % idle.length];
-            if (e.shiftKey) this.game.selection.add(pick.id);
-            else this.game.selection = new Set([pick.id]);
-            this.cam.x = pick.x; this.cam.y = pick.y; this.game.userCam = true;
-            this.sound.play({
-              type: 'select',
-              heavy: !w.unitDef(pick)?.inf,
-              unitClass: classifyUnitVoice(pick.type, w.unitDef(pick)),
-            });
-          }
-          break;
-        }
         case 'i': { // 选中空闲采矿车
           const harvs = w.unitsOf('player').filter(u => u.type === 'harvester' && u.harvest?.state === 'idle' && !u.path);
           if (harvs.length) {
             if (e.shiftKey) harvs.forEach(u => this.game.selection.add(u.id));
             else this.game.selection = new Set(harvs.map(u => u.id));
-            this.sound.play({ type: 'select' });
-          }
-          break;
-        }
-        case 'v': this.startSuperTarget(); break;
-        case 's': w.issueCommand('player', { type: 'stop', ids }); break;
-        case 'd': w.issueCommand('player', { type: 'deploy', ids }); break;
-        case 't': { // 全选屏内战斗单位
-          const ids2 = w.unitsOf('player').filter(u => u.weapon && this.onScreen(u)).map(u => u.id);
-          if (ids2.length) {
-            this.game.selection = new Set(ids2);
             this.sound.play({ type: 'select' });
           }
           break;
@@ -763,29 +818,10 @@ export class Input {
           }
           break;
         }
-        case 'b': document.querySelector('.tab[data-tab="buildings"]')?.click(); break; // 建筑页
-        case 'n': document.querySelector('.tab[data-tab="infantry"]')?.click(); break;  // 步兵页
-        case 'c': document.querySelector('.tab[data-tab="vehicles"]')?.click(); break;  // 载具页
-        case 'k': document.querySelector('.tab[data-tab="tech"]')?.click(); break;       // 科技页
-        case 'x': {
-          const b = this.selectedBuildings()[0];
-          if (b) { w.issueCommand('player', { type: 'sell', id: b.id }); this.game.selection.delete(b.id); }
-          break;
-        }
-        case 'p': this.game.paused = !this.game.paused; break;
         case 'm':
           this.sound.setSetting('muted', !this.sound.settings.muted);
           document.getElementById('muteChk').checked = this.sound.settings.muted;
           break;
-        case 'h': {
-          if (w.observing) {
-            const living = w.sideIds.filter(side => !w.eliminated.has(side) && (w.spectating || w.allied('player', side)));
-            if (!living.length) break;
-            this.baseIndex = ((this.baseIndex ?? -1) + 1) % living.length;
-            this.focusSeat(living[this.baseIndex]);
-          } else this.focusSeat('player');
-          break;
-        }
         case '=': case '+': this.game.speedIdx = Math.min(this.game.SPEEDS.length - 1, this.game.speedIdx + 1); break;
         case '-': case '_': this.game.speedIdx = Math.max(0, this.game.speedIdx - 1); break;
         case 'f1': // P2-10 游戏内帮助面板（进阶操作教学常驻游戏内）
@@ -841,29 +877,8 @@ export class Input {
         }
         default:
           if (/^[1-9]$/.test(k)) {
-            if (e.ctrlKey || e.metaKey) { this.groups[k] = ids; e.preventDefault(); }
-            else if (this.groups[k]?.length) {
-              // 召回即剔除死亡/失散 id 并持久化，编组不会越用越"虚"
-              this.groups[k] = this.groups[k].filter(id => w.entities.get(id)?.side === 'player');
-              this.game.selection = new Set(this.groups[k]);
-              const grpUnits = this.groups[k].map(id => w.entities.get(id)).filter(u => u?.kind === 'unit');
-              this.sound.play({
-                type: 'select',
-                heavy: grpUnits.some(u => !w.unitDef(u)?.inf),
-                unitClass: pickGroupVoiceClass(grpUnits, u => w.unitDef(u)),
-              });
-              // 双击编组键：视角跳到编组中心
-              const now2 = performance.now();
-              if (this.lastGroup === k && now2 - this.lastGroupT < 350) {
-                const sel2 = [...this.game.selection].map(id => w.entities.get(id)).filter(Boolean);
-                if (sel2.length) {
-                  this.cam.x = sel2.reduce((s, u) => s + u.x, 0) / sel2.length;
-                  this.cam.y = sel2.reduce((s, u) => s + u.y, 0) / sel2.length;
-                  this.game.userCam = true;
-                }
-              }
-              this.lastGroup = k; this.lastGroupT = now2;
-            }
+            if (e.ctrlKey || e.metaKey) { this.groups[k] = ids; e.preventDefault?.(); }
+            else this.selectControlGroup(k, false);
           }
       }
       this.updateCursorState();

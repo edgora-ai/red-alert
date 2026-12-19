@@ -220,6 +220,7 @@ window.addEventListener('error', () => {
         <button id="saveGameBtn" type="button" title="保存当前战局进度 (F9)">💾 保存战局</button>
         <button id="loadGameBtn" type="button" title="读取上次保存的战局">📂 读取战局</button>
       </div>
+      <button id="keybindsBtn" type="button" class="set-sub-btn">⌨ 自定义快捷键</button>
       <button id="reopenOnboardBtn" type="button" class="set-sub-btn">🎓 重开新手 90 秒引导</button>
       <button id="leaveBtn">结束本局，返回部署</button>
     </div>
@@ -297,6 +298,7 @@ window.addEventListener('error', () => {
         <button id="onboardDone" type="button" hidden>完成特训 · 领取 $300</button>
       </div>
       <div id="tacticalPicker" hidden aria-label="战中战术增援三选一"></div>
+      <div id="groupBar" hidden aria-label="战术编队栏"></div>
       <div id="cmdDock" hidden aria-label="战术指挥坞">
         <div id="dockSel">
           <b id="dockUnit">待命指挥部</b>
@@ -409,6 +411,20 @@ window.addEventListener('error', () => {
       <div class="help-tips">进阶：选择「机甲决战」开局空投旗舰编队并解禁离子炮/战术核弹 · 泰坦[W]电磁贯穿炮 · 天启[W]聚变冲锋 · 陨星航母[W]蜂群突袭 ×6 · 基洛夫坠毁范围巨爆 · 火炮按 D 展开液压支架架设</div>
     </div>
   </div>
+
+  <dialog id="keybindDialog" aria-labelledby="keybindTitle">
+    <div class="kb-head">
+      <div><span class="career-kicker">TACTICAL CONTROLS</span><h2 id="keybindTitle">自定义快捷键</h2></div>
+      <button id="closeKeybinds" type="button" aria-label="关闭快捷键设置">×</button>
+    </div>
+    <p id="keybindHint" class="kb-hint">点击任意按键后按下新字母键即可改键（冲突键自动对调；1–9 保留给战术编队）</p>
+    <div class="kb-presets">
+      <button id="presetStdBtn" type="button">未来战争标准</button>
+      <button id="presetClassicBtn" type="button">经典 RTS 预设</button>
+      <button id="resetKeybindsBtn" type="button" class="kb-reset">恢复默认</button>
+    </div>
+    <div id="keybindGrid" class="kb-grid"></div>
+  </dialog>
 
   <div id="overlay" class="hidden">
     <div class="debrief-card">

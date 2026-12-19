@@ -8,6 +8,11 @@ import { Scoreboard, scoreTeams, resultTable, computeMatchRank, debriefCrestSvg 
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../sim/campaign.js';
 import { recordMatchResult } from '../progression.js';
 import { getQualityPreset, loadUserSettings, resolveQualityTier, saveUserSettings } from '../platform.js';
+import {
+  dict, isEn, locArmor, locDiffName, locHeroSkill, locItemName, locModeName,
+  locModule, locPower, locStance, locText, locUpgradeDesc,
+} from '../i18n.js';
+import { DEFAULT_KEYBINDS, keyLabel } from '../keybinds.js';
 
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
 function defOfItem(item) { return UNITS[item] || BUILDINGS[item] || UPGRADES[item]; }
@@ -84,6 +89,7 @@ export class UI {
       grid: document.getElementById('buildgrid'),
       selinfo: document.getElementById('selinfo'),
       cmdDock: document.getElementById('cmdDock'),
+      groupBar: document.getElementById('groupBar'),
       dockUnit: document.getElementById('dockUnit'),
       dockMeta: document.getElementById('dockMeta'),
       dockHpBar: document.getElementById('dockHpBar'),
@@ -221,6 +227,13 @@ export class UI {
         this.el.settings.classList.add('hidden');
       };
     }
+    const keybindsBtn = document.getElementById('keybindsBtn');
+    if (keybindsBtn) {
+      keybindsBtn.onclick = () => {
+        this.el.settings.classList.add('hidden');
+        game.onOpenKeybinds?.();
+      };
+    }
     const activeTier = renderer?.qualityTier ?? resolveQualityTier();
     const qBtns = [...document.querySelectorAll('.q-btn[data-quality]')];
     const syncQualityUi = tier => {
@@ -304,9 +317,9 @@ export class UI {
     hud.hidden = !world.rift;
     document.getElementById('riftHelp').hidden = !world.rift;
     const pause = document.getElementById('pauseBtn');
-    pause.onclick = () => input.onKey({ key: 'p' }, true);
+    pause.onclick = () => input.onKey({ key: 'p', _action: 'pause' }, true);
     this.el.pause = pause;
-    document.getElementById('homeBtn').onclick = () => input.onKey({ key: 'h' }, true);
+    document.getElementById('homeBtn').onclick = () => input.onKey({ key: 'h', _action: 'home' }, true);
     this.actions = {};
     for (const button of hud.querySelectorAll('button')) {
       const action = button.dataset.action;
@@ -336,14 +349,56 @@ export class UI {
       }
     }
     this.timer = 5;
+    this.lastGroupKey = '';
+    this.syncKeybindLabels();
     this.update();
+  }
+
+  refreshLanguage() {
+    this.rebuildGrid();
+    this.syncKeybindLabels();
+    this.lastGroupKey = '';
+    this.lastModuleOfferKey = '';
+    this.lastModuleBadgesKey = '';
+    this.scoreboard.setOpen(!this.scoreboard.board.hidden);
+    const w = this.world;
+    if (this.el.diffBadge && w) {
+      const m = w.campaignState ? CAMPAIGN_MISSIONS[w.campaignState.missionId] : null;
+      this.el.diffBadge.textContent = m
+        ? `${locText(m.act)} · ${locText(m.name)}`
+        : `${locText(w.mode?.name || '')}`;
+    }
+    this.timer = 5;
+    this.update();
+  }
+
+  syncKeybindLabels() {
+    const binds = this.game.keybinds || DEFAULT_KEYBINDS;
+    const K = action => keyLabel(binds, action);
+    const tabMap = { buildings: 'tabBuildings', infantry: 'tabInfantry', vehicles: 'tabVehicles', tech: 'tabTech' };
+    for (const tab of document.querySelectorAll('#tabs .tab[data-tab]')) {
+      const kbd = tab.querySelector('kbd');
+      if (kbd && tabMap[tab.dataset.tab]) kbd.textContent = K(tabMap[tab.dataset.tab]);
+    }
+    const en = isEn();
+    const setCmdLabel = (cmd, zh, enTxt, act) => {
+      const sp = this.dockBtns?.[cmd]?.querySelector('span');
+      if (sp) sp.innerHTML = `${en ? enTxt : zh}<kbd>${K(act)}</kbd>`;
+    };
+    setCmdLabel('attackmove', '攻移', 'ATK', 'attackmove');
+    setCmdLabel('patrol', '巡逻', 'PATROL', 'patrol');
+    setCmdLabel('stop', '停止', 'STOP', 'stop');
+    setCmdLabel('idle', '闲兵', 'IDLE', 'idle');
+    const heroKbd = this.el.unitSkillBtn?.querySelector('kbd');
+    if (heroKbd) heroKbd.textContent = K('heroSkill');
+    const surgeKbd = this.el.surgeBtn?.querySelector('kbd');
+    if (surgeKbd) surgeKbd.textContent = K('surge');
   }
 
   triggerDockCommand(cmd) {
     if (this.world.observing || this.world.winner) return;
-    const keyMap = { attackmove: 'a', patrol: 'r', hold: 'g', stop: 's', idle: 'f' };
-    if (keyMap[cmd]) {
-      this.input.onKey({ key: keyMap[cmd] }, true);
+    if (['attackmove', 'patrol', 'hold', 'stop', 'idle'].includes(cmd)) {
+      this.input.onKey({ key: '', _action: cmd }, true);
       this.updateDock();
       return;
     }
@@ -352,10 +407,10 @@ export class UI {
       const b = sel.find(e => e.kind === 'building' && e.side === 'player');
       const mcv = sel.find(e => e.type === 'mcv' && e.side === 'player');
       const siegeUnit = sel.find(e => UNIT_SKILLS.siege.units.includes(e.type) && e.side === 'player');
-      if (mcv || siegeUnit) this.input.onKey({ key: 'd' }, true);
-      else if (b && b.hp < b.maxHp) this.input.onKey({ key: 'r' }, true);
-      else if (b) this.input.onKey({ key: 'x' }, true);
-      else this.input.onKey({ key: 'h' }, true);
+      if (mcv || siegeUnit) this.input.onKey({ key: '', _action: 'deploy' }, true);
+      else if (b && b.hp < b.maxHp) this.input.onKey({ key: '', _action: 'patrol' }, true);
+      else if (b) this.input.onKey({ key: '', _action: 'sell' }, true);
+      else this.input.onKey({ key: '', _action: 'home' }, true);
       this.updateDock();
     }
   }
@@ -406,14 +461,15 @@ export class UI {
           img.src = UI.placeholderIcon(item);
         }
       }
+      const itemName = locItemName(item, def.name);
       img.width = 66; img.height = 46;
-      img.alt = def.name;
+      img.alt = itemName;
       btn.appendChild(img);
       const powBadge = BUILDINGS[item]?.power
         ? `<span class="bpow${BUILDINGS[item].power < 0 ? ' drain' : ''}">${BUILDINGS[item].power > 0 ? `+${BUILDINGS[item].power}` : BUILDINGS[item].power}⚡</span>`
         : '<span class="bpow"></span>';
       btn.insertAdjacentHTML('beforeend',
-        `${powBadge}<span class="bname">${def.name}</span><span class="bcost">$${def.cost}</span>` +
+        `${powBadge}<span class="bname">${itemName}</span><span class="bcost">$${def.cost}</span>` +
         `<span class="bcount" style="display:none"></span><span class="block"></span><span class="bprog"></span>`);
       // 左键下单（Shift=×5），右键取消一个
       btn.onclick = (e) => { this.game.userPlay = true; this.world.issueCommand('player', { type: 'produce', item, n: e.shiftKey ? 5 : 1 }); };
@@ -428,7 +484,9 @@ export class UI {
   }
 
   showTip(item, e) {
+    const en = isEn();
     const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
+    const itemName = locItemName(item, def.name);
     const w = UNITS[item]?.weapon ? WEAPONS[UNITS[item].weapon] : (BUILDINGS[item]?.weapon ? WEAPONS[BUILDINGS[item].weapon] : null);
     const statBar = (label, val, max, text, cls = '') =>
       `<div class="tt-bar"><span>${label}</span><i><b class="${cls}" style="width:${Math.min(100, Math.max(4, Math.round(val * 100 / max)))}%"></b></i><em>${text}</em></div>`;
@@ -436,56 +494,60 @@ export class UI {
     const tags = [];
     const notes = [];
     if (UPGRADES[item]) {
-      tags.push(def.side ? (def.side === 'player' ? '蓝军专属' : '红军专属') : '全军科技');
-      notes.push(def.desc);
-      notes.push('研发完成后对全军永久生效');
+      tags.push(def.side ? (def.side === 'player' ? (en ? 'Allied Tech' : '蓝军专属') : (en ? 'Soviet Tech' : '红军专属')) : (en ? 'Global Tech' : '全军科技'));
+      notes.push(locUpgradeDesc(item, def.desc));
+      notes.push(en ? 'Permanent army-wide upgrade once researched' : '研发完成后对全军永久生效');
     } else if (UNITS[item]) {
-      tags.push(ARMOR_NAMES[def.armor] || def.armor);
-      if (w?.canAir) tags.push('可对空');
-      if (def.fly) tags.push('空中');
-      if (def.stealth) tags.push('隐形');
-      if (def.capture) tags.push('占领');
-      if (def.harvester) tags.push('采矿');
-      if (def.deploys) tags.push('可展开');
-      if (UNIT_SKILLS.siege.units.includes(item)) tags.push('可架设');
-      if (item === 'titan') tags.push('护盾 250', '贯穿炮[W]');
-      if (item === 'apoc') tags.push('四履带', '聚变冲锋[W]');
-      if (item === 'carrier') tags.push('6 无人机', '蜂群突袭[W]');
-      if (item === 'kirov') tags.push('拆建 +35%', '毯式轰炸[W]', '坠毁巨爆');
-      bars.push(statBar('耐久', def.hp, 1200, def.hp, 'hp'));
+      tags.push(locArmor(def.armor));
+      if (w?.canAir) tags.push(en ? 'Anti-Air' : '可对空');
+      if (def.fly) tags.push(en ? 'Air' : '空中');
+      if (def.stealth) tags.push(en ? 'Stealth' : '隐形');
+      if (def.capture) tags.push(en ? 'Capture' : '占领');
+      if (def.harvester) tags.push(en ? 'Harvester' : '采矿');
+      if (def.deploys) tags.push(en ? 'Deploys' : '可展开');
+      if (UNIT_SKILLS.siege.units.includes(item)) tags.push(en ? 'Siege Mode' : '可架设');
+      if (item === 'titan') tags.push(en ? 'Shield 250' : '护盾 250', en ? 'Rail Pierce [W]' : '贯穿炮[W]');
+      if (item === 'apoc') tags.push(en ? 'Quad-Track' : '四履带', en ? 'Fusion Rush [W]' : '聚变冲锋[W]');
+      if (item === 'carrier') tags.push(en ? '6 Drones' : '6 无人机', en ? 'Swarm [W]' : '蜂群突袭[W]');
+      if (item === 'kirov') tags.push(en ? 'Siege +35%' : '拆建 +35%', en ? 'Carpet [W]' : '毯式轰炸[W]', en ? 'Crash Blast' : '坠毁巨爆');
+      bars.push(statBar(en ? 'HP' : '耐久', def.hp, 1200, def.hp, 'hp'));
       if (w) {
         const dps = Math.round((w.dmg * (w.burst || 1)) * 30 / w.cooldown);
-        bars.push(statBar('火力', dps, 120, `${w.dmg}${w.burst ? `×${w.burst}` : ''}`, 'dmg'));
-        bars.push(statBar('射程', w.range, 14, w.range, 'rng'));
+        bars.push(statBar(en ? 'DMG' : '火力', dps, 120, `${w.dmg}${w.burst ? `×${w.burst}` : ''}`, 'dmg'));
+        bars.push(statBar(en ? 'RNG' : '射程', w.range, 14, w.range, 'rng'));
       }
-      bars.push(statBar('机动', def.speed, 6.5, def.speed.toFixed(1), 'spd'));
-      if (w?.chain) notes.push(`链式跳跃 ×${w.chain + 1}`);
-      if (w?.stun) notes.push('命中附加电磁麻痹');
-      if (UNIT_SKILLS.siege.units.includes(item)) notes.push(`按 D 切换架设模式：射程 +${UNIT_SKILLS.siege.rangeBonus}、装填 -20%`);
-      if (item === 'mirage') notes.push('隐形状态下首击触发 150% 伏击暴击');
-      if (item === 'titan') notes.push('内置 250 3D 能量护盾，主动技[W]「电磁贯穿炮」直线高伤+瘫痪');
-      if (item === 'apoc') notes.push('主动技[W]「聚变冲锋」加速 75%、减伤 55% 并碾压撞击周身敌军');
-      if (item === 'carrier') notes.push('6 架 3D 拦截无人机护航，主动技[W]「蜂群突袭」瞬间 6 连集中俯冲打击');
-      if (item === 'kirov') notes.push('升空触发全图警报，对建筑伤害 135%，主动技[W]「地狱毯式轰炸 ×5」，坠毁触发 360 范围巨爆');
-      if (def.stealth && item !== 'mirage') notes.push('静止隐形/伪装，开火现形');
-      if (def.deploys) notes.push('按 D 就地展开为建造厂');
+      bars.push(statBar(en ? 'SPD' : '机动', def.speed, 6.5, def.speed.toFixed(1), 'spd'));
+      if (w?.chain) notes.push(en ? `Chain arc ×${w.chain + 1} targets` : `链式跳跃 ×${w.chain + 1}`);
+      if (w?.stun) notes.push(en ? 'Applies EMP stun on hit' : '命中附加电磁麻痹');
+      if (UNIT_SKILLS.siege.units.includes(item)) {
+        notes.push(en ? `Deploy to enter Siege Mode: +${UNIT_SKILLS.siege.rangeBonus} range, -20% reload` : `按 D 切换架设模式：射程 +${UNIT_SKILLS.siege.rangeBonus}、装填 -20%`);
+      }
+      if (item === 'mirage') notes.push(en ? 'First strike from stealth deals 150% ambush crit' : '隐形状态下首击触发 150% 伏击暴击');
+      if (item === 'titan') notes.push(en ? '250 3D energy shield · Active [W] Rail Pierce beam + stun' : '内置 250 3D 能量护盾，主动技[W]「电磁贯穿炮」直线高伤+瘫痪');
+      if (item === 'apoc') notes.push(en ? 'Active [W] Fusion Rush: +75% speed, -55% dmg taken, ram blasts' : '主动技[W]「聚变冲锋」加速 75%、减伤 55% 并碾压撞击周身敌军');
+      if (item === 'carrier') notes.push(en ? '6 interceptor drones · Active [W] Swarm Strike laser barrage' : '6 架 3D 拦截无人机护航，主动技[W]「蜂群突袭」瞬间 6 连集中俯冲打击');
+      if (item === 'kirov') notes.push(en ? 'Global launch alert · 135% vs buildings · 360 AoE crash blast' : '升空触发全图警报，对建筑伤害 135%，主动技[W]「地狱毯式轰炸 ×5」，坠毁触发 360 范围巨爆');
+      if (def.stealth && item !== 'mirage') notes.push(en ? 'Cloaked while stationary; revealed on firing' : '静止隐形/伪装，开火现形');
+      if (def.deploys) notes.push(en ? 'Deploy to unpack into a Construction Yard' : '按 D 就地展开为建造厂');
     } else {
-      if (def.power) tags.push(def.power > 0 ? `供电 +${def.power}⚡` : `耗电 ${-def.power}⚡`);
-      if (w?.canAir) tags.push('防空');
-      if (def.repair) tags.push('自动维修');
-      bars.push(statBar('耐久', def.hp, 2000, def.hp, 'hp'));
+      if (def.power) tags.push(def.power > 0 ? `${en ? 'Power' : '供电'} +${def.power}⚡` : `${en ? 'Drain' : '耗电'} ${-def.power}⚡`);
+      if (w?.canAir) tags.push(en ? 'Anti-Air' : '防空');
+      if (def.repair) tags.push(en ? 'Auto-Repair' : '自动维修');
+      bars.push(statBar(en ? 'HP' : '耐久', def.hp, 2000, def.hp, 'hp'));
       if (w) {
         const dps = Math.round(w.dmg * 30 / w.cooldown);
-        bars.push(statBar('火力', dps, 120, `${w.dmg}`, 'dmg'));
-        bars.push(statBar('射程', w.range, 14, w.range, 'rng'));
+        bars.push(statBar(en ? 'DMG' : '火力', dps, 120, `${w.dmg}`, 'dmg'));
+        bars.push(statBar(en ? 'RNG' : '射程', w.range, 14, w.range, 'rng'));
       }
-      if (def.produces) notes.push('可产：' + playerProducts(item, this.world?.sides.player.faction).map(key => defOfItem(key).name).join('、'));
-      if (def.power < 0) notes.push('缺电时防御塔停机、产速减半');
-      if (def.repair) notes.push('自动维修范围内友方载具（$0.5/HP）');
+      if (def.produces) {
+        notes.push((en ? 'Produces: ' : '可产：') + playerProducts(item, this.world?.sides.player.faction).map(key => locItemName(key, defOfItem(key).name)).join(en ? ', ' : '、'));
+      }
+      if (def.power < 0) notes.push(en ? 'Low power disables defenses and halves build speed' : '缺电时防御塔停机、产速减半');
+      if (def.repair) notes.push(en ? 'Auto-repairs nearby allied vehicles ($0.5/HP)' : '自动维修范围内友方载具（$0.5/HP）');
     }
-    const prereq = def.prereq ? `<div class="tt-sub">前置：${def.prereq.map(key => defOfItem(key).name).join(' / ')}</div>` : '';
+    const prereq = def.prereq ? `<div class="tt-sub">${en ? 'Requires: ' : '前置：'}${def.prereq.map(key => locItemName(key, defOfItem(key).name)).join(' / ')}</div>` : '';
     this.el.tooltip.innerHTML =
-      `<div class="tt-head"><span class="tt-name">${def.name}</span><span class="tt-cost">$${def.cost}</span></div>` +
+      `<div class="tt-head"><span class="tt-name">${itemName}</span><span class="tt-cost">$${def.cost}</span></div>` +
       `<div class="tt-tags"><span>⏱ ${def.buildTime}s</span>${tags.map(t => `<span>${t}</span>`).join('')}</div>` +
       (bars.length ? `<div class="tt-bars">${bars.join('')}</div>` : '') +
       notes.map(n => `<div class="tt-note">${n}</div>`).join('') +
@@ -640,7 +702,7 @@ export class UI {
       const spanSec = (w.tickCount - hist[0].tick) / TICK_RATE;
       const hasHarv = w.unitsOf('player').some(u => u.type === 'harvester');
       if (!w.observing && !w.rift && !hasHarv && w.tickCount > 180) {
-        this.el.incomeRate.textContent = '⚠ 无矿车';
+        this.el.incomeRate.textContent = isEn() ? '⚠ No Harv' : '⚠ 无矿车';
         this.el.incomeRate.classList.add('warn');
       } else if (spanSec >= 4) {
         const rate = Math.round((mined - hist[0].mined) / spanSec);
@@ -656,14 +718,15 @@ export class UI {
       this.el.matchClock.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
     }
     if (this.el.fpsBadge && this.showFps && this.renderer) {
-      this.el.fpsBadge.textContent = `${this.renderer.fps ?? 60} FPS · ${this.renderer.quality?.label ?? '高画质'}`;
+      const qLbl = dict().qualityBtns[this.renderer.qualityTier] || this.renderer.quality?.label || 'HIGH';
+      this.el.fpsBadge.textContent = `${this.renderer.fps ?? 60} FPS · ${qLbl}`;
     }
     this.el.kills.textContent = `${w.stats.player.kills}/${w.stats.player.lost}`;
     const p = w.power.player;
     const standby = p.supply === 0 && p.demand === 0 && !w.buildingsOf('player').some(b => BUILDINGS[b.type]?.power);
     const pct = standby ? 0 : p.supply > 0 ? Math.min(100, (p.demand / p.supply) * 100) : 100;
     this.el.powerFill.style.width = pct + '%';
-    this.el.power.textContent = standby ? '待建' : `${p.demand}/${p.supply}`;
+    this.el.power.textContent = standby ? (isEn() ? 'IDLE' : '待建') : `${p.demand}/${p.supply}`;
     this.el.powerWrap.classList.toggle('low', p.low);
     this.el.powerWrap.classList.toggle('standby', standby);
 
@@ -671,10 +734,12 @@ export class UI {
     const msgs = w.messages.filter(m => m.side === 'player');
     w.messages.length = 0;
     if (w.observing) {
-      this.el.msg.textContent = w.spectating ? '全图观战 · 点席位定位基地，空格跳转交战区' : '你已出局 · 继续观看队友作战';
+      this.el.msg.textContent = isEn()
+        ? (w.spectating ? 'Spectating · Click a seat to focus base, Space for combat' : 'Eliminated · Spectating allied forces')
+        : (w.spectating ? '全图观战 · 点席位定位基地，空格跳转交战区' : '你已出局 · 继续观看队友作战');
       this.el.msg.style.opacity = 1;
     } else if (msgs.length) {
-      this.el.msg.textContent = msgs[msgs.length - 1].text;
+      this.el.msg.textContent = locText(msgs[msgs.length - 1].text);
       this.el.msg.style.opacity = 1;
       this.msgTtl = 36; // ~3.6s
     } else if (this.msgTtl > 0 && --this.msgTtl === 0) {
@@ -686,18 +751,23 @@ export class UI {
     if (this.game.alertTtl > 0 || strikeIncoming) {
       this.el.alertBanner.style.display = 'block';
       this.el.alertBanner.textContent = strikeIncoming
-        ? (w.strikeAlarm?.kind === 'nuke' ? '☢ 战术核导弹来袭 — 立即疏散！' : '⚡ 天基离子炮锁定 — 立即疏散！')
-        : '⚠ 遭到攻击';
+        ? (w.strikeAlarm?.kind === 'nuke'
+          ? (isEn() ? '☢ TACTICAL NUKE INBOUND — EVACUATE!' : '☢ 战术核导弹来袭 — 立即疏散！')
+          : (isEn() ? '⚡ ION CANNON LOCKED — EVACUATE!' : '⚡ 天基离子炮锁定 — 立即疏散！'))
+        : (isEn() ? '⚠ UNDER ATTACK' : '⚠ 遭到攻击');
     } else {
       this.el.alertBanner.style.display = 'none';
     }
 
     // 暂停/变速徽章
+    const binds = this.game.keybinds || DEFAULT_KEYBINDS;
     this.el.pause.textContent = this.game.paused ? '▶' : 'Ⅱ';
     this.el.pause.setAttribute('aria-pressed', String(this.game.paused));
     const gs = this.el.gameState;
-    if (this.game.paused) { gs.textContent = '⏸ 已暂停（P 继续）'; gs.className = 'badge warn show'; }
-    else if (this.game.SPEEDS[this.game.speedIdx] !== 1) {
+    if (this.game.paused) {
+      gs.textContent = isEn() ? `⏸ PAUSED (${keyLabel(binds, 'pause')})` : `⏸ 已暂停（${keyLabel(binds, 'pause')} 继续）`;
+      gs.className = 'badge warn show';
+    } else if (this.game.SPEEDS[this.game.speedIdx] !== 1) {
       gs.textContent = `⏩ ${this.game.SPEEDS[this.game.speedIdx]}x`;
       gs.className = 'badge show';
     } else gs.className = 'badge';
@@ -709,12 +779,15 @@ export class UI {
       if (supReady) {
         const isNuke = w.sides.player.faction === 'enemy';
         const cd = w.superCd.player ?? 0;
-        if (this.el.superLabel) this.el.superLabel.textContent = isNuke ? '战术核导弹' : '天基离子炮';
+        const swKey = keyLabel(binds, 'superweapon');
+        if (this.el.superLabel) {
+          this.el.superLabel.textContent = isEn() ? (isNuke ? 'Tactical Nuke' : 'Ion Cannon') : (isNuke ? '战术核导弹' : '天基离子炮');
+        }
         this.el.superBtn.classList.toggle('is-nuke', isNuke);
-        this.el.superBtn.title = isNuke
-          ? '战术核导弹（V）：3D 核爆蘑菇云 + 12 秒辐射沾染区'
-          : '天基离子炮（V）：8 束天顶激光汇聚 + 离子巨柱 + EMP 瘫痪';
-        this.el.superCd.textContent = cd > 0 ? `${Math.ceil(cd / 30)}s` : '就绪 · V';
+        this.el.superBtn.title = isEn()
+          ? (isNuke ? `Tactical Nuke (${swKey}): Mushroom blast + 12s fallout` : `Ion Cannon (${swKey}): Orbital laser convergence + EMP`)
+          : (isNuke ? `战术核导弹（${swKey}）：3D 核爆蘑菇云 + 12 秒辐射沾染区` : `天基离子炮（${swKey}）：8 束天顶激光汇聚 + 离子巨柱 + EMP 瘫痪`);
+        this.el.superCd.textContent = cd > 0 ? `${Math.ceil(cd / 30)}s` : (isEn() ? `READY · ${swKey}` : `就绪 · ${swKey}`);
         this.el.superBtn.classList.toggle('ready', cd <= 0);
       }
     }
@@ -722,22 +795,25 @@ export class UI {
     // 建造按钮状态
     if (this.scoreboard.board.hidden) this.updateBuildGrid();
 
-    // 选中信息与底部统一战术指挥坞
+    // 选中信息、1–9 编队栏与底部统一战术指挥坞
     if (!w.observing) {
       this.updateSelInfo();
+      this.updateGroupBar();
       this.updateDock();
     } else {
       if (this.el.cmdDock) this.el.cmdDock.hidden = true;
+      if (this.el.groupBar) this.el.groupBar.hidden = true;
       if (this.el.tacticalPicker) this.el.tacticalPicker.hidden = true;
     }
 
     // 胜负结算（商业级勋章评级 + 双边对比条 + 战报明细 + 战役下一幕推进）
     if (w.winner && !this.overlayShown) {
       this.overlayShown = true;
+      const en = isEn();
       this.el.overlay.classList.remove('hidden');
       const won = w.winner === 'player';
       const state = w.winner === 'draw' ? 'draw' : (!w.humanSide || won ? 'win' : 'lose');
-      const outcome = !w.humanSide ? '获胜' : won ? '胜利' : '战败';
+      const outcome = !w.humanSide ? (en ? 'WINS' : '获胜') : won ? (en ? 'VICTORY' : '胜利') : (en ? 'DEFEAT' : '战败');
       this.el.overlay.dataset.outcome = state;
       if (this.el.overlayCrest) {
         this.el.overlayCrest.innerHTML = debriefCrestSvg(state);
@@ -745,13 +821,13 @@ export class UI {
       }
       if (this.el.overlaySub) {
         this.el.overlaySub.textContent = w.campaignState
-          ? `${w.campaignState.act}《${w.campaignState.name}》 · ${w.winReason || '行动结束'}`
-          : `${w.mode?.name || '战区对抗'} · ${w.winReason || '作战结算'}`;
+          ? `${locText(w.campaignState.act)} · ${locText(w.campaignState.name)} · ${locText(w.winReason || (en ? 'Operation Complete' : '行动结束'))}`
+          : `${locText(w.mode?.name || (en ? 'Skirmish' : '战区对抗'))} · ${locText(w.winReason || (en ? 'Debrief' : '作战结算'))}`;
       }
-      this.el.overlayText.textContent = w.winner === 'draw' ? '战局平手'
-        : w.campaignState && won ? `${w.campaignState.act} 凯旋`
-        : w.humanSide && !won ? `战败 · ${w.sides[w.winner].team} 队获胜`
-        : `${w.sides[w.winner].team} 队${outcome}`;
+      this.el.overlayText.textContent = w.winner === 'draw' ? (en ? 'DRAW' : '战局平手')
+        : w.campaignState && won ? (en ? `${locText(w.campaignState.act)} VICTORY` : `${w.campaignState.act} 凯旋`)
+        : w.humanSide && !won ? (en ? `DEFEAT · TEAM ${w.sides[w.winner].team} WINS` : `战败 · ${w.sides[w.winner].team} 队获胜`)
+        : (en ? `TEAM ${w.sides[w.winner].team} ${outcome}` : `${w.sides[w.winner].team} 队${outcome}`);
       this.el.overlayText.className = state === 'draw' ? '' : state;
       if (this.el.overlayRank) {
         const rank = computeMatchRank(w);
@@ -761,8 +837,9 @@ export class UI {
         if (this.el.overlayMedals) {
           this.el.overlayMedals.hidden = newlyUnlocked.length === 0;
           if (newlyUnlocked.length) {
-            this.el.overlayMedals.innerHTML = `<span class="om-label">✦ 解锁新勋章</span>`
-              + newlyUnlocked.map(m => `<span class="om-pill" title="${m.desc}">${m.icon} ${m.name}</span>`).join('');
+            const md = dict().medals;
+            this.el.overlayMedals.innerHTML = `<span class="om-label">${en ? '✦ NEW MEDAL' : '✦ 解锁新勋章'}</span>`
+              + newlyUnlocked.map(m => `<span class="om-pill" title="${md[m.id]?.[1] || m.desc}">${m.icon} ${md[m.id]?.[0] || m.name}</span>`).join('');
           }
         }
       }
@@ -772,7 +849,9 @@ export class UI {
         this.el.nextMissionBtn.hidden = !nextId;
         if (nextId) {
           const nm = CAMPAIGN_MISSIONS[nextId];
-          this.el.nextMissionBtn.textContent = `进入下一幕 · ${nm.act}《${nm.name}》 →`;
+          this.el.nextMissionBtn.textContent = en
+            ? `NEXT ACT · ${locText(nm.act)} ${locText(nm.name)} →`
+            : `进入下一幕 · ${nm.act}《${nm.name}》 →`;
         }
       }
       this.el.statsGrid.innerHTML = resultTable(w);
@@ -796,6 +875,7 @@ export class UI {
       const current = building.queue[0];
       if (current) progress.set(current, Math.min(100, building.progress * 100 / buildTicks(defOfItem(current))));
     }
+    const en = isEn();
     for (const [item, button] of this.buttons) {
       const status = world.canProduce('player', item, buildings);
       const locked = !status.ok && !status.insufficientFunds;
@@ -803,9 +883,9 @@ export class UI {
       button.classList.toggle('placing', world.sides.player.placing === item);
       const power = BUILDINGS[item]?.power ?? 0;
       const balance = lowestQueuedPower.get(item) ?? sparePower + power;
-      let label = power < 0 && balance < 0 ? `将缺电 ${-balance}` : '';
-      if (locked) label = status.missing ? `需要${defOfItem(status.missing).name}`
-        : world.upgrades.player.owned.has(item) ? '✓ 已装备全军' : status.reason;
+      let label = power < 0 && balance < 0 ? (en ? `Low Pwr -${-balance}` : `将缺电 ${-balance}`) : '';
+      if (locked) label = status.missing ? `${en ? 'Need ' : '需要'}${locItemName(status.missing, defOfItem(status.missing).name)}`
+        : world.upgrades.player.owned.has(item) ? (en ? '✓ Equipped' : '✓ 已装备全军') : locText(status.reason);
       button.querySelector('.block').textContent = label;
       button.querySelector('.bcost').style.color = world.credits.player < defOfItem(item).cost ? 'var(--red)' : '';
       const count = counts.get(item) ?? 0;
@@ -818,6 +898,7 @@ export class UI {
 
   updateSelInfo() {
     const w = this.world;
+    const en = isEn();
     const sel = [...this.game.selection].map(id => w.entities.get(id)).filter(Boolean);
     if (!sel.length) {
       const myUnits = w.unitsOf('player');
@@ -826,33 +907,46 @@ export class UI {
       const combat = myUnits.filter(u => u.weapon).length;
       const busy = myBlds.filter(b => b.queue?.length);
       const qTxt = busy.length
-        ? `<br><span class="sel-prod">产线：${busy.slice(0, 2).map(b => `${defOfItem(b.queue[0]).name}×${b.queue.length}`).join(' · ')}</span>`
-        : `<br><span style="color:var(--dim)">左键框选部队 · 右键移动攻击</span>`;
-      this.el.selinfo.innerHTML = `<span class="sel-kpi"><b>矿车</b> ${harvs}　<b>战力</b> ${combat}　<b>建筑</b> ${myBlds.length}</span>${qTxt}`;
+        ? `<br><span class="sel-prod">${en ? 'Queue: ' : '产线：'}${busy.slice(0, 2).map(b => `${locItemName(b.queue[0], defOfItem(b.queue[0]).name)}×${b.queue.length}`).join(' · ')}</span>`
+        : `<br><span style="color:var(--dim)">${en ? 'Drag-select units · Right-click to command' : '左键框选部队 · 右键移动攻击'}</span>`;
+      this.el.selinfo.innerHTML = en
+        ? `<span class="sel-kpi"><b>Harv</b> ${harvs}　<b>Units</b> ${combat}　<b>Bldgs</b> ${myBlds.length}</span>${qTxt}`
+        : `<span class="sel-kpi"><b>矿车</b> ${harvs}　<b>战力</b> ${combat}　<b>建筑</b> ${myBlds.length}</span>${qTxt}`;
       return;
     }
-    const STANCE = { hold: '固守', guard: '警戒', patrol: '巡逻', attackmove: '攻击移动', attack: '攻击', move: '移动', harvest: '采矿', capture: '占领' };
     if (sel.length === 1) {
       const e = sel[0];
       const def = this.world.defOf(e);
-      let html = `<b style="color:${SIDE_COLORS[this.world.paint(e.side)]}">${def.name}</b>　HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}`;
+      const eName = locItemName(e.type, def.name);
+      const binds = this.game.keybinds || DEFAULT_KEYBINDS;
+      let html = `<b style="color:${SIDE_COLORS[this.world.paint(e.side)]}">${eName}</b>　HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}`;
       if (e.maxShield > 0) html += `　<span style="color:#6df2ff">🛡 ${Math.ceil(e.shield || 0)}/${e.maxShield}</span>`;
-      if ((e.level || 0) > 0) html += `　<span class="vet">★ 老兵 Lv${e.level + 1}</span>`;
-      if (e.sieged) html += '　<span style="color:#ffbe4d">⚙ 已架设</span>';
-      if (e.juggernaut > 0) html += '　<span style="color:#ff6a42">🔥 聚变冲锋</span>';
-      if (e.ironCurtain > 0) html += '　<span style="color:#ff667e">🛡 铁幕</span>';
-      if (e.overclock > 0) html += '　<span style="color:#ffd866">⚡ 超频</span>';
-      if (HERO_SKILLS[e.type]) html += `<br><span style="color:#7ef7ff">按 W 释放「${HERO_SKILLS[e.type].name}」</span>`;
-      if (e.kind === 'unit' && e.order?.type && e.order.type !== 'idle') html += `　${STANCE[e.order.type] || e.order.type}`;
-      if (e.kind === 'unit' && e.oq?.length) html += `　队列×${e.oq.length}（Shift 追加）`;
-      if (e.kind === 'building' && e.queue?.length) html += `<br>${UPGRADES[e.queue[0]] ? '研发中' : '生产中'}：${defOfItem(e.queue[0]).name} ×${e.queue.length}`;
-      if (e.type === 'harvester') html += `<br>载矿：${Math.round(e.load || 0)}`;
-      if (e.type === 'mcv') html += '<br>按 D 展开为建造厂';
-      if (UNIT_SKILLS.siege.units.includes(e.type)) html += `<br>${e.sieged ? '按 D 收起支架恢复机动' : '按 D 架设（射程 +2.5 · 装填 -20%）'}`;
-      if (e.kind === 'building' && BUILDINGS[e.type].produces) html += '<br>右键地图设集结点';
+      if ((e.level || 0) > 0) html += `　<span class="vet">★ ${en ? 'Vet' : '老兵'} Lv${e.level + 1}</span>`;
+      if (e.sieged) html += `　<span style="color:#ffbe4d">⚙ ${en ? 'Sieged' : '已架设'}</span>`;
+      if (e.juggernaut > 0) html += `　<span style="color:#ff6a42">🔥 ${en ? 'Fusion Rush' : '聚变冲锋'}</span>`;
+      if (e.ironCurtain > 0) html += `　<span style="color:#ff667e">🛡 ${en ? 'Iron Curtain' : '铁幕'}</span>`;
+      if (e.overclock > 0) html += `　<span style="color:#ffd866">⚡ ${en ? 'Overclock' : '超频'}</span>`;
+      if (HERO_SKILLS[e.type]) {
+        const hs = locHeroSkill(e.type, HERO_SKILLS[e.type]);
+        html += `<br><span style="color:#7ef7ff">${en ? `Press ${keyLabel(binds, 'heroSkill')} for ${hs.name}` : `按 ${keyLabel(binds, 'heroSkill')} 释放「${hs.name}」`}</span>`;
+      }
+      if (e.kind === 'unit' && e.order?.type && e.order.type !== 'idle') html += `　${locStance(e.order.type)}`;
+      if (e.kind === 'unit' && e.oq?.length) html += en ? `　Queue×${e.oq.length} (Shift)` : `　队列×${e.oq.length}（Shift 追加）`;
+      if (e.kind === 'building' && e.queue?.length) {
+        const qName = locItemName(e.queue[0], defOfItem(e.queue[0]).name);
+        html += `<br>${UPGRADES[e.queue[0]] ? (en ? 'Researching' : '研发中') : (en ? 'Building' : '生产中')}${en ? ': ' : '：'}${qName} ×${e.queue.length}`;
+      }
+      if (e.type === 'harvester') html += `<br>${en ? 'Ore Load: ' : '载矿：'}${Math.round(e.load || 0)}`;
+      if (e.type === 'mcv') html += `<br>${en ? `Press ${keyLabel(binds, 'deploy')} to deploy Construction Yard` : `按 ${keyLabel(binds, 'deploy')} 展开为建造厂`}`;
+      if (UNIT_SKILLS.siege.units.includes(e.type)) {
+        const dk = keyLabel(binds, 'deploy');
+        html += `<br>${e.sieged ? (en ? `Press ${dk} to pack up & move` : `按 ${dk} 收起支架恢复机动`) : (en ? `Press ${dk} to Siege (+2.5 range, -20% CD)` : `按 ${dk} 架设（射程 +2.5 · 装填 -20%）`)}`;
+      }
+      if (e.kind === 'building' && BUILDINGS[e.type].produces) html += `<br>${en ? 'Right-click map to set rally point' : '右键地图设集结点'}`;
       if (e.kind === 'building') {
-        if (e.repairSelf && e.hp < e.maxHp) html += '　<span class="vet">🔧 挂机维修中</span>';
-        else if (e.hp < e.maxHp) html += '　<span style="color:var(--dim)">按 R 挂机维修</span>';
+        const rk = keyLabel(binds, 'patrol');
+        if (e.repairSelf && e.hp < e.maxHp) html += `　<span class="vet">🔧 ${en ? 'Repairing' : '挂机维修中'}</span>`;
+        else if (e.hp < e.maxHp) html += `　<span style="color:var(--dim)">${en ? `Press ${rk} to Repair` : `按 ${rk} 挂机维修`}</span>`;
       }
       this.el.selinfo.innerHTML = html;
       return;
@@ -860,18 +954,67 @@ export class UI {
     const counts = {};
     let vet = 0;
     for (const e of sel) {
-      const n = this.world.defOf(e).name;
+      const n = locItemName(e.type, this.world.defOf(e).name);
       counts[n] = (counts[n] || 0) + 1;
       if ((e.level || 0) > 0) vet++;
     }
     this.el.selinfo.innerHTML = Object.entries(counts).map(([n, c]) => `${n}×${c}`).join('　') +
-      (vet ? `<br><span class="vet">★ 含 ${vet} 名老兵</span>` : '');
+      (vet ? `<br><span class="vet">★ ${en ? `${vet} Veterans` : `含 ${vet} 名老兵`}</span>` : '');
+  }
+
+  // PR #18 1–9 战术编队徽章栏（显示活跃编队、兵种类型徽记、存活数量与实时平均血条；单击选中，双击跳镜头，右键清空）
+  updateGroupBar() {
+    const bar = this.el.groupBar;
+    if (!bar) return;
+    const w = this.world;
+    const show = !w.observing && !w.winner && !w.rift;
+    if (!show) { bar.hidden = true; return; }
+    const groups = this.input?.groups || {};
+    const activeEntries = [];
+    for (let i = 1; i <= 9; i++) {
+      const k = String(i);
+      const raw = groups[k];
+      if (!raw?.length) continue;
+      const alive = raw.map(id => w.entities.get(id)).filter(e => e && !e.dead && e.side === 'player');
+      if (!alive.length) { delete groups[k]; continue; }
+      groups[k] = alive.map(e => e.id);
+      const hpPct = Math.round(alive.reduce((s, e) => s + e.hp, 0) * 100 / Math.max(1, alive.reduce((s, e) => s + e.maxHp, 0)));
+      const selMatch = alive.length === this.game.selection.size && alive.every(e => this.game.selection.has(e.id));
+      const lead = alive.find(e => ['titan', 'apoc', 'carrier', 'kirov', 'prism'].includes(e.type)) || alive[0];
+      const icon = lead.type === 'titan' ? '🤖' : lead.type === 'kirov' || lead.type === 'carrier' || UNITS[lead.type]?.fly ? '✈'
+        : UNITS[lead.type]?.inf ? '⚔' : '🛡';
+      activeEntries.push({ k, count: alive.length, hpPct, selMatch, icon, leadName: locItemName(lead.type, w.defOf(lead)?.name || lead.type) });
+    }
+    bar.hidden = activeEntries.length === 0;
+    if (bar.hidden) return;
+    const sig = activeEntries.map(g => `${g.k}:${g.count}:${Math.round(g.hpPct / 5)}:${g.selMatch ? 1 : 0}:${g.icon}`).join('|');
+    if (sig === this.lastGroupKey) return;
+    this.lastGroupKey = sig;
+    const en = isEn();
+    bar.innerHTML = activeEntries.map(g => {
+      const hpCls = g.hpPct <= 30 ? ' low' : g.hpPct <= 65 ? ' mid' : '';
+      const tip = en
+        ? `Group ${g.k}: ${g.leadName} ×${g.count} (Click select · Double-click focus · Right-click clear)`
+        : `第 ${g.k} 编队：${g.leadName} 等 ×${g.count}（单击选中 · 双击定位 · 右键清除）`;
+      return `<button type="button" class="grp-pill${g.selMatch ? ' active' : ''}" data-group="${g.k}" title="${tip}">` +
+        `<kbd>${g.k}</kbd><span>${g.icon}</span><span class="grp-cnt">×${g.count}</span>` +
+        `<span class="grp-hp${hpCls}"><i style="width:${g.hpPct}%"></i></span></button>`;
+    }).join('');
+    for (const btn of bar.querySelectorAll('.grp-pill[data-group]')) {
+      const k = btn.dataset.group;
+      btn.onclick = () => { this.game.userPlay = true; this.input.selectControlGroup(k, false); this.lastGroupKey = ''; this.updateGroupBar(); };
+      btn.ondblclick = () => { this.game.userPlay = true; this.input.selectControlGroup(k, true); };
+      btn.oncontextmenu = ev => { ev.preventDefault(); delete this.input.groups[k]; this.lastGroupKey = ''; this.updateGroupBar(); };
+    }
   }
 
   updateDock() {
     const dock = this.el.cmdDock;
     if (!dock) return;
     const w = this.world;
+    const en = isEn();
+    const binds = this.game.keybinds || DEFAULT_KEYBINDS;
+    const K = act => keyLabel(binds, act);
     dock.hidden = !!w.rift || !!w.observing || !!w.winner;
     if (dock.hidden) {
       if (this.el.tacticalPicker) this.el.tacticalPicker.hidden = true;
@@ -883,22 +1026,27 @@ export class UI {
     const hpFill = this.el.dockHpBar?.firstElementChild;
     if (sel.length === 1) {
       const e = sel[0], def = w.defOf(e);
+      const eName = locItemName(e.type, def.name);
       const pct = Math.max(0, Math.min(100, (e.hp / e.maxHp) * 100));
-      if (this.el.dockUnit) this.el.dockUnit.textContent = `${def.name}${(e.level || 0) > 0 ? ` ★Lv${e.level + 1}` : ''}${e.sieged ? ' [架设]' : ''}`;
+      if (this.el.dockUnit) this.el.dockUnit.textContent = `${eName}${(e.level || 0) > 0 ? ` ★Lv${e.level + 1}` : ''}${e.sieged ? (en ? ' [SIEGE]' : ' [架设]') : ''}`;
       if (this.el.dockMeta) this.el.dockMeta.textContent = `HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}` +
-        (e.maxShield > 0 ? ` · 护盾 ${Math.ceil(e.shield || 0)}` : '') +
-        (e.kind === 'unit' && e.weapon ? ` · 火力 ${WEAPONS[e.weapon]?.dmg ?? 0}` : e.type === 'harvester' ? ` · 载矿 ${Math.round(e.load || 0)}` : '');
+        (e.maxShield > 0 ? ` · ${en ? 'SHD' : '护盾'} ${Math.ceil(e.shield || 0)}` : '') +
+        (e.kind === 'unit' && e.weapon ? ` · ${en ? 'DMG' : '火力'} ${WEAPONS[e.weapon]?.dmg ?? 0}` : e.type === 'harvester' ? ` · ${en ? 'ORE' : '载矿'} ${Math.round(e.load || 0)}` : '');
       if (hpFill) hpFill.style.width = `${pct}%`;
     } else if (sel.length > 1) {
       const hpSum = sel.reduce((s, e) => s + e.hp, 0), maxSum = sel.reduce((s, e) => s + e.maxHp, 0) || 1;
-      if (this.el.dockUnit) this.el.dockUnit.textContent = `战术编队 ×${sel.length}`;
-      if (this.el.dockMeta) this.el.dockMeta.textContent = `作战单位 ${units.filter(u => u.weapon).length} · 整体耐久 ${Math.round(hpSum * 100 / maxSum)}%`;
+      if (this.el.dockUnit) this.el.dockUnit.textContent = en ? `SQUAD ×${sel.length}` : `战术编队 ×${sel.length}`;
+      if (this.el.dockMeta) this.el.dockMeta.textContent = en
+        ? `Combat ${units.filter(u => u.weapon).length} · Avg HP ${Math.round(hpSum * 100 / maxSum)}%`
+        : `作战单位 ${units.filter(u => u.weapon).length} · 整体耐久 ${Math.round(hpSum * 100 / maxSum)}%`;
       if (hpFill) hpFill.style.width = `${Math.max(0, Math.min(100, hpSum * 100 / maxSum))}%`;
     } else {
       const armed = w.unitsOf('player').filter(u => u.weapon).length;
       const idle = w.unitsOf('player').filter(u => u.weapon && (!u.order || u.order.type === 'idle')).length;
-      if (this.el.dockUnit) this.el.dockUnit.textContent = '战术指挥部';
-      if (this.el.dockMeta) this.el.dockMeta.textContent = `作战部队 ${armed} · 空闲 ${idle} · 按 F 集结`;
+      if (this.el.dockUnit) this.el.dockUnit.textContent = en ? 'COMMAND HQ' : '战术指挥部';
+      if (this.el.dockMeta) this.el.dockMeta.textContent = en
+        ? `Forces ${armed} · Idle ${idle} · [${K('idle')}] Rally`
+        : `作战部队 ${armed} · 空闲 ${idle} · 按 ${K('idle')} 集结`;
       if (hpFill) hpFill.style.width = '100%';
     }
     const b = this.dockBtns;
@@ -916,7 +1064,7 @@ export class UI {
       const allGuard = units.length > 0 && units.every(u => u.order?.type === 'guard');
       b.hold.disabled = !units.length;
       b.hold.classList.toggle('active', allHold || allGuard);
-      if (this.el.dockHoldLabel) this.el.dockHoldLabel.innerHTML = `${allHold ? '警戒' : '固守'}<kbd>G</kbd>`;
+      if (this.el.dockHoldLabel) this.el.dockHoldLabel.innerHTML = `${allHold ? (en ? 'GUARD' : '警戒') : (en ? 'HOLD' : '固守')}<kbd>${K('hold')}</kbd>`;
     }
     if (b.stop) b.stop.disabled = !units.length;
     if (b.idle) {
@@ -929,19 +1077,19 @@ export class UI {
       const siegeUnit = units.find(u => UNIT_SKILLS.siege.units.includes(u.type));
       b.context.classList.remove('active', 'danger');
       if (mcv) {
-        this.el.dockCtxLabel.innerHTML = '展开<kbd>D</kbd>';
+        this.el.dockCtxLabel.innerHTML = `${en ? 'DEPLOY' : '展开'}<kbd>${K('deploy')}</kbd>`;
         b.context.classList.add('active');
       } else if (siegeUnit) {
-        this.el.dockCtxLabel.innerHTML = `${siegeUnit.sieged ? '收起' : '架设'}<kbd>D</kbd>`;
+        this.el.dockCtxLabel.innerHTML = `${siegeUnit.sieged ? (en ? 'PACK' : '收起') : (en ? 'SIEGE' : '架设')}<kbd>${K('deploy')}</kbd>`;
         b.context.classList.toggle('active', !!siegeUnit.sieged);
       } else if (bld && bld.hp < bld.maxHp) {
-        this.el.dockCtxLabel.innerHTML = `${bld.repairSelf ? '停修' : '自修'}<kbd>R</kbd>`;
+        this.el.dockCtxLabel.innerHTML = `${bld.repairSelf ? (en ? 'STOP' : '停修') : (en ? 'REPAIR' : '自修')}<kbd>${K('patrol')}</kbd>`;
         b.context.classList.toggle('active', !!bld.repairSelf);
       } else if (bld) {
-        this.el.dockCtxLabel.innerHTML = '变卖<kbd>X</kbd>';
+        this.el.dockCtxLabel.innerHTML = `${en ? 'SELL' : '变卖'}<kbd>${K('sell')}</kbd>`;
         b.context.classList.add('danger');
       } else {
-        this.el.dockCtxLabel.innerHTML = '基地<kbd>H</kbd>';
+        this.el.dockCtxLabel.innerHTML = `${en ? 'BASE' : '基地'}<kbd>${K('home')}</kbd>`;
       }
     }
     // 终极英雄单位主动技能按钮（仅选中泰坦/天启/航母时闪耀浮现）
@@ -951,7 +1099,7 @@ export class UI {
       const hero = heroUnits.find(u => !(u.skillCd > 0) && !(u.stun > 0)) || heroUnits[0];
       skillBtn.hidden = !hero;
       if (hero) {
-        const spec = HERO_SKILLS[hero.type];
+        const spec = locHeroSkill(hero.type, HERO_SKILLS[hero.type]);
         const cd = hero.skillCd || 0;
         const pct = cd <= 0 ? 100 : Math.max(0, Math.min(100, (1 - cd / spec.cooldown) * 100));
         const ready = cd <= 0 && !(hero.stun > 0) && !this.game.paused;
@@ -960,17 +1108,20 @@ export class UI {
         skillBtn.classList.toggle('is-amber', hero.type === 'carrier');
         skillBtn.disabled = this.game.paused || !!w.winner || !ready;
         skillBtn.style.setProperty('--cd', `${pct.toFixed(1)}%`);
-        skillBtn.title = `${spec.name} (W)：${spec.desc}`;
+        skillBtn.title = `${spec.name} (${K('heroSkill')}): ${spec.desc}`;
         if (this.el.unitSkillName) this.el.unitSkillName.textContent = spec.name;
         if (this.el.unitSkillState) {
-          this.el.unitSkillState.textContent = hero.juggernaut > 0 ? '冲锋中!' : hero.stun > 0 ? '瘫痪' : cd > 0 ? `${Math.ceil(cd / TICK_RATE)}s` : '就绪';
+          this.el.unitSkillState.textContent = hero.juggernaut > 0 ? (en ? 'ACTIVE!' : '冲锋中!')
+            : hero.stun > 0 ? (en ? 'STUN' : '瘫痪')
+            : cd > 0 ? `${Math.ceil(cd / TICK_RATE)}s` : (en ? 'READY' : '就绪');
         }
       }
     }
     // M5 指挥官支援技能槽实时刷新
     const powers = factionPowers(w.sides.player.faction);
     const isRed = w.sides.player.faction === 'enemy';
-    powers.forEach((power, idx) => {
+    powers.forEach((rawPower, idx) => {
+      const power = locPower(rawPower);
       const btn = this.el.powerBtns?.[idx];
       if (!btn) return;
       const status = canCastPower(w, 'player', power.id);
@@ -982,10 +1133,10 @@ export class UI {
       btn.classList.toggle('on', aiming);
       btn.disabled = this.game.paused || !!w.winner || (!status.ok && !aiming);
       btn.style.setProperty('--cd', `${pct.toFixed(1)}%`);
-      btn.title = `${power.name} (${power.hotkey})：${power.desc}`;
+      btn.title = `${power.name} (${power.hotkey}): ${power.desc}`;
       if (this.el.powerNames?.[idx]) this.el.powerNames[idx].textContent = power.name;
       if (this.el.powerStates?.[idx]) {
-        this.el.powerStates[idx].textContent = aiming ? '选目标' : cd > 0 ? `${Math.ceil(cd / TICK_RATE)}s` : '就绪';
+        this.el.powerStates[idx].textContent = aiming ? (en ? 'AIM' : '选目标') : cd > 0 ? `${Math.ceil(cd / TICK_RATE)}s` : (en ? 'READY' : '就绪');
       }
     });
     // PR #15 战术狂热爆发键 & 战中战术三选一浮层实时刷新
@@ -999,7 +1150,8 @@ export class UI {
       this.el.surgeBtn.classList.toggle('active', activeLeft > 0);
       this.el.surgeBtn.disabled = this.game.paused || !!w.winner || (!ready && activeLeft <= 0);
       if (this.el.surgeState) {
-        this.el.surgeState.textContent = activeLeft > 0 ? `狂热 ${Math.ceil(activeLeft / TICK_RATE)}s` : pct >= 100 ? '就绪!' : `${pct}%`;
+        this.el.surgeState.textContent = activeLeft > 0 ? `${en ? 'SURGE ' : '狂热 '}${Math.ceil(activeLeft / TICK_RATE)}s`
+          : pct >= 100 ? (en ? 'READY!' : '就绪!') : `${pct}%`;
       }
     }
     const tp = this.el.tacticalPicker;
