@@ -1150,6 +1150,181 @@ export function makeRuinedWall() {
   g.add(box(0.12, 0.06, 0.12, 0x787062, -0.26, 0.03, -0.18, { rough: 0.95 }));
   return g;
 }
+
+// ================= 赏心悦目自然生态：雪松、水岸垂柳、野花草甸、荷叶睡莲、梅花鹿、白天鹅与基地地勤人物 =================
+
+// 雪山寒松（高海拔山坡/雪景专属：深翠针叶冠叠覆洁白积雪顶）
+export function makeSnowPine() {
+  const g = new THREE.Group();
+  g.add(cyl(0.026, 0.060, 0.34, 0x342a22, 0, 0.16, 0, { seg: 7, rough: 0.95, metal: 0.0, noWear: true }));
+  const tiers = [
+    [0.26, 0.30, 0.34, 0x183024],
+    [0.21, 0.27, 0.50, 0x224231],
+    [0.16, 0.24, 0.65, 0x2b503c],
+    [0.10, 0.20, 0.78, 0x355e47],
+  ];
+  for (const [r, h, y, col] of tiers) {
+    g.add(cone(r, h, col, 0, y, 0, { seg: 7, rough: 0.92, metal: 0.0, noWear: true }));
+    // 上表面薄雪冠
+    const cap = cone(r * 0.82, h * 0.48, 0xd8e8f4, 0, y + h * 0.28, 0, { seg: 7, rough: 0.72, metal: 0.04, noWear: true });
+    g.add(cap);
+  }
+  return g;
+}
+
+// 水岸垂柳（柔和弯干 + 翠绿垂丝叶幕，紧贴河岸与湖湾轻拂水面）
+export function makeWillow() {
+  const g = new THREE.Group();
+  const trunk = cyl(0.032, 0.068, 0.44, 0x4b3b28, 0, 0.21, 0, { seg: 7, rz: 0.12, rough: 0.94, metal: 0.0, noWear: true });
+  g.add(trunk);
+  const canopyCols = [0x2d5e32, 0x3a723d, 0x4b8546];
+  // 丰盈圆润柳冠
+  for (const [r, x, y, z, ci] of [[0.22, 0.04, 0.56, 0, 0], [0.18, 0.16, 0.50, 0.10, 1], [0.17, -0.10, 0.50, -0.09, 2], [0.15, 0.02, 0.64, -0.06, 1]]) {
+    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 0), mat(canopyCols[ci], { rough: 0.90, metal: 0.0, noWear: true, flat: true }));
+    m.position.set(x, y, z);
+    m.scale.set(1.2, 0.78, 1.15);
+    m.castShadow = true;
+    g.add(m);
+  }
+  // 7 条柔垂柳丝帘
+  const drapeMat = mat(0x467e42, { rough: 0.92, metal: 0.0, noWear: true, flat: true });
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2;
+    const rad = 0.20 + (i % 2) * 0.06;
+    const d = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.42, 4), drapeMat);
+    d.rotation.x = Math.PI; // 尖端朝下轻垂
+    d.position.set(0.04 + Math.cos(a) * rad, 0.34, Math.sin(a) * rad);
+    g.add(d);
+  }
+  return g;
+}
+
+// 野花草甸（翠草底簇 + 金盏花/矢车菊/白雏菊，自然克制且赏心悦目）
+export function makeWildflowers() {
+  const g = new THREE.Group();
+  const bladeGeo = new THREE.ConeGeometry(0.045, 0.18, 3);
+  const leafMat = mat(0x3b6232, { rough: 0.94, metal: 0.0, noWear: true, flat: true });
+  const blooms = [0xffd858, 0x82ccff, 0xfff4e0, 0xffa8c2, 0xffe478];
+  const flowerGeo = new THREE.OctahedronGeometry(0.032, 0);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.4;
+    const r = 0.07 + (i % 2) * 0.07;
+    const blade = new THREE.Mesh(bladeGeo, leafMat);
+    blade.position.set(Math.cos(a) * r, 0.08, Math.sin(a) * r);
+    blade.rotation.set(Math.sin(a) * 0.26, a, -Math.cos(a) * 0.26);
+    g.add(blade);
+    const fl = new THREE.Mesh(flowerGeo, mat(blooms[i], { rough: 0.65, metal: 0.0, em: blooms[i], emi: 0.22, noWear: true, flat: true }));
+    fl.position.set(Math.cos(a) * (r + 0.025), 0.17 + (i % 2) * 0.04, Math.sin(a) * (r + 0.025));
+    g.add(fl);
+  }
+  return g;
+}
+
+// 水上浮萍与荷花睡莲（点缀河湾与静谧湖面）
+export function makeLilyPad() {
+  const g = new THREE.Group();
+  const padMat = mat(0x2c6e3b, { rough: 0.72, metal: 0.04, noWear: true });
+  for (const [r, x, z, rot] of [[0.14, 0, 0, 0.4], [0.10, 0.18, 0.11, 2.2], [0.09, -0.14, 0.14, 4.1]]) {
+    const pad = new THREE.Mesh(new THREE.CircleGeometry(r, 10, 0.25, Math.PI * 1.84), padMat);
+    pad.rotation.x = -Math.PI / 2;
+    pad.rotation.z = rot;
+    pad.position.set(x, 0.015, z);
+    g.add(pad);
+  }
+  // 一朵淡粉微光睡莲花
+  const petalMat = mat(0xffc6da, { rough: 0.45, metal: 0.0, em: 0xff8cb4, emi: 0.35, noWear: true, flat: true });
+  const lotus = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.065, 6), petalMat);
+  lotus.rotation.x = Math.PI;
+  lotus.position.set(0.01, 0.045, 0.01);
+  const heart = new THREE.Mesh(new THREE.OctahedronGeometry(0.022, 0), mat(0xffe066, { em: 0xffc830, emi: 0.6, noWear: true }));
+  heart.position.set(0.01, 0.06, 0.01);
+  g.add(lotus, heart);
+  return g;
+}
+
+// 林间梅花鹿 / 草原羚羊（纯景观活态野生动物：可点头啃草、遇部队惊起慢跑）
+export function makeDeer(stag = false) {
+  const g = new THREE.Group();
+  const coat = stag ? 0x9c6b42 : 0xb38252;
+  const belly = 0xd9c2a0;
+  const dark = 0x2f2218;
+  // 躯干与白尾
+  g.add(box(0.32, 0.14, 0.14, coat, 0, 0.25, 0, { rough: 0.9 }));
+  g.add(box(0.06, 0.06, 0.06, 0xf2ece2, -0.17, 0.28, 0, { rough: 0.9 }));
+  // 四条细腿（记录到 userData.legs 以便奔跑摆动）
+  const legs = [];
+  for (const [lx, lz] of [[0.11, -0.05], [0.11, 0.05], [-0.11, -0.05], [-0.11, 0.05]]) {
+    const hip = new THREE.Group();
+    hip.position.set(lx, 0.20, lz);
+    const leg = box(0.032, 0.20, 0.032, belly, 0, -0.10, 0, { rough: 0.9 });
+    const hoof = box(0.034, 0.03, 0.034, dark, 0, -0.19, 0);
+    hip.add(leg, hoof);
+    g.add(hip);
+    legs.push(hip);
+  }
+  // 优雅脖颈与头角（userData.neck 用于低头吃草动画）
+  const neck = new THREE.Group();
+  neck.position.set(0.14, 0.30, 0);
+  neck.add(box(0.075, 0.18, 0.075, coat, 0.04, 0.08, 0, { rough: 0.9 }));
+  neck.add(box(0.12, 0.075, 0.072, coat, 0.09, 0.18, 0, { rough: 0.9 }));
+  neck.add(box(0.03, 0.05, 0.02, coat, 0.05, 0.22, -0.045));
+  neck.add(box(0.03, 0.05, 0.02, coat, 0.05, 0.22, 0.045));
+  if (stag) {
+    for (const sz of [-1, 1]) {
+      const a1 = cyl(0.008, 0.012, 0.14, 0xd8cdb8, 0.06, 0.27, sz * 0.035, { seg: 4, rx: sz * 0.42, rz: -0.2 });
+      const a2 = cyl(0.006, 0.009, 0.08, 0xd8cdb8, 0.09, 0.31, sz * 0.065, { seg: 4, rx: sz * 0.2, rz: 0.45 });
+      neck.add(a1, a2);
+    }
+  }
+  g.add(neck);
+  g.userData = { legs, neck };
+  return g;
+}
+
+// 河面游弋白天鹅（洁白流线体 + 弯曲长颈 + 橘黄嘴，漂浮于清澈河湾）
+export function makeSwan() {
+  const g = new THREE.Group();
+  const white = 0xf4f8fc;
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), mat(white, { rough: 0.58, metal: 0.02, noWear: true }));
+  body.scale.set(1.45, 0.72, 0.88);
+  body.position.set(0, 0.07, 0);
+  const wingL = box(0.16, 0.06, 0.04, 0xe8eff6, -0.02, 0.11, -0.08, { rough: 0.6 });
+  wingL.rotation.y = 0.15;
+  const wingR = box(0.16, 0.06, 0.04, 0xe8eff6, -0.02, 0.11, 0.08, { rough: 0.6 });
+  wingR.rotation.y = -0.15;
+  const neck = cyl(0.022, 0.030, 0.16, white, 0.12, 0.16, 0, { seg: 6, rz: -0.25, rough: 0.55 });
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.034, 6, 5), mat(white, { rough: 0.55, noWear: true }));
+  head.position.set(0.15, 0.24, 0);
+  const beak = cone(0.018, 0.055, 0xff9224, 0.19, 0.235, 0, { seg: 5, rz: -Math.PI / 2 });
+  g.add(body, wingL, wingR, neck, head, beak);
+  return g;
+}
+
+// 基地活态地勤/桥头哨兵人物（高反光安全背心或军装 + 头盔 + 挥动指挥荧光棒/探照灯）
+export function makeCrew(role = 'tech') {
+  const g = new THREE.Group();
+  const vest = role === 'tech' ? 0xf2b824 : 0x3b6ca8;
+  const pants = 0x262d36;
+  const legs = [];
+  for (const lz of [-0.038, 0.038]) {
+    const hip = new THREE.Group();
+    hip.position.set(0, 0.13, lz);
+    hip.add(box(0.048, 0.13, 0.048, pants, 0, -0.065, 0));
+    g.add(hip);
+    legs.push(hip);
+  }
+  g.add(box(0.08, 0.13, 0.12, vest, 0, 0.20, 0, { rough: 0.72 }));
+  g.add(sph(0.048, role === 'tech' ? 0xf5d442 : 0x45586e, 0, 0.30, 0, { seg: 8 }));
+  // 挥动荧光指挥棒（基地停机坪引导坦克/桥头执勤极有生机）
+  const arm = new THREE.Group();
+  arm.position.set(0.02, 0.24, 0.08);
+  arm.add(box(0.035, 0.09, 0.035, vest, 0, -0.03, 0.02));
+  const wand = cyl(0.011, 0.011, 0.11, 0xff9a2e, 0.03, 0.03, 0.04, { seg: 5, rz: -0.4, em: role === 'tech' ? 0xff9824 : 0x57e8ff, emi: 2.6 });
+  arm.add(wand);
+  g.add(arm);
+  g.userData = { legs, arm };
+  return g;
+}
 // 高纯金矿/泰伯利亚晶簇（暗黑玄武矿母座 + 7 支锐利多面金晶尖塔 + 矿脉微光核，近景极其出彩）
 export function makeOre() {
   const g = new THREE.Group();

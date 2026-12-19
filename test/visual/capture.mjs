@@ -342,6 +342,81 @@ const shots = [
     renderer.particles.update(0.18); renderer.render();
     game.paused = true; ui.update();
   })()`, wait: 2 },
+  // PR #9 扩展：自然生态、时间光线、风雨雷电、瀑布雪山与动植物人物实拍图集
+  { name: 'scenic-waterfall-dawn', url: '?ff&map=river&tod=dawn&weather=mist&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    const wf = renderer.scenic?.waterfalls?.[0] || { x: 31, z: 44 };
+    // 把一只梅花鹿群与白天鹅安排在瀑布河畔观赏区，直观验收瀑布/雪松/垂柳/天鹅/睡莲/鹿群/丁达尔晨光
+    if (renderer.scenic?.deer?.[0]) {
+      const d = renderer.scenic.deer[0];
+      d.x = wf.x - 4.2; d.z = 40.6; d.homeX = d.x; d.homeZ = d.z; d.dir = 0.6; d.speed = 0;
+    }
+    if (renderer.scenic?.deer?.[1]) {
+      const d = renderer.scenic.deer[1];
+      d.x = wf.x - 3.1; d.z = 41.2; d.homeX = d.x; d.homeZ = d.z; d.dir = 2.1; d.speed = 0;
+    }
+    if (renderer.scenic?.swans?.[0]) {
+      renderer.scenic.swans[0].cx = wf.x + 2.8; renderer.scenic.swans[0].cz = 47.4;
+    }
+    if (renderer.scenic?.swans?.[1]) {
+      renderer.scenic.swans[1].cx = wf.x - 2.6; renderer.scenic.swans[1].cz = 48.0;
+    }
+    world.fog.fill(2); world.fogVersion++;
+    camera.x = wf.x - 0.8; camera.y = wf.z + 1.6; camera.dist = 15.8; camera.yaw = 0.28;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.22; renderer.animTime = 4.2;
+    renderer.updateCamera();
+    if (renderer.waterMat) renderer.waterMat.uniforms.uTime.value = 4.2;
+    renderer.syncEntities();
+    for (let k = 0; k < 6; k++) renderer.scenic?.update(0.18, 4.2 + k * 0.18);
+    renderer.particles.update(0.24);
+    renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
+  { name: 'scenic-thunderstorm', url: '?ff&map=standard&tod=dusk&weather=rain&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    const y = world.buildingsOf('player')[0];
+    const c1 = world.addUnit('player', 'apoc', y.x + 4.2, y.y + 1.8); c1.dir = -0.35;
+    const c2 = world.addUnit('player', 'cheetah', y.x + 2.2, y.y + 3.0); c2.dir = -0.5;
+    world.fog.fill(2); world.fogVersion++;
+    camera.x = y.x + 2.5; camera.y = y.y + 0.8; camera.dist = 16.5; camera.yaw = 0.42;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.05; renderer.animTime = 2.0;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    // 触发一道划破暮色暴风雨夜空的 3D 锯齿天际闪电 + 打开设置浮窗展示实时天时/天气切换
+    renderer.scenic?.triggerLightning(y.x + 5.8, y.y - 2.5);
+    renderer.scenic?.update(0.02, 2.0);
+    renderer.particles.update(0.08);
+    document.getElementById('gearBtn')?.click();
+    renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
+  { name: 'scenic-snow-meadow', url: '?ff&map=plains&tod=dawn&weather=snow&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    // 晨光飘雪战火草原：白雪皑皑的十字公路、断壁残垣、林间鹿群与飘飞雪花
+    if (renderer.scenic?.deer?.length >= 3) {
+      const pts = [[46.8, 46.2, 0.4], [47.9, 45.6, 2.2], [45.6, 47.0, -0.5]];
+      pts.forEach(([x, z, dir], i) => {
+        const d = renderer.scenic.deer[i];
+        d.x = x; d.z = z; d.homeX = x; d.homeZ = z; d.dir = dir; d.speed = 0;
+      });
+    }
+    const c1 = world.addUnit('player', 'cheetah', 51.6, 50.8); c1.dir = -2.35;
+    world.fog.fill(2); world.fogVersion++;
+    camera.x = 48.2; camera.y = 47.8; camera.dist = 16.8; camera.yaw = 0.38;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.16; renderer.animTime = 3.0;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    for (let k = 0; k < 28; k++) { renderer.scenic.weatherFxT = 0; renderer.scenic.update(0.12, 3.0 + k * 0.12); }
+    renderer.particles.update(0.5);
+    renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

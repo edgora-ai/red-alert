@@ -8,8 +8,10 @@ import { UnitBatches } from './unitBatches.js';
 import {
   buildUnitModel, buildBuildingModel, makeTree, makeTree2, makeGrassTuft, makeReeds, makeBush, makePebbles,
   makeBarrier, makeLightPost, makeRock, makeOre, makeCrate, makeBarrel, makeSandbags, makeWreck,
-  makeMineDerrick, makeCanyonPylon, makeHedgehog, makeRuinedWall, SIDE_COLORS,
+  makeMineDerrick, makeCanyonPylon, makeHedgehog, makeRuinedWall,
+  makeSnowPine, makeWillow, makeWildflowers, makeLilyPad, SIDE_COLORS,
 } from './models.js';
+import { ScenicWorld } from './scenicWorld.js';
 import { isHeroSharedTexture } from './heroModels.js';
 import { PostFX } from './postfx.js';
 import { Particles } from './particles.js';
@@ -373,6 +375,8 @@ export class Renderer {
 
     this.particles = new Particles(this.scene, this.quality.particleBudget);
     this.particles.setCamera(this.cam3);
+    this.scenic = new ScenicWorld(this);
+    this.scenic.rebuild(this.world, this.terrainField, this.worldFog?.uniforms, this.terrainEnvUniforms);
     this.postfx = new PostFX(this.renderer, !this.quality.postfx, this.quality.msaa);
 
     for (let i = 0; i < 6; i++) {
@@ -497,9 +501,10 @@ export class Renderer {
   buildGround() {
     const w = this.world;
     if (!this.worldFog) this.worldFog = createWorldFog(w);
-    const { mesh, field, splat, biome } = buildTerrainSystem(w, this.worldFog.uniforms, this.lowfx);
+    const { mesh, field, splat, biome, envUniforms } = buildTerrainSystem(w, this.worldFog.uniforms, this.lowfx);
     this.terrainField = field;
     this.terrainSplat = splat;
+    this.terrainEnvUniforms = envUniforms;
     this.applyBiome(biome);
     this.scene.add(mesh);
     this.terrainLayers.push(mesh);
@@ -666,14 +671,36 @@ export class Renderer {
     inst(makeTree2(mapType), trees2, treeWind);
     inst(makeRock(mapType), rocks);
     inst(makeOre(), ores);
-    // 战场道具：弹药箱/油桶/沙袋 + 水岸芦苇香蒲/林缘灌木/碎砾石 + 桥头与前哨战术防线（纯装饰，不占格）
+    // 战场道具：弹药箱/油桶/沙袋 + 水岸芦苇香蒲/垂柳/荷叶睡莲/野花草甸/林缘灌木/碎砾石/雪山寒松 + 桥头与前哨战术防线（纯装饰，不占格）
     const props = [[], [], []];
     const reeds = [], bushes = [], pebbles = [], barriers = [], lamps = [];
+    const willows = [], wildflowers = [], lilyPads = [], snowPines = [];
     const onBridge = (x, z) => w.bridges?.some(br => Math.abs(x - br.x) < br.width * 0.65 && z >= 39 && z <= 57);
     for (let ty = 2; ty < w.h - 2; ty++)
       for (let tx = 2; tx < w.w - 2; tx++) {
         const idx = w.idx(tx, ty);
-        if (w.tiles[idx] !== T.GRASS || w.bgrid[idx] !== -1) continue;
+        const curTile = w.tiles[idx];
+        const seed = hash2(tx, ty, 99);
+        const s2 = hash2(tx, ty, 193);
+        const cx = tx + 0.24 + seed * 0.52, cz = ty + 0.24 + s2 * 0.52;
+        const onBr = onBridge(cx, cz);
+
+        // 平静浅水湾点缀翠绿浮萍与淡粉睡莲（严格避开桥区）
+        if (curTile === T.WATER && !onBr && mapType !== 'maze' && seed > 0.90) {
+          let nearBank = false;
+          for (let dy = -1; dy <= 1 && !nearBank; dy++) for (let dx = -1; dx <= 1; dx++) {
+            if (w.tileAt(tx + dx, ty + dy) !== T.WATER) { nearBank = true; break; }
+          }
+          if (nearBank) lilyPads.push({ x: cx, y: -0.205, z: cz, sx: 0.95 + s2 * 0.45, sy: 1, sz: 0.95 + s2 * 0.45, ry: seed * 6.28 });
+          continue;
+        }
+        // 高海拔岩石山脊点缀积雪寒松（仅河谷与矿区高坡）
+        if (curTile === T.ROCK && (mapType === 'river' || mapType === 'standard') && seed > 0.72) {
+          const rh = heightAt(cx, cz);
+          if (rh > 0.85) snowPines.push({ x: cx, y: rh - 0.08, z: cz, sx: 0.95 + s2 * 0.5, sy: 1.0 + seed * 0.55, sz: 0.95 + s2 * 0.5, ry: seed * 6.28 });
+          continue;
+        }
+        if (curTile !== T.GRASS || w.bgrid[idx] !== -1) continue;
         if (w.rift?.sites.some(p => Math.hypot(p.x - tx, p.y - ty) < 5.5)) continue;
         let nearWater = false, nearRock = false, nearTree = false, nearOre = false;
         for (let dy = -1; dy <= 1; dy++) {
@@ -685,15 +712,20 @@ export class Renderer {
             else if (nt === T.ORE) nearOre = true;
           }
         }
-        const seed = hash2(tx, ty, 99);
-        const s2 = hash2(tx, ty, 193);
-        const cx = tx + 0.24 + seed * 0.52, cz = ty + 0.24 + s2 * 0.52;
-        const onBr = onBridge(cx, cz);
 
-        // 水岸芦苇香蒲（紧贴河岸，避开桥面）
+        // 水岸芦苇香蒲与翠绿垂柳（紧贴河岸与湖湾，避开桥面）
         if (nearWater && !onBr && seed > 0.42) {
           const sc = 0.82 + s2 * 0.55;
           reeds.push({ x: cx, y: heightAt(cx, cz), z: cz, sx: sc, sy: sc * (0.9 + seed * 0.35), sz: sc, ry: seed * 6.28 });
+        }
+        if (nearWater && !onBr && mapType !== 'maze' && seed > 0.88 && s2 > 0.45) {
+          const sc = 1.02 + seed * 0.48;
+          willows.push({ x: cx, y: heightAt(cx, cz), z: cz, sx: sc, sy: sc, sz: sc, ry: s2 * 6.28 });
+        }
+        // 阳光草甸与河岸野花丛（非火山图，点缀缤纷微光花朵，赏心悦目）
+        if (!onBr && mapType !== 'maze' && !nearOre && ((nearWater && s2 > 0.72) || (nearTree && s2 > 0.82) || s2 > 0.972)) {
+          const sc = 0.85 + seed * 0.55;
+          wildflowers.push({ x: cx, y: heightAt(cx, cz), z: cz, sx: sc, sy: sc, sz: sc, ry: seed * 6.28 });
         }
         // 林缘/岩麓低矮灌木丛
         if (!onBr && ((nearTree && seed > 0.68) || (nearRock && seed > 0.78) || (!nearWater && seed > 0.986))) {
@@ -829,6 +861,10 @@ export class Renderer {
     inst(makeRuinedWall(), ruins);
     inst(makeReeds(), reeds, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.055, windBase: -0.20 } });
     inst(makeBush(mapType), bushes, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.022, windBase: -0.08 } });
+    inst(makeSnowPine(), snowPines, treeWind);
+    inst(makeWillow(), willows, treeWind);
+    inst(makeWildflowers(), wildflowers, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.036, windBase: -0.08 } });
+    inst(makeLilyPad(), lilyPads);
     if (pebbles.length) {
       const pebModel = makePebbles();
       const pMeshes = [];
@@ -1110,7 +1146,7 @@ export class Renderer {
             new THREE.MeshBasicMaterial({
               map: this.headlightTex,
               color: e.type === 'harvester' ? 0xffe49c : isFoe ? 0xffb078 : 0xd8f4ff,
-              transparent: true, opacity: 0.24, blending: THREE.AdditiveBlending, depthWrite: false,
+              transparent: true, opacity: this._headlightAlpha ?? 0.24, blending: THREE.AdditiveBlending, depthWrite: false,
             }),
           );
           beam.rotation.x = -Math.PI / 2;
@@ -3091,7 +3127,11 @@ export class Renderer {
     this.buildGround();
     this.buildWater();
     this.buildDeco();
+    this.scenic?.rebuild(this.world, this.terrainField, this.worldFog?.uniforms, this.terrainEnvUniforms);
   }
+
+  setTimeOfDay(tod) { this.scenic?.setTimeOfDay(tod, true); }
+  setWeather(weather) { this.scenic?.setWeather(weather, true); }
 
   // 持久弹坑焦痕 + 炽热冷却熔岩核（环形池均自动采样世界坐标迷雾，绝不穿雾）
   spawnScorch(x, y, radius = 1.2, hot = true) {
@@ -3680,11 +3720,12 @@ export class Renderer {
       this.cam3.position.y += Math.sin(t * 71.3) * sh * 0.3;
       this.cam3.rotateZ(Math.sin(t * 44.6) * sh * 0.018);
     }
-    // 电影级斜阳角度（~38° 黄金视角）：拉出硬朗建筑与战车立体阴影，避免正顶光发平
-    this.sun?.position.set(x + 25, 23, y + 14);
+    // 电影级斜阳角度（随晨光/晴昼/暮色/夜战实时切换太阳方位，拉出立体阴影）
+    const [sx, sy, sz] = this._sunOffset || [25, 23, 14];
+    this.sun?.position.set(x + sx, sy, y + sz);
     this.sunTarget?.position.set(x, 0, y);
     // 冷色逆光轮廓灯：雕刻背光侧装甲边缘，增强兵种辨识度与金属立体感
-    this.rim?.position.set(x - 24, 15, y - 18);
+    this.rim?.position.set(x - sx * 0.9, Math.max(12, sy * 0.68), y - sz * 1.1);
     // 补光从相机侧打过来，避免背光面死黑
     this.fill?.position.set(px, 20, pz);
     // 天空穹顶跟随相机
@@ -3767,6 +3808,7 @@ export class Renderer {
     this.syncHelpers();
     this.syncAmbient();
     this.syncSkyBirds();
+    this.scenic?.update(this.animDt, this.animTime);
     this.particles.update(this.animDt);
     // 自适应性能：帧率持续 <40fps 自动降档粒子（0.6 → 0.35），手动 lowfx 不参与
     this.fpsAcc = (this.fpsAcc ?? 0) + this.frameDt;

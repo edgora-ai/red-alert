@@ -178,6 +178,39 @@ export class UI {
     }
     this.el.fpsBadge?.classList.toggle('hidden', !this.showFps);
 
+    // 实时天时光线与战场天气切换（默认随地图生态自动匹配，亦可手动切换）
+    const todBtns = [...document.querySelectorAll('.q-btn[data-tod]')];
+    const weatherBtns = [...document.querySelectorAll('.q-btn[data-weather]')];
+    const syncEnvBtns = () => {
+      const curTod = renderer?.scenic?.tod || 'day';
+      const curW = renderer?.scenic?.weather || 'clear';
+      for (const b of todBtns) {
+        const on = b.dataset.tod === curTod;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+      }
+      for (const b of weatherBtns) {
+        const on = b.dataset.weather === curW;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+      }
+    };
+    syncEnvBtns();
+    for (const b of todBtns) {
+      b.onclick = () => {
+        renderer?.setTimeOfDay?.(b.dataset.tod);
+        syncEnvBtns();
+        sound.play({ type: 'select' });
+      };
+    }
+    for (const b of weatherBtns) {
+      b.onclick = () => {
+        renderer?.setWeather?.(b.dataset.weather);
+        syncEnvBtns();
+        sound.play({ type: 'select' });
+      };
+    }
+
     // 难度徽章
     const diff = DIFFS[game.diff] || DIFFS.normal;
     this.el.diffBadge.textContent = `AI · ${diff.name}`;

@@ -7,7 +7,9 @@ import { UnitBatches } from '../src/render/unitBatches.js';
 import {
   makeReeds, makeBush, makePebbles, makeBarrier, makeLightPost,
   makeTree, makeRock, makeMineDerrick, makeCanyonPylon, makeHedgehog, makeRuinedWall,
+  makeSnowPine, makeWillow, makeWildflowers, makeLilyPad, makeDeer, makeSwan, makeCrew,
 } from '../src/render/models.js';
+import { ScenicWorld, TIME_PRESETS, WEATHER_PRESETS } from '../src/render/scenicWorld.js';
 import { BIOMES, getBiome, createTerrainField, createWorldFog, updateWorldFog } from '../src/render/terrain.js';
 import { loadManifest, getLoadedModel, applyTeamPaint } from '../src/render/assetLoader.js';
 import { GAME_MODES, T } from '../src/config.js';
@@ -510,4 +512,60 @@ test('PR9 四张地图专属生态配色、六棱玄武岩峰与标志性地标�
     g.traverse(o => { if (o.isMesh) count++; });
     assert.ok(count >= 3, `${fn.name} 应包含多层细节几何体`);
   }
+});
+
+test('PR9 扩展：雪松/垂柳/野花/睡莲/梅花鹿/天鹅/地勤模型、瀑布、风雨闪电与天时天气热切换', () => {
+  for (const [name, g] of [
+    ['snowPine', makeSnowPine()], ['willow', makeWillow()], ['wildflowers', makeWildflowers()],
+    ['lilyPad', makeLilyPad()], ['deerStag', makeDeer(true)], ['swan', makeSwan()], ['crew', makeCrew('tech')],
+  ]) {
+    let meshes = 0;
+    g.traverse(o => { if (o.isMesh) meshes++; });
+    assert.ok(meshes >= 4, `${name} 应具备多层立体几何细节`);
+  }
+  assert.deepEqual(Object.keys(TIME_PRESETS), ['dawn', 'day', 'dusk', 'night']);
+  assert.deepEqual(Object.keys(WEATHER_PRESETS), ['clear', 'mist', 'rain', 'snow']);
+
+  const world = createSkirmish(2333, 'river', GAME_MODES.classic);
+  const field = createTerrainField(world);
+  const renderer = fixture();
+  renderer.world = world;
+  renderer.sun = new THREE.DirectionalLight();
+  renderer.hemi = new THREE.HemisphereLight();
+  renderer.rim = new THREE.DirectionalLight();
+  renderer.particles = { spawn() {}, impact() {} };
+  const fogUniforms = { uFogMap: { value: new THREE.Texture() }, uFogWorldSize: { value: new THREE.Vector2(96, 96) } };
+  const envUniforms = { uSnowLine: { value: 1.02 }, uSnowCover: { value: 0 }, uRainWet: { value: 0 } };
+  const scenic = new ScenicWorld(renderer);
+  scenic.rebuild(world, field, fogUniforms, envUniforms);
+
+  assert.equal(scenic.tod, 'dawn', '晨雾河谷默认应为晨光时段');
+  assert.equal(scenic.weather, 'mist', '晨雾河谷默认应为晨雾天气');
+  assert.ok(scenic.waterfalls.length >= 1, '河谷图应生成 3D 飞流瀑布');
+  assert.ok(scenic.swans.length >= 2, '河谷图应生成河面游弋白天鹅');
+  assert.ok(scenic.crew.length >= 4, '基地与桥头应生成活态地勤与哨兵人物');
+
+  // 切换雷雨并触发天顶闪电
+  scenic.setWeather('rain');
+  assert.equal(envUniforms.uRainWet.value, 1.0);
+  assert.equal(scenic.rainLines.visible, true);
+  scenic.triggerLightning(30, 48);
+  assert.equal(scenic.lightningBolt.visible, true);
+  assert.ok(scenic.lightningLight.intensity > 5);
+
+  // 切换飘雪降低雪线并铺开雪被
+  scenic.setWeather('snow');
+  assert.ok(envUniforms.uSnowCover.value > 0.7);
+  assert.ok(envUniforms.uSnowLine.value < 0.5);
+  assert.equal(scenic.rainLines.visible, false);
+
+  // 严守战争迷雾：全未探索地图下所有野生动物与基地人物必须隐藏
+  world.fog.fill(0);
+  scenic.update(0.1, 1.0);
+  assert.ok(scenic.deer.every(d => !d.mesh.visible));
+  assert.ok(scenic.swans.every(s => !s.mesh.visible));
+  assert.ok(scenic.crew.every(c => !c.mesh.visible));
+
+  scenic.disposeGroup();
+  assert.equal(scenic.group.children.length, 0, '换局清理后 ScenicWorld 应无残留节点');
 });
