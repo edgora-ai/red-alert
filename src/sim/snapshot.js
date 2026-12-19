@@ -78,6 +78,15 @@ export function serializeMatch(match, camera = null) {
     initEnemyFlagships: match.campaign.initEnemyFlagships || 0,
   } : null;
 
+  const survival = match.survival ? {
+    wave: match.survival.wave,
+    wavesCleared: match.survival.wavesCleared,
+    phase: match.survival.phase,
+    nextWaveTick: match.survival.nextWaveTick,
+    waveSpawnedCount: match.survival.waveSpawnedCount,
+    perks: [...(match.survival.perks || [])],
+  } : null;
+
   const commanders = (match.commanders || []).map(c => ({
     side: c.side,
     timer: c.timer,
@@ -137,6 +146,8 @@ export function serializeMatch(match, camera = null) {
     rewards,
     campaign,
     campaignState: w.campaignState ? clonePlain(w.campaignState) : null,
+    survival,
+    survivalState: w.survivalState ? clonePlain(w.survivalState) : null,
     commanders,
     camera: camera ? { x: camera.x, y: camera.y, dist: camera.dist, yaw: camera.yaw } : null,
   };
@@ -225,6 +236,15 @@ export function deserializeMatch(snap) {
     match.campaign.initEnemyFlagships = snap.campaign.initEnemyFlagships || 0;
   }
   w.campaignState = snap.campaignState ? clonePlain(snap.campaignState) : null;
+  if (snap.survival && match.survival) {
+    match.survival.wave = snap.survival.wave || 0;
+    match.survival.wavesCleared = snap.survival.wavesCleared || 0;
+    match.survival.phase = snap.survival.phase || 'prep';
+    match.survival.nextWaveTick = snap.survival.nextWaveTick || 0;
+    match.survival.waveSpawnedCount = snap.survival.waveSpawnedCount || 0;
+    match.survival.perks = [...(snap.survival.perks || [])];
+  }
+  w.survivalState = snap.survivalState ? clonePlain(snap.survivalState) : null;
   if (Array.isArray(snap.commanders)) {
     for (const saved of snap.commanders) {
       const c = match.commanders.find(cmd => cmd.side === saved.side);

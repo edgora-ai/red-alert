@@ -316,6 +316,7 @@ export class World {
       case 'pickModule': return pickRiftModule(this, side, cmd.id);
       case 'surge': return triggerSurge(this, side);
       case 'pickChoice': return pickTacticalChoice(this, side, cmd.id);
+      case 'nextWave': return side === this.humanSide && this._survival ? this._survival.callNextWaveEarly() : false;
       case 'blink': case 'field': case 'nova': return castRiftSkill(this, side, cmd);
     }
   }
@@ -1198,6 +1199,18 @@ export class World {
 
   checkWinner() {
     if (this.winner) return;
+    // 无尽生存模式：敌方波次间隙为 0 不算胜利，仅当玩家基地建筑全毁时定局并结算最高波次
+    if (this.mode?.survival) {
+      const playerAlive = [...this.entities.values()].some(e => !e.dead && e.side === 'player' && e.kind === 'building');
+      if (!playerAlive) {
+        const cleared = this.survivalState?.wavesCleared || 0;
+        const curWave = this.survivalState?.wave || 1;
+        this.winner = 'enemy';
+        this.winReason = cleared > 0 ? `防线失守 · 成功守过 ${cleared} 波` : `防线失守 · 止步第 ${curWave} 波`;
+        this.events.push({ type: 'lose' });
+      }
+      return;
+    }
     const alive = new Set(), teams = new Set();
     for (const entity of this.entities.values()) {
       if (entity.dead || !this.sides[entity.side]) continue;

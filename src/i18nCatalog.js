@@ -88,10 +88,22 @@ export const EN_MODES = {
   rift: 'Star Rift',
   apex: 'Apex Mechs',
   campaign: 'Campaign',
+  survival: 'Survival',
   classic: 'Classic',
   blitz: 'Blitz',
   standoff: 'Standoff',
   neutral: 'Outposts',
+};
+
+export const EN_SURVIVAL_PERKS = {
+  perk_fire: { tag: 'FIREPOWER', name: 'Overcharged +18%', desc: 'Permanent +18% weapon damage for all forces (stackable)' },
+  perk_armor: { tag: 'NANO-ARMOR', name: 'Composite -15% Dmg', desc: 'Permanent -15% damage taken for units & buildings + 35% heal' },
+  perk_turret: { tag: 'FORTRESS', name: 'Auto-Turret Drop', desc: 'Deploy 2 defense turrets near your base + $400 war funds' },
+  perk_ace: { tag: 'VANGUARD', name: 'Ace Flagship Drop', desc: 'Orbital-drop a Veteran Titan (Allies) or Apocalypse (Soviet)' },
+  perk_econ: { tag: 'WAR CHEST', name: 'Supply +$1,400', desc: 'Gain +$1,400 instantly and permanent +25% ore income' },
+  perk_speed: { tag: 'OVERDRIVE', name: 'Speed +18% · -50% CD', desc: 'Permanent +18% army speed and -50% power/superweapon cooldowns' },
+  perk_repair: { tag: 'OVERHAUL', name: 'Full Base Repair', desc: 'Restore 100% HP & shields to all buildings and units + $500' },
+  perk_super: { tag: 'ORBITAL', name: 'Unlock Superweapon', desc: 'Unlock Faction Superweapon immediately with 10s cooldown' },
 };
 
 export const EN_BOSS_LINES = {
@@ -226,6 +238,15 @@ export const EN_TEXT_MAP = {
   '闪电战': 'Blitz',
   '重装对决': 'Standoff',
   '中立争夺': 'Outposts',
+  '无尽生存': 'Endless Survival',
+  'EVA · 无尽守城中枢': 'EVA · SURVIVAL COMMAND',
+  '无尽波次防御战启动': 'ENDLESS HORDE DEFENSE INITIATED',
+  '指挥官！敌军无尽装甲潮将在 15 秒后从北/东多路逼近。每清退一波即可触发肉鸽三选一永久强化！':
+    'Commander! Endless hostile armor waves arrive in 15s from multiple flanks. Clear each wave to draft a permanent roguelike perk!',
+  '无尽生存模式 · 守卫基地': 'ENDLESS SURVIVAL · HOLD THE BASE',
+  '第 1 波将在 15 秒后袭来 · 可随时点击「立即召波」抢先赚取 $250': 'Wave 1 arrives in 15s · Click NEXT WAVE early anytime for +$250 bonus!',
+  '选择一项永久/爆发战区强化，迎接更猛烈的下一波攻势！': 'Choose a permanent or instant tactical perk before the next wave!',
+  '肉鸽强化三选一已就绪！下一波将在 14 秒后到来': 'Roguelike 3-card perk draft ready! Next wave arrives in 14s.',
 };
 
 export function translateZhToEn(text) {
@@ -240,6 +261,22 @@ export function translateZhToEn(text) {
   if (mSurge) return `${mSurge[1]} units overclocked for 10s · +22% Emergency Repair · +$400`;
   const mDone = text.match(/^✦ 新手战术特训完成/);
   if (mDone) return '✦ TACTICAL DRILL COMPLETE · +$300';
+  const mWaveAtk = text.match(/^第 (\d+) 波敌军进攻！$/);
+  if (mWaveAtk) return `WAVE ${mWaveAtk[1]} INBOUND!`;
+  const mWaveBoss = text.match(/^⚠ 第 (\d+) 波 · BOSS 终极重装压境！$/);
+  if (mWaveBoss) return `⚠ WAVE ${mWaveBoss[1]} · BOSS DREADNOUGHT ASSAULT!`;
+  const mWaveClear = text.match(/^✦ 第 (\d+) 波击退 · 赏金 \+\$(\d+)$/);
+  if (mWaveClear) return `✦ WAVE ${mWaveClear[1]} CLEARED · +$${mWaveClear[2]}`;
+  const mWaveDraft = text.match(/^✦ 第 (\d+) 波清场 · 肉鸽强化三选一$/);
+  if (mWaveDraft) return `✦ WAVE ${mWaveDraft[1]} CLEARED · ROGUELIKE DRAFT`;
+  const mWaveLoss = text.match(/^防线失守 · 成功守过 (\d+) 波$/);
+  if (mWaveLoss) return `Base Overrun · Survived ${mWaveLoss[1]} Waves`;
+  const mWaveStop = text.match(/^防线失守 · 止步第 (\d+) 波$/);
+  if (mWaveStop) return `Base Overrun · Fell on Wave ${mWaveStop[1]}`;
+  const mFlank = text.match(/^(\d+) 个作战单位从 (\d+) 路逼近防线$/);
+  if (mFlank) return `${mFlank[1]} hostile units advancing from ${mFlank[2]} flanks`;
+  const mBossSub = text.match(/^(\d+) 个敌军单位多路来袭（含重型终极 Boss）· 守住基地！$/);
+  if (mBossSub) return `${mBossSub[1]} hostiles converging (incl. Boss Flagship) · Hold the base!`;
   return text;
 }
 

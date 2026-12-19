@@ -5,6 +5,10 @@ import { TICK_RATE, GAME_MODES } from './config.js';
 import { createMatch, matchMinutes } from './sim/match.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from './sim/campaign.js';
 import { deserializeMatch, saveSnapshotToStorage, loadSnapshotFromStorage, clearSavedSnapshot } from './sim/snapshot.js';
+import {
+  attachReplayRecorder, createReplayPlayer, encodeReplayCode, decodeReplayCode,
+  loadReplayLibrary, saveReplayToLibrary, deleteReplayFromLibrary,
+} from './sim/replay.js';
 import { loadCareer, CAREER_MEDALS } from './progression.js';
 import { presetSeats } from './sim/roster.js';
 import { setupLobby, describeSeats } from './render/lobby.js';
@@ -59,6 +63,9 @@ function showFatal(msg) {
 }
 let renderer = null, input = null, ui = null, sound = null, minimap = null, drama = null, onboarding = null;
 let lastAutoSaveTick = 0;
+let replayRecorder = null, lastFinishedReplay = null, replayPlayer = null;
+const REPLAY_SPEEDS = [0.5, 1, 2, 4, 8];
+let replaySpeedIdx = 1;
 
 try {
   sound = new Sound();
@@ -98,6 +105,14 @@ function quickLoadMatch() {
 game.onQuickSave = () => quickSaveMatch(false);
 game.onQuickLoad = () => quickLoadMatch();
 game.onReopenOnboarding = () => onboarding?.start();
+game.onMatchEnded = () => {
+  if (!replayRecorder || world?.replaying) return lastFinishedReplay;
+  replayRecorder.stop();
+  lastFinishedReplay = replayRecorder.finalize();
+  if (!isHeadless && !isDemo) saveReplayToLibrary(lastFinishedReplay);
+  replayRecorder = null;
+  return lastFinishedReplay;
+};
 
 function frameRift() {
   const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
@@ -105,20 +120,9 @@ function frameRift() {
   camera.yaw = aspect < .9 ? -.52 : .39;
 }
 
-// 开局（支持全新开局或从本地存档快照恢复）：构建/接管世界并换绑全部子系统
-function startGame(restored = null) {
-  const diffSel = document.querySelector('.diff-btn[data-diff].active')?.dataset.diff || 'normal';
-  const modeKey = restored?.meta?.modeKey || document.querySelector('.mode-btn.active')?.dataset.mode || 'classic';
-  const mode = GAME_MODES[modeKey] ?? GAME_MODES.classic;
-  const missionKey = restored?.meta?.missionId || document.querySelector('.mission-btn.active')?.dataset.mission || 'bridge_hold';
-  const mission = mode.campaign ? (CAMPAIGN_MISSIONS[missionKey] ?? CAMPAIGN_MISSIONS.bridge_hold) : null;
-  const mapKey = mission ? mission.map : (document.querySelector('.map-btn.active')?.dataset.map || 'standard');
-  const fund = mission ? mission.fund : parseInt(document.querySelector('.fund-btn.active')?.dataset.fund || '5000', 10);
-  const graceMul = mission ? 0.6 : parseFloat(document.querySelector('.grace-btn.active')?.dataset.grace || '1');
-  const seed = seedParam > 0 ? seedParam : (mission ? mission.seed : (Date.now() % 900000) + 10000);
-  const seats = mission ? presetSeats(2, false, mission.difficulty, false) : lobby.seats;
-
-  match = restored?.match ?? createMatch({ seed, map: mapKey, mode, fund, graceMul, seats, limit: mission ? 0 : lobby.limit, mission: mission?.id });
+// 开局（支持全新开局、存档快照恢复或确定性录像回放）：构建/接管世界并换绑全部子系统
+function bindWorldSubsystems(targetMatch, { restored = null, mission = null, modeKey = 'classic', isReplay = false } = {}) {
+  match = targetMatch;
   world = match.world;
   lastAutoSaveTick = world.tickCount;
   const { commanders } = match;
@@ -126,28 +130,30 @@ function startGame(restored = null) {
   closeDeployment?.();
   closeDeployment = null;
   game.world = world;
-  Object.assign(game, { paused: false, blinkTarget: false, novaTarget: false, superTargeting: false, powerTarget: null, mouseTile: null, selectBox: null,
-    alertTtl: 0, vignette: 0, userCam: false, userPlay: false, speedIdx: 1 });
-  game.diff = diffSel;
+  Object.assign(game, {
+    paused: false, blinkTarget: false, novaTarget: false, superTargeting: false, powerTarget: null, mouseTile: null, selectBox: null,
+    alertTtl: 0, vignette: 0, userCam: false, userPlay: false, speedIdx: 1,
+  });
   game.selection.clear();
   game.markers.length = 0;
   const yard = world.buildingsOf('player').find(b => b.type === 'yard') || world.buildingsOf('player')[0];
-  document.body.classList.toggle('observing', world.observing);
+  document.body.classList.toggle('observing', world.observing || !!isReplay);
+  document.body.classList.toggle('survival-mode', !!world.mode?.survival);
   if (restored?.camera) {
     Object.assign(camera, restored.camera);
   } else if (world.rift) {
     const hero = world.rift.pilots.player.unit, site = world.rift.sites[0];
-    if (!world.observing && hero) game.selection.add(hero.id);
-    camera.x = world.observing || !hero ? site.x : (hero.x + site.x) / 2;
-    camera.y = world.observing || !hero ? site.y : (hero.y + site.y) / 2;
+    if (!world.observing && !isReplay && hero) game.selection.add(hero.id);
+    camera.x = world.observing || isReplay || !hero ? site.x : (hero.x + site.x) / 2;
+    camera.y = world.observing || isReplay || !hero ? site.y : (hero.y + site.y) / 2;
     frameRift();
   } else if (yard) {
     camera.x = yard.x + (yard.x < 48 ? 4 : -4); camera.y = yard.y + (yard.y < 48 ? 3 : -3);
-    camera.dist = world.observing ? 34 : 21; camera.yaw = 0.45;
+    camera.dist = (world.observing || isReplay) ? 28 : 21; camera.yaw = 0.45;
   }
 
   try {
-    if (renderer) renderer.setWorld(world); // 复用渲染器：重建地形层+清空实体网格
+    if (renderer) renderer.setWorld(world);
     else renderer = new Renderer(canvas, world, camera, game);
     const todParam = params.get('tod') || mission?.tod;
     if (todParam) renderer.setTimeOfDay(todParam);
@@ -158,7 +164,7 @@ function startGame(restored = null) {
   try {
     if (minimap) minimap.setWorld(world);
     else minimap = new Minimap(document.getElementById('minimap'), world, camera, game);
-    input?.destroy(); // 旧监听不拆会跨局泄漏（幽灵命令作用于旧世界）
+    input?.destroy();
     ui?.destroy();
     input = new Input(game, canvas, world, camera, sound, renderer);
     ui = new UI(game, world, sound, renderer, input);
@@ -166,11 +172,12 @@ function startGame(restored = null) {
     else { drama.setRenderer(renderer); drama.reset(); }
     onboarding?.hide();
     onboarding = new OnboardingCoach(game, world, {
-      force: params.has('onboard'),
-      enabled: (!isHeadless && !isDemo && !restored) || params.has('onboard'),
+      force: !isReplay && params.has('onboard'),
+      enabled: !isReplay && ((!isHeadless && !isDemo && !restored) || params.has('onboard')),
     });
     ui.bindSuper(() => input.startSuperTarget());
     minimap.bindCmd((x, y, queued) => {
+      if (world.replaying) return;
       game.userPlay = true;
       input.rightCommand(x, y, queued);
     });
@@ -181,11 +188,14 @@ function startGame(restored = null) {
   if (input) input.world = world;
   if (ui) ui.world = world;
   if (sound?.musicPaused) { sound.musicPaused = false; sound.applyVolumes(); }
-  window.__dbg = { world, game, camera, renderer, input, sound, ui, drama, onboarding, ai, commanders, match };
+  window.__dbg = { world, game, camera, renderer, input, sound, ui, drama, onboarding, ai, commanders, match, replayPlayer };
+  const mode = GAME_MODES[modeKey] ?? world.mode ?? GAME_MODES.classic;
   if (ui) {
-    ui.el.diffBadge.textContent = mission
-      ? `${locText(mission.act)} · ${locText(mission.name)}`
-      : `${describeSeats(world.seats)} · ${locModeName(modeKey, mode.name)}`;
+    ui.el.diffBadge.textContent = isReplay
+      ? (isEn() ? `REPLAY · ${locText(mode.name)}` : `录像回放 · ${mode.name}`)
+      : mission
+        ? `${locText(mission.act)} · ${locText(mission.name)}`
+        : `${describeSeats(world.seats)} · ${locModeName(modeKey, mode.name)}`;
   }
   if (mission) {
     if (restored && world.campaignState) {
@@ -195,14 +205,53 @@ function startGame(restored = null) {
       drama?.consumeEvents(world.events, world);
     }
   }
+  const rpBar = document.getElementById('replayBar');
+  if (rpBar) rpBar.hidden = !isReplay;
   startEl.classList.add('hidden');
-  // 关键：释放开始/选单按钮焦点——否则游戏中按空格（跳警报）会再次触发按钮点击重开整局
   document.activeElement?.blur?.();
   startBtn.blur?.();
   game.started = true;
   game.paused = false;
+  return { ai };
+}
+
+function startGame(restored = null) {
+  replayPlayer = null;
+  lastFinishedReplay = null;
+  const diffSel = document.querySelector('.diff-btn[data-diff].active')?.dataset.diff || 'normal';
+  const modeKey = restored?.meta?.modeKey || document.querySelector('.mode-btn.active')?.dataset.mode || 'classic';
+  const mode = GAME_MODES[modeKey] ?? GAME_MODES.classic;
+  const missionKey = restored?.meta?.missionId || document.querySelector('.mission-btn.active')?.dataset.mission || 'bridge_hold';
+  const mission = mode.campaign ? (CAMPAIGN_MISSIONS[missionKey] ?? CAMPAIGN_MISSIONS.bridge_hold) : null;
+  const mapKey = mission ? mission.map : (document.querySelector('.map-btn.active')?.dataset.map || 'standard');
+  const fund = mission ? mission.fund : mode.survival ? Math.max(6000, parseInt(document.querySelector('.fund-btn.active')?.dataset.fund || '5000', 10))
+    : parseInt(document.querySelector('.fund-btn.active')?.dataset.fund || '5000', 10);
+  const graceMul = mission ? 0.6 : parseFloat(document.querySelector('.grace-btn.active')?.dataset.grace || '1');
+  const seed = seedParam > 0 ? seedParam : (mission ? mission.seed : (Date.now() % 900000) + 10000);
+  const humanSeat = lobby.seats.find(seat => seat.role === 'human') ?? lobby.seats[0];
+  let seats = mission ? presetSeats(2, false, mission.difficulty, false) : lobby.seats;
+  if (mode.survival) {
+    seats = presetSeats(2, false, 'normal', false);
+    if (humanSeat?.faction === 'enemy') { seats[0].faction = 'enemy'; seats[1].faction = 'player'; }
+  }
+  const limitVal = (mission || mode.survival) ? 0 : lobby.limit;
+
+  const builtMatch = restored?.match ?? createMatch({ seed, map: mapKey, mode, fund, graceMul, seats, limit: limitVal, mission: mission?.id });
+  replayRecorder = (!restored && !builtMatch.world.observing)
+    ? attachReplayRecorder(builtMatch, { seed, map: mapKey, modeKey, fund, graceMul, limit: limitVal, mission: mission?.id })
+    : null;
+  game.diff = diffSel;
+  const { ai } = bindWorldSubsystems(builtMatch, { restored, mission, modeKey, isReplay: false });
   if (world.observing) return;
-  if (world.mode?.campaign && world.campaignState) {
+  if (world.mode?.survival) {
+    world.messages.push({
+      side: 'player',
+      text: isEn()
+        ? '🛡 ENDLESS SURVIVAL: Hold the base! Wave 1 arrives in 15s — clear waves to draft roguelike perks!'
+        : '🛡 无尽生存：守卫基地！第 1 波 15 秒后来袭，每清一波触发肉鸽三选一永久强化！',
+      ttl: 440,
+    });
+  } else if (world.mode?.campaign && world.campaignState) {
     world.messages.push({
       side: 'player',
       text: isEn()
@@ -353,7 +402,7 @@ function updateRules() {
   if (!manualShowcase) {
     const missionCraft = { bridge_hold: 'prism', obsidian_core: 'titan', orbital_endgame: 'carrier' };
     showcaseKind = activeMission ? (missionCraft[activeMission.id] || 'titan')
-      : mode.apex ? (faction === 'enemy' ? 'apoc' : 'titan') : 'falcon';
+      : (mode.apex || mode.survival) ? (faction === 'enemy' ? 'apoc' : 'titan') : 'falcon';
   }
   syncShowcaseUI(faction);
   for (const button of document.querySelectorAll('.diff-btn[data-diff]')) {
@@ -377,6 +426,8 @@ function updateRules() {
     : describeMode(mode, difficulty, Number(pace.dataset.grace));
   document.getElementById('rulesValue').textContent = activeMission
     ? `$${activeMission.fund.toLocaleString()} / ${getLang() === 'en' ? 'Campaign' : '战役剧本'}`
+    : mode.survival
+    ? `${money} / ${getLang() === 'en' ? 'Endless Waves' : '无尽波次'}`
     : `${money} / ${getLang() === 'en' ? pace.textContent : `首波${pace.textContent}`}${minutes ? ` / ${minutes}${getLang() === 'en' ? 'm' : ' 分钟'}` : ''}`;
 }
 for (const selector of ['.diff-btn[data-diff]', '.faction-btn[data-faction]', '.grace-btn', '.fund-btn', '.map-btn', '.mode-btn', '.mission-btn']) {
@@ -436,6 +487,16 @@ function renderCareerDialog() {
       return `<div class="ca-card${g ? ' cleared' : ''}"><div><b>${locM ? `${locM[0]} · ${locM[1]}` : `${m.act} · ${m.name}`}</b><small>${g ? d.careerCleared : d.careerPending}</small></div><span class="ca-grade">${g || '—'}</span></div>`;
     }).join('');
   }
+  const survEl = document.getElementById('careerSurvival');
+  if (survEl) {
+    const en = isEn();
+    const runs = c.survivalBoard || [];
+    survEl.innerHTML = runs.length
+      ? runs.slice(0, 3).map((r, i) =>
+        `<div class="cs-run"><span>#${i + 1} · ${en ? `Wave ${r.wave}` : `第 ${r.wave} 波`}</span><b>${(r.score || 0).toLocaleString()} PTS</b><small>${r.kills} ${en ? 'kills' : '击毁'}</small></div>`
+      ).join('')
+      : `<div class="cs-run"><span>${en ? 'No Survival runs yet — try Endless Survival!' : '暂无无尽生存纪录 · 立即挑战无尽波次！'}</span><b>${en ? 'BEST 0' : '最高 0 波'}</b></div>`;
+  }
   const gridEl = document.getElementById('careerMedalsGrid');
   if (gridEl) {
     gridEl.innerHTML = CAREER_MEDALS.map(m => {
@@ -462,6 +523,7 @@ function switchLanguage(nextLang = null, audition = false) {
   syncCareerBadge();
   if (careerDialog?.open) renderCareerDialog();
   if (keybindDialog?.open) renderKeybindGrid();
+  if (document.getElementById('replayDialog')?.open) renderReplayDialog();
   updateRules();
   ui?.refreshLanguage?.();
   if (onboarding?.active) onboarding.renderStep();
@@ -525,6 +587,134 @@ game.onOpenKeybinds = () => {
   renderKeybindGrid();
   keybindDialog?.showModal?.();
 };
+
+// PR #19 确定性录像回放播放器与录像库弹窗
+const replayDialog = document.getElementById('replayDialog');
+const replayList = document.getElementById('replayList');
+const replayCodeInput = document.getElementById('replayCodeInput');
+const replayImportMsg = document.getElementById('replayImportMsg');
+const rpPlayBtn = document.getElementById('rpPlayBtn');
+const rpSpeedBtn = document.getElementById('rpSpeedBtn');
+const rpScrub = document.getElementById('rpScrub');
+const rpClock = document.getElementById('rpClock');
+let scrubbingReplay = false;
+
+function fmtTickClock(ticks) {
+  const s = Math.max(0, Math.floor(ticks / TICK_RATE));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+async function copyReplayShareCode(replay, feedbackEl = null) {
+  const code = encodeReplayCode(replay);
+  if (!code) return false;
+  try { await navigator.clipboard?.writeText?.(code); } catch { /* 无剪贴板权限兜底 */ }
+  const msg = isEn() ? `✓ Copied replay code (${code.length} chars)` : `✓ 已复制录像分享码（${code.length} 字符）`;
+  if (feedbackEl) feedbackEl.textContent = msg;
+  if (world) world.messages.push({ side: 'player', text: msg, ttl: 150 });
+  return true;
+}
+
+function syncReplayBar() {
+  if (!replayPlayer) return;
+  const cur = replayPlayer.world.tickCount;
+  const end = replayPlayer.endTick;
+  if (rpScrub && !scrubbingReplay) rpScrub.value = String(Math.round((cur / end) * 1000));
+  if (rpClock) rpClock.textContent = `${fmtTickClock(cur)} / ${fmtTickClock(end)}`;
+  if (rpPlayBtn) rpPlayBtn.textContent = game.paused ? '▶' : 'Ⅱ';
+  if (rpSpeedBtn) rpSpeedBtn.textContent = `${REPLAY_SPEEDS[replaySpeedIdx]}×`;
+}
+
+function startReplay(replay) {
+  const player = createReplayPlayer(replay);
+  if (!player) return false;
+  replayRecorder = null;
+  replayPlayer = player;
+  replaySpeedIdx = 1;
+  lastFinishedReplay = replay;
+  const cfg = replay.config;
+  const mission = cfg.mission ? CAMPAIGN_MISSIONS[cfg.mission] : null;
+  replayDialog?.close?.();
+  document.getElementById('overlay')?.classList.add('hidden');
+  bindWorldSubsystems(player.match, { mission, modeKey: cfg.modeKey, isReplay: true });
+  syncReplayBar();
+  return true;
+}
+
+function renderReplayDialog() {
+  if (!replayList) return;
+  const en = isEn();
+  const list = loadReplayLibrary();
+  if (replayImportMsg) replayImportMsg.textContent = '';
+  if (!list.length) {
+    replayList.innerHTML = `<div class="rp-empty">${en ? 'No saved replays yet. Finish any skirmish, campaign, or survival match to record automatically!' : '暂无本地录像。打完任意一局遭遇战、战役或无尽生存后将自动归档，也可上方粘贴分享码观看！'}</div>`;
+    return;
+  }
+  replayList.innerHTML = list.map(r => {
+    const m = r.meta || {};
+    const title = `${locText(m.label || '战区对抗')} · ${m.clock || '00:00'}`;
+    const sub = `${en ? 'Kills' : '击毁'} ${m.kills || 0}${m.wave ? ` · ${en ? `Wave ${m.wave}` : `第 ${m.wave} 波`}` : ''} · ${m.cmdCount || 0} ${en ? 'cmds' : '指令'}`;
+    return `<div class="rp-item" data-id="${r.id}"><div class="rp-item-meta"><b>${title}</b><small>${sub}</small></div>` +
+      `<div class="rp-item-btns"><button type="button" class="rp-watch" data-act="watch">${en ? '▶ Watch' : '▶ 播放'}</button>` +
+      `<button type="button" data-act="copy">${en ? 'Copy Code' : '分享码'}</button>` +
+      `<button type="button" data-act="del">×</button></div></div>`;
+  }).join('');
+  for (const row of replayList.querySelectorAll('.rp-item[data-id]')) {
+    const id = row.dataset.id;
+    const item = list.find(x => x.id === id);
+    row.querySelector('[data-act="watch"]').onclick = () => { sound?.unlock?.(); startReplay(item); };
+    row.querySelector('[data-act="copy"]').onclick = () => copyReplayShareCode(item, replayImportMsg);
+    row.querySelector('[data-act="del"]').onclick = () => { deleteReplayFromLibrary(id); renderReplayDialog(); };
+  }
+}
+
+document.getElementById('replayBtn')?.addEventListener('click', () => { renderReplayDialog(); replayDialog?.showModal?.(); });
+document.getElementById('closeReplay')?.addEventListener('click', () => replayDialog?.close?.());
+document.getElementById('importReplayBtn')?.addEventListener('click', () => {
+  const parsed = decodeReplayCode(replayCodeInput?.value || '');
+  if (!parsed) {
+    if (replayImportMsg) replayImportMsg.textContent = isEn() ? '⚠ Invalid FW1: replay code' : '⚠ 录像分享码格式无效（需以 FW1: 开头）';
+    sound?.play?.({ type: 'error' });
+    return;
+  }
+  saveReplayToLibrary(parsed);
+  sound?.unlock?.();
+  startReplay(parsed);
+});
+document.getElementById('watchReplayBtn')?.addEventListener('click', () => { if (lastFinishedReplay) startReplay(lastFinishedReplay); });
+document.getElementById('copyReplayBtn')?.addEventListener('click', () => { if (lastFinishedReplay) copyReplayShareCode(lastFinishedReplay); });
+if (rpPlayBtn) rpPlayBtn.onclick = () => { game.paused = !game.paused; syncReplayBar(); };
+if (rpSpeedBtn) rpSpeedBtn.onclick = () => { replaySpeedIdx = (replaySpeedIdx + 1) % REPLAY_SPEEDS.length; syncReplayBar(); };
+if (rpScrub) {
+  rpScrub.oninput = () => { scrubbingReplay = true; };
+  rpScrub.onchange = () => {
+    scrubbingReplay = false;
+    if (!replayPlayer) return;
+    const targetTick = Math.round((Number(rpScrub.value) / 1000) * replayPlayer.endTick);
+    const prevWorld = replayPlayer.world;
+    replayPlayer.seekToTick(targetTick);
+    if (replayPlayer.world !== prevWorld) {
+      match = replayPlayer.match;
+      world = replayPlayer.world;
+      game.world = world;
+      renderer?.setWorld(world);
+      minimap?.setWorld(world);
+      if (input) input.world = world;
+      if (ui) ui.world = world;
+      window.__dbg.world = world;
+      window.__dbg.match = match;
+    }
+    syncReplayBar();
+  };
+}
+document.getElementById('rpActionBtn')?.addEventListener('click', () => {
+  if (!world) return;
+  const hot = [...world.entities.values()].filter(e => !e.dead && e.targetId != null);
+  const pick = hot[0] || world.unitsOf('enemy')[0] || world.unitsOf('player')[0];
+  if (pick) { camera.x = pick.x; camera.y = pick.y; game.userCam = true; }
+});
+document.getElementById('rpCopyBtn')?.addEventListener('click', () => { if (replayPlayer) copyReplayShareCode(replayPlayer.replay); });
+document.getElementById('rpExitBtn')?.addEventListener('click', () => location.assign(location.pathname));
+game.startReplay = startReplay;
 
 game.onToggleLang = (audition = true) => switchLanguage(null, audition);
 const langBtn = document.getElementById('langBtn');
@@ -618,18 +808,30 @@ function boot() {
       if (dt > 0.25) dt = 0.25; // 切后台回来不暴冲
 
       if (game.started && !game.paused) {
-        acc += dt * game.SPEEDS[game.speedIdx];
-        const step = 1 / TICK_RATE;
-        let n = 0;
-        while (acc >= step && n++ < 12) { match.tick(); acc -= step; }
-        if (acc > step * 12) acc = 0;
+        if (replayPlayer) {
+          acc += dt * REPLAY_SPEEDS[replaySpeedIdx];
+          const step = 1 / TICK_RATE;
+          let n = 0;
+          while (acc >= step && n++ < 24) {
+            if (!replayPlayer.step()) { game.paused = true; acc = 0; break; }
+            acc -= step;
+          }
+          if (acc > step * 24) acc = 0;
+          syncReplayBar();
+        } else {
+          acc += dt * game.SPEEDS[game.speedIdx];
+          const step = 1 / TICK_RATE;
+          let n = 0;
+          while (acc >= step && n++ < 12) { match.tick(); acc -= step; }
+          if (acc > step * 12) acc = 0;
+        }
       }
 
       input?.updateCamera(dt);
 
       // 清理已阵亡的选中实体
       for (const id of game.selection) {
-        if (world.observing || world.entities.get(id)?.side !== 'player') game.selection.delete(id);
+        if (world.observing || world.replaying || world.entities.get(id)?.side !== 'player') game.selection.delete(id);
       }
 
       renderer?.render();
@@ -638,7 +840,7 @@ function boot() {
       onboarding?.update();
 
       // 局内自动存盘（每 45 秒静默保存一次；分出胜负后自动清空旧存档避免误续局）
-      if (world && !isHeadless && !isDemo && !world.observing) {
+      if (world && !isHeadless && !isDemo && !world.observing && !world.replaying) {
         if (world.winner) {
           if (lastAutoSaveTick >= 0) { clearSavedSnapshot(); lastAutoSaveTick = -1; }
         } else if (world.tickCount - lastAutoSaveTick >= 45 * TICK_RATE) {
@@ -659,7 +861,8 @@ function boot() {
         const hasBossFoe = [...world.entities.values()].some(e =>
           !e.dead && e.kind === 'unit' && world.hostile('player', e.side) && ['kirov', 'apoc', 'carrier', 'titan'].includes(e.type));
         const riftClimax = !!(world.rift && Math.max(...Object.values(world.rift.score || { a: 0 })) >= world.rift.goal * 0.6);
-        const musicTheme = (world.mode?.apex || world.campaignState?.missionId === 'orbital_endgame' || world.strikeAlarm || hasBossFoe || riftClimax)
+        const survBoss = !!(world.mode?.survival && world.survivalState?.isBoss && world.survivalState?.phase === 'active');
+        const musicTheme = (world.mode?.apex || world.campaignState?.missionId === 'orbital_endgame' || world.strikeAlarm || hasBossFoe || riftClimax || survBoss)
           ? 'boss'
           : (world.sides.player.faction === 'enemy' ? 'soviet' : 'allied');
         sound.drain(world.events, camera);

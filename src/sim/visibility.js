@@ -14,7 +14,7 @@ function rowsFor(radius) {
 
 export function visibleToPlayer(world, entity) {
   if (!entity || entity.dead) return false;
-  if (world.spectating || world.allied('player', entity.side)) return true;
+  if (world.spectating || world.replaying || world.allied('player', entity.side)) return true;
   const tile = world.idx(Math.floor(entity.x), Math.floor(entity.y));
   return world.fog[tile] >= (entity.kind === 'building' ? 1 : 2);
 }

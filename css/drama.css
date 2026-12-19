@@ -316,9 +316,16 @@
 .ca-card small { font-size: 10.5px; color: #92b6d0; }
 .ca-grade { font-family: var(--font-display); font-size: 20px; font-weight: 900; color: #56748c; }
 .ca-card.cleared .ca-grade { color: #ffe066; text-shadow: 0 0 12px rgba(255, 210, 74, 0.55); }
+.career-survival { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.cs-run {
+  flex: 1; min-width: 145px; padding: 7px 10px; border-radius: 4px;
+  background: rgba(12, 30, 26, 0.82); border: 1px solid rgba(94, 230, 156, 0.35);
+  display: flex; justify-content: space-between; align-items: center; font-size: 11.5px;
+}
+.cs-run b { color: #7ef7b2; font-family: var(--font-display); }
+.cs-run small { color: #9fc4b6; font-size: 10.5px; }
 .career-medals { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .cm-card { display: flex; align-items: center; gap: 10px; padding: 9px 11px; background: rgba(10, 20, 32, 0.72); border: 1px solid rgba(82, 134, 170, 0.24); border-radius: 4px; opacity: 0.64; }
-.cm-card:last-child { grid-column: 1 / -1; }
 .cm-card.unlocked { opacity: 1; border-color: rgba(255, 212, 74, 0.56); background: linear-gradient(135deg, rgba(56, 40, 12, 0.65), rgba(14, 26, 40, 0.92)); }
 .cm-icon { width: 34px; height: 34px; flex: none; display: grid; place-items: center; font-size: 17px; border-radius: 4px; background: rgba(18, 36, 54, 0.9); border: 1px solid rgba(100, 166, 206, 0.3); }
 .cm-card.unlocked .cm-icon { background: rgba(255, 206, 68, 0.16); border-color: rgba(255, 216, 88, 0.58); color: #ffe270; }

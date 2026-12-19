@@ -2,7 +2,7 @@
 
 import {
   EN_ITEMS, EN_UPGRADE_DESC, EN_POWERS, EN_HERO_SKILLS, EN_MODULES, EN_MODES,
-  EN_BOSS_LINES, EN_STANCES, EN_ARMOR, EN_RANKS, translateZhToEn, helpManualHtml,
+  EN_SURVIVAL_PERKS, EN_BOSS_LINES, EN_STANCES, EN_ARMOR, EN_RANKS, translateZhToEn, helpManualHtml,
 } from './i18nCatalog.js';
 
 export const SUPPORTED_LANGS = ['zh', 'en'];
@@ -11,6 +11,17 @@ export const I18N = {
   zh: {
     langBtn: '中 / EN',
     langTitle: '切换界面与语音语言（当前：中文）',
+    replayBtn: '🎬 录像',
+    replayTitle: '战局录像回放库',
+    importReplayBtn: '播放分享码',
+    replayCodePlaceholder: '粘贴 FW1:... 战局录像分享码',
+    watchReplayBtn: '🎬 观看本局回放',
+    copyReplayBtn: '📋 复制录像码',
+    rpActionBtn: '⚔ 跳至激战',
+    rpCopyBtn: '📋 分享码',
+    rpExitBtn: '退出回放',
+    nextWaveBtn: '⚡ 立即召波 +$250',
+    careerSurvivalTitle: '无尽生存最高波次纪录',
     manualBtn: '指挥官手册',
     careerLabel: (n, total, wins) => `★ 勋章 ${n}/${total}${wins ? ` · ${wins} 胜` : ''}`,
     secMode: '作战模式',
@@ -26,6 +37,7 @@ export const I18N = {
     modes: {
       rift: ['星核争夺', '占点竞技'],
       campaign: ['剧情战役', '三幕史诗'],
+      survival: ['无尽生存', '肉鸽守城'],
       apex: ['机甲决战', '旗舰超武'],
       classic: '歼灭',
       blitz: '闪电',
@@ -73,6 +85,7 @@ export const I18N = {
       act2_clear: ['核灾终结者', '通关第 II 幕《黑曜石核灾》'],
       campaign_all: ['未来统帅', '通关全部三幕剧情战役'],
       s_legend: ['S 级传奇', '任意战局斩获 S 级统帅评级'],
+      survival_5: ['铁壁守望者', '无尽生存模式成功守过第 5 波'],
     },
     brand: '未来战争',
     topScore: '战况',
@@ -121,6 +134,17 @@ export const I18N = {
   en: {
     langBtn: 'EN / 中',
     langTitle: 'Switch UI & Voice Language (Current: English)',
+    replayBtn: '🎬 REPLAYS',
+    replayTitle: 'TACTICAL REPLAY ARCHIVE',
+    importReplayBtn: 'LOAD CODE',
+    replayCodePlaceholder: 'Paste FW1:... replay share code',
+    watchReplayBtn: '🎬 WATCH REPLAY',
+    copyReplayBtn: '📋 COPY CODE',
+    rpActionBtn: '⚔ ACTION',
+    rpCopyBtn: '📋 SHARE',
+    rpExitBtn: 'EXIT',
+    nextWaveBtn: '⚡ NEXT WAVE +$250',
+    careerSurvivalTitle: 'ENDLESS SURVIVAL HIGH SCORES',
     manualBtn: 'FIELD MANUAL',
     careerLabel: (n, total, wins) => `★ MEDALS ${n}/${total}${wins ? ` · ${wins}W` : ''}`,
     secMode: 'OPERATION MODE',
@@ -136,6 +160,7 @@ export const I18N = {
     modes: {
       rift: ['STAR RIFT', 'DOMINATION'],
       campaign: ['CAMPAIGN', '3-ACT STORY'],
+      survival: ['SURVIVAL', 'ROGUELIKE'],
       apex: ['APEX MECHS', 'FLAGSHIPS'],
       classic: 'CLASSIC',
       blitz: 'BLITZ',
@@ -150,6 +175,7 @@ export const I18N = {
     modeDescs: {
       rift: 'Control shifting Star Rifts with ground forces (+1 pt/s, first to 75 wins). Pilot the Falcon hero commander with Blink, Aegis Field, and Star Nova.',
       campaign: 'Three-act playable story campaign with live weather shifts, orbital drops, tactical choices, and boss counterattacks.',
+      survival: 'Defend your base against endless escalating waves & Boss dreadnoughts. Clear each wave to draft permanent roguelike perks!',
       apex: 'Flagship showdown: start with orbital-dropped Titans, Apocalypses, Carriers & superweapons unlocked at 45s.',
       classic: 'Classic base-building RTS: harvest ore, climb the tech tree, and wipe out all enemy structures.',
       blitz: 'High-tempo skirmish with accelerated production and early pressure waves.',
@@ -192,6 +218,7 @@ export const I18N = {
       act2_clear: ['CORE BREAKER', 'Clear Campaign Act II: Obsidian Core'],
       campaign_all: ['SUPREME MARSHAL', 'Clear all three Campaign Acts'],
       s_legend: ['S-RANK LEGEND', 'Earn an S-Rank Commander Rating'],
+      survival_5: ['BASTION WARDEN', 'Survive 5 waves in Endless Survival'],
     },
     brand: 'FUTURE WAR',
     topScore: 'STATUS',
@@ -325,6 +352,12 @@ export function locRankLabel(zhLabel) {
 export function locText(zhText) {
   if (!isEn()) return zhText;
   return translateZhToEn(zhText);
+}
+
+export function locSurvivalPerk(opt) {
+  if (!opt || !isEn()) return opt;
+  const en = EN_SURVIVAL_PERKS[opt.id];
+  return en ? { ...opt, tag: en.tag, name: en.name, desc: en.desc } : opt;
 }
 
 export function refreshHelpManual(lang = currentLang, keys = {}, doc = typeof document !== 'undefined' ? document : null) {
@@ -470,6 +503,17 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setText(doc.getElementById('restartBtn'), d.restartBtn);
   setText(doc.getElementById('backBtn'), d.backBtn);
   setText(doc.getElementById('nextMissionBtn'), d.nextMissionBtn);
+  setText(doc.getElementById('replayBtn'), d.replayBtn);
+  setText(doc.getElementById('replayTitle'), d.replayTitle);
+  setText(doc.getElementById('importReplayBtn'), d.importReplayBtn);
+  const rcInp = doc.getElementById('replayCodeInput');
+  if (rcInp) rcInp.placeholder = d.replayCodePlaceholder;
+  setText(doc.getElementById('watchReplayBtn'), d.watchReplayBtn);
+  setText(doc.getElementById('copyReplayBtn'), d.copyReplayBtn);
+  setText(doc.getElementById('rpActionBtn'), d.rpActionBtn);
+  setText(doc.getElementById('rpCopyBtn'), d.rpCopyBtn);
+  setText(doc.getElementById('rpExitBtn'), d.rpExitBtn);
+  setText(doc.getElementById('nextWaveBtn'), d.nextWaveBtn);
   setText(doc.getElementById('surgeName'), d.surgeName);
 
   for (const tab of doc.querySelectorAll('#tabs .tab[data-tab]')) {

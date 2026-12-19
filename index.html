@@ -36,7 +36,8 @@ window.addEventListener('error', () => {
     <canvas id="skyline" aria-hidden="true"></canvas>
     <canvas id="hangar" aria-hidden="true"></canvas>
     <div class="lobby-tools">
-      <button id="careerBadge" type="button" aria-haspopup="dialog" title="查看战区荣誉勋章墙与生涯战绩">★ 勋章 0/7</button>
+      <button id="careerBadge" type="button" aria-haspopup="dialog" title="查看战区荣誉勋章墙与生涯战绩">★ 勋章 0/8</button>
+      <button id="replayBtn" type="button" aria-haspopup="dialog" title="观看最近战局录像或导入分享码">🎬 录像</button>
       <button id="langBtn" type="button" title="切换界面与语音语言（中 / EN）">中 / EN</button>
       <button id="manualBtn"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>指挥官手册</button>
       <button id="lobbyFsBtn" aria-label="全屏切换" title="全屏切换"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
@@ -51,6 +52,7 @@ window.addEventListener('error', () => {
       <div class="diff-row modes-hero">
         <button class="diff-btn mode-btn mode-featured active" data-mode="rift"><b>星核争夺</b><small>占点竞技</small></button>
         <button class="diff-btn mode-btn mode-featured mode-campaign" data-mode="campaign"><b>剧情战役</b><small>三幕史诗</small></button>
+        <button class="diff-btn mode-btn mode-featured mode-survival" data-mode="survival"><b>无尽生存</b><small>肉鸽守城</small></button>
         <button class="diff-btn mode-btn mode-featured mode-apex" data-mode="apex"><b>机甲决战</b><small>旗舰超武</small></button>
       </div>
       <div class="diff-row modes-sub">
@@ -138,8 +140,23 @@ window.addEventListener('error', () => {
     <div id="careerSummary" class="career-kpis"></div>
     <div class="career-sec-title" data-i18n="careerActsTitle">三幕剧情战役通关评级</div>
     <div id="careerCampaigns" class="career-acts"></div>
+    <div class="career-sec-title" data-i18n="careerSurvivalTitle">无尽生存最高波次纪录</div>
+    <div id="careerSurvival" class="career-survival"></div>
     <div class="career-sec-title" data-i18n="careerMedalsTitle">战区成就勋章</div>
     <div id="careerMedalsGrid" class="career-medals"></div>
+  </dialog>
+
+  <dialog id="replayDialog" aria-labelledby="replayTitle">
+    <div class="career-head">
+      <div><span class="career-kicker">TACTICAL REPLAY ARCHIVE</span><h2 id="replayTitle">战局录像回放库</h2></div>
+      <button id="closeReplay" type="button" aria-label="关闭录像库">×</button>
+    </div>
+    <div class="rp-import-row">
+      <input id="replayCodeInput" type="text" placeholder="粘贴 FW1:... 战局录像分享码" aria-label="录像分享码">
+      <button id="importReplayBtn" type="button">播放分享码</button>
+    </div>
+    <div id="replayImportMsg" class="rp-msg" role="status"></div>
+    <div id="replayList" class="rp-list"></div>
   </dialog>
 
   <dialog id="rosterDialog" aria-labelledby="rosterTitle">
@@ -234,6 +251,15 @@ window.addEventListener('error', () => {
         <span id="objText"></span>
       </div>
       <div id="campaignBonus" hidden aria-live="polite"></div>
+      <div id="survivalHUD" hidden aria-live="polite">
+        <div class="surv-main">
+          <span id="survWave" class="surv-wave">WAVE 1</span>
+          <span id="survStatus" class="surv-status">准备 15s</span>
+          <span id="survScore" class="surv-score">0 PTS</span>
+          <button id="nextWaveBtn" type="button" hidden>⚡ 立即召波 +$250</button>
+        </div>
+        <div id="survPerks" class="surv-perks" hidden></div>
+      </div>
       <div id="comboToast" hidden aria-live="polite">
         <strong id="comboCount">×2</strong>
         <span><b id="comboLabel">双杀连破</b><small id="comboBounty">+$120</small></span>
@@ -299,6 +325,16 @@ window.addEventListener('error', () => {
       </div>
       <div id="tacticalPicker" hidden aria-label="战中战术增援三选一"></div>
       <div id="groupBar" hidden aria-label="战术编队栏"></div>
+      <div id="replayBar" hidden aria-label="录像回放控制栏">
+        <span id="rpBadge" class="rp-live">● REPLAY</span>
+        <button id="rpPlayBtn" type="button" title="播放 / 暂停">Ⅱ</button>
+        <button id="rpSpeedBtn" type="button" title="切换回放倍速">1×</button>
+        <input id="rpScrub" type="range" min="0" max="1000" value="0" aria-label="回放时间轴">
+        <span id="rpClock" class="rp-clock">00:00 / 00:00</span>
+        <button id="rpActionBtn" type="button">⚔ 跳至激战</button>
+        <button id="rpCopyBtn" type="button">📋 分享码</button>
+        <button id="rpExitBtn" type="button" class="rp-exit">退出回放</button>
+      </div>
       <div id="cmdDock" hidden aria-label="战术指挥坞">
         <div id="dockSel">
           <b id="dockUnit">待命指挥部</b>
@@ -440,6 +476,8 @@ window.addEventListener('error', () => {
       <div id="statsGrid"></div>
       <div class="debrief-actions">
         <button id="nextMissionBtn" hidden>进入下一幕 →</button>
+        <button id="watchReplayBtn" type="button" hidden>🎬 观看本局回放</button>
+        <button id="copyReplayBtn" type="button" hidden>📋 复制录像码</button>
         <button id="restartBtn">再来一局</button>
         <button id="backBtn">返回部署</button>
       </div>

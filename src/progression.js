@@ -11,6 +11,7 @@ export const CAREER_MEDALS = [
   { id: 'act2_clear', icon: '☢', name: '核灾终结者', desc: '通关第 II 幕《黑曜石核灾》' },
   { id: 'campaign_all', icon: '👑', name: '未来统帅', desc: '通关全部三幕剧情战役' },
   { id: 's_legend', icon: '🏆', name: 'S 级传奇', desc: '任意战局斩获 S 级统帅评级' },
+  { id: 'survival_5', icon: '🛡', name: '铁壁守望者', desc: '无尽生存模式成功守过第 5 波' },
 ];
 
 export const MEDAL_MAP = Object.fromEntries(CAREER_MEDALS.map(m => [m.id, m]));
@@ -20,6 +21,8 @@ function defaultCareer() {
     wins: 0,
     matches: 0,
     bestCombo: 0,
+    bestSurvivalWave: 0,
+    survivalBoard: [],
     missionRanks: {},
     medals: [],
   };
@@ -35,6 +38,8 @@ export function loadCareer(storage = null) {
       wins: Number(raw.wins) || 0,
       matches: Number(raw.matches) || 0,
       bestCombo: Number(raw.bestCombo) || 0,
+      bestSurvivalWave: Number(raw.bestSurvivalWave) || 0,
+      survivalBoard: Array.isArray(raw.survivalBoard) ? raw.survivalBoard.slice(0, 5) : [],
       missionRanks: raw.missionRanks && typeof raw.missionRanks === 'object' ? { ...raw.missionRanks } : {},
       medals: Array.isArray(raw.medals) ? raw.medals.filter(id => MEDAL_MAP[id]) : [],
     };
@@ -93,6 +98,21 @@ export function recordMatchResult(world, rank, storage = null) {
     grant('campaign_all');
   }
   if (won && rank?.grade === 'S') grant('s_legend');
+
+  // 无尽生存模式最高波次与本地 Top-5 榜单记录
+  if (world.mode?.survival && world.survivalState) {
+    const cleared = Number(world.survivalState.wavesCleared) || 0;
+    const score = Number(world.survivalState.score) || 0;
+    const kills = world.stats?.player?.kills || 0;
+    if (cleared > career.bestSurvivalWave) career.bestSurvivalWave = cleared;
+    if (cleared >= 5) grant('survival_5');
+    if (cleared > 0 || kills > 0) {
+      career.survivalBoard = [
+        ...career.survivalBoard,
+        { wave: cleared, kills, score, faction: world.sides?.player?.faction || 'player', at: Date.now() },
+      ].sort((a, b) => b.wave - a.wave || b.score - a.score).slice(0, 5);
+    }
+  }
 
   career.medals = [...owned];
   saveCareer(career, storage);

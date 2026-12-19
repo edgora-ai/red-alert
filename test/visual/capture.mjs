@@ -780,6 +780,81 @@ const shots = [
     renderer.render();
     game.paused = true; ui.update();
   })()`, wait: 2 },
+  // PR #19 无尽生存肉鸽波次 + 确定性录像回放与分享码系统专项视觉验收
+  { name: 'gameplay-survival-draft', url: '?ff&mode=survival&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, match, camera, ui, renderer } = window.__dbg;
+    const dir = match.survival;
+    world.issueCommand('player', { type: 'nextWave' });
+    for (const e of world.unitsOf('enemy')) world.killEntity(e, world.unitsOf('player')[0]);
+    match.tick();
+    const p1 = world.rewards.pendingChoice?.options?.[0]?.id;
+    if (p1) world.issueCommand('player', { type: 'pickChoice', id: p1 });
+    world.issueCommand('player', { type: 'nextWave' });
+    for (const e of world.unitsOf('enemy')) world.killEntity(e, world.unitsOf('player')[0]);
+    match.tick();
+    const p2 = world.rewards.pendingChoice?.options?.[0]?.id;
+    if (p2) world.issueCommand('player', { type: 'pickChoice', id: p2 });
+    world.issueCommand('player', { type: 'nextWave' }); // 第 3 波 Boss 压境
+    // 同时弹出肉鸽 3 选 1 卡片用于版式叠加检验（展示 #survivalHUD + 叠层强化 + 三选一卡片与指挥坞零遮挡）
+    dir.offerWavePerks(3);
+    world.fog.fill(2); world.fogVersion++;
+    const pYard = world.buildingsOf('player')[0];
+    camera.x = (pYard?.x ?? 18) + 6; camera.y = (pYard?.y ?? 78) - 4; camera.dist = 22; camera.yaw = 0.42;
+    renderer?.setTimeOfDay?.('dusk');
+    renderer?.setWeather?.('rain');
+    renderer?.snapCamera?.();
+    renderer.render();
+    game.paused = true;
+    ui.update();
+  })()`, wait: 2 },
+  { name: 'gameplay-replay-bar', url: '?ff&map=standard&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game } = window.__dbg;
+    const seats = world.seats.map(({ slot, role, difficulty, faction, team, color, spawn }) => ({
+      slot, role, difficulty, faction, team, color, spawn,
+    }));
+    const armedIds = world.unitsOf('player').filter(u => u.weapon).map(u => u.id);
+    const rp = {
+      v: 1, id: 'rp_visual_qa', recordedAt: Date.now(), endTick: 240,
+      config: { seed: 2333, map: 'standard', modeKey: 'classic', fund: 5000, graceMul: 1, limit: 0, mission: null, seats },
+      commands: [
+        [10, 'player', { type: 'produce', item: 'power' }],
+        [15, 'player', { type: 'attackmove', ids: armedIds, x: 46, y: 46 }],
+      ],
+      meta: { label: '经典遭遇战', modeKey: 'classic', map: 'standard', clock: '00:08', winner: null, kills: 12, lost: 2, wave: 0, cmdCount: 2 },
+    };
+    game.startReplay(rp);
+    const dbg = window.__dbg;
+    dbg.replayPlayer.seekToTick(150);
+    const lead = dbg.world.unitsOf('player').find(u => u.weapon) || dbg.world.buildingsOf('player')[0];
+    if (lead) { dbg.camera.x = lead.x + 2; dbg.camera.y = lead.y - 2; dbg.camera.dist = 22; }
+    document.getElementById('rpSpeedBtn')?.click(); // 切到 2× 展示多倍速状态
+    const scrub = document.getElementById('rpScrub');
+    if (scrub) scrub.value = '625';
+    const clock = document.getElementById('rpClock');
+    if (clock) clock.textContent = '00:05 / 00:08';
+    dbg.renderer?.snapCamera?.();
+    dbg.renderer?.render?.();
+    dbg.game.paused = true;
+    dbg.ui.update();
+  })()`, wait: 2 },
+  { name: 'lobby-replay-archive', url: '?seed=2333', prepare: `(() => {
+    document.querySelector('.mode-btn[data-mode="survival"]')?.click();
+    localStorage.setItem('fw-replays-v1', JSON.stringify([
+      {
+        v: 1, id: 'rp_demo_surv', recordedAt: Date.now(), endTick: 5400,
+        config: { seed: 2333, map: 'standard', modeKey: 'survival', fund: 6000, graceMul: 1, limit: 0, mission: null, seats: [] },
+        commands: [],
+        meta: { label: '无尽生存', modeKey: 'survival', map: 'standard', clock: '03:00', winner: 'enemy', kills: 64, lost: 9, wave: 6, cmdCount: 48 },
+      },
+      {
+        v: 1, id: 'rp_demo_skirmish', recordedAt: Date.now() - 300000, endTick: 7200,
+        config: { seed: 4040, map: 'river', modeKey: 'classic', fund: 5000, graceMul: 1, limit: 0, mission: null, seats: [] },
+        commands: [],
+        meta: { label: '经典遭遇战', modeKey: 'classic', map: 'river', clock: '04:00', winner: 'player', kills: 38, lost: 11, wave: 0, cmdCount: 82 },
+      },
+    ]));
+    document.getElementById('replayBtn')?.click();
+  })()`, wait: 4 },
 ];
 
 mkdirSync(outDir, { recursive: true });
