@@ -162,8 +162,59 @@ export class UI {
     mus.oninput = () => { sound.unlock?.(); sound.setSetting('music', mus.value / 100); };
     mute.onchange = () => { sound.unlock?.(); sound.setSetting('muted', mute.checked); };
 
-    // M6 画质热切换与 FPS 显示开关
+    // M6/PR16 画质、操作手感、语音播报与局内存档设置
     const userPref = loadUserSettings();
+    const voiceChk = document.getElementById('voiceChk');
+    if (voiceChk) {
+      voiceChk.checked = userPref.voice !== false;
+      sound.voiceEnabled = voiceChk.checked;
+      voiceChk.onchange = () => {
+        sound.voiceEnabled = !!voiceChk.checked;
+        saveUserSettings({ voice: sound.voiceEnabled });
+      };
+    }
+    const edgeScrollChk = document.getElementById('edgeScrollChk');
+    if (edgeScrollChk) {
+      edgeScrollChk.checked = userPref.edgeScroll !== false;
+      game.edgeScroll = edgeScrollChk.checked;
+      edgeScrollChk.onchange = () => {
+        game.edgeScroll = !!edgeScrollChk.checked;
+        saveUserSettings({ edgeScroll: game.edgeScroll });
+      };
+    }
+    const camSpeedRng = document.getElementById('camSpeedRng');
+    if (camSpeedRng) {
+      camSpeedRng.value = String(Math.round((userPref.camSpeed ?? 1.0) * 100));
+      game.camSpeed = Number(camSpeedRng.value) / 100;
+      camSpeedRng.oninput = () => {
+        game.camSpeed = Number(camSpeedRng.value) / 100;
+        saveUserSettings({ camSpeed: game.camSpeed });
+      };
+    }
+    const saveGameBtn = document.getElementById('saveGameBtn');
+    const loadGameBtn = document.getElementById('loadGameBtn');
+    if (saveGameBtn) {
+      saveGameBtn.onclick = () => {
+        game.onQuickSave?.();
+        this.el.settings.classList.add('hidden');
+      };
+    }
+    if (loadGameBtn) {
+      loadGameBtn.onclick = () => {
+        if (!game.onQuickLoad?.()) {
+          world.messages.push({ side: 'player', text: '暂无可读取的本地战局存档', ttl: 90 });
+          sound.play({ type: 'error' });
+        }
+        this.el.settings.classList.add('hidden');
+      };
+    }
+    const reopenOnboardBtn = document.getElementById('reopenOnboardBtn');
+    if (reopenOnboardBtn) {
+      reopenOnboardBtn.onclick = () => {
+        game.onReopenOnboarding?.();
+        this.el.settings.classList.add('hidden');
+      };
+    }
     const activeTier = renderer?.qualityTier ?? resolveQualityTier();
     const qBtns = [...document.querySelectorAll('.q-btn[data-quality]')];
     const syncQualityUi = tier => {

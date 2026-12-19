@@ -1,0 +1,272 @@
+// PR #16 确定性局内快存 / 读档快照系统（纯模拟层，无 DOM 依赖，支持刷新续局与本地战局恢复）
+
+import { GAME_MODES, TICK_RATE } from '../config.js';
+import { createMatch } from './match.js';
+import { updatePower } from './economy.js';
+
+const SAVE_KEY = 'fw-save-v1';
+const SNAPSHOT_VERSION = 1;
+
+function resolveModeKey(mode) {
+  for (const [k, v] of Object.entries(GAME_MODES)) {
+    if (v === mode || v.name === mode?.name) return k;
+  }
+  return 'classic';
+}
+
+function clonePlain(v) {
+  return JSON.parse(JSON.stringify(v));
+}
+
+export function serializeMatch(match, camera = null) {
+  const w = match?.world;
+  if (!w) return null;
+  const modeKey = resolveModeKey(w.mode);
+  const missionId = w.campaignState?.missionId || null;
+
+  // 只存非零矿格索引对，显著压缩存档体积（整局存档仅 ~25–45 KB）
+  const oreSparse = [];
+  for (let i = 0; i < w.ore.length; i++) {
+    if (w.ore[i] > 0) oreSparse.push(i, w.ore[i]);
+  }
+  const explored = [];
+  for (let i = 0; i < w.fog.length; i++) {
+    if (w.fog[i] > 0) explored.push(i);
+  }
+
+  const upgrades = {};
+  for (const side of w.sideIds) {
+    const u = w.upgrades[side];
+    upgrades[side] = { ...u, owned: [...(u.owned || [])], wf: { ...(u.wf || {}) } };
+  }
+
+  const sidesMeta = {};
+  for (const side of w.sideIds) {
+    sidesMeta[side] = { placing: w.sides[side].placing ?? null };
+  }
+
+  let rift = null;
+  if (w.rift) {
+    const pilots = {};
+    for (const side of w.sideIds) {
+      const p = w.rift.pilots[side];
+      pilots[side] = p?.unit ? { unitId: p.unit.id } : { respawnAt: p?.respawnAt ?? 0 };
+    }
+    rift = {
+      ...clonePlain({ ...w.rift, pilots: undefined }),
+      pilots,
+    };
+  }
+
+  const rewards = w.rewards ? {
+    streak: { ...w.rewards.streak },
+    surge: w.rewards.surge,
+    surgeReadyNotified: !!w.rewards.surgeReadyNotified,
+    surgeActiveUntil: w.rewards.surgeActiveUntil || 0,
+    bountyEarned: w.rewards.bountyEarned || 0,
+    pendingChoice: w.rewards.pendingChoice ? clonePlain(w.rewards.pendingChoice) : null,
+    milestonesDone: [...(w.rewards.milestonesDone || [])],
+    choicesMade: w.rewards.choicesMade || 0,
+  } : null;
+
+  const campaign = match.campaign ? {
+    missionId: match.campaign.mission.id,
+    stage: match.campaign.stage,
+    beats: [...match.campaign.beats],
+    bonusDone: !!match.campaign.bonusDone,
+    initEnemyNpowers: match.campaign.initEnemyNpowers || 0,
+    initEnemyFlagships: match.campaign.initEnemyFlagships || 0,
+  } : null;
+
+  const commanders = (match.commanders || []).map(c => ({
+    side: c.side,
+    timer: c.timer,
+    decisionN: c.decisionN || 0,
+    bi: c.bi,
+    armyCounter: c.armyCounter,
+    infantryCounter: c.infantryCounter,
+    waveNo: c.waveNo,
+    lastWaveTick: Number.isFinite(c.lastWaveTick) ? c.lastWaveTick : -999999,
+    waveCd: c.waveCd,
+    trickle: c.trickle,
+    defendCd: c.defendCd,
+  }));
+
+  const secs = Math.floor(w.tickCount / TICK_RATE);
+  const clock = `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
+  const label = w.campaignState
+    ? `${w.campaignState.act}《${w.campaignState.name}》`
+    : (GAME_MODES[modeKey]?.name || '战区对抗');
+
+  return {
+    v: SNAPSHOT_VERSION,
+    savedAt: Date.now(),
+    meta: { label, clock, mapType: w.mapType, modeKey, missionId },
+    seed: w.seed ?? 2333,
+    rngState: w.rng?.getState ? w.rng.getState() : null,
+    mapType: w.mapType,
+    modeKey,
+    missionId,
+    seats: clonePlain(w.seats.map(({ slot, role, difficulty, faction, team, color, spawn }) => ({
+      slot, role, difficulty, faction, team, color, spawn,
+    }))),
+    timeLimit: w.timeLimit || 0,
+    graceMul: w.graceMul ?? 1,
+    tickCount: w.tickCount,
+    nextId: w.nextId,
+    winner: w.winner,
+    winReason: w.winReason || '',
+    eliminated: [...w.eliminated],
+    credits: clonePlain(w.credits),
+    stats: clonePlain(w.stats),
+    upgrades,
+    sidesMeta,
+    superCd: clonePlain(w.superCd),
+    powerCd: clonePlain(w.powerCd),
+    nextCrateId: w.nextCrateId || 1,
+    nextCrateAt: Number.isFinite(w.nextCrateAt) ? w.nextCrateAt : null,
+    crates: clonePlain(w.crates || []),
+    scans: clonePlain(w.scans || []),
+    strikes: clonePlain(w.strikes || []),
+    fallouts: clonePlain(w.fallouts || []),
+    projectiles: clonePlain(w.projectiles || []),
+    entities: clonePlain([...w.entities.values()]),
+    oreSparse,
+    explored,
+    rift,
+    rewards,
+    campaign,
+    campaignState: w.campaignState ? clonePlain(w.campaignState) : null,
+    commanders,
+    camera: camera ? { x: camera.x, y: camera.y, dist: camera.dist, yaw: camera.yaw } : null,
+  };
+}
+
+export function deserializeMatch(snap) {
+  if (!snap || snap.v !== SNAPSHOT_VERSION || !Array.isArray(snap.entities)) return null;
+  const mode = GAME_MODES[snap.modeKey] || GAME_MODES.classic;
+  const match = createMatch({
+    seed: snap.seed ?? 2333,
+    map: snap.mapType || 'standard',
+    mode,
+    seats: snap.seats,
+    graceMul: snap.graceMul ?? 1,
+    limit: 0,
+    mission: snap.missionId || null,
+  });
+  const w = match.world;
+  w.timeLimit = snap.timeLimit || 0;
+  w.tickCount = snap.tickCount || 0;
+  w.nextId = snap.nextId || 1;
+  w.winner = snap.winner || null;
+  w.winReason = snap.winReason || '';
+  w.eliminated = new Set(snap.eliminated || []);
+  w.credits = clonePlain(snap.credits);
+  w.stats = clonePlain(snap.stats);
+  for (const side of w.sideIds) {
+    const u = snap.upgrades?.[side];
+    if (u) w.upgrades[side] = { ...u, owned: new Set(u.owned || []), wf: { ...(u.wf || {}) } };
+    if (snap.sidesMeta?.[side]) w.sides[side].placing = snap.sidesMeta[side].placing ?? null;
+  }
+  w.superCd = clonePlain(snap.superCd || w.superCd);
+  w.powerCd = clonePlain(snap.powerCd || w.powerCd);
+  w.nextCrateId = snap.nextCrateId || 1;
+  w.nextCrateAt = snap.nextCrateAt === null ? Infinity : snap.nextCrateAt;
+  w.crates = clonePlain(snap.crates || []);
+  w.scans = clonePlain(snap.scans || []);
+  w.strikes = clonePlain(snap.strikes || []);
+  w.fallouts = clonePlain(snap.fallouts || []);
+  w.projectiles = clonePlain(snap.projectiles || []);
+
+  // 重建实体表与建筑占位栅格
+  w.entities.clear();
+  w.bgrid.fill(-1);
+  for (const raw of snap.entities) {
+    const e = clonePlain(raw);
+    w.entities.set(e.id, e);
+    if (e.kind === 'building' && !e.dead) {
+      for (let dy = 0; dy < e.h; dy++) {
+        for (let dx = 0; dx < e.w; dx++) {
+          const x = e.tx + dx, y = e.ty + dy;
+          if (w.inBounds(x, y)) w.bgrid[w.idx(x, y)] = e.id;
+        }
+      }
+    }
+  }
+
+  // 恢复剩余矿脉与探索迷雾
+  w.ore.fill(0);
+  for (let i = 0; i < (snap.oreSparse?.length || 0); i += 2) {
+    w.ore[snap.oreSparse[i]] = snap.oreSparse[i + 1];
+  }
+  w.fog.fill(0);
+  for (const idx of (snap.explored || [])) w.fog[idx] = 1;
+
+  // 恢复星核模式、连杀狂热奖励、三幕战役状态与 AI 节奏
+  if (snap.rift && w.rift) {
+    const pilots = {};
+    for (const side of w.sideIds) {
+      const p = snap.rift.pilots?.[side];
+      pilots[side] = p?.unitId ? { unit: w.entities.get(p.unitId) || null } : { respawnAt: p?.respawnAt ?? 0 };
+    }
+    w.rift = { ...clonePlain(snap.rift), pilots };
+  }
+  if (snap.rewards) {
+    w.rewards = {
+      ...clonePlain(snap.rewards),
+      milestonesDone: new Set(snap.rewards.milestonesDone || []),
+    };
+  }
+  if (snap.campaign && match.campaign) {
+    match.campaign.stage = snap.campaign.stage || 0;
+    match.campaign.beats = new Set(snap.campaign.beats || []);
+    match.campaign.bonusDone = !!snap.campaign.bonusDone;
+    match.campaign.initEnemyNpowers = snap.campaign.initEnemyNpowers || 0;
+    match.campaign.initEnemyFlagships = snap.campaign.initEnemyFlagships || 0;
+  }
+  w.campaignState = snap.campaignState ? clonePlain(snap.campaignState) : null;
+  if (Array.isArray(snap.commanders)) {
+    for (const saved of snap.commanders) {
+      const c = match.commanders.find(cmd => cmd.side === saved.side);
+      if (c) Object.assign(c, saved);
+    }
+  }
+  if (snap.rngState != null && w.rng?.setState) w.rng.setState(snap.rngState);
+
+  // 清掉初始建图残留事件并立即重算电力与视野
+  w.fx.length = 0;
+  w.events.length = 0;
+  w.messages.length = 0;
+  updatePower(w);
+  w.updateFog();
+  return { match, camera: snap.camera || null, meta: snap.meta };
+}
+
+export function saveSnapshotToStorage(match, camera = null, storage = null) {
+  const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  const snap = serializeMatch(match, camera);
+  if (!snap || !store) return snap;
+  try {
+    store.setItem(SAVE_KEY, JSON.stringify(snap));
+  } catch { /* 配额或隐私模式忽略 */ }
+  return snap;
+}
+
+export function loadSnapshotFromStorage(storage = null) {
+  const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  if (!store) return null;
+  try {
+    const raw = store.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const snap = JSON.parse(raw);
+    if (!snap || snap.v !== SNAPSHOT_VERSION || snap.winner) return null;
+    return snap;
+  } catch {
+    return null;
+  }
+}
+
+export function clearSavedSnapshot(storage = null) {
+  const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  try { store?.removeItem(SAVE_KEY); } catch { /* ignore */ }
+}

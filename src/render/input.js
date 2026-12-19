@@ -793,6 +793,10 @@ export class Input {
           }
           break;
         }
+        case 'f9':
+          e.preventDefault?.();
+          this.game.onQuickSave?.();
+          break;
         case 'escape':
           if (!document.getElementById('helpPanel')?.classList.contains('hidden')) {
             document.getElementById('helpPanel')?.classList.add('hidden');
@@ -862,7 +866,8 @@ export class Input {
     if (this.keys.has('q')) { this.cam.yaw += dt * 1.8; this.game.userCam = true; }
     if (this.keys.has('e')) { this.cam.yaw -= dt * 1.8; this.game.userCam = true; }
 
-    const speed = 16 * dt * (this.cam.dist / 26);
+    const speedMul = this.game.camSpeed ?? 1.0;
+    const speed = 16 * speedMul * dt * (this.cam.dist / 26);
     // 屏幕方向 → 地面方向（随 yaw 旋转）
     const fx = -Math.sin(this.cam.yaw), fy = -Math.cos(this.cam.yaw); // 前
     const rx = -fy, ry = fx;                                          // 右
@@ -871,8 +876,9 @@ export class Input {
     if (this.keys.has('arrowdown')) { mx -= fx; my -= fy; }
     if (this.keys.has('arrowleft')) { mx -= rx; my -= ry; }
     if (this.keys.has('arrowright')) { mx += rx; my += ry; }
-    // 边缘滚动（框选/中键拖屏中禁用，防止视野跑偏）
-    if (this.renderer && this.mouse.inside && !this.dragStart && !this.panDrag && !this.game.blinkTarget && !this.game.novaTarget) {
+    // 边缘滚动（框选/中键拖屏中或玩家在设置中关闭时禁用）
+    const edgeOn = this.game.edgeScroll !== false;
+    if (edgeOn && this.renderer && this.mouse.inside && !this.dragStart && !this.panDrag && !this.game.blinkTarget && !this.game.novaTarget) {
       const m = 26;
       if (this.mouse.x < m) { mx -= rx; my -= ry; }
       if (this.mouse.x > this.renderer.vw - m) { mx += rx; my += ry; }

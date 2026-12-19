@@ -728,6 +728,22 @@ const shots = [
     game.paused = false; ui.update();
     game.paused = true;
   })()`, wait: 2 },
+  // PR #16 商业化收口：荣誉勋章墙弹窗 + 大厅续局入口 + 新手 90 秒互动引导
+  { name: 'lobby-career-medals', url: '?seed=2333', prepare: `(() => {
+    localStorage.setItem('fw-career-v1', JSON.stringify({
+      wins: 6, matches: 8, bestCombo: 6,
+      missionRanks: { bridge_hold: 'S', obsidian_core: 'A' },
+      medals: ['first_win', 'ace_rank', 'combo_king', 'act1_clear', 'act2_clear', 's_legend'],
+    }));
+    document.getElementById('careerBadge')?.click();
+  })()`, wait: 6 },
+  { name: 'gameplay-onboarding', url: '?ff&onboard&map=standard&quality=medium&seed=2333', prepare: `(() => {
+    const { game, ui, renderer, onboarding } = window.__dbg;
+    onboarding?.start();
+    onboarding?.advance(); // 停在第 2 步：高亮右侧建造栏 + 左下 90s 特训引导卡
+    renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 3 },
 ];
 
 mkdirSync(outDir, { recursive: true });

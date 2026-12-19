@@ -58,13 +58,18 @@ export function detectPlatform(win = typeof window !== 'undefined' ? window : nu
 }
 
 export function loadUserSettings(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
-  const defaults = { quality: 'auto', showFps: false };
+  const defaults = { quality: 'auto', showFps: false, edgeScroll: true, camSpeed: 1.0, voice: true };
   if (!storage) return defaults;
   try {
     const raw = JSON.parse(storage.getItem(SETTINGS_KEY) || '{}');
     if (raw && typeof raw === 'object') {
       if (raw.quality === 'auto' || Object.hasOwn(QUALITY_PRESETS, raw.quality)) defaults.quality = raw.quality;
       if (typeof raw.showFps === 'boolean') defaults.showFps = raw.showFps;
+      if (typeof raw.edgeScroll === 'boolean') defaults.edgeScroll = raw.edgeScroll;
+      if (typeof raw.camSpeed === 'number' && Number.isFinite(raw.camSpeed)) {
+        defaults.camSpeed = Math.max(0.6, Math.min(1.6, raw.camSpeed));
+      }
+      if (typeof raw.voice === 'boolean') defaults.voice = raw.voice;
     }
   } catch { /* 忽略隐私模式或坏档 */ }
   return defaults;

@@ -4,18 +4,20 @@
 import { TICK_RATE, GAME_MODES } from './config.js';
 import { createMatch, matchMinutes } from './sim/match.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from './sim/campaign.js';
+import { deserializeMatch, saveSnapshotToStorage, loadSnapshotFromStorage, clearSavedSnapshot } from './sim/snapshot.js';
 import { loadCareer, CAREER_MEDALS } from './progression.js';
 import { presetSeats } from './sim/roster.js';
 import { setupLobby, describeSeats } from './render/lobby.js';
 import { Renderer } from './render/renderer.js';
 import { DramaHUD } from './render/drama.js';
+import { OnboardingCoach } from './render/onboarding.js';
 import { Minimap } from './render/minimap.js';
 import { Input } from './render/input.js';
 import { UI, describeMode } from './render/ui.js';
 import { showDeployment } from './render/deployment.js';
 import { waitTerrainAssets } from './render/terrain.js';
 import { preloadModels } from './render/assetLoader.js';
-import { getQualityPreset, resolveQualityTier, toggleFullscreen } from './platform.js';
+import { getQualityPreset, resolveQualityTier, loadUserSettings, toggleFullscreen } from './platform.js';
 import { Sound } from './audio.js';
 
 const params = new URLSearchParams(location.search);
@@ -53,11 +55,42 @@ function showFatal(msg) {
   }
   tip.style.display = 'block';
 }
-let renderer = null, input = null, ui = null, sound = null, minimap = null, drama = null;
+let renderer = null, input = null, ui = null, sound = null, minimap = null, drama = null, onboarding = null;
+let lastAutoSaveTick = 0;
 
 try {
   sound = new Sound();
+  const prefs = loadUserSettings();
+  sound.voiceEnabled = prefs.voice !== false;
+  game.edgeScroll = prefs.edgeScroll !== false;
+  game.camSpeed = prefs.camSpeed ?? 1.0;
 } catch (e) { showFatal(e.message); console.error(e); }
+
+function quickSaveMatch(silent = false) {
+  if (!match || !world || world.winner || world.observing) return false;
+  const snap = saveSnapshotToStorage(match, camera);
+  if (!snap) return false;
+  if (!silent) {
+    world.messages.push({ side: 'player', text: `💾 战局已保存（${snap.meta.label} · ${snap.meta.clock}，按 F9 随时快存）`, ttl: 160 });
+    sound?.play?.({ type: 'ready', kind: 'building' });
+  }
+  return true;
+}
+
+function quickLoadMatch() {
+  const raw = loadSnapshotFromStorage();
+  if (!raw) return false;
+  const restored = deserializeMatch(raw);
+  if (!restored) return false;
+  startGame(restored);
+  world.messages.push({ side: 'player', text: `📂 已读取战局存档（${restored.meta.label} · ${restored.meta.clock}）`, ttl: 160 });
+  sound?.play?.({ type: 'ready', kind: 'building' });
+  return true;
+}
+
+game.onQuickSave = () => quickSaveMatch(false);
+game.onQuickLoad = () => quickLoadMatch();
+game.onReopenOnboarding = () => onboarding?.start();
 
 function frameRift() {
   const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
@@ -65,12 +98,12 @@ function frameRift() {
   camera.yaw = aspect < .9 ? -.52 : .39;
 }
 
-// 开局：按所选地图/玩法/难度/初始资源，构建全新世界并换绑全部子系统
-function startGame() {
+// 开局（支持全新开局或从本地存档快照恢复）：构建/接管世界并换绑全部子系统
+function startGame(restored = null) {
   const diffSel = document.querySelector('.diff-btn[data-diff].active')?.dataset.diff || 'normal';
-  const modeKey = document.querySelector('.mode-btn.active')?.dataset.mode || 'classic';
+  const modeKey = restored?.meta?.modeKey || document.querySelector('.mode-btn.active')?.dataset.mode || 'classic';
   const mode = GAME_MODES[modeKey] ?? GAME_MODES.classic;
-  const missionKey = document.querySelector('.mission-btn.active')?.dataset.mission || 'bridge_hold';
+  const missionKey = restored?.meta?.missionId || document.querySelector('.mission-btn.active')?.dataset.mission || 'bridge_hold';
   const mission = mode.campaign ? (CAMPAIGN_MISSIONS[missionKey] ?? CAMPAIGN_MISSIONS.bridge_hold) : null;
   const mapKey = mission ? mission.map : (document.querySelector('.map-btn.active')?.dataset.map || 'standard');
   const fund = mission ? mission.fund : parseInt(document.querySelector('.fund-btn.active')?.dataset.fund || '5000', 10);
@@ -78,8 +111,9 @@ function startGame() {
   const seed = seedParam > 0 ? seedParam : (mission ? mission.seed : (Date.now() % 900000) + 10000);
   const seats = mission ? presetSeats(2, false, mission.difficulty, false) : lobby.seats;
 
-  match = createMatch({ seed, map: mapKey, mode, fund, graceMul, seats, limit: mission ? 0 : lobby.limit, mission: mission?.id });
+  match = restored?.match ?? createMatch({ seed, map: mapKey, mode, fund, graceMul, seats, limit: mission ? 0 : lobby.limit, mission: mission?.id });
   world = match.world;
+  lastAutoSaveTick = world.tickCount;
   const { commanders } = match;
   const ai = commanders[0];
   closeDeployment?.();
@@ -92,13 +126,15 @@ function startGame() {
   game.markers.length = 0;
   const yard = world.buildingsOf('player').find(b => b.type === 'yard') || world.buildingsOf('player')[0];
   document.body.classList.toggle('observing', world.observing);
-  if (world.rift) {
+  if (restored?.camera) {
+    Object.assign(camera, restored.camera);
+  } else if (world.rift) {
     const hero = world.rift.pilots.player.unit, site = world.rift.sites[0];
-    if (!world.observing) game.selection.add(hero.id);
-    camera.x = world.observing ? site.x : (hero.x + site.x) / 2;
-    camera.y = world.observing ? site.y : (hero.y + site.y) / 2;
+    if (!world.observing && hero) game.selection.add(hero.id);
+    camera.x = world.observing || !hero ? site.x : (hero.x + site.x) / 2;
+    camera.y = world.observing || !hero ? site.y : (hero.y + site.y) / 2;
     frameRift();
-  } else {
+  } else if (yard) {
     camera.x = yard.x + (yard.x < 48 ? 4 : -4); camera.y = yard.y + (yard.y < 48 ? 3 : -3);
     camera.dist = world.observing ? 34 : 21; camera.yaw = 0.45;
   }
@@ -121,6 +157,11 @@ function startGame() {
     ui = new UI(game, world, sound, renderer, input);
     if (!drama) drama = new DramaHUD(renderer);
     else { drama.setRenderer(renderer); drama.reset(); }
+    onboarding?.hide();
+    onboarding = new OnboardingCoach(game, world, {
+      force: params.has('onboard'),
+      enabled: (!isHeadless && !isDemo && !restored) || params.has('onboard'),
+    });
     ui.bindSuper(() => input.startSuperTarget());
     minimap.bindCmd((x, y, queued) => {
       game.userPlay = true;
@@ -133,9 +174,16 @@ function startGame() {
   if (input) input.world = world;
   if (ui) ui.world = world;
   if (sound?.musicPaused) { sound.musicPaused = false; sound.applyVolumes(); }
-  window.__dbg = { world, game, camera, renderer, input, sound, ui, drama, ai, commanders, match };
+  window.__dbg = { world, game, camera, renderer, input, sound, ui, drama, onboarding, ai, commanders, match };
   if (ui) ui.el.diffBadge.textContent = mission ? `${mission.act} · ${mission.name}` : `${describeSeats(world.seats)} · ${mode.name}`;
-  if (mission) drama?.consumeEvents(world.events, world);
+  if (mission) {
+    if (restored && world.campaignState) {
+      const cs = world.campaignState;
+      drama?.setObjective(cs.act, cs.name, cs.stage, cs.total, cs.objective, cs.bonus?.text, cs.bonus?.done);
+    } else {
+      drama?.consumeEvents(world.events, world);
+    }
+  }
   startEl.classList.add('hidden');
   // 关键：释放开始/选单按钮焦点——否则游戏中按空格（跳警报）会再次触发按钮点击重开整局
   document.activeElement?.blur?.();
@@ -343,10 +391,40 @@ if (mapParam && document.querySelector(`.map-btn[data-map="${mapParam}"]`)) {
 }
 const career = loadCareer();
 const careerBadge = document.getElementById('careerBadge');
+const careerDialog = document.getElementById('careerDialog');
+function renderCareerDialog() {
+  const c = loadCareer();
+  const winRate = c.matches > 0 ? Math.round((c.wins / c.matches) * 100) : 0;
+  const sumEl = document.getElementById('careerSummary');
+  if (sumEl) {
+    sumEl.innerHTML = [
+      ['总场次', c.matches],
+      ['总胜场', c.wins],
+      ['综合胜率', `${winRate}%`],
+      ['最高连杀', `×${c.bestCombo || 0}`],
+    ].map(([k, v]) => `<div class="ck-card"><span>${k}</span><strong>${v}</strong></div>`).join('');
+  }
+  const actsEl = document.getElementById('careerCampaigns');
+  if (actsEl) {
+    actsEl.innerHTML = CAMPAIGN_ORDER.map(id => {
+      const m = CAMPAIGN_MISSIONS[id];
+      const g = c.missionRanks[id];
+      return `<div class="ca-card${g ? ' cleared' : ''}"><div><b>${m.act} · ${m.name}</b><small>${g ? '已通关' : '待出击'}</small></div><span class="ca-grade">${g || '—'}</span></div>`;
+    }).join('');
+  }
+  const gridEl = document.getElementById('careerMedalsGrid');
+  if (gridEl) {
+    gridEl.innerHTML = CAREER_MEDALS.map(m => {
+      const on = c.medals.includes(m.id);
+      return `<div class="cm-card${on ? ' unlocked' : ''}"><div class="cm-icon">${on ? m.icon : '🔒'}</div><div class="cm-body"><b>${m.name}</b><small>${m.desc}</small></div></div>`;
+    }).join('');
+  }
+}
 if (careerBadge) {
   careerBadge.textContent = `★ 勋章 ${career.medals.length}/${CAREER_MEDALS.length}${career.wins ? ` · ${career.wins} 胜` : ''}`;
-  careerBadge.title = CAREER_MEDALS.map(m => `${career.medals.includes(m.id) ? '✓' : '○'} ${m.name}：${m.desc}`).join('\n');
+  careerBadge.onclick = () => { renderCareerDialog(); careerDialog?.showModal?.(); };
 }
+document.getElementById('closeCareer')?.addEventListener('click', () => careerDialog?.close?.());
 for (const btn of document.querySelectorAll('.mission-btn[data-mission]')) {
   const grade = career.missionRanks[btn.dataset.mission];
   if (grade) {
@@ -355,6 +433,20 @@ for (const btn of document.querySelectorAll('.mission-btn[data-mission]')) {
     tag.textContent = `★ ${grade}`;
     btn.appendChild(tag);
   }
+}
+// 大厅检测未完成的本地存档：有则展示「继续上次战局」快捷入口
+const savedSnap = loadSnapshotFromStorage();
+const resumeBtn = document.getElementById('resumeBtn');
+if (resumeBtn && savedSnap) {
+  resumeBtn.hidden = false;
+  const metaEl = document.getElementById('resumeMeta');
+  if (metaEl) metaEl.textContent = `${savedSnap.meta?.label || '未完成战局'} · ${savedSnap.meta?.clock || '00:00'}`;
+  resumeBtn.onclick = e => {
+    try {
+      if (e.isTrusted) sound?.unlock();
+      if (!quickLoadMatch()) startGame();
+    } catch (err) { showFatal(err.message); console.error(err); }
+  };
 }
 updateRules();
 startBtn.onclick = e => {
@@ -436,6 +528,17 @@ function boot() {
       renderer?.render();
       minimap?.update(renderer);
       ui?.update();
+      onboarding?.update();
+
+      // 局内自动存盘（每 45 秒静默保存一次；分出胜负后自动清空旧存档避免误续局）
+      if (world && !isHeadless && !isDemo && !world.observing) {
+        if (world.winner) {
+          if (lastAutoSaveTick >= 0) { clearSavedSnapshot(); lastAutoSaveTick = -1; }
+        } else if (world.tickCount - lastAutoSaveTick >= 45 * TICK_RATE) {
+          lastAutoSaveTick = world.tickCount;
+          quickSaveMatch(true);
+        }
+      }
 
       // 音频与战场戏剧播报：消费事件（空间化）+ 场景声景/烈度/配乐驱动
       if (sound && world) {

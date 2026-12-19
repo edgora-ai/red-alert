@@ -36,7 +36,7 @@ window.addEventListener('error', () => {
     <canvas id="skyline" aria-hidden="true"></canvas>
     <canvas id="hangar" aria-hidden="true"></canvas>
     <div class="lobby-tools">
-      <div id="careerBadge" title="生涯战绩与解锁勋章">★ 勋章 0/7</div>
+      <button id="careerBadge" type="button" aria-haspopup="dialog" title="查看战区荣誉勋章墙与生涯战绩">★ 勋章 0/7</button>
       <button id="manualBtn"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>指挥官手册</button>
       <button id="lobbyFsBtn" aria-label="全屏切换" title="全屏切换"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       <button id="soundBtn" aria-label="静音" title="静音"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="waves" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="quiet" d="m16 9 6 6m0-6-6 6"/></svg></button>
@@ -99,6 +99,7 @@ window.addEventListener('error', () => {
           </div>
         </div>
       </details>
+      <button id="resumeBtn" type="button" hidden><span id="resumeLabel">↻ 继续上次战局</span><small id="resumeMeta"></small></button>
       <button id="startBtn"><span id="startLabel">开始行动</span><svg viewBox="0 0 40 24" aria-hidden="true"><path d="m1 1 8 11-8 11h7l8-11L8 1zm11 0 8 11-8 11h7l8-11-8-11zm11 0 8 11-8 11h7l8-11-8-11z"/></svg></button>
       <div id="preloadStatus" aria-live="polite">
         <span id="preloadDot"></span>
@@ -127,6 +128,18 @@ window.addEventListener('error', () => {
       </div>
     </div>
   </div>
+
+  <dialog id="careerDialog" aria-labelledby="careerTitle">
+    <div class="career-head">
+      <div><span class="career-kicker">COMMANDER DOSSIER</span><h2 id="careerTitle">战区荣誉勋章墙</h2></div>
+      <button id="closeCareer" type="button" aria-label="关闭勋章墙">×</button>
+    </div>
+    <div id="careerSummary" class="career-kpis"></div>
+    <div class="career-sec-title">三幕剧情战役通关评级</div>
+    <div id="careerCampaigns" class="career-acts"></div>
+    <div class="career-sec-title">战区成就勋章</div>
+    <div id="careerMedalsGrid" class="career-medals"></div>
+  </dialog>
 
   <dialog id="rosterDialog" aria-labelledby="rosterTitle">
     <div class="roster-head"><h2 id="rosterTitle">席位与组队</h2><button id="cancelRoster" aria-label="取消配置">×</button></div>
@@ -195,7 +208,17 @@ window.addEventListener('error', () => {
       <div class="set-sep"></div>
       <div class="set-row"><span>音效</span><input id="sfxVol" type="range" min="0" max="100" value="80"></div>
       <div class="set-row"><span>音乐</span><input id="musVol" type="range" min="0" max="100" value="50"></div>
+      <div class="set-row"><label><input id="voiceChk" type="checkbox" checked> EVA 语音播报</label></div>
       <div class="set-row"><label><input id="muteChk" type="checkbox"> 静音（M）</label></div>
+      <div class="set-sep"></div>
+      <div class="set-head">操作与存档</div>
+      <div class="set-row"><label><input id="edgeScrollChk" type="checkbox" checked> 屏幕边缘滚屏</label></div>
+      <div class="set-row"><span>镜速</span><input id="camSpeedRng" type="range" min="60" max="160" value="100"></div>
+      <div class="set-actions">
+        <button id="saveGameBtn" type="button" title="保存当前战局进度 (F9)">💾 保存战局</button>
+        <button id="loadGameBtn" type="button" title="读取上次保存的战局">📂 读取战局</button>
+      </div>
+      <button id="reopenOnboardBtn" type="button" class="set-sub-btn">🎓 重开新手 90 秒引导</button>
       <button id="leaveBtn">结束本局，返回部署</button>
     </div>
   </div>
@@ -259,6 +282,17 @@ window.addEventListener('error', () => {
             <span>集结 <kbd>U</kbd><small id="rallyState"></small></span>
           </button>
         </div>
+      </div>
+      <div id="onboardCard" hidden aria-live="polite">
+        <div class="ob-head">
+          <span id="onboardStep">新手特训 · 1 / 4</span>
+          <button id="onboardSkip" type="button">跳过</button>
+        </div>
+        <b id="onboardTitle"></b>
+        <p id="onboardDesc"></p>
+        <small id="onboardHint"></small>
+        <div class="ob-track"><i id="onboardFill"></i></div>
+        <button id="onboardDone" type="button" hidden>完成特训 · 领取 $300</button>
       </div>
       <div id="tacticalPicker" hidden aria-label="战中战术增援三选一"></div>
       <div id="cmdDock" hidden aria-label="战术指挥坞">
