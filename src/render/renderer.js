@@ -799,18 +799,19 @@ export class Renderer {
       } else if (rec.podMesh) {
         rec.podMesh.visible = false;
       }
-      // 英雄单位 3D 能量护盾穹顶（泰坦：有护盾可见、受击爆亮脉冲）
+      // 英雄单位 3D 六边形菲涅尔全息护盾穹顶（泰坦：中心通透、边缘流动六边形能量网、受击爆亮脉冲）
       if (ud.shieldDome) {
         const active = (e.maxShield || 0) > 0 && (e.shield || 0) > 1;
         ud.shieldDome.visible = active;
         if (active) {
-          ud.shieldDome.rotation.y += dt * 0.58;
-          ud.shieldDome.rotation.x = Math.sin(this.animTime * 0.85 + e.id) * 0.14;
+          ud.shieldDome.rotation.y += dt * 0.45;
           const hitBoost = e.flash > 0 ? Math.min(1, e.flash / 4) : 0;
-          const { domeShell, domeWire } = ud.shieldDome.userData;
-          if (domeShell) domeShell.material.opacity = 0.11 + hitBoost * 0.22 + Math.sin(this.animTime * 4 + e.id) * 0.025;
-          if (domeWire) domeWire.material.opacity = 0.34 + hitBoost * 0.46;
-          ud.shieldDome.scale.setScalar(1 + hitBoost * 0.055);
+          const sm = ud.shieldDome.userData?.shaderMat;
+          if (sm) {
+            sm.uniforms.uTime.value = this.animTime;
+            sm.uniforms.uHit.value = hitBoost;
+          }
+          ud.shieldDome.scale.setScalar(1 + hitBoost * 0.045);
         }
       }
       // 天启重坦聚变冲锋火焰护盾（u.juggernaut > 0 喷射赤焰尾流与冲击火星）
@@ -1585,33 +1586,57 @@ export class Renderer {
         }
         if (!f._mesh) {
           const g = new THREE.Group();
-          const outer = new THREE.Mesh(
-            new THREE.CylinderGeometry(1.5, 2.35, 34, 24, 1, true),
-            new THREE.MeshBasicMaterial({ color: 0x38e8ff, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
-          );
+          const ionMat = new THREE.ShaderMaterial({
+            transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+            uniforms: { uTime: { value: 0 }, uAlpha: { value: 1 } },
+            vertexShader: /* glsl */`
+              varying vec2 vUv; varying vec3 vNormal; varying vec3 vView;
+              void main() {
+                vUv = uv;
+                vec4 mv = modelViewMatrix * vec4(position, 1.0);
+                vView = -mv.xyz; vNormal = normalize(normalMatrix * normal);
+                gl_Position = projectionMatrix * mv;
+              }
+            `,
+            fragmentShader: /* glsl */`
+              uniform float uTime; uniform float uAlpha;
+              varying vec2 vUv; varying vec3 vNormal; varying vec3 vView;
+              void main() {
+                float ndv = abs(dot(normalize(vNormal), normalize(vView)));
+                float helix = pow(0.5 + 0.5 * sin(vUv.x * 37.699 + vUv.y * 26.0 - uTime * 14.0), 3.0);
+                float bands = 0.72 + 0.28 * sin(vUv.y * 42.0 - uTime * 22.0);
+                float core = pow(ndv, 0.75) * 0.85 + helix * 0.55;
+                vec3 col = mix(vec3(0.14, 0.72, 1.0), vec3(0.88, 0.99, 1.0), clamp(core * bands, 0.0, 1.0));
+                gl_FragColor = vec4(col * 1.45, clamp(core * uAlpha, 0.0, 0.95));
+              }
+            `,
+          });
+          const outer = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 2.35, 34, 32, 1, true), ionMat);
           outer.position.y = 17;
           const core = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.62, 1.05, 34, 16, 1, true),
-            new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.98, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+            new THREE.CylinderGeometry(0.56, 0.96, 34, 20, 1, true),
+            new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.96, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
           );
           core.position.y = 17;
           const dome = new THREE.Mesh(
-            new THREE.SphereGeometry(2.6, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
-            new THREE.MeshBasicMaterial({ color: 0x7ef8ff, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+            new THREE.SphereGeometry(2.7, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.52),
+            new THREE.MeshBasicMaterial({ color: 0x62f4ff, transparent: true, opacity: 0.52, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
           );
           g.add(outer, core, dome);
           g.traverse(o => { o.renderOrder = 9; });
           g.position.set(f.x, 0.06, f.y);
           f._mesh = g;
+          f._ionMat = ionMat;
           this.scene.add(g);
         }
         const s = 0.35 + a * 0.95;
         f._mesh.children[0].scale.set(s, 1, s);
         f._mesh.children[1].scale.set(s, 1, s);
-        f._mesh.children[2].scale.setScalar(1 + (1 - a) * 1.1);
-        f._mesh.children[0].material.opacity = a * 0.8;
+        f._mesh.children[2].scale.setScalar(1 + (1 - a) * 1.15);
+        f._ionMat.uniforms.uTime.value = this.animTime + (1 - a) * 2.0;
+        f._ionMat.uniforms.uAlpha.value = a * 0.92;
         f._mesh.children[1].material.opacity = a;
-        f._mesh.children[2].material.opacity = a * a * 0.65;
+        f._mesh.children[2].material.opacity = a * a * 0.58;
       } else if (f.type === 'nukeAim') {
         // 红军超武「战术核导弹」：真实 3D 红色核弹头自天顶呼啸垂直俯冲 + 红色核警示圈
         if (!f._mesh) {
@@ -1693,56 +1718,135 @@ export class Renderer {
         }
         if (!f._mesh) {
           const g = new THREE.Group();
-          const stemMat = new THREE.MeshBasicMaterial({ color: 0xff8c30, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-          const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 1.38, 1, 16), stemMat);
-          const collarMat = new THREE.MeshBasicMaterial({ color: 0xffe4b0, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-          const collar = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.34, 10, 24), collarMat);
+          // 电影级 3D 体积湍流核爆蘑菇云 Shader：暗烟翻涌中迸发白热熔岩裂纹 + 柔和边缘体积衰减
+          const nukeShader = (isCap) => new THREE.ShaderMaterial({
+            transparent: true, depthWrite: false, side: THREE.DoubleSide,
+            uniforms: { uTime: { value: 0 }, uProg: { value: 0 }, uAlpha: { value: 1 }, uCap: { value: isCap ? 1.0 : 0.0 } },
+            vertexShader: /* glsl */`
+              uniform float uTime; uniform float uCap;
+              varying vec3 vPos; varying vec3 vNormal; varying vec3 vView; varying vec2 vUv;
+              void main() {
+                vUv = uv;
+                vec3 p = position;
+                float roll = sin(p.x * 2.8 + uTime * 2.6) * cos(p.z * 2.8 - uTime * 2.2) * sin(p.y * 2.4 - uTime * 3.1);
+                float disp = (0.14 + uCap * 0.16) * roll;
+                p += normal * disp;
+                vPos = p;
+                vec4 mv = modelViewMatrix * vec4(p, 1.0);
+                vView = -mv.xyz;
+                vNormal = normalize(normalMatrix * normal);
+                gl_Position = projectionMatrix * mv;
+              }
+            `,
+            fragmentShader: /* glsl */`
+              uniform float uTime; uniform float uProg; uniform float uAlpha; uniform float uCap;
+              varying vec3 vPos; varying vec3 vNormal; varying vec3 vView; varying vec2 vUv;
+
+              float hash3(vec3 p) {
+                p = fract(p * 0.3183099 + 0.1);
+                p *= 17.0;
+                return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+              }
+              float noise3(vec3 x) {
+                vec3 i = floor(x), f = fract(x);
+                f = f * f * (3.0 - 2.0 * f);
+                return mix(
+                  mix(mix(hash3(i + vec3(0,0,0)), hash3(i + vec3(1,0,0)), f.x),
+                      mix(hash3(i + vec3(0,1,0)), hash3(i + vec3(1,1,0)), f.x), f.y),
+                  mix(mix(hash3(i + vec3(0,0,1)), hash3(i + vec3(1,0,1)), f.x),
+                      mix(hash3(i + vec3(0,1,1)), hash3(i + vec3(1,1,1)), f.x), f.y), f.z);
+              }
+              float fbm(vec3 p) {
+                float v = 0.0, amp = 0.52;
+                for (int i = 0; i < 4; i++) {
+                  v += amp * noise3(p);
+                  p = p * 2.05 + vec3(0.0, -uTime * 0.45, 0.0);
+                  amp *= 0.5;
+                }
+                return v;
+              }
+
+              void main() {
+                vec3 n = normalize(vNormal);
+                vec3 v = normalize(vView);
+                float ndv = abs(dot(n, v));
+                float turb = fbm(vPos * (uCap > 0.5 ? 0.95 : 1.35) + vec3(0.0, -uTime * 1.4, 0.0));
+                // 底部与内芯白热、外表面翻涌暗红焦烟，随 uProg 逐渐冷却
+                float cool = smoothstep(0.15, 0.85, uProg);
+                float heat = clamp(turb * 1.45 - cool * 0.42 + (1.0 - vUv.y) * 0.38, 0.0, 1.0);
+                vec3 ash = vec3(0.18, 0.12, 0.11);
+                vec3 ember = vec3(0.95, 0.28, 0.06);
+                vec3 magma = vec3(1.0, 0.72, 0.22);
+                vec3 whiteHot = vec3(1.0, 0.97, 0.84);
+                vec3 col = mix(ash, ember, smoothstep(0.18, 0.52, heat));
+                col = mix(col, magma, smoothstep(0.46, 0.76, heat));
+                col = mix(col, whiteHot, smoothstep(0.74, 0.95, heat));
+                // 体积边缘柔化（消除硬塑料球边！）
+                float edgeSoft = smoothstep(0.05, 0.52, ndv);
+                float alpha = clamp(edgeSoft * (0.72 + turb * 0.38) * uAlpha, 0.0, 0.96);
+                gl_FragColor = vec4(col * (1.15 + (1.0 - cool) * 0.45), alpha);
+              }
+            `,
+          });
+
+          // 36 段车削曲面蘑菇云柱（下宽中细上喇叭口展开，自然过渡云盖）
+          const stemPts = [
+            [2.05, 0.0], [1.52, 0.14], [1.05, 0.32], [0.82, 0.56],
+            [0.88, 0.78], [1.28, 0.94], [1.75, 1.04],
+          ].map(([r, y]) => new THREE.Vector2(r, y));
+          const stemMat = nukeShader(false);
+          const stem = new THREE.Mesh(new THREE.LatheGeometry(stemPts, 36), stemMat);
+
+          // 36 段连续曲面翻卷蘑菇云盖（底部内卷、腰部厚重外翻、顶部饱满穹顶，绝非拼球！）
+          const capPts = [
+            [0.65, -0.78], [1.95, -0.82], [3.15, -0.52], [3.55, 0.08],
+            [3.25, 0.76], [2.42, 1.34], [1.28, 1.66], [0.02, 1.76],
+          ].map(([r, y]) => new THREE.Vector2(r, y));
+          const capMat = nukeShader(true);
+          const cap = new THREE.Mesh(new THREE.LatheGeometry(capPts, 40), capMat);
+
+          // 双层半透明威尔逊冷凝冲击波云环
+          const collarMat = new THREE.MeshBasicMaterial({ color: 0xffebd0, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+          const collar = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.24, 14, 36), collarMat);
           collar.rotation.x = Math.PI / 2;
-          const capGroup = new THREE.Group();
-          const capMat = new THREE.MeshBasicMaterial({ color: 0xffb84d, transparent: true, opacity: 0.94, depthWrite: false, fog: false });
-          const coreCap = new THREE.Mesh(new THREE.SphereGeometry(2.25, 18, 14), capMat);
-          coreCap.scale.set(1.25, 0.72, 1.25);
-          capGroup.add(coreCap);
-          const lobeMat = new THREE.MeshBasicMaterial({ color: 0xff6220, transparent: true, opacity: 0.88, depthWrite: false, fog: false });
-          for (let i = 0; i < 6; i++) {
-            const ang = (i / 6) * Math.PI * 2;
-            const lobe = new THREE.Mesh(new THREE.SphereGeometry(1.45, 14, 10), lobeMat);
-            lobe.position.set(Math.cos(ang) * 1.65, -0.18, Math.sin(ang) * 1.65);
-            lobe.scale.set(1.1, 0.82, 1.1);
-            capGroup.add(lobe);
-          }
+          const collar2 = new THREE.Mesh(new THREE.TorusGeometry(3.25, 0.18, 12, 36), collarMat.clone());
+          collar2.rotation.x = Math.PI / 2;
+
           const baseFlash = new THREE.Mesh(
-            new THREE.SphereGeometry(2.9, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
-            new THREE.MeshBasicMaterial({ color: 0xfff0c4, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
+            new THREE.SphereGeometry(2.9, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.52),
+            new THREE.MeshBasicMaterial({ color: 0xfff2cc, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
           );
-          g.add(stem, collar, capGroup, baseFlash);
+          g.add(stem, cap, collar, collar2, baseFlash);
           g.traverse(o => { o.renderOrder = 9; });
           g.position.set(f.x, 0.08, f.y);
           f._mesh = g;
-          f._nuke = { stem, stemMat, collar, collarMat, capGroup, capMat, lobeMat, baseFlash };
+          f._nuke = { stem, stemMat, cap, capMat, collar, collar2, baseFlash };
           this.scene.add(g);
         }
         const k = 1 - a;
         const rise = 1 - Math.pow(1 - Math.min(1, k * 1.45), 2.2);
         const fade = k < 0.62 ? 1 : Math.max(0, (1 - k) / 0.38);
-        const h = 1.6 + rise * 6.8;
-        const { stem, stemMat, collar, collarMat, capGroup, capMat, lobeMat, baseFlash } = f._nuke;
-        stem.scale.set(0.7 + rise * 0.55, h, 0.7 + rise * 0.55);
-        stem.position.y = h * 0.5;
-        stemMat.opacity = fade * 0.82;
-        collar.position.y = h * 0.56;
-        collar.scale.setScalar(0.45 + rise * 1.15);
-        collarMat.opacity = fade * 0.72;
-        capGroup.position.y = h + 0.35;
-        capGroup.rotation.y = k * 0.9;
-        capGroup.scale.setScalar(0.42 + rise * 0.95);
-        // 核火球色温随升腾从白热→熔橙→暗红余烬演变
-        capMat.color.setHex(k < 0.2 ? 0xfff3c8 : k < 0.5 ? 0xff9b32 : 0xc8461c);
-        lobeMat.color.setHex(k < 0.25 ? 0xffaa38 : k < 0.58 ? 0xe0481a : 0x5c2e24);
-        capMat.opacity = fade * 0.94;
-        lobeMat.opacity = fade * 0.86;
-        baseFlash.scale.setScalar(0.8 + k * 1.6);
-        baseFlash.material.opacity = Math.max(0, 1 - k * 2.4) * 0.85;
+        const h = 1.5 + rise * 6.2;
+        const { stem, stemMat, cap, capMat, collar, collar2, baseFlash } = f._nuke;
+        const tVal = this.animTime + k * 2.5;
+        stem.scale.set(0.75 + rise * 0.42, h, 0.75 + rise * 0.42);
+        stemMat.uniforms.uTime.value = tVal;
+        stemMat.uniforms.uProg.value = k;
+        stemMat.uniforms.uAlpha.value = fade * 0.94;
+        cap.position.y = h + 0.15;
+        cap.rotation.y = k * 0.7;
+        cap.scale.setScalar(0.42 + rise * 0.78);
+        capMat.uniforms.uTime.value = tVal;
+        capMat.uniforms.uProg.value = k;
+        capMat.uniforms.uAlpha.value = fade;
+        collar.position.y = h * 0.54;
+        collar.scale.setScalar(0.5 + rise * 1.02);
+        collar.material.opacity = fade * 0.55;
+        collar2.position.y = h * 0.82;
+        collar2.scale.setScalar(0.45 + rise * 0.95);
+        collar2.material.opacity = fade * 0.38;
+        baseFlash.scale.setScalar(0.8 + k * 1.65);
+        baseFlash.material.opacity = Math.max(0, 1 - k * 2.3) * 0.85;
       } else if (f.type === 'shieldHit' && !f._done) {
         f._done = true;
         this.particles.ring(f.x, f.y, 0.25, f.r || 1.0, 0x57ecff, 0.26);

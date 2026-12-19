@@ -102,8 +102,10 @@ const shots = [
   { name: 'result', url: '?ff&seed=2333', forward: 30, prepare: `(() => { const { world, ui } = window.__dbg; world.timeLimit = world.tickCount; world.checkWinner(); ui.update(); })()`, wait: 4 },
   { name: 'mobile-rift', url: '?lowfx&seed=2333', width: 844, height: 390, mobile: true, wait: 8 },
   // PR #6 英雄级 3D 模型与史诗玩法视觉验收图集
-  { name: 'hero-hangar-titan', url: '?seed=2333', prepare: `document.querySelector('.mode-btn[data-mode="apex"]').click();`, wait: 10 },
-  { name: 'hero-hangar-carrier', url: '?seed=2333', prepare: `document.querySelector('.faction-btn[data-faction="enemy"]').click(); document.querySelector('.sc-btn[data-showcase="carrier"]').click();`, wait: 10 },
+  { name: 'hero-hangar-titan', url: '?seed=2333', prepare: `document.querySelector('.mode-btn[data-mode="apex"]').click();`, wait: 8 },
+  { name: 'hero-hangar-apoc', url: '?seed=2333', prepare: `document.querySelector('.faction-btn[data-faction="enemy"]').click(); document.querySelector('.sc-btn[data-showcase="apoc"]').click();`, wait: 8 },
+  { name: 'hero-hangar-kirov', url: '?seed=2333', prepare: `document.querySelector('.faction-btn[data-faction="enemy"]').click(); document.querySelector('.sc-btn[data-showcase="kirov"]').click();`, wait: 8 },
+  { name: 'hero-hangar-carrier', url: '?seed=2333', prepare: `document.querySelector('.faction-btn[data-faction="enemy"]').click(); document.querySelector('.sc-btn[data-showcase="carrier"]').click();`, wait: 8 },
   { name: 'hero-apex-battle', url: '?ff&mode=apex&quality=medium&seed=2333', prepare: `(() => {
     const { world, game, camera, ui, renderer } = window.__dbg;
     for (let i = 0; i < 40; i++) world.tick();
