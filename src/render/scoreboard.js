@@ -88,6 +88,13 @@ export function computeMatchRank(world) {
   const won = !world.humanSide ? world.winner !== 'draw' : world.winner === 'player';
   const wrap = (grade, label, tone) => ({ grade, label: locRankLabel(label), tone });
   if (world.winner === 'draw') return wrap('B', '势均力敌', 'info');
+  if (world.mode?.survival && world.survivalState) {
+    const cleared = world.survivalState.wavesCleared || 0;
+    if (cleared >= 7) return wrap('S', '传奇统帅', 'gold');
+    if (cleared >= 5) return wrap('A', '王牌指挥', 'cyan');
+    if (cleared >= 3) return wrap('B', '浴血奋战', 'info');
+    return wrap('C', '重整旗鼓', 'danger');
+  }
   const kd = stats.kills / Math.max(1, stats.lost);
   const mins = world.tickCount / (TICK_RATE * 60);
   let score = won ? 52 : 18;

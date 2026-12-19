@@ -172,7 +172,7 @@ export class Input {
 
   startPowerTarget(index) {
     const w = this.world;
-    if (w.observing || w.winner || w.rift || this.game.paused) return;
+    if (w.observing || w.replaying || w.winner || w.rift || this.game.paused) return;
     this.sound.unlock();
     const list = factionPowers(w.sides.player.faction);
     const power = list[index];
@@ -244,7 +244,7 @@ export class Input {
 
   onDown(e) {
     this.sound.unlock();
-    if (this.world.observing) return;
+    if (this.world.observing || this.world.replaying) return;
     this.game.userPlay = true; // 玩家任何指令 = 接管玩家侧（演示模式停止自动化）
     const rect = this.cv.getBoundingClientRect();
     const px = e.clientX - rect.left, py = e.clientY - rect.top;
@@ -332,7 +332,7 @@ export class Input {
   // 超级武器瞄准模式（侧栏按钮 / V 键进入，左键落点，右键/ESC 取消）
   startSuperTarget() {
     const w = this.world;
-    if (w.observing) return;
+    if (w.observing || w.replaying) return;
     if (!w.upgrades.player.owned.has('super')) return;
     const isNuke = w.sides.player.faction === 'enemy';
     const label = isNuke ? '战术核导弹' : '天基离子炮';
@@ -383,7 +383,7 @@ export class Input {
 
   rightCommand(wx, wy, queued = false) {
     const w = this.world;
-    if (w.observing) return;
+    if (w.observing || w.replaying) return;
     const units = this.selectedUnits();
     const buildings = this.selectedBuildings();
     if (!units.length && !buildings.length) return;
@@ -584,7 +584,7 @@ export class Input {
       };
       return;
     }
-    if (this.world.observing) return;
+    if (this.world.observing || this.world.replaying) return;
     this.game.userPlay = true;
     const finger = e.touches[0];
     const { clientX: x, clientY: y } = finger;
@@ -720,7 +720,7 @@ export class Input {
       }
       const w = this.world;
       const obsAllowed = ['pause', 'home'].includes(action) || ['m', '=', '+', '-', '_', 'f1', 'escape', ' '].includes(k);
-      if (w.observing && !obsAllowed) return;
+      if ((w.observing || w.replaying) && !obsAllowed) return;
       const ids = this.selectedUnits().map(u => u.id);
       if ((this.game.blinkTarget || this.game.novaTarget || this.game.powerTarget)
         && (['attackmove', 'patrol', 'home', 'pause'].includes(action) || k === 'escape')) {

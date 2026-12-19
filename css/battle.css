@@ -1127,3 +1127,103 @@
 }
 @keyframes kb-pulse { from { box-shadow: 0 0 4px rgba(255, 190, 77, 0.4); } to { box-shadow: 0 0 14px rgba(255, 190, 77, 0.85); } }
 @media (max-width: 620px) { .kb-grid { grid-template-columns: 1fr; } #groupBar { bottom: 60px; } }
+
+/* ============ PR #19 无尽生存 HUD、录像回放库与回放时间轴条 ============ */
+#survivalHUD {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 25;
+  display: flex; flex-direction: column; align-items: center; gap: 5px; pointer-events: auto;
+}
+#survivalHUD[hidden] { display: none; }
+.surv-main {
+  display: flex; align-items: center; gap: 10px; padding: 6px 14px;
+  background: linear-gradient(180deg, rgba(10, 26, 36, 0.94), rgba(6, 15, 22, 0.96));
+  border: 1px solid rgba(94, 230, 156, 0.55); border-top: 2px solid #5ee69c;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.58); clip-path: var(--chamfer-sm);
+}
+#survivalHUD.boss .surv-main {
+  border-color: rgba(255, 98, 89, 0.72); border-top-color: #ff5a52;
+  background: linear-gradient(180deg, rgba(54, 14, 18, 0.95), rgba(20, 8, 12, 0.97));
+}
+.surv-wave {
+  font-family: var(--font-display); font-size: 14px; font-weight: 900; letter-spacing: 0.1em;
+  color: #7ef7b2; white-space: nowrap;
+}
+#survivalHUD.boss .surv-wave { color: #ff8078; }
+.surv-status { font-size: 12px; font-weight: 650; color: #e2f2fc; white-space: nowrap; }
+.surv-score {
+  font-family: var(--font-display); font-size: 11.5px; font-weight: 700; color: #ffd866;
+  padding: 2px 7px; background: rgba(255, 212, 74, 0.12); border: 1px solid rgba(255, 212, 74, 0.35);
+}
+#nextWaveBtn {
+  padding: 4px 10px; font-size: 11.5px; font-weight: 750; cursor: pointer; border: 1px solid #6df2ff;
+  background: linear-gradient(120deg, rgba(22, 118, 134, 0.9), rgba(16, 72, 92, 0.95));
+  color: #e6fbff; clip-path: var(--chamfer-sm); white-space: nowrap;
+}
+#nextWaveBtn:hover { filter: brightness(1.18); color: #fff; }
+#nextWaveBtn[hidden] { display: none; }
+.surv-perks { display: flex; gap: 5px; flex-wrap: wrap; justify-content: center; max-width: min(620px, 82vw); }
+.surv-perks[hidden] { display: none; }
+.surv-perk-pill {
+  padding: 2px 7px; font-size: 10.5px; font-weight: 650; color: #bdf8d8;
+  background: rgba(12, 34, 28, 0.88); border: 1px solid rgba(94, 230, 156, 0.42);
+}
+body.survival-mode #dramaBanner { top: 80px; }
+body.survival-mode #evaComms { top: 132px; }
+
+#replayBar {
+  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 26;
+  display: flex; align-items: center; gap: 8px; padding: 7px 12px;
+  width: min(760px, calc(100% - 24px));
+  background: linear-gradient(180deg, rgba(12, 26, 40, 0.96), rgba(6, 14, 24, 0.98));
+  border: 1px solid rgba(98, 214, 255, 0.55); border-top: 2px solid #5eeeff;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72); clip-path: var(--chamfer-sm);
+}
+#replayBar[hidden] { display: none; }
+.rp-live {
+  font-family: var(--font-display); font-size: 11px; font-weight: 800; letter-spacing: 0.1em;
+  color: #ff6e66; white-space: nowrap;
+}
+#replayBar button {
+  height: 28px; padding: 0 9px; font-size: 11.5px; font-weight: 650; cursor: pointer;
+  background: #10263a; border: 1px solid #3c6586; color: #d9eefa; white-space: nowrap;
+}
+#replayBar button:hover { border-color: #6df2ff; color: #fff; }
+#replayBar .rp-exit { border-color: rgba(255, 114, 98, 0.55); color: #ffb4a8; }
+#rpScrub { flex: 1; accent-color: #5eeeff; cursor: pointer; min-width: 110px; }
+.rp-clock { font-family: var(--font-display); font-size: 11.5px; color: #9fd0ec; white-space: nowrap; }
+
+#replayDialog {
+  width: min(680px, 94vw); max-height: 88vh; overflow: auto; padding: 20px 24px; margin: auto;
+  background: linear-gradient(160deg, rgba(11, 24, 38, 0.97), rgba(6, 13, 22, 0.99));
+  color: #ecf6ff; border: 1px solid rgba(94, 224, 255, 0.48); border-top: 3px solid #5eeeff;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.82); clip-path: var(--chamfer-md);
+}
+#replayDialog::backdrop { background: rgba(3, 8, 15, 0.76); backdrop-filter: blur(6px); }
+#closeReplay { width: 32px; height: 32px; font-size: 20px; cursor: pointer; color: #c4dff2; background: #12263a; border: 1px solid #3c6282; }
+.rp-import-row { display: flex; gap: 8px; margin: 14px 0 6px; }
+#replayCodeInput {
+  flex: 1; padding: 7px 10px; font: 500 12px/1.2 monospace; color: #e8f5ff;
+  background: rgba(6, 16, 26, 0.92); border: 1px solid rgba(96, 162, 206, 0.45);
+}
+#importReplayBtn {
+  padding: 0 14px; font-weight: 700; font-size: 12.5px; cursor: pointer;
+  background: linear-gradient(120deg, #1b6d96, #134a6b); border: 1px solid #6df2ff; color: #fff;
+}
+.rp-msg { min-height: 16px; font-size: 11.5px; color: #ffd866; margin-bottom: 10px; }
+.rp-list { display: flex; flex-direction: column; gap: 8px; }
+.rp-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px;
+  background: rgba(12, 28, 44, 0.84); border: 1px solid rgba(90, 154, 198, 0.34);
+}
+.rp-item-meta b { display: block; font-size: 13px; color: #f2f9ff; }
+.rp-item-meta small { display: block; font-size: 11px; color: #92b8d2; margin-top: 2px; }
+.rp-item-btns { display: flex; gap: 6px; flex: none; }
+.rp-item-btns button {
+  padding: 5px 10px; font-size: 11.5px; font-weight: 650; cursor: pointer;
+  background: #122a40; border: 1px solid #416d8f; color: #d8eeff;
+}
+.rp-item-btns button:hover { border-color: #6df2ff; color: #fff; }
+.rp-item-btns .rp-watch { border-color: #5ee69c; color: #bdf8d8; background: rgba(16, 78, 52, 0.85); }
+.rp-empty { padding: 24px 12px; text-align: center; color: #8cb2cc; font-size: 12.5px; border: 1px dashed rgba(96, 152, 194, 0.3); }
+#watchReplayBtn { border-color: #5ee69c !important; color: #d4ffea !important; }
+#copyReplayBtn { border-color: #5eeeff !important; color: #d6f8ff !important; }

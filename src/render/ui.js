@@ -10,8 +10,9 @@ import { recordMatchResult } from '../progression.js';
 import { getQualityPreset, loadUserSettings, resolveQualityTier, saveUserSettings } from '../platform.js';
 import {
   dict, isEn, locArmor, locDiffName, locHeroSkill, locItemName, locModeName,
-  locModule, locPower, locStance, locText, locUpgradeDesc,
+  locModule, locPower, locStance, locSurvivalPerk, locText, locUpgradeDesc,
 } from '../i18n.js';
+import { SURVIVAL_PERK_MAP } from '../sim/survival.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../keybinds.js';
 
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
@@ -90,6 +91,14 @@ export class UI {
       selinfo: document.getElementById('selinfo'),
       cmdDock: document.getElementById('cmdDock'),
       groupBar: document.getElementById('groupBar'),
+      survivalHUD: document.getElementById('survivalHUD'),
+      survWave: document.getElementById('survWave'),
+      survStatus: document.getElementById('survStatus'),
+      survScore: document.getElementById('survScore'),
+      nextWaveBtn: document.getElementById('nextWaveBtn'),
+      survPerks: document.getElementById('survPerks'),
+      watchReplayBtn: document.getElementById('watchReplayBtn'),
+      copyReplayBtn: document.getElementById('copyReplayBtn'),
       dockUnit: document.getElementById('dockUnit'),
       dockMeta: document.getElementById('dockMeta'),
       dockHpBar: document.getElementById('dockHpBar'),
@@ -130,9 +139,16 @@ export class UI {
 
     if (this.el.surgeBtn) {
       this.el.surgeBtn.onclick = () => {
-        if (this.game.paused || this.world.winner || this.world.observing) return;
+        if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
         this.game.userPlay = true;
         this.world.issueCommand('player', { type: 'surge' });
+      };
+    }
+    if (this.el.nextWaveBtn) {
+      this.el.nextWaveBtn.onclick = () => {
+        if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+        this.game.userPlay = true;
+        this.world.issueCommand('player', { type: 'nextWave' });
       };
     }
 
@@ -364,9 +380,11 @@ export class UI {
     const w = this.world;
     if (this.el.diffBadge && w) {
       const m = w.campaignState ? CAMPAIGN_MISSIONS[w.campaignState.missionId] : null;
-      this.el.diffBadge.textContent = m
-        ? `${locText(m.act)} · ${locText(m.name)}`
-        : `${locText(w.mode?.name || '')}`;
+      this.el.diffBadge.textContent = w.replaying
+        ? (isEn() ? `REPLAY · ${locText(w.mode?.name || '')}` : `录像回放 · ${w.mode?.name || ''}`)
+        : m
+          ? `${locText(m.act)} · ${locText(m.name)}`
+          : `${locText(w.mode?.name || '')}`;
     }
     this.timer = 5;
     this.update();
@@ -774,7 +792,7 @@ export class UI {
 
     // 超级武器按钮：研发授权后显示，双阵营动态名称（蓝军天基离子炮 / 红军战术核导弹）
     if (this.el.superWrap && this.el.superBtn && this.el.superCd) {
-      const supReady = !w.observing && w.upgrades.player.owned.has('super');
+      const supReady = !w.observing && !w.replaying && w.upgrades.player.owned.has('super');
       this.el.superWrap.classList.toggle('hidden', !supReady);
       if (supReady) {
         const isNuke = w.sides.player.faction === 'enemy';
@@ -795,8 +813,11 @@ export class UI {
     // 建造按钮状态
     if (this.scoreboard.board.hidden) this.updateBuildGrid();
 
+    // 无尽生存模式顶栏波次/肉鸽状态
+    this.updateSurvival();
+
     // 选中信息、1–9 编队栏与底部统一战术指挥坞
-    if (!w.observing) {
+    if (!w.observing && !w.replaying) {
       this.updateSelInfo();
       this.updateGroupBar();
       this.updateDock();
@@ -806,9 +827,10 @@ export class UI {
       if (this.el.tacticalPicker) this.el.tacticalPicker.hidden = true;
     }
 
-    // 胜负结算（商业级勋章评级 + 双边对比条 + 战报明细 + 战役下一幕推进）
-    if (w.winner && !this.overlayShown) {
+    // 胜负结算（回放模式不弹遮罩，由回放时间轴 bar 掌控）
+    if (w.winner && !w.replaying && !this.overlayShown) {
       this.overlayShown = true;
+      const savedReplay = this.game.onMatchEnded?.();
       const en = isEn();
       this.el.overlay.classList.remove('hidden');
       const won = w.winner === 'player';
@@ -825,6 +847,7 @@ export class UI {
           : `${locText(w.mode?.name || (en ? 'Skirmish' : '战区对抗'))} · ${locText(w.winReason || (en ? 'Debrief' : '作战结算'))}`;
       }
       this.el.overlayText.textContent = w.winner === 'draw' ? (en ? 'DRAW' : '战局平手')
+        : w.mode?.survival ? (en ? `SURVIVED ${w.survivalState?.wavesCleared || 0} WAVES` : `无尽生存 · 守过 ${w.survivalState?.wavesCleared || 0} 波`)
         : w.campaignState && won ? (en ? `${locText(w.campaignState.act)} VICTORY` : `${w.campaignState.act} 凯旋`)
         : w.humanSide && !won ? (en ? `DEFEAT · TEAM ${w.sides[w.winner].team} WINS` : `战败 · ${w.sides[w.winner].team} 队获胜`)
         : (en ? `TEAM ${w.sides[w.winner].team} ${outcome}` : `${w.sides[w.winner].team} 队${outcome}`);
@@ -843,6 +866,8 @@ export class UI {
           }
         }
       }
+      if (this.el.watchReplayBtn) this.el.watchReplayBtn.hidden = !savedReplay;
+      if (this.el.copyReplayBtn) this.el.copyReplayBtn.hidden = !savedReplay;
       if (this.el.nextMissionBtn) {
         const curIdx = w.campaignState ? CAMPAIGN_ORDER.indexOf(w.campaignState.missionId) : -1;
         const nextId = won && curIdx >= 0 ? CAMPAIGN_ORDER[curIdx + 1] : null;
@@ -855,6 +880,52 @@ export class UI {
         }
       }
       this.el.statsGrid.innerHTML = resultTable(w);
+    }
+  }
+
+  updateSurvival() {
+    const hud = this.el.survivalHUD;
+    if (!hud) return;
+    const w = this.world;
+    const st = w.survivalState;
+    hud.hidden = !w.mode?.survival || !st || !!w.winner;
+    if (hud.hidden) return;
+    const en = isEn();
+    hud.classList.toggle('boss', !!st.isBoss && st.phase === 'active');
+    const showWave = st.phase === 'prep' ? st.wave + 1 : st.wave;
+    if (this.el.survWave) {
+      this.el.survWave.textContent = st.isBoss && st.phase === 'active'
+        ? (en ? `WAVE ${showWave} · BOSS` : `第 ${showWave} 波 · BOSS`)
+        : (en ? `WAVE ${showWave}` : `第 ${showWave} 波`);
+    }
+    if (this.el.survStatus) {
+      if (st.phase === 'prep') {
+        const secs = Math.max(0, Math.ceil((st.nextWaveTick - w.tickCount) / TICK_RATE));
+        this.el.survStatus.textContent = en ? `Next wave in ${secs}s` : `距来袭 ${secs}s`;
+      } else {
+        this.el.survStatus.textContent = en ? `Hostiles ${st.remaining}/${st.total}` : `残敌 ${st.remaining}/${st.total}`;
+      }
+    }
+    if (this.el.survScore) {
+      this.el.survScore.textContent = `${(st.score || 0).toLocaleString()} PTS`;
+    }
+    if (this.el.nextWaveBtn) {
+      this.el.nextWaveBtn.hidden = st.phase !== 'prep' || !!w.replaying || !!w.observing;
+    }
+    if (this.el.survPerks) {
+      const perks = st.perks || [];
+      this.el.survPerks.hidden = perks.length === 0;
+      const key = `${en ? 'e' : 'z'}:${perks.join(',')}`;
+      if (key !== this.lastSurvPerksKey) {
+        this.lastSurvPerksKey = key;
+        const counts = {};
+        for (const id of perks) counts[id] = (counts[id] || 0) + 1;
+        this.el.survPerks.innerHTML = Object.entries(counts).map(([id, n]) => {
+          const base = SURVIVAL_PERK_MAP[id];
+          const loc = locSurvivalPerk(base || { id, tag: id, name: id });
+          return `<span class="surv-perk-pill">✦ ${loc.name}${n > 1 ? ` ×${n}` : ''}</span>`;
+        }).join('');
+      }
     }
   }
 
@@ -1156,16 +1227,17 @@ export class UI {
     }
     const tp = this.el.tacticalPicker;
     if (tp && rw) {
-      const pending = !w.winner && !w.observing ? rw.pendingChoice : null;
+      const pending = !w.winner && !w.observing && !w.replaying ? rw.pendingChoice : null;
       tp.hidden = !pending;
-      const key = pending ? `${pending.title}:${pending.options.map(o => o.id).join(',')}` : '';
+      const key = pending ? `${en ? 'e' : 'z'}:${pending.title}:${pending.options.map(o => o.id).join(',')}` : '';
       if (key !== this.lastChoiceKey) {
         this.lastChoiceKey = key;
         if (pending) {
-          tp.innerHTML = `<div class="tp-head"><b>${pending.title}</b><small>${pending.subtitle}</small></div><div class="tp-cards">`
-            + pending.options.map((opt, idx) =>
-              `<button type="button" class="tp-card tone-${opt.tone || 'cyan'}" data-choice="${opt.id}"><kbd>F${idx + 5}</kbd><span>${opt.tag}</span><strong>${opt.name}</strong><p>${opt.desc}</p></button>`
-            ).join('') + '</div>';
+          tp.innerHTML = `<div class="tp-head"><b>${locText(pending.title)}</b><small>${locText(pending.subtitle)}</small></div><div class="tp-cards">`
+            + pending.options.map((rawOpt, idx) => {
+              const opt = locSurvivalPerk(rawOpt);
+              return `<button type="button" class="tp-card tone-${opt.tone || 'cyan'}" data-choice="${opt.id}"><kbd>F${idx + 5}</kbd><span>${opt.tag}</span><strong>${opt.name}</strong><p>${opt.desc}</p></button>`;
+            }).join('') + '</div>';
           for (const btn of tp.querySelectorAll('.tp-card[data-choice]')) {
             btn.onclick = () => {
               this.game.userPlay = true;

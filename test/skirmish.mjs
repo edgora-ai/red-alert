@@ -122,6 +122,16 @@ test('所有地图和模式均支持八席，出生区互不覆盖，地面单�
     }
     for (const { side, faction } of world.seats) {
       const units = world.unitsOf(side);
+      if (mode.survival) {
+        if (side === 'player') {
+          assert.ok(world.buildingsOf(side).length >= 5);
+          assert.equal(units.filter(unit => unit.type === 'harvester').length, 1);
+        } else {
+          assert.equal(world.buildingsOf(side).length, 0);
+          assert.equal(units.length, 0);
+        }
+        continue;
+      }
       if (mode.apex) assert.ok(world.buildingsOf(side).length >= 5);
       else if (mode.campaign) assert.ok(world.buildingsOf(side).length >= 3);
       else assert.equal(world.buildingsOf(side).length, 3);

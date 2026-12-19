@@ -554,8 +554,8 @@ export function createWorldFog(world) {
 export function updateWorldFog(fog, world) {
   const w = world.w, h = world.h;
   const { tmpA, tmpB, img, ctx, fw, fh, scale } = fog;
-  // 把离散 0 / 1 / 2 转为连续可见度：0 -> 0.0（未探索）, 1 -> 0.5（已探索）, 2 -> 1.0（实时可见）
-  for (let i = 0; i < w * h; i++) tmpA[i] = world.fog[i] * 0.5;
+  // 把离散 0 / 1 / 2 转为连续可见度：0 -> 0.0（未探索）, 1 -> 0.5（已探索）, 2 -> 1.0（实时可见）；回放模式全局可视且不改写仿真 fog
+  for (let i = 0; i < w * h; i++) tmpA[i] = world.replaying ? 1.0 : world.fog[i] * 0.5;
 
   // 1 遍 3×3 高斯柔化，消除硬方块锯齿同时保留准确视野边界
   for (let y = 0; y < h; y++) {

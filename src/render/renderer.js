@@ -2018,7 +2018,7 @@ export class Renderer {
       if (!frozen) f.ttl -= f.ttl === f.max ? Math.min(1, this.animDt * 60) : this.animDt * 60;
       const a = Math.max(0, Math.min(1, f.ttl / f.max));
       // 战争迷雾过滤：敌方折跃/残影两端都须可见；普通弹道/虹吸任一端可见即显示；修理/裂变按落点判断
-      if (f.side && !w.spectating && w.hostile('player', f.side)) {
+      if (f.side && !w.spectating && !w.replaying && w.hostile('player', f.side)) {
         const seen = (x, y) => w.fog[w.idx(Math.floor(x), Math.floor(y))] === 2;
         if ((f.blink || f.type === 'ghost') && (!seen(f.x1, f.y1) || !seen(f.x2, f.y2))) { f.ttl = 0; continue; }
         if ((f.type === 'beam' || f.type === 'tracer' || f.type === 'absorb' || f.type === 'railbeam' || f.type === 'swarmBeam') && !f.blink && !seen(f.x1, f.y1) && !seen(f.x2, f.y2)) { f.ttl = 0; continue; }

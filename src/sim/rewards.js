@@ -3,6 +3,7 @@
 
 import { HERO_SKILLS, TICK_RATE, UNITS } from '../config.js';
 import { nearestOpen } from './pathfind.js';
+import { applySurvivalPerk } from './survival.js';
 
 export const COMBO_WINDOW = 9 * TICK_RATE; // 9 秒连杀窗口
 export const SURGE_MAX = 100;
@@ -138,8 +139,8 @@ export function onRewardKill(world, victim, killer) {
   const surgeGain = victim.kind === 'building' ? 14 : (cost >= 2000 ? 24 : cost >= 900 ? 12 : 8);
   addSurge(world, surgeGain, victim.x, victim.y);
 
-  // 3) 非星核模式战中里程碑三选一（10 杀 / 25 杀，战役模式则由剧本掌控高潮节点）
-  if (!world.rift && !world.mode?.campaign && !r.pendingChoice) {
+  // 3) 非星核模式战中里程碑三选一（10 杀 / 25 杀；战役由剧本掌控，无尽生存由每波清场掌控）
+  if (!world.rift && !world.mode?.campaign && !world.mode?.survival && !r.pendingChoice) {
     const kills = world.stats[side]?.kills || 0;
     for (const ms of [10, 25]) {
       if (kills >= ms && !r.milestonesDone.has(ms)) {
@@ -194,7 +195,9 @@ export function pickTacticalChoice(world, side, choiceId) {
   const faction = world.sides[side]?.faction === 'enemy' ? 'enemy' : 'player';
   const anchor = frontlineAnchor(world, side);
 
-  if (choiceId === 'drop_elite' || choiceId === 'drop_prism' || choiceId === 'drop_titan') {
+  if (choiceId.startsWith('perk_')) {
+    applySurvivalPerk(world, side, choiceId);
+  } else if (choiceId === 'drop_elite' || choiceId === 'drop_prism' || choiceId === 'drop_titan') {
     const pair = choiceId === 'drop_titan'
       ? [['titan', 260], ['cheetah', 260]]
       : choiceId === 'drop_prism'
