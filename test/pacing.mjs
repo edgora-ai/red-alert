@@ -19,11 +19,14 @@ const median = list => list[list.length >> 1];
 function play(mode, diff, map, seed) {
   const world = createSkirmish(seed, map, GAME_MODES[mode]);
   const commanders = ['player', 'enemy'].map(side => new Commander(world, side, diff));
-  let firstHit = null;
+  let firstHit = null, firstArmedHit = null;
   const onDamaged = world.onDamaged.bind(world);
   world.onDamaged = (target, source) => {
-    if (firstHit === null && source && target.side !== 'neutral' && source.side !== 'neutral'
-      && world.hostile(source.side, target.side)) firstHit = world.tickCount;
+    if (source && target.side !== 'neutral' && source.side !== 'neutral' && world.hostile(source.side, target.side)) {
+      if (firstHit === null) firstHit = world.tickCount;
+      // 排除无武装工程师撞中场护卫，统计真实武装单位/建筑交火
+      if (firstArmedHit === null && target.type !== 'engineer' && source.type !== 'engineer') firstArmedHit = world.tickCount;
+    }
     onDamaged(target, source);
   };
   while (!world.winner && world.tickCount < limit) {
@@ -31,17 +34,19 @@ function play(mode, diff, map, seed) {
     for (const commander of commanders) commander.tick();
     world.events.length = world.messages.length = 0;
   }
-  return { firstHit, end: world.winner ? world.tickCount : null };
+  return { firstHit, firstArmedHit, end: world.winner ? world.tickCount : null };
 }
 
-console.log(`| 模式 | 难度 | 首次交火（中位数） | ${limit / TICK_RATE / 60} 分钟内结束 | 对局时长（中位数 / 范围） |`);
+console.log(`| 模式 | 难度 | 首次武装交火（含工程师） | ${limit / TICK_RATE / 60} 分钟内结束 | 对局时长（中位数 / 范围） |`);
 console.log('|---|---|---|---|---|');
 for (const mode of modes) {
   for (const diff of diffs) {
     const games = maps.flatMap(map => seeds.map(seed => play(mode, diff, map, seed)));
     const hits = games.map(game => game.firstHit).filter(tick => tick !== null).sort((a, b) => a - b);
+    const armed = games.map(game => game.firstArmedHit).filter(tick => tick !== null).sort((a, b) => a - b);
     const ends = games.map(game => game.end).filter(Boolean).sort((a, b) => a - b);
+    const hitCell = `${armed.length ? clock(median(armed)) : '—'}（${hits.length ? clock(median(hits)) : '—'}）`;
     const length = ends.length ? `${clock(median(ends))}（${clock(ends[0])}–${clock(ends.at(-1))}）` : '—';
-    console.log(`| ${GAME_MODES[mode].name} | ${diff} | ${hits.length ? clock(median(hits)) : '—'} | ${ends.length}/${games.length} | ${length} |`);
+    console.log(`| ${GAME_MODES[mode].name} | ${diff} | ${hitCell} | ${ends.length}/${games.length} | ${length} |`);
   }
 }

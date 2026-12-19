@@ -116,7 +116,7 @@ node test/rift-play.mjs 3 hard  # 4 图 × 5 策略 × 3 种子；难度可换�
 node test/rift-play.mjs 12 hard regroup river  # 仅河谷，困难档，圈外重新集结
 node test/benchmark.mjs         # 512 个静止单位，预热 180 tick，统计 5 轮 600 tick 的耗时中位数
 npm run bench:pacing            # 节奏基线：标准单挑图 AI 对 AI，星核/经典 × 3 难度 × 8 局，输出首次交火与对局时长
-npm run capture                 # 视觉基线：本机 Chrome 无头抓取大厅、席位、经典/星核开局与中局、结算、横屏手机 8 张截图到 test/visual/out/
+npm run capture                 # 视觉基线：本机 Chrome 无头抓取大厅、席位、科技页、经典/星核开局与中局、结算、横屏手机 9 张截图到 test/visual/out/
 ```
 
 `test:skirmish` 使用种子 2333，含 11 局纯电脑和 1 局真人席不操作的混合难度对局。逐步检查实体状态和友军锁定，输出胜因、获胜队伍的内部标识、模拟时间、实体峰值与最慢模拟步耗时。限时结算与自然获胜分别标注；耗时不包含 WebGL 绘制。

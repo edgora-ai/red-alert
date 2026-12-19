@@ -37,9 +37,20 @@ const socket = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise(done => socket.addEventListener('open', done, { once: true }));
 let nextId = 0;
 const pending = new Map();
+const events = new Map();
 socket.addEventListener('message', ({ data }) => {
   const message = JSON.parse(data);
   if (pending.has(message.id)) { pending.get(message.id)(message); pending.delete(message.id); }
+  else if (message.method && events.has(message.method)) {
+    const waiters = events.get(message.method);
+    events.delete(message.method);
+    for (const done of waiters) done(message.params);
+  }
+});
+const once = method => new Promise(done => {
+  const list = events.get(method) ?? [];
+  list.push(done);
+  events.set(method, list);
 });
 const send = (method, params = {}) => new Promise((done, fail) => {
   const id = ++nextId;
@@ -72,14 +83,16 @@ const focusFight = () => run(`(() => {
 })()`);
 
 const shots = [
-  { name: 'lobby', url: '?seed=2333', wait: 30 },
-  { name: 'roster', url: '?seed=2333', prepare: `document.getElementById('rosterBtn').click(); document.querySelector('[data-preset="4"]').click();` },
-  { name: 'classic-start', url: '?ff&seed=2333', wait: 60 },
-  { name: 'classic-4min', url: '?ff&seed=2333', forward: 240, fight: true },
-  { name: 'rift-start', url: '?lowfx&seed=2333', wait: 60 },
-  { name: 'rift-90s', url: '?lowfx&seed=2333', forward: 90, fight: true },
-  { name: 'result', url: '?ff&seed=2333', forward: 30, prepare: `(() => { const { world, ui } = window.__dbg; world.timeLimit = world.tickCount; world.checkWinner(); ui.update(); })()` },
-  { name: 'mobile-rift', url: '?lowfx&seed=2333', width: 844, height: 390, mobile: true, wait: 60 },
+  { name: 'lobby', url: '?seed=2333', wait: 6 },
+  { name: 'roster', url: '?seed=2333', prepare: `document.getElementById('rosterBtn').click(); document.querySelector('[data-preset="4"]').click();`, wait: 4 },
+  { name: 'classic-start', url: '?ff&seed=2333', wait: 8 },
+  { name: 'classic-4min', url: '?ff&seed=2333', forward: 240, fight: true, wait: 8 },
+  { name: 'tech-tab', url: '?ff&seed=2333', prepare: `document.querySelector('.tab[data-tab="tech"]').click();`, wait: 4 },
+  // 星核自定义着色器在 SwiftShader CPU 软渲染 + 4x MSAA HalfFloat 后处理下极慢，无头抓图保留 ?lowfx
+  { name: 'rift-start', url: '?lowfx&seed=2333', wait: 8 },
+  { name: 'rift-90s', url: '?lowfx&seed=2333', forward: 90, fight: true, wait: 8 },
+  { name: 'result', url: '?ff&seed=2333', forward: 30, prepare: `(() => { const { world, ui } = window.__dbg; world.timeLimit = world.tickCount; world.checkWinner(); ui.update(); })()`, wait: 4 },
+  { name: 'mobile-rift', url: '?lowfx&seed=2333', width: 844, height: 390, mobile: true, wait: 8 },
 ];
 
 mkdirSync(outDir, { recursive: true });
@@ -92,13 +105,15 @@ try {
     try {
     await send('Emulation.setDeviceMetricsOverride', { width: shot.width ?? 1440, height: shot.height ?? 900, deviceScaleFactor: 1, mobile: !!shot.mobile });
     await send('Emulation.setTouchEmulationEnabled', { enabled: !!shot.mobile });
+    const loaded = once('Page.loadEventFired');
     await send('Page.navigate', { url: base + shot.url });
-    for (let i = 0; i < 100 && await run('document.readyState').catch(() => '') !== 'complete'; i++) await new Promise(done => setTimeout(done, 100));
-    await frames(10);
+    await loaded;
+    for (let i = 0; i < 100 && !await run('Boolean(window.__dbg)').catch(() => false); i++) await new Promise(done => setTimeout(done, 100));
+    await frames(2);
     if (shot.forward) await fastForward(shot.forward);
     if (shot.fight) await focusFight();
     if (shot.prepare) await run(shot.prepare);
-    await frames(shot.wait ?? 40);
+    await frames(shot.wait ?? 3);
     const errors = await run('(window.__errors || []).join(" | ")');
     const { data } = await send('Page.captureScreenshot', { format: 'jpeg', quality: 72 });
     writeFileSync(join(outDir, `${shot.name}.jpg`), Buffer.from(data, 'base64'));
