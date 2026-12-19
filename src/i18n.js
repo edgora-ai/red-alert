@@ -45,7 +45,7 @@ export const I18N = {
     nextWaveBtn: '⚡ 立即召波 +$250',
     careerSurvivalTitle: '无尽生存最高波次纪录',
     manualBtn: '指挥官手册',
-    careerLabel: (n, total, wins) => `★ 勋章 ${n}/${total}${wins ? ` · ${wins} 胜` : ''}`,
+    careerLabel: (n, total, wins, merit = 0) => `★ 天赋·勋章 ${n}/${total}${merit > 0 ? ` · ⚡${merit}` : wins ? ` · ${wins} 胜` : ''}`,
     secMode: '作战模式',
     secCampaign: '战役行动简报',
     secMap: '选择战场',
@@ -93,7 +93,12 @@ export const I18N = {
       kirov: () => ['KZ–77  /  KIROV DREADNOUGHT', '基洛夫重型飞艇', '铁甲鲨鱼嘴　/　磁暴背脊　/　高空地毯式航弹轰炸', [98, 98, 34, 60]],
       carrier: () => ['CVN–X  /  METEOR CARRIER', '空天航母「陨星」', '力场机库峡谷　/　6 隐身光尾无人机　/　主动技[W] 蜂群突袭', [88, 92, 58, 100]],
     },
-    careerTitle: '战区荣誉勋章墙',
+    careerTitle: '指挥官天赋与荣誉馆',
+    careerTalentsTitle: '指挥官天赋工坊（单人战役 / 遭遇战 / 生存生效 · 免费洗点）',
+    careerMeritLabel: '可用军功点',
+    resetTalentsBtn: '↺ 免费重置返还',
+    dailyBadge: '📅 每日战区挑战',
+    dailyLaunch: '立即挑战 →',
     careerActsTitle: '三幕剧情战役通关评级',
     careerMedalsTitle: '战区成就勋章',
     careerStats: ['总场次', '总胜场', '综合胜率', '最高连杀'],
@@ -190,7 +195,7 @@ export const I18N = {
     nextWaveBtn: '⚡ NEXT WAVE +$250',
     careerSurvivalTitle: 'ENDLESS SURVIVAL HIGH SCORES',
     manualBtn: 'FIELD MANUAL',
-    careerLabel: (n, total, wins) => `★ MEDALS ${n}/${total}${wins ? ` · ${wins}W` : ''}`,
+    careerLabel: (n, total, wins, merit = 0) => `★ TALENTS ${n}/${total}${merit > 0 ? ` · ⚡${merit}` : wins ? ` · ${wins}W` : ''}`,
     secMode: 'OPERATION MODE',
     secCampaign: 'CAMPAIGN BRIEFING',
     secMap: 'THEATER OF WAR',
@@ -248,7 +253,12 @@ export const I18N = {
       kirov: () => ['KZ–77  /  KIROV DREADNOUGHT', 'KIROV AIRSHIP', 'SHARK HULL  /  TESLA SPINE  /  CARPET BOMBING', [98, 98, 34, 60]],
       carrier: () => ['CVN–X  /  METEOR CARRIER', 'METEOR SKY CARRIER', 'FORCE HANGAR  /  6 STEALTH DRONES  /  [W] SWARM STRIKE', [88, 92, 58, 100]],
     },
-    careerTitle: 'COMMANDER MEDAL GALLERY',
+    careerTitle: 'TALENT WORKSHOP & MEDALS',
+    careerTalentsTitle: 'COMMANDER TALENT TREE (SOLO / CAMPAIGN / SURVIVAL · FREE RESET)',
+    careerMeritLabel: 'WAR MERIT',
+    resetTalentsBtn: '↺ FREE RESET',
+    dailyBadge: '📅 DAILY CHALLENGE',
+    dailyLaunch: 'DEPLOY →',
     careerActsTitle: '3-ACT CAMPAIGN CLEAR RANKS',
     careerMedalsTitle: 'THEATER ACHIEVEMENTS',
     careerStats: ['MATCHES', 'VICTORIES', 'WIN RATE', 'BEST COMBO'],
@@ -521,6 +531,8 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
 
   // Career dialog headings
   setText(doc.getElementById('careerTitle'), d.careerTitle);
+  setText(doc.getElementById('careerTalentsTitle'), d.careerTalentsTitle);
+  setText(doc.getElementById('resetTalentsBtn'), d.resetTalentsBtn);
 
   // Topbar, Settings, Sidebar tabs, Debrief buttons
   setText(doc.querySelector('#topbar .brand'), d.brand);

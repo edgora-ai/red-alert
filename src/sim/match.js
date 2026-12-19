@@ -3,6 +3,8 @@ import { Commander } from './ai.js';
 import { createSkirmish, applyEliteStart, applyApexStart } from './world.js';
 import { CampaignDirector } from './campaign.js';
 import { SurvivalDirector } from './survival.js';
+import { applyDailyChallengeToWorld } from './daily.js';
+import { applyCommanderTalents } from './talents.js';
 
 export function matchMinutes(seats, limit) {
   if (limit === 'auto') return seats.length === 2 && seats.some(seat => seat.role === 'human') ? 0 : 20;
@@ -10,10 +12,11 @@ export function matchMinutes(seats, limit) {
   return Number(limit);
 }
 
-export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic, seats, fund = ECON.startCredits, graceMul = 1, limit = 'auto', mission = null, allowMultiHuman = false, localSide = null } = {}) {
+export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic, seats, fund = ECON.startCredits, graceMul = 1, limit = 'auto', mission = null, allowMultiHuman = false, localSide = null, dailyChallenge = null, talents = null } = {}) {
   const world = createSkirmish(seed, map, mode, seats, { allowMultiHuman, localSide });
   world.timeLimit = mode.survival ? 0 : matchMinutes(world.seats, limit) * 60 * TICK_RATE;
   world.graceMul = graceMul;
+  if (dailyChallenge) world.dailyChallenge = dailyChallenge;
   const commanders = [];
   for (const { role, side, difficulty } of world.seats) {
     world.credits[side] = fund;
@@ -24,6 +27,17 @@ export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic,
   const campaign = mode.campaign ? new CampaignDirector(world, mission || 'bridge_hold') : null;
   const survival = mode.survival ? new SurvivalDirector(world) : null;
   if (survival) world._survival = survival;
+  // 每日同种子挑战：按全球统一变异词缀初始化，禁用局外天赋保障公平冲榜
+  if (dailyChallenge) {
+    applyDailyChallengeToWorld(world, dailyChallenge);
+    survival?.syncState();
+  } else if (talents && !allowMultiHuman && !world.observing) {
+    // 单人战役 / 遭遇战 / 生存模式生效局外指挥官天赋树（联机与每日挑战禁用）
+    const applied = applyCommanderTalents(world, 'player', talents);
+    if (applied.tac_perk && survival) {
+      survival.offerWavePerks(0);
+    }
+  }
   return {
     world, commanders, campaign, survival,
     tick() {

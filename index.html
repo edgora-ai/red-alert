@@ -103,6 +103,16 @@ window.addEventListener('error', () => {
           </div>
         </div>
       </details>
+      <button id="dailyBtn" type="button" class="daily-card" title="今日全球同种子战区挑战（禁用局外天赋 · 公平冲榜 · 支持 FW1 录像分享）">
+        <div class="daily-left">
+          <span id="dailyTitle">📅 每日挑战</span>
+          <small id="dailyMutators"></small>
+        </div>
+        <div class="daily-right">
+          <strong id="dailyMul">×1.30</strong>
+          <span id="dailyGo">立即挑战 →</span>
+        </div>
+      </button>
       <button id="resumeBtn" type="button" hidden><span id="resumeLabel">↻ 继续上次战局</span><small id="resumeMeta"></small></button>
       <button id="startBtn"><span id="startLabel">开始行动</span><svg viewBox="0 0 40 24" aria-hidden="true"><path d="m1 1 8 11-8 11h7l8-11L8 1zm11 0 8 11-8 11h7l8-11-8-11zm11 0 8 11-8 11h7l8-11-8-11z"/></svg></button>
       <div id="preloadStatus" aria-live="polite">
@@ -139,6 +149,14 @@ window.addEventListener('error', () => {
       <button id="closeCareer" type="button" aria-label="关闭勋章墙">×</button>
     </div>
     <div id="careerSummary" class="career-kpis"></div>
+    <div class="career-talent-head">
+      <div class="career-sec-title" id="careerTalentsTitle" data-i18n="careerTalentsTitle">指挥官天赋工坊（单人战役 / 遭遇战 / 生存生效 · 免费洗点）</div>
+      <div class="career-merit-bar">
+        <span id="careerMerit">⚡ 0 军功点</span>
+        <button id="resetTalentsBtn" type="button">↺ 免费重置返还</button>
+      </div>
+    </div>
+    <div id="careerTalents" class="career-talents"></div>
     <div class="career-sec-title" data-i18n="careerActsTitle">三幕剧情战役通关评级</div>
     <div id="careerCampaigns" class="career-acts"></div>
     <div class="career-sec-title" data-i18n="careerSurvivalTitle">无尽生存最高波次纪录</div>
@@ -541,6 +559,7 @@ window.addEventListener('error', () => {
         </div>
         <div id="overlayRank" aria-label="作战评级"></div>
       </div>
+      <div id="overlayMerit" hidden aria-label="战局军功奖励"></div>
       <div id="overlayMedals" hidden aria-label="解锁新勋章"></div>
       <div id="statsGrid"></div>
       <div class="debrief-actions">

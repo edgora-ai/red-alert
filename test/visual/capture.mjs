@@ -924,6 +924,56 @@ const shots = [
     document.querySelector('.mode-btn[data-mode="apex"]')?.click();
     document.querySelector('.sc-btn[data-showcase="titan"]')?.click();
   })()`, wait: 5 },
+  // PR #22 18 卡肉鸽流派构筑 + 9 节点指挥官天赋工坊 + 每日同种子战区挑战专项视觉验收
+  { name: 'lobby-talent-workshop', url: '?seed=2333', prepare: `(() => {
+    localStorage.setItem('fw-career-v1', JSON.stringify({
+      wins: 9, matches: 12, bestCombo: 6, bestSurvivalWave: 7,
+      survivalBoard: [{ wave: 7, kills: 86, score: 11240, faction: 'player', at: Date.now() }],
+      missionRanks: { bridge_hold: 'S', obsidian_core: 'A' },
+      medals: ['first_win', 'ace_rank', 'combo_king', 'act1_clear', 'survival_5'],
+      merit: 420,
+      talents: { off_fire: 2, off_flank: 1, def_fund: 3, def_armor: 1, tac_cd: 2, tac_perk: 1 },
+      dailyRecords: {},
+    }));
+    document.getElementById('careerBadge')?.click();
+  })()`, wait: 4 },
+  { name: 'gameplay-roguelike-synergy', url: '?ff&mode=survival&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, match, camera, ui, renderer } = window.__dbg;
+    world.fog.fill(2); world.fogVersion++;
+    const y = world.buildingsOf('player')[0];
+    const cx = (y?.x ?? 18) + 9, cy = (y?.y ?? 78) - 6;
+    // 激活双质变流派核心：焦土铝热燃烧弹 + 全军光棱折射链
+    world.survivalMods.napalm = true;
+    world.survivalMods.prismChain = 2;
+    world.survivalState.perks = ['perk_napalm', 'perk_prism_chain', 'perk_bounty_hunter'];
+    // 战场上铺开 2 处灼热橙金铝热火海 + 敌军重坦群 + 连锁光棱多跳激光束
+    world.fallouts.push({ side: 'player', x: cx + 2.2, y: cy - 1.2, r: 2.3, ttl: 115, max: 135, fire: true, dps: 28 });
+    world.fallouts.push({ side: 'player', x: cx - 1.4, y: cy + 2.0, r: 2.1, ttl: 105, max: 135, fire: true, dps: 28 });
+    const prism = world.addUnit('player', 'prism', cx - 3.6, cy - 0.6); prism.dir = 0.1;
+    const titan = world.addUnit('player', 'titan', cx - 2.8, cy + 1.8); titan.dir = -0.15; titan.shield = 250;
+    const e1 = world.addUnit('enemy', 'apoc', cx + 2.2, cy - 1.2); e1.hp = e1.maxHp * 0.52; e1.dir = Math.PI;
+    const e2 = world.addUnit('enemy', 'tyrant', cx + 4.3, cy + 0.4); e2.hp = e2.maxHp * 0.65; e2.dir = Math.PI;
+    const e3 = world.addUnit('enemy', 'tyrant', cx + 3.4, cy - 3.1); e3.hp = e3.maxHp * 0.58; e3.dir = Math.PI;
+    world.fx.push({ type: 'beam', weapon: 'prismW', side: 'player', x1: prism.x, y1: prism.y, x2: e1.x, y2: e1.y, color: '#6df2ff', ttl: 10, max: 10, twin: true });
+    world.fx.push({ type: 'beam', weapon: 'prismW', side: 'player', x1: e1.x, y1: e1.y, x2: e2.x, y2: e2.y, color: '#9cf6ff', ttl: 9, max: 9 });
+    world.fx.push({ type: 'beam', weapon: 'prismW', side: 'player', x1: e2.x, y1: e2.y, x2: e3.x, y2: e3.y, color: '#d2fbff', ttl: 8, max: 8 });
+    world.fx.push({ type: 'boom', x: e1.x, y: e1.y, r: 1.5, ttl: 12, max: 14 });
+    world.fx.push({ type: 'text', text: '+$400', color: '#ffe066', x: e1.x, y: e1.y - 0.9, ttl: 40, max: 42 });
+    // 弹出含金色质变流派核心词条的肉鸽三选一浮层
+    match.survival.offerWavePerks(3);
+    game.selection = new Set([prism.id, titan.id]);
+    camera.x = cx + 0.6; camera.y = cy - 0.2; camera.dist = 17.5; camera.yaw = 0.42;
+    renderer?.setTimeOfDay?.('dusk');
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.14;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    renderer.syncFx();
+    renderer.particles.update(0.18);
+    renderer.render();
+    game.paused = true;
+    ui.update();
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

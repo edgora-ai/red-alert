@@ -10,7 +10,9 @@ import {
   loadReplayLibrary, saveReplayToLibrary, deleteReplayFromLibrary,
 } from './sim/replay.js';
 import { createLockstepController } from './sim/lockstep.js';
-import { loadCareer, CAREER_MEDALS } from './progression.js';
+import { getDailyChallenge } from './sim/daily.js';
+import { TALENT_BRANCHES, COMMANDER_TALENTS, talentUpgradeCost, totalSpentMerit, totalTalentPoints } from './sim/talents.js';
+import { loadCareer, CAREER_MEDALS, upgradeTalent, resetTalents } from './progression.js';
 import { presetSeats } from './sim/roster.js';
 import { setupLobby, describeSeats } from './render/lobby.js';
 import { setupLanLobby, updateLanHudBadge } from './render/lanLobby.js';
@@ -67,6 +69,7 @@ let renderer = null, input = null, ui = null, sound = null, minimap = null, dram
 let lastAutoSaveTick = 0;
 let replayRecorder = null, lastFinishedReplay = null, replayPlayer = null;
 let lockstep = null, lanRoomCode = null, lanLobby = null;
+let activeDailyChallenge = null;
 const REPLAY_SPEEDS = [0.5, 1, 2, 4, 8];
 let replaySpeedIdx = 1;
 
@@ -166,9 +169,9 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   try {
     if (renderer) renderer.setWorld(world);
     else renderer = new Renderer(canvas, world, camera, game);
-    const todParam = params.get('tod') || mission?.tod;
+    const todParam = params.get('tod') || world.dailyChallenge?.tod || mission?.tod;
     if (todParam) renderer.setTimeOfDay(todParam);
-    const weatherParam = params.get('weather') || mission?.weather;
+    const weatherParam = params.get('weather') || world.dailyChallenge?.weather || mission?.weather;
     if (weatherParam) renderer.setWeather(weatherParam);
   } catch (e) { showFatal(e.message); console.error(e); }
 
@@ -206,9 +209,11 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
       ? (isEn() ? `REPLAY · ${locText(mode.name)}` : `录像回放 · ${mode.name}`)
       : isLan
         ? (isEn() ? `LAN [${roomCode || ''}] · ${locModeName(modeKey, mode.name)}` : `局域网 [${roomCode || ''}] · ${mode.name}`)
-        : mission
-          ? `${locText(mission.act)} · ${locText(mission.name)}`
-          : `${describeSeats(world.seats)} · ${locModeName(modeKey, mode.name)}`;
+        : world.dailyChallenge
+          ? (isEn() ? `📅 DAILY ${world.dailyChallenge.dateKey} · ×${world.dailyChallenge.scoreMul}` : `📅 每日挑战 ${world.dailyChallenge.dateKey} · ×${world.dailyChallenge.scoreMul}`)
+          : mission
+            ? `${locText(mission.act)} · ${locText(mission.name)}`
+            : `${describeSeats(world.seats)} · ${locModeName(modeKey, mode.name)}`;
   }
   updateLanHudBadge(document.getElementById('lanHudBadge'), {
     active: !!isLan, rttMs: lanLobby?.client?.rttMs, waiting: false, syncOk: true, roomCode,
@@ -220,6 +225,8 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
     } else {
       drama?.consumeEvents(world.events, world);
     }
+  } else if (world.dailyChallenge && !restored) {
+    drama?.consumeEvents(world.events, world);
   }
   const rpBar = document.getElementById('replayBar');
   if (rpBar) rpBar.hidden = !isReplay;
@@ -286,39 +293,64 @@ function startLanMatch({ config, localSide, roomCode }) {
   } catch { /* ignore */ }
 }
 
-function startGame(restored = null) {
+function startGame(restored = null, { dailyChallenge = null } = {}) {
   lockstep?.destroy?.();
   lockstep = null;
   lanRoomCode = null;
   lanLobby?.resetMatchFlag?.();
   replayPlayer = null;
   lastFinishedReplay = null;
+  activeDailyChallenge = dailyChallenge || restored?.match?.world?.dailyChallenge || null;
   const diffSel = document.querySelector('.diff-btn[data-diff].active')?.dataset.diff || 'normal';
-  const modeKey = restored?.meta?.modeKey || document.querySelector('.mode-btn.active')?.dataset.mode || 'classic';
+  const modeKey = dailyChallenge ? 'survival'
+    : (restored?.meta?.modeKey || document.querySelector('.mode-btn.active')?.dataset.mode || 'classic');
   const mode = GAME_MODES[modeKey] ?? GAME_MODES.classic;
   const missionKey = restored?.meta?.missionId || document.querySelector('.mission-btn.active')?.dataset.mission || 'bridge_hold';
-  const mission = mode.campaign ? (CAMPAIGN_MISSIONS[missionKey] ?? CAMPAIGN_MISSIONS.bridge_hold) : null;
-  const mapKey = mission ? mission.map : (document.querySelector('.map-btn.active')?.dataset.map || 'standard');
-  const fund = mission ? mission.fund : mode.survival ? Math.max(6000, parseInt(document.querySelector('.fund-btn.active')?.dataset.fund || '5000', 10))
+  const mission = !dailyChallenge && mode.campaign ? (CAMPAIGN_MISSIONS[missionKey] ?? CAMPAIGN_MISSIONS.bridge_hold) : null;
+  const mapKey = dailyChallenge ? dailyChallenge.map
+    : mission ? mission.map : (document.querySelector('.map-btn.active')?.dataset.map || 'standard');
+  const fund = dailyChallenge ? 6000
+    : mission ? mission.fund : mode.survival ? Math.max(6000, parseInt(document.querySelector('.fund-btn.active')?.dataset.fund || '5000', 10))
     : parseInt(document.querySelector('.fund-btn.active')?.dataset.fund || '5000', 10);
   const graceMul = mission ? 0.6 : parseFloat(document.querySelector('.grace-btn.active')?.dataset.grace || '1');
-  const seed = seedParam > 0 ? seedParam : (mission ? mission.seed : (Date.now() % 900000) + 10000);
+  const seed = dailyChallenge ? dailyChallenge.seed
+    : seedParam > 0 ? seedParam : (mission ? mission.seed : (Date.now() % 900000) + 10000);
   const humanSeat = lobby.seats.find(seat => seat.role === 'human') ?? lobby.seats[0];
   let seats = mission ? presetSeats(2, false, mission.difficulty, false) : lobby.seats;
   if (mode.survival) {
     seats = presetSeats(2, false, 'normal', false);
-    if (humanSeat?.faction === 'enemy') { seats[0].faction = 'enemy'; seats[1].faction = 'player'; }
+    const chosenFaction = dailyChallenge ? dailyChallenge.faction : humanSeat?.faction;
+    if (chosenFaction === 'enemy') { seats[0].faction = 'enemy'; seats[1].faction = 'player'; }
   }
   const limitVal = (mission || mode.survival) ? 0 : lobby.limit;
+  const careerTalents = dailyChallenge ? null : loadCareer().talents;
+  const appliedTalents = careerTalents && totalTalentPoints(careerTalents) > 0 ? careerTalents : null;
 
-  const builtMatch = restored?.match ?? createMatch({ seed, map: mapKey, mode, fund, graceMul, seats, limit: limitVal, mission: mission?.id });
+  const builtMatch = restored?.match ?? createMatch({
+    seed, map: mapKey, mode, fund, graceMul, seats, limit: limitVal, mission: mission?.id,
+    dailyChallenge: dailyChallenge || null,
+    talents: appliedTalents,
+  });
   replayRecorder = (!restored && !builtMatch.world.observing)
-    ? attachReplayRecorder(builtMatch, { seed, map: mapKey, modeKey, fund, graceMul, limit: limitVal, mission: mission?.id })
+    ? attachReplayRecorder(builtMatch, {
+      seed, map: mapKey, modeKey, fund, graceMul, limit: limitVal, mission: mission?.id,
+      dailyChallenge: dailyChallenge || null,
+      talents: appliedTalents,
+    })
     : null;
   game.diff = diffSel;
   const { ai } = bindWorldSubsystems(builtMatch, { restored, mission, modeKey, isReplay: false });
   if (world.observing) return;
-  if (world.mode?.survival) {
+  if (world.dailyChallenge) {
+    const dc = world.dailyChallenge;
+    world.messages.push({
+      side: 'player',
+      text: isEn()
+        ? `📅 DAILY CHALLENGE (${dc.dateKey}): ${dc.mutators.map(m => `${m.badge} ${m.enName}`).join(' + ')} · Score ×${dc.scoreMul}`
+        : `📅 每日战区挑战（${dc.dateKey}）：${dc.mutators.map(m => `${m.badge} ${m.name}`).join(' + ')} · 积分倍率 ×${dc.scoreMul}`,
+      ttl: 460,
+    });
+  } else if (world.mode?.survival) {
     world.messages.push({
       side: 'player',
       text: isEn()
@@ -370,7 +402,7 @@ function startGame(restored = null) {
 // P1-6 再来一局保留配置：复用上次选单直接开新局（难度/地图/玩法/资源原样，不刷新页面）
 window.__restartGame = () => {
   try {
-    startGame();
+    startGame(null, { dailyChallenge: activeDailyChallenge });
   } catch (e) { showFatal(e.message); console.error(e); }
 };
 
@@ -540,9 +572,34 @@ if (mapParam && document.querySelector(`.map-btn[data-map="${mapParam}"]`)) {
 const career = loadCareer();
 const careerBadge = document.getElementById('careerBadge');
 const careerDialog = document.getElementById('careerDialog');
+function renderDailyCard() {
+  const dailyBtn = document.getElementById('dailyBtn');
+  if (!dailyBtn) return;
+  const en = isEn();
+  const d = dict();
+  const daily = getDailyChallenge();
+  const c = loadCareer();
+  const best = c.dailyRecords?.[daily.dateKey];
+  const titleEl = document.getElementById('dailyTitle');
+  const mutEl = document.getElementById('dailyMutators');
+  const mulEl = document.getElementById('dailyMul');
+  const goEl = document.getElementById('dailyGo');
+  const mapName = d.maps[daily.map] || daily.map;
+  const bestText = best
+    ? (en ? ` · BEST W${best.wave} (${best.score.toLocaleString()})` : ` · 今日最佳 ${best.wave} 波 / ${best.score.toLocaleString()} 分`)
+    : '';
+  if (titleEl) titleEl.textContent = `${d.dailyBadge} · ${daily.dateKey}${bestText}`;
+  if (mutEl) {
+    const mutStr = daily.mutators.map(m => `${m.badge} ${en ? m.enName : m.name}`).join('  +  ');
+    mutEl.textContent = `${mapName} · ${en ? daily.envEnName : daily.envName} · ${mutStr}`;
+  }
+  if (mulEl) mulEl.textContent = `×${daily.scoreMul}`;
+  if (goEl) goEl.textContent = d.dailyLaunch;
+}
 function renderCareerDialog() {
   const c = loadCareer();
   const d = dict();
+  const en = isEn();
   const winRate = c.matches > 0 ? Math.round((c.wins / c.matches) * 100) : 0;
   const sumEl = document.getElementById('careerSummary');
   if (sumEl) {
@@ -552,6 +609,54 @@ function renderCareerDialog() {
       [d.careerStats[2], `${winRate}%`],
       [d.careerStats[3], `×${c.bestCombo || 0}`],
     ].map(([k, v]) => `<div class="ck-card"><span>${k}</span><strong>${v}</strong></div>`).join('');
+  }
+  const meritEl = document.getElementById('careerMerit');
+  if (meritEl) meritEl.textContent = en ? `⚡ ${c.merit || 0} MERIT` : `⚡ ${c.merit || 0} 军功点`;
+  const resetBtn = document.getElementById('resetTalentsBtn');
+  const spent = totalSpentMerit(c.talents);
+  if (resetBtn) {
+    resetBtn.disabled = spent <= 0;
+    resetBtn.textContent = spent > 0
+      ? (en ? `↺ FREE RESET (+${spent})` : `↺ 免费重置返还 (+${spent})`)
+      : d.resetTalentsBtn;
+  }
+  const talEl = document.getElementById('careerTalents');
+  if (talEl) {
+    talEl.innerHTML = TALENT_BRANCHES.map(branch => {
+      const nodes = COMMANDER_TALENTS.filter(t => t.branch === branch.id);
+      const pts = nodes.reduce((s, t) => s + (c.talents[t.id] || 0), 0);
+      const maxPts = nodes.reduce((s, t) => s + t.maxLevel, 0);
+      return `<div class="ct-branch tone-${branch.tone}">` +
+        `<div class="ct-branch-title"><span>${en ? branch.enName : branch.name}</span><small>${pts}/${maxPts}</small></div>` +
+        nodes.map(t => {
+          const lv = c.talents[t.id] || 0;
+          const maxed = lv >= t.maxLevel;
+          const cost = talentUpgradeCost(t.id, lv);
+          const canBuy = !maxed && cost != null && (c.merit || 0) >= cost;
+          const pips = Array.from({ length: t.maxLevel }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('');
+          const cls = `ct-node${lv > 0 ? ' owned' : ''}${maxed ? ' maxed' : ''}${canBuy ? ' affordable' : ''}`;
+          const costBadge = maxed
+            ? `<span class="ct-cost max">MAX ✓</span>`
+            : `<span class="ct-cost${canBuy ? '' : ' cant'}">⚡ ${cost}</span>`;
+          return `<button type="button" class="${cls}" data-talent="${t.id}"${!canBuy ? ' disabled' : ''}>` +
+            `<div class="ct-node-top"><span class="ct-node-name">${t.icon} ${en ? t.enName : t.name}</span><span class="ct-pips">${pips}</span></div>` +
+            `<p class="ct-node-desc">${en ? t.enDesc : t.desc}</p>` +
+            `<div class="ct-node-foot"><span class="ct-stat">${en ? t.enStat(lv) : t.stat(lv)}</span>${costBadge}</div>` +
+            `</button>`;
+        }).join('') +
+        `</div>`;
+    }).join('');
+    for (const btn of talEl.querySelectorAll('.ct-node[data-talent]')) {
+      btn.onclick = () => {
+        const res = upgradeTalent(btn.dataset.talent);
+        if (res.ok) {
+          sound?.unlock?.();
+          sound?.play?.({ type: 'techDone', silentVoice: true });
+          renderCareerDialog();
+          syncCareerBadge();
+        }
+      };
+    }
   }
   const actsEl = document.getElementById('careerCampaigns');
   if (actsEl) {
@@ -564,7 +669,6 @@ function renderCareerDialog() {
   }
   const survEl = document.getElementById('careerSurvival');
   if (survEl) {
-    const en = isEn();
     const runs = c.survivalBoard || [];
     survEl.innerHTML = runs.length
       ? runs.slice(0, 3).map((r, i) =>
@@ -583,11 +687,34 @@ function renderCareerDialog() {
 }
 function syncCareerBadge() {
   const c = loadCareer();
-  if (careerBadge) careerBadge.textContent = dict().careerLabel(c.medals.length, CAREER_MEDALS.length, c.wins);
+  if (careerBadge) careerBadge.textContent = dict().careerLabel(c.medals.length, CAREER_MEDALS.length, c.wins, c.merit);
 }
+game.onCareerUpdated = () => {
+  syncCareerBadge();
+  renderDailyCard();
+};
 if (careerBadge) {
   syncCareerBadge();
   careerBadge.onclick = () => { renderCareerDialog(); careerDialog?.showModal?.(); };
+}
+document.getElementById('resetTalentsBtn')?.addEventListener('click', () => {
+  const res = resetTalents();
+  if (res.ok) {
+    sound?.unlock?.();
+    sound?.play?.({ type: 'select' });
+    renderCareerDialog();
+    syncCareerBadge();
+  }
+});
+const dailyBtn = document.getElementById('dailyBtn');
+if (dailyBtn) {
+  renderDailyCard();
+  dailyBtn.onclick = e => {
+    try {
+      if (e.isTrusted) sound?.unlock?.();
+      startGame(null, { dailyChallenge: getDailyChallenge() });
+    } catch (err) { showFatal(err.message); console.error(err); }
+  };
 }
 function switchLanguage(nextLang = null, audition = false) {
   const lang = nextLang || (getLang() === 'zh' ? 'en' : 'zh');
@@ -596,6 +723,7 @@ function switchLanguage(nextLang = null, audition = false) {
   saveUserSettings({ lang });
   sound?.setLang?.(lang);
   syncCareerBadge();
+  renderDailyCard();
   if (careerDialog?.open) renderCareerDialog();
   if (keybindDialog?.open) renderKeybindGrid();
   if (document.getElementById('replayDialog')?.open) renderReplayDialog();
@@ -832,6 +960,8 @@ const langBtn = document.getElementById('langBtn');
 if (langBtn) langBtn.onclick = () => switchLanguage(null, true);
 applyDomLanguage(getLang());
 refreshHelpManual(getLang(), game.keybinds);
+syncCareerBadge();
+renderDailyCard();
 document.getElementById('closeCareer')?.addEventListener('click', () => careerDialog?.close?.());
 for (const btn of document.querySelectorAll('.mission-btn[data-mission]')) {
   const grade = career.missionRanks[btn.dataset.mission];

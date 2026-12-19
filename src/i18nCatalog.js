@@ -104,6 +104,17 @@ export const EN_SURVIVAL_PERKS = {
   perk_speed: { tag: 'OVERDRIVE', name: 'Speed +18% · -50% CD', desc: 'Permanent +18% army speed and -50% power/superweapon cooldowns' },
   perk_repair: { tag: 'OVERHAUL', name: 'Full Base Repair', desc: 'Restore 100% HP & shields to all buildings and units + $500' },
   perk_super: { tag: 'ORBITAL', name: 'Unlock Superweapon', desc: 'Unlock Faction Superweapon immediately with 10s cooldown' },
+  // PR #22 10 Game-Changing Build Core Perks
+  perk_prism_chain: { tag: '★ CORE · CHAIN', name: 'Army Prism Chain', desc: 'All energy/laser/prism weapons gain +2 chain-refraction bounces across enemies!' },
+  perk_tesla_emp: { tag: '★ CORE · CHAIN', name: 'EMP Overcharge Towers', desc: 'All defense turrets deal +35% damage and inflict 0.8s EMP stun on hit!' },
+  perk_napalm: { tag: '★ CORE · PYRO', name: 'Thermite Napalm Shells', desc: 'Heavy shells & missiles ignite 4.5s molten napalm fire pools scorching hostiles!' },
+  perk_shrapnel: { tag: '★ CORE · PYRO', name: 'Chain Shrapnel Detonation', desc: 'Slain enemies violently detonate, dealing 45 AoE shrapnel damage in 2.4 tiles!' },
+  perk_vampiric: { tag: '★ CORE · VAMP', name: 'Nano-Leech Siphon', desc: 'Allied units heal 18% of damage dealt (Titans also regenerate shields)!' },
+  perk_drone_hatch: { tag: '★ CORE · SWARM', name: 'Wreckage Drone Swarm', desc: 'Every 3 enemy kills or vehicle loss deploys an autonomous Ghost/Reaper UCAV!' },
+  perk_auto_reinforce: { tag: '★ CORE · SWARM', name: 'Orbital Armor Squadron', desc: 'Every incoming wave triggers an orbital drop of 2 Veteran Battle Tanks!' },
+  perk_overclock_wave: { tag: '★ CORE · SURGE', name: 'Perpetual Surge Reactor', desc: 'Kills grant +8 Tactical Surge and extend active Overclock by +0.4s!' },
+  perk_bounty_hunter: { tag: '★ CORE · BOUNTY', name: 'Theater Bounty Hunter', desc: 'Every kill drops +$45 war funds (+$400 bonus per Boss dreadnought)!' },
+  perk_orbital_barrage: { tag: '★ CORE · ORBITAL', name: 'Orbital Barrage Matrix', desc: 'Superweapon CD -45%, plus free automatic Ion/Nuke strike on each wave vanguard!' },
 };
 
 export const EN_BOSS_LINES = {
@@ -246,7 +257,10 @@ export const EN_TEXT_MAP = {
   '无尽生存模式 · 守卫基地': 'ENDLESS SURVIVAL · HOLD THE BASE',
   '第 1 波将在 15 秒后袭来 · 可随时点击「立即召波」抢先赚取 $250': 'Wave 1 arrives in 15s · Click NEXT WAVE early anytime for +$250 bonus!',
   '选择一项永久/爆发战区强化，迎接更猛烈的下一波攻势！': 'Choose a permanent or instant tactical perk before the next wave!',
+  '挑选质变流派核心或战术强化，构筑清屏化学反应！': 'Draft a game-changing Core Build or Tactical Perk to snowball your defense!',
+  '✦ 先手空投 · 开局肉鸽流派抉择': '✦ VANGUARD DROP · OPENING BUILD DRAFT',
   '肉鸽强化三选一已就绪！下一波将在 14 秒后到来': 'Roguelike 3-card perk draft ready! Next wave arrives in 14s.',
+  '肉鸽强化三选一已就绪！挑选质变词条迎接下一波': 'Roguelike 3-card draft ready! Pick a build core before the next wave!',
   '⚡ 侧背暴击!': '⚡ FLANK CRIT!',
   '碾压!': 'CRUSH!',
   '伏击暴击!': 'AMBUSH CRIT!',
@@ -256,6 +270,10 @@ export function translateZhToEn(text) {
   if (!text) return text;
   if (EN_TEXT_MAP[text]) return EN_TEXT_MAP[text];
   // 常见动态模板兜底翻译
+  const mDailyTitle = text.match(/^📅 每日战区挑战 · (\d{4}-\d{2}-\d{2})$/);
+  if (mDailyTitle) return `📅 DAILY THEATER CHALLENGE · ${mDailyTitle[1]}`;
+  const mDailySub = text.match(/积分倍率 ×([\d.]+)$/);
+  if (mDailySub) return `GLOBAL SEEDED MUTATORS ACTIVE · SCORE ×${mDailySub[1]}`;
   const mBonus = text.match(/^✦ 支线悬赏达成 · \+\$([\d,]+)$/);
   if (mBonus) return `✦ BONUS COMPLETE · +$${mBonus[1]}`;
   const mNuke = text.match(/^敌方核电殉爆 · 军费 \+\$([\d,]+)$/);

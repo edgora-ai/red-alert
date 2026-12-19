@@ -284,13 +284,13 @@
 #resumeLabel { font-family: var(--font-display); font-size: 13.5px; font-weight: 800; letter-spacing: 0.06em; color: #8cf4ff; }
 #resumeMeta { font-size: 11px; color: #cfe8f8; }
 
-/* 战区荣誉勋章墙弹窗 */
+/* 战区荣誉勋章墙 & 指挥官天赋工坊弹窗 */
 #careerDialog {
   margin: auto;
-  width: min(680px, 94vw);
-  max-height: 90vh;
+  width: min(790px, 95vw);
+  max-height: 92vh;
   overflow: auto;
-  padding: 20px 24px 22px;
+  padding: 18px 22px 20px;
   color: #ecf6ff;
   background: linear-gradient(160deg, rgba(11, 24, 38, 0.97), rgba(6, 13, 22, 0.99));
   border: 1px solid rgba(255, 212, 74, 0.48);
@@ -531,3 +531,261 @@
   background: rgba(255, 206, 68, 0.16);
   border: 1px solid rgba(255, 216, 88, 0.45);
 }
+
+/* PR #22 每日同种子战区挑战快捷横条（位于大厅出击键上方） */
+.daily-card {
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 7px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  color: #f4fbff;
+  background: linear-gradient(125deg, rgba(58, 42, 12, 0.88), rgba(14, 34, 44, 0.92));
+  border: 1px solid rgba(255, 212, 74, 0.56);
+  border-left: 3px solid #ffd858;
+  clip-path: var(--chamfer-sm);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 232, 140, 0.16);
+  transition: transform .12s, border-color .14s, filter .14s, box-shadow .14s;
+}
+.daily-card:hover {
+  transform: translateY(-1px);
+  border-color: #ffe888;
+  filter: brightness(1.1);
+  box-shadow: 0 8px 24px rgba(255, 204, 64, 0.22);
+}
+.daily-left { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+#dailyTitle {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #ffe27a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#dailyMutators {
+  font-size: 10.5px;
+  color: #cfe4f4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.daily-right {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+#dailyMul {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 900;
+  color: #7ef7b2;
+  letter-spacing: 0.04em;
+}
+#dailyGo {
+  font-size: 10px;
+  font-weight: 700;
+  color: #ffd866;
+  letter-spacing: 0.06em;
+}
+
+/* PR #22 指挥官 9 节点天赋工坊（三分支网格） */
+.career-talent-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+.career-talent-head .career-sec-title { margin: 0; }
+.career-merit-bar { display: flex; align-items: center; gap: 8px; }
+#careerMerit {
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #ffe270;
+  padding: 3px 10px;
+  border-radius: 3px;
+  background: linear-gradient(120deg, rgba(66, 46, 12, 0.85), rgba(26, 22, 12, 0.92));
+  border: 1px solid rgba(255, 212, 74, 0.56);
+  box-shadow: 0 0 12px rgba(255, 206, 68, 0.18);
+}
+#resetTalentsBtn {
+  padding: 4px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  color: #b7d7ec;
+  background: rgba(16, 36, 54, 0.88);
+  border: 1px solid rgba(108, 174, 214, 0.42);
+  border-radius: 3px;
+  transition: border-color .14s, color .14s;
+}
+#resetTalentsBtn:hover:not(:disabled) { border-color: #7df9ff; color: #fff; }
+#resetTalentsBtn:disabled { opacity: 0.42; cursor: not-allowed; }
+.career-talents {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 9px;
+  margin-bottom: 12px;
+}
+@media (max-width: 680px) {
+  .career-talents { grid-template-columns: 1fr; }
+}
+.ct-branch {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 9px 9px;
+  background: rgba(8, 19, 31, 0.88);
+  border: 1px solid rgba(92, 158, 204, 0.28);
+  border-top: 2.5px solid #5ee6ff;
+  border-radius: 4px;
+}
+.ct-branch.tone-amber { border-top-color: #ff9c42; }
+.ct-branch.tone-cyan { border-top-color: #5ee6ff; }
+.ct-branch.tone-gold { border-top-color: #ffd858; }
+.ct-branch-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #cfe8fa;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(112, 172, 212, 0.18);
+}
+.ct-branch.tone-amber .ct-branch-title { color: #ffbd72; }
+.ct-branch.tone-cyan .ct-branch-title { color: #82f0ff; }
+.ct-branch.tone-gold .ct-branch-title { color: #ffe278; }
+.ct-node {
+  width: 100%;
+  text-align: left;
+  padding: 7px 8px;
+  cursor: pointer;
+  color: #e6f4ff;
+  background: linear-gradient(155deg, rgba(16, 36, 56, 0.82), rgba(9, 20, 34, 0.92));
+  border: 1px solid rgba(92, 154, 196, 0.30);
+  border-radius: 3px;
+  transition: transform .1s, border-color .14s, box-shadow .14s, background .14s;
+}
+.ct-node:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: #7df9ff;
+  box-shadow: 0 4px 14px rgba(82, 224, 255, 0.22);
+}
+.ct-node.owned {
+  border-color: rgba(112, 232, 255, 0.56);
+  background: linear-gradient(145deg, rgba(18, 52, 76, 0.88), rgba(10, 24, 38, 0.95));
+}
+.ct-node.maxed {
+  border-color: rgba(255, 216, 86, 0.78);
+  background: linear-gradient(145deg, rgba(66, 48, 14, 0.78), rgba(18, 28, 40, 0.94));
+  box-shadow: inset 0 0 12px rgba(255, 210, 74, 0.16);
+}
+.ct-node.affordable:not(.maxed) {
+  border-color: rgba(255, 216, 86, 0.52);
+}
+.ct-node:disabled:not(.maxed) { opacity: 0.72; cursor: default; }
+.ct-node-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  margin-bottom: 3px;
+}
+.ct-node-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 750;
+  color: #f4fbff;
+}
+.ct-pips { display: inline-flex; gap: 3px; }
+.ct-pips i {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: rgba(110, 152, 184, 0.28);
+  border: 1px solid rgba(132, 182, 216, 0.35);
+}
+.ct-pips i.on {
+  background: #ffd858;
+  border-color: #fff2a8;
+  box-shadow: 0 0 6px rgba(255, 214, 78, 0.7);
+}
+.ct-node-desc {
+  margin: 0 0 5px;
+  font-size: 10px;
+  line-height: 1.38;
+  color: #9ec0d8;
+}
+.ct-node-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10px;
+}
+.ct-stat { color: #7ef7b2; font-weight: 700; }
+.ct-cost {
+  font-family: var(--font-display);
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 2px;
+  color: #ffe270;
+  background: rgba(255, 206, 68, 0.14);
+  border: 1px solid rgba(255, 212, 74, 0.42);
+}
+.ct-cost.cant { color: #94a8b8; background: rgba(60, 82, 102, 0.28); border-color: rgba(100, 128, 152, 0.3); }
+.ct-cost.max { color: #16181e; background: linear-gradient(110deg, #ffe27a, #ffb038); border-color: #fff2a8; }
+
+/* PR #22 质变流派核心词条卡（肉鸽三选一金色闪耀边框） */
+.tp-card.is-core {
+  background: linear-gradient(155deg, rgba(64, 44, 14, 0.94), rgba(18, 24, 36, 0.96));
+  border: 1.5px solid #ffd858;
+  border-top: 2.5px solid #fff2a8;
+  box-shadow: 0 0 22px rgba(255, 204, 64, 0.28), inset 0 0 18px rgba(255, 212, 74, 0.14);
+}
+.tp-card.is-core:hover {
+  border-color: #fff2a8;
+  box-shadow: 0 8px 26px rgba(255, 206, 68, 0.48), inset 0 0 20px rgba(255, 224, 102, 0.24);
+}
+.tp-card.is-core span { color: #ffe878; text-shadow: 0 0 8px rgba(255, 212, 74, 0.55); }
+.tp-card.is-core strong { color: #fff8de; }
+.surv-perk-pill.is-core {
+  color: #fff2a8;
+  border-color: rgba(255, 216, 86, 0.68);
+  background: linear-gradient(120deg, rgba(78, 52, 14, 0.88), rgba(28, 24, 14, 0.9));
+}
+
+/* PR #22 战后结算军功点奖励条 */
+#overlayMerit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  margin-bottom: 8px;
+  background: linear-gradient(90deg, rgba(22, 54, 46, 0.82), rgba(46, 36, 12, 0.82));
+  border: 1px solid rgba(126, 247, 178, 0.48);
+  border-left: 3px solid #7ef7b2;
+  border-radius: 4px;
+  font-size: 12px;
+  color: #e6fff2;
+}
+#overlayMerit strong { font-family: var(--font-display); font-size: 14px; color: #ffe270; letter-spacing: 0.05em; }
+#overlayMerit small { color: #9fc8bc; font-size: 11px; }
+#overlayMerit[hidden] { display: none; }

@@ -136,7 +136,8 @@ export function castPower(world, side, powerId, x, y) {
     }
   }
 
-  world.powerCd[side][powerId] = power.cooldown;
+  const cdScale = world.cdMul?.[side] ?? 1;
+  world.powerCd[side][powerId] = Math.max(90, Math.round(power.cooldown * cdScale));
   if (world.stats[side]) world.stats[side].powersUsed = (world.stats[side].powersUsed || 0) + 1;
   return true;
 }
@@ -330,7 +331,8 @@ export function updatePowersAndCrates(world) {
       for (const t of [...world.entities.values()]) {
         if (t.dead || t.kind !== 'unit' || !world.hostile(f.side, t.side)) continue;
         if (dist(t.x, t.y, f.x, f.y) <= f.r) {
-          applyDamage(world, t, ECON.nukeFallout.dps * 0.5, 'energy', { side: f.side, dead: false, id: -1 });
+          const dps = f.fire ? (f.dps || 28) : ECON.nukeFallout.dps;
+          applyDamage(world, t, dps * 0.5, 'energy', { side: f.side, dead: false, id: -1 }, { noFlank: true });
         }
       }
     }

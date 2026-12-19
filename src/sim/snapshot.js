@@ -148,6 +148,12 @@ export function serializeMatch(match, camera = null) {
     campaignState: w.campaignState ? clonePlain(w.campaignState) : null,
     survival,
     survivalState: w.survivalState ? clonePlain(w.survivalState) : null,
+    survivalMods: w.survivalMods ? clonePlain(w.survivalMods) : null,
+    dailyChallenge: w.dailyChallenge ? clonePlain(w.dailyChallenge) : null,
+    cdMul: w.cdMul ? clonePlain(w.cdMul) : null,
+    flankBonus: w.flankBonus ? clonePlain(w.flankBonus) : null,
+    surgeRateMul: w.surgeRateMul ? clonePlain(w.surgeRateMul) : null,
+    appliedTalents: w.appliedTalents ? clonePlain(w.appliedTalents) : null,
     commanders,
     camera: camera ? { x: camera.x, y: camera.y, dist: camera.dist, yaw: camera.yaw } : null,
   };
@@ -245,6 +251,12 @@ export function deserializeMatch(snap) {
     match.survival.perks = [...(snap.survival.perks || [])];
   }
   w.survivalState = snap.survivalState ? clonePlain(snap.survivalState) : null;
+  if (snap.survivalMods) w.survivalMods = clonePlain(snap.survivalMods);
+  w.dailyChallenge = snap.dailyChallenge ? clonePlain(snap.dailyChallenge) : null;
+  if (snap.cdMul) w.cdMul = clonePlain(snap.cdMul);
+  if (snap.flankBonus) w.flankBonus = clonePlain(snap.flankBonus);
+  if (snap.surgeRateMul) w.surgeRateMul = clonePlain(snap.surgeRateMul);
+  if (snap.appliedTalents) w.appliedTalents = clonePlain(snap.appliedTalents);
   if (Array.isArray(snap.commanders)) {
     for (const saved of snap.commanders) {
       const c = match.commanders.find(cmd => cmd.side === saved.side);

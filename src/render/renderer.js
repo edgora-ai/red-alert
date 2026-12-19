@@ -4093,14 +4093,27 @@ export class Renderer {
       zones.push({ x: bz.x, y: bz.y, r: bz.r, color: 0xff7b36, opacity: 0.62, spin: -1.4 });
     }
     for (const fl of w.fallouts ?? []) {
-      zones.push({ x: fl.x, y: fl.y, r: fl.r, color: 0x58ff6a, opacity: 0.54, spin: 0.65 });
-      if (this.animDt > 0 && Math.random() < this.animDt * 10) {
-        const ang = Math.random() * Math.PI * 2, rr = Math.random() * fl.r * 0.88;
-        this.particles.spawn({
-          x: fl.x + Math.cos(ang) * rr, y: 0.16, z: fl.y + Math.sin(ang) * rr,
-          vx: (Math.random() - 0.5) * 0.3, vy: 1.1 + Math.random() * 0.9, vz: (Math.random() - 0.5) * 0.3,
-          life: 0.85, size: 0.24, sizeEnd: 0.04, col0: 0xa2ff96, col1: 0x22a840, alpha: 0.78,
-        });
+      if (fl.fire) {
+        // PR #22 焦土铝热燃烧弹火海：熔岩橙红灼烧区 + 升腾火舌与火星
+        zones.push({ x: fl.x, y: fl.y, r: fl.r, color: 0xff6e24, opacity: 0.62, spin: -0.95 });
+        if (this.animDt > 0 && Math.random() < this.animDt * 14) {
+          const ang = Math.random() * Math.PI * 2, rr = Math.random() * fl.r * 0.86;
+          this.particles.spawn({
+            x: fl.x + Math.cos(ang) * rr, y: 0.14, z: fl.y + Math.sin(ang) * rr,
+            vx: (Math.random() - 0.5) * 0.45, vy: 1.35 + Math.random() * 1.1, vz: (Math.random() - 0.5) * 0.45,
+            life: 0.55, size: 0.28, sizeEnd: 0.05, col0: 0xffe07a, col1: 0xe63608, alpha: 0.88,
+          });
+        }
+      } else {
+        zones.push({ x: fl.x, y: fl.y, r: fl.r, color: 0x58ff6a, opacity: 0.54, spin: 0.65 });
+        if (this.animDt > 0 && Math.random() < this.animDt * 10) {
+          const ang = Math.random() * Math.PI * 2, rr = Math.random() * fl.r * 0.88;
+          this.particles.spawn({
+            x: fl.x + Math.cos(ang) * rr, y: 0.16, z: fl.y + Math.sin(ang) * rr,
+            vx: (Math.random() - 0.5) * 0.3, vy: 1.1 + Math.random() * 0.9, vz: (Math.random() - 0.5) * 0.3,
+            life: 0.85, size: 0.24, sizeEnd: 0.04, col0: 0xa2ff96, col1: 0x22a840, alpha: 0.78,
+          });
+        }
       }
     }
     for (let i = 0; i < zones.length; i++) {

@@ -12,6 +12,7 @@ import { canTargetLayer, effectiveRange, updateCombat, updateProjectiles, splash
 import { initRift, updateRift, castRiftSkill, rallyRift, onRiftKill, pickRiftModule } from './rift.js';
 import { initPowers, castPower, castHeroSkill, updatePowersAndCrates } from './powers.js';
 import { initRewards, onRewardKill, addSurge, triggerSurge, pickTacticalChoice, tickRewards } from './rewards.js';
+import { onSurvivalKill } from './survival.js';
 import { pickGroupVoiceClass } from '../voiceCatalog.js';
 
 // 重型履带/机甲载具：行进中可直接碾压敌方步兵
@@ -283,6 +284,7 @@ export class World {
       if (this.rift) onRiftKill(this, e, killer);
       onRewardKill(this, e, killer);
     }
+    onSurvivalKill(this, e, killer);
   }
 
   // 事件音色提示：队伍里含载具 → 低音确认（听声辨部队）
@@ -775,7 +777,8 @@ export class World {
     }
     x = clamp(x, 1, this.w - 1); y = clamp(y, 1, this.h - 1);
     const kind = isNuke ? 'nuke' : 'ion';
-    this.superCd[side] = ECON.super.cooldown;
+    const cdScale = this.cdMul?.[side] ?? 1;
+    this.superCd[side] = Math.max(150, Math.round(ECON.super.cooldown * cdScale));
     if (this.stats[side]) this.stats[side].superFired++; // 超武发射次数战报
     this.fx.push({ type: isNuke ? 'nukeAim' : 'ionAim', x, y, ttl: ECON.super.delay, max: ECON.super.delay, side });
     this.strikes.push({ x, y, t: ECON.super.delay, max: ECON.super.delay, side, kind });
