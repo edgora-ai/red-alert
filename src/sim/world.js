@@ -46,6 +46,7 @@ export class World {
     this.upgrades = this.perSide(() => ({ fire: 1, armor: 1, speed: 1, mine: 1, owned: new Set(), wf: {} }));
     this.tickCount = 0;
     this.winner = null;
+    this.seed = seed;
     this.rng = mulberry32(seed);
     this.superCd = this.perSide(() => 0);
     this.strikes = [];                      // 进行中的超武打击 {x, y, t, side, kind}

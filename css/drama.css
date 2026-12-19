@@ -248,17 +248,129 @@
   border: 1px solid rgba(255, 212, 74, 0.45);
 }
 
-/* 大厅生涯勋章角标 */
+/* 大厅生涯勋章角标（可点击打开勋章墙） */
 #careerBadge {
   display: inline-flex; align-items: center; gap: 6px;
-  height: 38px; padding: 0 13px;
+  height: 38px; padding: 0 13px; cursor: pointer;
   font-family: var(--font-display); font-size: 12px; font-weight: 700; letter-spacing: 0.06em;
   color: #ffe27a;
-  background: linear-gradient(180deg, rgba(38, 28, 12, 0.88), rgba(16, 14, 12, 0.94));
-  border: 1px solid rgba(255, 210, 74, 0.48);
+  background: linear-gradient(180deg, rgba(44, 32, 12, 0.90), rgba(16, 14, 12, 0.95));
+  border: 1px solid rgba(255, 210, 74, 0.52);
   clip-path: var(--chamfer-sm);
-  box-shadow: 0 0 14px rgba(255, 204, 64, 0.16);
+  box-shadow: 0 0 14px rgba(255, 204, 64, 0.18);
+  transition: border-color .15s, filter .15s, transform .1s;
 }
+#careerBadge:hover { border-color: #ffe88c; filter: brightness(1.12); transform: translateY(-1px); }
+
+/* 大厅续局快捷按钮 */
+#resumeBtn {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 9px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  color: #e6fbff;
+  background: linear-gradient(120deg, rgba(16, 78, 114, 0.88), rgba(10, 34, 54, 0.94));
+  border: 1px solid rgba(98, 228, 255, 0.62);
+  clip-path: var(--chamfer-sm);
+  box-shadow: 0 0 18px rgba(72, 220, 255, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: filter .14s, border-color .14s;
+}
+#resumeBtn:hover { filter: brightness(1.14); border-color: #9bf6ff; }
+#resumeBtn[hidden] { display: none; }
+#resumeLabel { font-family: var(--font-display); font-size: 13.5px; font-weight: 800; letter-spacing: 0.06em; color: #8cf4ff; }
+#resumeMeta { font-size: 11px; color: #cfe8f8; }
+
+/* 战区荣誉勋章墙弹窗 */
+#careerDialog {
+  margin: auto;
+  width: min(680px, 94vw);
+  max-height: 90vh;
+  overflow: auto;
+  padding: 20px 24px 22px;
+  color: #ecf6ff;
+  background: linear-gradient(160deg, rgba(11, 24, 38, 0.97), rgba(6, 13, 22, 0.99));
+  border: 1px solid rgba(255, 212, 74, 0.48);
+  border-top: 3px solid #ffd864;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.82);
+  clip-path: var(--chamfer-md);
+}
+#careerDialog::backdrop { background: rgba(3, 8, 15, 0.76); backdrop-filter: blur(8px); }
+.career-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid rgba(116, 178, 216, 0.22); }
+.career-kicker { display: block; font-family: var(--font-display); font-size: 10px; font-weight: 800; letter-spacing: 0.18em; color: #ffd864; }
+.career-head h2 { margin: 2px 0 0; font-size: 20px; letter-spacing: 0.08em; }
+#closeCareer { width: 32px; height: 32px; font-size: 20px; cursor: pointer; color: #c4dff2; background: rgba(18, 38, 58, 0.9); border: 1px solid rgba(110, 174, 214, 0.38); }
+#closeCareer:hover { color: #fff; border-color: #7df9ff; }
+.career-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin: 14px 0 16px; }
+.ck-card { padding: 9px 12px; background: rgba(14, 30, 46, 0.82); border: 1px solid rgba(90, 160, 206, 0.28); clip-path: var(--chamfer-sm); }
+.ck-card span { display: block; font-size: 10px; color: #8cb2cc; }
+.ck-card strong { display: block; font-family: var(--font-display); font-size: 20px; color: #f2f9ff; margin-top: 2px; }
+.career-sec-title { font-size: 12px; font-weight: 700; letter-spacing: 0.1em; color: #9fc8e2; margin: 12px 0 8px; }
+.career-acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ca-card { padding: 10px 12px; background: rgba(10, 22, 36, 0.85); border: 1px solid rgba(92, 156, 202, 0.28); border-radius: 4px; display: flex; justify-content: space-between; align-items: center; }
+.ca-card.cleared { border-color: rgba(255, 212, 74, 0.55); background: linear-gradient(135deg, rgba(64, 46, 14, 0.52), rgba(10, 22, 36, 0.9)); }
+.ca-card b { display: block; font-size: 13px; color: #f0f8ff; }
+.ca-card small { font-size: 10.5px; color: #92b6d0; }
+.ca-grade { font-family: var(--font-display); font-size: 20px; font-weight: 900; color: #56748c; }
+.ca-card.cleared .ca-grade { color: #ffe066; text-shadow: 0 0 12px rgba(255, 210, 74, 0.55); }
+.career-medals { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.cm-card { display: flex; align-items: center; gap: 10px; padding: 9px 11px; background: rgba(10, 20, 32, 0.72); border: 1px solid rgba(82, 134, 170, 0.24); border-radius: 4px; opacity: 0.64; }
+.cm-card:last-child { grid-column: 1 / -1; }
+.cm-card.unlocked { opacity: 1; border-color: rgba(255, 212, 74, 0.56); background: linear-gradient(135deg, rgba(56, 40, 12, 0.65), rgba(14, 26, 40, 0.92)); }
+.cm-icon { width: 34px; height: 34px; flex: none; display: grid; place-items: center; font-size: 17px; border-radius: 4px; background: rgba(18, 36, 54, 0.9); border: 1px solid rgba(100, 166, 206, 0.3); }
+.cm-card.unlocked .cm-icon { background: rgba(255, 206, 68, 0.16); border-color: rgba(255, 216, 88, 0.58); color: #ffe270; }
+.cm-body b { display: block; font-size: 12.5px; color: #f2f9ff; }
+.cm-body small { display: block; font-size: 10.5px; color: #96b8d0; line-height: 1.35; }
+
+/* 新手 90 秒互动引导卡与高亮脉冲 */
+#onboardCard {
+  position: absolute;
+  left: 14px;
+  bottom: 92px;
+  z-index: 26;
+  width: min(312px, calc(100vw - 320px));
+  padding: 11px 13px 10px;
+  background: linear-gradient(150deg, rgba(8, 22, 36, 0.94), rgba(6, 15, 26, 0.96));
+  border: 1px solid rgba(94, 228, 255, 0.62);
+  border-left: 3px solid #6df2ff;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65), 0 0 22px rgba(72, 222, 255, 0.20);
+  backdrop-filter: blur(8px);
+  clip-path: var(--chamfer-sm);
+}
+#onboardCard[hidden] { display: none; }
+.ob-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+#onboardStep { font-family: var(--font-display); font-size: 10px; font-weight: 800; letter-spacing: 0.1em; color: #7df9ff; }
+#onboardSkip { background: transparent; border: 1px solid rgba(130, 186, 222, 0.35); color: #9fc2dc; font-size: 10px; padding: 1px 7px; cursor: pointer; border-radius: 2px; }
+#onboardSkip:hover { color: #fff; border-color: #7df9ff; }
+#onboardTitle { display: block; font-size: 13.5px; color: #f4fbff; margin-bottom: 3px; }
+#onboardDesc { margin: 0 0 5px; font-size: 11.5px; line-height: 1.48; color: #cbe2f4; }
+#onboardHint { display: block; font-size: 10.5px; color: #ffd864; margin-bottom: 7px; }
+.ob-track { height: 4px; background: rgba(18, 42, 66, 0.9); border-radius: 2px; overflow: hidden; }
+#onboardFill { display: block; height: 100%; width: 25%; background: linear-gradient(90deg, #32c5ff, #6df2ff); transition: width .28s ease-out; }
+#onboardDone {
+  margin-top: 8px; width: 100%; padding: 6px 10px; cursor: pointer; border: none;
+  font-family: var(--font-display); font-size: 12px; font-weight: 800; color: #16181e;
+  background: linear-gradient(110deg, #ffd866, #ff9c38); clip-path: var(--chamfer-sm);
+}
+#onboardDone[hidden] { display: none; }
+.onboard-pulse {
+  outline: 2px solid #6df2ff !important;
+  box-shadow: 0 0 20px rgba(90, 232, 255, 0.55) !important;
+}
+
+/* 设置抽屉：存档与引导操作按钮 */
+.set-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+.set-actions button, .set-sub-btn {
+  padding: 6px 8px; font-size: 11.5px; cursor: pointer; color: #dff2ff;
+  background: linear-gradient(180deg, rgba(22, 48, 72, 0.9), rgba(11, 24, 38, 0.95));
+  border: 1px solid rgba(98, 174, 222, 0.42); border-radius: 3px;
+}
+.set-actions button:hover, .set-sub-btn:hover { border-color: #7df9ff; color: #fff; }
+.set-actions button:disabled { opacity: 0.45; cursor: not-allowed; }
+.set-sub-btn { width: 100%; margin-top: 6px; }
 
 /* 支线悬赏目标条（位于主目标条正下方） */
 #campaignBonus {

@@ -69,6 +69,26 @@ export class Sound {
     this.sceneState = { mapType: 'standard', tod: 'day', weather: 'clear', waterProx: 0 };
     this.ambEventT = 2.4;
     this.ambience = null;
+    this.voiceEnabled = true;
+    this.lastVoiceAt = 0;
+  }
+
+  speak(text, { urgent = false, rate = 1.08, pitch = 0.96 } = {}) {
+    if (!this.voiceEnabled || this.settings.muted || this.settings.sfx <= 0.05) return;
+    if (!text || typeof window === 'undefined' || !window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') return;
+    const now = performance.now();
+    if (!urgent && now - this.lastVoiceAt < 3400) return;
+    if (urgent && now - this.lastVoiceAt < 1400) return;
+    this.lastVoiceAt = now;
+    try {
+      if (urgent) window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(String(text).replace(/[★✦⚠🔥☢⚡·]/g, ' ').trim());
+      u.lang = 'zh-CN';
+      u.rate = rate;
+      u.pitch = pitch;
+      u.volume = Math.min(1, this.settings.sfx * 0.85);
+      window.speechSynthesis.speak(u);
+    } catch { /* 无语音引擎环境静默忽略 */ }
   }
 
   unlock(customCtx = null) {
@@ -380,13 +400,13 @@ export class Sound {
       case 'hitMat': return this.bankHitMat(e, S(e.x, e.y));
       case 'shieldHit': return this.shieldHit(S(e.x, e.y));
       case 'thunder': return this.thunder(S(e.x, e.y), e.x, e.y, cam);
-      case 'eva': return this.evaComms(e.tone || 'ally');
-      case 'bossAlert': return this.bossAlert(S(e.x, e.y));
+      case 'eva': this.evaComms(e.tone || 'ally'); if (e.title) this.speak(e.title, { urgent: e.tone === 'danger' }); return;
+      case 'bossAlert': this.bossAlert(S(e.x, e.y)); this.speak('警告，侦测到敌方重型终极目标', { urgent: true, pitch: 0.86 }); return;
       case 'dramaBanner': return this.dramaBanner(e.level || 'info');
       case 'objective': return this.objectivePing();
       case 'combo': return this.comboChime(e.tier || 1);
-      case 'surgeReady': return this.fanfare([523, 784, 1046, 1568], 0.08, 'triangle');
-      case 'surge': return this.surgeActivate(S(e.x, e.y));
+      case 'surgeReady': this.fanfare([523, 784, 1046, 1568], 0.08, 'triangle'); this.speak('战术狂热充能就绪'); return;
+      case 'surge': this.surgeActivate(S(e.x, e.y)); this.speak('战术狂热激活', { urgent: true }); return;
       case 'choiceReady': return this.choicePrompt();
       case 'shift': this.fanfare([440, 659, 880, 659], .105, 'triangle'); break;
       case 'blink': {
@@ -452,9 +472,9 @@ export class Sound {
       case 'move': this.ack(e.heavy ? 310 : 540, 0.055, 0.065, !!e.heavy, true); break;
       case 'select': this.ack(e.heavy ? 520 : 880, 0.042, 0.052, !!e.heavy, false); break;
       case 'capture': this.fanfare([523, 659, 784, 1046], 0.12, 'sine'); break;
-      case 'promote': this.promote(e.level || 1); break;
-      case 'underAttack': this.klaxon(S(e.x, e.y)); break;
-      case 'superLaunch': this.superCharge(S(e.x, e.y), e.kind); break;
+      case 'promote': this.promote(e.level || 1); if ((e.level || 1) >= 2) this.speak('单位晋升精英王牌'); break;
+      case 'underAttack': this.klaxon(S(e.x, e.y)); this.speak('基地遭到攻击'); break;
+      case 'superLaunch': this.superCharge(S(e.x, e.y), e.kind); this.speak('警告，超级武器已发射', { urgent: true, pitch: 0.88 }); break;
       case 'superHit': this.superBoom(S(e.x, e.y), e.kind); break;
       case 'railbeam': {
         const out = S(e.x, e.y);
@@ -542,8 +562,8 @@ export class Sound {
         this.strikeSiren(S(e.x, e.y));
         break;
       }
-      case 'win': this.jingle(true); break;
-      case 'lose': this.jingle(false); break;
+      case 'win': this.jingle(true); this.speak('作战胜利', { urgent: true }); break;
+      case 'lose': this.jingle(false); this.speak('防线失守', { urgent: true, pitch: 0.85 }); break;
     }
   }
 
