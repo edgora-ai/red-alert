@@ -1,0 +1,378 @@
+// PR #17 双语国际化系统（中文 ZH / English EN）：覆盖大厅部署、机库遥测、荣誉勋章墙、局内设置、指挥坞与语音语言同步
+
+export const SUPPORTED_LANGS = ['zh', 'en'];
+
+export const I18N = {
+  zh: {
+    langBtn: '中 / EN',
+    langTitle: '切换界面与语音语言（当前：中文）',
+    manualBtn: '指挥官手册',
+    careerLabel: (n, total, wins) => `★ 勋章 ${n}/${total}${wins ? ` · ${wins} 胜` : ''}`,
+    secMode: '作战模式',
+    secCampaign: '战役行动简报',
+    secMap: '选择战场',
+    secFaction: '指挥阵营',
+    secDiff: '电脑难度',
+    rosterBtn: '席位与组队',
+    rulesSummary: '高级设置',
+    fundLabel: '初始资金',
+    graceLabel: '首波进攻',
+    graceOpts: { '0': '立即', '1': '标准', '1.6': '延迟' },
+    modes: {
+      rift: ['星核争夺', '占点竞技'],
+      campaign: ['剧情战役', '三幕史诗'],
+      apex: ['机甲决战', '旗舰超武'],
+      classic: '歼灭',
+      blitz: '闪电',
+      standoff: '重装',
+      neutral: '中立',
+    },
+    missions: {
+      bridge_hold: ['第 I 幕', '晨雾桥头', '河谷 · 晨雾转雷暴'],
+      obsidian_core: ['第 II 幕', '黑曜石核灾', '峡谷 · 雷暴夜袭'],
+      orbital_endgame: ['第 III 幕', '天基终局', '平原 · 夜战破晓'],
+    },
+    maps: { standard: '矿区', river: '河谷', maze: '迷宫', plains: '平原' },
+    factions: { player: '蓝军 · 精确科技', enemy: '红军 · 重装磁暴' },
+    diffs: { easy: '简单', normal: '普通', hard: '困难' },
+    startDeploy: '开始行动',
+    startSpectate: '开始观战',
+    startAct: act => `出击 · ${act}`,
+    resumeLabel: '↻ 继续上次战局',
+    preloadLoading: (d, tot) => `加载战场 PBR 贴图 ${d}/${tot}`,
+    preloadReady: '战场 PBR 资产就绪 · 离线可玩',
+    dragHint: '↻ 拖拽 360° 检视',
+    statLabels: ['装甲', '火力', '机动', '射程'],
+    showcaseTabs: { falcon: '白隼', prism: '光棱坦克', titan: '泰坦机甲', apoc: '天启重坦', kirov: '基洛夫', carrier: '陨星航母' },
+    showcase: {
+      falcon: f => f === 'enemy'
+        ? ['XF–01R  /  CRIMSON FALCON', '赤隼指挥机', '折跃回溯　/　相位力场　/　星穹裂变', [74, 82, 96, 78]]
+        : ['XF–01  /  FALCON', '白隼指挥机', '折跃回溯　/　相位力场　/　星穹裂变', [74, 82, 96, 78]],
+      prism: () => ['PT–12  /  PRISM LANCE', '光棱折射坦克', '聚焦棱镜折射束　/　建筑高伤克星　/　Lv3 三螺旋激光', [58, 92, 66, 94]],
+      titan: () => ['MK–IV  /  AEGIS TITAN', '泰坦重型机甲', '四翼等离子光刃　/　全息前臂盾　/　主动技[W] 电磁贯穿炮', [96, 95, 52, 88]],
+      apoc: () => ['HV–09  /  APOCALYPSE', '天启四履带重坦', '热能激光瞄准　/　180mm 助推双炮　/　主动技[W] 聚变冲锋', [100, 94, 46, 82]],
+      kirov: () => ['KZ–77  /  KIROV DREADNOUGHT', '基洛夫重型飞艇', '铁甲鲨鱼嘴　/　磁暴背脊　/　高空地毯式航弹轰炸', [98, 98, 34, 60]],
+      carrier: () => ['CVN–X  /  METEOR CARRIER', '空天航母「陨星」', '力场机库峡谷　/　6 隐身光尾无人机　/　主动技[W] 蜂群突袭', [88, 92, 58, 100]],
+    },
+    careerTitle: '战区荣誉勋章墙',
+    careerActsTitle: '三幕剧情战役通关评级',
+    careerMedalsTitle: '战区成就勋章',
+    careerStats: ['总场次', '总胜场', '综合胜率', '最高连杀'],
+    careerCleared: '已通关',
+    careerPending: '待出击',
+    medals: {
+      first_win: ['首战告捷', '赢得任意一场战斗胜利'],
+      ace_rank: ['百战王牌', '单局内任意单位晋升至 Lv3 精英王牌'],
+      combo_king: ['连杀战神', '单局达成 5 连杀「钢铁洪流」'],
+      act1_clear: ['桥头堡垒', '通关第 I 幕《晨雾桥头》'],
+      act2_clear: ['核灾终结者', '通关第 II 幕《黑曜石核灾》'],
+      campaign_all: ['未来统帅', '通关全部三幕剧情战役'],
+      s_legend: ['S 级传奇', '任意战局斩获 S 级统帅评级'],
+    },
+    brand: '未来战争',
+    topScore: '战况',
+    topHome: '基地',
+    tabs: { buildings: '建筑', infantry: '步兵', vehicles: '载具', tech: '科技' },
+    setQuality: '画质预设',
+    qualityBtns: { high: '高画质', medium: '中画质', low: '流畅' },
+    setFps: '显示帧率 / 画质',
+    setTod: '天时光线',
+    todBtns: { dawn: '晨光', day: '晴昼', dusk: '暮色', night: '夜战' },
+    setWeather: '战场天气',
+    weatherBtns: { clear: '晴朗', mist: '晨雾', rain: '雷雨', snow: '飘雪' },
+    setSfx: '音效',
+    setMusic: '音乐',
+    setVoice: 'EVA 与部队无线电语音',
+    setMute: '静音（M）',
+    setLang: '界面与语音',
+    setOps: '操作与存档',
+    setEdgeScroll: '屏幕边缘滚屏',
+    setCamSpeed: '镜速',
+    saveBtn: '💾 保存战局',
+    loadBtn: '📂 读取战局',
+    reopenOnboard: '🎓 重开新手 90 秒引导',
+    leaveBtn: '结束本局，返回部署',
+    onboardHeader: (i, tot) => `新手特训 · ${i} / ${tot}`,
+    onboardSkip: '跳过',
+    onboardDone: '完成特训 · 领取 $300',
+    onboardSteps: {
+      select_move: ['① 框选并调动部队', '在地图上左键框选或点选己方战斗单位，右键地面下达移动或攻击指令。', '快捷键：A 攻击移动 · H 回到基地'],
+      produce_build: ['② 建造设施与扩军', '点击右侧建造栏建造电厂/兵营或生产坦克，建筑就绪后点空地或按 L 部署。', '快捷键：B/N/C/K 切建造页 · Shift 连排 ×5'],
+      cast_skill: ['③ 释放指挥官技能', '点击底部技能槽或按 F2 / Z / W 释放一次卫星扫描、空降或指挥机技能。', '技能冷却免费循环，团战前先手收益极高'],
+      surge_finish: ['④ 击杀连破与战术狂热', '击毁敌军触发连杀悬赏并充能「战术狂热」，满格后按 T 激活全军 10 秒超频爆发！', '特训完成奖励：+$300 战区启动经费'],
+    },
+    restartBtn: '再来一局',
+    backBtn: '返回部署',
+    nextMissionBtn: '进入下一幕 →',
+    surgeName: '战术狂热',
+  },
+  en: {
+    langBtn: 'EN / 中',
+    langTitle: 'Switch UI & Voice Language (Current: English)',
+    manualBtn: 'FIELD MANUAL',
+    careerLabel: (n, total, wins) => `★ MEDALS ${n}/${total}${wins ? ` · ${wins}W` : ''}`,
+    secMode: 'OPERATION MODE',
+    secCampaign: 'CAMPAIGN BRIEFING',
+    secMap: 'THEATER OF WAR',
+    secFaction: 'COMMAND FACTION',
+    secDiff: 'AI DIFFICULTY',
+    rosterBtn: 'ROSTER & TEAMS',
+    rulesSummary: 'ADVANCED RULES',
+    fundLabel: 'STARTING FUNDS',
+    graceLabel: 'FIRST WAVE',
+    graceOpts: { '0': 'INSTANT', '1': 'STANDARD', '1.6': 'DELAYED' },
+    modes: {
+      rift: ['STAR RIFT', 'DOMINATION'],
+      campaign: ['CAMPAIGN', '3-ACT STORY'],
+      apex: ['APEX MECHS', 'FLAGSHIPS'],
+      classic: 'CLASSIC',
+      blitz: 'BLITZ',
+      standoff: 'HEAVY',
+      neutral: 'OUTPOSTS',
+    },
+    missions: {
+      bridge_hold: ['ACT I', 'MISTY BRIDGE', 'Valley · Mist → Storm', 'Hold the twin valley bridges, push across with orbital reinforcements, and destroy the Soviet command base.'],
+      obsidian_core: ['ACT II', 'OBSIDIAN CORE', 'Canyon · Night Raid', 'Strike the volcanic canyon nuclear grid to shut down Tesla defenses and shatter Marshal Volkov\'s siege.'],
+      orbital_endgame: ['ACT III', 'ORBITAL ENDGAME', 'Plains · Night → Dawn', 'Break the Kirov & Carrier armada in a night-to-dawn clash with Lv3 Ace Titans and orbital superweapons.'],
+    },
+    modeDescs: {
+      rift: 'Control shifting Star Rifts with ground forces (+1 pt/s, first to 75 wins). Pilot the Falcon hero commander with Blink, Aegis Field, and Star Nova.',
+      campaign: 'Three-act playable story campaign with live weather shifts, orbital drops, tactical choices, and boss counterattacks.',
+      apex: 'Flagship showdown: start with orbital-dropped Titans, Apocalypses, Carriers & superweapons unlocked at 45s.',
+      classic: 'Classic base-building RTS: harvest ore, climb the tech tree, and wipe out all enemy structures.',
+      blitz: 'High-tempo skirmish with accelerated production and early pressure waves.',
+      standoff: 'Heavy armor warfare with generous funding and fortified defenses.',
+      neutral: 'Contest neutral tech outposts and supply depots across the map for economic dominance.',
+    },
+    maps: { standard: 'MINING BASIN', river: 'RIVER VALLEY', maze: 'VOLCANIC MAZE', plains: 'OPEN PLAINS' },
+    factions: { player: 'ALLIES · PRECISION TECH', enemy: 'SOVIET · HEAVY TESLA' },
+    diffs: { easy: 'EASY', normal: 'NORMAL', hard: 'HARD' },
+    startDeploy: 'DEPLOY NOW',
+    startSpectate: 'SPECTATE',
+    startAct: act => `LAUNCH · ${act}`,
+    resumeLabel: '↻ RESUME SAVED MATCH',
+    preloadLoading: (d, tot) => `LOADING PBR ASSETS ${d}/${tot}`,
+    preloadReady: 'PBR ASSETS READY · OFFLINE PLAYABLE',
+    dragHint: '↻ DRAG 360° INSPECT',
+    statLabels: ['ARMOR', 'FIREPOWER', 'MOBILITY', 'RANGE'],
+    showcaseTabs: { falcon: 'FALCON', prism: 'PRISM', titan: 'TITAN', apoc: 'APOCALYPSE', kirov: 'KIROV', carrier: 'CARRIER' },
+    showcase: {
+      falcon: f => f === 'enemy'
+        ? ['XF–01R  /  CRIMSON FALCON', 'CRIMSON FALCON', 'PHASE BLINK  /  AEGIS FIELD  /  STAR NOVA', [74, 82, 96, 78]]
+        : ['XF–01  /  FALCON', 'FALCON COMMANDER', 'PHASE BLINK  /  AEGIS FIELD  /  STAR NOVA', [74, 82, 96, 78]],
+      prism: () => ['PT–12  /  PRISM LANCE', 'PRISM REFRACTION TANK', 'FOCUSED LENS BEAM  /  SIEGE BREAKER  /  LV3 TRIPLE HELIX', [58, 92, 66, 94]],
+      titan: () => ['MK–IV  /  AEGIS TITAN', 'AEGIS TITAN MECH', 'PLASMA BLADES  /  HOLO SHIELD  /  [W] RAIL PIERCE', [96, 95, 52, 88]],
+      apoc: () => ['HV–09  /  APOCALYPSE', 'APOCALYPSE QUAD-TANK', 'THERMAL LOCK  /  180MM TWIN CANNON  /  [W] FUSION RUSH', [100, 94, 46, 82]],
+      kirov: () => ['KZ–77  /  KIROV DREADNOUGHT', 'KIROV AIRSHIP', 'SHARK HULL  /  TESLA SPINE  /  CARPET BOMBING', [98, 98, 34, 60]],
+      carrier: () => ['CVN–X  /  METEOR CARRIER', 'METEOR SKY CARRIER', 'FORCE HANGAR  /  6 STEALTH DRONES  /  [W] SWARM STRIKE', [88, 92, 58, 100]],
+    },
+    careerTitle: 'COMMANDER MEDAL GALLERY',
+    careerActsTitle: '3-ACT CAMPAIGN CLEAR RANKS',
+    careerMedalsTitle: 'THEATER ACHIEVEMENTS',
+    careerStats: ['MATCHES', 'VICTORIES', 'WIN RATE', 'BEST COMBO'],
+    careerCleared: 'CLEARED',
+    careerPending: 'READY',
+    medals: {
+      first_win: ['FIRST VICTORY', 'Win any skirmish or campaign battle'],
+      ace_rank: ['BATTLE ACE', 'Promote any unit to Lv3 Elite Ace in a match'],
+      combo_king: ['STEEL TIDE', 'Reach a ×5 Kill Combo streak in one battle'],
+      act1_clear: ['BRIDGEHEAD', 'Clear Campaign Act I: Misty Bridge'],
+      act2_clear: ['CORE BREAKER', 'Clear Campaign Act II: Obsidian Core'],
+      campaign_all: ['SUPREME MARSHAL', 'Clear all three Campaign Acts'],
+      s_legend: ['S-RANK LEGEND', 'Earn an S-Rank Commander Rating'],
+    },
+    brand: 'FUTURE WAR',
+    topScore: 'STATUS',
+    topHome: 'BASE',
+    tabs: { buildings: 'BUILD', infantry: 'INFANTRY', vehicles: 'ARMOR', tech: 'TECH' },
+    setQuality: 'GRAPHICS PRESET',
+    qualityBtns: { high: 'HIGH', medium: 'MEDIUM', low: 'FAST' },
+    setFps: 'Show FPS / Quality',
+    setTod: 'TIME OF DAY',
+    todBtns: { dawn: 'DAWN', day: 'DAY', dusk: 'DUSK', night: 'NIGHT' },
+    setWeather: 'WEATHER',
+    weatherBtns: { clear: 'CLEAR', mist: 'MIST', rain: 'STORM', snow: 'SNOW' },
+    setSfx: 'SFX',
+    setMusic: 'BGM',
+    setVoice: 'EVA & Unit Radio Voices',
+    setMute: 'Mute All (M)',
+    setLang: 'UI & Voice',
+    setOps: 'CONTROLS & SAVE',
+    setEdgeScroll: 'Edge Screen Scroll',
+    setCamSpeed: 'Cam',
+    saveBtn: '💾 Save Match',
+    loadBtn: '📂 Load Save',
+    reopenOnboard: '🎓 Replay 90s Training',
+    leaveBtn: 'Abort Match · Return to Lobby',
+    onboardHeader: (i, tot) => `TACTICAL DRILL · ${i} / ${tot}`,
+    onboardSkip: 'SKIP',
+    onboardDone: 'COMPLETE DRILL · +$300',
+    onboardSteps: {
+      select_move: ['① Select & Move Units', 'Drag-select or click your units on the field, then right-click to move or attack.', 'Hotkeys: [A] Attack-Move · [H] Home Base'],
+      produce_build: ['② Construct & Expand', 'Use the right build panel to construct buildings or tanks; click ground or press [L] to place.', 'Hotkeys: [B/N/C/K] Tabs · Shift ×5 Queue'],
+      cast_skill: ['③ Cast Tactical Powers', 'Trigger a Commander Power or Hero ability via the bottom dock or [F2 / Z / W].', 'Free cooldown abilities swing early skirmishes'],
+      surge_finish: ['④ Kill Streaks & Surge', 'Destroy enemies for combo bounties and charge Tactical Surge — press [T] at 100%!', 'Completion Bonus: +$300 War Funds'],
+    },
+    restartBtn: 'REMATCH',
+    backBtn: 'LOBBY',
+    nextMissionBtn: 'NEXT ACT →',
+    surgeName: 'TACTICAL SURGE',
+  },
+};
+
+let currentLang = 'zh';
+
+export function normalizeLang(lang) {
+  return lang === 'en' ? 'en' : 'zh';
+}
+
+export function getLang() {
+  return currentLang;
+}
+
+export function setLang(lang) {
+  currentLang = normalizeLang(lang);
+  return currentLang;
+}
+
+export function dict(lang = currentLang) {
+  return I18N[normalizeLang(lang)] || I18N.zh;
+}
+
+function setText(el, text) {
+  if (el && text !== undefined) el.textContent = text;
+}
+
+function setLabelKeepInput(inputId, text, doc) {
+  const inp = doc.getElementById(inputId);
+  const label = inp?.parentElement;
+  if (!label) return;
+  for (const node of [...label.childNodes]) {
+    if (node.nodeType === 3) node.remove();
+  }
+  label.appendChild(doc.createTextNode(` ${text}`));
+}
+
+export function applyDomLanguage(lang = currentLang, doc = typeof document !== 'undefined' ? document : null) {
+  const L = normalizeLang(lang);
+  currentLang = L;
+  if (!doc) return L;
+  const d = I18N[L];
+  if (doc.documentElement) doc.documentElement.lang = L === 'en' ? 'en' : 'zh-CN';
+
+  // Lobby tools
+  const langBtn = doc.getElementById('langBtn');
+  if (langBtn) { langBtn.textContent = d.langBtn; langBtn.title = d.langTitle; }
+  const setLangBtn = doc.getElementById('setLangBtn');
+  if (setLangBtn) setLangBtn.textContent = L === 'en' ? 'English ⇄ 中文' : '中文 ⇄ English';
+  const manualBtn = doc.getElementById('manualBtn');
+  if (manualBtn) {
+    const svg = manualBtn.querySelector('svg');
+    manualBtn.textContent = '';
+    if (svg) manualBtn.appendChild(svg);
+    manualBtn.appendChild(doc.createTextNode(d.manualBtn));
+  }
+
+  // Section headings via data-i18n
+  for (const el of doc.querySelectorAll('[data-i18n]')) {
+    const key = el.dataset.i18n;
+    if (typeof d[key] === 'string') el.textContent = d[key];
+  }
+
+  // Mode buttons
+  for (const btn of doc.querySelectorAll('.mode-btn[data-mode]')) {
+    const entry = d.modes[btn.dataset.mode];
+    if (Array.isArray(entry)) {
+      setText(btn.querySelector('b'), entry[0]);
+      setText(btn.querySelector('small'), entry[1]);
+    } else if (typeof entry === 'string') {
+      btn.textContent = entry;
+    }
+  }
+
+  // Mission cards
+  for (const btn of doc.querySelectorAll('.mission-btn[data-mission]')) {
+    const entry = d.missions[btn.dataset.mission];
+    if (entry) {
+      setText(btn.querySelector('span'), entry[0]);
+      setText(btn.querySelector('b'), entry[1]);
+      setText(btn.querySelector('small'), entry[2]);
+    }
+  }
+
+  // Maps (preserve preview <canvas>)
+  for (const btn of doc.querySelectorAll('.map-btn[data-map]')) {
+    const label = d.maps[btn.dataset.map];
+    if (!label) continue;
+    const cv = btn.querySelector('canvas');
+    btn.textContent = '';
+    if (cv) btn.appendChild(cv);
+    btn.appendChild(doc.createTextNode(label));
+  }
+
+  // Factions (preserve diamond <i>)
+  for (const btn of doc.querySelectorAll('.faction-btn[data-faction]')) {
+    const label = d.factions[btn.dataset.faction];
+    if (!label) continue;
+    const dot = btn.querySelector('i');
+    btn.textContent = '';
+    if (dot) btn.appendChild(dot);
+    btn.appendChild(doc.createTextNode(label));
+  }
+
+  // Difficulty (preserve bars <i>)
+  for (const btn of doc.querySelectorAll('.diff-btn[data-diff]')) {
+    const label = d.diffs[btn.dataset.diff];
+    if (!label) continue;
+    const bars = btn.querySelector('i');
+    btn.textContent = '';
+    if (bars) btn.appendChild(bars);
+    btn.appendChild(doc.createTextNode(label));
+  }
+
+  // Grace buttons
+  for (const btn of doc.querySelectorAll('.grace-btn[data-grace]')) {
+    setText(btn, d.graceOpts[btn.dataset.grace]);
+  }
+
+  // Showcase switcher tabs & drag hint
+  for (const btn of doc.querySelectorAll('.sc-btn[data-showcase]')) {
+    setText(btn, d.showcaseTabs[btn.dataset.showcase]);
+  }
+  setText(doc.querySelector('.craft-drag-hint'), d.dragHint);
+  setText(doc.getElementById('resumeLabel'), d.resumeLabel);
+
+  // Career dialog headings
+  setText(doc.getElementById('careerTitle'), d.careerTitle);
+
+  // Topbar, Settings, Sidebar tabs, Debrief buttons
+  setText(doc.querySelector('#topbar .brand'), d.brand);
+  setText(doc.getElementById('homeBtn'), d.topHome);
+  for (const b of doc.querySelectorAll('.q-btn[data-quality]')) setText(b, d.qualityBtns[b.dataset.quality]);
+  for (const b of doc.querySelectorAll('.q-btn[data-tod]')) setText(b, d.todBtns[b.dataset.tod]);
+  for (const b of doc.querySelectorAll('.q-btn[data-weather]')) setText(b, d.weatherBtns[b.dataset.weather]);
+  setLabelKeepInput('fpsChk', d.setFps, doc);
+  setLabelKeepInput('voiceChk', d.setVoice, doc);
+  setLabelKeepInput('muteChk', d.setMute, doc);
+  setLabelKeepInput('edgeScrollChk', d.setEdgeScroll, doc);
+  setText(doc.getElementById('saveGameBtn'), d.saveBtn);
+  setText(doc.getElementById('loadGameBtn'), d.loadBtn);
+  setText(doc.getElementById('reopenOnboardBtn'), d.reopenOnboard);
+  setText(doc.getElementById('leaveBtn'), d.leaveBtn);
+  setText(doc.getElementById('onboardSkip'), d.onboardSkip);
+  setText(doc.getElementById('onboardDone'), d.onboardDone);
+  setText(doc.getElementById('restartBtn'), d.restartBtn);
+  setText(doc.getElementById('backBtn'), d.backBtn);
+  setText(doc.getElementById('nextMissionBtn'), d.nextMissionBtn);
+  setText(doc.getElementById('surgeName'), d.surgeName);
+
+  for (const tab of doc.querySelectorAll('#tabs .tab[data-tab]')) {
+    const label = d.tabs[tab.dataset.tab];
+    if (!label) continue;
+    const kbd = tab.querySelector('kbd');
+    tab.textContent = label;
+    if (kbd) tab.appendChild(kbd);
+  }
+
+  return L;
+}

@@ -170,8 +170,14 @@ export class UI {
       sound.voiceEnabled = voiceChk.checked;
       voiceChk.onchange = () => {
         sound.voiceEnabled = !!voiceChk.checked;
+        sound.applyVolumes?.();
         saveUserSettings({ voice: sound.voiceEnabled });
+        if (sound.voiceEnabled) { sound.unlock?.(); sound.playVoice?.('building_ready', { urgent: true }); }
       };
+    }
+    const setLangBtn = document.getElementById('setLangBtn');
+    if (setLangBtn) {
+      setLangBtn.onclick = () => game.onToggleLang?.(true);
     }
     const edgeScrollChk = document.getElementById('edgeScrollChk');
     if (edgeScrollChk) {

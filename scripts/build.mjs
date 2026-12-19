@@ -78,12 +78,23 @@ export function buildDist({ root = ROOT, dist = DIST, quiet = false } = {}) {
     if (ext) throw new Error(`${relative(dist, cssFile)} 包含外部资源 URL: ${ext[0]}`);
   }
 
-  // 自动审计 3：assets/manifest.json 完整性校验
+  // 自动审计 3：assets/manifest.json 与 assets/vo/manifest.json 完整性校验
   const manifest = JSON.parse(readFileSync(join(dist, 'assets/manifest.json'), 'utf8'));
   for (const val of Object.values(manifest.terrain || {})) {
     for (const url of Object.values(val || {})) {
       if (typeof url === 'string' && !existsSync(join(dist, url))) {
         throw new Error(`manifest.json 地形资源缺失: ${url}`);
+      }
+    }
+  }
+  const voManifestPath = join(dist, 'assets/vo/manifest.json');
+  if (existsSync(voManifestPath)) {
+    const voManifest = JSON.parse(readFileSync(voManifestPath, 'utf8'));
+    for (const [id, entry] of Object.entries(voManifest.clips || {})) {
+      for (const [lang, url] of Object.entries(entry.files || {})) {
+        if (!existsSync(join(dist, url))) {
+          throw new Error(`vo/manifest.json 语音资源缺失 (${id}/${lang}): ${url}`);
+        }
       }
     }
   }

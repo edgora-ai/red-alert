@@ -21,6 +21,7 @@ const MIME = {
   '.webp': 'image/webp',
   '.woff2': 'font/woff2',
   '.glb': 'model/gltf-binary',
+  '.mp3': 'audio/mpeg',
 };
 
 export function createDistServer(distDir = DIST) {

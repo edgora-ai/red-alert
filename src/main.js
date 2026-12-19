@@ -17,7 +17,8 @@ import { UI, describeMode } from './render/ui.js';
 import { showDeployment } from './render/deployment.js';
 import { waitTerrainAssets } from './render/terrain.js';
 import { preloadModels } from './render/assetLoader.js';
-import { getQualityPreset, resolveQualityTier, loadUserSettings, toggleFullscreen } from './platform.js';
+import { getQualityPreset, resolveQualityTier, loadUserSettings, saveUserSettings, toggleFullscreen } from './platform.js';
+import { applyDomLanguage, dict, getLang, setLang } from './i18n.js';
 import { Sound } from './audio.js';
 
 const params = new URLSearchParams(location.search);
@@ -61,6 +62,10 @@ let lastAutoSaveTick = 0;
 try {
   sound = new Sound();
   const prefs = loadUserSettings();
+  const langParam = params.get('lang');
+  const initLang = (langParam === 'en' || langParam === 'zh') ? langParam : (prefs.lang || 'zh');
+  setLang(initLang);
+  sound.setLang(initLang);
   sound.voiceEnabled = prefs.voice !== false;
   game.edgeScroll = prefs.edgeScroll !== false;
   game.camSpeed = prefs.camSpeed ?? 1.0;
@@ -72,7 +77,7 @@ function quickSaveMatch(silent = false) {
   if (!snap) return false;
   if (!silent) {
     world.messages.push({ side: 'player', text: `💾 战局已保存（${snap.meta.label} · ${snap.meta.clock}，按 F9 随时快存）`, ttl: 160 });
-    sound?.play?.({ type: 'ready', kind: 'building' });
+    sound?.play?.({ type: 'ready', kind: 'building', silentVoice: true });
   }
   return true;
 }
@@ -84,7 +89,7 @@ function quickLoadMatch() {
   if (!restored) return false;
   startGame(restored);
   world.messages.push({ side: 'player', text: `📂 已读取战局存档（${restored.meta.label} · ${restored.meta.clock}）`, ttl: 160 });
-  sound?.play?.({ type: 'ready', kind: 'building' });
+  sound?.play?.({ type: 'ready', kind: 'building', silentVoice: true });
   return true;
 }
 
@@ -265,21 +270,11 @@ window.addEventListener('keydown', e => {
   if (e.key === 'Escape') manual.classList.add('hidden');
   if (e.key === 'F1') { e.preventDefault(); manual.classList.toggle('hidden'); }
 });
-const SHOWCASE_INFO = {
-  falcon: f => f === 'enemy'
-    ? ['XF–01R  /  CRIMSON FALCON', '赤隼指挥机', '折跃回溯　/　相位力场　/　星穹裂变', [74, 82, 96, 78]]
-    : ['XF–01  /  FALCON', '白隼指挥机', '折跃回溯　/　相位力场　/　星穹裂变', [74, 82, 96, 78]],
-  prism: () => ['PT–12  /  PRISM LANCE', '光棱折射坦克', '聚焦棱镜折射束　/　建筑高伤克星　/　Lv3 三螺旋激光', [58, 92, 66, 94]],
-  titan: () => ['MK–IV  /  AEGIS TITAN', '泰坦重型机甲', '四翼等离子光刃　/　全息前臂盾　/　主动技[W] 电磁贯穿炮', [96, 95, 52, 88]],
-  apoc: () => ['HV–09  /  APOCALYPSE', '天启四履带重坦', '热能激光瞄准　/　180mm 助推双炮　/　主动技[W] 聚变冲锋', [100, 94, 46, 82]],
-  kirov: () => ['KZ–77  /  KIROV DREADNOUGHT', '基洛夫重型飞艇', '铁甲鲨鱼嘴　/　磁暴背脊　/　高空地毯式航弹轰炸', [98, 98, 34, 60]],
-  carrier: () => ['CVN–X  /  METEOR CARRIER', '空天航母「陨星」', '力场机库峡谷　/　6 隐身光尾无人机　/　主动技[W] 蜂群突袭', [88, 92, 58, 100]],
-};
-const STAT_LABELS = ['装甲', '火力', '机动', '射程'];
 let showcaseKind = 'falcon';
 let manualShowcase = false;
 function syncShowcaseUI(faction) {
-  const info = (SHOWCASE_INFO[showcaseKind] ?? SHOWCASE_INFO.falcon)(faction);
+  const d = dict();
+  const info = (d.showcase[showcaseKind] ?? d.showcase.falcon)(faction);
   const specEl = document.getElementById('craftSpec');
   const titleEl = document.getElementById('craftTitle');
   const metaEl = document.getElementById('craftMeta');
@@ -289,7 +284,7 @@ function syncShowcaseUI(faction) {
   if (metaEl) metaEl.textContent = info[2];
   if (statsEl && info[3]) {
     statsEl.innerHTML = info[3].map((val, i) =>
-      `<div class="cs-item"><div class="cs-head"><span>${STAT_LABELS[i]}</span><strong>${val}</strong></div><div class="cs-bar"><i style="width:${val}%"></i></div></div>`
+      `<div class="cs-item"><div class="cs-head"><span>${d.statLabels[i]}</span><strong>${val}</strong></div><div class="cs-bar"><i style="width:${val}%"></i></div></div>`
     ).join('');
   }
   for (const btn of document.querySelectorAll('.sc-btn[data-showcase]')) {
@@ -344,18 +339,23 @@ function updateRules() {
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
   }
+  const d = dict();
   document.getElementById('rosterSummary').textContent = describeSeats(lobby.seats);
-  document.getElementById('startLabel').textContent = computers.length === lobby.seats.length ? '开始观战'
-    : activeMission ? `出击 · ${activeMission.act}` : '开始行动';
+  const actTag = activeMission ? (d.missions[activeMission.id]?.[0] || activeMission.act) : '';
+  document.getElementById('startLabel').textContent = computers.length === lobby.seats.length ? d.startSpectate
+    : activeMission ? d.startAct(actTag) : d.startDeploy;
   const money = document.querySelector('.fund-btn.active').textContent;
   const pace = document.querySelector('.grace-btn.active');
   const minutes = matchMinutes(lobby.seats, lobby.limit);
-  document.getElementById('modeDesc').textContent = activeMission ? `${activeMission.act}《${activeMission.name}》· ${activeMission.desc}`
+  const modeKeyCur = document.querySelector('.mode-btn.active')?.dataset.mode || 'classic';
+  document.getElementById('modeDesc').textContent = getLang() === 'en'
+    ? (activeMission ? `${d.missions[activeMission.id][0]} · ${d.missions[activeMission.id][1]} — ${d.missions[activeMission.id][3]}` : (d.modeDescs[modeKeyCur] || mode.desc))
+    : activeMission ? `${activeMission.act}《${activeMission.name}》· ${activeMission.desc}`
     : mixed ? `${mode.desc} · 已分席设置难度，点击下方难度可统一设置`
     : describeMode(mode, difficulty, Number(pace.dataset.grace));
   document.getElementById('rulesValue').textContent = activeMission
-    ? `$${activeMission.fund.toLocaleString()} / 战役剧本`
-    : `${money} / 首波${pace.textContent}${minutes ? ` / ${minutes} 分钟` : ''}`;
+    ? `$${activeMission.fund.toLocaleString()} / ${getLang() === 'en' ? 'Campaign' : '战役剧本'}`
+    : `${money} / ${getLang() === 'en' ? pace.textContent : `首波${pace.textContent}`}${minutes ? ` / ${minutes}${getLang() === 'en' ? 'm' : ' 分钟'}` : ''}`;
 }
 for (const selector of ['.diff-btn[data-diff]', '.faction-btn[data-faction]', '.grace-btn', '.fund-btn', '.map-btn', '.mode-btn', '.mission-btn']) {
   const group = document.querySelectorAll(selector);
@@ -394,36 +394,67 @@ const careerBadge = document.getElementById('careerBadge');
 const careerDialog = document.getElementById('careerDialog');
 function renderCareerDialog() {
   const c = loadCareer();
+  const d = dict();
   const winRate = c.matches > 0 ? Math.round((c.wins / c.matches) * 100) : 0;
   const sumEl = document.getElementById('careerSummary');
   if (sumEl) {
     sumEl.innerHTML = [
-      ['总场次', c.matches],
-      ['总胜场', c.wins],
-      ['综合胜率', `${winRate}%`],
-      ['最高连杀', `×${c.bestCombo || 0}`],
+      [d.careerStats[0], c.matches],
+      [d.careerStats[1], c.wins],
+      [d.careerStats[2], `${winRate}%`],
+      [d.careerStats[3], `×${c.bestCombo || 0}`],
     ].map(([k, v]) => `<div class="ck-card"><span>${k}</span><strong>${v}</strong></div>`).join('');
   }
   const actsEl = document.getElementById('careerCampaigns');
   if (actsEl) {
     actsEl.innerHTML = CAMPAIGN_ORDER.map(id => {
       const m = CAMPAIGN_MISSIONS[id];
+      const locM = d.missions[id];
       const g = c.missionRanks[id];
-      return `<div class="ca-card${g ? ' cleared' : ''}"><div><b>${m.act} · ${m.name}</b><small>${g ? '已通关' : '待出击'}</small></div><span class="ca-grade">${g || '—'}</span></div>`;
+      return `<div class="ca-card${g ? ' cleared' : ''}"><div><b>${locM ? `${locM[0]} · ${locM[1]}` : `${m.act} · ${m.name}`}</b><small>${g ? d.careerCleared : d.careerPending}</small></div><span class="ca-grade">${g || '—'}</span></div>`;
     }).join('');
   }
   const gridEl = document.getElementById('careerMedalsGrid');
   if (gridEl) {
     gridEl.innerHTML = CAREER_MEDALS.map(m => {
       const on = c.medals.includes(m.id);
-      return `<div class="cm-card${on ? ' unlocked' : ''}"><div class="cm-icon">${on ? m.icon : '🔒'}</div><div class="cm-body"><b>${m.name}</b><small>${m.desc}</small></div></div>`;
+      const loc = d.medals[m.id];
+      return `<div class="cm-card${on ? ' unlocked' : ''}"><div class="cm-icon">${on ? m.icon : '🔒'}</div><div class="cm-body"><b>${loc ? loc[0] : m.name}</b><small>${loc ? loc[1] : m.desc}</small></div></div>`;
     }).join('');
   }
 }
+function syncCareerBadge() {
+  const c = loadCareer();
+  if (careerBadge) careerBadge.textContent = dict().careerLabel(c.medals.length, CAREER_MEDALS.length, c.wins);
+}
 if (careerBadge) {
-  careerBadge.textContent = `★ 勋章 ${career.medals.length}/${CAREER_MEDALS.length}${career.wins ? ` · ${career.wins} 胜` : ''}`;
+  syncCareerBadge();
   careerBadge.onclick = () => { renderCareerDialog(); careerDialog?.showModal?.(); };
 }
+function switchLanguage(nextLang = null, audition = false) {
+  const lang = nextLang || (getLang() === 'zh' ? 'en' : 'zh');
+  applyDomLanguage(lang);
+  saveUserSettings({ lang });
+  sound?.setLang?.(lang);
+  syncCareerBadge();
+  if (careerDialog?.open) renderCareerDialog();
+  updateRules();
+  if (onboarding?.active) onboarding.renderStep();
+  const preloadText = document.getElementById('preloadText');
+  if (preloadText && document.getElementById('preloadStatus')?.classList.contains('ready')) {
+    preloadText.textContent = dict().preloadReady;
+  }
+  const preloadQuality = document.getElementById('preloadQuality');
+  if (preloadQuality) preloadQuality.textContent = dict().qualityBtns[resolveQualityTier()] || getQualityPreset(resolveQualityTier()).label;
+  if (audition && sound) {
+    sound.unlock();
+    sound.playVoice('tank_sel', { urgent: true });
+  }
+}
+game.onToggleLang = (audition = true) => switchLanguage(null, audition);
+const langBtn = document.getElementById('langBtn');
+if (langBtn) langBtn.onclick = () => switchLanguage(null, true);
+applyDomLanguage(getLang());
 document.getElementById('closeCareer')?.addEventListener('click', () => careerDialog?.close?.());
 for (const btn of document.querySelectorAll('.mission-btn[data-mission]')) {
   const grade = career.missionRanks[btn.dataset.mission];
@@ -469,12 +500,12 @@ else {
   const preloadText = document.getElementById('preloadText');
   const preloadFill = document.getElementById('preloadFill');
   const preloadQuality = document.getElementById('preloadQuality');
-  const qPreset = getQualityPreset(resolveQualityTier());
-  if (preloadQuality) preloadQuality.textContent = qPreset.label;
+  const qTier = resolveQualityTier();
+  if (preloadQuality) preloadQuality.textContent = dict().qualityBtns[qTier] || getQualityPreset(qTier).label;
   const setPreload = (done, total, ready = false) => {
     const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 100;
     if (preloadFill) preloadFill.style.width = `${pct}%`;
-    if (preloadText) preloadText.textContent = ready ? '战场 PBR 资产就绪 · 离线可玩' : `加载战场 PBR 贴图 ${done}/${total}`;
+    if (preloadText) preloadText.textContent = ready ? dict().preloadReady : dict().preloadLoading(done, total);
     preloadStatus?.classList.toggle('ready', ready);
   };
   Promise.all([

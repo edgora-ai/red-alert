@@ -1,0 +1,252 @@
+{
+  "version": 1,
+  "codec": "mp3",
+  "sampleRate": 22050,
+  "bitrateKbps": 32,
+  "langs": [
+    "zh",
+    "en"
+  ],
+  "clips": {
+    "building_ready": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/building_ready.mp3",
+        "en": "assets/vo/en/building_ready.mp3"
+      }
+    },
+    "unit_ready": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/unit_ready.mp3",
+        "en": "assets/vo/en/unit_ready.mp3"
+      }
+    },
+    "veh_ready": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/veh_ready.mp3",
+        "en": "assets/vo/en/veh_ready.mp3"
+      }
+    },
+    "tech_done": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/tech_done.mp3",
+        "en": "assets/vo/en/tech_done.mp3"
+      }
+    },
+    "under_attack": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/under_attack.mp3",
+        "en": "assets/vo/en/under_attack.mp3"
+      }
+    },
+    "low_power": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/low_power.mp3",
+        "en": "assets/vo/en/low_power.mp3"
+      }
+    },
+    "super_launch": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/super_launch.mp3",
+        "en": "assets/vo/en/super_launch.mp3"
+      }
+    },
+    "boss_kirov": {
+      "profile": "heavy",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/boss_kirov.mp3",
+        "en": "assets/vo/en/boss_kirov.mp3"
+      }
+    },
+    "boss_alert": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/boss_alert.mp3",
+        "en": "assets/vo/en/boss_alert.mp3"
+      }
+    },
+    "ace_promoted": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/ace_promoted.mp3",
+        "en": "assets/vo/en/ace_promoted.mp3"
+      }
+    },
+    "surge_ready": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/surge_ready.mp3",
+        "en": "assets/vo/en/surge_ready.mp3"
+      }
+    },
+    "surge_active": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/surge_active.mp3",
+        "en": "assets/vo/en/surge_active.mp3"
+      }
+    },
+    "reinf_arrived": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/reinf_arrived.mp3",
+        "en": "assets/vo/en/reinf_arrived.mp3"
+      }
+    },
+    "choice_ready": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/choice_ready.mp3",
+        "en": "assets/vo/en/choice_ready.mp3"
+      }
+    },
+    "victory": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/victory.mp3",
+        "en": "assets/vo/en/victory.mp3"
+      }
+    },
+    "defeat": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/defeat.mp3",
+        "en": "assets/vo/en/defeat.mp3"
+      }
+    },
+    "inf_sel": {
+      "profile": "radio_a",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/inf_sel.mp3",
+        "en": "assets/vo/en/inf_sel.mp3"
+      }
+    },
+    "inf_move": {
+      "profile": "radio_a",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/inf_move.mp3",
+        "en": "assets/vo/en/inf_move.mp3"
+      }
+    },
+    "tank_sel": {
+      "profile": "radio_b",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/tank_sel.mp3",
+        "en": "assets/vo/en/tank_sel.mp3"
+      }
+    },
+    "tank_move": {
+      "profile": "radio_b",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/tank_move.mp3",
+        "en": "assets/vo/en/tank_move.mp3"
+      }
+    },
+    "prism_sel": {
+      "profile": "radio_b",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/prism_sel.mp3",
+        "en": "assets/vo/en/prism_sel.mp3"
+      }
+    },
+    "prism_move": {
+      "profile": "radio_b",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/prism_move.mp3",
+        "en": "assets/vo/en/prism_move.mp3"
+      }
+    },
+    "air_sel": {
+      "profile": "radio_a",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/air_sel.mp3",
+        "en": "assets/vo/en/air_sel.mp3"
+      }
+    },
+    "air_move": {
+      "profile": "radio_a",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/air_move.mp3",
+        "en": "assets/vo/en/air_move.mp3"
+      }
+    },
+    "eng_sel": {
+      "profile": "radio_b",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/eng_sel.mp3",
+        "en": "assets/vo/en/eng_sel.mp3"
+      }
+    },
+    "eng_move": {
+      "profile": "radio_b",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/eng_move.mp3",
+        "en": "assets/vo/en/eng_move.mp3"
+      }
+    },
+    "heavy_sel": {
+      "profile": "heavy",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/heavy_sel.mp3",
+        "en": "assets/vo/en/heavy_sel.mp3"
+      }
+    },
+    "heavy_move": {
+      "profile": "heavy",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/heavy_move.mp3",
+        "en": "assets/vo/en/heavy_move.mp3"
+      }
+    },
+    "titan_sel": {
+      "profile": "heavy",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/titan_sel.mp3",
+        "en": "assets/vo/en/titan_sel.mp3"
+      }
+    },
+    "titan_move": {
+      "profile": "heavy",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/titan_move.mp3",
+        "en": "assets/vo/en/titan_move.mp3"
+      }
+    }
+  }
+}
