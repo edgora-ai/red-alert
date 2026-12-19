@@ -4,6 +4,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { Renderer } from '../src/render/renderer.js';
 import { Particles } from '../src/render/particles.js';
 import { UnitBatches } from '../src/render/unitBatches.js';
+import { makeReeds, makeBush, makePebbles, makeBarrier, makeLightPost } from '../src/render/models.js';
 import { BIOMES, getBiome, createTerrainField, createWorldFog, updateWorldFog } from '../src/render/terrain.js';
 import { loadManifest, getLoadedModel, applyTeamPaint } from '../src/render/assetLoader.js';
 import { GAME_MODES, T } from '../src/config.js';
@@ -436,4 +437,47 @@ test('PR7 三批次粒子反弹物理、冷却熔岩弹坑、履带压痕与氛�
   } finally {
     globalThis.document = prevDoc;
   }
+});
+
+test('PR8 生态微缩道具、车体后坐、战术车灯共享几何保护、采矿与生产活态火花、雷达扫描锥', () => {
+  // 1) 5 类生态与战术道具零 DOM 依赖即可构建有效网格
+  for (const fn of [makeReeds, makeBush, makePebbles, makeBarrier, makeLightPost]) {
+    const g = fn();
+    let meshes = 0;
+    g.traverse(o => { if (o.isMesh) meshes++; });
+    assert.ok(meshes >= 3, `${fn.name} 应包含多层细节网格`);
+  }
+
+  // 2) 坦克开火后坐抬头 + 共享车灯几何保护 + 矿车采矿火花 + 雷达扫描光锥 + 工厂焊接火花
+  const renderer = fixture(), { world, meshMap } = renderer;
+  const spawned = [];
+  renderer.particles = { spawn: o => spawned.push(o), buildDust() {}, chimney() {}, dust() {} };
+  renderer.headlightTex = new THREE.Texture();
+  renderer.headlightGeo = new THREE.PlaneGeometry(1.85, 1.05);
+  let sharedGeoDisposed = 0;
+  renderer.headlightGeo.addEventListener('dispose', () => sharedGeoDisposed++);
+
+  const tank = world.addUnit('player', 'apoc', 15, 15);
+  tank.recoil = 5;
+  const harv = world.addUnit('player', 'harvester', 16, 15);
+  harv.state = 'harvest';
+  const radar = world.addBuilding('player', 'radar', 13, 13);
+  const fac = world.addBuilding('player', 'factory', 17, 13);
+  fac.queue.push('cheetah');
+  world.updateFog();
+  renderer.animDt = 0.5;
+  renderer.syncEntities();
+
+  const tankRec = meshMap.get(tank.id);
+  assert.ok(tankRec.group.rotation.z > 0.05, '重坦开火应触发车身悬挂后坐抬头');
+  assert.ok(tankRec.headlight, '重型履带车应装配前车灯投影束');
+  const radarRec = meshMap.get(radar.id);
+  assert.ok(radarRec.group.userData.spin.obj.children.some(c => c.geometry?.type === 'CircleGeometry'), '雷达站旋转体应挂载全息扫描光锥');
+  assert.ok(spawned.some(p => p.layer === 'spark' && p.col1 === 0xffb830), '采矿车作业应迸发金矿开采星火');
+  assert.ok(spawned.some(p => p.layer === 'spark' && p.col1 === 0x5ce8ff), '生产中的战车工厂应冒出蓝白焊接火花');
+
+  // 载具死亡销毁绝不能误释放共享 headlightGeo 与 headlightTex
+  world.killEntity(tank);
+  renderer.syncEntities();
+  assert.equal(sharedGeoDisposed, 0, '共享车灯几何体在单个载具阵亡时绝不能被销毁');
 });

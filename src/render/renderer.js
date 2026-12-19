@@ -5,7 +5,10 @@ import * as THREE from '../../vendor/three.module.min.js';
 import { T, UNITS, BUILDINGS, WEAPONS, ECON, POWERS } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { UnitBatches } from './unitBatches.js';
-import { buildUnitModel, buildBuildingModel, makeTree, makeTree2, makeGrassTuft, makeRock, makeOre, makeCrate, makeBarrel, makeSandbags, makeWreck, SIDE_COLORS } from './models.js';
+import {
+  buildUnitModel, buildBuildingModel, makeTree, makeTree2, makeGrassTuft, makeReeds, makeBush, makePebbles,
+  makeBarrier, makeLightPost, makeRock, makeOre, makeCrate, makeBarrel, makeSandbags, makeWreck, SIDE_COLORS,
+} from './models.js';
 import { isHeroSharedTexture } from './heroModels.js';
 import { PostFX } from './postfx.js';
 import { Particles } from './particles.js';
@@ -186,6 +189,64 @@ function trackTexture() {
   return tex;
 }
 
+// 载具车头双束战术探照灯投影贴图（沿 +X 车头方向丝滑渐隐归零，绝无硬矩形裁边）
+function headlightTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = 128; cv.height = 64;
+  const c = cv.getContext('2d');
+  for (const cy of [20, 44]) {
+    const g = c.createLinearGradient(4, cy, 122, cy);
+    g.addColorStop(0, 'rgba(255,252,238,0.82)');
+    g.addColorStop(0.24, 'rgba(255,246,220,0.42)');
+    g.addColorStop(0.62, 'rgba(255,238,196,0.12)');
+    g.addColorStop(1, 'rgba(255,230,180,0)');
+    c.fillStyle = g;
+    c.beginPath();
+    c.moveTo(4, cy - 2.5);
+    c.lineTo(122, cy - 20);
+    c.lineTo(122, cy + 20);
+    c.lineTo(4, cy + 2.5);
+    c.closePath();
+    c.fill();
+  }
+  // 边缘柔化蒙版：上下与最右端平滑归零，融合地面毫无生硬边框
+  c.globalCompositeOperation = 'destination-in';
+  const mask = c.createRadialGradient(28, 32, 6, 46, 32, 74);
+  mask.addColorStop(0, 'rgba(0,0,0,1)');
+  mask.addColorStop(0.55, 'rgba(0,0,0,0.85)');
+  mask.addColorStop(0.86, 'rgba(0,0,0,0.22)');
+  mask.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = mask;
+  c.fillRect(0, 0, 128, 64);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// 雷达全息扫描光锥贴图：中心亮芯 → 向外径向羽化消散 + 扫描前沿锐利亮线（真实体积光感）
+function radarSweepTexture() {
+  const S = 128;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const c = cv.getContext('2d');
+  const g = c.createRadialGradient(64, 64, 4, 64, 64, 62);
+  g.addColorStop(0, 'rgba(255,255,255,0.92)');
+  g.addColorStop(0.28, 'rgba(255,255,255,0.52)');
+  g.addColorStop(0.68, 'rgba(255,255,255,0.16)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, S, S);
+  // 同心雷达距离刻度微弧
+  c.strokeStyle = 'rgba(255,255,255,0.28)';
+  c.lineWidth = 1.5;
+  for (const r of [24, 42]) {
+    c.beginPath(); c.arc(64, 64, r, 0, Math.PI * 2); c.stroke();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 // 商业级战术选中/悬停准星贴图：四段弧形角标 + 刻度齿 + 柔和内晕（纯白底，配合 material.color 任意着阵营/敌我色）
 function reticleTexture() {
   const cv = document.createElement('canvas');
@@ -238,6 +299,9 @@ export class Renderer {
     this.scorchTex = scorchTexture();
     this.moltenTex = moltenTexture();
     this.trackTex = trackTexture();
+    this.headlightTex = headlightTexture();
+    this.radarSweepTex = radarSweepTexture();
+    this.headlightGeo = new THREE.PlaneGeometry(1.95, 1.15);
     this.reticleTex = reticleTexture();
     this.scorchPool = [];
     this.scorchCursor = 0;
@@ -302,6 +366,7 @@ export class Renderer {
     this.buildGround();
     this.buildWater();
     this.buildClouds();
+    this.buildSkyBirds();
     this.buildDeco();
     this.buildGhost();
 
@@ -470,15 +535,63 @@ export class Renderer {
     }
     const tex = new THREE.CanvasTexture(cv);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.14, depthWrite: false });
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.055, depthWrite: false });
     const m = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), mat);
     m.rotation.x = -Math.PI / 2;
-    m.position.set(this.world.w / 2, 9, this.world.h / 2);
+    m.position.set(this.world.w / 2, 14.5, this.world.h / 2);
     m.renderOrder = 3;
     m.visible = this.quality.clouds;
     this.cloudMat = mat;
     this.cloudMesh = m;
     this.scene.add(m);
+  }
+
+  // ---------- 高空盘旋飞鸟群（极克制微动态剪影，让战场天空真正活起来，暂停自动冻结） ----------
+  buildSkyBirds() {
+    if (this.lowfx) return;
+    this.skyBirds = [];
+    const wingGeo = new THREE.BufferGeometry();
+    wingGeo.setAttribute('position', new THREE.Float32BufferAttribute([
+      0, 0, -0.05,  0.26, 0.02, 0.06,  0.04, 0, 0.08,
+    ], 3));
+    const birdMat = new THREE.MeshBasicMaterial({ color: 0x18222c, side: THREE.DoubleSide, transparent: true, opacity: 0.72 });
+    const w = this.world;
+    for (let i = 0; i < 6; i++) {
+      const g = new THREE.Group();
+      const left = new THREE.Mesh(wingGeo, birdMat);
+      const right = new THREE.Mesh(wingGeo, birdMat);
+      right.scale.x = -1;
+      g.add(left, right);
+      g.renderOrder = 4;
+      this.scene.add(g);
+      this.skyBirds.push({
+        g, left, right,
+        cx: w.w * (0.28 + (i % 3) * 0.22),
+        cz: w.h * (0.28 + Math.floor(i / 3) * 0.42),
+        rad: 7.5 + (i % 3) * 3.8,
+        alt: 8.6 + (i % 4) * 0.9,
+        spd: 0.14 + (i % 3) * 0.035,
+        phase: i * 1.15,
+        flapSpd: 6.2 + (i % 3) * 1.1,
+      });
+    }
+  }
+
+  syncSkyBirds() {
+    if (!this.skyBirds?.length) return;
+    const t = this.animTime ?? 0;
+    for (const b of this.skyBirds) {
+      const a = t * b.spd + b.phase;
+      const x = b.cx + Math.cos(a) * b.rad;
+      const z = b.cz + Math.sin(a) * b.rad * 0.82;
+      const vx = -Math.sin(a) * b.rad;
+      const vz = Math.cos(a) * b.rad * 0.82;
+      b.g.position.set(x, b.alt + Math.sin(t * 0.8 + b.phase) * 0.35, z);
+      b.g.rotation.y = Math.atan2(vx, vz);
+      const flap = Math.sin(t * b.flapSpd + b.phase * 2.1) * 0.48;
+      b.left.rotation.z = flap;
+      b.right.rotation.z = -flap;
+    }
   }
 
   // 世界坐标战争迷雾纹理（所有地表/水面/装饰着色器统一采样，根治 3D 物体穿迷雾发光）
@@ -550,15 +663,49 @@ export class Renderer {
     inst(makeTree2(), trees2, treeWind);
     inst(makeRock(), rocks);
     inst(makeOre(), ores);
-    // 战场道具：弹药箱/油桶/沙袋点缀开阔地（纯装饰）
+    // 战场道具：弹药箱/油桶/沙袋 + 水岸芦苇香蒲/林缘灌木/碎砾石 + 桥头与前哨战术防线（纯装饰，不占格）
     const props = [[], [], []];
+    const reeds = [], bushes = [], pebbles = [], barriers = [], lamps = [];
+    const onBridge = (x, z) => w.bridges?.some(br => Math.abs(x - br.x) < br.width * 0.65 && z >= 39 && z <= 57);
     for (let ty = 2; ty < w.h - 2; ty++)
       for (let tx = 2; tx < w.w - 2; tx++) {
-        if (w.tiles[w.idx(tx, ty)] !== T.GRASS) continue;
-        if (w.rift?.sites.some(p => Math.hypot(p.x - tx, p.y - ty) < 5)) continue;
-        if (tx < 26 && ty > 70) continue;   // 玩家出生区
-        if (tx > 70 && ty < 26) continue;   // 敌方出生区
+        const idx = w.idx(tx, ty);
+        if (w.tiles[idx] !== T.GRASS || w.bgrid[idx] !== -1) continue;
+        if (w.rift?.sites.some(p => Math.hypot(p.x - tx, p.y - ty) < 5.5)) continue;
+        let nearWater = false, nearRock = false, nearTree = false, nearOre = false;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const nt = w.tileAt(tx + dx, ty + dy);
+            if (nt === T.WATER) nearWater = true;
+            else if (nt === T.ROCK) nearRock = true;
+            else if (nt === T.TREE) nearTree = true;
+            else if (nt === T.ORE) nearOre = true;
+          }
+        }
         const seed = hash2(tx, ty, 99);
+        const s2 = hash2(tx, ty, 193);
+        const cx = tx + 0.24 + seed * 0.52, cz = ty + 0.24 + s2 * 0.52;
+        const onBr = onBridge(cx, cz);
+
+        // 水岸芦苇香蒲（紧贴河岸，避开桥面）
+        if (nearWater && !onBr && seed > 0.42) {
+          const sc = 0.82 + s2 * 0.55;
+          reeds.push({ x: cx, y: heightAt(cx, cz), z: cz, sx: sc, sy: sc * (0.9 + seed * 0.35), sz: sc, ry: seed * 6.28 });
+        }
+        // 林缘/岩麓低矮灌木丛
+        if (!onBr && ((nearTree && seed > 0.68) || (nearRock && seed > 0.78) || (!nearWater && seed > 0.986))) {
+          const sc = 0.72 + s2 * 0.58;
+          bushes.push({ x: cx, y: heightAt(cx, cz), z: cz, sx: sc, sy: sc, sz: sc, ry: s2 * 6.28 });
+        }
+        // 岸边/岩麓/矿床边缘碎砾石
+        if (!onBr && ((nearWater && s2 > 0.64) || (nearRock && s2 > 0.62) || (nearOre && s2 > 0.68))) {
+          const sc = 0.75 + seed * 0.65;
+          pebbles.push({ x: cx, y: heightAt(cx, cz), z: cz, sx: sc, sy: sc, sz: sc, ry: seed * 6.28 });
+        }
+
+        if (tx < 26 && ty > 70) continue;   // 玩家出生区留白
+        if (tx > 70 && ty < 26) continue;   // 敌方出生区留白
+        if (onBr) continue;
         if (seed > 0.99 && seed <= 0.994) {
           const x = tx + 0.3 + seed * 0.4, z = ty + 0.3 + ((seed * 53) % 1) * 0.4;
           props[0].push({ x, y: heightAt(x, z), z, s: 1, ry: seed * 6.28 });
@@ -570,9 +717,74 @@ export class Renderer {
           props[2].push({ x, y: heightAt(x, z), z, s: 1, ry: (seed * 100) % 6.28 });
         }
       }
+
+    // 河谷桥头军事哨卡情景化微景（防撞护墩 + 探照灯柱 + 沙袋/木箱/油桶，紧贴桥肩外侧不阻挡通行）
+    if (w.bridges) {
+      for (const br of w.bridges) {
+        for (const bz of [40.1, 55.9]) {
+          const dirSign = bz < 48 ? -1 : 1;
+          for (const sideSign of [-1, 1]) {
+            const px = br.x + sideSign * (br.width * 0.5 + 0.75);
+            const pz = bz + dirSign * 0.35;
+            if (!w.inBounds(Math.floor(px), Math.floor(pz))) continue;
+            const py = heightAt(px, pz);
+            barriers.push({ x: px, y: py, z: pz, s: 1.0, ry: sideSign * 0.38 });
+            lamps.push({ x: px + sideSign * 0.45, y: py, z: pz - dirSign * 0.4, s: 0.95, ry: sideSign > 0 ? Math.PI : 0 });
+            if (sideSign < 0) props[2].push({ x: px - 0.55, y: py, z: pz + dirSign * 0.55, s: 1.05, ry: 0.22 });
+            else {
+              props[0].push({ x: px + 0.52, y: py, z: pz + dirSign * 0.48, s: 0.95, ry: 0.4 });
+              props[1].push({ x: px + 0.85, y: py, z: pz + dirSign * 0.25, s: 1.0, ry: 1.1 });
+            }
+          }
+        }
+      }
+    }
+
+    // 初始建造厂与中立补给站外围工业道具（探照灯柱 + 防撞墩 + 补给箱，营造真实军营秩序感）
+    for (const b of w.entities.values()) {
+      if (b.kind !== 'building' || (b.type !== 'yard' && b.type !== 'outpost')) continue;
+      const rX = b.w * 0.5 + 0.85, rZ = b.h * 0.5 + 0.85;
+      const spots = [
+        [b.x - rX, b.y - rZ, 0.75],
+        [b.x + rX, b.y + rZ, -2.35],
+      ];
+      for (const [lx, lz, rot] of spots) {
+        const tx = Math.floor(lx), ty = Math.floor(lz);
+        if (!w.inBounds(tx, ty) || w.tiles[w.idx(tx, ty)] !== T.GRASS || w.bgrid[w.idx(tx, ty)] !== -1) continue;
+        const py = heightAt(lx, lz);
+        lamps.push({ x: lx, y: py, z: lz, s: 0.92, ry: rot });
+        barriers.push({ x: lx + (lx < b.x ? 0.55 : -0.55), y: py, z: lz, s: 0.88, ry: 0 });
+      }
+    }
+
     inst(makeCrate(), props[0]);
     inst(makeBarrel(), props[1]);
     inst(makeSandbags(), props[2]);
+    inst(makeBarrier(), barriers);
+    inst(makeLightPost(), lamps);
+    inst(makeReeds(), reeds, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.055, windBase: -0.20 } });
+    inst(makeBush(), bushes, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.022, windBase: -0.08 } });
+    if (pebbles.length) {
+      const pebModel = makePebbles();
+      const pMeshes = [];
+      pebModel.traverse(m => { if (m.isMesh) pMeshes.push(m); });
+      for (const src of pMeshes) {
+        if (this.worldFog) applyWorldFog(src.material, this.worldFog.uniforms);
+        const im = new THREE.InstancedMesh(src.geometry, src.material, pebbles.length);
+        im.castShadow = false;
+        im.receiveShadow = true;
+        pebbles.forEach((p, i) => {
+          dummy.position.set(p.x, p.y, p.z);
+          dummy.scale.set(p.sx, p.sy, p.sz);
+          dummy.rotation.set(0, p.ry, 0);
+          dummy.updateMatrix();
+          const local = new THREE.Matrix4().compose(src.position, src.quaternion, src.scale);
+          im.setMatrixAt(i, dummy.matrix.clone().multiply(local));
+        });
+        this.scene.add(im);
+        this.terrainLayers.push(im);
+      }
+    }
     // 3D 植被草簇点缀树缘、岩麓与水岸边缘（单次 InstancedMesh，零 draw-call 负担）
     const tufts = [];
     for (let ty = 1; ty < w.h - 1; ty++) {
@@ -778,6 +990,39 @@ export class Renderer {
         group.position.set(e.x, rec.baseY, e.y);
         this.scene.add(group);
         this.meshMap.set(e.id, rec);
+        // 重型地面载具战术前车灯投影束（增强行军与推进立体氛围，隐身幻影自动关闭）
+        if (e.kind === 'unit' && TRACKED.has(e.type) && e.type !== 'mirage' && this.headlightTex && this.headlightGeo) {
+          const isFoe = w.sides[e.side]?.faction === 'enemy';
+          const beam = new THREE.Mesh(
+            this.headlightGeo,
+            new THREE.MeshBasicMaterial({
+              map: this.headlightTex,
+              color: e.type === 'harvester' ? 0xffe49c : isFoe ? 0xffb078 : 0xd8f4ff,
+              transparent: true, opacity: 0.24, blending: THREE.AdditiveBlending, depthWrite: false,
+            }),
+          );
+          beam.rotation.x = -Math.PI / 2;
+          const lead = (e.type === 'apoc' || e.type === 'mcv' || e.type === 'harvester') ? 1.52 : 1.24;
+          beam.position.set(lead, 0.042, 0);
+          beam.renderOrder = 4;
+          group.add(beam);
+          rec.headlight = beam;
+        }
+        // 雷达站顶部全息扫描光锥（径向羽化+距离刻度微弧，缓慢旋转横扫，强化军事基地科技感）
+        if (e.kind === 'building' && e.type === 'radar' && group.userData?.spin?.obj) {
+          const sweep = new THREE.Mesh(
+            new THREE.CircleGeometry(2.35, 16, -0.34, 0.68),
+            new THREE.MeshBasicMaterial({
+              ...(this.radarSweepTex ? { map: this.radarSweepTex } : {}),
+              color: PAINT_HEX[paint] ?? 0x4ef0ff,
+              transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+            }),
+          );
+          sweep.rotation.x = -Math.PI / 2 + 0.16;
+          sweep.position.set(0, 0.18, 0);
+          sweep.renderOrder = 6;
+          group.userData.spin.obj.add(sweep);
+        }
         if (e.kind === 'building') {
           this.terrainSplat?.stampBuildingPad?.(e);
           if (w.tickCount > 5 && (e.side === w.humanSide || w.spectating)) {
@@ -862,11 +1107,12 @@ export class Renderer {
           if (leg.knee) leg.knee.rotation.x += (kneeT - leg.knee.rotation.x) * ease;
         });
       }
-      // 履带/轮式悬挂晃动（行驶时车身小幅起伏 + 泥地持久双轨履带压痕）
+      // 履带/轮式悬挂晃动（行驶起伏 + 开炮车体后坐抬头回弹 + 泥地持久双轨履带压痕）
       if (TRACKED.has(e.type)) {
+        const kick = (e.recoil || 0) / 5;
         if (e.path) {
           const t = this.animTime;
-          rec.group.rotation.z = Math.sin(t * 9 + e.id) * 0.022;
+          rec.group.rotation.z = Math.sin(t * 9 + e.id) * 0.022 + kick * 0.085;
           rec.group.rotation.x = Math.cos(t * 7.3 + e.id * 2) * 0.015;
           if (dt > 0) {
             if (rec.lastTrackX === undefined) { rec.lastTrackX = e.x; rec.lastTrackY = e.y; }
@@ -877,8 +1123,39 @@ export class Renderer {
             }
           }
         } else {
-          rec.group.rotation.z *= 0.86;
+          rec.group.rotation.z = rec.group.rotation.z * 0.80 + kick * 0.085;
           rec.group.rotation.x *= 0.86;
+        }
+      }
+      // 采矿车作业金矿开采星火（矿铲前迸发晶碎金光与采掘尘雾）
+      if (e.type === 'harvester' && e.state === 'harvest' && dt > 0 && (rec.mineFxT = (rec.mineFxT ?? 0) - dt) <= 0) {
+        rec.mineFxT = 0.14 + Math.random() * 0.12;
+        const mx = e.x + Math.cos(e.dir) * 0.65, mz = e.y + Math.sin(e.dir) * 0.65;
+        for (let i = 0; i < 3; i++) {
+          const a = e.dir + (Math.random() - 0.5) * 1.4;
+          this.particles?.spawn?.({
+            layer: 'spark', x: mx, y: 0.24, z: mz,
+            vx: Math.cos(a) * (1.2 + Math.random() * 1.6), vy: 1.4 + Math.random() * 1.4, vz: Math.sin(a) * (1.2 + Math.random() * 1.6),
+            life: 0.34, size: 0.14, sizeEnd: 0.03, col0: 0xfff6c0, col1: 0xffb830, alpha: 0.95, grav: -7.5, bounce: true,
+          });
+        }
+        this.particles?.spawn?.({
+          layer: 'smoke', x: mx, y: 0.16, z: mz,
+          vx: (Math.random() - 0.5) * 0.4, vy: 0.45, vz: (Math.random() - 0.5) * 0.4,
+          life: 0.55, size: 0.18, sizeEnd: 0.52, col0: 0xc29e4c, col1: 0x5c4a26, alpha: 0.26,
+        });
+      }
+      // 建筑生产车间工业活态火花与排气（生产队列运行中可肉眼看出基地满负荷运转）
+      if (e.kind === 'building' && e.queue?.length > 0 && dt > 0 && (rec.prodFxT = (rec.prodFxT ?? 0.3) - dt) <= 0) {
+        rec.prodFxT = 0.28 + Math.random() * 0.24;
+        const wx = e.x + (Math.random() - 0.5) * e.w * 0.45, wz = e.y + (Math.random() - 0.5) * e.h * 0.45;
+        for (let i = 0; i < 3; i++) {
+          const a = Math.random() * Math.PI * 2;
+          this.particles?.spawn?.({
+            layer: 'spark', x: wx, y: 0.42, z: wz,
+            vx: Math.cos(a) * (1.2 + Math.random() * 1.6), vy: 1.5 + Math.random() * 1.4, vz: Math.sin(a) * (1.2 + Math.random() * 1.6),
+            life: 0.36, size: 0.12, sizeEnd: 0.02, col0: 0xffffff, col1: 0x5ce8ff, alpha: 0.92, grav: -8.5, bounce: true,
+          });
         }
       }
       // 光学迷彩：狙击手半透明；幻影坦克整体变身（静止伪装成一棵树，开火现形）
@@ -1176,23 +1453,42 @@ export class Renderer {
           vy: heavy ? 0.85 : 0.55, life: 1.0 + Math.random() * 0.3, size: 0.2, sizeEnd: heavy ? 0.85 : 0.55,
           col0: heavy ? 0x3c3a38 : 0x6f6b66, col1: 0x151312, alpha: heavy ? 0.42 : 0.25, grav: -0.4,
         });
+        if (hpR < 0.45 && Math.random() < 0.6) {
+          const sx = e.x + (Math.random() - 0.5) * e.w * 0.5, sz = e.y + (Math.random() - 0.5) * e.h * 0.5;
+          for (let i = 0; i < 3; i++) {
+            const a = Math.random() * Math.PI * 2;
+            this.particles.spawn({
+              layer: 'spark', x: sx, y: 0.55, z: sz,
+              vx: Math.cos(a) * (1.4 + Math.random() * 2.2), vy: 1.6 + Math.random() * 2.0, vz: Math.sin(a) * (1.4 + Math.random() * 2.2),
+              life: 0.36 + Math.random() * 0.2, size: 0.14, sizeEnd: 0.02, col0: 0xfff0b0, col1: 0xff6214, alpha: 0.96, grav: -9.5, bounce: true,
+            });
+          }
+        }
         if (hpR < 0.25) {
           this.particles.spawn({
             x: e.x + (Math.random() - 0.5) * e.w * 0.5, y: 0.35, z: e.y + (Math.random() - 0.5) * e.h * 0.5,
             vx: (Math.random() - 0.5) * 0.3, vy: 1.0 + Math.random() * 0.4, vz: (Math.random() - 0.5) * 0.3,
-            life: 0.26 + Math.random() * 0.14, size: 0.13, sizeEnd: 0.3, col0: 0xffa040, col1: 0xff3300, alpha: 0.8, grav: 0.5,
+            life: 0.26 + Math.random() * 0.14, size: 0.15, sizeEnd: 0.34, col0: 0xffa848, col1: 0xff3300, alpha: 0.86, grav: 0.5,
           });
         }
       }
       if (rec.dmgSmokeT !== undefined) rec.dmgSmokeT -= dt;
 
-      // 重伤载具拖黑烟（战况可读性：残血坦克一路冒烟，不打血条也能读出血量）
-      if (e.kind === 'unit' && !UNITS[e.type]?.inf && !UNITS[e.type]?.fly && e.hp < e.maxHp * 0.35 && (rec.unitSmokeT ??= 0) <= 0) {
+      // 重伤载具拖黑烟与偶发电路打火（战况可读性：残血坦克一路冒烟带火星）
+      if (e.kind === 'unit' && !UNITS[e.type]?.inf && !UNITS[e.type]?.fly && e.hp < e.maxHp * 0.40 && (rec.unitSmokeT ??= 0) <= 0) {
         rec.unitSmokeT = 0.16 + Math.random() * 0.14;
         this.particles.spawn({
-          layer: 'smoke', x: e.x, y: 0.45, z: e.y, vx: (Math.random() - 0.5) * 0.2, vy: 0.7 + Math.random() * 0.4, vz: (Math.random() - 0.5) * 0.2,
-          life: 0.8 + Math.random() * 0.4, size: 0.15, sizeEnd: 0.55, col0: 0x3a3733, col1: 0x191715, alpha: 0.35, grav: -0.3,
+          layer: 'smoke', x: e.x, y: 0.45, z: e.y, vx: (Math.random() - 0.5) * 0.2, vy: 0.72 + Math.random() * 0.4, vz: (Math.random() - 0.5) * 0.2,
+          life: 0.85 + Math.random() * 0.4, size: 0.18, sizeEnd: 0.62, col0: 0x3a3733, col1: 0x191715, alpha: 0.42, grav: -0.3,
         });
+        if (Math.random() < 0.55) {
+          const a = Math.random() * Math.PI * 2;
+          this.particles.spawn({
+            layer: 'spark', x: e.x, y: 0.42, z: e.y,
+            vx: Math.cos(a) * 1.8, vy: 1.8 + Math.random() * 1.4, vz: Math.sin(a) * 1.8,
+            life: 0.34, size: 0.12, sizeEnd: 0.02, col0: 0xfff0b0, col1: 0xff5a12, alpha: 0.96, grav: -9.5, bounce: true,
+          });
+        }
       }
       if (rec.unitSmokeT !== undefined) rec.unitSmokeT -= dt;
 
@@ -1374,9 +1670,10 @@ export class Renderer {
         if (!sharedMaterials.has(m.material)) m.material.dispose();
         return;
       }
-      if (!m.isSprite) m.geometry.dispose();
+      if (!m.isSprite && m.geometry !== this.headlightGeo) m.geometry.dispose();
       if (m.material.map && m.material.map !== this.contactTex && m.material.map !== this.reticleTex
         && m.material.map !== this.scorchTex && m.material.map !== this.moltenTex && m.material.map !== this.trackTex
+        && m.material.map !== this.headlightTex && m.material.map !== this.radarSweepTex
         && m.material.map !== this.hitGlowTex && !isHeroSharedTexture(m.material.map)) {
         m.material.map.dispose();
       }
@@ -2924,15 +3221,21 @@ export class Renderer {
         );
         ring.rotation.x = -Math.PI / 2;
         ring.renderOrder = 6;
-        // 下落战术指令信标锥（右击下令时自上而下扎入地面，强化点击确认手感）
+        // 下落战术指令信标锥 + 旋转内圈战术菱环（强化右击下令微手感）
         const pin = new THREE.Mesh(
           new THREE.ConeGeometry(0.11, 0.28, 4),
           new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }),
         );
         pin.rotation.x = -Math.PI / 2; // 抵消父环 -PI/2 旋转并让锥尖朝下
         pin.renderOrder = 7;
-        ring.add(pin);
+        const inner = new THREE.Mesh(
+          new THREE.RingGeometry(0.08, 0.13, 4),
+          new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false }),
+        );
+        inner.renderOrder = 7;
+        ring.add(pin, inner);
         ring.userData.pin = pin;
+        ring.userData.inner = inner;
         this.markerPool.push(ring);
         this.scene.add(ring);
       }
@@ -2948,6 +3251,11 @@ export class Renderer {
         ring.userData.pin.position.set(0, 0, 0.16 + drop * 0.55);
         ring.userData.pin.material.color.setHex(colorHex);
         ring.userData.pin.material.opacity = Math.min(1, alpha * 1.35);
+      }
+      if (ring.userData.inner) {
+        ring.userData.inner.rotation.z = (1 - alpha) * 3.8;
+        ring.userData.inner.material.color.setHex(colorHex);
+        ring.userData.inner.material.opacity = alpha * 0.9;
       }
       markers[count++] = marker;
     }
@@ -3346,6 +3654,7 @@ export class Renderer {
     this.syncFx();
     this.syncHelpers();
     this.syncAmbient();
+    this.syncSkyBirds();
     this.particles.update(this.animDt);
     // 自适应性能：帧率持续 <40fps 自动降档粒子（0.6 → 0.35），手动 lowfx 不参与
     this.fpsAcc = (this.fpsAcc ?? 0) + this.frameDt;

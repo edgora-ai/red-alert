@@ -497,7 +497,7 @@ export class Particles {
         col0: 0xfff2b2, col1: 0xff6a14, alpha: 1, grav: -5.5, bounce: big,
       });
     }
-    // 重炮贴地炮口冲击波扬尘（增强重型坦克开炮厚重手感）
+    // 重炮贴地炮口冲击波扬尘 + 侧向抛射黄铜弹壳跳弹（增强重型坦克开炮厚重机械手感）
     if (big && alt <= 0.75) {
       this.ring(x + Math.cos(dir) * 0.2, z + Math.sin(dir) * 0.2, 0.14, 0.95, 0xffd28a, 0.2);
       for (let i = 0; i < 4; i++) {
@@ -506,6 +506,18 @@ export class Particles {
           layer: 'smoke', x: x + Math.cos(a) * 0.25, y: 0.09, z: z + Math.sin(a) * 0.25,
           vx: Math.cos(a) * 1.5, vy: 0.18 + Math.random() * 0.2, vz: Math.sin(a) * 1.5,
           life: 0.52, size: 0.24, sizeEnd: 0.68, col0: 0x867864, col1: 0x4c4338, alpha: 0.26, drag: 2.5,
+        });
+      }
+      // 侧向抛壳（黄铜壳在地上弹跳闪光）
+      const ejectA = dir + Math.PI * 0.56 + (Math.random() - 0.5) * 0.24;
+      for (let i = 0; i < 2; i++) {
+        const sp = 1.4 + Math.random() * 1.1;
+        this.spawn({
+          layer: 'spark',
+          x: x - Math.cos(dir) * 0.32, y: alt + 0.08, z: z - Math.sin(dir) * 0.32,
+          vx: Math.cos(ejectA + i * 0.15) * sp, vy: 2.1 + Math.random() * 0.9, vz: Math.sin(ejectA + i * 0.15) * sp,
+          life: 0.65 + Math.random() * 0.22, size: 0.11, sizeEnd: 0.08,
+          col0: 0xffea94, col1: 0xb47f24, alpha: 0.96, grav: -11.5, drag: 0.35, bounce: true,
         });
       }
     }

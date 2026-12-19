@@ -852,7 +852,7 @@ export function makeTree2() {
   return g;
 }
 
-// 3D 草簇/野灌丛（3 片交叉刀叶草丛，点缀树缘与岸坡，瞬间提升户外场景精致度）
+// 3D 草簇/野灌丛（5 片交叉刀叶草丛，点缀树缘与岸坡，瞬间提升户外场景精致度）
 export function makeGrassTuft() {
   const g = new THREE.Group();
   const bladeGeo = new THREE.ConeGeometry(0.055, 0.24, 3);
@@ -865,6 +865,97 @@ export function makeGrassTuft() {
     m.scale.set(0.8 + (i % 2) * 0.35, 0.75 + (i % 3) * 0.22, 0.55);
     g.add(m);
   }
+  return g;
+}
+
+// 河岸芦苇与香蒲丛（紧贴水岸湿地生长，配合 GPU 微风摇曳，打破生硬岸线）
+export function makeReeds() {
+  const g = new THREE.Group();
+  const stalkGeo = new THREE.CylinderGeometry(0.008, 0.018, 0.42, 4);
+  const headGeo = new THREE.CylinderGeometry(0.022, 0.020, 0.10, 5);
+  const stalkMatA = mat(0x3a522a, { rough: 0.92, metal: 0.0, noWear: true, flat: true });
+  const stalkMatB = mat(0x4e6632, { rough: 0.92, metal: 0.0, noWear: true, flat: true });
+  const headMat = mat(0x4f351e, { rough: 0.96, metal: 0.0, noWear: true, flat: true });
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + 0.2;
+    const rad = 0.04 + (i % 3) * 0.055;
+    const h = 0.78 + (i % 4) * 0.16;
+    const stalk = new THREE.Mesh(stalkGeo, i % 2 ? stalkMatA : stalkMatB);
+    stalk.position.set(Math.cos(a) * rad, 0.19 * h, Math.sin(a) * rad);
+    stalk.scale.set(1, h, 1);
+    stalk.rotation.set(Math.sin(a) * 0.24, a, -Math.cos(a) * 0.24);
+    g.add(stalk);
+    if (i < 3) {
+      const tip = new THREE.Mesh(headGeo, headMat);
+      tip.position.set(Math.cos(a) * (rad + 0.05), 0.34 * h, Math.sin(a) * (rad + 0.05));
+      tip.rotation.copy(stalk.rotation);
+      g.add(tip);
+    }
+  }
+  return g;
+}
+
+// 低矮林缘灌木丛（多层低饱和苔绿/松绿多面体叶团，填补树下与野地生态层次）
+export function makeBush() {
+  const g = new THREE.Group();
+  const lobes = [
+    [0.14, 0x254020, 0, 0.10, 0, [1.22, 0.72, 1.12]],
+    [0.11, 0x315229, 0.10, 0.09, 0.05, [1.05, 0.68, 1.0]],
+    [0.10, 0x1e361a, -0.09, 0.08, -0.06, [1.1, 0.66, 1.05]],
+    [0.09, 0x3e6232, 0.02, 0.15, -0.03, [0.95, 0.62, 0.92]],
+  ];
+  for (const [r, col, x, y, z, sc] of lobes) {
+    const m = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(r, 0),
+      mat(col, { rough: 0.94, metal: 0.0, noWear: true, flat: true }),
+    );
+    m.position.set(x, y, z);
+    m.scale.set(...sc);
+    m.rotation.set(x * 4, y * 7, z * 5);
+    m.castShadow = true;
+    g.add(m);
+  }
+  return g;
+}
+
+// 岸边/岩麓碎砾石群（微尺度地面碎石细节，显著强化近景自然过渡）
+export function makePebbles() {
+  const g = new THREE.Group();
+  const stones = [
+    [0.085, 0x5c6066, 0, 0.035, 0, [1.3, 0.55, 1.0]],
+    [0.062, 0x4b4f56, 0.14, 0.026, 0.08, [1.1, 0.48, 0.9]],
+    [0.055, 0x6b6d6e, -0.11, 0.024, -0.07, [1.2, 0.45, 1.15]],
+    [0.045, 0x51545a, 0.06, 0.020, -0.13, [0.95, 0.52, 1.2]],
+  ];
+  for (const [r, col, x, y, z, sc] of stones) {
+    const m = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(r, 0),
+      mat(col, { rough: 0.94, metal: 0.04, noWear: true, flat: true }),
+    );
+    m.position.set(x, y, z);
+    m.scale.set(...sc);
+    m.rotation.set(x * 5, z * 7, y * 4);
+    g.add(m);
+  }
+  return g;
+}
+
+// 战术混凝土防撞护墩（Jersey Barrier：倒梯形混凝土主体 + 顶缘琥珀警示反光条，用于桥头与前哨防线）
+export function makeBarrier() {
+  const g = new THREE.Group();
+  g.add(box(0.56, 0.11, 0.22, 0x767a7d, 0, 0.055, 0, { rough: 0.92, metal: 0.06 }));
+  g.add(box(0.54, 0.17, 0.12, 0x868b8e, 0, 0.17, 0, { rough: 0.88, metal: 0.08 }));
+  g.add(box(0.55, 0.035, 0.13, 0xd8a234, 0, 0.265, 0, { rough: 0.55, metal: 0.18, em: 0x8c5a08, emi: 0.35 }));
+  return g;
+}
+
+// 基地/桥头工业探照灯柱（深钢立杆 + 悬臂灯罩 + 高亮琥珀灯芯，点亮军事据点氛围）
+export function makeLightPost() {
+  const g = new THREE.Group();
+  g.add(box(0.16, 0.06, 0.16, 0x3b444d, 0, 0.03, 0, { rough: 0.75, metal: 0.45 }));
+  g.add(cyl(0.026, 0.038, 1.05, 0x45505c, 0, 0.54, 0, { seg: 6, rough: 0.52, metal: 0.55 }));
+  g.add(box(0.24, 0.04, 0.06, 0x3a434e, 0.10, 1.06, 0, { rough: 0.5, metal: 0.6 }));
+  g.add(box(0.14, 0.05, 0.10, 0xffe4a0, 0.18, 1.02, 0, { rough: 0.2, metal: 0.1, em: 0xffb84d, emi: 2.8 }));
   return g;
 }
 
