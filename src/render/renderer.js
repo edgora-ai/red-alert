@@ -1091,7 +1091,7 @@ export class Renderer {
     const model = buildBuildingModel(item, this.world.paint('player'));
     model.traverse(m => {
       if (!m.isMesh) return;
-      if (m.material?.map !== this.contactTex) m.material?.map?.dispose?.();
+      if (m.material?.map !== this.contactTex && !m.material?.map?.userData?.shared) m.material?.map?.dispose?.();
       m.material?.dispose?.();
       m.material = this.ghostHoloMat;
       m.castShadow = false;
@@ -1822,7 +1822,7 @@ export class Renderer {
       if (m.material.map && m.material.map !== this.contactTex && m.material.map !== this.reticleTex
         && m.material.map !== this.scorchTex && m.material.map !== this.moltenTex && m.material.map !== this.trackTex
         && m.material.map !== this.headlightTex && m.material.map !== this.radarSweepTex
-        && m.material.map !== this.hitGlowTex && !isHeroSharedTexture(m.material.map)) {
+        && m.material.map !== this.hitGlowTex && !m.material.map?.userData?.shared && !isHeroSharedTexture(m.material.map)) {
         m.material.map.dispose();
       }
       m.material.dispose();
@@ -3272,7 +3272,7 @@ export class Renderer {
     const mats = new Set();
     m.traverse(o => {
       if (o.isSprite) {
-        if (o.material?.map && o.material.map !== this.hitGlowTex) o.material.map.dispose();
+        if (o.material?.map && o.material.map !== this.hitGlowTex && !o.material.map?.userData?.shared) o.material.map.dispose();
         if (o.material) mats.add(o.material);
       } else if (o.isMesh || o.isLine) {
         o.geometry?.dispose();

@@ -5,11 +5,13 @@ import { Renderer } from '../src/render/renderer.js';
 import { Particles } from '../src/render/particles.js';
 import { UnitBatches } from '../src/render/unitBatches.js';
 import {
+  buildUnitModel, buildBuildingModel,
   makeReeds, makeBush, makePebbles, makeBarrier, makeLightPost,
   makeTree, makeRock, makeMineDerrick, makeCanyonPylon, makeHedgehog, makeRuinedWall,
   makeSnowPine, makeWillow, makeWildflowers, makeLilyPad, makeDeer, makeSwan, makeCrew,
 } from '../src/render/models.js';
 import { ScenicWorld, TIME_PRESETS, WEATHER_PRESETS } from '../src/render/scenicWorld.js';
+import { hullPlatePbr, industrialSteelPbr, concreteBunkerPbr, treadPbr, slatVentPbr } from '../src/render/militaryTextures.js';
 import { BIOMES, getBiome, createTerrainField, createWorldFog, updateWorldFog } from '../src/render/terrain.js';
 import { loadManifest, getLoadedModel, applyTeamPaint } from '../src/render/assetLoader.js';
 import { GAME_MODES, T } from '../src/config.js';
@@ -568,4 +570,74 @@ test('PR9 扩展：雪松/垂柳/野花/睡莲/梅花鹿/天鹅/地勤模型、�
 
   scenic.disposeGroup();
   assert.equal(scenic.group.children.length, 0, '换局清理后 ScenicWorld 应无残留节点');
+});
+
+test('PR10 常规主力载具、无人机与全套 13 栋基地建筑/防御炮塔 CAD 模型结构与动效挂点校验', () => {
+  const unitChecks = [
+    ['cheetah', g => g.userData.turret && g.userData.turret.userData.barrels?.length === 1],
+    ['tyrant', g => g.userData.turret && g.userData.turret.userData.barrels?.length === 2],
+    ['hunter', g => !!g.userData.turret],
+    ['harvester', g => !!g.userData.oreFill && g.userData.oreFill.visible === false],
+    ['mcv', g => !!g.userData.bob?.obj],
+    ['mirage', g => !!g.userData.tankGroup && !!g.userData.treeGroup],
+    ['aurora', g => !!g.userData.turret && !!g.userData.prism],
+    ['ghost', g => g.userData.rotors?.length === 4],
+    ['reaper', g => !!g.userData.turret && g.userData.rotors?.length === 1 && g.userData.rotors[0].userData.spinAxis === 'x'],
+  ];
+  for (const side of ['player', 'enemy']) {
+    for (const [type, check] of unitChecks) {
+      const g = buildUnitModel(type, side);
+      const meshes = [];
+      g.traverse(o => { if (o.isMesh) meshes.push(o); });
+      assert.ok(meshes.length >= 10, `${type}(${side}) 应由多层精雕 CAD 网格组成，实际 ${meshes.length}`);
+      assert.ok(check(g), `${type}(${side}) 缺少预期动效或结构挂点`);
+      if (type === 'cheetah' || type === 'tyrant' || type === 'hunter') {
+        assert.ok(meshes[0].material?.emissive, `${type}(${side}) 首网格材质必须支持 emissive 以兼容 UnitBatches 受击闪光`);
+      }
+    }
+  }
+
+  const bldChecks = [
+    ['yard', g => !!g.userData.spin?.obj],
+    ['power', g => !!g.userData.spin?.obj && g.userData.smokeStacks?.length === 2],
+    ['npower', g => g.userData.spinRings?.length === 2 && g.userData.smokeStacks?.length === 1],
+    ['refinery', g => !!g.userData.bob?.obj],
+    ['barracks', g => true],
+    ['factory', g => !!g.userData.spin?.obj && g.userData.smokeStacks?.length === 2],
+    ['radar', g => !!g.userData.spin?.obj && g.userData.spin.obj.rotation.z === 0],
+    ['repair', g => !!g.userData.spin?.obj && !!g.userData.bob?.obj],
+    ['tesla', g => !!g.userData.orb && g.userData.spinRings?.length === 2],
+    ['outpost', g => true],
+    ['laser', g => !!g.userData.bob?.obj],
+    ['sam', g => !!g.userData.spin?.obj],
+    ['railgun', g => !!g.userData.turret],
+  ];
+  for (const [type, check] of bldChecks) {
+    const g = buildBuildingModel(type, 'player');
+    let meshes = 0;
+    g.traverse(o => { if (o.isMesh) meshes++; });
+    assert.ok(meshes >= 10, `建筑 ${type} 应具备精雕 CAD 多层结构，实际 ${meshes}`);
+    assert.ok(check(g), `建筑 ${type} 缺少预期动画/炮塔/烟囱挂点`);
+  }
+
+  // 验证军工多通道 PBR 纹理生成器在无 DOM 时安全返回 null，在有 DOM Canvas 时生成带 shared 标记的三通道纹理
+  assert.equal(hullPlatePbr(0x255a96, 0x9eb0c0), null);
+  const prevDoc = globalThis.document;
+  const grad = { addColorStop() {} };
+  const stubCtx = new Proxy({
+    createLinearGradient: () => grad,
+    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+  }, { get: (t, k) => t[k] ?? (() => {}) });
+  globalThis.document = { createElement: () => ({ width: 256, height: 256, getContext: () => stubCtx }) };
+  try {
+    const hull = hullPlatePbr(0x255a96, 0x9eb0c0, { rx: 1.5, ry: 1.5 });
+    const steel = industrialSteelPbr(0x4a5765, { rx: 1.5, ry: 1.5 });
+    const conc = concreteBunkerPbr(0x888d8d, { rx: 1.5, ry: 1.5 });
+    assert.ok(hull?.map?.userData?.shared && hull?.normalMap?.userData?.shared && hull?.roughnessMap?.userData?.shared);
+    assert.ok(steel?.map?.userData?.shared && steel?.normalMap?.userData?.shared);
+    assert.ok(conc?.map?.userData?.shared && conc?.normalMap?.userData?.shared);
+  } finally {
+    globalThis.document = prevDoc;
+  }
 });

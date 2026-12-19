@@ -144,7 +144,7 @@ export class UnitBatches {
       batch.clearInstances();
       for (const part of batch.parts) part.geometry.dispose();
       for (const material of batch.materials) {
-        if (material.map !== this.contactTexture) material.map?.dispose();
+        if (material.map !== this.contactTexture && !material.map?.userData?.shared) material.map?.dispose();
         material.dispose();
       }
     }
