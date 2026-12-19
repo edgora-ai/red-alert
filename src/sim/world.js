@@ -11,6 +11,7 @@ import { resolveSeats, SPAWNS } from './roster.js';
 import { canTargetLayer, effectiveRange, updateCombat, updateProjectiles, splashDamage } from './combat.js';
 import { initRift, updateRift, castRiftSkill, rallyRift, onRiftKill, pickRiftModule } from './rift.js';
 import { initPowers, castPower, castHeroSkill, updatePowersAndCrates } from './powers.js';
+import { initRewards, onRewardKill, addSurge, triggerSurge, pickTacticalChoice, tickRewards } from './rewards.js';
 
 export class World {
   constructor(seed = 12345, seats) {
@@ -50,6 +51,7 @@ export class World {
     this.strikes = [];                      // 进行中的超武打击 {x, y, t, side, kind}
     this.fallouts = [];                     // 红军战术核弹残留辐射区
     initPowers(this);
+    initRewards(this);
   }
 
   // ---------- 基础查询 ----------
@@ -262,6 +264,7 @@ export class World {
       const def = this.defOf(e);
       this.addXp(killer, Math.round((def.cost || 300) * 0.3 + (e.maxHp || 100) * 0.35));
       if (this.rift) onRiftKill(this, e, killer);
+      onRewardKill(this, e, killer);
     }
   }
 
@@ -300,6 +303,8 @@ export class World {
       case 'unitSkill': return castHeroSkill(this, side, cmd.ids, cmd.x, cmd.y);
       case 'contest': return rallyRift(this, side);
       case 'pickModule': return pickRiftModule(this, side, cmd.id);
+      case 'surge': return triggerSurge(this, side);
+      case 'pickChoice': return pickTacticalChoice(this, side, cmd.id);
       case 'blink': case 'field': case 'nova': return castRiftSkill(this, side, cmd);
     }
   }
@@ -1116,6 +1121,7 @@ export class World {
         this.fx.push({ type: 'text', text: wasNeutral ? (bonus ? `占领！+$${bonus}` : '占领！') : '夺占！', color: '#7ee787', x: t.x, y: t.y - 1, ttl: 90, max: 90 });
         this.messages.push({ side: u.side, text: `${wasNeutral ? '已占领中立' : '已占领敌方'}${label}！`, ttl: 150 });
         this.events.push({ type: 'capture' });
+        addSurge(this, 22, t.x, t.y);
       }
       this.entities.delete(u.id);
     } else {
@@ -1309,6 +1315,7 @@ export class World {
     updateProjectiles(this);
     this.updateStrikes();
     updatePowersAndCrates(this);
+    tickRewards(this);
     if (this.strikeAlarm && --this.strikeAlarm.ttl <= 0) this.strikeAlarm = null;
     this.updateRepairPads();
     this.updateAutoRepair();

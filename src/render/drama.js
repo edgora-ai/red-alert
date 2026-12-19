@@ -12,6 +12,12 @@ const PORTRAITS = {
     <path d="M19 46c2-7 8-10 13-10s11 3 13 10" fill="url(#evaG)" opacity=".82"/>
     <path d="M12 32h9M43 32h9" stroke="#8ff7ff" stroke-width="1.5" opacity=".75"/>
   </svg>`,
+  ally_cmd: `<svg viewBox="0 0 64 64" aria-hidden="true">
+    <circle cx="32" cy="32" r="29" fill="none" stroke="#ffd864" stroke-width="1.5" stroke-dasharray="7 3" opacity=".68"/>
+    <path d="M16 32c0-10 7-17 16-17s16 7 16 17v8l-6 7H22l-6-7z" fill="rgba(255,212,74,.14)" stroke="#ffd864" stroke-width="1.8"/>
+    <path d="M20 29h24l-3 7H23z" fill="#6df2ff" opacity=".92"/>
+    <path d="M22 48c3-4 7-6 10-6s7 2 10 6" fill="none" stroke="#ffe48c" stroke-width="2.4"/>
+  </svg>`,
   enemy: `<svg viewBox="0 0 64 64" aria-hidden="true">
     <circle cx="32" cy="32" r="29" fill="none" stroke="#ff5c44" stroke-width="1.5" stroke-dasharray="5 3" opacity=".7"/>
     <polygon points="32,9 53,24 45,51 19,51 11,24" fill="rgba(255,68,48,.14)" stroke="#ff6c52" stroke-width="1.8"/>
@@ -42,8 +48,14 @@ export class DramaHUD {
     this.objEl = document.getElementById('campaignObj');
     this.objActEl = document.getElementById('objAct');
     this.objTextEl = document.getElementById('objText');
+    this.bonusEl = document.getElementById('campaignBonus');
+    this.comboEl = document.getElementById('comboToast');
+    this.comboCountEl = document.getElementById('comboCount');
+    this.comboLabelEl = document.getElementById('comboLabel');
+    this.comboBountyEl = document.getElementById('comboBounty');
     this.commsTtl = 0;
     this.bannerTtl = 0;
+    this.comboTtl = 0;
     this.aceAnnounced = false;
     this.reset();
   }
@@ -55,15 +67,18 @@ export class DramaHUD {
   reset() {
     this.commsTtl = 0;
     this.bannerTtl = 0;
+    this.comboTtl = 0;
     this.aceAnnounced = false;
     if (this.commsEl) { this.commsEl.hidden = true; this.commsEl.className = ''; }
     if (this.bannerEl) { this.bannerEl.hidden = true; this.bannerEl.className = ''; }
     if (this.objEl) this.objEl.hidden = true;
+    if (this.bonusEl) { this.bonusEl.hidden = true; this.bonusEl.classList.remove('done'); }
+    if (this.comboEl) { this.comboEl.hidden = true; this.comboEl.className = ''; }
   }
 
   showEva({ speaker = 'eva', callsign = 'EVA · 战术情报中枢', tone = 'ally', title = '', text = '' }, duration = 6.2) {
     if (!this.commsEl) return;
-    if (this.portraitEl) this.portraitEl.innerHTML = speaker === 'enemy' ? PORTRAITS.enemy : PORTRAITS.eva;
+    if (this.portraitEl) this.portraitEl.innerHTML = PORTRAITS[speaker] || PORTRAITS.eva;
     if (this.callsignEl) this.callsignEl.textContent = callsign;
     if (this.titleEl) this.titleEl.textContent = title;
     if (this.textEl) this.textEl.textContent = text;
@@ -81,11 +96,26 @@ export class DramaHUD {
     this.bannerTtl = duration;
   }
 
-  setObjective(act, name, stage, total, text) {
+  showCombo(count, label, bounty, tier = 1) {
+    if (!this.comboEl) return;
+    if (this.comboCountEl) this.comboCountEl.textContent = `×${count}`;
+    if (this.comboLabelEl) this.comboLabelEl.textContent = label;
+    if (this.comboBountyEl) this.comboBountyEl.textContent = `+$${bounty}`;
+    this.comboEl.className = `tier-${Math.min(5, tier)} show`;
+    this.comboEl.hidden = false;
+    this.comboTtl = 3.2;
+  }
+
+  setObjective(act, name, stage, total, text, bonusText = null, bonusDone = false) {
     if (!this.objEl) return;
     if (this.objActEl) this.objActEl.textContent = `${act} · ${name} (${stage}/${total})`;
     if (this.objTextEl) this.objTextEl.textContent = text;
     this.objEl.hidden = false;
+    if (this.bonusEl && bonusText) {
+      this.bonusEl.textContent = bonusText;
+      this.bonusEl.classList.toggle('done', !!bonusDone);
+      this.bonusEl.hidden = false;
+    }
   }
 
   consumeEvents(events, world) {
@@ -96,7 +126,9 @@ export class DramaHUD {
       } else if (e.type === 'dramaBanner') {
         this.showBanner(e.level || 'info', e.title, e.sub);
       } else if (e.type === 'objective') {
-        this.setObjective(e.act, e.name, e.stage, e.total, e.text);
+        this.setObjective(e.act, e.name, e.stage, e.total, e.text, e.bonusText, e.bonusDone);
+      } else if (e.type === 'combo') {
+        this.showCombo(e.count, e.label, e.bounty, e.tier);
       } else if (e.type === 'weatherShift') {
         if (e.tod) this.renderer?.setTimeOfDay?.(e.tod);
         if (e.weather) this.renderer?.setWeather?.(e.weather);
@@ -146,6 +178,13 @@ export class DramaHUD {
       if (this.bannerTtl <= 0 && this.bannerEl) {
         this.bannerEl.classList.remove('show');
         this.bannerEl.hidden = true;
+      }
+    }
+    if (this.comboTtl > 0) {
+      this.comboTtl -= dt;
+      if (this.comboTtl <= 0 && this.comboEl) {
+        this.comboEl.classList.remove('show');
+        this.comboEl.hidden = true;
       }
     }
   }

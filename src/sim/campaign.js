@@ -1,8 +1,9 @@
-// PR #12 三幕剧情战役引擎（纯模拟层，零 DOM、严格确定性）
+// PR #12/#15 三幕互动剧情战役引擎（纯模拟层，零 DOM、严格确定性）
 // 第 I 幕《晨雾桥头》 / 第 II 幕《黑曜石核灾》 / 第 III 幕《天基终局》
-// 驱动阶段目标、EVA 战术剧情播报、轨道/空降援军演出与高潮天象联动。
+// 驱动多阶段主线、支线悬赏、反派嘲讽/伏兵、高潮三选一战术抉择、Boss 反扑与天象骤变。
 
 import { BUILDINGS, T, TICK_RATE, UNITS } from '../config.js';
+import { addSurge, offerTacticalChoice } from './rewards.js';
 
 function canFootprint(world, def, tx, ty) {
   for (let dy = 0; dy < def.h; dy++) {
@@ -71,10 +72,12 @@ export const CAMPAIGN_MISSIONS = {
     tod: 'dawn',
     weather: 'mist',
     fund: 6500,
-    desc: '晨雾弥漫的大河要冲，死守双桥顶住红军装甲先锋，等待盟军空降援军后渡桥反攻！',
+    desc: '晨雾弥漫的大河要冲，死守双桥抗击沃尔科夫装甲先锋，在雷暴空降增援与战术抉择后渡桥反攻！',
+    bonusDesc: '支线悬赏：占领任意河谷中立补给站（+$1,200 & 战术狂热 +40%）',
     stages: [
-      '守住河谷双桥，击退红军先锋装甲突击',
-      '援军已空降就位！全军渡桥反攻并摧毁敌方指挥部',
+      '守住河谷双桥，击退沃尔科夫先头部队突击',
+      '雷暴增援已空降就位！做出战术抉择并渡桥强攻北岸指挥部',
+      '敌方指挥部告急！击溃沃尔科夫终极天启近卫队完成收官',
     ],
   },
   obsidian_core: {
@@ -87,10 +90,12 @@ export const CAMPAIGN_MISSIONS = {
     tod: 'dusk',
     weather: 'rain',
     fund: 8000,
-    desc: '雷暴倾盆的玄武峡谷，率领泰坦与光棱精锐突袭红军磁暴防线，引爆敌方核电站！',
+    desc: '雷暴倾盆的玄武峡谷，随陈凛上校率老兵泰坦与光棱突袭核电站，引爆电网瘫痪磁暴防线！',
+    bonusDesc: '支线悬赏：3 分钟内炸毁首座敌方核电站（+$1,500 闪电突袭奖）',
     stages: [
-      '突入玄武峡谷，摧毁敌方全部核电站瓦解磁暴电网',
-      '核电殉爆成功！乘胜荡平红军峡谷主基地',
+      '突入玄武峡谷，摧毁敌方核电站引爆电网连锁过载',
+      '电网崩塌！迎击红军紧急升空的基洛夫反扑并推进主基地',
+      '荡平黑曜石峡谷红军指挥中心',
     ],
   },
   orbital_endgame: {
@@ -103,10 +108,12 @@ export const CAMPAIGN_MISSIONS = {
     tod: 'night',
     weather: 'clear',
     fund: 12000,
-    desc: '夜战决战平原！统率泰坦、极光与浮空炮艇舰队，在天基离子炮与战术核弹交锋中击溃陨星航母编队！',
+    desc: '星夜决战平原！迎战沃尔科夫「陨星」航母与基洛夫空天舰队，在超武对轰与破晓总攻中终结战争！',
+    bonusDesc: '支线悬赏：击坠敌方「陨星」航母或基洛夫旗舰（+$2,000 & 离子炮冷却 -25s）',
     stages: [
-      '迎战红军空天旗舰编队，摧毁空天航母「陨星」与基洛夫',
-      '破晓降临！与轨道增援机甲汇合，发动最终总攻',
+      '迎战红军空天旗舰舰队，击坠「陨星」航母与基洛夫编队',
+      '破晓总攻！携手满级 Lv3 王牌泰坦与天基离子炮踏平红军堡垒',
+      '彻底摧毁红军总司令部，赢下未来战争最终胜利',
     ],
   },
 };
@@ -132,12 +139,13 @@ export class CampaignDirector {
     this.mission = CAMPAIGN_MISSIONS[missionId] ?? CAMPAIGN_MISSIONS.bridge_hold;
     this.stage = 0;
     this.beats = new Set();
+    this.bonusDone = false;
     this.initEnemyNpowers = 0;
+    this.initEnemyFlagships = 0;
     this.setup();
   }
 
-  setStage(idx) {
-    this.stage = Math.min(idx, this.mission.stages.length - 1);
+  syncState() {
     const objective = this.mission.stages[this.stage];
     this.world.campaignState = {
       missionId: this.mission.id,
@@ -146,7 +154,17 @@ export class CampaignDirector {
       stage: this.stage + 1,
       total: this.mission.stages.length,
       objective,
+      bonus: {
+        text: this.mission.bonusDesc,
+        done: this.bonusDone,
+      },
     };
+  }
+
+  setStage(idx) {
+    this.stage = Math.min(idx, this.mission.stages.length - 1);
+    this.syncState();
+    const objective = this.mission.stages[this.stage];
     this.world.events.push({
       type: 'objective',
       act: this.mission.act,
@@ -154,6 +172,30 @@ export class CampaignDirector {
       stage: this.stage + 1,
       total: this.mission.stages.length,
       text: objective,
+      bonusText: this.mission.bonusDesc,
+      bonusDone: this.bonusDone,
+    });
+  }
+
+  completeBonus(bounty, label, text) {
+    if (this.bonusDone) return;
+    this.bonusDone = true;
+    const w = this.world;
+    w.credits.player += bounty;
+    if (w.rewards) w.rewards.bountyEarned += bounty;
+    addSurge(w, 40);
+    this.syncState();
+    this.banner('gold', `✦ 支线悬赏达成 · +$${bounty.toLocaleString()}`, label);
+    this.eva('ally_cmd', '陈凛上校 · 战地嘉奖', 'gold', label, text);
+    w.events.push({
+      type: 'objective',
+      act: this.mission.act,
+      name: this.mission.name,
+      stage: this.stage + 1,
+      total: this.mission.stages.length,
+      text: this.mission.stages[this.stage],
+      bonusText: `✓ ${this.mission.bonusDesc}`,
+      bonusDone: true,
     });
   }
 
@@ -174,7 +216,6 @@ export class CampaignDirector {
     const ex = eYard?.x ?? 78, ey = eYard?.y ?? 18;
 
     if (m.id === 'bridge_hold') {
-      // 我方南岸前沿防守编队 + 快速成型基础建筑
       addBuildingNear(w, 'player', 'power', px - 4, py + 2);
       addBuildingNear(w, 'player', 'barracks', px + 4, py - 2);
       addBuildingNear(w, 'player', 'factory', px + 5, py + 3);
@@ -185,7 +226,7 @@ export class CampaignDirector {
       ]) {
         addUnitNear(w, 'player', t, bridgeX + dx, 48 + dy);
       }
-      // 敌方北岸先头部队直扑西桥
+      // 敌方北岸先锋直扑西桥
       const spear = [
         ['tyrant', -1.4, -9.5], ['tyrant', 1.5, -10.0],
         ['cheetah', -2.5, -11.5], ['hunter', 2.2, -11.5], ['rifle', 0, -12.0],
@@ -196,18 +237,17 @@ export class CampaignDirector {
         if (u) spearIds.push(u.id);
       }
       w.issueCommand('enemy', { type: 'attackmove', ids: spearIds, x: bridgeX, y: 58 });
-      this.eva('eva', 'EVA · 战术情报中枢', 'ally', `${m.act}《${m.name}》`,
-        '指挥官，侦测到红军重装先锋正从北岸扑向河谷双桥！务必稳住桥头阵地，盟军轨道援军正在调遣途中。');
+      this.eva('ally_cmd', '陈凛上校 · 第一装甲旅', 'ally', `${m.act}《${m.name}》`,
+        '指挥官！沃尔科夫的钢铁先锋正借晨雾强渡河谷双桥。顶住这波突击，轨道空降旅 35 秒后抵达桥头！');
     } else if (m.id === 'obsidian_core') {
       addBuildingNear(w, 'player', 'power', px - 4, py + 2);
       addBuildingNear(w, 'player', 'factory', px + 4, py + 2);
       addBuildingNear(w, 'player', 'radar', px + 2, py - 4);
       const t = addUnitNear(w, 'player', 'titan', px + 6, py - 5);
-      if (t) w.addXp(t, 260); // 老兵泰坦带队
+      if (t) w.addXp(t, 260);
       for (const [uType, dx, dy] of [['prism', 8, -4], ['prism', 7, -6], ['mirage', 9, -5], ['mirage', 5, -7], ['cheetah', 6, -3], ['engineer', 4, -5]]) {
         addUnitNear(w, 'player', uType, px + dx, py + dy);
       }
-      // 敌方玄武峡谷核电与磁暴阵列
       addBuildingNear(w, 'enemy', 'npower', ex - 6, ey + 4);
       addBuildingNear(w, 'enemy', 'npower', ex - 3, ey + 8);
       addBuildingNear(w, 'enemy', 'tesla', ex - 9, ey + 5);
@@ -215,10 +255,9 @@ export class CampaignDirector {
       addUnitNear(w, 'enemy', 'apoc', ex - 8, ey + 8);
       addUnitNear(w, 'enemy', 'tyrant', ex - 5, ey + 11);
       this.initEnemyNpowers = w.buildingsOf('enemy').filter(b => b.type === 'npower').length;
-      this.eva('eva', 'EVA · 战地突击频道', 'ally', `${m.act}《${m.name}》`,
-        '雷暴已覆盖玄武峡谷！敌方在谷底部署了重型核电站与磁暴线圈阵列。指挥老兵泰坦与光棱编队，直捣核电核心！');
+      this.eva('ally_cmd', '陈凛上校 · 幽灵突击队', 'ally', `${m.act}《${m.name}》`,
+        '雷暴已封锁玄武峡谷！敌方磁暴线圈全靠谷底两座核电站供能——炸毁首座核电站即可瘫痪整片电网！');
     } else if (m.id === 'orbital_endgame') {
-      // 终局决战：双方满科技 + 旗舰舰队 + 超武解锁
       addBuildingNear(w, 'player', 'power', px - 4, py + 2);
       addBuildingNear(w, 'player', 'factory', px + 5, py + 2);
       addBuildingNear(w, 'player', 'radar', px + 2, py - 4);
@@ -232,14 +271,14 @@ export class CampaignDirector {
       for (const [uType, dx, dy] of [['gunship', 6, -9], ['aurora', 10, -7], ['aurora', 8, -10], ['prism', 7, -6], ['longsword', 5, -5]]) {
         addUnitNear(w, 'player', uType, px + dx, py + dy);
       }
-      // 红军空天旗舰舰队
       addBuildingNear(w, 'enemy', 'npower', ex - 5, ey + 4);
       addBuildingNear(w, 'enemy', 'radar', ex - 2, ey + 6);
       for (const [uType, dx, dy] of [['carrier', -8, 8], ['kirov', -11, 6], ['kirov', -6, 11], ['apoc', -9, 9], ['apoc', -7, 7]]) {
         addUnitNear(w, 'enemy', uType, ex + dx, ey + dy);
       }
-      this.eva('enemy', '红军总帅 · 加密频道', 'danger', `${m.act}《${m.name}》`,
-        '「陨星」空天航母与基洛夫重型飞艇编队已升空！今夜，平原将成为你们的终局！');
+      this.initEnemyFlagships = w.unitsOf('enemy').filter(u => u.type === 'carrier' || u.type === 'kirov').length;
+      this.eva('enemy', '沃尔科夫元帅 · 加密广播', 'danger', `${m.act}《${m.name}》`,
+        '「陨星」空天航母与基洛夫舰队已封锁夜空！指挥官，今夜平原将是你们的钢铁坟场！');
     }
 
     w.events.push({ type: 'weatherShift', tod: m.tod, weather: m.weather, lightning: m.weather === 'rain' });
@@ -253,16 +292,38 @@ export class CampaignDirector {
       if (!this.beats.has('end')) {
         this.beats.add('end');
         if (w.winner === 'player') {
-          this.eva('eva', 'EVA · 战区捷报', 'gold', `${this.mission.act}任务完成`,
-            `出色完成《${this.mission.name}》作战目标！敌方防线已全面瓦解，全军进入胜利休整。`);
+          this.eva('ally_cmd', '陈凛上校 · 战区捷报', 'gold', `${this.mission.act} 胜利凯旋`,
+            `漂亮，指挥官！《${this.mission.name}》防线已全面攻破，全军士气高涨，准备迎接下一阶段战役！`);
+        } else {
+          this.eva('enemy', '沃尔科夫元帅 · 胜利宣告', 'danger', '防线失守',
+            '这就是你们的全部实力？整顿残部再来挑战我的钢铁军团吧！');
         }
       }
       return;
     }
 
     const m = this.mission;
+    const eYard = w.buildingsOf('enemy').find(b => b.type === 'yard');
+
     if (m.id === 'bridge_hold') {
-      // 35 秒或击毁 4 个敌方单位：盟军援军空降桥头 + 天气转为暴雨闪电高潮
+      // 支线悬赏：占领中立补给站
+      if (!this.bonusDone && w.buildingsOf('player').some(b => b.type === 'outpost')) {
+        this.completeBonus(1200, '河谷补给线已掌控', '工程师成功接管河谷前哨！额外军费 $1,200 与 40% 战术狂热已注入全军！');
+      }
+      // 节拍 2：18s 敌方东桥侧翼突击 + 沃尔科夫挑衅
+      if (!this.beats.has('flank') && w.tickCount >= 18 * TICK_RATE) {
+        this.beats.add('flank');
+        const eastBridgeX = w.bridges?.[1]?.x ?? 72.5;
+        const ids = [];
+        for (const [t, dx, dy] of [['tyrant', -1.5, -8], ['mlrs', 1.5, -10], ['rifle', 0, -9]]) {
+          const u = addUnitNear(w, 'enemy', t, eastBridgeX + dx, 48 + dy);
+          if (u) ids.push(u.id);
+        }
+        w.issueCommand('enemy', { type: 'attackmove', ids, x: eastBridgeX, y: 60 });
+        this.eva('enemy', '沃尔科夫元帅 · 加密嘲讽', 'danger', '东桥侧翼装甲突击！',
+          '光盯着西桥可不够！我的火箭炮与暴君纵队已从东桥包抄你们的后方！');
+      }
+      // 节拍 3（高潮）：35 秒或击毁 4 敌军 → 暴雨闪电 + 桥头轨道空降 + 互动战术抉择
       if (!this.beats.has('reinf') && (w.tickCount >= 35 * TICK_RATE || w.stats.player.kills >= 4)) {
         this.beats.add('reinf');
         const bridgeX = w.bridges?.[0]?.x ?? 20.5;
@@ -274,41 +335,100 @@ export class CampaignDirector {
         w.events.push({ type: 'podLand', x: bridgeX, y: dropY });
         w.events.push({ type: 'weatherShift', tod: 'dusk', weather: 'rain', lightning: true });
         this.banner('gold', '盟军援军空降到达', '猎豹 II、光棱坦克与步兵小队已空降河谷桥头！');
-        this.eva('eva', 'EVA · 空降指挥部', 'gold', '援军已就位 · 发起反攻',
-          '雷暴掩护已到位！轨道空降增援已落位南岸桥头，指挥官，立即率军渡桥击溃敌方基地！');
+        this.eva('eva', 'EVA · 空降指挥部', 'gold', '援军已就位 · 战术抉择就绪',
+          '雷暴掩护已到位！轨道空降增援已落位南岸桥头，请立即选择一项前线强化指令，渡桥反攻！');
+        offerTacticalChoice(w, '✦ 第 I 幕高潮 · 渡桥反攻抉择', '选择一项即时战区增援，一举击穿北岸防线', [
+          { id: 'drop_prism', tag: '光棱破甲', name: '空投双老兵光棱', desc: '前线再空降 2 台老兵光棱坦克，撕碎敌方重甲与塔群', tone: 'cyan' },
+          { id: 'surge_ammo', tag: '全军狂热', name: '超频急救 + $1,000', desc: '全军 14 秒超频冲锋 + 35% 急救 + $1,000 军费', tone: 'gold' },
+          { id: 'drop_titan', tag: '王牌机甲', name: '空投泰坦先锋组', desc: '轨道空投 1 台老兵泰坦机甲与 1 台老兵猎豹 II', tone: 'amber' },
+        ]);
         this.setStage(1);
+      }
+      // 节拍 4（Boss 终极反扑）：敌方主基地半血以下，沃尔科夫放出近卫天启！
+      if (!this.beats.has('lastStand') && eYard && eYard.hp < eYard.maxHp * 0.58) {
+        this.beats.add('lastStand');
+        const guard = spawnDropUnit(w, 'enemy', 'apoc', eYard.x - 4, eYard.y + 4, true);
+        if (guard) w.addXp(guard, 260);
+        spawnDropUnit(w, 'enemy', 'rocket', eYard.x - 2, eYard.y + 5, false);
+        this.banner('danger', '⚠ 沃尔科夫近卫天启出击！', '敌方指挥部濒临崩塌，终极老兵天启坦克已投入死守！');
+        this.eva('enemy', '沃尔科夫元帅 · 绝境反击', 'danger', '休想踏入指挥部半步！',
+          '启动近卫装甲协议！老兵「天启」重坦，碾碎这群渡桥的入侵者！');
+        this.setStage(2);
       }
     } else if (m.id === 'obsidian_core') {
       const aliveNpowers = w.buildingsOf('enemy').filter(b => b.type === 'npower').length;
       if (!this.beats.has('nukeDown') && this.initEnemyNpowers > 0 && aliveNpowers < this.initEnemyNpowers) {
         this.beats.add('nukeDown');
         w.credits.player += 2000;
+        // 电网连锁过载：立即 EMP 瘫痪敌方全部磁暴线圈 6 秒！
+        let stunnedCoils = 0;
+        for (const b of w.buildingsOf('enemy')) {
+          if (b.type === 'tesla' || b.type === 'laser') {
+            b.stun = Math.max(b.stun || 0, 6 * TICK_RATE);
+            w.fx.push({ type: 'emp', side: 'player', x: b.x, y: b.y, r: 2.8, ttl: 24, max: 24 });
+            stunnedCoils++;
+          }
+        }
         const pYard = w.buildingsOf('player')[0];
         const rx = (pYard?.x ?? 18) + 6, ry = (pYard?.y ?? 78) - 6;
         spawnDropUnit(w, 'player', 'titan', rx, ry, true);
         w.events.push({ type: 'weatherShift', tod: 'night', weather: 'rain', lightning: true });
-        this.banner('gold', '敌方核电殉爆 · 军费 +$2,000', '磁暴防线电力受创！轨道增援泰坦已空降！');
-        this.eva('eva', 'EVA · 战术情报中枢', 'gold', '连锁核爆触发',
-          '干得漂亮！敌方核电站已殉爆，磁暴电网陷入过载。额外军费与增援泰坦已空降就位！');
+        this.banner('gold', `敌方核电殉爆 · 军费 +$2,000`, `磁暴电网瘫痪 6 秒（${stunnedCoils} 座防塔离线）！轨道增援泰坦抵达！`);
+        this.eva('ally_cmd', '陈凛上校 · 战地突击', 'gold', '连锁核爆 · 电网瘫痪！',
+          '就是现在！核电殉爆引发了全谷过载，敌方磁暴线圈暂时停机！选好增援立刻全军突击！');
+        if (w.tickCount <= 180 * TICK_RATE) {
+          this.completeBonus(1500, '3 分钟闪电破核达成', '高速突袭摧毁首座核电站！总部额外拨发 $1,500 闪电突袭奖金！');
+        }
+        offerTacticalChoice(w, '✦ 第 II 幕高潮 · 峡谷破阵抉择', '趁敌方电网离线，选择你的致命追击方案');
       }
       if (!this.beats.has('stage2') && aliveNpowers === 0) {
         this.beats.add('stage2');
+        // 敌方绝望反扑：升空一艘基洛夫飞艇！
+        if (eYard) {
+          const kb = addUnitNear(w, 'enemy', 'kirov', eYard.x - 4, eYard.y + 4);
+          if (kb) w.issueCommand('enemy', { type: 'attackmove', ids: [kb.id], x: 48, y: 48 });
+        }
+        this.eva('enemy', '沃尔科夫元帅 · 紧急指令', 'danger', '基洛夫空艇紧急升空！',
+          '炸毁反应堆又怎样？让高空基洛夫把整条峡谷炸成废墟！');
         this.setStage(1);
+      }
+      if (!this.beats.has('finale2') && eYard && eYard.hp < eYard.maxHp * 0.5) {
+        this.beats.add('finale2');
+        this.setStage(2);
       }
     } else if (m.id === 'orbital_endgame') {
       const enemyFlagships = w.unitsOf('enemy').filter(u => u.type === 'carrier' || u.type === 'kirov').length;
+      // 支线悬赏：率先击坠任一旗舰
+      if (!this.bonusDone && this.initEnemyFlagships > 0 && enemyFlagships < this.initEnemyFlagships) {
+        w.superCd.player = Math.max(0, (w.superCd.player || 0) - 25 * TICK_RATE);
+        this.completeBonus(2000, '敌方空天旗舰陨落！', '天基轨道炮充能加速 25 秒 + $2,000 斩首赏金！把剩下的敌舰全部打下来！');
+      }
+      // 节拍 2：22s 敌方天启空降反击
+      if (!this.beats.has('redDrop') && w.tickCount >= 22 * TICK_RATE) {
+        this.beats.add('redDrop');
+        const ap = spawnDropUnit(w, 'enemy', 'apoc', 48, 44, true);
+        if (ap) w.issueCommand('enemy', { type: 'attackmove', ids: [ap.id], x: 24, y: 72 });
+        this.eva('enemy', '沃尔科夫元帅 · 轨道突击', 'danger', '重装天启空降中线！',
+          '你们的地面阵线不堪一击！天启突击群，给我碾平盟军中轴！');
+      }
+      // 节拍 3（破晓总攻）：28s 或敌方旗舰 ≤1 → 破晓降临 + 满级 Lv3 王牌泰坦空降 + 终局三选一
       if (!this.beats.has('dawnBreak') && (w.tickCount >= 28 * TICK_RATE || enemyFlagships <= 1)) {
         this.beats.add('dawnBreak');
         const pYard = w.buildingsOf('player')[0];
         const rx = (pYard?.x ?? 18) + 8, ry = (pYard?.y ?? 78) - 8;
         const ace = spawnDropUnit(w, 'player', 'titan', rx, ry, true);
-        if (ace) w.addXp(ace, 680); // 满级 Lv3 王牌泰坦登场！
+        if (ace) w.addXp(ace, 680); // 满级 Lv3 王牌泰坦！
         addUnitNear(w, 'player', 'gunship', rx + 2.5, ry - 1.5);
         w.events.push({ type: 'weatherShift', tod: 'dawn', weather: 'mist', lightning: false });
-        this.banner('gold', '破晓总攻 · Lv3 王牌泰坦空降', '晨光划破夜空，王牌泰坦与浮空炮艇加入终局决战！');
-        this.eva('eva', 'EVA · 轨道总指挥部', 'gold', '天基破晓增援',
-          '黑夜即将散去！满级 Lv3 精英王牌「泰坦」与「晨曦」炮艇已空降战区，天基离子炮授权就绪，终结这场战争！');
+        this.banner('gold', '破晓总攻 · Lv3 王牌泰坦空降', '晨光划破夜空，满级王牌泰坦与浮空炮艇加入终局决战！');
+        this.eva('ally_cmd', '陈凛上校 · 轨道总指挥部', 'gold', '天基破晓 · 决胜时刻',
+          '黎明来了！满级 Lv3 精英王牌「泰坦」已空降战区，下达最终增援命令，一举终结这场战争！');
+        offerTacticalChoice(w, '✦ 第 III 幕终局 · 破晓总攻抉择', '挑选你的终极决战王牌，向红军总司令部发起总攻');
         this.setStage(1);
+      }
+      if (!this.beats.has('finale3') && eYard && eYard.hp < eYard.maxHp * 0.5) {
+        this.beats.add('finale3');
+        this.setStage(2);
       }
     }
   }

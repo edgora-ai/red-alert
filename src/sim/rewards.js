@@ -1,0 +1,244 @@
+// PR #15 玩法正反馈、连杀悬赏、战术狂热爆发（Surge）与战中战术三选一系统
+// 纯模拟层：零 DOM、严格确定性（无 Math.random），支持全模式与战役剧本接入
+
+import { HERO_SKILLS, TICK_RATE, UNITS } from '../config.js';
+import { nearestOpen } from './pathfind.js';
+
+export const COMBO_WINDOW = 9 * TICK_RATE; // 9 秒连杀窗口
+export const SURGE_MAX = 100;
+export const SURGE_DURATION = 10 * TICK_RATE;
+
+export const COMBO_TIERS = [
+  { min: 7, label: '战神降临', bounty: 900, tier: 5 },
+  { min: 5, label: '钢铁洪流', bounty: 600, tier: 4 },
+  { min: 4, label: '势不可挡', bounty: 400, tier: 3 },
+  { min: 3, label: '三连突破', bounty: 240, tier: 2 },
+  { min: 2, label: '双杀连破', bounty: 120, tier: 1 },
+];
+
+export const DEFAULT_TACTICAL_CHOICES = [
+  {
+    id: 'drop_elite',
+    tag: '轨道增援',
+    name: '空降精锐装甲组',
+    desc: '前线附近立即空投 2 台老兵主力战车，直插敌阵',
+    tone: 'cyan',
+  },
+  {
+    id: 'surge_ammo',
+    tag: '战地超频',
+    name: '全军超频 + $1,000',
+    desc: '立即获 $1,000 军费，全军 14 秒超频并急救 35% 耐久',
+    tone: 'gold',
+  },
+  {
+    id: 'tech_rush',
+    tag: '王牌跃迁',
+    name: '冷却 -60% + 授勋',
+    desc: '全支援/超武冷却锐减 60%，3 台主力立即晋升老兵',
+    tone: 'amber',
+  },
+];
+
+function frontlineAnchor(world, side) {
+  const foes = world.opponents(side);
+  const foeRef = foes[0];
+  const armed = world.unitsOf(side).filter(u => u.weapon && !UNITS[u.type]?.fly);
+  if (armed.length && foeRef) {
+    armed.sort((a, b) => Math.hypot(a.x - foeRef.x, a.y - foeRef.y) - Math.hypot(b.x - foeRef.x, b.y - foeRef.y));
+    return { x: armed[0].x, y: armed[0].y };
+  }
+  const yard = world.buildingsOf(side).find(b => b.type === 'yard') || world.buildingsOf(side)[0];
+  return yard ? { x: yard.x + 3, y: yard.y - 3 } : { x: world.w / 2, y: world.h / 2 };
+}
+
+function dropVeteranUnit(world, side, type, ax, ay, xp = 260) {
+  const spot = nearestOpen(world, Math.floor(ax), Math.floor(ay), 6) || { x: Math.floor(ax), y: Math.floor(ay) };
+  const u = world.addUnit(side, type, spot.x + 0.5, spot.y + 0.5);
+  if (!u) return null;
+  u.dropPod = u.maxDropPod = 26;
+  if (xp > 0) world.addXp(u, xp);
+  world.stats[side].built++;
+  world.fx.push({ type: 'podLand', x: u.x, y: u.y, r: 2.2, ttl: 22, max: 22 });
+  return u;
+}
+
+export function initRewards(world) {
+  world.rewards = {
+    streak: { count: 0, until: 0, best: 0 },
+    surge: 0,
+    surgeReadyNotified: false,
+    surgeActiveUntil: 0,
+    bountyEarned: 0,
+    pendingChoice: null,
+    milestonesDone: new Set(),
+    choicesMade: 0,
+  };
+}
+
+export function addSurge(world, amount, x = null, y = null) {
+  const r = world.rewards;
+  if (!r || world.winner || world.observing || amount <= 0) return;
+  const prev = r.surge;
+  r.surge = Math.min(SURGE_MAX, r.surge + amount);
+  if (prev < SURGE_MAX && r.surge >= SURGE_MAX && !r.surgeReadyNotified) {
+    r.surgeReadyNotified = true;
+    world.events.push({ type: 'surgeReady', x: x ?? world.w / 2, y: y ?? world.h / 2 });
+    world.messages.push({ side: 'player', text: '🔥 战术狂热已充能 100%！按 T 键激活全军 10 秒超频爆发与急救！', ttl: 180 });
+  }
+}
+
+export function offerTacticalChoice(world, title, subtitle, options = null) {
+  const r = world.rewards;
+  if (!r || world.winner || world.observing) return false;
+  r.pendingChoice = {
+    title: title || '战区战术增援抉择',
+    subtitle: subtitle || '点选一项立即生效的战场扭转指令（不暂停战斗）',
+    options: options || DEFAULT_TACTICAL_CHOICES,
+  };
+  world.events.push({ type: 'choiceReady', title: r.pendingChoice.title });
+  return true;
+}
+
+export function onRewardKill(world, victim, killer) {
+  const r = world.rewards;
+  if (!r || world.winner || world.observing || world.rift) return;
+  if (!killer || killer.side !== world.humanSide || !world.hostile(killer.side, victim.side)) return;
+  const side = killer.side;
+  const def = world.defOf(victim);
+  const cost = def?.cost || 300;
+
+  // 1) 连杀窗口与递进悬赏金
+  if (world.tickCount <= r.streak.until) r.streak.count++;
+  else r.streak.count = 1;
+  r.streak.until = world.tickCount + COMBO_WINDOW;
+  if (r.streak.count > r.streak.best) r.streak.best = r.streak.count;
+
+  const comboTier = COMBO_TIERS.find(t => r.streak.count >= t.min);
+  if (comboTier) {
+    world.credits[side] += comboTier.bounty;
+    r.bountyEarned += comboTier.bounty;
+    world.fx.push({
+      type: 'text',
+      text: `${comboTier.label} ×${r.streak.count}  +$${comboTier.bounty}`,
+      color: comboTier.tier >= 4 ? '#ffbe4d' : '#ffe478',
+      x: victim.x, y: victim.y - 0.7, ttl: 68, max: 68,
+    });
+    world.events.push({
+      type: 'combo',
+      count: r.streak.count,
+      label: comboTier.label,
+      bounty: comboTier.bounty,
+      tier: comboTier.tier,
+      x: victim.x, y: victim.y,
+    });
+  }
+
+  // 2) 战术狂热充能（击毁重型/Boss/建筑充能更多）
+  const surgeGain = victim.kind === 'building' ? 14 : (cost >= 2000 ? 24 : cost >= 900 ? 12 : 8);
+  addSurge(world, surgeGain, victim.x, victim.y);
+
+  // 3) 非星核模式战中里程碑三选一（10 杀 / 25 杀，战役模式则由剧本掌控高潮节点）
+  if (!world.rift && !world.mode?.campaign && !r.pendingChoice) {
+    const kills = world.stats[side]?.kills || 0;
+    for (const ms of [10, 25]) {
+      if (kills >= ms && !r.milestonesDone.has(ms)) {
+        r.milestonesDone.add(ms);
+        offerTacticalChoice(
+          world,
+          ms === 10 ? '✦ 战功卓著 · 空投战术抉择' : '✦ 统帅嘉奖 · 终局突破抉择',
+          `已达成 ${ms} 次击毁！从以下三项即时增援中任选其一扭转战局`,
+        );
+        break;
+      }
+    }
+  }
+}
+
+export function triggerSurge(world, side) {
+  const r = world.rewards;
+  if (!r || world.winner || side !== world.humanSide || r.surge < SURGE_MAX) {
+    if (side === world.humanSide) world.events.push({ type: 'error' });
+    return false;
+  }
+  r.surge = 0;
+  r.surgeReadyNotified = false;
+  r.surgeActiveUntil = world.tickCount + SURGE_DURATION;
+  world.credits[side] += 400;
+  r.bountyEarned += 400;
+
+  let buffed = 0;
+  const anchor = frontlineAnchor(world, side);
+  for (const u of world.unitsOf(side)) {
+    if (!u.weapon) continue;
+    u.overclock = Math.max(u.overclock || 0, SURGE_DURATION);
+    u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.22);
+    if (u.maxShield > 0) u.shield = u.maxShield;
+    if (buffed < 8) {
+      world.fx.push({ type: 'pulse', side, x: u.x, y: u.y, r: 1.9, ttl: 16, max: 16 });
+    }
+    buffed++;
+  }
+  world.fx.push({ type: 'text', text: `🔥 战术狂热 ×${buffed}  +$400`, color: '#ffd858', x: anchor.x, y: anchor.y - 0.8, ttl: 85, max: 85 });
+  world.events.push({ type: 'surge', x: anchor.x, y: anchor.y, count: buffed });
+  world.events.push({ type: 'dramaBanner', level: 'gold', title: '🔥 战术狂热激活！全军超频冲锋', sub: `${buffed} 个作战单位攻速机动飙升 10 秒 · 耐久急救 +22% · 军费 +$400` });
+  return true;
+}
+
+export function pickTacticalChoice(world, side, choiceId) {
+  const r = world.rewards;
+  if (!r || world.winner || side !== world.humanSide || !r.pendingChoice) return false;
+  const opt = r.pendingChoice.options.find(o => o.id === choiceId);
+  if (!opt) return false;
+
+  const faction = world.sides[side]?.faction === 'enemy' ? 'enemy' : 'player';
+  const anchor = frontlineAnchor(world, side);
+
+  if (choiceId === 'drop_elite' || choiceId === 'drop_prism' || choiceId === 'drop_titan') {
+    const pair = choiceId === 'drop_titan'
+      ? [['titan', 260], ['cheetah', 260]]
+      : choiceId === 'drop_prism'
+        ? [['prism', 260], ['prism', 260]]
+        : faction === 'enemy' ? [['tyrant', 260], ['apoc', 180]] : [['cheetah', 260], ['prism', 260]];
+    dropVeteranUnit(world, side, pair[0][0], anchor.x - 1.8, anchor.y + 1.2, pair[0][1]);
+    dropVeteranUnit(world, side, pair[1][0], anchor.x + 1.8, anchor.y + 1.2, pair[1][1]);
+    world.events.push({ type: 'podLand', x: anchor.x, y: anchor.y });
+    world.fx.push({ type: 'text', text: `轨道精锐抵达！`, color: '#6df2ff', x: anchor.x, y: anchor.y - 0.8, ttl: 80, max: 80 });
+  } else if (choiceId === 'surge_ammo') {
+    world.credits[side] += 1000;
+    r.bountyEarned += 1000;
+    for (const u of world.unitsOf(side)) {
+      if (!u.weapon) continue;
+      u.overclock = Math.max(u.overclock || 0, 14 * TICK_RATE);
+      u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.35);
+      if (u.maxShield > 0) u.shield = u.maxShield;
+    }
+    world.fx.push({ type: 'pulse', side, x: anchor.x, y: anchor.y, r: 3.4, ttl: 20, max: 20 });
+    world.fx.push({ type: 'text', text: '全军超频急救 +$1,000', color: '#ffd858', x: anchor.x, y: anchor.y - 0.8, ttl: 80, max: 80 });
+    world.events.push({ type: 'surge', x: anchor.x, y: anchor.y });
+  } else if (choiceId === 'tech_rush') {
+    const cds = world.powerCd?.[side];
+    if (cds) for (const k of Object.keys(cds)) cds[k] = Math.floor(cds[k] * 0.4);
+    if (world.superCd?.[side] > 0) world.superCd[side] = Math.floor(world.superCd[side] * 0.4);
+    const armed = world.unitsOf(side).filter(u => u.weapon).sort((a, b) => (UNITS[b.type]?.cost || 0) - (UNITS[a.type]?.cost || 0));
+    for (const u of armed.slice(0, 3)) {
+      if (HERO_SKILLS[u.type] && u.skillCd > 0) u.skillCd = Math.floor(u.skillCd * 0.3);
+      world.addXp(u, 260);
+    }
+    world.fx.push({ type: 'text', text: '冷却 -60% · 三军授勋！', color: '#ffbe4d', x: anchor.x, y: anchor.y - 0.8, ttl: 80, max: 80 });
+    world.events.push({ type: 'techDone' });
+  }
+
+  r.choicesMade++;
+  r.pendingChoice = null;
+  world.messages.push({ side: 'player', text: `✦ 战术抉择已执行：${opt.name}！`, ttl: 150 });
+  return true;
+}
+
+export function tickRewards(world) {
+  const r = world.rewards;
+  if (!r) return;
+  if (r.streak.count > 0 && world.tickCount > r.streak.until) {
+    r.streak.count = 0;
+  }
+}

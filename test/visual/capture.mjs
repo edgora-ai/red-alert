@@ -694,6 +694,7 @@ const shots = [
     world.tickCount = 30 * 312;
     world.stats.player = { kills: 31, lost: 5, killsValue: 21400, mined: 26800, built: 14, superFired: 1, spent: 22900 };
     world.stats.enemy = { kills: 5, lost: 31, killsValue: 3400, mined: 18200, built: 11, superFired: 0, spent: 17400 };
+    world.rewards.streak.best = 5;
     world.winner = 'player';
     world.winReason = '成功守住河谷双桥并摧毁红军北岸指挥部';
     ui.overlayShown = false;
@@ -701,6 +702,32 @@ const shots = [
     renderer.render();
     game.paused = true;
   })()`, wait: 3 },
+  // PR #15 玩法刺激正反馈 + 连杀悬赏 + 战术狂热满格 + 战中战术三选一 + 支线悬赏达成 + 角色全息通讯
+  { name: 'gameplay-thrill-choice', url: '?ff&mission=bridge_hold&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer, drama, match } = window.__dbg;
+    world.tick();
+    world.addBuilding('player', 'outpost', 40, 72);
+    world.stats.player.kills = 5;
+    world.rewards.surge = 100;
+    match.campaign?.tick();
+    world.events.push({ type: 'combo', count: 5, label: '钢铁洪流', bounty: 600, tier: 4 });
+    drama?.consumeEvents(world.events, world);
+    world.events.length = 0;
+    const bridgeX = world.bridges?.[0]?.x ?? 20.5;
+    world.fog.fill(2); world.fogVersion++;
+    camera.x = bridgeX + 0.5; camera.y = 55.6; camera.dist = 16.2; camera.yaw = 0.28;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.05; renderer.animTime = 3.8;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    renderer.syncFx();
+    renderer.scenic?.triggerLightning(bridgeX + 4.4, 50.5);
+    renderer.scenic?.update(0.03, 3.8);
+    renderer.particles.update(0.12);
+    renderer.render();
+    game.paused = false; ui.update();
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

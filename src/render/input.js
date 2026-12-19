@@ -687,6 +687,7 @@ export class Input {
         case 'u': this.riftAction('rally'); break;
         case 'j': this.riftAction('pilot'); break;
         case 'l': this.riftAction('placeNearBase'); break;
+        case 't': if (!w.observing) w.issueCommand('player', { type: 'surge' }); break;
         case 'a': if (ids.length) this.attackMove = true; break;
         case 'r': // 巡逻模式：再左键/右键定第二点（Shift=排队追加，右键/Esc退出）
           if (this.selectedUnits().some(u => u.type !== 'harvester')) { this.patrolMode = true; this.attackMove = false; break; }
@@ -780,6 +781,15 @@ export class Input {
             if (pending?.choices?.[idx]) w.issueCommand('player', { type: 'pickModule', id: pending.choices[idx] });
           } else if (idx < 2) {
             this.startPowerTarget(idx);
+          }
+          break;
+        }
+        case 'f5': case 'f6': case 'f7': {
+          const opts = w.rewards?.pendingChoice?.options;
+          const idx = Number(k.slice(1)) - 5;
+          if (opts?.[idx]) {
+            e.preventDefault?.();
+            w.issueCommand('player', { type: 'pickChoice', id: opts[idx].id });
           }
           break;
         }

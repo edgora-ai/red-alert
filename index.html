@@ -36,6 +36,7 @@ window.addEventListener('error', () => {
     <canvas id="skyline" aria-hidden="true"></canvas>
     <canvas id="hangar" aria-hidden="true"></canvas>
     <div class="lobby-tools">
+      <div id="careerBadge" title="生涯战绩与解锁勋章">★ 勋章 0/7</div>
       <button id="manualBtn"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>指挥官手册</button>
       <button id="lobbyFsBtn" aria-label="全屏切换" title="全屏切换"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       <button id="soundBtn" aria-label="静音" title="静音"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="waves" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="quiet" d="m16 9 6 6m0-6-6 6"/></svg></button>
@@ -206,6 +207,11 @@ window.addEventListener('error', () => {
         <span id="objAct"></span>
         <span id="objText"></span>
       </div>
+      <div id="campaignBonus" hidden aria-live="polite"></div>
+      <div id="comboToast" hidden aria-live="polite">
+        <strong id="comboCount">×2</strong>
+        <span><b id="comboLabel">双杀连破</b><small id="comboBounty">+$120</small></span>
+      </div>
       <div id="dramaBanner" hidden aria-live="assertive">
         <b id="dramaTitle"></b>
         <small id="dramaSub"></small>
@@ -254,6 +260,7 @@ window.addEventListener('error', () => {
           </button>
         </div>
       </div>
+      <div id="tacticalPicker" hidden aria-label="战中战术增援三选一"></div>
       <div id="cmdDock" hidden aria-label="战术指挥坞">
         <div id="dockSel">
           <b id="dockUnit">待命指挥部</b>
@@ -301,6 +308,11 @@ window.addEventListener('error', () => {
             <b id="powerName1">电磁脉冲</b>
             <small id="powerState1">45s</small>
             <kbd>F3</kbd>
+          </button>
+          <button id="surgeBtn" class="dock-surge" title="战术狂热 (T)：击杀/占点/抢箱充能至 100%，激活全军 10 秒超频冲锋 + 耐久急救 + $400 补给">
+            <b id="surgeName">战术狂热</b>
+            <small id="surgeState">0%</small>
+            <kbd>T</kbd>
           </button>
         </div>
       </div>
@@ -372,6 +384,7 @@ window.addEventListener('error', () => {
         </div>
         <div id="overlayRank" aria-label="作战评级"></div>
       </div>
+      <div id="overlayMedals" hidden aria-label="解锁新勋章"></div>
       <div id="statsGrid"></div>
       <div class="debrief-actions">
         <button id="nextMissionBtn" hidden>进入下一幕 →</button>
