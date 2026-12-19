@@ -1,0 +1,19 @@
+{
+  "name": "未来战争 Future War",
+  "short_name": "未来战争",
+  "description": "离线可玩的 3D 现代科幻 RTS 遭遇战：支持 2–8 席组队混战、星核争夺与经典歼灭。",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#07111c",
+  "theme_color": "#07111c",
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

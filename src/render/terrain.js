@@ -7,13 +7,19 @@ import { T } from '../config.js';
 // ---------- 真实扫描 CC0 PBR 地表贴图异步加载（本地离线，加载完成后热切换，零首帧阻塞） ----------
 let _scannedCache = null;
 const _scannedListeners = new Set();
+const _progressListeners = new Set();
 
 function loadScannedTerrainTextures() {
   if (_scannedCache) return _scannedCache;
   if (typeof window === 'undefined' || typeof Image === 'undefined') return null;
   const loader = new THREE.TextureLoader();
   const keys = ['grass', 'dirt', 'rock', 'concrete'];
-  const state = { ready: false, promise: null, diff: {}, nor: {} };
+  const total = keys.length * 2;
+  const state = { ready: false, loaded: 0, total, promise: null, diff: {}, nor: {} };
+  const bump = () => {
+    state.loaded++;
+    for (const fn of _progressListeners) fn(state.loaded, state.total);
+  };
   const jobs = [];
   for (const k of keys) {
     const load = (url, srgb) => new Promise((resolve) => {
@@ -21,8 +27,9 @@ function loadScannedTerrainTextures() {
         tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
         tex.anisotropy = 8;
         tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        bump();
         resolve(tex);
-      }, undefined, () => resolve(null));
+      }, undefined, () => { bump(); resolve(null); });
     });
     jobs.push(load(`assets/textures/terrain/${k}_diff.jpg`, true).then(t => { state.diff[k] = t; }));
     jobs.push(load(`assets/textures/terrain/${k}_nor.jpg`, false).then(t => { state.nor[k] = t; }));
@@ -33,15 +40,24 @@ function loadScannedTerrainTextures() {
       for (const fn of _scannedListeners) fn(state);
       _scannedListeners.clear();
     }
+    _progressListeners.clear();
     return state.ready;
   });
   _scannedCache = state;
   return state;
 }
 
-export function waitTerrainAssets() {
+export function waitTerrainAssets(onProgress = null) {
   const s = loadScannedTerrainTextures();
-  return s ? s.promise : Promise.resolve(false);
+  if (!s) {
+    onProgress?.(1, 1);
+    return Promise.resolve(false);
+  }
+  if (onProgress) {
+    onProgress(s.loaded, s.total);
+    if (s.loaded < s.total) _progressListeners.add(onProgress);
+  }
+  return s.promise;
 }
 
 // 四张地图独立美术生态主题（地表/水体色板均使用物理线性空间 RGB，避免 ACES/sRGB 编码后发白发灰）

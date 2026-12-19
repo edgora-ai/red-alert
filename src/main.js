@@ -9,6 +9,9 @@ import { Minimap } from './render/minimap.js';
 import { Input } from './render/input.js';
 import { UI, describeMode } from './render/ui.js';
 import { showDeployment } from './render/deployment.js';
+import { waitTerrainAssets } from './render/terrain.js';
+import { preloadModels } from './render/assetLoader.js';
+import { getQualityPreset, resolveQualityTier, toggleFullscreen } from './platform.js';
 import { Sound } from './audio.js';
 
 const params = new URLSearchParams(location.search);
@@ -169,6 +172,10 @@ soundBtn.onclick = () => {
 };
 document.getElementById('manualBtn').onclick = () => manual.classList.remove('hidden');
 document.getElementById('closeHelp').onclick = () => manual.classList.add('hidden');
+const lobbyFsBtn = document.getElementById('lobbyFsBtn');
+const fsBtn = document.getElementById('fsBtn');
+if (lobbyFsBtn) lobbyFsBtn.onclick = () => toggleFullscreen();
+if (fsBtn) fsBtn.onclick = () => toggleFullscreen();
 document.getElementById('backBtn').onclick = () => location.assign(location.pathname);
 document.getElementById('leaveBtn').onclick = () => location.assign(location.pathname);
 window.addEventListener('keydown', e => {
@@ -257,6 +264,30 @@ else {
     closeDeployment?.setFaction?.(humanSeat?.faction === 'enemy' ? 'enemy' : 'player');
   }
   catch (e) { console.warn('机库预览不可用', e); }
+
+  // M6 首屏 PBR 纹理与资产预加载进度遥测（不阻塞选单交互，进战即热切换）
+  const preloadStatus = document.getElementById('preloadStatus');
+  const preloadText = document.getElementById('preloadText');
+  const preloadFill = document.getElementById('preloadFill');
+  const preloadQuality = document.getElementById('preloadQuality');
+  const qPreset = getQualityPreset(resolveQualityTier());
+  if (preloadQuality) preloadQuality.textContent = qPreset.label;
+  const setPreload = (done, total, ready = false) => {
+    const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 100;
+    if (preloadFill) preloadFill.style.width = `${pct}%`;
+    if (preloadText) preloadText.textContent = ready ? '战场 PBR 资产就绪 · 离线可玩' : `加载战场 PBR 贴图 ${done}/${total}`;
+    preloadStatus?.classList.toggle('ready', ready);
+  };
+  Promise.all([
+    waitTerrainAssets((done, total) => setPreload(done, total, done >= total)),
+    preloadModels(),
+  ]).then(() => setPreload(1, 1, true)).catch(() => setPreload(1, 1, true));
+
+  // M6 PWA Service Worker 注册（静态资产缓存优先 + 代码网络优先，离线无缝运行）
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator
+    && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
 }
 window.addEventListener('resize', () => {
   if (world?.rift && !game.userCam) frameRift();

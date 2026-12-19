@@ -5,6 +5,7 @@ import { SIDE_COLORS } from './renderer.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
 import { Scoreboard, scoreTeams, resultTable } from './scoreboard.js';
+import { getQualityPreset, loadUserSettings, resolveQualityTier, saveUserSettings } from '../platform.js';
 
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
 function defOfItem(item) { return UNITS[item] || BUILDINGS[item] || UPGRADES[item]; }
@@ -98,6 +99,9 @@ export class UI {
       alertBanner: document.getElementById('alertBanner'),
       gameState: document.getElementById('gameState'),
       diffBadge: document.getElementById('diffBadge'),
+      fpsBadge: document.getElementById('fpsBadge'),
+      qualityDesc: document.getElementById('qualityDesc'),
+      fpsChk: document.getElementById('fpsChk'),
       settings: document.getElementById('settings'),
       superWrap: document.getElementById('superWrap'),
       superBtn: document.getElementById('superBtn'),
@@ -135,6 +139,40 @@ export class UI {
     sfx.oninput = () => { sound.setSetting('sfx', sfx.value / 100); sound.play({ type: 'select' }); }; // 拖动即试听
     mus.oninput = () => sound.setSetting('music', mus.value / 100);
     mute.onchange = () => sound.setSetting('muted', mute.checked);
+
+    // M6 画质热切换与 FPS 显示开关
+    const userPref = loadUserSettings();
+    const activeTier = renderer?.qualityTier ?? resolveQualityTier();
+    const qBtns = [...document.querySelectorAll('.q-btn[data-quality]')];
+    const syncQualityUi = tier => {
+      const preset = getQualityPreset(tier);
+      for (const b of qBtns) {
+        const on = b.dataset.quality === preset.id;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+      }
+      if (this.el.qualityDesc) this.el.qualityDesc.textContent = preset.desc;
+    };
+    syncQualityUi(activeTier);
+    for (const b of qBtns) {
+      b.onclick = () => {
+        const tier = b.dataset.quality;
+        saveUserSettings({ quality: tier });
+        renderer?.setQuality?.(tier);
+        syncQualityUi(tier);
+        sound.play({ type: 'select' });
+      };
+    }
+    this.showFps = !!userPref.showFps;
+    if (this.el.fpsChk) {
+      this.el.fpsChk.checked = this.showFps;
+      this.el.fpsChk.onchange = () => {
+        this.showFps = !!this.el.fpsChk.checked;
+        saveUserSettings({ showFps: this.showFps });
+        this.el.fpsBadge?.classList.toggle('hidden', !this.showFps);
+      };
+    }
+    this.el.fpsBadge?.classList.toggle('hidden', !this.showFps);
 
     // 难度徽章
     const diff = DIFFS[game.diff] || DIFFS.normal;
@@ -493,6 +531,9 @@ export class UI {
     if (this.el.matchClock) {
       const sec = Math.floor(w.tickCount / TICK_RATE);
       this.el.matchClock.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+    }
+    if (this.el.fpsBadge && this.showFps && this.renderer) {
+      this.el.fpsBadge.textContent = `${this.renderer.fps ?? 60} FPS · ${this.renderer.quality?.label ?? '高画质'}`;
     }
     this.el.kills.textContent = `${w.stats.player.kills}/${w.stats.player.lost}`;
     const p = w.power.player;

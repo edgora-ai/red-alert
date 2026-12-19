@@ -3,7 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#07111c">
 <title>未来战争 Future War</title>
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%23ff5545'/></svg>">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/style.css">
@@ -34,6 +36,7 @@ window.addEventListener('error', () => {
     <canvas id="hangar" aria-hidden="true"></canvas>
     <div class="lobby-tools">
       <button id="manualBtn"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>指挥官手册</button>
+      <button id="lobbyFsBtn" aria-label="全屏切换" title="全屏切换"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       <button id="soundBtn" aria-label="静音" title="静音"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="waves" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="quiet" d="m16 9 6 6m0-6-6 6"/></svg></button>
     </div>
     <div class="briefing">
@@ -83,6 +86,12 @@ window.addEventListener('error', () => {
         </div>
       </details>
       <button id="startBtn"><span id="startLabel">开始行动</span><svg viewBox="0 0 40 24" aria-hidden="true"><path d="m1 1 8 11-8 11h7l8-11L8 1zm11 0 8 11-8 11h7l8-11-8-11zm11 0 8 11-8 11h7l8-11-8-11z"/></svg></button>
+      <div id="preloadStatus" aria-live="polite">
+        <span id="preloadDot"></span>
+        <span id="preloadText">加载战场 PBR 资产…</span>
+        <div id="preloadTrack"><i id="preloadFill"></i></div>
+        <span id="preloadQuality"></span>
+      </div>
     </div>
     <div class="craft-caption"><span id="craftSpec">XF–01 &nbsp; / &nbsp; FALCON</span><b id="craftTitle">白隼指挥机</b><p id="craftMeta">折跃回溯　/　相位力场　/　星穹裂变</p></div>
   </div>
@@ -121,11 +130,22 @@ window.addEventListener('error', () => {
     <span id="matchClock" class="clock" title="对局时长">00:00</span>
     <span id="gameState" class="badge"></span>
     <span id="diffBadge" class="badge diff"></span>
+    <span id="fpsBadge" class="badge fps hidden" title="实时帧率与画质档位"></span>
     <button id="scoreBtn" aria-expanded="false" aria-controls="battleRoster">战况</button>
     <button id="homeBtn" title="返回基地 H">基地</button>
     <button id="pauseBtn" title="暂停 / 继续 P">Ⅱ</button>
-    <button id="gearBtn" title="音频设置">⚙</button>
+    <button id="fsBtn" title="全屏切换">⛶</button>
+    <button id="gearBtn" title="画质与音频设置">⚙</button>
     <div id="settings" class="hidden">
+      <div class="set-head">画质预设</div>
+      <div class="quality-row" role="group" aria-label="画质档位">
+        <button type="button" class="q-btn" data-quality="high">高画质</button>
+        <button type="button" class="q-btn" data-quality="medium">中画质</button>
+        <button type="button" class="q-btn" data-quality="low">流畅</button>
+      </div>
+      <div id="qualityDesc" class="set-note"></div>
+      <div class="set-row"><label><input id="fpsChk" type="checkbox"> 显示帧率 / 画质</label></div>
+      <div class="set-sep"></div>
       <div class="set-row"><span>音效</span><input id="sfxVol" type="range" min="0" max="100" value="80"></div>
       <div class="set-row"><span>音乐</span><input id="musVol" type="range" min="0" max="100" value="50"></div>
       <div class="set-row"><label><input id="muteChk" type="checkbox"> 静音（M）</label></div>
