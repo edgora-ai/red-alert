@@ -44,7 +44,7 @@ export class Input {
     // 拖拽跟踪挂 window：拖出画布也能继续/完成框选
     window.addEventListener('mousemove', this._onMove = e => this.onMove(e));
     window.addEventListener('mouseup', this._onUp = e => this.onUp(e));
-    canvas.addEventListener('mouseleave', this._onMl = () => { this.mouse.inside = false; if (!this.dragStart) this.game.mouseTile = null; });
+    canvas.addEventListener('mouseleave', this._onMl = () => { this.mouse.inside = false; this.game.hoverId = null; if (!this.dragStart) this.game.mouseTile = null; });
     canvas.addEventListener('wheel', this._onWh = e => this.onWheel(e), { passive: false });
     // —— 触控最小可用链路：点选=左键 / 拖拽=框选 / 长按=右键命令 / 双指=缩放+拖屏 ——
     canvas.addEventListener('touchstart', this._onTs = e => this.onTouchStart(e), { passive: false });
@@ -359,11 +359,12 @@ export class Input {
     const t = this.s2t(cx, cy);
     this.game.mouseTile = overMap ? { tx: Math.floor(t.x), ty: Math.floor(t.y) } : null;
 
-    // 悬停敌人检测（节流）：有武装部队选中时切换攻击光标
+    // 悬停单位/建筑高亮 + 敌人攻击光标（节流）：提供即时商业 RTS 悬停触感反馈
     if ((this.hoverCd = (this.hoverCd || 0) - 1) <= 0) {
-      this.hoverCd = 6;
+      this.hoverCd = 4;
       const armed = this.selectedUnits().some(u => u.weapon);
-      const picked = inside ? this.pickAt(t.x, t.y) : null;
+      const picked = overMap ? this.pickAt(t.x, t.y) : null;
+      this.game.hoverId = picked?.id ?? null;
       this.hoverEnemy = !!(armed && picked?.side && this.world.hostile('player', picked.side));
       this.updateCursorState();
     }

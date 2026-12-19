@@ -330,13 +330,51 @@
 #minimap { border-radius: 1px; border: 1px solid rgba(90, 232, 255, 0.22); }
 
 #selinfo {
-  font-size: 11.5px;
+  font-size: 11px;
   color: #9bb4c9;
   min-height: 36px;
-  line-height: 1.5;
+  line-height: 1.48;
   border-top: 1px solid #264056;
-  padding-top: 6px;
+  padding-top: 5px;
 }
+#selinfo .sel-kpi { font-family: var(--font-display); color: #cde3f4; font-size: 11.5px; letter-spacing: 0.3px; }
+#selinfo .sel-kpi b { font-size: 10.5px; color: #79a7c7; font-weight: 600; }
+#selinfo .sel-prod { color: #7ee7a8; font-size: 11px; }
+
+/* 商业级单位/建筑/科技规格提示卡（带属性进度条与特性徽章） */
+#tooltip {
+  width: 244px;
+  padding: 10px 12px;
+  background: linear-gradient(165deg, rgba(13, 29, 45, 0.96), rgba(6, 14, 23, 0.98));
+  border: 1px solid #48708e;
+  border-left: 3px solid var(--accent-cyan);
+  clip-path: var(--chamfer-sm);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(164, 224, 255, 0.2);
+}
+#tooltip .tt-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+#tooltip .tt-name { color: #f0f8ff; font-size: 13.5px; font-weight: 700; }
+#tooltip .tt-cost { font-family: var(--font-display); font-size: 13.5px; font-weight: 700; color: #ffca63; }
+#tooltip .tt-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 7px; }
+#tooltip .tt-tags span {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 5px;
+  color: #a9d6f0;
+  background: rgba(25, 58, 84, 0.72);
+  border: 1px solid rgba(96, 174, 222, 0.32);
+}
+#tooltip .tt-bars { display: grid; gap: 4px; margin-bottom: 6px; }
+#tooltip .tt-bar { display: grid; grid-template-columns: 30px 1fr 38px; align-items: center; gap: 6px; font-size: 10.5px; color: #8fb1ca; }
+#tooltip .tt-bar i { display: block; height: 5px; background: #08131f; border: 1px solid #2b475e; overflow: hidden; }
+#tooltip .tt-bar b { display: block; height: 100%; background: var(--accent-cyan); }
+#tooltip .tt-bar b.hp { background: linear-gradient(90deg, #35c97a, #7ef5a8); }
+#tooltip .tt-bar b.dmg { background: linear-gradient(90deg, #ff7a45, #ffcf66); }
+#tooltip .tt-bar b.rng { background: linear-gradient(90deg, #3ea8ff, #7df9ff); }
+#tooltip .tt-bar b.spd { background: linear-gradient(90deg, #9886ff, #6fe4ff); }
+#tooltip .tt-bar em { font: 700 10.5px/1 var(--font-display); color: #dcebf7; text-align: right; font-style: normal; }
+#tooltip .tt-note { font-size: 11px; color: #b5cbe0; line-height: 1.45; }
+#tooltip .tt-sub { color: #ffae94; font-size: 10.5px; margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(90, 134, 168, 0.25); }
 
 /* ============ 经典模式底部统一战术指挥坞 ============ */
 #cmdDock {

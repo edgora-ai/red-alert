@@ -206,10 +206,12 @@ export class UI {
 
   setTab(tab) {
     if (this.world.observing) return;
+    const changed = this.tab !== tab;
     this.scoreboard.setOpen(false);
     this.tab = tab;
     document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
     this.rebuildGrid();
+    if (changed) this.sound?.play?.({ type: 'select' });
   }
 
   // main 注入：点击超武按钮 → 进入瞄准模式
@@ -258,37 +260,55 @@ export class UI {
   showTip(item, e) {
     const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
     const w = UNITS[item]?.weapon ? WEAPONS[UNITS[item].weapon] : (BUILDINGS[item]?.weapon ? WEAPONS[BUILDINGS[item].weapon] : null);
-    const rows = [];
-    rows.push(`<span class="tt-cost">造价 $${def.cost} · 建造 ${def.buildTime}s</span>`);
+    const statBar = (label, val, max, text, cls = '') =>
+      `<div class="tt-bar"><span>${label}</span><i><b class="${cls}" style="width:${Math.min(100, Math.max(4, Math.round(val * 100 / max)))}%"></b></i><em>${text}</em></div>`;
+    const bars = [];
+    const tags = [];
+    const notes = [];
     if (UPGRADES[item]) {
-      rows.push(def.desc);
-      rows.push('研发后全军永久生效');
-      if (def.side) rows.push(`<span class="tt-sub">${def.side === 'player' ? '蓝军专属科技' : '红军专属科技'}</span>`);
+      tags.push(def.side ? (def.side === 'player' ? '蓝军专属' : '红军专属') : '全军科技');
+      notes.push(def.desc);
+      notes.push('研发完成后对全军永久生效');
     } else if (UNITS[item]) {
-      rows.push(`耐久 ${def.hp} · ${ARMOR_NAMES[def.armor] || def.armor} · 速度 ${def.speed}`);
+      tags.push(ARMOR_NAMES[def.armor] || def.armor);
+      if (w?.canAir) tags.push('可对空');
+      if (def.fly) tags.push('空中');
+      if (def.stealth) tags.push('隐形');
+      if (def.capture) tags.push('占领');
+      if (def.harvester) tags.push('采矿');
+      if (def.deploys) tags.push('可展开');
+      bars.push(statBar('耐久', def.hp, 1200, def.hp, 'hp'));
       if (w) {
-        let fire = `火力 ${w.dmg}${w.burst ? `×${w.burst} 齐射` : ''} / ${(w.cooldown / 30).toFixed(0)}s · 射程 ${w.range}${w.canAir ? ' · 可对空' : ''}`;
-        if (w.chain) fire += ` · 链式跳跃×${w.chain + 1}`;
-        if (w.stun) fire += ' · 麻痹';
-        rows.push(fire);
+        const dps = Math.round((w.dmg * (w.burst || 1)) * 30 / w.cooldown);
+        bars.push(statBar('火力', dps, 120, `${w.dmg}${w.burst ? `×${w.burst}` : ''}`, 'dmg'));
+        bars.push(statBar('射程', w.range, 14, w.range, 'rng'));
       }
-      if (def.stealth) rows.push('光学迷彩：静止时隐形/伪装，开火现形');
-      if (def.capture) rows.push('可占领受损敌方建筑（<50%）');
-      if (def.harvester) rows.push('自动采矿运输');
-      if (def.deploys) rows.push('按 D 展开为建造厂');
-      if (def.fly) rows.push('飞行单位，无视地形');
+      bars.push(statBar('机动', def.speed, 6.5, def.speed.toFixed(1), 'spd'));
+      if (w?.chain) notes.push(`链式跳跃 ×${w.chain + 1}`);
+      if (w?.stun) notes.push('命中附加电磁麻痹');
+      if (def.stealth) notes.push('静止隐形/伪装，开火现形');
+      if (def.deploys) notes.push('按 D 就地展开为建造厂');
     } else {
-      rows.push(`耐久 ${def.hp}`);
-      if (def.power) rows.push(def.power > 0 ? `供电 +${def.power}` : `耗电 ${-def.power}`);
-      if (def.power < 0) rows.push('缺电时防御塔停机，生产速度减半');
-      if (w) rows.push(`火力 ${w.dmg} / ${w.cooldown / 30}s · 射程 ${w.range}${w.canAir ? ' · 可对空' : ''}`);
-      rows.push('受损时选中按 R 挂机维修（$0.5/HP）');
-      if (def.repair) rows.push('自动维修范围内载具（按耐久扣费）');
-      // 阵营限定项（如红军磁暴线圈）不进玩家侧生产列表
-      if (def.produces) rows.push('生产：' + playerProducts(item, this.world?.sides.player.faction).map(key => defOfItem(key).name).join('、'));
+      if (def.power) tags.push(def.power > 0 ? `供电 +${def.power}⚡` : `耗电 ${-def.power}⚡`);
+      if (w?.canAir) tags.push('防空');
+      if (def.repair) tags.push('自动维修');
+      bars.push(statBar('耐久', def.hp, 2000, def.hp, 'hp'));
+      if (w) {
+        const dps = Math.round(w.dmg * 30 / w.cooldown);
+        bars.push(statBar('火力', dps, 120, `${w.dmg}`, 'dmg'));
+        bars.push(statBar('射程', w.range, 14, w.range, 'rng'));
+      }
+      if (def.produces) notes.push('可产：' + playerProducts(item, this.world?.sides.player.faction).map(key => defOfItem(key).name).join('、'));
+      if (def.power < 0) notes.push('缺电时防御塔停机、产速减半');
+      if (def.repair) notes.push('自动维修范围内友方载具（$0.5/HP）');
     }
-    if (def.prereq) rows.push(`<span class="tt-sub">前置：${def.prereq.map(key => defOfItem(key).name).join('/')}</span>`);
-    this.el.tooltip.innerHTML = `<div class="tt-name">${def.name}</div>` + rows.map(r => `<div>${r}</div>`).join('');
+    const prereq = def.prereq ? `<div class="tt-sub">前置：${def.prereq.map(key => defOfItem(key).name).join(' / ')}</div>` : '';
+    this.el.tooltip.innerHTML =
+      `<div class="tt-head"><span class="tt-name">${def.name}</span><span class="tt-cost">$${def.cost}</span></div>` +
+      `<div class="tt-tags"><span>⏱ ${def.buildTime}s</span>${tags.map(t => `<span>${t}</span>`).join('')}</div>` +
+      (bars.length ? `<div class="tt-bars">${bars.join('')}</div>` : '') +
+      notes.map(n => `<div class="tt-note">${n}</div>`).join('') +
+      prereq;
     this.el.tooltip.classList.remove('hidden');
     this.moveTip(e);
   }
@@ -408,7 +428,7 @@ export class UI {
     }
     this.el.kills.textContent = `${w.stats.player.kills}/${w.stats.player.lost}`;
     const p = w.power.player;
-    const standby = p.supply === 0 && p.demand === 0;
+    const standby = p.supply === 0 && p.demand === 0 && !w.buildingsOf('player').some(b => BUILDINGS[b.type]?.power);
     const pct = standby ? 0 : p.supply > 0 ? Math.min(100, (p.demand / p.supply) * 100) : 100;
     this.el.powerFill.style.width = pct + '%';
     this.el.power.textContent = standby ? '待建' : `${p.demand}/${p.supply}`;
@@ -521,8 +541,20 @@ export class UI {
   }
 
   updateSelInfo() {
-    const sel = [...this.game.selection].map(id => this.world.entities.get(id)).filter(Boolean);
-    if (!sel.length) { this.el.selinfo.innerHTML = '<span style="color:var(--dim)">点击单位查看详情</span>'; return; }
+    const w = this.world;
+    const sel = [...this.game.selection].map(id => w.entities.get(id)).filter(Boolean);
+    if (!sel.length) {
+      const myUnits = w.unitsOf('player');
+      const myBlds = w.buildingsOf('player');
+      const harvs = myUnits.filter(u => u.type === 'harvester').length;
+      const combat = myUnits.filter(u => u.weapon).length;
+      const busy = myBlds.filter(b => b.queue?.length);
+      const qTxt = busy.length
+        ? `<br><span class="sel-prod">产线：${busy.slice(0, 2).map(b => `${defOfItem(b.queue[0]).name}×${b.queue.length}`).join(' · ')}</span>`
+        : `<br><span style="color:var(--dim)">左键框选部队 · 右键移动攻击</span>`;
+      this.el.selinfo.innerHTML = `<span class="sel-kpi"><b>矿车</b> ${harvs}　<b>战力</b> ${combat}　<b>建筑</b> ${myBlds.length}</span>${qTxt}`;
+      return;
+    }
     const STANCE = { hold: '固守', guard: '警戒', patrol: '巡逻', attackmove: '攻击移动', attack: '攻击', move: '移动', harvest: '采矿', capture: '占领' };
     if (sel.length === 1) {
       const e = sel[0];

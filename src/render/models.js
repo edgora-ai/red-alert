@@ -322,12 +322,19 @@ function harvester(side) {
     lights.panel(light, [[.3,.46,s*.14,.016,.03],[.36,.46,s*.14,.016,.03]]);
   }
   g.add(hull.mesh(), lights.mesh(true));
+  // 重型前部矿铲斗 + 双排气烟囱 + 装甲货斗加强肋
   g.add(box(0.22, 0.05, 0.51, 0xffffff, 0.36, 0.23, 0, { map: tex(skin('haz'), 0.8, 0.4) }));
-  const ore = box(0.5, 0.08, 0.42, 0xd4af37, -0.15, 0.44, 0, { em: 0xd4af37, emi: 0.4 });
+  g.add(box(0.14, 0.14, 0.56, carbon, 0.58, 0.12, 0, { rough: 0.6, metal: 0.5 }));
+  g.add(box(0.08, 0.06, 0.54, steel, 0.64, 0.06, 0, { rough: 0.4, metal: 0.6 }));
+  for (const s of [-1, 1]) {
+    g.add(cyl(0.028, 0.032, 0.34, METAL, 0.20, 0.44, s * 0.22, { seg: 8 }));
+    g.add(box(0.68, 0.05, 0.04, carbon, -0.15, 0.45, s * 0.24));
+  }
+  const ore = box(0.48, 0.07, 0.40, 0x3b332a, -0.15, 0.43, 0, { rough: 0.9, metal: 0.1, noWear: true });
   ore.visible = false;
-  ore.add(oct(0.1, 0xe8c458, 0.12, 0.09, 0.08, { em: 0xe8c458, emi: 0.7 }));
-  ore.add(oct(0.08, 0xd4af37, -0.1, 0.08, -0.09, { em: 0xd4af37, emi: 0.7 }));
-  ore.add(oct(0.07, 0xffe08a, 0, 0.11, -0.02, { em: 0xffe08a, emi: 0.9 }));
+  ore.add(cyl(0.014, 0.072, 0.18, 0xe8b944, 0.11, 0.09, 0.06, { seg: 5, em: 0xe8b944, emi: 0.45, noWear: true }));
+  ore.add(cyl(0.012, 0.064, 0.16, 0xd8a332, -0.10, 0.08, -0.07, { seg: 5, em: 0xd8a332, emi: 0.45, noWear: true }));
+  ore.add(cyl(0.010, 0.058, 0.20, 0xf6d87a, 0.01, 0.10, -0.01, { seg: 5, em: 0xf6d87a, emi: 0.55, noWear: true }));
   g.add(ore);
   g.add(wheels(0.115, 0.085, [-0.34, 0, 0.34], 0.28));
   g.userData.oreFill = ore;
@@ -657,13 +664,18 @@ function infantry(type, side) {
   }
   g.userData.legs = legs;
   const suit = new Shell(), slit = new Shell();
-  const bodyCol = type === 'sniper' ? 0x2c3e32 : paint;
-  suit.panel(bodyCol, [[-.06,.2,0,.075,.07],[.06,.2,0,.075,.07]]);
-  suit.panel(steel, [[-.085,.22,0,.06,.055],[-.04,.22,0,.06,.055]]); // 动力背包
-  suit.panel(type === 'engineer' ? 0xffd866 : type === 'sniper' ? 0x2c3e32 : trim,
-    [[-.045,.31,0,.052,.052],[.05,.31,0,.052,.052]]); // 战术头盔
-  for (const s of [-1, 1]) suit.panel(deep, [[-.035,.26,s*.075,.028,.03],[.035,.26,s*.075,.028,.03]]); // 护肩
-  slit.panel(light, [[.042,.31,0,.018,.042],[.062,.31,0,.014,.035]]); // 发光战术目镜
+  const bodyCol = type === 'sniper' ? 0x26382c : paint;
+  suit.panel(deep, [[-.07,.19,0,.082,.082],[.07,.19,0,.082,.082]]); // 重型护胸底甲
+  suit.panel(bodyCol, [[-.055,.22,0,.068,.075],[.065,.22,0,.068,.075]]);
+  suit.panel(steel, [[-.105,.225,0,.065,.06],[-.05,.225,0,.065,.06]]); // 动力背包 + 散热棱
+  suit.panel(type === 'engineer' ? 0xe5b842 : type === 'sniper' ? 0x26382c : carbon,
+    [[-.048,.32,0,.056,.056],[.054,.32,0,.056,.056]]); // 深碳战术头盔（告别小白药丸感）
+  suit.panel(bodyCol, [[-.03,.365,0,.018,.04],[.03,.365,0,.018,.04]]); // 盔顶阵营识别条
+  for (const s of [-1, 1]) {
+    suit.panel(steel, [[-.045,.265,s*.086,.038,.038],[.045,.265,s*.086,.038,.038]]); // 宽肩动力护甲
+    suit.panel(bodyCol, [[-.025,.285,s*.088,.02,.034],[.025,.285,s*.088,.02,.034]]);
+  }
+  slit.panel(light, [[.046,.322,0,.018,.044],[.066,.322,0,.014,.036]]); // 发光战术目镜
   g.add(suit.mesh(), slit.mesh(true));
   const yaw = new THREE.Group(); yaw.position.y = 0.22;
   if (type === 'rocket') {
@@ -748,6 +760,14 @@ const BUILDING_BUILDERS = {
     crane.add(box(0.2, 0.14, 0.14, 0x3c444e, -0.28, 1.12, 0));
     crane.add(box(0.1, 0.12, 0.1, METAL, 1.1, 0.9, 0));
     g.add(crane);
+    // 顶部精密建筑构件：战术通信天线 + 双冷却排风口 + 顶角警告航标灯
+    g.add(antenna(-0.98, 1.02, -0.96, 0.52));
+    g.add(antenna(0.98, 1.02, -0.96, 0.36));
+    for (const x of [-0.34, 0.34]) {
+      g.add(cyl(0.15, 0.17, 0.08, ink, x, 1.24, -0.46, { seg: 10 }));
+      g.add(cyl(0.11, 0.11, 0.09, steel, x, 1.245, -0.46, { seg: 8 }));
+    }
+    g.add(sph(0.045, 0xff9a38, -0.98, 1.54, -0.96, { em: 0xff9a38, emi: 2.0 }));
     g.userData.spin = { obj: crane, speed: 0.15 };
     return g;
   },

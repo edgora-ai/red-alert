@@ -59,6 +59,41 @@ function scorchTexture() {
   return tex;
 }
 
+// 商业级战术选中/悬停准星贴图：四段弧形角标 + 刻度齿 + 柔和内晕（纯白底，配合 material.color 任意着阵营/敌我色）
+function reticleTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const c = cv.getContext('2d');
+  c.translate(64, 64);
+  const glow = c.createRadialGradient(0, 0, 38, 0, 0, 62);
+  glow.addColorStop(0, 'rgba(255,255,255,0)');
+  glow.addColorStop(0.75, 'rgba(255,255,255,0.16)');
+  glow.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = glow;
+  c.beginPath(); c.arc(0, 0, 62, 0, Math.PI * 2); c.fill();
+  // 细内环
+  c.strokeStyle = 'rgba(255,255,255,0.45)';
+  c.lineWidth = 2;
+  c.beginPath(); c.arc(0, 0, 50, 0, Math.PI * 2); c.stroke();
+  // 四段加粗战术角标弧 + 外伸准星刻度
+  c.strokeStyle = 'rgba(255,255,255,0.96)';
+  c.lineWidth = 5;
+  c.lineCap = 'butt';
+  for (let i = 0; i < 4; i++) {
+    const a0 = i * (Math.PI / 2) + 0.24;
+    const a1 = a0 + Math.PI / 2 - 0.48;
+    c.beginPath(); c.arc(0, 0, 55, a0, a1); c.stroke();
+    const mid = i * (Math.PI / 2);
+    c.beginPath();
+    c.moveTo(Math.cos(mid) * 48, Math.sin(mid) * 48);
+    c.lineTo(Math.cos(mid) * 61, Math.sin(mid) * 61);
+    c.stroke();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export class Renderer {
   constructor(canvas, world, camera, game) {
     this.cv = canvas;
@@ -74,6 +109,7 @@ export class Renderer {
     this.fpsN = 0;
     this.contactTex = contactTexture();
     this.scorchTex = scorchTexture();
+    this.reticleTex = reticleTexture();
     this.scorchPool = [];
     this.scorchCursor = 0;
     this.iconCache = new Map();
@@ -900,22 +936,28 @@ export class Renderer {
         rec.chev.visible = true;
       } else if (rec.chev) rec.chev.visible = false;
 
-      // 选中环（脉冲呼吸）
+      // 选中战术准星环（四段角标 + 缓慢轨道旋转 + 呼吸脉冲）
       if (sel && e.side === 'player') {
         if (!rec.ring) {
-          const ring = new THREE.Mesh(
-            new THREE.RingGeometry(ud.airframe ? .965 : .89, 1, 64),
-            new THREE.MeshBasicMaterial({ color: 0x59e9ff, side: THREE.DoubleSide, transparent: true, depthWrite: false }),
-          );
+          const ring = this.reticleTex
+            ? new THREE.Mesh(
+                new THREE.PlaneGeometry(2.12, 2.12),
+                new THREE.MeshBasicMaterial({ map: this.reticleTex, color: 0x59e9ff, side: THREE.DoubleSide, transparent: true, depthWrite: false }),
+              )
+            : new THREE.Mesh(
+                new THREE.RingGeometry(ud.airframe ? .965 : .89, 1, 64),
+                new THREE.MeshBasicMaterial({ color: 0x59e9ff, side: THREE.DoubleSide, transparent: true, depthWrite: false }),
+              );
           ring.rotation.x = -Math.PI / 2;
           ring.renderOrder = 6;
           rec.ring = ring;
           this.scene.add(ring);
         }
-        const pulse = 1 + Math.sin(now / 180 + e.id) * 0.05;
+        const pulse = 1 + Math.sin(now / 180 + e.id) * 0.04;
         rec.ring.scale.setScalar(rec.r * pulse);
         rec.ring.position.set(e.x, 0.06, e.y);
-        rec.ring.material.opacity = 0.75 + Math.sin(now / 180 + e.id) * 0.2;
+        if (this.reticleTex) rec.ring.rotation.z = this.animTime * 0.45 + e.id;
+        rec.ring.material.opacity = 0.82 + Math.sin(now / 180 + e.id) * 0.16;
         rec.ring.visible = true;
       } else if (rec.ring) rec.ring.visible = false;
       rec.batch?.submit(rec);
@@ -938,7 +980,7 @@ export class Renderer {
         return;
       }
       if (!m.isSprite) m.geometry.dispose();
-      if (m.material.map !== this.contactTex) m.material.map?.dispose();
+      if (m.material.map !== this.contactTex && m.material.map !== this.reticleTex) m.material.map?.dispose();
       m.material.dispose();
     });
   }
@@ -1664,15 +1706,31 @@ export class Renderer {
         );
         ring.rotation.x = -Math.PI / 2;
         ring.renderOrder = 6;
+        // 下落战术指令信标锥（右击下令时自上而下扎入地面，强化点击确认手感）
+        const pin = new THREE.Mesh(
+          new THREE.ConeGeometry(0.11, 0.28, 4),
+          new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }),
+        );
+        pin.rotation.x = -Math.PI / 2; // 抵消父环 -PI/2 旋转并让锥尖朝下
+        pin.renderOrder = 7;
+        ring.add(pin);
+        ring.userData.pin = pin;
         this.markerPool.push(ring);
         this.scene.add(ring);
       }
       const alpha = marker.ttl / marker.max;
+      const colorHex = marker.type === 'attack' ? 0xff7b72 : 0x7ee787;
       ring.visible = true;
       ring.position.set(marker.x, 0.07, marker.y);
       ring.scale.setScalar(0.5 + (1 - alpha) * 1.6);
-      ring.material.color.setHex(marker.type === 'attack' ? 0xff7b72 : 0x7ee787);
+      ring.material.color.setHex(colorHex);
       ring.material.opacity = alpha;
+      if (ring.userData.pin) {
+        const drop = Math.max(0, (alpha - 0.35) / 0.65);
+        ring.userData.pin.position.set(0, 0, 0.16 + drop * 0.55);
+        ring.userData.pin.material.color.setHex(colorHex);
+        ring.userData.pin.material.opacity = Math.min(1, alpha * 1.35);
+      }
       markers[count++] = marker;
     }
     markers.length = count;
@@ -1685,6 +1743,31 @@ export class Renderer {
     const item = !w.observing && !game.blinkTarget && !game.novaTarget && !game.superTargeting && w.sides.player.placing;
     this.syncBuildZone(item);
     this.syncMarkers();
+
+    // 悬停实体战术高亮准星（鼠标划过友方显青蓝、敌方显猩红锁定框，大幅提升交互手感）
+    if (this.reticleTex) {
+      const hovered = game.hoverId != null ? w.entities.get(game.hoverId) : null;
+      if (hovered && !hovered.dead && visibleToPlayer(w, hovered) && !game.selection.has(hovered.id)) {
+        if (!this.hoverRing) {
+          this.hoverRing = new THREE.Mesh(
+            new THREE.PlaneGeometry(2.22, 2.22),
+            new THREE.MeshBasicMaterial({ map: this.reticleTex, color: 0x7df9ff, side: THREE.DoubleSide, transparent: true, opacity: 0.65, depthWrite: false }),
+          );
+          this.hoverRing.rotation.x = -Math.PI / 2;
+          this.hoverRing.renderOrder = 6;
+          this.scene.add(this.hoverRing);
+        }
+        const foe = w.hostile('player', hovered.side);
+        const r = hovered.kind === 'building' ? Math.max(hovered.w, hovered.h) * 0.64 : hovered.type === 'falcon' ? 1.56 : 0.62;
+        this.hoverRing.visible = true;
+        this.hoverRing.position.set(hovered.x, 0.065, hovered.y);
+        this.hoverRing.scale.setScalar(r * (1 + Math.sin(this.animTime * 7) * 0.03));
+        this.hoverRing.rotation.z = -this.animTime * (foe ? 1.3 : 0.6);
+        this.hoverRing.material.color.setHex(foe ? 0xff6259 : hovered.side === 'neutral' ? 0xffd56b : 0x7df9ff);
+      } else if (this.hoverRing) {
+        this.hoverRing.visible = false;
+      }
+    }
 
     // 集结点航线（选中生产建筑时显示虚线航向 + 落点旗帜）
     const selProd = [...game.selection].map(id => w.entities.get(id))
@@ -1925,8 +2008,8 @@ export class Renderer {
       this.cam3.position.y += Math.sin(t * 71.3) * sh * 0.3;
       this.cam3.rotateZ(Math.sin(t * 44.6) * sh * 0.018);
     }
-    // 阳光跟随目标，保证阴影范围覆盖视野
-    this.sun?.position.set(x + 18, 30, y + 8);
+    // 电影级斜阳角度（~38° 黄金视角）：拉出硬朗建筑与战车立体阴影，避免正顶光发平
+    this.sun?.position.set(x + 25, 23, y + 14);
     this.sunTarget?.position.set(x, 0, y);
     // 补光从相机侧打过来，避免背光面死黑
     this.fill?.position.set(px, 20, pz);
