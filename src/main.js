@@ -18,7 +18,8 @@ import { showDeployment } from './render/deployment.js';
 import { waitTerrainAssets } from './render/terrain.js';
 import { preloadModels } from './render/assetLoader.js';
 import { getQualityPreset, resolveQualityTier, loadUserSettings, saveUserSettings, toggleFullscreen } from './platform.js';
-import { applyDomLanguage, dict, getLang, setLang } from './i18n.js';
+import { applyDomLanguage, dict, getLang, isEn, locModeName, locText, refreshHelpManual, setLang } from './i18n.js';
+import { DEFAULT_KEYBINDS, KEYBIND_META, KEYBIND_PRESETS, isValidBindKey, loadKeybinds, rebindAction, saveKeybinds } from './keybinds.js';
 import { Sound } from './audio.js';
 
 const params = new URLSearchParams(location.search);
@@ -69,6 +70,7 @@ try {
   sound.voiceEnabled = prefs.voice !== false;
   game.edgeScroll = prefs.edgeScroll !== false;
   game.camSpeed = prefs.camSpeed ?? 1.0;
+  game.keybinds = loadKeybinds();
 } catch (e) { showFatal(e.message); console.error(e); }
 
 function quickSaveMatch(silent = false) {
@@ -180,7 +182,11 @@ function startGame(restored = null) {
   if (ui) ui.world = world;
   if (sound?.musicPaused) { sound.musicPaused = false; sound.applyVolumes(); }
   window.__dbg = { world, game, camera, renderer, input, sound, ui, drama, onboarding, ai, commanders, match };
-  if (ui) ui.el.diffBadge.textContent = mission ? `${mission.act} · ${mission.name}` : `${describeSeats(world.seats)} · ${mode.name}`;
+  if (ui) {
+    ui.el.diffBadge.textContent = mission
+      ? `${locText(mission.act)} · ${locText(mission.name)}`
+      : `${describeSeats(world.seats)} · ${locModeName(modeKey, mode.name)}`;
+  }
   if (mission) {
     if (restored && world.campaignState) {
       const cs = world.campaignState;
@@ -197,15 +203,31 @@ function startGame(restored = null) {
   game.paused = false;
   if (world.observing) return;
   if (world.mode?.campaign && world.campaignState) {
-    world.messages.push({ side: 'player', text: `🎯 ${world.campaignState.act}《${world.campaignState.name}》· ${world.campaignState.objective}`, ttl: 460 });
+    world.messages.push({
+      side: 'player',
+      text: isEn()
+        ? `🎯 ${locText(world.campaignState.act)} · ${locText(world.campaignState.name)} — ${locText(world.campaignState.objective)}`
+        : `🎯 ${world.campaignState.act}《${world.campaignState.name}》· ${world.campaignState.objective}`,
+      ttl: 460,
+    });
   } else if (world.mode?.apex) {
     const flagships = world.unitsOf('player').filter(u => ['titan', 'apoc', 'carrier', 'kirov', 'prism', 'gunship'].includes(u.type));
     if (flagships.length) game.selection = new Set([flagships[0].id]);
-    world.messages.push({ side: 'player', text: '⚔ 机甲决战！旗舰编队已轨道空降：按 W 释放泰坦/天启/航母大招，45s 后天基离子炮 / 战术核弹解禁！', ttl: 460 });
+    world.messages.push({
+      side: 'player',
+      text: isEn()
+        ? '⚔ APEX MECHS! Flagships dropped — press [W] for Hero Ultimates; Superweapons unlock in 45s!'
+        : '⚔ 机甲决战！旗舰编队已轨道空降：按 W 释放泰坦/天启/航母大招，45s 后天基离子炮 / 战术核弹解禁！',
+      ttl: 460,
+    });
   } else {
-    world.messages.push({ side: 'player', text: world.rift
-      ? '按 U 集结进圈 · 独占每秒得 1 分，先到 75 分获胜'
-      : '指挥官：建造发电厂，再建兵营与矿车，扩张采矿线！（B/N/C/K 切换建造页）', ttl: 420 });
+    world.messages.push({
+      side: 'player',
+      text: world.rift
+        ? (isEn() ? 'Press [U] to Rally to Rift · Hold solo for +1 pt/s, first to 75 wins!' : '按 U 集结进圈 · 独占每秒得 1 分，先到 75 分获胜')
+        : (isEn() ? 'Commander: Build a Power Plant, Barracks & Harvesters to expand! (B/N/C/K switch tabs)' : '指挥官：建造发电厂，再建兵营与矿车，扩张采矿线！（B/N/C/K 切换建造页）'),
+      ttl: 420,
+    });
   }
   // 开局编组：初始坦克编 1 队、步兵编 2 队（双击数字键跳视角）
   try {
@@ -434,11 +456,14 @@ if (careerBadge) {
 function switchLanguage(nextLang = null, audition = false) {
   const lang = nextLang || (getLang() === 'zh' ? 'en' : 'zh');
   applyDomLanguage(lang);
+  refreshHelpManual(lang, game.keybinds);
   saveUserSettings({ lang });
   sound?.setLang?.(lang);
   syncCareerBadge();
   if (careerDialog?.open) renderCareerDialog();
+  if (keybindDialog?.open) renderKeybindGrid();
   updateRules();
+  ui?.refreshLanguage?.();
   if (onboarding?.active) onboarding.renderStep();
   const preloadText = document.getElementById('preloadText');
   if (preloadText && document.getElementById('preloadStatus')?.classList.contains('ready')) {
@@ -451,10 +476,61 @@ function switchLanguage(nextLang = null, audition = false) {
     sound.playVoice('tank_sel', { urgent: true });
   }
 }
+
+// PR #18 自定义快捷键弹窗控制器（支持点击改键、冲突自动对调、标准/经典预设与重置）
+const keybindDialog = document.getElementById('keybindDialog');
+const keybindGrid = document.getElementById('keybindGrid');
+let listeningAction = null;
+function applyKeybinds(next) {
+  game.keybinds = saveKeybinds(next);
+  ui?.syncKeybindLabels?.();
+  refreshHelpManual(getLang(), game.keybinds);
+  renderKeybindGrid();
+}
+function renderKeybindGrid() {
+  if (!keybindGrid) return;
+  const en = isEn();
+  const binds = game.keybinds || DEFAULT_KEYBINDS;
+  const pressLabel = dict().keybindPress;
+  keybindGrid.innerHTML = KEYBIND_META.map(m => {
+    const active = listeningAction === m.id;
+    const label = active ? pressLabel : (binds[m.id] || '').toUpperCase();
+    return `<div class="kb-row"><span>${en ? m.en : m.zh}</span><button type="button" class="kb-btn${active ? ' listening' : ''}" data-action="${m.id}">${label}</button></div>`;
+  }).join('');
+  for (const btn of keybindGrid.querySelectorAll('.kb-btn[data-action]')) {
+    btn.onclick = () => {
+      listeningAction = listeningAction === btn.dataset.action ? null : btn.dataset.action;
+      renderKeybindGrid();
+    };
+  }
+}
+window.addEventListener('keydown', e => {
+  if (!listeningAction || !keybindDialog?.open) return;
+  if (e.key === 'Escape') { listeningAction = null; renderKeybindGrid(); e.preventDefault(); return; }
+  if (isValidBindKey(e.key)) {
+    e.preventDefault();
+    e.stopPropagation();
+    const act = listeningAction;
+    listeningAction = null;
+    applyKeybinds(rebindAction(game.keybinds, act, e.key));
+    sound?.play?.({ type: 'select' });
+  }
+}, true);
+document.getElementById('closeKeybinds')?.addEventListener('click', () => { listeningAction = null; keybindDialog?.close?.(); });
+document.getElementById('presetStdBtn')?.addEventListener('click', () => { listeningAction = null; applyKeybinds(KEYBIND_PRESETS.standard); sound?.play?.({ type: 'select' }); });
+document.getElementById('presetClassicBtn')?.addEventListener('click', () => { listeningAction = null; applyKeybinds(KEYBIND_PRESETS.classic); sound?.play?.({ type: 'select' }); });
+document.getElementById('resetKeybindsBtn')?.addEventListener('click', () => { listeningAction = null; applyKeybinds(DEFAULT_KEYBINDS); sound?.play?.({ type: 'select' }); });
+game.onOpenKeybinds = () => {
+  listeningAction = null;
+  renderKeybindGrid();
+  keybindDialog?.showModal?.();
+};
+
 game.onToggleLang = (audition = true) => switchLanguage(null, audition);
 const langBtn = document.getElementById('langBtn');
 if (langBtn) langBtn.onclick = () => switchLanguage(null, true);
 applyDomLanguage(getLang());
+refreshHelpManual(getLang(), game.keybinds);
 document.getElementById('closeCareer')?.addEventListener('click', () => careerDialog?.close?.());
 for (const btn of document.querySelectorAll('.mission-btn[data-mission]')) {
   const grade = career.missionRanks[btn.dataset.mission];
@@ -580,6 +656,12 @@ function boot() {
           world.events.push({ type: 'thunder', ...renderer.scenic.pendingThunder });
           renderer.scenic.pendingThunder = null;
         }
+        const hasBossFoe = [...world.entities.values()].some(e =>
+          !e.dead && e.kind === 'unit' && world.hostile('player', e.side) && ['kirov', 'apoc', 'carrier', 'titan'].includes(e.type));
+        const riftClimax = !!(world.rift && Math.max(...Object.values(world.rift.score || { a: 0 })) >= world.rift.goal * 0.6);
+        const musicTheme = (world.mode?.apex || world.campaignState?.missionId === 'orbital_endgame' || world.strikeAlarm || hasBossFoe || riftClimax)
+          ? 'boss'
+          : (world.sides.player.faction === 'enemy' ? 'soviet' : 'allied');
         sound.drain(world.events, camera);
         sound.update(dt, {
           mapType: world.mapType,
@@ -587,6 +669,7 @@ function boot() {
           weather: renderer?.scenic?.weather || 'clear',
           cam: camera,
           waterfalls: renderer?.scenic?.waterfalls,
+          musicTheme,
         });
         for (const e of world.events) {
           if (e.type === 'streak') {
