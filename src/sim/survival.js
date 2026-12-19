@@ -1,19 +1,33 @@
-// PR #19 无尽波次肉鸽生存模式引擎（纯模拟层，零 DOM，100% 确定性 —— 全程仅用 world.rng()，完全兼容录像回放与快存）
-// 玩家守卫基地迎战无限递增波次，每清一波触发肉鸽 3 选 1 永久/爆发强化，每 3 波降临 Boss 决战与天象骤变！
+// PR #19 + PR #22 无尽波次肉鸽生存模式引擎（纯模拟层，零 DOM，100% 确定性 —— 全程仅用 world.rng()）
+// 18 张肉鸽强化卡（8 项战术强化 + 10 项 4 大流派质变 Build 核心词条）：连锁光棱 / 焦土爆破 / 机械蜂群 / 轨道终局
 
 import { BUILDINGS, T, TICK_RATE, UNITS } from '../config.js';
 import { nearestOpen } from './pathfind.js';
 import { addSurge, offerTacticalChoice } from './rewards.js';
+import { hasDailyMutator } from './daily.js';
 
 export const SURVIVAL_PERKS = [
-  { id: 'perk_fire', tag: '火力超载', name: '穿甲超载 +18%', desc: '全军永久火力 +18%（可无限叠加）', tone: 'amber' },
-  { id: 'perk_armor', tag: '纳米装甲', name: '复合减伤 +15%', desc: '全军与建筑永久减伤 15%，并急救全员 35% 耐久', tone: 'cyan' },
-  { id: 'perk_turret', tag: '堡垒空投', name: '双联防御塔空投', desc: '基地前沿自动落成 2 座防御塔（激光 + 电磁/磁暴）并补 $400', tone: 'cyan' },
-  { id: 'perk_ace', tag: '王牌增援', name: '空降老兵旗舰', desc: '轨道空投 1 台老兵泰坦机甲（蓝）/ 天启重坦（红）驰援基地', tone: 'gold' },
-  { id: 'perk_econ', tag: '军工补给', name: '星际军费 +$1,400', desc: '立即获得 $1,400 军费，且采矿效率永久 +25%', tone: 'gold' },
-  { id: 'perk_speed', tag: '涡轮增压', name: '机动 +18% · 减冷', desc: '全军永久机动 +18%，所有指挥官技能与超武冷却锐减 50%', tone: 'cyan' },
-  { id: 'perk_repair', tag: '全军大修', name: '基地全体满血', desc: '全体建筑与部队恢复 100% 耐久与护盾，额外补发 $500', tone: 'gold' },
-  { id: 'perk_super', tag: '超武直通', name: '轨道打击解禁', desc: '立即解锁超级武器并将当前冷却压至 10 秒内就绪', tone: 'amber' },
+  // 8 项经典战术强化（可叠层 / 爆发救急）
+  { id: 'perk_fire', tag: '火力超载', name: '穿甲超载 +18%', desc: '全军永久火力 +18%（可无限叠加）', tone: 'amber', build: 'pyro' },
+  { id: 'perk_armor', tag: '纳米装甲', name: '复合减伤 +15%', desc: '全军与建筑永久减伤 15%，并急救全员 35% 耐久', tone: 'cyan', build: 'chain' },
+  { id: 'perk_turret', tag: '堡垒空投', name: '双联防御塔空投', desc: '基地前沿自动落成 2 座防御塔（激光 + 电磁/磁暴）并补 $400', tone: 'cyan', build: 'chain' },
+  { id: 'perk_ace', tag: '王牌增援', name: '空降老兵旗舰', desc: '轨道空投 1 台老兵泰坦机甲（蓝）/ 天启重坦（红）驰援基地', tone: 'gold', build: 'orbital' },
+  { id: 'perk_econ', tag: '军工补给', name: '星际军费 +$1,400', desc: '立即获得 $1,400 军费，且采矿效率永久 +25%', tone: 'gold', build: 'orbital' },
+  { id: 'perk_speed', tag: '涡轮增压', name: '机动 +18% · 减冷', desc: '全军永久机动 +18%，所有指挥官技能与超武冷却锐减 50%', tone: 'cyan', build: 'swarm' },
+  { id: 'perk_repair', tag: '全军大修', name: '基地全体满血', desc: '全体建筑与部队恢复 100% 耐久与护盾，额外补发 $500', tone: 'gold', build: 'swarm' },
+  { id: 'perk_super', tag: '超武直通', name: '轨道打击解禁', desc: '立即解锁超级武器并将当前冷却压至 10 秒内就绪', tone: 'amber', build: 'orbital', unique: true },
+
+  // 10 项 PR #22 质变流派 Build 核心词条（产生肉眼可见的清屏化学反应！）
+  { id: 'perk_prism_chain', core: true, unique: true, build: 'chain', tag: '★ 质变 · 连锁流', name: '全军光棱折射链', desc: '所有激光/粒子/光棱武器获得 +2 链式折射跳跃，清场成片连锁！', tone: 'gold' },
+  { id: 'perk_tesla_emp', core: true, unique: true, build: 'chain', tag: '★ 质变 · 连锁流', name: '高压电磁过载塔', desc: '所有己方防御塔伤害 +35%，且每次命中附带 0.8s 电磁瘫痪！', tone: 'gold' },
+  { id: 'perk_napalm', core: true, unique: true, build: 'pyro', tag: '★ 质变 · 焦土流', name: '焦土铝热燃烧弹', desc: '重型坦克与火炮炮弹落地留 4.5s 烈焰火海，持续焚烧途经敌军！', tone: 'amber' },
+  { id: 'perk_shrapnel', core: true, unique: true, build: 'pyro', tag: '★ 质变 · 焦土流', name: '殉爆弹片连锁', desc: '任意敌军阵亡时剧烈殉爆，对周围 2.4 格敌军造成 45 点连锁伤害！', tone: 'amber' },
+  { id: 'perk_vampiric', core: true, unique: true, build: 'pyro', tag: '★ 质变 · 血战流', name: '战地纳米吸能', desc: '己方作战单位将造成伤害的 18% 转化为自身耐久（泰坦同步回盾）！', tone: 'amber' },
+  { id: 'perk_drone_hatch', core: true, unique: true, build: 'swarm', tag: '★ 质变 · 蜂群流', name: '残骸蜂群孵化', desc: '每击杀 3 名敌人或损失己方载具，自动空投 1 架幽灵/死神无人机参战！', tone: 'cyan' },
+  { id: 'perk_auto_reinforce', core: true, unique: true, build: 'swarm', tag: '★ 质变 · 蜂群流', name: '轨道常备装甲连', desc: '此后每一波来袭时，自动空投 2 台老兵主力战车驰援防线！', tone: 'cyan' },
+  { id: 'perk_overclock_wave', core: true, unique: true, build: 'swarm', tag: '★ 质变 · 狂热流', name: '狂热永动反应堆', desc: '每次击杀额外 +8 战术狂热充能，并使全军超频状态延长 0.4s！', tone: 'cyan' },
+  { id: 'perk_bounty_hunter', core: true, unique: true, build: 'orbital', tag: '★ 质变 · 赏金流', name: '战区赏金猎人', desc: '每击杀 1 个敌人掉落 +$45 军费（Boss 击杀暴涨 +$400）！', tone: 'gold' },
+  { id: 'perk_orbital_barrage', core: true, unique: true, build: 'orbital', tag: '★ 质变 · 轨道流', name: '轨道轰炸协奏', desc: '超武冷却永久 -45%，且每波刷出时自动呼叫离子/核爆先手轰炸敌先锋！', tone: 'gold' },
 ];
 
 export const SURVIVAL_PERK_MAP = Object.fromEntries(SURVIVAL_PERKS.map(p => [p.id, p]));
@@ -21,6 +35,25 @@ export const SURVIVAL_PERK_MAP = Object.fromEntries(SURVIVAL_PERKS.map(p => [p.i
 const PREP_FIRST_TICKS = 15 * TICK_RATE;
 const PREP_BETWEEN_TICKS = 14 * TICK_RATE;
 const EARLY_CALL_BONUS = 250;
+
+export function ensureSurvivalMods(world) {
+  if (!world.survivalMods) {
+    world.survivalMods = {
+      prismChain: 0,
+      towerEmp: false,
+      napalm: false,
+      shrapnel: false,
+      vampiric: false,
+      droneHatch: false,
+      droneKillCounter: 0,
+      autoReinforce: false,
+      overclockWave: false,
+      bountyHunter: false,
+      orbitalBarrage: false,
+    };
+  }
+  return world.survivalMods;
+}
 
 function canFootprint(world, def, tx, ty) {
   for (let dy = 0; dy < def.h; dy++) {
@@ -59,10 +92,83 @@ function addUnitNear(world, side, type, x, y) {
   return spot ? world.addUnit(side, type, spot.x + 0.5, spot.y + 0.5) : null;
 }
 
+// 供 world.killEntity 调用：执行殉爆弹片、残骸蜂群孵化、赏金猎人与狂热永动 4 项击杀型质变 Build
+export function onSurvivalKill(world, victim, killer) {
+  const mods = world.survivalMods;
+  if (!mods || !world.mode?.survival) return;
+  const pSide = 'player';
+  const faction = world.sides[pSide]?.faction === 'enemy' ? 'enemy' : 'player';
+
+  // 己方载具阵亡 → 残骸蜂群孵化
+  if (mods.droneHatch && victim.side === pSide && victim.kind === 'unit' && !UNITS[victim.type]?.inf && !UNITS[victim.type]?.fly) {
+    const droneType = faction === 'enemy' ? 'reaper' : 'ghost';
+    const d = addUnitNear(world, pSide, droneType, victim.x, victim.y);
+    if (d) {
+      world.fx.push({ type: 'podLand', x: d.x, y: d.y, r: 1.5, ttl: 16, max: 16 });
+    }
+    return;
+  }
+
+  if (victim.side === pSide || victim.kind !== 'unit') return;
+
+  // 1) 殉爆弹片连锁（防止递归无限连锁：仅当非 shrapnel 来源时引爆）
+  if (mods.shrapnel && !killer?._isShrapnel) {
+    world.fx.push({ type: 'boom', x: victim.x, y: victim.y, r: 1.45, ttl: 14, max: 14 });
+    const shrapnelSrc = { side: pSide, kind: 'unit', dead: false, id: -2, _isShrapnel: true };
+    for (const t of [...world.entities.values()]) {
+      if (t.dead || t.id === victim.id || !world.hostile(pSide, t.side)) continue;
+      if (Math.hypot(t.x - victim.x, t.y - victim.y) <= 2.4) {
+        t.hp -= 45;
+        t.flash = 4;
+        if (t.hp <= 0) world.killEntity(t, shrapnelSrc);
+      }
+    }
+  }
+
+  // 2) 赏金猎人
+  if (mods.bountyHunter) {
+    const isBossUnit = ['apoc', 'kirov', 'carrier', 'titan'].includes(victim.type);
+    const cash = isBossUnit ? 400 : 45;
+    world.credits[pSide] += cash;
+    if (world.rewardsBySide?.[pSide]) world.rewardsBySide[pSide].bountyEarned += cash;
+    if (isBossUnit || world.fx.length < 150) {
+      world.fx.push({ type: 'text', text: `+$${cash}`, color: '#ffe066', x: victim.x, y: victim.y - 0.55, ttl: 42, max: 42 });
+    }
+  }
+
+  // 3) 狂热永动反应堆
+  if (mods.overclockWave) {
+    addSurge(world, 8, victim.x, victim.y, pSide);
+    const r = world.rewardsBySide?.[pSide];
+    if (r && r.surgeActiveUntil > world.tickCount) {
+      r.surgeActiveUntil += 12; // +0.4s
+    }
+    for (const u of world.unitsOf(pSide)) {
+      if (u.overclock > 0) u.overclock += 12;
+    }
+  }
+
+  // 4) 残骸蜂群孵化（每 3 击杀空投 1 架作战无人机）
+  if (mods.droneHatch) {
+    mods.droneKillCounter = (mods.droneKillCounter || 0) + 1;
+    if (mods.droneKillCounter >= 3) {
+      mods.droneKillCounter = 0;
+      const droneType = faction === 'enemy' ? 'reaper' : 'ghost';
+      const yard = world.buildingsOf(pSide)[0];
+      const sx = yard ? yard.x + 3 : victim.x, sy = yard ? yard.y - 3 : victim.y;
+      const d = addUnitNear(world, pSide, droneType, sx, sy);
+      if (d) {
+        world.fx.push({ type: 'podLand', x: d.x, y: d.y, r: 1.4, ttl: 16, max: 16 });
+      }
+    }
+  }
+}
+
 // 供 rewards.js pickTacticalChoice 调用：执行肉鸽词条强化
 export function applySurvivalPerk(world, side, perkId) {
   const perk = SURVIVAL_PERK_MAP[perkId];
   if (!perk) return false;
+  const mods = ensureSurvivalMods(world);
   const up = world.upgrades[side];
   const faction = world.sides[side]?.faction === 'enemy' ? 'enemy' : 'player';
   const yard = world.buildingsOf(side).find(b => b.type === 'yard') || world.buildingsOf(side)[0];
@@ -84,8 +190,8 @@ export function applySurvivalPerk(world, side, perkId) {
     const t2 = faction === 'enemy' ? 'tesla' : 'railgun';
     const b1 = addBuildingNear(world, side, 'laser', ax + 3, ay - 3, 14);
     const b2 = addBuildingNear(world, side, t2, ax + 5, ay - 1, 14);
-    if (b1) world.fx.push({ type: 'podLand', x: b1.x, y: b1.y, r: 2.0, ttl: 20, max: 20 });
-    if (b2) world.fx.push({ type: 'podLand', x: b2.x, y: b2.y, r: 2.0, ttl: 20, max: 20 });
+    if (b1) { b1.buildAnim = b1.maxBuildAnim = 24; world.fx.push({ type: 'buildUnfold', x: b1.x, y: b1.y, w: b1.w, h: b1.h, side, ttl: 24, max: 24 }); }
+    if (b2) { b2.buildAnim = b2.maxBuildAnim = 24; world.fx.push({ type: 'buildUnfold', x: b2.x, y: b2.y, w: b2.w, h: b2.h, side, ttl: 24, max: 24 }); }
     world.credits[side] += 400;
     world.events.push({ type: 'place', x: ax, y: ay });
   } else if (perkId === 'perk_ace') {
@@ -125,6 +231,55 @@ export function applySurvivalPerk(world, side, perkId) {
     world.superCd[side] = Math.min(world.superCd[side] || 10 * TICK_RATE, 10 * TICK_RATE);
     world.fx.push({ type: 'text', text: '超武已解禁 · 10s 就绪!', color: '#ffbe4d', x: ax, y: ay - 0.8, ttl: 85, max: 85 });
     world.events.push({ type: 'techDone' });
+  } else if (perkId === 'perk_prism_chain') {
+    mods.prismChain += 2;
+    world.fx.push({ type: 'text', text: '★ 全军光棱折射链激活!', color: '#6df2ff', x: ax, y: ay - 0.8, ttl: 90, max: 90 });
+    world.events.push({ type: 'techDone' });
+  } else if (perkId === 'perk_tesla_emp') {
+    mods.towerEmp = true;
+    world.fx.push({ type: 'text', text: '★ 防御塔高压 EMP 过载!', color: '#70e8ff', x: ax, y: ay - 0.8, ttl: 90, max: 90 });
+    world.events.push({ type: 'techDone' });
+  } else if (perkId === 'perk_napalm') {
+    mods.napalm = true;
+    world.fx.push({ type: 'text', text: '★ 焦土铝热燃烧弹就绪!', color: '#ff8a38', x: ax, y: ay - 0.8, ttl: 90, max: 90 });
+    world.events.push({ type: 'techDone' });
+  } else if (perkId === 'perk_shrapnel') {
+    mods.shrapnel = true;
+    world.fx.push({ type: 'text', text: '★ 敌军殉爆弹片连锁!', color: '#ff9c42', x: ax, y: ay - 0.8, ttl: 90, max: 90 });
+    world.events.push({ type: 'techDone' });
+  } else if (perkId === 'perk_vampiric') {
+    mods.vampiric = true;
+    world.fx.push({ type: 'text', text: '★ 战地纳米吸能 18%!', color: '#7ef7b2', x: ax, y: ay - 0.8, ttl: 90, max: 90 });
+    world.events.push({ type: 'techDone' });
+  } else if (perkId === 'perk_drone_hatch') {
+    mods.droneHatch = true;
+    const droneType = faction === 'enemy' ? 'reaper' : 'ghost';
+    addUnitNear(world, side, droneType, ax + 1, ay - 2);
+    addUnitNear(world, side, droneType, ax + 3, ay - 1);
+    world.fx.push({ type: 'text', text: '★ 残骸蜂群孵化启动!', color: '#6df2ff', x: ax, y: ay - 0.8, ttl: 90, max: 90 });
+    world.events.push({ type: 'podLand', x: ax, y: ay });
+  } else if (perkId === 'perk_auto_reinforce') {
+    mods.autoReinforce = true;
+    world.fx.push({ type: 'text', text: '★ 轨道常备装甲连就绪!', color: '#6df2ff', x: ax, y: ay - 0.8, ttl: 90, max: 90 });
+    world.events.push({ type: 'techDone' });
+  } else if (perkId === 'perk_overclock_wave') {
+    mods.overclockWave = true;
+    addSurge(world, 35, ax, ay, side);
+    world.fx.push({ type: 'text', text: '★ 狂热永动反应堆激活!', color: '#ffd858', x: ax, y: ay - 0.8, ttl: 90, max: 90 });
+    world.events.push({ type: 'surge', x: ax, y: ay });
+  } else if (perkId === 'perk_bounty_hunter') {
+    mods.bountyHunter = true;
+    world.credits[side] += 400;
+    world.fx.push({ type: 'text', text: '★ 赏金猎人 +$45/杀!', color: '#ffd866', x: ax, y: ay - 0.8, ttl: 90, max: 90 });
+    world.events.push({ type: 'deposit', x: ax, y: ay });
+  } else if (perkId === 'perk_orbital_barrage') {
+    mods.orbitalBarrage = true;
+    up.owned.add('super');
+    world.cdMul = world.cdMul || {};
+    world.cdMul[side] = (world.cdMul[side] ?? 1) * 0.55;
+    world.superCd[side] = Math.floor((world.superCd[side] || 0) * 0.55);
+    world.fx.push({ type: 'text', text: '★ 轨道轰炸协奏激活!', color: '#ffbe4d', x: ax, y: ay - 0.8, ttl: 90, max: 90 });
+    world.events.push({ type: 'techDone' });
   }
 
   if (world.survivalState) {
@@ -142,6 +297,7 @@ export class SurvivalDirector {
     this.nextWaveTick = PREP_FIRST_TICKS;
     this.waveSpawnedCount = 0;
     this.perks = [];
+    ensureSurvivalMods(world);
     this.setup();
   }
 
@@ -172,17 +328,21 @@ export class SurvivalDirector {
     }
     w.credits.player = Math.max(w.credits.player, 6000);
     this.syncState();
-    w.events.push({
-      type: 'eva', speaker: 'eva', callsign: 'EVA · 无尽守城中枢', tone: 'ally',
-      title: '无尽波次防御战启动',
-      text: '指挥官！敌军无尽装甲潮将在 15 秒后从北/东多路逼近。每清退一波即可触发肉鸽三选一永久强化！',
-    });
-    w.events.push({ type: 'dramaBanner', level: 'info', title: '无尽生存模式 · 守卫基地', sub: '第 1 波将在 15 秒后袭来 · 可随时点击「立即召波」抢先赚取 $250' });
+    if (!w.dailyChallenge) {
+      w.events.push({
+        type: 'eva', speaker: 'eva', callsign: 'EVA · 无尽守城中枢', tone: 'ally',
+        title: '无尽波次防御战启动',
+        text: '指挥官！敌军无尽装甲潮将在 15 秒后从北/东多路逼近。每清退一波即可触发肉鸽三选一永久强化！',
+      });
+      w.events.push({ type: 'dramaBanner', level: 'info', title: '无尽生存模式 · 守卫基地', sub: '第 1 波将在 15 秒后袭来 · 可随时点击「立即召波」抢先赚取 $250' });
+    }
   }
 
   syncState() {
     const w = this.world;
     const hostiles = w.unitsOf('enemy').length;
+    const scoreMul = w.dailyChallenge?.scoreMul || 1;
+    const rawScore = this.wavesCleared * 1000 + (w.stats.player?.kills || 0) * 35 + Math.floor((w.stats.player?.killsValue || 0) / 10);
     w.survivalState = {
       wave: this.wave,
       wavesCleared: this.wavesCleared,
@@ -191,7 +351,7 @@ export class SurvivalDirector {
       remaining: hostiles,
       total: this.waveSpawnedCount,
       isBoss: this.wave > 0 && this.wave % 3 === 0,
-      score: this.wavesCleared * 1000 + (w.stats.player?.kills || 0) * 35 + Math.floor((w.stats.player?.killsValue || 0) / 10),
+      score: Math.round(rawScore * scoreMul),
       perks: this.world.survivalState?.perks || this.perks,
     };
     this.perks = w.survivalState.perks;
@@ -231,7 +391,6 @@ export class SurvivalDirector {
     } else if (waveNo === 6) {
       pushN('kirov', 1); pushN('apoc', 2); pushN('tyrant', 3); pushN('hunter', 3);
     } else {
-      // 第 7 波起无限混合递增编队
       pushN('tyrant', Math.min(8, Math.round(2 + scale * 1.1)));
       pushN('prism', Math.min(5, Math.floor(waveNo / 2)));
       pushN('mlrs', Math.min(4, Math.floor(waveNo / 3)));
@@ -248,19 +407,22 @@ export class SurvivalDirector {
 
   spawnWave(waveNo) {
     const w = this.world;
+    const mods = ensureSurvivalMods(w);
     this.wave = waveNo;
     this.phase = 'active';
     const { roster, isBoss } = this.waveRoster(waveNo);
 
-    // 三路外围进攻走廊（东北、正北、正东），随波次扩展多路夹击
     const anchors = [
       { x: w.w - 10, y: 10 },
       { x: 24, y: 8 },
       { x: w.w - 8, y: w.h - 24 },
     ];
     const flankCount = waveNo >= 5 ? 3 : waveNo >= 2 ? 2 : 1;
-    const hpMul = 1 + Math.max(0, waveNo - 3) * 0.14;
-    const dmgMul = 1 + Math.max(0, waveNo - 5) * 0.08;
+    let hpMul = 1 + Math.max(0, waveNo - 3) * 0.14;
+    let dmgMul = 1 + Math.max(0, waveNo - 5) * 0.08;
+    if (hasDailyMutator(w, 'rich_ore')) hpMul *= 1.2;
+    if (hasDailyMutator(w, 'glass_cannon')) { hpMul *= 0.8; dmgMul *= 1.35; }
+    const eliteDaily = hasDailyMutator(w, 'elite_foes');
     const pYard = w.buildingsOf('player')[0] || { x: 18, y: 78 };
 
     const ids = [];
@@ -270,13 +432,15 @@ export class SurvivalDirector {
       const oy = (w.rng() - 0.5) * 8;
       const u = addUnitNear(w, 'enemy', type, flank.x + ox, flank.y + oy);
       if (!u) return;
-      if (hpMul > 1) {
-        u.maxHp = Math.round(u.maxHp * hpMul);
+      if (hpMul !== 1) {
+        u.maxHp = Math.max(30, Math.round(u.maxHp * hpMul));
         u.hp = u.maxHp;
       }
-      if (dmgMul > 1) u.dmgMul = (u.dmgMul || 1) * dmgMul;
+      if (dmgMul !== 1) u.dmgMul = (u.dmgMul || 1) * dmgMul;
       if (isBoss && ['apoc', 'kirov', 'carrier', 'titan'].includes(type)) {
         w.addXp(u, waveNo >= 6 ? 650 : 260);
+      } else if (eliteDaily && idx < 3) {
+        w.addXp(u, 260);
       }
       ids.push(u.id);
     });
@@ -286,17 +450,46 @@ export class SurvivalDirector {
       w.issueCommand('enemy', { type: 'attackmove', ids, x: pYard.x, y: pYard.y });
     }
 
-    // 动态天象周期：每波或 Boss 波拉满氛围张力
-    const cycle = [
-      { tod: 'dawn', weather: 'mist', lightning: false },
-      { tod: 'day', weather: 'clear', lightning: false },
-      { tod: 'dusk', weather: 'rain', lightning: true },
-      { tod: 'night', weather: 'rain', lightning: true },
-      { tod: 'dawn', weather: 'snow', lightning: false },
-      { tod: 'night', weather: 'clear', lightning: false },
-    ];
-    const env = isBoss ? { tod: 'night', weather: 'rain', lightning: true } : cycle[(waveNo - 1) % cycle.length];
-    w.events.push({ type: 'weatherShift', ...env });
+    // PR #22 流派触发 1：轨道常备装甲连（每波自动空投 2 台老兵战车）
+    if (mods.autoReinforce) {
+      const isRed = w.sides.player.faction === 'enemy';
+      const pair = isRed ? ['tyrant', 'mlrs'] : ['cheetah', 'prism'];
+      pair.forEach((t, k) => {
+        const u = addUnitNear(w, 'player', t, pYard.x + 5 + k * 2, pYard.y - 5);
+        if (u) {
+          u.dropPod = u.maxDropPod = 24;
+          worldAddXpSafe(w, u, 260);
+          w.fx.push({ type: 'podLand', x: u.x, y: u.y, r: 2.0, ttl: 20, max: 20 });
+        }
+      });
+      w.events.push({ type: 'podLand', x: pYard.x + 5, y: pYard.y - 5 });
+    }
+
+    // PR #22 流派触发 2：轨道轰炸协奏（每波刷出时免费呼叫先手超武轰炸敌军先锋）
+    if (mods.orbitalBarrage && ids.length) {
+      const target = w.entities.get(ids[0]);
+      if (target) {
+        const isNuke = w.sides.player.faction === 'enemy';
+        const kind = isNuke ? 'nuke' : 'ion';
+        w.fx.push({ type: isNuke ? 'nukeAim' : 'ionAim', x: target.x, y: target.y, ttl: 45, max: 45, side: 'player' });
+        w.strikes.push({ x: target.x, y: target.y, t: 45, max: 45, side: 'player', kind });
+        w.events.push({ type: 'superLaunch', kind, x: target.x, y: target.y });
+      }
+    }
+
+    // 动态天象周期（每日挑战保留当日指定天象，普通生存按波次切换）
+    if (!w.dailyChallenge) {
+      const cycle = [
+        { tod: 'dawn', weather: 'mist', lightning: false },
+        { tod: 'day', weather: 'clear', lightning: false },
+        { tod: 'dusk', weather: 'rain', lightning: true },
+        { tod: 'night', weather: 'rain', lightning: true },
+        { tod: 'dawn', weather: 'snow', lightning: false },
+        { tod: 'night', weather: 'clear', lightning: false },
+      ];
+      const env = isBoss ? { tod: 'night', weather: 'rain', lightning: true } : cycle[(waveNo - 1) % cycle.length];
+      w.events.push({ type: 'weatherShift', ...env });
+    }
 
     if (isBoss) {
       w.events.push({ type: 'bossAlert', unitType: waveNo >= 6 ? 'kirov' : 'apoc', x: anchors[0].x, y: anchors[0].y });
@@ -318,18 +511,31 @@ export class SurvivalDirector {
 
   offerWavePerks(waveNo) {
     const w = this.world;
-    // 用 world.rng() 确定性抽取 3 张不重复的肉鸽强化卡
-    const pool = SURVIVAL_PERKS.filter(p => !(p.id === 'perk_super' && w.upgrades.player.owned.has('super')));
+    const owned = new Set(w.survivalState?.perks || this.perks || []);
+    const pool = SURVIVAL_PERKS.filter(p => {
+      if (p.id === 'perk_super' && w.upgrades.player.owned.has('super')) return false;
+      if (p.unique && owned.has(p.id)) return false;
+      return true;
+    });
+    const cores = pool.filter(p => p.core);
+    const basics = pool.filter(p => !p.core);
     const picked = [];
-    const avail = [...pool];
-    for (let i = 0; i < 3 && avail.length; i++) {
-      const idx = Math.floor(w.rng() * avail.length);
-      picked.push(avail.splice(idx, 1)[0]);
+    const pickFrom = list => {
+      if (!list.length) return null;
+      const idx = Math.floor(w.rng() * list.length);
+      return list.splice(idx, 1)[0];
+    };
+    // 每次三选一保底至少出现 1 张质变流派核心词条（若池中尚有未选的核心）
+    const firstCore = pickFrom(cores);
+    if (firstCore) picked.push(firstCore);
+    const rest = [...cores, ...basics];
+    while (picked.length < 3 && rest.length) {
+      picked.push(pickFrom(rest));
     }
     offerTacticalChoice(
       w,
-      `✦ 第 ${waveNo} 波清场 · 肉鸽强化三选一`,
-      '选择一项永久/爆发战区强化，迎接更猛烈的下一波攻势！',
+      waveNo === 0 ? '✦ 先手空投 · 开局肉鸽流派抉择' : `✦ 第 ${waveNo} 波清场 · 肉鸽强化三选一`,
+      '挑选质变流派核心或战术强化，构筑清屏化学反应！',
       picked,
     );
   }
@@ -347,20 +553,21 @@ export class SurvivalDirector {
       return;
     }
 
-    // Active wave: 定期督战防敌军卡角停滞
     const enemies = w.unitsOf('enemy');
     if (enemies.length === 0) {
       this.wavesCleared = this.wave;
       this.phase = 'prep';
-      this.nextWaveTick = w.tickCount + PREP_BETWEEN_TICKS;
-      const bounty = 350 + this.wave * 120;
+      const breather = hasDailyMutator(w, 'blitz_horde') ? Math.round(PREP_BETWEEN_TICKS * 0.75) : PREP_BETWEEN_TICKS;
+      this.nextWaveTick = w.tickCount + breather;
+      const bountyMul = hasDailyMutator(w, 'blitz_horde') ? 1.3 : 1;
+      const bounty = Math.round((350 + this.wave * 120) * bountyMul);
       w.credits.player += bounty;
       if (w.rewards) w.rewards.bountyEarned += bounty;
       addSurge(w, 30);
       w.events.push({
         type: 'dramaBanner', level: 'gold',
         title: `✦ 第 ${this.wave} 波击退 · 赏金 +$${bounty}`,
-        sub: '肉鸽强化三选一已就绪！下一波将在 14 秒后到来',
+        sub: '肉鸽强化三选一已就绪！挑选质变词条迎接下一波',
       });
       this.offerWavePerks(this.wave);
       this.syncState();
@@ -376,4 +583,8 @@ export class SurvivalDirector {
     }
     if (w.tickCount % 15 === 0) this.syncState();
   }
+}
+
+function worldAddXpSafe(w, u, xp) {
+  if (w.addXp) w.addXp(u, xp);
 }

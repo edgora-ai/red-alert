@@ -1,4 +1,6 @@
-// PR #15 持久化生涯进度、三幕战役评级徽章与战区成就勋章系统（纯数据层，无 DOM 依赖）
+// PR #15 + PR #22 持久化生涯进度、指挥官军功天赋树、每日挑战记录与战区勋章系统（纯数据层，无 DOM 依赖）
+
+import { COMMANDER_TALENTS, TALENT_MAP, sanitizeTalents, talentUpgradeCost, totalSpentMerit } from './sim/talents.js';
 
 const STORAGE_KEY = 'fw-career-v1';
 const RANK_ORDER = { S: 4, A: 3, B: 2, C: 1 };
@@ -25,6 +27,9 @@ function defaultCareer() {
     survivalBoard: [],
     missionRanks: {},
     medals: [],
+    merit: 0,
+    talents: {},
+    dailyRecords: {},
   };
 }
 
@@ -34,6 +39,19 @@ export function loadCareer(storage = null) {
   if (!store) return base;
   try {
     const raw = JSON.parse(store.getItem(STORAGE_KEY) || '{}');
+    const dailyRecords = {};
+    if (raw.dailyRecords && typeof raw.dailyRecords === 'object') {
+      for (const [k, v] of Object.entries(raw.dailyRecords)) {
+        if (v && typeof v === 'object') {
+          dailyRecords[k] = {
+            wave: Number(v.wave) || 0,
+            score: Number(v.score) || 0,
+            kills: Number(v.kills) || 0,
+            at: Number(v.at) || 0,
+          };
+        }
+      }
+    }
     return {
       wins: Number(raw.wins) || 0,
       matches: Number(raw.matches) || 0,
@@ -42,11 +60,59 @@ export function loadCareer(storage = null) {
       survivalBoard: Array.isArray(raw.survivalBoard) ? raw.survivalBoard.slice(0, 5) : [],
       missionRanks: raw.missionRanks && typeof raw.missionRanks === 'object' ? { ...raw.missionRanks } : {},
       medals: Array.isArray(raw.medals) ? raw.medals.filter(id => MEDAL_MAP[id]) : [],
+      merit: Math.max(0, Math.floor(Number(raw.merit) || 0)),
+      talents: sanitizeTalents(raw.talents),
+      dailyRecords,
     };
   } catch {
     return base;
   }
 }
+
+export function computeMatchMerit(world, rank) {
+  if (!world || world.observing) return 0;
+  let merit = 40;
+  if (world.winner === 'player') merit += 80;
+  if (rank?.grade === 'S') merit += 60;
+  else if (rank?.grade === 'A') merit += 35;
+  else if (rank?.grade === 'B') merit += 15;
+  const kills = world.stats?.player?.kills || 0;
+  merit += Math.min(60, kills * 2);
+  if (world.mode?.survival && world.survivalState) {
+    merit += (Number(world.survivalState.wavesCleared) || 0) * 30;
+  }
+  if (world.dailyChallenge) {
+    merit += 50;
+    if ((Number(world.survivalState?.wavesCleared) || 0) >= 3) merit += 40;
+  }
+  return Math.round(merit);
+}
+
+export function upgradeTalent(id, storage = null) {
+  const career = loadCareer(storage);
+  const def = TALENT_MAP[id];
+  if (!def) return { ok: false, reason: 'invalid', career };
+  const cur = career.talents[id] || 0;
+  if (cur >= def.maxLevel) return { ok: false, reason: 'maxed', career };
+  const cost = talentUpgradeCost(id, cur);
+  if (cost == null || career.merit < cost) return { ok: false, reason: 'merit', cost, career };
+  career.merit -= cost;
+  career.talents = { ...career.talents, [id]: cur + 1 };
+  saveCareer(career, storage);
+  return { ok: true, level: cur + 1, cost, career };
+}
+
+export function resetTalents(storage = null) {
+  const career = loadCareer(storage);
+  const refunded = totalSpentMerit(career.talents);
+  if (refunded <= 0) return { ok: false, refunded: 0, career };
+  career.merit += refunded;
+  career.talents = {};
+  saveCareer(career, storage);
+  return { ok: true, refunded, career };
+}
+
+export { COMMANDER_TALENTS };
 
 export function saveCareer(career, storage = null) {
   const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
@@ -60,7 +126,7 @@ export function saveCareer(career, storage = null) {
 
 export function recordMatchResult(world, rank, storage = null) {
   const career = loadCareer(storage);
-  if (!world || world.observing) return { career, newlyUnlocked: [] };
+  if (!world || world.observing) return { career, newlyUnlocked: [], meritEarned: 0 };
 
   const won = world.winner === 'player';
   career.matches++;
@@ -112,9 +178,19 @@ export function recordMatchResult(world, rank, storage = null) {
         { wave: cleared, kills, score, faction: world.sides?.player?.faction || 'player', at: Date.now() },
       ].sort((a, b) => b.wave - a.wave || b.score - a.score).slice(0, 5);
     }
+    if (world.dailyChallenge?.dateKey) {
+      const dk = world.dailyChallenge.dateKey;
+      const prev = career.dailyRecords[dk];
+      if (!prev || score > prev.score || (score === prev.score && cleared > prev.wave)) {
+        career.dailyRecords[dk] = { wave: cleared, score, kills, at: Date.now() };
+      }
+    }
   }
+
+  const meritEarned = computeMatchMerit(world, rank);
+  career.merit = (career.merit || 0) + meritEarned;
 
   career.medals = [...owned];
   saveCareer(career, storage);
-  return { career, newlyUnlocked };
+  return { career, newlyUnlocked, meritEarned };
 }

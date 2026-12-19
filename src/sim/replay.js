@@ -64,6 +64,9 @@ export function attachReplayRecorder(match, config = {}) {
     graceMul: config.graceMul ?? w.graceMul ?? 1,
     limit: config.limit ?? (w.timeLimit ? Math.round(w.timeLimit / (60 * TICK_RATE)) : 0),
     mission: config.mission || w.campaignState?.missionId || null,
+    dailyChallenge: config.dailyChallenge || w.dailyChallenge ? clonePlain(config.dailyChallenge || w.dailyChallenge) : null,
+    talents: (config.talents || w.appliedTalents) && !(config.dailyChallenge || w.dailyChallenge)
+      ? clonePlain(config.talents || w.appliedTalents) : null,
   };
   const commands = [];
   const origIssue = w.issueCommand.bind(w);
@@ -82,9 +85,11 @@ export function attachReplayRecorder(match, config = {}) {
     commands,
     stop() { active = false; },
     finalize() {
-      const label = w.campaignState
-        ? `${w.campaignState.act}《${w.campaignState.name}》`
-        : (GAME_MODES[modeKey]?.name || '战区对抗');
+      const label = w.dailyChallenge
+        ? `每日挑战 ${w.dailyChallenge.dateKey}`
+        : w.campaignState
+          ? `${w.campaignState.act}《${w.campaignState.name}》`
+          : (GAME_MODES[modeKey]?.name || '战区对抗');
       const endTick = Math.max(w.tickCount, commands.length ? commands[commands.length - 1][0] + 1 : 0);
       return {
         v: REPLAY_VERSION,
@@ -97,6 +102,7 @@ export function attachReplayRecorder(match, config = {}) {
           label,
           modeKey,
           map: cfg.map,
+          dailyDate: w.dailyChallenge?.dateKey || null,
           clock: formatClock(endTick),
           winner: w.winner || null,
           winReason: w.winReason || '',
@@ -177,6 +183,8 @@ export function createReplayPlayer(replay) {
       limit: cfg.limit,
       mission: cfg.mission,
       allowMultiHuman: !!cfg.allowMultiHuman,
+      dailyChallenge: cfg.dailyChallenge ? clonePlain(cfg.dailyChallenge) : null,
+      talents: cfg.talents ? clonePlain(cfg.talents) : null,
     });
     match.world.replaying = true;
     return match;

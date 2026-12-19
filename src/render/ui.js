@@ -120,6 +120,7 @@ export class UI {
       overlaySub: document.getElementById('overlaySub'),
       overlayText: document.getElementById('overlayText'),
       overlayRank: document.getElementById('overlayRank'),
+      overlayMerit: document.getElementById('overlayMerit'),
       overlayMedals: document.getElementById('overlayMedals'),
       nextMissionBtn: document.getElementById('nextMissionBtn'),
       statsGrid: document.getElementById('statsGrid'),
@@ -844,9 +845,13 @@ export class UI {
         this.el.overlayCrest.className = `crest-${state}`;
       }
       if (this.el.overlaySub) {
-        this.el.overlaySub.textContent = w.campaignState
-          ? `${locText(w.campaignState.act)} · ${locText(w.campaignState.name)} · ${locText(w.winReason || (en ? 'Operation Complete' : '行动结束'))}`
-          : `${locText(w.mode?.name || (en ? 'Skirmish' : '战区对抗'))} · ${locText(w.winReason || (en ? 'Debrief' : '作战结算'))}`;
+        this.el.overlaySub.textContent = w.dailyChallenge
+          ? (en
+            ? `📅 DAILY CHALLENGE · ${w.dailyChallenge.dateKey} · SCORE ×${w.dailyChallenge.scoreMul}`
+            : `📅 每日战区挑战 · ${w.dailyChallenge.dateKey} · 积分倍率 ×${w.dailyChallenge.scoreMul}`)
+          : w.campaignState
+            ? `${locText(w.campaignState.act)} · ${locText(w.campaignState.name)} · ${locText(w.winReason || (en ? 'Operation Complete' : '行动结束'))}`
+            : `${locText(w.mode?.name || (en ? 'Skirmish' : '战区对抗'))} · ${locText(w.winReason || (en ? 'Debrief' : '作战结算'))}`;
       }
       this.el.overlayText.textContent = w.winner === 'draw' ? (en ? 'DRAW' : '战局平手')
         : w.mode?.survival ? (en ? `SURVIVED ${w.survivalState?.wavesCleared || 0} WAVES` : `无尽生存 · 守过 ${w.survivalState?.wavesCleared || 0} 波`)
@@ -858,7 +863,16 @@ export class UI {
         const rank = computeMatchRank(w);
         this.el.overlayRank.className = `rank-${rank.tone}`;
         this.el.overlayRank.innerHTML = `<b>${rank.grade}</b><small>${rank.label}</small>`;
-        const { newlyUnlocked } = recordMatchResult(w, rank);
+        const { newlyUnlocked, meritEarned = 0 } = recordMatchResult(w, rank);
+        this.game.onCareerUpdated?.();
+        if (this.el.overlayMerit) {
+          this.el.overlayMerit.hidden = meritEarned <= 0;
+          if (meritEarned > 0) {
+            this.el.overlayMerit.innerHTML = en
+              ? `<strong>⚡ +${meritEarned} WAR MERIT</strong><small>Upgrade Commander Talents in the Lobby Workshop</small>`
+              : `<strong>⚡ 战局嘉奖 +${meritEarned} 军功点</strong><small>返回大厅点击「天赋·勋章」永久升级指挥官天赋</small>`;
+          }
+        }
         if (this.el.overlayMedals) {
           this.el.overlayMedals.hidden = newlyUnlocked.length === 0;
           if (newlyUnlocked.length) {
@@ -896,9 +910,10 @@ export class UI {
     hud.classList.toggle('boss', !!st.isBoss && st.phase === 'active');
     const showWave = st.phase === 'prep' ? st.wave + 1 : st.wave;
     if (this.el.survWave) {
+      const dailyTag = w.dailyChallenge ? '📅 ' : '';
       this.el.survWave.textContent = st.isBoss && st.phase === 'active'
-        ? (en ? `WAVE ${showWave} · BOSS` : `第 ${showWave} 波 · BOSS`)
-        : (en ? `WAVE ${showWave}` : `第 ${showWave} 波`);
+        ? (en ? `${dailyTag}WAVE ${showWave} · BOSS` : `${dailyTag}第 ${showWave} 波 · BOSS`)
+        : (en ? `${dailyTag}WAVE ${showWave}` : `${dailyTag}第 ${showWave} 波`);
     }
     if (this.el.survStatus) {
       if (st.phase === 'prep') {
@@ -925,7 +940,7 @@ export class UI {
         this.el.survPerks.innerHTML = Object.entries(counts).map(([id, n]) => {
           const base = SURVIVAL_PERK_MAP[id];
           const loc = locSurvivalPerk(base || { id, tag: id, name: id });
-          return `<span class="surv-perk-pill">✦ ${loc.name}${n > 1 ? ` ×${n}` : ''}</span>`;
+          return `<span class="surv-perk-pill${base?.core ? ' is-core' : ''}">${base?.core ? '★' : '✦'} ${loc.name}${n > 1 ? ` ×${n}` : ''}</span>`;
         }).join('');
       }
     }
@@ -1240,7 +1255,7 @@ export class UI {
           tp.innerHTML = `<div class="tp-head"><b>${locText(pending.title)}</b><small>${locText(pending.subtitle)}</small></div><div class="tp-cards">`
             + pending.options.map((rawOpt, idx) => {
               const opt = locSurvivalPerk(rawOpt);
-              return `<button type="button" class="tp-card tone-${opt.tone || 'cyan'}" data-choice="${opt.id}"><kbd>F${idx + 5}</kbd><span>${opt.tag}</span><strong>${opt.name}</strong><p>${opt.desc}</p></button>`;
+              return `<button type="button" class="tp-card tone-${opt.tone || 'cyan'}${opt.core ? ' is-core' : ''}" data-choice="${opt.id}"><kbd>F${idx + 5}</kbd><span>${opt.tag}</span><strong>${opt.name}</strong><p>${opt.desc}</p></button>`;
             }).join('') + '</div>';
           for (const btn of tp.querySelectorAll('.tp-card[data-choice]')) {
             btn.onclick = () => {

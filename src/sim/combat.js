@@ -223,7 +223,9 @@ function fireOne(world, e, w, target, off = 0) {
     });
     if (w.stun && target.kind === 'unit') target.stun = w.stun; // 磁暴麻痹
     applyDamage(world, target, dmg, w.dtype, e);
-    if (w.chain) chainArcs(world, e, w, target, dmg); // 链式跳跃（磁暴电弧/光棱折射）
+    const extraChain = (energy && e.side === 'player' && world.survivalMods?.prismChain) ? world.survivalMods.prismChain : 0;
+    const totalChain = (w.chain || 0) + extraChain;
+    if (totalChain > 0) chainArcs(world, e, { ...w, chain: totalChain, chainFall: w.chainFall ?? 0.65 }, target, dmg); // 链式跳跃（磁暴电弧/光棱折射/肉鸽全军连锁流）
   } else {
     world.projectiles.push({
       x: e.x, y: e.y + off, targetId: target.id, tx: target.x, ty: target.y,
@@ -286,6 +288,12 @@ export function updateProjectiles(world) {  const list = world.projectiles;
         applyDamage(world, target, w.dmg * p.dmgMul, w.dtype, src);
       }
       if (w.splash > 0) splashDamage(world, p.tx, p.ty, w, src, p.side);
+      // PR #22 焦土铝热燃烧弹流派：重型炮弹/导弹落地点燃 4.5s 烈焰火海
+      if (p.side === 'player' && world.survivalMods?.napalm && (w.dtype === 'shell' || w.dtype === 'missile') && w.dmg >= 40) {
+        if ((world.fallouts?.length ?? 0) < 10) {
+          world.fallouts.push({ side: p.side, x: p.tx, y: p.ty, r: 2.1, ttl: 135, max: 135, fire: true, dps: 28 });
+        }
+      }
       world.fx.push({ type: 'boom', weapon: p.weapon, vet: p.vet || 0, techBoost: p.techBoost, dir: p.dir, x: p.tx, y: p.ty, r: w.splash > 0 ? w.splash : 0.5, ttl: 12, max: 12 });
       world.events.push({ type: 'boom', big: w.splash >= 1, weapon: p.weapon, vet: p.vet || 0, x: p.tx, y: p.ty });
       list.splice(i, 1);
@@ -341,7 +349,7 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
     const angleDiff = Math.abs(Math.atan2(Math.sin(atkAngle - (target.dir ?? 0)), Math.cos(atkAngle - (target.dir ?? 0))));
     if (angleDiff > 2.18) {
       isFlankCrit = true;
-      damage *= 1.45;
+      damage *= 1.45 + (world.flankBonus?.[src.side] || 0);
       if (world.tickCount - (target.lastFlankFx ?? -999) >= 24) {
         target.lastFlankFx = world.tickCount;
         world.fx.push({ type: 'flankCrit', x: target.x, y: target.y, dir: atkAngle, ttl: 14, max: 14 });
@@ -351,6 +359,11 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
         }
       }
     }
+  }
+  // PR #22 肉鸽高压电磁过载塔（己方防御塔 +35% 伤害且附带 0.8s EMP 瘫痪）
+  if (src?.kind === 'building' && src.side === 'player' && world.survivalMods?.towerEmp) {
+    damage *= 1.35;
+    if (target.kind === 'unit' && !target.dead) target.stun = Math.max(target.stun || 0, 24);
   }
   // M5 基洛夫建筑克星（对建筑 +35% 伤害）
   if (src?.type === 'kirov' && target.kind === 'building') {
@@ -390,6 +403,11 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
     }
   }
   target.hp -= damage;
+  // PR #22 肉鸽战地纳米吸能（造成伤害的 18% 转为己方作战单位耐久，泰坦同步回盾）
+  if (damage > 0 && src?.kind === 'unit' && src.side === 'player' && !src.dead && world.survivalMods?.vampiric) {
+    src.hp = Math.min(src.maxHp, src.hp + damage * 0.18);
+    if (src.maxShield > 0) src.shield = Math.min(src.maxShield, (src.shield || 0) + damage * 0.12);
+  }
   target.flash = 4; // 受击闪白（渲染用）
   // PR #12/#13 分材质+分克制打击视觉与听觉反馈（跳弹刮痧 / 混凝土碎石粉尘 / 复合甲偏导 / 克制破甲星爆）
   const isCompHit = !!(ups?.owned?.has('composite') && armor === 'heavy');

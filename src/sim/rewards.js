@@ -94,8 +94,9 @@ export function initRewards(world) {
 export function addSurge(world, amount, x = null, y = null, side = world.localSide) {
   const r = rewardOf(world, side);
   if (!r || world.winner || !world.isHumanSeat(side) || amount <= 0) return;
+  const mul = world.surgeRateMul?.[side] ?? 1;
   const prev = r.surge;
-  r.surge = Math.min(SURGE_MAX, r.surge + amount);
+  r.surge = Math.min(SURGE_MAX, r.surge + amount * mul);
   if (prev < SURGE_MAX && r.surge >= SURGE_MAX && !r.surgeReadyNotified) {
     r.surgeReadyNotified = true;
     if (side === world.humanSide) {
