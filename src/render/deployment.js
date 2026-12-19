@@ -266,7 +266,38 @@ function createHangarAtmosphere() {
   const pMat = new THREE.PointsMaterial({ color: 0x6ef6ff, size: 0.065, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false });
   const sparks = new THREE.Points(pGeo, pMat);
   g.add(sparks);
-  g.userData = { beamMat, sparks, pGeo, pMat, meta };
+
+  // PR #21 电影级远景战区动态弹道曳光 + 轨道空降流光 + 周期全息扫描环（零静态死板感）
+  const scanRing = new THREE.Mesh(
+    new THREE.TorusGeometry(1.42, 0.015, 8, 56),
+    new THREE.MeshBasicMaterial({ color: 0x58f2ff, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false }),
+  );
+  scanRing.rotation.x = Math.PI / 2;
+  g.add(scanRing);
+
+  const tracers = [];
+  for (let i = 0; i < 6; i++) {
+    const isWarm = i % 2 === 0;
+    const tr = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.012, 0.022, 2.2 + (i % 3) * 0.8, 6, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: isWarm ? 0xffa64d : 0x58ecff, transparent: true, opacity: 0.48,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }),
+    );
+    tr.rotation.z = isWarm ? -0.52 : 0.46;
+    tr.userData = {
+      phase: i * 1.17,
+      speed: 0.36 + (i % 3) * 0.14,
+      x0: -3.2 + (i % 3) * 3.1,
+      z0: 3.4 + (i % 2) * 1.8,
+      dir: isWarm ? 1 : -1,
+    };
+    g.add(tr);
+    tracers.push(tr);
+  }
+
+  g.userData = { beamMat, sparks, pGeo, pMat, meta, scanRing, tracers, cone1, cone2 };
   return g;
 }
 
@@ -306,6 +337,7 @@ export function showDeployment() {
     for (const m of turntable.userData.accents) m.material.color.setHex(accent);
     atmos.userData.beamMat.uniforms.uColor.value.setHex(accent);
     atmos.userData.pMat.color.setHex(paint === 'enemy' ? 0xffaa62 : 0x6ef6ff);
+    atmos.userData.scanRing.material.color.setHex(accent);
     if (kind === 'titan') {
       model = buildHeroTitan(paint);
       model.scale.setScalar(0.86);
@@ -367,6 +399,19 @@ export function showDeployment() {
       pa.setXYZ(i, Math.cos(a) * m.r, y, Math.sin(a) * m.r);
     }
     pa.needsUpdate = true;
+    // 电影级扫描环 + 探照灯微摆 + 远景战区流光曳光
+    const scanPhase = (t * 0.32) % 1;
+    atmos.userData.scanRing.position.y = -0.15 + scanPhase * 2.55;
+    atmos.userData.scanRing.material.opacity = Math.sin(scanPhase * Math.PI) * 0.55;
+    atmos.userData.scanRing.scale.setScalar(0.92 + Math.sin(scanPhase * Math.PI) * 0.14);
+    atmos.userData.cone1.rotation.z = 0.24 + Math.sin(t * 0.45) * 0.08;
+    atmos.userData.cone2.rotation.z = -0.32 + Math.cos(t * 0.38) * 0.09;
+    for (const tr of atmos.userData.tracers) {
+      const m = tr.userData;
+      const p = (t * m.speed + m.phase) % 1;
+      tr.position.set(m.x0 + p * 4.4 * m.dir, -0.6 + p * 4.8, m.z0);
+      tr.material.opacity = Math.sin(p * Math.PI) * 0.42;
+    }
     if (ud.airframe) {
       animateFalcon(model, t, false, false);
       model.rotation.x = -.17 + Math.cos(t * .51) * .055;

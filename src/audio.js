@@ -667,6 +667,22 @@ export class Sound {
         break;
       }
       case 'boom': return this.bankBoom(e, S(e.x, e.y));
+      case 'flankCrit': {
+        const out = S(e.x, e.y);
+        // 侧背穿甲暴击：金属脆裂高频 + 穿透重锤低冲 + 清亮橙金暴击谐音
+        this.thump(155, 0.14, 0.55, out);
+        this.noise({ dur: 0.08, type: 'bandpass', freq: 2450, gain: 0.42, out });
+        this.tone({ freq: 1920, slideTo: 1420, dur: 0.11, type: 'triangle', gain: 0.18, delay: 0.01, out });
+        this.tone({ freq: 2880, slideTo: 2150, dur: 0.08, type: 'sine', gain: 0.11, delay: 0.025, out });
+        break;
+      }
+      case 'crush': {
+        const out = S(e.x, e.y);
+        // 重坦履带碾压：沉闷底盘碾碎声 + 低频履带震动
+        this.thump(86, 0.18, 0.58, out);
+        this.noise({ dur: 0.12, type: 'lowpass', freq: 620, freqEnd: 160, gain: 0.48, out, pink: true });
+        break;
+      }
       case 'deposit': this.coin(S(e.x, e.y)); break;
       case 'place': this.place(S(e.x, e.y)); break;
       case 'sell': this.sell(S(e.x, e.y)); break;

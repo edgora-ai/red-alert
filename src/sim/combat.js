@@ -302,11 +302,26 @@ export function splashDamage(world, x, y, w, src = null, side = src?.side) {
     const d = dist(x, y, t.x, t.y);
     if (d > w.splash) continue;
     const falloff = d < w.splash * 0.5 ? 1 : 0.5;
-    applyDamage(world, t, w.dmg * falloff, w.dtype, src);
+    applyDamage(world, t, w.dmg * falloff, w.dtype, src, { noFlank: true });
+    // 重型爆炸物理冲击波击退（仅对存活地面单位生效，严格校验可通行格，绝不穿墙/落水）
+    if (!t.dead && t.kind === 'unit' && w.splash >= 1.5) {
+      const def = world.unitDef(t);
+      if (def && !def.fly) {
+        const push = (def.inf ? 0.65 : def.armor === 'light' ? 0.36 : 0.14) * falloff;
+        const ux = d > 0.02 ? (t.x - x) / d : Math.cos(t.id * 1.1);
+        const uy = d > 0.02 ? (t.y - y) / d : Math.sin(t.id * 1.1);
+        const nx = Math.min(world.w - 0.5, Math.max(0.5, t.x + ux * push));
+        const ny = Math.min(world.h - 0.5, Math.max(0.5, t.y + uy * push));
+        if (!world.isBlocked(Math.floor(nx), Math.floor(ny))) {
+          t.x = nx;
+          t.y = ny;
+        }
+      }
+    }
   }
 }
 
-export function applyDamage(world, target, raw, dtype, src = null) {
+export function applyDamage(world, target, raw, dtype, src = null, opts = null) {
   if (target.dead || (src && world.allied(src.side, target.side))) return;
   const armor = target.kind === 'building' ? 'building' : world.unitDef(target).armor;
   const mult = DAMAGE_MULT[dtype][armor] ?? 1;
@@ -316,6 +331,27 @@ export function applyDamage(world, target, raw, dtype, src = null) {
   // 承伤倍率按"乘法"生效（value=1/1.2 即 ×0.833=-17%）——写成除法会把减伤变成增伤
   const armorUp = target.kind === 'building' ? (ups?.barmor || 1) : (ups?.armor || 1);
   let damage = raw * mult * armorUp;
+  // PR #21 侧背薄弱装甲暴击（绕后 >125° 引擎舱定向射击重型地面载具：1.45× 穿甲暴击；不含范围震波/白隼冲击波）
+  let isFlankCrit = false;
+  if (!opts?.noFlank && src && src.kind === 'unit' && src.type !== 'falcon' && target.kind === 'unit'
+    && armor === 'heavy' && !world.unitDef(target)?.fly
+    && (!world.unitDef(src)?.inf || raw >= 25)
+    && dist(src.x, src.y, target.x, target.y) >= 0.75) {
+    const atkAngle = Math.atan2(src.y - target.y, src.x - target.x);
+    const angleDiff = Math.abs(Math.atan2(Math.sin(atkAngle - (target.dir ?? 0)), Math.cos(atkAngle - (target.dir ?? 0))));
+    if (angleDiff > 2.18) {
+      isFlankCrit = true;
+      damage *= 1.45;
+      if (world.tickCount - (target.lastFlankFx ?? -999) >= 24) {
+        target.lastFlankFx = world.tickCount;
+        world.fx.push({ type: 'flankCrit', x: target.x, y: target.y, dir: atkAngle, ttl: 14, max: 14 });
+        if (src.side === world.humanSide) {
+          world.fx.push({ type: 'text', text: '⚡ 侧背暴击!', color: '#ffae38', x: target.x, y: target.y - 0.65, ttl: 48, max: 48 });
+          world.events.push({ type: 'flankCrit', x: target.x, y: target.y });
+        }
+      }
+    }
+  }
   // M5 基洛夫建筑克星（对建筑 +35% 伤害）
   if (src?.type === 'kirov' && target.kind === 'building') {
     damage *= UNIT_SKILLS.kirov.buildingMul;
@@ -370,7 +406,7 @@ export function applyDamage(world, target, raw, dtype, src = null) {
     });
   }
   if (damage > 0 && world.events.length < 160
-    && ((mult <= 0.5 && armor === 'heavy') || armor === 'building' || isCompHit || mult >= 1.2 || (src?.level || 0) >= 2)) {
+    && (isFlankCrit || (mult <= 0.5 && armor === 'heavy') || armor === 'building' || isCompHit || mult >= 1.2 || (src?.level || 0) >= 2)) {
     world.events.push({
       type: 'hitMat', x: target.x, y: target.y,
       armor, mult, dtype, vet: src?.level || 0, comp: isCompHit,

@@ -247,6 +247,9 @@ export const EN_TEXT_MAP = {
   '第 1 波将在 15 秒后袭来 · 可随时点击「立即召波」抢先赚取 $250': 'Wave 1 arrives in 15s · Click NEXT WAVE early anytime for +$250 bonus!',
   '选择一项永久/爆发战区强化，迎接更猛烈的下一波攻势！': 'Choose a permanent or instant tactical perk before the next wave!',
   '肉鸽强化三选一已就绪！下一波将在 14 秒后到来': 'Roguelike 3-card perk draft ready! Next wave arrives in 14s.',
+  '⚡ 侧背暴击!': '⚡ FLANK CRIT!',
+  '碾压!': 'CRUSH!',
+  '伏击暴击!': 'AMBUSH CRIT!',
 };
 
 export function translateZhToEn(text) {

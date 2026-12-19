@@ -886,6 +886,44 @@ const shots = [
     game.paused = true;
     ui.update();
   })()`, wait: 2 },
+  // PR #21 物理打击手感与电影级首屏专项视觉验收（建筑展开激光框 + 侧背暴击 + 重坦碾压 + 旗舰残片解体 / 电影首屏动态曳光）
+  { name: 'gameplay-tactile-combat', url: '?ff&map=standard&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.fog.fill(2); world.fogVersion++;
+    const y = world.buildingsOf('player')[0];
+    const cx = (y?.x ?? 18) + 8, cy = (y?.y ?? 78) - 6;
+    // 1) 刚放置的激光防御塔处于 50% 机械展开态 + 全息激光扫描框
+    const tower = world.addBuilding('player', 'laser', Math.floor(cx - 4), Math.floor(cy + 1));
+    tower.buildAnim = 12; tower.maxBuildAnim = 24;
+    world.fx.push({ type: 'buildUnfold', x: tower.x, y: tower.y, w: tower.w, h: tower.h, side: 'player', ttl: 12, max: 24 });
+    // 2) 蓝方猎豹绕后侧背暴击红方暴君（橙金穿甲火花扇 + ⚡ 侧背暴击! 飘字）
+    const flanker = world.addUnit('player', 'cheetah', cx - 1.4, cy - 2.6); flanker.dir = 0.25; flanker.recoil = 4;
+    const victim = world.addUnit('enemy', 'tyrant', cx + 1.8, cy - 1.8); victim.dir = 0.1; victim.hp = victim.maxHp * 0.45;
+    world.fx.push({ type: 'flankCrit', x: victim.x, y: victim.y, dir: Math.PI + 0.25, ttl: 12, max: 14 });
+    world.fx.push({ type: 'text', text: '⚡ 侧背暴击!', color: '#ffae38', x: victim.x, y: victim.y - 0.6, ttl: 42, max: 48 });
+    // 3) 泰坦重装碾压敌步兵（碾压尘环 + 碾压! 飘字）
+    const titan = world.addUnit('player', 'titan', cx - 0.6, cy + 2.1); titan.dir = 0.1; titan.shield = 250;
+    world.fx.push({ type: 'crush', x: titan.x + 0.5, y: titan.y + 0.1, side: 'player', ttl: 12, max: 16 });
+    world.fx.push({ type: 'text', text: '碾压!', color: '#ffbe4d', x: titan.x + 0.5, y: titan.y - 0.5, ttl: 40, max: 48 });
+    // 4) 敌方天启旗舰解体：3D 翻滚金属残片 + 灼烧火焰
+    world.fx.push({ type: 'shatter', x: cx + 3.8, y: cy + 1.2, r: 1.4, side: 'enemy', ttl: 30, max: 42 });
+    world.fx.push({ type: 'boom', x: cx + 3.8, y: cy + 1.2, r: 1.6, ttl: 14, max: 16 });
+    game.selection = new Set([flanker.id, titan.id]);
+    camera.x = cx + 0.4; camera.y = cy; camera.dist = 14.5; camera.yaw = 0.42;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.08;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    renderer.syncFx();
+    renderer.particles.update(0.14);
+    renderer.render();
+    game.paused = true;
+    ui.update();
+  })()`, wait: 2 },
+  { name: 'lobby-cinema-backdrop', url: '?seed=2333', prepare: `(() => {
+    document.querySelector('.mode-btn[data-mode="apex"]')?.click();
+    document.querySelector('.sc-btn[data-showcase="titan"]')?.click();
+  })()`, wait: 5 },
 ];
 
 mkdirSync(outDir, { recursive: true });

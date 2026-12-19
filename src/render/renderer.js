@@ -24,6 +24,7 @@ import { Particles } from './particles.js';
 import { animateFalcon } from './falcon.js';
 import { RiftScene, syncRiftBar } from './riftScene.js';
 import { PAINT_HEX } from '../sim/roster.js';
+import { locText } from '../i18n.js';
 import {
   getBiome, hash2, createTerrainField, createWorldFog, updateWorldFog,
   applyWorldFog, buildTerrainSystem, buildWaterSurface, waitTerrainAssets,
@@ -1578,6 +1579,20 @@ export class Renderer {
         }
         ud.turret.rotation.y = -rec.turretYaw;
       }
+      // PR #21 建筑 0.8s 机械液压展开动画（模拟层零延迟，纯视觉弹射升起 + 落锁微回弹）
+      if (e.kind === 'building') {
+        if (e.buildAnim > 0) {
+          const p = 1 - e.buildAnim / (e.maxBuildAnim || 24);
+          const sy = p < 0.72 ? (0.14 + 0.92 * Math.pow(p / 0.72, 0.7)) : (1.06 - 0.06 * ((p - 0.72) / 0.28));
+          const sx = 0.86 + 0.14 * Math.min(1, p * 1.45);
+          rec.group.scale.set(sx, sy, sx);
+          rec._unfolding = true;
+        } else if (rec._unfolding) {
+          rec.group.scale.set(1, 1, 1);
+          rec._unfolding = false;
+        }
+      }
+
       // 建筑炮塔瞄准（轨道炮塔）
       if (ud.turret && e.kind === 'building' && e.weapon && e.dir !== undefined) {
         ud.turret.rotation.y = -e.dir;
@@ -2818,6 +2833,117 @@ export class Renderer {
             c.material.opacity = (c.userData.baseO ?? 0.8) * a;
           }
         }
+      } else if (f.type === 'buildUnfold') {
+        // PR #21 建筑展开全息激光扫描框 + 四角焊接火花 + 落地气浪扬尘
+        const bw = f.w || 2, bh = f.h || 2;
+        if (!f._mesh) {
+          const col = PAINT_HEX[w.paint(f.side)] ?? 0x5ae8ff;
+          const g = new THREE.Group();
+          const frame = new THREE.Mesh(
+            new THREE.BoxGeometry(bw * 1.04, 0.12, bh * 1.04),
+            new THREE.MeshBasicMaterial({ color: col, wireframe: true, transparent: true, opacity: 0.9, depthWrite: false }),
+          );
+          const pad = new THREE.Mesh(
+            new THREE.RingGeometry(Math.max(bw, bh) * 0.45, Math.max(bw, bh) * 0.62, 4),
+            new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }),
+          );
+          pad.rotation.x = -Math.PI / 2;
+          pad.rotation.z = Math.PI / 4;
+          pad.position.y = 0.07;
+          g.add(frame, pad);
+          g.position.set(f.x, 0, f.y);
+          f._mesh = g; f._frame = frame; f._pad = pad;
+          this.scene.add(g);
+          for (let c = 0; c < 4; c++) {
+            const cx = f.x + (c % 2 ? 0.48 : -0.48) * bw;
+            const cz = f.y + (c < 2 ? 0.48 : -0.48) * bh;
+            this.particles.dust(cx, cz);
+            for (let s = 0; s < 3; s++) {
+              const ang = Math.random() * Math.PI * 2;
+              this.particles.spawn({
+                layer: 'spark', x: cx, y: 0.35, z: cz,
+                vx: Math.cos(ang) * (1.2 + Math.random() * 1.8), vy: 1.5 + Math.random() * 1.8, vz: Math.sin(ang) * (1.2 + Math.random() * 1.8),
+                life: 0.36, size: 0.11, sizeEnd: 0.02, col0: 0xffffff, col1: col, alpha: 0.95, grav: -8.5, bounce: true,
+              });
+            }
+          }
+        }
+        const k = 1 - a;
+        f._frame.position.y = 0.12 + k * 2.1;
+        f._frame.material.opacity = Math.sin(k * Math.PI) * 0.95;
+        f._pad.scale.setScalar(0.85 + k * 0.35);
+        f._pad.material.opacity = a * 0.62;
+      } else if (f.type === 'flankCrit') {
+        // PR #21 侧背穿甲暴击：橙金扇形火花雨 + 锋锐破甲冲击环
+        if (!f._done) {
+          f._done = true;
+          this.particles.ring(f.x, f.y, 0.15, 1.35, 0xffaa2b, 0.28);
+          const baseDir = f.dir || 0;
+          for (let i = 0; i < 16; i++) {
+            const ang = baseDir + (Math.random() - 0.5) * 1.65;
+            const spd = 2.4 + Math.random() * 3.8;
+            this.particles.spawn({
+              layer: 'spark', x: f.x, y: 0.48, z: f.y,
+              vx: Math.cos(ang) * spd, vy: 1.6 + Math.random() * 2.6, vz: Math.sin(ang) * spd,
+              life: 0.38 + Math.random() * 0.22, size: 0.15, sizeEnd: 0.02,
+              col0: 0xfff8d0, col1: 0xff6b14, alpha: 1, grav: -9.5, bounce: true,
+            });
+          }
+        }
+      } else if (f.type === 'crush') {
+        // PR #21 重坦碾压步兵：地表扬尘震环 + 镜头微震
+        if (!f._done) {
+          f._done = true;
+          this.particles.ring(f.x, f.y, 0.12, 0.95, 0xd8a866, 0.26);
+          for (let i = 0; i < 8; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            this.particles.spawn({
+              layer: 'smoke', x: f.x, y: 0.18, z: f.y,
+              vx: Math.cos(ang) * (0.8 + Math.random() * 1.2), vy: 0.5 + Math.random() * 0.6, vz: Math.sin(ang) * (0.8 + Math.random() * 1.2),
+              life: 0.45, size: 0.16, sizeEnd: 0.44, col0: 0x8b6c4a, col1: 0x2a241d, alpha: 0.52,
+            });
+          }
+          this.addShake(0.14);
+        }
+      } else if (f.type === 'shatter') {
+        // PR #21 旗舰 / 核电 / 建造厂解体：8 块高速翻滚 3D 装甲金属残片 + 拖尾火烟
+        if (!f._mesh) {
+          const g = new THREE.Group();
+          const col = PAINT_HEX[w.paint(f.side)] ?? 0x6b7c8c;
+          const shardMat = new THREE.MeshStandardMaterial({ color: 0x262b30, roughness: 0.72, metalness: 0.65, emissive: col, emissiveIntensity: 0.35 });
+          const shards = [];
+          const rad = f.r || 1.3;
+          for (let i = 0; i < 8; i++) {
+            const m = new THREE.Mesh(
+              new THREE.BoxGeometry(0.18 + (i % 3) * 0.09, 0.09 + (i % 2) * 0.06, 0.24 + ((i + 1) % 3) * 0.08),
+              shardMat,
+            );
+            const ang = (i / 8) * Math.PI * 2 + (f.x * 0.7 % 0.6);
+            const spd = (1.8 + (i % 3) * 1.15) * rad;
+            m.userData = {
+              vx: Math.cos(ang) * spd, vz: Math.sin(ang) * spd, vy: 3.4 + (i % 4) * 1.05,
+              rx: 5 + i * 1.3, ry: 4 + (i % 3) * 2.1, rz: 6 - (i % 2) * 2.5,
+            };
+            g.add(m);
+            shards.push(m);
+          }
+          g.position.set(f.x, 0, f.y);
+          f._mesh = g; f._shards = shards;
+          this.scene.add(g);
+          this.addShake(0.68);
+        }
+        const k = 1 - a;
+        const t = k * 1.4;
+        for (const m of f._shards) {
+          const d = m.userData;
+          const y = Math.max(0.08, 0.45 + d.vy * t - 4.9 * t * t);
+          m.position.set(d.vx * t, y, d.vz * t);
+          if (y > 0.1) {
+            m.rotation.x += this.animDt * d.rx;
+            m.rotation.y += this.animDt * d.ry;
+            m.rotation.z += this.animDt * d.rz;
+          }
+        }
       } else if (f.type === 'boom') {
         if (!f._done) {
           f._done = true;
@@ -2959,13 +3085,14 @@ export class Renderer {
           c.textAlign = 'center';
           c.textBaseline = 'middle';
           c.lineJoin = 'round';
+          const label = locText(f.text);
           c.strokeStyle = 'rgba(6, 13, 22, 0.94)';
           c.lineWidth = 7;
-          c.strokeText(f.text, 144, 32);
+          c.strokeText(label, 144, 32);
           c.shadowColor = 'rgba(0,0,0,0.85)';
           c.shadowBlur = 6;
           c.fillStyle = f.color;
-          c.fillText(f.text, 144, 32);
+          c.fillText(label, 144, 32);
           const tex = new THREE.CanvasTexture(cv);
           tex.colorSpace = THREE.SRGBColorSpace;
           const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));

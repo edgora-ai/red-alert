@@ -261,6 +261,21 @@ html[lang="en"] #showcaseBar .sc-btn { padding: 5px 9px; font-size: 11px; letter
   background: linear-gradient(120deg, rgba(138, 34, 28, 0.88), rgba(62, 16, 18, 0.94));
   box-shadow: 0 0 14px rgba(255, 98, 72, 0.36), inset 0 -2px 0 #ff6e54;
 }
+/* PR #21 主行动按钮扫光质感 */
+#startBtn { position: relative; overflow: hidden; }
+#startBtn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 34%, rgba(255, 255, 255, 0.24) 48%, transparent 62%);
+  transform: translateX(-120%);
+  animation: ctaSheen 4.4s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes ctaSheen {
+  0%, 62% { transform: translateX(-120%); }
+  100% { transform: translateX(130%); }
+}
 @media (max-height: 690px) {
   #start { --space: 2.15vh; --tall: 37px; }
   .briefing { padding-block: 3vh; }
