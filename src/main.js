@@ -3,8 +3,11 @@
 
 import { TICK_RATE, GAME_MODES } from './config.js';
 import { createMatch, matchMinutes } from './sim/match.js';
+import { CAMPAIGN_MISSIONS } from './sim/campaign.js';
+import { presetSeats } from './sim/roster.js';
 import { setupLobby, describeSeats } from './render/lobby.js';
 import { Renderer } from './render/renderer.js';
+import { DramaHUD } from './render/drama.js';
 import { Minimap } from './render/minimap.js';
 import { Input } from './render/input.js';
 import { UI, describeMode } from './render/ui.js';
@@ -49,7 +52,7 @@ function showFatal(msg) {
   }
   tip.style.display = 'block';
 }
-let renderer = null, input = null, ui = null, sound = null, minimap = null;
+let renderer = null, input = null, ui = null, sound = null, minimap = null, drama = null;
 
 try {
   sound = new Sound();
@@ -64,14 +67,17 @@ function frameRift() {
 // 开局：按所选地图/玩法/难度/初始资源，构建全新世界并换绑全部子系统
 function startGame() {
   const diffSel = document.querySelector('.diff-btn[data-diff].active')?.dataset.diff || 'normal';
-  const mapKey = document.querySelector('.map-btn.active')?.dataset.map || 'standard';
   const modeKey = document.querySelector('.mode-btn.active')?.dataset.mode || 'classic';
   const mode = GAME_MODES[modeKey] ?? GAME_MODES.classic;
-  const fund = parseInt(document.querySelector('.fund-btn.active')?.dataset.fund || '5000', 10);
-  const graceMul = parseFloat(document.querySelector('.grace-btn.active')?.dataset.grace || '1');
-  const seed = seedParam > 0 ? seedParam : (Date.now() % 900000) + 10000;
+  const missionKey = document.querySelector('.mission-btn.active')?.dataset.mission || 'bridge_hold';
+  const mission = mode.campaign ? (CAMPAIGN_MISSIONS[missionKey] ?? CAMPAIGN_MISSIONS.bridge_hold) : null;
+  const mapKey = mission ? mission.map : (document.querySelector('.map-btn.active')?.dataset.map || 'standard');
+  const fund = mission ? mission.fund : parseInt(document.querySelector('.fund-btn.active')?.dataset.fund || '5000', 10);
+  const graceMul = mission ? 0.6 : parseFloat(document.querySelector('.grace-btn.active')?.dataset.grace || '1');
+  const seed = seedParam > 0 ? seedParam : (mission ? mission.seed : (Date.now() % 900000) + 10000);
+  const seats = mission ? presetSeats(2, false, mission.difficulty, false) : lobby.seats;
 
-  match = createMatch({ seed, map: mapKey, mode, fund, graceMul, seats: lobby.seats, limit: lobby.limit });
+  match = createMatch({ seed, map: mapKey, mode, fund, graceMul, seats, limit: mission ? 0 : lobby.limit, mission: mission?.id });
   world = match.world;
   const { commanders } = match;
   const ai = commanders[0];
@@ -99,9 +105,9 @@ function startGame() {
   try {
     if (renderer) renderer.setWorld(world); // 复用渲染器：重建地形层+清空实体网格
     else renderer = new Renderer(canvas, world, camera, game);
-    const todParam = params.get('tod');
+    const todParam = params.get('tod') || mission?.tod;
     if (todParam) renderer.setTimeOfDay(todParam);
-    const weatherParam = params.get('weather');
+    const weatherParam = params.get('weather') || mission?.weather;
     if (weatherParam) renderer.setWeather(weatherParam);
   } catch (e) { showFatal(e.message); console.error(e); }
 
@@ -112,6 +118,8 @@ function startGame() {
     ui?.destroy();
     input = new Input(game, canvas, world, camera, sound, renderer);
     ui = new UI(game, world, sound, renderer, input);
+    if (!drama) drama = new DramaHUD(renderer);
+    else { drama.setRenderer(renderer); drama.reset(); }
     ui.bindSuper(() => input.startSuperTarget());
     minimap.bindCmd((x, y, queued) => {
       game.userPlay = true;
@@ -124,8 +132,9 @@ function startGame() {
   if (input) input.world = world;
   if (ui) ui.world = world;
   if (sound?.musicPaused) { sound.musicPaused = false; sound.applyVolumes(); }
-  window.__dbg = { world, game, camera, renderer, input, sound, ui, ai, commanders, match };
-  if (ui) ui.el.diffBadge.textContent = `${describeSeats(world.seats)} · ${mode.name}`;
+  window.__dbg = { world, game, camera, renderer, input, sound, ui, drama, ai, commanders, match };
+  if (ui) ui.el.diffBadge.textContent = mission ? `${mission.act} · ${mission.name}` : `${describeSeats(world.seats)} · ${mode.name}`;
+  if (mission) drama?.consumeEvents(world.events, world);
   startEl.classList.add('hidden');
   // 关键：释放开始/选单按钮焦点——否则游戏中按空格（跳警报）会再次触发按钮点击重开整局
   document.activeElement?.blur?.();
@@ -133,7 +142,9 @@ function startGame() {
   game.started = true;
   game.paused = false;
   if (world.observing) return;
-  if (world.mode?.apex) {
+  if (world.mode?.campaign && world.campaignState) {
+    world.messages.push({ side: 'player', text: `🎯 ${world.campaignState.act}《${world.campaignState.name}》· ${world.campaignState.objective}`, ttl: 460 });
+  } else if (world.mode?.apex) {
     const flagships = world.unitsOf('player').filter(u => ['titan', 'apoc', 'carrier', 'kirov', 'prism', 'gunship'].includes(u.type));
     if (flagships.length) game.selection = new Set([flagships[0].id]);
     world.messages.push({ side: 'player', text: '⚔ 机甲决战！旗舰编队已轨道空降：按 W 释放泰坦/天启/航母大招，45s 后天基离子炮 / 战术核弹解禁！', ttl: 460 });
@@ -231,6 +242,8 @@ function updateRules() {
   const mode = GAME_MODES[document.querySelector('.mode-btn.active').dataset.mode];
   startEl.classList.toggle('classic', !mode.rift);
   document.getElementById('riftHelp').hidden = !mode.rift;
+  const campPicker = document.getElementById('campaignPicker');
+  if (campPicker) campPicker.hidden = !mode.campaign;
   const computers = lobby.seats.filter(seat => seat.role === 'ai');
   const mixed = computers.some(seat => seat.difficulty !== computers[0].difficulty);
   const difficulty = computers[0].difficulty;
@@ -256,11 +269,13 @@ function updateRules() {
   const money = document.querySelector('.fund-btn.active').textContent;
   const pace = document.querySelector('.grace-btn.active');
   const minutes = matchMinutes(lobby.seats, lobby.limit);
-  document.getElementById('modeDesc').textContent = mixed ? `${mode.desc} · 已分席设置难度，点击下方难度可统一设置`
+  const activeMission = mode.campaign ? CAMPAIGN_MISSIONS[document.querySelector('.mission-btn.active')?.dataset.mission || 'bridge_hold'] : null;
+  document.getElementById('modeDesc').textContent = activeMission ? `${activeMission.act}《${activeMission.name}》· ${activeMission.desc}`
+    : mixed ? `${mode.desc} · 已分席设置难度，点击下方难度可统一设置`
     : describeMode(mode, difficulty, Number(pace.dataset.grace));
   document.getElementById('rulesValue').textContent = `${money} / 首波${pace.textContent}${minutes ? ` / ${minutes} 分钟` : ''}`;
 }
-for (const selector of ['.diff-btn[data-diff]', '.faction-btn[data-faction]', '.grace-btn', '.fund-btn', '.map-btn', '.mode-btn']) {
+for (const selector of ['.diff-btn[data-diff]', '.faction-btn[data-faction]', '.grace-btn', '.fund-btn', '.map-btn', '.mode-btn', '.mission-btn']) {
   const group = document.querySelectorAll(selector);
   for (const btn of group) {
     btn.setAttribute('aria-pressed', btn.classList.contains('active'));
@@ -277,7 +292,11 @@ for (const selector of ['.diff-btn[data-diff]', '.faction-btn[data-faction]', '.
   }
 }
 const modeParam = params.get('mode');
-if (modeParam && document.querySelector(`.mode-btn[data-mode="${modeParam}"]`)) {
+const missionParam = params.get('mission');
+if (missionParam && document.querySelector(`.mission-btn[data-mission="${missionParam}"]`)) {
+  document.querySelector('.mode-btn[data-mode="campaign"]')?.click();
+  document.querySelector(`.mission-btn[data-mission="${missionParam}"]`)?.click();
+} else if (modeParam && document.querySelector(`.mode-btn[data-mode="${modeParam}"]`)) {
   document.querySelector(`.mode-btn[data-mode="${modeParam}"]`).click();
 } else if (isDemo || params.has('ff')) {
   document.querySelector('[data-mode="classic"]').click();
@@ -369,9 +388,11 @@ function boot() {
       minimap?.update(renderer);
       ui?.update();
 
-      // 音频：消费事件（空间化）+ 每帧烈度/配乐驱动（开局前 world 尚未构建：整段跳过）
+      // 音频与战场戏剧播报：消费事件（空间化）+ 每帧烈度/配乐驱动
       if (sound && world) {
         if (world.winner) sound.musicPaused = true; // 胜负已分：战斗配乐淡出，把舞台留给胜负 jingle
+        drama?.consumeEvents(world.events, world);
+        drama?.update(dt);
         sound.drain(world.events, camera);
         sound.update(dt);
         for (const e of world.events) {

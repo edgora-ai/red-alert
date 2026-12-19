@@ -127,6 +127,15 @@ export class World {
       u.lastHitTick = -999;
     }
     this.entities.set(u.id, u);
+    // 敌方终极单位/Boss 首度登场触发战场红警事件（每局每种单位仅播报一次）
+    if (this.tickCount > 10 && this.hostile(this.humanSide, side)
+      && (type === 'kirov' || type === 'apoc' || type === 'carrier' || type === 'titan' || type === 'gunship')) {
+      this._bossAlerted ??= new Set();
+      if (!this._bossAlerted.has(type)) {
+        this._bossAlerted.add(type);
+        this.events.push({ type: 'bossAlert', unitType: type, side, x, y });
+      }
+    }
     return u;
   }
 
@@ -151,6 +160,7 @@ export class World {
     if (!u || u.dead || u.kind !== 'unit' || !u.weapon) return;
     if (u.type === 'harvester' || u.type === 'mcv') return;
     u.xp += gain;
+    const prevLevel = u.level;
     while (u.level < VET.thresholds.length && u.xp >= VET.thresholds[u.level]) {
       u.level++;
       u.dmgMul = 1 + u.level * VET.dmgPerLevel;
@@ -158,9 +168,13 @@ export class World {
       u.maxHp += bonus;
       u.hp += bonus;
       u.flash = 10; // 晋升瞬间模型闪白（渲染层复用受击闪白，更长的窗口）
-      this.events.push({ type: 'promote', x: u.x, y: u.y });
+    }
+    if (u.level > prevLevel) {
+      this.fx.push({ type: 'promote', x: u.x, y: u.y, level: u.level, side: u.side, ttl: 30, max: 30 });
+      this.events.push({ type: 'promote', x: u.x, y: u.y, level: u.level, unitType: u.type, side: u.side });
       if (u.side === this.humanSide) {
-        this.messages.push({ side: 'player', text: `${UNITS[u.type].name} 晋升为老兵（Lv${u.level + 1}）`, ttl: 120 });
+        const rank = u.level >= 2 ? 'Lv3 精英王牌' : `老兵（Lv${u.level + 1}）`;
+        this.messages.push({ side: 'player', text: `★ ${UNITS[u.type].name} 晋升为 ${rank}！`, ttl: 150 });
       }
     }
   }

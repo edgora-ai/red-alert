@@ -605,6 +605,82 @@ const shots = [
     renderer.render();
     game.paused = true; ui.update();
   })()`, wait: 2 },
+  // PR #12 装备成长可视进化（Lv3 王牌光环/晋升金柱/强化光束）+ 分材质受击（跳弹/建筑粉尘/复合甲）+ 战役 EVA 戏剧演出
+  { name: 'prog-elite-impacts', url: '?ff&map=plains&tod=dusk&weather=clear&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer, drama } = window.__dbg;
+    world.tick();
+    for (const e of [...world.entities.values()]) if (e.kind === 'unit') world.killEntity(e);
+    const cx = 48, cy = 48;
+    // 升级我方全军科技（精准弹药 + 聚焦透镜 + 复合装甲），直观验收成长进化效果
+    world.upgrades.player.owned.add('ap');
+    world.upgrades.player.owned.add('lens');
+    world.upgrades.enemy.owned.add('composite');
+
+    // 左翼：3 台 Lv3 精英王牌（旋转 8 翼金环 + 单台优雅渐隐晋升光幕 + 三螺旋进化光束 + 赤金穿甲箭弹）
+    const acePrism = world.addUnit('player', 'prism', cx - 4.4, cy - 2.0); acePrism.dir = 0.08; world.addXp(acePrism, 700); acePrism.flash = 0;
+    const aceTank = world.addUnit('player', 'cheetah', cx - 4.6, cy + 0.6); aceTank.dir = 0.04; world.addXp(aceTank, 700);
+    const aceTitan = world.addUnit('player', 'titan', cx - 4.2, cy + 3.0); aceTitan.dir = -0.15; aceTitan.shield = 250; world.addXp(aceTitan, 700); aceTitan.flash = 0;
+    const rifle = world.addUnit('player', 'rifle', cx - 1.4, cy + 2.4); rifle.dir = 0.0;
+
+    // 右翼：敌方重坦（复合甲偏导+跳弹擦射）与敌方混凝土兵营（灰白混凝土粉尘+崩飞石块）
+    const eTyrant = world.addUnit('enemy', 'tyrant', cx + 2.6, cy + 0.6); eTyrant.dir = Math.PI; eTyrant.hp = eTyrant.maxHp * 0.34;
+    const eApoc = world.addUnit('enemy', 'apoc', cx + 2.4, cy - 2.0); eApoc.dir = Math.PI;
+    const eBld = world.addBuilding('enemy', 'barracks', cx + 3, cy + 3);
+
+    // 清掉开局批量晋升堆叠光柱，只保留 aceTank 一道精致渐隐晋升金幕 + 全部四类分材质受击与进化火力
+    world.fx.length = 0;
+    world.fx.push(
+      { type: 'promote', x: aceTank.x, y: aceTank.y, level: 2, side: 'player', ttl: 24, max: 30 },
+      { type: 'beam', weapon: 'prismW', vet: 2, techBoost: 'lens', side: 'player', x1: acePrism.x + 0.5, y1: acePrism.y, x2: eApoc.x - 0.3, y2: eApoc.y, alt1: 0.6, alt2: 0.55, color: '#d8ff88', ttl: 12, max: 12 },
+      { type: 'tracer', weapon: 'mg', side: 'player', x1: rifle.x + 0.3, y1: rifle.y, x2: eTyrant.x - 0.5, y2: eTyrant.y + 0.15, alt1: 0.35, alt2: 0.44, color: '#ffe9a8', ttl: 8, max: 8 },
+      { type: 'hitMat', x: eTyrant.x - 0.55, y: eTyrant.y + 0.15, alt: 0.52, armor: 'heavy', mult: 0.4, dtype: 'bullet', dir: -0.35, vet: 0, comp: true, ttl: 8, max: 8 },
+      { type: 'hitMat', x: eApoc.x - 0.4, y: eApoc.y, alt: 0.65, armor: 'heavy', mult: 1.35, dtype: 'energy', dir: 0.08, vet: 2, comp: false, ttl: 8, max: 8 },
+      { type: 'hitMat', x: eBld.x - 0.6, y: eBld.y - 0.3, alt: 0.72, armor: 'building', mult: 1.0, dtype: 'shell', dir: 0.2, vet: 1, comp: false, ttl: 8, max: 8 },
+    );
+    world.projectiles.push(
+      { x: aceTank.x + 2.2, y: aceTank.y, tx: eTyrant.x, ty: eTyrant.y, weapon: 'cannon', vet: 2, techBoost: 'ap', side: 'player', alt0: 0.46, totalDist: 7.4 },
+    );
+    drama?.consumeEvents(world.events, world);
+    world.events.length = 0;
+
+    world.fog.fill(2); world.fogVersion++;
+    camera.x = cx - 0.2; camera.y = cy + 0.5; camera.dist = 13.8; camera.yaw = 0.24;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.04; renderer.animTime = 3.2;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    for (let s = 0; s < 4; s++) {
+      world.projectiles[0].x += 0.38;
+      renderer.syncProjectiles();
+    }
+    renderer.syncFx();
+    renderer.particles.update(0.10);
+    renderer.debris?.update(0.10, renderer.particles);
+    renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
+  { name: 'prog-campaign-drama', url: '?ff&mission=bridge_hold&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer, drama, match } = window.__dbg;
+    world.tick();
+    // 触发第 I 幕《晨雾桥头》高潮剧情节拍：援军轨道空降 + 雷暴闪电 + EVA 全息战情播报 + 金色警报横幅 + 阶段 2 目标条！
+    world.stats.player.kills = 4;
+    match.campaign?.tick();
+    drama?.consumeEvents(world.events, world);
+    world.events.length = 0;
+    const bridgeX = world.bridges?.[0]?.x ?? 20.5;
+    world.fog.fill(2); world.fogVersion++;
+    camera.x = bridgeX + 0.6; camera.y = 55.2; camera.dist = 16.5; camera.yaw = 0.32;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.06; renderer.animTime = 3.6;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    renderer.syncFx();
+    renderer.scenic?.triggerLightning(bridgeX + 4.2, 51.0);
+    renderer.scenic?.update(0.03, 3.6);
+    renderer.particles.update(0.12);
+    renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

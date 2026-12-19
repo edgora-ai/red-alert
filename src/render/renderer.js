@@ -16,6 +16,7 @@ import {
   getWeaponVfx, createProjectilePool, updateProjectileVisual, buildSignatureBeam,
   triggerWeaponMuzzle, triggerWeaponImpact, spawnCookoffJet, DebrisSystem,
   createMachRingPool, buildEmpDomeAndTendrils,
+  triggerMaterialHit, buildMaterialHitMesh, buildPromotePillar, getEliteHaloTexture,
 } from './weaponVfx.js';
 import { isHeroSharedTexture } from './heroModels.js';
 import { PostFX } from './postfx.js';
@@ -1360,16 +1361,22 @@ export class Renderer {
         if (!rec.chute) {
           const g = new THREE.Group();
           const dome = new THREE.Mesh(
-            new THREE.SphereGeometry(0.42, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
-            new THREE.MeshBasicMaterial({ color: 0xf0f5fa, side: THREE.DoubleSide }),
+            new THREE.SphereGeometry(0.36, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.56),
+            new THREE.MeshStandardMaterial({ color: 0x5d7284, roughness: 0.88, metalness: 0.04, side: THREE.DoubleSide }),
           );
-          dome.position.y = 1.05;
+          dome.position.y = 1.02;
+          const rim = new THREE.Mesh(
+            new THREE.TorusGeometry(0.35, 0.018, 6, 16),
+            new THREE.MeshStandardMaterial({ color: 0x364452, roughness: 0.8 }),
+          );
+          rim.rotation.x = Math.PI / 2;
+          rim.position.y = 0.96;
           const cord = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.02, 0.26, 0.72, 4, 1, true),
-            new THREE.MeshBasicMaterial({ color: 0xb0bec8, wireframe: true }),
+            new THREE.CylinderGeometry(0.02, 0.24, 0.68, 5, 1, true),
+            new THREE.MeshBasicMaterial({ color: 0x384654, wireframe: true, transparent: true, opacity: 0.65 }),
           );
-          cord.position.y = 0.68;
-          g.add(dome, cord);
+          cord.position.y = 0.64;
+          g.add(dome, rim, cord);
           rec.chute = g;
           rec.group.add(g);
         }
@@ -1762,12 +1769,19 @@ export class Renderer {
         }
         rec.chev.position.y = rec.topY + (ud.airframe ? 1.9 : w.rift ? .73 : .52);
         rec.chev.visible = true;
-        // 老兵英雄单位脚下浮现旋转金色光环（直观体现 -25% 终极技冷却加速）
-        if (['titan', 'apoc', 'kirov', 'carrier'].includes(e.type)) {
+        // PR #12 老兵成长可视光环：全部 Lv3 精英王牌（及老兵英雄）脚下呈现旋转 8 翼战术金环 + 偶发金色精英微尘
+        if (e.level >= 2 || ['titan', 'apoc', 'kirov', 'carrier'].includes(e.type)) {
           if (!rec.vetRing) {
+            const haloTex = getEliteHaloTexture();
+            const isAce = e.level >= 2;
+            const sz = Math.max(1.35, rec.r * (isAce ? 2.45 : 2.15));
             const vr = new THREE.Mesh(
-              new THREE.RingGeometry(rec.r * 0.92, rec.r * 1.05, 32),
-              new THREE.MeshBasicMaterial({ color: 0xffd25a, side: THREE.DoubleSide, transparent: true, opacity: 0.58, blending: THREE.AdditiveBlending, depthWrite: false }),
+              haloTex ? new THREE.PlaneGeometry(sz, sz) : new THREE.RingGeometry(rec.r * 0.92, rec.r * 1.05, 32),
+              new THREE.MeshBasicMaterial({
+                ...(haloTex ? { map: haloTex } : {}),
+                color: isAce ? 0xffdf6b : 0xffbe52, side: THREE.DoubleSide, transparent: true, opacity: isAce ? 0.82 : 0.56,
+                blending: THREE.AdditiveBlending, depthWrite: false,
+              }),
             );
             vr.rotation.x = -Math.PI / 2;
             vr.renderOrder = 6;
@@ -1775,8 +1789,17 @@ export class Renderer {
             this.scene.add(vr);
           }
           rec.vetRing.visible = true;
-          rec.vetRing.position.set(e.x, 0.052, e.y);
-          rec.vetRing.rotation.z = -this.animTime * 0.8;
+          rec.vetRing.position.set(e.x, 0.055, e.y);
+          rec.vetRing.rotation.z = -this.animTime * (e.level >= 2 ? 1.15 : 0.72);
+          if (e.level >= 2 && dt > 0 && (rec.aceT = (rec.aceT ?? 0.2) - dt) <= 0) {
+            rec.aceT = 0.26 + Math.random() * 0.24;
+            const a = Math.random() * Math.PI * 2, rr = rec.r * 0.65;
+            this.particles?.spawn?.({
+              layer: 'spark', x: e.x + Math.cos(a) * rr, y: 0.25, z: e.y + Math.sin(a) * rr,
+              vx: 0, vy: 0.95 + Math.random() * 0.65, vz: 0,
+              life: 0.45, size: 0.13, sizeEnd: 0.02, col0: 0xffffff, col1: 0xffd24a, alpha: 0.92,
+            });
+          }
         }
       } else {
         if (rec.chev) rec.chev.visible = false;
@@ -2727,6 +2750,72 @@ export class Renderer {
             const a = i * Math.PI / 16;
             this.particles.spawn({ x: f.x, y: .24, z: f.y, vx: Math.cos(a) * f.r * 2, vy: Math.random() * 3, vz: Math.sin(a) * f.r * 2,
               life: .48, size: .21, sizeEnd: .01, col0: 0xffffff, col1: color, alpha: .86, grav: -4 });
+          }
+        }
+      } else if (f.type === 'hitMat') {
+        if (!f._done) {
+          f._done = true;
+          triggerMaterialHit(this, f);
+          const m = buildMaterialHitMesh(this, f);
+          if (m) {
+            f._mesh = m;
+            this.scene.add(m);
+          }
+        }
+        if (f._mesh) {
+          const k = 1 - a;
+          for (const c of f._mesh.children) {
+            if (c.userData.expand) c.scale.setScalar(0.65 + k * 1.15);
+            if (c.userData.vel) {
+              c.position.addScaledVector(c.userData.vel, this.animDt * 0.85);
+              c.userData.vel.y -= 9.5 * this.animDt;
+              c.rotation.x += this.animDt * 6;
+              c.rotation.z += this.animDt * 4;
+            }
+            if (c.material) c.material.opacity = (c.userData.baseO ?? 0.9) * Math.min(1, a * 1.35);
+          }
+        }
+      } else if (f.type === 'promote') {
+        if (!f._done) {
+          f._done = true;
+          const isAce = (f.level || 1) >= 2;
+          const col = isAce ? 0xffd24a : 0x62eeff;
+          this.particles.ring(f.x, f.y, 0.2, isAce ? 2.2 : 1.55, col, 0.48);
+          if (isAce) this.particles.ring(f.x, f.y, 0.35, 2.75, 0xfff0b0, 0.34);
+          for (let i = 0; i < (isAce ? 18 : 10); i++) {
+            const ang = (i / (isAce ? 18 : 10)) * Math.PI * 2;
+            this.particles.spawn({
+              layer: 'spark', x: f.x + Math.cos(ang) * 0.45, y: 0.25, z: f.y + Math.sin(ang) * 0.45,
+              vx: Math.cos(ang) * (isAce ? 1.3 : 0.9), vy: 1.9 + Math.random() * 2.2, vz: Math.sin(ang) * (isAce ? 1.3 : 0.9),
+              life: 0.58 + Math.random() * 0.26, size: isAce ? 0.16 : 0.13, sizeEnd: 0.02,
+              col0: 0xffffff, col1: col, alpha: 0.94,
+            });
+          }
+          if (isAce) this.addShake(0.18);
+        }
+        if (!f._mesh) {
+          f._mesh = buildPromotePillar(f.x, f.y, f.level || 1);
+          this.scene.add(f._mesh);
+        }
+        const k = 1 - a;
+        for (const c of f._mesh.children) {
+          if (c.userData.veilMat) {
+            c.userData.veilMat.uniforms.uAlpha.value = a;
+            c.userData.veilMat.uniforms.uPhase.value = k * 2.6;
+          } else if (c.userData.isRing === 1) {
+            c.position.y = 0.24 + k * 2.2;
+            c.scale.setScalar(1 + k * 0.55);
+            c.material.opacity = (c.userData.baseO ?? 0.86) * a;
+          } else if (c.userData.isRing === 2) {
+            c.position.y = 0.56 + k * 2.6;
+            c.scale.setScalar(1 + k * 0.42);
+            c.material.opacity = (c.userData.baseO ?? 0.72) * a;
+          } else if (c.userData.isStar) {
+            c.position.y = 1.25 + k * 1.45;
+            c.rotation.y = k * 5.2;
+            c.material.opacity = (c.userData.baseO ?? 0.94) * a;
+          } else if (c.material) {
+            c.material.opacity = (c.userData.baseO ?? 0.8) * a;
           }
         }
       } else if (f.type === 'boom') {
@@ -3796,13 +3885,13 @@ export class Renderer {
         ring.renderOrder = 6;
         const chute = new THREE.Group();
         const dome = new THREE.Mesh(
-          new THREE.SphereGeometry(0.58, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
-          new THREE.MeshBasicMaterial({ color: 0xf7fbff, side: THREE.DoubleSide }),
+          new THREE.SphereGeometry(0.48, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
+          new THREE.MeshStandardMaterial({ color: 0x6b8294, roughness: 0.86, metalness: 0.05, side: THREE.DoubleSide }),
         );
-        dome.position.y = 1.35;
+        dome.position.y = 1.32;
         const cord = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.03, 0.34, 0.9, 4, 1, true),
-          new THREE.MeshBasicMaterial({ color: 0xd0dce6, wireframe: true }),
+          new THREE.CylinderGeometry(0.03, 0.30, 0.86, 5, 1, true),
+          new THREE.MeshBasicMaterial({ color: 0x3b4956, wireframe: true, transparent: true, opacity: 0.68 }),
         );
         cord.position.y = 0.9;
         chute.add(dome, cord);

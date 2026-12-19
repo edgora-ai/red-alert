@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="css/deployment.css">
 <link rel="stylesheet" href="css/battle.css">
 <link rel="stylesheet" href="css/skirmish.css">
+<link rel="stylesheet" href="css/drama.css">
 <script>
 // 错误采集器：异常写入 #errlog 和标题（便于无头验证与调试）
 window.__errors = [];
@@ -48,10 +49,19 @@ window.addEventListener('error', () => {
       <div class="diff-row modes">
         <button class="diff-btn mode-btn active" data-mode="rift">星核争夺</button>
         <button class="diff-btn mode-btn mode-apex" data-mode="apex">机甲决战</button>
+        <button class="diff-btn mode-btn mode-campaign" data-mode="campaign">剧情战役</button>
         <button class="diff-btn mode-btn" data-mode="classic">歼灭</button>
         <button class="diff-btn mode-btn" data-mode="blitz">闪电</button>
         <button class="diff-btn mode-btn" data-mode="standoff">重装</button>
         <button class="diff-btn mode-btn" data-mode="neutral">中立</button>
+      </div>
+      <div id="campaignPicker" hidden>
+        <div class="diff-label">选择战役章节</div>
+        <div class="diff-row campaigns">
+          <button class="diff-btn mission-btn active" data-mission="bridge_hold">I · 晨雾桥头</button>
+          <button class="diff-btn mission-btn" data-mission="obsidian_core">II · 黑曜石核灾</button>
+          <button class="diff-btn mission-btn" data-mission="orbital_endgame">III · 天基终局</button>
+        </div>
       </div>
       <p id="modeDesc" aria-live="polite"></p>
       <div class="diff-label">选择战场</div>
@@ -183,6 +193,25 @@ window.addEventListener('error', () => {
   <div id="main">
     <div id="canvasWrap">
       <canvas id="game"></canvas>
+      <div id="campaignObj" hidden aria-live="polite">
+        <span id="objAct"></span>
+        <span id="objText"></span>
+      </div>
+      <div id="dramaBanner" hidden aria-live="assertive">
+        <b id="dramaTitle"></b>
+        <small id="dramaSub"></small>
+      </div>
+      <div id="evaComms" hidden aria-live="polite">
+        <div id="evaPortrait"></div>
+        <div class="eva-body">
+          <div class="eva-meta">
+            <span id="evaCallsign">EVA · 战术情报中枢</span>
+            <span class="eva-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          </div>
+          <b id="evaTitle"></b>
+          <p id="evaText"></p>
+        </div>
+      </div>
       <div id="riftHUD" hidden>
         <button id="objective" data-action="site" title="定位当前星核 · 单队独占每秒得 1 分，多队在场暂停计分">
           <span class="team"><span id="leftTeam">我方</span> <b id="blueScore"></b><i></i></span>
