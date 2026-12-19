@@ -1,0 +1,134 @@
+// 视觉基线截图：用本机 Chrome 无头模式 + DevTools 协议，按固定种子抓取关键界面。
+// 不依赖 npm 包（Node 22+ 自带 WebSocket）。改动前后各跑一次，对比同名截图即可。
+// 用法：node test/visual/capture.mjs [输出目录] [--only 名称,名称]
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { join, extname, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+
+const root = resolve(import.meta.dirname, '../..');
+const outDir = resolve(process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : join(root, 'test/visual/out'));
+const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1].split(',') : null;
+const chrome = process.env.CHROME_PATH || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/google-chrome', '/usr/bin/chromium'].find(existsSync);
+if (!chrome) throw new Error('找不到 Chrome，请设置 CHROME_PATH');
+
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg' };
+const server = createServer((req, res) => {
+  let path = join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+  if (path.endsWith('/')) path = join(path, 'index.html');
+  if (!path.startsWith(root) || !existsSync(path)) return res.writeHead(404).end();
+  res.writeHead(200, { 'Content-Type': types[extname(path)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });
+  res.end(readFileSync(path));
+});
+await new Promise(done => server.listen(0, '127.0.0.1', done));
+const base = `http://127.0.0.1:${server.address().port}/`;
+
+const profile = mkdtempSync(join(tmpdir(), 'ra-capture-'));
+const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+  '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--hide-scrollbars', '--mute-audio', 'about:blank'], { stdio: 'ignore' });
+const portFile = join(profile, 'DevToolsActivePort');
+for (let i = 0; i < 100 && !existsSync(portFile); i++) await new Promise(done => setTimeout(done, 100));
+const port = readFileSync(portFile, 'utf8').split('\n')[0];
+const page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(target => target.type === 'page');
+
+const socket = new WebSocket(page.webSocketDebuggerUrl);
+await new Promise(done => socket.addEventListener('open', done, { once: true }));
+let nextId = 0;
+const pending = new Map();
+const events = new Map();
+socket.addEventListener('message', ({ data }) => {
+  const message = JSON.parse(data);
+  if (pending.has(message.id)) { pending.get(message.id)(message); pending.delete(message.id); }
+  else if (message.method && events.has(message.method)) {
+    const waiters = events.get(message.method);
+    events.delete(message.method);
+    for (const done of waiters) done(message.params);
+  }
+});
+const once = method => new Promise(done => {
+  const list = events.get(method) ?? [];
+  list.push(done);
+  events.set(method, list);
+});
+const send = (method, params = {}) => new Promise((done, fail) => {
+  const id = ++nextId;
+  pending.set(id, message => message.error ? fail(new Error(`${method}: ${message.error.message}`)) : done(message.result));
+  socket.send(JSON.stringify({ id, method, params }));
+});
+const run = async expression => {
+  const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+  return result.value;
+};
+const frames = n => run(`new Promise(done => { let k = ${n}; const step = () => --k ? requestAnimationFrame(step) : done(); requestAnimationFrame(step); })`);
+
+// 页面内快进：用临时 AI 代打真人席，避免真人侧挂机导致画面失真。
+const fastForward = seconds => run(`(async () => {
+  const { Commander } = await import('/src/sim/ai.js');
+  const { match, world } = window.__dbg;
+  const stand = world.humanSide ? new Commander(world, 'player', 'normal') : null;
+  for (let t = 0; t < ${seconds} * 30 && !world.winner; t++) { match.tick(); stand?.tick(); }
+  return world.tickCount;
+})()`);
+// 镜头对准当前交火最密集的位置。
+const focusFight = () => run(`(() => {
+  const { world, camera } = window.__dbg;
+  const hot = world.alerts.length ? world.alerts : [...world.entities.values()].filter(e => e.targetId != null);
+  if (!hot.length) return false;
+  camera.x = hot.reduce((s, e) => s + e.x, 0) / hot.length;
+  camera.y = hot.reduce((s, e) => s + e.y, 0) / hot.length;
+  camera.dist = 20; return true;
+})()`);
+
+const shots = [
+  { name: 'lobby', url: '?seed=2333', wait: 6 },
+  { name: 'roster', url: '?seed=2333', prepare: `document.getElementById('rosterBtn').click(); document.querySelector('[data-preset="4"]').click();`, wait: 4 },
+  { name: 'classic-start', url: '?ff&seed=2333', wait: 8 },
+  { name: 'classic-4min', url: '?ff&seed=2333', forward: 240, fight: true, wait: 8 },
+  { name: 'tech-tab', url: '?ff&seed=2333', prepare: `document.querySelector('.tab[data-tab="tech"]').click();`, wait: 4 },
+  // 星核自定义着色器在 SwiftShader CPU 软渲染 + 4x MSAA HalfFloat 后处理下极慢，无头抓图保留 ?lowfx
+  { name: 'rift-start', url: '?lowfx&seed=2333', wait: 8 },
+  { name: 'rift-90s', url: '?lowfx&seed=2333', forward: 90, fight: true, wait: 8 },
+  { name: 'result', url: '?ff&seed=2333', forward: 30, prepare: `(() => { const { world, ui } = window.__dbg; world.timeLimit = world.tickCount; world.checkWinner(); ui.update(); })()`, wait: 4 },
+  { name: 'mobile-rift', url: '?lowfx&seed=2333', width: 844, height: 390, mobile: true, wait: 8 },
+];
+
+mkdirSync(outDir, { recursive: true });
+await send('Page.enable');
+await send('Runtime.enable');
+const report = [];
+try {
+  for (const shot of shots) {
+    if (only && !only.includes(shot.name)) continue;
+    try {
+    await send('Emulation.setDeviceMetricsOverride', { width: shot.width ?? 1440, height: shot.height ?? 900, deviceScaleFactor: 1, mobile: !!shot.mobile });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: !!shot.mobile });
+    const loaded = once('Page.loadEventFired');
+    await send('Page.navigate', { url: base + shot.url });
+    await loaded;
+    for (let i = 0; i < 100 && !await run('Boolean(window.__dbg)').catch(() => false); i++) await new Promise(done => setTimeout(done, 100));
+    await frames(2);
+    if (shot.forward) await fastForward(shot.forward);
+    if (shot.fight) await focusFight();
+    if (shot.prepare) await run(shot.prepare);
+    await frames(shot.wait ?? 3);
+    const errors = await run('(window.__errors || []).join(" | ")');
+    const { data } = await send('Page.captureScreenshot', { format: 'jpeg', quality: 72 });
+    writeFileSync(join(outDir, `${shot.name}.jpg`), Buffer.from(data, 'base64'));
+    report.push(`${shot.name}.jpg${errors ? `  ⚠ ${errors}` : ''}`);
+    } catch (error) {
+      report.push(`${shot.name}  ✖ ${error.message}`);
+      process.exitCode = 1;
+    }
+    console.log(report.at(-1));
+  }
+} finally {
+  socket.close();
+  const exited = new Promise(done => browser.once('exit', done));
+  browser.kill();
+  await exited;
+  server.close();
+  rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
