@@ -17,9 +17,13 @@ uniform float threshold;
 varying vec2 vUv;
 void main() {
   vec3 c = texture2D(tex, vUv).rgb;
-  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  float k = max(0.0, l - threshold) / max(l, 0.0001);
-  gl_FragColor = vec4(c * k, 1.0);
+  float l = max(max(c.r, c.g), c.b) * 0.42 + dot(c, vec3(0.2126, 0.7152, 0.0722)) * 0.58;
+  // 平滑软膝亮度提取：火光/激光/熔岩弹坑/水面碎阳柔滑溢出泛光，普通受光草地不发糊
+  float knee = 0.26;
+  float soft = clamp(l - threshold + knee, 0.0, 2.0 * knee);
+  soft = (soft * soft) / (4.0 * knee + 0.0001);
+  float contrib = max(soft, l - threshold) / max(l, 0.0001);
+  gl_FragColor = vec4(c * contrib, 1.0);
 }`;
 
 const BLUR_FRAG = /* glsl */`
@@ -52,19 +56,22 @@ void main() {
 
   // 晕影：边缘轻压暗聚拢视线，不闷暗
   vec2 p = vUv - 0.5;
-  float vig = 1.0 - smoothstep(0.36, 0.96, length(p) * 1.25);
-  c *= mix(0.78, 1.0, vig);
+  float vig = 1.0 - smoothstep(0.38, 0.98, length(p) * 1.24);
+  c *= mix(0.80, 1.0, vig);
 
-  // 冷暖分级：暗部微青、亮部微暖，保留 PBR 地形真实色彩层次
-  float lum = dot(c, vec3(0.333));
-  c = mix(c, c * vec3(0.95, 1.0, 1.06), (1.0 - smoothstep(0.0, 0.50, lum)) * 0.24);
-  c = mix(c, c * vec3(1.04, 1.0, 0.96), smoothstep(0.38, 0.92, lum) * 0.14);
+  // 冷暖电影级分级：冷钢阴影 + 暖金受光面，凸显金属边缘与爆炸火光层次
+  float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(c, c * vec3(0.93, 0.99, 1.08), (1.0 - smoothstep(0.0, 0.48, lum)) * 0.26);
+  c = mix(c, c * vec3(1.05, 1.00, 0.94), smoothstep(0.36, 0.92, lum) * 0.16);
 
-  c = pow(aces(c * 0.94), vec3(1.0 / 2.2));
+  c = pow(aces(c * 0.98), vec3(1.0 / 2.2));
+  // 中间调轻度饱和度提纯，让水体、植被、矿晶与能量特效更具商业张力
+  float gLum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = clamp(mix(vec3(gLum), c, 1.08), 0.0, 1.0);
 
   // 在线性空间加入等幅噪声会被伽马转换放大，尤其是战争迷雾的暗部。
   float g = fract(sin(dot(vUv * resolution + mod(time, 10.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-  gl_FragColor = vec4(c + g * 0.009, 1.0);
+  gl_FragColor = vec4(c + g * 0.0075, 1.0);
 }`;
 
 export class PostFX {
@@ -90,10 +97,10 @@ export class PostFX {
     const mk = (frag, uniforms = {}) => new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: frag, depthTest: false, depthWrite: false, uniforms,
     });
-    this.brightMat = mk(BRIGHT_FRAG, { tex: { value: null }, threshold: { value: 0.90 } });
+    this.brightMat = mk(BRIGHT_FRAG, { tex: { value: null }, threshold: { value: 0.80 } });
     this.blurMat = mk(BLUR_FRAG, { tex: { value: null }, dir: { value: new THREE.Vector2() } });
     this.compMat = mk(COMPOSITE_FRAG, {
-      scene: { value: null }, bloom: { value: null }, bloomStrength: { value: 0.36 },
+      scene: { value: null }, bloom: { value: null }, bloomStrength: { value: 0.44 },
       time: { value: 0 }, resolution: { value: new THREE.Vector2(1, 1) },
     });
 

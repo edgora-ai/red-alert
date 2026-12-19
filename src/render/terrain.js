@@ -589,16 +589,32 @@ export function updateWorldFog(fog, world) {
 }
 
 // 给任意 MeshStandardMaterial / MeshBasicMaterial 注入世界坐标迷雾遮蔽（彻底杜绝 3D 岩石/矿石/树木穿迷雾发光）
+// 可选 wind > 0 开启 GPU 微风摇曳动画（仅植被冠层/草簇使用，与 animTime 同步且暂停即冻结）
 export function applyWorldFog(material, fogUniforms, options = {}) {
-  const { terrain = false, hideUnexplored = true } = options;
+  const { terrain = false, hideUnexplored = true, wind = 0, windBase = -0.10 } = options;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uFogMap = fogUniforms.uFogMap;
     shader.uniforms.uFogWorldSize = fogUniforms.uFogWorldSize;
     shader.uniforms.uFogTime = fogUniforms.uFogTime;
 
-    shader.vertexShader = shader.vertexShader
+    let vShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vFowWorldPos;`)
+        ${wind > 0 ? 'uniform float uFogTime;' : ''}
+        varying vec3 vFowWorldPos;`);
+    if (wind > 0) {
+      vShader = vShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec2 windPhase = instanceMatrix[3].xz;
+        #else
+          vec2 windPhase = modelMatrix[3].xz;
+        #endif
+        float swayMask = smoothstep(${windBase.toFixed(3)}, ${(windBase + 0.24).toFixed(3)}, position.y);
+        float gust = sin(uFogTime * 1.9 + windPhase.x * 0.43 + windPhase.y * 0.37)
+          + 0.42 * sin(uFogTime * 3.4 + windPhase.x * 0.89 - windPhase.y * 0.57);
+        transformed.x += gust * ${wind.toFixed(4)} * swayMask;
+        transformed.z += cos(uFogTime * 1.55 + windPhase.x * 0.31 + windPhase.y * 0.51) * ${(wind * 0.65).toFixed(4)} * swayMask;`);
+    }
+    shader.vertexShader = vShader
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
         vec4 fowWp = vec4(transformed, 1.0);
         #ifdef USE_INSTANCING
@@ -645,7 +661,7 @@ export function applyWorldFog(material, fogUniforms, options = {}) {
         ` : ''}
         #include <tonemapping_fragment>`);
   };
-  material.customProgramCacheKey = () => `world-fog-${terrain ? 't' : 'o'}-${hideUnexplored ? 'h' : 's'}`;
+  material.customProgramCacheKey = () => `world-fog-${terrain ? 't' : 'o'}-${hideUnexplored ? 'h' : 's'}-w${wind}-${windBase}`;
   return material;
 }
 
@@ -869,10 +885,10 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
 
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.92,
-    metalness: 0.03,
+    roughness: 0.90,
+    metalness: 0.04,
     normalMap: pbr.groundNormal,
-    normalScale: new THREE.Vector2(0.95, 0.95),
+    normalScale: new THREE.Vector2(1.18, 1.18),
   });
 
   // 启动离线 CC0 扫描 PBR 贴图加载（加载完成后立刻热切换至真实照片级地表与法线）
@@ -976,24 +992,26 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         vec3 rockCol = uRock * mix(0.62, 1.36, detNear.g) * mix(0.84, 1.16, detFar.g);
         vec3 concCol = uConcrete * mix(0.70, 1.24, detNear.b);
 
-        // 真实扫描 CC0 512px PBR 贴图就绪后无缝切换
+        // 真实扫描 CC0 512px PBR 贴图就绪后无缝切换（叠加大尺度冷暖地貌明暗过渡，消除大片草坪平淡感）
         if (uUseScanned > 0.5) {
-          vec3 sGrass = sampleLayer(uGrassDiff, vTerrWorldPos.xz, 0.23) * uGrassTint * mix(0.76, 1.18, detFar.r) * 0.88;
-          vec3 sDirt = sampleLayer(uDirtDiff, vTerrWorldPos.xz, 0.26) * uDirtTint * mix(0.82, 1.16, detFar.r) * 0.92;
-          vec3 sRock = sampleLayer(uRockDiff, vTerrWorldPos.xz, 0.19) * uRockTint * mix(0.78, 1.18, detFar.g) * 0.90;
+          vec3 landscapeTint = mix(vec3(0.86, 0.96, 0.98), vec3(1.10, 1.03, 0.90), smoothstep(0.24, 0.78, detFar.r));
+          vec3 sGrass = sampleLayer(uGrassDiff, vTerrWorldPos.xz, 0.23) * uGrassTint * landscapeTint * mix(0.76, 1.22, detFar.r) * 0.88;
+          vec3 sDirt = sampleLayer(uDirtDiff, vTerrWorldPos.xz, 0.26) * uDirtTint * mix(0.80, 1.18, detFar.r) * 0.92;
+          vec3 sRock = sampleLayer(uRockDiff, vTerrWorldPos.xz, 0.19) * uRockTint * mix(0.74, 1.24, detNear.g * 0.55 + detFar.g * 0.45) * 0.90;
           // 工业混凝土叠加预制板分缝与微磨损，强化军事基地基座质感
-          vec3 sConc = texture2D(uConcDiff, vTerrWorldPos.xz * 0.26).rgb * uConcTint * mix(0.76, 1.12, detNear.b) * 0.86;
+          vec3 sConc = texture2D(uConcDiff, vTerrWorldPos.xz * 0.26).rgb * uConcTint * mix(0.74, 1.14, detNear.b) * 0.86;
           grassCol = sGrass;
           dirtCol = sDirt;
           rockCol = sRock;
           concCol = sConc;
         }
 
-        // 矿床焦土 + 细碎金矿碎砾
+        // 矿床焦土 + 晶体金矿闪光矿脉（阳光照射下呈现细碎金属矿脉微闪）
         float oreGrain = detNear.r * 0.58 + detFar.r * 0.42;
-        vec3 oreCol = mix(uOreBed * mix(0.68, 1.32, oreGrain), dirtCol * vec3(0.72, 0.52, 0.32), uUseScanned * 0.55);
-        float vein = smoothstep(0.68, 0.86, detNear.r * detFar.a * 1.22);
-        oreCol = mix(oreCol, vec3(0.42, 0.28, 0.06), vein * 0.65);
+        vec3 oreCol = mix(uOreBed * mix(0.68, 1.32, oreGrain), dirtCol * vec3(0.68, 0.48, 0.28), uUseScanned * 0.55);
+        float vein = smoothstep(0.60, 0.84, detNear.r * detFar.a * 1.28);
+        float oreGlint = pow(0.5 + 0.5 * sin(uFogTime * 2.2 + vTerrWorldPos.x * 3.7 + vTerrWorldPos.z * 2.9), 4.0);
+        oreCol = mix(oreCol, vec3(0.62, 0.44, 0.10) + vec3(0.32, 0.24, 0.06) * oreGlint, vein * 0.78);
 
         // 基于微高度差的锐利有机地表材质混合（碎石顺裂缝渗入草皮、混凝土边缘带自然风化侵蚀而非生硬矩形）
         float dirtW = clamp(smoothstep(0.16, 0.76, sp.r + (detNear.r - 0.5) * 0.26), 0.0, 0.94);
@@ -1006,13 +1024,14 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
 
         // 工业基地混凝土地基风化压暗路缘（带微碎石磨损感）
         float padRim = smoothstep(0.24, 0.38, sp.b + concNoise * 0.6) * (1.0 - smoothstep(0.42, 0.58, sp.b + concNoise * 0.6));
-        albedo *= 1.0 - padRim * 0.24;
+        albedo *= 1.0 - padRim * 0.26;
 
-        // 河床水下湿润压暗，增强立体深水感
-        float wet = smoothstep(0.02, -0.35, vTerrWorldPos.y);
-        albedo *= mix(1.0, 0.55, wet);
-        // 山体高度微环境遮蔽（谷底略暗、山脊略亮）
-        float ao = mix(0.84, 1.10, smoothstep(-0.3, 1.6, vTerrWorldPos.y));
+        // 河岸湿润压暗与河床深水浸湿带（岸边 0.12m 湿泥反光过渡，增强水陆交界真实感）
+        float wetShore = smoothstep(0.12, -0.28, vTerrWorldPos.y);
+        albedo *= mix(1.0, 0.52, wetShore);
+        // 山体高度微环境遮蔽 + 岩壁裂缝阴影（谷底略暗、岩棱受光更立）
+        float ao = mix(0.82, 1.14, smoothstep(-0.3, 1.6, vTerrWorldPos.y));
+        albedo *= 1.0 - cliffW * (1.0 - detNear.g) * 0.18;
         diffuseColor.rgb *= albedo * ao;`)
       .replace('#include <normal_fragment_maps>', `
         #ifdef USE_NORMALMAP_TANGENTSPACE
@@ -1041,11 +1060,12 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         #endif`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         vec4 rSp = texture2D(uSplat, clamp(vTerrWorldPos.xz / uFogWorldSize, vec2(0.002), vec2(0.998)));
-        float wetR = smoothstep(0.04, -0.25, vTerrWorldPos.y);
+        float wetR = smoothstep(0.10, -0.22, vTerrWorldPos.y);
         float microR = texture2D(uDetail, vTerrWorldPos.xz * 0.24).a;
-        roughnessFactor = clamp(mix(0.78, 0.96, microR), 0.2, 1.0);
-        roughnessFactor = mix(roughnessFactor, 0.68, clamp(rSp.b, 0.0, 1.0) * 0.65);
-        roughnessFactor = mix(roughnessFactor, 0.30, wetR * 0.72);`)
+        roughnessFactor = clamp(mix(0.76, 0.96, microR), 0.18, 1.0);
+        roughnessFactor = mix(roughnessFactor, 0.64, clamp(rSp.b, 0.0, 1.0) * 0.68);
+        roughnessFactor = mix(roughnessFactor, 0.44, clamp(rSp.a, 0.0, 1.0) * 0.5);
+        roughnessFactor = mix(roughnessFactor, 0.20, wetR * 0.82);`)
       .replace('#include <tonemapping_fragment>', `
         vec2 fowUv = clamp(vTerrWorldPos.xz / uFogWorldSize, vec2(0.002), vec2(0.998));
         float fowVis = texture2D(uFogMap, fowUv).r;
@@ -1190,26 +1210,35 @@ export function buildWaterSurface(world, field, biome, fogUniforms) {
       void main() {
         if (vDepth < -0.02) discard;
         vec2 p = vWorldPos.xz;
-        // 双层对向滚动无缝噪声贴图（零周期条纹、零圆点斑块，呈现真实微风涟漪与阳光碎闪）
-        vec2 uvA = p * 0.13 + vec2(uTime * 0.022, uTime * 0.015);
-        vec2 uvB = p * 0.24 + vec2(-uTime * 0.018, uTime * 0.026);
+        // 三层对向滚动涟漪 + 浅水河床焦散光网 + 烈日波光碎闪 + 多道岸线涌浪白沫
+        vec2 uvA = p * 0.13 + vec2(uTime * 0.024, uTime * 0.016);
+        vec2 uvB = p * 0.25 + vec2(-uTime * 0.019, uTime * 0.028);
+        vec2 uvC = p * 0.36 + vec2(uTime * 0.034, -uTime * 0.021);
         float nA = texture2D(uDetail, uvA).r;
         float nB = texture2D(uDetail, uvB).r;
+        float nC = texture2D(uDetail, uvC).g;
         float ripple = (nA + nB) * 0.5;
 
-        float depthK = smoothstep(0.02, 0.54, vDepth);
+        float depthK = smoothstep(0.02, 0.56, vDepth);
         vec3 col = mix(uShallow, uDeep, depthK);
-        // 细腻天光起伏 + 微小碎阳高光
+        // 细腻天光波纹明暗起伏（保持丝滑液态深水层次）
         col *= mix(0.84, 1.24, ripple);
-        float sparkle = smoothstep(0.66, 0.88, nA * nB * 2.15);
-        col += vec3(0.18, 0.30, 0.38) * sparkle * (0.35 + 0.45 * depthK);
-        // 岸线有机碎浪白沫（贴合弯曲 3D 岸线）
-        float shoreEdge = 1.0 - smoothstep(0.0, 0.17, vDepth);
-        float foamBreak = smoothstep(0.32, 0.72, nA * 0.65 + nB * 0.35 + shoreEdge * 0.35);
-        float foam = shoreEdge * (0.28 + 0.62 * foamBreak);
-        col = mix(col, vec3(0.42, 0.56, 0.64), foam * 0.68);
+        // 浅水河床透射焦散光网（清澈水流掠过浅滩沙石的商业级细节）
+        float shallowMask = smoothstep(0.01, 0.11, vDepth) * (1.0 - smoothstep(0.24, 0.56, vDepth));
+        float causticNet = pow(clamp(nA * nB * 2.15, 0.0, 1.0), 3.2);
+        col += vec3(0.14, 0.34, 0.38) * causticNet * shallowMask * 0.92;
+        // 紧致烈日波峰针尖碎阳高光（去掉大片白斑，呈现细腻丝绸波光与零星钻光）
+        float ridge = smoothstep(0.54, 0.76, ripple) * 0.14;
+        float glint = pow(smoothstep(0.75, 0.95, nA * nB * 1.55 + nC * 0.36), 3.0);
+        col += vec3(0.07, 0.16, 0.22) * ridge + vec3(0.68, 0.84, 0.94) * glint * (0.45 + 0.55 * depthK);
+        // 岸线精细碎浪白沫 + 轻拍河岸的动态细涌浪纹
+        float shoreEdge = 1.0 - smoothstep(0.0, 0.15, vDepth);
+        float lapWave = smoothstep(0.62, 0.96, sin(vDepth * 38.0 - uTime * 2.5 + nA * 4.8)) * (1.0 - smoothstep(0.03, 0.22, vDepth));
+        float foamBreak = smoothstep(0.32, 0.72, nA * 0.6 + nB * 0.4 + shoreEdge * 0.32);
+        float foam = clamp(shoreEdge * (0.30 + 0.62 * foamBreak) + lapWave * 0.34 * nB, 0.0, 1.0);
+        col = mix(col, vec3(0.54, 0.70, 0.78), foam * 0.72);
 
-        float alpha = smoothstep(-0.01, 0.08, vDepth) * mix(0.80, 0.96, depthK);
+        float alpha = smoothstep(-0.01, 0.075, vDepth) * mix(0.76, 0.96, depthK);
 
         // 世界坐标战争迷雾同步压暗（物理线性值与地表完全一致）
         vec2 fowUv = clamp(p / uFogWorldSize, vec2(0.002), vec2(0.998));
