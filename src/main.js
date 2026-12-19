@@ -918,7 +918,9 @@ function boot() {
       last = now;
       if (dt > 0.25) dt = 0.25; // 切后台回来不暴冲
 
-      if (game.started && !game.paused) {
+      if (game.hitStop > 0 && !lockstep && !replayPlayer) {
+        game.hitStop = Math.max(0, game.hitStop - dt);
+      } else if (game.started && !game.paused) {
         if (replayPlayer) {
           acc += dt * REPLAY_SPEEDS[replaySpeedIdx];
           const step = 1 / TICK_RATE;
@@ -1014,6 +1016,12 @@ function boot() {
             game.alertTtl = 2.2;
             game.vignette = Math.min(1, game.vignette + 0.55);
           }
+          if (e.type === 'boom' && e.epic && !lockstep && !replayPlayer) {
+            const dCam = Math.hypot((e.x ?? camera.x) - camera.x, (e.y ?? camera.y) - camera.y);
+            if (dCam < camera.dist * 1.05) {
+              game.hitStop = Math.max(game.hitStop || 0, 0.065);
+            }
+          }
           if (e.type === 'superHit') {
             // 轨道打击落地：全屏白闪冲击（0.4s CSS 淡出）。
             // 恢复用 setTimeout 而非嵌套 rAF——rAF 被节流时（遮挡/后台）闪光会卡在峰值
@@ -1069,7 +1077,9 @@ function boot() {
   document.addEventListener('visibilitychange', () => {
     if (lockstep) return;
     if (document.visibilityState === 'hidden') {
-      if (game.started && !game.paused) { game.paused = true; autoPaused = true; }
+      if (game.hitStop > 0 && !lockstep && !replayPlayer) {
+        game.hitStop = Math.max(0, game.hitStop - dt);
+      } else if (game.started && !game.paused) { game.paused = true; autoPaused = true; }
     } else if (autoPaused) {
       game.paused = false;
       autoPaused = false;

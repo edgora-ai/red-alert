@@ -14,6 +14,9 @@ import { initPowers, castPower, castHeroSkill, updatePowersAndCrates } from './p
 import { initRewards, onRewardKill, addSurge, triggerSurge, pickTacticalChoice, tickRewards } from './rewards.js';
 import { pickGroupVoiceClass } from '../voiceCatalog.js';
 
+// 重型履带/机甲载具：行进中可直接碾压敌方步兵
+const CRUSH_UNITS = new Set(['cheetah', 'tyrant', 'apoc', 'titan', 'harvester']);
+
 export class World {
   constructor(seed = 12345, seats, opts = {}) {
     const { allowMultiHuman = false, localSide = null } = opts;
@@ -253,8 +256,13 @@ export class World {
       alt: fly ? (e.alt ?? 2.2) : 0, nuke: isNuke, shake: isNuke ? 1.2 : undefined,
       bw: e.kind === 'building' ? e.w : 0, bh: e.kind === 'building' ? e.h : 0,
     });
+    const isEpic = (e.kind === 'unit' && ['titan', 'apoc', 'kirov', 'carrier', 'prism'].includes(e.type))
+      || (e.kind === 'building' && (e.type === 'yard' || e.type === 'npower'));
     const boomKind = isNuke ? 'nuke' : e.kind === 'building' ? 'building' : fly ? 'air' : heavy ? 'heavyTank' : 'unit';
-    this.events.push({ type: 'boom', big: e.kind === 'building' || fly || heavy, kind: boomKind, x: e.x, y: e.y });
+    this.events.push({ type: 'boom', big: e.kind === 'building' || fly || heavy, epic: isEpic, kind: boomKind, x: e.x, y: e.y });
+    if (isEpic) {
+      this.fx.push({ type: 'shatter', x: e.x, y: e.y, r: e.kind === 'building' ? Math.max(e.w, e.h) * 0.85 : 1.35, side: e.side, ttl: 42, max: 42 });
+    }
     // 地面载具留下燃烧残骸 + 炮塔殉爆飞天演出；基洛夫坠毁引发二次巨爆
     if (e.kind === 'unit' && !fly && !UNITS[e.type]?.inf) {
       this.fx.push({ type: 'wreck', x: e.x, y: e.y, ttl: 600, max: 600, heavy });
@@ -496,6 +504,8 @@ export class World {
       if (alt) { u.x = alt.x + 0.5; u.y = alt.y + 0.5; u.path = null; }
     }
     const b = this.addBuilding(side, item, tx, ty);
+    b.buildAnim = b.maxBuildAnim = 24; // 0.8s 机械液压展开动画（纯视觉，不阻塞功能）
+    this.fx.push({ type: 'buildUnfold', x: b.x, y: b.y, w: b.w, h: b.h, side, ttl: 24, max: 24 });
     b.rally = this.defaultRally(b);
     this.sides[side].placing = null;
     // 从建造厂队列移除该项目
@@ -709,7 +719,9 @@ export class World {
         if (alt) { v.x = alt.x + 0.5; v.y = alt.y + 0.5; v.path = null; }
       }
       this.entities.delete(u.id);
-      this.addBuilding(side, deploys, tx, ty);
+      const nb = this.addBuilding(side, deploys, tx, ty);
+      nb.buildAnim = nb.maxBuildAnim = 24;
+      this.fx.push({ type: 'buildUnfold', x: nb.x, y: nb.y, w: nb.w, h: nb.h, side, ttl: 24, max: 24 });
       if (side === this.humanSide) this.events.push({ type: 'place' });
     }
   }
@@ -998,6 +1010,20 @@ export class World {
     if (!reached) u.dir = Math.atan2(wp.y - u.y, wp.x - u.x);
     u.x = clamp(nextX, 0.5, this.w - 0.5);
     u.y = clamp(nextY, 0.5, this.h - 0.5);
+    // PR #21 重型履带战车碾压敌方步兵（红警经典物理手感：猎豹/暴君/天启/泰坦/矿车行进中直接碾碎贴身步兵）
+    if (CRUSH_UNITS.has(u.type) && !reached) {
+      for (const v of [...this.entities.values()]) {
+        if (v.dead || v.kind !== 'unit' || !UNITS[v.type]?.inf || !this.hostile(u.side, v.side)) continue;
+        if (dist(u.x, u.y, v.x, v.y) < 0.68) {
+          this.fx.push({ type: 'crush', x: v.x, y: v.y, side: u.side, ttl: 16, max: 16 });
+          if (u.side === this.humanSide || v.side === this.humanSide) {
+            this.fx.push({ type: 'text', text: '碾压!', color: u.side === this.humanSide ? '#ffbe4d' : '#ff6b62', x: v.x, y: v.y - 0.5, ttl: 48, max: 48 });
+            this.events.push({ type: 'crush', x: v.x, y: v.y });
+          }
+          this.killEntity(v, u);
+        }
+      }
+    }
     if (reached) {
       if (++u.pathi >= u.path.length) {
         u.path = null;
@@ -1294,6 +1320,7 @@ export class World {
         if (e.weapon) updateCombat(this, e);
         else if (!e.path && (e.order?.type === 'move' || e.order?.type === 'attackmove')) this.arriveAdvance(e);
       } else {
+        if (e.buildAnim > 0) e.buildAnim--;
         this.updateProduction(e, this.productionLines[e.side]);
         if (e.weapon) updateCombat(this, e);
         // 挂机维修：按修理厂同价自修（每 tick 10HP/s ÷ 30，钱不够自动停）
@@ -1610,6 +1637,7 @@ function base(w, side, tx, ty) {
   // yard 3x3；power 2x2；refinery 3x2；附带初始部队
   const mirrored = w.standardDuel ? w.mode.rift && side === 'enemy' : ty < 48;
   const yard = w.addBuilding(side, 'yard', tx, ty);
+  yard.buildAnim = yard.maxBuildAnim = 20; // 开局基地车 0.67s 展开仪式感
   w.addBuilding(side, 'power', tx + (mirrored ? -3 : 4), ty + (mirrored ? 1 : 0));
   w.addBuilding(side, 'refinery', tx, ty + (mirrored ? 4 : -3));
   w.addUnit(side, 'harvester', tx + (mirrored ? -1.5 : 4.5), ty + (mirrored ? 4.5 : -1.5));
