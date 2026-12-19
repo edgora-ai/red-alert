@@ -248,6 +248,56 @@ export class Sound {
       case 'killConfirm': this.killConfirm(); break;      // 击杀确认
       case 'lowPower': this.lowPowerAlarm(); break;       // 低电力闷警报
       case 'techDone': this.techDone(); break;
+      case 'scan': {
+        const out = S(e.x, e.y);
+        this.tone({ freq: 880, slideTo: 1760, dur: 0.28, type: 'sine', gain: 0.14, out, vary: false });
+        this.tone({ freq: 1320, slideTo: 1980, dur: 0.32, type: 'triangle', gain: 0.1, delay: 0.14, out, vary: false });
+        break;
+      }
+      case 'emp': {
+        const out = S(e.x, e.y);
+        this.thump(92, 0.65, 0.85, out, 0);
+        this.whoosh(0.42, 3400, 180, 0.62, out);
+        this.tone({ freq: 1480, slideTo: 110, dur: 0.45, type: 'sawtooth', gain: 0.22, out, lp: 2800 });
+        break;
+      }
+      case 'paradrop': {
+        const out = S(e.x, e.y);
+        this.whoosh(0.65, 260, 1400, 0.45, out);
+        this.noise({ dur: 0.18, type: 'bandpass', freq: 1600, gain: 0.28, delay: 0.25, out });
+        this.fanfare([330, 440, 587], 0.08, 'triangle');
+        break;
+      }
+      case 'ironCurtain': {
+        const out = S(e.x, e.y);
+        this.tone({ freq: 110, slideTo: 72, dur: 0.72, type: 'sawtooth', gain: 0.28, out, lp: 900 });
+        this.tone({ freq: 220, slideTo: 165, dur: 0.65, type: 'triangle', gain: 0.18, delay: 0.04, out });
+        this.thump(68, 0.5, 0.7, out, 0);
+        break;
+      }
+      case 'crateDrop': {
+        this.fanfare([659, 880, 1175], 0.09, 'sine');
+        break;
+      }
+      case 'cratePickup': {
+        const out = S(e.x, e.y);
+        this.fanfare([523, 659, 784, 1046], 0.075, 'triangle');
+        this.whoosh(0.2, 700, 2600, 0.26, out);
+        break;
+      }
+      case 'siege': {
+        const out = S(e.x, e.y);
+        this.noise({ dur: 0.12, type: 'lowpass', freq: 520, freqEnd: 160, gain: 0.45, out });
+        this.tone({ freq: 240, slideTo: 95, dur: 0.16, type: 'triangle', gain: 0.22, out, vary: false });
+        this.tone({ freq: 560, dur: 0.06, type: 'square', gain: 0.08, delay: 0.12, out, vary: false });
+        break;
+      }
+      case 'kirovAlert': {
+        this.tone({ freq: 110, slideTo: 98, dur: 0.85, type: 'sawtooth', gain: 0.22, lp: 720, vary: false });
+        this.tone({ freq: 165, slideTo: 147, dur: 0.75, type: 'sawtooth', gain: 0.16, delay: 0.2, lp: 900, vary: false });
+        this.strikeSiren(S(e.x, e.y));
+        break;
+      }
       case 'win': this.jingle(true); break;
       case 'lose': this.jingle(false); break;
     }

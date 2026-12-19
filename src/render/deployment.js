@@ -122,10 +122,13 @@ function landscape(canvas, map) {
   }
 }
 
-function enginePlume() {
+function enginePlume(faction = 'player') {
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 96;
   const c = cv.getContext('2d');
-  for (const [height, tint] of [[46,'#007aff'],[18,'#00eaff'],[5,'#efffff']]) {
+  const stops = faction === 'enemy'
+    ? [[46, '#ff3a1f'], [18, '#ff8e36'], [5, '#fff3dc']]
+    : [[46, '#007aff'], [18, '#00eaff'], [5, '#efffff']];
+  for (const [height, tint] of stops) {
     const g = c.createLinearGradient(0, 0, cv.width, 0);
     g.addColorStop(0, tint + '00'); g.addColorStop(.78, tint + '88'); g.addColorStop(1, tint);
     c.shadowColor = tint; c.shadowBlur = height * .75; c.fillStyle = g;
@@ -137,6 +140,22 @@ function enginePlume() {
   return plume;
 }
 
+function disposeHangarModel(group) {
+  if (!group) return;
+  const mats = new Set(), geos = new Set(), maps = new Set();
+  group.traverse(m => {
+    if (!m.isMesh) return;
+    if (m.geometry) geos.add(m.geometry);
+    if (m.material) {
+      if (m.material.map) maps.add(m.material.map);
+      mats.add(m.material);
+    }
+  });
+  maps.forEach(t => t.dispose());
+  mats.forEach(m => m.dispose());
+  geos.forEach(g => g.dispose());
+}
+
 export function showDeployment() {
   document.querySelectorAll('.map-btn').forEach(btn => landscape(btn.querySelector('canvas'), btn.dataset.map));
   const bg = document.getElementById('skyline'), canvas = document.getElementById('hangar');
@@ -145,15 +164,26 @@ export function showDeployment() {
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(31, 1, .1, 40);
-  const model = falcon('player');
-  scene.add(model, new THREE.HemisphereLight(0xe2f6ff, 0x486dab, 1.67));
+  scene.add(new THREE.HemisphereLight(0xe2f6ff, 0x486dab, 1.67));
   const key = new THREE.DirectionalLight(0xfff0d7, 3.75), rim = new THREE.DirectionalLight(0x5fcfff, 5.8);
   key.position.set(1, 4, -1); rim.position.set(-1, 1, 3); scene.add(key, rim);
-  const plume = enginePlume();
-  for (const s of [-1, 1]) {
-    const stream = plume.clone(); stream.position.set(-2.3, .15, s * .47);
-    model.userData.airframe.body.add(stream);
-  }
+  let model = null, currentFaction = null;
+  const buildCraft = faction => {
+    if (currentFaction === faction && model) return;
+    const prevRotY = model?.rotation.y ?? 0;
+    if (model) { scene.remove(model); disposeHangarModel(model); }
+    currentFaction = faction;
+    model = falcon(faction === 'enemy' ? 'enemy' : 'player');
+    model.rotation.y = prevRotY;
+    const plume = enginePlume(faction);
+    for (const s of [-1, 1]) {
+      const stream = plume.clone(); stream.position.set(-2.3, .15, s * .47);
+      model.userData.airframe.body.add(stream);
+    }
+    rim.color.setHex(faction === 'enemy' ? 0xff7048 : 0x5fcfff);
+    scene.add(model);
+  };
+  buildCraft('player');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let frame, cursor = 0, last = 0;
   const draw = now => {
@@ -181,11 +211,16 @@ export function showDeployment() {
   window.addEventListener('pointermove', aim);
   window.addEventListener('resize', resize);
   resize();
-  return () => {
+  const close = () => {
     window.removeEventListener('pointermove', aim);
     window.removeEventListener('resize', resize);
     cancelAnimationFrame(frame);
-    model.traverse(m => { if (m.isMesh) { m.material.map?.dispose(); m.material.dispose(); m.geometry.dispose(); } });
+    disposeHangarModel(model);
     renderer.dispose();
   };
+  close.setFaction = faction => {
+    buildCraft(faction);
+    draw(0);
+  };
+  return close;
 }

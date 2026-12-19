@@ -138,6 +138,33 @@ export class Minimap {
     // 迷雾
     ctx.drawImage(this.fogLayer, 0, 0);
 
+    // M5 卫星扫描范围（青色脉冲虚线圆）
+    for (const sc of w.scans ?? []) {
+      if (!w.spectating && !w.allied('player', sc.side)) continue;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(sc.x * s, sc.y * s, sc.r * s, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(90, 232, 255, 0.78)';
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // M5 中场空投战术补给箱（金钻菱形标识，穿透迷雾全图可见）
+    for (const c of w.crates ?? []) {
+      const cx = c.x * s, cy = c.y * s;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = '#ffd554';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(-3.2, -3.2, 6.4, 6.4);
+      ctx.strokeRect(-3.2, -3.2, 6.4, 6.4);
+      ctx.restore();
+    }
+
     if (w.rift) {
       const r = w.rift;
       ctx.save();
@@ -175,11 +202,13 @@ export class Minimap {
       ctx.restore();
     }
 
-    // 受击警报 ping（红色扩散圈）
+    // 受击警报 ping（红色扩散圈；补给箱空投采用金色信标圈）
     for (const a of w.alerts) {
       if (!w.spectating && !w.allied('player', a.side)) continue;
       const k = 1 - a.ttl / a.max;
-      ctx.strokeStyle = `rgba(255,90,80,${(1 - k) * 0.9})`;
+      ctx.strokeStyle = a.kind === 'crate'
+        ? `rgba(255,212,84,${(1 - k) * 0.95})`
+        : `rgba(255,90,80,${(1 - k) * 0.9})`;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(a.x * s, a.y * s, 2 + k * 9, 0, 7);

@@ -1,0 +1,389 @@
+// M5 指挥官支援技能与中场战术补给箱系统（纯模拟层，全部随机走 world.rng()，确定性可复现）
+
+import { CRATES, POWERS, TICK_RATE, UNITS, UNIT_SKILLS } from '../config.js';
+import { clamp, dist } from './util.js';
+import { nearestOpen } from './pathfind.js';
+
+export function factionPowers(faction) {
+  return faction === 'enemy'
+    ? [POWERS.paradrop, POWERS.ironcurtain]
+    : [POWERS.scan, POWERS.emp];
+}
+
+export function initPowers(world) {
+  world.powerCd = world.perSide(side => {
+    const map = {};
+    for (const p of factionPowers(world.sides[side].faction)) map[p.id] = p.startCd;
+    return map;
+  });
+  world.scans = [];
+  world.crates = [];
+  world.nextCrateId = 1;
+  world.nextCrateAt = world.mode?.rift ? Infinity : CRATES.firstAt;
+}
+
+export function canCastPower(world, side, powerId) {
+  const power = POWERS[powerId];
+  if (!power || world.winner || !world.sides[side] || world.eliminated.has(side)) return { ok: false, reason: '不可用' };
+  if (power.side !== world.sides[side].faction) return { ok: false, reason: '阵营限定' };
+  if (!world.buildingsOf(side).length) return { ok: false, reason: '缺少基地建筑' };
+  const cd = world.powerCd?.[side]?.[powerId] ?? 0;
+  if (cd > 0) return { ok: false, reason: '充能中', cd };
+  return { ok: true, power };
+}
+
+export function castPower(world, side, powerId, x, y) {
+  const check = canCastPower(world, side, powerId);
+  if (!check.ok) {
+    if (side === world.humanSide) {
+      world.messages.push({ side, text: check.cd ? `${POWERS[powerId].name}充能中（${Math.ceil(check.cd / TICK_RATE)}s）` : check.reason, ttl: 75 });
+      world.events.push({ type: 'error' });
+    }
+    return false;
+  }
+  const { power } = check;
+  const tx = clamp(x, 1.5, world.w - 1.5);
+  const ty = clamp(y, 1.5, world.h - 1.5);
+
+  if (powerId === 'scan') {
+    world.scans.push({ side, x: tx, y: ty, r: power.radius, ttl: power.duration, max: power.duration });
+    for (const u of world.entities.values()) {
+      if (u.kind !== 'unit' || u.dead || !world.hostile(side, u.side)) continue;
+      if (UNITS[u.type]?.stealth && dist(u.x, u.y, tx, ty) <= power.radius) {
+        u.cloak = Math.max(u.cloak || 0, 60);
+      }
+    }
+    world.fx.push({ type: 'scan', side, x: tx, y: ty, r: power.radius, ttl: 60, max: 60 });
+    world.events.push({ type: 'scan', x: tx, y: ty });
+    if (world.allied('player', side)) world.updateFog();
+    if (side === world.humanSide) {
+      world.messages.push({ side: 'player', text: '🛰 卫星扫描展开：目标区域视野揭开并反隐形（12s）', ttl: 120 });
+    }
+  } else if (powerId === 'emp') {
+    let hits = 0;
+    for (const e of world.entities.values()) {
+      if (e.dead || !world.hostile(side, e.side)) continue;
+      if (dist(e.x, e.y, tx, ty) > power.radius) continue;
+      const isVehicleOrAir = e.kind === 'unit' && !UNITS[e.type]?.inf;
+      const isTurret = e.kind === 'building' && !!e.weapon;
+      if (!isVehicleOrAir && !isTurret) continue;
+      e.stun = Math.max(e.stun || 0, power.stun);
+      if (e.shield > 0) e.shield = 0;
+      e.flash = 6;
+      hits++;
+    }
+    world.fx.push({ type: 'emp', side, x: tx, y: ty, r: power.radius, ttl: 28, max: 28 });
+    world.events.push({ type: 'emp', x: tx, y: ty });
+    if (side === world.humanSide) {
+      world.fx.push({ type: 'text', text: hits ? `EMP 瘫痪 ×${hits}` : 'EMP 冲击', color: '#7ef7ff', x: tx, y: ty - 0.6, ttl: 65, max: 65 });
+      world.messages.push({ side: 'player', text: hits ? `⚡ 电磁脉冲命中 ${hits} 个机械/炮塔目标（瘫痪 3.5s）` : '⚡ 电磁脉冲已引爆', ttl: 120 });
+    } else if (!world.observing && world.hostile('player', side) && hits > 0) {
+      world.messages.push({ side: 'player', text: '⚠ 我方部队遭到敌方电磁脉冲瘫痪！', ttl: 120 });
+      world.alerts.push({ x: tx, y: ty, ttl: 90, max: 90, side: 'player' });
+    }
+  } else if (powerId === 'paradrop') {
+    const base = nearestOpen(world, Math.floor(tx), Math.floor(ty), 5);
+    if (!base) {
+      if (side === world.humanSide) {
+        world.messages.push({ side: 'player', text: '该区域地形受阻，无法空降', ttl: 80 });
+        world.events.push({ type: 'error' });
+      }
+      return false;
+    }
+    const offsets = [[-1, -1], [0, -1], [1, -1], [-1, 1], [0, 1], [1, 1]];
+    let spawned = 0;
+    for (let i = 0; i < power.units.length; i++) {
+      const [ox, oy] = offsets[i % offsets.length];
+      let sx = clamp(base.x + 0.5 + ox * 0.75, 1, world.w - 1);
+      let sy = clamp(base.y + 0.5 + oy * 0.75, 1, world.h - 1);
+      if (world.isBlocked(Math.floor(sx), Math.floor(sy))) {
+        const alt = nearestOpen(world, base.x, base.y, 4);
+        if (alt) { sx = alt.x + 0.5; sy = alt.y + 0.5; }
+      }
+      const u = world.addUnit(side, power.units[i], sx, sy);
+      u.drop = 32; // 渲染层降落伞空降演出
+      u.maxDrop = 32;
+      world.stats[side].built++;
+      spawned++;
+    }
+    world.fx.push({ type: 'paradrop', side, x: base.x + 0.5, y: base.y + 0.5, r: power.radius, ttl: 36, max: 36 });
+    world.events.push({ type: 'paradrop', x: base.x + 0.5, y: base.y + 0.5 });
+    if (side === world.humanSide) {
+      world.fx.push({ type: 'text', text: `前沿空降 ×${spawned}`, color: '#ffad5c', x: base.x + 0.5, y: base.y - 0.5, ttl: 70, max: 70 });
+      world.messages.push({ side: 'player', text: `🪂 前沿空降已部署 ${spawned} 名步兵！`, ttl: 120 });
+    } else if (!world.observing && world.hostile('player', side) && world.fog[world.idx(base.x, base.y)] === 2) {
+      world.messages.push({ side: 'player', text: '⚠ 侦测到敌方伞兵空降！', ttl: 120 });
+      world.alerts.push({ x: base.x + 0.5, y: base.y + 0.5, ttl: 100, max: 100, side: 'player' });
+    }
+  } else if (powerId === 'ironcurtain') {
+    let buffed = 0;
+    for (const u of world.entities.values()) {
+      if (u.kind !== 'unit' || u.dead || !world.allied(side, u.side)) continue;
+      const def = UNITS[u.type];
+      if (def.inf || def.fly) continue;
+      if (dist(u.x, u.y, tx, ty) > power.radius) continue;
+      u.ironCurtain = Math.max(u.ironCurtain || 0, power.duration);
+      u.flash = 6;
+      buffed++;
+    }
+    world.fx.push({ type: 'ironCurtain', side, x: tx, y: ty, r: power.radius, ttl: 28, max: 28 });
+    world.events.push({ type: 'ironCurtain', x: tx, y: ty });
+    if (side === world.humanSide) {
+      world.fx.push({ type: 'text', text: buffed ? `战术铁幕 ×${buffed}` : '战术铁幕', color: '#ff667e', x: tx, y: ty - 0.6, ttl: 65, max: 65 });
+      world.messages.push({ side: 'player', text: buffed ? `🛡 战术铁幕已覆盖 ${buffed} 辆载具（4s 减伤 70%）` : '🛡 战术铁幕已展开（范围内无友方载具）', ttl: 120 });
+    }
+  }
+
+  world.powerCd[side][powerId] = power.cooldown;
+  if (world.stats[side]) world.stats[side].powersUsed = (world.stats[side].powersUsed || 0) + 1;
+  return true;
+}
+
+function spawnSymmetricCrates(world) {
+  const slotsNeeded = CRATES.maxActive - world.crates.length;
+  if (slotsNeeded <= 0) return;
+  const cx = world.w / 2, cy = world.h / 2;
+  let spot = null;
+  for (let tries = 0; tries < 24; tries++) {
+    const angle = world.rng() * Math.PI * 2;
+    const rad = 7 + world.rng() * 14;
+    const tx = clamp(Math.floor(cx + Math.cos(angle) * rad), 12, world.w - 13);
+    const ty = clamp(Math.floor(cy + Math.sin(angle) * rad), 12, world.h - 13);
+    const openA = world.isBlocked(tx, ty) ? nearestOpen(world, tx, ty, 3) : { x: tx, y: ty };
+    if (!openA) continue;
+    const mx = world.w - 1 - openA.x, my = world.h - 1 - openA.y;
+    const openB = world.isBlocked(mx, my) ? nearestOpen(world, mx, my, 3) : { x: mx, y: my };
+    if (!openB) continue;
+    if (world.crates.some(c => dist(c.x, c.y, openA.x + 0.5, openA.y + 0.5) < 6)) continue;
+    let occupied = false;
+    for (const e of world.entities.values()) {
+      if (e.dead) continue;
+      if (dist(e.x, e.y, openA.x + 0.5, openA.y + 0.5) < 4.5 || dist(e.x, e.y, openB.x + 0.5, openB.y + 0.5) < 4.5) {
+        occupied = true;
+        break;
+      }
+    }
+    if (occupied) continue;
+    spot = [openA, openB];
+    break;
+  }
+  if (!spot) return;
+  const count = Math.min(slotsNeeded, 2);
+  for (let i = 0; i < count; i++) {
+    const p = spot[i];
+    const crate = {
+      id: world.nextCrateId++,
+      x: p.x + 0.5,
+      y: p.y + 0.5,
+      drop: CRATES.dropTicks,
+      maxDrop: CRATES.dropTicks,
+      ttl: CRATES.lifeTicks,
+      spawnTick: world.tickCount,
+    };
+    world.crates.push(crate);
+    world.fx.push({ type: 'crateDrop', x: crate.x, y: crate.y, ttl: CRATES.dropTicks, max: CRATES.dropTicks });
+    if (!world.observing) {
+      world.alerts.push({ x: crate.x, y: crate.y, ttl: 120, max: 120, side: 'player', kind: 'crate' });
+    }
+  }
+  world.events.push({ type: 'crateDrop', x: spot[0].x + 0.5, y: spot[0].y + 0.5 });
+  if (!world.observing) {
+    world.messages.push({ side: 'player', text: `📦 战术补给箱已空投至中场（×${count}）！派部队抢夺获取强化`, ttl: 160 });
+  }
+}
+
+export function applyCrateReward(world, picker, crate, forcedRoll = null) {
+  const side = picker.side;
+  const roll = forcedRoll ?? Math.floor(world.rng() * 4);
+  let label = '', msg = '';
+  if (roll === 0) {
+    world.credits[side] += CRATES.credits;
+    label = `补给 +$${CRATES.credits}`;
+    msg = `📦 抢获战术资金箱：+$${CRATES.credits}`;
+  } else if (roll === 1) {
+    world.addXp(picker, 260);
+    for (const ally of world.entities.values()) {
+      if (ally.kind !== 'unit' || ally.dead || !world.allied(ally.side, side) || UNITS[ally.type]?.fly) continue;
+      if (dist(ally.x, ally.y, crate.x, crate.y) > CRATES.healRadius) continue;
+      const heal = Math.min(ally.maxHp - ally.hp, ally.maxHp * 0.5);
+      if (heal > 0) {
+        ally.hp += heal;
+        world.fx.push({ type: 'repair', side, x: ally.x, y: ally.y, ttl: 10, max: 10 });
+      }
+      if (ally.maxShield > 0) ally.shield = ally.maxShield;
+    }
+    label = '老兵晋升 · 战地急救';
+    msg = `📦 抢获精锐医疗箱：${UNITS[picker.type].name}获得晋升并修复周边友军`;
+  } else if (roll === 2) {
+    const unitType = world.sides[side].faction === 'player' ? 'cheetah' : 'tyrant';
+    const alt = nearestOpen(world, Math.floor(crate.x), Math.floor(crate.y), 4) || { x: Math.floor(crate.x), y: Math.floor(crate.y) };
+    const bonus = world.addUnit(side, unitType, alt.x + 0.5, alt.y + 0.5);
+    bonus.drop = 28;
+    bonus.maxDrop = 28;
+    world.stats[side].built++;
+    label = `空降增援：${UNITS[unitType].name}`;
+    msg = `📦 抢获装甲空投箱：获得 1 辆${UNITS[unitType].name}增援！`;
+  } else {
+    for (const ally of world.entities.values()) {
+      if (ally.kind !== 'unit' || ally.dead || !world.allied(ally.side, side) || !ally.weapon) continue;
+      if (dist(ally.x, ally.y, crate.x, crate.y) > CRATES.overclockRadius) continue;
+      ally.overclock = Math.max(ally.overclock || 0, CRATES.overclockTicks);
+    }
+    label = '武器超频 15s！';
+    msg = '📦 抢获超频核心：周边友军射速与机动飙升 15 秒！';
+  }
+  world.fx.push({ type: 'pulse', side, x: crate.x, y: crate.y, r: 2.6, ttl: 18, max: 18 });
+  if (side === world.humanSide) {
+    world.fx.push({ type: 'text', text: label, color: '#ffd866', x: crate.x, y: crate.y - 0.6, ttl: 80, max: 80 });
+    world.messages.push({ side: 'player', text: msg, ttl: 150 });
+  }
+  world.events.push({ type: 'cratePickup', side, x: crate.x, y: crate.y });
+  return roll;
+}
+
+export function updatePowersAndCrates(world) {
+  // 1. 指挥官技能冷却递减
+  if (world.powerCd) {
+    for (const side of world.sideIds) {
+      const cds = world.powerCd[side];
+      if (!cds) continue;
+      for (const id of Object.keys(cds)) {
+        if (cds[id] > 0) {
+          cds[id]--;
+          if (cds[id] === 0 && side === world.humanSide && world.tickCount > POWERS[id].startCd + 30) {
+            world.messages.push({ side: 'player', text: `✦ 指挥官支援「${POWERS[id].name}」充能就绪（${POWERS[id].hotkey}）`, ttl: 110 });
+            world.events.push({ type: 'ready' });
+          }
+        }
+      }
+    }
+  }
+
+  // 2. 卫星扫描视野与持续反隐
+  if (world.scans?.length) {
+    let expiredPlayerScan = false;
+    for (let i = world.scans.length - 1; i >= 0; i--) {
+      const sc = world.scans[i];
+      if (world.tickCount % 6 === 0) {
+        for (const u of world.entities.values()) {
+          if (u.kind !== 'unit' || u.dead || !world.hostile(sc.side, u.side)) continue;
+          if (UNITS[u.type]?.stealth && dist(u.x, u.y, sc.x, sc.y) <= sc.r) {
+            u.cloak = Math.max(u.cloak || 0, 18);
+          }
+        }
+      }
+      if (--sc.ttl <= 0) {
+        if (world.allied('player', sc.side)) expiredPlayerScan = true;
+        world.scans.splice(i, 1);
+      }
+    }
+    if (expiredPlayerScan) world.updateFog();
+  }
+
+  // 3. 单位状态计时（铁幕 / 超频 / 空降 / 泰坦能量护盾脱战回充）
+  const regenStep = UNIT_SKILLS.titan.regenRate / TICK_RATE;
+  for (const e of world.entities.values()) {
+    if (e.dead) continue;
+    if (e.kind === 'building' && e.stun > 0) e.stun--;
+    if (e.kind !== 'unit') continue;
+    if (e.ironCurtain > 0) e.ironCurtain--;
+    if (e.overclock > 0) e.overclock--;
+    if (e.drop > 0) e.drop--;
+    if (e.maxShield > 0 && e.shield < e.maxShield && !(e.stun > 0)
+      && world.tickCount - (e.lastHitTick ?? -999) >= UNIT_SKILLS.titan.regenDelay) {
+      e.shield = Math.min(e.maxShield, e.shield + regenStep);
+    }
+  }
+
+  // 4. 非星核模式：对称中场战术补给箱
+  if (!world.rift && world.crates) {
+    if (world.tickCount >= world.nextCrateAt) {
+      if (world.crates.length < CRATES.maxActive) spawnSymmetricCrates(world);
+      world.nextCrateAt = world.tickCount + CRATES.interval;
+    }
+    for (let i = world.crates.length - 1; i >= 0; i--) {
+      const crate = world.crates[i];
+      if (crate.drop > 0) { crate.drop--; continue; }
+      if (--crate.ttl <= 0) { world.crates.splice(i, 1); continue; }
+      let picker = null;
+      for (const u of world.entities.values()) {
+        if (u.kind !== 'unit' || u.dead || !u.weapon || UNITS[u.type]?.fly || u.side === 'neutral') continue;
+        if (dist(u.x, u.y, crate.x, crate.y) <= CRATES.pickupRadius) { picker = u; break; }
+      }
+      if (picker) {
+        world.crates.splice(i, 1);
+        applyCrateReward(world, picker, crate);
+      }
+    }
+  }
+}
+
+// AI 智能使用阵营指挥官支援技能（普通/困难启用，遵循开局首波保护期，每 ~3s 评估一次）
+export function aiUsePowers(world, side, diff, waveNo = 0) {
+  if ((diff.incomeMul ?? 1) < 1) return;
+  if (world.tickCount % 90 !== ((world.sides[side]?.slot ?? 1) * 15) % 90) return;
+  const faction = world.sides[side].faction;
+  if (faction === 'player') {
+    if (canCastPower(world, side, 'emp').ok && waveNo >= 1) {
+      const foes = world.opponents(side, 'unit').filter(u => !UNITS[u.type]?.inf && !(u.stun > 0));
+      let best = null, bestScore = 0;
+      for (const f of foes) {
+        let score = 0;
+        for (const o of foes) if (dist(f.x, f.y, o.x, o.y) <= POWERS.emp.radius) score += UNITS[o.type].cost >= 2400 ? 3 : 1;
+        if (score > bestScore) { bestScore = score; best = f; }
+      }
+      if (best && bestScore >= 3) {
+        castPower(world, side, 'emp', best.x, best.y);
+        return;
+      }
+    }
+    if (canCastPower(world, side, 'scan').ok && waveNo >= 1) {
+      const target = world.opponents(side, 'building')[0] || world.opponents(side, 'unit')[0];
+      if (target) castPower(world, side, 'scan', target.x, target.y);
+    }
+  } else {
+    if (canCastPower(world, side, 'ironcurtain').ok) {
+      const vehs = world.unitsOf(side).filter(u => u.weapon && !UNITS[u.type]?.inf && !UNITS[u.type]?.fly && (u.targetId != null || u.hp < u.maxHp * 0.85));
+      let best = null, bestN = 0;
+      for (const v of vehs) {
+        const n = vehs.filter(o => dist(v.x, v.y, o.x, o.y) <= POWERS.ironcurtain.radius).length;
+        if (n > bestN) { bestN = n; best = v; }
+      }
+      if (best && bestN >= 2) {
+        castPower(world, side, 'ironcurtain', best.x, best.y);
+        return;
+      }
+    }
+    if (canCastPower(world, side, 'paradrop').ok && waveNo >= 1) {
+      const foeBase = world.opponents(side, 'building').find(b => b.type === 'refinery' || b.type === 'yard') || world.opponents(side, 'building')[0];
+      const ownBase = world.buildingsOf(side)[0];
+      if (foeBase && ownBase) {
+        const dx = ownBase.x - foeBase.x, dy = ownBase.y - foeBase.y;
+        const len = Math.hypot(dx, dy) || 1;
+        castPower(world, side, 'paradrop', foeBase.x + (dx / len) * 6, foeBase.y + (dy / len) * 6);
+      }
+    }
+  }
+}
+
+// AI 抢夺中场补给箱：经典模式前中期由 2 辆空闲快车出击争夺，打破 0-3min 空白期
+export function aiContestCrate(world, side, diff) {
+  if (world.rift || !world.crates?.length) return;
+  if ((diff.incomeMul ?? 1) < 0.8) return; // 简单难度不主动抢箱子，留给新手
+  const landed = world.crates.filter(c => c.drop <= 0);
+  if (!landed.length) return;
+  const origin = world.buildingsOf(side)[0];
+  if (!origin) return;
+  const nearest = landed.slice().sort((a, b) => dist(origin.x, origin.y, a.x, a.y) - dist(origin.x, origin.y, b.x, b.y))[0];
+  if (!nearest) return;
+  // 已有友军正在奔向该补给箱附近就不重复派兵
+  const already = world.unitsOf(side).some(u => u.weapon && !UNITS[u.type]?.fly
+    && (dist(u.x, u.y, nearest.x, nearest.y) < 10
+      || (u.order?.type === 'attackmove' && dist(u.order.x, u.order.y, nearest.x, nearest.y) < 3)));
+  if (already) return;
+  const idle = world.unitsOf(side)
+    .filter(u => u.weapon && !UNITS[u.type]?.fly && (!u.order || u.order.type === 'idle'))
+    .sort((a, b) => dist(a.x, a.y, nearest.x, nearest.y) - dist(b.x, b.y, nearest.x, nearest.y));
+  if (idle.length < 2) return;
+  world.issueCommand(side, { type: 'attackmove', ids: idle.slice(0, 2).map(u => u.id), x: nearest.x, y: nearest.y });
+}

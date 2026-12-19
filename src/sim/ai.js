@@ -2,6 +2,7 @@
 
 import { BUILDINGS, UNITS, UPGRADES, DIFFS, ECON, firstWaveTicks } from '../config.js';
 import { contestRift } from './rift.js';
+import { aiUsePowers, aiContestCrate } from './powers.js';
 
 const BUILD_ORDER = [
   'power', 'refinery', 'barracks', 'factory', 'repair', 'power',
@@ -45,6 +46,7 @@ export class Commander {
     this.macro();
     this.produceArmy();
     if (w.rift) contestRift(w, this.side, this.diff.incomeMul, this.graceMul);
+    else aiContestCrate(w, this.side, this.diff);
     this.launchWaves();
     this.escortRanged();
     this.defendBase();
@@ -53,6 +55,7 @@ export class Commander {
     this.tryCapture();
     this.research();
     this.fireSuper();
+    aiUsePowers(w, this.side, this.diff, this.waveNo);
   }
 
   // 远程梯队保持：火箭炮/导弹车 A 过去会冲到敌人脸上拉锯——
@@ -74,7 +77,11 @@ export class Commander {
     const len = Math.hypot(dx, dy) || 1;
     const px = cx + (dx / len) * 5, py = cy + (dy / len) * 5;
     for (const u of ranged) {
-      if (Math.hypot(u.x - px, u.y - py) < 3) continue; // 已在架设位
+      if (Math.hypot(u.x - px, u.y - py) < 3) {
+        if (!u.sieged) w.issueCommand(s, { type: 'deploy', ids: [u.id] });
+        continue; // 已在架设位并展开支架
+      }
+      if (u.sieged) w.issueCommand(s, { type: 'deploy', ids: [u.id] });
       w.issueCommand(s, { type: 'attackmove', ids: [u.id], x: px, y: py });
     }
   }

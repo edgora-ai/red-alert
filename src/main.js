@@ -75,7 +75,7 @@ function startGame() {
   closeDeployment?.();
   closeDeployment = null;
   game.world = world;
-  Object.assign(game, { paused: false, blinkTarget: false, novaTarget: false, superTargeting: false, mouseTile: null, selectBox: null,
+  Object.assign(game, { paused: false, blinkTarget: false, novaTarget: false, superTargeting: false, powerTarget: null, mouseTile: null, selectBox: null,
     alertTtl: 0, vignette: 0, userCam: false, userPlay: false, speedIdx: 1 });
   game.diff = diffSel;
   game.selection.clear();
@@ -156,6 +156,7 @@ const startBtn = document.getElementById('startBtn');
 const lobby = setupLobby(updateRules);
 const manual = document.getElementById('helpPanel');
 const soundBtn = document.getElementById('soundBtn');
+let closeDeployment = null;
 function syncSoundButton() {
   soundBtn.setAttribute('aria-pressed', String(!!sound?.settings.muted));
   soundBtn.title = sound?.settings.muted ? '开启声音' : '静音';
@@ -182,6 +183,33 @@ function updateRules() {
   const computers = lobby.seats.filter(seat => seat.role === 'ai');
   const mixed = computers.some(seat => seat.difficulty !== computers[0].difficulty);
   const difficulty = computers[0].difficulty;
+  const humanSeat = lobby.seats.find(seat => seat.role === 'human') ?? lobby.seats[0];
+  const faction = humanSeat?.faction === 'enemy' ? 'enemy' : 'player';
+  startEl.classList.toggle('faction-enemy', faction === 'enemy');
+  for (const button of document.querySelectorAll('.faction-btn[data-faction]')) {
+    const active = button.dataset.faction === faction;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
+  const specEl = document.getElementById('craftSpec');
+  const titleEl = document.getElementById('craftTitle');
+  const metaEl = document.getElementById('craftMeta');
+  if (specEl && titleEl && metaEl) {
+    if (mode.rift) {
+      specEl.textContent = faction === 'enemy' ? 'XF–01R  /  CRIMSON FALCON' : 'XF–01  /  FALCON';
+      titleEl.textContent = faction === 'enemy' ? '赤隼指挥机' : '白隼指挥机';
+      metaEl.textContent = '折跃回溯　/　相位力场　/　星穹裂变　/　模组三选一';
+    } else if (faction === 'enemy') {
+      specEl.textContent = 'RED COMMAND  /  HEAVY ASSAULT';
+      titleEl.textContent = '红军 · 重装磁暴';
+      metaEl.textContent = '前沿空降　/　战术铁幕　/　基洛夫飞艇　/　天启重坦';
+    } else {
+      specEl.textContent = 'BLUE COMMAND  /  PRECISION TECH';
+      titleEl.textContent = '蓝军 · 精确科技';
+      metaEl.textContent = '卫星扫描　/　电磁脉冲　/　幻影伏击　/　泰坦护盾';
+    }
+  }
+  closeDeployment?.setFaction?.(faction);
   for (const button of document.querySelectorAll('.diff-btn[data-diff]')) {
     const active = !mixed && button.dataset.diff === difficulty;
     button.classList.toggle('active', active);
@@ -196,12 +224,13 @@ function updateRules() {
     : describeMode(mode, difficulty, Number(pace.dataset.grace));
   document.getElementById('rulesValue').textContent = `${money} / 首波${pace.textContent}${minutes ? ` / ${minutes} 分钟` : ''}`;
 }
-for (const selector of ['.diff-btn[data-diff]', '.grace-btn', '.fund-btn', '.map-btn', '.mode-btn']) {
+for (const selector of ['.diff-btn[data-diff]', '.faction-btn[data-faction]', '.grace-btn', '.fund-btn', '.map-btn', '.mode-btn']) {
   const group = document.querySelectorAll(selector);
   for (const btn of group) {
     btn.setAttribute('aria-pressed', btn.classList.contains('active'));
     btn.onclick = () => {
       if (btn.dataset.diff) lobby.setDifficulty(btn.dataset.diff);
+      if (btn.dataset.faction) lobby.setFaction(btn.dataset.faction);
       for (const b of group) {
         b.classList.toggle('active', b === btn);
         b.setAttribute('aria-pressed', b === btn);
@@ -214,7 +243,6 @@ if (isDemo || params.has('ff')) document.querySelector('[data-mode="classic"]').
 const diff = params.get('diff');
 if (['easy', 'normal', 'hard'].includes(diff)) document.querySelector(`[data-diff="${diff}"]`).click();
 updateRules();
-let closeDeployment;
 startBtn.onclick = e => {
   try {
     if (e.isTrusted) sound?.unlock();
@@ -223,7 +251,11 @@ startBtn.onclick = e => {
 };
 if (isHeadless || isDemo) startBtn.click();
 else {
-  try { closeDeployment = showDeployment(); }
+  try {
+    closeDeployment = showDeployment();
+    const humanSeat = lobby.seats.find(seat => seat.role === 'human') ?? lobby.seats[0];
+    closeDeployment?.setFaction?.(humanSeat?.faction === 'enemy' ? 'enemy' : 'player');
+  }
   catch (e) { console.warn('机库预览不可用', e); }
 }
 window.addEventListener('resize', () => {

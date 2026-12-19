@@ -131,8 +131,10 @@ export const VET = { thresholds: [240, 640], dmgPerLevel: 0.15, hpPerLevel: 0.2 
 export const DIFFS = {
   easy:   { name: '简单', trickle: 2,  waveBase: 3, waveStep: 1, maxWave: 6,  incomeMul: 0.7, waveCd0: 10800, waveGap: 9000,
     extraWave: { minIdle: 10, gap: 30 * TICK_RATE, advance: 90 * TICK_RATE } },
-  normal: { name: '普通', trickle: 10, waveBase: 6, waveStep: 2, maxWave: 13, incomeMul: 1.0, waveCd0: 6300,  waveGap: 4200 },
-  hard:   { name: '困难', trickle: 20, waveBase: 8, waveStep: 3, maxWave: 16, incomeMul: 1.3, waveCd0: 3600,  waveGap: 2100 },
+  normal: { name: '普通', trickle: 10, waveBase: 6, waveStep: 2, maxWave: 13, incomeMul: 1.0, waveCd0: 6300,  waveGap: 4200,
+    extraWave: { minIdle: 18, gap: 50 * TICK_RATE, advance: 45 * TICK_RATE } },
+  hard:   { name: '困难', trickle: 20, waveBase: 8, waveStep: 3, maxWave: 16, incomeMul: 1.3, waveCd0: 3600,  waveGap: 2100,
+    extraWave: { minIdle: 16, gap: 25 * TICK_RATE, advance: 30 * TICK_RATE } },
 };
 
 export function firstWaveTicks(difficulty, mode, graceMul = 1) {
@@ -169,6 +171,71 @@ export const RIFT = {
   killCdRefund: 2 * TICK_RATE,
   pilotBounty: 400,
   streakWindow: 8 * TICK_RATE,
+};
+
+// M5 战术补给箱（非星核模式对称中场空投，打破经典模式 0-3min 空白期）
+export const CRATES = {
+  firstAt: 40 * TICK_RATE,
+  interval: 50 * TICK_RATE,
+  maxActive: 2,
+  dropTicks: 36,
+  lifeTicks: 75 * TICK_RATE,
+  pickupRadius: 1.5,
+  credits: 500,
+  healRadius: 4.0,
+  overclockTicks: 15 * TICK_RATE,
+  overclockRadius: 4.5,
+  overclockCdMul: 0.72,
+  overclockSpeedMul: 1.25,
+};
+
+// M5 高阶兵种机制参数（架设模式 / 伏击暴击 / 偏导护盾 / 建筑克星）
+export const UNIT_SKILLS = {
+  siege: { units: ['mlrs', 'longsword'], rangeBonus: 2.5, cdMul: 0.8 },
+  mirage: { ambushMul: 1.5 },
+  titan: { maxShield: 250, regenDelay: 5 * TICK_RATE, regenRate: 25 },
+  kirov: { buildingMul: 1.35 },
+};
+
+// M5 指挥官支援技能（蓝军：卫星扫描/电磁脉冲；红军：前沿空降/战术铁幕）
+export const POWERS = {
+  scan: {
+    id: 'scan', side: 'player', name: '卫星扫描', hotkey: 'F2',
+    cooldown: 65 * TICK_RATE, startCd: 15 * TICK_RATE,
+    radius: 10, duration: 12 * TICK_RATE, color: '#59e9ff',
+    desc: '全图任意点反隐形并揭开 10 格视野（12s）',
+  },
+  emp: {
+    id: 'emp', side: 'player', name: '电磁脉冲', hotkey: 'F3',
+    cooldown: 90 * TICK_RATE, startCd: 45 * TICK_RATE,
+    radius: 4.5, stun: 105, color: '#7ef7ff',
+    desc: '瘫痪 4.5 格内敌方载具与防御塔 3.5s 并清除能量护盾',
+  },
+  paradrop: {
+    id: 'paradrop', side: 'enemy', name: '前沿空降', hotkey: 'F2',
+    cooldown: 75 * TICK_RATE, startCd: 20 * TICK_RATE,
+    radius: 2.6, units: ['rifle', 'rifle', 'rifle', 'rifle', 'rocket', 'rocket'], color: '#ff9a4d',
+    desc: '向目标区域空降 4 名突击兵与 2 名火箭兵',
+  },
+  ironcurtain: {
+    id: 'ironcurtain', side: 'enemy', name: '战术铁幕', hotkey: 'F3',
+    cooldown: 85 * TICK_RATE, startCd: 45 * TICK_RATE,
+    radius: 4.2, duration: 4 * TICK_RATE, dmgMul: 0.3, color: '#ff5268',
+    desc: '4.2 格内友方载具 4s 内减伤 70%',
+  },
+};
+
+// M5 星核模式白隼局内战术模组三选一（20 分 / 45 分节点触发）
+export const RIFT_MODULES = {
+  thresholds: [20 * TICK_RATE, 45 * TICK_RATE],
+  pool: {
+    doubleBlink: { id: 'doubleBlink', name: '双相折跃', tag: '机动', desc: '折跃获得 2 层充能，可连续切入或拉扯' },
+    fieldStun:   { id: 'fieldStun',   name: '震荡力场', tag: '控制', desc: '力场释放或回斩命中敌人时附加 1.2s 电磁瘫痪' },
+    fieldHeal:   { id: 'fieldHeal',   name: '纳米力场', tag: '续航', desc: '力场释放时将 45% 吸收量转化为周围友军治疗' },
+    novaBurn:    { id: 'novaBurn',    name: '余烬裂变', tag: '爆发', desc: '星穹裂变落地后残留 5s 等离子灼烧区（28 DPS）' },
+    fireAura:    { id: 'fireAura',    name: '指挥光环', tag: '团队', desc: '白隼周围 5 格友军攻速 +20%' },
+    overcharge:  { id: 'overcharge',  name: '疾速充能', tag: '节奏', desc: '白隼基础技能冷却 -20%，裂变充能效率 +25%' },
+  },
 };
 
 // 玩法模式（开局参数包：aiWaveMul=AI 波次节奏倍率 trickleMul=AI 补贴倍率；

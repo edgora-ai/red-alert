@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "python3 server.py",
-    "test": "node test/smoke.mjs && node --test test/rift.mjs test/gameplay.mjs test/minimap.mjs test/rendering.mjs test/skirmish.mjs",
+    "test": "node test/smoke.mjs && node --test test/rift.mjs test/gameplay.mjs test/minimap.mjs test/rendering.mjs test/skirmish.mjs test/m5.mjs",
     "test:skirmish": "node test/skirmish-play.mjs",
     "bench:pacing": "node test/pacing.mjs",
     "capture": "node test/visual/capture.mjs"

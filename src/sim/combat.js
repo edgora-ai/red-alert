@@ -1,9 +1,30 @@
 // 武器、弹道与伤害结算（含开火来源追踪 → 老兵经验/战报统计）
 
-import { WEAPONS, DAMAGE_MULT, ECON, RIFT } from '../config.js';
+import { WEAPONS, DAMAGE_MULT, ECON, RIFT, CRATES, POWERS, UNIT_SKILLS } from '../config.js';
 import { dist } from './util.js';
-import { addNovaCharge } from './rift.js';
+import { addNovaCharge, hasRiftModule } from './rift.js';
 import { PAINTS } from './roster.js';
+
+export function effectiveRange(e, w) {
+  return w.range + (e.sieged ? UNIT_SKILLS.siege.rangeBonus : 0);
+}
+
+export function effectiveCooldown(world, e, w) {
+  let mul = 1;
+  if (e.sieged) mul *= UNIT_SKILLS.siege.cdMul;
+  if (e.overclock > 0) mul *= CRATES.overclockCdMul;
+  if (world.rift && e.kind === 'unit') {
+    for (const side of world.sideIds) {
+      if (!world.allied(side, e.side) || !hasRiftModule(world, side, 'fireAura')) continue;
+      const hero = world.rift.pilots[side]?.unit;
+      if (hero && !hero.dead && dist(e.x, e.y, hero.x, hero.y) <= 5) {
+        mul *= 1 / 1.2;
+        break;
+      }
+    }
+  }
+  return Math.max(4, Math.round(w.cooldown * mul));
+}
 
 // 单个武装实体（单位/防御塔）的索敌与开火
 export function updateCombat(world, e) {
@@ -12,8 +33,8 @@ export function updateCombat(world, e) {
   if (e.cooldown > 0) e.cooldown--;
   if (e.cloak > 0) e.cloak--; // 迷彩现形倒计时（狙击手开火/受击后短暂显形）
 
-  // 防御塔低电停摆
-  if (e.kind === 'building' && world.power[e.side]?.low) return;
+  // 防御塔低电或 EMP 瘫痪停摆
+  if (e.kind === 'building' && (world.power[e.side]?.low || e.stun > 0)) return;
 
   // 火箭炮齐射进行中：按 burstCd 逐发发射，期间不索敌
   if (e.burst) {
@@ -58,11 +79,12 @@ export function updateCombat(world, e) {
   }
 
   // 索敌：防御塔扫武器射程；单位按姿态扫（攻击移动/巡逻用视野，固守只看射程，警戒看锚点 8 格）
+  const effRange = effectiveRange(e, w);
   if (!target && --e.scanCd <= 0) {
     e.scanCd = 10;
     const o = e.order?.type;
-    const range = (o === 'attackmove' || o === 'patrol') && e.sight ? Math.max(e.sight, w.range) : w.range;
-    const leash = e.kind === 'unit' && (o === 'guard' || o === 'hold') ? (o === 'hold' ? w.range : 8) : null;
+    const range = (o === 'attackmove' || o === 'patrol') && e.sight ? Math.max(e.sight, effRange) : effRange;
+    const leash = e.kind === 'unit' && (o === 'guard' || o === 'hold') ? (o === 'hold' ? effRange : 8) : null;
     target = acquireTarget(world, e, w, range, leash);
     if (target) e.targetId = target.id;
   }
@@ -74,9 +96,9 @@ export function updateCombat(world, e) {
   if ((o === 'patrol' || o === 'attackmove' || o === 'guard') && e.path) e.path = null;
 
   const d = dist(e.x, e.y, target.x, target.y);
-  if (d > w.range) {
-    // 固守(hold)/idle 绝不追击；只有 attack/attackmove/guard（拴绳内）追击
-    const chase = o === 'attack' || o === 'attackmove' || o === 'guard';
+  if (d > effRange) {
+    // 固守(hold)/idle/架设态绝不追击；只有 attack/attackmove/guard（拴绳内）追击
+    const chase = !e.sieged && (o === 'attack' || o === 'attackmove' || o === 'guard');
     if (e.kind === 'unit' && chase) {
       if ((e.repathCd = (e.repathCd || 0) - 1) <= 0) {
         e.repathCd = 15;
@@ -85,8 +107,8 @@ export function updateCombat(world, e) {
     }
     return;
   }
-  // 长手风筝：有最小射程的火炮（巡航导弹/火箭炮）被贴脸时主动后撤拉开
-  if (w.minRange && d < w.minRange && e.kind === 'unit' && (e.order?.type === 'attack' || e.order?.type === 'attackmove' || e.order?.type === 'guard')) {
+  // 长手风筝：有最小射程的火炮（巡航导弹/火箭炮）被贴脸时主动后撤拉开（架设态固定阵地不后撤）
+  if (w.minRange && d < w.minRange && !e.sieged && e.kind === 'unit' && (e.order?.type === 'attack' || e.order?.type === 'attackmove' || e.order?.type === 'guard')) {
     if ((e.repathCd = (e.repathCd || 0) - 1) <= 0) {
       e.repathCd = 20;
       const dx = e.x - target.x, dy = e.y - target.y;
@@ -99,7 +121,7 @@ export function updateCombat(world, e) {
 
   e.dir = Math.atan2(target.y - e.y, target.x - e.x);
   if (e.cooldown > 0) return;
-  e.cooldown = w.cooldown;
+  e.cooldown = effectiveCooldown(world, e, w);
   fire(world, e, w, target);
 }
 
@@ -110,7 +132,7 @@ export function canTargetLayer(weapon, airborne) {
 function canEngage(world, e, w, target, slack = 1) {
   if (!world.hostile(e.side, target.side)) return false;
   if (!canTargetLayer(w, world.unitDef(target)?.fly)) return false;
-  return dist(e.x, e.y, target.x, target.y) <= w.range * slack;
+  return dist(e.x, e.y, target.x, target.y) <= effectiveRange(e, w) * slack;
 }
 
 function acquireTarget(world, e, w, range, leash) {
@@ -150,6 +172,8 @@ function fire(world, e, w, target) {
 
 function fireOne(world, e, w, target, off = 0) {
   if (w.projSpeed > 0) e.recoil = 5; // 炮管后坐（渲染动画用）
+  // M5 幻影坦克首击伏击暴击：须在开火破隐前判定
+  const isAmbush = e.type === 'mirage' && !(e.cloak > 0);
   if (world.unitDef(e)?.stealth) e.cloak = ECON.cloak.reveal; // 开火即现形
   // 枪口焰：磁暴线圈/激光塔等建筑即时能量武器从塔顶出弧，不再喷塔脚枪口焰；
   // 飞行单位（基洛夫/无人机）携带高度，枪口焰跟着挂载点走而不是喷在地面；
@@ -159,12 +183,18 @@ function fireOne(world, e, w, target, off = 0) {
     world.fx.push({
       type: 'muzzle',
       x: e.x + Math.cos(e.dir) * mo, y: e.y + Math.sin(e.dir) * mo,
-      dir: e.dir, big: w.dmg >= 60, ttl: 4, max: 4,
+      dir: e.dir, big: w.dmg >= 60 || isAmbush, ttl: 4, max: 4,
       alt: world.unitDef(e)?.fly ? 2.2 : 0,
     });
   }
   const ups = world.upgrades?.[e.side];
-  const dmg = w.dmg * (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1); // 老兵 + 全军火力 + 武器专属火力
+  let dmg = w.dmg * (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1); // 老兵 + 全军火力 + 武器专属火力
+  if (isAmbush) {
+    dmg *= UNIT_SKILLS.mirage.ambushMul;
+    if (e.side === world.humanSide) {
+      world.fx.push({ type: 'text', text: '伏击暴击!', color: '#ffe066', x: target.x, y: target.y - 0.7, ttl: 55, max: 55 });
+    }
+  }
   // 白隼「弧光」升级为高能双联束标记（渲染层绘双核心 + 星爆）
   if (w.projSpeed <= 0) {
     // 即时命中：激光/粒子光束/子弹
@@ -175,10 +205,10 @@ function fireOne(world, e, w, target, off = 0) {
       x1: e.x, y1: e.y, x2: target.x, y2: target.y,
       alt1: e.kind === 'building' ? 1.0 : e.type === 'falcon' ? 0.65 : undefined, // 磁暴线圈从塔顶/白隼从机腹出束
       alt2: target.kind === 'building' ? 0.9 : target.type === 'falcon' ? 0.65 : undefined,
-      color: w.color ?? (energy ? PAINTS[world.paint(e.side)].color : '#ffe9a8'),
-      ttl: energy ? 9 : 4, max: energy ? 9 : 4,
+      color: isAmbush ? '#ffffff' : (w.color ?? (energy ? PAINTS[world.paint(e.side)].color : '#ffe9a8')),
+      ttl: energy ? (isAmbush ? 12 : 9) : 4, max: energy ? (isAmbush ? 12 : 9) : 4,
       jag: w.jag, // 磁暴锯齿电弧
-      twin: e.type === 'falcon',
+      twin: e.type === 'falcon' || isAmbush,
     });
     if (w.stun && target.kind === 'unit') target.stun = w.stun; // 磁暴麻痹
     applyDamage(world, target, dmg, w.dtype, e);
@@ -274,6 +304,14 @@ export function applyDamage(world, target, raw, dtype, src = null) {
   // 承伤倍率按"乘法"生效（value=1/1.2 即 ×0.833=-17%）——写成除法会把减伤变成增伤
   const armorUp = target.kind === 'building' ? (ups?.barmor || 1) : (ups?.armor || 1);
   let damage = raw * mult * armorUp;
+  // M5 基洛夫建筑克星（对建筑 +35% 伤害）
+  if (src?.type === 'kirov' && target.kind === 'building') {
+    damage *= UNIT_SKILLS.kirov.buildingMul;
+  }
+  // M5 战术铁幕（4s 减伤 70%）
+  if (target.kind === 'unit' && target.ironCurtain > 0) {
+    damage *= POWERS.ironcurtain.dmgMul;
+  }
   if (world.rift && target.kind === 'unit') for (const side of world.sideIds) {
     const hero = world.rift.pilots[side].unit;
     if (!hero?.field || !world.allied(side, target.side) || dist(target.x, target.y, hero.x, hero.y) > RIFT.field.radius) continue;
@@ -288,6 +326,16 @@ export function applyDamage(world, target, raw, dtype, src = null) {
   }
   if (world.rift && src?.type === 'falcon' && damage > 0 && src.side !== target.side) {
     addNovaCharge(world, src.side, damage * RIFT.nova.dmgRate);
+  }
+  if (damage > 0) target.lastHitTick = world.tickCount;
+  // M5 泰坦偏导能量护盾（先于本体 HP 吸收伤害）
+  if (target.shield > 0 && damage > 0) {
+    const absorbed = Math.min(target.shield, damage);
+    target.shield -= absorbed;
+    damage -= absorbed;
+    if (absorbed >= 4) {
+      world.fx.push({ type: 'shieldHit', x: target.x, y: target.y, r: 1.0, ttl: 10, max: 10 });
+    }
   }
   target.hp -= damage;
   target.flash = 4; // 受击闪白（渲染用）

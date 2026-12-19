@@ -1,8 +1,9 @@
 // 侧边建造栏、资源/电力 HUD、消息、选中信息、警报横幅、结算面板、音频设置
 
-import { UNITS, BUILDINGS, UPGRADES, WEAPONS, buildTicks, DIFFS, RIFT, TICK_RATE, firstWaveTicks } from '../config.js';
+import { UNITS, BUILDINGS, UPGRADES, WEAPONS, buildTicks, DIFFS, RIFT, RIFT_MODULES, UNIT_SKILLS, TICK_RATE, firstWaveTicks } from '../config.js';
 import { SIDE_COLORS } from './renderer.js';
-import { anchorBlocked, pilotNeedsRally } from '../sim/rift.js';
+import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
+import { factionPowers, canCastPower } from '../sim/powers.js';
 import { Scoreboard, scoreTeams, resultTable } from './scoreboard.js';
 
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
@@ -85,6 +86,11 @@ export class UI {
       dockHpBar: document.getElementById('dockHpBar'),
       dockHoldLabel: document.getElementById('dockHoldLabel'),
       dockCtxLabel: document.getElementById('dockCtxLabel'),
+      powerBtns: [document.getElementById('powerBtn0'), document.getElementById('powerBtn1')],
+      powerNames: [document.getElementById('powerName0'), document.getElementById('powerName1')],
+      powerStates: [document.getElementById('powerState0'), document.getElementById('powerState1')],
+      modulePicker: document.getElementById('modulePicker'),
+      moduleBadges: document.getElementById('moduleBadges'),
       overlay: document.getElementById('overlay'),
       overlayText: document.getElementById('overlayText'),
       statsGrid: document.getElementById('statsGrid'),
@@ -150,11 +156,14 @@ export class UI {
     this.actions = {};
     for (const button of hud.querySelectorAll('button')) {
       const action = button.dataset.action;
+      if (!action) continue;
       this.actions[action] = button;
       button.onclick = () => input.riftAction(action);
     }
     for (const el of hud.querySelectorAll('[id]')) this.el[el.id] = el;
     this.el.killFeed?.classList.add('hidden');
+    this.lastModuleOfferKey = '';
+    this.lastModuleBadgesKey = '';
     this.shownCredits = Math.floor(world.credits.player);
     this.minedHist = [{ tick: world.tickCount, mined: world.stats.player.mined || 0 }];
     this.dockBtns = {};
@@ -165,6 +174,9 @@ export class UI {
         this.dockBtns[cmd] = btn;
         btn.onclick = () => this.triggerDockCommand(cmd);
       }
+      this.el.powerBtns.forEach((btn, idx) => {
+        if (btn) btn.onclick = () => { this.game.userPlay = true; this.input.startPowerTarget(idx); this.updateDock(); };
+      });
     }
     this.timer = 5;
     this.update();
@@ -182,7 +194,8 @@ export class UI {
       const sel = [...this.game.selection].map(id => this.world.entities.get(id)).filter(Boolean);
       const b = sel.find(e => e.kind === 'building' && e.side === 'player');
       const mcv = sel.find(e => e.type === 'mcv' && e.side === 'player');
-      if (mcv) this.input.onKey({ key: 'd' }, true);
+      const siegeUnit = sel.find(e => UNIT_SKILLS.siege.units.includes(e.type) && e.side === 'player');
+      if (mcv || siegeUnit) this.input.onKey({ key: 'd' }, true);
       else if (b && b.hp < b.maxHp) this.input.onKey({ key: 'r' }, true);
       else if (b) this.input.onKey({ key: 'x' }, true);
       else this.input.onKey({ key: 'h' }, true);
@@ -277,6 +290,9 @@ export class UI {
       if (def.capture) tags.push('占领');
       if (def.harvester) tags.push('采矿');
       if (def.deploys) tags.push('可展开');
+      if (UNIT_SKILLS.siege.units.includes(item)) tags.push('可架设');
+      if (item === 'titan') tags.push('护盾 250');
+      if (item === 'kirov') tags.push('拆建 +35%');
       bars.push(statBar('耐久', def.hp, 1200, def.hp, 'hp'));
       if (w) {
         const dps = Math.round((w.dmg * (w.burst || 1)) * 30 / w.cooldown);
@@ -286,7 +302,11 @@ export class UI {
       bars.push(statBar('机动', def.speed, 6.5, def.speed.toFixed(1), 'spd'));
       if (w?.chain) notes.push(`链式跳跃 ×${w.chain + 1}`);
       if (w?.stun) notes.push('命中附加电磁麻痹');
-      if (def.stealth) notes.push('静止隐形/伪装，开火现形');
+      if (UNIT_SKILLS.siege.units.includes(item)) notes.push(`按 D 切换架设模式：射程 +${UNIT_SKILLS.siege.rangeBonus}、装填 -20%`);
+      if (item === 'mirage') notes.push('隐形状态下首击触发 150% 伏击暴击');
+      if (item === 'titan') notes.push('内置 250 偏导能量护盾，脱战 5 秒自动回充');
+      if (item === 'kirov') notes.push('升空触发全图警报，对建筑造成 135% 伤害');
+      if (def.stealth && item !== 'mirage') notes.push('静止隐形/伪装，开火现形');
       if (def.deploys) notes.push('按 D 就地展开为建造厂');
     } else {
       if (def.power) tags.push(def.power > 0 ? `供电 +${def.power}⚡` : `耗电 ${-def.power}⚡`);
@@ -357,14 +377,17 @@ export class UI {
 
     const aim = this.game.blinkTarget, anchor = u?.anchor, field = u?.field;
     const echo = !!(anchor && field), obstructed = anchor && anchorBlocked(w, anchor);
+    const doubleBlink = hasRiftModule(w, 'player', 'doubleBlink');
+    const blinkCharges = u?.blinkCharges ?? 1;
     const status = ready => !u ? '离线' : u.stun > 0 ? '瘫痪' : seconds(ready) ? remaining(ready) : '就绪';
     const timer = tick => `${(Math.ceil((tick - w.tickCount) * 10 / TICK_RATE) / 10).toFixed(1)}s`;
     const until = echo ? Math.min(anchor.until, field.until) : anchor?.until;
-    a.blink.disabled = blocked || obstructed || (!anchor && w.tickCount < u.blinkReady);
+    a.blink.disabled = blocked || obstructed || (!anchor && (doubleBlink ? blinkCharges <= 0 : w.tickCount < u.blinkReady));
     a.blink.classList.toggle('on', !!anchor || aim);
     a.blink.classList.toggle('echo', echo && !obstructed);
     set('blinkName', echo ? '回斩' : anchor ? '回溯' : aim ? '取消' : '折跃');
-    set('blinkState', obstructed ? '锚点受阻' : u?.stun > 0 ? '瘫痪' : anchor ? timer(until) : aim ? '选择落点' : status(u?.blinkReady));
+    const blinkReadyLabel = doubleBlink ? (blinkCharges > 0 ? `×${blinkCharges} 就绪` : remaining(u?.blinkRecharge || u?.blinkReady)) : status(u?.blinkReady);
+    set('blinkState', obstructed ? '锚点受阻' : u?.stun > 0 ? '瘫痪' : anchor ? timer(until) : aim ? '选择落点' : blinkReadyLabel);
     a.field.disabled = blocked || w.tickCount < u.fieldReady;
     a.field.classList.toggle('on', !!field);
     const charge = field ? `${Math.round(field.charge * 100 / RIFT.field.cap)}%` : '0%';
@@ -384,6 +407,51 @@ export class UI {
     const size = w.unitsOf('player').filter(e => e.weapon).length;
     a.rally.disabled = !size || this.game.paused || !!w.winner;
     set('rallyState', `${pilotNeedsRally(r, 'player') ? '回圈' : '全军'} ×${size}`);
+
+    // M5 星核战术模组三选一浮层（不中断战斗）
+    if (this.el.modulePicker) {
+      const pending = !w.winner ? r.pendingModule?.player : null;
+      this.el.modulePicker.hidden = !pending;
+      const offerKey = pending ? `${pending.tier}:${pending.choices.join(',')}` : '';
+      if (offerKey !== this.lastModuleOfferKey) {
+        this.lastModuleOfferKey = offerKey;
+        this.el.modulePicker.innerHTML = '';
+        if (pending) {
+          const head = document.createElement('div');
+          head.className = 'mod-head';
+          head.textContent = `✦ 战术模组强化 · 阶段 ${pending.tier}（三选一）`;
+          const cards = document.createElement('div');
+          cards.className = 'mod-cards';
+          pending.choices.forEach((id, idx) => {
+            const mod = RIFT_MODULES.pool[id];
+            if (!mod) return;
+            const card = document.createElement('button');
+            card.className = 'mod-card';
+            card.innerHTML = `<div class="mod-card-top"><span class="mod-card-tag">${mod.tag}</span><kbd>F${idx + 2}</kbd></div>` +
+              `<b>${mod.name}</b><small>${mod.desc}</small>`;
+            card.onclick = () => {
+              this.game.userPlay = true;
+              w.issueCommand('player', { type: 'pickModule', id });
+              this.updateRift();
+            };
+            cards.appendChild(card);
+          });
+          this.el.modulePicker.appendChild(head);
+          this.el.modulePicker.appendChild(cards);
+        }
+      }
+    }
+    if (this.el.moduleBadges) {
+      const owned = r.modules?.player ?? [];
+      const showBadges = owned.length > 0 && !r.pendingModule?.player && !w.winner;
+      this.el.moduleBadges.hidden = !showBadges;
+      const key = owned.join(',');
+      if (key !== this.lastModuleBadgesKey) {
+        this.lastModuleBadgesKey = key;
+        this.el.moduleBadges.innerHTML = owned
+          .map(id => `<span class="mod-pill">✦ ${RIFT_MODULES.pool[id]?.name ?? id}</span>`).join('');
+      }
+    }
   }
 
   update() {
@@ -560,12 +628,17 @@ export class UI {
       const e = sel[0];
       const def = this.world.defOf(e);
       let html = `<b style="color:${SIDE_COLORS[this.world.paint(e.side)]}">${def.name}</b>　HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}`;
+      if (e.maxShield > 0) html += `　<span style="color:#6df2ff">🛡 ${Math.ceil(e.shield || 0)}/${e.maxShield}</span>`;
       if ((e.level || 0) > 0) html += `　<span class="vet">★ 老兵 Lv${e.level + 1}</span>`;
+      if (e.sieged) html += '　<span style="color:#ffbe4d">⚙ 已架设</span>';
+      if (e.ironCurtain > 0) html += '　<span style="color:#ff667e">🛡 铁幕</span>';
+      if (e.overclock > 0) html += '　<span style="color:#ffd866">⚡ 超频</span>';
       if (e.kind === 'unit' && e.order?.type && e.order.type !== 'idle') html += `　${STANCE[e.order.type] || e.order.type}`;
       if (e.kind === 'unit' && e.oq?.length) html += `　队列×${e.oq.length}（Shift 追加）`;
       if (e.kind === 'building' && e.queue?.length) html += `<br>${UPGRADES[e.queue[0]] ? '研发中' : '生产中'}：${defOfItem(e.queue[0]).name} ×${e.queue.length}`;
       if (e.type === 'harvester') html += `<br>载矿：${Math.round(e.load || 0)}`;
       if (e.type === 'mcv') html += '<br>按 D 展开为建造厂';
+      if (UNIT_SKILLS.siege.units.includes(e.type)) html += `<br>${e.sieged ? '按 D 收起支架恢复机动' : '按 D 架设（射程 +2.5 · 装填 -20%）'}`;
       if (e.kind === 'building' && BUILDINGS[e.type].produces) html += '<br>右键地图设集结点';
       if (e.kind === 'building') {
         if (e.repairSelf && e.hp < e.maxHp) html += '　<span class="vet">🔧 挂机维修中</span>';
@@ -598,8 +671,9 @@ export class UI {
     if (sel.length === 1) {
       const e = sel[0], def = w.defOf(e);
       const pct = Math.max(0, Math.min(100, (e.hp / e.maxHp) * 100));
-      if (this.el.dockUnit) this.el.dockUnit.textContent = `${def.name}${(e.level || 0) > 0 ? ` ★Lv${e.level + 1}` : ''}`;
+      if (this.el.dockUnit) this.el.dockUnit.textContent = `${def.name}${(e.level || 0) > 0 ? ` ★Lv${e.level + 1}` : ''}${e.sieged ? ' [架设]' : ''}`;
       if (this.el.dockMeta) this.el.dockMeta.textContent = `HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}` +
+        (e.maxShield > 0 ? ` · 护盾 ${Math.ceil(e.shield || 0)}` : '') +
         (e.kind === 'unit' && e.weapon ? ` · 火力 ${WEAPONS[e.weapon]?.dmg ?? 0}` : e.type === 'harvester' ? ` · 载矿 ${Math.round(e.load || 0)}` : '');
       if (hpFill) hpFill.style.width = `${pct}%`;
     } else if (sel.length > 1) {
@@ -639,10 +713,14 @@ export class UI {
     }
     if (b.context && this.el.dockCtxLabel) {
       const mcv = units.find(u => u.type === 'mcv');
+      const siegeUnit = units.find(u => UNIT_SKILLS.siege.units.includes(u.type));
       b.context.classList.remove('active', 'danger');
       if (mcv) {
         this.el.dockCtxLabel.innerHTML = '展开<kbd>D</kbd>';
         b.context.classList.add('active');
+      } else if (siegeUnit) {
+        this.el.dockCtxLabel.innerHTML = `${siegeUnit.sieged ? '收起' : '架设'}<kbd>D</kbd>`;
+        b.context.classList.toggle('active', !!siegeUnit.sieged);
       } else if (bld && bld.hp < bld.maxHp) {
         this.el.dockCtxLabel.innerHTML = `${bld.repairSelf ? '停修' : '自修'}<kbd>R</kbd>`;
         b.context.classList.toggle('active', !!bld.repairSelf);
@@ -653,5 +731,26 @@ export class UI {
         this.el.dockCtxLabel.innerHTML = '基地<kbd>H</kbd>';
       }
     }
+    // M5 指挥官支援技能槽实时刷新
+    const powers = factionPowers(w.sides.player.faction);
+    const isRed = w.sides.player.faction === 'enemy';
+    powers.forEach((power, idx) => {
+      const btn = this.el.powerBtns?.[idx];
+      if (!btn) return;
+      const status = canCastPower(w, 'player', power.id);
+      const cd = w.powerCd?.player?.[power.id] ?? 0;
+      const pct = cd <= 0 ? 100 : Math.max(0, Math.min(100, (1 - cd / power.cooldown) * 100));
+      const aiming = this.game.powerTarget === power.id;
+      btn.classList.toggle('is-red', isRed);
+      btn.classList.toggle('ready', status.ok && !this.game.paused);
+      btn.classList.toggle('on', aiming);
+      btn.disabled = this.game.paused || !!w.winner || (!status.ok && !aiming);
+      btn.style.setProperty('--cd', `${pct.toFixed(1)}%`);
+      btn.title = `${power.name} (${power.hotkey})：${power.desc}`;
+      if (this.el.powerNames?.[idx]) this.el.powerNames[idx].textContent = power.name;
+      if (this.el.powerStates?.[idx]) {
+        this.el.powerStates[idx].textContent = aiming ? '选目标' : cd > 0 ? `${Math.ceil(cd / TICK_RATE)}s` : '就绪';
+      }
+    });
   }
 }

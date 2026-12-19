@@ -40,6 +40,17 @@ export function updateVisibility(world) {
       visionMask.fill(2, start + Math.max(0, column - span), start + Math.min(width, column + span + 1));
     }
   }
+  // M5 卫星扫描临时视野：与友军视野共同写入 visionMask（自然驱动迷雾纹理与小地图）
+  for (const scan of world.scans ?? []) {
+    if (!world.allied('player', scan.side)) continue;
+    const column = Math.floor(scan.x), row = Math.floor(scan.y);
+    for (const { offset, span } of rowsFor(scan.r)) {
+      const line = row + offset;
+      if (line < 0 || line >= height) continue;
+      const start = line * width;
+      visionMask.fill(2, start + Math.max(0, column - span), start + Math.min(width, column + span + 1));
+    }
+  }
   let changed = false;
   for (let tile = 0; tile < fog.length; tile++) {
     const next = visionMask[tile] || (fog[tile] ? 1 : 0);

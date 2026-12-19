@@ -51,6 +51,28 @@ export function setupLobby(onChange) {
     setDifficulty(difficulty) {
       for (const seat of this.seats) seat.difficulty = difficulty;
     },
+    setFaction(faction) {
+      const target = this.seats.find(seat => seat.role === 'human') ?? this.seats[0];
+      if (!target || target.faction === faction) return;
+      target.faction = faction;
+      if (this.seats.length === 2) {
+        const other = this.seats.find(seat => seat !== target);
+        if (other) {
+          other.faction = faction === 'player' ? 'enemy' : 'player';
+          // 1v1 保持默认蓝('player')/红('enemy')涂装与阵营一致，方便视觉辨识
+          if ((target.color === 'player' || target.color === 'enemy') && (other.color === 'player' || other.color === 'enemy')) {
+            target.color = faction;
+            other.color = faction === 'player' ? 'enemy' : 'player';
+          }
+        }
+      } else if (target.color === 'player' || target.color === 'enemy') {
+        if (target.color !== faction) {
+          const holder = this.seats.find(seat => seat !== target && seat.color === faction);
+          if (holder) holder.color = target.color;
+          target.color = faction;
+        }
+      }
+    },
   };
   let draft;
   count.innerHTML = SPAWNS.slice(1).map((_, index) => `<option>${index + 2}</option>`).join('');
