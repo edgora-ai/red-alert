@@ -141,21 +141,21 @@ export class UI {
       this.el.surgeBtn.onclick = () => {
         if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
         this.game.userPlay = true;
-        this.world.issueCommand('player', { type: 'surge' });
+        this.world.issueCommand(this.world.localSide, { type: 'surge' });
       };
     }
     if (this.el.nextWaveBtn) {
       this.el.nextWaveBtn.onclick = () => {
         if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
         this.game.userPlay = true;
-        this.world.issueCommand('player', { type: 'nextWave' });
+        this.world.issueCommand(this.world.localSide, { type: 'nextWave' });
       };
     }
 
     // 超级武器按钮（旧缓存页面可能没有该元素：缺失时跳过，不影响其他功能）
     if (this.el.superBtn) {
       this.el.superBtn.onclick = () => {
-        if ((this.world.superCd.player ?? 0) > 0) return;
+        if ((this.world.superCd[this.world.localSide] ?? 0) > 0) return;
         this.game.userPlay = true;
         this.superCb?.();
       };
@@ -230,7 +230,7 @@ export class UI {
     if (loadGameBtn) {
       loadGameBtn.onclick = () => {
         if (!game.onQuickLoad?.()) {
-          world.messages.push({ side: 'player', text: '暂无可读取的本地战局存档', ttl: 90 });
+          world.messages.push({ side: world.localSide, text: '暂无可读取的本地战局存档', ttl: 90 });
           sound.play({ type: 'error' });
         }
         this.el.settings.classList.add('hidden');
@@ -347,8 +347,8 @@ export class UI {
     this.el.killFeed?.classList.add('hidden');
     this.lastModuleOfferKey = '';
     this.lastModuleBadgesKey = '';
-    this.shownCredits = Math.floor(world.credits.player);
-    this.minedHist = [{ tick: world.tickCount, mined: world.stats.player.mined || 0 }];
+    this.shownCredits = Math.floor(world.credits[world.localSide]);
+    this.minedHist = [{ tick: world.tickCount, mined: world.stats[world.localSide]?.mined || 0 }];
     this.dockBtns = {};
     if (this.el.cmdDock) {
       this.el.cmdDock.hidden = !!world.rift || !!world.observing;
@@ -421,10 +421,11 @@ export class UI {
       return;
     }
     if (cmd === 'context') {
+      const me = this.world.localSide;
       const sel = [...this.game.selection].map(id => this.world.entities.get(id)).filter(Boolean);
-      const b = sel.find(e => e.kind === 'building' && e.side === 'player');
-      const mcv = sel.find(e => e.type === 'mcv' && e.side === 'player');
-      const siegeUnit = sel.find(e => UNIT_SKILLS.siege.units.includes(e.type) && e.side === 'player');
+      const b = sel.find(e => e.kind === 'building' && e.side === me);
+      const mcv = sel.find(e => e.type === 'mcv' && e.side === me);
+      const siegeUnit = sel.find(e => UNIT_SKILLS.siege.units.includes(e.type) && e.side === me);
       if (mcv || siegeUnit) this.input.onKey({ key: '', _action: 'deploy' }, true);
       else if (b && b.hp < b.maxHp) this.input.onKey({ key: '', _action: 'patrol' }, true);
       else if (b) this.input.onKey({ key: '', _action: 'sell' }, true);
@@ -463,7 +464,7 @@ export class UI {
   rebuildGrid() {
     this.el.grid.innerHTML = '';
     this.buttons.clear();
-    for (const item of playerProducts(TABS[this.tab], this.world.sides.player.faction)) {
+    for (const item of playerProducts(TABS[this.tab], this.world.sides[this.world.localSide].faction)) {
       const def = defOfItem(item);
       const btn = document.createElement('button');
       const isTech = !!UPGRADES[item];
@@ -490,8 +491,8 @@ export class UI {
         `${powBadge}<span class="bname">${itemName}</span><span class="bcost">$${def.cost}</span>` +
         `<span class="bcount" style="display:none"></span><span class="block"></span><span class="bprog"></span>`);
       // 左键下单（Shift=×5），右键取消一个
-      btn.onclick = (e) => { this.game.userPlay = true; this.world.issueCommand('player', { type: 'produce', item, n: e.shiftKey ? 5 : 1 }); };
-      btn.oncontextmenu = e => { e.preventDefault(); this.game.userPlay = true; this.world.issueCommand('player', { type: 'cancelProduce', item }); };
+      btn.onclick = (e) => { this.game.userPlay = true; this.world.issueCommand(this.world.localSide, { type: 'produce', item, n: e.shiftKey ? 5 : 1 }); };
+      btn.oncontextmenu = e => { e.preventDefault(); this.game.userPlay = true; this.world.issueCommand(this.world.localSide, { type: 'cancelProduce', item }); };
       // 工具提示
       btn.onmouseenter = e => this.showTip(item, e);
       btn.onmousemove = e => this.moveTip(e);
@@ -558,7 +559,7 @@ export class UI {
         bars.push(statBar(en ? 'RNG' : '射程', w.range, 14, w.range, 'rng'));
       }
       if (def.produces) {
-        notes.push((en ? 'Produces: ' : '可产：') + playerProducts(item, this.world?.sides.player.faction).map(key => locItemName(key, defOfItem(key).name)).join(en ? ', ' : '、'));
+        notes.push((en ? 'Produces: ' : '可产：') + playerProducts(item, this.world?.sides[this.world.localSide]?.faction).map(key => locItemName(key, defOfItem(key).name)).join(en ? ', ' : '、'));
       }
       if (def.power < 0) notes.push(en ? 'Low power disables defenses and halves build speed' : '缺电时防御塔停机、产速减半');
       if (def.repair) notes.push(en ? 'Auto-repairs nearby allied vehicles ($0.5/HP)' : '自动维修范围内友方载具（$0.5/HP）');
@@ -606,19 +607,20 @@ export class UI {
     set('shiftTime', `${remaining(r.until)} 转移至 ${'ABC'[(r.index + 1) % r.sites.length]}  ·  ${RIFT.goal / TICK_RATE} 分制`);
     this.el.shiftTime.classList.toggle('soon', seconds(r.until) <= 7);
     if (w.observing) return;
-    const { unit: u, respawnAt } = r.pilots.player;
+    const me = w.localSide;
+    const { unit: u, respawnAt } = r.pilots[me];
     const blocked = !u || u.stun > 0 || this.game.paused || !!w.winner;
     a.pilot.disabled = !u;
     a.pilot.style.setProperty('--level', `${u ? u.hp / u.maxHp * 100 : 0}%`);
-    set('pilotHp', u ? `${Math.ceil(u.hp)} / ${Math.ceil(u.maxHp)}` : w.buildingsOf('player').some(b => b.type === 'yard') ? `重返 ${remaining(respawnAt)}` : '缺建造厂');
-    const item = w.sides.player.placing;
+    set('pilotHp', u ? `${Math.ceil(u.hp)} / ${Math.ceil(u.maxHp)}` : w.buildingsOf(me).some(b => b.type === 'yard') ? `重返 ${remaining(respawnAt)}` : '缺建造厂');
+    const item = w.sides[me].placing;
     a.placeNearBase.hidden = !item || !!w.winner;
     a.placeNearBase.disabled = this.game.paused;
     if (item) set('readyBuilding', w.tickCount < this.input.placeFailedUntil ? '无空位 · 请选址' : BUILDINGS[item].name);
 
     const aim = this.game.blinkTarget, anchor = u?.anchor, field = u?.field;
     const echo = !!(anchor && field), obstructed = anchor && anchorBlocked(w, anchor);
-    const doubleBlink = hasRiftModule(w, 'player', 'doubleBlink');
+    const doubleBlink = hasRiftModule(w, me, 'doubleBlink');
     const blinkCharges = u?.blinkCharges ?? 1;
     const status = ready => !u ? '离线' : u.stun > 0 ? '瘫痪' : seconds(ready) ? remaining(ready) : '就绪';
     const timer = tick => `${(Math.ceil((tick - w.tickCount) * 10 / TICK_RATE) / 10).toFixed(1)}s`;
@@ -635,7 +637,7 @@ export class UI {
     a.field.style.setProperty('--charge', charge);
     set('fieldState', field ? `${remaining(field.until)} · ${charge}` : status(u?.fieldReady));
     if (a.nova) {
-      const nc = Math.floor(r.charge.player);
+      const nc = Math.floor(r.charge[me]);
       const novaReady = nc >= RIFT.nova.maxCharge;
       const novaAim = this.game.novaTarget;
       a.nova.disabled = blocked || !novaReady;
@@ -645,13 +647,13 @@ export class UI {
       set('novaName', novaAim ? '取消' : '裂变');
       set('novaState', !u ? '离线' : u.stun > 0 ? '瘫痪' : novaAim ? '选择落点' : novaReady ? '就绪' : `${nc}%`);
     }
-    const size = w.unitsOf('player').filter(e => e.weapon).length;
+    const size = w.unitsOf(me).filter(e => e.weapon).length;
     a.rally.disabled = !size || this.game.paused || !!w.winner;
-    set('rallyState', `${pilotNeedsRally(r, 'player') ? '回圈' : '全军'} ×${size}`);
+    set('rallyState', `${pilotNeedsRally(r, me) ? '回圈' : '全军'} ×${size}`);
 
     // M5 星核战术模组三选一浮层（不中断战斗）
     if (this.el.modulePicker) {
-      const pending = !w.winner ? r.pendingModule?.player : null;
+      const pending = !w.winner ? r.pendingModule?.[me] : null;
       this.el.modulePicker.hidden = !pending;
       const offerKey = pending ? `${pending.tier}:${pending.choices.join(',')}` : '';
       if (offerKey !== this.lastModuleOfferKey) {
@@ -672,7 +674,7 @@ export class UI {
               `<b>${mod.name}</b><small>${mod.desc}</small>`;
             card.onclick = () => {
               this.game.userPlay = true;
-              w.issueCommand('player', { type: 'pickModule', id });
+              w.issueCommand(me, { type: 'pickModule', id });
               this.updateRift();
             };
             cards.appendChild(card);
@@ -683,8 +685,8 @@ export class UI {
       }
     }
     if (this.el.moduleBadges) {
-      const owned = r.modules?.player ?? [];
-      const showBadges = owned.length > 0 && !r.pendingModule?.player && !w.winner;
+      const owned = r.modules?.[me] ?? [];
+      const showBadges = owned.length > 0 && !r.pendingModule?.[me] && !w.winner;
       this.el.moduleBadges.hidden = !showBadges;
       const key = owned.join(',');
       if (key !== this.lastModuleBadgesKey) {
@@ -697,28 +699,28 @@ export class UI {
 
   update() {
     if (this.overlayShown) return;
-    const w = this.world;
+    const w = this.world, me = w.localSide;
     if (w.rift) this.updateRift();
-    const pilot = w.rift?.pilots.player.unit;
+    const pilot = w.rift?.pilots[me]?.unit;
     const selectedHp = pilot && this.game.selection.size === 1 && this.game.selection.has(pilot.id) ? pilot.hp : null;
     if (++this.timer % 6 !== 0 && !w.winner && selectedHp === this.lastPilotHp) return;
     this.lastPilotHp = selectedHp;
     this.scoreboard.update();
 
     // 顶部栏：平滑滚动资金 + 实时采矿速率 + 对局时钟 + 电力条（修复星核 0/0 误满条）+ 战况
-    const targetCred = Math.floor(w.credits.player);
+    const targetCred = Math.floor(w.credits[me]);
     const diffCred = targetCred - (this.shownCredits ?? targetCred);
     this.shownCredits = Math.abs(diffCred) < 6 ? targetCred : Math.round((this.shownCredits ?? targetCred) + diffCred * 0.42);
     this.el.credits.textContent = `${this.shownCredits}`;
     if (this.el.incomeRate) {
-      const mined = w.stats.player.mined || 0;
+      const mined = w.stats[me].mined || 0;
       const hist = this.minedHist;
       if (!hist.length || w.tickCount - hist[hist.length - 1].tick >= 30) {
         hist.push({ tick: w.tickCount, mined });
         while (hist.length > 1 && w.tickCount - hist[0].tick > 900) hist.shift();
       }
       const spanSec = (w.tickCount - hist[0].tick) / TICK_RATE;
-      const hasHarv = w.unitsOf('player').some(u => u.type === 'harvester');
+      const hasHarv = w.unitsOf(me).some(u => u.type === 'harvester');
       if (!w.observing && !w.rift && !hasHarv && w.tickCount > 180) {
         this.el.incomeRate.textContent = isEn() ? '⚠ No Harv' : '⚠ 无矿车';
         this.el.incomeRate.classList.add('warn');
@@ -739,9 +741,9 @@ export class UI {
       const qLbl = dict().qualityBtns[this.renderer.qualityTier] || this.renderer.quality?.label || 'HIGH';
       this.el.fpsBadge.textContent = `${this.renderer.fps ?? 60} FPS · ${qLbl}`;
     }
-    this.el.kills.textContent = `${w.stats.player.kills}/${w.stats.player.lost}`;
-    const p = w.power.player;
-    const standby = p.supply === 0 && p.demand === 0 && !w.buildingsOf('player').some(b => BUILDINGS[b.type]?.power);
+    this.el.kills.textContent = `${w.stats[me].kills}/${w.stats[me].lost}`;
+    const p = w.power[me];
+    const standby = p.supply === 0 && p.demand === 0 && !w.buildingsOf(me).some(b => BUILDINGS[b.type]?.power);
     const pct = standby ? 0 : p.supply > 0 ? Math.min(100, (p.demand / p.supply) * 100) : 100;
     this.el.powerFill.style.width = pct + '%';
     this.el.power.textContent = standby ? (isEn() ? 'IDLE' : '待建') : `${p.demand}/${p.supply}`;
@@ -749,7 +751,7 @@ export class UI {
     this.el.powerWrap.classList.toggle('standby', standby);
 
     // 消息
-    const msgs = w.messages.filter(m => m.side === 'player');
+    const msgs = w.messages.filter(m => m.side === me);
     w.messages.length = 0;
     if (w.observing) {
       this.el.msg.textContent = isEn()
@@ -792,11 +794,11 @@ export class UI {
 
     // 超级武器按钮：研发授权后显示，双阵营动态名称（蓝军天基离子炮 / 红军战术核导弹）
     if (this.el.superWrap && this.el.superBtn && this.el.superCd) {
-      const supReady = !w.observing && !w.replaying && w.upgrades.player.owned.has('super');
+      const supReady = !w.observing && !w.replaying && w.upgrades[me].owned.has('super');
       this.el.superWrap.classList.toggle('hidden', !supReady);
       if (supReady) {
-        const isNuke = w.sides.player.faction === 'enemy';
-        const cd = w.superCd.player ?? 0;
+        const isNuke = w.sides[me].faction === 'enemy';
+        const cd = w.superCd[me] ?? 0;
         const swKey = keyLabel(binds, 'superweapon');
         if (this.el.superLabel) {
           this.el.superLabel.textContent = isEn() ? (isNuke ? 'Tactical Nuke' : 'Ion Cannon') : (isNuke ? '战术核导弹' : '天基离子炮');
@@ -833,7 +835,7 @@ export class UI {
       const savedReplay = this.game.onMatchEnded?.();
       const en = isEn();
       this.el.overlay.classList.remove('hidden');
-      const won = w.winner === 'player';
+      const won = w.winner === w.teamOf(me);
       const state = w.winner === 'draw' ? 'draw' : (!w.humanSide || won ? 'win' : 'lose');
       const outcome = !w.humanSide ? (en ? 'WINS' : '获胜') : won ? (en ? 'VICTORY' : '胜利') : (en ? 'DEFEAT' : '战败');
       this.el.overlay.dataset.outcome = state;
@@ -930,8 +932,8 @@ export class UI {
   }
 
   updateBuildGrid() {
-    const world = this.world;
-    const buildings = world.buildingsOf('player');
+    const world = this.world, me = world.localSide;
+    const buildings = world.buildingsOf(me);
     const counts = new Map(), progress = new Map();
     const lowestQueuedPower = new Map();
     let sparePower = buildings.reduce((total, building) => total + BUILDINGS[building.type].power, 0);
@@ -948,17 +950,17 @@ export class UI {
     }
     const en = isEn();
     for (const [item, button] of this.buttons) {
-      const status = world.canProduce('player', item, buildings);
+      const status = world.canProduce(me, item, buildings);
       const locked = !status.ok && !status.insufficientFunds;
       button.classList.toggle('disabled', locked);
-      button.classList.toggle('placing', world.sides.player.placing === item);
+      button.classList.toggle('placing', world.sides[me].placing === item);
       const power = BUILDINGS[item]?.power ?? 0;
       const balance = lowestQueuedPower.get(item) ?? sparePower + power;
       let label = power < 0 && balance < 0 ? (en ? `Low Pwr -${-balance}` : `将缺电 ${-balance}`) : '';
       if (locked) label = status.missing ? `${en ? 'Need ' : '需要'}${locItemName(status.missing, defOfItem(status.missing).name)}`
-        : world.upgrades.player.owned.has(item) ? (en ? '✓ Equipped' : '✓ 已装备全军') : locText(status.reason);
+        : world.upgrades[me].owned.has(item) ? (en ? '✓ Equipped' : '✓ 已装备全军') : locText(status.reason);
       button.querySelector('.block').textContent = label;
-      button.querySelector('.bcost').style.color = world.credits.player < defOfItem(item).cost ? 'var(--red)' : '';
+      button.querySelector('.bcost').style.color = world.credits[me] < defOfItem(item).cost ? 'var(--red)' : '';
       const count = counts.get(item) ?? 0;
       const badge = button.querySelector('.bcount');
       badge.style.display = count ? 'block' : 'none';
@@ -972,8 +974,9 @@ export class UI {
     const en = isEn();
     const sel = [...this.game.selection].map(id => w.entities.get(id)).filter(Boolean);
     if (!sel.length) {
-      const myUnits = w.unitsOf('player');
-      const myBlds = w.buildingsOf('player');
+      const me = w.localSide;
+      const myUnits = w.unitsOf(me);
+      const myBlds = w.buildingsOf(me);
       const harvs = myUnits.filter(u => u.type === 'harvester').length;
       const combat = myUnits.filter(u => u.weapon).length;
       const busy = myBlds.filter(b => b.queue?.length);
@@ -1046,7 +1049,7 @@ export class UI {
       const k = String(i);
       const raw = groups[k];
       if (!raw?.length) continue;
-      const alive = raw.map(id => w.entities.get(id)).filter(e => e && !e.dead && e.side === 'player');
+      const alive = raw.map(id => w.entities.get(id)).filter(e => e && !e.dead && e.side === w.localSide);
       if (!alive.length) { delete groups[k]; continue; }
       groups[k] = alive.map(e => e.id);
       const hpPct = Math.round(alive.reduce((s, e) => s + e.hp, 0) * 100 / Math.max(1, alive.reduce((s, e) => s + e.maxHp, 0)));
@@ -1091,9 +1094,10 @@ export class UI {
       if (this.el.tacticalPicker) this.el.tacticalPicker.hidden = true;
       return;
     }
+    const me = w.localSide;
     const sel = [...this.game.selection].map(id => w.entities.get(id)).filter(e => e && !e.dead);
-    const units = sel.filter(e => e.kind === 'unit' && e.side === 'player');
-    const bld = sel.find(e => e.kind === 'building' && e.side === 'player');
+    const units = sel.filter(e => e.kind === 'unit' && e.side === me);
+    const bld = sel.find(e => e.kind === 'building' && e.side === me);
     const hpFill = this.el.dockHpBar?.firstElementChild;
     if (sel.length === 1) {
       const e = sel[0], def = w.defOf(e);
@@ -1112,8 +1116,8 @@ export class UI {
         : `作战单位 ${units.filter(u => u.weapon).length} · 整体耐久 ${Math.round(hpSum * 100 / maxSum)}%`;
       if (hpFill) hpFill.style.width = `${Math.max(0, Math.min(100, hpSum * 100 / maxSum))}%`;
     } else {
-      const armed = w.unitsOf('player').filter(u => u.weapon).length;
-      const idle = w.unitsOf('player').filter(u => u.weapon && (!u.order || u.order.type === 'idle')).length;
+      const armed = w.unitsOf(me).filter(u => u.weapon).length;
+      const idle = w.unitsOf(me).filter(u => u.weapon && (!u.order || u.order.type === 'idle')).length;
       if (this.el.dockUnit) this.el.dockUnit.textContent = en ? 'COMMAND HQ' : '战术指挥部';
       if (this.el.dockMeta) this.el.dockMeta.textContent = en
         ? `Forces ${armed} · Idle ${idle} · [${K('idle')}] Rally`
@@ -1139,7 +1143,7 @@ export class UI {
     }
     if (b.stop) b.stop.disabled = !units.length;
     if (b.idle) {
-      const idleN = w.unitsOf('player').filter(u => u.weapon && (!u.order || u.order.type === 'idle')).length;
+      const idleN = w.unitsOf(me).filter(u => u.weapon && (!u.order || u.order.type === 'idle')).length;
       b.idle.disabled = !idleN;
       b.idle.classList.toggle('active', idleN > 0 && !hasCombat);
     }
@@ -1189,14 +1193,14 @@ export class UI {
       }
     }
     // M5 指挥官支援技能槽实时刷新
-    const powers = factionPowers(w.sides.player.faction);
-    const isRed = w.sides.player.faction === 'enemy';
+    const powers = factionPowers(w.sides[me].faction);
+    const isRed = w.sides[me].faction === 'enemy';
     powers.forEach((rawPower, idx) => {
       const power = locPower(rawPower);
       const btn = this.el.powerBtns?.[idx];
       if (!btn) return;
-      const status = canCastPower(w, 'player', power.id);
-      const cd = w.powerCd?.player?.[power.id] ?? 0;
+      const status = canCastPower(w, me, power.id);
+      const cd = w.powerCd?.[me]?.[power.id] ?? 0;
       const pct = cd <= 0 ? 100 : Math.max(0, Math.min(100, (1 - cd / power.cooldown) * 100));
       const aiming = this.game.powerTarget === power.id;
       btn.classList.toggle('is-red', isRed);
@@ -1241,7 +1245,7 @@ export class UI {
           for (const btn of tp.querySelectorAll('.tp-card[data-choice]')) {
             btn.onclick = () => {
               this.game.userPlay = true;
-              this.world.issueCommand('player', { type: 'pickChoice', id: btn.dataset.choice });
+              this.world.issueCommand(this.world.localSide, { type: 'pickChoice', id: btn.dataset.choice });
               this.updateDock();
             };
           }

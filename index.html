@@ -37,6 +37,7 @@ window.addEventListener('error', () => {
     <canvas id="hangar" aria-hidden="true"></canvas>
     <div class="lobby-tools">
       <button id="careerBadge" type="button" aria-haspopup="dialog" title="查看战区荣誉勋章墙与生涯战绩">★ 勋章 0/8</button>
+      <button id="lanBtn" type="button" aria-haspopup="dialog" title="局域网联机与人机混编对战">🌐 局域网联机</button>
       <button id="replayBtn" type="button" aria-haspopup="dialog" title="观看最近战局录像或导入分享码">🎬 录像</button>
       <button id="langBtn" type="button" title="切换界面与语音语言（中 / EN）">中 / EN</button>
       <button id="manualBtn"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>指挥官手册</button>
@@ -177,6 +178,73 @@ window.addEventListener('error', () => {
     <div class="roster-foot"><span id="rosterStatus" role="status"></span><button id="applyRoster">确认配置</button></div>
   </dialog>
 
+  <dialog id="lanDialog" aria-labelledby="lanTitle">
+    <div class="career-head">
+      <div><span class="career-kicker">LOCAL AREA NETWORK · LOCKSTEP</span><h2 id="lanTitle">局域网联机与人机对战</h2></div>
+      <button id="closeLan" type="button" aria-label="关闭局域网面板">×</button>
+    </div>
+    <div class="lan-conn-bar">
+      <span id="lanConnDot" class="lan-dot"></span>
+      <span id="lanConnStatus" class="lan-status">未连接</span>
+      <input id="lanServerUrl" type="text" placeholder="ws://192.168.1.x:8080/ws" aria-label="局域网主机地址">
+      <button id="lanConnectBtn" type="button">连接</button>
+    </div>
+    <div id="lanServerTip" class="lan-tip">主机电脑运行 <code>npm run lan</code> 启动局域网服，同 Wi-Fi 设备打开局域网地址即可加入真人与机器人混战。</div>
+
+    <div id="lanHomeView">
+      <div class="lan-identity">
+        <label><span id="lanNickLabel">指挥官昵称</span><input id="lanNickInput" type="text" maxlength="18" value="指挥官"></label>
+        <div class="lan-join-box">
+          <input id="lanJoinCode" type="text" maxlength="6" placeholder="输入 4 位房号">
+          <button id="lanJoinBtn" type="button">加入房间</button>
+        </div>
+      </div>
+      <div class="lan-sec-title" id="lanPresetTitle">快速创建局域网房间（支持真人 + 机器人混编）</div>
+      <div class="lan-presets">
+        <button type="button" class="lan-preset" data-lan-preset="duel"><b>⚔ 1v1 局域网对决</b><small>2 真人正面对抗</small></button>
+        <button type="button" class="lan-preset" data-lan-preset="coop2v2"><b>🛡 2v2 双人打电脑</b><small>2 真人联手 vs 2 机器人</small></button>
+        <button type="button" class="lan-preset" data-lan-preset="skirmish4"><b>🔥 四方人机混战</b><small>2 真人 + 2 AI 混战</small></button>
+        <button type="button" class="lan-preset" data-lan-preset="war8"><b>💥 4v4 史诗大战</b><small>2 真人 + 6 机器人</small></button>
+      </div>
+      <div class="lan-rooms-head">
+        <span class="lan-sec-title" id="lanRoomsTitle">当前局域网活跃房间</span>
+        <button id="lanRefreshBtn" type="button">↻ 刷新</button>
+      </div>
+      <div id="lanRoomsList" class="lan-rooms"></div>
+    </div>
+
+    <div id="lanRoomView" hidden>
+      <div class="lan-room-bar">
+        <span class="lan-code-pill"><small id="lanCodeLabel">房号</small><b id="lanRoomCode">----</b></span>
+        <button id="lanCopyUrlBtn" type="button">📋 复制局域网邀请链接</button>
+        <button id="lanLeaveBtn" type="button" class="lan-leave">离开房间</button>
+      </div>
+      <div class="lan-config-row">
+        <label><span id="lanMapLbl">地图</span><select id="lanMapSel"><option value="standard">工业矿区</option><option value="river">晨雾河谷</option><option value="maze">玄武峡谷</option><option value="plains">战火草原</option></select></label>
+        <label><span id="lanModeLbl">模式</span><select id="lanModeSel"><option value="classic">经典歼灭</option><option value="apex">机甲决战</option><option value="fast">极速交锋</option><option value="rift">星核争夺</option></select></label>
+        <label><span id="lanFundLbl">资金</span><select id="lanFundSel"><option value="3000">$3,000</option><option value="5000">$5,000</option><option value="8000">$8,000</option><option value="10000">$10,000</option></select></label>
+        <label><span id="lanLimitLbl">时限</span><select id="lanLimitSel"><option value="auto">自动</option><option value="0">不限时</option><option value="10">10 分钟</option><option value="20">20 分钟</option><option value="30">30 分钟</option></select></label>
+      </div>
+      <div id="lanSeatRows" class="lan-seats"></div>
+      <div id="lanHostSeatTools" class="lan-seat-tools">
+        <button id="lanAddBotBtn" type="button">+ 添加 AI 机器人</button>
+        <button id="lanAddOpenBtn" type="button">+ 添加真人空位</button>
+      </div>
+      <div class="lan-chat">
+        <div id="lanChatLog" class="lan-chat-log"></div>
+        <div class="lan-chat-row">
+          <input id="lanChatInput" type="text" maxlength="140" placeholder="战前战术沟通（按 Enter 发送）">
+          <button id="lanChatSendBtn" type="button">发送</button>
+        </div>
+      </div>
+      <div class="lan-room-foot">
+        <button id="lanReadyBtn" type="button" hidden>准备就绪</button>
+        <button id="lanStartBtn" type="button" hidden>开始联机对战</button>
+      </div>
+    </div>
+    <div id="lanMsg" class="rp-msg" aria-live="polite"></div>
+  </dialog>
+
   <div id="topbar">
     <span class="brand">未来战争</span>
     <div class="res-cluster">
@@ -193,6 +261,7 @@ window.addEventListener('error', () => {
     <span id="matchClock" class="clock" title="对局时长">00:00</span>
     <span id="gameState" class="badge"></span>
     <span id="diffBadge" class="badge diff"></span>
+    <span id="lanHudBadge" class="badge lan-badge" hidden title="局域网锁步帧同步状态"></span>
     <span id="fpsBadge" class="badge fps hidden" title="实时帧率与画质档位"></span>
     <button id="scoreBtn" aria-expanded="false" aria-controls="battleRoster">战况</button>
     <button id="homeBtn" title="返回基地 H">基地</button>

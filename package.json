@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "start": "python3 server.py",
+    "lan": "node scripts/lan-server.mjs",
     "build": "node scripts/build.mjs",
     "preview:dist": "node scripts/preview.mjs",
-    "test": "node test/smoke.mjs && node --test test/rift.mjs test/gameplay.mjs test/minimap.mjs test/rendering.mjs test/skirmish.mjs test/m5.mjs test/m6.mjs test/hero.mjs test/audio.mjs test/rewards.mjs test/commercial.mjs test/voiceover.mjs test/polish.mjs test/survival-replay.mjs",
+    "test": "node test/smoke.mjs && node --test test/rift.mjs test/gameplay.mjs test/minimap.mjs test/rendering.mjs test/skirmish.mjs test/m5.mjs test/m6.mjs test/hero.mjs test/audio.mjs test/rewards.mjs test/commercial.mjs test/voiceover.mjs test/polish.mjs test/survival-replay.mjs test/lan.mjs",
     "test:skirmish": "node test/skirmish-play.mjs",
     "bench:pacing": "node test/pacing.mjs",
     "capture": "node test/visual/capture.mjs"

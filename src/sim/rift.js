@@ -135,7 +135,7 @@ export function pickRiftModule(w, side, id) {
   }
   if (side === w.humanSide) {
     const mod = RIFT_MODULES.pool[id];
-    w.messages.push({ side: 'player', text: `✦ 已装配战术模组「${mod.name}」：${mod.desc}`, ttl: 150 });
+    w.messages.push({ side, text: `✦ 已装配战术模组「${mod.name}」：${mod.desc}`, ttl: 150 });
     w.events.push({ type: 'promote', x: hero?.x ?? 48, y: hero?.y ?? 48 });
     if (hero) w.fx.push({ type: 'text', text: `模组：${mod.name}`, color: '#7df9ff', x: hero.x, y: hero.y - 0.8, ttl: 75, max: 75 });
   }
@@ -162,7 +162,7 @@ function checkModuleOffers(w) {
     if (!choices.length) continue;
     if (side === w.humanSide) {
       r.pendingModule[side] = { tier: r.moduleTier[side], choices };
-      w.messages.push({ side: 'player', text: `✦ 白隼战术模组解锁（阶段 ${r.moduleTier[side]}）：在下方三选一强化`, ttl: 180 });
+      w.messages.push({ side, text: `✦ 白隼战术模组解锁（阶段 ${r.moduleTier[side]}）：在下方三选一强化`, ttl: 180 });
       w.events.push({ type: 'novaReady' });
     } else {
       pickRiftModule(w, side, choices[Math.floor(w.rng() * choices.length)]);
@@ -206,7 +206,7 @@ export function addNovaCharge(w, side, amount) {
   const wasReady = c[side] >= RIFT.nova.maxCharge;
   c[side] = Math.min(RIFT.nova.maxCharge, c[side] + amount * mul);
   if (!wasReady && c[side] >= RIFT.nova.maxCharge && side === w.humanSide) {
-    w.messages.push({ side: 'player', text: '✦ 终极技「星穹裂变」充能完毕！按 Tab 选点释放', ttl: 160 });
+    w.messages.push({ side, text: '✦ 终极技「星穹裂变」充能完毕！按 Tab 选点释放', ttl: 160 });
     w.events.push({ type: 'novaReady' });
   }
 }
@@ -262,7 +262,7 @@ function spawnOrb(w) {
   }
   r.orb = { x, y, spawnTick: w.tickCount };
   w.events.push({ type: 'orbSpawn', x, y });
-  w.messages.push({ side: 'player', text: '✦ 战术能量核已投放 · 抢夺获 +$300 与 30% 终极充能', ttl: 130 });
+  w.messages.push({ side: w.localSide, text: '✦ 战术能量核已投放 · 抢夺获 +$300 与 30% 终极充能', ttl: 130 });
 }
 
 function detonateNova(w, n) {
@@ -306,8 +306,8 @@ export function castRiftSkill(w, side, cmd) {
     w.rift.charge[side] = 0;
     w.rift.novas.push({ side, x: dest.x, y: dest.y, t: RIFT.nova.delay, max: RIFT.nova.delay });
     w.events.push({ type: 'novaCast', side, x: dest.x, y: dest.y });
-    if (!w.observing && w.hostile('player', side) && w.fog[w.idx(Math.floor(dest.x), Math.floor(dest.y))] === 2) {
-      w.messages.push({ side: 'player', text: '⚠ 敌方白隼启动星穹裂变，注意规避预警圈！', ttl: 90 });
+    if (!w.observing && w.hostile(w.localSide, side) && w.fog[w.idx(Math.floor(dest.x), Math.floor(dest.y))] === 2) {
+      w.messages.push({ side: w.localSide, text: '⚠ 敌方白隼启动星穹裂变，注意规避预警圈！', ttl: 90 });
     }
     return true;
   }
@@ -351,7 +351,7 @@ export function castRiftSkill(w, side, cmd) {
     u.scanCd = 0;
     if (!a) pulse(w, u, RIFT.blink.radius, RIFT.blink.damage);
     else w.fx.push({ type: 'repair', side, x: u.x, y: u.y, ttl: 6, max: 6 });
-    if (w.allied('player', side)) w.updateFog();
+    if (w.allied(w.localSide, side)) w.updateFog();
   }
   w.events.push({ type: cmd.type, x: u.x, y: u.y });
   return true;
@@ -407,7 +407,7 @@ export function updateRift(w) {
       }
     }
     w.events.push({ type: 'shift' });
-    w.messages.push({ side: 'player', text: '星核已转移 · 按 U 集结部队', ttl: 120 });
+    w.messages.push({ side: w.localSide, text: '星核已转移 · 按 U 集结部队', ttl: 120 });
     if (r.orb && distance(r.orb, site) > 12) {
       r.orb = null;
       r.nextOrbAt = Math.min(r.nextOrbAt, now + 10 * TICK_RATE);

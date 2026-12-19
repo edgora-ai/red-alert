@@ -12,6 +12,28 @@ export const I18N = {
     langBtn: '中 / EN',
     langTitle: '切换界面与语音语言（当前：中文）',
     replayBtn: '🎬 录像',
+    lanBtn: '🌐 局域网联机',
+    lanTitle: '局域网联机与人机对战',
+    lanConnect: '连接',
+    lanNick: '指挥官昵称',
+    lanJoinPlaceholder: '输入 4 位房号',
+    lanJoin: '加入房间',
+    lanPresetTitle: '快速创建局域网房间（支持真人 + 机器人混编）',
+    lanRoomsTitle: '当前局域网活跃房间',
+    lanRefresh: '↻ 刷新',
+    lanCopyUrl: '📋 复制局域网邀请链接',
+    lanLeave: '离开房间',
+    lanAddBot: '+ 添加 AI 机器人',
+    lanAddOpen: '+ 添加真人空位',
+    lanChatPlaceholder: '战前战术沟通（按 Enter 发送）',
+    lanSend: '发送',
+    lanStart: '开始联机对战',
+    lanPresets: {
+      duel: ['⚔ 1v1 局域网对决', '2 真人正面对抗'],
+      coop2v2: ['🛡 2v2 双人打电脑', '2 真人联手 vs 2 机器人'],
+      skirmish4: ['🔥 四方人机混战', '2 真人 + 2 AI 混战'],
+      war8: ['💥 4v4 史诗大战', '2 真人 + 6 机器人'],
+    },
     replayTitle: '战局录像回放库',
     importReplayBtn: '播放分享码',
     replayCodePlaceholder: '粘贴 FW1:... 战局录像分享码',
@@ -135,6 +157,28 @@ export const I18N = {
     langBtn: 'EN / 中',
     langTitle: 'Switch UI & Voice Language (Current: English)',
     replayBtn: '🎬 REPLAYS',
+    lanBtn: '🌐 LAN',
+    lanTitle: 'LAN MULTIPLAYER & BOTS',
+    lanConnect: 'Connect',
+    lanNick: 'Callsign',
+    lanJoinPlaceholder: '4-char Room Code',
+    lanJoin: 'Join Room',
+    lanPresetTitle: 'Quick-Create LAN Room (Mix Humans & AI Bots)',
+    lanRoomsTitle: 'Active LAN Rooms',
+    lanRefresh: '↻ Refresh',
+    lanCopyUrl: '📋 Copy LAN Invite Link',
+    lanLeave: 'Leave Room',
+    lanAddBot: '+ Add AI Bot',
+    lanAddOpen: '+ Add Open Slot',
+    lanChatPlaceholder: 'Pre-match tactical chat (Enter to send)',
+    lanSend: 'Send',
+    lanStart: 'Launch LAN Match',
+    lanPresets: {
+      duel: ['⚔ 1v1 LAN Duel', '2 Humans head-to-head'],
+      coop2v2: ['🛡 2v2 Co-op vs Bots', '2 Humans vs 2 AI Bots'],
+      skirmish4: ['🔥 4-Way Mixed FFA', '2 Humans + 2 AI Bots'],
+      war8: ['💥 4v4 Epic LAN War', '2 Humans + 6 AI Bots'],
+    },
     replayTitle: 'TACTICAL REPLAY ARCHIVE',
     importReplayBtn: 'LOAD CODE',
     replayCodePlaceholder: 'Paste FW1:... replay share code',
@@ -504,6 +548,30 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setText(doc.getElementById('backBtn'), d.backBtn);
   setText(doc.getElementById('nextMissionBtn'), d.nextMissionBtn);
   setText(doc.getElementById('replayBtn'), d.replayBtn);
+  setText(doc.getElementById('lanBtn'), d.lanBtn);
+  setText(doc.getElementById('lanTitle'), d.lanTitle);
+  setText(doc.getElementById('lanConnectBtn'), d.lanConnect);
+  setText(doc.getElementById('lanNickLabel'), d.lanNick);
+  const jcInp = doc.getElementById('lanJoinCode');
+  if (jcInp) jcInp.placeholder = d.lanJoinPlaceholder;
+  setText(doc.getElementById('lanJoinBtn'), d.lanJoin);
+  setText(doc.getElementById('lanPresetTitle'), d.lanPresetTitle);
+  setText(doc.getElementById('lanRoomsTitle'), d.lanRoomsTitle);
+  setText(doc.getElementById('lanRefreshBtn'), d.lanRefresh);
+  setText(doc.getElementById('lanCopyUrlBtn'), d.lanCopyUrl);
+  setText(doc.getElementById('lanLeaveBtn'), d.lanLeave);
+  setText(doc.getElementById('lanAddBotBtn'), d.lanAddBot);
+  setText(doc.getElementById('lanAddOpenBtn'), d.lanAddOpen);
+  const lcInp = doc.getElementById('lanChatInput');
+  if (lcInp) lcInp.placeholder = d.lanChatPlaceholder;
+  setText(doc.getElementById('lanChatSendBtn'), d.lanSend);
+  setText(doc.getElementById('lanStartBtn'), d.lanStart);
+  for (const btn of doc.querySelectorAll('.lan-preset[data-lan-preset]')) {
+    const pair = d.lanPresets?.[btn.dataset.lanPreset];
+    if (!pair) continue;
+    setText(btn.querySelector('b'), pair[0]);
+    setText(btn.querySelector('small'), pair[1]);
+  }
   setText(doc.getElementById('replayTitle'), d.replayTitle);
   setText(doc.getElementById('importReplayBtn'), d.importReplayBtn);
   const rcInp = doc.getElementById('replayCodeInput');

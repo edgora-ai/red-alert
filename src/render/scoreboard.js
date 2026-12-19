@@ -7,9 +7,22 @@ function clock(ticks) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-function seatName(seat) {
-  if (isEn()) return `${seat.slot} · ${seat.role === 'human' ? 'YOU' : `${locDiffName(seat.difficulty, DIFFS[seat.difficulty].name)} AI`}`;
-  return `${seat.slot} · ${seat.role === 'human' ? '你' : `${DIFFS[seat.difficulty].name} AI`}`;
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+function seatName(seat, world = null) {
+  if (seat.name) return `${seat.slot} · ${escapeHtml(seat.name)}`;
+  if (isEn()) {
+    const label = seat.role === 'human'
+      ? (world && seat.side !== world.humanSide ? `P${seat.slot}` : 'YOU')
+      : `${locDiffName(seat.difficulty, DIFFS[seat.difficulty].name)} AI`;
+    return `${seat.slot} · ${label}`;
+  }
+  const label = seat.role === 'human'
+    ? (world && seat.side !== world.humanSide ? `玩家${seat.slot}` : '你')
+    : `${DIFFS[seat.difficulty].name} AI`;
+  return `${seat.slot} · ${label}`;
 }
 
 function setText(element, text) {
@@ -21,7 +34,8 @@ export function scoreTeams(world) {
   const teams = [...world.teams].sort((left, right) => Number(eligible.has(right)) - Number(eligible.has(left))
     || world.rift.score[right] - world.rift.score[left]);
   if (world.spectating) return teams.slice(0, 2);
-  return ['player', teams.find(team => team !== 'player')];
+  const myTeam = world.teamOf(world.localSide);
+  return [myTeam, teams.find(team => team !== myTeam)];
 }
 
 export class Scoreboard {
@@ -31,7 +45,7 @@ export class Scoreboard {
     this.board = document.getElementById('battleRoster');
     this.toggle = document.getElementById('scoreBtn');
     this.board.innerHTML = '<header></header>' + world.seats.map(seat =>
-      `<button data-side="${seat.side}" style="--paint:${PAINTS[seat.color].color}"><strong>${seatName(seat)}</strong><span>${seat.team} 队</span><small></small></button>`).join('');
+      `<button data-side="${seat.side}" style="--paint:${PAINTS[seat.color].color}"><strong>${seatName(seat, world)}</strong><span>${seat.team} 队</span><small></small></button>`).join('');
     this.rows = [...this.board.querySelectorAll('button')];
     for (const row of this.rows) row.onclick = () => input.focusSeat(row.dataset.side);
     this.toggle.onclick = () => {
@@ -63,29 +77,30 @@ export class Scoreboard {
       ? (world.spectating ? 'Spectator' : world.observing ? 'Ally Vision' : 'Battle Status')
       : (world.spectating ? '全图观战' : world.observing ? '队友视野' : '战况');
     setText(this.board.firstElementChild, `${label} · ${time}`);
+    const me = world.localSide;
     for (const row of this.rows) {
       const side = row.dataset.side, seat = world.sides[side];
       const out = world.eliminated.has(side);
-      const ally = world.allied('player', side);
+      const ally = world.allied(me, side);
       const disabled = out || (!world.spectating && !ally);
       if (row.disabled !== disabled) row.disabled = disabled;
       row.classList.toggle('out', out);
       const relation = en
-        ? (world.spectating ? (seat.faction === 'player' ? 'Allies' : 'Soviet') : side === 'player' ? 'You' : ally ? 'Ally' : 'Enemy')
-        : (world.spectating ? (seat.faction === 'player' ? '蓝军' : '红军') : side === 'player' ? '本方' : ally ? '友军' : '敌军');
+        ? (world.spectating ? (seat.faction === 'player' ? 'Allies' : 'Soviet') : side === me ? 'You' : ally ? 'Ally' : 'Enemy')
+        : (world.spectating ? (seat.faction === 'player' ? '蓝军' : '红军') : side === me ? '本方' : ally ? '友军' : '敌军');
       const score = world.rift ? ` · ${Math.floor(world.rift.score[seat.teamSide] / TICK_RATE)}${en ? 'pt' : ' 分'}` : '';
       const stats = world.stats[side];
       setText(row.querySelector('small'), `${relation}${out ? (en ? ' · OUT' : ' · 出局') : ''}${score} · ${en ? 'Kills' : '击毁'} ${stats.kills}`);
-      const title = disabled ? relation : `${en ? 'Focus Base' : '定位基地'} · ${seatName(seat)}`;
+      const title = disabled ? relation : `${en ? 'Focus Base' : '定位基地'} · ${seatName(seat, world)}`;
       if (row.title !== title) row.title = title;
     }
   }
 }
 
 export function computeMatchRank(world) {
-  const focusSide = world.humanSide || world.winner || 'player';
+  const focusSide = world.humanSide || world.winner || world.localSide;
   const stats = world.stats[focusSide] || { kills: 0, lost: 0, killsValue: 0, mined: 0 };
-  const won = !world.humanSide ? world.winner !== 'draw' : world.winner === 'player';
+  const won = !world.humanSide ? world.winner !== 'draw' : world.winner === world.teamOf(world.humanSide);
   const wrap = (grade, label, tone) => ({ grade, label: locRankLabel(label), tone });
   if (world.winner === 'draw') return wrap('B', '势均力敌', 'info');
   if (world.mode?.survival && world.survivalState) {

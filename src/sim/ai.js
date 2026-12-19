@@ -362,7 +362,7 @@ export class Commander {
       this.waveCd = this.diff.waveGap * this.waveMul;
     }
     // 雷达预警钩子：记录波次出发 tick+位置（world.tick 消费 → 雷达站播报+小地图方向）
-    if (!w.observing && w.hostile('player', s) && w.allied('player', yard.side)) {
+    if (!w.observing && w.hostile(w.localSide, s) && w.allied(w.localSide, yard.side)) {
       w.lastEnemyWaveTick = w.tickCount;
       w.lastWaveX = wave.reduce((sum, unit) => sum + unit.x, 0) / size;
       w.lastWaveY = wave.reduce((sum, unit) => sum + unit.y, 0) / size;

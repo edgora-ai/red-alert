@@ -57,9 +57,9 @@ export function castPower(world, side, powerId, x, y) {
     }
     world.fx.push({ type: 'scan', side, x: tx, y: ty, r: power.radius, ttl: 60, max: 60 });
     world.events.push({ type: 'scan', x: tx, y: ty });
-    if (world.allied('player', side)) world.updateFog();
+    if (world.allied(world.localSide, side)) world.updateFog();
     if (side === world.humanSide) {
-      world.messages.push({ side: 'player', text: '🛰 卫星扫描展开：目标区域视野揭开并反隐形（12s）', ttl: 120 });
+      world.messages.push({ side, text: '🛰 卫星扫描展开：目标区域视野揭开并反隐形（12s）', ttl: 120 });
     }
   } else if (powerId === 'emp') {
     let hits = 0;
@@ -78,16 +78,16 @@ export function castPower(world, side, powerId, x, y) {
     world.events.push({ type: 'emp', x: tx, y: ty });
     if (side === world.humanSide) {
       world.fx.push({ type: 'text', text: hits ? `EMP 瘫痪 ×${hits}` : 'EMP 冲击', color: '#7ef7ff', x: tx, y: ty - 0.6, ttl: 65, max: 65 });
-      world.messages.push({ side: 'player', text: hits ? `⚡ 电磁脉冲命中 ${hits} 个机械/炮塔目标（瘫痪 3.5s）` : '⚡ 电磁脉冲已引爆', ttl: 120 });
-    } else if (!world.observing && world.hostile('player', side) && hits > 0) {
-      world.messages.push({ side: 'player', text: '⚠ 我方部队遭到敌方电磁脉冲瘫痪！', ttl: 120 });
-      world.alerts.push({ x: tx, y: ty, ttl: 90, max: 90, side: 'player' });
+      world.messages.push({ side, text: hits ? `⚡ 电磁脉冲命中 ${hits} 个机械/炮塔目标（瘫痪 3.5s）` : '⚡ 电磁脉冲已引爆', ttl: 120 });
+    } else if (!world.observing && world.hostile(world.localSide, side) && hits > 0) {
+      world.messages.push({ side: world.localSide, text: '⚠ 我方部队遭到敌方电磁脉冲瘫痪！', ttl: 120 });
+      world.alerts.push({ x: tx, y: ty, ttl: 90, max: 90, side: world.localSide });
     }
   } else if (powerId === 'paradrop') {
     const base = nearestOpen(world, Math.floor(tx), Math.floor(ty), 5);
     if (!base) {
       if (side === world.humanSide) {
-        world.messages.push({ side: 'player', text: '该区域地形受阻，无法空降', ttl: 80 });
+        world.messages.push({ side, text: '该区域地形受阻，无法空降', ttl: 80 });
         world.events.push({ type: 'error' });
       }
       return false;
@@ -112,10 +112,10 @@ export function castPower(world, side, powerId, x, y) {
     world.events.push({ type: 'paradrop', x: base.x + 0.5, y: base.y + 0.5 });
     if (side === world.humanSide) {
       world.fx.push({ type: 'text', text: `前沿空降 ×${spawned}`, color: '#ffad5c', x: base.x + 0.5, y: base.y - 0.5, ttl: 70, max: 70 });
-      world.messages.push({ side: 'player', text: `🪂 前沿空降已部署 ${spawned} 名步兵！`, ttl: 120 });
-    } else if (!world.observing && world.hostile('player', side) && world.fog[world.idx(base.x, base.y)] === 2) {
-      world.messages.push({ side: 'player', text: '⚠ 侦测到敌方伞兵空降！', ttl: 120 });
-      world.alerts.push({ x: base.x + 0.5, y: base.y + 0.5, ttl: 100, max: 100, side: 'player' });
+      world.messages.push({ side, text: `🪂 前沿空降已部署 ${spawned} 名步兵！`, ttl: 120 });
+    } else if (!world.observing && world.hostile(world.localSide, side) && world.fog[world.idx(base.x, base.y)] === 2) {
+      world.messages.push({ side: world.localSide, text: '⚠ 侦测到敌方伞兵空降！', ttl: 120 });
+      world.alerts.push({ x: base.x + 0.5, y: base.y + 0.5, ttl: 100, max: 100, side: world.localSide });
     }
   } else if (powerId === 'ironcurtain') {
     let buffed = 0;
@@ -132,7 +132,7 @@ export function castPower(world, side, powerId, x, y) {
     world.events.push({ type: 'ironCurtain', x: tx, y: ty });
     if (side === world.humanSide) {
       world.fx.push({ type: 'text', text: buffed ? `战术铁幕 ×${buffed}` : '战术铁幕', color: '#ff667e', x: tx, y: ty - 0.6, ttl: 65, max: 65 });
-      world.messages.push({ side: 'player', text: buffed ? `🛡 战术铁幕已覆盖 ${buffed} 辆载具（4s 减伤 70%）` : '🛡 战术铁幕已展开（范围内无友方载具）', ttl: 120 });
+      world.messages.push({ side, text: buffed ? `🛡 战术铁幕已覆盖 ${buffed} 辆载具（4s 减伤 70%）` : '🛡 战术铁幕已展开（范围内无友方载具）', ttl: 120 });
     }
   }
 
@@ -185,12 +185,12 @@ function spawnSymmetricCrates(world) {
     world.crates.push(crate);
     world.fx.push({ type: 'crateDrop', x: crate.x, y: crate.y, ttl: CRATES.dropTicks, max: CRATES.dropTicks });
     if (!world.observing) {
-      world.alerts.push({ x: crate.x, y: crate.y, ttl: 120, max: 120, side: 'player', kind: 'crate' });
+      world.alerts.push({ x: crate.x, y: crate.y, ttl: 120, max: 120, side: world.localSide, kind: 'crate' });
     }
   }
   world.events.push({ type: 'crateDrop', x: spot[0].x + 0.5, y: spot[0].y + 0.5 });
   if (!world.observing) {
-    world.messages.push({ side: 'player', text: `📦 战术补给箱已空投至中场（×${count}）！派部队抢夺获取强化`, ttl: 160 });
+    world.messages.push({ side: world.localSide, text: `📦 战术补给箱已空投至中场（×${count}）！派部队抢夺获取强化`, ttl: 160 });
   }
 }
 
@@ -237,7 +237,7 @@ export function applyCrateReward(world, picker, crate, forcedRoll = null) {
   world.fx.push({ type: 'pulse', side, x: crate.x, y: crate.y, r: 2.6, ttl: 18, max: 18 });
   if (side === world.humanSide) {
     world.fx.push({ type: 'text', text: label, color: '#ffd866', x: crate.x, y: crate.y - 0.6, ttl: 80, max: 80 });
-    world.messages.push({ side: 'player', text: msg, ttl: 150 });
+    world.messages.push({ side, text: msg, ttl: 150 });
     addSurge(world, 18, crate.x, crate.y);
   }
   world.events.push({ type: 'cratePickup', side, x: crate.x, y: crate.y });
@@ -254,7 +254,7 @@ export function updatePowersAndCrates(world) {
         if (cds[id] > 0) {
           cds[id]--;
           if (cds[id] === 0 && side === world.humanSide && world.tickCount > POWERS[id].startCd + 30) {
-            world.messages.push({ side: 'player', text: `✦ 指挥官支援「${POWERS[id].name}」充能就绪（${POWERS[id].hotkey}）`, ttl: 110 });
+            world.messages.push({ side, text: `✦ 指挥官支援「${POWERS[id].name}」充能就绪（${POWERS[id].hotkey}）`, ttl: 110 });
             world.events.push({ type: 'ready' });
           }
         }
@@ -276,7 +276,7 @@ export function updatePowersAndCrates(world) {
         }
       }
       if (--sc.ttl <= 0) {
-        if (world.allied('player', sc.side)) expiredPlayerScan = true;
+        if (world.allied(world.localSide, sc.side)) expiredPlayerScan = true;
         world.scans.splice(i, 1);
       }
     }
@@ -498,7 +498,7 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
         .sort((a, b) => dist(u.x, u.y, a.x, a.y) - dist(u.x, u.y, b.x, b.y));
       if (!foes.length) {
         if (side === world.humanSide) {
-          world.messages.push({ side: 'player', text: '空天航母 10.5 格内无敌方目标', ttl: 70 });
+          world.messages.push({ side, text: '空天航母 10.5 格内无敌方目标', ttl: 70 });
           world.events.push({ type: 'error' });
         }
         continue;

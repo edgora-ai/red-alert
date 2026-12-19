@@ -51,14 +51,15 @@ function formatClock(ticks) {
 export function attachReplayRecorder(match, config = {}) {
   const w = match.world;
   const modeKey = config.modeKey || resolveModeKey(w.mode);
-  const seats = w.seats.map(({ slot, role, difficulty, faction, team, color, spawn }) => ({
-    slot, role, difficulty, faction, team, color, spawn,
+  const seats = w.seats.map(({ slot, role, difficulty, faction, team, color, spawn, name }) => ({
+    slot, role, difficulty, faction, team, color, spawn, ...(name ? { name } : {}),
   }));
   const cfg = {
     seed: config.seed ?? w.seed ?? 2333,
     map: config.map || w.mapType || 'standard',
     modeKey,
     seats,
+    allowMultiHuman: !!(config.allowMultiHuman || w.multiHuman),
     fund: config.fund ?? 5000,
     graceMul: config.graceMul ?? w.graceMul ?? 1,
     limit: config.limit ?? (w.timeLimit ? Math.round(w.timeLimit / (60 * TICK_RATE)) : 0),
@@ -70,7 +71,7 @@ export function attachReplayRecorder(match, config = {}) {
 
   w.issueCommand = (side, cmd) => {
     const ok = origIssue(side, cmd);
-    if (active && ok !== false && side === w.humanSide && cmd) {
+    if (active && ok !== false && w.isHumanSeat(side) && cmd) {
       commands.push([w.tickCount, side, clonePlain(cmd)]);
     }
     return ok;
@@ -99,8 +100,8 @@ export function attachReplayRecorder(match, config = {}) {
           clock: formatClock(endTick),
           winner: w.winner || null,
           winReason: w.winReason || '',
-          kills: w.stats?.player?.kills || 0,
-          lost: w.stats?.player?.lost || 0,
+          kills: w.stats?.[w.localSide]?.kills || 0,
+          lost: w.stats?.[w.localSide]?.lost || 0,
           wave: w.survivalState?.wavesCleared || 0,
           cmdCount: commands.length,
         },
@@ -175,6 +176,7 @@ export function createReplayPlayer(replay) {
       graceMul: cfg.graceMul,
       limit: cfg.limit,
       mission: cfg.mission,
+      allowMultiHuman: !!cfg.allowMultiHuman,
     });
     match.world.replaying = true;
     return match;

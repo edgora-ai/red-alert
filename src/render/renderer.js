@@ -1097,7 +1097,7 @@ export class Renderer {
     }
     this.ghostItem = item;
     if (!item || !BUILDINGS[item]) return;
-    const model = buildBuildingModel(item, this.world.paint('player'));
+    const model = buildBuildingModel(item, this.world.paint(this.world.localSide));
     model.traverse(m => {
       if (!m.isMesh) return;
       if (m.material?.map !== this.contactTex && !m.material?.map?.userData?.shared) m.material?.map?.dispose?.();
@@ -1670,7 +1670,7 @@ export class Renderer {
       const showShield = hasShield && ((e.shield || 0) < e.maxShield - 0.5 || sel || e.hp < e.maxHp - 0.5);
       if (w.rift && e.kind === 'unit' && e.weapon) {
         const zoom = Math.min(1.8, Math.max(1, (this.viewCam?.dist ?? this.cam.dist) * 26 / this.vh));
-        syncRiftBar(rec, e, sel, this.animTime, zoom, !w.spectating && w.hostile('player', e.side));
+        syncRiftBar(rec, e, sel, this.animTime, zoom, !w.spectating && w.hostile(w.localSide, e.side));
       } else if (e.hp < e.maxHp - 0.5 || sel || showShield) {
         const heavyBar = e.kind === 'building' || e.maxHp >= 550;
         if (!rec.bar) {
@@ -1807,7 +1807,7 @@ export class Renderer {
       }
 
       // 选中战术准星环（四段角标 + 缓慢轨道旋转 + 呼吸脉冲）
-      if (sel && e.side === 'player') {
+      if (sel && e.side === w.localSide) {
         if (!rec.ring) {
           const ring = this.reticleTex
             ? new THREE.Mesh(
@@ -2018,7 +2018,7 @@ export class Renderer {
       if (!frozen) f.ttl -= f.ttl === f.max ? Math.min(1, this.animDt * 60) : this.animDt * 60;
       const a = Math.max(0, Math.min(1, f.ttl / f.max));
       // 战争迷雾过滤：敌方折跃/残影两端都须可见；普通弹道/虹吸任一端可见即显示；修理/裂变按落点判断
-      if (f.side && !w.spectating && !w.replaying && w.hostile('player', f.side)) {
+      if (f.side && !w.spectating && !w.replaying && w.hostile(w.localSide, f.side)) {
         const seen = (x, y) => w.fog[w.idx(Math.floor(x), Math.floor(y))] === 2;
         if ((f.blink || f.type === 'ghost') && (!seen(f.x1, f.y1) || !seen(f.x2, f.y2))) { f.ttl = 0; continue; }
         if ((f.type === 'beam' || f.type === 'tracer' || f.type === 'absorb' || f.type === 'railbeam' || f.type === 'swarmBeam') && !f.blink && !seen(f.x1, f.y1) && !seen(f.x2, f.y2)) { f.ttl = 0; continue; }
@@ -2661,7 +2661,7 @@ export class Renderer {
         if (!f._done) {
           f._done = true;
           const col = PAINT_HEX[w.paint(f.side)];
-          const accent = w.allied('player', f.side) ? 0xffd56b : 0xff9a52;
+          const accent = w.allied(w.localSide, f.side) ? 0xffd56b : 0xff9a52;
           this.particles.ring(f.x, f.y, .2, f.r, col, .55);
           this.particles.ring(f.x, f.y, .55, f.r * 1.18, accent, .78);
           this.particles.ring(f.x, f.y, .12, f.r * .72, 0xffffff, .35);
@@ -2741,7 +2741,7 @@ export class Renderer {
         }
       } else if (f.type === 'pulse' && !f._done) {
         f._done = true;
-        if (w.allied('player', f.side) || w.fog[w.idx(Math.floor(f.x), Math.floor(f.y))] === 2) {
+        if (w.allied(w.localSide, f.side) || w.fog[w.idx(Math.floor(f.x), Math.floor(f.y))] === 2) {
           const color = PAINT_HEX[w.paint(f.side)];
           this.particles.ring(f.x, f.y, .1, f.r, color, .38);
           this.particles.ring(f.x, f.y, .3, f.r, color, .65);
@@ -3351,7 +3351,7 @@ export class Renderer {
       const c = this.buildZoneCv.getContext('2d');
       c.clearRect(0, 0, w.w, w.h);
       c.fillStyle = '#7ee787';
-      const bs = w.buildingsOf('player');
+      const bs = w.buildingsOf(w.localSide);
       for (let ty = 0; ty < w.h; ty++) {
         for (let tx = 0; tx < w.w; tx++) {
           const i = w.idx(tx, ty);
@@ -3429,7 +3429,7 @@ export class Renderer {
   // ---------- 标记/幽灵/集结 ----------
   syncHelpers() {
     const { game, world: w } = this;
-    const item = !w.observing && !game.blinkTarget && !game.novaTarget && !game.superTargeting && !game.powerTarget && w.sides.player.placing;
+    const item = !w.observing && !game.blinkTarget && !game.novaTarget && !game.superTargeting && !game.powerTarget && w.sides[w.localSide]?.placing;
     this.syncBuildZone(item);
     this.syncMarkers();
 
@@ -3446,7 +3446,7 @@ export class Renderer {
           this.hoverRing.renderOrder = 6;
           this.scene.add(this.hoverRing);
         }
-        const foe = w.hostile('player', hovered.side);
+        const foe = w.hostile(w.localSide, hovered.side);
         const hoverRad = { falcon: 1.56, titan: 0.98, apoc: 1.08, kirov: 1.7, carrier: 1.9, gunship: 1.08 }[hovered.type] ?? 0.62;
         const r = hovered.kind === 'building' ? Math.max(hovered.w, hovered.h) * 0.64 : hoverRad;
         this.hoverRing.visible = true;
@@ -3461,7 +3461,7 @@ export class Renderer {
 
     // 集结点航线（选中生产建筑时显示虚线航向 + 落点旗帜）
     const selProd = [...game.selection].map(id => w.entities.get(id))
-      .find(e => e?.kind === 'building' && e.side === 'player' && e.rally);
+      .find(e => e?.kind === 'building' && e.side === w.localSide && e.rally);
     if (selProd) {
       if (!this.rallyLine) {
         const geo = new THREE.BufferGeometry();
@@ -3551,9 +3551,9 @@ export class Renderer {
     this.syncRangeRings(game, w);
 
     // 真 3D 全息放置幽灵 + 防御塔/修理厂射程预览环
-    if (this.ghostRoot && item && game.mouseTile && (!w.rift || w.inBuildRange('player', item, game.mouseTile.tx, game.mouseTile.ty))) {
+    if (this.ghostRoot && item && game.mouseTile && (!w.rift || w.inBuildRange(w.localSide, item, game.mouseTile.tx, game.mouseTile.ty))) {
       const def = BUILDINGS[item];
-      const ok = w.canPlace('player', item, game.mouseTile.tx, game.mouseTile.ty);
+      const ok = w.canPlace(w.localSide, item, game.mouseTile.tx, game.mouseTile.ty);
       const color = ok ? 0x4df7a8 : 0xff5550;
       const blink = 0.28 + Math.sin(performance.now() / 150) * 0.07;
       this.ensureGhostModel(item);
@@ -3612,7 +3612,7 @@ export class Renderer {
     };
     for (const id of game.selection) {
       const e = w.entities.get(id);
-      if (!e || e.kind !== 'unit' || e.side !== 'player' || e.dead) continue;
+      if (!e || e.kind !== 'unit' || e.side !== w.localSide || e.dead) continue;
       const pts = [];
       const cur = orderPt(e.order);
       if (cur) pts.push(cur);
@@ -3669,7 +3669,7 @@ export class Renderer {
       this._rrFillGeo = new THREE.CircleGeometry(0.980, 56);
     }
     const specs = [];
-    const selList = [...game.selection].map(id => w.entities.get(id)).filter(e => e && !e.dead && e.side === 'player');
+    const selList = [...game.selection].map(id => w.entities.get(id)).filter(e => e && !e.dead && e.side === w.localSide);
     const LONG_RANGE_UNITS = new Set(['mlrs', 'longsword', 'sniper', 'prism', 'titan', 'carrier', 'aurora', 'gunship']);
     for (const e of selList) {
       if (e.kind === 'building') {
@@ -3691,7 +3691,7 @@ export class Renderer {
     // 悬停可见敌方防御塔：实时显示猩红火力威胁半径，辅助玩家微操切入
     const hov = game.hoverId != null ? w.entities.get(game.hoverId) : null;
     if (hov && !hov.dead && hov.kind === 'building' && hov.weapon && WEAPONS[hov.weapon]
-      && w.hostile('player', hov.side) && visibleToPlayer(w, hov)) {
+      && w.hostile(w.localSide, hov.side) && visibleToPlayer(w, hov)) {
       specs.push({ x: hov.x, y: hov.y, r: WEAPONS[hov.weapon].range, color: 0xff5a52, op: 0.58, fillOp: 0.06 });
     }
 
@@ -3794,7 +3794,7 @@ export class Renderer {
 
   // ---------- 3D 影棚级肖像图标快照（高对比三点布光 + 微倾英雄视角） ----------
   getItemIcon(item) {
-    const paint = this.world.paint('player');
+    const paint = this.world.paint(this.world.localSide);
     const key = `${paint}:${item}`;
     if (this.iconCache.has(key)) return this.iconCache.get(key);
     if (!this.iconR) {
@@ -3959,7 +3959,7 @@ export class Renderer {
     this.zoneRings ??= [];
     const zones = [];
     for (const sc of w.scans ?? []) {
-      if (!w.spectating && !w.allied('player', sc.side)) continue;
+      if (!w.spectating && !w.allied(w.localSide, sc.side)) continue;
       zones.push({ x: sc.x, y: sc.y, r: sc.r, color: 0x59e9ff, opacity: 0.45, spin: 0.8 });
     }
     for (const bz of w.rift?.burnZones ?? []) {

@@ -103,14 +103,16 @@ export class Input {
   }
 
   selectedUnits() {
+    const me = this.world.localSide;
     return [...this.game.selection]
       .map(id => this.world.entities.get(id))
-      .filter(e => e && e.kind === 'unit' && e.side === 'player' && !e.dead);
+      .filter(e => e && e.kind === 'unit' && e.side === me && !e.dead);
   }
   selectedBuildings() {
+    const me = this.world.localSide;
     return [...this.game.selection]
       .map(id => this.world.entities.get(id))
-      .filter(e => e && e.kind === 'building' && e.side === 'player' && !e.dead);
+      .filter(e => e && e.kind === 'building' && e.side === me && !e.dead);
   }
 
   // 拾取：优先最近的单位，其次建筑
@@ -171,30 +173,30 @@ export class Input {
   }
 
   startPowerTarget(index) {
-    const w = this.world;
+    const w = this.world, me = w.localSide;
     if (w.observing || w.replaying || w.winner || w.rift || this.game.paused) return;
     this.sound.unlock();
-    const list = factionPowers(w.sides.player.faction);
+    const list = factionPowers(w.sides[me].faction);
     const power = list[index];
     if (!power) return;
     if (this.game.powerTarget === power.id) {
       this.setPowerTarget(null);
       return;
     }
-    const status = canCastPower(w, 'player', power.id);
+    const status = canCastPower(w, me, power.id);
     if (!status.ok) {
-      w.messages.push({ side: 'player', text: status.cd ? `${power.name}充能中（${Math.ceil(status.cd / TICK_RATE)}s）` : status.reason, ttl: 70 });
+      w.messages.push({ side: me, text: status.cd ? `${power.name}充能中（${Math.ceil(status.cd / TICK_RATE)}s）` : status.reason, ttl: 70 });
       this.sound.play({ type: 'error' });
       return;
     }
     this.setPowerTarget(power.id);
-    w.messages.push({ side: 'player', text: `选择「${power.name}」目标区域（右键/Esc 取消）`, ttl: 110 });
+    w.messages.push({ side: me, text: `选择「${power.name}」目标区域（右键/Esc 取消）`, ttl: 110 });
   }
 
   riftAction(action) {
-    const w = this.world, r = w.rift, game = this.game;
+    const w = this.world, me = w.localSide, r = w.rift, game = this.game;
     if (!r || w.winner || (w.observing && action !== 'site')) return;
-    const u = r.pilots.player.unit, p = r.sites[r.index];
+    const u = r.pilots[me]?.unit, p = r.sites[r.index];
     this.sound.unlock();
     if (action === 'site' || action === 'pilot') {
       const focus = action === 'site' ? p : u;
@@ -207,13 +209,13 @@ export class Input {
     if (game.paused) return;
     game.userPlay = true;
     if (action === 'placeNearBase') {
-      if (w.sides.player.placing && !w.issueCommand('player', { type: action })) {
+      if (w.sides[me].placing && !w.issueCommand(me, { type: action })) {
         this.placeFailedUntil = w.tickCount + 90;
         this.sound.play({ type: 'error' });
-        w.messages.push({ side: 'player', text: '基地周围无空位，请手动选址', ttl: 90 });
+        w.messages.push({ side: me, text: '基地周围无空位，请手动选址', ttl: 90 });
       }
     } else if (action === 'rally') {
-      if (!w.issueCommand('player', { type: 'contest' })) return;
+      if (!w.issueCommand(me, { type: 'contest' })) return;
       this.setBlink(false);
       this.setNova(false);
       this._clearSuperTarget();
@@ -222,14 +224,14 @@ export class Input {
       this.riftAction('site');
     } else if (u && !u.stun) {
       if (action === 'nova') {
-        if (r.charge.player >= RIFT.nova.maxCharge) {
+        if (r.charge[me] >= RIFT.nova.maxCharge) {
           this.setNova(!game.novaTarget);
           if (game.novaTarget && Math.hypot(u.x - this.cam.x, u.y - this.cam.y) > this.cam.dist * .5) this.riftAction('pilot');
         } else this.sound.play({ type: 'error' });
       } else if (action === 'blink' && !u.anchor && w.tickCount >= u.blinkReady) {
         this.setBlink(!game.blinkTarget);
         if (game.blinkTarget && Math.hypot(u.x - this.cam.x, u.y - this.cam.y) > this.cam.dist * .5) this.riftAction('pilot');
-      } else if (!w.issueCommand('player', { type: action })) {
+      } else if (!w.issueCommand(me, { type: action })) {
         this.sound.play({ type: 'error' });
       }
     }
@@ -237,9 +239,9 @@ export class Input {
   }
 
   placingAt(t) {
-    const w = this.world, item = w.sides.player.placing;
+    const w = this.world, me = w.localSide, item = w.sides[me]?.placing;
     // 星核前线仍可选兵下令，只有基地建造范围内的点击才交给放置操作。
-    return !w.observing && item && (!w.rift || w.inBuildRange('player', item, Math.floor(t.x), Math.floor(t.y)));
+    return !w.observing && item && (!w.rift || w.inBuildRange(me, item, Math.floor(t.x), Math.floor(t.y)));
   }
 
   onDown(e) {
@@ -249,12 +251,12 @@ export class Input {
     const rect = this.cv.getBoundingClientRect();
     const px = e.clientX - rect.left, py = e.clientY - rect.top;
     const t = this.s2t(px, py);
-    const w = this.world;
+    const w = this.world, me = w.localSide;
 
     if (this.game.novaTarget) {
       if (e.button === 2 || this.game.paused) this.setNova(false);
       else if (e.button === 0 && this.renderer) {
-        if (w.issueCommand('player', { type: 'nova', x: t.x, y: t.y })) this.setNova(false);
+        if (w.issueCommand(me, { type: 'nova', x: t.x, y: t.y })) this.setNova(false);
         else this.sound.play({ type: 'error' });
       }
       return;
@@ -262,7 +264,7 @@ export class Input {
     if (this.game.blinkTarget) {
       if (e.button === 2 || this.game.paused) this.setBlink(false);
       else if (e.button === 0 && this.renderer) {
-        if (w.issueCommand('player', { type: 'blink', x: t.x, y: t.y })) this.setBlink(false);
+        if (w.issueCommand(me, { type: 'blink', x: t.x, y: t.y })) this.setBlink(false);
         else this.sound.play({ type: 'error' });
       }
       return;
@@ -270,7 +272,7 @@ export class Input {
     if (this.game.powerTarget) {
       if (e.button === 2 || this.game.paused) this.setPowerTarget(null);
       else if (e.button === 0 && this.renderer) {
-        if (w.issueCommand('player', { type: 'power', power: this.game.powerTarget, x: t.x, y: t.y })) {
+        if (w.issueCommand(me, { type: 'power', power: this.game.powerTarget, x: t.x, y: t.y })) {
           this.game.markers.push({ x: t.x, y: t.y, type: 'attack', ttl: 30, max: 30 });
           this.setPowerTarget(null);
         } else {
@@ -282,7 +284,7 @@ export class Input {
     if (e.button === 0) {
       // 超级武器落点瞄准
       if (this.superTarget) {
-        const ok = w.issueCommand('player', { type: 'superstrike', x: t.x, y: t.y });
+        const ok = w.issueCommand(me, { type: 'superstrike', x: t.x, y: t.y });
         if (ok) this.game.markers.push({ x: t.x, y: t.y, type: 'attack', ttl: 30, max: 30 });
         this._clearSuperTarget();
         this.updateCursorState();
@@ -291,7 +293,7 @@ export class Input {
       // 建筑放置模式
       if (this.placingAt(t)) {
         if (w.rift && (this.game.paused || w.winner)) return;
-        w.issueCommand('player', { type: 'build', tx: t.x, ty: t.y });
+        w.issueCommand(me, { type: 'build', tx: t.x, ty: t.y });
         return;
       }
       // A 攻击移动模式（Shift=排队追加，不退出模式）；点到具体敌人=点名攻击（经典 RTS 手感）
@@ -299,10 +301,10 @@ export class Input {
         const ids = this.selectedUnits().map(u => u.id);
         if (ids.length) {
           const foe = this.pickAt(t.x, t.y);
-          if (foe && !w.allied('player', foe.side)) {
-            w.issueCommand('player', { type: 'attack', ids, targetId: foe.id, queued: e.shiftKey });
+          if (foe && !w.allied(me, foe.side)) {
+            w.issueCommand(me, { type: 'attack', ids, targetId: foe.id, queued: e.shiftKey });
           } else {
-            w.issueCommand('player', { type: 'attackmove', ids, x: t.x, y: t.y, queued: e.shiftKey });
+            w.issueCommand(me, { type: 'attackmove', ids, x: t.x, y: t.y, queued: e.shiftKey });
           }
           this.game.markers.push({ x: t.x, y: t.y, type: 'attack', ttl: 30, max: 30 });
         }
@@ -313,7 +315,7 @@ export class Input {
       if (this.patrolMode) {
         const ids = this.selectedUnits().filter(u => u.type !== 'harvester').map(u => u.id);
         if (ids.length) {
-          w.issueCommand('player', { type: 'patrol', ids, x: t.x, y: t.y, queued: e.shiftKey });
+          w.issueCommand(me, { type: 'patrol', ids, x: t.x, y: t.y, queued: e.shiftKey });
           this.game.markers.push({ x: t.x, y: t.y, type: 'move', ttl: 30, max: 30 });
         }
         if (!e.shiftKey) { this.patrolMode = false; this.updateCursorState(); }
@@ -322,7 +324,7 @@ export class Input {
       this.dragStart = { x: px, y: py, shift: e.shiftKey };
     } else if (e.button === 2) {
       if (this.superTarget) { this._clearSuperTarget(); this.updateCursorState(); return; }
-      if (this.placingAt(t)) { w.issueCommand('player', { type: 'cancelPlace' }); return; }
+      if (this.placingAt(t)) { w.issueCommand(me, { type: 'cancelPlace' }); return; }
       if (this.attackMove && !e.shiftKey) { this.attackMove = false; this.updateCursorState(); return; }
       if (this.patrolMode && !e.shiftKey) { this.patrolMode = false; this.updateCursorState(); return; }
       this.rightCommand(t.x, t.y, e.shiftKey);
@@ -331,13 +333,13 @@ export class Input {
 
   // 超级武器瞄准模式（侧栏按钮 / V 键进入，左键落点，右键/ESC 取消）
   startSuperTarget() {
-    const w = this.world;
+    const w = this.world, me = w.localSide;
     if (w.observing || w.replaying) return;
-    if (!w.upgrades.player.owned.has('super')) return;
-    const isNuke = w.sides.player.faction === 'enemy';
+    if (!w.upgrades[me].owned.has('super')) return;
+    const isNuke = w.sides[me].faction === 'enemy';
     const label = isNuke ? '战术核导弹' : '天基离子炮';
-    if ((w.superCd.player ?? 0) > 0) {
-      w.messages.push({ side: 'player', text: `${label}充能中（${Math.ceil(w.superCd.player / 30)}s）`, ttl: 70 });
+    if ((w.superCd[me] ?? 0) > 0) {
+      w.messages.push({ side: me, text: `${label}充能中（${Math.ceil(w.superCd[me] / 30)}s）`, ttl: 70 });
       this.sound.play({ type: 'error' });
       return;
     }
@@ -347,13 +349,13 @@ export class Input {
     this.superTarget = true;
     this.game.superTargeting = true; // 渲染层画落点预览圈
     this.attackMove = false;
-    w.messages.push({ side: 'player', text: `选择${label}落点（右键取消）`, ttl: 110 });
+    w.messages.push({ side: me, text: `选择${label}落点（右键取消）`, ttl: 110 });
     this.updateCursorState();
   }
 
   // 终极英雄单位主动大招（W 键 / 指挥坞按钮）：泰坦朝光标或锁定目标发射电磁贯穿炮，天启冲锋，航母蜂群齐射
   castSelectedHeroSkill() {
-    const w = this.world;
+    const w = this.world, me = w.localSide;
     if (w.observing || w.winner || this.game.paused) return false;
     this.sound.unlock();
     const heroUnits = this.selectedUnits().filter(u => HERO_SKILLS[u.type]);
@@ -364,12 +366,12 @@ export class Input {
       tx = p.x; ty = p.y;
     }
     this.game.userPlay = true;
-    const ok = w.issueCommand('player', { type: 'unitSkill', ids: heroUnits.map(u => u.id), x: tx, y: ty });
+    const ok = w.issueCommand(me, { type: 'unitSkill', ids: heroUnits.map(u => u.id), x: tx, y: ty });
     if (!ok) {
       const minCd = Math.min(...heroUnits.map(u => u.skillCd || 0));
       if (minCd > 0) {
         const spec = HERO_SKILLS[heroUnits[0].type];
-        w.messages.push({ side: 'player', text: `${spec.name}冷却中（${Math.ceil(minCd / TICK_RATE)}s）`, ttl: 70 });
+        w.messages.push({ side: me, text: `${spec.name}冷却中（${Math.ceil(minCd / TICK_RATE)}s）`, ttl: 70 });
       }
       this.sound.play({ type: 'error' });
     }
@@ -382,7 +384,7 @@ export class Input {
   }
 
   rightCommand(wx, wy, queued = false) {
-    const w = this.world;
+    const w = this.world, me = w.localSide;
     if (w.observing || w.replaying) return;
     const units = this.selectedUnits();
     const buildings = this.selectedBuildings();
@@ -392,7 +394,7 @@ export class Input {
     if (!units.length && buildings.length) {
       let set = 0;
       for (const b of buildings) {
-        if (BUILDINGS[b.type]?.produces) { w.issueCommand('player', { type: 'rally', id: b.id, x: wx, y: wy }); set++; }
+        if (BUILDINGS[b.type]?.produces) { w.issueCommand(me, { type: 'rally', id: b.id, x: wx, y: wy }); set++; }
       }
       if (set) {
         this.game.markers.push({ x: wx, y: wy, type: 'move', ttl: 30, max: 30 });
@@ -406,14 +408,14 @@ export class Input {
     // 巡逻模式：右键定第二点
     if (this.patrolMode && units.some(u => u.type !== 'harvester')) {
       const cids = units.filter(u => u.type !== 'harvester').map(u => u.id);
-      w.issueCommand('player', { type: 'patrol', ids: cids, x: wx, y: wy, queued });
+      w.issueCommand(me, { type: 'patrol', ids: cids, x: wx, y: wy, queued });
       this.game.markers.push({ x: wx, y: wy, type: 'move', ttl: 30, max: 30 });
       if (!queued) { this.patrolMode = false; this.updateCursorState(); }
       return;
     }
 
-    if (target && !w.allied('player', target.side)) {
-      w.issueCommand('player', { type: 'attack', ids, targetId: target.id, queued });
+    if (target && !w.allied(me, target.side)) {
+      w.issueCommand(me, { type: 'attack', ids, targetId: target.id, queued });
       this.game.markers.push({ x: wx, y: wy, type: 'attack', ttl: 30, max: 30 });
       return;
     }
@@ -422,13 +424,13 @@ export class Input {
       // 点到矿区：矿车去采矿，其余选中单位移动到同一点（经典红警行为）
       const harvIds = units.filter(u => u.type === 'harvester').map(u => u.id);
       const otherIds = ids.filter(id => !harvIds.includes(id));
-      w.issueCommand('player', { type: 'harvest', ids: harvIds, queued });
-      if (otherIds.length) w.issueCommand('player', { type: 'move', ids: otherIds, x: wx, y: wy, queued });
+      w.issueCommand(me, { type: 'harvest', ids: harvIds, queued });
+      if (otherIds.length) w.issueCommand(me, { type: 'move', ids: otherIds, x: wx, y: wy, queued });
       this.game.markers.push({ x: wx, y: wy, type: 'move', ttl: 30, max: 30 });
       return;
     }
     const am = this.attackMove ? 'attackmove' : 'move';
-    w.issueCommand('player', { type: am, ids, x: wx, y: wy, queued });
+    w.issueCommand(me, { type: am, ids, x: wx, y: wy, queued });
     this.game.markers.push({ x: wx, y: wy, type: am === 'attackmove' ? 'attack' : 'move', ttl: 30, max: 30 });
     if (!queued && this.attackMove) { this.attackMove = false; this.updateCursorState(); }
   }
@@ -446,7 +448,7 @@ export class Input {
       const armed = this.selectedUnits().some(u => u.weapon);
       const picked = overMap ? this.pickAt(t.x, t.y) : null;
       this.game.hoverId = picked?.id ?? null;
-      this.hoverEnemy = !!(armed && picked?.side && this.world.hostile('player', picked.side));
+      this.hoverEnemy = !!(armed && picked?.side && this.world.hostile(this.world.localSide, picked.side));
       this.updateCursorState();
     }
 
@@ -481,7 +483,8 @@ export class Input {
       const b = this.s2t(Math.max(box.x0, box.x1), Math.max(box.y0, box.y1));
       const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x);
       const y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
-      let units = this.world.unitsOf('player')
+      const me = this.world.localSide;
+      let units = this.world.unitsOf(me)
         .filter(u => u.x >= x0 && u.x <= x1 && u.y >= y0 && u.y <= y1);
       // 框到混合部队：只留战斗单位（矿车/MCV 不参战，避免一波 A 把经济送掉）
       const combat = units.filter(u => u.weapon);
@@ -504,8 +507,9 @@ export class Input {
     const t = this.s2t(cx, cy);
     const picked = this.pickAt(t.x, t.y);
     const ctrl = e.ctrlKey || e.metaKey;
-    if (picked && picked.side === 'player' && ctrl && picked.kind === 'unit') {
-      const ids = this.world.unitsOf('player')
+    const me = this.world.localSide;
+    if (picked && picked.side === me && ctrl && picked.kind === 'unit') {
+      const ids = this.world.unitsOf(me)
         .filter(u => u.type === picked.type && this.onScreen(u)).map(u => u.id);
       if (!shift) this.game.selection.clear();
       ids.forEach(id => this.game.selection.add(id));
@@ -518,7 +522,7 @@ export class Input {
       return;
     }
     if (!shift) this.game.selection.clear();
-    if (picked && picked.side === 'player') {
+    if (picked && picked.side === me) {
       this.game.selection.add(picked.id);
       this.game.userPlay = true;
       this.sound.play({
@@ -528,7 +532,7 @@ export class Input {
       });
       const now = performance.now();
       if (this.lastClick && now - this.lastClick.t < 350 && this.lastClick.type === picked.type) {
-        const ids = this.world.unitsOf('player')
+        const ids = this.world.unitsOf(me)
           .filter(u => u.type === picked.type && this.onScreen(u)).map(u => u.id);
         ids.forEach(id => this.game.selection.add(id));
         this.lastClick = null;
@@ -591,9 +595,10 @@ export class Input {
     // 第一指也可能是双指手势的开头，落点类命令只能在松手时执行。
     const targeting = this.game.blinkTarget || this.game.novaTarget || this.game.powerTarget || this.superTarget || this.attackMove || this.patrolMode;
     let build = null;
-    if (!targeting && this.world.sides.player.placing) {
+    const me = this.world.localSide;
+    if (!targeting && this.world.sides[me]?.placing) {
       const { px, py } = this.canvasPos(finger);
-      if (this.placingAt(this.s2t(px, py))) build = this.world.sides.player.placing;
+      if (this.placingAt(this.s2t(px, py))) build = this.world.sides[me].placing;
     }
     this.touchTap = { x, y, targeting: targeting || build, build, blink: this.game.blinkTarget, nova: this.game.novaTarget };
     if (this.touchTap.targeting) {
@@ -649,7 +654,7 @@ export class Input {
       if (document.elementFromPoint(clientX, clientY) !== this.cv) this.cancelTouch();
       else if (tap.build) {
         const { px, py } = this.canvasPos(point);
-        if (tap.build === this.world.sides.player.placing && this.placingAt(this.s2t(px, py))) this.onDown(point);
+        if (tap.build === this.world.sides[this.world.localSide]?.placing && this.placingAt(this.s2t(px, py))) this.onDown(point);
       } else if ((!tap.blink || this.game.blinkTarget) && (!tap.nova || this.game.novaTarget)) this.onDown(point);
     } else this.onUp(point);
   }
@@ -671,7 +676,7 @@ export class Input {
 
   focusSeat(side) {
     const world = this.world;
-    if (!world.spectating && !world.allied('player', side)) return;
+    if (!world.spectating && !world.allied(world.localSide, side)) return;
     const buildings = world.buildingsOf(side);
     const target = buildings.find(building => building.type === 'yard') ?? buildings[0] ?? world.unitsOf(side)[0];
     if (!target) return;
@@ -680,9 +685,9 @@ export class Input {
   }
 
   selectControlGroup(k, forceFocus = false) {
-    const w = this.world;
+    const w = this.world, me = w.localSide;
     if (!this.groups[k]?.length) return false;
-    this.groups[k] = this.groups[k].filter(id => w.entities.get(id)?.side === 'player');
+    this.groups[k] = this.groups[k].filter(id => w.entities.get(id)?.side === me);
     if (!this.groups[k].length) return false;
     this.game.selection = new Set(this.groups[k]);
     const grpUnits = this.groups[k].map(id => w.entities.get(id)).filter(u => u?.kind === 'unit');
@@ -736,7 +741,7 @@ export class Input {
             else this.castSelectedHeroSkill();
             this.updateCursorState();
             return;
-          case 'surge': if (!w.observing) w.issueCommand('player', { type: 'surge' }); this.updateCursorState(); return;
+          case 'surge': if (!w.observing) w.issueCommand(w.localSide, { type: 'surge' }); this.updateCursorState(); return;
           case 'attackmove': if (ids.length) this.attackMove = true; this.updateCursorState(); return;
           case 'patrol':
             if (this.selectedUnits().some(u => u.type !== 'harvester')) { this.patrolMode = true; this.attackMove = false; this.updateCursorState(); return; }
@@ -744,16 +749,16 @@ export class Input {
               const bs = this.selectedBuildings().filter(b => b.hp < b.maxHp || b.repairSelf);
               if (bs.length) {
                 const turningOn = bs.some(b => !b.repairSelf);
-                for (const b of bs) w.issueCommand('player', { type: 'repairBuilding', id: b.id });
-                w.messages.push({ side: 'player', text: turningOn ? '建筑开始挂机维修（$0.5/HP）' : '已停止维修', ttl: 90 });
+                for (const b of bs) w.issueCommand(w.localSide, { type: 'repairBuilding', id: b.id });
+                w.messages.push({ side: w.localSide, text: turningOn ? '建筑开始挂机维修（$0.5/HP）' : '已停止维修', ttl: 90 });
                 this.game.userPlay = true;
               }
             }
             this.updateCursorState();
             return;
-          case 'hold': if (ids.length) w.issueCommand('player', { type: 'hold', ids }); this.updateCursorState(); return;
+          case 'hold': if (ids.length) w.issueCommand(w.localSide, { type: 'hold', ids }); this.updateCursorState(); return;
           case 'idle': {
-            const idle = w.unitsOf('player').filter(u => u.weapon && (!u.order || u.order.type === 'idle') && (!u.oq || !u.oq.length));
+            const idle = w.unitsOf(w.localSide).filter(u => u.weapon && (!u.order || u.order.type === 'idle') && (!u.oq || !u.oq.length));
             if (idle.length) {
               this.idleIdx = ((this.idleIdx ?? -1) + 1) % idle.length;
               const pick = idle[this.idleIdx % idle.length];
@@ -770,26 +775,30 @@ export class Input {
             return;
           }
           case 'superweapon': this.startSuperTarget(); this.updateCursorState(); return;
-          case 'stop': w.issueCommand('player', { type: 'stop', ids }); this.updateCursorState(); return;
-          case 'deploy': w.issueCommand('player', { type: 'deploy', ids }); this.updateCursorState(); return;
+          case 'stop': w.issueCommand(w.localSide, { type: 'stop', ids }); this.updateCursorState(); return;
+          case 'deploy': w.issueCommand(w.localSide, { type: 'deploy', ids }); this.updateCursorState(); return;
           case 'tabBuildings': document.querySelector('.tab[data-tab="buildings"]')?.click(); this.updateCursorState(); return;
           case 'tabInfantry': document.querySelector('.tab[data-tab="infantry"]')?.click(); this.updateCursorState(); return;
           case 'tabVehicles': document.querySelector('.tab[data-tab="vehicles"]')?.click(); this.updateCursorState(); return;
           case 'tabTech': document.querySelector('.tab[data-tab="tech"]')?.click(); this.updateCursorState(); return;
           case 'sell': {
             const b = this.selectedBuildings()[0];
-            if (b) { w.issueCommand('player', { type: 'sell', id: b.id }); this.game.selection.delete(b.id); }
+            if (b) { w.issueCommand(w.localSide, { type: 'sell', id: b.id }); this.game.selection.delete(b.id); }
             this.updateCursorState();
             return;
           }
-          case 'pause': this.game.paused = !this.game.paused; this.updateCursorState(); return;
+          case 'pause':
+            if (this.game.onTogglePause) this.game.onTogglePause();
+            else this.game.paused = !this.game.paused;
+            this.updateCursorState();
+            return;
           case 'home': {
             if (w.observing) {
-              const living = w.sideIds.filter(side => !w.eliminated.has(side) && (w.spectating || w.allied('player', side)));
+              const living = w.sideIds.filter(side => !w.eliminated.has(side) && (w.spectating || w.allied(w.localSide, side)));
               if (!living.length) break;
               this.baseIndex = ((this.baseIndex ?? -1) + 1) % living.length;
               this.focusSeat(living[this.baseIndex]);
-            } else this.focusSeat('player');
+            } else this.focusSeat(w.localSide);
             this.updateCursorState();
             return;
           }
@@ -802,7 +811,7 @@ export class Input {
         case 'j': this.riftAction('pilot'); break;
         case 'l': this.riftAction('placeNearBase'); break;
         case 'i': { // 选中空闲采矿车
-          const harvs = w.unitsOf('player').filter(u => u.type === 'harvester' && u.harvest?.state === 'idle' && !u.path);
+          const harvs = w.unitsOf(w.localSide).filter(u => u.type === 'harvester' && u.harvest?.state === 'idle' && !u.path);
           if (harvs.length) {
             if (e.shiftKey) harvs.forEach(u => this.game.selection.add(u.id));
             else this.game.selection = new Set(harvs.map(u => u.id));
@@ -811,7 +820,7 @@ export class Input {
           break;
         }
         case 'y': { // 全选所有战斗单位（跨屏，经典 Ctrl+T 变体）
-          const ids2 = w.unitsOf('player').filter(u => u.weapon).map(u => u.id);
+          const ids2 = w.unitsOf(w.localSide).filter(u => u.weapon).map(u => u.id);
           if (ids2.length) {
             this.game.selection = new Set(ids2);
             this.sound.play({ type: 'select' });
@@ -822,8 +831,8 @@ export class Input {
           this.sound.setSetting('muted', !this.sound.settings.muted);
           document.getElementById('muteChk').checked = this.sound.settings.muted;
           break;
-        case '=': case '+': this.game.speedIdx = Math.min(this.game.SPEEDS.length - 1, this.game.speedIdx + 1); break;
-        case '-': case '_': this.game.speedIdx = Math.max(0, this.game.speedIdx - 1); break;
+        case '=': case '+': if (!this.game.isLan) this.game.speedIdx = Math.min(this.game.SPEEDS.length - 1, this.game.speedIdx + 1); break;
+        case '-': case '_': if (!this.game.isLan) this.game.speedIdx = Math.max(0, this.game.speedIdx - 1); break;
         case 'f1': // P2-10 游戏内帮助面板（进阶操作教学常驻游戏内）
           document.getElementById('helpPanel')?.classList.toggle('hidden');
           e.preventDefault();
@@ -832,8 +841,8 @@ export class Input {
           e.preventDefault?.();
           const idx = Number(k.slice(1)) - 2;
           if (w.rift) {
-            const pending = w.rift.pendingModule?.player;
-            if (pending?.choices?.[idx]) w.issueCommand('player', { type: 'pickModule', id: pending.choices[idx] });
+            const pending = w.rift.pendingModule?.[w.localSide];
+            if (pending?.choices?.[idx]) w.issueCommand(w.localSide, { type: 'pickModule', id: pending.choices[idx] });
           } else if (idx < 2) {
             this.startPowerTarget(idx);
           }
@@ -844,7 +853,7 @@ export class Input {
           const idx = Number(k.slice(1)) - 5;
           if (opts?.[idx]) {
             e.preventDefault?.();
-            w.issueCommand('player', { type: 'pickChoice', id: opts[idx].id });
+            w.issueCommand(w.localSide, { type: 'pickChoice', id: opts[idx].id });
           }
           break;
         }
@@ -857,7 +866,7 @@ export class Input {
             document.getElementById('helpPanel')?.classList.add('hidden');
             break;
           }
-          if (!w.observing && w.sides.player.placing) w.issueCommand('player', { type: 'cancelPlace' });
+          if (!w.observing && w.sides[w.localSide]?.placing) w.issueCommand(w.localSide, { type: 'cancelPlace' });
           this.attackMove = false;
           this._clearSuperTarget();
           this.setPowerTarget(null);
@@ -865,7 +874,7 @@ export class Input {
           document.getElementById('settings')?.classList.add('hidden'); // 顺手收起设置面板
           break;
         case ' ': { // 空格：循环跳转警报点（多线作战逐个巡检，再按下一个）
-          const al = w.alerts.filter(alert => w.spectating || w.allied('player', alert.side));
+          const al = w.alerts.filter(alert => w.spectating || w.allied(w.localSide, alert.side));
           if (al.length) {
             this.alertCycle = (this.alertCycle ?? -1) + 1;
             const a = al[this.alertCycle % al.length];
@@ -898,9 +907,10 @@ export class Input {
   }
 
   updateCamera(dt) {
-    if (this.game.blinkTarget && (this.game.paused || this.world.winner || !this.world.rift?.pilots.player.unit)) this.setBlink(false);
-    if (this.game.novaTarget && (this.game.paused || this.world.winner || !this.world.rift?.pilots.player.unit || this.world.rift.charge.player < RIFT.nova.maxCharge)) this.setNova(false);
-    if (this.game.powerTarget && (this.game.paused || this.world.winner || !canCastPower(this.world, 'player', this.game.powerTarget).ok)) this.setPowerTarget(null);
+    const me = this.world.localSide;
+    if (this.game.blinkTarget && (this.game.paused || this.world.winner || !this.world.rift?.pilots[me]?.unit)) this.setBlink(false);
+    if (this.game.novaTarget && (this.game.paused || this.world.winner || !this.world.rift?.pilots[me]?.unit || this.world.rift.charge[me] < RIFT.nova.maxCharge)) this.setNova(false);
+    if (this.game.powerTarget && (this.game.paused || this.world.winner || !canCastPower(this.world, me, this.game.powerTarget).ok)) this.setPowerTarget(null);
     // Q/E 旋转视角
     if (this.keys.has('q')) { this.cam.yaw += dt * 1.8; this.game.userCam = true; }
     if (this.keys.has('e')) { this.cam.yaw -= dt * 1.8; this.game.userCam = true; }
