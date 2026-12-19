@@ -12,6 +12,11 @@ import {
   makeSnowPine, makeWillow, makeWildflowers, makeLilyPad, SIDE_COLORS,
 } from './models.js';
 import { ScenicWorld } from './scenicWorld.js';
+import {
+  getWeaponVfx, createProjectilePool, updateProjectileVisual, buildSignatureBeam,
+  triggerWeaponMuzzle, triggerWeaponImpact, spawnCookoffJet, DebrisSystem,
+  createMachRingPool, buildEmpDomeAndTendrils,
+} from './weaponVfx.js';
 import { isHeroSharedTexture } from './heroModels.js';
 import { PostFX } from './postfx.js';
 import { Particles } from './particles.js';
@@ -375,6 +380,9 @@ export class Renderer {
 
     this.particles = new Particles(this.scene, this.quality.particleBudget);
     this.particles.setCamera(this.cam3);
+    this.debris = new DebrisSystem(this.scene, 64);
+    this.machRings = createMachRingPool(this.scene, 28);
+    this.secondaryBooms = [];
     this.scenic = new ScenicWorld(this);
     this.scenic.rebuild(this.world, this.terrainField, this.worldFog?.uniforms, this.terrainEnvUniforms);
     this.postfx = new PostFX(this.renderer, !this.quality.postfx, this.quality.msaa);
@@ -1921,32 +1929,35 @@ export class Renderer {
     return this.hitGlowTex;
   }
 
+  spawnMachRing(x, y, z, yaw, colorHex = 0x52f2ff) {
+    if (!this.machRings) return;
+    const slot = this.machRings.pool[this.machRings.cursor++ % this.machRings.pool.length];
+    slot.mesh.position.set(x, y, z);
+    slot.mesh.rotation.set(0, -yaw + Math.PI / 2, 0);
+    slot.mesh.scale.setScalar(0.55);
+    slot.mat.color.setHex(colorHex);
+    slot.mat.opacity = 0.85;
+    slot.ttl = slot.max = 0.28;
+    slot.mesh.visible = true;
+  }
+
+  scheduleSecondaryBooms(x, y, bw, bh) {
+    this.secondaryBooms ??= [];
+    const count = bw >= 3 ? 3 : 2;
+    for (let i = 0; i < count; i++) {
+      this.secondaryBooms.push({
+        delay: 0.12 + i * 0.14,
+        x: x + (Math.random() - 0.5) * bw * 0.62,
+        y: y + (Math.random() - 0.5) * bh * 0.62,
+        r: 0.72 + Math.random() * 0.38,
+      });
+    }
+  }
+
   syncProjectiles() {
     const list = this.world.projectiles;
     if (!this.projPool) {
-      this.projPool = [];
-      const bodyGeo = new THREE.CylinderGeometry(0.036, 0.056, 0.36, 6);
-      bodyGeo.rotateX(Math.PI / 2); // 沿 +Z 朝向，配合 lookAt 直接指向目标
-      const flareGeo = new THREE.ConeGeometry(0.092, 0.48, 6, 1, true);
-      flareGeo.rotateX(-Math.PI / 2); // 尾焰向 -Z 喷射
-      const glowTex = this.ensureHitGlowTex();
-      for (let i = 0; i < 160; i++) {
-        const g = new THREE.Group();
-        const body = new THREE.Mesh(bodyGeo, new THREE.MeshBasicMaterial({ color: 0xffdfa0 }));
-        const flare = new THREE.Mesh(flareGeo, new THREE.MeshBasicMaterial({
-          color: 0xff9836, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-        }));
-        flare.position.z = -0.34;
-        const halo = new THREE.Sprite(new THREE.SpriteMaterial({
-          map: glowTex, color: 0xffb858, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false,
-        }));
-        halo.scale.setScalar(0.45);
-        g.add(body, flare, halo);
-        g.userData = { body, flare, halo };
-        g.visible = false;
-        this.scene.add(g);
-        this.projPool.push(g);
-      }
+      this.projPool = createProjectilePool(this.scene, this.ensureHitGlowTex(), 160);
     }
     this.projMeshMap ??= new Map();
     const live = new Set(list);
@@ -1955,7 +1966,7 @@ export class Renderer {
     }
     const used = new Set(this.projMeshMap.values());
     let pi = 0;
-    const flick = 0.85 + Math.sin((this.animTime ?? 0) * 58) * 0.22;
+    const trailLive = new Set();
     for (const p of list) {
       if (!this.projMeshMap.has(p)) {
         while (pi < this.projPool.length && used.has(this.projPool[pi])) pi++;
@@ -1964,62 +1975,13 @@ export class Renderer {
         this.projMeshMap.set(p, this.projPool[pi]);
       }
       const m = this.projMeshMap.get(p);
-      const { body, flare, halo } = m.userData;
       m.visible = true;
-      const alt0 = p.alt0 ?? 0.35;
-      const k = Math.min(1, Math.max(0, 1 - Math.hypot(p.x - p.tx, p.y - p.ty) / (p.totalDist || 1)));
-      const cy = alt0 + (0.35 - alt0) * k;
-      m.position.set(p.x, cy, p.y);
-      m.lookAt(p.tx, 0.35, p.ty);
-      const isMissile = !!p.homing || (p.splash || 0) >= 1.2;
-      const isPlasma = p.dtype === 'energy';
-      body.material.color.setHex(isPlasma ? 0xc8fcff : isMissile ? 0xffe4b8 : 0xfff0b0);
-      flare.material.color.setHex(isPlasma ? 0x45e8ff : isMissile ? 0xff7b24 : 0xffbe50);
-      halo.material.color.setHex(isPlasma ? 0x52f0ff : isMissile ? 0xff9238 : 0xffd070);
-      if (isMissile) {
-        m.scale.set(1.22, 1.22, 1.48);
-        flare.scale.set(1.15, 1.15, 1.25 * flick);
-        flare.material.opacity = 0.92;
-        halo.scale.setScalar(0.56 * flick);
-        halo.material.opacity = 0.78;
-      } else if (isPlasma) {
-        m.scale.set(1.15, 1.15, 1.35);
-        flare.scale.set(0.9, 0.9, 1.15);
-        flare.material.opacity = 0.85;
-        halo.scale.setScalar(0.62);
-        halo.material.opacity = 0.88;
-      } else {
-        m.scale.set(0.92, 0.92, 1.15);
-        flare.scale.set(0.58, 0.58, 0.95);
-        flare.material.opacity = 0.65;
-        halo.scale.setScalar(0.32);
-        halo.material.opacity = 0.52;
-      }
-    }
-
-    // 弹道烟迹与能量拖尾：按位移补插粒子（导弹厚烟+火星 / 等离子电光粒子 / 炮弹微烟）
-    const trailLive = new Set();
-    for (const p of list) {
       trailLive.add(p);
-      const last = this.trailMap.get(p);
-      const alt0 = p.alt0 ?? 0.35;
-      const k = Math.min(1, Math.max(0, 1 - Math.hypot(p.x - p.tx, p.y - p.ty) / (p.totalDist || 1)));
-      const cy = alt0 + (0.35 - alt0) * k;
-      if (last && this.animDt > 0) {
-        const d = Math.hypot(p.x - last.x, p.y - last.z);
-        const isMissile = !!p.homing || (p.splash || 0) >= 1.2;
-        const isPlasma = p.dtype === 'energy';
-        const step = isMissile ? 0.24 : isPlasma ? 0.30 : 0.42;
-        if (d > step) {
-          const kind = isPlasma ? 'plasma' : isMissile ? 'missile' : 'shell';
-          const col = isPlasma ? 0x52f0ff : 0xffb858;
-          this.particles.trail((p.x + last.x) / 2, (p.y + last.z) / 2, kind, (cy + (last.y ?? cy)) * 0.5, col);
-          this.particles.trail(p.x, p.y, kind, cy, col);
-          this.trailMap.set(p, { x: p.x, y: cy, z: p.y });
-        }
-      } else {
-        this.trailMap.set(p, { x: p.x, y: cy, z: p.y });
-      }
+      const vfx = getWeaponVfx(p.weapon);
+      const nextPos = updateProjectileVisual(
+        m, p, vfx, this.animTime ?? 0, this.particles, this.trailMap.get(p), this.animDt ?? 0, this,
+      );
+      if (nextPos) this.trailMap.set(p, nextPos);
     }
     for (const k of this.trailMap.keys()) if (!trailLive.has(k)) this.trailMap.delete(k);
   }
@@ -2182,19 +2144,24 @@ export class Renderer {
         }
         this.addShake(0.42);
       } else if (f.type === 'turretPop') {
-        // 重坦殉爆炮塔飞天抛物线翻滚演出
+        // 重坦殉爆炮塔飞天抛物线翻滚演出 + 弹药架高压垂直火柱（Cook-off！）+ 3D 弹片崩飞
         if (!f._mesh) {
+          spawnCookoffJet(this.particles, f.x, f.y);
+          this.debris?.burst(f.x, 0.45, f.y, 7, 1.15, true);
           const g = new THREE.Group();
-          const darkMat = new THREE.MeshStandardMaterial({ color: 0x242930, roughness: 0.78, metalness: 0.45, emissive: 0x551806, emissiveIntensity: 0.7 });
-          const body = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.24, 0.42), darkMat);
-          const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.048, 0.68, 6), darkMat.clone());
-          barrel.rotation.z = -Math.PI / 2; barrel.position.set(0.44, 0.02, 0);
-          g.add(body, barrel);
+          const darkMat = new THREE.MeshStandardMaterial({ color: 0x1b2026, roughness: 0.80, metalness: 0.56, emissive: 0x5c1a06, emissiveIntensity: 0.34 });
+          const body = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 0.20, 6), darkMat);
+          body.scale.set(1.25, 1, 0.95);
+          const mantlet = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.22), darkMat.clone());
+          mantlet.position.set(0.26, 0.02, 0);
+          const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.048, 0.78, 8), darkMat.clone());
+          barrel.rotation.z = -Math.PI / 2; barrel.position.set(0.56, 0.02, 0);
+          g.add(body, mantlet, barrel);
           const seed = Math.abs(Math.sin(f.x * 12.9898 + f.y * 78.233)) * 6.283;
-          f._vx = Math.cos(seed) * 1.9;
-          f._vz = Math.sin(seed) * 1.9;
-          f._rx = 6.5 + (seed % 3.5);
-          f._rz = 5.2 + (seed % 4.1);
+          f._vx = Math.cos(seed) * 2.1;
+          f._vz = Math.sin(seed) * 2.1;
+          f._rx = 6.8 + (seed % 3.5);
+          f._rz = 5.4 + (seed % 4.1);
           f._mesh = g;
           this.scene.add(g);
         }
@@ -2590,25 +2557,51 @@ export class Renderer {
         baseFlash.material.opacity = Math.max(0, 1 - k * 2.3) * 0.85;
       } else if (f.type === 'shieldHit' && !f._done) {
         f._done = true;
-        this.particles.ring(f.x, f.y, 0.25, f.r || 1.0, 0x57ecff, 0.26);
+        this.particles.ring(f.x, f.y, 0.25, f.r || 1.0, 0x57ecff, 0.28);
+        for (let i = 0; i < 10; i++) {
+          const ang = (i / 10) * Math.PI * 2 + Math.random() * 0.3;
+          this.particles.spawn({
+            layer: 'spark', x: f.x + Math.cos(ang) * 0.45, y: 0.85, z: f.y + Math.sin(ang) * 0.45,
+            vx: Math.cos(ang) * 2.8, vy: 1.0 + Math.random() * 1.6, vz: Math.sin(ang) * 2.8,
+            life: 0.24, size: 0.16, sizeEnd: 0.03, col0: 0xffffff, col1: 0x4ef0ff, alpha: 0.96,
+          });
+        }
       } else if (f.type === 'scan' && !f._done) {
         f._done = true;
         this.particles.ring(f.x, f.y, 0.6, f.r || 10, 0x59e9ff, 0.85);
         this.particles.ring(f.x, f.y, 0.2, (f.r || 10) * 0.55, 0xa8f6ff, 0.55);
-      } else if (f.type === 'emp' && !f._done) {
-        f._done = true;
+      } else if (f.type === 'emp') {
         const r = f.r || 4.5;
-        this.particles.ring(f.x, f.y, 0.3, r, 0x67f0ff, 0.48);
-        this.particles.ring(f.x, f.y, 0.15, r * 1.18, 0xffffff, 0.36);
-        for (let i = 0; i < 24; i++) {
-          const ang = (i / 24) * Math.PI * 2;
-          this.particles.spawn({
-            x: f.x + Math.cos(ang) * 0.5, y: 0.4, z: f.y + Math.sin(ang) * 0.5,
-            vx: Math.cos(ang) * r * 1.9, vy: 1.0 + Math.random() * 1.8, vz: Math.sin(ang) * r * 1.9,
-            life: 0.38, size: 0.18, sizeEnd: 0.02, col0: 0xffffff, col1: 0x45d2ff, alpha: 0.95,
-          });
+        if (!f._done) {
+          f._done = true;
+          this.particles.ring(f.x, f.y, 0.3, r, 0x67f0ff, 0.48);
+          this.particles.ring(f.x, f.y, 0.15, r * 1.18, 0xffffff, 0.36);
+          for (let i = 0; i < 28; i++) {
+            const ang = (i / 28) * Math.PI * 2;
+            this.particles.spawn({
+              layer: 'spark', x: f.x + Math.cos(ang) * 0.5, y: 0.4, z: f.y + Math.sin(ang) * 0.5,
+              vx: Math.cos(ang) * r * 1.9, vy: 1.0 + Math.random() * 1.8, vz: Math.sin(ang) * r * 1.9,
+              life: 0.42, size: 0.20, sizeEnd: 0.02, col0: 0xffffff, col1: 0x45d2ff, alpha: 0.96,
+            });
+          }
+          this.addShake(0.36);
         }
-        this.addShake(0.32);
+        if (!f._mesh) {
+          f._mesh = buildEmpDomeAndTendrils(this, f.x, f.y, r);
+          this.scene.add(f._mesh);
+        }
+        const k = 1 - a;
+        for (const c of f._mesh.children) {
+          if (c.userData.isDome) {
+            c.scale.setScalar(0.35 + k * r * 0.96);
+            if (c.userData.domeMat) {
+              c.userData.domeMat.uniforms.uAlpha.value = a;
+              c.userData.domeMat.uniforms.uPhase.value = k * 2.4;
+            }
+          } else if (c.material) {
+            c.material.opacity = (c.userData.baseO ?? 0.8) * a;
+          }
+        }
       } else if (f.type === 'paradrop' && !f._done) {
         f._done = true;
         this.particles.ring(f.x, f.y, 0.3, f.r || 2.6, 0xff9a4d, 0.6);
@@ -2741,8 +2734,7 @@ export class Renderer {
           f._done = true;
           const alt = f.alt || 0;
           const inWater = this.world.tileAt(Math.floor(f.x), Math.floor(f.y)) === T.WATER;
-          this.particles.explosion(f.x, f.y, f.r, inWater);
-          if (!inWater && !alt && (f.r ?? 0.6) >= 0.48) this.spawnScorch(f.x, f.y, Math.min(3.0, Math.max(1.05, f.r * 1.75)), (f.r ?? 0.6) >= 0.55);
+          triggerWeaponImpact(this, f, inWater);
           if (f.nuke) {
             // 核电站殉爆：辐射绿闪 + 第二道大冲击波环 + 放射性烟柱
             this.particles.ring(f.x, f.y, 0.3, f.r * 3.2, 0xbfffb0, 0.7);
@@ -2900,7 +2892,7 @@ export class Renderer {
       } else if (f.type === 'muzzle') {
         if (!f._done) {
           f._done = true;
-          this.particles.muzzle(f.x, f.y, f.dir, f.big, f.alt > 0 ? f.alt : 0.4);
+          triggerWeaponMuzzle(this.particles, f);
           // 灯池只给近处枪口焰用：远处火光抢爆灯池会让真正的爆炸丢灯光
           const near = this.cam && Math.hypot(f.x - this.cam.x, f.y - this.cam.y) < 20;
           if (f.big && near) {
@@ -2917,105 +2909,9 @@ export class Renderer {
       } else if (f.type === 'beam' || f.type === 'tracer') {
         if (!f._mesh) {
           const beam = f.type === 'beam';
-          const col = new THREE.Color(f.color);
-          const g = new THREE.Group();
-          const glowTex = this.ensureHitGlowTex();
           const p1 = new THREE.Vector3(f.x1, f.alt1 ?? 0.42, f.y1), p2 = new THREE.Vector3(f.x2, f.alt2 ?? (beam ? 0.5 : 0.35), f.y2);
-          if (f.jag) {
-            // 商业级 3D 立体多分支磁暴闪电管：摆脱 WebGL 1px 细线限制，白热内芯 + 粗壮电光外鞘 + 两条高能分叉闪电
-            const N = 8;
-            const pts = [];
-            for (let i = 0; i <= N; i++) {
-              const k = i / N;
-              const sway = Math.sin(k * Math.PI);
-              pts.push(new THREE.Vector3(
-                p1.x + (p2.x - p1.x) * k + (Math.random() - 0.5) * 0.65 * sway,
-                p1.y + (p2.y - p1.y) * k + (Math.random() - 0.5) * 0.36 * sway,
-                p1.z + (p2.z - p1.z) * k + (Math.random() - 0.5) * 0.65 * sway,
-              ));
-            }
-            const addTubeBolt = (points, rCore, rGlow, colorHex, alphaScale = 1) => {
-              const coreMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.96 * alphaScale, blending: THREE.AdditiveBlending, depthWrite: false });
-              const glowMat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.55 * alphaScale, blending: THREE.AdditiveBlending, depthWrite: false });
-              for (let i = 0; i < points.length - 1; i++) {
-                const aPt = points[i], bPt = points[i + 1];
-                const core = new THREE.Mesh(new THREE.CylinderGeometry(rCore, rCore, 1, 5, 1, true), coreMat);
-                core.userData.baseO = 0.96 * alphaScale;
-                this.stretchBetween(core, aPt, bPt);
-                const aura = new THREE.Mesh(new THREE.CylinderGeometry(rGlow, rGlow, 1, 6, 1, true), glowMat);
-                aura.userData.baseO = 0.55 * alphaScale;
-                this.stretchBetween(aura, aPt, bPt);
-                g.add(core, aura);
-              }
-            };
-            addTubeBolt(pts, 0.034, 0.115, f.color, 1.0);
-            // 2 条高能分叉立体闪电支脉
-            for (const idx of [2, 5]) {
-              const start = pts[idx];
-              const bPts = [start.clone()];
-              const dirA = Math.atan2(p2.z - p1.z, p2.x - p1.x) + (idx === 2 ? 0.68 : -0.72) + (Math.random() - 0.5) * 0.35;
-              const segLen = 0.50 + Math.random() * 0.45;
-              for (let s = 1; s <= 3; s++) {
-                bPts.push(new THREE.Vector3(
-                  start.x + Math.cos(dirA) * segLen * s + (Math.random() - 0.5) * 0.28,
-                  Math.max(0.12, start.y + (Math.random() - 0.5) * 0.28 * s),
-                  start.z + Math.sin(dirA) * segLen * s + (Math.random() - 0.5) * 0.28,
-                ));
-              }
-              addTubeBolt(bPts, 0.020, 0.068, f.color, 0.82);
-            }
-            f._noStretch = true;
-            // 电弧节点辉光球：增强折点放电爆闪
-            for (const k of [0.25, 0.5, 0.75]) {
-              const mp = pts[Math.round(k * N)];
-              const spark = new THREE.Sprite(new THREE.SpriteMaterial({
-                map: glowTex, color: col,
-                transparent: true, opacity: 0.76, blending: THREE.AdditiveBlending, depthWrite: false,
-              }));
-              spark.position.copy(mp);
-              spark.scale.setScalar(0.62);
-              spark.userData.baseO = 0.76;
-              g.add(spark);
-            }
-          } else {
-            const core = new THREE.Mesh(
-              new THREE.CylinderGeometry(beam ? (f.twin ? 0.06 : 0.048) : 0.022, beam ? (f.twin ? 0.06 : 0.048) : 0.022, 1, 6, 1, true),
-              new THREE.MeshBasicMaterial({ color: beam ? 0xffffff : f.color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
-            );
-            core.userData.baseO = 1;
-            g.add(core);
-            if (beam) {
-              const glow = new THREE.Mesh(
-                new THREE.CylinderGeometry(f.twin ? 0.19 : 0.15, f.twin ? 0.19 : 0.15, 1, 6, 1, true),
-                new THREE.MeshBasicMaterial({ color: f.color, transparent: true, opacity: f.twin ? 0.58 : 0.42, blending: THREE.AdditiveBlending, depthWrite: false }),
-              );
-              glow.userData.baseO = f.twin ? 0.58 : 0.42;
-              g.add(glow);
-            }
-          }
-          if (!f._noStretch) for (const child of g.children) this.stretchBetween(child, p1, p2);
-          // 发射端能量涌动辉光 + 命中点爆闪辉光
-          if (beam) {
-            const srcGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-              map: glowTex, color: col, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false,
-            }));
-            srcGlow.position.copy(p1);
-            srcGlow.scale.setScalar(f.jag ? 0.75 : 0.52);
-            srcGlow.userData.baseO = 0.62;
-            g.add(srcGlow);
-          }
-          const hitGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-            map: glowTex, color: col, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
-          }));
-          hitGlow.position.copy(p2);
-          hitGlow.scale.setScalar(beam ? (f.jag ? 0.88 : 0.72) : 0.44);
-          hitGlow.userData.baseO = 0.78;
-          g.add(hitGlow);
-          // 光束/电弧 renderOrder 高于战争迷雾：雾边缘交火的弹道不被遮蔽
-          g.traverse(o => { o.renderOrder = 7; });
-          f._mesh = g;
-          this.scene.add(g);
-          this.particles.impact(f.x2, f.y2, col.getHex(), beam);
+          f._mesh = buildSignatureBeam(this, f, p1, p2, this.ensureHitGlowTex());
+          this.scene.add(f._mesh);
         }
         for (const child of f._mesh.children) child.material.opacity = child.userData.baseO * a;
       }
@@ -3061,6 +2957,29 @@ export class Renderer {
       const k = m.userData.ttl / m.userData.max;
       m.material.opacity = Math.min(0.95, Math.pow(k, 1.35) * 0.96);
     }
+    // PR #11：3D 物理反弹弹片 + 空中马赫电磁环 + 建筑延迟连环殉爆
+    if (!frozen) {
+      const dt = this.animDt ?? this.frameDt ?? 0;
+      this.debris?.update(dt, this.particles);
+      for (const s of this.machRings?.pool ?? []) {
+        if (!s.mesh.visible) continue;
+        if ((s.ttl -= dt) <= 0) { s.mesh.visible = false; continue; }
+        const k = 1 - s.ttl / s.max;
+        s.mesh.scale.setScalar(0.55 + k * 1.45);
+        s.mat.opacity = (1 - k) * 0.85;
+      }
+      if (this.secondaryBooms?.length) {
+        for (let i = this.secondaryBooms.length - 1; i >= 0; i--) {
+          const sb = this.secondaryBooms[i];
+          if ((sb.delay -= dt) <= 0) {
+            this.particles?.explosion?.(sb.x, sb.y, sb.r, false);
+            this.debris?.burst(sb.x, 0.45, sb.y, 4, 0.9, true);
+            this.addShake(0.18);
+            this.secondaryBooms.splice(i, 1);
+          }
+        }
+      }
+    }
   }
 
   // 换绑新世界（开局重开所选地图）：重建地形层、清空实体网格与弹道/拖尾状态
@@ -3068,6 +2987,9 @@ export class Renderer {
     for (const f of this.meshedFx) this.disposeFxMesh(f);
     this.meshedFx.clear();
     this.particles.reset();
+    this.debris?.reset();
+    if (this.machRings) for (const s of this.machRings.pool) s.mesh.visible = false;
+    if (this.secondaryBooms) this.secondaryBooms.length = 0;
     this.trauma = 0;
     for (const l of this.boomLights) { l.visible = false; l.intensity = 0; }
     for (const a of this.stunArcs ?? []) { a.line.visible = false; a.ttl = 0; }
