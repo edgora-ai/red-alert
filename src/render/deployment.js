@@ -1,5 +1,6 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { falcon, animateFalcon } from './falcon.js';
+import { buildHeroTitan, buildHeroApoc, buildHeroKirov, buildHeroCarrier, isHeroSharedTexture } from './heroModels.js';
 
 // 山脊和建筑用固定种子，切换尺寸不会改变天际线的轮廓。
 function landscape(canvas, map) {
@@ -147,13 +148,125 @@ function disposeHangarModel(group) {
     if (!m.isMesh) return;
     if (m.geometry) geos.add(m.geometry);
     if (m.material) {
-      if (m.material.map) maps.add(m.material.map);
+      if (m.material.map && !isHeroSharedTexture(m.material.map)) maps.add(m.material.map);
       mats.add(m.material);
     }
   });
   maps.forEach(t => t.dispose());
   mats.forEach(m => m.dispose());
   geos.forEach(g => g.dispose());
+}
+
+function createStudioEnv(renderer) {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x0c1926);
+  const panel = (w, h, col, x, y, z, rx = 0, ry = 0) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide }));
+    m.position.set(x, y, z); m.rotation.set(rx, ry, 0);
+    envScene.add(m);
+  };
+  panel(14, 14, 0xd8f0ff, 0, 8, 0, Math.PI / 2, 0);    // 顶置柔光箱
+  panel(12, 8, 0xffe4b8, 7, 3, -5, 0, -Math.PI / 4);  // 暖金主反射板
+  panel(12, 8, 0x45c8ff, -7, 2, 6, 0, Math.PI * 0.75); // 冰蓝轮廓反光板
+  panel(18, 18, 0x162638, 0, -6, 0, -Math.PI / 2, 0);
+  const rt = pmrem.fromScene(envScene, 0.04);
+  envScene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+  pmrem.dispose();
+  return rt;
+}
+
+function createTurntable() {
+  const g = new THREE.Group();
+  const pad = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.48, 1.66, 0.1, 40),
+    new THREE.MeshStandardMaterial({ color: 0x101c28, roughness: 0.3, metalness: 0.85 }),
+  );
+  pad.position.y = -0.05;
+  const innerPad = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.22, 1.28, 0.03, 36),
+    new THREE.MeshStandardMaterial({ color: 0x192a3c, roughness: 0.4, metalness: 0.78 }),
+  );
+  innerPad.position.y = 0.01;
+  const ring1 = new THREE.Mesh(
+    new THREE.TorusGeometry(1.54, 0.022, 10, 56),
+    new THREE.MeshBasicMaterial({ color: 0x38ecff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }),
+  );
+  ring1.rotation.x = Math.PI / 2; ring1.position.y = 0.015;
+  const ring2 = new THREE.Mesh(
+    new THREE.RingGeometry(1.16, 1.24, 48),
+    new THREE.MeshBasicMaterial({ color: 0x7ef8ff, transparent: true, opacity: 0.42, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+  );
+  ring2.rotation.x = -Math.PI / 2; ring2.position.y = 0.028;
+  const accents = [ring1, ring2];
+  const pylons = new THREE.Group();
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const p = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.22, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0x243444, roughness: 0.35, metalness: 0.8 }),
+    );
+    p.position.set(Math.cos(a) * 1.62, 0.06, Math.sin(a) * 1.62);
+    p.rotation.y = -a;
+    const tip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.1, 0.04, 0.1),
+      new THREE.MeshBasicMaterial({ color: 0x38ecff }),
+    );
+    tip.position.set(Math.cos(a) * 1.62, 0.18, Math.sin(a) * 1.62);
+    tip.rotation.y = -a;
+    accents.push(tip);
+    pylons.add(p, tip);
+  }
+  const outerArcs = new THREE.Group();
+  for (let i = 0; i < 6; i++) {
+    const seg = new THREE.Mesh(
+      new THREE.RingGeometry(1.74, 1.82, 12, 1, (i / 6) * Math.PI * 2, 0.65),
+      new THREE.MeshBasicMaterial({ color: 0x38ecff, transparent: true, opacity: 0.55, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    seg.rotation.x = -Math.PI / 2; seg.position.y = 0.015;
+    accents.push(seg);
+    outerArcs.add(seg);
+  }
+  g.add(pad, innerPad, ring1, ring2, pylons, outerArcs);
+  g.userData = { accents, outerArcs };
+  return g;
+}
+
+// 电影级机库体积聚光灯锥 + 64 颗 3D 浮升能量火花尘埃
+function createHangarAtmosphere() {
+  const g = new THREE.Group();
+  const beamMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    uniforms: { uColor: { value: new THREE.Color(0x45dcff) } },
+    vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform vec3 uColor; varying vec2 vUv; void main() { float fade = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.15, vUv.y); gl_FragColor = vec4(uColor, fade * 0.095); }`,
+  });
+  const cone1 = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 2.6, 8.5, 24, 1, true), beamMat);
+  cone1.position.set(0.6, 2.8, -0.4); cone1.rotation.z = 0.24;
+  const cone2 = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 1.8, 7.5, 20, 1, true), beamMat);
+  cone2.position.set(-1.1, 2.5, 0.9); cone2.rotation.z = -0.32;
+  g.add(cone1, cone2);
+
+  const count = 64;
+  const pos = new Float32Array(count * 3);
+  const meta = [];
+  for (let i = 0; i < count; i++) {
+    const ang = (i * 2.39996) % (Math.PI * 2);
+    const r = 0.7 + ((i * 73) % 100) / 100 * 2.6;
+    const y = -0.8 + ((i * 37) % 100) / 100 * 4.2;
+    pos[i * 3] = Math.cos(ang) * r;
+    pos[i * 3 + 1] = y;
+    pos[i * 3 + 2] = Math.sin(ang) * r;
+    meta.push({ ang, r, y0: y, spd: 0.18 + (i % 7) * 0.05 });
+  }
+  const pGeo = new THREE.BufferGeometry();
+  pGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pMat = new THREE.PointsMaterial({ color: 0x6ef6ff, size: 0.065, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false });
+  const sparks = new THREE.Points(pGeo, pMat);
+  g.add(sparks);
+  g.userData = { beamMat, sparks, pGeo, pMat, meta };
+  return g;
 }
 
 export function showDeployment() {
@@ -163,27 +276,67 @@ export function showDeployment() {
   if (!gl) { landscape(bg); return; }
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.18;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(31, 1, .1, 40);
-  scene.add(new THREE.HemisphereLight(0xe2f6ff, 0x486dab, 1.67));
-  const key = new THREE.DirectionalLight(0xfff0d7, 3.75), rim = new THREE.DirectionalLight(0x5fcfff, 5.8);
-  key.position.set(1, 4, -1); rim.position.set(-1, 1, 3); scene.add(key, rim);
-  let model = null, currentFaction = null;
-  const buildCraft = faction => {
-    if (currentFaction === faction && model) return;
-    const prevRotY = model?.rotation.y ?? 0;
+  const envRT = createStudioEnv(renderer);
+  scene.environment = envRT.texture;
+  scene.add(new THREE.HemisphereLight(0xdff2ff, 0x385888, 1.35));
+  const key = new THREE.DirectionalLight(0xfff1d8, 3.4), rim = new THREE.DirectionalLight(0x5fcfff, 5.6);
+  const fill = new THREE.DirectionalLight(0x98c4e8, 1.15);
+  key.position.set(2.4, 4.2, -1.8); rim.position.set(-2.2, 1.4, 3.2); fill.position.set(1.5, 1.2, 2.8);
+  scene.add(key, rim, fill);
+  const turntable = createTurntable();
+  turntable.visible = false;
+  const atmos = createHangarAtmosphere();
+  scene.add(turntable, atmos);
+  let model = null, currentKey = null, modelStartMs = 0, dragYaw = 0, dragging = false, dragX = 0;
+  const buildShowcase = (kind = 'falcon', faction = 'player') => {
+    const keyId = `${kind}:${faction}`;
+    if (currentKey === keyId && model) return;
     if (model) { scene.remove(model); disposeHangarModel(model); }
-    currentFaction = faction;
-    model = falcon(faction === 'enemy' ? 'enemy' : 'player');
-    model.rotation.y = prevRotY;
-    const plume = enginePlume(faction);
-    for (const s of [-1, 1]) {
-      const stream = plume.clone(); stream.position.set(-2.3, .15, s * .47);
-      model.userData.airframe.body.add(stream);
+    currentKey = keyId;
+    modelStartMs = performance.now();
+    dragYaw = 0;
+    const paint = faction === 'enemy' ? 'enemy' : 'player';
+    const isGround = kind === 'titan' || kind === 'apoc';
+    turntable.visible = isGround;
+    const accent = paint === 'enemy' ? 0xff5a36 : 0x38ecff;
+    for (const m of turntable.userData.accents) m.material.color.setHex(accent);
+    atmos.userData.beamMat.uniforms.uColor.value.setHex(accent);
+    atmos.userData.pMat.color.setHex(paint === 'enemy' ? 0xffaa62 : 0x6ef6ff);
+    if (kind === 'titan') {
+      model = buildHeroTitan(paint);
+      model.scale.setScalar(0.95);
+      model.position.set(0.05, -0.34, 0.1);
+      turntable.position.set(0.05, -0.34, 0.1);
+    } else if (kind === 'apoc') {
+      model = buildHeroApoc(paint);
+      model.scale.setScalar(1.34);
+      model.position.set(0.05, -0.02, 0.08);
+      turntable.position.set(0.05, -0.02, 0.08);
+    } else if (kind === 'kirov') {
+      model = buildHeroKirov(paint);
+      model.scale.setScalar(0.96);
+      model.position.set(0, 0.56, 0);
+    } else if (kind === 'carrier') {
+      model = buildHeroCarrier(paint);
+      model.scale.setScalar(0.84);
+      model.position.set(0, 0.52, 0);
+    } else {
+      model = falcon(paint);
+      const plume = enginePlume(paint);
+      for (const s of [-1, 1]) {
+        const stream = plume.clone(); stream.position.set(-2.3, .15, s * .47);
+        model.userData.airframe.body.add(stream);
+      }
     }
-    rim.color.setHex(faction === 'enemy' ? 0xff7048 : 0x5fcfff);
+    model.userData.showcaseKind = kind;
+    rim.color.setHex(paint === 'enemy' ? 0xff7048 : 0x5fcfff);
     scene.add(model);
   };
-  buildCraft('player');
+  let activeKind = 'falcon', activeFaction = 'player';
+  buildShowcase(activeKind, activeFaction);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let frame, cursor = 0, last = 0;
   const draw = now => {
@@ -191,13 +344,62 @@ export function showDeployment() {
     if (now - last < 32 && now) return;
     last = now;
     const t = now / 1000;
-    animateFalcon(model, t, false, false);
-    model.rotation.x = -.17 + Math.cos(t * .51) * .055;
-    model.rotation.z = -.15 + Math.sin(t * .71) * .025;
-    model.rotation.y += ((cursor * .23 + Math.sin(t * .36) * .085) - model.rotation.y) * .06;
+    const localT = Math.max(0, (performance.now() - modelStartMs) / 1000);
+    const ud = model.userData;
+    if (turntable.visible) {
+      turntable.rotation.y = -t * 0.22;
+      turntable.userData.outerArcs.rotation.y = t * 0.55;
+    }
+    const pa = atmos.userData.pGeo.attributes.position;
+    for (let i = 0; i < atmos.userData.meta.length; i++) {
+      const m = atmos.userData.meta[i];
+      const y = -0.8 + ((m.y0 + 0.8 + t * m.spd) % 4.2);
+      const a = m.ang + t * 0.12;
+      pa.setXYZ(i, Math.cos(a) * m.r, y, Math.sin(a) * m.r);
+    }
+    pa.needsUpdate = true;
+    if (ud.airframe) {
+      animateFalcon(model, t, false, false);
+      model.rotation.x = -.17 + Math.cos(t * .51) * .055;
+      model.rotation.z = -.15 + Math.sin(t * .71) * .025;
+      model.rotation.y += ((cursor * .23 + dragYaw + Math.sin(t * .36) * .085) - model.rotation.y) * .06;
+    } else {
+      // 切换机型时从最具威慑力的前 3/4 英雄视角平缓展示（支持鼠标左键拖拽 360° 自由旋转）
+      const baseYaw = { titan: 0.58, apoc: 0.42, kirov: 0.36, carrier: 0.32 }[ud.showcaseKind] ?? 0.4;
+      model.rotation.x = 0.04;
+      model.rotation.z = 0;
+      model.rotation.y = baseYaw + localT * 0.16 + cursor * 0.6 + dragYaw;
+      if (ud.prism) ud.prism.rotation.y = t * 2.2;
+      if (ud.spinRings) ud.spinRings.forEach((r, i) => { r.rotation.z = t * (i % 2 ? -1.4 : 1.8); });
+      if (ud.shieldDome) {
+        ud.shieldDome.rotation.y = t * 0.45;
+        if (ud.shieldDome.userData?.shaderMat) ud.shieldDome.userData.shaderMat.uniforms.uTime.value = t;
+      }
+      if (ud.rotors) for (const r of ud.rotors) {
+        const axis = r.userData?.spinAxis || 'y';
+        r.rotation[axis] += axis === 'z' ? 0.12 : 0.34;
+      }
+      if (ud.orbitDrones) {
+        for (const d of ud.orbitDrones) {
+          const a = t * 1.9 + d.userData.phase;
+          const r = d.userData.radius;
+          d.position.set(Math.cos(a) * r, d.userData.alt + Math.sin(a * 2) * 0.16, Math.sin(a) * r);
+          d.rotation.y = Math.atan2(-Math.cos(a), -Math.sin(a));
+        }
+      }
+      if (ud.overdriveFx) ud.overdriveFx.visible = true;
+    }
     renderer.render(scene, camera);
   };
-  const aim = e => { cursor = e.clientX / innerWidth - .5; };
+  const onDown = e => {
+    if (e.button !== 0 || e.target?.closest?.('.briefing, .lobby-tools, #showcaseBar, dialog')) return;
+    dragging = true; dragX = e.clientX;
+  };
+  const aim = e => {
+    if (dragging) { dragYaw += (e.clientX - dragX) * 0.008; dragX = e.clientX; return; }
+    cursor = e.clientX / innerWidth - .5;
+  };
+  const onUp = () => { dragging = false; };
   const resize = () => {
     landscape(bg);
     const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -208,18 +410,32 @@ export function showDeployment() {
     camera.lookAt(center); camera.updateProjectionMatrix();
     cancelAnimationFrame(frame); draw(0);
   };
+  window.addEventListener('pointerdown', onDown);
   window.addEventListener('pointermove', aim);
+  window.addEventListener('pointerup', onUp);
   window.addEventListener('resize', resize);
   resize();
   const close = () => {
+    window.removeEventListener('pointerdown', onDown);
     window.removeEventListener('pointermove', aim);
+    window.removeEventListener('pointerup', onUp);
     window.removeEventListener('resize', resize);
     cancelAnimationFrame(frame);
     disposeHangarModel(model);
+    disposeHangarModel(turntable);
+    atmos.traverse(o => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
+    envRT?.dispose();
     renderer.dispose();
   };
   close.setFaction = faction => {
-    buildCraft(faction);
+    activeFaction = faction;
+    buildShowcase(activeKind, activeFaction);
+    draw(0);
+  };
+  close.setShowcase = (kind, faction = activeFaction) => {
+    activeKind = kind || 'falcon';
+    activeFaction = faction;
+    buildShowcase(activeKind, activeFaction);
     draw(0);
   };
   return close;

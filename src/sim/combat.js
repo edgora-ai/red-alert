@@ -1,6 +1,6 @@
 // 武器、弹道与伤害结算（含开火来源追踪 → 老兵经验/战报统计）
 
-import { WEAPONS, DAMAGE_MULT, ECON, RIFT, CRATES, POWERS, UNIT_SKILLS } from '../config.js';
+import { WEAPONS, DAMAGE_MULT, ECON, RIFT, CRATES, POWERS, UNIT_SKILLS, HERO_SKILLS } from '../config.js';
 import { dist } from './util.js';
 import { addNovaCharge, hasRiftModule } from './rift.js';
 import { PAINTS } from './roster.js';
@@ -308,9 +308,12 @@ export function applyDamage(world, target, raw, dtype, src = null) {
   if (src?.type === 'kirov' && target.kind === 'building') {
     damage *= UNIT_SKILLS.kirov.buildingMul;
   }
-  // M5 战术铁幕（4s 减伤 70%）
+  // M5 战术铁幕（4s 减伤 70%）与天启聚变冲锋（5s 减伤 55%）
   if (target.kind === 'unit' && target.ironCurtain > 0) {
     damage *= POWERS.ironcurtain.dmgMul;
+  }
+  if (target.kind === 'unit' && target.juggernaut > 0) {
+    damage *= HERO_SKILLS.apoc.dmgMul;
   }
   if (world.rift && target.kind === 'unit') for (const side of world.sideIds) {
     const hero = world.rift.pilots[side].unit;

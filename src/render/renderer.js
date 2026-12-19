@@ -6,6 +6,7 @@ import { T, UNITS, BUILDINGS, WEAPONS, ECON, POWERS } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { UnitBatches } from './unitBatches.js';
 import { buildUnitModel, buildBuildingModel, makeTree, makeTree2, makeGrassTuft, makeRock, makeOre, makeCrate, makeBarrel, makeSandbags, makeWreck, SIDE_COLORS } from './models.js';
+import { isHeroSharedTexture } from './heroModels.js';
 import { PostFX } from './postfx.js';
 import { Particles } from './particles.js';
 import { animateFalcon } from './falcon.js';
@@ -588,12 +589,13 @@ export class Renderer {
         const paint = w.paint(e.side);
         const model = e.kind === 'unit' ? this.unitBatches.create(e.type, paint) : { group: buildBuildingModel(e.type, paint) };
         const { group } = model;
-        const unitTop = { falcon: 1.23, ghost: 1.6, reaper: 1.95, titan: 1.4, kirov: 2.8, apoc: 0.95, prism: 0.8, gunship: 1.2, carrier: 1.0 }[e.type] ?? 0.65;
+        const unitTop = { falcon: 1.23, ghost: 1.6, reaper: 1.95, titan: 2.38, kirov: 1.25, apoc: 1.08, prism: 0.92, gunship: 1.2, carrier: 1.2 }[e.type] ?? 0.65;
+        const unitRad = { falcon: 1.54, titan: 0.95, apoc: 1.05, kirov: 1.68, carrier: 1.88, gunship: 1.05, prism: 0.72, mlrs: 0.72, longsword: 0.72 }[e.type] ?? 0.58;
         rec = {
           ...model, kind: e.kind, side: e.side, paint,
           topY: e.kind === 'building' ? (TOP_Y[e.type] ?? 1) : unitTop,
           bar: null, chev: null, ring: null, lastHp: -1, lastLevel: -1,
-          r: e.kind === 'building' ? Math.max(e.w, e.h) * 0.62 : e.type === 'falcon' ? 1.54 : 0.58,
+          r: e.kind === 'building' ? Math.max(e.w, e.h) * 0.62 : unitRad,
           baseY: FLY_Y[e.type] || 0,
           born: now, dustT: 0, smokeT: 0,
         };
@@ -758,6 +760,121 @@ export class Renderer {
       } else if (rec.chute) {
         rec.chute.visible = false;
       }
+      // 英雄级轨道空投舱坠落演出（炽热大气再入火尾 → 砸地脱舱）
+      if (e.kind === 'unit' && e.dropPod > 0) {
+        const k = e.dropPod / (e.maxDropPod || 26);
+        const dropH = k * k * 15.5;
+        rec.group.position.y = rec.baseY + dropH;
+        if (!rec.podMesh) {
+          const pg = new THREE.Group();
+          const body = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.44, 0.78, 1.38, 6),
+            new THREE.MeshStandardMaterial({ color: 0x263240, roughness: 0.45, metalness: 0.68, emissive: 0x441a08, emissiveIntensity: 0.8 }),
+          );
+          body.position.y = 0.72;
+          const shield = new THREE.Mesh(
+            new THREE.ConeGeometry(0.84, 0.56, 6),
+            new THREE.MeshBasicMaterial({ color: 0xff8c30, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false }),
+          );
+          shield.rotation.x = Math.PI;
+          shield.position.y = 0.14;
+          const plume = new THREE.Mesh(
+            new THREE.ConeGeometry(0.48, 2.8, 8, 1, true),
+            new THREE.MeshBasicMaterial({ color: 0xffc864, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+          );
+          plume.position.y = 2.65;
+          pg.add(body, shield, plume);
+          rec.podMesh = pg;
+          rec.group.add(pg);
+        }
+        rec.podMesh.visible = true;
+        if (dt > 0 && (rec.podFireT = (rec.podFireT ?? 0) - dt) <= 0) {
+          rec.podFireT = 0.032;
+          this.particles.spawn({
+            x: e.x + (Math.random() - 0.5) * 0.4, y: rec.group.position.y + 0.6, z: e.y + (Math.random() - 0.5) * 0.4,
+            vx: (Math.random() - 0.5) * 0.8, vy: 3.2 + Math.random() * 1.5, vz: (Math.random() - 0.5) * 0.8,
+            life: 0.34, size: 0.34, sizeEnd: 0.06, col0: 0xfff0b0, col1: 0xff5a18, alpha: 0.92,
+          });
+        }
+      } else if (rec.podMesh) {
+        rec.podMesh.visible = false;
+      }
+      // 英雄单位 3D 六边形菲涅尔全息护盾穹顶（泰坦：中心通透、边缘流动六边形能量网、受击爆亮脉冲）
+      if (ud.shieldDome) {
+        const active = (e.maxShield || 0) > 0 && (e.shield || 0) > 1;
+        ud.shieldDome.visible = active;
+        if (active) {
+          ud.shieldDome.rotation.y += dt * 0.45;
+          const hitBoost = e.flash > 0 ? Math.min(1, e.flash / 4) : 0;
+          const sm = ud.shieldDome.userData?.shaderMat;
+          if (sm) {
+            sm.uniforms.uTime.value = this.animTime;
+            sm.uniforms.uHit.value = hitBoost;
+          }
+          ud.shieldDome.scale.setScalar(1 + hitBoost * 0.045);
+        }
+      }
+      // 天启重坦聚变冲锋火焰护盾（u.juggernaut > 0 喷射赤焰尾流与冲击火星）
+      if (ud.overdriveFx) {
+        const active = (e.juggernaut || 0) > 0;
+        ud.overdriveFx.visible = active;
+        if (active) {
+          const pulse = 0.88 + Math.sin(this.animTime * 36 + e.id) * 0.26;
+          ud.overdriveFx.children.forEach((c, i) => {
+            if (i < 2) c.scale.set(1, pulse, 1);
+            else c.rotation.z = this.animTime * 4.5;
+          });
+          if (dt > 0 && (rec.jugT = (rec.jugT ?? 0) - dt) <= 0) {
+            rec.jugT = 0.045;
+            this.particles.spawn({
+              x: e.x - Math.cos(e.dir) * 0.85 + (Math.random() - 0.5) * 0.5, y: 0.35, z: e.y - Math.sin(e.dir) * 0.85 + (Math.random() - 0.5) * 0.5,
+              vx: -Math.cos(e.dir) * 2.2 + (Math.random() - 0.5) * 0.9, vy: 0.8 + Math.random() * 0.9, vz: -Math.sin(e.dir) * 2.2 + (Math.random() - 0.5) * 0.9,
+              life: 0.3, size: 0.22, sizeEnd: 0.03, col0: 0xffe484, col1: 0xff3b18, alpha: 0.95,
+            });
+          }
+        }
+      }
+      // 空天航母 6 架 3D 拦截无人机实时立体盘旋（接敌加速倾斜俯冲）
+      if (ud.orbitDrones) {
+        const combat = e.targetId != null;
+        const spd = combat ? 2.85 : 1.42;
+        for (const d of ud.orbitDrones) {
+          const ang = this.animTime * spd + d.userData.phase;
+          const rad = d.userData.radius * (combat ? 1.16 : 1);
+          const ox = Math.cos(ang) * rad;
+          const oz = Math.sin(ang) * rad * 0.78;
+          const oy = 0.35 + d.userData.alt + Math.sin(ang * 2) * 0.24;
+          d.position.set(ox, oy, oz);
+          const vx = -Math.sin(ang) * rad;
+          const vz = Math.cos(ang) * rad * 0.78;
+          d.rotation.y = Math.atan2(-vz, vx);
+          d.rotation.x = combat ? 0.42 : 0.22;
+        }
+      }
+      // 反向旋转全息能量环（光棱坦克 / 核电站 / 磁暴线圈）
+      if (ud.spinRings) {
+        ud.spinRings.forEach((ring, i) => {
+          ring.rotation.y += dt * (i % 2 ? -2.6 : 2.1);
+          ring.rotation.x += dt * (i % 2 ? 1.45 : -1.15);
+        });
+      }
+      // 磁暴线圈常驻电弧跳动（近景可读的电磁能量场）
+      if (e.kind === 'building' && e.type === 'tesla' && dt > 0 && (rec.teslaArcT = (rec.teslaArcT ?? 0.6) - dt) <= 0) {
+        rec.teslaArcT = 0.85 + Math.random() * 0.85;
+        this.spawnStunArc(e.x, e.y, 1.04);
+      }
+      // 可变形架设载具（火箭炮/长剑导弹车）：4 条液压支腿平滑展开 + 发射架昂起 54°
+      if (ud.siegeLegs || ud.launcher) {
+        const want = e.sieged ? 1 : 0;
+        rec.siegeT = (rec.siegeT ?? want) + (want - (rec.siegeT ?? want)) * Math.min(1, dt * 7);
+        if (ud.siegeLegs) {
+          for (const leg of ud.siegeLegs) {
+            leg.rotation.x = leg.userData.dir * (1 - rec.siegeT) * 1.18;
+            leg.position.y = 0.18 - rec.siegeT * 0.04;
+          }
+        }
+        if (ud.launcher) ud.launcher.rotation.z = 0.32 + rec.siegeT * 0.62;
+      }
       // M5 火箭炮/导弹车架设态：琥珀色稳定锚定环
       if (e.sieged) {
         if (!rec.siegeRing) {
@@ -787,7 +904,10 @@ export class Renderer {
       }
 
       // 动画部件
-      if (ud.rotors) for (const r of ud.rotors) r.rotation.y += dt * 34;
+      if (ud.rotors) for (const r of ud.rotors) {
+        const axis = r.userData?.spinAxis || 'y';
+        r.rotation[axis] += dt * (axis === 'z' ? 6 : 34);
+      }
       if (ud.spin) ud.spin.obj.rotation.y += dt * ud.spin.speed;
       if (ud.bob) { ud.bob.obj.position.y = ud.bob.y + Math.sin(w.tickCount * 0.08) * 0.04; ud.bob.obj.rotation.y += dt; }
       if (ud.prism) ud.prism.rotation.y += dt * 2;
@@ -892,7 +1012,7 @@ export class Renderer {
       }
       if (rec.unitSmokeT !== undefined) rec.unitSmokeT -= dt;
 
-      if (e.ironCurtain > 0) {
+      if (e.ironCurtain > 0 || e.juggernaut > 0) {
         this.flashEntity(rec, 0.52 + Math.sin(this.animTime * 12) * 0.14, 'iron');
       } else if (e.flash > 0) {
         const hit = Math.min(1, e.flash / 4);
@@ -1006,7 +1126,26 @@ export class Renderer {
         }
         rec.chev.position.y = rec.topY + (ud.airframe ? 1.9 : w.rift ? .73 : .52);
         rec.chev.visible = true;
-      } else if (rec.chev) rec.chev.visible = false;
+        // 老兵英雄单位脚下浮现旋转金色光环（直观体现 -25% 终极技冷却加速）
+        if (['titan', 'apoc', 'kirov', 'carrier'].includes(e.type)) {
+          if (!rec.vetRing) {
+            const vr = new THREE.Mesh(
+              new THREE.RingGeometry(rec.r * 0.92, rec.r * 1.05, 32),
+              new THREE.MeshBasicMaterial({ color: 0xffd25a, side: THREE.DoubleSide, transparent: true, opacity: 0.58, blending: THREE.AdditiveBlending, depthWrite: false }),
+            );
+            vr.rotation.x = -Math.PI / 2;
+            vr.renderOrder = 6;
+            rec.vetRing = vr;
+            this.scene.add(vr);
+          }
+          rec.vetRing.visible = true;
+          rec.vetRing.position.set(e.x, 0.052, e.y);
+          rec.vetRing.rotation.z = -this.animTime * 0.8;
+        }
+      } else {
+        if (rec.chev) rec.chev.visible = false;
+        if (rec.vetRing) rec.vetRing.visible = false;
+      }
 
       // 选中战术准星环（四段角标 + 缓慢轨道旋转 + 呼吸脉冲）
       if (sel && e.side === 'player') {
@@ -1052,7 +1191,9 @@ export class Renderer {
         return;
       }
       if (!m.isSprite) m.geometry.dispose();
-      if (m.material.map !== this.contactTex && m.material.map !== this.reticleTex) m.material.map?.dispose();
+      if (m.material.map && m.material.map !== this.contactTex && m.material.map !== this.reticleTex && !isHeroSharedTexture(m.material.map)) {
+        m.material.map.dispose();
+      }
       m.material.dispose();
     });
   }
@@ -1104,6 +1245,10 @@ export class Renderer {
     if (rec.siegeRing) {
       this.scene.remove(rec.siegeRing);
       this.disposeModel(rec.siegeRing);
+    }
+    if (rec.vetRing) {
+      this.scene.remove(rec.vetRing);
+      this.disposeModel(rec.vetRing);
     }
   }
 
@@ -1198,10 +1343,559 @@ export class Renderer {
       if (f.side && !w.spectating && w.hostile('player', f.side)) {
         const seen = (x, y) => w.fog[w.idx(Math.floor(x), Math.floor(y))] === 2;
         if ((f.blink || f.type === 'ghost') && (!seen(f.x1, f.y1) || !seen(f.x2, f.y2))) { f.ttl = 0; continue; }
-        if ((f.type === 'beam' || f.type === 'tracer' || f.type === 'absorb') && !f.blink && !seen(f.x1, f.y1) && !seen(f.x2, f.y2)) { f.ttl = 0; continue; }
+        if ((f.type === 'beam' || f.type === 'tracer' || f.type === 'absorb' || f.type === 'railbeam' || f.type === 'swarmBeam') && !f.blink && !seen(f.x1, f.y1) && !seen(f.x2, f.y2)) { f.ttl = 0; continue; }
         if ((f.type === 'repair' || f.type === 'novaHit') && !seen(f.x, f.y)) { f.ttl = 0; continue; }
       }
-      if (f.type === 'shieldHit' && !f._done) {
+      if (f.type === 'railbeam') {
+        // 泰坦终极技「电磁贯穿炮」：超宽青白光束 + 4 道电磁加速环 + 沿线焦土爆闪
+        if (!f._done) {
+          f._done = true;
+          this.particles.ring(f.x1, f.y1, 0.2, 2.2, 0x57ecff, 0.36);
+          for (let i = 1; i <= 6; i++) {
+            const k = i / 6;
+            const sx = f.x1 + (f.x2 - f.x1) * k, sy = f.y1 + (f.y2 - f.y1) * k;
+            if (i % 2 === 0) this.spawnScorch(sx, sy, 1.35);
+            for (let j = 0; j < 6; j++) {
+              const ang = Math.random() * Math.PI * 2;
+              this.particles.spawn({
+                x: sx, y: 0.72, z: sy,
+                vx: Math.cos(ang) * (1.2 + Math.random() * 2.4), vy: 0.8 + Math.random() * 2.2, vz: Math.sin(ang) * (1.2 + Math.random() * 2.4),
+                life: 0.42, size: 0.2, sizeEnd: 0.02, col0: 0xffffff, col1: 0x38e8ff, alpha: 0.96, grav: -3.5,
+              });
+            }
+          }
+          const light = this.boomLights.find(l => !l.visible);
+          if (light) {
+            light.position.set(f.x1, 1.8, f.y1);
+            light.intensity = 28; light.distance = 22; light.visible = true; light.userData.ttl = 0.42;
+          }
+          this.addShake(0.62);
+        }
+        if (!f._mesh) {
+          const g = new THREE.Group();
+          const p1 = new THREE.Vector3(f.x1, 1.18, f.y1), p2 = new THREE.Vector3(f.x2, 0.72, f.y2);
+          const core = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.14, 0.14, 1, 10, 1, true),
+            new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+          );
+          const outer = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.44, 0.44, 1, 12, 1, true),
+            new THREE.MeshBasicMaterial({ color: 0x38e8ff, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+          );
+          // 地面熔融等离子灼烧裂痕带（沿电磁光束在地面烧出炽热青白沟壑）
+          const gp1 = new THREE.Vector3(f.x1, 0.06, f.y1), gp2 = new THREE.Vector3(f.x2, 0.06, f.y2);
+          const scar = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.75, gp1.distanceTo(gp2)),
+            new THREE.MeshBasicMaterial({ color: 0x6ef8ff, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+          );
+          scar.position.copy(gp1).add(gp2).multiplyScalar(0.5);
+          scar.rotation.x = -Math.PI / 2;
+          scar.rotation.z = -Math.atan2(f.x2 - f.x1, f.y2 - f.y1);
+          scar.userData.baseO = 0.72;
+          this.stretchBetween(core, p1, p2);
+          this.stretchBetween(outer, p1, p2);
+          core.userData.baseO = 1; outer.userData.baseO = 0.65;
+          g.add(core, outer, scar);
+          const dir = p2.clone().sub(p1).normalize();
+          const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+          for (let i = 1; i <= 4; i++) {
+            const ring = new THREE.Mesh(
+              new THREE.TorusGeometry(0.45 + i * 0.12, 0.055, 8, 20),
+              new THREE.MeshBasicMaterial({ color: 0x8ef8ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }),
+            );
+            ring.position.lerpVectors(p1, p2, i * 0.2);
+            ring.quaternion.copy(q);
+            ring.userData.baseO = 0.85;
+            g.add(ring);
+          }
+          g.traverse(o => { o.renderOrder = 9; });
+          f._mesh = g;
+          this.scene.add(g);
+        }
+        const wScale = 0.25 + a * 0.95;
+        f._mesh.children[0].scale.x = f._mesh.children[0].scale.z = wScale;
+        f._mesh.children[1].scale.x = f._mesh.children[1].scale.z = wScale;
+        for (const c of f._mesh.children) if (c.material) c.material.opacity = (c.userData.baseO ?? 1) * a;
+      } else if (f.type === 'carpetFlame') {
+        // 基洛夫「地狱毯式轰炸」持续燃烧火海残焰环
+        if (!f._done) {
+          f._done = true;
+          this.spawnScorch(f.x, f.y, 2.3);
+          this.particles.ring(f.x, f.y, 0.25, f.r || 2.1, 0xff5a18, 0.48);
+        }
+        if (this.animDt > 0 && Math.random() < this.animDt * 18) {
+          const ang = Math.random() * Math.PI * 2, rr = Math.random() * 1.1;
+          this.particles.spawn({
+            x: f.x + Math.cos(ang) * rr, y: 0.2, z: f.y + Math.sin(ang) * rr,
+            vx: (Math.random() - 0.5) * 0.4, vy: 1.5 + Math.random() * 1.4, vz: (Math.random() - 0.5) * 0.4,
+            life: 0.45, size: 0.34, sizeEnd: 0.05, col0: 0xffe080, col1: 0xd92808, alpha: 0.88,
+          });
+        }
+      } else if (f.type === 'juggernautStart' && !f._done) {
+        f._done = true;
+        const r = f.r || 2.8;
+        this.particles.ring(f.x, f.y, 0.25, r, 0xff4c24, 0.46);
+        this.particles.ring(f.x, f.y, 0.5, r * 1.25, 0xffbe42, 0.62);
+        for (let i = 0; i < 28; i++) {
+          const ang = (i / 28) * Math.PI * 2;
+          this.particles.spawn({
+            x: f.x + Math.cos(ang) * 0.4, y: 0.4, z: f.y + Math.sin(ang) * 0.4,
+            vx: Math.cos(ang) * r * 2.1, vy: 1.4 + Math.random() * 2.2, vz: Math.sin(ang) * r * 2.1,
+            life: 0.42, size: 0.22, sizeEnd: 0.03, col0: 0xfff0a0, col1: 0xff3b18, alpha: 0.95, grav: -4.5,
+          });
+        }
+        this.addShake(0.42);
+      } else if (f.type === 'swarmBeam') {
+        if (!f._mesh) {
+          const colHex = f.side && w.sides[f.side]?.faction === 'enemy' ? 0xff7b36 : 0x4ef0ff;
+          const g = new THREE.Group();
+          const p1 = new THREE.Vector3(f.x1, f.alt1 ?? 2.6, f.y1), p2 = new THREE.Vector3(f.x2, f.alt2 ?? 0.5, f.y2);
+          const core = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.05, 0.05, 1, 6, 1, true),
+            new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }),
+          );
+          const glow = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.16, 0.16, 1, 6, 1, true),
+            new THREE.MeshBasicMaterial({ color: colHex, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }),
+          );
+          this.stretchBetween(core, p1, p2);
+          this.stretchBetween(glow, p1, p2);
+          core.userData.baseO = 1; glow.userData.baseO = 0.55;
+          g.add(core, glow);
+          g.traverse(o => { o.renderOrder = 8; });
+          f._mesh = g;
+          this.scene.add(g);
+          this.particles.impact(f.x2, f.y2, colHex);
+        }
+        for (const c of f._mesh.children) c.material.opacity = (c.userData.baseO ?? 1) * a;
+      } else if (f.type === 'podLand' && !f._done) {
+        f._done = true;
+        const r = f.r || 2.2;
+        this.spawnScorch(f.x, f.y, 1.85);
+        this.particles.ring(f.x, f.y, 0.2, r, 0xffa042, 0.45);
+        this.particles.ring(f.x, f.y, 0.4, r * 1.35, 0xfff0c2, 0.34);
+        for (let i = 0; i < 24; i++) {
+          const ang = (i / 24) * Math.PI * 2;
+          this.particles.spawn({
+            x: f.x + Math.cos(ang) * 0.35, y: 0.25, z: f.y + Math.sin(ang) * 0.35,
+            vx: Math.cos(ang) * (2.4 + Math.random() * 1.8), vy: 1.5 + Math.random() * 2.0, vz: Math.sin(ang) * (2.4 + Math.random() * 1.8),
+            life: 0.5, size: 0.22, sizeEnd: 0.04, col0: 0xffe49e, col1: 0xd94814, alpha: 0.9, grav: -5.4,
+          });
+        }
+        const light = this.boomLights.find(l => !l.visible);
+        if (light) {
+          light.position.set(f.x, 1.2, f.y);
+          light.intensity = 18; light.distance = 14; light.visible = true; light.userData.ttl = 0.28;
+        }
+        this.addShake(0.42);
+      } else if (f.type === 'turretPop') {
+        // 重坦殉爆炮塔飞天抛物线翻滚演出
+        if (!f._mesh) {
+          const g = new THREE.Group();
+          const darkMat = new THREE.MeshStandardMaterial({ color: 0x242930, roughness: 0.78, metalness: 0.45, emissive: 0x551806, emissiveIntensity: 0.7 });
+          const body = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.24, 0.42), darkMat);
+          const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.048, 0.68, 6), darkMat.clone());
+          barrel.rotation.z = -Math.PI / 2; barrel.position.set(0.44, 0.02, 0);
+          g.add(body, barrel);
+          const seed = Math.abs(Math.sin(f.x * 12.9898 + f.y * 78.233)) * 6.283;
+          f._vx = Math.cos(seed) * 1.9;
+          f._vz = Math.sin(seed) * 1.9;
+          f._rx = 6.5 + (seed % 3.5);
+          f._rz = 5.2 + (seed % 4.1);
+          f._mesh = g;
+          this.scene.add(g);
+        }
+        const k = 1 - a;
+        const y = Math.max(0.14, 0.45 + 5.6 * k - 6.6 * k * k);
+        f._mesh.position.set(f.x + f._vx * k, y, f.y + f._vz * k);
+        if (y > 0.16) {
+          f._mesh.rotation.x += this.animDt * f._rx;
+          f._mesh.rotation.z += this.animDt * f._rz;
+          if (this.animDt > 0 && (f._sm = (f._sm ?? 0) - this.animDt) <= 0) {
+            f._sm = 0.06;
+            this.particles.spawn({
+              layer: 'smoke', x: f._mesh.position.x, y, z: f._mesh.position.z,
+              vy: 0.6, life: 0.55, size: 0.16, sizeEnd: 0.48, col0: 0xff8c30, col1: 0x1a1816, alpha: 0.55,
+            });
+          }
+        }
+      } else if (f.type === 'kirovCrash') {
+        // 基洛夫飞艇燃烧翻滚坠地 → 触发二次巨型地爆与灼烧弹坑
+        if (!f._mesh) {
+          const g = new THREE.Group();
+          const hullMat = new THREE.MeshStandardMaterial({ color: 0x2c2422, roughness: 0.85, metalness: 0.35, emissive: 0xff4512, emissiveIntensity: 1.4 });
+          const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 2.5, 10), hullMat);
+          hull.rotation.z = Math.PI / 2;
+          g.add(hull);
+          f._mesh = g;
+          this.scene.add(g);
+        }
+        const k = 1 - a;
+        const fall = Math.min(1, k / 0.44);
+        f._mesh.visible = fall < 1;
+        if (fall < 1) {
+          f._mesh.position.set(f.x, 2.2 * (1 - fall * fall), f.y);
+          f._mesh.rotation.z = -fall * 0.95;
+          f._mesh.rotation.x += this.animDt * 3.8;
+          if (this.animDt > 0 && (f._fireT = (f._fireT ?? 0) - this.animDt) <= 0) {
+            f._fireT = 0.04;
+            this.particles.spawn({
+              x: f.x + (Math.random() - 0.5) * 0.7, y: f._mesh.position.y, z: f.y + (Math.random() - 0.5) * 0.7,
+              vy: 1.4, life: 0.48, size: 0.42, sizeEnd: 0.95, col0: 0xffe490, col1: 0xb82408, alpha: 0.9,
+            });
+          }
+        } else if (!f._crashed) {
+          f._crashed = true;
+          const r = f.r || 3.5;
+          this.particles.explosion(f.x, f.y, r * 0.85, false);
+          this.spawnScorch(f.x, f.y, 3.6);
+          this.particles.ring(f.x, f.y, 0.3, r, 0xff6a24, 0.52);
+          this.particles.ring(f.x, f.y, 0.5, r * 1.35, 0xffd270, 0.72);
+          for (let i = 0; i < 34; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            this.particles.spawn({
+              x: f.x, y: 0.4, z: f.y,
+              vx: Math.cos(ang) * (2.2 + Math.random() * 4.2), vy: 2.6 + Math.random() * 4.2, vz: Math.sin(ang) * (2.2 + Math.random() * 4.2),
+              life: 0.85, size: 0.28, sizeEnd: 0.05, col0: 0xfff0a8, col1: 0xd9260a, alpha: 0.95, grav: -6.5,
+            });
+          }
+          const light = this.boomLights.find(l => !l.visible);
+          if (light) {
+            light.position.set(f.x, 2.4, f.y);
+            light.intensity = 34; light.distance = 26; light.visible = true; light.userData.ttl = 0.58;
+          }
+          this.addShake(0.88);
+        }
+      } else if (f.type === 'ionAim') {
+        // 蓝军超武「天基离子炮」：8 束天顶激光螺旋向中心汇聚 + 双层全息锁定环
+        if (!f._mesh) {
+          const g = new THREE.Group();
+          const rays = [];
+          for (let i = 0; i < 8; i++) {
+            const ray = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.11, 0.18, 32, 8, 1, true),
+              new THREE.MeshBasicMaterial({ color: 0x58f0ff, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+            );
+            ray.position.y = 16;
+            ray.renderOrder = 8;
+            g.add(ray);
+            rays.push(ray);
+          }
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(3.7, 4.2, 48),
+            new THREE.MeshBasicMaterial({ color: 0x62f2ff, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, fog: false }),
+          );
+          ring.rotation.x = -Math.PI / 2; ring.position.y = 0.1; ring.renderOrder = 7;
+          const inner = new THREE.Mesh(
+            new THREE.RingGeometry(1.4, 1.7, 36),
+            new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false, fog: false }),
+          );
+          inner.rotation.x = -Math.PI / 2; inner.position.y = 0.11; inner.renderOrder = 7;
+          g.add(ring, inner);
+          g.position.set(f.x, 0, f.y);
+          f._mesh = g; f._rays = rays; f._ring = ring; f._inner = inner;
+          this.scene.add(g);
+        }
+        const k = 1 - a;
+        const rad = Math.max(0.22, (1 - k * k) * 4.8);
+        const spin = k * Math.PI * 3.2;
+        for (let i = 0; i < f._rays.length; i++) {
+          const ang = spin + (i / f._rays.length) * Math.PI * 2;
+          f._rays[i].position.set(Math.cos(ang) * rad, 16, Math.sin(ang) * rad);
+          f._rays[i].material.opacity = 0.35 + k * 0.65;
+        }
+        f._ring.scale.setScalar(1 - k * 0.25);
+        f._inner.scale.setScalar(0.4 + (1 - k) * 1.4);
+      } else if (f.type === 'ionHit') {
+        // 蓝军超武「天基离子炮」引爆：巨型贯天离子光柱 + 等离子穹顶 + 三重爆散环
+        if (!f._done) {
+          f._done = true;
+          const r = f.r || 4.2;
+          this.spawnScorch(f.x, f.y, 4.0);
+          this.particles.ring(f.x, f.y, 0.3, r, 0x57ecff, 0.55);
+          this.particles.ring(f.x, f.y, 0.6, r * 1.45, 0xffffff, 0.42);
+          this.particles.ring(f.x, f.y, 0.4, r * 1.7, 0x2299ff, 0.78);
+          for (let i = 0; i < 54; i++) {
+            const ang = (i / 54) * Math.PI * 2 + Math.random() * 0.1;
+            const spd = r * (1.2 + Math.random() * 1.8);
+            this.particles.spawn({
+              x: f.x + Math.cos(ang) * 0.5, y: 0.45 + Math.random() * 0.6, z: f.y + Math.sin(ang) * 0.5,
+              vx: Math.cos(ang) * spd, vy: 2.2 + Math.random() * 4.6, vz: Math.sin(ang) * spd,
+              life: 0.65 + Math.random() * 0.35, size: 0.28, sizeEnd: 0.03,
+              col0: 0xffffff, col1: i % 2 ? 0x38e8ff : 0x2478ff, alpha: 0.98, grav: -4.2,
+            });
+          }
+          const light = this.boomLights.find(l => !l.visible);
+          if (light) {
+            light.position.set(f.x, 3.0, f.y);
+            light.intensity = 40; light.distance = 34; light.visible = true; light.userData.ttl = 0.75;
+          }
+          this.addShake(1.0);
+        }
+        if (!f._mesh) {
+          const g = new THREE.Group();
+          const ionMat = new THREE.ShaderMaterial({
+            transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+            uniforms: { uTime: { value: 0 }, uAlpha: { value: 1 } },
+            vertexShader: /* glsl */`
+              varying vec2 vUv; varying vec3 vNormal; varying vec3 vView;
+              void main() {
+                vUv = uv;
+                vec4 mv = modelViewMatrix * vec4(position, 1.0);
+                vView = -mv.xyz; vNormal = normalize(normalMatrix * normal);
+                gl_Position = projectionMatrix * mv;
+              }
+            `,
+            fragmentShader: /* glsl */`
+              uniform float uTime; uniform float uAlpha;
+              varying vec2 vUv; varying vec3 vNormal; varying vec3 vView;
+              void main() {
+                float ndv = abs(dot(normalize(vNormal), normalize(vView)));
+                float helix = pow(0.5 + 0.5 * sin(vUv.x * 37.699 + vUv.y * 26.0 - uTime * 14.0), 3.0);
+                float bands = 0.72 + 0.28 * sin(vUv.y * 42.0 - uTime * 22.0);
+                float core = pow(ndv, 0.75) * 0.85 + helix * 0.55;
+                vec3 col = mix(vec3(0.14, 0.72, 1.0), vec3(0.88, 0.99, 1.0), clamp(core * bands, 0.0, 1.0));
+                gl_FragColor = vec4(col * 1.45, clamp(core * uAlpha, 0.0, 0.95));
+              }
+            `,
+          });
+          const outer = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 2.35, 34, 32, 1, true), ionMat);
+          outer.position.y = 17;
+          const core = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.56, 0.96, 34, 20, 1, true),
+            new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.96, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+          );
+          core.position.y = 17;
+          const dome = new THREE.Mesh(
+            new THREE.SphereGeometry(2.7, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.52),
+            new THREE.MeshBasicMaterial({ color: 0x62f4ff, transparent: true, opacity: 0.52, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+          );
+          g.add(outer, core, dome);
+          g.traverse(o => { o.renderOrder = 9; });
+          g.position.set(f.x, 0.06, f.y);
+          f._mesh = g;
+          f._ionMat = ionMat;
+          this.scene.add(g);
+        }
+        const s = 0.35 + a * 0.95;
+        f._mesh.children[0].scale.set(s, 1, s);
+        f._mesh.children[1].scale.set(s, 1, s);
+        f._mesh.children[2].scale.setScalar(1 + (1 - a) * 1.15);
+        f._ionMat.uniforms.uTime.value = this.animTime + (1 - a) * 2.0;
+        f._ionMat.uniforms.uAlpha.value = a * 0.92;
+        f._mesh.children[1].material.opacity = a;
+        f._mesh.children[2].material.opacity = a * a * 0.58;
+      } else if (f.type === 'nukeAim') {
+        // 红军超武「战术核导弹」：真实 3D 红色核弹头自天顶呼啸垂直俯冲 + 红色核警示圈
+        if (!f._mesh) {
+          const g = new THREE.Group();
+          const missile = new THREE.Group();
+          const body = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.24, 0.28, 2.3, 12),
+            new THREE.MeshStandardMaterial({ color: 0xd0d8e0, roughness: 0.35, metalness: 0.65 }),
+          );
+          const warhead = new THREE.Mesh(
+            new THREE.ConeGeometry(0.24, 0.85, 12),
+            new THREE.MeshStandardMaterial({ color: 0xd9261c, roughness: 0.3, metalness: 0.4, emissive: 0xff3b18, emissiveIntensity: 0.9 }),
+          );
+          warhead.rotation.x = Math.PI;
+          warhead.position.y = -1.55;
+          const plume = new THREE.Mesh(
+            new THREE.ConeGeometry(0.32, 3.4, 10, 1, true),
+            new THREE.MeshBasicMaterial({ color: 0xffa838, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+          );
+          plume.position.y = 2.8;
+          missile.add(body, warhead, plume);
+          for (let i = 0; i < 4; i++) {
+            const fin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.55, 0.42), new THREE.MeshStandardMaterial({ color: 0xb91c1c, metalness: 0.5 }));
+            fin.rotation.y = (i / 4) * Math.PI * 2;
+            fin.position.set(Math.sin(fin.rotation.y) * 0.32, 0.85, Math.cos(fin.rotation.y) * 0.32);
+            missile.add(fin);
+          }
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(4.0, 4.5, 48),
+            new THREE.MeshBasicMaterial({ color: 0xff4234, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, fog: false }),
+          );
+          ring.rotation.x = -Math.PI / 2; ring.position.y = 0.1; ring.renderOrder = 7;
+          const cross = new THREE.Mesh(
+            new THREE.RingGeometry(1.4, 1.75, 6),
+            new THREE.MeshBasicMaterial({ color: 0xffd24d, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, fog: false }),
+          );
+          cross.rotation.x = -Math.PI / 2; cross.position.y = 0.11; cross.renderOrder = 7;
+          g.add(missile, ring, cross);
+          g.position.set(f.x, 0, f.y);
+          f._mesh = g; f._missile = missile; f._ring = ring; f._cross = cross;
+          this.scene.add(g);
+        }
+        const k = 1 - a;
+        f._missile.position.y = Math.max(0.8, 34 * (1 - k * k));
+        f._ring.scale.setScalar(1 + Math.sin(k * Math.PI * 8) * 0.05);
+        f._cross.rotation.z = k * 5;
+        if (this.animDt > 0 && (f._trailT = (f._trailT ?? 0) - this.animDt) <= 0) {
+          f._trailT = 0.035;
+          this.particles.spawn({
+            layer: 'smoke', x: f.x, y: f._missile.position.y + 1.8, z: f.y,
+            vy: 1.2, life: 0.65, size: 0.38, sizeEnd: 1.15, col0: 0xffc864, col1: 0x3a322e, alpha: 0.65,
+          });
+        }
+      } else if (f.type === 'nukeHit') {
+        // 红军超武「战术核导弹」引爆：真 3D 升腾炽热蘑菇云（火柱 + 威尔逊冷凝环 + 多瓣火球云盖）
+        if (!f._done) {
+          f._done = true;
+          const r = f.r || 4.8;
+          this.spawnScorch(f.x, f.y, 4.6);
+          this.particles.ring(f.x, f.y, 0.3, r, 0xffffff, 0.45);
+          this.particles.ring(f.x, f.y, 0.5, r * 1.45, 0xff7824, 0.72);
+          this.particles.ring(f.x, f.y, 0.4, r * 1.8, 0x62ff70, 0.92);
+          for (let i = 0; i < 64; i++) {
+            const ang = (i / 64) * Math.PI * 2 + Math.random() * 0.12;
+            const spd = r * (1.1 + Math.random() * 1.9);
+            this.particles.spawn({
+              x: f.x + Math.cos(ang) * 0.6, y: 0.5 + Math.random() * 0.8, z: f.y + Math.sin(ang) * 0.6,
+              vx: Math.cos(ang) * spd, vy: 2.8 + Math.random() * 5.2, vz: Math.sin(ang) * spd,
+              life: 0.9 + Math.random() * 0.55, size: 0.38, sizeEnd: 0.08,
+              col0: 0xfff8d0, col1: i % 4 === 0 ? 0x68ff74 : 0xff4214, alpha: 0.96, grav: -4.8,
+            });
+          }
+          const light = this.boomLights.find(l => !l.visible);
+          if (light) {
+            light.position.set(f.x, 3.8, f.y);
+            light.intensity = 46; light.distance = 38; light.visible = true; light.userData.ttl = 1.05;
+          }
+          this.addShake(1.0);
+        }
+        if (!f._mesh) {
+          const g = new THREE.Group();
+          // 电影级 3D 体积湍流核爆蘑菇云 Shader：暗烟翻涌中迸发白热熔岩裂纹 + 柔和边缘体积衰减
+          const nukeShader = (isCap) => new THREE.ShaderMaterial({
+            transparent: true, depthWrite: false, side: THREE.DoubleSide,
+            uniforms: { uTime: { value: 0 }, uProg: { value: 0 }, uAlpha: { value: 1 }, uCap: { value: isCap ? 1.0 : 0.0 } },
+            vertexShader: /* glsl */`
+              uniform float uTime; uniform float uCap;
+              varying vec3 vPos; varying vec3 vNormal; varying vec3 vView; varying vec2 vUv;
+              void main() {
+                vUv = uv;
+                vec3 p = position;
+                float roll = sin(p.x * 2.8 + uTime * 2.6) * cos(p.z * 2.8 - uTime * 2.2) * sin(p.y * 2.4 - uTime * 3.1);
+                float disp = (0.14 + uCap * 0.16) * roll;
+                p += normal * disp;
+                vPos = p;
+                vec4 mv = modelViewMatrix * vec4(p, 1.0);
+                vView = -mv.xyz;
+                vNormal = normalize(normalMatrix * normal);
+                gl_Position = projectionMatrix * mv;
+              }
+            `,
+            fragmentShader: /* glsl */`
+              uniform float uTime; uniform float uProg; uniform float uAlpha; uniform float uCap;
+              varying vec3 vPos; varying vec3 vNormal; varying vec3 vView; varying vec2 vUv;
+
+              float hash3(vec3 p) {
+                p = fract(p * 0.3183099 + 0.1);
+                p *= 17.0;
+                return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+              }
+              float noise3(vec3 x) {
+                vec3 i = floor(x), f = fract(x);
+                f = f * f * (3.0 - 2.0 * f);
+                return mix(
+                  mix(mix(hash3(i + vec3(0,0,0)), hash3(i + vec3(1,0,0)), f.x),
+                      mix(hash3(i + vec3(0,1,0)), hash3(i + vec3(1,1,0)), f.x), f.y),
+                  mix(mix(hash3(i + vec3(0,0,1)), hash3(i + vec3(1,0,1)), f.x),
+                      mix(hash3(i + vec3(0,1,1)), hash3(i + vec3(1,1,1)), f.x), f.y), f.z);
+              }
+              float fbm(vec3 p) {
+                float v = 0.0, amp = 0.52;
+                for (int i = 0; i < 4; i++) {
+                  v += amp * noise3(p);
+                  p = p * 2.05 + vec3(0.0, -uTime * 0.45, 0.0);
+                  amp *= 0.5;
+                }
+                return v;
+              }
+
+              void main() {
+                vec3 n = normalize(vNormal);
+                vec3 v = normalize(vView);
+                float ndv = abs(dot(n, v));
+                float turb = fbm(vPos * (uCap > 0.5 ? 0.95 : 1.35) + vec3(0.0, -uTime * 1.4, 0.0));
+                // 底部与内芯白热、外表面翻涌暗红焦烟，随 uProg 逐渐冷却
+                float cool = smoothstep(0.15, 0.85, uProg);
+                float heat = clamp(turb * 1.45 - cool * 0.42 + (1.0 - vUv.y) * 0.38, 0.0, 1.0);
+                vec3 ash = vec3(0.18, 0.12, 0.11);
+                vec3 ember = vec3(0.95, 0.28, 0.06);
+                vec3 magma = vec3(1.0, 0.72, 0.22);
+                vec3 whiteHot = vec3(1.0, 0.97, 0.84);
+                vec3 col = mix(ash, ember, smoothstep(0.18, 0.52, heat));
+                col = mix(col, magma, smoothstep(0.46, 0.76, heat));
+                col = mix(col, whiteHot, smoothstep(0.74, 0.95, heat));
+                // 体积边缘柔化（消除硬塑料球边！）
+                float edgeSoft = smoothstep(0.05, 0.52, ndv);
+                float alpha = clamp(edgeSoft * (0.72 + turb * 0.38) * uAlpha, 0.0, 0.96);
+                gl_FragColor = vec4(col * (1.15 + (1.0 - cool) * 0.45), alpha);
+              }
+            `,
+          });
+
+          // 36 段车削曲面蘑菇云柱（下宽中细上喇叭口展开，自然过渡云盖）
+          const stemPts = [
+            [2.05, 0.0], [1.52, 0.14], [1.05, 0.32], [0.82, 0.56],
+            [0.88, 0.78], [1.28, 0.94], [1.75, 1.04],
+          ].map(([r, y]) => new THREE.Vector2(r, y));
+          const stemMat = nukeShader(false);
+          const stem = new THREE.Mesh(new THREE.LatheGeometry(stemPts, 36), stemMat);
+
+          // 36 段连续曲面翻卷蘑菇云盖（底部内卷、腰部厚重外翻、顶部饱满穹顶，绝非拼球！）
+          const capPts = [
+            [0.65, -0.78], [1.95, -0.82], [3.15, -0.52], [3.55, 0.08],
+            [3.25, 0.76], [2.42, 1.34], [1.28, 1.66], [0.02, 1.76],
+          ].map(([r, y]) => new THREE.Vector2(r, y));
+          const capMat = nukeShader(true);
+          const cap = new THREE.Mesh(new THREE.LatheGeometry(capPts, 40), capMat);
+
+          // 双层半透明威尔逊冷凝冲击波云环
+          const collarMat = new THREE.MeshBasicMaterial({ color: 0xffebd0, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+          const collar = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.24, 14, 36), collarMat);
+          collar.rotation.x = Math.PI / 2;
+          const collar2 = new THREE.Mesh(new THREE.TorusGeometry(3.25, 0.18, 12, 36), collarMat.clone());
+          collar2.rotation.x = Math.PI / 2;
+
+          const baseFlash = new THREE.Mesh(
+            new THREE.SphereGeometry(2.9, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.52),
+            new THREE.MeshBasicMaterial({ color: 0xfff2cc, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
+          );
+          g.add(stem, cap, collar, collar2, baseFlash);
+          g.traverse(o => { o.renderOrder = 9; });
+          g.position.set(f.x, 0.08, f.y);
+          f._mesh = g;
+          f._nuke = { stem, stemMat, cap, capMat, collar, collar2, baseFlash };
+          this.scene.add(g);
+        }
+        const k = 1 - a;
+        const rise = 1 - Math.pow(1 - Math.min(1, k * 1.45), 2.2);
+        const fade = k < 0.62 ? 1 : Math.max(0, (1 - k) / 0.38);
+        const h = 1.5 + rise * 6.2;
+        const { stem, stemMat, cap, capMat, collar, collar2, baseFlash } = f._nuke;
+        const tVal = this.animTime + k * 2.5;
+        stem.scale.set(0.75 + rise * 0.42, h, 0.75 + rise * 0.42);
+        stemMat.uniforms.uTime.value = tVal;
+        stemMat.uniforms.uProg.value = k;
+        stemMat.uniforms.uAlpha.value = fade * 0.94;
+        cap.position.y = h + 0.15;
+        cap.rotation.y = k * 0.7;
+        cap.scale.setScalar(0.42 + rise * 0.78);
+        capMat.uniforms.uTime.value = tVal;
+        capMat.uniforms.uProg.value = k;
+        capMat.uniforms.uAlpha.value = fade;
+        collar.position.y = h * 0.54;
+        collar.scale.setScalar(0.5 + rise * 1.02);
+        collar.material.opacity = fade * 0.55;
+        collar2.position.y = h * 0.82;
+        collar2.scale.setScalar(0.45 + rise * 0.95);
+        collar2.material.opacity = fade * 0.38;
+        baseFlash.scale.setScalar(0.8 + k * 1.65);
+        baseFlash.material.opacity = Math.max(0, 1 - k * 2.3) * 0.85;
+      } else if (f.type === 'shieldHit' && !f._done) {
         f._done = true;
         this.particles.ring(f.x, f.y, 0.25, f.r || 1.0, 0x57ecff, 0.26);
       } else if (f.type === 'scan' && !f._done) {
@@ -1720,24 +2414,26 @@ export class Renderer {
     m.visible = true;
   }
 
-  // 特效 mesh 统一回收：飘字纹理独享需释放；Sprite 共享内置几何体不能 dispose（会毁掉全局血条）
+  // 特效 mesh 统一回收：飘字纹理独享需释放；递归遍历嵌套组（蘑菇云/离子炮/弹头）；Sprite 不销毁内置几何体
   disposeFxMesh(f) {
     const m = f._mesh;
     if (!m) return;
     this.scene.remove(m);
-    if (m.isSprite) {
-      m.material.map?.dispose();
-      m.material.dispose();
-    } else {
-      for (const child of m.children) {
-        child.material.dispose();
-        if (!child.isSprite) child.geometry.dispose();
+    const mats = new Set();
+    m.traverse(o => {
+      if (o.isSprite) {
+        if (o.material?.map && o.material.map !== this.hitGlowTex) o.material.map.dispose();
+        if (o.material) mats.add(o.material);
+      } else if (o.isMesh || o.isLine) {
+        o.geometry?.dispose();
+        if (o.material) mats.add(o.material);
       }
-    }
+    });
+    for (const mat of mats) mat.dispose();
   }
 
-  // 瘫痪单位身上随机小电弧（复用 6 段折线，对象池上限 6 条）
-  spawnStunArc(x, y) {
+  // 瘫痪单位/磁暴线圈随机小电弧（复用 6 段折线，对象池上限 6 条）
+  spawnStunArc(x, y, baseY = 0.25) {
     this.stunArcs ??= [];
     let arc = this.stunArcs.find(a => a.ttl <= 0);
     if (!arc) {
@@ -1750,7 +2446,7 @@ export class Renderer {
     }
     const pts = [];
     for (let i = 0; i <= 4; i++) {
-      pts.push(new THREE.Vector3(x + (Math.random() - 0.5) * 0.7, 0.25 + Math.random() * 0.5, y + (Math.random() - 0.5) * 0.7));
+      pts.push(new THREE.Vector3(x + (Math.random() - 0.5) * 0.7, baseY + Math.random() * 0.5, y + (Math.random() - 0.5) * 0.7));
     }
     arc.line.geometry.setFromPoints(pts);
     arc.line.visible = true;
@@ -1879,7 +2575,8 @@ export class Renderer {
           this.scene.add(this.hoverRing);
         }
         const foe = w.hostile('player', hovered.side);
-        const r = hovered.kind === 'building' ? Math.max(hovered.w, hovered.h) * 0.64 : hovered.type === 'falcon' ? 1.56 : 0.62;
+        const hoverRad = { falcon: 1.56, titan: 0.98, apoc: 1.08, kirov: 1.7, carrier: 1.9, gunship: 1.08 }[hovered.type] ?? 0.62;
+        const r = hovered.kind === 'building' ? Math.max(hovered.w, hovered.h) * 0.64 : hoverRad;
         this.hoverRing.visible = true;
         this.hoverRing.position.set(hovered.x, 0.065, hovered.y);
         this.hoverRing.scale.setScalar(r * (1 + Math.sin(this.animTime * 7) * 0.03));
@@ -2216,7 +2913,8 @@ export class Renderer {
     const def = UNITS[modelItem] || BUILDINGS[modelItem];
     const model = isUnit ? buildUnitModel(modelItem, paint) : buildBuildingModel(modelItem, paint);
     if (isUnit) model.rotation.y = 0.25;
-    const span = isUnit ? 1.02 : Math.max(def.w, def.h) * 0.82 + 0.36;
+    const heroSpan = { titan: 1.65, apoc: 1.48, kirov: 2.25, carrier: 2.4, gunship: 1.38 }[modelItem] ?? 1.02;
+    const span = isUnit ? heroSpan : Math.max(def.w, def.h) * 0.82 + 0.36;
     const d = span * 2.05;
     this.iconCam.position.set(d * 0.78, d * 0.56, d * 0.76);
     this.iconCam.lookAt(0, span * 0.22, 0);
@@ -2354,6 +3052,17 @@ export class Renderer {
     }
     for (const bz of w.rift?.burnZones ?? []) {
       zones.push({ x: bz.x, y: bz.y, r: bz.r, color: 0xff7b36, opacity: 0.62, spin: -1.4 });
+    }
+    for (const fl of w.fallouts ?? []) {
+      zones.push({ x: fl.x, y: fl.y, r: fl.r, color: 0x58ff6a, opacity: 0.54, spin: 0.65 });
+      if (this.animDt > 0 && Math.random() < this.animDt * 10) {
+        const ang = Math.random() * Math.PI * 2, rr = Math.random() * fl.r * 0.88;
+        this.particles.spawn({
+          x: fl.x + Math.cos(ang) * rr, y: 0.16, z: fl.y + Math.sin(ang) * rr,
+          vx: (Math.random() - 0.5) * 0.3, vy: 1.1 + Math.random() * 0.9, vz: (Math.random() - 0.5) * 0.3,
+          life: 0.85, size: 0.24, sizeEnd: 0.04, col0: 0xa2ff96, col1: 0x22a840, alpha: 0.78,
+        });
+      }
     }
     for (let i = 0; i < zones.length; i++) {
       let m = this.zoneRings[i];

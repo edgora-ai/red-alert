@@ -129,9 +129,15 @@ function startGame() {
   game.started = true;
   game.paused = false;
   if (world.observing) return;
-  world.messages.push({ side: 'player', text: world.rift
-    ? '按 U 集结进圈 · 独占每秒得 1 分，先到 75 分获胜'
-    : '指挥官：建造发电厂，再建兵营与矿车，扩张采矿线！（B/N/C/K 切换建造页）', ttl: 420 });
+  if (world.mode?.apex) {
+    const flagships = world.unitsOf('player').filter(u => ['titan', 'apoc', 'carrier', 'kirov', 'prism', 'gunship'].includes(u.type));
+    if (flagships.length) game.selection = new Set([flagships[0].id]);
+    world.messages.push({ side: 'player', text: '⚔ 机甲决战！旗舰编队已轨道空降：按 W 释放泰坦/天启/航母大招，45s 后天基离子炮 / 战术核弹解禁！', ttl: 460 });
+  } else {
+    world.messages.push({ side: 'player', text: world.rift
+      ? '按 U 集结进圈 · 独占每秒得 1 分，先到 75 分获胜'
+      : '指挥官：建造发电厂，再建兵营与矿车，扩张采矿线！（B/N/C/K 切换建造页）', ttl: 420 });
+  }
   // 开局编组：初始坦克编 1 队、步兵编 2 队（双击数字键跳视角）
   try {
     const tanks = world.unitsOf('player').filter(u => u.type === 'cheetah' || u.type === 'tyrant').map(u => u.id);
@@ -183,6 +189,40 @@ window.addEventListener('keydown', e => {
   if (e.key === 'Escape') manual.classList.add('hidden');
   if (e.key === 'F1') { e.preventDefault(); manual.classList.toggle('hidden'); }
 });
+const SHOWCASE_INFO = {
+  falcon: f => f === 'enemy'
+    ? ['XF–01R  /  CRIMSON FALCON', '赤隼指挥机', '折跃回溯　/　相位力场　/　星穹裂变　·　拖动可 360° 检视']
+    : ['XF–01  /  FALCON', '白隼指挥机', '折跃回溯　/　相位力场　/　星穹裂变　·　拖动可 360° 检视'],
+  titan: () => ['MK–IV  /  AEGIS TITAN', '泰坦重型机甲', '四翼等离子光刃　/　全息前臂盾　/　主动技[W] 电磁贯穿炮'],
+  apoc: () => ['HV–09  /  APOCALYPSE', '天启四履带重坦', '热能激光瞄准　/　180mm 助推双炮　/　主动技[W] 聚变冲锋'],
+  kirov: () => ['KZ–77  /  KIROV DREADNOUGHT', '基洛夫重型飞艇', '铁甲鲨鱼嘴　/　磁暴背脊　/　主动技[W] 地狱毯式轰炸'],
+  carrier: () => ['CVN–X  /  METEOR CARRIER', '空天航母「陨星」', '力场机库峡谷　/　6 隐身光尾无人机　/　主动技[W] 蜂群突袭'],
+};
+let showcaseKind = 'falcon';
+let manualShowcase = false;
+function syncShowcaseUI(faction) {
+  const info = (SHOWCASE_INFO[showcaseKind] ?? SHOWCASE_INFO.falcon)(faction);
+  const specEl = document.getElementById('craftSpec');
+  const titleEl = document.getElementById('craftTitle');
+  const metaEl = document.getElementById('craftMeta');
+  if (specEl) specEl.textContent = info[0];
+  if (titleEl) titleEl.textContent = info[1];
+  if (metaEl) metaEl.textContent = info[2];
+  for (const btn of document.querySelectorAll('.sc-btn[data-showcase]')) {
+    const on = btn.dataset.showcase === showcaseKind;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  }
+  closeDeployment?.setShowcase?.(showcaseKind, faction);
+}
+for (const btn of document.querySelectorAll('.sc-btn[data-showcase]')) {
+  btn.onclick = () => {
+    showcaseKind = btn.dataset.showcase;
+    manualShowcase = true;
+    const humanSeat = lobby.seats.find(seat => seat.role === 'human') ?? lobby.seats[0];
+    syncShowcaseUI(humanSeat?.faction === 'enemy' ? 'enemy' : 'player');
+  };
+}
 function updateRules() {
   const mode = GAME_MODES[document.querySelector('.mode-btn.active').dataset.mode];
   startEl.classList.toggle('classic', !mode.rift);
@@ -198,25 +238,10 @@ function updateRules() {
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
   }
-  const specEl = document.getElementById('craftSpec');
-  const titleEl = document.getElementById('craftTitle');
-  const metaEl = document.getElementById('craftMeta');
-  if (specEl && titleEl && metaEl) {
-    if (mode.rift) {
-      specEl.textContent = faction === 'enemy' ? 'XF–01R  /  CRIMSON FALCON' : 'XF–01  /  FALCON';
-      titleEl.textContent = faction === 'enemy' ? '赤隼指挥机' : '白隼指挥机';
-      metaEl.textContent = '折跃回溯　/　相位力场　/　星穹裂变　/　模组三选一';
-    } else if (faction === 'enemy') {
-      specEl.textContent = 'RED COMMAND  /  HEAVY ASSAULT';
-      titleEl.textContent = '红军 · 重装磁暴';
-      metaEl.textContent = '前沿空降　/　战术铁幕　/　基洛夫飞艇　/　天启重坦';
-    } else {
-      specEl.textContent = 'BLUE COMMAND  /  PRECISION TECH';
-      titleEl.textContent = '蓝军 · 精确科技';
-      metaEl.textContent = '卫星扫描　/　电磁脉冲　/　幻影伏击　/　泰坦护盾';
-    }
+  if (!manualShowcase) {
+    showcaseKind = mode.apex ? (faction === 'enemy' ? 'apoc' : 'titan') : 'falcon';
   }
-  closeDeployment?.setFaction?.(faction);
+  syncShowcaseUI(faction);
   for (const button of document.querySelectorAll('.diff-btn[data-diff]')) {
     const active = !mixed && button.dataset.diff === difficulty;
     button.classList.toggle('active', active);
@@ -238,6 +263,7 @@ for (const selector of ['.diff-btn[data-diff]', '.faction-btn[data-faction]', '.
     btn.onclick = () => {
       if (btn.dataset.diff) lobby.setDifficulty(btn.dataset.diff);
       if (btn.dataset.faction) lobby.setFaction(btn.dataset.faction);
+      if (btn.dataset.mode) manualShowcase = false;
       for (const b of group) {
         b.classList.toggle('active', b === btn);
         b.setAttribute('aria-pressed', b === btn);
@@ -246,7 +272,12 @@ for (const selector of ['.diff-btn[data-diff]', '.faction-btn[data-faction]', '.
     };
   }
 }
-if (isDemo || params.has('ff')) document.querySelector('[data-mode="classic"]').click();
+const modeParam = params.get('mode');
+if (modeParam && document.querySelector(`.mode-btn[data-mode="${modeParam}"]`)) {
+  document.querySelector(`.mode-btn[data-mode="${modeParam}"]`).click();
+} else if (isDemo || params.has('ff')) {
+  document.querySelector('[data-mode="classic"]').click();
+}
 const diff = params.get('diff');
 if (['easy', 'normal', 'hard'].includes(diff)) document.querySelector(`[data-diff="${diff}"]`).click();
 updateRules();
@@ -261,7 +292,7 @@ else {
   try {
     closeDeployment = showDeployment();
     const humanSeat = lobby.seats.find(seat => seat.role === 'human') ?? lobby.seats[0];
-    closeDeployment?.setFaction?.(humanSeat?.faction === 'enemy' ? 'enemy' : 'player');
+    syncShowcaseUI(humanSeat?.faction === 'enemy' ? 'enemy' : 'player');
   }
   catch (e) { console.warn('机库预览不可用', e); }
 

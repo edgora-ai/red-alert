@@ -47,6 +47,7 @@ window.addEventListener('error', () => {
       <div class="diff-label">作战模式</div>
       <div class="diff-row modes">
         <button class="diff-btn mode-btn active" data-mode="rift">星核争夺</button>
+        <button class="diff-btn mode-btn mode-apex" data-mode="apex">机甲决战</button>
         <button class="diff-btn mode-btn" data-mode="classic">歼灭</button>
         <button class="diff-btn mode-btn" data-mode="blitz">闪电</button>
         <button class="diff-btn mode-btn" data-mode="standoff">重装</button>
@@ -93,7 +94,18 @@ window.addEventListener('error', () => {
         <span id="preloadQuality"></span>
       </div>
     </div>
-    <div class="craft-caption"><span id="craftSpec">XF–01 &nbsp; / &nbsp; FALCON</span><b id="craftTitle">白隼指挥机</b><p id="craftMeta">折跃回溯　/　相位力场　/　星穹裂变</p></div>
+    <div class="craft-caption">
+      <span id="craftSpec">XF–01 &nbsp; / &nbsp; FALCON</span>
+      <b id="craftTitle">白隼指挥机</b>
+      <p id="craftMeta">折跃回溯　/　相位力场　/　星穹裂变</p>
+      <div id="showcaseBar" aria-label="机库 3D 模型预览">
+        <button type="button" class="sc-btn active" data-showcase="falcon">白隼</button>
+        <button type="button" class="sc-btn" data-showcase="titan">泰坦机甲</button>
+        <button type="button" class="sc-btn" data-showcase="apoc">天启重坦</button>
+        <button type="button" class="sc-btn" data-showcase="kirov">基洛夫</button>
+        <button type="button" class="sc-btn" data-showcase="carrier">陨星航母</button>
+      </div>
+    </div>
   </div>
 
   <dialog id="rosterDialog" aria-labelledby="rosterTitle">
@@ -221,6 +233,11 @@ window.addEventListener('error', () => {
             <span id="dockCtxLabel">基地<kbd>H</kbd></span>
           </button>
         </div>
+        <button id="unitSkillBtn" class="dock-hero-skill" hidden title="终极单位主动大招 (W)">
+          <b id="unitSkillName">电磁贯穿炮</b>
+          <small id="unitSkillState">就绪</small>
+          <kbd>W</kbd>
+        </button>
         <div id="cmdPowers" class="dock-powers" aria-label="指挥官支援技能">
           <button id="powerBtn0" data-power-idx="0" title="指挥官支援技能 1 (F2)">
             <b id="powerName0">卫星扫描</b>
@@ -251,8 +268,8 @@ window.addEventListener('error', () => {
       </div>
       <div id="buildgrid"></div>
       <div id="superWrap" class="hidden">
-        <button id="superBtn" title="轨道动能炮（V）：全图打击，大范围毁灭伤害">
-          <span class="sw-icon">◉</span> 轨道动能炮 <span id="superCd">就绪</span>
+        <button id="superBtn" title="阵营超级武器（V）：蓝军天基离子炮 / 红军战术核导弹">
+          <span class="sw-icon">◉</span> <span id="superLabel">天基离子炮</span> <span id="superCd">就绪</span>
         </button>
       </div>
       <div id="minimapWrap"><canvas id="minimap" width="192" height="192"></canvas></div>
@@ -285,10 +302,10 @@ window.addEventListener('error', () => {
         <div><b>G</b> 固守 ⇄ 警戒</div><div><b>S</b> 停止（清空队列）</div>
         <div><b>Shift</b> 排队指令 / ×5 生产</div><div><b>1-9</b> 编队（Ctrl+数字保存，双击跳视角）</div>
         <div><b>F</b> 空闲部队 <b>I</b> 空闲矿车</div><div><b>D</b> 基地车展开 / 远程火炮架设 <b>X</b> 变卖</div>
-        <div><b>F2/F3</b> 指挥官支援技能 <b>V</b> 轨道炮</div><div><b>P</b> 暂停 <b>M</b> 静音 <b>空格</b> 跳警报 <b>H</b> 回基地</div>
-        <div><b>B/N/C/K</b> 建造页切换</div><div><b>+/-</b> 变速 <b>中键</b> 拖屏</div>
+        <div><b>F2/F3</b> 指挥官支援技能 <b>V</b> 超级武器</div><div><b>W</b> 泰坦/天启/航母终极技 <b>P</b> 暂停 <b>H</b> 回基地</div>
+        <div><b>B/N/C/K</b> 建造页切换</div><div><b>+/-</b> 变速 <b>中键</b> 拖屏 <b>空格</b> 跳警报</div>
       </div>
-      <div class="help-tips">进阶：非星核模式 40s 起每 50s 中场对称空投补给箱 · 雷霆火箭炮/长剑导弹车按 D 架设加射程提装填 · 幻影坦克首击伏击暴击 150% · 泰坦内置 250 偏导护盾 · 基洛夫对建筑 +35% 伤害</div>
+      <div class="help-tips">进阶：选择「机甲决战」开局空投旗舰编队并解禁离子炮/战术核弹 · 泰坦[W]电磁贯穿炮 · 天启[W]聚变冲锋 · 陨星航母[W]蜂群突袭 ×6 · 基洛夫坠毁范围巨爆 · 火炮按 D 展开液压支架架设</div>
     </div>
   </div>
 
