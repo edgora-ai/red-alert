@@ -13,6 +13,7 @@ import {
   locModule, locPower, locStance, locSurvivalPerk, locText, locUpgradeDesc,
 } from '../i18n.js';
 import { SURVIVAL_PERK_MAP } from '../sim/survival.js';
+import { entityOnHighGround } from '../sim/terrainOps.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../keybinds.js';
 
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
@@ -1011,6 +1012,7 @@ export class UI {
       let html = `<b style="color:${SIDE_COLORS[this.world.paint(e.side)]}">${eName}</b>　HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}`;
       if (e.maxShield > 0) html += `　<span style="color:#6df2ff">🛡 ${Math.ceil(e.shield || 0)}/${e.maxShield}</span>`;
       if ((e.level || 0) > 0) html += `　<span class="vet">★ ${en ? 'Vet' : '老兵'} Lv${e.level + 1}</span>`;
+      if (entityOnHighGround(this.world, e)) html += `　<span style="color:#7ef7b2">⛰ ${en ? 'High Ground (+15% RNG / +12% DMG)' : '高地优势 (+15%射程 / +12%伤)'}</span>`;
       if (e.sieged) html += `　<span style="color:#ffbe4d">⚙ ${en ? 'Sieged' : '已架设'}</span>`;
       if (e.juggernaut > 0) html += `　<span style="color:#ff6a42">🔥 ${en ? 'Fusion Rush' : '聚变冲锋'}</span>`;
       if (e.ironCurtain > 0) html += `　<span style="color:#ff667e">🛡 ${en ? 'Iron Curtain' : '铁幕'}</span>`;
@@ -1031,6 +1033,9 @@ export class UI {
         const dk = keyLabel(binds, 'deploy');
         html += `<br>${e.sieged ? (en ? `Press ${dk} to pack up & move` : `按 ${dk} 收起支架恢复机动`) : (en ? `Press ${dk} to Siege (+2.5 range, -20% CD)` : `按 ${dk} 架设（射程 +2.5 · 装填 -20%）`)}`;
       }
+      if (e.type === 'derrick') html += `<br><span style="color:#ffd866">🛢 ${en ? 'Capturable Oil Derrick: +$500 bonus & +$75/5s passive income' : '战略油井：占领即奖 +$500，持续产出 +$75/5s'}</span>`;
+      if (e.type === 'uplink') html += `<br><span style="color:#6df2ff">🛰 ${en ? 'Tech Uplink: 13-tile radar, -20% power CD & +10% army speed' : '科技卫星站：13 格视野 · 支援/超武冷却 -20% · 全军移速 +10%'}</span>`;
+      if (e.type === 'bridge_hut') html += `<br><span style="color:#ffbe4d">🔧 ${en ? 'Bridge Repair Hut: Send an Engineer here to rebuild destroyed bridge' : '桥梁维修小屋：派工程兵抵达即可重建已炸毁的跨河大桥'}</span>`;
       if (e.kind === 'building' && BUILDINGS[e.type].produces) html += `<br>${en ? 'Right-click map to set rally point' : '右键地图设集结点'}`;
       if (e.kind === 'building') {
         const rk = keyLabel(binds, 'patrol');
@@ -1118,7 +1123,8 @@ export class UI {
       const e = sel[0], def = w.defOf(e);
       const eName = locItemName(e.type, def.name);
       const pct = Math.max(0, Math.min(100, (e.hp / e.maxHp) * 100));
-      if (this.el.dockUnit) this.el.dockUnit.textContent = `${eName}${(e.level || 0) > 0 ? ` ★Lv${e.level + 1}` : ''}${e.sieged ? (en ? ' [SIEGE]' : ' [架设]') : ''}`;
+      const hgTag = entityOnHighGround(w, e) ? (en ? ' [⛰ HIGH]' : ' [⛰高地]') : '';
+      if (this.el.dockUnit) this.el.dockUnit.textContent = `${eName}${(e.level || 0) > 0 ? ` ★Lv${e.level + 1}` : ''}${e.sieged ? (en ? ' [SIEGE]' : ' [架设]') : ''}${hgTag}`;
       if (this.el.dockMeta) this.el.dockMeta.textContent = `HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}` +
         (e.maxShield > 0 ? ` · ${en ? 'SHD' : '护盾'} ${Math.ceil(e.shield || 0)}` : '') +
         (e.kind === 'unit' && e.weapon ? ` · ${en ? 'DMG' : '火力'} ${WEAPONS[e.weapon]?.dmg ?? 0}` : e.type === 'harvester' ? ` · ${en ? 'ORE' : '载矿'} ${Math.round(e.load || 0)}` : '');

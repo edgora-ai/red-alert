@@ -39,6 +39,9 @@ export const EN_ITEMS = {
   repair: 'Repair Bay',
   tesla: 'Tesla Coil',
   outpost: 'Supply Outpost',
+  derrick: 'Tech Oil Derrick',
+  uplink: 'Tech Satellite Uplink',
+  bridge_hut: 'Bridge Repair Hut',
   // 8 Upgrades
   ap: 'AP Munitions',
   composite: 'Composite Armor',
@@ -134,6 +137,7 @@ export const EN_STANCES = {
   move: 'Move',
   harvest: 'Harvest',
   capture: 'Capture',
+  attackBridge: 'Demolish Bridge',
 };
 
 export const EN_ARMOR = { light: 'Light', heavy: 'Heavy', air: 'Air' };
@@ -264,12 +268,24 @@ export const EN_TEXT_MAP = {
   '⚡ 侧背暴击!': '⚡ FLANK CRIT!',
   '碾压!': 'CRUSH!',
   '伏击暴击!': 'AMBUSH CRIT!',
+  '🌊 落水!': '🌊 DROWNED!',
+  '🔧 大桥修复通车!': '🔧 BRIDGE REPAIRED!',
+  '🔧 大桥已加固': '🔧 BRIDGE REINFORCED',
+  '🛰 卫星站上线!': '🛰 UPLINK ONLINE!',
+  '💥 河谷大桥炸毁！渡河通道已切断': '💥 BRIDGE DESTROYED! CROSSING CUT OFF',
+  '派工程兵点击桥头「桥梁维修小屋」可立即重建通车': 'Send an Engineer to either Bridge Repair Hut to rebuild the span.',
+  '🔧 河谷大桥修复通车！': '🔧 BRIDGE REBUILT & OPEN!',
+  '工程兵已完成钢桁架重接，装甲纵队现可重新渡河': 'Engineers restored the bridge trusses — armored columns can cross again!',
 };
 
 export function translateZhToEn(text) {
   if (!text) return text;
   if (EN_TEXT_MAP[text]) return EN_TEXT_MAP[text];
   // 常见动态模板兜底翻译
+  const mBrDrown = text.match(/^💥 大桥炸毁！(\d+) 支过桥部队坠河$/);
+  if (mBrDrown) return `💥 BRIDGE DESTROYED! ${mBrDrown[1]} UNITS DROWNED`;
+  const mOil = text.match(/^🛢 油井启用 \+\$(\d+)$/);
+  if (mOil) return `🛢 OIL DERRICK +$${mOil[1]}`;
   const mDailyTitle = text.match(/^📅 每日战区挑战 · (\d{4}-\d{2}-\d{2})$/);
   if (mDailyTitle) return `📅 DAILY THEATER CHALLENGE · ${mDailyTitle[1]}`;
   const mDailySub = text.match(/积分倍率 ×([\d.]+)$/);

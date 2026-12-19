@@ -5,9 +5,17 @@ export const TICK_RATE = 30;   // 逻辑帧率
 export const MAP_W = 96;
 export const MAP_H = 96;
 
-// 地形类型
-export const T = { GRASS: 0, TREE: 1, ROCK: 2, WATER: 3, ORE: 4 };
-export const PASSABLE = { [T.GRASS]: true, [T.TREE]: false, [T.ROCK]: false, [T.WATER]: false, [T.ORE]: true };
+// 地形类型（HIGH = 战略高地台地：可通行与筑防，提供 +15% 射程、+12% 俯射伤害与 +2 视野）
+export const T = { GRASS: 0, TREE: 1, ROCK: 2, WATER: 3, ORE: 4, HIGH: 5 };
+export const PASSABLE = { [T.GRASS]: true, [T.TREE]: false, [T.ROCK]: false, [T.WATER]: false, [T.ORE]: true, [T.HIGH]: true };
+
+// PR #23 战略地形与中立设施规则参数
+export const TERRAIN_RULES = {
+  highGround: { rangeMul: 1.15, dmgMul: 1.12, sightBonus: 2 },
+  bridge: { hp: 1200, yStart: 44, yEnd: 51 },
+  derrick: { captureBonus: 500, income: 75 },
+  uplink: { cdMul: 0.80, speedMul: 1.10 },
+};
 
 // 伤害类型 → 护甲类型 克制倍率
 export const DAMAGE_MULT = {
@@ -89,7 +97,10 @@ export const BUILDINGS = {
   railgun:  { name: '电磁轨道炮塔', cost: 1400, buildTime: 24, w: 1, h: 1, hp: 650,  power: -60,  sight: 8, weapon: 'railW', defense: true, prereq: ['radar'] },
   repair:   { name: '无人修理厂',   cost: 900,  buildTime: 16, w: 2, h: 2, hp: 800,  power: -25,  sight: 5, prereq: ['factory'], repair: true },
   tesla:    { name: '磁暴线圈',     cost: 1100, buildTime: 20, w: 1, h: 1, hp: 700,  power: -60,  sight: 7.5, weapon: 'teslaW', defense: true, prereq: ['radar'], side: 'enemy' },
-  outpost:  { name: '中立补给站',   cost: 0,    buildTime: 0,  w: 2, h: 2, hp: 1100, power: 0,    sight: 6, neutral: true },
+  outpost:    { name: '中立补给站',   cost: 0,    buildTime: 0,  w: 2, h: 2, hp: 1100, power: 0,    sight: 6,  neutral: true },
+  derrick:    { name: '战略油井',     cost: 0,    buildTime: 0,  w: 2, h: 2, hp: 900,  power: 0,    sight: 6,  neutral: true, oilIncome: 75, captureBonus: 500 },
+  uplink:     { name: '科技卫星站',   cost: 0,    buildTime: 0,  w: 2, h: 2, hp: 850,  power: 0,    sight: 13, neutral: true, techUplink: true },
+  bridge_hut: { name: '桥梁维修小屋', cost: 0,    buildTime: 0,  w: 1, h: 1, hp: 9999, power: 0,    sight: 5,  neutral: true, bridgeHut: true, indestructible: true },
 };
 
 // 全局科技升级：雷达站研发，一次购买全军永久生效（fire=火力倍率 armor=承伤倍率 speed=机动倍率 mine=采矿倍率）

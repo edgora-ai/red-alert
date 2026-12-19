@@ -268,8 +268,15 @@ export class Commander {
   }
 
   neutralOutposts() {
-    return [...this.world.entities.values()].filter(entity => entity.type === 'outpost' && !entity.dead
-      && !this.world.allied(entity.side, this.side) && (entity.side === 'neutral' || entity.hp < entity.maxHp / 2));
+    return [...this.world.entities.values()].filter(entity => {
+      if (entity.dead || entity.kind !== 'building') return false;
+      if (entity.type === 'bridge_hut') {
+        const br = this.world.bridges?.[entity.bridgeId];
+        return !!(br && br.destructible && br.broken);
+      }
+      if (entity.type !== 'outpost' && entity.type !== 'derrick' && entity.type !== 'uplink') return false;
+      return !this.world.allied(entity.side, this.side) && (entity.side === 'neutral' || entity.hp < entity.maxHp / 2);
+    });
   }
 
   // 派遣空闲工程师占领最近的无主补给站（已占领的不算——多座中立站分兵全占）

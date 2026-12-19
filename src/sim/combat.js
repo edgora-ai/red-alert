@@ -1,12 +1,14 @@
 // 武器、弹道与伤害结算（含开火来源追踪 → 老兵经验/战报统计）
 
-import { WEAPONS, DAMAGE_MULT, ECON, RIFT, CRATES, POWERS, UNIT_SKILLS, HERO_SKILLS } from '../config.js';
+import { BUILDINGS, WEAPONS, DAMAGE_MULT, ECON, RIFT, CRATES, POWERS, UNIT_SKILLS, HERO_SKILLS, TERRAIN_RULES } from '../config.js';
 import { dist } from './util.js';
 import { addNovaCharge, hasRiftModule } from './rift.js';
 import { PAINTS } from './roster.js';
+import { entityOnHighGround, damageBridgesInRadius } from './terrainOps.js';
 
-export function effectiveRange(e, w) {
-  return w.range + (e.sieged ? UNIT_SKILLS.siege.rangeBonus : 0);
+export function effectiveRange(e, w, world = null) {
+  const base = w.range + (e.sieged ? UNIT_SKILLS.siege.rangeBonus : 0);
+  return entityOnHighGround(world, e) ? +(base * TERRAIN_RULES.highGround.rangeMul).toFixed(2) : base;
 }
 
 export function effectiveCooldown(world, e, w) {
@@ -79,7 +81,7 @@ export function updateCombat(world, e) {
   }
 
   // 索敌：防御塔扫武器射程；单位按姿态扫（攻击移动/巡逻用视野，固守只看射程，警戒看锚点 8 格）
-  const effRange = effectiveRange(e, w);
+  const effRange = effectiveRange(e, w, world);
   if (!target && --e.scanCd <= 0) {
     e.scanCd = 10;
     const o = e.order?.type;
@@ -132,7 +134,7 @@ export function canTargetLayer(weapon, airborne) {
 function canEngage(world, e, w, target, slack = 1) {
   if (!world.hostile(e.side, target.side)) return false;
   if (!canTargetLayer(w, world.unitDef(target)?.fly)) return false;
-  return dist(e.x, e.y, target.x, target.y) <= effectiveRange(e, w) * slack;
+  return dist(e.x, e.y, target.x, target.y) <= effectiveRange(e, w, world) * slack;
 }
 
 function acquireTarget(world, e, w, range, leash) {
@@ -305,6 +307,8 @@ export function updateProjectiles(world) {  const list = world.projectiles;
 }
 
 export function splashDamage(world, x, y, w, src = null, side = src?.side) {
+  // PR #23 可破坏桥梁：炮弹/导弹/航弹/超武爆炸溅射对跨河大桥造成真实毁伤
+  damageBridgesInRadius(world, x, y, w.splash, w.dmg, src);
   for (const t of [...world.entities.values()]) {
     if (t.dead || (side && !world.hostile(side, t.side))) continue;
     const d = dist(x, y, t.x, t.y);
@@ -331,6 +335,7 @@ export function splashDamage(world, x, y, w, src = null, side = src?.side) {
 
 export function applyDamage(world, target, raw, dtype, src = null, opts = null) {
   if (target.dead || (src && world.allied(src.side, target.side))) return;
+  if (target.kind === 'building' && BUILDINGS[target.type]?.indestructible) return;
   const armor = target.kind === 'building' ? 'building' : world.unitDef(target).armor;
   const mult = DAMAGE_MULT[dtype][armor] ?? 1;
   if (mult <= 0) return;
@@ -339,6 +344,11 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
   // 承伤倍率按"乘法"生效（value=1/1.2 即 ×0.833=-17%）——写成除法会把减伤变成增伤
   const armorUp = target.kind === 'building' ? (ups?.barmor || 1) : (ups?.armor || 1);
   let damage = raw * mult * armorUp;
+  // PR #23 战略高地俯射优势：居高临下打击低地目标获得 +12% 伤害加成
+  if (!opts?.noFlank && src && entityOnHighGround(world, src) && !entityOnHighGround(world, target)
+    && !(target.kind === 'unit' && world.unitDef(target)?.fly)) {
+    damage *= TERRAIN_RULES.highGround.dmgMul;
+  }
   // PR #21 侧背薄弱装甲暴击（绕后 >125° 引擎舱定向射击重型地面载具：1.45× 穿甲暴击；不含范围震波/白隼冲击波）
   let isFlankCrit = false;
   if (!opts?.noFlank && src && src.kind === 'unit' && src.type !== 'falcon' && target.kind === 'unit'

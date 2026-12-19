@@ -1169,3 +1169,113 @@ export function buildCadOutpost(side, slab) {
   g.add(cyl(0.016, 0.024, 0.54, M.steel, 0.62, 0.90, -0.48, { seg: 6 }));
   return g;
 }
+
+// 14) 战略油井 (derrick — 钢桁架石油钻塔 + 双储油罐 + 上下往复游梁式抽油机)
+export function buildCadDerrick(side, slab) {
+  const M = makeMats(side);
+  const g = slab(2, 2, side);
+
+  // 钻井基座与管道歧管
+  g.add(sculptPlan(octPts(0.76, 0.72, 0.18), 0.18, M.deep, { y: 0.08, topScale: 0.92, bevel: 0.02 }));
+  // 双铜金立式储油罐
+  for (const [x, z] of [[-0.50, 0.42], [-0.50, -0.34]]) {
+    g.add(cyl(0.24, 0.25, 0.58, M.copper, x, 0.44, z, { seg: 14 }));
+    g.add(cyl(0.26, 0.26, 0.05, M.steelDark, x, 0.72, z, { seg: 14 }));
+    g.add(cyl(0.26, 0.26, 0.04, M.paint, x, 0.52, z, { seg: 14 }));
+  }
+  g.add(box(0.54, 0.08, 0.08, M.steel, -0.14, 0.34, 0.04));
+
+  // 四柱高耸锥形钻塔（标志性红警油井剪影）
+  const cx = 0.28, cz = 0.02;
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    g.add(strut([cx + sx * 0.42, 0.18, cz + sz * 0.42], [cx + sx * 0.15, 1.56, cz + sz * 0.15], 0.030, M.steel));
+  }
+  // 交叉斜拉加强筋
+  g.add(strut([cx - 0.38, 0.28, cz - 0.38], [cx + 0.22, 1.12, cz - 0.22], 0.016, M.steelDark));
+  g.add(strut([cx + 0.38, 0.28, cz + 0.38], [cx - 0.22, 1.12, cz + 0.22], 0.016, M.steelDark));
+  g.add(strut([cx - 0.32, 0.85, cz + 0.32], [cx + 0.18, 1.48, cz + 0.18], 0.016, M.paint));
+  // 顶部天车平台与旋转发光信标
+  g.add(box(0.42, 0.07, 0.42, M.steelDark, cx, 1.56, cz));
+  g.add(box(0.32, 0.10, 0.32, M.paint, cx, 1.64, cz));
+  const crown = new THREE.Group();
+  crown.position.set(cx, 1.72, cz);
+  crown.add(box(0.24, 0.05, 0.06, M.crane, 0, 0.04, 0));
+  crown.add(sph(0.08, M.energy, 0, 0.10, 0, { seg: 10, noShadow: true }));
+  g.add(crown);
+  g.userData.spin = { obj: crown, speed: 1.8 };
+
+  // 工业黄黑游梁式抽油机（清晰可见的磕头机机械臂 + 上下往复钻杆套筒）
+  const beam = new THREE.Group();
+  beam.position.set(cx, 0.94, cz);
+  beam.rotation.z = -0.18;
+  beam.add(box(0.96, 0.10, 0.14, M.crane, 0, 0, 0));
+  beam.add(box(0.18, 0.36, 0.22, M.amber, 0.48, -0.06, 0));
+  beam.add(cyl(0.038, 0.038, 0.72, M.chrome, 0.48, -0.44, 0, { seg: 8 }));
+  beam.add(box(0.22, 0.24, 0.22, M.steelDark, -0.46, -0.06, 0));
+  g.add(beam);
+  const collar = cyl(0.11, 0.11, 0.16, M.amber, cx, 0.56, cz, { seg: 10 });
+  g.add(collar);
+  g.userData.bob = { obj: collar, y: 0.56 };
+  return g;
+}
+
+// 15) 科技卫星站 (uplink — 八角电磁遥测掩体 + 车削双抛物面深空卫星天线 + 发光全息环)
+export function buildCadUplink(side, slab) {
+  const M = makeMats(side);
+  const g = slab(2, 2, side);
+
+  // 八角双层装甲基座 + 发光能量环带
+  g.add(sculptPlan(octPts(0.82, 0.82, 0.24), 0.26, M.deep, { y: 0.08, topScale: 0.90, bevel: 0.022 }));
+  g.add(sculptPlan(octPts(0.56, 0.56, 0.18), 0.28, M.paint, { y: 0.32, topScale: 0.84, bevel: 0.018 }));
+  g.add(cyl(0.62, 0.64, 0.04, M.glow, 0, 0.34, 0, { seg: 8, noShadow: true }));
+  g.add(box(0.54, 0.04, 0.54, M.vent, 0, 0.61, 0, { rawUv: true }));
+  // 四角能量中继立柱
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    g.add(cyl(0.06, 0.085, 0.70, M.steel, sx * 0.62, 0.44, sz * 0.62, { seg: 8 }));
+    g.add(sph(0.055, M.energy, sx * 0.62, 0.84, sz * 0.62, { seg: 8, noShadow: true }));
+  }
+
+  // 旋转大型深空抛物面卫星碟（LatheGeometry 实体车削抛物面锅 + 三脚馈源 + 发光中继球）
+  const dishPivot = new THREE.Group();
+  dishPivot.position.set(0, 0.72, 0);
+  dishPivot.add(cyl(0.18, 0.24, 0.34, M.steelDark, 0, 0.16, 0, { seg: 12 }));
+  const dishTilt = new THREE.Group();
+  dishTilt.position.set(0, 0.46, 0);
+  dishTilt.rotation.z = 0.45;
+  const bowlPts = [[0.01, 0], [0.20, 0.04], [0.42, 0.14], [0.62, 0.30], [0.70, 0.36], [0.63, 0.24], [0.22, -0.02], [0.01, -0.05]];
+  dishTilt.add(lathePart(bowlPts, M.chrome, { seg: 24 }));
+  dishTilt.add(cyl(0.71, 0.69, 0.04, M.paint, 0, 0.34, 0, { seg: 24 }));
+  dishTilt.add(cyl(0.36, 0.36, 0.03, M.glow, 0, 0.16, 0, { seg: 18, noShadow: true }));
+  // 三脚馈源杆与高能发射球
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    dishTilt.add(strut([Math.cos(a) * 0.50, 0.24, Math.sin(a) * 0.50], [0, 0.78, 0], 0.024, M.steel));
+  }
+  dishTilt.add(sph(0.11, M.energy, 0, 0.80, 0, { seg: 10, noShadow: true }));
+  dishPivot.add(dishTilt);
+  g.add(dishPivot);
+  g.userData.spin = { obj: dishPivot, speed: 1.15 };
+  return g;
+}
+
+// 16) 桥梁维修小屋 (bridge_hut — 1×1 钢甲值班亭 + 绞盘电缆 + 旋转琥珀警示灯)
+export function buildCadBridgeHut(side, slab) {
+  const M = makeMats(side);
+  const g = slab(1, 1, side);
+
+  g.add(sculptPlan(octPts(0.38, 0.36, 0.10), 0.36, M.steel, { y: 0.08, topScale: 0.94, bevel: 0.014 }));
+  g.add(box(0.62, 0.10, 0.58, M.crane, 0, 0.44, 0));
+  g.add(box(0.42, 0.14, 0.06, M.glass, 0, 0.30, 0.34));
+  g.add(box(0.42, 0.14, 0.06, M.glass, 0, 0.30, -0.34));
+  // 侧面钢缆绞盘滚筒
+  g.add(cyl(0.11, 0.11, 0.22, M.copper, 0.36, 0.22, 0, { seg: 10, rz: Math.PI / 2 }));
+  // 顶部警示桅杆与旋转警示灯
+  const beacon = new THREE.Group();
+  beacon.position.set(0, 0.52, 0);
+  beacon.add(cyl(0.035, 0.045, 0.28, M.steelDark, 0, 0.14, 0, { seg: 8 }));
+  beacon.add(box(0.24, 0.07, 0.07, M.amber, 0, 0.28, 0));
+  beacon.add(sph(0.085, M.amber, 0, 0.34, 0, { seg: 8, noShadow: true }));
+  g.add(beacon);
+  g.userData.spin = { obj: beacon, speed: 2.8 };
+  return g;
+}

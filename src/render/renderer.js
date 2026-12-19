@@ -4,6 +4,8 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { T, UNITS, BUILDINGS, WEAPONS, ECON, POWERS } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
+import { effectiveRange } from '../sim/combat.js';
+import { entityOnHighGround } from '../sim/terrainOps.js';
 import { UnitBatches } from './unitBatches.js';
 import {
   buildUnitModel, buildBuildingModel, makeTree, makeTree2, makeGrassTuft, makeReeds, makeBush, makePebbles,
@@ -34,7 +36,7 @@ import { getQualityPreset, resolveQualityTier } from '../platform.js';
 
 export { SIDE_COLORS };
 
-const TOP_Y = { yard: 1.5, power: 1.2, npower: 1.35, refinery: 1.1, barracks: 1.0, factory: 1.2, radar: 1.4, laser: 1.0, sam: 1.0, railgun: 1.0, repair: 1.0, outpost: 1.4, tesla: 1.1 };
+const TOP_Y = { yard: 1.5, power: 1.2, npower: 1.35, refinery: 1.1, barracks: 1.0, factory: 1.2, radar: 1.4, laser: 1.0, sam: 1.0, railgun: 1.0, repair: 1.0, outpost: 1.4, derrick: 1.85, uplink: 1.55, bridge_hut: 0.95, tesla: 1.1 };
 const FLY_Y = { ghost: 1.05, reaper: 1.45, kirov: 2.2, gunship: 1.6, carrier: 2.8 }; // 与 models.js 保持一致
 // 履带/轮式载具行驶时悬挂晃动
 const TRACKED = new Set(['cheetah', 'tyrant', 'hunter', 'mlrs', 'longsword', 'harvester', 'mcv', 'apoc', 'prism', 'mirage']);
@@ -949,15 +951,21 @@ export class Renderer {
 
   // ---------- 桥梁装饰（河流对峙图：带伸缩缝与车辙的纹理桥面/钢桁立柱/深水桥墩/桥头琥珀航标灯） ----------
   buildBridges(w) {
+    this.bridgeVisuals = [];
     const deckTex = bridgeDeckTexture();
     const deckMat = new THREE.MeshStandardMaterial({ ...(deckTex ? { map: deckTex } : {}), color: deckTex ? 0xffffff : 0x7a7b76, roughness: 0.84, metalness: 0.14 });
     const railMat = new THREE.MeshStandardMaterial({ color: 0x455360, roughness: 0.44, metalness: 0.56 });
     const pierMat = new THREE.MeshStandardMaterial({ color: 0x56544f, roughness: 0.92, metalness: 0.08 });
     const beaconMat = new THREE.MeshStandardMaterial({ color: 0xffc864, roughness: 0.2, metalness: 0.2, emissive: 0xff961e, emissiveIntensity: 2.8 });
+    const ruinMat = new THREE.MeshStandardMaterial({ color: 0x353c44, roughness: 0.86, metalness: 0.32 });
+    const warnMat = new THREE.MeshStandardMaterial({ color: 0xff4c3b, roughness: 0.25, metalness: 0.2, emissive: 0xff2b1e, emissiveIntensity: 3.0 });
     if (this.worldFog) {
-      for (const m of [deckMat, railMat, pierMat, beaconMat]) applyWorldFog(m, this.worldFog.uniforms, { hideUnexplored: false });
+      for (const m of [deckMat, railMat, pierMat, beaconMat, ruinMat, warnMat]) applyWorldFog(m, this.worldFog.uniforms, { hideUnexplored: false });
     }
-    for (const { x: cx, width: wdt } of w.bridges) {
+    for (const br of w.bridges) {
+      const { x: cx, width: wdt } = br;
+      const startLen = this.terrainLayers.length;
+      const piers = new Set();
       const deckY = w.rift ? -0.025 : 0.03;
       const deck = new THREE.Mesh(new THREE.BoxGeometry(wdt, 0.15, 14), deckMat);
       deck.position.set(cx, deckY, 48);
@@ -1001,6 +1009,7 @@ export class Renderer {
           pier.castShadow = true;
           this.scene.add(pier);
           this.terrainLayers.push(pier);
+          piers.add(pier);
         }
       }
       // 重型军事钢桁架桥拱（经典红警跨河铁桥地标剪影：两侧斜腹杆+顶部净空 2.25m 圆柱横梁，战车可巍然穿行其下）
@@ -1048,6 +1057,120 @@ export class Renderer {
           span.castShadow = true;
           this.scene.add(span);
           this.terrainLayers.push(span);
+        }
+      }
+      const intact = this.terrainLayers.slice(startLen).filter(m => !piers.has(m));
+      const ruined = [];
+      const ruinedExtra = [];
+      if (!w.rift) {
+        const pushRuin = (...meshes) => {
+          for (const m of meshes) {
+            m.visible = !!br.broken;
+            this.scene.add(m);
+            this.terrainLayers.push(m);
+            ruined.push(m);
+          }
+        };
+        const pushExtra = (...meshes) => {
+          for (const m of meshes) {
+            m.visible = !!br.broken;
+            this.scene.add(m);
+            ruined.push(m);
+            ruinedExtra.push(m);
+          }
+        };
+        // PR #23 断桥河水断口水面（断桥后覆盖原静态桥床，呈现奔涌深蓝河水 + 两岸断口白浪泡沫）
+        const biome = getBiome(w.mapType);
+        const chasmWaterMat = new THREE.MeshStandardMaterial({
+          color: new THREE.Color(...biome.waterDeep).lerp(new THREE.Color(...biome.waterShallow), 0.34),
+          roughness: 0.20,
+          metalness: 0.26,
+          emissive: new THREE.Color(...biome.waterShallow),
+          emissiveIntensity: 0.14,
+        });
+        const foamMat = new THREE.MeshBasicMaterial({ color: 0xaadff0, transparent: true, opacity: 0.30, depthWrite: false });
+        if (this.worldFog) applyWorldFog(chasmWaterMat, this.worldFog.uniforms, { hideUnexplored: false });
+        const chasmWater = new THREE.Mesh(new THREE.PlaneGeometry(wdt + 0.35, 8.5), chasmWaterMat);
+        chasmWater.rotation.x = -Math.PI / 2;
+        chasmWater.position.set(cx, 0.055, 48);
+        chasmWater.receiveShadow = true;
+        chasmWater.renderOrder = 2;
+        pushExtra(chasmWater);
+        for (const fz of [43.9, 52.1]) {
+          const foam = new THREE.Mesh(new THREE.PlaneGeometry(wdt + 0.25, 0.36), foamMat);
+          foam.rotation.x = -Math.PI / 2;
+          foam.position.set(cx, 0.07, fz);
+          foam.renderOrder = 3;
+          pushExtra(foam);
+        }
+
+        // PR #23 断桥残墩与警示路障（紧贴南北桥头断口，不向岸边乱伸长条）
+        for (const [bz, dirZ] of [[43.4, -1], [52.6, 1]]) {
+          for (const ox of [-1.7, -0.55, 0.6, 1.75]) {
+            const rubble = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.52, 0.42 + (Math.abs(ox) > 1 ? 0.16 : 0), 6), ruinMat);
+            rubble.position.set(cx + ox, 0.14, bz + dirZ * 0.15);
+            rubble.rotation.set(dirZ * 0.18, ox * 0.9, ox * 0.12);
+            rubble.castShadow = true;
+            pushRuin(rubble);
+          }
+          for (const s of [-1, 1]) {
+            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.72, 6), ruinMat);
+            post.position.set(cx + s * (wdt * 0.44), 0.36, bz + dirZ * 0.85);
+            const redLamp = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), warnMat);
+            redLamp.position.set(cx + s * (wdt * 0.44), 0.76, bz + dirZ * 0.85);
+            pushRuin(post, redLamp);
+          }
+        }
+        // 浸入河水断口中的折断钢桁梁残骸
+        for (const [ox, oz, rx, rz] of [[-1.1, 46.2, 0.42, 0.35], [1.2, 49.8, -0.48, -0.32], [0.1, 48.0, 0.28, 0.55]]) {
+          const girder = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 3.2, 6), ruinMat);
+          girder.position.set(cx + ox, 0.12, oz);
+          girder.rotation.set(rx, 0.4, rz);
+          pushRuin(girder);
+        }
+      }
+      for (const m of intact) m.visible = !br.broken;
+      this.bridgeVisuals.push({ br, intact, ruined, ruinedExtra, broken: !!br.broken, bar: null, lastHp: -1 });
+    }
+  }
+
+  syncBridges() {
+    if (!this.bridgeVisuals?.length) return;
+    for (const entry of this.bridgeVisuals) {
+      const br = entry.br;
+      if (!!br.broken !== entry.broken) {
+        entry.broken = !!br.broken;
+        for (const m of entry.intact) m.visible = !entry.broken;
+        for (const m of entry.ruined) m.visible = entry.broken;
+      }
+      const showBar = br.destructible && !br.broken && br.hp < br.maxHp - 1;
+      if (!showBar) {
+        if (entry.bar) entry.bar.visible = false;
+        continue;
+      }
+      if (!entry.bar && typeof document !== 'undefined') {
+        const cv = document.createElement('canvas');
+        cv.width = 96; cv.height = 12;
+        const tex = new THREE.CanvasTexture(cv);
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
+        sp.scale.set(2.4, 0.26, 1);
+        sp.position.set(br.x, 2.75, 48);
+        sp.renderOrder = 22;
+        this.scene.add(sp);
+        entry.bar = sp; entry.barCv = cv; entry.barTex = tex;
+      }
+      if (entry.bar) {
+        entry.bar.visible = true;
+        const cur = Math.ceil(br.hp);
+        if (entry.lastHp !== cur) {
+          entry.lastHp = cur;
+          const c = entry.barCv.getContext('2d');
+          c.clearRect(0, 0, 96, 12);
+          c.fillStyle = 'rgba(6,14,22,0.82)'; c.fillRect(0, 0, 96, 12);
+          const ratio = Math.max(0, br.hp / br.maxHp);
+          c.fillStyle = ratio > 0.5 ? '#ffd866' : '#ff6454';
+          c.fillRect(2, 2, 92 * ratio, 8);
+          entry.barTex.needsUpdate = true;
         }
       }
     }
@@ -1226,7 +1349,8 @@ export class Renderer {
           rec.buildProg = undefined;
         }
       }
-      const gy = FLY_Y[e.type] ? rec.baseY + Math.sin(this.animTime * 2.1 + e.id) * 0.09 : rec.baseY + buildOffsetY;
+      const groundY = this.terrainField ? Math.max(0, this.terrainField.heightAt(e.x, e.y)) : 0;
+      const gy = FLY_Y[e.type] ? rec.baseY + groundY * 0.4 + Math.sin(this.animTime * 2.1 + e.id) * 0.09 : rec.baseY + groundY + buildOffsetY;
       rec.group.position.set(e.x, gy, e.y);
       if (e.kind === 'unit') rec.group.rotation.y = -e.dir;
       if (ud.airframe) {
@@ -2944,6 +3068,21 @@ export class Renderer {
             m.rotation.z += this.animDt * d.rz;
           }
         }
+      } else if (f.type === 'waterSplash') {
+        if (!f._done) {
+          f._done = true;
+          this.particles?.explosion?.(f.x, f.y, f.r || 1.4, true);
+          for (let i = 0; i < 14; i++) {
+            const ang = (i / 14) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+            const spd = 1.1 + Math.random() * 2.2;
+            this.particles?.spawn?.({
+              x: f.x, y: 0.15, z: f.y,
+              vx: Math.cos(ang) * spd, vy: 2.8 + Math.random() * 2.4, vz: Math.sin(ang) * spd,
+              life: 0.55 + Math.random() * 0.25, size: 0.24, sizeEnd: 0.06,
+              col0: 0xe6fbff, col1: 0x3ec2e8, alpha: 0.9, grav: -8.5,
+            });
+          }
+        }
       } else if (f.type === 'boom') {
         if (!f._done) {
           f._done = true;
@@ -3216,6 +3355,19 @@ export class Renderer {
         m.geometry?.dispose(); m.material?.map?.dispose(); m.material?.dispose();
       });
     }
+    for (const entry of this.bridgeVisuals ?? []) {
+      for (const m of entry.ruinedExtra ?? []) {
+        this.scene.remove(m);
+        m.geometry?.dispose();
+        m.material?.dispose();
+      }
+      if (entry.bar) {
+        this.scene.remove(entry.bar);
+        entry.bar.material?.map?.dispose();
+        entry.bar.material?.dispose();
+      }
+    }
+    this.bridgeVisuals = [];
     this.terrainLayers.length = 0;
     for (const rec of this.meshMap.values()) this.disposeEntity(rec);
     this.meshMap.clear();
@@ -3799,18 +3951,21 @@ export class Renderer {
     const selList = [...game.selection].map(id => w.entities.get(id)).filter(e => e && !e.dead && e.side === w.localSide);
     const LONG_RANGE_UNITS = new Set(['mlrs', 'longsword', 'sniper', 'prism', 'titan', 'carrier', 'aurora', 'gunship']);
     for (const e of selList) {
+      const groundY = this.terrainField ? Math.max(0, this.terrainField.heightAt(e.x, e.y)) : 0;
+      const onHigh = entityOnHighGround(w, e);
       if (e.kind === 'building') {
         if (e.weapon && WEAPONS[e.weapon]) {
-          specs.push({ x: e.x, y: e.y, r: WEAPONS[e.weapon].range, color: 0x7ee787, op: 0.52, fillOp: 0.05 });
+          const range = effectiveRange(e, WEAPONS[e.weapon], w);
+          specs.push({ x: e.x, y: e.y, h: groundY, r: range, color: onHigh ? 0x7ef7b2 : 0x7ee787, op: 0.55, fillOp: 0.05 });
         } else if (BUILDINGS[e.type]?.repair) {
-          specs.push({ x: e.x, y: e.y, r: ECON.repair.radius, color: 0x57e8ff, op: 0.52, fillOp: 0.06 });
+          specs.push({ x: e.x, y: e.y, h: groundY, r: ECON.repair.radius, color: 0x57e8ff, op: 0.52, fillOp: 0.06 });
         }
       } else if (e.kind === 'unit' && e.weapon && WEAPONS[e.weapon] && (selList.length === 1 || LONG_RANGE_UNITS.has(e.type))) {
         const wep = WEAPONS[e.weapon];
-        const range = wep.range + (e.sieged ? 2.5 : 0);
-        specs.push({ x: e.x, y: e.y, r: range, color: e.sieged ? 0xffc94d : 0x5eeeff, op: 0.44, fillOp: 0.03 });
+        const range = effectiveRange(e, wep, w);
+        specs.push({ x: e.x, y: e.y, h: groundY, r: range, color: onHigh ? 0x7ef7b2 : e.sieged ? 0xffc94d : 0x5eeeff, op: 0.46, fillOp: 0.035 });
         if (wep.minRange > 0) {
-          specs.push({ x: e.x, y: e.y, r: wep.minRange, color: 0xff8a4c, op: 0.36, fillOp: 0 });
+          specs.push({ x: e.x, y: e.y, h: groundY, r: wep.minRange, color: 0xff8a4c, op: 0.36, fillOp: 0 });
         }
       }
       if (specs.length >= 16) break;
@@ -3819,7 +3974,8 @@ export class Renderer {
     const hov = game.hoverId != null ? w.entities.get(game.hoverId) : null;
     if (hov && !hov.dead && hov.kind === 'building' && hov.weapon && WEAPONS[hov.weapon]
       && w.hostile(w.localSide, hov.side) && visibleToPlayer(w, hov)) {
-      specs.push({ x: hov.x, y: hov.y, r: WEAPONS[hov.weapon].range, color: 0xff5a52, op: 0.58, fillOp: 0.06 });
+      const hY = this.terrainField ? Math.max(0, this.terrainField.heightAt(hov.x, hov.y)) : 0;
+      specs.push({ x: hov.x, y: hov.y, h: hY, r: effectiveRange(hov, WEAPONS[hov.weapon], w), color: 0xff5a52, op: 0.58, fillOp: 0.06 });
     }
 
     for (let i = 0; i < specs.length; i++) {
@@ -3845,7 +4001,7 @@ export class Renderer {
       }
       const s = specs[i];
       item.g.visible = true;
-      item.g.position.set(s.x, 0.075, s.y);
+      item.g.position.set(s.x, (s.h || 0) + 0.075, s.y);
       item.g.scale.setScalar(s.r);
       item.ring.material.color.setHex(s.color);
       item.ring.material.opacity = s.op;
@@ -3973,6 +4129,7 @@ export class Renderer {
     this.animTime = (this.animTime ?? 0) + this.animDt; // 动画时钟：悬挂晃动/飞行浮沉用它，暂停即冻结
 
     this.updateCamera();
+    this.syncBridges();
     this.syncEntities();
     this.syncCratesAndZones();
     this.syncProjectiles();
