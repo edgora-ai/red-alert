@@ -804,18 +804,54 @@ const BUILDING_BUILDERS = {
   },
 };
 
-// ================= 地表装饰（实例化用：精细多层植被、玄武岩块、晶簇矿脉与草簇） =================
+// ================= 地表装饰（按四张地图生态定制：松林/阔叶/灌木/柱状玄武岩/晶簇矿脉与专属地标） =================
 
-// 战术寒带松：深褐树干 + 四层非对称错落针叶冠（暗底明顶自然分层，告别“双圆锥积木树”）
-export function makeTree() {
+const FOLIAGE_PALETTE = {
+  standard: {
+    trunk: 0x3b2c1e,
+    pine: [0x172c18, 0x203c20, 0x2c4e26, 0x3b602f],
+    broad: [0x213d1f, 0x2d4f26, 0x1b341a, 0x385e2d, 0x274623],
+    bush: [0x254020, 0x315229, 0x1e361a, 0x3e6232],
+    grass: [0x3d542d, 0x4d6435, 0x5d6a3c],
+  },
+  river: {
+    trunk: 0x362a20,
+    pine: [0x112b20, 0x193f2c, 0x235438, 0x306a45],
+    broad: [0x183d29, 0x245236, 0x133322, 0x2f6442, 0x1e4830],
+    bush: [0x1c422c, 0x285639, 0x163624, 0x356947],
+    grass: [0x2d5839, 0x3c6b45, 0x4c744d],
+  },
+  maze: {
+    trunk: 0x292222,
+    pine: [0x1c211d, 0x262c24, 0x32372a, 0x414432],
+    broad: [0x252822, 0x343227, 0x1d201c, 0x423a29, 0x2c2b23],
+    bush: [0x282b22, 0x363628, 0x1f221d, 0x453d2a],
+    grass: [0x3b3d2d, 0x4b4731, 0x584a34],
+  },
+  plains: {
+    trunk: 0x4a3824,
+    pine: [0x2c401c, 0x3d5222, 0x566427, 0x74732d],
+    broad: [0x4c5822, 0x6f6828, 0x3b481d, 0x8b6e2c, 0x5e5d24],
+    bush: [0x445222, 0x5e6228, 0x36441c, 0x776b2d],
+    grass: [0x58662e, 0x707434, 0x887d3c],
+  },
+};
+
+function foliagePal(mapType) {
+  return FOLIAGE_PALETTE[mapType] || FOLIAGE_PALETTE.standard;
+}
+
+// 战术寒带松（按地图生态自动切换翠绿/焦褐/金秋针叶配色）
+export function makeTree(mapType = 'standard') {
+  const pal = foliagePal(mapType);
   const g = new THREE.Group();
-  const trunk = cyl(0.025, 0.058, 0.34, 0x3b2c1e, 0, 0.16, 0, { seg: 7, rough: 0.95, metal: 0.0, noWear: true });
+  const trunk = cyl(0.025, 0.058, 0.34, pal.trunk, 0, 0.16, 0, { seg: 7, rough: 0.95, metal: 0.0, noWear: true });
   g.add(trunk);
   const tiers = [
-    { r: 0.25, h: 0.30, y: 0.34, x: 0.01, z: -0.01, col: 0x162a17, tilt: 0.04 },
-    { r: 0.21, h: 0.28, y: 0.50, x: -0.02, z: 0.015, col: 0x1f3a1e, tilt: -0.05 },
-    { r: 0.16, h: 0.25, y: 0.65, x: 0.015, z: 0.01, col: 0x2a4a24, tilt: 0.04 },
-    { r: 0.10, h: 0.22, y: 0.78, x: 0, z: -0.01, col: 0x385c2d, tilt: -0.03 },
+    { r: 0.25, h: 0.30, y: 0.34, x: 0.01, z: -0.01, col: pal.pine[0], tilt: 0.04 },
+    { r: 0.21, h: 0.28, y: 0.50, x: -0.02, z: 0.015, col: pal.pine[1], tilt: -0.05 },
+    { r: 0.16, h: 0.25, y: 0.65, x: 0.015, z: 0.01, col: pal.pine[2], tilt: 0.04 },
+    { r: 0.10, h: 0.22, y: 0.78, x: 0, z: -0.01, col: pal.pine[3], tilt: -0.03 },
   ];
   for (const t of tiers) {
     const m = cone(t.r, t.h, t.col, t.x, t.y, t.z, { seg: 7, rough: 0.92, metal: 0.0, noWear: true });
@@ -825,18 +861,19 @@ export function makeTree() {
   }
   return g;
 }
-// 集群阔叶林木：分叉深树干 + 五簇不规则多面体树冠（告别“三颗圆球”）
-export function makeTree2() {
+// 集群阔叶林木（按地图生态配色：河谷翠绿 / 草原金秋 / 峡谷焦橄榄）
+export function makeTree2(mapType = 'standard') {
+  const pal = foliagePal(mapType);
   const g = new THREE.Group();
-  g.add(cyl(0.028, 0.062, 0.32, 0x433322, 0, 0.15, 0, { seg: 7, rough: 0.95, metal: 0.0, noWear: true }));
-  const branch = cyl(0.016, 0.028, 0.20, 0x433322, 0.05, 0.28, 0.02, { seg: 6, rz: -0.52, rough: 0.95, metal: 0.0, noWear: true });
+  g.add(cyl(0.028, 0.062, 0.32, pal.trunk, 0, 0.15, 0, { seg: 7, rough: 0.95, metal: 0.0, noWear: true }));
+  const branch = cyl(0.016, 0.028, 0.20, pal.trunk, 0.05, 0.28, 0.02, { seg: 6, rz: -0.52, rough: 0.95, metal: 0.0, noWear: true });
   g.add(branch);
   const lobes = [
-    [0.17, 0x203b1e, 0, 0.40, 0, [1.18, 0.78, 1.1]],
-    [0.14, 0x2b4d25, 0.11, 0.45, 0.06, [1.05, 0.82, 1.05]],
-    [0.13, 0x1a3319, -0.10, 0.38, -0.07, [1.12, 0.76, 1.08]],
-    [0.12, 0x365c2c, 0.02, 0.53, -0.04, [1.08, 0.72, 1.02]],
-    [0.10, 0x264422, -0.06, 0.48, 0.09, [0.95, 0.78, 1.12]],
+    [0.17, pal.broad[0], 0, 0.40, 0, [1.18, 0.78, 1.1]],
+    [0.14, pal.broad[1], 0.11, 0.45, 0.06, [1.05, 0.82, 1.05]],
+    [0.13, pal.broad[2], -0.10, 0.38, -0.07, [1.12, 0.76, 1.08]],
+    [0.12, pal.broad[3], 0.02, 0.53, -0.04, [1.08, 0.72, 1.02]],
+    [0.10, pal.broad[4], -0.06, 0.48, 0.09, [0.95, 0.78, 1.12]],
   ];
   for (const [r, col, x, y, z, sc] of lobes) {
     const m = new THREE.Mesh(
@@ -852,11 +889,11 @@ export function makeTree2() {
   return g;
 }
 
-// 3D 草簇/野灌丛（5 片交叉刀叶草丛，点缀树缘与岸坡，瞬间提升户外场景精致度）
-export function makeGrassTuft() {
+// 3D 草簇/野灌丛（按地图生态配色）
+export function makeGrassTuft(mapType = 'standard') {
+  const cols = foliagePal(mapType).grass;
   const g = new THREE.Group();
   const bladeGeo = new THREE.ConeGeometry(0.055, 0.24, 3);
-  const cols = [0x3d542d, 0x4d6435, 0x5d6a3c];
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2 + 0.3;
     const m = new THREE.Mesh(bladeGeo, mat(cols[i % cols.length], { rough: 0.95, metal: 0.0, noWear: true, flat: true }));
@@ -895,14 +932,15 @@ export function makeReeds() {
   return g;
 }
 
-// 低矮林缘灌木丛（多层低饱和苔绿/松绿多面体叶团，填补树下与野地生态层次）
-export function makeBush() {
+// 低矮林缘灌木丛（按地图生态配色）
+export function makeBush(mapType = 'standard') {
+  const bc = foliagePal(mapType).bush;
   const g = new THREE.Group();
   const lobes = [
-    [0.14, 0x254020, 0, 0.10, 0, [1.22, 0.72, 1.12]],
-    [0.11, 0x315229, 0.10, 0.09, 0.05, [1.05, 0.68, 1.0]],
-    [0.10, 0x1e361a, -0.09, 0.08, -0.06, [1.1, 0.66, 1.05]],
-    [0.09, 0x3e6232, 0.02, 0.15, -0.03, [0.95, 0.62, 0.92]],
+    [0.14, bc[0], 0, 0.10, 0, [1.22, 0.72, 1.12]],
+    [0.11, bc[1], 0.10, 0.09, 0.05, [1.05, 0.68, 1.0]],
+    [0.10, bc[2], -0.09, 0.08, -0.06, [1.1, 0.66, 1.05]],
+    [0.09, bc[3], 0.02, 0.15, -0.03, [0.95, 0.62, 0.92]],
   ];
   for (const [r, col, x, y, z, sc] of lobes) {
     const m = new THREE.Mesh(
@@ -992,25 +1030,124 @@ export function makeSandbags() {
   g.add(bag(0, 0.2, -0.01));
   return g;
 }
-// 多层棱角玄武岩露头（主岩脊 + 侧翼断层 + 碎岩崩积 + 顶部微苔风化面，轮廓硬朗）
-export function makeRock() {
+// 岩石露头（按地图生态定制：玄武峡谷=六棱柱状玄武岩峰+熔岩暗缝 / 战火草原=暖色层叠砂岩 / 矿区与河谷=棱角花岗岩）
+export function makeRock(mapType = 'standard') {
   const g = new THREE.Group();
-  const main = new THREE.Mesh(new THREE.DodecahedronGeometry(0.25, 0), mat(0x525760, { rough: 0.92, metal: 0.06, noWear: true, flat: true }));
+  if (mapType === 'maze') {
+    // 标志性六棱柱状玄武岩柱群（玄武峡谷专属地貌轮廓！）
+    const cols = [
+      [0.14, 0.68, 0, 0.34, 0, 0x2f313e],
+      [0.12, 0.50, 0.17, 0.25, 0.09, 0x272936],
+      [0.11, 0.44, -0.16, 0.22, 0.10, 0x383948],
+      [0.10, 0.36, 0.04, 0.18, -0.17, 0x2a2c3a],
+      [0.09, 0.28, -0.11, 0.14, -0.12, 0x3c3d4c],
+    ];
+    for (const [r, h, x, y, z, col] of cols) {
+      const m = new THREE.Mesh(
+        new THREE.CylinderGeometry(r * 0.92, r, h, 6),
+        mat(col, { rough: 0.86, metal: 0.14, noWear: true, flat: true }),
+      );
+      m.position.set(x, y, z);
+      m.rotation.y = x * 5 + z * 3;
+      m.castShadow = true;
+      g.add(m);
+    }
+    // 岩底地热暗红余烬微缝（低调但极有辨识度）
+    const seam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.22, 0.06, 6),
+      mat(0xff5218, { rough: 0.4, metal: 0.1, em: 0xd93a0c, emi: 1.5, noWear: true, flat: true }),
+    );
+    seam.position.set(0.02, 0.04, 0.02);
+    g.add(seam);
+    return g;
+  }
+  const palette = mapType === 'plains'
+    ? [0x7c705b, 0x675c4a, 0x8e8068]
+    : mapType === 'river'
+      ? [0x4c585a, 0x3d484b, 0x5c6a6b]
+      : [0x525760, 0x41464e, 0x63696f];
+  const main = new THREE.Mesh(new THREE.DodecahedronGeometry(0.25, 0), mat(palette[0], { rough: 0.92, metal: 0.06, noWear: true, flat: true }));
   main.position.set(0, 0.15, 0);
   main.scale.set(1.28, 0.90, 1.06);
   main.rotation.set(0.2, 0.4, 0.15);
   main.castShadow = true;
-  const sub = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 0), mat(0x41464e, { rough: 0.95, metal: 0.04, noWear: true, flat: true }));
+  const sub = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 0), mat(palette[1], { rough: 0.95, metal: 0.04, noWear: true, flat: true }));
   sub.position.set(0.19, 0.09, 0.11);
   sub.scale.set(1.14, 0.72, 0.95);
   sub.rotation.set(-0.3, 1.1, 0.2);
   sub.castShadow = true;
-  const ridge = new THREE.Mesh(new THREE.DodecahedronGeometry(0.13, 0), mat(0x63696f, { rough: 0.90, metal: 0.06, noWear: true, flat: true }));
+  const ridge = new THREE.Mesh(new THREE.DodecahedronGeometry(0.13, 0), mat(palette[2], { rough: 0.90, metal: 0.06, noWear: true, flat: true }));
   ridge.position.set(-0.14, 0.10, -0.09);
   ridge.scale.set(1.05, 0.78, 1.15);
   ridge.rotation.set(0.4, -0.7, -0.2);
   ridge.castShadow = true;
   g.add(main, sub, ridge);
+  return g;
+}
+
+// ================= 四张地图专属标志性 3D 地标（纯装饰，不占通行格） =================
+
+// 工业矿区专属地标：废旧采矿储罐与钢桁矿运井架
+export function makeMineDerrick() {
+  const g = new THREE.Group();
+  const steel = 0x4e5760, rust = 0x6e4a38;
+  // 混凝土地基与卧式工业储油罐
+  g.add(box(0.84, 0.08, 0.62, 0x686b6c, 0, 0.04, 0, { rough: 0.92 }));
+  const tank = cyl(0.15, 0.15, 0.56, rust, -0.14, 0.24, 0.10, { seg: 10, rz: Math.PI / 2, rough: 0.72, metal: 0.42 });
+  g.add(tank);
+  g.add(box(0.06, 0.16, 0.22, steel, -0.30, 0.14, 0.10));
+  g.add(box(0.06, 0.16, 0.22, steel, 0.02, 0.14, 0.10));
+  // 钢桁井架四柱 + 顶梁 + 琥珀工业警示灯
+  for (const [sx, sz] of [[0.14, -0.16], [0.36, -0.16], [0.14, 0.08], [0.36, 0.08]]) {
+    g.add(box(0.045, 0.88, 0.045, steel, sx, 0.48, sz, { rough: 0.55, metal: 0.58 }));
+  }
+  g.add(box(0.28, 0.06, 0.30, 0x5c6770, 0.25, 0.92, -0.04, { rough: 0.5, metal: 0.6 }));
+  g.add(box(0.26, 0.04, 0.26, 0xd8a234, 0.25, 0.52, -0.04, { rough: 0.55 }));
+  g.add(cyl(0.045, 0.055, 0.10, 0xffc864, 0.25, 1.00, -0.04, { seg: 8, em: 0xff921e, emi: 2.6 }));
+  return g;
+}
+
+// 玄武峡谷专属地标：装甲黑曜石隘口警示灯塔（红橙高亮导航信标）
+export function makeCanyonPylon() {
+  const g = new THREE.Group();
+  g.add(cyl(0.18, 0.26, 0.22, 0x2e313d, 0, 0.11, 0, { seg: 6, rough: 0.85, metal: 0.35 }));
+  g.add(cyl(0.08, 0.14, 1.05, 0x3b404e, 0, 0.70, 0, { seg: 6, rough: 0.58, metal: 0.55 }));
+  g.add(cyl(0.14, 0.14, 0.08, 0x242832, 0, 1.15, 0, { seg: 6, rough: 0.5, metal: 0.65 }));
+  // 炽红地热/航道警示晶核
+  const core = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.13, 0),
+    mat(0xff7838, { rough: 0.2, metal: 0.2, em: 0xff4c18, emi: 3.0, flat: true }),
+  );
+  core.position.set(0, 1.32, 0);
+  g.add(core);
+  return g;
+}
+
+// 战火草原专属地标 1：钢铁“捷克刺猬”反坦克拒马（经典战壕防线细节）
+export function makeHedgehog() {
+  const g = new THREE.Group();
+  const m = mat(0x4c4842, { rough: 0.68, metal: 0.62 });
+  for (const [rx, ry, rz] of [[0.78, 0, 0.55], [-0.78, 0.4, -0.55], [0.25, 1.1, -0.92]]) {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.055, 0.055), m);
+    beam.position.set(0, 0.20, 0);
+    beam.rotation.set(rx, ry, rz);
+    beam.castShadow = true;
+    g.add(beam);
+  }
+  return g;
+}
+
+// 战火草原专属地标 2：炮火摧毁的断壁残垣（带钢筋露头与砖石碎块）
+export function makeRuinedWall() {
+  const g = new THREE.Group();
+  g.add(box(0.86, 0.34, 0.16, 0x7c7466, 0, 0.17, 0, { rough: 0.94, metal: 0.04 }));
+  g.add(box(0.38, 0.22, 0.15, 0x6f685b, -0.22, 0.42, 0, { rough: 0.95 }));
+  g.add(box(0.18, 0.14, 0.14, 0x867d6e, 0.24, 0.36, 0, { rough: 0.95 }));
+  // 外露钢筋与崩落碎砖
+  g.add(cyl(0.012, 0.012, 0.24, 0x3b3835, -0.05, 0.48, 0, { seg: 4, rz: 0.35 }));
+  g.add(cyl(0.012, 0.012, 0.20, 0x3b3835, 0.14, 0.40, 0.02, { seg: 4, rz: -0.42 }));
+  g.add(box(0.16, 0.07, 0.14, 0x6c6558, 0.18, 0.035, 0.20, { rough: 0.95 }));
+  g.add(box(0.12, 0.06, 0.12, 0x787062, -0.26, 0.03, -0.18, { rough: 0.95 }));
   return g;
 }
 // 高纯金矿/泰伯利亚晶簇（暗黑玄武矿母座 + 7 支锐利多面金晶尖塔 + 矿脉微光核，近景极其出彩）

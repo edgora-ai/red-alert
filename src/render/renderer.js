@@ -7,7 +7,8 @@ import { visibleToPlayer } from '../sim/visibility.js';
 import { UnitBatches } from './unitBatches.js';
 import {
   buildUnitModel, buildBuildingModel, makeTree, makeTree2, makeGrassTuft, makeReeds, makeBush, makePebbles,
-  makeBarrier, makeLightPost, makeRock, makeOre, makeCrate, makeBarrel, makeSandbags, makeWreck, SIDE_COLORS,
+  makeBarrier, makeLightPost, makeRock, makeOre, makeCrate, makeBarrel, makeSandbags, makeWreck,
+  makeMineDerrick, makeCanyonPylon, makeHedgehog, makeRuinedWall, SIDE_COLORS,
 } from './models.js';
 import { isHeroSharedTexture } from './heroModels.js';
 import { PostFX } from './postfx.js';
@@ -619,13 +620,14 @@ export class Renderer {
         if (t === T.TREE) {
           const x = tx + 0.25 + seed * 0.5, z = ty + 0.25 + s2 * 0.5;
           (seed > 0.46 ? trees2 : trees).push({ x, y: heightAt(x, z), z, sx: 0.85 + seed * 0.55, sy: 0.85 + s2 * 0.55, sz: 0.85 + seed * 0.55, ry: seed * 6.28 });
-        } else if (t === T.ROCK && seed > 0.50) {
-          // 立体山体已由高度场塑造，这里只在岩坡点缀不规则露头巨石增强剪影
+        } else if (t === T.ROCK && seed > (w.mapType === 'maze' ? 0.42 : 0.50)) {
+          // 立体山体已由高度场塑造，玄武峡谷点缀直立六棱柱状玄武岩峰，其余生态点缀棱角巨石
           const x = tx + 0.22 + seed * 0.56, z = ty + 0.22 + s2 * 0.56;
+          const isBasalt = w.mapType === 'maze';
           rocks.push({
-            x, y: heightAt(x, z) - 0.14, z,
-            sx: 0.78 + seed * 0.72, sy: 0.52 + s2 * 0.65, sz: 0.75 + hash2(tx, ty, 83) * 0.7,
-            rx: (s2 - 0.5) * 0.35, ry: seed * 6.28, rz: (hash2(tx, ty, 97) - 0.5) * 0.35,
+            x, y: heightAt(x, z) - (isBasalt ? 0.10 : 0.14), z,
+            sx: 0.78 + seed * 0.72, sy: isBasalt ? (0.85 + s2 * 0.95) : (0.52 + s2 * 0.65), sz: 0.75 + hash2(tx, ty, 83) * 0.7,
+            rx: isBasalt ? 0 : (s2 - 0.5) * 0.35, ry: seed * 6.28, rz: isBasalt ? 0 : (hash2(tx, ty, 97) - 0.5) * 0.35,
           });
         } else if (t === T.ORE && seed > 0.36) {
           const x = tx + 0.25 + seed * 0.5, z = ty + 0.25 + s2 * 0.5;
@@ -658,10 +660,11 @@ export class Renderer {
         this.terrainLayers.push(im);
       }
     };
+    const mapType = w.mapType || 'standard';
     const treeWind = this.lowfx ? null : { skipFirst: true, opts: { wind: 0.024, windBase: -0.16 } };
-    inst(makeTree(), trees, treeWind);
-    inst(makeTree2(), trees2, treeWind);
-    inst(makeRock(), rocks);
+    inst(makeTree(mapType), trees, treeWind);
+    inst(makeTree2(mapType), trees2, treeWind);
+    inst(makeRock(mapType), rocks);
     inst(makeOre(), ores);
     // 战场道具：弹药箱/油桶/沙袋 + 水岸芦苇香蒲/林缘灌木/碎砾石 + 桥头与前哨战术防线（纯装饰，不占格）
     const props = [[], [], []];
@@ -757,13 +760,75 @@ export class Renderer {
       }
     }
 
+    // 四图专属标志性 3D 地标布置（严选空地且避开通行主路与建筑占位）
+    const derricks = [], pylons = [], hedgehogs = [], ruins = [];
+    const freeSpot = (x, z) => {
+      const tx = Math.floor(x), ty = Math.floor(z);
+      return w.inBounds(tx, ty) && w.tiles[w.idx(tx, ty)] === T.GRASS && w.bgrid[w.idx(tx, ty)] === -1
+        && !onBridge(x, z) && !w.rift?.sites.some(p => Math.hypot(p.x - x, p.y - z) < 6.5);
+    };
+    const outposts = [...w.entities.values()].filter(b => b.kind === 'building' && b.type === 'outpost');
+    if (mapType === 'standard') {
+      // 工业矿区：中立补给站旁布置采矿井架与储油罐工业地标
+      for (const o of outposts) {
+        const dx = o.x < 48 ? -2.2 : 2.2, dz = o.y < 48 ? -1.8 : 1.8;
+        if (freeSpot(o.x + dx, o.y + dz)) {
+          derricks.push({ x: o.x + dx, y: heightAt(o.x + dx, o.y + dz), z: o.y + dz, s: 1.32, ry: o.x < 48 ? 0.3 : Math.PI + 0.3 });
+        }
+      }
+      for (const [mx, mz, ry] of [[24.5, 62.5, 0.5], [71.5, 33.5, 3.6]]) {
+        if (freeSpot(mx, mz)) derricks.push({ x: mx, y: heightAt(mx, mz), z: mz, s: 1.22, ry });
+      }
+    } else if (mapType === 'maze') {
+      // 玄武峡谷：补给站与峡谷隘口布设黑曜石赤核警示灯塔
+      for (const o of outposts) {
+        for (const [dx, dz] of [[-2.0, -2.0], [2.0, 2.0]]) {
+          if (freeSpot(o.x + dx, o.y + dz)) {
+            pylons.push({ x: o.x + dx, y: heightAt(o.x + dx, o.y + dz), z: o.y + dz, s: 1.15, ry: dx > 0 ? 0.6 : 2.4 });
+          }
+        }
+      }
+      for (const [px, pz] of [[44.5, 48.5], [51.5, 48.5], [30.5, 55.5], [65.5, 40.5]]) {
+        if (freeSpot(px, pz)) pylons.push({ x: px, y: heightAt(px, pz), z: pz, s: 1.12, ry: 0.4 });
+      }
+    } else if (mapType === 'plains' && !w.rift) {
+      // 战火草原：中央十字路口四周布置反坦克拒马、战壕沙袋与炮毁断壁残垣
+      const ringSpots = [
+        [43.2, 43.2, 0.78], [52.8, 43.2, -0.78], [43.2, 52.8, -0.78], [52.8, 52.8, 0.78],
+      ];
+      for (const [rx, rz, rot] of ringSpots) {
+        if (freeSpot(rx, rz)) ruins.push({ x: rx, y: heightAt(rx, rz), z: rz, s: 1.25, ry: rot });
+        if (freeSpot(rx + (rx < 48 ? -1.1 : 1.1), rz)) {
+          hedgehogs.push({ x: rx + (rx < 48 ? -1.1 : 1.1), y: heightAt(rx, rz), z: rz, s: 1.15, ry: rot + 0.3 });
+        }
+        if (freeSpot(rx, rz + (rz < 48 ? -1.1 : 1.1))) {
+          props[2].push({ x: rx, y: heightAt(rx, rz), z: rz + (rz < 48 ? -1.1 : 1.1), s: 1.1, ry: rot });
+        }
+      }
+      for (const o of outposts) {
+        for (const [dx, dz] of [[-2.1, 1.5], [2.1, -1.5]]) {
+          if (freeSpot(o.x + dx, o.y + dz)) {
+            hedgehogs.push({ x: o.x + dx, y: heightAt(o.x + dx, o.y + dz), z: o.y + dz, s: 1.1, ry: dx * 0.5 });
+          }
+        }
+      }
+      // 战火草原中场点缀数枚冷却后的历史弹坑遗痕（呼应「战火草原」叙事）
+      for (const [cx, cz, cr] of [[45.4, 46.2, 2.2], [50.8, 49.6, 2.4], [47.2, 51.4, 1.8], [51.6, 44.8, 1.9]]) {
+        if (freeSpot(cx, cz)) this.spawnScorch(cx, cz, cr, false);
+      }
+    }
+
     inst(makeCrate(), props[0]);
     inst(makeBarrel(), props[1]);
     inst(makeSandbags(), props[2]);
     inst(makeBarrier(), barriers);
     inst(makeLightPost(), lamps);
+    inst(makeMineDerrick(), derricks);
+    inst(makeCanyonPylon(), pylons);
+    inst(makeHedgehog(), hedgehogs);
+    inst(makeRuinedWall(), ruins);
     inst(makeReeds(), reeds, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.055, windBase: -0.20 } });
-    inst(makeBush(), bushes, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.022, windBase: -0.08 } });
+    inst(makeBush(mapType), bushes, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.022, windBase: -0.08 } });
     if (pebbles.length) {
       const pebModel = makePebbles();
       const pMeshes = [];
@@ -808,7 +873,7 @@ export class Renderer {
       }
     }
     if (tufts.length) {
-      const tuftModel = makeGrassTuft();
+      const tuftModel = makeGrassTuft(mapType);
       const tMeshes = [];
       tuftModel.traverse(m => { if (m.isMesh) tMeshes.push(m); });
       for (const src of tMeshes) {
@@ -890,6 +955,53 @@ export class Renderer {
           pier.castShadow = true;
           this.scene.add(pier);
           this.terrainLayers.push(pier);
+        }
+      }
+      // 重型军事钢桁架桥拱（经典红警跨河铁桥地标剪影：两侧斜腹杆+顶部净空 2.25m 圆柱横梁，战车可巍然穿行其下）
+      if (!w.rift) {
+        const halfW = wdt / 2 - 0.08;
+        const trussZ = [42.6, 46.2, 49.8, 53.4];
+        for (const s of [-1, 1]) {
+          const rx = cx + s * halfW;
+          // 顶部纵向主弦杆
+          const topCord = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 10.9), railMat);
+          topCord.position.set(rx, 2.24, 48);
+          topCord.castShadow = true;
+          this.scene.add(topCord);
+          this.terrainLayers.push(topCord);
+          // 垂直桁架立柱与两翼斜撑
+          for (const tz of trussZ) {
+            const col = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.15, 0.16), railMat);
+            col.position.set(rx, 1.18, tz);
+            col.castShadow = true;
+            this.scene.add(col);
+            this.terrainLayers.push(col);
+          }
+          for (const [zA, zB, slope] of [[41.2, 42.6, 0.56], [53.4, 54.8, -0.56]]) {
+            const brace = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.52, 0.14), railMat);
+            brace.position.set(rx, 1.18, (zA + zB) * 0.5);
+            brace.rotation.x = slope;
+            brace.castShadow = true;
+            this.scene.add(brace);
+            this.terrainLayers.push(brace);
+          }
+          // 中段交叉斜拉钢桁
+          for (const [zMid, tilt] of [[44.4, 0.68], [48.0, -0.68], [51.6, 0.68]]) {
+            const diag = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.75, 0.09), railMat);
+            diag.position.set(rx, 1.18, zMid);
+            diag.rotation.x = tilt;
+            this.scene.add(diag);
+            this.terrainLayers.push(diag);
+          }
+        }
+        // 顶部门架横梁（使用 CylinderGeometry 避免误触桥面 BoxGeometry.width > 1 检测）
+        for (const tz of trussZ) {
+          const span = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, wdt - 0.12, 6), railMat);
+          span.rotation.z = Math.PI / 2;
+          span.position.set(cx, 2.24, tz);
+          span.castShadow = true;
+          this.scene.add(span);
+          this.terrainLayers.push(span);
         }
       }
     }

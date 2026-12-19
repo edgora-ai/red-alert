@@ -145,6 +145,7 @@ export const BIOMES = {
     concrete: [0.128, 0.148, 0.178],
     concTint: [0.78, 0.84, 0.94],
     oreBed: [0.118, 0.054, 0.024],
+    lavaGlow: 1.0,
     waterShallow: [0.024, 0.124, 0.178],
     waterDeep: [0.006, 0.019, 0.044],
     mini: { [T.GRASS]: '#40493e', [T.TREE]: '#29382a', [T.ROCK]: '#3f4352', [T.WATER]: '#153247', [T.ORE]: '#c49642' },
@@ -788,6 +789,30 @@ function createSplatCanvas(world, field) {
     }
   }
 
+  // 战火草原专属：纵横贯穿中场 (48,48) 的战略十字碎石公路与中央集结广场
+  if (world.mapType === 'plains' && !world.rift) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(135, 0, 18, 0.36)';
+    ctx.lineWidth = 4.2 * scaleX;
+    for (const [x1, y1, x2, y2] of [[18, 78, 78, 18], [26, 26, 70, 70]]) {
+      ctx.beginPath(); ctx.moveTo(x1 * scaleX, y1 * scaleY); ctx.lineTo(x2 * scaleX, y2 * scaleY); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(190, 0, 32, 0.52)';
+    ctx.lineWidth = 2.0 * scaleX;
+    for (const [x1, y1, x2, y2] of [[18, 78, 78, 18], [26, 26, 70, 70]]) {
+      ctx.beginPath(); ctx.moveTo(x1 * scaleX, y1 * scaleY); ctx.lineTo(x2 * scaleX, y2 * scaleY); ctx.stroke();
+    }
+    const gr = ctx.createRadialGradient(48 * scaleX, 48 * scaleY, 1.5 * scaleX, 48 * scaleX, 48 * scaleY, 6.2 * scaleX);
+    gr.addColorStop(0, 'rgba(175, 0, 120, 0.72)');
+    gr.addColorStop(0.6, 'rgba(145, 0, 38, 0.42)');
+    gr.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = gr;
+    ctx.fillRect(41 * scaleX, 41 * scaleY, 14 * scaleX, 14 * scaleY);
+    ctx.restore();
+  }
+
   // 开局为每座初始精炼厂与邻近矿区之间压出自然微弯碎石矿道 + 调头压实坪
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
@@ -979,6 +1004,7 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
     shader.uniforms.uDirtTint = { value: new THREE.Vector3(...(biome.dirtTint || [1, 1, 1])) };
     shader.uniforms.uRockTint = { value: new THREE.Vector3(...(biome.rockTint || [1, 1, 1])) };
     shader.uniforms.uConcTint = { value: new THREE.Vector3(...(biome.concTint || [1, 1, 1])) };
+    shader.uniforms.uLavaGlow = { value: biome.lavaGlow ?? 0.0 };
 
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
@@ -1002,6 +1028,7 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         uniform float uFogTime;
         uniform vec3 uGrassA, uGrassB, uDirt, uRock, uConcrete, uOreBed;
         uniform vec3 uGrassTint, uDirtTint, uRockTint, uConcTint;
+        uniform float uLavaGlow;
         varying vec3 vTerrWorldPos;
         varying vec3 vTerrWorldNormal;
 
@@ -1048,6 +1075,10 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
           concCol = sConc;
         }
 
+        // 峭壁三平面感垂直岩层条带（按高度 Y 调制沉积/玄武岩节理，消除陡坡纹理纵向拉丝）
+        float strataBand = 0.78 + 0.34 * sin(vTerrWorldPos.y * 8.6 + detNear.g * 3.8 + detFar.g * 2.2);
+        rockCol *= mix(1.0, strataBand, smoothstep(0.06, 0.32, slope));
+
         // 矿床焦土 + 晶体金矿闪光矿脉（阳光照射下呈现细碎金属矿脉微闪）
         float oreGrain = detNear.r * 0.58 + detFar.r * 0.42;
         vec3 oreCol = mix(uOreBed * mix(0.68, 1.32, oreGrain), dirtCol * vec3(0.68, 0.48, 0.28), uUseScanned * 0.55);
@@ -1079,6 +1110,14 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         float cloudN = texture2D(uDetail, cloudUvA).r * 0.65 + texture2D(uDetail, cloudUvB).r * 0.35;
         float cloudShade = mix(0.82, 1.07, smoothstep(0.30, 0.72, cloudN));
         diffuseColor.rgb *= albedo * ao * cloudShade;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        // 玄武峡谷峭壁深缝地热余烬微光（仅 maze 生态激活，低频呼吸发光，触发轻度 HDR Bloom）
+        if (uLavaGlow > 0.5) {
+          float crack = smoothstep(0.68, 0.90, (1.0 - texture2D(uDetail, vTerrWorldPos.xz * 0.24).g) * 1.15);
+          float cliffMask = smoothstep(0.18, 0.50, 1.0 - clamp(vTerrWorldNormal.y, 0.0, 1.0)) * smoothstep(0.15, 0.75, vTerrWorldPos.y);
+          float pulse = 0.76 + 0.24 * sin(uFogTime * 1.8 + vTerrWorldPos.x * 0.5 + vTerrWorldPos.z * 0.4);
+          totalEmissiveRadiance += vec3(1.15, 0.24, 0.04) * crack * cliffMask * pulse * 0.85;
+        }`)
       .replace('#include <normal_fragment_maps>', `
         #ifdef USE_NORMALMAP_TANGENTSPACE
           vec2 nMapUv = clamp(vTerrWorldPos.xz / uFogWorldSize, vec2(0.002), vec2(0.998));

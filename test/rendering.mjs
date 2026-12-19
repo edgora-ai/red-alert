@@ -4,7 +4,10 @@ import * as THREE from '../vendor/three.module.min.js';
 import { Renderer } from '../src/render/renderer.js';
 import { Particles } from '../src/render/particles.js';
 import { UnitBatches } from '../src/render/unitBatches.js';
-import { makeReeds, makeBush, makePebbles, makeBarrier, makeLightPost } from '../src/render/models.js';
+import {
+  makeReeds, makeBush, makePebbles, makeBarrier, makeLightPost,
+  makeTree, makeRock, makeMineDerrick, makeCanyonPylon, makeHedgehog, makeRuinedWall,
+} from '../src/render/models.js';
 import { BIOMES, getBiome, createTerrainField, createWorldFog, updateWorldFog } from '../src/render/terrain.js';
 import { loadManifest, getLoadedModel, applyTeamPaint } from '../src/render/assetLoader.js';
 import { GAME_MODES, T } from '../src/config.js';
@@ -480,4 +483,31 @@ test('PR8 生态微缩道具、车体后坐、战术车灯共享几何保护、�
   world.killEntity(tank);
   renderer.syncEntities();
   assert.equal(sharedGeoDisposed, 0, '共享车灯几何体在单个载具阵亡时绝不能被销毁');
+});
+
+test('PR9 四张地图专属生态配色、六棱玄武岩峰与标志性地标网格校验', () => {
+  // 1) 四图树木冠层色板互不相同，体现生态差异
+  const treeColors = new Set(['standard', 'river', 'maze', 'plains'].map(m => {
+    const g = makeTree(m);
+    const meshes = [];
+    g.traverse(o => { if (o.isMesh) meshes.push(o); });
+    return meshes[2].material.color.getHex();
+  }));
+  assert.equal(treeColors.size, 4, '四张地图树木冠层应拥有各自独立的生态色板');
+
+  // 2) 玄武峡谷岩石使用六棱柱状玄武岩+地热余烬缝，且开启 lavaGlow
+  assert.equal(BIOMES.maze.lavaGlow, 1.0);
+  const basalt = makeRock('maze');
+  const bMeshes = [];
+  basalt.traverse(o => { if (o.isMesh) bMeshes.push(o); });
+  assert.ok(bMeshes.length >= 6, '玄武峡谷应生成多根六棱玄武岩柱与底缝');
+  assert.equal(bMeshes[0].geometry.type, 'CylinderGeometry');
+
+  // 3) 四类地图专属地标模型均可无 DOM 构建
+  for (const fn of [makeMineDerrick, makeCanyonPylon, makeHedgehog, makeRuinedWall]) {
+    const g = fn();
+    let count = 0;
+    g.traverse(o => { if (o.isMesh) count++; });
+    assert.ok(count >= 3, `${fn.name} 应包含多层细节几何体`);
+  }
 });

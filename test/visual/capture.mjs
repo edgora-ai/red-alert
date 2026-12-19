@@ -274,6 +274,74 @@ const shots = [
     game.paused = true;
     ui.update();
   })()`, wait: 2 },
+  // PR #9 四张地图生态与专属地标专项验收（工业矿区 / 晨雾河谷钢拱桥 / 玄武峡谷 / 战火草原）
+  { name: 'map-standard', url: '?ff&map=standard&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    const out = [...world.entities.values()].find(e => e.kind === 'building' && e.type === 'outpost');
+    const cx = out ? out.x : 38, cy = out ? out.y + 1.5 : 46;
+    const t1 = world.addUnit('player', 'cheetah', cx - 2.6, cy + 3.2); t1.dir = -0.6;
+    const t2 = world.addUnit('player', 'harvester', cx + 1.6, cy + 4.4); t2.dir = -1.2; t2.state = 'harvest';
+    world.fog.fill(2); world.fogVersion++;
+    camera.x = cx - 0.6; camera.y = cy + 1.0; camera.dist = 16.5; camera.yaw = 0.42;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.25; renderer.updateCamera(); renderer.syncEntities(); renderer.syncFx();
+    for (let a = 0; a < 10; a++) { renderer.ambientT = 0; renderer.syncAmbient(); }
+    renderer.particles.update(0.16); renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
+  { name: 'map-maze', url: '?ff&map=maze&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    // 定位到地图上最密集的玄武岩峭壁山脊旁（同步展示六棱柱状玄武岩峰、峭壁层理熔岩赤缝、焦褐松林与赤核警示灯塔）
+    let bestX = 48, bestY = 48, bestScore = -1;
+    for (let ty = 18; ty < 78; ty += 3) {
+      for (let tx = 18; tx < 78; tx += 3) {
+        let rocks = 0, grass = 0;
+        for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
+          const t = world.tileAt(tx + dx, ty + dy);
+          if (t === 2) rocks++;
+          if (t === 0) grass++;
+        }
+        const score = rocks > 8 && grass > 20 ? rocks : -1;
+        if (score > bestScore) { bestScore = score; bestX = tx; bestY = ty; }
+      }
+    }
+    const findFree = (ox, oy) => {
+      for (let r = 0; r < 10; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        const x = bestX + ox + dx, y = bestY + oy + dy;
+        if (world.inBounds(x, y) && world.tileAt(x, y) === 0 && world.bgrid[world.idx(x, y)] === -1) return [x + 0.5, y + 0.5];
+      }
+      return [bestX, bestY];
+    };
+    const [ax, ay] = findFree(3, 3);
+    const [tx, ty] = findFree(-3, 3);
+    const a1 = world.addUnit('enemy', 'apoc', ax, ay); a1.dir = -2.4;
+    const c1 = world.addUnit('player', 'titan', tx, ty); c1.dir = -0.4; c1.shield = 250;
+    world.fog.fill(2); world.fogVersion++;
+    camera.x = bestX; camera.y = bestY + 0.5; camera.dist = 18.0; camera.yaw = 0.44;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.25; renderer.updateCamera(); renderer.syncEntities(); renderer.syncFx();
+    for (let a = 0; a < 22; a++) { renderer.ambientT = 0; renderer.syncAmbient(); }
+    renderer.particles.update(0.22); renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
+  { name: 'map-plains', url: '?ff&map=plains&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    // 聚焦战火草原中场 (48,48) 战略十字公路、断壁残垣、反坦克拒马与历史弹坑
+    const c1 = world.addUnit('player', 'cheetah', 46.2, 49.4); c1.dir = -0.7;
+    const c2 = world.addUnit('player', 'prism', 44.5, 50.8); c2.dir = -0.65;
+    const e1 = world.addUnit('enemy', 'tyrant', 50.6, 46.4); e1.dir = 2.45;
+    for (let i = 1; i <= 5; i++) renderer.stampTrack(c1.x - Math.cos(c1.dir) * i * 0.82, c1.y - Math.sin(c1.dir) * i * 0.82, c1.dir, 0.9);
+    world.fog.fill(2); world.fogVersion++;
+    camera.x = 48.0; camera.y = 48.0; camera.dist = 18.0; camera.yaw = 0.40;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.25; renderer.updateCamera(); renderer.syncEntities(); renderer.syncFx();
+    for (let a = 0; a < 12; a++) { renderer.ambientT = 0; renderer.syncAmbient(); }
+    renderer.particles.update(0.18); renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });
