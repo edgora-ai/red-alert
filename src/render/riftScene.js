@@ -2,6 +2,7 @@ import * as THREE from '../../vendor/three.module.min.js';
 import { RIFT, TICK_RATE } from '../config.js';
 import { anchorBlocked, blinkPoint, novaPoint } from '../sim/rift.js';
 import { PAINTS, PAINT_HEX } from '../sim/roster.js';
+import { applyWorldFog } from './terrain.js';
 
 const TAU = Math.PI * 2;
 const colors = { ...PAINT_HEX, player: 0x2ddcff, enemy: 0xff4425, contested: 0xffcb34 };
@@ -224,10 +225,11 @@ export function syncRiftBar(rec, e, selected, time, zoom, enemy) {
 }
 
 export class RiftScene {
-  constructor(w) {
+  constructor(w, fogUniforms = null) {
     this.group = new THREE.Group();
-    const base = new THREE.Mesh(new THREE.CircleGeometry(RIFT.radius * 1.16, 96),
-      new THREE.MeshStandardMaterial({ map: padTexture(), metalness: .4, roughness: .73 }));
+    const padMat = new THREE.MeshStandardMaterial({ map: padTexture(), metalness: .4, roughness: .73 });
+    if (fogUniforms) applyWorldFog(padMat, fogUniforms, { hideUnexplored: false });
+    const base = new THREE.Mesh(new THREE.CircleGeometry(RIFT.radius * 1.16, 96), padMat);
     base.rotation.x = -Math.PI / 2; base.receiveShadow = true;
     for (const p of w.rift.sites) {
       const pad = base.clone();

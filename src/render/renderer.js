@@ -1,5 +1,5 @@
-// Three.js 3D 渲染器：透视相机 + HDR 后处理（Bloom/ACES/晕影/颗粒）+ 粒子特效 + 程序化环境
-// 地表/迷雾为 Canvas 贴图（与 sim 瓦片同步），水面/天空为程序着色器，实体为真实 3D 网格
+// Three.js 3D 渲染器：透视相机 + 3D 立体 PBR 地形 + 世界坐标迷雾 + HDR 后处理 + 粒子特效
+// 地形/水面/迷雾由 terrain.js 驱动（纯程序化 PBR 贴图，零外部 CDN 依赖），实体为真实 3D 网格
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { T, UNITS, BUILDINGS, WEAPONS, ECON } from '../config.js';
@@ -11,35 +11,17 @@ import { Particles } from './particles.js';
 import { animateFalcon } from './falcon.js';
 import { RiftScene, syncRiftBar } from './riftScene.js';
 import { PAINT_HEX } from '../sim/roster.js';
+import {
+  getBiome, hash2, createTerrainField, createWorldFog, updateWorldFog,
+  applyWorldFog, buildTerrainSystem, buildWaterSurface,
+} from './terrain.js';
 
 export { SIDE_COLORS };
 
-const TERRAIN = {
-  grass: ['#41603f', '#3d5c3b', '#456644', '#3a5638'],
-  ore: '#5f4d2e',
-  rock: '#55565f',
-  water: '#10283e',
-};
 const TOP_Y = { yard: 1.5, power: 1.2, npower: 1.35, refinery: 1.1, barracks: 1.0, factory: 1.2, radar: 1.4, laser: 1.0, sam: 1.0, railgun: 1.0, repair: 1.0, outpost: 1.4, tesla: 1.1 };
 const FLY_Y = { ghost: 1.05, reaper: 1.45, kirov: 2.2, gunship: 1.6, carrier: 2.8 }; // 与 models.js 保持一致
 // 履带/轮式载具行驶时悬挂晃动
 const TRACKED = new Set(['cheetah', 'tyrant', 'hunter', 'mlrs', 'longsword', 'harvester', 'mcv', 'apoc', 'prism', 'mirage']);
-
-// 确定性哈希（地形纹理需要可复现的噪声）
-function hash2(x, y, k = 0) {
-  let h = (x * 374761393 + y * 668265263 + k * 1442695041) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-// 双线性插值 value noise（平滑宏观色调，消除方块感）
-function vnoise(x, y, k = 0) {
-  const x0 = Math.floor(x), y0 = Math.floor(y);
-  const s = t => t * t * (3 - 2 * t);
-  const fx = s(x - x0), fy = s(y - y0);
-  const a = hash2(x0, y0, k), b = hash2(x0 + 1, y0, k);
-  const c = hash2(x0, y0 + 1, k), d = hash2(x0 + 1, y0 + 1, k);
-  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
-}
 
 function contactTexture() {
   const cv = document.createElement('canvas');
@@ -50,66 +32,13 @@ function contactTexture() {
   return new THREE.CanvasTexture(cv);
 }
 
-function soil(c, size, px, w) {
-  const image = c.createImageData(size, size);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const i = (y * size + x) * 4;
-      const coarse = vnoise(x / 61, y / 61, 7), fine = vnoise(x / 11, y / 11, 3);
-      const earth = Math.min(1, Math.max(0, (coarse * .63 + fine * .26 + vnoise(x / 4, y / 4, 71) * .11 - .4) * 3.8));
-      const grain = (hash2(x, y) - .5) * 23 + (fine - .5) * 23 + (vnoise(x / 142, y / 142, 6) - .5) * 40;
-      image.data[i] = 65 + earth * 51 + grain;
-      image.data[i + 1] = 92 + earth * 12 + grain;
-      image.data[i + 2] = 79 + earth * 4 + grain;
-      image.data[i + 3] = 255;
-    }
-  }
-  c.putImageData(image, 0, 0);
-  if (!w.rift) return;
-  // 科幻能量导轨：连接三座星核平台，形成整体竞技场视觉脉络
-  const [s0, s1, s2] = w.rift.sites;
-  c.save();
-  for (const [a, b] of [[s0, s1], [s0, s2]]) {
-    c.strokeStyle = 'rgba(20, 38, 52, 0.72)';
-    c.lineWidth = px * 0.78;
-    c.beginPath(); c.moveTo(a.x * px, a.y * px); c.lineTo(b.x * px, b.y * px); c.stroke();
-    c.strokeStyle = 'rgba(72, 218, 255, 0.28)';
-    c.lineWidth = Math.max(2, px * 0.14);
-    c.beginPath(); c.moveTo(a.x * px, a.y * px); c.lineTo(b.x * px, b.y * px); c.stroke();
-  }
-  c.restore();
-  for (const p of w.rift.sites) {
-    c.save(); c.translate(p.x * px, p.y * px);
-    const shade = c.createRadialGradient(0, 0, 4 * px, 0, 0, 5.8 * px);
-    shade.addColorStop(0, '#081a24ea'); shade.addColorStop(.36, '#14212a96'); shade.addColorStop(1, '#222d3000');
-    c.fillStyle = shade; c.fillRect(-6 * px, -6 * px, 12 * px, 12 * px);
-    c.rotate(Math.PI / 4);
-    for (let i = 0; i < 4; i++) {
-      const road = c.createLinearGradient(0, 4 * px, 0, 14 * px);
-      road.addColorStop(0, '#61717b'); road.addColorStop(1, '#555f6200');
-      c.fillStyle = road; c.fillRect(-1.65 * px, 4 * px, 3.3 * px, 10 * px);
-      for (let j = 0; j < 9; j++) {
-        c.globalAlpha = 1 - j / 9;
-        const y = (4 + j) * px;
-        c.fillStyle = '#18243173'; c.fillRect(-px * 1.65, y, px * 3.3, 1);
-        c.fillStyle = '#c0ccce80'; c.fillRect(-1, y + 3, 2, px * .4);
-        for (const s of [-1, 1]) {
-          c.fillStyle = '#222b3270'; c.fillRect(px * 1.62 * s, y, s * 2, px);
-          c.fillStyle = '#eeac54'; c.fillRect(px * 1.48 * s, y + 1, s, px * .75);
-          c.fillStyle = '#16232e54'; c.fillRect(px * .83 * s, y, s * 3, px);
-        }
-      }
-      c.globalAlpha = 1; c.rotate(Math.PI / 2);
-    }
-    c.restore();
-  }
-}
-
 export class Renderer {
   constructor(canvas, world, camera, game) {
     this.cv = canvas;
     this.world = world;
     this.cam = camera;      // {x, y(目标点瓦片), dist, yaw}
+    this.viewCam = { x: camera.x, y: camera.y, dist: camera.dist, yaw: camera.yaw };
+    this._snapCam = true;
     this.game = game;
     this.meshMap = new Map(); // id → {group, bar, ring, topY, kind, ...}
     this.boomLights = [];
@@ -140,20 +69,21 @@ export class Renderer {
     this.cam3 = new THREE.PerspectiveCamera(45, 1, 0.1, 400);
     this.ray = new THREE.Raycaster();
 
-    // 灯光：天空半球 + 平行光（投影）+ 相机侧补光
-    this.scene.add(new THREE.HemisphereLight(0xbcd3ea, 0x3a4531, 0.9));
-    this.scene.add(new THREE.AmbientLight(0x46525e, 0.32));
-    this.fill = new THREE.DirectionalLight(0xbfd4e8, 0.45);
+    // 灯光：天空半球 + 平行光（投影）+ 相机侧补光（按地图生态主题动态同步）
+    this.hemi = new THREE.HemisphereLight(0xbcd3ea, 0x3a4531, 0.92);
+    this.scene.add(this.hemi);
+    this.scene.add(new THREE.AmbientLight(0x46525e, 0.28));
+    this.fill = new THREE.DirectionalLight(0xbfd4e8, 0.42);
     this.scene.add(this.fill);
-    this.sun = new THREE.DirectionalLight(0xfff0d8, 2.6);
+    this.sun = new THREE.DirectionalLight(0xfff0d8, 2.45);
     this.sun.castShadow = !lowfx;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.camera.left = this.sun.shadow.camera.bottom = -34;
     this.sun.shadow.camera.right = this.sun.shadow.camera.top = 34;
     this.sun.shadow.camera.far = 140;
     this.sun.shadow.camera.updateProjectionMatrix();
-    this.sun.shadow.bias = -0.0006;
-    this.sun.shadow.normalBias = 0.02;
+    this.sun.shadow.bias = -0.0005;
+    this.sun.shadow.normalBias = 0.03;
     this.sunTarget = new THREE.Object3D();
     this.scene.add(this.sun, this.sunTarget);
     this.sun.target = this.sunTarget;
@@ -161,10 +91,10 @@ export class Renderer {
     this.terrainLayers = []; // 世界地形层（setWorld 换绑时整体重建）
     this.buildSky();
     this.buildEnvironment();
+    this.buildFogPlane();
     this.buildGround();
     this.buildWater();
     this.buildClouds();
-    this.buildFogPlane();
     this.buildDeco();
     this.buildGhost();
 
@@ -182,13 +112,19 @@ export class Renderer {
     this.resize();
   }
 
-  // ---------- 天空穹顶 ----------
+  // ---------- 天空穹顶（随地图生态主题切换天顶/地平线/大气色） ----------
   buildSky() {
+    const b = getBiome(this.world.mapType);
     const mat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
-      uniforms: { uSun: { value: new THREE.Vector3(0.45, 0.72, 0.2).normalize() } },
+      uniforms: {
+        uSun: { value: new THREE.Vector3(0.45, 0.72, 0.2).normalize() },
+        uZenith: { value: new THREE.Vector3(...b.skyZenith) },
+        uHorizon: { value: new THREE.Vector3(...b.skyHorizon) },
+        uGround: { value: new THREE.Vector3(...b.skyGround) },
+      },
       vertexShader: /* glsl */`
         varying vec3 vDir;
         void main() {
@@ -197,24 +133,51 @@ export class Renderer {
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */`
-        uniform vec3 uSun;
+        uniform vec3 uSun, uZenith, uHorizon, uGround;
         varying vec3 vDir;
         void main() {
           vec3 d = normalize(vDir);
-          vec3 horizon = vec3(0.64, 0.74, 0.83);
-          vec3 zenith = vec3(0.18, 0.32, 0.53);
-          vec3 col = mix(horizon, zenith, pow(clamp(d.y, 0.0, 1.0), 0.6));
-          // 地平线以下压暗成深灰蓝，避免地图边缘出现刺眼亮洞
-          col = mix(vec3(0.09, 0.13, 0.18), col, smoothstep(-0.25, 0.02, d.y));
+          vec3 col = mix(uHorizon, uZenith, pow(clamp(d.y, 0.0, 1.0), 0.6));
+          // 地平线以下柔和过渡到生态地面暗色，与 38 格地形外裙无缝衔接
+          col = mix(uGround, col, smoothstep(-0.22, 0.03, d.y));
           float sd = max(dot(d, normalize(uSun)), 0.0);
-          col += vec3(1.0, 0.85, 0.55) * (pow(sd, 400.0) * 1.6 + pow(sd, 10.0) * 0.22) * smoothstep(-0.1, 0.05, d.y);
+          col += vec3(1.0, 0.86, 0.58) * (pow(sd, 360.0) * 1.45 + pow(sd, 9.0) * 0.20) * smoothstep(-0.08, 0.06, d.y);
           gl_FragColor = vec4(col, 1.0);
         }`,
     });
+    this.skyMat = mat;
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(260, 24, 14), mat);
     this.sky.frustumCulled = false;
     this.sky.renderOrder = -10;
     this.scene.add(this.sky);
+  }
+
+  applyBiome(biome) {
+    if (this.scene) {
+      this.scene.background?.setHex(biome.bg);
+      if (this.scene.fog) {
+        this.scene.fog.color.setHex(biome.fogColor);
+        this.scene.fog.density = biome.fogDensity;
+      }
+    }
+    if (this.skyMat) {
+      this.skyMat.uniforms.uZenith.value.set(...biome.skyZenith);
+      this.skyMat.uniforms.uHorizon.value.set(...biome.skyHorizon);
+      this.skyMat.uniforms.uGround.value.set(...biome.skyGround);
+    }
+    if (this.sun) {
+      this.sun.color.setHex(biome.sunColor);
+      this.sun.intensity = biome.sunIntensity;
+    }
+    if (this.hemi) {
+      this.hemi.color.setHex(biome.hemiSky);
+      this.hemi.groundColor.setHex(biome.hemiGround);
+      this.hemi.intensity = biome.hemiIntensity;
+    }
+    if (this.fill) {
+      this.fill.color.setHex(biome.fillColor);
+      this.fill.intensity = biome.fillIntensity;
+    }
   }
 
   // ---------- 环境反射（渐变天光 PMREM，赋予金属/漆面真实光泽） ----------
@@ -243,167 +206,29 @@ export class Renderer {
     } catch { /* 环境反射失败不影响渲染 */ }
   }
 
-  // ---------- 地表（程序化军事地形贴图 v2） ----------
+  // ---------- 3D 立体地形 + PBR 多层混合地表 + 38 格外裙（无黑边虚空） ----------
   buildGround() {
     const w = this.world;
-    const px = 16, size = w.w * px;
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = size;
-    const c = cv.getContext('2d');
-    soil(c, size, px, w);
-    const at = (tx, ty) => w.inBounds(tx, ty) ? w.tiles[w.idx(tx, ty)] : T.ROCK;
-
-    for (let ty = 0; ty < w.h; ty++) {
-      for (let tx = 0; tx < w.w; tx++) {
-        const t = w.tiles[w.idx(tx, ty)];
-        const x = tx * px, y = ty * px;
-        const h0 = hash2(tx, ty), h1 = hash2(tx, ty, 7), h2 = hash2(tx, ty, 13);
-        // 宏观色调起伏：双尺度平滑 value noise（无方块边缘）
-        const macro = (vnoise(tx / 6.5, ty / 6.5, 3) - 0.5) * 0.13
-          + (vnoise(tx / 2.6, ty / 2.6, 5) - 0.5) * 0.07;
-
-        if (t === T.WATER) {
-          c.fillStyle = TERRAIN.water;
-          c.fillRect(x, y, px, px);
-          continue;
-        }
-        if (t === T.ROCK) {
-          c.fillStyle = TERRAIN.grass[0];
-          c.fillRect(x, y, px, px);
-          const g = 0.30 + h0 * 0.14 + macro;
-          c.fillStyle = `rgb(${Math.floor(84 * g * 3.2)},${Math.floor(85 * g * 3.2)},${Math.floor(94 * g * 3.2)})`;
-          c.fillRect(x, y, px, px);
-          // 岩石裂纹与高光边
-          c.strokeStyle = 'rgba(30,30,36,0.55)';
-          c.lineWidth = 1;
-          c.beginPath();
-          c.moveTo(x + h1 * px, y);
-          c.lineTo(x + ((h1 * 7) % 1) * px, y + px);
-          c.stroke();
-          c.fillStyle = 'rgba(200,205,215,0.16)';
-          c.fillRect(x, y, px, 2);
-        } else if (t === T.ORE) {
-          const cx = x + px * (.25 + h1 * .5), cy = y + px * (.25 + h2 * .5);
-          const vein = c.createRadialGradient(cx, cy, 0, cx, cy, px * 1.1);
-          vein.addColorStop(0, '#312320f2'); vein.addColorStop(.6, '#80553385'); vein.addColorStop(1, '#81491100');
-          c.fillStyle = vein; c.fillRect(cx - px * 1.1, cy - px * 1.1, px * 2.2, px * 2.2);
-          for (let k = 0; k < 14; k++) {
-            const a = hash2(tx, ty, 21 + k) * 6.28, d = hash2(tx, ty, 41 + k) * px * .64;
-            c.fillStyle = ['#443429', '#a67941', '#eab453', '#f6d787'][k % 4];
-            c.beginPath(); c.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, .4 + h0, 0, Math.PI * 2); c.fill();
-          }
-        } else if (t === T.TREE) {
-          c.fillStyle = TERRAIN.grass[(tx + ty) & 1];
-          c.fillRect(x, y, px, px);
-          c.fillStyle = 'rgba(20,34,16,0.5)';
-          c.beginPath();
-          c.arc(x + px / 2, y + px / 2, px * 0.44, 0, 7);
-          c.fill();
-        } else {
-          for (let k = 0; k < 5; k++) {
-            const gx = x + hash2(tx, ty, 41 + k) * (px - 1);
-            const gy = y + hash2(tx, ty, 51 + k) * (px - 1);
-            c.fillStyle = k % 2 ? 'rgba(176,177,100,0.17)' : 'rgba(31,58,52,0.24)';
-            c.fillRect(gx, gy, 1, 2);
-          }
-          if (h2 > 0.88) { // 干土斑
-            c.fillStyle = 'rgba(122,102,66,0.3)';
-            c.beginPath();
-            c.arc(x + h1 * px, y + h0 * px, 2.5 + h2 * 2.4, 0, 7);
-            c.fill();
-          }
-        }
-
-        // 水岸沙边 / 岩脚土边（贴图融合，消除瓦片硬切感）
-        if (t !== T.WATER) {
-          const nearW = at(tx - 1, ty) === T.WATER || at(tx + 1, ty) === T.WATER || at(tx, ty - 1) === T.WATER || at(tx, ty + 1) === T.WATER;
-          if (nearW) {
-            c.fillStyle = 'rgba(148,128,86,0.4)';
-            if (at(tx - 1, ty) === T.WATER) c.fillRect(x, y, 3, px);
-            if (at(tx + 1, ty) === T.WATER) c.fillRect(x + px - 3, y, 3, px);
-            if (at(tx, ty - 1) === T.WATER) c.fillRect(x, y, px, 3);
-            if (at(tx, ty + 1) === T.WATER) c.fillRect(x, y + px - 3, px, 3);
-          }
-        }
-      }
-    }
-    // 地图边缘压暗，聚焦战场
-    const vg = c.createRadialGradient(size / 2, size / 2, size * 0.42, size / 2, size / 2, size * 0.74);
-    vg.addColorStop(0, 'rgba(0,0,0,0)');
-    vg.addColorStop(1, 'rgba(6,10,14,0.5)');
-    c.fillStyle = vg;
-    c.fillRect(0, 0, size, size);
-
-    const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
-    const geo = new THREE.PlaneGeometry(w.w, w.h);
-    const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.96, metalness: 0 }));
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.set(w.w / 2, 0, w.h / 2);
-    ground.receiveShadow = true;
-    this.scene.add(ground);
-    // 地图外圈暗色海洋/虚空，避免边缘露出生硬底色
-    // 真机验证修正：必须用不受光的 Basic 材质——Standard 会被 2.6 强度太阳照成灰蓝（#404b56），背离设计意图
-    const surround = new THREE.Mesh(
-      new THREE.PlaneGeometry(900, 900),
-      new THREE.MeshBasicMaterial({ color: 0x0a1118 }),
-    );
-    surround.rotation.x = -Math.PI / 2;
-    surround.position.set(w.w / 2, -0.08, w.h / 2);
-    this.scene.add(surround);
-    this.terrainLayers.push(ground, surround);
+    if (!this.worldFog) this.worldFog = createWorldFog(w);
+    const { mesh, field, splat, biome } = buildTerrainSystem(w, this.worldFog.uniforms, this.lowfx);
+    this.terrainField = field;
+    this.terrainSplat = splat;
+    this.applyBiome(biome);
+    this.scene.add(mesh);
+    this.terrainLayers.push(mesh);
   }
 
-  // ---------- 动态水面（程序波光着色器） ----------
+  // ---------- 动态岸线泡沫水面（按 3D 河床真实水深着色 + 岸边白浪 + 世界迷雾） ----------
   buildWater() {
     const w = this.world;
-    const pos = [], idx = [];
-    let n = 0;
-    for (let ty = 0; ty < w.h; ty++) {
-      for (let tx = 0; tx < w.w; tx++) {
-        if (w.tiles[w.idx(tx, ty)] !== T.WATER) continue;
-        const x0 = tx, z0 = ty, x1 = tx + 1, z1 = ty + 1;
-        pos.push(x0, 0.03, z0, x1, 0.03, z0, x1, 0.03, z1, x0, 0.03, z1);
-        idx.push(n, n + 2, n + 1, n, n + 3, n + 2);
-        n += 4;
-      }
-    }
-    if (!n) return;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setIndex(idx);
-    const mat = new THREE.ShaderMaterial({
-      fog: true,
-      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 } }]),
-      vertexShader: /* glsl */`
-        varying vec2 vP;
-        #include <fog_pars_vertex>
-        void main() {
-          vP = position.xz;
-          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-          gl_Position = projectionMatrix * mvPosition;
-          #include <fog_vertex>
-        }`,
-      fragmentShader: /* glsl */`
-        uniform float uTime;
-        varying vec2 vP;
-        #include <fog_pars_fragment>
-        void main() {
-          float n = sin(vP.x * 1.9 + uTime * 1.2) * sin(vP.y * 1.6 - uTime * 0.9);
-          n += 0.55 * sin(vP.x * 4.1 - uTime * 1.7) * sin(vP.y * 3.3 + uTime * 1.4);
-          n += 0.30 * sin((vP.x + vP.y) * 6.0 + uTime * 2.2);
-          vec3 col = mix(vec3(0.045, 0.115, 0.20), vec3(0.115, 0.26, 0.38), smoothstep(-0.9, 1.4, n));
-          col += smoothstep(0.95, 1.3, n) * vec3(0.28, 0.40, 0.48) * 0.55; // 波尖高光
-          gl_FragColor = vec4(col, 1.0);
-          #include <fog_fragment>
-        }`,
-    });
-    const water = new THREE.Mesh(geo, mat);
-    water.renderOrder = 1;
-    this.waterMat = mat;
-    this.scene.add(water);
-    this.terrainLayers.push(water);
+    this.waterMat = null;
+    if (!this.worldFog) this.worldFog = createWorldFog(w);
+    const field = this.terrainField ?? createTerrainField(w);
+    const water = buildWaterSurface(w, field, getBiome(w.mapType), this.worldFog.uniforms);
+    if (!water) return;
+    this.waterMat = water.material;
+    this.scene.add(water.mesh);
+    this.terrainLayers.push(water.mesh);
   }
 
   // ---------- 云影层（半透明云团缓慢漂移，赋予战场时间流逝感） ----------
@@ -433,53 +258,44 @@ export class Renderer {
     this.scene.add(m);
   }
 
+  // 世界坐标战争迷雾纹理（所有地表/水面/装饰着色器统一采样，根治 3D 物体穿迷雾发光）
   buildFogPlane() {
-    const w = this.world;
-    this.fogCv = document.createElement('canvas');
-    this.fogCv.width = w.w;
-    this.fogCv.height = w.h;
-    this.fogPixels = this.fogCv.getContext('2d').createImageData(w.w, w.h);
-    for (let index = 0; index < this.fogPixels.data.length; index += 4) {
-      this.fogPixels.data[index] = 9;
-      this.fogPixels.data[index + 1] = 22;
-      this.fogPixels.data[index + 2] = 36;
-    }
-    this.fogTex = new THREE.CanvasTexture(this.fogCv);
-    this.fogTex.colorSpace = THREE.SRGBColorSpace;
-    const mat = new THREE.MeshBasicMaterial({ map: this.fogTex, transparent: true, depthWrite: false });
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(w.w, w.h), mat);
-    plane.rotation.x = -Math.PI / 2;
-    plane.position.set(w.w / 2, 0.05, w.h / 2);
-    plane.renderOrder = 4;
-    this.scene.add(plane);
-    this.terrainLayers.push(plane);
+    this.worldFog?.tex?.dispose();
+    this.worldFog = createWorldFog(this.world);
+    this.lastFogTick = this.world.fogVersion;
   }
 
   updateFogTexture() {
-    const w = this.world;
-    const c = this.fogCv.getContext('2d');
-    const img = this.fogPixels;
-    for (let i = 0; i < w.fog.length; i++) {
-      const f = w.fog[i];
-      img.data[i * 4 + 3] = f === 2 ? 0 : f === 1 ? 118 : 228;
-    }
-    c.putImageData(img, 0, 0);
-    this.fogTex.needsUpdate = true;
+    if (!this.worldFog) return;
+    updateWorldFog(this.worldFog, this.world);
   }
 
-  // ---------- 地表装饰（实例化，两类树增加自然感） ----------
+  // ---------- 地表装饰（贴合 3D 地形高度 + 统一采样世界坐标迷雾） ----------
   buildDeco() {
     const w = this.world;
+    const heightAt = (x, z) => this.terrainField ? this.terrainField.heightAt(x, z) : 0;
     const trees = [], trees2 = [], rocks = [], ores = [];
     for (let ty = 0; ty < w.h; ty++)
       for (let tx = 0; tx < w.w; tx++) {
         const t = w.tiles[w.idx(tx, ty)];
-        const seed = (tx * 131 + ty * 197) % 100 / 100;
+        const seed = hash2(tx, ty, 31);
+        const s2 = hash2(tx, ty, 57);
         if (t === T.TREE) {
-          (seed > 0.45 ? trees2 : trees).push({ x: tx + 0.3 + seed * 0.4, z: ty + 0.3 + ((seed * 53) % 1) * 0.4, s: 0.8 + seed * 0.5, r: seed * 6.28 });
+          const x = tx + 0.25 + seed * 0.5, z = ty + 0.25 + s2 * 0.5;
+          (seed > 0.46 ? trees2 : trees).push({ x, y: heightAt(x, z), z, sx: 0.85 + seed * 0.55, sy: 0.85 + s2 * 0.55, sz: 0.85 + seed * 0.55, ry: seed * 6.28 });
+        } else if (t === T.ROCK && seed > 0.50) {
+          // 立体山体已由高度场塑造，这里只在岩坡点缀不规则露头巨石增强剪影
+          const x = tx + 0.22 + seed * 0.56, z = ty + 0.22 + s2 * 0.56;
+          rocks.push({
+            x, y: heightAt(x, z) - 0.14, z,
+            sx: 0.78 + seed * 0.72, sy: 0.52 + s2 * 0.65, sz: 0.75 + hash2(tx, ty, 83) * 0.7,
+            rx: (s2 - 0.5) * 0.35, ry: seed * 6.28, rz: (hash2(tx, ty, 97) - 0.5) * 0.35,
+          });
+        } else if (t === T.ORE && seed > 0.36) {
+          const x = tx + 0.25 + seed * 0.5, z = ty + 0.25 + s2 * 0.5;
+          const sc = 0.72 + seed * 0.58;
+          ores.push({ x, y: heightAt(x, z), z, sx: sc, sy: sc, sz: sc, ry: seed * 6.28 });
         }
-        else if (t === T.ROCK) rocks.push({ x: tx + 0.5, z: ty + 0.5, s: 0.7 + seed * 0.7, r: seed * 6.28 });
-        else if (t === T.ORE && seed > 0.4) ores.push({ x: tx + 0.3 + seed * 0.4, z: ty + 0.3 + ((seed * 53) % 1) * 0.4, s: 0.7 + seed * 0.6, r: seed * 6.28 });
       }
     const dummy = new THREE.Object3D();
     const inst = (model, list) => {
@@ -487,12 +303,14 @@ export class Renderer {
       const meshes = [];
       model.traverse(m => { if (m.isMesh) meshes.push(m); });
       for (const src of meshes) {
+        if (this.worldFog) applyWorldFog(src.material, this.worldFog.uniforms);
         const im = new THREE.InstancedMesh(src.geometry, src.material, list.length);
         im.castShadow = true;
+        im.receiveShadow = true;
         list.forEach((p, i) => {
-          dummy.position.set(p.x, 0, p.z);
-          dummy.scale.setScalar(p.s);
-          dummy.rotation.set(0, p.r, 0);
+          dummy.position.set(p.x, p.y ?? 0, p.z);
+          dummy.scale.set(p.sx ?? p.s ?? 1, p.sy ?? p.s ?? 1, p.sz ?? p.s ?? 1);
+          dummy.rotation.set(p.rx ?? 0, p.ry ?? p.r ?? 0, p.rz ?? 0);
           dummy.updateMatrix();
           // 保留部件在模型内的相对位置
           const local = new THREE.Matrix4().compose(src.position, src.quaternion, src.scale);
@@ -515,43 +333,56 @@ export class Renderer {
         if (tx < 26 && ty > 70) continue;   // 玩家出生区
         if (tx > 70 && ty < 26) continue;   // 敌方出生区
         const seed = hash2(tx, ty, 99);
-        if (seed > 0.99 && seed <= 0.994) props[0].push({ x: tx + 0.3 + seed * 0.4, z: ty + 0.3 + ((seed * 53) % 1) * 0.4, s: 1, r: seed * 6.28 });
-        else if (seed > 0.994 && seed <= 0.997) props[1].push({ x: tx + 0.35 + (seed * 7 % 1) * 0.3, z: ty + 0.35 + ((seed * 71) % 1) * 0.3, s: 1, r: seed * 6.28 });
-        else if (seed > 0.985 && seed <= 0.99) props[2].push({ x: tx + 0.5, z: ty + 0.5, s: 1, r: (seed * 100) % 6.28 });
+        if (seed > 0.99 && seed <= 0.994) {
+          const x = tx + 0.3 + seed * 0.4, z = ty + 0.3 + ((seed * 53) % 1) * 0.4;
+          props[0].push({ x, y: heightAt(x, z), z, s: 1, ry: seed * 6.28 });
+        } else if (seed > 0.994 && seed <= 0.997) {
+          const x = tx + 0.35 + (seed * 7 % 1) * 0.3, z = ty + 0.35 + ((seed * 71) % 1) * 0.3;
+          props[1].push({ x, y: heightAt(x, z), z, s: 1, ry: seed * 6.28 });
+        } else if (seed > 0.985 && seed <= 0.99) {
+          const x = tx + 0.5, z = ty + 0.5;
+          props[2].push({ x, y: heightAt(x, z), z, s: 1, ry: (seed * 100) % 6.28 });
+        }
       }
     inst(makeCrate(), props[0]);
     inst(makeBarrel(), props[1]);
     inst(makeSandbags(), props[2]);
     if (w.mapType === 'river') this.buildBridges(w);
-    this.arena = w.rift ? new RiftScene(w) : null;
+    this.arena = w.rift ? new RiftScene(w, this.worldFog?.uniforms) : null;
     if (this.arena) {
       this.scene.add(this.arena.group);
       this.terrainLayers.push(this.arena.group);
     }
   }
 
-  // ---------- 桥梁装饰（河流对峙图：桥面/栏杆/桥墩——让渡河口一目了然） ----------
+  // ---------- 桥梁装饰（河流对峙图：桥面/护栏/深水桥墩扎实扎入下凹河床） ----------
   buildBridges(w) {
-    const deckMat = new THREE.MeshStandardMaterial({ color: 0x8d887a, roughness: 0.9, metalness: 0.05 });
-    const railMat = new THREE.MeshStandardMaterial({ color: 0x5a6570, roughness: 0.6, metalness: 0.3 });
-    const pierMat = new THREE.MeshStandardMaterial({ color: 0x6f6a60, roughness: 0.95 });
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0x868379, roughness: 0.88, metalness: 0.08 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x54626e, roughness: 0.55, metalness: 0.36 });
+    const pierMat = new THREE.MeshStandardMaterial({ color: 0x625e57, roughness: 0.94, metalness: 0.05 });
+    if (this.worldFog) {
+      for (const m of [deckMat, railMat, pierMat]) applyWorldFog(m, this.worldFog.uniforms, { hideUnexplored: false });
+    }
     for (const { x: cx, width: wdt } of w.bridges) {
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(wdt, 0.08, 14), deckMat);
-      deck.position.set(cx, w.rift ? -.034 : .02, 48);
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(wdt, 0.14, 14), deckMat);
+      deck.position.set(cx, w.rift ? -0.025 : 0.03, 48);
       deck.receiveShadow = true;
+      deck.castShadow = true;
       this.scene.add(deck);
       this.terrainLayers.push(deck);
       for (const s of [-1, 1]) {
         const segments = w.rift ? [[41, 44.5], [52.5, 55]] : [[41, 55]];
         for (const [start, end] of segments) {
-          const rail = new THREE.Mesh(new THREE.BoxGeometry(.1, .14, end - start), railMat);
-          rail.position.set(cx + s * (wdt / 2 - .05), .12, (end + start) / 2);
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.2, end - start), railMat);
+          rail.position.set(cx + s * (wdt / 2 - 0.07), 0.15, (end + start) / 2);
+          rail.castShadow = true;
           this.scene.add(rail);
           this.terrainLayers.push(rail);
         }
-        for (const z of [43, 53.5]) {
-          const pier = new THREE.Mesh(new THREE.CylinderGeometry(.17, .22, .22, 8), pierMat);
-          pier.position.set(cx + s * (wdt / 2 - .05), .07, z);
+        for (const z of [43, 48, 53.5]) {
+          const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 1.15, 8), pierMat);
+          pier.position.set(cx + s * (wdt / 2 - 0.06), -0.36, z);
+          pier.castShadow = true;
           this.scene.add(pier);
           this.terrainLayers.push(pier);
         }
@@ -609,20 +440,52 @@ export class Renderer {
         group.position.set(e.x, rec.baseY, e.y);
         this.scene.add(group);
         this.meshMap.set(e.id, rec);
-        if (e.kind === 'building' && e.side === w.humanSide) {
-          group.scale.y = 0.05; // 出生起立动画
-          this.particles.buildDust(e.x, e.y, Math.max(e.w, e.h) * 0.55);
+        if (e.kind === 'building') {
+          this.terrainSplat?.stampBuildingPad?.(e);
+          if (w.tickCount > 5 && (e.side === w.humanSide || w.spectating)) {
+            rec.buildProg = 0;
+            rec.buildSparkT = 0;
+            rec.buildFx = this.createBuildFx(e, rec);
+            this.scene.add(rec.buildFx.group);
+            this.particles?.buildDust?.(e.x, e.y, Math.max(e.w, e.h) * 0.55);
+          }
         }
       }
       rec.group.visible = true;
       const ud = rec.group.userData;
       const dt = this.animDt;
 
-      // 建筑落成动画（0.5s 从地面立起）
-      if (rec.kind === 'building' && rec.group.scale.y < 1) {
-        rec.group.scale.y = Math.min(1, rec.group.scale.y + dt * 2.1);
+      // 全息脚手架建造动画（取代旧版弹性拉扁，呈现线框投影 + 扫描能环 + 焊接火花）
+      let buildOffsetY = 0;
+      if (rec.kind === 'building' && rec.buildProg !== undefined) {
+        rec.buildProg = Math.min(1, rec.buildProg + dt * 1.45);
+        const ease = 1 - Math.pow(1 - rec.buildProg, 3);
+        buildOffsetY = -(1 - ease) * Math.min(0.45, rec.topY * 0.36);
+        if (rec.buildFx) {
+          const fade = 1 - Math.max(0, (rec.buildProg - 0.68) / 0.32);
+          const scanY = 0.06 + ease * (rec.topY * 1.06);
+          rec.buildFx.scan.position.y = scanY;
+          rec.buildFx.cage.material.opacity = 0.72 * fade;
+          rec.buildFx.scan.material.opacity = 0.36 * fade;
+          rec.buildFx.group.visible = true;
+          if (dt > 0 && rec.buildProg < 0.88 && (rec.buildSparkT -= dt) <= 0) {
+            rec.buildSparkT = 0.075;
+            const ang = this.animTime * 9 + e.id;
+            const rx = Math.cos(ang) * e.w * 0.46, rz = Math.sin(ang) * e.h * 0.46;
+            this.particles?.spawn?.({
+              x: e.x + rx, y: scanY, z: e.y + rz,
+              vx: rx * 1.1, vy: 1.2 + Math.random() * 0.8, vz: rz * 1.1,
+              life: 0.24, size: 0.11, sizeEnd: 0.02,
+              col0: 0xffffff, col1: PAINT_HEX[rec.paint] ?? 0x47f4ff, alpha: 0.95, grav: -4.2,
+            });
+          }
+        }
+        if (rec.buildProg >= 1) {
+          this.disposeBuildFx(rec);
+          rec.buildProg = undefined;
+        }
       }
-      const gy = FLY_Y[e.type] ? rec.baseY + Math.sin(this.animTime * 2.1 + e.id) * 0.09 : rec.baseY;
+      const gy = FLY_Y[e.type] ? rec.baseY + Math.sin(this.animTime * 2.1 + e.id) * 0.09 : rec.baseY + buildOffsetY;
       rec.group.position.set(e.x, gy, e.y);
       if (e.kind === 'unit') rec.group.rotation.y = -e.dir;
       if (ud.airframe) {
@@ -810,7 +673,7 @@ export class Renderer {
       // 血条
       const sel = this.game.selection.has(e.id);
       if (w.rift && e.kind === 'unit' && e.weapon) {
-        const zoom = Math.min(1.8, Math.max(1, this.cam.dist * 26 / this.vh));
+        const zoom = Math.min(1.8, Math.max(1, (this.viewCam?.dist ?? this.cam.dist) * 26 / this.vh));
         syncRiftBar(rec, e, sel, this.animTime, zoom, !w.spectating && w.hostile('player', e.side));
       } else if (e.hp < e.maxHp - 0.5 || sel) {
         if (!rec.bar) {
@@ -917,7 +780,44 @@ export class Renderer {
     });
   }
 
+  createBuildFx(e, rec) {
+    const color = PAINT_HEX[rec.paint] ?? 0x47f4ff;
+    const h = Math.max(0.8, rec.topY * 1.06);
+    const group = new THREE.Group();
+    group.position.set(e.x, 0, e.y);
+    const boxGeo = new THREE.BoxGeometry(e.w * 0.96, h, e.h * 0.96);
+    const cageGeo = new THREE.EdgesGeometry(boxGeo);
+    boxGeo.dispose();
+    const cage = new THREE.LineSegments(
+      cageGeo,
+      new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    cage.position.y = h * 0.5;
+    cage.renderOrder = 8;
+    const scan = new THREE.Mesh(
+      new THREE.PlaneGeometry(e.w * 0.98, e.h * 0.98),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.36, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    scan.rotation.x = -Math.PI / 2;
+    scan.position.y = 0.06;
+    scan.renderOrder = 8;
+    group.add(cage, scan);
+    return { group, cage, scan };
+  }
+
+  disposeBuildFx(rec) {
+    if (!rec.buildFx) return;
+    const { group, cage, scan } = rec.buildFx;
+    this.scene.remove(group);
+    cage.geometry.dispose();
+    cage.material.dispose();
+    scan.geometry.dispose();
+    scan.material.dispose();
+    rec.buildFx = null;
+  }
+
   disposeEntity(rec) {
+    this.disposeBuildFx(rec);
     this.scene.remove(rec.group);
     this.disposeModel(rec.group, rec.batch?.materials);
     if (rec.ring) {
@@ -1448,11 +1348,17 @@ export class Renderer {
     this.projMeshMap?.clear();
     this.projPool?.forEach(m => { m.visible = false; });
     this.lastFogTick = -1;
+    this.worldFog?.tex?.dispose();
+    this.worldFog = null;
+    this.terrainSplat?.tex?.dispose();
+    this.terrainSplat = null;
+    this.terrainField = null;
+    this._snapCam = true;
     this.world = world;
+    this.buildFogPlane();
     this.buildGround();
     this.buildWater();
     this.buildDeco();
-    this.buildFogPlane();
   }
 
   // 特效 mesh 统一回收：飘字纹理独享需释放；Sprite 共享内置几何体不能 dispose（会毁掉全局血条）
@@ -1780,9 +1686,25 @@ export class Renderer {
     }
   }
 
-  // ---------- 相机 ----------
+  snapCamera() {
+    this.viewCam = { x: this.cam.x, y: this.cam.y, dist: this.cam.dist, yaw: this.cam.yaw };
+    this._snapCam = false;
+  }
+
+  // ---------- 相机（指数阻尼平滑移动 + 震屏 + 光照与环境时间同步） ----------
   updateCamera() {
-    const { x, y, dist, yaw } = this.cam;
+    if (!this.viewCam || this._snapCam || !(this.frameDt > 0)) {
+      this.snapCamera();
+    } else {
+      const dt = Math.min(0.05, this.frameDt);
+      const k = 1 - Math.exp(-dt * 18);
+      this.viewCam.x += (this.cam.x - this.viewCam.x) * k;
+      this.viewCam.y += (this.cam.y - this.viewCam.y) * k;
+      this.viewCam.dist += (this.cam.dist - this.viewCam.dist) * k;
+      const dyaw = ((this.cam.yaw - this.viewCam.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+      this.viewCam.yaw += dyaw * k;
+    }
+    const { x, y, dist, yaw } = this.viewCam;
     const px = x + Math.sin(yaw) * dist * 0.62;
     const pz = y + Math.cos(yaw) * dist * 0.62;
     this.cam3.position.set(px, dist * 0.8, pz);
@@ -1798,12 +1720,13 @@ export class Renderer {
       this.cam3.rotateZ(Math.sin(t * 44.6) * sh * 0.018);
     }
     // 阳光跟随目标，保证阴影范围覆盖视野
-    this.sun.position.set(x + 18, 30, y + 8);
-    this.sunTarget.position.set(x, 0, y);
+    this.sun?.position.set(x + 18, 30, y + 8);
+    this.sunTarget?.position.set(x, 0, y);
     // 补光从相机侧打过来，避免背光面死黑
-    this.fill.position.set(px, 20, pz);
+    this.fill?.position.set(px, 20, pz);
     // 天空穹顶跟随相机
-    this.sky.position.copy(this.cam3.position);
+    this.sky?.position.copy(this.cam3.position);
+    if (this.worldFog) this.worldFog.uniforms.uFogTime.value = this.animTime ?? 0;
     if (this.waterMat && !this.game.paused) this.waterMat.uniforms.uTime.value += this.frameDt;
     // 云影缓慢漂移（暂停时冻结）
     if (this.cloudMat && !this.game.paused) {

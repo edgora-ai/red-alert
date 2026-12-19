@@ -3,12 +3,10 @@
 import { T } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { SIDE_COLORS } from './models.js';
+import { getBiome } from './terrain.js';
 
-const MCOLORS = {
-  [T.GRASS]: '#31492c', [T.TREE]: '#1e3619', [T.ROCK]: '#474750',
-  [T.WATER]: '#152c44', [T.ORE]: '#a8863a',
-};
-const FOG_COLORS = ['rgba(0,0,0,0.9)', 'rgba(0,0,0,0.45)', null];
+// 未探索区保留 58% 半透深蓝暗幕，地图山河轮廓在战术小地图上依然可读
+const FOG_COLORS = ['rgba(6,13,22,0.58)', 'rgba(6,13,22,0.28)', null];
 
 function paintLayer(canvas, world, tiles, colors) {
   const context = canvas.getContext('2d');
@@ -94,7 +92,7 @@ export class Minimap {
     if (this.frame !== 1 && this.frame % (this.world.rift ? 3 : 10) !== 0) return;
     const { ctx, world: w, scale: s } = this;
     if (this.terrainVersion !== w.terrainVersion) {
-      paintLayer(this.terrain, w, w.tiles, MCOLORS);
+      paintLayer(this.terrain, w, w.tiles, getBiome(w.mapType).mini);
       this.terrainVersion = w.terrainVersion;
     }
     if (this.fogVersion !== w.fogVersion) {
