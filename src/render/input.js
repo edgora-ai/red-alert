@@ -36,8 +36,8 @@ export class Input {
         const dy = (e.clientY - this.panDrag.y) / Math.max(1, this.renderer.vw) * this.cam.dist * 1.1;
         const fx = -Math.sin(this.cam.yaw), fy = -Math.cos(this.cam.yaw);
         const rx = -fy, ry = fx;
-        this.cam.x = Math.min(this.world.w, Math.max(0, this.panDrag.cx - (rx * dx + fx * dy)));
-        this.cam.y = Math.min(this.world.h, Math.max(0, this.panDrag.cy - (ry * dx + fy * dy)));
+        this.clampCam(this.panDrag.cx - (rx * dx + fx * dy), this.panDrag.cy - (ry * dx + fy * dy));
+        this.renderer?.snapCamera?.();
       }
     });
     window.addEventListener('mouseup', this._onPanUp = e => { if (e.button === 1) this.panDrag = null; });
@@ -72,6 +72,13 @@ export class Input {
     window.removeEventListener('mouseup', this._onUp);
     window.removeEventListener('keydown', this._onKeyDn);
     window.removeEventListener('keyup', this._onKeyUp);
+  }
+
+  // 相机边界软限制：配合 38 格地形外裙，角落基地可自然居中而绝不露出黑边虚空
+  clampCam(x, y) {
+    const mx = Math.min(2, this.world.w * 0.1), my = Math.min(2, this.world.h * 0.1);
+    this.cam.x = Math.min(this.world.w - mx, Math.max(mx, x));
+    this.cam.y = Math.min(this.world.h - my, Math.max(my, y));
   }
 
   // 画布内坐标（钳制到画布范围）
@@ -514,8 +521,8 @@ export class Input {
       const point = this.renderer.screenToTile(x, y, camera);
       this.cam.dist = Math.min(70, Math.max(10, dist0 * d0 / Math.max(1, d)));
       const k = this.cam.dist / dist0;
-      this.cam.x = Math.min(this.world.w, Math.max(0, anchor.x - (point.x - cx) * k));
-      this.cam.y = Math.min(this.world.h, Math.max(0, anchor.y - (point.y - cy) * k));
+      this.clampCam(anchor.x - (point.x - cx) * k, anchor.y - (point.y - cy) * k);
+      this.renderer?.snapCamera?.();
       this.game.userCam = true;
       return;
     }
@@ -561,8 +568,7 @@ export class Input {
     const before = this.s2t(e.clientX - rect.left, e.clientY - rect.top);
     this.cam.dist = newDist;
     const k = 1 - newDist / oldDist;
-    this.cam.x = Math.min(this.world.w, Math.max(0, this.cam.x + (before.x - this.cam.x) * k));
-    this.cam.y = Math.min(this.world.h, Math.max(0, this.cam.y + (before.y - this.cam.y) * k));
+    this.clampCam(this.cam.x + (before.x - this.cam.x) * k, this.cam.y + (before.y - this.cam.y) * k);
   }
 
   focusSeat(side) {
@@ -768,8 +774,7 @@ export class Input {
     if (mx || my) {
       this.game.userCam = true; // 用户接管相机（演示模式停止自动跟随）
       const len = Math.hypot(mx, my) || 1;
-      this.cam.x = Math.min(this.world.w, Math.max(0, this.cam.x + (mx / len) * speed));
-      this.cam.y = Math.min(this.world.h, Math.max(0, this.cam.y + (my / len) * speed));
+      this.clampCam(this.cam.x + (mx / len) * speed, this.cam.y + (my / len) * speed);
     }
   }
 }

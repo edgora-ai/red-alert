@@ -50,17 +50,17 @@ void main() {
   vec3 c = texture2D(scene, vUv).rgb;
   c += texture2D(bloom, vUv).rgb * bloomStrength;
 
-  // 晕影：边缘压暗聚拢视线
+  // 晕影：边缘轻压暗聚拢视线，不闷暗
   vec2 p = vUv - 0.5;
-  float vig = 1.0 - smoothstep(0.32, 0.92, length(p) * 1.3);
-  c *= mix(0.72, 1.0, vig);
+  float vig = 1.0 - smoothstep(0.36, 0.96, length(p) * 1.25);
+  c *= mix(0.78, 1.0, vig);
 
-  // 冷暖分级：暗部偏青、亮部偏暖，军事片质感
+  // 冷暖分级：暗部微青、亮部微暖，保留 PBR 地形真实色彩层次
   float lum = dot(c, vec3(0.333));
-  c = mix(c, c * vec3(0.94, 1.0, 1.08), (1.0 - smoothstep(0.0, 0.55, lum)) * 0.30);
-  c = mix(c, c * vec3(1.05, 1.0, 0.94), smoothstep(0.35, 0.9, lum) * 0.18);
+  c = mix(c, c * vec3(0.95, 1.0, 1.06), (1.0 - smoothstep(0.0, 0.50, lum)) * 0.24);
+  c = mix(c, c * vec3(1.04, 1.0, 0.96), smoothstep(0.38, 0.92, lum) * 0.14);
 
-  c = pow(aces(c * 0.91), vec3(1.0 / 2.2));
+  c = pow(aces(c * 0.94), vec3(1.0 / 2.2));
 
   // 在线性空间加入等幅噪声会被伽马转换放大，尤其是战争迷雾的暗部。
   float g = fract(sin(dot(vUv * resolution + mod(time, 10.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
@@ -82,10 +82,10 @@ export class PostFX {
     const mk = (frag, uniforms = {}) => new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: frag, depthTest: false, depthWrite: false, uniforms,
     });
-    this.brightMat = mk(BRIGHT_FRAG, { tex: { value: null }, threshold: { value: 0.82 } });
+    this.brightMat = mk(BRIGHT_FRAG, { tex: { value: null }, threshold: { value: 0.90 } });
     this.blurMat = mk(BLUR_FRAG, { tex: { value: null }, dir: { value: new THREE.Vector2() } });
     this.compMat = mk(COMPOSITE_FRAG, {
-      scene: { value: null }, bloom: { value: null }, bloomStrength: { value: 0.42 },
+      scene: { value: null }, bloom: { value: null }, bloomStrength: { value: 0.36 },
       time: { value: 0 }, resolution: { value: new THREE.Vector2(1, 1) },
     });
 

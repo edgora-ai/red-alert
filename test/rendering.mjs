@@ -3,6 +3,7 @@ import test from 'node:test';
 import * as THREE from '../vendor/three.module.min.js';
 import { Renderer } from '../src/render/renderer.js';
 import { UnitBatches } from '../src/render/unitBatches.js';
+import { BIOMES, getBiome, createTerrainField, createWorldFog, updateWorldFog } from '../src/render/terrain.js';
 import { GAME_MODES, T } from '../src/config.js';
 import { World, createSkirmish } from '../src/sim/world.js';
 
@@ -166,4 +167,140 @@ test('批次扩容、阵营隔离、清场和共享几何体释放', () => {
   renderer.unitBatches.reset();
   assert.equal(geometryFreed, 1);
   assert.ok(!renderer.scene.children.some(child => child.isInstancedMesh));
+});
+
+test('M1 3D 高度场保证可通行/桥梁/星核平台严格平地，河床下凹、岩山隆起且外裙无 NaN', () => {
+  const seenFogColors = new Set();
+  for (const mapType of ['standard', 'river', 'maze', 'plains']) {
+    const biome = getBiome(mapType);
+    assert.ok(BIOMES[mapType]);
+    assert.ok(biome.mini[T.GRASS] && biome.mini[T.WATER]);
+    seenFogColors.add(biome.fogColor);
+
+    const world = createSkirmish(2333, mapType, GAME_MODES.classic);
+    const field = createTerrainField(world);
+    let grassChecked = 0, waterChecked = 0, rockChecked = 0;
+    for (let ty = 0; ty < world.h; ty++) {
+      for (let tx = 0; tx < world.w; tx++) {
+        const t = world.tileAt(tx, ty);
+        const h = field.heightAt(tx + 0.5, ty + 0.5);
+        assert.ok(Number.isFinite(h), `${mapType} (${tx},${ty}) 高度非有限数`);
+        if (t === T.GRASS || t === T.ORE) {
+          assert.equal(h, 0, `${mapType} 可通行格 (${tx},${ty}) 应严格 y=0`);
+          grassChecked++;
+        } else if (t === T.WATER) {
+          assert.ok(h < -0.45, `${mapType} 水格 (${tx},${ty}) 应下凹至河床 (< -0.45)，实际 ${h}`);
+          waterChecked++;
+        } else if (t === T.ROCK) {
+          assert.ok(h > 0.75, `${mapType} 岩格 (${tx},${ty}) 应隆起成山 (> 0.75)，实际 ${h}`);
+          rockChecked++;
+        }
+      }
+    }
+    assert.ok(grassChecked > 100 && rockChecked > 10);
+    if (mapType === 'river') {
+      assert.ok(waterChecked > 50);
+      assert.ok(field.heightAt(-18, 48) < -0.5, '河谷图外圈水路应保持下凹');
+      for (const br of world.bridges) {
+        assert.equal(field.heightAt(br.x, 48), 0, '桥梁路面高度应为 0');
+      }
+    }
+    // 地图外围 38 格外裙应平滑抬升，避免黑边虚空
+    const rimH = field.heightAt(-22, -22);
+    assert.ok(Number.isFinite(rimH) && rimH > 0.3, `${mapType} 外围裙边应平滑隆起`);
+  }
+  assert.equal(seenFogColors.size, 4, '四张地图应拥有各自独立的大气与生态配色');
+
+  const riftWorld = createSkirmish(2333, 'standard', GAME_MODES.rift);
+  const riftField = createTerrainField(riftWorld);
+  for (const site of riftWorld.rift.sites) {
+    assert.equal(riftField.heightAt(site.x, site.y), 0, '星核平台中心高度必须为 0');
+  }
+});
+
+test('M1 平滑相机阻尼首帧对齐、过渡收敛且支持最短角差旋转', () => {
+  const renderer = fixture();
+  renderer.cam = { x: 10, y: 20, dist: 24, yaw: 0 };
+  renderer._snapCam = true;
+  renderer.trauma = 0;
+  renderer.updateCamera();
+  assert.deepEqual(renderer.viewCam, { x: 10, y: 20, dist: 24, yaw: 0 });
+
+  // 移动到新目标 + 跨越 ±π 旋转角
+  renderer.cam.x = 50;
+  renderer.cam.y = 60;
+  renderer.cam.dist = 32;
+  renderer.cam.yaw = -Math.PI + 0.1;
+  renderer.viewCam.yaw = Math.PI - 0.1;
+  renderer.frameDt = 1 / 60;
+  renderer.updateCamera();
+  assert.ok(renderer.viewCam.x > 10 && renderer.viewCam.x < 50, '单帧应平滑插值而非瞬移');
+  assert.ok(renderer.viewCam.yaw > Math.PI - 0.1, '应沿最短角差方向越过 π 旋转');
+
+  for (let i = 0; i < 60; i++) renderer.updateCamera();
+  assert.ok(Math.abs(renderer.viewCam.x - 50) < 0.05);
+  assert.ok(Math.abs(renderer.viewCam.y - 60) < 0.05);
+  assert.ok(Math.abs(renderer.viewCam.dist - 32) < 0.05);
+});
+
+test('M1 全息建筑脚手架在落成或提前摧毁时完整回收几何体与材质', () => {
+  const prevDoc = globalThis.document;
+  const grad = { addColorStop() {} };
+  const stubCtx = new Proxy({
+    createLinearGradient: () => grad,
+    createRadialGradient: () => grad,
+    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+  }, { get: (t, k) => t[k] ?? (() => {}) });
+  globalThis.document = { createElement: () => ({ width: 64, height: 64, getContext: () => stubCtx }) };
+  try {
+    const renderer = fixture(), { world, scene, meshMap } = renderer;
+    const stamped = [];
+    renderer.terrainSplat = { stampBuildingPad: b => stamped.push(b.id) };
+    renderer.particles = { buildDust() {}, spawn() {}, chimney() {} };
+    world.tickCount = 20;
+    const b = world.addBuilding('player', 'power', 14, 14);
+    world.updateFog();
+    renderer.syncEntities();
+    const rec = meshMap.get(b.id);
+    assert.deepEqual(stamped, [b.id]);
+    assert.ok(rec.buildFx, '对局中新建建筑应挂接全息脚手架');
+    assert.equal(rec.buildFx.group.parent, scene);
+
+    let disposed = 0;
+    rec.buildFx.cage.geometry.addEventListener('dispose', () => disposed++);
+    rec.buildFx.cage.material.addEventListener('dispose', () => disposed++);
+    rec.buildFx.scan.geometry.addEventListener('dispose', () => disposed++);
+    rec.buildFx.scan.material.addEventListener('dispose', () => disposed++);
+
+    // 推进 1 秒使其自然落成
+    renderer.animDt = 0.25;
+    for (let i = 0; i < 4; i++) renderer.syncEntities();
+    assert.equal(rec.buildFx, null);
+    assert.equal(rec.buildProg, undefined);
+    assert.equal(disposed, 4, '落成后应完整释放 4 项脚手架 GPU 资源');
+
+    // 再测中途被摧毁的建筑也能干净释放
+    const b2 = world.addBuilding('player', 'barracks', 18, 14);
+    renderer.animDt = 1 / 60;
+    renderer.syncEntities();
+    const rec2 = meshMap.get(b2.id);
+    let disposed2 = 0;
+    rec2.buildFx.cage.geometry.addEventListener('dispose', () => disposed2++);
+    rec2.buildFx.scan.material.addEventListener('dispose', () => disposed2++);
+    world.killEntity(b2);
+    renderer.syncEntities();
+    assert.equal(disposed2, 2, '建造中被摧毁应自动回收全息脚手架');
+
+    // 世界迷雾纹理必须关闭 flipY（与世界 z 轴一致），且随 fogVersion 同步更新
+    const fog = createWorldFog(world);
+    assert.equal(fog.tex.flipY, false, 'uFogMap 必须设置 flipY = false，防止迷雾上下颠倒');
+    assert.equal(fog.lastVersion, world.fogVersion);
+    world.fogVersion++;
+    updateWorldFog(fog, world);
+    assert.equal(fog.lastVersion, world.fogVersion);
+    fog.tex.dispose();
+  } finally {
+    globalThis.document = prevDoc;
+  }
 });
