@@ -15,7 +15,10 @@
 }
 .lobby-tools button, .help-key {
   display: inline-flex; align-items: center; justify-content: center; gap: 9px; height: 38px; padding: 0 15px;
-  background: #06152491; color: #f0f8ff; cursor: pointer; border: 1px solid #cce4ff40; letter-spacing: 1px;
+  background: linear-gradient(180deg, rgba(16, 36, 56, 0.85), rgba(7, 18, 30, 0.92));
+  color: #f0f8ff; cursor: pointer; border: 1px solid rgba(138, 198, 236, 0.36); letter-spacing: 1px;
+  clip-path: var(--chamfer-sm);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 .lobby-tools button:hover, .help-key:hover { background: #142f46; border-color: #9dccef; }
 .lobby-tools svg, #deck svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -30,7 +33,7 @@
 .wordmark { display: flex; align-items: center; gap: .29em; font-size: clamp(50px, min(5vw, 9.5vh), 78px); margin-bottom: calc(var(--space) * 1.65); filter: drop-shadow(0 6px 16px #02121e99); }
 .wordmark svg { width: 1.69em; }
 .wordmark h1 { font: 1000 1em/1.12 'PingFang SC', 'Microsoft YaHei', sans-serif; letter-spacing: .08em; transform: skew(-10deg); -webkit-text-stroke: .042em; white-space: nowrap; }
-.wordmark small { margin: .45em 0 0 .25em; display: block; font: 850 .22em/1 'Avenir Next', 'Trebuchet MS', sans-serif; letter-spacing: 1.41em; -webkit-text-stroke: 0; color: #ccdeed; }
+.wordmark small { margin: .45em 0 0 .25em; display: block; font: 700 .22em/1 var(--font-display); letter-spacing: 1.41em; -webkit-text-stroke: 0; color: #ccdeed; }
 .diff-label { display: flex; gap: 12px; margin: var(--space) 0 10px; align-items: center; font-size: 14px; font-weight: 650; letter-spacing: 2px; }
 .diff-label::before { content: ''; background: var(--fire); width: 4px; height: 14px; transform: skew(-18deg); box-shadow: 5px 0 #ff8c3655; }
 .diff-label::after { content: ''; background: linear-gradient(90deg,#bfdfff44, #bfdfff08); height: 1px; flex: 1; }
@@ -79,7 +82,7 @@
 #startBtn:hover, #startBtn:focus-visible { filter: brightness(1.16); }
 #startBtn:hover svg { right: 4%; }
 .craft-caption { position: absolute; right: 6vw; bottom: 9vh; z-index: 2; text-align: right; text-shadow: 0 1px 10px #04111e; }
-.craft-caption span { font: 700 13px/1.5 'Avenir Next', monospace; letter-spacing: .22em; color: #ffac6d; }
+.craft-caption span { font: 700 13px/1.5 var(--font-display); letter-spacing: .22em; color: #ffac6d; }
 .craft-caption b { display: block; font-size: clamp(24px,2.4vw,44px); letter-spacing: .16em; margin: 3px -.16em 7px 0; transform: skew(-8deg); }
 .craft-caption p { color: #d5e8fc; font-size: 13px; letter-spacing: .16em; }
 .craft-caption::before { content: ''; position: absolute; width: 9vw; height: 5vh; border: solid #def5ff88; border-width: 0 0 1px 1px; right: calc(100% + 3.5vh); top: -4vh; transform: skewX(44deg); }

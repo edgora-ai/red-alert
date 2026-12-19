@@ -165,3 +165,86 @@ export function planks(rx = 1, ry = 1) {
   }
   return toTex(cv, rx, ry);
 }
+
+// ---------- 商业级军工装甲 PBR 细节贴图（微面板缝 + 铆钉法线 + 拉丝磨损粗糙度，全局单例） ----------
+let _armorCache = null;
+
+export function armorPbr() {
+  if (_armorCache) return _armorCache;
+  if (typeof document === 'undefined') return null;
+  const S = 256;
+  const height = new Float32Array(S * S);
+
+  // 高度场：军工拼接装甲板缝 + 沉头铆钉 + 水平拉丝微纹 + 轻微划痕
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      let h = 0.55;
+      // 拉丝金属微纹 + 极细颗粒
+      h += (hash(x >> 2, y, 3) - 0.5) * 0.06 + (hash(x, y, 7) - 0.5) * 0.05;
+      // 64px 装甲分块凹缝（带轻微斜边亮缘）
+      const gx = x % 64, gy = y % 64;
+      if (gx < 2 || gy < 2) h -= 0.34;
+      else if (gx === 2 || gy === 2 || gx === 63 || gy === 63) h += 0.10;
+      // 副分块细线
+      if (x % 128 === 32 && y % 64 > 6 && y % 64 < 58) h -= 0.16;
+      // 沉头铆钉（四角对称）
+      for (const rx of [9, 55]) {
+        for (const ry of [9, 32, 55]) {
+          const d = Math.hypot(gx - rx, gy - ry);
+          if (d < 2.2) h += 0.18 * (1 - d / 2.2);
+          else if (d < 3.1) h -= 0.12;
+        }
+      }
+      height[y * S + x] = Math.max(0, Math.min(1, h));
+    }
+  }
+
+  // 1) 切线空间法线贴图
+  const [nCv, nCtx] = canvas2d(S);
+  const nImg = nCtx.createImageData(S, S);
+  const nd = nImg.data;
+  const at = (x, y) => height[((y + S) % S) * S + ((x + S) % S)];
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const dx = (at(x + 1, y) - at(x - 1, y)) * 2.6;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * 2.6;
+      const nx = -dx, ny = -dy, nz = 1;
+      const inv = 1 / Math.hypot(nx, ny, nz);
+      const i = (y * S + x) * 4;
+      nd[i] = Math.round((nx * inv * 0.5 + 0.5) * 255);
+      nd[i + 1] = Math.round((ny * inv * 0.5 + 0.5) * 255);
+      nd[i + 2] = Math.round((nz * inv * 0.5 + 0.5) * 255);
+      nd[i + 3] = 255;
+    }
+  }
+  nCtx.putImageData(nImg, 0, 0);
+  const normalMap = new THREE.CanvasTexture(nCv);
+  normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
+  normalMap.anisotropy = 4;
+
+  // 2) 粗糙度与边缘磨损贴图（板缝污垢更粗糙 0.85，面板斜边磨损更光滑 0.24，产生真实金属反光跳动）
+  const [rCv, rCtx] = canvas2d(S);
+  const rImg = rCtx.createImageData(S, S);
+  const rd = rImg.data;
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const h = height[y * S + x];
+      const gx = x % 64, gy = y % 64;
+      let rough = 0.44 + (hash(x >> 3, y >> 3, 29) - 0.5) * 0.16 + (hash(x, y, 41) - 0.5) * 0.08;
+      if (gx < 3 || gy < 3) rough = 0.84; // 缝隙积灰哑光
+      else if (gx === 3 || gy === 3 || gx === 62 || gy === 62) rough = 0.24; // 面板边缘金属掉漆高光
+      else if (h > 0.65) rough = 0.28; // 铆钉顶高光
+      const v = Math.round(Math.max(0.15, Math.min(0.95, rough)) * 255);
+      const i = (y * S + x) * 4;
+      rd[i] = rd[i + 1] = rd[i + 2] = v;
+      rd[i + 3] = 255;
+    }
+  }
+  rCtx.putImageData(rImg, 0, 0);
+  const roughnessMap = new THREE.CanvasTexture(rCv);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.anisotropy = 4;
+
+  _armorCache = { normalMap, roughnessMap };
+  return _armorCache;
+}

@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "terrain": {
+    "grass": {
+      "diffuse": "assets/textures/terrain/grass_diff.jpg",
+      "normal": "assets/textures/terrain/grass_nor.jpg",
+      "roughness": "assets/textures/terrain/grass_rough.jpg"
+    },
+    "dirt": {
+      "diffuse": "assets/textures/terrain/dirt_diff.jpg",
+      "normal": "assets/textures/terrain/dirt_nor.jpg",
+      "roughness": "assets/textures/terrain/dirt_rough.jpg"
+    },
+    "rock": {
+      "diffuse": "assets/textures/terrain/rock_diff.jpg",
+      "normal": "assets/textures/terrain/rock_nor.jpg",
+      "roughness": "assets/textures/terrain/rock_rough.jpg"
+    },
+    "concrete": {
+      "diffuse": "assets/textures/terrain/concrete_diff.jpg",
+      "normal": "assets/textures/terrain/concrete_nor.jpg",
+      "roughness": "assets/textures/terrain/concrete_rough.jpg"
+    }
+  },
+  "models": {
+    "units": {},
+    "buildings": {},
+    "props": {}
+  }
+}

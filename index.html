@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>未来战争 Future War</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%23ff5545'/></svg>">
+<link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/deployment.css">
 <link rel="stylesheet" href="css/battle.css">
@@ -101,7 +102,10 @@ window.addEventListener('error', () => {
 
   <div id="topbar">
     <span class="brand">未来战争</span>
-    <span id="credits" class="stat">0</span>
+    <div class="res-cluster">
+      <span id="credits" class="stat">0</span>
+      <span id="incomeRate" class="rate-pill" title="近期净采矿速率"></span>
+    </div>
     <span id="killsBadge" class="stat kbadge" title="击毁 / 损失">0/0</span>
     <div id="powerWrap" title="电力：需求/供给">
       <svg width="11" height="14" viewBox="0 0 11 14" style="flex:none"><path d="M6.5 0 0 8h3.5L3 14l7-8.5H6z" fill="#ffc94d"/></svg>
@@ -109,6 +113,7 @@ window.addEventListener('error', () => {
       <span id="power">0/0</span>
     </div>
     <span id="msg"></span>
+    <span id="matchClock" class="clock" title="对局时长">00:00</span>
     <span id="gameState" class="badge"></span>
     <span id="diffBadge" class="badge diff"></span>
     <button id="scoreBtn" aria-expanded="false" aria-controls="battleRoster">战况</button>
@@ -157,6 +162,39 @@ window.addEventListener('error', () => {
           </button>
         </div>
       </div>
+      <div id="cmdDock" hidden aria-label="战术指挥坞">
+        <div id="dockSel">
+          <b id="dockUnit">待命指挥部</b>
+          <small id="dockMeta">框选部队或点击建筑下达战术命令</small>
+          <div id="dockHpBar"><i></i></div>
+        </div>
+        <div class="dock-cmds">
+          <button data-cmd="attackmove" title="攻击移动：沿途遇敌自动接战 (A)">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
+            <span>攻移<kbd>A</kbd></span>
+          </button>
+          <button data-cmd="patrol" title="巡逻：两点往返警戒 (R)">
+            <svg viewBox="0 0 24 24"><path d="M4 8h13l-3-3m6 11H7l3 3"/></svg>
+            <span>巡逻<kbd>R</kbd></span>
+          </button>
+          <button data-cmd="hold" title="固守 / 警戒切换 (G)">
+            <svg viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"/></svg>
+            <span id="dockHoldLabel">固守<kbd>G</kbd></span>
+          </button>
+          <button data-cmd="stop" title="停止当前命令并清空队列 (S)">
+            <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+            <span>停止<kbd>S</kbd></span>
+          </button>
+          <button data-cmd="idle" title="定位并选中空闲战斗单位 (F)">
+            <svg viewBox="0 0 24 24"><path d="M12 3 15 9l6 1-4.5 4.2L17.6 20 12 17l-5.6 3 1.1-5.8L3 10l6-1z"/></svg>
+            <span>闲兵<kbd>F</kbd></span>
+          </button>
+          <button data-cmd="context" title="上下文指令：建筑维修/变卖、基地车展开或返回基地">
+            <svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.1-.9-.9-2.1z"/></svg>
+            <span id="dockCtxLabel">基地<kbd>H</kbd></span>
+          </button>
+        </div>
+      </div>
       <div id="selbox"></div>
       <div id="vignette"></div>
       <div id="alarmGlow"></div>
@@ -167,10 +205,10 @@ window.addEventListener('error', () => {
     <div id="sidebar">
       <section id="battleRoster" hidden aria-label="战况列表"></section>
       <div id="tabs">
-        <button class="tab active" data-tab="buildings">建筑</button>
-        <button class="tab" data-tab="infantry">步兵</button>
-        <button class="tab" data-tab="vehicles">载具</button>
-        <button class="tab" data-tab="tech">科技</button>
+        <button class="tab active" data-tab="buildings">建筑<kbd>B</kbd></button>
+        <button class="tab" data-tab="infantry">步兵<kbd>N</kbd></button>
+        <button class="tab" data-tab="vehicles">载具<kbd>C</kbd></button>
+        <button class="tab" data-tab="tech">科技<kbd>K</kbd></button>
       </div>
       <div id="buildgrid"></div>
       <div id="superWrap" class="hidden">

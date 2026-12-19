@@ -1,9 +1,48 @@
-// M1 商业级 3D 立体地形、PBR 多层混合地表、岸线泡沫水面与世界坐标战争迷雾
-// 保持零外部 CDN 依赖：程序化烘焙 512px 无缝 PBR 贴图（Albedo / Normal / Roughness），
-// 后续 M2/M3 可通过同一纹理槽直接无缝替换为外部 WebP/KTX2 商业贴图。
+// M1/M2 商业级 3D 立体地形、真实扫描 CC0 PBR 多层混合地表、岸线泡沫水面与世界坐标战争迷雾
+// 地表优先加载离线 Poly Haven CC0 512px 扫描 Diffuse/Normal PBR 贴图，同时保留零依赖程序化瞬时回退。
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { T } from '../config.js';
+
+// ---------- 真实扫描 CC0 PBR 地表贴图异步加载（本地离线，加载完成后热切换，零首帧阻塞） ----------
+let _scannedCache = null;
+const _scannedListeners = new Set();
+
+function loadScannedTerrainTextures() {
+  if (_scannedCache) return _scannedCache;
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return null;
+  const loader = new THREE.TextureLoader();
+  const keys = ['grass', 'dirt', 'rock', 'concrete'];
+  const state = { ready: false, promise: null, diff: {}, nor: {} };
+  const jobs = [];
+  for (const k of keys) {
+    const load = (url, srgb) => new Promise((resolve) => {
+      loader.load(url, (tex) => {
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.anisotropy = 8;
+        tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        resolve(tex);
+      }, undefined, () => resolve(null));
+    });
+    jobs.push(load(`assets/textures/terrain/${k}_diff.jpg`, true).then(t => { state.diff[k] = t; }));
+    jobs.push(load(`assets/textures/terrain/${k}_nor.jpg`, false).then(t => { state.nor[k] = t; }));
+  }
+  state.promise = Promise.all(jobs).then(() => {
+    state.ready = keys.every(k => state.diff[k] && state.nor[k]);
+    if (state.ready) {
+      for (const fn of _scannedListeners) fn(state);
+      _scannedListeners.clear();
+    }
+    return state.ready;
+  });
+  _scannedCache = state;
+  return state;
+}
+
+export function waitTerrainAssets() {
+  const s = loadScannedTerrainTextures();
+  return s ? s.promise : Promise.resolve(false);
+}
 
 // 四张地图独立美术生态主题（地表/水体色板均使用物理线性空间 RGB，避免 ACES/sRGB 编码后发白发灰）
 export const BIOMES = {
@@ -15,18 +54,22 @@ export const BIOMES = {
     skyZenith: [0.06, 0.16, 0.34],
     skyHorizon: [0.44, 0.50, 0.56],
     skyGround: [0.05, 0.07, 0.09],
-    sunColor: 0xffe4bc,
-    sunIntensity: 2.65,
-    hemiSky: 0x9ec0df,
-    hemiGround: 0x3b3328,
-    hemiIntensity: 0.85,
-    fillColor: 0xa8c3dc,
-    fillIntensity: 0.38,
+    sunColor: 0xffe0b0,
+    sunIntensity: 3.05,
+    hemiSky: 0x8db6de,
+    hemiGround: 0x2a231c,
+    hemiIntensity: 0.68,
+    fillColor: 0x8fb2d4,
+    fillIntensity: 0.30,
     grassA: [0.115, 0.168, 0.068],
     grassB: [0.068, 0.112, 0.048],
+    grassTint: [0.92, 1.04, 0.80],
     dirt: [0.225, 0.152, 0.082],
+    dirtTint: [1.06, 0.96, 0.84],
     rock: [0.098, 0.108, 0.128],
+    rockTint: [0.84, 0.88, 0.96],
     concrete: [0.148, 0.172, 0.200],
+    concTint: [0.86, 0.92, 1.00],
     oreBed: [0.102, 0.056, 0.022],
     waterShallow: [0.032, 0.168, 0.215],
     waterDeep: [0.006, 0.026, 0.058],
@@ -40,18 +83,22 @@ export const BIOMES = {
     skyZenith: [0.05, 0.19, 0.38],
     skyHorizon: [0.48, 0.60, 0.69],
     skyGround: [0.04, 0.08, 0.10],
-    sunColor: 0xfff1d6,
-    sunIntensity: 2.6,
-    hemiSky: 0xb2d8ef,
-    hemiGround: 0x2b3e30,
-    hemiIntensity: 0.88,
-    fillColor: 0xb4d5ec,
-    fillIntensity: 0.40,
+    sunColor: 0xffedd0,
+    sunIntensity: 3.0,
+    hemiSky: 0x9ecae8,
+    hemiGround: 0x203025,
+    hemiIntensity: 0.70,
+    fillColor: 0x9ec3e2,
+    fillIntensity: 0.32,
     grassA: [0.078, 0.168, 0.082],
     grassB: [0.046, 0.116, 0.064],
+    grassTint: [0.78, 1.08, 0.88],
     dirt: [0.195, 0.162, 0.096],
+    dirtTint: [0.98, 0.96, 0.86],
     rock: [0.088, 0.115, 0.124],
+    rockTint: [0.82, 0.94, 0.96],
     concrete: [0.152, 0.184, 0.208],
+    concTint: [0.88, 0.96, 1.02],
     oreBed: [0.108, 0.062, 0.026],
     waterShallow: [0.026, 0.215, 0.272],
     waterDeep: [0.005, 0.034, 0.076],
@@ -65,18 +112,22 @@ export const BIOMES = {
     skyZenith: [0.05, 0.08, 0.20],
     skyHorizon: [0.42, 0.33, 0.34],
     skyGround: [0.05, 0.05, 0.07],
-    sunColor: 0xffcca0,
-    sunIntensity: 2.75,
-    hemiSky: 0x8ea0c6,
-    hemiGround: 0x31282c,
-    hemiIntensity: 0.84,
-    fillColor: 0x9fa9c8,
-    fillIntensity: 0.38,
+    sunColor: 0xffc694,
+    sunIntensity: 3.15,
+    hemiSky: 0x7c90ba,
+    hemiGround: 0x241d22,
+    hemiIntensity: 0.66,
+    fillColor: 0x8998bd,
+    fillIntensity: 0.30,
     grassA: [0.098, 0.122, 0.084],
     grassB: [0.064, 0.082, 0.068],
+    grassTint: [0.82, 0.86, 0.84],
     dirt: [0.188, 0.112, 0.076],
+    dirtTint: [0.96, 0.82, 0.78],
     rock: [0.054, 0.060, 0.084],
+    rockTint: [0.64, 0.68, 0.82],
     concrete: [0.128, 0.148, 0.178],
+    concTint: [0.78, 0.84, 0.94],
     oreBed: [0.118, 0.054, 0.024],
     waterShallow: [0.024, 0.124, 0.178],
     waterDeep: [0.006, 0.019, 0.044],
@@ -90,18 +141,22 @@ export const BIOMES = {
     skyZenith: [0.08, 0.21, 0.40],
     skyHorizon: [0.54, 0.60, 0.63],
     skyGround: [0.06, 0.07, 0.06],
-    sunColor: 0xfff0d0,
-    sunIntensity: 2.7,
-    hemiSky: 0xb8d5ec,
-    hemiGround: 0x3d402c,
-    hemiIntensity: 0.88,
-    fillColor: 0xbcd4ea,
-    fillIntensity: 0.40,
+    sunColor: 0xffebc6,
+    sunIntensity: 3.1,
+    hemiSky: 0xa5c8e4,
+    hemiGround: 0x2e3121,
+    hemiIntensity: 0.70,
+    fillColor: 0xa5c3de,
+    fillIntensity: 0.32,
     grassA: [0.138, 0.192, 0.074],
     grassB: [0.094, 0.145, 0.060],
+    grassTint: [1.06, 1.08, 0.82],
     dirt: [0.255, 0.188, 0.092],
+    dirtTint: [1.10, 1.00, 0.84],
     rock: [0.146, 0.146, 0.134],
+    rockTint: [0.98, 0.96, 0.90],
     concrete: [0.168, 0.188, 0.202],
+    concTint: [0.92, 0.94, 0.96],
     oreBed: [0.124, 0.074, 0.028],
     waterShallow: [0.030, 0.188, 0.232],
     waterDeep: [0.006, 0.030, 0.066],
@@ -659,15 +714,12 @@ function createSplatCanvas(world, field) {
     ctx.restore();
   }
 
-  // 开局为每座初始基地与邻近矿区之间压出自然土路
+  // 开局为每座初始精炼厂与邻近矿区之间压出自然微弯碎石矿道 + 调头压实坪
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  ctx.strokeStyle = 'rgba(175, 0, 45, 0.65)';
-  ctx.lineWidth = 2.2 * scaleX;
   ctx.lineCap = 'round';
   for (const b of world.entities.values()) {
     if (b.kind !== 'building' || b.type !== 'refinery') continue;
-    // 找最近一片矿格画土路
     let best = null, bestD = 9999;
     for (let ty = Math.max(0, Math.floor(b.y - 18)); ty < Math.min(h, Math.ceil(b.y + 18)); ty++) {
       for (let tx = Math.max(0, Math.floor(b.x - 18)); tx < Math.min(w, Math.ceil(b.x + 18)); tx++) {
@@ -677,7 +729,24 @@ function createSplatCanvas(world, field) {
       }
     }
     if (best) {
-      ctx.beginPath(); ctx.moveTo(b.x * scaleX, b.y * scaleY); ctx.lineTo(best.x * scaleX, best.y * scaleY); ctx.stroke();
+      const mx = (b.x + best.x) * 0.5, my = (b.y + best.y) * 0.5;
+      const dx = best.x - b.x, dy = best.y - b.y, len = Math.hypot(dx, dy) || 1;
+      // 垂直方向轻微弯弧，打破僵硬直线感
+      const cx = mx - (dy / len) * 1.4, cy = my + (dx / len) * 1.4;
+      // 外圈柔和碎石路肩
+      ctx.strokeStyle = 'rgba(135, 0, 18, 0.42)';
+      ctx.lineWidth = 3.2 * scaleX;
+      ctx.beginPath(); ctx.moveTo(b.x * scaleX, b.y * scaleY); ctx.quadraticCurveTo(cx * scaleX, cy * scaleY, best.x * scaleX, best.y * scaleY); ctx.stroke();
+      // 内核高频碾压矿道
+      ctx.strokeStyle = 'rgba(195, 0, 35, 0.65)';
+      ctx.lineWidth = 1.65 * scaleX;
+      ctx.beginPath(); ctx.moveTo(b.x * scaleX, b.y * scaleY); ctx.quadraticCurveTo(cx * scaleX, cy * scaleY, best.x * scaleX, best.y * scaleY); ctx.stroke();
+      // 矿区前沿压实装载坪
+      const gr = ctx.createRadialGradient(best.x * scaleX, best.y * scaleY, 0.5 * scaleX, best.x * scaleX, best.y * scaleY, 2.8 * scaleX);
+      gr.addColorStop(0, 'rgba(165, 0, 16, 0.58)');
+      gr.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = gr;
+      ctx.fillRect((best.x - 3) * scaleX, (best.y - 3) * scaleY, 6 * scaleX, 6 * scaleY);
     }
   }
   ctx.restore();
@@ -693,20 +762,25 @@ function createSplatCanvas(world, field) {
   function stampBuildingPad(b) {
     if (!b || stamped.has(b.id)) return;
     stamped.add(b.id);
-    const pad = b.w >= 3 ? 0.65 : 0.45;
+    const pad = b.w >= 3 ? 0.52 : 0.38;
     const x0 = (b.tx - pad) * scaleX, y0 = (b.ty - pad) * scaleY;
     const bw = (b.w + pad * 2) * scaleX, bh = (b.h + pad * 2) * scaleY;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    // 柔和工业混凝土地基 + 外圈压实土缘
-    const cx = b.x * scaleX, cy = b.y * scaleY, r = Math.max(bw, bh) * 0.72;
-    const rim = ctx.createRadialGradient(cx, cy, r * 0.45, cx, cy, r * 1.15);
-    rim.addColorStop(0, 'rgba(130, 0, 0, 0.55)');
+    // 外圈宽碎石过渡带（让混凝土基座自然融入周边草地与土路，不再像贴在草地上的硬矩形地毯）
+    const cx = b.x * scaleX, cy = b.y * scaleY, r = Math.max(bw, bh) * 0.78;
+    const rim = ctx.createRadialGradient(cx, cy, r * 0.42, cx, cy, r * 1.28);
+    rim.addColorStop(0, 'rgba(155, 0, 38, 0.72)');
+    rim.addColorStop(0.55, 'rgba(115, 0, 14, 0.44)');
     rim.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = rim;
-    ctx.fillRect(cx - r * 1.2, cy - r * 1.2, r * 2.4, r * 2.4);
-    ctx.fillStyle = 'rgba(0, 0, 225, 0.9)';
-    ctx.fillRect(x0, y0, bw, bh);
+    ctx.fillRect(cx - r * 1.35, cy - r * 1.35, r * 2.7, r * 2.7);
+    // 圆角工业浇筑混凝土地基
+    const cr = 0.35 * scaleX;
+    ctx.fillStyle = 'rgba(0, 0, 218, 0.88)';
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(x0, y0, bw, bh, cr) : ctx.rect(x0, y0, bw, bh);
+    ctx.fill();
     ctx.restore();
     tex.needsUpdate = true;
   }
@@ -779,17 +853,45 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
 
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.90,
-    metalness: 0.04,
+    roughness: 0.92,
+    metalness: 0.03,
     normalMap: pbr.groundNormal,
-    normalScale: new THREE.Vector2(0.72, 0.72),
+    normalScale: new THREE.Vector2(0.95, 0.95),
   });
 
-  // 注入 PBR 多层 Splatting + 陡坡岩石自动混色 + 宏观起伏明暗 + 世界坐标迷雾
+  // 启动离线 CC0 扫描 PBR 贴图加载（加载完成后立刻热切换至真实照片级地表与法线）
+  const scanned = loadScannedTerrainTextures();
+  const sharedUniforms = {
+    uUseScanned: { value: scanned?.ready ? 1.0 : 0.0 },
+    uGrassDiff: { value: scanned?.diff.grass ?? pbr.detailTex },
+    uDirtDiff: { value: scanned?.diff.dirt ?? pbr.detailTex },
+    uRockDiff: { value: scanned?.diff.rock ?? pbr.detailTex },
+    uConcDiff: { value: scanned?.diff.concrete ?? pbr.detailTex },
+    uGrassNor: { value: scanned?.nor.grass ?? pbr.groundNormal },
+    uDirtNor: { value: scanned?.nor.dirt ?? pbr.groundNormal },
+    uRockNor: { value: scanned?.nor.rock ?? pbr.rockNormal },
+    uConcNor: { value: scanned?.nor.concrete ?? pbr.groundNormal },
+  };
+  if (scanned && !scanned.ready) {
+    _scannedListeners.add((s) => {
+      sharedUniforms.uGrassDiff.value = s.diff.grass;
+      sharedUniforms.uDirtDiff.value = s.diff.dirt;
+      sharedUniforms.uRockDiff.value = s.diff.rock;
+      sharedUniforms.uConcDiff.value = s.diff.concrete;
+      sharedUniforms.uGrassNor.value = s.nor.grass;
+      sharedUniforms.uDirtNor.value = s.nor.dirt;
+      sharedUniforms.uRockNor.value = s.nor.rock;
+      sharedUniforms.uConcNor.value = s.nor.concrete;
+      sharedUniforms.uUseScanned.value = 1.0;
+    });
+  }
+
+  // 注入双尺度抗平铺真实 PBR 多层 Splatting + 4 层切线法线混合 + 陡坡岩壁 + 世界坐标迷雾
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSplat = { value: splat.tex };
     shader.uniforms.uDetail = { value: pbr.detailTex };
     shader.uniforms.uRockNormal = { value: pbr.rockNormal };
+    Object.assign(shader.uniforms, sharedUniforms);
     shader.uniforms.uFogMap = fogUniforms.uFogMap;
     shader.uniforms.uFogWorldSize = fogUniforms.uFogWorldSize;
     shader.uniforms.uFogTime = fogUniforms.uFogTime;
@@ -799,6 +901,10 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
     shader.uniforms.uRock = { value: new THREE.Vector3(...biome.rock) };
     shader.uniforms.uConcrete = { value: new THREE.Vector3(...biome.concrete) };
     shader.uniforms.uOreBed = { value: new THREE.Vector3(...biome.oreBed) };
+    shader.uniforms.uGrassTint = { value: new THREE.Vector3(...(biome.grassTint || [1, 1, 1])) };
+    shader.uniforms.uDirtTint = { value: new THREE.Vector3(...(biome.dirtTint || [1, 1, 1])) };
+    shader.uniforms.uRockTint = { value: new THREE.Vector3(...(biome.rockTint || [1, 1, 1])) };
+    shader.uniforms.uConcTint = { value: new THREE.Vector3(...(biome.concTint || [1, 1, 1])) };
 
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
@@ -814,16 +920,26 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         uniform sampler2D uSplat;
         uniform sampler2D uDetail;
         uniform sampler2D uRockNormal;
+        uniform float uUseScanned;
+        uniform sampler2D uGrassDiff, uDirtDiff, uRockDiff, uConcDiff;
+        uniform sampler2D uGrassNor, uDirtNor, uRockNor, uConcNor;
         uniform sampler2D uFogMap;
         uniform vec2 uFogWorldSize;
         uniform float uFogTime;
         uniform vec3 uGrassA, uGrassB, uDirt, uRock, uConcrete, uOreBed;
+        uniform vec3 uGrassTint, uDirtTint, uRockTint, uConcTint;
         varying vec3 vTerrWorldPos;
-        varying vec3 vTerrWorldNormal;`)
+        varying vec3 vTerrWorldNormal;
+
+        // 双尺度旋转抗平铺采样：近景保留 512px 真实草叶/碎石锐度，远景混入旋转大尺度消除方格重复感
+        vec3 sampleLayer(sampler2D tex, vec2 p, float scale) {
+          vec2 uvA = p * scale;
+          vec2 uvB = (mat2(0.8, -0.6, 0.6, 0.8) * p) * (scale * 0.41) + vec2(0.37, 0.19);
+          return mix(texture2D(tex, uvA).rgb, texture2D(tex, uvB).rgb, 0.34);
+        }`)
       .replace('#include <map_fragment>', `
         vec2 mapUv = clamp(vTerrWorldPos.xz / uFogWorldSize, vec2(0.002), vec2(0.998));
         vec4 sp = texture2D(uSplat, mapUv);
-        // 地图外围裙边降低人工混凝土/矿床权重，自然过渡成原野与山岩
         float outDistM = max(
           max(-vTerrWorldPos.x, vTerrWorldPos.x - uFogWorldSize.x),
           max(-vTerrWorldPos.z, vTerrWorldPos.z - uFogWorldSize.y)
@@ -832,60 +948,88 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         sp.b *= inside;
         sp.a *= inside;
 
-        // 双尺度高清晰无缝细节采样（~64px/瓦片，彻底消灭 16px 模糊马赛克）
         vec4 detNear = texture2D(uDetail, vTerrWorldPos.xz * 0.24);
         vec4 detFar = texture2D(uDetail, vTerrWorldPos.xz * 0.045 + vec2(0.37, 0.19));
-        float macroTone = mix(0.84, 1.14, detFar.r);
-
-        // 草地基色：双色生态柔和混合 + 锐利草皮微粒起伏
-        vec3 grassCol = mix(uGrassB, uGrassA, smoothstep(0.22, 0.78, detFar.r));
-        grassCol *= mix(0.72, 1.28, detNear.r) * mix(0.80, 1.18, detFar.r);
-
-        // 泥土/河滩沙砾/土路
-        vec3 dirtCol = uDirt * mix(0.72, 1.26, detNear.r * 0.65 + detFar.r * 0.35);
-
-        // 陡坡自动裸露层状岩壁（结合高度场法线与 T.ROCK 权重）
+        float macroMod = mix(0.78, 1.20, detFar.r);
         float slope = 1.0 - clamp(vTerrWorldNormal.y, 0.0, 1.0);
         float cliffW = clamp(sp.g + smoothstep(0.08, 0.34, slope) * 1.15 + smoothstep(0.45, 1.35, vTerrWorldPos.y) * 0.55, 0.0, 1.0);
-        vec3 rockCol = uRock * mix(0.62, 1.36, detNear.g) * mix(0.84, 1.16, detFar.g);
 
-        // 工业混凝土地基（带预制板缝和微磨损）
+        // 程序化瞬时兜底色层
+        vec3 grassCol = mix(uGrassB, uGrassA, smoothstep(0.22, 0.78, detFar.r)) * mix(0.72, 1.28, detNear.r) * macroMod;
+        vec3 dirtCol = uDirt * mix(0.72, 1.26, detNear.r * 0.65 + detFar.r * 0.35);
+        vec3 rockCol = uRock * mix(0.62, 1.36, detNear.g) * mix(0.84, 1.16, detFar.g);
         vec3 concCol = uConcrete * mix(0.70, 1.24, detNear.b);
 
-        // 矿床焦土 + 细碎金矿碎砾（采用碎粒通道而非岩石水平条纹）
+        // 真实扫描 CC0 512px PBR 贴图就绪后无缝切换
+        if (uUseScanned > 0.5) {
+          vec3 sGrass = sampleLayer(uGrassDiff, vTerrWorldPos.xz, 0.23) * uGrassTint * mix(0.76, 1.18, detFar.r) * 0.88;
+          vec3 sDirt = sampleLayer(uDirtDiff, vTerrWorldPos.xz, 0.26) * uDirtTint * mix(0.82, 1.16, detFar.r) * 0.92;
+          vec3 sRock = sampleLayer(uRockDiff, vTerrWorldPos.xz, 0.19) * uRockTint * mix(0.78, 1.18, detFar.g) * 0.90;
+          // 工业混凝土叠加预制板分缝与微磨损，强化军事基地基座质感
+          vec3 sConc = texture2D(uConcDiff, vTerrWorldPos.xz * 0.26).rgb * uConcTint * mix(0.76, 1.12, detNear.b) * 0.86;
+          grassCol = sGrass;
+          dirtCol = sDirt;
+          rockCol = sRock;
+          concCol = sConc;
+        }
+
+        // 矿床焦土 + 细碎金矿碎砾
         float oreGrain = detNear.r * 0.58 + detFar.r * 0.42;
-        vec3 oreCol = uOreBed * mix(0.68, 1.32, oreGrain);
+        vec3 oreCol = mix(uOreBed * mix(0.68, 1.32, oreGrain), dirtCol * vec3(0.72, 0.52, 0.32), uUseScanned * 0.55);
         float vein = smoothstep(0.68, 0.86, detNear.r * detFar.a * 1.22);
         oreCol = mix(oreCol, vec3(0.42, 0.28, 0.06), vein * 0.65);
 
-        // 顺序层次混合：草地 → 泥土/岸沙 → 矿床 → 陡崖岩壁 → 工业地基
-        vec3 albedo = mix(grassCol, dirtCol, clamp(sp.r, 0.0, 0.92));
+        // 基于微高度差的锐利有机地表材质混合（碎石顺裂缝渗入草皮、混凝土边缘带自然风化侵蚀而非生硬矩形）
+        float dirtW = clamp(smoothstep(0.16, 0.76, sp.r + (detNear.r - 0.5) * 0.26), 0.0, 0.94);
+        float concNoise = (detNear.g - 0.5) * 0.26 + (detFar.r - 0.5) * 0.14;
+        float concW = clamp(smoothstep(0.32, 0.66, sp.b + concNoise), 0.0, 0.95);
+        vec3 albedo = mix(grassCol, dirtCol, dirtW);
         albedo = mix(albedo, oreCol, clamp(sp.a * 0.95, 0.0, 0.95));
         albedo = mix(albedo, rockCol, cliffW);
-        albedo = mix(albedo, concCol, clamp(sp.b * 0.94, 0.0, 0.94));
+        albedo = mix(albedo, concCol, concW);
+
+        // 工业基地混凝土地基风化压暗路缘（带微碎石磨损感）
+        float padRim = smoothstep(0.24, 0.38, sp.b + concNoise * 0.6) * (1.0 - smoothstep(0.42, 0.58, sp.b + concNoise * 0.6));
+        albedo *= 1.0 - padRim * 0.24;
 
         // 河床水下湿润压暗，增强立体深水感
         float wet = smoothstep(0.02, -0.35, vTerrWorldPos.y);
-        albedo *= mix(1.0, 0.58, wet);
+        albedo *= mix(1.0, 0.55, wet);
         // 山体高度微环境遮蔽（谷底略暗、山脊略亮）
-        float ao = mix(0.88, 1.08, smoothstep(-0.3, 1.6, vTerrWorldPos.y));
+        float ao = mix(0.84, 1.10, smoothstep(-0.3, 1.6, vTerrWorldPos.y));
         diffuseColor.rgb *= albedo * ao;`)
       .replace('#include <normal_fragment_maps>', `
         #ifdef USE_NORMALMAP_TANGENTSPACE
-          float rockSlopeN = clamp((1.0 - clamp(vTerrWorldNormal.y, 0.0, 1.0)) * 2.4 + smoothstep(0.35, 1.2, vTerrWorldPos.y) * 0.7, 0.0, 1.0);
-          vec3 mapN = mix(
-            texture2D( normalMap, vNormalMapUv ).xyz,
-            texture2D( uRockNormal, vNormalMapUv * 0.65 ).xyz,
-            rockSlopeN
-          ) * 2.0 - 1.0;
+          vec2 nMapUv = clamp(vTerrWorldPos.xz / uFogWorldSize, vec2(0.002), vec2(0.998));
+          vec4 nSp = texture2D(uSplat, nMapUv);
+          float rockSlopeN = clamp(nSp.g + (1.0 - clamp(vTerrWorldNormal.y, 0.0, 1.0)) * 2.2 + smoothstep(0.35, 1.2, vTerrWorldPos.y) * 0.6, 0.0, 1.0);
+          vec3 mapN;
+          if (uUseScanned > 0.5) {
+            vec3 nG = texture2D(uGrassNor, vTerrWorldPos.xz * 0.23).xyz;
+            vec3 nD = texture2D(uDirtNor, vTerrWorldPos.xz * 0.26).xyz;
+            vec3 nR = texture2D(uRockNor, vTerrWorldPos.xz * 0.19).xyz;
+            vec3 nC = texture2D(uConcNor, vTerrWorldPos.xz * 0.26).xyz;
+            vec3 nMix = mix(nG, nD, clamp(nSp.r, 0.0, 0.94));
+            nMix = mix(nMix, nR, rockSlopeN);
+            nMix = mix(nMix, nC, clamp(smoothstep(0.28, 0.64, nSp.b), 0.0, 0.96));
+            mapN = nMix * 2.0 - 1.0;
+          } else {
+            mapN = mix(
+              texture2D(normalMap, vNormalMapUv).xyz,
+              texture2D(uRockNormal, vNormalMapUv * 0.65).xyz,
+              rockSlopeN
+            ) * 2.0 - 1.0;
+          }
           mapN.xy *= normalScale;
-          normal = normalize( tbn * mapN );
+          normal = normalize(tbn * mapN);
         #endif`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        float spConc = texture2D(uSplat, clamp(vTerrWorldPos.xz / uFogWorldSize, vec2(0.002), vec2(0.998))).b;
-        float wetR = smoothstep(0.02, -0.25, vTerrWorldPos.y);
-        roughnessFactor = mix(roughnessFactor, 0.72, spConc * 0.6);
-        roughnessFactor = mix(roughnessFactor, 0.35, wetR * 0.65);`)
+        vec4 rSp = texture2D(uSplat, clamp(vTerrWorldPos.xz / uFogWorldSize, vec2(0.002), vec2(0.998)));
+        float wetR = smoothstep(0.04, -0.25, vTerrWorldPos.y);
+        float microR = texture2D(uDetail, vTerrWorldPos.xz * 0.24).a;
+        roughnessFactor = clamp(mix(0.78, 0.96, microR), 0.2, 1.0);
+        roughnessFactor = mix(roughnessFactor, 0.68, clamp(rSp.b, 0.0, 1.0) * 0.65);
+        roughnessFactor = mix(roughnessFactor, 0.30, wetR * 0.72);`)
       .replace('#include <tonemapping_fragment>', `
         vec2 fowUv = clamp(vTerrWorldPos.xz / uFogWorldSize, vec2(0.002), vec2(0.998));
         float fowVis = texture2D(uFogMap, fowUv).r;

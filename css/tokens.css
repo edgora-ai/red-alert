@@ -1,0 +1,33 @@
+/* 商业级军工视觉令牌与离线字体（Chakra Petch OFL · 零外部 CDN 依赖） */
+@font-face {
+  font-family: 'Chakra Petch';
+  src: url('../assets/fonts/chakra-petch-600.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Chakra Petch';
+  src: url('../assets/fonts/chakra-petch-700.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --font-display: 'Chakra Petch', 'DIN Alternate', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-ui: 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --metal-hi: #223548;
+  --metal-mid: #101e2c;
+  --metal-lo: #071019;
+  --rim-bright: rgba(138, 198, 236, 0.34);
+  --rim-soft: rgba(74, 114, 146, 0.42);
+  --accent-cyan: #5ae8ff;
+  --accent-amber: #ffbe4d;
+  --accent-orange: #ff8e41;
+  --accent-crimson: #ff5b52;
+  --accent-emerald: #63e696;
+  --chamfer-sm: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 7px 100%, 0 calc(100% - 7px));
+  --chamfer-md: polygon(0 0, calc(100% - 11px) 0, 100% 11px, 100% 100%, 11px 100%, 0 calc(100% - 11px));
+  --chamfer-top: polygon(10px 0, calc(100% - 10px) 0, 100% 100%, 0 100%);
+}
