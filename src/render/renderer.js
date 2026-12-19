@@ -16,6 +16,7 @@ import {
   applyWorldFog, buildTerrainSystem, buildWaterSurface, waitTerrainAssets,
 } from './terrain.js';
 import { preloadModels } from './assetLoader.js';
+import { getQualityPreset, resolveQualityTier } from '../platform.js';
 
 export { SIDE_COLORS };
 
@@ -119,12 +120,15 @@ export class Renderer {
     this.trauma = 0;        // 相机震动能量
     this.trailMap = new Map(); // 弹道对象 → 上一帧位置（烟迹用）
 
-    // ?lowfx：低负载模式（弱机/无头验证），关阴影/后处理降分辨率
-    const lowfx = new URLSearchParams(location.search).has('lowfx');
+    // M6 高/中/低三档画质与性能自适应（?lowfx / ?quality= 优先，其次用户存档与硬件自动分级）
+    this.qualityTier = resolveQualityTier();
+    this.quality = getQualityPreset(this.qualityTier);
+    const lowfx = !this.quality.postfx;
     this.lowfx = lowfx;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !lowfx });
-    this.renderer.setPixelRatio(lowfx ? 1 : Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.shadowMap.enabled = !lowfx;
+    this.fps = 60;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.quality.msaa > 0 });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.dprCap));
+    this.renderer.shadowMap.enabled = this.quality.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.NoToneMapping; // 色调映射在后处理里做 ACES
 
@@ -143,8 +147,8 @@ export class Renderer {
     this.fill = new THREE.DirectionalLight(0xbfd4e8, 0.42);
     this.scene.add(this.fill);
     this.sun = new THREE.DirectionalLight(0xfff0d8, 2.45);
-    this.sun.castShadow = !lowfx;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.castShadow = this.quality.shadows;
+    this.sun.shadow.mapSize.set(this.quality.shadowSize, this.quality.shadowSize);
     this.sun.shadow.camera.left = this.sun.shadow.camera.bottom = -34;
     this.sun.shadow.camera.right = this.sun.shadow.camera.top = 34;
     this.sun.shadow.camera.far = 140;
@@ -165,9 +169,9 @@ export class Renderer {
     this.buildDeco();
     this.buildGhost();
 
-    this.particles = new Particles(this.scene, this.lowfx ? 0.45 : 1); // 低配：粒子预算 45% + 环境粒子抽稀
+    this.particles = new Particles(this.scene, this.quality.particleBudget);
     this.particles.setCamera(this.cam3);
-    this.postfx = new PostFX(this.renderer, lowfx);
+    this.postfx = new PostFX(this.renderer, !this.quality.postfx, this.quality.msaa);
 
     for (let i = 0; i < 6; i++) {
       const l = new THREE.PointLight(0xffaa55, 0, 14, 1.8);
@@ -321,7 +325,9 @@ export class Renderer {
     m.rotation.x = -Math.PI / 2;
     m.position.set(this.world.w / 2, 9, this.world.h / 2);
     m.renderOrder = 3;
+    m.visible = this.quality.clouds;
     this.cloudMat = mat;
+    this.cloudMesh = m;
     this.scene.add(m);
   }
 
@@ -2242,11 +2248,13 @@ export class Renderer {
     // 自适应性能：帧率持续 <40fps 自动降档粒子（0.6 → 0.35），手动 lowfx 不参与
     this.fpsAcc = (this.fpsAcc ?? 0) + this.frameDt;
     if (++this.fpsN >= 45) {
-      const fps = this.fpsN / this.fpsAcc;
+      const fps = this.fpsN / Math.max(0.001, this.fpsAcc);
+      this.fps = Math.round(fps);
       this.fpsAcc = 0; this.fpsN = 0;
-      if (fps < 40 && !this.lowfx && (this.dynLevel ?? 0) < 2) {
+      if (fps < 36 && !this.lowfx && (this.dynLevel ?? 0) < 2) {
         this.dynLevel = (this.dynLevel ?? 0) + 1;
-        this.particles.setBudgetFactor(this.dynLevel === 1 ? 0.6 : 0.35);
+        const factor = this.quality.particleBudget * (this.dynLevel === 1 ? 0.65 : 0.4);
+        this.particles.setBudgetFactor(factor);
       }
     }
     if (this.world.fogVersion !== this.lastFogTick) {
@@ -2368,6 +2376,32 @@ export class Renderer {
       m.material.opacity = z.opacity;
     }
     for (let i = zones.length; i < this.zoneRings.length; i++) this.zoneRings[i].visible = false;
+  }
+
+  // M6 运行时无刷新切换高/中/低画质档位（立即更新 DPR、阴影、后处理 MSAA、云影与粒子预算）
+  setQuality(tier) {
+    const q = getQualityPreset(tier);
+    this.qualityTier = q.id;
+    this.quality = q;
+    this.lowfx = !q.postfx;
+    this.dynLevel = 0;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dprCap));
+    this.renderer.shadowMap.enabled = q.shadows;
+    if (this.sun) {
+      this.sun.castShadow = q.shadows;
+      if (this.sun.shadow.mapSize.x !== q.shadowSize) {
+        this.sun.shadow.map?.dispose();
+        this.sun.shadow.map = null;
+        this.sun.shadow.mapSize.set(q.shadowSize, q.shadowSize);
+      }
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+    if (q.envMap && !this.scene.environment) this.buildEnvironment();
+    if (!q.envMap && this.scene.environment) this.scene.environment = null;
+    if (this.cloudMesh) this.cloudMesh.visible = q.clouds;
+    this.particles?.setBudgetFactor(q.particleBudget);
+    this.postfx?.setQuality(q.postfx, q.msaa);
+    this.resize();
   }
 
   resize() {

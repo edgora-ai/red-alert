@@ -7,18 +7,20 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync
 import { join, extname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 
-const root = resolve(import.meta.dirname, '../..');
-const outDir = resolve(process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : join(root, 'test/visual/out'));
+const repoRoot = resolve(import.meta.dirname, '../..');
+const root = process.argv.includes('--dist') ? join(repoRoot, 'dist') : repoRoot;
+const outDir = resolve(process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : join(repoRoot, 'test/visual/out'));
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1].split(',') : null;
 const chrome = process.env.CHROME_PATH || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/usr/bin/google-chrome', '/usr/bin/chromium'].find(existsSync);
 if (!chrome) throw new Error('找不到 Chrome，请设置 CHROME_PATH');
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+let notFound = [];
 const server = createServer((req, res) => {
   let path = join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
   if (path.endsWith('/')) path = join(path, 'index.html');
-  if (!path.startsWith(root) || !existsSync(path)) return res.writeHead(404).end();
+  if (!path.startsWith(root) || !existsSync(path)) { notFound.push(req.url); return res.writeHead(404).end(); }
   res.writeHead(200, { 'Content-Type': types[extname(path)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });
   res.end(readFileSync(path));
 });
@@ -84,9 +86,12 @@ const focusFight = () => run(`(() => {
 
 const shots = [
   { name: 'lobby', url: '?seed=2333', wait: 6 },
+  { name: 'm6-lobby', url: '?seed=2333', wait: 10 },
   { name: 'lobby-red', url: '?seed=2333', prepare: `document.querySelector('.faction-btn[data-faction="enemy"]').click();`, wait: 6 },
   { name: 'roster', url: '?seed=2333', prepare: `document.getElementById('rosterBtn').click(); document.querySelector('[data-preset="4"]').click();`, wait: 4 },
   { name: 'classic-start', url: '?ff&seed=2333', wait: 8 },
+  { name: 'm6-settings', url: '?ff&quality=medium&seed=2333', prepare: `(() => { const { world, ui } = window.__dbg; world.tick(); document.getElementById('gearBtn').click(); const chk = document.getElementById('fpsChk'); chk.checked = true; chk.onchange(); ui.update(); })()`, wait: 6 },
+  { name: 'm6-runtime-switch', url: '?ff&quality=low&seed=2333', prepare: `(() => { const { world, ui } = window.__dbg; world.tick(); document.getElementById('gearBtn').click(); document.querySelector('.q-btn[data-quality="medium"]').click(); const chk = document.getElementById('fpsChk'); chk.checked = true; chk.onchange(); ui.update(); })()`, wait: 6 },
   { name: 'm5-battle', url: '?ff&seed=2333', prepare: `(() => { const { world, game, camera, ui, renderer } = window.__dbg; world.tick(); const y = world.buildingsOf('player')[0]; const tx = y.x + 5, ty = y.y + 1; const titan = world.addUnit('player', 'titan', tx, ty); titan.shield = 175; const mlrs = world.addUnit('player', 'mlrs', tx + 2.4, ty - 1.2); world.issueCommand('player', { type: 'deploy', ids: [mlrs.id] }); world.crates.push({ id: 99, x: tx + 1.8, y: ty + 2.2, drop: 0, maxDrop: 36, ttl: 1500, spawnTick: 1 }); world.powerCd.player.scan = 0; world.powerCd.player.emp = 0; game.selection = new Set([titan.id]); camera.x = tx + 1; camera.y = ty + 0.5; camera.dist = 14.5; renderer?.snapCamera?.(); ui.update(); })()`, wait: 6 },
   { name: 'classic-4min', url: '?ff&seed=2333', forward: 240, fight: true, wait: 8 },
   { name: 'tech-tab', url: '?ff&seed=2333', prepare: `document.querySelector('.tab[data-tab="tech"]').click();`, wait: 4 },
@@ -109,8 +114,10 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: shot.width ?? 1440, height: shot.height ?? 900, deviceScaleFactor: 1, mobile: !!shot.mobile });
     await send('Emulation.setTouchEmulationEnabled', { enabled: !!shot.mobile });
     const loaded = once('Page.loadEventFired');
+    const t0 = Date.now();
     await send('Page.navigate', { url: base + shot.url });
     await loaded;
+    const loadMs = Date.now() - t0;
     for (let i = 0; i < 100 && !await run('Boolean(window.__dbg)').catch(() => false); i++) await new Promise(done => setTimeout(done, 100));
     await run('window.__dbg?.renderer?.assetsReady').catch(() => {});
     await frames(2);
@@ -121,7 +128,9 @@ try {
     const errors = await run('(window.__errors || []).join(" | ")');
     const { data } = await send('Page.captureScreenshot', { format: 'jpeg', quality: 72 });
     writeFileSync(join(outDir, `${shot.name}.jpg`), Buffer.from(data, 'base64'));
-    report.push(`${shot.name}.jpg${errors ? `  ⚠ ${errors}` : ''}`);
+    const miss = notFound.length ? `  404=[${notFound.join(',')}]` : '';
+    notFound = [];
+    report.push(`${shot.name}.jpg (${loadMs}ms)${miss}${errors ? `  ⚠ ${errors}` : ''}`);
     } catch (error) {
       report.push(`${shot.name}  ✖ ${error.message}`);
       process.exitCode = 1;

@@ -68,11 +68,19 @@ void main() {
 }`;
 
 export class PostFX {
-  constructor(threeRenderer, lowfx = false) {
+  constructor(threeRenderer, lowfx = false, msaa = 4) {
     this.r = threeRenderer;
     this.enabled = !lowfx;
-    if (!this.enabled) return;
+    this.msaa = msaa;
+    this.initialized = false;
+    this.lastW = 2;
+    this.lastH = 2;
+    if (this.enabled) this.ensurePipeline();
+  }
 
+  ensurePipeline() {
+    if (this.initialized) return;
+    this.initialized = true;
     this.quadCam = new THREE.Camera();
     this.quadScene = new THREE.Scene();
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
@@ -92,25 +100,46 @@ export class PostFX {
     this.halfFloat = this.r.capabilities.isWebGL2;
     this.blurDirH = new THREE.Vector2();
     this.blurDirV = new THREE.Vector2();
-    this.createTargets(1, 1);
+    this.createTargets(this.lastW, this.lastH);
+  }
+
+  setQuality(enabled, msaa = 4) {
+    const wantSamples = this.r.capabilities.isWebGL2 ? msaa : 0;
+    const changed = this.enabled !== enabled || this.msaa !== wantSamples;
+    this.enabled = enabled;
+    this.msaa = wantSamples;
+    if (!enabled) {
+      for (const t of [this.rtScene, this.rtA, this.rtB]) t?.dispose();
+      this.rtScene = this.rtA = this.rtB = null;
+      return;
+    }
+    this.ensurePipeline();
+    if (changed || !this.rtScene) this.createTargets(this.lastW, this.lastH);
   }
 
   createTargets(w, h) {
+    this.lastW = Math.max(2, Math.floor(w));
+    this.lastH = Math.max(2, Math.floor(h));
+    if (!this.initialized) return;
     for (const t of [this.rtScene, this.rtA, this.rtB]) t?.dispose();
     const type = this.halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
     const opts = { type, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true };
-    this.rtScene = new THREE.WebGLRenderTarget(w, h, { ...opts, samples: this.r.capabilities.isWebGL2 ? 4 : 0 });
+    const samples = this.r.capabilities.isWebGL2 ? this.msaa : 0;
+    this.rtScene = new THREE.WebGLRenderTarget(this.lastW, this.lastH, { ...opts, samples });
     // bloom 用半分辨率
-    this.bw = Math.max(1, w >> 1); this.bh = Math.max(1, h >> 1);
+    this.bw = Math.max(1, this.lastW >> 1); this.bh = Math.max(1, this.lastH >> 1);
     const bopts = { ...opts, depthBuffer: false };
     this.rtA = new THREE.WebGLRenderTarget(this.bw, this.bh, bopts);
     this.rtB = new THREE.WebGLRenderTarget(this.bw, this.bh, bopts);
-    this.compMat.uniforms.resolution.value.set(w, h);
+    this.compMat.uniforms.resolution.value.set(this.lastW, this.lastH);
   }
 
   resize(w, h) {
+    this.lastW = Math.max(2, Math.floor(w));
+    this.lastH = Math.max(2, Math.floor(h));
     if (!this.enabled) return;
-    this.createTargets(Math.max(2, Math.floor(w)), Math.max(2, Math.floor(h)));
+    this.ensurePipeline();
+    this.createTargets(this.lastW, this.lastH);
   }
 
   pass(material, target) {
