@@ -84,12 +84,15 @@ const focusFight = () => run(`(() => {
 
 const shots = [
   { name: 'lobby', url: '?seed=2333', wait: 6 },
+  { name: 'lobby-red', url: '?seed=2333', prepare: `document.querySelector('.faction-btn[data-faction="enemy"]').click();`, wait: 6 },
   { name: 'roster', url: '?seed=2333', prepare: `document.getElementById('rosterBtn').click(); document.querySelector('[data-preset="4"]').click();`, wait: 4 },
   { name: 'classic-start', url: '?ff&seed=2333', wait: 8 },
+  { name: 'm5-battle', url: '?ff&seed=2333', prepare: `(() => { const { world, game, camera, ui, renderer } = window.__dbg; world.tick(); const y = world.buildingsOf('player')[0]; const tx = y.x + 5, ty = y.y + 1; const titan = world.addUnit('player', 'titan', tx, ty); titan.shield = 175; const mlrs = world.addUnit('player', 'mlrs', tx + 2.4, ty - 1.2); world.issueCommand('player', { type: 'deploy', ids: [mlrs.id] }); world.crates.push({ id: 99, x: tx + 1.8, y: ty + 2.2, drop: 0, maxDrop: 36, ttl: 1500, spawnTick: 1 }); world.powerCd.player.scan = 0; world.powerCd.player.emp = 0; game.selection = new Set([titan.id]); camera.x = tx + 1; camera.y = ty + 0.5; camera.dist = 14.5; renderer?.snapCamera?.(); ui.update(); })()`, wait: 6 },
   { name: 'classic-4min', url: '?ff&seed=2333', forward: 240, fight: true, wait: 8 },
   { name: 'tech-tab', url: '?ff&seed=2333', prepare: `document.querySelector('.tab[data-tab="tech"]').click();`, wait: 4 },
   // 星核自定义着色器在 SwiftShader CPU 软渲染 + 4x MSAA HalfFloat 后处理下极慢，无头抓图保留 ?lowfx
   { name: 'rift-start', url: '?lowfx&seed=2333', wait: 8 },
+  { name: 'rift-modules', url: '?lowfx&seed=2333', prepare: `(() => { const { world, ui } = window.__dbg; world.rift.score.player = 600; world.tick(); ui.update(); })()`, wait: 6 },
   { name: 'rift-90s', url: '?lowfx&seed=2333', forward: 90, fight: true, wait: 8 },
   { name: 'result', url: '?ff&seed=2333', forward: 30, prepare: `(() => { const { world, ui } = window.__dbg; world.timeLimit = world.tickCount; world.checkWinner(); ui.update(); })()`, wait: 4 },
   { name: 'mobile-rift', url: '?lowfx&seed=2333', width: 844, height: 390, mobile: true, wait: 8 },

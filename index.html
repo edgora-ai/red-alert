@@ -57,6 +57,11 @@ window.addEventListener('error', () => {
         <button class="diff-btn map-btn" data-map="maze"><canvas></canvas>迷宫</button>
         <button class="diff-btn map-btn" data-map="plains"><canvas></canvas>平原</button>
       </div>
+      <div class="diff-label">指挥阵营</div>
+      <div class="diff-row factions">
+        <button class="diff-btn faction-btn active" data-faction="player"><i></i>蓝军 · 精确科技</button>
+        <button class="diff-btn faction-btn" data-faction="enemy"><i></i>红军 · 重装磁暴</button>
+      </div>
       <div class="diff-label">电脑难度 <button id="rosterBtn" aria-haspopup="dialog">席位与组队 <span id="rosterSummary"></span> ›</button></div>
       <div class="diff-row difficulty">
         <button class="diff-btn" data-diff="easy"><i></i>简单</button>
@@ -79,7 +84,7 @@ window.addEventListener('error', () => {
       </details>
       <button id="startBtn"><span id="startLabel">开始行动</span><svg viewBox="0 0 40 24" aria-hidden="true"><path d="m1 1 8 11-8 11h7l8-11L8 1zm11 0 8 11-8 11h7l8-11-8-11zm11 0 8 11-8 11h7l8-11-8-11z"/></svg></button>
     </div>
-    <div class="craft-caption"><span>XF–01 &nbsp; / &nbsp; FALCON</span><b>白隼指挥机</b><p>折跃回溯　/　相位力场　/　星穹裂变</p></div>
+    <div class="craft-caption"><span id="craftSpec">XF–01 &nbsp; / &nbsp; FALCON</span><b id="craftTitle">白隼指挥机</b><p id="craftMeta">折跃回溯　/　相位力场　/　星穹裂变</p></div>
   </div>
 
   <dialog id="rosterDialog" aria-labelledby="rosterTitle">
@@ -138,6 +143,8 @@ window.addEventListener('error', () => {
           <span class="team red"><b id="redScore"></b> <span id="rightTeam">敌方</span><i></i></span>
         </button>
         <div id="killFeed" class="hidden" aria-live="polite"><b id="killTitle"></b><small id="killSub"></small></div>
+        <div id="modulePicker" hidden aria-label="战术模组三选一"></div>
+        <div id="moduleBadges" hidden aria-label="已装备战术模组"></div>
         <button id="quickBuild" hidden data-action="placeNearBase" title="在建造厂附近自动选址，也可以直接点地图手动放置"><b id="readyBuilding"></b>部署到基地 <kbd>L</kbd></button>
         <div id="deck">
           <button data-action="pilot" title="选中并定位白隼指挥机">
@@ -189,9 +196,21 @@ window.addEventListener('error', () => {
             <svg viewBox="0 0 24 24"><path d="M12 3 15 9l6 1-4.5 4.2L17.6 20 12 17l-5.6 3 1.1-5.8L3 10l6-1z"/></svg>
             <span>闲兵<kbd>F</kbd></span>
           </button>
-          <button data-cmd="context" title="上下文指令：建筑维修/变卖、基地车展开或返回基地">
+          <button data-cmd="context" title="上下文指令：火炮架设、建筑维修/变卖、基地车展开或返回基地">
             <svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.1-.9-.9-2.1z"/></svg>
             <span id="dockCtxLabel">基地<kbd>H</kbd></span>
+          </button>
+        </div>
+        <div id="cmdPowers" class="dock-powers" aria-label="指挥官支援技能">
+          <button id="powerBtn0" data-power-idx="0" title="指挥官支援技能 1 (F2)">
+            <b id="powerName0">卫星扫描</b>
+            <small id="powerState0">15s</small>
+            <kbd>F2</kbd>
+          </button>
+          <button id="powerBtn1" data-power-idx="1" title="指挥官支援技能 2 (F3)">
+            <b id="powerName1">电磁脉冲</b>
+            <small id="powerState1">45s</small>
+            <kbd>F3</kbd>
           </button>
         </div>
       </div>
@@ -236,6 +255,7 @@ window.addEventListener('error', () => {
         <b>回斩 · Z 选点 → W → Z</b>　力场生效时回溯会提前结束保护，把蓄能释放在金色路径上。也可先开力场再折跃。<br>
         <b>Tab · 星穹裂变（终极技）</b>　输出、护盾吸收、占圈、击杀与抢夺能量核均可积攒充能。满 100% 后选点释放，0.8 秒后引爆，造成大范围高伤和 1.2 秒瘫痪，同时急救范围内的友方地面作战单位。<br>
         <b>战术能量核</b>　开局 22 秒首次投放，拾取后 25 秒再次投放。地面作战单位拾取后立即获 +$300、+30% 终极充能，并治疗周围的友方地面作战单位。<br>
+        <b>战术模组三选一</b>　团队达到 20 分与 45 分时，在技能栏上方弹出 3 张强化模组卡（点击或按 F2/F3/F4），不中断战斗即可构筑双相折跃、震荡力场、纳米力场、余烬裂变或指挥光环。<br>
         <b>L</b> 将就绪建筑自动部署到基地，也可按 H 回去选址。兵营和工厂的作战增援自动奔赴星核，手动指定集结点后不再跟随。
       </div>
       <p class="touch-tip">触屏：轻点选择，长按下令，双指拖动或缩放。折跃时拖动瞄准，松手施放。</p>
@@ -244,11 +264,11 @@ window.addEventListener('error', () => {
         <div><b>A</b> 攻击移动</div><div><b>R</b> 巡逻（部队）/ 维修（建筑）</div>
         <div><b>G</b> 固守 ⇄ 警戒</div><div><b>S</b> 停止（清空队列）</div>
         <div><b>Shift</b> 排队指令 / ×5 生产</div><div><b>1-9</b> 编队（Ctrl+数字保存，双击跳视角）</div>
-        <div><b>F</b> 空闲部队 <b>I</b> 空闲矿车</div><div><b>D</b> 基地车展开 <b>X</b> 变卖建筑</div>
-        <div><b>V</b> 轨道炮 <b>P</b> 暂停 <b>M</b> 静音</div><div><b>空格</b> 跳到警报点 <b>H</b> 回基地</div>
+        <div><b>F</b> 空闲部队 <b>I</b> 空闲矿车</div><div><b>D</b> 基地车展开 / 远程火炮架设 <b>X</b> 变卖</div>
+        <div><b>F2/F3</b> 指挥官支援技能 <b>V</b> 轨道炮</div><div><b>P</b> 暂停 <b>M</b> 静音 <b>空格</b> 跳警报 <b>H</b> 回基地</div>
         <div><b>B/N/C/K</b> 建造页切换</div><div><b>+/-</b> 变速 <b>中键</b> 拖屏</div>
       </div>
-      <div class="help-tips">进阶：残血载具自动回修理厂 · 可右键改设生产建筑集结点 · 空降前先用雷达/侦察确认塔防 · 工程师占领中立补给站（每5s+$100）</div>
+      <div class="help-tips">进阶：非星核模式 40s 起每 50s 中场对称空投补给箱 · 雷霆火箭炮/长剑导弹车按 D 架设加射程提装填 · 幻影坦克首击伏击暴击 150% · 泰坦内置 250 偏导护盾 · 基洛夫对建筑 +35% 伤害</div>
     </div>
   </div>
 

@@ -1,7 +1,8 @@
 // 输入：框选、命令下发、相机控制（平移/旋转/缩放）、快捷键、编队
 
-import { T, BUILDINGS, RIFT } from '../config.js';
+import { T, BUILDINGS, RIFT, POWERS, TICK_RATE } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
+import { factionPowers, canCastPower } from '../sim/powers.js';
 
 export class Input {
   constructor(game, canvas, world, camera, sound, renderer) {
@@ -128,6 +129,7 @@ export class Input {
     this.game.blinkTarget = active;
     if (active) {
       this.game.novaTarget = false;
+      this.game.powerTarget = null;
       this._clearSuperTarget();
       this.attackMove = this.patrolMode = false;
       this.dragStart = null;
@@ -141,6 +143,7 @@ export class Input {
     this.game.novaTarget = active;
     if (active) {
       this.game.blinkTarget = false;
+      this.game.powerTarget = null;
       this._clearSuperTarget();
       this.attackMove = this.patrolMode = false;
       this.dragStart = null;
@@ -148,6 +151,41 @@ export class Input {
       this.selboxEl.style.display = 'none';
     }
     this.updateCursorState();
+  }
+
+  setPowerTarget(powerId) {
+    this.game.powerTarget = powerId || null;
+    if (powerId) {
+      this.game.blinkTarget = false;
+      this.game.novaTarget = false;
+      this._clearSuperTarget();
+      this.attackMove = this.patrolMode = false;
+      this.dragStart = null;
+      this.game.selectBox = null;
+      this.selboxEl.style.display = 'none';
+    }
+    this.updateCursorState();
+  }
+
+  startPowerTarget(index) {
+    const w = this.world;
+    if (w.observing || w.winner || w.rift || this.game.paused) return;
+    this.sound.unlock();
+    const list = factionPowers(w.sides.player.faction);
+    const power = list[index];
+    if (!power) return;
+    if (this.game.powerTarget === power.id) {
+      this.setPowerTarget(null);
+      return;
+    }
+    const status = canCastPower(w, 'player', power.id);
+    if (!status.ok) {
+      w.messages.push({ side: 'player', text: status.cd ? `${power.name}充能中（${Math.ceil(status.cd / TICK_RATE)}s）` : status.reason, ttl: 70 });
+      this.sound.play({ type: 'error' });
+      return;
+    }
+    this.setPowerTarget(power.id);
+    w.messages.push({ side: 'player', text: `选择「${power.name}」目标区域（右键/Esc 取消）`, ttl: 110 });
   }
 
   riftAction(action) {
@@ -226,6 +264,18 @@ export class Input {
       }
       return;
     }
+    if (this.game.powerTarget) {
+      if (e.button === 2 || this.game.paused) this.setPowerTarget(null);
+      else if (e.button === 0 && this.renderer) {
+        if (w.issueCommand('player', { type: 'power', power: this.game.powerTarget, x: t.x, y: t.y })) {
+          this.game.markers.push({ x: t.x, y: t.y, type: 'attack', ttl: 30, max: 30 });
+          this.setPowerTarget(null);
+        } else {
+          this.sound.play({ type: 'error' });
+        }
+      }
+      return;
+    }
     if (e.button === 0) {
       // 超级武器落点瞄准
       if (this.superTarget) {
@@ -288,6 +338,7 @@ export class Input {
     }
     this.setBlink(false);
     this.setNova(false);
+    this.setPowerTarget(null);
     this.superTarget = true;
     this.game.superTargeting = true; // 渲染层画落点预览圈
     this.attackMove = false;
@@ -463,6 +514,7 @@ export class Input {
     this.selboxEl.style.display = 'none';
     if (this.game.blinkTarget) this.setBlink(false);
     if (this.game.novaTarget) this.setNova(false);
+    if (this.game.powerTarget) this.setPowerTarget(null);
   }
 
   pinchPoints([a, b]) {
@@ -492,7 +544,7 @@ export class Input {
     const finger = e.touches[0];
     const { clientX: x, clientY: y } = finger;
     // 第一指也可能是双指手势的开头，落点类命令只能在松手时执行。
-    const targeting = this.game.blinkTarget || this.game.novaTarget || this.superTarget || this.attackMove || this.patrolMode;
+    const targeting = this.game.blinkTarget || this.game.novaTarget || this.game.powerTarget || this.superTarget || this.attackMove || this.patrolMode;
     let build = null;
     if (!targeting && this.world.sides.player.placing) {
       const { px, py } = this.canvasPos(finger);
@@ -591,9 +643,10 @@ export class Input {
       const w = this.world;
       if (w.observing && !['p', 'm', 'h', '=', '+', '-', '_', 'f1', 'escape', ' '].includes(k)) return;
       const ids = this.selectedUnits().map(u => u.id);
-      if ((this.game.blinkTarget || this.game.novaTarget) && ['a', 'r', 'h', 'escape', 'p'].includes(k)) {
+      if ((this.game.blinkTarget || this.game.novaTarget || this.game.powerTarget) && ['a', 'r', 'h', 'escape', 'p'].includes(k)) {
         this.setBlink(false);
         this.setNova(false);
+        this.setPowerTarget(null);
         if (k === 'escape') return;
       }
       switch (k) {
@@ -688,6 +741,17 @@ export class Input {
           document.getElementById('helpPanel')?.classList.toggle('hidden');
           e.preventDefault();
           break;
+        case 'f2': case 'f3': case 'f4': {
+          e.preventDefault?.();
+          const idx = Number(k.slice(1)) - 2;
+          if (w.rift) {
+            const pending = w.rift.pendingModule?.player;
+            if (pending?.choices?.[idx]) w.issueCommand('player', { type: 'pickModule', id: pending.choices[idx] });
+          } else if (idx < 2) {
+            this.startPowerTarget(idx);
+          }
+          break;
+        }
         case 'escape':
           if (!document.getElementById('helpPanel')?.classList.contains('hidden')) {
             document.getElementById('helpPanel')?.classList.add('hidden');
@@ -696,6 +760,7 @@ export class Input {
           if (!w.observing && w.sides.player.placing) w.issueCommand('player', { type: 'cancelPlace' });
           this.attackMove = false;
           this._clearSuperTarget();
+          this.setPowerTarget(null);
           this.patrolMode = false;
           document.getElementById('settings')?.classList.add('hidden'); // 顺手收起设置面板
           break;
@@ -740,17 +805,18 @@ export class Input {
     }
   }
 
-  // 光标状态：攻击移动/巡逻/指向敌人时用红色攻击光标；超武瞄准用十字光标
+  // 光标状态：攻击移动/巡逻/指向敌人时用红色攻击光标；超武/技能瞄准用十字光标
   updateCursorState() {
     const armed = this.selectedUnits().some(u => u.weapon);
     const attacking = this.superTarget || this.attackMove || this.patrolMode || (armed && this.hoverEnemy);
     this.cv.classList.toggle('cursor-attack', !!attacking);
-    this.cv.classList.toggle('cursor-super', !!this.superTarget || this.game.blinkTarget || this.game.novaTarget);
+    this.cv.classList.toggle('cursor-super', !!this.superTarget || !!this.game.powerTarget || this.game.blinkTarget || this.game.novaTarget);
   }
 
   updateCamera(dt) {
     if (this.game.blinkTarget && (this.game.paused || this.world.winner || !this.world.rift?.pilots.player.unit)) this.setBlink(false);
     if (this.game.novaTarget && (this.game.paused || this.world.winner || !this.world.rift?.pilots.player.unit || this.world.rift.charge.player < RIFT.nova.maxCharge)) this.setNova(false);
+    if (this.game.powerTarget && (this.game.paused || this.world.winner || !canCastPower(this.world, 'player', this.game.powerTarget).ok)) this.setPowerTarget(null);
     // Q/E 旋转视角
     if (this.keys.has('q')) { this.cam.yaw += dt * 1.8; this.game.userCam = true; }
     if (this.keys.has('e')) { this.cam.yaw -= dt * 1.8; this.game.userCam = true; }

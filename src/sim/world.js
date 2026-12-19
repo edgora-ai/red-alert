@@ -1,15 +1,16 @@
 // 世界：地图、实体、tick 主逻辑（移动/生产/建造/采集/战斗/迷雾/胜负）
 
 import {
-  T, PASSABLE, MAP_W, MAP_H, UNITS, BUILDINGS, UPGRADES, WEAPONS, ECON, VET, buildTicks, TICK_RATE, RIFT, GAME_MODES,
+  T, PASSABLE, MAP_W, MAP_H, UNITS, BUILDINGS, UPGRADES, WEAPONS, ECON, VET, buildTicks, TICK_RATE, RIFT, GAME_MODES, CRATES, UNIT_SKILLS,
 } from '../config.js';
 import { mulberry32, dist, clamp } from './util.js';
 import { findPath, nearestOpen } from './pathfind.js';
 import { updateHarvester, updatePower } from './economy.js';
 import { updateVisibility } from './visibility.js';
 import { resolveSeats, SPAWNS } from './roster.js';
-import { canTargetLayer, updateCombat, updateProjectiles, splashDamage } from './combat.js';
-import { initRift, updateRift, castRiftSkill, rallyRift, onRiftKill } from './rift.js';
+import { canTargetLayer, effectiveRange, updateCombat, updateProjectiles, splashDamage } from './combat.js';
+import { initRift, updateRift, castRiftSkill, rallyRift, onRiftKill, pickRiftModule } from './rift.js';
+import { initPowers, castPower, updatePowersAndCrates } from './powers.js';
 
 export class World {
   constructor(seed = 12345, seats) {
@@ -47,6 +48,7 @@ export class World {
     this.rng = mulberry32(seed);
     this.superCd = this.perSide(() => 0);
     this.strikes = [];                      // 进行中的轨道打击 {x, y, t}
+    initPowers(this);
   }
 
   // ---------- 基础查询 ----------
@@ -118,6 +120,11 @@ export class World {
       level: 0, xp: 0, dmgMul: 1, // 老兵等级（0=新兵 Lv1）
     };
     if (def.harvester) u.order = { type: 'harvest' };
+    if (type === 'titan') {
+      u.shield = UNIT_SKILLS.titan.maxShield;
+      u.maxShield = UNIT_SKILLS.titan.maxShield;
+      u.lastHitTick = -999;
+    }
     this.entities.set(u.id, u);
     return u;
   }
@@ -265,7 +272,9 @@ export class World {
       case 'sell': return this.cmdSell(side, cmd.id);
       case 'repairBuilding': return this.cmdRepairBuilding(side, cmd.id);
       case 'superstrike': return this.cmdSuper(side, cmd.x, cmd.y);
+      case 'power': return castPower(this, side, cmd.power, cmd.x, cmd.y);
       case 'contest': return rallyRift(this, side);
+      case 'pickModule': return pickRiftModule(this, side, cmd.id);
       case 'blink': case 'field': case 'nova': return castRiftSkill(this, side, cmd);
     }
   }
@@ -481,6 +490,7 @@ export class World {
       const order = { type: mode, x: x + offs[i].x, y: y + offs[i].y };
       if (queued && u.order && u.order.type !== 'idle') { this.queueOrder(u, order); return; }
       if (u.type === 'harvester' && mode === 'move') u.harvest = { state: 'idle', timer: 0 }; // 手动打断采矿
+      if (u.sieged) u.sieged = false; // 移动/攻击移动自动收起架设支架，手感丝滑不卡壳
       u.oq = []; // 新指令清空旧队列（Shift 追加走 queued 分支）
       u.order = order;
       u.targetId = null;
@@ -526,6 +536,7 @@ export class World {
       if (u.type === 'harvester') continue;
       const order = { type: 'patrol', x1: u.x, y1: u.y, x2: x, y2: y, leg: 1 };
       if (queued && u.order && u.order.type !== 'idle') { this.queueOrder(u, order); continue; }
+      if (u.sieged) u.sieged = false;
       u.oq = [];
       u.order = order; u.targetId = null;
       this.setPath(u, x, y);
@@ -559,6 +570,12 @@ export class World {
       u.oq = [];
       u.order = { type: 'attack' };
       u.targetId = targetId;
+      // 已架设单位若目标在架设射程内则保持阵地开火；否则收起支架追击
+      if (u.sieged) {
+        const w = WEAPONS[u.weapon];
+        if (w && dist(u.x, u.y, t.x, t.y) <= effectiveRange(u, w)) { u.path = null; continue; }
+        u.sieged = false;
+      }
       // 立刻向目标寻路：远距离点名也要马上动身（ combat 层 chase 分支负责后续重寻路）
       this.setPath(u, t.x, t.y);
     }
@@ -593,9 +610,32 @@ export class World {
   }
 
   cmdDeploy(side, ids) {
+    let anySiege = false;
     for (const id of ids) {
       const u = this.entities.get(id);
       if (!u || u.side !== side || u.dead) continue;
+      // M5 远程火箭炮/长剑导弹车：D 键切换架设模式（固定阵地，射程 +2.5，装填 -20%）
+      if (UNIT_SKILLS.siege.units.includes(u.type)) {
+        u.sieged = !u.sieged;
+        u.path = null;
+        u.oq = [];
+        if (u.sieged) {
+          u.order = { type: 'hold', x: u.x, y: u.y };
+          this.fx.push({ type: 'pulse', side, x: u.x, y: u.y, r: 1.15, ttl: 12, max: 12 });
+          if (side === this.humanSide) {
+            this.events.push({ type: 'siege', x: u.x, y: u.y });
+            if (!anySiege) this.messages.push({ side, text: `⚙ ${UNITS[u.type].name}已架设：射程 +${UNIT_SKILLS.siege.rangeBonus}、装填 -20%（再按 D 收起）`, ttl: 110 });
+          }
+        } else {
+          u.order = { type: 'idle' };
+          if (side === this.humanSide) {
+            this.events.push({ type: 'select', heavy: true });
+            if (!anySiege) this.messages.push({ side, text: `${UNITS[u.type].name}已收起支架，恢复机动`, ttl: 80 });
+          }
+        }
+        anySiege = true;
+        continue;
+      }
       const deploys = UNITS[u.type]?.deploys;
       if (!deploys) continue;
       const tx = Math.floor(u.x) - 1, ty = Math.floor(u.y) - 1;
@@ -870,6 +910,7 @@ export class World {
   }
 
   updateMovement(u) {
+    if (u.sieged) { u.path = null; return; }
     if (!u.path) return;
     const wp = u.path[u.pathi];
     if (!wp) { // 空路径（同格下单）：直接推进队列而非罚站
@@ -877,7 +918,7 @@ export class World {
       if (u.order?.type === 'move' || u.order?.type === 'attackmove') this.arriveAdvance(u);
       return;
     }
-    const step = (u.speed * (this.upgrades[u.side]?.speed || 1)) / TICK_RATE;
+    const step = (u.speed * (this.upgrades[u.side]?.speed || 1) * (u.overclock > 0 ? CRATES.overclockSpeedMul : 1)) / TICK_RATE;
     const distance = dist(u.x, u.y, wp.x, wp.y);
     const reached = distance <= step;
     const nextX = reached ? wp.x : u.x + (wp.x - u.x) * step / distance;
@@ -975,7 +1016,17 @@ export class World {
       if (!u) { b.progress = total; return; } // 出口被堵，等待
       b.queue.shift(); b.progress = 0;
       this.fx.push({ type: 'spawn', x: u.x, y: u.y, ttl: 6, max: 6 }); // 出兵扬尘（渲染层）
-      if (b.side === this.humanSide) {
+      if (item === 'kirov') {
+        // M5 基洛夫升空全图警报广播
+        if (b.side === this.humanSide) {
+          this.messages.push({ side: 'player', text: '✦ 基洛夫重型飞艇已升空（对建筑伤害 +35%）', ttl: 180 });
+          this.events.push({ type: 'kirovAlert', x: u.x, y: u.y });
+        } else if (!this.observing && this.hostile('player', b.side)) {
+          this.messages.push({ side: 'player', text: '⚠ 警告：侦测到敌方基洛夫重型飞艇升空！速建防空火力！', ttl: 220 });
+          this.events.push({ type: 'kirovAlert', x: u.x, y: u.y });
+          this.alerts.push({ x: u.x, y: u.y, ttl: 150, max: 150, side: 'player' });
+        }
+      } else if (b.side === this.humanSide) {
         this.messages.push({ side: b.side, text: `${def.name} 训练完成`, ttl: 90 });
         this.events.push({ type: 'ready', kind: UNITS[item].inf ? 'inf' : 'veh' });
       }
@@ -1219,6 +1270,7 @@ export class World {
     this.separateUnits();
     updateProjectiles(this);
     this.updateStrikes();
+    updatePowersAndCrates(this);
     if (this.strikeAlarm && --this.strikeAlarm.ttl <= 0) this.strikeAlarm = null;
     this.updateRepairPads();
     this.updateAutoRepair();
@@ -1360,7 +1412,12 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
       base(w, seat.side, tx, ty);
     }
   }
-  if (mode.rift) initRift(w);
+  if (mode.rift) {
+    w.nextCrateAt = Infinity;
+    initRift(w);
+  } else {
+    w.nextCrateAt = CRATES.firstAt;
+  }
 
   w.updateFog();
   return w;

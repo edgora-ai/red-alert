@@ -2,7 +2,7 @@
 // 地形/水面/迷雾由 terrain.js 驱动（纯程序化 PBR 贴图，零外部 CDN 依赖），实体为真实 3D 网格
 
 import * as THREE from '../../vendor/three.module.min.js';
-import { T, UNITS, BUILDINGS, WEAPONS, ECON } from '../config.js';
+import { T, UNITS, BUILDINGS, WEAPONS, ECON, POWERS } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { UnitBatches } from './unitBatches.js';
 import { buildUnitModel, buildBuildingModel, makeTree, makeTree2, makeGrassTuft, makeRock, makeOre, makeCrate, makeBarrel, makeSandbags, makeWreck, SIDE_COLORS } from './models.js';
@@ -713,8 +713,8 @@ export class Renderer {
           }
         }
       }
-      // 磁暴瘫痪：单位僵直冒电火花 + 随机小电弧缠绕
-      if (e.kind === 'unit' && e.stun > 0) {
+      // 磁暴/EMP 瘫痪：单位与防御塔僵直冒电火花 + 随机小电弧缠绕
+      if (e.stun > 0) {
         if ((rec.stunT = (rec.stunT ?? 0) - dt) <= 0) {
           rec.stunT = 0.09;
           this.particles.spawn({
@@ -727,6 +727,57 @@ export class Renderer {
           rec.arcT = 0.3 + Math.random() * 0.2;
           this.spawnStunArc(e.x, e.y);
         }
+      }
+      // M5 空降演出：伞兵/补给增援自高空张伞缓降，落地收伞
+      if (e.kind === 'unit' && e.drop > 0) {
+        const k = e.drop / (e.maxDrop || 32);
+        rec.group.position.y = rec.baseY + k * 5.6;
+        if (!rec.chute) {
+          const g = new THREE.Group();
+          const dome = new THREE.Mesh(
+            new THREE.SphereGeometry(0.42, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
+            new THREE.MeshBasicMaterial({ color: 0xf0f5fa, side: THREE.DoubleSide }),
+          );
+          dome.position.y = 1.05;
+          const cord = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.02, 0.26, 0.72, 4, 1, true),
+            new THREE.MeshBasicMaterial({ color: 0xb0bec8, wireframe: true }),
+          );
+          cord.position.y = 0.68;
+          g.add(dome, cord);
+          rec.chute = g;
+          rec.group.add(g);
+        }
+        rec.chute.visible = true;
+      } else if (rec.chute) {
+        rec.chute.visible = false;
+      }
+      // M5 火箭炮/导弹车架设态：琥珀色稳定锚定环
+      if (e.sieged) {
+        if (!rec.siegeRing) {
+          const m = new THREE.Mesh(
+            new THREE.RingGeometry(0.54, 0.72, 8),
+            new THREE.MeshBasicMaterial({ color: 0xffbe4d, side: THREE.DoubleSide, transparent: true, opacity: 0.82, depthWrite: false }),
+          );
+          m.rotation.x = -Math.PI / 2;
+          m.renderOrder = 6;
+          rec.siegeRing = m;
+          this.scene.add(m);
+        }
+        rec.siegeRing.visible = true;
+        rec.siegeRing.position.set(e.x, 0.055, e.y);
+        rec.siegeRing.rotation.z = this.animTime * 0.35;
+      } else if (rec.siegeRing) {
+        rec.siegeRing.visible = false;
+      }
+      // M5 超频金焰微粒
+      if (e.kind === 'unit' && e.overclock > 0 && (rec.ocT = (rec.ocT ?? 0) - dt) <= 0) {
+        rec.ocT = 0.14;
+        this.particles.spawn({
+          x: e.x + (Math.random() - 0.5) * 0.5, y: 0.3, z: e.y + (Math.random() - 0.5) * 0.5,
+          vx: (Math.random() - 0.5) * 0.4, vy: 0.9, vz: (Math.random() - 0.5) * 0.4,
+          life: 0.28, size: 0.11, sizeEnd: 0.02, col0: 0xffe484, col1: 0xff8c24, alpha: 0.9,
+        });
       }
 
       // 动画部件
@@ -835,35 +886,41 @@ export class Renderer {
       }
       if (rec.unitSmokeT !== undefined) rec.unitSmokeT -= dt;
 
-      if (e.flash > 0) {
+      if (e.ironCurtain > 0) {
+        this.flashEntity(rec, 0.52 + Math.sin(this.animTime * 12) * 0.14, 'iron');
+      } else if (e.flash > 0) {
         const hit = Math.min(1, e.flash / 4);
         this.flashEntity(rec, hit * (ud.airframe ? .24 : .38), rec.paint);
       } else if (rec.flashed) {
         this.flashEntity(rec, 0);
       }
 
-      // 统一商业级延迟掉血芯片血条（全模式共享：暗钢底框 + 延迟金色扣血条 + 阵营主色 + 刻度线 + 高光边）
+      // 统一商业级延迟掉血芯片血条（全模式共享：暗钢底框 + 延迟金色扣血条 + 阵营主色 + 泰坦独立护盾条）
       const sel = this.game.selection.has(e.id);
+      const hasShield = (e.maxShield || 0) > 0;
+      const showShield = hasShield && ((e.shield || 0) < e.maxShield - 0.5 || sel || e.hp < e.maxHp - 0.5);
       if (w.rift && e.kind === 'unit' && e.weapon) {
         const zoom = Math.min(1.8, Math.max(1, (this.viewCam?.dist ?? this.cam.dist) * 26 / this.vh));
         syncRiftBar(rec, e, sel, this.animTime, zoom, !w.spectating && w.hostile('player', e.side));
-      } else if (e.hp < e.maxHp - 0.5 || sel) {
+      } else if (e.hp < e.maxHp - 0.5 || sel || showShield) {
         const heavyBar = e.kind === 'building' || e.maxHp >= 550;
         if (!rec.bar) {
           const cv = document.createElement('canvas');
-          cv.width = heavyBar ? 96 : 64; cv.height = heavyBar ? 12 : 10;
+          cv.width = heavyBar ? 96 : 64;
+          cv.height = hasShield ? 18 : heavyBar ? 12 : 10;
           const tex = new THREE.CanvasTexture(cv);
           tex.colorSpace = THREE.SRGBColorSpace;
           const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, fog: false }));
           if (ud.airframe) sp.scale.set(2.25, 0.21, 1);
           else if (e.kind === 'building') sp.scale.set(Math.min(2.4, Math.max(1.25, (e.w || 2) * 0.62)), 0.17, 1);
-          else sp.scale.set(heavyBar ? 1.18 : 0.96, 0.135, 1);
+          else sp.scale.set(heavyBar ? 1.24 : 0.96, hasShield ? 0.23 : 0.135, 1);
           sp.renderOrder = 20;
           rec.bar = sp; rec.barCv = cv; rec.barTex = tex;
           rec.health = 1;
           rec.group.add(sp);
         }
         const hp = Math.max(0, e.hp / e.maxHp);
+        const sh = hasShield ? Math.max(0, (e.shield || 0) / e.maxShield) : 0;
         if (hp < (rec.health ?? 1)) {
           rec.chip = Math.max(rec.health ?? 1, rec.shownChip ?? hp);
           rec.hitTime = this.animTime;
@@ -871,30 +928,39 @@ export class Renderer {
         rec.health = hp;
         const elapsed = this.animTime - (rec.hitTime ?? -1);
         rec.shownChip = elapsed < 0.52 ? hp + Math.max(0, (rec.chip ?? hp) - hp) * Math.min(1, (0.52 - elapsed) / 0.38) : hp;
-        const bw = rec.barCv.width - 4, bh = rec.barCv.height - 4;
-        const live = Math.ceil(bw * hp), chip = Math.ceil(bw * rec.shownChip);
-        if (rec.lastHp !== live || rec.lastChip !== chip) {
-          rec.lastHp = live; rec.lastChip = chip;
+        const bw = rec.barCv.width - 4;
+        const shH = hasShield ? 5 : 0;
+        const hpTop = hasShield ? 8 : 2;
+        const bh = rec.barCv.height - hpTop - 2;
+        const live = Math.ceil(bw * hp), chip = Math.ceil(bw * rec.shownChip), shLive = Math.ceil(bw * sh);
+        if (rec.lastHp !== live || rec.lastChip !== chip || rec.lastSh !== shLive) {
+          rec.lastHp = live; rec.lastChip = chip; rec.lastSh = shLive;
           const c = rec.barCv.getContext('2d');
           c.fillStyle = '#071019'; c.fillRect(0, 0, rec.barCv.width, rec.barCv.height);
           c.strokeStyle = 'rgba(180,210,235,0.38)'; c.lineWidth = 1;
           c.strokeRect(0.5, 0.5, rec.barCv.width - 1, rec.barCv.height - 1);
+          // 泰坦独立能量护盾条（青蓝电光）
+          if (hasShield) {
+            c.fillStyle = '#092233'; c.fillRect(2, 2, bw, shH);
+            c.fillStyle = '#57ecff'; c.fillRect(2, 2, shLive, shH);
+            c.fillStyle = 'rgba(255,255,255,0.55)'; c.fillRect(2, 2, shLive, 1.5);
+          }
           // 延迟掉血金光芯片
-          c.fillStyle = '#ffdf9a'; c.fillRect(2, 2, chip, bh);
+          c.fillStyle = '#ffdf9a'; c.fillRect(2, hpTop, chip, bh);
           // 主血条色（健康阵营色 / 危急琥珀 / 濒死猩红）
           c.fillStyle = hp > 0.32 ? SIDE_COLORS[rec.paint] : hp > 0.18 ? '#ffbe4d' : '#ff5a52';
-          c.fillRect(2, 2, live, bh);
+          c.fillRect(2, hpTop, live, bh);
           // 顶部光泽高光
-          c.fillStyle = 'rgba(255,255,255,0.32)'; c.fillRect(2, 2, live, 1.5);
+          c.fillStyle = 'rgba(255,255,255,0.32)'; c.fillRect(2, hpTop, live, 1.5);
           // 重甲/建筑分段刻度
           if (heavyBar) {
             c.fillStyle = 'rgba(7,16,25,0.72)';
             const segs = e.kind === 'building' ? 5 : 4;
-            for (let i = 1; i < segs; i++) c.fillRect(Math.round(2 + (bw * i) / segs), 2, 1.5, bh);
+            for (let i = 1; i < segs; i++) c.fillRect(Math.round(2 + (bw * i) / segs), hpTop, 1.5, bh);
           }
           rec.barTex.needsUpdate = true;
         }
-        rec.bar.position.y = rec.topY + (ud.airframe ? 0.85 : 0.32);
+        rec.bar.position.y = rec.topY + (ud.airframe ? 0.85 : hasShield ? 0.4 : 0.32);
         rec.bar.visible = true;
       } else if (rec.bar) {
         rec.bar.visible = false;
@@ -1029,6 +1095,10 @@ export class Renderer {
       this.scene.remove(rec.ring);
       this.disposeModel(rec.ring);
     }
+    if (rec.siegeRing) {
+      this.scene.remove(rec.siegeRing);
+      this.disposeModel(rec.siegeRing);
+    }
   }
 
   flashEntity(rec, intensity, side) {
@@ -1041,7 +1111,7 @@ export class Renderer {
         m.userData._emiI = m.material.emissiveIntensity ?? 1;
       }
       if (intensity > 0) {
-        m.material.emissive.setHex(side === 'enemy' ? 0xff9877 : 0x8cdbff);
+        m.material.emissive.setHex(side === 'iron' ? 0xd9183b : side === 'enemy' ? 0xff9877 : 0x8cdbff);
         m.material.emissiveIntensity = intensity;
       } else {
         m.material.emissive.setHex(m.userData._emi);
@@ -1125,7 +1195,47 @@ export class Renderer {
         if ((f.type === 'beam' || f.type === 'tracer' || f.type === 'absorb') && !f.blink && !seen(f.x1, f.y1) && !seen(f.x2, f.y2)) { f.ttl = 0; continue; }
         if ((f.type === 'repair' || f.type === 'novaHit') && !seen(f.x, f.y)) { f.ttl = 0; continue; }
       }
-      if (f.type === 'absorb' && !f._done) {
+      if (f.type === 'shieldHit' && !f._done) {
+        f._done = true;
+        this.particles.ring(f.x, f.y, 0.25, f.r || 1.0, 0x57ecff, 0.26);
+      } else if (f.type === 'scan' && !f._done) {
+        f._done = true;
+        this.particles.ring(f.x, f.y, 0.6, f.r || 10, 0x59e9ff, 0.85);
+        this.particles.ring(f.x, f.y, 0.2, (f.r || 10) * 0.55, 0xa8f6ff, 0.55);
+      } else if (f.type === 'emp' && !f._done) {
+        f._done = true;
+        const r = f.r || 4.5;
+        this.particles.ring(f.x, f.y, 0.3, r, 0x67f0ff, 0.48);
+        this.particles.ring(f.x, f.y, 0.15, r * 1.18, 0xffffff, 0.36);
+        for (let i = 0; i < 24; i++) {
+          const ang = (i / 24) * Math.PI * 2;
+          this.particles.spawn({
+            x: f.x + Math.cos(ang) * 0.5, y: 0.4, z: f.y + Math.sin(ang) * 0.5,
+            vx: Math.cos(ang) * r * 1.9, vy: 1.0 + Math.random() * 1.8, vz: Math.sin(ang) * r * 1.9,
+            life: 0.38, size: 0.18, sizeEnd: 0.02, col0: 0xffffff, col1: 0x45d2ff, alpha: 0.95,
+          });
+        }
+        this.addShake(0.32);
+      } else if (f.type === 'paradrop' && !f._done) {
+        f._done = true;
+        this.particles.ring(f.x, f.y, 0.3, f.r || 2.6, 0xff9a4d, 0.6);
+        for (let i = 0; i < 12; i++) {
+          const ang = (i / 12) * Math.PI * 2;
+          this.particles.spawn({
+            layer: 'smoke', x: f.x + Math.cos(ang) * 0.6, y: 0.25, z: f.y + Math.sin(ang) * 0.6,
+            vx: Math.cos(ang) * 0.8, vy: 0.9, vz: Math.sin(ang) * 0.8,
+            life: 0.7, size: 0.22, sizeEnd: 0.65, col0: 0xffb36b, col1: 0x4a3426, alpha: 0.38, grav: -0.3,
+          });
+        }
+      } else if (f.type === 'ironCurtain' && !f._done) {
+        f._done = true;
+        const r = f.r || 4.2;
+        this.particles.ring(f.x, f.y, 0.4, r, 0xff3b5c, 0.5);
+        this.particles.ring(f.x, f.y, 0.15, r * 0.72, 0xff98aa, 0.35);
+      } else if (f.type === 'crateDrop' && !f._done) {
+        f._done = true;
+        this.particles.ring(f.x, f.y, 0.2, 2.2, 0xffd554, 0.72);
+      } else if (f.type === 'absorb' && !f._done) {
         f._done = true;
         const col = PAINT_HEX[w.paint(f.side)];
         for (let i = 0; i < 4; i++) {
@@ -1558,6 +1668,11 @@ export class Renderer {
     this.projMeshMap?.clear();
     this.projPool?.forEach(m => { m.visible = false; });
     this.lastFogTick = -1;
+    for (const m of this.crateMeshes?.values() ?? []) { this.scene.remove(m); this.disposeModel(m); }
+    this.crateMeshes?.clear();
+    for (const m of this.zoneRings ?? []) { this.scene.remove(m); this.disposeModel(m); }
+    if (this.zoneRings) this.zoneRings.length = 0;
+    if (this.powerAimRing) this.powerAimRing.visible = false;
     for (const sc of this.scorchPool ?? []) sc.visible = false;
     this.scorchCursor = 0;
     if (this.ghostRoot) {
@@ -1740,7 +1855,7 @@ export class Renderer {
   // ---------- 标记/幽灵/集结 ----------
   syncHelpers() {
     const { game, world: w } = this;
-    const item = !w.observing && !game.blinkTarget && !game.novaTarget && !game.superTargeting && w.sides.player.placing;
+    const item = !w.observing && !game.blinkTarget && !game.novaTarget && !game.superTargeting && !game.powerTarget && w.sides.player.placing;
     this.syncBuildZone(item);
     this.syncMarkers();
 
@@ -1820,6 +1935,39 @@ export class Renderer {
       this.superAimRing.scale.setScalar(1 + Math.sin(performance.now() / 200) * 0.04);
     } else if (this.superAimRing) {
       this.superAimRing.visible = false;
+    }
+
+    // M5 指挥官支援技能瞄准圈（按 POWERS[id].radius 与阵营色实时缩放预览）
+    if (game.powerTarget && game.mouseTile && POWERS[game.powerTarget]) {
+      const pdef = POWERS[game.powerTarget];
+      if (!this.powerAimRing) {
+        const g = new THREE.Group();
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.92, 1.0, 48),
+          new THREE.MeshBasicMaterial({ color: 0x59e9ff, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, fog: false }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.renderOrder = 6;
+        const fill = new THREE.Mesh(
+          new THREE.CircleGeometry(0.92, 36),
+          new THREE.MeshBasicMaterial({ color: 0x59e9ff, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false, fog: false }),
+        );
+        fill.rotation.x = -Math.PI / 2;
+        fill.renderOrder = 5;
+        g.add(ring, fill);
+        g.userData = { ring, fill };
+        this.powerAimRing = g;
+        this.scene.add(g);
+      }
+      const hex = parseInt(pdef.color.slice(1), 16);
+      this.powerAimRing.userData.ring.material.color.setHex(hex);
+      this.powerAimRing.userData.fill.material.color.setHex(hex);
+      this.powerAimRing.visible = true;
+      this.powerAimRing.position.set(game.mouseTile.tx + 0.5, 0.08, game.mouseTile.ty + 0.5);
+      const pulse = 1 + Math.sin(this.animTime * 6) * 0.025;
+      this.powerAimRing.scale.setScalar(pdef.radius * pulse);
+    } else if (this.powerAimRing) {
+      this.powerAimRing.visible = false;
     }
 
     // Shift 队列航线：选中单位当前指令 + 排队点连线（职业玩家刚需）
@@ -2086,6 +2234,7 @@ export class Renderer {
 
     this.updateCamera();
     this.syncEntities();
+    this.syncCratesAndZones();
     this.syncProjectiles();
     this.syncFx();
     this.syncHelpers();
@@ -2115,6 +2264,110 @@ export class Renderer {
     this.renderer.render(this.scene, this.cam3);
     this.renderer.setRenderTarget(null);
     this.postfx.end(now / 1000);
+  }
+
+  // ---------- M5 3D 中场补给箱 / 卫星扫描圈 / 星核余烬灼烧区 ----------
+  syncCratesAndZones() {
+    const w = this.world;
+    this.crateMeshes ??= new Map();
+    const liveIds = new Set();
+    for (const c of w.crates ?? []) {
+      liveIds.add(c.id);
+      let g = this.crateMeshes.get(c.id);
+      if (!g) {
+        g = new THREE.Group();
+        const box = new THREE.Mesh(
+          new THREE.BoxGeometry(0.58, 0.48, 0.58),
+          new THREE.MeshStandardMaterial({ color: 0x627c94, roughness: 0.35, metalness: 0.55, emissive: 0x3b2c0a, emissiveIntensity: 0.45 }),
+        );
+        box.position.y = 0.24;
+        box.castShadow = true;
+        const band = new THREE.Mesh(
+          new THREE.BoxGeometry(0.62, 0.14, 0.62),
+          new THREE.MeshBasicMaterial({ color: 0xffe066 }),
+        );
+        band.position.y = 0.26;
+        const cap = new THREE.Mesh(
+          new THREE.BoxGeometry(0.32, 0.08, 0.32),
+          new THREE.MeshBasicMaterial({ color: 0xfff0a0 }),
+        );
+        cap.position.y = 0.51;
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.58, 0.72, 24),
+          new THREE.MeshBasicMaterial({ color: 0xffd554, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.05;
+        ring.renderOrder = 6;
+        const chute = new THREE.Group();
+        const dome = new THREE.Mesh(
+          new THREE.SphereGeometry(0.58, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
+          new THREE.MeshBasicMaterial({ color: 0xf7fbff, side: THREE.DoubleSide }),
+        );
+        dome.position.y = 1.35;
+        const cord = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.03, 0.34, 0.9, 4, 1, true),
+          new THREE.MeshBasicMaterial({ color: 0xd0dce6, wireframe: true }),
+        );
+        cord.position.y = 0.9;
+        chute.add(dome, cord);
+        g.add(box, band, cap, ring, chute);
+        g.userData = { box, band, cap, ring, chute };
+        this.crateMeshes.set(c.id, g);
+        this.scene.add(g);
+      }
+      const dropK = c.drop > 0 ? c.drop / (c.maxDrop || 36) : 0;
+      g.position.set(c.x, 0, c.y);
+      const lift = dropK * 7.5 + (dropK === 0 ? 0.06 + Math.sin(this.animTime * 4 + c.id) * 0.05 : 0);
+      g.userData.box.position.y = 0.24 + lift;
+      g.userData.band.position.y = 0.26 + lift;
+      g.userData.cap.position.y = 0.51 + lift;
+      g.userData.box.rotation.y = this.animTime * 0.9 + c.id;
+      g.userData.band.rotation.y = g.userData.box.rotation.y;
+      g.userData.cap.rotation.y = g.userData.box.rotation.y;
+      g.userData.chute.visible = dropK > 0;
+      g.userData.chute.position.y = lift;
+      const pulse = 0.95 + Math.sin(this.animTime * 5 + c.id) * 0.14;
+      g.userData.ring.scale.setScalar(pulse);
+    }
+    for (const [id, g] of this.crateMeshes) {
+      if (liveIds.has(id)) continue;
+      this.scene.remove(g);
+      this.disposeModel(g);
+      this.crateMeshes.delete(id);
+    }
+
+    // 扫描区 + 余烬裂变灼烧区环形池
+    this.zoneRings ??= [];
+    const zones = [];
+    for (const sc of w.scans ?? []) {
+      if (!w.spectating && !w.allied('player', sc.side)) continue;
+      zones.push({ x: sc.x, y: sc.y, r: sc.r, color: 0x59e9ff, opacity: 0.45, spin: 0.8 });
+    }
+    for (const bz of w.rift?.burnZones ?? []) {
+      zones.push({ x: bz.x, y: bz.y, r: bz.r, color: 0xff7b36, opacity: 0.62, spin: -1.4 });
+    }
+    for (let i = 0; i < zones.length; i++) {
+      let m = this.zoneRings[i];
+      if (!m) {
+        m = new THREE.Mesh(
+          new THREE.RingGeometry(0.88, 1.0, 40),
+          new THREE.MeshBasicMaterial({ color: 0x59e9ff, side: THREE.DoubleSide, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }),
+        );
+        m.rotation.x = -Math.PI / 2;
+        m.renderOrder = 6;
+        this.zoneRings.push(m);
+        this.scene.add(m);
+      }
+      const z = zones[i];
+      m.visible = true;
+      m.position.set(z.x, 0.06, z.y);
+      m.scale.setScalar(z.r * (0.98 + Math.sin(this.animTime * 5 + i) * 0.025));
+      m.rotation.z = this.animTime * z.spin;
+      m.material.color.setHex(z.color);
+      m.material.opacity = z.opacity;
+    }
+    for (let i = zones.length; i < this.zoneRings.length; i++) this.zoneRings[i].visible = false;
   }
 
   resize() {

@@ -1,4 +1,4 @@
-import { RIFT, T, TICK_RATE, UNITS } from '../config.js';
+import { RIFT, RIFT_MODULES, T, TICK_RATE, UNITS } from '../config.js';
 import { applyDamage } from './combat.js';
 import { nearestOpen } from './pathfind.js';
 import { PAINTS } from './roster.js';
@@ -29,6 +29,10 @@ export function initRift(w) {
     nextOrbAt: RIFT.orb.firstAt,
     orbSide: 0,
     streak: { count: 0, until: 0 },
+    modules: w.perSide(() => []),
+    pendingModule: w.perSide(() => null),
+    moduleTier: w.perSide(() => 0),
+    burnZones: [],
   };
   // 河图的两侧桥面在圆盘处加宽；中央平台是第三条通路。
   for (const p of sites) {
@@ -78,6 +82,8 @@ function deployPilot(w, side) {
   const u = w.addUnit(side, 'falcon', x, y);
   u.dir = Math.atan2(p.y - y, p.x - x);
   u.blinkReady = u.fieldReady = 0;
+  u.blinkCharges = hasRiftModule(w, side, 'doubleBlink') ? 2 : 1;
+  u.blinkRecharge = 0;
   r.pilots[side] = { unit: u };
   if (w.tickCount) {
     w.fx.push({ type: 'pulse', side, x, y, r: 1.6, ttl: 12, max: 12 });
@@ -93,7 +99,7 @@ export function blinkPoint(w, u, x, y) {
 }
 
 // 回斩以回溯线段为轴，两端为半圆；普通冲击是线段长度为零的特例。
-function pulse(w, u, radius, damage, end = u) {
+function pulse(w, u, radius, damage, end = u, stun = 0) {
   if (end === u) w.fx.push({ type: 'pulse', x: u.x, y: u.y, side: u.side, r: radius, ttl: 15, max: 15 });
   const dx = end.x - u.x, dy = end.y - u.y, len2 = dx * dx + dy * dy;
   let hits = 0;
@@ -102,16 +108,86 @@ function pulse(w, u, radius, damage, end = u) {
     const x = t.x - u.x, y = t.y - u.y;
     const k = len2 ? Math.max(0, Math.min(1, (x * dx + y * dy) / len2)) : 0;
     if (Math.hypot(x - k * dx, y - k * dy) > radius) continue;
+    if (stun > 0) t.stun = Math.max(t.stun || 0, stun);
     applyDamage(w, t, damage, 'energy', u);
     hits++;
   }
   return hits;
 }
 
+export function hasRiftModule(w, side, id) {
+  return !!w.rift?.modules?.[side]?.includes(id);
+}
+
+export function pickRiftModule(w, side, id) {
+  const r = w.rift;
+  if (!r || w.winner || !RIFT_MODULES.pool[id]) return false;
+  const owned = r.modules?.[side];
+  if (!owned || owned.includes(id)) return false;
+  const pending = r.pendingModule?.[side];
+  if (pending && !pending.choices.includes(id)) return false;
+  owned.push(id);
+  if (r.pendingModule) r.pendingModule[side] = null;
+  const hero = r.pilots[side]?.unit;
+  if (id === 'doubleBlink' && hero && !hero.dead) {
+    hero.blinkCharges = 2;
+    hero.blinkReady = Math.min(hero.blinkReady || 0, w.tickCount);
+  }
+  if (side === w.humanSide) {
+    const mod = RIFT_MODULES.pool[id];
+    w.messages.push({ side: 'player', text: `✦ 已装配战术模组「${mod.name}」：${mod.desc}`, ttl: 150 });
+    w.events.push({ type: 'promote', x: hero?.x ?? 48, y: hero?.y ?? 48 });
+    if (hero) w.fx.push({ type: 'text', text: `模组：${mod.name}`, color: '#7df9ff', x: hero.x, y: hero.y - 0.8, ttl: 75, max: 75 });
+  }
+  return true;
+}
+
+function checkModuleOffers(w) {
+  const r = w.rift;
+  const allIds = Object.keys(RIFT_MODULES.pool);
+  for (const side of w.sideIds) {
+    if (w.eliminated.has(side) || r.pendingModule[side]) continue;
+    const tier = r.moduleTier[side];
+    if (tier >= RIFT_MODULES.thresholds.length) continue;
+    const score = r.score[w.teamOf(side)] || 0;
+    if (score < RIFT_MODULES.thresholds[tier]) continue;
+    r.moduleTier[side] = tier + 1;
+    const pool = allIds.filter(id => !r.modules[side].includes(id));
+    // 确定性 Fisher-Yates 洗牌取 3 项
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(w.rng() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const choices = pool.slice(0, 3);
+    if (!choices.length) continue;
+    if (side === w.humanSide) {
+      r.pendingModule[side] = { tier: r.moduleTier[side], choices };
+      w.messages.push({ side: 'player', text: `✦ 白隼战术模组解锁（阶段 ${r.moduleTier[side]}）：在下方三选一强化`, ttl: 180 });
+      w.events.push({ type: 'novaReady' });
+    } else {
+      pickRiftModule(w, side, choices[Math.floor(w.rng() * choices.length)]);
+    }
+  }
+}
+
 function releaseField(w, u, anchor) {
-  const damage = RIFT.field.damage + u.field.charge;
+  const absorbed = u.field.charge;
+  const damage = RIFT.field.damage + absorbed;
   u.field = null;
-  const hits = pulse(w, u, anchor ? RIFT.field.echoRadius : RIFT.field.radius, damage, anchor);
+  const stun = hasRiftModule(w, u.side, 'fieldStun') ? 36 : 0;
+  const hits = pulse(w, u, anchor ? RIFT.field.echoRadius : RIFT.field.radius, damage, anchor, stun);
+  if (hasRiftModule(w, u.side, 'fieldHeal') && absorbed > 0) {
+    const healAmt = absorbed * 0.45;
+    for (const ally of w.entities.values()) {
+      if (ally.kind !== 'unit' || ally.dead || !w.allied(ally.side, u.side) || UNITS[ally.type]?.fly) continue;
+      if (distance(ally, u) > RIFT.field.radius + 1) continue;
+      const h = Math.min(ally.maxHp - ally.hp, healAmt);
+      if (h > 0) {
+        ally.hp += h;
+        w.fx.push({ type: 'repair', side: u.side, x: ally.x, y: ally.y, ttl: 10, max: 10 });
+      }
+    }
+  }
   if (anchor && hits && u.side === w.humanSide) {
     w.fx.push({ type: 'text', text: `回斩 ×${hits}`, color: '#ffcf70', x: u.x, y: u.y, ttl: 60, max: 60 });
   }
@@ -126,8 +202,9 @@ export function addNovaCharge(w, side, amount) {
   if (!w.rift || !amount || w.winner) return;
   const c = w.rift.charge;
   if (c[side] === undefined) return;
+  const mul = hasRiftModule(w, side, 'overcharge') ? 1.25 : 1;
   const wasReady = c[side] >= RIFT.nova.maxCharge;
-  c[side] = Math.min(RIFT.nova.maxCharge, c[side] + amount);
+  c[side] = Math.min(RIFT.nova.maxCharge, c[side] + amount * mul);
   if (!wasReady && c[side] >= RIFT.nova.maxCharge && side === w.humanSide) {
     w.messages.push({ side: 'player', text: '✦ 终极技「星穹裂变」充能完毕！按 Tab 选点释放', ttl: 160 });
     w.events.push({ type: 'novaReady' });
@@ -210,6 +287,9 @@ function detonateNova(w, n) {
     }
   }
   w.fx.push({ type: 'novaHit', side: n.side, x: n.x, y: n.y, r: RIFT.nova.radius, ttl: 28, max: 28 });
+  if (hasRiftModule(w, n.side, 'novaBurn')) {
+    w.rift.burnZones.push({ side: n.side, x: n.x, y: n.y, r: RIFT.nova.radius * 0.9, ttl: 5 * TICK_RATE, max: 5 * TICK_RATE });
+  }
   if (n.side === w.humanSide && hits >= 2) {
     w.fx.push({ type: 'text', text: `星穹裂变 ×${hits}`, color: '#7df9ff', x: n.x, y: n.y, ttl: 65, max: 65 });
   }
@@ -231,13 +311,17 @@ export function castRiftSkill(w, side, cmd) {
     }
     return true;
   }
+  const cdMul = hasRiftModule(w, side, 'overcharge') ? 0.8 : 1;
   if (cmd.type === 'field') {
     if (now < u.fieldReady) return false;
     u.field = { until: now + RIFT.field.duration, charge: 0 };
-    u.fieldReady = now + RIFT.field.cooldown;
+    u.fieldReady = now + Math.round(RIFT.field.cooldown * cdMul);
   } else {
     const a = u.anchor;
-    if (!a && now < u.blinkReady) return false;
+    const double = hasRiftModule(w, side, 'doubleBlink');
+    if (double) {
+      if (!a && (u.blinkCharges ?? 1) <= 0) return false;
+    } else if (!a && now < u.blinkReady) return false;
     const dest = a || blinkPoint(w, u, cmd.x, cmd.y);
     if (a ? anchorBlocked(w, a) : !dest.valid) return false;
     const echo = !!(a && u.field);
@@ -247,7 +331,14 @@ export function castRiftSkill(w, side, cmd) {
       if (echo) releaseField(w, u, a);
     } else {
       u.anchor = { x: u.x, y: u.y, hp: u.hp, until: now + RIFT.blink.recall };
-      u.blinkReady = now + RIFT.blink.cooldown;
+      const blinkCd = Math.round(RIFT.blink.cooldown * cdMul);
+      if (double) {
+        u.blinkCharges = Math.max(0, (u.blinkCharges ?? 2) - 1);
+        if (!u.blinkRecharge || u.blinkRecharge <= now) u.blinkRecharge = now + blinkCd;
+        u.blinkReady = u.blinkCharges > 0 ? now : u.blinkRecharge;
+      } else {
+        u.blinkReady = now + blinkCd;
+      }
     }
     const ttl = echo ? 26 : 14;
     w.fx.push({ type: 'beam', side, echo, blink: true, x1: u.x, y1: u.y, x2: dest.x, y2: dest.y, alt1: 0.65, alt2: 0.65,
@@ -329,11 +420,29 @@ export function updateRift(w) {
       detonateNova(w, n);
     }
   }
+  // 余烬裂变残留灼烧区（每 10 tick 结算一次 28 DPS 能量灼伤）
+  for (let i = r.burnZones.length - 1; i >= 0; i--) {
+    const z = r.burnZones[i];
+    if (z.ttl % 10 === 0) {
+      const caster = r.pilots[z.side]?.unit || { side: z.side, dead: false, id: -1 };
+      for (const t of [...w.entities.values()]) {
+        if (t.dead || t.kind !== 'unit' || !w.hostile(z.side, t.side)) continue;
+        if (distance(t, z) <= z.r) applyDamage(w, t, 28 / 3, 'energy', caster);
+      }
+    }
+    if (--z.ttl <= 0) r.burnZones.splice(i, 1);
+  }
   for (const side of w.sideIds) {
     const { unit: u, respawnAt } = r.pilots[side];
     if (!u) {
       if (now >= respawnAt && w.buildingsOf(side).some(b => b.type === 'yard')) deployPilot(w, side);
       continue;
+    }
+    if (hasRiftModule(w, side, 'doubleBlink') && (u.blinkCharges ?? 1) < 2 && now >= (u.blinkRecharge || 0)) {
+      u.blinkCharges = Math.min(2, (u.blinkCharges ?? 0) + 1);
+      const cdMul = hasRiftModule(w, side, 'overcharge') ? 0.8 : 1;
+      u.blinkRecharge = u.blinkCharges < 2 ? now + Math.round(RIFT.blink.cooldown * cdMul) : 0;
+      u.blinkReady = u.blinkCharges > 0 ? now : u.blinkRecharge;
     }
     if (u.anchor && now >= u.anchor.until) u.anchor = null;
     if (u.field && now >= u.field.until) releaseField(w, u);
@@ -380,6 +489,7 @@ export function updateRift(w) {
     for (const side of holders) addNovaCharge(w, side, RIFT.nova.holdRate);
     if (++r.score[r.control] >= RIFT.goal) w.checkWinner();
   }
+  checkModuleOffers(w);
 }
 
 export function pilotNeedsRally(rift, side) {
