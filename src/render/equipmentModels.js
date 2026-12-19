@@ -1,59 +1,109 @@
-// PR #10 商业级常规主力载具、无人机、基地核心建筑与防御炮塔精雕 CAD 模型库
-// 与 heroModels.js 同源工艺：双段倒角装甲 (ExtrudeGeometry bevel)、车削曲面 (LatheGeometry)、
-// 实体管线与冷却管道 (TubeGeometry)、反应装甲块、车长遥控武器站与多材质 PBR 高光。
-// 严格兼容 UnitBatches 合批（批处理单位首网格恒为 MeshStandardMaterial 且不依赖共享 map）。
+// PR #10 商业级军工硬表面 CAD 模型库（全套 9 款主力载具/无人机 + 13 栋基地核心建筑与防御炮塔）
+// 核心工艺：
+// - sculptPlan：任意 XZ 多边形斜甲成型 + 顶部收口/外扩锥度 + 双段倒角 + 自动三向无拉伸世界 UV
+// - archVault：弧形拱顶钢肋机库成型；LatheGeometry 车削炮管/双曲冷却塔/抛物面雷达锅/储罐
+// - TubeGeometry 实体液压杆、冷却管线、桁架吊臂；militaryTextures.js 多通道焊接装甲/铸钢/混凝土/履带/百叶 PBR
+// - 严格兼容 UnitBatches 合批（批处理单位首网格恒为 MeshStandardMaterial，含 emissive 与有限 color）
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { armorPbr } from './textures.js';
+import {
+  hullPlatePbr, industrialSteelPbr, concreteBunkerPbr, treadPbr, slatVentPbr,
+} from './militaryTextures.js';
 import { PAINT_HEX } from '../sim/roster.js';
 
-const DARK = 0x181d24;
-const GUNMETAL = 0x2a333f;
-const CHROME = 0xc2d2e2;
-const COPPER = 0xd48a3e;
+const DARK = 0x1a1f26;
+const GUNMETAL = 0x2c3540;
+const CHROME = 0xbecad6;
+const COPPER = 0xc97f3b;
+const CRANE_YEL = 0xc9922c;
 
 function eqPalette(side) {
   const isP = side === 'player', isE = side === 'enemy';
-  const paintHex = isP ? 0x1b62b8 : isE ? 0xb5261e : (PAINT_HEX[side] ?? 0xb89c54);
-  const accentHex = isP ? 0x38ecff : isE ? 0xff4a24 : (PAINT_HEX[side] ?? 0xffd268);
-  const deepHex = isP ? 0x20354b : isE ? 0x451c1d : new THREE.Color(paintHex).multiplyScalar(0.32).getHex();
-  const darkPaintHex = isP ? 0x103d75 : isE ? 0x6b1714 : new THREE.Color(paintHex).multiplyScalar(0.54).getHex();
+  const paintHex = isP ? 0x255a96 : isE ? 0xa32b24 : (PAINT_HEX[side] ?? 0x9c864e);
+  const accentHex = isP ? 0x48dcff : isE ? 0xff5a2c : (PAINT_HEX[side] ?? 0xffcc5c);
+  const deepHex = isP ? 0x233345 : isE ? 0x3e1f20 : new THREE.Color(paintHex).multiplyScalar(0.36).getHex();
+  const trimHex = isP ? 0x9eb0c0 : isE ? 0xc29368 : 0xbdb396;
   return {
     paint: paintHex,
-    paintDark: darkPaintHex,
-    trim: isP ? 0xaec2d4 : isE ? 0xd49b62 : 0xc8be9c,
     deep: deepHex,
-    steel: 0x526376,
-    carbon: 0x151e28,
-    ink: 0x0e151f,
-    glass: isP ? 0x0f3652 : isE ? 0x421814 : 0x1c2a38,
+    trim: trimHex,
+    steel: 0x4a5765,
+    steelDark: 0x2d3640,
+    carbon: 0x1a212a,
+    glass: isP ? 0x123952 : isE ? 0x3f1b18 : 0x20303d,
     accentHex,
-    amberHex: 0xffa430,
-    redHex: 0xff3b22,
+    amberHex: 0xf59e2d,
+    redHex: 0xe63c28,
   };
 }
 
-function pbr(color, o = {}) {
-  const useWear = !o.em && !o.map && !o.noWear && (o.metal ?? 0.38) >= 0.22 && (o.metal ?? 0.38) <= 0.86;
-  const armor = useWear ? armorPbr() : null;
-  const isBareMetal = (o.metal ?? 0.38) >= 0.64;
-  return new THREE.MeshStandardMaterial({
-    color: o.map ? 0xffffff : color,
-    map: o.map ?? null,
-    normalMap: armor?.normalMap ?? null,
-    normalScale: new THREE.Vector2(0.18, 0.18),
-    roughnessMap: armor?.roughnessMap ?? null,
-    roughness: o.rough ?? (armor ? (isBareMetal ? 0.44 : 0.64) : 0.48),
-    metalness: o.metal ?? (armor ? 0.38 : 0.38),
+// ---------- 材质工厂（带真实焊接装甲/铸钢/混凝土/履带/百叶漫反射+法线+粗糙度） ----------
+function makeMats(side) {
+  const p = eqPalette(side);
+  const hullTex = hullPlatePbr(p.paint, p.trim, { rx: 1.0, ry: 1.0 });
+  const deepTex = hullPlatePbr(p.deep, p.trim, { rx: 1.1, ry: 1.1 });
+  const trimTex = hullPlatePbr(p.trim, 0xdce6f0, { rx: 1.1, ry: 1.1 });
+  const steelTex = industrialSteelPbr(p.steel, { rx: 1.2, ry: 1.2 });
+  const steelDarkTex = industrialSteelPbr(p.steelDark, { rx: 1.3, ry: 1.3 });
+  const concTex = concreteBunkerPbr(0x888d8d, { rx: 1.2, ry: 1.2 });
+  const treadTex = treadPbr();
+  const ventTex = slatVentPbr();
+  const wear = armorPbr();
+
+  const textured = (hex, tex, o = {}) => new THREE.MeshStandardMaterial({
+    color: tex?.map ? 0xffffff : hex,
+    map: tex?.map ?? null,
+    normalMap: tex?.normalMap ?? wear?.normalMap ?? null,
+    normalScale: new THREE.Vector2(o.ns ?? 0.65, o.ns ?? 0.65),
+    roughnessMap: tex?.roughnessMap ?? wear?.roughnessMap ?? null,
+    roughness: o.rough ?? 0.72,
+    metalness: o.metal ?? 0.36,
+    envMapIntensity: o.env ?? 0.85,
+  });
+
+  const plain = (hex, o = {}) => new THREE.MeshStandardMaterial({
+    color: hex,
+    normalMap: o.noWear ? null : (wear?.normalMap ?? null),
+    normalScale: new THREE.Vector2(0.22, 0.22),
+    roughnessMap: o.noWear ? null : (wear?.roughnessMap ?? null),
+    roughness: o.rough ?? 0.50,
+    metalness: o.metal ?? 0.55,
     emissive: o.em ?? 0x000000,
     emissiveIntensity: o.emi ?? 1,
     transparent: o.alpha !== undefined,
     opacity: o.alpha ?? 1,
-    envMapIntensity: o.env ?? (isBareMetal ? 1.05 : 0.85),
+    envMapIntensity: o.env ?? 0.95,
     side: o.side ?? THREE.FrontSide,
   });
+
+  return {
+    p,
+    paint: textured(p.paint, hullTex, { rough: 0.74, metal: 0.34, ns: 0.78 }),
+    deep: textured(p.deep, deepTex, { rough: 0.78, metal: 0.36, ns: 0.72 }),
+    trim: textured(p.trim, trimTex, { rough: 0.66, metal: 0.42, ns: 0.62 }),
+    steel: textured(p.steel, steelTex, { rough: 0.52, metal: 0.66, ns: 0.75 }),
+    steelDark: textured(p.steelDark, steelDarkTex, { rough: 0.58, metal: 0.62, ns: 0.72 }),
+    conc: textured(0x888d8d, concTex, { rough: 0.88, metal: 0.12, ns: 0.85, env: 0.65 }),
+    tread: textured(DARK, treadTex, { rough: 0.84, metal: 0.28, ns: 0.95, env: 0.65 }),
+    vent: textured(0x1b222a, ventTex, { rough: 0.68, metal: 0.48, ns: 0.95 }),
+    gun: plain(GUNMETAL, { rough: 0.36, metal: 0.82, env: 1.1 }),
+    dark: plain(DARK, { rough: 0.80, metal: 0.24, noWear: true }),
+    chrome: plain(CHROME, { rough: 0.24, metal: 0.88, noWear: true, env: 1.2 }),
+    copper: plain(COPPER, { rough: 0.32, metal: 0.84, env: 1.1 }),
+    crane: textured(CRANE_YEL, hullPlatePbr(CRANE_YEL, 0x26282a, { rx: 1.2, ry: 1.2 }), { rough: 0.66, metal: 0.36, ns: 0.7 }),
+    glass: plain(p.glass, { rough: 0.14, metal: 0.85, em: p.accentHex, emi: 0.25, noWear: true, env: 1.3 }),
+    // 克制式战术微光（绝不使用宽大塑料霓虹灯条，只做细小光学瞄具/信号灯）
+    glow: plain(p.accentHex, { em: p.accentHex, emi: 1.35, rough: 0.22, metal: 0.15, noWear: true }),
+    energy: plain(p.accentHex, { em: p.accentHex, emi: 2.0, rough: 0.18, metal: 0.1, noWear: true }),
+    amber: plain(p.amberHex, { em: p.amberHex, emi: 1.45, rough: 0.22, metal: 0.15, noWear: true }),
+    red: plain(p.redHex, { em: p.redHex, emi: 1.35, rough: 0.22, metal: 0.15, noWear: true }),
+    plain,
+    textured,
+  };
 }
 
+// ---------- 硬表面雕塑几何工具 ----------
 function place(m, x = 0, y = 0, z = 0, o = {}) {
   m.position.set(x, y, z);
   if (o.rx) m.rotation.x = o.rx;
@@ -65,34 +115,96 @@ function place(m, x = 0, y = 0, z = 0, o = {}) {
   return m;
 }
 
-function bevelPlate(pts, depth, mat, o = {}) {
+// 为任意多面体自动生成世界比例三向投影 UV（确保斜面/倒角/弧面贴图绝不拉伸）
+function applyBoxUVs(geo, uvScale = 0.85) {
+  geo.computeVertexNormals();
+  const pos = geo.attributes.position;
+  const nor = geo.attributes.normal;
+  const uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const ax = Math.abs(nor.getX(i)), ay = Math.abs(nor.getY(i)), az = Math.abs(nor.getZ(i));
+    if (ay >= ax && ay >= az) {
+      uv[i * 2] = x * uvScale + 0.5;
+      uv[i * 2 + 1] = z * uvScale + 0.5;
+    } else if (ax >= az) {
+      uv[i * 2] = z * uvScale + 0.5;
+      uv[i * 2 + 1] = y * uvScale + 0.5;
+    } else {
+      uv[i * 2] = x * uvScale + 0.5;
+      uv[i * 2 + 1] = y * uvScale + 0.5;
+    }
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return geo;
+}
+
+// 打破“直来直去”的核心原语：按水平 XZ 任意多边形轮廓垂直挤出，支持顶面收口/外扩斜甲 + 双段倒角 + 三向世界 UV
+function sculptPlan(xzPts, height, mat, o = {}) {
   const shape = new THREE.Shape();
-  pts.forEach(([px, py], i) => (i ? shape.lineTo(px, py) : shape.moveTo(px, py)));
+  xzPts.forEach(([px, pz], i) => (i ? shape.lineTo(px, -pz) : shape.moveTo(px, -pz)));
   shape.closePath();
-  const bevel = o.bevel ?? Math.min(0.022, depth * 0.22);
+  const bevel = o.bevel ?? Math.min(0.022, height * 0.20);
+  const coreH = Math.max(0.01, height - bevel * 2);
   const geo = new THREE.ExtrudeGeometry(shape, {
-    depth,
+    depth: coreH,
     bevelEnabled: bevel > 0,
     bevelThickness: bevel,
-    bevelSize: bevel * 0.82,
+    bevelSize: bevel * 0.85,
     bevelSegments: o.seg ?? 2,
     curveSegments: 6,
   });
-  geo.translate(0, 0, -depth * 0.5);
+  geo.rotateX(-Math.PI / 2);
+  // 基准底面落至 y = 0
+  geo.translate(0, bevel, 0);
+
+  const tsX = o.topScaleX ?? o.topScale ?? 1;
+  const tsZ = o.topScaleZ ?? o.topScale ?? 1;
+  const shiftX = o.topShiftX ?? 0;
+  if (tsX !== 1 || tsZ !== 1 || shiftX !== 0) {
+    let cx = 0, cz = 0;
+    for (const [px, pz] of xzPts) { cx += px; cz += pz; }
+    cx /= xzPts.length; cz /= xzPts.length;
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i);
+      const t = Math.max(0, Math.min(1, y / (height || 1)));
+      const sx = 1 + (tsX - 1) * t;
+      const sz = 1 + (tsZ - 1) * t;
+      pos.setX(i, cx + (pos.getX(i) - cx) * sx + shiftX * t);
+      pos.setZ(i, cz + (pos.getZ(i) - cz) * sz);
+    }
+  }
+  applyBoxUVs(geo, o.uvScale ?? 0.9);
   return place(new THREE.Mesh(geo, mat), o.x ?? 0, o.y ?? 0, o.z ?? 0, o);
 }
 
-function bevelBox(w, h, d, mat, x = 0, y = 0, z = 0, o = {}) {
-  const hw = w * 0.5, hh = h * 0.5;
-  const ch = Math.min(o.chamfer ?? Math.min(w, h) * 0.14, hw * 0.44, hh * 0.44);
-  const pts = [
-    [-hw + ch, -hh], [hw - ch, -hh], [hw, -hh + ch], [hw, hh - ch],
-    [hw - ch, hh], [-hw + ch, hh], [-hw, hh - ch], [-hw, -hh + ch],
-  ];
-  return bevelPlate(pts, Math.max(0.01, d - (o.bevel ?? 0.014) * 1.4), mat, {
-    bevel: o.bevel ?? Math.min(0.015, w * 0.12, h * 0.12, d * 0.18),
-    x, y, z, ...o,
+// 侧剖面（XY 轮廓）沿 Z 轴挤出（适合履带包体、弧形穹顶机库与楔形侧甲）
+function sculptSide(xyPts, depth, mat, o = {}) {
+  const shape = new THREE.Shape();
+  xyPts.forEach(([px, py], i) => (i ? shape.lineTo(px, py) : shape.moveTo(px, py)));
+  shape.closePath();
+  const bevel = o.bevel ?? Math.min(0.02, depth * 0.16);
+  const coreD = Math.max(0.01, depth - bevel * 2);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: coreD,
+    bevelEnabled: bevel > 0,
+    bevelThickness: bevel,
+    bevelSize: bevel * 0.8,
+    bevelSegments: o.seg ?? 2,
+    curveSegments: 8,
   });
+  geo.translate(0, 0, -coreD * 0.5);
+  applyBoxUVs(geo, o.uvScale ?? 0.9);
+  return place(new THREE.Mesh(geo, mat), o.x ?? 0, o.y ?? 0, o.z ?? 0, o);
+}
+
+// 八角斜切底座/甲板多边形生成器
+function octPts(hx, hz, ch = Math.min(hx, hz) * 0.28) {
+  return [
+    [-hx + ch, -hz], [hx - ch, -hz], [hx, -hz + ch], [hx, hz - ch],
+    [hx - ch, hz], [-hx + ch, hz], [-hx, hz - ch], [-hx, -hz + ch],
+  ];
 }
 
 function lathePart(pairs, mat, o = {}) {
@@ -102,7 +214,19 @@ function lathePart(pairs, mat, o = {}) {
 
 function pipeTube(points, radius, mat, o = {}) {
   const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
-  return place(new THREE.Mesh(new THREE.TubeGeometry(curve, o.tubular ?? 12, radius, o.radial ?? 7, false), mat), 0, 0, 0, o);
+  return place(new THREE.Mesh(new THREE.TubeGeometry(curve, o.tubular ?? 14, radius, o.radial ?? 8, false), mat), 0, 0, 0, o);
+}
+
+function strut(a, b, r, mat) {
+  const p1 = new THREE.Vector3(...a), p2 = new THREE.Vector3(...b);
+  const dir = p2.clone().sub(p1);
+  const len = dir.length();
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 6), mat);
+  m.position.copy(p1).addScaledVector(dir, 0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
 }
 
 function cyl(rt, rb, h, mat, x = 0, y = 0, z = 0, o = {}) {
@@ -110,128 +234,138 @@ function cyl(rt, rb, h, mat, x = 0, y = 0, z = 0, o = {}) {
 }
 
 function box(w, h, d, mat, x = 0, y = 0, z = 0, o = {}) {
-  return place(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat), x, y, z, o);
+  const geo = new THREE.BoxGeometry(w, h, d);
+  if (!o.rawUv) applyBoxUVs(geo, o.uvScale ?? 0.9);
+  return place(new THREE.Mesh(geo, mat), x, y, z, o);
 }
 
 function sph(r, mat, x = 0, y = 0, z = 0, o = {}) {
   return place(new THREE.Mesh(new THREE.SphereGeometry(r, o.seg ?? 14, o.hseg ?? 10), mat), x, y, z, o);
 }
 
-// 车削精雕主炮管（热护套 + 抽烟装置凸鼓 + 炮口制退器，带后坐挂点 baseX）
-function cadBarrel(len, r, x, y, z, matGun, matDark, matAccent = null) {
+// 车削精雕重型主炮（热护套分段 + 抽烟装置凸鼓 + 炮口制退器开孔 + 基准传感头）
+function cadBarrel(len, r, x, y, z, mGun, mDark, mSteel) {
   const g = new THREE.Group();
   const pairs = [
-    [r * 1.15, -len * 0.50],
-    [r * 1.12, -len * 0.22],
-    [r * 1.38, -len * 0.16], // 抽烟装置（Bore Evacuator）
-    [r * 1.38,  len * 0.04],
-    [r * 0.96,  len * 0.08],
-    [r * 0.88,  len * 0.40],
-    [r * 1.35,  len * 0.43], // 炮口制退器
-    [r * 1.35,  len * 0.50],
-    [r * 0.65,  len * 0.50],
+    [r * 1.25, -len * 0.50],
+    [r * 1.18, -len * 0.24],
+    [r * 1.48, -len * 0.18], // 抽烟装置 Bore Evacuator
+    [r * 1.48,  len * 0.04],
+    [r * 1.00,  len * 0.08],
+    [r * 0.92,  len * 0.40],
+    [r * 1.42,  len * 0.43], // 多腔炮口制退器
+    [r * 1.42,  len * 0.50],
+    [r * 0.62,  len * 0.50],
   ];
-  g.add(lathePart(pairs, matGun, { seg: 12, rz: -Math.PI / 2 }));
-  g.add(cyl(r * 1.48, r * 1.48, len * 0.09, matDark, len * 0.46, 0, 0, { seg: 8, rz: -Math.PI / 2 }));
-  if (matAccent) {
-    g.add(box(len * 0.24, r * 0.55, r * 0.55, matAccent, len * 0.22, r * 0.95, 0, { noShadow: true }));
-  }
+  g.add(lathePart(pairs, mGun, { seg: 14, rz: -Math.PI / 2 }));
+  g.add(cyl(r * 1.56, r * 1.56, len * 0.075, mDark, len * 0.46, 0, 0, { seg: 8, rz: -Math.PI / 2 }));
+  g.add(box(len * 0.05, r * 0.7, r * 0.35, mSteel, len * 0.46, r * 1.35, 0)); // 炮口基准传感器
   g.position.set(x, y, z);
   g.userData.baseX = x;
   return g;
 }
 
-// 重型越野车轮（轮胎面 + 金属轮毂 + 中心轴帽）
-function cadWheel(r, w, x, z, matTire, matHub) {
+// 深花纹重型越野车轮（胎冠 + 凹陷轮辋 + 金属六孔轮毂 + 中央轴头）
+function cadWheel(r, w, x, z, mTire, mHub, mDark) {
   const g = new THREE.Group();
-  g.add(cyl(r, r, w, matTire, 0, 0, 0, { seg: 12, rx: Math.PI / 2 }));
-  g.add(cyl(r * 0.56, r * 0.56, w * 1.08, matHub, 0, 0, 0, { seg: 8, rx: Math.PI / 2 }));
+  g.add(cyl(r, r, w, mTire, 0, 0, 0, { seg: 14, rx: Math.PI / 2 }));
+  g.add(cyl(r * 0.64, r * 0.64, w * 1.06, mDark, 0, 0, 0, { seg: 10, rx: Math.PI / 2 }));
+  g.add(cyl(r * 0.46, r * 0.46, w * 1.14, mHub, 0, 0, 0, { seg: 8, rx: Math.PI / 2 }));
+  g.add(cyl(r * 0.18, r * 0.18, w * 1.22, mDark, 0, 0, 0, { seg: 6, rx: Math.PI / 2 }));
   g.position.set(x, r, z);
   return g;
 }
 
-// ================= 1. 猎豹 II 主战坦克（cheetah）& 暴君双管重坦（tyrant） =================
+// =========================================================================
+// 1. 猎豹 II 主战坦克 (cheetah — 豹 2A7 箭头楔形复合装甲)
+//    & 暴君双管重坦 (tyrant — 重型六角破甲炮塔 + 倾斜 ERA + 双外挂副油箱)
+// =========================================================================
 export function buildCadTank(side, heavy = false) {
-  const p = eqPalette(side);
-  const mPaint = pbr(p.paint, { rough: 0.64, metal: 0.36 });
-  const mDeep = pbr(p.deep, { rough: 0.68, metal: 0.34 });
-  const mTrim = pbr(p.trim, { rough: 0.56, metal: 0.44 });
-  const mSteel = pbr(p.steel, { rough: 0.44, metal: 0.68 });
-  const mGun = pbr(GUNMETAL, { rough: 0.34, metal: 0.80 });
-  const mDark = pbr(DARK, { rough: 0.78, metal: 0.24, noWear: true });
-  const mGlow = pbr(p.accentHex, { em: p.accentHex, emi: 1.35, rough: 0.25, metal: 0.1, noWear: true });
-  const mTail = pbr(p.redHex, { em: p.redHex, emi: 1.35, rough: 0.25, metal: 0.1, noWear: true });
-
+  const M = makeMats(side);
   const g = new THREE.Group();
-  const hullW = heavy ? 0.62 : 0.50;
   const trackZ = heavy ? 0.37 : 0.305;
 
-  // 1) 斜切楔形复合成型主车体（作为首网格满足 UnitBatches 首材质 emissive 要求）
-  const hullPts = heavy
-    ? [[-0.56, 0.10], [0.46, 0.10], [0.60, 0.20], [0.54, 0.32], [0.22, 0.36], [-0.52, 0.35], [-0.58, 0.24]]
-    : [[-0.52, 0.10], [0.44, 0.10], [0.58, 0.19], [0.48, 0.31], [0.16, 0.34], [-0.48, 0.33], [-0.54, 0.22]];
-  g.add(bevelPlate(hullPts, hullW, mPaint, { bevel: 0.018 }));
-  // 上车体深色复合盖甲 + 后部发动机散热格栅百叶
-  g.add(bevelBox(0.74, 0.06, hullW * 0.84, mDeep, -0.06, 0.355, 0, { bevel: 0.01 }));
-  for (let gi = 0; gi < 3; gi++) {
-    g.add(box(0.065, 0.032, hullW * 0.66, mDark, -0.44 + gi * 0.095, 0.382, 0));
-  }
-  // 首上防滑斜装甲板 + 暴君首上反应装甲块
-  g.add(bevelBox(0.24, 0.04, hullW * 0.72, heavy ? mSteel : mDeep, 0.36, 0.31, 0, { rz: -0.36, bevel: 0.008 }));
-  if (heavy) {
-    for (const ez of [-0.14, 0, 0.14]) {
-      g.add(bevelBox(0.16, 0.045, 0.11, mDark, 0.37, 0.33, ez, { rz: -0.36, bevel: 0.005 }));
-    }
-  }
+  // 1) 首网格（MeshStandardMaterial，兼容 UnitBatches 受击闪光）：斜角收口复合成型车体（打破矩形！）
+  const hullXZ = heavy
+    ? [[-0.56, -0.28], [0.36, -0.32], [0.60, -0.22], [0.60, 0.22], [0.36, 0.32], [-0.56, 0.28]]
+    : [[-0.52, -0.24], [0.34, -0.26], [0.58, -0.17], [0.58, 0.17], [0.34, 0.26], [-0.52, 0.24]];
+  g.add(sculptPlan(hullXZ, 0.24, M.paint, { y: 0.11, topScaleX: 0.88, topScaleZ: 0.84, topShiftX: -0.04, bevel: 0.018 }));
+  // 上车体暗钢防滑甲板 + 独立百叶散热窗 + 驾驶舱潜望镜凸包
+  g.add(sculptPlan(octPts(heavy ? 0.44 : 0.40, heavy ? 0.24 : 0.20, 0.08), 0.045, M.deep, { y: 0.34, x: -0.08, topScale: 0.92, bevel: 0.008 }));
+  g.add(box(0.24, 0.025, heavy ? 0.38 : 0.30, M.vent, -0.34, 0.388, 0, { rawUv: true }));
+  g.add(sculptPlan(octPts(0.11, 0.09, 0.03), 0.05, M.steelDark, { y: 0.31, x: 0.34, z: -0.08, topScale: 0.72, bevel: 0.006 }));
+
+  // 2) 履带总成 + 6 组双排负重轮 + 前后主/诱导轮 + 斜切侧裙板 + 泥板
   for (const s of [-1, 1]) {
-    // 履带包体 + 5 组金属负重轮毂 + 侧裙反应装甲块（ERA）
-    const trkPts = [[-0.54, 0.03], [0.54, 0.03], [0.59, 0.17], [0.52, 0.24], [-0.52, 0.24], [-0.58, 0.16]];
-    g.add(bevelPlate(trkPts, heavy ? 0.15 : 0.12, mDark, { z: s * trackZ, bevel: 0.012 }));
-    for (let wi = 0; wi < 5; wi++) {
-      const wx = -0.38 + wi * 0.19;
-      g.add(cyl(0.056, 0.056, heavy ? 0.17 : 0.14, mSteel, wx, 0.095, s * trackZ, { seg: 8, rx: Math.PI / 2 }));
+    const trkXY = [[-0.56, 0.04], [0.55, 0.04], [0.61, 0.17], [0.53, 0.24], [-0.52, 0.24], [-0.60, 0.16]];
+    g.add(sculptSide(trkXY, heavy ? 0.16 : 0.125, M.tread, { z: s * trackZ, bevel: 0.012, uvScale: 1.4 }));
+    for (let wi = 0; wi < 6; wi++) {
+      const wx = -0.42 + wi * 0.168;
+      g.add(cyl(0.052, 0.052, heavy ? 0.18 : 0.145, M.steel, wx, 0.095, s * trackZ, { seg: 8, rx: Math.PI / 2 }));
+      g.add(cyl(0.024, 0.024, heavy ? 0.19 : 0.155, M.dark, wx, 0.095, s * trackZ, { seg: 6, rx: Math.PI / 2 }));
     }
-    g.add(bevelBox(heavy ? 1.06 : 0.98, 0.13, 0.042, mPaint, 0, 0.24, s * (trackZ + (heavy ? 0.072 : 0.058)), { bevel: 0.009 }));
-    g.add(bevelBox(0.84, 0.065, 0.032, heavy ? mSteel : mTrim, 0.02, 0.27, s * (trackZ + (heavy ? 0.086 : 0.068)), { bevel: 0.006 }));
+    // 倾斜复合侧裙 + 斜角前泥板
+    const skirtXY = [[-0.54, 0.18], [0.52, 0.18], [0.58, 0.26], [0.46, 0.30], [-0.52, 0.30]];
+    g.add(sculptSide(skirtXY, 0.045, M.paint, { z: s * (trackZ + (heavy ? 0.082 : 0.066)), bevel: 0.008 }));
+    // 暴君：侧裙 4 块 20° 斜倾反应装甲（ERA）+ 后部外挂卧式圆柱副油箱！
     if (heavy) {
-      // 暴君重坦外挂独立反应装甲砖块阵列（ERA）
-      for (const ex of [-0.30, -0.06, 0.18, 0.40]) {
-        g.add(bevelBox(0.16, 0.075, 0.028, mDeep, ex, 0.245, s * (trackZ + 0.105), { bevel: 0.005 }));
+      for (const ex of [-0.30, -0.08, 0.14, 0.36]) {
+        g.add(box(0.15, 0.085, 0.036, M.steelDark, ex, 0.245, s * (trackZ + 0.115), { rx: s * 0.22 }));
       }
+      g.add(cyl(0.068, 0.068, 0.26, M.deep, -0.60, 0.30, s * 0.17, { seg: 12, rx: Math.PI / 2 }));
+      g.add(cyl(0.072, 0.072, 0.03, M.steel, -0.60, 0.30, s * 0.17, { seg: 10, rx: Math.PI / 2 }));
+    } else {
+      // 猎豹：楔形前部附加装甲颊护板
+      g.add(box(0.24, 0.09, 0.035, M.trim, 0.34, 0.255, s * (trackZ + 0.09), { ry: s * -0.16 }));
     }
-    // 前大灯与后部警示尾灯
-    g.add(box(0.05, 0.035, 0.07, mGlow, 0.54, 0.24, s * (trackZ - 0.02), { noShadow: true }));
-    g.add(box(0.03, 0.032, 0.07, mTail, -0.55, 0.25, s * (trackZ - 0.02), { noShadow: true }));
+    // 精致微型战术前大灯与暗红尾灯（非大块霓虹条）
+    g.add(box(0.03, 0.026, 0.055, M.glow, 0.56, 0.26, s * (trackZ - 0.02), { noShadow: true }));
+    g.add(box(0.022, 0.024, 0.048, M.red, -0.57, 0.27, s * (trackZ - 0.02), { noShadow: true }));
   }
 
-  // 2) 独立旋转低矮楔形炮塔（复合成型侧颊 + 车长 RWS 遥控武器站 + 烟雾弹发射筒 + 周视光镜）
+  // 3) 真正打破矩形的独立旋转炮塔！
   const tur = new THREE.Group();
   tur.position.set(heavy ? -0.04 : -0.02, 0.37, 0);
-  const turPts = heavy
-    ? [[-0.38, 0.0], [0.24, 0.0], [0.36, 0.06], [0.28, 0.18], [-0.32, 0.19], [-0.41, 0.10]]
-    : [[-0.33, 0.0], [0.22, 0.0], [0.34, 0.05], [0.23, 0.16], [-0.27, 0.17], [-0.36, 0.08]];
-  tur.add(bevelPlate(turPts, heavy ? 0.48 : 0.38, mPaint, { bevel: 0.016 }));
-  // 厚重斜切炮盾（Mantlet）+ 炮塔两侧楔形附加复合装甲颊 + 烟雾弹发射组
-  tur.add(bevelBox(heavy ? 0.16 : 0.14, heavy ? 0.13 : 0.11, heavy ? 0.32 : 0.20, mSteel, heavy ? 0.28 : 0.26, 0.088, 0, { bevel: 0.009 }));
-  for (const s of [-1, 1]) {
-    const cheekZ = s * (heavy ? 0.255 : 0.205);
-    tur.add(bevelBox(heavy ? 0.50 : 0.44, 0.11, 0.068, heavy ? mSteel : mDeep, -0.02, 0.09, cheekZ, { ry: s * -0.14, bevel: 0.008 }));
-    tur.add(cyl(0.018, 0.018, 0.08, mGun, 0.16, 0.135, s * (heavy ? 0.24 : 0.19), { seg: 6, rz: -0.95, ry: s * 0.35 }));
+  if (heavy) {
+    // 暴君：宽体六角重装破甲炮塔 + 两侧 28° 斜切重装反应甲颊 + 双管摇架护盾
+    const turXZ = [[-0.36, -0.22], [0.06, -0.28], [0.34, -0.18], [0.34, 0.18], [0.06, 0.28], [-0.36, 0.22]];
+    tur.add(sculptPlan(turXZ, 0.19, M.paint, { topScaleX: 0.84, topScaleZ: 0.78, bevel: 0.018 }));
+    tur.add(sculptPlan(octPts(0.11, 0.16, 0.03), 0.13, M.steel, { x: 0.30, y: 0.02, topScale: 0.82, bevel: 0.01 }));
+    for (const s of [-1, 1]) {
+      // 侧颊楔形 ERA 阵
+      tur.add(box(0.28, 0.11, 0.055, M.steelDark, 0.08, 0.095, s * 0.265, { ry: s * -0.34, rx: s * 0.24 }));
+      tur.add(box(0.22, 0.09, 0.045, M.trim, -0.18, 0.095, s * 0.265, { ry: s * 0.14 }));
+    }
+  } else {
+    // 猎豹 II：经典豹 2A7 尖锐箭头楔形复合装甲炮塔（Arrowhead Composite Turret！）
+    const turXZ = [[-0.36, -0.17], [0.08, -0.23], [0.38, -0.07], [0.38, 0.07], [0.08, 0.23], [-0.36, 0.17]];
+    tur.add(sculptPlan(turXZ, 0.17, M.paint, { topScaleX: 0.84, topScaleZ: 0.80, topShiftX: -0.02, bevel: 0.016 }));
+    // 左右箭头尖楔外挂模块化复合附加甲
+    for (const s of [-1, 1]) {
+      const wedge = [[0.06, s * 0.18], [0.39, s * 0.06], [0.33, s * 0.15], [0.04, s * 0.26]];
+      tur.add(sculptPlan(s > 0 ? wedge : wedge.slice().reverse(), 0.13, M.deep, { y: 0.015, topScale: 0.86, bevel: 0.01 }));
+    }
+    tur.add(sculptPlan(octPts(0.09, 0.10, 0.025), 0.11, M.steel, { x: 0.32, y: 0.02, topScale: 0.80, bevel: 0.008 }));
   }
-  // 炮塔尾舱（储物篮）+ 车长舱盖 + 周视激光观瞄仪 + RWS 遥控机枪
-  tur.add(bevelBox(0.18, 0.11, heavy ? 0.40 : 0.32, mDeep, -0.35, 0.11, 0, { bevel: 0.008 }));
-  tur.add(cyl(0.088, 0.098, 0.048, mSteel, -0.06, 0.195, -0.075, { seg: 10 }));
-  tur.add(box(0.075, 0.058, 0.075, mGun, 0.08, 0.195, 0.085));
-  tur.add(box(0.028, 0.028, 0.052, mGlow, 0.118, 0.20, 0.085, { noShadow: true }));
-  // 车长遥控武器站（RWS）小枪管
-  tur.add(cyl(0.012, 0.014, 0.20, mDark, 0.04, 0.235, -0.075, { seg: 6, rz: -Math.PI / 2 }));
-  // 双通信鞭状天线
-  tur.add(cyl(0.006, 0.008, 0.36, mDark, -0.31, 0.34, -0.15, { seg: 5 }));
 
-  // 车削精雕主炮（暴君双联 125mm 加长重炮 / 猎豹单联热护套滑膛炮）
+  // 炮塔尾舱镂空储物栏 + 两侧 4 联烟雾弹发射筒 + 车长周视光瞄 + RWS 遥控武器站 + 双通信天线
+  tur.add(sculptPlan(octPts(0.11, heavy ? 0.19 : 0.15, 0.03), 0.10, M.steelDark, { x: -0.38, y: 0.04, topScale: 0.92, bevel: 0.008 }));
+  tur.add(pipeTube([[-0.44, 0.15, -0.15], [-0.49, 0.15, -0.15], [-0.49, 0.15, 0.15], [-0.44, 0.15, 0.15]], 0.011, M.steel));
+  for (const s of [-1, 1]) {
+    for (let k = 0; k < 2; k++) {
+      tur.add(cyl(0.014, 0.016, 0.075, M.gun, 0.08 + k * 0.04, 0.13, s * (heavy ? 0.25 : 0.21), { seg: 6, rz: -0.85, ry: s * 0.42 }));
+    }
+  }
+  tur.add(cyl(0.082, 0.095, 0.046, M.steel, -0.07, 0.195, -0.075, { seg: 12 }));
+  tur.add(cyl(0.048, 0.056, 0.068, M.steelDark, 0.06, 0.20, 0.08, { seg: 8 }));
+  tur.add(box(0.022, 0.026, 0.044, M.glow, 0.095, 0.208, 0.08, { noShadow: true }));
+  tur.add(cyl(0.011, 0.013, 0.22, M.dark, 0.04, 0.235, -0.075, { seg: 6, rz: -Math.PI / 2 })); // RWS 机枪
+  tur.add(cyl(0.005, 0.008, 0.38, M.dark, -0.34, 0.34, -0.14, { seg: 5 }));
+  tur.add(cyl(0.005, 0.007, 0.28, M.dark, -0.34, 0.29, 0.14, { seg: 5 }));
+
   const guns = heavy
-    ? [cadBarrel(0.80, 0.040, 0.50, 0.09, -0.105, mGun, mDark), cadBarrel(0.80, 0.040, 0.50, 0.09, 0.105, mGun, mDark)]
-    : [cadBarrel(0.78, 0.036, 0.50, 0.084, 0, mGun, mDark)];
+    ? [cadBarrel(0.82, 0.040, 0.52, 0.09, -0.105, M.gun, M.dark, M.steel), cadBarrel(0.82, 0.040, 0.52, 0.09, 0.105, M.gun, M.dark, M.steel)]
+    : [cadBarrel(0.80, 0.036, 0.52, 0.085, 0, M.gun, M.dark, M.steel)];
   tur.add(...guns);
   tur.userData.barrels = guns;
   g.add(tur);
@@ -239,165 +373,202 @@ export function buildCadTank(side, heavy = false) {
   return g;
 }
 
-// ================= 2. 猎手 6×6 防空突击车（hunter） =================
+// =========================================================================
+// 2. 猎手 6×6 铠甲弹炮合一防空车 (hunter — 尖首 V 形防雷装甲车 + 筒式导弹 + 曲面扫描雷达)
+// =========================================================================
 export function buildCadHunter(side) {
-  const p = eqPalette(side);
-  const mPaint = pbr(p.paint, { rough: 0.62, metal: 0.36 });
-  const mDeep = pbr(p.deep, { rough: 0.66, metal: 0.34 });
-  const mTrim = pbr(p.trim, { rough: 0.54, metal: 0.46 });
-  const mSteel = pbr(p.steel, { rough: 0.44, metal: 0.66 });
-  const mDark = pbr(DARK, { rough: 0.82, metal: 0.18, noWear: true });
-  const mGlass = pbr(p.glass, { rough: 0.14, metal: 0.82, em: p.accentHex, emi: 0.35, noWear: true });
-  const mGlow = pbr(p.accentHex, { em: p.accentHex, emi: 2.1, noWear: true });
-  const mTip = pbr(p.amberHex, { em: p.amberHex, emi: 1.8, noWear: true });
-
+  const M = makeMats(side);
   const g = new THREE.Group();
-  // 楔形 6×6 防地雷反伏击装甲车身（首网格为 MeshStandardMaterial）
-  const hullPts = [[-0.48, 0.11], [0.38, 0.11], [0.52, 0.19], [0.44, 0.33], [0.22, 0.37], [-0.46, 0.36], [-0.50, 0.24]];
-  g.add(bevelPlate(hullPts, 0.42, mPaint, { bevel: 0.016 }));
-  // 前倾斜装甲挡风玻璃 + 防撞牛栏 + 车顶装甲边护
-  g.add(box(0.14, 0.07, 0.34, mGlass, 0.38, 0.30, 0, { rz: -0.52 }));
-  g.add(bevelBox(0.56, 0.05, 0.36, mDeep, -0.10, 0.375, 0, { bevel: 0.008 }));
-  g.add(box(0.05, 0.09, 0.42, mSteel, 0.52, 0.17, 0));
+
+  // 尖首六边形防雷装甲车体（首网格为 MeshStandardMaterial，彻底告别方形盒子！）
+  const hullXZ = [[-0.50, -0.19], [0.24, -0.23], [0.54, -0.11], [0.54, 0.11], [0.24, 0.23], [-0.50, 0.19]];
+  g.add(sculptPlan(hullXZ, 0.24, M.paint, { y: 0.12, topScaleX: 0.86, topScaleZ: 0.78, topShiftX: -0.04, bevel: 0.016 }));
+  // 前部斜窗装甲护眉 + 嵌入式深蓝/暗红防弹风挡 + 前部钢管防撞牛栏
+  g.add(sculptPlan([[-0.18, -0.17], [0.26, -0.17], [0.40, -0.11], [0.40, 0.11], [0.26, 0.17], [-0.18, 0.17]], 0.07, M.deep, { y: 0.34, topScale: 0.84, bevel: 0.009 }));
+  g.add(box(0.11, 0.068, 0.26, M.glass, 0.39, 0.31, 0, { rz: -0.58 }));
+  g.add(pipeTube([[0.50, 0.14, -0.17], [0.56, 0.20, -0.14], [0.56, 0.20, 0.14], [0.50, 0.14, 0.17]], 0.014, M.steel));
+  g.add(box(0.22, 0.025, 0.26, M.vent, -0.32, 0.365, 0, { rawUv: true }));
+
+  // 6 只深胎纹重型越野车轮 + 斜切轮眉挡泥板
   for (const s of [-1, 1]) {
-    g.add(box(0.04, 0.03, 0.07, mGlow, 0.50, 0.22, s * 0.15, { noShadow: true }));
-    for (const wx of [-0.30, 0.0, 0.30]) g.add(cadWheel(0.105, 0.075, wx, s * 0.245, mDark, mSteel));
+    g.add(box(0.03, 0.026, 0.055, M.glow, 0.51, 0.23, s * 0.13, { noShadow: true }));
+    g.add(box(0.02, 0.024, 0.048, M.red, -0.51, 0.25, s * 0.14, { noShadow: true }));
+    for (const wx of [-0.32, 0.0, 0.30]) {
+      g.add(cadWheel(0.108, 0.078, wx, s * 0.245, M.tread, M.steel, M.dark));
+      g.add(box(0.20, 0.028, 0.085, M.steelDark, wx, 0.245, s * 0.24)); // 独立轮拱护眉
+    }
   }
-  // 旋转防空导弹炮塔：双联四单元斜倾防空发射箱 + 顶部微雷达条 + 机炮
+
+  // 铠甲式开放防空炮塔：八角基座 + 双联 30mm 速射机炮 + 两侧 4 联圆柱防空导弹筒 + 曲面格栅搜索雷达
   const tur = new THREE.Group();
   tur.position.set(-0.08, 0.40, 0);
-  tur.add(bevelBox(0.28, 0.11, 0.22, mSteel, 0, 0.055, 0, { bevel: 0.008 }));
-  tur.add(box(0.05, 0.05, 0.28, mTrim, -0.02, 0.15, 0)); // 顶部追踪雷达横条
-  tur.add(cyl(0.018, 0.022, 0.34, mDark, 0.24, 0.06, 0, { seg: 8, rz: -Math.PI / 2 }));
+  tur.add(cyl(0.14, 0.17, 0.12, M.steel, 0, 0.06, 0, { seg: 8 }));
+  // 双联长管速射防空机炮
   for (const s of [-1, 1]) {
+    tur.add(cyl(0.012, 0.016, 0.40, M.gun, 0.24, 0.08, s * 0.05, { seg: 8, rz: -Math.PI / 2 }));
+    // 圆柱 4 联装防空导弹发射管束（取代旧版方块！）
     const pod = new THREE.Group();
-    pod.position.set(0.02, 0.10, s * 0.17);
-    pod.rotation.z = 0.28;
-    pod.add(bevelBox(0.32, 0.14, 0.11, mPaint, 0, 0, 0, { bevel: 0.008 }));
-    pod.add(box(0.03, 0.10, 0.08, mTip, 0.165, 0, 0, { noShadow: true }));
+    pod.position.set(0.0, 0.11, s * 0.18);
+    pod.rotation.z = 0.34;
+    pod.add(sculptPlan(octPts(0.14, 0.065, 0.02), 0.13, M.steelDark, { y: -0.065, bevel: 0.006 }));
+    for (const [dy, dz] of [[-0.032, -0.028], [-0.032, 0.028], [0.032, -0.028], [0.032, 0.028]]) {
+      pod.add(cyl(0.024, 0.024, 0.36, M.trim, 0.02, dy, dz, { seg: 8, rz: -Math.PI / 2 }));
+      pod.add(cyl(0.008, 0.022, 0.04, M.amber, 0.21, dy, dz, { seg: 8, rz: -Math.PI / 2, noShadow: true }));
+    }
     tur.add(pod);
   }
+  // 顶部弧形条状搜索雷达板 + 光电追踪球
+  tur.add(cyl(0.025, 0.032, 0.10, M.steelDark, -0.04, 0.15, 0, { seg: 8 }));
+  const radarArc = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.16, 0.16, 0.055, 10, 1, true, -0.85, 1.7),
+    M.trim,
+  );
+  radarArc.position.set(-0.08, 0.21, 0);
+  radarArc.rotation.y = Math.PI / 2;
+  tur.add(radarArc);
+  tur.add(sph(0.045, M.dark, 0.10, 0.15, 0, { seg: 8 }));
   g.add(tur);
   g.userData.turret = tur;
   return g;
 }
 
-// ================= 3. 驮马重型采矿车（harvester） =================
+// =========================================================================
+// 3. 驮马重型工业采矿车 (harvester — 外扩梯形重卡矿斗 + 液压颚式破碎铲 + 双镀铬排气)
+// =========================================================================
 export function buildCadHarvester(side) {
-  const p = eqPalette(side);
-  const mPaint = pbr(p.paint, { rough: 0.62, metal: 0.36 });
-  const mDeep = pbr(p.deep, { rough: 0.66, metal: 0.34 });
-  const mSteel = pbr(p.steel, { rough: 0.44, metal: 0.66 });
-  const mTrim = pbr(p.trim, { rough: 0.54, metal: 0.44 });
-  const mDark = pbr(DARK, { rough: 0.80, metal: 0.22, noWear: true });
-  const mChrome = pbr(CHROME, { rough: 0.22, metal: 0.88, noWear: true });
-  const mGlass = pbr(p.glass, { rough: 0.12, metal: 0.85, em: p.amberHex, emi: 0.35, noWear: true });
-  const mAmber = pbr(p.amberHex, { em: p.amberHex, emi: 2.2, noWear: true });
-  const mGlow = pbr(p.accentHex, { em: p.accentHex, emi: 2.0, noWear: true });
-
+  const M = makeMats(side);
   const g = new THREE.Group();
-  // 重型矿卡下底盘
-  g.add(bevelBox(1.06, 0.14, 0.54, mDeep, 0, 0.17, 0, { bevel: 0.014 }));
-  // 前置斜切装甲驾驶室 + 宽视野发光挡风玻璃
-  const cabPts = [[0.18, 0.22], [0.54, 0.22], [0.58, 0.30], [0.48, 0.44], [0.22, 0.45]];
-  g.add(bevelPlate(cabPts, 0.48, mPaint, { bevel: 0.015 }));
-  g.add(box(0.14, 0.10, 0.42, mGlass, 0.49, 0.36, 0, { rz: -0.45 }));
-  g.add(box(0.06, 0.04, 0.44, mAmber, 0.55, 0.26, 0, { noShadow: true }));
 
-  // 前部关节式旋转破碎矿铲 + 液压推杆 + 等离子采掘光头
-  g.add(bevelBox(0.18, 0.13, 0.60, mSteel, 0.64, 0.12, 0, { bevel: 0.01 }));
-  g.add(cyl(0.068, 0.068, 0.56, mDark, 0.72, 0.095, 0, { seg: 10, rx: Math.PI / 2 })); // 旋转破碎滚筒
-  g.add(box(0.04, 0.04, 0.46, mGlow, 0.69, 0.18, 0, { noShadow: true }));
+  // 工业重卡大梁底盘
+  g.add(sculptPlan(octPts(0.54, 0.26, 0.06), 0.11, M.steelDark, { y: 0.12, bevel: 0.012 }));
+  // 前置斜切收口装甲驾驶室 + 车顶防滚护笼 + 嵌入式风挡
+  const cabXZ = [[0.14, -0.25], [0.46, -0.24], [0.58, -0.17], [0.58, 0.17], [0.46, 0.24], [0.14, 0.25]];
+  g.add(sculptPlan(cabXZ, 0.25, M.paint, { y: 0.22, topScaleX: 0.80, topScaleZ: 0.84, topShiftX: -0.04, bevel: 0.015 }));
+  g.add(box(0.12, 0.095, 0.34, M.glass, 0.49, 0.36, 0, { rz: -0.52 }));
+  // 驾驶室前防撞钢架 + 顶置琥珀色工程警示灯
+  g.add(pipeTube([[0.18, 0.47, -0.18], [0.44, 0.47, -0.18], [0.44, 0.47, 0.18], [0.18, 0.47, 0.18]], 0.012, M.steel));
+  g.add(cyl(0.036, 0.042, 0.048, M.amber, 0.30, 0.495, 0, { seg: 8, noShadow: true }));
+
+  // 前部关节式重型颚式破碎采矿铲 + 带刀齿旋转滚筒 + 双液压推杆 + 两侧输矿软管
+  const scoopXZ = [[0.54, -0.32], [0.70, -0.34], [0.76, -0.26], [0.76, 0.26], [0.70, 0.34], [0.54, 0.32]];
+  g.add(sculptPlan(scoopXZ, 0.12, M.steel, { y: 0.05, topScale: 1.06, bevel: 0.01 }));
+  g.add(cyl(0.072, 0.072, 0.56, M.tread, 0.72, 0.10, 0, { seg: 12, rx: Math.PI / 2 })); // 齿状破碎滚筒
+  for (const z of [-0.22, -0.11, 0, 0.11, 0.22]) {
+    g.add(cyl(0.088, 0.088, 0.025, M.chrome, 0.72, 0.10, z, { seg: 6, rx: Math.PI / 2 })); // 破碎齿环
+  }
   for (const s of [-1, 1]) {
-    g.add(pipeTube([[0.46, 0.22, s * 0.22], [0.62, 0.16, s * 0.25]], 0.022, mChrome));
-    // 两侧镀铬双排气管
-    g.add(cyl(0.026, 0.030, 0.38, mChrome, 0.20, 0.48, s * 0.25, { seg: 8 }));
-    // 6 只巨型矿卡越野轮胎
-    for (const wx of [-0.38, -0.04, 0.36]) g.add(cadWheel(0.125, 0.092, wx, s * 0.30, mDark, mSteel));
+    g.add(pipeTube([[0.42, 0.26, s * 0.24], [0.58, 0.22, s * 0.28], [0.68, 0.14, s * 0.28]], 0.024, M.chrome));
+    g.add(pipeTube([[0.48, 0.16, s * 0.28], [0.22, 0.30, s * 0.31], [-0.08, 0.44, s * 0.28]], 0.026, M.copper)); // 侧面输矿导管
+    // 双镀铬高竖排气管 + 防烫护罩
+    g.add(cyl(0.024, 0.028, 0.42, M.chrome, 0.15, 0.48, s * 0.25, { seg: 8 }));
+    g.add(cyl(0.036, 0.036, 0.18, M.steelDark, 0.15, 0.46, s * 0.25, { seg: 8 }));
+    // 6 只巨型矿卡深纹越野胎
+    for (const wx of [-0.38, -0.04, 0.36]) g.add(cadWheel(0.13, 0.095, wx, s * 0.305, M.tread, M.steel, M.dark));
   }
 
-  // 后部重型加强筋自卸矿斗（两侧倒角装甲护板 + 外肋）
-  g.add(bevelBox(0.70, 0.20, 0.54, mSteel, -0.20, 0.34, 0, { bevel: 0.014 }));
+  // 后部外扩梯形重型自卸矿斗（上宽下窄 topScale = 1.18，彻底打破长方体盒子！）+ 外侧结构加强工字肋 + 警示护边
+  const bedXZ = [[-0.56, -0.23], [0.14, -0.23], [0.14, 0.23], [-0.56, 0.23]];
+  g.add(sculptPlan(bedXZ, 0.23, M.steel, { y: 0.22, topScaleX: 1.10, topScaleZ: 1.22, bevel: 0.015 }));
+  // 矿斗外侧 3 道斜向结构加强肋条 + 顶部黄色工业护沿
+  for (const rx of [-0.46, -0.21, 0.04]) {
+    for (const s of [-1, 1]) {
+      g.add(box(0.042, 0.22, 0.042, M.steelDark, rx, 0.34, s * 0.265, { rx: s * -0.18 }));
+    }
+  }
   for (const s of [-1, 1]) {
-    g.add(bevelBox(0.72, 0.06, 0.06, mTrim, -0.20, 0.46, s * 0.25, { bevel: 0.008 }));
+    g.add(box(0.76, 0.036, 0.045, M.crane, -0.21, 0.46, s * 0.275));
   }
   // 满载高纯金晶矿簇（随 load 平滑显隐）
   const ore = new THREE.Group();
-  ore.position.set(-0.20, 0.44, 0);
+  ore.position.set(-0.21, 0.44, 0);
   ore.visible = false;
-  ore.add(box(0.56, 0.08, 0.42, pbr(0x3a3228, { rough: 0.92, metal: 0.1, noWear: true }), 0, 0.02, 0));
-  const mGoldA = pbr(0xf2c852, { rough: 0.2, metal: 0.78, em: 0xe8b030, emi: 0.75, noWear: true });
-  const mGoldB = pbr(0xffe07a, { rough: 0.2, metal: 0.78, em: 0xffc842, emi: 0.85, noWear: true });
-  for (const [ox, oz, h, rz, m] of [[0.14, 0.08, 0.20, 0.2, mGoldA], [-0.14, -0.06, 0.18, -0.25, mGoldB], [0, 0.02, 0.24, 0.08, mGoldB], [-0.04, 0.12, 0.15, 0.3, mGoldA]]) {
-    ore.add(cyl(0.012, 0.065, h, m, ox, h * 0.5, oz, { seg: 6, rz }));
+  ore.add(sculptPlan(octPts(0.32, 0.22, 0.06), 0.08, M.plain(0x3a3228, { rough: 0.92, metal: 0.1, noWear: true }), { topScale: 0.85, bevel: 0.01 }));
+  const mGoldA = M.plain(0xf2c852, { rough: 0.22, metal: 0.78, em: 0xe8b030, emi: 0.72, noWear: true });
+  const mGoldB = M.plain(0xffe07a, { rough: 0.20, metal: 0.80, em: 0xffc842, emi: 0.85, noWear: true });
+  for (const [ox, oz, h, rz, m] of [[0.15, 0.08, 0.22, 0.22, mGoldA], [-0.15, -0.06, 0.20, -0.24, mGoldB], [0, 0.02, 0.27, 0.08, mGoldB], [-0.04, 0.12, 0.16, 0.32, mGoldA]]) {
+    ore.add(cyl(0.012, 0.068, h, m, ox, h * 0.5, oz, { seg: 6, rz }));
   }
   g.add(ore);
   g.userData.oreFill = ore;
   return g;
 }
 
-// ================= 4. 重型基地车 MCV（mcv） =================
+// =========================================================================
+// 4. 重型基地车 MCV (mcv — 8×8 超重型特种工程底盘 + 双圆柱液压罐 + 折叠桁架吊臂 + 铰接展开侧翼)
+// =========================================================================
 export function buildCadMcv(side) {
-  const p = eqPalette(side);
-  const mPaint = pbr(p.paint, { rough: 0.62, metal: 0.36 });
-  const mDeep = pbr(p.deep, { rough: 0.66, metal: 0.36 });
-  const mSteel = pbr(p.steel, { rough: 0.44, metal: 0.68 });
-  const mTrim = pbr(p.trim, { rough: 0.54, metal: 0.44 });
-  const mDark = pbr(DARK, { rough: 0.80, metal: 0.22, noWear: true });
-  const mCrane = pbr(0xd8a234, { rough: 0.45, metal: 0.42 });
-  const mGlass = pbr(p.glass, { rough: 0.12, metal: 0.85, em: p.accentHex, emi: 0.45, noWear: true });
-  const mGlow = pbr(p.accentHex, { em: p.accentHex, emi: 2.2, noWear: true });
-  const mAmber = pbr(p.amberHex, { em: p.amberHex, emi: 2.4, noWear: true });
-
+  const M = makeMats(side);
   const g = new THREE.Group();
-  g.add(bevelBox(1.28, 0.16, 0.62, mDeep, 0, 0.20, 0, { bevel: 0.016 }));
-  // 前置全景指挥桥
-  const bridgePts = [[0.24, 0.26], [0.64, 0.26], [0.68, 0.35], [0.56, 0.50], [0.26, 0.50]];
-  g.add(bevelPlate(bridgePts, 0.54, mPaint, { bevel: 0.016 }));
-  g.add(box(0.14, 0.10, 0.46, mGlass, 0.59, 0.41, 0, { rz: -0.45 }));
-  // 背部折叠模块化建造厂舱体 + 黄色折叠吊臂 + 能源反应核
-  g.add(bevelBox(0.84, 0.24, 0.56, mSteel, -0.20, 0.39, 0, { bevel: 0.014 }));
-  g.add(bevelBox(0.70, 0.09, 0.44, mPaint, -0.22, 0.54, 0, { bevel: 0.01 }));
-  g.add(bevelBox(0.68, 0.07, 0.09, mCrane, -0.18, 0.62, 0.14, { bevel: 0.008 }));
-  g.add(cyl(0.09, 0.10, 0.14, mTrim, -0.18, 0.61, -0.11, { seg: 12 }));
-  g.add(cyl(0.055, 0.055, 0.16, mGlow, -0.18, 0.62, -0.11, { seg: 10, noShadow: true }));
+
+  // 8×8 重型特种大梁底盘 + 前部防撞牛栏
+  g.add(sculptPlan(octPts(0.66, 0.30, 0.08), 0.13, M.steelDark, { y: 0.14, bevel: 0.014 }));
+  g.add(pipeTube([[0.64, 0.18, -0.22], [0.71, 0.24, -0.18], [0.71, 0.24, 0.18], [0.64, 0.18, 0.22]], 0.016, M.steel));
+
+  // 前置尖鼻全景指挥桥（斜向收口，绝非方砖！）
+  const cabXZ = [[0.20, -0.27], [0.54, -0.25], [0.68, -0.16], [0.68, 0.16], [0.54, 0.25], [0.20, 0.27]];
+  g.add(sculptPlan(cabXZ, 0.24, M.paint, { y: 0.26, topScaleX: 0.80, topScaleZ: 0.82, topShiftX: -0.05, bevel: 0.016 }));
+  g.add(box(0.13, 0.095, 0.38, M.glass, 0.58, 0.40, 0, { rz: -0.50 }));
+  g.add(cyl(0.012, 0.016, 0.24, M.steel, 0.34, 0.58, -0.16, { seg: 6 })); // 指挥桥通讯天线
+
+  // 后部多层次折叠模块化建造厂总成（彻底打破单一方块！）：
+  // - 两侧铰接式斜折建造厂展开翼甲 + 中央双联卧式高压圆柱液压罐 + 折叠黄色桁架吊臂 + 后置发电机散热舱
+  g.add(sculptPlan(octPts(0.42, 0.24, 0.06), 0.18, M.deep, { x: -0.22, y: 0.26, topScale: 0.90, bevel: 0.012 }));
   for (const s of [-1, 1]) {
-    g.add(box(0.68, 0.03, 0.03, mGlow, -0.20, 0.46, s * 0.295, { noShadow: true }));
-    g.add(box(0.05, 0.04, 0.10, mAmber, 0.64, 0.29, s * 0.18, { noShadow: true }));
-    for (const wx of [-0.46, -0.15, 0.16, 0.48]) g.add(cadWheel(0.135, 0.095, wx, s * 0.34, mDark, mSteel));
+    // 两侧斜向收折的建造厂液压装甲翼门（带铜液压油管）
+    g.add(box(0.70, 0.17, 0.055, M.paint, -0.22, 0.42, s * 0.26, { rx: s * -0.24 }));
+    g.add(box(0.56, 0.04, 0.045, M.crane, -0.22, 0.34, s * 0.295));
+    // 双联卧式圆柱压力储罐（醒目工业机械曲线！）
+    g.add(cyl(0.088, 0.088, 0.56, M.steel, -0.24, 0.52, s * 0.12, { seg: 14, rz: Math.PI / 2 }));
+    for (const bx of [-0.42, -0.24, -0.06]) {
+      g.add(cyl(0.094, 0.094, 0.032, M.copper, bx, 0.52, s * 0.12, { seg: 12, rz: Math.PI / 2 }));
+    }
+    // 8 只巨型越野重胎
+    for (const wx of [-0.48, -0.16, 0.16, 0.48]) g.add(cadWheel(0.135, 0.095, wx, s * 0.345, M.tread, M.steel, M.dark));
+    g.add(box(0.03, 0.028, 0.06, M.amber, 0.66, 0.30, s * 0.16, { noShadow: true }));
   }
-  const beacon = sph(0.052, mAmber, -0.50, 0.65, 0, { seg: 10, noShadow: true });
+  // 顶部折叠开放式 A 字黄色工程吊臂桁架
+  g.add(strut([-0.54, 0.58, -0.08], [0.16, 0.66, -0.04], 0.018, M.crane));
+  g.add(strut([-0.54, 0.58, 0.08], [0.16, 0.66, 0.04], 0.018, M.crane));
+  g.add(strut([-0.54, 0.58, -0.08], [-0.20, 0.62, 0.06], 0.012, M.steel));
+  g.add(strut([-0.20, 0.62, 0.06], [0.16, 0.66, -0.04], 0.012, M.steel));
+  g.add(box(0.18, 0.14, 0.38, M.vent, -0.58, 0.38, 0, { rawUv: true }));
+  // 顶部能源核警示信标
+  const beacon = sph(0.048, M.amber, -0.52, 0.66, 0, { seg: 10, noShadow: true });
   g.add(beacon);
-  g.userData.bob = { obj: beacon, y: 0.65 };
+  g.userData.bob = { obj: beacon, y: 0.66 };
   return g;
 }
 
-// ================= 5. 幻影光学隐身坦克（mirage） & 极光悬浮坦克（aurora） =================
+// =========================================================================
+// 5. 幻影隐身坦克 (mirage — 菱形隐身棱体车体 + 多环折射热射炮 + 树形伪装)
+//    & 极光悬浮坦克 (aurora — 尖首双体悬浮推进浮筒 + 双叉磁轨棱镜塔)
+// =========================================================================
 export function buildCadMirage(side, treeMaker) {
-  const p = eqPalette(side);
-  const mPaint = pbr(p.paint, { rough: 0.60, metal: 0.38 });
-  const mDeep = pbr(p.deep, { rough: 0.64, metal: 0.38 });
-  const mTrim = pbr(p.trim, { rough: 0.54, metal: 0.48 });
-  const mDark = pbr(DARK, { rough: 0.78, metal: 0.24, noWear: true });
-  const mGlow = pbr(0x88f4ff, { em: 0x57ecff, emi: 2.4, noWear: true });
-
+  const M = makeMats(side);
   const g = new THREE.Group();
   const tank = new THREE.Group();
-  // PL-01 隐身多面削角棱体车体
-  const hullPts = [[-0.46, 0.10], [0.42, 0.10], [0.54, 0.18], [0.42, 0.28], [-0.40, 0.29], [-0.48, 0.20]];
-  tank.add(bevelPlate(hullPts, 0.46, mDeep, { bevel: 0.015 }));
+
+  // PL-01 隐身多面菱形削角车体（强收口 0.72 彻底消除垂直箱壁！）
+  const hullXZ = [[-0.50, -0.18], [-0.14, -0.32], [0.32, -0.26], [0.56, -0.10], [0.56, 0.10], [0.32, 0.26], [-0.14, 0.32], [-0.50, 0.18]];
+  tank.add(sculptPlan(hullXZ, 0.21, M.deep, { y: 0.10, topScaleX: 0.78, topScaleZ: 0.72, bevel: 0.014 }));
   for (const s of [-1, 1]) {
-    tank.add(bevelBox(0.92, 0.12, 0.10, mDark, 0, 0.12, s * 0.26, { bevel: 0.01 }));
-    tank.add(bevelBox(0.86, 0.11, 0.045, mPaint, 0, 0.21, s * 0.30, { bevel: 0.008 }));
-    tank.add(box(0.04, 0.025, 0.08, mGlow, 0.46, 0.21, s * 0.18, { noShadow: true }));
+    const trkXY = [[-0.46, 0.03], [0.46, 0.03], [0.50, 0.14], [-0.50, 0.14]];
+    tank.add(sculptSide(trkXY, 0.10, M.tread, { z: s * 0.25, bevel: 0.008 }));
+    // 隐身雷达吸波折面侧甲板
+    tank.add(box(0.74, 0.10, 0.035, M.paint, 0, 0.19, s * 0.295, { rx: s * 0.32 }));
   }
+  tank.add(box(0.18, 0.022, 0.24, M.vent, -0.30, 0.312, 0, { rawUv: true }));
+
+  // 隐身削角棱体炮塔 + 多环光学聚焦透镜炮管
   const tur = new THREE.Group();
-  tur.position.set(0, 0.30, 0);
-  const turPts = [[-0.26, 0], [0.22, 0], [0.28, 0.05], [0.16, 0.14], [-0.22, 0.14], [-0.30, 0.06]];
-  tur.add(bevelPlate(turPts, 0.32, mTrim, { bevel: 0.012 }));
-  // 光学热射折射炮管护罩 + 蓝宝石透镜发射头
-  tur.add(cyl(0.045, 0.058, 0.44, mPaint, 0.26, 0.06, 0, { seg: 6, rz: -Math.PI / 2 }));
-  tur.add(sph(0.058, mGlow, 0.49, 0.06, 0, { seg: 12, noShadow: true }));
+  tur.position.set(0.02, 0.30, 0);
+  const turXZ = [[-0.30, -0.14], [0.06, -0.20], [0.30, -0.09], [0.30, 0.09], [0.06, 0.20], [-0.30, 0.14]];
+  tur.add(sculptPlan(turXZ, 0.15, M.trim, { topScale: 0.70, bevel: 0.012 }));
+  tur.add(cyl(0.044, 0.060, 0.46, M.paint, 0.28, 0.065, 0, { seg: 6, rz: -Math.PI / 2 }));
+  for (const rx of [0.22, 0.34, 0.44]) {
+    tur.add(cyl(0.062, 0.062, 0.028, M.steel, rx, 0.065, 0, { seg: 8, rz: -Math.PI / 2 }));
+  }
+  tur.add(sph(0.056, M.energy, 0.52, 0.065, 0, { seg: 12, noShadow: true }));
   tank.add(tur);
   tank.userData.turret = tur;
   g.add(tank);
@@ -412,31 +583,32 @@ export function buildCadMirage(side, treeMaker) {
 }
 
 export function buildCadAurora(side) {
-  const p = eqPalette(side);
-  const mPaint = pbr(p.paint, { rough: 0.58, metal: 0.42 });
-  const mDeep = pbr(p.deep, { rough: 0.64, metal: 0.40 });
-  const mSteel = pbr(p.steel, { rough: 0.44, metal: 0.68 });
-  const mTrim = pbr(p.trim, { rough: 0.52, metal: 0.48 });
-  const mPadGlow = pbr(p.accentHex, { em: p.accentHex, emi: 1.45, noWear: true });
-  const mPrism = pbr(p.accentHex, { em: p.accentHex, emi: 2.0, noWear: true });
-
+  const M = makeMats(side);
   const g = new THREE.Group();
-  const hullPts = [[-0.48, 0.16], [0.42, 0.16], [0.56, 0.20], [0.42, 0.29], [-0.42, 0.30]];
-  g.add(bevelPlate(hullPts, 0.38, mPaint, { bevel: 0.015 }));
+
+  // 流线尖首双体悬浮推进浮筒（Catamaran Hover-Nacelles）+ 底部环形反重力涡轮喷口
+  const hullXZ = [[-0.48, -0.18], [0.24, -0.22], [0.54, -0.08], [0.54, 0.08], [0.24, 0.22], [-0.48, 0.18]];
+  g.add(sculptPlan(hullXZ, 0.14, M.paint, { y: 0.18, topScaleX: 0.84, topScaleZ: 0.78, bevel: 0.014 }));
   for (const s of [-1, 1]) {
-    // 两侧流线悬浮反重力推进浮筒 + 底部克制等离子气垫光带
-    const podPts = [[-0.50, 0.10], [0.46, 0.10], [0.58, 0.15], [0.44, 0.23], [-0.46, 0.23]];
-    g.add(bevelPlate(podPts, 0.15, mDeep, { z: s * 0.28, bevel: 0.014 }));
-    g.add(box(0.76, 0.026, 0.10, mPadGlow, 0, 0.085, s * 0.28, { noShadow: true }));
-    g.add(bevelBox(0.68, 0.04, 0.05, mTrim, 0, 0.25, s * 0.31, { bevel: 0.006 }));
+    const podXZ = [[-0.54, -0.08], [0.30, -0.10], [0.62, -0.02], [0.62, 0.02], [0.30, 0.10], [-0.54, 0.08]];
+    g.add(sculptPlan(podXZ, 0.14, M.deep, { y: 0.10, z: s * 0.28, topScaleX: 0.88, topScaleZ: 0.76, bevel: 0.012 }));
+    // 浮筒顶部镀铬导流鳍 + 底部双环形反重力发光喷口
+    g.add(box(0.58, 0.032, 0.032, M.trim, -0.02, 0.255, s * 0.29));
+    for (const tx of [-0.28, 0.24]) {
+      g.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.018, 6, 14), M.glow), tx, 0.095, s * 0.28, { rx: Math.PI / 2, noShadow: true }));
+    }
+    g.add(pipeTube([[-0.42, 0.22, s * 0.18], [-0.14, 0.26, s * 0.26], [0.20, 0.22, s * 0.24]], 0.018, M.copper));
   }
+  // 雕刻八角棱镜炮塔 + 双弯曲磁轨聚焦臂托举悬浮八面体晶核
   const tur = new THREE.Group();
   tur.position.set(-0.02, 0.31, 0);
-  tur.add(bevelBox(0.42, 0.11, 0.36, mSteel, 0, 0.055, 0, { bevel: 0.012 }));
-  tur.add(bevelBox(0.28, 0.04, 0.24, mDeep, -0.02, 0.12, 0, { bevel: 0.006 }));
-  tur.add(cyl(0.024, 0.032, 0.48, mSteel, 0.28, 0.08, 0, { seg: 8, rz: -Math.PI / 2 }));
-  tur.add(cyl(0.016, 0.018, 0.46, mPadGlow, 0.30, 0.095, 0, { seg: 8, rz: -Math.PI / 2, noShadow: true }));
-  const prism = place(new THREE.Mesh(new THREE.OctahedronGeometry(0.135, 0), mPrism), 0, 0.22, 0, { noShadow: true });
+  tur.add(sculptPlan(octPts(0.22, 0.19, 0.07), 0.11, M.steel, { topScale: 0.76, bevel: 0.012 }));
+  for (const s of [-1, 1]) {
+    tur.add(pipeTube([[-0.12, 0.09, s * 0.14], [0.06, 0.22, s * 0.15], [0.46, 0.10, s * 0.05]], 0.020, M.trim));
+  }
+  tur.add(cyl(0.018, 0.026, 0.50, M.gun, 0.28, 0.09, 0, { seg: 8, rz: -Math.PI / 2 }));
+  tur.add(cyl(0.010, 0.012, 0.48, M.glow, 0.30, 0.105, 0, { seg: 8, rz: -Math.PI / 2, noShadow: true }));
+  const prism = place(new THREE.Mesh(new THREE.OctahedronGeometry(0.125, 0), M.energy), 0, 0.22, 0, { noShadow: true });
   tur.add(prism);
   g.add(tur);
   g.userData.turret = tur;
@@ -444,30 +616,28 @@ export function buildCadAurora(side) {
   return g;
 }
 
-// ================= 6. 幽灵涵道无人机（ghost）& 死神隐身察打无人机（reaper） =================
+// =========================================================================
+// 6. 幽灵四涵道无人机 (ghost) & 死神隐身察打无人机 (reaper)
+// =========================================================================
 export function buildCadGhost(side) {
-  const p = eqPalette(side);
-  const mBody = pbr(p.carbon, { rough: 0.40, metal: 0.62 });
-  const mPaint = pbr(p.paint, { rough: 0.38, metal: 0.56 });
-  const mGlow = pbr(p.accentHex, { em: p.accentHex, emi: 2.2, noWear: true });
-  const mBlade = pbr(0x141a22, { alpha: 0.65, rough: 0.3, metal: 0.5, noWear: true });
-
+  const M = makeMats(side);
   const g = new THREE.Group();
-  g.add(bevelBox(0.32, 0.09, 0.24, mBody, 0, 0.02, 0, { bevel: 0.012 }));
-  g.add(bevelBox(0.22, 0.05, 0.16, mPaint, 0.02, 0.075, 0, { bevel: 0.008 }));
-  g.add(box(0.06, 0.035, 0.10, mGlow, 0.16, 0.02, 0, { noShadow: true }));
-  g.add(sph(0.055, mBody, 0.10, -0.065, 0, { seg: 10 })); // 光电转塔
+  const bodyXZ = [[-0.20, -0.10], [0.08, -0.14], [0.24, -0.06], [0.24, 0.06], [0.08, 0.14], [-0.20, 0.10]];
+  g.add(sculptPlan(bodyXZ, 0.09, M.steelDark, { y: -0.02, topScale: 0.78, bevel: 0.01 }));
+  g.add(sculptPlan(octPts(0.12, 0.08, 0.03), 0.045, M.paint, { y: 0.065, x: 0.02, topScale: 0.74, bevel: 0.008 }));
+  g.add(box(0.04, 0.028, 0.07, M.glow, 0.23, 0.025, 0, { noShadow: true }));
+  g.add(sph(0.055, M.dark, 0.10, -0.065, 0, { seg: 10 }));
+  const mBlade = M.plain(0x141a22, { alpha: 0.55, rough: 0.3, metal: 0.5, noWear: true });
   const rotors = [];
   for (const [dx, dz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-    g.add(box(0.22, 0.025, 0.038, mBody, dx * 0.17, 0.03, dz * 0.16, { ry: dx * dz * -0.78 }));
-    // 涵道风扇圆环护罩 + 旋转双叶桨组 + 电机轴帽
-    const duct = place(new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.018, 7, 16), mPaint), dx * 0.27, 0.055, dz * 0.26, { rx: Math.PI / 2 });
+    g.add(strut([dx * 0.08, 0.03, dz * 0.08], [dx * 0.24, 0.055, dz * 0.23], 0.018, M.steel));
+    const duct = place(new THREE.Mesh(new THREE.TorusGeometry(0.138, 0.020, 8, 18), M.paint), dx * 0.28, 0.058, dz * 0.27, { rx: Math.PI / 2 });
     const rg = new THREE.Group();
-    rg.position.set(dx * 0.27, 0.062, dz * 0.26);
+    rg.position.set(dx * 0.28, 0.065, dz * 0.27);
     rg.add(cyl(0.115, 0.115, 0.006, mBlade, 0, 0, 0, { seg: 12, noShadow: true }));
-    rg.add(box(0.21, 0.010, 0.026, mBody, 0, 0.006, 0, { noShadow: true }));
-    rg.add(box(0.026, 0.010, 0.21, mBody, 0, 0.006, 0, { noShadow: true }));
-    rg.add(cyl(0.022, 0.026, 0.022, mGlow, 0, 0.010, 0, { seg: 8, noShadow: true }));
+    rg.add(box(0.21, 0.010, 0.024, M.steelDark, 0, 0.006, 0, { noShadow: true }));
+    rg.add(box(0.024, 0.010, 0.21, M.steelDark, 0, 0.006, 0, { noShadow: true }));
+    rg.add(cyl(0.022, 0.026, 0.022, M.glow, 0, 0.010, 0, { seg: 8, noShadow: true }));
     rotors.push(rg);
     g.add(duct, rg);
   }
@@ -476,282 +646,329 @@ export function buildCadGhost(side) {
 }
 
 export function buildCadReaper(side) {
-  const p = eqPalette(side);
-  const mBody = pbr(0x7c8c9c, { rough: 0.38, metal: 0.58 });
-  const mPaint = pbr(p.paint, { rough: 0.38, metal: 0.54 });
-  const mDark = pbr(DARK, { rough: 0.55, metal: 0.45, noWear: true });
-  const mGlow = pbr(p.accentHex, { em: p.accentHex, emi: 1.7, noWear: true });
-  const mRed = pbr(p.redHex, { em: p.redHex, emi: 1.35, noWear: true });
-
+  const M = makeMats(side);
+  const mBody = M.textured(0x748394, hullPlatePbr(0x748394, 0xb6c4d2, { rx: 1.4, ry: 1.4 }), { rough: 0.56, metal: 0.46 });
   const g = new THREE.Group();
-  // 车削流线型隐身吸波灰察打无人机机身
-  const fuse = [[0.005, -0.34], [0.052, -0.22], [0.068, 0.0], [0.064, 0.22], [0.042, 0.34], [0.005, 0.38]];
+  const fuse = [[0.005, -0.36], [0.054, -0.22], [0.072, 0.0], [0.066, 0.22], [0.044, 0.34], [0.005, 0.40]];
   g.add(lathePart(fuse, mBody, { seg: 16, rz: -Math.PI / 2 }));
-  g.add(bevelBox(0.24, 0.058, 0.095, mPaint, 0.10, 0.058, 0, { bevel: 0.01 })); // 阵营涂装卫星通信整流罩
-  // 展弦比优雅的后掠主翼 + 翼尖阵营识别涂装带 + V 尾
-  const wingPts = [[0.08, 0], [0.0, 0.52], [-0.10, 0.52], [-0.08, 0], [-0.10, -0.52], [0.0, -0.52]];
-  g.add(bevelPlate(wingPts, 0.022, mBody, { rx: Math.PI / 2, y: 0.015, bevel: 0.005 }));
+  g.add(sculptPlan(octPts(0.13, 0.05, 0.025), 0.052, M.paint, { x: 0.10, y: 0.04, topScale: 0.70, bevel: 0.008 }));
+  const wingPts = [[0.10, 0], [-0.01, 0.55], [-0.11, 0.55], [-0.08, 0], [-0.11, -0.55], [-0.01, -0.55]];
+  g.add(sculptSide(wingPts, 0.022, mBody, { rx: Math.PI / 2, y: 0.015, bevel: 0.005 }));
   for (const s of [-1, 1]) {
-    g.add(box(0.09, 0.028, 0.14, mPaint, -0.05, 0.020, s * 0.42)); // 翼尖阵营涂装识别带
-    g.add(bevelBox(0.14, 0.018, 0.16, mPaint, -0.26, 0.07, s * 0.08, { rx: s * 0.65, rz: 0.25, bevel: 0.004 }));
-    // 翼下双联地狱火空地导弹
-    g.add(cyl(0.017, 0.017, 0.16, mDark, 0.02, -0.055, s * 0.22, { seg: 8, rz: -Math.PI / 2 }));
-    g.add(cyl(0.004, 0.017, 0.045, mRed, 0.12, -0.055, s * 0.22, { seg: 8, rz: -Math.PI / 2 }));
+    g.add(box(0.095, 0.028, 0.14, M.paint, -0.05, 0.020, s * 0.43));
+    g.add(box(0.14, 0.018, 0.17, M.paint, -0.27, 0.075, s * 0.085, { rx: s * 0.65, rz: 0.25 }));
+    g.add(cyl(0.017, 0.017, 0.17, M.dark, 0.02, -0.056, s * 0.23, { seg: 8, rz: -Math.PI / 2 }));
+    g.add(cyl(0.004, 0.017, 0.045, M.red, 0.125, -0.056, s * 0.23, { seg: 8, rz: -Math.PI / 2 }));
   }
-  g.add(cyl(0.036, 0.044, 0.06, mGlow, -0.34, 0, 0, { seg: 10, rz: -Math.PI / 2, noShadow: true })); // 尾部喷口微光
-  // 尾部三叶推进螺旋桨（绕 X 轴高速旋转）
+  g.add(cyl(0.034, 0.044, 0.06, M.glow, -0.35, 0, 0, { seg: 10, rz: -Math.PI / 2, noShadow: true }));
   const prop = new THREE.Group();
-  prop.position.set(-0.37, 0, 0);
+  prop.position.set(-0.38, 0, 0);
   prop.userData.spinAxis = 'x';
   for (let i = 0; i < 3; i++) {
-    prop.add(box(0.010, 0.18, 0.022, mDark, 0, 0, 0, { rx: (i / 3) * Math.PI, noShadow: true }));
+    prop.add(box(0.010, 0.19, 0.022, M.dark, 0, 0, 0, { rx: (i / 3) * Math.PI, noShadow: true }));
   }
   g.add(prop);
   g.userData.rotors = [prop];
   const turret = new THREE.Group();
-  turret.position.set(0.22, -0.068, 0);
-  turret.add(sph(0.048, mDark, 0, 0, 0, { seg: 10 }));
-  turret.add(box(0.03, 0.025, 0.035, mGlow, 0.035, 0, 0, { noShadow: true }));
+  turret.position.set(0.22, -0.07, 0);
+  turret.add(sph(0.048, M.dark, 0, 0, 0, { seg: 10 }));
+  turret.add(box(0.028, 0.022, 0.032, M.glow, 0.036, 0, 0, { noShadow: true }));
   g.add(turret);
   g.userData.turret = turret;
   return g;
 }
 
-// ================= 7. 基地核心建筑与防御炮塔 CAD 精雕升级 =================
+// =========================================================================
+// 7. 基地核心建筑与防御炮塔（全套 13 栋：八角斜甲地基 + 弧形拱顶机库 + 镂空钢桁架吊臂）
+// =========================================================================
 
+// 工业八角切角钢筋混凝土地基（取代呆板方框霓虹底座，扎实嵌入式军工基座）
+export function buildCadSlab(w, h, side) {
+  const M = makeMats(side);
+  const g = new THREE.Group();
+  const hx = w * 0.485, hz = h * 0.485;
+  const ch = Math.min(w, h) * 0.14;
+  // 贴地深色 AO 阴影缘（消除浮空感）
+  const aoShape = new THREE.Shape();
+  octPts(hx * 1.05, hz * 1.05, ch * 1.1).forEach(([px, pz], i) => (i ? aoShape.lineTo(px, -pz) : aoShape.moveTo(px, -pz)));
+  aoShape.closePath();
+  const aoGeo = new THREE.ShapeGeometry(aoShape);
+  aoGeo.rotateX(-Math.PI / 2);
+  const ao = new THREE.Mesh(aoGeo, new THREE.MeshBasicMaterial({ color: 0x060b10, transparent: true, opacity: 0.56, depthWrite: false }));
+  ao.position.y = 0.012;
+  g.add(ao);
+  // 重型斜边铸钢外框地基 + 浇筑军工混凝土台面（带法线与雨水污渍质感）
+  g.add(sculptPlan(octPts(hx, hz, ch), 0.088, M.steelDark, { y: 0.004, topScale: 0.96, bevel: 0.016, uvScale: 0.7 }));
+  g.add(sculptPlan(octPts(hx * 0.93, hz * 0.93, ch * 0.92), 0.042, M.conc, { y: 0.056, topScale: 0.99, bevel: 0.008, uvScale: 0.75 }));
+  // 前沿克制式工业黄色防撞坡道 + 细窄阵营涂装识别线（绝非刺眼霓虹大灯条）
+  g.add(box(w * 0.56, 0.036, 0.11, M.crane, 0, 0.082, hz * 0.88));
+  g.add(box(w * 0.62, 0.024, 0.036, M.paint, 0, 0.094, hz * 0.74));
+  // 四角八角铸钢固定锚桩 + 微型战术位置灯点
+  const bx = hx - ch * 0.52, bz = hz - ch * 0.52;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    g.add(cyl(0.068, 0.092, 0.13, M.steel, sx * bx, 0.072, sz * bz, { seg: 8 }));
+    g.add(cyl(0.026, 0.026, 0.024, M.glow, sx * bx, 0.145, sz * bz, { seg: 6, noShadow: true }));
+  }
+  return g;
+}
+
+// 1) 建造厂 (yard — 非对称多层斜甲指挥堡垒 + 开放钢桁架旋转塔吊 + 双立式副储罐 + 弯管)
 export function buildCadYard(side, slab) {
-  const p = eqPalette(side);
+  const M = makeMats(side);
   const g = slab(3, 3, side);
-  const mPaint = pbr(p.paint, { rough: 0.44, metal: 0.46 });
-  const mDeep = pbr(p.deep, { rough: 0.50, metal: 0.48 });
-  const mTrim = pbr(p.trim, { rough: 0.38, metal: 0.50 });
-  const mSteel = pbr(p.steel, { rough: 0.44, metal: 0.64 });
-  const mDark = pbr(DARK, { rough: 0.68, metal: 0.36, noWear: true });
-  const mCrane = pbr(0xd8a234, { rough: 0.46, metal: 0.44 });
-  const mGlass = pbr(p.glass, { rough: 0.12, metal: 0.85, em: p.accentHex, emi: 0.55, noWear: true });
-  const mGlow = pbr(p.accentHex, { em: p.accentHex, emi: 2.2, noWear: true });
-  const mAmber = pbr(p.amberHex, { em: p.amberHex, emi: 2.2, noWear: true });
 
-  // 主堡垒双段斜角重装底座 + 东西装甲翼楼
-  g.add(bevelBox(2.48, 0.56, 2.08, mDeep, 0, 0.36, -0.14, { bevel: 0.035 }));
+  // 八角斜切混凝土/重钢主堡垒底座（斜向收口 0.88，拒绝直上直下！）
+  g.add(sculptPlan(octPts(1.24, 1.08, 0.30), 0.56, M.deep, { y: 0.08, z: -0.10, topScale: 0.90, bevel: 0.032 }));
+  // 东西两侧斜坡式重装护翼 + 顶部散热百叶 + 弯曲钢制冷却管线
   for (const s of [-1, 1]) {
-    g.add(bevelBox(0.68, 0.72, 1.88, mPaint, s * 0.92, 0.48, -0.16, { bevel: 0.03 }));
-    g.add(bevelBox(0.56, 0.14, 1.62, mTrim, s * 0.92, 0.88, -0.16, { bevel: 0.02 }));
-    g.add(box(0.46, 0.045, 0.12, mGlow, s * 0.92, 0.97, 0.62, { noShadow: true }));
-    // 外置弯曲工业冷却管线
-    g.add(pipeTube([[s * 1.18, 0.25, -0.85], [s * 1.24, 0.58, -0.35], [s * 1.16, 0.80, 0.25]], 0.042, mSteel));
+    g.add(sculptPlan(octPts(0.36, 0.90, 0.12), 0.72, M.paint, { x: s * 0.88, y: 0.08, z: -0.14, topScaleX: 0.84, topScaleZ: 0.90, bevel: 0.026 }));
+    g.add(box(0.34, 0.032, 0.88, M.vent, s * 0.88, 0.81, -0.22, { rawUv: true }));
+    g.add(pipeTube([[s * 1.16, 0.24, -0.82], [s * 1.24, 0.56, -0.30], [s * 1.14, 0.78, 0.30]], 0.044, M.copper));
   }
-  // 中央高耸指挥桥楼 + 全景发光舰桥窗 + 双屋顶冷却排风井
-  g.add(bevelBox(1.24, 0.56, 0.96, mSteel, 0, 0.92, -0.44, { bevel: 0.028 }));
-  g.add(bevelBox(1.16, 0.14, 0.90, mTrim, 0, 1.24, -0.44, { bevel: 0.02 }));
-  g.add(box(0.96, 0.16, 0.08, mGlass, 0, 1.04, 0.04));
-  g.add(box(1.06, 0.05, 0.06, mGlow, 0, 0.88, 0.04, { noShadow: true }));
-  for (const x of [-0.34, 0.34]) {
-    g.add(cyl(0.16, 0.18, 0.10, mDark, x, 1.32, -0.44, { seg: 12 }));
-    g.add(cyl(0.11, 0.11, 0.12, mSteel, x, 1.33, -0.44, { seg: 10 }));
+  // 中央八角斜倾指挥桥楼 + 嵌入式装甲观景窗 + 双圆柱通风塔
+  g.add(sculptPlan(octPts(0.64, 0.50, 0.16), 0.56, M.steel, { y: 0.62, z: -0.40, topScale: 0.84, bevel: 0.024 }));
+  g.add(sculptPlan(octPts(0.52, 0.40, 0.12), 0.14, M.trim, { y: 1.16, z: -0.40, topScale: 0.86, bevel: 0.016 }));
+  g.add(box(0.76, 0.15, 0.08, M.glass, 0, 0.98, 0.02));
+  g.add(box(0.84, 0.04, 0.05, M.glow, 0, 0.84, 0.04, { noShadow: true }));
+  for (const x of [-0.26, 0.26]) {
+    g.add(cyl(0.14, 0.17, 0.12, M.steelDark, x, 1.32, -0.40, { seg: 12 }));
+    g.add(cyl(0.09, 0.09, 0.14, M.vent, x, 1.33, -0.40, { seg: 10 }));
   }
-  // 正面重型液压闸门拱框
-  g.add(bevelBox(1.22, 0.56, 0.32, mSteel, 0, 0.36, 0.88, { bevel: 0.022 }));
-  g.add(box(0.96, 0.44, 0.08, mDark, 0, 0.31, 1.02));
-  g.add(box(1.02, 0.055, 0.09, mAmber, 0, 0.56, 1.02, { noShadow: true }));
+  // 左后双立式能源压力罐 + 斜拉通讯格栅塔
+  for (const z of [-0.88, -0.50]) {
+    g.add(cyl(0.18, 0.20, 0.74, M.steel, -1.04, 0.46, z, { seg: 12 }));
+    g.add(sph(0.18, M.trim, -1.04, 0.83, z, { seg: 10 }));
+  }
+  // 正面斜切防爆闸门拱框 + 黄色工业警示门楣
+  g.add(sculptPlan(octPts(0.62, 0.22, 0.08), 0.54, M.steelDark, { y: 0.08, z: 0.88, topScale: 0.88, bevel: 0.02 }));
+  g.add(box(0.88, 0.42, 0.08, M.vent, 0, 0.30, 1.02, { rawUv: true }));
+  g.add(box(0.96, 0.065, 0.09, M.crane, 0, 0.55, 1.01));
 
-  // 旋转桁架重型建造吊臂（主塔 + 格子桁臂 + 配重块 + 吊钩）
+  // 开放式钢桁架旋转重型建造塔吊（4 根斜拉塔柱 + 立体三角桁架臂 + 驾驶室 + 滑轮吊钩！）
   const crane = new THREE.Group();
-  crane.position.set(0.96, 0.24, 0.98);
-  crane.add(cyl(0.075, 0.105, 1.22, mCrane, 0, 0.61, 0, { seg: 8 }));
-  crane.add(bevelBox(1.56, 0.085, 0.095, mCrane, 0.56, 1.18, 0, { bevel: 0.01 }));
-  crane.add(pipeTube([[0, 1.34, 0], [1.18, 1.20, 0]], 0.015, mDark)); // 斜拉钢索
-  crane.add(bevelBox(0.28, 0.16, 0.18, mSteel, -0.28, 1.18, 0, { bevel: 0.012 }));
-  crane.add(cyl(0.016, 0.016, 0.28, mDark, 1.12, 1.02, 0, { seg: 6 }));
-  crane.add(bevelBox(0.13, 0.11, 0.12, mDark, 1.12, 0.86, 0, { bevel: 0.01 }));
+  crane.position.set(0.96, 0.12, 0.96);
+  crane.add(cyl(0.14, 0.18, 0.20, M.steelDark, 0, 0.10, 0, { seg: 8 }));
+  for (const [sx, sz] of [[-0.08, -0.08], [0.08, -0.08], [-0.08, 0.08], [0.08, 0.08]]) {
+    crane.add(strut([sx, 0.18, sz], [sx * 0.72, 1.32, sz * 0.72], 0.018, M.crane));
+  }
+  crane.add(strut([-0.08, 0.25, -0.08], [0.07, 0.75, 0.07], 0.012, M.steel));
+  crane.add(strut([0.08, 0.75, -0.08], [-0.06, 1.25, 0.06], 0.012, M.steel));
+  // 立体三角桁架吊臂
+  crane.add(strut([-0.34, 1.24, -0.07], [1.22, 1.24, 0], 0.020, M.crane));
+  crane.add(strut([-0.34, 1.24, 0.07], [1.22, 1.24, 0], 0.020, M.crane));
+  crane.add(strut([-0.10, 1.44, 0], [1.22, 1.24, 0], 0.018, M.crane));
+  crane.add(strut([0, 1.48, 0], [-0.34, 1.24, 0], 0.014, M.dark));
+  crane.add(sculptPlan(octPts(0.14, 0.11, 0.03), 0.18, M.steelDark, { x: -0.32, y: 1.15, bevel: 0.01 })); // 配重块
+  crane.add(cyl(0.014, 0.014, 0.34, M.dark, 1.06, 1.04, 0, { seg: 6 }));
+  crane.add(sculptPlan(octPts(0.08, 0.07, 0.02), 0.10, M.crane, { x: 1.06, y: 0.80, bevel: 0.008 }));
   g.add(crane);
-  // 顶部通信塔与闪烁航标灯
-  g.add(cyl(0.016, 0.026, 0.62, mSteel, -0.96, 1.24, -0.92, { seg: 6 }));
-  g.add(sph(0.05, mAmber, -0.96, 1.56, -0.92, { seg: 8, noShadow: true }));
+
+  g.add(cyl(0.016, 0.026, 0.64, M.steel, -0.96, 1.22, -0.90, { seg: 6 }));
+  g.add(sph(0.048, M.amber, -0.96, 1.56, -0.90, { seg: 8, noShadow: true }));
   g.userData.spin = { obj: crane, speed: 0.18 };
   return g;
 }
 
+// 2) 燃气电厂 (power — 双联大型铜线圈燃气涡轮机 + 弯曲排气管 + 锥形双烟囱 + 涡轮风罩)
 export function buildCadPower(side, slab) {
-  const p = eqPalette(side);
+  const M = makeMats(side);
   const g = slab(2, 2, side);
-  const mPaint = pbr(p.paint, { rough: 0.42, metal: 0.50 });
-  const mDeep = pbr(p.deep, { rough: 0.48, metal: 0.48 });
-  const mSteel = pbr(p.steel, { rough: 0.42, metal: 0.68 });
-  const mCopper = pbr(COPPER, { rough: 0.30, metal: 0.82 });
-  const mDark = pbr(DARK, { rough: 0.68, metal: 0.35, noWear: true });
-  const mGlow = pbr(p.accentHex, { em: p.accentHex, emi: 2.4, noWear: true });
 
-  g.add(bevelBox(1.62, 0.34, 1.38, mDeep, 0, 0.25, 0.10, { bevel: 0.025 }));
-  // 双联车削大型燃气涡轮发电机 + 铜线感应环 + 发光能源槽
-  for (const z of [-0.14, 0.38]) {
-    g.add(cyl(0.20, 0.22, 0.84, mSteel, -0.26, 0.50, z, { seg: 14, rz: Math.PI / 2 }));
-    for (const x of [-0.46, -0.26, -0.06]) g.add(cyl(0.225, 0.225, 0.06, mCopper, x, 0.50, z, { seg: 14, rz: Math.PI / 2 }));
-    g.add(box(0.62, 0.045, 0.06, mGlow, -0.26, 0.71, z, { noShadow: true }));
+  g.add(sculptPlan(octPts(0.84, 0.72, 0.18), 0.30, M.conc, { y: 0.08, z: 0.08, topScale: 0.92, bevel: 0.022 }));
+  // 双联大直径车削燃气涡轮发电机 + 铜感线圈 + 弯曲蒸汽排气管直连双烟囱！
+  for (const z of [-0.12, 0.38]) {
+    g.add(cyl(0.21, 0.23, 0.86, M.steel, -0.26, 0.50, z, { seg: 16, rz: Math.PI / 2 }));
+    for (const x of [-0.48, -0.26, -0.04]) {
+      g.add(cyl(0.238, 0.238, 0.058, M.copper, x, 0.50, z, { seg: 16, rz: Math.PI / 2 }));
+    }
+    g.add(box(0.54, 0.032, 0.045, M.glow, -0.26, 0.72, z, { noShadow: true }));
+    g.add(pipeTube([[-0.38, 0.54, z], [-0.44, 0.74, z - 0.20], [-0.38, 0.56, -0.52]], 0.042, M.steelDark));
   }
-  // 右侧变压配电室 + 双烟囱
-  g.add(bevelBox(0.58, 0.48, 1.04, mPaint, 0.46, 0.44, 0.12, { bevel: 0.022 }));
+  // 右侧斜切配电控制房 + 圆形涡轮换气罩
+  g.add(sculptPlan(octPts(0.32, 0.54, 0.10), 0.50, M.paint, { x: 0.46, y: 0.18, z: 0.12, topScale: 0.86, bevel: 0.02 }));
+  // 双锥形工业烟囱 + 顶部冷却扩散圈
   for (const x of [-0.38, 0.38]) {
-    g.add(cyl(0.13, 0.17, 0.88, mSteel, x, 0.54, -0.52, { seg: 12 }));
-    g.add(cyl(0.16, 0.16, 0.08, mDark, x, 0.98, -0.52, { seg: 12 }));
-    g.add(cyl(0.155, 0.155, 0.05, mGlow, x, 0.78, -0.52, { seg: 12, noShadow: true }));
+    const stackPts = [[0.18, 0], [0.15, 0.50], [0.13, 0.82], [0.16, 0.92], [0.12, 0.92]];
+    g.add(lathePart(stackPts, M.steel, { seg: 14, x, y: 0.14, z: -0.54 }));
+    g.add(cyl(0.165, 0.175, 0.055, M.copper, x, 0.72, -0.54, { seg: 14 }));
   }
-  // 屋顶高速旋转涡轮排风扇
   const vent = new THREE.Group();
-  vent.position.set(0.46, 0.72, 0.32);
-  vent.add(cyl(0.16, 0.18, 0.08, mDark, 0, 0, 0, { seg: 12 }));
+  vent.position.set(0.46, 0.71, 0.30);
+  vent.add(cyl(0.18, 0.20, 0.09, M.steelDark, 0, 0, 0, { seg: 12 }));
   for (let i = 0; i < 4; i++) {
-    vent.add(box(0.26, 0.018, 0.055, mSteel, 0, 0.048, 0, { ry: (i / 4) * Math.PI }));
+    vent.add(box(0.28, 0.018, 0.055, M.trim, 0, 0.052, 0, { ry: (i / 4) * Math.PI }));
   }
   g.add(vent);
   g.userData.spin = { obj: vent, speed: 2.8 };
-  g.userData.smokeStacks = [{ x: -0.38, y: 1.04, z: -0.52 }, { x: 0.38, y: 1.04, z: -0.52 }];
+  g.userData.smokeStacks = [{ x: -0.38, y: 1.08, z: -0.54 }, { x: 0.38, y: 1.08, z: -0.54 }];
   return g;
 }
 
+// 3) 核电站 (npower — 浇筑混凝土双曲冷却塔 + 环周斜撑 + 法兰铜冷管 + 磁约束聚变球核)
 export function buildCadNPower(side, slab) {
-  const p = eqPalette(side);
+  const M = makeMats(side);
   const g = slab(3, 3, side);
-  const mPaint = pbr(p.paint, { rough: 0.42, metal: 0.50 });
-  const mDeep = pbr(p.deep, { rough: 0.50, metal: 0.48 });
-  const mSteel = pbr(p.steel, { rough: 0.42, metal: 0.66 });
-  const mConc = pbr(0x9eaab5, { rough: 0.78, metal: 0.14 });
-  const mCopper = pbr(COPPER, { rough: 0.30, metal: 0.84 });
-  const mDark = pbr(DARK, { rough: 0.68, metal: 0.36, noWear: true });
-  const mCore = pbr(0x58ffd2, { em: 0x4affc8, emi: 1.9, noWear: true });
-  const mAmber = pbr(p.amberHex, { em: p.amberHex, emi: 1.6, noWear: true });
+  const mCore = M.plain(0x52ffd0, { em: 0x3ef5be, emi: 1.85, noWear: true });
 
-  g.add(bevelBox(2.40, 0.42, 1.86, mDeep, 0, 0.29, 0.28, { bevel: 0.032 }));
-  g.add(bevelBox(1.18, 0.44, 1.24, mPaint, 0.58, 0.56, 0.46, { bevel: 0.028 }));
+  g.add(sculptPlan(octPts(1.22, 0.96, 0.28), 0.38, M.deep, { y: 0.08, z: 0.24, topScale: 0.92, bevel: 0.028 }));
+  g.add(sculptPlan(octPts(0.60, 0.62, 0.16), 0.44, M.paint, { x: 0.56, y: 0.36, z: 0.44, topScale: 0.86, bevel: 0.024 }));
+  g.add(box(0.44, 0.032, 0.58, M.vent, -0.56, 0.48, 0.68, { rawUv: true }));
 
-  // 真·双曲面 28 段车削核电冷却塔（标志性细腰收口曲线 + 顶口切伦科夫青光）
+  // 28 段浇筑混凝土真·双曲面冷却塔 + 6 根底部斜向混凝土加强扶壁柱
   const towerPts = [
-    [0.72, 0.0], [0.64, 0.24], [0.54, 0.52], [0.46, 0.80],
-    [0.44, 1.02], [0.47, 1.22], [0.51, 1.34], [0.46, 1.34],
+    [0.74, 0.0], [0.65, 0.24], [0.54, 0.54], [0.46, 0.82],
+    [0.44, 1.04], [0.47, 1.24], [0.52, 1.38], [0.46, 1.38],
   ];
-  g.add(lathePart(towerPts, mConc, { seg: 26, x: -0.58, y: 0.08, z: -0.52 }));
-  g.add(cyl(0.56, 0.60, 0.08, mAmber, -0.58, 0.48, -0.52, { seg: 22, noShadow: true }));
-  g.add(cyl(0.42, 0.42, 0.06, mCore, -0.58, 1.32, -0.52, { seg: 18, noShadow: true }));
+  g.add(lathePart(towerPts, M.conc, { seg: 28, x: -0.58, y: 0.08, z: -0.52 }));
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    g.add(strut(
+      [-0.58 + Math.cos(a) * 0.78, 0.10, -0.52 + Math.sin(a) * 0.78],
+      [-0.58 + Math.cos(a) * 0.58, 0.52, -0.52 + Math.sin(a) * 0.58],
+      0.036, M.steelDark,
+    ));
+  }
+  g.add(cyl(0.56, 0.60, 0.075, M.crane, -0.58, 0.50, -0.52, { seg: 24 }));
+  g.add(cyl(0.41, 0.41, 0.06, mCore, -0.58, 1.34, -0.52, { seg: 18, noShadow: true }));
 
-  // 弯曲铜钢冷却管线连接反应堆穹顶与双曲冷却塔
-  g.add(pipeTube([[0.18, 0.72, 0.22], [-0.08, 0.96, -0.10], [-0.42, 0.76, -0.34]], 0.068, mCopper));
-  g.add(pipeTube([[0.12, 0.54, 0.44], [-0.18, 0.68, 0.14], [-0.48, 0.56, -0.22]], 0.056, mSteel));
+  // 双弯曲主冷却管道 + 铜法兰接头
+  g.add(pipeTube([[0.18, 0.72, 0.22], [-0.08, 0.98, -0.10], [-0.42, 0.78, -0.34]], 0.072, M.copper));
+  g.add(pipeTube([[0.12, 0.54, 0.44], [-0.18, 0.70, 0.14], [-0.48, 0.58, -0.22]], 0.058, M.steel));
 
-  // 右侧聚变反应球核 + 反向旋转磁约束能量双环
-  g.add(cyl(0.46, 0.52, 0.18, mDark, 0.58, 0.80, 0.48, { seg: 18 }));
-  const coreGlow = sph(0.28, mCore, 0.58, 1.02, 0.48, { seg: 16, noShadow: true });
-  const ring1 = place(new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.036, 8, 24), new THREE.MeshBasicMaterial({ color: 0x58ffd2 })), 0.58, 1.02, 0.48, { rx: Math.PI / 2, noShadow: true });
-  const ring2 = place(new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.026, 8, 22), new THREE.MeshBasicMaterial({ color: 0x7df9ff, transparent: true, opacity: 0.85 })), 0.58, 1.02, 0.48, { noShadow: true });
+  // 右侧聚变约束笼（4 根斜弧支架 + 聚变核心 + 双反向旋转能环）
+  g.add(cyl(0.48, 0.54, 0.18, M.steelDark, 0.56, 0.82, 0.46, { seg: 18 }));
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.4;
+    g.add(pipeTube([
+      [0.56 + Math.cos(a) * 0.46, 0.84, 0.46 + Math.sin(a) * 0.46],
+      [0.56 + Math.cos(a) * 0.48, 1.12, 0.46 + Math.sin(a) * 0.48],
+      [0.56 + Math.cos(a) * 0.22, 1.32, 0.46 + Math.sin(a) * 0.22],
+    ], 0.024, M.steel));
+  }
+  const coreGlow = sph(0.27, mCore, 0.56, 1.04, 0.46, { seg: 16, noShadow: true });
+  const ring1 = place(new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.032, 8, 24), new THREE.MeshBasicMaterial({ color: 0x52ffd0 })), 0.56, 1.04, 0.46, { rx: Math.PI / 2, noShadow: true });
+  const ring2 = place(new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.022, 8, 22), new THREE.MeshBasicMaterial({ color: 0x7df9ff, transparent: true, opacity: 0.85 })), 0.56, 1.04, 0.46, { noShadow: true });
   g.add(coreGlow, ring1, ring2);
   g.userData.spinRings = [ring1, ring2];
-  g.userData.smokeStacks = [{ x: -0.58, y: 1.44, z: -0.52 }];
+  g.userData.smokeStacks = [{ x: -0.58, y: 1.46, z: -0.52 }];
   return g;
 }
 
+// 4) 矿石精炼厂 (refinery — 三穹顶储矿罐 + 输矿传送栈桥 + 门架式碎矿漏斗 + 熔炼炉)
 export function buildCadRefinery(side, slab) {
-  const p = eqPalette(side);
+  const M = makeMats(side);
   const g = slab(3, 2, side);
-  const mPaint = pbr(p.paint, { rough: 0.44, metal: 0.46 });
-  const mDeep = pbr(p.deep, { rough: 0.50, metal: 0.46 });
-  const mSteel = pbr(p.steel, { rough: 0.42, metal: 0.66 });
-  const mCopper = pbr(COPPER, { rough: 0.32, metal: 0.78 });
-  const mDark = pbr(DARK, { rough: 0.70, metal: 0.34, noWear: true });
-  const mAmber = pbr(p.amberHex, { em: p.amberHex, emi: 2.2, noWear: true });
-  const mGlow = pbr(p.accentHex, { em: p.accentHex, emi: 1.9, noWear: true });
 
-  g.add(bevelBox(2.50, 0.30, 1.24, mDeep, 0, 0.22, 0.26, { bevel: 0.025 }));
-  g.add(bevelBox(1.12, 0.46, 0.92, mPaint, 0.64, 0.46, 0.28, { bevel: 0.024 }));
-  g.add(box(0.86, 0.05, 0.06, mGlow, 0.64, 0.58, 0.76, { noShadow: true }));
+  g.add(sculptPlan(octPts(1.26, 0.64, 0.18), 0.28, M.deep, { y: 0.08, z: 0.24, topScale: 0.92, bevel: 0.024 }));
+  g.add(sculptPlan(octPts(0.56, 0.46, 0.14), 0.46, M.paint, { x: 0.64, y: 0.22, z: 0.26, topScale: 0.86, bevel: 0.022 }));
+  g.add(box(0.54, 0.032, 0.36, M.vent, 0.64, 0.69, 0.26, { rawUv: true }));
 
-  // 三座车削穹顶精炼储矿罐 + 顶部输矿金属管桥
-  const siloPts = [[0.25, 0], [0.26, 0.62], [0.22, 0.76], [0.10, 0.84], [0.005, 0.86]];
+  const siloPts = [[0.26, 0], [0.27, 0.62], [0.22, 0.78], [0.10, 0.86], [0.005, 0.88]];
   for (const x of [-0.84, 0, 0.84]) {
-    g.add(lathePart(siloPts, mSteel, { seg: 16, x, y: 0.08, z: -0.46 }));
-    g.add(cyl(0.275, 0.275, 0.06, mAmber, x, 0.62, -0.46, { seg: 16, noShadow: true }));
+    g.add(lathePart(siloPts, M.steel, { seg: 18, x, y: 0.08, z: -0.46 }));
+    g.add(cyl(0.282, 0.282, 0.055, M.crane, x, 0.62, -0.46, { seg: 18 }));
   }
-  g.add(pipeTube([[-0.84, 0.82, -0.46], [0, 0.88, -0.46], [0.84, 0.82, -0.46]], 0.048, mCopper));
-  g.add(pipeTube([[-0.62, 0.62, 0.28], [-0.40, 0.76, -0.10], [0, 0.78, -0.44]], 0.052, mSteel));
+  g.add(pipeTube([[-0.84, 0.84, -0.46], [0, 0.90, -0.46], [0.84, 0.84, -0.46]], 0.048, M.copper));
+  // 斜向全封闭输矿传送廊桥（从破碎漏斗直通中央储矿罐）
+  g.add(strut([-0.62, 0.44, 0.32], [0.0, 0.76, -0.44], 0.085, M.steelDark));
+  g.add(pipeTube([[-0.62, 0.62, 0.28], [-0.36, 0.78, -0.10], [0, 0.80, -0.44]], 0.048, M.copper));
 
-  // 重型斜倾碎矿漏斗 + 深色粉碎口 + 钢架门框 + 熔炼炉橙红格栅
-  const hopper = cyl(0.46, 0.22, 0.50, mCopper, -0.62, 0.56, 0.32, { seg: 8 });
-  g.add(hopper);
-  g.add(cyl(0.38, 0.38, 0.04, mDark, -0.62, 0.80, 0.32, { seg: 8 }));
-  g.add(pipeTube([[-1.04, 0.34, 0.32], [-0.94, 0.88, 0.32], [-0.30, 0.88, 0.32], [-0.20, 0.34, 0.32]], 0.032, mSteel));
-  g.add(box(0.56, 0.10, 0.08, mAmber, -0.62, 0.24, 0.78, { noShadow: true }));
-  g.add(bevelBox(1.10, 0.08, 0.14, mDark, -0.62, 0.14, 0.82, { bevel: 0.01 }));
-  const beacon = sph(0.055, pbr(p.redHex, { em: p.redHex, emi: 2.4, noWear: true }), 0, 1.02, -0.46, { seg: 8, noShadow: true });
+  // 八角碎矿大漏斗 + 龙门钢架 + 熔炼炉橙光散热窗
+  g.add(cyl(0.46, 0.22, 0.50, M.copper, -0.62, 0.56, 0.32, { seg: 8 }));
+  g.add(cyl(0.38, 0.38, 0.04, M.dark, -0.62, 0.80, 0.32, { seg: 8 }));
+  g.add(pipeTube([[-1.04, 0.34, 0.32], [-0.94, 0.90, 0.32], [-0.30, 0.90, 0.32], [-0.20, 0.34, 0.32]], 0.032, M.steel));
+  g.add(box(0.56, 0.09, 0.08, M.amber, -0.62, 0.24, 0.78, { noShadow: true }));
+  g.add(box(1.10, 0.08, 0.14, M.crane, -0.62, 0.14, 0.82));
+  const beacon = sph(0.052, M.red, 0, 1.04, -0.46, { seg: 8, noShadow: true });
   g.add(beacon);
-  g.userData.bob = { obj: beacon, y: 1.02 };
+  g.userData.bob = { obj: beacon, y: 1.04 };
   return g;
 }
 
+// 5) 装甲兵营 (barracks — 斜面八角装甲地堡 + 防爆门楼 + 屋顶通讯碟与涡轮风机 + 旗杆)
 export function buildCadBarracks(side, slab) {
-  const p = eqPalette(side);
+  const M = makeMats(side);
   const g = slab(2, 2, side);
-  const mPaint = pbr(p.paint, { rough: 0.44, metal: 0.48 });
-  const mDeep = pbr(p.deep, { rough: 0.50, metal: 0.46 });
-  const mSteel = pbr(p.steel, { rough: 0.42, metal: 0.64 });
-  const mTrim = pbr(p.trim, { rough: 0.38, metal: 0.52 });
-  const mDark = pbr(DARK, { rough: 0.72, metal: 0.32, noWear: true });
-  const mGlow = pbr(p.accentHex, { em: p.accentHex, emi: 2.1, noWear: true });
 
-  // 加强拱形装甲兵营掩体（侧向扶壁肋拱 + 装甲防爆大门）
-  const archPts = [[-0.78, 0.08], [0.78, 0.08], [0.74, 0.44], [0.54, 0.68], [-0.54, 0.68], [-0.74, 0.44]];
-  g.add(bevelPlate(archPts, 1.24, mDeep, { z: -0.06, bevel: 0.03 }));
-  for (const z of [-0.50, -0.06, 0.38]) {
-    g.add(bevelPlate(archPts, 0.12, mPaint, { z, sx: 1.04, sy: 1.04, bevel: 0.015 }));
+  // 八角强斜面装甲堡垒（topScale = 0.74 展现硬核战地掩体斜面！）
+  g.add(sculptPlan(octPts(0.84, 0.74, 0.24), 0.56, M.conc, { y: 0.08, z: -0.06, topScale: 0.76, bevel: 0.026 }));
+  // 三道弧形/梯形外包钢甲加强拱肋
+  const ribXY = [[-0.82, 0.08], [0.82, 0.08], [0.70, 0.48], [0.48, 0.68], [-0.48, 0.68], [-0.70, 0.48]];
+  for (const z of [-0.46, -0.06, 0.34]) {
+    g.add(sculptSide(ribXY, 0.12, M.paint, { z, bevel: 0.015 }));
   }
-  g.add(bevelBox(0.92, 0.11, 0.88, mSteel, 0, 0.74, -0.06, { bevel: 0.018 }));
-  // 屋顶双联战术换气扇井 + 居中阵营顶梁
-  g.add(bevelBox(0.24, 0.06, 0.76, mPaint, 0, 0.82, -0.06, { bevel: 0.01 }));
-  for (const x of [-0.28, 0.28]) {
-    g.add(cyl(0.12, 0.14, 0.07, mDark, x, 0.81, -0.06, { seg: 10 }));
-    g.add(cyl(0.08, 0.08, 0.08, mTrim, x, 0.82, -0.06, { seg: 8 }));
+  // 屋顶观测掩体 + 双圆形装甲换气扇 + 迷你战术雷达天线
+  g.add(sculptPlan(octPts(0.46, 0.40, 0.12), 0.14, M.steel, { y: 0.64, z: -0.06, topScale: 0.84, bevel: 0.014 }));
+  for (const x of [-0.22, 0.22]) {
+    g.add(cyl(0.11, 0.13, 0.08, M.steelDark, x, 0.80, -0.06, { seg: 10 }));
+    g.add(cyl(0.075, 0.075, 0.09, M.vent, x, 0.81, -0.06, { seg: 8 }));
   }
-  // 前置装甲门楼 + 发光战术灯条 + 阵营旗杆
-  g.add(bevelBox(0.86, 0.46, 0.32, mSteel, 0, 0.30, 0.62, { bevel: 0.02 }));
-  g.add(box(0.44, 0.34, 0.08, mDark, 0, 0.25, 0.76));
-  g.add(box(0.68, 0.045, 0.06, mGlow, 0, 0.50, 0.77, { noShadow: true }));
-  g.add(cyl(0.024, 0.032, 0.88, mSteel, 0.62, 0.52, 0.56, { seg: 8 }));
-  g.add(box(0.32, 0.17, 0.025, mGlow, 0.78, 0.84, 0.56, { noShadow: true }));
+  // 前置斜切防爆闸门掩体 + 嵌入式观测射孔
+  g.add(sculptPlan(octPts(0.44, 0.22, 0.08), 0.46, M.steelDark, { y: 0.08, z: 0.60, topScale: 0.86, bevel: 0.018 }));
+  g.add(box(0.44, 0.34, 0.08, M.dark, 0, 0.25, 0.76));
+  g.add(box(0.56, 0.036, 0.05, M.glow, 0, 0.50, 0.76, { noShadow: true }));
+  // 军旗杆 + 微微斜扬旗帜
+  g.add(cyl(0.022, 0.030, 0.94, M.steel, 0.64, 0.55, 0.56, { seg: 8 }));
+  g.add(box(0.32, 0.17, 0.022, M.paint, 0.80, 0.88, 0.56, { ry: 0.18 }));
   return g;
 }
 
+// 6) 战车工厂 (factory — 真·圆弧穹顶钢拱机库 + 悬挑出车雨棚 + 弯管双烟囱 + 全息坦克投影台)
 export function buildCadFactory(side, slab) {
-  const p = eqPalette(side);
+  const M = makeMats(side);
   const g = slab(3, 3, side);
-  const mPaint = pbr(p.paint, { rough: 0.42, metal: 0.50 });
-  const mDeep = pbr(p.deep, { rough: 0.48, metal: 0.48 });
-  const mSteel = pbr(p.steel, { rough: 0.42, metal: 0.66 });
-  const mTrim = pbr(p.trim, { rough: 0.36, metal: 0.54 });
-  const mDark = pbr(DARK, { rough: 0.70, metal: 0.34, noWear: true });
-  const mGlow = pbr(p.accentHex, { em: p.accentHex, emi: 2.2, noWear: true });
-  const mAmber = pbr(p.amberHex, { em: p.amberHex, emi: 2.0, noWear: true });
 
-  // 宽体龙门装配机库 + 3 道重型钢拱屋肋
-  g.add(bevelBox(2.50, 0.54, 1.98, mDeep, 0, 0.35, -0.10, { bevel: 0.034 }));
-  for (const x of [-0.78, 0, 0.78]) {
-    g.add(bevelBox(0.48, 0.36, 1.76, mSteel, x, 0.76, -0.10, { bevel: 0.025 }));
-    g.add(bevelBox(0.36, 0.09, 1.56, mPaint, x, 0.96, -0.10, { bevel: 0.015 }));
+  // 真·圆弧形钢拱大型重工机库（彻底告别矩形砖块屋顶！）
+  const vaultShape = new THREE.Shape();
+  vaultShape.moveTo(-1.24, 0.08);
+  vaultShape.lineTo(1.24, 0.08);
+  vaultShape.lineTo(1.20, 0.46);
+  vaultShape.absarc(0, 0.26, 1.22, 0.16, Math.PI - 0.16, false);
+  vaultShape.lineTo(-1.24, 0.08);
+  const vaultGeo = new THREE.ExtrudeGeometry(vaultShape, {
+    depth: 1.84, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.025, bevelSegments: 2, curveSegments: 16,
+  });
+  vaultGeo.translate(0, 0, -1.04);
+  applyBoxUVs(vaultGeo, 0.75);
+  g.add(place(new THREE.Mesh(vaultGeo, M.deep), 0, 0, 0));
+
+  // 4 道突出于弧形屋面的重型彩绘钢拱加强肋！
+  const ribShape = new THREE.Shape();
+  ribShape.moveTo(-1.28, 0.08);
+  ribShape.lineTo(1.28, 0.08);
+  ribShape.lineTo(1.24, 0.48);
+  ribShape.absarc(0, 0.28, 1.26, 0.16, Math.PI - 0.16, false);
+  ribShape.lineTo(-1.28, 0.08);
+  const ribGeo = new THREE.ExtrudeGeometry(ribShape, {
+    depth: 0.13, bevelEnabled: true, bevelThickness: 0.016, bevelSize: 0.014, bevelSegments: 2, curveSegments: 16,
+  });
+  ribGeo.translate(0, 0, -0.065);
+  applyBoxUVs(ribGeo, 0.85);
+  for (const rz of [-0.90, -0.36, 0.18, 0.72]) {
+    g.add(place(new THREE.Mesh(ribGeo, rz === -0.36 || rz === 0.18 ? M.paint : M.steel), 0, 0, rz));
   }
-  // 两侧弯曲工业供油管与双排烟囱
+
+  // 两侧弯曲工业供油管 + 外置液压储罐 + 锥形双排烟囱
   for (const s of [-1, 1]) {
-    g.add(pipeTube([[s * 1.16, 0.24, 0.52], [s * 1.24, 0.62, -0.05], [s * 1.02, 0.88, -0.68]], 0.048, mSteel));
-    g.add(cyl(0.11, 0.14, 0.62, mSteel, s * 0.96, 0.88, -0.82, { seg: 10 }));
-    g.add(cyl(0.135, 0.135, 0.07, mDark, s * 0.96, 1.19, -0.82, { seg: 10 }));
+    g.add(cyl(0.14, 0.14, 0.86, M.copper, s * 1.24, 0.26, 0.16, { seg: 12, rx: Math.PI / 2 }));
+    g.add(pipeTube([[s * 1.22, 0.34, 0.42], [s * 1.28, 0.68, -0.08], [s * 1.04, 0.96, -0.72]], 0.048, M.steel));
+    g.add(cyl(0.105, 0.145, 0.72, M.steelDark, s * 0.98, 0.94, -0.84, { seg: 12 }));
+    g.add(cyl(0.14, 0.14, 0.06, M.copper, s * 0.98, 1.24, -0.84, { seg: 12 }));
   }
-  // 宽敞出车闸口 + 顶部亮带
-  g.add(bevelBox(2.14, 0.20, 0.28, mTrim, 0, 0.68, 0.88, { bevel: 0.02 }));
-  g.add(box(1.12, 0.48, 0.08, mDark, 0, 0.30, 0.96));
-  g.add(box(1.92, 0.05, 0.06, mGlow, 0, 0.74, 1.02, { noShadow: true }));
-  g.add(box(1.16, 0.055, 0.07, mAmber, 0, 0.56, 0.98, { noShadow: true }));
 
-  // 屋顶圆形全息投影环 + 悬浮旋转精雕全息坦克投影
-  const padRing = place(new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.032, 8, 24), new THREE.MeshBasicMaterial({ color: p.accentHex })), 0, 1.04, -0.08, { rx: Math.PI / 2, noShadow: true });
+  // 正面悬挑斜角出车门廊 + 深凹黑暗车库内腔 + 警示门梁
+  g.add(sculptPlan(octPts(1.06, 0.24, 0.10), 0.18, M.trim, { y: 0.62, z: 0.92, topScale: 0.90, bevel: 0.018 }));
+  g.add(box(1.16, 0.50, 0.12, M.dark, 0, 0.32, 0.94));
+  g.add(box(1.22, 0.065, 0.08, M.crane, 0, 0.58, 0.99));
+  g.add(box(1.48, 0.036, 0.05, M.glow, 0, 0.72, 1.12, { noShadow: true }));
+
+  // 穹顶高位圆形全息平台 + 旋转线框坦克投影
+  g.add(cyl(0.52, 0.58, 0.10, M.steelDark, 0, 1.54, -0.08, { seg: 16 }));
+  const padRing = place(new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.028, 8, 24), new THREE.MeshBasicMaterial({ color: M.p.accentHex })), 0, 1.60, -0.08, { rx: Math.PI / 2, noShadow: true });
   g.add(padRing);
   const holo = new THREE.Group();
-  holo.position.set(0, 1.38, -0.08);
-  const hMat = new THREE.MeshBasicMaterial({ color: p.accentHex, wireframe: true, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false });
+  holo.position.set(0, 1.88, -0.08);
+  const hMat = new THREE.MeshBasicMaterial({ color: M.p.accentHex, wireframe: true, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false });
   holo.add(new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.16, 0.46), hMat));
   const hTur = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.15, 0.30), hMat);
   hTur.position.set(-0.04, 0.15, 0);
@@ -760,36 +977,34 @@ export function buildCadFactory(side, slab) {
   holo.add(hTur, hGun);
   g.add(holo);
   g.userData.spin = { obj: holo, speed: 0.95 };
-  g.userData.smokeStacks = [{ x: -0.96, y: 1.24, z: -0.82 }, { x: 0.96, y: 1.24, z: -0.82 }];
+  g.userData.smokeStacks = [{ x: -0.98, y: 1.32, z: -0.84 }, { x: 0.98, y: 1.32, z: -0.84 }];
   return g;
 }
 
+// 7) 雷达站 (radar — 斜坡八角电子掩体 + 侧置空调冷却组 + 水平转台 + 21° 车削抛物面凹面雷达锅)
 export function buildCadRadar(side, slab) {
-  const p = eqPalette(side);
+  const M = makeMats(side);
   const g = slab(2, 2, side);
-  const mPaint = pbr(p.paint, { rough: 0.42, metal: 0.50 });
-  const mDeep = pbr(p.deep, { rough: 0.48, metal: 0.48 });
-  const mTrim = pbr(p.trim, { rough: 0.36, metal: 0.56 });
-  const mSteel = pbr(p.steel, { rough: 0.40, metal: 0.68 });
-  const mGlow = pbr(p.accentHex, { em: p.accentHex, emi: 2.3, noWear: true });
 
-  // 八角斜切通讯掩体 + 侧面机房散热模块
-  g.add(cyl(0.68, 0.80, 0.42, mDeep, 0, 0.28, 0, { seg: 8 }));
-  g.add(cyl(0.50, 0.62, 0.24, mPaint, 0, 0.58, 0, { seg: 8 }));
-  g.add(cyl(0.65, 0.65, 0.05, mGlow, 0, 0.48, 0, { seg: 8, noShadow: true }));
-  g.add(cyl(0.11, 0.16, 0.38, mSteel, 0, 0.82, 0, { seg: 10 }));
+  g.add(sculptPlan(octPts(0.82, 0.82, 0.28), 0.42, M.deep, { y: 0.08, topScale: 0.84, bevel: 0.024 }));
+  g.add(sculptPlan(octPts(0.56, 0.56, 0.18), 0.24, M.paint, { y: 0.48, topScale: 0.82, bevel: 0.018 }));
+  // 外置散热主机箱与弯曲铜信号电缆
+  g.add(box(0.30, 0.24, 0.38, M.vent, -0.64, 0.24, 0.26, { rawUv: true }));
+  g.add(pipeTube([[-0.56, 0.36, 0.26], [-0.46, 0.60, 0.14], [-0.14, 0.72, 0.04]], 0.026, M.copper));
+  g.add(cyl(0.62, 0.64, 0.036, M.glow, 0, 0.49, 0, { seg: 8, noShadow: true }));
+  g.add(cyl(0.11, 0.18, 0.38, M.steel, 0, 0.86, 0, { seg: 12 }));
 
-  // 水平旋转转台（挂接 renderer.js 全息雷达扫描光锥）+ 仰角 21° 车削抛物面凹面锅
   const spinHead = new THREE.Group();
-  spinHead.position.set(0, 1.04, 0);
+  spinHead.position.set(0, 1.06, 0);
   const dish = new THREE.Group();
-  const bowlPts = [[0.01, 0], [0.16, 0.03], [0.32, 0.11], [0.46, 0.24], [0.50, 0.26], [0.46, 0.19], [0.16, -0.02], [0.01, -0.04]];
-  dish.add(lathePart(bowlPts, mTrim, { seg: 20, rz: -Math.PI / 2 }));
+  const bowlPts = [[0.01, 0], [0.16, 0.03], [0.32, 0.11], [0.46, 0.24], [0.51, 0.27], [0.46, 0.19], [0.16, -0.02], [0.01, -0.04]];
+  dish.add(lathePart(bowlPts, M.trim, { seg: 22, rz: -Math.PI / 2 }));
+  dish.add(cyl(0.12, 0.16, 0.16, M.steelDark, -0.08, 0, 0, { seg: 10, rz: -Math.PI / 2 })); // 背面伺服马达鼓包
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2;
-    dish.add(pipeTube([[0.18, Math.cos(a) * 0.36, Math.sin(a) * 0.36], [0.44, 0, 0]], 0.014, mSteel));
+    dish.add(pipeTube([[0.18, Math.cos(a) * 0.38, Math.sin(a) * 0.38], [0.45, 0, 0]], 0.014, M.steel));
   }
-  dish.add(sph(0.068, mGlow, 0.45, 0, 0, { seg: 10, noShadow: true }));
+  dish.add(sph(0.068, M.energy, 0.46, 0, 0, { seg: 10, noShadow: true }));
   dish.rotation.z = 0.36;
   spinHead.add(dish);
   g.add(spinHead);
@@ -797,148 +1012,130 @@ export function buildCadRadar(side, slab) {
   return g;
 }
 
+// 8) 磁暴线圈 (tesla — 八角防爆基座 + 阶梯陶瓷绝缘柱 + 3 级粗铜线圈 + 弧形导流柱 + 等离子电弧球)
 export function buildCadTesla(side, slab) {
-  const p = eqPalette(side);
+  const M = makeMats(side);
   const g = slab(1, 1, side);
-  const mDeep = pbr(p.deep, { rough: 0.48, metal: 0.50 });
-  const mSteel = pbr(p.steel, { rough: 0.40, metal: 0.68 });
-  const mCopper = pbr(COPPER, { rough: 0.26, metal: 0.86 });
-  const mInsul = pbr(0x8a4838, { rough: 0.42, metal: 0.28 });
-  const mOrb = pbr(0x88e8ff, { em: 0x62d8ff, emi: 2.9, noWear: true });
+  const mInsul = M.textured(0x7c4134, industrialSteelPbr(0x7c4134, { rx: 1.4, ry: 1.4 }), { rough: 0.46, metal: 0.34 });
+  const mOrb = M.plain(0x88e8ff, { em: 0x58d2ff, emi: 2.3, noWear: true });
 
-  g.add(cyl(0.36, 0.46, 0.24, mDeep, 0, 0.18, 0, { seg: 8 }));
-  // 车削阶梯陶瓷绝缘主柱 + 三级粗铜电感线圈
-  const mastPts = [[0.18, 0], [0.16, 0.18], [0.13, 0.22], [0.14, 0.42], [0.11, 0.46], [0.10, 0.68], [0.08, 0.74]];
-  g.add(lathePart(mastPts, mInsul, { seg: 16, y: 0.24 }));
+  g.add(sculptPlan(octPts(0.46, 0.46, 0.16), 0.24, M.deep, { y: 0.08, topScale: 0.80, bevel: 0.018 }));
+  const mastPts = [[0.19, 0], [0.16, 0.18], [0.13, 0.22], [0.145, 0.42], [0.11, 0.46], [0.10, 0.68], [0.08, 0.74]];
+  g.add(lathePart(mastPts, mInsul, { seg: 18, y: 0.26 }));
   for (let i = 0; i < 3; i++) {
-    g.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.24 - i * 0.045, 0.036, 10, 22), mCopper), 0, 0.40 + i * 0.18, 0, { rx: Math.PI / 2 }));
+    g.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.245 - i * 0.045, 0.036, 10, 24), M.copper), 0, 0.42 + i * 0.18, 0, { rx: Math.PI / 2 }));
     const a = (i / 3) * Math.PI * 2 + 0.4;
-    g.add(pipeTube([[Math.cos(a) * 0.34, 0.22, Math.sin(a) * 0.34], [Math.cos(a) * 0.26, 0.58, Math.sin(a) * 0.26], [Math.cos(a) * 0.14, 0.82, Math.sin(a) * 0.14]], 0.022, mSteel));
+    g.add(pipeTube([[Math.cos(a) * 0.36, 0.22, Math.sin(a) * 0.36], [Math.cos(a) * 0.27, 0.60, Math.sin(a) * 0.27], [Math.cos(a) * 0.14, 0.84, Math.sin(a) * 0.14]], 0.024, M.steel));
   }
-  const orb = sph(0.19, mOrb, 0, 1.08, 0, { seg: 16, noShadow: true });
-  const arcRing1 = place(new THREE.Mesh(new THREE.TorusGeometry(0.30, 0.020, 6, 20), new THREE.MeshBasicMaterial({ color: 0x7ef7ff, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false })), 0, 1.08, 0, { noShadow: true });
-  const arcRing2 = place(new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.016, 6, 18), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false })), 0, 1.08, 0, { rx: Math.PI / 2, noShadow: true });
+  const orb = sph(0.185, mOrb, 0, 1.10, 0, { seg: 16, noShadow: true });
+  const arcRing1 = place(new THREE.Mesh(new THREE.TorusGeometry(0.30, 0.018, 6, 20), new THREE.MeshBasicMaterial({ color: 0x7ef7ff, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false })), 0, 1.10, 0, { noShadow: true });
+  const arcRing2 = place(new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.015, 6, 18), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false })), 0, 1.10, 0, { rx: Math.PI / 2, noShadow: true });
   g.add(orb, arcRing1, arcRing2);
-  g.userData.bob = { obj: orb, y: 1.08 };
+  g.userData.bob = { obj: orb, y: 1.10 };
   g.userData.orb = orb;
   g.userData.spinRings = [arcRing1, arcRing2];
   return g;
 }
 
+// 9) 激光防御塔 (laser — 斜面八角聚能塔座 + 三爪弧形铜散热聚焦托架 + 悬浮棱镜)
 export function buildCadLaser(side, slab) {
-  const p = eqPalette(side);
+  const M = makeMats(side);
   const g = slab(1, 1, side);
-  const mPaint = pbr(p.paint, { rough: 0.40, metal: 0.54 });
-  const mDeep = pbr(p.deep, { rough: 0.48, metal: 0.50 });
-  const mSteel = pbr(p.steel, { rough: 0.38, metal: 0.70 });
-  const mCopper = pbr(COPPER, { rough: 0.28, metal: 0.82 });
-  const mCrystal = pbr(0x7df9ff, { em: 0x57ecff, emi: 2.6, noWear: true });
+  const mCrystal = M.plain(0x7df9ff, { em: 0x52e4ff, emi: 2.2, noWear: true });
 
-  g.add(cyl(0.38, 0.46, 0.24, mDeep, 0, 0.18, 0, { seg: 8 }));
-  g.add(cyl(0.26, 0.34, 0.18, mPaint, 0, 0.36, 0, { seg: 8 }));
-  // 三爪弧形高能聚焦托架 + 铜电容翼片
+  g.add(sculptPlan(octPts(0.46, 0.46, 0.16), 0.24, M.deep, { y: 0.08, topScale: 0.82, bevel: 0.018 }));
+  g.add(sculptPlan(octPts(0.34, 0.34, 0.12), 0.18, M.paint, { y: 0.30, topScale: 0.78, bevel: 0.014 }));
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + 0.5;
     g.add(pipeTube([
-      [Math.cos(a) * 0.34, 0.24, Math.sin(a) * 0.34],
-      [Math.cos(a) * 0.28, 0.54, Math.sin(a) * 0.28],
-      [Math.cos(a) * 0.18, 0.76, Math.sin(a) * 0.18],
-    ], 0.032, mSteel));
-    g.add(box(0.05, 0.16, 0.08, mCopper, Math.cos(a) * 0.30, 0.42, Math.sin(a) * 0.30, { ry: -a }));
+      [Math.cos(a) * 0.35, 0.24, Math.sin(a) * 0.35],
+      [Math.cos(a) * 0.29, 0.56, Math.sin(a) * 0.29],
+      [Math.cos(a) * 0.18, 0.78, Math.sin(a) * 0.18],
+    ], 0.032, M.steel));
+    g.add(box(0.055, 0.18, 0.085, M.copper, Math.cos(a) * 0.31, 0.42, Math.sin(a) * 0.31, { ry: -a }));
   }
-  const crystal = place(new THREE.Mesh(new THREE.OctahedronGeometry(0.20, 0), mCrystal), 0, 0.68, 0, { noShadow: true });
+  const crystal = place(new THREE.Mesh(new THREE.OctahedronGeometry(0.19, 0), mCrystal), 0, 0.68, 0, { noShadow: true });
   g.add(crystal);
   g.userData.bob = { obj: crystal, y: 0.68 };
   return g;
 }
 
+// 10) 防空导弹阵地 (sam — 八角防爆底座 + 4 联斜倾爱国者圆/方管发射筒 + 旋转条状搜索雷达)
 export function buildCadSam(side, slab) {
-  const p = eqPalette(side);
+  const M = makeMats(side);
   const g = slab(1, 1, side);
-  const mPaint = pbr(p.paint, { rough: 0.42, metal: 0.50 });
-  const mDeep = pbr(p.deep, { rough: 0.48, metal: 0.48 });
-  const mTrim = pbr(p.trim, { rough: 0.38, metal: 0.56 });
-  const mSteel = pbr(p.steel, { rough: 0.42, metal: 0.68 });
-  const mRed = pbr(p.redHex, { em: p.redHex, emi: 1.8, noWear: true });
 
-  g.add(cyl(0.38, 0.46, 0.22, mDeep, 0, 0.17, 0, { seg: 8 }));
-  g.add(cyl(0.28, 0.34, 0.16, mPaint, 0, 0.34, 0, { seg: 8 }));
-  // 四联斜倾爱国者方管防空发射箱 + 弹头警示红尖
+  g.add(sculptPlan(octPts(0.46, 0.46, 0.16), 0.22, M.deep, { y: 0.08, topScale: 0.82, bevel: 0.018 }));
+  g.add(sculptPlan(octPts(0.34, 0.34, 0.12), 0.16, M.paint, { y: 0.28, topScale: 0.80, bevel: 0.014 }));
   for (const [dx, dz] of [[-0.15, -0.15], [-0.15, 0.15], [0.15, -0.15], [0.15, 0.15]]) {
     const pod = new THREE.Group();
     pod.position.set(dx, 0.52, dz);
-    pod.rotation.x = dz * 1.1;
-    pod.rotation.z = -dx * 1.1;
-    pod.add(bevelBox(0.14, 0.52, 0.14, mTrim, 0, 0, 0, { bevel: 0.01 }));
-    pod.add(cyl(0.02, 0.055, 0.10, mRed, 0, 0.29, 0, { seg: 8, noShadow: true }));
+    pod.rotation.x = dz * 1.15;
+    pod.rotation.z = -dx * 1.15;
+    pod.add(sculptPlan(octPts(0.072, 0.072, 0.022), 0.52, M.trim, { y: -0.26, bevel: 0.009 }));
+    pod.add(cyl(0.078, 0.078, 0.04, M.steelDark, 0, 0.18, 0, { seg: 8 }));
+    pod.add(cyl(0.018, 0.052, 0.10, M.red, 0, 0.29, 0, { seg: 8, noShadow: true }));
     g.add(pod);
   }
   const radar = new THREE.Group();
   radar.position.set(0, 0.74, 0);
-  radar.add(cyl(0.028, 0.038, 0.12, mSteel, 0, 0, 0, { seg: 8 }));
-  radar.add(bevelBox(0.36, 0.04, 0.11, mTrim, 0, 0.07, 0, { bevel: 0.006 }));
+  radar.add(cyl(0.028, 0.038, 0.12, M.steel, 0, 0, 0, { seg: 8 }));
+  radar.add(sculptPlan(octPts(0.18, 0.055, 0.02), 0.042, M.trim, { y: 0.05, bevel: 0.006 }));
   g.add(radar);
   g.userData.spin = { obj: radar, speed: 2.0 };
   return g;
 }
 
+// 11) 电磁轨道炮塔 (railgun — 斜坡八角重炮堡 + 箭头形重装炮塔 + 平行双轨铜电磁加速段)
 export function buildCadRailgun(side, slab) {
-  const p = eqPalette(side);
+  const M = makeMats(side);
   const g = slab(1, 1, side);
-  const mPaint = pbr(p.paint, { rough: 0.40, metal: 0.54 });
-  const mDeep = pbr(p.deep, { rough: 0.48, metal: 0.50 });
-  const mSteel = pbr(p.steel, { rough: 0.38, metal: 0.72 });
-  const mCopper = pbr(COPPER, { rough: 0.28, metal: 0.85 });
-  const mGlow = pbr(p.amberHex, { em: p.amberHex, emi: 2.5, noWear: true });
 
-  g.add(cyl(0.40, 0.48, 0.24, mDeep, 0, 0.18, 0, { seg: 8 }));
-  g.add(cyl(0.32, 0.36, 0.14, mSteel, 0, 0.34, 0, { seg: 10 }));
+  g.add(sculptPlan(octPts(0.48, 0.48, 0.17), 0.24, M.deep, { y: 0.08, topScale: 0.80, bevel: 0.018 }));
+  g.add(cyl(0.32, 0.36, 0.12, M.steelDark, 0, 0.36, 0, { seg: 12 }));
   const tur = new THREE.Group();
   tur.position.set(-0.08, 0.40, 0);
-  tur.add(bevelBox(0.48, 0.22, 0.44, mPaint, -0.04, 0.12, 0, { bevel: 0.018 }));
-  // 重型平行双轨电磁炮导轨 + 铜电磁加速段 + 轨心等离子光条
+  const turXZ = [[-0.28, -0.20], [0.10, -0.24], [0.28, -0.14], [0.28, 0.14], [0.10, 0.24], [-0.28, 0.20]];
+  tur.add(sculptPlan(turXZ, 0.22, M.paint, { topScale: 0.82, bevel: 0.016 }));
+  tur.add(box(0.16, 0.12, 0.28, M.vent, -0.26, 0.12, 0, { rawUv: true }));
   for (const s of [-1, 1]) {
-    tur.add(bevelBox(0.92, 0.085, 0.075, mSteel, 0.40, 0.18, s * 0.095, { rz: 0.16, bevel: 0.009 }));
-    tur.add(box(0.54, 0.095, 0.04, mCopper, 0.32, 0.17, s * 0.13, { rz: 0.16 }));
+    tur.add(box(0.94, 0.085, 0.072, M.steel, 0.42, 0.18, s * 0.095, { rz: 0.15 }));
+    tur.add(box(0.56, 0.096, 0.042, M.copper, 0.34, 0.17, s * 0.132, { rz: 0.15 }));
   }
-  tur.add(box(0.76, 0.042, 0.065, mGlow, 0.42, 0.18, 0, { rz: 0.16, noShadow: true }));
-  // 侧面火控光学传感器舱
-  tur.add(bevelBox(0.18, 0.10, 0.10, mDeep, 0.06, 0.26, 0.16, { bevel: 0.008 }));
-  tur.add(box(0.03, 0.055, 0.06, mGlow, 0.15, 0.26, 0.16, { noShadow: true }));
+  tur.add(box(0.76, 0.036, 0.052, M.amber, 0.42, 0.18, 0, { rz: 0.15, noShadow: true }));
+  tur.add(sculptPlan(octPts(0.09, 0.06, 0.02), 0.09, M.steelDark, { x: 0.06, y: 0.22, z: 0.16, topScale: 0.80, bevel: 0.006 }));
+  tur.add(box(0.024, 0.048, 0.05, M.glow, 0.15, 0.265, 0.16, { noShadow: true }));
   g.add(tur);
   g.userData.turret = tur;
   return g;
 }
 
+// 12) 无人修理厂 (repair — 4 根内倾 A 字液压龙门臂 + 交叉弧形钢拱桁架 + 悬浮等离子机械焊头)
 export function buildCadRepair(side, slab) {
-  const p = eqPalette(side);
+  const M = makeMats(side);
   const g = slab(2, 2, side);
-  const mPaint = pbr(p.paint, { rough: 0.42, metal: 0.50 });
-  const mDeep = pbr(p.deep, { rough: 0.48, metal: 0.48 });
-  const mSteel = pbr(p.steel, { rough: 0.40, metal: 0.68 });
-  const mAmber = pbr(p.amberHex, { em: p.amberHex, emi: 2.0, noWear: true });
-  const mGlow = pbr(0x7df9ff, { em: 0x57ecff, emi: 2.6, noWear: true });
 
-  // 四角重型龙门柱 + 顶部斜切装甲桁架天车梁
-  for (const [px, pz] of [[-0.78, -0.78], [0.78, -0.78], [-0.78, 0.78], [0.78, 0.78]]) {
-    g.add(bevelBox(0.24, 0.68, 0.24, mSteel, px, 0.40, pz, { bevel: 0.016 }));
-    g.add(box(0.26, 0.055, 0.26, mAmber, px, 0.62, pz, { noShadow: true }));
+  // 彻底打破“四根方柱”：4 组向内倾斜 15° 的 A 字重型龙门液压支柱 + 角落工具储舱
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    g.add(sculptPlan(octPts(0.18, 0.18, 0.06), 0.22, M.steelDark, { x: sx * 0.78, y: 0.08, z: sz * 0.78, topScale: 0.82, bevel: 0.014 }));
+    g.add(strut([sx * 0.78, 0.24, sz * 0.78], [sx * 0.56, 0.86, sz * 0.56], 0.055, M.steel));
+    g.add(strut([sx * 0.78, 0.22, sz * 0.58], [sx * 0.58, 0.82, sz * 0.56], 0.026, M.crane));
   }
-  for (const pz of [-0.76, 0.76]) {
-    g.add(bevelBox(1.86, 0.14, 0.20, mDeep, 0, 0.76, pz, { bevel: 0.014 }));
-    g.add(bevelBox(1.66, 0.06, 0.14, mPaint, 0, 0.85, pz, { bevel: 0.008 }));
-  }
-  for (const px of [-0.76, 0.76]) {
-    g.add(bevelBox(0.18, 0.12, 1.66, mSteel, px, 0.75, 0, { bevel: 0.012 }));
+  // 顶部双交叉弧形钢拱天车桥（TubeGeometry 曲线钢拱！）
+  g.add(pipeTube([[-0.58, 0.84, -0.58], [0, 1.04, 0], [0.58, 0.84, 0.58]], 0.048, M.paint));
+  g.add(pipeTube([[0.58, 0.84, -0.58], [0, 1.04, 0], [-0.58, 0.84, 0.58]], 0.048, M.paint));
+  // 地面黄色修车泊位导引线
+  for (const s of [-1, 1]) {
+    g.add(box(1.10, 0.02, 0.06, M.crane, 0, 0.10, s * 0.44));
   }
   // 中央旋转维修悬臂与等离子焊接头
   const arm = new THREE.Group();
-  arm.position.set(0, 0.78, 0);
-  arm.add(bevelBox(1.56, 0.09, 0.16, mSteel, 0, 0.04, 0, { bevel: 0.01 }));
-  arm.add(cyl(0.08, 0.11, 0.22, mPaint, 0, 0.14, 0, { seg: 10 }));
+  arm.position.set(0, 0.96, 0);
+  arm.add(cyl(0.14, 0.16, 0.14, M.steelDark, 0, 0.06, 0, { seg: 10 }));
+  arm.add(strut([-0.52, -0.02, 0], [0.52, -0.02, 0], 0.032, M.steel));
   const head = new THREE.Group();
-  head.add(bevelBox(0.20, 0.12, 0.20, mDeep, 0, -0.09, 0, { bevel: 0.01 }));
-  head.add(cyl(0.048, 0.036, 0.11, mGlow, 0, -0.19, 0, { seg: 10, noShadow: true }));
+  head.add(sculptPlan(octPts(0.11, 0.11, 0.03), 0.14, M.deep, { y: -0.20, topScale: 0.84, bevel: 0.008 }));
+  head.add(cyl(0.046, 0.032, 0.12, M.energy, 0, -0.26, 0, { seg: 10, noShadow: true }));
   arm.add(head);
   g.add(arm);
   g.userData.spin = { obj: arm, speed: 0.65 };
@@ -946,28 +1143,29 @@ export function buildCadRepair(side, slab) {
   return g;
 }
 
+// 13) 前线补给站 (outpost — 斜坡八角补给掩体 + 双卧式铜油罐 + 开放钢桁架瞭望哨塔)
 export function buildCadOutpost(side, slab) {
-  const p = eqPalette(side);
+  const M = makeMats(side);
   const g = slab(2, 2, side);
-  const mPaint = pbr(p.paint, { rough: 0.44, metal: 0.48 });
-  const mDeep = pbr(p.deep, { rough: 0.50, metal: 0.46 });
-  const mSteel = pbr(p.steel, { rough: 0.42, metal: 0.66 });
-  const mTrim = pbr(p.trim, { rough: 0.38, metal: 0.54 });
-  const mCopper = pbr(COPPER, { rough: 0.30, metal: 0.82 });
-  const mGlow = pbr(p.accentHex, { em: p.accentHex, emi: 2.2, noWear: true });
 
-  // 前线补给站：重装掩体舱 + 双卧式能源储罐 + 瞭望通讯塔
-  g.add(bevelBox(1.56, 0.30, 1.24, mDeep, 0, 0.22, 0.16, { bevel: 0.024 }));
-  g.add(bevelBox(0.92, 0.38, 0.96, mPaint, 0.28, 0.48, 0.18, { bevel: 0.022 }));
-  g.add(bevelBox(0.76, 0.10, 0.78, mTrim, 0.28, 0.71, 0.18, { bevel: 0.015 }));
-  g.add(box(0.68, 0.045, 0.05, mGlow, 0.28, 0.56, 0.68, { noShadow: true }));
-  for (const x of [-0.48, -0.16]) {
-    g.add(cyl(0.15, 0.15, 0.72, mCopper, x, 0.46, 0.24, { seg: 12, rx: Math.PI / 2 }));
+  // 斜坡八角掩体主体 + 双卧式卧装高压油罐
+  g.add(sculptPlan(octPts(0.78, 0.62, 0.20), 0.28, M.deep, { y: 0.08, z: 0.14, topScale: 0.90, bevel: 0.022 }));
+  g.add(sculptPlan(octPts(0.46, 0.48, 0.14), 0.36, M.paint, { x: 0.28, y: 0.32, z: 0.18, topScale: 0.80, bevel: 0.018 }));
+  g.add(box(0.46, 0.032, 0.34, M.vent, 0.28, 0.69, 0.18, { rawUv: true }));
+  for (const x of [-0.50, -0.18]) {
+    g.add(cyl(0.145, 0.145, 0.72, M.copper, x, 0.46, 0.24, { seg: 14, rx: Math.PI / 2 }));
+    for (const z of [0.04, 0.44]) g.add(cyl(0.155, 0.155, 0.036, M.steelDark, x, 0.46, z, { seg: 12, rx: Math.PI / 2 }));
   }
-  // 左后高耸瞭望通讯塔 + 顶部发光信标环
-  g.add(bevelBox(0.46, 0.96, 0.46, mSteel, -0.54, 0.58, -0.48, { bevel: 0.02 }));
-  g.add(bevelBox(0.54, 0.20, 0.54, mTrim, -0.54, 1.12, -0.48, { bevel: 0.016 }));
-  g.add(box(0.58, 0.055, 0.58, mGlow, -0.54, 1.12, -0.48, { noShadow: true }));
-  g.add(cyl(0.016, 0.024, 0.56, mSteel, 0.66, 0.94, -0.50, { seg: 6 }));
+  // 左后开放四柱锥形钢桁架瞭望塔（打破呆板方柱！）+ 八角观瞄哨楼
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    g.add(strut([-0.54 + sx * 0.22, 0.12, -0.48 + sz * 0.22], [-0.54 + sx * 0.14, 0.98, -0.48 + sz * 0.14], 0.024, M.steel));
+  }
+  g.add(strut([-0.74, 0.20, -0.68], [-0.40, 0.92, -0.34], 0.014, M.steelDark));
+  g.add(strut([-0.34, 0.20, -0.68], [-0.68, 0.92, -0.34], 0.014, M.steelDark));
+  g.add(sculptPlan(octPts(0.28, 0.28, 0.09), 0.22, M.trim, { x: -0.54, y: 0.96, z: -0.48, topScale: 1.06, bevel: 0.014 }));
+  g.add(box(0.44, 0.065, 0.44, M.glass, -0.54, 1.08, -0.48));
+  g.add(sculptPlan(octPts(0.30, 0.30, 0.10), 0.075, M.steelDark, { x: -0.54, y: 1.18, z: -0.48, topScale: 0.72, bevel: 0.01 }));
+  g.add(sph(0.045, M.amber, -0.54, 1.28, -0.48, { seg: 8, noShadow: true }));
+  g.add(cyl(0.016, 0.024, 0.54, M.steel, 0.62, 0.90, -0.48, { seg: 6 }));
   return g;
 }

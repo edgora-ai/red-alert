@@ -11,6 +11,7 @@ import {
   makeSnowPine, makeWillow, makeWildflowers, makeLilyPad, makeDeer, makeSwan, makeCrew,
 } from '../src/render/models.js';
 import { ScenicWorld, TIME_PRESETS, WEATHER_PRESETS } from '../src/render/scenicWorld.js';
+import { hullPlatePbr, industrialSteelPbr, concreteBunkerPbr, treadPbr, slatVentPbr } from '../src/render/militaryTextures.js';
 import { BIOMES, getBiome, createTerrainField, createWorldFog, updateWorldFog } from '../src/render/terrain.js';
 import { loadManifest, getLoadedModel, applyTeamPaint } from '../src/render/assetLoader.js';
 import { GAME_MODES, T } from '../src/config.js';
@@ -617,5 +618,26 @@ test('PR10 常规主力载具、无人机与全套 13 栋基地建筑/防御炮�
     g.traverse(o => { if (o.isMesh) meshes++; });
     assert.ok(meshes >= 10, `建筑 ${type} 应具备精雕 CAD 多层结构，实际 ${meshes}`);
     assert.ok(check(g), `建筑 ${type} 缺少预期动画/炮塔/烟囱挂点`);
+  }
+
+  // 验证军工多通道 PBR 纹理生成器在无 DOM 时安全返回 null，在有 DOM Canvas 时生成带 shared 标记的三通道纹理
+  assert.equal(hullPlatePbr(0x255a96, 0x9eb0c0), null);
+  const prevDoc = globalThis.document;
+  const grad = { addColorStop() {} };
+  const stubCtx = new Proxy({
+    createLinearGradient: () => grad,
+    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+  }, { get: (t, k) => t[k] ?? (() => {}) });
+  globalThis.document = { createElement: () => ({ width: 256, height: 256, getContext: () => stubCtx }) };
+  try {
+    const hull = hullPlatePbr(0x255a96, 0x9eb0c0, { rx: 1.5, ry: 1.5 });
+    const steel = industrialSteelPbr(0x4a5765, { rx: 1.5, ry: 1.5 });
+    const conc = concreteBunkerPbr(0x888d8d, { rx: 1.5, ry: 1.5 });
+    assert.ok(hull?.map?.userData?.shared && hull?.normalMap?.userData?.shared && hull?.roughnessMap?.userData?.shared);
+    assert.ok(steel?.map?.userData?.shared && steel?.normalMap?.userData?.shared);
+    assert.ok(conc?.map?.userData?.shared && conc?.normalMap?.userData?.shared);
+  } finally {
+    globalThis.document = prevDoc;
   }
 });

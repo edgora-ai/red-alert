@@ -8,7 +8,7 @@ import {
   buildHeroGunship, buildHeroPrism, buildHeroArtillery,
 } from './heroModels.js';
 import {
-  buildCadTank, buildCadHunter, buildCadHarvester, buildCadMcv,
+  buildCadSlab, buildCadTank, buildCadHunter, buildCadHarvester, buildCadMcv,
   buildCadMirage, buildCadAurora, buildCadGhost, buildCadReaper,
   buildCadYard, buildCadPower, buildCadNPower, buildCadRefinery,
   buildCadBarracks, buildCadFactory, buildCadRadar, buildCadRepair,
@@ -171,33 +171,10 @@ function infantry(type, side) {
   return g;
 }
 
-// ================= 建筑（统一科幻削面底座 + Shell 装甲建筑群） =================
+// ================= 建筑（工业八角切角钢筋混凝土地基 + 全套 CAD 精雕建筑群） =================
 
 function slab(w, h, side) {
-  const { carbon, light, steel } = palette(side);
-  const g = new THREE.Group();
-  // 贴地环境光遮蔽暗缘（让建筑扎实“钉”进工业混凝土地基，消除漂浮玩具感）
-  const aoPlinth = new THREE.Mesh(
-    new THREE.BoxGeometry(w * 1.03, 0.028, h * 1.03),
-    new THREE.MeshBasicMaterial({ color: 0x070d14, transparent: true, opacity: 0.52, depthWrite: false }),
-  );
-  aoPlinth.position.y = 0.014;
-  g.add(aoPlinth);
-  // 重型斜角钢混基座 + 混凝土预制台面 + 工业警示前沿条
-  g.add(box(w * 0.97, 0.085, h * 0.97, carbon, 0, 0.042, 0, { rough: 0.58, metal: 0.48 }));
-  g.add(box(w * 0.90, 0.095, h * 0.90, 0xffffff, 0, 0.048, 0, { map: tex(skin('conc'), w * 0.75, h * 0.75), rough: 0.82, metal: 0.08 }));
-  g.add(box(w * 0.64, 0.098, 0.11, 0xffffff, 0, 0.050, h * 0.44, { map: tex(skin('haz'), Math.max(1, w * 0.8), 1), rough: 0.72, metal: 0.1 }));
-  g.add(box(w * 0.88, 0.102, 0.06, ACCENT[side], 0, 0.052, h * 0.37, { em: ACCENT[side], emi: 1.05 }));
-  // 四角重型固定锚栓柱
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    g.add(box(0.14, 0.13, 0.14, steel, sx * w * 0.44, 0.065, sz * h * 0.44, { rough: 0.45, metal: 0.55 }));
-  }
-  const marks = new Shell();
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    marks.panel(light, [[sx * w * .44, .135, sz * h * .44, .016, .048], [sx * w * .38, .135, sz * h * .44, .016, .036]]);
-  }
-  g.add(marks.mesh(true));
-  return g;
+  return buildCadSlab(w, h, side);
 }
 
 const BUILDING_BUILDERS = {
