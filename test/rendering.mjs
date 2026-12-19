@@ -12,6 +12,12 @@ import {
 } from '../src/render/models.js';
 import { ScenicWorld, TIME_PRESETS, WEATHER_PRESETS } from '../src/render/scenicWorld.js';
 import { hullPlatePbr, industrialSteelPbr, concreteBunkerPbr, treadPbr, slatVentPbr } from '../src/render/militaryTextures.js';
+import {
+  WEAPON_VFX, getWeaponVfx, projectileHeight, createProjectilePool, updateProjectileVisual,
+  buildSignatureBeam, triggerWeaponMuzzle, triggerWeaponImpact, DebrisSystem,
+  createMachRingPool, buildEmpDomeAndTendrils,
+} from '../src/render/weaponVfx.js';
+import { WEAPONS } from '../src/config.js';
 import { BIOMES, getBiome, createTerrainField, createWorldFog, updateWorldFog } from '../src/render/terrain.js';
 import { loadManifest, getLoadedModel, applyTeamPaint } from '../src/render/assetLoader.js';
 import { GAME_MODES, T } from '../src/config.js';
@@ -640,4 +646,83 @@ test('PR10 常规主力载具、无人机与全套 13 栋基地建筑/防御炮�
   } finally {
     globalThis.document = prevDoc;
   }
+});
+
+test('PR11 全 23 款武器专属弹道/光束/炮口焰/命中毁伤、3D 弹片物理与 EMP 穹顶电弧校验', () => {
+  // 1) WEAPONS 全部 23 款武器均在 WEAPON_VFX 中拥有专属视觉签名
+  for (const key of Object.keys(WEAPONS)) {
+    assert.ok(WEAPON_VFX[key], `武器 ${key} 缺少专属 WEAPON_VFX 配置`);
+    assert.equal(getWeaponVfx(key), WEAPON_VFX[key]);
+  }
+
+  // 2) 高抛弹道（mlrsW / cruise）中段显著抬升，基洛夫航弹（kirovW）重力单调加速坠落
+  const mlrsP = { alt0: 0.35, totalDist: 8 };
+  const mlrsMid = projectileHeight(mlrsP, WEAPON_VFX.mlrsW, 0.5);
+  assert.ok(mlrsMid > 2.5, `火箭炮高抛中段高度应 > 2.5，实际 ${mlrsMid}`);
+  const kirovP = { alt0: 2.2, totalDist: 4 };
+  assert.ok(projectileHeight(kirovP, WEAPON_VFX.kirovW, 0.25) > projectileHeight(kirovP, WEAPON_VFX.kirovW, 0.75));
+
+  // 3) 6 形态弹丸池切换 + 轨炮沿途生成马赫激波环
+  const scene = new THREE.Scene();
+  const pool = createProjectilePool(scene, new THREE.Texture(), 6);
+  const spawned = [];
+  const fakeParts = {
+    spawn: o => spawned.push(o),
+    trail: (...args) => spawned.push({ trail: args }),
+    ring: (...args) => spawned.push({ ring: args }),
+    impact: (...args) => spawned.push({ impact: args }),
+    explosion: (...args) => spawned.push({ explosion: args }),
+    muzzle: (...args) => spawned.push({ muzzle: args }),
+  };
+  let machRings = 0;
+  const fakeRenderer = {
+    particles: fakeParts,
+    stretchBetween: Renderer.prototype.stretchBetween,
+    spawnMachRing() { machRings++; },
+    spawnScorch() {},
+    debris: new DebrisSystem(scene, 16),
+    secondaryBooms: [],
+    scheduleSecondaryBooms: Renderer.prototype.scheduleSecondaryBooms,
+  };
+  const variantChecks = [
+    ['cannon', 'shell'], ['cruise', 'missile'], ['railW', 'rail'],
+    ['plasmaW', 'plasma'], ['kirovW', 'bomb'], ['droneW', 'drone'],
+  ];
+  variantChecks.forEach(([wKey, expected], idx) => {
+    const p = { x: 12, y: 12, tx: 18, ty: 12, weapon: wKey, alt0: 0.35, totalDist: 8 };
+    updateProjectileVisual(pool[idx], p, getWeaponVfx(wKey), 1.0, fakeParts, { x: 10, y: 0.35, z: 12 }, 0.05, fakeRenderer);
+    for (const [vk, node] of Object.entries(pool[idx].userData.variants)) {
+      assert.equal(node.visible, vk === expected, `${wKey} 应仅显示 ${expected} 弹丸形态`);
+    }
+  });
+  assert.ok(machRings >= 1, '电磁轨道炮飞行途中应留下空中马赫电磁环');
+
+  // 4) 5 款特征直射光束（光棱双螺旋 / 极光螺旋 / 幻影热浪 / 狙击音爆环 / 磁暴分叉电弧）
+  const p1 = new THREE.Vector3(10, 0.5, 10), p2 = new THREE.Vector3(16, 0.5, 12);
+  for (const [weapon, type, minChildren] of [
+    ['prismW', 'beam', 6], ['beam', 'beam', 7], ['mirageW', 'beam', 4], ['sniperW', 'tracer', 6], ['teslaW', 'beam', 20],
+  ]) {
+    const f = { type, weapon, x1: 10, y1: 10, x2: 16, y2: 12, color: '#62e8ff', jag: weapon === 'teslaW' };
+    const mesh = buildSignatureBeam(fakeRenderer, f, p1, p2, new THREE.Texture());
+    assert.ok(mesh.children.length >= minChildren, `${weapon} 光束应包含多层特征几何，实际 ${mesh.children.length}`);
+  }
+
+  // 5) 武器专属命中（等离子内爆 / 轨炮穿甲 / 温压爆炸 / 建筑连环殉爆）+ 3D 弹片物理弹跳
+  triggerWeaponImpact(fakeRenderer, { weapon: 'plasmaW', x: 15, y: 15, r: 0.8 }, false);
+  assert.ok(spawned.some(s => s.ring && s.ring[4] === 0x4cf6ff), '等离子重炮命中应释放青碧离子冲击波');
+  triggerWeaponImpact(fakeRenderer, { weapon: 'railW', x: 16, y: 15, r: 0.6, dir: 0.5 }, false);
+  triggerWeaponImpact(fakeRenderer, { x: 20, y: 20, r: 1.8, bw: 3, bh: 3 }, false);
+  assert.equal(fakeRenderer.secondaryBooms.length, 3, '3×3 建筑阵亡应排期 3 次延迟连环内爆');
+  assert.ok(fakeRenderer.debris.items.some(it => it.active), '重型命中与建筑毁伤应触发 3D 弹片崩飞');
+  for (let i = 0; i < 40; i++) fakeRenderer.debris.update(0.05, fakeParts);
+  fakeRenderer.debris.reset();
+  assert.ok(fakeRenderer.debris.items.every(it => !it.active), 'reset 后 3D 弹片池应全部回收');
+
+  // 6) 炮口焰与 EMP 3D 穹顶电弧触须
+  triggerWeaponMuzzle(fakeParts, { weapon: 'railW', x: 10, y: 10, dir: 0, alt: 0.5 });
+  triggerWeaponMuzzle(fakeParts, { weapon: 'mlrsW', x: 10, y: 10, dir: 0, alt: 0.5 });
+  const empGroup = buildEmpDomeAndTendrils(fakeRenderer, 15, 15, 4.5);
+  assert.ok(empGroup.children.length >= 25, 'EMP 应生成 3D 线框穹顶与 6 条辐射地电弧触须');
+  const machPool = createMachRingPool(scene, 4);
+  assert.equal(machPool.pool.length, 4);
 });

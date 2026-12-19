@@ -182,6 +182,7 @@ function fireOne(world, e, w, target, off = 0) {
     const mo = world.unitDef(e)?.inf ? 0.3 : 0.55;
     world.fx.push({
       type: 'muzzle',
+      weapon: e.weapon,
       x: e.x + Math.cos(e.dir) * mo, y: e.y + Math.sin(e.dir) * mo,
       dir: e.dir, big: w.dmg >= 60 || isAmbush, ttl: 4, max: 4,
       alt: world.unitDef(e)?.fly ? 2.2 : 0,
@@ -201,6 +202,7 @@ function fireOne(world, e, w, target, off = 0) {
     const energy = w.dtype === 'energy';
     world.fx.push({
       type: energy ? 'beam' : 'tracer',
+      weapon: e.weapon,
       side: e.side,
       x1: e.x, y1: e.y, x2: target.x, y2: target.y,
       alt1: e.kind === 'building' ? 1.0 : e.type === 'falcon' ? 0.65 : undefined, // 磁暴线圈从塔顶/白隼从机腹出束
@@ -223,6 +225,7 @@ function fireOne(world, e, w, target, off = 0) {
       homing: w.homing ?? w.dtype === 'missile',
       // 空投弹道（基洛夫）：从飞行高度抛下，渲染层按进度插值高度
       alt0: world.unitDef(e)?.fly ? 2.2 : 0.35,
+      dir: Math.atan2(target.y - e.y, target.x - e.x),
       totalDist: Math.max(0.001, dist(e.x, e.y, target.x, target.y)),
     });
   }
@@ -246,7 +249,7 @@ function chainArcs(world, e, w, first, dmg) {
     if (!best) break;
     hit.add(best.id);
     world.fx.push({
-      type: 'beam', x1: from.x, y1: from.y, x2: best.x, y2: best.y,
+      type: 'beam', weapon: e.weapon, x1: from.x, y1: from.y, x2: best.x, y2: best.y,
       alt1: e.kind === 'building' && i === 0 ? 1.0 : undefined,
       color: w.color ?? '#9fd8ff', ttl: 8, max: 8, jag: w.jag,
     });
@@ -274,7 +277,7 @@ export function updateProjectiles(world) {  const list = world.projectiles;
         applyDamage(world, target, w.dmg * p.dmgMul, w.dtype, src);
       }
       if (w.splash > 0) splashDamage(world, p.tx, p.ty, w, src, p.side);
-      world.fx.push({ type: 'boom', x: p.tx, y: p.ty, r: w.splash > 0 ? w.splash : 0.5, ttl: 12, max: 12 });
+      world.fx.push({ type: 'boom', weapon: p.weapon, dir: p.dir, x: p.tx, y: p.ty, r: w.splash > 0 ? w.splash : 0.5, ttl: 12, max: 12 });
       world.events.push({ type: 'boom', big: w.splash >= 1, x: p.tx, y: p.ty });
       list.splice(i, 1);
       continue;

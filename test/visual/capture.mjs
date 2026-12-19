@@ -502,6 +502,109 @@ const shots = [
     renderer.render();
     game.paused = true; ui.update();
   })()`, wait: 2 },
+  // PR #11 全武器专属战斗特效 + 载具殉爆/建筑连环毁伤/EMP 穹顶电弧实拍验收
+  { name: 'vfx-weapons-showcase', url: '?ff&map=plains&tod=dusk&weather=clear&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    for (const e of [...world.entities.values()]) if (e.kind === 'unit') world.killEntity(e);
+    const cx = 48, cy = 48;
+    // 左翼盟军多兵种矩阵 → 右翼红军重装与基地靶标，展示全武器差异化光束/高抛导弹/轨炮马赫环/等离子球/基洛夫航弹
+    const prism = world.addUnit('player', 'prism', cx - 6.2, cy - 2.6); prism.dir = 0.08;
+    const aurora = world.addUnit('player', 'aurora', cx - 6.0, cy - 0.4); aurora.dir = 0.04;
+    const mirage = world.addUnit('player', 'mirage', cx - 5.8, cy + 1.8); mirage.dir = -0.05; mirage.cloak = 90;
+    const mlrs = world.addUnit('player', 'mlrs', cx - 7.8, cy + 3.6); mlrs.dir = -0.35; mlrs.sieged = true;
+    const longsw = world.addUnit('player', 'longsword', cx - 7.8, cy - 4.4); longsw.dir = 0.35; longsw.sieged = true;
+    const gunship = world.addUnit('player', 'gunship', cx - 4.4, cy + 3.8); gunship.dir = -0.32;
+    const titan = world.addUnit('player', 'titan', cx - 4.2, cy - 4.2); titan.dir = 0.25; titan.shield = 250;
+
+    const apoc = world.addUnit('enemy', 'apoc', cx + 3.6, cy - 2.2); apoc.dir = Math.PI;
+    const tyrant1 = world.addUnit('enemy', 'tyrant', cx + 3.8, cy + 0.1); tyrant1.dir = Math.PI;
+    const tyrant2 = world.addUnit('enemy', 'tyrant', cx + 3.4, cy + 2.4); tyrant2.dir = Math.PI;
+    const tesla = world.addBuilding('enemy', 'tesla', cx + 5, cy - 5);
+    const kirov = world.addUnit('enemy', 'kirov', cx + 1.2, cy - 5.0); kirov.dir = Math.PI * 0.85;
+
+    // 1) 4 种截然不同的高能光束（光棱双螺旋 / 极光螺旋粒子 / 幻影热浪伏击 / 磁暴分叉闪电）+ 狙击音爆环
+    world.fx.push({ type: 'beam', weapon: 'prismW', side: 'player', x1: prism.x + 0.5, y1: prism.y, x2: apoc.x, y2: apoc.y, alt1: 0.6, alt2: 0.55, color: '#d8ff88', ttl: 12, max: 12 });
+    world.fx.push({ type: 'beam', weapon: 'beam', side: 'player', x1: aurora.x + 0.5, y1: aurora.y, x2: tyrant1.x, y2: tyrant1.y, alt1: 0.55, alt2: 0.5, color: '#3ef0ff', ttl: 12, max: 12 });
+    world.fx.push({ type: 'beam', weapon: 'mirageW', side: 'player', x1: mirage.x + 0.5, y1: mirage.y, x2: tyrant2.x, y2: tyrant2.y, alt1: 0.48, alt2: 0.45, color: '#ffd878', twin: true, ttl: 12, max: 12 });
+    world.fx.push({ type: 'beam', weapon: 'teslaW', side: 'enemy', x1: tesla.x, y1: tesla.y, x2: titan.x, y2: titan.y, alt1: 1.15, alt2: 0.9, color: '#72dcff', jag: true, ttl: 12, max: 12 });
+    world.fx.push({ type: 'tracer', weapon: 'sniperW', side: 'player', x1: cx - 5.5, y1: cy + 3.2, x2: tyrant2.x, y2: tyrant2.y - 0.3, alt1: 0.45, alt2: 0.45, color: '#fff4b8', ttl: 10, max: 10 });
+
+    // 2) 高抛巡航导弹 + 3 枚火箭炮齐射弧线 + 泰坦高速轨炮马赫环 + 浮空炮艇等离子球 + 基洛夫重型航弹
+    world.projectiles.push(
+      { x: longsw.x + 2.8, y: longsw.y + 1.0, tx: apoc.x + 0.8, ty: apoc.y - 0.2, weapon: 'cruise', side: 'player', homing: true, alt0: 0.6, totalDist: 12.2 },
+      { x: mlrs.x + 2.6, y: mlrs.y - 0.8, tx: tyrant1.x + 0.4, ty: tyrant1.y + 0.4, weapon: 'mlrsW', side: 'player', homing: true, alt0: 0.55, totalDist: 11.8 },
+      { x: mlrs.x + 4.1, y: mlrs.y - 1.3, tx: tyrant1.x + 0.6, ty: tyrant1.y - 0.3, weapon: 'mlrsW', side: 'player', homing: true, alt0: 0.55, totalDist: 11.8 },
+      { x: titan.x + 3.2, y: titan.y + 0.8, tx: apoc.x, ty: apoc.y, weapon: 'titanW', side: 'player', homing: true, alt0: 1.1, totalDist: 8.2 },
+      { x: gunship.x + 3.4, y: gunship.y - 1.0, tx: tyrant2.x, ty: tyrant2.y, weapon: 'plasmaW', side: 'player', homing: false, alt0: 1.65, totalDist: 8.2 },
+      { x: kirov.x - 0.6, y: kirov.y + 0.6, tx: cx - 0.8, ty: cy - 3.6, weapon: 'kirovW', side: 'enemy', homing: false, alt0: 2.2, totalDist: 2.6 },
+    );
+
+    // 3) 对应专属炮口焰与专属命中（等离子内爆 + 轨炮穿甲 + 温压爆炸）
+    world.fx.push(
+      { type: 'muzzle', weapon: 'titanW', x: titan.x + 0.8, y: titan.y + 0.2, dir: titan.dir, big: true, alt: 1.1, ttl: 6, max: 6 },
+      { type: 'muzzle', weapon: 'mlrsW', x: mlrs.x + 0.5, y: mlrs.y - 0.2, dir: mlrs.dir, big: true, alt: 0.65, ttl: 6, max: 6 },
+      { type: 'boom', weapon: 'plasmaW', x: tyrant2.x + 1.2, y: tyrant2.y + 0.6, r: 0.9, ttl: 16, max: 16 },
+      { type: 'boom', weapon: 'railW', dir: 0.25, x: apoc.x + 0.5, y: apoc.y - 0.6, r: 0.7, ttl: 16, max: 16 },
+      { type: 'boom', weapon: 'cruise', x: cx + 1.4, y: cy + 3.6, r: 1.55, ttl: 18, max: 18 },
+    );
+
+    world.fog.fill(2); world.fogVersion++;
+    camera.x = cx - 0.4; camera.y = cy - 0.2; camera.dist = 16.2; camera.yaw = 0.22;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.02; renderer.animTime = 3.4;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    // 推进弹丸 6 小步，拉出高抛导弹烟迹弧与轨炮空中马赫激波环
+    for (let s = 0; s < 6; s++) {
+      for (const p of world.projectiles) {
+        const dx = p.tx - p.x, dy = p.ty - p.y, d = Math.hypot(dx, dy) || 1;
+        p.x += (dx / d) * 0.42; p.y += (dy / d) * 0.42;
+      }
+      renderer.syncProjectiles();
+    }
+    renderer.syncFx();
+    renderer.particles.update(0.14);
+    renderer.debris?.update(0.14, renderer.particles);
+    renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
+  { name: 'vfx-destruction-cinematic', url: '?ff&map=plains&tod=dusk&weather=clear&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.tick();
+    for (const e of [...world.entities.values()]) if (e.kind === 'unit') world.killEntity(e);
+    const cx = 48, cy = 48;
+    // 1) 重坦弹药架殉爆（高压垂直火柱 + 炮塔飞天翻滚拖烟 + 燃烧残骸 + 3D 红热弹片崩飞）
+    world.fx.push(
+      { type: 'wreck', x: cx - 2.6, y: cy + 1.0, heavy: true, ttl: 500, max: 600 },
+      { type: 'turretPop', x: cx - 2.6, y: cy + 1.0, side: 'enemy', ttl: 42, max: 52 },
+      { type: 'boom', x: cx - 2.6, y: cy + 1.0, r: 1.35, ttl: 16, max: 16 },
+    );
+    // 2) 敌方基地建筑连环二次殉爆（3×3 建筑残骸 + 延迟内爆 + 漫天碎甲与熔岩坑）
+    world.fx.push({ type: 'boom', x: cx + 2.8, y: cy - 1.4, r: 2.1, bw: 3, bh: 3, ttl: 18, max: 18 });
+    // 3) EMP 3D 线框电穹顶 + 6 条贴地辐射闪电触须 + 泰坦能量护盾受击弹火花
+    const titan = world.addUnit('player', 'titan', cx - 4.4, cy - 2.0); titan.dir = 0.25; titan.shield = 220;
+    const t1 = world.addUnit('enemy', 'tyrant', cx + 1.8, cy + 2.4); t1.dir = -2.6; t1.stun = 60;
+    const t2 = world.addUnit('enemy', 'cheetah', cx + 3.4, cy + 1.8); t2.dir = -2.8; t2.stun = 60;
+    world.fx.push(
+      { type: 'emp', x: cx + 2.4, y: cy + 2.2, r: 3.6, ttl: 24, max: 28 },
+      { type: 'shieldHit', x: titan.x, y: titan.y, r: 1.3, ttl: 12, max: 12 },
+    );
+    world.fog.fill(2); world.fogVersion++;
+    camera.x = cx + 0.4; camera.y = cy + 0.4; camera.dist = 13.8; camera.yaw = 0.28;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.04; renderer.animTime = 4.0;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    // 推进 0.24s：让炮塔飞到最高点、弹片四散腾空、建筑二次连环内爆恰好引爆！
+    for (let s = 0; s < 6; s++) {
+      renderer.animDt = 0.04;
+      renderer.syncFx();
+      renderer.particles.update(0.04);
+    }
+    renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });
