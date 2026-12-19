@@ -1040,6 +1040,86 @@ const shots = [
     game.paused = true;
     ui.update();
   })()`, wait: 2 },
+  // PR #24 职业 RTS 右键拖拽战术阵型全息预览 + 两大阵营史诗特种英雄（光棱指挥官 vs 磁暴突击英雄）专项视觉验收
+  { name: 'gameplay-formation-preview', url: '?ff&map=plains&tod=day&weather=clear&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, input, ui, renderer } = window.__dbg;
+    world.fog.fill(2); world.fogVersion++;
+    const cx = 48, cy = 54;
+    const ids = [];
+    const spawn = (type, dx, dy) => {
+      const u = world.addUnit('player', type, cx + dx, cy + dy);
+      u.dir = -Math.PI / 2;
+      ids.push(u.id);
+      return u;
+    };
+    // 混合多兵种编队（重坦前排 + 英雄/光棱/步兵中排 + 火箭炮后排 + 炮艇空军护航）
+    spawn('titan', -1.8, 4.2);
+    spawn('cheetah', 0.2, 4.5);
+    spawn('cheetah', 2.2, 4.3);
+    spawn('vanguard', -0.4, 5.4);
+    spawn('prism', -2.4, 5.6);
+    spawn('prism', 1.8, 5.5);
+    spawn('rifle', -1.0, 6.2);
+    spawn('rifle', 0.9, 6.1);
+    spawn('mlrs', -1.6, 7.1);
+    spawn('mlrs', 1.4, 7.2);
+    spawn('gunship', 0.0, 6.8);
+    // 远端布置一支敌军装甲纵队，体现战术展开的真实战场语义
+    for (const [dx, dy] of [[-2.5, -7.5], [0, -8.2], [2.5, -7.4]]) {
+      const e = world.addUnit('enemy', 'tyrant', cx + dx, cy + dy);
+      e.dir = Math.PI / 2;
+    }
+    game.selection = new Set(ids);
+    camera.x = cx; camera.y = cy + 0.8; camera.dist = 19.5; camera.yaw = 0.22;
+    renderer?.snapCamera?.();
+    renderer.updateCamera();
+    renderer.syncEntities();
+    renderer.render();
+    // 真实模拟按住 Alt + 右键横向拉出凹形包抄战线（触发全息分色槽位 + 前线光带 + 朝向箭头）
+    const rect = input.cv.getBoundingClientRect();
+    input.onDown({ button: 2, clientX: rect.left + rect.width * 0.24, clientY: rect.top + rect.height * 0.44, shiftKey: false, ctrlKey: false, altKey: true });
+    input.onMove({ clientX: rect.left + rect.width * 0.68, clientY: rect.top + rect.height * 0.42, ctrlKey: false, altKey: true });
+    renderer.animDt = 0.06;
+    renderer.syncHelpers();
+    renderer.render();
+    game.paused = true;
+    ui.update();
+  })()`, wait: 2 },
+  { name: 'gameplay-faction-heroes', url: '?ff&map=plains&tod=dusk&weather=clear&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.fog.fill(2); world.fogVersion++;
+    const cx = 48, cy = 48;
+    // 蓝军史诗英雄「光棱指挥官」+ 周围受益于 +15% 攻速光环的友军
+    const vg = world.addUnit('player', 'vanguard', cx - 2.3, cy + 0.3); vg.dir = -0.05;
+    const b1 = world.addUnit('player', 'cheetah', cx - 4.6, cy - 1.5); b1.dir = 0.2; b1.overclock = 120;
+    const b2 = world.addUnit('player', 'prism', cx - 4.8, cy + 2.0); b2.dir = -0.25; b2.overclock = 120;
+    // 红军史诗英雄「磁暴突击英雄」+ 周围受益于 -15% 减伤光环的友军
+    const vk = world.addUnit('enemy', 'volkov', cx + 2.3, cy - 0.2); vk.dir = Math.PI - 0.05; vk.ironCurtain = 90;
+    const r1 = world.addUnit('enemy', 'tyrant', cx + 4.7, cy - 1.6); r1.dir = Math.PI + 0.2; r1.hp = r1.maxHp * 0.62; r1.stun = 36;
+    const r2 = world.addUnit('enemy', 'tyrant', cx + 4.6, cy + 1.8); r2.dir = Math.PI - 0.2; r2.hp = r2.maxHp * 0.58; r2.stun = 36;
+    // 两大英雄同时爆发终极技对轰：光棱超载新星 + 聚焦双联光棱束 vs 高压磁暴风暴 + 锯齿电弧落雷
+    world.fx.push({ type: 'prismNova', side: 'player', x: vg.x, y: vg.y, r: 4.8, ttl: 24, max: 26, shake: 0.25 });
+    world.fx.push({ type: 'beam', weapon: 'vanguardW', side: 'player', x1: vg.x, y1: vg.y, x2: vk.x, y2: vk.y, alt1: 0.78, alt2: 0.78, color: '#7ef9ff', ttl: 14, max: 14, twin: true });
+    world.fx.push({ type: 'beam', weapon: 'vanguardW', side: 'player', x1: vg.x, y1: vg.y, x2: r1.x, y2: r1.y, alt1: 0.78, alt2: 0.5, color: '#8afaff', ttl: 13, max: 14, twin: true });
+    world.fx.push({ type: 'text', text: '✦ 光棱超载新星 ×3', color: '#7ef9ff', x: vg.x, y: vg.y - 1.1, ttl: 60, max: 68 });
+    world.fx.push({ type: 'teslaStorm', side: 'enemy', x: vk.x, y: vk.y, r: 5.2, ttl: 26, max: 28, shake: 0.28 });
+    world.fx.push({ type: 'beam', weapon: 'volkovW', side: 'enemy', x1: vk.x, y1: vk.y, x2: b1.x, y2: b1.y, alt1: 0.85, alt2: 0.5, color: '#ff9044', ttl: 15, max: 16, jag: true });
+    world.fx.push({ type: 'beam', weapon: 'volkovW', side: 'enemy', x1: vk.x, y1: vk.y, x2: b2.x, y2: b2.y, alt1: 0.85, alt2: 0.5, color: '#ff9044', ttl: 15, max: 16, jag: true });
+    world.fx.push({ type: 'text', text: '⚡ 高压磁暴风暴 ×3', color: '#ff9a4a', x: vk.x, y: vk.y - 1.1, ttl: 60, max: 68 });
+    // 同时切到步兵页签并选中光棱指挥官，一次性检验 3D 英雄卡图标、唯一英雄锁、被动光环信息与底部 [W] 终极技按钮
+    ui.setTab('infantry');
+    game.selection = new Set([vg.id]);
+    camera.x = cx; camera.y = cy + 0.1; camera.dist = 13.6; camera.yaw = 0.28;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.12;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    renderer.syncFx();
+    renderer.particles.update(0.14);
+    renderer.render();
+    game.paused = true;
+    ui.update();
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

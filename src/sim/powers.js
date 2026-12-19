@@ -545,6 +545,65 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
         world.fx.push({ type: 'text', text: '地狱毯式轰炸 ×5！', color: '#ff6e38', x: u.x, y: u.y - 0.9, ttl: 70, max: 70 });
       }
       castAny = true;
+    } else if (u.type === 'vanguard') {
+      // PR #24 蓝军英雄「光棱指挥官」终极技：光棱超载新星（360° 爆发 + EMP 瘫痪 + 友军急救与超频）
+      let hits = 0;
+      for (const t of [...world.entities.values()]) {
+        if (t.dead) continue;
+        const d = dist(u.x, u.y, t.x, t.y);
+        if (d > spec.radius) continue;
+        if (world.hostile(side, t.side)) {
+          if (t.kind === 'unit') t.stun = Math.max(t.stun || 0, spec.stun);
+          applyDamage(world, t, spec.dmg, 'energy', u, { noFlank: true });
+          world.fx.push({
+            type: 'beam', side, x1: u.x, y1: u.y, x2: t.x, y2: t.y,
+            alt1: 0.72, alt2: t.kind === 'building' ? 0.85 : 0.45,
+            color: '#7ef9ff', ttl: 14, max: 14, twin: true,
+          });
+          hits++;
+        } else if (t.kind === 'unit' && world.allied(side, t.side)) {
+          t.hp = Math.min(t.maxHp, t.hp + spec.heal);
+          t.overclock = Math.max(t.overclock || 0, spec.overclockTicks);
+        }
+      }
+      u.skillCd = heroSkillCd(u, spec);
+      world.fx.push({ type: 'prismNova', side, x: u.x, y: u.y, r: spec.radius, ttl: 26, max: 26, shake: 0.35 });
+      world.events.push({ type: 'railbeam', x: u.x, y: u.y });
+      if (side === world.humanSide) {
+        world.fx.push({
+          type: 'text', text: hits ? `✦ 光棱超载新星 ×${hits}` : '✦ 光棱超载新星!',
+          color: '#7ef9ff', x: u.x, y: u.y - 0.85, ttl: 68, max: 68,
+        });
+      }
+      castAny = true;
+    } else if (u.type === 'volkov') {
+      // PR #24 红军英雄「磁暴突击英雄」终极技：高压磁暴风暴（连环高压落雷 + 1.8s 瘫痪 + 3s 个人铁幕）
+      const foes = world.opponents(side, 'unit')
+        .concat(world.opponents(side, 'building'))
+        .filter(t => dist(u.x, u.y, t.x, t.y) <= spec.radius)
+        .sort((a, b) => dist(u.x, u.y, a.x, a.y) - dist(u.x, u.y, b.x, b.y))
+        .slice(0, spec.targets);
+      for (const t of foes) {
+        if (t.dead) continue;
+        if (t.kind === 'unit') t.stun = Math.max(t.stun || 0, spec.stun);
+        applyDamage(world, t, spec.dmg, 'energy', u, { noFlank: true });
+        world.fx.push({
+          type: 'beam', side, x1: u.x, y1: u.y, x2: t.x, y2: t.y,
+          alt1: 0.78, alt2: t.kind === 'building' ? 0.9 : 0.45,
+          color: '#ff9044', ttl: 16, max: 16, jag: true,
+        });
+      }
+      u.ironCurtain = Math.max(u.ironCurtain || 0, spec.shieldTicks);
+      u.skillCd = heroSkillCd(u, spec);
+      world.fx.push({ type: 'teslaStorm', side, x: u.x, y: u.y, r: spec.radius, ttl: 28, max: 28, shake: 0.4 });
+      world.events.push({ type: 'emp', x: u.x, y: u.y });
+      if (side === world.humanSide) {
+        world.fx.push({
+          type: 'text', text: foes.length ? `⚡ 高压磁暴风暴 ×${foes.length}` : '⚡ 高压磁暴风暴!',
+          color: '#ff9a4a', x: u.x, y: u.y - 0.85, ttl: 68, max: 68,
+        });
+      }
+      castAny = true;
     }
   }
   return castAny;
@@ -569,6 +628,16 @@ export function aiUseHeroSkills(world, side, diff) {
     } else if (u.type === 'kirov') {
       const target = foes.find(f => dist(u.x, u.y, f.x, f.y) <= 6);
       if (target) castHeroSkill(world, side, [u.id], target.x, target.y);
+    } else if (u.type === 'vanguard') {
+      const nearFoes = foes.filter(f => dist(u.x, u.y, f.x, f.y) <= HERO_SKILLS.vanguard.radius);
+      if (nearFoes.length >= 2 || (nearFoes.length >= 1 && u.hp < u.maxHp * 0.65)) {
+        castHeroSkill(world, side, [u.id]);
+      }
+    } else if (u.type === 'volkov') {
+      const nearFoes = foes.filter(f => dist(u.x, u.y, f.x, f.y) <= HERO_SKILLS.volkov.radius);
+      if (nearFoes.length >= 2 || (nearFoes.length >= 1 && u.hp < u.maxHp * 0.65)) {
+        castHeroSkill(world, side, [u.id]);
+      }
     }
   }
 }

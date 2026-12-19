@@ -4,6 +4,7 @@ import { T, BUILDINGS, RIFT, POWERS, HERO_SKILLS, TICK_RATE } from '../config.js
 import { visibleToPlayer } from '../sim/visibility.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
 import { bridgeAt } from '../sim/terrainOps.js';
+import { computeFormationSlots } from '../sim/formation.js';
 import { classifyUnitVoice, pickGroupVoiceClass } from '../voiceCatalog.js';
 import { DEFAULT_KEYBINDS, resolveKeyAction } from '../keybinds.js';
 
@@ -19,6 +20,7 @@ export class Input {
     this.attackMove = false;
     this.groups = {};
     this.dragStart = null;
+    this.rightDrag = null;
     this.mouse = game.blinkPointer = { x: 0, y: 0, inside: false };
     this.selboxEl = document.getElementById('selbox');
 
@@ -76,6 +78,8 @@ export class Input {
     window.removeEventListener('mouseup', this._onUp);
     window.removeEventListener('keydown', this._onKeyDn);
     window.removeEventListener('keyup', this._onKeyUp);
+    this.rightDrag = null;
+    this.game.formationDrag = null;
   }
 
   // 相机边界软限制：配合 38 格地形外裙，角落基地可自然居中而绝不露出黑边虚空
@@ -328,7 +332,18 @@ export class Input {
       if (this.placingAt(t)) { w.issueCommand(me, { type: 'cancelPlace' }); return; }
       if (this.attackMove && !e.shiftKey) { this.attackMove = false; this.updateCursorState(); return; }
       if (this.patrolMode && !e.shiftKey) { this.patrolMode = false; this.updateCursorState(); return; }
-      this.rightCommand(t.x, t.y, e.shiftKey);
+      const units = this.selectedUnits();
+      if (!units.length || w.observing || w.replaying) {
+        this.rightCommand(t.x, t.y, e.shiftKey);
+        return;
+      }
+      // PR #24 按住右键拖拽：拉开战线触发全息阵型预览，松手下发确定性阵型展开；短按直接回落经典右键命令
+      this.rightDrag = {
+        px, py, x0: t.x, y0: t.y,
+        shift: !!e.shiftKey,
+        mode: (e.ctrlKey || e.metaKey) ? 'attackmove' : 'move',
+        arc: !!e.altKey,
+      };
     }
   }
 
@@ -476,6 +491,25 @@ export class Input {
       this.updateCursorState();
     }
 
+    if (this.rightDrag) {
+      const units = this.selectedUnits();
+      const dragDist = Math.hypot(t.x - this.rightDrag.x0, t.y - this.rightDrag.y0);
+      const pxDist = Math.hypot(cx - this.rightDrag.px, cy - this.rightDrag.py);
+      if (units.length && (dragDist >= 1.6 || pxDist >= 22)) {
+        const mode = (e.ctrlKey || e.metaKey || this.rightDrag.mode === 'attackmove') ? 'attackmove' : 'move';
+        const arc = !!(e.altKey || this.rightDrag.arc);
+        const filtered = mode === 'attackmove' ? units.filter(u => u.type !== 'harvester') : units;
+        const plan = computeFormationSlots(filtered, this.rightDrag.x0, this.rightDrag.y0, t.x, t.y, this.world, { arc });
+        this.game.formationDrag = {
+          x0: this.rightDrag.x0, y0: this.rightDrag.y0,
+          x1: t.x, y1: t.y, mode, arc: plan.arc,
+          facing: plan.facing, slots: plan.slots,
+        };
+      } else {
+        this.game.formationDrag = null;
+      }
+    }
+
     if (this.dragStart) {
       const dx = cx - this.dragStart.x, dy = cy - this.dragStart.y;
       if (Math.abs(dx) + Math.abs(dy) > 6) {
@@ -494,6 +528,37 @@ export class Input {
   }
 
   onUp(e) {
+    if (e.button === 2 && this.rightDrag) {
+      const rd = this.rightDrag;
+      const preview = this.game.formationDrag;
+      this.rightDrag = null;
+      this.game.formationDrag = null;
+      const { cx, cy } = this.canvasPos(e);
+      const t = this.s2t(cx, cy);
+      const dragDist = Math.hypot(t.x - rd.x0, t.y - rd.y0);
+      const pxDist = Math.hypot(cx - rd.px, cy - rd.py);
+      const units = this.selectedUnits();
+      if (units.length && (preview || dragDist >= 1.6 || pxDist >= 22)) {
+        const me = this.world.localSide;
+        const mode = (e.ctrlKey || e.metaKey || rd.mode === 'attackmove') ? 'attackmove' : 'move';
+        const arc = !!(e.altKey || rd.arc);
+        const ids = units.map(u => u.id);
+        this.game.userPlay = true;
+        this.world.issueCommand(me, {
+          type: 'formation', ids,
+          x0: rd.x0, y0: rd.y0, x1: t.x, y1: t.y,
+          mode, arc, queued: rd.shift,
+        });
+        const slots = preview?.slots ?? computeFormationSlots(units, rd.x0, rd.y0, t.x, t.y, this.world, { arc }).slots;
+        const step = Math.max(1, Math.ceil(slots.length / 8));
+        for (let i = 0; i < slots.length; i += step) {
+          this.game.markers.push({ x: slots[i].x, y: slots[i].y, type: mode === 'attackmove' ? 'attack' : 'move', ttl: 26, max: 26 });
+        }
+        return;
+      }
+      this.rightCommand(t.x, t.y, rd.shift);
+      return;
+    }
     if (e.button !== 0 || !this.dragStart) { this.dragStart = null; return; }
     const { cx, cy } = this.canvasPos(e);
     const shift = this.dragStart.shift;

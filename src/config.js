@@ -52,6 +52,9 @@ export const WEAPONS = {
   ray:       { name: '弧光', dmg: 38, dtype: 'energy', range: 5, cooldown: 22, projSpeed: 0, canAir: true, splash: 0 },
   plasmaW:   { name: '等离子重炮',   dmg: 110, dtype: 'energy',  range: 7.5, cooldown: 75,  projSpeed: 0.45, canAir: false, splash: 0.7 },
   droneW:    { name: '舰载自爆机群', dmg: 60,  dtype: 'missile', range: 9,   cooldown: 150, projSpeed: 0.32, canAir: true,  splash: 0.8, burst: 3, burstCd: 9 },
+  // —— PR #24 阵营史诗特种英雄武器 ——
+  vanguardW: { name: '聚焦光棱手炮', dmg: 95,  dtype: 'energy',  range: 7.5, cooldown: 34,  projSpeed: 0,    canAir: true,  splash: 0, chain: 1, chainFall: 0.7, color: '#7ef9ff' },
+  volkovW:   { name: '便携重型磁暴炮', dmg: 105, dtype: 'energy', range: 6.5, cooldown: 40, projSpeed: 0,    canAir: true,  splash: 0, chain: 2, chainFall: 0.65, stun: 28, color: '#ff8e4d', jag: true },
 };
 
 // 单位：speed 瓦片/s，sight 瓦片，buildTime 秒
@@ -81,6 +84,9 @@ export const UNITS = {
   falcon:   { name: '白隼指挥机', cost: 0, hp: 880, armor: 'heavy', speed: 3.6, sight: 10, weapon: 'ray' },
   gunship:  { name: '浮空炮艇「晨曦」', cost: 3800, buildTime: 42, hp: 900, armor: 'air',  speed: 2.2, sight: 8, weapon: 'plasmaW', producer: 'factory', prereq: ['radar', 'npower'], fly: true, side: 'player' },
   carrier:  { name: '空天航母「陨星」', cost: 6500, buildTime: 60, hp: 3200, armor: 'air', speed: 0.55, sight: 10, weapon: 'droneW', producer: 'factory', prereq: ['radar', 'npower'], fly: true, side: 'enemy' },
+  // —— PR #24 两大阵营史诗特种英雄（每方限编 1 名，自带战地光环与主动大招 [W]） ——
+  vanguard: { name: '光棱指挥官',   cost: 1600, buildTime: 22, hp: 460, armor: 'light', speed: 2.3, sight: 9, weapon: 'vanguardW', producer: 'barracks', prereq: ['radar'], inf: true, side: 'player', uniqueHero: true, auraRadius: 5.5, auraFireRate: 1.15 },
+  volkov:   { name: '磁暴突击英雄', cost: 1600, buildTime: 22, hp: 580, armor: 'heavy', speed: 2.0, sight: 8, weapon: 'volkovW',   producer: 'barracks', prereq: ['radar'], inf: true, side: 'enemy',  uniqueHero: true, auraRadius: 5.5, auraArmorMul: 0.85 },
 };
 
 // 建筑：power 正=供电 负=耗电；produces 指可生产的单位/建筑列表
@@ -113,8 +119,8 @@ export const UPGRADES = {
   bunker:    { name: '装甲工事',   cost: 1600, buildTime: 35, producer: 'radar', prereq: ['factory'], effect: 'barmor', value: 1 / 1.3, desc: '建筑承受伤害 -23%' },
   super:     { name: '轨道打击授权', cost: 2500, buildTime: 45, producer: 'radar', prereq: ['npower'], effect: 'super', desc: '解锁超级武器「轨道动能炮」（V 键 / 侧栏按钮，180s 冷却）' },
   // —— 阵营专属科技（对称克制的打法深度）——
-  lens:      { name: '聚焦透镜',   cost: 900,  buildTime: 30, producer: 'radar', prereq: ['npower'], side: 'player', effect: 'wfire', value: 1.25, affects: ['prismW', 'beam', 'mirageW'], desc: '光棱/粒子束/幻影武器伤害 +25%' },
-  overload:  { name: '磁暴过载',   cost: 900,  buildTime: 30, producer: 'radar', prereq: ['npower'], side: 'enemy', effect: 'wfire', value: 1.25, affects: ['teslaW'], desc: '磁暴线圈伤害 +25%' },
+  lens:      { name: '聚焦透镜',   cost: 900,  buildTime: 30, producer: 'radar', prereq: ['npower'], side: 'player', effect: 'wfire', value: 1.25, affects: ['prismW', 'beam', 'mirageW', 'vanguardW'], desc: '光棱/粒子束/幻影/光棱指挥官武器伤害 +25%' },
+  overload:  { name: '磁暴过载',   cost: 900,  buildTime: 30, producer: 'radar', prereq: ['npower'], side: 'enemy', effect: 'wfire', value: 1.25, affects: ['teslaW', 'volkovW'], desc: '磁暴线圈与磁暴突击英雄武器伤害 +25%' },
 };
 
 for (const [item, { producer }] of Object.entries({ ...UNITS, ...UPGRADES })) {
@@ -230,6 +236,16 @@ export const HERO_SKILLS = {
     id: 'carpet', name: '地狱毯式轰炸', hotkey: 'W',
     cooldown: 26 * TICK_RATE, bombs: 5, step: 1.55, dmg: 145, radius: 2.6,
     desc: '沿航向连续投掷 5 枚高爆燃烧航弹，掀起 8 格连环烈焰轰炸带',
+  },
+  vanguard: {
+    id: 'prismnova', name: '光棱超载新星', shortName: '光棱新星', hotkey: 'W',
+    cooldown: 22 * TICK_RATE, radius: 4.8, dmg: 190, stun: 36, heal: 110, overclockTicks: 4 * TICK_RATE,
+    desc: '释放 360° 聚焦光棱脉冲（4.8 格 190 伤害 + 1.2s 瘫痪），并急救周围友军 110 耐久与 4s 超频',
+  },
+  volkov: {
+    id: 'teslastorm', name: '高压磁暴风暴', shortName: '磁暴风暴', hotkey: 'W',
+    cooldown: 22 * TICK_RATE, radius: 5.2, targets: 6, dmg: 210, stun: 54, shieldTicks: 3 * TICK_RATE,
+    desc: '引爆 5.2 格连环高压磁暴电弧（最多打击 6 名敌人 210 伤 + 1.8s 瘫痪），自身获 3s 铁幕护甲',
   },
 };
 

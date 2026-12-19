@@ -25,6 +25,8 @@ export const EN_ITEMS = {
   falcon: 'Falcon Commander',
   gunship: 'Dawn Plasma Gunship',
   carrier: 'Meteor Sky Carrier',
+  vanguard: 'Prism Commander',
+  volkov: 'Tesla Commando',
   // 13 Buildings
   yard: 'Construction Yard',
   power: 'Power Plant',
@@ -60,8 +62,8 @@ export const EN_UPGRADE_DESC = {
   mining: 'Ore harvesting income +30%',
   bunker: 'All buildings incoming damage -23%',
   super: 'Unlocks Faction Superweapon (Ion Cannon / Tactical Nuke, 180s CD)',
-  lens: 'Prism, Particle Beam & Mirage damage +25%',
-  overload: 'Tesla Coil arc damage +25%',
+  lens: 'Prism, Particle Beam, Mirage & Prism Commander damage +25%',
+  overload: 'Tesla Coil & Tesla Commando arc damage +25%',
 };
 
 export const EN_POWERS = {
@@ -76,6 +78,8 @@ export const EN_HERO_SKILLS = {
   apoc: { name: 'Fusion Rush', desc: 'For 5s: +75% speed, -55% dmg taken, and fiery ram blasts around tank' },
   carrier: { name: 'Swarm Strike', desc: 'Launch 6 interceptor drones for concentrated high-energy laser dives' },
   kirov: { name: 'Carpet Bomb', desc: 'Drop 5 heavy incendiary bombs along flight vector' },
+  vanguard: { name: 'Prism Nova', desc: '360° prism burst (190 AoE dmg + 1.2s stun) that heals allies (+110 HP) & grants 4s overclock' },
+  volkov: { name: 'Tesla Storm', desc: 'Chain lightning barrage hitting up to 6 foes (210 dmg + 1.8s stun) & granting 3s self Iron Curtain' },
 };
 
 export const EN_MODULES = {
@@ -276,6 +280,18 @@ export const EN_TEXT_MAP = {
   '派工程兵点击桥头「桥梁维修小屋」可立即重建通车': 'Send an Engineer to either Bridge Repair Hut to rebuild the span.',
   '🔧 河谷大桥修复通车！': '🔧 BRIDGE REBUILT & OPEN!',
   '工程兵已完成钢桁架重接，装甲纵队现可重新渡河': 'Engineers restored the bridge trusses — armored columns can cross again!',
+  '已在场（限编 1 名）': 'Unique Hero Deployed (Max 1)',
+  '训练中（限编 1 名）': 'Hero Training (Max 1)',
+  '✦ 光棱超载新星!': '✦ PRISM NOVA!',
+  '⚡ 高压磁暴风暴!': '⚡ TESLA STORM!',
+  '✦ 史诗英雄降临 · 光棱指挥官': '✦ FACTION HERO DEPLOYED · PRISM COMMANDER',
+  '⚡ 史诗英雄降临 · 磁暴突击英雄': '⚡ FACTION HERO DEPLOYED · TESLA COMMANDO',
+  '✦ 传奇英雄就位 · 光棱指挥官': '✦ FACTION HERO DEPLOYED · PRISM COMMANDER',
+  '✦ 传奇英雄就位 · 磁暴突击英雄': '✦ FACTION HERO DEPLOYED · TESLA COMMANDO',
+  '✦ 传奇特种英雄「光棱指挥官」抵达前线！按 W 释放主动终极技！': '✦ Faction Hero Prism Commander arrived! Press [W] for Prism Nova!',
+  '✦ 传奇特种英雄「磁暴突击英雄」抵达前线！按 W 释放主动终极技！': '✦ Faction Hero Tesla Commando arrived! Press [W] for Tesla Storm!',
+  '被动光环：周围友军攻速 +15% · [W] 光棱超载新星': 'Aura: Allies within 5.5 tiles +15% Attack Speed · [W] Prism Nova',
+  '被动光环：周围友军减伤 15% · [W] 高压磁暴风暴': 'Aura: Allies within 5.5 tiles -15% Damage Taken · [W] Tesla Storm',
 };
 
 export function translateZhToEn(text) {
@@ -284,6 +300,10 @@ export function translateZhToEn(text) {
   // 常见动态模板兜底翻译
   const mBrDrown = text.match(/^💥 大桥炸毁！(\d+) 支过桥部队坠河$/);
   if (mBrDrown) return `💥 BRIDGE DESTROYED! ${mBrDrown[1]} UNITS DROWNED`;
+  const mNova = text.match(/^✦ 光棱超载新星 ×(\d+)$/);
+  if (mNova) return `✦ PRISM NOVA ×${mNova[1]}`;
+  const mTesla = text.match(/^⚡ 高压磁暴风暴 ×(\d+)$/);
+  if (mTesla) return `⚡ TESLA STORM ×${mTesla[1]}`;
   const mOil = text.match(/^🛢 油井启用 \+\$(\d+)$/);
   if (mOil) return `🛢 OIL DERRICK +$${mOil[1]}`;
   const mDailyTitle = text.match(/^📅 每日战区挑战 · (\d{4}-\d{2}-\d{2})$/);
@@ -330,7 +350,7 @@ export function helpManualHtml(lang, keys = {}) {
       </div>
       <p class="touch-tip">Touch: Tap to select, long-press to command, two-finger drag/pinch to pan & zoom.</p>
       <div class="help-grid">
-        <div><b>Left Drag/Click</b> Select / Box-Select</div><div><b>Right Click</b> Move / Attack / Rally</div>
+        <div><b>Left Drag/Click</b> Select / Box-Select</div><div><b>Right Click / Drag</b> Move · Drag for Tactical Formation (+Ctrl A-Move, +Alt Arc)</div>
         <div><b>${k('attackmove', 'A')}</b> Attack-Move</div><div><b>${k('patrol', 'R')}</b> Patrol (Units) / Repair (Buildings)</div>
         <div><b>${k('hold', 'G')}</b> Hold ⇄ Guard Stance</div><div><b>${k('stop', 'S')}</b> Stop & Clear Queue</div>
         <div><b>Shift</b> Queue Orders / ×5 Production</div><div><b>1–9</b> Control Groups (Ctrl+# assign, double-tap focus)</div>
@@ -350,7 +370,7 @@ export function helpManualHtml(lang, keys = {}) {
     </div>
     <p class="touch-tip">触屏：轻点选择，长按下令，双指拖动或缩放。折跃时拖动瞄准，松手施放。</p>
     <div class="help-grid">
-      <div><b>左键</b> 框选 / 点选</div><div><b>右键</b> 移动 / 攻击 / 设集结点</div>
+      <div><b>左键</b> 框选 / 点选</div><div><b>右键点击 / 拖拽</b> 移动攻击 · 拖拽展开战术阵型（+Ctrl 攻击推进 · +Alt 包抄弧阵）</div>
       <div><b>${k('attackmove', 'A')}</b> 攻击移动</div><div><b>${k('patrol', 'R')}</b> 巡逻（部队）/ 维修（建筑）</div>
       <div><b>${k('hold', 'G')}</b> 固守 ⇄ 警戒</div><div><b>${k('stop', 'S')}</b> 停止（清空队列）</div>
       <div><b>Shift</b> 排队指令 / ×5 生产</div><div><b>1-9</b> 编队（Ctrl+数字保存，双击跳视角）</div>

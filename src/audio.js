@@ -11,12 +11,12 @@ import { VOICE_CLIPS } from './voiceCatalog.js';
 
 const LS_KEY = 'mra-audio-v2';
 
-// 显式登记全部 23 种武器音色键，供单测确保零遗漏
+// 显式登记全部 25 种武器音色键，供单测确保零遗漏
 export const WEAPON_SOUND_KEYS = [
   'mg', 'rpg', 'cannon', 'hcannon', 'aamissile', 'cruise',
   'beam', 'pods', 'laserT', 'samW', 'railW', 'mlrsW',
   'reaperW', 'sniperW', 'titanW', 'teslaW', 'prismW', 'mirageW',
-  'kirovW', 'apocW', 'ray', 'plasmaW', 'droneW',
+  'kirovW', 'apocW', 'ray', 'plasmaW', 'droneW', 'vanguardW', 'volkovW',
 ];
 
 // PR #18 三套动态原声主题（盟军精密电子进行曲 / 红军重工业铁幕进行曲 / 终极 Boss 决战超频曲）
@@ -895,6 +895,18 @@ export class Sound {
         this.zap(2050, 380, 0.17, 0.34, out);
         this.tone({ freq: 2960, slideTo: 1180, dur: 0.22, type: 'sine', gain: 0.15, out });
         this.tone({ freq: 3920, slideTo: 1960, dur: 0.14, type: 'triangle', gain: 0.09, delay: 0.02, out });
+        break;
+      case 'vanguardW': // 光棱指挥官聚焦光棱手炮：清脆晶振和弦 + 双联高频脉冲光切
+        this.zap(2420, 520, 0.14, 0.36, out);
+        this.tone({ freq: 3320, slideTo: 1460, dur: 0.18, type: 'sine', gain: 0.16, out });
+        this.tone({ freq: 4400, slideTo: 2200, dur: 0.12, type: 'triangle', gain: 0.10, delay: 0.025, out });
+        this.thump(145, 0.12, 0.32, out);
+        break;
+      case 'volkovW': // 磁暴突击英雄便携重型磁暴炮：重型电弧爆裂 + 高压铜圈轰鸣
+        this.tone({ freq: 88, dur: 0.20, type: 'sawtooth', gain: 0.30, slideTo: 860, out, lp: 2900 });
+        this.noise({ dur: 0.055, type: 'highpass', freq: 3600, gain: 0.62, out, delay: 0.14 });
+        this.noise({ dur: 0.18, type: 'bandpass', freq: 2100 + Math.random() * 650, gain: 0.44, out, delay: 0.16 });
+        this.thump(68, 0.28, 0.84, out, 0.15);
         break;
       case 'mirageW': // 幻影热能光束：焦灼热浪嘶鸣 + 空气折射震颤
         this.noise({ dur: 0.16, type: 'bandpass', freq: 2400, freqEnd: 950, gain: 0.48, out });

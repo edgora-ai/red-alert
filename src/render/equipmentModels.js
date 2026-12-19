@@ -1279,3 +1279,138 @@ export function buildCadBridgeHut(side, slab) {
   g.userData.spin = { obj: beacon, speed: 2.8 };
   return g;
 }
+
+// ================= PR #24 阵营史诗特种英雄动力外骨骼 =================
+
+// 17) 蓝军光棱指挥官 (vanguard — 高机动光棱外骨骼 + 聚焦光棱长枪 + 双肩晶体棱镜 + 轨道指挥环)
+export function buildCadVanguard(side) {
+  const M = makeMats(side);
+  const g = new THREE.Group();
+
+  // 双足动力外骨骼腿部 + 护膝 + 重型战术靴
+  for (const s of [-1, 1]) {
+    g.add(box(0.18, 0.08, 0.12, M.steelDark, 0.02, 0.04, s * 0.13));
+    g.add(cyl(0.055, 0.068, 0.28, M.steel, 0, 0.21, s * 0.13, { seg: 8 }));
+    g.add(box(0.08, 0.09, 0.09, M.paint, 0.055, 0.30, s * 0.13));
+    g.add(cyl(0.062, 0.056, 0.22, M.deep, 0, 0.43, s * 0.13, { seg: 8 }));
+  }
+
+  // 骨盆与倾斜棱镜动力胸甲
+  g.add(box(0.24, 0.10, 0.34, M.steelDark, 0, 0.54, 0));
+  g.add(sculptPlan(octPts(0.18, 0.21, 0.06), 0.34, M.paint, { y: 0.58, topScale: 1.08, bevel: 0.015 }));
+  g.add(box(0.10, 0.16, 0.22, M.chrome, 0.16, 0.76, 0));
+  // 胸口光棱反应堆核心
+  g.add(cyl(0.075, 0.075, 0.05, M.steelDark, 0.20, 0.76, 0, { seg: 12, rz: Math.PI / 2 }));
+  g.add(sph(0.062, M.energy, 0.22, 0.76, 0, { seg: 10, noShadow: true }));
+
+  // 双肩重型光棱电容肩甲与折射棱镜翼片
+  for (const s of [-1, 1]) {
+    g.add(sculptPlan(octPts(0.12, 0.12, 0.04), 0.16, M.paint, { y: 0.78, topScale: 0.86, bevel: 0.01, x: -0.02, z: s * 0.28 }));
+    g.add(box(0.05, 0.26, 0.04, M.chrome, -0.08, 0.96, s * 0.28));
+    g.add(box(0.07, 0.18, 0.05, M.glow, -0.08, 1.02, s * 0.30));
+  }
+
+  // 战术头盔 + 青色全息护目镜 + 指挥双天线
+  g.add(sph(0.125, M.trim, 0.02, 1.01, 0, { seg: 12 }));
+  g.add(box(0.14, 0.065, 0.19, M.energy, 0.095, 1.01, 0));
+  g.add(cyl(0.012, 0.016, 0.22, M.chrome, -0.04, 1.15, -0.09, { seg: 6 }));
+  g.add(cyl(0.010, 0.014, 0.16, M.chrome, -0.04, 1.12, 0.09, { seg: 6 }));
+
+  // 背部紧凑型聚能背包 + 悬浮旋转指挥光环
+  g.add(box(0.16, 0.32, 0.28, M.deep, -0.20, 0.76, 0));
+  g.add(cyl(0.045, 0.045, 0.24, M.glow, -0.27, 0.76, -0.08, { seg: 8 }));
+  g.add(cyl(0.045, 0.045, 0.24, M.glow, -0.27, 0.76, 0.08, { seg: 8 }));
+  const halo = new THREE.Group();
+  halo.position.set(-0.08, 1.18, 0);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.018, 6, 18), M.energy);
+  ring.rotation.x = Math.PI / 2;
+  halo.add(ring);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    halo.add(sph(0.032, M.glow, Math.cos(a) * 0.17, 0, Math.sin(a) * 0.17, { seg: 6, noShadow: true }));
+  }
+  g.add(halo);
+  g.userData.spin = { obj: halo, speed: 2.1 };
+
+  // 右手聚焦光棱长枪（沿 +x 指向目标）+ 左手战术偏导能量盾
+  g.add(box(0.32, 0.08, 0.09, M.steel, 0.22, 0.72, 0.26));
+  g.add(cyl(0.036, 0.044, 0.56, M.chrome, 0.52, 0.74, 0.26, { seg: 10, rz: Math.PI / 2 }));
+  for (const fx of [0.36, 0.54, 0.70]) {
+    g.add(cyl(0.056, 0.056, 0.03, M.energy, fx, 0.74, 0.26, { seg: 10, rz: Math.PI / 2, noShadow: true }));
+  }
+  g.add(sph(0.052, M.energy, 0.82, 0.74, 0.26, { seg: 8, noShadow: true }));
+
+  // 左臂六边形偏导盾牌
+  g.add(box(0.24, 0.075, 0.08, M.steel, 0.16, 0.72, -0.26));
+  g.add(cyl(0.19, 0.19, 0.035, M.paint, 0.28, 0.74, -0.34, { seg: 6, rx: Math.PI / 2 }));
+  g.add(cyl(0.13, 0.13, 0.045, M.glow, 0.28, 0.74, -0.35, { seg: 6, rx: Math.PI / 2, noShadow: true }));
+
+  return g;
+}
+
+// 18) 红军磁暴突击英雄 (volkov — 重型铁幕磁暴动力甲 + 双联铜绕磁暴背塔 + 重型便携磁暴炮)
+export function buildCadVolkov(side) {
+  const M = makeMats(side);
+  const g = new THREE.Group();
+
+  // 重型铁幕宽距动力腿 + 液压踝甲
+  for (const s of [-1, 1]) {
+    g.add(box(0.24, 0.10, 0.16, M.steelDark, 0.02, 0.05, s * 0.16));
+    g.add(cyl(0.075, 0.092, 0.30, M.steelDark, 0, 0.23, s * 0.16, { seg: 8 }));
+    g.add(box(0.12, 0.11, 0.13, M.paint, 0.07, 0.32, s * 0.16));
+    g.add(cyl(0.082, 0.074, 0.24, M.deep, 0, 0.45, s * 0.16, { seg: 8 }));
+  }
+
+  // 重装甲躯干 + 倾斜铸钢胸甲 + 猩红熔炉散热缝
+  g.add(box(0.30, 0.12, 0.42, M.steelDark, 0, 0.56, 0));
+  g.add(sculptPlan(octPts(0.24, 0.26, 0.07), 0.38, M.paint, { y: 0.60, topScale: 1.06, bevel: 0.018 }));
+  g.add(box(0.12, 0.18, 0.28, M.steelDark, 0.20, 0.79, 0));
+  g.add(box(0.04, 0.07, 0.18, M.amber, 0.25, 0.80, 0));
+
+  // 超重型双肩弧形护甲 + 金属铆边
+  for (const s of [-1, 1]) {
+    g.add(sculptPlan(octPts(0.16, 0.15, 0.05), 0.22, M.paint, { y: 0.82, topScale: 0.82, bevel: 0.014, x: 0, z: s * 0.33 }));
+    g.add(box(0.18, 0.05, 0.18, M.steelDark, 0, 1.04, s * 0.33));
+  }
+
+  // 铁穹重装甲头盔 + 猩红横条目镜
+  g.add(cyl(0.135, 0.155, 0.18, M.steelDark, 0.02, 1.04, 0, { seg: 10 }));
+  g.add(sph(0.135, M.paint, 0.02, 1.11, 0, { seg: 10 }));
+  g.add(box(0.16, 0.055, 0.20, M.red, 0.11, 1.05, 0));
+
+  // 背部双联高压磁暴发电塔（铜线圈 + 绝缘环 + 顶球电弧发射器）
+  g.add(box(0.24, 0.38, 0.38, M.steelDark, -0.24, 0.80, 0));
+  for (const s of [-1, 1]) {
+    g.add(cyl(0.075, 0.088, 0.36, M.copper, -0.26, 1.04, s * 0.16, { seg: 10 }));
+    for (const ry of [0.96, 1.06, 1.16]) {
+      g.add(cyl(0.105, 0.105, 0.026, M.chrome, -0.26, ry, s * 0.16, { seg: 10 }));
+    }
+    g.add(sph(0.075, M.amber, -0.26, 1.25, s * 0.16, { seg: 10, noShadow: true }));
+  }
+
+  // 背部旋转磁暴电容环
+  const coilHalo = new THREE.Group();
+  coilHalo.position.set(-0.26, 1.25, 0);
+  const cRing = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.018, 6, 18), M.amber);
+  cRing.rotation.x = Math.PI / 2;
+  coilHalo.add(cRing);
+  coilHalo.add(sph(0.036, M.red, 0.19, 0, 0, { seg: 6, noShadow: true }));
+  coilHalo.add(sph(0.036, M.red, -0.19, 0, 0, { seg: 6, noShadow: true }));
+  g.add(coilHalo);
+  g.userData.spin = { obj: coilHalo, speed: -2.5 };
+
+  // 右臂便携重型磁暴炮（粗管 + 铜感应环 + 双电极放电叉）
+  g.add(box(0.36, 0.14, 0.14, M.steelDark, 0.24, 0.74, 0.32));
+  g.add(cyl(0.068, 0.078, 0.54, M.gun, 0.56, 0.74, 0.32, { seg: 10, rz: Math.PI / 2 }));
+  for (const cx of [0.42, 0.58, 0.72]) {
+    g.add(cyl(0.095, 0.095, 0.038, M.copper, cx, 0.74, 0.32, { seg: 10, rz: Math.PI / 2 }));
+  }
+  g.add(sph(0.068, M.amber, 0.86, 0.74, 0.32, { seg: 8, noShadow: true }));
+
+  // 左臂重型动力铁拳护手
+  g.add(box(0.32, 0.13, 0.14, M.steelDark, 0.22, 0.72, -0.32));
+  g.add(box(0.16, 0.15, 0.16, M.paint, 0.42, 0.72, -0.32));
+  g.add(box(0.05, 0.09, 0.12, M.amber, 0.50, 0.72, -0.32));
+
+  return g;
+}
