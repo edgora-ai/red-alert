@@ -19,3 +19,9 @@ Source: [Three.js r160](https://github.com/mrdoob/three.js) (MIT License).
 - `vendor/three.module.min.js`
 - `vendor/three-addons/GLTFLoader.js`
 - `vendor/three-addons/BufferGeometryUtils.js`
+
+## Bilingual Voiceover Pack — Locally Generated Offline Audio
+Generated via [`scripts/gen-vo.mjs`](../scripts/gen-vo.mjs) with custom tactical radio / EVA holographic / heavy cockpit DSP mastering chains into compact 22.05 kHz mono 32 kbps MP3 clips:
+- `assets/vo/zh/*.mp3` (30 Chinese EVA & tactical unit radio voiceovers)
+- `assets/vo/en/*.mp3` (30 English EVA & tactical unit radio voiceovers)
+- `assets/vo/manifest.json`

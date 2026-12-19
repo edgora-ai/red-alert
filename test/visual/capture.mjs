@@ -15,7 +15,7 @@ const chrome = process.env.CHROME_PATH || ['/Applications/Google Chrome.app/Cont
   '/usr/bin/google-chrome', '/usr/bin/chromium'].find(existsSync);
 if (!chrome) throw new Error('找不到 Chrome，请设置 CHROME_PATH');
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.mp3': 'audio/mpeg' };
 let notFound = [];
 const server = createServer((req, res) => {
   let path = join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
@@ -744,6 +744,17 @@ const shots = [
     renderer.render();
     game.paused = true; ui.update();
   })()`, wait: 3 },
+  // PR #17 商业级双语配音与质感拟音：英文模式大厅（三幕战役 + 机库遥测）+ 局内语音/语言/存档设置抽屉
+  { name: 'lobby-en-i18n', url: '?seed=2333&lang=en', prepare: `(() => {
+    document.querySelector('.mode-btn[data-mode="campaign"]')?.click();
+    document.querySelector('.sc-btn[data-showcase="titan"]')?.click();
+  })()`, wait: 4 },
+  { name: 'gameplay-settings-vo', url: '?ff&map=standard&quality=medium&seed=2333', prepare: `(() => {
+    const { game, ui, renderer } = window.__dbg;
+    document.getElementById('gearBtn')?.click();
+    renderer.render();
+    game.paused = true; ui.update();
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

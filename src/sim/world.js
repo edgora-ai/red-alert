@@ -12,6 +12,7 @@ import { canTargetLayer, effectiveRange, updateCombat, updateProjectiles, splash
 import { initRift, updateRift, castRiftSkill, rallyRift, onRiftKill, pickRiftModule } from './rift.js';
 import { initPowers, castPower, castHeroSkill, updatePowersAndCrates } from './powers.js';
 import { initRewards, onRewardKill, addSurge, triggerSurge, pickTacticalChoice, tickRewards } from './rewards.js';
+import { pickGroupVoiceClass } from '../voiceCatalog.js';
 
 export class World {
   constructor(seed = 12345, seats) {
@@ -278,6 +279,15 @@ export class World {
     return false;
   }
 
+  idsVoiceClass(ids) {
+    const units = [];
+    for (const id of ids) {
+      const u = this.entities.get(id);
+      if (u?.kind === 'unit' && !u.dead) units.push(u);
+    }
+    return pickGroupVoiceClass(units, u => UNITS[u.type]);
+  }
+
   // ---------- 命令 ----------
   issueCommand(side, cmd) {
     if (this.winner || !Object.hasOwn(this.sides, side) || this.eliminated.has(side)) return false;
@@ -353,7 +363,9 @@ export class World {
       const hint = this.rift ? '就绪后按 L 部署，或回基地选址' : '生产完成后点击地图放置';
       this.messages.push({ side, text: `${def.name}已加入建造队列，${hint}`, ttl: 150 });
     }
-    if (side === this.humanSide) this.events.push({ type: 'select' });
+    if (side === this.humanSide) {
+      this.events.push({ type: 'buildStart', kind: UPGRADES[item] ? 'tech' : BUILDINGS[item] ? 'building' : 'unit' });
+    }
     return true;
   }
 
@@ -527,7 +539,7 @@ export class World {
       u.targetId = null;
       this.setPath(u, x + offs[i].x, y + offs[i].y, mode === 'move');
     });
-    if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids) });
+    if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids), unitClass: this.idsVoiceClass(ids) });
   }
 
   // 排队指令：Shift+右键追加，不打断当前任务
@@ -572,7 +584,7 @@ export class World {
       u.order = order; u.targetId = null;
       this.setPath(u, x, y);
     }
-    if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids) });
+    if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids), unitClass: this.idsVoiceClass(ids) });
   }
 
   cmdHold(side, ids, queued = false) {
@@ -585,7 +597,7 @@ export class World {
       u.oq = [];
       u.order = order; u.path = null; u.targetId = null;
     }
-    if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids) });
+    if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids), unitClass: this.idsVoiceClass(ids) });
   }
 
   cmdAttack(side, ids, targetId, queued = false) {
@@ -610,7 +622,7 @@ export class World {
       // 立刻向目标寻路：远距离点名也要马上动身（ combat 层 chase 分支负责后续重寻路）
       this.setPath(u, t.x, t.y);
     }
-    if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids) });
+    if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids), unitClass: this.idsVoiceClass(ids) });
   }
 
   cmdHarvest(side, ids, x, y, queued = false) {
@@ -622,7 +634,7 @@ export class World {
       u.harvest = { state: 'idle', timer: 0 };
       u.order = { type: 'harvest' };
     }
-    if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids) });
+    if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids), unitClass: this.idsVoiceClass(ids) });
   }
 
   cmdCapture(side, ids, targetId, queued = false) {
@@ -638,6 +650,7 @@ export class World {
       u.repathCd = 0;
       u.order = { type: 'capture', targetId };
     }
+    if (side === this.humanSide && ids.length) this.events.push({ type: 'move', heavy: false, unitClass: 'eng' });
   }
 
   cmdDeploy(side, ids) {
@@ -715,6 +728,7 @@ export class World {
     if (!b || b.kind !== 'building' || b.side !== side || b.dead) return false;
     if (b.hp >= b.maxHp && !b.repairSelf) return false;
     b.repairSelf = !b.repairSelf;
+    if (side === this.humanSide) this.events.push({ type: 'repair', on: b.repairSelf, x: b.x, y: b.y });
     return true;
   }
 
@@ -724,7 +738,7 @@ export class World {
     this.credits[side] += Math.floor(BUILDINGS[b.type].cost / 2);
     if (side === this.humanSide) {
       this.fx.push({ type: 'text', text: `+$${Math.floor(BUILDINGS[b.type].cost / 2)}`, color: '#ffd866', x: b.x, y: b.y - 0.9, ttl: 80, max: 80 });
-      this.events.push({ type: 'deposit', x: b.x, y: b.y }); // 变卖回款金币音
+      this.events.push({ type: 'sell', x: b.x, y: b.y }); // 建筑液压折叠回收 + 回款声
     }
     this.killEntity(b);
     return true;

@@ -3,6 +3,7 @@
 import { T, BUILDINGS, RIFT, POWERS, HERO_SKILLS, TICK_RATE } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
+import { classifyUnitVoice, pickGroupVoiceClass } from '../voiceCatalog.js';
 
 export class Input {
   constructor(game, canvas, world, camera, sound, renderer) {
@@ -487,7 +488,14 @@ export class Input {
       const ids = units.map(u => u.id);
       if (!shift) this.game.selection.clear();
       ids.forEach(id => this.game.selection.add(id));
-      if (ids.length) { this.sound.play({ type: 'select', heavy: units.some(u => !this.world.unitDef(u)?.inf) }); this.game.userPlay = true; }
+      if (ids.length) {
+        this.sound.play({
+          type: 'select',
+          heavy: units.some(u => !this.world.unitDef(u)?.inf),
+          unitClass: pickGroupVoiceClass(units, u => this.world.unitDef(u)),
+        });
+        this.game.userPlay = true;
+      }
       return;
     }
 
@@ -501,14 +509,22 @@ export class Input {
       if (!shift) this.game.selection.clear();
       ids.forEach(id => this.game.selection.add(id));
       this.game.userPlay = true;
-      this.sound.play({ type: 'select' });
+      this.sound.play({
+        type: 'select',
+        heavy: !this.world.unitDef(picked)?.inf,
+        unitClass: classifyUnitVoice(picked.type, this.world.unitDef(picked)),
+      });
       return;
     }
     if (!shift) this.game.selection.clear();
     if (picked && picked.side === 'player') {
       this.game.selection.add(picked.id);
       this.game.userPlay = true;
-      this.sound.play({ type: 'select', heavy: picked.kind === 'unit' && !this.world.unitDef(picked)?.inf });
+      this.sound.play({
+        type: 'select',
+        heavy: picked.kind === 'unit' && !this.world.unitDef(picked)?.inf,
+        unitClass: picked.kind === 'unit' ? classifyUnitVoice(picked.type, this.world.unitDef(picked)) : null,
+      });
       const now = performance.now();
       if (this.lastClick && now - this.lastClick.t < 350 && this.lastClick.type === picked.type) {
         const ids = this.world.unitsOf('player')
@@ -697,7 +713,6 @@ export class Input {
               const turningOn = bs.some(b => !b.repairSelf);
               for (const b of bs) w.issueCommand('player', { type: 'repairBuilding', id: b.id });
               w.messages.push({ side: 'player', text: turningOn ? '建筑开始挂机维修（$0.5/HP）' : '已停止维修', ttl: 90 });
-              this.sound.play({ type: turningOn ? 'ready' : 'select' });
               this.game.userPlay = true;
             }
           }
@@ -712,7 +727,11 @@ export class Input {
             if (e.shiftKey) this.game.selection.add(pick.id);
             else this.game.selection = new Set([pick.id]);
             this.cam.x = pick.x; this.cam.y = pick.y; this.game.userCam = true;
-            this.sound.play({ type: 'select' });
+            this.sound.play({
+              type: 'select',
+              heavy: !w.unitDef(pick)?.inf,
+              unitClass: classifyUnitVoice(pick.type, w.unitDef(pick)),
+            });
           }
           break;
         }
@@ -827,7 +846,12 @@ export class Input {
               // 召回即剔除死亡/失散 id 并持久化，编组不会越用越"虚"
               this.groups[k] = this.groups[k].filter(id => w.entities.get(id)?.side === 'player');
               this.game.selection = new Set(this.groups[k]);
-              this.sound.play({ type: 'select' });
+              const grpUnits = this.groups[k].map(id => w.entities.get(id)).filter(u => u?.kind === 'unit');
+              this.sound.play({
+                type: 'select',
+                heavy: grpUnits.some(u => !w.unitDef(u)?.inf),
+                unitClass: pickGroupVoiceClass(grpUnits, u => w.unitDef(u)),
+              });
               // 双击编组键：视角跳到编组中心
               const now2 = performance.now();
               if (this.lastGroup === k && now2 - this.lastGroupT < 350) {

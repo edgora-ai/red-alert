@@ -23,6 +23,17 @@
 .lobby-tools button:hover, .help-key:hover { background: #142f46; border-color: #9dccef; }
 .lobby-tools svg, #deck svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #soundBtn, #lobbyFsBtn { width: 38px; padding: 0; }
+#langBtn {
+  font-family: var(--font-display); font-size: 12px; font-weight: 700; letter-spacing: 1px;
+  color: #8ee7ff; border-color: rgba(94, 224, 255, 0.45);
+}
+html[lang="en"] .modes-hero .diff-btn b { font-size: 13px; letter-spacing: 0.05em; }
+html[lang="en"] .modes-sub .diff-btn { font-size: 11.5px; letter-spacing: 0.04em; }
+html[lang="en"] .faction-btn { font-size: 12.5px; letter-spacing: 0.03em; }
+html[lang="en"] .map-btn { font-size: 12.5px; letter-spacing: 0.04em; }
+html[lang="en"] .diff-btn[data-diff] { font-size: 13px; letter-spacing: 0.05em; }
+html[lang="en"] #showcaseBar { flex-wrap: nowrap; }
+html[lang="en"] #showcaseBar .sc-btn { padding: 5px 9px; font-size: 11px; letter-spacing: 0.4px; }
 #soundBtn[aria-pressed=true] .waves, #soundBtn:not([aria-pressed=true]) .quiet { display: none; }
 /* M6 首屏 PBR 资产预加载与运行态遥测条 */
 #preloadStatus {

@@ -1,4 +1,6 @@
-// PR #16 新手 90 秒零门槛互动引导教练（非阻塞式，检测真实玩家操作推进，可随时跳过/重开）
+// PR #16 新手 90 秒零门槛互动引导教练（非阻塞式，检测真实玩家操作推进，可随时跳过/重开，支持中英双语）
+
+import { dict } from '../i18n.js';
 
 const ONBOARD_KEY = 'fw-onboard-v1';
 
@@ -116,12 +118,14 @@ export class OnboardingCoach {
   renderStep() {
     const step = ONBOARD_STEPS[this.index];
     if (!step) return this.complete();
+    const d = dict();
+    const loc = d.onboardSteps?.[step.id];
     this.clearHighlight();
     if (this.card) this.card.hidden = false;
-    if (this.stepEl) this.stepEl.textContent = `新手特训 · ${this.index + 1} / ${ONBOARD_STEPS.length}`;
-    if (this.titleEl) this.titleEl.textContent = step.title;
-    if (this.descEl) this.descEl.textContent = step.desc;
-    if (this.hintEl) this.hintEl.textContent = step.hint;
+    if (this.stepEl) this.stepEl.textContent = d.onboardHeader(this.index + 1, ONBOARD_STEPS.length);
+    if (this.titleEl) this.titleEl.textContent = loc ? loc[0] : step.title;
+    if (this.descEl) this.descEl.textContent = loc ? loc[1] : step.desc;
+    if (this.hintEl) this.hintEl.textContent = loc ? loc[2] : step.hint;
     if (this.barEl) this.barEl.style.width = `${((this.index + 1) / ONBOARD_STEPS.length) * 100}%`;
     if (this.doneBtn) this.doneBtn.hidden = this.index < ONBOARD_STEPS.length - 1;
     if (step.target && typeof document !== 'undefined') {

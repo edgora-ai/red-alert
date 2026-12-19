@@ -199,8 +199,8 @@ export class CampaignDirector {
     });
   }
 
-  eva(speaker, callsign, tone, title, text) {
-    this.world.events.push({ type: 'eva', speaker, callsign, tone, title, text });
+  eva(speaker, callsign, tone, title, text, voiceId = null) {
+    this.world.events.push({ type: 'eva', speaker, callsign, tone, title, text, voiceId });
   }
 
   banner(level, title, sub) {
@@ -336,7 +336,7 @@ export class CampaignDirector {
         w.events.push({ type: 'weatherShift', tod: 'dusk', weather: 'rain', lightning: true });
         this.banner('gold', '盟军援军空降到达', '猎豹 II、光棱坦克与步兵小队已空降河谷桥头！');
         this.eva('eva', 'EVA · 空降指挥部', 'gold', '援军已就位 · 战术抉择就绪',
-          '雷暴掩护已到位！轨道空降增援已落位南岸桥头，请立即选择一项前线强化指令，渡桥反攻！');
+          '雷暴掩护已到位！轨道空降增援已落位南岸桥头，请立即选择一项前线强化指令，渡桥反攻！', 'reinf_arrived');
         offerTacticalChoice(w, '✦ 第 I 幕高潮 · 渡桥反攻抉择', '选择一项即时战区增援，一举击穿北岸防线', [
           { id: 'drop_prism', tag: '光棱破甲', name: '空投双老兵光棱', desc: '前线再空降 2 台老兵光棱坦克，撕碎敌方重甲与塔群', tone: 'cyan' },
           { id: 'surge_ammo', tag: '全军狂热', name: '超频急救 + $1,000', desc: '全军 14 秒超频冲锋 + 35% 急救 + $1,000 军费', tone: 'gold' },
@@ -389,7 +389,7 @@ export class CampaignDirector {
           if (kb) w.issueCommand('enemy', { type: 'attackmove', ids: [kb.id], x: 48, y: 48 });
         }
         this.eva('enemy', '沃尔科夫元帅 · 紧急指令', 'danger', '基洛夫空艇紧急升空！',
-          '炸毁反应堆又怎样？让高空基洛夫把整条峡谷炸成废墟！');
+          '炸毁反应堆又怎样？让高空基洛夫把整条峡谷炸成废墟！', 'boss_kirov');
         this.setStage(1);
       }
       if (!this.beats.has('finale2') && eYard && eYard.hp < eYard.maxHp * 0.5) {
@@ -422,7 +422,7 @@ export class CampaignDirector {
         w.events.push({ type: 'weatherShift', tod: 'dawn', weather: 'mist', lightning: false });
         this.banner('gold', '破晓总攻 · Lv3 王牌泰坦空降', '晨光划破夜空，满级王牌泰坦与浮空炮艇加入终局决战！');
         this.eva('ally_cmd', '陈凛上校 · 轨道总指挥部', 'gold', '天基破晓 · 决胜时刻',
-          '黎明来了！满级 Lv3 精英王牌「泰坦」已空降战区，下达最终增援命令，一举终结这场战争！');
+          '黎明来了！满级 Lv3 精英王牌「泰坦」已空降战区，下达最终增援命令，一举终结这场战争！', 'reinf_arrived');
         offerTacticalChoice(w, '✦ 第 III 幕终局 · 破晓总攻抉择', '挑选你的终极决战王牌，向红军总司令部发起总攻');
         this.setStage(1);
       }

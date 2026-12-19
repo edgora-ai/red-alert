@@ -58,7 +58,7 @@ export function detectPlatform(win = typeof window !== 'undefined' ? window : nu
 }
 
 export function loadUserSettings(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
-  const defaults = { quality: 'auto', showFps: false, edgeScroll: true, camSpeed: 1.0, voice: true };
+  const defaults = { quality: 'auto', showFps: false, edgeScroll: true, camSpeed: 1.0, voice: true, lang: 'zh' };
   if (!storage) return defaults;
   try {
     const raw = JSON.parse(storage.getItem(SETTINGS_KEY) || '{}');
@@ -70,6 +70,7 @@ export function loadUserSettings(storage = typeof localStorage !== 'undefined' ?
         defaults.camSpeed = Math.max(0.6, Math.min(1.6, raw.camSpeed));
       }
       if (typeof raw.voice === 'boolean') defaults.voice = raw.voice;
+      if (raw.lang === 'zh' || raw.lang === 'en') defaults.lang = raw.lang;
     }
   } catch { /* 忽略隐私模式或坏档 */ }
   return defaults;

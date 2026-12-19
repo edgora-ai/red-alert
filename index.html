@@ -37,6 +37,7 @@ window.addEventListener('error', () => {
     <canvas id="hangar" aria-hidden="true"></canvas>
     <div class="lobby-tools">
       <button id="careerBadge" type="button" aria-haspopup="dialog" title="查看战区荣誉勋章墙与生涯战绩">★ 勋章 0/7</button>
+      <button id="langBtn" type="button" title="切换界面与语音语言（中 / EN）">中 / EN</button>
       <button id="manualBtn"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>指挥官手册</button>
       <button id="lobbyFsBtn" aria-label="全屏切换" title="全屏切换"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       <button id="soundBtn" aria-label="静音" title="静音"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="waves" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="quiet" d="m16 9 6 6m0-6-6 6"/></svg></button>
@@ -46,7 +47,7 @@ window.addEventListener('error', () => {
         <svg viewBox="0 0 100 83" aria-hidden="true"><path fill="#f0f7ff" d="M0 7h32l18 35L68 7h32L81 21H69L50 59 31 21H19z"/><path fill="#ff8738" d="M8 27h20l22 43 22-43h20L69 46 50 82 31 46zM40 0h20L50 25z"/></svg>
         <h1>未来战争<small>FUTURE WAR</small></h1>
       </div>
-      <div class="diff-label">作战模式</div>
+      <div class="diff-label"><span data-i18n="secMode">作战模式</span></div>
       <div class="diff-row modes-hero">
         <button class="diff-btn mode-btn mode-featured active" data-mode="rift"><b>星核争夺</b><small>占点竞技</small></button>
         <button class="diff-btn mode-btn mode-featured mode-campaign" data-mode="campaign"><b>剧情战役</b><small>三幕史诗</small></button>
@@ -59,7 +60,7 @@ window.addEventListener('error', () => {
         <button class="diff-btn mode-btn" data-mode="neutral">中立</button>
       </div>
       <div id="campaignPicker" hidden>
-        <div class="diff-label">战役行动简报</div>
+        <div class="diff-label"><span data-i18n="secCampaign">战役行动简报</span></div>
         <div class="diff-row campaigns">
           <button class="diff-btn mission-btn active" data-mission="bridge_hold"><span>第 I 幕</span><b>晨雾桥头</b><small>河谷 · 晨雾转雷暴</small></button>
           <button class="diff-btn mission-btn" data-mission="obsidian_core"><span>第 II 幕</span><b>黑曜石核灾</b><small>峡谷 · 雷暴夜袭</small></button>
@@ -67,32 +68,32 @@ window.addEventListener('error', () => {
         </div>
       </div>
       <p id="modeDesc" aria-live="polite"></p>
-      <div class="diff-label">选择战场</div>
+      <div class="diff-label"><span data-i18n="secMap">选择战场</span></div>
       <div class="diff-row maps">
         <button class="diff-btn map-btn active" data-map="standard"><canvas></canvas>矿区</button>
         <button class="diff-btn map-btn" data-map="river"><canvas></canvas>河谷</button>
         <button class="diff-btn map-btn" data-map="maze"><canvas></canvas>迷宫</button>
         <button class="diff-btn map-btn" data-map="plains"><canvas></canvas>平原</button>
       </div>
-      <div class="diff-label">指挥阵营</div>
+      <div class="diff-label"><span data-i18n="secFaction">指挥阵营</span></div>
       <div class="diff-row factions">
         <button class="diff-btn faction-btn active" data-faction="player"><i></i>蓝军 · 精确科技</button>
         <button class="diff-btn faction-btn" data-faction="enemy"><i></i>红军 · 重装磁暴</button>
       </div>
-      <div class="diff-label">电脑难度 <button id="rosterBtn" aria-haspopup="dialog">席位与组队 <span id="rosterSummary"></span> ›</button></div>
+      <div class="diff-label"><span data-i18n="secDiff">电脑难度</span> <button id="rosterBtn" aria-haspopup="dialog"><span data-i18n="rosterBtn">席位与组队</span> <span id="rosterSummary"></span> ›</button></div>
       <div class="diff-row difficulty">
         <button class="diff-btn" data-diff="easy"><i></i>简单</button>
         <button class="diff-btn active" data-diff="normal"><i></i>普通</button>
         <button class="diff-btn" data-diff="hard"><i></i>困难</button>
       </div>
       <details id="rules">
-        <summary>高级设置<span id="rulesValue"></span></summary>
+        <summary><span data-i18n="rulesSummary">高级设置</span><span id="rulesValue"></span></summary>
         <div class="extras">
-          <span>初始资金</span><div class="diff-row">
+          <span data-i18n="fundLabel">初始资金</span><div class="diff-row">
             <button class="diff-btn fund-btn active" data-fund="5000">$5,000</button>
             <button class="diff-btn fund-btn" data-fund="10000">$10,000</button>
           </div>
-          <span>首波进攻</span><div class="diff-row">
+          <span data-i18n="graceLabel">首波进攻</span><div class="diff-row">
             <button class="diff-btn grace-btn" data-grace="0">立即</button>
             <button class="diff-btn grace-btn active" data-grace="1">标准</button>
             <button class="diff-btn grace-btn" data-grace="1.6">延迟</button>
@@ -135,9 +136,9 @@ window.addEventListener('error', () => {
       <button id="closeCareer" type="button" aria-label="关闭勋章墙">×</button>
     </div>
     <div id="careerSummary" class="career-kpis"></div>
-    <div class="career-sec-title">三幕剧情战役通关评级</div>
+    <div class="career-sec-title" data-i18n="careerActsTitle">三幕剧情战役通关评级</div>
     <div id="careerCampaigns" class="career-acts"></div>
-    <div class="career-sec-title">战区成就勋章</div>
+    <div class="career-sec-title" data-i18n="careerMedalsTitle">战区成就勋章</div>
     <div id="careerMedalsGrid" class="career-medals"></div>
   </dialog>
 
@@ -182,7 +183,7 @@ window.addEventListener('error', () => {
     <button id="fsBtn" title="全屏切换">⛶</button>
     <button id="gearBtn" title="画质与音频设置">⚙</button>
     <div id="settings" class="hidden">
-      <div class="set-head">画质预设</div>
+      <div class="set-head" data-i18n="setQuality">画质预设</div>
       <div class="quality-row" role="group" aria-label="画质档位">
         <button type="button" class="q-btn" data-quality="high">高画质</button>
         <button type="button" class="q-btn" data-quality="medium">中画质</button>
@@ -191,14 +192,14 @@ window.addEventListener('error', () => {
       <div id="qualityDesc" class="set-note"></div>
       <div class="set-row"><label><input id="fpsChk" type="checkbox"> 显示帧率 / 画质</label></div>
       <div class="set-sep"></div>
-      <div class="set-head">天时光线</div>
+      <div class="set-head" data-i18n="setTod">天时光线</div>
       <div class="quality-row" role="group" aria-label="天时光线">
         <button type="button" class="q-btn" data-tod="dawn">晨光</button>
         <button type="button" class="q-btn" data-tod="day">晴昼</button>
         <button type="button" class="q-btn" data-tod="dusk">暮色</button>
         <button type="button" class="q-btn" data-tod="night">夜战</button>
       </div>
-      <div class="set-head">战场天气</div>
+      <div class="set-head" data-i18n="setWeather">战场天气</div>
       <div class="quality-row" role="group" aria-label="战场天气">
         <button type="button" class="q-btn" data-weather="clear">晴朗</button>
         <button type="button" class="q-btn" data-weather="mist">晨雾</button>
@@ -206,14 +207,15 @@ window.addEventListener('error', () => {
         <button type="button" class="q-btn" data-weather="snow">飘雪</button>
       </div>
       <div class="set-sep"></div>
-      <div class="set-row"><span>音效</span><input id="sfxVol" type="range" min="0" max="100" value="80"></div>
-      <div class="set-row"><span>音乐</span><input id="musVol" type="range" min="0" max="100" value="50"></div>
-      <div class="set-row"><label><input id="voiceChk" type="checkbox" checked> EVA 语音播报</label></div>
+      <div class="set-row"><span data-i18n="setSfx">音效</span><input id="sfxVol" type="range" min="0" max="100" value="80"></div>
+      <div class="set-row"><span data-i18n="setMusic">音乐</span><input id="musVol" type="range" min="0" max="100" value="50"></div>
+      <div class="set-row"><label><input id="voiceChk" type="checkbox" checked> EVA 与部队无线电语音</label></div>
       <div class="set-row"><label><input id="muteChk" type="checkbox"> 静音（M）</label></div>
+      <div class="set-row set-lang"><span data-i18n="setLang">界面与语音</span><button id="setLangBtn" type="button" class="q-btn">中文 ⇄ English</button></div>
       <div class="set-sep"></div>
-      <div class="set-head">操作与存档</div>
+      <div class="set-head" data-i18n="setOps">操作与存档</div>
       <div class="set-row"><label><input id="edgeScrollChk" type="checkbox" checked> 屏幕边缘滚屏</label></div>
-      <div class="set-row"><span>镜速</span><input id="camSpeedRng" type="range" min="60" max="160" value="100"></div>
+      <div class="set-row"><span data-i18n="setCamSpeed">镜速</span><input id="camSpeedRng" type="range" min="60" max="160" value="100"></div>
       <div class="set-actions">
         <button id="saveGameBtn" type="button" title="保存当前战局进度 (F9)">💾 保存战局</button>
         <button id="loadGameBtn" type="button" title="读取上次保存的战局">📂 读取战局</button>

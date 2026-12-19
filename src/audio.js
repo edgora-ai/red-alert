@@ -1,11 +1,13 @@
-// 专业音频引擎 v3（纯 WebAudio 程序化合成，零音频文件，离线可用）：
+// 专业音频引擎 v4（离线母带双语军用语音 + 商业级全生态/战斗/机械拟音引擎，零外部依赖）：
+// - 商业级离线母带语音：30 条中文/英文双语军用配音（EVA 全息 AI / 步兵装甲空中光棱无线电 / 泰坦天启基洛夫重甲座舱），
+//   经 WebAudio 独立 voiceBus 播放、无线电 PTT 静噪框包裹、自动音乐/环境闪避（ducking）与优先级防重叠调度
 // - 场景与生态声景：四张地图专属风场/地貌底噪、立体声动态雨幕与雪暴、瀑布/河道距离随动水声、
 //   闪电瞬裂与立体声滚雷、昼夜生态微音（晨林鸟鸣 / 夜虫低吟 / 火山地热低鸣）
-// - 商业级战斗音色：全 23 种武器独立分层签名 + Lv3 王牌/科技进化音色强化 +
-//   四类分材质/克制受击拟音（重甲跳弹啸叫 / 复合甲偏导 / 建筑混凝土崩裂 / 暴击破甲）+
-//   能量盾受击与五级分层爆炸（重坦殉爆弹炮塔 / 建筑坍塌 / 核电熔毁 / 空军坠毁 / 武器弹头爆裂）
-// - 剧情与战术演出：EVA 无线电滤波握手、Boss 红警电影铜管号、Lv2/Lv3 分阶晋升军号、
-//   相机偏航真 3D 立体声像、生态定制混响与母带温暖软削波
+// - 商业级战斗与机械拟音：全 23 种武器独立分层签名 + Lv3 王牌/科技进化音色强化 +
+//   7 大兵种专属机械触感（步兵无线电/坦克柴油轰鸣/重坦双涡轮/泰坦机甲液压伺服/光棱晶格谐振/战机加力喷口）+
+//   建筑开工蓝图焊弧、建筑回收液压折叠、分材质受击、五级分层爆炸与相机偏航真 3D 立体声像
+
+import { VOICE_CLIPS } from './voiceCatalog.js';
 
 const LS_KEY = 'mra-audio-v2';
 
@@ -15,6 +17,11 @@ export const WEAPON_SOUND_KEYS = [
   'beam', 'pods', 'laserT', 'samW', 'railW', 'mlrsW',
   'reaperW', 'sniperW', 'titanW', 'teslaW', 'prismW', 'mirageW',
   'kirovW', 'apocW', 'ray', 'plasmaW', 'droneW',
+];
+
+const PREWARM_VOICE_IDS = [
+  'building_ready', 'unit_ready', 'veh_ready', 'under_attack',
+  'inf_sel', 'inf_move', 'tank_sel', 'tank_move', 'heavy_sel', 'titan_sel',
 ];
 
 const BIOME_REVERB = {
@@ -70,7 +77,131 @@ export class Sound {
     this.ambEventT = 2.4;
     this.ambience = null;
     this.voiceEnabled = true;
-    this.lastVoiceAt = 0;
+    this.lang = 'zh';
+    this.lastVoiceAt = -Infinity;
+    this.voiceCache = new Map();
+    this.voiceLoading = new Map();
+    this.voiceLast = {};
+    this.activeVoice = null;
+  }
+
+  setLang(lang) {
+    this.lang = lang === 'en' ? 'en' : 'zh';
+    if (this.ctx) this.prewarmVoices();
+  }
+
+  prewarmVoices() {
+    if (!this.ctx || !this.voiceEnabled || typeof fetch !== 'function' || typeof window === 'undefined') return;
+    for (const id of PREWARM_VOICE_IDS) {
+      this.loadVoice(id, this.lang).catch(() => {});
+    }
+  }
+
+  async loadVoice(id, lang = this.lang) {
+    if (!this.ctx || !VOICE_CLIPS[id]) return null;
+    const key = `${lang}:${id}`;
+    if (this.voiceCache.has(key)) return this.voiceCache.get(key);
+    if (this.voiceLoading.has(key)) return this.voiceLoading.get(key);
+    if (typeof fetch !== 'function' || typeof this.ctx.decodeAudioData !== 'function') return null;
+
+    const task = fetch(`./assets/vo/${lang}/${id}.mp3`)
+      .then(res => (res.ok ? res.arrayBuffer() : null))
+      .then(arr => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
+      .then(buf => {
+        if (buf) this.voiceCache.set(key, buf);
+        this.voiceLoading.delete(key);
+        return buf;
+      })
+      .catch(() => {
+        this.voiceLoading.delete(key);
+        return null;
+      });
+    this.voiceLoading.set(key, task);
+    return task;
+  }
+
+  radioSquelch(open = true, delay = 0) {
+    if (!this.ctx || !this.voiceBus) return;
+    // 军用无线电按键静噪滴答（PTT 开闭质感，绝不刺耳）
+    this.noise({
+      dur: open ? 0.022 : 0.028,
+      type: 'bandpass',
+      freq: open ? 2650 : 1950,
+      gain: open ? 0.085 : 0.065,
+      delay,
+      out: this.voiceBus,
+    });
+    this.tone({
+      freq: open ? 1580 : 940,
+      slideTo: open ? 1980 : 620,
+      dur: 0.022,
+      type: 'sine',
+      gain: open ? 0.04 : 0.032,
+      delay,
+      out: this.voiceBus,
+      vary: false,
+    });
+  }
+
+  playVoiceBuffer(buf, spec) {
+    if (!this.ctx || !this.voiceBus || !buf) return false;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime + (spec.radio ? 0.024 : 0.006);
+    if (this.activeVoice && this.activeVoice.endAt > ctx.currentTime) {
+      if ((spec.priority || 1) < (this.activeVoice.priority || 1)) return false;
+      try { this.activeVoice.src.stop(Math.max(t0, this.activeVoice.startAt ?? t0)); } catch { /* 已自然结束 */ }
+    }
+    if (spec.radio) this.radioSquelch(true, 0);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    g.gain.value = spec.profile === 'heavy' ? 1.08 : spec.radio ? 0.96 : 1.0;
+    src.connect(g).connect(this.voiceBus);
+    src.start(t0);
+    const dur = Math.max(0.35, Number.isFinite(buf.duration) ? buf.duration : (buf.length / Math.max(1, buf.sampleRate || ctx.sampleRate)));
+    if (spec.radio) this.radioSquelch(false, dur + 0.024);
+    this.duckBuses(0.56, 0.78, Math.min(2.6, dur + 0.06), 0.45);
+    this.activeVoice = { src, priority: spec.priority || 1, startAt: t0, endAt: t0 + dur };
+    return true;
+  }
+
+  playVoice(id, { urgent = false, fallbackText = null } = {}) {
+    if (!this.voiceEnabled || this.settings.muted || this.settings.sfx <= 0.05) return false;
+    const spec = VOICE_CLIPS[id];
+    if (!spec) {
+      if (fallbackText) this.speak(fallbackText, { urgent });
+      return false;
+    }
+    const now = performance.now();
+    const cat = spec.category || 'eva';
+    const catGap = cat === 'unit' ? 1650 : urgent ? 850 : 1200;
+    if (!urgent && now - (this.voiceLast[cat] ?? -Infinity) < catGap) return false;
+    if (now - (this.voiceLast[`clip:${id}`] ?? -Infinity) < (spec.cooldown || 1600)) return false;
+    if (this.activeVoice && this.ctx && this.activeVoice.endAt > this.ctx.currentTime && (spec.priority || 1) < (this.activeVoice.priority || 1)) {
+      return false;
+    }
+    this.voiceLast[cat] = now;
+    this.voiceLast[`clip:${id}`] = now;
+    this.lastVoiceAt = now;
+
+    const lang = this.lang;
+    const cached = this.voiceCache.get(`${lang}:${id}`);
+    if (cached && this.ctx) {
+      return this.playVoiceBuffer(cached, spec);
+    }
+    if (this.ctx && typeof fetch === 'function' && typeof this.ctx.decodeAudioData === 'function') {
+      const requestedAt = now;
+      this.loadVoice(id, lang).then(buf => {
+        if (!buf || !this.voiceEnabled || this.settings.muted) return;
+        if (performance.now() - requestedAt > 450) return; // 避免延迟过长产生滞后播报
+        this.playVoiceBuffer(buf, spec);
+      }).catch(() => {});
+      return true;
+    }
+    if (fallbackText || spec[lang]) {
+      this.speak(fallbackText || spec[lang], { urgent });
+    }
+    return false;
   }
 
   speak(text, { urgent = false, rate = 1.08, pitch = 0.96 } = {}) {
@@ -83,7 +214,7 @@ export class Sound {
     try {
       if (urgent) window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(String(text).replace(/[★✦⚠🔥☢⚡·]/g, ' ').trim());
-      u.lang = 'zh-CN';
+      u.lang = this.lang === 'en' ? 'en-US' : 'zh-CN';
       u.rate = rate;
       u.pitch = pitch;
       u.volume = Math.min(1, this.settings.sfx * 0.85);
@@ -121,6 +252,10 @@ export class Sound {
 
     this.musicBus = ctx.createGain();
     this.musicBus.connect(this.master);
+
+    // 独立离线语音总线（绕过 sfx 软削波保持咬字清晰，接入主总线动态压限器）
+    this.voiceBus = ctx.createGain();
+    this.voiceBus.connect(this.master);
 
     // 温暖战场卷积混响：2.1s 早期反射 + 指数衰减立体声脉冲响应 + 4.2kHz 阻尼低通（防金属刺耳）
     const irLen = Math.max(64, Math.floor(ctx.sampleRate * 2.1));
@@ -162,6 +297,7 @@ export class Sound {
 
     this.startAmbience();
     this.applyVolumes();
+    this.prewarmVoices();
     this.nextStepT = ctx.currentTime + 0.1;
   }
 
@@ -169,6 +305,9 @@ export class Sound {
     if (!this.ctx) return;
     this.master.gain.value = this.settings.muted ? 0 : 1;
     this.sfxBus.gain.value = this.settings.sfx * this.settings.sfx;
+    if (this.voiceBus) {
+      this.voiceBus.gain.value = this.voiceEnabled ? Math.min(1.12, Math.sqrt(Math.max(0, this.settings.sfx)) * 0.95) : 0;
+    }
     this.ambienceBase = Math.max(this.settings.sfx * 0.72, this.settings.music * 0.55);
     this.ambienceBus.gain.cancelScheduledValues(this.ctx.currentTime);
     this.ambienceBus.gain.value = this.ambienceBase;
@@ -243,6 +382,7 @@ export class Sound {
       killConfirm: 1100, lowPower: 2500, railbeam: 220, juggernaut: 260,
       swarm: 220, podLand: 140, eva: 420, bossAlert: 1400, dramaBanner: 420,
       objective: 420, thunder: 650, combo: 260, surgeReady: 800, surge: 800, choiceReady: 600,
+      sell: 220, buildStart: 120, repair: 160,
     };
     for (const e of events) {
       if (e.type === 'shot') this.eventHeat = Math.min(1.25, this.eventHeat + 0.025);
@@ -400,14 +540,14 @@ export class Sound {
       case 'hitMat': return this.bankHitMat(e, S(e.x, e.y));
       case 'shieldHit': return this.shieldHit(S(e.x, e.y));
       case 'thunder': return this.thunder(S(e.x, e.y), e.x, e.y, cam);
-      case 'eva': this.evaComms(e.tone || 'ally'); if (e.title) this.speak(e.title, { urgent: e.tone === 'danger' }); return;
-      case 'bossAlert': this.bossAlert(S(e.x, e.y)); this.speak('警告，侦测到敌方重型终极目标', { urgent: true, pitch: 0.86 }); return;
+      case 'eva': this.evaComms(e.tone || 'ally'); if (e.voiceId) this.playVoice(e.voiceId, { urgent: e.tone === 'danger' }); else if (e.title) this.speak(e.title, { urgent: e.tone === 'danger' }); return;
+      case 'bossAlert': this.bossAlert(S(e.x, e.y)); this.playVoice('boss_alert', { urgent: true }); return;
       case 'dramaBanner': return this.dramaBanner(e.level || 'info');
       case 'objective': return this.objectivePing();
       case 'combo': return this.comboChime(e.tier || 1);
-      case 'surgeReady': this.fanfare([523, 784, 1046, 1568], 0.08, 'triangle'); this.speak('战术狂热充能就绪'); return;
-      case 'surge': this.surgeActivate(S(e.x, e.y)); this.speak('战术狂热激活', { urgent: true }); return;
-      case 'choiceReady': return this.choicePrompt();
+      case 'surgeReady': this.fanfare([523, 784, 1046, 1568], 0.08, 'triangle'); this.playVoice('surge_ready'); return;
+      case 'surge': this.surgeActivate(S(e.x, e.y)); this.playVoice('surge_active', { urgent: true }); return;
+      case 'choiceReady': this.choicePrompt(); this.playVoice('choice_ready'); return;
       case 'shift': this.fanfare([440, 659, 880, 659], .105, 'triangle'); break;
       case 'blink': {
         const out = S(e.x, e.y);
@@ -467,14 +607,28 @@ export class Sound {
       case 'boom': return this.bankBoom(e, S(e.x, e.y));
       case 'deposit': this.coin(S(e.x, e.y)); break;
       case 'place': this.place(S(e.x, e.y)); break;
-      case 'ready': this.ready(e.kind || 'building'); break;
+      case 'sell': this.sell(S(e.x, e.y)); break;
+      case 'buildStart': this.buildStart(e.kind || 'building'); break;
+      case 'repair': this.repair(e.on !== false, S(e.x, e.y)); break;
+      case 'ready': {
+        const k = e.kind || 'building';
+        this.ready(k);
+        if (!e.silentVoice) this.playVoice(k === 'inf' ? 'unit_ready' : k === 'veh' ? 'veh_ready' : 'building_ready');
+        break;
+      }
       case 'error': this.error(); break;
-      case 'move': this.ack(e.heavy ? 310 : 540, 0.055, 0.065, !!e.heavy, true); break;
-      case 'select': this.ack(e.heavy ? 520 : 880, 0.042, 0.052, !!e.heavy, false); break;
+      case 'move':
+        this.ack(e.heavy ? 310 : 540, 0.055, 0.065, !!e.heavy, true, e.unitClass || null);
+        if (e.unitClass) this.playVoice(`${e.unitClass}_move`);
+        break;
+      case 'select':
+        this.ack(e.heavy ? 520 : 880, 0.042, 0.052, !!e.heavy, false, e.unitClass || null);
+        if (e.unitClass) this.playVoice(`${e.unitClass}_sel`);
+        break;
       case 'capture': this.fanfare([523, 659, 784, 1046], 0.12, 'sine'); break;
-      case 'promote': this.promote(e.level || 1); if ((e.level || 1) >= 2) this.speak('单位晋升精英王牌'); break;
-      case 'underAttack': this.klaxon(S(e.x, e.y)); this.speak('基地遭到攻击'); break;
-      case 'superLaunch': this.superCharge(S(e.x, e.y), e.kind); this.speak('警告，超级武器已发射', { urgent: true, pitch: 0.88 }); break;
+      case 'promote': this.promote(e.level || 1); if ((e.level || 1) >= 2) this.playVoice('ace_promoted'); break;
+      case 'underAttack': this.klaxon(S(e.x, e.y)); this.playVoice('under_attack', { urgent: true }); break;
+      case 'superLaunch': this.superCharge(S(e.x, e.y), e.kind); this.playVoice('super_launch', { urgent: true }); break;
       case 'superHit': this.superBoom(S(e.x, e.y), e.kind); break;
       case 'railbeam': {
         const out = S(e.x, e.y);
@@ -510,8 +664,8 @@ export class Sound {
       }
       case 'siren': this.strikeSiren(S(e.x, e.y)); break;
       case 'killConfirm': this.killConfirm(); break;
-      case 'lowPower': this.lowPowerAlarm(); break;
-      case 'techDone': this.techDone(); break;
+      case 'lowPower': this.lowPowerAlarm(); this.playVoice('low_power'); break;
+      case 'techDone': this.techDone(); this.playVoice('tech_done'); break;
       case 'scan': {
         const out = S(e.x, e.y);
         this.tone({ freq: 880, slideTo: 1760, dur: 0.28, type: 'sine', gain: 0.14, out, vary: false });
@@ -530,6 +684,7 @@ export class Sound {
         this.whoosh(0.65, 260, 1400, 0.45, out);
         this.noise({ dur: 0.22, type: 'bandpass', freq: 1500, gain: 0.30, delay: 0.25, out });
         this.fanfare([330, 440, 587], 0.08, 'triangle');
+        this.playVoice('reinf_arrived');
         break;
       }
       case 'ironCurtain': {
@@ -557,13 +712,15 @@ export class Sound {
         break;
       }
       case 'kirovAlert': {
-        this.tone({ freq: 110, slideTo: 98, dur: 0.85, type: 'sawtooth', gain: 0.22, lp: 720, vary: false });
-        this.tone({ freq: 165, slideTo: 147, dur: 0.75, type: 'sawtooth', gain: 0.16, delay: 0.2, lp: 900, vary: false });
+        this.duckBuses(0.46, 0.58, 0.85, 0.65);
+        this.tone({ freq: 82.4, slideTo: 76, dur: 0.96, type: 'sawtooth', gain: 0.24, lp: 640, vary: false });
+        this.tone({ freq: 123.5, slideTo: 114, dur: 0.86, type: 'sawtooth', gain: 0.17, delay: 0.18, lp: 880, vary: false });
         this.strikeSiren(S(e.x, e.y));
+        this.playVoice('boss_kirov', { urgent: true });
         break;
       }
-      case 'win': this.jingle(true); this.speak('作战胜利', { urgent: true }); break;
-      case 'lose': this.jingle(false); this.speak('防线失守', { urgent: true, pitch: 0.85 }); break;
+      case 'win': this.jingle(true); this.playVoice('victory', { urgent: true }); break;
+      case 'lose': this.jingle(false); this.playVoice('defeat', { urgent: true }); break;
     }
   }
 
@@ -887,14 +1044,81 @@ export class Sound {
     this.tone({ freq: 1320, dur: 0.15, type: 'sine', gain: 0.09, delay: 0.14, vary: false });
   }
 
-  // ---------- UI / 战术操作触感音效 ----------
-  ack(freq, dur, gain, heavy = false, isMove = false) {
+  // ---------- UI / 7 大兵种机械质感拟音 ----------
+  ack(freq, dur, gain, heavy = false, isMove = false, unitClass = null) {
+    // 无线电按键微触 + 战术确认音
     this.noise({ dur: 0.016, type: 'bandpass', freq: heavy ? 2200 : 3500, gain: gain * 0.72 });
-    this.tone({ freq, dur, type: 'triangle', gain: gain * 1.12, lp: heavy ? 2400 : 3800, vary: false });
-    this.tone({ freq: freq * (isMove ? 1.33 : 1.5), dur: dur + 0.035, type: 'sine', gain: gain * 0.72, delay: dur * 0.48, vary: false });
-    if (heavy && isMove) {
-      // 重甲部队领命：细微柴油液压响应低冲
+    this.tone({ freq, dur, type: 'triangle', gain: gain * 1.05, lp: heavy ? 2400 : 3800, vary: false });
+    this.tone({ freq: freq * (isMove ? 1.33 : 1.5), dur: dur + 0.035, type: 'sine', gain: gain * 0.68, delay: dur * 0.48, vary: false });
+
+    // 按兵种注入独特机械触感（让步兵、装甲、重坦、泰坦、光棱、空军与工程兵手感完全分层）
+    if (unitClass === 'titan') {
+      // 泰坦重型机甲：液压伺服拉升 + 低频核反应堆共振 + 金属关节锁扣
+      this.tone({ freq: isMove ? 240 : 310, slideTo: isMove ? 520 : 210, dur: 0.15, type: 'triangle', gain: gain * 1.05, lp: 1800, vary: false });
+      this.tone({ freq: 56, slideTo: 42, dur: 0.18, type: 'sine', gain: gain * 1.1, vary: false });
+      this.noise({ dur: 0.04, type: 'bandpass', freq: 1450, gain: gain * 0.85, delay: 0.06 });
+    } else if (unitClass === 'heavy') {
+      // 天启/暴君/基地车/基洛夫：双涡轮柴油轰鸣 + 重型气动离合器咬合
+      this.tone({ freq: isMove ? 52 : 68, slideTo: isMove ? 96 : 54, dur: 0.17, type: 'sawtooth', gain: gain * 0.92, lp: 340, vary: false });
+      this.noise({ dur: 0.055, type: 'lowpass', freq: 480, gain: gain * 0.9, delay: 0.03, pink: true });
+    } else if (unitClass === 'tank') {
+      // 主战坦克：柴油增压响应 + 炮塔闭锁清脆微响
+      this.tone({ freq: isMove ? 78 : 96, slideTo: isMove ? 128 : 74, dur: 0.11, type: 'sawtooth', gain: gain * 0.68, lp: 420, vary: false });
+      if (isMove) this.noise({ dur: 0.04, type: 'bandpass', freq: 920, gain: gain * 0.62, delay: 0.02 });
+    } else if (unitClass === 'prism') {
+      // 光棱/幻影/磁暴：高能棱镜晶格电容谐振
+      this.tone({ freq: isMove ? 1180 : 1480, slideTo: isMove ? 1760 : 1120, dur: 0.11, type: 'sine', gain: gain * 0.72, vary: false });
+      this.tone({ freq: 590, slideTo: 880, dur: 0.09, type: 'triangle', gain: gain * 0.45, delay: 0.02, vary: false });
+    } else if (unitClass === 'air') {
+      // 白隼/炮艇/陨星航母：涡扇加力喷流扫频 + 驾驶舱雷达锁定音
+      this.whoosh(0.14, isMove ? 520 : 1400, isMove ? 2600 : 720, gain * 1.15, null, 0.01);
+      this.tone({ freq: 1620, dur: 0.04, type: 'sine', gain: gain * 0.52, delay: 0.025, vary: false });
+    } else if (unitClass === 'inf' || unitClass === 'eng') {
+      // 步兵/工程兵：战术对讲机微静噪 + 军靴/工具包轻触拟音
+      this.noise({ dur: 0.028, type: 'highpass', freq: 2900, gain: gain * 0.58, delay: 0.012 });
+      if (isMove) this.noise({ dur: 0.035, type: 'bandpass', freq: 1350, gain: gain * 0.52, delay: 0.045, pink: true });
+    } else if (heavy && isMove) {
       this.tone({ freq: 92, slideTo: 64, dur: 0.09, type: 'sawtooth', gain: gain * 0.55, lp: 320, vary: false });
+    }
+  }
+
+  buildStart(kind = 'building') {
+    if (kind === 'tech') {
+      // 科技研发启动：全息数据链路加密握手
+      this.tone({ freq: 660, dur: 0.06, type: 'triangle', gain: 0.09, vary: false });
+      this.tone({ freq: 990, dur: 0.08, type: 'sine', gain: 0.08, delay: 0.055, vary: false });
+      this.tone({ freq: 1320, dur: 0.10, type: 'sine', gain: 0.07, delay: 0.11, vary: false });
+    } else if (kind === 'building') {
+      // 建筑开工：蓝图锁定 + 焊接电弧微鸣
+      this.tone({ freq: 440, slideTo: 660, dur: 0.07, type: 'triangle', gain: 0.10, vary: false });
+      this.noise({ dur: 0.075, type: 'bandpass', freq: 3100, gain: 0.07, delay: 0.045 });
+      this.tone({ freq: 210, slideTo: 165, dur: 0.09, type: 'sawtooth', gain: 0.06, delay: 0.05, lp: 720, vary: false });
+    } else {
+      // 兵营/工厂排产：气动流水线落锁
+      this.noise({ dur: 0.025, type: 'bandpass', freq: 2100, gain: 0.08 });
+      this.tone({ freq: 330, slideTo: 495, dur: 0.065, type: 'triangle', gain: 0.09, vary: false });
+    }
+  }
+
+  sell(out) {
+    // 建筑回收：液压折叠卸压 + 钢梁双连棘轮扳手 + 资金入账叮当
+    this.tone({ freq: 460, slideTo: 145, dur: 0.24, type: 'sawtooth', gain: 0.18, out, lp: 1400, vary: false });
+    this.noise({ dur: 0.18, type: 'bandpass', freq: 1150, freqEnd: 420, gain: 0.34, out, pink: true });
+    this.tone({ freq: 1280, slideTo: 720, dur: 0.055, type: 'triangle', gain: 0.14, delay: 0.09, out, vary: false });
+    this.tone({ freq: 1560, slideTo: 920, dur: 0.06, type: 'triangle', gain: 0.13, delay: 0.17, out, vary: false });
+    this.tone({ freq: 1480, dur: 0.07, type: 'square', gain: 0.06, delay: 0.23, out, vary: false });
+    this.tone({ freq: 2217, dur: 0.11, type: 'sine', gain: 0.07, delay: 0.29, out, vary: false });
+  }
+
+  repair(on = true, out) {
+    // 建筑挂机维修：棘轮夹紧 + 焊枪电弧起火 / 关闭泄压
+    if (on) {
+      this.tone({ freq: 520, slideTo: 880, dur: 0.07, type: 'triangle', gain: 0.11, out, vary: false });
+      this.noise({ dur: 0.09, type: 'highpass', freq: 3400, gain: 0.14, delay: 0.05, out });
+      this.tone({ freq: 1120, dur: 0.05, type: 'sawtooth', gain: 0.06, delay: 0.06, out, lp: 2800 });
+    } else {
+      this.tone({ freq: 620, slideTo: 310, dur: 0.09, type: 'triangle', gain: 0.08, out, vary: false });
+      this.noise({ dur: 0.05, type: 'bandpass', freq: 1800, gain: 0.08, delay: 0.03, out });
     }
   }
 
@@ -932,11 +1156,13 @@ export class Sound {
   }
 
   place(out) {
-    this.noise({ dur: 0.24, type: 'lowpass', freq: 380, freqEnd: 110, gain: 0.65, out, pink: true });
-    this.tone({ freq: 145, dur: 0.24, type: 'sine', gain: 0.44, slideTo: 52, out });
-    this.noise({ dur: 0.035, type: 'bandpass', freq: 2400, gain: 0.22, out, delay: 0.14 });
-    this.tone({ freq: 480, dur: 0.10, type: 'triangle', gain: 0.11, out, delay: 0.16, vary: false });
-    this.tone({ freq: 720, dur: 0.14, type: 'sine', gain: 0.09, out, delay: 0.22, vary: false });
+    // 建筑重落定锚：混凝土基座闷撞 + 气动支腿嘶鸣 + 焊接完工双音
+    this.noise({ dur: 0.26, type: 'lowpass', freq: 420, freqEnd: 110, gain: 0.68, out, pink: true });
+    this.tone({ freq: 148, dur: 0.25, type: 'sine', gain: 0.46, slideTo: 48, out });
+    this.noise({ dur: 0.09, type: 'bandpass', freq: 2900, freqEnd: 1100, gain: 0.18, out, delay: 0.09 });
+    this.noise({ dur: 0.04, type: 'highpass', freq: 3600, gain: 0.20, out, delay: 0.16 });
+    this.tone({ freq: 480, dur: 0.10, type: 'triangle', gain: 0.11, out, delay: 0.17, vary: false });
+    this.tone({ freq: 720, dur: 0.15, type: 'sine', gain: 0.09, out, delay: 0.23, vary: false });
   }
 
   promote(level = 1) {
