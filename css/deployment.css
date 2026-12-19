@@ -75,16 +75,32 @@
   content: ''; position: absolute; bottom: 0; right: 0; width: 10px; height: 10px;
   clip-path: polygon(0 100%,100% 0,100% 100%); background: var(--fire);
 }
-.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.modes .diff-btn { height: clamp(34px, 4.6vh, 46px); font-size: 14px; }
-.modes .mode-apex { border-color: rgba(89, 233, 255, 0.55); color: #b8f6ff; }
-.modes .mode-apex.active {
-  border-color: #6df2ff; color: #ffffff;
-  background: linear-gradient(115deg, rgba(16, 98, 140, 0.84), rgba(84, 34, 18, 0.62)), #0e1c2ac4;
-  box-shadow: inset 0 0 18px rgba(89, 233, 255, 0.28), 0 0 12px rgba(89, 233, 255, 0.22);
+.modes-hero { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+.modes-hero .diff-btn {
+  height: clamp(46px, 5.6vh, 54px);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  padding: 4px 6px;
 }
-.modes .mode-apex.active::after { background: #6df2ff; }
-#modeDesc { color: #b1c7db; font-size: 13px; margin-top: 10px; line-height: 1.6; }
+.modes-hero .diff-btn b { font-size: 14.5px; font-weight: 750; letter-spacing: 0.08em; line-height: 1.15; }
+.modes-hero .diff-btn small { font-size: 10px; font-weight: 600; letter-spacing: 0.08em; color: rgba(182, 212, 236, 0.78); }
+.modes-hero .diff-btn.active small { color: rgba(255, 224, 178, 0.94); }
+.modes-sub { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
+.modes-sub .diff-btn { height: clamp(30px, 3.6vh, 36px); font-size: 13px; color: #b9cee2; }
+.modes-hero .mode-apex { border-color: rgba(89, 233, 255, 0.45); color: #b8f6ff; }
+.modes-hero .mode-apex.active {
+  border-color: #6df2ff; color: #ffffff;
+  background: linear-gradient(115deg, rgba(16, 98, 140, 0.86), rgba(84, 34, 18, 0.62)), #0e1c2ac4;
+  box-shadow: inset 0 0 18px rgba(89, 233, 255, 0.28), 0 0 14px rgba(89, 233, 255, 0.22);
+}
+.modes-hero .mode-apex.active::after { background: #6df2ff; }
+.modes-hero .mode-campaign { border-color: rgba(255, 208, 76, 0.45); color: #ffe7a8; }
+.modes-hero .mode-campaign.active {
+  border-color: #ffd452; color: #fff6d4;
+  background: linear-gradient(115deg, rgba(120, 82, 16, 0.84), rgba(52, 34, 12, 0.72)), #141a24c4;
+  box-shadow: inset 0 0 18px rgba(255, 212, 82, 0.24), 0 0 14px rgba(255, 206, 68, 0.22);
+}
+.modes-hero .mode-campaign.active::after { background: #ffd452; }
+#modeDesc { color: #b1c7db; font-size: 12.5px; margin-top: 8px; line-height: 1.55; }
 .maps { gap: 10px; }
 .map-btn { height: clamp(66px, 10.8vh, 105px); padding: 0 0 8px; display: flex; justify-content: center; align-items: flex-end; isolation: isolate; overflow: hidden; text-shadow: 0 1px 5px #000; }
 .map-btn canvas, .map-btn::before { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; transition: .34s ease-out; }
@@ -135,19 +151,71 @@
 #startBtn svg { fill: currentColor; width: 33px; position: absolute; right: 6%; top: 50%; transform: translateY(-50%); transition: right .2s; }
 #startBtn:hover, #startBtn:focus-visible { filter: brightness(1.16); }
 #startBtn:hover svg { right: 4%; }
-.craft-caption { position: absolute; right: 5.5vw; bottom: 7.5vh; z-index: 4; text-align: right; text-shadow: 0 1px 10px #04111e; pointer-events: none; }
-.craft-caption span { font: 700 13px/1.5 var(--font-display); letter-spacing: .22em; color: #ffac6d; }
-.craft-caption b { display: block; font-size: clamp(24px,2.4vw,44px); letter-spacing: .16em; margin: 3px -.16em 7px 0; transform: skew(-8deg); }
-.craft-caption p { color: #d5e8fc; font-size: 13px; letter-spacing: .16em; }
-.craft-caption::before { content: ''; position: absolute; width: 9vw; height: 5vh; border: solid #def5ff88; border-width: 0 0 1px 1px; right: calc(100% + 3.5vh); top: -4vh; transform: skewX(44deg); }
-.craft-caption::after { content: ''; position: absolute; width: 6px; height: 6px; background: white; border-radius: 50%; right: calc(100% + 9vw + 5.6vh); top: -4.3vh; box-shadow: 0 0 0 4px #e6f3ff47,0 0 15px #27c7ff; }
+.craft-caption {
+  position: absolute; right: 3.4vw; bottom: 4.2vh; z-index: 4;
+  width: min(440px, 44vw);
+  text-align: right;
+  pointer-events: none;
+}
+.craft-dossier {
+  padding: 13px 16px 12px;
+  border-radius: 4px;
+  background: linear-gradient(145deg, rgba(6, 16, 28, 0.84), rgba(9, 22, 36, 0.72));
+  border: 1px solid rgba(102, 210, 255, 0.34);
+  border-right: 3px solid #59e9ff;
+  box-shadow: 0 14px 36px rgba(2, 8, 16, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(10px);
+  clip-path: polygon(14px 0, 100% 0, 100% 100%, 0 100%, 0 14px);
+}
+#start.faction-enemy .craft-dossier {
+  border-color: rgba(255, 112, 88, 0.38);
+  border-right-color: #ff6259;
+}
+.craft-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-bottom: 2px;
+}
+.craft-drag-hint {
+  font-style: normal; font-size: 10.5px; letter-spacing: 0.06em;
+  color: rgba(164, 212, 240, 0.72);
+  padding: 2px 7px; border-radius: 3px;
+  background: rgba(18, 42, 64, 0.65);
+  border: 1px solid rgba(114, 188, 230, 0.22);
+}
+.craft-caption #craftSpec { font: 700 11.5px/1.4 var(--font-display); letter-spacing: .2em; color: #ffac6d; }
+.craft-caption b { display: block; font-size: clamp(22px, 2.0vw, 34px); letter-spacing: .12em; margin: 2px -.12em 4px 0; transform: skew(-6deg); color: #f4fbff; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65); }
+.craft-caption p { color: #c7e1f7; font-size: 12px; letter-spacing: .08em; line-height: 1.45; }
+#start.is-campaign { --space: clamp(6px, 1.15vh, 13px); --tall: clamp(32px, 3.9vh, 40px); }
+#start.is-campaign .wordmark { font-size: clamp(38px, min(4.0vw, 6.4vh), 58px); margin-bottom: var(--space); }
+#start.is-campaign .map-btn { height: clamp(54px, 7.2vh, 72px); }
+#start.is-campaign #startBtn { height: clamp(48px, 6.4vh, 62px); }
+.craft-stats {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px;
+  margin-top: 10px; padding-top: 9px;
+  border-top: 1px solid rgba(130, 194, 232, 0.18);
+  text-align: left;
+}
+.cs-item { display: flex; flex-direction: column; gap: 4px; }
+.cs-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 10px; color: #8cb6d6; letter-spacing: 0.04em; }
+.cs-head strong { font-family: var(--font-display); font-size: 11px; color: #eef8ff; font-weight: 700; }
+.cs-bar { height: 4px; background: rgba(18, 40, 62, 0.9); border-radius: 2px; overflow: hidden; }
+.cs-bar i {
+  display: block; height: 100%; border-radius: 2px;
+  background: linear-gradient(90deg, #32b6ff, #7df9ff);
+  box-shadow: 0 0 8px rgba(89, 233, 255, 0.55);
+  transition: width .35s cubic-bezier(.22, 1, .36, 1);
+}
+#start.faction-enemy .cs-bar i {
+  background: linear-gradient(90deg, #ff5638, #ffaa58);
+  box-shadow: 0 0 8px rgba(255, 98, 72, 0.55);
+}
 #showcaseBar {
   pointer-events: auto;
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 12px;
+  gap: 5px;
+  margin-top: 9px;
 }
 .sc-btn {
   height: 30px;

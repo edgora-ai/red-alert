@@ -9,7 +9,7 @@ import { applyDamage, splashDamage, updateCombat, updateProjectiles } from '../s
 import { updateRift } from '../src/sim/rift.js';
 import { visibleToPlayer } from '../src/sim/visibility.js';
 import { describeSeats, editSeat, setupLobby } from '../src/render/lobby.js';
-import { Scoreboard, scoreTeams, resultTable } from '../src/render/scoreboard.js';
+import { Scoreboard, scoreTeams, resultTable, computeMatchRank, debriefCrestSvg } from '../src/render/scoreboard.js';
 import { RiftScene } from '../src/render/riftScene.js';
 import { Input } from '../src/render/input.js';
 import { UI } from '../src/render/ui.js';
@@ -453,4 +453,24 @@ test('八席星核场景独立显示护盾和同时释放的技能，效果结�
   scene.update(world, {}, visible);
   assert.ok(scene.novaPool.every(slot => !slot.g.visible));
   assert.ok(world.sideIds.every(side => !scene.teams[side].shield.visible));
+});
+
+test('PR14 战后商业评级、双边对比战报与勋章 SVG 准确输出', () => {
+  const { world } = createMatch({ seed: 2333, map: 'river', mode: GAME_MODES.campaign, mission: 'bridge_hold' });
+  world.tickCount = 30 * 240; // 4:00
+  world.stats.player = { kills: 26, lost: 3, killsValue: 18500, mined: 22400, built: 12, superFired: 1, spent: 19200 };
+  world.stats.enemy = { kills: 3, lost: 26, killsValue: 2100, mined: 15800, built: 9, superFired: 0, spent: 14100 };
+  world.winner = 'player';
+  world.winReason = '全歼敌方指挥部';
+  const sRank = computeMatchRank(world);
+  assert.equal(sRank.grade, 'S');
+  assert.equal(sRank.tone, 'gold');
+  const html = resultTable(world);
+  assert.ok(html.includes('debrief-kpis') && html.includes('debrief-bars'), '战报应包含 4 张 KPI 卡片与双边对比条');
+  assert.ok(html.includes('$18,500') && html.includes('$22,400'));
+  assert.ok(debriefCrestSvg('win').includes('<svg') && debriefCrestSvg('lose').includes('<svg') && debriefCrestSvg('draw').includes('<svg'));
+
+  world.winner = 'enemy';
+  const loseRank = computeMatchRank(world);
+  assert.ok(['B', 'C'].includes(loseRank.grade), '战败评级不应出现 S/A');
 });

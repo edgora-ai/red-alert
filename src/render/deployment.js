@@ -1,5 +1,6 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { falcon, animateFalcon } from './falcon.js';
+import { buildUnitModel } from './models.js';
 import { buildHeroTitan, buildHeroApoc, buildHeroKirov, buildHeroCarrier, isHeroSharedTexture } from './heroModels.js';
 
 // 山脊和建筑用固定种子，切换尺寸不会改变天际线的轮廓。
@@ -277,13 +278,13 @@ export function showDeployment() {
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.18;
+  renderer.toneMappingExposure = 1.06;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(31, 1, .1, 40);
   const envRT = createStudioEnv(renderer);
   scene.environment = envRT.texture;
-  scene.add(new THREE.HemisphereLight(0xdff2ff, 0x385888, 1.35));
-  const key = new THREE.DirectionalLight(0xfff1d8, 3.4), rim = new THREE.DirectionalLight(0x5fcfff, 5.6);
-  const fill = new THREE.DirectionalLight(0x98c4e8, 1.15);
+  scene.add(new THREE.HemisphereLight(0xd8eeff, 0x304a72, 1.15));
+  const key = new THREE.DirectionalLight(0xfff1d8, 2.75), rim = new THREE.DirectionalLight(0x5fcfff, 4.8);
+  const fill = new THREE.DirectionalLight(0x98c4e8, 0.95);
   key.position.set(2.4, 4.2, -1.8); rim.position.set(-2.2, 1.4, 3.2); fill.position.set(1.5, 1.2, 2.8);
   scene.add(key, rim, fill);
   const turntable = createTurntable();
@@ -299,7 +300,7 @@ export function showDeployment() {
     modelStartMs = performance.now();
     dragYaw = 0;
     const paint = faction === 'enemy' ? 'enemy' : 'player';
-    const isGround = kind === 'titan' || kind === 'apoc';
+    const isGround = kind === 'titan' || kind === 'apoc' || kind === 'prism';
     turntable.visible = isGround;
     const accent = paint === 'enemy' ? 0xff5a36 : 0x38ecff;
     for (const m of turntable.userData.accents) m.material.color.setHex(accent);
@@ -307,24 +308,32 @@ export function showDeployment() {
     atmos.userData.pMat.color.setHex(paint === 'enemy' ? 0xffaa62 : 0x6ef6ff);
     if (kind === 'titan') {
       model = buildHeroTitan(paint);
-      model.scale.setScalar(0.95);
-      model.position.set(0.05, -0.34, 0.1);
-      turntable.position.set(0.05, -0.34, 0.1);
+      model.scale.setScalar(0.86);
+      model.position.set(0.06, -0.04, 0.08);
+      turntable.position.set(0.06, -0.04, 0.08);
+      // 机库静态检视隐藏外层穹顶球壳，充分裸露四翼光刃、全息前臂盾与精细铜缆轨道炮！
+      if (model.userData.shieldDome) model.userData.shieldDome.visible = false;
     } else if (kind === 'apoc') {
       model = buildHeroApoc(paint);
-      model.scale.setScalar(1.34);
-      model.position.set(0.05, -0.02, 0.08);
-      turntable.position.set(0.05, -0.02, 0.08);
+      model.scale.setScalar(1.24);
+      model.position.set(0.06, 0.18, 0.08);
+      turntable.position.set(0.06, 0.18, 0.08);
+    } else if (kind === 'prism') {
+      model = buildUnitModel('prism', paint);
+      model.scale.setScalar(1.62);
+      model.position.set(0.06, 0.22, 0.08);
+      turntable.position.set(0.06, 0.22, 0.08);
     } else if (kind === 'kirov') {
       model = buildHeroKirov(paint);
-      model.scale.setScalar(0.96);
-      model.position.set(0, 0.56, 0);
+      model.scale.setScalar(0.92);
+      model.position.set(0, 0.68, 0);
     } else if (kind === 'carrier') {
       model = buildHeroCarrier(paint);
-      model.scale.setScalar(0.84);
-      model.position.set(0, 0.52, 0);
+      model.scale.setScalar(0.82);
+      model.position.set(0, 0.66, 0);
     } else {
       model = falcon(paint);
+      model.position.set(0, 0.24, 0);
       const plume = enginePlume(paint);
       for (const s of [-1, 1]) {
         const stream = plume.clone(); stream.position.set(-2.3, .15, s * .47);
@@ -365,7 +374,7 @@ export function showDeployment() {
       model.rotation.y += ((cursor * .23 + dragYaw + Math.sin(t * .36) * .085) - model.rotation.y) * .06;
     } else {
       // 切换机型时从最具威慑力的前 3/4 英雄视角平缓展示（支持鼠标左键拖拽 360° 自由旋转）
-      const baseYaw = { titan: 0.58, apoc: 0.42, kirov: 0.36, carrier: 0.32 }[ud.showcaseKind] ?? 0.4;
+      const baseYaw = { titan: 0.58, apoc: 0.42, prism: 0.52, kirov: 0.36, carrier: 0.32 }[ud.showcaseKind] ?? 0.4;
       model.rotation.x = 0.04;
       model.rotation.z = 0;
       model.rotation.y = baseYaw + localT * 0.16 + cursor * 0.6 + dragYaw;

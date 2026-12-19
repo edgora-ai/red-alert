@@ -46,21 +46,23 @@ window.addEventListener('error', () => {
         <h1>未来战争<small>FUTURE WAR</small></h1>
       </div>
       <div class="diff-label">作战模式</div>
-      <div class="diff-row modes">
-        <button class="diff-btn mode-btn active" data-mode="rift">星核争夺</button>
-        <button class="diff-btn mode-btn mode-apex" data-mode="apex">机甲决战</button>
-        <button class="diff-btn mode-btn mode-campaign" data-mode="campaign">剧情战役</button>
+      <div class="diff-row modes-hero">
+        <button class="diff-btn mode-btn mode-featured active" data-mode="rift"><b>星核争夺</b><small>占点竞技</small></button>
+        <button class="diff-btn mode-btn mode-featured mode-campaign" data-mode="campaign"><b>剧情战役</b><small>三幕史诗</small></button>
+        <button class="diff-btn mode-btn mode-featured mode-apex" data-mode="apex"><b>机甲决战</b><small>旗舰超武</small></button>
+      </div>
+      <div class="diff-row modes-sub">
         <button class="diff-btn mode-btn" data-mode="classic">歼灭</button>
         <button class="diff-btn mode-btn" data-mode="blitz">闪电</button>
         <button class="diff-btn mode-btn" data-mode="standoff">重装</button>
         <button class="diff-btn mode-btn" data-mode="neutral">中立</button>
       </div>
       <div id="campaignPicker" hidden>
-        <div class="diff-label">选择战役章节</div>
+        <div class="diff-label">战役行动简报</div>
         <div class="diff-row campaigns">
-          <button class="diff-btn mission-btn active" data-mission="bridge_hold">I · 晨雾桥头</button>
-          <button class="diff-btn mission-btn" data-mission="obsidian_core">II · 黑曜石核灾</button>
-          <button class="diff-btn mission-btn" data-mission="orbital_endgame">III · 天基终局</button>
+          <button class="diff-btn mission-btn active" data-mission="bridge_hold"><span>第 I 幕</span><b>晨雾桥头</b><small>河谷 · 晨雾转雷暴</small></button>
+          <button class="diff-btn mission-btn" data-mission="obsidian_core"><span>第 II 幕</span><b>黑曜石核灾</b><small>峡谷 · 雷暴夜袭</small></button>
+          <button class="diff-btn mission-btn" data-mission="orbital_endgame"><span>第 III 幕</span><b>天基终局</b><small>平原 · 夜战破晓</small></button>
         </div>
       </div>
       <p id="modeDesc" aria-live="polite"></p>
@@ -105,11 +107,18 @@ window.addEventListener('error', () => {
       </div>
     </div>
     <div class="craft-caption">
-      <span id="craftSpec">XF–01 &nbsp; / &nbsp; FALCON</span>
-      <b id="craftTitle">白隼指挥机</b>
-      <p id="craftMeta">折跃回溯　/　相位力场　/　星穹裂变</p>
+      <div class="craft-dossier">
+        <div class="craft-head">
+          <span id="craftSpec">XF–01 &nbsp; / &nbsp; FALCON</span>
+          <em class="craft-drag-hint">↻ 拖拽 360° 检视</em>
+        </div>
+        <b id="craftTitle">白隼指挥机</b>
+        <p id="craftMeta">折跃回溯　/　相位力场　/　星穹裂变</p>
+        <div id="craftStats" class="craft-stats" aria-label="机体作战参数"></div>
+      </div>
       <div id="showcaseBar" aria-label="机库 3D 模型预览">
         <button type="button" class="sc-btn active" data-showcase="falcon">白隼</button>
+        <button type="button" class="sc-btn" data-showcase="prism">光棱坦克</button>
         <button type="button" class="sc-btn" data-showcase="titan">泰坦机甲</button>
         <button type="button" class="sc-btn" data-showcase="apoc">天启重坦</button>
         <button type="button" class="sc-btn" data-showcase="kirov">基洛夫</button>
@@ -354,9 +363,22 @@ window.addEventListener('error', () => {
   </div>
 
   <div id="overlay" class="hidden">
-    <div id="overlayText"></div>
-    <div id="statsGrid"></div>
-    <div><button id="restartBtn">再来一局</button><button id="backBtn">返回部署</button></div>
+    <div class="debrief-card">
+      <div class="debrief-head">
+        <div id="overlayCrest" aria-hidden="true"></div>
+        <div class="debrief-titles">
+          <span id="overlaySub">OPERATION DEBRIEF</span>
+          <div id="overlayText"></div>
+        </div>
+        <div id="overlayRank" aria-label="作战评级"></div>
+      </div>
+      <div id="statsGrid"></div>
+      <div class="debrief-actions">
+        <button id="nextMissionBtn" hidden>进入下一幕 →</button>
+        <button id="restartBtn">再来一局</button>
+        <button id="backBtn">返回部署</button>
+      </div>
+    </div>
   </div>
   <div id="fatalTip" style="display:none"></div>
   <div id="errlog"></div>

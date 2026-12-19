@@ -3,7 +3,7 @@
 
 import { TICK_RATE, GAME_MODES } from './config.js';
 import { createMatch, matchMinutes } from './sim/match.js';
-import { CAMPAIGN_MISSIONS } from './sim/campaign.js';
+import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from './sim/campaign.js';
 import { presetSeats } from './sim/roster.js';
 import { setupLobby, describeSeats } from './render/lobby.js';
 import { Renderer } from './render/renderer.js';
@@ -199,6 +199,18 @@ if (lobbyFsBtn) lobbyFsBtn.onclick = () => toggleFullscreen();
 if (fsBtn) fsBtn.onclick = () => toggleFullscreen();
 document.getElementById('backBtn').onclick = () => location.assign(location.pathname);
 document.getElementById('leaveBtn').onclick = () => location.assign(location.pathname);
+const nextMissionBtn = document.getElementById('nextMissionBtn');
+if (nextMissionBtn) {
+  nextMissionBtn.onclick = () => {
+    const curId = world?.campaignState?.missionId;
+    const idx = CAMPAIGN_ORDER.indexOf(curId);
+    const nextId = idx >= 0 ? CAMPAIGN_ORDER[idx + 1] : null;
+    if (!nextId) return;
+    document.querySelector('.mode-btn[data-mode="campaign"]')?.click();
+    document.querySelector(`.mission-btn[data-mission="${nextId}"]`)?.click();
+    startGame();
+  };
+}
 window.addEventListener('keydown', e => {
   if (game.started || document.getElementById('rosterDialog').open) return;
   if (e.key === 'Escape') manual.classList.add('hidden');
@@ -206,13 +218,15 @@ window.addEventListener('keydown', e => {
 });
 const SHOWCASE_INFO = {
   falcon: f => f === 'enemy'
-    ? ['XF–01R  /  CRIMSON FALCON', '赤隼指挥机', '折跃回溯　/　相位力场　/　星穹裂变　·　拖动可 360° 检视']
-    : ['XF–01  /  FALCON', '白隼指挥机', '折跃回溯　/　相位力场　/　星穹裂变　·　拖动可 360° 检视'],
-  titan: () => ['MK–IV  /  AEGIS TITAN', '泰坦重型机甲', '四翼等离子光刃　/　全息前臂盾　/　主动技[W] 电磁贯穿炮'],
-  apoc: () => ['HV–09  /  APOCALYPSE', '天启四履带重坦', '热能激光瞄准　/　180mm 助推双炮　/　主动技[W] 聚变冲锋'],
-  kirov: () => ['KZ–77  /  KIROV DREADNOUGHT', '基洛夫重型飞艇', '铁甲鲨鱼嘴　/　磁暴背脊　/　主动技[W] 地狱毯式轰炸'],
-  carrier: () => ['CVN–X  /  METEOR CARRIER', '空天航母「陨星」', '力场机库峡谷　/　6 隐身光尾无人机　/　主动技[W] 蜂群突袭'],
+    ? ['XF–01R  /  CRIMSON FALCON', '赤隼指挥机', '折跃回溯　/　相位力场　/　星穹裂变', [74, 82, 96, 78]]
+    : ['XF–01  /  FALCON', '白隼指挥机', '折跃回溯　/　相位力场　/　星穹裂变', [74, 82, 96, 78]],
+  prism: () => ['PT–12  /  PRISM LANCE', '光棱折射坦克', '聚焦棱镜折射束　/　建筑高伤克星　/　Lv3 三螺旋激光', [58, 92, 66, 94]],
+  titan: () => ['MK–IV  /  AEGIS TITAN', '泰坦重型机甲', '四翼等离子光刃　/　全息前臂盾　/　主动技[W] 电磁贯穿炮', [96, 95, 52, 88]],
+  apoc: () => ['HV–09  /  APOCALYPSE', '天启四履带重坦', '热能激光瞄准　/　180mm 助推双炮　/　主动技[W] 聚变冲锋', [100, 94, 46, 82]],
+  kirov: () => ['KZ–77  /  KIROV DREADNOUGHT', '基洛夫重型飞艇', '铁甲鲨鱼嘴　/　磁暴背脊　/　高空地毯式航弹轰炸', [98, 98, 34, 60]],
+  carrier: () => ['CVN–X  /  METEOR CARRIER', '空天航母「陨星」', '力场机库峡谷　/　6 隐身光尾无人机　/　主动技[W] 蜂群突袭', [88, 92, 58, 100]],
 };
+const STAT_LABELS = ['装甲', '火力', '机动', '射程'];
 let showcaseKind = 'falcon';
 let manualShowcase = false;
 function syncShowcaseUI(faction) {
@@ -220,9 +234,15 @@ function syncShowcaseUI(faction) {
   const specEl = document.getElementById('craftSpec');
   const titleEl = document.getElementById('craftTitle');
   const metaEl = document.getElementById('craftMeta');
+  const statsEl = document.getElementById('craftStats');
   if (specEl) specEl.textContent = info[0];
   if (titleEl) titleEl.textContent = info[1];
   if (metaEl) metaEl.textContent = info[2];
+  if (statsEl && info[3]) {
+    statsEl.innerHTML = info[3].map((val, i) =>
+      `<div class="cs-item"><div class="cs-head"><span>${STAT_LABELS[i]}</span><strong>${val}</strong></div><div class="cs-bar"><i style="width:${val}%"></i></div></div>`
+    ).join('');
+  }
   for (const btn of document.querySelectorAll('.sc-btn[data-showcase]')) {
     const on = btn.dataset.showcase === showcaseKind;
     btn.classList.toggle('active', on);
@@ -241,9 +261,18 @@ for (const btn of document.querySelectorAll('.sc-btn[data-showcase]')) {
 function updateRules() {
   const mode = GAME_MODES[document.querySelector('.mode-btn.active').dataset.mode];
   startEl.classList.toggle('classic', !mode.rift);
+  startEl.classList.toggle('is-campaign', !!mode.campaign);
   document.getElementById('riftHelp').hidden = !mode.rift;
   const campPicker = document.getElementById('campaignPicker');
   if (campPicker) campPicker.hidden = !mode.campaign;
+  const activeMission = mode.campaign ? CAMPAIGN_MISSIONS[document.querySelector('.mission-btn.active')?.dataset.mission || 'bridge_hold'] : null;
+  if (activeMission) {
+    for (const mBtn of document.querySelectorAll('.map-btn')) {
+      const on = mBtn.dataset.map === activeMission.map;
+      mBtn.classList.toggle('active', on);
+      mBtn.setAttribute('aria-pressed', String(on));
+    }
+  }
   const computers = lobby.seats.filter(seat => seat.role === 'ai');
   const mixed = computers.some(seat => seat.difficulty !== computers[0].difficulty);
   const difficulty = computers[0].difficulty;
@@ -256,7 +285,9 @@ function updateRules() {
     button.setAttribute('aria-pressed', String(active));
   }
   if (!manualShowcase) {
-    showcaseKind = mode.apex ? (faction === 'enemy' ? 'apoc' : 'titan') : 'falcon';
+    const missionCraft = { bridge_hold: 'prism', obsidian_core: 'titan', orbital_endgame: 'carrier' };
+    showcaseKind = activeMission ? (missionCraft[activeMission.id] || 'titan')
+      : mode.apex ? (faction === 'enemy' ? 'apoc' : 'titan') : 'falcon';
   }
   syncShowcaseUI(faction);
   for (const button of document.querySelectorAll('.diff-btn[data-diff]')) {
@@ -265,15 +296,17 @@ function updateRules() {
     button.setAttribute('aria-pressed', String(active));
   }
   document.getElementById('rosterSummary').textContent = describeSeats(lobby.seats);
-  document.getElementById('startLabel').textContent = computers.length === lobby.seats.length ? '开始观战' : '开始行动';
+  document.getElementById('startLabel').textContent = computers.length === lobby.seats.length ? '开始观战'
+    : activeMission ? `出击 · ${activeMission.act}` : '开始行动';
   const money = document.querySelector('.fund-btn.active').textContent;
   const pace = document.querySelector('.grace-btn.active');
   const minutes = matchMinutes(lobby.seats, lobby.limit);
-  const activeMission = mode.campaign ? CAMPAIGN_MISSIONS[document.querySelector('.mission-btn.active')?.dataset.mission || 'bridge_hold'] : null;
   document.getElementById('modeDesc').textContent = activeMission ? `${activeMission.act}《${activeMission.name}》· ${activeMission.desc}`
     : mixed ? `${mode.desc} · 已分席设置难度，点击下方难度可统一设置`
     : describeMode(mode, difficulty, Number(pace.dataset.grace));
-  document.getElementById('rulesValue').textContent = `${money} / 首波${pace.textContent}${minutes ? ` / ${minutes} 分钟` : ''}`;
+  document.getElementById('rulesValue').textContent = activeMission
+    ? `$${activeMission.fund.toLocaleString()} / 战役剧本`
+    : `${money} / 首波${pace.textContent}${minutes ? ` / ${minutes} 分钟` : ''}`;
 }
 for (const selector of ['.diff-btn[data-diff]', '.faction-btn[data-faction]', '.grace-btn', '.fund-btn', '.map-btn', '.mode-btn', '.mission-btn']) {
   const group = document.querySelectorAll(selector);
@@ -282,7 +315,7 @@ for (const selector of ['.diff-btn[data-diff]', '.faction-btn[data-faction]', '.
     btn.onclick = () => {
       if (btn.dataset.diff) lobby.setDifficulty(btn.dataset.diff);
       if (btn.dataset.faction) lobby.setFaction(btn.dataset.faction);
-      if (btn.dataset.mode) manualShowcase = false;
+      if (btn.dataset.mode || btn.dataset.mission) manualShowcase = false;
       for (const b of group) {
         b.classList.toggle('active', b === btn);
         b.setAttribute('aria-pressed', b === btn);
