@@ -1100,11 +1100,29 @@ export class Input {
           e.preventDefault();
           break;
         }
-        default:
-          if (/^[1-9]$/.test(k)) {
-            if (e.ctrlKey || e.metaKey) { this.groups[k] = ids; e.preventDefault?.(); }
-            else this.selectControlGroup(k, false);
+        default: {
+          // 兼容真实键盘 Shift+1..9（e.key 为 '!'/'@'... 而 e.code 为 'Digit1'..'Digit9'）
+          const digit = /^[1-9]$/.test(k) ? k : (/^Digit([1-9])$/.test(e.code || '') ? e.code.slice(5) : '');
+          if (digit) {
+            if (e.ctrlKey || e.metaKey) {
+              this.groups[digit] = ids;
+              e.preventDefault?.();
+            } else if (e.shiftKey && ids.length) {
+              // PR #39 职业 RTS Shift+1..9：将当前选中增援部队无损追加合并进编队（自动剔除阵亡与去重）
+              const prev = (this.groups[digit] || []).filter(id => {
+                const u = w.entities.get(id);
+                return u && !u.dead && u.side === w.localSide;
+              });
+              const merged = [...new Set([...prev, ...ids])];
+              this.groups[digit] = merged;
+              this.game.selection = new Set(merged);
+              this.sound?.play?.({ type: 'select' });
+              e.preventDefault?.();
+            } else {
+              this.selectControlGroup(digit, false);
+            }
           }
+        }
       }
       this.updateCursorState();
       // 命令类按键 = 玩家接管（演示模式停止自动化）
