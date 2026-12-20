@@ -6521,6 +6521,26 @@ export class Renderer {
         ring.rotation.x = -Math.PI / 2;
         ring.position.y = 0.05;
         ring.renderOrder = 6;
+        // PR #39 补给箱 3D 金色全息空投天柱 + 外扩金光雷达波环（林间/废墟/夜战全图一眼夺目）
+        const beacon = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.06, 0.36, 5.2, 12, 1, true),
+          new THREE.MeshBasicMaterial({ color: 0xffd54a, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+        );
+        beacon.position.y = 2.65;
+        beacon.renderOrder = 7;
+        const beaconCore = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.018, 0.068, 5.4, 8, 1, true),
+          new THREE.MeshBasicMaterial({ color: 0xfff5c0, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+        );
+        beaconCore.position.y = 2.75;
+        beaconCore.renderOrder = 7;
+        const ripple = new THREE.Mesh(
+          new THREE.RingGeometry(0.88, 1.0, 32),
+          new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.55, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        ripple.rotation.x = -Math.PI / 2;
+        ripple.position.y = 0.06;
+        ripple.renderOrder = 6;
         const chute = new THREE.Group();
         const dome = new THREE.Mesh(
           new THREE.SphereGeometry(0.48, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
@@ -6533,13 +6553,14 @@ export class Renderer {
         );
         cord.position.y = 0.9;
         chute.add(dome, cord);
-        g.add(box, band, cap, ring, chute);
-        g.userData = { box, band, cap, ring, chute };
+        g.add(box, band, cap, ring, beacon, beaconCore, ripple, chute);
+        g.userData = { box, band, cap, ring, beacon, beaconCore, ripple, chute };
         this.crateMeshes.set(c.id, g);
         this.scene.add(g);
       }
       const dropK = c.drop > 0 ? c.drop / (c.maxDrop || 36) : 0;
-      g.position.set(c.x, 0, c.y);
+      const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(c.x, c.y)) : 0;
+      g.position.set(c.x, gy, c.y);
       const lift = dropK * 7.5 + (dropK === 0 ? 0.06 + Math.sin(this.animTime * 4 + c.id) * 0.05 : 0);
       g.userData.box.position.y = 0.24 + lift;
       g.userData.band.position.y = 0.26 + lift;
@@ -6551,6 +6572,12 @@ export class Renderer {
       g.userData.chute.position.y = lift;
       const pulse = 0.95 + Math.sin(this.animTime * 5 + c.id) * 0.14;
       g.userData.ring.scale.setScalar(pulse);
+      const shimmer = 0.82 + 0.18 * Math.sin(this.animTime * 7 + c.id * 2);
+      g.userData.beacon.material.opacity = (dropK > 0 ? 0.30 : 0.20) * shimmer;
+      g.userData.beaconCore.material.opacity = (dropK > 0 ? 0.54 : 0.38) * shimmer;
+      const rip = (this.animTime * 0.72 + c.id * 0.37) % 1;
+      g.userData.ripple.scale.setScalar(0.68 + rip * 1.15);
+      g.userData.ripple.material.opacity = (1 - rip) * 0.56;
     }
     for (const [id, g] of this.crateMeshes) {
       if (liveIds.has(id)) continue;
