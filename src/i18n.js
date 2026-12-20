@@ -58,7 +58,7 @@ export const I18N = {
     graceOpts: { '0': '立即', '1': '标准', '1.6': '延迟' },
     modes: {
       rift: ['星核争夺', '占点竞技'],
-      campaign: ['剧情战役', '三幕史诗'],
+      campaign: ['剧情战役', '史诗行动'],
       survival: ['无尽生存', '肉鸽守城'],
       apex: ['机甲决战', '旗舰超武'],
       classic: '歼灭',
@@ -67,6 +67,7 @@ export const I18N = {
       neutral: '中立',
     },
     missions: {
+      first_contact: ['序章', '破晓突围', '3 分钟 · 先锋热战'],
       bridge_hold: ['第 I 幕', '晨雾桥头', '河谷 · 晨雾转雷暴'],
       obsidian_core: ['第 II 幕', '黑曜石核灾', '峡谷 · 雷暴夜袭'],
       orbital_endgame: ['第 III 幕', '天基终局', '平原 · 夜战破晓'],
@@ -208,7 +209,7 @@ export const I18N = {
     graceOpts: { '0': 'INSTANT', '1': 'STANDARD', '1.6': 'DELAYED' },
     modes: {
       rift: ['STAR RIFT', 'DOMINATION'],
-      campaign: ['CAMPAIGN', '3-ACT STORY'],
+      campaign: ['CAMPAIGN', 'STORY OPS'],
       survival: ['SURVIVAL', 'ROGUELIKE'],
       apex: ['APEX MECHS', 'FLAGSHIPS'],
       classic: 'CLASSIC',
@@ -217,6 +218,7 @@ export const I18N = {
       neutral: 'OUTPOSTS',
     },
     missions: {
+      first_contact: ['PROLOGUE', 'FIRST CONTACT', '3-Min · Hot Drop', 'Fast 3-minute opening blitz: lead Hero Vanguard, Flamers & Engineer to torch bunkers, salvage wrecks, and crush the Soviet outpost!'],
       bridge_hold: ['ACT I', 'MISTY BRIDGE', 'Valley · Mist → Storm', 'Hold the twin valley bridges, push across with orbital reinforcements, and destroy the Soviet command base.'],
       obsidian_core: ['ACT II', 'OBSIDIAN CORE', 'Canyon · Night Raid', 'Strike the volcanic canyon nuclear grid to shut down Tesla defenses and shatter Marshal Volkov\'s siege.'],
       orbital_endgame: ['ACT III', 'ORBITAL ENDGAME', 'Plains · Night → Dawn', 'Break the Kirov & Carrier armada in a night-to-dawn clash with Lv3 Ace Titans and orbital superweapons.'],

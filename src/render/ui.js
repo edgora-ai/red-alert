@@ -112,6 +112,8 @@ export class UI {
       dockRevLabel: document.getElementById('dockRevLabel'),
       dockSmokeLabel: document.getElementById('dockSmokeLabel'),
       dockScatterLabel: document.getElementById('dockScatterLabel'),
+      dockProToggle: document.getElementById('dockProToggle'),
+      dockProLabel: document.getElementById('dockProLabel'),
       dockCtxLabel: document.getElementById('dockCtxLabel'),
       unitSkillBtn: document.getElementById('unitSkillBtn'),
       unitSkillName: document.getElementById('unitSkillName'),
@@ -360,8 +362,20 @@ export class UI {
     this.shownCredits = Math.floor(world.credits[world.localSide]);
     this.minedHist = [{ tick: world.tickCount, mined: world.stats[world.localSide]?.mined || 0 }];
     this.dockBtns = {};
+    try { this.proHud = localStorage.getItem('mra-hud-pro') === '1'; } catch { this.proHud = false; }
     if (this.el.cmdDock) {
       this.el.cmdDock.hidden = !!world.rift || !!world.observing;
+      this.el.cmdDock.classList.toggle('pro-open', this.proHud);
+      if (this.el.dockProToggle) {
+        this.el.dockProToggle.setAttribute('aria-expanded', String(this.proHud));
+        this.el.dockProToggle.onclick = () => {
+          this.proHud = !this.proHud;
+          try { localStorage.setItem('mra-hud-pro', this.proHud ? '1' : '0'); } catch { /* 忽略无痕模式 */ }
+          this.el.cmdDock.classList.toggle('pro-open', this.proHud);
+          this.el.dockProToggle.setAttribute('aria-expanded', String(this.proHud));
+          this.syncKeybindLabels();
+        };
+      }
       for (const btn of this.el.cmdDock.querySelectorAll('button[data-cmd]')) {
         const cmd = btn.dataset.cmd;
         this.dockBtns[cmd] = btn;
@@ -420,6 +434,7 @@ export class UI {
     if (this.el.dockRevLabel) this.el.dockRevLabel.innerHTML = `${en ? 'REV' : '倒车'}<kbd>U</kbd>`;
     if (this.el.dockSmokeLabel) this.el.dockSmokeLabel.innerHTML = `${en ? 'SMOKE' : '烟幕'}<kbd>Z</kbd>`;
     if (this.el.dockScatterLabel) this.el.dockScatterLabel.innerHTML = `${en ? 'SCAT' : '散兵'}<kbd>${K('sell')}</kbd>`;
+    if (this.el.dockProLabel) this.el.dockProLabel.textContent = en ? (this.proHud ? 'MICRO ◂' : 'MICRO ▸') : (this.proHud ? '微操 ◂' : '微操 ▸');
     const pwMap = en
       ? { pwAttack: 'ATTACK', pwRally: 'RALLY', pwDefend: 'DEFEND', pwDanger: 'DANGER' }
       : { pwAttack: '进攻集火', pwRally: '集结合流', pwDefend: '紧急协防', pwDanger: '敌情警告' };
@@ -1256,6 +1271,10 @@ export class UI {
       const ready = smokeUnits.some(u => !(u.smokeCd > 0) && !(u.stun > 0));
       b.smoke.disabled = !smokeUnits.length || !ready;
       b.smoke.classList.toggle('active', ready);
+      if (this.el.dockProToggle) {
+        const proActive = !!(this.input.reverseMode || this.input.patrolMode);
+        this.el.dockProToggle.classList.toggle('active', !this.proHud && proActive);
+      }
       if (this.el.dockSmokeLabel) {
         if (smokeUnits.length && !ready) {
           const minCd = Math.ceil(Math.min(...smokeUnits.map(u => u.smokeCd || 0)) / TICK_RATE);

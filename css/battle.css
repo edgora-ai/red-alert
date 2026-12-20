@@ -517,6 +517,23 @@
   background: linear-gradient(180deg, #522323, #291214);
 }
 .dock-cmds button:disabled { opacity: 0.42; cursor: default; filter: saturate(0.4); }
+#cmdDock:not(.pro-open) .dock-cmds button.dock-pro { display: none; }
+.dock-cmds button.dock-pro-toggle {
+  min-width: 46px;
+  padding: 3px 6px;
+  border-style: dashed;
+  border-color: rgba(110, 186, 224, 0.52);
+  background: linear-gradient(180deg, rgba(16, 40, 60, 0.85), rgba(8, 22, 34, 0.92));
+  color: #93d6f5;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+}
+#cmdDock.pro-open .dock-cmds button.dock-pro-toggle {
+  border-style: solid;
+  border-color: var(--accent-cyan);
+  color: #dff9ff;
+  background: linear-gradient(180deg, rgba(22, 66, 94, 0.92), rgba(10, 34, 52, 0.96));
+}
 
 /* 终极英雄单位主动大招按钮（泰坦电磁贯穿炮 / 天启聚变冲锋 / 空天航母蜂群突袭） */
 #unitSkillBtn[hidden] { display: none; }

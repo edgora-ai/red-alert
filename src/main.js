@@ -507,7 +507,7 @@ function updateRules() {
     button.setAttribute('aria-pressed', String(active));
   }
   if (!manualShowcase) {
-    const missionCraft = { bridge_hold: 'prism', obsidian_core: 'titan', orbital_endgame: 'carrier' };
+    const missionCraft = { first_contact: 'titan', bridge_hold: 'prism', obsidian_core: 'titan', orbital_endgame: 'carrier' };
     showcaseKind = activeMission ? (missionCraft[activeMission.id] || 'titan')
       : (mode.apex || mode.survival) ? (faction === 'enemy' ? 'apoc' : 'titan') : 'falcon';
   }

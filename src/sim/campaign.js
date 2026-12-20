@@ -62,6 +62,24 @@ function addUnitNear(world, side, type, x, y) {
 }
 
 export const CAMPAIGN_MISSIONS = {
+  first_contact: {
+    id: 'first_contact',
+    act: '序章',
+    name: '破晓突围',
+    map: 'standard',
+    seed: 1091,
+    difficulty: 'easy',
+    tod: 'dawn',
+    weather: 'mist',
+    fund: 5500,
+    desc: '3 分钟高燃开局！率光棱指挥官、喷火突击队与工程师直扑前沿地堡与装甲纵队，瞬享清剿、抢修与空降破阵！',
+    bonusDesc: '支线悬赏：清除前沿敌军驻防地堡或回收战车残骸（+$800 & 战术狂热 +40%）',
+    stages: [
+      '率光棱指挥官与喷火队击穿前沿地堡与红军装甲先锋',
+      '轨道光棱增援就位！做出战术抉择，直捣红军前沿指挥所',
+      '摧毁红军前沿建造厂，完成 3 分钟破晓突围！',
+    ],
+  },
   bridge_hold: {
     id: 'bridge_hold',
     act: '第 I 幕',
@@ -118,7 +136,7 @@ export const CAMPAIGN_MISSIONS = {
   },
 };
 
-export const CAMPAIGN_ORDER = ['bridge_hold', 'obsidian_core', 'orbital_endgame'];
+export const CAMPAIGN_ORDER = ['first_contact', 'bridge_hold', 'obsidian_core', 'orbital_endgame'];
 
 function spawnDropUnit(world, side, type, x, y, usePod = false) {
   const u = addUnitNear(world, side, type, x, y);
@@ -142,6 +160,8 @@ export class CampaignDirector {
     this.bonusDone = false;
     this.initEnemyNpowers = 0;
     this.initEnemyFlagships = 0;
+    this.initWrecks = 0;
+    this.prologueBunkerId = null;
     this.setup();
   }
 
@@ -215,7 +235,72 @@ export class CampaignDirector {
     const px = pYard?.x ?? 18, py = pYard?.y ?? 78;
     const ex = eYard?.x ?? 78, ey = eYard?.y ?? 18;
 
-    if (m.id === 'bridge_hold') {
+    if (m.id === 'first_contact') {
+      addBuildingNear(w, 'player', 'power', px - 4, py + 2);
+      addBuildingNear(w, 'player', 'barracks', px + 4, py - 2);
+      addBuildingNear(w, 'player', 'factory', px + 5, py + 3);
+      const hx = Math.min(w.w - 18, px + 14), hy = Math.max(18, py - 14);
+      const hero = addUnitNear(w, 'player', 'vanguard', hx, hy);
+      if (hero) w.addXp(hero, 140);
+      for (const [t, dx, dy] of [
+        ['cheetah', -2.0, 1.4], ['cheetah', 1.8, 1.6],
+        ['flamer', -1.2, -1.6], ['flamer', 1.4, -1.5],
+        ['engineer', -2.6, 2.8],
+      ]) {
+        addUnitNear(w, 'player', t, hx + dx, hy + dy);
+      }
+      // 前沿可回收残骸（工程师一开局即可抢修赚取 $260 军费）
+      if (Array.isArray(w.wrecks)) {
+        w.wrecks.push({
+          id: 90001,
+          unitType: 'tyrant',
+          side: 'enemy',
+          x: hx + 4.5,
+          y: hy - 4.5,
+          value: 260,
+          ttl: 6000,
+          max: 6000,
+        });
+        this.initWrecks = w.wrecks.length;
+      }
+      // 前沿敌军驻防民用堡垒 + 立即接战的装甲先锋
+      const fx = Math.min(w.w - 12, hx + 11), fy = Math.max(12, hy - 11);
+      const bunker = addBuildingNear(w, 'enemy', 'bunker_civ', fx, fy);
+      if (bunker) {
+        this.prologueBunkerId = bunker.id;
+        bunker.garrison = bunker.garrison || [];
+        for (let i = 0; i < 2; i++) {
+          const g = addUnitNear(w, 'enemy', 'rifle', fx + i - 0.5, fy + 2.2);
+          if (g) {
+            g.garrisonedIn = bunker.id;
+            bunker.garrison.push(g.id);
+          }
+        }
+      }
+      const vanguardFoes = [];
+      for (const [t, dx, dy] of [['tyrant', -2.2, 2.4], ['cheetah', 2.0, 2.8], ['rifle', -0.8, 3.6], ['rifle', 1.2, 3.4]]) {
+        const u = addUnitNear(w, 'enemy', t, fx + dx, fy + dy);
+        if (u) vanguardFoes.push(u.id);
+      }
+      if (vanguardFoes.length) w.issueCommand('enemy', { type: 'attackmove', ids: vanguardFoes, x: hx + 2, y: hy - 2 });
+      // 紧凑前沿红军基地（保证 2~3 分钟爽快通关节奏）
+      addBuildingNear(w, 'enemy', 'power', ex - 4, ey + 2);
+      addBuildingNear(w, 'enemy', 'factory', ex - 4, ey + 6);
+      if (eYard) eYard.hp = Math.round(eYard.maxHp * 0.78);
+      this.eva('ally_cmd', '陈凛上校 · 破晓突击群', 'ally', `${m.act}《${m.name}》`,
+        '3 分钟闪电突围！光棱指挥官与喷火小队已直抵前线——先烧穿敌军地堡、抢修战地残骸，轨道增援 22 秒后空降！');
+      w.events.push({
+        type: 'characterComms',
+        speaker: 'hero',
+        tone: 'gold',
+        callsignZh: '光棱指挥官「星穹一号」',
+        callsignEn: 'PRISM VANGUARD "NOVA-1"',
+        titleZh: '破晓突击 · 武器全开',
+        titleEn: 'FIRST CONTACT · WEAPONS HOT',
+        lineZh: '光棱阵列已充能完毕！喷火组跟我压制前方地堡，工程师顺手回收路旁战车残骸！',
+        lineEn: 'Prism array hot! Flamers on me to clear that bunker—Engineer, salvage that armored wreck!',
+      });
+    } else if (m.id === 'bridge_hold') {
       addBuildingNear(w, 'player', 'power', px - 4, py + 2);
       addBuildingNear(w, 'player', 'barracks', px + 4, py - 2);
       addBuildingNear(w, 'player', 'factory', px + 5, py + 3);
@@ -305,7 +390,43 @@ export class CampaignDirector {
     const m = this.mission;
     const eYard = w.buildingsOf('enemy').find(b => b.type === 'yard');
 
-    if (m.id === 'bridge_hold') {
+    if (m.id === 'first_contact') {
+      const bunker = this.prologueBunkerId != null ? w.entities.get(this.prologueBunkerId) : null;
+      const bunkerCleared = this.prologueBunkerId != null && (!bunker || bunker.dead || bunker.side !== 'enemy');
+      const wreckSalvaged = this.initWrecks > 0 && Array.isArray(w.wrecks) && w.wrecks.length < this.initWrecks;
+      if (!this.bonusDone && (bunkerCleared || wreckSalvaged)) {
+        this.completeBonus(800,
+          wreckSalvaged ? '战地残骸成功抢修回收！' : '前沿驻防地堡成功拔除！',
+          '前沿突破赏金 $800 与 +40% 战术狂热已入账！乘胜追击红军指挥所！');
+      }
+      if (!this.beats.has('prologueDrop') && (w.tickCount >= 22 * TICK_RATE || w.stats.player.kills >= 3)) {
+        this.beats.add('prologueDrop');
+        const pYard = w.buildingsOf('player')[0];
+        const dx = Math.min(w.w - 14, (pYard?.x ?? 18) + 18);
+        const dy = Math.max(14, (pYard?.y ?? 78) - 18);
+        const p1 = spawnDropUnit(w, 'player', 'prism', dx - 1.5, dy, true);
+        if (p1) w.addXp(p1, 140);
+        spawnDropUnit(w, 'player', 'cheetah', dx + 1.8, dy + 0.8, true);
+        spawnDropUnit(w, 'player', 'rifle', dx, dy + 2.0, false);
+        w.events.push({ type: 'podLand', x: dx, y: dy });
+        w.events.push({ type: 'weatherShift', tod: 'day', weather: 'clear', lightning: false });
+        this.banner('gold', '破晓轨道增援降临', '老兵光棱坦克与猎豹纵队已空降前线！选择强攻方案直捣敌营！');
+        this.eva('enemy', '沃尔科夫元帅 · 前线警告', 'danger', '竟然突破了我的前沿警戒线？',
+          '有点意思，新人指挥官！让我看看你们挡不挡得住我的反击装甲！');
+        offerTacticalChoice(w, '✦ 序章高潮 · 破晓强攻抉择', '立即挑选前线增援，一举推平红军前沿基地', [
+          { id: 'drop_prism', tag: '光棱破拆', name: '空投双老兵光棱', desc: '立即空降 2 台老兵光棱坦克，远程融化红军防御与建造厂', tone: 'cyan' },
+          { id: 'surge_ammo', tag: '全军超频', name: '狂热冲锋 + $1,000', desc: '全军 14 秒狂热加速 + 35% 急救 + $1,000 军费', tone: 'gold' },
+          { id: 'drop_titan', tag: '铁拳降临', name: '空投泰坦机甲组', desc: '轨道空投 1 台老兵泰坦机甲与 1 台老兵猎豹 II', tone: 'amber' },
+        ]);
+        this.setStage(1);
+      }
+      if (!this.beats.has('prologueFinale') && eYard && eYard.hp < eYard.maxHp * 0.7) {
+        this.beats.add('prologueFinale');
+        this.eva('ally_cmd', '陈凛上校 · 总攻指令', 'gold', '敌军前沿基地濒临崩溃！',
+          '红军前沿建造厂已冒烟！全军集火最后一击，赢下破晓首胜！');
+        this.setStage(2);
+      }
+    } else if (m.id === 'bridge_hold') {
       // 支线悬赏：占领中立补给站
       if (!this.bonusDone && w.buildingsOf('player').some(b => b.type === 'outpost')) {
         this.completeBonus(1200, '河谷补给线已掌控', '工程师成功接管河谷前哨！额外军费 $1,200 与 40% 战术狂热已注入全军！');

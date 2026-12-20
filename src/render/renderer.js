@@ -5191,7 +5191,7 @@ export class Renderer {
       let m = this.salvageMeshes.get(wk.id);
       if (!m) {
         const g = new THREE.Group();
-        const yaw = ((wk.id * 2.13) % (Math.PI * 2));
+        const yaw = Number.isFinite(Number(wk.id)) ? ((Number(wk.id) * 2.13) % (Math.PI * 2)) : 0.65;
         // 克隆真实被毁载具 3D 模型（不再用原始方块敷衍！），炭化金属材质 + 轻微保留焦黑原漆辨识度
         let wreckModel;
         try {

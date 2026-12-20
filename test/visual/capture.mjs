@@ -1443,6 +1443,36 @@ const shots = [
     renderer.render();
     game.paused = true;
   })()`, wait: 3 },
+  { name: 'gameplay-prologue-hotdrop', url: '?ff&mission=first_contact&quality=medium&seed=1091', prepare: `(() => {
+    const { world, renderer, ui, game, drama } = window.__dbg;
+    const hero = world.unitsOf('player').find(u => u.type === 'vanguard');
+    const bunker = world.buildingsOf('enemy').find(b => b.type === 'bunker_civ');
+    const fx = hero ? (bunker ? (hero.x + bunker.x) * 0.5 : hero.x + 3) : 36;
+    const fy = hero ? (bunker ? (hero.y + bunker.y) * 0.5 : hero.y - 3) : 60;
+    if (hero) {
+      game.selection.clear();
+      game.selection.add(hero.id);
+    }
+    const playerUnits = world.unitsOf('player').filter(u => u.weapon).map(u => u.id);
+    if (playerUnits.length && bunker) world.issueCommand('player', { type: 'attackmove', ids: playerUnits, x: bunker.x, y: bunker.y });
+    for (let i = 0; i < 95; i++) {
+      world.tick();
+      drama?.consumeEvents?.(world.events, world);
+      world.events.length = 0;
+    }
+    drama?.showEva?.({
+      speaker: 'hero',
+      callsign: '光棱指挥官「星穹一号」',
+      tone: 'gold',
+      title: '破晓突击 · 武器全开',
+      text: '光棱阵列已充能完毕！喷火组压制前方地堡，工程师顺手抢修路旁残骸！',
+    }, 9);
+    renderer.cam.x = fx; renderer.cam.y = fy;
+    renderer.cam.dist = 20;
+    ui.update();
+    renderer.render();
+    game.paused = true;
+  })()`, wait: 3 },
 ];
 
 mkdirSync(outDir, { recursive: true });
