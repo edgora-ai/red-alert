@@ -5875,12 +5875,12 @@ export class Renderer {
         }
         for (let k = 0; k < 3; k++) {
           const a0 = k * ((Math.PI * 2) / 3);
-          const sec = new THREE.Mesh(new THREE.RingGeometry(R * 0.20, R * 0.33, 12, 1, a0 + 0.30, (Math.PI * 2) / 3 - 0.60), accMat);
+          const sec = new THREE.Mesh(new THREE.RingGeometry(R * 0.25, R * 0.31, 12, 1, a0 + 0.34, (Math.PI * 2) / 3 - 0.68), accMat);
           sec.rotation.x = -Math.PI / 2; sec.renderOrder = 8;
           spinGroup.add(sec);
         }
-        // 天顶激光指引柱（从高空垂直锁定落点，任意视角一目了然）
-        const orbitalBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.32, 12, 12, 1, true), beamMat);
+        // 天顶激光指引柱（纤细通透的高空光束锁定落点，不遮挡地面建筑细节）
+        const orbitalBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.22, 12, 12, 1, true), beamMat);
         orbitalBeam.position.y = 6.0;
         orbitalBeam.renderOrder = 9;
         g.add(outerRing, innerRing, fill, centerRing, spinGroup, orbitalBeam);
