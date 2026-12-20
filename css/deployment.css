@@ -1,7 +1,7 @@
 #start {
   --fire: #ff9348;
-  --space: clamp(10px, 2.2vh, 26px);
-  --tall: clamp(36px, 4.8vh, 48px);
+  --space: clamp(6px, 1.3vh, 16px);
+  --tall: clamp(32px, 4.0vh, 42px);
   position: fixed; inset: 0; z-index: 50; overflow: auto;
   background: radial-gradient(ellipse at 70% 45%, #5789a2, #152637 55%, #07111c);
   display: flex; align-items: flex-start; color: #f3f7fe;
@@ -39,10 +39,10 @@ html[lang="en"] #showcaseBar .sc-btn { padding: 5px 9px; font-size: 11px; letter
 /* M6 首屏 PBR 资产预加载与运行态遥测条 */
 #preloadStatus {
   display: flex; align-items: center; gap: 8px;
-  margin-top: 10px; padding: 5px 10px;
+  margin-top: 7px; padding: 4px 9px;
   background: rgba(7, 19, 31, 0.78);
   border: 1px solid rgba(114, 174, 214, 0.28);
-  font-size: 11.5px; color: #a7c5db; letter-spacing: 0.4px;
+  font-size: 11px; color: #a7c5db; letter-spacing: 0.4px;
 }
 #preloadDot {
   width: 7px; height: 7px; border-radius: 50%; flex: none;
@@ -64,11 +64,11 @@ html[lang="en"] #showcaseBar .sc-btn { padding: 5px 9px; font-size: 11px; letter
 }
 .briefing {
   z-index: 3; position: relative; width: clamp(390px, 34vw, 528px); flex: none;
-  margin: auto 0 auto max(5.6vw, 20px); padding: 2.6vh 0;
+  margin: auto 0 auto max(5.6vw, 20px); padding: 1.5vh 0;
   animation: brief-in .6s ease-out both;
 }
 @keyframes brief-in { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
-.wordmark { display: flex; align-items: center; gap: .29em; font-size: clamp(46px, min(4.6vw, 8.4vh), 72px); margin-bottom: calc(var(--space) * 1.15); filter: drop-shadow(0 6px 16px #02121e99); }
+.wordmark { display: flex; align-items: center; gap: .29em; font-size: clamp(40px, min(4.2vw, 7.0vh), 64px); margin-bottom: calc(var(--space) * 0.95); filter: drop-shadow(0 6px 16px #02121e99); }
 .wordmark svg { width: 1.69em; }
 .wordmark h1 { font: 1000 1em/1.12 'PingFang SC', 'Microsoft YaHei', sans-serif; letter-spacing: .08em; transform: skew(-10deg); -webkit-text-stroke: .042em; white-space: nowrap; }
 .wordmark small { margin: .45em 0 0 .25em; display: block; font: 700 .22em/1 var(--font-display); letter-spacing: 1.41em; -webkit-text-stroke: 0; color: #ccdeed; }
@@ -120,8 +120,8 @@ html[lang="en"] #showcaseBar .sc-btn { padding: 5px 9px; font-size: 11px; letter
 }
 .modes-hero .mode-campaign.active::after { background: #ffd452; }
 #modeDesc { color: #b1c7db; font-size: 12.5px; margin-top: 8px; line-height: 1.55; }
-.maps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
-.map-btn { height: clamp(48px, 6.4vh, 66px); padding: 0 0 6px; display: flex; justify-content: center; align-items: flex-end; isolation: isolate; overflow: hidden; text-shadow: 0 1px 5px #000; font-size: 13.5px; }
+.maps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.map-btn { height: clamp(42px, 5.4vh, 56px); padding: 0 0 5px; display: flex; justify-content: center; align-items: flex-end; isolation: isolate; overflow: hidden; text-shadow: 0 1px 5px #000; font-size: 13px; }
 .map-btn canvas, .map-btn::before { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; transition: .34s ease-out; }
 .map-btn::before { content: ''; z-index: 0; background: linear-gradient(0deg, #061320 0%, #06132044 56%, transparent); z-index: -1; }
 .map-btn canvas { z-index: -2; filter: saturate(.74) brightness(.82); }
@@ -161,7 +161,7 @@ html[lang="en"] #showcaseBar .sc-btn { padding: 5px 9px; font-size: 11px; letter
 .extras { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; align-items: center; padding: 0 0 12px; }
 .extras .diff-btn { font-size: 13px; height: 36px; }
 #startBtn {
-  width: 100%; height: clamp(54px, 8.2vh, 78px); font-size: clamp(20px, 2.8vh, 28px); letter-spacing: .32em;
+  width: 100%; height: clamp(46px, 6.4vh, 64px); font-size: clamp(19px, 2.5vh, 26px); letter-spacing: .32em;
   font-weight: 900; color: #171b21; border: none; cursor: pointer; text-indent: .32em; overflow: hidden;
   background: linear-gradient(109deg,#ffb159,#ff772b 90%); position: relative;
   clip-path: polygon(0 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%);
@@ -204,10 +204,16 @@ html[lang="en"] #showcaseBar .sc-btn { padding: 5px 9px; font-size: 11px; letter
 .craft-caption #craftSpec { font: 700 11.5px/1.4 var(--font-display); letter-spacing: .2em; color: #ffac6d; }
 .craft-caption b { display: block; font-size: clamp(22px, 2.0vw, 34px); letter-spacing: .12em; margin: 2px -.12em 4px 0; transform: skew(-6deg); color: #f4fbff; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65); }
 .craft-caption p { color: #c7e1f7; font-size: 12px; letter-spacing: .08em; line-height: 1.45; }
-#start.is-campaign { --space: clamp(6px, 1.15vh, 13px); --tall: clamp(32px, 3.9vh, 40px); }
-#start.is-campaign .wordmark { font-size: clamp(38px, min(4.0vw, 6.4vh), 58px); margin-bottom: var(--space); }
-#start.is-campaign .map-btn { height: clamp(54px, 7.2vh, 72px); }
-#start.is-campaign #startBtn { height: clamp(48px, 6.4vh, 62px); }
+#start.is-campaign { --space: clamp(4px, 0.65vh, 8px); --tall: clamp(28px, 3.2vh, 34px); }
+#start.is-campaign .wordmark { font-size: clamp(32px, min(3.4vw, 5.2vh), 48px); margin-bottom: var(--space); }
+#start.is-campaign .modes-hero .diff-btn { height: clamp(38px, 4.4vh, 46px); }
+#start.is-campaign .modes-sub .diff-btn { height: clamp(26px, 2.9vh, 30px); font-size: 12px; }
+#start.is-campaign .map-btn { height: clamp(34px, 4.1vh, 44px); font-size: 12px; }
+#start.is-campaign .diff-label { margin: var(--space) 0 5px; font-size: 12.5px; }
+#start.is-campaign #modeDesc { margin-top: 5px; font-size: 11.5px; line-height: 1.38; }
+#start.is-campaign #rules { margin: 3px 0 4px; }
+#start.is-campaign .daily-card { padding: 6px 10px; margin-bottom: 6px; }
+#start.is-campaign #startBtn { height: clamp(42px, 5.2vh, 52px); font-size: clamp(17px, 2.1vh, 22px); }
 .craft-stats {
   display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px;
   margin-top: 10px; padding-top: 9px;

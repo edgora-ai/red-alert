@@ -12,8 +12,31 @@ export const I18N = {
     langBtn: '中 / EN',
     langTitle: '切换界面与语音语言（当前：中文）',
     replayBtn: '🎬 录像',
-    lanBtn: '🌐 局域网联机',
-    lanTitle: '局域网联机与人机对战',
+    lanBtn: '🌐 多人联机',
+    lanTitle: '多人联机与人机对战',
+    lanTabP2p: '⚡ 零服务器 P2P 直连（浏览器直玩）',
+    lanTabWs: '🌐 局域网 / 中继服（2–8 席）',
+    p2pTip: '无需搭建服务器或运行终端！房主生成 ?p2p= 邀请链接发给好友，好友打开后回传应答码即可浏览器点对点直连 1v1 / 2v2 打电脑。',
+    p2pPresetLbl: '对局配置',
+    p2pMapLbl: '战场地图',
+    p2pModeLbl: '作战模式',
+    p2pStatusLbl: '连接状态',
+    p2pHostCardTitle: '① 房主开房（生成邀请链接）',
+    p2pJoinCardTitle: '② 好友加入（打开链接或粘贴邀请码）',
+    p2pHostBtn: '⚡ 生成 P2P 邀请链接',
+    p2pCopyLinkBtn: '📋 复制邀请链接',
+    p2pOfferOutPh: '点击上方按钮生成 FWP1:... 邀请码',
+    p2pAnswerInPh: '粘贴好友回传的 FWA1:... 应答码',
+    p2pConnectAnswerBtn: '🔗 完成握手',
+    p2pOfferInPh: '粘贴房主链接或 FWP1:... 邀请码',
+    p2pJoinBtn: '接受邀请',
+    p2pAnswerOutPh: '接受后自动生成 FWA1:... 应答码，复制发给房主',
+    p2pCopyAnswerBtn: '📋 复制应答码发给房主',
+    p2pResetBtn: '重置直连',
+    p2pStartBtn: '⚔ 开始 P2P 联机对战',
+    p2pPresetOpts: { coop2v2: '2v2 双人打电脑', duel: '1v1 正面对决', skirmish4: '4 方人机混战' },
+    p2pMapOpts: { urban: '废墟都市', arctic: '雪原要塞', standard: '工业矿区', river: '晨雾河谷', maze: '玄武峡谷', plains: '战火草原' },
+    p2pModeOpts: { classic: '经典歼灭', apex: '机甲决战', fast: '极速交锋', rift: '星核争夺' },
     lanConnect: '连接',
     lanNick: '指挥官昵称',
     lanJoinPlaceholder: '输入 4 位房号',
@@ -102,7 +125,7 @@ export const I18N = {
     resetTalentsBtn: '↺ 免费重置返还',
     dailyBadge: '📅 每日战区挑战',
     dailyLaunch: '立即挑战 →',
-    careerActsTitle: '三幕剧情战役通关评级',
+    careerActsTitle: '六幕剧情战役通关评级',
     careerMedalsTitle: '战区成就勋章',
     careerStats: ['总场次', '总胜场', '综合胜率', '最高连杀'],
     careerCleared: '已通关',
@@ -111,9 +134,13 @@ export const I18N = {
       first_win: ['首战告捷', '赢得任意一场战斗胜利'],
       ace_rank: ['百战王牌', '单局内任意单位晋升至 Lv3 精英王牌'],
       combo_king: ['连杀战神', '单局达成 5 连杀「钢铁洪流」'],
+      prologue_clear: ['破晓先锋', '通关序章《破晓突围》'],
       act1_clear: ['桥头堡垒', '通关第 I 幕《晨雾桥头》'],
       act2_clear: ['核灾终结者', '通关第 II 幕《黑曜石核灾》'],
-      campaign_all: ['未来统帅', '通关全部三幕剧情战役'],
+      campaign_all: ['未来统帅', '通关经典三幕战役（第 I–III 幕）'],
+      urban_clear: ['废墟清道夫', '通关第 IV 幕《废墟清剿》'],
+      arctic_clear: ['极地破冰者', '通关第 V 幕《极地决战》'],
+      grand_campaign: ['全战区传奇', '通关全部六幕史诗战役（序章 + I–V 幕）'],
       s_legend: ['S 级传奇', '任意战局斩获 S 级统帅评级'],
       survival_5: ['铁壁守望者', '无尽生存模式成功守过第 5 波'],
     },
@@ -165,8 +192,31 @@ export const I18N = {
     langBtn: 'EN / 中',
     langTitle: 'Switch UI & Voice Language (Current: English)',
     replayBtn: '🎬 REPLAYS',
-    lanBtn: '🌐 LAN',
-    lanTitle: 'LAN MULTIPLAYER & BOTS',
+    lanBtn: '🌐 MULTIPLAYER',
+    lanTitle: 'MULTIPLAYER · P2P & LAN',
+    lanTabP2p: '⚡ Serverless WebRTC P2P (Direct Browser)',
+    lanTabWs: '🌐 LAN / Relay Server (2–8 Seats)',
+    p2pTip: 'Zero server or CLI required! Host generates a ?p2p= invite link; friend opens it and sends back the FWA1 answer code for direct browser 1v1 / 2v2 co-op.',
+    p2pPresetLbl: 'Match Setup',
+    p2pMapLbl: 'Map',
+    p2pModeLbl: 'Mode',
+    p2pStatusLbl: 'Status',
+    p2pHostCardTitle: '① Host Room (Generate Invite Link)',
+    p2pJoinCardTitle: '② Join Friend (Open Link or Paste Code)',
+    p2pHostBtn: '⚡ Create P2P Invite',
+    p2pCopyLinkBtn: '📋 Copy Invite Link',
+    p2pOfferOutPh: 'Click above to generate an FWP1:... invite code',
+    p2pAnswerInPh: 'Paste your friend\'s FWA1:... answer code',
+    p2pConnectAnswerBtn: '🔗 Complete Handshake',
+    p2pOfferInPh: 'Paste host link or FWP1:... invite code',
+    p2pJoinBtn: 'Accept Invite',
+    p2pAnswerOutPh: 'FWA1:... answer code appears here—copy and send to Host',
+    p2pCopyAnswerBtn: '📋 Copy Answer Code for Host',
+    p2pResetBtn: 'Reset Link',
+    p2pStartBtn: '⚔ Launch P2P Match',
+    p2pPresetOpts: { coop2v2: '2v2 Co-op vs Bots', duel: '1v1 Direct Duel', skirmish4: '4-Way Mixed FFA' },
+    p2pMapOpts: { urban: 'Urban Ruins', arctic: 'Arctic Citadel', standard: 'Mining Basin', river: 'River Valley', maze: 'Basalt Canyon', plains: 'War Plains' },
+    p2pModeOpts: { classic: 'Classic', apex: 'Apex Mechs', fast: 'Blitz', rift: 'Star Rift' },
     lanConnect: 'Connect',
     lanNick: 'Callsign',
     lanJoinPlaceholder: '4-char Room Code',
@@ -265,7 +315,7 @@ export const I18N = {
     resetTalentsBtn: '↺ FREE RESET',
     dailyBadge: '📅 DAILY CHALLENGE',
     dailyLaunch: 'DEPLOY →',
-    careerActsTitle: '3-ACT CAMPAIGN CLEAR RANKS',
+    careerActsTitle: '6-OP CAMPAIGN CLEAR RANKS',
     careerMedalsTitle: 'THEATER ACHIEVEMENTS',
     careerStats: ['MATCHES', 'VICTORIES', 'WIN RATE', 'BEST COMBO'],
     careerCleared: 'CLEARED',
@@ -274,9 +324,13 @@ export const I18N = {
       first_win: ['FIRST VICTORY', 'Win any skirmish or campaign battle'],
       ace_rank: ['BATTLE ACE', 'Promote any unit to Lv3 Elite Ace in a match'],
       combo_king: ['STEEL TIDE', 'Reach a ×5 Kill Combo streak in one battle'],
+      prologue_clear: ['FIRST CONTACT', 'Clear Prologue: First Contact'],
       act1_clear: ['BRIDGEHEAD', 'Clear Campaign Act I: Misty Bridge'],
       act2_clear: ['CORE BREAKER', 'Clear Campaign Act II: Obsidian Core'],
-      campaign_all: ['SUPREME MARSHAL', 'Clear all three Campaign Acts'],
+      campaign_all: ['TRILOGY MARSHAL', 'Clear Classic Campaign Acts I–III'],
+      urban_clear: ['URBAN BREACHER', 'Clear Campaign Act IV: Urban Purge'],
+      arctic_clear: ['ICEBREAKER', 'Clear Campaign Act V: Arctic Citadel'],
+      grand_campaign: ['GRAND MARSHAL', 'Clear all 6 Campaign Operations'],
       s_legend: ['S-RANK LEGEND', 'Earn an S-Rank Commander Rating'],
       survival_5: ['BASTION WARDEN', 'Survive 5 waves in Endless Survival'],
     },
@@ -568,6 +622,37 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setText(doc.getElementById('replayBtn'), d.replayBtn);
   setText(doc.getElementById('lanBtn'), d.lanBtn);
   setText(doc.getElementById('lanTitle'), d.lanTitle);
+  setText(doc.getElementById('lanTabP2p'), d.lanTabP2p);
+  setText(doc.getElementById('lanTabWs'), d.lanTabWs);
+  setText(doc.getElementById('p2pTip'), d.p2pTip);
+  setText(doc.getElementById('p2pPresetLbl'), d.p2pPresetLbl);
+  setText(doc.getElementById('p2pMapLbl'), d.p2pMapLbl);
+  setText(doc.getElementById('p2pModeLbl'), d.p2pModeLbl);
+  setText(doc.getElementById('p2pStatusLbl'), d.p2pStatusLbl);
+  setText(doc.getElementById('p2pHostCardTitle'), d.p2pHostCardTitle);
+  setText(doc.getElementById('p2pJoinCardTitle'), d.p2pJoinCardTitle);
+  setText(doc.getElementById('p2pHostBtn'), d.p2pHostBtn);
+  setText(doc.getElementById('p2pCopyLinkBtn'), d.p2pCopyLinkBtn);
+  setText(doc.getElementById('p2pConnectAnswerBtn'), d.p2pConnectAnswerBtn);
+  setText(doc.getElementById('p2pJoinBtn'), d.p2pJoinBtn);
+  setText(doc.getElementById('p2pCopyAnswerBtn'), d.p2pCopyAnswerBtn);
+  setText(doc.getElementById('p2pResetBtn'), d.p2pResetBtn);
+  setText(doc.getElementById('p2pStartBtn'), d.p2pStartBtn);
+  const setPh = (id, ph) => { const el = doc.getElementById(id); if (el && ph) el.placeholder = ph; };
+  setPh('p2pOfferOut', d.p2pOfferOutPh);
+  setPh('p2pAnswerIn', d.p2pAnswerInPh);
+  setPh('p2pOfferIn', d.p2pOfferInPh);
+  setPh('p2pAnswerOut', d.p2pAnswerOutPh);
+  const setOpts = (selId, map) => {
+    const sel = doc.getElementById(selId);
+    if (!sel || !map) return;
+    for (const opt of sel.options) if (map[opt.value]) opt.textContent = map[opt.value];
+  };
+  setOpts('p2pPresetSel', d.p2pPresetOpts);
+  setOpts('p2pMapSel', d.p2pMapOpts);
+  setOpts('p2pModeSel', d.p2pModeOpts);
+  setOpts('lanMapSel', d.p2pMapOpts);
+  setOpts('lanModeSel', d.p2pModeOpts);
   setText(doc.getElementById('lanConnectBtn'), d.lanConnect);
   setText(doc.getElementById('lanNickLabel'), d.lanNick);
   const jcInp = doc.getElementById('lanJoinCode');

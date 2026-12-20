@@ -644,6 +644,35 @@ export function makeRuinedWall() {
   return g;
 }
 
+// 废墟都市高耸断楼变体（不对称两层剪影 + 外露钢筋 + 暖黄残灯暗窗，打破街区重复感）
+export function makeUrbanRuinB() {
+  const g = new THREE.Group();
+  g.add(box(0.64, 0.72, 0.56, 0x69727e, 0, 0.36, 0, { rough: 0.89, metal: 0.08, noWear: true }));
+  g.add(box(0.42, 0.56, 0.46, 0x535b67, 0.08, 0.92, -0.02, { rough: 0.92, metal: 0.08, noWear: true }));
+  // 两层深色玻璃窗带 + 少量琥珀微光残窗
+  g.add(box(0.66, 0.09, 0.44, 0x1b2736, 0, 0.30, 0, { rough: 0.28, metal: 0.52, noWear: true }));
+  g.add(box(0.66, 0.09, 0.44, 0x1b2736, 0, 0.54, 0, { rough: 0.28, metal: 0.52, noWear: true }));
+  g.add(box(0.12, 0.07, 0.45, 0xffc378, -0.16, 0.54, 0, { rough: 0.28, metal: 0.1, em: 0xff9838, emi: 0.82, noWear: true }));
+  g.add(box(0.11, 0.07, 0.48, 0xffc378, 0.14, 0.88, -0.02, { rough: 0.28, metal: 0.1, em: 0xff9838, emi: 0.82, noWear: true }));
+  // 塌陷钢筋斜梁
+  for (const [x, z, rz] of [[0.18, 0.12, 0.28], [0.02, -0.14, -0.22], [-0.14, 0.06, 0.18]]) {
+    g.add(cyl(0.011, 0.011, 0.26, 0x4d3a2c, x, 1.24, z, { seg: 5, rz, rough: 0.82, metal: 0.62, noWear: true }));
+  }
+  return g;
+}
+
+// 都市路边烧毁报废民用轿车（纯装饰，不占格，强化现代废墟巷战叙事感）
+export function makeBurnedCar() {
+  const g = new THREE.Group();
+  g.add(box(0.56, 0.13, 0.26, 0x3a3736, 0, 0.11, 0, { rough: 0.92, metal: 0.34, noWear: true }));
+  g.add(box(0.30, 0.11, 0.23, 0x5a3626, -0.03, 0.22, 0, { rz: -0.05, rough: 0.94, metal: 0.28, noWear: true }));
+  g.add(box(0.28, 0.07, 0.24, 0x121922, -0.03, 0.22, 0, { rough: 0.45, metal: 0.4, noWear: true }));
+  for (const [wx, wz] of [[-0.17, 0.13], [0.17, 0.13], [-0.17, -0.13], [0.17, -0.13]]) {
+    g.add(cyl(0.055, 0.055, 0.04, 0x16181c, wx, 0.055, wz, { seg: 7, rx: Math.PI / 2, rough: 0.95, metal: 0.06, noWear: true }));
+  }
+  return g;
+}
+
 // ================= 赏心悦目自然生态：雪松、水岸垂柳、野花草甸、荷叶睡莲、梅花鹿、白天鹅与基地地勤人物 =================
 
 // 雪山寒松（高海拔山坡/雪景专属：深翠针叶冠叠覆洁白积雪顶）

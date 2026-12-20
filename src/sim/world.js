@@ -294,7 +294,7 @@ export class World {
     const salvagedWreck = spawnSalvageWreck(this, e);
     if (e.kind === 'unit' && !fly && !UNITS[e.type]?.inf) {
       if (!salvagedWreck) this.fx.push({ type: 'wreck', x: e.x, y: e.y, ttl: 600, max: 600, heavy });
-      if (heavy) this.fx.push({ type: 'turretPop', x: e.x, y: e.y, side: e.side, ttl: 52, max: 52 });
+      if (heavy) this.fx.push({ type: 'turretPop', x: e.x, y: e.y, side: e.side, unitType: e.type, ttl: 58, max: 58 });
     }
     onComradeFallen(this, e);
     if (e.type === 'kirov') {

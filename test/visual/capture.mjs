@@ -1524,6 +1524,10 @@ const shots = [
     const copyBtn = document.getElementById('p2pCopyLinkBtn');
     if (copyBtn) copyBtn.disabled = false;
   })()`, wait: 1 },
+  { name: 'lobby-en-p2p', url: '?lang=en&quality=medium', prepare: `(() => {
+    const { lanLobby } = window.__dbg;
+    lanLobby?.openP2pTab?.();
+  })()`, wait: 1 },
 ];
 
 mkdirSync(outDir, { recursive: true });
