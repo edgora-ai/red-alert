@@ -36,8 +36,8 @@
 #rosterDialog #applyRoster:disabled { opacity: .4; cursor: not-allowed; }
 .roster-foot:has(:disabled) { color: #ffac92; }
 #battleRoster:not([hidden]) { flex: 1; overflow: auto; min-height: 0; grid-row: 1 / 3; scrollbar-width: thin; }
-#battleRoster:not([hidden]) ~ :is(#tabs,#buildgrid,#superWrap,#selinfo),
-.observing :is(#deck,#quickBuild,#credits,#powerWrap,#killsBadge,#superWrap,#alertBanner) { display: none; }
+#battleRoster:not([hidden]) ~ :is(#prodStrip,#tabs,#buildgrid,#superWrap,#selinfo),
+.observing :is(#deck,#quickBuild,#credits,#powerWrap,#killsBadge,#superWrap,#alertBanner,#prodStrip) { display: none; }
 #battleRoster header { font-weight: 600; padding: 8px 0; color: #d2ebfc; font-size: 13px; }
 #battleRoster .roster-item { display: flex; align-items: stretch; gap: 4px; margin-bottom: 5px; }
 #battleRoster button {

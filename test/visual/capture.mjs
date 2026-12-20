@@ -1977,6 +1977,49 @@ const shots = [
     document.getElementById('helpPanel')?.classList.remove('hidden');
     game.paused = true;
   })()`, wait: 2 },
+  // PR #42 全局在产产线监视带 (#prodStrip) + 3D 采矿车金色晶矿抽取激光光束与地面熔金环
+  { name: 'gameplay-prod-mining-v42', url: '?ff&map=standard&quality=medium&seed=7421', prepare: `(() => {
+    const { world, ui, game, renderer, minimap } = window.__dbg;
+    const yard = world.buildingsOf('player')[0];
+    const bx = yard ? yard.x : 18, by = yard ? yard.y : 48;
+    world.fog.fill(2); world.fogVersion++;
+    // 补齐 4 大生产建筑并配置四线并发：建造厂就绪、兵营排队、车厂循环造兵、雷达科研，同时切换到载具页突出跨页监视价值
+    const bar = world.addBuilding('player', 'barracks', Math.floor(bx + 4), Math.floor(by - 3));
+    const fac = world.addBuilding('player', 'factory', Math.floor(bx + 4), Math.floor(by + 3));
+    const rad = world.addBuilding('player', 'radar', Math.floor(bx - 3), Math.floor(by - 4));
+    if (yard) { yard.queue = ['laser']; yard.progress = 9999; world.sides.player.placing = 'laser'; }
+    if (bar) { bar.queue = ['rocket', 'rocket']; bar.progress = 42; }
+    if (fac) { fac.queue = ['cheetah', 'prism', 'titan']; fac.progress = 72; fac.repeatLoop = true; }
+    if (rad) { rad.queue = ['ap']; rad.progress = 110; }
+    // 找到基地附近两处不同金矿格，布置 2 台采矿车各自正面精准抽取不同金晶簇（绝不光束重叠）
+    const oreCandidates = [];
+    for (const rec of renderer.oreLookup || []) {
+      const tx = rec.idx % world.w, ty = Math.floor(rec.idx / world.w);
+      if (world.ore[rec.idx] > 400) oreCandidates.push({ tx, ty, d: Math.hypot(tx - bx, ty - by) });
+    }
+    oreCandidates.sort((a, b) => a.d - b.d);
+    const t1 = oreCandidates[0] || { tx: Math.floor(bx + 8), ty: Math.floor(by + 2) };
+    const t2 = oreCandidates.find(c => Math.hypot(c.tx - t1.tx, c.ty - t1.ty) >= 2.6 && Math.hypot(c.tx - t1.tx, c.ty - t1.ty) <= 4.2)
+      || { tx: t1.tx + 2, ty: t1.ty + 2 };
+    const ox1 = t1.tx + 0.5, oy1 = t1.ty + 0.5;
+    const ox2 = t2.tx + 0.5, oy2 = t2.ty + 0.5;
+    const h1 = world.unitsOf('player').find(u => u.type === 'harvester') || world.addUnit('player', 'harvester', ox1 - 1.0, oy1 - 0.15);
+    h1.x = ox1 - 1.02; h1.y = oy1 - 0.15; h1.dir = Math.atan2(oy1 - h1.y, ox1 - h1.x); h1.load = 340;
+    h1.harvest = { state: 'loading', tx: t1.tx, ty: t1.ty };
+    const h2 = world.addUnit('player', 'harvester', ox2 - 0.85, oy2 + 0.65);
+    h2.dir = Math.atan2(oy2 - h2.y, ox2 - h2.x); h2.load = 210;
+    h2.harvest = { state: 'loading', tx: t2.tx, ty: t2.ty };
+    ui.setTab('vehicles');
+    game.selection = new Set([h1.id]);
+    renderer.cam.x = (ox1 + ox2) * 0.5 - 0.3; renderer.cam.y = (oy1 + oy2) * 0.5 + 0.1;
+    renderer.cam.dist = 13.4;
+    renderer.cam.yaw = 0.45;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 6; i++) { renderer.animDt = 0.06; renderer.render(); }
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

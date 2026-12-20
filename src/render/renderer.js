@@ -2003,23 +2003,87 @@ export class Renderer {
           rec.orePile.visible = false;
         }
       }
-      // 采矿车作业金矿开采星火（矿铲前迸发晶碎金光与采掘尘雾）
-      if (e.type === 'harvester' && (e.harvest?.state === 'loading' || e.state === 'harvest') && dt > 0 && (rec.mineFxT = (rec.mineFxT ?? 0) - dt) <= 0) {
-        rec.mineFxT = 0.14 + Math.random() * 0.12;
-        const mx = e.x + Math.cos(e.dir) * 0.65, mz = e.y + Math.sin(e.dir) * 0.65;
-        for (let i = 0; i < 3; i++) {
-          const a = e.dir + (Math.random() - 0.5) * 1.4;
-          this.particles?.spawn?.({
-            layer: 'spark', x: mx, y: 0.24, z: mz,
-            vx: Math.cos(a) * (1.2 + Math.random() * 1.6), vy: 1.4 + Math.random() * 1.4, vz: Math.sin(a) * (1.2 + Math.random() * 1.6),
-            life: 0.34, size: 0.14, sizeEnd: 0.03, col0: 0xfff6c0, col1: 0xffb830, alpha: 0.95, grav: -7.5, bounce: true,
-          });
+      // 采矿车作业金矿开采星火（矿铲前迸发晶碎金光与采掘尘雾）+ PR #42 3D 金色晶矿抽取光束与地面熔金环
+      if (e.type === 'harvester') {
+        const mining = e.harvest?.state === 'loading' || e.state === 'harvest';
+        if (mining) {
+          if (!rec.mineBeam) {
+            const mb = new THREE.Group();
+            // 从驾驶室前采掘激光头 (0.58, 0.30, 0) 斜射向矿铲前方金晶簇 (1.02, 0.05, 0) — 纤细锐利高精度工业激光（拒绝大面积泛白光团）
+            const outerMat = new THREE.MeshBasicMaterial({
+              color: 0xffaa26, transparent: true, opacity: 0.26, side: THREE.DoubleSide,
+              blending: THREE.AdditiveBlending, depthWrite: false,
+            });
+            const outer = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.078, 0.52, 10, 1, true), outerMat);
+            outer.position.set(0.80, 0.175, 0);
+            outer.rotation.z = 1.07;
+            outer.renderOrder = 14;
+            const coreMat = new THREE.MeshBasicMaterial({
+              color: 0xfff8d8, transparent: true, opacity: 0.84, side: THREE.DoubleSide,
+              blending: THREE.AdditiveBlending, depthWrite: false,
+            });
+            const core = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.020, 0.52, 8, 1, true), coreMat);
+            core.position.set(0.80, 0.175, 0);
+            core.rotation.z = 1.07;
+            core.renderOrder = 15;
+            const ringMat = new THREE.MeshBasicMaterial({
+              color: 0xffc642, transparent: true, opacity: 0.54, side: THREE.DoubleSide,
+              blending: THREE.AdditiveBlending, depthWrite: false,
+            });
+            const ring = new THREE.Mesh(new THREE.RingGeometry(0.185, 0.228, 24), ringMat);
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.set(1.02, 0.055, 0);
+            ring.renderOrder = 14;
+            mb.add(outer, core, ring);
+            let flare = null;
+            if (typeof document !== 'undefined') {
+              const fMat = new THREE.SpriteMaterial({
+                map: this.ensureHitGlowTex(), color: 0xffd258, transparent: true, opacity: 0.44,
+                blending: THREE.AdditiveBlending, depthWrite: false,
+              });
+              flare = new THREE.Sprite(fMat);
+              flare.position.set(1.01, 0.10, 0);
+              flare.scale.set(0.40, 0.40, 1);
+              flare.renderOrder = 16;
+              mb.add(flare);
+            }
+            mb.userData = { outer, core, ring, flare };
+            rec.group.add(mb);
+            rec.mineBeam = mb;
+          }
+          rec.mineBeam.visible = true;
+          const p = 0.5 + 0.5 * Math.sin(this.animTime * 15 + e.id * 2.1);
+          const { outer, core, ring, flare } = rec.mineBeam.userData;
+          outer.material.opacity = 0.20 + p * 0.13;
+          outer.scale.set(0.92 + p * 0.14, 1, 0.92 + p * 0.14);
+          core.material.opacity = 0.74 + p * 0.22;
+          ring.material.opacity = 0.40 + p * 0.24;
+          ring.scale.setScalar(0.90 + p * 0.18);
+          if (flare) {
+            flare.material.opacity = 0.34 + p * 0.20;
+            const fs = 0.36 + p * 0.14;
+            flare.scale.set(fs, fs, 1);
+          }
+          if (dt > 0 && (rec.mineFxT = (rec.mineFxT ?? 0) - dt) <= 0) {
+            rec.mineFxT = 0.14 + Math.random() * 0.12;
+            const mx = e.x + Math.cos(e.dir) * 0.88, mz = e.y + Math.sin(e.dir) * 0.88;
+            for (let i = 0; i < 3; i++) {
+              const a = e.dir + (Math.random() - 0.5) * 1.4;
+              this.particles?.spawn?.({
+                layer: 'spark', x: mx, y: 0.22, z: mz,
+                vx: Math.cos(a) * (1.2 + Math.random() * 1.6), vy: 1.4 + Math.random() * 1.4, vz: Math.sin(a) * (1.2 + Math.random() * 1.6),
+                life: 0.34, size: 0.14, sizeEnd: 0.03, col0: 0xfff6c0, col1: 0xffb830, alpha: 0.95, grav: -7.5, bounce: true,
+              });
+            }
+            this.particles?.spawn?.({
+              layer: 'smoke', x: mx, y: 0.16, z: mz,
+              vx: (Math.random() - 0.5) * 0.4, vy: 0.45, vz: (Math.random() - 0.5) * 0.4,
+              life: 0.55, size: 0.18, sizeEnd: 0.52, col0: 0xc29e4c, col1: 0x5c4a26, alpha: 0.26,
+            });
+          }
+        } else if (rec.mineBeam) {
+          rec.mineBeam.visible = false;
         }
-        this.particles?.spawn?.({
-          layer: 'smoke', x: mx, y: 0.16, z: mz,
-          vx: (Math.random() - 0.5) * 0.4, vy: 0.45, vz: (Math.random() - 0.5) * 0.4,
-          life: 0.55, size: 0.18, sizeEnd: 0.52, col0: 0xc29e4c, col1: 0x5c4a26, alpha: 0.26,
-        });
       }
       // PR #31 战地油料弹药堆易爆红色信标脉动（链式引信触发时急促高频闪烁 + 冒电火）
       if (ud.strobe?.material) {
@@ -3052,6 +3116,11 @@ export class Renderer {
 
   disposeEntity(rec) {
     this.disposeBuildFx(rec);
+    if (rec.mineBeam) {
+      rec.group.remove(rec.mineBeam);
+      this.disposeModel(rec.mineBeam);
+      rec.mineBeam = null;
+    }
     this.scene.remove(rec.group);
     this.disposeModel(rec.group, rec.batch?.materials);
     if (rec.ring) {

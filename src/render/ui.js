@@ -288,6 +288,48 @@ export function collectCasterSummary(world, en = false) {
   };
 }
 
+// PR #42 侧栏全局在产产线数据收集器（跨页实时汇总建造厂/兵营/战车工厂/雷达在产队列，纯函数无 DOM 依赖）
+const PROD_TAB_META = {
+  yard: { tab: 'buildings', order: 0, badge: 'B' },
+  barracks: { tab: 'infantry', order: 1, badge: 'N' },
+  factory: { tab: 'vehicles', order: 2, badge: 'C' },
+  radar: { tab: 'tech', order: 3, badge: 'K' },
+};
+export function collectProductionQueues(world, en = false) {
+  if (!world || world.observing || world.replaying || world.winner) return [];
+  const me = world.localSide;
+  const placing = world.sides?.[me]?.placing || null;
+  const lowPower = !!world.power?.[me]?.low;
+  const out = [];
+  for (const b of world.buildingsOf(me)) {
+    const meta = PROD_TAB_META[b.type];
+    if (!meta || !b.queue?.length) continue;
+    const item = b.queue[0];
+    const def = defOfItem(item);
+    if (!def) continue;
+    const total = Math.max(1, buildTicks(def));
+    const ready = b.type === 'yard' && placing === item && (b.progress || 0) >= total;
+    const pct = ready ? 100 : Math.max(0, Math.min(99, Math.round(((b.progress || 0) * 100) / total)));
+    const name = en ? (EN_ITEMS[item] || def.name || item) : (def.name || item);
+    out.push({
+      id: b.id,
+      bType: b.type,
+      tab: meta.tab,
+      badge: meta.badge,
+      order: meta.order,
+      item,
+      name,
+      count: b.queue.length,
+      pct,
+      loop: !!b.repeatLoop,
+      ready,
+      lowPower,
+    });
+  }
+  out.sort((a, b) => (a.order - b.order) || (a.id - b.id));
+  return out.slice(0, 4);
+}
+
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
 function defOfItem(item) { return UNITS[item] || BUILDINGS[item] || UPGRADES[item]; }
 
@@ -360,6 +402,7 @@ export class UI {
       powerFill: document.getElementById('powerFill'),
       power: document.getElementById('power'),
       msg: document.getElementById('msg'),
+      prodStrip: document.getElementById('prodStrip'),
       grid: document.getElementById('buildgrid'),
       selinfo: document.getElementById('selinfo'),
       cmdDock: document.getElementById('cmdDock'),
@@ -420,6 +463,53 @@ export class UI {
       superLabel: document.getElementById('superLabel'),
       superCd: document.getElementById('superCd'),
     };
+
+    if (this.el.prodStrip) {
+      // PR #42 侧栏全局在产产线胶囊交互：左键切页并选中/定位产线（Shift+左键加排 +1；就绪建筑自动拉回基地或快建），右键直接取消一个
+      this.el.prodStrip.onclick = e => {
+        const btn = e.target?.closest?.('.ps-pill[data-id]');
+        if (!btn || this.world.observing || this.world.replaying || this.world.winner) return;
+        const id = Number(btn.dataset.id);
+        const tab = btn.dataset.tab;
+        const item = btn.dataset.item;
+        const ready = btn.dataset.ready === '1';
+        this.game.userPlay = true;
+        if (e.shiftKey && item && !ready) {
+          this.world.issueCommand(this.world.localSide, { type: 'produce', item, n: 1 });
+          this.sound?.play?.({ type: 'click' });
+        } else if (ready) {
+          if (tab) this.setTab(tab);
+          const bld = this.world.entities.get(id);
+          if (bld && !bld.dead) {
+            this.camera.x = bld.x;
+            this.camera.y = bld.y;
+            this.game.userCam = true;
+          }
+          this.sound?.play?.({ type: 'select', heavy: true });
+        } else {
+          if (tab) this.setTab(tab);
+          const bld = this.world.entities.get(id);
+          if (bld && !bld.dead) {
+            this.game.selection = new Set([bld.id]);
+            this.updateSelInfo();
+            this.updateDock();
+          }
+          this.sound?.play?.({ type: 'select' });
+        }
+        this._prodStripSig = '';
+        this.updateProdStrip();
+      };
+      this.el.prodStrip.oncontextmenu = e => {
+        const btn = e.target?.closest?.('.ps-pill[data-item]');
+        if (!btn || this.world.observing || this.world.replaying || this.world.winner) return;
+        e.preventDefault();
+        this.game.userPlay = true;
+        this.world.issueCommand(this.world.localSide, { type: 'cancelProduce', item: btn.dataset.item });
+        this.sound?.play?.({ type: 'click' });
+        this._prodStripSig = '';
+        this.updateProdStrip();
+      };
+    }
 
     if (this.el.casterBar) {
       // PR #40 观战/回放播报条点击任意阵营 → 镜头瞬间定位至该方核心基地或主力部队
@@ -897,6 +987,7 @@ export class UI {
     this.tab = tab;
     document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
     this.rebuildGrid();
+    this.updateProdStrip();
     if (changed) this.sound?.play?.({ type: 'select' });
   }
 
@@ -1262,8 +1353,13 @@ export class UI {
       }
     }
 
-    // 建造按钮状态
-    if (this.scoreboard.board.hidden) this.updateBuildGrid();
+    // 建造按钮状态与全局在产产线监视带
+    if (this.scoreboard.board.hidden) {
+      this.updateBuildGrid();
+      this.updateProdStrip();
+    } else if (this.el.prodStrip) {
+      this.el.prodStrip.hidden = true;
+    }
 
     // 无尽生存模式顶栏波次/肉鸽状态
     this.updateSurvival();
@@ -1286,6 +1382,7 @@ export class UI {
       if (this.el.tacticalPicker) this.el.tacticalPicker.hidden = true;
       if (this.el.alertStrip) this.el.alertStrip.hidden = true;
       if (this.el.hoverCard) this.el.hoverCard.hidden = true;
+      if (this.el.prodStrip) this.el.prodStrip.hidden = true;
     }
 
     // 胜负结算（回放模式不弹遮罩，由回放时间轴 bar 掌控）
@@ -1979,5 +2076,31 @@ export class UI {
     };
     el.innerHTML = `<div class="cb-row">${renderSide(left, 'left')}<div class="cb-vs"><b>VS</b><small>${modeTag}</small></div>${renderSide(right, 'right')}</div>`
       + `<div class="cb-bar"><i style="width:${leftShare}%;background:${left.color}"></i><i style="width:${100 - leftShare}%;background:${right.color}"></i></div>`;
+  }
+
+  // PR #42 侧栏全局在产产线监视带刷新（跨页一屏掌握全部在产队列）
+  updateProdStrip() {
+    const el = this.el.prodStrip;
+    if (!el) return;
+    if (!this.scoreboard.board.hidden) { el.hidden = true; return; }
+    const en = isEn();
+    const rows = collectProductionQueues(this.world, en);
+    el.hidden = !rows.length;
+    if (!rows.length) { this._prodStripSig = ''; return; }
+    const sig = `${en}|${this.tab}|` + rows.map(r => `${r.id}:${r.item}:${r.count}:${Math.floor(r.pct / 2)}:${r.loop ? 1 : 0}:${r.ready ? 1 : 0}:${r.lowPower ? 1 : 0}`).join('|');
+    if (this._prodStripSig === sig) return;
+    this._prodStripSig = sig;
+    el.innerHTML = rows.map(r => {
+      const cls = `ps-pill${r.ready ? ' ready' : ''}${r.loop ? ' loop' : ''}${r.lowPower && !r.ready ? ' low' : ''}${r.tab === this.tab ? ' active-tab' : ''}`;
+      const stat = r.ready
+        ? (en ? 'READY' : '就绪')
+        : (r.loop ? `∞×${r.count}` : (r.count > 1 ? `×${r.count} ${r.pct}%` : `${r.pct}%`));
+      const tip = r.ready
+        ? (en ? `${r.name} ready · Click to focus base & place · Right-click cancel` : `${r.name} 已就绪 · 点击定位基地放置 · 右键取消`)
+        : (en ? `${r.name} (${r.pct}%) · Click switch tab · Shift+Click +1 · Right-click cancel` : `${r.name}（${r.pct}%）· 左键切页选中 · Shift+左键加排 · 右键取消`);
+      return `<button type="button" class="${cls}" data-id="${r.id}" data-tab="${r.tab}" data-item="${r.item}" data-ready="${r.ready ? 1 : 0}" title="${tip}">`
+        + `<div class="ps-top"><kbd>${r.badge}</kbd><span class="ps-name">${r.name}</span><span class="ps-stat">${stat}</span></div>`
+        + `<span class="ps-bar"><i style="width:${r.pct}%"></i></span></button>`;
+    }).join('');
   }
 }
