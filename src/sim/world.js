@@ -27,7 +27,7 @@ import {
   scatterUnits, reverseMoveUnits, REVERSE_SPEED_MUL,
 } from './teamplay.js';
 import { initEnvironment, tickEnvironment, spawnSalvageWreck, igniteForestAround } from './environment.js';
-import { initChronicle, onUnitPromoted, onComradeFallen, checkMiracleSurvivor, onCombatKillBond } from './chronicle.js';
+import { initChronicle, recordChronicle, onUnitPromoted, onComradeFallen, checkMiracleSurvivor, onCombatKillBond } from './chronicle.js';
 import { pickGroupVoiceClass } from '../voiceCatalog.js';
 
 // 重型履带/机甲载具：行进中可直接碾压敌方步兵
@@ -1606,6 +1606,14 @@ export class World {
         this.messages.push({ side: u.side, text: msgTxt, ttl: 165 });
         this.events.push({ type: 'capture' });
         addSurge(this, 22, t.x, t.y);
+        if (t.type === 'derrick' || t.type === 'uplink' || t.type === 'hospital') {
+          const enLabel = t.type === 'derrick' ? 'Oil Derrick' : t.type === 'uplink' ? 'Tech Uplink' : 'Field Hospital';
+          recordChronicle(this, 'capture', {
+            zh: `成功占领${label}${bonus ? `（启采奖金 +$${bonus}）` : ''}！`,
+            en: `Captured strategic ${enLabel}${bonus ? ` (+$${bonus} bonus)` : ''}!`,
+            x: t.x, y: t.y,
+          });
+        }
       }
       this.entities.delete(u.id);
     } else {

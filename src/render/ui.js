@@ -190,6 +190,31 @@ export function collectSuperTimers(world, en = false) {
   return out.slice(0, 4);
 }
 
+// PR #39 实时战地事件简报收集器（取近 14 秒最多 3 条关键战情，附带坐标支持一键跳镜头）
+const TICKER_TONES = {
+  ace: '#ffd85e', miracle: '#ffd85e', crate: '#ffd85e',
+  revenge: '#ff6a56', bridge: '#ff8a42', wildfire: '#ff8a42',
+  capture: '#5effb8', vet: '#68ecff',
+};
+export function collectBattleTicker(world, en = false, windowTicks = 14 * TICK_RATE) {
+  if (!world || world.winner || !world.chronicle?.length) return [];
+  const minTick = (world.tickCount || 0) - windowTicks;
+  const recent = [];
+  for (let i = world.chronicle.length - 1; i >= 0 && recent.length < 3; i--) {
+    const c = world.chronicle[i];
+    if ((c.tick ?? 0) < minTick) break;
+    recent.push({
+      tick: c.tick,
+      clock: c.clock,
+      kind: c.kind,
+      color: TICKER_TONES[c.kind] || '#68ecff',
+      text: en ? c.en : c.zh,
+      ...(Number.isFinite(c.x) && Number.isFinite(c.y) ? { x: c.x, y: c.y } : {}),
+    });
+  }
+  return recent.reverse();
+}
+
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
 function defOfItem(item) { return UNITS[item] || BUILDINGS[item] || UPGRADES[item]; }
 
@@ -309,6 +334,7 @@ export class UI {
       alertStrip: document.getElementById('alertStrip'),
       hoverCard: document.getElementById('hoverCard'),
       swTimers: document.getElementById('swTimers'),
+      battleTicker: document.getElementById('battleTicker'),
       gameState: document.getElementById('gameState'),
       diffBadge: document.getElementById('diffBadge'),
       fpsBadge: document.getElementById('fpsBadge'),
@@ -320,6 +346,18 @@ export class UI {
       superLabel: document.getElementById('superLabel'),
       superCd: document.getElementById('superCd'),
     };
+
+    if (this.el.battleTicker) {
+      // PR #39 点击实时战地简报条 → 镜头瞬移至事件坐标
+      this.el.battleTicker.onclick = e => {
+        const btn = e.target?.closest?.('.bt-row.jump[data-x]');
+        if (!btn) return;
+        this.camera.x = Number(btn.dataset.x);
+        this.camera.y = Number(btn.dataset.y);
+        this.game.userCam = true;
+        this.sound?.play?.({ type: 'select' });
+      };
+    }
 
     if (this.el.swTimers) {
       // PR #38 点击己方就绪的超级武器倒计时条，直接进入超武打击选点模式
@@ -1139,8 +1177,9 @@ export class UI {
     // 无尽生存模式顶栏波次/肉鸽状态
     this.updateSurvival();
 
-    // 全局超级武器倒计时条（含观战/回放模式也可实时监控双方核弹/离子炮倒计时）
+    // 全局超级武器倒计时条与实时战地简报栏（观战/回放模式同样可见）
     this.updateSuperTimers();
+    this.updateBattleTicker();
 
     // 选中信息、1–9 编队栏、右上角可交互警报胶囊与底部统一战术指挥坞
     if (!w.observing && !w.replaying) {
@@ -1794,6 +1833,24 @@ export class UI {
       const tag = clickable ? 'button type="button"' : 'div';
       const close = clickable ? 'button' : 'div';
       return `<${tag} class="${cls}" style="--sw-col:${t.color}"><span class="sw-ico">${t.isNuke ? NUKE_SVG : ION_SVG}</span><span class="sw-name">${t.label}</span><span class="sw-clock">${t.clock}</span></${close}>`;
+    }).join('');
+  }
+
+  // PR #39 左中侧实时可点击战地编年简报栏刷新（签名缓存零抖动）
+  updateBattleTicker() {
+    const el = this.el.battleTicker;
+    if (!el) return;
+    const rows = collectBattleTicker(this.world, isEn());
+    el.hidden = !rows.length;
+    if (!rows.length) { this._btSig = ''; return; }
+    const sig = rows.map(r => `${r.tick}:${r.kind}:${r.text}`).join('|');
+    if (this._btSig === sig) return;
+    this._btSig = sig;
+    el.innerHTML = rows.map(r => {
+      const jump = r.x != null && r.y != null;
+      const tag = jump ? `button type="button" data-x="${r.x}" data-y="${r.y}"` : 'div';
+      const close = jump ? 'button' : 'div';
+      return `<${tag} class="bt-row${jump ? ' jump' : ''}" style="--bt-col:${r.color}"><span class="bt-time">${r.clock}</span><span class="bt-text">${r.text}</span>${jump ? '<span class="bt-pin">⌖</span>' : ''}</${close}>`;
     }).join('');
   }
 }

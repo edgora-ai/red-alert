@@ -82,6 +82,7 @@ export function recordChronicle(world, kind, entry) {
     kind,
     zh: entry.zh,
     en: entry.en,
+    ...(Number.isFinite(entry.x) && Number.isFinite(entry.y) ? { x: +entry.x.toFixed(1), y: +entry.y.toFixed(1) } : {}),
   });
   if (world.chronicle.length > 24) world.chronicle.shift();
 }
@@ -165,6 +166,7 @@ export function onUnitPromoted(world, u) {
     recordChronicle(world, 'ace', {
       zh: `${p.zh}（${uName}）浴血封王，晋升 Lv3 战区王牌！`,
       en: `${p.en} forged through fire — promoted to Lv3 Theater Ace!`,
+      x: u.x, y: u.y,
     });
     if (u.side === world.humanSide) {
       emitCharacterComms(world, u, {
@@ -179,6 +181,7 @@ export function onUnitPromoted(world, u) {
     recordChronicle(world, 'vet', {
       zh: `${p.zh}（${uName}）崭露头角，晋升战地老兵。`,
       en: `${p.en} rose through combat to earn Veteran stripes.`,
+      x: u.x, y: u.y,
     });
   }
 }
@@ -195,6 +198,7 @@ export function checkMiracleSurvivor(world, u) {
     recordChronicle(world, 'miracle', {
       zh: `${p.zh} 绝境生还并满血重返前线，获颁「死里逃生」勋章！`,
       en: `${p.en} survived critical hull failure and returned to the line (Miracle Survivor)!`,
+      x: u.x, y: u.y,
     });
     if (u.side === world.humanSide) {
       emitCharacterComms(world, u, {
@@ -256,6 +260,7 @@ export function onComradeFallen(world, victim) {
       recordChronicle(world, 'revenge', {
         zh: `${p.zh} 壮烈殉职（生前击毁 ${victim.kills || 0} 敌），激发周围 ${avengers} 名战友誓死复仇！`,
         en: `${p.en} fell in battle (${victim.kills || 0} kills), inspiring ${avengers} nearby comrades into a vengeance surge!`,
+        x: victim.x, y: victim.y,
       });
       if (leadAvenger) {
         emitCharacterComms(world, leadAvenger, {

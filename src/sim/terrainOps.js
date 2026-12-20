@@ -62,6 +62,7 @@ export function collapseBridge(world, br, killer = null) {
   recordChronicle(world, 'bridge', {
     zh: '跨河战略大桥在炮火中轰然坍塌，陆路补给线被迫中断！',
     en: 'A strategic river bridge collapsed under fire, severing the armored crossing!',
+    x: br.x, y: Math.round(((br.yStart ?? 46) + (br.yEnd ?? 50)) / 2),
   });
 
   const half = br.width * 0.5 + 0.35;
