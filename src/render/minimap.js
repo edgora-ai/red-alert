@@ -376,6 +376,50 @@ export class Minimap {
       ctx.globalAlpha = 1;
     }
 
+    // PR #43 当前选中单位小地图亮白青环高亮（多线战场一眼辨认手头选中编队位置）
+    const selSet = this.game?.selection;
+    if (selSet?.size) {
+      ctx.save();
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#5eeeff';
+      ctx.lineWidth = 1.05;
+      for (const sid of selSet) {
+        const e = w.entities.get(sid);
+        if (!e || e.dead || !visibleToPlayer(w, e)) continue;
+        const sx = e.x * s, sy = e.y * s;
+        ctx.beginPath();
+        ctx.arc(sx, sy, e.kind === 'building' ? 3.2 : 2.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // PR #43 职业 RTS Alt+1..4 镜头书签小地图编号图钉（直观展示 1–4 书签落点，配合 Alt+1..4 瞬移）
+    const bookmarks = this.game?.camBookmarks;
+    if (bookmarks) {
+      const activePins = ['1', '2', '3', '4'].filter(k => bookmarks[k] && Number.isFinite(bookmarks[k].x) && Number.isFinite(bookmarks[k].y));
+      if (activePins.length) {
+        ctx.save();
+        ctx.font = 'bold 8px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const k of activePins) {
+          const bm = bookmarks[k];
+          const bx = Math.max(6, Math.min(this.cv.width - 6, bm.x * s));
+          const by = Math.max(6, Math.min(this.cv.height - 6, bm.y * s));
+          ctx.fillStyle = 'rgba(7, 20, 34, 0.90)';
+          ctx.fillRect(bx - 5.2, by - 5.2, 10.4, 10.4);
+          ctx.strokeStyle = '#ffd85e';
+          ctx.lineWidth = 1.1;
+          ctx.strokeRect(bx - 5.2, by - 5.2, 10.4, 10.4);
+          ctx.fillStyle = '#ffe988';
+          ctx.fillText(k, bx, by + 0.5);
+        }
+        ctx.restore();
+      }
+    }
+
     // 视口范围：屏幕四角反投影到地面，画四边形（支持旋转视角）
     // 真机兜底：渲染器缺失时跳过视口框（小地图地形/实体/警报照常画）
     if (renderer) {
