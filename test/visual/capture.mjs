@@ -2101,6 +2101,38 @@ const shots = [
     if (minimap) { minimap.frame = 0; minimap.update(renderer); }
     for (let i = 0; i < 3; i++) { renderer.animDt = 0.06; renderer.render(); }
   })()`, wait: 1 },
+  // PR #45 多建筑并行 3D 集结旗杆信标（翠绿行军集结 + 橙红攻击集结 + 贴地抛物弧线）+ 顶栏电网实时遥测浮卡
+  { name: 'gameplay-rally-telemetry-v45', url: '?ff&map=standard&quality=medium&seed=7451', prepare: `(() => {
+    const { world, ui, game, renderer, minimap } = window.__dbg;
+    const yard = world.buildingsOf('player')[0];
+    const bx = yard ? yard.x : 18, by = yard ? yard.y : 48;
+    world.fog.fill(2); world.fogVersion++;
+    world.addBuilding('player', 'power', Math.floor(bx - 3), Math.floor(by - 4));
+    world.addBuilding('player', 'laser', Math.floor(bx + 4), Math.floor(by - 4));
+    const bar = world.addBuilding('player', 'barracks', Math.floor(bx + 4), Math.floor(by + 1));
+    const fac = world.addBuilding('player', 'factory', Math.floor(bx + 2), Math.floor(by + 5));
+    world.tick();
+    if (bar) { bar.rally = { x: bx + 11.4, y: by - 1.2, attackMove: false }; bar.queue = ['rocket', 'rifle']; bar.progress = 38; }
+    if (fac) { fac.rally = { x: bx + 12.6, y: by + 4.4, attackMove: true }; fac.queue = ['cheetah', 'prism']; fac.progress = 64; fac.repeatLoop = true; }
+    // 同时添加巡逻青色与特种金色语义确认信标
+    game.markers.push({ x: bx + 9.4, y: by - 3.0, type: 'patrol', ttl: 20, max: 30 });
+    game.markers.push({ x: bx + 8.6, y: by + 2.0, type: 'special', ttl: 20, max: 30 });
+    game.selection = new Set([bar?.id, fac?.id].filter(Boolean));
+    renderer.cam.x = bx + 7.2; renderer.cam.y = by + 1.5;
+    renderer.cam.dist = 17.5;
+    renderer.cam.yaw = 0.40;
+    renderer.snapCamera();
+    ui.update();
+    // 触发顶栏电力条实时遥测悬停浮卡展示
+    const pw = document.getElementById('powerWrap');
+    if (pw) {
+      const r = pw.getBoundingClientRect();
+      pw.onmouseenter?.({ clientX: Math.round(r.left + 20), clientY: Math.round(r.bottom + 8) });
+    }
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 3; i++) { renderer.animDt = 0.06; renderer.render(); }
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });
