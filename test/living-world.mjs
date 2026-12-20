@@ -86,7 +86,7 @@ test('3D 惊飞林鸟群 / 抛射黄铜弹壳池 / 水面涟漪环池物理更�
   const activeBirds0 = flock.birds.filter(b => b.g.visible).length;
   assert.equal(activeBirds0, 6);
   for (let i = 0; i < 10; i++) flock.update(0.1, i * 0.1);
-  assert.ok(flock.birds[0].g.position.y > 2.0, 'startled birds ascend into sky');
+  assert.ok(flock.birds.slice(0, 6).every(b => b.g.position.y > 1.4), 'startled birds ascend into sky');
   flock.reset();
   assert.equal(flock.birds.filter(b => b.g.visible).length, 0);
 

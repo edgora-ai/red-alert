@@ -1743,3 +1743,32 @@ body.survival-mode #evaComms { top: 132px; }
 .sw-row.hostile .sw-clock { color: #ffba6b; }
 .sw-row.hostile.urgent .sw-clock, .sw-row.hostile.ready .sw-clock { color: #ff7c6e; }
 .sw-row.ready .sw-clock { color: #8effd0; }
+
+/* PR #39 左中侧实时可点击战地编年简报栏（近 14s 关键事件自动浮现与淡出，点击直跳坐标） */
+#battleTicker {
+  position: absolute; bottom: 205px; left: 16px; z-index: 22;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  max-width: min(330px, calc(100vw - 360px));
+  pointer-events: none;
+}
+#battleTicker[hidden] { display: none; }
+.bt-row {
+  pointer-events: auto;
+  display: flex; align-items: center; gap: 7px; max-width: 100%;
+  padding: 4px 9px 4px 7px; border-radius: 3px;
+  background: rgba(7, 17, 29, 0.80);
+  border: 1px solid rgba(102, 188, 232, 0.26);
+  border-left: 2.5px solid var(--bt-col, #58ecff);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.36);
+  color: #d7ecfa; font-size: 10.5px; line-height: 1.25;
+  text-align: left;
+  transition: transform .12s, background .12s, border-color .12s;
+}
+.bt-row.jump { cursor: pointer; }
+.bt-row.jump:hover { transform: translateX(3px); background: rgba(15, 36, 58, 0.94); border-color: rgba(112, 224, 255, 0.56); color: #ffffff; }
+.bt-time {
+  font-family: var(--font-mono, monospace); font-size: 9.5px;
+  color: var(--bt-col, #6fe6ff); font-weight: 700; flex: none;
+}
+.bt-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-pin { font-size: 9px; color: #7db4d2; opacity: 0.8; flex: none; }

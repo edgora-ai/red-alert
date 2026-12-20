@@ -6488,6 +6488,26 @@ export class Renderer {
     this.postfx.end(now / 1000);
   }
 
+  _getCrateBeamTex() {
+    if (this._crateBeamTex) return this._crateBeamTex;
+    if (typeof document === 'undefined') return null;
+    const cv = document.createElement('canvas');
+    cv.width = 8; cv.height = 128;
+    const c = cv.getContext('2d');
+    const gr = c.createLinearGradient(0, 0, 0, 128);
+    gr.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    gr.addColorStop(0.28, 'rgba(255, 255, 255, 0.32)');
+    gr.addColorStop(0.75, 'rgba(255, 255, 255, 0.92)');
+    gr.addColorStop(1, 'rgba(255, 255, 255, 1)');
+    c.fillStyle = gr;
+    c.fillRect(0, 0, 8, 128);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.userData.shared = true;
+    this._crateBeamTex = tex;
+    return tex;
+  }
+
   // ---------- M5 3D 中场补给箱 / 卫星扫描圈 / 星核余烬灼烧区 ----------
   syncCratesAndZones() {
     const w = this.world;
@@ -6521,6 +6541,33 @@ export class Renderer {
         ring.rotation.x = -Math.PI / 2;
         ring.position.y = 0.05;
         ring.renderOrder = 6;
+        // PR #39 补给箱 3D 金色全息空投天柱（顶部柔边羽化自然消隐于夜空）+ 外扩金光雷达波环
+        const beamTex = this._getCrateBeamTex();
+        const beacon = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.08, 0.38, 6.4, 14, 1, true),
+          new THREE.MeshBasicMaterial({
+            ...(beamTex ? { map: beamTex } : {}),
+            color: 0xffd54a, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+          }),
+        );
+        beacon.position.y = 3.25;
+        beacon.renderOrder = 7;
+        const beaconCore = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.022, 0.08, 6.2, 8, 1, true),
+          new THREE.MeshBasicMaterial({
+            ...(beamTex ? { map: beamTex } : {}),
+            color: 0xfff5c0, transparent: true, opacity: 0.56, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+          }),
+        );
+        beaconCore.position.y = 3.15;
+        beaconCore.renderOrder = 7;
+        const ripple = new THREE.Mesh(
+          new THREE.RingGeometry(0.88, 1.0, 32),
+          new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.55, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        ripple.rotation.x = -Math.PI / 2;
+        ripple.position.y = 0.06;
+        ripple.renderOrder = 6;
         const chute = new THREE.Group();
         const dome = new THREE.Mesh(
           new THREE.SphereGeometry(0.48, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
@@ -6533,13 +6580,14 @@ export class Renderer {
         );
         cord.position.y = 0.9;
         chute.add(dome, cord);
-        g.add(box, band, cap, ring, chute);
-        g.userData = { box, band, cap, ring, chute };
+        g.add(box, band, cap, ring, beacon, beaconCore, ripple, chute);
+        g.userData = { box, band, cap, ring, beacon, beaconCore, ripple, chute };
         this.crateMeshes.set(c.id, g);
         this.scene.add(g);
       }
       const dropK = c.drop > 0 ? c.drop / (c.maxDrop || 36) : 0;
-      g.position.set(c.x, 0, c.y);
+      const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(c.x, c.y)) : 0;
+      g.position.set(c.x, gy, c.y);
       const lift = dropK * 7.5 + (dropK === 0 ? 0.06 + Math.sin(this.animTime * 4 + c.id) * 0.05 : 0);
       g.userData.box.position.y = 0.24 + lift;
       g.userData.band.position.y = 0.26 + lift;
@@ -6551,6 +6599,12 @@ export class Renderer {
       g.userData.chute.position.y = lift;
       const pulse = 0.95 + Math.sin(this.animTime * 5 + c.id) * 0.14;
       g.userData.ring.scale.setScalar(pulse);
+      const shimmer = 0.84 + 0.16 * Math.sin(this.animTime * 7 + c.id * 2);
+      g.userData.beacon.material.opacity = (dropK > 0 ? 0.42 : 0.30) * shimmer;
+      g.userData.beaconCore.material.opacity = (dropK > 0 ? 0.66 : 0.50) * shimmer;
+      const rip = (this.animTime * 0.72 + c.id * 0.37) % 1;
+      g.userData.ripple.scale.setScalar(0.68 + rip * 1.15);
+      g.userData.ripple.material.opacity = (1 - rip) * 0.56;
     }
     for (const [id, g] of this.crateMeshes) {
       if (liveIds.has(id)) continue;

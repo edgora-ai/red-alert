@@ -7,6 +7,7 @@ import { applyDamage, splashDamage } from './combat.js';
 import { igniteForestAround } from './environment.js';
 import { addSurge } from './rewards.js';
 import { hasTechUplink } from './terrainOps.js';
+import { recordChronicle } from './chronicle.js';
 
 export function factionPowers(faction) {
   return faction === 'enemy'
@@ -247,6 +248,11 @@ function spawnSymmetricCrates(world) {
   if (!world.observing) {
     world.messages.push({ side: world.localSide, text: `📦 战术补给箱已空投至中场（×${count}）！派部队抢夺获取强化`, ttl: 160 });
   }
+  recordChronicle(world, 'crate', {
+    zh: `战术补给箱空投至中场（×${count}），速派部队抢夺！`,
+    en: `Tactical supply crate drop inbound (×${count}) — race to secure it!`,
+    x: spot[0].x + 0.5, y: spot[0].y + 0.5,
+  });
 }
 
 export function applyCrateReward(world, picker, crate, forcedRoll = null) {
