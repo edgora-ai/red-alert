@@ -2368,7 +2368,10 @@ export class Renderer {
       if (isFocusTarget) {
         if (!rec.targetLock) {
           const tg = new THREE.Group();
-          const rad = Math.max(rec.r * 1.28, e.kind === 'building' ? Math.max(e.w || 2, e.h || 2) * 0.76 : 0.88);
+          const bigUnit = ['apoc', 'titan', 'kirov', 'carrier', 'mcv'].includes(e.type);
+          const rad = e.kind === 'building'
+            ? Math.max(e.w || 2, e.h || 2) * 0.76
+            : Math.max(rec.r * 1.38, bigUnit ? 1.38 : 0.94);
           const arcMat = new THREE.MeshBasicMaterial({
             color: 0xff3f36, transparent: true, opacity: 0.88,
             side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
