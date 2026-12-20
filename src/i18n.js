@@ -448,7 +448,7 @@ export function locArmor(armor) {
 
 export function locStance(stance) {
   if (!isEn()) {
-    return { hold: '固守', guard: '警戒', patrol: '巡逻', attackmove: '攻击移动', attack: '攻击', attackBridge: '轰炸大桥', garrison: '进驻堡垒', embark: '登艇', move: '移动', harvest: '采矿', capture: '占领' }[stance] || stance;
+    return { hold: '固守', guard: '警戒', patrol: '巡逻', attackmove: '攻击移动', attack: '攻击', attackBridge: '轰炸大桥', garrison: '进驻堡垒', embark: '登艇', fieldRepair: '战地焊修', move: '移动', harvest: '采矿', capture: '占领' }[stance] || stance;
   }
   return EN_STANCES[stance] || stance;
 }

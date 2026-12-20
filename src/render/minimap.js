@@ -122,10 +122,15 @@ export class Minimap {
       if (!visibleToPlayer(w, e)) continue;
       ctx.fillStyle = SIDE_COLORS[w.paint(e.side)];
       if (e.kind === 'building') {
-        ctx.fillRect(e.x * s - 2.2, e.y * s - 2.2, 4.4, 4.4);
-        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-        ctx.lineWidth = 0.8;
-        ctx.strokeRect(e.x * s - 2.2, e.y * s - 2.2, 4.4, 4.4);
+        if (e.type === 'fuel_depot') {
+          ctx.fillStyle = '#ff6e2a';
+          ctx.fillRect(e.x * s - 1.8, e.y * s - 1.8, 3.6, 3.6);
+        } else {
+          ctx.fillRect(e.x * s - 2.2, e.y * s - 2.2, 4.4, 4.4);
+          ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+          ctx.lineWidth = 0.8;
+          ctx.strokeRect(e.x * s - 2.2, e.y * s - 2.2, 4.4, 4.4);
+        }
       } else if (e.type === 'harvester') {
         // 矿车画方块：经济单位一眼与战斗单位（圆点）区分
         ctx.fillRect(e.x * s - 1.5, e.y * s - 1.5, 3, 3);

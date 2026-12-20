@@ -685,6 +685,18 @@ export class Sound {
         break;
       }
       case 'boom': return this.bankBoom(e, S(e.x, e.y));
+      case 'fuelBlast': {
+        const out = S(e.x, e.y);
+        const pitch = e.chain ? 1.14 : 1.0;
+        // 战地油料弹药堆热压爆燃：厚重次低音胸震 + 柴油气浪嘶吼 + 铁桶金属撕裂余韵
+        this.thump(68 * pitch, 0.56, 0.95, out, 0);
+        this.noise({ dur: 0.46, type: 'lowpass', freq: 1180 * pitch, freqEnd: 150, gain: 0.74, out, pink: true });
+        this.whoosh(0.38, 2200 * pitch, 240, 0.48, out, 0.03);
+        this.tone({ freq: 520 * pitch, slideTo: 185, dur: 0.24, type: 'sawtooth', gain: 0.14, delay: 0.02, out, lp: 1800 });
+        this.eventHeat = Math.min(1.25, this.eventHeat + 0.32);
+        this.duckBuses(0.45, 0.58, 0.5, 0.55);
+        break;
+      }
       case 'flankCrit': {
         const out = S(e.x, e.y);
         // 侧背穿甲暴击：金属脆裂高频 + 穿透重锤低冲 + 清亮橙金暴击谐音
@@ -706,6 +718,17 @@ export class Sound {
       case 'sell': this.sell(S(e.x, e.y)); break;
       case 'buildStart': this.buildStart(e.kind || 'building'); break;
       case 'repair': this.repair(e.on !== false, S(e.x, e.y)); break;
+      case 'weld': {
+        const now = this.ctx.currentTime;
+        if (!e.patch && now - (this.last.weld || 0) < 0.26) break;
+        this.last.weld = now;
+        const out = S(e.x, e.y);
+        // 高频电弧焊枪滋滋电火花声（建筑紧急抢修附加稳压液压闭合提示音）
+        this.noise({ dur: e.patch ? 0.18 : 0.09, type: 'bandpass', freq: 3400 + Math.random() * 900, gain: e.patch ? 0.28 : 0.16, out });
+        this.tone({ freq: e.patch ? 880 : 1240, slideTo: e.patch ? 1320 : 960, dur: e.patch ? 0.14 : 0.06, type: 'sawtooth', gain: e.patch ? 0.10 : 0.055, out, lp: 3200 });
+        if (e.patch) this.tone({ freq: 523, slideTo: 784, dur: 0.16, type: 'triangle', gain: 0.12, delay: 0.05, out });
+        break;
+      }
       case 'ready': {
         const k = e.kind || 'building';
         this.ready(k);

@@ -1528,6 +1528,38 @@ const shots = [
     const { lanLobby } = window.__dbg;
     lanLobby?.openP2pTab?.();
   })()`, wait: 1 },
+  { name: 'gameplay-tactical-depth-v31', url: '?ff&map=urban&quality=medium&seed=7311', prepare: `(() => {
+    const { world, renderer, ui, game } = window.__dbg;
+    for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) world.fog[world.idx(x, y)] = 2;
+    world.fogVersion++;
+    renderer.setTimeOfDay('dusk');
+    const cx = 48, cy = 48;
+    // 防御塔与地堡黄昏探照灯 + 战地油料弹药堆 + 前线工程师电弧焊修泰坦 + 选中猎豹重甲方向弧 + 3D 飘字
+    const laser = world.addBuilding('player', 'laser', 43, 50);
+    if (laser) laser.dir = -0.45;
+    const depotA = world.addBuilding('neutral', 'fuel_depot', 50, 45);
+    const depotB = world.addBuilding('neutral', 'fuel_depot', 52, 45);
+    const titan = world.addUnit('player', 'titan', 46.2, 49.4);
+    if (titan) { titan.hp = 540; titan.dir = -0.35; }
+    const eng = world.addUnit('player', 'engineer', 44.6, 50.1);
+    if (eng && titan) world.issueCommand('player', { type: 'fieldRepair', ids: [eng.id], targetId: titan.id });
+    const tankSel = world.addUnit('player', 'cheetah', 48.0, 51.0);
+    if (tankSel) { tankSel.dir = -0.55; game.selection.clear(); game.selection.add(tankSel.id); }
+    const foe = world.addUnit('enemy', 'tyrant', 50.8, 46.8);
+    if (foe) { foe.hp = 240; foe.dir = 0.6; }
+    // 推进 8 帧让工程师焊修弧光与探照灯就位，并注入连锁殉爆与侧背暴击特效展示全套反馈
+    for (let i = 0; i < 8; i++) { world.tick(); world.events.length = 0; }
+    world.fx.push({ type: 'fuelBlast', x: 51.0, y: 45.2, r: 4.2, chain: true, side: 'player', ttl: 26, max: 26 });
+    world.fx.push({ type: 'flankCrit', x: 50.8, y: 46.8, dir: 2.3, ttl: 16, max: 16 });
+    if (eng && titan) world.fx.push({ type: 'weldArc', x1: eng.x, y1: eng.y, x2: titan.x, y2: titan.y, side: 'player', ttl: 12, max: 12 });
+    renderer.cam.x = cx; renderer.cam.y = cy + 0.8;
+    renderer.cam.dist = 18.5;
+    renderer.snapCamera();
+    ui.update();
+    renderer.render();
+    renderer.render();
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

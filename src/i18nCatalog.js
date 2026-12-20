@@ -47,6 +47,7 @@ export const EN_ITEMS = {
   uplink: 'Tech Satellite Uplink',
   bridge_hut: 'Bridge Repair Hut',
   bunker_civ: 'Urban Garrison Bunker',
+  fuel_depot: 'Explosive Fuel Depot',
   // 8 Upgrades
   ap: 'AP Munitions',
   composite: 'Composite Armor',
@@ -147,6 +148,7 @@ export const EN_STANCES = {
   attackBridge: 'Demolish Bridge',
   garrison: 'Garrisoning',
   embark: 'Boarding',
+  fieldRepair: 'Field Repair',
 };
 
 export const EN_ARMOR = { light: 'Light', heavy: 'Heavy', air: 'Air' };
