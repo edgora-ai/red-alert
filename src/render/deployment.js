@@ -90,16 +90,19 @@ function landscape(canvas, map) {
     }
     c.restore();
   };
-  const colors = map === 'plains' ? ['#96b4a5','#a2ad62','#566946','#182f30'] : ['#52748b','#304d65','#162f45','#091b2e'];
+  const colors = map === 'plains' ? ['#96b4a5','#a2ad62','#566946','#182f30']
+    : map === 'arctic' ? ['#cfe6f7','#9ec3df','#5a82a6','#1e3b56']
+    : map === 'urban' ? ['#6b6172','#494e62','#283040','#111722']
+    : ['#52748b','#304d65','#162f45','#091b2e'];
   for (let level = 0; level < 4; level++) {
-    const floor = base + level * .086, peak = map === 'plains' ? .052 : .21;
+    const floor = base + level * .086, peak = map === 'plains' ? .052 : map === 'arctic' ? .27 : map === 'urban' ? .12 : .21;
     const offset = level * 623;
-    const g = gradient(c.createLinearGradient(0, h * (floor - peak), 0, h * (floor + .08)), colors[level], level === 3 ? '#04121f' : '#a4bac1');
+    const g = gradient(c.createLinearGradient(0, h * (floor - peak), 0, h * (floor + .08)), colors[level], level === 3 ? '#04121f' : map === 'arctic' ? '#eef8ff' : '#a4bac1');
     for (let x = 0; x < w; x++) {
       const tx = x / w * 15 + offset;
       const y = h * (floor + peak * (n(tx) * .99 + n(tx * 4) * .54 + n(tx * 12) * .19 + n(tx * 31) * .081 + n(tx * 93) * .05 - .33));
       c.fillStyle = g; c.fillRect(x, Math.floor(y), 1, h);
-      if (level < 3 && map !== 'plains' && rand() < (small ? .08 : .026)) tower(x, y, h * (.016 + .07 * rand()), level);
+      if (level < 3 && map !== 'plains' && map !== 'arctic' && rand() < (small ? (map === 'urban' ? .22 : .08) : .026)) tower(x, y, h * (.016 + .07 * rand()), level);
     }
     if (level === 1 && !small) {
       for (const [x, height] of [[.46, .15],[.505,.225],[.894,.196],[.983,.32]]) tower(w * x, h * .81, h * height, 1);
@@ -114,6 +117,13 @@ function landscape(canvas, map) {
     c.fillStyle = '#5ccfff'; c.beginPath(); c.moveTo(141, 82); c.bezierCurveTo(40,130,260,94,60,192); c.lineTo(200,192); c.bezierCurveTo(249,84,70,130,141,82); c.fill();
   }
   if (map === 'maze') for (let i = 0; i < 7; i++) tower(i * 50, 155, 75 + rand() * 70, 1);
+  if (map === 'urban') {
+    for (let i = 0; i < 9; i++) tower(14 + i * 34, 150, 56 + rand() * 82, 2);
+    glow(w * .52, h * .58, h * .28, '#ff9c4844');
+  }
+  if (map === 'arctic') {
+    glow(w * .5, h * .34, h * .38, '#90eeff55');
+  }
   if (map === 'standard') tower(164, 128, 103, 2);
   if (!small) {
     for (let i = 0; i < 180; i++) {
@@ -149,7 +159,7 @@ function disposeHangarModel(group) {
     if (!m.isMesh) return;
     if (m.geometry) geos.add(m.geometry);
     if (m.material) {
-      if (m.material.map && !isHeroSharedTexture(m.material.map)) maps.add(m.material.map);
+      if (m.material.map && !isHeroSharedTexture(m.material.map) && !m.material.map.userData?.shared) maps.add(m.material.map);
       mats.add(m.material);
     }
   });
@@ -185,11 +195,13 @@ function createTurntable() {
     new THREE.MeshStandardMaterial({ color: 0x101c28, roughness: 0.3, metalness: 0.85 }),
   );
   pad.position.y = -0.05;
+  pad.receiveShadow = true;
   const innerPad = new THREE.Mesh(
     new THREE.CylinderGeometry(1.22, 1.28, 0.03, 36),
     new THREE.MeshStandardMaterial({ color: 0x192a3c, roughness: 0.4, metalness: 0.78 }),
   );
   innerPad.position.y = 0.01;
+  innerPad.receiveShadow = true;
   const ring1 = new THREE.Mesh(
     new THREE.TorusGeometry(1.54, 0.022, 10, 56),
     new THREE.MeshBasicMaterial({ color: 0x38ecff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }),
@@ -308,15 +320,25 @@ export function showDeployment() {
   if (!gl) { landscape(bg); return; }
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
+  renderer.toneMappingExposure = 1.12;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(31, 1, .1, 40);
   const envRT = createStudioEnv(renderer);
   scene.environment = envRT.texture;
-  scene.add(new THREE.HemisphereLight(0xd8eeff, 0x304a72, 1.15));
-  const key = new THREE.DirectionalLight(0xfff1d8, 2.75), rim = new THREE.DirectionalLight(0x5fcfff, 4.8);
-  const fill = new THREE.DirectionalLight(0x98c4e8, 0.95);
-  key.position.set(2.4, 4.2, -1.8); rim.position.set(-2.2, 1.4, 3.2); fill.position.set(1.5, 1.2, 2.8);
+  scene.add(new THREE.HemisphereLight(0xd4e8fa, 0x263952, 1.05));
+  const key = new THREE.DirectionalLight(0xfff0d4, 3.05), rim = new THREE.DirectionalLight(0x60d2ff, 4.4);
+  const fill = new THREE.DirectionalLight(0x8bb6dc, 0.85);
+  key.position.set(2.4, 4.4, -2.2); rim.position.set(-2.4, 1.6, 3.0); fill.position.set(1.6, 1.2, 2.8);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.camera.left = key.shadow.camera.bottom = -3.0;
+  key.shadow.camera.right = key.shadow.camera.top = 3.0;
+  key.shadow.camera.near = 0.5;
+  key.shadow.camera.far = 14;
+  key.shadow.bias = -0.0008;
+  key.shadow.normalBias = 0.02;
   scene.add(key, rim, fill);
   const turntable = createTurntable();
   turntable.visible = false;
@@ -418,8 +440,8 @@ export function showDeployment() {
       model.rotation.z = -.15 + Math.sin(t * .71) * .025;
       model.rotation.y += ((cursor * .23 + dragYaw + Math.sin(t * .36) * .085) - model.rotation.y) * .06;
     } else {
-      // 切换机型时从最具威慑力的前 3/4 英雄视角平缓展示（支持鼠标左键拖拽 360° 自由旋转）
-      const baseYaw = { titan: 0.58, apoc: 0.42, prism: 0.52, kirov: 0.36, carrier: 0.32 }[ud.showcaseKind] ?? 0.4;
+      // 切换机型时以最具威慑力的前 3/4 英雄视角平缓展示（正对头雕/主炮/胸口反应堆，支持左键 360° 拖拽检视）
+      const baseYaw = { titan: 1.32, apoc: 0.72, prism: 0.86, kirov: 0.58, carrier: 0.48 }[ud.showcaseKind] ?? 0.65;
       model.rotation.x = 0.04;
       model.rotation.z = 0;
       model.rotation.y = baseYaw + localT * 0.16 + cursor * 0.6 + dragYaw;

@@ -15,39 +15,40 @@ const COPPER = 0xd4883e;
 
 function heroPalette(side) {
   const isP = side === 'player', isE = side === 'enemy';
-  const accentHex = isP ? 0x38ecff : isE ? 0xff4522 : (PAINT_HEX[side] ?? 0xffd268);
+  const accentHex = isP ? 0x4ae8ff : isE ? 0xff4e26 : (PAINT_HEX[side] ?? 0xffd268);
   return {
-    paint: isP ? 0x166fd8 : isE ? 0xc2241d : (PAINT_HEX[side] ?? 0xb89c54),
-    paintDark: isP ? 0x0f3f7a : isE ? 0x6e1614 : 0x5c4c2a,
-    trim: isP ? 0xe2eef8 : isE ? 0xeab474 : 0xe4d9b5,
-    deep: isP ? 0x1f364e : isE ? 0x451a1b : 0x3d4854,
-    steel: 0x5a6c80,
-    carbon: 0x151d26,
+    // 成熟写实军工科幻涂装（海军钴钢蓝 / 氧化铁红 / 钛陶瓷白 / 枪钢深碳），告别饱和玩具积木色
+    paint: isP ? 0x26598a : isE ? 0x9e251e : (PAINT_HEX[side] ?? 0xa68e4c),
+    paintDark: isP ? 0x152e4a : isE ? 0x521513 : 0x4f4225,
+    trim: isP ? 0xcad7e4 : isE ? 0xd6a670 : 0xd8ceb0,
+    deep: isP ? 0x1c2f44 : isE ? 0x3b1819 : 0x35404b,
+    steel: 0x4e5f72,
+    carbon: 0x161e28,
     ink: 0x0d131c,
-    glass: isP ? 0x0d3650 : 0x3d1612,
+    glass: isP ? 0x0e334a : 0x3a1612,
     accentHex,
-    amberHex: 0xffa834,
-    redHex: 0xff351e,
-    goldHex: 0xffd25a,
+    amberHex: 0xffaa38,
+    redHex: 0xd93422,
+    goldHex: 0xdcb14e,
   };
 }
 
 function pbr(color, o = {}) {
-  const useWear = !o.em && !o.map && !o.noWear && (o.metal ?? 0.45) >= 0.25 && (o.metal ?? 0.45) <= 0.85;
+  const useWear = !o.em && !o.map && !o.noWear && (o.metal ?? 0.45) >= 0.25 && (o.metal ?? 0.45) <= 0.88;
   const armor = useWear ? armorPbr() : null;
   return new THREE.MeshStandardMaterial({
     color: o.map ? 0xffffff : color,
-    map: o.map ?? null,
+    map: o.map ?? armor?.albedoMap ?? null,
     normalMap: armor?.normalMap ?? null,
-    normalScale: new THREE.Vector2(0.14, 0.14),
+    normalScale: new THREE.Vector2(o.ns ?? 0.48, o.ns ?? 0.48),
     roughnessMap: armor?.roughnessMap ?? null,
-    roughness: o.rough ?? (armor ? 0.46 : 0.38),
-    metalness: o.metal ?? (armor ? 0.62 : 0.48),
+    roughness: o.rough ?? (armor ? 0.50 : 0.36),
+    metalness: o.metal ?? (armor ? 0.58 : 0.48),
     emissive: o.em ?? 0x000000,
     emissiveIntensity: o.emi ?? 1,
     transparent: o.alpha !== undefined,
     opacity: o.alpha ?? 1,
-    envMapIntensity: o.env ?? 1.35,
+    envMapIntensity: o.env ?? 1.45,
     side: o.side ?? THREE.FrontSide,
   });
 }
@@ -513,18 +514,21 @@ export function buildHeroTitan(side) {
       arm.add(bevelBox(0.04, 0.16, 0.105, mCopper, cx, 0, 0));
     }
     arm.add(bevelBox(0.14, 0.17, 0.12, mTrim, 0.14 + len, 0, 0));
-    // 左前臂挂载「神盾」全息能量塔盾（装甲框架 + 半透明发光六边形能量盾面！）
+    // 左前臂挂载「神盾」镂空力场发射框架塔盾（外置轻盈镂空装甲骨架 + 透明全息六角力场，不遮挡机体胸口与主炮！）
     if (s > 0) {
       const buckler = new THREE.Group();
-      buckler.position.set(0.24, 0.04, 0.16);
-      buckler.rotation.set(0.12, -0.22, 0.08);
-      const shieldPts = [[-0.26, -0.44], [0.26, -0.44], [0.36, -0.14], [0.32, 0.34], [0, 0.52], [-0.32, 0.34], [-0.36, -0.14]];
-      buckler.add(bevelPlate(shieldPts, 0.035, mPaint, { x: 0, y: 0, z: 0, bevel: 0.015 }));
-      const innerPts = [[-0.18, -0.34], [0.18, -0.34], [0.26, -0.1], [0.22, 0.26], [0, 0.4], [-0.22, 0.26], [-0.26, -0.1]];
-      buckler.add(bevelPlate(innerPts, 0.048, mTrim, { x: 0, y: 0, z: 0.015, bevel: 0.01 }));
-      const energyPts = [[-0.32, -0.52], [0.32, -0.52], [0.44, -0.16], [0.38, 0.4], [0, 0.62], [-0.38, 0.4], [-0.44, -0.16]];
-      buckler.add(bevelPlate(energyPts, 0.01, mGlowSoft, { x: 0, y: 0, z: 0.03, bevel: 0, noShadow: true }));
-      buckler.add(bevelBox(0.06, 0.34, 0.03, mGold, 0, 0.04, 0.045));
+      buckler.position.set(0.16, 0.02, 0.20);
+      buckler.rotation.set(0.10, -0.34, 0.06);
+      // 镂空双轨合金盾骨（上下两道倾斜发射臂 + 中央弧光发生器）
+      buckler.add(bevelPlate([[-0.12, -0.38], [0.12, -0.38], [0.16, -0.06], [0.10, 0.42], [-0.10, 0.42], [-0.16, -0.06]], 0.032, mPaintD, { x: 0, y: 0, z: 0, bevel: 0.012 }));
+      buckler.add(bevelBox(0.06, 0.56, 0.042, mTrim, 0, 0.02, 0.016));
+      buckler.add(bevelBox(0.28, 0.055, 0.045, mSteel, 0, 0.18, 0.015));
+      buckler.add(bevelBox(0.30, 0.055, 0.045, mSteel, 0, -0.16, 0.015));
+      buckler.add(bevelBox(0.045, 0.28, 0.028, mGold, 0, 0.04, 0.034));
+      buckler.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.014, 8, 20), mGlow), 0, 0.04, 0.032, { noShadow: true }));
+      // 通透半透明能量盾膜（呈现科幻科技锋芒，零灰厚板遮挡感）
+      const energyPts = [[-0.28, -0.46], [0.28, -0.46], [0.38, -0.12], [0.34, 0.36], [0, 0.54], [-0.34, 0.36], [-0.38, -0.12]];
+      buckler.add(bevelPlate(energyPts, 0.008, glowMat(P.accentHex, 0.24, true, THREE.DoubleSide), { x: 0, y: 0, z: 0.038, bevel: 0, noShadow: true }));
       arm.add(buckler);
     }
     arm.add(pipeTube([[-0.44, 0.16, -s * 0.12], [-0.34, -0.08, s * 0.04], [-0.06, -0.05, s * 0.02]], 0.02, mDark, { tubular: 12 }));

@@ -62,6 +62,24 @@ function addUnitNear(world, side, type, x, y) {
 }
 
 export const CAMPAIGN_MISSIONS = {
+  first_contact: {
+    id: 'first_contact',
+    act: '序章',
+    name: '破晓突围',
+    map: 'standard',
+    seed: 1091,
+    difficulty: 'easy',
+    tod: 'dawn',
+    weather: 'mist',
+    fund: 5500,
+    desc: '3 分钟高燃开局！率光棱指挥官、喷火突击队与工程师直扑前沿地堡与装甲纵队，瞬享清剿、抢修与空降破阵！',
+    bonusDesc: '支线悬赏：清除前沿敌军驻防地堡或回收战车残骸（+$800 & 战术狂热 +40%）',
+    stages: [
+      '率光棱指挥官与喷火队击穿前沿地堡与红军装甲先锋',
+      '轨道光棱增援就位！做出战术抉择，直捣红军前沿指挥所',
+      '摧毁红军前沿建造厂，完成 3 分钟破晓突围！',
+    ],
+  },
   bridge_hold: {
     id: 'bridge_hold',
     act: '第 I 幕',
@@ -116,9 +134,45 @@ export const CAMPAIGN_MISSIONS = {
       '彻底摧毁红军总司令部，赢下未来战争最终胜利',
     ],
   },
+  urban_purge: {
+    id: 'urban_purge',
+    act: '第 IV 幕',
+    name: '废墟清剿',
+    map: 'urban',
+    seed: 6104,
+    difficulty: 'normal',
+    tod: 'dusk',
+    weather: 'rain',
+    fund: 8500,
+    desc: '暴雨暮色中的废墟都市！红军游击军团盘踞十字路口四座钢筋地堡，率喷火兵、狙击手与光棱纵队逐栋清剿！',
+    bonusDesc: '支线悬赏：清除或夺取全部 3 座敌军市区驻防地堡（+$1,600 & 战术狂热 +40%）',
+    stages: [
+      '率喷火与狙击小队突破市区大道，清除敌军驻防地堡群',
+      '巷战奇兵到位！做出战术抉择并击溃敌方游击装甲反扑',
+      '强攻废墟都市东北红军前线指挥部',
+    ],
+  },
+  arctic_citadel: {
+    id: 'arctic_citadel',
+    act: '第 V 幕',
+    name: '极地决战',
+    map: 'arctic',
+    seed: 9502,
+    difficulty: 'hard',
+    tod: 'dawn',
+    weather: 'snow',
+    fund: 13000,
+    desc: '风雪呼啸的极地冰湖要塞！沃尔科夫亲率双天启与英雄重甲死守雪原堡垒，率空天舰队与王牌泰坦终结极地战局！',
+    bonusDesc: '支线悬赏：4 分钟内击破敌方重甲英雄沃尔科夫或天启旗舰（+$2,200 & 离子炮冷却 -30s）',
+    stages: [
+      '抢占雪原高地，击溃沃尔科夫极地近卫天启与英雄小队',
+      '极光破雪！携手 Lv3 陨星航母与战术抉择强渡冰湖总攻',
+      '彻底摧毁红军极地最高要塞，夺取最终和平',
+    ],
+  },
 };
 
-export const CAMPAIGN_ORDER = ['bridge_hold', 'obsidian_core', 'orbital_endgame'];
+export const CAMPAIGN_ORDER = ['first_contact', 'bridge_hold', 'obsidian_core', 'orbital_endgame', 'urban_purge', 'arctic_citadel'];
 
 function spawnDropUnit(world, side, type, x, y, usePod = false) {
   const u = addUnitNear(world, side, type, x, y);
@@ -142,6 +196,10 @@ export class CampaignDirector {
     this.bonusDone = false;
     this.initEnemyNpowers = 0;
     this.initEnemyFlagships = 0;
+    this.initWrecks = 0;
+    this.prologueBunkerId = null;
+    this.urbanBunkerIds = [];
+    this.initArcticBosses = 0;
     this.setup();
   }
 
@@ -215,7 +273,72 @@ export class CampaignDirector {
     const px = pYard?.x ?? 18, py = pYard?.y ?? 78;
     const ex = eYard?.x ?? 78, ey = eYard?.y ?? 18;
 
-    if (m.id === 'bridge_hold') {
+    if (m.id === 'first_contact') {
+      addBuildingNear(w, 'player', 'power', px - 4, py + 2);
+      addBuildingNear(w, 'player', 'barracks', px + 4, py - 2);
+      addBuildingNear(w, 'player', 'factory', px + 5, py + 3);
+      const hx = Math.min(w.w - 18, px + 14), hy = Math.max(18, py - 14);
+      const hero = addUnitNear(w, 'player', 'vanguard', hx, hy);
+      if (hero) w.addXp(hero, 140);
+      for (const [t, dx, dy] of [
+        ['cheetah', -2.0, 1.4], ['cheetah', 1.8, 1.6],
+        ['flamer', -1.2, -1.6], ['flamer', 1.4, -1.5],
+        ['engineer', -2.6, 2.8],
+      ]) {
+        addUnitNear(w, 'player', t, hx + dx, hy + dy);
+      }
+      // 前沿可回收残骸（工程师一开局即可抢修赚取 $260 军费）
+      if (Array.isArray(w.wrecks)) {
+        w.wrecks.push({
+          id: 90001,
+          unitType: 'tyrant',
+          side: 'enemy',
+          x: hx + 4.5,
+          y: hy - 4.5,
+          value: 260,
+          ttl: 6000,
+          max: 6000,
+        });
+        this.initWrecks = w.wrecks.length;
+      }
+      // 前沿敌军驻防民用堡垒 + 立即接战的装甲先锋
+      const fx = Math.min(w.w - 12, hx + 11), fy = Math.max(12, hy - 11);
+      const bunker = addBuildingNear(w, 'enemy', 'bunker_civ', fx, fy);
+      if (bunker) {
+        this.prologueBunkerId = bunker.id;
+        bunker.garrison = bunker.garrison || [];
+        for (let i = 0; i < 2; i++) {
+          const g = addUnitNear(w, 'enemy', 'rifle', fx + i - 0.5, fy + 2.2);
+          if (g) {
+            g.garrisonedIn = bunker.id;
+            bunker.garrison.push(g.id);
+          }
+        }
+      }
+      const vanguardFoes = [];
+      for (const [t, dx, dy] of [['tyrant', -2.2, 2.4], ['cheetah', 2.0, 2.8], ['rifle', -0.8, 3.6], ['rifle', 1.2, 3.4]]) {
+        const u = addUnitNear(w, 'enemy', t, fx + dx, fy + dy);
+        if (u) vanguardFoes.push(u.id);
+      }
+      if (vanguardFoes.length) w.issueCommand('enemy', { type: 'attackmove', ids: vanguardFoes, x: hx + 2, y: hy - 2 });
+      // 紧凑前沿红军基地（保证 2~3 分钟爽快通关节奏）
+      addBuildingNear(w, 'enemy', 'power', ex - 4, ey + 2);
+      addBuildingNear(w, 'enemy', 'factory', ex - 4, ey + 6);
+      if (eYard) eYard.hp = Math.round(eYard.maxHp * 0.78);
+      this.eva('ally_cmd', '陈凛上校 · 破晓突击群', 'ally', `${m.act}《${m.name}》`,
+        '3 分钟闪电突围！光棱指挥官与喷火小队已直抵前线——先烧穿敌军地堡、抢修战地残骸，轨道增援 22 秒后空降！');
+      w.events.push({
+        type: 'characterComms',
+        speaker: 'hero',
+        tone: 'gold',
+        callsignZh: '光棱指挥官「星穹一号」',
+        callsignEn: 'PRISM VANGUARD "NOVA-1"',
+        titleZh: '破晓突击 · 武器全开',
+        titleEn: 'FIRST CONTACT · WEAPONS HOT',
+        lineZh: '光棱阵列已充能完毕！喷火组跟我压制前方地堡，工程师顺手回收路旁战车残骸！',
+        lineEn: 'Prism array hot! Flamers on me to clear that bunker—Engineer, salvage that armored wreck!',
+      });
+    } else if (m.id === 'bridge_hold') {
       addBuildingNear(w, 'player', 'power', px - 4, py + 2);
       addBuildingNear(w, 'player', 'barracks', px + 4, py - 2);
       addBuildingNear(w, 'player', 'factory', px + 5, py + 3);
@@ -279,6 +402,64 @@ export class CampaignDirector {
       this.initEnemyFlagships = w.unitsOf('enemy').filter(u => u.type === 'carrier' || u.type === 'kirov').length;
       this.eva('enemy', '沃尔科夫元帅 · 加密广播', 'danger', `${m.act}《${m.name}》`,
         '「陨星」空天航母与基洛夫舰队已封锁夜空！指挥官，今夜平原将是你们的钢铁坟场！');
+    } else if (m.id === 'urban_purge') {
+      addBuildingNear(w, 'player', 'power', px - 4, py + 2);
+      addBuildingNear(w, 'player', 'barracks', px + 4, py - 2);
+      addBuildingNear(w, 'player', 'factory', px + 5, py + 3);
+      addBuildingNear(w, 'player', 'radar', px + 1, py - 5);
+      addUnitNear(w, 'player', 'vanguard', px + 10, py - 10);
+      for (const [uType, dx, dy] of [
+        ['flamer', 11, -9], ['flamer', 9, -11], ['flamer', 12, -11],
+        ['sniper', 8, -9], ['sniper', 10, -8],
+        ['cheetah', 12, -8], ['cheetah', 8, -12],
+      ]) {
+        addUnitNear(w, 'player', uType, px + dx, py + dy);
+      }
+      // 敌军在市区 3 座交叉路口地堡重兵驻防
+      const civBunkers = [...w.entities.values()].filter(b => b.kind === 'building' && b.type === 'bunker_civ' && !b.dead);
+      for (const b of civBunkers.slice(0, 3)) {
+        b.side = 'enemy';
+        b.garrison = b.garrison || [];
+        for (let i = 0; i < 3; i++) {
+          const g = addUnitNear(w, 'enemy', i === 0 ? 'rocket' : 'rifle', b.x + i - 1, b.y + 2);
+          if (g) {
+            g.garrisonedIn = b.id;
+            b.garrison.push(g.id);
+          }
+        }
+        this.urbanBunkerIds.push(b.id);
+      }
+      for (const [uType, dx, dy] of [['tyrant', -7, 7], ['mlrs', -9, 9], ['flamer', -6, 9]]) {
+        addUnitNear(w, 'enemy', uType, ex + dx, ey + dy);
+      }
+      this.eva('ally_cmd', '陈凛上校 · 城市清剿组', 'ally', `${m.act}《${m.name}》`,
+        '暴雨倾盆的废墟都市！红军诡诈游击队把 3 座十字路口堡垒变成了死亡火力网——用喷火兵清楼、狙击手点杀，撕开城中大道！');
+    } else if (m.id === 'arctic_citadel') {
+      addBuildingNear(w, 'player', 'power', px - 4, py + 2);
+      addBuildingNear(w, 'player', 'factory', px + 5, py + 2);
+      addBuildingNear(w, 'player', 'radar', px + 2, py - 4);
+      addBuildingNear(w, 'player', 'npower', px - 4, py - 4);
+      w.upgrades.player.owned.add('super');
+      w.upgrades.enemy.owned.add('super');
+      w.superCd.player = 28 * TICK_RATE;
+      w.superCd.enemy = 65 * TICK_RATE;
+      const t = addUnitNear(w, 'player', 'titan', px + 9, py - 9);
+      if (t) w.addXp(t, 300);
+      for (const [uType, dx, dy] of [['prism', 8, -7], ['prism', 10, -8], ['aurora', 7, -10], ['aurora', 11, -10], ['longsword', 6, -8], ['hovercraft', 12, -12]]) {
+        addUnitNear(w, 'player', uType, px + dx, py + dy);
+      }
+      addBuildingNear(w, 'enemy', 'npower', ex - 5, ey + 4);
+      addBuildingNear(w, 'enemy', 'tesla', ex - 8, ey + 6);
+      addBuildingNear(w, 'enemy', 'tesla', ex - 6, ey + 9);
+      const vHero = addUnitNear(w, 'enemy', 'volkov', ex - 9, ey + 9);
+      if (vHero) w.addXp(vHero, 260);
+      for (const [uType, dx, dy] of [['apoc', -8, 8], ['apoc', -11, 10], ['kirov', -7, 11], ['tyrant', -12, 8]]) {
+        const u = addUnitNear(w, 'enemy', uType, ex + dx, ey + dy);
+        if (u && uType === 'apoc') w.addXp(u, 220);
+      }
+      this.initArcticBosses = w.unitsOf('enemy').filter(u => u.type === 'volkov' || u.type === 'apoc').length;
+      this.eva('enemy', '沃尔科夫元帅 · 极地最高要塞', 'danger', `${m.act}《${m.name}》`,
+        '暴雪就是我的铁幕！欢迎来到极地冰湖要塞——我和双天启近卫队亲自在此等候你们！');
     }
 
     w.events.push({ type: 'weatherShift', tod: m.tod, weather: m.weather, lightning: m.weather === 'rain' });
@@ -305,7 +486,43 @@ export class CampaignDirector {
     const m = this.mission;
     const eYard = w.buildingsOf('enemy').find(b => b.type === 'yard');
 
-    if (m.id === 'bridge_hold') {
+    if (m.id === 'first_contact') {
+      const bunker = this.prologueBunkerId != null ? w.entities.get(this.prologueBunkerId) : null;
+      const bunkerCleared = this.prologueBunkerId != null && (!bunker || bunker.dead || bunker.side !== 'enemy');
+      const wreckSalvaged = this.initWrecks > 0 && Array.isArray(w.wrecks) && w.wrecks.length < this.initWrecks;
+      if (!this.bonusDone && (bunkerCleared || wreckSalvaged)) {
+        this.completeBonus(800,
+          wreckSalvaged ? '战地残骸成功抢修回收！' : '前沿驻防地堡成功拔除！',
+          '前沿突破赏金 $800 与 +40% 战术狂热已入账！乘胜追击红军指挥所！');
+      }
+      if (!this.beats.has('prologueDrop') && (w.tickCount >= 22 * TICK_RATE || w.stats.player.kills >= 3)) {
+        this.beats.add('prologueDrop');
+        const pYard = w.buildingsOf('player')[0];
+        const dx = Math.min(w.w - 14, (pYard?.x ?? 18) + 18);
+        const dy = Math.max(14, (pYard?.y ?? 78) - 18);
+        const p1 = spawnDropUnit(w, 'player', 'prism', dx - 1.5, dy, true);
+        if (p1) w.addXp(p1, 140);
+        spawnDropUnit(w, 'player', 'cheetah', dx + 1.8, dy + 0.8, true);
+        spawnDropUnit(w, 'player', 'rifle', dx, dy + 2.0, false);
+        w.events.push({ type: 'podLand', x: dx, y: dy });
+        w.events.push({ type: 'weatherShift', tod: 'day', weather: 'clear', lightning: false });
+        this.banner('gold', '破晓轨道增援降临', '老兵光棱坦克与猎豹纵队已空降前线！选择强攻方案直捣敌营！');
+        this.eva('enemy', '沃尔科夫元帅 · 前线警告', 'danger', '竟然突破了我的前沿警戒线？',
+          '有点意思，新人指挥官！让我看看你们挡不挡得住我的反击装甲！');
+        offerTacticalChoice(w, '✦ 序章高潮 · 破晓强攻抉择', '立即挑选前线增援，一举推平红军前沿基地', [
+          { id: 'drop_prism', tag: '光棱破拆', name: '空投双老兵光棱', desc: '立即空降 2 台老兵光棱坦克，远程融化红军防御与建造厂', tone: 'cyan' },
+          { id: 'surge_ammo', tag: '全军超频', name: '狂热冲锋 + $1,000', desc: '全军 14 秒狂热加速 + 35% 急救 + $1,000 军费', tone: 'gold' },
+          { id: 'drop_titan', tag: '铁拳降临', name: '空投泰坦机甲组', desc: '轨道空投 1 台老兵泰坦机甲与 1 台老兵猎豹 II', tone: 'amber' },
+        ]);
+        this.setStage(1);
+      }
+      if (!this.beats.has('prologueFinale') && eYard && eYard.hp < eYard.maxHp * 0.7) {
+        this.beats.add('prologueFinale');
+        this.eva('ally_cmd', '陈凛上校 · 总攻指令', 'gold', '敌军前沿基地濒临崩溃！',
+          '红军前沿建造厂已冒烟！全军集火最后一击，赢下破晓首胜！');
+        this.setStage(2);
+      }
+    } else if (m.id === 'bridge_hold') {
       // 支线悬赏：占领中立补给站
       if (!this.bonusDone && w.buildingsOf('player').some(b => b.type === 'outpost')) {
         this.completeBonus(1200, '河谷补给线已掌控', '工程师成功接管河谷前哨！额外军费 $1,200 与 40% 战术狂热已注入全军！');
@@ -428,6 +645,58 @@ export class CampaignDirector {
       }
       if (!this.beats.has('finale3') && eYard && eYard.hp < eYard.maxHp * 0.5) {
         this.beats.add('finale3');
+        this.setStage(2);
+      }
+    } else if (m.id === 'urban_purge') {
+      const remainingBunkers = this.urbanBunkerIds.filter(id => {
+        const b = w.entities.get(id);
+        return b && !b.dead && b.side === 'enemy' && (b.garrison?.length || 0) > 0;
+      }).length;
+      if (!this.bonusDone && this.urbanBunkerIds.length > 0 && remainingBunkers === 0) {
+        this.completeBonus(1600, '废墟市区全堡垒肃清！', '十字路口火力网已彻底拔除！战区嘉奖 $1,600 与 +40% 战术狂热已下发！');
+      }
+      if (!this.beats.has('urbanDrop') && (w.tickCount >= 32 * TICK_RATE || remainingBunkers <= 1 || w.stats.player.kills >= 5)) {
+        this.beats.add('urbanDrop');
+        const pYard = w.buildingsOf('player')[0];
+        const dx = Math.min(w.w - 16, (pYard?.x ?? 18) + 16);
+        const dy = Math.max(16, (pYard?.y ?? 78) - 16);
+        spawnDropUnit(w, 'player', 'titan', dx, dy, true);
+        spawnDropUnit(w, 'player', 'prism', dx + 2.2, dy - 1.2, true);
+        spawnDropUnit(w, 'player', 'flamer', dx - 1.6, dy + 1.6, false);
+        w.events.push({ type: 'podLand', x: dx, y: dy });
+        w.events.push({ type: 'weatherShift', tod: 'night', weather: 'rain', lightning: true });
+        this.banner('gold', '市区重装空降抵达', '泰坦机甲与光棱支援队降临都市大道，挑选强攻指令击穿废墟防线！');
+        this.eva('enemy', '沃尔科夫元帅 · 暗影游击频道', 'danger', '废墟巷战才刚刚开始！',
+          '烧掉几座地堡就以为赢了？火箭炮营，把整条中心大道炸平！');
+        offerTacticalChoice(w, '✦ 第 IV 幕高潮 · 都市清剿抉择', '选择你的巷战突破增援，直捣东北红军司令部');
+        this.setStage(1);
+      }
+      if (!this.beats.has('urbanFinale') && eYard && eYard.hp < eYard.maxHp * 0.55) {
+        this.beats.add('urbanFinale');
+        this.setStage(2);
+      }
+    } else if (m.id === 'arctic_citadel') {
+      const aliveBosses = w.unitsOf('enemy').filter(u => u.type === 'volkov' || u.type === 'apoc').length;
+      if (!this.bonusDone && this.initArcticBosses > 0 && aliveBosses < this.initArcticBosses && w.tickCount <= 240 * TICK_RATE) {
+        w.superCd.player = Math.max(0, (w.superCd.player || 0) - 30 * TICK_RATE);
+        this.completeBonus(2200, '斩首极地重甲旗舰！', '天基离子炮冷却缩短 30 秒 + $2,200 极地赏金！乘胜攻破雪原最高要塞！');
+      }
+      if (!this.beats.has('arcticDawn') && (w.tickCount >= 34 * TICK_RATE || aliveBosses <= 1)) {
+        this.beats.add('arcticDawn');
+        const pYard = w.buildingsOf('player')[0];
+        const rx = (pYard?.x ?? 18) + 8, ry = (pYard?.y ?? 78) - 8;
+        const aceCarrier = spawnDropUnit(w, 'player', 'carrier', rx, ry, true);
+        if (aceCarrier) w.addXp(aceCarrier, 680);
+        spawnDropUnit(w, 'player', 'titan', rx + 2.5, ry - 2.0, true);
+        w.events.push({ type: 'weatherShift', tod: 'day', weather: 'snow', lightning: false });
+        this.banner('gold', '极光破雪 · Lv3 陨星航母降临', '满级王牌「陨星」航母与泰坦增援抵达冰湖！发起终极总攻！');
+        this.eva('ally_cmd', '陈凛上校 · 极地联合司令部', 'gold', '极地终战 · 全军突击！',
+          '王牌航母已切入极地上空！选好最终增援，碾平沃尔科夫的雪原要塞！', 'reinf_arrived');
+        offerTacticalChoice(w, '✦ 第 V 幕终局 · 极地决战抉择', '挑选你的终极王牌力量，彻底终结极地战役');
+        this.setStage(1);
+      }
+      if (!this.beats.has('arcticFinale') && eYard && eYard.hp < eYard.maxHp * 0.5) {
+        this.beats.add('arcticFinale');
         this.setStage(2);
       }
     }

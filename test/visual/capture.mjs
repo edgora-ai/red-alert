@@ -1443,6 +1443,87 @@ const shots = [
     renderer.render();
     game.paused = true;
   })()`, wait: 3 },
+  { name: 'gameplay-prologue-hotdrop', url: '?ff&mission=first_contact&quality=medium&seed=1091', prepare: `(() => {
+    const { world, renderer, ui, game, drama } = window.__dbg;
+    const hero = world.unitsOf('player').find(u => u.type === 'vanguard');
+    const bunker = world.buildingsOf('enemy').find(b => b.type === 'bunker_civ');
+    const fx = hero ? (bunker ? (hero.x + bunker.x) * 0.5 : hero.x + 3) : 36;
+    const fy = hero ? (bunker ? (hero.y + bunker.y) * 0.5 : hero.y - 3) : 60;
+    if (hero) {
+      game.selection.clear();
+      game.selection.add(hero.id);
+    }
+    const playerUnits = world.unitsOf('player').filter(u => u.weapon).map(u => u.id);
+    if (playerUnits.length && bunker) world.issueCommand('player', { type: 'attackmove', ids: playerUnits, x: bunker.x, y: bunker.y });
+    for (let i = 0; i < 95; i++) {
+      world.tick();
+      drama?.consumeEvents?.(world.events, world);
+      world.events.length = 0;
+    }
+    drama?.showEva?.({
+      speaker: 'hero',
+      callsign: '光棱指挥官「星穹一号」',
+      tone: 'gold',
+      title: '破晓突击 · 武器全开',
+      text: '光棱阵列已充能完毕！喷火组压制前方地堡，工程师顺手抢修路旁残骸！',
+    }, 9);
+    renderer.cam.x = fx; renderer.cam.y = fy;
+    renderer.cam.dist = 20;
+    ui.update();
+    renderer.render();
+    game.paused = true;
+  })()`, wait: 3 },
+  { name: 'gameplay-urban-ruins', url: '?ff&mission=urban_purge&quality=medium&seed=6104', prepare: `(() => {
+    const { world, renderer, ui, game, drama } = window.__dbg;
+    for (let i = 0; i < 96; i++) {
+      for (let j = 0; j < 96; j++) world.fog[world.idx(j, i)] = 2;
+    }
+    world.fogVersion++;
+    const units = world.unitsOf('player').filter(u => u.weapon).map(u => u.id);
+    if (units.length) world.issueCommand('player', { type: 'attackmove', ids: units, x: 48, y: 48 });
+    for (let i = 0; i < 65; i++) {
+      world.tick();
+      drama?.consumeEvents?.(world.events, world);
+      world.events.length = 0;
+    }
+    renderer.cam.x = 46; renderer.cam.y = 49;
+    renderer.cam.dist = 25;
+    ui.update();
+    renderer.render();
+    game.paused = true;
+  })()`, wait: 1 },
+  { name: 'gameplay-arctic-citadel', url: '?ff&mission=arctic_citadel&quality=medium&seed=9502', prepare: `(() => {
+    const { world, renderer, ui, game, drama } = window.__dbg;
+    for (let i = 0; i < 96; i++) {
+      for (let j = 0; j < 96; j++) world.fog[world.idx(j, i)] = 2;
+    }
+    world.fogVersion++;
+    const titan = world.unitsOf('player').find(u => u.type === 'titan');
+    const apoc = world.unitsOf('enemy').find(u => u.type === 'apoc');
+    if (titan) { titan.x = 43.5; titan.y = 55.5; }
+    if (apoc) { apoc.x = 52.5; apoc.y = 43.5; }
+    const units = world.unitsOf('player').filter(u => u.weapon).map(u => u.id);
+    if (units.length) world.issueCommand('player', { type: 'attackmove', ids: units, x: 52, y: 44 });
+    for (let i = 0; i < 55; i++) {
+      world.tick();
+      drama?.consumeEvents?.(world.events, world);
+      world.events.length = 0;
+    }
+    renderer.cam.x = 48; renderer.cam.y = 50;
+    renderer.cam.dist = 27;
+    ui.update();
+    renderer.render();
+    game.paused = true;
+  })()`, wait: 1 },
+  { name: 'lobby-p2p-multiplayer', url: '?mode=campaign&quality=medium', prepare: `(() => {
+    const { lanLobby } = window.__dbg;
+    document.querySelector('.mode-btn[data-mode="campaign"]')?.click();
+    lanLobby?.openP2pTab?.();
+    const out = document.getElementById('p2pOfferOut');
+    if (out) out.value = 'FWP1:eyJzZHAiOiJ2PTBcclxuby0tIDEgMSBJTklQNCIsImhvc3ROYW1lIjoi6Iul5Li7QWxwaGEiLCJjb25maWciOnsibWFwIjoidXJiYW4iLCJwcmVzZXQiOiJjb29wMnYyIn19';
+    const copyBtn = document.getElementById('p2pCopyLinkBtn');
+    if (copyBtn) copyBtn.disabled = false;
+  })()`, wait: 1 },
 ];
 
 mkdirSync(outDir, { recursive: true });

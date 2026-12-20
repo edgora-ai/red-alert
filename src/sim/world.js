@@ -1673,14 +1673,41 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
   const isRiver = mapType === 'river';
   const isMaze = mapType === 'maze';
   const isPlains = mapType === 'plains';
+  const isUrban = mapType === 'urban';
+  const isArctic = mapType === 'arctic';
 
-  // 装饰：密度按地图原型调整（平原稀疏 / 迷宫密布）
-  const nWater = isPlains ? 1 : isRiver ? 1 : 3;
-  const nRock = isMaze ? 10 : isPlains ? 2 : 5;
-  const nTree = isMaze ? 18 : isPlains ? 3 : 8;
+  // 装饰：密度按地图原型调整（平原稀疏 / 迷宫密布 / 废墟都市无湖少林 / 雪原要塞冰湖雪松）
+  const nWater = (isPlains || isRiver) ? 1 : (isUrban || isArctic) ? 0 : 3;
+  const nRock = isMaze ? 10 : isPlains ? 2 : isUrban ? 3 : isArctic ? 6 : 5;
+  const nTree = isMaze ? 18 : isPlains ? 3 : isUrban ? 3 : isArctic ? 13 : 8;
   for (let i = 0; i < nWater; i++) blob(w, rng, 24 + rng() * 48, 24 + rng() * 48, 3 + rng() * 3, T.WATER);
   for (let i = 0; i < nRock; i++) blob(w, rng, rng() * MAP_W, rng() * MAP_H, 2 + rng() * (isMaze ? 3.5 : 2), T.ROCK);
   for (let i = 0; i < nTree; i++) blob(w, rng, rng() * MAP_W, rng() * MAP_H, 2 + rng() * (isMaze ? 3 : 2.5), T.TREE);
+
+  if (isUrban) {
+    // 废墟都市：对称水泥废墟街区岩块 + 纵横宽阔大道，形成典型巷战掩体网格
+    for (const [bx, by, bw, bh] of [
+      [39, 39, 4, 3], [53, 39, 4, 3], [39, 54, 4, 3], [53, 54, 4, 3],
+      [25, 42, 3, 4], [68, 50, 3, 4], [42, 25, 4, 3], [50, 68, 4, 3],
+    ]) {
+      for (let dy = 0; dy < bh; dy++) for (let dx = 0; dx < bw; dx++) {
+        w.tiles[w.idx(bx + dx, by + dy)] = T.ROCK;
+      }
+    }
+    // 贯通主干大道清场，保证装甲纵队与矿车畅行无阻
+    clearRect(w, 44, 16, 8, 64);
+    clearRect(w, 16, 44, 64, 8);
+    clearRect(w, 29, 29, 38, 5);
+    clearRect(w, 29, 62, 38, 5);
+  } else if (isArctic) {
+    // 雪原要塞：中央深邃冰湖（支持气垫船偷袭奇兵）+ 四周宽阔雪原通道与双高地雪峰
+    blob(w, rng, 48, 48, 6.2, T.WATER);
+    blob(w, rng, 44, 46, 3.8, T.WATER);
+    blob(w, rng, 52, 50, 3.8, T.WATER);
+    // 确保绕湖南北大道与东西侧翼通路通畅
+    clearRect(w, 22, 30, 52, 7);
+    clearRect(w, 22, 59, 52, 7);
+  }
 
   // 基地位置：左下候选点 seed 抽取，敌方取中心对称点（180° 旋转对称保证公平）
   const CANDIDATES = [[7, 79], [10, 74], [6, 71]];
@@ -1772,34 +1799,59 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
       }
     }
   } else {
-    // 中场两片沿中线微抖动（保持中心对称）
+    // 中场两片沿中线微抖动（保持中心对称；雪原要塞矿区布置于冰湖东西两岸）
     const mj = Math.floor(rng() * 5) - 2; // -2..2
-    orePatch(w, 36 + mj, 48, 3); orePatch(w, 60 - mj, 48, 3);
+    if (isArctic) {
+      clearRect(w, 28, 45, 7, 7); clearRect(w, 61, 45, 7, 7);
+      orePatch(w, 31, 48, 3); orePatch(w, 64, 48, 3);
+    } else {
+      orePatch(w, 36 + mj, 48, 3); orePatch(w, 60 - mj, 48, 3);
+    }
     // 中场护卫（让玩家前期有仗可打）
     if (w.standardDuel && !mode.rift) {
-      w.addUnit('enemy', 'tyrant', 60 - mj + 0.5, 44.5);
-      w.addUnit('enemy', 'tyrant', 36 + mj + 0.5, 51.5);
+      if (isArctic) {
+        w.addUnit('enemy', 'tyrant', 64.5, 43.5);
+        w.addUnit('enemy', 'tyrant', 31.5, 52.5);
+      } else {
+        w.addUnit('enemy', 'tyrant', 60 - mj + 0.5, 44.5);
+        w.addUnit('enemy', 'tyrant', 36 + mj + 0.5, 51.5);
+      }
     }
     // 中立补给站：双方工程师争夺的经济要点（紧邻中场矿区，随矿位布置）
-    clearRect(w, 36 + mj, 42, 3, 3);
-    clearRect(w, 58 - mj, 41, 3, 3);
-    w.addBuilding('neutral', 'outpost', 37 + mj, 43);
-    w.addBuilding('neutral', 'outpost', 59 - mj, 42);
+    const opL = isArctic ? 30 : 36 + mj;
+    const opR = isArctic ? 62 : 58 - mj;
+    clearRect(w, opL, 42, 3, 3);
+    clearRect(w, opR, 41, 3, 3);
+    w.addBuilding('neutral', 'outpost', opL + 1, 43);
+    w.addBuilding('neutral', 'outpost', opR + 1, 42);
     // PR #23 非星核模式：对称战术高地台地（+15% 射程/+12% 俯射/+2 视野）+ 战略油井 + 中央科技卫星站
     if (!mode.rift) {
-      clearHighPlateau(w, 30, 35, 2, 2);
-      clearHighPlateau(w, 65, 60, 2, 2);
+      if (isArctic) {
+        // 雪原要塞专属双宽阔雪峰战略高地，俯瞰南北主道与冰湖
+        clearHighPlateau(w, 32, 31, 3, 2);
+        clearHighPlateau(w, 60, 62, 3, 2);
+      } else {
+        clearHighPlateau(w, 30, 35, 2, 2);
+        clearHighPlateau(w, 65, 60, 2, 2);
+      }
       clearRect(w, 23, 47, 3, 3); clearRect(w, 69, 45, 3, 3);
       placeNeutralStructure(w, 'derrick', 24, 48, 4);
       placeNeutralStructure(w, 'derrick', 70, 46, 4);
-      if (mapType === 'standard' || mapType === 'plains') {
+      if (mapType === 'standard' || mapType === 'plains' || isUrban) {
         clearRect(w, 46, 43, 4, 4);
         placeNeutralStructure(w, 'uplink', 47, 44, 4);
       }
-      // PR #25 战区中轴双对称城市战术堡垒（步兵进驻控场 + 喷火/狙击清楼克制）
-      clearRect(w, 30, 55, 3, 3); clearRect(w, 62, 37, 3, 3);
-      placeNeutralStructure(w, 'bunker_civ', 31, 56, 4);
-      placeNeutralStructure(w, 'bunker_civ', 63, 38, 4);
+      // PR #25/29 城市战术堡垒（废墟都市 4 座十字路口要冲碉堡；其余地图 2 座对称堡垒）
+      if (isUrban) {
+        for (const [bx, by] of [[34, 34], [58, 34], [34, 58], [58, 58]]) {
+          clearRect(w, bx - 1, by - 1, 4, 4);
+          placeNeutralStructure(w, 'bunker_civ', bx, by, 4);
+        }
+      } else {
+        clearRect(w, 30, 55, 3, 3); clearRect(w, 62, 37, 3, 3);
+        placeNeutralStructure(w, 'bunker_civ', 31, 56, 4);
+        placeNeutralStructure(w, 'bunker_civ', 63, 38, 4);
+      }
     }
   }
 

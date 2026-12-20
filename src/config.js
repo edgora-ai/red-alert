@@ -179,6 +179,8 @@ export const MAP_TYPES = {
   river:    { name: '河流对峙', desc: '中央大河 · 桥梁要冲' },
   maze:     { name: '绿洲迷宫', desc: '岩林走廊 · 伏击天堂' },
   plains:   { name: '开放平原', desc: '一马平川 · 正面会战' },
+  urban:    { name: '废墟都市', desc: '水泥街区 · 四堡巷战' },
+  arctic:   { name: '雪原要塞', desc: '冰湖雪峰 · 高地决战' },
 };
 
 export const RIFT = {

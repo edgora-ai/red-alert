@@ -52,7 +52,7 @@ window.addEventListener('error', () => {
       <div class="diff-label"><span data-i18n="secMode">作战模式</span></div>
       <div class="diff-row modes-hero">
         <button class="diff-btn mode-btn mode-featured active" data-mode="rift"><b>星核争夺</b><small>占点竞技</small></button>
-        <button class="diff-btn mode-btn mode-featured mode-campaign" data-mode="campaign"><b>剧情战役</b><small>三幕史诗</small></button>
+        <button class="diff-btn mode-btn mode-featured mode-campaign" data-mode="campaign"><b>剧情战役</b><small>史诗行动</small></button>
         <button class="diff-btn mode-btn mode-featured mode-survival" data-mode="survival"><b>无尽生存</b><small>肉鸽守城</small></button>
         <button class="diff-btn mode-btn mode-featured mode-apex" data-mode="apex"><b>机甲决战</b><small>旗舰超武</small></button>
       </div>
@@ -65,9 +65,12 @@ window.addEventListener('error', () => {
       <div id="campaignPicker" hidden>
         <div class="diff-label"><span data-i18n="secCampaign">战役行动简报</span></div>
         <div class="diff-row campaigns">
-          <button class="diff-btn mission-btn active" data-mission="bridge_hold"><span>第 I 幕</span><b>晨雾桥头</b><small>河谷 · 晨雾转雷暴</small></button>
+          <button class="diff-btn mission-btn active" data-mission="first_contact"><span>序章</span><b>破晓突围</b><small>3 分钟 · 先锋热战</small></button>
+          <button class="diff-btn mission-btn" data-mission="bridge_hold"><span>第 I 幕</span><b>晨雾桥头</b><small>河谷 · 晨雾转雷暴</small></button>
           <button class="diff-btn mission-btn" data-mission="obsidian_core"><span>第 II 幕</span><b>黑曜石核灾</b><small>峡谷 · 雷暴夜袭</small></button>
           <button class="diff-btn mission-btn" data-mission="orbital_endgame"><span>第 III 幕</span><b>天基终局</b><small>平原 · 夜战破晓</small></button>
+          <button class="diff-btn mission-btn" data-mission="urban_purge"><span>第 IV 幕</span><b>废墟清剿</b><small>都市 · 暴雨巷战</small></button>
+          <button class="diff-btn mission-btn" data-mission="arctic_citadel"><span>第 V 幕</span><b>极地决战</b><small>雪原 · 冰湖要塞</small></button>
         </div>
       </div>
       <p id="modeDesc" aria-live="polite"></p>
@@ -77,6 +80,8 @@ window.addEventListener('error', () => {
         <button class="diff-btn map-btn" data-map="river"><canvas></canvas>河谷</button>
         <button class="diff-btn map-btn" data-map="maze"><canvas></canvas>迷宫</button>
         <button class="diff-btn map-btn" data-map="plains"><canvas></canvas>平原</button>
+        <button class="diff-btn map-btn" data-map="urban"><canvas></canvas>都市</button>
+        <button class="diff-btn map-btn" data-map="arctic"><canvas></canvas>雪原</button>
       </div>
       <div class="diff-label"><span data-i18n="secFaction">指挥阵营</span></div>
       <div class="diff-row factions">
@@ -198,9 +203,54 @@ window.addEventListener('error', () => {
 
   <dialog id="lanDialog" aria-labelledby="lanTitle">
     <div class="career-head">
-      <div><span class="career-kicker">LOCAL AREA NETWORK · LOCKSTEP</span><h2 id="lanTitle">局域网联机与人机对战</h2></div>
-      <button id="closeLan" type="button" aria-label="关闭局域网面板">×</button>
+      <div><span class="career-kicker">MULTIPLAYER · LOCKSTEP · WEBRTC P2P &amp; LAN</span><h2 id="lanTitle">多人联机与人机对战</h2></div>
+      <button id="closeLan" type="button" aria-label="关闭联机面板">×</button>
     </div>
+    <div class="lan-mode-tabs" role="tablist">
+      <button id="lanTabP2p" type="button" class="lan-mode-tab" role="tab" aria-selected="false">⚡ 零服务器 P2P 直连（浏览器直玩）</button>
+      <button id="lanTabWs" type="button" class="lan-mode-tab active" role="tab" aria-selected="true">🌐 局域网 / 中继服（2–8 席）</button>
+    </div>
+
+    <div id="lanP2pPane" hidden>
+      <div class="lan-tip" id="p2pTip">无需搭建服务器或运行终端！房主生成 <code>?p2p=</code> 邀请链接发给好友，好友打开后回传应答码即可浏览器点对点直连 1v1 / 2v2 打电脑。</div>
+      <div class="lan-config-row p2p-config">
+        <label><span>对局配置</span><select id="p2pPresetSel"><option value="coop2v2">2v2 双人打电脑</option><option value="duel">1v1 正面对决</option><option value="skirmish4">4 方人机混战</option></select></label>
+        <label><span>战场地图</span><select id="p2pMapSel"><option value="urban">废墟都市</option><option value="arctic">雪原要塞</option><option value="standard">工业矿区</option><option value="river">晨雾河谷</option><option value="maze">玄武峡谷</option><option value="plains">战火草原</option></select></label>
+        <label><span>作战模式</span><select id="p2pModeSel"><option value="classic">经典歼灭</option><option value="apex">机甲决战</option><option value="fast">极速交锋</option><option value="rift">星核争夺</option></select></label>
+        <label><span>连接状态</span><strong id="p2pStatus" class="p2p-stat">待建立直连</strong></label>
+      </div>
+      <div class="p2p-grid">
+        <div class="p2p-card">
+          <div class="lan-sec-title">① 房主开房（生成邀请链接）</div>
+          <div class="p2p-btn-row">
+            <button id="p2pHostBtn" type="button">⚡ 生成 P2P 邀请链接</button>
+            <button id="p2pCopyLinkBtn" type="button" disabled>📋 复制邀请链接</button>
+          </div>
+          <textarea id="p2pOfferOut" rows="2" readonly placeholder="点击上方按钮生成 FWP1:... 邀请码"></textarea>
+          <div class="p2p-btn-row">
+            <input id="p2pAnswerIn" type="text" placeholder="粘贴好友回传的 FWA1:... 应答码">
+            <button id="p2pConnectAnswerBtn" type="button">🔗 完成握手</button>
+          </div>
+        </div>
+        <div class="p2p-card">
+          <div class="lan-sec-title">② 好友加入（打开链接或粘贴邀请码）</div>
+          <div class="p2p-btn-row">
+            <input id="p2pOfferIn" type="text" placeholder="粘贴房主链接或 FWP1:... 邀请码">
+            <button id="p2pJoinBtn" type="button">接受邀请</button>
+          </div>
+          <textarea id="p2pAnswerOut" rows="2" readonly placeholder="接受后自动生成 FWA1:... 应答码，复制发给房主"></textarea>
+          <div class="p2p-btn-row">
+            <button id="p2pCopyAnswerBtn" type="button" disabled>📋 复制应答码发给房主</button>
+          </div>
+        </div>
+      </div>
+      <div class="lan-room-foot">
+        <button id="p2pResetBtn" type="button" class="lan-leave">重置直连</button>
+        <button id="p2pStartBtn" type="button" disabled>⚔ 开始 P2P 联机对战</button>
+      </div>
+    </div>
+
+    <div id="lanWsPane">
     <div class="lan-conn-bar">
       <span id="lanConnDot" class="lan-dot"></span>
       <span id="lanConnStatus" class="lan-status">未连接</span>
@@ -238,7 +288,7 @@ window.addEventListener('error', () => {
         <button id="lanLeaveBtn" type="button" class="lan-leave">离开房间</button>
       </div>
       <div class="lan-config-row">
-        <label><span id="lanMapLbl">地图</span><select id="lanMapSel"><option value="standard">工业矿区</option><option value="river">晨雾河谷</option><option value="maze">玄武峡谷</option><option value="plains">战火草原</option></select></label>
+        <label><span id="lanMapLbl">地图</span><select id="lanMapSel"><option value="standard">工业矿区</option><option value="river">晨雾河谷</option><option value="maze">玄武峡谷</option><option value="plains">战火草原</option><option value="urban">废墟都市</option><option value="arctic">雪原要塞</option></select></label>
         <label><span id="lanModeLbl">模式</span><select id="lanModeSel"><option value="classic">经典歼灭</option><option value="apex">机甲决战</option><option value="fast">极速交锋</option><option value="rift">星核争夺</option></select></label>
         <label><span id="lanFundLbl">资金</span><select id="lanFundSel"><option value="3000">$3,000</option><option value="5000">$5,000</option><option value="8000">$8,000</option><option value="10000">$10,000</option></select></label>
         <label><span id="lanLimitLbl">时限</span><select id="lanLimitSel"><option value="auto">自动</option><option value="0">不限时</option><option value="10">10 分钟</option><option value="20">20 分钟</option><option value="30">30 分钟</option></select></label>
@@ -259,6 +309,7 @@ window.addEventListener('error', () => {
         <button id="lanReadyBtn" type="button" hidden>准备就绪</button>
         <button id="lanStartBtn" type="button" hidden>开始联机对战</button>
       </div>
+    </div>
     </div>
     <div id="lanMsg" class="rp-msg" aria-live="polite"></div>
   </dialog>
@@ -433,7 +484,7 @@ window.addEventListener('error', () => {
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
             <span>攻移<kbd>A</kbd></span>
           </button>
-          <button data-cmd="patrol" title="巡逻：两点往返警戒 (R)">
+          <button data-cmd="patrol" class="dock-pro" title="巡逻：两点往返警戒 (R)">
             <svg viewBox="0 0 24 24"><path d="M4 8h13l-3-3m6 11H7l3 3"/></svg>
             <span>巡逻<kbd>R</kbd></span>
           </button>
@@ -449,17 +500,20 @@ window.addEventListener('error', () => {
             <svg viewBox="0 0 24 24"><path d="M12 3 15 9l6 1-4.5 4.2L17.6 20 12 17l-5.6 3 1.1-5.8L3 10l6-1z"/></svg>
             <span>闲兵<kbd>F</kbd></span>
           </button>
-          <button data-cmd="reverse" title="倒车移动：装甲倒退保持厚重前甲迎敌，免疫 1.45× 侧背暴击 (U)">
+          <button data-cmd="reverse" class="dock-pro" title="倒车移动：装甲倒退保持厚重前甲迎敌，免疫 1.45× 侧背暴击 (U)">
             <svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h11a4 4 0 0 1 0 8h-3"/></svg>
             <span id="dockRevLabel">倒车<kbd>U</kbd></span>
           </button>
-          <button data-cmd="smoke" title="战术烟雾弹：展开 6.5s 遮蔽烟幕，隐蔽装甲、打断追踪导弹并减伤 25% (Z)">
+          <button data-cmd="smoke" class="dock-pro" title="战术烟雾弹：展开 6.5s 遮蔽烟幕，隐蔽装甲、打断追踪导弹并减伤 25% (Z)">
             <svg viewBox="0 0 24 24"><path d="M6 17a4 4 0 0 1 .4-7.9A5 5 0 0 1 16.2 8 3.5 3.5 0 0 1 18 17z"/></svg>
             <span id="dockSmokeLabel">烟幕<kbd>Z</kbd></span>
           </button>
-          <button data-cmd="scatter" title="经典红警一键散兵：瞬间向四周散开躲避核弹/炮击/重坦碾压 (X)">
+          <button data-cmd="scatter" class="dock-pro" title="经典红警一键散兵：瞬间向四周散开躲避核弹/炮击/重坦碾压 (X)">
             <svg viewBox="0 0 24 24"><path d="M4 4l5 5m11-5-5 5M4 20l5-5m11 5-5-5M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/></svg>
             <span id="dockScatterLabel">散兵<kbd>X</kbd></span>
+          </button>
+          <button id="dockProToggle" type="button" class="dock-pro-toggle" aria-expanded="false" title="展开 / 收起高阶微操按钮（倒车 / 烟幕 / 散兵 / 巡逻 · 快捷键始终可用）">
+            <span id="dockProLabel">微操 ▸</span>
           </button>
           <button data-cmd="context" title="上下文指令：火炮架设、建筑维修/变卖、基地车展开、卸载/撤离或返回基地">
             <svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.1-.9-.9-2.1z"/></svg>

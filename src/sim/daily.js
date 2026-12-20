@@ -64,7 +64,7 @@ export const DAILY_MUTATORS = [
 
 export const DAILY_MUTATOR_MAP = Object.fromEntries(DAILY_MUTATORS.map(m => [m.id, m]));
 
-const MAPS = ['standard', 'river', 'maze', 'plains'];
+const MAPS = ['standard', 'river', 'maze', 'plains', 'urban', 'arctic'];
 const ENVS = [
   { tod: 'dusk', weather: 'rain', name: '暮色雷暴', enName: 'Dusk Storm' },
   { tod: 'night', weather: 'snow', name: '极夜暴雪', enName: 'Night Blizzard' },

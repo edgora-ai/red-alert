@@ -507,7 +507,10 @@ function updateRules() {
     button.setAttribute('aria-pressed', String(active));
   }
   if (!manualShowcase) {
-    const missionCraft = { bridge_hold: 'prism', obsidian_core: 'titan', orbital_endgame: 'carrier' };
+    const missionCraft = {
+      first_contact: 'titan', bridge_hold: 'prism', obsidian_core: 'titan',
+      orbital_endgame: 'carrier', urban_purge: 'titan', arctic_citadel: 'carrier',
+    };
     showcaseKind = activeMission ? (missionCraft[activeMission.id] || 'titan')
       : (mode.apex || mode.survival) ? (faction === 'enemy' ? 'apoc' : 'titan') : 'falcon';
   }
@@ -951,8 +954,12 @@ lanLobby = setupLanLobby({
   },
 });
 const lanCodeParam = params.get('lan');
-if (lanCodeParam && !isHeadless && !isDemo) {
-  setTimeout(() => lanLobby?.autoJoinCode(lanCodeParam), 120);
+const lanWsParam = params.get('ws');
+const p2pParam = params.get('p2p');
+if (p2pParam && !isHeadless && !isDemo) {
+  setTimeout(() => lanLobby?.autoJoinP2p?.(p2pParam), 120);
+} else if (lanCodeParam && !isHeadless && !isDemo) {
+  setTimeout(() => lanLobby?.autoJoinCode(lanCodeParam, lanWsParam), 120);
 }
 
 game.onToggleLang = (audition = true) => switchLanguage(null, audition);
@@ -1126,7 +1133,7 @@ function boot() {
           !e.dead && e.kind === 'unit' && world.hostile(me, e.side) && ['kirov', 'apoc', 'carrier', 'titan'].includes(e.type));
         const riftClimax = !!(world.rift && Math.max(...Object.values(world.rift.score || { a: 0 })) >= world.rift.goal * 0.6);
         const survBoss = !!(world.mode?.survival && world.survivalState?.isBoss && world.survivalState?.phase === 'active');
-        const musicTheme = (world.mode?.apex || world.campaignState?.missionId === 'orbital_endgame' || world.strikeAlarm || hasBossFoe || riftClimax || survBoss)
+        const musicTheme = (world.mode?.apex || world.campaignState?.missionId === 'orbital_endgame' || world.campaignState?.missionId === 'arctic_citadel' || world.strikeAlarm || hasBossFoe || riftClimax || survBoss)
           ? 'boss'
           : (world.sides[me].faction === 'enemy' ? 'soviet' : 'allied');
         sound.drain(world.events, camera);

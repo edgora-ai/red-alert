@@ -2,6 +2,7 @@ import { DIFFS, TICK_RATE, UNITS } from '../config.js';
 import { PAINTS } from '../sim/roster.js';
 import { isEn, locDiffName, locItemName, locRankLabel, locText } from '../i18n.js';
 import { pickMatchMvp, formatChronicleClock } from '../sim/chronicle.js';
+import { AI_PERSONALITIES } from '../sim/ai.js';
 import { portraitSvg } from './drama.js';
 
 function clock(ticks) {
@@ -98,9 +99,11 @@ export class Scoreboard {
       const relation = en
         ? (world.spectating ? (seat.faction === 'player' ? 'Allies' : 'Soviet') : side === me ? 'You' : ally ? 'Ally' : 'Enemy')
         : (world.spectating ? (seat.faction === 'player' ? '蓝军' : '红军') : side === me ? '本方' : ally ? '友军' : '敌军');
+      const pInfo = seat.role === 'ai' && seat.personality ? AI_PERSONALITIES[seat.personality] : null;
+      const pTag = pInfo ? ` · ${en ? pInfo.en : pInfo.zh}` : '';
       const score = world.rift ? ` · ${Math.floor(world.rift.score[seat.teamSide] / TICK_RATE)}${en ? 'pt' : ' 分'}` : '';
       const stats = world.stats[side];
-      setText(row.querySelector('small'), `${relation}${out ? (en ? ' · OUT' : ' · 出局') : ''}${score} · ${en ? 'Kills' : '击毁'} ${stats.kills}`);
+      setText(row.querySelector('small'), `${relation}${pTag}${out ? (en ? ' · OUT' : ' · 出局') : ''}${score} · ${en ? 'Kills' : '击毁'} ${stats.kills}`);
       const title = disabled ? relation : `${en ? 'Focus Base' : '定位基地'} · ${seatName(seat, world)}`;
       if (row.title !== title) row.title = title;
       const aidBtn = this.aidBtns?.find(b => b.dataset.aid === side);

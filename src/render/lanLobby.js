@@ -1,6 +1,7 @@
 // PR #20 局域网联机房间弹窗控制器（建房/扫房/混编真人与 AI 机器人/战前聊天/邀请链接与顶栏状态）
 
 import { LanClient, defaultLanWsUrl } from '../net/lanClient.js';
+import { P2pClient } from '../net/p2pClient.js';
 import { PAINTS } from '../sim/roster.js';
 import { isEn } from '../i18n.js';
 
@@ -10,6 +11,8 @@ const MAP_NAMES = {
   river: ['晨雾河谷', 'Misty River'],
   maze: ['玄武峡谷', 'Basalt Canyon'],
   plains: ['战火草原', 'War Plains'],
+  urban: ['废墟都市', 'Urban Ruins'],
+  arctic: ['雪原要塞', 'Arctic Citadel'],
 };
 const MODE_NAMES = {
   classic: ['经典歼灭', 'Classic'],
@@ -69,9 +72,40 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   const readyBtn = document.getElementById('lanReadyBtn');
   const startBtn = document.getElementById('lanStartBtn');
   const msgEl = document.getElementById('lanMsg');
+  const tabP2p = document.getElementById('lanTabP2p');
+  const tabWs = document.getElementById('lanTabWs');
+  const p2pPane = document.getElementById('lanP2pPane');
+  const wsPane = document.getElementById('lanWsPane');
+  const p2pPresetSel = document.getElementById('p2pPresetSel');
+  const p2pMapSel = document.getElementById('p2pMapSel');
+  const p2pModeSel = document.getElementById('p2pModeSel');
+  const p2pStatus = document.getElementById('p2pStatus');
+  const p2pHostBtn = document.getElementById('p2pHostBtn');
+  const p2pCopyLinkBtn = document.getElementById('p2pCopyLinkBtn');
+  const p2pOfferOut = document.getElementById('p2pOfferOut');
+  const p2pAnswerIn = document.getElementById('p2pAnswerIn');
+  const p2pConnectAnswerBtn = document.getElementById('p2pConnectAnswerBtn');
+  const p2pOfferIn = document.getElementById('p2pOfferIn');
+  const p2pJoinBtn = document.getElementById('p2pJoinBtn');
+  const p2pAnswerOut = document.getElementById('p2pAnswerOut');
+  const p2pCopyAnswerBtn = document.getElementById('p2pCopyAnswerBtn');
+  const p2pStartBtn = document.getElementById('p2pStartBtn');
+  const p2pResetBtn = document.getElementById('p2pResetBtn');
 
   let pendingJoinCode = null;
   let inMatch = false;
+  let activeTransport = 'ws'; // 'ws' | 'p2p'
+  let lastP2pInviteUrl = '';
+
+  function switchTab(mode) {
+    const isP2p = mode === 'p2p';
+    if (p2pPane) p2pPane.hidden = !isP2p;
+    if (wsPane) wsPane.hidden = isP2p;
+    if (tabP2p) { tabP2p.classList.toggle('active', isP2p); tabP2p.setAttribute('aria-selected', String(isP2p)); }
+    if (tabWs) { tabWs.classList.toggle('active', !isP2p); tabWs.setAttribute('aria-selected', String(!isP2p)); }
+  }
+  tabP2p?.addEventListener('click', () => switchTab('p2p'));
+  tabWs?.addEventListener('click', () => switchTab('ws'));
 
   const savedNick = (() => {
     try { return localStorage.getItem('fw-lan-nick') || ''; } catch { return ''; }
@@ -236,6 +270,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
       else if (client.room) renderChat(client.room.chat);
     },
     onMatchStart: payload => {
+      activeTransport = 'ws';
       inMatch = true;
       dialog?.close?.();
       onMatchStart?.(payload);
@@ -244,6 +279,107 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
     onSyncStatus: info => onSyncStatus?.(info),
     onPauseSync: info => onPauseSync?.(info),
     onError: err => setMsg(`⚠ ${err}`),
+  });
+
+  function renderP2pState(st) {
+    const en = isEn();
+    if (p2pStatus) {
+      p2pStatus.classList.toggle('ok', st === 'connected');
+      p2pStatus.textContent = st === 'connected'
+        ? (en ? `✓ Connected (${p2p.peerName})` : `✓ 已直连（${p2p.peerName}）`)
+        : st === 'hosting'
+          ? (en ? 'Waiting for Answer…' : '等待好友应答码…')
+          : st === 'joining'
+            ? (en ? 'Send Answer to Host…' : '请将应答码发给房主…')
+            : (en ? 'Idle' : '待建立直连');
+    }
+    if (p2pStartBtn) p2pStartBtn.disabled = !(st === 'connected' && p2p.role === 'host');
+  }
+
+  const p2p = new P2pClient({
+    onState: st => renderP2pState(st),
+    onPeerInfo: () => renderP2pState(p2p.state),
+    onConnected: () => {
+      renderP2pState('connected');
+      setMsg(isEn()
+        ? (p2p.role === 'host' ? '✓ P2P link established! Click Start Match when ready.' : '✓ P2P link established! Waiting for Host to start.')
+        : (p2p.role === 'host' ? '✓ 浏览器 P2P 直连已建立！点击下方「开始 P2P 联机对战」即可开战。' : '✓ 浏览器 P2P 直连已建立！等待房主点击开始对战…'));
+    },
+    onChat: msg => { if (inMatch) onChatInGame?.(msg); },
+    onMatchStart: payload => {
+      activeTransport = 'p2p';
+      inMatch = true;
+      dialog?.close?.();
+      onMatchStart?.(payload);
+    },
+    onTurn: pkt => onTurn?.(pkt),
+    onSyncStatus: info => onSyncStatus?.(info),
+    onPauseSync: info => onPauseSync?.(info),
+  });
+
+  p2pHostBtn?.addEventListener('click', async () => {
+    try {
+      setMsg(isEn() ? 'Gathering ICE candidates…' : '正在收集网络通道并生成直连邀请链接…');
+      const nick = nickInp?.value.trim() || '指挥官';
+      const { token, url } = await p2p.createHostOffer({
+        name: nick,
+        preset: p2pPresetSel?.value || 'coop2v2',
+        map: p2pMapSel?.value || 'urban',
+        modeKey: p2pModeSel?.value || 'classic',
+      });
+      lastP2pInviteUrl = url;
+      if (p2pOfferOut) p2pOfferOut.value = token;
+      if (p2pCopyLinkBtn) p2pCopyLinkBtn.disabled = false;
+      setMsg(isEn() ? '✓ Invite ready! Copy the ?p2p= link and send it to your friend.' : '✓ P2P 邀请链接已生成！复制发给好友，等待其回传 FWA1 应答码。');
+    } catch (err) {
+      setMsg(`⚠ ${err.message || err}`);
+    }
+  });
+  p2pCopyLinkBtn?.addEventListener('click', async () => {
+    if (!lastP2pInviteUrl) return;
+    try { await navigator.clipboard?.writeText?.(lastP2pInviteUrl); } catch { /* ignore */ }
+    setMsg(isEn() ? '✓ Copied shareable ?p2p= invite URL!' : '✓ 已复制免服务器 ?p2p= 邀请链接，直接发给好友即可打开！');
+  });
+  p2pJoinBtn?.addEventListener('click', async () => {
+    const raw = p2pOfferIn?.value.trim();
+    if (!raw) return;
+    try {
+      setMsg(isEn() ? 'Building P2P answer…' : '正在解析房主邀请并生成应答码…');
+      const nick = nickInp?.value.trim() || '盟友';
+      const { answerToken, hostName } = await p2p.acceptOfferCreateAnswer(raw, nick);
+      if (p2pAnswerOut) p2pAnswerOut.value = answerToken;
+      if (p2pCopyAnswerBtn) p2pCopyAnswerBtn.disabled = false;
+      setMsg(isEn() ? `✓ Answer ready for ${hostName}! Copy and send back.` : `✓ 已生成回复「${hostName}」的应答码！点击下方复制发回房主即可接通。`);
+    } catch (err) {
+      setMsg(`⚠ ${err.message || err}`);
+    }
+  });
+  p2pCopyAnswerBtn?.addEventListener('click', async () => {
+    const val = p2pAnswerOut?.value.trim();
+    if (!val) return;
+    try { await navigator.clipboard?.writeText?.(val); } catch { /* ignore */ }
+    setMsg(isEn() ? '✓ Copied FWA1 answer code!' : '✓ 已复制 FWA1 应答码，请粘贴发给房主完成握手！');
+  });
+  p2pConnectAnswerBtn?.addEventListener('click', async () => {
+    const raw = p2pAnswerIn?.value.trim();
+    if (!raw) return;
+    try {
+      await p2p.applyGuestAnswer(raw);
+      setMsg(isEn() ? 'Handshake sent, opening direct P2P channel…' : '已导入应答码，正在建立点对点低延迟数据通道…');
+    } catch (err) {
+      setMsg(`⚠ ${err.message || err}`);
+    }
+  });
+  p2pStartBtn?.addEventListener('click', () => p2p.startMatch());
+  p2pResetBtn?.addEventListener('click', () => {
+    p2p.disconnect();
+    lastP2pInviteUrl = '';
+    if (p2pOfferOut) p2pOfferOut.value = '';
+    if (p2pAnswerOut) p2pAnswerOut.value = '';
+    if (p2pAnswerIn) p2pAnswerIn.value = '';
+    if (p2pCopyLinkBtn) p2pCopyLinkBtn.disabled = true;
+    if (p2pCopyAnswerBtn) p2pCopyAnswerBtn.disabled = true;
+    setMsg('');
   });
 
   function ensureConnected() {
@@ -298,9 +434,11 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
     const code = client.room?.code;
     if (!code) return;
     const base = client.lanUrls?.[0] || `${location.origin}${location.pathname}`;
-    const invite = `${base.replace(/\/$/, '')}/?lan=${code}`;
+    const customWs = urlInp?.value.trim();
+    const wsQuery = customWs && customWs !== defaultLanWsUrl() ? `&ws=${encodeURIComponent(customWs)}` : '';
+    const invite = `${base.replace(/\/$/, '')}/?lan=${code}${wsQuery}`;
     try { await navigator.clipboard?.writeText?.(invite); } catch { /* ignore */ }
-    setMsg(isEn() ? `✓ Copied invite link: ${invite}` : `✓ 已复制局域网邀请链接：${invite}`);
+    setMsg(isEn() ? `✓ Copied invite link: ${invite}` : `✓ 已复制联机邀请链接：${invite}`);
   });
   leaveBtn?.addEventListener('click', () => client.leaveRoom());
   mapSel?.addEventListener('change', () => client.updateConfig({ map: mapSel.value }));
@@ -322,9 +460,12 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   chatInp?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); pushChat(); } });
 
   return {
-    client,
+    get client() { return activeTransport === 'p2p' ? p2p : client; },
+    wsClient: client,
+    p2pClient: p2p,
     openWithPreviewRoom(mockRoom = null) {
       inMatch = false;
+      switchTab('ws');
       renderConn(mockRoom ? 'connected' : client.state);
       if (mockRoom) {
         client.clientId = mockRoom.hostId;
@@ -336,16 +477,32 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
       }
       dialog?.showModal?.();
     },
-    autoJoinCode(code) {
+    openP2pTab() {
+      inMatch = false;
+      switchTab('p2p');
+      renderP2pState(p2p.state);
+      dialog?.showModal?.();
+    },
+    autoJoinCode(code, wsUrl = null) {
       if (!code) return;
+      switchTab('ws');
+      if (wsUrl && urlInp) urlInp.value = wsUrl;
       pendingJoinCode = String(code).trim().toUpperCase();
       dialog?.showModal?.();
       ensureConnected();
+    },
+    async autoJoinP2p(token) {
+      if (!token) return;
+      switchTab('p2p');
+      if (p2pOfferIn) p2pOfferIn.value = token;
+      dialog?.showModal?.();
+      p2pJoinBtn?.click?.();
     },
     refresh() {
       renderConn(client.state);
       renderRooms(client.rooms);
       renderRoom(client.room);
+      renderP2pState(p2p.state);
     },
     resetMatchFlag() { inMatch = false; },
   };

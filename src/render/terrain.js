@@ -191,6 +191,70 @@ export const BIOMES = {
     waterDeep: [0.006, 0.030, 0.066],
     mini: { [T.GRASS]: '#4a5f3b', [T.TREE]: '#2e4727', [T.ROCK]: '#64645e', [T.WATER]: '#18445c', [T.ORE]: '#c69d43', [T.HIGH]: '#889464' },
   },
+  urban: {
+    name: '废墟都市',
+    bg: 0x0f1621,
+    fogColor: 0x4c5c70,
+    fogDensity: 0.00175,
+    skyZenith: [0.06, 0.13, 0.26],
+    skyHorizon: [0.52, 0.45, 0.44],
+    skyGround: [0.06, 0.08, 0.10],
+    sunColor: 0xffdbb2,
+    sunIntensity: 3.65,
+    hemiSky: 0x9ec0e0,
+    hemiGround: 0x35353a,
+    hemiIntensity: 0.92,
+    fillColor: 0x9eb8d8,
+    fillIntensity: 0.50,
+    grassA: [0.092, 0.124, 0.084],
+    grassB: [0.064, 0.090, 0.068],
+    grassTint: [0.84, 0.92, 0.82],
+    dirt: [0.195, 0.175, 0.155],
+    dirtTint: [0.96, 0.92, 0.88],
+    rock: [0.135, 0.140, 0.152],
+    rockTint: [0.92, 0.94, 0.98],
+    concrete: [0.168, 0.184, 0.210],
+    concTint: [0.92, 0.96, 1.02],
+    oreBed: [0.112, 0.062, 0.025],
+    snowLine: 9.9,
+    defaultTod: 'dusk',
+    defaultWeather: 'clear',
+    waterShallow: [0.028, 0.140, 0.185],
+    waterDeep: [0.006, 0.022, 0.048],
+    mini: { [T.GRASS]: '#434c48', [T.TREE]: '#2c3a2e', [T.ROCK]: '#5e626d', [T.WATER]: '#1a364a', [T.ORE]: '#c29842', [T.HIGH]: '#767d85' },
+  },
+  arctic: {
+    name: '雪原要塞',
+    bg: 0x0d1a26,
+    fogColor: 0x8aa8c0,
+    fogDensity: 0.00175,
+    skyZenith: [0.07, 0.22, 0.42],
+    skyHorizon: [0.62, 0.72, 0.82],
+    skyGround: [0.08, 0.12, 0.16],
+    sunColor: 0xeaf4ff,
+    sunIntensity: 3.15,
+    hemiSky: 0xc2def4,
+    hemiGround: 0x3b4d60,
+    hemiIntensity: 0.78,
+    fillColor: 0xb6d6f0,
+    fillIntensity: 0.36,
+    grassA: [0.48, 0.58, 0.68],
+    grassB: [0.38, 0.48, 0.58],
+    grassTint: [0.98, 1.06, 1.16],
+    dirt: [0.28, 0.34, 0.42],
+    dirtTint: [0.86, 0.96, 1.08],
+    rock: [0.088, 0.114, 0.155],
+    rockTint: [0.78, 0.90, 1.06],
+    concrete: [0.185, 0.215, 0.258],
+    concTint: [0.94, 1.00, 1.08],
+    oreBed: [0.118, 0.074, 0.032],
+    snowLine: -0.34,
+    defaultTod: 'dawn',
+    defaultWeather: 'snow',
+    waterShallow: [0.052, 0.255, 0.345],
+    waterDeep: [0.008, 0.044, 0.104],
+    mini: { [T.GRASS]: '#9ab3c7', [T.TREE]: '#3c6166', [T.ROCK]: '#4f6278', [T.WATER]: '#1c5c82', [T.ORE]: '#d0a84c', [T.HIGH]: '#cee0ee' },
+  },
 };
 
 export function getBiome(mapType) {
@@ -835,6 +899,28 @@ function createSplatCanvas(world, field) {
     gr.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = gr;
     ctx.fillRect(41 * scaleX, 41 * scaleY, 14 * scaleX, 14 * scaleY);
+    ctx.restore();
+  }
+
+  // 废墟都市专属：纵横柏油混凝土大道网格 + 中心市政广场（高辨识度城市街区地表）
+  if (world.mapType === 'urban') {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'butt';
+    // 主干十字大道 + 外环街区路网（写入 B 通道 concrete）
+    ctx.strokeStyle = 'rgba(72, 0, 220, 0.86)';
+    ctx.lineWidth = 5.4 * scaleX;
+    for (const [x1, y1, x2, y2] of [[48, 14, 48, 82], [14, 48, 82, 48]]) {
+      ctx.beginPath(); ctx.moveTo(x1 * scaleX, y1 * scaleY); ctx.lineTo(x2 * scaleX, y2 * scaleY); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(92, 0, 185, 0.72)';
+    ctx.lineWidth = 3.2 * scaleX;
+    for (const [x1, y1, x2, y2] of [[31, 24, 31, 72], [65, 24, 65, 72], [24, 31, 72, 31], [24, 65, 72, 65]]) {
+      ctx.beginPath(); ctx.moveTo(x1 * scaleX, y1 * scaleY); ctx.lineTo(x2 * scaleX, y2 * scaleY); ctx.stroke();
+    }
+    // 中心市政广场混凝土铺装
+    ctx.fillStyle = 'rgba(65, 0, 215, 0.78)';
+    ctx.fillRect(42 * scaleX, 42 * scaleY, 12 * scaleX, 12 * scaleY);
     ctx.restore();
   }
 

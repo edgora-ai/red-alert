@@ -783,8 +783,8 @@ test('PR12 装备成长可视进化、分材质克制受击反馈、Boss 警报�
   const critMesh = buildMaterialHitMesh(fakeRend, { x: 24, y: 70, armor: 'heavy', mult: 1.3, vet: 2, comp: false });
   assert.ok(critMesh && critMesh.children.length === 5, '克制破甲/Lv3 暴击应生成四向白金星芒与高压微环');
 
-  // 3) 三幕剧情战役初始化与中期戏剧触发（援军空降 + 天象切换 + 目标推进）
-  assert.deepEqual(CAMPAIGN_ORDER, ['bridge_hold', 'obsidian_core', 'orbital_endgame']);
+  // 3) 剧情战役初始化与中期戏剧触发（援军空降 + 天象切换 + 目标推进）
+  assert.ok(CAMPAIGN_ORDER.includes('first_contact') && CAMPAIGN_ORDER.includes('bridge_hold') && CAMPAIGN_ORDER.includes('obsidian_core') && CAMPAIGN_ORDER.includes('orbital_endgame'));
   for (const id of CAMPAIGN_ORDER) {
     const m = CAMPAIGN_MISSIONS[id];
     const match = createMatch({ seed: m.seed, map: m.map, mode: GAME_MODES.campaign, mission: id, fund: m.fund });

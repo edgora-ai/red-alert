@@ -375,7 +375,7 @@ export class ScenicWorld {
           spots.push(c);
         }
       }
-    } else if (w.mapType === 'standard' || w.mapType === 'plains') {
+    } else if (w.mapType === 'standard' || w.mapType === 'plains' || w.mapType === 'arctic') {
       // 在非河谷图寻找湖泊北岸一处可建瀑布崖景的水岸
       for (let ty = 22; ty < 72 && !spots.length; ty += 2) {
         for (let tx = 22; tx < 72 && !spots.length; tx += 2) {
@@ -412,7 +412,7 @@ export class ScenicWorld {
       sideR.scale.set(0.92, 1.18, 0.75);
       sideR.position.set(1.64, 0.82, -0.38);
       sideR.castShadow = true;
-      const mossCap = new THREE.Mesh(new THREE.DodecahedronGeometry(1.18, 0), mossMat);
+      const mossCap = new THREE.Mesh(new THREE.DodecahedronGeometry(1.18, 0), w.mapType === 'arctic' ? snowMat : mossMat);
       mossCap.scale.set(1.52, 0.28, 0.68);
       mossCap.position.set(0, 2.28, -1.05);
       // 崖顶汇水泉口（明亮清澈水流涌出崖沿）
@@ -421,7 +421,7 @@ export class ScenicWorld {
       topPool.position.set(0, 2.38, -0.38);
       topPool.renderOrder = 4;
       g.add(cliffMain, sideL, sideR, mossCap, topPool);
-      if (w.mapType === 'river') {
+      if (w.mapType === 'river' || w.mapType === 'arctic') {
         const snowPeak = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15, 0), snowMat);
         snowPeak.scale.set(1.48, 0.42, 0.65);
         snowPeak.position.set(-0.35, 2.62, -1.28);
@@ -433,8 +433,11 @@ export class ScenicWorld {
         const sp1 = makeSnowPine(); sp1.position.set(-1.65, 1.85, -0.78); sp1.scale.setScalar(1.38);
         const sp2 = makeSnowPine(); sp2.position.set(1.55, 1.75, -0.82); sp2.scale.setScalar(1.26);
         const sp3 = makeSnowPine(); sp3.position.set(-0.85, 2.48, -1.42); sp3.scale.setScalar(1.15);
-        const wil = makeWillow(); wil.position.set(2.55, 0.02, 0.12); wil.scale.setScalar(1.45);
-        g.add(sp1, sp2, sp3, wil);
+        g.add(sp1, sp2, sp3);
+        if (w.mapType !== 'arctic') {
+          const wil = makeWillow(); wil.position.set(2.55, 0.02, 0.12); wil.scale.setScalar(1.45);
+          g.add(wil);
+        }
       }
 
       // 主飞流弯曲水帘 + 外层轻纱飞沫幕（完整悬垂于峭壁正前方，从 y=2.36 直落 y=-0.20 河面！）

@@ -82,7 +82,8 @@ export const EXHAUST_PROFILE = {
 };
 
 export function trackStyleForTile(tile, mapType = 'standard', weather = 'clear') {
-  if (weather === 'snow') return { tint: 0x526d88, opacity: 0.62, mudCol: 0xdcebf7 };
+  if (weather === 'snow' || mapType === 'arctic') return { tint: 0x526d88, opacity: 0.66, mudCol: 0xdcebf7 };
+  if (mapType === 'urban') return { tint: 0x1a1e24, opacity: 0.50, mudCol: 0x4b5159 };
   if (tile === T.ORE) return { tint: 0x5e481a, opacity: 0.64, mudCol: 0xd8b24c };
   if (tile === T.HIGH) return { tint: 0x3b4248, opacity: 0.56, mudCol: 0x8f8a7c };
   if (mapType === 'maze') return { tint: 0x1a1616, opacity: 0.68, mudCol: 0x483c36 };

@@ -82,6 +82,8 @@ const BIOME_REVERB = {
   river: 0.56,
   maze: 0.78,
   plains: 0.34,
+  urban: 0.66,
+  arctic: 0.72,
 };
 
 function makeSoftClipCurve(amount = 1.22) {
@@ -497,9 +499,9 @@ export class Sound {
     const amb = this.ambience;
     if (amb) {
       // 1) 生态风场滤色与强弱
-      let windFreq = mapType === 'maze' ? 155 : mapType === 'plains' ? 540 : mapType === 'river' ? 430 : 320;
-      let windQ = mapType === 'plains' ? 1.15 : 0.55;
-      let windGain = mapType === 'plains' ? 0.056 : mapType === 'maze' ? 0.068 : 0.036;
+      let windFreq = mapType === 'maze' ? 155 : mapType === 'plains' ? 540 : mapType === 'arctic' ? 620 : mapType === 'urban' ? 240 : mapType === 'river' ? 430 : 320;
+      let windQ = (mapType === 'plains' || mapType === 'arctic') ? 1.2 : 0.55;
+      let windGain = mapType === 'arctic' ? 0.064 : mapType === 'plains' ? 0.056 : mapType === 'maze' ? 0.068 : 0.036;
       if (weather === 'snow') { windFreq = 760; windQ = 2.1; windGain = 0.072; }
       else if (weather === 'mist') { windFreq = 230; windQ = 0.45; windGain = 0.032; }
       else if (weather === 'rain') { windFreq = 290; windQ = 0.5; windGain = 0.048; }
@@ -604,6 +606,7 @@ export class Sound {
       case 'shieldHit': return this.shieldHit(S(e.x, e.y));
       case 'thunder': return this.thunder(S(e.x, e.y), e.x, e.y, cam);
       case 'eva': this.evaComms(e.tone || 'ally'); if (e.voiceId) this.playVoice(e.voiceId, { urgent: e.tone === 'danger' }); else if (e.title) this.speak(e.title, { urgent: e.tone === 'danger' }); return;
+      case 'characterComms': return this.characterRadio(e);
       case 'bossAlert': this.bossAlert(S(e.x, e.y)); this.playVoice('boss_alert', { urgent: true }); return;
       case 'dramaBanner': return this.dramaBanner(e.level || 'info');
       case 'objective': return this.objectivePing();
@@ -1083,6 +1086,43 @@ export class Sound {
       this.noise({ dur: 0.30, type: 'lowpass', freq: 800, freqEnd: 250, gain: 0.70, out, pink: true });
       this.tone({ freq: 105, dur: 0.26, type: 'sine', gain: 0.58, slideTo: 38, out });
     }
+  }
+
+  // ---------- 战地人物无线电（分阵营/情绪频段静噪 + 语音协同） ----------
+  characterRadio(e = {}) {
+    if (!this.ctx || this.settings.muted || this.settings.sfx <= 0.04) return false;
+    const now = performance.now();
+    const tone = e.tone || 'ally';
+    const speaker = e.speaker || 'armor';
+    const minGap = tone === 'danger' ? 750 : 1500;
+    if (now - (this.last.charRadio || 0) < minGap) return false;
+    this.last.charRadio = now;
+    // 开启军用对讲机 PTT 静噪并温和压低音乐/环境底噪
+    this.radioSquelch(true, 0);
+    this.duckBuses(0.76, 0.82, 0.55, 0.45);
+    if (speaker === 'enemy') {
+      // 敌军将领加密干扰电台：低沉锯齿调制 + 频段杂音
+      this.tone({ freq: 265, slideTo: 192, dur: 0.14, type: 'sawtooth', gain: 0.11, delay: 0.03, lp: 1350, vary: false });
+      this.tone({ freq: 215, slideTo: 165, dur: 0.16, type: 'sawtooth', gain: 0.10, delay: 0.16, lp: 1200, vary: false });
+      this.noise({ dur: 0.09, type: 'bandpass', freq: 1450, gain: 0.08, delay: 0.24 });
+    } else if (tone === 'danger') {
+      // 战友阵亡 / 怒火激昂：紧张小二度急促电台脉冲 + 低频心跳重音
+      this.tone({ freq: 98, slideTo: 72, dur: 0.24, type: 'sine', gain: 0.16, delay: 0.02, vary: false });
+      this.tone({ freq: 523, dur: 0.09, type: 'triangle', gain: 0.11, delay: 0.03, lp: 2400, vary: false });
+      this.tone({ freq: 494, dur: 0.15, type: 'triangle', gain: 0.11, delay: 0.13, lp: 2100, vary: false });
+    } else if (tone === 'gold') {
+      // 王牌授勋 / 生死羁绊 / 奇迹生还：温暖荣誉电台三和弦
+      this.tone({ freq: 587, dur: 0.08, type: 'triangle', gain: 0.10, delay: 0.03, lp: 3000, vary: false });
+      this.tone({ freq: 740, dur: 0.09, type: 'triangle', gain: 0.10, delay: 0.11, lp: 3200, vary: false });
+      this.tone({ freq: 880, dur: 0.16, type: 'sine', gain: 0.11, delay: 0.19, lp: 3400, vary: false });
+    } else {
+      // 英雄/装甲/步兵战地汇报：清脆双滴战术握手
+      this.tone({ freq: 880, dur: 0.065, type: 'triangle', gain: 0.09, delay: 0.03, lp: 3100, vary: false });
+      this.tone({ freq: 1175, dur: 0.10, type: 'sine', gain: 0.085, delay: 0.10, lp: 3400, vary: false });
+    }
+    this.radioSquelch(false, 0.34);
+    if (e.voiceId) this.playVoice(e.voiceId, { urgent: tone === 'danger' });
+    return true;
   }
 
   // ---------- 剧情演出 / EVA 全息通讯 / Boss 红警 / 战术触感 ----------
@@ -1606,6 +1646,26 @@ export class Sound {
           delay, out: this.arpOut ?? (this.arpOut = this.makeArpBus()), lp: (isSoviet ? 2400 : 3400) * moodMul, vary: false,
         });
       }
+    }
+
+    // 5) 高烈度战场铜管重击与密集节奏推动（heat > 0.56：激发团战决胜肾上腺素）
+    if (heat > 0.56 && barInPhrase % 2 === 1 && (s === 0 || s === 6 || s === 12)) {
+      const stabGain = (0.024 + (heat - 0.56) * 0.06) * (isBoss ? 1.25 : 1.0);
+      for (const [mul, det] of [[4, -5], [6, 5]]) {
+        this.tone({
+          freq: root * mul * Math.pow(2, det / 1200),
+          dur: spb16 * 1.4,
+          type: 'sawtooth',
+          gain: stabGain,
+          delay,
+          out: this.musicBus,
+          lp: (isSoviet ? 1350 : 1750) * moodMul,
+          vary: false,
+        });
+      }
+    }
+    if (heat > 0.68 && s % 2 === 0 && s % 4 !== 0) {
+      this.noise({ dur: 0.025, type: 'highpass', freq: 9200, gain: 0.022 + (heat - 0.68) * 0.04, delay, out: this.musicBus });
     }
   }
 
