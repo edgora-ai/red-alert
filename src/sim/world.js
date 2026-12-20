@@ -1152,21 +1152,27 @@ export class World {
     }
     if (!hosps.length) return;
     const rule = TERRAIN_RULES.hospital;
+    const activeHosps = new Set();
     for (const u of this.entities.values()) {
       if (u.kind !== 'unit' || u.dead || !UNITS[u.type]?.inf || u.hp >= u.maxHp - 0.1) continue;
       let hasAllied = false;
-      let near = false;
+      let nearHosp = null;
       for (const h of hosps) {
         if (!this.allied(h.side, u.side)) continue;
         hasAllied = true;
-        if (dist(u.x, u.y, h.x, h.y) <= rule.nearRadius) { near = true; break; }
+        if (dist(u.x, u.y, h.x, h.y) <= rule.nearRadius) { nearHosp = h; break; }
       }
       if (!hasAllied) continue;
+      const near = !!nearHosp;
       const gain = (near ? rule.nearHeal : rule.globalHeal) * 0.5; // 每 15 tick (0.5s) 结算一次
       u.hp = Math.min(u.maxHp, u.hp + gain);
       if (near && this.tickCount % 30 === 0) {
         this.fx.push({ type: 'healPulse', x: u.x, y: u.y, ttl: 14, max: 14 });
+        activeHosps.add(nearHosp);
       }
+    }
+    for (const h of activeHosps) {
+      this.fx.push({ type: 'landmarkPulse', kind: 'hospital', side: h.side, x: h.x, y: h.y, r: rule.nearRadius, ttl: 24, max: 24 });
     }
   }
 
@@ -1183,6 +1189,7 @@ export class World {
         this.fx.push({ type: 'text', text: tag, color: '#ffd866', x: b.x, y: b.y - 0.9, ttl: 80, max: 80 });
         this.events.push({ type: 'deposit', x: b.x, y: b.y });
       }
+      this.fx.push({ type: 'landmarkPulse', kind: b.type, side: b.side, x: b.x, y: b.y, r: 2.3, ttl: 20, max: 20 });
     }
   }
 

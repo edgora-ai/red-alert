@@ -1213,6 +1213,7 @@ export function buildCadDerrick(side, slab) {
   beam.add(cyl(0.038, 0.038, 0.72, M.chrome, 0.48, -0.44, 0, { seg: 8 }));
   beam.add(box(0.22, 0.24, 0.22, M.steelDark, -0.46, -0.06, 0));
   g.add(beam);
+  g.userData.pumpArm = beam;
   const collar = cyl(0.11, 0.11, 0.16, M.amber, cx, 0.56, cz, { seg: 10 });
   g.add(collar);
   g.userData.bob = { obj: collar, y: 0.56 };

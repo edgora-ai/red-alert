@@ -1615,6 +1615,28 @@ export class Renderer {
           rec.prodGlow = pg;
           rec.prodGlowMat = pgMat;
         }
+        // PR #38 可占领战略地标（战略油井/科技卫星站/野战医院/补给站/桥梁维修屋）地面阵营控制环
+        if (e.kind === 'building' && (e.type === 'derrick' || e.type === 'uplink' || e.type === 'hospital' || e.type === 'outpost' || e.type === 'bridge_hut')) {
+          const isNeut = e.side === 'neutral';
+          const ringCol = isNeut ? 0xd8c46a : (PAINT_HEX[paint] ?? 0x4ef0ff);
+          const rad = Math.max(e.w, e.h) * 0.78;
+          const ctrlRing = new THREE.Mesh(
+            new THREE.RingGeometry(rad - 0.11, rad, 36),
+            new THREE.MeshBasicMaterial({
+              color: ringCol,
+              transparent: true,
+              opacity: isNeut ? 0.34 : 0.62,
+              side: THREE.DoubleSide,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            }),
+          );
+          ctrlRing.rotation.x = -Math.PI / 2;
+          ctrlRing.position.y = 0.056;
+          ctrlRing.renderOrder = 4;
+          group.add(ctrlRing);
+          rec.ctrlRing = ctrlRing;
+        }
         if (e.kind === 'building') {
           this.terrainSplat?.stampBuildingPad?.(e);
           if (w.tickCount > 5 && (e.side === w.humanSide || w.spectating)) {
@@ -2417,7 +2439,20 @@ export class Renderer {
       const bldOffline = e.kind === 'building' && (w.power[e.side]?.low || e.stun > 0);
       if (ud.spin && !bldOffline) ud.spin.obj.rotation.y += dt * ud.spin.speed;
       if (rec.radarSweep) rec.radarSweep.visible = !bldOffline;
-      if (ud.bob) { ud.bob.obj.position.y = ud.bob.y + Math.sin(w.tickCount * 0.08) * 0.04; ud.bob.obj.rotation.y += dt; }
+      if (ud.pumpArm) {
+        // PR #38 战略油井游梁抽油机：被阵营占领后启动往复抽油动画，中立态静置待命
+        ud.pumpArm.rotation.z = e.side !== 'neutral' ? (-0.12 + Math.sin(this.animTime * 2.8 + e.id) * 0.24) : -0.18;
+      }
+      if (ud.bob && (e.type !== 'derrick' || e.side !== 'neutral')) {
+        ud.bob.obj.position.y = ud.bob.y + Math.sin(w.tickCount * 0.08) * 0.04;
+        ud.bob.obj.rotation.y += dt;
+      }
+      if (rec.ctrlRing) {
+        const isNeut = e.side === 'neutral';
+        const p = 0.5 + 0.5 * Math.sin(this.animTime * (isNeut ? 2.2 : 3.4) + e.id);
+        rec.ctrlRing.material.opacity = isNeut ? (0.24 + p * 0.18) : (0.46 + p * 0.26);
+        rec.ctrlRing.scale.setScalar(0.98 + p * 0.045);
+      }
       if (ud.prism) ud.prism.rotation.y += dt * 2;
       // 武器充能辉光：冷却将尽时棱镜/核心/磁暴球渐亮脉冲，开火瞬间爆闪后回落（能量释放感）
       if (e.cooldown !== undefined) {
@@ -3147,7 +3182,7 @@ export class Renderer {
         const seen = (x, y) => w.fog[w.idx(Math.floor(x), Math.floor(y))] === 2;
         if ((f.blink || f.type === 'ghost') && (!seen(f.x1, f.y1) || !seen(f.x2, f.y2))) { f.ttl = 0; continue; }
         if ((f.type === 'beam' || f.type === 'tracer' || f.type === 'absorb' || f.type === 'railbeam' || f.type === 'swarmBeam' || f.type === 'flameJet' || f.type === 'prismLink') && !f.blink && !seen(f.x1, f.y1) && !seen(f.x2, f.y2)) { f.ttl = 0; continue; }
-        if ((f.type === 'repair' || f.type === 'novaHit' || f.type === 'oreDeposit') && !seen(f.x, f.y)) { f.ttl = 0; continue; }
+        if ((f.type === 'repair' || f.type === 'novaHit' || f.type === 'oreDeposit' || f.type === 'landmarkPulse') && !seen(f.x, f.y)) { f.ttl = 0; continue; }
       }
       if (f.type === 'railbeam') {
         // 泰坦终极技「电磁贯穿炮」：超宽青白光束 + 4 道电磁加速环 + 沿线焦土爆闪
@@ -4745,6 +4780,43 @@ export class Renderer {
           f._glow.material.opacity = 0.86 * a * pulse;
           f._glow.scale.setScalar(1.75 + (1 - a) * 0.85);
         }
+      } else if (f.type === 'landmarkPulse') {
+        // PR #38 战略地标运作脉冲波（油井金波收益 / 战地医院 6 格翠绿医疗波）
+        const gyL = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+        const isHosp = f.kind === 'hospital';
+        const col = isHosp ? 0x4effb4 : 0xffd654;
+        if (!f._done) {
+          f._done = true;
+          const n = isHosp ? 8 : 6;
+          for (let i = 0; i < n; i++) {
+            const ang = (i / n) * Math.PI * 2 + Math.random() * 0.4;
+            const rad = 0.6 + Math.random() * (isHosp ? 2.2 : 0.8);
+            this.particles.spawn({
+              layer: 'spark',
+              x: f.x + Math.cos(ang) * rad, y: gyL + 0.45, z: f.y + Math.sin(ang) * rad,
+              vx: Math.cos(ang) * 0.45, vy: 1.3 + Math.random() * 1.1, vz: Math.sin(ang) * 0.45,
+              life: 0.55, size: 0.16, sizeEnd: 0.03,
+              col0: 0xffffff, col1: col, alpha: 0.92, grav: 0.2,
+            });
+          }
+        }
+        if (!f._mesh) {
+          const g = new THREE.Group();
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(0.88, 1.0, 40),
+            new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.72, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+          );
+          ring.rotation.x = -Math.PI / 2;
+          ring.position.set(f.x, gyL + 0.09, f.y);
+          ring.renderOrder = 8;
+          g.add(ring);
+          f._mesh = g; f._ring = ring;
+          this.scene.add(g);
+        }
+        const k = 1 - a;
+        const maxR = f.r || 2.3;
+        f._ring.scale.setScalar(0.55 + k * (maxR - 0.55));
+        f._ring.material.opacity = (isHosp ? 0.62 : 0.74) * a;
       } else if (f.type === 'spawn') {
         if (!f._done) {
           f._done = true;
