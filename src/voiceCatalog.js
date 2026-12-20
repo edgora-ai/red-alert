@@ -137,9 +137,9 @@ const CLASS_RANK = { titan: 7, heavy: 6, air: 5, prism: 4, tank: 3, eng: 2, inf:
 export function classifyUnitVoice(unitType, unitDef = null) {
   if (!unitType) return 'tank';
   if (unitType === 'titan') return 'titan';
-  if (unitType === 'apoc' || unitType === 'kirov' || unitType === 'tyrant' || unitType === 'mcv') return 'heavy';
+  if (unitType === 'apoc' || unitType === 'kirov' || unitType === 'tyrant' || unitType === 'mcv' || unitType === 'volkov') return 'heavy';
   if (unitType === 'falcon' || unitType === 'gunship' || unitType === 'reaper' || unitType === 'carrier' || unitDef?.fly) return 'air';
-  if (unitType === 'prism' || unitType === 'mirage' || unitType === 'tesla') return 'prism';
+  if (unitType === 'prism' || unitType === 'mirage' || unitType === 'tesla' || unitType === 'vanguard') return 'prism';
   if (unitType === 'engineer' || unitDef?.capture) return 'eng';
   if (unitDef?.inf || unitType === 'rifle' || unitType === 'rocket' || unitType === 'aa' || unitType === 'sniper') return 'inf';
   return 'tank';

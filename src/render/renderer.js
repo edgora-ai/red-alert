@@ -1250,6 +1250,7 @@ export class Renderer {
         if (rec) {
           rec.group.visible = false;
           if (rec.ring) rec.ring.visible = false;
+          if (rec.auraRing) rec.auraRing.visible = false;
           rec.health = rec.hitTime = rec.shownChip = undefined;
         }
         continue;
@@ -1258,8 +1259,8 @@ export class Renderer {
         const paint = w.paint(e.side);
         const model = e.kind === 'unit' ? this.unitBatches.create(e.type, paint) : { group: buildBuildingModel(e.type, paint) };
         const { group } = model;
-        const unitTop = { falcon: 1.23, ghost: 1.6, reaper: 1.95, titan: 2.38, kirov: 1.25, apoc: 1.08, prism: 0.92, gunship: 1.2, carrier: 1.2 }[e.type] ?? 0.65;
-        const unitRad = { falcon: 1.54, titan: 0.95, apoc: 1.05, kirov: 1.68, carrier: 1.88, gunship: 1.05, prism: 0.72, mlrs: 0.72, longsword: 0.72 }[e.type] ?? 0.58;
+        const unitTop = { falcon: 1.23, ghost: 1.6, reaper: 1.95, titan: 2.38, kirov: 1.25, apoc: 1.08, prism: 0.92, gunship: 1.2, carrier: 1.2, vanguard: 1.54, volkov: 1.58 }[e.type] ?? 0.65;
+        const unitRad = { falcon: 1.54, titan: 0.95, apoc: 1.05, kirov: 1.68, carrier: 1.88, gunship: 1.05, prism: 0.72, mlrs: 0.72, longsword: 0.72, vanguard: 0.74, volkov: 0.78 }[e.type] ?? 0.58;
         rec = {
           ...model, kind: e.kind, side: e.side, paint,
           topY: e.kind === 'building' ? (TOP_Y[e.type] ?? 1) : unitTop,
@@ -1969,6 +1970,52 @@ export class Renderer {
         rec.ring.material.opacity = 0.82 + Math.sin(now / 180 + e.id) * 0.16;
         rec.ring.visible = true;
       } else if (rec.ring) rec.ring.visible = false;
+
+      // PR #24 阵营史诗特种英雄脚下光环（5.5 格被动增益范围圈 + 贴身英雄指挥光环）
+      if (e.kind === 'unit' && UNITS[e.type]?.auraRadius) {
+        if (!rec.auraRing) {
+          const isVolkov = e.type === 'volkov';
+          const col = isVolkov ? 0xff7c3c : 0x52f7ff;
+          const ar = UNITS[e.type].auraRadius;
+          const ag = new THREE.Group();
+          const outer = new THREE.Mesh(
+            new THREE.RingGeometry(ar - 0.12, ar, 64),
+            new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.18, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+          );
+          outer.rotation.x = -Math.PI / 2;
+          outer.renderOrder = 4;
+          const inner = new THREE.Mesh(
+            new THREE.RingGeometry(0.68, 0.82, 32),
+            new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.62, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+          );
+          inner.rotation.x = -Math.PI / 2;
+          inner.renderOrder = 5;
+          // 四个方向微标示节点，强化旋转辨识度
+          for (let i = 0; i < 4; i++) {
+            const a = (i / 4) * Math.PI * 2;
+            const pip = new THREE.Mesh(
+              new THREE.PlaneGeometry(0.18, 0.42),
+              new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.52, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+            );
+            pip.rotation.x = -Math.PI / 2;
+            pip.rotation.z = -a;
+            pip.position.set(Math.cos(a) * ar, 0.01, Math.sin(a) * ar);
+            pip.renderOrder = 5;
+            ag.add(pip);
+          }
+          ag.add(outer, inner);
+          ag.userData.outer = outer;
+          ag.userData.inner = inner;
+          rec.auraRing = ag;
+          this.scene.add(ag);
+        }
+        rec.auraRing.visible = true;
+        rec.auraRing.position.set(e.x, groundY + 0.055, e.y);
+        rec.auraRing.rotation.y = this.animTime * (e.type === 'volkov' ? -0.45 : 0.45);
+        const pulse = 0.5 + 0.5 * Math.sin(this.animTime * 3.8);
+        rec.auraRing.userData.outer.material.opacity = sel ? (0.28 + pulse * 0.12) : (0.13 + pulse * 0.06);
+        rec.auraRing.userData.inner.material.opacity = 0.50 + pulse * 0.24;
+      }
       rec.batch?.submit(rec);
     }
     this.unitBatches.flush();
@@ -2050,6 +2097,10 @@ export class Renderer {
     if (rec.vetRing) {
       this.scene.remove(rec.vetRing);
       this.disposeModel(rec.vetRing);
+    }
+    if (rec.auraRing) {
+      this.scene.remove(rec.auraRing);
+      this.disposeModel(rec.auraRing);
     }
   }
 
@@ -2262,6 +2313,51 @@ export class Renderer {
           });
         }
         this.addShake(0.42);
+      } else if (f.type === 'prismNova' && !f._done) {
+        // PR #24 光棱指挥官大招「光棱超载新星」360° 聚焦光环 + 辉光冲击波
+        f._done = true;
+        const r = f.r || 4.8;
+        const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+        this.particles.ring(f.x, f.y, 0.35, r, 0x58f7ff, 0.56);
+        this.particles.ring(f.x, f.y, 0.65, r * 1.18, 0xd8ff8a, 0.68);
+        const pLight = this.boomLights.find(l => !l.visible);
+        if (pLight) {
+          pLight.color.setHex(0x72f8ff);
+          pLight.position.set(f.x, gy + 1.4, f.y);
+          pLight.intensity = 28; pLight.distance = 22; pLight.visible = true; pLight.userData.ttl = 0.48;
+        }
+        for (let i = 0; i < 36; i++) {
+          const ang = (i / 36) * Math.PI * 2;
+          this.particles.spawn({
+            layer: 'spark', x: f.x + Math.cos(ang) * 0.45, y: gy + 0.55, z: f.y + Math.sin(ang) * 0.45,
+            vx: Math.cos(ang) * r * 2.2, vy: 1.6 + Math.random() * 2.4, vz: Math.sin(ang) * r * 2.2,
+            life: 0.48, size: 0.26, sizeEnd: 0.03, col0: 0xffffff, col1: 0x48f2ff, alpha: 0.96, grav: -3.2,
+          });
+        }
+        this.addShake(f.shake || 0.35);
+      } else if (f.type === 'teslaStorm' && !f._done) {
+        // PR #24 磁暴突击英雄大招「高压磁暴风暴」赤金高压电弧冲击波 + 天降雷火
+        f._done = true;
+        const r = f.r || 5.2;
+        const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+        this.particles.ring(f.x, f.y, 0.35, r, 0xff7836, 0.58);
+        this.particles.ring(f.x, f.y, 0.75, r * 1.15, 0xffdf72, 0.68);
+        const tLight = this.boomLights.find(l => !l.visible);
+        if (tLight) {
+          tLight.color.setHex(0xff8c3a);
+          tLight.position.set(f.x, gy + 1.5, f.y);
+          tLight.intensity = 30; tLight.distance = 24; tLight.visible = true; tLight.userData.ttl = 0.52;
+        }
+        for (let i = 0; i < 40; i++) {
+          const ang = (i / 40) * Math.PI * 2;
+          const sp = r * (1.5 + Math.random() * 1.1);
+          this.particles.spawn({
+            layer: 'spark', x: f.x + Math.cos(ang) * 0.5, y: gy + 0.65, z: f.y + Math.sin(ang) * 0.5,
+            vx: Math.cos(ang) * sp, vy: 2.2 + Math.random() * 3.0, vz: Math.sin(ang) * sp,
+            life: 0.46, size: 0.25, sizeEnd: 0.03, col0: 0xfff6c0, col1: 0xff5a1f, alpha: 0.98, grav: -5.5,
+          });
+        }
+        this.addShake(f.shake || 0.4);
       } else if (f.type === 'swarmBeam') {
         if (!f._mesh) {
           const colHex = f.side && w.sides[f.side]?.faction === 'enemy' ? 0xff7b36 : 0x4ef0ff;
@@ -3387,6 +3483,14 @@ export class Renderer {
     for (const m of this.zoneRings ?? []) { this.scene.remove(m); this.disposeModel(m); }
     if (this.zoneRings) this.zoneRings.length = 0;
     if (this.powerAimRing) this.powerAimRing.visible = false;
+    if (this.formationGroup) {
+      this.scene.remove(this.formationGroup);
+      this.disposeModel(this.formationGroup);
+      this.formationGroup = null;
+      this.formationLine = null;
+      this.formationArrow = null;
+      this.formationSlots = null;
+    }
     // 回收弹坑/熔岩/履带池，避免换局后着色器仍采样旧局已释放的 uFogMap
     for (const pool of [this.scorchPool, this.moltenPool, this.trackPool]) {
       if (!pool) continue;
@@ -3705,12 +3809,124 @@ export class Renderer {
     for (let index = count; index < this.markerPool.length; index++) this.markerPool[index].visible = false;
   }
 
+  // PR #24 职业 RTS 右键拖拽战术阵型 3D 全息落点预览（前坦/中锋/后炮/空军分色槽位 + 战线导向带 + 朝向箭头）
+  syncFormationPreview() {
+    const drag = this.game.formationDrag;
+    if (!drag || !drag.slots?.length) {
+      if (this.formationGroup) this.formationGroup.visible = false;
+      return;
+    }
+    const groundAt = (x, y) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, y)) : 0);
+    if (!this.formationGroup) {
+      const g = new THREE.Group();
+      const ribbon = new THREE.Mesh(
+        new THREE.PlaneGeometry(1, 0.14),
+        new THREE.MeshBasicMaterial({ color: 0x52f7ff, transparent: true, opacity: 0.55, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+      );
+      ribbon.rotation.x = -Math.PI / 2;
+      ribbon.renderOrder = 7;
+
+      // 中心前向朝向大箭头（提示部队展开后的正面迎敌方向）
+      const arrowGroup = new THREE.Group();
+      const arrowHead = new THREE.Mesh(
+        new THREE.CircleGeometry(0.46, 3),
+        new THREE.MeshBasicMaterial({ color: 0x7ef9ff, transparent: true, opacity: 0.82, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+      );
+      arrowHead.rotation.x = -Math.PI / 2;
+      arrowHead.position.set(0.85, 0, 0);
+      arrowHead.renderOrder = 8;
+      const arrowShaft = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.85, 0.16),
+        new THREE.MeshBasicMaterial({ color: 0x7ef9ff, transparent: true, opacity: 0.65, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+      );
+      arrowShaft.rotation.x = -Math.PI / 2;
+      arrowShaft.position.set(0.25, 0, 0);
+      arrowShaft.renderOrder = 7;
+      arrowGroup.add(arrowHead, arrowShaft);
+      arrowGroup.userData = { head: arrowHead, shaft: arrowShaft };
+
+      g.add(ribbon, arrowGroup);
+      this.formationGroup = g;
+      this.formationLine = ribbon;
+      this.formationArrow = arrowGroup;
+      this.formationSlots = [];
+      this.scene.add(g);
+    }
+
+    const isAttack = drag.mode === 'attackmove';
+    const pulse = 0.85 + 0.15 * Math.sin(this.animTime * 8.5);
+    const tierColors = isAttack
+      ? [0xff684c, 0xff9f44, 0xffd866, 0xd88cff]
+      : [0x52f7ff, 0x7ee787, 0xffd866, 0xb8a4ff];
+    const lineCol = isAttack ? 0xff6e4a : 0x58f7ff;
+
+    // 战线基准光带
+    const dx = drag.x1 - drag.x0, dy = drag.y1 - drag.y0;
+    const len = Math.max(0.5, Math.hypot(dx, dy));
+    const mx = (drag.x0 + drag.x1) * 0.5, my = (drag.y0 + drag.y1) * 0.5;
+    const midY = groundAt(mx, my) + 0.11;
+    this.formationLine.position.set(mx, midY, my);
+    this.formationLine.scale.set(len, 1, 1);
+    this.formationLine.rotation.z = Math.atan2(-dy, dx);
+    this.formationLine.material.color.setHex(lineCol);
+    this.formationLine.material.opacity = 0.52 * pulse;
+
+    // 中心朝向箭头
+    this.formationArrow.position.set(mx, midY + 0.02, my);
+    this.formationArrow.rotation.y = -(drag.facing ?? 0);
+    this.formationArrow.userData.head.material.color.setHex(lineCol);
+    this.formationArrow.userData.shaft.material.color.setHex(lineCol);
+    this.formationArrow.userData.head.material.opacity = 0.88 * pulse;
+
+    // 各单位分排全息槽位（最多 64 槽，按需扩容并复用）
+    const count = Math.min(64, drag.slots.length);
+    for (let i = 0; i < count; i++) {
+      const slot = drag.slots[i];
+      let marker = this.formationSlots[i];
+      if (!marker) {
+        marker = new THREE.Group();
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.32, 0.44, 20),
+          new THREE.MeshBasicMaterial({ color: 0x52f7ff, transparent: true, opacity: 0.88, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.renderOrder = 8;
+        const tri = new THREE.Mesh(
+          new THREE.CircleGeometry(0.20, 3),
+          new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.92, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        tri.rotation.x = -Math.PI / 2;
+        tri.position.set(0.05, 0.01, 0);
+        tri.renderOrder = 9;
+        marker.add(ring, tri);
+        marker.userData = { ring, tri };
+        this.formationGroup.add(marker);
+        this.formationSlots.push(marker);
+      }
+      const sy = groundAt(slot.x, slot.y) + 0.12;
+      const col = tierColors[slot.tier] ?? lineCol;
+      marker.visible = true;
+      marker.position.set(slot.x, sy, slot.y);
+      marker.rotation.y = -(drag.facing ?? 0);
+      marker.scale.setScalar(slot.tier === 0 ? 1.12 : slot.tier === 2 ? 0.96 : 1.0);
+      marker.userData.ring.material.color.setHex(col);
+      marker.userData.ring.material.opacity = 0.85 * pulse;
+      marker.userData.tri.material.color.setHex(col);
+      marker.userData.tri.material.opacity = 0.92 * pulse;
+    }
+    for (let i = count; i < this.formationSlots.length; i++) {
+      this.formationSlots[i].visible = false;
+    }
+    this.formationGroup.visible = true;
+  }
+
   // ---------- 标记/幽灵/集结 ----------
   syncHelpers() {
     const { game, world: w } = this;
     const item = !w.observing && !game.blinkTarget && !game.novaTarget && !game.superTargeting && !game.powerTarget && w.sides[w.localSide]?.placing;
     this.syncBuildZone(item);
     this.syncMarkers();
+    this.syncFormationPreview();
 
     // 悬停实体战术高亮准星（鼠标划过友方显青蓝、敌方显猩红锁定框，大幅提升交互手感）
     if (this.reticleTex) {
@@ -3948,7 +4164,9 @@ export class Renderer {
       this._rrFillGeo = new THREE.CircleGeometry(0.980, 56);
     }
     const specs = [];
-    const selList = [...game.selection].map(id => w.entities.get(id)).filter(e => e && !e.dead && e.side === w.localSide);
+    const selList = game.formationDrag?.slots?.length
+      ? []
+      : [...game.selection].map(id => w.entities.get(id)).filter(e => e && !e.dead && e.side === w.localSide);
     const LONG_RANGE_UNITS = new Set(['mlrs', 'longsword', 'sniper', 'prism', 'titan', 'carrier', 'aurora', 'gunship']);
     for (const e of selList) {
       const groundY = this.terrainField ? Math.max(0, this.terrainField.heightAt(e.x, e.y)) : 0;

@@ -1,6 +1,6 @@
 // 武器、弹道与伤害结算（含开火来源追踪 → 老兵经验/战报统计）
 
-import { BUILDINGS, WEAPONS, DAMAGE_MULT, ECON, RIFT, CRATES, POWERS, UNIT_SKILLS, HERO_SKILLS, TERRAIN_RULES } from '../config.js';
+import { BUILDINGS, UNITS, WEAPONS, DAMAGE_MULT, ECON, RIFT, CRATES, POWERS, UNIT_SKILLS, HERO_SKILLS, TERRAIN_RULES } from '../config.js';
 import { dist } from './util.js';
 import { addNovaCharge, hasRiftModule } from './rift.js';
 import { PAINTS } from './roster.js';
@@ -21,6 +21,18 @@ export function effectiveCooldown(world, e, w) {
       const hero = world.rift.pilots[side]?.unit;
       if (hero && !hero.dead && dist(e.x, e.y, hero.x, hero.y) <= 5) {
         mul *= 1 / 1.2;
+        break;
+      }
+    }
+  }
+  if (e.kind === 'unit') {
+    // PR #24 蓝军光棱指挥官被动战术光环：5.5 格内友军攻速 +15%
+    const vSpec = UNITS.vanguard;
+    for (const ally of world.entities.values()) {
+      if (ally.kind !== 'unit' || ally.dead || ally.type !== 'vanguard') continue;
+      if (!world.allied(ally.side, e.side)) continue;
+      if (dist(e.x, e.y, ally.x, ally.y) <= vSpec.auraRadius) {
+        mul *= 1 / vSpec.auraFireRate;
         break;
       }
     }
@@ -385,6 +397,18 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
   }
   if (target.kind === 'unit' && target.juggernaut > 0) {
     damage *= HERO_SKILLS.apoc.dmgMul;
+  }
+  // PR #24 红军磁暴突击英雄被动战术光环：5.5 格内友军承伤 -15%
+  if (target.kind === 'unit') {
+    const volkSpec = UNITS.volkov;
+    for (const ally of world.entities.values()) {
+      if (ally.kind !== 'unit' || ally.dead || ally.type !== 'volkov') continue;
+      if (!world.allied(ally.side, target.side)) continue;
+      if (dist(target.x, target.y, ally.x, ally.y) <= volkSpec.auraRadius) {
+        damage *= volkSpec.auraArmorMul;
+        break;
+      }
+    }
   }
   if (world.rift && target.kind === 'unit') for (const side of world.sideIds) {
     const hero = world.rift.pilots[side].unit;

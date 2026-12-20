@@ -16,6 +16,7 @@ import { onSurvivalKill } from './survival.js';
 import {
   bridgeById, clearHighPlateau, hasTechUplink, placeNeutralStructure, repairBridge, updateBridgeAttack,
 } from './terrainOps.js';
+import { computeFormationSlots } from './formation.js';
 import { pickGroupVoiceClass } from '../voiceCatalog.js';
 
 // 重型履带/机甲载具：行进中可直接碾压敌方步兵
@@ -319,6 +320,7 @@ export class World {
       case 'cancelPlace': return this.cmdCancelPlace(side);
       case 'move': return this.cmdMove(side, cmd.ids, cmd.x, cmd.y, 'move', cmd.queued);
       case 'attackmove': return this.cmdMove(side, cmd.ids, cmd.x, cmd.y, 'attackmove', cmd.queued);
+      case 'formation': return this.cmdFormation(side, cmd.ids, cmd.x0, cmd.y0, cmd.x1, cmd.y1, cmd.mode, cmd.arc, cmd.queued);
       case 'attack': return this.cmdAttack(side, cmd.ids, cmd.targetId, cmd.queued);
       case 'attackBridge': return this.cmdAttackBridge(side, cmd.ids, cmd.bridgeId, cmd.queued);
       case 'harvest': return this.cmdHarvest(side, cmd.ids, cmd.x, cmd.y, cmd.queued);
@@ -361,6 +363,11 @@ export class World {
     const producer = buildings.find(building => building.type === producerType && BUILDINGS[producerType].produces?.includes(item));
     if (!producer) return { ok: false, reason: '缺少生产建筑', missing: producerType };
     if (UPGRADES[item] && buildings.some(building => building.queue.includes(item))) return { ok: false, reason: '研发中' };
+    if (UNITS[item]?.uniqueHero) {
+      const alive = this.unitsOf(side).some(u => u.type === item);
+      const queued = buildings.some(b => b.queue.includes(item));
+      if (alive || queued) return { ok: false, reason: alive ? '已在场（限编 1 名）' : '训练中（限编 1 名）' };
+    }
     const missing = this.missingPrereq(side, def, buildings);
     if (missing) return { ok: false, reason: '前置科技未解锁', missing };
     if (this.credits[side] < def.cost) return { ok: false, reason: '资金不足', insufficientFunds: true };
@@ -370,8 +377,8 @@ export class World {
   cmdProduce(side, item, n = 1) {
     const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
     if (!def) return false;
-    // Shift×5：按 Shift 连点一次排 5 个（钱不够排到空为止）
-    n = UPGRADES[item] ? 1 : Math.max(1, Math.min(5, n | 0));
+    // Shift×5：按 Shift 连点一次排 5 个（科技与唯一英雄强制为 1）
+    n = (UPGRADES[item] || UNITS[item]?.uniqueHero) ? 1 : Math.max(1, Math.min(5, n | 0));
     const check = this.canProduce(side, item);
     if (!check.ok) {
       if (side === this.humanSide) { this.messages.push({ side, text: check.reason, ttl: 90 }); this.events.push({ type: 'error' }); }
@@ -565,6 +572,37 @@ export class World {
       this.setPath(u, x + offs[i].x, y + offs[i].y, mode === 'move');
     });
     if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids), unitClass: this.idsVoiceClass(ids) });
+  }
+
+  // PR #24 右键拖拽战术阵型展开（前坦/中锋/后炮/空军自动分排，支持水平横排与凹形包抄弧形阵）
+  cmdFormation(side, ids, x0, y0, x1, y1, mode = 'move', arc = false, queued = false) {
+    const orderType = mode === 'attackmove' ? 'attackmove' : 'move';
+    const units = [];
+    for (const id of ids || []) {
+      const u = this.entities.get(id);
+      if (!u || u.kind !== 'unit' || u.side !== side || u.dead) continue;
+      if (orderType === 'attackmove' && u.type === 'harvester') continue;
+      units.push(u);
+    }
+    if (!units.length) return false;
+    const plan = computeFormationSlots(units, x0, y0, x1, y1, this, { arc });
+    for (const slot of plan.slots) {
+      const u = this.entities.get(slot.id);
+      if (!u) continue;
+      if (u.sieged) u.sieged = false;
+      if (queued && u.order && u.order.type !== 'idle') {
+        this.queueOrder(u, { type: orderType, x: slot.x, y: slot.y, facing: plan.facing });
+        continue;
+      }
+      u.oq = [];
+      u.targetId = null;
+      u.order = { type: orderType, x: slot.x, y: slot.y, facing: plan.facing };
+      this.setPath(u, slot.x, slot.y);
+    }
+    if (side === this.humanSide) {
+      this.events.push({ type: 'move', heavy: this.idsHeavy(units.map(u => u.id)), unitClass: this.idsVoiceClass(units.map(u => u.id)) });
+    }
+    return true;
   }
 
   // 排队指令：Shift+右键追加，不打断当前任务
@@ -1017,6 +1055,7 @@ export class World {
 
   // 抵达后推进队列；返回 true 表示还有后续/循环指令
   arriveAdvance(u) {
+    if (typeof u.order?.facing === 'number') u.dir = u.order.facing;
     if (this.popQueued(u)) return true;
     u.order = u.type === 'harvester' ? { type: 'harvest' } : { type: 'idle' };
     return false;
@@ -1155,6 +1194,17 @@ export class World {
           this.messages.push({ side: this.localSide, text: '⚠ 警告：侦测到敌方基洛夫重型飞艇升空！速建防空火力！', ttl: 220 });
           this.events.push({ type: 'kirovAlert', x: u.x, y: u.y });
           this.alerts.push({ x: u.x, y: u.y, ttl: 150, max: 150, side: this.localSide });
+        }
+      } else if (UNITS[item]?.uniqueHero) {
+        this.fx.push({ type: 'promote', x: u.x, y: u.y, level: 2, ttl: 38, max: 38 });
+        if (b.side === this.humanSide) {
+          this.messages.push({ side: b.side, text: `✦ 传奇特种英雄「${def.name}」抵达前线！按 W 释放主动终极技！`, ttl: 200 });
+          this.events.push({ type: 'ready', kind: 'inf' });
+          this.events.push({
+            type: 'dramaBanner', level: 'gold',
+            title: `✦ 传奇英雄就位 · ${def.name}`,
+            sub: item === 'vanguard' ? '被动光环：周围友军攻速 +15% · [W] 光棱超载新星' : '被动光环：周围友军减伤 15% · [W] 高压磁暴风暴',
+          });
         }
       } else if (b.side === this.humanSide) {
         this.messages.push({ side: b.side, text: `${def.name} 训练完成`, ttl: 90 });
@@ -1695,8 +1745,8 @@ export function applyApexStart(world) {
     world.upgrades[side].owned.add('super');
     world.superCd[side] = 45 * TICK_RATE; // 45s 后即可爆发离子炮 / 战术核弹对轰
     const roster = faction === 'player'
-      ? ['titan', 'prism', 'gunship', 'mlrs']
-      : ['apoc', 'kirov', 'carrier', 'mlrs'];
+      ? ['titan', 'prism', 'gunship', 'mlrs', 'vanguard']
+      : ['apoc', 'kirov', 'carrier', 'mlrs', 'volkov'];
     roster.forEach((type, idx) => {
       const u = spawnOpen(side, type, yard);
       if (u && !UNITS[type].fly) {

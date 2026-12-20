@@ -13,6 +13,7 @@ import {
   buildCadYard, buildCadPower, buildCadNPower, buildCadRefinery,
   buildCadBarracks, buildCadFactory, buildCadRadar, buildCadRepair,
   buildCadTesla, buildCadOutpost, buildCadDerrick, buildCadUplink, buildCadBridgeHut, buildCadLaser, buildCadSam, buildCadRailgun,
+  buildCadVanguard, buildCadVolkov,
 } from './equipmentModels.js';
 import { metalPanel, concrete, camo, hazard, planks, armorPbr } from './textures.js';
 import { getLoadedModel } from './assetLoader.js';
@@ -786,11 +787,12 @@ export function makeWreck(heavy) {
 
 // ================= 入口 =================
 
-const UNIT_BUILDERS = { falcon, cheetah, tyrant, hunter, mlrs, longsword, aurora, reaper, harvester, mcv, ghost, titan, kirov, apoc, prism, mirage, carrier, gunship };
+const UNIT_BUILDERS = { falcon, cheetah, tyrant, hunter, mlrs, longsword, aurora, reaper, harvester, mcv, ghost, titan, kirov, apoc, prism, mirage, carrier, gunship, vanguard: buildCadVanguard, volkov: buildCadVolkov };
 
 // 飞行单位悬停高度
 const FLY_Y = { ghost: 1.05, reaper: 1.45, kirov: 2.2, gunship: 1.6, carrier: 2.8 };
 const INFANTRY = new Set(['rifle', 'rocket', 'sniper', 'engineer']);
+const HERO_INFANTRY = new Set(['vanguard', 'volkov']);
 
 export function buildUnitModel(type, side) {
   const loaded = getLoadedModel('units', type, side);
@@ -800,7 +802,7 @@ export function buildUnitModel(type, side) {
   }
   const g = (UNIT_BUILDERS[type] || (() => infantry(type, side)))(side);
   if (FLY_Y[type]) g.position.y = FLY_Y[type];
-  g.scale.setScalar(type === 'falcon' ? .71 : INFANTRY.has(type) ? 1.48 : 1.16);
+  g.scale.setScalar(type === 'falcon' ? .71 : INFANTRY.has(type) ? 1.48 : HERO_INFANTRY.has(type) ? 1.24 : 1.16);
   return g;
 }
 

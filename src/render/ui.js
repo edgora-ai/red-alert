@@ -531,6 +531,8 @@ export class UI {
       if (item === 'apoc') tags.push(en ? 'Quad-Track' : '四履带', en ? 'Fusion Rush [W]' : '聚变冲锋[W]');
       if (item === 'carrier') tags.push(en ? '6 Drones' : '6 无人机', en ? 'Swarm [W]' : '蜂群突袭[W]');
       if (item === 'kirov') tags.push(en ? 'Siege +35%' : '拆建 +35%', en ? 'Carpet [W]' : '毯式轰炸[W]', en ? 'Crash Blast' : '坠毁巨爆');
+      if (item === 'vanguard') tags.push(en ? 'Unique Hero' : '唯一英雄', en ? '+15% ROF Aura' : '攻速光环 +15%', en ? 'Prism Nova [W]' : '光棱新星[W]');
+      if (item === 'volkov') tags.push(en ? 'Unique Hero' : '唯一英雄', en ? '-15% DMG Aura' : '减伤光环 -15%', en ? 'Tesla Storm [W]' : '磁暴风暴[W]');
       bars.push(statBar(en ? 'HP' : '耐久', def.hp, 1200, def.hp, 'hp'));
       if (w) {
         const dps = Math.round((w.dmg * (w.burst || 1)) * 30 / w.cooldown);
@@ -548,6 +550,8 @@ export class UI {
       if (item === 'apoc') notes.push(en ? 'Active [W] Fusion Rush: +75% speed, -55% dmg taken, ram blasts' : '主动技[W]「聚变冲锋」加速 75%、减伤 55% 并碾压撞击周身敌军');
       if (item === 'carrier') notes.push(en ? '6 interceptor drones · Active [W] Swarm Strike laser barrage' : '6 架 3D 拦截无人机护航，主动技[W]「蜂群突袭」瞬间 6 连集中俯冲打击');
       if (item === 'kirov') notes.push(en ? 'Global launch alert · 135% vs buildings · 360 AoE crash blast' : '升空触发全图警报，对建筑伤害 135%，主动技[W]「地狱毯式轰炸 ×5」，坠毁触发 360 范围巨爆');
+      if (item === 'vanguard') notes.push(en ? 'Max 1 per commander · Aura: allies within 5.5 tiles gain +15% fire rate · Active [W] Prism Nova (190 AoE dmg + 1.2s stun + 110 ally heal & 4s overclock)' : '每方限编 1 名史诗英雄 · 光环：5.5 格内友军攻速 +15% · 主动技[W]「光棱超载新星」360° 高伤麻痹并急救超频友军');
+      if (item === 'volkov') notes.push(en ? 'Max 1 per commander · Aura: allies within 5.5 tiles take -15% damage · Active [W] Tesla Storm (6-target lightning 210 dmg + 1.8s stun + 3s Iron Curtain)' : '每方限编 1 名史诗英雄 · 光环：5.5 格内友军承伤 -15% · 主动技[W]「高压磁暴风暴」6 连高压落雷并获 3s 个人铁幕');
       if (def.stealth && item !== 'mirage') notes.push(en ? 'Cloaked while stationary; revealed on firing' : '静止隐形/伪装，开火现形');
       if (def.deploys) notes.push(en ? 'Deploy to unpack into a Construction Yard' : '按 D 就地展开为建造厂');
     } else {
@@ -1021,6 +1025,8 @@ export class UI {
         const hs = locHeroSkill(e.type, HERO_SKILLS[e.type]);
         html += `<br><span style="color:#7ef7ff">${en ? `Press ${keyLabel(binds, 'heroSkill')} for ${hs.name}` : `按 ${keyLabel(binds, 'heroSkill')} 释放「${hs.name}」`}</span>`;
       }
+      if (e.type === 'vanguard') html += `<br><span style="color:#7ef9ff">✦ ${en ? 'Command Aura: Allies in 5.5 tiles +15% Attack Speed' : '指挥光环：5.5 格内友军攻速 +15%'}</span>`;
+      if (e.type === 'volkov') html += `<br><span style="color:#ff944d">⚡ ${en ? 'Iron Aura: Allies in 5.5 tiles -15% Damage Taken' : '铁幕光环：5.5 格内友军承伤 -15%'}</span>`;
       if (e.kind === 'unit' && e.order?.type && e.order.type !== 'idle') html += `　${locStance(e.order.type)}`;
       if (e.kind === 'unit' && e.oq?.length) html += en ? `　Queue×${e.oq.length} (Shift)` : `　队列×${e.oq.length}（Shift 追加）`;
       if (e.kind === 'building' && e.queue?.length) {
@@ -1200,12 +1206,12 @@ export class UI {
         const pct = cd <= 0 ? 100 : Math.max(0, Math.min(100, (1 - cd / spec.cooldown) * 100));
         const ready = cd <= 0 && !(hero.stun > 0) && !this.game.paused;
         skillBtn.classList.toggle('ready', ready);
-        skillBtn.classList.toggle('is-red', hero.type === 'apoc' || hero.type === 'kirov');
+        skillBtn.classList.toggle('is-red', hero.type === 'apoc' || hero.type === 'kirov' || hero.type === 'volkov');
         skillBtn.classList.toggle('is-amber', hero.type === 'carrier');
         skillBtn.disabled = this.game.paused || !!w.winner || !ready;
         skillBtn.style.setProperty('--cd', `${pct.toFixed(1)}%`);
         skillBtn.title = `${spec.name} (${K('heroSkill')}): ${spec.desc}`;
-        if (this.el.unitSkillName) this.el.unitSkillName.textContent = spec.name;
+        if (this.el.unitSkillName) this.el.unitSkillName.textContent = en ? spec.name : (HERO_SKILLS[hero.type].shortName || spec.name);
         if (this.el.unitSkillState) {
           this.el.unitSkillState.textContent = hero.juggernaut > 0 ? (en ? 'ACTIVE!' : '冲锋中!')
             : hero.stun > 0 ? (en ? 'STUN' : '瘫痪')
