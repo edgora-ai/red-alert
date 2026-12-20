@@ -572,7 +572,15 @@ export class Commander {
       }
       return;
     }
-    if ((this.diff.incomeMul ?? 1) < 0.8 || !w.wrecks?.length) return;
+    if ((this.diff.incomeMul ?? 1) < 0.8) return;
+    // PR #32 普通/困难 AI 空闲工程师在己方基地前沿顺手布设反装甲潜伏地雷（单方限 ≤6 枚）
+    const ownMines = (w.mines || []).filter(m => m.side === s).length;
+    if (ownMines < 6 && w.credits[s] >= 1400) {
+      const baseBld = w.buildingsOf(s)[0];
+      const mineEng = baseBld && engs.find(u => !u.path && !(u.mineCd > 0) && Math.hypot(u.x - baseBld.x, u.y - baseBld.y) <= 18);
+      if (mineEng) w.issueCommand(s, { type: 'deploy', ids: [mineEng.id] });
+    }
+    if (!w.wrecks?.length) return;
     for (const u of engs) {
       if (u.path) continue;
       const wk = w.wrecks

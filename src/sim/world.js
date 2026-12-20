@@ -11,6 +11,7 @@ import { resolveSeats, SPAWNS } from './roster.js';
 import { canTargetLayer, effectiveRange, updateCombat, updateProjectiles, splashDamage, fire, applyDamage } from './combat.js';
 import { initRift, updateRift, castRiftSkill, rallyRift, onRiftKill, pickRiftModule } from './rift.js';
 import { initPowers, castPower, castHeroSkill, updatePowersAndCrates } from './powers.js';
+import { initMines, deployMinefield, updateMines, MINE_RULES } from './mines.js';
 import { initRewards, onRewardKill, addSurge, triggerSurge, pickTacticalChoice, tickRewards } from './rewards.js';
 import { onSurvivalKill } from './survival.js';
 import {
@@ -76,6 +77,7 @@ export class World {
     this.strikes = [];                      // 进行中的超武打击 {x, y, t, side, kind}
     this.fallouts = [];                     // 红军战术核弹残留辐射区
     initPowers(this);
+    initMines(this);
     initRewards(this);
     initTeamplay(this);
     initEnvironment(this);
@@ -909,6 +911,11 @@ export class World {
         unloadTransport(this, side, u, false);
         continue;
       }
+      // PR #32 工程师按 [D] 在前方布设 3 枚反装甲潜伏地雷阵（$200，12s CD）
+      if (u.kind === 'unit' && UNITS[u.type]?.capture) {
+        deployMinefield(this, side, u);
+        continue;
+      }
       // M5 远程火箭炮/长剑导弹车：D 键切换架设模式（固定阵地，射程 +2.5，装填 -20%）
       if (UNIT_SKILLS.siege.units.includes(u.type)) {
         u.sieged = !u.sieged;
@@ -1239,6 +1246,7 @@ export class World {
     const step = (u.speed * (this.upgrades[u.side]?.speed || 1)
       * (u.overclock > 0 ? CRATES.overclockSpeedMul : 1)
       * (u.juggernaut > 0 ? HERO_SKILLS.apoc.speedMul : 1)
+      * (u.cripple > 0 ? MINE_RULES.crippleSpeedMul : 1)
       * (isReverse ? REVERSE_SPEED_MUL : 1)
       * (hasTechUplink(this, u.side) ? TERRAIN_RULES.uplink.speedMul : 1)) / TICK_RATE;
     const distance = dist(u.x, u.y, wp.x, wp.y);
@@ -1631,6 +1639,8 @@ export class World {
       if (e.flash > 0) e.flash--;
       if (e.recoil > 0) e.recoil--; // 炮管后坐恢复（渲染用）
       if (e.kind === 'unit') {
+        if (e.cripple > 0) e.cripple--;
+        if (e.mineCd > 0) e.mineCd--;
         // 磁暴瘫痪：原地僵直，不能移动不能开火（渲染层冒电火花）
         if (e.stun > 0) { e.stun--; continue; }
         // 停摆看门狗：attackmove/move 有目标无路径无交火、位移 < ε 达 ~45 tick → 强制重寻路+散点
@@ -1738,6 +1748,7 @@ export class World {
     this.separateUnits();
     updateProjectiles(this);
     this.updateStrikes();
+    updateMines(this, splashDamage);
     updatePowersAndCrates(this);
     tickRewards(this);
     tickTeamplay(this);

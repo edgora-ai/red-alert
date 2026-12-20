@@ -7,6 +7,7 @@ import { visibleToPlayer } from '../sim/visibility.js';
 import { effectiveRange } from '../sim/combat.js';
 import { entityOnHighGround } from '../sim/terrainOps.js';
 import { cargoUsed } from '../sim/garrison.js';
+import { isMineVisibleTo } from '../sim/mines.js';
 import { PING_KINDS } from '../sim/teamplay.js';
 import {
   EXHAUST_PROFILE, trackStyleForTile, pickUnitBark, makeArchedBirdWingGeometry,
@@ -3707,6 +3708,45 @@ export class Renderer {
         f._frame.material.opacity = Math.sin(k * Math.PI) * 0.95;
         f._pad.scale.setScalar(0.85 + k * 0.35);
         f._pad.material.opacity = a * 0.62;
+      } else if (f.type === 'minePlant') {
+        if (!f._done) {
+          f._done = true;
+          this.particles.ring(f.x, f.y, 0.15, 1.35, PAINT_HEX[w.paint(f.side)] ?? 0x5ef6ff, 0.36);
+        }
+      } else if (f.type === 'mineBlast') {
+        // PR #32 反装甲地雷引爆：高耸泥土冲击柱 + 橙红爆轰冲击波 + 碎铁火花 + 弹坑 + 3D 断履飘字
+        if (!f._done) {
+          f._done = true;
+          const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+          this.particles.ring(f.x, f.y, 0.18, (f.r || 2.3) * 1.15, 0xff6b24, 0.36);
+          this.particles.ring(f.x, f.y, 0.12, (f.r || 2.3) * 0.65, 0xfff0b0, 0.24);
+          for (let i = 0; i < 12; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 0.6 + Math.random() * 1.8;
+            this.particles.spawn({
+              layer: 'smoke', x: f.x + Math.cos(ang) * 0.25, y: gy + 0.2, z: f.y + Math.sin(ang) * 0.25,
+              vx: Math.cos(ang) * spd, vy: 2.8 + Math.random() * 2.8, vz: Math.sin(ang) * spd,
+              life: 0.7 + Math.random() * 0.4, size: 0.28, sizeEnd: 0.85,
+              col0: 0x5c4632, col1: 0x26201a, alpha: 0.72, grav: -5.2,
+            });
+          }
+          for (let i = 0; i < 18; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 2.0 + Math.random() * 4.2;
+            this.particles.spawn({
+              layer: 'spark', x: f.x, y: gy + 0.3, z: f.y,
+              vx: Math.cos(ang) * spd, vy: 2.4 + Math.random() * 3.8, vz: Math.sin(ang) * spd,
+              life: 0.45 + Math.random() * 0.3, size: 0.14, sizeEnd: 0.02,
+              col0: 0xfff6c4, col1: 0xff5414, alpha: 1, grav: -9.8, bounce: true,
+            });
+          }
+          this.addCrater?.(f.x, f.y, 1.05);
+          this.addShake(0.38);
+          const mtx = Math.floor(f.x), mty = Math.floor(f.y);
+          if (w.spectating || (w.inBounds(mtx, mty) && w.fog[w.idx(mtx, mty)] === 2)) {
+            this.floatText?.spawnKind('mineBlast', f.x, gy + 1.32, f.y, null, { force: true });
+          }
+        }
       } else if (f.type === 'fuelBlast') {
         // PR #31 战地油料弹药堆热压爆燃与骨牌连锁殉爆：炽金内核 + 双重冲击环 + 滚滚燃油黑烟 + 漫天燃烬弹片
         if (!f._done) {
@@ -4271,6 +4311,8 @@ export class Renderer {
     this.wildfireMeshes?.clear();
     for (const m of this.stumpMeshes?.values() ?? []) { this.scene.remove(m); this.disposeModel(m); }
     this.stumpMeshes?.clear();
+    for (const m of this.mineMeshes?.values() ?? []) { this.scene.remove(m); this.disposeModel(m); }
+    this.mineMeshes?.clear();
     if (this.wildfireLight) this.wildfireLight.visible = false;
     this.wrecksMgr?.reset();
     this.constructRigs?.reset();
@@ -5448,7 +5490,67 @@ export class Renderer {
       spawnScorch: (sx, sz, sr, hot) => this.spawnScorch(sx, sz, sr, hot),
     });
     this.constructRigs?.prune(w.entities);
+    this.syncMines(w, groundAt);
     this.floatText?.update(this.animDt, this.viewCam?.dist ?? this.cam?.dist ?? 24);
+  }
+
+  // PR #32 潜伏反装甲地雷 3D 模型同步（深钢蛛式雷盘 + 脉动阵营警示 LED + 友军柔和感应圈，严格遵循潜伏可见性）
+  syncMines(w, groundAt) {
+    if (!this.mineMeshes) this.mineMeshes = new Map();
+    const live = new Set();
+    const viewer = w.localSide;
+    for (const m of w.mines || []) {
+      live.add(m.id);
+      const vis = isMineVisibleTo(w, m, viewer);
+      let g = this.mineMeshes.get(m.id);
+      if (!g && vis) {
+        g = new THREE.Group();
+        const col = PAINT_HEX[w.paint(m.side)] ?? 0x5ef6ff;
+        const body = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.18, 0.24, 0.08, 10),
+          new THREE.MeshStandardMaterial({ color: 0x2b323a, roughness: 0.55, metalness: 0.72 }),
+        );
+        body.position.y = 0.04;
+        const plate = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.11, 0.12, 0.03, 8),
+          new THREE.MeshStandardMaterial({ color: 0x454e59, roughness: 0.45, metalness: 0.8 }),
+        );
+        plate.position.y = 0.09;
+        const led = new THREE.Mesh(
+          new THREE.SphereGeometry(0.042, 8, 8),
+          new THREE.MeshBasicMaterial({ color: col }),
+        );
+        led.position.y = 0.12;
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.76, 0.86, 20),
+          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.24, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.035;
+        ring.renderOrder = 4;
+        g.add(body, plate, led, ring);
+        g.userData = { led, ring };
+        g.position.set(m.x, groundAt(m.x, m.y), m.y);
+        this.scene.add(g);
+        this.mineMeshes.set(m.id, g);
+      }
+      if (!g) continue;
+      g.visible = vis;
+      if (vis) {
+        const armed = (m.arm || 0) <= 0;
+        const pulse = 0.5 + 0.5 * Math.sin(this.animTime * (armed ? 5.2 : 16) + m.id);
+        g.userData.led.scale.setScalar(0.8 + pulse * 0.45);
+        g.userData.ring.visible = w.spectating || w.allied(viewer, m.side);
+        g.userData.ring.material.opacity = armed ? (0.16 + pulse * 0.14) : 0.38;
+      }
+    }
+    for (const [id, g] of this.mineMeshes) {
+      if (!live.has(id)) {
+        this.scene.remove(g);
+        this.disposeModel(g);
+        this.mineMeshes.delete(id);
+      }
+    }
   }
 
   snapCamera() {
