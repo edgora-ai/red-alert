@@ -149,7 +149,7 @@ function disposeHangarModel(group) {
     if (!m.isMesh) return;
     if (m.geometry) geos.add(m.geometry);
     if (m.material) {
-      if (m.material.map && !isHeroSharedTexture(m.material.map)) maps.add(m.material.map);
+      if (m.material.map && !isHeroSharedTexture(m.material.map) && !m.material.map.userData?.shared) maps.add(m.material.map);
       mats.add(m.material);
     }
   });
@@ -185,11 +185,13 @@ function createTurntable() {
     new THREE.MeshStandardMaterial({ color: 0x101c28, roughness: 0.3, metalness: 0.85 }),
   );
   pad.position.y = -0.05;
+  pad.receiveShadow = true;
   const innerPad = new THREE.Mesh(
     new THREE.CylinderGeometry(1.22, 1.28, 0.03, 36),
     new THREE.MeshStandardMaterial({ color: 0x192a3c, roughness: 0.4, metalness: 0.78 }),
   );
   innerPad.position.y = 0.01;
+  innerPad.receiveShadow = true;
   const ring1 = new THREE.Mesh(
     new THREE.TorusGeometry(1.54, 0.022, 10, 56),
     new THREE.MeshBasicMaterial({ color: 0x38ecff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }),
@@ -308,15 +310,25 @@ export function showDeployment() {
   if (!gl) { landscape(bg); return; }
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
+  renderer.toneMappingExposure = 1.12;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(31, 1, .1, 40);
   const envRT = createStudioEnv(renderer);
   scene.environment = envRT.texture;
-  scene.add(new THREE.HemisphereLight(0xd8eeff, 0x304a72, 1.15));
-  const key = new THREE.DirectionalLight(0xfff1d8, 2.75), rim = new THREE.DirectionalLight(0x5fcfff, 4.8);
-  const fill = new THREE.DirectionalLight(0x98c4e8, 0.95);
-  key.position.set(2.4, 4.2, -1.8); rim.position.set(-2.2, 1.4, 3.2); fill.position.set(1.5, 1.2, 2.8);
+  scene.add(new THREE.HemisphereLight(0xd4e8fa, 0x263952, 1.05));
+  const key = new THREE.DirectionalLight(0xfff0d4, 3.05), rim = new THREE.DirectionalLight(0x60d2ff, 4.4);
+  const fill = new THREE.DirectionalLight(0x8bb6dc, 0.85);
+  key.position.set(2.4, 4.4, -2.2); rim.position.set(-2.4, 1.6, 3.0); fill.position.set(1.6, 1.2, 2.8);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.camera.left = key.shadow.camera.bottom = -3.0;
+  key.shadow.camera.right = key.shadow.camera.top = 3.0;
+  key.shadow.camera.near = 0.5;
+  key.shadow.camera.far = 14;
+  key.shadow.bias = -0.0008;
+  key.shadow.normalBias = 0.02;
   scene.add(key, rim, fill);
   const turntable = createTurntable();
   turntable.visible = false;
@@ -418,8 +430,8 @@ export function showDeployment() {
       model.rotation.z = -.15 + Math.sin(t * .71) * .025;
       model.rotation.y += ((cursor * .23 + dragYaw + Math.sin(t * .36) * .085) - model.rotation.y) * .06;
     } else {
-      // 切换机型时从最具威慑力的前 3/4 英雄视角平缓展示（支持鼠标左键拖拽 360° 自由旋转）
-      const baseYaw = { titan: 0.58, apoc: 0.42, prism: 0.52, kirov: 0.36, carrier: 0.32 }[ud.showcaseKind] ?? 0.4;
+      // 切换机型时以最具威慑力的前 3/4 英雄视角平缓展示（正对头雕/主炮/胸口反应堆，支持左键 360° 拖拽检视）
+      const baseYaw = { titan: 1.32, apoc: 0.72, prism: 0.86, kirov: 0.58, carrier: 0.48 }[ud.showcaseKind] ?? 0.65;
       model.rotation.x = 0.04;
       model.rotation.z = 0;
       model.rotation.y = baseYaw + localT * 0.16 + cursor * 0.6 + dragYaw;
