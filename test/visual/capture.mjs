@@ -1630,6 +1630,56 @@ const shots = [
     for (let i = 0; i < 6; i++) { renderer.animDt = 0.05; renderer.render(); }
     game.paused = true;
   })()`, wait: 2 },
+  { name: 'gameplay-airstrike-harvester-v34', url: '?ff&map=standard&quality=medium&seed=7341', prepare: `(() => {
+    const { world, renderer, ui, game } = window.__dbg;
+    for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) world.fog[world.idx(x, y)] = 2;
+    world.fogVersion++;
+    renderer.setTimeOfDay('dawn');
+    world.powerCd.player.airstrike = 0;
+    const bx = 46, by = 52;
+    // 满载金晶矿车 + 正在采矿金光星火 + 双机超音速精导空袭低空掠过 + 喀秋莎饱和炮击发烟圈 + 底栏 3 支援技能槽 (F2/F3/F4)
+    const harvFull = world.addUnit('player', 'harvester', bx - 3.6, by + 2.2);
+    if (harvFull) { harvFull.load = 700; harvFull.dir = -0.35; }
+    const harvMine = world.addUnit('player', 'harvester', bx - 5.2, by + 3.8);
+    if (harvMine) { harvMine.load = 420; harvMine.harvest = { state: 'loading', timer: 40 }; harvMine.dir = 0.4; }
+    const foe1 = world.addUnit('enemy', 'tyrant', bx + 1.5, by - 1.2);
+    const foe2 = world.addUnit('enemy', 'apoc', bx + 3.4, by - 2.4);
+    if (foe1) foe1.hp = 380;
+    if (foe2) foe2.hp = 820;
+    world.fx.push({ type: 'airstrikeJet', side: 'player', x: bx + 2.0, y: by - 1.5, dir: -0.55, ttl: 28, max: 52 });
+    world.fx.push({ type: 'boom', x: bx + 0.8, y: by - 0.8, r: 2.3, ttl: 14, max: 16 });
+    world.fx.push({ type: 'barrageFlare', side: 'enemy', x: bx - 1.0, y: by + 4.4, r: 4.4, ttl: 42, max: 58 });
+    renderer.cam.x = bx; renderer.cam.y = by + 0.6;
+    renderer.cam.dist = 22.5;
+    renderer.snapCamera();
+    ui.update();
+    for (let i = 0; i < 6; i++) { renderer.animDt = 0.05; renderer.render(); }
+    game.paused = true;
+  })()`, wait: 2 },
+  { name: 'debrief-timeline-v34', url: '?ff&map=standard&quality=medium&seed=7342', prepare: `(() => {
+    const { world, ui, game } = window.__dbg;
+    const tA = world.sides.player.team;
+    const tB = world.sides.enemy.team;
+    // 合成一段跌宕起伏的 6 分钟战后时间轴与击毁战报，直接展示商业级 SVG 曲线复盘结算页
+    world.timeline = [
+      { t: 0, teams: { [tA]: { army: 3200, mined: 0, kills: 0 }, [tB]: { army: 3200, mined: 0, kills: 0 } } },
+      { t: 60, teams: { [tA]: { army: 5400, mined: 4200, kills: 800 }, [tB]: { army: 6100, mined: 4600, kills: 450 } } },
+      { t: 120, teams: { [tA]: { army: 8200, mined: 9800, kills: 2900 }, [tB]: { army: 9400, mined: 10200, kills: 2400 } } },
+      { t: 180, teams: { [tA]: { army: 11800, mined: 16400, kills: 6200 }, [tB]: { army: 10900, mined: 15800, kills: 5100 } } },
+      { t: 240, teams: { [tA]: { army: 15400, mined: 23500, kills: 11800 }, [tB]: { army: 8200, mined: 21000, kills: 7800 } } },
+      { t: 300, teams: { [tA]: { army: 18600, mined: 31200, kills: 18900 }, [tB]: { army: 3800, mined: 24800, kills: 9400 } } },
+      { t: 360, teams: { [tA]: { army: 20400, mined: 36800, kills: 24600 }, [tB]: { army: 0, mined: 25600, kills: 10200 } } },
+    ];
+    world.tickCount = 360 * 30;
+    world.stats.player = { kills: 38, lost: 14, killsValue: 24600, mined: 36800, built: 29, superFired: 1, spent: 34200 };
+    world.stats.enemy = { kills: 14, lost: 38, killsValue: 10200, mined: 25600, built: 24, superFired: 0, spent: 26800 };
+    const ace = world.unitsOf('player')[0];
+    if (ace) { ace.kills = 11; ace.level = 2; }
+    world.winner = world.teamOf('player');
+    world.winReason = '全歼敌军';
+    ui.update();
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

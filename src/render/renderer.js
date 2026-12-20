@@ -3700,44 +3700,73 @@ export class Renderer {
           }
         }
       } else if (f.type === 'airstrikeJet') {
-        // PR #34 盟军 F4 双机超音速精导空袭：双三角翼隐身攻击机低空掠过 + 喷口加力尾焰 + 激光瞄准引导带
+        // PR #34 盟军 F4 双机超音速精导空袭：后掠隐身三角翼双机编队 + 玻璃座舱 + 双加力尾焰 + 镂空激光导引轨道
         if (!f._mesh) {
           const g = new THREE.Group();
-          const bodyMat = new THREE.MeshStandardMaterial({ color: 0x2a5680, roughness: 0.32, metalness: 0.72 });
-          const wingMat = new THREE.MeshStandardMaterial({ color: 0x5c7c99, roughness: 0.38, metalness: 0.65 });
-          const glowMat = new THREE.MeshBasicMaterial({ color: 0x6ef6ff, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false });
+          const bodyMat = new THREE.MeshStandardMaterial({ color: 0x264d75, roughness: 0.28, metalness: 0.78 });
+          const wingMat = new THREE.MeshStandardMaterial({ color: 0x4b6e91, roughness: 0.34, metalness: 0.72 });
+          const canopyMat = new THREE.MeshStandardMaterial({ color: 0x8ef8ff, roughness: 0.14, metalness: 0.4, emissive: new THREE.Color(0x2ea8cc), emissiveIntensity: 0.9 });
+          const glowMat = new THREE.MeshBasicMaterial({ color: 0x7efaff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+          const wingShape = new THREE.Shape();
+          wingShape.moveTo(0.42, 0);
+          wingShape.lineTo(-0.32, 0.95);
+          wingShape.lineTo(-0.56, 0.88);
+          wingShape.lineTo(-0.46, 0.18);
+          wingShape.lineTo(-0.46, -0.18);
+          wingShape.lineTo(-0.56, -0.88);
+          wingShape.lineTo(-0.32, -0.95);
+          wingShape.closePath();
+          const wingGeo = new THREE.ExtrudeGeometry(wingShape, { depth: 0.045, bevelEnabled: false });
+          wingGeo.rotateX(Math.PI / 2);
           const makeJet = (ox, oz) => {
             const j = new THREE.Group();
-            const fuse = new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.45, 6), bodyMat);
+            const fuse = new THREE.Mesh(new THREE.ConeGeometry(0.15, 1.55, 8), bodyMat);
             fuse.rotation.z = -Math.PI / 2;
-            const wing = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.05, 1.55), wingMat);
-            wing.position.set(-0.18, 0, 0);
-            const tail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.05), wingMat);
-            tail.position.set(-0.56, 0.18, 0);
-            const burner = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.65, 6), glowMat);
-            burner.rotation.z = Math.PI / 2;
-            burner.position.set(-0.98, 0, 0);
-            j.add(fuse, wing, tail, burner);
+            const wing = new THREE.Mesh(wingGeo, wingMat);
+            wing.position.set(-0.08, 0.02, 0);
+            const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), canopyMat);
+            canopy.scale.set(2.1, 0.7, 0.82);
+            canopy.position.set(0.24, 0.09, 0);
+            for (const s of [-1, 1]) {
+              const fin = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.035), wingMat);
+              fin.position.set(-0.54, 0.15, s * 0.22);
+              fin.rotation.x = s * 0.36;
+              const burner = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.72, 6), glowMat);
+              burner.rotation.z = Math.PI / 2;
+              burner.position.set(-1.02, 0, s * 0.10);
+              j.add(fin, burner);
+            }
+            j.add(fuse, wing, canopy);
             j.position.set(ox, 0, oz);
             return j;
           };
           const formation = new THREE.Group();
-          formation.add(makeJet(0.4, -0.95), makeJet(-0.55, 0.95));
+          formation.add(makeJet(0.45, -1.05), makeJet(-0.55, 1.05));
           formation.rotation.y = -(f.dir || -0.55);
           formation.rotation.x = 0.09;
-          // 地面激光引导瞄准条带
-          const strip = new THREE.Mesh(
-            new THREE.PlaneGeometry(7.2, 1.15),
-            new THREE.MeshBasicMaterial({ color: 0x4ef6ff, transparent: true, opacity: 0.32, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
-          );
-          strip.rotation.x = -Math.PI / 2;
-          strip.rotation.z = -(f.dir || -0.55);
+          // 镂空双导轨 + 4 枚精导十字落点准星（告别纯色蓝条，呈现高精军事激光制导感）
+          const strip = new THREE.Group();
+          const railMat = new THREE.MeshBasicMaterial({ color: 0x5ef6ff, transparent: true, opacity: 0.55, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+          for (const rz of [-0.62, 0.62]) {
+            const rail = new THREE.Mesh(new THREE.PlaneGeometry(7.0, 0.08), railMat);
+            rail.rotation.x = -Math.PI / 2;
+            rail.position.set(0, 0, rz);
+            rail.renderOrder = 6;
+            strip.add(rail);
+          }
+          for (let i = 0; i < 4; i++) {
+            const ring = new THREE.Mesh(new THREE.RingGeometry(0.38, 0.48, 20), railMat);
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.set((i - 1.5) * 1.7, 0, 0);
+            ring.renderOrder = 6;
+            strip.add(ring);
+          }
           strip.position.set(f.x, 0.075, f.y);
-          strip.renderOrder = 6;
+          strip.rotation.y = -(f.dir || -0.55);
           g.add(formation, strip);
           f._mesh = g;
           f._jets = formation;
-          f._strip = strip;
+          f._stripMat = railMat;
           this.scene.add(g);
         }
         const k = 1 - a; // 0 -> 1
@@ -3747,7 +3776,7 @@ export class Renderer {
         const jz = f.y + Math.sin(dir) * travel;
         const jy = 5.4 + Math.abs(k - 0.5) * 3.8;
         f._jets.position.set(jx, jy, jz);
-        f._strip.material.opacity = Math.sin(k * Math.PI) * 0.38;
+        if (f._stripMat) f._stripMat.opacity = Math.sin(k * Math.PI) * 0.68;
         if (this.animDt > 0 && (f._trailT = (f._trailT ?? 0) - this.animDt) <= 0) {
           f._trailT = 0.035;
           for (const oz of [-0.95, 0.95]) {
