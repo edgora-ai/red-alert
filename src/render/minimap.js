@@ -1,6 +1,6 @@
 // 小地图：地形预渲染 + 实体点 + 迷雾 + 视口框 + 雷达扫描 + 受击警报 ping，点击/拖动跳转视角
 
-import { T, ECON } from '../config.js';
+import { T, ECON, POWERS } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { isMineVisibleTo } from '../sim/mines.js';
 import { SIDE_COLORS } from './models.js';
@@ -418,6 +418,37 @@ export class Minimap {
         }
         ctx.restore();
       }
+    }
+
+    // PR #44 瞄准超武 / 指挥官支援技能时，在战术雷达同步映射精确杀伤/覆盖半径与十字准星
+    if (!w.observing && this.game?.mouseTile && (this.game.superTargeting || (this.game.powerTarget && POWERS[this.game.powerTarget]))) {
+      const mt = this.game.mouseTile;
+      const ax = (mt.tx + 0.5) * s, ay = (mt.ty + 0.5) * s;
+      const isSup = !!this.game.superTargeting;
+      const pdef = !isSup ? POWERS[this.game.powerTarget] : null;
+      const rad = Math.max(isSup ? 6 : 4.5, (isSup ? (ECON.super.radius || 7) : (pdef.radius || 4)) * s);
+      const col = isSup
+        ? (w.sides?.[w.localSide]?.faction === 'enemy' ? '#ff6242' : '#5ef2ff')
+        : (pdef.color || '#59e9ff');
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(ax, ay, rad, 0, Math.PI * 2);
+      ctx.globalAlpha = 0.18;
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.globalAlpha = 0.94;
+      ctx.strokeStyle = col;
+      ctx.setLineDash([3, 2]);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(ax - 4, ay); ctx.lineTo(ax + 4, ay);
+      ctx.moveTo(ax, ay - 4); ctx.lineTo(ax, ay + 4);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+      ctx.restore();
     }
 
     // 视口范围：屏幕四角反投影到地面，画四边形（支持旋转视角）

@@ -1879,3 +1879,40 @@ body.survival-mode #evaComms { top: 132px; }
 .ps-pill.low .ps-bar i { background: linear-gradient(90deg, #e88e28, #ffd068); }
 .ps-pill.ready .ps-bar i { background: linear-gradient(90deg, #ffb830, #fff096); }
 @keyframes psReadyPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.58; } }
+
+/* PR #44 顶部中央火控瞄准态实时状态条 (#aimBanner：超武/支援技能/攻推/选址实时锁定计数与一键取消) */
+#aimBanner {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 26;
+  display: inline-flex; align-items: center; gap: 10px; max-width: min(640px, calc(100% - 280px));
+  padding: 6px 10px 6px 12px;
+  background: linear-gradient(180deg, rgba(9, 22, 36, 0.94), rgba(5, 13, 24, 0.96));
+  border: 1px solid rgba(94, 236, 255, 0.58);
+  border-top: 2px solid var(--ab-col, #5ef2ff);
+  clip-path: var(--chamfer-sm);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.56), 0 0 18px rgba(94, 236, 255, 0.18);
+  color: #e9f7ff; font-size: 12px; line-height: 1.2;
+  pointer-events: auto;
+}
+#aimBanner[hidden] { display: none; }
+#aimBanner.in-rift { top: 68px; }
+#aimBanner.tone-danger { --ab-col: #ff6248; border-color: rgba(255, 102, 74, 0.72); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.58), 0 0 20px rgba(255, 86, 58, 0.24); }
+#aimBanner.tone-warn { --ab-col: #ffbe4d; border-color: rgba(255, 194, 78, 0.68); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.56), 0 0 18px rgba(255, 186, 68, 0.22); }
+#aimBanner.tone-ok { --ab-col: #5effb8; border-color: rgba(94, 255, 184, 0.65); }
+.ab-ico { font-size: 15px; line-height: 1; color: var(--ab-col, #5ef2ff); flex: none; }
+.ab-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ab-title { font-family: var(--font-display); font-size: 12px; font-weight: 800; letter-spacing: 0.05em; color: #f2fbff; white-space: nowrap; }
+.ab-hint { font-size: 10px; color: #9dc2dc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ab-badge {
+  flex: none; padding: 3px 8px; border-radius: 2px;
+  font-family: var(--font-mono, monospace); font-size: 11px; font-weight: 800;
+  background: rgba(14, 38, 58, 0.9); border: 1px solid var(--ab-col, #5ef2ff); color: var(--ab-col, #5ef2ff);
+  white-space: nowrap;
+}
+.ab-badge.hot { background: rgba(110, 22, 16, 0.85); color: #ffe284; border-color: #ff7854; }
+.ab-cancel {
+  flex: none; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(170, 210, 238, 0.32);
+  color: #cbe6fa; font-size: 13px; font-weight: 700; cursor: pointer;
+  transition: background .12s, color .12s, border-color .12s;
+}
+.ab-cancel:hover { background: rgba(255, 86, 68, 0.35); border-color: #ff725a; color: #ffffff; }

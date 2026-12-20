@@ -2057,6 +2057,50 @@ const shots = [
     for (let i = 0; i < 3; i++) { renderer.animDt = 0.06; renderer.render(); }
     game.paused = true;
   })()`, wait: 2 },
+  // PR #44A 商业级超武轨道瞄准标尺 (3D 天顶指引柱+旋转象限括弧) + 顶部 #aimBanner 实时锁定计数 + 小地图半径映射
+  { name: 'gameplay-super-aim-v44', url: '?ff&map=standard&quality=medium&seed=7441', prepare: `(() => {
+    const { world, ui, game, renderer, minimap } = window.__dbg;
+    const foeYard = world.buildingsOf('enemy')[0];
+    const ex = foeYard ? foeYard.x : 76, ey = foeYard ? foeYard.y : 22;
+    world.fog.fill(2); world.fogVersion++;
+    world.upgrades.player.owned.add('super');
+    world.superCd.player = 0;
+    // 敌方基地前沿部署重装装甲群，将离子炮瞄准标尺精准罩在敌阵中央
+    world.addUnit('enemy', 'apoc', ex - 2.6, ey + 2.4);
+    world.addUnit('enemy', 'tyrant', ex + 2.1, ey + 2.8);
+    world.addUnit('enemy', 'tyrant', ex - 0.4, ey + 3.6);
+    world.addUnit('enemy', 'mlrs', ex + 3.2, ey + 0.6);
+    game.superTargeting = true;
+    game.mouseTile = { tx: Math.floor(ex), ty: Math.floor(ey + 2) };
+    renderer.cam.x = ex; renderer.cam.y = ey + 2.2;
+    renderer.cam.dist = 23.0;
+    renderer.cam.yaw = 0.40;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 3; i++) { renderer.animDt = 0.06; renderer.render(); }
+    game.paused = true;
+  })()`, wait: 2 },
+  // PR #44B F4 精导空袭 3D 航向打击走廊标尺 + 顶部火控锁定横幅 + 小地图覆盖半径预览
+  { name: 'gameplay-power-aim-v44', url: '?ff&map=standard&quality=medium&seed=7442', prepare: `(() => {
+    const { world, ui, game, renderer, minimap } = window.__dbg;
+    const cx = 56, cy = 44;
+    world.fog.fill(2); world.fogVersion++;
+    world.powerCd.player.airstrike = 0;
+    world.addUnit('enemy', 'apoc', cx - 0.9, cy - 0.4);
+    world.addUnit('enemy', 'tyrant', cx + 1.2, cy + 0.7);
+    world.addUnit('enemy', 'mlrs', cx + 0.5, cy - 1.5);
+    world.addUnit('enemy', 'rocket', cx - 1.3, cy + 1.1);
+    game.powerTarget = 'airstrike';
+    game.mouseTile = { tx: cx, ty: cy };
+    renderer.cam.x = cx; renderer.cam.y = cy;
+    renderer.cam.dist = 16.5;
+    renderer.cam.yaw = 0.42;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 3; i++) { renderer.animDt = 0.06; renderer.render(); }
+  })()`, wait: 1 },
 ];
 
 mkdirSync(outDir, { recursive: true });
