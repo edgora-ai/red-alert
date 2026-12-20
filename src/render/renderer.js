@@ -48,7 +48,7 @@ import { getQualityPreset, resolveQualityTier } from '../platform.js';
 
 export { SIDE_COLORS };
 
-const TOP_Y = { yard: 1.5, power: 1.2, npower: 1.35, refinery: 1.1, barracks: 1.0, factory: 1.2, radar: 1.4, laser: 1.0, sam: 1.0, railgun: 1.0, repair: 1.0, outpost: 1.4, derrick: 1.85, uplink: 1.55, bridge_hut: 0.95, bunker_civ: 1.65, fuel_depot: 0.92, tesla: 1.1 };
+const TOP_Y = { yard: 1.5, power: 1.2, npower: 1.35, refinery: 1.1, barracks: 1.0, factory: 1.2, radar: 1.4, laser: 1.0, sam: 1.0, railgun: 1.0, repair: 1.0, outpost: 1.4, derrick: 1.85, uplink: 1.55, bridge_hut: 0.95, bunker_civ: 1.65, fuel_depot: 0.92, hospital: 1.55, tesla: 1.1 };
 const FLY_Y = { ghost: 1.05, reaper: 1.45, kirov: 2.2, gunship: 1.6, carrier: 2.8 }; // 与 models.js 保持一致
 // 履带/轮式载具行驶时悬挂晃动
 const TRACKED = new Set(['cheetah', 'tyrant', 'hunter', 'mlrs', 'longsword', 'harvester', 'mcv', 'apoc', 'prism', 'mirage']);
@@ -3708,6 +3708,20 @@ export class Renderer {
         f._frame.material.opacity = Math.sin(k * Math.PI) * 0.95;
         f._pad.scale.setScalar(0.85 + k * 0.35);
         f._pad.material.opacity = a * 0.62;
+      } else if (f.type === 'healPulse') {
+        if (!f._done) {
+          f._done = true;
+          const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+          this.particles.ring(f.x, f.y, 0.14, 0.88, 0x52ffb8, 0.34);
+          for (let i = 0; i < 4; i++) {
+            const ang = (i / 4) * Math.PI * 2 + Math.random() * 0.5;
+            this.particles.spawn({
+              layer: 'spark', x: f.x + Math.cos(ang) * 0.28, y: gy + 0.3, z: f.y + Math.sin(ang) * 0.28,
+              vx: 0, vy: 1.15 + Math.random() * 0.5, vz: 0,
+              life: 0.45, size: 0.12, sizeEnd: 0.03, col0: 0xd6fff0, col1: 0x2ce89a, alpha: 0.95,
+            });
+          }
+        }
       } else if (f.type === 'minePlant') {
         if (!f._done) {
           f._done = true;

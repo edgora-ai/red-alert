@@ -13,7 +13,7 @@ import {
   buildCadYard, buildCadPower, buildCadNPower, buildCadRefinery,
   buildCadBarracks, buildCadFactory, buildCadRadar, buildCadRepair,
   buildCadTesla, buildCadOutpost, buildCadDerrick, buildCadUplink, buildCadBridgeHut, buildCadLaser, buildCadSam, buildCadRailgun,
-  buildCadVanguard, buildCadVolkov, buildCadBunkerCiv, buildCadFlamer, buildCadHovercraft, buildCadFuelDepot,
+  buildCadVanguard, buildCadVolkov, buildCadBunkerCiv, buildCadFlamer, buildCadHovercraft, buildCadFuelDepot, buildCadHospital,
 } from './equipmentModels.js';
 import { metalPanel, concrete, camo, hazard, planks, armorPbr } from './textures.js';
 import { getLoadedModel } from './assetLoader.js';
@@ -194,6 +194,7 @@ const BUILDING_BUILDERS = {
   bridge_hut: side => buildCadBridgeHut(side, slab),
   bunker_civ: side => buildCadBunkerCiv(side, slab),
   fuel_depot: side => buildCadFuelDepot(side, slab),
+  hospital: side => buildCadHospital(side, slab),
   laser: side => buildCadLaser(side, slab),
   sam: side => buildCadSam(side, slab),
   railgun: side => buildCadRailgun(side, slab),

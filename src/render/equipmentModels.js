@@ -1616,3 +1616,57 @@ export function buildCadFuelDepot(side, slab) {
 
   return g;
 }
+
+// 23) 战地野战医院 (hospital — 2×2 白色轻装医疗方舱 + 救护入口雨篷 + 屋顶起降圈与发光十字医疗信标)
+export function buildCadHospital(side, slab) {
+  const M = makeMats(side);
+  const g = slab(2, 2, side);
+
+  const medWhite = new THREE.MeshStandardMaterial({ color: 0xdde5ec, roughness: 0.46, metalness: 0.24 });
+  const medCross = new THREE.MeshStandardMaterial({
+    color: 0xff3c4c,
+    emissive: new THREE.Color(0xff2838),
+    emissiveIntensity: 1.5,
+    roughness: 0.3,
+    metalness: 0.1,
+  });
+  const medMint = new THREE.MeshStandardMaterial({
+    color: 0x52ffb8,
+    emissive: new THREE.Color(0x2ce89a),
+    emissiveIntensity: 1.8,
+    roughness: 0.25,
+    metalness: 0.1,
+  });
+
+  // 主体白色医疗方舱 + 阵营色腰线装饰带 + 底部深钢基座
+  g.add(sculptPlan(octPts(0.84, 0.78, 0.18), 0.18, M.steelDark, { y: 0.08, topScale: 0.96, bevel: 0.016 }));
+  g.add(sculptPlan(octPts(0.76, 0.70, 0.16), 0.48, medWhite, { y: 0.24, topScale: 0.94, bevel: 0.018 }));
+  g.add(box(1.48, 0.08, 1.38, M.paint, 0, 0.56, 0));
+
+  // 四侧柔和发光病房观察窗 + 前方救护入口雨篷与进出通道
+  for (const s of [-1, 1]) {
+    g.add(box(0.88, 0.12, 0.04, medMint, -0.05, 0.44, s * 0.70));
+  }
+  g.add(box(0.32, 0.06, 0.62, M.steel, 0.80, 0.48, 0));
+  g.add(cyl(0.032, 0.032, 0.40, M.chrome, 0.92, 0.28, -0.26, { seg: 8 }));
+  g.add(cyl(0.032, 0.032, 0.40, M.chrome, 0.92, 0.28, 0.26, { seg: 8 }));
+  g.add(box(0.08, 0.30, 0.40, M.glass, 0.74, 0.28, 0));
+
+  // 屋顶立体发光红十字停机标志 + 旋转全息翡翠医疗信标
+  const pad = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.035, 8, 24), M.steelDark);
+  pad.rotation.x = Math.PI / 2;
+  pad.position.y = 0.74;
+  g.add(pad);
+  g.add(box(0.56, 0.045, 0.16, medCross, 0, 0.75, 0));
+  g.add(box(0.16, 0.045, 0.56, medCross, 0, 0.75, 0));
+
+  const beacon = new THREE.Group();
+  beacon.position.set(-0.46, 0.76, -0.42);
+  beacon.add(cyl(0.045, 0.055, 0.36, M.steelDark, 0, 0.18, 0, { seg: 8 }));
+  beacon.add(box(0.24, 0.07, 0.07, medMint, 0, 0.42, 0));
+  beacon.add(box(0.07, 0.24, 0.07, medMint, 0, 0.42, 0));
+  g.add(beacon);
+  g.userData.spin = { obj: beacon, speed: 1.9 };
+
+  return g;
+}

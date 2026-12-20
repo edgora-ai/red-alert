@@ -1108,6 +1108,31 @@ export class World {
   }
 
   // 中立补给站 & 战略油井持续产出资金
+  updateHospitals() {
+    const hosps = [];
+    for (const b of this.entities.values()) {
+      if (b.kind === 'building' && !b.dead && b.type === 'hospital' && this.sides[b.side]) hosps.push(b);
+    }
+    if (!hosps.length) return;
+    const rule = TERRAIN_RULES.hospital;
+    for (const u of this.entities.values()) {
+      if (u.kind !== 'unit' || u.dead || !UNITS[u.type]?.inf || u.hp >= u.maxHp - 0.1) continue;
+      let hasAllied = false;
+      let near = false;
+      for (const h of hosps) {
+        if (!this.allied(h.side, u.side)) continue;
+        hasAllied = true;
+        if (dist(u.x, u.y, h.x, h.y) <= rule.nearRadius) { near = true; break; }
+      }
+      if (!hasAllied) continue;
+      const gain = (near ? rule.nearHeal : rule.globalHeal) * 0.5; // 每 15 tick (0.5s) 结算一次
+      u.hp = Math.min(u.maxHp, u.hp + gain);
+      if (near && this.tickCount % 30 === 0) {
+        this.fx.push({ type: 'healPulse', x: u.x, y: u.y, ttl: 14, max: 14 });
+      }
+    }
+  }
+
   updateNeutralIncome() {
     const mul = this.mode?.neutralMul ?? 1;
     for (const b of this.entities.values()) {
@@ -1514,13 +1539,16 @@ export class World {
       if (u.side === this.humanSide) {
         const fxTxt = t.type === 'derrick' && bonus ? `🛢 油井启用 +$${bonus}`
           : t.type === 'uplink' ? '🛰 卫星站上线!'
+          : t.type === 'hospital' ? '✚ 野战医院上线!'
           : wasNeutral ? (bonus ? `占领！+$${bonus}` : '占领！') : '夺占！';
         this.fx.push({ type: 'text', text: fxTxt, color: t.type === 'uplink' ? '#6df2ff' : '#7ee787', x: t.x, y: t.y - 1, ttl: 95, max: 95 });
         const msgTxt = t.type === 'derrick'
           ? `🛢 已占领${label}！${bonus ? `获启采奖金 +$${bonus}，` : ''}持续产出 +$${TERRAIN_RULES.derrick.income}/5s`
           : t.type === 'uplink'
             ? `🛰 已占领${label}！解锁 13 格雷达视野、指挥官冷却 -20%、全军移速 +10%！`
-            : `${wasNeutral ? '已占领中立' : '已占领敌方'}${label}！`;
+            : t.type === 'hospital'
+              ? `✚ 已占领${label}！全军步兵持续自愈 +${TERRAIN_RULES.hospital.globalHeal} HP/s（院区 ${TERRAIN_RULES.hospital.nearRadius} 格内三倍速 +${TERRAIN_RULES.hospital.nearHeal} HP/s）！`
+              : `${wasNeutral ? '已占领中立' : '已占领敌方'}${label}！`;
         this.messages.push({ side: u.side, text: msgTxt, ttl: 165 });
         this.events.push({ type: 'capture' });
         addSurge(this, 22, t.x, t.y);
@@ -1761,6 +1789,7 @@ export class World {
     if (this.strikeAlarm && --this.strikeAlarm.ttl <= 0) this.strikeAlarm = null;
     this.updateRepairPads();
     this.updateAutoRepair();
+    if (this.tickCount % 15 === 0) this.updateHospitals();
     this.updateLastStand();
     if (this.tickCount % ECON.neutral.period === 0) this.updateNeutralIncome();
     for (const s of this.sideIds) {
@@ -1934,6 +1963,10 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
         clearRect(w, fx, fy, 1, 1);
         placeNeutralStructure(w, 'fuel_depot', fx, fy, 2);
       }
+      // PR #32 河谷两岸对称战地野战医院（占领后全军步兵持续回血）
+      clearRect(w, 36, 55, 3, 3); clearRect(w, 56, 37, 3, 3);
+      placeNeutralStructure(w, 'hospital', 37, 56, 4);
+      placeNeutralStructure(w, 'hospital', 57, 38, 4);
       if (w.standardDuel) {
         w.addUnit('enemy', 'tyrant', w.bridges[0].x, 42.5);
         w.addUnit('enemy', 'tyrant', w.bridges[1].x, 53.5);
@@ -1993,6 +2026,10 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
           clearRect(w, fx, fy, 1, 1);
           placeNeutralStructure(w, 'fuel_depot', fx, fy, 2);
         }
+        // PR #32 废墟都市南北医疗中心（占领后支撑步兵巷战续航）
+        clearRect(w, 46, 23, 4, 4); clearRect(w, 46, 68, 4, 4);
+        placeNeutralStructure(w, 'hospital', 47, 24, 4);
+        placeNeutralStructure(w, 'hospital', 47, 69, 4);
       } else {
         clearRect(w, 30, 55, 3, 3); clearRect(w, 62, 37, 3, 3);
         placeNeutralStructure(w, 'bunker_civ', 31, 56, 4);
@@ -2002,6 +2039,10 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
           clearRect(w, fx, fy, 1, 1);
           placeNeutralStructure(w, 'fuel_depot', fx, fy, 2);
         }
+        // PR #32 南北侧翼战地野战医院（全图步兵持续自愈，拓展步坦协同纵深）
+        clearRect(w, 46, 25, 3, 3); clearRect(w, 46, 66, 3, 3);
+        placeNeutralStructure(w, 'hospital', 47, 26, 4);
+        placeNeutralStructure(w, 'hospital', 47, 67, 4);
       }
     }
   }

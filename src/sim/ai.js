@@ -552,7 +552,7 @@ export class Commander {
         const br = this.world.bridges?.[entity.bridgeId];
         return !!(br && br.destructible && br.broken);
       }
-      if (entity.type !== 'outpost' && entity.type !== 'derrick' && entity.type !== 'uplink') return false;
+      if (entity.type !== 'outpost' && entity.type !== 'derrick' && entity.type !== 'uplink' && entity.type !== 'hospital') return false;
       return !this.world.allied(entity.side, this.side) && (entity.side === 'neutral' || entity.hp < entity.maxHp / 2);
     });
   }

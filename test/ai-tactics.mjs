@@ -85,7 +85,7 @@ test('AI 工程兵主动打捞高价值残骸 + 重坦残血挨打放烟幕 + �
   w.wrecks.push({ id: 701, x: 56, y: 50, unitType: 'apoc', side: 'player', value: 420, ttl: 600, max: 1080 });
   // 清除中立据点以便测试工程师转向残骸打捞
   for (const e of [...w.entities.values()]) {
-    if (e.kind === 'building' && (e.type === 'outpost' || e.type === 'derrick' || e.type === 'uplink')) w.entities.delete(e.id);
+    if (e.kind === 'building' && (e.type === 'outpost' || e.type === 'derrick' || e.type === 'uplink' || e.type === 'hospital')) w.entities.delete(e.id);
   }
   ai.tryCapture();
   assert.equal(eng.order?.type, 'move', 'idle AI engineer moves to salvage nearby high-value wreck');

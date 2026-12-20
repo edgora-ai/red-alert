@@ -125,6 +125,10 @@ export class Minimap {
         if (e.type === 'fuel_depot') {
           ctx.fillStyle = '#ff6e2a';
           ctx.fillRect(e.x * s - 1.8, e.y * s - 1.8, 3.6, 3.6);
+        } else if (e.type === 'hospital') {
+          ctx.fillStyle = '#4effb4';
+          ctx.fillRect(e.x * s - 2.6, e.y * s - 0.9, 5.2, 1.8);
+          ctx.fillRect(e.x * s - 0.9, e.y * s - 2.6, 1.8, 5.2);
         } else {
           ctx.fillRect(e.x * s - 2.2, e.y * s - 2.2, 4.4, 4.4);
           ctx.strokeStyle = 'rgba(255,255,255,0.55)';
