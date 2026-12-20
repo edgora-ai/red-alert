@@ -229,6 +229,20 @@ const FOLIAGE_PALETTE = {
     bush: [0x506028, 0x6e7330, 0x415022, 0x8a7d36],
     grass: [0x647535, 0x7e833c, 0x998d44],
   },
+  urban: {
+    trunk: 0x3b342d,
+    pine: [0x263529, 0x334636, 0x425742, 0x536950],
+    broad: [0x334434, 0x445640, 0x2a382b, 0x546348, 0x3c4d3a],
+    bush: [0x314031, 0x43543f, 0x283529, 0x516049],
+    grass: [0x445240, 0x55624e, 0x667058],
+  },
+  arctic: {
+    trunk: 0x393330,
+    pine: [0x1c3a3e, 0x264c52, 0x36646c, 0xc8deee],
+    broad: [0x24464c, 0x355e66, 0x1c383e, 0xc8deee, 0x46727a],
+    bush: [0x2a4e54, 0x3c686e, 0x9ab8cc, 0xd4e6f4],
+    grass: [0x6d8aa0, 0x8ea9be, 0xb8d0e2],
+  },
 };
 
 function foliagePal(mapType) {
@@ -237,6 +251,7 @@ function foliagePal(mapType) {
 
 // 战术寒带松（按地图生态自动切换翠绿/焦褐/金秋针叶配色）
 export function makeTree(mapType = 'standard') {
+  if (mapType === 'arctic') return makeSnowPine();
   const pal = foliagePal(mapType);
   const g = new THREE.Group();
   const trunk = cyl(0.025, 0.058, 0.34, pal.trunk, 0, 0.16, 0, { seg: 7, rough: 0.95, metal: 0.0, noWear: true });
@@ -257,6 +272,7 @@ export function makeTree(mapType = 'standard') {
 }
 // 集群阔叶林木（按地图生态配色：河谷翠绿 / 草原金秋 / 峡谷焦橄榄）
 export function makeTree2(mapType = 'standard') {
+  if (mapType === 'arctic') return makeSnowPine();
   const pal = foliagePal(mapType);
   const g = new THREE.Group();
   g.add(cyl(0.028, 0.062, 0.32, pal.trunk, 0, 0.15, 0, { seg: 7, rough: 0.95, metal: 0.0, noWear: true }));
@@ -492,6 +508,50 @@ export function makeRock(mapType = 'standard') {
     );
     seam.position.set(0.02, 0.04, 0.02);
     g.add(seam);
+    return g;
+  }
+  if (mapType === 'urban') {
+    // 废墟都市专属：残破混凝土街区断楼、暗窗与微弱钠灯余光（高辨识度真实巷战都市剪影）
+    const baseWall = new THREE.Mesh(
+      new THREE.BoxGeometry(0.62, 0.56, 0.58),
+      mat(0x747c86, { rough: 0.88, metal: 0.08, noWear: true }),
+    );
+    baseWall.position.set(0, 0.28, 0);
+    baseWall.castShadow = true; baseWall.receiveShadow = true;
+    const upper = new THREE.Mesh(
+      new THREE.BoxGeometry(0.46, 0.44, 0.42),
+      mat(0x5e6570, { rough: 0.90, metal: 0.08, noWear: true }),
+    );
+    upper.position.set(-0.06, 0.68, -0.04);
+    upper.castShadow = true;
+    const winBand = new THREE.Mesh(
+      new THREE.BoxGeometry(0.64, 0.09, 0.44),
+      mat(0x1e2a38, { rough: 0.32, metal: 0.48, noWear: true }),
+    );
+    winBand.position.set(0, 0.36, 0);
+    const warmWin = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.07, 0.45),
+      mat(0xffbf70, { rough: 0.3, metal: 0.1, em: 0xff9a38, emi: 0.72, noWear: true }),
+    );
+    warmWin.position.set(0.14, 0.36, 0);
+    const slab = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.14, 0.28),
+      mat(0x838a94, { rough: 0.92, metal: 0.04, noWear: true }),
+    );
+    slab.position.set(0.24, 0.08, 0.20);
+    slab.rotation.set(0.22, 0.45, -0.26);
+    g.add(baseWall, upper, winBand, warmWin, slab);
+    return g;
+  }
+  if (mapType === 'arctic') {
+    // 雪原要塞专属：冷蓝冰岩山体露头 + 顶部皑皑白雪积冠
+    const crag = new THREE.Mesh(new THREE.DodecahedronGeometry(0.27, 0), mat(0x3a4d62, { rough: 0.86, metal: 0.10, noWear: true, flat: true }));
+    crag.position.set(0, 0.18, 0); crag.scale.set(1.26, 1.15, 1.08); crag.castShadow = true;
+    const frostCap = new THREE.Mesh(new THREE.DodecahedronGeometry(0.21, 0), mat(0xdcebf7, { rough: 0.64, metal: 0.04, noWear: true, flat: true }));
+    frostCap.position.set(0, 0.34, 0); frostCap.scale.set(1.18, 0.42, 1.04);
+    const subCrag = new THREE.Mesh(new THREE.DodecahedronGeometry(0.17, 0), mat(0x2c3c4f, { rough: 0.90, metal: 0.08, noWear: true, flat: true }));
+    subCrag.position.set(0.20, 0.11, 0.12); subCrag.scale.set(1.1, 0.85, 0.95); subCrag.castShadow = true;
+    g.add(crag, frostCap, subCrag);
     return g;
   }
   const palette = mapType === 'plains'

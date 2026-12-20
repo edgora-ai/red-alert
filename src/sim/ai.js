@@ -289,7 +289,7 @@ export class Commander {
   manageAmphibiousRaid() {
     if ((this.diff.incomeMul ?? 1) < 0.85) return;
     const w = this.world, s = this.side;
-    const hasWater = w.mapType === 'river' || (w.bridges || []).some(b => b.broken);
+    const hasWater = w.mapType === 'river' || w.mapType === 'arctic' || (w.bridges || []).some(b => b.broken);
     if (!hasWater) return;
     const hovers = w.unitsOf(s).filter(u => u.type === 'hovercraft' && !u.dead);
     if (!hovers.length) { this.amphibState = null; return; }
@@ -427,7 +427,7 @@ export class Commander {
     if (factory && factory.queue.length < 2 && !savingTech) {
       const refs = buildings.filter(b => b.type === 'refinery').length;
       const harvs = myUnits.filter(u => u.type === 'harvester').length;
-      const hasWater = w.mapType === 'river' || (w.bridges || []).some(b => b.broken);
+      const hasWater = w.mapType === 'river' || w.mapType === 'arctic' || (w.bridges || []).some(b => b.broken);
       const wantHover = !isEasy && hasWater && (this.personality.preferAmphibious || (w.bridges || []).some(b => b.broken) || this.waveNo >= 1)
         && !myUnits.some(u => u.type === 'hovercraft') && !factory.queue.includes('hovercraft') && w.credits[s] >= 1200;
       let item;
@@ -446,7 +446,7 @@ export class Commander {
             : [...cycle, 'mlrs', 'mlrs'];
         }
         if (hasRadar && hasNPower) {
-          if (this.diff.incomeMul > 1.2 || this.personality.id === 'iron') cycle = [...cycle, 'apoc', 'kirov', 'apoc'];
+          if (this.diff.incomeMul > 1.2 || (!isEasy && this.personality.id === 'iron')) cycle = [...cycle, 'apoc', 'kirov', 'apoc'];
           else cycle = [...cycle, 'apoc'];
         }
         if (hasRadar && hasNPower && this.diff.incomeMul > 1.2) cycle = [...cycle, 'titan', 'carrier'];
@@ -586,7 +586,7 @@ export class Commander {
     const owned = w.upgrades[s].owned;
     const order = this.diff.incomeMul > 1.2
       ? [...this.personality.researchOrder, this.blue ? 'lens' : 'overload']
-      : this.personality.researchOrder.slice(0, 3);
+      : (this.diff.incomeMul < 0.8 ? ['mining', 'ap'] : this.personality.researchOrder.slice(0, 3));
     for (const id of order) {
       if (owned.has(id)) continue;
       const up = UPGRADES[id];

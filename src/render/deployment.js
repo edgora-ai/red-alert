@@ -90,16 +90,19 @@ function landscape(canvas, map) {
     }
     c.restore();
   };
-  const colors = map === 'plains' ? ['#96b4a5','#a2ad62','#566946','#182f30'] : ['#52748b','#304d65','#162f45','#091b2e'];
+  const colors = map === 'plains' ? ['#96b4a5','#a2ad62','#566946','#182f30']
+    : map === 'arctic' ? ['#cfe6f7','#9ec3df','#5a82a6','#1e3b56']
+    : map === 'urban' ? ['#6b6172','#494e62','#283040','#111722']
+    : ['#52748b','#304d65','#162f45','#091b2e'];
   for (let level = 0; level < 4; level++) {
-    const floor = base + level * .086, peak = map === 'plains' ? .052 : .21;
+    const floor = base + level * .086, peak = map === 'plains' ? .052 : map === 'arctic' ? .27 : map === 'urban' ? .12 : .21;
     const offset = level * 623;
-    const g = gradient(c.createLinearGradient(0, h * (floor - peak), 0, h * (floor + .08)), colors[level], level === 3 ? '#04121f' : '#a4bac1');
+    const g = gradient(c.createLinearGradient(0, h * (floor - peak), 0, h * (floor + .08)), colors[level], level === 3 ? '#04121f' : map === 'arctic' ? '#eef8ff' : '#a4bac1');
     for (let x = 0; x < w; x++) {
       const tx = x / w * 15 + offset;
       const y = h * (floor + peak * (n(tx) * .99 + n(tx * 4) * .54 + n(tx * 12) * .19 + n(tx * 31) * .081 + n(tx * 93) * .05 - .33));
       c.fillStyle = g; c.fillRect(x, Math.floor(y), 1, h);
-      if (level < 3 && map !== 'plains' && rand() < (small ? .08 : .026)) tower(x, y, h * (.016 + .07 * rand()), level);
+      if (level < 3 && map !== 'plains' && map !== 'arctic' && rand() < (small ? (map === 'urban' ? .22 : .08) : .026)) tower(x, y, h * (.016 + .07 * rand()), level);
     }
     if (level === 1 && !small) {
       for (const [x, height] of [[.46, .15],[.505,.225],[.894,.196],[.983,.32]]) tower(w * x, h * .81, h * height, 1);
@@ -114,6 +117,13 @@ function landscape(canvas, map) {
     c.fillStyle = '#5ccfff'; c.beginPath(); c.moveTo(141, 82); c.bezierCurveTo(40,130,260,94,60,192); c.lineTo(200,192); c.bezierCurveTo(249,84,70,130,141,82); c.fill();
   }
   if (map === 'maze') for (let i = 0; i < 7; i++) tower(i * 50, 155, 75 + rand() * 70, 1);
+  if (map === 'urban') {
+    for (let i = 0; i < 9; i++) tower(14 + i * 34, 150, 56 + rand() * 82, 2);
+    glow(w * .52, h * .58, h * .28, '#ff9c4844');
+  }
+  if (map === 'arctic') {
+    glow(w * .5, h * .34, h * .38, '#90eeff55');
+  }
   if (map === 'standard') tower(164, 128, 103, 2);
   if (!small) {
     for (let i = 0; i < 180; i++) {

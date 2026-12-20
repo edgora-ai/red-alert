@@ -479,8 +479,8 @@ export class Renderer {
     }
     if (this.rim) {
       const map = this.world?.mapType || 'standard';
-      this.rim.color.setHex(map === 'maze' ? 0x9fa8ff : map === 'river' ? 0x8de2ff : 0x7ac6ff);
-      this.rim.intensity = map === 'maze' ? 0.85 : 0.72;
+      this.rim.color.setHex(map === 'maze' ? 0x9fa8ff : map === 'river' ? 0x8de2ff : map === 'arctic' ? 0xc2ebff : map === 'urban' ? 0xffc694 : 0x7ac6ff);
+      this.rim.intensity = (map === 'maze' || map === 'arctic') ? 0.86 : 0.72;
     }
   }
 
@@ -656,14 +656,19 @@ export class Renderer {
           const x = tx + 0.25 + seed * 0.5, z = ty + 0.25 + s2 * 0.5;
           const bucket = seed > 0.46 ? trees2 : trees;
           bucket.push({ x, y: heightAt(x, z), z, sx: 0.85 + seed * 0.55, sy: 0.85 + s2 * 0.55, sz: 0.85 + seed * 0.55, ry: seed * 6.28, key: `${tx},${ty}` });
-        } else if (t === T.ROCK && seed > (w.mapType === 'maze' ? 0.42 : 0.50)) {
-          // 立体山体已由高度场塑造，玄武峡谷点缀直立六棱柱状玄武岩峰，其余生态点缀棱角巨石
+        } else if (t === T.ROCK && seed > (w.mapType === 'maze' ? 0.42 : w.mapType === 'urban' ? 0.20 : 0.50)) {
+          // 立体山体已由高度场塑造，玄武峡谷点缀六棱柱玄武岩，废墟都市点缀残破混凝土断楼，雪原要塞点缀覆雪冰岩
           const x = tx + 0.22 + seed * 0.56, z = ty + 0.22 + s2 * 0.56;
           const isBasalt = w.mapType === 'maze';
+          const isUrbanRuin = w.mapType === 'urban';
           rocks.push({
-            x, y: heightAt(x, z) - (isBasalt ? 0.10 : 0.14), z,
-            sx: 0.78 + seed * 0.72, sy: isBasalt ? (0.85 + s2 * 0.95) : (0.52 + s2 * 0.65), sz: 0.75 + hash2(tx, ty, 83) * 0.7,
-            rx: isBasalt ? 0 : (s2 - 0.5) * 0.35, ry: seed * 6.28, rz: isBasalt ? 0 : (hash2(tx, ty, 97) - 0.5) * 0.35,
+            x, y: heightAt(x, z) - (isUrbanRuin ? 0.04 : isBasalt ? 0.10 : 0.14), z,
+            sx: isUrbanRuin ? (1.02 + seed * 0.42) : (0.78 + seed * 0.72),
+            sy: isUrbanRuin ? (1.05 + s2 * 1.15) : isBasalt ? (0.85 + s2 * 0.95) : (0.52 + s2 * 0.65),
+            sz: isUrbanRuin ? (1.02 + hash2(tx, ty, 83) * 0.38) : (0.75 + hash2(tx, ty, 83) * 0.7),
+            rx: (isBasalt || isUrbanRuin) ? 0 : (s2 - 0.5) * 0.35,
+            ry: isUrbanRuin ? (Math.floor(seed * 4) * Math.PI * 0.5) : (seed * 6.28),
+            rz: (isBasalt || isUrbanRuin) ? 0 : (hash2(tx, ty, 97) - 0.5) * 0.35,
           });
         } else if (t === T.ORE && seed > 0.36) {
           const x = tx + 0.25 + seed * 0.5, z = ty + 0.25 + s2 * 0.5;
@@ -724,7 +729,7 @@ export class Renderer {
         const onBr = onBridge(cx, cz);
 
         // 平静浅水湾点缀翠绿浮萍与淡粉睡莲（严格避开桥区）
-        if (curTile === T.WATER && !onBr && mapType !== 'maze' && seed > 0.90) {
+        if (curTile === T.WATER && !onBr && mapType !== 'maze' && mapType !== 'arctic' && seed > 0.90) {
           let nearBank = false;
           for (let dy = -1; dy <= 1 && !nearBank; dy++) for (let dx = -1; dx <= 1; dx++) {
             if (w.tileAt(tx + dx, ty + dy) !== T.WATER) { nearBank = true; break; }
@@ -733,7 +738,7 @@ export class Renderer {
           continue;
         }
         // 高海拔岩石山脊点缀积雪寒松（仅河谷与矿区高坡）
-        if (curTile === T.ROCK && (mapType === 'river' || mapType === 'standard') && seed > 0.72) {
+        if (curTile === T.ROCK && (mapType === 'river' || mapType === 'standard' || mapType === 'arctic') && seed > (mapType === 'arctic' ? 0.55 : 0.72)) {
           const rh = heightAt(cx, cz);
           if (rh > 0.85) snowPines.push({ x: cx, y: rh - 0.08, z: cz, sx: 0.95 + s2 * 0.5, sy: 1.0 + seed * 0.55, sz: 0.95 + s2 * 0.5, ry: seed * 6.28 });
           continue;
@@ -758,7 +763,7 @@ export class Renderer {
         if (nearWater && !onBr) {
           const shoreX = tx + 0.5 + wdx * (0.34 + (seed - 0.5) * 0.28) + (s2 - 0.5) * 0.34;
           const shoreZ = ty + 0.5 + wdz * (0.34 + (seed - 0.5) * 0.28) + (seed - 0.5) * 0.34;
-          if (seed > 0.36) {
+          if (mapType !== 'arctic' && seed > 0.36) {
             const sc = 0.78 + s2 * 0.58;
             reeds.push({ x: shoreX, y: heightAt(shoreX, shoreZ) - 0.02, z: shoreZ, sx: sc, sy: sc * (0.88 + seed * 0.38), sz: sc, ry: seed * 6.28 });
           }
@@ -770,7 +775,7 @@ export class Renderer {
             shoreBoulders.push({ x: bx, y: heightAt(bx, bz) - 0.04, z: bz, sx: bsc, sy: bsc * (0.72 + s2 * 0.36), sz: bsc, ry: (seed * 11 + s2 * 7) % 6.28 });
           }
           // 偶发搁浅沙岸的风化浮木
-          if (mapType !== 'maze' && seed > 0.87 && s2 < 0.45) {
+          if (mapType !== 'maze' && mapType !== 'arctic' && seed > 0.87 && s2 < 0.45) {
             const dx2 = tx + 0.5 + wdx * 0.36, dz2 = ty + 0.5 + wdz * 0.36;
             driftwood.push({ x: dx2, y: heightAt(dx2, dz2) - 0.01, z: dz2, sx: 0.85 + s2 * 0.6, sy: 0.9, sz: 0.85 + s2 * 0.6, ry: Math.atan2(wdz, wdx) + (seed - 0.5) * 1.1 });
           }
@@ -782,12 +787,16 @@ export class Renderer {
             pebbles.push({ x: px, y: heightAt(px, pz) - 0.01, z: pz, sx: psc, sy: psc * 0.8, sz: psc, ry: seed * 6.28 });
           }
         }
-        if (nearWater && !onBr && mapType !== 'maze' && seed > 0.88 && s2 > 0.45) {
+        if (nearWater && !onBr && mapType !== 'maze' && mapType !== 'arctic' && seed > 0.88 && s2 > 0.45) {
           const sc = 1.02 + seed * 0.48;
           willows.push({ x: cx, y: heightAt(cx, cz), z: cz, sx: sc, sy: sc, sz: sc, ry: s2 * 6.28 });
         }
-        // 阳光草甸与河岸野花丛（非火山图，点缀缤纷微光花朵，赏心悦目）
-        if (!onBr && mapType !== 'maze' && !nearOre && ((nearWater && s2 > 0.72) || (nearTree && s2 > 0.82) || s2 > 0.972)) {
+        if (nearWater && !onBr && mapType === 'arctic' && seed > 0.86 && s2 > 0.42) {
+          const sc = 0.96 + seed * 0.44;
+          snowPines.push({ x: cx, y: heightAt(cx, cz), z: cz, sx: sc, sy: sc * 1.08, sz: sc, ry: s2 * 6.28 });
+        }
+        // 阳光草甸与河岸野花丛（非火山/雪原/废墟都市图，点缀缤纷微光花朵，赏心悦目）
+        if (!onBr && mapType !== 'maze' && mapType !== 'arctic' && mapType !== 'urban' && !nearOre && ((nearWater && s2 > 0.72) || (nearTree && s2 > 0.82) || s2 > 0.972)) {
           const sc = 0.85 + seed * 0.55;
           wildflowers.push({ x: cx, y: heightAt(cx, cz), z: cz, sx: sc, sy: sc, sz: sc, ry: seed * 6.28 });
         }
@@ -911,6 +920,33 @@ export class Renderer {
       // 战火草原中场点缀数枚冷却后的历史弹坑遗痕（呼应「战火草原」叙事）
       for (const [cx, cz, cr] of [[45.4, 46.2, 2.2], [50.8, 49.6, 2.4], [47.2, 51.4, 1.8], [51.6, 44.8, 1.9]]) {
         if (freeSpot(cx, cz)) this.spawnScorch(cx, cz, cr, false);
+      }
+    } else if (mapType === 'urban') {
+      // 废墟都市：沿主干大道密布街灯、断壁残垣、混凝土路障与反坦克拒马
+      for (const pos of [26, 36, 43, 53, 60, 70]) {
+        for (const [lx, lz] of [[pos, 45.2], [pos, 50.8], [45.2, pos], [50.8, pos]]) {
+          if (freeSpot(lx, lz)) lamps.push({ x: lx, y: heightAt(lx, lz), z: lz, s: 1.05, ry: 0 });
+        }
+      }
+      for (const [rx, rz, rot] of [
+        [43.4, 43.4, 0.0], [52.6, 43.4, 1.57], [43.4, 52.6, -1.57], [52.6, 52.6, 3.14],
+        [33.5, 44.5, 0.0], [62.5, 51.5, 3.14], [44.5, 33.5, 1.57], [51.5, 62.5, -1.57],
+      ]) {
+        if (freeSpot(rx, rz)) ruins.push({ x: rx, y: heightAt(rx, rz), z: rz, s: 1.32, ry: rot });
+        if (freeSpot(rx + 1.1, rz)) barriers.push({ x: rx + 1.1, y: heightAt(rx + 1.1, rz), z: rz, s: 0.96, ry: rot });
+        if (freeSpot(rx - 1.1, rz + 0.8)) hedgehogs.push({ x: rx - 1.1, y: heightAt(rx - 1.1, rz + 0.8), z: rz + 0.8, s: 1.08, ry: rot + 0.4 });
+      }
+      for (const [cx, cz, cr] of [[46.0, 48.2, 2.0], [50.2, 46.8, 1.9], [36.5, 48.0, 1.7], [59.5, 48.0, 1.7]]) {
+        if (freeSpot(cx, cz)) this.spawnScorch(cx, cz, cr, false);
+      }
+    } else if (mapType === 'arctic') {
+      // 雪原要塞：高地哨所警示灯塔、冰湖岸防拒马与防风路障
+      for (const [px, pz] of [[31.5, 30.5], [35.5, 30.5], [59.5, 64.5], [63.5, 64.5]]) {
+        if (freeSpot(px, pz)) pylons.push({ x: px, y: heightAt(px, pz), z: pz, s: 1.12, ry: 0.5 });
+      }
+      for (const [hx, hz, rot] of [[39.2, 48.0, 0.2], [56.8, 48.0, 3.3], [48.0, 39.2, 1.7], [48.0, 56.8, -1.4]]) {
+        if (freeSpot(hx, hz)) hedgehogs.push({ x: hx, y: heightAt(hx, hz), z: hz, s: 1.15, ry: rot });
+        if (freeSpot(hx + 1.0, hz + 0.6)) barriers.push({ x: hx + 1.0, y: heightAt(hx + 1.0, hz + 0.6), z: hz + 0.6, s: 0.92, ry: rot });
       }
     }
 
@@ -4125,8 +4161,8 @@ export class Renderer {
         vx: 0.45 + Math.random() * 0.45, vy: isEmber ? 0.25 + Math.random() * 0.35 : (Math.random() - 0.42) * 0.16, vz: 0.18 + Math.random() * 0.25,
         life: 2.2 + Math.random() * 1.4,
         size: isEmber ? 0.11 : 0.13, sizeEnd: isEmber ? 0.03 : 0.08,
-        col0: isEmber ? 0xffb85c : map === 'river' ? 0xd8f4ff : 0xfff0c8,
-        col1: isEmber ? 0xff5a18 : map === 'river' ? 0x8cc8e0 : 0xd8b878,
+        col0: isEmber ? 0xffb85c : (map === 'river' || map === 'arctic') ? 0xd8f4ff : map === 'urban' ? 0xffd2a8 : 0xfff0c8,
+        col1: isEmber ? 0xff5a18 : (map === 'river' || map === 'arctic') ? 0x8cc8e0 : map === 'urban' ? 0xb49078 : 0xd8b878,
         alpha: isEmber ? 0.72 : 0.34,
       });
     }

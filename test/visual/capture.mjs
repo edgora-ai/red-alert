@@ -1473,6 +1473,57 @@ const shots = [
     renderer.render();
     game.paused = true;
   })()`, wait: 3 },
+  { name: 'gameplay-urban-ruins', url: '?ff&mission=urban_purge&quality=medium&seed=6104', prepare: `(() => {
+    const { world, renderer, ui, game, drama } = window.__dbg;
+    for (let i = 0; i < 96; i++) {
+      for (let j = 0; j < 96; j++) world.fog[world.idx(j, i)] = 2;
+    }
+    world.fogVersion++;
+    const units = world.unitsOf('player').filter(u => u.weapon).map(u => u.id);
+    if (units.length) world.issueCommand('player', { type: 'attackmove', ids: units, x: 48, y: 48 });
+    for (let i = 0; i < 65; i++) {
+      world.tick();
+      drama?.consumeEvents?.(world.events, world);
+      world.events.length = 0;
+    }
+    renderer.cam.x = 46; renderer.cam.y = 49;
+    renderer.cam.dist = 25;
+    ui.update();
+    renderer.render();
+    game.paused = true;
+  })()`, wait: 1 },
+  { name: 'gameplay-arctic-citadel', url: '?ff&mission=arctic_citadel&quality=medium&seed=9502', prepare: `(() => {
+    const { world, renderer, ui, game, drama } = window.__dbg;
+    for (let i = 0; i < 96; i++) {
+      for (let j = 0; j < 96; j++) world.fog[world.idx(j, i)] = 2;
+    }
+    world.fogVersion++;
+    const titan = world.unitsOf('player').find(u => u.type === 'titan');
+    const apoc = world.unitsOf('enemy').find(u => u.type === 'apoc');
+    if (titan) { titan.x = 43.5; titan.y = 55.5; }
+    if (apoc) { apoc.x = 52.5; apoc.y = 43.5; }
+    const units = world.unitsOf('player').filter(u => u.weapon).map(u => u.id);
+    if (units.length) world.issueCommand('player', { type: 'attackmove', ids: units, x: 52, y: 44 });
+    for (let i = 0; i < 55; i++) {
+      world.tick();
+      drama?.consumeEvents?.(world.events, world);
+      world.events.length = 0;
+    }
+    renderer.cam.x = 48; renderer.cam.y = 50;
+    renderer.cam.dist = 27;
+    ui.update();
+    renderer.render();
+    game.paused = true;
+  })()`, wait: 1 },
+  { name: 'lobby-p2p-multiplayer', url: '?mode=campaign&quality=medium', prepare: `(() => {
+    const { lanLobby } = window.__dbg;
+    document.querySelector('.mode-btn[data-mode="campaign"]')?.click();
+    lanLobby?.openP2pTab?.();
+    const out = document.getElementById('p2pOfferOut');
+    if (out) out.value = 'FWP1:eyJzZHAiOiJ2PTBcclxuby0tIDEgMSBJTklQNCIsImhvc3ROYW1lIjoi6Iul5Li7QWxwaGEiLCJjb25maWciOnsibWFwIjoidXJiYW4iLCJwcmVzZXQiOiJjb29wMnYyIn19';
+    const copyBtn = document.getElementById('p2pCopyLinkBtn');
+    if (copyBtn) copyBtn.disabled = false;
+  })()`, wait: 1 },
 ];
 
 mkdirSync(outDir, { recursive: true });

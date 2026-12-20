@@ -499,9 +499,9 @@ export class Sound {
     const amb = this.ambience;
     if (amb) {
       // 1) 生态风场滤色与强弱
-      let windFreq = mapType === 'maze' ? 155 : mapType === 'plains' ? 540 : mapType === 'river' ? 430 : 320;
-      let windQ = mapType === 'plains' ? 1.15 : 0.55;
-      let windGain = mapType === 'plains' ? 0.056 : mapType === 'maze' ? 0.068 : 0.036;
+      let windFreq = mapType === 'maze' ? 155 : mapType === 'plains' ? 540 : mapType === 'arctic' ? 620 : mapType === 'urban' ? 240 : mapType === 'river' ? 430 : 320;
+      let windQ = (mapType === 'plains' || mapType === 'arctic') ? 1.2 : 0.55;
+      let windGain = mapType === 'arctic' ? 0.064 : mapType === 'plains' ? 0.056 : mapType === 'maze' ? 0.068 : 0.036;
       if (weather === 'snow') { windFreq = 760; windQ = 2.1; windGain = 0.072; }
       else if (weather === 'mist') { windFreq = 230; windQ = 0.45; windGain = 0.032; }
       else if (weather === 'rain') { windFreq = 290; windQ = 0.5; windGain = 0.048; }
