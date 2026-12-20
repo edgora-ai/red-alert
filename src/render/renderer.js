@@ -1516,6 +1516,7 @@ export class Renderer {
           if (rec.ring) rec.ring.visible = false;
           if (rec.armorArc) rec.armorArc.visible = false;
           if (rec.crippleRing) rec.crippleRing.visible = false;
+          if (rec.stealthRing) rec.stealthRing.visible = false;
           if (rec.airShadow) rec.airShadow.visible = false;
           if (rec.auraRing) rec.auraRing.visible = false;
           rec.health = rec.hitTime = rec.shownChip = undefined;
@@ -2209,6 +2210,33 @@ export class Renderer {
               }
             });
           }
+        }
+        // PR #40 友方/观战潜伏光学隐形识别环（3 段弧形青蓝光学波纹，一眼区分伪装树幻影坦克与狙击手隐身态，敌方不可见）
+        const showStealth = cloaked && (w.spectating || w.replaying || w.allied(w.localSide, e.side));
+        if (showStealth) {
+          if (!rec.stealthRing) {
+            const sg = new THREE.Group();
+            const rad = rec.r * 1.16;
+            const mat = new THREE.MeshBasicMaterial({
+              color: 0x62f4ff, transparent: true, opacity: 0.54,
+              side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+            });
+            for (let k = 0; k < 3; k++) {
+              const arc = new THREE.Mesh(new THREE.RingGeometry(rad - 0.065, rad, 12, 1, (k * Math.PI * 2) / 3, Math.PI * 0.44), mat);
+              arc.rotation.x = -Math.PI / 2;
+              arc.renderOrder = 6;
+              sg.add(arc);
+            }
+            sg.userData.mat = mat;
+            rec.stealthRing = sg;
+            this.scene.add(sg);
+          }
+          rec.stealthRing.visible = true;
+          rec.stealthRing.position.set(e.x, groundY + 0.058, e.y);
+          rec.stealthRing.rotation.y = this.animTime * 0.85 + e.id;
+          rec.stealthRing.userData.mat.opacity = 0.36 + 0.22 * (0.5 + 0.5 * Math.sin(this.animTime * 3.4 + e.id));
+        } else if (rec.stealthRing) {
+          rec.stealthRing.visible = false;
         }
       }
       // 磁暴/EMP 瘫痪：单位与防御塔僵直冒电火花 + 随机小电弧缠绕
@@ -3025,6 +3053,10 @@ export class Renderer {
     if (rec.crippleRing) {
       this.scene.remove(rec.crippleRing);
       this.disposeModel(rec.crippleRing);
+    }
+    if (rec.stealthRing) {
+      this.scene.remove(rec.stealthRing);
+      this.disposeModel(rec.stealthRing);
     }
     if (rec.siegeRing) {
       this.scene.remove(rec.siegeRing);
