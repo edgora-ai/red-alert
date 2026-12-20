@@ -5354,14 +5354,14 @@ export class Renderer {
         for (let tx = 0; tx < w.w; tx++) {
           if (!valid[ty * w.w + tx]) continue;
           const px = tx * CELL, py = ty * CELL;
-          c.fillStyle = 'rgba(72, 232, 162, 0.22)';
+          c.fillStyle = 'rgba(56, 224, 152, 0.08)';
           c.fillRect(px, py, CELL, CELL);
           // 细密内部格网
-          c.fillStyle = 'rgba(116, 255, 206, 0.32)';
+          c.fillStyle = 'rgba(96, 255, 194, 0.36)';
           c.fillRect(px, py, CELL, 1);
           c.fillRect(px, py, 1, CELL);
           // 外廓发光边界（仅在可建区边缘高亮描边，一眼界定建造边界）
-          c.fillStyle = 'rgba(130, 255, 214, 0.92)';
+          c.fillStyle = 'rgba(112, 255, 206, 0.96)';
           if (!isValid(tx, ty - 1)) c.fillRect(px, py, CELL, 1.5);
           if (!isValid(tx, ty + 1)) c.fillRect(px, py + CELL - 1.5, CELL, 1.5);
           if (!isValid(tx - 1, ty)) c.fillRect(px, py, 1.5, CELL);

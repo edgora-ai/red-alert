@@ -1941,6 +1941,42 @@ const shots = [
     for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
     game.paused = true;
   })()`, wait: 2 },
+  // PR #41A 高清全息建造网格外廓 (syncBuildZone) + 3D 矿晶开采渐进缩减对比 + 3D 防御塔全息幽灵放置预览
+  { name: 'gameplay-ore-grid-v41', url: '?ff&map=standard&quality=medium&seed=7411', prepare: `(() => {
+    const { world, ui, game, renderer, minimap } = window.__dbg;
+    const yard = world.buildingsOf('player')[0];
+    const bx = yard ? yard.x : 18, by = yard ? yard.y : 48;
+    world.fog.fill(2); world.fogVersion++;
+    // 准备放置激光防御塔 → 亮起高清全息建造网格 + 发光外廓 + 3D 放置幽灵与绿色射程圈
+    world.sides.player.placing = 'laser';
+    game.mouseTile = { tx: Math.floor(bx + 4), ty: Math.floor(by - 2) };
+    // 演示右侧矿区真实开采渐进缩减：一半矿晶采至 25% 残簇，边缘数格采空清场，远端保留 100% 满晶
+    let minedN = 0;
+    for (const rec of renderer.oreLookup || []) {
+      const tx = rec.idx % world.w, ty = Math.floor(rec.idx / world.w);
+      if (Math.hypot(tx - bx, ty - by) < 16) {
+        if (minedN % 3 === 0) { world.ore[rec.idx] = 0; world.tiles[rec.idx] = 0; }
+        else if (minedN % 3 === 1) { world.ore[rec.idx] = Math.round(rec.maxOre * 0.22); }
+        minedN++;
+      }
+    }
+    world.terrainVersion++;
+    renderer.syncOreDepletion(true);
+    renderer.cam.x = bx + 4.8; renderer.cam.y = by + 1.2;
+    renderer.cam.dist = 20.5;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
+    game.paused = true;
+  })()`, wait: 2 },
+  // PR #41B 升级版 F1 指挥官手册：全套职业快捷键 + 武器护甲克制速查矩阵
+  { name: 'ui-codex-help-v41', url: '?ff&map=standard&quality=medium&seed=7412', prepare: `(() => {
+    const { ui, game } = window.__dbg;
+    ui.update();
+    document.getElementById('helpPanel')?.classList.remove('hidden');
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });
