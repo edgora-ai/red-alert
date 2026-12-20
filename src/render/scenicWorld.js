@@ -5,6 +5,8 @@ import * as THREE from '../../vendor/three.module.min.js';
 import { T } from '../config.js';
 import { getBiome, hash2 } from './terrain.js';
 import { makeDeer, makeSwan, makeCrew, makeSnowPine, makeWillow } from './models.js';
+import { onWorldLightning } from '../sim/environment.js';
+import { isEn } from '../i18n.js';
 
 export const TIME_PRESETS = {
   dawn: {
@@ -572,9 +574,10 @@ export class ScenicWorld {
     this.lightningBolt.visible = true;
     this.lightningFlash = 0.36;
     if (this.lightningLight) this.lightningLight.intensity = 6.8;
-    // 雷击落地溅起蓝白电花与冲击环，并触发空间雷声事件供音频引擎消费
+    // 雷击落地溅起蓝白电花与冲击环，并触发空间雷声事件与磁暴过载物理充能（回放/联机态仅视觉不改模拟）
     this.r.particles?.impact?.(lx, lz, 0xa8ecff, true);
     this.r.particles?.ring?.(lx, lz, 0.2, 2.2, 0x9ce8ff, 0.32);
+    if (!this.world?.replaying && !this.r.game?.isLan) onWorldLightning(this.world, lx, lz);
     this.pendingThunder = { x: lx, y: lz };
   }
 
@@ -656,6 +659,48 @@ export class ScenicWorld {
         addCrew(br.x + br.width * 0.5 + 0.85, 55.2, br.x + br.width * 0.5 + 0.85, 56.6, 'tech');
       }
     }
+  }
+
+  // PR #28 点击野生动物或基地地勤触发活态生态微故事交互
+  pickActor(wx, wz) {
+    const en = isEn();
+    for (const d of this.deer) {
+      if (d.mesh.visible && Math.hypot(d.x - wx, d.z - wz) < 1.35) {
+        return {
+          kind: 'deer', x: d.x, y: d.z,
+          bark: en ? '🦌 Startled Forest Deer!' : '🦌 林间梅花鹿警觉抬头！',
+          story: en
+            ? '🦌 Valley Deer: These herds grazed these meadows long before the war arrived. Shellfire sends them fleeing deep into the woods.'
+            : '🦌 河谷梅花鹿：在炮火降临前它们已在这片草甸栖息十年；一旦炮声响起便惊慌逃入林深处。',
+        };
+      }
+    }
+    for (const s of this.swans) {
+      const a = s.angle ?? s.phase;
+      const sx = s.cx + Math.cos(a) * s.rx, sz = s.cz + Math.sin(a * 0.5) * s.rz;
+      if (s.mesh.visible && Math.hypot(sx - wx, sz - wz) < 1.45) {
+        return {
+          kind: 'swan', x: sx, y: sz,
+          bark: en ? '🦢 River Swan glides away' : '🦢 白天鹅掠水泛起涟漪',
+          story: en
+            ? '🦢 River Swan: Calmly gliding across the river bend — until amphibious hovercrafts churn the water.'
+            : '🦢 河湾白天鹅：悠然游弋在河谷碧波间，每逢气垫登陆艇或炮火临近便振翅避让。',
+        };
+      }
+    }
+    for (const c of this.crew) {
+      const cx = c.x1 + (c.x2 - c.x1) * c.t, cz = c.z1 + (c.z2 - c.z1) * c.t;
+      if (c.mesh.visible && Math.hypot(cx - wx, cz - wz) < 1.35) {
+        return {
+          kind: 'crew', x: cx, y: cz,
+          bark: en ? '👷 "Bring those tanks home safe!"' : '👷 “伙计们，平安开回来！”',
+          story: en
+            ? '👷 Base Ground Crew: "Just finished welding track pins on Cheetah #3. Hope the whole platoon makes it back tonight."'
+            : '👷 基地地勤技师：“刚给前线猎豹补完履带销钉，希望今晚所有车组都能平安凯旋。”',
+        };
+      }
+    }
+    return null;
   }
 
   // PR #27 爆炸/炮击环境联动：惊散附近鹿群（飞奔扬尘）、驱散河面天鹅（水面涟漪）、触发基地地勤奔跑隐蔽

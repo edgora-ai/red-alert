@@ -708,6 +708,14 @@ export class Input {
       } else {
         this.lastClick = { t: now, type: picked.type };
       }
+    } else if (!picked) {
+      // PR #28 点击野生动物或基地地勤触发活态生态微故事
+      const actor = this.renderer?.scenic?.pickActor?.(t.x, t.y);
+      if (actor) {
+        this.world.messages.push({ side: me, text: actor.story, ttl: 160 });
+        this.world.fx.push({ type: 'text', text: actor.bark, color: '#9cf6ff', x: actor.x, y: actor.y - 1.25, ttl: 66, max: 66 });
+        this.sound.play({ type: 'select' });
+      }
     }
   }
 

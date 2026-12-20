@@ -7,6 +7,7 @@ import { PAINTS } from './roster.js';
 import { entityOnHighGround, damageBridgesInRadius } from './terrainOps.js';
 import { clearGarrisonOccupants } from './garrison.js';
 import { COMBO_RULES, SMOKE_RULES, isInSmoke, findPrismSupporters } from './teamplay.js';
+import { igniteForestAround } from './environment.js';
 
 export function effectiveRange(e, w, world = null) {
   const base = w.range + (e.sieged ? UNIT_SKILLS.siege.rangeBonus : 0);
@@ -256,6 +257,7 @@ function fireOne(world, e, w, target, off = 0) {
         x1: e.x, y1: e.y, x2: target.x, y2: target.y,
         ttl: 12, max: 12,
       });
+      igniteForestAround(world, target.x, target.y, 2.2, e.side);
     } else {
       world.fx.push({
         type: energy ? 'beam' : 'tracer',

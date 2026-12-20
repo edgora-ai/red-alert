@@ -17,6 +17,7 @@ import { entityOnHighGround } from '../sim/terrainOps.js';
 import { cargoUsed } from '../sim/garrison.js';
 import { canUseSmoke } from '../sim/teamplay.js';
 import { unitCallsign, unitServiceRecord } from './livingWorld.js';
+import { unitPersona } from '../sim/chronicle.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../keybinds.js';
 
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
@@ -1068,7 +1069,12 @@ export class UI {
       if (e.kind === 'unit' && e.order?.type && e.order.type !== 'idle') html += `　${locStance(e.order.type)}`;
       if (e.kind === 'unit' && e.oq?.length) html += en ? `　Queue×${e.oq.length} (Shift)` : `　队列×${e.oq.length}（Shift 追加）`;
       if (e.kind === 'unit') {
-        html += `<br><span style="color:#a9cde0">🎖 ${unitServiceRecord(e, this.world.tickCount, en)}</span>`;
+        const persona = unitPersona(e, this.world);
+        const pName = persona ? (en ? persona.en : persona.zh) : '';
+        const pBio = persona ? (en ? persona.bioEn : persona.bioZh) : '';
+        const miracle = e.miracleMedal ? `　<span style="color:#7ef7b2">✦ ${en ? 'Miracle Survivor' : '死里逃生'}</span>` : '';
+        html += `<br><span style="color:#a9cde0">🎖 ${pName ? `<b>${pName}</b> · ` : ''}${unitServiceRecord(e, this.world.tickCount, en)}</span>${miracle}`;
+        if (pBio) html += `<br><span style="color:#85a9be;font-style:italic">“${pBio}”</span>`;
       }
       if (e.kind === 'building' && e.queue?.length) {
         const qName = locItemName(e.queue[0], defOfItem(e.queue[0]).name);

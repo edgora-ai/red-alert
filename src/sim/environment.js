@@ -1,0 +1,190 @@
+// PR #28 活态战场物理环境互动：可点燃蔓延的森林山火（烧穿树林开辟装甲通道）、天象雷暴充能磁暴塔、战地残骸打捞回收
+// 纯模拟层模块：零 DOM 依赖、零 Math.random、100% 确定性（兼容 FW1 回放与局域网锁步）。
+
+import { T, UNITS, TICK_RATE } from '../config.js';
+import { dist } from './util.js';
+import { recordChronicle } from './chronicle.js';
+
+export const ENV_RULES = {
+  fireDuration: 7 * TICK_RATE,       // 单格林火燃烧 7 秒后烧毁为可通行平地
+  fireSpreadInterval: 54,            // 每 1.8s 尝试向相邻林木蔓延
+  maxActiveFires: 18,                // 同屏活跃林火上限（防止全图瞬间烧光）
+  fireDps: 14,                       // 经过烈火林地单位承受热浪伤害
+  rainExtinguishMul: 3,              // 雷雨天气灭火速度 ×3（熄灭而不烧穿或迅速衰减）
+  wreckTtl: 36 * TICK_RATE,          // 可回收战地残骸存续 36 秒
+  wreckSalvageDist: 2.3,             // 工程兵/矿车 2.3 格内自动回收打捞
+  lightningChargeTicks: 5 * TICK_RATE, // 雷暴劈中磁暴建筑/磁暴英雄超频 5 秒
+};
+
+export function initEnvironment(world) {
+  world.wildfires = [];       // [{ key, tx, ty, ttl, max, spreadCd, side }]
+  world.burnedTrees = new Set(); // 已烧毁的树林格 "tx,ty"（供渲染层实时隐藏对应树木网格）
+  world.wrecks = [];          // [{ id, x, y, value, unitType, side, ttl, max }]
+  world.weather = 'clear';    // 'clear' | 'rain' | 'snow' | 'mist'
+  world._nextWreckId = 1;
+}
+
+// 点燃目标点周围的林木（喷火兵 / 核弹 / 基洛夫燃烧弹 / 铝热火海均可引燃森林！）
+export function igniteForestAround(world, x, y, radius = 2.6, side = null) {
+  if (!world.wildfires || world.wildfires.length >= ENV_RULES.maxActiveFires) return 0;
+  const cx = Math.floor(x), cy = Math.floor(y);
+  const r = Math.ceil(radius);
+  let lit = 0;
+  for (let dy = -r; dy <= r; dy++) {
+    for (let dx = -r; dx <= r; dx++) {
+      if (world.wildfires.length >= ENV_RULES.maxActiveFires) break;
+      const tx = cx + dx, ty = cy + dy;
+      if (!world.inBounds(tx, ty)) continue;
+      if (Math.hypot(dx, dy) > radius) continue;
+      if (world.tileAt(tx, ty) !== T.TREE) continue;
+      const key = `${tx},${ty}`;
+      if (world.wildfires.some(f => f.key === key)) continue;
+      world.wildfires.push({
+        key, tx, ty, side,
+        ttl: ENV_RULES.fireDuration,
+        max: ENV_RULES.fireDuration,
+        spreadCd: ENV_RULES.fireSpreadInterval,
+      });
+      lit++;
+    }
+  }
+  if (lit > 0 && !world._wildfireLogged) {
+    world._wildfireLogged = true;
+    recordChronicle(world, 'wildfire', {
+      zh: '林区燃起熊熊山火，树林焚毁后开辟出新的装甲穿插走廊！',
+      en: 'A roaring wildfire erupted in the woods, burning open a new tank corridor!',
+    });
+    if (side === world.humanSide) {
+      world.fx.push({ type: 'text', text: '🔥 森林起火！烧穿开辟通路', color: '#ff8a36', x, y: y - 1.5, ttl: 66, max: 66 });
+    }
+  }
+  return lit;
+}
+
+// 重型载具被击毁后掉落可打捞的战地残骸（工程兵或矿车经过可现场拆解回收军费）
+const SALVAGE_VALUES = {
+  cheetah: 160, tyrant: 200, prism: 280, mirage: 280, aurora: 260,
+  mlrs: 240, longsword: 240, hovercraft: 180, harvester: 180,
+  titan: 420, apoc: 420, kirov: 380, carrier: 520, gunship: 360,
+};
+
+export function spawnSalvageWreck(world, entity) {
+  if (!world.wrecks || entity.kind !== 'unit') return null;
+  const value = SALVAGE_VALUES[entity.type];
+  if (!value) return null;
+  if (world.tileAt(Math.floor(entity.x), Math.floor(entity.y)) === T.WATER) return null;
+  const rec = {
+    id: world._nextWreckId++,
+    x: entity.x, y: entity.y,
+    unitType: entity.type,
+    side: entity.side,
+    value,
+    ttl: ENV_RULES.wreckTtl,
+    max: ENV_RULES.wreckTtl,
+  };
+  world.wrecks.push(rec);
+  if (world.wrecks.length > 20) world.wrecks.shift();
+  return rec;
+}
+
+// 雷暴闪电击中战场时的真实物理反馈（磁暴线圈/磁暴突击英雄超频充能 + 树林偶发天火）
+export function onWorldLightning(world, x, y) {
+  if (!world) return 0;
+  let charged = 0;
+  for (const e of world.entities.values()) {
+    if (e.dead) continue;
+    if ((e.type === 'tesla' || e.type === 'volkov') && dist(e.x, e.y, x, y) <= 7.5) {
+      e.overclock = Math.max(e.overclock || 0, ENV_RULES.lightningChargeTicks);
+      charged++;
+      if (e.side === world.humanSide || world.spectating) {
+        world.fx.push({ type: 'text', text: '⚡ 雷暴过载充能!', color: '#7ef9ff', x: e.x, y: e.y - 1.4, ttl: 62, max: 62 });
+      }
+    }
+  }
+  return charged;
+}
+
+export function tickEnvironment(world, applyDamageFn) {
+  const isRain = world.weather === 'rain';
+  const isMist = world.weather === 'mist';
+
+  // 1) 晨雾天象：隐形单位现形计时消退更快（更快重入迷彩）
+  if (isMist) {
+    for (const u of world.entities.values()) {
+      if (u.kind === 'unit' && !u.dead && UNITS[u.type]?.stealth && u.cloak > 1) {
+        u.cloak--;
+      }
+    }
+  }
+
+  // 2) 森林山火蔓延、灼烧与最终焚毁开路（T.TREE → T.GRASS）
+  for (let i = world.wildfires.length - 1; i >= 0; i--) {
+    const f = world.wildfires[i];
+    f.ttl -= isRain ? ENV_RULES.rainExtinguishMul : 1;
+
+    // 火焰热浪灼烧贴近火场的地面单位（每 15 tick 结算一次）
+    if (world.tickCount % 15 === 0 && applyDamageFn) {
+      const fx = f.tx + 0.5, fy = f.ty + 0.5;
+      for (const u of [...world.entities.values()]) {
+        if (u.dead || u.kind !== 'unit' || UNITS[u.type]?.fly) continue;
+        if (dist(u.x, u.y, fx, fy) <= 1.35) {
+          applyDamageFn(world, u, ENV_RULES.fireDps * 0.5, 'flame', null, { noFlank: true, noCombo: true });
+        }
+      }
+    }
+
+    // 晴天/干风下向相邻林格确定性蔓延
+    if (!isRain && --f.spreadCd <= 0 && world.wildfires.length < ENV_RULES.maxActiveFires) {
+      f.spreadCd = ENV_RULES.fireSpreadInterval;
+      const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      const pick = dirs[(f.tx * 7 + f.ty * 13 + world.tickCount) % 4];
+      const ntx = f.tx + pick[0], nty = f.ty + pick[1];
+      if (world.inBounds(ntx, nty) && world.tileAt(ntx, nty) === T.TREE) {
+        const key = `${ntx},${nty}`;
+        if (!world.wildfires.some(o => o.key === key)) {
+          world.wildfires.push({
+            key, tx: ntx, ty: nty, side: f.side,
+            ttl: ENV_RULES.fireDuration, max: ENV_RULES.fireDuration,
+            spreadCd: ENV_RULES.fireSpreadInterval + 18,
+          });
+        }
+      }
+    }
+
+    if (f.ttl <= 0) {
+      world.wildfires.splice(i, 1);
+      // 非暴雨熄灭 → 树木彻底焚毁为焦土平地，开辟真实装甲通路！
+      if (!isRain && world.tileAt(f.tx, f.ty) === T.TREE) {
+        world.tiles[world.idx(f.tx, f.ty)] = T.GRASS;
+        world.burnedTrees.add(f.key);
+        world.terrainVersion++;
+        world.fx.push({ type: 'treeBurned', x: f.tx + 0.5, y: f.ty + 0.5, ttl: 24, max: 24 });
+      }
+    }
+  }
+
+  // 3) 战地残骸打捞回收（己方或敌方工程兵/矿车经过 2.3 格内即拆解转化为军费）
+  for (let i = world.wrecks.length - 1; i >= 0; i--) {
+    const wk = world.wrecks[i];
+    if (--wk.ttl <= 0) { world.wrecks.splice(i, 1); continue; }
+    let salvager = null;
+    for (const u of world.entities.values()) {
+      if (u.dead || u.kind !== 'unit') continue;
+      if (u.type !== 'engineer' && u.type !== 'harvester') continue;
+      if (dist(u.x, u.y, wk.x, wk.y) <= ENV_RULES.wreckSalvageDist) {
+        salvager = u;
+        break;
+      }
+    }
+    if (salvager) {
+      world.credits[salvager.side] = (world.credits[salvager.side] || 0) + wk.value;
+      if (world.stats?.[salvager.side]) world.stats[salvager.side].mined += wk.value;
+      world.wrecks.splice(i, 1);
+      world.fx.push({ type: 'pulse', side: salvager.side, x: wk.x, y: wk.y, r: 1.5, ttl: 14, max: 14 });
+      if (salvager.side === world.humanSide) {
+        world.fx.push({ type: 'text', text: `🔧 回收残骸 +$${wk.value}`, color: '#ffd866', x: wk.x, y: wk.y - 1.3, ttl: 66, max: 66 });
+        world.events.push({ type: 'ready', x: wk.x, y: wk.y });
+      }
+    }
+  }
+}

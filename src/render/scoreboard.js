@@ -1,6 +1,7 @@
-import { DIFFS, TICK_RATE } from '../config.js';
+import { DIFFS, TICK_RATE, UNITS } from '../config.js';
 import { PAINTS } from '../sim/roster.js';
-import { isEn, locDiffName, locRankLabel, locText } from '../i18n.js';
+import { isEn, locDiffName, locItemName, locRankLabel, locText } from '../i18n.js';
+import { pickMatchMvp } from '../sim/chronicle.js';
 
 function clock(ticks) {
   const seconds = Math.ceil(ticks / TICK_RATE);
@@ -190,6 +191,24 @@ export function resultTable(world) {
     ${barRow(en ? 'Built' : '设施建造', myTeam.built, rivalTeam.built)}
   </div>` : '';
 
+  const mvp = pickMatchMvp(world);
+  const logs = (world.chronicle || []).slice(-4);
+  const chronicleHtml = (mvp || logs.length) ? `<div class="debrief-chronicle">
+    ${mvp ? `<div class="dc-mvp">
+      <div class="dc-kicker">${en ? '★ BATTLE MVP · HONOR ROLL' : '★ 本场英雄榜 · 战地纪念碑'}</div>
+      <div class="dc-hero-head">
+        <strong>${escapeHtml(en ? mvp.persona.en : mvp.persona.zh)}</strong>
+        <span class="dc-status ${mvp.kia ? 'kia' : 'alive'}">${mvp.kia ? (en ? '✦ FALLEN HERO (KIA)' : '✦ 壮烈殉职 · 永垂不朽') : (en ? '★ SURVIVED' : '★ 荣耀凯旋')}</span>
+      </div>
+      <div class="dc-meta">${escapeHtml(locItemName(mvp.type, UNITS[mvp.type]?.name || mvp.type))} · ${en ? 'Kills' : '击毁'} ${mvp.kills}${mvp.level > 0 ? ` · ★Lv${mvp.level + 1}` : ''}${mvp.miracleMedal ? (en ? ' · ✦ Miracle Survivor' : ' · ✦ 死里逃生') : ''}</div>
+      <p class="dc-bio">“${escapeHtml(en ? mvp.persona.bioEn : mvp.persona.bioZh)}”</p>
+    </div>` : ''}
+    ${logs.length ? `<div class="dc-diary">
+      <div class="dc-kicker">${en ? '📜 CAMPAIGN WAR CHRONICLE' : '📜 本场战役编年史'}</div>
+      <ul>${logs.map(c => `<li><b>${c.clock}</b><span>${escapeHtml(en ? c.en : c.zh)}</span></li>`).join('')}</ul>
+    </div>` : ''}
+  </div>` : '';
+
   const rows = world.seats.map(seat => {
     const stats = world.stats[seat.side];
     const points = world.rift ? `<td>${(world.rift.score[seat.teamSide] / TICK_RATE).toFixed(1)}</td>` : '';
@@ -197,6 +216,6 @@ export function resultTable(world) {
       <td>${stats.kills} / ${stats.lost}</td><td>$${stats.killsValue}</td><td>$${stats.mined}</td><td>${stats.built}</td>
       <td>${stats.superFired}</td><td>$${stats.spent}</td><td>$${Math.floor(world.credits[seat.side])}</td></tr>`;
   });
-  return `${kpis}${bars}<table><caption>${reason} · ${clock(world.tickCount)}</caption><thead><tr><th>${en ? 'Seat' : '席位'}</th><th>${en ? 'Team' : '队伍'}</th>${world.rift ? `<th>${en ? 'Pts' : '队分'}</th>` : ''}
+  return `${kpis}${chronicleHtml}${bars}<table><caption>${reason} · ${clock(world.tickCount)}</caption><thead><tr><th>${en ? 'Seat' : '席位'}</th><th>${en ? 'Team' : '队伍'}</th>${world.rift ? `<th>${en ? 'Pts' : '队分'}</th>` : ''}
     <th>${en ? 'K / L' : '击毁 / 损失'}</th><th>${en ? 'Value' : '击毁价值'}</th><th>${en ? 'Mined' : '采矿'}</th><th>${en ? 'Built' : '建造'}</th><th>${en ? 'SW' : '超武'}</th><th>${en ? 'Spent' : '军费'}</th><th>${en ? 'Bank' : '余额'}</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
 }

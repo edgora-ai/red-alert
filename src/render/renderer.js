@@ -638,6 +638,8 @@ export class Renderer {
     const w = this.world;
     const heightAt = (x, z) => this.terrainField ? this.terrainField.heightAt(x, z) : 0;
     const trees = [], trees2 = [], rocks = [], ores = [];
+    this.treeLookup = new Map();
+    this._hiddenTrees = new Set();
     for (let ty = 0; ty < w.h; ty++)
       for (let tx = 0; tx < w.w; tx++) {
         const t = w.tiles[w.idx(tx, ty)];
@@ -645,7 +647,8 @@ export class Renderer {
         const s2 = hash2(tx, ty, 57);
         if (t === T.TREE) {
           const x = tx + 0.25 + seed * 0.5, z = ty + 0.25 + s2 * 0.5;
-          (seed > 0.46 ? trees2 : trees).push({ x, y: heightAt(x, z), z, sx: 0.85 + seed * 0.55, sy: 0.85 + s2 * 0.55, sz: 0.85 + seed * 0.55, ry: seed * 6.28 });
+          const bucket = seed > 0.46 ? trees2 : trees;
+          bucket.push({ x, y: heightAt(x, z), z, sx: 0.85 + seed * 0.55, sy: 0.85 + s2 * 0.55, sz: 0.85 + seed * 0.55, ry: seed * 6.28, key: `${tx},${ty}` });
         } else if (t === T.ROCK && seed > (w.mapType === 'maze' ? 0.42 : 0.50)) {
           // 立体山体已由高度场塑造，玄武峡谷点缀直立六棱柱状玄武岩峰，其余生态点缀棱角巨石
           const x = tx + 0.22 + seed * 0.56, z = ty + 0.22 + s2 * 0.56;
@@ -662,10 +665,11 @@ export class Renderer {
         }
       }
     const dummy = new THREE.Object3D();
-    const inst = (model, list, fogOpts = null) => {
+    const inst = (model, list, fogOpts = null, trackKeys = false) => {
       if (!list.length) return;
       const meshes = [];
       model.traverse(m => { if (m.isMesh) meshes.push(m); });
+      const created = [];
       for (let mi = 0; mi < meshes.length; mi++) {
         const src = meshes[mi];
         const opts = fogOpts && (fogOpts.skipFirst ? mi > 0 : true) ? fogOpts.opts : undefined;
@@ -684,12 +688,18 @@ export class Renderer {
         });
         this.scene.add(im);
         this.terrainLayers.push(im);
+        created.push(im);
+      }
+      if (trackKeys) {
+        list.forEach((p, i) => {
+          if (p.key) this.treeLookup.set(p.key, { meshes: created, index: i });
+        });
       }
     };
     const mapType = w.mapType || 'standard';
     const treeWind = this.lowfx ? null : { skipFirst: true, opts: { wind: 0.024, windBase: -0.16 } };
-    inst(makeTree(mapType), trees, treeWind);
-    inst(makeTree2(mapType), trees2, treeWind);
+    inst(makeTree(mapType), trees, treeWind, true);
+    inst(makeTree2(mapType), trees2, treeWind, true);
     inst(makeRock(mapType), rocks);
     inst(makeOre(), ores);
     // 战场道具：弹药箱/油桶/沙袋 + 水岸芦苇香蒲/垂柳/荷叶睡莲/野花草甸/林缘灌木/碎砾石/雪山寒松 + 桥头与前哨战术防线（纯装饰，不占格）
@@ -3862,6 +3872,10 @@ export class Renderer {
     this.smokeMeshes?.clear();
     for (const m of this.dangerPool ?? []) { this.scene.remove(m.g); this.disposeModel(m.g); }
     if (this.dangerPool) this.dangerPool.length = 0;
+    for (const m of this.wildfireMeshes?.values() ?? []) { this.scene.remove(m); this.disposeModel(m); }
+    this.wildfireMeshes?.clear();
+    for (const m of this.salvageMeshes?.values() ?? []) { this.scene.remove(m); this.disposeModel(m); }
+    this.salvageMeshes?.clear();
     // 回收弹坑/熔岩/履带池，避免换局后着色器仍采样旧局已释放的 uFogMap
     for (const pool of [this.scorchPool, this.moltenPool, this.trackPool]) {
       if (!pool) continue;
@@ -4310,6 +4324,7 @@ export class Renderer {
     this.syncTeamPings();
     this.syncSmokeClouds();
     this.syncDangerTelegraphs();
+    this.syncWildfiresAndWrecks();
 
     // 悬停实体战术高亮准星（鼠标划过友方显青蓝、敌方显猩红锁定框，大幅提升交互手感）
     if (this.reticleTex) {
@@ -4746,7 +4761,8 @@ export class Renderer {
     const groundAt = (x, y) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, y)) : 0);
     const alerts = [];
     for (const st of w.strikes || []) {
-      alerts.push({ x: st.x, y: st.y, r: ECON.super.radius, frac: 1 - Math.max(0, st.delay / ECON.super.delay) });
+      const rem = st.t ?? st.delay ?? 0;
+      alerts.push({ x: st.x, y: st.y, r: ECON.super.radius, frac: 1 - Math.max(0, rem / ECON.super.delay) });
     }
     const heavyWep = new Set(['cruise', 'kirovW', 'mlrsW']);
     for (const p of w.projectiles || []) {
@@ -4794,6 +4810,202 @@ export class Renderer {
       item.fill.material.opacity = 0.11 + a.frac * 0.14;
     }
     for (let i = alerts.length; i < this.dangerPool.length; i++) this.dangerPool[i].g.visible = false;
+  }
+
+  // PR #28 动态森林山火渲染 + 焚毁树林实时清空开辟装甲走廊 + 战地可打捞残骸信标
+  syncWildfiresAndWrecks() {
+    const w = this.world;
+    if (this.scenic?.weather && !w.replaying && !this.game?.isLan) w.weather = this.scenic.weather;
+    const groundAt = (x, y) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, y)) : 0);
+
+    // 1) 已烧毁的林格：瞬间抹除对应 InstancedMesh 树体并留下焦土焦斑，肉眼可见装甲新通道！
+    if (w.burnedTrees?.size && this.treeLookup) {
+      const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+      for (const key of w.burnedTrees) {
+        if (this._hiddenTrees?.has(key)) continue;
+        this._hiddenTrees?.add(key);
+        const rec = this.treeLookup.get(key);
+        if (rec) {
+          for (const im of rec.meshes) {
+            im.setMatrixAt(rec.index, zero);
+            im.instanceMatrix.needsUpdate = true;
+          }
+        }
+        const [tx, ty] = key.split(',').map(Number);
+        this.spawnScorch(tx + 0.5, ty + 0.5, 1.25, true);
+      }
+    }
+
+    // 2) 活跃森林山火：程序化羽化火舌十字片（消除几何硬边）+ 柔和地面余烬辉光 + 滚滚黑烟火星
+    this.wildfireMeshes ??= new Map();
+    if (!this._wildfireTex) {
+      const cv = document.createElement('canvas');
+      cv.width = 128; cv.height = 192;
+      const c = cv.getContext('2d');
+      // 柔和羽化主火舌 + 内层亮白黄火芯 + 顶部摇曳火丝，绝无硬多边形折边
+      const drawTongue = (cx, baseY, rx, ry, c0, c1, c2) => {
+        c.save();
+        c.translate(cx, baseY);
+        c.scale(1, ry / rx);
+        const g = c.createRadialGradient(0, -rx * 0.15, rx * 0.05, 0, -rx * 0.25, rx);
+        g.addColorStop(0, c0);
+        g.addColorStop(0.38, c1);
+        g.addColorStop(0.74, c2);
+        g.addColorStop(1, 'rgba(180,30,0,0)');
+        c.fillStyle = g;
+        c.beginPath();
+        c.arc(0, -rx * 0.25, rx, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+      };
+      drawTongue(64, 152, 54, 118, 'rgba(255,235,140,0.88)', 'rgba(255,118,22,0.72)', 'rgba(210,36,8,0.22)');
+      drawTongue(44, 140, 32, 74, 'rgba(255,205,90,0.62)', 'rgba(255,95,18,0.44)', 'rgba(180,28,6,0.12)');
+      drawTongue(84, 136, 30, 82, 'rgba(255,210,100,0.60)', 'rgba(255,102,20,0.44)', 'rgba(185,28,6,0.12)');
+      drawTongue(64, 166, 30, 58, 'rgba(255,252,220,0.96)', 'rgba(255,212,96,0.78)', 'rgba(255,112,24,0.15)');
+      const tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.userData = { shared: true };
+      this._wildfireTex = tex;
+    }
+    if (!this._emberTex) {
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 128;
+      const c = cv.getContext('2d');
+      const g = c.createRadialGradient(64, 64, 4, 64, 64, 62);
+      g.addColorStop(0, 'rgba(255,175,65,0.75)');
+      g.addColorStop(0.42, 'rgba(255,78,18,0.42)');
+      g.addColorStop(0.78, 'rgba(140,24,6,0.14)');
+      g.addColorStop(1, 'rgba(80,10,0,0)');
+      c.fillStyle = g;
+      c.fillRect(0, 0, 128, 128);
+      const tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.userData = { shared: true };
+      this._emberTex = tex;
+    }
+    const liveFires = new Set();
+    for (const f of w.wildfires || []) {
+      liveFires.add(f.key);
+      let g = this.wildfireMeshes.get(f.key);
+      const fx = f.tx + 0.5, fz = f.ty + 0.5;
+      const gy = groundAt(fx, fz);
+      if (!g) {
+        g = new THREE.Group();
+        const planes = [];
+        const flameMat = new THREE.MeshBasicMaterial({
+          map: this._wildfireTex, transparent: true, opacity: 0.92,
+          blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false,
+        });
+        for (let i = 0; i < 3; i++) {
+          const pl = new THREE.Mesh(new THREE.PlaneGeometry(1.38, 1.85), flameMat);
+          pl.position.y = 0.86;
+          pl.rotation.y = (i * Math.PI) / 3 + ((f.tx * 1.3 + f.ty) % 1);
+          pl.renderOrder = 10 + i;
+          g.add(pl);
+          planes.push(pl);
+        }
+        const ember = new THREE.Mesh(
+          new THREE.PlaneGeometry(1.75, 1.75),
+          new THREE.MeshBasicMaterial({ map: this._emberTex, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        ember.rotation.x = -Math.PI / 2;
+        ember.position.y = 0.06;
+        ember.renderOrder = 4;
+        g.add(ember);
+        g.userData = { planes, ember, fxT: 0 };
+        this.scene.add(g);
+        this.wildfireMeshes.set(f.key, g);
+      }
+      g.position.set(fx, gy, fz);
+      const phase = this.animTime * 11 + f.tx * 2.7 + f.ty * 1.9;
+      const flick = 0.88 + Math.sin(phase) * 0.16;
+      const sway = Math.cos(phase * 0.7) * 0.08;
+      for (let i = 0; i < g.userData.planes.length; i++) {
+        const pl = g.userData.planes[i];
+        pl.scale.set(0.94 + Math.sin(phase + i * 2.1) * 0.08, flick * (i === 1 ? 0.88 : 1.04), 1);
+        pl.rotation.z = sway * (i % 2 === 0 ? 1 : -1);
+      }
+      g.userData.ember.scale.setScalar(0.94 + Math.sin(phase * 0.8) * 0.09);
+      if (this.animDt > 0 && (g.userData.fxT -= this.animDt) <= 0) {
+        g.userData.fxT = 0.11 + Math.random() * 0.09;
+        this.particles?.spawn?.({
+          layer: 'fire', x: fx + (Math.random() - 0.5) * 0.65, y: gy + 0.55, z: fz + (Math.random() - 0.5) * 0.65,
+          vx: (Math.random() - 0.5) * 0.45, vy: 1.5 + Math.random() * 1.2, vz: (Math.random() - 0.5) * 0.45,
+          life: 0.45, size: 0.36, sizeEnd: 0.06, col0: 0xfff2aa, col1: 0xff4210, alpha: 0.92,
+        });
+        this.particles?.spawn?.({
+          layer: 'smoke', x: fx + (Math.random() - 0.5) * 0.45, y: gy + 1.15, z: fz + (Math.random() - 0.5) * 0.45,
+          vx: 0.38 + (Math.random() - 0.5) * 0.3, vy: 1.25 + Math.random() * 0.55, vz: (Math.random() - 0.5) * 0.3,
+          life: 1.55, size: 0.46, sizeEnd: 1.48, col0: 0x3b3530, col1: 0x161412, alpha: 0.46,
+        });
+      }
+    }
+    for (const [k, m] of this.wildfireMeshes) {
+      if (!liveFires.has(k)) { this.scene.remove(m); this.disposeModel(m); this.wildfireMeshes.delete(k); }
+    }
+
+    // 3) 可回收战地残骸金色光环信标（提示工程兵/矿车可现场拆解回收军费）
+    this.salvageMeshes ??= new Map();
+    const liveWrecks = new Set();
+    for (const wk of w.wrecks || []) {
+      const seen = w.spectating || w.fog[w.idx(Math.floor(wk.x), Math.floor(wk.y))] === 2;
+      if (!seen) continue;
+      liveWrecks.add(wk.id);
+      let m = this.salvageMeshes.get(wk.id);
+      if (!m) {
+        const g = new THREE.Group();
+        const darkSteel = new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.88, metalness: 0.45 });
+        const charMat = new THREE.MeshStandardMaterial({ color: 0x161414, roughness: 0.96, metalness: 0.25 });
+        const emberMat = new THREE.MeshBasicMaterial({ color: 0xff7b28, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending });
+        // 烧焦扭曲的车体残骸底盘 + 歪斜炮塔与断炮管 + 暗红余烬缝隙（实体化战地可回收残骸）
+        const hull = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.22, 0.56), darkSteel);
+        hull.position.y = 0.11;
+        hull.rotation.set(0.06, (wk.id * 1.7) % 6.28, -0.08);
+        const turret = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.38), charMat);
+        turret.position.set(0.08, 0.24, -0.04);
+        turret.rotation.set(-0.14, (wk.id * 2.3) % 6.28, 0.22);
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.04, 0.54, 6), darkSteel);
+        barrel.rotation.z = Math.PI / 2 - 0.18;
+        barrel.position.set(0.32, 0.27, -0.02);
+        const glow = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.04, 0.26), emberMat);
+        glow.position.set(-0.06, 0.22, 0.05);
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.70, 0.78, 32),
+          new THREE.MeshBasicMaterial({ color: 0xffd666, transparent: true, opacity: 0.56, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.08;
+        ring.renderOrder = 6;
+        const pip = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.17),
+          new THREE.MeshBasicMaterial({ color: 0xffe488, transparent: true, opacity: 0.90 }),
+        );
+        pip.position.y = 0.86;
+        pip.renderOrder = 9;
+        g.add(hull, turret, barrel, glow, ring, pip);
+        g.userData = { ring, pip, glow, smT: 0 };
+        this.scene.add(g);
+        this.salvageMeshes.set(wk.id, g);
+        m = g;
+      }
+      const gy = groundAt(wk.x, wk.y);
+      m.position.set(wk.x, gy, wk.y);
+      const pulse = 0.92 + Math.sin(this.animTime * 4.5 + wk.id) * 0.1;
+      m.userData.ring.scale.setScalar(pulse);
+      m.userData.pip.position.y = 0.86 + Math.sin(this.animTime * 3.8 + wk.id) * 0.12;
+      m.userData.pip.rotation.y = this.animTime * 2.2;
+      if (this.animDt > 0 && (m.userData.smT -= this.animDt) <= 0) {
+        m.userData.smT = 0.34 + Math.random() * 0.25;
+        this.particles?.spawn?.({
+          layer: 'smoke', x: wk.x + (Math.random() - 0.5) * 0.3, y: gy + 0.32, z: wk.y + (Math.random() - 0.5) * 0.3,
+          vx: 0.18 + (Math.random() - 0.5) * 0.16, vy: 0.65 + Math.random() * 0.35, vz: (Math.random() - 0.5) * 0.16,
+          life: 1.1, size: 0.22, sizeEnd: 0.68, col0: 0x3b3835, col1: 0x1a1816, alpha: 0.34,
+        });
+      }
+    }
+    for (const [id, m] of this.salvageMeshes) {
+      if (!liveWrecks.has(id)) { this.scene.remove(m); this.disposeModel(m); this.salvageMeshes.delete(id); }
+    }
   }
 
   snapCamera() {

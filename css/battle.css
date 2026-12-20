@@ -921,26 +921,29 @@
 
 .debrief-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
   gap: 10px;
   padding-top: 6px;
 }
-#nextMissionBtn, #restartBtn, #backBtn {
+#nextMissionBtn, #restartBtn, #backBtn, #watchReplayBtn, #copyReplayBtn {
   font-family: var(--font-display);
   font-weight: 700;
+  white-space: nowrap;
   clip-path: var(--chamfer-sm);
   cursor: pointer;
 }
 #nextMissionBtn {
-  padding: 11px 26px; font-size: 14px; letter-spacing: 0.08em; border: none;
+  padding: 10px 18px; font-size: 13.5px; letter-spacing: 0.06em; border: none;
   color: #16181d;
   background: linear-gradient(110deg, #ffd866, #ff9632);
   box-shadow: 0 0 22px rgba(255, 198, 66, 0.35);
 }
 #nextMissionBtn:hover { filter: brightness(1.12); }
 #nextMissionBtn[hidden] { display: none; }
-#backBtn { padding: 10px 24px; margin-left: 0; color: white; font-size: 14px; border: 1px solid #597b96; background: linear-gradient(180deg, #1d364b, #112233); }
+#restartBtn { padding: 10px 16px; font-size: 13.5px; }
+#backBtn { padding: 10px 16px; margin-left: 0; color: white; font-size: 13.5px; border: 1px solid #597b96; background: linear-gradient(180deg, #1d364b, #112233); }
 #backBtn:hover { border-color: var(--accent-cyan); }
 
 #helpPanel { z-index: 55; }
@@ -1225,8 +1228,17 @@ body.survival-mode #evaComms { top: 132px; }
 .rp-item-btns button:hover { border-color: #6df2ff; color: #fff; }
 .rp-item-btns .rp-watch { border-color: #5ee69c; color: #bdf8d8; background: rgba(16, 78, 52, 0.85); }
 .rp-empty { padding: 24px 12px; text-align: center; color: #8cb2cc; font-size: 12.5px; border: 1px dashed rgba(96, 152, 194, 0.3); }
-#watchReplayBtn { border-color: #5ee69c !important; color: #d4ffea !important; }
-#copyReplayBtn { border-color: #5eeeff !important; color: #d6f8ff !important; }
+#watchReplayBtn {
+  padding: 10px 13px; font-size: 13px; border: 1px solid #5ee69c !important;
+  background: linear-gradient(180deg, rgba(16, 62, 48, 0.94), rgba(10, 34, 28, 0.96)) !important;
+  color: #d4ffea !important;
+}
+#copyReplayBtn {
+  padding: 10px 13px; font-size: 13px; border: 1px solid #5eeeff !important;
+  background: linear-gradient(180deg, rgba(16, 52, 72, 0.94), rgba(10, 28, 42, 0.96)) !important;
+  color: #d6f8ff !important;
+}
+#watchReplayBtn[hidden], #copyReplayBtn[hidden] { display: none; }
 
 /* ============ PR #20 局域网联机与人机对战弹窗与顶栏状态徽章 ============ */
 #lanBtn {
@@ -1440,3 +1452,26 @@ body.survival-mode #evaComms { top: 132px; }
 }
 .ally-aid-btn:hover { background: rgba(220, 165, 36, 0.62); color: #fff; }
 .ally-aid-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+/* PR #28 战后英雄榜 & 战役编年史纪念碑 */
+.debrief-chronicle {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 10px; margin: 10px 0 12px; text-align: left;
+}
+.dc-mvp, .dc-diary {
+  padding: 10px 12px; border-radius: 3px;
+  background: linear-gradient(155deg, rgba(13, 30, 48, 0.88), rgba(7, 17, 29, 0.94));
+  border: 1px solid rgba(110, 212, 255, 0.28);
+}
+.dc-mvp { border-color: rgba(255, 208, 92, 0.52); box-shadow: inset 0 0 22px rgba(255, 196, 68, 0.08); }
+.dc-kicker { font-size: 10.5px; font-weight: 800; letter-spacing: 0.09em; color: #ffd978; margin-bottom: 5px; }
+.dc-hero-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dc-hero-head strong { font-size: 14px; color: #f2f9ff; }
+.dc-status { font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 2px; }
+.dc-status.alive { background: rgba(34, 152, 92, 0.35); color: #8af7c0; border: 1px solid rgba(112, 240, 170, 0.5); }
+.dc-status.kia { background: rgba(176, 48, 38, 0.38); color: #ff9c8a; border: 1px solid rgba(255, 128, 108, 0.55); }
+.dc-meta { font-size: 11.5px; color: #8ec9e8; margin: 4px 0; font-weight: 600; }
+.dc-bio { margin: 4px 0 0; font-size: 11.5px; line-height: 1.45; color: #c7dfef; font-style: italic; }
+.dc-diary ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.dc-diary li { display: grid; grid-template-columns: 42px 1fr; gap: 6px; font-size: 11.5px; line-height: 1.4; color: #d5eaf8; }
+.dc-diary li b { color: #72ecff; font-variant-numeric: tabular-nums; }

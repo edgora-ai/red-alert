@@ -2,6 +2,7 @@
 
 import { BUILDINGS, T, TERRAIN_RULES, UNITS, WEAPONS } from '../config.js';
 import { dist } from './util.js';
+import { recordChronicle } from './chronicle.js';
 
 export function isHighGround(world, x, y) {
   if (!world) return false;
@@ -58,6 +59,10 @@ export function collapseBridge(world, br, killer = null) {
   br.hp = 0;
   br.broken = true;
   setBridgeSpanTiles(world, br, T.WATER);
+  recordChronicle(world, 'bridge', {
+    zh: '跨河战略大桥在炮火中轰然坍塌，陆路补给线被迫中断！',
+    en: 'A strategic river bridge collapsed under fire, severing the armored crossing!',
+  });
 
   const half = br.width * 0.5 + 0.35;
   const y0 = (br.yStart ?? TERRAIN_RULES.bridge.yStart) - 0.35;
