@@ -449,7 +449,19 @@ window.addEventListener('error', () => {
             <svg viewBox="0 0 24 24"><path d="M12 3 15 9l6 1-4.5 4.2L17.6 20 12 17l-5.6 3 1.1-5.8L3 10l6-1z"/></svg>
             <span>闲兵<kbd>F</kbd></span>
           </button>
-          <button data-cmd="context" title="上下文指令：火炮架设、建筑维修/变卖、基地车展开或返回基地">
+          <button data-cmd="reverse" title="倒车移动：装甲倒退保持厚重前甲迎敌，免疫 1.45× 侧背暴击 (U)">
+            <svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h11a4 4 0 0 1 0 8h-3"/></svg>
+            <span id="dockRevLabel">倒车<kbd>U</kbd></span>
+          </button>
+          <button data-cmd="smoke" title="战术烟雾弹：展开 6.5s 遮蔽烟幕，隐蔽装甲、打断追踪导弹并减伤 25% (Z)">
+            <svg viewBox="0 0 24 24"><path d="M6 17a4 4 0 0 1 .4-7.9A5 5 0 0 1 16.2 8 3.5 3.5 0 0 1 18 17z"/></svg>
+            <span id="dockSmokeLabel">烟幕<kbd>Z</kbd></span>
+          </button>
+          <button data-cmd="scatter" title="经典红警一键散兵：瞬间向四周散开躲避核弹/炮击/重坦碾压 (X)">
+            <svg viewBox="0 0 24 24"><path d="M4 4l5 5m11-5-5 5M4 20l5-5m11 5-5-5M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/></svg>
+            <span id="dockScatterLabel">散兵<kbd>X</kbd></span>
+          </button>
+          <button data-cmd="context" title="上下文指令：火炮架设、建筑维修/变卖、基地车展开、卸载/撤离或返回基地">
             <svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.1-.9-.9-2.1z"/></svg>
             <span id="dockCtxLabel">基地<kbd>H</kbd></span>
           </button>
@@ -478,6 +490,14 @@ window.addEventListener('error', () => {
         </div>
       </div>
       <div id="selbox"></div>
+      <div id="pingWheel" hidden aria-hidden="true">
+        <div class="pw-ring"></div>
+        <div class="pw-core">📡</div>
+        <div class="pw-seg pw-top" data-ping="attack">⚔ <span id="pwAttack">进攻集火</span></div>
+        <div class="pw-seg pw-right" data-ping="rally">🚩 <span id="pwRally">集结合流</span></div>
+        <div class="pw-seg pw-bottom" data-ping="defend">🛡 <span id="pwDefend">紧急协防</span></div>
+        <div class="pw-seg pw-left" data-ping="danger">⚠ <span id="pwDanger">敌情警告</span></div>
+      </div>
       <div id="vignette"></div>
       <div id="alarmGlow"></div>
       <div id="lowPowerGlow"></div>

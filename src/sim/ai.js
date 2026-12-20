@@ -50,6 +50,7 @@ export class Commander {
     this.launchWaves();
     this.escortRanged();
     this.defendBase();
+    this.respondToAllyPing();
     this.dodgeSuper();
     this.harassEconomy();
     this.tryCapture();
@@ -100,6 +101,24 @@ export class Commander {
     const target = harvs[Math.floor(w.rng() * harvs.length)];
     w.issueCommand(s, { type: 'attack', ids: hunters.slice(0, 2).map(u => u.id), targetId: target.id });
     this.harassCd = 120; // 两次决策计数 = 60s
+  }
+
+  // PR #26 AI 队友实时响应人类盟友战术信号（进攻/集合同步合流，防守/危险调兵回防）
+  respondToAllyPing() {
+    const w = this.world, s = this.side;
+    const ping = w.lastTeamPing?.[w.teamOf(s)];
+    if (!ping || ping.side === s || ping.id === this._ackedPingId) return;
+    if (w.tickCount - ping.tick > 240) return;
+    const squad = w.unitsOf(s).filter(u => u.weapon && u.type !== 'harvester');
+    if (!squad.length) return;
+    this._ackedPingId = ping.id;
+    const ids = squad.map(u => u.id);
+    const mode = (ping.kind === 'defend' || ping.kind === 'danger') ? 'attackmove' : 'attackmove';
+    w.issueCommand(s, { type: mode, ids, x: ping.x, y: ping.y });
+    if (w.allied(w.localSide, s)) {
+      const label = (ping.kind === 'defend' || ping.kind === 'danger') ? '正调兵驰援协防！' : '装甲纵队正赶往信号点合流进攻！';
+      w.messages.push({ side: w.localSide, text: `🤝 [${w.sides[s]?.name || 'AI 盟友'}] 收到，${ids.length} 支部队${label}`, ttl: 140 });
+    }
   }
 
   // 玩家轨道打击预警期：落点附近的我方部队立即疏散（预警 1.7s，站着吃一发 950 伤害太亏）

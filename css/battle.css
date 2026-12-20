@@ -1392,3 +1392,51 @@ body.survival-mode #evaComms { top: 132px; }
   .lan-presets, .lan-config-row { grid-template-columns: repeat(2, 1fr); }
   .lan-seat { grid-template-columns: 24px 1.2fr 1fr 1fr 26px; }
 }
+
+/* PR #26 团战 4 向战术信号轮盘（Alt + 左键）与战况栏盟友军费援助按钮 */
+#pingWheel {
+  position: absolute; z-index: 46; pointer-events: none;
+  width: 210px; height: 210px; transform: translate(-50%, -50%);
+}
+#pingWheel[hidden] { display: none; }
+.pw-ring {
+  position: absolute; inset: 14px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(10, 24, 38, 0.36) 24%, rgba(7, 18, 30, 0.88) 100%);
+  border: 1.5px solid rgba(110, 236, 255, 0.55);
+  box-shadow: 0 0 28px rgba(72, 224, 255, 0.25), inset 0 0 18px rgba(72, 224, 255, 0.14);
+}
+.pw-core {
+  position: absolute; left: 50%; top: 50%; width: 40px; height: 40px;
+  transform: translate(-50%, -50%); border-radius: 50%;
+  display: grid; place-items: center; font-size: 16px;
+  background: rgba(9, 26, 42, 0.96); border: 1.5px solid rgba(110, 236, 255, 0.72);
+  box-shadow: 0 0 14px rgba(100, 240, 255, 0.35);
+}
+.pw-seg {
+  position: absolute; padding: 5px 11px; border-radius: 3px; white-space: nowrap;
+  font-size: 11.5px; font-weight: 800; letter-spacing: 0.04em;
+  background: rgba(8, 20, 34, 0.92); border: 1px solid rgba(130, 175, 210, 0.42);
+  color: #dcefff; transition: transform 0.08s, border-color 0.08s, box-shadow 0.08s;
+}
+.pw-top    { left: 50%; top: 2px; transform: translateX(-50%); color: #ff8e86; }
+.pw-bottom { left: 50%; bottom: 2px; transform: translateX(-50%); color: #72e0ff; }
+.pw-right  { right: -22px; top: 50%; transform: translateY(-50%); color: #8af59d; }
+.pw-left   { left: -22px; top: 50%; transform: translateY(-50%); color: #ffe078; }
+.pw-seg.active {
+  border-color: currentColor; background: rgba(16, 42, 66, 0.98);
+  box-shadow: 0 0 16px currentColor; filter: brightness(1.16);
+}
+.pw-top.active    { transform: translateX(-50%) scale(1.1); }
+.pw-bottom.active { transform: translateX(-50%) scale(1.1); }
+.pw-right.active  { transform: translateY(-50%) scale(1.1); }
+.pw-left.active   { transform: translateY(-50%) scale(1.1); }
+
+.roster-item { display: flex; gap: 4px; align-items: stretch; }
+.roster-item > button:first-child { flex: 1; min-width: 0; }
+.ally-aid-btn {
+  flex: none; padding: 0 8px; font-size: 11px; font-weight: 800; cursor: pointer;
+  background: linear-gradient(180deg, rgba(168, 122, 24, 0.42), rgba(102, 70, 12, 0.52));
+  border: 1px solid rgba(255, 210, 96, 0.65); color: #ffe388; border-radius: 2px;
+}
+.ally-aid-btn:hover { background: rgba(220, 165, 36, 0.62); color: #fff; }
+.ally-aid-btn:disabled { opacity: 0.35; cursor: not-allowed; }

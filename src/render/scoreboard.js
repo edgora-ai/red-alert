@@ -45,9 +45,17 @@ export class Scoreboard {
     this.board = document.getElementById('battleRoster');
     this.toggle = document.getElementById('scoreBtn');
     this.board.innerHTML = '<header></header>' + world.seats.map(seat =>
-      `<button data-side="${seat.side}" style="--paint:${PAINTS[seat.color].color}"><strong>${seatName(seat, world)}</strong><span>${seat.team} 队</span><small></small></button>`).join('');
-    this.rows = [...this.board.querySelectorAll('button')];
+      `<div class="roster-item"><button data-side="${seat.side}" style="--paint:${PAINTS[seat.color].color}"><strong>${seatName(seat, world)}</strong><span>${seat.team} 队</span><small></small></button><button class="ally-aid-btn" data-aid="${seat.side}" hidden title="划拨 $500 应急军费援助该队友">+$500</button></div>`).join('');
+    this.rows = [...this.board.querySelectorAll('button[data-side]')];
+    this.aidBtns = [...this.board.querySelectorAll('button[data-aid]')].filter(b => b.dataset?.aid);
     for (const row of this.rows) row.onclick = () => input.focusSeat(row.dataset.side);
+    for (const btn of this.aidBtns) {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        world.issueCommand(world.localSide, { type: 'transfer', toSide: btn.dataset.aid, amount: 500 });
+        this.update();
+      };
+    }
     this.toggle.onclick = () => {
       if (world.observing) game.speedIdx = (game.speedIdx + 1) % game.SPEEDS.length;
       else this.setOpen(this.board.hidden);
@@ -93,6 +101,16 @@ export class Scoreboard {
       setText(row.querySelector('small'), `${relation}${out ? (en ? ' · OUT' : ' · 出局') : ''}${score} · ${en ? 'Kills' : '击毁'} ${stats.kills}`);
       const title = disabled ? relation : `${en ? 'Focus Base' : '定位基地'} · ${seatName(seat, world)}`;
       if (row.title !== title) row.title = title;
+      const aidBtn = this.aidBtns?.find(b => b.dataset.aid === side);
+      if (aidBtn) {
+        const canShowAid = !world.observing && !world.replaying && ally && side !== me && !out;
+        aidBtn.hidden = !canShowAid;
+        if (canShowAid) {
+          aidBtn.disabled = (world.credits[me] || 0) < 500;
+          setText(aidBtn, en ? '+$500 AID' : '+$500 援助');
+          aidBtn.title = en ? 'Send $500 war funds to this teammate' : '向该盟友划拨 $500 应急军费';
+        }
+      }
     }
   }
 }

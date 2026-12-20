@@ -3,6 +3,7 @@
 import { T } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { SIDE_COLORS } from './models.js';
+import { PING_KINDS } from '../sim/teamplay.js';
 import { getBiome } from './terrain.js';
 
 // 未探索区保留 58% 半透深蓝暗幕，地图山河轮廓在战术小地图上依然可读
@@ -216,17 +217,27 @@ export class Minimap {
       ctx.restore();
     }
 
-    // 受击警报 ping（红色扩散圈；补给箱空投采用金色信标圈）
+    // 受击警报 & 团战 4 向信号 ping（按信号种类显色双环扩散）
     for (const a of w.alerts) {
       if (!w.spectating && !w.allied(w.localSide, a.side)) continue;
       const k = 1 - a.ttl / a.max;
-      ctx.strokeStyle = a.kind === 'crate'
-        ? `rgba(255,212,84,${(1 - k) * 0.95})`
-        : `rgba(255,90,80,${(1 - k) * 0.9})`;
-      ctx.lineWidth = 1.5;
+      const pingColor = a.pingKind && PING_KINDS[a.pingKind]?.color;
+      ctx.strokeStyle = pingColor
+        ? pingColor
+        : a.kind === 'crate'
+          ? `rgba(255,212,84,${(1 - k) * 0.95})`
+          : `rgba(255,90,80,${(1 - k) * 0.9})`;
+      ctx.globalAlpha = pingColor ? Math.max(0.15, 1 - k * 0.85) : 1;
+      ctx.lineWidth = pingColor ? 2.0 : 1.5;
       ctx.beginPath();
-      ctx.arc(a.x * s, a.y * s, 2 + k * 9, 0, 7);
+      ctx.arc(a.x * s, a.y * s, 2 + k * (pingColor ? 12 : 9), 0, 7);
       ctx.stroke();
+      if (pingColor) {
+        ctx.beginPath();
+        ctx.arc(a.x * s, a.y * s, 2 + ((k + 0.45) % 1) * 10, 0, 7);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
     }
 
     // 视口范围：屏幕四角反投影到地面，画四边形（支持旋转视角）

@@ -299,6 +299,8 @@ export const EN_TEXT_MAP = {
   '被动光环：周围友军减伤 15% · [W] 高压磁暴风暴': 'Aura: Allies within 5.5 tiles -15% Damage Taken · [W] Tesla Storm',
   '🏰 堡垒已驻防!': '🏰 BUNKER GARRISONED!',
   '请驶近陆地海岸再卸载部队': 'Move closer to land shore before unloading!',
+  '⚡ 超导破甲!': '⚡ SUPERCONDUCT SHATTER!',
+  '💨 战术烟幕!': '💨 TACTICAL SMOKE!',
 };
 
 export function translateZhToEn(text) {
@@ -321,6 +323,31 @@ export function translateZhToEn(text) {
   if (mSink) return `🌊 ${mSink[1]} EMBARKED UNITS SUNK!`;
   const mEvac = text.match(/^🏰 (\d+) 名驻守步兵已撤出堡垒$/);
   if (mEvac) return `🏰 ${mEvac[1]} garrisoned troops evacuated bunker`;
+  const mPrismLink = text.match(/^✦ 光棱充能 ×(\d+)!$/);
+  if (mPrismLink) return `✦ PRISM CONVERGENCE ×${mPrismLink[1]}!`;
+  const mAidFloat = text.match(/^\+\$(\d+) 盟友援助$/);
+  if (mAidFloat) return `+$${mAidFloat[1]} ALLY AID`;
+  const enActor = s => s
+    .replace('我方', 'YOU')
+    .replace('AI 盟友', 'Allied AI')
+    .replace('盟友', 'Ally')
+    .replace('简单 AI', 'Easy AI')
+    .replace('普通 AI', 'Normal AI')
+    .replace('困难 AI', 'Hard AI');
+  const mAidMsg = text.match(/^💰 已向「(.+)」划拨应急军费 \$(\d+)！$/);
+  if (mAidMsg) return `💰 Transferred $${mAidMsg[2]} war funds to ${enActor(mAidMsg[1])}!`;
+  const mSmokeCd = text.match(/^战术烟雾弹冷却中（(\d+)s）$/);
+  if (mSmokeCd) return `Tactical Smoke recharging (${mSmokeCd[1]}s)`;
+  const mPing = text.match(/^📡 \[(.+)\] 战术信号：(.+)$/);
+  if (mPing) {
+    const kMap = { '进攻集火': 'ATTACK', '紧急协防': 'DEFEND', '集结合流': 'RALLY', '敌情警告': 'DANGER' };
+    return `📡 [${enActor(mPing[1])}] Tactical Ping: ${kMap[mPing[2]] || mPing[2]}`;
+  }
+  const mAiAck = text.match(/^🤝 \[(.+)\] 收到，(\d+) 支部队(.+)$/);
+  if (mAiAck) {
+    const act = mAiAck[3].includes('协防') ? 'converging to defend!' : 'mobilizing to strike your ping!';
+    return `🤝 [${enActor(mAiAck[1])}] Copy! ${mAiAck[2]} allied units ${act}`;
+  }
   const mOil = text.match(/^🛢 油井启用 \+\$(\d+)$/);
   if (mOil) return `🛢 OIL DERRICK +$${mOil[1]}`;
   const mDailyTitle = text.match(/^📅 每日战区挑战 · (\d{4}-\d{2}-\d{2})$/);
@@ -371,7 +398,8 @@ export function helpManualHtml(lang, keys = {}) {
         <div><b>${k('attackmove', 'A')}</b> Attack-Move</div><div><b>${k('patrol', 'R')}</b> Patrol (Units) / Repair (Buildings)</div>
         <div><b>${k('hold', 'G')}</b> Hold ⇄ Guard Stance</div><div><b>${k('stop', 'S')}</b> Stop & Clear Queue</div>
         <div><b>Shift</b> Queue Orders / ×5 Production</div><div><b>1–9</b> Control Groups (Ctrl+# assign, double-tap focus)</div>
-        <div><b>${k('idle', 'F')}</b> Idle Combat Unit · <b>I</b> Idle Harvester</div><div><b>${k('deploy', 'D')}</b> Deploy MCV / Artillery Siege · <b>${k('sell', 'X')}</b> Sell</div>
+        <div><b>${k('idle', 'F')}</b> Idle Combat Unit · <b>I</b> Idle Harvester</div><div><b>${k('deploy', 'D')}</b> Deploy / Siege / Unload · <b>${k('sell', 'X')}</b> Scatter (Units) / Sell (Building)</div>
+        <div><b>U</b> Reverse-Gear Armor Move · <b>Z</b> Tactical Smoke Screen</div><div><b>Alt + Left Click</b> 4-Way Team Tactical Ping (Allied AI obeys!)</div>
         <div><b>F2 / F3</b> Commander Powers · <b>${k('superweapon', 'V')}</b> Superweapon</div><div><b>${k('heroSkill', 'W')}</b> Hero Ultimate · <b>${k('surge', 'T')}</b> Surge · <b>${k('pause', 'P')}</b> Pause · <b>${k('home', 'H')}</b> Base</div>
         <div><b>${k('tabBuildings', 'B')}/${k('tabInfantry', 'N')}/${k('tabVehicles', 'C')}/${k('tabTech', 'K')}</b> Build Tabs</div><div><b>+/-</b> Speed · <b>F9</b> Quick Save · <b>Space</b> Jump to Alert</div>
       </div>
@@ -391,7 +419,8 @@ export function helpManualHtml(lang, keys = {}) {
       <div><b>${k('attackmove', 'A')}</b> 攻击移动</div><div><b>${k('patrol', 'R')}</b> 巡逻（部队）/ 维修（建筑）</div>
       <div><b>${k('hold', 'G')}</b> 固守 ⇄ 警戒</div><div><b>${k('stop', 'S')}</b> 停止（清空队列）</div>
       <div><b>Shift</b> 排队指令 / ×5 生产</div><div><b>1-9</b> 编队（Ctrl+数字保存，双击跳视角）</div>
-      <div><b>${k('idle', 'F')}</b> 空闲部队　<b>I</b> 空闲矿车</div><div><b>${k('deploy', 'D')}</b> 基地车展开 / 火炮架设　<b>${k('sell', 'X')}</b> 变卖</div>
+      <div><b>${k('idle', 'F')}</b> 空闲部队　<b>I</b> 空闲矿车</div><div><b>${k('deploy', 'D')}</b> 展开 / 架设 / 卸载撤离　<b>${k('sell', 'X')}</b> 一键散兵（部队）/ 变卖（建筑）</div>
+      <div><b>U</b> 装甲倒车护前甲　<b>Z</b> 载具战术烟雾弹</div><div><b>Alt + 左键</b> 4 向团战信号轮盘（AI 队友实时响应合流！）</div>
       <div><b>F2/F3</b> 指挥官支援　<b>${k('superweapon', 'V')}</b> 超级武器</div><div><b>${k('heroSkill', 'W')}</b> 终极技　<b>${k('surge', 'T')}</b> 战术狂热　<b>${k('pause', 'P')}</b> 暂停　<b>${k('home', 'H')}</b> 回基地</div>
       <div><b>${k('tabBuildings', 'B')}/${k('tabInfantry', 'N')}/${k('tabVehicles', 'C')}/${k('tabTech', 'K')}</b> 建造页切换</div><div><b>+/-</b> 变速　<b>F9</b> 快存　<b>空格</b> 跳警报</div>
     </div>

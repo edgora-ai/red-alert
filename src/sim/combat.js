@@ -6,6 +6,7 @@ import { addNovaCharge, hasRiftModule } from './rift.js';
 import { PAINTS } from './roster.js';
 import { entityOnHighGround, damageBridgesInRadius } from './terrainOps.js';
 import { clearGarrisonOccupants } from './garrison.js';
+import { COMBO_RULES, SMOKE_RULES, isInSmoke, findPrismSupporters } from './teamplay.js';
 
 export function effectiveRange(e, w, world = null) {
   const base = w.range + (e.sieged ? UNIT_SKILLS.siege.rangeBonus : 0);
@@ -166,6 +167,11 @@ function acquireTarget(world, e, w, range, leash) {
     if (!canTargetLayer(w, isAir)) continue;
     // 光学迷彩：隐形单位只有近身（或现形倒计时中）才能被索敌
     if (def?.stealth && !(t.cloak > 0) && distance > ECON.cloak.near) continue;
+    // PR #26 战术烟雾弹遮蔽：烟雾内地面目标需近身 <= 2.6 格才能锁定（被卫星扫描照射则显形）
+    if (t.kind === 'unit' && !isAir && distance > SMOKE_RULES.visionDist && isInSmoke(world, t.x, t.y)) {
+      const scanned = (world.scans || []).some(sc => world.allied(sc.side, e.side) && dist(t.x, t.y, sc.x, sc.y) <= sc.r);
+      if (!scanned) continue;
+    }
     // 集火微操：残血目标（<35%）距离打 65 折——优先补刀，火力不浪费在满血肉盾上
     const dmgBias = t.hp < t.maxHp * 0.35 ? 0.65 : 1;
     const score = (isAir ? distance * aaBias : distance) * dmgBias;
@@ -214,6 +220,24 @@ function fireOne(world, e, w, target, off = 0) {
     });
   }
   let dmg = w.dmg * (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1); // 老兵 + 全军火力 + 武器专属火力
+  // PR #26 经典红警「光棱充能折射」：附近最多 3 台友方/队友光棱坦克汇聚光束，每台增伤 +25%（最高 +75%）！
+  if (e.type === 'prism' && e.weapon === 'prismW') {
+    const supporters = findPrismSupporters(world, e);
+    if (supporters.length > 0) {
+      dmg *= 1 + supporters.length * COMBO_RULES.prismLinkBonus;
+      for (const sup of supporters) {
+        world.fx.push({
+          type: 'prismLink', side: e.side,
+          x1: sup.x, y1: sup.y, x2: e.x, y2: e.y,
+          ttl: 11, max: 11,
+        });
+      }
+      if (e.side === world.humanSide && world.tickCount - (e._lastPrismLinkTxt ?? -999) >= 45) {
+        e._lastPrismLinkTxt = world.tickCount;
+        world.fx.push({ type: 'text', text: `✦ 光棱充能 ×${supporters.length + 1}!`, color: '#7ef9ff', x: e.x, y: e.y - 1.1, ttl: 52, max: 52 });
+      }
+    }
+  }
   if (isAmbush) {
     dmg *= UNIT_SKILLS.mirage.ambushMul;
     if (e.side === world.humanSide) {
@@ -408,6 +432,38 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
   // M5 基洛夫建筑克星（对建筑 +35% 伤害）
   if (src?.type === 'kirov' && target.kind === 'building') {
     damage *= UNIT_SKILLS.kirov.buildingMul;
+  }
+  // PR #26 战术烟雾内减伤 -25%（仅远程打击）
+  if (!opts?.noFlank && target.kind === 'unit' && !world.unitDef(target)?.fly && isInSmoke(world, target.x, target.y)) {
+    damage *= SMOKE_RULES.dmgMul;
+  }
+  // PR #26 元素团战连携「⚡ 超导破甲」：目标处于 EMP/磁暴瘫痪态被重炮/导弹/光棱命中 → +35% 爆伤 + 感生电弧溅射！
+  const canSuperconduct = !opts?.noCombo && src && target.stun > 0
+    && ((dtype === 'shell' || dtype === 'missile') && raw >= 40
+      || (src.weapon === 'prismW' || src.weapon === 'vanguardW'));
+  if (canSuperconduct) {
+    damage *= COMBO_RULES.superconductDmgMul;
+    if (world.tickCount - (target.lastSuperconduct ?? -999) >= 24) {
+      target.lastSuperconduct = world.tickCount;
+      world.fx.push({ type: 'superconduct', side: src.side, x: target.x, y: target.y, r: 2.2, ttl: 16, max: 16 });
+      if (src.side === world.humanSide || target.side === world.humanSide) {
+        world.fx.push({ type: 'text', text: '⚡ 超导破甲!', color: '#74f7ff', x: target.x, y: target.y - 1.15, ttl: 54, max: 54 });
+        world.events.push({ type: 'flankCrit', x: target.x, y: target.y });
+      }
+      // 向周围最多 2 名敌军跳出感生电弧
+      let jumped = 0;
+      for (const other of [...world.entities.values()]) {
+        if (jumped >= COMBO_RULES.superconductMaxArcs) break;
+        if (other.dead || other.id === target.id || !world.hostile(src.side, other.side)) continue;
+        if (dist(target.x, target.y, other.x, other.y) > COMBO_RULES.superconductArcRange) continue;
+        world.fx.push({
+          type: 'beam', side: src.side, x1: target.x, y1: target.y, x2: other.x, y2: other.y,
+          color: '#7ef9ff', ttl: 10, max: 10, jag: true,
+        });
+        applyDamage(world, other, COMBO_RULES.superconductArcDmg, 'energy', src, { noFlank: true, noCombo: true });
+        jumped++;
+      }
+    }
   }
   // PR #25 城市战术堡垒驻防减伤（普通火力 -35% 伤害；烈焰喷火无视掩体且直接清楼）
   if (target.kind === 'building' && target.garrison?.length > 0 && dtype !== 'flame') {
