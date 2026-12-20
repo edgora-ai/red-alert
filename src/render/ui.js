@@ -15,6 +15,7 @@ import {
 import { SURVIVAL_PERK_MAP } from '../sim/survival.js';
 import { entityOnHighGround } from '../sim/terrainOps.js';
 import { cargoUsed } from '../sim/garrison.js';
+import { canUseSmoke } from '../sim/teamplay.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../keybinds.js';
 
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
@@ -105,6 +106,9 @@ export class UI {
       dockMeta: document.getElementById('dockMeta'),
       dockHpBar: document.getElementById('dockHpBar'),
       dockHoldLabel: document.getElementById('dockHoldLabel'),
+      dockRevLabel: document.getElementById('dockRevLabel'),
+      dockSmokeLabel: document.getElementById('dockSmokeLabel'),
+      dockScatterLabel: document.getElementById('dockScatterLabel'),
       dockCtxLabel: document.getElementById('dockCtxLabel'),
       unitSkillBtn: document.getElementById('unitSkillBtn'),
       unitSkillName: document.getElementById('unitSkillName'),
@@ -410,6 +414,16 @@ export class UI {
     setCmdLabel('patrol', '巡逻', 'PATROL', 'patrol');
     setCmdLabel('stop', '停止', 'STOP', 'stop');
     setCmdLabel('idle', '闲兵', 'IDLE', 'idle');
+    if (this.el.dockRevLabel) this.el.dockRevLabel.innerHTML = `${en ? 'REV' : '倒车'}<kbd>U</kbd>`;
+    if (this.el.dockSmokeLabel) this.el.dockSmokeLabel.innerHTML = `${en ? 'SMOKE' : '烟幕'}<kbd>Z</kbd>`;
+    if (this.el.dockScatterLabel) this.el.dockScatterLabel.innerHTML = `${en ? 'SCAT' : '散兵'}<kbd>${K('sell')}</kbd>`;
+    const pwMap = en
+      ? { pwAttack: 'ATTACK', pwRally: 'RALLY', pwDefend: 'DEFEND', pwDanger: 'DANGER' }
+      : { pwAttack: '进攻集火', pwRally: '集结合流', pwDefend: '紧急协防', pwDanger: '敌情警告' };
+    for (const [id, txt] of Object.entries(pwMap)) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = txt;
+    }
     const heroKbd = this.el.unitSkillBtn?.querySelector('kbd');
     if (heroKbd) heroKbd.textContent = K('heroSkill');
     const surgeKbd = this.el.surgeBtn?.querySelector('kbd');
@@ -420,6 +434,22 @@ export class UI {
     if (this.world.observing || this.world.winner) return;
     if (['attackmove', 'patrol', 'hold', 'stop', 'idle'].includes(cmd)) {
       this.input.onKey({ key: '', _action: cmd }, true);
+      this.updateDock();
+      return;
+    }
+    if (cmd === 'reverse') {
+      this.input.onKey({ key: 'u' }, true);
+      this.updateDock();
+      return;
+    }
+    if (cmd === 'smoke') {
+      this.input.onKey({ key: 'z' }, true);
+      this.updateDock();
+      return;
+    }
+    if (cmd === 'scatter') {
+      const ids = this.input.selectedUnits().map(u => u.id);
+      if (ids.length) this.world.issueCommand(this.world.localSide, { type: 'scatter', ids });
       this.updateDock();
       return;
     }
@@ -1195,6 +1225,28 @@ export class UI {
       const idleN = w.unitsOf(me).filter(u => u.weapon && (!u.order || u.order.type === 'idle')).length;
       b.idle.disabled = !idleN;
       b.idle.classList.toggle('active', idleN > 0 && !hasCombat);
+    }
+    if (b.reverse) {
+      const hasArmor = units.some(u => !UNITS[u.type]?.inf && !UNITS[u.type]?.fly);
+      b.reverse.disabled = !hasArmor;
+      b.reverse.classList.toggle('active', !!this.input.reverseMode);
+    }
+    if (b.smoke) {
+      const smokeUnits = units.filter(canUseSmoke);
+      const ready = smokeUnits.some(u => !(u.smokeCd > 0) && !(u.stun > 0));
+      b.smoke.disabled = !smokeUnits.length || !ready;
+      b.smoke.classList.toggle('active', ready);
+      if (this.el.dockSmokeLabel) {
+        if (smokeUnits.length && !ready) {
+          const minCd = Math.ceil(Math.min(...smokeUnits.map(u => u.smokeCd || 0)) / TICK_RATE);
+          this.el.dockSmokeLabel.innerHTML = `${minCd}s<kbd>Z</kbd>`;
+        } else {
+          this.el.dockSmokeLabel.innerHTML = `${en ? 'SMOKE' : '烟幕'}<kbd>Z</kbd>`;
+        }
+      }
+    }
+    if (b.scatter) {
+      b.scatter.disabled = !units.length;
     }
     if (b.context && this.el.dockCtxLabel) {
       const mcv = units.find(u => u.type === 'mcv');

@@ -21,6 +21,10 @@ import {
   canUnitGarrison, canUnitEmbark, evacuateGarrison, unloadTransport,
   updateGarrisonAndTransportOrder, updateGarrisonFire,
 } from './garrison.js';
+import {
+  initTeamplay, tickTeamplay, issuePing, transferCredits, deploySmoke,
+  scatterUnits, reverseMoveUnits, REVERSE_SPEED_MUL,
+} from './teamplay.js';
 import { pickGroupVoiceClass } from '../voiceCatalog.js';
 
 // 重型履带/机甲载具：行进中可直接碾压敌方步兵
@@ -71,6 +75,7 @@ export class World {
     this.fallouts = [];                     // 红军战术核弹残留辐射区
     initPowers(this);
     initRewards(this);
+    initTeamplay(this);
   }
 
   // ---------- 基础查询 ----------
@@ -332,6 +337,11 @@ export class World {
       case 'move': return this.cmdMove(side, cmd.ids, cmd.x, cmd.y, 'move', cmd.queued);
       case 'attackmove': return this.cmdMove(side, cmd.ids, cmd.x, cmd.y, 'attackmove', cmd.queued);
       case 'formation': return this.cmdFormation(side, cmd.ids, cmd.x0, cmd.y0, cmd.x1, cmd.y1, cmd.mode, cmd.arc, cmd.queued);
+      case 'reverse': return reverseMoveUnits(this, side, cmd.ids, cmd.x, cmd.y, cmd.queued);
+      case 'smoke': return deploySmoke(this, side, cmd.ids);
+      case 'scatter': return scatterUnits(this, side, cmd.ids);
+      case 'ping': return issuePing(this, side, cmd.kind, cmd.x, cmd.y);
+      case 'transfer': return transferCredits(this, side, cmd.toSide, cmd.amount);
       case 'attack': return this.cmdAttack(side, cmd.ids, cmd.targetId, cmd.queued);
       case 'attackBridge': return this.cmdAttackBridge(side, cmd.ids, cmd.bridgeId, cmd.queued);
       case 'harvest': return this.cmdHarvest(side, cmd.ids, cmd.x, cmd.y, cmd.queued);
@@ -1165,9 +1175,11 @@ export class World {
       if (u.order?.type === 'move' || u.order?.type === 'attackmove') this.arriveAdvance(u);
       return;
     }
+    const isReverse = !!(u.order?.reverse && !UNITS[u.type]?.inf && !UNITS[u.type]?.fly);
     const step = (u.speed * (this.upgrades[u.side]?.speed || 1)
       * (u.overclock > 0 ? CRATES.overclockSpeedMul : 1)
       * (u.juggernaut > 0 ? HERO_SKILLS.apoc.speedMul : 1)
+      * (isReverse ? REVERSE_SPEED_MUL : 1)
       * (hasTechUplink(this, u.side) ? TERRAIN_RULES.uplink.speedMul : 1)) / TICK_RATE;
     const distance = dist(u.x, u.y, wp.x, wp.y);
     const reached = distance <= step;
@@ -1179,7 +1191,8 @@ export class World {
       this.setPath(u, destination.x, destination.y);
       return;
     }
-    if (!reached) u.dir = Math.atan2(wp.y - u.y, wp.x - u.x);
+    // PR #26 倒车护前甲：车尾退向目的地，厚重前甲始终正对来敌（免疫 1.45× 侧背暴击）
+    if (!reached) u.dir = Math.atan2(wp.y - u.y, wp.x - u.x) + (isReverse ? Math.PI : 0);
     u.x = clamp(nextX, 0.5, this.w - 0.5);
     u.y = clamp(nextY, 0.5, this.h - 0.5);
     // PR #21 重型履带战车碾压敌方步兵（红警经典物理手感：猎豹/暴君/天启/泰坦/矿车行进中直接碾碎贴身步兵）
@@ -1591,6 +1604,7 @@ export class World {
     this.updateStrikes();
     updatePowersAndCrates(this);
     tickRewards(this);
+    tickTeamplay(this);
     if (this.strikeAlarm && --this.strikeAlarm.ttl <= 0) this.strikeAlarm = null;
     this.updateRepairPads();
     this.updateAutoRepair();

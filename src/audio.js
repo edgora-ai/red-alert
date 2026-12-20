@@ -758,6 +758,20 @@ export class Sound {
         this.tone({ freq: 1480, slideTo: 110, dur: 0.45, type: 'sawtooth', gain: 0.22, out, lp: 2800 });
         break;
       }
+      case 'ping': {
+        // 团战 4 向战术信号声纳（进攻/协防/集结/危险各具高辨识双音提示）
+        const freqs = { attack: [980, 1320], defend: [620, 880], rally: [740, 1108], danger: [1180, 920] }[e.kind] || [880, 1180];
+        this.tone({ freq: freqs[0], dur: 0.11, type: 'triangle', gain: 0.20, vary: false });
+        this.tone({ freq: freqs[1], dur: 0.17, type: 'sine', gain: 0.22, delay: 0.08, vary: false });
+        break;
+      }
+      case 'smoke': {
+        // 战术烟雾弹气动抛射 + 高压白雾喷散嘶嘶声
+        const out = S(e.x, e.y);
+        this.thump(128, 0.14, 0.58, out);
+        this.noise({ dur: 0.52, type: 'bandpass', freq: 1450, freqEnd: 520, gain: 0.46, out, delay: 0.04, pink: true });
+        break;
+      }
       case 'paradrop': {
         const out = S(e.x, e.y);
         this.whoosh(0.65, 260, 1400, 0.45, out);

@@ -19,11 +19,14 @@ export class Input {
     this.renderer = renderer;
     this.keys = new Set();
     this.attackMove = false;
+    this.reverseMode = false;
     this.groups = {};
     this.dragStart = null;
     this.rightDrag = null;
+    this.pingDrag = null;
     this.mouse = game.blinkPointer = { x: 0, y: 0, inside: false };
     this.selboxEl = document.getElementById('selbox');
+    this.pingWheelEl = document.getElementById('pingWheel');
 
     canvas.addEventListener('contextmenu', this._ctxMenu = e => e.preventDefault());
     // 中键拖拽平移视角（经典 RTS 右键拖屏的替代，右键已用于命令）
@@ -80,7 +83,9 @@ export class Input {
     window.removeEventListener('keydown', this._onKeyDn);
     window.removeEventListener('keyup', this._onKeyUp);
     this.rightDrag = null;
+    this.pingDrag = null;
     this.game.formationDrag = null;
+    if (this.pingWheelEl) this.pingWheelEl.hidden = true;
   }
 
   // 相机边界软限制：配合 38 格地形外裙，角落基地可自然居中而绝不露出黑边虚空
@@ -288,6 +293,19 @@ export class Input {
       return;
     }
     if (e.button === 0) {
+      // PR #26 Alt + 左键唤起 4 向战术信号轮盘（进攻 / 防守 / 集合 / 危险）
+      if (e.altKey && !w.observing && !w.replaying) {
+        const foe = this.pickAt(t.x, t.y);
+        const defKind = (foe && w.hostile(me, foe.side)) ? 'attack' : 'rally';
+        this.pingDrag = { px, py, x: t.x, y: t.y, kind: defKind };
+        if (this.pingWheelEl) {
+          this.pingWheelEl.hidden = false;
+          this.pingWheelEl.style.left = `${px}px`;
+          this.pingWheelEl.style.top = `${py}px`;
+          this._syncPingWheelDom(defKind);
+        }
+        return;
+      }
       // 超级武器落点瞄准
       if (this.superTarget) {
         const ok = w.issueCommand(me, { type: 'superstrike', x: t.x, y: t.y });
@@ -327,12 +345,23 @@ export class Input {
         if (!e.shiftKey) { this.patrolMode = false; this.updateCursorState(); }
         return;
       }
+      // PR #26 U 倒车移动模式：左键指定退防点（装甲倒车保前甲免疫侧背暴击）
+      if (this.reverseMode) {
+        const ids = this.selectedUnits().map(u => u.id);
+        if (ids.length) {
+          w.issueCommand(me, { type: 'reverse', ids, x: t.x, y: t.y, queued: e.shiftKey });
+          this.game.markers.push({ x: t.x, y: t.y, type: 'move', ttl: 30, max: 30 });
+        }
+        if (!e.shiftKey) { this.reverseMode = false; this.updateCursorState(); }
+        return;
+      }
       this.dragStart = { x: px, y: py, shift: e.shiftKey };
     } else if (e.button === 2) {
       if (this.superTarget) { this._clearSuperTarget(); this.updateCursorState(); return; }
       if (this.placingAt(t)) { w.issueCommand(me, { type: 'cancelPlace' }); return; }
       if (this.attackMove && !e.shiftKey) { this.attackMove = false; this.updateCursorState(); return; }
       if (this.patrolMode && !e.shiftKey) { this.patrolMode = false; this.updateCursorState(); return; }
+      if (this.reverseMode && !e.shiftKey) { this.reverseMode = false; this.updateCursorState(); return; }
       const units = this.selectedUnits();
       if (!units.length || w.observing || w.replaying) {
         this.rightCommand(t.x, t.y, e.shiftKey);
@@ -513,6 +542,20 @@ export class Input {
       this.updateCursorState();
     }
 
+    if (this.pingDrag) {
+      const dx = cx - this.pingDrag.px, dy = cy - this.pingDrag.py;
+      if (Math.hypot(dx, dy) >= 18) {
+        const kind = Math.abs(dy) >= Math.abs(dx)
+          ? (dy < 0 ? 'attack' : 'defend')
+          : (dx > 0 ? 'rally' : 'danger');
+        if (this.pingDrag.kind !== kind) {
+          this.pingDrag.kind = kind;
+          this._syncPingWheelDom(kind);
+        }
+      }
+      return;
+    }
+
     if (this.rightDrag) {
       const units = this.selectedUnits();
       const dragDist = Math.hypot(t.x - this.rightDrag.x0, t.y - this.rightDrag.y0);
@@ -549,7 +592,22 @@ export class Input {
     }
   }
 
+  _syncPingWheelDom(kind) {
+    if (!this.pingWheelEl?.querySelectorAll) return;
+    for (const seg of this.pingWheelEl.querySelectorAll('.pw-seg')) {
+      seg.classList.toggle('active', seg.dataset.ping === kind);
+    }
+  }
+
   onUp(e) {
+    if (e.button === 0 && this.pingDrag) {
+      const pd = this.pingDrag;
+      this.pingDrag = null;
+      if (this.pingWheelEl) this.pingWheelEl.hidden = true;
+      this.game.userPlay = true;
+      this.world.issueCommand(this.world.localSide, { type: 'ping', kind: pd.kind, x: pd.x, y: pd.y });
+      return;
+    }
     if (e.button === 2 && this.rightDrag) {
       const rd = this.rightDrag;
       const preview = this.game.formationDrag;
@@ -900,6 +958,7 @@ export class Input {
           case 'sell': {
             const b = this.selectedBuildings()[0];
             if (b) { w.issueCommand(w.localSide, { type: 'sell', id: b.id }); this.game.selection.delete(b.id); }
+            else if (ids.length) { w.issueCommand(w.localSide, { type: 'scatter', ids }); }
             this.updateCursorState();
             return;
           }
@@ -922,8 +981,19 @@ export class Input {
       }
       switch (k) {
         case 'tab': if (w.rift) { e.preventDefault?.(); this.riftAction('nova'); } break;
-        case 'z': this.riftAction('blink'); break;
-        case 'u': this.riftAction('rally'); break;
+        case 'z':
+          if (w.rift) this.riftAction('blink');
+          else if (!w.observing && !w.replaying && ids.length) w.issueCommand(w.localSide, { type: 'smoke', ids });
+          break;
+        case 'u':
+          if (w.rift) this.riftAction('rally');
+          else if (!w.observing && !w.replaying && ids.length) {
+            this.reverseMode = !this.reverseMode;
+            this.attackMove = false;
+            this.patrolMode = false;
+            this.updateCursorState();
+          }
+          break;
         case 'j': this.riftAction('pilot'); break;
         case 'l': this.riftAction('placeNearBase'); break;
         case 'i': { // 选中空闲采矿车

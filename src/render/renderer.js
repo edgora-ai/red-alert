@@ -7,6 +7,7 @@ import { visibleToPlayer } from '../sim/visibility.js';
 import { effectiveRange } from '../sim/combat.js';
 import { entityOnHighGround } from '../sim/terrainOps.js';
 import { cargoUsed } from '../sim/garrison.js';
+import { PING_KINDS } from '../sim/teamplay.js';
 import { UnitBatches } from './unitBatches.js';
 import {
   buildUnitModel, buildBuildingModel, makeTree, makeTree2, makeGrassTuft, makeReeds, makeBush, makePebbles,
@@ -27,7 +28,7 @@ import { Particles } from './particles.js';
 import { animateFalcon } from './falcon.js';
 import { RiftScene, syncRiftBar } from './riftScene.js';
 import { PAINT_HEX } from '../sim/roster.js';
-import { locText } from '../i18n.js';
+import { locText, isEn } from '../i18n.js';
 import {
   getBiome, hash2, createTerrainField, createWorldFog, updateWorldFog,
   applyWorldFog, buildTerrainSystem, buildWaterSurface, waitTerrainAssets,
@@ -2272,7 +2273,7 @@ export class Renderer {
       if (f.side && !w.spectating && !w.replaying && w.hostile(w.localSide, f.side)) {
         const seen = (x, y) => w.fog[w.idx(Math.floor(x), Math.floor(y))] === 2;
         if ((f.blink || f.type === 'ghost') && (!seen(f.x1, f.y1) || !seen(f.x2, f.y2))) { f.ttl = 0; continue; }
-        if ((f.type === 'beam' || f.type === 'tracer' || f.type === 'absorb' || f.type === 'railbeam' || f.type === 'swarmBeam' || f.type === 'flameJet') && !f.blink && !seen(f.x1, f.y1) && !seen(f.x2, f.y2)) { f.ttl = 0; continue; }
+        if ((f.type === 'beam' || f.type === 'tracer' || f.type === 'absorb' || f.type === 'railbeam' || f.type === 'swarmBeam' || f.type === 'flameJet' || f.type === 'prismLink') && !f.blink && !seen(f.x1, f.y1) && !seen(f.x2, f.y2)) { f.ttl = 0; continue; }
         if ((f.type === 'repair' || f.type === 'novaHit') && !seen(f.x, f.y)) { f.ttl = 0; continue; }
       }
       if (f.type === 'railbeam') {
@@ -2454,6 +2455,70 @@ export class Renderer {
           fLight.color.setHex(0xff7222);
           fLight.position.set((f.x1 + f.x2) * 0.5, Math.max(gy1, gy2) + 1.0, (f.y1 + f.y2) * 0.5);
           fLight.intensity = 18; fLight.distance = 12; fLight.visible = true; fLight.userData.ttl = 0.26;
+        }
+      } else if (f.type === 'prismLink') {
+        // PR #26 红警经典「光棱充能折射」汇聚能源馈送束
+        if (!f._mesh) {
+          const g = new THREE.Group();
+          const gy1 = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x1, f.y1)) : 0;
+          const gy2 = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x2, f.y2)) : 0;
+          const p1 = new THREE.Vector3(f.x1, gy1 + 0.78, f.y1);
+          const p2 = new THREE.Vector3(f.x2, gy2 + 0.78, f.y2);
+          const core = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.045, 0.045, 1, 6, 1, true),
+            new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }),
+          );
+          const halo = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.14, 0.14, 1, 6, 1, true),
+            new THREE.MeshBasicMaterial({ color: 0x62f8ff, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false }),
+          );
+          this.stretchBetween(core, p1, p2);
+          this.stretchBetween(halo, p1, p2);
+          core.userData.baseO = 1; halo.userData.baseO = 0.65;
+          g.add(core, halo);
+          g.traverse(o => { o.renderOrder = 10; });
+          f._mesh = g;
+          this.scene.add(g);
+          this.meshedFx.add(f);
+        }
+        for (const c of f._mesh.children) if (c.material) c.material.opacity = (c.userData.baseO ?? 1) * a;
+      } else if (f.type === 'superconduct' && !f._done) {
+        // PR #26 元素团战连携「⚡ 超导破甲」青金碎甲冲击波 + 电弧火花
+        f._done = true;
+        const r = f.r || 2.2;
+        const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+        this.particles.ring(f.x, f.y, 0.25, r, 0x5cf8ff, 0.42);
+        this.particles.ring(f.x, f.y, 0.45, r * 1.25, 0xffe46b, 0.52);
+        for (let i = 0; i < 24; i++) {
+          const ang = (i / 24) * Math.PI * 2;
+          this.particles.spawn({
+            layer: 'spark', x: f.x + Math.cos(ang) * 0.35, y: gy + 0.55, z: f.y + Math.sin(ang) * 0.35,
+            vx: Math.cos(ang) * (2.6 + Math.random() * 2.0), vy: 1.8 + Math.random() * 2.2, vz: Math.sin(ang) * (2.6 + Math.random() * 2.0),
+            life: 0.38, size: 0.22, sizeEnd: 0.03, col0: 0xffffff, col1: i % 2 ? 0x5cf8ff : 0xffdf6b, alpha: 0.96, grav: -5.0,
+          });
+        }
+        const sLight = this.boomLights.find(l => !l.visible);
+        if (sLight) {
+          sLight.color.setHex(0x6cf8ff);
+          sLight.position.set(f.x, gy + 1.2, f.y);
+          sLight.intensity = 22; sLight.distance = 16; sLight.visible = true; sLight.userData.ttl = 0.34;
+        }
+        this.addShake(0.24);
+      } else if (f.type === 'smokePop' && !f._done) {
+        // PR #26 装甲战术烟雾弹瞬间爆发滚滚遮蔽烟幕
+        f._done = true;
+        const r = f.r || 3.4;
+        const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+        for (let i = 0; i < 22; i++) {
+          const ang = (i / 22) * Math.PI * 2;
+          const distR = 0.3 + Math.random() * (r * 0.72);
+          this.particles.spawn({
+            layer: 'smoke',
+            x: f.x + Math.cos(ang) * distR, y: gy + 0.25 + Math.random() * 0.45, z: f.y + Math.sin(ang) * distR,
+            vx: Math.cos(ang) * 0.65, vy: 0.32 + Math.random() * 0.35, vz: Math.sin(ang) * 0.65,
+            life: 1.25 + Math.random() * 0.55, size: 0.65, sizeEnd: 1.45,
+            col0: 0xd4eaf6, col1: 0x6f8fa4, alpha: 0.62,
+          });
         }
       } else if (f.type === 'swarmBeam') {
         if (!f._mesh) {
@@ -3588,6 +3653,12 @@ export class Renderer {
       this.formationArrow = null;
       this.formationSlots = null;
     }
+    for (const m of this.pingMeshes?.values() ?? []) { this.scene.remove(m); this.disposeModel(m); }
+    this.pingMeshes?.clear();
+    for (const m of this.smokeMeshes?.values() ?? []) { this.scene.remove(m); this.disposeModel(m); }
+    this.smokeMeshes?.clear();
+    for (const m of this.dangerPool ?? []) { this.scene.remove(m.g); this.disposeModel(m.g); }
+    if (this.dangerPool) this.dangerPool.length = 0;
     // 回收弹坑/熔岩/履带池，避免换局后着色器仍采样旧局已释放的 uFogMap
     for (const pool of [this.scorchPool, this.moltenPool, this.trackPool]) {
       if (!pool) continue;
@@ -4024,6 +4095,9 @@ export class Renderer {
     this.syncBuildZone(item);
     this.syncMarkers();
     this.syncFormationPreview();
+    this.syncTeamPings();
+    this.syncSmokeClouds();
+    this.syncDangerTelegraphs();
 
     // 悬停实体战术高亮准星（鼠标划过友方显青蓝、敌方显猩红锁定框，大幅提升交互手感）
     if (this.reticleTex) {
@@ -4327,6 +4401,187 @@ export class Renderer {
       }
     }
     for (let i = specs.length; i < this.rrPool.length; i++) this.rrPool[i].g.visible = false;
+  }
+
+  // PR #26 3D 团战战术信号光柱 + 地面波纹 + 漂浮战术图标
+  syncTeamPings() {
+    const w = this.world;
+    this.pingMeshes ??= new Map();
+    const live = new Set();
+    const groundAt = (x, y) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, y)) : 0);
+    for (const p of w.pings || []) {
+      if (!w.spectating && !w.allied(w.localSide, p.side)) continue;
+      live.add(p.id);
+      let g = this.pingMeshes.get(p.id);
+      const spec = PING_KINDS[p.kind] || PING_KINDS.attack;
+      if (!g) {
+        g = new THREE.Group();
+        const beam = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.11, 0.32, 5.4, 12, 1, true),
+          new THREE.MeshBasicMaterial({ color: spec.hex, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false }),
+        );
+        beam.position.y = 2.7;
+        beam.renderOrder = 12;
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.82, 1.08, 32),
+          new THREE.MeshBasicMaterial({ color: spec.hex, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.08;
+        ring.renderOrder = 11;
+        const gem = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.42),
+          new THREE.MeshBasicMaterial({ color: spec.hex, transparent: true, opacity: 0.92 }),
+        );
+        gem.position.y = 2.4;
+        gem.renderOrder = 13;
+        const cv = document.createElement('canvas');
+        cv.width = 220; cv.height = 54;
+        const ctx = cv.getContext('2d');
+        ctx.fillStyle = 'rgba(8, 16, 28, 0.88)';
+        ctx.fillRect(6, 6, 208, 42);
+        ctx.strokeStyle = spec.color;
+        ctx.lineWidth = 3;
+        ctx.strokeRect(7.5, 7.5, 205, 39);
+        ctx.font = '800 22px "PingFang SC", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = spec.color;
+        const ico = { attack: '⚔', defend: '🛡', rally: '🚩', danger: '⚠' }[p.kind] || '📡';
+        const txt = isEn() ? `${ico} ${spec.en}` : `${ico} ${spec.zh}`;
+        ctx.fillText(txt, 110, 27);
+        const tex = new THREE.CanvasTexture(cv);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+        badge.scale.set(2.9, 0.72, 1);
+        badge.position.y = 3.65;
+        badge.renderOrder = 25;
+        g.add(beam, ring, gem, badge);
+        g.userData = { beam, ring, gem, badge };
+        this.scene.add(g);
+        this.pingMeshes.set(p.id, g);
+      }
+      const gy = groundAt(p.x, p.y);
+      const fade = Math.min(1, p.ttl / 40);
+      const wave = ((this.animTime * 1.6) % 1);
+      g.position.set(p.x, gy, p.y);
+      g.userData.ring.scale.setScalar(0.65 + wave * 1.65);
+      g.userData.ring.material.opacity = (1 - wave) * 0.92 * fade;
+      g.userData.beam.material.opacity = 0.36 * fade;
+      g.userData.gem.position.y = 2.3 + Math.sin(this.animTime * 5.2) * 0.25;
+      g.userData.gem.rotation.y = this.animTime * 2.4;
+      g.userData.gem.material.opacity = 0.92 * fade;
+      g.userData.badge.material.opacity = fade;
+    }
+    for (const [id, m] of this.pingMeshes) {
+      if (!live.has(id)) { this.scene.remove(m); this.disposeModel(m); this.pingMeshes.delete(id); }
+    }
+  }
+
+  // PR #26 3D 装甲战术烟雾遮蔽罩（蓝灰半透明穹顶 + 地面边环 + 持续翻涌浓烟粒子）
+  syncSmokeClouds() {
+    const w = this.world;
+    this.smokeMeshes ??= new Map();
+    const live = new Set();
+    const groundAt = (x, y) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, y)) : 0);
+    for (const c of w.smokeClouds || []) {
+      live.add(c.id);
+      let g = this.smokeMeshes.get(c.id);
+      if (!g) {
+        g = new THREE.Group();
+        const dome = new THREE.Mesh(
+          new THREE.SphereGeometry(c.r, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
+          new THREE.MeshBasicMaterial({ color: 0xa6cde0, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }),
+        );
+        dome.renderOrder = 9;
+        const rim = new THREE.Mesh(
+          new THREE.RingGeometry(c.r - 0.14, c.r, 48),
+          new THREE.MeshBasicMaterial({ color: 0xc2ecff, transparent: true, opacity: 0.58, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        rim.rotation.x = -Math.PI / 2;
+        rim.position.y = 0.08;
+        rim.renderOrder = 8;
+        g.add(dome, rim);
+        g.userData = { dome, rim, puffT: 0 };
+        this.scene.add(g);
+        this.smokeMeshes.set(c.id, g);
+      }
+      const gy = groundAt(c.x, c.y);
+      const fade = Math.min(1, c.ttl / 36);
+      g.position.set(c.x, gy, c.y);
+      g.userData.dome.material.opacity = 0.22 * fade;
+      g.userData.rim.material.opacity = 0.58 * fade;
+      if (this.animDt > 0 && (g.userData.puffT -= this.animDt) <= 0) {
+        g.userData.puffT = 0.14;
+        const a = Math.random() * Math.PI * 2, rr = Math.random() * (c.r * 0.72);
+        this.particles.spawn({
+          layer: 'smoke',
+          x: c.x + Math.cos(a) * rr, y: gy + 0.35 + Math.random() * 0.45, z: c.y + Math.sin(a) * rr,
+          vx: (Math.random() - 0.5) * 0.35, vy: 0.28 + Math.random() * 0.28, vz: (Math.random() - 0.5) * 0.35,
+          life: 0.95, size: 0.75, sizeEnd: 1.55, col0: 0xd0e8f4, col1: 0x6f8fa4, alpha: 0.48 * fade,
+        });
+      }
+    }
+    for (const [id, m] of this.smokeMeshes) {
+      if (!live.has(id)) { this.scene.remove(m); this.disposeModel(m); this.smokeMeshes.delete(id); }
+    }
+  }
+
+  // PR #26 高威胁来袭打击地面红色预警圈（超级武器 / 巡航导弹 / 基洛夫航弹 / 远程火箭弹可预判躲避）
+  syncDangerTelegraphs() {
+    const w = this.world;
+    this.dangerPool ??= [];
+    const groundAt = (x, y) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, y)) : 0);
+    const alerts = [];
+    for (const st of w.strikes || []) {
+      alerts.push({ x: st.x, y: st.y, r: ECON.super.radius, frac: 1 - Math.max(0, st.delay / ECON.super.delay) });
+    }
+    const heavyWep = new Set(['cruise', 'kirovW', 'mlrsW']);
+    for (const p of w.projectiles || []) {
+      if (!heavyWep.has(p.weapon)) continue;
+      if (!w.spectating && !w.hostile(w.localSide, p.side)) continue;
+      const splash = WEAPONS[p.weapon]?.splash || 1.2;
+      const frac = 1 - Math.min(1, Math.hypot(p.tx - p.x, p.ty - p.y) / Math.max(0.5, p.totalDist || 1));
+      alerts.push({ x: p.tx, y: p.ty, r: Math.max(1.1, splash), frac });
+      if (alerts.length >= 16) break;
+    }
+    for (let i = 0; i < alerts.length; i++) {
+      let item = this.dangerPool[i];
+      if (!item) {
+        const g = new THREE.Group();
+        const outer = new THREE.Mesh(
+          new THREE.RingGeometry(0.88, 1.0, 36),
+          new THREE.MeshBasicMaterial({ color: 0xff4438, transparent: true, opacity: 0.85, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        outer.rotation.x = -Math.PI / 2;
+        outer.renderOrder = 10;
+        const inner = new THREE.Mesh(
+          new THREE.RingGeometry(0.82, 0.96, 36),
+          new THREE.MeshBasicMaterial({ color: 0xffb84d, transparent: true, opacity: 0.72, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        inner.rotation.x = -Math.PI / 2;
+        inner.renderOrder = 10;
+        const fill = new THREE.Mesh(
+          new THREE.CircleGeometry(1.0, 32),
+          new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false }),
+        );
+        fill.rotation.x = -Math.PI / 2;
+        fill.renderOrder = 9;
+        g.add(fill, outer, inner);
+        this.scene.add(g);
+        item = { g, outer, inner, fill };
+        this.dangerPool.push(item);
+      }
+      const a = alerts[i];
+      const pulse = 0.72 + 0.28 * Math.sin(this.animTime * 14);
+      item.g.visible = true;
+      item.g.position.set(a.x, groundAt(a.x, a.y) + 0.09, a.y);
+      item.g.scale.setScalar(a.r);
+      item.outer.material.opacity = 0.82 * pulse;
+      item.inner.scale.setScalar(Math.max(0.15, 1 - a.frac));
+      item.fill.material.opacity = 0.11 + a.frac * 0.14;
+    }
+    for (let i = alerts.length; i < this.dangerPool.length; i++) this.dangerPool[i].g.visible = false;
   }
 
   snapCamera() {

@@ -1201,6 +1201,83 @@ const shots = [
     game.paused = true;
     ui.update();
   })()`, wait: 2 },
+  // PR #26 团战 4 向信号轮盘 + 元素连携（光棱充能折射 ×3 + 超导破甲）与职业微操（战术烟幕 + 来袭红圈预警 + 倒车/散兵指挥坞）专项视觉验收
+  { name: 'gameplay-teamplay-combos', url: '?ff&map=plains&tod=dusk&weather=clear&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.fog.fill(2); world.fogVersion++;
+    const cx = 48, cy = 48;
+    // 3 台蓝军光棱坦克三角编队触发「✦ 光棱充能 ×3!」汇聚能源馈送束
+    const pLead = world.addUnit('player', 'prism', cx - 3.0, cy + 0.4); pLead.dir = 0;
+    const pSup1 = world.addUnit('player', 'prism', cx - 5.4, cy - 1.6); pSup1.dir = 0.6;
+    const pSup2 = world.addUnit('player', 'prism', cx - 5.4, cy + 2.4); pSup2.dir = -0.6;
+    // 被 EMP 瘫痪的敌方天启重坦触发「⚡ 超导破甲!」+ 感生电弧跳击两台护卫暴君
+    const apoc = world.addUnit('enemy', 'apoc', cx + 2.4, cy + 0.4); apoc.dir = Math.PI; apoc.stun = 60; apoc.hp = apoc.maxHp * 0.54;
+    const t1 = world.addUnit('enemy', 'tyrant', cx + 4.8, cy - 1.6); t1.dir = Math.PI; t1.hp = t1.maxHp * 0.65;
+    const t2 = world.addUnit('enemy', 'tyrant', cx + 4.8, cy + 2.4); t2.dir = Math.PI; t2.hp = t2.maxHp * 0.62;
+    // 光棱汇聚束 + 主折射束 + 超导破甲冲击波 + 二次感生电弧
+    world.fx.push({ type: 'prismLink', side: 'player', x1: pSup1.x, y1: pSup1.y, x2: pLead.x, y2: pLead.y, ttl: 11, max: 11 });
+    world.fx.push({ type: 'prismLink', side: 'player', x1: pSup2.x, y1: pSup2.y, x2: pLead.x, y2: pLead.y, ttl: 11, max: 11 });
+    world.fx.push({ type: 'beam', weapon: 'prismW', side: 'player', x1: pLead.x, y1: pLead.y, x2: apoc.x, y2: apoc.y, color: '#7ef9ff', ttl: 11, max: 11, twin: true });
+    world.fx.push({ type: 'superconduct', side: 'player', x: apoc.x, y: apoc.y, r: 2.5, ttl: 16, max: 16 });
+    world.fx.push({ type: 'beam', side: 'player', x1: apoc.x, y1: apoc.y, x2: t1.x, y2: t1.y, color: '#7ef9ff', ttl: 10, max: 10, jag: true });
+    world.fx.push({ type: 'beam', side: 'player', x1: apoc.x, y1: apoc.y, x2: t2.x, y2: t2.y, color: '#7ef9ff', ttl: 10, max: 10, jag: true });
+    world.fx.push({ type: 'text', text: '✦ 光棱充能 ×3!', color: '#7ef9ff', x: pLead.x - 0.8, y: pLead.y - 2.1, ttl: 50, max: 52 });
+    world.fx.push({ type: 'text', text: '⚡ 超导破甲!', color: '#ffe46b', x: apoc.x + 0.4, y: apoc.y - 2.2, ttl: 52, max: 54 });
+    // 3D 团战进攻信号光柱 + Alt+左键 4 向战术信号轮盘展开态
+    world.issueCommand('player', { type: 'ping', kind: 'attack', x: apoc.x + 1.4, y: apoc.y - 2.9 });
+    const pw = document.getElementById('pingWheel');
+    if (pw) {
+      pw.hidden = false;
+      pw.style.left = '25%';
+      pw.style.top = '34%';
+      pw.querySelectorAll('.pw-seg').forEach(s => s.classList.toggle('active', s.dataset.ping === 'attack'));
+    }
+    game.selection = new Set([pLead.id, pSup1.id, pSup2.id]);
+    camera.x = cx; camera.y = cy; camera.dist = 15.6; camera.yaw = 0.28;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.12;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    renderer.syncFx();
+    renderer.syncHelpers();
+    renderer.particles.update(0.14);
+    renderer.render();
+    game.paused = true;
+    ui.update();
+  })()`, wait: 2 },
+  { name: 'gameplay-pro-micro-smoke', url: '?ff&map=plains&tod=day&weather=clear&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.fog.fill(2); world.fogVersion++;
+    const cx = 48, cy = 48;
+    // 蓝军装甲编队释放「💨 战术烟幕!」遮蔽掩护，同时侧翼猎豹执行倒车护前甲退离红色超武/炮击预警圈！
+    const c1 = world.addUnit('player', 'cheetah', cx - 2.4, cy + 0.6); c1.dir = 0.05;
+    const c2 = world.addUnit('player', 'titan', cx - 3.6, cy - 1.2); c2.dir = 0.12; c2.shield = 250;
+    const c3 = world.addUnit('player', 'cheetah', cx - 0.8, cy + 3.4); c3.dir = -0.35; // 倒车保持前甲迎敌
+    c3.order = { type: 'move', x: cx - 5.5, y: cy + 5.2, reverse: true };
+    world.issueCommand('player', { type: 'smoke', ids: [c1.id] });
+    // 敌方高威胁战术核打击 + 远程火箭弹来袭红色地面预警圈（供玩家按 X 一键散兵 / U 倒车规避）
+    world.strikes.push({ side: 'enemy', x: cx + 2.6, y: cy - 0.6, delay: 26, maxDelay: 50, isNuke: true });
+    world.projectiles.push({
+      x: cx + 7.2, y: cy + 3.2, tx: cx + 1.8, ty: cy + 3.1,
+      speed: 0.35, weapon: 'cruise', side: 'enemy', homing: false, alt0: 2.0, dir: Math.PI, totalDist: 10,
+    });
+    const foe1 = world.addUnit('enemy', 'apoc', cx + 6.8, cy - 0.4); foe1.dir = Math.PI;
+    const foe2 = world.addUnit('enemy', 'mlrs', cx + 8.0, cy + 2.4); foe2.dir = Math.PI;
+    // 友军 3D 集结协防信号光柱
+    world.issueCommand('player', { type: 'ping', kind: 'defend', x: cx - 3.8, y: cy + 3.4 });
+    game.selection = new Set([c1.id, c2.id, c3.id]);
+    camera.x = cx + 0.4; camera.y = cy + 0.6; camera.dist = 16.5; camera.yaw = 0.26;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.14;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    renderer.syncFx();
+    renderer.syncHelpers();
+    renderer.particles.update(0.18);
+    renderer.render();
+    game.paused = true;
+    ui.update();
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });
