@@ -156,6 +156,56 @@ export function debriefCrestSvg(state = 'win') {
   return '<svg viewBox="0 0 64 64"><path fill="none" stroke="currentColor" stroke-width="2" d="M16 49C10 41 9 28 15 18M48 49c6-8 7-21 1-31"/><polygon fill="currentColor" points="32,9 37.5,23.5 53,24.5 41,34.5 45,49.5 32,40.8 19,49.5 23,34.5 11,24.5 26.5,23.5"/></svg>';
 }
 
+// PR #34 战后商业级 SVG 现役军力 & 战果演变曲线图（双队半透明面积 + 虚线击毁估值）
+export function buildTimelineChartHtml(world, myTeam, rivalTeam, en = isEn()) {
+  const samples = world?.timeline;
+  if (!myTeam || !rivalTeam || !Array.isArray(samples) || samples.length < 2) return '';
+  const W = 560, H = 108, padL = 42, padR = 12, padT = 10, padB = 20;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const maxT = Math.max(1, samples[samples.length - 1].t);
+  let maxVal = 1200;
+  for (const s of samples) {
+    const a = s.teams?.[myTeam.team];
+    const b = s.teams?.[rivalTeam.team];
+    maxVal = Math.max(maxVal, a?.army || 0, b?.army || 0, a?.kills || 0, b?.kills || 0);
+  }
+  const toX = t => +(padL + (t / maxT) * plotW).toFixed(1);
+  const toY = v => +(padT + plotH - (v / maxVal) * plotH).toFixed(1);
+  const poly = (teamId, key) => samples.map(s => `${toX(s.t)},${toY(s.teams?.[teamId]?.[key] || 0)}`).join(' ');
+  const area = (teamId, key) => `${toX(samples[0].t)},${padT + plotH} ${poly(teamId, key)} ${toX(samples[samples.length - 1].t)},${padT + plotH}`;
+  const fmtK = v => (v >= 1000 ? `$${(v / 1000).toFixed(1)}k` : `$${v}`);
+  const fmtClk = sec => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+  const midT = Math.round(maxT / 2);
+
+  return `<div class="debrief-chart">
+    <div class="dc-chart-head">
+      <span class="dc-kicker">${en ? '📈 BATTLE POWER & KILL VALUE TIMELINE' : '📈 现役军力与击毁价值演变曲线'}</span>
+      <div class="dc-legend">
+        <span><i style="background:${myTeam.color}"></i>${en ? `Team ${myTeam.team} Army` : `${myTeam.team} 队军力`}</span>
+        <span><i style="background:${rivalTeam.color}"></i>${en ? `Team ${rivalTeam.team} Army` : `${rivalTeam.team} 队军力`}</span>
+        <span class="dc-dash"><i></i>${en ? 'Dashed: Kill Value' : '虚线：累计击毁价值'}</span>
+      </div>
+    </div>
+    <svg viewBox="0 0 ${W} ${H}" class="dc-svg" role="img" aria-label="${en ? 'Battle timeline chart' : '战况演变曲线'}">
+      <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="rgba(120,175,215,0.16)" stroke-dasharray="3 3"/>
+      <line x1="${padL}" y1="${(padT + plotH * 0.5).toFixed(1)}" x2="${W - padR}" y2="${(padT + plotH * 0.5).toFixed(1)}" stroke="rgba(120,175,215,0.14)" stroke-dasharray="3 3"/>
+      <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="rgba(120,175,215,0.28)"/>
+      <text x="${padL - 5}" y="${padT + 4}" text-anchor="end" class="dc-ax">${fmtK(maxVal)}</text>
+      <text x="${padL - 5}" y="${(padT + plotH * 0.5 + 3).toFixed(1)}" text-anchor="end" class="dc-ax">${fmtK(Math.round(maxVal * 0.5))}</text>
+      <text x="${padL - 5}" y="${padT + plotH}" text-anchor="end" class="dc-ax">$0</text>
+      <text x="${padL}" y="${H - 4}" text-anchor="start" class="dc-ax">00:00</text>
+      <text x="${toX(midT)}" y="${H - 4}" text-anchor="middle" class="dc-ax">${fmtClk(midT)}</text>
+      <text x="${W - padR}" y="${H - 4}" text-anchor="end" class="dc-ax">${fmtClk(maxT)}</text>
+      <polygon points="${area(rivalTeam.team, 'army')}" fill="${rivalTeam.color}" fill-opacity="0.11"/>
+      <polygon points="${area(myTeam.team, 'army')}" fill="${myTeam.color}" fill-opacity="0.14"/>
+      <polyline points="${poly(rivalTeam.team, 'kills')}" fill="none" stroke="${rivalTeam.color}" stroke-width="1.4" stroke-dasharray="4 3" stroke-opacity="0.72"/>
+      <polyline points="${poly(myTeam.team, 'kills')}" fill="none" stroke="${myTeam.color}" stroke-width="1.4" stroke-dasharray="4 3" stroke-opacity="0.82"/>
+      <polyline points="${poly(rivalTeam.team, 'army')}" fill="none" stroke="${rivalTeam.color}" stroke-width="2.2" stroke-linejoin="round"/>
+      <polyline points="${poly(myTeam.team, 'army')}" fill="none" stroke="${myTeam.color}" stroke-width="2.4" stroke-linejoin="round"/>
+    </svg>
+  </div>`;
+}
+
 export function resultTable(world) {
   const focusSide = world.humanSide || world.seats[0]?.side || 'player';
   const focusSeat = world.sides[focusSide] || world.seats[0];
@@ -228,6 +278,7 @@ export function resultTable(world) {
       <td>${stats.kills} / ${stats.lost}</td><td>$${stats.killsValue}</td><td>$${stats.mined}</td><td>${stats.built}</td>
       <td>${stats.superFired}</td><td>$${stats.spent}</td><td>$${Math.floor(world.credits[seat.side])}</td></tr>`;
   });
-  return `${kpis}${chronicleHtml}${bars}<table><caption>${reason} · ${clock(world.tickCount)}</caption><thead><tr><th>${en ? 'Seat' : '席位'}</th><th>${en ? 'Team' : '队伍'}</th>${world.rift ? `<th>${en ? 'Pts' : '队分'}</th>` : ''}
+  const chartHtml = buildTimelineChartHtml(world, myTeam, rivalTeam, en);
+  return `${kpis}${chronicleHtml}${chartHtml}${bars}<table><caption>${reason} · ${clock(world.tickCount)}</caption><thead><tr><th>${en ? 'Seat' : '席位'}</th><th>${en ? 'Team' : '队伍'}</th>${world.rift ? `<th>${en ? 'Pts' : '队分'}</th>` : ''}
     <th>${en ? 'K / L' : '击毁 / 损失'}</th><th>${en ? 'Value' : '击毁价值'}</th><th>${en ? 'Mined' : '采矿'}</th><th>${en ? 'Built' : '建造'}</th><th>${en ? 'SW' : '超武'}</th><th>${en ? 'Spent' : '军费'}</th><th>${en ? 'Bank' : '余额'}</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
 }

@@ -10,8 +10,8 @@ import { hasTechUplink } from './terrainOps.js';
 
 export function factionPowers(faction) {
   return faction === 'enemy'
-    ? [POWERS.paradrop, POWERS.ironcurtain]
-    : [POWERS.scan, POWERS.emp];
+    ? [POWERS.paradrop, POWERS.ironcurtain, POWERS.barrage]
+    : [POWERS.scan, POWERS.emp, POWERS.airstrike];
 }
 
 export function initPowers(world) {
@@ -21,6 +21,7 @@ export function initPowers(world) {
     return map;
   });
   world.scans = [];
+  world.airStrikes = [];
   world.crates = [];
   world.nextCrateId = 1;
   world.nextCrateAt = world.mode?.rift ? Infinity : CRATES.firstAt;
@@ -118,6 +119,53 @@ export function castPower(world, side, powerId, x, y) {
     } else if (!world.observing && world.hostile(world.localSide, side) && world.fog[world.idx(base.x, base.y)] === 2) {
       world.messages.push({ side: world.localSide, text: '⚠ 侦测到敌方伞兵空降！', ttl: 120 });
       world.alerts.push({ x: base.x + 0.5, y: base.y + 0.5, ttl: 100, max: 100, side: world.localSide });
+    }
+  } else if (powerId === 'airstrike') {
+    const dir = -0.55;
+    const dx = Math.cos(dir), dy = Math.sin(dir);
+    world.airStrikes ??= [];
+    for (let i = 0; i < (power.bombs || 4); i++) {
+      const off = (i - 1.5) * 1.7;
+      world.airStrikes.push({
+        kind: 'airstrike',
+        side,
+        x: clamp(tx + dx * off, 1.5, world.w - 1.5),
+        y: clamp(ty + dy * off, 1.5, world.h - 1.5),
+        delay: 18 + i * 5,
+        dmg: power.dmg,
+        splash: power.splash,
+      });
+    }
+    world.fx.push({ type: 'airstrikeJet', side, x: tx, y: ty, dir, ttl: 52, max: 52 });
+    world.events.push({ type: 'airstrike', x: tx, y: ty, side });
+    if (side === world.humanSide) {
+      world.messages.push({ side, text: '✈ 双机超音速精导空袭已切入航线！', ttl: 125 });
+    } else if (!world.observing && world.hostile(world.localSide, side)) {
+      world.messages.push({ side: world.localSide, text: '⚠ 警告：侦测到敌方超音速精导空袭俯冲！', ttl: 135 });
+      world.alerts.push({ x: tx, y: ty, ttl: 95, max: 95, side: world.localSide });
+    }
+  } else if (powerId === 'barrage') {
+    world.airStrikes ??= [];
+    for (let i = 0; i < (power.rockets || 8); i++) {
+      const ang = (i / 8) * Math.PI * 2 + world.rng() * 0.55;
+      const rad = Math.sqrt(world.rng()) * (power.radius * 0.88);
+      world.airStrikes.push({
+        kind: 'barrage',
+        side,
+        x: clamp(tx + Math.cos(ang) * rad, 1.5, world.w - 1.5),
+        y: clamp(ty + Math.sin(ang) * rad, 1.5, world.h - 1.5),
+        delay: 16 + i * 6,
+        dmg: power.dmg,
+        splash: power.splash,
+      });
+    }
+    world.fx.push({ type: 'barrageFlare', side, x: tx, y: ty, r: power.radius, ttl: 58, max: 58 });
+    world.events.push({ type: 'barrage', x: tx, y: ty, side });
+    if (side === world.humanSide) {
+      world.messages.push({ side, text: '🚀 喀秋莎饱和火箭炮击齐射已锁定目标区！', ttl: 125 });
+    } else if (!world.observing && world.hostile(world.localSide, side)) {
+      world.messages.push({ side: world.localSide, text: '⚠ 警告：敌方喀秋莎饱和炮击来袭！立即散开！', ttl: 135 });
+      world.alerts.push({ x: tx, y: ty, ttl: 95, max: 95, side: world.localSide });
     }
   } else if (powerId === 'ironcurtain') {
     let buffed = 0;
@@ -341,6 +389,17 @@ export function updatePowersAndCrates(world) {
     if (--f.ttl <= 0) world.fallouts.splice(i, 1);
   }
 
+  // 3.6 PR #34 精导空袭 & 喀秋莎饱和炮击延迟弹着点结算
+  for (let i = (world.airStrikes?.length ?? 0) - 1; i >= 0; i--) {
+    const s = world.airStrikes[i];
+    if (--s.delay > 0) continue;
+    world.airStrikes.splice(i, 1);
+    splashDamage(world, s.x, s.y, { dmg: s.dmg, dtype: 'shell', splash: s.splash }, { side: s.side, dead: false, id: -1 }, s.side);
+    igniteForestAround(world, s.x, s.y, s.splash + 0.45, s.side);
+    world.fx.push({ type: 'boom', x: s.x, y: s.y, r: s.splash, ttl: 16, max: 16, shake: 0.34 });
+    world.events.push({ type: 'boom', big: true, x: s.x, y: s.y });
+  }
+
   // 4. 非星核模式：对称中场战术补给箱
   if (!world.rift && world.crates) {
     if (world.tickCount >= world.nextCrateAt) {
@@ -383,6 +442,15 @@ export function aiUsePowers(world, side, diff, waveNo = 0) {
         return;
       }
     }
+    if (canCastPower(world, side, 'airstrike').ok && waveNo >= 1) {
+      const foes = world.opponents(side, 'unit').filter(u => !UNITS[u.type]?.fly);
+      let best = null, bestN = 0;
+      for (const f of foes) {
+        const n = foes.filter(o => dist(f.x, f.y, o.x, o.y) <= POWERS.airstrike.radius).length;
+        if (n > bestN) { bestN = n; best = f; }
+      }
+      if (best && bestN >= 3) { castPower(world, side, 'airstrike', best.x, best.y); return; }
+    }
     if (canCastPower(world, side, 'scan').ok && waveNo >= 1) {
       const target = world.opponents(side, 'building')[0] || world.opponents(side, 'unit')[0];
       if (target) castPower(world, side, 'scan', target.x, target.y);
@@ -399,6 +467,15 @@ export function aiUsePowers(world, side, diff, waveNo = 0) {
         castPower(world, side, 'ironcurtain', best.x, best.y);
         return;
       }
+    }
+    if (canCastPower(world, side, 'barrage').ok && waveNo >= 1) {
+      const foes = world.opponents(side, 'unit').filter(u => !UNITS[u.type]?.fly);
+      let best = null, bestN = 0;
+      for (const f of foes) {
+        const n = foes.filter(o => dist(f.x, f.y, o.x, o.y) <= POWERS.barrage.radius).length;
+        if (n > bestN) { bestN = n; best = f; }
+      }
+      if (best && bestN >= 3) { castPower(world, side, 'barrage', best.x, best.y); return; }
     }
     if (canCastPower(world, side, 'paradrop').ok && waveNo >= 1) {
       const foeBase = world.opponents(side, 'building').find(b => b.type === 'refinery' || b.type === 'yard') || world.opponents(side, 'building')[0];

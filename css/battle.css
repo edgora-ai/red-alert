@@ -1590,3 +1590,16 @@ body.survival-mode #evaComms { top: 132px; }
 .sel-pill b { color: #74eeff; font-family: var(--font-display); font-size: 11px; }
 .sel-pill i { position: absolute; left: 0; bottom: 0; height: 2px; display: block; pointer-events: none; }
 .sel-multi-hint { margin-top: 4px; font-size: 10px; color: #7da2ba; letter-spacing: 0.2px; }
+
+/* PR #34 战后现役军力与击毁价值 SVG 演变曲线图 */
+.debrief-chart {
+  margin: 8px 0; padding: 8px 10px; border-radius: 4px;
+  background: rgba(7, 17, 29, 0.86); border: 1px solid rgba(94, 186, 232, 0.28);
+}
+.dc-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.dc-legend { display: flex; align-items: center; gap: 10px; font-size: 10.5px; color: #b7d4e8; }
+.dc-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.dc-legend i { display: inline-block; width: 10px; height: 3px; border-radius: 1px; }
+.dc-legend .dc-dash i { width: 12px; height: 0; border-top: 2px dashed #9ec4dc; }
+.dc-svg { width: 100%; height: auto; display: block; }
+.dc-ax { fill: #7ea3bd; font-size: 9.5px; font-family: var(--font-mono, monospace); }

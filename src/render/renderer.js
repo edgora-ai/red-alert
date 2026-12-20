@@ -1919,7 +1919,7 @@ export class Renderer {
         rec.prevHp = e.hp;
       }
       if (e.type === 'refinery' && dt > 0 && (rec.smeltT = (rec.smeltT ?? 0) - dt) <= 0) {
-        const unloading = w.unitsOf(e.side).some(u => u.type === 'harvester' && u.harvest?.state === 'unload' && Math.hypot(u.x - e.x, u.y - e.y) < 3.5);
+        const unloading = w.unitsOf(e.side).some(u => u.type === 'harvester' && (u.harvest?.state === 'toRefinery' || u.harvest?.state === 'unload') && Math.hypot(u.x - e.x, u.y - e.y) < 3.6);
         if (unloading) {
           rec.smeltT = 0.16;
           this.particles?.spawn?.({
@@ -1936,8 +1936,38 @@ export class Renderer {
           }
         }
       }
+      // PR #34 采矿车后斗动态金晶满载堆（随载矿量 0→100% 隆起发光，满载返航一眼辨认）+ 修正开采星火触发状态
+      if (e.type === 'harvester') {
+        const cap = ECON.loadAmount * (w.upgrades?.[e.side]?.mine || 1);
+        const fill = Math.max(0, Math.min(1, (e.load || 0) / Math.max(1, cap)));
+        if (fill > 0.06) {
+          if (!rec.orePile) {
+            const pg = new THREE.Group();
+            const oreMat = new THREE.MeshStandardMaterial({
+              color: 0xffc83b, roughness: 0.32, metalness: 0.58,
+              emissive: new THREE.Color(0xff9c1a), emissiveIntensity: 0.85,
+            });
+            const m1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), oreMat);
+            m1.scale.set(1.35, 0.72, 1.05);
+            const m2 = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), oreMat);
+            m2.position.set(0.14, 0.06, 0.09);
+            const m3 = new THREE.Mesh(new THREE.OctahedronGeometry(0.15, 0), oreMat);
+            m3.position.set(-0.15, 0.05, -0.08);
+            pg.add(m1, m2, m3);
+            pg.position.set(-0.22, 0.46, 0);
+            rec.group.add(pg);
+            rec.orePile = pg;
+            rec.orePileMat = oreMat;
+          }
+          rec.orePile.visible = true;
+          rec.orePile.scale.set(0.55 + fill * 0.55, 0.32 + fill * 0.85, 0.55 + fill * 0.55);
+          rec.orePileMat.emissiveIntensity = 0.45 + fill * 1.15;
+        } else if (rec.orePile) {
+          rec.orePile.visible = false;
+        }
+      }
       // 采矿车作业金矿开采星火（矿铲前迸发晶碎金光与采掘尘雾）
-      if (e.type === 'harvester' && e.state === 'harvest' && dt > 0 && (rec.mineFxT = (rec.mineFxT ?? 0) - dt) <= 0) {
+      if (e.type === 'harvester' && (e.harvest?.state === 'loading' || e.state === 'harvest') && dt > 0 && (rec.mineFxT = (rec.mineFxT ?? 0) - dt) <= 0) {
         rec.mineFxT = 0.14 + Math.random() * 0.12;
         const mx = e.x + Math.cos(e.dir) * 0.65, mz = e.y + Math.sin(e.dir) * 0.65;
         for (let i = 0; i < 3; i++) {
@@ -3668,6 +3698,122 @@ export class Renderer {
           } else if (c.material) {
             c.material.opacity = (c.userData.baseO ?? 0.8) * a;
           }
+        }
+      } else if (f.type === 'airstrikeJet') {
+        // PR #34 盟军 F4 双机超音速精导空袭：后掠隐身三角翼双机编队 + 玻璃座舱 + 双加力尾焰 + 镂空激光导引轨道
+        if (!f._mesh) {
+          const g = new THREE.Group();
+          const bodyMat = new THREE.MeshStandardMaterial({ color: 0x264d75, roughness: 0.28, metalness: 0.78 });
+          const wingMat = new THREE.MeshStandardMaterial({ color: 0x4b6e91, roughness: 0.34, metalness: 0.72 });
+          const canopyMat = new THREE.MeshStandardMaterial({ color: 0x8ef8ff, roughness: 0.14, metalness: 0.4, emissive: new THREE.Color(0x2ea8cc), emissiveIntensity: 0.9 });
+          const glowMat = new THREE.MeshBasicMaterial({ color: 0x7efaff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+          const wingShape = new THREE.Shape();
+          wingShape.moveTo(0.42, 0);
+          wingShape.lineTo(-0.32, 0.95);
+          wingShape.lineTo(-0.56, 0.88);
+          wingShape.lineTo(-0.46, 0.18);
+          wingShape.lineTo(-0.46, -0.18);
+          wingShape.lineTo(-0.56, -0.88);
+          wingShape.lineTo(-0.32, -0.95);
+          wingShape.closePath();
+          const wingGeo = new THREE.ExtrudeGeometry(wingShape, { depth: 0.045, bevelEnabled: false });
+          wingGeo.rotateX(Math.PI / 2);
+          const makeJet = (ox, oz) => {
+            const j = new THREE.Group();
+            const fuse = new THREE.Mesh(new THREE.ConeGeometry(0.15, 1.55, 8), bodyMat);
+            fuse.rotation.z = -Math.PI / 2;
+            const wing = new THREE.Mesh(wingGeo, wingMat);
+            wing.position.set(-0.08, 0.02, 0);
+            const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), canopyMat);
+            canopy.scale.set(2.1, 0.7, 0.82);
+            canopy.position.set(0.24, 0.09, 0);
+            for (const s of [-1, 1]) {
+              const fin = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.035), wingMat);
+              fin.position.set(-0.54, 0.15, s * 0.22);
+              fin.rotation.x = s * 0.36;
+              const burner = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.72, 6), glowMat);
+              burner.rotation.z = Math.PI / 2;
+              burner.position.set(-1.02, 0, s * 0.10);
+              j.add(fin, burner);
+            }
+            j.add(fuse, wing, canopy);
+            j.position.set(ox, 0, oz);
+            return j;
+          };
+          const formation = new THREE.Group();
+          formation.add(makeJet(0.45, -1.05), makeJet(-0.55, 1.05));
+          formation.rotation.y = -(f.dir || -0.55);
+          formation.rotation.x = 0.09;
+          // 镂空双导轨 + 4 枚精导十字落点准星（告别纯色蓝条，呈现高精军事激光制导感）
+          const strip = new THREE.Group();
+          const railMat = new THREE.MeshBasicMaterial({ color: 0x5ef6ff, transparent: true, opacity: 0.55, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+          for (const rz of [-0.62, 0.62]) {
+            const rail = new THREE.Mesh(new THREE.PlaneGeometry(7.0, 0.08), railMat);
+            rail.rotation.x = -Math.PI / 2;
+            rail.position.set(0, 0, rz);
+            rail.renderOrder = 6;
+            strip.add(rail);
+          }
+          for (let i = 0; i < 4; i++) {
+            const ring = new THREE.Mesh(new THREE.RingGeometry(0.38, 0.48, 20), railMat);
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.set((i - 1.5) * 1.7, 0, 0);
+            ring.renderOrder = 6;
+            strip.add(ring);
+          }
+          strip.position.set(f.x, 0.075, f.y);
+          strip.rotation.y = -(f.dir || -0.55);
+          g.add(formation, strip);
+          f._mesh = g;
+          f._jets = formation;
+          f._stripMat = railMat;
+          this.scene.add(g);
+        }
+        const k = 1 - a; // 0 -> 1
+        const dir = f.dir || -0.55;
+        const travel = (k - 0.5) * 32;
+        const jx = f.x + Math.cos(dir) * travel;
+        const jz = f.y + Math.sin(dir) * travel;
+        const jy = 5.4 + Math.abs(k - 0.5) * 3.8;
+        f._jets.position.set(jx, jy, jz);
+        if (f._stripMat) f._stripMat.opacity = Math.sin(k * Math.PI) * 0.68;
+        if (this.animDt > 0 && (f._trailT = (f._trailT ?? 0) - this.animDt) <= 0) {
+          f._trailT = 0.035;
+          for (const oz of [-0.95, 0.95]) {
+            const wx = jx - Math.sin(dir) * oz, wz = jz + Math.cos(dir) * oz;
+            this.particles?.spawn?.({
+              layer: 'smoke', x: wx, y: jy, z: wz,
+              vx: 0, vy: -0.05, vz: 0, life: 0.65, size: 0.16, sizeEnd: 0.42,
+              col0: 0xdff8ff, col1: 0x82b4cc, alpha: 0.44,
+            });
+          }
+        }
+      } else if (f.type === 'barrageFlare') {
+        // PR #34 红军 F4 喀秋莎饱和炮击：地面猩红发烟信号弹 + 4.6 格覆盖警示圈 + 高空坠落火雨尾迹
+        if (!f._mesh) {
+          const g = new THREE.Group();
+          const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry((f.r || 4.6) - 0.16, f.r || 4.6, 48),
+            new THREE.MeshBasicMaterial({ color: 0xff6238, transparent: true, opacity: 0.68, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+          );
+          ring.rotation.x = -Math.PI / 2;
+          ring.position.set(f.x, gy + 0.08, f.y);
+          ring.renderOrder = 6;
+          g.add(ring);
+          f._mesh = g;
+          f._ring = ring;
+          this.scene.add(g);
+        }
+        f._ring.material.opacity = a * (0.55 + 0.25 * Math.sin(this.animTime * 16));
+        if (this.animDt > 0 && (f._flareT = (f._flareT ?? 0) - this.animDt) <= 0) {
+          f._flareT = 0.08;
+          const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+          this.particles?.spawn?.({
+            layer: 'smoke', x: f.x + (Math.random() - 0.5) * 0.4, y: gy + 0.2, z: f.y + (Math.random() - 0.5) * 0.4,
+            vx: 0.3, vy: 1.6, vz: 0.15, life: 0.75, size: 0.24, sizeEnd: 0.85,
+            col0: 0xff5a38, col1: 0x421c16, alpha: 0.58,
+          });
         }
       } else if (f.type === 'paradrop' && !f._done) {
         f._done = true;

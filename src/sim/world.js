@@ -76,6 +76,7 @@ export class World {
     this.superCd = this.perSide(() => 0);
     this.strikes = [];                      // 进行中的超武打击 {x, y, t, side, kind}
     this.fallouts = [];                     // 红军战术核弹残留辐射区
+    this.timeline = [];                     // PR #34 战后复盘时间轴采样（每 10s 记录各队现役军力/采矿/击毁价值）
     initPowers(this);
     initMines(this);
     initRewards(this);
@@ -1605,6 +1606,31 @@ export class World {
     }
   }
 
+  // PR #34 确定性战况时间轴采样（每 10s 与终局各采样一次，用于战后商业级军力/战果演变曲线图）
+  recordTimelineSample() {
+    if (!Array.isArray(this.timeline)) this.timeline = [];
+    const sec = Math.round(this.tickCount / TICK_RATE);
+    if (this.timeline.length && this.timeline[this.timeline.length - 1].t === sec && !this.winner) return;
+    const teams = {};
+    for (const seat of this.seats) {
+      if (!teams[seat.team]) teams[seat.team] = { army: 0, mined: 0, kills: 0 };
+      const st = this.stats[seat.side];
+      if (st) {
+        teams[seat.team].mined += Math.round(st.mined || 0);
+        teams[seat.team].kills += Math.round(st.killsValue || 0);
+      }
+    }
+    for (const e of this.entities.values()) {
+      if (e.dead || !this.sides[e.side]) continue;
+      const team = this.sides[e.side].team;
+      if (!teams[team]) continue;
+      if (e.kind === 'unit') teams[team].army += UNITS[e.type]?.cost || 150;
+      else if (e.kind === 'building') teams[team].army += Math.round((BUILDINGS[e.type]?.cost || 0) * 0.45);
+    }
+    this.timeline.push({ t: sec, teams });
+    if (this.timeline.length > 120) this.timeline.shift();
+  }
+
   // ---------- 胜负 ----------
   teamValue(team) {
     let value = 0;
@@ -1653,6 +1679,7 @@ export class World {
       const won = !this.humanSide || this.winner === this.teamOf(this.humanSide);
       this.events.push({ type: won ? 'win' : 'lose' });
     }
+    if (this.winner) this.recordTimelineSample();
   }
 
   // ---------- 主 tick ----------
@@ -1811,6 +1838,7 @@ export class World {
     }
     if (this.rift) updateRift(this);
     if (this.tickCount % 6 === 0) this.updateFog();
+    if (this.tickCount === 1 || this.tickCount % 300 === 0) this.recordTimelineSample();
     if (this.tickCount % 30 === 0) this.checkWinner();
   }
 }

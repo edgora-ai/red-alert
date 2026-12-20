@@ -745,6 +745,25 @@ export class Sound {
         this.eventHeat = Math.min(1.25, this.eventHeat + 0.22);
         break;
       }
+      case 'airstrike': {
+        const out = S(e.x, e.y);
+        // 双机超音速喷气战机多普勒掠袭呼啸 + 精导激光锁定提示音
+        this.tone({ freq: 1420, slideTo: 1880, dur: 0.09, type: 'sine', gain: 0.12, out });
+        this.whoosh(0.85, 3400, 320, 0.62, out, 0.08);
+        this.noise({ dur: 0.72, type: 'bandpass', freq: 920, freqEnd: 260, gain: 0.42, out, delay: 0.12, pink: true });
+        this.eventHeat = Math.min(1.25, this.eventHeat + 0.28);
+        break;
+      }
+      case 'barrage': {
+        const out = S(e.x, e.y);
+        // 喀秋莎 8 连发齐射尖啸火箭呼啸声
+        for (let i = 0; i < 6; i++) {
+          this.whoosh(0.24, 1950 - i * 80, 420, 0.32, out, i * 0.11);
+          this.tone({ freq: 680 + i * 35, slideTo: 240, dur: 0.16, type: 'sawtooth', gain: 0.08, delay: i * 0.11, out, lp: 2200 });
+        }
+        this.eventHeat = Math.min(1.25, this.eventHeat + 0.28);
+        break;
+      }
       case 'ready': {
         const k = e.kind || 'building';
         this.ready(k);
