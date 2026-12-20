@@ -5274,6 +5274,7 @@ export class Renderer {
     if (this.zoneRings) this.zoneRings.length = 0;
     if (this.powerAimRing) this.powerAimRing.visible = false;
     if (this.superAimRing) this.superAimRing.visible = false;
+    for (const r of this.rallyPool || []) { r.line.visible = r.beacon.visible = false; }
     if (this.formationGroup) {
       this.scene.remove(this.formationGroup);
       this.disposeModel(this.formationGroup);
@@ -5800,33 +5801,88 @@ export class Renderer {
       }
     }
 
-    // 集结点航线（选中生产建筑时显示虚线航向 + 落点旗帜）
-    const selProd = [...game.selection].map(id => w.entities.get(id))
-      .find(e => e?.kind === 'building' && e.side === w.localSide && e.rally);
-    if (selProd) {
-      if (!this.rallyLine) {
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
-        this.rallyLine = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x7ee787, transparent: true, opacity: 0.5 }));
-        this.rallyLine.frustumCulled = false;
-        this.rallyFlag = new THREE.Mesh(
-          new THREE.ConeGeometry(0.14, 0.34, 4),
-          new THREE.MeshBasicMaterial({ color: 0x7ee787, transparent: true, opacity: 0.9 }),
-        );
-        this.scene.add(this.rallyLine, this.rallyFlag);
+    // PR #45 多建筑并行 3D 战术集结旗杆信标（支持同时选中兵营+车厂等全部产线，抛物线贴地弧线 + 飘扬战术三角旗 + 落点发光环）
+    const rallyProds = [];
+    if (game.selection?.size) {
+      for (const id of game.selection) {
+        const e = w.entities.get(id);
+        if (e?.kind === 'building' && !e.dead && e.side === w.localSide && e.rally) rallyProds.push(e);
+        if (rallyProds.length >= 8) break;
       }
-      const p = this.rallyLine.geometry.attributes.position;
-      p.setXYZ(0, selProd.x, 0.12, selProd.y);
-      p.setXYZ(1, selProd.rally.x, 0.12, selProd.rally.y);
-      p.needsUpdate = true;
-      const rCol = selProd.rally.attackMove ? 0xff7b42 : 0x7ee787;
-      this.rallyLine.material.color.setHex(rCol);
-      this.rallyFlag.material.color.setHex(rCol);
-      this.rallyLine.visible = this.rallyFlag.visible = true;
-      this.rallyFlag.position.set(selProd.rally.x, 0.28 + Math.sin(performance.now() / 260) * 0.05, selProd.rally.y);
-      this.rallyFlag.rotation.y = performance.now() / 600;
-    } else if (this.rallyLine) {
-      this.rallyLine.visible = this.rallyFlag.visible = false;
+    }
+    this.rallyPool ??= [];
+    const RALLY_SEGS = 12;
+    const groundAtH = (x, y) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, y)) : 0);
+    for (let i = 0; i < rallyProds.length; i++) {
+      const b = rallyProds[i];
+      let slot = this.rallyPool[i];
+      if (!slot) {
+        const lineGeo = new THREE.BufferGeometry();
+        lineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((RALLY_SEGS + 1) * 3), 3));
+        const lineMat = new THREE.LineBasicMaterial({ color: 0x5ef29e, transparent: true, opacity: 0.72 });
+        const line = new THREE.Line(lineGeo, lineMat);
+        line.frustumCulled = false;
+        line.renderOrder = 8;
+
+        const beacon = new THREE.Group();
+        const poleMat = new THREE.MeshStandardMaterial({ color: 0xd0deea, roughness: 0.35, metalness: 0.78 });
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.036, 1.18, 8), poleMat);
+        pole.position.y = 0.59;
+        const flagGeo = new THREE.BufferGeometry();
+        flagGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+          0, 1.14, 0,
+          0.56, 0.96, 0,
+          0, 0.76, 0,
+        ]), 3));
+        flagGeo.computeVertexNormals();
+        const flagMat = new THREE.MeshBasicMaterial({ color: 0x5ef29e, side: THREE.DoubleSide, transparent: true, opacity: 0.94 });
+        const flag = new THREE.Mesh(flagGeo, flagMat);
+        flag.renderOrder = 9;
+        const tipMat = new THREE.MeshBasicMaterial({ color: 0xc2ffe0 });
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(0.058, 8, 8), tipMat);
+        tip.position.y = 1.20;
+        tip.renderOrder = 9;
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: 0x5ef29e, transparent: true, opacity: 0.68, side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending, depthWrite: false,
+        });
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.43, 24), ringMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.06;
+        ring.renderOrder = 7;
+        beacon.add(pole, flag, tip, ring);
+        this.scene.add(line, beacon);
+        slot = { line, lineMat, beacon, flag, flagMat, tipMat, ring, ringMat };
+        this.rallyPool.push(slot);
+      }
+      const rx = b.rally.x, ry = b.rally.y;
+      const distR = Math.hypot(rx - b.x, ry - b.y);
+      const archH = Math.min(1.05, distR * 0.055);
+      const posAttr = slot.line.geometry.attributes.position;
+      for (let s = 0; s <= RALLY_SEGS; s++) {
+        const t = s / RALLY_SEGS;
+        const px = b.x + (rx - b.x) * t;
+        const pz = b.y + (ry - b.y) * t;
+        const py = groundAtH(px, pz) + 0.14 + (1 - t) * 0.24 + Math.sin(t * Math.PI) * archH;
+        posAttr.setXYZ(s, px, py, pz);
+      }
+      posAttr.needsUpdate = true;
+      const assault = !!b.rally.attackMove;
+      const rCol = assault ? 0xff6e3a : 0x5ef29e;
+      const tipCol = assault ? 0xffc670 : 0xc6ffe2;
+      slot.lineMat.color.setHex(rCol);
+      slot.flagMat.color.setHex(rCol);
+      slot.tipMat.color.setHex(tipCol);
+      slot.ringMat.color.setHex(rCol);
+      slot.line.visible = slot.beacon.visible = true;
+      slot.beacon.position.set(rx, groundAtH(rx, ry), ry);
+      slot.flag.rotation.y = this.animTime * 0.45 + Math.sin(this.animTime * 4.8 + i * 1.4) * 0.28;
+      const rPulse = 0.92 + 0.16 * (0.5 + 0.5 * Math.sin(this.animTime * 5.2 + i));
+      slot.ring.scale.setScalar(rPulse);
+      slot.ringMat.opacity = 0.46 + 0.30 * (0.5 + 0.5 * Math.sin(this.animTime * 5.2 + i));
+    }
+    for (let i = rallyProds.length; i < this.rallyPool.length; i++) {
+      this.rallyPool[i].line.visible = this.rallyPool[i].beacon.visible = false;
     }
 
     // PR #44 商业级超武瞄准全息标尺：阵营分色（蓝军离子炮天顶轨道锁定柱 / 红军核弹辐射三叶警告环）、贴合高地地形与旋转准星
