@@ -22,6 +22,7 @@ export class Input {
     this.reverseMode = false;
     this.groups = {};
     this.camBookmarks = {};
+    if (game) game.camBookmarks = this.camBookmarks;
     this.dragStart = null;
     this.rightDrag = null;
     this.pingDrag = null;
@@ -1110,6 +1111,7 @@ export class Input {
               // PR #42 职业 RTS 镜头位置书签（Shift/Ctrl+Alt+1..4 保存当前视角，Alt+1..4 瞬移回访，含观战/回放模式）
               if (e.shiftKey || e.ctrlKey || e.metaKey) {
                 this.camBookmarks[digit] = { x: this.cam.x, y: this.cam.y };
+                if (this.game) this.game.camBookmarks = this.camBookmarks;
                 w.messages.push({ side: w.localSide, text: `📍 已保存镜头书签 #${digit}（按 Alt+${digit} 瞬移）`, ttl: 120 });
                 this.sound?.play?.({ type: 'select' });
               } else if (this.camBookmarks[digit]) {

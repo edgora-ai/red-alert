@@ -2020,6 +2020,43 @@ const shots = [
     for (let i = 0; i < 6; i++) { renderer.animDt = 0.06; renderer.render(); }
     game.paused = true;
   })()`, wait: 2 },
+  // PR #43 建筑自修 3D 金翠扳手浮标 + 集火目标 3D 猩红四翼锁敌框 + 小地图 Alt+1..4 书签图钉与选中高亮
+  { name: 'gameplay-target-lock-repair-v43', url: '?ff&map=standard&quality=medium&seed=7431', prepare: `(() => {
+    const { world, ui, game, renderer, minimap } = window.__dbg;
+    const yard = world.buildingsOf('player')[0];
+    const bx = yard ? yard.x : 18, by = yard ? yard.y : 48;
+    world.fog.fill(2); world.fogVersion++;
+    // 1) 前线激光塔与建造厂受损并开启按 R 自修 → 头顶悬浮经典红警 3D 金翠扳手浮标 + 焊花
+    if (yard) { yard.hp = Math.round(yard.maxHp * 0.66); yard.repairSelf = true; }
+    const tower = world.addBuilding('player', 'laser', Math.floor(bx + 5), Math.floor(by - 2));
+    if (tower) { tower.hp = Math.round(tower.maxHp * 0.52); tower.repairSelf = true; }
+    // 2) 我方精锐装甲群选中并右键集火来袭天启重坦 & 暴君坦克 → 敌军脚下亮起 3D 猩红四翼旋转锁敌准星框
+    const p1 = world.addUnit('player', 'prism', bx + 6.2, by + 1.4);
+    const p2 = world.addUnit('player', 'titan', bx + 5.2, by + 3.4);
+    const p3 = world.addUnit('player', 'cheetah', bx + 7.2, by + 3.8);
+    const foeApoc = world.addUnit('enemy', 'apoc', bx + 11.8, by + 0.6);
+    foeApoc.hp = Math.round(foeApoc.maxHp * 0.72); foeApoc.dir = Math.PI - 0.15;
+    const foeTyrant = world.addUnit('enemy', 'tyrant', bx + 11.0, by + 3.6);
+    foeTyrant.hp = Math.round(foeTyrant.maxHp * 0.80); foeTyrant.dir = Math.PI + 0.12;
+    p1.dir = Math.atan2(foeApoc.y - p1.y, foeApoc.x - p1.x);
+    p2.dir = Math.atan2(foeApoc.y - p2.y, foeApoc.x - p2.x);
+    p3.dir = Math.atan2(foeTyrant.y - p3.y, foeTyrant.x - p3.x);
+    p1.order = { type: 'attack', targetId: foeApoc.id };
+    p2.order = { type: 'attack', targetId: foeApoc.id };
+    p3.order = { type: 'attack', targetId: foeTyrant.id };
+    world.fx.push({ type: 'beam', weapon: 'prismW', side: 'player', x1: p1.x, y1: p1.y, x2: foeApoc.x, y2: foeApoc.y, color: '#6df2ff', ttl: 10, max: 10, twin: true });
+    // 3) 写入 3 个 Alt+1..3 镜头书签并在小地图展示金色编号图钉 + 选中单位亮白青环
+    game.camBookmarks = { '1': { x: bx, y: by }, '2': { x: 48, y: 48 }, '3': { x: 76, y: 24 } };
+    game.selection = new Set([p1.id, p2.id, p3.id]);
+    renderer.cam.x = bx + 6.6; renderer.cam.y = by + 1.4;
+    renderer.cam.dist = 16.2;
+    renderer.cam.yaw = 0.38;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 3; i++) { renderer.animDt = 0.06; renderer.render(); }
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });
