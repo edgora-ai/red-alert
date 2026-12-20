@@ -79,6 +79,7 @@ export function updateHarvester(world, u) {
         if (world.stats[u.side]) world.stats[u.side].mined += gain; // 采矿总量战报
         world.lastMineTick ??= {}; world.lastMineTick[u.side] = world.tickCount; // 经济告警心跳
         world.fx.push({ type: 'text', text: `+$${gain}`, color: '#ffd866', x: ref.x, y: ref.y - 0.8, ttl: 80, max: 80 }); // 飘字入账
+        if (gain > 0) world.fx.push({ type: 'oreDeposit', side: u.side, x: ref.x, y: ref.y, hx: u.x, hy: u.y, gain, ttl: 16, max: 16 });
         u.load = 0;
         u.path = null;
         h.state = 'idle';
