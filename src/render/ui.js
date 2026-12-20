@@ -149,6 +149,27 @@ export class UI {
       superCd: document.getElementById('superCd'),
     };
 
+    if (this.el.selinfo) {
+      // PR #33 多选兵种胶囊点击交互：左键单选该兵种，Shift+左键从编队剔除该兵种
+      this.el.selinfo.onclick = e => {
+        const pill = e.target?.closest?.('.sel-pill[data-utype]');
+        if (!pill || !this.game.selection.size) return;
+        const utype = pill.dataset.utype;
+        const sel = [...this.game.selection].map(id => this.world.entities.get(id)).filter(Boolean);
+        if (sel.length < 2) return;
+        if (this.input && !this.input._tabPool?.length) this.input._tabPool = sel.map(u => u.id);
+        const next = e.shiftKey
+          ? sel.filter(u => u.type !== utype)
+          : sel.filter(u => u.type === utype);
+        if (!next.length) return;
+        this.game.selection = new Set(next.map(u => u.id));
+        this.sound?.play?.({ type: 'select', heavy: next.some(u => u.kind === 'unit' && !UNITS[u.type]?.inf) });
+        this.input?.updateCursorState?.();
+        this.updateSelInfo();
+        this.updateDock();
+      };
+    }
+
     if (this.el.surgeBtn) {
       this.el.surgeBtn.onclick = () => {
         if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
@@ -1050,6 +1071,7 @@ export class UI {
     const en = isEn();
     const sel = [...this.game.selection].map(id => w.entities.get(id)).filter(Boolean);
     if (!sel.length) {
+      this._selMultiSig = '';
       const me = w.localSide;
       const myUnits = w.unitsOf(me);
       const myBlds = w.buildingsOf(me);
@@ -1065,6 +1087,7 @@ export class UI {
       return;
     }
     if (sel.length === 1) {
+      this._selMultiSig = '';
       const e = sel[0];
       const def = this.world.defOf(e);
       const eName = locItemName(e.type, def.name);
@@ -1143,15 +1166,28 @@ export class UI {
       this.el.selinfo.innerHTML = html;
       return;
     }
-    const counts = {};
+    const groups = new Map();
     let vet = 0;
     for (const e of sel) {
-      const n = locItemName(e.type, this.world.defOf(e).name);
-      counts[n] = (counts[n] || 0) + 1;
-      if ((e.level || 0) > 0) vet++;
+      const rec = groups.get(e.type) || { type: e.type, name: locItemName(e.type, this.world.defOf(e).name), count: 0, hp: 0, maxHp: 0, vet: 0 };
+      rec.count++;
+      rec.hp += e.hp;
+      rec.maxHp += e.maxHp;
+      if ((e.level || 0) > 0) { rec.vet++; vet++; }
+      groups.set(e.type, rec);
     }
-    this.el.selinfo.innerHTML = Object.entries(counts).map(([n, c]) => `${n}×${c}`).join('　') +
-      (vet ? `<br><span class="vet">★ ${en ? `${vet} Veterans` : `含 ${vet} 名老兵`}</span>` : '');
+    const sig = [...groups.values()].map(g => `${g.type}:${g.count}:${Math.round(g.hp * 10 / Math.max(1, g.maxHp))}:${g.vet}`).join('|') + `|${en}`;
+    if (this._selMultiSig === sig) return;
+    this._selMultiSig = sig;
+    const pills = [...groups.values()].map(g => {
+      const pct = Math.max(4, Math.min(100, Math.round(g.hp * 100 / Math.max(1, g.maxHp))));
+      const col = pct > 55 ? '#65e69a' : pct > 28 ? '#ffd866' : '#ff6b62';
+      return `<button type="button" class="sel-pill" data-utype="${g.type}" title="${en ? 'Click to isolate · Shift+Click to remove' : '点击单独选中 · Shift+点击剔除'}"><span class="sp-n">${g.name}${g.vet ? '<em>★</em>' : ''}</span><b>×${g.count}</b><i style="width:${pct}%;background:${col}"></i></button>`;
+    }).join('');
+    const hint = groups.size >= 2
+      ? `<div class="sel-multi-hint">${en ? 'Tab cycle · Click isolate · Shift+Click remove' : 'Tab 切兵种 · 点击筛选 · Shift+点击剔除'}${vet ? ` · <span class="vet">★ ${vet}</span>` : ''}</div>`
+      : (vet ? `<div class="sel-multi-hint"><span class="vet">★ ${en ? `${vet} Veterans` : `含 ${vet} 名老兵`}</span></div>` : '');
+    this.el.selinfo.innerHTML = `<div class="sel-pills">${pills}</div>${hint}`;
   }
 
   // PR #18 1–9 战术编队徽章栏（显示活跃编队、兵种类型徽记、存活数量与实时平均血条；单击选中，双击跳镜头，右键清空）
