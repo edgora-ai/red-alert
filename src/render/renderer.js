@@ -2009,28 +2009,28 @@ export class Renderer {
         if (mining) {
           if (!rec.mineBeam) {
             const mb = new THREE.Group();
-            // 从驾驶室前采掘激光头 (0.58, 0.30, 0) 斜射向矿铲前方金晶簇 (1.02, 0.05, 0)
+            // 从驾驶室前采掘激光头 (0.58, 0.30, 0) 斜射向矿铲前方金晶簇 (1.02, 0.05, 0) — 纤细锐利高精度工业激光（拒绝大面积泛白光团）
             const outerMat = new THREE.MeshBasicMaterial({
-              color: 0xffc63a, transparent: true, opacity: 0.44, side: THREE.DoubleSide,
+              color: 0xffaa26, transparent: true, opacity: 0.26, side: THREE.DoubleSide,
               blending: THREE.AdditiveBlending, depthWrite: false,
             });
-            const outer = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.175, 0.52, 12, 1, true), outerMat);
+            const outer = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.078, 0.52, 10, 1, true), outerMat);
             outer.position.set(0.80, 0.175, 0);
             outer.rotation.z = 1.07;
             outer.renderOrder = 14;
             const coreMat = new THREE.MeshBasicMaterial({
-              color: 0xfff4bd, transparent: true, opacity: 0.78, side: THREE.DoubleSide,
+              color: 0xfff8d8, transparent: true, opacity: 0.84, side: THREE.DoubleSide,
               blending: THREE.AdditiveBlending, depthWrite: false,
             });
-            const core = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.068, 0.50, 8, 1, true), coreMat);
+            const core = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.020, 0.52, 8, 1, true), coreMat);
             core.position.set(0.80, 0.175, 0);
             core.rotation.z = 1.07;
             core.renderOrder = 15;
             const ringMat = new THREE.MeshBasicMaterial({
-              color: 0xffd252, transparent: true, opacity: 0.62, side: THREE.DoubleSide,
+              color: 0xffc642, transparent: true, opacity: 0.54, side: THREE.DoubleSide,
               blending: THREE.AdditiveBlending, depthWrite: false,
             });
-            const ring = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.25, 24), ringMat);
+            const ring = new THREE.Mesh(new THREE.RingGeometry(0.185, 0.228, 24), ringMat);
             ring.rotation.x = -Math.PI / 2;
             ring.position.set(1.02, 0.055, 0);
             ring.renderOrder = 14;
@@ -2038,12 +2038,12 @@ export class Renderer {
             let flare = null;
             if (typeof document !== 'undefined') {
               const fMat = new THREE.SpriteMaterial({
-                map: this.ensureHitGlowTex(), color: 0xffe27a, transparent: true, opacity: 0.72,
+                map: this.ensureHitGlowTex(), color: 0xffd258, transparent: true, opacity: 0.44,
                 blending: THREE.AdditiveBlending, depthWrite: false,
               });
               flare = new THREE.Sprite(fMat);
-              flare.position.set(1.00, 0.13, 0);
-              flare.scale.set(0.76, 0.76, 1);
+              flare.position.set(1.01, 0.10, 0);
+              flare.scale.set(0.40, 0.40, 1);
               flare.renderOrder = 16;
               mb.add(flare);
             }
@@ -2054,14 +2054,14 @@ export class Renderer {
           rec.mineBeam.visible = true;
           const p = 0.5 + 0.5 * Math.sin(this.animTime * 15 + e.id * 2.1);
           const { outer, core, ring, flare } = rec.mineBeam.userData;
-          outer.material.opacity = 0.34 + p * 0.22;
-          outer.scale.set(0.92 + p * 0.18, 1, 0.92 + p * 0.18);
-          core.material.opacity = 0.68 + p * 0.26;
-          ring.material.opacity = 0.45 + p * 0.32;
-          ring.scale.setScalar(0.88 + p * 0.26);
+          outer.material.opacity = 0.20 + p * 0.13;
+          outer.scale.set(0.92 + p * 0.14, 1, 0.92 + p * 0.14);
+          core.material.opacity = 0.74 + p * 0.22;
+          ring.material.opacity = 0.40 + p * 0.24;
+          ring.scale.setScalar(0.90 + p * 0.18);
           if (flare) {
-            flare.material.opacity = 0.56 + p * 0.32;
-            const fs = 0.66 + p * 0.24;
+            flare.material.opacity = 0.34 + p * 0.20;
+            const fs = 0.36 + p * 0.14;
             flare.scale.set(fs, fs, 1);
           }
           if (dt > 0 && (rec.mineFxT = (rec.mineFxT ?? 0) - dt) <= 0) {
