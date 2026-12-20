@@ -1,6 +1,6 @@
 // 侧边建造栏、资源/电力 HUD、消息、选中信息、警报横幅、结算面板、音频设置
 
-import { UNITS, BUILDINGS, UPGRADES, WEAPONS, DAMAGE_MULT, ECON, VET, buildTicks, DIFFS, RIFT, RIFT_MODULES, UNIT_SKILLS, HERO_SKILLS, TICK_RATE, firstWaveTicks } from '../config.js';
+import { UNITS, BUILDINGS, UPGRADES, WEAPONS, DAMAGE_MULT, ECON, VET, POWERS, buildTicks, DIFFS, RIFT, RIFT_MODULES, UNIT_SKILLS, HERO_SKILLS, TICK_RATE, firstWaveTicks } from '../config.js';
 import { SIDE_COLORS } from './renderer.js';
 import { portraitSvg } from './drama.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
@@ -20,7 +20,7 @@ import { canUseSmoke } from '../sim/teamplay.js';
 import { unitCallsign, unitServiceRecord } from './livingWorld.js';
 import { unitPersona } from '../sim/chronicle.js';
 import { visibleToPlayer } from '../sim/visibility.js';
-import { EN_ITEMS } from '../i18nCatalog.js';
+import { EN_ITEMS, EN_POWERS } from '../i18nCatalog.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../keybinds.js';
 
 // PR #36 战场态势高优先级可交互警报收集器（纯函数，无 DOM 依赖，支持中英双语零残留测试）
@@ -330,6 +330,130 @@ export function collectProductionQueues(world, en = false) {
   return out.slice(0, 4);
 }
 
+// PR #44 顶部中央火控瞄准态实时横幅数据构造器（纯函数，含杀伤圈实时可见目标计数且绝不泄露战争迷雾，支持 EN 零中文单测）
+export function buildAimBannerData(world, game, input = null, en = false) {
+  if (!world || !game || world.observing || world.replaying || world.winner) return null;
+  const me = world.localSide;
+  const mt = game.mouseTile;
+  const countInRadius = (r, pred) => {
+    if (!mt) return 0;
+    const cx = mt.tx + 0.5, cy = mt.ty + 0.5;
+    let n = 0;
+    for (const e of world.entities.values()) {
+      if (e.dead || !visibleToPlayer(world, e)) continue;
+      const pad = e.kind === 'building' ? Math.max(e.w || 2, e.h || 2) * 0.45 : (UNITS[e.type]?.r || 0.4);
+      if (Math.hypot(e.x - cx, e.y - cy) <= r + pad && pred(e)) n++;
+    }
+    return n;
+  };
+
+  if (game.superTargeting) {
+    const isNuke = world.sides?.[me]?.faction === 'enemy';
+    const hits = countInRadius(ECON.super.radius, e => world.hostile(me, e.side));
+    return {
+      mode: 'super',
+      icon: isNuke ? '☢' : '⚡',
+      tone: isNuke ? 'danger' : 'cyan',
+      title: isNuke
+        ? (en ? 'TACTICAL NUKE · TARGETING' : '战术核导弹 · 核打击瞄准')
+        : (en ? 'ION CANNON · ORBITAL LOCK' : '天基离子炮 · 轨道锁定'),
+      badge: hits > 0
+        ? (en ? `${hits} HOSTILES LOCKED` : `杀伤圈锁定 ${hits} 敌目标`)
+        : (en ? 'LEFT-CLICK LAUNCH' : '左键发射打击'),
+      hot: hits > 0,
+      hits,
+      hint: en ? 'Left-Click Strike · Right-Click / Esc Cancel' : '左键引爆打击 · 右键 / Esc 取消',
+    };
+  }
+
+  if (game.powerTarget && POWERS[game.powerTarget]) {
+    const pid = game.powerTarget;
+    const pdef = POWERS[pid];
+    const pName = en ? (EN_POWERS[pid]?.name || pdef.name) : pdef.name;
+    let hits = 0;
+    let badge = '';
+    if (pid === 'ironcurtain') {
+      hits = countInRadius(pdef.radius, e => e.kind === 'unit' && world.allied(me, e.side) && !UNITS[e.type]?.inf && !UNITS[e.type]?.fly);
+      badge = hits > 0 ? (en ? `${hits} ALLIES IN SHIELD` : `覆盖 ${hits} 台友军载具`) : (en ? 'SELECT ALLIED ARMOR' : '瞄准友方装甲群');
+    } else if (pid === 'emp') {
+      hits = countInRadius(pdef.radius, e => world.hostile(me, e.side) && ((e.kind === 'unit' && !UNITS[e.type]?.inf) || (e.kind === 'building' && !!e.weapon)));
+      badge = hits > 0 ? (en ? `${hits} EMP TARGETS` : `可瘫痪 ${hits} 敌装甲/炮塔`) : (en ? 'AIMS VEHICLES & TURRETS' : '瞄准敌方装甲与炮塔');
+    } else if (pid === 'airstrike' || pid === 'barrage') {
+      hits = countInRadius(pdef.radius, e => world.hostile(me, e.side));
+      badge = hits > 0 ? (en ? `${hits} HOSTILES IN ZONE` : `打击区锁定 ${hits} 敌目标`) : (en ? 'LEFT-CLICK STRIKE' : '左键呼唤火力覆盖');
+    } else if (pid === 'scan') {
+      badge = en ? '10-TILE RECON & ANTI-STEALTH' : '10 格视野揭示 + 反隐形';
+    } else if (pid === 'paradrop') {
+      badge = en ? 'DROP 6 SHOCK TROOPERS' : '空降 6 名先锋突击队';
+    }
+    const icoMap = { scan: '📡', emp: '⚡', airstrike: '✈', paradrop: '🪂', ironcurtain: '🛡', barrage: '🚀' };
+    return {
+      mode: 'power',
+      icon: icoMap[pid] || '◎',
+      tone: (pid === 'barrage' || pid === 'ironcurtain' || pid === 'paradrop') ? 'warn' : 'cyan',
+      title: `${pName} [${pdef.hotkey || ''}]`,
+      badge,
+      hot: hits > 0 && pid !== 'ironcurtain',
+      hits,
+      hint: en ? 'Left-Click Deploy · Right-Click / Esc Cancel' : '左键释放支援 · 右键 / Esc 取消',
+    };
+  }
+
+  if (input?.attackMove) {
+    return {
+      mode: 'attackmove',
+      icon: '⚔',
+      tone: 'danger',
+      title: en ? 'ATTACK-MOVE MODE' : '攻击移动模式',
+      badge: en ? 'ENGAGE ON SIGHT' : '遇敌自动开火',
+      hot: false,
+      hits: 0,
+      hint: en ? 'Left-Click Destination · Right-Click / Esc Cancel' : '左键点击目标区攻推 · 右键 / Esc 取消',
+    };
+  }
+  if (input?.patrolMode) {
+    return {
+      mode: 'patrol',
+      icon: '↺',
+      tone: 'cyan',
+      title: en ? 'PATROL ROUTE MODE' : '巡逻航线模式',
+      badge: en ? 'LOOP SWEEP' : '往返警戒巡逻',
+      hot: false,
+      hits: 0,
+      hint: en ? 'Left-Click Patrol Endpoint · Right-Click / Esc Cancel' : '左键指定巡逻折返点 · 右键 / Esc 取消',
+    };
+  }
+  if (input?.reverseMode) {
+    return {
+      mode: 'reverse',
+      icon: '⏪',
+      tone: 'warn',
+      title: en ? 'REVERSE ARMOR MOVE' : '装甲倒车护前甲',
+      badge: en ? 'FRONT ARMOR LOCKED' : '正甲迎敌免侧爆',
+      hot: false,
+      hits: 0,
+      hint: en ? 'Left-Click Retreat Point · Right-Click / Esc Cancel' : '左键指定倒车撤退点 · 右键 / Esc 取消',
+    };
+  }
+
+  const placing = !world.rift && world.sides?.[me]?.placing;
+  if (placing && BUILDINGS[placing]) {
+    const bName = en ? (EN_ITEMS[placing] || BUILDINGS[placing].name) : BUILDINGS[placing].name;
+    const valid = !mt || world.canPlace(me, placing, mt.tx, mt.ty);
+    return {
+      mode: 'place',
+      icon: '🏗',
+      tone: valid ? 'ok' : 'danger',
+      title: en ? `DEPLOY · ${bName}` : `选址部署 · ${bName}`,
+      badge: valid ? (en ? 'VALID SITE' : '可落基 · 左键建造') : (en ? 'SITE BLOCKED' : '区域受阻不可建'),
+      hot: !valid,
+      hits: 0,
+      hint: en ? 'Left-Click Green Grid · [L] Quick-Place · Right-Click Cancel' : '左键点击绿色网格落基 · [L] 基地快建 · 右键取消',
+    };
+  }
+  return null;
+}
+
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
 function defOfItem(item) { return UNITS[item] || BUILDINGS[item] || UPGRADES[item]; }
 
@@ -447,6 +571,7 @@ export class UI {
       statsGrid: document.getElementById('statsGrid'),
       tooltip: document.getElementById('tooltip'),
       alertBanner: document.getElementById('alertBanner'),
+      aimBanner: document.getElementById('aimBanner'),
       alertStrip: document.getElementById('alertStrip'),
       hoverCard: document.getElementById('hoverCard'),
       swTimers: document.getElementById('swTimers'),
@@ -463,6 +588,28 @@ export class UI {
       superLabel: document.getElementById('superLabel'),
       superCd: document.getElementById('superCd'),
     };
+
+    if (this.el.aimBanner) {
+      // PR #44 点击火控瞄准条关闭按钮 → 精准退出当前最高优先级瞄准态（绝不误取消其他待放建筑）
+      this.el.aimBanner.onclick = e => {
+        if (!e.target?.closest?.('.ab-cancel')) return;
+        if (this.game.superTargeting) {
+          this.game.superTargeting = false;
+        } else if (this.game.powerTarget) {
+          this.input?.setPowerTarget?.(null);
+        } else if (this.input?.attackMove || this.input?.patrolMode || this.input?.reverseMode) {
+          this.input.attackMove = false;
+          this.input.patrolMode = false;
+          this.input.reverseMode = false;
+        } else if (this.world.sides?.[this.world.localSide]?.placing) {
+          this.world.issueCommand(this.world.localSide, { type: 'cancelPlace' });
+        }
+        this.input?.updateCursorState?.();
+        this.sound?.play?.({ type: 'click' });
+        this._aimSig = '';
+        this.updateAimBanner();
+      };
+    }
 
     if (this.el.prodStrip) {
       // PR #42 侧栏全局在产产线胶囊交互：左键切页并选中/定位产线（Shift+左键加排 +1；就绪建筑自动拉回基地或快建），右键直接取消一个
@@ -1376,6 +1523,7 @@ export class UI {
       this.updateDock();
       this.updateAlertStrip();
       this.updateHoverCard();
+      this.updateAimBanner();
     } else {
       if (this.el.cmdDock) this.el.cmdDock.hidden = true;
       if (this.el.groupBar) this.el.groupBar.hidden = true;
@@ -1383,6 +1531,7 @@ export class UI {
       if (this.el.alertStrip) this.el.alertStrip.hidden = true;
       if (this.el.hoverCard) this.el.hoverCard.hidden = true;
       if (this.el.prodStrip) this.el.prodStrip.hidden = true;
+      if (this.el.aimBanner) this.el.aimBanner.hidden = true;
     }
 
     // 胜负结算（回放模式不弹遮罩，由回放时间轴 bar 掌控）
@@ -2102,5 +2251,23 @@ export class UI {
         + `<div class="ps-top"><kbd>${r.badge}</kbd><span class="ps-name">${r.name}</span><span class="ps-stat">${stat}</span></div>`
         + `<span class="ps-bar"><i style="width:${r.pct}%"></i></span></button>`;
     }).join('');
+  }
+
+  // PR #44 顶部中央火控瞄准态实时横幅刷新（签名缓存防抖，实时显示杀伤圈锁定敌军数量）
+  updateAimBanner() {
+    const el = this.el.aimBanner;
+    if (!el) return;
+    const en = isEn();
+    const data = buildAimBannerData(this.world, this.game, this.input, en);
+    el.hidden = !data;
+    if (!data) { this._aimSig = ''; return; }
+    const sig = `${en}|${data.mode}|${data.tone}|${data.title}|${data.badge}|${data.hot ? 1 : 0}|${this.world.rift ? 1 : 0}`;
+    if (this._aimSig === sig) return;
+    this._aimSig = sig;
+    el.className = `tone-${data.tone}${this.world.rift ? ' in-rift' : ''}`;
+    el.innerHTML = `<span class="ab-ico">${data.icon}</span>`
+      + `<div class="ab-main"><div class="ab-title">${data.title}</div><div class="ab-hint">${data.hint}</div></div>`
+      + `<span class="ab-badge${data.hot ? ' hot' : ''}">${data.badge}</span>`
+      + `<button type="button" class="ab-cancel" aria-label="${en ? 'Cancel targeting' : '取消瞄准'}">×</button>`;
   }
 }
