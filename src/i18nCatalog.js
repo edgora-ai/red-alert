@@ -482,16 +482,29 @@ export function helpManualHtml(lang, keys = {}) {
       </div>
       <p class="touch-tip">Touch: Tap to select, long-press to command, two-finger drag/pinch to pan & zoom.</p>
       <div class="help-grid">
-        <div><b>Left Drag/Click</b> Select / Box-Select</div><div><b>Right Click / Drag</b> Move · Drag for Tactical Formation (+Ctrl A-Move, +Alt Arc)</div>
-        <div><b>${k('attackmove', 'A')}</b> Attack-Move</div><div><b>${k('patrol', 'R')}</b> Patrol (Units) / Repair (Buildings)</div>
-        <div><b>${k('hold', 'G')}</b> Hold ⇄ Guard Stance</div><div><b>${k('stop', 'S')}</b> Stop & Clear Queue</div>
-        <div><b>Shift</b> Queue Orders / ×5 Production</div><div><b>1–9</b> Control Groups (Ctrl+# assign, double-tap focus)</div>
-        <div><b>${k('idle', 'F')}</b> Idle Combat Unit · <b>I</b> Idle Harvester</div><div><b>${k('deploy', 'D')}</b> Deploy / Siege / Unload · <b>${k('sell', 'X')}</b> Scatter (Units) / Sell (Building)</div>
-        <div><b>U</b> Reverse-Gear Armor Move · <b>Z</b> Tactical Smoke Screen</div><div><b>Alt + Left Click</b> 4-Way Team Tactical Ping (Allied AI obeys!)</div>
-        <div><b>F2 / F3</b> Commander Powers · <b>${k('superweapon', 'V')}</b> Superweapon</div><div><b>${k('heroSkill', 'W')}</b> Hero Ultimate · <b>${k('surge', 'T')}</b> Surge · <b>${k('pause', 'P')}</b> Pause · <b>${k('home', 'H')}</b> Base</div>
+        <div><b>Left Drag/Click</b> Select / Box-Select · Double-Click Same Type</div><div><b>Right Click / Drag</b> Move · Drag Formation (+Ctrl A-Move, +Alt Arc)</div>
+        <div><b>${k('attackmove', 'A')}</b> Attack-Move / <b>A or Shift+Right-Click</b> Assault Rally</div><div><b>${k('patrol', 'R')}</b> Patrol (Units) / Repair (Buildings)</div>
+        <div><b>${k('hold', 'G')}</b> Hold ⇄ Guard Stance · <b>${k('stop', 'S')}</b> Stop</div><div><b>Tab / Shift+Tab</b> Cycle Mixed-Army Subgroups</div>
+        <div><b>Shift</b> Queue Orders / ×5 Production</div><div><b>1–9</b> Control Groups (Ctrl+# set · <b>Shift+# append</b> · 2× focus)</div>
+        <div><b>${k('idle', 'F')}</b> Idle Combat · <b>I</b> Idle Harvester · <b>Y</b> All Combat</div><div><b>${k('deploy', 'D')}</b> Deploy / Siege / Mines / <b>Loop Production</b> · <b>${k('sell', 'X')}</b> Scatter / Sell</div>
+        <div><b>U</b> Reverse Armor Move · <b>Z</b> Tactical Smoke</div><div><b>Alt + Left Click</b> 4-Way Team Ping (Allied AI obeys!)</div>
+        <div><b>F2 / F3 / F4</b> Commander Powers · <b>${k('superweapon', 'V')}</b> Superweapon</div><div><b>${k('heroSkill', 'W')}</b> Hero Skill · <b>${k('surge', 'T')}</b> Surge · <b>${k('pause', 'P')}</b> Pause · <b>${k('home', 'H')}</b> Base</div>
         <div><b>${k('tabBuildings', 'B')}/${k('tabInfantry', 'N')}/${k('tabVehicles', 'C')}/${k('tabTech', 'K')}</b> Build Tabs</div><div><b>+/-</b> Speed · <b>F9</b> Quick Save · <b>Space</b> Jump to Alert</div>
       </div>
-      <div class="help-tips">Pro Tip: Hover enemy defense towers to inspect their live firing range; right-click neutral Urban Bunkers with Infantry to garrison (+2.2 RNG / -35% DMG), clear enemy bunkers with Flame Troopers or Snipers, and use Amphibious Hovercrafts to bypass blown bridges!</div>`;
+      <div class="help-codex">
+        <div class="hc-title">ARMOR &amp; WEAPON COUNTER MATRIX</div>
+        <table>
+          <thead><tr><th>Weapon Type</th><th>Light / Inf</th><th>Heavy Armor</th><th>Buildings</th><th>Air</th></tr></thead>
+          <tbody>
+            <tr><th>Bullets / Sniper</th><td>100%</td><td class="weak">40%</td><td class="weak">50%</td><td>80%</td></tr>
+            <tr><th>AP Shells / Bombs</th><td class="weak">60%</td><td>100%</td><td>100%</td><td class="weak">—</td></tr>
+            <tr><th>Missiles / SAM</th><td>90%</td><td>90%</td><td>90%</td><td class="strong">130% ★</td></tr>
+            <tr><th>Prism / Laser / Rail</th><td class="strong">120% ★</td><td>100%</td><td>80%</td><td>100%</td></tr>
+            <tr><th>Flamethrower</th><td class="strong">150% ★</td><td class="weak">55%</td><td class="strong">115% ★</td><td class="weak">—</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="help-tips">Pro Tip: Shoot neutral Fuel Depots for chain AoE blasts; hover any unit or tower to inspect live stats &amp; range; garrison Infantry in Urban Bunkers (+2.2 RNG / -35% DMG); press [D] on Barracks/Factory for infinite Loop Production and A+Right-Click for Attack-Move Rally!</div>`;
   }
   return `<div class="help-title">指挥官手册 <button id="closeHelp" class="help-key">关闭　×</button></div>
     <div class="help-tips"><b>席位与组队</b>　部署时可配置 2～8 个席位，最多一名真人。队友共享视野和星核积分，资源与指挥独立。点「战况」查看各席状态并定位友军。纯电脑观战时可点席位或按 ${k('home', 'H')} 切换基地，空格跳转交战区，按 + / − 调整速度。</div>
@@ -503,14 +516,27 @@ export function helpManualHtml(lang, keys = {}) {
     </div>
     <p class="touch-tip">触屏：轻点选择，长按下令，双指拖动或缩放。折跃时拖动瞄准，松手施放。</p>
     <div class="help-grid">
-      <div><b>左键</b> 框选 / 点选</div><div><b>右键点击 / 拖拽</b> 移动攻击 · 拖拽展开战术阵型（+Ctrl 攻击推进 · +Alt 包抄弧阵）</div>
-      <div><b>${k('attackmove', 'A')}</b> 攻击移动</div><div><b>${k('patrol', 'R')}</b> 巡逻（部队）/ 维修（建筑）</div>
-      <div><b>${k('hold', 'G')}</b> 固守 ⇄ 警戒</div><div><b>${k('stop', 'S')}</b> 停止（清空队列）</div>
-      <div><b>Shift</b> 排队指令 / ×5 生产</div><div><b>1-9</b> 编队（Ctrl+数字保存，双击跳视角）</div>
-      <div><b>${k('idle', 'F')}</b> 空闲部队　<b>I</b> 空闲矿车</div><div><b>${k('deploy', 'D')}</b> 展开 / 架设 / 卸载撤离　<b>${k('sell', 'X')}</b> 一键散兵（部队）/ 变卖（建筑）</div>
-      <div><b>U</b> 装甲倒车护前甲　<b>Z</b> 载具战术烟雾弹</div><div><b>Alt + 左键</b> 4 向团战信号轮盘（AI 队友实时响应合流！）</div>
-      <div><b>F2/F3</b> 指挥官支援　<b>${k('superweapon', 'V')}</b> 超级武器</div><div><b>${k('heroSkill', 'W')}</b> 终极技　<b>${k('surge', 'T')}</b> 战术狂热　<b>${k('pause', 'P')}</b> 暂停　<b>${k('home', 'H')}</b> 回基地</div>
-      <div><b>${k('tabBuildings', 'B')}/${k('tabInfantry', 'N')}/${k('tabVehicles', 'C')}/${k('tabTech', 'K')}</b> 建造页切换</div><div><b>+/-</b> 变速　<b>F9</b> 快存　<b>空格</b> 跳警报</div>
+      <div><b>左键</b> 框选 / 点选 · 双击全选同屏同兵种</div><div><b>右键点击 / 拖拽</b> 移动攻击 · 拖拽展开阵型（+Ctrl 攻推 · +Alt 包抄）</div>
+      <div><b>${k('attackmove', 'A')}</b> 攻击移动 / <b>A 或 Shift+右键</b> 设攻击集结点</div><div><b>${k('patrol', 'R')}</b> 巡逻（部队）/ 维修（建筑）</div>
+      <div><b>${k('hold', 'G')}</b> 固守 ⇄ 警戒 · <b>${k('stop', 'S')}</b> 停止</div><div><b>Tab / Shift+Tab</b> 混编部队兵种循环切换</div>
+      <div><b>Shift</b> 排队指令 / ×5 批量生产</div><div><b>1-9</b> 编队（Ctrl+数字保存 · <b>Shift+数字追加</b> · 双击聚焦）</div>
+      <div><b>${k('idle', 'F')}</b> 空闲部队 · <b>I</b> 空闲矿车 · <b>Y</b> 全军集结</div><div><b>${k('deploy', 'D')}</b> 展开/架设/布雷/<b>循环造兵</b> · <b>${k('sell', 'X')}</b> 散兵/变卖</div>
+      <div><b>U</b> 装甲倒车护前甲 · <b>Z</b> 载具战术烟雾弹</div><div><b>Alt + 左键</b> 4 向团战信号轮盘（AI 队友实时响应！）</div>
+      <div><b>F2 / F3 / F4</b> 指挥官支援 · <b>${k('superweapon', 'V')}</b> 超级武器</div><div><b>${k('heroSkill', 'W')}</b> 终极技 · <b>${k('surge', 'T')}</b> 狂热 · <b>${k('pause', 'P')}</b> 暂停 · <b>${k('home', 'H')}</b> 基地</div>
+      <div><b>${k('tabBuildings', 'B')}/${k('tabInfantry', 'N')}/${k('tabVehicles', 'C')}/${k('tabTech', 'K')}</b> 建造页切换</div><div><b>+/-</b> 变速 · <b>F9</b> 快存 · <b>空格</b> 跳警报</div>
     </div>
-    <div class="help-tips">进阶技巧：悬停敌方防御塔可预览射程；选中步兵右键中立「城市战术堡垒」即可进驻控场（+2.2 射程/-35% 承伤，按 D 撤离），用烈焰喷火兵或狙击手可克制清楼；造「气垫突击登陆艇」可无视断桥跨河抢滩奇袭！</div>`;
+    <div class="help-codex">
+      <div class="hc-title">武器与护甲克制速查矩阵</div>
+      <table>
+        <thead><tr><th>武器类型</th><th>轻甲 / 步兵</th><th>重型装甲</th><th>防御 / 建筑</th><th>空中单位</th></tr></thead>
+        <tbody>
+          <tr><th>机枪 / 狙击</th><td>100%</td><td class="weak">40%</td><td class="weak">50%</td><td>80%</td></tr>
+          <tr><th>穿甲炮 / 航弹</th><td class="weak">60%</td><td>100%</td><td>100%</td><td class="weak">—</td></tr>
+          <tr><th>防空 / 导弹</th><td>90%</td><td>90%</td><td>90%</td><td class="strong">130% ★</td></tr>
+          <tr><th>光棱 / 激光 / 磁暴</th><td class="strong">120% ★</td><td>100%</td><td>80%</td><td>100%</td></tr>
+          <tr><th>烈焰喷射</th><td class="strong">150% ★</td><td class="weak">55%</td><td class="strong">115% ★</td><td class="weak">—</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="help-tips">进阶技巧：集火点爆中立油料堆可触发 270 范围连锁殉爆；悬停任意敌我/中立实体即时检视参数与射程；步兵进驻城市堡垒 +2.2 射程/-35% 承伤（烈焰喷火兵可清楼）；选中兵营/车厂按 D 开启无限循环造兵，A/Shift+右键设前线攻击集结！</div>`;
 }

@@ -964,7 +964,21 @@
 #backBtn:hover { border-color: var(--accent-cyan); }
 
 #helpPanel { z-index: 55; }
-.help-card { max-height: 94vh; overflow: auto; clip-path: var(--chamfer-md); }
+.help-card { width: 650px; max-height: 94vh; overflow: auto; clip-path: var(--chamfer-md); }
+.help-codex {
+  margin-top: 12px; padding: 9px 11px; border-radius: 4px;
+  background: rgba(7, 15, 25, 0.82); border: 1px solid rgba(94, 188, 235, 0.30);
+}
+.help-codex .hc-title {
+  font-family: var(--font-display); font-size: 11px; font-weight: 800; letter-spacing: 0.1em;
+  color: #6df2ff; margin-bottom: 6px;
+}
+.help-codex table { width: 100%; border-collapse: collapse; font-size: 11.5px; text-align: center; font-variant-numeric: tabular-nums; }
+.help-codex th, .help-codex td { padding: 4px 6px; border-bottom: 1px solid rgba(94, 156, 200, 0.18); color: #cde2f2; }
+.help-codex thead th { color: #8cb2cc; font-size: 10.5px; font-weight: 600; }
+.help-codex tbody th { text-align: left; color: #e6f4ff; font-weight: 600; }
+.help-codex td.strong { color: #72f7b4; font-weight: 800; background: rgba(46, 168, 108, 0.14); }
+.help-codex td.weak { color: #e89488; opacity: 0.78; }
 .help-key { height: 26px; }
 #riftHelp { margin: 14px 0; color: #cfdeea; }
 #riftHelp b { color: #ffad63; }
