@@ -2,6 +2,7 @@
 
 import { UNITS, BUILDINGS, UPGRADES, WEAPONS, buildTicks, DIFFS, RIFT, RIFT_MODULES, UNIT_SKILLS, HERO_SKILLS, TICK_RATE, firstWaveTicks } from '../config.js';
 import { SIDE_COLORS } from './renderer.js';
+import { portraitSvg } from './drama.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
 import { Scoreboard, scoreTeams, resultTable, computeMatchRank, debriefCrestSvg } from './scoreboard.js';
@@ -1072,9 +1073,16 @@ export class UI {
         const persona = unitPersona(e, this.world);
         const pName = persona ? (en ? persona.en : persona.zh) : '';
         const pBio = persona ? (en ? persona.bioEn : persona.bioZh) : '';
-        const miracle = e.miracleMedal ? `　<span style="color:#7ef7b2">✦ ${en ? 'Miracle Survivor' : '死里逃生'}</span>` : '';
-        html += `<br><span style="color:#a9cde0">🎖 ${pName ? `<b>${pName}</b> · ` : ''}${unitServiceRecord(e, this.world.tickCount, en)}</span>${miracle}`;
-        if (pBio) html += `<br><span style="color:#85a9be;font-style:italic">“${pBio}”</span>`;
+        const portrait = portraitSvg(persona?.portrait || 'armor');
+        const miracle = e.miracleMedal ? `<span class="sel-tag-miracle">✦ ${en ? 'Miracle' : '死里逃生'}</span>` : '';
+        const bond = e.bondPartner
+          ? `<div class="sel-bond">${en ? 'Buddy' : '并肩战友'}：<b>${en ? e.bondPartner.nameEn : e.bondPartner.nameZh}</b>${e.bondPartner.kia ? `<em class="kia">${en ? 'KIA' : '已殉职'}</em>` : ''}</div>`
+          : '';
+        const mems = (e.memories || []).slice(-2);
+        const memHtml = mems.length
+          ? `<ul class="sel-mems">${mems.map(m => `<li><b>${m.clock}</b><span>${en ? m.en : m.zh}</span></li>`).join('')}</ul>`
+          : (pBio ? `<div class="sel-bio">“${pBio}”</div>` : '');
+        html += `<div class="sel-dossier"><div class="sel-portrait">${portrait}</div><div class="sel-dossier-body"><div class="sel-dossier-head"><b>${pName}</b>${miracle}</div><div class="sel-service">${unitServiceRecord(e, this.world.tickCount, en)}</div>${bond}${memHtml}</div></div>`;
       }
       if (e.kind === 'building' && e.queue?.length) {
         const qName = locItemName(e.queue[0], defOfItem(e.queue[0]).name);

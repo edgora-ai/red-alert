@@ -1333,12 +1333,12 @@ const shots = [
     game.paused = true;
     ui.update();
   })()`, wait: 2 },
-  // PR #28 动态森林山火烧穿开路 + 战地残骸打捞回收 + 战友羁绊复仇 + 真实人物姓名/微故事档案与绝境生还勋章
+  // PR #28 深度物理战场互动（实车炭化残骸 + 真实焦木树桩走廊 + 有机尖焰林火动态照明）+ 活态人物电台肖像通讯与战友羁绊档案
   { name: 'gameplay-wildfire-stories', url: '?ff&map=standard&tod=dusk&weather=clear&quality=medium&seed=2333', prepare: `(() => {
-    const { world, game, camera, ui, renderer } = window.__dbg;
+    const { world, game, camera, ui, renderer, drama } = window.__dbg;
     world.fog.fill(2); world.fogVersion++;
     world.tickCount = 185 * 30;
-    // 在地图中寻找真实的茂密树林边缘（T.TREE === 1），东侧是大片林海、西侧是开阔草地（T.GRASS === 0）
+    // 在地图中寻找真实的茂密树林边缘（T.TREE === 1），东侧大片林海、西侧开阔草地（T.GRASS === 0）
     let fx = 46, fy = 52;
     outer: for (let ty = 26; ty < 68; ty++) {
       for (let tx = 26; tx < 68; tx++) {
@@ -1352,41 +1352,56 @@ const shots = [
         }
       }
     }
-    // 1) 将边缘 2 格树林烧穿为焦土新走廊（InstancedMesh 树木消失 + 焦黑地面），紧邻其后的真实树林燃起熊熊山火！
+    // 1) 边缘 2 格树林烧毁坍塌为 3D 焦黑树桩、倒伏焦木与炭化灰床；紧邻深林 4 格燃起有机尖焰山火 + 动态暖色点光照明
     for (const [bx, by] of [[fx, fy], [fx, fy + 1]]) {
       if (world.tileAt(bx, by) === 1) {
         world.tiles[world.idx(bx, by)] = 0;
         world.burnedTrees.add(bx + ',' + by);
       }
     }
-    for (const [tx, ty] of [[fx + 1, fy], [fx + 1, fy + 1], [fx + 2, fy], [fx + 1, fy - 1], [fx + 2, fy + 1]]) {
+    for (const [tx, ty] of [[fx + 1, fy], [fx + 1, fy + 1], [fx + 2, fy], [fx + 2, fy + 1]]) {
       if (world.tileAt(tx, ty) === 1) {
         world.wildfires.push({ key: tx + ',' + ty, tx, ty, side: 'player', ttl: 150, max: 210, spreadCd: 30 });
       }
     }
-    // 2) 两名烈焰喷火兵放火开路 + 老兵主角坦克（带真实人物档案 + 绝境生还勋章 + 5 杀战果）穿行新开辟的烧焦森林走廊！
-    const f1 = world.addUnit('player', 'flamer', fx - 1.3, fy - 0.8); f1.dir = 0.25;
-    const f2 = world.addUnit('player', 'flamer', fx - 1.1, fy + 1.8); f2.dir = -0.25;
-    world.fx.push({ type: 'flameJet', weapon: 'flameW', side: 'player', x1: f1.x, y1: f1.y, x2: fx + 1.4, y2: fy + 0.1, ttl: 12, max: 12 });
-    const heroTank = world.addUnit('player', 'cheetah', fx + 0.2, fy + 0.6);
-    heroTank.bornTick = 120; heroTank.kills = 5; heroTank.level = 2; heroTank.miracleMedal = true; heroTank.dir = 0.06; heroTank.overclock = 120;
-    // 3) 2 处实体化 3D 冒烟坦克残骸（纤细金色打捞环）+ 工程兵赶来现场拆解回收军费
+    // 2) 两名烈焰喷火兵烧穿林缘 + 老兵主角猎豹坦克（带战友羁绊、绝境生还勋章与真实战局记忆）压进焦木新通路
+    const f1 = world.addUnit('player', 'flamer', fx - 1.5, fy - 0.7); f1.dir = 0.22;
+    const f2 = world.addUnit('player', 'flamer', fx - 1.3, fy + 1.9); f2.dir = -0.24;
+    world.fx.push({ type: 'flameJet', weapon: 'flameW', side: 'player', x1: f1.x, y1: f1.y, x2: fx + 1.3, y2: fy + 0.1, ttl: 12, max: 12 });
+    const heroTank = world.addUnit('player', 'cheetah', fx - 0.1, fy + 0.55);
+    heroTank.bornTick = 120; heroTank.kills = 5; heroTank.level = 2; heroTank.miracleMedal = true; heroTank.dir = 0.08; heroTank.overclock = 120;
+    heroTank.bondPartner = { id: 8801, nameZh: '陆沉舟中尉', nameEn: 'Lt. Chen', kia: true };
+    heroTank.memories = [
+      { clock: '01:36', zh: '与陆沉舟中尉并肩击毁暴君重坦', en: 'Destroyed Tyrant alongside Lt. Chen' },
+      { clock: '02:54', zh: '目睹陆沉舟中尉殉职，誓死冲锋复仇', en: 'Witnessed Lt. Chen fall; swore vengeance' },
+    ];
+    // 3) 2 台克隆实车炭化 3D 坦克残骸（敌暴君/天启歪斜炮塔 + 炽红穿甲裂口 + 浓黑机油烟 + 纤细军用四角框）+ 工程兵现场拆解
     world.wrecks.push(
-      { id: 901, x: fx - 2.9, y: fy + 2.4, unitType: 'tyrant', side: 'enemy', value: 240, ttl: 900, max: 1080 },
-      { id: 902, x: fx - 3.6, y: fy - 1.7, unitType: 'apoc', side: 'enemy', value: 420, ttl: 880, max: 1080 },
+      { id: 901, x: fx - 2.9, y: fy + 2.3, unitType: 'tyrant', side: 'enemy', value: 240, ttl: 900, max: 1080 },
+      { id: 902, x: fx - 3.6, y: fy - 1.6, unitType: 'apoc', side: 'enemy', value: 420, ttl: 880, max: 1080 },
     );
-    const eng = world.addUnit('player', 'engineer', fx - 4.7, fy + 2.6); eng.dir = -0.1;
-    // 4) 错位分布三组飘字，画面层次清澈零遮挡
-    world.fx.push({ type: 'pulse', side: 'player', x: heroTank.x, y: heroTank.y, r: 4.0, ttl: 18, max: 20 });
-    world.fx.push({ type: 'text', text: '🔥 森林起火！烧穿开辟通路', color: '#ff903e', x: fx + 2.2, y: fy - 1.9, ttl: 60, max: 66 });
-    world.fx.push({ type: 'text', text: '🔥 替战友复仇 ×3!', color: '#ffe066', x: heroTank.x - 1.4, y: heroTank.y - 2.4, ttl: 60, max: 66 });
-    world.fx.push({ type: 'text', text: '🔧 回收残骸 +$240', color: '#ffd866', x: fx - 2.9, y: fy + 0.9, ttl: 60, max: 66 });
+    const eng = world.addUnit('player', 'engineer', fx - 4.3, fy + 2.5); eng.dir = -0.15;
+    // 4) 克制极简收益数字 + 左上角实战人物无线电肖像通讯（绝不堆砌廉价大字 Emoji 飘字！）
+    world.fx.push({ type: 'text', text: '+$240', color: '#ffd866', x: fx - 2.9, y: fy + 1.2, ttl: 42, max: 48 });
+    world.events.push({
+      type: 'characterComms',
+      speaker: 'armor',
+      tone: 'danger',
+      callsignZh: '周铁山军士 · 猎豹II主战坦克',
+      callsignEn: 'Sgt. Zhou · Cheetah II MBT',
+      titleZh: '战友殉职 · 穿林火线复仇',
+      titleEn: 'COMRADE FALLEN · FOREST BREACH',
+      lineZh: '“老陆的车组没能走出这片林子……全连引擎超频，碾过焦木，替他撕开敌军侧翼！”',
+      lineEn: '"Lt. Chen never made it out of those woods... Full overdrive—roll through the embers and break their flank!"',
+    });
+    drama?.consumeEvents(world.events, world);
+    world.events.length = 0;
     game.selection = new Set([heroTank.id]);
-    camera.x = fx + 0.1; camera.y = fy + 0.5; camera.dist = 14.8; camera.yaw = 0.28;
+    camera.x = fx - 0.5; camera.y = fy + 0.5; camera.dist = 14.2; camera.yaw = 0.28;
     renderer?.snapCamera?.();
-    renderer.animDt = 0.12;
+    renderer.animDt = 0.14;
     renderer.updateCamera();
-    for (let f = 0; f < 5; f++) {
+    for (let f = 0; f < 6; f++) {
       renderer.syncEntities();
       renderer.syncWildfiresAndWrecks();
       renderer.syncFx();
@@ -1396,7 +1411,7 @@ const shots = [
     game.paused = true;
     ui.update();
   })()`, wait: 2 },
-  // PR #28 战后英雄纪念碑（MVP 人物故事卡）+ 战役编年史时间轴专项视觉验收
+  // PR #28 战后英雄纪念碑（MVP 军用肖像 + 个人战局记忆 + 悼念阵亡战友条）+ 战役编年史时间轴专项视觉验收
   { name: 'gameplay-mvp-chronicle', url: '?ff&mission=bridge_hold&quality=medium&seed=2333', prepare: `(() => {
     const { world, game, ui, renderer } = window.__dbg;
     world.tickCount = 30 * 324;
@@ -1404,6 +1419,14 @@ const shots = [
     world.stats.enemy = { kills: 6, lost: 36, killsValue: 4100, mined: 19600, built: 12, superFired: 0, spent: 18400 };
     const vg = world.addUnit('player', 'vanguard', 32, 68);
     vg.kills = 9; vg.level = 2; vg.miracleMedal = true; vg.bornTick = 600;
+    vg.memories = [
+      { clock: '02:25', zh: '重伤濒危之际抢修归队〔死里逃生〕', en: 'Survived critical hull failure and rejoined the line' },
+      { clock: '04:45', zh: '浴血封王，晋升 Lv3 战区王牌', en: 'Promoted to Lv3 Theater Ace' },
+    ];
+    world.fallenHeroes = [
+      { id: 8801, type: 'cheetah', side: 'player', kills: 4, level: 1, bornTick: 300, diedTick: 6810, miracleMedal: false, kia: true, portrait: 'armor', persona: { zh: '陆沉舟中尉', en: 'Lt. Chen', bioZh: '', bioEn: '' } },
+      { id: 8802, type: 'flamer', side: 'player', kills: 3, level: 1, bornTick: 900, diedTick: 7620, miracleMedal: false, kia: true, portrait: 'infantry', persona: { zh: '夏晚晴中士', en: 'Cpl. Xia', bioZh: '', bioEn: '' } },
+    ];
     world.chronicle = [
       { tick: 1920, clock: '01:04', kind: 'wildfire', zh: '林区燃起熊熊山火，树林焚毁后开辟出新的装甲穿插走廊！', en: 'A roaring wildfire burned open a new tank corridor!' },
       { tick: 4350, clock: '02:25', kind: 'miracle', zh: '林澈上校 · 光棱统帅 绝境生还并满血重返前线，获颁「死里逃生」勋章！', en: 'Col. Lin survived critical hull failure (Miracle Survivor)!' },

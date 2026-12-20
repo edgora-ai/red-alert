@@ -26,7 +26,7 @@ import {
   scatterUnits, reverseMoveUnits, REVERSE_SPEED_MUL,
 } from './teamplay.js';
 import { initEnvironment, tickEnvironment, spawnSalvageWreck, igniteForestAround } from './environment.js';
-import { initChronicle, onUnitPromoted, onComradeFallen, checkMiracleSurvivor } from './chronicle.js';
+import { initChronicle, onUnitPromoted, onComradeFallen, checkMiracleSurvivor, onCombatKillBond } from './chronicle.js';
 import { pickGroupVoiceClass } from '../voiceCatalog.js';
 
 // 重型履带/机甲载具：行进中可直接碾压敌方步兵
@@ -290,12 +290,12 @@ export class World {
     if (isEpic) {
       this.fx.push({ type: 'shatter', x: e.x, y: e.y, r: e.kind === 'building' ? Math.max(e.w, e.h) * 0.85 : 1.35, side: e.side, ttl: 42, max: 42 });
     }
-    // 地面载具留下燃烧残骸 + 炮塔殉爆飞天演出；基洛夫坠毁引发二次巨爆
+    // 地面载具留下可打捞实体残骸（避免与旧 wreck 叠放）+ 炮塔殉爆飞天演出；基洛夫坠毁引发二次巨爆
+    const salvagedWreck = spawnSalvageWreck(this, e);
     if (e.kind === 'unit' && !fly && !UNITS[e.type]?.inf) {
-      this.fx.push({ type: 'wreck', x: e.x, y: e.y, ttl: 600, max: 600, heavy });
+      if (!salvagedWreck) this.fx.push({ type: 'wreck', x: e.x, y: e.y, ttl: 600, max: 600, heavy });
       if (heavy) this.fx.push({ type: 'turretPop', x: e.x, y: e.y, side: e.side, ttl: 52, max: 52 });
     }
-    spawnSalvageWreck(this, e);
     onComradeFallen(this, e);
     if (e.type === 'kirov') {
       this.fx.push({ type: 'kirovCrash', x: e.x, y: e.y, r: UNIT_SKILLS.kirov.crashRadius, ttl: 34, max: 34 });
@@ -310,6 +310,7 @@ export class World {
       killer.kills = (killer.kills || 0) + 1;
       const def = this.defOf(e);
       this.addXp(killer, Math.round((def.cost || 300) * 0.3 + (e.maxHp || 100) * 0.35));
+      onCombatKillBond(this, killer, e);
       if (this.rift) onRiftKill(this, e, killer);
       onRewardKill(this, e, killer);
     }

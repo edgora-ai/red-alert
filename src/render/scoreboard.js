@@ -1,7 +1,8 @@
 import { DIFFS, TICK_RATE, UNITS } from '../config.js';
 import { PAINTS } from '../sim/roster.js';
 import { isEn, locDiffName, locItemName, locRankLabel, locText } from '../i18n.js';
-import { pickMatchMvp } from '../sim/chronicle.js';
+import { pickMatchMvp, formatChronicleClock } from '../sim/chronicle.js';
+import { portraitSvg } from './drama.js';
 
 function clock(ticks) {
   const seconds = Math.ceil(ticks / TICK_RATE);
@@ -193,15 +194,23 @@ export function resultTable(world) {
 
   const mvp = pickMatchMvp(world);
   const logs = (world.chronicle || []).slice(-4);
+  const fallenList = (world.fallenHeroes || []).filter(f => !world.humanSide || world.allied(world.humanSide, f.side)).slice(-3);
+  const mvpMems = (mvp?.memories || []).slice(-2);
   const chronicleHtml = (mvp || logs.length) ? `<div class="debrief-chronicle">
     ${mvp ? `<div class="dc-mvp">
       <div class="dc-kicker">${en ? '★ BATTLE MVP · HONOR ROLL' : '★ 本场英雄榜 · 战地纪念碑'}</div>
-      <div class="dc-hero-head">
-        <strong>${escapeHtml(en ? mvp.persona.en : mvp.persona.zh)}</strong>
-        <span class="dc-status ${mvp.kia ? 'kia' : 'alive'}">${mvp.kia ? (en ? '✦ FALLEN HERO (KIA)' : '✦ 壮烈殉职 · 永垂不朽') : (en ? '★ SURVIVED' : '★ 荣耀凯旋')}</span>
+      <div class="dc-mvp-wrap">
+        <div class="dc-portrait">${portraitSvg(mvp.portrait || mvp.persona?.portrait || 'armor')}</div>
+        <div class="dc-mvp-body">
+          <div class="dc-hero-head">
+            <strong>${escapeHtml(en ? mvp.persona.en : mvp.persona.zh)}</strong>
+            <span class="dc-status ${mvp.kia ? 'kia' : 'alive'}">${mvp.kia ? (en ? '✦ FALLEN HERO (KIA)' : '✦ 壮烈殉职 · 永垂不朽') : (en ? '★ SURVIVED' : '★ 荣耀凯旋')}</span>
+          </div>
+          <div class="dc-meta">${escapeHtml(locItemName(mvp.type, UNITS[mvp.type]?.name || mvp.type))} · ${en ? 'Kills' : '击毁'} ${mvp.kills}${mvp.level > 0 ? ` · ★Lv${mvp.level + 1}` : ''}${mvp.miracleMedal ? (en ? ' · ✦ Miracle Survivor' : ' · ✦ 死里逃生') : ''}</div>
+          ${mvpMems.length ? `<ul class="dc-mems">${mvpMems.map(m => `<li><b>${m.clock}</b><span>${escapeHtml(en ? m.en : m.zh)}</span></li>`).join('')}</ul>` : `<p class="dc-bio">“${escapeHtml(en ? mvp.persona.bioEn : mvp.persona.bioZh)}”</p>`}
+        </div>
       </div>
-      <div class="dc-meta">${escapeHtml(locItemName(mvp.type, UNITS[mvp.type]?.name || mvp.type))} · ${en ? 'Kills' : '击毁'} ${mvp.kills}${mvp.level > 0 ? ` · ★Lv${mvp.level + 1}` : ''}${mvp.miracleMedal ? (en ? ' · ✦ Miracle Survivor' : ' · ✦ 死里逃生') : ''}</div>
-      <p class="dc-bio">“${escapeHtml(en ? mvp.persona.bioEn : mvp.persona.bioZh)}”</p>
+      ${fallenList.length ? `<div class="dc-memoriam"><span>${en ? 'IN MEMORIAM' : '悼念阵亡战友'}</span>${fallenList.map(f => `<em>${escapeHtml(en ? f.persona.en : f.persona.zh)} · ${en ? `${f.kills}K` : `${f.kills} 杀`} (${formatChronicleClock(f.diedTick)})</em>`).join('')}</div>` : ''}
     </div>` : ''}
     ${logs.length ? `<div class="dc-diary">
       <div class="dc-kicker">${en ? '📜 CAMPAIGN WAR CHRONICLE' : '📜 本场战役编年史'}</div>

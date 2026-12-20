@@ -3,7 +3,7 @@
 
 import { T, UNITS, TICK_RATE } from '../config.js';
 import { dist } from './util.js';
-import { recordChronicle } from './chronicle.js';
+import { recordChronicle, recordUnitMemory, emitCharacterComms } from './chronicle.js';
 
 export const ENV_RULES = {
   fireDuration: 7 * TICK_RATE,       // 单格林火燃烧 7 秒后烧毁为可通行平地
@@ -55,7 +55,15 @@ export function igniteForestAround(world, x, y, radius = 2.6, side = null) {
       en: 'A roaring wildfire erupted in the woods, burning open a new tank corridor!',
     });
     if (side === world.humanSide) {
-      world.fx.push({ type: 'text', text: '🔥 森林起火！烧穿开辟通路', color: '#ff8a36', x, y: y - 1.5, ttl: 66, max: 66 });
+      const scout = world.unitsOf(side).find(u => !u.dead && dist(u.x, u.y, x, y) <= 9);
+      if (scout) recordUnitMemory(world, scout, '引燃林火烧穿树林，开辟装甲通道', 'Torched the woods to carve an armor flanking corridor');
+      emitCharacterComms(world, scout, {
+        tone: 'gold',
+        titleZh: '林区起火 · 装甲走廊开辟中',
+        titleEn: 'FOREST WILDFIRE · CORRIDOR BREACH',
+        lineZh: '“树林烧起来了！等前面焦木倒塌，咱们的装甲连就能直接穿林包抄敌后！”',
+        lineEn: '"The treeline is burning! Once those trunks drop, our armor can punch straight through their flank!"',
+      });
     }
   }
   return lit;
@@ -182,7 +190,8 @@ export function tickEnvironment(world, applyDamageFn) {
       world.wrecks.splice(i, 1);
       world.fx.push({ type: 'pulse', side: salvager.side, x: wk.x, y: wk.y, r: 1.5, ttl: 14, max: 14 });
       if (salvager.side === world.humanSide) {
-        world.fx.push({ type: 'text', text: `🔧 回收残骸 +$${wk.value}`, color: '#ffd866', x: wk.x, y: wk.y - 1.3, ttl: 66, max: 66 });
+        world.fx.push({ type: 'text', text: `+$${wk.value}`, color: '#ffd866', x: wk.x, y: wk.y - 1.0, ttl: 48, max: 48 });
+        recordUnitMemory(world, salvager, `战地拆解残骸回收 +$${wk.value}`, `Salvaged battlefield wreckage (+$${wk.value})`);
         world.events.push({ type: 'ready', x: wk.x, y: wk.y });
       }
     }

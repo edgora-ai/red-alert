@@ -4,7 +4,7 @@ import { createMatch } from '../src/sim/match.js';
 import { T, WEAPONS, GAME_MODES, TICK_RATE } from '../src/config.js';
 import { fire } from '../src/sim/combat.js';
 import { ENV_RULES, igniteForestAround, onWorldLightning } from '../src/sim/environment.js';
-import { unitPersona, checkMiracleSurvivor, pickMatchMvp } from '../src/sim/chronicle.js';
+import { unitPersona, checkMiracleSurvivor, pickMatchMvp, onCombatKillBond } from '../src/sim/chronicle.js';
 import { resultTable } from '../src/render/scoreboard.js';
 import { setLang } from '../src/i18n.js';
 import { translateZhToEn } from '../src/i18nCatalog.js';
@@ -88,24 +88,31 @@ test('人物故事线、老兵阵亡战友复仇激昂、绝境生还勋章与�
   assert.equal(hero.miracleMedal, true);
   assert.ok(w.chronicle.some(c => c.kind === 'miracle'));
 
-  // 2) 老兵壮烈殉职 → 周围友军获得 5s 复仇超频并入祀阵亡英雄碑
-  const wing1 = w.addUnit('player', 'cheetah', 34, 48);
+  // 2) 并肩杀敌形成「战友羁绊」与个人战局记忆，随后老兵壮烈殉职 → 周围友军 5s 复仇超频 + 触发电台语音通讯 + 入祀阵亡英雄碑
+  const wing1 = w.addUnit('player', 'cheetah', 33, 48);
   const wing2 = w.addUnit('player', 'rifle', 32, 51);
+  const enemyTank = w.addUnit('enemy', 'tyrant', 36, 48);
+  onCombatKillBond(w, hero, enemyTank);
+  assert.ok(hero.bondPartner && hero.bondPartner.id === wing1.id, 'nearby wingman forms mutual battle buddy bond');
+  assert.ok(hero.memories?.length >= 2, 'killer records personal battle memories');
+  w._lastCommsTick = -999;
   w.killEntity(hero);
   assert.equal(wing1.overclock, 5 * TICK_RATE, 'nearby comrade enters 5s vengeance surge');
   assert.equal(wing2.overclock, 5 * TICK_RATE, 'nearby infantry enters 5s vengeance surge');
+  assert.equal(wing1.bondPartner?.kia, true, 'surviving buddy marks fallen partner as KIA');
+  assert.ok(w.events.some(ev => ev.type === 'characterComms' && ev.tone === 'danger'), 'vengeance surge emits character radio comms');
   assert.equal(w.fallenHeroes.length, 1);
   assert.ok(w.chronicle.some(c => c.kind === 'revenge'));
 
-  // 3) MVP 评选与赛后纪念碑 HTML（中英双语零中文残留校验）
+  // 3) MVP 评选与赛后纪念碑 HTML（含军用肖像、个人记忆、悼念阵亡战友条 + 中英零中文残留校验）
   const mvp = pickMatchMvp(w);
   assert.ok(mvp && mvp.id === hero.id && mvp.kia === true && mvp.miracleMedal === true);
   setLang('zh');
   const zhHtml = resultTable(w);
-  assert.ok(zhHtml.includes('本场英雄榜') && zhHtml.includes('壮烈殉职') && zhHtml.includes('本场战役编年史'));
+  assert.ok(zhHtml.includes('本场英雄榜') && zhHtml.includes('壮烈殉职') && zhHtml.includes('悼念阵亡战友') && zhHtml.includes('本场战役编年史'));
   setLang('en');
   const enHtml = resultTable(w);
-  assert.ok(enHtml.includes('BATTLE MVP') && enHtml.includes('FALLEN HERO') && enHtml.includes('CAMPAIGN WAR CHRONICLE'));
+  assert.ok(enHtml.includes('BATTLE MVP') && enHtml.includes('FALLEN HERO') && enHtml.includes('IN MEMORIAM') && enHtml.includes('CAMPAIGN WAR CHRONICLE'));
   assert.equal(/[\u4e00-\u9fff]/.test(enHtml), false, 'EN debrief chronicle HTML has zero CJK');
   setLang('zh');
 
