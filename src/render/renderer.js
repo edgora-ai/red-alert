@@ -9,12 +9,13 @@ import { entityOnHighGround } from '../sim/terrainOps.js';
 import { cargoUsed } from '../sim/garrison.js';
 import { PING_KINDS } from '../sim/teamplay.js';
 import {
-  EXHAUST_PROFILE, trackStyleForTile, pickUnitBark,
+  EXHAUST_PROFILE, trackStyleForTile, pickUnitBark, makeArchedBirdWingGeometry,
   StartledFlockSystem, ShellCasingSystem, WaterRippleSystem,
 } from './livingWorld.js';
 import { UnitBatches } from './unitBatches.js';
 import {
   buildUnitModel, buildBuildingModel, makeTree, makeTree2, makeGrassTuft, makeReeds, makeBush, makePebbles,
+  makeShoreBoulder, makeDriftwood,
   makeBarrier, makeLightPost, makeRock, makeOre, makeCrate, makeBarrel, makeSandbags, makeWreck,
   makeMineDerrick, makeCanyonPylon, makeHedgehog, makeRuinedWall,
   makeSnowPine, makeWillow, makeWildflowers, makeLilyPad, SIDE_COLORS,
@@ -573,33 +574,36 @@ export class Renderer {
     this.scene.add(m);
   }
 
-  // ---------- 高空盘旋飞鸟群（极克制微动态剪影，让战场天空真正活起来，暂停自动冻结） ----------
+  // ---------- 高空盘旋飞鸟群（真实比例多段弧翼 + 远空轻薄雾色剪影 + 绝不贴镜头穿帮） ----------
   buildSkyBirds() {
     if (this.lowfx) return;
     this.skyBirds = [];
-    const wingGeo = new THREE.BufferGeometry();
-    wingGeo.setAttribute('position', new THREE.Float32BufferAttribute([
-      0, 0, -0.05,  0.26, 0.02, 0.06,  0.04, 0, 0.08,
-    ], 3));
-    const birdMat = new THREE.MeshBasicMaterial({ color: 0x18222c, side: THREE.DoubleSide, transparent: true, opacity: 0.72 });
+    const wingGeo = makeArchedBirdWingGeometry();
+    const bodyGeo = new THREE.SphereGeometry(0.020, 6, 4);
+    bodyGeo.scale(0.85, 0.75, 2.4);
+    const birdMat = new THREE.MeshStandardMaterial({
+      color: 0x56626e, roughness: 0.85, metalness: 0.04, side: THREE.DoubleSide, transparent: true, opacity: 0.68,
+    });
     const w = this.world;
     for (let i = 0; i < 6; i++) {
       const g = new THREE.Group();
+      const body = new THREE.Mesh(bodyGeo, birdMat);
       const left = new THREE.Mesh(wingGeo, birdMat);
       const right = new THREE.Mesh(wingGeo, birdMat);
       right.scale.x = -1;
-      g.add(left, right);
+      g.add(body, left, right);
+      g.scale.setScalar(0.82 + (i % 3) * 0.10);
       g.renderOrder = 4;
       this.scene.add(g);
       this.skyBirds.push({
         g, left, right,
-        cx: w.w * (0.28 + (i % 3) * 0.22),
-        cz: w.h * (0.28 + Math.floor(i / 3) * 0.42),
+        cx: w.w * (0.24 + (i % 3) * 0.25),
+        cz: w.h * (0.24 + Math.floor(i / 3) * 0.48),
         rad: 7.5 + (i % 3) * 3.8,
-        alt: 8.6 + (i % 4) * 0.9,
-        spd: 0.14 + (i % 3) * 0.035,
+        alt: 4.2 + (i % 4) * 0.55,
+        spd: 0.15 + (i % 3) * 0.032,
         phase: i * 1.15,
-        flapSpd: 6.2 + (i % 3) * 1.1,
+        flapSpd: 9.5 + (i % 3) * 1.2,
       });
     }
   }
@@ -613,9 +617,12 @@ export class Renderer {
       const z = b.cz + Math.sin(a) * b.rad * 0.82;
       const vx = -Math.sin(a) * b.rad;
       const vz = Math.cos(a) * b.rad * 0.82;
-      b.g.position.set(x, b.alt + Math.sin(t * 0.8 + b.phase) * 0.35, z);
+      b.g.position.set(x, b.alt + Math.sin(t * 0.7 + b.phase) * 0.28, z);
+      b.g.rotation.order = 'YXZ';
       b.g.rotation.y = Math.atan2(vx, vz);
-      const flap = Math.sin(t * b.flapSpd + b.phase * 2.1) * 0.48;
+      b.g.rotation.z = -0.26; // 盘旋滑翔时柔和向内压坡
+      const glide = 0.5 + 0.5 * Math.sin(t * 0.85 + b.phase * 1.7);
+      const flap = glide > 0.55 ? Math.sin(t * b.flapSpd + b.phase * 2.1) * 0.42 : 0.10;
       b.left.rotation.z = flap;
       b.right.rotation.z = -flap;
     }
@@ -704,7 +711,7 @@ export class Renderer {
     inst(makeOre(), ores);
     // 战场道具：弹药箱/油桶/沙袋 + 水岸芦苇香蒲/垂柳/荷叶睡莲/野花草甸/林缘灌木/碎砾石/雪山寒松 + 桥头与前哨战术防线（纯装饰，不占格）
     const props = [[], [], []];
-    const reeds = [], bushes = [], pebbles = [], barriers = [], lamps = [];
+    const reeds = [], bushes = [], pebbles = [], shoreBoulders = [], driftwood = [], barriers = [], lamps = [];
     const willows = [], wildflowers = [], lilyPads = [], snowPines = [];
     const onBridge = (x, z) => w.bridges?.some(br => Math.abs(x - br.x) < br.width * 0.65 && z >= 39 && z <= 57);
     for (let ty = 2; ty < w.h - 2; ty++)
@@ -734,20 +741,46 @@ export class Renderer {
         if (curTile !== T.GRASS || w.bgrid[idx] !== -1) continue;
         if (w.rift?.sites.some(p => Math.hypot(p.x - tx, p.y - ty) < 5.5)) continue;
         let nearWater = false, nearRock = false, nearTree = false, nearOre = false;
+        let wdx = 0, wdz = 0;
         for (let dy = -1; dy <= 1; dy++) {
           for (let dx = -1; dx <= 1; dx++) {
             const nt = w.tileAt(tx + dx, ty + dy);
-            if (nt === T.WATER) nearWater = true;
+            if (nt === T.WATER) { nearWater = true; wdx += dx; wdz += dy; }
             else if (nt === T.ROCK) nearRock = true;
             else if (nt === T.TREE) nearTree = true;
             else if (nt === T.ORE) nearOre = true;
           }
         }
+        const wLen = Math.hypot(wdx, wdz) || 1;
+        wdx /= wLen; wdz /= wLen;
 
-        // 水岸芦苇香蒲与翠绿垂柳（紧贴河岸与湖湾，避开桥面）
-        if (nearWater && !onBr && seed > 0.42) {
-          const sc = 0.82 + s2 * 0.55;
-          reeds.push({ x: cx, y: heightAt(cx, cz), z: cz, sx: sc, sy: sc * (0.9 + seed * 0.35), sz: sc, ry: seed * 6.28 });
+        // 水岸芦苇香蒲（推近至真实湿沙滩水边，成簇错落分布）、湿润河滩卵石巨石、风化浮木与翠绿垂柳
+        if (nearWater && !onBr) {
+          const shoreX = tx + 0.5 + wdx * (0.34 + (seed - 0.5) * 0.28) + (s2 - 0.5) * 0.34;
+          const shoreZ = ty + 0.5 + wdz * (0.34 + (seed - 0.5) * 0.28) + (seed - 0.5) * 0.34;
+          if (seed > 0.36) {
+            const sc = 0.78 + s2 * 0.58;
+            reeds.push({ x: shoreX, y: heightAt(shoreX, shoreZ) - 0.02, z: shoreZ, sx: sc, sy: sc * (0.88 + seed * 0.38), sz: sc, ry: seed * 6.28 });
+          }
+          // 半浸浅水的自然河滩卵石群（打碎笔直水际线）
+          if (s2 > 0.54) {
+            const bx = tx + 0.5 + wdx * (0.48 + seed * 0.26) + (s2 - 0.5) * 0.38;
+            const bz = ty + 0.5 + wdz * (0.48 + seed * 0.26) + (seed - 0.5) * 0.38;
+            const bsc = 0.75 + seed * 0.78;
+            shoreBoulders.push({ x: bx, y: heightAt(bx, bz) - 0.04, z: bz, sx: bsc, sy: bsc * (0.72 + s2 * 0.36), sz: bsc, ry: (seed * 11 + s2 * 7) % 6.28 });
+          }
+          // 偶发搁浅沙岸的风化浮木
+          if (mapType !== 'maze' && seed > 0.87 && s2 < 0.45) {
+            const dx2 = tx + 0.5 + wdx * 0.36, dz2 = ty + 0.5 + wdz * 0.36;
+            driftwood.push({ x: dx2, y: heightAt(dx2, dz2) - 0.01, z: dz2, sx: 0.85 + s2 * 0.6, sy: 0.9, sz: 0.85 + s2 * 0.6, ry: Math.atan2(wdz, wdx) + (seed - 0.5) * 1.1 });
+          }
+          // 湿沙滩近水碎砾石（顺着河滩铺展而非退回草坪深处）
+          if (s2 > 0.36) {
+            const px = tx + 0.5 + wdx * (0.18 + seed * 0.32) + (s2 - 0.5) * 0.42;
+            const pz = ty + 0.5 + wdz * (0.18 + seed * 0.32) + (seed - 0.5) * 0.42;
+            const psc = 0.82 + seed * 0.75;
+            pebbles.push({ x: px, y: heightAt(px, pz) - 0.01, z: pz, sx: psc, sy: psc * 0.8, sz: psc, ry: seed * 6.28 });
+          }
         }
         if (nearWater && !onBr && mapType !== 'maze' && seed > 0.88 && s2 > 0.45) {
           const sc = 1.02 + seed * 0.48;
@@ -763,8 +796,8 @@ export class Renderer {
           const sc = 0.72 + s2 * 0.58;
           bushes.push({ x: cx, y: heightAt(cx, cz), z: cz, sx: sc, sy: sc, sz: sc, ry: s2 * 6.28 });
         }
-        // 岸边/岩麓/矿床边缘碎砾石
-        if (!onBr && ((nearWater && s2 > 0.64) || (nearRock && s2 > 0.62) || (nearOre && s2 > 0.68))) {
+        // 岩麓/矿床边缘碎砾石
+        if (!onBr && !nearWater && ((nearRock && s2 > 0.62) || (nearOre && s2 > 0.68))) {
           const sc = 0.75 + seed * 0.65;
           pebbles.push({ x: cx, y: heightAt(cx, cz), z: cz, sx: sc, sy: sc, sz: sc, ry: seed * 6.28 });
         }
@@ -896,6 +929,8 @@ export class Renderer {
     inst(makeWillow(), willows, treeWind);
     inst(makeWildflowers(), wildflowers, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.036, windBase: -0.08 } });
     inst(makeLilyPad(), lilyPads);
+    inst(makeShoreBoulder(), shoreBoulders);
+    inst(makeDriftwood(), driftwood);
     if (pebbles.length) {
       const pebModel = makePebbles();
       const pMeshes = [];
@@ -5351,7 +5386,7 @@ export class Renderer {
     this.syncAmbient();
     this.syncSkyBirds();
     this.scenic?.update(this.animDt, this.animTime);
-    this.flock?.update(this.animDt, this.animTime);
+    this.flock?.update(this.animDt, this.animTime, (x, z) => Math.max(-0.20, this.terrainField ? this.terrainField.heightAt(x, z) : 0));
     this.casings?.update(this.animDt);
     this.waterRipples?.update(this.animDt);
     if (this.animDt > 0 && this.trackPool?.length) {

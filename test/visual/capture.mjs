@@ -1305,13 +1305,14 @@ const shots = [
       renderer.stampTrack(hurt.x + i * 0.52, hurt.y + i * 0.12, hurt.dir, 1.12, { oil: i % 2 === 0 });
     }
     world.fx.push({ type: 'text', text: '装甲见底，请求支援！', color: '#ffae66', x: hurt.x - 0.4, y: hurt.y - 2.0, ttl: 55, max: 62 });
-    // 3) 河畔林木惊飞 8 只拍翼白鸟 + 河面柔和扩散水纹涟漪
-    renderer.flock?.flush?.(cx + 2.8, 0.4, cy - 2.6, 8);
-    renderer.flock?.update?.(0.35, 0.4);
-    for (let r = 0; r < 5; r++) {
-      renderer.waterRipples?.spawn?.(cx - 1.5 + r * 1.9, 48.2 + (r % 2) * 1.4, 0.35, 1.85, 1.3, 0.36);
+    // 3) 河畔林木惊飞 7 只真实比例的小巧林鸟（结伴斜掠过水面 + 地面柔和飞影），仅在天鹅游弋尾迹处泛起极淡自然水纹（不再乱铺 5 个荧光圈！）
+    renderer.flock?.flush?.(cx + 1.6, 0.35, cy - 2.3, 7, -0.58);
+    renderer.flock?.update?.(0.52, 0.65, (x, z) => Math.max(-0.20, renderer.terrainField ? renderer.terrainField.heightAt(x, z) : 0));
+    const swan0 = renderer.scenic?.swans?.[0];
+    if (swan0?.mesh?.visible) {
+      renderer.waterRipples?.spawn?.(swan0.mesh.position.x, swan0.mesh.position.z, 0.32, 1.15, 1.4, 0.24);
+      renderer.waterRipples?.update?.(0.38);
     }
-    renderer.waterRipples?.update?.(0.28);
     // 推进数帧使柴油启动尾气、战损黑烟、蓝白电焊火花与抛壳弹壳饱满可见
     game.selection = new Set([ace.id]);
     camera.x = cx - 0.6; camera.y = cy - 0.6; camera.dist = 13.8; camera.yaw = 0.26;

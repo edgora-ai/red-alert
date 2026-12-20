@@ -369,12 +369,12 @@ export function createTerrainField(world) {
       if (highRaw > 0 && waterRaw === 0 && !flatAny) {
         elev = highRaw * 0.88;
       } else {
-        // 1) 河床/湖泊自然下凹（中心 -0.74 ~ -0.94，岸线带有机弯曲过渡）
+        // 1) 河床/湖泊自然下凹（中心 -0.74 ~ -0.94，岸线带大幅自然曲折沙湾过渡，彻底破除尺规直线！）
         const waterMix = Math.max(waterRaw, sw * (1 - walkW));
-        if (waterMix > 0.05 && (!flatAny || waterRaw > 0.5)) {
-          const wobble = (fbm(x * 0.22, y * 0.22, 11) - 0.5) * 0.14;
-          const basin = smoothstep(0.08, 0.85, waterMix + wobble * (1 - waterRaw));
-          elev -= basin * (0.76 + fbm(x * 0.15, y * 0.15, 19) * 0.18);
+        if (waterMix > 0.04 && (!flatAny || waterRaw > 0.5)) {
+          const wobble = (fbm(x * 0.14, y * 0.14, 11) - 0.5) * 0.34 + (fbm(x * 0.36, y * 0.36, 37) - 0.5) * 0.14;
+          const basin = smoothstep(0.06, 0.86, waterMix + wobble * (1 - waterRaw * 0.85));
+          elev -= basin * (0.76 + fbm(x * 0.15, y * 0.15, 19) * 0.20);
         }
         // 2) 岩石山体/玄武岩台地真实隆起（中心 +0.90 ~ +2.45，带阶梯层理与脊线）
         const rockMix = Math.max(rockRaw, sr * (1 - walkW));
@@ -1134,9 +1134,22 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         float padRim = smoothstep(0.24, 0.38, sp.b + concNoise * 0.6) * (1.0 - smoothstep(0.42, 0.58, sp.b + concNoise * 0.6));
         albedo *= 1.0 - padRim * 0.26;
 
-        // 河岸湿润压暗与河床深水浸湿带 + 雷雨全图湿润反光
-        float wetShore = max(smoothstep(0.12, -0.28, vTerrWorldPos.y), uRainWet * 0.42);
-        albedo *= mix(1.0, 0.54, wetShore);
+        // 真实三段自然河滩地貌（平地草甸保持翠绿饱满，近水岸坡顺着大尺度河湾曲线有机渐变出暖沙卵石与湿泥水线！）
+        float coveShift = sin(vTerrWorldPos.x * 0.24 + detFar.r * 3.2) * 0.065;
+        float nearBank = smoothstep(0.010, -0.030, vTerrWorldPos.y + coveShift * smoothstep(0.18, -0.06, vTerrWorldPos.y));
+        float shoreWarp = coveShift * 1.6 + (detFar.r - 0.5) * 0.24 + (detNear.r - 0.5) * 0.12;
+        float bankH = vTerrWorldPos.y + shoreWarp * nearBank;
+        // 沙砾滩带：从河岸坡顶 (-0.01) 柔和过渡到水线 (-0.22)，混入暖灰河沙与细碎卵石质感
+        float beachMask = smoothstep(-0.005, -0.13, bankH) * nearBank * (1.0 - smoothstep(0.25, 0.55, concW));
+        vec3 pebbleGrain = mix(vec3(0.42, 0.38, 0.31), vec3(0.60, 0.53, 0.42), smoothstep(0.25, 0.78, detNear.g));
+        vec3 riverSand = mix(dirtCol * vec3(1.10, 1.02, 0.86), pebbleGrain, 0.44) * mix(0.82, 1.18, detNear.b);
+        albedo = mix(albedo, riverSand, beachMask * 0.88);
+        // 紧贴水线的潮湿深泥浸润带 + 河床砾石底色（透过透明浅水清晰可见）
+        float wetBand = smoothstep(-0.08, -0.26, bankH) * nearBank;
+        float wetShore = max(wetBand, uRainWet * 0.42);
+        albedo = mix(albedo, albedo * vec3(0.56, 0.54, 0.50), wetShore);
+        float submerged = smoothstep(-0.20, -0.45, vTerrWorldPos.y);
+        albedo = mix(albedo, vec3(0.13, 0.16, 0.14) * mix(0.75, 1.25, detNear.g), submerged * 0.58);
 
         // 高海拔雪山积雪覆盖 + 飘雪天气平地霜雪（顺微地形缝隙自然堆积，蓝白冷调反光）
         float upSlope = smoothstep(0.46, 0.86, vTerrWorldNormal.y + (detNear.r - 0.5) * 0.28);
@@ -1337,37 +1350,45 @@ export function buildWaterSurface(world, field, biome, fogUniforms) {
       varying float vDepth;
       #include <fog_pars_fragment>
       void main() {
-        if (vDepth < -0.02) discard;
         vec2 p = vWorldPos.xz;
-        // 三层对向滚动涟漪 + 浅水河床焦散光网 + 烈日波光碎闪 + 多道岸线涌浪白沫
-        vec2 uvA = p * 0.13 + vec2(uTime * 0.024, uTime * 0.016);
-        vec2 uvB = p * 0.25 + vec2(-uTime * 0.019, uTime * 0.028);
-        vec2 uvC = p * 0.36 + vec2(uTime * 0.034, -uTime * 0.021);
+        // 顺河谷方向自然流动的多频水波 + 大尺度岸线有机曲折扰动（彻底打碎直线网格水岸！）
+        float nFar = texture2D(uDetail, p * 0.065 + vec2(0.17, 0.31)).r;
+        float nMid = texture2D(uDetail, p * 0.18 + vec2(0.41, -0.22)).g;
+        vec2 uvA = p * 0.14 + vec2(-uTime * 0.036, uTime * 0.010);
+        vec2 uvB = p * 0.27 + vec2(-uTime * 0.022, -uTime * 0.018);
+        vec2 uvC = p * 0.40 + vec2(-uTime * 0.044, uTime * 0.015);
         float nA = texture2D(uDetail, uvA).r;
         float nB = texture2D(uDetail, uvB).r;
         float nC = texture2D(uDetail, uvC).g;
-        float ripple = (nA + nB) * 0.5;
+        float ripple = (nA * 0.55 + nB * 0.45);
 
-        float depthK = smoothstep(0.02, 0.56, vDepth);
-        vec3 col = mix(uShallow, uDeep, depthK);
-        // 细腻天光波纹明暗起伏（保持丝滑液态深水层次）
-        col *= mix(0.84, 1.24, ripple);
-        // 浅水河床透射焦散光网（清澈水流掠过浅滩沙石的商业级细节）
-        float shallowMask = smoothstep(0.01, 0.11, vDepth) * (1.0 - smoothstep(0.24, 0.56, vDepth));
-        float causticNet = pow(clamp(nA * nB * 2.15, 0.0, 1.0), 3.2);
-        col += vec3(0.14, 0.34, 0.38) * causticNet * shallowMask * 0.92;
-        // 紧致烈日波峰针尖碎阳高光（去掉大片白斑，呈现细腻丝绸波光与零星钻光）
-        float ridge = smoothstep(0.54, 0.76, ripple) * 0.14;
-        float glint = pow(smoothstep(0.75, 0.95, nA * nB * 1.55 + nC * 0.36), 3.0);
-        col += vec3(0.07, 0.16, 0.22) * ridge + vec3(0.68, 0.84, 0.94) * glint * (0.45 + 0.55 * depthK);
-        // 岸线精细碎浪白沫 + 轻拍河岸的动态细涌浪纹
-        float shoreEdge = 1.0 - smoothstep(0.0, 0.15, vDepth);
-        float lapWave = smoothstep(0.62, 0.96, sin(vDepth * 38.0 - uTime * 2.5 + nA * 4.8)) * (1.0 - smoothstep(0.03, 0.22, vDepth));
-        float foamBreak = smoothstep(0.32, 0.72, nA * 0.6 + nB * 0.4 + shoreEdge * 0.32);
-        float foam = clamp(shoreEdge * (0.30 + 0.62 * foamBreak) + lapWave * 0.34 * nB, 0.0, 1.0);
-        col = mix(col, vec3(0.54, 0.70, 0.78), foam * 0.72);
+        // 用大尺度河湾曲线 + 多频沙嘴扰动把直河岸真正揉弯成自然蜿蜒水湾
+        float coveWave = sin(p.x * 0.24 + nFar * 3.2) * 0.14 + (nFar - 0.5) * 0.34 + (nMid - 0.5) * 0.14;
+        float effDepth = vDepth + coveWave * (1.0 - smoothstep(0.0, 0.52, max(0.0, vDepth)));
+        if (effDepth < 0.0) discard;
 
-        float alpha = smoothstep(-0.01, 0.075, vDepth) * mix(0.76, 0.96, depthK);
+        // 写实深浅水色：清澈偏暖绿浅滩（透出湿润沙石河床）→ 沉静青灰深水河道（告别荧光塑料青边！）
+        float depthK = smoothstep(0.03, 0.62, effDepth);
+        vec3 naturalShallow = mix(uShallow * vec3(0.76, 0.84, 0.72), vec3(0.08, 0.18, 0.17), 0.35);
+        vec3 col = mix(naturalShallow, uDeep * vec3(0.95, 1.02, 1.05), depthK);
+        // 细腻流水波纹明暗与斜阳碎光（低频柔和天光 + 细碎微弱高光，不发白刺眼）
+        col *= mix(0.86, 1.18, ripple);
+        float shallowMask = smoothstep(0.02, 0.14, effDepth) * (1.0 - smoothstep(0.24, 0.55, effDepth));
+        float causticNet = pow(clamp(nA * nB * 2.0, 0.0, 1.0), 3.4);
+        col += vec3(0.11, 0.20, 0.18) * causticNet * shallowMask * 0.65;
+        float ridge = smoothstep(0.56, 0.80, ripple) * 0.10;
+        float glint = pow(smoothstep(0.78, 0.96, nA * nB * 1.5 + nC * 0.34), 3.2);
+        col += vec3(0.06, 0.11, 0.15) * ridge + vec3(0.64, 0.78, 0.86) * glint * (0.35 + 0.65 * depthK);
+
+        // 克制破碎的自然水边微沫（仅在局部波峰处轻触沙岸，绝不画成均匀发亮荧光条！）
+        float shoreEdge = (1.0 - smoothstep(0.0, 0.075, effDepth)) * smoothstep(0.0, 0.018, effDepth);
+        float lapWave = smoothstep(0.74, 0.98, sin(effDepth * 34.0 - uTime * 2.1 + nA * 5.2)) * (1.0 - smoothstep(0.02, 0.16, effDepth));
+        float breakMask = smoothstep(0.46, 0.82, nA * 0.55 + nC * 0.45);
+        float foam = clamp((shoreEdge * 0.55 + lapWave * 0.45) * breakMask, 0.0, 0.65);
+        col = mix(col, vec3(0.62, 0.70, 0.72), foam * 0.36);
+
+        // 真正清澈透明的浅水过渡：水边 0% 无缝融进湿沙滩 → 浅滩半透明显露河床卵石 → 深水渐趋浑厚
+        float alpha = smoothstep(0.0, 0.18, effDepth) * mix(0.32, 0.93, smoothstep(0.04, 0.56, effDepth));
 
         // 世界坐标战争迷雾同步压暗（物理线性值与地表完全一致）
         vec2 fowUv = clamp(p / uFogWorldSize, vec2(0.002), vec2(0.998));

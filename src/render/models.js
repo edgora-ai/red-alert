@@ -372,6 +372,45 @@ export function makePebbles() {
   return g;
 }
 
+// 河滩湿润鹅卵巨石群（半浸于清澈浅滩与湿沙之间，带圆润磨圆轮廓与苔藓微调，彻底打破直线水岸）
+export function makeShoreBoulder() {
+  const g = new THREE.Group();
+  const rocks = [
+    [0.19, 0x4e5250, 0.00, 0.06, 0.00, [1.35, 0.56, 1.05], 0.52],
+    [0.13, 0x5c5b53, 0.24, 0.04, 0.11, [1.18, 0.48, 0.92], 0.58],
+    [0.10, 0x424a44, -0.20, 0.035, -0.10, [1.22, 0.46, 1.10], 0.48],
+    [0.075, 0x67645a, 0.08, 0.025, -0.22, [1.10, 0.42, 0.95], 0.62],
+  ];
+  for (const [r, col, x, y, z, sc, rough] of rocks) {
+    const m = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(r, 1),
+      mat(col, { rough, metal: 0.05, noWear: true }),
+    );
+    m.position.set(x, y, z);
+    m.scale.set(...sc);
+    m.rotation.set(x * 3, z * 5, y * 4);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    g.add(m);
+  }
+  return g;
+}
+
+// 河滩风化浮木（冲刷至湿沙岸边的灰褐枯木段，赋予自然生态岁月感）
+export function makeDriftwood() {
+  const g = new THREE.Group();
+  const woodMat = mat(0x6b6052, { rough: 0.92, metal: 0.02, noWear: true });
+  const main = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.062, 0.78, 6), woodMat);
+  main.rotation.z = Math.PI / 2 - 0.03;
+  main.position.set(0, 0.038, 0);
+  const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.032, 0.30, 5), woodMat);
+  fork.rotation.z = Math.PI / 2 - 0.42;
+  fork.rotation.y = 0.55;
+  fork.position.set(0.18, 0.065, 0.08);
+  g.add(main, fork);
+  return g;
+}
+
 // 战术混凝土防撞护墩（Jersey Barrier：倒梯形混凝土主体 + 顶缘琥珀警示反光条，用于桥头与前哨防线）
 export function makeBarrier() {
   const g = new THREE.Group();
