@@ -5622,9 +5622,13 @@ export class Renderer {
         this.scene.add(ring);
       }
       const alpha = marker.ttl / marker.max;
-      const colorHex = marker.type === 'attack' ? 0xff7b72 : 0x7ee787;
+      const colorHex = marker.type === 'attack' ? 0xff7b72
+        : marker.type === 'patrol' ? 0x5ef2ff
+        : marker.type === 'special' ? 0xffd65c
+        : 0x7ee787;
+      const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(marker.x, marker.y)) : 0;
       ring.visible = true;
-      ring.position.set(marker.x, 0.07, marker.y);
+      ring.position.set(marker.x, gy + 0.07, marker.y);
       ring.scale.setScalar(0.5 + (1 - alpha) * 1.6);
       ring.material.color.setHex(colorHex);
       ring.material.opacity = alpha;
@@ -5785,8 +5789,9 @@ export class Renderer {
         const foe = w.hostile(w.localSide, hovered.side);
         const hoverRad = { falcon: 1.56, titan: 0.98, apoc: 1.08, kirov: 1.7, carrier: 1.9, gunship: 1.08 }[hovered.type] ?? 0.62;
         const r = hovered.kind === 'building' ? Math.max(hovered.w, hovered.h) * 0.64 : hoverRad;
+        const hGy = this.terrainField ? Math.max(0, this.terrainField.heightAt(hovered.x, hovered.y)) : 0;
         this.hoverRing.visible = true;
-        this.hoverRing.position.set(hovered.x, 0.065, hovered.y);
+        this.hoverRing.position.set(hovered.x, hGy + 0.07, hovered.y);
         this.hoverRing.scale.setScalar(r * (1 + Math.sin(this.animTime * 7) * 0.03));
         this.hoverRing.rotation.z = -this.animTime * (foe ? 1.3 : 0.6);
         this.hoverRing.material.color.setHex(foe ? 0xff6259 : hovered.side === 'neutral' ? 0xffd56b : 0x7df9ff);
@@ -6005,7 +6010,8 @@ export class Renderer {
       this.ghostPad.scale.set(def.w, def.h, 1);
       this.ghostEdge.scale.set(def.w, 1, def.h);
       const cx = game.mouseTile.tx + def.w / 2, cy = game.mouseTile.ty + def.h / 2;
-      this.ghostRoot.position.set(cx, 0, cy);
+      const gGy = this.terrainField ? Math.max(0, this.terrainField.heightAt(cx, cy)) : 0;
+      this.ghostRoot.position.set(cx, gGy, cy);
       // 放防御塔/修理厂时同步显示射程圈
       const range = def.weapon && WEAPONS[def.weapon] ? WEAPONS[def.weapon].range : def.repair ? ECON.repair.radius : 0;
       if (range > 0) {
@@ -6059,6 +6065,21 @@ export class Renderer {
       }
       return null;
     };
+    const groundAt = (x, y) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, y)) : 0);
+    // PR #45 贴合地形采样器：长距离队列/巡逻航线自动翻越坡道与高地台地，绝不穿模埋入地下
+    const samplePath = (nodes, lift = 0.12) => {
+      const out = [];
+      for (let i = 0; i < nodes.length - 1; i++) {
+        const a = nodes[i], b = nodes[i + 1];
+        const steps = Math.max(1, Math.min(10, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2.5)));
+        for (let s = (i === 0 ? 0 : 1); s <= steps; s++) {
+          const t = s / steps;
+          const sx = a.x + (b.x - a.x) * t, sy = a.y + (b.y - a.y) * t;
+          out.push(new THREE.Vector3(sx, groundAt(sx, sy) + lift, sy));
+        }
+      }
+      return out;
+    };
     for (const id of game.selection) {
       const e = w.entities.get(id);
       if (!e || e.kind !== 'unit' || e.side !== w.localSide || e.dead) continue;
@@ -6069,17 +6090,15 @@ export class Renderer {
         const p = orderPt(q);
         if (p) pts.push(p);
       }
-      // 巡逻画双端点连线（青色）
+      // 巡逻画双端点贴地连线（青色）
       if (e.order?.type === 'patrol') {
-        const geo = new THREE.BufferGeometry().setFromPoints([
-          new THREE.Vector3(e.order.x1, 0.1, e.order.y1),
-          new THREE.Vector3(e.order.x2, 0.1, e.order.y2),
-        ]);
+        const pPts = samplePath([{ x: e.order.x1, y: e.order.y1 }, { x: e.order.x2, y: e.order.y2 }], 0.13);
+        const geo = new THREE.BufferGeometry().setFromPoints(pPts);
         const line = new THREE.Line(geo, this._qPatrolMat);
         line.renderOrder = 6;
         g.add(line);
       }
-      // 固守/警戒画锚点圈（蓝=固守 / 琥珀=警戒）
+      // 固守/警戒画锚点圈（蓝=固守 / 琥珀=警戒，贴合高地地形）
       if (e.order?.type === 'hold' || e.order?.type === 'guard') {
         const ring = new THREE.Mesh(
           this._qWpGeo,
@@ -6089,14 +6108,14 @@ export class Renderer {
           }),
         );
         ring.rotation.x = -Math.PI / 2;
-        ring.position.set(e.order.x, 0.08, e.order.y);
+        ring.position.set(e.order.x, groundAt(e.order.x, e.order.y) + 0.09, e.order.y);
         ring.scale.setScalar(3);
         ring.renderOrder = 6;
         g.add(ring);
         continue;
       }
-      const v3 = [new THREE.Vector3(e.x, 0.1, e.y), ...pts.map(p => new THREE.Vector3(p.x, 0.1, p.y))];
-      if (v3.length < 2) continue; // 无目标无队列：不画
+      if (!pts.length) continue; // 无目标无队列：不画
+      const v3 = samplePath([{ x: e.x, y: e.y }, ...pts], 0.12);
       const ot = e.order?.type;
       const lineMat = (ot === 'attack' || ot === 'attackBridge' || ot === 'attackmove') ? this._qAtkMat
         : ot === 'fieldRepair' ? this._qRepMat
@@ -6108,7 +6127,7 @@ export class Renderer {
       for (const p of pts) {
         const m = new THREE.Mesh(this._qWpGeo, this._qWpMat);
         m.rotation.x = -Math.PI / 2;
-        m.position.set(p.x, 0.08, p.y);
+        m.position.set(p.x, groundAt(p.x, p.y) + 0.09, p.y);
         m.renderOrder = 6;
         g.add(m);
       }
