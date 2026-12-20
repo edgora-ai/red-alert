@@ -15,6 +15,7 @@ import {
 import {
   WreckManager, updateTurretPopFx, ConstructionRigSystem, buildUrbanRoadOverlay,
 } from './destructionSystem.js';
+import { FloatingTextSystem } from './floatingText.js';
 import { UnitBatches } from './unitBatches.js';
 import {
   buildUnitModel, buildBuildingModel, makeTree, makeTree2, makeGrassTuft, makeReeds, makeBush, makePebbles,
@@ -324,6 +325,7 @@ export class Renderer {
     this.headlightTex = headlightTexture();
     this.radarSweepTex = radarSweepTexture();
     this.headlightGeo = new THREE.PlaneGeometry(1.95, 1.15);
+    this.searchlightGeo = new THREE.PlaneGeometry(3.4, 1.55);
     this.reticleTex = reticleTexture();
     this.scorchPool = [];
     this.scorchCursor = 0;
@@ -401,6 +403,7 @@ export class Renderer {
     this.waterRipples = new WaterRippleSystem(this.scene, 40);
     this.wrecksMgr = new WreckManager(this.scene);
     this.constructRigs = new ConstructionRigSystem(this.scene);
+    this.floatText = new FloatingTextSystem(this.scene);
     this.secondaryBooms = [];
     this.scenic = new ScenicWorld(this);
     this.scenic.rebuild(this.world, this.terrainField, this.worldFog?.uniforms, this.terrainEnvUniforms);
@@ -1360,6 +1363,7 @@ export class Renderer {
         if (rec) {
           rec.group.visible = false;
           if (rec.ring) rec.ring.visible = false;
+          if (rec.armorArc) rec.armorArc.visible = false;
           if (rec.auraRing) rec.auraRing.visible = false;
           rec.health = rec.hitTime = rec.shownChip = undefined;
         }
@@ -1414,6 +1418,48 @@ export class Renderer {
           sweep.position.set(0, 0.18, 0);
           sweep.renderOrder = 6;
           group.userData.spin.obj.add(sweep);
+        }
+        // PR #31 防御塔/城市堡垒夜战与黄昏探照灯扫射光束（接敌自动锁定目标，待机缓慢巡逻扫射）
+        if (e.kind === 'building' && (e.type === 'laser' || e.type === 'railgun' || e.type === 'tesla' || e.type === 'bunker_civ') && this.headlightTex && this.searchlightGeo) {
+          const pivot = new THREE.Group();
+          pivot.position.set(0, 0.055, 0);
+          const isFoe = w.sides[e.side]?.faction === 'enemy';
+          const slMat = new THREE.MeshBasicMaterial({
+            map: this.headlightTex,
+            color: isFoe ? 0xffb978 : e.side === 'neutral' ? 0xffe4a8 : 0x9ceeff,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          });
+          const cone = new THREE.Mesh(this.searchlightGeo, slMat);
+          cone.rotation.x = -Math.PI / 2;
+          cone.position.set(e.type === 'bunker_civ' ? 2.45 : 2.1, 0, 0);
+          cone.renderOrder = 4;
+          pivot.add(cone);
+          pivot.visible = false;
+          group.add(pivot);
+          rec.searchlight = pivot;
+          rec.searchlightMat = slMat;
+        }
+        // PR #31 战车工厂/兵营生产线运转地面呼吸光晕（生产队列运行中可直观识别基地满负荷运转）
+        if (e.kind === 'building' && (e.type === 'factory' || e.type === 'barracks') && this.contactTex) {
+          const pgMat = new THREE.MeshBasicMaterial({
+            map: this.contactTex,
+            color: PAINT_HEX[paint] ?? 0x4ef0ff,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          });
+          const pg = new THREE.Mesh(new THREE.PlaneGeometry(e.w * 0.92, e.h * 0.92), pgMat);
+          pg.rotation.x = -Math.PI / 2;
+          pg.position.set(0, 0.048, e.h * 0.22);
+          pg.renderOrder = 3;
+          pg.visible = false;
+          group.add(pg);
+          rec.prodGlow = pg;
+          rec.prodGlowMat = pgMat;
         }
         if (e.kind === 'building') {
           this.terrainSplat?.stampBuildingPad?.(e);
@@ -1750,6 +1796,33 @@ export class Renderer {
         const pulse = 0.5 + 0.5 * Math.sin(this.animTime * (fusing ? 28 : 5.2) + e.id * 1.7);
         ud.strobe.material.emissiveIntensity = fusing ? (2.2 + pulse * 4.5) : (0.75 + pulse * 2.2);
         ud.strobe.scale.setScalar(fusing ? (1.15 + pulse * 0.45) : (0.9 + pulse * 0.22));
+      }
+      // PR #31 防御塔/城市堡垒夜战与黄昏探照灯扫射（白天自动熄灭，夜/黄昏/晨雾自动开启并追踪目标）
+      if (rec.searchlight && rec.searchlightMat) {
+        const tod = this.scenic?.tod || 'day';
+        const baseA = tod === 'night' ? 0.36 : tod === 'dusk' ? 0.25 : tod === 'dawn' ? 0.13 : 0;
+        const powered = e.side === 'neutral' || (!w.power[e.side]?.low && !(e.stun > 0));
+        if (baseA > 0 && powered) {
+          rec.searchlight.visible = true;
+          rec.searchlightMat.opacity = baseA * (0.92 + Math.sin(this.animTime * 3.1 + e.id) * 0.08);
+          const desired = e.targetId != null
+            ? -e.dir
+            : Math.sin(this.animTime * 0.62 + e.id * 1.37) * 1.25 + (e.id % 4) * 1.57;
+          const diff = ((desired - rec.searchlight.rotation.y + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+          rec.searchlight.rotation.y += diff * Math.min(1, dt * 6.5 || 0.25);
+        } else {
+          rec.searchlight.visible = false;
+        }
+      }
+      // PR #31 工厂/兵营生产线活跃脉动光晕
+      if (rec.prodGlow && rec.prodGlowMat) {
+        const active = (e.queue?.length || 0) > 0 && !w.power[e.side]?.low;
+        rec.prodGlow.visible = active;
+        if (active) {
+          const p = 0.5 + 0.5 * Math.sin(this.animTime * 4.4 + e.id);
+          rec.prodGlowMat.opacity = 0.14 + p * 0.16;
+          rec.prodGlow.scale.setScalar(0.92 + p * 0.14);
+        }
       }
       // 建筑生产车间工业活态火花与排气（生产队列运行中可肉眼看出基地满负荷运转）
       if (e.kind === 'building' && e.queue?.length > 0 && dt > 0 && (rec.prodFxT = (rec.prodFxT ?? 0.3) - dt) <= 0) {
@@ -2337,11 +2410,41 @@ export class Renderer {
         }
         const pulse = 1 + Math.sin(now / 180 + e.id) * 0.04;
         rec.ring.scale.setScalar(rec.r * pulse);
-        rec.ring.position.set(e.x, 0.06, e.y);
+        rec.ring.position.set(e.x, groundY + 0.06, e.y);
         if (this.reticleTex) rec.ring.rotation.z = this.animTime * 0.45 + e.id;
         rec.ring.material.opacity = 0.82 + Math.sin(now / 180 + e.id) * 0.16;
         rec.ring.visible = true;
-      } else if (rec.ring) rec.ring.visible = false;
+        // PR #31 选中重型装甲地面载具方向性前甲护盾弧（前 130° 青色重甲弧 + 后 105° 橙红引擎弱点提示，直观传达 1.45× 绕后暴击与倒车微操）
+        const showArmorArc = e.kind === 'unit' && UNITS[e.type]?.armor === 'heavy' && !UNITS[e.type]?.fly
+          && e.type !== 'harvester' && e.type !== 'mcv';
+        if (showArmorArc) {
+          if (!rec.armorArc) {
+            const ag = new THREE.Group();
+            const rIn = rec.r * 1.07, rOut = rec.r * 1.18;
+            const frontArc = new THREE.Mesh(
+              new THREE.RingGeometry(rIn, rOut, 20, 1, -1.13, 2.26),
+              new THREE.MeshBasicMaterial({ color: 0x5ef6ff, transparent: true, opacity: 0.64, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+            );
+            frontArc.rotation.x = -Math.PI / 2;
+            frontArc.renderOrder = 7;
+            const rearArc = new THREE.Mesh(
+              new THREE.RingGeometry(rIn + 0.01, rOut - 0.02, 16, 1, Math.PI - 0.92, 1.84),
+              new THREE.MeshBasicMaterial({ color: 0xff6b38, transparent: true, opacity: 0.44, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+            );
+            rearArc.rotation.x = -Math.PI / 2;
+            rearArc.renderOrder = 7;
+            ag.add(frontArc, rearArc);
+            rec.armorArc = ag;
+            this.scene.add(ag);
+          }
+          rec.armorArc.position.set(e.x, groundY + 0.068, e.y);
+          rec.armorArc.rotation.y = -e.dir;
+          rec.armorArc.visible = true;
+        } else if (rec.armorArc) rec.armorArc.visible = false;
+      } else {
+        if (rec.ring) rec.ring.visible = false;
+        if (rec.armorArc) rec.armorArc.visible = false;
+      }
 
       // PR #24 阵营史诗特种英雄脚下光环（5.5 格被动增益范围圈 + 贴身英雄指挥光环）
       if (e.kind === 'unit' && UNITS[e.type]?.auraRadius) {
@@ -2451,7 +2554,7 @@ export class Renderer {
         if (!sharedMaterials.has(m.material)) m.material.dispose();
         return;
       }
-      if (!m.isSprite && m.geometry !== this.headlightGeo) m.geometry.dispose();
+      if (!m.isSprite && m.geometry !== this.headlightGeo && m.geometry !== this.searchlightGeo) m.geometry.dispose();
       if (m.material.map && m.material.map !== this.contactTex && m.material.map !== this.reticleTex
         && m.material.map !== this.scorchTex && m.material.map !== this.moltenTex && m.material.map !== this.trackTex
         && m.material.map !== this.headlightTex && m.material.map !== this.radarSweepTex
@@ -2505,6 +2608,10 @@ export class Renderer {
     if (rec.ring) {
       this.scene.remove(rec.ring);
       this.disposeModel(rec.ring);
+    }
+    if (rec.armorArc) {
+      this.scene.remove(rec.armorArc);
+      this.disposeModel(rec.armorArc);
     }
     if (rec.siegeRing) {
       this.scene.remove(rec.siegeRing);
@@ -3517,6 +3624,11 @@ export class Renderer {
             });
           }
           if (isAce) this.addShake(0.18);
+          const ptx = Math.floor(f.x), pty = Math.floor(f.y);
+          if (w.spectating || (w.inBounds(ptx, pty) && w.fog[w.idx(ptx, pty)] === 2)) {
+            const pgy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+            this.floatText?.spawnKind('promote', f.x, pgy + 1.35, f.y, { level: f.level || 1 });
+          }
         }
         if (!f._mesh) {
           f._mesh = buildPromotePillar(f.x, f.y, f.level || 1);
@@ -3635,6 +3747,10 @@ export class Renderer {
           }
           this.addShake(f.chain ? 0.68 : 0.48);
           this.scenic?.notifyExplosion?.(f.x, f.y, r);
+          const ftx = Math.floor(f.x), fty = Math.floor(f.y);
+          if (w.spectating || (w.inBounds(ftx, fty) && w.fog[w.idx(ftx, fty)] === 2)) {
+            this.floatText?.spawnKind('fuelBlast', f.x, gy + 1.55, f.y, { chain: !!f.chain }, { force: !!f.chain });
+          }
         }
       } else if (f.type === 'weldArc') {
         // PR #31 工程师前线电弧焊修：高能蓝白焊接锯齿弧光 + 装甲接触点滚烫橙金飞溅焊花
@@ -3677,14 +3793,23 @@ export class Renderer {
             });
           }
           if (f.burst) this.particles.ring(f.x2, f.y2, 0.2, 1.85, 0x5ef6ff, 0.42);
+          const wtx = Math.floor(f.x2), wty = Math.floor(f.y2);
+          if (w.spectating || (w.inBounds(wtx, wty) && w.fog[w.idx(wtx, wty)] === 2)) {
+            this.floatText?.spawnKind('weld', f.x2, gy2 + 1.2, f.y2, { patch: !!f.burst, heal: f.burst ? '+35%' : '+24' }, { force: !!f.burst });
+          }
         }
         if (f._mats) for (const m of f._mats) m.opacity = a;
         if (f._flash) f._flash.scale.setScalar(0.75 + Math.random() * 0.55);
       } else if (f.type === 'flankCrit') {
-        // PR #21 侧背穿甲暴击：橙金扇形火花雨 + 锋锐破甲冲击环
+        // PR #21 侧背穿甲暴击：橙金扇形火花雨 + 锋锐破甲冲击环 + PR #31 3D 暴击飘字
         if (!f._done) {
           f._done = true;
           this.particles.ring(f.x, f.y, 0.15, 1.35, 0xffaa2b, 0.28);
+          const cGy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+          const ctx = Math.floor(f.x), cty = Math.floor(f.y);
+          if (w.spectating || (w.inBounds(ctx, cty) && w.fog[w.idx(ctx, cty)] === 2)) {
+            this.floatText?.spawnKind('flankCrit', f.x, cGy + 1.22, f.y);
+          }
           const baseDir = f.dir || 0;
           for (let i = 0; i < 16; i++) {
             const ang = baseDir + (Math.random() - 0.5) * 1.65;
@@ -4124,6 +4249,7 @@ export class Renderer {
     if (this.wildfireLight) this.wildfireLight.visible = false;
     this.wrecksMgr?.reset();
     this.constructRigs?.reset();
+    this.floatText?.reset();
     // 回收弹坑/熔岩/履带池，避免换局后着色器仍采样旧局已释放的 uFogMap
     for (const pool of [this.scorchPool, this.moltenPool, this.trackPool]) {
       if (!pool) continue;
@@ -5297,6 +5423,7 @@ export class Renderer {
       spawnScorch: (sx, sz, sr, hot) => this.spawnScorch(sx, sz, sr, hot),
     });
     this.constructRigs?.prune(w.entities);
+    this.floatText?.update(this.animDt, this.viewCam?.dist ?? this.cam?.dist ?? 24);
   }
 
   snapCamera() {
