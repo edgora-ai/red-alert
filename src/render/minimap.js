@@ -1,11 +1,14 @@
 // 小地图：地形预渲染 + 实体点 + 迷雾 + 视口框 + 雷达扫描 + 受击警报 ping，点击/拖动跳转视角
 
-import { T } from '../config.js';
+import { T, ECON } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { isMineVisibleTo } from '../sim/mines.js';
 import { SIDE_COLORS } from './models.js';
 import { PING_KINDS } from '../sim/teamplay.js';
 import { getBiome } from './terrain.js';
+
+const AIR_FLAGSHIPS = new Set(['kirov', 'carrier', 'gunship']);
+const HERO_BLIPS = new Set(['vanguard', 'volkov', 'titan', 'apoc']);
 
 // 未探索区保留 58% 半透深蓝暗幕，地图山河轮廓在战术小地图上依然可读
 const FOG_COLORS = ['rgba(6,13,22,0.58)', 'rgba(6,13,22,0.28)', null];
@@ -103,8 +106,8 @@ export class Minimap {
     }
     ctx.drawImage(this.terrain, 0, 0);
 
-    // 雷达扫描线（建有雷达站后启用）
-    if (!w.observing && w.buildingsOf(w.localSide).some(b => b.type === 'radar')) {
+    // 雷达扫描线（建有正常供电的雷达站后启用，低电或 EMP 瘫痪时自动暂停）
+    if (!w.observing && !w.power?.[w.localSide]?.low && w.buildingsOf(w.localSide).some(b => b.type === 'radar' && !(b.stun > 0))) {
       const a = (performance.now() / 1200) % (Math.PI * 2);
       const cx = this.cv.width / 2, cy = this.cv.height / 2;
       const grad = ctx.createLinearGradient(cx, cy, cx + Math.cos(a) * cx, cy + Math.sin(a) * cy);
@@ -118,7 +121,17 @@ export class Minimap {
       ctx.stroke();
     }
 
-    // 实体点（建筑带外框，单位实心）
+    // PR #36 燃烧中的野火林带（琥珀橙火点，在迷雾覆盖前绘制遵循视野规则）
+    for (const wf of w.wildfires ?? []) {
+      const fx = (wf.tx + 0.5) * s, fy = (wf.ty + 0.5) * s;
+      ctx.fillStyle = '#ff7b24';
+      ctx.fillRect(fx - 1.4, fy - 1.4, 2.8, 2.8);
+      ctx.fillStyle = '#ffe580';
+      ctx.fillRect(fx - 0.6, fy - 0.6, 1.2, 1.2);
+    }
+
+    // 实体点（建筑带外框，空中旗舰画定向翼标，英雄/泰坦画金边菱标，普通单位实心）
+    const flagships = [];
     for (const e of w.entities.values()) {
       if (!visibleToPlayer(w, e)) continue;
       ctx.fillStyle = SIDE_COLORS[w.paint(e.side)];
@@ -136,6 +149,8 @@ export class Minimap {
           ctx.lineWidth = 0.8;
           ctx.strokeRect(e.x * s - 2.2, e.y * s - 2.2, 4.4, 4.4);
         }
+      } else if (AIR_FLAGSHIPS.has(e.type) || HERO_BLIPS.has(e.type)) {
+        flagships.push(e);
       } else if (e.type === 'harvester') {
         // 矿车画方块：经济单位一眼与战斗单位（圆点）区分
         ctx.fillRect(e.x * s - 1.5, e.y * s - 1.5, 3, 3);
@@ -148,6 +163,92 @@ export class Minimap {
 
     // 迷雾
     ctx.drawImage(this.fogLayer, 0, 0);
+
+    // PR #36 高优先级空中旗舰定向翼标与传奇英雄/巨像菱标（浮于迷雾之上，一眼锁定战略核心）
+    for (const e of flagships) {
+      const ex = e.x * s, ey = e.y * s;
+      const col = SIDE_COLORS[w.paint(e.side)];
+      ctx.save();
+      ctx.translate(ex, ey);
+      if (AIR_FLAGSHIPS.has(e.type)) {
+        ctx.rotate(e.dir || 0);
+        const big = e.type === 'kirov' || e.type === 'carrier';
+        const r = big ? 5.2 : 4.2;
+        ctx.beginPath();
+        ctx.moveTo(r, 0);
+        ctx.lineTo(-r * 0.68, r * 0.72);
+        ctx.lineTo(-r * 0.28, 0);
+        ctx.lineTo(-r * 0.68, -r * 0.72);
+        ctx.closePath();
+        ctx.fillStyle = col;
+        ctx.strokeStyle = big ? '#fff0a8' : '#d6f8ff';
+        ctx.lineWidth = big ? 1.35 : 1.05;
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = col;
+        ctx.strokeStyle = '#ffe878';
+        ctx.lineWidth = 1.15;
+        ctx.fillRect(-2.4, -2.4, 4.8, 4.8);
+        ctx.strokeRect(-2.4, -2.4, 4.8, 4.8);
+      }
+      ctx.restore();
+    }
+
+    // PR #36 超级武器打击 & F4 空袭/饱和炮击小地图脉动预警准星圈
+    for (const st of w.strikes ?? []) {
+      const sx = st.x * s, sy = st.y * s;
+      const rad = Math.max(7, (ECON.super.radius || 7) * s);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(sx, sy, rad, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 62, 48, 0.20)';
+      ctx.fill();
+      ctx.strokeStyle = '#ff6248';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(sx - 5, sy); ctx.lineTo(sx + 5, sy);
+      ctx.moveTo(sx, sy - 5); ctx.lineTo(sx, sy + 5);
+      ctx.strokeStyle = '#ffe580';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (w.airStrikes?.length) {
+      // 按阵营与种类聚合成清晰的空袭/炮击打击标圈（避免 8 发火箭把小地图画糊）
+      const groups = new Map();
+      for (const st of w.airStrikes) {
+        const key = `${st.side}:${st.kind || 'air'}`;
+        const g = groups.get(key) || { side: st.side, kind: st.kind, x: 0, y: 0, n: 0, r: st.splash || 2.5 };
+        g.x += st.x; g.y += st.y; g.n++;
+        g.r = Math.max(g.r, st.splash || 2.5);
+        groups.set(key, g);
+      }
+      for (const g of groups.values()) {
+        const gx = (g.x / g.n) * s, gy = (g.y / g.n) * s;
+        const rad = Math.max(5.5, (g.kind === 'barrage' ? 4.4 : g.r + 1.1) * s);
+        const hostile = !w.spectating && w.hostile(w.localSide, g.side);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(gx, gy, rad, 0, Math.PI * 2);
+        ctx.fillStyle = hostile ? 'rgba(255, 76, 52, 0.22)' : 'rgba(92, 232, 255, 0.18)';
+        ctx.fill();
+        ctx.strokeStyle = hostile ? '#ff6a42' : '#6af0ff';
+        ctx.setLineDash([3, 2]);
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(gx - 3.5, gy); ctx.lineTo(gx + 3.5, gy);
+        ctx.moveTo(gx, gy - 3.5); ctx.lineTo(gx, gy + 3.5);
+        ctx.strokeStyle = hostile ? '#ffe16b' : '#ffffff';
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
 
     // M5 卫星扫描范围（青色脉冲虚线圆）
     for (const sc of w.scans ?? []) {
