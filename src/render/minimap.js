@@ -2,6 +2,7 @@
 
 import { T } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
+import { isMineVisibleTo } from '../sim/mines.js';
 import { SIDE_COLORS } from './models.js';
 import { PING_KINDS } from '../sim/teamplay.js';
 import { getBiome } from './terrain.js';
@@ -176,6 +177,13 @@ export class Minimap {
     }
 
     // M5 中场空投战术补给箱（金钻菱形标识，穿透迷雾全图可见）
+    // PR #33 潜伏反装甲地雷小地图精微标点（己方及反隐侦测到的敌方雷场）
+    for (const m of w.mines ?? []) {
+      if (!isMineVisibleTo(w, m, w.localSide)) continue;
+      ctx.fillStyle = w.allied(w.localSide, m.side) ? '#5ef6ff' : '#ff6b52';
+      ctx.fillRect(m.x * s - 1.1, m.y * s - 1.1, 2.2, 2.2);
+    }
+
     for (const c of w.crates ?? []) {
       const cx = c.x * s, cy = c.y * s;
       ctx.save();
