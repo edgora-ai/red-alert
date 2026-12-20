@@ -1278,6 +1278,61 @@ const shots = [
     game.paused = true;
     ui.update();
   })()`, wait: 2 },
+  // PR #27 活态世界与战场微故事（地形自适应持久车辙/柴油尾气/战损漏油电焊/抛射黄铜弹壳/惊飞林鸟/水面涟漪/单兵呼号履历）
+  { name: 'gameplay-living-world', url: '?ff&map=river&tod=dawn&weather=clear&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.fog.fill(2); world.fogVersion++;
+    world.tickCount = 138 * 30; // 02:18 战局时长以展现完整单兵服役履历
+    const cx = 48, cy = 53.6;
+    // 1) 主角老兵猎豹坦克（满勋章 + 4 杀战果 + 蜿蜒深色泥地双轨车辙 + 启动柴油黑烟 + 炮塔抛射黄铜弹壳）
+    const ace = world.addUnit('player', 'cheetah', cx - 1.2, cy - 0.6);
+    ace.bornTick = 0; ace.kills = 4; ace.level = 2; ace.dir = -0.32;
+    ace.path = [{ x: cx + 3.0, y: cy - 1.6 }]; ace.pathi = 0;
+    for (let i = 1; i <= 10; i++) {
+      const a = -0.32 - i * 0.045;
+      renderer.stampTrack(ace.x - i * 0.50 * Math.cos(a), ace.y - i * 0.50 * Math.sin(a), a, 0.96, { sharp: i === 5 || i === 6 });
+    }
+    // 炮塔侧甩出 5 枚闪亮黄铜弹壳 + 排气管滚滚柴油启动尾气
+    for (let k = 0; k < 5; k++) renderer.casings?.eject?.(ace.x + 0.1, 0.05, ace.y, ace.dir, 1.35);
+    world.fx.push({ type: 'muzzle', weapon: 'cannon', x: ace.x + 0.6, y: ace.y - 0.2, dir: ace.dir, big: true, ttl: 4, max: 4 });
+    // 2) 战损残血重坦拖着漏油黑渍与浓黑引擎烟返回修理厂（蓝白电焊维修火花 + 战地微语）
+    const repairBay = world.addBuilding('player', 'repair', Math.floor(cx - 5), Math.floor(cy + 1));
+    repairBay.buildAnim = 0; // 已建成的修理厂，直接展开电焊维修
+    const hurt = world.addUnit('player', 'tyrant', cx - 3.0, cy + 1.5);
+    hurt.bornTick = 300; hurt.kills = 2; hurt.hp = hurt.maxHp * 0.28; hurt.dir = Math.PI - 0.2;
+    hurt.path = [{ x: repairBay.x, y: repairBay.y }]; hurt.pathi = 0;
+    for (let i = 1; i <= 6; i++) {
+      renderer.stampTrack(hurt.x + i * 0.52, hurt.y + i * 0.12, hurt.dir, 1.12, { oil: i % 2 === 0 });
+    }
+    world.fx.push({ type: 'text', text: '装甲见底，请求支援！', color: '#ffae66', x: hurt.x - 0.4, y: hurt.y - 2.0, ttl: 55, max: 62 });
+    // 3) 河畔林木惊飞 8 只拍翼白鸟 + 河面柔和扩散水纹涟漪
+    renderer.flock?.flush?.(cx + 2.8, 0.4, cy - 2.6, 8);
+    renderer.flock?.update?.(0.35, 0.4);
+    for (let r = 0; r < 5; r++) {
+      renderer.waterRipples?.spawn?.(cx - 1.5 + r * 1.9, 48.2 + (r % 2) * 1.4, 0.35, 1.85, 1.3, 0.36);
+    }
+    renderer.waterRipples?.update?.(0.28);
+    // 推进数帧使柴油启动尾气、战损黑烟、蓝白电焊火花与抛壳弹壳饱满可见
+    game.selection = new Set([ace.id]);
+    camera.x = cx - 0.6; camera.y = cy - 0.6; camera.dist = 13.8; camera.yaw = 0.26;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.12;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    // 强制触发主角猎豹坦克启动瞬间的涡轮黑烟
+    const aceRec = renderer.meshMap.get(ace.id);
+    if (aceRec) { aceRec._wasMoving = false; aceRec.exT = 0; }
+    for (let f = 0; f < 5; f++) {
+      hurt.hp = Math.min(hurt.maxHp, hurt.hp + 2);
+      renderer.syncEntities();
+      renderer.syncFx();
+      renderer.casings?.update?.(0.05);
+      renderer.particles.update(0.09);
+    }
+    renderer.render();
+    game.paused = true;
+    ui.update();
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

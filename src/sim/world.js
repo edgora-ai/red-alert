@@ -151,6 +151,7 @@ export class World {
       cooldown: 0, scanCd: (this.nextId * 7) % 10, repathCd: 0,
       targetId: null, load: 0, flash: 0,
       level: 0, xp: 0, dmgMul: 1, // 老兵等级（0=新兵 Lv1）
+      bornTick: this.tickCount, kills: 0, // 个人服役履历（零随机数消耗，供战地呼号与故事展现）
     };
     if (def.harvester) u.order = { type: 'harvest' };
     if (type === 'titan') {
@@ -299,6 +300,7 @@ export class World {
       this.stats[killer.side].kills++;
       this.stats[killer.side].killsValue += this.defOf(e).cost || 0; // 击毁价值：战果质量维度
       if (killer.side === this.humanSide) this.events.push({ type: 'killConfirm' });
+      killer.kills = (killer.kills || 0) + 1;
       const def = this.defOf(e);
       this.addXp(killer, Math.round((def.cost || 300) * 0.3 + (e.maxHp || 100) * 0.35));
       if (this.rift) onRiftKill(this, e, killer);

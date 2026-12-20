@@ -658,6 +658,31 @@ export class ScenicWorld {
     }
   }
 
+  // PR #27 爆炸/炮击环境联动：惊散附近鹿群（飞奔扬尘）、驱散河面天鹅（水面涟漪）、触发基地地勤奔跑隐蔽
+  notifyExplosion(x, z, r = 1.2) {
+    const panicR = 13 + r * 2;
+    for (const d of this.deer) {
+      if (Math.hypot(d.x - x, d.z - z) < panicR) {
+        d.dir = Math.atan2(d.z - z, d.x - x) + (Math.random() - 0.5) * 0.45;
+        d.speed = 2.65;
+        d.stateT = 2.6;
+        this.r.particles?.dust?.(d.x, d.z);
+      }
+    }
+    for (const s of this.swans) {
+      const a = (this.r.animTime || 0) * s.spd + s.phase;
+      const sx = s.cx + Math.cos(a) * s.rx, sz = s.cz + Math.sin(a * 0.5) * s.rz;
+      if (Math.hypot(sx - x, sz - z) < panicR) {
+        s.spookT = 3.2;
+        this.r.waterRipples?.spawn?.(sx, sz, 0.25, 1.8, 1.2, 0.55);
+      }
+    }
+    for (const c of this.crew) {
+      const cx = c.x1 + (c.x2 - c.x1) * c.t, cz = c.z1 + (c.z2 - c.z1) * c.t;
+      if (Math.hypot(cx - x, cz - z) < 16) c.alertT = 5.5;
+    }
+  }
+
   // ---------- 帧更新（暂停时 dt=0 完全冻结） ----------
   update(dt, animTime) {
     const w = this.world;
@@ -834,20 +859,39 @@ export class ScenicWorld {
     }
 
     for (const s of this.swans) {
-      const a = animTime * s.spd + s.phase;
+      if (dt > 0 && (s.spookT || 0) > 0) s.spookT = Math.max(0, s.spookT - dt);
+      const speedMul = (s.spookT || 0) > 0 ? 2.4 : 1;
+      s.angle = (s.angle ?? s.phase) + dt * s.spd * speedMul;
+      const a = s.angle;
       const x = s.cx + Math.cos(a) * s.rx;
       const z = s.cz + Math.sin(a * 0.5) * s.rz;
       s.mesh.visible = isSeen(x, z);
       if (!s.mesh.visible) continue;
-      const vx = -Math.sin(a) * s.rx * s.spd;
-      const vz = Math.cos(a * 0.5) * s.rz * s.spd * 0.5;
-      s.mesh.position.set(x, -0.205 + Math.sin(animTime * 2.8 + s.phase) * 0.012, z);
+      // 躲避靠近的武装两栖登陆艇
+      if (dt > 0 && !(s.spookT > 0)) {
+        for (const e of w.entities.values()) {
+          if (e.kind === 'unit' && !e.dead && e.type === 'hovercraft' && Math.hypot(e.x - x, e.y - z) < 4.2) {
+            s.spookT = 2.6;
+            break;
+          }
+        }
+      }
+      const vx = -Math.sin(a) * s.rx * s.spd * speedMul;
+      const vz = Math.cos(a * 0.5) * s.rz * s.spd * 0.5 * speedMul;
+      s.mesh.position.set(x, -0.205 + Math.sin(animTime * (speedMul > 1 ? 6.5 : 2.8) + s.phase) * 0.016, z);
       s.mesh.rotation.y = -Math.atan2(vz, vx);
+      // 游弋尾波涟漪
+      if (dt > 0 && (s.ripT = (s.ripT ?? Math.random()) - dt) <= 0) {
+        s.ripT = speedMul > 1 ? 0.35 : 0.95;
+        this.r.waterRipples?.spawn?.(x, z, 0.20, speedMul > 1 ? 1.5 : 0.95, 1.35, 0.34);
+      }
     }
 
     for (const c of this.crew) {
       if (dt > 0) {
-        c.t += c.dirSign * c.spd * dt;
+        if ((c.alertT || 0) > 0) c.alertT = Math.max(0, c.alertT - dt);
+        const pace = (c.alertT || 0) > 0 ? 2.2 : 1;
+        c.t += c.dirSign * c.spd * pace * dt;
         if (c.t >= 1) { c.t = 1; c.dirSign = -1; }
         else if (c.t <= 0) { c.t = 0; c.dirSign = 1; }
       }
@@ -855,13 +899,25 @@ export class ScenicWorld {
       const z = c.z1 + (c.z2 - c.z1) * c.t;
       c.mesh.visible = isSeen(x, z);
       if (!c.mesh.visible) continue;
+      // 附近有己方装甲车经过时停步挥动荧光引导棒致意
+      let marshaling = false;
+      for (const e of w.entities.values()) {
+        if (e.kind === 'unit' && !e.dead && !!e.path && Math.hypot(e.x - x, e.y - z) < 4.5) {
+          marshaling = true;
+          c.mesh.rotation.y = -Math.atan2(e.y - z, e.x - x);
+          break;
+        }
+      }
       c.mesh.position.set(x, heightAt(x, z), z);
-      c.mesh.rotation.y = -Math.atan2((c.z2 - c.z1) * c.dirSign, (c.x2 - c.x1) * c.dirSign);
+      if (!marshaling) c.mesh.rotation.y = -Math.atan2((c.z2 - c.z1) * c.dirSign, (c.x2 - c.x1) * c.dirSign);
       const { legs, arm } = c.mesh.userData;
-      const walk = animTime * 7.5 + c.phase;
-      legs[0].rotation.z = Math.sin(walk) * 0.42;
-      legs[1].rotation.z = -Math.sin(walk) * 0.42;
-      arm.rotation.x = Math.sin(animTime * 4.5 + c.phase) * 0.45 - 0.35;
+      const strideRate = (c.alertT || 0) > 0 ? 15 : 7.5;
+      const walk = animTime * strideRate + c.phase;
+      legs[0].rotation.z = marshaling ? 0 : Math.sin(walk) * 0.42;
+      legs[1].rotation.z = marshaling ? 0 : -Math.sin(walk) * 0.42;
+      arm.rotation.x = marshaling
+        ? Math.sin(animTime * 11 + c.phase) * 0.85 - 0.55
+        : Math.sin(animTime * 4.5 + c.phase) * 0.45 - 0.35;
     }
   }
 }
