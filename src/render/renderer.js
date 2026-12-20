@@ -1516,6 +1516,7 @@ export class Renderer {
           if (rec.ring) rec.ring.visible = false;
           if (rec.armorArc) rec.armorArc.visible = false;
           if (rec.crippleRing) rec.crippleRing.visible = false;
+          if (rec.airShadow) rec.airShadow.visible = false;
           if (rec.auraRing) rec.auraRing.visible = false;
           rec.health = rec.hitTime = rec.shownChip = undefined;
         }
@@ -2016,6 +2017,66 @@ export class Renderer {
           const p = 0.5 + 0.5 * Math.sin(this.animTime * 4.4 + e.id);
           rec.prodGlowMat.opacity = 0.14 + p * 0.16;
           rec.prodGlow.scale.setScalar(0.92 + p * 0.14);
+        }
+      }
+      // PR #35 高空飞行器地面投影阴影 + 垂直高度引导标线（基洛夫/空天航母/无人机真实地面落点一目了然）
+      if (e.kind === 'unit' && FLY_Y[e.type]) {
+        if (!rec.airShadow && this.contactTex) {
+          const ag = new THREE.Group();
+          const sh = new THREE.Mesh(
+            new THREE.PlaneGeometry(rec.r * 1.9, rec.r * 1.25),
+            new THREE.MeshBasicMaterial({ map: this.contactTex, color: 0x040a14, transparent: true, opacity: 0.56, depthWrite: false }),
+          );
+          sh.rotation.x = -Math.PI / 2;
+          sh.position.y = 0.032;
+          sh.renderOrder = 3;
+          const tCol = w.hostile(w.localSide, e.side) ? 0xff6b52 : 0x5ef6ff;
+          const footRing = new THREE.Mesh(
+            new THREE.RingGeometry(0.32, 0.42, 24),
+            new THREE.MeshBasicMaterial({ color: tCol, transparent: true, opacity: 0.48, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+          );
+          footRing.rotation.x = -Math.PI / 2;
+          footRing.position.y = 0.05;
+          footRing.renderOrder = 5;
+          const tetherGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.05, 0), new THREE.Vector3(0, 1, 0)]);
+          const tether = new THREE.Line(
+            tetherGeo,
+            new THREE.LineBasicMaterial({ color: tCol, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false }),
+          );
+          tether.renderOrder = 5;
+          ag.add(sh, footRing, tether);
+          ag.userData = { sh, footRing, tether };
+          rec.airShadow = ag;
+          this.scene.add(ag);
+        }
+        if (rec.airShadow) {
+          rec.airShadow.visible = true;
+          rec.airShadow.position.set(e.x, groundY, e.y);
+          rec.airShadow.rotation.y = -e.dir;
+          const showTether = this.game?.selection?.has(e.id) || this.game?.hoverId === e.id || e.type === 'kirov' || e.type === 'carrier';
+          const altGap = Math.max(0.2, gy - groundY - 0.15);
+          rec.airShadow.userData.footRing.visible = showTether;
+          rec.airShadow.userData.tether.visible = showTether;
+          if (showTether) rec.airShadow.userData.tether.scale.set(1, altGap, 1);
+        }
+      }
+      // PR #35 防御塔低电停摆 / EMP 瘫痪 3D 警示闪电标牌（双方进攻/防守态势瞬时可读）
+      if (e.kind === 'building' && e.weapon) {
+        const isOffline = !!(w.power[e.side]?.low || e.stun > 0);
+        if (isOffline && typeof document !== 'undefined') {
+          if (!rec.offlineIcon) {
+            const tex = this._getOfflineBoltTex();
+            const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
+            sp.scale.set(0.76, 0.76, 1);
+            sp.renderOrder = 22;
+            rec.group.add(sp);
+            rec.offlineIcon = sp;
+          }
+          rec.offlineIcon.visible = true;
+          rec.offlineIcon.position.set(0, rec.topY + 0.56 + Math.sin(this.animTime * 6 + e.id) * 0.07, 0);
+          rec.offlineIcon.material.opacity = 0.68 + 0.32 * Math.sin(this.animTime * 9 + e.id);
+        } else if (rec.offlineIcon) {
+          rec.offlineIcon.visible = false;
         }
       }
       // 建筑生产车间工业活态火花与排气（生产队列运行中可肉眼看出基地满负荷运转）
@@ -2867,6 +2928,40 @@ export class Renderer {
       this.scene.remove(rec.auraRing);
       this.disposeModel(rec.auraRing);
     }
+    if (rec.airShadow) {
+      this.scene.remove(rec.airShadow);
+      this.disposeModel(rec.airShadow);
+    }
+  }
+
+  _getOfflineBoltTex() {
+    if (this._offlineBoltTex) return this._offlineBoltTex;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const c = cv.getContext('2d');
+    c.beginPath();
+    c.arc(32, 32, 26, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(42, 10, 12, 0.90)';
+    c.fill();
+    c.lineWidth = 4;
+    c.strokeStyle = '#ff684a';
+    c.stroke();
+    // 锐利矢量闪电图标（离线/断电全球通用视觉符号）
+    c.beginPath();
+    c.moveTo(36, 12);
+    c.lineTo(19, 35);
+    c.lineTo(31, 35);
+    c.lineTo(26, 52);
+    c.lineTo(45, 28);
+    c.lineTo(33, 28);
+    c.closePath();
+    c.fillStyle = '#ffe159';
+    c.fill();
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.userData.shared = true;
+    this._offlineBoltTex = tex;
+    return tex;
   }
 
   flashEntity(rec, intensity, side) {
