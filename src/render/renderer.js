@@ -5273,6 +5273,7 @@ export class Renderer {
     for (const m of this.zoneRings ?? []) { this.scene.remove(m); this.disposeModel(m); }
     if (this.zoneRings) this.zoneRings.length = 0;
     if (this.powerAimRing) this.powerAimRing.visible = false;
+    if (this.superAimRing) this.superAimRing.visible = false;
     if (this.formationGroup) {
       this.scene.remove(this.formationGroup);
       this.disposeModel(this.formationGroup);
@@ -5823,62 +5824,164 @@ export class Renderer {
       this.rallyLine.visible = this.rallyFlag.visible = false;
     }
 
-    // 超武瞄准：落点预览圈跟随鼠标（青色杀伤半径圈 + 中心点，与实际打击半径一致）
+    // PR #44 商业级超武瞄准全息标尺：阵营分色（蓝军离子炮天顶轨道锁定柱 / 红军核弹辐射三叶警告环）、贴合高地地形与旋转准星
     if (game.superTargeting && game.mouseTile) {
+      const R = ECON.super.radius;
+      const isNuke = w.sides?.[w.localSide]?.faction === 'enemy';
       if (!this.superAimRing) {
         const g = new THREE.Group();
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(ECON.super.radius - 0.16, ECON.super.radius, 48),
-          new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, fog: false }),
-        );
-        ring.rotation.x = -Math.PI / 2;
-        ring.renderOrder = 6;
-        const dot = new THREE.Mesh(
-          new THREE.CircleGeometry(0.26, 20),
-          new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.9, depthWrite: false, fog: false }),
-        );
-        dot.rotation.x = -Math.PI / 2;
-        dot.renderOrder = 6;
-        g.add(ring, dot);
+        const priMat = new THREE.MeshBasicMaterial({
+          color: 0x5ef2ff, transparent: true, opacity: 0.88, side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+        });
+        const accMat = new THREE.MeshBasicMaterial({
+          color: 0xd8fbff, transparent: true, opacity: 0.80, side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+        });
+        const fillMat = new THREE.MeshBasicMaterial({
+          color: 0x5ef2ff, transparent: true, opacity: 0.065, side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+        });
+        const beamMat = new THREE.MeshBasicMaterial({
+          color: 0x5ef2ff, transparent: true, opacity: 0.14, side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+        });
+        const outerRing = new THREE.Mesh(new THREE.RingGeometry(R - 0.12, R, 72), priMat);
+        outerRing.rotation.x = -Math.PI / 2; outerRing.renderOrder = 8;
+        const innerRing = new THREE.Mesh(new THREE.RingGeometry(R * 0.45 - 0.06, R * 0.45, 56), accMat);
+        innerRing.rotation.x = -Math.PI / 2; innerRing.renderOrder = 8;
+        const fill = new THREE.Mesh(new THREE.CircleGeometry(R - 0.12, 56), fillMat);
+        fill.rotation.x = -Math.PI / 2; fill.renderOrder = 6;
+        const centerRing = new THREE.Mesh(new THREE.RingGeometry(0.24, 0.36, 24), accMat);
+        centerRing.rotation.x = -Math.PI / 2; centerRing.renderOrder = 9;
+        // 4 条精准十字主准星臂
+        for (let k = 0; k < 4; k++) {
+          const a = k * (Math.PI / 2);
+          const armLen = R * 0.48;
+          const arm = new THREE.Mesh(new THREE.PlaneGeometry(armLen, 0.08), accMat);
+          arm.rotation.x = -Math.PI / 2;
+          arm.rotation.z = -a;
+          arm.position.set(Math.cos(a) * (R * 0.78), 0.006, Math.sin(a) * (R * 0.78));
+          arm.renderOrder = 9;
+          g.add(arm);
+        }
+        // 旋转层：外圈 4 段象限角括弧 + 内圈 3 段辐射/汇聚扇弧
+        const spinGroup = new THREE.Group();
+        for (let k = 0; k < 4; k++) {
+          const a0 = k * (Math.PI / 2);
+          const brk = new THREE.Mesh(new THREE.RingGeometry(R + 0.16, R + 0.30, 14, 1, a0 + 0.24, Math.PI / 2 - 0.48), priMat);
+          brk.rotation.x = -Math.PI / 2; brk.renderOrder = 9;
+          spinGroup.add(brk);
+        }
+        for (let k = 0; k < 3; k++) {
+          const a0 = k * ((Math.PI * 2) / 3);
+          const sec = new THREE.Mesh(new THREE.RingGeometry(R * 0.20, R * 0.33, 12, 1, a0 + 0.30, (Math.PI * 2) / 3 - 0.60), accMat);
+          sec.rotation.x = -Math.PI / 2; sec.renderOrder = 8;
+          spinGroup.add(sec);
+        }
+        // 天顶激光指引柱（从高空垂直锁定落点，任意视角一目了然）
+        const orbitalBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.32, 12, 12, 1, true), beamMat);
+        orbitalBeam.position.y = 6.0;
+        orbitalBeam.renderOrder = 9;
+        g.add(outerRing, innerRing, fill, centerRing, spinGroup, orbitalBeam);
+        g.userData = { priMat, accMat, fillMat, beamMat, spinGroup, orbitalBeam };
         this.superAimRing = g;
         this.scene.add(g);
       }
+      const u = this.superAimRing.userData;
+      const priHex = isNuke ? 0xff5a36 : 0x5ef2ff;
+      const accHex = isNuke ? 0xffd252 : 0xd8fbff;
+      u.priMat.color.setHex(priHex);
+      u.accMat.color.setHex(accHex);
+      u.fillMat.color.setHex(priHex);
+      u.beamMat.color.setHex(priHex);
+      const ax = game.mouseTile.tx + 0.5, az = game.mouseTile.ty + 0.5;
+      const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(ax, az)) : 0;
+      const pulse = 0.5 + 0.5 * Math.sin(this.animTime * 6.5);
       this.superAimRing.visible = true;
-      this.superAimRing.position.set(game.mouseTile.tx + 0.5, 0.08, game.mouseTile.ty + 0.5);
-      this.superAimRing.scale.setScalar(1 + Math.sin(performance.now() / 200) * 0.04);
+      this.superAimRing.position.set(ax, gy + 0.09, az);
+      this.superAimRing.scale.set(1 + pulse * 0.024, 1, 1 + pulse * 0.024);
+      u.spinGroup.rotation.y = this.animTime * (isNuke ? -0.95 : 0.85);
+      u.beamMat.opacity = (isNuke ? 0.11 : 0.16) + pulse * 0.06;
     } else if (this.superAimRing) {
       this.superAimRing.visible = false;
     }
 
-    // M5 指挥官支援技能瞄准圈（按 POWERS[id].radius 与阵营色实时缩放预览）
+    // PR #44 商业级指挥官支援技能瞄准标尺（F2/F3/F4：贴合地形、纤细外框+旋转内环+十字准星+F4 空袭/炮击航向箭头走廊）
     if (game.powerTarget && game.mouseTile && POWERS[game.powerTarget]) {
       const pdef = POWERS[game.powerTarget];
       if (!this.powerAimRing) {
         const g = new THREE.Group();
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(0.92, 1.0, 48),
-          new THREE.MeshBasicMaterial({ color: 0x59e9ff, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, fog: false }),
-        );
-        ring.rotation.x = -Math.PI / 2;
-        ring.renderOrder = 6;
-        const fill = new THREE.Mesh(
-          new THREE.CircleGeometry(0.92, 36),
-          new THREE.MeshBasicMaterial({ color: 0x59e9ff, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false, fog: false }),
-        );
-        fill.rotation.x = -Math.PI / 2;
-        fill.renderOrder = 5;
-        g.add(ring, fill);
-        g.userData = { ring, fill };
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: 0x59e9ff, transparent: true, opacity: 0.88, side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+        });
+        const fillMat = new THREE.MeshBasicMaterial({
+          color: 0x59e9ff, transparent: true, opacity: 0.075, side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+        });
+        const arcMat = new THREE.MeshBasicMaterial({
+          color: 0xffffff, transparent: true, opacity: 0.72, side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+        });
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.965, 1.0, 64), ringMat);
+        ring.rotation.x = -Math.PI / 2; ring.renderOrder = 8;
+        const fill = new THREE.Mesh(new THREE.CircleGeometry(0.965, 48), fillMat);
+        fill.rotation.x = -Math.PI / 2; fill.renderOrder = 6;
+        const centerPip = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.082, 20), arcMat);
+        centerPip.rotation.x = -Math.PI / 2; centerPip.renderOrder = 9;
+        // 4 条纤细准星刻度线
+        for (let k = 0; k < 4; k++) {
+          const a = k * (Math.PI / 2);
+          const tick = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.026), arcMat);
+          tick.rotation.x = -Math.PI / 2;
+          tick.rotation.z = -a;
+          tick.position.set(Math.cos(a) * 0.85, 0.005, Math.sin(a) * 0.85);
+          tick.renderOrder = 9;
+          g.add(tick);
+        }
+        // 旋转四段内圈遥测弧
+        const spinArcs = new THREE.Group();
+        for (let k = 0; k < 4; k++) {
+          const a0 = k * (Math.PI / 2);
+          const arc = new THREE.Mesh(new THREE.RingGeometry(0.56, 0.595, 12, 1, a0 + 0.22, Math.PI / 2 - 0.44), ringMat);
+          arc.rotation.x = -Math.PI / 2; arc.renderOrder = 8;
+          spinArcs.add(arc);
+        }
+        // F4 空袭 / 饱和炮击专属航向打击走廊（3 组向前推进的 V 型机翼箭头标）
+        const runway = new THREE.Group();
+        for (const ox of [-0.36, 0, 0.36]) {
+          for (const s of [-1, 1]) {
+            const wing = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.032), arcMat);
+            wing.rotation.x = -Math.PI / 2;
+            wing.rotation.z = s * 0.65;
+            wing.position.set(ox - 0.04, 0.008, s * 0.075);
+            wing.renderOrder = 9;
+            runway.add(wing);
+          }
+        }
+        g.add(ring, fill, centerPip, spinArcs, runway);
+        g.userData = { ring, fill, ringMat, fillMat, arcMat, spinArcs, runway };
         this.powerAimRing = g;
         this.scene.add(g);
       }
+      const u = this.powerAimRing.userData;
       const hex = parseInt(pdef.color.slice(1), 16);
-      this.powerAimRing.userData.ring.material.color.setHex(hex);
-      this.powerAimRing.userData.fill.material.color.setHex(hex);
+      u.ringMat.color.setHex(hex);
+      u.fillMat.color.setHex(hex);
+      u.arcMat.color.setHex(game.powerTarget === 'barrage' ? 0xffd268 : 0xe4fcff);
+      const ax = game.mouseTile.tx + 0.5, az = game.mouseTile.ty + 0.5;
+      const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(ax, az)) : 0;
       this.powerAimRing.visible = true;
-      this.powerAimRing.position.set(game.mouseTile.tx + 0.5, 0.08, game.mouseTile.ty + 0.5);
-      const pulse = 1 + Math.sin(this.animTime * 6) * 0.025;
-      this.powerAimRing.scale.setScalar(pdef.radius * pulse);
+      this.powerAimRing.position.set(ax, gy + 0.09, az);
+      const pulse = 1 + Math.sin(this.animTime * 6) * 0.02;
+      this.powerAimRing.scale.set(pdef.radius * pulse, 1, pdef.radius * pulse);
+      u.spinArcs.rotation.y = this.animTime * 1.1;
+      const isStrike = game.powerTarget === 'airstrike' || game.powerTarget === 'barrage';
+      u.runway.visible = isStrike;
+      if (isStrike) {
+        u.runway.rotation.y = -Math.PI / 4; // 沿斜向低空掠袭航向对齐
+      }
     } else if (this.powerAimRing) {
       this.powerAimRing.visible = false;
     }
