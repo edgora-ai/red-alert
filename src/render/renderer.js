@@ -5310,42 +5310,62 @@ export class Renderer {
     if (!this.lowfx) this.trauma = Math.min(1, this.trauma + a);
   }
 
-  // ---------- 建造范围可视化（placing 时高亮 margin-2 邻接的可建格） ----------
+  // ---------- PR #41 建造范围全息战术网格（placing 时清晰勾勒 margin-2 可建格网与发光外廓线） ----------
   syncBuildZone(item) {
     const w = this.world;
+    const CELL = 6;
     if (!this.buildZoneCv) {
       this.buildZoneCv = document.createElement('canvas');
-      this.buildZoneCv.width = w.w; this.buildZoneCv.height = w.h;
+      this.buildZoneCv.width = w.w * CELL; this.buildZoneCv.height = w.h * CELL;
       this.buildZoneTex = new THREE.CanvasTexture(this.buildZoneCv);
+      this.buildZoneTex.magFilter = THREE.NearestFilter;
+      this.buildZoneTex.minFilter = THREE.LinearFilter;
       this.buildZonePlane = new THREE.Mesh(
         new THREE.PlaneGeometry(w.w, w.h),
-        new THREE.MeshBasicMaterial({ map: this.buildZoneTex, transparent: true, opacity: 0.12, depthWrite: false }),
+        new THREE.MeshBasicMaterial({ map: this.buildZoneTex, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false }),
       );
       this.buildZonePlane.rotation.x = -Math.PI / 2;
-      this.buildZonePlane.position.set(w.w / 2, 0.045, w.h / 2);
-      this.buildZonePlane.renderOrder = 3;
+      this.buildZonePlane.position.set(w.w / 2, 0.055, w.h / 2);
+      this.buildZonePlane.renderOrder = 4;
       this.buildZonePlane.visible = false;
       this.scene.add(this.buildZonePlane);
     }
     if (!item) { this.buildZonePlane.visible = false; this._bzItem = null; return; }
-    // 进入放置或每 90 tick（有新建筑落成会改变范围）重建蒙版
+    // 进入放置或每 90 tick（有新建筑落成会改变范围）重建高清格网蒙版
     if (this._bzItem !== item || w.tickCount - (this._bzTick ?? -999) >= 90) {
       this._bzItem = item; this._bzTick = w.tickCount;
       const c = this.buildZoneCv.getContext('2d');
-      c.clearRect(0, 0, w.w, w.h);
-      c.fillStyle = '#7ee787';
+      c.clearRect(0, 0, this.buildZoneCv.width, this.buildZoneCv.height);
       const bs = w.buildingsOf(w.localSide);
+      const valid = new Uint8Array(w.w * w.h);
       for (let ty = 0; ty < w.h; ty++) {
         for (let tx = 0; tx < w.w; tx++) {
           const i = w.idx(tx, ty);
           if (w.tiles[i] !== T.GRASS || w.bgrid[i] !== -1) continue;
-          let near = false;
           for (const b of bs) {
             const gapX = Math.max(0, Math.max(tx - (b.tx + b.w), b.tx - (tx + 1)));
             const gapY = Math.max(0, Math.max(ty - (b.ty + b.h), b.ty - (ty + 1)));
-            if (Math.max(gapX, gapY) <= ECON.placeMargin) { near = true; break; }
+            if (Math.max(gapX, gapY) <= ECON.placeMargin) { valid[i] = 1; break; }
           }
-          if (near) c.fillRect(tx, ty, 1, 1);
+        }
+      }
+      const isValid = (x, y) => x >= 0 && y >= 0 && x < w.w && y < w.h && valid[y * w.w + x] === 1;
+      for (let ty = 0; ty < w.h; ty++) {
+        for (let tx = 0; tx < w.w; tx++) {
+          if (!valid[ty * w.w + tx]) continue;
+          const px = tx * CELL, py = ty * CELL;
+          c.fillStyle = 'rgba(72, 232, 162, 0.22)';
+          c.fillRect(px, py, CELL, CELL);
+          // 细密内部格网
+          c.fillStyle = 'rgba(116, 255, 206, 0.32)';
+          c.fillRect(px, py, CELL, 1);
+          c.fillRect(px, py, 1, CELL);
+          // 外廓发光边界（仅在可建区边缘高亮描边，一眼界定建造边界）
+          c.fillStyle = 'rgba(130, 255, 214, 0.92)';
+          if (!isValid(tx, ty - 1)) c.fillRect(px, py, CELL, 1.5);
+          if (!isValid(tx, ty + 1)) c.fillRect(px, py + CELL - 1.5, CELL, 1.5);
+          if (!isValid(tx - 1, ty)) c.fillRect(px, py, 1.5, CELL);
+          if (!isValid(tx + 1, ty)) c.fillRect(px + CELL - 1.5, py, 1.5, CELL);
         }
       }
       this.buildZoneTex.needsUpdate = true;
