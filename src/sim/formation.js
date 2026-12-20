@@ -75,8 +75,9 @@ export function computeFormationSlots(units, x0, y0, x1, y1, world = null, opts 
       let sx = clamp(mx + tx * along + fx * (curveForward - rowDepth), 1.5, maxX);
       let sy = clamp(my + ty * along + fy * (curveForward - rowDepth), 1.5, maxY);
 
-      if (world && !isAir && world.isBlocked(Math.floor(sx), Math.floor(sy))) {
-        const open = nearestOpen(world, Math.floor(sx), Math.floor(sy), 4);
+      const amp = !!UNITS[u.type]?.amphibious;
+      if (world && !isAir && world.isBlocked(Math.floor(sx), Math.floor(sy), amp)) {
+        const open = nearestOpen(world, Math.floor(sx), Math.floor(sy), 4, amp);
         if (open) { sx = open.x + 0.5; sy = open.y + 0.5; }
       }
       slots.push({ id: u.id, x: +sx.toFixed(2), y: +sy.toFixed(2), tier });

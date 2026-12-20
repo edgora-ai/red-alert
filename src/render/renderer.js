@@ -6,6 +6,7 @@ import { T, UNITS, BUILDINGS, WEAPONS, ECON, POWERS } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { effectiveRange } from '../sim/combat.js';
 import { entityOnHighGround } from '../sim/terrainOps.js';
+import { cargoUsed } from '../sim/garrison.js';
 import { UnitBatches } from './unitBatches.js';
 import {
   buildUnitModel, buildBuildingModel, makeTree, makeTree2, makeGrassTuft, makeReeds, makeBush, makePebbles,
@@ -36,7 +37,7 @@ import { getQualityPreset, resolveQualityTier } from '../platform.js';
 
 export { SIDE_COLORS };
 
-const TOP_Y = { yard: 1.5, power: 1.2, npower: 1.35, refinery: 1.1, barracks: 1.0, factory: 1.2, radar: 1.4, laser: 1.0, sam: 1.0, railgun: 1.0, repair: 1.0, outpost: 1.4, derrick: 1.85, uplink: 1.55, bridge_hut: 0.95, tesla: 1.1 };
+const TOP_Y = { yard: 1.5, power: 1.2, npower: 1.35, refinery: 1.1, barracks: 1.0, factory: 1.2, radar: 1.4, laser: 1.0, sam: 1.0, railgun: 1.0, repair: 1.0, outpost: 1.4, derrick: 1.85, uplink: 1.55, bridge_hut: 0.95, bunker_civ: 1.65, tesla: 1.1 };
 const FLY_Y = { ghost: 1.05, reaper: 1.45, kirov: 2.2, gunship: 1.6, carrier: 2.8 }; // 与 models.js 保持一致
 // 履带/轮式载具行驶时悬挂晃动
 const TRACKED = new Set(['cheetah', 'tyrant', 'hunter', 'mlrs', 'longsword', 'harvester', 'mcv', 'apoc', 'prism', 'mirage']);
@@ -1259,8 +1260,8 @@ export class Renderer {
         const paint = w.paint(e.side);
         const model = e.kind === 'unit' ? this.unitBatches.create(e.type, paint) : { group: buildBuildingModel(e.type, paint) };
         const { group } = model;
-        const unitTop = { falcon: 1.23, ghost: 1.6, reaper: 1.95, titan: 2.38, kirov: 1.25, apoc: 1.08, prism: 0.92, gunship: 1.2, carrier: 1.2, vanguard: 1.54, volkov: 1.58 }[e.type] ?? 0.65;
-        const unitRad = { falcon: 1.54, titan: 0.95, apoc: 1.05, kirov: 1.68, carrier: 1.88, gunship: 1.05, prism: 0.72, mlrs: 0.72, longsword: 0.72, vanguard: 0.74, volkov: 0.78 }[e.type] ?? 0.58;
+        const unitTop = { falcon: 1.23, ghost: 1.6, reaper: 1.95, titan: 2.38, kirov: 1.25, apoc: 1.08, prism: 0.92, gunship: 1.2, carrier: 1.2, vanguard: 1.54, volkov: 1.58, flamer: 1.05, hovercraft: 1.22 }[e.type] ?? 0.65;
+        const unitRad = { falcon: 1.54, titan: 0.95, apoc: 1.05, kirov: 1.68, carrier: 1.88, gunship: 1.05, prism: 0.72, mlrs: 0.72, longsword: 0.72, vanguard: 0.74, volkov: 0.78, flamer: 0.56, hovercraft: 0.98 }[e.type] ?? 0.58;
         rec = {
           ...model, kind: e.kind, side: e.side, paint,
           topY: e.kind === 'building' ? (TOP_Y[e.type] ?? 1) : unitTop,
@@ -1351,7 +1352,9 @@ export class Renderer {
         }
       }
       const groundY = this.terrainField ? Math.max(0, this.terrainField.heightAt(e.x, e.y)) : 0;
-      const gy = FLY_Y[e.type] ? rec.baseY + groundY * 0.4 + Math.sin(this.animTime * 2.1 + e.id) * 0.09 : rec.baseY + groundY + buildOffsetY;
+      const onWater = e.kind === 'unit' && UNITS[e.type]?.amphibious && w.tileAt(Math.floor(e.x), Math.floor(e.y)) === T.WATER;
+      const hoverLift = onWater ? (0.09 + Math.sin(this.animTime * 4.8 + e.id) * 0.04) : (e.type === 'hovercraft' ? 0.04 : 0);
+      const gy = FLY_Y[e.type] ? rec.baseY + groundY * 0.4 + Math.sin(this.animTime * 2.1 + e.id) * 0.09 : rec.baseY + groundY + hoverLift + buildOffsetY;
       rec.group.position.set(e.x, gy, e.y);
       if (e.kind === 'unit') rec.group.rotation.y = -e.dir;
       if (ud.airframe) {
@@ -1723,10 +1726,24 @@ export class Renderer {
         ud.turret.rotation.y = -e.dir;
       }
 
-      // 移动扬尘
+      // 移动扬尘（两栖登陆艇过河喷溅白沫气垫水雾，陆地起尘）
       if (e.kind === 'unit' && !UNITS[e.type]?.fly && e.path && (rec.dustT -= dt) <= 0) {
-        rec.dustT = 0.12 + Math.random() * 0.1;
-        this.particles.dust(e.x - Math.cos(e.dir) * 0.4, e.y - Math.sin(e.dir) * 0.4);
+        if (onWater) {
+          rec.dustT = 0.06 + Math.random() * 0.05;
+          for (const sideS of [-0.45, 0.45]) {
+            const perp = e.dir + Math.PI / 2;
+            const wx = e.x - Math.cos(e.dir) * 0.68 + Math.cos(perp) * sideS;
+            const wz = e.y - Math.sin(e.dir) * 0.68 + Math.sin(perp) * sideS;
+            this.particles.spawn({
+              layer: 'smoke', x: wx, y: 0.12, z: wz,
+              vx: -Math.cos(e.dir) * 0.8 + (Math.random() - 0.5) * 0.5, vy: 0.65 + Math.random() * 0.5, vz: -Math.sin(e.dir) * 0.8 + (Math.random() - 0.5) * 0.5,
+              life: 0.42, size: 0.24, sizeEnd: 0.55, col0: 0xe6fbff, col1: 0x62ccf0, alpha: 0.62, grav: -1.8,
+            });
+          }
+        } else {
+          rec.dustT = 0.12 + Math.random() * 0.1;
+          this.particles.dust(e.x - Math.cos(e.dir) * 0.4, e.y - Math.sin(e.dir) * 0.4);
+        }
       }
       // 飞行单位引擎尾迹（基洛夫浓烟 / 无人机淡痕）
       if (e.kind === 'unit' && UNITS[e.type]?.fly && e.path && (rec.exhaustT = (rec.exhaustT ?? 0) - dt) <= 0) {
@@ -2016,6 +2033,50 @@ export class Renderer {
         rec.auraRing.userData.outer.material.opacity = sel ? (0.28 + pulse * 0.12) : (0.13 + pulse * 0.06);
         rec.auraRing.userData.inner.material.opacity = 0.50 + pulse * 0.24;
       }
+
+      // PR #25 城市堡垒驻军槽位点（6 格）/ 气垫登陆艇载员槽位点（6 格）红警经典头顶格点徽标
+      const occCap = e.kind === 'building' ? (BUILDINGS[e.type]?.garrisonCap || 0) : (UNITS[e.type]?.transportCap || 0);
+      const occVal = e.kind === 'building' ? (e.garrison?.length || 0) : cargoUsed(e);
+      if (occCap > 0 && (occVal > 0 || sel)) {
+        if (!rec.occPips) {
+          const cv = document.createElement('canvas');
+          cv.width = 96; cv.height = 18;
+          const tex = new THREE.CanvasTexture(cv);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, fog: false }));
+          sp.scale.set(1.55, 0.30, 1);
+          sp.position.y = rec.topY + 0.50;
+          sp.renderOrder = 21;
+          rec.group.add(sp);
+          rec.occPips = sp; rec.occCv = cv; rec.occTex = tex; rec.lastOcc = -1; rec.lastOccSide = '';
+        }
+        rec.occPips.visible = true;
+        if (rec.lastOcc !== occVal || rec.lastOccSide !== e.side) {
+          rec.lastOcc = occVal; rec.lastOccSide = e.side;
+          const c = rec.occCv.getContext('2d');
+          c.clearRect(0, 0, 96, 18);
+          c.fillStyle = 'rgba(8,14,22,0.82)';
+          c.fillRect(2, 2, 92, 14);
+          c.strokeStyle = 'rgba(255,255,255,0.28)';
+          c.lineWidth = 1;
+          c.strokeRect(2.5, 2.5, 91, 13);
+          const fillCol = e.side === 'neutral' ? '#9cb2c4' : (SIDE_COLORS[rec.paint] || '#6df2ff');
+          const gap = 3, pad = 6;
+          const wBox = Math.floor((96 - pad * 2 - gap * (occCap - 1)) / occCap);
+          for (let i = 0; i < occCap; i++) {
+            const bx = pad + i * (wBox + gap);
+            c.fillStyle = i < occVal ? fillCol : 'rgba(255,255,255,0.14)';
+            c.fillRect(bx, 5, wBox, 8);
+            if (i < occVal) {
+              c.fillStyle = 'rgba(255,255,255,0.55)';
+              c.fillRect(bx, 5, wBox, 2);
+            }
+          }
+          rec.occTex.needsUpdate = true;
+        }
+      } else if (rec.occPips) {
+        rec.occPips.visible = false;
+      }
       rec.batch?.submit(rec);
     }
     this.unitBatches.flush();
@@ -2211,7 +2272,7 @@ export class Renderer {
       if (f.side && !w.spectating && !w.replaying && w.hostile(w.localSide, f.side)) {
         const seen = (x, y) => w.fog[w.idx(Math.floor(x), Math.floor(y))] === 2;
         if ((f.blink || f.type === 'ghost') && (!seen(f.x1, f.y1) || !seen(f.x2, f.y2))) { f.ttl = 0; continue; }
-        if ((f.type === 'beam' || f.type === 'tracer' || f.type === 'absorb' || f.type === 'railbeam' || f.type === 'swarmBeam') && !f.blink && !seen(f.x1, f.y1) && !seen(f.x2, f.y2)) { f.ttl = 0; continue; }
+        if ((f.type === 'beam' || f.type === 'tracer' || f.type === 'absorb' || f.type === 'railbeam' || f.type === 'swarmBeam' || f.type === 'flameJet') && !f.blink && !seen(f.x1, f.y1) && !seen(f.x2, f.y2)) { f.ttl = 0; continue; }
         if ((f.type === 'repair' || f.type === 'novaHit') && !seen(f.x, f.y)) { f.ttl = 0; continue; }
       }
       if (f.type === 'railbeam') {
@@ -2358,6 +2419,42 @@ export class Renderer {
           });
         }
         this.addShake(f.shake || 0.4);
+      } else if (f.type === 'flameJet' && !f._done) {
+        // PR #25 烈焰喷火兵加压火焰喷射柱（灼热火球流 + 滚滚黑烟 + 暖色火光照明）
+        f._done = true;
+        const gy1 = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x1, f.y1)) : 0;
+        const gy2 = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x2, f.y2)) : 0;
+        const dx = f.x2 - f.x1, dy = f.y2 - f.y1;
+        const d = Math.max(0.4, Math.hypot(dx, dy));
+        const ux = dx / d, uy = dy / d;
+        for (let i = 0; i < 18; i++) {
+          const t = i / 17;
+          const spread = 0.08 + t * 0.55;
+          const px = f.x1 + dx * t + (Math.random() - 0.5) * spread;
+          const pz = f.y1 + dy * t + (Math.random() - 0.5) * spread;
+          const py = gy1 * (1 - t) + gy2 * t + 0.52 + t * 0.22;
+          this.particles.spawn({
+            layer: 'fire', x: px, y: py, z: pz,
+            vx: ux * (2.6 + Math.random() * 1.4) + (Math.random() - 0.5) * 0.7,
+            vy: 0.65 + Math.random() * 0.9,
+            vz: uy * (2.6 + Math.random() * 1.4) + (Math.random() - 0.5) * 0.7,
+            life: 0.26 + t * 0.20, size: 0.18 + t * 0.34, sizeEnd: 0.55 + t * 0.35,
+            col0: 0xfff6b0, col1: i % 3 === 0 ? 0xff4210 : 0xff7a1a, alpha: 0.94,
+          });
+        }
+        for (let i = 0; i < 6; i++) {
+          this.particles.spawn({
+            layer: 'smoke', x: f.x2 + (Math.random() - 0.5) * 0.8, y: gy2 + 0.5, z: f.y2 + (Math.random() - 0.5) * 0.8,
+            vx: (Math.random() - 0.5) * 0.5, vy: 1.1 + Math.random() * 0.8, vz: (Math.random() - 0.5) * 0.5,
+            life: 0.62, size: 0.28, sizeEnd: 0.78, col0: 0x45352a, col1: 0x161210, alpha: 0.42,
+          });
+        }
+        const fLight = this.boomLights.find(l => !l.visible);
+        if (fLight) {
+          fLight.color.setHex(0xff7222);
+          fLight.position.set((f.x1 + f.x2) * 0.5, Math.max(gy1, gy2) + 1.0, (f.y1 + f.y2) * 0.5);
+          fLight.intensity = 18; fLight.distance = 12; fLight.visible = true; fLight.userData.ttl = 0.26;
+        }
       } else if (f.type === 'swarmBeam') {
         if (!f._mesh) {
           const colHex = f.side && w.sides[f.side]?.faction === 'enemy' ? 0xff7b36 : 0x4ef0ff;
@@ -3332,7 +3429,7 @@ export class Renderer {
           tex.colorSpace = THREE.SRGBColorSpace;
           const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
           sp.scale.set(3.4, 0.76, 1);
-          sp.renderOrder = 22;
+          sp.renderOrder = 24;
           f._mesh = sp;
           f._rise = 0;
           this.scene.add(sp);

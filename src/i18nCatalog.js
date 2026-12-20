@@ -27,6 +27,8 @@ export const EN_ITEMS = {
   carrier: 'Meteor Sky Carrier',
   vanguard: 'Prism Commander',
   volkov: 'Tesla Commando',
+  flamer: 'Flame Trooper',
+  hovercraft: 'Amphibious Hovercraft',
   // 13 Buildings
   yard: 'Construction Yard',
   power: 'Power Plant',
@@ -44,6 +46,7 @@ export const EN_ITEMS = {
   derrick: 'Tech Oil Derrick',
   uplink: 'Tech Satellite Uplink',
   bridge_hut: 'Bridge Repair Hut',
+  bunker_civ: 'Urban Garrison Bunker',
   // 8 Upgrades
   ap: 'AP Munitions',
   composite: 'Composite Armor',
@@ -142,6 +145,8 @@ export const EN_STANCES = {
   harvest: 'Harvest',
   capture: 'Capture',
   attackBridge: 'Demolish Bridge',
+  garrison: 'Garrisoning',
+  embark: 'Boarding',
 };
 
 export const EN_ARMOR = { light: 'Light', heavy: 'Heavy', air: 'Air' };
@@ -292,6 +297,8 @@ export const EN_TEXT_MAP = {
   '✦ 传奇特种英雄「磁暴突击英雄」抵达前线！按 W 释放主动终极技！': '✦ Faction Hero Tesla Commando arrived! Press [W] for Tesla Storm!',
   '被动光环：周围友军攻速 +15% · [W] 光棱超载新星': 'Aura: Allies within 5.5 tiles +15% Attack Speed · [W] Prism Nova',
   '被动光环：周围友军减伤 15% · [W] 高压磁暴风暴': 'Aura: Allies within 5.5 tiles -15% Damage Taken · [W] Tesla Storm',
+  '🏰 堡垒已驻防!': '🏰 BUNKER GARRISONED!',
+  '请驶近陆地海岸再卸载部队': 'Move closer to land shore before unloading!',
 };
 
 export function translateZhToEn(text) {
@@ -304,6 +311,16 @@ export function translateZhToEn(text) {
   if (mNova) return `✦ PRISM NOVA ×${mNova[1]}`;
   const mTesla = text.match(/^⚡ 高压磁暴风暴 ×(\d+)$/);
   if (mTesla) return `⚡ TESLA STORM ×${mTesla[1]}`;
+  const mClear = text.match(/^🔥 烈焰清楼 ×(\d+)!$/);
+  if (mClear) return `🔥 GARRISON CLEARED ×${mClear[1]}!`;
+  const mSnipe = text.match(/^🎯 狙杀驻军 ×(\d+)$/);
+  if (mSnipe) return `🎯 GARRISON SNIPED ×${mSnipe[1]}`;
+  const mLand = text.match(/^🚤 两栖抢滩 ×(\d+)!$/);
+  if (mLand) return `🚤 BEACH LANDING ×${mLand[1]}!`;
+  const mSink = text.match(/^🌊 (\d+) 支登艇部队沉没!$/);
+  if (mSink) return `🌊 ${mSink[1]} EMBARKED UNITS SUNK!`;
+  const mEvac = text.match(/^🏰 (\d+) 名驻守步兵已撤出堡垒$/);
+  if (mEvac) return `🏰 ${mEvac[1]} garrisoned troops evacuated bunker`;
   const mOil = text.match(/^🛢 油井启用 \+\$(\d+)$/);
   if (mOil) return `🛢 OIL DERRICK +$${mOil[1]}`;
   const mDailyTitle = text.match(/^📅 每日战区挑战 · (\d{4}-\d{2}-\d{2})$/);
@@ -358,7 +375,7 @@ export function helpManualHtml(lang, keys = {}) {
         <div><b>F2 / F3</b> Commander Powers · <b>${k('superweapon', 'V')}</b> Superweapon</div><div><b>${k('heroSkill', 'W')}</b> Hero Ultimate · <b>${k('surge', 'T')}</b> Surge · <b>${k('pause', 'P')}</b> Pause · <b>${k('home', 'H')}</b> Base</div>
         <div><b>${k('tabBuildings', 'B')}/${k('tabInfantry', 'N')}/${k('tabVehicles', 'C')}/${k('tabTech', 'K')}</b> Build Tabs</div><div><b>+/-</b> Speed · <b>F9</b> Quick Save · <b>Space</b> Jump to Alert</div>
       </div>
-      <div class="help-tips">Pro Tip: Hover enemy defense towers to inspect their live firing range; customize all hotkeys anytime via the in-match Settings drawer (⚙).</div>`;
+      <div class="help-tips">Pro Tip: Hover enemy defense towers to inspect their live firing range; right-click neutral Urban Bunkers with Infantry to garrison (+2.2 RNG / -35% DMG), clear enemy bunkers with Flame Troopers or Snipers, and use Amphibious Hovercrafts to bypass blown bridges!</div>`;
   }
   return `<div class="help-title">指挥官手册 <button id="closeHelp" class="help-key">关闭　×</button></div>
     <div class="help-tips"><b>席位与组队</b>　部署时可配置 2～8 个席位，最多一名真人。队友共享视野和星核积分，资源与指挥独立。点「战况」查看各席状态并定位友军。纯电脑观战时可点席位或按 ${k('home', 'H')} 切换基地，空格跳转交战区，按 + / − 调整速度。</div>
@@ -378,5 +395,5 @@ export function helpManualHtml(lang, keys = {}) {
       <div><b>F2/F3</b> 指挥官支援　<b>${k('superweapon', 'V')}</b> 超级武器</div><div><b>${k('heroSkill', 'W')}</b> 终极技　<b>${k('surge', 'T')}</b> 战术狂热　<b>${k('pause', 'P')}</b> 暂停　<b>${k('home', 'H')}</b> 回基地</div>
       <div><b>${k('tabBuildings', 'B')}/${k('tabInfantry', 'N')}/${k('tabVehicles', 'C')}/${k('tabTech', 'K')}</b> 建造页切换</div><div><b>+/-</b> 变速　<b>F9</b> 快存　<b>空格</b> 跳警报</div>
     </div>
-    <div class="help-tips">进阶技巧：悬停敌方防御塔可实时预览火力覆盖半径；局内点击右上角 ⚙ 设置可随时自定义全部快捷键。</div>`;
+    <div class="help-tips">进阶技巧：悬停敌方防御塔可预览射程；选中步兵右键中立「城市战术堡垒」即可进驻控场（+2.2 射程/-35% 承伤，按 D 撤离），用烈焰喷火兵或狙击手可克制清楼；造「气垫突击登陆艇」可无视断桥跨河抢滩奇袭！</div>`;
 }

@@ -1414,3 +1414,151 @@ export function buildCadVolkov(side) {
 
   return g;
 }
+
+// ================= PR #25 城市巷战驻防堡垒 / 烈焰喷火兵 / 两栖气垫突击登陆艇 =================
+
+// 19) 城市战术堡垒 (bunker_civ — 2×2 双层钢筋混凝土野战堡垒 + 四向射击孔 + 沙袋胸墙 + 驻防阵列信标)
+export function buildCadBunkerCiv(side, slab) {
+  const M = makeMats(side);
+  const g = slab(2, 2, side);
+  const occupied = side !== 'neutral';
+
+  // 一层倾斜厚壁钢筋混凝土主堡体
+  g.add(sculptPlan(octPts(0.84, 0.84, 0.18), 0.62, M.conc, { y: 0.08, topScale: 0.93, bevel: 0.022 }));
+  // 四角重型钢筋加固立柱
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      g.add(box(0.22, 0.68, 0.22, M.steelDark, sx * 0.68, 0.42, sz * 0.68));
+      g.add(box(0.26, 0.10, 0.26, M.paint, sx * 0.68, 0.76, sz * 0.68));
+    }
+  }
+  // 二层指挥观察碉堡与顶层胸墙女墙
+  g.add(sculptPlan(octPts(0.62, 0.62, 0.12), 0.44, M.conc, { y: 0.70, topScale: 0.95, bevel: 0.018 }));
+  g.add(box(1.06, 0.12, 0.12, M.steel, 0, 1.18, 0.52));
+  g.add(box(1.06, 0.12, 0.12, M.steel, 0, 1.18, -0.52));
+  g.add(box(0.12, 0.12, 1.06, M.steel, 0.52, 1.18, 0));
+  g.add(box(0.12, 0.12, 1.06, M.steel, -0.52, 1.18, 0));
+
+  // 四向防弹射击孔（中立时深暗玻璃；被驻防后点亮阵营战术射界灯条！）
+  const slitMat = occupied ? M.glow : M.dark;
+  for (const s of [-1, 1]) {
+    g.add(box(0.08, 0.15, 0.72, M.steelDark, s * 0.80, 0.48, 0));
+    g.add(box(0.09, 0.07, 0.58, slitMat, s * 0.82, 0.48, 0));
+    g.add(box(0.72, 0.15, 0.08, M.steelDark, 0, 0.48, s * 0.80));
+    g.add(box(0.58, 0.07, 0.09, slitMat, 0, 0.48, s * 0.82));
+    // 二层高位射击孔
+    g.add(box(0.07, 0.11, 0.48, slitMat, s * 0.61, 0.94, 0));
+    g.add(box(0.48, 0.11, 0.07, slitMat, 0, 0.94, s * 0.61));
+  }
+  // 正面重型钢质防爆门 + 顶部沙袋掩体块
+  g.add(box(0.10, 0.36, 0.32, M.steelDark, 0.82, 0.26, 0));
+  g.add(box(0.12, 0.06, 0.38, M.crane, 0.82, 0.45, 0));
+
+  // 顶部通信天线与旋转战术雷达哨灯
+  g.add(cyl(0.04, 0.055, 0.46, M.steelDark, -0.22, 1.38, -0.22, { seg: 8 }));
+  const mast = new THREE.Group();
+  mast.position.set(0.18, 1.24, 0.18);
+  mast.add(cyl(0.035, 0.045, 0.36, M.chrome, 0, 0.18, 0, { seg: 8 }));
+  mast.add(box(0.32, 0.16, 0.04, M.paint, 0.16, 0.28, 0));
+  mast.add(sph(0.075, occupied ? M.energy : M.amber, 0, 0.40, 0, { seg: 8, noShadow: true }));
+  g.add(mast);
+  g.userData.spin = { obj: mast, speed: occupied ? 1.6 : 0.45 };
+  return g;
+}
+
+// 20) 烈焰喷火兵 (flamer — 防热重甲步兵 + 双联铜橙加压燃料罐 + 高压喷火枪)
+export function buildCadFlamer(side) {
+  const M = makeMats(side);
+  const g = new THREE.Group();
+
+  // 防热重甲双腿与护膝
+  for (const s of [-1, 1]) {
+    g.add(box(0.16, 0.07, 0.11, M.steelDark, 0.01, 0.035, s * 0.11));
+    g.add(cyl(0.052, 0.062, 0.26, M.steelDark, 0, 0.19, s * 0.11, { seg: 8 }));
+    g.add(box(0.08, 0.08, 0.09, M.paint, 0.045, 0.28, s * 0.11));
+    g.add(cyl(0.056, 0.052, 0.18, M.deep, 0, 0.38, s * 0.11, { seg: 8 }));
+  }
+  // 隔热厚甲躯干 + 胸前耐火板
+  g.add(sculptPlan(octPts(0.17, 0.19, 0.05), 0.32, M.paint, { y: 0.47, topScale: 1.04, bevel: 0.012 }));
+  g.add(box(0.09, 0.16, 0.20, M.steel, 0.15, 0.64, 0));
+  // 隔热全罩头盔 + 琥珀防火目镜
+  g.add(sph(0.115, M.steelDark, 0.01, 0.88, 0, { seg: 10 }));
+  g.add(box(0.13, 0.06, 0.17, M.amber, 0.085, 0.88, 0));
+
+  // 背部标志性双联加压铜橙凝固汽油燃料罐 + 警示环
+  for (const s of [-1, 1]) {
+    g.add(cyl(0.078, 0.078, 0.38, M.copper, -0.20, 0.68, s * 0.10, { seg: 10 }));
+    g.add(cyl(0.084, 0.084, 0.04, M.crane, -0.20, 0.78, s * 0.10, { seg: 10 }));
+    g.add(sph(0.072, M.red, -0.20, 0.89, s * 0.10, { seg: 8 }));
+  }
+
+  // 双手紧握重型高压喷火枪 + 枪口长明点火火苗球
+  g.add(box(0.28, 0.09, 0.10, M.steelDark, 0.22, 0.60, 0.20));
+  g.add(cyl(0.042, 0.052, 0.48, M.gun, 0.48, 0.61, 0.20, { seg: 10, rz: Math.PI / 2 }));
+  g.add(cyl(0.068, 0.058, 0.12, M.copper, 0.68, 0.61, 0.20, { seg: 10, rz: Math.PI / 2 }));
+  g.add(sph(0.055, M.amber, 0.77, 0.61, 0.20, { seg: 8, noShadow: true }));
+  g.add(box(0.22, 0.07, 0.08, M.steelDark, 0.16, 0.59, -0.18));
+
+  return g;
+}
+
+// 21) 两栖气垫突击登陆艇 (hovercraft — LCAC 充气橡胶气垫裙 + 抢滩跳板甲板 + 双涵道推进风扇 + 自卫机炮塔)
+export function buildCadHovercraft(side) {
+  const M = makeMats(side);
+  const g = new THREE.Group();
+
+  // 充气黑胶气垫裙围（宽大稳重，浮于水面与陆地）
+  g.add(sculptPlan(octPts(0.92, 0.58, 0.20), 0.24, M.tread, { y: 0.03, topScale: 0.94, bevel: 0.025 }));
+  // 主装甲甲板与两侧阵营涂装舷墙
+  g.add(sculptPlan(octPts(0.84, 0.50, 0.14), 0.14, M.steel, { y: 0.25, topScale: 0.98, bevel: 0.014 }));
+  for (const s of [-1, 1]) {
+    g.add(box(1.36, 0.18, 0.13, M.paint, -0.04, 0.44, s * 0.42));
+    g.add(box(1.22, 0.05, 0.04, M.crane, -0.04, 0.54, s * 0.46));
+  }
+  // 船首可放下式装甲抢滩跳板（+x 船头）
+  const ramp = box(0.28, 0.07, 0.68, M.trim, 0.84, 0.34, 0);
+  ramp.rotation.z = -0.35;
+  g.add(ramp);
+  g.add(box(0.05, 0.09, 0.64, M.crane, 0.95, 0.30, 0));
+
+  // 中央载具/步兵敞开式登艇货舱防滑地板
+  g.add(box(0.92, 0.04, 0.62, M.steelDark, 0.08, 0.40, 0));
+
+  // 右舷装甲驾驶室（带前倾观景窗 + 航电桅杆）
+  g.add(sculptPlan(octPts(0.28, 0.16, 0.05), 0.28, M.paint, { y: 0.48, topScale: 0.86, bevel: 0.012, x: 0.10, z: 0.34 }));
+  g.add(box(0.08, 0.11, 0.22, M.glass, 0.36, 0.64, 0.34));
+  g.add(cyl(0.018, 0.022, 0.26, M.chrome, 0.06, 0.86, 0.34, { seg: 6 }));
+  g.add(sph(0.042, M.glow, 0.06, 1.00, 0.34, { seg: 8, noShadow: true }));
+
+  // 左舷双联速射自卫机炮塔
+  const turret = new THREE.Group();
+  turret.position.set(0.18, 0.54, -0.34);
+  turret.add(cyl(0.14, 0.16, 0.14, M.steelDark, 0, 0.07, 0, { seg: 10 }));
+  turret.add(cyl(0.024, 0.028, 0.36, M.gun, 0.22, 0.09, -0.04, { seg: 8, rz: Math.PI / 2 }));
+  turret.add(cyl(0.024, 0.028, 0.36, M.gun, 0.22, 0.09, 0.04, { seg: 8, rz: Math.PI / 2 }));
+  g.add(turret);
+  g.userData.turret = turret;
+
+  // 尾部双联大型涵道推进风扇（标志性 LCAC 轮廓 + 涵道内发光推进环）
+  const rotorPivot = new THREE.Group();
+  rotorPivot.position.set(-0.62, 0.62, 0);
+  for (const s of [-1, 1]) {
+    const shroud = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.048, 8, 18), M.steelDark);
+    shroud.rotation.y = Math.PI / 2;
+    shroud.position.set(-0.64, 0.62, s * 0.26);
+    g.add(shroud);
+    g.add(cyl(0.055, 0.055, 0.18, M.paint, -0.64, 0.62, s * 0.26, { seg: 8, rz: Math.PI / 2 }));
+    g.add(box(0.03, 0.34, 0.06, M.chrome, -0.64, 0.62, s * 0.26));
+    g.add(box(0.03, 0.06, 0.34, M.chrome, -0.64, 0.62, s * 0.26));
+    // 尾部垂直双舵翼
+    g.add(box(0.16, 0.28, 0.04, M.paint, -0.82, 0.62, s * 0.26));
+  }
+  // 顶部雷达扫频杆旋转
+  const radarBar = new THREE.Group();
+  radarBar.position.set(0.06, 0.84, 0.34);
+  radarBar.add(box(0.24, 0.035, 0.04, M.chrome, 0, 0, 0));
+  g.add(radarBar);
+  g.userData.spin = { obj: radarBar, speed: 3.4 };
+
+  return g;
+}
