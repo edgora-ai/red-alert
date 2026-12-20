@@ -239,6 +239,55 @@ export function unitVetProgress(e, en = false) {
   return { level: lv, xp, next, pct, maxed: false, label: `${rank} · XP ${xp}/${next}` };
 }
 
+// PR #40 电竞观战 / 录像回放顶部双边实时战况对比播报数据（纯函数，支持双语零中文残留测试）
+export function collectCasterSummary(world, en = false) {
+  if (!world || !(world.spectating || world.replaying) || world.rift || world.winner) return null;
+  const teams = world.teams || [];
+  if (teams.length < 2) return null;
+  const entries = teams.map(tm => {
+    const members = (world.sideIds || []).filter(s => world.teamOf(s) === tm);
+    const lead = members[0];
+    const color = SIDE_COLORS[world.paint(lead)] || '#58ecff';
+    const isEnemyFac = world.sides?.[lead]?.faction === 'enemy';
+    const name = members.length === 1
+      ? (isEnemyFac ? (en ? 'RED SOVIET' : '红军重装') : (en ? 'BLUE ALLIED' : '蓝军科技'))
+      : (en ? `TEAM ${tm}` : `${tm} 队联军`);
+    let credits = 0, killsValue = 0, armyValue = 0, harvs = 0;
+    const qCounts = new Map();
+    for (const s of members) {
+      credits += world.credits?.[s] || 0;
+      killsValue += world.stats?.[s]?.killsValue || 0;
+      for (const u of world.unitsOf(s)) {
+        if (u.type === 'harvester') harvs++;
+        else if (u.weapon) armyValue += UNITS[u.type]?.cost || 0;
+      }
+      for (const b of world.buildingsOf(s)) {
+        if (!b.queue?.length) continue;
+        const item = b.queue[0];
+        qCounts.set(item, (qCounts.get(item) || 0) + b.queue.length);
+      }
+    }
+    const queues = [...qCounts.entries()].slice(0, 2).map(([item, n]) => {
+      const def = defOfItem(item);
+      const nm = en ? (EN_ITEMS[item] || def?.name || item) : (def?.name || item);
+      return `${nm}×${n}`;
+    });
+    return { team: tm, leadSide: lead, name, color, credits: Math.round(credits), harvs, armyValue: Math.round(armyValue), killsValue: Math.round(killsValue), queues };
+  });
+  const picked = entries.length === 2
+    ? entries
+    : entries.sort((a, b) => (b.armyValue + b.killsValue * 0.5) - (a.armyValue + a.killsValue * 0.5)).slice(0, 2);
+  const [left, right] = picked;
+  const rawShare = Math.round(((left.armyValue + 200) * 100) / Math.max(1, left.armyValue + right.armyValue + 400));
+  const leftShare = Math.max(12, Math.min(88, rawShare));
+  return {
+    modeTag: world.replaying ? (en ? 'REPLAY' : '录像回放') : (en ? 'LIVE SPEC' : '赛事观战'),
+    left,
+    right,
+    leftShare,
+  };
+}
+
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
 function defOfItem(item) { return UNITS[item] || BUILDINGS[item] || UPGRADES[item]; }
 
@@ -359,6 +408,7 @@ export class UI {
       hoverCard: document.getElementById('hoverCard'),
       swTimers: document.getElementById('swTimers'),
       battleTicker: document.getElementById('battleTicker'),
+      casterBar: document.getElementById('casterBar'),
       gameState: document.getElementById('gameState'),
       diffBadge: document.getElementById('diffBadge'),
       fpsBadge: document.getElementById('fpsBadge'),
@@ -370,6 +420,23 @@ export class UI {
       superLabel: document.getElementById('superLabel'),
       superCd: document.getElementById('superCd'),
     };
+
+    if (this.el.casterBar) {
+      // PR #40 观战/回放播报条点击任意阵营 → 镜头瞬间定位至该方核心基地或主力部队
+      this.el.casterBar.onclick = e => {
+        const btn = e.target?.closest?.('.cb-team[data-side]');
+        if (!btn) return;
+        const side = btn.dataset.side;
+        const blds = this.world.buildingsOf(side);
+        const target = blds.find(b => b.type === 'yard') || blds[0] || this.world.unitsOf(side)[0];
+        if (target) {
+          this.camera.x = target.x;
+          this.camera.y = target.y;
+          this.game.userCam = true;
+          this.sound?.play?.({ type: 'select' });
+        }
+      };
+    }
 
     if (this.el.battleTicker) {
       // PR #39 点击实时战地简报条 → 镜头瞬移至事件坐标
@@ -1201,9 +1268,10 @@ export class UI {
     // 无尽生存模式顶栏波次/肉鸽状态
     this.updateSurvival();
 
-    // 全局超级武器倒计时条与实时战地简报栏（观战/回放模式同样可见）
+    // 全局超级武器倒计时条、实时战地简报栏与观战/回放电竞播报条
     this.updateSuperTimers();
     this.updateBattleTicker();
+    this.updateCasterBar();
 
     // 选中信息、1–9 编队栏、右上角可交互警报胶囊与底部统一战术指挥坞
     if (!w.observing && !w.replaying) {
@@ -1886,5 +1954,30 @@ export class UI {
       const close = jump ? 'button' : 'div';
       return `<${tag} class="bt-row${jump ? ' jump' : ''}" style="--bt-col:${r.color}"><span class="bt-time">${r.clock}</span><span class="bt-text">${r.text}</span>${jump ? '<span class="bt-pin">⌖</span>' : ''}</${close}>`;
     }).join('');
+  }
+
+  // PR #40 电竞观战 / 录像回放顶部双边对比播报条刷新
+  updateCasterBar() {
+    const el = this.el.casterBar;
+    if (!el) return;
+    const en = isEn();
+    const data = collectCasterSummary(this.world, en);
+    el.hidden = !data;
+    if (!data) { this._casterSig = ''; return; }
+    const { left, right, leftShare, modeTag } = data;
+    const sig = `${modeTag}|${left.credits}:${left.armyValue}:${left.killsValue}:${left.queues.join(',')}|${right.credits}:${right.armyValue}:${right.killsValue}:${right.queues.join(',')}`;
+    if (this._casterSig === sig) return;
+    this._casterSig = sig;
+    const renderSide = (tm, cls) => {
+      const qLine = tm.queues.length
+        ? `<div class="cb-queue">${en ? 'Prod: ' : '在产：'}${tm.queues.join(' · ')}</div>`
+        : `<div class="cb-queue" style="opacity:.55">${en ? 'Prod: Idle' : '产线空闲'}</div>`;
+      const head = cls === 'left'
+        ? `<div class="cb-head"><span class="cb-name">${tm.name}</span><span class="cb-funds">$${tm.credits.toLocaleString()}</span></div>`
+        : `<div class="cb-head"><span class="cb-funds">$${tm.credits.toLocaleString()}</span><span class="cb-name">${tm.name}</span></div>`;
+      return `<button type="button" class="cb-team ${cls}" data-side="${tm.leadSide}" style="--cb-col:${tm.color}">${head}<div class="cb-stats"><span>${en ? 'ARMY' : '现役'} $${tm.armyValue.toLocaleString()}</span><span>${en ? 'KILLS' : '战果'} $${tm.killsValue.toLocaleString()}</span><span>${en ? 'HARV' : '矿车'} ×${tm.harvs}</span></div>${qLine}</button>`;
+    };
+    el.innerHTML = `<div class="cb-row">${renderSide(left, 'left')}<div class="cb-vs"><b>VS</b><small>${modeTag}</small></div>${renderSide(right, 'right')}</div>`
+      + `<div class="cb-bar"><i style="width:${leftShare}%;background:${left.color}"></i><i style="width:${100 - leftShare}%;background:${right.color}"></i></div>`;
   }
 }
