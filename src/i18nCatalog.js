@@ -148,6 +148,7 @@ export const EN_STANCES = {
   attackBridge: 'Demolish Bridge',
   garrison: 'Garrisoning',
   embark: 'Boarding',
+  fieldRepair: 'Field Repair',
 };
 
 export const EN_ARMOR = { light: 'Light', heavy: 'Heavy', air: 'Air' };

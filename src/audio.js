@@ -718,6 +718,17 @@ export class Sound {
       case 'sell': this.sell(S(e.x, e.y)); break;
       case 'buildStart': this.buildStart(e.kind || 'building'); break;
       case 'repair': this.repair(e.on !== false, S(e.x, e.y)); break;
+      case 'weld': {
+        const now = this.ctx.currentTime;
+        if (!e.patch && now - (this.last.weld || 0) < 0.26) break;
+        this.last.weld = now;
+        const out = S(e.x, e.y);
+        // 高频电弧焊枪滋滋电火花声（建筑紧急抢修附加稳压液压闭合提示音）
+        this.noise({ dur: e.patch ? 0.18 : 0.09, type: 'bandpass', freq: 3400 + Math.random() * 900, gain: e.patch ? 0.28 : 0.16, out });
+        this.tone({ freq: e.patch ? 880 : 1240, slideTo: e.patch ? 1320 : 960, dur: e.patch ? 0.14 : 0.06, type: 'sawtooth', gain: e.patch ? 0.10 : 0.055, out, lp: 3200 });
+        if (e.patch) this.tone({ freq: 523, slideTo: 784, dur: 0.16, type: 'triangle', gain: 0.12, delay: 0.05, out });
+        break;
+      }
       case 'ready': {
         const k = e.kind || 'building';
         this.ready(k);

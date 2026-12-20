@@ -375,6 +375,7 @@ export class World {
       case 'attackBridge': return this.cmdAttackBridge(side, cmd.ids, cmd.bridgeId, cmd.queued);
       case 'harvest': return this.cmdHarvest(side, cmd.ids, cmd.x, cmd.y, cmd.queued);
       case 'capture': return this.cmdCapture(side, cmd.ids, cmd.targetId, cmd.queued);
+      case 'fieldRepair': return this.cmdFieldRepair(side, cmd.ids, cmd.targetId, cmd.queued);
       case 'garrison': return this.cmdGarrison(side, cmd.ids, cmd.targetId, cmd.queued);
       case 'embark': return this.cmdEmbark(side, cmd.ids, cmd.targetId, cmd.queued);
       case 'evacuate': return this.cmdEvacuate(side, cmd.ids);
@@ -802,6 +803,33 @@ export class World {
       u.order = { type: 'capture', targetId };
     }
     if (side === this.humanSide && ids.length) this.events.push({ type: 'move', heavy: false, unitClass: 'eng' });
+  }
+
+  // PR #31 工程师战地焊修（右键受损友军地面载具/机甲免费前线焊修；右键受损友军建筑立即抢修 +35% HP）
+  cmdFieldRepair(side, ids, targetId, queued = false) {
+    const t = this.entities.get(targetId);
+    if (!t || t.dead || !this.allied(side, t.side) || t.hp >= t.maxHp - 0.5) return false;
+    const validVeh = t.kind === 'unit' && !UNITS[t.type]?.inf && !UNITS[t.type]?.fly;
+    const validBld = t.kind === 'building' && !BUILDINGS[t.type]?.indestructible;
+    if (!validVeh && !validBld) return false;
+    let sent = 0;
+    for (const id of ids || []) {
+      const u = this.entities.get(id);
+      if (!u || u.side !== side || u.dead || !UNITS[u.type]?.capture || u.id === t.id) continue;
+      if (queued && u.order && u.order.type !== 'idle') {
+        this.queueOrder(u, { type: 'fieldRepair', targetId });
+        sent++;
+        continue;
+      }
+      u.oq = [];
+      u.path = null;
+      u.targetId = null;
+      u.repathCd = 0;
+      u.order = { type: 'fieldRepair', targetId };
+      sent++;
+    }
+    if (sent && side === this.humanSide) this.events.push({ type: 'move', heavy: false, unitClass: 'eng' });
+    return sent > 0;
   }
 
   // PR #25 步兵进驻城市战术堡垒（中立或己方）
@@ -1353,6 +1381,75 @@ export class World {
     }
   }
 
+  // ---------- 工程师战地焊修 & 待命自动伴随抢修 ----------
+  updateFieldRepair(u) {
+    if (u.patchCd > 0) u.patchCd--;
+    if (u.order?.type === 'fieldRepair') {
+      const t = this.entities.get(u.order.targetId);
+      if (!t || t.dead || !this.allied(u.side, t.side) || t.hp >= t.maxHp - 0.25) {
+        u.path = null;
+        this.arriveAdvance(u);
+        return;
+      }
+      const inRange = t.kind === 'building'
+        ? this.distToBuilding(u, t) <= 1.25
+        : dist(u.x, u.y, t.x, t.y) <= 2.35;
+      if (!inRange) {
+        if (!u.path || (u.repathCd = (u.repathCd || 0) - 1) <= 0) {
+          u.repathCd = 12;
+          this.setPath(u, t.x, t.y);
+        }
+        return;
+      }
+      u.path = null;
+      u.dir = Math.atan2(t.y - u.y, t.x - u.x);
+      if (t.kind === 'building' && (u.patchCd || 0) <= 0) {
+        const gain = Math.max(1, Math.min(Math.round(t.maxHp * 0.35), Math.ceil(t.maxHp - t.hp)));
+        t.hp = Math.min(t.maxHp, t.hp + gain);
+        u.patchCd = 10 * TICK_RATE;
+        this.fx.push({ type: 'weldArc', x1: u.x, y1: u.y, x2: t.x, y2: t.y, side: u.side, burst: true, ttl: 16, max: 16 });
+        this.events.push({ type: 'weld', x: t.x, y: t.y, heal: gain, patch: true, side: u.side });
+        if (u.side === this.humanSide) {
+          this.messages.push({ side: u.side, text: `🔧 工程师紧急抢修 ${BUILDINGS[t.type].name}（+${gain} HP）`, ttl: 120 });
+        }
+        if (t.hp >= t.maxHp - 0.25) this.arriveAdvance(u);
+        return;
+      }
+      const rate = t.kind === 'building' ? 18 : 24;
+      const heal = Math.min(rate / TICK_RATE, t.maxHp - t.hp);
+      t.hp += heal;
+      if (this.tickCount % 6 === 0) {
+        this.fx.push({ type: 'weldArc', x1: u.x, y1: u.y, x2: t.x, y2: t.y, side: u.side, ttl: 6, max: 6 });
+      }
+      if (this.tickCount % 24 === 0) {
+        this.events.push({ type: 'weld', x: t.x, y: t.y, heal: Math.round(rate * 0.8), side: u.side });
+      }
+      return;
+    }
+    // 待命工程师被动伴随焊修：自动抢修 3.6 格内血量比例最低的受损友军地面载具
+    if ((!u.order || u.order.type === 'idle') && !u.path && this.tickCount % 6 === 0) {
+      let best = null, bestRatio = 0.999;
+      for (const t of this.entities.values()) {
+        if (t.dead || t.kind !== 'unit' || t.id === u.id || !this.allied(u.side, t.side)) continue;
+        const d = UNITS[t.type];
+        if (!d || d.inf || d.fly) continue;
+        if (t.hp >= t.maxHp - 1) continue;
+        if (dist(u.x, u.y, t.x, t.y) > 3.6) continue;
+        const ratio = t.hp / t.maxHp;
+        if (ratio < bestRatio) { bestRatio = ratio; best = t; }
+      }
+      if (best) {
+        u.dir = Math.atan2(best.y - u.y, best.x - u.x);
+        const heal = Math.min((24 / TICK_RATE) * 6, best.maxHp - best.hp);
+        best.hp += heal;
+        this.fx.push({ type: 'weldArc', x1: u.x, y1: u.y, x2: best.x, y2: best.y, side: u.side, ttl: 6, max: 6 });
+        if (this.tickCount % 24 === 0) {
+          this.events.push({ type: 'weld', x: best.x, y: best.y, heal: 19, side: u.side });
+        }
+      }
+    }
+  }
+
   // ---------- 工程师占领 ----------
   updateCapture(u) {
     const t = this.entities.get(u.order.targetId);
@@ -1556,6 +1653,7 @@ export class World {
         if (e.order?.type === 'harvest') updateHarvester(this, e);
         else if (e.order?.type === 'capture') this.updateCapture(e);
         else if (e.order?.type === 'garrison' || e.order?.type === 'embark') updateGarrisonAndTransportOrder(this, e);
+        if (UNITS[e.type]?.capture && e.order?.type !== 'capture') this.updateFieldRepair(e);
         else if (e.order?.type === 'attackmove' && !e.targetId && !e.path) {
           // P0-1 孪生：已抵达目标（1.5 格内）无事可做 → 转 idle 警戒（索敌照常），不再永远挂着 attackmove；
           // 未抵达 → 重寻路

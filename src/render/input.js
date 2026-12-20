@@ -480,6 +480,19 @@ export class Input {
         return;
       }
     }
+    // PR #31 工程师战地焊修：右键受损友军地面载具/建筑 → 奔赴前线免费电弧焊修或紧急抢修
+    if (target && w.allied(me, target.side) && target.hp < target.maxHp - 0.5) {
+      const validRepair = (target.kind === 'unit' && !UNITS[target.type]?.inf && !UNITS[target.type]?.fly)
+        || (target.kind === 'building' && !BUILDINGS[target.type]?.indestructible);
+      const engIds = validRepair ? units.filter(u => UNITS[u.type]?.capture && u.id !== target.id).map(u => u.id) : [];
+      if (engIds.length) {
+        w.issueCommand(me, { type: 'fieldRepair', ids: engIds, targetId: target.id, queued });
+        const others = ids.filter(id => !engIds.includes(id));
+        if (others.length) w.issueCommand(me, { type: 'move', ids: others, x: wx, y: wy, queued });
+        this.game.markers.push({ x: target.x, y: target.y, type: 'move', ttl: 30, max: 30 });
+        return;
+      }
+    }
 
     if (target && !w.allied(me, target.side)) {
       w.issueCommand(me, { type: 'attack', ids, targetId: target.id, queued });

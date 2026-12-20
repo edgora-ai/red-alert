@@ -1128,6 +1128,7 @@ export class UI {
         html += `<br><span style="color:#7ef9ff">🚤 ${en ? `Amphibious Cargo ${used}/${cap}${used ? ` · Press ${dk} near shore to Unload` : ' · Right-click with ground units to board'}` : `两栖载员 ${used}/${cap}${used ? ` · 靠岸按 ${dk} 抢滩卸载` : ' · 选中地面部队右键登艇'}`}</span>`;
       }
       if (e.type === 'flamer') html += `<br><span style="color:#ff944d">🔥 ${en ? 'Bunker Buster: Flame stream clears 2 enemy garrison troops per hit' : '清楼克星：喷射火焰无视掩体，每次直接清除 2 名敌方驻军'}</span>`;
+      if (e.type === 'engineer') html += `<br><span style="color:#6df2ff">🔧 ${en ? 'Field Repair: Right-click wounded friendly vehicle to weld free (+24 HP/s) or building for +35% instant patch; auto-welds nearby vehicles when idle' : '战地焊修：右键受损友军载具免费电弧焊修（+24 HP/s），右键受损建筑紧急抢修 +35% 耐久；待命时自动焊修 3.6 格内友军载具'}</span>`;
       if (e.kind === 'building' && BUILDINGS[e.type].produces) html += `<br>${en ? 'Right-click map to set rally point' : '右键地图设集结点'}`;
       if (e.kind === 'building') {
         const rk = keyLabel(binds, 'patrol');

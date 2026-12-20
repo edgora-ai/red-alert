@@ -3636,6 +3636,50 @@ export class Renderer {
           this.addShake(f.chain ? 0.68 : 0.48);
           this.scenic?.notifyExplosion?.(f.x, f.y, r);
         }
+      } else if (f.type === 'weldArc') {
+        // PR #31 工程师前线电弧焊修：高能蓝白焊接锯齿弧光 + 装甲接触点滚烫橙金飞溅焊花
+        if (!f._mesh) {
+          const gy1 = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x1, f.y1)) : 0;
+          const gy2 = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x2, f.y2)) : 0;
+          const pts = [];
+          const segs = 6;
+          for (let i = 0; i <= segs; i++) {
+            const t = i / segs;
+            const jitter = (i === 0 || i === segs) ? 0 : 0.14;
+            pts.push(new THREE.Vector3(
+              f.x1 + (f.x2 - f.x1) * t + (Math.random() - 0.5) * jitter,
+              gy1 + 0.44 + (gy2 + 0.54 - (gy1 + 0.44)) * t + Math.sin(t * Math.PI) * 0.14 + (Math.random() - 0.5) * jitter * 0.7,
+              f.y1 + (f.y2 - f.y1) * t + (Math.random() - 0.5) * jitter,
+            ));
+          }
+          const g = new THREE.Group();
+          const outerGeo = new THREE.BufferGeometry().setFromPoints(pts);
+          const outerMat = new THREE.LineBasicMaterial({ color: 0x58f2ff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+          const innerMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false });
+          g.add(new THREE.Line(outerGeo, outerMat), new THREE.Line(outerGeo.clone(), innerMat));
+          const flash = new THREE.Mesh(
+            new THREE.SphereGeometry(f.burst ? 0.24 : 0.13, 8, 8),
+            new THREE.MeshBasicMaterial({ color: 0xc2fbff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }),
+          );
+          flash.position.set(f.x2, gy2 + 0.54, f.y2);
+          g.add(flash);
+          f._mesh = g; f._flash = flash; f._mats = [outerMat, innerMat, flash.material];
+          this.scene.add(g);
+          const sparkCount = f.burst ? 16 : 6;
+          for (let i = 0; i < sparkCount; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = (f.burst ? 2.1 : 1.3) + Math.random() * 2.2;
+            this.particles.spawn({
+              layer: 'spark', x: f.x2, y: gy2 + 0.54, z: f.y2,
+              vx: Math.cos(ang) * spd, vy: 1.4 + Math.random() * 2.4, vz: Math.sin(ang) * spd,
+              life: 0.28 + Math.random() * 0.22, size: 0.11, sizeEnd: 0.02,
+              col0: 0xffffff, col1: i % 3 === 0 ? 0x5eeeff : 0xff9a28, alpha: 1, grav: -9.8, bounce: true,
+            });
+          }
+          if (f.burst) this.particles.ring(f.x2, f.y2, 0.2, 1.85, 0x5ef6ff, 0.42);
+        }
+        if (f._mats) for (const m of f._mats) m.opacity = a;
+        if (f._flash) f._flash.scale.setScalar(0.75 + Math.random() * 0.55);
       } else if (f.type === 'flankCrit') {
         // PR #21 侧背穿甲暴击：橙金扇形火花雨 + 锋锐破甲冲击环
         if (!f._done) {
