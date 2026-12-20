@@ -1621,11 +1621,11 @@ export class Renderer {
           const ringCol = isNeut ? 0xd8c46a : (PAINT_HEX[paint] ?? 0x4ef0ff);
           const rad = Math.max(e.w, e.h) * 0.78;
           const ctrlRing = new THREE.Mesh(
-            new THREE.RingGeometry(rad - 0.11, rad, 36),
+            new THREE.RingGeometry(rad - 0.075, rad, 40),
             new THREE.MeshBasicMaterial({
               color: ringCol,
               transparent: true,
-              opacity: isNeut ? 0.34 : 0.62,
+              opacity: isNeut ? 0.30 : 0.56,
               side: THREE.DoubleSide,
               blending: THREE.AdditiveBlending,
               depthWrite: false,
@@ -4802,9 +4802,10 @@ export class Renderer {
         }
         if (!f._mesh) {
           const g = new THREE.Group();
+          const innerR = isHosp ? 0.96 : 0.92;
           const ring = new THREE.Mesh(
-            new THREE.RingGeometry(0.88, 1.0, 40),
-            new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.72, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+            new THREE.RingGeometry(innerR, 1.0, 48),
+            new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.68, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
           );
           ring.rotation.x = -Math.PI / 2;
           ring.position.set(f.x, gyL + 0.09, f.y);
