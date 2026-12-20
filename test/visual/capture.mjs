@@ -1845,6 +1845,42 @@ const shots = [
     for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
     game.paused = true;
   })()`, wait: 2 },
+  // PR #39 补给箱 3D 金色全息空投天柱 + 外扩波环 + 左中侧实时可点击战地编年简报栏 (#battleTicker)
+  { name: 'gameplay-ticker-crate-v39', url: '?ff&map=plains&tod=dusk&quality=medium&seed=7391', prepare: `(() => {
+    const { world, ui, game, renderer, minimap } = window.__dbg;
+    const bx = 46, by = 48;
+    for (let dy = -12; dy <= 12; dy++) for (let dx = -12; dx <= 12; dx++) {
+      const tx = Math.floor(bx + dx), ty = Math.floor(by + dy);
+      if (world.inBounds(tx, ty)) world.tiles[world.idx(tx, ty)] = 0;
+    }
+    world.fog.fill(2); world.fogVersion++;
+    world.tickCount = 195 * 30; // 03:15 实战时刻
+    // 2 只战术补给箱（1 只已落地闪耀金色全息天柱，1 只正撑降落伞空投下降）
+    world.crates.push(
+      { id: 901, x: bx - 1.8, y: by + 3.6, drop: 0, maxDrop: 36, ttl: 900 },
+      { id: 902, x: bx + 4.2, y: by - 1.2, drop: 14, maxDrop: 36, ttl: 900 },
+    );
+    const t1 = world.addUnit('player', 'cheetah', bx - 3.6, by + 1.8);
+    const t2 = world.addUnit('player', 'prism', bx - 4.4, by - 0.4);
+    const foe = world.addUnit('enemy', 'tyrant', bx + 4.8, by + 2.2);
+    if (t1) { t1.dir = -0.35; t1.level = 2; }
+    if (t2) { t2.dir = 0.25; }
+    if (foe) { foe.dir = Math.PI - 0.3; }
+    if (t1 && t2) game.selection = new Set([t1.id, t2.id]);
+    // 注入 3 条近期可点击战地编年简报
+    world.chronicle.push(
+      { tick: world.tickCount - 180, clock: '03:09', kind: 'capture', zh: '成功占领战略油井（启采奖金 +$500）！', en: 'Captured strategic Oil Derrick (+$500 bonus)!', x: bx - 4, y: by - 2 },
+      { tick: world.tickCount - 90, clock: '03:12', kind: 'ace', zh: '陆沉舟中尉（猎豹II主战坦克）晋升 Lv3 战区王牌！', en: 'Lt. Chen promoted to Lv3 Theater Ace!', x: bx - 3.6, y: by + 1.8 },
+      { tick: world.tickCount - 15, clock: '03:14', kind: 'crate', zh: '战术补给箱空投至中场（×2），速派部队抢夺！', en: 'Tactical supply crate drop inbound (×2) — race to secure it!', x: bx - 0.8, y: by + 0.6 },
+    );
+    renderer.cam.x = bx + 0.4; renderer.cam.y = by + 0.4;
+    renderer.cam.dist = 19.5;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

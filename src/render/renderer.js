@@ -6488,6 +6488,26 @@ export class Renderer {
     this.postfx.end(now / 1000);
   }
 
+  _getCrateBeamTex() {
+    if (this._crateBeamTex) return this._crateBeamTex;
+    if (typeof document === 'undefined') return null;
+    const cv = document.createElement('canvas');
+    cv.width = 8; cv.height = 128;
+    const c = cv.getContext('2d');
+    const gr = c.createLinearGradient(0, 0, 0, 128);
+    gr.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    gr.addColorStop(0.28, 'rgba(255, 255, 255, 0.32)');
+    gr.addColorStop(0.75, 'rgba(255, 255, 255, 0.92)');
+    gr.addColorStop(1, 'rgba(255, 255, 255, 1)');
+    c.fillStyle = gr;
+    c.fillRect(0, 0, 8, 128);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.userData.shared = true;
+    this._crateBeamTex = tex;
+    return tex;
+  }
+
   // ---------- M5 3D 中场补给箱 / 卫星扫描圈 / 星核余烬灼烧区 ----------
   syncCratesAndZones() {
     const w = this.world;
@@ -6521,18 +6541,25 @@ export class Renderer {
         ring.rotation.x = -Math.PI / 2;
         ring.position.y = 0.05;
         ring.renderOrder = 6;
-        // PR #39 补给箱 3D 金色全息空投天柱 + 外扩金光雷达波环（林间/废墟/夜战全图一眼夺目）
+        // PR #39 补给箱 3D 金色全息空投天柱（顶部柔边羽化自然消隐于夜空）+ 外扩金光雷达波环
+        const beamTex = this._getCrateBeamTex();
         const beacon = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.06, 0.36, 5.2, 12, 1, true),
-          new THREE.MeshBasicMaterial({ color: 0xffd54a, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+          new THREE.CylinderGeometry(0.08, 0.38, 6.4, 14, 1, true),
+          new THREE.MeshBasicMaterial({
+            ...(beamTex ? { map: beamTex } : {}),
+            color: 0xffd54a, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+          }),
         );
-        beacon.position.y = 2.65;
+        beacon.position.y = 3.25;
         beacon.renderOrder = 7;
         const beaconCore = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.018, 0.068, 5.4, 8, 1, true),
-          new THREE.MeshBasicMaterial({ color: 0xfff5c0, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+          new THREE.CylinderGeometry(0.022, 0.08, 6.2, 8, 1, true),
+          new THREE.MeshBasicMaterial({
+            ...(beamTex ? { map: beamTex } : {}),
+            color: 0xfff5c0, transparent: true, opacity: 0.56, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+          }),
         );
-        beaconCore.position.y = 2.75;
+        beaconCore.position.y = 3.15;
         beaconCore.renderOrder = 7;
         const ripple = new THREE.Mesh(
           new THREE.RingGeometry(0.88, 1.0, 32),
@@ -6572,9 +6599,9 @@ export class Renderer {
       g.userData.chute.position.y = lift;
       const pulse = 0.95 + Math.sin(this.animTime * 5 + c.id) * 0.14;
       g.userData.ring.scale.setScalar(pulse);
-      const shimmer = 0.82 + 0.18 * Math.sin(this.animTime * 7 + c.id * 2);
-      g.userData.beacon.material.opacity = (dropK > 0 ? 0.30 : 0.20) * shimmer;
-      g.userData.beaconCore.material.opacity = (dropK > 0 ? 0.54 : 0.38) * shimmer;
+      const shimmer = 0.84 + 0.16 * Math.sin(this.animTime * 7 + c.id * 2);
+      g.userData.beacon.material.opacity = (dropK > 0 ? 0.42 : 0.30) * shimmer;
+      g.userData.beaconCore.material.opacity = (dropK > 0 ? 0.66 : 0.50) * shimmer;
       const rip = (this.animTime * 0.72 + c.id * 0.37) % 1;
       g.userData.ripple.scale.setScalar(0.68 + rip * 1.15);
       g.userData.ripple.material.opacity = (1 - rip) * 0.56;
