@@ -1,14 +1,58 @@
-// AI 指挥官：难度分级、建造序列、爆兵、分波次进攻、基地防守反应、争夺中立建筑、超级武器
+// PR #29 AI 指挥官战术大脑全面升级：三大指挥官性格流派 + 城市驻防与喷火清楼 + 两栖气垫跨河偷袭 + 残骸打捞修桥 + 烟幕微操 + 来袭规避 + 敌军督战电台
+// 纯模拟层：零 DOM 依赖、零 Math.random、100% 确定性（兼容 FW1 回放与局域网锁步）。
 
-import { BUILDINGS, UNITS, UPGRADES, DIFFS, ECON, firstWaveTicks } from '../config.js';
+import { T, BUILDINGS, UNITS, UPGRADES, DIFFS, ECON, TERRAIN_RULES, TICK_RATE, firstWaveTicks } from '../config.js';
 import { contestRift } from './rift.js';
 import { aiUsePowers, aiContestCrate, aiUseHeroSkills } from './powers.js';
+import { canUseSmoke } from './teamplay.js';
 
 const BUILD_ORDER = [
   'power', 'refinery', 'barracks', 'factory', 'repair', 'power',
   'radar', 'laser', 'sam', 'npower', 'railgun', 'tesla', 'power', 'laser',
 ];
 const DECISION_INTERVAL = 15;
+const HEAVY_SMOKE_UNITS = new Set(['cheetah', 'tyrant', 'prism', 'apoc', 'titan', 'mirage', 'aurora']);
+
+// 三大鲜明 AI 指挥官性格（按种子+席位确定性分配，决定兵种偏重、科研顺序、战术偏好与电台风格）
+export const AI_PERSONALITIES = {
+  iron: {
+    id: 'iron',
+    zh: '铁血装甲师', en: 'Iron Vanguard',
+    callsignZh: '铁血装甲师 · 重装督战官', callsignEn: 'IRON VANGUARD · ARMOR COMMAND',
+    researchOrder: ['ap', 'composite', 'mining', 'super', 'engine', 'bunker'],
+    heroMinCredits: 1650,
+    garrisonRadius: 20,
+    preferAmphibious: false,
+  },
+  guerrilla: {
+    id: 'guerrilla',
+    zh: '诡诈游击派', en: 'Shadow Raider',
+    callsignZh: '诡诈游击派 · 暗影奇袭官', callsignEn: 'SHADOW RAIDER · FLANK COMMAND',
+    researchOrder: ['engine', 'mining', 'ap', 'bunker', 'composite', 'super'],
+    heroMinCredits: 2100,
+    garrisonRadius: 34,
+    preferAmphibious: true,
+  },
+  tech: {
+    id: 'tech',
+    zh: '科技控场流', en: 'Prism Tactician',
+    callsignZh: '科技控场流 · 极光战术官', callsignEn: 'PRISM TACTICIAN · TECH COMMAND',
+    researchOrder: ['mining', 'ap', 'super', 'composite', 'bunker', 'engine'],
+    heroMinCredits: 1850,
+    garrisonRadius: 24,
+    preferAmphibious: false,
+  },
+};
+const PERSONALITY_LIST = [AI_PERSONALITIES.iron, AI_PERSONALITIES.guerrilla, AI_PERSONALITIES.tech];
+
+export function pickAiPersonality(world, side, requested = null) {
+  if (requested && AI_PERSONALITIES[requested]) return AI_PERSONALITIES[requested];
+  const existing = world?.sides?.[side]?.personality;
+  if (existing && AI_PERSONALITIES[existing]) return AI_PERSONALITIES[existing];
+  const slot = world?.sides?.[side]?.slot ?? 2;
+  const seed = Math.abs((world?.seed ?? 12345) + slot * 31);
+  return PERSONALITY_LIST[seed % PERSONALITY_LIST.length];
+}
 
 export class Commander {
   constructor(world, side = 'enemy', diff = 'normal', opts = {}) {
@@ -16,20 +60,24 @@ export class Commander {
     this.side = side;
     this.diff = DIFFS[diff] || DIFFS.normal;
     this.blue = world.sides[side].faction === 'player';
+    this.personality = pickAiPersonality(world, side, opts.personality);
+    if (world.sides[side]) world.sides[side].personality = this.personality.id;
     this.riftRush = !!world.rift && this.diff === DIFFS.hard;
     this.infantryCounter = 0;
     const mode = world.mode ?? {};
-    this.waveMul = mode.aiWaveMul ?? 1;   // 玩法模式：波次节奏倍率
-    this.trickleMul = mode.trickleMul ?? 1; // 玩法模式：运营补贴倍率
-    this.graceMul = opts.graceMul ?? world.graceMul ?? 1; // 开局保护：AI 首波延迟倍率（选单 0=职业节奏/1=默认/1.6=从容）
+    this.waveMul = mode.aiWaveMul ?? 1;
+    this.trickleMul = mode.trickleMul ?? 1;
+    this.graceMul = opts.graceMul ?? world.graceMul ?? 1;
     this.timer = world.standardDuel ? 0 : -Math.floor((world.sides[side].slot - 1) * DECISION_INTERVAL / world.seats.length);
-    this.bi = 0;          // 建造序列进度
-    this.armyCounter = 0; // 兵种轮换计数
+    this.bi = 0;
+    this.armyCounter = 0;
     this.waveNo = 0;
     this.lastWaveTick = -Infinity;
     this.waveCd = firstWaveTicks(this.diff, mode, this.graceMul);
     this.trickle = 0;
     this.defendCd = 0;
+    this.lastTauntTick = -9999;
+    this.amphibState = null; // { hoverId, phase: 'loading'|'crossing', landX, landY, since }
   }
 
   tick() {
@@ -52,6 +100,9 @@ export class Commander {
     this.defendBase();
     this.respondToAllyPing();
     this.dodgeSuper();
+    this.manageTacticalSmoke();
+    this.manageUrbanGarrison();
+    this.manageAmphibiousRaid();
     this.harassEconomy();
     this.tryCapture();
     this.research();
@@ -60,11 +111,28 @@ export class Commander {
     aiUseHeroSkills(w, this.side, this.diff);
   }
 
-  // 远程梯队保持：火箭炮/导弹车 A 过去会冲到敌人脸上拉锯——
-  // 让它们跟随近战梯队质心的己方一侧 5 格架设，经典"炮兵跟坦克"队形
+  // 敌军指挥官性格电台（严格限频 35s，仅在关键战术动作发生时切入敌方频段）
+  emitRivalComms(titleZh, titleEn, lineZh, lineEn) {
+    const w = this.world;
+    if (!w.humanSide || !w.hostile(w.humanSide, this.side)) return false;
+    if (w.tickCount - this.lastTauntTick < 35 * TICK_RATE) return false;
+    this.lastTauntTick = w.tickCount;
+    w.events.push({
+      type: 'characterComms',
+      speaker: 'enemy',
+      tone: 'danger',
+      callsignZh: this.personality.callsignZh,
+      callsignEn: this.personality.callsignEn,
+      titleZh, titleEn,
+      lineZh, lineEn,
+    });
+    return true;
+  }
+
+  // 远程梯队保持：火箭炮/导弹车跟随近战梯队质心己方一侧 5 格架设
   escortRanged() {
     if ((this.escortN ?? 0) > 0) { this.escortN--; return; }
-    this.escortN = 4; // 每 2s 调整一次架设位
+    this.escortN = 4;
     const w = this.world, s = this.side;
     const isRanged = t => t.type === 'mlrs' || t.type === 'longsword';
     const ranged = w.unitsOf(s).filter(u => u.order?.type === 'attackmove' && isRanged(u));
@@ -81,15 +149,14 @@ export class Commander {
     for (const u of ranged) {
       if (Math.hypot(u.x - px, u.y - py) < 3) {
         if (!u.sieged) w.issueCommand(s, { type: 'deploy', ids: [u.id] });
-        continue; // 已在架设位并展开支架
+        continue;
       }
       if (u.sieged) w.issueCommand(s, { type: 'deploy', ids: [u.id] });
       w.issueCommand(s, { type: 'attackmove', ids: [u.id], x: px, y: py });
     }
   }
 
-  // 经济骚扰：抽 2 个空闲猎手猎杀玩家矿车（经典 RTS AI 的经济打击，60s 限频）
-  // 轮45：简单难度关闭（新手矿车被偷即连锁崩盘，与“经济迟缓”新手保护定位冲突）
+  // 经济骚扰：抽 2 个空闲猎手猎杀敌方矿车（诡诈游击派冷却更短，简单难度关闭新手保护）
   harassEconomy() {
     if ((this.diff.incomeMul ?? 1) < 0.8) return;
     if (this.harassCd > 0) { this.harassCd--; return; }
@@ -100,10 +167,10 @@ export class Commander {
     if (hunters.length < 2) return;
     const target = harvs[Math.floor(w.rng() * harvs.length)];
     w.issueCommand(s, { type: 'attack', ids: hunters.slice(0, 2).map(u => u.id), targetId: target.id });
-    this.harassCd = 120; // 两次决策计数 = 60s
+    this.harassCd = this.personality.id === 'guerrilla' ? 80 : 120;
   }
 
-  // PR #26 AI 队友实时响应人类盟友战术信号（进攻/集合同步合流，防守/危险调兵回防）
+  // PR #26 AI 队友实时响应人类盟友战术信号
   respondToAllyPing() {
     const w = this.world, s = this.side;
     const ping = w.lastTeamPing?.[w.teamOf(s)];
@@ -113,38 +180,174 @@ export class Commander {
     if (!squad.length) return;
     this._ackedPingId = ping.id;
     const ids = squad.map(u => u.id);
-    const mode = (ping.kind === 'defend' || ping.kind === 'danger') ? 'attackmove' : 'attackmove';
-    w.issueCommand(s, { type: mode, ids, x: ping.x, y: ping.y });
+    w.issueCommand(s, { type: 'attackmove', ids, x: ping.x, y: ping.y });
     if (w.allied(w.localSide, s)) {
       const label = (ping.kind === 'defend' || ping.kind === 'danger') ? '正调兵驰援协防！' : '装甲纵队正赶往信号点合流进攻！';
       w.messages.push({ side: w.localSide, text: `🤝 [${w.sides[s]?.name || 'AI 盟友'}] 收到，${ids.length} 支部队${label}`, ttl: 140 });
     }
   }
 
-  // 玩家轨道打击预警期：落点附近的我方部队立即疏散（预警 1.7s，站着吃一发 950 伤害太亏）
+  // PR #29 升级来袭规避：同时规避敌方超级武器落点与来袭高爆巡航导弹/基洛夫航弹（进攻中的部队也会主动散开！）
   dodgeSuper() {
     if (this.dodgeCd > 0) { this.dodgeCd--; return; }
     const w = this.world, s = this.side;
-    for (const st of w.strikes) {
-      if (w.allied(st.side, s)) continue;
-      const doomed = w.unitsOf(s).filter(u => u.weapon && u.order?.type !== 'attack'
-        && Math.hypot(u.x - st.x, u.y - st.y) < ECON.super.radius + 2);
+    const threats = [];
+    for (const st of w.strikes || []) {
+      if (!w.allied(st.side, s)) threats.push({ x: st.x, y: st.y, r: ECON.super.radius + 2.2 });
+    }
+    if ((this.diff.incomeMul ?? 1) >= 0.9) {
+      for (const p of w.projectiles || []) {
+        if (!w.allied(p.side, s) && (p.weapon === 'cruise' || p.weapon === 'kirovW')) {
+          threats.push({ x: p.tx, y: p.ty, r: 3.4 });
+        }
+      }
+    }
+    for (const th of threats) {
+      const doomed = w.unitsOf(s).filter(u => u.weapon && !UNITS[u.type]?.fly
+        && Math.hypot(u.x - th.x, u.y - th.y) < th.r);
       if (!doomed.length) continue;
       for (const u of doomed) {
-        // 恰好站在落点正中心时方向向量退化为零——随机选个方向逃
-        let dx = u.x - st.x, dy = u.y - st.y;
+        let dx = u.x - th.x, dy = u.y - th.y;
         let len = Math.hypot(dx, dy);
         if (len < 0.1) { const a = w.rng() * Math.PI * 2; dx = Math.cos(a); dy = Math.sin(a); len = 1; }
         w.issueCommand(s, { type: 'move', ids: [u.id], x: u.x + (dx / len) * 6, y: u.y + (dy / len) * 6 });
       }
-      this.dodgeCd = 2; // 两次决策（1s）内不再重复疏散
+      this.dodgeCd = 2;
       return;
     }
   }
 
+  // PR #29 重甲战术烟幕微操：普通/困难 AI 受损重坦在挨打时主动释放烟幕掩护编队（简单难度禁用）
+  manageTacticalSmoke() {
+    if ((this.diff.incomeMul ?? 1) < 0.85) return;
+    if ((this.smokeCheckCd ?? 0) > 0) { this.smokeCheckCd--; return; }
+    this.smokeCheckCd = 3;
+    const w = this.world, s = this.side;
+    for (const u of w.unitsOf(s)) {
+      if (u.dead || !HEAVY_SMOKE_UNITS.has(u.type)) continue;
+      if (u.hp >= u.maxHp * 0.58) continue;
+      const underFire = (u.flash || 0) > 0 || w.opponents(s, 'unit').some(e => Math.hypot(e.x - u.x, e.y - u.y) <= 7.5);
+      if (!underFire) continue;
+      if (canUseSmoke(u) && (u.smokeCd || 0) <= 0) {
+        if (w.issueCommand(s, { type: 'smoke', ids: [u.id] })) {
+          this.smokeCheckCd = 10;
+          return;
+        }
+      }
+    }
+  }
+
+  // PR #29 城市巷战驻防与反制清楼：主动抢占路口堡垒卡点，并用喷火兵/狙击手定向清除敌方驻军堡垒！
+  manageUrbanGarrison() {
+    if ((this.diff.incomeMul ?? 1) < 0.8) return;
+    if ((this.garrisonCd ?? 0) > 0) { this.garrisonCd--; return; }
+    this.garrisonCd = 5;
+    const w = this.world, s = this.side;
+    const base = w.buildingsOf(s)[0];
+    if (!base) return;
+    const myUnits = w.unitsOf(s);
+
+    // 1) 反制清楼：发现敌方驻军堡垒 → 优先派喷火兵或狙击手集火清楼
+    const foeBunkers = [...w.entities.values()].filter(b =>
+      b.type === 'bunker_civ' && !b.dead && w.hostile(s, b.side) && b.garrison?.length > 0);
+    if (foeBunkers.length) {
+      const clearers = myUnits.filter(u =>
+        (u.type === 'flamer' || u.type === 'sniper') && u.order?.type !== 'attack');
+      if (clearers.length) {
+        const tgt = foeBunkers.sort((a, b) => Math.hypot(a.x - base.x, a.y - base.y) - Math.hypot(b.x - base.x, b.y - base.y))[0];
+        w.issueCommand(s, { type: 'attack', ids: clearers.slice(0, 3).map(u => u.id), targetId: tgt.id });
+      }
+    }
+
+    // 2) 抢占路口堡垒：派附近空闲步枪兵/火箭兵进驻中立或己方未满员堡垒
+    const cap = TERRAIN_RULES.garrison.cap;
+    const radius = this.personality.garrisonRadius;
+    const openBunker = [...w.entities.values()]
+      .filter(b => b.type === 'bunker_civ' && !b.dead
+        && (b.side === 'neutral' || w.allied(b.side, s))
+        && (b.garrison?.length || 0) < Math.min(cap, 4)
+        && Math.hypot(b.x - base.x, b.y - base.y) <= radius)
+      .sort((a, b) => Math.hypot(a.x - base.x, a.y - base.y) - Math.hypot(b.x - base.x, b.y - base.y))[0];
+    if (!openBunker) return;
+    const slots = Math.min(cap, 4) - (openBunker.garrison?.length || 0);
+    const inf = myUnits.filter(u =>
+      (u.type === 'rifle' || u.type === 'rocket') && (!u.order || u.order.type === 'idle')
+      && Math.hypot(u.x - openBunker.x, u.y - openBunker.y) <= 20);
+    if (inf.length > 0 && slots > 0) {
+      w.issueCommand(s, { type: 'garrison', ids: inf.slice(0, slots).map(u => u.id), targetId: openBunker.id });
+      if (openBunker.side === 'neutral') {
+        this.emitRivalComms(
+          '要道易主 · 敌军构筑巷战堡垒', 'CHOKEPOINT SEIZED · HOSTILE BUNKER',
+          '“这座路口堡垒归我了！没有喷火兵或狙击手，你们的坦克别想轻松通过！”',
+          '"That crossroads bunker is ours now—bring flamers or snipers if you want it back!"',
+        );
+      }
+    }
+  }
+
+  // PR #29 两栖气垫登陆艇跨河侧翼偷袭（河谷图或断桥时自动装兵、避开桥头直渡河面、抢滩直扑敌后！）
+  manageAmphibiousRaid() {
+    if ((this.diff.incomeMul ?? 1) < 0.85) return;
+    const w = this.world, s = this.side;
+    const hasWater = w.mapType === 'river' || (w.bridges || []).some(b => b.broken);
+    if (!hasWater) return;
+    const hovers = w.unitsOf(s).filter(u => u.type === 'hovercraft' && !u.dead);
+    if (!hovers.length) { this.amphibState = null; return; }
+    const hover = hovers[0];
+    const target = this.targetBase();
+    if (!target) return;
+
+    // 已经满载或载有至少 2 个单位（或 1 台主战坦克）→ 启航横渡直奔敌方后岸抢滩点！
+    const loadedEnough = (hover.cargo?.length || 0) >= 2
+      || (hover.cargo || []).some(c => (c.weight || 1) >= 2);
+    if (!this.amphibState || this.amphibState.hoverId !== hover.id) {
+      // 选择避开桥梁的中央抢滩点（若敌在南岸则冲向 y=53，若敌在北岸则冲向 y=42）
+      const raidX = Math.max(12, Math.min(w.w - 12, Math.abs(target.x - 48) < 22 ? target.x : 48));
+      const landY = target.y >= 48 ? 53.5 : 42.2;
+      this.amphibState = { hoverId: hover.id, phase: 'loading', landX: raidX, landY, since: w.tickCount };
+    }
+
+    if (this.amphibState.phase === 'loading') {
+      if (loadedEnough) {
+        this.amphibState.phase = 'crossing';
+        this.amphibState.since = w.tickCount;
+        w.issueCommand(s, { type: 'move', ids: [hover.id], x: this.amphibState.landX, y: this.amphibState.landY });
+        return;
+      }
+      // 召集附近最多 3 名空闲单位登艇
+      const boarders = w.unitsOf(s)
+        .filter(u => u.id !== hover.id && u.weapon && !UNITS[u.type]?.fly && u.type !== 'hovercraft'
+          && (!u.order || u.order.type === 'idle')
+          && Math.hypot(u.x - hover.x, u.y - hover.y) <= 18)
+        .slice(0, 3);
+      if (boarders.length) {
+        w.issueCommand(s, { type: 'embark', ids: boarders.map(u => u.id), targetId: hover.id });
+      }
+      return;
+    }
+
+    // 渡河抢滩阶段：抵达对岸陆地（且自身不在深水格）→ 立即按 D 卸载并直插敌方基地/精炼厂！
+    const distLand = Math.hypot(hover.x - this.amphibState.landX, hover.y - this.amphibState.landY);
+    const onLand = w.tileAt(Math.floor(hover.x), Math.floor(hover.y)) !== T.WATER;
+    if (hover.cargo?.length && ((distLand <= 4.5 && onLand) || (w.tickCount - this.amphibState.since > 900 && onLand))) {
+      const beforeIds = new Set(w.unitsOf(s).map(u => u.id));
+      w.issueCommand(s, { type: 'deploy', ids: [hover.id] });
+      const unloaded = w.unitsOf(s).filter(u => !beforeIds.has(u.id) && u.weapon);
+      if (unloaded.length) {
+        w.issueCommand(s, { type: 'attackmove', ids: unloaded.map(u => u.id), x: target.x, y: target.y });
+        this.emitRivalComms(
+          '两栖奇袭 · 敌方气垫登陆艇绕后抢滩', 'AMPHIBIOUS FLANK · ENEMY BEACHHEAD',
+          '“把重兵全堆在桥头？我的两栖气垫突击艇已经越过河湾、直插你们后方矿区了！”',
+          '"Stacking everything on the bridges? My hovercraft just landed raiders right behind your lines!"',
+        );
+      }
+      this.amphibState = null;
+    } else if (!hover.path && hover.cargo?.length) {
+      w.issueCommand(s, { type: 'move', ids: [hover.id], x: this.amphibState.landX, y: this.amphibState.landY });
+    }
+  }
+
   // 建筑序列 + 放置
-  // 轮48：produce 下单失败（没钱/缺前置）→ 序列回退，下次重试（否则没钱时 bi 照样++，
-  // 核电站这类关键项在穷时被消费掉，永久丢失）
   macro() {
     const w = this.world, s = this.side;
     const placing = w.sides[s].placing;
@@ -162,7 +365,6 @@ export class Commander {
   nextBuilding() {
     const w = this.world, s = this.side;
     const owned = w.buildingsOf(s).map(b => b.type);
-    // 序列外的动态需求：缺电优先补电厂
     if (w.power[s] && w.power[s].supply - w.power[s].demand < 30) return 'power';
     if (this.riftRush) {
       const missing = ['refinery', 'barracks', 'factory', 'radar'].find(t => !owned.includes(t));
@@ -173,7 +375,6 @@ export class Commander {
     while (!this.riftRush && this.bi < BUILD_ORDER.length) {
       const t = BUILD_ORDER[this.bi++];
       if (BUILDINGS[t].side && BUILDINGS[t].side !== w.sides[s].faction) continue;
-      // 防御塔最多各两座，多了跳过
       if ((t === 'laser' || t === 'sam' || t === 'railgun' || t === 'tesla') && owned.filter(x => x === t).length >= 2) continue;
       if (t === 'refinery' && owned.includes('refinery')) continue;
       if (t === 'barracks' && owned.includes('barracks')) continue;
@@ -181,19 +382,14 @@ export class Commander {
       if (t === 'radar' && owned.includes('radar')) continue;
       return t;
     }
-    // 序列走完后：钱多先扩生产线（多兵营/战车工厂并行加速 +35%/座），再补防御
-    // 轮45：简单难度产能封顶（不再扩第二工厂/兵营/精炼厂）——单线对等，新手用正确编成能赢
     if ((this.diff.incomeMul ?? 1) < 0.8) return owned.filter(x => x === 'laser').length < 2 ? 'laser' : null;
     if (w.credits[s] > 4500 && owned.filter(x => x === 'factory').length < 2) return 'factory';
     if (w.credits[s] > 3500 && owned.filter(x => x === 'barracks').length < 2) return 'barracks';
     if (w.credits[s] > 3000 && owned.filter(x => x === 'refinery').length < 2) return 'refinery';
-    // 轮53：补充激光塔同样限 2 座（与序列内口径一致；此前无限，11 分钟刷出 10+ 塔海，
-    // 玩家 10 辆一波撞塔海白送，长局变拆塔模拟器）
     if (this.world.credits[s] > 3000 && owned.filter(x => x === 'laser').length < 2) return 'laser';
     return null;
   }
 
-  // 短局不能等雷达和核电站全部落地才出兵。两条生产线独立轮换，只为成功的订单计数。
   reinforceRift(factory, barracks) {
     const w = this.world, s = this.side;
     const order = item => w.issueCommand(s, { type: 'produce', item });
@@ -207,55 +403,60 @@ export class Commander {
     if (order(item)) this.infantryCounter++;
   }
 
-  // 部队生产：保持矿车数量；玩家出空军时补对空；其余按轮换爆兵
-  // 轮48：科技预算预留——建造序列未走完且没雷达时，钱<2500 不下新载具（给雷达让路；
-  // 否则爆兵把钱花光、雷达$1200永远攒不够，终极单位永不出场）
+  // 部队生产：按指挥官性格配兵 + 阵营英雄登场 + 河谷图气垫突击艇 + 反驻防喷火/狙击手 + 残骸/据点工程兵
   produceArmy() {
     const w = this.world, s = this.side;
     const buildings = w.buildingsOf(s);
     const factory = buildings.find(b => b.type === 'factory');
     const barracks = buildings.find(b => b.type === 'barracks');
+    const myUnits = w.unitsOf(s);
     if (!w.standardDuel) {
-      const units = w.unitsOf(s);
-      if (units.filter(unit => unit.weapon).length >= 42) {
-        if (factory && !factory.queue.length && !units.some(unit => unit.type === 'harvester')) {
+      if (myUnits.filter(unit => unit.weapon).length >= 42) {
+        if (factory && !factory.queue.length && !myUnits.some(unit => unit.type === 'harvester')) {
           w.issueCommand(s, { type: 'produce', item: 'harvester' });
         }
         return;
       }
     }
     if (this.riftRush) return this.reinforceRift(factory, barracks);
-    // 轮48修正：不限 bi——序列走完时 radar 可能还没建成（placing 失败/没钱），之后 yard 空转；
-    // 只要没雷达且钱<2500 就让路，直到雷达落地；雷达落地后没核电同样让路（npower $1200 攒不够则终极单位永不出场）
     const hasRadar = buildings.some(b => b.type === 'radar');
     const hasNPower = buildings.some(b => b.type === 'npower');
     const savingTech = (!hasRadar || !hasNPower) && w.credits[s] < 2500;
+    const isEasy = (this.diff.incomeMul ?? 1) < 0.8;
 
     if (factory && factory.queue.length < 2 && !savingTech) {
       const refs = buildings.filter(b => b.type === 'refinery').length;
-      const harvs = w.unitsOf(s).filter(u => u.type === 'harvester').length;
+      const harvs = myUnits.filter(u => u.type === 'harvester').length;
+      const hasWater = w.mapType === 'river' || (w.bridges || []).some(b => b.broken);
+      const wantHover = !isEasy && hasWater && (this.personality.preferAmphibious || (w.bridges || []).some(b => b.broken) || this.waveNo >= 1)
+        && !myUnits.some(u => u.type === 'hovercraft') && !factory.queue.includes('hovercraft') && w.credits[s] >= 1200;
       let item;
       if (harvs < refs) item = 'harvester';
+      else if (wantHover) item = 'hovercraft';
       else {
         const playerAir = w.opponents(s, 'unit').some(u => UNITS[u.type]?.fly);
-        // 困难：重坦海 + 雷达后补火箭炮；核电站后掺阵营专属（天启/基洛夫）与泰坦机甲；玩家出空军：掺弹炮车
-        let cycle = this.diff.incomeMul > 1.2
+        let cycle = this.personality.id === 'iron'
           ? ['tyrant', 'tyrant', 'tyrant', 'hunter', 'tyrant']
-          : ['tyrant', 'tyrant', 'hunter', 'tyrant'];
-        if (hasRadar) cycle = [...cycle, 'mlrs', 'mlrs'];
+          : this.personality.id === 'guerrilla'
+            ? ['tyrant', 'hunter', 'tyrant', 'hunter']
+            : ['tyrant', 'tyrant', 'hunter', 'tyrant'];
+        if (hasRadar) {
+          cycle = this.personality.id === 'tech'
+            ? [...cycle, 'mlrs', 'mlrs', 'apoc']
+            : [...cycle, 'mlrs', 'mlrs'];
+        }
         if (hasRadar && hasNPower) {
-          if (this.diff.incomeMul > 1.2) cycle = [...cycle, 'apoc', 'kirov', 'apoc'];
+          if (this.diff.incomeMul > 1.2 || this.personality.id === 'iron') cycle = [...cycle, 'apoc', 'kirov', 'apoc'];
           else cycle = [...cycle, 'apoc'];
         }
         if (hasRadar && hasNPower && this.diff.incomeMul > 1.2) cycle = [...cycle, 'titan', 'carrier'];
         if (playerAir) {
-          // 对空应急编队：天启需核电站前置，没解锁时别把产能浪费在必然失败的下单上
           cycle = hasRadar && hasNPower ? ['tyrant', 'hunter', 'hunter', 'tyrant', 'apoc'] : ['tyrant', 'hunter', 'hunter', 'tyrant'];
         }
         item = cycle[this.armyCounter % cycle.length];
         if (this.blue) item = ({ tyrant: 'cheetah', apoc: 'prism', kirov: 'reaper', carrier: 'gunship' })[item] ?? item;
-        // 轮48 终极单位攒钱：apoc/kirov/titan/carrier（$2400+）轮到但钱不够 → 不消费轮换、
-        // 工厂兵营全停存钱（否则便宜货把钱花光，$2800 永远攒不够）
+        // 避免未建核电时被科技流 apoc/prism 阻塞
+        if (!w.hasPrereq(s, UNITS[item])) item = this.blue ? 'cheetah' : 'tyrant';
         if (UNITS[item].cost >= 2400 && w.credits[s] < UNITS[item].cost) {
           this.savingUlt = item;
           return;
@@ -265,28 +466,56 @@ export class Commander {
       }
       w.issueCommand(s, { type: 'produce', item });
     }
-    // 攒钱中：兵营也不下（全线存钱出终极）
     if (this.savingUlt) {
       if (w.credits[s] >= UNITS[this.savingUlt].cost) this.savingUlt = null;
       else return;
     }
-    // 轮45：简单难度步兵限频（每4次决策=2s补一个，与“经济迟缓”定位一致；此前每秒一个步兵海，
-    // 新手坦克hold死守会被动淹死）。普通/困难不变
-    const infEvery = (this.diff.incomeMul ?? 1) < 0.8 ? 4 : 2;
-    // 轮48：兵营同样给雷达让路（否则步兵把钱花光，雷达永无出头之日）
+
+    // 阵营史诗英雄招募（雷达上线后普通/困难 AI 主动派出本阵营专属英雄，触发史诗对决！）
+    if (!isEasy && hasRadar && barracks && !barracks.queue.length) {
+      const heroType = this.blue ? 'vanguard' : 'volkov';
+      const hasHero = myUnits.some(u => u.type === heroType);
+      if (!hasHero && w.credits[s] >= this.personality.heroMinCredits) {
+        if (w.issueCommand(s, { type: 'produce', item: heroType })) {
+          this.emitRivalComms(
+            this.blue ? '敌方史诗英雄 · 光棱指挥官入场' : '敌方史诗英雄 · 沃尔科夫入场',
+            this.blue ? 'HOSTILE HERO · PRISM COMMANDER' : 'HOSTILE HERO · CMDR. VOLKOV',
+            this.blue
+              ? '“把林澈调往一线！用聚焦光棱阵列把他们的阵型撕碎！”'
+              : '“沃尔科夫已经披挂高压磁暴装甲踏上战场——准备迎接雷霆洗礼吧！”',
+            this.blue
+              ? '"Deploy our Prism Commander to the front—shatter their armor formation!"'
+              : '"Volkov is stepping onto the field in heavy Tesla armor—brace for the storm!"',
+          );
+          return;
+        }
+      }
+    }
+
+    const infEvery = isEasy ? 4 : 2;
     if (barracks && barracks.queue.length < 1 && !savingTech && this.decisionN % infEvery === 0) {
       const foeGarrisoned = [...w.entities.values()].some(b => b.type === 'bunker_civ' && !b.dead && w.hostile(s, b.side) && b.garrison?.length);
-      const myFlamers = w.unitsOf(s).filter(u => u.type === 'flamer').length;
-      const infItem = (foeGarrisoned && myFlamers < 2) ? 'flamer' : (this.armyCounter % 5 === 0 ? 'rocket' : 'rifle');
+      const myFlamers = myUnits.filter(u => u.type === 'flamer').length;
+      const mySnipers = myUnits.filter(u => u.type === 'sniper').length;
+      let infItem = this.armyCounter % 5 === 0 ? 'rocket' : 'rifle';
+      if (foeGarrisoned && myFlamers < 2) infItem = 'flamer';
+      else if (!isEasy && hasRadar && (foeGarrisoned || this.personality.id === 'tech') && mySnipers < 2 && this.decisionN % 8 === 0) infItem = 'sniper';
+      else if (!isEasy && this.personality.id === 'guerrilla' && myFlamers < 2 && this.decisionN % 6 === 0) infItem = 'flamer';
       w.issueCommand(s, { type: 'produce', item: infItem });
     }
-    // 场上有无主补给站且己方未占：补工程师
-    // 场上有无主补给站且己方未全占：补工程师（与 tryCapture 的分兵占领口径一致）
-    const wantOutpost = this.neutralOutposts().length > 0;
+    const wantOutpost = this.neutralOutposts().length > 0 || (!isEasy && this.nearbyWreck() != null);
     if (wantOutpost && barracks && !barracks.queue.length
-      && !w.unitsOf(s).some(u => UNITS[u.type]?.capture)) {
+      && !myUnits.some(u => UNITS[u.type]?.capture)) {
       w.issueCommand(s, { type: 'produce', item: 'engineer' });
     }
+  }
+
+  nearbyWreck() {
+    const base = this.world.buildingsOf(this.side)[0];
+    if (!base || !this.world.wrecks?.length) return null;
+    return this.world.wrecks
+      .filter(wk => wk.value >= 180 && Math.hypot(wk.x - base.x, wk.y - base.y) <= 24)
+      .sort((a, b) => b.value - a.value)[0] || null;
   }
 
   neutralOutposts() {
@@ -301,17 +530,28 @@ export class Commander {
     });
   }
 
-  // 派遣空闲工程师占领最近的无主补给站（已占领的不算——多座中立站分兵全占）
+  // 派遣空闲工程师占领最近的中立设施/修断桥；若无据点任务则主动打捞附近高价值战地残骸！
   tryCapture() {
     const w = this.world, s = this.side;
     const targets = this.neutralOutposts();
-    if (!targets.length) return;
     const engs = w.unitsOf(s).filter(u => UNITS[u.type]?.capture && u.order?.type !== 'capture');
+    if (!engs.length) return;
+    if (targets.length) {
+      for (const u of engs) {
+        const tgt = targets
+          .map(b => ({ b, d: Math.hypot(b.x - u.x, b.y - u.y) }))
+          .sort((a, c) => a.d - c.d)[0]?.b;
+        if (tgt) w.issueCommand(s, { type: 'capture', ids: [u.id], targetId: tgt.id });
+      }
+      return;
+    }
+    if ((this.diff.incomeMul ?? 1) < 0.8 || !w.wrecks?.length) return;
     for (const u of engs) {
-      const tgt = targets
-        .map(b => ({ b, d: Math.hypot(b.x - u.x, b.y - u.y) }))
-        .sort((a, c) => a.d - c.d)[0]?.b;
-      if (tgt) w.issueCommand(s, { type: 'capture', ids: [u.id], targetId: tgt.id });
+      if (u.path) continue;
+      const wk = w.wrecks
+        .filter(rec => rec.value >= 180 && Math.hypot(rec.x - u.x, rec.y - u.y) <= 22)
+        .sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0];
+      if (wk) w.issueCommand(s, { type: 'move', ids: [u.id], x: wk.x, y: wk.y });
     }
   }
 
@@ -338,15 +578,15 @@ export class Commander {
     w.issueCommand(s, { type: 'superstrike', x: t.x + (w.rng() - 0.5) * 1.2, y: t.y + (w.rng() - 0.5) * 1.2 });
   }
 
-  // 科技研发：钱有余裕就升级（困难全序研发，普通优先经济）
+  // 科技研发：按指挥官性格与难度执行专属科研顺序
   research() {
     const w = this.world, s = this.side;
     const radar = w.buildingsOf(s).find(b => b.type === 'radar');
     if (!radar || radar.queue.length) return;
     const owned = w.upgrades[s].owned;
     const order = this.diff.incomeMul > 1.2
-      ? ['ap', 'mining', 'super', 'composite', 'engine', 'bunker', this.blue ? 'lens' : 'overload']
-      : ['mining', 'ap'];
+      ? [...this.personality.researchOrder, this.blue ? 'lens' : 'overload']
+      : this.personality.researchOrder.slice(0, 3);
     for (const id of order) {
       if (owned.has(id)) continue;
       const up = UPGRADES[id];
@@ -358,8 +598,7 @@ export class Commander {
     }
   }
 
-  // 进攻波次：攒够一拨、间隔冷却过后就 A 过去（规模随难度与波次增长）
-  // 固守/警戒是守备姿态：绝不被波次调走（否则防守塔后的驻军被一波带空）
+  // 进攻波次：攒够一拨、间隔冷却过后就 A 过去（排除两栖偷袭载具、固守与警戒守军）
   launchWaves() {
     const w = this.world, s = this.side;
     const { waveBase, waveStep, maxWave, extraWave } = this.diff;
@@ -371,8 +610,9 @@ export class Commander {
         if (w.tickCount - this.lastWaveTick < 900) return;
       } else if (!extraWave || !this.waveNo || this.waveCd <= extraWave.gap || w.tickCount - this.lastWaveTick < extraWave.gap) return;
     }
-    const army = w.unitsOf(s).filter(u => u.weapon && u.type !== 'falcon' && !u.path
+    const army = w.unitsOf(s).filter(u => u.weapon && u.type !== 'falcon' && u.type !== 'hovercraft' && !u.path
       && u.order?.type !== 'attackmove' && u.order?.type !== 'attack'
+      && u.order?.type !== 'garrison' && u.order?.type !== 'embark'
       && u.order?.type !== 'hold' && u.order?.type !== 'guard');
     if (!army.length || (extra && army.length < (mobilize ? 14 : extraWave.minIdle))) return;
     const required = extra ? maxWave : Math.min(waveBase + this.waveNo * waveStep, maxWave);
@@ -390,7 +630,6 @@ export class Commander {
       this.waveNo++;
       this.waveCd = this.diff.waveGap * this.waveMul;
     }
-    // 雷达预警钩子：记录波次出发 tick+位置（world.tick 消费 → 雷达站播报+小地图方向）
     if (!w.observing && w.hostile(w.localSide, s) && w.allied(w.localSide, yard.side)) {
       w.lastEnemyWaveTick = w.tickCount;
       w.lastWaveX = wave.reduce((sum, unit) => sum + unit.x, 0) / size;
@@ -398,7 +637,7 @@ export class Commander {
     }
   }
 
-  // 基地防守：警报点在自家附近时，空闲部队回防（限频，防抽风）
+  // 基地防守：警报点在自家附近时，空闲部队回防
   defendBase() {
     if (this.defendCd > 0) { this.defendCd -= DECISION_INTERVAL; return; }
     const w = this.world, s = this.side;
@@ -411,6 +650,6 @@ export class Commander {
       u.weapon && !u.path && u.order?.type !== 'attackmove' && u.order?.type !== 'attack').slice(0, 8);
     if (!defenders.length) return;
     w.issueCommand(s, { type: 'attackmove', ids: defenders.map(u => u.id), x: threat.x, y: threat.y });
-    this.defendCd = 90; // 90 world tick = 3 秒内不再重复调动
+    this.defendCd = 90;
   }
 }
