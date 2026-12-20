@@ -1,6 +1,6 @@
 // 输入：框选、命令下发、相机控制（平移/旋转/缩放）、快捷键、编队
 
-import { T, UNITS, BUILDINGS, RIFT, POWERS, HERO_SKILLS, TICK_RATE } from '../config.js';
+import { T, UNITS, BUILDINGS, RIFT, POWERS, HERO_SKILLS, UNIT_SKILLS, TICK_RATE } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
 import { bridgeAt } from '../sim/terrainOps.js';
@@ -1002,7 +1002,10 @@ export class Input {
         }
       }
       switch (k) {
-        case 'tab': if (w.rift) { e.preventDefault?.(); this.riftAction('nova'); } break;
+        case 'tab':
+          if (w.rift) { e.preventDefault?.(); this.riftAction('nova'); }
+          else if (!w.observing && !w.replaying) { e.preventDefault?.(); this.cycleSubgroup(e.shiftKey ? -1 : 1); }
+          break;
         case 'z':
           if (w.rift) this.riftAction('blink');
           else if (!w.observing && !w.replaying && ids.length) w.issueCommand(w.localSide, { type: 'smoke', ids });
@@ -1104,6 +1107,58 @@ export class Input {
     } else {
       this.keys.delete(k);
     }
+  }
+
+  // PR #33 职业 RTS Tab 混编兵种循环切换（按战术优先级：英雄 > 旗舰 > 架设火炮 > 工程/特种 > 主战装甲 > 步兵；循环末尾自动还原整编！）
+  cycleSubgroup(dir = 1) {
+    const w = this.world;
+    const me = w.localSide;
+    const cur = this.selectedUnits();
+    if (!cur.length) return false;
+    const livePool = (this._tabPool || [])
+      .map(id => w.entities.get(id))
+      .filter(u => u && !u.dead && u.kind === 'unit' && u.side === me);
+    const poolIds = new Set(livePool.map(u => u.id));
+    const curInPool = livePool.length > 0 && cur.every(u => poolIds.has(u.id));
+    const pool = curInPool ? livePool : cur;
+    const priority = u => {
+      if (UNITS[u.type]?.uniqueHero) return 0;
+      if (HERO_SKILLS[u.type]) return 1;
+      if (UNIT_SKILLS.siege.units.includes(u.type)) return 2;
+      if (u.type === 'engineer' || u.type === 'hovercraft' || u.type === 'sniper' || u.type === 'flamer') return 3;
+      if (!UNITS[u.type]?.inf) return 4;
+      return 5;
+    };
+    const types = [...new Set(pool.map(u => u.type))]
+      .sort((a, b) => priority({ type: a }) - priority({ type: b }) || a.localeCompare(b));
+    if (types.length < 2) return false;
+    if (!curInPool) {
+      this._tabPool = pool.map(u => u.id);
+      this._tabTypeIdx = -1;
+    }
+    const nextIdx = (this._tabTypeIdx ?? -1) + (dir >= 0 ? 1 : -1);
+    if (nextIdx >= types.length || nextIdx < -1) {
+      // 回到完整混编部队
+      this._tabTypeIdx = -1;
+      this.game.selection = new Set(pool.map(u => u.id));
+    } else if (nextIdx === -1) {
+      this._tabTypeIdx = -1;
+      this.game.selection = new Set(pool.map(u => u.id));
+    } else {
+      this._tabTypeIdx = nextIdx;
+      const pickedType = types[nextIdx];
+      this.game.selection = new Set(pool.filter(u => u.type === pickedType).map(u => u.id));
+    }
+    const selNow = this.selectedUnits();
+    if (selNow.length) {
+      this.sound.play({
+        type: 'select',
+        heavy: selNow.some(u => !w.unitDef(u)?.inf),
+        unitClass: pickGroupVoiceClass(selNow, u => w.unitDef(u)),
+      });
+    }
+    this.updateCursorState();
+    return true;
   }
 
   // 光标状态：攻击移动/巡逻/指向敌人时用红色攻击光标；超武/技能瞄准用十字光标

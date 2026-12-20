@@ -2,7 +2,7 @@
 // 地形/水面/迷雾由 terrain.js 驱动（纯程序化 PBR 贴图，零外部 CDN 依赖），实体为真实 3D 网格
 
 import * as THREE from '../../vendor/three.module.min.js';
-import { T, UNITS, BUILDINGS, WEAPONS, ECON, POWERS } from '../config.js';
+import { T, UNITS, BUILDINGS, WEAPONS, ECON, POWERS, TERRAIN_RULES } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { effectiveRange } from '../sim/combat.js';
 import { entityOnHighGround } from '../sim/terrainOps.js';
@@ -47,6 +47,37 @@ import { preloadModels } from './assetLoader.js';
 import { getQualityPreset, resolveQualityTier } from '../platform.js';
 
 export { SIDE_COLORS };
+
+// PR #33 单选单位/防御塔/驻防堡垒/野战医院/修理厂/油料堆爆炸半径计算（与 syncRangeRings 共用）
+export function computeSelectedRangeSpec(world, e) {
+  if (!world || !e || e.dead) return null;
+  if (e.kind === 'building' && BUILDINGS[e.type]?.explosiveTrap) {
+    return { range: BUILDINGS[e.type].blastRadius || 4.2, minRange: 0, boosted: false, color: 0xff7a28 };
+  }
+  if (e.kind === 'building' && e.type === 'bunker_civ' && e.garrison?.length > 0) {
+    let maxR = 4.5;
+    for (const id of e.garrison) {
+      const g = world.entities.get(id);
+      const r = g?.weapon ? (WEAPONS[g.weapon]?.range || 4.5) : 4.5;
+      if (r > maxR) maxR = r;
+    }
+    return { range: maxR + TERRAIN_RULES.garrison.rangeBonus, minRange: 0, boosted: true, color: 0xffd866 };
+  }
+  if (e.weapon && WEAPONS[e.weapon]) {
+    const wp = WEAPONS[e.weapon];
+    const range = effectiveRange(e, wp, world);
+    const boosted = range > wp.range + 0.05;
+    const color = wp.airOnly ? 0x80d8ff : boosted ? 0xffd866 : 0x5ef6ff;
+    return { range, minRange: wp.minRange || 0, boosted, color };
+  }
+  if (e.kind === 'building' && BUILDINGS[e.type]?.fieldHospital) {
+    return { range: TERRAIN_RULES.hospital.nearRadius, minRange: 0, boosted: false, color: 0x4effb4 };
+  }
+  if (e.kind === 'building' && BUILDINGS[e.type]?.repair) {
+    return { range: ECON.repair.radius, minRange: 0, boosted: false, color: 0x6df2ff };
+  }
+  return null;
+}
 
 const TOP_Y = { yard: 1.5, power: 1.2, npower: 1.35, refinery: 1.1, barracks: 1.0, factory: 1.2, radar: 1.4, laser: 1.0, sam: 1.0, railgun: 1.0, repair: 1.0, outpost: 1.4, derrick: 1.85, uplink: 1.55, bridge_hut: 0.95, bunker_civ: 1.65, fuel_depot: 0.92, hospital: 1.55, tesla: 1.1 };
 const FLY_Y = { ghost: 1.05, reaper: 1.45, kirov: 2.2, gunship: 1.6, carrier: 2.8 }; // 与 models.js 保持一致
@@ -1484,6 +1515,7 @@ export class Renderer {
           rec.group.visible = false;
           if (rec.ring) rec.ring.visible = false;
           if (rec.armorArc) rec.armorArc.visible = false;
+          if (rec.crippleRing) rec.crippleRing.visible = false;
           if (rec.auraRing) rec.auraRing.visible = false;
           rec.health = rec.hitTime = rec.shownChip = undefined;
         }
@@ -1832,10 +1864,22 @@ export class Renderer {
           }
         }
       }
-      // PR #27 气垫登陆艇水面扩散涟漪 + 首次踏浪微语
+      // PR #27/#33 气垫登陆艇水面扩散涟漪 + 双涵道尾流白沫水花
       if (onWater && dt > 0 && (rec.ripT = (rec.ripT ?? 0) - dt) <= 0) {
-        rec.ripT = e.path ? 0.24 : 0.55;
-        this.waterRipples?.spawn?.(e.x, e.y, 0.55, e.path ? 2.25 : 1.55, 1.35, e.path ? 0.52 : 0.30);
+        rec.ripT = e.path ? 0.18 : 0.55;
+        this.waterRipples?.spawn?.(e.x, e.y, 0.55, e.path ? 2.35 : 1.55, 1.35, e.path ? 0.54 : 0.30);
+        if (e.path && e.type === 'hovercraft') {
+          const bx = e.x - Math.cos(e.dir) * 0.72, bz = e.y - Math.sin(e.dir) * 0.72;
+          const sx = -Math.sin(e.dir), sz = Math.cos(e.dir);
+          for (const sideS of [-0.35, 0.35]) {
+            this.particles?.spawn?.({
+              layer: 'smoke', x: bx + sx * sideS, y: 0.16, z: bz + sz * sideS,
+              vx: -Math.cos(e.dir) * 1.4 + sx * sideS * 1.6, vy: 0.65 + Math.random() * 0.5, vz: -Math.sin(e.dir) * 1.4 + sz * sideS * 1.6,
+              life: 0.42 + Math.random() * 0.2, size: 0.18, sizeEnd: 0.52,
+              col0: 0xe6fbff, col1: 0x76c2dc, alpha: 0.56, grav: -2.2,
+            });
+          }
+        }
       }
       // PR #27 修理厂/自修蓝白电焊火花 + 精炼厂卸矿熔金蒸汽
       if (dt > 0) {
@@ -1995,6 +2039,38 @@ export class Renderer {
           rec.arcT = 0.3 + Math.random() * 0.2;
           this.spawnStunArc(e.x, e.y);
         }
+      }
+      // PR #33 踩雷断履减速状态视觉反馈：受损履带持续冒焦黑变速箱浓烟 + 橙色摩擦火花 + 脚下琥珀减速警戒环
+      if (e.kind === 'unit' && e.cripple > 0) {
+        if (!rec.crippleRing) {
+          const cr = new THREE.Mesh(
+            new THREE.RingGeometry(rec.r * 0.92, rec.r * 1.06, 6),
+            new THREE.MeshBasicMaterial({ color: 0xff8c2b, transparent: true, opacity: 0.72, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+          );
+          cr.rotation.x = -Math.PI / 2;
+          cr.renderOrder = 6;
+          rec.crippleRing = cr;
+          this.scene.add(cr);
+        }
+        rec.crippleRing.visible = true;
+        rec.crippleRing.position.set(e.x, groundY + 0.062, e.y);
+        rec.crippleRing.rotation.z = this.animTime * 2.4;
+        rec.crippleRing.material.opacity = 0.45 + 0.35 * Math.sin(this.animTime * 11);
+        if (dt > 0 && (rec.cripT = (rec.cripT ?? 0) - dt) <= 0) {
+          rec.cripT = 0.14;
+          this.particles?.spawn?.({
+            layer: 'smoke', x: e.x + (Math.random() - 0.5) * 0.4, y: groundY + 0.22, z: e.y + (Math.random() - 0.5) * 0.4,
+            vx: (Math.random() - 0.5) * 0.5, vy: 0.75 + Math.random() * 0.4, vz: (Math.random() - 0.5) * 0.5,
+            life: 0.55, size: 0.16, sizeEnd: 0.46, col0: 0x3b3530, col1: 0x1a1816, alpha: 0.52,
+          });
+          this.particles?.spawn?.({
+            layer: 'spark', x: e.x + (Math.random() - 0.5) * 0.45, y: groundY + 0.18, z: e.y + (Math.random() - 0.5) * 0.45,
+            vx: (Math.random() - 0.5) * 1.8, vy: 1.0 + Math.random() * 1.1, vz: (Math.random() - 0.5) * 1.8,
+            life: 0.26, size: 0.11, sizeEnd: 0.02, col0: 0xffe490, col1: 0xff5a18, alpha: 0.95, grav: -8.2,
+          });
+        }
+      } else if (rec.crippleRing) {
+        rec.crippleRing.visible = false;
       }
       // M5 空降演出：伞兵/补给增援自高空张伞缓降，落地收伞
       if (e.kind === 'unit' && e.drop > 0) {
@@ -2744,6 +2820,10 @@ export class Renderer {
     if (rec.armorArc) {
       this.scene.remove(rec.armorArc);
       this.disposeModel(rec.armorArc);
+    }
+    if (rec.crippleRing) {
+      this.scene.remove(rec.crippleRing);
+      this.disposeModel(rec.crippleRing);
     }
     if (rec.siegeRing) {
       this.scene.remove(rec.siegeRing);
@@ -5057,8 +5137,11 @@ export class Renderer {
       this._qWpGeo = new THREE.RingGeometry(0.13, 0.21, 16);
       this._qWpMat = new THREE.MeshBasicMaterial({ color: 0x7ee787, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false });
       this._qLineMat = new THREE.LineBasicMaterial({ color: 0x7ee787, transparent: true, opacity: 0.55 });
+      this._qAtkMat = new THREE.LineBasicMaterial({ color: 0xff5e52, transparent: true, opacity: 0.72 });
+      this._qRepMat = new THREE.LineBasicMaterial({ color: 0x4effc8, transparent: true, opacity: 0.72 });
+      this._qSpecMat = new THREE.LineBasicMaterial({ color: 0xffd554, transparent: true, opacity: 0.68 });
       this._qPatrolMat = new THREE.LineBasicMaterial({ color: 0x57d7e8, transparent: true, opacity: 0.7 });
-      this._qTick = 0;
+      this._qTick = 9;
     }
     if (++this._qTick % 10 !== 0) return;
     const g = this.qGroup;
@@ -5066,15 +5149,20 @@ export class Renderer {
       const c = g.children[i];
       g.remove(c);
       if (c.geometry && c.geometry !== this._qWpGeo) c.geometry.dispose();
-      if (c.material && c.material !== this._qWpMat && c.material !== this._qLineMat && c.material !== this._qPatrolMat) c.material.dispose();
+      if (c.material && c.material !== this._qWpMat && c.material !== this._qLineMat && c.material !== this._qAtkMat
+        && c.material !== this._qRepMat && c.material !== this._qSpecMat && c.material !== this._qPatrolMat) c.material.dispose();
     }
     const orderPt = (o) => {
       if (!o) return null;
       if (o.type === 'move' || o.type === 'attackmove') return { x: o.x, y: o.y };
       if (o.type === 'patrol') return { x: o.leg ? o.x2 : o.x1, y: o.leg ? o.y2 : o.y1 };
-      if (o.type === 'attack' || o.type === 'capture') {
+      if (o.type === 'attack' || o.type === 'capture' || o.type === 'fieldRepair' || o.type === 'garrison' || o.type === 'embark') {
         const t = o.targetId != null ? w.entities.get(o.targetId) : null;
         return t && !t.dead ? { x: t.x, y: t.y } : null;
+      }
+      if (o.type === 'attackBridge') {
+        const br = w.bridges?.find(b => b.id === o.bridgeId);
+        return br && !br.broken ? { x: br.x, y: 48 } : null;
       }
       return null;
     };
@@ -5116,7 +5204,12 @@ export class Renderer {
       }
       const v3 = [new THREE.Vector3(e.x, 0.1, e.y), ...pts.map(p => new THREE.Vector3(p.x, 0.1, p.y))];
       if (v3.length < 2) continue; // 无目标无队列：不画
-      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(v3), this._qLineMat);
+      const ot = e.order?.type;
+      const lineMat = (ot === 'attack' || ot === 'attackBridge' || ot === 'attackmove') ? this._qAtkMat
+        : ot === 'fieldRepair' ? this._qRepMat
+        : (ot === 'capture' || ot === 'garrison' || ot === 'embark') ? this._qSpecMat
+        : this._qLineMat;
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(v3), lineMat);
       line.renderOrder = 6;
       g.add(line);
       for (const p of pts) {
@@ -5148,6 +5241,11 @@ export class Renderer {
         if (e.weapon && WEAPONS[e.weapon]) {
           const range = effectiveRange(e, WEAPONS[e.weapon], w);
           specs.push({ x: e.x, y: e.y, h: groundY, r: range, color: onHigh ? 0x7ef7b2 : 0x7ee787, op: 0.44, fillOp: 0.022 });
+        } else if (e.type === 'bunker_civ' && e.garrison?.length > 0) {
+          const bSpec = computeSelectedRangeSpec(w, e);
+          if (bSpec) specs.push({ x: e.x, y: e.y, h: groundY, r: bSpec.range, color: 0xffd866, op: 0.46, fillOp: 0.026 });
+        } else if (BUILDINGS[e.type]?.fieldHospital) {
+          specs.push({ x: e.x, y: e.y, h: groundY, r: TERRAIN_RULES.hospital.nearRadius, color: 0x4effb4, op: 0.44, fillOp: 0.028 });
         } else if (BUILDINGS[e.type]?.repair) {
           specs.push({ x: e.x, y: e.y, h: groundY, r: ECON.repair.radius, color: 0x57e8ff, op: 0.40, fillOp: 0.025 });
         }
@@ -5161,12 +5259,18 @@ export class Renderer {
       }
       if (specs.length >= 16) break;
     }
-    // 悬停可见敌方防御塔：实时显示猩红火力威胁半径，辅助玩家微操切入
+    // 悬停可见敌方防御塔/驻防地堡/易爆油料堆：实时显示威胁射程或 4.2 格热压爆破杀伤圈，辅助微操切入与点爆伏击
     const hov = game.hoverId != null ? w.entities.get(game.hoverId) : null;
-    if (hov && !hov.dead && hov.kind === 'building' && hov.weapon && WEAPONS[hov.weapon]
-      && w.hostile(w.localSide, hov.side) && visibleToPlayer(w, hov)) {
+    if (hov && !hov.dead && hov.kind === 'building' && visibleToPlayer(w, hov)) {
       const hY = this.terrainField ? Math.max(0, this.terrainField.heightAt(hov.x, hov.y)) : 0;
-      specs.push({ x: hov.x, y: hov.y, h: hY, r: effectiveRange(hov, WEAPONS[hov.weapon], w), color: 0xff5a52, op: 0.58, fillOp: 0.06 });
+      if (BUILDINGS[hov.type]?.explosiveTrap) {
+        specs.push({ x: hov.x, y: hov.y, h: hY, r: BUILDINGS[hov.type].blastRadius || 4.2, color: 0xff7a28, op: 0.62, fillOp: 0.07 });
+      } else if (w.hostile(w.localSide, hov.side) && hov.weapon && WEAPONS[hov.weapon]) {
+        specs.push({ x: hov.x, y: hov.y, h: hY, r: effectiveRange(hov, WEAPONS[hov.weapon], w), color: 0xff5a52, op: 0.58, fillOp: 0.06 });
+      } else if (w.hostile(w.localSide, hov.side) && hov.type === 'bunker_civ' && hov.garrison?.length > 0) {
+        const bSpec = computeSelectedRangeSpec(w, hov);
+        if (bSpec) specs.push({ x: hov.x, y: hov.y, h: hY, r: bSpec.range, color: 0xff5a52, op: 0.56, fillOp: 0.055 });
+      }
     }
 
     for (let i = 0; i < specs.length; i++) {
