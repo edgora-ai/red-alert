@@ -1881,6 +1881,66 @@ const shots = [
     for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
     game.paused = true;
   })()`, wait: 2 },
+  // PR #40A 光学潜伏识别环 (伪装树幻影坦克/狙击手) + 选中老兵 XP 晋升金条 + 悬停光学隐形状态标签
+  { name: 'gameplay-stealth-xp-v40', url: '?ff&map=plains&quality=medium&seed=7401', prepare: `(() => {
+    const { world, ui, game, renderer, minimap } = window.__dbg;
+    const bx = 42, by = 48;
+    for (let dy = -10; dy <= 10; dy++) for (let dx = -10; dx <= 10; dx++) {
+      const tx = Math.floor(bx + dx), ty = Math.floor(by + dy);
+      if (world.inBounds(tx, ty)) world.tiles[world.idx(tx, ty)] = 0;
+    }
+    world.fog.fill(2); world.fogVersion++;
+    const mirage1 = world.addUnit('player', 'mirage', bx - 2.2, by + 0.5);
+    const mirage2 = world.addUnit('player', 'mirage', bx + 0.4, by - 1.8);
+    const sniper = world.addUnit('player', 'sniper', bx - 0.6, by + 2.4);
+    const foe = world.addUnit('enemy', 'tyrant', bx + 4.8, by + 0.2);
+    if (mirage1) { mirage1.cloak = 0; mirage1.xp = 480; mirage1.level = 1; mirage1.kills = 4; mirage1.dir = -0.1; }
+    if (mirage2) { mirage2.cloak = 0; mirage2.xp = 190; mirage2.level = 0; mirage2.dir = 0.35; }
+    if (sniper) { sniper.cloak = 0; sniper.dir = -0.25; }
+    if (foe) { foe.dir = Math.PI; }
+    if (mirage1) game.selection = new Set([mirage1.id]);
+    if (mirage2) game.hoverId = mirage2.id;
+    renderer.cam.x = bx + 0.6; renderer.cam.y = by + 0.5;
+    renderer.cam.dist = 17.5;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
+    game.paused = true;
+  })()`, wait: 2 },
+  // PR #40B 电竞级观战顶部双边实时战况对比播报条 (#casterBar) — 资金/现役军力/战果/在产产线与拔河占比条
+  { name: 'gameplay-caster-bar-v40', url: '?ff&map=plains&quality=medium&seed=7402', prepare: `(() => {
+    const { world, ui, game, renderer, minimap } = window.__dbg;
+    const bx = 46, by = 48;
+    for (let dy = -12; dy <= 12; dy++) for (let dx = -12; dx <= 12; dx++) {
+      const tx = Math.floor(bx + dx), ty = Math.floor(by + dy);
+      if (world.inBounds(tx, ty)) world.tiles[world.idx(tx, ty)] = 0;
+    }
+    world.spectating = true;
+    world.observing = true;
+    world.fog.fill(2); world.fogVersion++;
+    world.credits.player = 4250; world.credits.enemy = 3180;
+    world.stats.player.killsValue = 12400; world.stats.enemy.killsValue = 9600;
+    const facP = world.addBuilding('player', 'factory', bx - 7, by - 2);
+    if (facP) { facP.queue = ['prism', 'cheetah']; facP.progress = 260; }
+    const facE = world.addBuilding('enemy', 'factory', bx + 7, by + 2);
+    if (facE) { facE.queue = ['apoc', 'kirov']; facE.progress = 340; }
+    const b1 = world.addUnit('player', 'titan', bx - 2.6, by + 0.2);
+    const b2 = world.addUnit('player', 'prism', bx - 3.6, by - 1.6);
+    const b3 = world.addUnit('player', 'cheetah', bx - 2.8, by + 2.0);
+    const r1 = world.addUnit('enemy', 'apoc', bx + 2.8, by + 0.4);
+    const r2 = world.addUnit('enemy', 'tyrant', bx + 3.6, by - 1.4);
+    if (b1) b1.dir = 0.05; if (b2) b2.dir = 0.25; if (b3) b3.dir = -0.25;
+    if (r1) r1.dir = Math.PI; if (r2) r2.dir = Math.PI + 0.2;
+    world.fx.push({ type: 'beam', weapon: 'prismW', vet: 2, side: 'player', x1: b2.x + 0.4, y1: b2.y, x2: r2.x - 0.3, y2: r2.y, alt1: 0.65, alt2: 0.55, color: '#9bff88', ttl: 10, max: 12 });
+    renderer.cam.x = bx; renderer.cam.y = by;
+    renderer.cam.dist = 20.5;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });
