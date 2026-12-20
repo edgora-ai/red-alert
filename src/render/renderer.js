@@ -2187,6 +2187,44 @@ export class Renderer {
           rec.offlineIcon.visible = false;
         }
       }
+      // PR #43 经典红警建筑自修 3D 金翠扳手浮标 + 焊花微粒（按 R 挂机自修一眼可辨，智能避让闪电标与产线浮条）
+      if (e.kind === 'building') {
+        const repairing = !!(e.repairSelf && e.hp < e.maxHp - 0.5 && (w.spectating || w.allied(w.localSide, e.side)));
+        if (repairing && typeof document !== 'undefined') {
+          if (!rec.repairIcon) {
+            const tex = this._getRepairWrenchTex();
+            const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
+            sp.scale.set(0.68, 0.68, 1);
+            sp.renderOrder = 23;
+            rec.group.add(sp);
+            rec.repairIcon = sp;
+          }
+          const offX = rec.offlineIcon?.visible ? 0.56 : 0;
+          const prodShown = e.queue?.length > 0 && (w.spectating || e.side === w.localSide);
+          const baseH = prodShown ? 1.32 : 0.92;
+          const bob = Math.sin(this.animTime * 5.4 + e.id * 1.3) * 0.06;
+          const sc = 0.66 + 0.06 * Math.sin(this.animTime * 7.2 + e.id);
+          rec.repairIcon.visible = true;
+          rec.repairIcon.position.set(offX, rec.topY + baseH + bob, 0);
+          rec.repairIcon.scale.set(sc, sc, 1);
+          rec.repairIcon.material.opacity = 0.84 + 0.16 * Math.sin(this.animTime * 6.5 + e.id);
+          if (dt > 0 && (rec.repSparkT = (rec.repSparkT ?? 0) - dt) <= 0) {
+            rec.repSparkT = 0.22 + Math.random() * 0.16;
+            const sx = e.x + (Math.random() - 0.5) * Math.max(0.8, (e.w || 2) * 0.6);
+            const sz = e.y + (Math.random() - 0.5) * Math.max(0.8, (e.h || 2) * 0.6);
+            for (let i = 0; i < 2; i++) {
+              const a = Math.random() * Math.PI * 2;
+              this.particles?.spawn?.({
+                layer: 'spark', x: sx, y: 0.45 + Math.random() * 0.45, z: sz,
+                vx: Math.cos(a) * 1.1, vy: 1.3 + Math.random() * 1.1, vz: Math.sin(a) * 1.1,
+                life: 0.30, size: 0.12, sizeEnd: 0.03, col0: 0xd8fff0, col1: 0x5effb8, alpha: 0.92, grav: -6.8, bounce: true,
+              });
+            }
+          }
+        } else if (rec.repairIcon) {
+          rec.repairIcon.visible = false;
+        }
+      }
       // PR #37 生产中己方建筑 3D 顶置全息进度浮条（直接看基地即可读进度、队列数与循环 ∞ / 待放置就绪状态）
       if (e.kind === 'building' && typeof document !== 'undefined') {
         const showProd = e.queue?.length > 0 && (w.spectating || e.side === w.localSide);
@@ -3184,6 +3222,54 @@ export class Renderer {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.userData.shared = true;
     this._offlineBoltTex = tex;
+    return tex;
+  }
+
+  // PR #43 建筑自修 3D 顶置矢量金翠扳手徽标纹理（共享纹理，绝不重复销毁）
+  _getRepairWrenchTex() {
+    if (this._repairWrenchTex) return this._repairWrenchTex;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const c = cv.getContext('2d');
+    // 深翠装甲圆形底徽 + 翠绿发光外圈
+    c.beginPath();
+    c.arc(32, 32, 26, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(8, 30, 26, 0.92)';
+    c.fill();
+    c.lineWidth = 4;
+    c.strokeStyle = '#58f7b2';
+    c.stroke();
+    // 经典红警斜置开口扳手（45° 高对比亮金色剪影）
+    c.save();
+    c.translate(32, 32);
+    c.rotate(-Math.PI / 4);
+    c.fillStyle = '#ffe364';
+    c.strokeStyle = '#fff9d8';
+    c.lineWidth = 1.4;
+    // 扳手柄与尾部圆环
+    c.beginPath();
+    if (c.roundRect) c.roundRect(-18, -4, 24, 8, 4);
+    else c.rect(-18, -4, 24, 8);
+    c.fill();
+    c.stroke();
+    // 开口扳手头（C 型钳口）
+    c.beginPath();
+    c.arc(10, 0, 9.2, 0.62, Math.PI * 2 - 0.62);
+    c.lineTo(10, -3.5);
+    c.lineTo(10, 3.5);
+    c.closePath();
+    c.fill();
+    c.stroke();
+    // 尾部螺栓孔
+    c.beginPath();
+    c.arc(-13.5, 0, 2.2, 0, Math.PI * 2);
+    c.fillStyle = '#081e1a';
+    c.fill();
+    c.restore();
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.userData.shared = true;
+    this._repairWrenchTex = tex;
     return tex;
   }
 
