@@ -9,6 +9,11 @@ import { clearGarrisonOccupants } from './garrison.js';
 import { COMBO_RULES, SMOKE_RULES, isInSmoke, findPrismSupporters } from './teamplay.js';
 import { igniteForestAround } from './environment.js';
 
+const AIR_ALT = { ghost: 1.05, reaper: 1.45, gunship: 1.6, kirov: 2.2, carrier: 2.8 };
+export function unitAirAlt(e) {
+  return (e?.kind === 'unit' && AIR_ALT[e.type]) || 0;
+}
+
 export function effectiveRange(e, w, world = null) {
   const base = w.range + (e.sieged ? UNIT_SKILLS.siege.rangeBonus : 0);
   return entityOnHighGround(world, e) ? +(base * TERRAIN_RULES.highGround.rangeMul).toFixed(2) : base;
@@ -294,8 +299,9 @@ function fireOne(world, e, w, target, off = 0) {
       // 轮49：homing 与 dtype 解耦（此前只有导弹追踪；泰坦电磁炮弹末端制导，设定自洽，
       // 否则高速炮打移动靶全脱靶，$3200 终极被 $2800 碾压）
       homing: w.homing ?? w.dtype === 'missile',
-      // 空投弹道（基洛夫）：从飞行高度抛下，渲染层按进度插值高度
-      alt0: world.unitDef(e)?.fly ? 2.2 : 0.35,
+      // 空投弹道 / 高空防空拦截：精准记录发射高度 alt0 与目标飞行高度 alt1，供 3D 弹道曲线与高空防空爆闪渲染
+      alt0: unitAirAlt(e) || (e.kind === 'building' ? 0.95 : 0.35),
+      alt1: unitAirAlt(target) || (target.kind === 'building' ? 0.65 : 0.35),
       dir: Math.atan2(target.y - e.y, target.x - e.x),
       totalDist: Math.max(0.001, dist(e.x, e.y, target.x, target.y)),
     });
@@ -354,7 +360,12 @@ export function updateProjectiles(world) {  const list = world.projectiles;
           world.fallouts.push({ side: p.side, x: p.tx, y: p.ty, r: 2.1, ttl: 135, max: 135, fire: true, dps: 28 });
         }
       }
-      world.fx.push({ type: 'boom', weapon: p.weapon, vet: p.vet || 0, techBoost: p.techBoost, dir: p.dir, x: p.tx, y: p.ty, r: w.splash > 0 ? w.splash : 0.5, ttl: 12, max: 12 });
+      const airAlt = (tracking && unitAirAlt(target)) || (p.alt1 > 0.9 ? p.alt1 : 0);
+      world.fx.push({
+        type: 'boom', weapon: p.weapon, vet: p.vet || 0, techBoost: p.techBoost, dir: p.dir,
+        x: p.tx, y: p.ty, r: w.splash > 0 ? w.splash : 0.5, ttl: 12, max: 12,
+        ...(airAlt > 0 ? { alt: airAlt } : {}),
+      });
       world.events.push({ type: 'boom', big: w.splash >= 1, weapon: p.weapon, vet: p.vet || 0, x: p.tx, y: p.ty });
       list.splice(i, 1);
       continue;
