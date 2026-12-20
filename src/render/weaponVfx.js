@@ -20,8 +20,8 @@ export const WEAPON_VFX = {
 
   // 导弹/火箭炮/巡航导弹（真抛物线仰角起飞 + 俯冲命中 + 浓郁尾烟火舌）
   rpg:       { kind: 'missile', arc: 0.95, colorCore: 0xffe0a8, colorGlow: 0xff7c28, scale: 0.85, trailKind: 'missile', impactKind: 'explosive', muzzleKind: 'missile' },
-  aamissile: { kind: 'missile', arc: 0.65, colorCore: 0xfff0c8, colorGlow: 0xff8c30, scale: 0.92, trailKind: 'missile', impactKind: 'explosive', muzzleKind: 'missile' },
-  samW:      { kind: 'missile', arc: 0.72, colorCore: 0xffffff, colorGlow: 0xff6c28, scale: 1.05, trailKind: 'missile', impactKind: 'explosive', muzzleKind: 'missile' },
+  aamissile: { kind: 'missile', arc: 0.65, colorCore: 0xfff0c8, colorGlow: 0x74ecff, scale: 0.94, trailKind: 'sam', impactKind: 'aaFlak', muzzleKind: 'missile' },
+  samW:      { kind: 'missile', arc: 0.82, colorCore: 0xffffff, colorGlow: 0x56f0ff, scale: 1.12, trailKind: 'sam', impactKind: 'aaFlak', muzzleKind: 'missile' },
   pods:      { kind: 'missile', arc: 0.45, colorCore: 0xffe4a8, colorGlow: 0xff8024, scale: 0.88, trailKind: 'missile', impactKind: 'explosive', muzzleKind: 'missile' },
   reaperW:   { kind: 'missile', arc: 0.35, colorCore: 0xffe8b0, colorGlow: 0xff6820, scale: 1.02, trailKind: 'missile', impactKind: 'heavyKinetic', muzzleKind: 'missile' },
   apocW:     { kind: 'missile', arc: 0.75, colorCore: 0xffe0a0, colorGlow: 0xff521c, scale: 1.12, trailKind: 'missile', impactKind: 'heavyKinetic', muzzleKind: 'missile' },
@@ -168,7 +168,7 @@ export function createProjectilePool(scene, glowTex, count = 160) {
 // 计算弹丸在进度 k ∈ [0,1] 处的精确三维高度（支持高抛弹道、重力航弹与平直轨炮）
 export function projectileHeight(p, vfx, k) {
   const alt0 = p.alt0 ?? 0.35;
-  const altEnd = 0.35;
+  const altEnd = p.alt1 ?? 0.35;
   if (vfx.dropGravity) {
     return altEnd + Math.max(0, alt0 - altEnd) * (1 - k * k);
   }
@@ -282,6 +282,24 @@ export function updateProjectileVisual(mesh, p, vfx, animTime, particles, lastPo
           layer: 'spark', x: p.x, y: cy, z: p.y,
           vx: (Math.random() - 0.5) * 0.45, vy: (Math.random() - 0.5) * 0.35, vz: (Math.random() - 0.5) * 0.45,
           life: 0.18, size: 0.20 * thick, sizeEnd: 0.04, col0: 0xfff4c2, col1: vfx.colorGlow, alpha: 0.95,
+        });
+      } else if (vfx.trailKind === 'sam') {
+        // PR #36 防空拦截导弹：高空雪白拉烟尾迹 + 青白炽热助推火花，与地面火炮黑烟一眼区分
+        for (const frac of [0.25, 0.62, 0.96]) {
+          const tx = lastPos.x + (p.x - lastPos.x) * frac;
+          const ty = (lastPos.y ?? cy) + (cy - (lastPos.y ?? cy)) * frac;
+          const tz = lastPos.z + (p.y - lastPos.z) * frac;
+          particles.spawn({
+            layer: 'smoke', x: tx, y: ty, z: tz,
+            vx: (Math.random() - 0.5) * 0.14, vy: 0.08 + Math.random() * 0.1, vz: (Math.random() - 0.5) * 0.14,
+            life: 0.85 + Math.random() * 0.28, size: 0.16, sizeEnd: 0.54,
+            col0: 0xf0f8ff, col1: 0x8eaac0, alpha: 0.52, grav: -0.02, drag: 1.1,
+          });
+        }
+        particles.spawn({
+          layer: 'spark', x: p.x, y: cy, z: p.y,
+          vx: (Math.random() - 0.5) * 0.35, vy: (Math.random() - 0.5) * 0.25, vz: (Math.random() - 0.5) * 0.35,
+          life: 0.16, size: 0.22, sizeEnd: 0.04, col0: 0xffffff, col1: vfx.colorGlow, alpha: 0.96,
         });
       } else if (kind === 'bomb') {
         particles.spawn({
@@ -630,8 +648,35 @@ export function triggerWeaponImpact(renderer, f, inWater) {
   const r = f.r ?? 0.6;
   const alt = f.alt || 0;
 
-  if (inWater) {
+  if (inWater && alt < 0.8) {
     parts.explosion(f.x, f.y, r, true);
+    return;
+  }
+
+  // PR #36 高空防空拦截近炸破片云（真实在飞机高度 y = alt 处凌空起爆：黑灰防空烟团 + 炽白青橙破片闪光，不留地面焦痕）
+  if (alt >= 0.85 || (impactKind === 'aaFlak' && alt > 0.5)) {
+    const ay = Math.max(0.95, alt);
+    parts.spawn({ x: f.x, y: ay, z: f.y, life: 0.16, size: Math.max(1.2, r * 2.1), sizeEnd: Math.max(2.1, r * 3.1), col0: 0xffffff, col1: 0xffae48, alpha: 0.98 });
+    for (let i = 0; i < 8; i++) {
+      const a = Math.random() * Math.PI * 2, el = (Math.random() - 0.5) * 1.1;
+      const sp = 0.8 + Math.random() * 1.4;
+      parts.spawn({
+        layer: 'smoke', x: f.x + Math.cos(a) * 0.22, y: ay + el * 0.22, z: f.y + Math.sin(a) * 0.22,
+        vx: Math.cos(a) * sp, vy: el * sp * 0.7, vz: Math.sin(a) * sp,
+        life: 0.78 + Math.random() * 0.32, size: 0.38, sizeEnd: 1.05,
+        col0: 0x3b4048, col1: 0x16181c, alpha: 0.62, drag: 1.8, grav: -0.04,
+      });
+    }
+    for (let i = 0; i < 18; i++) {
+      const a = Math.random() * Math.PI * 2, el = (Math.random() - 0.5) * 1.6;
+      const sp = 2.6 + Math.random() * 4.4;
+      parts.spawn({
+        layer: 'spark', x: f.x, y: ay, z: f.y,
+        vx: Math.cos(a) * sp, vy: el * sp, vz: Math.sin(a) * sp,
+        life: 0.28 + Math.random() * 0.22, size: 0.19, sizeEnd: 0.03,
+        col0: 0xffffff, col1: i % 3 === 0 ? 0x62f2ff : 0xff8c28, alpha: 0.98, grav: -4.2,
+      });
+    }
     return;
   }
 

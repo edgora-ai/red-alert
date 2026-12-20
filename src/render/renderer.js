@@ -1571,6 +1571,7 @@ export class Renderer {
           sweep.position.set(0, 0.18, 0);
           sweep.renderOrder = 6;
           group.userData.spin.obj.add(sweep);
+          rec.radarSweep = sweep;
         }
         // PR #31 防御塔/城市堡垒夜战与黄昏探照灯扫射光束（接敌自动锁定目标，待机缓慢巡逻扫射）
         if (e.kind === 'building' && (e.type === 'laser' || e.type === 'railgun' || e.type === 'tesla' || e.type === 'bunker_civ') && this.headlightTex && this.searchlightGeo) {
@@ -2349,7 +2350,9 @@ export class Renderer {
         const axis = r.userData?.spinAxis || 'y';
         r.rotation[axis] += dt * (axis === 'z' ? 6 : 34);
       }
-      if (ud.spin) ud.spin.obj.rotation.y += dt * ud.spin.speed;
+      const bldOffline = e.kind === 'building' && (w.power[e.side]?.low || e.stun > 0);
+      if (ud.spin && !bldOffline) ud.spin.obj.rotation.y += dt * ud.spin.speed;
+      if (rec.radarSweep) rec.radarSweep.visible = !bldOffline;
       if (ud.bob) { ud.bob.obj.position.y = ud.bob.y + Math.sin(w.tickCount * 0.08) * 0.04; ud.bob.obj.rotation.y += dt; }
       if (ud.prism) ud.prism.rotation.y += dt * 2;
       // 武器充能辉光：冷却将尽时棱镜/核心/磁暴球渐亮脉冲，开火瞬间爆闪后回落（能量释放感）
@@ -5695,6 +5698,13 @@ export class Renderer {
       const rem = st.t ?? st.delay ?? 0;
       alerts.push({ x: st.x, y: st.y, r: ECON.super.radius, frac: 1 - Math.max(0, rem / ECON.super.delay) });
     }
+    // PR #36 F4 精导空袭 / 喀秋莎饱和炮击地面收缩预警圈（敌我皆可见真实炸点收缩倒计时，支持微操躲避）
+    for (const st of w.airStrikes || []) {
+      const maxD = st.maxDelay || (st.kind === 'barrage' ? 58 : 34);
+      const frac = 1 - Math.min(1, Math.max(0, (st.delay ?? 0) / maxD));
+      alerts.push({ x: st.x, y: st.y, r: Math.max(1.4, st.splash || 2.2), frac });
+      if (alerts.length >= 16) break;
+    }
     const heavyWep = new Set(['cruise', 'kirovW', 'mlrsW']);
     for (const p of w.projectiles || []) {
       if (!heavyWep.has(p.weapon)) continue;
@@ -5709,14 +5719,14 @@ export class Renderer {
       if (!item) {
         const g = new THREE.Group();
         const outer = new THREE.Mesh(
-          new THREE.RingGeometry(0.88, 1.0, 36),
-          new THREE.MeshBasicMaterial({ color: 0xff4438, transparent: true, opacity: 0.85, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+          new THREE.RingGeometry(0.93, 1.0, 40),
+          new THREE.MeshBasicMaterial({ color: 0xff4438, transparent: true, opacity: 0.88, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
         );
         outer.rotation.x = -Math.PI / 2;
         outer.renderOrder = 10;
         const inner = new THREE.Mesh(
-          new THREE.RingGeometry(0.82, 0.96, 36),
-          new THREE.MeshBasicMaterial({ color: 0xffb84d, transparent: true, opacity: 0.72, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+          new THREE.RingGeometry(0.90, 0.98, 40),
+          new THREE.MeshBasicMaterial({ color: 0xffc652, transparent: true, opacity: 0.78, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
         );
         inner.rotation.x = -Math.PI / 2;
         inner.renderOrder = 10;

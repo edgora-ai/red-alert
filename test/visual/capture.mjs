@@ -1717,6 +1717,54 @@ const shots = [
     for (let i = 0; i < 6; i++) { renderer.animDt = 0.05; renderer.render(); }
     game.paused = true;
   })()`, wait: 2 },
+  // PR #36 防空 SAM 真高度雪白拦截尾迹 + 凌空近炸破片云 + F4 空袭地面红圈预警 + 升级小地图雷达翼标/预警圈 + 右上角警报胶囊栏
+  { name: 'gameplay-radar-aa-v36', url: '?ff&map=plains&quality=medium&seed=7361', prepare: `(() => {
+    const { world, ui, game, renderer, minimap } = window.__dbg;
+    const yard = world.buildingsOf('player')[0];
+    const bx = yard ? yard.x + 8 : 34, by = yard ? yard.y : 48;
+    for (let dy = -12; dy <= 12; dy++) for (let dx = -12; dx <= 12; dx++) {
+      const tx = Math.floor(bx + dx), ty = Math.floor(by + dy);
+      if (world.inBounds(tx, ty)) world.tiles[world.idx(tx, ty)] = 0;
+    }
+    world.fog.fill(2); world.fogVersion++;
+    const sam1 = world.addBuilding('player', 'sam', Math.floor(bx - 4), Math.floor(by + 2));
+    const sam2 = world.addBuilding('player', 'sam', Math.floor(bx - 2), Math.floor(by - 4));
+    const hunter = world.addUnit('player', 'hunter', bx - 3.6, by - 0.5);
+    const titan = world.addUnit('player', 'titan', bx - 5.2, by + 0.6);
+    const kirov = world.addUnit('enemy', 'kirov', bx + 2.8, by - 0.6);
+    if (kirov) { kirov.dir = Math.PI - 0.2; kirov.hp = kirov.maxHp * 0.72; }
+    const harv = world.unitsOf('player').find(u => u.type === 'harvester');
+    if (harv) { harv.order = { type: 'idle' }; harv.harvest = { state: 'idle', timer: 0 }; }
+    world.power.player.low = true;
+    // 安排 2 枚真高度爬升 SAM 拦截导弹 + 凌空近炸破片云 + F4 精导空袭 3D 地面收缩红圈 + 野火林带
+    world.projectiles.push(
+      { x: bx - 1.2, y: by + 0.9, tx: kirov.x, ty: kirov.y, totalDist: 7.4, alt0: 0.95, alt1: 2.2, weapon: 'samW', side: 'player', speed: 0.5, targetId: kirov.id, homing: true, dmgMul: 1, srcId: sam1?.id || 0, dir: -0.22 },
+      { x: bx + 0.2, y: by - 2.3, tx: kirov.x, ty: kirov.y, totalDist: 6.2, alt0: 0.95, alt1: 2.2, weapon: 'samW', side: 'player', speed: 0.5, targetId: kirov.id, homing: true, dmgMul: 1, srcId: sam2?.id || 0, dir: 0.35 },
+      { x: bx - 0.4, y: by - 0.5, tx: kirov.x, ty: kirov.y, totalDist: 6.5, alt0: 0.35, alt1: 2.2, weapon: 'aamissile', side: 'player', speed: 0.45, targetId: kirov.id, homing: true, dmgMul: 1, srcId: hunter?.id || 0, dir: 0.0 },
+    );
+    world.fx.push({ type: 'boom', weapon: 'samW', x: kirov.x - 0.7, y: kirov.y + 0.2, alt: 2.2, r: 0.85, ttl: 12, max: 12 });
+    world.airStrikes.push(
+      { kind: 'airstrike', side: 'enemy', x: bx - 0.8, y: by + 2.8, delay: 14, maxDelay: 28, splash: 2.4, dmg: 145 },
+      { kind: 'airstrike', side: 'enemy', x: bx + 1.2, y: by + 1.8, delay: 20, maxDelay: 32, splash: 2.4, dmg: 145 },
+    );
+    world.wildfires.push({ tx: Math.floor(bx + 6), ty: Math.floor(by - 5), ttl: 240 }, { tx: Math.floor(bx + 7), ty: Math.floor(by - 5), ttl: 240 });
+    renderer.cam.x = bx - 0.4; renderer.cam.y = by + 0.4;
+    renderer.cam.dist = 20.0;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 8; i++) {
+      // 微推进导弹留出清晰雪白高空拉烟弧线
+      for (const p of world.projectiles) {
+        const dx = p.tx - p.x, dy = p.ty - p.y, d = Math.hypot(dx, dy);
+        if (d > 0.7) { p.x += (dx / d) * 0.24; p.y += (dy / d) * 0.24; }
+      }
+      renderer.animDt = 0.05;
+      renderer.render();
+    }
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

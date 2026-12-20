@@ -1626,3 +1626,48 @@ body.survival-mode #evaComms { top: 132px; }
 .sel-rally-tag.assault {
   color: #ffc299; background: rgba(92, 34, 18, 0.78); border-color: rgba(255, 123, 66, 0.55);
 }
+
+/* PR #36 右上角可交互战场态势警报胶囊栏（敌方空军旗舰/低电/闲置矿车/待放置建筑一键定位或修复） */
+#alertStrip {
+  position: absolute; top: 12px; right: 16px; z-index: 24;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+  pointer-events: none;
+}
+#alertStrip[hidden] { display: none; }
+.t-alert {
+  pointer-events: auto; cursor: pointer;
+  display: flex; align-items: center; gap: 8px;
+  padding: 5px 11px 5px 9px; border-radius: 3px;
+  background: rgba(9, 20, 34, 0.90);
+  border: 1px solid rgba(102, 198, 245, 0.42);
+  border-left: 3px solid #5ee8ff;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.46);
+  color: #e6f6ff; font-size: 11px; line-height: 1.2;
+  transition: transform .12s, background .12s, border-color .12s;
+}
+.t-alert:hover { transform: translateX(-2px); background: rgba(16, 36, 58, 0.96); }
+.t-alert-ico { width: 13px; height: 13px; display: inline-flex; align-items: center; justify-content: center; flex: none; color: #6af0ff; }
+.t-alert-ico svg { width: 13px; height: 13px; display: block; }
+.t-alert.danger .t-alert-ico { color: #ff6e5a; }
+.t-alert.warn .t-alert-ico { color: #ffd452; }
+.t-alert.ok .t-alert-ico { color: #68f7b8; }
+.t-alert b { font-weight: 700; white-space: nowrap; }
+.t-alert small { font-size: 9.8px; color: #9bc0d8; white-space: nowrap; }
+.t-alert.danger {
+  background: rgba(46, 12, 16, 0.92); border-color: rgba(255, 98, 78, 0.65); border-left-color: #ff5642;
+  box-shadow: 0 6px 20px rgba(255, 70, 50, 0.25);
+  animation: tAlertPulse 1.4s ease-in-out infinite;
+}
+.t-alert.danger b { color: #ffbbb0; }
+.t-alert.warn {
+  background: rgba(42, 26, 8, 0.92); border-color: rgba(255, 196, 68, 0.58); border-left-color: #ffc542;
+}
+.t-alert.warn b { color: #ffe28c; }
+.t-alert.ok {
+  background: rgba(10, 38, 28, 0.92); border-color: rgba(94, 242, 178, 0.55); border-left-color: #5ef2b2;
+}
+.t-alert.ok b { color: #b7ffdf; }
+@keyframes tAlertPulse {
+  0%, 100% { box-shadow: 0 6px 18px rgba(255, 70, 50, 0.22); }
+  50% { box-shadow: 0 6px 24px rgba(255, 90, 62, 0.48); }
+}

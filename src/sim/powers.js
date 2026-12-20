@@ -126,12 +126,14 @@ export function castPower(world, side, powerId, x, y) {
     world.airStrikes ??= [];
     for (let i = 0; i < (power.bombs || 4); i++) {
       const off = (i - 1.5) * 1.7;
+      const delay = 18 + i * 5;
       world.airStrikes.push({
         kind: 'airstrike',
         side,
         x: clamp(tx + dx * off, 1.5, world.w - 1.5),
         y: clamp(ty + dy * off, 1.5, world.h - 1.5),
-        delay: 18 + i * 5,
+        delay,
+        maxDelay: delay,
         dmg: power.dmg,
         splash: power.splash,
       });
@@ -149,12 +151,14 @@ export function castPower(world, side, powerId, x, y) {
     for (let i = 0; i < (power.rockets || 8); i++) {
       const ang = (i / 8) * Math.PI * 2 + world.rng() * 0.55;
       const rad = Math.sqrt(world.rng()) * (power.radius * 0.88);
+      const delay = 16 + i * 6;
       world.airStrikes.push({
         kind: 'barrage',
         side,
         x: clamp(tx + Math.cos(ang) * rad, 1.5, world.w - 1.5),
         y: clamp(ty + Math.sin(ang) * rad, 1.5, world.h - 1.5),
-        delay: 16 + i * 6,
+        delay,
+        maxDelay: delay,
         dmg: power.dmg,
         splash: power.splash,
       });
