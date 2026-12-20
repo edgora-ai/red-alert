@@ -27,6 +27,15 @@ const CALLOUT_STYLES = {
     scale: 1.18,
     dur: 1.45,
   },
+  mineBlast: {
+    zh: () => '💥 地雷引爆 · 断履!',
+    en: () => '💥 MINE · TRACKED!',
+    fill: '#ffcf6b',
+    border: '#ff5228',
+    bg: 'rgba(30, 11, 7, 0.88)',
+    scale: 1.08,
+    dur: 1.35,
+  },
   weld: {
     zh: d => (d?.patch ? `✚ 紧急抢修 ${d.heal || '+35%'}` : `✚ 战地焊修 ${d?.heal || '+24'}`),
     en: d => (d?.patch ? `✚ PATCH ${d.heal || '+35%'}` : `✚ WELD ${d?.heal || '+24'}`),

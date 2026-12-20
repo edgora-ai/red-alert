@@ -729,6 +729,22 @@ export class Sound {
         if (e.patch) this.tone({ freq: 523, slideTo: 784, dur: 0.16, type: 'triangle', gain: 0.12, delay: 0.05, out });
         break;
       }
+      case 'minePlant': {
+        const out = S(e.x, e.y);
+        // 地雷机械卡扣入土 + 引信双响预备滴声
+        this.tone({ freq: 920, slideTo: 620, dur: 0.05, type: 'triangle', gain: 0.12, out });
+        this.tone({ freq: 1480, slideTo: 1820, dur: 0.07, type: 'sine', gain: 0.11, delay: 0.07, out });
+        break;
+      }
+      case 'mineBlast': {
+        const out = S(e.x, e.y);
+        // 压力板金属咔哒 → 地下高爆破甲巨响 + 碎石飞溅
+        this.tone({ freq: 2100, slideTo: 1200, dur: 0.03, type: 'square', gain: 0.14, out });
+        this.thump(74, 0.42, 0.88, out, 0.02);
+        this.noise({ dur: 0.34, type: 'lowpass', freq: 1450, freqEnd: 180, gain: 0.65, out, delay: 0.02, pink: true });
+        this.eventHeat = Math.min(1.25, this.eventHeat + 0.22);
+        break;
+      }
       case 'ready': {
         const k = e.kind || 'building';
         this.ready(k);

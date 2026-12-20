@@ -7,6 +7,7 @@ import { visibleToPlayer } from '../sim/visibility.js';
 import { effectiveRange } from '../sim/combat.js';
 import { entityOnHighGround } from '../sim/terrainOps.js';
 import { cargoUsed } from '../sim/garrison.js';
+import { isMineVisibleTo } from '../sim/mines.js';
 import { PING_KINDS } from '../sim/teamplay.js';
 import {
   EXHAUST_PROFILE, trackStyleForTile, pickUnitBark, makeArchedBirdWingGeometry,
@@ -47,7 +48,7 @@ import { getQualityPreset, resolveQualityTier } from '../platform.js';
 
 export { SIDE_COLORS };
 
-const TOP_Y = { yard: 1.5, power: 1.2, npower: 1.35, refinery: 1.1, barracks: 1.0, factory: 1.2, radar: 1.4, laser: 1.0, sam: 1.0, railgun: 1.0, repair: 1.0, outpost: 1.4, derrick: 1.85, uplink: 1.55, bridge_hut: 0.95, bunker_civ: 1.65, fuel_depot: 0.92, tesla: 1.1 };
+const TOP_Y = { yard: 1.5, power: 1.2, npower: 1.35, refinery: 1.1, barracks: 1.0, factory: 1.2, radar: 1.4, laser: 1.0, sam: 1.0, railgun: 1.0, repair: 1.0, outpost: 1.4, derrick: 1.85, uplink: 1.55, bridge_hut: 0.95, bunker_civ: 1.65, fuel_depot: 0.92, hospital: 1.55, tesla: 1.1 };
 const FLY_Y = { ghost: 1.05, reaper: 1.45, kirov: 2.2, gunship: 1.6, carrier: 2.8 }; // 与 models.js 保持一致
 // 履带/轮式载具行驶时悬挂晃动
 const TRACKED = new Set(['cheetah', 'tyrant', 'hunter', 'mlrs', 'longsword', 'harvester', 'mcv', 'apoc', 'prism', 'mirage']);
@@ -1192,18 +1193,18 @@ export class Renderer {
             ruinedExtra.push(m);
           }
         };
-        // PR #23 断桥河水断口水面（断桥后覆盖原静态桥床，呈现奔涌深蓝河水 + 两岸断口白浪泡沫）
+        // PR #23/#32 断桥河水断口水面：不透明深河蓝遮蔽桥下原始土基，无缝衔接两侧深水河道（避免透出桥下土色）
         const biome = getBiome(w.mapType);
         const chasmWaterMat = new THREE.MeshStandardMaterial({
-          color: new THREE.Color(...biome.waterDeep).lerp(new THREE.Color(...biome.waterShallow), 0.34),
-          roughness: 0.20,
-          metalness: 0.26,
-          emissive: new THREE.Color(...biome.waterShallow),
-          emissiveIntensity: 0.14,
+          color: new THREE.Color(...biome.waterDeep).lerp(new THREE.Color(...biome.waterShallow), 0.10),
+          roughness: 0.16,
+          metalness: 0.30,
+          emissive: new THREE.Color(...biome.waterDeep).multiplyScalar(0.32),
+          emissiveIntensity: 0.18,
         });
-        const foamMat = new THREE.MeshBasicMaterial({ color: 0xaadff0, transparent: true, opacity: 0.30, depthWrite: false });
+        const foamMat = new THREE.MeshBasicMaterial({ color: 0xbef2ff, transparent: true, opacity: 0.24, depthWrite: false });
         if (this.worldFog) applyWorldFog(chasmWaterMat, this.worldFog.uniforms, { hideUnexplored: false });
-        const chasmWater = new THREE.Mesh(new THREE.PlaneGeometry(wdt + 0.35, 8.5), chasmWaterMat);
+        const chasmWater = new THREE.Mesh(new THREE.PlaneGeometry(wdt + 0.45, 8.6), chasmWaterMat);
         chasmWater.rotation.x = -Math.PI / 2;
         chasmWater.position.set(cx, 0.055, 48);
         chasmWater.receiveShadow = true;
@@ -1242,19 +1243,138 @@ export class Renderer {
           pushRuin(girder);
         }
       }
-      for (const m of intact) m.visible = !br.broken;
-      this.bridgeVisuals.push({ br, intact, ruined, ruinedExtra, broken: !!br.broken, bar: null, lastHp: -1 });
+      for (const m of intact) {
+        m.visible = !br.broken;
+        m.userData._origY = m.position.y;
+      }
+      const warnLamps = ruined.filter(m => m.material === warnMat);
+      this.bridgeVisuals.push({
+        br, intact, ruined, ruinedExtra, warnLamps,
+        broken: !!br.broken, collapseT: 0, rebuildT: 0, splashStage: 0,
+        fallingDebris: [], bar: null, lastHp: -1,
+      });
     }
+  }
+
+  _clearBridgeDebris(entry) {
+    if (!entry.fallingDebris?.length) return;
+    for (const d of entry.fallingDebris) {
+      this.scene.remove(d.mesh);
+      d.mesh.geometry?.dispose();
+      d.mesh.material?.dispose();
+    }
+    entry.fallingDebris.length = 0;
   }
 
   syncBridges() {
     if (!this.bridgeVisuals?.length) return;
+    const dt = this.animDt || 0;
     for (const entry of this.bridgeVisuals) {
       const br = entry.br;
       if (!!br.broken !== entry.broken) {
         entry.broken = !!br.broken;
         for (const m of entry.intact) m.visible = !entry.broken;
         for (const m of entry.ruined) m.visible = entry.broken;
+        this._clearBridgeDebris(entry);
+        if (entry.broken && dt > 0) {
+          // PR #32 动态断桥坠河演出：生成 6 块破损钢筋混凝土桥面块 + 4 根深钢桁梁段分批翻转坠入河心并激起巨浪
+          entry.collapseT = 1.45;
+          entry.rebuildT = 0;
+          entry.splashStage = 0;
+          const deckMat = new THREE.MeshStandardMaterial({ color: 0x4b535c, roughness: 0.88, metalness: 0.22 });
+          const girderMat = new THREE.MeshStandardMaterial({ color: 0x2c343d, roughness: 0.58, metalness: 0.78 });
+          const wdt = br.width || 5;
+          for (let i = 0; i < 6; i++) {
+            const z = 44.6 + i * 1.35;
+            const side = i % 2 === 0 ? -1 : 1;
+            const slabM = new THREE.Mesh(new THREE.BoxGeometry(wdt * 0.44, 0.22, 1.32), deckMat.clone());
+            slabM.position.set(br.x + side * wdt * 0.21, 0.34, z);
+            slabM.castShadow = true;
+            this.scene.add(slabM);
+            entry.fallingDebris.push({
+              mesh: slabM,
+              delay: Math.abs(z - 48) * 0.055,
+              vx: side * (0.42 + (i % 3) * 0.16),
+              vy: 0.35,
+              vz: (z >= 48 ? 0.32 : -0.32),
+              rx: (z >= 48 ? 1.35 : -1.35),
+              rz: side * 1.05,
+            });
+          }
+          for (let i = 0; i < 4; i++) {
+            const z = 45.2 + i * 1.9;
+            const side = i % 2 === 0 ? -1 : 1;
+            const beamM = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 2.2), girderMat.clone());
+            beamM.position.set(br.x + side * (wdt * 0.42), 1.45, z);
+            this.scene.add(beamM);
+            entry.fallingDebris.push({
+              mesh: beamM,
+              delay: Math.abs(z - 48) * 0.05 + 0.06,
+              vx: -side * 0.55,
+              vy: 0.45,
+              vz: (z >= 48 ? -0.25 : 0.25),
+              rx: side * 1.8,
+              rz: -side * 2.0,
+            });
+          }
+          deckMat.dispose();
+          girderMat.dispose();
+        } else if (!entry.broken && dt > 0) {
+          // 工程兵修复重建：完整桥面自水面升起就位 + 青白焊接星火
+          entry.collapseT = 0;
+          entry.rebuildT = 0.85;
+          for (let i = 0; i < 18; i++) {
+            const rz = 44 + Math.random() * 8;
+            const rx = br.x + (Math.random() - 0.5) * (br.width || 5);
+            this.particles?.spawn?.({
+              layer: 'spark', x: rx, y: 0.45, z: rz,
+              vx: (Math.random() - 0.5) * 2.2, vy: 1.8 + Math.random() * 2.2, vz: (Math.random() - 0.5) * 2.2,
+              life: 0.45, size: 0.14, sizeEnd: 0.02, col0: 0xffffff, col1: 0x5ef6ff, alpha: 0.96, grav: -8.2,
+            });
+          }
+        }
+      }
+      if (entry.collapseT > 0 && dt > 0) {
+        entry.collapseT = Math.max(0, entry.collapseT - dt);
+        const elapsed = 1.45 - entry.collapseT;
+        if (elapsed >= entry.splashStage * 0.22 && entry.splashStage < 4) {
+          const sz = 44.8 + entry.splashStage * 2.1;
+          entry.splashStage++;
+          this.particles?.ring?.(br.x, sz, 0.25, 2.9, 0xbef4ff, 0.52);
+          for (let k = 0; k < 10; k++) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 0.9 + Math.random() * 2.2;
+            this.particles?.spawn?.({
+              layer: 'smoke', x: br.x + Math.cos(ang) * 1.1, y: 0.18, z: sz + Math.sin(ang) * 0.7,
+              vx: Math.cos(ang) * spd, vy: 2.2 + Math.random() * 2.4, vz: Math.sin(ang) * spd,
+              life: 0.75 + Math.random() * 0.35, size: 0.32, sizeEnd: 1.05,
+              col0: 0xdff8ff, col1: 0x628fa8, alpha: 0.62, grav: -6.2,
+            });
+          }
+        }
+        for (const d of entry.fallingDebris) {
+          if (elapsed < d.delay) continue;
+          d.vy -= 7.4 * dt;
+          d.mesh.position.x += d.vx * dt;
+          d.mesh.position.y += d.vy * dt;
+          d.mesh.position.z += d.vz * dt;
+          d.mesh.rotation.x += d.rx * dt;
+          d.mesh.rotation.z += d.rz * dt;
+          if (d.mesh.position.y < -1.8) d.mesh.visible = false;
+        }
+        if (entry.collapseT <= 0) this._clearBridgeDebris(entry);
+      } else if (entry.rebuildT > 0 && dt > 0) {
+        entry.rebuildT = Math.max(0, entry.rebuildT - dt);
+        const k = 1 - entry.rebuildT / 0.85;
+        const ease = 1 - Math.pow(1 - k, 3);
+        for (const m of entry.intact) {
+          if (m.userData._origY !== undefined) m.position.y = m.userData._origY - (1 - ease) * 0.75;
+        }
+      }
+      // 断桥警示红灯呼吸闪烁（路阻警示清晰可读）
+      if (entry.broken && entry.warnLamps?.length) {
+        const pulse = 0.65 + 0.35 * Math.sin(this.animTime * 6.5 + br.id * 2.1);
+        for (const lamp of entry.warnLamps) lamp.scale.setScalar(0.85 + pulse * 0.35);
       }
       const showBar = br.destructible && !br.broken && br.hp < br.maxHp - 1;
       if (!showBar) {
@@ -3707,6 +3827,59 @@ export class Renderer {
         f._frame.material.opacity = Math.sin(k * Math.PI) * 0.95;
         f._pad.scale.setScalar(0.85 + k * 0.35);
         f._pad.material.opacity = a * 0.62;
+      } else if (f.type === 'healPulse') {
+        if (!f._done) {
+          f._done = true;
+          const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+          this.particles.ring(f.x, f.y, 0.14, 0.88, 0x52ffb8, 0.34);
+          for (let i = 0; i < 4; i++) {
+            const ang = (i / 4) * Math.PI * 2 + Math.random() * 0.5;
+            this.particles.spawn({
+              layer: 'spark', x: f.x + Math.cos(ang) * 0.28, y: gy + 0.3, z: f.y + Math.sin(ang) * 0.28,
+              vx: 0, vy: 1.15 + Math.random() * 0.5, vz: 0,
+              life: 0.45, size: 0.12, sizeEnd: 0.03, col0: 0xd6fff0, col1: 0x2ce89a, alpha: 0.95,
+            });
+          }
+        }
+      } else if (f.type === 'minePlant') {
+        if (!f._done) {
+          f._done = true;
+          this.particles.ring(f.x, f.y, 0.15, 1.35, PAINT_HEX[w.paint(f.side)] ?? 0x5ef6ff, 0.36);
+        }
+      } else if (f.type === 'mineBlast') {
+        // PR #32 反装甲地雷引爆：高耸泥土冲击柱 + 橙红爆轰冲击波 + 碎铁火花 + 弹坑 + 3D 断履飘字
+        if (!f._done) {
+          f._done = true;
+          const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+          this.particles.ring(f.x, f.y, 0.18, (f.r || 2.3) * 1.15, 0xff6b24, 0.36);
+          this.particles.ring(f.x, f.y, 0.12, (f.r || 2.3) * 0.65, 0xfff0b0, 0.24);
+          for (let i = 0; i < 12; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 0.6 + Math.random() * 1.8;
+            this.particles.spawn({
+              layer: 'smoke', x: f.x + Math.cos(ang) * 0.25, y: gy + 0.2, z: f.y + Math.sin(ang) * 0.25,
+              vx: Math.cos(ang) * spd, vy: 2.8 + Math.random() * 2.8, vz: Math.sin(ang) * spd,
+              life: 0.7 + Math.random() * 0.4, size: 0.28, sizeEnd: 0.85,
+              col0: 0x5c4632, col1: 0x26201a, alpha: 0.72, grav: -5.2,
+            });
+          }
+          for (let i = 0; i < 18; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 2.0 + Math.random() * 4.2;
+            this.particles.spawn({
+              layer: 'spark', x: f.x, y: gy + 0.3, z: f.y,
+              vx: Math.cos(ang) * spd, vy: 2.4 + Math.random() * 3.8, vz: Math.sin(ang) * spd,
+              life: 0.45 + Math.random() * 0.3, size: 0.14, sizeEnd: 0.02,
+              col0: 0xfff6c4, col1: 0xff5414, alpha: 1, grav: -9.8, bounce: true,
+            });
+          }
+          this.addCrater?.(f.x, f.y, 1.05);
+          this.addShake(0.38);
+          const mtx = Math.floor(f.x), mty = Math.floor(f.y);
+          if (w.spectating || (w.inBounds(mtx, mty) && w.fog[w.idx(mtx, mty)] === 2)) {
+            this.floatText?.spawnKind('mineBlast', f.x, gy + 1.32, f.y, null, { force: true });
+          }
+        }
       } else if (f.type === 'fuelBlast') {
         // PR #31 战地油料弹药堆热压爆燃与骨牌连锁殉爆：炽金内核 + 双重冲击环 + 滚滚燃油黑烟 + 漫天燃烬弹片
         if (!f._done) {
@@ -4222,10 +4395,11 @@ export class Renderer {
       });
     }
     for (const entry of this.bridgeVisuals ?? []) {
+      this._clearBridgeDebris(entry);
       for (const m of entry.ruinedExtra ?? []) {
         this.scene.remove(m);
         m.geometry?.dispose();
-        m.material?.dispose();
+        if (m.material && m.material !== this.waterMat) m.material.dispose();
       }
       if (entry.bar) {
         this.scene.remove(entry.bar);
@@ -4271,6 +4445,8 @@ export class Renderer {
     this.wildfireMeshes?.clear();
     for (const m of this.stumpMeshes?.values() ?? []) { this.scene.remove(m); this.disposeModel(m); }
     this.stumpMeshes?.clear();
+    for (const m of this.mineMeshes?.values() ?? []) { this.scene.remove(m); this.disposeModel(m); }
+    this.mineMeshes?.clear();
     if (this.wildfireLight) this.wildfireLight.visible = false;
     this.wrecksMgr?.reset();
     this.constructRigs?.reset();
@@ -5448,7 +5624,67 @@ export class Renderer {
       spawnScorch: (sx, sz, sr, hot) => this.spawnScorch(sx, sz, sr, hot),
     });
     this.constructRigs?.prune(w.entities);
+    this.syncMines(w, groundAt);
     this.floatText?.update(this.animDt, this.viewCam?.dist ?? this.cam?.dist ?? 24);
+  }
+
+  // PR #32 潜伏反装甲地雷 3D 模型同步（深钢蛛式雷盘 + 脉动阵营警示 LED + 友军柔和感应圈，严格遵循潜伏可见性）
+  syncMines(w, groundAt) {
+    if (!this.mineMeshes) this.mineMeshes = new Map();
+    const live = new Set();
+    const viewer = w.localSide;
+    for (const m of w.mines || []) {
+      live.add(m.id);
+      const vis = isMineVisibleTo(w, m, viewer);
+      let g = this.mineMeshes.get(m.id);
+      if (!g && vis) {
+        g = new THREE.Group();
+        const col = PAINT_HEX[w.paint(m.side)] ?? 0x5ef6ff;
+        const body = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.18, 0.24, 0.08, 10),
+          new THREE.MeshStandardMaterial({ color: 0x2b323a, roughness: 0.55, metalness: 0.72 }),
+        );
+        body.position.y = 0.04;
+        const plate = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.11, 0.12, 0.03, 8),
+          new THREE.MeshStandardMaterial({ color: 0x454e59, roughness: 0.45, metalness: 0.8 }),
+        );
+        plate.position.y = 0.09;
+        const led = new THREE.Mesh(
+          new THREE.SphereGeometry(0.042, 8, 8),
+          new THREE.MeshBasicMaterial({ color: col }),
+        );
+        led.position.y = 0.12;
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.76, 0.86, 20),
+          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.24, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.035;
+        ring.renderOrder = 4;
+        g.add(body, plate, led, ring);
+        g.userData = { led, ring };
+        g.position.set(m.x, groundAt(m.x, m.y), m.y);
+        this.scene.add(g);
+        this.mineMeshes.set(m.id, g);
+      }
+      if (!g) continue;
+      g.visible = vis;
+      if (vis) {
+        const armed = (m.arm || 0) <= 0;
+        const pulse = 0.5 + 0.5 * Math.sin(this.animTime * (armed ? 5.2 : 16) + m.id);
+        g.userData.led.scale.setScalar(0.8 + pulse * 0.45);
+        g.userData.ring.visible = w.spectating || w.allied(viewer, m.side);
+        g.userData.ring.material.opacity = armed ? (0.16 + pulse * 0.14) : 0.38;
+      }
+    }
+    for (const [id, g] of this.mineMeshes) {
+      if (!live.has(id)) {
+        this.scene.remove(g);
+        this.disposeModel(g);
+        this.mineMeshes.delete(id);
+      }
+    }
   }
 
   snapCamera() {
@@ -5456,7 +5692,11 @@ export class Renderer {
     this._snapCam = false;
   }
 
-  // ---------- 相机（指数阻尼平滑移动 + 震屏 + 光照与环境时间同步） ----------
+  triggerImpactPunch(amount = 0.8) {
+    this.impactPunch = Math.min(1.4, Math.max(this.impactPunch || 0, amount));
+  }
+
+  // ---------- 相机（指数阻尼平滑移动 + 震屏 + 史诗瞬冲 FOV + 光照与环境时间同步） ----------
   updateCamera() {
     if (!this.viewCam || this._snapCam || !(this.frameDt > 0)) {
       this.snapCamera();
@@ -5483,6 +5723,15 @@ export class Renderer {
       this.cam3.position.z += (Math.sin(t * 53.7 + 2) * 0.6 + Math.sin(t * 39.1) * 0.4) * sh * 0.55;
       this.cam3.position.y += Math.sin(t * 71.3) * sh * 0.3;
       this.cam3.rotateZ(Math.sin(t * 44.6) * sh * 0.018);
+    }
+    // PR #32 史诗巨爆/超武/断桥微缩 FOV 冲击拳（0.35s 指数回弹，增添大场面电影张力）
+    if ((this.impactPunch || 0) > 0.002) {
+      this.impactPunch = Math.max(0, this.impactPunch * Math.exp(-(this.frameDt || 0.016) * 5.4) - (this.frameDt || 0.016) * 0.35);
+      this.cam3.fov = 45 - this.impactPunch * 2.4;
+      this.cam3.updateProjectionMatrix();
+    } else if (this.cam3.fov !== 45) {
+      this.cam3.fov = 45;
+      this.cam3.updateProjectionMatrix();
     }
     // 电影级斜阳角度（随晨光/晴昼/暮色/夜战实时切换太阳方位，拉出立体阴影）
     const [sx, sy, sz] = this._sunOffset || [25, 23, 14];

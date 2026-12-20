@@ -48,6 +48,7 @@ export const EN_ITEMS = {
   bridge_hut: 'Bridge Repair Hut',
   bunker_civ: 'Urban Garrison Bunker',
   fuel_depot: 'Explosive Fuel Depot',
+  hospital: 'Tech Field Hospital',
   // 8 Upgrades
   ap: 'AP Munitions',
   composite: 'Composite Armor',

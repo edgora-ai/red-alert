@@ -15,6 +15,7 @@ export const TERRAIN_RULES = {
   bridge: { hp: 1200, yStart: 44, yEnd: 51 },
   derrick: { captureBonus: 500, income: 75 },
   uplink: { cdMul: 0.80, speedMul: 1.10 },
+  hospital: { globalHeal: 6, nearRadius: 6, nearHeal: 18 },
   garrison: { cap: 6, dmgMul: 0.65, rangeBonus: 2.2, cdMul: 0.85 },
 };
 
@@ -117,6 +118,7 @@ export const BUILDINGS = {
   bridge_hut: { name: '桥梁维修小屋', cost: 0,    buildTime: 0,  w: 1, h: 1, hp: 9999, power: 0,    sight: 5,  neutral: true, bridgeHut: true, indestructible: true },
   bunker_civ: { name: '城市战术堡垒', cost: 0,    buildTime: 0,  w: 2, h: 2, hp: 1400, power: 0,    sight: 7,  neutral: true, garrisonCap: 6, garrisonDmgMul: 0.65, garrisonRangeBonus: 2.2 },
   fuel_depot: { name: '战地油料弹药堆', cost: 0,  buildTime: 0,  w: 1, h: 1, hp: 90,   power: 0,    sight: 2,  neutral: true, explosiveTrap: true, blastDmg: 270, blastRadius: 4.2 },
+  hospital:   { name: '战地野战医院',   cost: 0,  buildTime: 0,  w: 2, h: 2, hp: 950,  power: 0,    sight: 6,  neutral: true, fieldHospital: true },
 };
 
 // 全局科技升级：雷达站研发，一次购买全军永久生效（fire=火力倍率 armor=承伤倍率 speed=机动倍率 mine=采矿倍率）
