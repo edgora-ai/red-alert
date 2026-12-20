@@ -2,7 +2,7 @@
 // 地形/水面/迷雾由 terrain.js 驱动（纯程序化 PBR 贴图，零外部 CDN 依赖），实体为真实 3D 网格
 
 import * as THREE from '../../vendor/three.module.min.js';
-import { T, UNITS, BUILDINGS, WEAPONS, ECON, POWERS } from '../config.js';
+import { T, UNITS, BUILDINGS, WEAPONS, ECON, POWERS, TERRAIN_RULES } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { effectiveRange } from '../sim/combat.js';
 import { entityOnHighGround } from '../sim/terrainOps.js';
@@ -47,6 +47,34 @@ import { preloadModels } from './assetLoader.js';
 import { getQualityPreset, resolveQualityTier } from '../platform.js';
 
 export { SIDE_COLORS };
+
+// PR #33 单选单位/防御塔/驻防堡垒/野战医院/修理厂的实时生效射程与最小射程盲区计算
+export function computeSelectedRangeSpec(world, e) {
+  if (!world || !e || e.dead) return null;
+  if (e.kind === 'building' && e.type === 'bunker_civ' && e.garrison?.length > 0) {
+    let maxR = 4.5;
+    for (const id of e.garrison) {
+      const g = world.entities.get(id);
+      const r = g?.weapon ? (WEAPONS[g.weapon]?.range || 4.5) : 4.5;
+      if (r > maxR) maxR = r;
+    }
+    return { range: maxR + TERRAIN_RULES.garrison.rangeBonus, minRange: 0, boosted: true, color: 0xffd866 };
+  }
+  if (e.weapon && WEAPONS[e.weapon]) {
+    const wp = WEAPONS[e.weapon];
+    const range = effectiveRange(e, wp, world);
+    const boosted = range > wp.range + 0.05;
+    const color = wp.airOnly ? 0x80d8ff : boosted ? 0xffd866 : 0x5ef6ff;
+    return { range, minRange: wp.minRange || 0, boosted, color };
+  }
+  if (e.kind === 'building' && BUILDINGS[e.type]?.fieldHospital) {
+    return { range: TERRAIN_RULES.hospital.nearRadius, minRange: 0, boosted: false, color: 0x4effb4 };
+  }
+  if (e.kind === 'building' && BUILDINGS[e.type]?.repair) {
+    return { range: ECON.repair.radius, minRange: 0, boosted: false, color: 0x6df2ff };
+  }
+  return null;
+}
 
 const TOP_Y = { yard: 1.5, power: 1.2, npower: 1.35, refinery: 1.1, barracks: 1.0, factory: 1.2, radar: 1.4, laser: 1.0, sam: 1.0, railgun: 1.0, repair: 1.0, outpost: 1.4, derrick: 1.85, uplink: 1.55, bridge_hut: 0.95, bunker_civ: 1.65, fuel_depot: 0.92, hospital: 1.55, tesla: 1.1 };
 const FLY_Y = { ghost: 1.05, reaper: 1.45, kirov: 2.2, gunship: 1.6, carrier: 2.8 }; // 与 models.js 保持一致
@@ -4427,6 +4455,7 @@ export class Renderer {
     for (const m of this.zoneRings ?? []) { this.scene.remove(m); this.disposeModel(m); }
     if (this.zoneRings) this.zoneRings.length = 0;
     if (this.powerAimRing) this.powerAimRing.visible = false;
+    if (this.selRangeGroup) this.selRangeGroup.visible = false;
     if (this.formationGroup) {
       this.scene.remove(this.formationGroup);
       this.disposeModel(this.formationGroup);
@@ -4951,6 +4980,68 @@ export class Renderer {
       this.rallyFlag.rotation.y = performance.now() / 600;
     } else if (this.rallyLine) {
       this.rallyLine.visible = this.rallyFlag.visible = false;
+    }
+
+    // PR #33 单选武装单位/防御塔/驻防堡垒/野战医院实时生效射程环（含高地/架设增益金环与火炮最小射程盲区环）
+    const singleSel = game.selection.size === 1
+      ? w.entities.get([...game.selection][0])
+      : null;
+    const rangeSpec = singleSel && singleSel.side === w.localSide && !singleSel.dead
+      ? computeSelectedRangeSpec(w, singleSel)
+      : null;
+    if (rangeSpec && rangeSpec.range > 0.5) {
+      if (!this.selRangeGroup) {
+        const g = new THREE.Group();
+        const pts = [];
+        for (let i = 0; i < 72; i++) {
+          const a = (i / 72) * Math.PI * 2;
+          pts.push(new THREE.Vector3(Math.cos(a), 0, Math.sin(a)));
+        }
+        const outerLine = new THREE.LineLoop(
+          new THREE.BufferGeometry().setFromPoints(pts),
+          new THREE.LineBasicMaterial({ color: 0x5ef6ff, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        outerLine.renderOrder = 5;
+        const outerBand = new THREE.Mesh(
+          new THREE.RingGeometry(0.955, 1.0, 72),
+          new THREE.MeshBasicMaterial({ color: 0x5ef6ff, transparent: true, opacity: 0.14, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        outerBand.rotation.x = -Math.PI / 2;
+        outerBand.renderOrder = 5;
+        const outerWrap = new THREE.Group();
+        outerWrap.add(outerLine, outerBand);
+
+        const minLine = new THREE.LineLoop(
+          new THREE.BufferGeometry().setFromPoints(pts),
+          new THREE.LineBasicMaterial({ color: 0xff7a3d, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        minLine.renderOrder = 5;
+        const minBand = new THREE.Mesh(
+          new THREE.RingGeometry(0.92, 1.0, 56),
+          new THREE.MeshBasicMaterial({ color: 0xff7a3d, transparent: true, opacity: 0.12, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        minBand.rotation.x = -Math.PI / 2;
+        minBand.renderOrder = 5;
+        const minWrap = new THREE.Group();
+        minWrap.add(minLine, minBand);
+
+        g.add(outerWrap, minWrap);
+        g.userData = { outerWrap, outerLine, outerBand, minWrap, minLine, minBand };
+        this.selRangeGroup = g;
+        this.scene.add(g);
+      }
+      const rg = this.selRangeGroup;
+      const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(singleSel.x, singleSel.y)) : 0;
+      rg.position.set(singleSel.x, gy + 0.064, singleSel.y);
+      rg.userData.outerWrap.scale.setScalar(rangeSpec.range);
+      rg.userData.outerLine.material.color.setHex(rangeSpec.color);
+      rg.userData.outerBand.material.color.setHex(rangeSpec.color);
+      const showMin = rangeSpec.minRange > 0.2;
+      rg.userData.minWrap.visible = showMin;
+      if (showMin) rg.userData.minWrap.scale.setScalar(rangeSpec.minRange);
+      rg.visible = true;
+    } else if (this.selRangeGroup) {
+      this.selRangeGroup.visible = false;
     }
 
     // 超武瞄准：落点预览圈跟随鼠标（青色杀伤半径圈 + 中心点，与实际打击半径一致）
