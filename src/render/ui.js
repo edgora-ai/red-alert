@@ -20,6 +20,7 @@ import { canUseSmoke } from '../sim/teamplay.js';
 import { unitCallsign, unitServiceRecord } from './livingWorld.js';
 import { unitPersona } from '../sim/chronicle.js';
 import { visibleToPlayer } from '../sim/visibility.js';
+import { EN_ITEMS } from '../i18nCatalog.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../keybinds.js';
 
 // PR #36 战场态势高优先级可交互警报收集器（纯函数，无 DOM 依赖，支持中英双语零残留测试）
@@ -41,8 +42,8 @@ export function collectTacticalAlerts(world, en = false) {
     alerts.push({
       kind: 'airThreat', tone: 'danger', x: foeAir.x, y: foeAir.y,
       label: en
-        ? (foeAir.type === 'carrier' ? '⚠ ENEMY CARRIER' : '⚠ KIROV INBOUND')
-        : (foeAir.type === 'carrier' ? '⚠ 敌方空天航母' : '⚠ 敌方基洛夫来袭'),
+        ? (foeAir.type === 'carrier' ? 'ENEMY CARRIER' : 'KIROV INBOUND')
+        : (foeAir.type === 'carrier' ? '敌方空天航母' : '敌方基洛夫来袭'),
       sub: en ? 'Focus & Intercept' : '点击定位拦截',
     });
   }
@@ -51,7 +52,7 @@ export function collectTacticalAlerts(world, en = false) {
   if (world.power?.[me]?.low) {
     alerts.push({
       kind: 'lowPower', tone: 'warn',
-      label: en ? '⚡ LOW POWER' : '⚡ 电力不足',
+      label: en ? 'LOW POWER' : '电力不足',
       sub: en ? 'Build Power Plant' : '点击补建电厂',
     });
   }
@@ -66,7 +67,7 @@ export function collectTacticalAlerts(world, en = false) {
     const h = idleHarvs[0];
     alerts.push({
       kind: 'idleHarv', tone: 'info', id: h.id, x: h.x, y: h.y,
-      label: en ? `⛏ IDLE HARV ×${idleHarvs.length}` : `⛏ 闲置矿车 ×${idleHarvs.length}`,
+      label: en ? `IDLE HARV ×${idleHarvs.length}` : `闲置矿车 ×${idleHarvs.length}`,
       sub: en ? 'Click to focus' : '点击选中定位',
     });
   }
@@ -74,10 +75,10 @@ export function collectTacticalAlerts(world, en = false) {
   // 4) 待放置建筑就绪（非星核模式）→ 翠绿提示，点击自动在基地旁快建
   const readyItem = !world.rift && world.sides?.[me]?.placing;
   if (readyItem && BUILDINGS[readyItem]) {
-    const bName = locItemName(readyItem, BUILDINGS[readyItem].name);
+    const bName = en ? (EN_ITEMS[readyItem] || BUILDINGS[readyItem].name) : BUILDINGS[readyItem].name;
     alerts.push({
       kind: 'readyBuild', tone: 'ok', item: readyItem,
-      label: en ? `🏗 READY · ${bName}` : `🏗 就绪 · ${bName}`,
+      label: en ? `READY · ${bName}` : `就绪 · ${bName}`,
       sub: en ? 'Click to place [L]' : '点击快建 [L]',
     });
   }
@@ -1617,8 +1618,14 @@ export class UI {
     if (this._alertSig === sig) return;
     this._alertSig = sig;
     if (!alerts.length) { el.innerHTML = ''; return; }
+    const ICONS = {
+      airThreat: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.5 14.5 13H1.5L8 1.5zm-.8 4v3.8h1.6V5.5H7.2zm0 4.8v1.6h1.6v-1.6H7.2z"/></svg>',
+      lowPower: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M9.4 1 3 9h4.2L6.6 15 13 7H8.8L9.4 1z"/></svg>',
+      idleHarv: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 2 13.5 8 8 14 2.5 8 8 2zm0 3.2L5.2 8 8 10.8 10.8 8 8 5.2z"/></svg>',
+      readyBuild: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 13V6l6-4 6 4v7H9.8V9.2H6.2V13H2z"/></svg>',
+    };
     el.innerHTML = alerts.map(a =>
-      `<button type="button" class="t-alert ${a.tone}" data-kind="${a.kind}"${a.id != null ? ` data-id="${a.id}"` : ''}${a.x != null ? ` data-x="${a.x.toFixed(1)}" data-y="${a.y.toFixed(1)}"` : ''}><b>${a.label}</b><small>${a.sub}</small></button>`,
+      `<button type="button" class="t-alert ${a.tone}" data-kind="${a.kind}"${a.id != null ? ` data-id="${a.id}"` : ''}${a.x != null ? ` data-x="${a.x.toFixed(1)}" data-y="${a.y.toFixed(1)}"` : ''}><span class="t-alert-ico">${ICONS[a.kind] || ''}</span><b>${a.label}</b><small>${a.sub}</small></button>`,
     ).join('');
   }
 }

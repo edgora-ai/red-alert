@@ -1646,6 +1646,11 @@ body.survival-mode #evaComms { top: 132px; }
   transition: transform .12s, background .12s, border-color .12s;
 }
 .t-alert:hover { transform: translateX(-2px); background: rgba(16, 36, 58, 0.96); }
+.t-alert-ico { width: 13px; height: 13px; display: inline-flex; align-items: center; justify-content: center; flex: none; color: #6af0ff; }
+.t-alert-ico svg { width: 13px; height: 13px; display: block; }
+.t-alert.danger .t-alert-ico { color: #ff6e5a; }
+.t-alert.warn .t-alert-ico { color: #ffd452; }
+.t-alert.ok .t-alert-ico { color: #68f7b8; }
 .t-alert b { font-weight: 700; white-space: nowrap; }
 .t-alert small { font-size: 9.8px; color: #9bc0d8; white-space: nowrap; }
 .t-alert.danger {

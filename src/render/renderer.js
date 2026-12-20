@@ -5719,14 +5719,14 @@ export class Renderer {
       if (!item) {
         const g = new THREE.Group();
         const outer = new THREE.Mesh(
-          new THREE.RingGeometry(0.88, 1.0, 36),
-          new THREE.MeshBasicMaterial({ color: 0xff4438, transparent: true, opacity: 0.85, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+          new THREE.RingGeometry(0.93, 1.0, 40),
+          new THREE.MeshBasicMaterial({ color: 0xff4438, transparent: true, opacity: 0.88, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
         );
         outer.rotation.x = -Math.PI / 2;
         outer.renderOrder = 10;
         const inner = new THREE.Mesh(
-          new THREE.RingGeometry(0.82, 0.96, 36),
-          new THREE.MeshBasicMaterial({ color: 0xffb84d, transparent: true, opacity: 0.72, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+          new THREE.RingGeometry(0.90, 0.98, 40),
+          new THREE.MeshBasicMaterial({ color: 0xffc652, transparent: true, opacity: 0.78, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
         );
         inner.rotation.x = -Math.PI / 2;
         inner.renderOrder = 10;
