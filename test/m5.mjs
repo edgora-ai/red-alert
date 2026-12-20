@@ -151,7 +151,7 @@ test('M5 兵种特性 4：基洛夫对建筑造成 135% 伤害且升空触发全
 test('M5 指挥官支援技能：蓝军卫星扫描/电磁脉冲与红军前沿空降/战术铁幕', () => {
   // 蓝军测试
   const wBlue = createSkirmish(50507, 'plains', GAME_MODES.classic);
-  assert.deepEqual(factionPowers('player').map(p => p.id), ['scan', 'emp']);
+  assert.deepEqual(factionPowers('player').map(p => p.id), ['scan', 'emp', 'airstrike']);
   wBlue.powerCd.player.scan = 0;
   wBlue.powerCd.player.emp = 0;
 
@@ -178,7 +178,7 @@ test('M5 指挥官支援技能：蓝军卫星扫描/电磁脉冲与红军前沿�
   // 红军测试（玩家直选红军阵营）
   const wRed = createSkirmish(50508, 'plains', GAME_MODES.classic, redPlayerSeats());
   assert.equal(wRed.sides.player.faction, 'enemy');
-  assert.deepEqual(factionPowers(wRed.sides.player.faction).map(p => p.id), ['paradrop', 'ironcurtain']);
+  assert.deepEqual(factionPowers(wRed.sides.player.faction).map(p => p.id), ['paradrop', 'ironcurtain', 'barrage']);
   wRed.powerCd.player.paradrop = 0;
   wRed.powerCd.player.ironcurtain = 0;
 

@@ -74,8 +74,10 @@ export const EN_UPGRADE_DESC = {
 export const EN_POWERS = {
   scan: { name: 'Sat Scan', desc: 'Reveal a 10-tile area and detect stealth anywhere for 12s' },
   emp: { name: 'EMP Blast', desc: 'Disable enemy vehicles & turrets in 4.5 tiles for 3.5s and strip shields' },
+  airstrike: { name: 'Airstrike', desc: 'Twin supersonic strike jets drop 4 precision cluster bombs along target line' },
   paradrop: { name: 'Front Drop', desc: 'Paradrop 4 Riflemen and 2 Rocket Troopers into target zone' },
   ironcurtain: { name: 'Iron Curtain', desc: 'Grant 70% damage reduction to allied vehicles in 4.2 tiles for 4s' },
+  barrage: { name: 'Rocket Barrage', desc: 'Unleash 8 heavy Katyusha incendiary rockets across a 4.6-tile target area' },
 };
 
 export const EN_HERO_SKILLS = {

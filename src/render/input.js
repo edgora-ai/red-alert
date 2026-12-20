@@ -1054,7 +1054,7 @@ export class Input {
           if (w.rift) {
             const pending = w.rift.pendingModule?.[w.localSide];
             if (pending?.choices?.[idx]) w.issueCommand(w.localSide, { type: 'pickModule', id: pending.choices[idx] });
-          } else if (idx < 2) {
+          } else if (idx < 3) {
             this.startPowerTarget(idx);
           }
           break;

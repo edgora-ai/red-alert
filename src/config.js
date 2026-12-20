@@ -277,6 +277,12 @@ export const POWERS = {
     radius: 4.5, stun: 105, color: '#7ef7ff',
     desc: '瘫痪 4.5 格内敌方载具与防御塔 3.5s 并清除能量护盾',
   },
+  airstrike: {
+    id: 'airstrike', side: 'player', name: '精导空袭', hotkey: 'F4',
+    cooldown: 80 * TICK_RATE, startCd: 50 * TICK_RATE,
+    radius: 3.4, bombs: 4, dmg: 145, splash: 2.3, color: '#4ef6ff',
+    desc: '呼唤双机超音速战机低空掠袭，沿航向投掷 4 枚精导集束航弹并引燃林火',
+  },
   paradrop: {
     id: 'paradrop', side: 'enemy', name: '前沿空降', hotkey: 'F2',
     cooldown: 75 * TICK_RATE, startCd: 20 * TICK_RATE,
@@ -288,6 +294,12 @@ export const POWERS = {
     cooldown: 85 * TICK_RATE, startCd: 45 * TICK_RATE,
     radius: 4.2, duration: 4 * TICK_RATE, dmgMul: 0.3, color: '#ff5268',
     desc: '4.2 格内友方载具 4s 内减伤 70%',
+  },
+  barrage: {
+    id: 'barrage', side: 'enemy', name: '饱和炮击', hotkey: 'F4',
+    cooldown: 80 * TICK_RATE, startCd: 50 * TICK_RATE,
+    radius: 4.6, rockets: 8, dmg: 115, splash: 2.0, color: '#ff7b38',
+    desc: '向 4.6 格目标区倾泻 8 发重型喀秋莎高爆燃烧火箭，覆盖压制并引燃林火',
   },
 };
 

@@ -138,6 +138,7 @@ export function serializeMatch(match, camera = null) {
     scans: clonePlain(w.scans || []),
     strikes: clonePlain(w.strikes || []),
     fallouts: clonePlain(w.fallouts || []),
+    airStrikes: clonePlain(w.airStrikes || []),
     mines: clonePlain(w.mines || []),
     nextMineId: w.nextMineId || 1,
     projectiles: clonePlain(w.projectiles || []),
@@ -196,6 +197,7 @@ export function deserializeMatch(snap) {
   w.scans = clonePlain(snap.scans || []);
   w.strikes = clonePlain(snap.strikes || []);
   w.fallouts = clonePlain(snap.fallouts || []);
+  w.airStrikes = clonePlain(snap.airStrikes || []);
   w.mines = clonePlain(snap.mines || []);
   w.nextMineId = snap.nextMineId || 1;
   w.projectiles = clonePlain(snap.projectiles || []);
