@@ -5172,6 +5172,9 @@ export class Renderer {
       p.setXYZ(0, selProd.x, 0.12, selProd.y);
       p.setXYZ(1, selProd.rally.x, 0.12, selProd.rally.y);
       p.needsUpdate = true;
+      const rCol = selProd.rally.attackMove ? 0xff7b42 : 0x7ee787;
+      this.rallyLine.material.color.setHex(rCol);
+      this.rallyFlag.material.color.setHex(rCol);
       this.rallyLine.visible = this.rallyFlag.visible = true;
       this.rallyFlag.position.set(selProd.rally.x, 0.28 + Math.sin(performance.now() / 260) * 0.05, selProd.rally.y);
       this.rallyFlag.rotation.y = performance.now() / 600;
