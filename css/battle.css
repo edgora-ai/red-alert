@@ -1026,7 +1026,7 @@
   #quickBuild { bottom: 116px; }
 }
 @media (max-height: 520px) {
-  #selinfo { display: none; }
+  #selinfo, #prodStrip { display: none; }
   #sidebar { width: 156px; gap: 4px; padding: 4px; }
   #minimapWrap { padding: 3px; }
   #minimapWrap::before { display: none; }
@@ -1036,6 +1036,7 @@
   #overlayText { font-size: 26px; }
 }
 @media (max-width: 620px) {
+  #prodStrip { display: none; }
   #sidebar { width: 112px; padding: 4px; }
   #tabs { display: grid; grid-template-columns: 1fr 1fr; }
   .tab kbd { display: none; }
@@ -1830,3 +1831,51 @@ body.survival-mode #evaComms { top: 132px; }
   display: flex; background: rgba(255, 255, 255, 0.1);
 }
 .cb-bar i { display: block; height: 100%; transition: width .35s ease; }
+
+/* PR #42 侧栏全局在产产线监视带 (#prodStrip：跨标签一屏掌握建筑/步兵/载具/科技实时进度，左键切页定位、右键取消) */
+#prodStrip {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px;
+  flex: none;
+}
+#prodStrip[hidden] { display: none; }
+.ps-pill {
+  position: relative; display: flex; flex-direction: column; gap: 2px;
+  padding: 4px 6px 6px; text-align: left; cursor: pointer; overflow: hidden;
+  background: linear-gradient(180deg, rgba(16, 36, 56, 0.94), rgba(8, 19, 31, 0.97));
+  border: 1px solid rgba(90, 212, 255, 0.34);
+  clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 0 100%);
+  color: #dff3ff; font-size: 10.5px; line-height: 1.2;
+  transition: border-color .14s, background .14s, box-shadow .14s;
+}
+.ps-pill:hover {
+  border-color: #69eeff;
+  background: linear-gradient(180deg, rgba(24, 52, 78, 0.96), rgba(11, 27, 44, 0.98));
+  box-shadow: 0 0 10px rgba(88, 232, 255, 0.24);
+}
+.ps-pill.active-tab { border-color: rgba(116, 224, 255, 0.62); }
+.ps-pill.loop { border-color: rgba(88, 238, 174, 0.68); }
+.ps-pill.low { border-color: rgba(255, 174, 68, 0.72); }
+.ps-pill.ready {
+  border-color: rgba(255, 210, 82, 0.9);
+  background: linear-gradient(180deg, rgba(64, 46, 16, 0.96), rgba(34, 24, 8, 0.98));
+  box-shadow: 0 0 12px rgba(255, 198, 66, 0.34);
+}
+.ps-top { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ps-top kbd {
+  flex: none; font: 700 8.5px/1 var(--font-display); color: #8ad8f8;
+  background: rgba(6, 16, 28, 0.85); border: 1px solid rgba(92, 172, 214, 0.42);
+  padding: 1px 3px; border-radius: 2px;
+}
+.ps-pill.ready .ps-top kbd { color: #ffe078; border-color: rgba(255, 210, 82, 0.68); }
+.ps-pill.loop .ps-top kbd { color: #78ffbe; border-color: rgba(96, 242, 176, 0.56); }
+.ps-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: #ebf7ff; }
+.ps-stat { flex: none; font-family: var(--font-mono, monospace); font-size: 9.5px; font-weight: 700; color: #7ceeff; }
+.ps-pill.loop .ps-stat { color: #78ffbe; }
+.ps-pill.low .ps-stat { color: #ffc162; }
+.ps-pill.ready .ps-stat { color: #ffe274; animation: psReadyPulse 1.1s ease-in-out infinite; }
+.ps-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2.5px; background: rgba(255, 255, 255, 0.08); }
+.ps-bar i { display: block; height: 100%; background: linear-gradient(90deg, #32b8ff, #7df7ff); transition: width .2s linear; }
+.ps-pill.loop .ps-bar i { background: linear-gradient(90deg, #34d892, #8effc8); }
+.ps-pill.low .ps-bar i { background: linear-gradient(90deg, #e88e28, #ffd068); }
+.ps-pill.ready .ps-bar i { background: linear-gradient(90deg, #ffb830, #fff096); }
+@keyframes psReadyPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.58; } }
