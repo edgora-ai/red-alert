@@ -143,6 +143,24 @@ export class Minimap {
           ctx.fillStyle = '#4effb4';
           ctx.fillRect(e.x * s - 2.6, e.y * s - 0.9, 5.2, 1.8);
           ctx.fillRect(e.x * s - 0.9, e.y * s - 2.6, 1.8, 5.2);
+        } else if (e.type === 'derrick') {
+          // PR #38 战略油井：金边菱标 + 所属阵营填色
+          ctx.save();
+          ctx.translate(e.x * s, e.y * s);
+          ctx.rotate(Math.PI / 4);
+          ctx.fillRect(-2.1, -2.1, 4.2, 4.2);
+          ctx.strokeStyle = '#ffd85e';
+          ctx.lineWidth = 1.25;
+          ctx.strokeRect(-2.1, -2.1, 4.2, 4.2);
+          ctx.restore();
+        } else if (e.type === 'uplink') {
+          // PR #38 科技卫星站：青蓝遥测信标圆环 + 所属阵营填色
+          ctx.beginPath();
+          ctx.arc(e.x * s, e.y * s, 2.7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#62f4ff';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
         } else {
           ctx.fillRect(e.x * s - 2.2, e.y * s - 2.2, 4.4, 4.4);
           ctx.strokeStyle = 'rgba(255,255,255,0.55)';

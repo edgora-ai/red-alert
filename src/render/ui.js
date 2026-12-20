@@ -148,6 +148,48 @@ export function buildHoverCardData(world, e, en = false) {
   return { name, relLabel, color, hpPct, hpText, shieldPct, tags: tags.slice(0, 4), note };
 }
 
+// PR #38 全局超级武器倒计时收集器（经典红警核弹/离子炮全局读秒，支持多席与双语零残留）
+export function collectSuperTimers(world, en = false) {
+  if (!world || world.winner) return [];
+  const me = world.localSide;
+  const out = [];
+  for (const s of world.sideIds || []) {
+    if (!world.upgrades?.[s]?.owned?.has('super')) continue;
+    // 已出局阵营不再占用倒计时条
+    if (world.sides?.[s]?.defeated) continue;
+    const isNuke = world.sides?.[s]?.faction === 'enemy';
+    const hostile = !world.spectating && world.hostile(me, s);
+    const mine = !world.observing && !world.replaying && s === me;
+    const cdSec = Math.max(0, Math.ceil((world.superCd?.[s] || 0) / TICK_RATE));
+    const ready = cdSec === 0;
+    const urgent = cdSec <= 15;
+    const mm = String(Math.floor(cdSec / 60)).padStart(2, '0');
+    const ss = String(cdSec % 60).padStart(2, '0');
+    const wepName = isNuke
+      ? (en ? 'Tactical Nuke' : '战术核导弹')
+      : (en ? 'Ion Cannon' : '天基离子炮');
+    const prefix = hostile ? (en ? 'Enemy ' : '敌方') : (mine ? '' : (en ? 'Allied ' : '友军'));
+    const clock = ready
+      ? (mine ? (en ? 'READY [V]' : '就绪 [V]') : (en ? 'READY!' : '已就绪!'))
+      : `${mm}:${ss}`;
+    out.push({
+      side: s,
+      isNuke,
+      hostile,
+      mine,
+      ready,
+      urgent,
+      cdSec,
+      color: hostile ? '#ff5e4d' : (SIDE_COLORS[world.paint(s)] || '#58ecff'),
+      label: `${prefix}${wepName}`,
+      clock,
+    });
+  }
+  // 己方就绪置顶，其次敌方紧迫度排序
+  out.sort((a, b) => (b.mine - a.mine) || (a.cdSec - b.cdSec));
+  return out.slice(0, 4);
+}
+
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
 function defOfItem(item) { return UNITS[item] || BUILDINGS[item] || UPGRADES[item]; }
 
@@ -266,6 +308,7 @@ export class UI {
       alertBanner: document.getElementById('alertBanner'),
       alertStrip: document.getElementById('alertStrip'),
       hoverCard: document.getElementById('hoverCard'),
+      swTimers: document.getElementById('swTimers'),
       gameState: document.getElementById('gameState'),
       diffBadge: document.getElementById('diffBadge'),
       fpsBadge: document.getElementById('fpsBadge'),
@@ -277,6 +320,17 @@ export class UI {
       superLabel: document.getElementById('superLabel'),
       superCd: document.getElementById('superCd'),
     };
+
+    if (this.el.swTimers) {
+      // PR #38 点击己方就绪的超级武器倒计时条，直接进入超武打击选点模式
+      this.el.swTimers.onclick = e => {
+        const btn = e.target?.closest?.('.sw-row.clickable');
+        if (!btn || this.world.observing || this.world.replaying || this.world.winner) return;
+        if ((this.world.superCd[this.world.localSide] ?? 0) > 0) return;
+        this.game.userPlay = true;
+        this.superCb?.();
+      };
+    }
 
     if (this.el.alertStrip) {
       // PR #36 右上角可交互战场态势警报胶囊点击响应
@@ -1085,6 +1139,9 @@ export class UI {
     // 无尽生存模式顶栏波次/肉鸽状态
     this.updateSurvival();
 
+    // 全局超级武器倒计时条（含观战/回放模式也可实时监控双方核弹/离子炮倒计时）
+    this.updateSuperTimers();
+
     // 选中信息、1–9 编队栏、右上角可交互警报胶囊与底部统一战术指挥坞
     if (!w.observing && !w.replaying) {
       this.updateSelInfo();
@@ -1717,5 +1774,26 @@ export class UI {
     el.innerHTML = `<div class="hc-head"><span class="hc-name">${data.name}</span><span class="hc-rel">${data.relLabel}</span></div>`
       + `<div class="hc-bar-row"><div class="hc-bar"><i style="width:${data.hpPct}%;background:${barCol}"></i></div><span class="hc-hp">${data.hpText}</span></div>`
       + shdHtml + tagsHtml + noteHtml;
+  }
+
+  // PR #38 经典红警全局超级武器倒计时条刷新（签名缓存防抖，己方就绪可点击开火）
+  updateSuperTimers() {
+    const el = this.el.swTimers;
+    if (!el) return;
+    const timers = collectSuperTimers(this.world, isEn());
+    el.hidden = !timers.length;
+    if (!timers.length) { this._swSig = ''; return; }
+    const sig = timers.map(t => `${t.side}:${t.label}:${t.clock}:${t.urgent ? 1 : 0}`).join('|');
+    if (this._swSig === sig) return;
+    this._swSig = sig;
+    const ION_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M9.4 1 3 9h4.2L6.6 15 13 7H8.8L9.4 1z"/></svg>';
+    const NUKE_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.1" fill="currentColor"/><path fill="currentColor" d="M8 1.4a6.6 6.6 0 0 1 5.7 3.3l-2.6 1.5A3.6 3.6 0 0 0 8 4.4V1.4zm5.7 9.9A6.6 6.6 0 0 1 8 14.6v-3a3.6 3.6 0 0 0 3.1-1.8l2.6 1.5zM2.3 4.7A6.6 6.6 0 0 0 2.3 11.3l2.6-1.5a3.6 3.6 0 0 1 0-3.6L2.3 4.7z"/></svg>';
+    el.innerHTML = timers.map(t => {
+      const clickable = t.mine && t.ready;
+      const cls = `sw-row${t.hostile ? ' hostile' : ''}${t.urgent ? ' urgent' : ''}${t.ready ? ' ready' : ''}${clickable ? ' clickable' : ''}`;
+      const tag = clickable ? 'button type="button"' : 'div';
+      const close = clickable ? 'button' : 'div';
+      return `<${tag} class="${cls}" style="--sw-col:${t.color}"><span class="sw-ico">${t.isNuke ? NUKE_SVG : ION_SVG}</span><span class="sw-name">${t.label}</span><span class="sw-clock">${t.clock}</span></${close}>`;
+    }).join('');
   }
 }

@@ -1697,3 +1697,49 @@ body.survival-mode #evaComms { top: 132px; }
 .hc-tag { font-size: 9.8px; padding: 1px 5px; border-radius: 2px; background: rgba(24, 52, 78, 0.72); border: 1px solid rgba(102, 196, 240, 0.28); color: #cde9fa; }
 .hc-tag.warn { background: rgba(88, 34, 14, 0.78); border-color: rgba(255, 168, 66, 0.55); color: #ffe08a; }
 .hc-note { margin-top: 5px; font-size: 10px; line-height: 1.32; color: #9fc4dc; }
+
+/* PR #38 经典红警全局超级武器倒计时条（敌我核弹/离子炮实时倒数，己方就绪可一键点击瞄准） */
+#swTimers {
+  position: absolute; top: 12px; left: 16px; z-index: 24;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 5px;
+  pointer-events: none;
+}
+#campaignObj:not([hidden]) ~ #swTimers { top: 54px; }
+#swTimers[hidden] { display: none; }
+.sw-row {
+  pointer-events: auto;
+  display: flex; align-items: center; gap: 8px;
+  padding: 5px 10px 5px 9px; border-radius: 3px;
+  background: rgba(8, 19, 32, 0.90);
+  border: 1px solid rgba(94, 212, 255, 0.45);
+  border-left: 3px solid var(--sw-col, #58ecff);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.46);
+  color: #e6f6ff; font-size: 11px; line-height: 1.2;
+}
+.sw-row.clickable { cursor: pointer; transition: transform .12s, background .12s; }
+.sw-row.clickable:hover { transform: translateX(2px); background: rgba(16, 48, 72, 0.96); }
+.sw-row.hostile {
+  background: rgba(44, 12, 16, 0.92);
+  border-color: rgba(255, 96, 78, 0.60);
+  border-left-color: #ff5642;
+}
+.sw-row.urgent { animation: tAlertPulse 1.15s ease-in-out infinite; }
+.sw-row.ready {
+  border-color: rgba(102, 245, 255, 0.78);
+  box-shadow: 0 6px 22px rgba(74, 232, 255, 0.30);
+}
+.sw-row.hostile.ready {
+  border-color: rgba(255, 118, 92, 0.85);
+  box-shadow: 0 6px 22px rgba(255, 76, 52, 0.38);
+}
+.sw-ico { width: 13px; height: 13px; display: inline-flex; flex: none; color: var(--sw-col, #58ecff); }
+.sw-ico svg { width: 13px; height: 13px; display: block; }
+.sw-name { font-weight: 700; white-space: nowrap; }
+.sw-clock {
+  font-family: var(--font-display, monospace); font-variant-numeric: tabular-nums;
+  font-size: 11.5px; font-weight: 800; letter-spacing: 0.04em;
+  color: #7ef2ff; white-space: nowrap;
+}
+.sw-row.hostile .sw-clock { color: #ffba6b; }
+.sw-row.hostile.urgent .sw-clock, .sw-row.hostile.ready .sw-clock { color: #ff7c6e; }
+.sw-row.ready .sw-clock { color: #8effd0; }

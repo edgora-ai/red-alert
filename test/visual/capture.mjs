@@ -1805,6 +1805,46 @@ const shots = [
     for (let i = 0; i < 4; i++) { renderer.animDt = 0.04; renderer.render(); }
     game.paused = true;
   })()`, wait: 2 },
+  // PR #38 经典红警全局超级武器倒计时条 (#swTimers) + 战略油井抽油机/阵营控制环/金波收益 + 野战医院 6 格医疗波 + 科技卫星站小地图图标
+  { name: 'gameplay-sw-landmarks-v38', url: '?ff&map=plains&quality=medium&seed=7381', prepare: `(() => {
+    const { world, ui, game, renderer, minimap } = window.__dbg;
+    const bx = 46, by = 48;
+    for (let dy = -12; dy <= 12; dy++) for (let dx = -12; dx <= 12; dx++) {
+      const tx = Math.floor(bx + dx), ty = Math.floor(by + dy);
+      if (world.inBounds(tx, ty)) world.tiles[world.idx(tx, ty)] = 0;
+    }
+    world.fog.fill(2); world.fogVersion++;
+    // 双方同时解锁超级武器 → 左上角亮起经典红警双边倒计时条（蓝军天基离子炮就绪 + 红军战术核导弹 00:12 脉冲红警！）
+    world.upgrades.player.owned.add('super');
+    world.upgrades.enemy.owned.add('super');
+    world.superCd.player = 0;
+    world.superCd.enemy = 12 * 30;
+    const derrick = world.addBuilding('player', 'derrick', bx - 4, by - 2);
+    const hosp = world.addBuilding('player', 'hospital', bx + 2, by + 1);
+    const uplink = world.addBuilding('player', 'uplink', bx - 3, by + 4);
+    const neutDerrick = world.addBuilding('neutral', 'derrick', bx + 6, by - 3);
+    const r1 = world.addUnit('player', 'rifle', hosp.x - 1.9, hosp.y + 1.2);
+    const r2 = world.addUnit('player', 'rocket', hosp.x + 2.0, hosp.y + 1.1);
+    const tank = world.addUnit('player', 'cheetah', bx - 0.5, by + 0.2);
+    if (r1) r1.hp = r1.maxHp * 0.65;
+    if (r2) r2.hp = r2.maxHp * 0.58;
+    if (tank) { tank.dir = -0.25; game.selection = new Set([tank.id]); }
+    // 同步触发油井收益金波 + 野战医院 6 格翠绿医疗脉冲波 + 步兵急救光环
+    world.fx.push(
+      { type: 'landmarkPulse', kind: 'derrick', side: 'player', x: derrick.x, y: derrick.y, r: 2.8, ttl: 14, max: 20 },
+      { type: 'text', text: '🛢 +$75', color: '#ffd866', x: derrick.x, y: derrick.y - 0.9, ttl: 70, max: 80 },
+      { type: 'landmarkPulse', kind: 'hospital', side: 'player', x: hosp.x, y: hosp.y, r: 5.5, ttl: 15, max: 24 },
+      { type: 'healPulse', x: r1.x, y: r1.y, ttl: 12, max: 14 },
+      { type: 'healPulse', x: r2.x, y: r2.y, ttl: 12, max: 14 },
+    );
+    renderer.cam.x = bx + 0.4; renderer.cam.y = by + 0.6;
+    renderer.cam.dist = 20.5;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });
