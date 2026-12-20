@@ -161,6 +161,16 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
     camera.x = world.observing || isReplay || !hero ? site.x : (hero.x + site.x) / 2;
     camera.y = world.observing || isReplay || !hero ? site.y : (hero.y + site.y) / 2;
     frameRift();
+  } else if (world.campaignCamera) {
+    camera.x = world.campaignCamera.x;
+    camera.y = world.campaignCamera.y;
+    camera.dist = (world.observing || isReplay) ? 28 : (world.campaignCamera.dist ?? 21);
+    camera.yaw = 0.45;
+    if (!world.observing && !isReplay && Array.isArray(world.campaignPreselectIds)) {
+      for (const id of world.campaignPreselectIds) {
+        if (world.entities.has(id)) game.selection.add(id);
+      }
+    }
   } else if (yard) {
     camera.x = yard.x + (yard.x < 48 ? 4 : -4); camera.y = yard.y + (yard.y < 48 ? 3 : -3);
     camera.dist = (world.observing || isReplay) ? 28 : 21; camera.yaw = 0.45;

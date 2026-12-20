@@ -36,8 +36,8 @@ window.addEventListener('error', () => {
     <canvas id="skyline" aria-hidden="true"></canvas>
     <canvas id="hangar" aria-hidden="true"></canvas>
     <div class="lobby-tools">
-      <button id="careerBadge" type="button" aria-haspopup="dialog" title="查看战区荣誉勋章墙与生涯战绩">★ 勋章 0/8</button>
-      <button id="lanBtn" type="button" aria-haspopup="dialog" title="局域网联机与人机混编对战">🌐 局域网联机</button>
+      <button id="careerBadge" type="button" aria-haspopup="dialog" title="查看战区荣誉勋章墙与生涯战绩">★ 勋章 0/12</button>
+      <button id="lanBtn" type="button" aria-haspopup="dialog" title="多人联机与人机混编对战（支持零服务器 WebRTC P2P 直连与局域网）">🌐 多人联机</button>
       <button id="replayBtn" type="button" aria-haspopup="dialog" title="观看最近战局录像或导入分享码">🎬 录像</button>
       <button id="langBtn" type="button" title="切换界面与语音语言（中 / EN）">中 / EN</button>
       <button id="manualBtn"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>指挥官手册</button>
@@ -162,7 +162,7 @@ window.addEventListener('error', () => {
       </div>
     </div>
     <div id="careerTalents" class="career-talents"></div>
-    <div class="career-sec-title" data-i18n="careerActsTitle">三幕剧情战役通关评级</div>
+    <div class="career-sec-title" data-i18n="careerActsTitle">六幕剧情战役通关评级</div>
     <div id="careerCampaigns" class="career-acts"></div>
     <div class="career-sec-title" data-i18n="careerSurvivalTitle">无尽生存最高波次纪录</div>
     <div id="careerSurvival" class="career-survival"></div>
@@ -214,14 +214,14 @@ window.addEventListener('error', () => {
     <div id="lanP2pPane" hidden>
       <div class="lan-tip" id="p2pTip">无需搭建服务器或运行终端！房主生成 <code>?p2p=</code> 邀请链接发给好友，好友打开后回传应答码即可浏览器点对点直连 1v1 / 2v2 打电脑。</div>
       <div class="lan-config-row p2p-config">
-        <label><span>对局配置</span><select id="p2pPresetSel"><option value="coop2v2">2v2 双人打电脑</option><option value="duel">1v1 正面对决</option><option value="skirmish4">4 方人机混战</option></select></label>
-        <label><span>战场地图</span><select id="p2pMapSel"><option value="urban">废墟都市</option><option value="arctic">雪原要塞</option><option value="standard">工业矿区</option><option value="river">晨雾河谷</option><option value="maze">玄武峡谷</option><option value="plains">战火草原</option></select></label>
-        <label><span>作战模式</span><select id="p2pModeSel"><option value="classic">经典歼灭</option><option value="apex">机甲决战</option><option value="fast">极速交锋</option><option value="rift">星核争夺</option></select></label>
-        <label><span>连接状态</span><strong id="p2pStatus" class="p2p-stat">待建立直连</strong></label>
+        <label><span id="p2pPresetLbl">对局配置</span><select id="p2pPresetSel"><option value="coop2v2">2v2 双人打电脑</option><option value="duel">1v1 正面对决</option><option value="skirmish4">4 方人机混战</option></select></label>
+        <label><span id="p2pMapLbl">战场地图</span><select id="p2pMapSel"><option value="urban">废墟都市</option><option value="arctic">雪原要塞</option><option value="standard">工业矿区</option><option value="river">晨雾河谷</option><option value="maze">玄武峡谷</option><option value="plains">战火草原</option></select></label>
+        <label><span id="p2pModeLbl">作战模式</span><select id="p2pModeSel"><option value="classic">经典歼灭</option><option value="apex">机甲决战</option><option value="fast">极速交锋</option><option value="rift">星核争夺</option></select></label>
+        <label><span id="p2pStatusLbl">连接状态</span><strong id="p2pStatus" class="p2p-stat">待建立直连</strong></label>
       </div>
       <div class="p2p-grid">
         <div class="p2p-card">
-          <div class="lan-sec-title">① 房主开房（生成邀请链接）</div>
+          <div id="p2pHostCardTitle" class="lan-sec-title">① 房主开房（生成邀请链接）</div>
           <div class="p2p-btn-row">
             <button id="p2pHostBtn" type="button">⚡ 生成 P2P 邀请链接</button>
             <button id="p2pCopyLinkBtn" type="button" disabled>📋 复制邀请链接</button>
@@ -233,7 +233,7 @@ window.addEventListener('error', () => {
           </div>
         </div>
         <div class="p2p-card">
-          <div class="lan-sec-title">② 好友加入（打开链接或粘贴邀请码）</div>
+          <div id="p2pJoinCardTitle" class="lan-sec-title">② 好友加入（打开链接或粘贴邀请码）</div>
           <div class="p2p-btn-row">
             <input id="p2pOfferIn" type="text" placeholder="粘贴房主链接或 FWP1:... 邀请码">
             <button id="p2pJoinBtn" type="button">接受邀请</button>

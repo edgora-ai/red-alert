@@ -9,9 +9,13 @@ export const CAREER_MEDALS = [
   { id: 'first_win', icon: '★', name: '首战告捷', desc: '赢得任意一场战斗胜利' },
   { id: 'ace_rank', icon: '✦', name: '百战王牌', desc: '单局内任意单位晋升至 Lv3 精英王牌' },
   { id: 'combo_king', icon: '🔥', name: '连杀战神', desc: '单局达成 5 连杀「钢铁洪流」' },
+  { id: 'prologue_clear', icon: '⚡', name: '破晓先锋', desc: '通关序章《破晓突围》' },
   { id: 'act1_clear', icon: '🌉', name: '桥头堡垒', desc: '通关第 I 幕《晨雾桥头》' },
   { id: 'act2_clear', icon: '☢', name: '核灾终结者', desc: '通关第 II 幕《黑曜石核灾》' },
-  { id: 'campaign_all', icon: '👑', name: '未来统帅', desc: '通关全部三幕剧情战役' },
+  { id: 'campaign_all', icon: '👑', name: '未来统帅', desc: '通关经典三幕战役（第 I–III 幕）' },
+  { id: 'urban_clear', icon: '🏙', name: '废墟清道夫', desc: '通关第 IV 幕《废墟清剿》' },
+  { id: 'arctic_clear', icon: '❄', name: '极地破冰者', desc: '通关第 V 幕《极地决战》' },
+  { id: 'grand_campaign', icon: '🎖', name: '全战区传奇', desc: '通关全部六幕史诗战役（序章 + I–V 幕）' },
   { id: 's_legend', icon: '🏆', name: 'S 级传奇', desc: '任意战局斩获 S 级统帅评级' },
   { id: 'survival_5', icon: '🛡', name: '铁壁守望者', desc: '无尽生存模式成功守过第 5 波' },
 ];
@@ -158,10 +162,17 @@ export function recordMatchResult(world, rank, storage = null) {
   if (won) grant('first_win');
   if (hasAce) grant('ace_rank');
   if (bestCombo >= 5) grant('combo_king');
+  if (career.missionRanks.first_contact) grant('prologue_clear');
   if (career.missionRanks.bridge_hold) grant('act1_clear');
   if (career.missionRanks.obsidian_core) grant('act2_clear');
   if (career.missionRanks.bridge_hold && career.missionRanks.obsidian_core && career.missionRanks.orbital_endgame) {
     grant('campaign_all');
+  }
+  if (career.missionRanks.urban_purge) grant('urban_clear');
+  if (career.missionRanks.arctic_citadel) grant('arctic_clear');
+  if (career.missionRanks.first_contact && career.missionRanks.bridge_hold && career.missionRanks.obsidian_core
+    && career.missionRanks.orbital_endgame && career.missionRanks.urban_purge && career.missionRanks.arctic_citadel) {
+    grant('grand_campaign');
   }
   if (won && rank?.grade === 'S') grant('s_legend');
 

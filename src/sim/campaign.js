@@ -278,15 +278,19 @@ export class CampaignDirector {
       addBuildingNear(w, 'player', 'barracks', px + 4, py - 2);
       addBuildingNear(w, 'player', 'factory', px + 5, py + 3);
       const hx = Math.min(w.w - 18, px + 14), hy = Math.max(18, py - 14);
+      const strikeIds = [];
       const hero = addUnitNear(w, 'player', 'vanguard', hx, hy);
-      if (hero) w.addXp(hero, 140);
+      if (hero) { w.addXp(hero, 140); strikeIds.push(hero.id); }
       for (const [t, dx, dy] of [
         ['cheetah', -2.0, 1.4], ['cheetah', 1.8, 1.6],
         ['flamer', -1.2, -1.6], ['flamer', 1.4, -1.5],
         ['engineer', -2.6, 2.8],
       ]) {
-        addUnitNear(w, 'player', t, hx + dx, hy + dy);
+        const u = addUnitNear(w, 'player', t, hx + dx, hy + dy);
+        if (u && t !== 'engineer') strikeIds.push(u.id);
       }
+      w.campaignCamera = { x: hx + 2.5, y: hy - 2.5, dist: 20 };
+      w.campaignPreselectIds = strikeIds;
       // 前沿可回收残骸（工程师一开局即可抢修赚取 $260 军费）
       if (Array.isArray(w.wrecks)) {
         w.wrecks.push({
@@ -343,12 +347,16 @@ export class CampaignDirector {
       addBuildingNear(w, 'player', 'barracks', px + 4, py - 2);
       addBuildingNear(w, 'player', 'factory', px + 5, py + 3);
       const bridgeX = w.bridges?.[0]?.x ?? 20.5;
+      const bridgeDefIds = [];
       for (const [t, dx, dy] of [
         ['cheetah', -1.8, 8.5], ['cheetah', 1.6, 8.8], ['hunter', 0, 10.2],
         ['rifle', -2.8, 7.6], ['rifle', 2.8, 7.6], ['rocket', 0.4, 7.4],
       ]) {
-        addUnitNear(w, 'player', t, bridgeX + dx, 48 + dy);
+        const u = addUnitNear(w, 'player', t, bridgeX + dx, 48 + dy);
+        if (u) bridgeDefIds.push(u.id);
       }
+      w.campaignCamera = { x: bridgeX, y: 53.5, dist: 22 };
+      w.campaignPreselectIds = bridgeDefIds;
       // 敌方北岸先锋直扑西桥
       const spear = [
         ['tyrant', -1.4, -9.5], ['tyrant', 1.5, -10.0],
@@ -367,10 +375,14 @@ export class CampaignDirector {
       addBuildingNear(w, 'player', 'factory', px + 4, py + 2);
       addBuildingNear(w, 'player', 'radar', px + 2, py - 4);
       const t = addUnitNear(w, 'player', 'titan', px + 6, py - 5);
-      if (t) w.addXp(t, 260);
+      const strikeIds2 = [];
+      if (t) { w.addXp(t, 260); strikeIds2.push(t.id); }
       for (const [uType, dx, dy] of [['prism', 8, -4], ['prism', 7, -6], ['mirage', 9, -5], ['mirage', 5, -7], ['cheetah', 6, -3], ['engineer', 4, -5]]) {
-        addUnitNear(w, 'player', uType, px + dx, py + dy);
+        const u = addUnitNear(w, 'player', uType, px + dx, py + dy);
+        if (u && uType !== 'engineer') strikeIds2.push(u.id);
       }
+      w.campaignCamera = { x: px + 7.2, y: py - 5.2, dist: 21 };
+      w.campaignPreselectIds = strikeIds2;
       addBuildingNear(w, 'enemy', 'npower', ex - 6, ey + 4);
       addBuildingNear(w, 'enemy', 'npower', ex - 3, ey + 8);
       addBuildingNear(w, 'enemy', 'tesla', ex - 9, ey + 5);
@@ -390,10 +402,14 @@ export class CampaignDirector {
       w.superCd.player = 20 * TICK_RATE;
       w.superCd.enemy = 55 * TICK_RATE;
       const t = addUnitNear(w, 'player', 'titan', px + 8, py - 8);
-      if (t) w.addXp(t, 280);
+      const strikeIds3 = [];
+      if (t) { w.addXp(t, 280); strikeIds3.push(t.id); }
       for (const [uType, dx, dy] of [['gunship', 6, -9], ['aurora', 10, -7], ['aurora', 8, -10], ['prism', 7, -6], ['longsword', 5, -5]]) {
-        addUnitNear(w, 'player', uType, px + dx, py + dy);
+        const u = addUnitNear(w, 'player', uType, px + dx, py + dy);
+        if (u) strikeIds3.push(u.id);
       }
+      w.campaignCamera = { x: px + 8.5, y: py - 8.5, dist: 22 };
+      w.campaignPreselectIds = strikeIds3;
       addBuildingNear(w, 'enemy', 'npower', ex - 5, ey + 4);
       addBuildingNear(w, 'enemy', 'radar', ex - 2, ey + 6);
       for (const [uType, dx, dy] of [['carrier', -8, 8], ['kirov', -11, 6], ['kirov', -6, 11], ['apoc', -9, 9], ['apoc', -7, 7]]) {
@@ -407,14 +423,19 @@ export class CampaignDirector {
       addBuildingNear(w, 'player', 'barracks', px + 4, py - 2);
       addBuildingNear(w, 'player', 'factory', px + 5, py + 3);
       addBuildingNear(w, 'player', 'radar', px + 1, py - 5);
-      addUnitNear(w, 'player', 'vanguard', px + 10, py - 10);
+      const urbanIds = [];
+      const uHero = addUnitNear(w, 'player', 'vanguard', px + 10, py - 10);
+      if (uHero) urbanIds.push(uHero.id);
       for (const [uType, dx, dy] of [
         ['flamer', 11, -9], ['flamer', 9, -11], ['flamer', 12, -11],
         ['sniper', 8, -9], ['sniper', 10, -8],
         ['cheetah', 12, -8], ['cheetah', 8, -12],
       ]) {
-        addUnitNear(w, 'player', uType, px + dx, py + dy);
+        const u = addUnitNear(w, 'player', uType, px + dx, py + dy);
+        if (u) urbanIds.push(u.id);
       }
+      w.campaignCamera = { x: px + 11.5, y: py - 11.5, dist: 21 };
+      w.campaignPreselectIds = urbanIds;
       // 敌军在市区 3 座交叉路口地堡重兵驻防
       const civBunkers = [...w.entities.values()].filter(b => b.kind === 'building' && b.type === 'bunker_civ' && !b.dead);
       for (const b of civBunkers.slice(0, 3)) {
@@ -443,11 +464,15 @@ export class CampaignDirector {
       w.upgrades.enemy.owned.add('super');
       w.superCd.player = 28 * TICK_RATE;
       w.superCd.enemy = 65 * TICK_RATE;
+      const arcticIds = [];
       const t = addUnitNear(w, 'player', 'titan', px + 9, py - 9);
-      if (t) w.addXp(t, 300);
+      if (t) { w.addXp(t, 300); arcticIds.push(t.id); }
       for (const [uType, dx, dy] of [['prism', 8, -7], ['prism', 10, -8], ['aurora', 7, -10], ['aurora', 11, -10], ['longsword', 6, -8], ['hovercraft', 12, -12]]) {
-        addUnitNear(w, 'player', uType, px + dx, py + dy);
+        const u = addUnitNear(w, 'player', uType, px + dx, py + dy);
+        if (u) arcticIds.push(u.id);
       }
+      w.campaignCamera = { x: px + 10, y: py - 10, dist: 22 };
+      w.campaignPreselectIds = arcticIds;
       addBuildingNear(w, 'enemy', 'npower', ex - 5, ey + 4);
       addBuildingNear(w, 'enemy', 'tesla', ex - 8, ey + 6);
       addBuildingNear(w, 'enemy', 'tesla', ex - 6, ey + 9);
