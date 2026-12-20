@@ -342,7 +342,7 @@ export class Input {
         const ids = this.selectedUnits().filter(u => u.type !== 'harvester').map(u => u.id);
         if (ids.length) {
           w.issueCommand(me, { type: 'patrol', ids, x: t.x, y: t.y, queued: e.shiftKey });
-          this.game.markers.push({ x: t.x, y: t.y, type: 'move', ttl: 30, max: 30 });
+          this.game.markers.push({ x: t.x, y: t.y, type: 'patrol', ttl: 30, max: 30 });
         }
         if (!e.shiftKey) { this.patrolMode = false; this.updateCursorState(); }
         return;
@@ -462,7 +462,7 @@ export class Input {
     if (this.patrolMode && units.some(u => u.type !== 'harvester')) {
       const cids = units.filter(u => u.type !== 'harvester').map(u => u.id);
       w.issueCommand(me, { type: 'patrol', ids: cids, x: wx, y: wy, queued });
-      this.game.markers.push({ x: wx, y: wy, type: 'move', ttl: 30, max: 30 });
+      this.game.markers.push({ x: wx, y: wy, type: 'patrol', ttl: 30, max: 30 });
       if (!queued) { this.patrolMode = false; this.updateCursorState(); }
       return;
     }
@@ -475,7 +475,7 @@ export class Input {
         w.issueCommand(me, { type: 'garrison', ids: gIds, targetId: target.id, queued });
         const others = ids.filter(id => !gIds.includes(id));
         if (others.length) w.issueCommand(me, { type: 'move', ids: others, x: wx, y: wy, queued });
-        this.game.markers.push({ x: target.x, y: target.y, type: 'move', ttl: 30, max: 30 });
+        this.game.markers.push({ x: target.x, y: target.y, type: 'special', ttl: 30, max: 30 });
         return;
       }
     }
@@ -483,7 +483,7 @@ export class Input {
       const eIds = units.filter(u => canUnitEmbark(u, target)).map(u => u.id);
       if (eIds.length) {
         w.issueCommand(me, { type: 'embark', ids: eIds, targetId: target.id, queued });
-        this.game.markers.push({ x: target.x, y: target.y, type: 'move', ttl: 30, max: 30 });
+        this.game.markers.push({ x: target.x, y: target.y, type: 'special', ttl: 30, max: 30 });
         return;
       }
     }
@@ -496,7 +496,7 @@ export class Input {
         w.issueCommand(me, { type: 'fieldRepair', ids: engIds, targetId: target.id, queued });
         const others = ids.filter(id => !engIds.includes(id));
         if (others.length) w.issueCommand(me, { type: 'move', ids: others, x: wx, y: wy, queued });
-        this.game.markers.push({ x: target.x, y: target.y, type: 'move', ttl: 30, max: 30 });
+        this.game.markers.push({ x: target.x, y: target.y, type: 'special', ttl: 30, max: 30 });
         return;
       }
     }

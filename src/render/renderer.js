@@ -5274,6 +5274,7 @@ export class Renderer {
     if (this.zoneRings) this.zoneRings.length = 0;
     if (this.powerAimRing) this.powerAimRing.visible = false;
     if (this.superAimRing) this.superAimRing.visible = false;
+    for (const r of this.rallyPool || []) { r.line.visible = r.beacon.visible = false; }
     if (this.formationGroup) {
       this.scene.remove(this.formationGroup);
       this.disposeModel(this.formationGroup);
@@ -5622,9 +5623,13 @@ export class Renderer {
         this.scene.add(ring);
       }
       const alpha = marker.ttl / marker.max;
-      const colorHex = marker.type === 'attack' ? 0xff7b72 : 0x7ee787;
+      const colorHex = marker.type === 'attack' ? 0xff7b72
+        : marker.type === 'patrol' ? 0x5ef2ff
+        : marker.type === 'special' ? 0xffd65c
+        : 0x7ee787;
+      const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(marker.x, marker.y)) : 0;
       ring.visible = true;
-      ring.position.set(marker.x, 0.07, marker.y);
+      ring.position.set(marker.x, gy + 0.07, marker.y);
       ring.scale.setScalar(0.5 + (1 - alpha) * 1.6);
       ring.material.color.setHex(colorHex);
       ring.material.opacity = alpha;
@@ -5785,8 +5790,9 @@ export class Renderer {
         const foe = w.hostile(w.localSide, hovered.side);
         const hoverRad = { falcon: 1.56, titan: 0.98, apoc: 1.08, kirov: 1.7, carrier: 1.9, gunship: 1.08 }[hovered.type] ?? 0.62;
         const r = hovered.kind === 'building' ? Math.max(hovered.w, hovered.h) * 0.64 : hoverRad;
+        const hGy = this.terrainField ? Math.max(0, this.terrainField.heightAt(hovered.x, hovered.y)) : 0;
         this.hoverRing.visible = true;
-        this.hoverRing.position.set(hovered.x, 0.065, hovered.y);
+        this.hoverRing.position.set(hovered.x, hGy + 0.07, hovered.y);
         this.hoverRing.scale.setScalar(r * (1 + Math.sin(this.animTime * 7) * 0.03));
         this.hoverRing.rotation.z = -this.animTime * (foe ? 1.3 : 0.6);
         this.hoverRing.material.color.setHex(foe ? 0xff6259 : hovered.side === 'neutral' ? 0xffd56b : 0x7df9ff);
@@ -5795,33 +5801,88 @@ export class Renderer {
       }
     }
 
-    // 集结点航线（选中生产建筑时显示虚线航向 + 落点旗帜）
-    const selProd = [...game.selection].map(id => w.entities.get(id))
-      .find(e => e?.kind === 'building' && e.side === w.localSide && e.rally);
-    if (selProd) {
-      if (!this.rallyLine) {
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
-        this.rallyLine = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x7ee787, transparent: true, opacity: 0.5 }));
-        this.rallyLine.frustumCulled = false;
-        this.rallyFlag = new THREE.Mesh(
-          new THREE.ConeGeometry(0.14, 0.34, 4),
-          new THREE.MeshBasicMaterial({ color: 0x7ee787, transparent: true, opacity: 0.9 }),
-        );
-        this.scene.add(this.rallyLine, this.rallyFlag);
+    // PR #45 多建筑并行 3D 战术集结旗杆信标（支持同时选中兵营+车厂等全部产线，抛物线贴地弧线 + 飘扬战术三角旗 + 落点发光环）
+    const rallyProds = [];
+    if (game.selection?.size) {
+      for (const id of game.selection) {
+        const e = w.entities.get(id);
+        if (e?.kind === 'building' && !e.dead && e.side === w.localSide && e.rally) rallyProds.push(e);
+        if (rallyProds.length >= 8) break;
       }
-      const p = this.rallyLine.geometry.attributes.position;
-      p.setXYZ(0, selProd.x, 0.12, selProd.y);
-      p.setXYZ(1, selProd.rally.x, 0.12, selProd.rally.y);
-      p.needsUpdate = true;
-      const rCol = selProd.rally.attackMove ? 0xff7b42 : 0x7ee787;
-      this.rallyLine.material.color.setHex(rCol);
-      this.rallyFlag.material.color.setHex(rCol);
-      this.rallyLine.visible = this.rallyFlag.visible = true;
-      this.rallyFlag.position.set(selProd.rally.x, 0.28 + Math.sin(performance.now() / 260) * 0.05, selProd.rally.y);
-      this.rallyFlag.rotation.y = performance.now() / 600;
-    } else if (this.rallyLine) {
-      this.rallyLine.visible = this.rallyFlag.visible = false;
+    }
+    this.rallyPool ??= [];
+    const RALLY_SEGS = 12;
+    const groundAtH = (x, y) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, y)) : 0);
+    for (let i = 0; i < rallyProds.length; i++) {
+      const b = rallyProds[i];
+      let slot = this.rallyPool[i];
+      if (!slot) {
+        const lineGeo = new THREE.BufferGeometry();
+        lineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((RALLY_SEGS + 1) * 3), 3));
+        const lineMat = new THREE.LineBasicMaterial({ color: 0x5ef29e, transparent: true, opacity: 0.72 });
+        const line = new THREE.Line(lineGeo, lineMat);
+        line.frustumCulled = false;
+        line.renderOrder = 8;
+
+        const beacon = new THREE.Group();
+        const poleMat = new THREE.MeshStandardMaterial({ color: 0xd0deea, roughness: 0.35, metalness: 0.78 });
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.036, 1.18, 8), poleMat);
+        pole.position.y = 0.59;
+        const flagGeo = new THREE.BufferGeometry();
+        flagGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+          0, 1.14, 0,
+          0.56, 0.96, 0,
+          0, 0.76, 0,
+        ]), 3));
+        flagGeo.computeVertexNormals();
+        const flagMat = new THREE.MeshBasicMaterial({ color: 0x5ef29e, side: THREE.DoubleSide, transparent: true, opacity: 0.94 });
+        const flag = new THREE.Mesh(flagGeo, flagMat);
+        flag.renderOrder = 9;
+        const tipMat = new THREE.MeshBasicMaterial({ color: 0xc2ffe0 });
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(0.058, 8, 8), tipMat);
+        tip.position.y = 1.20;
+        tip.renderOrder = 9;
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: 0x5ef29e, transparent: true, opacity: 0.68, side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending, depthWrite: false,
+        });
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.43, 24), ringMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.06;
+        ring.renderOrder = 7;
+        beacon.add(pole, flag, tip, ring);
+        this.scene.add(line, beacon);
+        slot = { line, lineMat, beacon, flag, flagMat, tipMat, ring, ringMat };
+        this.rallyPool.push(slot);
+      }
+      const rx = b.rally.x, ry = b.rally.y;
+      const distR = Math.hypot(rx - b.x, ry - b.y);
+      const archH = Math.min(1.05, distR * 0.055);
+      const posAttr = slot.line.geometry.attributes.position;
+      for (let s = 0; s <= RALLY_SEGS; s++) {
+        const t = s / RALLY_SEGS;
+        const px = b.x + (rx - b.x) * t;
+        const pz = b.y + (ry - b.y) * t;
+        const py = groundAtH(px, pz) + 0.14 + (1 - t) * 0.24 + Math.sin(t * Math.PI) * archH;
+        posAttr.setXYZ(s, px, py, pz);
+      }
+      posAttr.needsUpdate = true;
+      const assault = !!b.rally.attackMove;
+      const rCol = assault ? 0xff6e3a : 0x5ef29e;
+      const tipCol = assault ? 0xffc670 : 0xc6ffe2;
+      slot.lineMat.color.setHex(rCol);
+      slot.flagMat.color.setHex(rCol);
+      slot.tipMat.color.setHex(tipCol);
+      slot.ringMat.color.setHex(rCol);
+      slot.line.visible = slot.beacon.visible = true;
+      slot.beacon.position.set(rx, groundAtH(rx, ry), ry);
+      slot.flag.rotation.y = this.animTime * 0.45 + Math.sin(this.animTime * 4.8 + i * 1.4) * 0.28;
+      const rPulse = 0.92 + 0.16 * (0.5 + 0.5 * Math.sin(this.animTime * 5.2 + i));
+      slot.ring.scale.setScalar(rPulse);
+      slot.ringMat.opacity = 0.46 + 0.30 * (0.5 + 0.5 * Math.sin(this.animTime * 5.2 + i));
+    }
+    for (let i = rallyProds.length; i < this.rallyPool.length; i++) {
+      this.rallyPool[i].line.visible = this.rallyPool[i].beacon.visible = false;
     }
 
     // PR #44 商业级超武瞄准全息标尺：阵营分色（蓝军离子炮天顶轨道锁定柱 / 红军核弹辐射三叶警告环）、贴合高地地形与旋转准星
@@ -6005,7 +6066,8 @@ export class Renderer {
       this.ghostPad.scale.set(def.w, def.h, 1);
       this.ghostEdge.scale.set(def.w, 1, def.h);
       const cx = game.mouseTile.tx + def.w / 2, cy = game.mouseTile.ty + def.h / 2;
-      this.ghostRoot.position.set(cx, 0, cy);
+      const gGy = this.terrainField ? Math.max(0, this.terrainField.heightAt(cx, cy)) : 0;
+      this.ghostRoot.position.set(cx, gGy, cy);
       // 放防御塔/修理厂时同步显示射程圈
       const range = def.weapon && WEAPONS[def.weapon] ? WEAPONS[def.weapon].range : def.repair ? ECON.repair.radius : 0;
       if (range > 0) {
@@ -6059,6 +6121,21 @@ export class Renderer {
       }
       return null;
     };
+    const groundAt = (x, y) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, y)) : 0);
+    // PR #45 贴合地形采样器：长距离队列/巡逻航线自动翻越坡道与高地台地，绝不穿模埋入地下
+    const samplePath = (nodes, lift = 0.12) => {
+      const out = [];
+      for (let i = 0; i < nodes.length - 1; i++) {
+        const a = nodes[i], b = nodes[i + 1];
+        const steps = Math.max(1, Math.min(10, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2.5)));
+        for (let s = (i === 0 ? 0 : 1); s <= steps; s++) {
+          const t = s / steps;
+          const sx = a.x + (b.x - a.x) * t, sy = a.y + (b.y - a.y) * t;
+          out.push(new THREE.Vector3(sx, groundAt(sx, sy) + lift, sy));
+        }
+      }
+      return out;
+    };
     for (const id of game.selection) {
       const e = w.entities.get(id);
       if (!e || e.kind !== 'unit' || e.side !== w.localSide || e.dead) continue;
@@ -6069,17 +6146,15 @@ export class Renderer {
         const p = orderPt(q);
         if (p) pts.push(p);
       }
-      // 巡逻画双端点连线（青色）
+      // 巡逻画双端点贴地连线（青色）
       if (e.order?.type === 'patrol') {
-        const geo = new THREE.BufferGeometry().setFromPoints([
-          new THREE.Vector3(e.order.x1, 0.1, e.order.y1),
-          new THREE.Vector3(e.order.x2, 0.1, e.order.y2),
-        ]);
+        const pPts = samplePath([{ x: e.order.x1, y: e.order.y1 }, { x: e.order.x2, y: e.order.y2 }], 0.13);
+        const geo = new THREE.BufferGeometry().setFromPoints(pPts);
         const line = new THREE.Line(geo, this._qPatrolMat);
         line.renderOrder = 6;
         g.add(line);
       }
-      // 固守/警戒画锚点圈（蓝=固守 / 琥珀=警戒）
+      // 固守/警戒画锚点圈（蓝=固守 / 琥珀=警戒，贴合高地地形）
       if (e.order?.type === 'hold' || e.order?.type === 'guard') {
         const ring = new THREE.Mesh(
           this._qWpGeo,
@@ -6089,14 +6164,14 @@ export class Renderer {
           }),
         );
         ring.rotation.x = -Math.PI / 2;
-        ring.position.set(e.order.x, 0.08, e.order.y);
+        ring.position.set(e.order.x, groundAt(e.order.x, e.order.y) + 0.09, e.order.y);
         ring.scale.setScalar(3);
         ring.renderOrder = 6;
         g.add(ring);
         continue;
       }
-      const v3 = [new THREE.Vector3(e.x, 0.1, e.y), ...pts.map(p => new THREE.Vector3(p.x, 0.1, p.y))];
-      if (v3.length < 2) continue; // 无目标无队列：不画
+      if (!pts.length) continue; // 无目标无队列：不画
+      const v3 = samplePath([{ x: e.x, y: e.y }, ...pts], 0.12);
       const ot = e.order?.type;
       const lineMat = (ot === 'attack' || ot === 'attackBridge' || ot === 'attackmove') ? this._qAtkMat
         : ot === 'fieldRepair' ? this._qRepMat
@@ -6108,7 +6183,7 @@ export class Renderer {
       for (const p of pts) {
         const m = new THREE.Mesh(this._qWpGeo, this._qWpMat);
         m.rotation.x = -Math.PI / 2;
-        m.position.set(p.x, 0.08, p.y);
+        m.position.set(p.x, groundAt(p.x, p.y) + 0.09, p.y);
         m.renderOrder = 6;
         g.add(m);
       }

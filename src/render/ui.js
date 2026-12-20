@@ -454,6 +454,74 @@ export function buildAimBannerData(world, game, input = null, en = false) {
   return null;
 }
 
+// PR #45 顶栏电力网格 & 战区经济实时遥测详情构造器（纯函数，复用于军工 #tooltip 悬浮卡片，支持 EN 零中文单测）
+export function buildPowerTooltipHtml(world, en = false) {
+  if (!world) return '';
+  const me = world.localSide;
+  const p = world.power?.[me] || { supply: 0, demand: 0, low: false };
+  const net = p.supply - p.demand;
+  const loadPct = p.supply > 0 ? Math.min(100, Math.round((p.demand * 100) / p.supply)) : (p.demand > 0 ? 100 : 0);
+  const supplyMap = new Map();
+  const drainMap = new Map();
+  let armedCount = 0;
+  for (const b of world.buildingsOf(me)) {
+    const def = BUILDINGS[b.type];
+    if (!def) continue;
+    if (b.weapon) armedCount++;
+    if (!def.power) continue;
+    const nm = en ? (EN_ITEMS[b.type] || def.name) : def.name;
+    const map = def.power > 0 ? supplyMap : drainMap;
+    const rec = map.get(b.type) || { name: nm, n: 0, total: 0 };
+    rec.n++;
+    rec.total += def.power;
+    map.set(b.type, rec);
+  }
+  const fmtList = (map) => [...map.values()]
+    .sort((a, b) => Math.abs(b.total) - Math.abs(a.total))
+    .slice(0, 3)
+    .map(r => `${r.name}×${r.n} (${r.total > 0 ? `+${r.total}` : r.total}⚡)`)
+    .join(' · ');
+  const supLine = fmtList(supplyMap);
+  const drnLine = fmtList(drainMap);
+  const netCol = p.low ? '#ff6a58' : '#6ef4a8';
+  const statusNote = p.low
+    ? (en
+      ? `⚠ LOW POWER: ${armedCount} defense turrets OFFLINE · Production & build speed halved (-50%). Build a Power Plant!`
+      : `⚠ 电力不足：${armedCount} 座防御炮塔停机 · 建造与造兵速度减半（50%）！请立即补建电厂`)
+    : (en
+      ? '✓ Power grid optimal · All turrets online & factories at 100% speed'
+      : '✓ 电网充裕 · 全线防御炮塔在线、产线保持 100% 满速运转');
+  return `<div class="tt-head"><span class="tt-name">${en ? '⚡ BASE POWER GRID' : '⚡ 基地电网遥测'}</span><span class="tt-cost" style="color:${netCol}">${net >= 0 ? `+${net}` : net}⚡</span></div>`
+    + `<div class="tt-tags"><span>${en ? 'Supply' : '发电'} +${p.supply}⚡</span><span>${en ? 'Load' : '负荷'} -${p.demand}⚡</span><span>${en ? 'Prod' : '产速'} ${p.low ? '50%' : '100%'}</span></div>`
+    + `<div class="tt-bars"><div class="tt-bar"><span>${en ? 'LOAD' : '负载'}</span><i><b class="${p.low ? 'dmg' : 'hp'}" style="width:${Math.max(4, loadPct)}%"></b></i><em>${p.demand}/${p.supply}</em></div></div>`
+    + (supLine ? `<div class="tt-note">${en ? 'Generators: ' : '发电设施：'}${supLine}</div>` : '')
+    + (drnLine ? `<div class="tt-note">${en ? 'Top Drains: ' : '主要耗电：'}${drnLine}</div>` : '')
+    + `<div class="tt-sub" style="color:${netCol}">${statusNote}</div>`;
+}
+
+export function buildEconomyTooltipHtml(world, en = false) {
+  if (!world) return '';
+  const me = world.localSide;
+  const creds = Math.floor(world.credits?.[me] || 0);
+  const mined = Math.floor(world.stats?.[me]?.mined || 0);
+  const harvs = world.unitsOf(me).filter(u => u.type === 'harvester' && !u.dead);
+  const idleHarvs = harvs.filter(u => (!u.order || u.order.type === 'idle') && (!u.harvest || u.harvest.state === 'idle')).length;
+  const blds = world.buildingsOf(me);
+  const refs = blds.filter(b => b.type === 'refinery').length;
+  const derricks = blds.filter(b => b.type === 'derrick').length;
+  const busyQueues = blds.filter(b => b.queue?.length > 0).length;
+  const warnHarv = !world.rift && harvs.length === 0
+    ? (en ? '⚠ No active Harvesters! Build one at War Factory ($900).' : '⚠ 采矿车已全损！请立即在战车工厂补造驮马采矿车（$900）')
+    : idleHarvs > 0
+      ? (en ? `⚠ ${idleHarvs} idle Harvester(s) — press [I] to locate` : `⚠ 当前有 ${idleHarvs} 台矿车闲置 — 按 [I] 键一键定位`)
+      : (en ? 'Press [I] to focus Harvesters · Capture Oil Derricks for +$75/5s passive income' : '按 [I] 定位矿车 · 占领中立战略油井可享 +$75/5s 持续被动军费');
+  return `<div class="tt-head"><span class="tt-name">${en ? '💰 WAR ECONOMY' : '💰 战区经济遥测'}</span><span class="tt-cost">$${creds.toLocaleString()}</span></div>`
+    + `<div class="tt-tags"><span>${en ? 'Harvesters' : '矿车'} ×${harvs.length}</span><span>${en ? 'Refineries' : '精炼厂'} ×${refs}</span>${derricks > 0 ? `<span>${en ? 'Derricks' : '油井'} ×${derricks}</span>` : ''}</div>`
+    + `<div class="tt-note">${en ? 'Total Harvested: ' : '本局累计采矿：'}<b>$${mined.toLocaleString()}</b> · ${en ? 'Active Lines: ' : '运转产线：'}<b>${busyQueues}</b></div>`
+    + (derricks > 0 ? `<div class="tt-note" style="color:#ffd866">${en ? `Oil Derrick Passive Income: +$${derricks * 75} / 5s` : `战略油井被动产出：+$${derricks * 75} / 5s`}</div>` : '')
+    + `<div class="tt-sub" style="color:${idleHarvs > 0 || (!world.rift && !harvs.length) ? '#ffbe4d' : '#8ec4e2'}">${warnHarv}</div>`;
+}
+
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
 function defOfItem(item) { return UNITS[item] || BUILDINGS[item] || UPGRADES[item]; }
 
@@ -588,6 +656,34 @@ export class UI {
       superLabel: document.getElementById('superLabel'),
       superCd: document.getElementById('superCd'),
     };
+
+    if (this.el.powerWrap) {
+      // PR #45 顶栏电力条悬停实时军工电网遥测卡片（发电/耗电/产速/炮塔在线状态一目了然）
+      this.el.powerWrap.removeAttribute?.('title');
+      const showPower = e => {
+        if (this.world.observing) return;
+        this.el.tooltip.innerHTML = buildPowerTooltipHtml(this.world, isEn());
+        this.el.tooltip.classList.remove('hidden');
+        this.moveTip(e);
+      };
+      this.el.powerWrap.onmouseenter = showPower;
+      this.el.powerWrap.onmousemove = e => this.moveTip(e);
+      this.el.powerWrap.onmouseleave = () => this.el.tooltip.classList.add('hidden');
+    }
+    const resCluster = this.el.credits?.parentElement;
+    if (resCluster) {
+      // PR #45 顶栏资金区悬停实时战区经济遥测卡片（矿车/精炼厂/油井被动产出/闲置告警）
+      this.el.incomeRate?.removeAttribute?.('title');
+      const showEcon = e => {
+        if (this.world.observing) return;
+        this.el.tooltip.innerHTML = buildEconomyTooltipHtml(this.world, isEn());
+        this.el.tooltip.classList.remove('hidden');
+        this.moveTip(e);
+      };
+      resCluster.onmouseenter = showEcon;
+      resCluster.onmousemove = e => this.moveTip(e);
+      resCluster.onmouseleave = () => this.el.tooltip.classList.add('hidden');
+    }
 
     if (this.el.aimBanner) {
       // PR #44 点击火控瞄准条关闭按钮 → 精准退出当前最高优先级瞄准态（绝不误取消其他待放建筑）
