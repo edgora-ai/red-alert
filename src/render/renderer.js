@@ -12,6 +12,9 @@ import {
   EXHAUST_PROFILE, trackStyleForTile, pickUnitBark, makeArchedBirdWingGeometry,
   StartledFlockSystem, ShellCasingSystem, WaterRippleSystem,
 } from './livingWorld.js';
+import {
+  WreckManager, updateTurretPopFx, ConstructionRigSystem, buildUrbanRoadOverlay,
+} from './destructionSystem.js';
 import { UnitBatches } from './unitBatches.js';
 import {
   buildUnitModel, buildBuildingModel, makeTree, makeTree2, makeGrassTuft, makeReeds, makeBush, makePebbles,
@@ -396,6 +399,8 @@ export class Renderer {
     this.flock = new StartledFlockSystem(this.scene, 28);
     this.casings = new ShellCasingSystem(this.scene, 48);
     this.waterRipples = new WaterRippleSystem(this.scene, 40);
+    this.wrecksMgr = new WreckManager(this.scene);
+    this.constructRigs = new ConstructionRigSystem(this.scene);
     this.secondaryBooms = [];
     this.scenic = new ScenicWorld(this);
     this.scenic.rebuild(this.world, this.terrainField, this.worldFog?.uniforms, this.terrainEnvUniforms);
@@ -922,6 +927,11 @@ export class Renderer {
         if (freeSpot(cx, cz)) this.spawnScorch(cx, cz, cr, false);
       }
     } else if (mapType === 'urban') {
+      const roadOverlay = buildUrbanRoadOverlay(w, heightAt, this.worldFog?.uniforms);
+      if (roadOverlay) {
+        this.scene.add(roadOverlay);
+        this.terrainLayers.push(roadOverlay);
+      }
       // 废墟都市：沿主干大道密布街灯、断壁残垣、混凝土路障与反坦克拒马
       for (const pos of [26, 36, 43, 53, 60, 70]) {
         for (const [lx, lz] of [[pos, 45.2], [pos, 50.8], [45.2, pos], [50.8, pos]]) {
@@ -2027,7 +2037,7 @@ export class Renderer {
           });
         }
       }
-      // PR #21 建筑 0.8s 机械液压展开动画（模拟层零延迟，纯视觉弹射升起 + 落锁微回弹）
+      // PR #21/#30 建筑 0.8s 机械液压展开 + 全息脚手架激光扫描焊弧演出
       if (e.kind === 'building') {
         if (e.buildAnim > 0) {
           const p = 1 - e.buildAnim / (e.maxBuildAnim || 24);
@@ -2039,6 +2049,12 @@ export class Renderer {
           rec.group.scale.set(1, 1, 1);
           rec._unfolding = false;
         }
+        const bGy = this.terrainField ? Math.max(0, this.terrainField.heightAt(e.x, e.y)) : 0;
+        this.constructRigs?.syncBuilding(e, bGy, {
+          isBlue: w.sides?.[e.side]?.faction !== 'enemy',
+          animDt: this.animDt,
+          particles: this.particles,
+        });
       }
 
       // 建筑炮塔瞄准 + 待机缓慢警戒巡弋（防御塔像真人在值班，不再死锁一动不动）
@@ -2885,41 +2901,15 @@ export class Renderer {
         }
         this.addShake(0.42);
       } else if (f.type === 'turretPop') {
-        // 重坦殉爆炮塔飞天抛物线翻滚演出 + 弹药架高压垂直火柱（Cook-off！）+ 3D 弹片崩飞
-        if (!f._mesh) {
-          spawnCookoffJet(this.particles, f.x, f.y);
-          this.debris?.burst(f.x, 0.45, f.y, 7, 1.15, true);
-          const g = new THREE.Group();
-          const darkMat = new THREE.MeshStandardMaterial({ color: 0x1b2026, roughness: 0.80, metalness: 0.56, emissive: 0x5c1a06, emissiveIntensity: 0.34 });
-          const body = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 0.20, 6), darkMat);
-          body.scale.set(1.25, 1, 0.95);
-          const mantlet = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.22), darkMat.clone());
-          mantlet.position.set(0.26, 0.02, 0);
-          const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.048, 0.78, 8), darkMat.clone());
-          barrel.rotation.z = -Math.PI / 2; barrel.position.set(0.56, 0.02, 0);
-          g.add(body, mantlet, barrel);
-          const seed = Math.abs(Math.sin(f.x * 12.9898 + f.y * 78.233)) * 6.283;
-          f._vx = Math.cos(seed) * 2.1;
-          f._vz = Math.sin(seed) * 2.1;
-          f._rx = 6.8 + (seed % 3.5);
-          f._rz = 5.4 + (seed % 4.1);
-          f._mesh = g;
-          this.scene.add(g);
-        }
-        const k = 1 - a;
-        const y = Math.max(0.14, 0.45 + 5.6 * k - 6.6 * k * k);
-        f._mesh.position.set(f.x + f._vx * k, y, f.y + f._vz * k);
-        if (y > 0.16) {
-          f._mesh.rotation.x += this.animDt * f._rx;
-          f._mesh.rotation.z += this.animDt * f._rz;
-          if (this.animDt > 0 && (f._sm = (f._sm ?? 0) - this.animDt) <= 0) {
-            f._sm = 0.06;
-            this.particles.spawn({
-              layer: 'smoke', x: f._mesh.position.x, y, z: f._mesh.position.z,
-              vy: 0.6, life: 0.55, size: 0.16, sizeEnd: 0.48, col0: 0xff8c30, col1: 0x1a1816, alpha: 0.55,
-            });
-          }
-        }
+        updateTurretPopFx(f, a, {
+          scene: this.scene,
+          particles: this.particles,
+          debris: this.debris,
+          groundAt: (gx, gz) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(gx, gz)) : 0),
+          animDt: this.animDt,
+          spawnScorch: (sx, sz, sr, hot) => this.spawnScorch(sx, sz, sr, hot),
+          addShake: amt => this.addShake(amt),
+        });
       } else if (f.type === 'kirovCrash') {
         // 基洛夫飞艇燃烧翻滚坠地 → 触发二次巨型地爆与灼烧弹坑
         if (!f._mesh) {
@@ -4018,8 +4008,8 @@ export class Renderer {
     for (const m of this.stumpMeshes?.values() ?? []) { this.scene.remove(m); this.disposeModel(m); }
     this.stumpMeshes?.clear();
     if (this.wildfireLight) this.wildfireLight.visible = false;
-    for (const m of this.salvageMeshes?.values() ?? []) { this._disposeSalvage(m); }
-    this.salvageMeshes?.clear();
+    this.wrecksMgr?.reset();
+    this.constructRigs?.reset();
     // 回收弹坑/熔岩/履带池，避免换局后着色器仍采样旧局已释放的 uFogMap
     for (const pool of [this.scorchPool, this.moltenPool, this.trackPool]) {
       if (!pool) continue;
@@ -4966,17 +4956,6 @@ export class Renderer {
     });
   }
 
-  _disposeSalvage(g) {
-    if (!g) return;
-    this.scene.remove(g);
-    g.traverse(m => {
-      if (!m.isMesh) return;
-      if (m.userData._ownGeo) m.geometry?.dispose();
-      if (Array.isArray(m.material)) m.material.forEach(mt => mt?.dispose());
-      else m.material?.dispose();
-    });
-  }
-
   // PR #28 深度战场物理环境表现：真实焦黑树桩/倒伏焦木 + 有机尖焰林火与动态火光 + 实车克隆烧焦坦克残骸
   syncWildfiresAndWrecks() {
     const w = this.world;
@@ -5193,109 +5172,17 @@ export class Renderer {
       this.wildfireLight.visible = false;
     }
 
-    // 3) 真实烧焦 3D 坦克残骸（直接克隆对应兵种实车模型炭化涂装 + 掀斜炮塔 + 炽红破甲裂口 + 极简军用角标）
-    this.salvageMeshes ??= new Map();
-    if (!this._salvageBracketTex) {
-      const cv = document.createElement('canvas');
-      cv.width = cv.height = 128;
-      const c = cv.getContext('2d');
-      c.strokeStyle = 'rgba(255, 214, 108, 0.92)';
-      c.lineWidth = 3.2;
-      c.lineCap = 'square';
-      const pad = 16, arm = 18;
-      for (const [x, y, dx, dy] of [[pad, pad, 1, 1], [128 - pad, pad, -1, 1], [pad, 128 - pad, 1, -1], [128 - pad, 128 - pad, -1, -1]]) {
-        c.beginPath();
-        c.moveTo(x + dx * arm, y); c.lineTo(x, y); c.lineTo(x, y + dy * arm);
-        c.stroke();
-      }
-      const tex = new THREE.CanvasTexture(cv);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.userData = { shared: true };
-      this._salvageBracketTex = tex;
-    }
-    // 当玩家选中工程兵/矿车时柔和提亮残骸回收四角军标，平时保持克制低调不破坏战场沉浸感
-    let salvagerSelected = false;
-    for (const sid of this.game?.selection || []) {
-      const su = w.entities.get(sid);
-      if (su && (su.type === 'engineer' || su.type === 'harvester')) { salvagerSelected = true; break; }
-    }
-    const liveWrecks = new Set();
-    for (const wk of w.wrecks || []) {
-      const seen = w.spectating || w.fog[w.idx(Math.floor(wk.x), Math.floor(wk.y))] === 2;
-      if (!seen) continue;
-      liveWrecks.add(wk.id);
-      let m = this.salvageMeshes.get(wk.id);
-      if (!m) {
-        const g = new THREE.Group();
-        const yaw = Number.isFinite(Number(wk.id)) ? ((Number(wk.id) * 2.13) % (Math.PI * 2)) : 0.65;
-        // 克隆真实被毁载具 3D 模型（不再用原始方块敷衍！），炭化金属材质 + 轻微保留焦黑原漆辨识度
-        let wreckModel;
-        try {
-          wreckModel = buildUnitModel(wk.unitType || 'tyrant', wk.side || 'enemy');
-        } catch {
-          wreckModel = makeWreck(true);
-        }
-        wreckModel.traverse(ch => {
-          if (!ch.isMesh) return;
-          const origCol = ch.material?.color ? ch.material.color.clone() : new THREE.Color(0x555555);
-          origCol.multiplyScalar(0.24).lerp(new THREE.Color(0x1b1918), 0.55);
-          ch.material = new THREE.MeshStandardMaterial({
-            color: origCol, roughness: 0.91, metalness: 0.36,
-          });
-          ch.castShadow = true;
-          ch.receiveShadow = true;
-        });
-        // 战损姿态：车身微斜陷入弹坑，炮塔震歪偏移，贴地高度压低
-        wreckModel.position.y = Math.min(wreckModel.position.y, 0.04);
-        wreckModel.rotation.set(0.06, yaw, -0.11);
-        if (wreckModel.userData?.turret) {
-          wreckModel.userData.turret.rotation.y += 0.52;
-          wreckModel.userData.turret.rotation.z += 0.16;
-          wreckModel.userData.turret.position.x += 0.08;
-        }
-        g.add(wreckModel);
-        // 2 处细小炙红穿甲熔口（贴在车身裂口内部触发克制 HDR 微光）
-        const emberMat = new THREE.MeshBasicMaterial({ color: 0xff621e, transparent: true, opacity: 0.85 });
-        for (const [ex, ey, ez, sx, sz] of [[0.06, 0.28, 0.02, 0.14, 0.08], [-0.14, 0.24, -0.06, 0.10, 0.06]]) {
-          const crack = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.04, sz), emberMat);
-          crack.userData._ownGeo = true;
-          crack.position.set(ex, ey, ez);
-          crack.rotation.y = yaw + 0.5;
-          g.add(crack);
-        }
-        // 克制纤细的军用四角回收框（按车型尺寸自适应包络，取代廉价粗黄圈）
-        const brkSize = (wk.unitType === 'apoc' || wk.unitType === 'titan' || wk.unitType === 'carrier' || wk.unitType === 'kirov') ? 2.18 : 1.78;
-        const bracket = new THREE.Mesh(
-          new THREE.PlaneGeometry(brkSize, brkSize),
-          new THREE.MeshBasicMaterial({ map: this._salvageBracketTex, transparent: true, opacity: 0.32, depthWrite: false }),
-        );
-        bracket.userData._ownGeo = true;
-        bracket.rotation.x = -Math.PI / 2;
-        bracket.position.y = 0.06;
-        bracket.renderOrder = 6;
-        g.add(bracket);
-        g.userData = { bracket, smT: 0 };
-        this.spawnScorch(wk.x, wk.y, 1.35, true);
-        this.scene.add(g);
-        this.salvageMeshes.set(wk.id, g);
-        m = g;
-      }
-      const gy = groundAt(wk.x, wk.y);
-      m.position.set(wk.x, gy, wk.y);
-      const targetOp = salvagerSelected ? 0.68 : 0.26;
-      m.userData.bracket.material.opacity = targetOp + Math.sin(this.animTime * 3.2 + wk.id) * 0.06;
-      if (this.animDt > 0 && (m.userData.smT -= this.animDt) <= 0) {
-        m.userData.smT = 0.24 + Math.random() * 0.18;
-        this.particles?.spawn?.({
-          layer: 'smoke', x: wk.x + (Math.random() - 0.5) * 0.26, y: gy + 0.36, z: wk.y + (Math.random() - 0.5) * 0.26,
-          vx: 0.28 + (Math.random() - 0.5) * 0.18, vy: 0.85 + Math.random() * 0.35, vz: (Math.random() - 0.5) * 0.18,
-          life: 1.45, size: 0.24, sizeEnd: 0.82, col0: 0x262321, col1: 0x11100f, alpha: 0.44,
-        });
-      }
-    }
-    for (const [id, m] of this.salvageMeshes) {
-      if (!liveWrecks.has(id)) { this._disposeSalvage(m); this.salvageMeshes.delete(id); }
-    }
+    // 3) 真实烧焦 3D 坦克残骸与建筑脚手架清理（已独立抽离至 destructionSystem.js）
+    this.wrecksMgr?.sync({
+      world: w,
+      selection: this.game?.selection,
+      groundAt,
+      animTime: this.animTime,
+      animDt: this.animDt,
+      particles: this.particles,
+      spawnScorch: (sx, sz, sr, hot) => this.spawnScorch(sx, sz, sr, hot),
+    });
+    this.constructRigs?.prune(w.entities);
   }
 
   snapCamera() {
