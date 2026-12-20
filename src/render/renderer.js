@@ -687,6 +687,8 @@ export class Renderer {
     const trees = [], trees2 = [], rocks = [], urbanTowers = [], ores = [];
     this.treeLookup = new Map();
     this._hiddenTrees = new Set();
+    this.oreLookup = [];
+    this._oreSyncTick = -999;
     for (let ty = 0; ty < w.h; ty++)
       for (let tx = 0; tx < w.w; tx++) {
         const t = w.tiles[w.idx(tx, ty)];
@@ -714,7 +716,8 @@ export class Renderer {
         } else if (t === T.ORE && seed > 0.36) {
           const x = tx + 0.25 + seed * 0.5, z = ty + 0.25 + s2 * 0.5;
           const sc = 0.72 + seed * 0.58;
-          ores.push({ x, y: heightAt(x, z), z, sx: sc, sy: sc, sz: sc, ry: seed * 6.28 });
+          const idx = w.idx(tx, ty);
+          ores.push({ x, y: heightAt(x, z), z, sx: sc, sy: sc, sz: sc, ry: seed * 6.28, idx, maxOre: Math.max(1, w.ore[idx] || ECON.orePerTile) });
         }
       }
     const dummy = new THREE.Object3D();
@@ -723,6 +726,7 @@ export class Renderer {
       const meshes = [];
       model.traverse(m => { if (m.isMesh) meshes.push(m); });
       const created = [];
+      const locals = [];
       for (let mi = 0; mi < meshes.length; mi++) {
         const src = meshes[mi];
         const opts = fogOpts && (fogOpts.skipFirst ? mi > 0 : true) ? fogOpts.opts : undefined;
@@ -730,22 +734,30 @@ export class Renderer {
         const im = new THREE.InstancedMesh(src.geometry, src.material, list.length);
         im.castShadow = true;
         im.receiveShadow = true;
+        const local = new THREE.Matrix4().compose(src.position, src.quaternion, src.scale);
+        locals.push(local);
         list.forEach((p, i) => {
           dummy.position.set(p.x, p.y ?? 0, p.z);
           dummy.scale.set(p.sx ?? p.s ?? 1, p.sy ?? p.s ?? 1, p.sz ?? p.s ?? 1);
           dummy.rotation.set(p.rx ?? 0, p.ry ?? p.r ?? 0, p.rz ?? 0);
           dummy.updateMatrix();
           // 保留部件在模型内的相对位置
-          const local = new THREE.Matrix4().compose(src.position, src.quaternion, src.scale);
           im.setMatrixAt(i, dummy.matrix.clone().multiply(local));
         });
         this.scene.add(im);
         this.terrainLayers.push(im);
         created.push(im);
       }
-      if (trackKeys) {
+      if (trackKeys === true) {
         list.forEach((p, i) => {
           if (p.key) this.treeLookup.set(p.key, { meshes: created, index: i });
+        });
+      } else if (trackKeys === 'ore') {
+        list.forEach((p, i) => {
+          this.oreLookup.push({
+            idx: p.idx, maxOre: p.maxOre, meshes: created, locals, index: i,
+            x: p.x, y: p.y ?? 0, z: p.z, sx: p.sx, sy: p.sy, sz: p.sz, ry: p.ry ?? 0, lastTier: 4,
+          });
         });
       }
     };
@@ -755,7 +767,7 @@ export class Renderer {
     inst(makeTree2(mapType), trees2, treeWind, true);
     inst(makeRock(mapType), rocks);
     if (urbanTowers.length) inst(makeUrbanRuinB(), urbanTowers);
-    inst(makeOre(), ores);
+    inst(makeOre(), ores, null, 'ore');
     // 战场道具：弹药箱/油桶/沙袋 + 水岸芦苇香蒲/垂柳/荷叶睡莲/野花草甸/林缘灌木/碎砾石/雪山寒松 + 桥头与前哨战术防线（纯装饰，不占格）
     const props = [[], [], []];
     const reeds = [], bushes = [], pebbles = [], shoreBoulders = [], driftwood = [], barriers = [], lamps = [];
@@ -5298,42 +5310,62 @@ export class Renderer {
     if (!this.lowfx) this.trauma = Math.min(1, this.trauma + a);
   }
 
-  // ---------- 建造范围可视化（placing 时高亮 margin-2 邻接的可建格） ----------
+  // ---------- PR #41 建造范围全息战术网格（placing 时清晰勾勒 margin-2 可建格网与发光外廓线） ----------
   syncBuildZone(item) {
     const w = this.world;
+    const CELL = 6;
     if (!this.buildZoneCv) {
       this.buildZoneCv = document.createElement('canvas');
-      this.buildZoneCv.width = w.w; this.buildZoneCv.height = w.h;
+      this.buildZoneCv.width = w.w * CELL; this.buildZoneCv.height = w.h * CELL;
       this.buildZoneTex = new THREE.CanvasTexture(this.buildZoneCv);
+      this.buildZoneTex.magFilter = THREE.NearestFilter;
+      this.buildZoneTex.minFilter = THREE.LinearFilter;
       this.buildZonePlane = new THREE.Mesh(
         new THREE.PlaneGeometry(w.w, w.h),
-        new THREE.MeshBasicMaterial({ map: this.buildZoneTex, transparent: true, opacity: 0.12, depthWrite: false }),
+        new THREE.MeshBasicMaterial({ map: this.buildZoneTex, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false }),
       );
       this.buildZonePlane.rotation.x = -Math.PI / 2;
-      this.buildZonePlane.position.set(w.w / 2, 0.045, w.h / 2);
-      this.buildZonePlane.renderOrder = 3;
+      this.buildZonePlane.position.set(w.w / 2, 0.055, w.h / 2);
+      this.buildZonePlane.renderOrder = 4;
       this.buildZonePlane.visible = false;
       this.scene.add(this.buildZonePlane);
     }
     if (!item) { this.buildZonePlane.visible = false; this._bzItem = null; return; }
-    // 进入放置或每 90 tick（有新建筑落成会改变范围）重建蒙版
+    // 进入放置或每 90 tick（有新建筑落成会改变范围）重建高清格网蒙版
     if (this._bzItem !== item || w.tickCount - (this._bzTick ?? -999) >= 90) {
       this._bzItem = item; this._bzTick = w.tickCount;
       const c = this.buildZoneCv.getContext('2d');
-      c.clearRect(0, 0, w.w, w.h);
-      c.fillStyle = '#7ee787';
+      c.clearRect(0, 0, this.buildZoneCv.width, this.buildZoneCv.height);
       const bs = w.buildingsOf(w.localSide);
+      const valid = new Uint8Array(w.w * w.h);
       for (let ty = 0; ty < w.h; ty++) {
         for (let tx = 0; tx < w.w; tx++) {
           const i = w.idx(tx, ty);
           if (w.tiles[i] !== T.GRASS || w.bgrid[i] !== -1) continue;
-          let near = false;
           for (const b of bs) {
             const gapX = Math.max(0, Math.max(tx - (b.tx + b.w), b.tx - (tx + 1)));
             const gapY = Math.max(0, Math.max(ty - (b.ty + b.h), b.ty - (ty + 1)));
-            if (Math.max(gapX, gapY) <= ECON.placeMargin) { near = true; break; }
+            if (Math.max(gapX, gapY) <= ECON.placeMargin) { valid[i] = 1; break; }
           }
-          if (near) c.fillRect(tx, ty, 1, 1);
+        }
+      }
+      const isValid = (x, y) => x >= 0 && y >= 0 && x < w.w && y < w.h && valid[y * w.w + x] === 1;
+      for (let ty = 0; ty < w.h; ty++) {
+        for (let tx = 0; tx < w.w; tx++) {
+          if (!valid[ty * w.w + tx]) continue;
+          const px = tx * CELL, py = ty * CELL;
+          c.fillStyle = 'rgba(56, 224, 152, 0.08)';
+          c.fillRect(px, py, CELL, CELL);
+          // 细密内部格网
+          c.fillStyle = 'rgba(96, 255, 194, 0.36)';
+          c.fillRect(px, py, CELL, 1);
+          c.fillRect(px, py, 1, CELL);
+          // 外廓发光边界（仅在可建区边缘高亮描边，一眼界定建造边界）
+          c.fillStyle = 'rgba(112, 255, 206, 0.96)';
+          if (!isValid(tx, ty - 1)) c.fillRect(px, py, CELL, 1.5);
+          if (!isValid(tx, ty + 1)) c.fillRect(px, py + CELL - 1.5, CELL, 1.5);
+          if (!isValid(tx - 1, ty)) c.fillRect(px, py, 1.5, CELL);
+          if (!isValid(tx + 1, ty)) c.fillRect(px + CELL - 1.5, py, 1.5, CELL);
         }
       }
       this.buildZoneTex.needsUpdate = true;
@@ -5519,6 +5551,7 @@ export class Renderer {
     this.syncSmokeClouds();
     this.syncDangerTelegraphs();
     this.syncWildfiresAndWrecks();
+    this.syncOreDepletion();
 
     // 悬停实体战术高亮准星（鼠标划过友方显青蓝、敌方显猩红锁定框，大幅提升交互手感）
     if (this.reticleTex) {
@@ -6048,6 +6081,43 @@ export class Renderer {
       m.geometry?.dispose();
       if (m.material && !m.material.userData?.shared) m.material.dispose();
     });
+  }
+
+  // PR #41 3D 矿晶开采实时缩减与枯竭移除（按剩余矿量 5 阶动态缩放，采空彻底清场不再残留满晶）
+  syncOreDepletion(force = false) {
+    const w = this.world;
+    if (!this.oreLookup?.length || !w?.ore) return;
+    if (!force && w.tickCount - (this._oreSyncTick ?? -999) < 12 && this._oreTerrainVer === w.terrainVersion) return;
+    this._oreSyncTick = w.tickCount;
+    this._oreTerrainVer = w.terrainVersion;
+    const SCALE_BY_TIER = [0, 0.42, 0.66, 0.85, 1.0];
+    const dummy = this._oreDummy ??= new THREE.Object3D();
+    const zero = this._oreZero ??= new THREE.Matrix4().makeScale(0, 0, 0);
+    const dirtyMeshes = new Set();
+    for (const rec of this.oreLookup) {
+      const rem = w.tiles[rec.idx] === T.ORE ? (w.ore[rec.idx] || 0) : 0;
+      const frac = Math.max(0, Math.min(1, rem / rec.maxOre));
+      const tier = rem <= 0 ? 0 : frac <= 0.30 ? 1 : frac <= 0.60 ? 2 : frac <= 0.85 ? 3 : 4;
+      if (tier === rec.lastTier) continue;
+      rec.lastTier = tier;
+      if (tier === 0) {
+        for (let mi = 0; mi < rec.meshes.length; mi++) {
+          rec.meshes[mi].setMatrixAt(rec.index, zero);
+          dirtyMeshes.add(rec.meshes[mi]);
+        }
+      } else {
+        const k = SCALE_BY_TIER[tier];
+        dummy.position.set(rec.x, rec.y, rec.z);
+        dummy.scale.set(rec.sx * (0.7 + 0.3 * k), rec.sy * k, rec.sz * (0.7 + 0.3 * k));
+        dummy.rotation.set(0, rec.ry, 0);
+        dummy.updateMatrix();
+        for (let mi = 0; mi < rec.meshes.length; mi++) {
+          rec.meshes[mi].setMatrixAt(rec.index, dummy.matrix.clone().multiply(rec.locals[mi]));
+          dirtyMeshes.add(rec.meshes[mi]);
+        }
+      }
+    }
+    for (const im of dirtyMeshes) im.instanceMatrix.needsUpdate = true;
   }
 
   // PR #28 深度战场物理环境表现：真实焦黑树桩/倒伏焦木 + 有机尖焰林火与动态火光 + 实车克隆烧焦坦克残骸
