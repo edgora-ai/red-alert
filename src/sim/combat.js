@@ -5,6 +5,7 @@ import { dist } from './util.js';
 import { addNovaCharge, hasRiftModule } from './rift.js';
 import { PAINTS } from './roster.js';
 import { entityOnHighGround, damageBridgesInRadius } from './terrainOps.js';
+import { clearGarrisonOccupants } from './garrison.js';
 
 export function effectiveRange(e, w, world = null) {
   const base = w.range + (e.sieged ? UNIT_SKILLS.siege.rangeBonus : 0);
@@ -173,7 +174,7 @@ function acquireTarget(world, e, w, range, leash) {
   return best;
 }
 
-function fire(world, e, w, target) {
+export function fire(world, e, w, target) {
   const ups = world.upgrades?.[e.side];
   const vet = e.level || 0;
   const techBoost = (ups?.owned?.has('lens') && (e.weapon === 'prismW' || e.weapon === 'beam' || e.weapon === 'mirageW')) ? 'lens'
@@ -221,22 +222,39 @@ function fireOne(world, e, w, target, off = 0) {
   }
   // 白隼「弧光」升级为高能双联束标记（渲染层绘双核心 + 星爆）
   if (w.projSpeed <= 0) {
-    // 即时命中：激光/粒子光束/子弹
+    // 即时命中：火焰喷射 / 激光 / 粒子光束 / 子弹
     const energy = w.dtype === 'energy';
-    world.fx.push({
-      type: energy ? 'beam' : 'tracer',
-      weapon: e.weapon, vet, techBoost,
-      side: e.side,
-      x1: e.x, y1: e.y, x2: target.x, y2: target.y,
-      alt1: e.kind === 'building' ? 1.0 : e.type === 'falcon' ? 0.65 : undefined, // 磁暴线圈从塔顶/白隼从机腹出束
-      alt2: target.kind === 'building' ? 0.9 : target.type === 'falcon' ? 0.65 : undefined,
-      color: isAmbush ? '#ffffff' : (w.color ?? (energy ? PAINTS[world.paint(e.side)].color : '#ffe9a8')),
-      ttl: energy ? (isAmbush || vet >= 2 ? 12 : 9) : 4, max: energy ? (isAmbush || vet >= 2 ? 12 : 9) : 4,
-      jag: w.jag, // 磁暴锯齿电弧
-      twin: e.type === 'falcon' || isAmbush || vet >= 2,
-    });
+    const isFlame = w.dtype === 'flame';
+    if (isFlame) {
+      world.fx.push({
+        type: 'flameJet',
+        weapon: e.weapon, side: e.side,
+        x1: e.x, y1: e.y, x2: target.x, y2: target.y,
+        ttl: 12, max: 12,
+      });
+    } else {
+      world.fx.push({
+        type: energy ? 'beam' : 'tracer',
+        weapon: e.weapon, vet, techBoost,
+        side: e.side,
+        x1: e.x, y1: e.y, x2: target.x, y2: target.y,
+        alt1: e.kind === 'building' ? 1.0 : e.type === 'falcon' ? 0.65 : undefined, // 磁暴线圈从塔顶/白隼从机腹出束
+        alt2: target.kind === 'building' ? 0.9 : target.type === 'falcon' ? 0.65 : undefined,
+        color: isAmbush ? '#ffffff' : (w.color ?? (energy ? PAINTS[world.paint(e.side)].color : '#ffe9a8')),
+        ttl: energy ? (isAmbush || vet >= 2 ? 12 : 9) : 4, max: energy ? (isAmbush || vet >= 2 ? 12 : 9) : 4,
+        jag: w.jag, // 磁暴锯齿电弧
+        twin: e.type === 'falcon' || isAmbush || vet >= 2,
+      });
+    }
     if (w.stun && target.kind === 'unit') target.stun = w.stun; // 磁暴麻痹
-    applyDamage(world, target, dmg, w.dtype, e);
+    if (w.clearGarrison > 0 && target.kind === 'building' && target.garrison?.length > 0 && world.hostile(e.side, target.side)) {
+      clearGarrisonOccupants(world, target, w.clearGarrison, e, isFlame ? 'flame' : 'sniper');
+    }
+    if (isFlame && w.splash > 0) {
+      splashDamage(world, target.x, target.y, { ...w, dmg }, e, e.side);
+    } else {
+      applyDamage(world, target, dmg, w.dtype, e);
+    }
     const extraChain = (energy && e.side === 'player' && world.survivalMods?.prismChain) ? world.survivalMods.prismChain : 0;
     const totalChain = (w.chain || 0) + extraChain;
     if (totalChain > 0) chainArcs(world, e, { ...w, chain: totalChain, chainFall: w.chainFall ?? 0.65 }, target, dmg); // 链式跳跃（磁暴电弧/光棱折射/肉鸽全军连锁流）
@@ -390,6 +408,10 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
   // M5 基洛夫建筑克星（对建筑 +35% 伤害）
   if (src?.type === 'kirov' && target.kind === 'building') {
     damage *= UNIT_SKILLS.kirov.buildingMul;
+  }
+  // PR #25 城市战术堡垒驻防减伤（普通火力 -35% 伤害；烈焰喷火无视掩体且直接清楼）
+  if (target.kind === 'building' && target.garrison?.length > 0 && dtype !== 'flame') {
+    damage *= BUILDINGS[target.type]?.garrisonDmgMul ?? TERRAIN_RULES.garrison.dmgMul;
   }
   // M5 战术铁幕（4s 减伤 70%）与天启聚变冲锋（5s 减伤 55%）
   if (target.kind === 'unit' && target.ironCurtain > 0) {

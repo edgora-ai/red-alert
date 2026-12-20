@@ -46,6 +46,8 @@ export const WEAPON_VFX = {
   ray:       { kind: 'beam', beamStyle: 'twin',   colorCore: 0xffffff, colorGlow: 0x58ecff, muzzleKind: 'optical' },
   vanguardW: { kind: 'beam', beamStyle: 'prism',  colorCore: 0xffffff, colorGlow: 0x62f7ff, colorAlt: 0xb8ff8c, muzzleKind: 'optical' },
   volkovW:   { kind: 'beam', beamStyle: 'tesla',  colorCore: 0xffffff, colorGlow: 0xff8a3d, colorAlt: 0xffdf72, muzzleKind: 'optical' },
+  flameW:    { kind: 'beam', beamStyle: 'flame',  colorCore: 0xfff2a8, colorGlow: 0xff5a18, colorAlt: 0xffa62e, muzzleKind: 'tank' },
+  hoverMg:   { kind: 'tracer', beamStyle: 'tracer', colorCore: 0xfff4c2, colorGlow: 0xffb848, muzzleKind: 'light' },
 };
 
 export function getWeaponVfx(weaponKey) {

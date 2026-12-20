@@ -256,7 +256,10 @@ export class Commander {
     const infEvery = (this.diff.incomeMul ?? 1) < 0.8 ? 4 : 2;
     // 轮48：兵营同样给雷达让路（否则步兵把钱花光，雷达永无出头之日）
     if (barracks && barracks.queue.length < 1 && !savingTech && this.decisionN % infEvery === 0) {
-      w.issueCommand(s, { type: 'produce', item: this.armyCounter % 5 === 0 ? 'rocket' : 'rifle' });
+      const foeGarrisoned = [...w.entities.values()].some(b => b.type === 'bunker_civ' && !b.dead && w.hostile(s, b.side) && b.garrison?.length);
+      const myFlamers = w.unitsOf(s).filter(u => u.type === 'flamer').length;
+      const infItem = (foeGarrisoned && myFlamers < 2) ? 'flamer' : (this.armyCounter % 5 === 0 ? 'rocket' : 'rifle');
+      w.issueCommand(s, { type: 'produce', item: infItem });
     }
     // 场上有无主补给站且己方未占：补工程师
     // 场上有无主补给站且己方未全占：补工程师（与 tryCapture 的分兵占领口径一致）
@@ -302,7 +305,7 @@ export class Commander {
     let best = null, bestScore = Infinity;
     for (const target of targets) {
       const score = Math.hypot(origin.x - target.x, origin.y - target.y)
-        + (target.type === 'yard' ? 0 : target.type === 'outpost' ? 200 : 30);
+        + (target.type === 'yard' ? 0 : (target.type === 'outpost' || target.type === 'bunker_civ') ? 200 : 30);
       if (score < bestScore) { best = target; bestScore = score; }
     }
     return best;

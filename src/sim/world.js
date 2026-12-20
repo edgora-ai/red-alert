@@ -8,7 +8,7 @@ import { findPath, nearestOpen } from './pathfind.js';
 import { updateHarvester, updatePower } from './economy.js';
 import { updateVisibility } from './visibility.js';
 import { resolveSeats, SPAWNS } from './roster.js';
-import { canTargetLayer, effectiveRange, updateCombat, updateProjectiles, splashDamage } from './combat.js';
+import { canTargetLayer, effectiveRange, updateCombat, updateProjectiles, splashDamage, fire } from './combat.js';
 import { initRift, updateRift, castRiftSkill, rallyRift, onRiftKill, pickRiftModule } from './rift.js';
 import { initPowers, castPower, castHeroSkill, updatePowersAndCrates } from './powers.js';
 import { initRewards, onRewardKill, addSurge, triggerSurge, pickTacticalChoice, tickRewards } from './rewards.js';
@@ -17,6 +17,10 @@ import {
   bridgeById, clearHighPlateau, hasTechUplink, placeNeutralStructure, repairBridge, updateBridgeAttack,
 } from './terrainOps.js';
 import { computeFormationSlots } from './formation.js';
+import {
+  canUnitGarrison, canUnitEmbark, evacuateGarrison, unloadTransport,
+  updateGarrisonAndTransportOrder, updateGarrisonFire,
+} from './garrison.js';
 import { pickGroupVoiceClass } from '../voiceCatalog.js';
 
 // 重型履带/机甲载具：行进中可直接碾压敌方步兵
@@ -90,10 +94,13 @@ export class World {
   idx(tx, ty) { return ty * this.w + tx; }
   inBounds(tx, ty) { return tx >= 0 && ty >= 0 && tx < this.w && ty < this.h; }
   tileAt(tx, ty) { return this.inBounds(tx, ty) ? this.tiles[this.idx(tx, ty)] : T.ROCK; }
-  isBlocked(tx, ty) {
+  isBlocked(tx, ty, amphibious = false) {
     if (!this.inBounds(tx, ty)) return true;
     const i = this.idx(tx, ty);
-    return !PASSABLE[this.tiles[i]] || this.bgrid[i] !== -1;
+    if (this.bgrid[i] !== -1) return true;
+    const tile = this.tiles[i];
+    if (amphibious && tile === T.WATER) return false;
+    return !PASSABLE[tile];
   }
   buildingAt(tx, ty) {
     if (!this.inBounds(tx, ty)) return null;
@@ -125,9 +132,10 @@ export class World {
   // ---------- 实体管理 ----------
   addUnit(side, type, x, y) {
     const def = UNITS[type];
-    // 落点被挡时吸附到最近可通行格
-    if (!def.fly && this.isBlocked(Math.floor(x), Math.floor(y))) {
-      const alt = nearestOpen(this, Math.floor(x), Math.floor(y), 4);
+    const amp = !!def.amphibious;
+    // 落点被挡时吸附到最近可通行格（两栖登陆艇允许水面落点）
+    if (!def.fly && this.isBlocked(Math.floor(x), Math.floor(y), amp)) {
+      const alt = nearestOpen(this, Math.floor(x), Math.floor(y), 4, amp);
       if (alt) { x = alt.x + 0.5; y = alt.y + 0.5; }
     }
     const u = {
@@ -245,10 +253,13 @@ export class World {
       this.rift.pilots[e.side] = { respawnAt: this.tickCount + RIFT.respawn };
     }
     if (e.kind === 'building') {
+      if (e.garrison?.length) evacuateGarrison(this, e.side, e, true);
       this.discardProduction(e);
       for (let dy = 0; dy < e.h; dy++)
         for (let dx = 0; dx < e.w; dx++)
           this.bgrid[this.idx(e.tx + dx, e.ty + dy)] = -1;
+    } else if (e.cargo?.length) {
+      unloadTransport(this, e.side, e, true);
     }
     this.entities.delete(e.id);
     const fly = e.kind === 'unit' && UNITS[e.type]?.fly;
@@ -325,6 +336,9 @@ export class World {
       case 'attackBridge': return this.cmdAttackBridge(side, cmd.ids, cmd.bridgeId, cmd.queued);
       case 'harvest': return this.cmdHarvest(side, cmd.ids, cmd.x, cmd.y, cmd.queued);
       case 'capture': return this.cmdCapture(side, cmd.ids, cmd.targetId, cmd.queued);
+      case 'garrison': return this.cmdGarrison(side, cmd.ids, cmd.targetId, cmd.queued);
+      case 'embark': return this.cmdEmbark(side, cmd.ids, cmd.targetId, cmd.queued);
+      case 'evacuate': return this.cmdEvacuate(side, cmd.ids);
       case 'patrol': return this.cmdPatrol(side, cmd.ids, cmd.x, cmd.y, cmd.queued);
       case 'hold': return this.cmdHold(side, cmd.ids, cmd.queued);
       case 'deploy': return this.cmdDeploy(side, cmd.ids);
@@ -629,6 +643,12 @@ export class World {
       u.order = nx; u.targetId = nx.targetId;
       return true;
     }
+    if (nx.type === 'garrison' || nx.type === 'embark') {
+      const t = this.entities.get(nx.targetId);
+      if (!t || t.dead) return this.popQueued(u);
+      u.order = nx; u.targetId = null; u.path = null; u.repathCd = 0;
+      return true;
+    }
     if (nx.type === 'patrol') { u.order = nx; u.targetId = null; this.setPath(u, nx.x2, nx.y2); return true; }
     if (nx.type === 'guard' || nx.type === 'hold') { u.order = nx; u.path = null; u.targetId = null; return true; }
     if (nx.type === 'harvest') { u.harvest = { state: 'idle', timer: 0 }; u.order = { type: 'harvest' }; return true; }
@@ -743,11 +763,83 @@ export class World {
     if (side === this.humanSide && ids.length) this.events.push({ type: 'move', heavy: false, unitClass: 'eng' });
   }
 
+  // PR #25 步兵进驻城市战术堡垒（中立或己方）
+  cmdGarrison(side, ids, targetId, queued = false) {
+    const b = this.entities.get(targetId);
+    if (!b || b.dead || b.kind !== 'building') return false;
+    let sent = 0;
+    for (const id of ids || []) {
+      const u = this.entities.get(id);
+      if (!u || u.side !== side || !canUnitGarrison(u, b)) continue;
+      if (queued && u.order && u.order.type !== 'idle') {
+        this.queueOrder(u, { type: 'garrison', targetId });
+        sent++;
+        continue;
+      }
+      u.oq = [];
+      u.path = null;
+      u.targetId = null;
+      u.repathCd = 0;
+      u.order = { type: 'garrison', targetId };
+      sent++;
+    }
+    if (sent && side === this.humanSide) this.events.push({ type: 'move', heavy: false, unitClass: 'inf' });
+    return sent > 0;
+  }
+
+  // PR #25 地面单位登乘两栖气垫登陆艇
+  cmdEmbark(side, ids, targetId, queued = false) {
+    const t = this.entities.get(targetId);
+    if (!t || t.dead || t.kind !== 'unit' || t.side !== side) return false;
+    let sent = 0;
+    for (const id of ids || []) {
+      const u = this.entities.get(id);
+      if (!u || u.side !== side || !canUnitEmbark(u, t)) continue;
+      if (queued && u.order && u.order.type !== 'idle') {
+        this.queueOrder(u, { type: 'embark', targetId });
+        sent++;
+        continue;
+      }
+      u.oq = [];
+      u.path = null;
+      u.targetId = null;
+      u.repathCd = 0;
+      u.order = { type: 'embark', targetId };
+      sent++;
+    }
+    if (sent && side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids), unitClass: this.idsVoiceClass(ids) });
+    return sent > 0;
+  }
+
+  // PR #25 一键撤离堡垒或卸载登陆艇
+  cmdEvacuate(side, ids) {
+    let any = false;
+    for (const id of ids || []) {
+      const e = this.entities.get(id);
+      if (!e || e.dead || e.side !== side) continue;
+      if (e.kind === 'building' && e.garrison?.length) {
+        if (evacuateGarrison(this, side, e, false)) any = true;
+      } else if (e.kind === 'unit' && e.cargo?.length) {
+        if (unloadTransport(this, side, e, false)) any = true;
+      }
+    }
+    return any;
+  }
+
   cmdDeploy(side, ids) {
     let anySiege = false;
     for (const id of ids) {
       const u = this.entities.get(id);
       if (!u || u.side !== side || u.dead) continue;
+      // PR #25 统一 D 键：驻防堡垒撤离 / 两栖气垫登陆艇靠岸卸载
+      if (u.kind === 'building' && u.garrison?.length) {
+        evacuateGarrison(this, side, u, false);
+        continue;
+      }
+      if (u.kind === 'unit' && u.cargo?.length) {
+        unloadTransport(this, side, u, false);
+        continue;
+      }
       // M5 远程火箭炮/长剑导弹车：D 键切换架设模式（固定阵地，射程 +2.5，装填 -20%）
       if (UNIT_SKILLS.siege.units.includes(u.type)) {
         u.sieged = !u.sieged;
@@ -826,7 +918,7 @@ export class World {
 
   cmdSell(side, id) {
     const b = this.entities.get(id);
-    if (!b || b.kind !== 'building' || b.side !== side) return false;
+    if (!b || b.kind !== 'building' || b.side !== side || BUILDINGS[b.type]?.neutral) return false;
     this.credits[side] += Math.floor(BUILDINGS[b.type].cost / 2);
     if (side === this.humanSide) {
       this.fx.push({ type: 'text', text: `+$${Math.floor(BUILDINGS[b.type].cost / 2)}`, color: '#ffd866', x: b.x, y: b.y - 0.9, ttl: 80, max: 80 });
@@ -989,10 +1081,12 @@ export class World {
               // 生产集结点可能完全重合；固定初始方向，不消耗对局随机数。
               const px = d ? dx / d * push : push, py = d ? dy / d * push : 0;
               // 前向阻挡检查：分离不许把单位推进建筑/岩石（否则会卡在 footprint 里）
+              const aAmp = !!UNITS[a.type]?.amphibious;
+              const bAmp = !!UNITS[b.type]?.amphibious;
               const nax = a.x - px, nay = a.y - py;
-              if (aFly || !this.isBlocked(Math.floor(nax), Math.floor(nay))) { a.x = nax; a.y = nay; }
+              if (aFly || !this.isBlocked(Math.floor(nax), Math.floor(nay), aAmp)) { a.x = nax; a.y = nay; }
               const nbx = b.x + px, nby = b.y + py;
-              if (aFly || !this.isBlocked(Math.floor(nbx), Math.floor(nby))) { b.x = nbx; b.y = nby; }
+              if (aFly || !this.isBlocked(Math.floor(nbx), Math.floor(nby), bAmp)) { b.x = nbx; b.y = nby; }
             }
           }
         }
@@ -1003,9 +1097,10 @@ export class World {
   // ---------- 寻路/移动 ----------
   setPath(u, x, y, snap = true) {
     const def = UNITS[u.type];
+    const amp = !!def.amphibious;
     let tx = clamp(Math.floor(x), 0, this.w - 1), ty = clamp(Math.floor(y), 0, this.h - 1);
-    if (!def.fly && snap && this.isBlocked(tx, ty) && !this.buildingAt(tx, ty)) {
-      const alt = nearestOpen(this, tx, ty, 4);
+    if (!def.fly && snap && this.isBlocked(tx, ty, amp) && !this.buildingAt(tx, ty)) {
+      const alt = nearestOpen(this, tx, ty, 4, amp);
       if (alt) { tx = alt.x; ty = alt.y; }
     }
     let reach = def.buildingReach;
@@ -1016,7 +1111,7 @@ export class World {
         reach = Math.max(Math.SQRT1_2, WEAPONS[u.weapon].range - halfDiagonal);
       }
     }
-    const path = findPath(this, u.x, u.y, tx, ty, def.fly, Infinity, reach);
+    const path = findPath(this, u.x, u.y, tx, ty, def.fly, Infinity, reach, amp);
     u.path = path ?? [];
     u.pathi = 0;
     return path !== null;
@@ -1078,7 +1173,7 @@ export class World {
     const reached = distance <= step;
     const nextX = reached ? wp.x : u.x + (wp.x - u.x) * step / distance;
     const nextY = reached ? wp.y : u.y + (wp.y - u.y) * step / distance;
-    if (!UNITS[u.type].fly && this.isBlocked(Math.floor(nextX), Math.floor(nextY))) {
+    if (!UNITS[u.type].fly && this.isBlocked(Math.floor(nextX), Math.floor(nextY), !!UNITS[u.type].amphibious)) {
       const refinery = u.harvest?.state === 'toRefinery' && this.entities.get(u.harvest.refId);
       const destination = refinery || u.path[u.path.length - 1];
       this.setPath(u, destination.x, destination.y);
@@ -1415,6 +1510,7 @@ export class World {
         this.updateMovement(e);
         if (e.order?.type === 'harvest') updateHarvester(this, e);
         else if (e.order?.type === 'capture') this.updateCapture(e);
+        else if (e.order?.type === 'garrison' || e.order?.type === 'embark') updateGarrisonAndTransportOrder(this, e);
         else if (e.order?.type === 'attackmove' && !e.targetId && !e.path) {
           // P0-1 孪生：已抵达目标（1.5 格内）无事可做 → 转 idle 警戒（索敌照常），不再永远挂着 attackmove；
           // 未抵达 → 重寻路
@@ -1432,6 +1528,7 @@ export class World {
         else if (!e.path && (e.order?.type === 'move' || e.order?.type === 'attackmove')) this.arriveAdvance(e);
       } else {
         if (e.buildAnim > 0) e.buildAnim--;
+        if (e.garrison?.length) updateGarrisonFire(this, e, fire);
         this.updateProduction(e, this.productionLines[e.side]);
         if (e.weapon) updateCombat(this, e);
         // 挂机维修：按修理厂同价自修（每 tick 10HP/s ÷ 30，钱不够自动停）
@@ -1627,12 +1724,17 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
           }
         }
       }
-      // 河谷两岸对称战略高地俯瞰阵地 + 沿河双战略油井
+      // 河谷两岸对称战略高地俯瞰阵地 + 沿河双战略油井 + 中段两栖抢滩登陆海滩
       clearHighPlateau(w, 34, 34, 2, 2);
       clearHighPlateau(w, 61, 61, 2, 2);
+      clearRect(w, 44, 41, 8, 3); clearRect(w, 44, 52, 8, 3);
       clearRect(w, 46, 35, 3, 3); clearRect(w, 46, 57, 3, 3);
       placeNeutralStructure(w, 'derrick', 47, 36, 4);
       placeNeutralStructure(w, 'derrick', 47, 58, 4);
+      // PR #25 河谷双桥要冲城市战术堡垒（可供步兵驻防形成 6 槽火力碉堡）
+      clearRect(w, 25, 37, 3, 3); clearRect(w, 67, 55, 3, 3);
+      placeNeutralStructure(w, 'bunker_civ', 26, 38, 4);
+      placeNeutralStructure(w, 'bunker_civ', 68, 56, 4);
       if (w.standardDuel) {
         w.addUnit('enemy', 'tyrant', w.bridges[0].x, 42.5);
         w.addUnit('enemy', 'tyrant', w.bridges[1].x, 53.5);
@@ -1663,6 +1765,10 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
         clearRect(w, 46, 43, 4, 4);
         placeNeutralStructure(w, 'uplink', 47, 44, 4);
       }
+      // PR #25 战区中轴双对称城市战术堡垒（步兵进驻控场 + 喷火/狙击清楼克制）
+      clearRect(w, 30, 55, 3, 3); clearRect(w, 62, 37, 3, 3);
+      placeNeutralStructure(w, 'bunker_civ', 31, 56, 4);
+      placeNeutralStructure(w, 'bunker_civ', 63, 38, 4);
     }
   }
 

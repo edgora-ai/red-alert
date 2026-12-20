@@ -14,6 +14,7 @@ import {
 } from '../i18n.js';
 import { SURVIVAL_PERK_MAP } from '../sim/survival.js';
 import { entityOnHighGround } from '../sim/terrainOps.js';
+import { cargoUsed } from '../sim/garrison.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../keybinds.js';
 
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
@@ -428,9 +429,11 @@ export class UI {
       const b = sel.find(e => e.kind === 'building' && e.side === me);
       const mcv = sel.find(e => e.type === 'mcv' && e.side === me);
       const siegeUnit = sel.find(e => UNIT_SKILLS.siege.units.includes(e.type) && e.side === me);
-      if (mcv || siegeUnit) this.input.onKey({ key: '', _action: 'deploy' }, true);
+      const loadedTransport = sel.find(e => e.kind === 'unit' && e.side === me && e.cargo?.length > 0);
+      const occupiedBunker = sel.find(e => e.kind === 'building' && e.side === me && e.garrison?.length > 0);
+      if (mcv || siegeUnit || loadedTransport || occupiedBunker) this.input.onKey({ key: '', _action: 'deploy' }, true);
       else if (b && b.hp < b.maxHp) this.input.onKey({ key: '', _action: 'patrol' }, true);
-      else if (b) this.input.onKey({ key: '', _action: 'sell' }, true);
+      else if (b && !BUILDINGS[b.type]?.neutral) this.input.onKey({ key: '', _action: 'sell' }, true);
       else this.input.onKey({ key: '', _action: 'home' }, true);
       this.updateDock();
     }
@@ -533,6 +536,8 @@ export class UI {
       if (item === 'kirov') tags.push(en ? 'Siege +35%' : '拆建 +35%', en ? 'Carpet [W]' : '毯式轰炸[W]', en ? 'Crash Blast' : '坠毁巨爆');
       if (item === 'vanguard') tags.push(en ? 'Unique Hero' : '唯一英雄', en ? '+15% ROF Aura' : '攻速光环 +15%', en ? 'Prism Nova [W]' : '光棱新星[W]');
       if (item === 'volkov') tags.push(en ? 'Unique Hero' : '唯一英雄', en ? '-15% DMG Aura' : '减伤光环 -15%', en ? 'Tesla Storm [W]' : '磁暴风暴[W]');
+      if (item === 'flamer') tags.push(en ? 'Clear Bunker ×2' : '烈焰清楼 ×2', en ? '150% vs Inf' : '步兵克星');
+      if (item === 'hovercraft') tags.push(en ? 'Amphibious' : '两栖跨河', en ? 'Carry 6 Slots' : '载员 6 格', en ? 'Unload [D]' : '抢滩卸载[D]');
       bars.push(statBar(en ? 'HP' : '耐久', def.hp, 1200, def.hp, 'hp'));
       if (w) {
         const dps = Math.round((w.dmg * (w.burst || 1)) * 30 / w.cooldown);
@@ -552,6 +557,8 @@ export class UI {
       if (item === 'kirov') notes.push(en ? 'Global launch alert · 135% vs buildings · 360 AoE crash blast' : '升空触发全图警报，对建筑伤害 135%，主动技[W]「地狱毯式轰炸 ×5」，坠毁触发 360 范围巨爆');
       if (item === 'vanguard') notes.push(en ? 'Max 1 per commander · Aura: allies within 5.5 tiles gain +15% fire rate · Active [W] Prism Nova (190 AoE dmg + 1.2s stun + 110 ally heal & 4s overclock)' : '每方限编 1 名史诗英雄 · 光环：5.5 格内友军攻速 +15% · 主动技[W]「光棱超载新星」360° 高伤麻痹并急救超频友军');
       if (item === 'volkov') notes.push(en ? 'Max 1 per commander · Aura: allies within 5.5 tiles take -15% damage · Active [W] Tesla Storm (6-target lightning 210 dmg + 1.8s stun + 3s Iron Curtain)' : '每方限编 1 名史诗英雄 · 光环：5.5 格内友军承伤 -15% · 主动技[W]「高压磁暴风暴」6 连高压落雷并获 3s 个人铁幕');
+      if (item === 'flamer') notes.push(en ? 'Urban clearing specialist: flame stream ignores cover & clears 2 enemy garrisoned troops per burst' : '城市巷战清楼专家：高压烈焰无视堡垒掩体，每次喷射直接清除 2 名驻军并灼烧步兵群');
+      if (item === 'hovercraft') notes.push(en ? 'Amphibious assault transport: glides over rivers & lakes bypassing blown bridges (carries up to 6 slots: inf=1, tank=2; press [D] near shore to land)' : '两栖气垫登陆艇：无视断桥直接横渡水域奇袭敌后（载员 6 格：步兵占 1、载具占 2；右键登艇，靠岸按 D 抢滩卸载）');
       if (def.stealth && item !== 'mirage') notes.push(en ? 'Cloaked while stationary; revealed on firing' : '静止隐形/伪装，开火现形');
       if (def.deploys) notes.push(en ? 'Deploy to unpack into a Construction Yard' : '按 D 就地展开为建造厂');
     } else {
@@ -1042,6 +1049,21 @@ export class UI {
       if (e.type === 'derrick') html += `<br><span style="color:#ffd866">🛢 ${en ? 'Capturable Oil Derrick: +$500 bonus & +$75/5s passive income' : '战略油井：占领即奖 +$500，持续产出 +$75/5s'}</span>`;
       if (e.type === 'uplink') html += `<br><span style="color:#6df2ff">🛰 ${en ? 'Tech Uplink: 13-tile radar, -20% power CD & +10% army speed' : '科技卫星站：13 格视野 · 支援/超武冷却 -20% · 全军移速 +10%'}</span>`;
       if (e.type === 'bridge_hut') html += `<br><span style="color:#ffbe4d">🔧 ${en ? 'Bridge Repair Hut: Send an Engineer here to rebuild destroyed bridge' : '桥梁维修小屋：派工程兵抵达即可重建已炸毁的跨河大桥'}</span>`;
+      if (e.type === 'bunker_civ') {
+        const occ = e.garrison?.length || 0;
+        const cap = BUILDINGS.bunker_civ.garrisonCap;
+        const dk = keyLabel(binds, 'deploy');
+        html += occ > 0
+          ? `<br><span style="color:#7ef9ff">🏰 ${en ? `Garrisoned ${occ}/${cap} (+2.2 RNG · -35% DMG) · Press ${dk} to Evacuate` : `已驻守 ${occ}/${cap} 名步兵（射程 +2.2 · 减伤 35%）· 按 ${dk} 撤离`}</span>`
+          : `<br><span style="color:#ffd866">🏰 ${en ? `Urban Bunker (0/${cap}): Right-click with Infantry to garrison` : `城市战术堡垒（0/${cap}）：选中步兵右键即可进驻控场`}</span>`;
+      }
+      if (e.type === 'hovercraft') {
+        const used = cargoUsed(e);
+        const cap = UNITS.hovercraft.transportCap;
+        const dk = keyLabel(binds, 'deploy');
+        html += `<br><span style="color:#7ef9ff">🚤 ${en ? `Amphibious Cargo ${used}/${cap}${used ? ` · Press ${dk} near shore to Unload` : ' · Right-click with ground units to board'}` : `两栖载员 ${used}/${cap}${used ? ` · 靠岸按 ${dk} 抢滩卸载` : ' · 选中地面部队右键登艇'}`}</span>`;
+      }
+      if (e.type === 'flamer') html += `<br><span style="color:#ff944d">🔥 ${en ? 'Bunker Buster: Flame stream clears 2 enemy garrison troops per hit' : '清楼克星：喷射火焰无视掩体，每次直接清除 2 名敌方驻军'}</span>`;
       if (e.kind === 'building' && BUILDINGS[e.type].produces) html += `<br>${en ? 'Right-click map to set rally point' : '右键地图设集结点'}`;
       if (e.kind === 'building') {
         const rk = keyLabel(binds, 'patrol');
@@ -1177,9 +1199,17 @@ export class UI {
     if (b.context && this.el.dockCtxLabel) {
       const mcv = units.find(u => u.type === 'mcv');
       const siegeUnit = units.find(u => UNIT_SKILLS.siege.units.includes(u.type));
+      const loadedTransport = units.find(u => u.cargo?.length > 0);
+      const occupiedBunker = bld && bld.garrison?.length > 0;
       b.context.classList.remove('active', 'danger');
       if (mcv) {
         this.el.dockCtxLabel.innerHTML = `${en ? 'DEPLOY' : '展开'}<kbd>${K('deploy')}</kbd>`;
+        b.context.classList.add('active');
+      } else if (loadedTransport) {
+        this.el.dockCtxLabel.innerHTML = `${en ? 'UNLOAD' : '卸载'}<kbd>${K('deploy')}</kbd>`;
+        b.context.classList.add('active');
+      } else if (occupiedBunker) {
+        this.el.dockCtxLabel.innerHTML = `${en ? 'EVAC' : '撤离'}<kbd>${K('deploy')}</kbd>`;
         b.context.classList.add('active');
       } else if (siegeUnit) {
         this.el.dockCtxLabel.innerHTML = `${siegeUnit.sieged ? (en ? 'PACK' : '收起') : (en ? 'SIEGE' : '架设')}<kbd>${K('deploy')}</kbd>`;
@@ -1187,7 +1217,7 @@ export class UI {
       } else if (bld && bld.hp < bld.maxHp) {
         this.el.dockCtxLabel.innerHTML = `${bld.repairSelf ? (en ? 'STOP' : '停修') : (en ? 'REPAIR' : '自修')}<kbd>${K('patrol')}</kbd>`;
         b.context.classList.toggle('active', !!bld.repairSelf);
-      } else if (bld) {
+      } else if (bld && !BUILDINGS[bld.type]?.neutral) {
         this.el.dockCtxLabel.innerHTML = `${en ? 'SELL' : '变卖'}<kbd>${K('sell')}</kbd>`;
         b.context.classList.add('danger');
       } else {

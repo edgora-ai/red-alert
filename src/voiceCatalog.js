@@ -141,7 +141,7 @@ export function classifyUnitVoice(unitType, unitDef = null) {
   if (unitType === 'falcon' || unitType === 'gunship' || unitType === 'reaper' || unitType === 'carrier' || unitDef?.fly) return 'air';
   if (unitType === 'prism' || unitType === 'mirage' || unitType === 'tesla' || unitType === 'vanguard') return 'prism';
   if (unitType === 'engineer' || unitDef?.capture) return 'eng';
-  if (unitDef?.inf || unitType === 'rifle' || unitType === 'rocket' || unitType === 'aa' || unitType === 'sniper') return 'inf';
+  if (unitDef?.inf || unitType === 'rifle' || unitType === 'rocket' || unitType === 'aa' || unitType === 'sniper' || unitType === 'flamer') return 'inf';
   return 'tank';
 }
 

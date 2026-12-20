@@ -1,6 +1,6 @@
 // A* 寻路：瓦片网格、8 方向；飞行单位返回直线
 
-import { PASSABLE } from '../config.js';
+import { T, PASSABLE } from '../config.js';
 
 // 小二叉堆
 class Heap {
@@ -64,17 +64,17 @@ const DIRS = [
   [1, 1, 1.4142], [1, -1, 1.4142], [-1, 1, 1.4142], [-1, -1, 1.4142],
 ];
 
-// world 需暴露：w, h, idx(tx,ty), tiles, isBlocked(tx,ty)
+// world 需暴露：w, h, idx(tx,ty), tiles, isBlocked(tx,ty,amphibious)
 // maxExpand：单次搜索展开上限（大兵团跨帧摊销用，默认全图；繁忙时调小防卡顿）
-export function findPath(world, startX, startY, tx, ty, fly, maxExpand = Infinity, buildingReach = Math.SQRT1_2) {
+export function findPath(world, startX, startY, tx, ty, fly, maxExpand = Infinity, buildingReach = Math.SQRT1_2, amphibious = false) {
   let sx = Math.floor(startX), sy = Math.floor(startY);
   tx = Math.floor(tx); ty = Math.floor(ty);
   if (fly) return [{ x: tx + 0.5, y: ty + 0.5 }];
   if (!world.inBounds(sx, sy) || !world.inBounds(tx, ty)) return null;
 
   // 起点被挡（单位恰在建筑 footprint 内等）：吸附最近可达格再搜——否则 A* 全邻居被挡返回 null
-  if (world.isBlocked(sx, sy)) {
-    const salt = nearestOpen(world, sx, sy, 3);
+  if (world.isBlocked(sx, sy, amphibious)) {
+    const salt = nearestOpen(world, sx, sy, 3, amphibious);
     if (!salt) return null;
     sx = salt.x; sy = salt.y;
     startX = sx + 0.5; startY = sy + 0.5;
@@ -82,15 +82,15 @@ export function findPath(world, startX, startY, tx, ty, fly, maxExpand = Infinit
 
   // 目标被挡时吸附最近可达格
   const building = world.buildingAt?.(tx, ty);
-  if (!building && world.isBlocked(tx, ty)) {
-    const alt = nearestOpen(world, tx, ty, 3);
+  if (!building && world.isBlocked(tx, ty, amphibious)) {
+    const alt = nearestOpen(world, tx, ty, 3, amphibious);
     if (!alt) return null;
     tx = alt.x; ty = alt.y;
   }
   if (sx === tx && sy === ty) return [];
 
   // 短距直连近道：8 格内直线无遮挡直接走（省掉 A* 开销，大兵团常用）
-  if (!building && Math.abs(tx - sx) <= 8 && Math.abs(ty - sy) <= 8 && lineClear(world, startX, startY, tx + .5, ty + .5)) {
+  if (!building && Math.abs(tx - sx) <= 8 && Math.abs(ty - sy) <= 8 && lineClear(world, startX, startY, tx + .5, ty + .5, amphibious)) {
     return [{ x: tx + 0.5, y: ty + 0.5 }];
   }
 
@@ -125,9 +125,9 @@ export function findPath(world, startX, startY, tx, ty, fly, maxExpand = Infinit
       if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
       const ni = ny * W + nx;
       if (closed[ni]) continue;
-      if (world.isBlocked(nx, ny)) continue;
+      if (world.isBlocked(nx, ny, amphibious)) continue;
       // 禁止穿墙角
-      if (dx && dy && (world.isBlocked(cx + dx, cy) || world.isBlocked(cx, cy + dy))) continue;
+      if (dx && dy && (world.isBlocked(cx + dx, cy, amphibious) || world.isBlocked(cx, cy + dy, amphibious))) continue;
       const ng = cg + cost;
       if (ng < gScore[ni]) {
         if (gScore[ni] === Infinity) {
@@ -155,10 +155,10 @@ export function findPath(world, startX, startY, tx, ty, fly, maxExpand = Infinit
   }
   rev.reverse();
   // 路径拉直：视线可达的中间点直接跳过（减少折线抖动 + 移动更快）
-  return smoothPath(world, startX, startY, rev);
+  return smoothPath(world, startX, startY, rev, amphibious);
 }
 
-function lineClear(world, startX, startY, endX, endY) {
+function lineClear(world, startX, startY, endX, endY, amphibious = false) {
   let column = Math.floor(startX), row = Math.floor(startY);
   const lastColumn = Math.floor(endX), lastRow = Math.floor(endY);
   const dx = Math.abs(endX - startX), dy = Math.abs(endY - startY);
@@ -167,15 +167,15 @@ function lineClear(world, startX, startY, endX, endY) {
   let edgeY = (stepY > 0 ? row + 1 - startY : startY - row) * dx;
   while (column !== lastColumn || row !== lastRow) {
     const crossX = edgeX <= edgeY, crossY = edgeY <= edgeX;
-    if (crossX && crossY && (world.isBlocked(column + stepX, row) || world.isBlocked(column, row + stepY))) return false;
+    if (crossX && crossY && (world.isBlocked(column + stepX, row, amphibious) || world.isBlocked(column, row + stepY, amphibious))) return false;
     if (crossX) { column += stepX; edgeX += dy; }
     if (crossY) { row += stepY; edgeY += dx; }
-    if (world.isBlocked(column, row)) return false;
+    if (world.isBlocked(column, row, amphibious)) return false;
   }
   return true;
 }
 
-function smoothPath(world, sx, sy, path) {
+function smoothPath(world, sx, sy, path, amphibious = false) {
   if (path.length < 3) return path;
   const out = [];
   let ax = sx, ay = sy;
@@ -184,7 +184,7 @@ function smoothPath(world, sx, sy, path) {
   while (i < path.length) {
     let j = Math.min(path.length - 1, i + LOOKAHEAD);
     for (; j > i; j--) {
-      if (lineClear(world, ax, ay, path[j].x, path[j].y)) break;
+      if (lineClear(world, ax, ay, path[j].x, path[j].y, amphibious)) break;
     }
     out.push(path[j]);
     ax = path[j].x; ay = path[j].y;
@@ -193,13 +193,16 @@ function smoothPath(world, sx, sy, path) {
   return out;
 }
 
-export function nearestOpen(world, tx, ty, radius) {
+export function nearestOpen(world, tx, ty, radius, amphibious = false) {
   for (let r = 1; r <= radius; r++) {
     for (let dy = -r; dy <= r; dy++) {
       for (let dx = -r; dx <= r; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
         const nx = tx + dx, ny = ty + dy;
-        if (world.inBounds(nx, ny) && !world.isBlocked(nx, ny) && PASSABLE[world.tiles[world.idx(nx, ny)]]) {
+        if (!world.inBounds(nx, ny)) continue;
+        const tile = world.tiles[world.idx(nx, ny)];
+        const tileOk = PASSABLE[tile] || (amphibious && tile === T.WATER);
+        if (tileOk && !world.isBlocked(nx, ny, amphibious)) {
           return { x: nx, y: ny };
         }
       }

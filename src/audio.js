@@ -11,12 +11,13 @@ import { VOICE_CLIPS } from './voiceCatalog.js';
 
 const LS_KEY = 'mra-audio-v2';
 
-// 显式登记全部 25 种武器音色键，供单测确保零遗漏
+// 显式登记全部 27 种武器音色键，供单测确保零遗漏
 export const WEAPON_SOUND_KEYS = [
   'mg', 'rpg', 'cannon', 'hcannon', 'aamissile', 'cruise',
   'beam', 'pods', 'laserT', 'samW', 'railW', 'mlrsW',
   'reaperW', 'sniperW', 'titanW', 'teslaW', 'prismW', 'mirageW',
   'kirovW', 'apocW', 'ray', 'plasmaW', 'droneW', 'vanguardW', 'volkovW',
+  'flameW', 'hoverMg',
 ];
 
 // PR #18 三套动态原声主题（盟军精密电子进行曲 / 红军重工业铁幕进行曲 / 终极 Boss 决战超频曲）
@@ -907,6 +908,17 @@ export class Sound {
         this.noise({ dur: 0.055, type: 'highpass', freq: 3600, gain: 0.62, out, delay: 0.14 });
         this.noise({ dur: 0.18, type: 'bandpass', freq: 2100 + Math.random() * 650, gain: 0.44, out, delay: 0.16 });
         this.thump(68, 0.28, 0.84, out, 0.15);
+        break;
+      case 'flameW': // 高压喷火器：加压点火爆燃 + 滚滚烈焰喷流嘶吼
+        this.noise({ dur: 0.34, type: 'bandpass', freq: 620, freqEnd: 1350, gain: 0.62, out, pink: true });
+        this.noise({ dur: 0.24, type: 'highpass', freq: 1900, gain: 0.30, out, delay: 0.03 });
+        this.thump(92, 0.18, 0.45, out);
+        break;
+      case 'hoverMg': // 气垫登陆艇双联机炮：双连清脆速射点射
+        this.noise({ dur: 0.05, type: 'bandpass', freq: 2100, gain: 0.44, out });
+        this.thump(145, 0.06, 0.32, out);
+        this.noise({ dur: 0.05, type: 'bandpass', freq: 2250, gain: 0.40, out, delay: 0.075 });
+        this.thump(150, 0.06, 0.28, out, 0.075);
         break;
       case 'mirageW': // 幻影热能光束：焦灼热浪嘶鸣 + 空气折射震颤
         this.noise({ dur: 0.16, type: 'bandpass', freq: 2400, freqEnd: 950, gain: 0.48, out });

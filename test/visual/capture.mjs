@@ -1120,6 +1120,87 @@ const shots = [
     game.paused = true;
     ui.update();
   })()`, wait: 2 },
+  // PR #25 城市巷战驻防清楼（混凝土堡垒 6 槽驻军 + 烈焰喷火兵喷火清楼）与两栖气垫登陆艇跨河抢滩专项视觉验收
+  { name: 'gameplay-urban-garrison', url: '?ff&map=standard&tod=dusk&weather=clear&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.fog.fill(2); world.fogVersion++;
+    const bunkers = [...world.entities.values()].filter(b => b.type === 'bunker_civ' && !b.dead);
+    const b = bunkers[0];
+    // 敌方 4 名步兵进驻城市战术堡垒（亮红射击孔 + 头顶 4/6 红色驻军格点）
+    b.side = 'enemy';
+    b.hp = Math.round(b.maxHp * 0.72);
+    b.garrison = [
+      { id: 9901, type: 'rifle', side: 'enemy', hp: 120, maxHp: 120, level: 0, xp: 0, weapon: 'mg', dmgMul: 1, cooldown: 0 },
+      { id: 9902, type: 'rifle', side: 'enemy', hp: 120, maxHp: 120, level: 0, xp: 0, weapon: 'mg', dmgMul: 1, cooldown: 0 },
+      { id: 9903, type: 'rocket', side: 'enemy', hp: 100, maxHp: 100, level: 0, xp: 0, weapon: 'rpg', dmgMul: 1, cooldown: 0 },
+      { id: 9904, type: 'rocket', side: 'enemy', hp: 100, maxHp: 100, level: 0, xp: 0, weapon: 'rpg', dmgMul: 1, cooldown: 0 },
+    ];
+    // 蓝军 2 名烈焰喷火兵抵近喷射高压烈焰清楼 + 侧翼幽灵狙击手远射狙杀 + 猎豹坦克压阵
+    const f1 = world.addUnit('player', 'flamer', b.x - 2.6, b.y + 1.0); f1.dir = Math.atan2(b.y - f1.y, b.x - f1.x);
+    const f2 = world.addUnit('player', 'flamer', b.x - 1.8, b.y + 2.4); f2.dir = Math.atan2(b.y - f2.y, b.x - f2.x);
+    const snp = world.addUnit('player', 'sniper', b.x - 4.4, b.y - 1.8); snp.dir = Math.atan2(b.y - snp.y, b.x - snp.x);
+    const esc = world.addUnit('player', 'cheetah', b.x - 4.5, b.y + 2.6); esc.dir = -0.35;
+    // 烈焰喷射柱 + 堡垒燃烧残焰 + 敌方射击孔反击弹道 + 醒目清楼飘字
+    world.fx.push({ type: 'flameJet', weapon: 'flameW', side: 'player', x1: f1.x, y1: f1.y, x2: b.x - 0.3, y2: b.y + 0.1, ttl: 12, max: 12 });
+    world.fx.push({ type: 'flameJet', weapon: 'flameW', side: 'player', x1: f2.x, y1: f2.y, x2: b.x + 0.1, y2: b.y + 0.4, ttl: 12, max: 12 });
+    world.fx.push({ type: 'carpetFlame', x: b.x, y: b.y, r: 1.5, ttl: 24, max: 26 });
+    world.fx.push({ type: 'tracer', weapon: 'sniperW', side: 'player', x1: snp.x, y1: snp.y, x2: b.x, y2: b.y, color: '#fff3a8', ttl: 4, max: 4 });
+    world.fx.push({ type: 'text', text: '🔥 烈焰清楼 ×2!', color: '#ff7a2e', x: b.x, y: b.y - 2.25, ttl: 55, max: 58 });
+    // 切至步兵页签并选中烈焰喷火兵，一屏检验 3D 卡片、堡垒模型、喷火兵外骨骼与清楼特效
+    ui.setTab('infantry');
+    game.selection = new Set([f1.id]);
+    camera.x = b.x - 1.0; camera.y = b.y + 0.7; camera.dist = 13.8; camera.yaw = 0.36;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.10;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    renderer.syncFx();
+    renderer.particles.update(0.10);
+    renderer.render();
+    game.paused = true;
+    ui.update();
+  })()`, wait: 2 },
+  { name: 'gameplay-amphibious-raid', url: '?ff&map=river&tod=dawn&weather=clear&quality=medium&seed=2333', prepare: `(() => {
+    const { world, game, camera, ui, renderer } = window.__dbg;
+    world.fog.fill(2); world.fogVersion++;
+    // 中段开阔水域 (x=47, y=44..51)：两艘蓝军气垫突击登陆艇横渡河道奇袭北岸油井！
+    const hWater = world.addUnit('player', 'hovercraft', 46.2, 47.6);
+    hWater.dir = -Math.PI / 2 + 0.18;
+    hWater.path = [{ x: 47.0, y: 42.5 }]; hWater.pathi = 0;
+    hWater.cargo = [
+      { id: 9801, type: 'cheetah', side: 'player', hp: 320, maxHp: 320, weight: 2 },
+      { id: 9802, type: 'cheetah', side: 'player', hp: 320, maxHp: 320, weight: 2 },
+      { id: 9803, type: 'flamer', side: 'player', hp: 165, maxHp: 165, weight: 1 },
+      { id: 9804, type: 'rifle', side: 'player', hp: 120, maxHp: 120, weight: 1 },
+    ];
+    const hBeach = world.addUnit('player', 'hovercraft', 50.2, 43.4);
+    hBeach.dir = -Math.PI / 2 - 0.12;
+    hBeach.cargo = [
+      { id: 9805, type: 'rifle', side: 'player', hp: 120, maxHp: 120, weight: 1 },
+      { id: 9806, type: 'rocket', side: 'player', hp: 100, maxHp: 100, weight: 1 },
+    ];
+    // 先锋抢滩下艇部队正在展开冲击北岸红军守卫！
+    const t1 = world.addUnit('player', 'cheetah', 48.2, 41.8); t1.dir = -1.4;
+    const t2 = world.addUnit('player', 'flamer', 51.6, 41.6); t2.dir = -1.7;
+    const foe = world.addUnit('enemy', 'tyrant', 49.4, 38.4); foe.dir = 1.6;
+    world.fx.push({ type: 'waterSplash', x: hWater.x, y: hWater.y + 0.9, r: 1.5, ttl: 20, max: 24 });
+    world.fx.push({ type: 'text', text: '🚤 两栖抢滩 ×4!', color: '#7ef9ff', x: hBeach.x + 0.6, y: hBeach.y - 2.25, ttl: 55, max: 60 });
+    // 切至载具页签并滚至底部展示气垫突击登陆艇 3D 卡片，同时选中满载气垫登陆艇展示 6/6 载员格点与「卸载 [D]」
+    ui.setTab('vehicles');
+    const grid = document.getElementById('grid');
+    if (grid) grid.scrollTop = 999;
+    game.selection = new Set([hWater.id]);
+    camera.x = 48.2; camera.y = 44.8; camera.dist = 16.5; camera.yaw = 0.28;
+    renderer?.snapCamera?.();
+    renderer.animDt = 0.12;
+    renderer.updateCamera();
+    renderer.syncEntities();
+    renderer.syncFx();
+    renderer.particles.update(0.14);
+    renderer.render();
+    game.paused = true;
+    ui.update();
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

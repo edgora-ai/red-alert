@@ -7,7 +7,7 @@ const batchTypes = new Set(['rifle', 'rocket', 'engineer', 'cheetah', 'tyrant', 
 function unitModel(type, side, contactTexture) {
   const group = buildUnitModel(type, side);
   if (!UNITS[type].fly) {
-    const size = type === 'falcon' ? 3.5 : UNITS[type].uniqueHero ? .92 : UNITS[type].inf ? .46 : (type === 'titan' || type === 'apoc') ? 2.15 : 1.42;
+    const size = type === 'falcon' ? 3.5 : type === 'hovercraft' ? 1.95 : UNITS[type].uniqueHero ? .92 : type === 'flamer' ? .64 : UNITS[type].inf ? .46 : (type === 'titan' || type === 'apoc') ? 2.15 : 1.42;
     const contact = new THREE.Mesh(new THREE.PlaneGeometry(size, size * .82),
       new THREE.MeshBasicMaterial({ map: contactTexture, transparent: true, depthWrite: false }));
     contact.rotation.x = -Math.PI / 2;

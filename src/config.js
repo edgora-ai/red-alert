@@ -15,6 +15,7 @@ export const TERRAIN_RULES = {
   bridge: { hp: 1200, yStart: 44, yEnd: 51 },
   derrick: { captureBonus: 500, income: 75 },
   uplink: { cdMul: 0.80, speedMul: 1.10 },
+  garrison: { cap: 6, dmgMul: 0.65, rangeBonus: 2.2, cdMul: 0.85 },
 };
 
 // 伤害类型 → 护甲类型 克制倍率
@@ -23,6 +24,7 @@ export const DAMAGE_MULT = {
   shell:   { light: 0.6, heavy: 1.0, building: 1.0, air: 0.0 },
   missile: { light: 0.9, heavy: 0.9, building: 0.9, air: 1.3 },
   energy:  { light: 1.2, heavy: 1.0, building: 0.8, air: 1.0 },
+  flame:   { light: 1.5, heavy: 0.55, building: 1.15, air: 0.0 },
 };
 
 // 武器：cooldown 单位为 tick（30/s）；projSpeed 为瓦片/tick，0 = 即时命中
@@ -40,7 +42,7 @@ export const WEAPONS = {
   railW:     { name: '电磁轨道炮',   dmg: 130, dtype: 'shell',   range: 8,   cooldown: 60,  projSpeed: 1.2,  canAir: false, splash: 0 },
   mlrsW:     { name: '远程火箭弹',   dmg: 55,  dtype: 'missile', range: 10.5, minRange: 4, cooldown: 150, projSpeed: 0.32, canAir: false, splash: 1.2, burst: 6, burstCd: 5 },
   reaperW:   { name: '空地导弹',     dmg: 75,  dtype: 'missile', range: 7,   cooldown: 50,  projSpeed: 0.5,  canAir: false, splash: 0.4 },
-  sniperW:   { name: '反器材狙击枪', dmg: 70,  dtype: 'bullet',  range: 8.5, cooldown: 55,  projSpeed: 0,    canAir: false, splash: 0 },
+  sniperW:   { name: '反器材狙击枪', dmg: 70,  dtype: 'bullet',  range: 8.5, cooldown: 55,  projSpeed: 0,    canAir: false, splash: 0, clearGarrison: 1 },
   titanW:    { name: '双联电磁轨道炮', dmg: 115, dtype: 'shell',   range: 8.5, cooldown: 85,  projSpeed: 1.1,  canAir: false, splash: 0.5, burst: 2, burstCd: 9, homing: true }, // 轮49：末端制导（打移动靶不再全脱靶）
   // —— 超级进化：阵营专属武器（chain=链式跳跃目标数，chainFall=衰减系数，stun=瘫痪 tick）——
   teslaW:    { name: '磁暴电弧',     dmg: 85,  dtype: 'energy',  range: 6.5, cooldown: 75,  projSpeed: 0,    canAir: false, splash: 0, chain: 2, chainFall: 0.6, stun: 45, color: '#8fd4ff', jag: true },
@@ -55,6 +57,9 @@ export const WEAPONS = {
   // —— PR #24 阵营史诗特种英雄武器 ——
   vanguardW: { name: '聚焦光棱手炮', dmg: 95,  dtype: 'energy',  range: 7.5, cooldown: 34,  projSpeed: 0,    canAir: true,  splash: 0, chain: 1, chainFall: 0.7, color: '#7ef9ff' },
   volkovW:   { name: '便携重型磁暴炮', dmg: 105, dtype: 'energy', range: 6.5, cooldown: 40, projSpeed: 0,    canAir: true,  splash: 0, chain: 2, chainFall: 0.65, stun: 28, color: '#ff8e4d', jag: true },
+  // —— PR #25 城市巷战清楼喷火器 & 两栖气垫登陆艇武器 ——
+  flameW:    { name: '高压喷火器',   dmg: 38,  dtype: 'flame',   range: 3.8, cooldown: 22,  projSpeed: 0,    canAir: false, splash: 0.85, clearGarrison: 2, color: '#ff6e1f' },
+  hoverMg:   { name: '双联气垫机炮', dmg: 18,  dtype: 'bullet',  range: 5.2, cooldown: 18,  projSpeed: 0,    canAir: true,  splash: 0 },
 };
 
 // 单位：speed 瓦片/s，sight 瓦片，buildTime 秒
@@ -87,6 +92,9 @@ export const UNITS = {
   // —— PR #24 两大阵营史诗特种英雄（每方限编 1 名，自带战地光环与主动大招 [W]） ——
   vanguard: { name: '光棱指挥官',   cost: 1600, buildTime: 22, hp: 460, armor: 'light', speed: 2.3, sight: 9, weapon: 'vanguardW', producer: 'barracks', prereq: ['radar'], inf: true, side: 'player', uniqueHero: true, auraRadius: 5.5, auraFireRate: 1.15 },
   volkov:   { name: '磁暴突击英雄', cost: 1600, buildTime: 22, hp: 580, armor: 'heavy', speed: 2.0, sight: 8, weapon: 'volkovW',   producer: 'barracks', prereq: ['radar'], inf: true, side: 'enemy',  uniqueHero: true, auraRadius: 5.5, auraArmorMul: 0.85 },
+  // —— PR #25 城市巷战清楼专家 & 两栖跨河突击登陆艇 ——
+  flamer:     { name: '烈焰喷火兵',     cost: 400, buildTime: 9,  hp: 165, armor: 'light', speed: 1.55, sight: 6, weapon: 'flameW',  producer: 'barracks', inf: true },
+  hovercraft: { name: '气垫突击登陆艇', cost: 900, buildTime: 14, hp: 460, armor: 'heavy', speed: 2.8,  sight: 7, weapon: 'hoverMg', producer: 'factory', amphibious: true, transportCap: 6 },
 };
 
 // 建筑：power 正=供电 负=耗电；produces 指可生产的单位/建筑列表
@@ -107,6 +115,7 @@ export const BUILDINGS = {
   derrick:    { name: '战略油井',     cost: 0,    buildTime: 0,  w: 2, h: 2, hp: 900,  power: 0,    sight: 6,  neutral: true, oilIncome: 75, captureBonus: 500 },
   uplink:     { name: '科技卫星站',   cost: 0,    buildTime: 0,  w: 2, h: 2, hp: 850,  power: 0,    sight: 13, neutral: true, techUplink: true },
   bridge_hut: { name: '桥梁维修小屋', cost: 0,    buildTime: 0,  w: 1, h: 1, hp: 9999, power: 0,    sight: 5,  neutral: true, bridgeHut: true, indestructible: true },
+  bunker_civ: { name: '城市战术堡垒', cost: 0,    buildTime: 0,  w: 2, h: 2, hp: 1400, power: 0,    sight: 7,  neutral: true, garrisonCap: 6, garrisonDmgMul: 0.65, garrisonRangeBonus: 2.2 },
 };
 
 // 全局科技升级：雷达站研发，一次购买全军永久生效（fire=火力倍率 armor=承伤倍率 speed=机动倍率 mine=采矿倍率）

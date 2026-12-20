@@ -1,10 +1,11 @@
 // 输入：框选、命令下发、相机控制（平移/旋转/缩放）、快捷键、编队
 
-import { T, BUILDINGS, RIFT, POWERS, HERO_SKILLS, TICK_RATE } from '../config.js';
+import { T, UNITS, BUILDINGS, RIFT, POWERS, HERO_SKILLS, TICK_RATE } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
 import { bridgeAt } from '../sim/terrainOps.js';
 import { computeFormationSlots } from '../sim/formation.js';
+import { canUnitGarrison, canUnitEmbark } from '../sim/garrison.js';
 import { classifyUnitVoice, pickGroupVoiceClass } from '../voiceCatalog.js';
 import { DEFAULT_KEYBINDS, resolveKeyAction } from '../keybinds.js';
 
@@ -428,6 +429,27 @@ export class Input {
       this.game.markers.push({ x: wx, y: wy, type: 'move', ttl: 30, max: 30 });
       if (!queued) { this.patrolMode = false; this.updateCursorState(); }
       return;
+    }
+
+    // PR #25 右键中立/己方城市战术堡垒 → 步兵自动进驻；右键己方气垫登陆艇 → 地面部队登乘
+    if (target && target.kind === 'building' && (BUILDINGS[target.type]?.garrisonCap || 0) > 0
+      && (target.side === 'neutral' || target.side === me)) {
+      const gIds = units.filter(u => canUnitGarrison(u, target)).map(u => u.id);
+      if (gIds.length) {
+        w.issueCommand(me, { type: 'garrison', ids: gIds, targetId: target.id, queued });
+        const others = ids.filter(id => !gIds.includes(id));
+        if (others.length) w.issueCommand(me, { type: 'move', ids: others, x: wx, y: wy, queued });
+        this.game.markers.push({ x: target.x, y: target.y, type: 'move', ttl: 30, max: 30 });
+        return;
+      }
+    }
+    if (target && target.kind === 'unit' && target.side === me && (UNITS[target.type]?.transportCap || 0) > 0) {
+      const eIds = units.filter(u => canUnitEmbark(u, target)).map(u => u.id);
+      if (eIds.length) {
+        w.issueCommand(me, { type: 'embark', ids: eIds, targetId: target.id, queued });
+        this.game.markers.push({ x: target.x, y: target.y, type: 'move', ttl: 30, max: 30 });
+        return;
+      }
     }
 
     if (target && !w.allied(me, target.side)) {
@@ -865,7 +887,12 @@ export class Input {
           }
           case 'superweapon': this.startSuperTarget(); this.updateCursorState(); return;
           case 'stop': w.issueCommand(w.localSide, { type: 'stop', ids }); this.updateCursorState(); return;
-          case 'deploy': w.issueCommand(w.localSide, { type: 'deploy', ids }); this.updateCursorState(); return;
+          case 'deploy': {
+            const allIds = [...ids, ...this.selectedBuildings().map(b => b.id)];
+            w.issueCommand(w.localSide, { type: 'deploy', ids: allIds });
+            this.updateCursorState();
+            return;
+          }
           case 'tabBuildings': document.querySelector('.tab[data-tab="buildings"]')?.click(); this.updateCursorState(); return;
           case 'tabInfantry': document.querySelector('.tab[data-tab="infantry"]')?.click(); this.updateCursorState(); return;
           case 'tabVehicles': document.querySelector('.tab[data-tab="vehicles"]')?.click(); this.updateCursorState(); return;
