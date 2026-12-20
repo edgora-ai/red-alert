@@ -29,12 +29,12 @@ export const TIME_PRESETS = {
   },
   dusk: {
     id: 'dusk', label: '暮色',
-    sunOffset: [-26, 13, 18], sunColor: 0xff9a58, sunMul: 0.94,
-    hemiSky: 0x6f7ca8, hemiGround: 0x2a1c1e, hemiMul: 0.92,
-    rimColor: 0x9aa4ff, rimMul: 1.18,
-    skyZenith: [0.06, 0.09, 0.24], skyHorizon: [0.64, 0.34, 0.28], skyGround: [0.05, 0.04, 0.06],
-    fogTint: 0x5c4654, fogMul: 1.18,
-    beamColor: 0xffa668, beamAlpha: 0.15, headlightAlpha: 0.36, fireflies: true,
+    sunOffset: [-26, 13, 18], sunColor: 0xffa464, sunMul: 0.98,
+    hemiSky: 0x7d8ec0, hemiGround: 0x3c2c30, hemiMul: 1.06,
+    rimColor: 0xa2b2ff, rimMul: 1.24,
+    skyZenith: [0.07, 0.11, 0.27], skyHorizon: [0.68, 0.37, 0.30], skyGround: [0.06, 0.05, 0.07],
+    fogTint: 0x624c5c, fogMul: 1.12,
+    beamColor: 0xffb072, beamAlpha: 0.16, headlightAlpha: 0.36, fireflies: true,
   },
   night: {
     id: 'night', label: '夜战',
@@ -223,8 +223,18 @@ export class ScenicWorld {
     this.lightningFlash = 0;
     this.lightningCd = 3.5;
     this.weatherFxT = 0;
+    this.moteFxT = 0;
     this.waterfallFxT = 0;
     this.envUniforms = null;
+  }
+
+  // 统一自然呼吸风场：全图烟雾、尾气、落叶花粉、林火与水雾同向阵风律动
+  getWind(animTime = 0) {
+    const gust = 0.72 + 0.38 * Math.sin(animTime * 0.42) + 0.18 * Math.sin(animTime * 1.15 + 1.3);
+    const angle = 0.28 + Math.sin(animTime * 0.19) * 0.18;
+    const base = this.weather === 'rain' ? 1.55 : this.weather === 'snow' ? 1.25 : 0.82;
+    const strength = base * gust;
+    return { x: Math.cos(angle) * strength, z: Math.sin(angle) * strength, strength };
   }
 
   disposeGroup() {
@@ -808,16 +818,39 @@ export class ScenicWorld {
       if (this.lightningBolt) this.lightningBolt.visible = false;
     }
 
-    // 天气环境粒子（雨滴水花 / 漫天雪花 / 晨雾飘带 / 花间彩蝶与暮色萤火虫）
+    // 天气环境粒子（雨滴水花 / 漫天雪花 / 晨雾飘带 / 统一风场驱动的林间落叶、暖光尘埃与暮色萤火虫）
+    const wind = this.getWind(animTime);
+    if (dt > 0 && (this.moteFxT -= dt) <= 0 && this.weather !== 'rain') {
+      this.moteFxT = 0.20;
+      const mx = cam.x + (Math.random() - 0.5) * 24 - wind.x * 1.8;
+      const mz = cam.y + (Math.random() - 0.5) * 24 - wind.z * 1.8;
+      if (isSeen(mx, mz)) {
+        const isLeaf = this.world?.tileAt(Math.floor(mx), Math.floor(mz)) === T.TREE || Math.random() < 0.35;
+        const leafCol = this.world?.mapType === 'plains' ? 0xd9a84a : this.tod === 'dusk' ? 0xe69f56 : 0x7cb35c;
+        this.r.particles?.spawn?.({
+          layer: 'spark',
+          x: mx, y: (isLeaf ? 1.4 : 0.5) + Math.random() * 1.8, z: mz,
+          vx: wind.x * (0.95 + Math.random() * 0.45),
+          vy: isLeaf ? (-0.28 - Math.random() * 0.18) : (0.08 + (Math.random() - 0.5) * 0.14),
+          vz: wind.z * (0.95 + Math.random() * 0.45),
+          life: 2.8 + Math.random() * 1.6,
+          size: isLeaf ? 0.11 : 0.08,
+          sizeEnd: isLeaf ? 0.09 : 0.03,
+          col0: isLeaf ? leafCol : (this.tod === 'dusk' ? 0xffdfa0 : 0xfff5d6),
+          col1: isLeaf ? 0x6b4c28 : 0xffe4a8,
+          alpha: isLeaf ? 0.65 : 0.46,
+        });
+      }
+    }
     if (dt > 0 && (this.weatherFxT -= dt) <= 0) {
-      this.weatherFxT = this.weather === 'snow' ? 0.045 : this.weather === 'rain' ? 0.06 : 0.16;
+      this.weatherFxT = this.weather === 'snow' ? 0.045 : this.weather === 'rain' ? 0.06 : 0.18;
       const sx = cam.x + (Math.random() - 0.5) * 26;
       const sz = cam.y + (Math.random() - 0.5) * 26;
       if (isSeen(sx, sz)) {
         if (this.weather === 'snow') {
           this.r.particles?.spawn?.({
             layer: 'spark', x: sx, y: 7.5 + Math.random() * 4, z: sz,
-            vx: 0.75 + (Math.random() - 0.5) * 0.8, vy: -1.6 - Math.random() * 0.7, vz: 0.35 + (Math.random() - 0.5) * 0.6,
+            vx: wind.x * 0.85 + (Math.random() - 0.5) * 0.5, vy: -1.55 - Math.random() * 0.65, vz: wind.z * 0.85 + (Math.random() - 0.5) * 0.5,
             life: 3.6 + Math.random() * 1.4, size: 0.095, sizeEnd: 0.075,
             col0: 0xffffff, col1: 0xd8f0ff, alpha: 0.88,
           });
@@ -830,27 +863,27 @@ export class ScenicWorld {
         } else if (this.weather === 'mist') {
           this.r.particles?.spawn?.({
             layer: 'smoke', x: sx, y: 0.25 + Math.random() * 0.8, z: sz,
-            vx: 0.45 + Math.random() * 0.3, vy: 0.06, vz: 0.15,
+            vx: wind.x * 0.65 + 0.15, vy: 0.06, vz: wind.z * 0.65,
             life: 3.2 + Math.random() * 1.6, size: 1.4, sizeEnd: 3.0,
             col0: 0xe6f4fa, col1: 0xbad4e2, alpha: 0.14,
           });
         } else {
-          // 晴朗天气：暮色/夜战飘飞微光萤火虫，晨光/晴昼飘飞暖色花间彩蝶
+          // 晴朗天气：暮色/夜战飘飞微光萤火虫，晨光/晴昼飘飞随风起伏的花间彩蝶
           const tp = TIME_PRESETS[this.tod] || TIME_PRESETS.day;
           if (tp.fireflies) {
             this.r.particles?.spawn?.({
               layer: 'spark', x: sx, y: 0.35 + Math.random() * 1.2, z: sz,
-              vx: (Math.random() - 0.5) * 0.45, vy: 0.18 + Math.random() * 0.2, vz: (Math.random() - 0.5) * 0.45,
-              life: 2.0 + Math.random() * 1.2, size: 0.15, sizeEnd: 0.05,
-              col0: 0xe8ff78, col1: 0x76ff4d, alpha: 0.92,
+              vx: wind.x * 0.25 + (Math.random() - 0.5) * 0.45, vy: 0.18 + Math.random() * 0.2, vz: wind.z * 0.25 + (Math.random() - 0.5) * 0.45,
+              life: 2.0 + Math.random() * 1.2, size: 0.14, sizeEnd: 0.04,
+              col0: 0xe8ff78, col1: 0x76ff4d, alpha: 0.88,
             });
           } else {
             const bCol = [0xffde68, 0xffeef6, 0x9ce2ff][Math.floor(Math.random() * 3)];
             this.r.particles?.spawn?.({
               layer: 'spark', x: sx, y: 0.45 + Math.random() * 1.1, z: sz,
-              vx: (Math.random() - 0.5) * 1.1, vy: 0.12 + (Math.random() - 0.5) * 0.35, vz: (Math.random() - 0.5) * 1.1,
-              life: 1.6 + Math.random() * 1.0, size: 0.13, sizeEnd: 0.10,
-              col0: bCol, col1: 0xffffff, alpha: 0.82,
+              vx: wind.x * 0.45 + (Math.random() - 0.5) * 0.9, vy: 0.12 + (Math.random() - 0.5) * 0.35, vz: wind.z * 0.45 + (Math.random() - 0.5) * 0.9,
+              life: 1.6 + Math.random() * 1.0, size: 0.12, sizeEnd: 0.09,
+              col0: bCol, col1: 0xffffff, alpha: 0.78,
             });
           }
         }

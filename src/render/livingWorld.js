@@ -122,28 +122,57 @@ export function pickUnitBark(trigger, entityId = 0, en = false) {
   return { text: list[Math.abs(entityId) % list.length], color: pool.color };
 }
 
-// ================== 4. 3D 惊飞林鸟群（炮击/爆炸震碎林间宁静，鸟群拍翼腾空盘旋） ==================
+// ================== 4. 3D 惊飞林鸟群（掠翼剪影 + 展翅拍打/滑翔交替 + 转弯侧倾压坡，真实生态飞鸟） ==================
+
+function makeSwallowWingGeometry() {
+  // 舒展微后掠的尖梢飞鸟翼形（双段弯折羽翼，告别呆板矩形纸条）
+  const g = new THREE.BufferGeometry();
+  const verts = new Float32Array([
+    // 内翼段（根部到翼肘）
+    0.00, 0.00,  0.048,
+    0.16, 0.015, 0.036,
+    0.00, 0.00, -0.052,
+    0.16, 0.015, 0.036,
+    0.16, 0.015,-0.042,
+    0.00, 0.00, -0.052,
+    // 外翼段（翼肘向后掠尖梢收束）
+    0.16, 0.015, 0.036,
+    0.34,-0.012,-0.048,
+    0.16, 0.015,-0.042,
+  ]);
+  g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+  g.computeVertexNormals();
+  return g;
+}
 
 export class StartledFlockSystem {
   constructor(scene, maxBirds = 28) {
     this.scene = scene;
     this.birds = [];
-    const wingGeo = new THREE.PlaneGeometry(0.28, 0.11);
-    wingGeo.translate(0.14, 0, 0);
-    const bodyGeo = new THREE.ConeGeometry(0.055, 0.24, 5);
+    const wingGeo = makeSwallowWingGeometry();
+    const bodyGeo = new THREE.ConeGeometry(0.036, 0.24, 6);
     bodyGeo.rotateX(Math.PI / 2);
+    const tailGeo = new THREE.BufferGeometry();
+    tailGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+      0, 0, -0.09, -0.048, 0.005, -0.20, 0.048, 0.005, -0.20,
+    ]), 3));
+    tailGeo.computeVertexNormals();
 
     for (let i = 0; i < maxBirds; i++) {
       const g = new THREE.Group();
-      const mat = new THREE.MeshBasicMaterial({ color: i % 3 === 0 ? 0xf6f8fa : 0xd8cbb8, side: THREE.DoubleSide });
-      const body = new THREE.Mesh(bodyGeo, mat);
-      const wingL = new THREE.Mesh(wingGeo, mat);
-      const wingR = new THREE.Mesh(wingGeo, mat);
+      const bodyCol = i % 3 === 0 ? 0xeef1f0 : i % 3 === 1 ? 0xd9cbb6 : 0xc6cfd6;
+      const wingCol = i % 3 === 0 ? 0xcfd6dc : i % 3 === 1 ? 0xb5a38d : 0x9aa8b4;
+      const bodyMat = new THREE.MeshStandardMaterial({ color: bodyCol, roughness: 0.78, metalness: 0.05 });
+      const wingMat = new THREE.MeshStandardMaterial({ color: wingCol, roughness: 0.82, metalness: 0.04, side: THREE.DoubleSide });
+      const body = new THREE.Mesh(bodyGeo, bodyMat);
+      const tail = new THREE.Mesh(tailGeo, wingMat);
+      const wingL = new THREE.Mesh(wingGeo, wingMat);
+      const wingR = new THREE.Mesh(wingGeo, wingMat);
       wingR.scale.x = -1;
-      g.add(body, wingL, wingR);
+      g.add(body, tail, wingL, wingR);
       g.visible = false;
       scene.add(g);
-      this.birds.push({ g, wingL, wingR, life: 0, maxLife: 1, vx: 0, vy: 0, vz: 0, turn: 0, phase: i * 1.1 });
+      this.birds.push({ g, wingL, wingR, life: 0, maxLife: 1, vx: 0, vy: 0, vz: 0, turn: 0, phase: i * 1.17 });
     }
     this.cursor = 0;
   }
@@ -152,14 +181,14 @@ export class StartledFlockSystem {
     for (let i = 0; i < count; i++) {
       const b = this.birds[this.cursor];
       this.cursor = (this.cursor + 1) % this.birds.length;
-      const ang = (i / count) * Math.PI * 2 + Math.random() * 0.6;
-      const spd = 2.6 + Math.random() * 1.8;
-      b.g.position.set(x + (Math.random() - 0.5) * 1.4, y + 0.9 + Math.random() * 0.8, z + (Math.random() - 0.5) * 1.4);
+      const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.55;
+      const spd = 2.7 + Math.random() * 1.7;
+      b.g.position.set(x + (Math.random() - 0.5) * 1.4, y + 0.85 + Math.random() * 0.85, z + (Math.random() - 0.5) * 1.4);
       b.vx = Math.cos(ang) * spd;
       b.vz = Math.sin(ang) * spd;
-      b.vy = 2.2 + Math.random() * 1.2;
-      b.turn = (Math.random() < 0.5 ? -1 : 1) * (0.45 + Math.random() * 0.45);
-      b.maxLife = 3.8 + Math.random() * 1.6;
+      b.vy = 2.0 + Math.random() * 1.1;
+      b.turn = (Math.random() < 0.5 ? -1 : 1) * (0.42 + Math.random() * 0.42);
+      b.maxLife = 4.2 + Math.random() * 1.8;
       b.life = b.maxLife;
       b.g.visible = true;
     }
@@ -171,21 +200,26 @@ export class StartledFlockSystem {
       if (b.life <= 0) continue;
       b.life -= dt;
       if (b.life <= 0) { b.g.visible = false; continue; }
-      // 柔和盘旋爬升
+      // 柔和曲线盘旋 + 随高度微摆，真实林鸟盘升感
       const cos = Math.cos(b.turn * dt), sin = Math.sin(b.turn * dt);
       const nvx = b.vx * cos - b.vz * sin;
       const nvz = b.vx * sin + b.vz * cos;
       b.vx = nvx; b.vz = nvz;
-      b.vy = Math.max(0.25, b.vy * Math.pow(0.55, dt));
+      b.vy = Math.max(0.20, b.vy * Math.pow(0.54, dt));
       b.g.position.x += b.vx * dt;
       b.g.position.y += b.vy * dt;
       b.g.position.z += b.vz * dt;
+      b.g.rotation.order = 'YXZ';
       b.g.rotation.y = Math.atan2(b.vx, b.vz);
-      const flap = Math.sin(animTime * 22 + b.phase) * 0.72;
+      b.g.rotation.x = -Math.atan2(b.vy, Math.hypot(b.vx, b.vz)) * 0.55;
+      b.g.rotation.z = -b.turn * 0.55; // 转弯自然压坡侧倾
+      // 拍翼—短滑翔自然节律（不再机械高频抽搐）
+      const glideEnv = 0.5 + 0.5 * Math.sin(animTime * 2.1 + b.phase);
+      const flap = glideEnv > 0.32 ? Math.sin(animTime * 19 + b.phase) * 0.62 : 0.14;
       b.wingL.rotation.z = flap;
       b.wingR.rotation.z = -flap;
-      const fade = Math.min(1, b.life / 0.8);
-      b.g.scale.setScalar(0.85 + 0.35 * fade);
+      const fade = Math.min(1, b.life / 0.9);
+      b.g.scale.setScalar(0.75 + 0.30 * fade);
     }
   }
 
@@ -270,32 +304,66 @@ export class ShellCasingSystem {
   }
 }
 
-// ================== 6. 水面涟漪扩散环池（天鹅游弋 / 气垫登陆艇掠水 / 落水波纹） ==================
+// ================== 6. 柔和水面涟漪扩散波纹池（羽化多圈水波高光贴图，彻底告别僵硬圆规白环） ==================
+
+function makeSoftRippleTexture() {
+  if (typeof document === 'undefined') return null;
+  const S = 128;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const c = cv.getContext('2d');
+  const cx = S / 2;
+  // 双层羽化同心水波峰（主外圈 + 纤细次内圈），内外边缘平滑归零无硬边
+  const drawWaveRing = (r, halfW, peakAlpha) => {
+    const g = c.createRadialGradient(cx, cx, Math.max(1, r - halfW), cx, cx, r + halfW);
+    g.addColorStop(0, 'rgba(180,234,252,0)');
+    g.addColorStop(0.45, `rgba(218,246,255,${peakAlpha})`);
+    g.addColorStop(0.55, `rgba(240,252,255,${(peakAlpha * 1.08).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(165,222,245,0)');
+    c.fillStyle = g;
+    c.beginPath(); c.arc(cx, cx, r + halfW, 0, Math.PI * 2); c.fill();
+  };
+  drawWaveRing(48, 8.5, 0.36);
+  drawWaveRing(31, 6.5, 0.20);
+  // 迎光面一弯极柔的月牙波光（模拟真实水面斜射折射）
+  c.save();
+  c.strokeStyle = 'rgba(255,255,255,0.28)';
+  c.lineWidth = 2.2;
+  c.filter = 'blur(1.4px)';
+  c.beginPath(); c.arc(cx, cx, 48, -Math.PI * 0.72, -Math.PI * 0.16); c.stroke();
+  c.restore();
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData = { shared: true };
+  return tex;
+}
 
 export class WaterRippleSystem {
   constructor(scene, maxRipples = 40) {
     this.scene = scene;
     this.pool = [];
-    const geo = new THREE.RingGeometry(0.93, 1.0, 36);
+    this.tex = makeSoftRippleTexture();
+    const geo = new THREE.PlaneGeometry(2.1, 2.1);
     geo.rotateX(-Math.PI / 2);
     for (let i = 0; i < maxRipples; i++) {
       const mat = new THREE.MeshBasicMaterial({
-        color: 0xdff7ff, transparent: true, opacity: 0.32, side: THREE.DoubleSide,
+        map: this.tex, color: 0xdff6ff, transparent: true, opacity: 0.36,
         blending: THREE.AdditiveBlending, depthWrite: false,
       });
       const m = new THREE.Mesh(geo, mat);
       m.renderOrder = 3;
       m.visible = false;
       scene.add(m);
-      this.pool.push({ m, life: 0, maxLife: 1, r0: 0.25, r1: 1.5, baseO: 0.42 });
+      this.pool.push({ m, life: 0, maxLife: 1, r0: 0.28, r1: 1.55, baseO: 0.42 });
     }
     this.cursor = 0;
   }
 
-  spawn(x, z, r0 = 0.24, r1 = 1.4, life = 1.4, opacity = 0.42) {
+  spawn(x, z, r0 = 0.28, r1 = 1.55, life = 1.55, opacity = 0.42) {
     const r = this.pool[this.cursor];
     this.cursor = (this.cursor + 1) % this.pool.length;
-    r.m.position.set(x, -0.175, z);
+    r.m.position.set(x, -0.178, z);
+    r.m.rotation.y = Math.random() * Math.PI * 2;
     r.r0 = r0; r.r1 = r1; r.maxLife = life; r.life = life; r.baseO = opacity;
     r.m.scale.setScalar(r0);
     r.m.material.opacity = opacity;
@@ -309,8 +377,9 @@ export class WaterRippleSystem {
       r.life -= dt;
       if (r.life <= 0) { r.m.visible = false; continue; }
       const p = 1 - r.life / r.maxLife;
-      r.m.scale.setScalar(r.r0 + (r.r1 - r.r0) * p);
-      r.m.material.opacity = r.baseO * (1 - p) * (1 - p);
+      const ease = 1 - Math.pow(1 - p, 1.55); // 水波先快后缓自然扩散
+      r.m.scale.setScalar(r.r0 + (r.r1 - r.r0) * ease);
+      r.m.material.opacity = r.baseO * Math.sin(Math.min(1, p * 3.5) * Math.PI * 0.5) * (1 - p) * (1 - p);
     }
   }
 

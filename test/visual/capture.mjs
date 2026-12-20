@@ -1401,11 +1401,13 @@ const shots = [
     renderer?.snapCamera?.();
     renderer.animDt = 0.14;
     renderer.updateCamera();
-    for (let f = 0; f < 6; f++) {
+    for (let f = 0; f < 8; f++) {
+      renderer.animTime = (renderer.animTime || 1.2) + 0.14;
       renderer.syncEntities();
       renderer.syncWildfiresAndWrecks();
+      renderer.scenic?.update?.(0.14, renderer.animTime);
       renderer.syncFx();
-      renderer.particles.update(0.11);
+      renderer.particles.update(0.12);
     }
     renderer.render();
     game.paused = true;
