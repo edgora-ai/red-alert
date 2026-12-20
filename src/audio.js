@@ -545,9 +545,23 @@ export class Sound {
       }
       return;
     }
-    if (weather === 'snow') {
-      // 高寒雪原：清冽阵风啸音
-      this.noise({ dur: 1.6, type: 'bandpass', freq: 620, freqEnd: 1120, gain: 0.034, out });
+    if (mapType === 'urban') {
+      // 废墟都市：楼宇峡谷穿堂风啸 + 偶发远处钢架低鸣
+      if (Math.random() < 0.55) {
+        this.noise({ dur: 1.4, type: 'bandpass', freq: 380 + Math.random() * 240, freqEnd: 260, gain: 0.032, out });
+      } else {
+        this.tone({ freq: 145 + Math.random() * 55, slideTo: 112, dur: 0.65, type: 'triangle', gain: 0.016, lp: 650, out });
+      }
+      return;
+    }
+    if (weather === 'snow' || mapType === 'arctic') {
+      // 高寒雪原：清冽阵风啸音 + 偶发深沉冰湖冰层脆裂回响
+      if (mapType === 'arctic' && Math.random() < 0.42) {
+        this.noise({ dur: 0.045, type: 'highpass', freq: 2900, gain: 0.036, out });
+        this.tone({ freq: 420 + Math.random() * 220, slideTo: 118, dur: 0.36, type: 'sine', gain: 0.028, delay: 0.02, out });
+      } else {
+        this.noise({ dur: 1.6, type: 'bandpass', freq: 620, freqEnd: 1120, gain: 0.034, out });
+      }
       return;
     }
     if (tod === 'night') {

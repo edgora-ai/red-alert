@@ -3,7 +3,7 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { T } from '../config.js';
-import { getBiome, hash2 } from './terrain.js';
+import { getBiome, hash2, applyWorldFog } from './terrain.js';
 import { makeDeer, makeSwan, makeCrew, makeSnowPine, makeWillow } from './models.js';
 import { onWorldLightning } from '../sim/environment.js';
 import { isEn } from '../i18n.js';
@@ -250,6 +250,7 @@ export class ScenicWorld {
       });
     }
     this.waterfalls.length = 0;
+    this.iceFloes = [];
     this.sunbeams.length = 0;
     this.deer.length = 0;
     this.swans.length = 0;
@@ -271,6 +272,7 @@ export class ScenicWorld {
     if (!this.userPinnedWeather) this.weather = biome.defaultWeather || 'clear';
 
     this.buildWaterfalls();
+    this.buildIceFloes();
     if (!this.r.lowfx) this.buildSunbeams();
     this.buildWeatherRig();
     this.buildActors();
@@ -300,9 +302,10 @@ export class ScenicWorld {
     const tp = TIME_PRESETS[this.tod] || TIME_PRESETS.day;
     const wp = WEATHER_PRESETS[this.weather] || WEATHER_PRESETS.clear;
 
-    // 同步地形着色器雪线与雨湿 uniform
+    // 同步地形着色器雪线与雨湿 uniform（保留极地等低雪线生态不被雪天上推）
     if (this.envUniforms) {
-      this.envUniforms.uSnowLine.value = this.weather === 'snow' ? 0.35 : (biome.snowLine ?? 1.35);
+      const baseSnowLine = biome.snowLine ?? 1.35;
+      this.envUniforms.uSnowLine.value = this.weather === 'snow' ? Math.min(baseSnowLine, 0.35) : baseSnowLine;
       this.envUniforms.uSnowCover.value = wp.snowCover;
       this.envUniforms.uRainWet.value = wp.rainWet;
     }
@@ -391,7 +394,12 @@ export class ScenicWorld {
 
     const fallMat = makeWaterfallMaterial(this.fogUniforms);
     const poolMat = makePlungePoolMaterial(this.fogUniforms);
-    const cliffMat = new THREE.MeshStandardMaterial({ color: 0x3b4448, roughness: 0.90, metalness: 0.08, flatShading: true });
+    const cliffMat = new THREE.MeshStandardMaterial({
+      color: w.mapType === 'arctic' ? 0x5c7b96 : 0x3b4448,
+      roughness: w.mapType === 'arctic' ? 0.72 : 0.90,
+      metalness: w.mapType === 'arctic' ? 0.12 : 0.08,
+      flatShading: true,
+    });
     const mossMat = new THREE.MeshStandardMaterial({ color: 0x2c4e32, roughness: 0.94, metalness: 0.02, flatShading: true });
     const snowMat = new THREE.MeshStandardMaterial({ color: 0xd8e8f4, roughness: 0.72, metalness: 0.04, flatShading: true });
 
@@ -469,6 +477,46 @@ export class ScenicWorld {
       g.add(sheetMain, sheetVeil, pool);
       this.group.add(g);
       this.waterfalls.push({ g, x: s.x, z: s.z + 1.05, fallMat, poolMat });
+    }
+  }
+
+  // ---------- 极地冰湖漂浮冰排（雪原要塞专属：多边形冰块微起伏漂浮 + 寒蓝水下冰缘） ----------
+  buildIceFloes() {
+    const w = this.world;
+    if (!w || w.mapType !== 'arctic') return;
+    const spots = [];
+    for (let ty = 38; ty <= 58; ty += 3) {
+      for (let tx = 38; tx <= 58; tx += 3) {
+        if (w.tileAt(tx, ty) === T.WATER && w.tileAt(tx - 1, ty) === T.WATER && w.tileAt(tx + 1, ty) === T.WATER
+          && w.tileAt(tx, ty - 1) === T.WATER && w.tileAt(tx, ty + 1) === T.WATER) {
+          spots.push([tx + 0.5, ty + 0.5]);
+        }
+      }
+    }
+    if (!spots.length) return;
+    const topMat = new THREE.MeshStandardMaterial({ color: 0xdff2ff, roughness: 0.42, metalness: 0.08, flatShading: true });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0x7ec2e4, roughness: 0.35, metalness: 0.14, flatShading: true });
+    if (this.fogUniforms) {
+      applyWorldFog(topMat, this.fogUniforms);
+      applyWorldFog(rimMat, this.fogUniforms);
+    }
+    this.iceFloes = [];
+    const pickCount = Math.min(10, spots.length);
+    for (let i = 0; i < pickCount; i++) {
+      const idx = Math.floor((i * spots.length) / pickCount);
+      const [bx, bz] = spots[idx];
+      const rad = 0.62 + ((i * 37) % 10) * 0.07;
+      const g = new THREE.Group();
+      const shelf = new THREE.Mesh(new THREE.CylinderGeometry(rad * 1.12, rad * 1.24, 0.12, 7), rimMat);
+      shelf.position.y = -0.05;
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.94, rad * 1.04, 0.10, 7), topMat);
+      cap.position.y = 0.03;
+      cap.scale.set(1.0, 1.0, 0.82 + ((i * 19) % 5) * 0.07);
+      g.add(shelf, cap);
+      g.position.set(bx + ((i % 3) - 1) * 0.35, -0.195, bz + (((i * 2) % 3) - 1) * 0.35);
+      g.rotation.y = i * 1.17;
+      this.group.add(g);
+      this.iceFloes.push({ mesh: g, baseY: -0.195, phase: i * 0.93, rotBase: g.rotation.y });
     }
   }
 
@@ -775,8 +823,13 @@ export class ScenicWorld {
       }
     }
 
-    // 2) 丁达尔景光缓慢脉动
+    // 2) 丁达尔景光缓慢脉动 + 极地浮冰轻柔起伏漂移
     for (const sb of this.sunbeams) sb.mat.uniforms.uTime.value = animTime;
+    for (const floe of this.iceFloes || []) {
+      floe.mesh.position.y = floe.baseY + Math.sin(animTime * 1.35 + floe.phase) * 0.028;
+      floe.mesh.rotation.y = floe.rotBase + Math.sin(animTime * 0.32 + floe.phase) * 0.08;
+      floe.mesh.rotation.z = Math.sin(animTime * 1.05 + floe.phase) * 0.035;
+    }
 
     // 3) 3D 风雨雨丝 + 雷雨闪电 + 飘雪 / 晨雾 / 彩蝶与萤火虫
     const cam = this.r.viewCam || this.r.cam || { x: 48, y: 48, dist: 20 };

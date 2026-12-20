@@ -20,7 +20,7 @@ import {
   buildUnitModel, buildBuildingModel, makeTree, makeTree2, makeGrassTuft, makeReeds, makeBush, makePebbles,
   makeShoreBoulder, makeDriftwood,
   makeBarrier, makeLightPost, makeRock, makeOre, makeCrate, makeBarrel, makeSandbags, makeWreck,
-  makeMineDerrick, makeCanyonPylon, makeHedgehog, makeRuinedWall,
+  makeMineDerrick, makeCanyonPylon, makeHedgehog, makeRuinedWall, makeUrbanRuinB, makeBurnedCar,
   makeSnowPine, makeWillow, makeWildflowers, makeLilyPad, SIDE_COLORS,
 } from './models.js';
 import { ScenicWorld } from './scenicWorld.js';
@@ -649,7 +649,7 @@ export class Renderer {
   buildDeco() {
     const w = this.world;
     const heightAt = (x, z) => this.terrainField ? this.terrainField.heightAt(x, z) : 0;
-    const trees = [], trees2 = [], rocks = [], ores = [];
+    const trees = [], trees2 = [], rocks = [], urbanTowers = [], ores = [];
     this.treeLookup = new Map();
     this._hiddenTrees = new Set();
     for (let ty = 0; ty < w.h; ty++)
@@ -666,7 +666,8 @@ export class Renderer {
           const x = tx + 0.22 + seed * 0.56, z = ty + 0.22 + s2 * 0.56;
           const isBasalt = w.mapType === 'maze';
           const isUrbanRuin = w.mapType === 'urban';
-          rocks.push({
+          const targetBucket = (isUrbanRuin && s2 > 0.48) ? urbanTowers : rocks;
+          targetBucket.push({
             x, y: heightAt(x, z) - (isUrbanRuin ? 0.04 : isBasalt ? 0.10 : 0.14), z,
             sx: isUrbanRuin ? (1.02 + seed * 0.42) : (0.78 + seed * 0.72),
             sy: isUrbanRuin ? (1.05 + s2 * 1.15) : isBasalt ? (0.85 + s2 * 0.95) : (0.52 + s2 * 0.65),
@@ -718,6 +719,7 @@ export class Renderer {
     inst(makeTree(mapType), trees, treeWind, true);
     inst(makeTree2(mapType), trees2, treeWind, true);
     inst(makeRock(mapType), rocks);
+    if (urbanTowers.length) inst(makeUrbanRuinB(), urbanTowers);
     inst(makeOre(), ores);
     // 战场道具：弹药箱/油桶/沙袋 + 水岸芦苇香蒲/垂柳/荷叶睡莲/野花草甸/林缘灌木/碎砾石/雪山寒松 + 桥头与前哨战术防线（纯装饰，不占格）
     const props = [[], [], []];
@@ -871,7 +873,7 @@ export class Renderer {
     }
 
     // 四图专属标志性 3D 地标布置（严选空地且避开通行主路与建筑占位）
-    const derricks = [], pylons = [], hedgehogs = [], ruins = [];
+    const derricks = [], pylons = [], hedgehogs = [], ruins = [], burnedCars = [];
     const freeSpot = (x, z) => {
       const tx = Math.floor(x), ty = Math.floor(z);
       return w.inBounds(tx, ty) && w.tiles[w.idx(tx, ty)] === T.GRASS && w.bgrid[w.idx(tx, ty)] === -1
@@ -949,6 +951,13 @@ export class Renderer {
       for (const [cx, cz, cr] of [[46.0, 48.2, 2.0], [50.2, 46.8, 1.9], [36.5, 48.0, 1.7], [59.5, 48.0, 1.7]]) {
         if (freeSpot(cx, cz)) this.spawnScorch(cx, cz, cr, false);
       }
+      // 沿废墟都市主干道路肩停放的烧毁民用残车（纯装饰，不阻挡通行）
+      for (const [vx, vz, vrot] of [
+        [37.6, 45.6, 0.22], [58.4, 50.4, 3.35], [45.6, 37.8, 1.72], [50.4, 58.2, -1.42],
+        [31.8, 38.6, 1.52], [64.2, 57.4, -1.65], [39.0, 64.4, 0.14], [57.0, 31.6, 3.05],
+      ]) {
+        if (freeSpot(vx, vz)) burnedCars.push({ x: vx, y: heightAt(vx, vz), z: vz, s: 1.25, ry: vrot });
+      }
     } else if (mapType === 'arctic') {
       // 雪原要塞：高地哨所警示灯塔、冰湖岸防拒马与防风路障
       for (const [px, pz] of [[31.5, 30.5], [35.5, 30.5], [59.5, 64.5], [63.5, 64.5]]) {
@@ -969,6 +978,7 @@ export class Renderer {
     inst(makeCanyonPylon(), pylons);
     inst(makeHedgehog(), hedgehogs);
     inst(makeRuinedWall(), ruins);
+    if (burnedCars.length) inst(makeBurnedCar(), burnedCars);
     inst(makeReeds(), reeds, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.055, windBase: -0.20 } });
     inst(makeBush(mapType), bushes, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.022, windBase: -0.08 } });
     inst(makeSnowPine(), snowPines, treeWind);

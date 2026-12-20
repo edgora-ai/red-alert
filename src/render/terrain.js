@@ -1121,6 +1121,7 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
     shader.uniforms.uRockTint = { value: new THREE.Vector3(...(biome.rockTint || [1, 1, 1])) };
     shader.uniforms.uConcTint = { value: new THREE.Vector3(...(biome.concTint || [1, 1, 1])) };
     shader.uniforms.uLavaGlow = { value: biome.lavaGlow ?? 0.0 };
+    shader.uniforms.uArcticIce = { value: world.mapType === 'arctic' ? 1.0 : 0.0 };
     shader.uniforms.uSnowLine = envUniforms.uSnowLine;
     shader.uniforms.uSnowCover = envUniforms.uSnowCover;
     shader.uniforms.uRainWet = envUniforms.uRainWet;
@@ -1147,7 +1148,7 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         uniform float uFogTime;
         uniform vec3 uGrassA, uGrassB, uDirt, uRock, uConcrete, uOreBed;
         uniform vec3 uGrassTint, uDirtTint, uRockTint, uConcTint;
-        uniform float uLavaGlow, uSnowLine, uSnowCover, uRainWet;
+        uniform float uLavaGlow, uArcticIce, uSnowLine, uSnowCover, uRainWet;
         varying vec3 vTerrWorldPos;
         varying vec3 vTerrWorldNormal;
 
@@ -1225,17 +1226,20 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         float nearBank = smoothstep(0.010, -0.030, vTerrWorldPos.y + coveShift * smoothstep(0.18, -0.06, vTerrWorldPos.y));
         float shoreWarp = coveShift * 1.6 + (detFar.r - 0.5) * 0.24 + (detNear.r - 0.5) * 0.12;
         float bankH = vTerrWorldPos.y + shoreWarp * nearBank;
-        // 沙砾滩带：从河岸坡顶 (-0.01) 柔和过渡到水线 (-0.22)，混入暖灰河沙与细碎卵石质感
+        // 沙砾滩带：从河岸坡顶 (-0.01) 柔和过渡到水线 (-0.22)；极地生态自动切换为冷蓝霜冰岸架而非暖黄河沙
         float beachMask = smoothstep(-0.005, -0.13, bankH) * nearBank * (1.0 - smoothstep(0.25, 0.55, concW));
         vec3 pebbleGrain = mix(vec3(0.42, 0.38, 0.31), vec3(0.60, 0.53, 0.42), smoothstep(0.25, 0.78, detNear.g));
         vec3 riverSand = mix(dirtCol * vec3(1.10, 1.02, 0.86), pebbleGrain, 0.44) * mix(0.82, 1.18, detNear.b);
-        albedo = mix(albedo, riverSand, beachMask * 0.88);
-        // 紧贴水线的潮湿深泥浸润带 + 河床砾石底色（透过透明浅水清晰可见）
+        vec3 frostRim = mix(vec3(0.42, 0.55, 0.68), vec3(0.72, 0.84, 0.94), smoothstep(0.20, 0.82, detNear.g)) * mix(0.88, 1.12, detNear.b);
+        albedo = mix(albedo, mix(riverSand, frostRim, uArcticIce), beachMask * 0.88);
+        // 紧贴水线的潮湿深泥浸润带 / 冰湖寒蓝冰缘 + 湖床底色（透过透明浅水清晰可见）
         float wetBand = smoothstep(-0.08, -0.26, bankH) * nearBank;
         float wetShore = max(wetBand, uRainWet * 0.42);
-        albedo = mix(albedo, albedo * vec3(0.56, 0.54, 0.50), wetShore);
+        vec3 wetTint = mix(vec3(0.56, 0.54, 0.50), vec3(0.64, 0.76, 0.88), uArcticIce);
+        albedo = mix(albedo, albedo * wetTint, wetShore);
         float submerged = smoothstep(-0.20, -0.45, vTerrWorldPos.y);
-        albedo = mix(albedo, vec3(0.13, 0.16, 0.14) * mix(0.75, 1.25, detNear.g), submerged * 0.58);
+        vec3 bedCol = mix(vec3(0.13, 0.16, 0.14), vec3(0.08, 0.18, 0.28), uArcticIce);
+        albedo = mix(albedo, bedCol * mix(0.75, 1.25, detNear.g), submerged * 0.58);
 
         // 高海拔雪山积雪覆盖 + 飘雪天气平地霜雪（顺微地形缝隙自然堆积，蓝白冷调反光）
         float upSlope = smoothstep(0.46, 0.86, vTerrWorldNormal.y + (detNear.r - 0.5) * 0.28);
