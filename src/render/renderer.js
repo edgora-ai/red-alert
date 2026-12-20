@@ -2,7 +2,7 @@
 // 地形/水面/迷雾由 terrain.js 驱动（纯程序化 PBR 贴图，零外部 CDN 依赖），实体为真实 3D 网格
 
 import * as THREE from '../../vendor/three.module.min.js';
-import { T, UNITS, BUILDINGS, WEAPONS, ECON, POWERS, TERRAIN_RULES } from '../config.js';
+import { T, UNITS, BUILDINGS, UPGRADES, WEAPONS, ECON, POWERS, TERRAIN_RULES, buildTicks } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { effectiveRange } from '../sim/combat.js';
 import { entityOnHighGround } from '../sim/terrainOps.js';
@@ -2086,6 +2086,68 @@ export class Renderer {
           rec.offlineIcon.material.opacity = 0.72 + 0.28 * Math.sin(this.animTime * 9 + e.id);
         } else if (rec.offlineIcon) {
           rec.offlineIcon.visible = false;
+        }
+      }
+      // PR #37 生产中己方建筑 3D 顶置全息进度浮条（直接看基地即可读进度、队列数与循环 ∞ / 待放置就绪状态）
+      if (e.kind === 'building' && typeof document !== 'undefined') {
+        const showProd = e.queue?.length > 0 && (w.spectating || e.side === w.localSide);
+        if (showProd) {
+          const item = e.queue[0];
+          const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
+          const total = def ? buildTicks(def) : 100;
+          const ready = !!(BUILDINGS[item] && w.sides[e.side]?.placing === item);
+          const pct = ready ? 100 : Math.max(0, Math.min(100, Math.round((e.progress || 0) * 100 / Math.max(1, total))));
+          const qPct = Math.floor(pct / 2) * 2;
+          const sig = `${item}:${qPct}:${e.queue.length}:${e.repeatLoop ? 1 : 0}:${ready ? 1 : 0}`;
+          if (!rec.prodBar) {
+            const cv = document.createElement('canvas');
+            cv.width = 128; cv.height = 24;
+            const tex = new THREE.CanvasTexture(cv);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
+            sp.scale.set(1.42, 0.27, 1);
+            sp.renderOrder = 21;
+            rec.group.add(sp);
+            rec.prodBar = sp;
+            rec.prodBarCv = cv;
+            rec.prodBarTex = tex;
+          }
+          if (rec.prodBarSig !== sig) {
+            rec.prodBarSig = sig;
+            const c = rec.prodBarCv.getContext('2d');
+            c.clearRect(0, 0, 128, 24);
+            const accent = ready ? '#ffd85e' : e.repeatLoop ? '#5effb8' : '#58ecff';
+            c.fillStyle = 'rgba(7, 16, 28, 0.86)';
+            c.fillRect(1, 1, 126, 22);
+            c.strokeStyle = accent;
+            c.lineWidth = 1.6;
+            c.strokeRect(1.5, 1.5, 125, 21);
+            // 进度槽底与填充条
+            c.fillStyle = 'rgba(255, 255, 255, 0.12)';
+            c.fillRect(6, 14, 116, 5);
+            c.fillStyle = accent;
+            c.fillRect(6, 14, Math.round(116 * pct / 100), 5);
+            c.fillStyle = 'rgba(255, 255, 255, 0.45)';
+            c.fillRect(6, 14, Math.round(116 * pct / 100), 1.5);
+            // 顶部紧凑战术读数（循环 ∞ / 就绪 ✓ / 进度百分比与队列数）
+            c.font = 'bold 10px monospace';
+            c.fillStyle = '#e8f7ff';
+            c.textBaseline = 'top';
+            c.textAlign = 'left';
+            const leftTxt = ready ? 'READY' : (e.repeatLoop ? `∞ ${pct}%` : `${pct}%`);
+            c.fillText(leftTxt, 6, 3);
+            if (e.queue.length > 1) {
+              c.textAlign = 'right';
+              c.fillStyle = accent;
+              c.fillText(`×${e.queue.length}`, 122, 3);
+            }
+            rec.prodBarTex.needsUpdate = true;
+          }
+          const barShown = e.hp < e.maxHp - 0.5 || this.game?.selection?.has(e.id);
+          rec.prodBar.visible = true;
+          rec.prodBar.position.set(0, rec.topY + (barShown ? 0.66 : 0.40), 0);
+        } else if (rec.prodBar) {
+          rec.prodBar.visible = false;
         }
       }
       // 建筑生产车间工业活态火花与排气（生产队列运行中可肉眼看出基地满负荷运转）
