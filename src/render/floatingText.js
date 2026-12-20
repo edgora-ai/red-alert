@@ -28,12 +28,12 @@ const CALLOUT_STYLES = {
     dur: 1.45,
   },
   weld: {
-    zh: d => (d?.patch ? `🔧 紧急抢修 ${d.heal || '+35%'}` : `🔧 焊修 ${d?.heal || '+24'}`),
-    en: d => (d?.patch ? `🔧 PATCH ${d.heal || '+35%'}` : `🔧 WELD ${d?.heal || '+24'}`),
+    zh: d => (d?.patch ? `✚ 紧急抢修 ${d.heal || '+35%'}` : `✚ 战地焊修 ${d?.heal || '+24'}`),
+    en: d => (d?.patch ? `✚ PATCH ${d.heal || '+35%'}` : `✚ WELD ${d?.heal || '+24'}`),
     fill: '#78ffd6',
     border: '#2ee5a8',
-    bg: 'rgba(7, 24, 22, 0.84)',
-    scale: 0.92,
+    bg: 'rgba(7, 24, 22, 0.88)',
+    scale: 0.94,
     dur: 1.05,
   },
   promote: {
@@ -101,6 +101,9 @@ function drawPill(ctx, text, fill, border, bg) {
   ctx.lineWidth = 2.4;
   ctx.strokeStyle = border;
   ctx.stroke();
+  // 左侧战术高亮竖条（商业 RTS HUD 精致感点睛）
+  ctx.fillStyle = border;
+  ctx.fillRect(px + 5, py + 7, 4, ph - 14);
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';

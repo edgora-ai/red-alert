@@ -2420,20 +2420,32 @@ export class Renderer {
         if (showArmorArc) {
           if (!rec.armorArc) {
             const ag = new THREE.Group();
-            const rIn = rec.r * 1.07, rOut = rec.r * 1.18;
+            const rIn = rec.r * 1.08, rOut = rec.r * 1.24;
             const frontArc = new THREE.Mesh(
-              new THREE.RingGeometry(rIn, rOut, 20, 1, -1.13, 2.26),
-              new THREE.MeshBasicMaterial({ color: 0x5ef6ff, transparent: true, opacity: 0.64, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+              new THREE.RingGeometry(rIn, rOut, 24, 1, -1.13, 2.26),
+              new THREE.MeshBasicMaterial({ color: 0x5ef6ff, transparent: true, opacity: 0.80, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
             );
             frontArc.rotation.x = -Math.PI / 2;
             frontArc.renderOrder = 7;
+            // 前向重甲尖端指示箭标（一眼看清车头朝向与正面护甲区）
+            const noseShape = new THREE.Shape();
+            noseShape.moveTo(rOut + 0.24, 0);
+            noseShape.lineTo(rOut - 0.02, 0.14);
+            noseShape.lineTo(rOut - 0.02, -0.14);
+            noseShape.closePath();
+            const nose = new THREE.Mesh(
+              new THREE.ShapeGeometry(noseShape),
+              new THREE.MeshBasicMaterial({ color: 0x9cfaff, transparent: true, opacity: 0.92, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+            );
+            nose.rotation.x = -Math.PI / 2;
+            nose.renderOrder = 7;
             const rearArc = new THREE.Mesh(
-              new THREE.RingGeometry(rIn + 0.01, rOut - 0.02, 16, 1, Math.PI - 0.92, 1.84),
-              new THREE.MeshBasicMaterial({ color: 0xff6b38, transparent: true, opacity: 0.44, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+              new THREE.RingGeometry(rIn + 0.01, rOut - 0.02, 18, 1, Math.PI - 0.92, 1.84),
+              new THREE.MeshBasicMaterial({ color: 0xff6b38, transparent: true, opacity: 0.58, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
             );
             rearArc.rotation.x = -Math.PI / 2;
             rearArc.renderOrder = 7;
-            ag.add(frontArc, rearArc);
+            ag.add(frontArc, nose, rearArc);
             rec.armorArc = ag;
             this.scene.add(ag);
           }
@@ -3769,13 +3781,26 @@ export class Renderer {
             ));
           }
           const g = new THREE.Group();
-          const outerGeo = new THREE.BufferGeometry().setFromPoints(pts);
-          const outerMat = new THREE.LineBasicMaterial({ color: 0x58f2ff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
-          const innerMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false });
-          g.add(new THREE.Line(outerGeo, outerMat), new THREE.Line(outerGeo.clone(), innerMat));
+          const outerMat = new THREE.MeshBasicMaterial({ color: 0x3ef2ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+          const innerMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1.0, blending: THREE.AdditiveBlending, depthWrite: false });
+          const upAxis = new THREE.Vector3(0, 1, 0);
+          for (let i = 0; i < segs; i++) {
+            const aPt = pts[i], bPt = pts[i + 1];
+            const dirV = new THREE.Vector3().subVectors(bPt, aPt);
+            const len = Math.max(0.02, dirV.length());
+            const mid = new THREE.Vector3().addVectors(aPt, bPt).multiplyScalar(0.5);
+            const q = new THREE.Quaternion().setFromUnitVectors(upAxis, dirV.normalize());
+            const outerSeg = new THREE.Mesh(new THREE.CylinderGeometry(f.burst ? 0.055 : 0.036, f.burst ? 0.055 : 0.036, len, 6), outerMat);
+            outerSeg.position.copy(mid);
+            outerSeg.quaternion.copy(q);
+            const innerSeg = new THREE.Mesh(new THREE.CylinderGeometry(f.burst ? 0.024 : 0.016, f.burst ? 0.024 : 0.016, len, 5), innerMat);
+            innerSeg.position.copy(mid);
+            innerSeg.quaternion.copy(q);
+            g.add(outerSeg, innerSeg);
+          }
           const flash = new THREE.Mesh(
-            new THREE.SphereGeometry(f.burst ? 0.24 : 0.13, 8, 8),
-            new THREE.MeshBasicMaterial({ color: 0xc2fbff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }),
+            new THREE.SphereGeometry(f.burst ? 0.28 : 0.16, 8, 8),
+            new THREE.MeshBasicMaterial({ color: 0xc2fbff, transparent: true, opacity: 0.96, blending: THREE.AdditiveBlending, depthWrite: false }),
           );
           flash.position.set(f.x2, gy2 + 0.54, f.y2);
           g.add(flash);

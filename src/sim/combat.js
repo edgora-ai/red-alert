@@ -396,6 +396,7 @@ export function splashDamage(world, x, y, w, src = null, side = src?.side) {
 export function applyDamage(world, target, raw, dtype, src = null, opts = null) {
   if (target.dead || (src && !opts?.friendlyFire && world.allied(src.side, target.side))) return;
   if (target.kind === 'building' && BUILDINGS[target.type]?.indestructible) return;
+  if (target.kind === 'building' && BUILDINGS[target.type]?.explosiveTrap && (target._chainFuse || 0) > 0) return;
   const armor = target.kind === 'building' ? 'building' : world.unitDef(target).armor;
   const mult = DAMAGE_MULT[dtype][armor] ?? 1;
   if (mult <= 0) return;

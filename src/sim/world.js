@@ -301,15 +301,11 @@ export class World {
       this.fx.push({ type: 'kirovCrash', x: e.x, y: e.y, r: UNIT_SKILLS.kirov.crashRadius, ttl: 34, max: 34 });
       splashDamage(this, e.x, e.y, { dmg: UNIT_SKILLS.kirov.crashDmg, dtype: 'shell', splash: UNIT_SKILLS.kirov.crashRadius }, { side: e.side, dead: false, id: -1 }, e.side);
     }
-    // PR #31 战地油料弹药堆殉爆：高爆冲击波（无差别波及周边目标）+ 引燃林火 + 0.2s 骨牌连锁引爆邻近油料堆
+    // PR #31 战地油料弹药堆殉爆：先给邻近油料堆装填 0.2s 骨牌连锁引信，再释放无差别热压冲击波 + 引燃林火
     if (e.kind === 'building' && BUILDINGS[e.type]?.explosiveTrap) {
       const fdef = BUILDINGS[e.type];
       const chain = (e._chainDepth || 0) > 0;
       const blastR = fdef.blastRadius || 4.2;
-      splashDamage(this, e.x, e.y, { dmg: fdef.blastDmg || 270, dtype: 'shell', splash: blastR }, killer, null);
-      igniteForestAround(this, e.x, e.y, blastR + 0.6, killer?.side || null);
-      this.fx.push({ type: 'fuelBlast', x: e.x, y: e.y, r: blastR, chain, side: killer?.side || null, ttl: 28, max: 28 });
-      this.events.push({ type: 'fuelBlast', x: e.x, y: e.y, chain, side: killer?.side || null });
       for (const other of this.entities.values()) {
         if (other.dead || other.kind !== 'building' || !BUILDINGS[other.type]?.explosiveTrap) continue;
         if (other._chainFuse > 0) continue;
@@ -319,6 +315,10 @@ export class World {
           other._chainDepth = (e._chainDepth || 0) + 1;
         }
       }
+      splashDamage(this, e.x, e.y, { dmg: fdef.blastDmg || 270, dtype: 'shell', splash: blastR }, killer, null);
+      igniteForestAround(this, e.x, e.y, blastR + 0.6, killer?.side || null);
+      this.fx.push({ type: 'fuelBlast', x: e.x, y: e.y, r: blastR, chain, side: killer?.side || null, ttl: 28, max: 28 });
+      this.events.push({ type: 'fuelBlast', x: e.x, y: e.y, chain, side: killer?.side || null });
     }
     // 战报与经验
     if (e.kind === 'unit') this.stats[e.side].lost++;

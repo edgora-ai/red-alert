@@ -693,8 +693,8 @@ export class Sound {
         this.noise({ dur: 0.46, type: 'lowpass', freq: 1180 * pitch, freqEnd: 150, gain: 0.74, out, pink: true });
         this.whoosh(0.38, 2200 * pitch, 240, 0.48, out, 0.03);
         this.tone({ freq: 520 * pitch, slideTo: 185, dur: 0.24, type: 'sawtooth', gain: 0.14, delay: 0.02, out, lp: 1800 });
-        this.bumpHeat(0.32);
-        this.duckMusic(0.45);
+        this.eventHeat = Math.min(1.25, this.eventHeat + 0.32);
+        this.duckBuses(0.45, 0.58, 0.5, 0.55);
         break;
       }
       case 'flankCrit': {
