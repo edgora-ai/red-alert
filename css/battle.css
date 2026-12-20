@@ -1671,3 +1671,29 @@ body.survival-mode #evaComms { top: 132px; }
   0%, 100% { box-shadow: 0 6px 18px rgba(255, 70, 50, 0.22); }
   50% { box-shadow: 0 6px 24px rgba(255, 90, 62, 0.48); }
 }
+
+/* PR #37 左下角非侵入式战场悬停战术侦察卡片（无需取消选军即可检视敌我/中立实体参数） */
+#hoverCard {
+  position: absolute; bottom: 88px; left: 16px; z-index: 23;
+  width: 248px; padding: 8px 10px 8px 11px; pointer-events: none;
+  background: linear-gradient(135deg, rgba(8, 19, 32, 0.92), rgba(5, 13, 22, 0.94));
+  border: 1px solid rgba(102, 196, 240, 0.36);
+  border-left: 3px solid var(--hc-col, #58ecff);
+  border-radius: 3px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  color: #e4f5ff;
+}
+#hoverCard[hidden] { display: none; }
+.hc-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 5px; }
+.hc-name { font-size: 12px; font-weight: 700; color: #f2fbff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hc-rel { font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em; padding: 1px 5px; border-radius: 2px; background: rgba(255, 255, 255, 0.08); color: var(--hc-col, #58ecff); white-space: nowrap; }
+.hc-bar-row { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.hc-bar { flex: 1; height: 5px; background: rgba(255, 255, 255, 0.12); border-radius: 2px; overflow: hidden; }
+.hc-bar i { display: block; height: 100%; border-radius: 2px; }
+.hc-hp { font-family: var(--font-mono, monospace); font-size: 10px; color: #b8d8ec; white-space: nowrap; }
+.hc-shd { height: 3px; background: rgba(82, 232, 255, 0.18); border-radius: 2px; overflow: hidden; margin-bottom: 5px; }
+.hc-shd i { display: block; height: 100%; background: #5ef2ff; }
+.hc-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.hc-tag { font-size: 9.8px; padding: 1px 5px; border-radius: 2px; background: rgba(24, 52, 78, 0.72); border: 1px solid rgba(102, 196, 240, 0.28); color: #cde9fa; }
+.hc-tag.warn { background: rgba(88, 34, 14, 0.78); border-color: rgba(255, 168, 66, 0.55); color: #ffe08a; }
+.hc-note { margin-top: 5px; font-size: 10px; line-height: 1.32; color: #9fc4dc; }

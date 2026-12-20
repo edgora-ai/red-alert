@@ -1,6 +1,6 @@
 // 侧边建造栏、资源/电力 HUD、消息、选中信息、警报横幅、结算面板、音频设置
 
-import { UNITS, BUILDINGS, UPGRADES, WEAPONS, buildTicks, DIFFS, RIFT, RIFT_MODULES, UNIT_SKILLS, HERO_SKILLS, TICK_RATE, firstWaveTicks } from '../config.js';
+import { UNITS, BUILDINGS, UPGRADES, WEAPONS, DAMAGE_MULT, ECON, buildTicks, DIFFS, RIFT, RIFT_MODULES, UNIT_SKILLS, HERO_SKILLS, TICK_RATE, firstWaveTicks } from '../config.js';
 import { SIDE_COLORS } from './renderer.js';
 import { portraitSvg } from './drama.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
@@ -84,6 +84,68 @@ export function collectTacticalAlerts(world, en = false) {
   }
 
   return alerts.slice(0, 3);
+}
+
+// PR #37 悬停目标即时战术侦察卡片数据构造器（纯函数，支持中英双语零残留测试）
+export function buildHoverCardData(world, e, en = false) {
+  if (!world || !e || e.dead || !visibleToPlayer(world, e)) return null;
+  const def = world.defOf(e);
+  if (!def) return null;
+  const me = world.localSide;
+  const name = en ? (EN_ITEMS[e.type] || def.name) : def.name;
+  let relLabel, color;
+  if (e.side === 'neutral') {
+    relLabel = en ? 'NEUTRAL' : '中立设施';
+    color = '#ffd866';
+  } else if (world.allied(me, e.side)) {
+    relLabel = e.side === me ? (en ? 'ALLY' : '己方') : (en ? 'TEAMMATE' : '友军');
+    color = SIDE_COLORS[world.paint(e.side)] || '#58ecff';
+  } else {
+    relLabel = en ? 'HOSTILE' : '敌方目标';
+    color = SIDE_COLORS[world.paint(e.side)] || '#ff6254';
+  }
+  const hpPct = Math.max(0, Math.min(100, Math.round(e.hp * 100 / Math.max(1, e.maxHp))));
+  const hpText = `${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}`;
+  const shieldPct = e.maxShield > 0 ? Math.max(0, Math.min(100, Math.round((e.shield || 0) * 100 / e.maxShield))) : null;
+  const tags = [];
+  if (e.kind === 'unit' && def.armor) {
+    const aMap = en ? { light: 'Light', heavy: 'Heavy', air: 'Air' } : { light: '轻甲', heavy: '重甲', air: '空中' };
+    tags.push({ text: aMap[def.armor] || def.armor });
+  }
+  if (e.weapon && WEAPONS[e.weapon]) {
+    const wep = WEAPONS[e.weapon];
+    tags.push({ text: `${en ? 'DMG' : '火力'} ${wep.dmg}` });
+    if (wep.airOnly) tags.push({ text: en ? 'Anti-Air' : '专职防空' });
+    else {
+      const m = DAMAGE_MULT[wep.dtype];
+      if (m?.heavy >= 1.25) tags.push({ text: en ? 'Vs Heavy' : '克制重甲' });
+      else if (m?.light >= 1.25) tags.push({ text: en ? 'Vs Infantry' : '克制轻甲' });
+    }
+  }
+  if ((e.level || 0) > 0) tags.push({ text: `★Lv${e.level + 1}`, warn: true });
+  if (e.kind === 'building' && e.weapon && (world.power?.[e.side]?.low || e.stun > 0)) {
+    tags.push({ text: e.stun > 0 ? (en ? 'EMP Offline' : 'EMP瘫痪') : (en ? 'Low Power' : '低电停机'), warn: true });
+  }
+  if (e.repeatLoop) tags.push({ text: en ? '∞ Loop' : '∞ 循环造兵' });
+  if (e.type === 'harvester') tags.push({ text: `${en ? 'Ore' : '载矿'} ${Math.round(e.load || 0)}/${ECON.loadAmount}` });
+  if (e.type === 'bunker_civ') tags.push({ text: `${en ? 'Garrison' : '驻军'} ${e.garrison?.length || 0}/${BUILDINGS.bunker_civ.garrisonCap}` });
+
+  const NOTES = {
+    fuel_depot: en ? 'Shoot to trigger 270 AoE blast, wildfire & chain detonation' : '集火点爆触发 270 范围热压巨爆与连锁殉爆',
+    derrick: en ? 'Capture for +$500 bonus & +$75/5s passive income' : '占领即奖 +$500 · 持续产出 +$75/5s 军费',
+    hospital: en ? 'Grants global +6 HP/s infantry regen (+18/s within 6 tiles)' : '占领后全军步兵自愈 +6 HP/s（院区 +18/s）',
+    uplink: en ? '13-tile radar · -20% power cooldown · +10% army speed' : '13 格视野 · 支援冷却 -20% · 全军移速 +10%',
+    bridge_hut: en ? 'Send an Engineer here to rebuild the destroyed bridge' : '派工程师抵达可瞬间重建已炸毁大桥',
+    bunker_civ: en ? 'Right-click with Infantry to garrison (+2.2 RNG · -35% DMG)' : '步兵右键进驻控场（射程 +2.2 · 减伤 35%）',
+    repair: en ? 'Auto-repairs allied vehicles within 4.5 tiles' : '自动焊修 4.5 格内受损友方载具',
+    kirov: en ? 'Heavy Air Flagship · Deploy SAM or Anti-Air interceptors' : '重型空中旗舰 · 速调防空火力高空拦截',
+    carrier: en ? 'Orbital Carrier Flagship · Deploys strike drone swarms' : '空天航母旗舰 · 持续释放自爆无人机群',
+  };
+  let note = NOTES[e.type] || '';
+  if (!note && e.sieged) note = en ? 'Siege Mode: +2.5 range, -20% reload' : '架设阵地：射程 +2.5 · 装填 -20%';
+  else if (!note && e.kind === 'unit' && (e.kills || 0) > 0) note = en ? `Combat Kills: ${e.kills}` : `本局击毁战果：${e.kills} 敌`;
+
+  return { name, relLabel, color, hpPct, hpText, shieldPct, tags: tags.slice(0, 4), note };
 }
 
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
@@ -203,6 +265,7 @@ export class UI {
       tooltip: document.getElementById('tooltip'),
       alertBanner: document.getElementById('alertBanner'),
       alertStrip: document.getElementById('alertStrip'),
+      hoverCard: document.getElementById('hoverCard'),
       gameState: document.getElementById('gameState'),
       diffBadge: document.getElementById('diffBadge'),
       fpsBadge: document.getElementById('fpsBadge'),
@@ -1028,11 +1091,13 @@ export class UI {
       this.updateGroupBar();
       this.updateDock();
       this.updateAlertStrip();
+      this.updateHoverCard();
     } else {
       if (this.el.cmdDock) this.el.cmdDock.hidden = true;
       if (this.el.groupBar) this.el.groupBar.hidden = true;
       if (this.el.tacticalPicker) this.el.tacticalPicker.hidden = true;
       if (this.el.alertStrip) this.el.alertStrip.hidden = true;
+      if (this.el.hoverCard) this.el.hoverCard.hidden = true;
     }
 
     // 胜负结算（回放模式不弹遮罩，由回放时间轴 bar 掌控）
@@ -1627,5 +1692,30 @@ export class UI {
     el.innerHTML = alerts.map(a =>
       `<button type="button" class="t-alert ${a.tone}" data-kind="${a.kind}"${a.id != null ? ` data-id="${a.id}"` : ''}${a.x != null ? ` data-x="${a.x.toFixed(1)}" data-y="${a.y.toFixed(1)}"` : ''}><span class="t-alert-ico">${ICONS[a.kind] || ''}</span><b>${a.label}</b><small>${a.sub}</small></button>`,
     ).join('');
+  }
+
+  // PR #37 悬停目标即时战术侦察卡片刷新（单选已展示同实体时自动避让隐藏，签名缓存零抖动）
+  updateHoverCard() {
+    const el = this.el.hoverCard;
+    if (!el) return;
+    const hid = this.game.hoverId;
+    const redundant = hid != null && this.game.selection.size === 1 && this.game.selection.has(hid);
+    const ent = (hid != null && !redundant && !this.world.winner) ? this.world.entities.get(hid) : null;
+    const data = ent ? buildHoverCardData(this.world, ent, isEn()) : null;
+    el.hidden = !data;
+    if (!data) { this._hoverSig = ''; return; }
+    const sig = `${ent.id}:${data.hpText}:${data.shieldPct ?? ''}:${data.tags.map(t => t.text).join(',')}:${data.note}`;
+    if (this._hoverSig === sig) return;
+    this._hoverSig = sig;
+    el.style.setProperty('--hc-col', data.color);
+    const barCol = data.hpPct > 55 ? '#65e69a' : data.hpPct > 28 ? '#ffd866' : '#ff6b62';
+    const shdHtml = data.shieldPct != null ? `<div class="hc-shd"><i style="width:${data.shieldPct}%"></i></div>` : '';
+    const tagsHtml = data.tags.length
+      ? `<div class="hc-tags">${data.tags.map(t => `<span class="hc-tag${t.warn ? ' warn' : ''}">${t.text}</span>`).join('')}</div>`
+      : '';
+    const noteHtml = data.note ? `<div class="hc-note">${data.note}</div>` : '';
+    el.innerHTML = `<div class="hc-head"><span class="hc-name">${data.name}</span><span class="hc-rel">${data.relLabel}</span></div>`
+      + `<div class="hc-bar-row"><div class="hc-bar"><i style="width:${data.hpPct}%;background:${barCol}"></i></div><span class="hc-hp">${data.hpText}</span></div>`
+      + shdHtml + tagsHtml + noteHtml;
   }
 }

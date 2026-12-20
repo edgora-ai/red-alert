@@ -2,7 +2,7 @@
 // 地形/水面/迷雾由 terrain.js 驱动（纯程序化 PBR 贴图，零外部 CDN 依赖），实体为真实 3D 网格
 
 import * as THREE from '../../vendor/three.module.min.js';
-import { T, UNITS, BUILDINGS, WEAPONS, ECON, POWERS, TERRAIN_RULES } from '../config.js';
+import { T, UNITS, BUILDINGS, UPGRADES, WEAPONS, ECON, POWERS, TERRAIN_RULES, buildTicks } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { effectiveRange } from '../sim/combat.js';
 import { entityOnHighGround } from '../sim/terrainOps.js';
@@ -2088,6 +2088,70 @@ export class Renderer {
           rec.offlineIcon.visible = false;
         }
       }
+      // PR #37 生产中己方建筑 3D 顶置全息进度浮条（直接看基地即可读进度、队列数与循环 ∞ / 待放置就绪状态）
+      if (e.kind === 'building' && typeof document !== 'undefined') {
+        const showProd = e.queue?.length > 0 && (w.spectating || e.side === w.localSide);
+        if (showProd) {
+          const item = e.queue[0];
+          const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
+          const total = def ? buildTicks(def) : 100;
+          const ready = !!(BUILDINGS[item] && w.sides[e.side]?.placing === item);
+          const pct = ready ? 100 : Math.max(0, Math.min(100, Math.round((e.progress || 0) * 100 / Math.max(1, total))));
+          const qPct = Math.floor(pct / 2) * 2;
+          const sig = `${item}:${qPct}:${e.queue.length}:${e.repeatLoop ? 1 : 0}:${ready ? 1 : 0}`;
+          if (!rec.prodBar) {
+            const cv = document.createElement('canvas');
+            cv.width = 160; cv.height = 30;
+            const tex = new THREE.CanvasTexture(cv);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
+            sp.scale.set(1.54, 0.29, 1);
+            sp.renderOrder = 21;
+            rec.group.add(sp);
+            rec.prodBar = sp;
+            rec.prodBarCv = cv;
+            rec.prodBarTex = tex;
+          }
+          if (rec.prodBarSig !== sig) {
+            rec.prodBarSig = sig;
+            const c = rec.prodBarCv.getContext('2d');
+            c.clearRect(0, 0, 160, 30);
+            const accent = ready ? '#ffd85e' : e.repeatLoop ? '#5effb8' : '#58ecff';
+            c.fillStyle = 'rgba(7, 16, 28, 0.88)';
+            c.fillRect(1, 1, 158, 28);
+            c.strokeStyle = accent;
+            c.lineWidth = 2;
+            c.strokeRect(1.5, 1.5, 157, 27);
+            // 进度槽底与填充条
+            c.fillStyle = 'rgba(255, 255, 255, 0.14)';
+            c.fillRect(8, 18, 144, 6);
+            c.fillStyle = accent;
+            c.fillRect(8, 18, Math.round(144 * pct / 100), 6);
+            c.fillStyle = 'rgba(255, 255, 255, 0.48)';
+            c.fillRect(8, 18, Math.round(144 * pct / 100), 2);
+            // 顶部清晰高对比战术读数（循环 ∞ / 就绪 READY / 进度百分比与队列数）
+            c.font = 'bold 12px monospace';
+            c.fillStyle = '#effaff';
+            c.textBaseline = 'top';
+            c.textAlign = 'left';
+            const leftTxt = ready ? 'READY' : (e.repeatLoop ? `∞ ${pct}%` : `${pct}%`);
+            c.fillText(leftTxt, 8, 3);
+            if (e.queue.length > 1) {
+              c.textAlign = 'right';
+              c.fillStyle = accent;
+              c.fillText(`×${e.queue.length}`, 152, 3);
+            }
+            rec.prodBarTex.needsUpdate = true;
+          }
+          const barShown = e.hp < e.maxHp - 0.5 || this.game?.selection?.has(e.id);
+          // 战车工厂屋顶含全息载具投影，进度条抬高至投影上方留出纯净间隙
+          const baseLift = e.type === 'factory' ? 1.24 : 0.46;
+          rec.prodBar.visible = true;
+          rec.prodBar.position.set(0, rec.topY + baseLift + (barShown ? 0.28 : 0), 0);
+        } else if (rec.prodBar) {
+          rec.prodBar.visible = false;
+        }
+      }
       // 建筑生产车间工业活态火花与排气（生产队列运行中可肉眼看出基地满负荷运转）
       if (e.kind === 'building' && e.queue?.length > 0 && dt > 0 && (rec.prodFxT = (rec.prodFxT ?? 0.3) - dt) <= 0) {
         rec.prodFxT = 0.28 + Math.random() * 0.24;
@@ -3083,7 +3147,7 @@ export class Renderer {
         const seen = (x, y) => w.fog[w.idx(Math.floor(x), Math.floor(y))] === 2;
         if ((f.blink || f.type === 'ghost') && (!seen(f.x1, f.y1) || !seen(f.x2, f.y2))) { f.ttl = 0; continue; }
         if ((f.type === 'beam' || f.type === 'tracer' || f.type === 'absorb' || f.type === 'railbeam' || f.type === 'swarmBeam' || f.type === 'flameJet' || f.type === 'prismLink') && !f.blink && !seen(f.x1, f.y1) && !seen(f.x2, f.y2)) { f.ttl = 0; continue; }
-        if ((f.type === 'repair' || f.type === 'novaHit') && !seen(f.x, f.y)) { f.ttl = 0; continue; }
+        if ((f.type === 'repair' || f.type === 'novaHit' || f.type === 'oreDeposit') && !seen(f.x, f.y)) { f.ttl = 0; continue; }
       }
       if (f.type === 'railbeam') {
         // 泰坦终极技「电磁贯穿炮」：超宽青白光束 + 4 道电磁加速环 + 沿线焦土爆闪
@@ -4552,16 +4616,134 @@ export class Renderer {
         f._ring.scale.setScalar(1 + Math.sin(k * Math.PI * 4) * 0.06);
         f._ring.material.opacity = 0.55 + 0.35 * Math.sin(k * 22);
       } else if (f.type === 'repair') {
+        const gy2 = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
         if (!f._done) {
           f._done = true;
-          for (let i = 0; i < 3; i++) {
-            const a = Math.random() * Math.PI * 2;
+          const cnt = f.x1 != null ? 7 : 4;
+          for (let i = 0; i < cnt; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const sp = 0.8 + Math.random() * 1.4;
             this.particles.spawn({
-              x: f.x + Math.cos(a) * 0.25, y: 0.4 + Math.random() * 0.3, z: f.y + Math.sin(a) * 0.25,
-              vx: 0, vy: 0.8, vz: 0, life: 0.3, size: 0.07, sizeEnd: 0.02,
-              col0: 0x7df9ff, col1: 0x2a8f9f, alpha: 0.9, grav: 0.4,
+              layer: 'spark',
+              x: f.x + Math.cos(ang) * 0.28, y: gy2 + 0.45 + Math.random() * 0.25, z: f.y + Math.sin(ang) * 0.28,
+              vx: Math.cos(ang) * sp, vy: 1.1 + Math.random() * 1.2, vz: Math.sin(ang) * sp,
+              life: 0.34, size: 0.14, sizeEnd: 0.02,
+              col0: 0xffffff, col1: 0x4effc8, alpha: 0.96, grav: -6.5, bounce: true,
             });
           }
+        }
+        // PR #37 修理厂立体青翠全息焊修光束 + 目标车体脉冲维修环
+        if (f.x1 != null && f.y1 != null) {
+          if (!f._mesh) {
+            const gy1 = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x1, f.y1)) : 0;
+            const g = new THREE.Group();
+            const p1 = new THREE.Vector3(f.x1, gy1 + 1.08, f.y1);
+            const p2 = new THREE.Vector3(f.x, gy2 + 0.48, f.y);
+            const len = Math.max(0.1, p1.distanceTo(p2));
+            const dir = p2.clone().sub(p1).normalize();
+            const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+            const mid = p1.clone().addScaledVector(dir, len * 0.5);
+            const core = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.035, 0.055, len, 8, 1, true),
+              new THREE.MeshBasicMaterial({ color: 0xe6fff8, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+            );
+            core.position.copy(mid); core.quaternion.copy(q);
+            const sheath = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.095, 0.18, len, 10, 1, true),
+              new THREE.MeshBasicMaterial({ color: 0x3ef2c8, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+            );
+            sheath.position.copy(mid); sheath.quaternion.copy(q);
+            const ring = new THREE.Mesh(
+              new THREE.RingGeometry(0.42, 0.54, 24),
+              new THREE.MeshBasicMaterial({ color: 0x5effd4, transparent: true, opacity: 0.72, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+            );
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.set(f.x, gy2 + 0.09, f.y);
+            g.add(core, sheath, ring);
+            const glowTex = typeof document !== 'undefined' ? this.ensureHitGlowTex() : null;
+            if (glowTex) {
+              const flare = new THREE.Sprite(new THREE.SpriteMaterial({
+                map: glowTex, color: 0x8effe8, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false,
+              }));
+              flare.position.set(f.x, gy2 + 0.52, f.y);
+              flare.scale.setScalar(0.85);
+              g.add(flare);
+              f._flare = flare;
+            }
+            g.traverse(o => { o.renderOrder = 9; });
+            f._mesh = g; f._core = core; f._sheath = sheath; f._ring = ring;
+            this.scene.add(g);
+          }
+          const flick = 0.76 + 0.24 * Math.sin(this.animTime * 42 + f.x * 5);
+          f._core.material.opacity = 0.95 * a * flick;
+          f._sheath.material.opacity = 0.44 * a * flick;
+          f._ring.material.opacity = 0.72 * a;
+          f._ring.scale.setScalar(0.85 + (1 - a) * 0.35);
+          if (f._flare) {
+            f._flare.material.opacity = 0.92 * a * flick;
+            f._flare.scale.setScalar(0.72 + flick * 0.36);
+          }
+        }
+      } else if (f.type === 'oreDeposit') {
+        // PR #37 矿车归巢倾倒金晶矿石：熔炉金光涌动 + 矿车至精炼厂高能金晶传输束 + 飞溅熔金火星
+        const gyR = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+        if (!f._done) {
+          f._done = true;
+          this.particles.ring(f.x, f.y, 0.22, 1.55, 0xffd866, 0.36);
+          for (let i = 0; i < 14; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const sp = 0.9 + Math.random() * 1.9;
+            this.particles.spawn({
+              layer: 'spark',
+              x: f.x + Math.cos(ang) * 0.42, y: gyR + 0.75 + Math.random() * 0.35, z: f.y + Math.sin(ang) * 0.42,
+              vx: Math.cos(ang) * sp, vy: 1.8 + Math.random() * 2.2, vz: Math.sin(ang) * sp,
+              life: 0.46 + Math.random() * 0.22, size: 0.16, sizeEnd: 0.03,
+              col0: 0xfff7c8, col1: 0xffa618, alpha: 0.98, grav: -5.8, bounce: true,
+            });
+          }
+        }
+        if (!f._mesh) {
+          const g = new THREE.Group();
+          const hx = f.hx ?? f.x, hy = f.hy ?? f.y;
+          const gyH = this.terrainField ? Math.max(0, this.terrainField.heightAt(hx, hy)) : 0;
+          const p1 = new THREE.Vector3(hx, gyH + 0.56, hy);
+          const p2 = new THREE.Vector3(f.x, gyR + 0.98, f.y);
+          const len = p1.distanceTo(p2);
+          if (len > 0.2) {
+            const dir = p2.clone().sub(p1).normalize();
+            const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+            const stream = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.06, 0.16, len, 8, 1, true),
+              new THREE.MeshBasicMaterial({ color: 0xffd554, transparent: true, opacity: 0.76, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+            );
+            stream.position.copy(p1).addScaledVector(dir, len * 0.5);
+            stream.quaternion.copy(q);
+            g.add(stream);
+            f._stream = stream;
+          }
+          // 柔边径向熔炉金辉（取代硬边球体，杜绝“橙色气泡”塑料感）
+          const glowTex = typeof document !== 'undefined' ? this.ensureHitGlowTex() : null;
+          const glow = glowTex
+            ? new THREE.Sprite(new THREE.SpriteMaterial({
+                map: glowTex, color: 0xffd058, transparent: true, opacity: 0.90, blending: THREE.AdditiveBlending, depthWrite: false,
+              }))
+            : new THREE.Mesh(
+                new THREE.RingGeometry(0.18, 0.72, 24),
+                new THREE.MeshBasicMaterial({ color: 0xffd058, transparent: true, opacity: 0.52, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+              );
+          if (!glowTex) glow.rotation.x = -Math.PI / 2;
+          glow.position.set(f.x, gyR + 1.05, f.y);
+          glow.scale.setScalar(2.1);
+          g.add(glow);
+          g.traverse(o => { o.renderOrder = 9; });
+          f._mesh = g; f._glow = glow;
+          this.scene.add(g);
+        }
+        const pulse = 0.8 + 0.2 * Math.sin(this.animTime * 28);
+        if (f._stream) f._stream.material.opacity = 0.78 * a * pulse;
+        if (f._glow) {
+          f._glow.material.opacity = 0.86 * a * pulse;
+          f._glow.scale.setScalar(1.75 + (1 - a) * 0.85);
         }
       } else if (f.type === 'spawn') {
         if (!f._done) {

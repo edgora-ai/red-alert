@@ -1139,7 +1139,7 @@ export class World {
         if (heal <= 0) continue;
         u.hp += heal;
         this.credits[b.side] -= heal * ECON.repair.costPerHp;
-        if (this.tickCount % 8 === 0) this.fx.push({ type: 'repair', side: u.side, x: u.x, y: u.y, ttl: 6, max: 6 });
+        if (this.tickCount % 8 === 0) this.fx.push({ type: 'repair', side: u.side, x: u.x, y: u.y, x1: b.x, y1: b.y, ttl: 9, max: 9 });
       }
     }
   }
