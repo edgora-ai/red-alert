@@ -1193,18 +1193,18 @@ export class Renderer {
             ruinedExtra.push(m);
           }
         };
-        // PR #23 断桥河水断口水面（断桥后覆盖原静态桥床，呈现奔涌深蓝河水 + 两岸断口白浪泡沫）
+        // PR #23/#32 断桥河水断口水面：不透明深河蓝遮蔽桥下原始土基，无缝衔接两侧深水河道（避免透出桥下土色）
         const biome = getBiome(w.mapType);
         const chasmWaterMat = new THREE.MeshStandardMaterial({
-          color: new THREE.Color(...biome.waterDeep).lerp(new THREE.Color(...biome.waterShallow), 0.34),
-          roughness: 0.20,
-          metalness: 0.26,
-          emissive: new THREE.Color(...biome.waterShallow),
-          emissiveIntensity: 0.14,
+          color: new THREE.Color(...biome.waterDeep).lerp(new THREE.Color(...biome.waterShallow), 0.10),
+          roughness: 0.16,
+          metalness: 0.30,
+          emissive: new THREE.Color(...biome.waterDeep).multiplyScalar(0.32),
+          emissiveIntensity: 0.18,
         });
-        const foamMat = new THREE.MeshBasicMaterial({ color: 0xaadff0, transparent: true, opacity: 0.30, depthWrite: false });
+        const foamMat = new THREE.MeshBasicMaterial({ color: 0xbef2ff, transparent: true, opacity: 0.24, depthWrite: false });
         if (this.worldFog) applyWorldFog(chasmWaterMat, this.worldFog.uniforms, { hideUnexplored: false });
-        const chasmWater = new THREE.Mesh(new THREE.PlaneGeometry(wdt + 0.35, 8.5), chasmWaterMat);
+        const chasmWater = new THREE.Mesh(new THREE.PlaneGeometry(wdt + 0.45, 8.6), chasmWaterMat);
         chasmWater.rotation.x = -Math.PI / 2;
         chasmWater.position.set(cx, 0.055, 48);
         chasmWater.receiveShadow = true;
@@ -1277,44 +1277,44 @@ export class Renderer {
         for (const m of entry.ruined) m.visible = entry.broken;
         this._clearBridgeDebris(entry);
         if (entry.broken && dt > 0) {
-          // PR #32 动态断桥坠河演出：生成 8 块折断混凝土桥板与扭曲钢桁段分批翻转坠入河心并激起多层水柱
+          // PR #32 动态断桥坠河演出：生成 6 块破损钢筋混凝土桥面块 + 4 根深钢桁梁段分批翻转坠入河心并激起巨浪
           entry.collapseT = 1.45;
           entry.rebuildT = 0;
           entry.splashStage = 0;
-          const deckMat = new THREE.MeshStandardMaterial({ color: 0x5c636a, roughness: 0.85, metalness: 0.28 });
-          const girderMat = new THREE.MeshStandardMaterial({ color: 0x3b444e, roughness: 0.62, metalness: 0.72 });
+          const deckMat = new THREE.MeshStandardMaterial({ color: 0x4b535c, roughness: 0.88, metalness: 0.22 });
+          const girderMat = new THREE.MeshStandardMaterial({ color: 0x2c343d, roughness: 0.58, metalness: 0.78 });
           const wdt = br.width || 5;
           for (let i = 0; i < 6; i++) {
             const z = 44.6 + i * 1.35;
             const side = i % 2 === 0 ? -1 : 1;
-            const slabM = new THREE.Mesh(new THREE.BoxGeometry(wdt * 0.46, 0.24, 1.45), deckMat.clone());
-            slabM.position.set(br.x + side * wdt * 0.22, 0.34, z);
+            const slabM = new THREE.Mesh(new THREE.BoxGeometry(wdt * 0.44, 0.22, 1.32), deckMat.clone());
+            slabM.position.set(br.x + side * wdt * 0.21, 0.34, z);
             slabM.castShadow = true;
             this.scene.add(slabM);
             entry.fallingDebris.push({
               mesh: slabM,
-              delay: Math.abs(z - 48) * 0.06,
-              vx: side * (0.45 + (i % 3) * 0.18),
-              vy: 0.4,
-              vz: (z >= 48 ? 0.35 : -0.35),
-              rx: (z >= 48 ? 1.4 : -1.4),
-              rz: side * 1.15,
+              delay: Math.abs(z - 48) * 0.055,
+              vx: side * (0.42 + (i % 3) * 0.16),
+              vy: 0.35,
+              vz: (z >= 48 ? 0.32 : -0.32),
+              rx: (z >= 48 ? 1.35 : -1.35),
+              rz: side * 1.05,
             });
           }
           for (let i = 0; i < 4; i++) {
             const z = 45.2 + i * 1.9;
             const side = i % 2 === 0 ? -1 : 1;
-            const beamM = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 2.6), girderMat.clone());
-            beamM.position.set(br.x + side * (wdt * 0.42), 1.65, z);
+            const beamM = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 2.2), girderMat.clone());
+            beamM.position.set(br.x + side * (wdt * 0.42), 1.45, z);
             this.scene.add(beamM);
             entry.fallingDebris.push({
               mesh: beamM,
-              delay: Math.abs(z - 48) * 0.05 + 0.08,
-              vx: -side * 0.65,
-              vy: 0.6,
+              delay: Math.abs(z - 48) * 0.05 + 0.06,
+              vx: -side * 0.55,
+              vy: 0.45,
               vz: (z >= 48 ? -0.25 : 0.25),
-              rx: side * 1.9,
-              rz: -side * 2.2,
+              rx: side * 1.8,
+              rz: -side * 2.0,
             });
           }
           deckMat.dispose();
@@ -4399,7 +4399,7 @@ export class Renderer {
       for (const m of entry.ruinedExtra ?? []) {
         this.scene.remove(m);
         m.geometry?.dispose();
-        m.material?.dispose();
+        if (m.material && m.material !== this.waterMat) m.material.dispose();
       }
       if (entry.bar) {
         this.scene.remove(entry.bar);

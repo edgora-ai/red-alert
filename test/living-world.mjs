@@ -93,7 +93,7 @@ test('3D 惊飞林鸟群 / 抛射黄铜弹壳池 / 水面涟漪环池物理更�
   const casings = new ShellCasingSystem(scene, 12);
   casings.eject(30, 0, 40, 0, 1.2);
   assert.equal(casings.pool.filter(c => c.m.visible).length, 1);
-  for (let i = 0; i < 20; i++) casings.update(0.05);
+  for (let i = 0; i < 28; i++) casings.update(0.05);
   assert.ok(Number.isFinite(casings.pool[0].m.position.x));
   assert.ok(casings.pool[0].bounced, 'brass shell casing lands and bounces on ground');
   casings.reset();

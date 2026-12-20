@@ -1560,6 +1560,44 @@ const shots = [
     renderer.render();
     game.paused = true;
   })()`, wait: 2 },
+  { name: 'gameplay-mines-hospital-v32', url: '?ff&map=river&quality=medium&seed=7322', prepare: `(() => {
+    const { world, renderer, ui, game } = window.__dbg;
+    for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) world.fog[world.idx(x, y)] = 2;
+    world.fogVersion++;
+    renderer.setTimeOfDay('dawn');
+    // 展示战地野战医院 + 步兵院区三倍速绿光治疗 + 工程师布设潜伏雷场 + 敌坦踩雷断履 + 西桥动态折断坠河水花
+    const br = world.bridges?.[0];
+    const bx = br ? br.x : 20.5;
+    const hosp = world.addBuilding('player', 'hospital', Math.floor(bx) + 4, 53);
+    const eng = world.addUnit('player', 'engineer', bx + 1.8, 54.5);
+    if (eng) {
+      eng.dir = -1.5;
+      world.issueCommand('player', { type: 'deploy', ids: [eng.id] });
+      game.selection.clear();
+      game.selection.add(eng.id);
+    }
+    const r1 = world.addUnit('player', 'rifle', bx + 4.2, 56.2);
+    const r2 = world.addUnit('player', 'flamer', bx + 6.4, 55.6);
+    if (r1) r1.hp = 68;
+    if (r2) r2.hp = 85;
+    const foeTank = world.addUnit('enemy', 'tyrant', bx - 1.2, 52.8);
+    if (foeTank) { foeTank.hp = 290; foeTank.dir = 1.4; }
+    // 同步渲染让桥体存在，随后触发西桥坍塌并推进 ~0.45s 捕捉断板坠河瞬间
+    renderer.cam.x = bx + 2.4; renderer.cam.y = 51.6;
+    renderer.cam.dist = 19.5;
+    renderer.snapCamera();
+    renderer.render();
+    if (br) br.broken = true;
+    renderer.animDt = 0.05;
+    for (let i = 0; i < 8; i++) renderer.syncBridges();
+    world.fx.push({ type: 'mineBlast', x: bx - 1.2, y: 52.8, r: 2.3, side: 'player', ttl: 20, max: 20 });
+    world.fx.push({ type: 'healPulse', x: bx + 4.2, y: 56.2, ttl: 14, max: 14 });
+    world.fx.push({ type: 'healPulse', x: bx + 6.4, y: 55.6, ttl: 14, max: 14 });
+    ui.update();
+    renderer.render();
+    renderer.render();
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });
