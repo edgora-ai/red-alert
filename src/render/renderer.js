@@ -5141,7 +5141,7 @@ export class Renderer {
       this._qRepMat = new THREE.LineBasicMaterial({ color: 0x4effc8, transparent: true, opacity: 0.72 });
       this._qSpecMat = new THREE.LineBasicMaterial({ color: 0xffd554, transparent: true, opacity: 0.68 });
       this._qPatrolMat = new THREE.LineBasicMaterial({ color: 0x57d7e8, transparent: true, opacity: 0.7 });
-      this._qTick = 0;
+      this._qTick = 9;
     }
     if (++this._qTick % 10 !== 0) return;
     const g = this.qGroup;

@@ -1598,6 +1598,38 @@ const shots = [
     renderer.render();
     game.paused = true;
   })()`, wait: 2 },
+  { name: 'gameplay-pro-rts-ux-v33', url: '?ff&map=river&quality=medium&seed=7333', prepare: `(() => {
+    const { world, renderer, ui, game } = window.__dbg;
+    for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) world.fog[world.idx(x, y)] = 2;
+    world.fogVersion++;
+    renderer.setTimeOfDay('day');
+    // 展示：混编部队多选战术胶囊 + 悬停油料堆 4.2 格橙色爆破圈 + 断履敌坦琥珀六角减速环 + 攻击红线/焊修绿线 + 气垫船尾流白沫水花
+    const bx = 46;
+    const depot = world.addBuilding('neutral', 'fuel_depot', bx + 2, 54);
+    const mlrs = world.addUnit('player', 'mlrs', bx - 3.5, 57.5);
+    if (mlrs) { mlrs.sieged = true; mlrs.dir = -0.5; }
+    const tank1 = world.addUnit('player', 'cheetah', bx - 1.2, 56.8);
+    const tank2 = world.addUnit('player', 'cheetah', bx + 0.4, 57.8);
+    if (tank1) tank1.hp = 290;
+    const eng = world.addUnit('player', 'engineer', bx - 2.4, 58.2);
+    const foe = world.addUnit('enemy', 'tyrant', bx + 3.2, 53.5);
+    if (foe) { foe.hp = 360; foe.cripple = 48; foe.dir = 2.4; }
+    const hover = world.addUnit('player', 'hovercraft', bx - 0.5, 48.2);
+    if (hover) { hover.dir = 0.25; hover.path = [{ x: bx + 8, y: 49 }]; hover.pathi = 0; }
+    if (tank1 && foe) tank1.order = { type: 'attack', targetId: foe.id };
+    if (tank2 && foe) tank2.order = { type: 'attack', targetId: foe.id };
+    if (eng && tank1) eng.order = { type: 'fieldRepair', targetId: tank1.id };
+    game.selection.clear();
+    for (const u of [mlrs, tank1, tank2, eng]) if (u) game.selection.add(u.id);
+    if (depot) game.hoverId = depot.id;
+    renderer.cam.x = bx; renderer.cam.y = 53.5;
+    renderer.cam.dist = 22.5;
+    renderer.snapCamera();
+    renderer._qTick = 9;
+    ui.update();
+    for (let i = 0; i < 6; i++) { renderer.animDt = 0.05; renderer.render(); }
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });
