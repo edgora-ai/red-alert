@@ -1,6 +1,6 @@
 // 侧边建造栏、资源/电力 HUD、消息、选中信息、警报横幅、结算面板、音频设置
 
-import { UNITS, BUILDINGS, UPGRADES, WEAPONS, DAMAGE_MULT, ECON, buildTicks, DIFFS, RIFT, RIFT_MODULES, UNIT_SKILLS, HERO_SKILLS, TICK_RATE, firstWaveTicks } from '../config.js';
+import { UNITS, BUILDINGS, UPGRADES, WEAPONS, DAMAGE_MULT, ECON, VET, buildTicks, DIFFS, RIFT, RIFT_MODULES, UNIT_SKILLS, HERO_SKILLS, TICK_RATE, firstWaveTicks } from '../config.js';
 import { SIDE_COLORS } from './renderer.js';
 import { portraitSvg } from './drama.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
@@ -129,6 +129,14 @@ export function buildHoverCardData(world, e, en = false) {
   if (e.repeatLoop) tags.push({ text: en ? '∞ Loop' : '∞ 循环造兵' });
   if (e.type === 'harvester') tags.push({ text: `${en ? 'Ore' : '载矿'} ${Math.round(e.load || 0)}/${ECON.loadAmount}` });
   if (e.type === 'bunker_civ') tags.push({ text: `${en ? 'Garrison' : '驻军'} ${e.garrison?.length || 0}/${BUILDINGS.bunker_civ.garrisonCap}` });
+  if (e.kind === 'unit' && UNITS[e.type]?.stealth) {
+    const cloaked = !(e.cloak > 0);
+    if (cloaked && (world.spectating || world.replaying || world.allied(me, e.side))) {
+      tags.push({ text: e.type === 'mirage' ? (en ? 'Stealthed · 150% Ambush' : '光学伪装 · 伏击就绪') : (en ? 'Stealthed' : '光学隐形中') });
+    } else if (!cloaked) {
+      tags.push({ text: en ? `Exposed ${Math.ceil(e.cloak / TICK_RATE)}s` : `已现形 ${Math.ceil(e.cloak / TICK_RATE)}s`, warn: true });
+    }
+  }
 
   const NOTES = {
     fuel_depot: en ? 'Shoot to trigger 270 AoE blast, wildfire & chain detonation' : '集火点爆触发 270 范围热压巨爆与连锁殉爆',
@@ -213,6 +221,22 @@ export function collectBattleTicker(world, en = false, windowTicks = 14 * TICK_R
     });
   }
   return recent.reverse();
+}
+
+// PR #40 单兵老兵经验晋升进度计算器（与 VET.thresholds 精准同源，供 #selinfo 金条与单测共用）
+export function unitVetProgress(e, en = false) {
+  if (!e || e.kind !== 'unit' || !e.weapon) return null;
+  const lv = e.level || 0;
+  const xp = Math.max(0, Math.round(e.xp || 0));
+  const th = VET.thresholds || [240, 640];
+  if (lv >= th.length) {
+    return { level: lv, xp, next: th[th.length - 1], pct: 100, maxed: true, label: en ? '★★ Lv3 ACE · MAX' : '★★ Lv3 战区王牌 · 满级' };
+  }
+  const prev = lv > 0 ? th[lv - 1] : 0;
+  const next = th[lv];
+  const pct = Math.max(0, Math.min(100, Math.round(((xp - prev) / Math.max(1, next - prev)) * 100)));
+  const rank = lv === 0 ? (en ? 'Lv1' : 'Lv1 新兵') : (en ? '★ Lv2 Vet' : '★ Lv2 老兵');
+  return { level: lv, xp, next, pct, maxed: false, label: `${rank} · XP ${xp}/${next}` };
 }
 
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
@@ -1385,6 +1409,12 @@ export class UI {
       if (e.juggernaut > 0) html += `　<span style="color:#ff6a42">🔥 ${en ? 'Fusion Rush' : '聚变冲锋'}</span>`;
       if (e.ironCurtain > 0) html += `　<span style="color:#ff667e">🛡 ${en ? 'Iron Curtain' : '铁幕'}</span>`;
       if (e.overclock > 0) html += `　<span style="color:#ffd866">⚡ ${en ? 'Overclock' : '超频'}</span>`;
+      if (e.kind === 'unit' && UNITS[e.type]?.stealth) {
+        const cloaked = !(e.cloak > 0);
+        html += cloaked
+          ? `　<span style="color:#62f4ff">◉ ${e.type === 'mirage' ? (en ? 'Stealthed · 150% Ambush Ready' : '光学伪装 · 首击 150% 伏击就绪') : (en ? 'Optical Stealth Active' : '光学隐形中')}</span>`
+          : `　<span style="color:#ffbe4d">⚠ ${en ? `Exposed (${Math.ceil(e.cloak / TICK_RATE)}s)` : `已暴露现形 (${Math.ceil(e.cloak / TICK_RATE)}s)`}</span>`;
+      }
       if (HERO_SKILLS[e.type]) {
         const hs = locHeroSkill(e.type, HERO_SKILLS[e.type]);
         html += `<br><span style="color:#7ef7ff">${en ? `Press ${keyLabel(binds, 'heroSkill')} for ${hs.name}` : `按 ${keyLabel(binds, 'heroSkill')} 释放「${hs.name}」`}</span>`;
@@ -1406,7 +1436,11 @@ export class UI {
         const memHtml = mems.length
           ? `<ul class="sel-mems">${mems.map(m => `<li><b>${m.clock}</b><span>${en ? m.en : m.zh}</span></li>`).join('')}</ul>`
           : (pBio ? `<div class="sel-bio">“${pBio}”</div>` : '');
-        html += `<div class="sel-dossier"><div class="sel-portrait">${portrait}</div><div class="sel-dossier-body"><div class="sel-dossier-head"><b>${pName}</b>${miracle}</div><div class="sel-service">${unitServiceRecord(e, this.world.tickCount, en)}</div>${bond}${memHtml}</div></div>`;
+        const vetP = unitVetProgress(e, en);
+        const xpHtml = vetP
+          ? `<div class="sel-xp${vetP.maxed ? ' max' : ''}"><span>${vetP.label}</span><div class="sel-xp-bar"><i style="width:${vetP.pct}%"></i></div></div>`
+          : '';
+        html += `<div class="sel-dossier"><div class="sel-portrait">${portrait}</div><div class="sel-dossier-body"><div class="sel-dossier-head"><b>${pName}</b>${miracle}</div><div class="sel-service">${unitServiceRecord(e, this.world.tickCount, en)}</div>${xpHtml}${bond}${memHtml}</div></div>`;
       }
       if (e.kind === 'building' && e.queue?.length) {
         const qName = locItemName(e.queue[0], defOfItem(e.queue[0]).name);

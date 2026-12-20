@@ -1772,3 +1772,11 @@ body.survival-mode #evaComms { top: 132px; }
 }
 .bt-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bt-pin { font-size: 9px; color: #7db4d2; opacity: 0.8; flex: none; }
+
+/* PR #40 选中详情面板单兵老兵 XP 晋升微条 */
+.sel-xp { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 9.6px; color: #e2cb84; }
+.sel-xp.max { color: #ffe26a; font-weight: 700; }
+.sel-xp span { white-space: nowrap; font-family: var(--font-mono, monospace); }
+.sel-xp-bar { flex: 1; height: 4px; background: rgba(255, 224, 120, 0.14); border-radius: 2px; overflow: hidden; }
+.sel-xp-bar i { display: block; height: 100%; background: linear-gradient(90deg, #e0a62e, #ffe678); border-radius: 2px; }
+.sel-xp.max .sel-xp-bar i { background: linear-gradient(90deg, #ffba38, #fff6a8); }
