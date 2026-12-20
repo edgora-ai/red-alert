@@ -34,6 +34,8 @@ export function enterGarrison(world, u, b) {
     xp: u.xp || 0,
     weapon: u.weapon,
     dmgMul: u.dmgMul || 1,
+    bornTick: u.bornTick ?? world.tickCount,
+    kills: u.kills || 0,
     cooldown: 0,
     skillCd: u.skillCd || 0,
   });
@@ -82,6 +84,8 @@ function restoreUnit(world, snap, x, y, hpMul = 1) {
   u.level = snap.level || 0;
   u.xp = snap.xp || 0;
   u.dmgMul = snap.dmgMul || 1;
+  u.bornTick = snap.bornTick ?? world.tickCount;
+  u.kills = snap.kills || 0;
   u.skillCd = snap.skillCd || 0;
   if (snap.load) u.load = snap.load;
   if (snap.maxShield) { u.maxShield = snap.maxShield; u.shield = Math.min(snap.maxShield, (snap.shield || 0) * hpMul); }
@@ -177,6 +181,8 @@ export function embarkUnit(world, u, t) {
     xp: u.xp || 0,
     weapon: u.weapon,
     dmgMul: u.dmgMul || 1,
+    bornTick: u.bornTick ?? world.tickCount,
+    kills: u.kills || 0,
     load: u.load || 0,
     shield: u.shield || 0,
     maxShield: u.maxShield || 0,

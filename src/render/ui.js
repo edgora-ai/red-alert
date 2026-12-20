@@ -16,6 +16,7 @@ import { SURVIVAL_PERK_MAP } from '../sim/survival.js';
 import { entityOnHighGround } from '../sim/terrainOps.js';
 import { cargoUsed } from '../sim/garrison.js';
 import { canUseSmoke } from '../sim/teamplay.js';
+import { unitCallsign, unitServiceRecord } from './livingWorld.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../keybinds.js';
 
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
@@ -1066,6 +1067,9 @@ export class UI {
       if (e.type === 'volkov') html += `<br><span style="color:#ff944d">⚡ ${en ? 'Iron Aura: Allies in 5.5 tiles -15% Damage Taken' : '铁幕光环：5.5 格内友军承伤 -15%'}</span>`;
       if (e.kind === 'unit' && e.order?.type && e.order.type !== 'idle') html += `　${locStance(e.order.type)}`;
       if (e.kind === 'unit' && e.oq?.length) html += en ? `　Queue×${e.oq.length} (Shift)` : `　队列×${e.oq.length}（Shift 追加）`;
+      if (e.kind === 'unit') {
+        html += `<br><span style="color:#a9cde0">🎖 ${unitServiceRecord(e, this.world.tickCount, en)}</span>`;
+      }
       if (e.kind === 'building' && e.queue?.length) {
         const qName = locItemName(e.queue[0], defOfItem(e.queue[0]).name);
         html += `<br>${UPGRADES[e.queue[0]] ? (en ? 'Researching' : '研发中') : (en ? 'Building' : '生产中')}${en ? ': ' : '：'}${qName} ×${e.queue.length}`;
@@ -1182,10 +1186,12 @@ export class UI {
       const eName = locItemName(e.type, def.name);
       const pct = Math.max(0, Math.min(100, (e.hp / e.maxHp) * 100));
       const hgTag = entityOnHighGround(w, e) ? (en ? ' [⛰ HIGH]' : ' [⛰高地]') : '';
-      if (this.el.dockUnit) this.el.dockUnit.textContent = `${eName}${(e.level || 0) > 0 ? ` ★Lv${e.level + 1}` : ''}${e.sieged ? (en ? ' [SIEGE]' : ' [架设]') : ''}${hgTag}`;
+      const csTag = e.kind === 'unit' ? ` · ${unitCallsign(e, en)}` : '';
+      if (this.el.dockUnit) this.el.dockUnit.textContent = `${eName}${csTag}${(e.level || 0) > 0 ? ` ★Lv${e.level + 1}` : ''}${e.sieged ? (en ? ' [SIEGE]' : ' [架设]') : ''}${hgTag}`;
       if (this.el.dockMeta) this.el.dockMeta.textContent = `HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}` +
         (e.maxShield > 0 ? ` · ${en ? 'SHD' : '护盾'} ${Math.ceil(e.shield || 0)}` : '') +
-        (e.kind === 'unit' && e.weapon ? ` · ${en ? 'DMG' : '火力'} ${WEAPONS[e.weapon]?.dmg ?? 0}` : e.type === 'harvester' ? ` · ${en ? 'ORE' : '载矿'} ${Math.round(e.load || 0)}` : '');
+        (e.kind === 'unit' && e.weapon ? ` · ${en ? 'DMG' : '火力'} ${WEAPONS[e.weapon]?.dmg ?? 0}` : e.type === 'harvester' ? ` · ${en ? 'ORE' : '载矿'} ${Math.round(e.load || 0)}` : '') +
+        (e.kind === 'unit' && (e.kills || 0) > 0 ? ` · ${en ? 'KILLS' : '战果'} ${e.kills}` : '');
       if (hpFill) hpFill.style.width = `${pct}%`;
     } else if (sel.length > 1) {
       const hpSum = sel.reduce((s, e) => s + e.hp, 0), maxSum = sel.reduce((s, e) => s + e.maxHp, 0) || 1;
