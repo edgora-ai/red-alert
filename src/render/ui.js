@@ -1188,7 +1188,7 @@ export class UI {
           html += `<br>${en ? 'Right-click map to set rally point' : '右键地图设集结点'}`;
         }
       }
-      if (e.kind === 'building' && e.weapon && (this.world.isLowPower(e.side) || e.stun > 0)) {
+      if (e.kind === 'building' && e.weapon && (this.world.power[e.side]?.low || e.stun > 0)) {
         html += `<br><span style="color:#ffbe4d">⚡ ${e.stun > 0 ? (en ? 'EMP Disabled — Weapon Offline' : 'EMP 瘫痪中 · 防御火力暂时离线') : (en ? 'Low Power — Defense Turret Offline!' : '电力不足 · 防御炮塔已停机！请速补电厂')}</span>`;
       }
       if (e.kind === 'building') {
@@ -1303,7 +1303,7 @@ export class UI {
         (e.kind === 'unit' && e.weapon ? ` · ${en ? 'DMG' : '火力'} ${WEAPONS[e.weapon]?.dmg ?? 0}` : e.type === 'harvester' ? ` · ${en ? 'ORE' : '载矿'} ${Math.round(e.load || 0)}` : '') +
         (e.kind === 'unit' && (e.kills || 0) > 0 ? ` · ${en ? 'KILLS' : '战果'} ${e.kills}` : '') +
         (e.kind === 'building' && e.rally ? ` · ${e.rally.attackMove ? (en ? '⚔ Assault Rally' : '⚔ 攻击集结') : (en ? '⚑ Rally' : '⚑ 集结点')}` : '') +
-        (e.kind === 'building' && e.weapon && (w.isLowPower(e.side) || e.stun > 0) ? ` · ⚡ ${e.stun > 0 ? (en ? 'EMP OFFLINE' : 'EMP瘫痪') : (en ? 'LOW POWER' : '低电停机')}` : '');
+        (e.kind === 'building' && e.weapon && (w.power[e.side]?.low || e.stun > 0) ? ` · ⚡ ${e.stun > 0 ? (en ? 'EMP OFFLINE' : 'EMP瘫痪') : (en ? 'LOW POWER' : '低电停机')}` : '');
       if (hpFill) hpFill.style.width = `${pct}%`;
     } else if (sel.length > 1) {
       const hpSum = sel.reduce((s, e) => s + e.hp, 0), maxSum = sel.reduce((s, e) => s + e.maxHp, 0) || 1;
@@ -1401,7 +1401,7 @@ export class UI {
         this.el.dockCtxLabel.innerHTML = `${bld.repairSelf ? (en ? 'STOP' : '停修') : (en ? 'REPAIR' : '自修')}<kbd>${K('patrol')}</kbd>`;
         b.context.classList.toggle('active', !!bld.repairSelf);
       } else if (loopBld) {
-        this.el.dockCtxLabel.innerHTML = `${loopBld.repeatLoop ? (en ? 'LOOP ON' : '循环 开') : (en ? 'LOOP' : '循环造')}<kbd>${K('deploy')}</kbd>`;
+        this.el.dockCtxLabel.innerHTML = `${en ? 'LOOP' : '循环'}<kbd>${K('deploy')}</kbd>`;
         b.context.classList.toggle('active', !!loopBld.repeatLoop);
       } else if (bld && !BUILDINGS[bld.type]?.neutral) {
         this.el.dockCtxLabel.innerHTML = `${en ? 'SELL' : '变卖'}<kbd>${K('sell')}</kbd>`;

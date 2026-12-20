@@ -2024,8 +2024,8 @@ export class Renderer {
         if (!rec.airShadow && this.contactTex) {
           const ag = new THREE.Group();
           const sh = new THREE.Mesh(
-            new THREE.PlaneGeometry(rec.r * 1.9, rec.r * 1.25),
-            new THREE.MeshBasicMaterial({ map: this.contactTex, color: 0x040a14, transparent: true, opacity: 0.56, depthWrite: false }),
+            new THREE.PlaneGeometry(rec.r * 2.1, rec.r * 1.42),
+            new THREE.MeshBasicMaterial({ map: this.contactTex, color: 0x03070e, transparent: true, opacity: 0.68, depthWrite: false }),
           );
           sh.rotation.x = -Math.PI / 2;
           sh.position.y = 0.032;
@@ -2033,15 +2033,22 @@ export class Renderer {
           const tCol = w.hostile(w.localSide, e.side) ? 0xff6b52 : 0x5ef6ff;
           const footRing = new THREE.Mesh(
             new THREE.RingGeometry(0.32, 0.42, 24),
-            new THREE.MeshBasicMaterial({ color: tCol, transparent: true, opacity: 0.48, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+            new THREE.MeshBasicMaterial({ color: tCol, transparent: true, opacity: 0.56, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
           );
           footRing.rotation.x = -Math.PI / 2;
           footRing.position.y = 0.05;
           footRing.renderOrder = 5;
+          const footDot = new THREE.Mesh(
+            new THREE.CircleGeometry(0.11, 16),
+            new THREE.MeshBasicMaterial({ color: tCol, transparent: true, opacity: 0.78, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+          );
+          footDot.position.z = 0.002;
+          footDot.renderOrder = 5;
+          footRing.add(footDot);
           const tetherGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.05, 0), new THREE.Vector3(0, 1, 0)]);
           const tether = new THREE.Line(
             tetherGeo,
-            new THREE.LineBasicMaterial({ color: tCol, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false }),
+            new THREE.LineBasicMaterial({ color: tCol, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false }),
           );
           tether.renderOrder = 5;
           ag.add(sh, footRing, tether);
@@ -2053,28 +2060,29 @@ export class Renderer {
           rec.airShadow.visible = true;
           rec.airShadow.position.set(e.x, groundY, e.y);
           rec.airShadow.rotation.y = -e.dir;
-          const showTether = this.game?.selection?.has(e.id) || this.game?.hoverId === e.id || e.type === 'kirov' || e.type === 'carrier';
+          const showTether = this.game?.selection?.has(e.id) || this.game?.hoverId === e.id || e.type === 'kirov' || e.type === 'carrier' || e.type === 'gunship';
           const altGap = Math.max(0.2, gy - groundY - 0.15);
           rec.airShadow.userData.footRing.visible = showTether;
           rec.airShadow.userData.tether.visible = showTether;
           if (showTether) rec.airShadow.userData.tether.scale.set(1, altGap, 1);
         }
       }
-      // PR #35 防御塔低电停摆 / EMP 瘫痪 3D 警示闪电标牌（双方进攻/防守态势瞬时可读）
+      // PR #35 防御塔低电停摆 / EMP 瘫痪 3D 警示闪电标牌（动态避让血条高度，双方态势瞬时可读）
       if (e.kind === 'building' && e.weapon) {
         const isOffline = !!(w.power[e.side]?.low || e.stun > 0);
         if (isOffline && typeof document !== 'undefined') {
           if (!rec.offlineIcon) {
             const tex = this._getOfflineBoltTex();
             const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
-            sp.scale.set(0.76, 0.76, 1);
+            sp.scale.set(0.68, 0.68, 1);
             sp.renderOrder = 22;
             rec.group.add(sp);
             rec.offlineIcon = sp;
           }
+          const barShown = e.hp < e.maxHp - 0.5 || this.game?.selection?.has(e.id);
           rec.offlineIcon.visible = true;
-          rec.offlineIcon.position.set(0, rec.topY + 0.56 + Math.sin(this.animTime * 6 + e.id) * 0.07, 0);
-          rec.offlineIcon.material.opacity = 0.68 + 0.32 * Math.sin(this.animTime * 9 + e.id);
+          rec.offlineIcon.position.set(0, rec.topY + (barShown ? 0.94 : 0.64) + Math.sin(this.animTime * 6 + e.id) * 0.06, 0);
+          rec.offlineIcon.material.opacity = 0.72 + 0.28 * Math.sin(this.animTime * 9 + e.id);
         } else if (rec.offlineIcon) {
           rec.offlineIcon.visible = false;
         }
