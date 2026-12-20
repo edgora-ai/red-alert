@@ -298,9 +298,11 @@ export function pickMatchMvp(world) {
   }
   if (!candidates.length) return null;
   candidates.sort((a, b) => {
-    const scoreA = a.kills * 100 + a.level * 120 + (a.miracleMedal ? 80 : 0) + (UNITS[a.type]?.uniqueHero ? 60 : 0);
-    const scoreB = b.kills * 100 + b.level * 120 + (b.miracleMedal ? 80 : 0) + (UNITS[b.type]?.uniqueHero ? 60 : 0);
-    return scoreB - scoreA || a.id - b.id;
+    const armedA = UNITS[a.type]?.weapon ? 1 : 0;
+    const armedB = UNITS[b.type]?.weapon ? 1 : 0;
+    const scoreA = a.kills * 100 + a.level * 120 + (a.miracleMedal ? 80 : 0) + (UNITS[a.type]?.uniqueHero ? 60 : 0) + armedA * 220;
+    const scoreB = b.kills * 100 + b.level * 120 + (b.miracleMedal ? 80 : 0) + (UNITS[b.type]?.uniqueHero ? 60 : 0) + armedB * 220;
+    return scoreB - scoreA || armedB - armedA || a.id - b.id;
   });
   return candidates[0];
 }

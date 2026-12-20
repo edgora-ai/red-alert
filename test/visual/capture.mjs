@@ -1673,11 +1673,48 @@ const shots = [
     world.tickCount = 360 * 30;
     world.stats.player = { kills: 38, lost: 14, killsValue: 24600, mined: 36800, built: 29, superFired: 1, spent: 34200 };
     world.stats.enemy = { kills: 14, lost: 38, killsValue: 10200, mined: 25600, built: 24, superFired: 0, spent: 26800 };
-    const ace = world.unitsOf('player')[0];
+    const ace = world.addUnit('player', 'cheetah', 30, 48);
     if (ace) { ace.kills = 11; ace.level = 2; }
     world.winner = world.teamOf('player');
     world.winReason = '全歼敌军';
     ui.update();
+    game.paused = true;
+  })()`, wait: 2 },
+  // PR #35 循环造兵 ([D]) + 前线红橙色攻击集结点 + 高空飞行器 3D 地面投影/垂直高度标线 + 低电/EMP 离线炮塔闪电标牌
+  { name: 'gameplay-macro-air-v35', url: '?ff&map=plains&quality=medium&seed=7351', prepare: `(() => {
+    const { world, ui, game, renderer } = window.__dbg;
+    const yard = world.buildingsOf('player')[0];
+    const bx = yard ? yard.x + 8 : 34, by = yard ? yard.y : 48;
+    for (let dy = -12; dy <= 12; dy++) for (let dx = -12; dx <= 12; dx++) {
+      const tx = Math.floor(bx + dx), ty = Math.floor(by + dy);
+      if (world.inBounds(tx, ty)) world.tiles[world.idx(tx, ty)] = 0;
+    }
+    world.fog.fill(2); world.fogVersion++;
+    world.credits.player = 6400;
+    const fac = world.addBuilding('player', 'factory', Math.floor(bx - 4), Math.floor(by - 1));
+    const laser = world.addBuilding('player', 'laser', Math.floor(bx + 2), Math.floor(by - 3));
+    const tesla = world.addBuilding('enemy', 'tesla', Math.floor(bx + 6), Math.floor(by + 2));
+    if (fac) {
+      fac.repeatLoop = true;
+      fac.queue = ['cheetah', 'cheetah'];
+      fac.progress = 260;
+      fac.rally = { x: bx + 6.5, y: by - 0.8, attackMove: true };
+      game.selection = new Set([fac.id]);
+    }
+    if (laser) laser.stun = 120; // EMP 离线警示闪电
+    world.power.enemy.low = true; // 红军磁暴塔低电离线警示闪电（同时带受损血条校验无重叠）
+    if (tesla) tesla.hp = tesla.maxHp * 0.72;
+    const kirov = world.addUnit('enemy', 'kirov', bx + 2.4, by + 3.2);
+    if (kirov) kirov.dir = -2.55;
+    const gunship = world.addUnit('player', 'gunship', bx - 1.2, by + 3.8);
+    if (gunship) { gunship.dir = -0.32; }
+    const tank = world.addUnit('player', 'cheetah', bx + 0.6, by + 0.4);
+    if (tank) { tank.dir = -0.18; tank.order = { type: 'attackmove', x: bx + 6.5, y: by - 0.8 }; }
+    renderer.cam.x = bx + 1.2; renderer.cam.y = by + 1.0;
+    renderer.cam.dist = 20.5;
+    renderer.snapCamera();
+    ui.update();
+    for (let i = 0; i < 6; i++) { renderer.animDt = 0.05; renderer.render(); }
     game.paused = true;
   })()`, wait: 2 },
 ];

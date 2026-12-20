@@ -451,6 +451,21 @@ export function translateZhToEn(text) {
   if (mFlank) return `${mFlank[1]} hostile units advancing from ${mFlank[2]} flanks`;
   const mBossSub = text.match(/^(\d+) 个敌军单位多路来袭（含重型终极 Boss）· 守住基地！$/);
   if (mBossSub) return `${mBossSub[1]} hostiles converging (incl. Boss Flagship) · Hold the base!`;
+  const mLoopOn = text.match(/^🔁 (.+)已开启循环造兵/);
+  if (mLoopOn) {
+    const nm = mLoopOn[1] === '兵营' ? 'Barracks' : mLoopOn[1] === '战车工厂' ? 'War Factory' : mLoopOn[1];
+    return `🔁 ${nm}: Loop Production ON (auto-requeues while funded, press D to stop)`;
+  }
+  const mLoopOff = text.match(/^(.+)已关闭循环造兵$/);
+  if (mLoopOff) {
+    const nm = mLoopOff[1] === '兵营' ? 'Barracks' : mLoopOff[1] === '战车工厂' ? 'War Factory' : mLoopOff[1];
+    return `${nm}: Loop Production OFF`;
+  }
+  const mAssaultRally = text.match(/^⚔ (.+)已设为「攻击移动」前线集结点！$/);
+  if (mAssaultRally) {
+    const nm = mAssaultRally[1] === '兵营' ? 'Barracks' : mAssaultRally[1] === '战车工厂' ? 'War Factory' : mAssaultRally[1] === '建造厂' ? 'Construction Yard' : mAssaultRally[1];
+    return `⚔ ${nm}: Attack-Move Frontline Rally set!`;
+  }
   return text;
 }
 

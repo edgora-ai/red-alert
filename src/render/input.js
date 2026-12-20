@@ -436,14 +436,19 @@ export class Input {
     const buildings = this.selectedBuildings();
     if (!units.length && !buildings.length) return;
 
-    // 只选中生产建筑：右键批量设集结点（多选工厂/兵营一次全部改集结）
+    // 只选中生产建筑：右键批量设集结点（Shift+右键或 A+右键设为「攻击移动」前线突击集结点！）
     if (!units.length && buildings.length) {
       let set = 0;
+      const isAssault = !!(queued || this.attackMove);
       for (const b of buildings) {
-        if (BUILDINGS[b.type]?.produces) { w.issueCommand(me, { type: 'rally', id: b.id, x: wx, y: wy }); set++; }
+        if (BUILDINGS[b.type]?.produces) {
+          w.issueCommand(me, { type: 'rally', id: b.id, x: wx, y: wy, attackMove: isAssault });
+          set++;
+        }
       }
       if (set) {
-        this.game.markers.push({ x: wx, y: wy, type: 'move', ttl: 30, max: 30 });
+        this.game.markers.push({ x: wx, y: wy, type: isAssault ? 'attack' : 'move', ttl: 30, max: 30 });
+        if (this.attackMove) { this.attackMove = false; this.updateCursorState(); }
         return;
       }
     }
@@ -933,7 +938,7 @@ export class Input {
             this.updateCursorState();
             return;
           case 'surge': if (!w.observing) w.issueCommand(w.localSide, { type: 'surge' }); this.updateCursorState(); return;
-          case 'attackmove': if (ids.length) this.attackMove = true; this.updateCursorState(); return;
+          case 'attackmove': if (ids.length || this.selectedBuildings().some(b => BUILDINGS[b.type]?.produces)) this.attackMove = true; this.updateCursorState(); return;
           case 'patrol':
             if (this.selectedUnits().some(u => u.type !== 'harvester')) { this.patrolMode = true; this.attackMove = false; this.updateCursorState(); return; }
             {

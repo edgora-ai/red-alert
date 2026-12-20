@@ -8,7 +8,7 @@
     "lan": "node scripts/lan-server.mjs",
     "build": "node scripts/build.mjs",
     "preview:dist": "node scripts/preview.mjs",
-    "test": "node test/smoke.mjs && node --test test/rift.mjs test/gameplay.mjs test/minimap.mjs test/rendering.mjs test/skirmish.mjs test/m5.mjs test/m6.mjs test/hero.mjs test/audio.mjs test/rewards.mjs test/commercial.mjs test/voiceover.mjs test/polish.mjs test/survival-replay.mjs test/lan.mjs test/tactile.mjs test/roguelike-meta.mjs test/strategic-terrain.mjs test/formations-heroes.mjs test/urban-amphibious.mjs test/teamplay-micro.mjs test/living-world.mjs test/biosphere-chronicle.mjs test/ai-tactics.mjs test/prologue-audio-ux.mjs test/world-maps-p2p.mjs test/polish-v30.mjs test/tactical-depth-v31.mjs test/mines-hospital-v32.mjs test/pro-rts-ux-v33.mjs test/airstrike-debrief-v34.mjs",
+    "test": "node test/smoke.mjs && node --test test/rift.mjs test/gameplay.mjs test/minimap.mjs test/rendering.mjs test/skirmish.mjs test/m5.mjs test/m6.mjs test/hero.mjs test/audio.mjs test/rewards.mjs test/commercial.mjs test/voiceover.mjs test/polish.mjs test/survival-replay.mjs test/lan.mjs test/tactile.mjs test/roguelike-meta.mjs test/strategic-terrain.mjs test/formations-heroes.mjs test/urban-amphibious.mjs test/teamplay-micro.mjs test/living-world.mjs test/biosphere-chronicle.mjs test/ai-tactics.mjs test/prologue-audio-ux.mjs test/world-maps-p2p.mjs test/polish-v30.mjs test/tactical-depth-v31.mjs test/mines-hospital-v32.mjs test/pro-rts-ux-v33.mjs test/airstrike-debrief-v34.mjs test/macro-air-clarity-v35.mjs",
     "test:skirmish": "node test/skirmish-play.mjs",
     "bench:pacing": "node test/pacing.mjs",
     "capture": "node test/visual/capture.mjs"

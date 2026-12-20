@@ -150,8 +150,20 @@ export class UI {
     };
 
     if (this.el.selinfo) {
-      // PR #33 多选兵种胶囊点击交互：左键单选该兵种，Shift+左键从编队剔除该兵种
+      // PR #33 多选兵种胶囊点击交互 + PR #35 兵营/车厂循环造兵按钮点击
       this.el.selinfo.onclick = e => {
+        const loopBtn = e.target?.closest?.('.sel-loop-btn[data-loop-id]');
+        if (loopBtn) {
+          if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+          const id = Number(loopBtn.dataset.loopId);
+          this.game.userPlay = true;
+          this.world.issueCommand(this.world.localSide, { type: 'toggleLoop', id });
+          this.sound?.play?.({ type: 'click' });
+          this._selSingleHtml = '';
+          this.updateSelInfo();
+          this.updateDock();
+          return;
+        }
         const pill = e.target?.closest?.('.sel-pill[data-utype]');
         if (!pill || !this.game.selection.size) return;
         const utype = pill.dataset.utype;
@@ -501,8 +513,10 @@ export class UI {
       const loadedTransport = sel.find(e => e.kind === 'unit' && e.side === me && e.cargo?.length > 0);
       const occupiedBunker = sel.find(e => e.kind === 'building' && e.side === me && e.garrison?.length > 0);
       const mineEng = sel.find(e => e.kind === 'unit' && e.side === me && UNITS[e.type]?.capture);
+      const loopBld = b && (b.type === 'barracks' || b.type === 'factory') ? b : null;
       if (mcv || siegeUnit || loadedTransport || occupiedBunker || mineEng) this.input.onKey({ key: '', _action: 'deploy' }, true);
       else if (b && b.hp < b.maxHp) this.input.onKey({ key: '', _action: 'patrol' }, true);
+      else if (loopBld) this.input.onKey({ key: '', _action: 'deploy' }, true);
       else if (b && !BUILDINGS[b.type]?.neutral) this.input.onKey({ key: '', _action: 'sell' }, true);
       else this.input.onKey({ key: '', _action: 'home' }, true);
       this.updateDock();
@@ -1072,6 +1086,7 @@ export class UI {
     const sel = [...this.game.selection].map(id => w.entities.get(id)).filter(Boolean);
     if (!sel.length) {
       this._selMultiSig = '';
+      this._selSingleHtml = '';
       const me = w.localSide;
       const myUnits = w.unitsOf(me);
       const myBlds = w.buildingsOf(me);
@@ -1157,15 +1172,37 @@ export class UI {
         const dk = keyLabel(binds, 'deploy');
         html += `<br><span style="color:#6df2ff">🔧 ${en ? `Field Repair: Right-click wounded vehicle (+24 HP/s free) or building (+35% patch) · Press ${dk} to lay 3 Stealth Mines ($200)` : `战地焊修：右键受损载具免费焊修（+24 HP/s）或建筑 +35% 紧急抢修 · 按 ${dk} 布设 3 枚潜伏反装甲雷场（$200）`}</span>`;
       }
-      if (e.kind === 'building' && BUILDINGS[e.type].produces) html += `<br>${en ? 'Right-click map to set rally point' : '右键地图设集结点'}`;
+      if (e.kind === 'building' && BUILDINGS[e.type].produces) {
+        if ((e.type === 'barracks' || e.type === 'factory') && e.side === this.world.localSide) {
+          const dk = keyLabel(binds, 'deploy');
+          const ak = keyLabel(binds, 'attackmove');
+          const loopLabel = e.repeatLoop
+            ? (en ? `Loop ON [${dk}]` : `循环造兵 · 开 [${dk}]`)
+            : (en ? `Loop OFF [${dk}]` : `循环造兵 · 关 [${dk}]`);
+          const rallyTag = e.rally?.attackMove
+            ? `<span class="sel-rally-tag assault">⚔ ${en ? 'Assault Rally' : '攻击集结'}</span>`
+            : (e.rally ? `<span class="sel-rally-tag">⚑ ${en ? 'Move Rally' : '行军集结'}</span>` : '');
+          html += `<div class="sel-prod-bar"><button type="button" class="sel-loop-btn${e.repeatLoop ? ' on' : ''}" data-loop-id="${e.id}" title="${en ? 'Toggle infinite auto-requeue when funded (excludes unique heroes)' : '资金充足时自动续排同款单位（不含唯一英雄）'}">🔁 ${loopLabel}</button>${rallyTag}</div>`;
+          html += `<div class="sel-multi-hint">${en ? `Right-click: Move Rally · ${ak}/Shift+Right-click: Attack-Move Rally` : `右键设行军集结 · ${ak}/Shift+右键设攻击集结`}</div>`;
+        } else {
+          html += `<br>${en ? 'Right-click map to set rally point' : '右键地图设集结点'}`;
+        }
+      }
+      if (e.kind === 'building' && e.weapon && (this.world.power[e.side]?.low || e.stun > 0)) {
+        html += `<br><span style="color:#ffbe4d">⚡ ${e.stun > 0 ? (en ? 'EMP Disabled — Weapon Offline' : 'EMP 瘫痪中 · 防御火力暂时离线') : (en ? 'Low Power — Defense Turret Offline!' : '电力不足 · 防御炮塔已停机！请速补电厂')}</span>`;
+      }
       if (e.kind === 'building') {
         const rk = keyLabel(binds, 'patrol');
         if (e.repairSelf && e.hp < e.maxHp) html += `　<span class="vet">🔧 ${en ? 'Repairing' : '挂机维修中'}</span>`;
         else if (e.hp < e.maxHp) html += `　<span style="color:var(--dim)">${en ? `Press ${rk} to Repair` : `按 ${rk} 挂机维修`}</span>`;
       }
-      this.el.selinfo.innerHTML = html;
+      if (this._selSingleHtml !== html) {
+        this._selSingleHtml = html;
+        this.el.selinfo.innerHTML = html;
+      }
       return;
     }
+    this._selSingleHtml = '';
     const groups = new Map();
     let vet = 0;
     for (const e of sel) {
@@ -1258,12 +1295,15 @@ export class UI {
       const eName = locItemName(e.type, def.name);
       const pct = Math.max(0, Math.min(100, (e.hp / e.maxHp) * 100));
       const hgTag = entityOnHighGround(w, e) ? (en ? ' [⛰ HIGH]' : ' [⛰高地]') : '';
+      const loopTag = e.kind === 'building' && e.repeatLoop ? (en ? ' [🔁 LOOP]' : ' [🔁循环]') : '';
       const csTag = e.kind === 'unit' ? ` · ${unitCallsign(e, en)}` : '';
-      if (this.el.dockUnit) this.el.dockUnit.textContent = `${eName}${csTag}${(e.level || 0) > 0 ? ` ★Lv${e.level + 1}` : ''}${e.sieged ? (en ? ' [SIEGE]' : ' [架设]') : ''}${hgTag}`;
+      if (this.el.dockUnit) this.el.dockUnit.textContent = `${eName}${csTag}${(e.level || 0) > 0 ? ` ★Lv${e.level + 1}` : ''}${e.sieged ? (en ? ' [SIEGE]' : ' [架设]') : ''}${loopTag}${hgTag}`;
       if (this.el.dockMeta) this.el.dockMeta.textContent = `HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}` +
         (e.maxShield > 0 ? ` · ${en ? 'SHD' : '护盾'} ${Math.ceil(e.shield || 0)}` : '') +
         (e.kind === 'unit' && e.weapon ? ` · ${en ? 'DMG' : '火力'} ${WEAPONS[e.weapon]?.dmg ?? 0}` : e.type === 'harvester' ? ` · ${en ? 'ORE' : '载矿'} ${Math.round(e.load || 0)}` : '') +
-        (e.kind === 'unit' && (e.kills || 0) > 0 ? ` · ${en ? 'KILLS' : '战果'} ${e.kills}` : '');
+        (e.kind === 'unit' && (e.kills || 0) > 0 ? ` · ${en ? 'KILLS' : '战果'} ${e.kills}` : '') +
+        (e.kind === 'building' && e.rally ? ` · ${e.rally.attackMove ? (en ? '⚔ Assault Rally' : '⚔ 攻击集结') : (en ? '⚑ Rally' : '⚑ 集结点')}` : '') +
+        (e.kind === 'building' && e.weapon && (w.power[e.side]?.low || e.stun > 0) ? ` · ⚡ ${e.stun > 0 ? (en ? 'EMP OFFLINE' : 'EMP瘫痪') : (en ? 'LOW POWER' : '低电停机')}` : '');
       if (hpFill) hpFill.style.width = `${pct}%`;
     } else if (sel.length > 1) {
       const hpSum = sel.reduce((s, e) => s + e.hp, 0), maxSum = sel.reduce((s, e) => s + e.maxHp, 0) || 1;
@@ -1283,8 +1323,9 @@ export class UI {
     }
     const b = this.dockBtns;
     const hasCombat = units.some(u => u.weapon);
+    const hasProd = sel.some(e => e.kind === 'building' && e.side === me && BUILDINGS[e.type]?.produces);
     if (b.attackmove) {
-      b.attackmove.disabled = !units.length;
+      b.attackmove.disabled = !units.length && !hasProd;
       b.attackmove.classList.toggle('active', !!this.input.attackMove);
     }
     if (b.patrol) {
@@ -1336,6 +1377,7 @@ export class UI {
       const loadedTransport = units.find(u => u.cargo?.length > 0);
       const occupiedBunker = bld && bld.garrison?.length > 0;
       const mineEng = units.find(u => UNITS[u.type]?.capture);
+      const loopBld = bld && (bld.type === 'barracks' || bld.type === 'factory') ? bld : null;
       b.context.classList.remove('active', 'danger');
       if (mcv) {
         this.el.dockCtxLabel.innerHTML = `${en ? 'DEPLOY' : '展开'}<kbd>${K('deploy')}</kbd>`;
@@ -1358,6 +1400,9 @@ export class UI {
       } else if (bld && bld.hp < bld.maxHp) {
         this.el.dockCtxLabel.innerHTML = `${bld.repairSelf ? (en ? 'STOP' : '停修') : (en ? 'REPAIR' : '自修')}<kbd>${K('patrol')}</kbd>`;
         b.context.classList.toggle('active', !!bld.repairSelf);
+      } else if (loopBld) {
+        this.el.dockCtxLabel.innerHTML = `${en ? 'LOOP' : '循环'}<kbd>${K('deploy')}</kbd>`;
+        b.context.classList.toggle('active', !!loopBld.repeatLoop);
       } else if (bld && !BUILDINGS[bld.type]?.neutral) {
         this.el.dockCtxLabel.innerHTML = `${en ? 'SELL' : '变卖'}<kbd>${K('sell')}</kbd>`;
         b.context.classList.add('danger');

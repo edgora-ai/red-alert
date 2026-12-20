@@ -386,7 +386,8 @@ export class World {
       case 'hold': return this.cmdHold(side, cmd.ids, cmd.queued);
       case 'deploy': return this.cmdDeploy(side, cmd.ids);
       case 'stop': return this.cmdStop(side, cmd.ids);
-      case 'rally': return this.cmdRally(side, cmd.id, cmd.x, cmd.y);
+      case 'rally': return this.cmdRally(side, cmd.id, cmd.x, cmd.y, !!cmd.attackMove);
+      case 'toggleLoop': return this.cmdToggleLoop(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
       case 'sell': return this.cmdSell(side, cmd.id);
       case 'repairBuilding': return this.cmdRepairBuilding(side, cmd.id);
       case 'superstrike': return this.cmdSuper(side, cmd.x, cmd.y);
@@ -908,6 +909,10 @@ export class World {
         evacuateGarrison(this, side, u, false);
         continue;
       }
+      if (u.kind === 'building' && (u.type === 'barracks' || u.type === 'factory')) {
+        this.cmdToggleLoop(side, [u.id]);
+        continue;
+      }
       if (u.kind === 'unit' && u.cargo?.length) {
         unloadTransport(this, side, u, false);
         continue;
@@ -978,9 +983,40 @@ export class World {
     }
   }
 
-  cmdRally(side, id, x, y) {
+  cmdRally(side, id, x, y, attackMove = false) {
     const b = this.entities.get(id);
-    if (b && b.kind === 'building' && b.side === side) b.rally = { x, y };
+    if (b && b.kind === 'building' && b.side === side) {
+      b.rally = attackMove ? { x, y, attackMove: true } : { x, y };
+      if (attackMove && side === this.humanSide) {
+        this.messages.push({ side, text: `⚔ ${BUILDINGS[b.type].name}已设为「攻击移动」前线集结点！`, ttl: 95 });
+      }
+    }
+  }
+
+  // PR #35 兵营/战车工厂无限循环造兵开关（队列完工且资金充足时自动续排同款单位，限非唯一英雄）
+  cmdToggleLoop(side, ids) {
+    let any = false;
+    let turnedOn = false;
+    let firstName = '';
+    for (const id of ids || []) {
+      const b = this.entities.get(id);
+      if (!b || b.kind !== 'building' || b.side !== side || b.dead) continue;
+      if (b.type !== 'barracks' && b.type !== 'factory') continue;
+      b.repeatLoop = !b.repeatLoop;
+      if (!any) { turnedOn = b.repeatLoop; firstName = BUILDINGS[b.type].name; }
+      any = true;
+    }
+    if (any && side === this.humanSide) {
+      this.events.push({ type: 'select', heavy: true });
+      this.messages.push({
+        side,
+        text: turnedOn
+          ? `🔁 ${firstName}已开启循环造兵（资金充足时自动续排，按 D 关闭）`
+          : `${firstName}已关闭循环造兵`,
+        ttl: 110,
+      });
+    }
+    return any;
   }
 
   // 建筑挂机维修开关：按修理厂同价自修（$0.5/HP），R 键切换
@@ -1327,7 +1363,8 @@ export class World {
           const u = this.addUnit(side, type, tx + 0.5, ty + 0.5);
           this.stats[side].built++;
           if (building.rally && u.type !== 'harvester' && (!building.rally.followRift || u.weapon)) {
-            u.order = { type: 'move', ...building.rally };
+            const otype = (building.rally.attackMove && u.weapon) ? 'attackmove' : 'move';
+            u.order = { ...building.rally, type: otype };
             this.setPath(u, building.rally.x, building.rally.y);
           }
           return u;
@@ -1386,6 +1423,15 @@ export class World {
       const u = this.spawnUnitNear(b.side, item, b);
       if (!u) { b.progress = total; return; } // 出口被堵，等待
       b.queue.shift(); b.progress = 0;
+      // PR #35 循环造兵：若产线已开启循环且资金充足，自动续排同款非唯一兵种
+      if (b.repeatLoop && !UNITS[item]?.uniqueHero && b.queue.length < 6) {
+        const check = this.canProduce(b.side, item);
+        if (check.ok) {
+          this.credits[b.side] -= def.cost;
+          this.stats[b.side].spent += def.cost;
+          b.queue.push(item);
+        }
+      }
       this.fx.push({ type: 'spawn', x: u.x, y: u.y, ttl: 6, max: 6 }); // 出兵扬尘（渲染层）
       if (item === 'kirov') {
         // M5 基洛夫升空全图警报广播
