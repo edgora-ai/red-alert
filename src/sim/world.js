@@ -8,7 +8,7 @@ import { findPath, nearestOpen } from './pathfind.js';
 import { updateHarvester, updatePower } from './economy.js';
 import { updateVisibility } from './visibility.js';
 import { resolveSeats, SPAWNS } from './roster.js';
-import { canTargetLayer, effectiveRange, updateCombat, updateProjectiles, splashDamage, fire } from './combat.js';
+import { canTargetLayer, effectiveRange, updateCombat, updateProjectiles, splashDamage, fire, applyDamage } from './combat.js';
 import { initRift, updateRift, castRiftSkill, rallyRift, onRiftKill, pickRiftModule } from './rift.js';
 import { initPowers, castPower, castHeroSkill, updatePowersAndCrates } from './powers.js';
 import { initRewards, onRewardKill, addSurge, triggerSurge, pickTacticalChoice, tickRewards } from './rewards.js';
@@ -25,6 +25,8 @@ import {
   initTeamplay, tickTeamplay, issuePing, transferCredits, deploySmoke,
   scatterUnits, reverseMoveUnits, REVERSE_SPEED_MUL,
 } from './teamplay.js';
+import { initEnvironment, tickEnvironment, spawnSalvageWreck, igniteForestAround } from './environment.js';
+import { initChronicle, onUnitPromoted, onComradeFallen, checkMiracleSurvivor, onCombatKillBond } from './chronicle.js';
 import { pickGroupVoiceClass } from '../voiceCatalog.js';
 
 // 重型履带/机甲载具：行进中可直接碾压敌方步兵
@@ -76,6 +78,8 @@ export class World {
     initPowers(this);
     initRewards(this);
     initTeamplay(this);
+    initEnvironment(this);
+    initChronicle(this);
   }
 
   // ---------- 基础查询 ----------
@@ -209,6 +213,7 @@ export class World {
         const rank = u.level >= 2 ? 'Lv3 精英王牌' : `老兵（Lv${u.level + 1}）`;
         this.messages.push({ side: 'player', text: `★ ${UNITS[u.type].name} 晋升为 ${rank}！`, ttl: 150 });
       }
+      onUnitPromoted(this, u);
     }
   }
 
@@ -285,11 +290,13 @@ export class World {
     if (isEpic) {
       this.fx.push({ type: 'shatter', x: e.x, y: e.y, r: e.kind === 'building' ? Math.max(e.w, e.h) * 0.85 : 1.35, side: e.side, ttl: 42, max: 42 });
     }
-    // 地面载具留下燃烧残骸 + 炮塔殉爆飞天演出；基洛夫坠毁引发二次巨爆
+    // 地面载具留下可打捞实体残骸（避免与旧 wreck 叠放）+ 炮塔殉爆飞天演出；基洛夫坠毁引发二次巨爆
+    const salvagedWreck = spawnSalvageWreck(this, e);
     if (e.kind === 'unit' && !fly && !UNITS[e.type]?.inf) {
-      this.fx.push({ type: 'wreck', x: e.x, y: e.y, ttl: 600, max: 600, heavy });
+      if (!salvagedWreck) this.fx.push({ type: 'wreck', x: e.x, y: e.y, ttl: 600, max: 600, heavy });
       if (heavy) this.fx.push({ type: 'turretPop', x: e.x, y: e.y, side: e.side, ttl: 52, max: 52 });
     }
+    onComradeFallen(this, e);
     if (e.type === 'kirov') {
       this.fx.push({ type: 'kirovCrash', x: e.x, y: e.y, r: UNIT_SKILLS.kirov.crashRadius, ttl: 34, max: 34 });
       splashDamage(this, e.x, e.y, { dmg: UNIT_SKILLS.kirov.crashDmg, dtype: 'shell', splash: UNIT_SKILLS.kirov.crashRadius }, { side: e.side, dead: false, id: -1 }, e.side);
@@ -303,6 +310,7 @@ export class World {
       killer.kills = (killer.kills || 0) + 1;
       const def = this.defOf(e);
       this.addXp(killer, Math.round((def.cost || 300) * 0.3 + (e.maxHp || 100) * 0.35));
+      onCombatKillBond(this, killer, e);
       if (this.rift) onRiftKill(this, e, killer);
       onRewardKill(this, e, killer);
     }
@@ -976,6 +984,7 @@ export class World {
       if (s.kind === 'nuke') {
         this.fallouts.push({ side: s.side, x: s.x, y: s.y, r: ECON.nukeFallout.radius, ttl: ECON.nukeFallout.duration, max: ECON.nukeFallout.duration });
         this.fx.push({ type: 'nukeHit', x: s.x, y: s.y, r: 4.8, ttl: 105, max: 105, side: s.side });
+        igniteForestAround(this, s.x, s.y, 4.6, s.side);
       } else {
         for (const t of this.entities.values()) {
           if (t.dead || t.kind !== 'unit' || !this.hostile(s.side, t.side)) continue;
@@ -1607,6 +1616,12 @@ export class World {
     updatePowersAndCrates(this);
     tickRewards(this);
     tickTeamplay(this);
+    tickEnvironment(this, applyDamage);
+    if (this.tickCount % 15 === 0) {
+      for (const e of this.entities.values()) {
+        if (e.kind === 'unit' && !e.dead) checkMiracleSurvivor(this, e);
+      }
+    }
     if (this.strikeAlarm && --this.strikeAlarm.ttl <= 0) this.strikeAlarm = null;
     this.updateRepairPads();
     this.updateAutoRepair();

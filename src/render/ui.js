@@ -2,6 +2,7 @@
 
 import { UNITS, BUILDINGS, UPGRADES, WEAPONS, buildTicks, DIFFS, RIFT, RIFT_MODULES, UNIT_SKILLS, HERO_SKILLS, TICK_RATE, firstWaveTicks } from '../config.js';
 import { SIDE_COLORS } from './renderer.js';
+import { portraitSvg } from './drama.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
 import { Scoreboard, scoreTeams, resultTable, computeMatchRank, debriefCrestSvg } from './scoreboard.js';
@@ -17,6 +18,7 @@ import { entityOnHighGround } from '../sim/terrainOps.js';
 import { cargoUsed } from '../sim/garrison.js';
 import { canUseSmoke } from '../sim/teamplay.js';
 import { unitCallsign, unitServiceRecord } from './livingWorld.js';
+import { unitPersona } from '../sim/chronicle.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../keybinds.js';
 
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
@@ -1068,7 +1070,19 @@ export class UI {
       if (e.kind === 'unit' && e.order?.type && e.order.type !== 'idle') html += `　${locStance(e.order.type)}`;
       if (e.kind === 'unit' && e.oq?.length) html += en ? `　Queue×${e.oq.length} (Shift)` : `　队列×${e.oq.length}（Shift 追加）`;
       if (e.kind === 'unit') {
-        html += `<br><span style="color:#a9cde0">🎖 ${unitServiceRecord(e, this.world.tickCount, en)}</span>`;
+        const persona = unitPersona(e, this.world);
+        const pName = persona ? (en ? persona.en : persona.zh) : '';
+        const pBio = persona ? (en ? persona.bioEn : persona.bioZh) : '';
+        const portrait = portraitSvg(persona?.portrait || 'armor');
+        const miracle = e.miracleMedal ? `<span class="sel-tag-miracle">✦ ${en ? 'Miracle' : '死里逃生'}</span>` : '';
+        const bond = e.bondPartner
+          ? `<div class="sel-bond">${en ? 'Buddy' : '并肩战友'}：<b>${en ? e.bondPartner.nameEn : e.bondPartner.nameZh}</b>${e.bondPartner.kia ? `<em class="kia">${en ? 'KIA' : '已殉职'}</em>` : ''}</div>`
+          : '';
+        const mems = (e.memories || []).slice(-2);
+        const memHtml = mems.length
+          ? `<ul class="sel-mems">${mems.map(m => `<li><b>${m.clock}</b><span>${en ? m.en : m.zh}</span></li>`).join('')}</ul>`
+          : (pBio ? `<div class="sel-bio">“${pBio}”</div>` : '');
+        html += `<div class="sel-dossier"><div class="sel-portrait">${portrait}</div><div class="sel-dossier-body"><div class="sel-dossier-head"><b>${pName}</b>${miracle}</div><div class="sel-service">${unitServiceRecord(e, this.world.tickCount, en)}</div>${bond}${memHtml}</div></div>`;
       }
       if (e.kind === 'building' && e.queue?.length) {
         const qName = locItemName(e.queue[0], defOfItem(e.queue[0]).name);

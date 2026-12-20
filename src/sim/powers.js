@@ -4,6 +4,7 @@ import { CRATES, ECON, HERO_SKILLS, POWERS, TERRAIN_RULES, TICK_RATE, UNITS, UNI
 import { clamp, dist } from './util.js';
 import { nearestOpen } from './pathfind.js';
 import { applyDamage, splashDamage } from './combat.js';
+import { igniteForestAround } from './environment.js';
 import { addSurge } from './rewards.js';
 import { hasTechUplink } from './terrainOps.js';
 
@@ -538,6 +539,7 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
         splashDamage(world, bx, by, { dmg: spec.dmg, dtype: 'shell', splash: spec.radius }, u, side);
         world.fx.push({ type: 'boom', x: bx, y: by, r: 1.65, ttl: 18, max: 18, shake: i === 0 ? 0.45 : 0.15 });
         world.fx.push({ type: 'carpetFlame', x: bx, y: by, r: 2.1, ttl: 54, max: 54 });
+        igniteForestAround(world, bx, by, 2.6, side);
       }
       u.skillCd = heroSkillCd(u, spec);
       world.events.push({ type: 'boom', big: true, x: u.x, y: u.y });

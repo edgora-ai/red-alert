@@ -25,7 +25,66 @@ const PORTRAITS = {
     <path d="M22 25l10 5 10-5v7l-10 5-10-5z" fill="#ff785a"/>
     <path d="M20 47l12-8 12 8" fill="none" stroke="#ff9a76" stroke-width="2.4"/>
   </svg>`,
+  // PR #28 精致军用单兵与传奇英雄战术通讯头像（头盔/反光面罩/喉麦/军衔肩章/扫描网格）
+  armor: `<svg viewBox="0 0 64 64" aria-hidden="true">
+    <rect x="4" y="4" width="56" height="56" rx="4" fill="rgba(10,24,38,.78)" stroke="rgba(104,218,255,.35)" stroke-width="1.2"/>
+    <path d="M8 16h6M50 16h6M8 48h6M50 48h6" stroke="currentColor" stroke-width="1.2" opacity=".5"/>
+    <path d="M12 58c2-11 9-16 20-16s18 5 20 16" fill="#1d354c" stroke="#6ec6eb" stroke-width="1.4"/>
+    <path d="M24 43l8 6 8-6" fill="none" stroke="#ffd866" stroke-width="1.8"/>
+    <path d="M17 29c0-10 6.5-17 15-17s15 7 15 17v4l-4 7H21l-4-7z" fill="#233b52" stroke="#8ad8ff" stroke-width="1.6"/>
+    <path d="M20 26h24l-2.5 8H22.5z" fill="#102232" stroke="#6df2ff" stroke-width="1.3"/>
+    <path d="M22 28.5h15l-2 2.5H22z" fill="#8cf6ff" opacity=".78"/>
+    <rect x="14" y="25" width="4" height="10" rx="1.5" fill="#4f6c85"/>
+    <rect x="46" y="25" width="4" height="10" rx="1.5" fill="#4f6c85"/>
+    <path d="M46 34c-2 4-6 5.5-11 5.5" fill="none" stroke="#9ec4dc" stroke-width="1.5" stroke-linecap="round"/>
+    <circle cx="34" cy="39.5" r="2" fill="#ffd866"/>
+  </svg>`,
+  infantry: `<svg viewBox="0 0 64 64" aria-hidden="true">
+    <rect x="4" y="4" width="56" height="56" rx="4" fill="rgba(12,24,34,.78)" stroke="rgba(116,226,255,.35)" stroke-width="1.2"/>
+    <path d="M13 58c2-10 9-15 19-15s17 5 19 15" fill="#203848" stroke="#6fc2dc" stroke-width="1.4"/>
+    <path d="M18 28c0-9.5 6-16 14-16s14 6.5 14 16v3l-3 9H21l-3-9z" fill="#2b4252" stroke="#85d2e8" stroke-width="1.6"/>
+    <path d="M16 25h32l-2 4H18z" fill="#182a38" stroke="#ffd468" stroke-width="1.1"/>
+    <path d="M22 29h8l-1 4h-6zM34 29h8l-1 4h-6z" fill="#78f4ff" opacity=".88"/>
+    <path d="M24 38h16l-2 4H26z" fill="#13222e" stroke="#6d92aa" stroke-width="1.2"/>
+  </svg>`,
+  tech: `<svg viewBox="0 0 64 64" aria-hidden="true">
+    <rect x="4" y="4" width="56" height="56" rx="4" fill="rgba(16,24,34,.8)" stroke="rgba(255,212,102,.38)" stroke-width="1.2"/>
+    <path d="M13 58c2-10 9-15 19-15s17 5 19 15" fill="#2b3844" stroke="#e8c36c" stroke-width="1.4"/>
+    <path d="M18 28c0-9 6.5-15.5 14-15.5S46 19 46 28v3l-4 9H22l-4-9z" fill="#3a4a58" stroke="#f0d17d" stroke-width="1.6"/>
+    <rect x="20" y="25" width="24" height="7.5" rx="3" fill="#172430" stroke="#ffd866" stroke-width="1.4"/>
+    <circle cx="27" cy="28.8" r="2.2" fill="#78f4ff"/>
+    <circle cx="37" cy="28.8" r="2.2" fill="#ffd866"/>
+    <path d="M32 12v6M28 15h8" stroke="#ffd866" stroke-width="1.6"/>
+  </svg>`,
+  pilot: `<svg viewBox="0 0 64 64" aria-hidden="true">
+    <rect x="4" y="4" width="56" height="56" rx="4" fill="rgba(10,20,36,.82)" stroke="rgba(100,235,255,.42)" stroke-width="1.2"/>
+    <path d="M12 58c2-11 9-16 20-16s18 5 20 16" fill="#1a2f46" stroke="#6be8ff" stroke-width="1.4"/>
+    <ellipse cx="32" cy="28" rx="14.5" ry="15.5" fill="#213a54" stroke="#8ceeff" stroke-width="1.6"/>
+    <path d="M20 25c3-4 21-4 24 0l-2 10c-5 2.5-15 2.5-20 0z" fill="#0d1e2e" stroke="#6df2ff" stroke-width="1.4"/>
+    <path d="M22 27.5c4-2 12-2 16 0l-1 3.5c-4-1-10-1-14 0z" fill="#7ef9ff" opacity=".82"/>
+    <path d="M26 39h12l-2 6h-8z" fill="#162838" stroke="#7cb4d2" stroke-width="1.2"/>
+  </svg>`,
+  hero_ally: `<svg viewBox="0 0 64 64" aria-hidden="true">
+    <rect x="3" y="3" width="58" height="58" rx="5" fill="rgba(10,28,46,.88)" stroke="#70f2ff" stroke-width="1.5"/>
+    <polygon points="32,7 55,19 51,48 32,57 13,48 9,19" fill="rgba(78,224,255,.08)" stroke="rgba(112,242,255,.32)" stroke-width="1.1"/>
+    <path d="M12 58c2-11 9-16 20-16s18 5 20 16" fill="#183b5c" stroke="#7ef6ff" stroke-width="1.6"/>
+    <path d="M22 44l10 7 10-7" fill="none" stroke="#ffe074" stroke-width="2.2"/>
+    <path d="M18 28c0-9.5 6-16.5 14-16.5S46 18.5 46 28v4l-5 8H23l-5-8z" fill="#1e4466" stroke="#8df6ff" stroke-width="1.7"/>
+    <polygon points="21,26 43,26 39,34 25,34" fill="#6df6ff" opacity=".92"/>
+    <polygon points="32,12 34.5,17 29.5,17" fill="#ffe074"/>
+  </svg>`,
+  hero_soviet: `<svg viewBox="0 0 64 64" aria-hidden="true">
+    <rect x="3" y="3" width="58" height="58" rx="5" fill="rgba(34,12,14,.88)" stroke="#ff6c4e" stroke-width="1.5"/>
+    <path d="M12 58c2-11 9-16 20-16s18 5 20 16" fill="#461b1c" stroke="#ff7a58" stroke-width="1.6"/>
+    <path d="M18 28c0-9.5 6-16 14-16s14 6.5 14 16v5l-5 7H23l-5-7z" fill="#522220" stroke="#ff8e62" stroke-width="1.7"/>
+    <path d="M21 26l11 4 11-4v6l-11 4-11-4z" fill="#ff9e42" opacity=".94"/>
+    <path d="M14 22l4 4M50 22l-4 4" stroke="#70e8ff" stroke-width="2.2" stroke-linecap="round"/>
+  </svg>`,
 };
+
+export function portraitSvg(key = 'armor') {
+  return PORTRAITS[key] || PORTRAITS.armor;
+}
 
 const BOSS_LINES = {
   kirov:   ['警告 · 基洛夫重型飞艇压境', '侦测到红军「基洛夫」重型空中堡垒进入战区！立即调集防空火力拦截！'],
@@ -124,6 +183,15 @@ export class DramaHUD {
     for (const e of events) {
       if (e.type === 'eva') {
         this.showEva(e);
+      } else if (e.type === 'characterComms') {
+        const en = isEn();
+        this.showEva({
+          speaker: e.speaker || 'armor',
+          callsign: en ? e.callsignEn : e.callsignZh,
+          tone: e.tone || 'ally',
+          title: en ? e.titleEn : e.titleZh,
+          text: en ? e.lineEn : e.lineZh,
+        }, 6.8);
       } else if (e.type === 'dramaBanner') {
         this.showBanner(e.level || 'info', e.title, e.sub);
       } else if (e.type === 'objective') {

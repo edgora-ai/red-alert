@@ -301,6 +301,9 @@ export const EN_TEXT_MAP = {
   '请驶近陆地海岸再卸载部队': 'Move closer to land shore before unloading!',
   '⚡ 超导破甲!': '⚡ SUPERCONDUCT SHATTER!',
   '💨 战术烟幕!': '💨 TACTICAL SMOKE!',
+  '🔥 森林起火！烧穿开辟通路': '🔥 FOREST ABLAZE! CARVING NEW CORRIDOR',
+  '⚡ 雷暴过载充能!': '⚡ STORM TESLA OVERCHARGE!',
+  '🎖 绝境生还!': '🎖 MIRACLE SURVIVOR!',
 };
 
 export function translateZhToEn(text) {
@@ -348,6 +351,10 @@ export function translateZhToEn(text) {
     const act = mAiAck[3].includes('协防') ? 'converging to defend!' : 'mobilizing to strike your ping!';
     return `🤝 [${enActor(mAiAck[1])}] Copy! ${mAiAck[2]} allied units ${act}`;
   }
+  const mSalvage = text.match(/^🔧 回收残骸 \+\$(\d+)$/);
+  if (mSalvage) return `🔧 WRECK SALVAGED +$${mSalvage[1]}`;
+  const mRevenge = text.match(/^🔥 替战友复仇 ×(\d+)!$/);
+  if (mRevenge) return `🔥 AVENGING COMRADE ×${mRevenge[1]}!`;
   const mOil = text.match(/^🛢 油井启用 \+\$(\d+)$/);
   if (mOil) return `🛢 OIL DERRICK +$${mOil[1]}`;
   const mDailyTitle = text.match(/^📅 每日战区挑战 · (\d{4}-\d{2}-\d{2})$/);

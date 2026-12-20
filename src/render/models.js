@@ -202,32 +202,32 @@ const BUILDING_BUILDERS = {
 
 const FOLIAGE_PALETTE = {
   standard: {
-    trunk: 0x3b2c1e,
-    pine: [0x172c18, 0x203c20, 0x2c4e26, 0x3b602f],
-    broad: [0x213d1f, 0x2d4f26, 0x1b341a, 0x385e2d, 0x274623],
-    bush: [0x254020, 0x315229, 0x1e361a, 0x3e6232],
-    grass: [0x3d542d, 0x4d6435, 0x5d6a3c],
+    trunk: 0x453322,
+    pine: [0x1c361e, 0x294c29, 0x396332, 0x4f7d3d],
+    broad: [0x284b26, 0x396231, 0x224020, 0x4b773a, 0x33572c],
+    bush: [0x2c4c26, 0x3d6433, 0x244020, 0x4f783e],
+    grass: [0x455f34, 0x58723d, 0x6b7b44],
   },
   river: {
-    trunk: 0x362a20,
-    pine: [0x112b20, 0x193f2c, 0x235438, 0x306a45],
-    broad: [0x183d29, 0x245236, 0x133322, 0x2f6442, 0x1e4830],
-    bush: [0x1c422c, 0x285639, 0x163624, 0x356947],
-    grass: [0x2d5839, 0x3c6b45, 0x4c744d],
+    trunk: 0x3e3024,
+    pine: [0x163628, 0x224f38, 0x2f6846, 0x418256],
+    broad: [0x1f4b33, 0x2e6443, 0x1a402b, 0x3e7b53, 0x27593c],
+    bush: [0x245036, 0x346847, 0x1d422d, 0x457d57],
+    grass: [0x356442, 0x477b51, 0x59865a],
   },
   maze: {
-    trunk: 0x292222,
-    pine: [0x1c211d, 0x262c24, 0x32372a, 0x414432],
-    broad: [0x252822, 0x343227, 0x1d201c, 0x423a29, 0x2c2b23],
-    bush: [0x282b22, 0x363628, 0x1f221d, 0x453d2a],
-    grass: [0x3b3d2d, 0x4b4731, 0x584a34],
+    trunk: 0x322826,
+    pine: [0x232a24, 0x30392e, 0x404736, 0x52563f],
+    broad: [0x2e332b, 0x403e31, 0x262a24, 0x524834, 0x38372c],
+    bush: [0x32362b, 0x444432, 0x282c26, 0x554b35],
+    grass: [0x464835, 0x58533b, 0x67573e],
   },
   plains: {
-    trunk: 0x4a3824,
-    pine: [0x2c401c, 0x3d5222, 0x566427, 0x74732d],
-    broad: [0x4c5822, 0x6f6828, 0x3b481d, 0x8b6e2c, 0x5e5d24],
-    bush: [0x445222, 0x5e6228, 0x36441c, 0x776b2d],
-    grass: [0x58662e, 0x707434, 0x887d3c],
+    trunk: 0x523e28,
+    pine: [0x344c22, 0x4a632a, 0x667830, 0x878738],
+    broad: [0x596728, 0x807930, 0x465623, 0x9e7f34, 0x6e6d2c],
+    bush: [0x506028, 0x6e7330, 0x415022, 0x8a7d36],
+    grass: [0x647535, 0x7e833c, 0x998d44],
   },
 };
 
@@ -369,6 +369,45 @@ export function makePebbles() {
     m.rotation.set(x * 5, z * 7, y * 4);
     g.add(m);
   }
+  return g;
+}
+
+// 河滩湿润鹅卵巨石群（半浸于清澈浅滩与湿沙之间，带圆润磨圆轮廓与苔藓微调，彻底打破直线水岸）
+export function makeShoreBoulder() {
+  const g = new THREE.Group();
+  const rocks = [
+    [0.19, 0x4e5250, 0.00, 0.06, 0.00, [1.35, 0.56, 1.05], 0.52],
+    [0.13, 0x5c5b53, 0.24, 0.04, 0.11, [1.18, 0.48, 0.92], 0.58],
+    [0.10, 0x424a44, -0.20, 0.035, -0.10, [1.22, 0.46, 1.10], 0.48],
+    [0.075, 0x67645a, 0.08, 0.025, -0.22, [1.10, 0.42, 0.95], 0.62],
+  ];
+  for (const [r, col, x, y, z, sc, rough] of rocks) {
+    const m = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(r, 1),
+      mat(col, { rough, metal: 0.05, noWear: true }),
+    );
+    m.position.set(x, y, z);
+    m.scale.set(...sc);
+    m.rotation.set(x * 3, z * 5, y * 4);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    g.add(m);
+  }
+  return g;
+}
+
+// 河滩风化浮木（冲刷至湿沙岸边的灰褐枯木段，赋予自然生态岁月感）
+export function makeDriftwood() {
+  const g = new THREE.Group();
+  const woodMat = mat(0x6b6052, { rough: 0.92, metal: 0.02, noWear: true });
+  const main = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.062, 0.78, 6), woodMat);
+  main.rotation.z = Math.PI / 2 - 0.03;
+  main.position.set(0, 0.038, 0);
+  const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.032, 0.30, 5), woodMat);
+  fork.rotation.z = Math.PI / 2 - 0.42;
+  fork.rotation.y = 0.55;
+  fork.position.set(0.18, 0.065, 0.08);
+  g.add(main, fork);
   return g;
 }
 
