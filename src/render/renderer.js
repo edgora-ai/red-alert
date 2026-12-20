@@ -1515,6 +1515,15 @@ export class Renderer {
     const w = this.world;
     const now = performance.now();
     this.unitBatches.setCamera(this.cam3);
+    // PR #43 收集当前选中友军明确集火的敌方目标 ID（用于在敌军周围绘制 3D 猩红四翼锁敌准星框）
+    const focusTargets = new Set();
+    if (!w.observing && this.game?.selection?.size) {
+      for (const sid of this.game.selection) {
+        const su = w.entities.get(sid);
+        if (!su || su.dead || su.kind !== 'unit' || su.side !== w.localSide) continue;
+        if (su.order?.type === 'attack' && su.order.targetId != null) focusTargets.add(su.order.targetId);
+      }
+    }
     for (const e of w.entities.values()) {
       let rec = this.meshMap.get(e.id);
       if (rec && rec.side !== e.side) {
@@ -1529,6 +1538,7 @@ export class Renderer {
           if (rec.armorArc) rec.armorArc.visible = false;
           if (rec.crippleRing) rec.crippleRing.visible = false;
           if (rec.stealthRing) rec.stealthRing.visible = false;
+          if (rec.targetLock) rec.targetLock.visible = false;
           if (rec.airShadow) rec.airShadow.visible = false;
           if (rec.auraRing) rec.auraRing.visible = false;
           rec.health = rec.hitTime = rec.shownChip = undefined;
@@ -2353,6 +2363,49 @@ export class Renderer {
           rec.stealthRing.visible = false;
         }
       }
+      // PR #43 集火目标 3D 猩红四翼战术锁敌准星框（选中部队右键指定打击目标时立即高亮锁定）
+      const isFocusTarget = focusTargets.has(e.id) && w.hostile(w.localSide, e.side);
+      if (isFocusTarget) {
+        if (!rec.targetLock) {
+          const tg = new THREE.Group();
+          const rad = Math.max(rec.r * 1.28, e.kind === 'building' ? Math.max(e.w || 2, e.h || 2) * 0.76 : 0.88);
+          const arcMat = new THREE.MeshBasicMaterial({
+            color: 0xff3f36, transparent: true, opacity: 0.88,
+            side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+          });
+          const tickMat = new THREE.MeshBasicMaterial({
+            color: 0xffa668, transparent: true, opacity: 0.92,
+            side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+          });
+          for (let k = 0; k < 4; k++) {
+            const a0 = k * (Math.PI / 2);
+            const arc = new THREE.Mesh(new THREE.RingGeometry(rad - 0.085, rad, 10, 1, a0 + 0.18, Math.PI / 2 - 0.36), arcMat);
+            arc.rotation.x = -Math.PI / 2;
+            arc.renderOrder = 10;
+            tg.add(arc);
+            const tick = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.068), tickMat);
+            tick.rotation.x = -Math.PI / 2;
+            tick.rotation.z = -a0;
+            tick.position.set(Math.cos(a0) * (rad + 0.05), 0.004, Math.sin(a0) * (rad + 0.05));
+            tick.renderOrder = 10;
+            tg.add(tick);
+          }
+          tg.userData = { arcMat, tickMat };
+          rec.targetLock = tg;
+          this.scene.add(tg);
+        }
+        rec.targetLock.visible = true;
+        const lockY = (e.kind === 'unit' && UNITS[e.type]?.fly) ? Math.max(groundY + 0.12, gy - 0.08) : (groundY + 0.072);
+        rec.targetLock.position.set(e.x, lockY, e.y);
+        rec.targetLock.rotation.y = -this.animTime * 1.25;
+        const pulse = 0.5 + 0.5 * Math.sin(this.animTime * 8.5);
+        const lockSc = 0.97 + pulse * 0.075;
+        rec.targetLock.scale.set(lockSc, 1, lockSc);
+        rec.targetLock.userData.arcMat.opacity = 0.72 + pulse * 0.26;
+        rec.targetLock.userData.tickMat.opacity = 0.76 + pulse * 0.24;
+      } else if (rec.targetLock) {
+        rec.targetLock.visible = false;
+      }
       // 磁暴/EMP 瘫痪：单位与防御塔僵直冒电火花 + 随机小电弧缠绕
       if (e.stun > 0) {
         if ((rec.stunT = (rec.stunT ?? 0) - dt) <= 0) {
@@ -3176,6 +3229,10 @@ export class Renderer {
     if (rec.stealthRing) {
       this.scene.remove(rec.stealthRing);
       this.disposeModel(rec.stealthRing);
+    }
+    if (rec.targetLock) {
+      this.scene.remove(rec.targetLock);
+      this.disposeModel(rec.targetLock);
     }
     if (rec.siegeRing) {
       this.scene.remove(rec.siegeRing);
