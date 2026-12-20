@@ -2101,11 +2101,11 @@ export class Renderer {
           const sig = `${item}:${qPct}:${e.queue.length}:${e.repeatLoop ? 1 : 0}:${ready ? 1 : 0}`;
           if (!rec.prodBar) {
             const cv = document.createElement('canvas');
-            cv.width = 128; cv.height = 24;
+            cv.width = 160; cv.height = 30;
             const tex = new THREE.CanvasTexture(cv);
             tex.colorSpace = THREE.SRGBColorSpace;
             const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
-            sp.scale.set(1.42, 0.27, 1);
+            sp.scale.set(1.54, 0.29, 1);
             sp.renderOrder = 21;
             rec.group.add(sp);
             rec.prodBar = sp;
@@ -2115,37 +2115,39 @@ export class Renderer {
           if (rec.prodBarSig !== sig) {
             rec.prodBarSig = sig;
             const c = rec.prodBarCv.getContext('2d');
-            c.clearRect(0, 0, 128, 24);
+            c.clearRect(0, 0, 160, 30);
             const accent = ready ? '#ffd85e' : e.repeatLoop ? '#5effb8' : '#58ecff';
-            c.fillStyle = 'rgba(7, 16, 28, 0.86)';
-            c.fillRect(1, 1, 126, 22);
+            c.fillStyle = 'rgba(7, 16, 28, 0.88)';
+            c.fillRect(1, 1, 158, 28);
             c.strokeStyle = accent;
-            c.lineWidth = 1.6;
-            c.strokeRect(1.5, 1.5, 125, 21);
+            c.lineWidth = 2;
+            c.strokeRect(1.5, 1.5, 157, 27);
             // 进度槽底与填充条
-            c.fillStyle = 'rgba(255, 255, 255, 0.12)';
-            c.fillRect(6, 14, 116, 5);
+            c.fillStyle = 'rgba(255, 255, 255, 0.14)';
+            c.fillRect(8, 18, 144, 6);
             c.fillStyle = accent;
-            c.fillRect(6, 14, Math.round(116 * pct / 100), 5);
-            c.fillStyle = 'rgba(255, 255, 255, 0.45)';
-            c.fillRect(6, 14, Math.round(116 * pct / 100), 1.5);
-            // 顶部紧凑战术读数（循环 ∞ / 就绪 ✓ / 进度百分比与队列数）
-            c.font = 'bold 10px monospace';
-            c.fillStyle = '#e8f7ff';
+            c.fillRect(8, 18, Math.round(144 * pct / 100), 6);
+            c.fillStyle = 'rgba(255, 255, 255, 0.48)';
+            c.fillRect(8, 18, Math.round(144 * pct / 100), 2);
+            // 顶部清晰高对比战术读数（循环 ∞ / 就绪 READY / 进度百分比与队列数）
+            c.font = 'bold 12px monospace';
+            c.fillStyle = '#effaff';
             c.textBaseline = 'top';
             c.textAlign = 'left';
             const leftTxt = ready ? 'READY' : (e.repeatLoop ? `∞ ${pct}%` : `${pct}%`);
-            c.fillText(leftTxt, 6, 3);
+            c.fillText(leftTxt, 8, 3);
             if (e.queue.length > 1) {
               c.textAlign = 'right';
               c.fillStyle = accent;
-              c.fillText(`×${e.queue.length}`, 122, 3);
+              c.fillText(`×${e.queue.length}`, 152, 3);
             }
             rec.prodBarTex.needsUpdate = true;
           }
           const barShown = e.hp < e.maxHp - 0.5 || this.game?.selection?.has(e.id);
+          // 战车工厂屋顶含全息载具投影，进度条抬高至投影上方留出纯净间隙
+          const baseLift = e.type === 'factory' ? 1.24 : 0.46;
           rec.prodBar.visible = true;
-          rec.prodBar.position.set(0, rec.topY + (barShown ? 0.66 : 0.40), 0);
+          rec.prodBar.position.set(0, rec.topY + baseLift + (barShown ? 0.28 : 0), 0);
         } else if (rec.prodBar) {
           rec.prodBar.visible = false;
         }
@@ -4658,6 +4660,16 @@ export class Renderer {
             ring.rotation.x = -Math.PI / 2;
             ring.position.set(f.x, gy2 + 0.09, f.y);
             g.add(core, sheath, ring);
+            const glowTex = typeof document !== 'undefined' ? this.ensureHitGlowTex() : null;
+            if (glowTex) {
+              const flare = new THREE.Sprite(new THREE.SpriteMaterial({
+                map: glowTex, color: 0x8effe8, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false,
+              }));
+              flare.position.set(f.x, gy2 + 0.52, f.y);
+              flare.scale.setScalar(0.85);
+              g.add(flare);
+              f._flare = flare;
+            }
             g.traverse(o => { o.renderOrder = 9; });
             f._mesh = g; f._core = core; f._sheath = sheath; f._ring = ring;
             this.scene.add(g);
@@ -4667,6 +4679,10 @@ export class Renderer {
           f._sheath.material.opacity = 0.44 * a * flick;
           f._ring.material.opacity = 0.72 * a;
           f._ring.scale.setScalar(0.85 + (1 - a) * 0.35);
+          if (f._flare) {
+            f._flare.material.opacity = 0.92 * a * flick;
+            f._flare.scale.setScalar(0.72 + flick * 0.36);
+          }
         }
       } else if (f.type === 'oreDeposit') {
         // PR #37 矿车归巢倾倒金晶矿石：熔炉金光涌动 + 矿车至精炼厂高能金晶传输束 + 飞溅熔金火星
@@ -4705,11 +4721,19 @@ export class Renderer {
             g.add(stream);
             f._stream = stream;
           }
-          const glow = new THREE.Mesh(
-            new THREE.SphereGeometry(0.68, 14, 10),
-            new THREE.MeshBasicMaterial({ color: 0xffbe38, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }),
-          );
-          glow.position.set(f.x, gyR + 0.92, f.y);
+          // 柔边径向熔炉金辉（取代硬边球体，杜绝“橙色气泡”塑料感）
+          const glowTex = typeof document !== 'undefined' ? this.ensureHitGlowTex() : null;
+          const glow = glowTex
+            ? new THREE.Sprite(new THREE.SpriteMaterial({
+                map: glowTex, color: 0xffd058, transparent: true, opacity: 0.90, blending: THREE.AdditiveBlending, depthWrite: false,
+              }))
+            : new THREE.Mesh(
+                new THREE.RingGeometry(0.18, 0.72, 24),
+                new THREE.MeshBasicMaterial({ color: 0xffd058, transparent: true, opacity: 0.52, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+              );
+          if (!glowTex) glow.rotation.x = -Math.PI / 2;
+          glow.position.set(f.x, gyR + 1.05, f.y);
+          glow.scale.setScalar(2.1);
           g.add(glow);
           g.traverse(o => { o.renderOrder = 9; });
           f._mesh = g; f._glow = glow;
@@ -4718,8 +4742,8 @@ export class Renderer {
         const pulse = 0.8 + 0.2 * Math.sin(this.animTime * 28);
         if (f._stream) f._stream.material.opacity = 0.78 * a * pulse;
         if (f._glow) {
-          f._glow.material.opacity = 0.58 * a;
-          f._glow.scale.setScalar(0.85 + (1 - a) * 0.65);
+          f._glow.material.opacity = 0.86 * a * pulse;
+          f._glow.scale.setScalar(1.75 + (1 - a) * 0.85);
         }
       } else if (f.type === 'spawn') {
         if (!f._done) {

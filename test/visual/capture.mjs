@@ -1765,6 +1765,46 @@ const shots = [
     if (minimap) { minimap.frame = 0; minimap.update(renderer); }
     game.paused = true;
   })()`, wait: 2 },
+  // PR #37 修理厂全息焊修光束 + 精炼厂卸矿熔金涌动 + 建筑 3D 生产进度浮条 (∞ 循环/队列) + 左下角悬停侦察卡片 (#hoverCard)
+  { name: 'gameplay-diegetic-hover-v37', url: '?ff&map=plains&quality=medium&seed=7371', prepare: `(() => {
+    const { world, ui, game, renderer, minimap } = window.__dbg;
+    const yard = world.buildingsOf('player')[0];
+    const bx = yard ? yard.x + 8 : 34, by = yard ? yard.y : 48;
+    for (let dy = -12; dy <= 12; dy++) for (let dx = -12; dx <= 12; dx++) {
+      const tx = Math.floor(bx + dx), ty = Math.floor(by + dy);
+      if (world.inBounds(tx, ty)) world.tiles[world.idx(tx, ty)] = 0;
+    }
+    world.fog.fill(2); world.fogVersion++;
+    world.addBuilding('player', 'npower', Math.floor(bx - 7), Math.floor(by - 4));
+    const fac = world.addBuilding('player', 'factory', Math.floor(bx - 4), Math.floor(by - 2));
+    const bar = world.addBuilding('player', 'barracks', Math.floor(bx - 6), Math.floor(by + 2));
+    const rep = world.addBuilding('player', 'repair', Math.floor(bx + 1), Math.floor(by + 2));
+    const ref = world.addBuilding('player', 'refinery', Math.floor(bx + 2), Math.floor(by - 3));
+    if (fac) { fac.repeatLoop = true; fac.queue = ['cheetah', 'cheetah', 'cheetah']; fac.progress = 310; }
+    if (bar) { bar.queue = ['rocket', 'rifle']; bar.progress = 140; }
+    const woundedTank = world.addUnit('player', 'cheetah', rep.x + 1.8, rep.y + 0.4);
+    if (woundedTank) { woundedTank.hp = woundedTank.maxHp * 0.56; woundedTank.dir = -2.4; }
+    const harv = world.addUnit('player', 'harvester', ref.x + 1.9, ref.y + 0.5);
+    if (harv) { harv.load = 650; harv.dir = -2.7; }
+    const enemyApoc = world.addUnit('enemy', 'apoc', bx + 5.8, by + 1.2);
+    if (enemyApoc) { enemyApoc.hp = enemyApoc.maxHp * 0.68; enemyApoc.kills = 5; enemyApoc.level = 1; enemyApoc.dir = Math.PI; }
+    // 悬停敌方天启重坦 → 触发左下角非侵入式战术侦察卡片 (#hoverCard)
+    game.hoverId = enemyApoc?.id ?? null;
+    if (woundedTank) game.selection = new Set([woundedTank.id]);
+    // 同步注入修理厂焊修光束 + 精炼厂卸矿熔金流光 + 飘字入账
+    world.fx.push(
+      { type: 'repair', side: 'player', x: woundedTank.x, y: woundedTank.y, x1: rep.x, y1: rep.y, ttl: 9, max: 9 },
+      { type: 'oreDeposit', side: 'player', x: ref.x, y: ref.y, hx: harv.x, hy: harv.y, gain: 700, ttl: 15, max: 16 },
+      { type: 'text', text: '+$700', color: '#ffd866', x: ref.x, y: ref.y - 0.8, ttl: 68, max: 80 },
+    );
+    renderer.cam.x = bx + 0.8; renderer.cam.y = by + 0.4;
+    renderer.cam.dist = 19.5;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 4; i++) { renderer.animDt = 0.04; renderer.render(); }
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });
