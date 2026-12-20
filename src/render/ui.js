@@ -19,7 +19,71 @@ import { cargoUsed } from '../sim/garrison.js';
 import { canUseSmoke } from '../sim/teamplay.js';
 import { unitCallsign, unitServiceRecord } from './livingWorld.js';
 import { unitPersona } from '../sim/chronicle.js';
+import { visibleToPlayer } from '../sim/visibility.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../keybinds.js';
+
+// PR #36 战场态势高优先级可交互警报收集器（纯函数，无 DOM 依赖，支持中英双语零残留测试）
+export function collectTacticalAlerts(world, en = false) {
+  if (!world || world.observing || world.replaying || world.winner) return [];
+  const me = world.localSide;
+  const alerts = [];
+
+  // 1) 敌方高危空中旗舰（基洛夫 / 空天航母）进入视野 → 最高优先级红警，一键定位拦截
+  let foeAir = null;
+  for (const u of world.entities.values()) {
+    if (u.dead || u.kind !== 'unit' || !world.hostile(me, u.side)) continue;
+    if (u.type !== 'kirov' && u.type !== 'carrier') continue;
+    if (!visibleToPlayer(world, u)) continue;
+    foeAir = u;
+    break;
+  }
+  if (foeAir) {
+    alerts.push({
+      kind: 'airThreat', tone: 'danger', x: foeAir.x, y: foeAir.y,
+      label: en
+        ? (foeAir.type === 'carrier' ? '⚠ ENEMY CARRIER' : '⚠ KIROV INBOUND')
+        : (foeAir.type === 'carrier' ? '⚠ 敌方空天航母' : '⚠ 敌方基洛夫来袭'),
+      sub: en ? 'Focus & Intercept' : '点击定位拦截',
+    });
+  }
+
+  // 2) 基地电力不足 → 橙警，一键切至建筑页提醒补电厂
+  if (world.power?.[me]?.low) {
+    alerts.push({
+      kind: 'lowPower', tone: 'warn',
+      label: en ? '⚡ LOW POWER' : '⚡ 电力不足',
+      sub: en ? 'Build Power Plant' : '点击补建电厂',
+    });
+  }
+
+  // 3) 闲置矿车（矿竭或停摆）→ 蓝警，一键选中并拉镜头至矿车
+  const idleHarvs = world.unitsOf(me).filter(u =>
+    u.type === 'harvester' && !u.dead
+    && (!u.order || u.order.type === 'idle')
+    && (!u.harvest || u.harvest.state === 'idle'),
+  );
+  if (idleHarvs.length > 0) {
+    const h = idleHarvs[0];
+    alerts.push({
+      kind: 'idleHarv', tone: 'info', id: h.id, x: h.x, y: h.y,
+      label: en ? `⛏ IDLE HARV ×${idleHarvs.length}` : `⛏ 闲置矿车 ×${idleHarvs.length}`,
+      sub: en ? 'Click to focus' : '点击选中定位',
+    });
+  }
+
+  // 4) 待放置建筑就绪（非星核模式）→ 翠绿提示，点击自动在基地旁快建
+  const readyItem = !world.rift && world.sides?.[me]?.placing;
+  if (readyItem && BUILDINGS[readyItem]) {
+    const bName = locItemName(readyItem, BUILDINGS[readyItem].name);
+    alerts.push({
+      kind: 'readyBuild', tone: 'ok', item: readyItem,
+      label: en ? `🏗 READY · ${bName}` : `🏗 就绪 · ${bName}`,
+      sub: en ? 'Click to place [L]' : '点击快建 [L]',
+    });
+  }
+
+  return alerts.slice(0, 3);
+}
 
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
 function defOfItem(item) { return UNITS[item] || BUILDINGS[item] || UPGRADES[item]; }
@@ -137,6 +201,7 @@ export class UI {
       statsGrid: document.getElementById('statsGrid'),
       tooltip: document.getElementById('tooltip'),
       alertBanner: document.getElementById('alertBanner'),
+      alertStrip: document.getElementById('alertStrip'),
       gameState: document.getElementById('gameState'),
       diffBadge: document.getElementById('diffBadge'),
       fpsBadge: document.getElementById('fpsBadge'),
@@ -148,6 +213,47 @@ export class UI {
       superLabel: document.getElementById('superLabel'),
       superCd: document.getElementById('superCd'),
     };
+
+    if (this.el.alertStrip) {
+      // PR #36 右上角可交互战场态势警报胶囊点击响应
+      this.el.alertStrip.onclick = e => {
+        const btn = e.target?.closest?.('.t-alert[data-kind]');
+        if (!btn || this.world.observing || this.world.winner || this.world.replaying) return;
+        const kind = btn.dataset.kind;
+        this.game.userPlay = true;
+        if (kind === 'airThreat') {
+          this.camera.x = Number(btn.dataset.x);
+          this.camera.y = Number(btn.dataset.y);
+          this.game.userCam = true;
+          this.sound?.play?.({ type: 'select', heavy: true });
+        } else if (kind === 'lowPower') {
+          this.setTab('buildings');
+          const pBtn = this.buttons.get('power') || this.buttons.get('npower');
+          pBtn?.focus?.();
+          this.sound?.play?.({ type: 'click' });
+        } else if (kind === 'idleHarv') {
+          const id = Number(btn.dataset.id);
+          const u = this.world.entities.get(id);
+          if (u && !u.dead) {
+            this.game.selection = new Set([u.id]);
+            this.camera.x = u.x;
+            this.camera.y = u.y;
+            this.game.userCam = true;
+            this.sound?.play?.({ type: 'select', heavy: true });
+            this.updateSelInfo();
+            this.updateDock();
+          }
+        } else if (kind === 'readyBuild') {
+          if (!this.world.issueCommand(this.world.localSide, { type: 'placeNearBase' })) {
+            const yard = this.world.buildingsOf(this.world.localSide)[0];
+            if (yard) { this.camera.x = yard.x; this.camera.y = yard.y; this.game.userCam = true; }
+          }
+          this.sound?.play?.({ type: 'click' });
+        }
+        this._alertSig = '';
+        this.updateAlertStrip();
+      };
+    }
 
     if (this.el.selinfo) {
       // PR #33 多选兵种胶囊点击交互 + PR #35 兵营/车厂循环造兵按钮点击
@@ -915,15 +1021,17 @@ export class UI {
     // 无尽生存模式顶栏波次/肉鸽状态
     this.updateSurvival();
 
-    // 选中信息、1–9 编队栏与底部统一战术指挥坞
+    // 选中信息、1–9 编队栏、右上角可交互警报胶囊与底部统一战术指挥坞
     if (!w.observing && !w.replaying) {
       this.updateSelInfo();
       this.updateGroupBar();
       this.updateDock();
+      this.updateAlertStrip();
     } else {
       if (this.el.cmdDock) this.el.cmdDock.hidden = true;
       if (this.el.groupBar) this.el.groupBar.hidden = true;
       if (this.el.tacticalPicker) this.el.tacticalPicker.hidden = true;
+      if (this.el.alertStrip) this.el.alertStrip.hidden = true;
     }
 
     // 胜负结算（回放模式不弹遮罩，由回放时间轴 bar 掌控）
@@ -1497,5 +1605,20 @@ export class UI {
         }
       }
     }
+  }
+
+  // PR #36 右上角可交互战场态势警报胶囊刷新（签名缓存防 DOM 抖动，点击可靠）
+  updateAlertStrip() {
+    const el = this.el.alertStrip;
+    if (!el) return;
+    const alerts = collectTacticalAlerts(this.world, isEn());
+    el.hidden = !alerts.length;
+    const sig = alerts.map(a => `${a.kind}:${a.label}:${a.id ?? ''}:${a.item ?? ''}`).join('|');
+    if (this._alertSig === sig) return;
+    this._alertSig = sig;
+    if (!alerts.length) { el.innerHTML = ''; return; }
+    el.innerHTML = alerts.map(a =>
+      `<button type="button" class="t-alert ${a.tone}" data-kind="${a.kind}"${a.id != null ? ` data-id="${a.id}"` : ''}${a.x != null ? ` data-x="${a.x.toFixed(1)}" data-y="${a.y.toFixed(1)}"` : ''}><b>${a.label}</b><small>${a.sub}</small></button>`,
+    ).join('');
   }
 }
