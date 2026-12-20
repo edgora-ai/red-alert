@@ -21,6 +21,7 @@ export class Input {
     this.attackMove = false;
     this.reverseMode = false;
     this.groups = {};
+    this.camBookmarks = {};
     this.dragStart = null;
     this.rightDrag = null;
     this.pingDrag = null;
@@ -920,7 +921,8 @@ export class Input {
         if (k.startsWith('arrow')) e.preventDefault?.();
       }
       const w = this.world;
-      const obsAllowed = ['pause', 'home'].includes(action) || ['m', '=', '+', '-', '_', 'f1', 'escape', ' '].includes(k);
+      const isCamBookmark = e.altKey && (/^[1-4]$/.test(k) || /^Digit[1-4]$/.test(e.code || ''));
+      const obsAllowed = ['pause', 'home'].includes(action) || ['m', '=', '+', '-', '_', 'f1', 'escape', ' '].includes(k) || isCamBookmark;
       if ((w.observing || w.replaying) && !obsAllowed) return;
       const ids = this.selectedUnits().map(u => u.id);
       if ((this.game.blinkTarget || this.game.novaTarget || this.game.powerTarget)
@@ -1101,10 +1103,26 @@ export class Input {
           break;
         }
         default: {
-          // 兼容真实键盘 Shift+1..9（e.key 为 '!'/'@'... 而 e.code 为 'Digit1'..'Digit9'）
+          // 兼容真实键盘 Shift/Alt+1..9（e.key 为 '!'/'@'/'¡'... 而 e.code 恒为 'Digit1'..'Digit9'）
           const digit = /^[1-9]$/.test(k) ? k : (/^Digit([1-9])$/.test(e.code || '') ? e.code.slice(5) : '');
           if (digit) {
-            if (e.ctrlKey || e.metaKey) {
+            if (e.altKey && ['1', '2', '3', '4'].includes(digit)) {
+              // PR #42 职业 RTS 镜头位置书签（Shift/Ctrl+Alt+1..4 保存当前视角，Alt+1..4 瞬移回访，含观战/回放模式）
+              if (e.shiftKey || e.ctrlKey || e.metaKey) {
+                this.camBookmarks[digit] = { x: this.cam.x, y: this.cam.y };
+                w.messages.push({ side: w.localSide, text: `📍 已保存镜头书签 #${digit}（按 Alt+${digit} 瞬移）`, ttl: 120 });
+                this.sound?.play?.({ type: 'select' });
+              } else if (this.camBookmarks[digit]) {
+                const bm = this.camBookmarks[digit];
+                this.cam.x = bm.x;
+                this.cam.y = bm.y;
+                this.game.userCam = true;
+                this.sound?.play?.({ type: 'select' });
+              } else {
+                w.messages.push({ side: w.localSide, text: `📍 镜头书签 #${digit} 未设（Shift+Alt+${digit} 保存当前视角）`, ttl: 110 });
+              }
+              e.preventDefault?.();
+            } else if (e.ctrlKey || e.metaKey) {
               this.groups[digit] = ids;
               e.preventDefault?.();
             } else if (e.shiftKey && ids.length) {

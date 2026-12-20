@@ -466,6 +466,10 @@ export function translateZhToEn(text) {
     const nm = mAssaultRally[1] === '兵营' ? 'Barracks' : mAssaultRally[1] === '战车工厂' ? 'War Factory' : mAssaultRally[1] === '建造厂' ? 'Construction Yard' : mAssaultRally[1];
     return `⚔ ${nm}: Attack-Move Frontline Rally set!`;
   }
+  const mCamSave = text.match(/^📍 已保存镜头书签 #(\d+)（按 Alt\+(\d+) 瞬移）$/);
+  if (mCamSave) return `📍 Camera bookmark #${mCamSave[1]} saved (press Alt+${mCamSave[2]} to jump)`;
+  const mCamEmpty = text.match(/^📍 镜头书签 #(\d+) 未设（Shift\+Alt\+(\d+) 保存当前视角）$/);
+  if (mCamEmpty) return `📍 Camera bookmark #${mCamEmpty[1]} empty (press Shift+Alt+${mCamEmpty[2]} to save)`;
   return text;
 }
 
@@ -489,7 +493,7 @@ export function helpManualHtml(lang, keys = {}) {
         <div><b>${k('idle', 'F')}</b> Idle Combat · <b>I</b> Idle Harvester · <b>Y</b> All Combat</div><div><b>${k('deploy', 'D')}</b> Deploy / Siege / Mines / <b>Loop Production</b> · <b>${k('sell', 'X')}</b> Scatter / Sell</div>
         <div><b>U</b> Reverse Armor Move · <b>Z</b> Tactical Smoke</div><div><b>Alt + Left Click</b> 4-Way Team Ping (Allied AI obeys!)</div>
         <div><b>F2 / F3 / F4</b> Commander Powers · <b>${k('superweapon', 'V')}</b> Superweapon</div><div><b>${k('heroSkill', 'W')}</b> Hero Skill · <b>${k('surge', 'T')}</b> Surge · <b>${k('pause', 'P')}</b> Pause · <b>${k('home', 'H')}</b> Base</div>
-        <div><b>${k('tabBuildings', 'B')}/${k('tabInfantry', 'N')}/${k('tabVehicles', 'C')}/${k('tabTech', 'K')}</b> Build Tabs</div><div><b>+/-</b> Speed · <b>F9</b> Quick Save · <b>Space</b> Jump to Alert</div>
+        <div><b>${k('tabBuildings', 'B')}/${k('tabInfantry', 'N')}/${k('tabVehicles', 'C')}/${k('tabTech', 'K')}</b> Build Tabs</div><div><b>Alt+1–4</b> Camera Bookmarks (Shift+Alt+# save) · <b>+/-</b> Speed · <b>F9</b> Save · <b>Space</b> Alert</div>
       </div>
       <div class="help-codex">
         <div class="hc-title">ARMOR &amp; WEAPON COUNTER MATRIX</div>
@@ -523,7 +527,7 @@ export function helpManualHtml(lang, keys = {}) {
       <div><b>${k('idle', 'F')}</b> 空闲部队 · <b>I</b> 空闲矿车 · <b>Y</b> 全军集结</div><div><b>${k('deploy', 'D')}</b> 展开/架设/布雷/<b>循环造兵</b> · <b>${k('sell', 'X')}</b> 散兵/变卖</div>
       <div><b>U</b> 装甲倒车护前甲 · <b>Z</b> 载具战术烟雾弹</div><div><b>Alt + 左键</b> 4 向团战信号轮盘（AI 队友实时响应！）</div>
       <div><b>F2 / F3 / F4</b> 指挥官支援 · <b>${k('superweapon', 'V')}</b> 超级武器</div><div><b>${k('heroSkill', 'W')}</b> 终极技 · <b>${k('surge', 'T')}</b> 狂热 · <b>${k('pause', 'P')}</b> 暂停 · <b>${k('home', 'H')}</b> 基地</div>
-      <div><b>${k('tabBuildings', 'B')}/${k('tabInfantry', 'N')}/${k('tabVehicles', 'C')}/${k('tabTech', 'K')}</b> 建造页切换</div><div><b>+/-</b> 变速 · <b>F9</b> 快存 · <b>空格</b> 跳警报</div>
+      <div><b>${k('tabBuildings', 'B')}/${k('tabInfantry', 'N')}/${k('tabVehicles', 'C')}/${k('tabTech', 'K')}</b> 建造页切换</div><div><b>Alt+1–4</b> 镜头位置书签（Shift+Alt+# 保存）· <b>+/-</b> 变速 · <b>F9</b> 快存 · <b>空格</b> 警报</div>
     </div>
     <div class="help-codex">
       <div class="hc-title">武器与护甲克制速查矩阵</div>
