@@ -480,43 +480,85 @@ export class ScenicWorld {
     }
   }
 
-  // ---------- 极地冰湖漂浮冰排（雪原要塞专属：多边形冰块微起伏漂浮 + 寒蓝水下冰缘） ----------
+  // ---------- 极地冰湖自然碎裂浮冰（不规则折线冰排 + 伴生碎冰屑 + 半透明冰蓝浸水裙边，严禁规则正多边形！） ----------
   buildIceFloes() {
     const w = this.world;
     if (!w || w.mapType !== 'arctic') return;
-    const spots = [];
-    for (let ty = 38; ty <= 58; ty += 3) {
-      for (let tx = 38; tx <= 58; tx += 3) {
-        if (w.tileAt(tx, ty) === T.WATER && w.tileAt(tx - 1, ty) === T.WATER && w.tileAt(tx + 1, ty) === T.WATER
-          && w.tileAt(tx, ty - 1) === T.WATER && w.tileAt(tx, ty + 1) === T.WATER) {
-          spots.push([tx + 0.5, ty + 0.5]);
+    const edgeWater = [];
+    for (let ty = 37; ty <= 59; ty++) {
+      for (let tx = 37; tx <= 59; tx++) {
+        if (w.tileAt(tx, ty) !== T.WATER) continue;
+        // 挑靠近冰湖岸线 1–3 格处的水域，让自然碎裂冰排顺岸漂浮、湖心留出深邃开阔蓝水
+        let landDist = 99;
+        for (let dy = -2; dy <= 2; dy++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            if (w.tileAt(tx + dx, ty + dy) !== T.WATER) {
+              landDist = Math.min(landDist, Math.hypot(dx, dy));
+            }
+          }
+        }
+        if (landDist >= 1.4 && landDist <= 2.9) {
+          edgeWater.push([tx + 0.5, ty + 0.5]);
         }
       }
     }
-    if (!spots.length) return;
-    const topMat = new THREE.MeshStandardMaterial({ color: 0xdff2ff, roughness: 0.42, metalness: 0.08, flatShading: true });
-    const rimMat = new THREE.MeshStandardMaterial({ color: 0x7ec2e4, roughness: 0.35, metalness: 0.14, flatShading: true });
+    if (!edgeWater.length) return;
+    const topMat = new THREE.MeshStandardMaterial({
+      color: 0xd4eaf9, roughness: 0.48, metalness: 0.06, flatShading: true,
+    });
+    const shelfMat = new THREE.MeshStandardMaterial({
+      color: 0x4f92b8, roughness: 0.34, metalness: 0.12, transparent: true, opacity: 0.68, flatShading: true,
+    });
     if (this.fogUniforms) {
       applyWorldFog(topMat, this.fogUniforms);
-      applyWorldFog(rimMat, this.fogUniforms);
+      applyWorldFog(shelfMat, this.fogUniforms);
     }
+    const makeFracturedSlab = (seed, rx, rz, thick, ptsN = 9) => {
+      const sh = new THREE.Shape();
+      for (let k = 0; k < ptsN; k++) {
+        const ang = (k / ptsN) * Math.PI * 2 + (hash2(seed, k, 13) - 0.5) * 0.28;
+        const rMul = 0.52 + hash2(seed, k, 29) * 0.68;
+        const px = Math.cos(ang) * rx * rMul;
+        const py = Math.sin(ang) * rz * rMul;
+        if (k === 0) sh.moveTo(px, py);
+        else sh.lineTo(px, py);
+      }
+      sh.closePath();
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: thick, bevelEnabled: true, bevelThickness: 0.018, bevelSize: 0.03, bevelSegments: 1 });
+      geo.rotateX(-Math.PI / 2);
+      return geo;
+    };
+
     this.iceFloes = [];
-    const pickCount = Math.min(10, spots.length);
-    for (let i = 0; i < pickCount; i++) {
-      const idx = Math.floor((i * spots.length) / pickCount);
-      const [bx, bz] = spots[idx];
-      const rad = 0.62 + ((i * 37) % 10) * 0.07;
+    const chosen = [];
+    for (let i = 0; i < edgeWater.length && chosen.length < 7; i++) {
+      const [bx, bz] = edgeWater[(i * 7 + 3) % edgeWater.length];
+      if (chosen.some(([cx, cz]) => Math.hypot(cx - bx, cz - bz) < 4.2)) continue;
+      chosen.push([bx, bz]);
+    }
+    for (let i = 0; i < chosen.length; i++) {
+      const [bx, bz] = chosen[i];
+      const rx = 0.65 + hash2(i, 1, 71) * 0.75;
+      const rz = 0.42 + hash2(i, 2, 71) * 0.52;
       const g = new THREE.Group();
-      const shelf = new THREE.Mesh(new THREE.CylinderGeometry(rad * 1.12, rad * 1.24, 0.12, 7), rimMat);
-      shelf.position.y = -0.05;
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.94, rad * 1.04, 0.10, 7), topMat);
-      cap.position.y = 0.03;
-      cap.scale.set(1.0, 1.0, 0.82 + ((i * 19) % 5) * 0.07);
+      const shelf = new THREE.Mesh(makeFracturedSlab(i * 17 + 1, rx * 1.18, rz * 1.18, 0.05, 8), shelfMat);
+      shelf.position.y = -0.04;
+      const cap = new THREE.Mesh(makeFracturedSlab(i * 17 + 1, rx, rz, 0.065, 8), topMat);
+      cap.position.y = -0.005;
       g.add(shelf, cap);
-      g.position.set(bx + ((i % 3) - 1) * 0.35, -0.195, bz + (((i * 2) % 3) - 1) * 0.35);
-      g.rotation.y = i * 1.17;
+      // 伴生 2 块不规则碎冰屑（打破孤立几何块感）
+      for (let s = 0; s < 2; s++) {
+        const sAng = hash2(i, s, 91) * Math.PI * 2;
+        const sDist = Math.max(rx, rz) * (0.95 + hash2(i, s, 103) * 0.65);
+        const shard = new THREE.Mesh(makeFracturedSlab(i * 31 + s + 5, 0.16 + hash2(i, s, 41) * 0.22, 0.12 + hash2(i, s, 43) * 0.16, 0.045, 6), topMat);
+        shard.position.set(Math.cos(sAng) * sDist, -0.01, Math.sin(sAng) * sDist);
+        shard.rotation.y = hash2(i, s, 53) * 6.28;
+        g.add(shard);
+      }
+      g.position.set(bx, -0.20, bz);
+      g.rotation.y = hash2(i, 9, 61) * Math.PI * 2;
       this.group.add(g);
-      this.iceFloes.push({ mesh: g, baseY: -0.195, phase: i * 0.93, rotBase: g.rotation.y });
+      this.iceFloes.push({ mesh: g, baseY: -0.20, phase: i * 1.17, rotBase: g.rotation.y });
     }
   }
 
