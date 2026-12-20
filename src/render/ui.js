@@ -1,6 +1,6 @@
 // 侧边建造栏、资源/电力 HUD、消息、选中信息、警报横幅、结算面板、音频设置
 
-import { UNITS, BUILDINGS, UPGRADES, WEAPONS, DAMAGE_MULT, ECON, buildTicks, DIFFS, RIFT, RIFT_MODULES, UNIT_SKILLS, HERO_SKILLS, TICK_RATE, firstWaveTicks } from '../config.js';
+import { UNITS, BUILDINGS, UPGRADES, WEAPONS, DAMAGE_MULT, ECON, VET, buildTicks, DIFFS, RIFT, RIFT_MODULES, UNIT_SKILLS, HERO_SKILLS, TICK_RATE, firstWaveTicks } from '../config.js';
 import { SIDE_COLORS } from './renderer.js';
 import { portraitSvg } from './drama.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
@@ -129,6 +129,14 @@ export function buildHoverCardData(world, e, en = false) {
   if (e.repeatLoop) tags.push({ text: en ? '∞ Loop' : '∞ 循环造兵' });
   if (e.type === 'harvester') tags.push({ text: `${en ? 'Ore' : '载矿'} ${Math.round(e.load || 0)}/${ECON.loadAmount}` });
   if (e.type === 'bunker_civ') tags.push({ text: `${en ? 'Garrison' : '驻军'} ${e.garrison?.length || 0}/${BUILDINGS.bunker_civ.garrisonCap}` });
+  if (e.kind === 'unit' && UNITS[e.type]?.stealth) {
+    const cloaked = !(e.cloak > 0);
+    if (cloaked && (world.spectating || world.replaying || world.allied(me, e.side))) {
+      tags.push({ text: e.type === 'mirage' ? (en ? 'Stealthed · 150% Ambush' : '光学伪装 · 伏击就绪') : (en ? 'Stealthed' : '光学隐形中') });
+    } else if (!cloaked) {
+      tags.push({ text: en ? `Exposed ${Math.ceil(e.cloak / TICK_RATE)}s` : `已现形 ${Math.ceil(e.cloak / TICK_RATE)}s`, warn: true });
+    }
+  }
 
   const NOTES = {
     fuel_depot: en ? 'Shoot to trigger 270 AoE blast, wildfire & chain detonation' : '集火点爆触发 270 范围热压巨爆与连锁殉爆',
@@ -213,6 +221,71 @@ export function collectBattleTicker(world, en = false, windowTicks = 14 * TICK_R
     });
   }
   return recent.reverse();
+}
+
+// PR #40 单兵老兵经验晋升进度计算器（与 VET.thresholds 精准同源，供 #selinfo 金条与单测共用）
+export function unitVetProgress(e, en = false) {
+  if (!e || e.kind !== 'unit' || !e.weapon) return null;
+  const lv = e.level || 0;
+  const xp = Math.max(0, Math.round(e.xp || 0));
+  const th = VET.thresholds || [240, 640];
+  if (lv >= th.length) {
+    return { level: lv, xp, next: th[th.length - 1], pct: 100, maxed: true, label: en ? '★★ Lv3 ACE · MAX' : '★★ Lv3 战区王牌 · 满级' };
+  }
+  const prev = lv > 0 ? th[lv - 1] : 0;
+  const next = th[lv];
+  const pct = Math.max(0, Math.min(100, Math.round(((xp - prev) / Math.max(1, next - prev)) * 100)));
+  const rank = lv === 0 ? (en ? 'Lv1' : 'Lv1 新兵') : (en ? '★ Lv2 Vet' : '★ Lv2 老兵');
+  return { level: lv, xp, next, pct, maxed: false, label: `${rank} · XP ${xp}/${next}` };
+}
+
+// PR #40 电竞观战 / 录像回放顶部双边实时战况对比播报数据（纯函数，支持双语零中文残留测试）
+export function collectCasterSummary(world, en = false) {
+  if (!world || !(world.spectating || world.replaying) || world.rift || world.winner) return null;
+  const teams = world.teams || [];
+  if (teams.length < 2) return null;
+  const entries = teams.map(tm => {
+    const members = (world.sideIds || []).filter(s => world.teamOf(s) === tm);
+    const lead = members[0];
+    const color = SIDE_COLORS[world.paint(lead)] || '#58ecff';
+    const isEnemyFac = world.sides?.[lead]?.faction === 'enemy';
+    const name = members.length === 1
+      ? (isEnemyFac ? (en ? 'RED SOVIET' : '红军重装') : (en ? 'BLUE ALLIED' : '蓝军科技'))
+      : (en ? `TEAM ${tm}` : `${tm} 队联军`);
+    let credits = 0, killsValue = 0, armyValue = 0, harvs = 0;
+    const qCounts = new Map();
+    for (const s of members) {
+      credits += world.credits?.[s] || 0;
+      killsValue += world.stats?.[s]?.killsValue || 0;
+      for (const u of world.unitsOf(s)) {
+        if (u.type === 'harvester') harvs++;
+        else if (u.weapon) armyValue += UNITS[u.type]?.cost || 0;
+      }
+      for (const b of world.buildingsOf(s)) {
+        if (!b.queue?.length) continue;
+        const item = b.queue[0];
+        qCounts.set(item, (qCounts.get(item) || 0) + b.queue.length);
+      }
+    }
+    const queues = [...qCounts.entries()].slice(0, 2).map(([item, n]) => {
+      const def = defOfItem(item);
+      const nm = en ? (EN_ITEMS[item] || def?.name || item) : (def?.name || item);
+      return `${nm}×${n}`;
+    });
+    return { team: tm, leadSide: lead, name, color, credits: Math.round(credits), harvs, armyValue: Math.round(armyValue), killsValue: Math.round(killsValue), queues };
+  });
+  const picked = entries.length === 2
+    ? entries
+    : entries.sort((a, b) => (b.armyValue + b.killsValue * 0.5) - (a.armyValue + a.killsValue * 0.5)).slice(0, 2);
+  const [left, right] = picked;
+  const rawShare = Math.round(((left.armyValue + 200) * 100) / Math.max(1, left.armyValue + right.armyValue + 400));
+  const leftShare = Math.max(12, Math.min(88, rawShare));
+  return {
+    modeTag: world.replaying ? (en ? 'REPLAY' : '录像回放') : (en ? 'LIVE SPEC' : '赛事观战'),
+    left,
+    right,
+    leftShare,
+  };
 }
 
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
@@ -335,6 +408,7 @@ export class UI {
       hoverCard: document.getElementById('hoverCard'),
       swTimers: document.getElementById('swTimers'),
       battleTicker: document.getElementById('battleTicker'),
+      casterBar: document.getElementById('casterBar'),
       gameState: document.getElementById('gameState'),
       diffBadge: document.getElementById('diffBadge'),
       fpsBadge: document.getElementById('fpsBadge'),
@@ -346,6 +420,23 @@ export class UI {
       superLabel: document.getElementById('superLabel'),
       superCd: document.getElementById('superCd'),
     };
+
+    if (this.el.casterBar) {
+      // PR #40 观战/回放播报条点击任意阵营 → 镜头瞬间定位至该方核心基地或主力部队
+      this.el.casterBar.onclick = e => {
+        const btn = e.target?.closest?.('.cb-team[data-side]');
+        if (!btn) return;
+        const side = btn.dataset.side;
+        const blds = this.world.buildingsOf(side);
+        const target = blds.find(b => b.type === 'yard') || blds[0] || this.world.unitsOf(side)[0];
+        if (target) {
+          this.camera.x = target.x;
+          this.camera.y = target.y;
+          this.game.userCam = true;
+          this.sound?.play?.({ type: 'select' });
+        }
+      };
+    }
 
     if (this.el.battleTicker) {
       // PR #39 点击实时战地简报条 → 镜头瞬移至事件坐标
@@ -1177,9 +1268,10 @@ export class UI {
     // 无尽生存模式顶栏波次/肉鸽状态
     this.updateSurvival();
 
-    // 全局超级武器倒计时条与实时战地简报栏（观战/回放模式同样可见）
+    // 全局超级武器倒计时条、实时战地简报栏与观战/回放电竞播报条
     this.updateSuperTimers();
     this.updateBattleTicker();
+    this.updateCasterBar();
 
     // 选中信息、1–9 编队栏、右上角可交互警报胶囊与底部统一战术指挥坞
     if (!w.observing && !w.replaying) {
@@ -1385,6 +1477,12 @@ export class UI {
       if (e.juggernaut > 0) html += `　<span style="color:#ff6a42">🔥 ${en ? 'Fusion Rush' : '聚变冲锋'}</span>`;
       if (e.ironCurtain > 0) html += `　<span style="color:#ff667e">🛡 ${en ? 'Iron Curtain' : '铁幕'}</span>`;
       if (e.overclock > 0) html += `　<span style="color:#ffd866">⚡ ${en ? 'Overclock' : '超频'}</span>`;
+      if (e.kind === 'unit' && UNITS[e.type]?.stealth) {
+        const cloaked = !(e.cloak > 0);
+        html += cloaked
+          ? `　<span style="color:#62f4ff">◉ ${e.type === 'mirage' ? (en ? 'Stealthed · 150% Ambush Ready' : '光学伪装 · 首击 150% 伏击就绪') : (en ? 'Optical Stealth Active' : '光学隐形中')}</span>`
+          : `　<span style="color:#ffbe4d">⚠ ${en ? `Exposed (${Math.ceil(e.cloak / TICK_RATE)}s)` : `已暴露现形 (${Math.ceil(e.cloak / TICK_RATE)}s)`}</span>`;
+      }
       if (HERO_SKILLS[e.type]) {
         const hs = locHeroSkill(e.type, HERO_SKILLS[e.type]);
         html += `<br><span style="color:#7ef7ff">${en ? `Press ${keyLabel(binds, 'heroSkill')} for ${hs.name}` : `按 ${keyLabel(binds, 'heroSkill')} 释放「${hs.name}」`}</span>`;
@@ -1406,7 +1504,11 @@ export class UI {
         const memHtml = mems.length
           ? `<ul class="sel-mems">${mems.map(m => `<li><b>${m.clock}</b><span>${en ? m.en : m.zh}</span></li>`).join('')}</ul>`
           : (pBio ? `<div class="sel-bio">“${pBio}”</div>` : '');
-        html += `<div class="sel-dossier"><div class="sel-portrait">${portrait}</div><div class="sel-dossier-body"><div class="sel-dossier-head"><b>${pName}</b>${miracle}</div><div class="sel-service">${unitServiceRecord(e, this.world.tickCount, en)}</div>${bond}${memHtml}</div></div>`;
+        const vetP = unitVetProgress(e, en);
+        const xpHtml = vetP
+          ? `<div class="sel-xp${vetP.maxed ? ' max' : ''}"><span>${vetP.label}</span><div class="sel-xp-bar"><i style="width:${vetP.pct}%"></i></div></div>`
+          : '';
+        html += `<div class="sel-dossier"><div class="sel-portrait">${portrait}</div><div class="sel-dossier-body"><div class="sel-dossier-head"><b>${pName}</b>${miracle}</div><div class="sel-service">${unitServiceRecord(e, this.world.tickCount, en)}</div>${xpHtml}${bond}${memHtml}</div></div>`;
       }
       if (e.kind === 'building' && e.queue?.length) {
         const qName = locItemName(e.queue[0], defOfItem(e.queue[0]).name);
@@ -1852,5 +1954,30 @@ export class UI {
       const close = jump ? 'button' : 'div';
       return `<${tag} class="bt-row${jump ? ' jump' : ''}" style="--bt-col:${r.color}"><span class="bt-time">${r.clock}</span><span class="bt-text">${r.text}</span>${jump ? '<span class="bt-pin">⌖</span>' : ''}</${close}>`;
     }).join('');
+  }
+
+  // PR #40 电竞观战 / 录像回放顶部双边对比播报条刷新
+  updateCasterBar() {
+    const el = this.el.casterBar;
+    if (!el) return;
+    const en = isEn();
+    const data = collectCasterSummary(this.world, en);
+    el.hidden = !data;
+    if (!data) { this._casterSig = ''; return; }
+    const { left, right, leftShare, modeTag } = data;
+    const sig = `${modeTag}|${left.credits}:${left.armyValue}:${left.killsValue}:${left.queues.join(',')}|${right.credits}:${right.armyValue}:${right.killsValue}:${right.queues.join(',')}`;
+    if (this._casterSig === sig) return;
+    this._casterSig = sig;
+    const renderSide = (tm, cls) => {
+      const qLine = tm.queues.length
+        ? `<div class="cb-queue">${en ? 'Prod: ' : '在产：'}${tm.queues.join(' · ')}</div>`
+        : `<div class="cb-queue" style="opacity:.55">${en ? 'Prod: Idle' : '产线空闲'}</div>`;
+      const head = cls === 'left'
+        ? `<div class="cb-head"><span class="cb-name">${tm.name}</span><span class="cb-funds">$${tm.credits.toLocaleString()}</span></div>`
+        : `<div class="cb-head"><span class="cb-funds">$${tm.credits.toLocaleString()}</span><span class="cb-name">${tm.name}</span></div>`;
+      return `<button type="button" class="cb-team ${cls}" data-side="${tm.leadSide}" style="--cb-col:${tm.color}">${head}<div class="cb-stats"><span>${en ? 'ARMY' : '现役'} $${tm.armyValue.toLocaleString()}</span><span>${en ? 'KILLS' : '战果'} $${tm.killsValue.toLocaleString()}</span><span>${en ? 'HARV' : '矿车'} ×${tm.harvs}</span></div>${qLine}</button>`;
+    };
+    el.innerHTML = `<div class="cb-row">${renderSide(left, 'left')}<div class="cb-vs"><b>VS</b><small>${modeTag}</small></div>${renderSide(right, 'right')}</div>`
+      + `<div class="cb-bar"><i style="width:${leftShare}%;background:${left.color}"></i><i style="width:${100 - leftShare}%;background:${right.color}"></i></div>`;
   }
 }

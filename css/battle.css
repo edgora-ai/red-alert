@@ -1772,3 +1772,47 @@ body.survival-mode #evaComms { top: 132px; }
 }
 .bt-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bt-pin { font-size: 9px; color: #7db4d2; opacity: 0.8; flex: none; }
+
+/* PR #40 选中详情面板单兵老兵 XP 晋升微条 */
+.sel-xp { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 9.6px; color: #e2cb84; }
+.sel-xp.max { color: #ffe26a; font-weight: 700; }
+.sel-xp span { white-space: nowrap; font-family: var(--font-mono, monospace); }
+.sel-xp-bar { flex: 1; height: 4px; background: rgba(255, 224, 120, 0.14); border-radius: 2px; overflow: hidden; }
+.sel-xp-bar i { display: block; height: 100%; background: linear-gradient(90deg, #e0a62e, #ffe678); border-radius: 2px; }
+.sel-xp.max .sel-xp-bar i { background: linear-gradient(90deg, #ffba38, #fff6a8); }
+
+/* PR #40 电竞级观战 / 录像回放顶部双边实时战况对比播报条 (#casterBar) */
+#casterBar {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 25;
+  width: min(740px, calc(100% - 360px)); min-width: 480px;
+  padding: 7px 12px 8px;
+  background: linear-gradient(180deg, rgba(8, 18, 30, 0.94), rgba(5, 12, 22, 0.95));
+  border: 1px solid rgba(102, 194, 240, 0.42);
+  border-top: 2px solid #5eeeff;
+  border-radius: 4px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.58);
+  pointer-events: auto;
+}
+#casterBar[hidden] { display: none; }
+.cb-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
+.cb-team {
+  display: flex; flex-direction: column; gap: 3px; cursor: pointer;
+  padding: 3px 6px; border-radius: 3px; background: transparent; border: none; color: #e4f4ff;
+  transition: background .12s;
+}
+.cb-team:hover { background: rgba(255, 255, 255, 0.06); }
+.cb-team.left { align-items: flex-start; border-left: 3px solid var(--cb-col, #45b7ff); padding-left: 8px; text-align: left; }
+.cb-team.right { align-items: flex-end; border-right: 3px solid var(--cb-col, #ff6254); padding-right: 8px; text-align: right; }
+.cb-head { display: flex; align-items: baseline; gap: 8px; }
+.cb-name { font-family: var(--font-display); font-size: 12px; font-weight: 800; color: var(--cb-col, #58ecff); letter-spacing: 0.04em; }
+.cb-funds { font-family: var(--font-mono, monospace); font-size: 11px; color: #ffe278; font-weight: 700; }
+.cb-stats { display: flex; align-items: center; gap: 8px; font-size: 10px; color: #b5d5ea; font-family: var(--font-mono, monospace); }
+.cb-queue { font-size: 9.8px; color: #7ad8f5; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cb-vs { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 52px; }
+.cb-vs b { font-family: var(--font-display); font-size: 11px; letter-spacing: 0.12em; color: #7ea8c4; }
+.cb-vs small { font-size: 9px; color: #ff7e66; font-weight: 700; letter-spacing: 0.08em; }
+.cb-bar {
+  margin-top: 6px; height: 5px; width: 100%; border-radius: 3px; overflow: hidden;
+  display: flex; background: rgba(255, 255, 255, 0.1);
+}
+.cb-bar i { display: block; height: 100%; transition: width .35s ease; }
