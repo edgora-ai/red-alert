@@ -1099,7 +1099,13 @@ function boot() {
             roomCode: lanRoomCode,
           });
         } else {
-          acc += dt * game.SPEEDS[game.speedIdx];
+          // PR #32 离线单人史诗慢动作余韵（0.42× 柔顺回弹至 1.0×，仅限单人离线，绝不触碰联机/回放确定性）
+          let slowMul = 1;
+          if (game.slowMo > 0) {
+            game.slowMo = Math.max(0, game.slowMo - dt);
+            slowMul = 0.42 + 0.58 * (1 - game.slowMo / 0.58);
+          }
+          acc += dt * game.SPEEDS[game.speedIdx] * slowMul;
           const step = 1 / TICK_RATE;
           let n = 0;
           while (acc >= step && n++ < 12) { match.tick(); acc -= step; }
@@ -1163,10 +1169,15 @@ function boot() {
             game.alertTtl = 2.2;
             game.vignette = Math.min(1, game.vignette + 0.55);
           }
-          if (e.type === 'boom' && e.epic && !lockstep && !replayPlayer) {
+          if (((e.type === 'boom' && e.epic) || e.type === 'superHit' || (e.type === 'fuelBlast' && e.chain)) && !lockstep && !replayPlayer) {
             const dCam = Math.hypot((e.x ?? camera.x) - camera.x, (e.y ?? camera.y) - camera.y);
-            if (dCam < camera.dist * 1.05) {
-              game.hitStop = Math.max(game.hitStop || 0, 0.065);
+            if (dCam < camera.dist * 1.15) {
+              game.hitStop = Math.max(game.hitStop || 0, e.type === 'superHit' ? 0.07 : 0.055);
+              renderer?.triggerImpactPunch?.(e.type === 'superHit' ? 1.15 : 0.8);
+              if (!isHeadless && (now - (game.lastSlowMoAt || 0)) > 11000) {
+                game.lastSlowMoAt = now;
+                game.slowMo = 0.58;
+              }
             }
           }
           if (e.type === 'superHit') {
