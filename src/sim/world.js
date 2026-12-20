@@ -301,6 +301,25 @@ export class World {
       this.fx.push({ type: 'kirovCrash', x: e.x, y: e.y, r: UNIT_SKILLS.kirov.crashRadius, ttl: 34, max: 34 });
       splashDamage(this, e.x, e.y, { dmg: UNIT_SKILLS.kirov.crashDmg, dtype: 'shell', splash: UNIT_SKILLS.kirov.crashRadius }, { side: e.side, dead: false, id: -1 }, e.side);
     }
+    // PR #31 战地油料弹药堆殉爆：高爆冲击波（无差别波及周边目标）+ 引燃林火 + 0.2s 骨牌连锁引爆邻近油料堆
+    if (e.kind === 'building' && BUILDINGS[e.type]?.explosiveTrap) {
+      const fdef = BUILDINGS[e.type];
+      const chain = (e._chainDepth || 0) > 0;
+      const blastR = fdef.blastRadius || 4.2;
+      splashDamage(this, e.x, e.y, { dmg: fdef.blastDmg || 270, dtype: 'shell', splash: blastR }, killer, null);
+      igniteForestAround(this, e.x, e.y, blastR + 0.6, killer?.side || null);
+      this.fx.push({ type: 'fuelBlast', x: e.x, y: e.y, r: blastR, chain, side: killer?.side || null, ttl: 28, max: 28 });
+      this.events.push({ type: 'fuelBlast', x: e.x, y: e.y, chain, side: killer?.side || null });
+      for (const other of this.entities.values()) {
+        if (other.dead || other.kind !== 'building' || !BUILDINGS[other.type]?.explosiveTrap) continue;
+        if (other._chainFuse > 0) continue;
+        if (dist(e.x, e.y, other.x, other.y) <= 5.6) {
+          other._chainFuse = 6;
+          other._chainKiller = killer;
+          other._chainDepth = (e._chainDepth || 0) + 1;
+        }
+      }
+    }
     // 战报与经验
     if (e.kind === 'unit') this.stats[e.side].lost++;
     if (killer && !killer.dead && this.hostile(killer.side, e.side)) {
@@ -706,12 +725,14 @@ export class World {
   cmdAttack(side, ids, targetId, queued = false) {
     const t = this.entities.get(targetId);
     if (!t || this.allied(side, t.side)) return false;
+    const isTrap = t.kind === 'building' && !!BUILDINGS[t.type]?.explosiveTrap;
     for (const id of ids) {
       const u = this.entities.get(id);
       if (!u || u.kind !== 'unit' || u.side !== side || u.dead) continue;
       const def = UNITS[u.type];
-      if (def.capture && t.kind === 'building') { this.cmdCapture(side, [id], targetId, queued); continue; }
-      if (t.side === 'neutral') continue;
+      if (def.capture && t.kind === 'building' && !isTrap) { this.cmdCapture(side, [id], targetId, queued); continue; }
+      if (t.side === 'neutral' && !isTrap) continue;
+      if (isTrap && (!u.weapon || WEAPONS[u.weapon]?.airOnly)) continue;
       if (queued && u.order && u.order.type !== 'idle') { this.queueOrder(u, { type: 'attack', targetId }); continue; }
       u.oq = [];
       u.order = { type: 'attack' };
@@ -769,7 +790,7 @@ export class World {
 
   cmdCapture(side, ids, targetId, queued = false) {
     const target = this.entities.get(targetId);
-    if (target?.kind !== 'building' || this.allied(side, target.side)) return false;
+    if (target?.kind !== 'building' || this.allied(side, target.side) || BUILDINGS[target.type]?.explosiveTrap) return false;
     for (const id of ids) {
       const u = this.entities.get(id);
       if (!u || u.side !== side || u.dead || !UNITS[u.type]?.capture) continue;
@@ -1551,6 +1572,12 @@ export class World {
         } else if (e.weapon) updateCombat(this, e);
         else if (!e.path && (e.order?.type === 'move' || e.order?.type === 'attackmove')) this.arriveAdvance(e);
       } else {
+        if (e._chainFuse > 0) {
+          if (--e._chainFuse <= 0) {
+            this.killEntity(e, e._chainKiller || null);
+            continue;
+          }
+        }
         if (e.buildAnim > 0) e.buildAnim--;
         if (e.garrison?.length) updateGarrisonFire(this, e, fire);
         this.updateProduction(e, this.productionLines[e.side]);
@@ -1793,6 +1820,11 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
       clearRect(w, 25, 37, 3, 3); clearRect(w, 67, 55, 3, 3);
       placeNeutralStructure(w, 'bunker_civ', 26, 38, 4);
       placeNeutralStructure(w, 'bunker_civ', 68, 56, 4);
+      // PR #31 桥头伏击战地油料弹药堆（双堆联动可引发 0.2s 连锁殉爆）
+      for (const [fx, fy] of [[24, 41], [24, 43], [70, 52], [70, 54]]) {
+        clearRect(w, fx, fy, 1, 1);
+        placeNeutralStructure(w, 'fuel_depot', fx, fy, 2);
+      }
       if (w.standardDuel) {
         w.addUnit('enemy', 'tyrant', w.bridges[0].x, 42.5);
         w.addUnit('enemy', 'tyrant', w.bridges[1].x, 53.5);
@@ -1847,10 +1879,20 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
           clearRect(w, bx - 1, by - 1, 4, 4);
           placeNeutralStructure(w, 'bunker_civ', bx, by, 4);
         }
+        // PR #31 废墟都市街口油料弹药堆（四组连锁伏击陷阱，巷战打爆即可震毁驻防据点）
+        for (const [fx, fy] of [[37, 35], [37, 37], [56, 35], [56, 37], [37, 57], [37, 59], [56, 57], [56, 59]]) {
+          clearRect(w, fx, fy, 1, 1);
+          placeNeutralStructure(w, 'fuel_depot', fx, fy, 2);
+        }
       } else {
         clearRect(w, 30, 55, 3, 3); clearRect(w, 62, 37, 3, 3);
         placeNeutralStructure(w, 'bunker_civ', 31, 56, 4);
         placeNeutralStructure(w, 'bunker_civ', 63, 38, 4);
+        // PR #31 对称中场要冲战地油料弹药堆（双桶串联，可远程点爆伏击敌方装甲纵队）
+        for (const [fx, fy] of [[28, 52], [26, 52], [66, 43], [68, 43]]) {
+          clearRect(w, fx, fy, 1, 1);
+          placeNeutralStructure(w, 'fuel_depot', fx, fy, 2);
+        }
       }
     }
   }

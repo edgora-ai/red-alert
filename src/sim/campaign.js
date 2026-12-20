@@ -318,6 +318,9 @@ export class CampaignDirector {
             bunker.garrison.push(g.id);
           }
         }
+        // PR #31 序章前沿地堡旁联动油料弹药堆（点射引爆即可顺势炸穿敌军先锋）
+        addBuildingNear(w, 'neutral', 'fuel_depot', fx + 2.4, fy + 0.5);
+        addBuildingNear(w, 'neutral', 'fuel_depot', fx + 2.4, fy + 2.6);
       }
       const vanguardFoes = [];
       for (const [t, dx, dy] of [['tyrant', -2.2, 2.4], ['cheetah', 2.0, 2.8], ['rifle', -0.8, 3.6], ['rifle', 1.2, 3.4]]) {

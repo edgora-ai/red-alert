@@ -1562,3 +1562,57 @@ export function buildCadHovercraft(side) {
 
   return g;
 }
+
+// 22) 战地油料弹药堆 (fuel_depot — 1×1 钢制防爆托盘 + 4 桶深红/警戒橙压筋钢制油桶 + 军火箱 + 闪烁红色爆燃警示灯)
+export function buildCadFuelDepot(side, slab) {
+  const M = makeMats(side);
+  const g = new THREE.Group();
+
+  // 紧凑工业钢制防爆托盘底座 + 四周黄黑警戒边缘（无厚重混凝土块，更像前线空投/路边堆放）
+  g.add(sculptPlan(octPts(0.45, 0.45, 0.08), 0.09, M.steelDark, { y: 0, topScale: 0.96, bevel: 0.01 }));
+  g.add(box(0.84, 0.035, 0.06, M.crane, 0, 0.095, 0.40));
+  g.add(box(0.84, 0.035, 0.06, M.crane, 0, 0.095, -0.40));
+  g.add(box(0.06, 0.035, 0.74, M.crane, 0.40, 0.095, 0));
+  g.add(box(0.06, 0.035, 0.74, M.crane, -0.40, 0.095, 0));
+
+  const drumRed = new THREE.MeshStandardMaterial({ color: 0xb8221a, roughness: 0.42, metalness: 0.56 });
+  const drumOrg = new THREE.MeshStandardMaterial({ color: 0xd9561a, roughness: 0.44, metalness: 0.52 });
+  const bandMat = new THREE.MeshStandardMaterial({ color: 0xf2d24b, roughness: 0.50, metalness: 0.25 });
+  const crateMat = new THREE.MeshStandardMaterial({ color: 0x4b5839, roughness: 0.68, metalness: 0.22 });
+  const strobeMat = new THREE.MeshStandardMaterial({
+    color: 0xff3b24,
+    emissive: new THREE.Color(0xff2c18),
+    emissiveIntensity: 2.2,
+    roughness: 0.25,
+    metalness: 0.1,
+  });
+
+  // 3 桶竖置 55 加仑压筋钢制油桶 + 1 桶斜置钢桶（双加强压筋环 + 顶部注油口盖 + 醒目警戒腰带）
+  const drums = [
+    [-0.18, -0.17, drumRed, 0.44],
+    [0.16, -0.16, drumOrg, 0.44],
+    [-0.17, 0.16, drumRed, 0.44],
+  ];
+  for (const [dx, dz, mat, h] of drums) {
+    g.add(cyl(0.145, 0.145, h, mat, dx, 0.10 + h * 0.5, dz, { seg: 14 }));
+    g.add(cyl(0.153, 0.153, 0.03, M.steelDark, dx, 0.10 + h * 0.28, dz, { seg: 14 }));
+    g.add(cyl(0.153, 0.153, 0.03, M.steelDark, dx, 0.10 + h * 0.72, dz, { seg: 14 }));
+    g.add(cyl(0.149, 0.149, 0.075, bandMat, dx, 0.10 + h * 0.5, dz, { seg: 14 }));
+    // 顶部卷边盖与注油阀
+    g.add(cyl(0.148, 0.148, 0.025, M.steel, dx, 0.10 + h + 0.01, dz, { seg: 14 }));
+    g.add(cyl(0.026, 0.026, 0.03, M.chrome, dx + 0.06, 0.10 + h + 0.025, dz - 0.03, { seg: 8 }));
+  }
+
+  // 右前角堆叠军火炮弹箱（橄榄绿钢箱 + 黄边锁扣 + 1 枚倾斜高爆红头弹壳）
+  g.add(box(0.32, 0.22, 0.24, crateMat, 0.17, 0.21, 0.18));
+  g.add(box(0.34, 0.03, 0.26, M.steelDark, 0.17, 0.32, 0.18));
+  g.add(box(0.24, 0.04, 0.04, bandMat, 0.17, 0.21, 0.305));
+
+  // 顶部红色易爆危险闪烁信标（低矮工业杆 + 发光红灯，玩家/AI 远程一眼识别可引爆陷阱）
+  g.add(cyl(0.022, 0.03, 0.34, M.steelDark, -0.34, 0.27, -0.34, { seg: 8 }));
+  const strobe = sph(0.068, strobeMat, -0.34, 0.47, -0.34, { seg: 10, noShadow: true });
+  g.add(strobe);
+  g.userData.strobe = strobe;
+
+  return g;
+}

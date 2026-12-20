@@ -1,7 +1,7 @@
 // PR #29 AI 指挥官战术大脑全面升级：三大指挥官性格流派 + 城市驻防与喷火清楼 + 两栖气垫跨河偷袭 + 残骸打捞修桥 + 烟幕微操 + 来袭规避 + 敌军督战电台
 // 纯模拟层：零 DOM 依赖、零 Math.random、100% 确定性（兼容 FW1 回放与局域网锁步）。
 
-import { T, BUILDINGS, UNITS, UPGRADES, DIFFS, ECON, TERRAIN_RULES, TICK_RATE, firstWaveTicks } from '../config.js';
+import { T, BUILDINGS, UNITS, UPGRADES, WEAPONS, DIFFS, ECON, TERRAIN_RULES, TICK_RATE, firstWaveTicks } from '../config.js';
 import { contestRift } from './rift.js';
 import { aiUsePowers, aiContestCrate, aiUseHeroSkills } from './powers.js';
 import { canUseSmoke } from './teamplay.js';
@@ -103,6 +103,7 @@ export class Commander {
     this.manageTacticalSmoke();
     this.manageUrbanGarrison();
     this.manageAmphibiousRaid();
+    this.tryDetonateFuelTrap();
     this.harassEconomy();
     this.tryCapture();
     this.research();
@@ -153,6 +154,32 @@ export class Commander {
       }
       if (u.sieged) w.issueCommand(s, { type: 'deploy', ids: [u.id] });
       w.issueCommand(s, { type: 'attackmove', ids: [u.id], x: px, y: py });
+    }
+  }
+
+  // PR #31 智能引爆战地油料堆（普通/困难 AI 发现 ≥2 敌军扎堆油料堆旁且无友军误伤风险时主动集火点爆）
+  tryDetonateFuelTrap() {
+    if ((this.diff.incomeMul ?? 1) < 0.9 || this.decisionN % 4 !== 0) return;
+    const w = this.world, s = this.side;
+    const traps = [...w.entities.values()].filter(b =>
+      b.kind === 'building' && !b.dead && BUILDINGS[b.type]?.explosiveTrap && !(b._chainFuse > 0));
+    if (!traps.length) return;
+    const foes = w.opponents(s, 'unit').filter(u => !UNITS[u.type]?.fly);
+    const friends = w.unitsOf(s);
+    if (foes.length < 2 || !friends.length) return;
+    for (const trap of traps) {
+      let foeCount = 0;
+      for (const f of foes) if (Math.hypot(f.x - trap.x, f.y - trap.y) <= 3.8) foeCount++;
+      if (foeCount < 2) continue;
+      if (friends.some(u => Math.hypot(u.x - trap.x, u.y - trap.y) <= 3.6)) continue;
+      const shooter = friends
+        .filter(u => u.weapon && !WEAPONS[u.weapon]?.airOnly && u.type !== 'harvester'
+          && (!u.order || u.order.type === 'idle' || u.order.type === 'attackmove')
+          && Math.hypot(u.x - trap.x, u.y - trap.y) <= 10.5)
+        .sort((a, b) => Math.hypot(a.x - trap.x, a.y - trap.y) - Math.hypot(b.x - trap.x, b.y - trap.y))[0];
+      if (!shooter) continue;
+      w.issueCommand(s, { type: 'attack', ids: [shooter.id], targetId: trap.id });
+      return;
     }
   }
 

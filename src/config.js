@@ -116,6 +116,7 @@ export const BUILDINGS = {
   uplink:     { name: '科技卫星站',   cost: 0,    buildTime: 0,  w: 2, h: 2, hp: 850,  power: 0,    sight: 13, neutral: true, techUplink: true },
   bridge_hut: { name: '桥梁维修小屋', cost: 0,    buildTime: 0,  w: 1, h: 1, hp: 9999, power: 0,    sight: 5,  neutral: true, bridgeHut: true, indestructible: true },
   bunker_civ: { name: '城市战术堡垒', cost: 0,    buildTime: 0,  w: 2, h: 2, hp: 1400, power: 0,    sight: 7,  neutral: true, garrisonCap: 6, garrisonDmgMul: 0.65, garrisonRangeBonus: 2.2 },
+  fuel_depot: { name: '战地油料弹药堆', cost: 0,  buildTime: 0,  w: 1, h: 1, hp: 90,   power: 0,    sight: 2,  neutral: true, explosiveTrap: true, blastDmg: 270, blastRadius: 4.2 },
 };
 
 // 全局科技升级：雷达站研发，一次购买全军永久生效（fire=火力倍率 armor=承伤倍率 speed=机动倍率 mine=采矿倍率）

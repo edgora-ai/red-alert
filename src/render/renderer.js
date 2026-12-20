@@ -46,7 +46,7 @@ import { getQualityPreset, resolveQualityTier } from '../platform.js';
 
 export { SIDE_COLORS };
 
-const TOP_Y = { yard: 1.5, power: 1.2, npower: 1.35, refinery: 1.1, barracks: 1.0, factory: 1.2, radar: 1.4, laser: 1.0, sam: 1.0, railgun: 1.0, repair: 1.0, outpost: 1.4, derrick: 1.85, uplink: 1.55, bridge_hut: 0.95, bunker_civ: 1.65, tesla: 1.1 };
+const TOP_Y = { yard: 1.5, power: 1.2, npower: 1.35, refinery: 1.1, barracks: 1.0, factory: 1.2, radar: 1.4, laser: 1.0, sam: 1.0, railgun: 1.0, repair: 1.0, outpost: 1.4, derrick: 1.85, uplink: 1.55, bridge_hut: 0.95, bunker_civ: 1.65, fuel_depot: 0.92, tesla: 1.1 };
 const FLY_Y = { ghost: 1.05, reaper: 1.45, kirov: 2.2, gunship: 1.6, carrier: 2.8 }; // 与 models.js 保持一致
 // 履带/轮式载具行驶时悬挂晃动
 const TRACKED = new Set(['cheetah', 'tyrant', 'hunter', 'mlrs', 'longsword', 'harvester', 'mcv', 'apoc', 'prism', 'mirage']);
@@ -1743,6 +1743,13 @@ export class Renderer {
           vx: (Math.random() - 0.5) * 0.4, vy: 0.45, vz: (Math.random() - 0.5) * 0.4,
           life: 0.55, size: 0.18, sizeEnd: 0.52, col0: 0xc29e4c, col1: 0x5c4a26, alpha: 0.26,
         });
+      }
+      // PR #31 战地油料弹药堆易爆红色信标脉动（链式引信触发时急促高频闪烁 + 冒电火）
+      if (ud.strobe?.material) {
+        const fusing = (e._chainFuse || 0) > 0;
+        const pulse = 0.5 + 0.5 * Math.sin(this.animTime * (fusing ? 28 : 5.2) + e.id * 1.7);
+        ud.strobe.material.emissiveIntensity = fusing ? (2.2 + pulse * 4.5) : (0.75 + pulse * 2.2);
+        ud.strobe.scale.setScalar(fusing ? (1.15 + pulse * 0.45) : (0.9 + pulse * 0.22));
       }
       // 建筑生产车间工业活态火花与排气（生产队列运行中可肉眼看出基地满负荷运转）
       if (e.kind === 'building' && e.queue?.length > 0 && dt > 0 && (rec.prodFxT = (rec.prodFxT ?? 0.3) - dt) <= 0) {
@@ -3576,6 +3583,59 @@ export class Renderer {
         f._frame.material.opacity = Math.sin(k * Math.PI) * 0.95;
         f._pad.scale.setScalar(0.85 + k * 0.35);
         f._pad.material.opacity = a * 0.62;
+      } else if (f.type === 'fuelBlast') {
+        // PR #31 战地油料弹药堆热压爆燃与骨牌连锁殉爆：炽金内核 + 双重冲击环 + 滚滚燃油黑烟 + 漫天燃烬弹片
+        if (!f._done) {
+          f._done = true;
+          const r = f.r || 4.2;
+          const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+          this.particles.ring(f.x, f.y, 0.25, r * 1.15, f.chain ? 0xffe066 : 0xff7a1a, 0.46);
+          this.particles.ring(f.x, f.y, 0.18, r * 0.72, 0xfff5c4, 0.30);
+          // 炽白爆心与升腾柴油火球
+          for (let i = 0; i < 14; i++) {
+            const ang = (i / 14) * Math.PI * 2 + Math.random() * 0.4;
+            const spd = 0.7 + Math.random() * 2.4;
+            this.particles.spawn({
+              x: f.x + Math.cos(ang) * 0.35, y: gy + 0.45 + Math.random() * 0.35, z: f.y + Math.sin(ang) * 0.35,
+              vx: Math.cos(ang) * spd, vy: 2.2 + Math.random() * 3.1, vz: Math.sin(ang) * spd,
+              life: 0.45 + Math.random() * 0.32, size: 0.65 + Math.random() * 0.45, sizeEnd: 1.55,
+              col0: 0xfff3b8, col1: 0xe63b0c, alpha: 0.96, grav: -1.6,
+            });
+          }
+          // 浓重燃油黑烟柱
+          for (let i = 0; i < 12; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 0.4 + Math.random() * 1.4;
+            this.particles.spawn({
+              layer: 'smoke', x: f.x + Math.cos(ang) * 0.45, y: gy + 0.55, z: f.y + Math.sin(ang) * 0.45,
+              vx: Math.cos(ang) * spd, vy: 1.7 + Math.random() * 2.1, vz: Math.sin(ang) * spd,
+              life: 1.2 + Math.random() * 0.7, size: 0.48, sizeEnd: 1.65,
+              col0: 0x3b2a22, col1: 0x161412, alpha: 0.68, grav: -0.22,
+            });
+          }
+          // 高速溅射滚烫火花弹片
+          for (let i = 0; i < 24; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 2.6 + Math.random() * 5.2;
+            this.particles.spawn({
+              layer: 'spark', x: f.x, y: gy + 0.55, z: f.y,
+              vx: Math.cos(ang) * spd, vy: 2.6 + Math.random() * 4.2, vz: Math.sin(ang) * spd,
+              life: 0.55 + Math.random() * 0.45, size: 0.16, sizeEnd: 0.03,
+              col0: 0xfff8d4, col1: 0xff5a12, alpha: 1, grav: -10.2, bounce: true,
+            });
+          }
+          this.addCrater?.(f.x, f.y, 1.45);
+          const light = this.boomLights.find(l => !l.visible);
+          if (light) {
+            light.position.set(f.x, gy + 1.8, f.y);
+            light.intensity = f.chain ? 28 : 22;
+            light.distance = 16;
+            light.visible = true;
+            light.userData.ttl = 0.42;
+          }
+          this.addShake(f.chain ? 0.68 : 0.48);
+          this.scenic?.notifyExplosion?.(f.x, f.y, r);
+        }
       } else if (f.type === 'flankCrit') {
         // PR #21 侧背穿甲暴击：橙金扇形火花雨 + 锋锐破甲冲击环
         if (!f._done) {

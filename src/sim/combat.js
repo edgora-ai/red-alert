@@ -56,7 +56,8 @@ export function updateCombat(world, e) {
   // 火箭炮齐射进行中：按 burstCd 逐发发射，期间不索敌
   if (e.burst) {
     const t = world.entities.get(e.burst.targetId);
-    if (!t || t.dead || !world.hostile(e.side, t.side)) { e.burst = null; }
+    const trap = t?.kind === 'building' && !!BUILDINGS[t.type]?.explosiveTrap;
+    if (!t || t.dead || (!world.hostile(e.side, t.side) && !trap)) { e.burst = null; }
     else if (--e.burst.cd <= 0) {
       e.burst.cd = w.burstCd;
       e.dir = Math.atan2(t.y - e.y, t.x - e.x);
@@ -147,7 +148,8 @@ export function canTargetLayer(weapon, airborne) {
 }
 
 function canEngage(world, e, w, target, slack = 1) {
-  if (!world.hostile(e.side, target.side)) return false;
+  const isTrap = target.kind === 'building' && !!BUILDINGS[target.type]?.explosiveTrap;
+  if (!world.hostile(e.side, target.side) && !(isTrap && e.targetId === target.id && e.order?.type === 'attack')) return false;
   if (!canTargetLayer(w, world.unitDef(target)?.fly)) return false;
   return dist(e.x, e.y, target.x, target.y) <= effectiveRange(e, w, world) * slack;
 }
@@ -365,12 +367,14 @@ export function updateProjectiles(world) {  const list = world.projectiles;
 export function splashDamage(world, x, y, w, src = null, side = src?.side) {
   // PR #23 可破坏桥梁：炮弹/导弹/航弹/超武爆炸溅射对跨河大桥造成真实毁伤
   damageBridgesInRadius(world, x, y, w.splash, w.dmg, src);
+  const friendlyFire = side === null;
   for (const t of [...world.entities.values()]) {
-    if (t.dead || (side && !world.hostile(side, t.side))) continue;
+    const isTrap = t.kind === 'building' && !!BUILDINGS[t.type]?.explosiveTrap;
+    if (t.dead || (side && !world.hostile(side, t.side) && !isTrap)) continue;
     const d = dist(x, y, t.x, t.y);
     if (d > w.splash) continue;
     const falloff = d < w.splash * 0.5 ? 1 : 0.5;
-    applyDamage(world, t, w.dmg * falloff, w.dtype, src, { noFlank: true });
+    applyDamage(world, t, w.dmg * falloff, w.dtype, src, { noFlank: true, friendlyFire });
     // 重型爆炸物理冲击波击退（仅对存活地面单位生效，严格校验可通行格，绝不穿墙/落水）
     if (!t.dead && t.kind === 'unit' && w.splash >= 1.5) {
       const def = world.unitDef(t);
@@ -390,7 +394,7 @@ export function splashDamage(world, x, y, w, src = null, side = src?.side) {
 }
 
 export function applyDamage(world, target, raw, dtype, src = null, opts = null) {
-  if (target.dead || (src && world.allied(src.side, target.side))) return;
+  if (target.dead || (src && !opts?.friendlyFire && world.allied(src.side, target.side))) return;
   if (target.kind === 'building' && BUILDINGS[target.type]?.indestructible) return;
   const armor = target.kind === 'building' ? 'building' : world.unitDef(target).armor;
   const mult = DAMAGE_MULT[dtype][armor] ?? 1;

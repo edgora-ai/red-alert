@@ -538,7 +538,8 @@ export class Input {
       const armed = this.selectedUnits().some(u => u.weapon);
       const picked = overMap ? this.pickAt(t.x, t.y) : null;
       this.game.hoverId = picked?.id ?? null;
-      this.hoverEnemy = !!(armed && picked?.side && this.world.hostile(this.world.localSide, picked.side));
+      const pickedTrap = picked?.kind === 'building' && !!BUILDINGS[picked.type]?.explosiveTrap;
+      this.hoverEnemy = !!(armed && picked?.side && (this.world.hostile(this.world.localSide, picked.side) || pickedTrap));
       this.updateCursorState();
     }
 

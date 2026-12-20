@@ -685,6 +685,18 @@ export class Sound {
         break;
       }
       case 'boom': return this.bankBoom(e, S(e.x, e.y));
+      case 'fuelBlast': {
+        const out = S(e.x, e.y);
+        const pitch = e.chain ? 1.14 : 1.0;
+        // 战地油料弹药堆热压爆燃：厚重次低音胸震 + 柴油气浪嘶吼 + 铁桶金属撕裂余韵
+        this.thump(68 * pitch, 0.56, 0.95, out, 0);
+        this.noise({ dur: 0.46, type: 'lowpass', freq: 1180 * pitch, freqEnd: 150, gain: 0.74, out, pink: true });
+        this.whoosh(0.38, 2200 * pitch, 240, 0.48, out, 0.03);
+        this.tone({ freq: 520 * pitch, slideTo: 185, dur: 0.24, type: 'sawtooth', gain: 0.14, delay: 0.02, out, lp: 1800 });
+        this.bumpHeat(0.32);
+        this.duckMusic(0.45);
+        break;
+      }
       case 'flankCrit': {
         const out = S(e.x, e.y);
         // 侧背穿甲暴击：金属脆裂高频 + 穿透重锤低冲 + 清亮橙金暴击谐音

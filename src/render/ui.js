@@ -1112,6 +1112,7 @@ export class UI {
       if (e.type === 'derrick') html += `<br><span style="color:#ffd866">🛢 ${en ? 'Capturable Oil Derrick: +$500 bonus & +$75/5s passive income' : '战略油井：占领即奖 +$500，持续产出 +$75/5s'}</span>`;
       if (e.type === 'uplink') html += `<br><span style="color:#6df2ff">🛰 ${en ? 'Tech Uplink: 13-tile radar, -20% power CD & +10% army speed' : '科技卫星站：13 格视野 · 支援/超武冷却 -20% · 全军移速 +10%'}</span>`;
       if (e.type === 'bridge_hut') html += `<br><span style="color:#ffbe4d">🔧 ${en ? 'Bridge Repair Hut: Send an Engineer here to rebuild destroyed bridge' : '桥梁维修小屋：派工程兵抵达即可重建已炸毁的跨河大桥'}</span>`;
+      if (e.type === 'fuel_depot') html += `<br><span style="color:#ff7b3d">💥 ${en ? 'Explosive Fuel Depot: Shoot to trigger 270 AoE blast, wildfire & chain detonation!' : '易爆油料弹药堆：集火点爆可触发 270 范围热压巨爆、引燃林火与连锁殉爆！'}</span>`;
       if (e.type === 'bunker_civ') {
         const occ = e.garrison?.length || 0;
         const cap = BUILDINGS.bunker_civ.garrisonCap;
