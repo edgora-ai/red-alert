@@ -60,7 +60,7 @@ function isStaticGroup(node, protectedNodes) {
 }
 
 export function optimizeStaticMeshes(root) {
-  if (!root || !root.isObject3D) return root;
+  if (!root || !root.isObject3D || root.userData?.glbAsset) return root;
   const protectedNodes = new Set([root]);
   root.traverse(node => {
     if (node.userData && Object.keys(node.userData).length) {
@@ -138,7 +138,7 @@ export function optimizeStaticMeshes(root) {
       combined.receiveShadow = proto.receiveShadow;
       for (const old of list) {
         old.parent?.remove(old);
-        old.geometry?.dispose?.();
+        if (!old.geometry?.userData?.shared) old.geometry?.dispose?.();
       }
       scope.add(combined);
     }

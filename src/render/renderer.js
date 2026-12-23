@@ -43,7 +43,7 @@ import {
   getBiome, hash2, createTerrainField, createWorldFog, updateWorldFog,
   applyWorldFog, buildTerrainSystem, buildWaterSurface, waitTerrainAssets,
 } from './terrain.js';
-import { preloadModels } from './assetLoader.js';
+import { preloadModels, hasLoadedModel } from './assetLoader.js';
 import { optimizeStaticMeshes } from './meshOptimizer.js';
 import { getQualityPreset, resolveQualityTier } from '../platform.js';
 
@@ -368,7 +368,13 @@ export class Renderer {
     this.trackCursor = 0;
     this.ambientT = 0;
     this.iconCache = new Map();
-    this.assetsReady = Promise.all([waitTerrainAssets(), preloadModels()]);
+    this.assetsReady = Promise.all([
+      waitTerrainAssets(),
+      preloadModels().then(count => {
+        if (count > 0) this.upgradeLoadedGlbEntities();
+        return count;
+      }),
+    ]);
     this.lastFogTick = -1;
     this.lastT = performance.now();
     this.trauma = 0;        // 相机震动能量
@@ -3215,21 +3221,47 @@ export class Renderer {
     }
   }
 
+  // PR #46 异步 GLB 资产加载完成后，热替换已上屏的程序化占位实体并刷新对应建造卡片 3D 肖像
+  upgradeLoadedGlbEntities() {
+    if (!this.world || !this.meshMap) return;
+    let upgraded = 0;
+    for (const [id, rec] of [...this.meshMap.entries()]) {
+      const e = this.world.entities.get(id);
+      if (!e || rec.group?.userData?.glbAsset) continue;
+      const cat = e.kind === 'unit' ? 'units' : 'buildings';
+      if (!hasLoadedModel(cat, e.type)) continue;
+      this.disposeEntity(rec);
+      this.meshMap.delete(id);
+      upgraded++;
+    }
+    if (this.iconCache?.size) {
+      for (const key of [...this.iconCache.keys()]) {
+        const item = key.split(':')[1];
+        if (hasLoadedModel('units', item) || hasLoadedModel('buildings', item)) {
+          this.iconCache.delete(key);
+        }
+      }
+    }
+    return upgraded;
+  }
+
   disposeModel(model, sharedMaterials = null) {
     model.traverse(m => {
       if (!m.isMesh && !m.isSprite) return;
       if (m.isMesh && sharedMaterials) {
-        if (!sharedMaterials.has(m.material)) m.material.dispose();
+        if (!sharedMaterials.has(m.material) && !m.material?.userData?.shared) m.material.dispose();
         return;
       }
-      if (!m.isSprite && m.geometry !== this.headlightGeo && m.geometry !== this.searchlightGeo) m.geometry.dispose();
+      if (!m.isSprite && m.geometry !== this.headlightGeo && m.geometry !== this.searchlightGeo && !m.geometry?.userData?.shared) {
+        m.geometry.dispose();
+      }
       if (m.material.map && m.material.map !== this.contactTex && m.material.map !== this.reticleTex
         && m.material.map !== this.scorchTex && m.material.map !== this.moltenTex && m.material.map !== this.trackTex
         && m.material.map !== this.headlightTex && m.material.map !== this.radarSweepTex
         && m.material.map !== this.hitGlowTex && !m.material.map?.userData?.shared && !isHeroSharedTexture(m.material.map)) {
         m.material.map.dispose();
       }
-      m.material.dispose();
+      if (!m.material?.userData?.shared) m.material.dispose();
     });
   }
 

@@ -23,8 +23,18 @@
     }
   },
   "models": {
-    "units": {},
-    "buildings": {},
+    "units": {
+      "prism": {
+        "url": "assets/models/prism.glb",
+        "scale": 1.18
+      }
+    },
+    "buildings": {
+      "derrick": {
+        "url": "assets/models/derrick.glb",
+        "scale": 1.04
+      }
+    },
     "props": {}
   }
 }
