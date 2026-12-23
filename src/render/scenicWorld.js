@@ -62,6 +62,7 @@ function makeWaterfallMaterial(fogUniforms) {
     side: THREE.DoubleSide,
     uniforms: {
       uTime: { value: 0 },
+      uLightMul: { value: new THREE.Color(0.92, 0.96, 1.0) },
       uFogMap: fogUniforms.uFogMap,
       uFogWorldSize: fogUniforms.uFogWorldSize,
     },
@@ -76,6 +77,7 @@ function makeWaterfallMaterial(fogUniforms) {
       }`,
     fragmentShader: /* glsl */`
       uniform float uTime;
+      uniform vec3 uLightMul;
       uniform sampler2D uFogMap;
       uniform vec2 uFogWorldSize;
       varying vec2 vUv;
@@ -89,18 +91,18 @@ function makeWaterfallMaterial(fogUniforms) {
       }
 
       void main() {
-        // 向下奔腾双层水流丝带
+        // 向下奔腾双层半透明水流丝带（随天时受光着色，杜绝黄昏/夜晚自发光过曝成奶白条）
         float n1 = noise(vec2(vUv.x * 11.0, vUv.y * 4.5 + uTime * 3.4));
         float n2 = noise(vec2(vUv.x * 22.0 + 3.1, vUv.y * 7.5 + uTime * 5.2));
-        float streak = smoothstep(0.28, 0.86, n1 * 0.62 + n2 * 0.38);
-        float edgeFade = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x);
-        float topCrest = smoothstep(0.76, 1.0, vUv.y) * 0.68;
-        float botSplash = (1.0 - smoothstep(0.0, 0.24, vUv.y)) * 0.78;
+        float streak = smoothstep(0.32, 0.88, n1 * 0.62 + n2 * 0.38);
+        float edgeFade = smoothstep(0.0, 0.20, vUv.x) * smoothstep(1.0, 0.80, vUv.x);
+        float topCrest = smoothstep(0.78, 1.0, vUv.y) * 0.52;
+        float botSplash = (1.0 - smoothstep(0.0, 0.24, vUv.y)) * 0.62;
 
-        vec3 aqua = vec3(0.24, 0.64, 0.78);
-        vec3 foam = vec3(0.88, 0.96, 1.0);
-        vec3 col = mix(aqua, foam, clamp(streak * 0.75 + topCrest + botSplash, 0.0, 1.0));
-        float alpha = edgeFade * clamp(0.62 + streak * 0.34 + topCrest * 0.3 + botSplash * 0.25, 0.0, 0.94);
+        vec3 aqua = vec3(0.15, 0.42, 0.54);
+        vec3 foam = vec3(0.68, 0.78, 0.84);
+        vec3 col = mix(aqua, foam, clamp(streak * 0.72 + topCrest + botSplash, 0.0, 1.0)) * uLightMul;
+        float alpha = edgeFade * clamp(0.46 + streak * 0.30 + topCrest * 0.22 + botSplash * 0.20, 0.0, 0.76);
 
         vec2 fowUv = clamp(vWp.xz / uFogWorldSize, vec2(0.002), vec2(0.998));
         float vis = texture2D(uFogMap, fowUv).r;
@@ -120,6 +122,7 @@ function makePlungePoolMaterial(fogUniforms) {
     side: THREE.DoubleSide,
     uniforms: {
       uTime: { value: 0 },
+      uLightMul: { value: new THREE.Color(0.92, 0.96, 1.0) },
       uFogMap: fogUniforms.uFogMap,
       uFogWorldSize: fogUniforms.uFogWorldSize,
     },
@@ -134,6 +137,7 @@ function makePlungePoolMaterial(fogUniforms) {
       }`,
     fragmentShader: /* glsl */`
       uniform float uTime;
+      uniform vec3 uLightMul;
       uniform sampler2D uFogMap;
       uniform vec2 uFogWorldSize;
       varying vec2 vUv;
@@ -144,10 +148,10 @@ function makePlungePoolMaterial(fogUniforms) {
         if (r > 1.0) discard;
         float ang = atan(d.y, d.x);
         float waves = 0.5 + 0.5 * sin(r * 18.0 - uTime * 5.2 + sin(ang * 5.0) * 0.9);
-        float core = 1.0 - smoothstep(0.0, 0.52, r);
-        float ring = smoothstep(0.42, 0.88, waves) * (1.0 - smoothstep(0.25, 0.98, r));
-        float alpha = clamp((core * 0.85 + ring * 0.62) * (1.0 - smoothstep(0.76, 1.0, r)), 0.0, 0.92);
-        vec3 col = mix(vec3(0.55, 0.82, 0.92), vec3(0.94, 0.99, 1.0), core * 0.8 + ring * 0.4);
+        float core = 1.0 - smoothstep(0.0, 0.50, r);
+        float ring = smoothstep(0.45, 0.88, waves) * (1.0 - smoothstep(0.25, 0.96, r));
+        float alpha = clamp((core * 0.68 + ring * 0.52) * (1.0 - smoothstep(0.72, 1.0, r)), 0.0, 0.72);
+        vec3 col = mix(vec3(0.32, 0.54, 0.64), vec3(0.72, 0.80, 0.86), core * 0.75 + ring * 0.35) * uLightMul;
         vec2 fowUv = clamp(vWp.xz / uFogWorldSize, vec2(0.002), vec2(0.998));
         float vis = texture2D(uFogMap, fowUv).r;
         float explored = smoothstep(0.06, 0.44, vis);
@@ -343,6 +347,20 @@ export class ScenicWorld {
         r.skyMat.uniforms.uHorizon.value.multiplyScalar(0.58);
         r.skyMat.uniforms.uZenith.value.multiplyScalar(0.55);
       }
+    }
+    // 同步动态四时段 HDR PMREM 环境反射贴图（金属装甲实时映出黄昏晚霞/极夜月辉）
+    r.updateEnvironmentForTod?.(this.tod);
+    // 瀑布与瀑底水潭着色器随天时天气受光着色（杜绝夜晚/黄昏水帘过曝发光）
+    const wfTint = ({
+      day: [0.94, 0.98, 1.02],
+      dawn: [0.90, 0.76, 0.72],
+      dusk: [0.76, 0.58, 0.54],
+      night: [0.42, 0.56, 0.78],
+    })[this.tod] || [0.94, 0.98, 1.02];
+    const rainDim = this.weather === 'rain' ? 0.78 : 1.0;
+    for (const wf of this.waterfalls) {
+      wf.fallMat?.uniforms?.uLightMul?.value?.set(wfTint[0] * rainDim, wfTint[1] * rainDim, wfTint[2] * rainDim);
+      wf.poolMat?.uniforms?.uLightMul?.value?.set(wfTint[0] * rainDim, wfTint[1] * rainDim, wfTint[2] * rainDim);
     }
     // 丁达尔景光随天时天气平滑调整
     const beamOpacity = this.weather === 'rain' ? 0.0 : tp.beamAlpha * (this.weather === 'mist' ? 1.35 : 1.0);

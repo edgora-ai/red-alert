@@ -525,39 +525,99 @@ export class Renderer {
     }
   }
 
-  // ---------- 环境反射（带太阳高光点与锐利天际线的 HDR PMREM，赋予金属装甲/玻璃舱盖/金矿真实镜面高光） ----------
-  buildEnvironment() {
-    if (this.lowfx) return;
+  // ---------- 四时段动态 HDR PMREM 环境反射（晨曦玫瑰金/晴昼天青/黄昏熔金/夜战冷月，赋予金属装甲真实天际反射） ----------
+  buildEnvironment(tod = 'day') {
+    if (this.lowfx) return null;
+    this._envCache ??= new Map();
+    const key = tod in { dawn: 1, day: 1, dusk: 1, night: 1 } ? tod : 'day';
+    if (this._envCache.has(key)) {
+      const cached = this._envCache.get(key);
+      this.scene.environment = cached;
+      this._envTod = key;
+      return cached;
+    }
+    const PRESETS = {
+      day: {
+        zenith: [0.18, 0.36, 0.66], horizon: [0.76, 0.85, 0.95], ground: [0.14, 0.16, 0.15],
+        sunCol: [2.6, 2.25, 1.65], rimCol: [0.45, 0.88, 1.38],
+        sunDir: [25, 23, 14], rimDir: [-24, 15, -18],
+      },
+      dawn: {
+        zenith: [0.24, 0.24, 0.48], horizon: [1.06, 0.64, 0.50], ground: [0.16, 0.14, 0.14],
+        sunCol: [3.1, 1.88, 1.08], rimCol: [0.48, 0.76, 1.32],
+        sunDir: [26, 13, 18], rimDir: [-22, 16, -16],
+      },
+      dusk: {
+        zenith: [0.14, 0.16, 0.38], horizon: [1.22, 0.56, 0.28], ground: [0.12, 0.10, 0.12],
+        sunCol: [3.45, 1.52, 0.62], rimCol: [0.36, 0.72, 1.52],
+        sunDir: [-24, 11, 20], rimDir: [22, 16, -18],
+      },
+      night: {
+        zenith: [0.04, 0.08, 0.19], horizon: [0.16, 0.28, 0.50], ground: [0.04, 0.06, 0.09],
+        sunCol: [1.45, 1.88, 2.55], rimCol: [0.22, 0.78, 1.28],
+        sunDir: [-18, 26, -16], rimDir: [20, 14, 18],
+      },
+    };
     try {
+      const p = PRESETS[key];
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       const envScene = new THREE.Scene();
       const geo = new THREE.SphereGeometry(50, 28, 18);
       const pos = geo.attributes.position;
       const colors = new Float32Array(pos.count * 3);
-      const zenith = new THREE.Color(0.18, 0.36, 0.64);
-      const horizon = new THREE.Color(0.76, 0.85, 0.94);
-      const ground = new THREE.Color(0.14, 0.16, 0.15);
-      const sunCol = new THREE.Color(2.6, 2.25, 1.65);
-      const rimCol = new THREE.Color(0.45, 0.88, 1.35);
-      const sunDir = new THREE.Vector3(25, 23, 14).normalize();
-      const rimDir = new THREE.Vector3(-24, 15, -18).normalize();
+      const zenith = new THREE.Color(...p.zenith);
+      const horizon = new THREE.Color(...p.horizon);
+      const ground = new THREE.Color(...p.ground);
+      const sunCol = new THREE.Color(...p.sunCol);
+      const rimCol = new THREE.Color(...p.rimCol);
+      const sunDir = new THREE.Vector3(...p.sunDir).normalize();
+      const rimDir = new THREE.Vector3(...p.rimDir).normalize();
       const dir = new THREE.Vector3();
       const c = new THREE.Color();
       for (let i = 0; i < pos.count; i++) {
         dir.set(pos.getX(i), pos.getY(i), pos.getZ(i)).normalize();
-        if (dir.y >= 0) c.copy(horizon).lerp(zenith, Math.pow(dir.y, 0.62));
+        if (dir.y >= 0) c.copy(horizon).lerp(zenith, Math.pow(dir.y, 0.60));
         else c.copy(horizon).lerp(ground, Math.min(1, -dir.y * 2.8));
         const sd = Math.max(0, dir.dot(sunDir));
         const rd = Math.max(0, dir.dot(rimDir));
-        c.addScaledVector(sunCol, Math.pow(sd, 24) * 1.1 + Math.pow(sd, 5) * 0.18);
-        c.addScaledVector(rimCol, Math.pow(rd, 10) * 0.38);
+        c.addScaledVector(sunCol, Math.pow(sd, 22) * 1.15 + Math.pow(sd, 4.5) * 0.22);
+        c.addScaledVector(rimCol, Math.pow(rd, 9) * 0.42);
         colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
       }
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      envScene.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
-      this.scene.environment = pmrem.fromScene(envScene, 0.035).texture;
+      const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide });
+      envScene.add(new THREE.Mesh(geo, mat));
+      const tex = pmrem.fromScene(envScene, 0.035).texture;
+      geo.dispose();
+      mat.dispose();
       pmrem.dispose();
-    } catch { /* 环境反射失败不影响渲染 */ }
+      this._envCache.set(key, tex);
+      this.scene.environment = tex;
+      this._envTod = key;
+      return tex;
+    } catch { return null; /* 环境反射失败不影响渲染 */ }
+  }
+
+  updateEnvironmentForTod(tod = 'day') {
+    if (this.lowfx || this.quality?.envMap === false) return;
+    if (this._envTod === tod && this.scene.environment) return;
+    this.buildEnvironment(tod);
+  }
+
+  // PR #46 3D 爆炸点投影到屏幕 UV 触发 GPU 冲击波畸变 + 轻度视觉顿帧（纯表现层，零影响 sim 确定性）
+  triggerShockwaveAt(wx, wy, wz, strength = 0.85, hitStopSec = 0) {
+    if (this.cam3 && this.postfx?.triggerShockwave) {
+      this._projVec ??= new THREE.Vector3();
+      this._projVec.set(wx, wy, wz).project(this.cam3);
+      const uvX = this._projVec.x * 0.5 + 0.5;
+      const uvY = this._projVec.y * 0.5 + 0.5;
+      if (this._projVec.z < 1.0 && uvX > -0.25 && uvX < 1.25 && uvY > -0.25 && uvY < 1.25) {
+        this.postfx.triggerShockwave(uvX, uvY, strength);
+      }
+    }
+    if (hitStopSec > 0 && !this.game?.paused) {
+      this.hitStopT = Math.min(0.06, Math.max(this.hitStopT || 0, hitStopSec));
+    }
   }
 
   // ---------- 3D 立体地形 + PBR 多层混合地表 + 38 格外裙（无黑边虚空） ----------
@@ -3787,6 +3847,7 @@ export class Renderer {
             light.intensity = 34; light.distance = 26; light.visible = true; light.userData.ttl = 0.58;
           }
           this.addShake(0.88);
+          this.triggerShockwaveAt(f.x, 0.9, f.y, 1.1, 0.05);
         }
       } else if (f.type === 'ionAim') {
         // 蓝军超武「天基离子炮」：8 束天顶激光螺旋向中心汇聚 + 双层全息锁定环
@@ -3853,6 +3914,7 @@ export class Renderer {
             light.intensity = 40; light.distance = 34; light.visible = true; light.userData.ttl = 0.75;
           }
           this.addShake(1.0);
+          this.triggerShockwaveAt(f.x, 1.2, f.y, 1.25, 0.055);
         }
         if (!f._mesh) {
           const g = new THREE.Group();
@@ -3985,6 +4047,7 @@ export class Renderer {
             light.intensity = 46; light.distance = 38; light.visible = true; light.userData.ttl = 1.05;
           }
           this.addShake(1.0);
+          this.triggerShockwaveAt(f.x, 1.5, f.y, 1.35, 0.06);
         }
         if (!f._mesh) {
           const g = new THREE.Group();
@@ -4339,6 +4402,7 @@ export class Renderer {
             light.userData.ttl = 0.48;
           }
           this.addShake(0.68);
+          this.triggerShockwaveAt(f.x, 1.0, f.y, 1.0, 0.045);
         }
         if (!f._mesh) {
           const col = PAINT_HEX[w.paint(f.side)];
@@ -4572,44 +4636,54 @@ export class Renderer {
           }
         }
       } else if (f.type === 'fuelBlast') {
-        // PR #31 战地油料弹药堆热压爆燃与骨牌连锁殉爆：炽金内核 + 双重冲击环 + 滚滚燃油黑烟 + 漫天燃烬弹片
+        // PR #31 / #46 战地油料弹药堆黑体热压爆燃与骨牌连锁殉爆：深橘熔岩内焰 + 浓重焦黑柴油烟柱 + 滚烫飞溅弹片 + GPU 空气冲击波
         if (!f._done) {
           f._done = true;
           const r = f.r || 4.2;
           const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
-          this.particles.ring(f.x, f.y, 0.25, r * 1.15, f.chain ? 0xffe066 : 0xff7a1a, 0.46);
-          this.particles.ring(f.x, f.y, 0.18, r * 0.72, 0xfff5c4, 0.30);
-          // 炽白爆心与升腾柴油火球
-          for (let i = 0; i < 14; i++) {
-            const ang = (i / 14) * Math.PI * 2 + Math.random() * 0.4;
-            const spd = 0.7 + Math.random() * 2.4;
+          this.particles.ring(f.x, f.y, 0.28, r * 1.18, f.chain ? 0xff9224 : 0xff5a12, 0.48);
+          this.particles.ring(f.x, f.y, 0.16, r * 0.70, 0xffc852, 0.30);
+          // 1) 紧致熔岩内核（克制叠加亮度，杜绝过曝成白棉团）
+          for (let i = 0; i < 4; i++) {
+            const ang = (i / 4) * Math.PI * 2 + Math.random() * 0.6;
             this.particles.spawn({
-              x: f.x + Math.cos(ang) * 0.35, y: gy + 0.45 + Math.random() * 0.35, z: f.y + Math.sin(ang) * 0.35,
-              vx: Math.cos(ang) * spd, vy: 2.2 + Math.random() * 3.1, vz: Math.sin(ang) * spd,
-              life: 0.45 + Math.random() * 0.32, size: 0.65 + Math.random() * 0.45, sizeEnd: 1.55,
-              col0: 0xfff3b8, col1: 0xe63b0c, alpha: 0.96, grav: -1.6,
+              x: f.x + Math.cos(ang) * 0.22, y: gy + 0.42 + Math.random() * 0.22, z: f.y + Math.sin(ang) * 0.22,
+              vx: Math.cos(ang) * 0.75, vy: 1.55 + Math.random() * 1.2, vz: Math.sin(ang) * 0.75,
+              life: 0.34 + Math.random() * 0.18, size: 0.46 + Math.random() * 0.20, sizeEnd: 0.98,
+              col0: 0xffd27a, col1: 0xd93806, alpha: 0.54, grav: -1.1,
             });
           }
-          // 浓重燃油黑烟柱
-          for (let i = 0; i < 12; i++) {
-            const ang = Math.random() * Math.PI * 2;
-            const spd = 0.4 + Math.random() * 1.4;
+          // 2) 外翻炽橘柴油火舌（清晰层次感，边缘呈现深红炭火）
+          for (let i = 0; i < 10; i++) {
+            const ang = (i / 10) * Math.PI * 2 + Math.random() * 0.45;
+            const spd = 1.15 + Math.random() * 2.15;
             this.particles.spawn({
-              layer: 'smoke', x: f.x + Math.cos(ang) * 0.45, y: gy + 0.55, z: f.y + Math.sin(ang) * 0.45,
-              vx: Math.cos(ang) * spd, vy: 1.7 + Math.random() * 2.1, vz: Math.sin(ang) * spd,
-              life: 1.2 + Math.random() * 0.7, size: 0.48, sizeEnd: 1.65,
-              col0: 0x3b2a22, col1: 0x161412, alpha: 0.68, grav: -0.22,
+              x: f.x + Math.cos(ang) * 0.52, y: gy + 0.38 + Math.random() * 0.36, z: f.y + Math.sin(ang) * 0.52,
+              vx: Math.cos(ang) * spd, vy: 1.9 + Math.random() * 2.6, vz: Math.sin(ang) * spd,
+              life: 0.44 + Math.random() * 0.30, size: 0.48 + Math.random() * 0.28, sizeEnd: 1.28,
+              col0: 0xff7b1c, col1: 0x7c0e02, alpha: 0.46, grav: -1.6,
             });
           }
-          // 高速溅射滚烫火花弹片
-          for (let i = 0; i < 24; i++) {
+          // 3) 浓重翻滚焦黑柴油烟柱（暗烟衬托橙金火舌立体反差）
+          for (let i = 0; i < 16; i++) {
             const ang = Math.random() * Math.PI * 2;
-            const spd = 2.6 + Math.random() * 5.2;
+            const spd = 0.45 + Math.random() * 1.6;
+            this.particles.spawn({
+              layer: 'smoke', x: f.x + Math.cos(ang) * 0.55, y: gy + 0.50 + Math.random() * 0.35, z: f.y + Math.sin(ang) * 0.55,
+              vx: Math.cos(ang) * spd, vy: 1.6 + Math.random() * 2.3, vz: Math.sin(ang) * spd,
+              life: 1.35 + Math.random() * 0.75, size: 0.52, sizeEnd: 1.82,
+              col0: 0x2c201a, col1: 0x100e0d, alpha: 0.80, grav: -0.20,
+            });
+          }
+          // 4) 高速溅射滚烫火花弹片
+          for (let i = 0; i < 28; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 2.8 + Math.random() * 5.4;
             this.particles.spawn({
               layer: 'spark', x: f.x, y: gy + 0.55, z: f.y,
-              vx: Math.cos(ang) * spd, vy: 2.6 + Math.random() * 4.2, vz: Math.sin(ang) * spd,
-              life: 0.55 + Math.random() * 0.45, size: 0.16, sizeEnd: 0.03,
-              col0: 0xfff8d4, col1: 0xff5a12, alpha: 1, grav: -10.2, bounce: true,
+              vx: Math.cos(ang) * spd, vy: 2.8 + Math.random() * 4.4, vz: Math.sin(ang) * spd,
+              life: 0.58 + Math.random() * 0.45, size: 0.16, sizeEnd: 0.03,
+              col0: 0xffe494, col1: 0xff4c0e, alpha: 1, grav: -10.2, bounce: true,
             });
           }
           this.addCrater?.(f.x, f.y, 1.45);
@@ -4622,6 +4696,7 @@ export class Renderer {
             light.userData.ttl = 0.42;
           }
           this.addShake(f.chain ? 0.68 : 0.48);
+          this.triggerShockwaveAt(f.x, gy + 0.6, f.y, f.chain ? 1.05 : 0.82, f.chain ? 0.048 : 0.034);
           this.scenic?.notifyExplosion?.(f.x, f.y, r);
           const ftx = Math.floor(f.x), fty = Math.floor(f.y);
           if (w.spectating || (w.inBounds(ftx, fty) && w.fog[w.idx(ftx, fty)] === 2)) {
@@ -4821,6 +4896,9 @@ export class Renderer {
             light.userData.ttl = 0.3;
           }
           this.addShake(f.shake ?? Math.min(0.55, f.r * (f.nuke ? 0.5 : 0.3)));
+          if ((f.r || 0) >= 1.8 || f.nuke) {
+            this.triggerShockwaveAt(f.x, Math.max(0.5, alt), f.y, Math.min(1.05, (f.r || 1.8) * 0.36), f.nuke ? 0.05 : 0.026);
+          }
           // PR #27 爆炸波及自然生态：惊飞林间鸟群 + 震落树叶 + 通知野生动物与地勤避险
           this.scenic?.notifyExplosion?.(f.x, f.y, f.r || 1.2);
           if (!alt && this.flock && (this.animTime - (this._lastFlockT ?? -99)) > 1.8) {
@@ -6927,8 +7005,15 @@ export class Renderer {
     const now = performance.now();
     this.frameDt = Math.min(0.1, (now - this.lastT) / 1000);
     this.lastT = now;
-    // 暂停 = 真冻结帧：粒子/序列帧/冲击波环/焦土/建筑动画/水面云影全部停住（dt=0）
-    this.animDt = this.game.paused ? 0 : this.frameDt;
+    // 暂停 = 真冻结帧；重击爆轰触发 34~60ms 视觉微顿帧（仅缩放表现层 animDt，零触碰逻辑模拟）
+    const rawDt = this.game.paused ? 0 : this.frameDt;
+    if (rawDt > 0 && (this.hitStopT || 0) > 0) {
+      this.hitStopT = Math.max(0, this.hitStopT - rawDt);
+      this.animDt = rawDt * 0.14;
+    } else {
+      this.animDt = rawDt;
+    }
+    this.postfx?.update?.(rawDt);
     this.animTime = (this.animTime ?? 0) + this.animDt; // 动画时钟：悬挂晃动/飞行浮沉用它，暂停即冻结
 
     this.updateCamera();
@@ -7184,7 +7269,7 @@ export class Renderer {
       }
     }
     this.renderer.shadowMap.needsUpdate = true;
-    if (q.envMap && !this.scene.environment) this.buildEnvironment();
+    if (q.envMap && !this.scene.environment) this.updateEnvironmentForTod(this.scenic?.tod || 'day');
     if (!q.envMap && this.scene.environment) this.scene.environment = null;
     if (this.cloudMesh) this.cloudMesh.visible = q.clouds;
     this.particles?.setBudgetFactor(q.particleBudget);
