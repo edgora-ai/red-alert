@@ -86,44 +86,45 @@ void main() {
     vec2 delta = uv - shockCenter;
     vec2 deltaA = vec2(delta.x * aspect, delta.y);
     float dist = length(deltaA);
-    float radius = 0.03 + shockProg * 0.58;
-    float band = 0.048 + shockProg * 0.042;
+    float radius = 0.05 + shockProg * 0.56;
+    float band = 0.036 + shockProg * 0.034;
     float wave = exp(-pow((dist - radius) / band, 2.0));
-    float fade = (1.0 - shockProg) * (1.0 - shockProg * 0.35);
+    float fade = (1.0 - shockProg) * (1.0 - shockProg * 0.30);
     shockRing = wave * fade * shockAmp;
     shockDir = dist > 0.0005 ? normalize(deltaA) / vec2(aspect, 1.0) : vec2(0.0);
-    uv = clamp(uv - shockDir * shockRing * 0.020, vec2(0.001), vec2(0.999));
+    uv = clamp(uv - shockDir * shockRing * 0.028, vec2(0.001), vec2(0.999));
   }
 
   vec3 c = sampleCAS(uv, px);
-  if (shockRing > 0.015) {
-    float ca = shockRing * 0.0052;
+  if (shockRing > 0.012) {
+    float ca = shockRing * 0.0078;
     float rC = texture2D(scene, clamp(uv + shockDir * ca, vec2(0.001), vec2(0.999))).r;
     float bC = texture2D(scene, clamp(uv - shockDir * ca, vec2(0.001), vec2(0.999))).b;
-    c = vec3(mix(c.r, rC, 0.72), c.g, mix(c.b, bC, 0.72));
-    // 冲击波压缩波前微亮气浪折光
-    c += vec3(0.24, 0.16, 0.10) * shockRing * 0.28;
+    c = vec3(mix(c.r, rC, 0.85), c.g, mix(c.b, bC, 0.85));
+    // 冲击波压缩波前锐利炽暖气浪折光
+    c += vec3(0.42, 0.24, 0.12) * pow(shockRing, 1.25) * 0.42;
   }
 
   // 双尺度电影级多级 Bloom：半分辨率紧致核心辉光 + 1/4 分辨率宽域大气光晕
   vec3 tightB = texture2D(bloom, uv).rgb;
   vec3 wideB = texture2D(bloomWide, uv).rgb;
-  c += (tightB * 0.56 + wideB * 0.52) * bloomStrength;
+  c += (tightB * 0.58 + wideB * 0.56) * bloomStrength;
 
   // 晕影：边缘轻压暗聚拢视线，不闷暗
   vec2 p = vUv - 0.5;
-  float vig = 1.0 - smoothstep(0.40, 0.99, length(p) * 1.22);
-  c *= mix(0.82, 1.0, vig);
+  float vig = 1.0 - smoothstep(0.38, 0.98, length(p) * 1.24);
+  c *= mix(0.78, 1.0, vig);
 
-  // 冷暖电影级分级：冷钢阴影 + 暖金受光面，凸显金属边缘与爆炸火光层次
+  // 冷暖电影级分级：深邃冷钢靛影 + 炽暖琥珀受光高光，强力拉开画面立体层次
   float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c = mix(c, c * vec3(0.92, 0.98, 1.09), (1.0 - smoothstep(0.0, 0.46, lum)) * 0.28);
-  c = mix(c, c * vec3(1.06, 1.00, 0.93), smoothstep(0.36, 0.92, lum) * 0.18);
+  c = mix(c, c * vec3(0.86, 0.95, 1.12), (1.0 - smoothstep(0.0, 0.42, lum)) * 0.34);
+  c = mix(c, c * vec3(1.09, 1.00, 0.90), smoothstep(0.34, 0.90, lum) * 0.24);
 
-  c = pow(aces(c * 1.01), vec3(1.0 / 2.2));
-  // 中间调轻度饱和度提纯，让水体、植被、矿晶与能量特效更具商业张力
+  c = pow(aces(c * 1.04), vec3(1.0 / 2.2));
+  // 电影微 S 曲线对比度 + 中间调饱和度提纯：去灰发通透，金属/火焰/水光质感瞬间跳出
+  c = clamp(mix(c, c * c * (3.0 - 2.0 * c), 0.18), 0.0, 1.0);
   float gLum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c = clamp(mix(vec3(gLum), c, 1.09), 0.0, 1.0);
+  c = clamp(mix(vec3(gLum), c, 1.12), 0.0, 1.0);
 
   // 在伽马空间叠加细腻胶片微粒，避免暗部战争迷雾放大噪点
   float g = fract(sin(dot(vUv * resolution + mod(time, 10.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;

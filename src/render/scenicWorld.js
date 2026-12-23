@@ -29,12 +29,12 @@ export const TIME_PRESETS = {
   },
   dusk: {
     id: 'dusk', label: '暮色',
-    sunOffset: [-26, 13, 18], sunColor: 0xffa464, sunMul: 0.98,
-    hemiSky: 0x7d8ec0, hemiGround: 0x3c2c30, hemiMul: 1.06,
-    rimColor: 0xa2b2ff, rimMul: 1.24,
-    skyZenith: [0.07, 0.11, 0.27], skyHorizon: [0.68, 0.37, 0.30], skyGround: [0.06, 0.05, 0.07],
-    fogTint: 0x624c5c, fogMul: 1.12,
-    beamColor: 0xffb072, beamAlpha: 0.16, headlightAlpha: 0.36, fireflies: true,
+    sunOffset: [-26, 12, 18], sunColor: 0xff9244, sunMul: 1.24,
+    hemiSky: 0x5c74b8, hemiGround: 0x241822, hemiMul: 0.78,
+    rimColor: 0x7cb8ff, rimMul: 1.38,
+    skyZenith: [0.06, 0.10, 0.26], skyHorizon: [0.76, 0.38, 0.24], skyGround: [0.05, 0.04, 0.07],
+    fogTint: 0x4f3e56, fogMul: 1.08,
+    beamColor: 0xffa65e, beamAlpha: 0.18, headlightAlpha: 0.40, fireflies: true,
   },
   night: {
     id: 'night', label: '夜战',
@@ -350,6 +350,20 @@ export class ScenicWorld {
     }
     // 同步动态四时段 HDR PMREM 环境反射贴图（金属装甲实时映出黄昏晚霞/极夜月辉）
     r.updateEnvironmentForTod?.(this.tod);
+    // 同步动态水面菲涅尔天光反射与斜阳碎金高光
+    if (r.waterMat?.uniforms?.uSkyReflect) {
+      const wEnv = ({
+        day:   { sky: [0.42, 0.66, 0.88], glint: [1.0, 0.92, 0.76] },
+        dawn:  { sky: [0.82, 0.56, 0.48], glint: [1.15, 0.78, 0.52] },
+        dusk:  { sky: [0.86, 0.42, 0.28], glint: [1.35, 0.68, 0.30] },
+        night: { sky: [0.14, 0.26, 0.46], glint: [0.58, 0.78, 1.05] },
+      })[this.tod] || { sky: [0.42, 0.66, 0.88], glint: [1.0, 0.92, 0.76] };
+      const rMul = this.weather === 'rain' ? 0.55 : 1.0;
+      r.waterMat.uniforms.uSkyReflect.value.set(wEnv.sky[0] * rMul, wEnv.sky[1] * rMul, wEnv.sky[2] * rMul);
+      r.waterMat.uniforms.uSunGlint.value.set(wEnv.glint[0] * rMul, wEnv.glint[1] * rMul, wEnv.glint[2] * rMul);
+      const so = tp.sunOffset || [25, 24, 14];
+      r.waterMat.uniforms.uSunDir.value.set(so[0], so[1], so[2]).normalize();
+    }
     // 瀑布与瀑底水潭着色器随天时天气受光着色（杜绝夜晚/黄昏水帘过曝发光）
     const wfTint = ({
       day: [0.94, 0.98, 1.02],

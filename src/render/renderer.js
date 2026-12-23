@@ -4668,73 +4668,148 @@ export class Renderer {
           }
         }
       } else if (f.type === 'fuelBlast') {
-        // PR #31 / #46 战地油料弹药堆黑体热压爆燃与骨牌连锁殉爆：深橘熔岩内焰 + 浓重焦黑柴油烟柱 + 滚烫飞溅弹片 + GPU 空气冲击波
+        // PR #31 / #46 电影级 3D 体积湍流黑体爆轰（熔岩裂纹火球着色器 + 焦黑柴油翻滚烟壳 + 橙金光环 + 强橙点光 + GPU 屏幕冲击波）
+        const r = f.r || 4.2;
+        const gy = this.terrainField ? Math.max(-0.18, this.terrainField.heightAt(f.x, f.y)) : 0;
         if (!f._done) {
           f._done = true;
-          const r = f.r || 4.2;
-          const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
-          this.particles.ring(f.x, f.y, 0.28, r * 1.18, f.chain ? 0xff9224 : 0xff5a12, 0.48);
-          this.particles.ring(f.x, f.y, 0.16, r * 0.70, 0xffc852, 0.30);
-          // 1) 紧致熔岩内核（克制叠加亮度，杜绝过曝成白棉团）
-          for (let i = 0; i < 4; i++) {
-            const ang = (i / 4) * Math.PI * 2 + Math.random() * 0.6;
-            this.particles.spawn({
-              x: f.x + Math.cos(ang) * 0.22, y: gy + 0.42 + Math.random() * 0.22, z: f.y + Math.sin(ang) * 0.22,
-              vx: Math.cos(ang) * 0.75, vy: 1.55 + Math.random() * 1.2, vz: Math.sin(ang) * 0.75,
-              life: 0.34 + Math.random() * 0.18, size: 0.46 + Math.random() * 0.20, sizeEnd: 0.98,
-              col0: 0xffd27a, col1: 0xd93806, alpha: 0.54, grav: -1.1,
-            });
-          }
-          // 2) 外翻炽橘柴油火舌（清晰层次感，边缘呈现深红炭火）
-          for (let i = 0; i < 10; i++) {
-            const ang = (i / 10) * Math.PI * 2 + Math.random() * 0.45;
-            const spd = 1.15 + Math.random() * 2.15;
-            this.particles.spawn({
-              x: f.x + Math.cos(ang) * 0.52, y: gy + 0.38 + Math.random() * 0.36, z: f.y + Math.sin(ang) * 0.52,
-              vx: Math.cos(ang) * spd, vy: 1.9 + Math.random() * 2.6, vz: Math.sin(ang) * spd,
-              life: 0.44 + Math.random() * 0.30, size: 0.48 + Math.random() * 0.28, sizeEnd: 1.28,
-              col0: 0xff7b1c, col1: 0x7c0e02, alpha: 0.46, grav: -1.6,
-            });
-          }
-          // 3) 浓重翻滚焦黑柴油烟柱（暗烟衬托橙金火舌立体反差）
+          this.particles.ring(f.x, f.y, 0.32, r * 1.25, f.chain ? 0xff7e18 : 0xff5410, 0.52);
+          this.particles.ring(f.x, f.y, 0.18, r * 0.76, 0xffbe42, 0.34);
+          // 外翻焦黑柴油烟柱（强暗烟轮廓把 3D 体积熔岩火球衬得极具层次）
           for (let i = 0; i < 16; i++) {
-            const ang = Math.random() * Math.PI * 2;
-            const spd = 0.45 + Math.random() * 1.6;
+            const ang = (i / 16) * Math.PI * 2 + Math.random() * 0.35;
+            const spd = 0.65 + Math.random() * 1.75;
             this.particles.spawn({
-              layer: 'smoke', x: f.x + Math.cos(ang) * 0.55, y: gy + 0.50 + Math.random() * 0.35, z: f.y + Math.sin(ang) * 0.55,
-              vx: Math.cos(ang) * spd, vy: 1.6 + Math.random() * 2.3, vz: Math.sin(ang) * spd,
-              life: 1.35 + Math.random() * 0.75, size: 0.52, sizeEnd: 1.82,
-              col0: 0x2c201a, col1: 0x100e0d, alpha: 0.80, grav: -0.20,
+              layer: 'smoke', x: f.x + Math.cos(ang) * 0.72, y: gy + 0.52 + Math.random() * 0.45, z: f.y + Math.sin(ang) * 0.72,
+              vx: Math.cos(ang) * spd, vy: 1.8 + Math.random() * 2.4, vz: Math.sin(ang) * spd,
+              life: 1.45 + Math.random() * 0.75, size: 0.58, sizeEnd: 1.95,
+              col0: 0x281b15, col1: 0x0e0c0b, alpha: 0.84, grav: -0.18,
             });
           }
-          // 4) 高速溅射滚烫火花弹片
-          for (let i = 0; i < 28; i++) {
+          // 高速溅射滚烫火花弹片
+          for (let i = 0; i < 32; i++) {
             const ang = Math.random() * Math.PI * 2;
-            const spd = 2.8 + Math.random() * 5.4;
+            const spd = 3.2 + Math.random() * 5.8;
             this.particles.spawn({
-              layer: 'spark', x: f.x, y: gy + 0.55, z: f.y,
-              vx: Math.cos(ang) * spd, vy: 2.8 + Math.random() * 4.4, vz: Math.sin(ang) * spd,
-              life: 0.58 + Math.random() * 0.45, size: 0.16, sizeEnd: 0.03,
-              col0: 0xffe494, col1: 0xff4c0e, alpha: 1, grav: -10.2, bounce: true,
+              layer: 'spark', x: f.x + Math.cos(ang) * 0.4, y: gy + 0.58, z: f.y + Math.sin(ang) * 0.4,
+              vx: Math.cos(ang) * spd, vy: 3.0 + Math.random() * 4.8, vz: Math.sin(ang) * spd,
+              life: 0.62 + Math.random() * 0.48, size: 0.18, sizeEnd: 0.03,
+              col0: 0xffd878, col1: 0xff4208, alpha: 1, grav: -10.2, bounce: true,
             });
           }
           this.addCrater?.(f.x, f.y, 1.45);
           const light = this.boomLights.find(l => !l.visible);
           if (light) {
-            light.position.set(f.x, gy + 1.8, f.y);
-            light.intensity = f.chain ? 28 : 22;
-            light.distance = 16;
+            light.color.setHex(0xff6b18);
+            light.position.set(f.x, gy + 2.1, f.y);
+            light.intensity = f.chain ? 46 : 36;
+            light.distance = 24;
             light.visible = true;
-            light.userData.ttl = 0.42;
+            light.userData.ttl = 0.52;
           }
           this.addShake(f.chain ? 0.68 : 0.48);
-          this.triggerShockwaveAt(f.x, gy + 0.6, f.y, f.chain ? 1.05 : 0.82, f.chain ? 0.048 : 0.034);
+          this.triggerShockwaveAt(f.x, gy + 0.65, f.y, f.chain ? 1.15 : 0.90, f.chain ? 0.048 : 0.034);
           this.scenic?.notifyExplosion?.(f.x, f.y, r);
           const ftx = Math.floor(f.x), fty = Math.floor(f.y);
           if (w.spectating || (w.inBounds(ftx, fty) && w.fog[w.idx(ftx, fty)] === 2)) {
-            this.floatText?.spawnKind('fuelBlast', f.x, gy + 1.55, f.y, { chain: !!f.chain }, { force: !!f.chain });
+            this.floatText?.spawnKind('fuelBlast', f.x, gy + 1.85, f.y, { chain: !!f.chain }, { force: !!f.chain });
           }
         }
+        if (!f._mesh) {
+          const g = new THREE.Group();
+          const fbMat = new THREE.ShaderMaterial({
+            transparent: true, depthWrite: false, side: THREE.FrontSide,
+            uniforms: { uTime: { value: 0 }, uProg: { value: 0 }, uAlpha: { value: 1 } },
+            vertexShader: /* glsl */`
+              uniform float uTime; uniform float uProg;
+              varying vec3 vPos; varying vec3 vNormal; varying vec3 vView;
+              void main() {
+                vec3 p = position;
+                float disp = sin(p.x * 4.2 + uTime * 3.8) * cos(p.y * 4.5 - uTime * 3.1) * sin(p.z * 4.2 + uTime * 2.9);
+                float disp2 = sin(p.x * 8.4 - uTime * 5.0) * cos(p.z * 7.8 + uTime * 4.2) * 0.45;
+                p += normal * (0.20 + uProg * 0.14) * (disp + disp2);
+                vPos = p;
+                vec4 mv = modelViewMatrix * vec4(p, 1.0);
+                vView = -mv.xyz;
+                vNormal = normalize(normalMatrix * normal);
+                gl_Position = projectionMatrix * mv;
+              }`,
+            fragmentShader: /* glsl */`
+              uniform float uTime; uniform float uProg; uniform float uAlpha;
+              varying vec3 vPos; varying vec3 vNormal; varying vec3 vView;
+              float hash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+              float n3(vec3 p) {
+                vec3 i = floor(p), f = fract(p);
+                f = f * f * (3.0 - 2.0 * f);
+                return mix(
+                  mix(mix(hash3(i), hash3(i+vec3(1,0,0)), f.x), mix(hash3(i+vec3(0,1,0)), hash3(i+vec3(1,1,0)), f.x), f.y),
+                  mix(mix(hash3(i+vec3(0,0,1)), hash3(i+vec3(1,0,1)), f.x), mix(hash3(i+vec3(0,1,1)), hash3(i+vec3(1,1,1)), f.x), f.y),
+                  f.z
+                );
+              }
+              float fbm(vec3 p) {
+                float v = 0.0, a = 0.54;
+                for (int i = 0; i < 4; i++) { v += a * n3(p); p = p * 2.1 + vec3(0.0, -uTime * 0.9, 0.0); a *= 0.48; }
+                return v;
+              }
+              void main() {
+                vec3 n = normalize(vNormal);
+                vec3 v = normalize(vView);
+                float ndv = abs(dot(n, v));
+                float t = fbm(vPos * 1.9 + vec3(0.0, -uTime * 1.6, 0.0));
+                float cool = smoothstep(0.18, 0.90, uProg);
+                float heat = clamp(t * 1.38 + ndv * 0.24 - cool * 0.52, 0.0, 1.0);
+                vec3 soot = vec3(0.08, 0.05, 0.04);
+                vec3 crimson = vec3(0.92, 0.16, 0.03);
+                vec3 molten = vec3(1.00, 0.50, 0.08);
+                vec3 core = vec3(1.00, 0.88, 0.42);
+                vec3 col = mix(soot, crimson, smoothstep(0.24, 0.50, heat));
+                col = mix(col, molten, smoothstep(0.46, 0.72, heat));
+                col = mix(col, core, smoothstep(0.74, 0.94, heat));
+                float edgeSoft = smoothstep(0.06, 0.54, ndv);
+                float alpha = clamp(edgeSoft * (0.76 + t * 0.34) * uAlpha, 0.0, 0.96);
+                gl_FragColor = vec4(col * (1.28 + (1.0 - cool) * 0.35), alpha);
+              }`,
+          });
+          const core = new THREE.Mesh(new THREE.IcosahedronGeometry(1.0, 3), fbMat);
+          core.position.y = 0.72;
+          core.renderOrder = 9;
+          const lobe = new THREE.Mesh(new THREE.IcosahedronGeometry(0.72, 2), fbMat);
+          lobe.position.set(0.52, 0.48, -0.34);
+          lobe.rotation.set(0.6, 1.2, 0.3);
+          lobe.renderOrder = 9;
+          const lobe2 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.64, 2), fbMat);
+          lobe2.position.set(-0.46, 0.52, 0.38);
+          lobe2.rotation.set(-0.5, 2.4, 0.7);
+          lobe2.renderOrder = 9;
+          const rimWave = new THREE.Mesh(
+            new THREE.RingGeometry(0.86, 1.0, 36),
+            new THREE.MeshBasicMaterial({ color: 0xff7b22, transparent: true, opacity: 0.82, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+          );
+          rimWave.rotation.x = -Math.PI / 2;
+          rimWave.position.y = 0.14;
+          rimWave.renderOrder = 8;
+          g.add(core, lobe, lobe2, rimWave);
+          g.position.set(f.x, gy, f.y);
+          f._mesh = g;
+          f._fb = { core, lobe, lobe2, fbMat, rimWave };
+          this.scene.add(g);
+        }
+        const k = 1 - a;
+        const { core, lobe, lobe2, fbMat, rimWave } = f._fb;
+        const grow = 0.92 + Math.pow(k, 0.42) * (r * 0.36);
+        core.scale.set(grow * 1.12, grow * 0.96, grow * 1.12);
+        core.position.y = 0.58 + k * 0.85;
+        core.rotation.y = k * 1.4;
+        lobe.scale.setScalar(grow * 0.86);
+        lobe.position.set(0.52 * grow, 0.44 + k * 0.72, -0.34 * grow);
+        lobe2.scale.setScalar(grow * 0.78);
+        lobe2.position.set(-0.46 * grow, 0.48 + k * 0.65, 0.38 * grow);
+        fbMat.uniforms.uTime.value = this.animTime + k * 2.2;
+        fbMat.uniforms.uProg.value = 0.14 + k * 0.86;
+        fbMat.uniforms.uAlpha.value = Math.min(1, a * 1.65);
+        rimWave.scale.setScalar(0.85 + k * r * 1.15);
+        rimWave.material.opacity = Math.max(0, a * 0.86);
       } else if (f.type === 'weldArc') {
         // PR #31 工程师前线电弧焊修：高能蓝白焊接锯齿弧光 + 装甲接触点滚烫橙金飞溅焊花
         if (!f._mesh) {
@@ -4921,11 +4996,12 @@ export class Renderer {
           }
           const light = this.boomLights.find(l => !l.visible);
           if (light) {
+            light.color.setHex(f.nuke ? 0x80ff66 : 0xff7824);
             light.position.set(f.x, Math.max(1.4, alt), f.y);
-            light.intensity = 14 * f.r;
-            light.distance = 10 + f.r * 5;
+            light.intensity = 16 * f.r;
+            light.distance = 12 + f.r * 5;
             light.visible = true;
-            light.userData.ttl = 0.3;
+            light.userData.ttl = 0.34;
           }
           this.addShake(f.shake ?? Math.min(0.55, f.r * (f.nuke ? 0.5 : 0.3)));
           if ((f.r || 0) >= 1.8 || f.nuke) {

@@ -393,13 +393,13 @@ export class Particles {
   // ---------- 商业级 5 层复合战斗预设 ----------
   explosion(x, z, r = 0.6, inWater = false) {
     if (inWater) {
-      // 水面命中：高耸水花柱 + 晶莹水珠飞溅 + 双重扩散涟漪（无火无焦土）
-      this.spawn({ x, y: 0.35, z, life: 0.16, size: r * 1.9, sizeEnd: r * 2.8, col0: 0xf0fbff, col1: 0x7ac8e6, alpha: 0.92 });
-      for (let i = 0; i < Math.round(8 + r * 8); i++) {
-        const a = Math.random() * Math.PI * 2, sp = (0.35 + Math.random() * 1.1) * r;
+      // 水面命中：通透晶莹水花柱 + 水珠飞溅 + 双重扩散涟漪（克制核心叠加亮度防过曝成白团）
+      this.spawn({ x, y: 0.35, z, life: 0.16, size: r * 1.45, sizeEnd: r * 2.2, col0: 0x9cd8ee, col1: 0x4288a8, alpha: 0.52 });
+      for (let i = 0; i < Math.round(7 + r * 6); i++) {
+        const a = Math.random() * Math.PI * 2, sp = (0.45 + Math.random() * 1.2) * r;
         this.spawn({
           layer: 'smoke', x, y: 0.12, z, vx: Math.cos(a) * sp, vy: 1.9 + Math.random() * 2.2, vz: Math.sin(a) * sp,
-          life: 0.55 + Math.random() * 0.42, size: r * 0.45, sizeEnd: r * 1.35, col0: 0xdff5ff, col1: 0x89bfd6, alpha: 0.58, grav: -4.2, drag: 1.1,
+          life: 0.55 + Math.random() * 0.42, size: r * 0.42, sizeEnd: r * 1.18, col0: 0xaad2e4, col1: 0x5c8fa8, alpha: 0.42, grav: -4.2, drag: 1.1,
         });
       }
       for (let i = 0; i < Math.round(12 + r * 10); i++) {
