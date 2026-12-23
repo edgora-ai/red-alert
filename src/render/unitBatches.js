@@ -1,11 +1,12 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { UNITS } from '../config.js';
 import { buildUnitModel } from './models.js';
+import { optimizeStaticMeshes } from './meshOptimizer.js';
 
 const batchTypes = new Set(['rifle', 'rocket', 'engineer', 'cheetah', 'tyrant', 'hunter', 'mlrs']);
 
 function unitModel(type, side, contactTexture) {
-  const group = buildUnitModel(type, side);
+  const group = optimizeStaticMeshes(buildUnitModel(type, side));
   if (!UNITS[type].fly) {
     const size = type === 'falcon' ? 3.5 : type === 'hovercraft' ? 1.95 : UNITS[type].uniqueHero ? .92 : type === 'flamer' ? .64 : UNITS[type].inf ? .46 : (type === 'titan' || type === 'apoc') ? 2.15 : 1.42;
     const contact = new THREE.Mesh(new THREE.PlaneGeometry(size, size * .82),

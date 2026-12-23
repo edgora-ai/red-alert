@@ -2133,6 +2133,82 @@ const shots = [
     for (let i = 0; i < 3; i++) { renderer.animDt = 0.06; renderer.render(); }
     game.paused = true;
   })()`, wait: 2 },
+  // PR #46 质变升级 A/B 对照实景：暮色重装决战（双层泛光 + CAS 锐化 + 屏幕冲击波畸变 + 暮色 HDR 环境反射 + GLB 混合模型 + 泰坦接地）
+  { name: 'gameplay-leap-showcase-v46', url: '?ff&map=standard&tod=dusk&quality=medium&seed=7461', prepare: `(() => {
+    const { world, ui, game, renderer, minimap } = window.__dbg;
+    const cx = 48, cy = 48;
+    world.fog.fill(2); world.fogVersion++;
+    const titan = world.addUnit('player', 'titan', cx - 3.6, cy + 1.2);
+    const prism = world.addUnit('player', 'prism', cx - 2.6, cy - 1.5);
+    const cheetah = world.addUnit('player', 'cheetah', cx - 1.6, cy + 2.5);
+    const apoc = world.addUnit('enemy', 'apoc', cx + 3.4, cy - 0.3);
+    const tyrant = world.addUnit('enemy', 'tyrant', cx + 2.6, cy + 2.2);
+    const kirov = world.addUnit('enemy', 'kirov', cx + 4.4, cy - 2.6);
+    titan.shield = 250; titan.hp = titan.maxHp * 0.88;
+    apoc.hp = apoc.maxHp * 0.64; tyrant.hp = tyrant.maxHp * 0.74;
+    titan.dir = -0.15; prism.dir = 0.18; cheetah.dir = -0.35;
+    apoc.dir = Math.PI + 0.12; tyrant.dir = Math.PI - 0.14; kirov.dir = Math.PI + 0.25;
+    titan.order = { type: 'attack', targetId: apoc.id };
+    prism.order = { type: 'attack', targetId: apoc.id };
+    // 强火光交锋 + 燃料堆连环爆轰（新版将触发屏幕空间径向冲击波色散 + 双层 HDR 泛光）
+    world.fx.push({ type: 'beam', weapon: 'prismW', side: 'player', x1: prism.x, y1: prism.y, x2: apoc.x, y2: apoc.y, color: '#6df2ff', ttl: 10, max: 10, twin: true });
+    world.fx.push({ type: 'beam', weapon: 'railW', side: 'player', x1: titan.x, y1: titan.y, x2: apoc.x, y2: apoc.y, color: '#8ef8ff', ttl: 10, max: 10 });
+    world.fx.push({ type: 'fuelBlast', x: cx + 1.2, y: cy + 0.4, r: 3.4, side: 'player', chain: true, ttl: 18, max: 18 });
+    world.fx.push({ type: 'boom', x: cx + 1.2, y: cy + 0.4, r: 2.2, ttl: 16, max: 18, shake: 0.7 });
+    game.selection = new Set([titan.id, prism.id, cheetah.id]);
+    renderer.cam.x = cx + 0.3; renderer.cam.y = cy + 0.2;
+    renderer.cam.dist = 15.2;
+    renderer.cam.yaw = 0.44;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 3; i++) { renderer.animDt = 0.05; renderer.render(); }
+    renderer.postfx?.update?.(0.14);
+    renderer.render();
+    game.paused = true;
+  })()`, wait: 2 },
+  // PR #46B 真实二进制 .glb 混合资产管线暮色近景展示：盟军/红军八席阵营涂装光棱坦克 (.glb) + 占领态油井 (.glb 摇臂抽油机) + 接地泰坦六边力场 + 3D 体积黑体火球
+  { name: 'gameplay-glb-hybrid-v46', url: '?ff&map=plains&tod=dusk&quality=medium&seed=7462', prepare: `(() => {
+    const { world, ui, game, renderer, minimap } = window.__dbg;
+    const cx = 44, cy = 48;
+    for (let dy = -10; dy <= 10; dy++) for (let dx = -10; dx <= 10; dx++) {
+      const tx = Math.floor(cx + dx), ty = Math.floor(cy + dy);
+      if (world.inBounds(tx, ty)) { world.tiles[world.idx(tx, ty)] = 0; world.ore[world.idx(tx, ty)] = 0; }
+    }
+    world.fog.fill(2); world.fogVersion++;
+    const derrick = world.addBuilding('player', 'derrick', cx - 1, cy - 4);
+    const pBlue = world.addUnit('player', 'prism', cx - 1.4, cy + 1.4);
+    const pBlue2 = world.addUnit('player', 'prism', cx - 3.6, cy + 2.2);
+    const titan = world.addUnit('player', 'titan', cx - 3.6, cy - 1.2);
+    const pRed = world.addUnit('enemy', 'prism', cx + 3.2, cy + 0.6);
+    const apoc = world.addUnit('enemy', 'apoc', cx + 4.4, cy - 1.6);
+    if (titan) { titan.shield = 250; titan.dir = -0.1; }
+    if (pBlue) pBlue.dir = -0.18;
+    if (pBlue2) pBlue2.dir = -0.25;
+    if (pRed) pRed.dir = Math.PI + 0.16;
+    if (apoc) apoc.dir = Math.PI - 0.1;
+    if (pBlue && pRed) {
+      world.fx.push({ type: 'beam', weapon: 'prismW', side: 'player', x1: pBlue.x + 0.5, y1: pBlue.y, x2: pRed.x - 0.4, y2: pRed.y, color: '#6df2ff', ttl: 10, max: 10, twin: true });
+      world.fx.push({ type: 'fuelBlast', x: cx + 1.8, y: cy - 0.6, r: 3.4, side: 'player', chain: true, ttl: 18, max: 18 });
+    }
+    game.selection = new Set([pBlue?.id, pBlue2?.id, titan?.id].filter(Boolean));
+    renderer.cam.x = cx + 0.4; renderer.cam.y = cy - 0.2;
+    renderer.cam.dist = 13.4;
+    renderer.cam.yaw = 0.48;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
+    renderer.postfx?.update?.(0.12);
+    renderer.render();
+    // 验证实时上屏实体的 .glb 资产加载标记
+    const glbEntities = [derrick, pBlue, pBlue2, pRed].filter(e => e && renderer.meshMap.get(e.id)?.group?.userData?.glbAsset);
+    if (glbEntities.length < 4) {
+      window.__errors = window.__errors || [];
+      window.__errors.push('GLB_NOT_ACTIVE: expected 4 live GLB entities, got ' + glbEntities.length);
+    }
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

@@ -1413,6 +1413,9 @@ export function buildWaterSurface(world, field, biome, fogUniforms) {
       uTime: { value: 0 },
       uShallow: { value: new THREE.Color(...biome.waterShallow) },
       uDeep: { value: new THREE.Color(...biome.waterDeep) },
+      uSkyReflect: { value: new THREE.Color(0.42, 0.64, 0.86) },
+      uSunGlint: { value: new THREE.Color(1.0, 0.90, 0.72) },
+      uSunDir: { value: new THREE.Vector3(0.55, 0.65, 0.42).normalize() },
       uDetail: { value: pbr.detailTex },
       uFogMap: fogUniforms.uFogMap,
       uFogWorldSize: fogUniforms.uFogWorldSize,
@@ -1432,7 +1435,7 @@ export function buildWaterSurface(world, field, biome, fogUniforms) {
       }`,
     fragmentShader: /* glsl */`
       uniform float uTime;
-      uniform vec3 uShallow, uDeep;
+      uniform vec3 uShallow, uDeep, uSkyReflect, uSunGlint, uSunDir;
       uniform sampler2D uDetail;
       uniform sampler2D uFogMap;
       uniform vec2 uFogWorldSize;
@@ -1460,22 +1463,37 @@ export function buildWaterSurface(world, field, biome, fogUniforms) {
         // 写实深浅水色：清澈偏暖绿浅滩（透出湿润沙石河床）→ 沉静青灰深水河道（告别荧光塑料青边！）
         float depthK = smoothstep(0.03, 0.62, effDepth);
         vec3 naturalShallow = mix(uShallow * vec3(0.76, 0.84, 0.72), vec3(0.08, 0.18, 0.17), 0.35);
-        vec3 col = mix(naturalShallow, uDeep * vec3(0.95, 1.02, 1.05), depthK);
-        // 细腻流水波纹明暗与斜阳碎光（低频柔和天光 + 细碎微弱高光，不发白刺眼）
-        col *= mix(0.86, 1.18, ripple);
+        vec3 col = mix(naturalShallow, uDeep * vec3(0.86, 0.96, 1.04), depthK);
+        col *= mix(0.84, 1.18, ripple);
+
+        // 浅水焦散网纹
         float shallowMask = smoothstep(0.02, 0.14, effDepth) * (1.0 - smoothstep(0.24, 0.55, effDepth));
         float causticNet = pow(clamp(nA * nB * 2.0, 0.0, 1.0), 3.4);
-        col += vec3(0.11, 0.20, 0.18) * causticNet * shallowMask * 0.65;
-        float ridge = smoothstep(0.56, 0.80, ripple) * 0.10;
-        float glint = pow(smoothstep(0.78, 0.96, nA * nB * 1.5 + nC * 0.34), 3.2);
-        col += vec3(0.06, 0.11, 0.15) * ridge + vec3(0.64, 0.78, 0.86) * glint * (0.35 + 0.65 * depthK);
+        col += vec3(0.12, 0.21, 0.19) * causticNet * shallowMask * 0.62;
 
-        // 克制破碎的自然水边微沫（仅在局部波峰处轻触沙岸，绝不画成均匀发亮荧光条！）
+        // PR #46 商业级菲涅尔天光晚霞反射 + 扰动水波法线斜阳碎金高光
+        vec3 N = normalize(vec3((nA - nB) * 0.36 + (nC - 0.5) * 0.18, 1.0, (nC - nA) * 0.36 + (nB - 0.5) * 0.18));
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        vec3 L = normalize(uSunDir);
+        float ndv = clamp(dot(N, V), 0.0, 1.0);
+        float fresnel = 0.09 + 0.91 * pow(1.0 - ndv, 3.0);
+        // 天光反射：深水处自然映照晨曦/晚霞/月色天际，波谷保持沉静深蓝层次
+        col = mix(col, uSkyReflect * mix(0.75, 1.18, ripple), clamp(fresnel * (0.42 + 0.44 * depthK), 0.0, 0.74));
+        // 双层太阳镜面碎金高光（宽幅暮光柔带 + 锐利跃动水波金点）
+        vec3 H = normalize(L + V);
+        float ndh = max(dot(N, H), 0.0);
+        float broadSpec = pow(ndh, 14.0) * 0.32;
+        float crispSpec = pow(ndh, 72.0) * 1.35 * smoothstep(0.45, 0.85, ripple);
+        float sparkle = pow(smoothstep(0.76, 0.96, nA * nB * 1.48 + nC * 0.36), 3.0) * 0.62;
+        col += uSunGlint * (broadSpec + crispSpec + sparkle) * (0.38 + 0.62 * depthK);
+
+        // 克制破碎的自然水边微沫（随天光染色，黄昏呈暖杏泡沫而非冷灰）
         float shoreEdge = (1.0 - smoothstep(0.0, 0.075, effDepth)) * smoothstep(0.0, 0.018, effDepth);
         float lapWave = smoothstep(0.74, 0.98, sin(effDepth * 34.0 - uTime * 2.1 + nA * 5.2)) * (1.0 - smoothstep(0.02, 0.16, effDepth));
         float breakMask = smoothstep(0.46, 0.82, nA * 0.55 + nC * 0.45);
         float foam = clamp((shoreEdge * 0.55 + lapWave * 0.45) * breakMask, 0.0, 0.65);
-        col = mix(col, vec3(0.62, 0.70, 0.72), foam * 0.36);
+        vec3 foamTint = mix(vec3(0.64, 0.70, 0.74), uSkyReflect * 1.15, 0.42);
+        col = mix(col, foamTint, foam * 0.36);
 
         // 真正清澈透明的浅水过渡：水边 0% 无缝融进湿沙滩 → 浅滩半透明显露河床卵石 → 深水渐趋浑厚
         float alpha = smoothstep(0.0, 0.18, effDepth) * mix(0.32, 0.93, smoothstep(0.04, 0.56, effDepth));

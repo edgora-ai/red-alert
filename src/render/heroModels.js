@@ -323,18 +323,18 @@ function createHexShieldMaterial(colorHex = 0x38ecff) {
         vec3 n = normalize(vNormal);
         vec3 v = normalize(vViewPos);
         float ndv = abs(dot(n, v));
-        // 极锐利外轮廓菲涅尔：中心 95% 全透明清晰展示机甲，外圈亮起锋利六边形能量场
-        float fresnel = pow(1.0 - ndv, 3.2);
+        // PR #46 极锐利外轮廓菲涅尔：中心 96% 水晶全透零雾白，仅外缘亮起锋利电光六角力场
+        float fresnel = pow(1.0 - ndv, 4.3);
         vec3 dir = normalize(vLocalPos);
         float phi = atan(dir.z, dir.x);
         float theta = acos(clamp(dir.y, -1.0, 1.0));
-        float hex = hexEdge(vec2(phi * 1.4, theta * 1.4));
-        float scan = smoothstep(0.92, 1.0, sin(dir.y * 14.0 - uTime * 3.6) * 0.5 + 0.5);
-        float rim = fresnel * 0.85 + hex * (0.04 + fresnel * 0.72) + scan * (0.06 + fresnel * 0.35);
-        float hitBoost = uHit * (0.42 + hex * 0.75);
-        float alpha = clamp(rim * 0.62 + hitBoost, 0.0, 0.88);
-        vec3 col = mix(uColor, vec3(0.86, 0.99, 1.0), clamp(fresnel * 0.6 + scan * 0.45 + uHit * 0.6, 0.0, 1.0));
-        gl_FragColor = vec4(col * (1.25 + uHit * 0.95), alpha);
+        float hex = hexEdge(vec2(phi * 1.5, theta * 1.5));
+        float scan = smoothstep(0.94, 1.0, sin(dir.y * 15.0 - uTime * 3.8) * 0.5 + 0.5);
+        float rim = fresnel * 0.72 + hex * (0.015 + fresnel * 0.62) + scan * (0.02 + fresnel * 0.28);
+        float hitBoost = uHit * (0.36 + hex * 0.72);
+        float alpha = clamp(rim * 0.56 + hitBoost, 0.0, 0.72);
+        vec3 col = mix(uColor, vec3(0.76, 0.98, 1.0), clamp(fresnel * 0.55 + scan * 0.35 + uHit * 0.6, 0.0, 1.0));
+        gl_FragColor = vec4(col * (1.02 + uHit * 0.95), alpha);
       }
     `,
   });
@@ -541,9 +541,9 @@ export function buildHeroTitan(side) {
   g.userData.turret = tur;
   g.userData.prism = core;
 
-  // 超薄锐利 GLSL 六边形菲涅尔偏导护盾（绝不遮挡光翼、前臂盾与精细机械内构！）
+  // PR #46 底部齐平地面的锐利 GLSL 六边形菲涅尔护盾（球冠截切 y >= 0.04，彻底消除地下穿模与雾白光球）
   const shieldMat = createHexShieldMaterial(P.accentHex);
-  const shieldDome = new THREE.Mesh(new THREE.SphereGeometry(1.32, 40, 26), shieldMat);
+  const shieldDome = new THREE.Mesh(new THREE.SphereGeometry(1.30, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.78), shieldMat);
   shieldDome.position.set(0.02, 1.08, 0);
   shieldDome.renderOrder = 10;
   shieldDome.userData = { shaderMat: shieldMat };
