@@ -129,6 +129,12 @@ export const EN_SURVIVAL_PERKS = {
   perk_overclock_wave: { tag: '★ CORE · SURGE', name: 'Perpetual Surge Reactor', desc: 'Kills grant +8 Tactical Surge and extend active Overclock by +0.4s!' },
   perk_bounty_hunter: { tag: '★ CORE · BOUNTY', name: 'Theater Bounty Hunter', desc: 'Every kill drops +$45 war funds (+$400 bonus per Boss dreadnought)!' },
   perk_orbital_barrage: { tag: '★ CORE · ORBITAL', name: 'Orbital Barrage Matrix', desc: 'Superweapon CD -45%, plus free automatic Ion/Nuke strike on each wave vanguard!' },
+  guardian_shield: { tag: '🛡 GUARDIAN', name: 'Guardian Shield · Prism & Welders', desc: 'Drop veteran Prism + Engineer, heal all forces 35% + $600 (Next acts: +$800 & +15% XP)' },
+  iron_barrage: { tag: '⚔ IRON DOCTRINE', name: 'Iron Barrage · Titan Overdrive', desc: 'Drop veteran Titan + 14s army overdrive + superweapon -25s (Next acts: +8% fire & +15% flank crit)' },
+  drop_prism: { tag: 'PRISM BREACH', name: 'Twin Veteran Prisms', desc: 'Orbital-drop 2 veteran Prism Tanks to melt heavy armor and defense grids' },
+  drop_titan: { tag: 'TITAN FIST', name: 'Veteran Titan Vanguard', desc: 'Orbital-drop 1 veteran Titan Mech and 1 veteran Cheetah II' },
+  surge_ammo: { tag: 'OVERCLOCK', name: 'Army Overclock + $1,000', desc: '14s army speed/fire overdrive + 35% field heal + $1,000 war funds' },
+  tech_rush: { tag: 'TECH SURGE', name: 'Cooldown -60% · Citations', desc: 'Cut all power & superweapon cooldowns by 60% and promote 3 elite units' },
 };
 
 export const EN_BOSS_LINES = {

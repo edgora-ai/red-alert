@@ -102,6 +102,7 @@ export class DramaHUD {
     this.callsignEl = document.getElementById('evaCallsign');
     this.titleEl = document.getElementById('evaTitle');
     this.textEl = document.getElementById('evaText');
+    this.choicesEl = document.getElementById('evaChoices');
     this.bannerEl = document.getElementById('dramaBanner');
     this.bannerTitleEl = document.getElementById('dramaTitle');
     this.bannerSubEl = document.getElementById('dramaSub');
@@ -130,6 +131,7 @@ export class DramaHUD {
     this.comboTtl = 0;
     this.aceAnnounced = false;
     if (this.commsEl) { this.commsEl.hidden = true; this.commsEl.className = ''; }
+    if (this.choicesEl) { this.choicesEl.hidden = true; this.choicesEl.innerHTML = ''; }
     if (this.bannerEl) { this.bannerEl.hidden = true; this.bannerEl.className = ''; }
     if (this.objEl) this.objEl.hidden = true;
     if (this.bonusEl) { this.bonusEl.hidden = true; this.bonusEl.classList.remove('done'); }
@@ -228,6 +230,37 @@ export class DramaHUD {
               : `${name} 在激战中晋升为最高级 Lv3 精英王牌！火力弹道全面强化并获得地面金环标识。`,
           }, 5.4);
         }
+      } else if (e.type === 'cameraFocus') {
+        this.renderer?.focusTarget?.(e.x, e.y, e.dur || 2.2);
+      } else if (e.type === 'bossPhase') {
+        const en = isEn();
+        const uName = locItemName(e.unitType, UNITS[e.unitType]?.name || (en ? 'Flagship' : '敌方旗舰'));
+        this.renderer?.focusTarget?.(e.x, e.y, 2.0);
+        this.renderer?.triggerShockwaveAt?.(e.x, 1.0, e.y, 0.95, 0.04);
+        this.showBanner('danger',
+          en ? `☠ BOSS PHASE 2 · ${uName} OVERDRIVE!` : `☠ 旗舰二阶段觉醒 · ${uName} 过载狂暴！`,
+          en ? 'Emergency shield online! Watch red telegraph zones — dodge or EMP interrupt!' : '过载护盾激活！留意地面红色蓄力预警圈，散兵躲避或 EMP 打断！', 4.8);
+        this.showEva({
+          speaker: 'hero_soviet',
+          callsign: en ? 'VOLKOV · OVERDRIVE PROTOCOL' : '沃尔科夫 · 二阶段过载协议',
+          tone: 'danger',
+          title: en ? 'Maximum Power — Shatter Their Line!' : '反应堆全功率过载！',
+          text: en ? `${uName} has entered Phase 2 Overdrive! Dodge its ground telegraph or stun it to shatter armor!`
+            : `旗舰${uName}已激活应急护盾与蓄力饱和打击！立即散兵躲避红圈，或用 EMP/磁暴强行打断破甲！`,
+        }, 6.2);
+      } else if (e.type === 'bossInterrupt') {
+        const en = isEn();
+        this.showBanner('info',
+          en ? '⚡ CHARGE INTERRUPTED · ARMOR SHRED ×2!' : '⚡ 蓄力成功打断 · 敌旗舰破甲 ×2！',
+          en ? 'Boss strike canceled — +20% damage window open! Focus fire now!' : '致命蓄力已瘫痪瓦解！全军趁 +20% 易伤窗口集火秒杀！', 3.6);
+      } else if (e.type === 'doctrineShift') {
+        const en = isEn();
+        const isGuard = e.doctrine === 'guardian';
+        this.showBanner(isGuard ? 'info' : 'gold',
+          isGuard
+            ? (en ? '🛡 DOCTRINE · GUARDIAN OF DAWN' : '🛡 指挥官路线 · 仁帅护民确立')
+            : (en ? '⚔ DOCTRINE · IRON DOMINANCE' : '⚔ 指挥官路线 · 铁腕强攻确立'),
+          en ? `Recorded in campaign dossier: ${e.labelEn}` : `已写入跨幕战役档案：${e.labelZh}（将影响后续增援与终局结局）`, 4.0);
       } else if (e.type === 'superLaunch') {
         const isEnemy = world && world.hostile(world.humanSide, e.side);
         this.showBanner(isEnemy ? 'danger' : 'info',

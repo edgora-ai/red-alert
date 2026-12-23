@@ -2,6 +2,7 @@ import { DIFFS, TICK_RATE, UNITS } from '../config.js';
 import { PAINTS } from '../sim/roster.js';
 import { isEn, locDiffName, locItemName, locRankLabel, locText } from '../i18n.js';
 import { pickMatchMvp, formatChronicleClock } from '../sim/chronicle.js';
+import { buildEndingEpilogue } from '../sim/campaignCarry.js';
 import { AI_PERSONALITIES } from '../sim/ai.js';
 import { portraitSvg } from './drama.js';
 
@@ -279,6 +280,17 @@ export function resultTable(world) {
       <td>${stats.superFired}</td><td>$${stats.spent}</td><td>$${Math.floor(world.credits[seat.side])}</td></tr>`;
   });
   const chartHtml = buildTimelineChartHtml(world, myTeam, rivalTeam, en);
-  return `${kpis}${chronicleHtml}${chartHtml}${bars}<table><caption>${reason} · ${clock(world.tickCount)}</caption><thead><tr><th>${en ? 'Seat' : '席位'}</th><th>${en ? 'Team' : '队伍'}</th>${world.rift ? `<th>${en ? 'Pts' : '队分'}</th>` : ''}
+  let epilogueHtml = '';
+  if (world.campaignState && world.campaignProfile && world.winner === world.teamOf(world.humanSide || world.localSide)) {
+    const ep = buildEndingEpilogue(world.campaignProfile, en);
+    const vets = (world.campaignProfile.veterans || []).slice(0, 4);
+    epilogueHtml = `<div class="debrief-epilogue doc-${world.campaignProfile.doctrine || 'balanced'}">
+      <span class="de-badge">${escapeHtml(ep.badge)}</span>
+      <h4>${escapeHtml(ep.title)}</h4>
+      <p>${escapeHtml(ep.text)}</p>
+      ${vets.length ? `<div class="de-vets">${vets.map(v => `<span class="de-vet">★ ${escapeHtml(en ? v.callsignEn : v.callsignZh)} · ${escapeHtml(locItemName(v.type, UNITS[v.type]?.name || v.type))} (${v.kills || 0}K)</span>`).join('')}</div>` : ''}
+    </div>`;
+  }
+  return `${kpis}${epilogueHtml}${chronicleHtml}${chartHtml}${bars}<table><caption>${reason} · ${clock(world.tickCount)}</caption><thead><tr><th>${en ? 'Seat' : '席位'}</th><th>${en ? 'Team' : '队伍'}</th>${world.rift ? `<th>${en ? 'Pts' : '队分'}</th>` : ''}
     <th>${en ? 'K / L' : '击毁 / 损失'}</th><th>${en ? 'Value' : '击毁价值'}</th><th>${en ? 'Mined' : '采矿'}</th><th>${en ? 'Built' : '建造'}</th><th>${en ? 'SW' : '超武'}</th><th>${en ? 'Spent' : '军费'}</th><th>${en ? 'Bank' : '余额'}</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
 }

@@ -4,6 +4,9 @@
 
 import { BUILDINGS, T, TICK_RATE, UNITS } from '../config.js';
 import { addSurge, offerTacticalChoice } from './rewards.js';
+import {
+  createEmptyCampaignProfile, deployCarriedVeterans, buildVolkovMemoryPlan,
+} from './campaignCarry.js';
 
 function canFootprint(world, def, tx, ty) {
   for (let dy = 0; dy < def.h; dy++) {
@@ -188,9 +191,13 @@ function spawnDropUnit(world, side, type, x, y, usePod = false) {
 }
 
 export class CampaignDirector {
-  constructor(world, missionId = 'bridge_hold') {
+  constructor(world, missionId = 'bridge_hold', campaignProfile = null) {
     this.world = world;
     this.mission = CAMPAIGN_MISSIONS[missionId] ?? CAMPAIGN_MISSIONS.bridge_hold;
+    this.profile = campaignProfile ? { ...createEmptyCampaignProfile(), ...campaignProfile } : createEmptyCampaignProfile();
+    this.world.campaignProfile = this.profile;
+    this.carriedVeterans = [];
+    this.volkovMemoryPlan = null;
     this.stage = 0;
     this.beats = new Set();
     this.bonusDone = false;
@@ -212,6 +219,8 @@ export class CampaignDirector {
       stage: this.stage + 1,
       total: this.mission.stages.length,
       objective,
+      doctrine: this.profile?.doctrine || 'balanced',
+      carriedCount: this.carriedVeterans.length,
       bonus: {
         text: this.mission.bonusDesc,
         done: this.bonusDone,
@@ -480,14 +489,27 @@ export class CampaignDirector {
       addBuildingNear(w, 'enemy', 'tesla', ex - 8, ey + 6);
       addBuildingNear(w, 'enemy', 'tesla', ex - 6, ey + 9);
       const vHero = addUnitNear(w, 'enemy', 'volkov', ex - 9, ey + 9);
-      if (vHero) w.addXp(vHero, 260);
+      if (vHero) { vHero.isBoss = true; w.addXp(vHero, 260); }
       for (const [uType, dx, dy] of [['apoc', -8, 8], ['apoc', -11, 10], ['kirov', -7, 11], ['tyrant', -12, 8]]) {
         const u = addUnitNear(w, 'enemy', uType, ex + dx, ey + dy);
-        if (u && uType === 'apoc') w.addXp(u, 220);
+        if (u && uType === 'apoc') { u.isBoss = true; w.addXp(u, 220); }
       }
       this.initArcticBosses = w.unitsOf('enemy').filter(u => u.type === 'volkov' || u.type === 'apoc').length;
       this.eva('enemy', '沃尔科夫元帅 · 极地最高要塞', 'danger', `${m.act}《${m.name}》`,
         '暴雪就是我的铁幕！欢迎来到极地冰湖要塞——我和双天启近卫队亲自在此等候你们！');
+    }
+
+    // V47 跨幕持久化王牌老兵空降 + 指挥官路线被动生效 + 沃尔科夫跨幕记忆动态反制
+    const dropAnchorX = w.campaignCamera?.x ?? (px + 8);
+    const dropAnchorY = w.campaignCamera?.y ?? (py - 8);
+    this.carriedVeterans = deployCarriedVeterans(w, this.profile, spawnDropUnit, dropAnchorX, dropAnchorY, m.name);
+    if (this.carriedVeterans.length && Array.isArray(w.campaignPreselectIds)) {
+      for (const v of this.carriedVeterans) w.campaignPreselectIds.push(v.id);
+    }
+    this.volkovMemoryPlan = buildVolkovMemoryPlan(m.id, this.profile);
+    if (this.volkovMemoryPlan && eYard) {
+      const counterU = addUnitNear(w, 'enemy', this.volkovMemoryPlan.counterUnit, ex - 6, ey + 6);
+      if (counterU) w.addXp(counterU, 220);
     }
 
     w.events.push({ type: 'weatherShift', tod: m.tod, weather: m.weather, lightning: m.weather === 'rain' });
@@ -514,6 +536,23 @@ export class CampaignDirector {
     const m = this.mission;
     const eYard = w.buildingsOf('enemy').find(b => b.type === 'yard');
 
+    // V47 反派沃尔科夫跨幕记忆呛声（开局 10s 切入敌军加密频段，直呼玩家上一幕打法或王牌真名）
+    if (this.volkovMemoryPlan && !this.beats.has('volkovMemory') && w.tickCount >= 10 * TICK_RATE) {
+      this.beats.add('volkovMemory');
+      const mp = this.volkovMemoryPlan;
+      w.events.push({
+        type: 'characterComms',
+        speaker: 'hero_soviet',
+        tone: 'danger',
+        callsignZh: '沃尔科夫元帅 · 宿敌加密频段',
+        callsignEn: 'MARSHAL VOLKOV · RIVAL CHANNEL',
+        titleZh: mp.titleZh,
+        titleEn: mp.titleEn,
+        lineZh: mp.lineZh,
+        lineEn: mp.lineEn,
+      });
+    }
+
     if (m.id === 'first_contact') {
       const bunker = this.prologueBunkerId != null ? w.entities.get(this.prologueBunkerId) : null;
       const bunkerCleared = this.prologueBunkerId != null && (!bunker || bunker.dead || bunker.side !== 'enemy');
@@ -537,10 +576,10 @@ export class CampaignDirector {
         this.banner('gold', '破晓轨道增援降临', '老兵光棱坦克与猎豹纵队已空降前线！选择强攻方案直捣敌营！');
         this.eva('enemy', '沃尔科夫元帅 · 前线警告', 'danger', '竟然突破了我的前沿警戒线？',
           '有点意思，新人指挥官！让我看看你们挡不挡得住我的反击装甲！');
-        offerTacticalChoice(w, '✦ 序章高潮 · 破晓强攻抉择', '立即挑选前线增援，一举推平红军前沿基地', [
-          { id: 'drop_prism', tag: '光棱破拆', name: '空投双老兵光棱', desc: '立即空降 2 台老兵光棱坦克，远程融化红军防御与建造厂', tone: 'cyan' },
-          { id: 'surge_ammo', tag: '全军超频', name: '狂热冲锋 + $1,000', desc: '全军 14 秒狂热加速 + 35% 急救 + $1,000 军费', tone: 'gold' },
-          { id: 'drop_titan', tag: '铁拳降临', name: '空投泰坦机甲组', desc: '轨道空投 1 台老兵泰坦机甲与 1 台老兵猎豹 II', tone: 'amber' },
+        offerTacticalChoice(w, '✦ 序章高潮 · 破晓路线抉择', '你的战略风格将载入战役档案，影响后续关卡增援与终局结局', [
+          { id: 'guardian_shield', doctrine: 'guardian', tag: '🛡 仁帅路线', name: '掩护护盾 · 光棱与焊修组', nameEn: 'Guardian Shield · Prism & Welders', desc: '空降老兵光棱 + 工程师，全军急救 35% + $600（后续关卡 +$800 & 经验+15%）', tone: 'cyan' },
+          { id: 'iron_barrage', doctrine: 'iron', tag: '⚔ 铁腕路线', name: '铁拳强攻 · 泰坦狂热空降', nameEn: 'Iron Barrage · Titan Overdrive', desc: '空降老兵泰坦 + 全军 14s 超频 + 超武 -25s（后续关卡全军火力+8% & 暴击+15%）', tone: 'amber' },
+          { id: 'surge_ammo', tag: '均衡增援', name: '全军超频 + $1,000', nameEn: 'Overclock & $1,000', desc: '全军 14 秒狂热加速 + 35% 急救 + $1,000 军费', tone: 'gold' },
         ]);
         this.setStage(1);
       }
@@ -582,18 +621,23 @@ export class CampaignDirector {
         this.banner('gold', '盟军援军空降到达', '猎豹 II、光棱坦克与步兵小队已空降河谷桥头！');
         this.eva('eva', 'EVA · 空降指挥部', 'gold', '援军已就位 · 战术抉择就绪',
           '雷暴掩护已到位！轨道空降增援已落位南岸桥头，请立即选择一项前线强化指令，渡桥反攻！', 'reinf_arrived');
-        offerTacticalChoice(w, '✦ 第 I 幕高潮 · 渡桥反攻抉择', '选择一项即时战区增援，一举击穿北岸防线', [
-          { id: 'drop_prism', tag: '光棱破甲', name: '空投双老兵光棱', desc: '前线再空降 2 台老兵光棱坦克，撕碎敌方重甲与塔群', tone: 'cyan' },
-          { id: 'surge_ammo', tag: '全军狂热', name: '超频急救 + $1,000', desc: '全军 14 秒超频冲锋 + 35% 急救 + $1,000 军费', tone: 'gold' },
-          { id: 'drop_titan', tag: '王牌机甲', name: '空投泰坦先锋组', desc: '轨道空投 1 台老兵泰坦机甲与 1 台老兵猎豹 II', tone: 'amber' },
+        offerTacticalChoice(w, '✦ 第 I 幕高潮 · 河谷路线抉择', '保桥护民（仁帅）或铁拳强破（铁腕）将跨幕改变后续战局与沃尔科夫应对', [
+          { id: 'guardian_shield', doctrine: 'guardian', tag: '🛡 仁帅 · 保桥护民', name: '护桥光棱与抢修组', nameEn: 'Guardian · Preserve Bridges', desc: '空降老兵光棱 + 焊修工程师 + 全军 35% 急救 + $600（仁帅路线 +1）', tone: 'cyan' },
+          { id: 'iron_barrage', doctrine: 'iron', tag: '⚔ 铁腕 · 铁拳碾压', name: '强攻泰坦与全军狂热', nameEn: 'Iron · Scorched Breakthrough', desc: '轨道空降老兵泰坦 + 全军 14s 超频狂热 + 超武 -25s（铁腕路线 +1）', tone: 'amber' },
+          { id: 'drop_prism', tag: '光棱破甲', name: '空投双老兵光棱', nameEn: 'Twin Veteran Prisms', desc: '前线再空降 2 台老兵光棱坦克，撕碎敌方重甲与塔群', tone: 'gold' },
         ]);
         this.setStage(1);
       }
-      // 节拍 4（Boss 终极反扑）：敌方主基地半血以下，沃尔科夫放出近卫天启！
+      // 节拍 4（Boss 终极反扑）：敌方主基地半血以下，沃尔科夫放出近卫天启 Boss（含 50% 血量二阶段过载与蓄力预警）！
       if (!this.beats.has('lastStand') && eYard && eYard.hp < eYard.maxHp * 0.58) {
         this.beats.add('lastStand');
         const guard = spawnDropUnit(w, 'enemy', 'apoc', eYard.x - 4, eYard.y + 4, true);
-        if (guard) w.addXp(guard, 260);
+        if (guard) {
+          guard.isBoss = true;
+          guard.bossSkillCd = 45;
+          w.addXp(guard, 260);
+          w.events.push({ type: 'cameraFocus', x: guard.x, y: guard.y, dur: 2.2 });
+        }
         spawnDropUnit(w, 'enemy', 'rocket', eYard.x - 2, eYard.y + 5, false);
         this.banner('danger', '⚠ 沃尔科夫近卫天启出击！', '敌方指挥部濒临崩塌，终极老兵天启坦克已投入死守！');
         this.eva('enemy', '沃尔科夫元帅 · 绝境反击', 'danger', '休想踏入指挥部半步！',
@@ -624,14 +668,23 @@ export class CampaignDirector {
         if (w.tickCount <= 180 * TICK_RATE) {
           this.completeBonus(1500, '3 分钟闪电破核达成', '高速突袭摧毁首座核电站！总部额外拨发 $1,500 闪电突袭奖金！');
         }
-        offerTacticalChoice(w, '✦ 第 II 幕高潮 · 峡谷破阵抉择', '趁敌方电网离线，选择你的致命追击方案');
+        offerTacticalChoice(w, '✦ 第 II 幕高潮 · 峡谷路线抉择', '趁敌方电网离线，选择你的战术与路线立场', [
+          { id: 'guardian_shield', doctrine: 'guardian', tag: '🛡 仁帅 · 精准控灾', name: '稳态光棱突击与战地抢修', nameEn: 'Guardian · Precision Containment', desc: '控制核辐射扩散：空降光棱+焊修组+全军急救 35%+$600（仁帅 +1）', tone: 'cyan' },
+          { id: 'iron_barrage', doctrine: 'iron', tag: '⚔ 铁腕 · 过载强破', name: '铁血泰坦强攻 + 超武提速', nameEn: 'Iron · Overload Assault', desc: '引爆电网余能：空降老兵泰坦+14s狂热+超武冷却-25s（铁腕 +1）', tone: 'amber' },
+          { id: 'tech_rush', tag: '科技压制', name: '全军技能 -60% 冷却', nameEn: 'Tech Surge -60% CD', desc: '全部支援技与超武冷却缩减 60%，3 台主力晋升老兵', tone: 'gold' },
+        ]);
       }
       if (!this.beats.has('stage2') && aliveNpowers === 0) {
         this.beats.add('stage2');
-        // 敌方绝望反扑：升空一艘基洛夫飞艇！
+        // 敌方绝望反扑：升空一艘 Boss 基洛夫飞艇！
         if (eYard) {
           const kb = addUnitNear(w, 'enemy', 'kirov', eYard.x - 4, eYard.y + 4);
-          if (kb) w.issueCommand('enemy', { type: 'attackmove', ids: [kb.id], x: 48, y: 48 });
+          if (kb) {
+            kb.isBoss = true;
+            kb.bossSkillCd = 60;
+            w.issueCommand('enemy', { type: 'attackmove', ids: [kb.id], x: 48, y: 48 });
+            w.events.push({ type: 'cameraFocus', x: kb.x, y: kb.y, dur: 2.2 });
+          }
         }
         this.eva('enemy', '沃尔科夫元帅 · 紧急指令', 'danger', '基洛夫空艇紧急升空！',
           '炸毁反应堆又怎样？让高空基洛夫把整条峡谷炸成废墟！', 'boss_kirov');

@@ -6,6 +6,7 @@ import { portraitSvg } from './drama.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
 import { Scoreboard, scoreTeams, resultTable, computeMatchRank, debriefCrestSvg } from './scoreboard.js';
+import { computeCounterAdvisor } from './tacticalUx.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../sim/campaign.js';
 import { recordMatchResult } from '../progression.js';
 import { getQualityPreset, loadUserSettings, resolveQualityTier, saveUserSettings } from '../platform.js';
@@ -123,6 +124,11 @@ export function buildHoverCardData(world, e, en = false) {
     }
   }
   if ((e.level || 0) > 0) tags.push({ text: `★Lv${e.level + 1}`, warn: true });
+  if (e.carriedVeteran) tags.push({ text: en ? `Tour #${e.missionsServed || 2} Vet` : `跨幕王牌·第${e.missionsServed || 2}战` });
+  if (e.bossPhase >= 2) tags.push({ text: en ? '☠ Phase 2' : '☠ 二阶段', warn: true });
+  if (e.telegraph) tags.push({ text: en ? '⚡ Charging!' : '⚡ 蓄力可打断', warn: true });
+  if ((e.shred || 0) > 0) tags.push({ text: en ? `🔥 Shred +${e.shred * 10}%` : `🔥 破甲 ×${e.shred}`, warn: true });
+  if ((e.suppressed || 0) > 0) tags.push({ text: en ? '⚠ Pinned' : '⚠ 火力压制', warn: true });
   if (e.kind === 'building' && e.weapon && (world.power?.[e.side]?.low || e.stun > 0)) {
     tags.push({ text: e.stun > 0 ? (en ? 'EMP Offline' : 'EMP瘫痪') : (en ? 'Low Power' : '低电停机'), warn: true });
   }
@@ -594,6 +600,10 @@ export class UI {
       powerFill: document.getElementById('powerFill'),
       power: document.getElementById('power'),
       msg: document.getElementById('msg'),
+      advisorPill: document.getElementById('advisorPill'),
+      slowMoBtn: document.getElementById('slowMoBtn'),
+      slowMoBanner: document.getElementById('slowMoBanner'),
+      evaChoices: document.getElementById('evaChoices'),
       prodStrip: document.getElementById('prodStrip'),
       grid: document.getElementById('buildgrid'),
       selinfo: document.getElementById('selinfo'),
@@ -614,6 +624,7 @@ export class UI {
       dockRevLabel: document.getElementById('dockRevLabel'),
       dockSmokeLabel: document.getElementById('dockSmokeLabel'),
       dockScatterLabel: document.getElementById('dockScatterLabel'),
+      dockRetreatLabel: document.getElementById('dockRetreatLabel'),
       dockProToggle: document.getElementById('dockProToggle'),
       dockProLabel: document.getElementById('dockProLabel'),
       dockCtxLabel: document.getElementById('dockCtxLabel'),
@@ -1153,6 +1164,12 @@ export class UI {
     if (this.el.dockRevLabel) this.el.dockRevLabel.innerHTML = `${en ? 'REV' : '倒车'}<kbd>U</kbd>`;
     if (this.el.dockSmokeLabel) this.el.dockSmokeLabel.innerHTML = `${en ? 'SMOKE' : '烟幕'}<kbd>Z</kbd>`;
     if (this.el.dockScatterLabel) this.el.dockScatterLabel.innerHTML = `${en ? 'SCAT' : '散兵'}<kbd>${K('sell')}</kbd>`;
+    if (this.el.dockRetreatLabel) this.el.dockRetreatLabel.innerHTML = `${en ? 'REPAIR' : '伤撤'}<kbd>Alt+R</kbd>`;
+    if (this.el.slowMoBanner) {
+      this.el.slowMoBanner.textContent = en
+        ? '⏱ 0.25× TACTICAL SLOW-MO · ISSUE ORDERS AT FULL SPEED (PRESS ` TO EXIT)'
+        : '⏱ 0.25× 战术子弹时间 · 随时全速排兵布阵（按 ` 退出）';
+    }
     if (this.el.dockProLabel) this.el.dockProLabel.textContent = en ? (this.proHud ? 'MICRO ◂' : 'MICRO ▸') : (this.proHud ? '微操 ◂' : '微操 ▸');
     const pwMap = en
       ? { pwAttack: 'ATTACK', pwRally: 'RALLY', pwDefend: 'DEFEND', pwDanger: 'DANGER' }
@@ -1187,6 +1204,12 @@ export class UI {
     if (cmd === 'scatter') {
       const ids = this.input.selectedUnits().map(u => u.id);
       if (ids.length) this.world.issueCommand(this.world.localSide, { type: 'scatter', ids });
+      this.updateDock();
+      return;
+    }
+    if (cmd === 'retreatRepair') {
+      const ids = this.input.selectedUnits().map(u => u.id);
+      if (ids.length) this.world.issueCommand(this.world.localSide, { type: 'retreatRepair', ids });
       this.updateDock();
       return;
     }
@@ -1618,6 +1641,8 @@ export class UI {
       this.updateGroupBar();
       this.updateDock();
       this.updateAlertStrip();
+      this.updateCounterAdvisor();
+      this.updateSlowMoHud();
       this.updateHoverCard();
       this.updateAimBanner();
     } else {
@@ -1625,6 +1650,8 @@ export class UI {
       if (this.el.groupBar) this.el.groupBar.hidden = true;
       if (this.el.tacticalPicker) this.el.tacticalPicker.hidden = true;
       if (this.el.alertStrip) this.el.alertStrip.hidden = true;
+      if (this.el.advisorPill) this.el.advisorPill.hidden = true;
+      if (this.el.slowMoBanner) this.el.slowMoBanner.hidden = true;
       if (this.el.hoverCard) this.el.hoverCard.hidden = true;
       if (this.el.prodStrip) this.el.prodStrip.hidden = true;
       if (this.el.aimBanner) this.el.aimBanner.hidden = true;
@@ -2206,11 +2233,66 @@ export class UI {
               this.updateDock();
             };
           }
+          // V47 同步在全息电台通讯窗内提供交互路线快捷按钮（双通道直达剧情抉择）
+          if (this.el.evaChoices) {
+            const docOpts = pending.options.filter(o => o.doctrine);
+            if (docOpts.length >= 2) {
+              this.el.evaChoices.innerHTML = docOpts.map(o =>
+                `<button type="button" class="doc-${o.doctrine}" data-choice="${o.id}">${en ? (o.nameEn || o.id) : o.name}</button>`,
+              ).join('');
+              this.el.evaChoices.hidden = false;
+              for (const b of this.el.evaChoices.querySelectorAll('button[data-choice]')) {
+                b.onclick = () => {
+                  this.game.userPlay = true;
+                  this.world.issueCommand(this.world.localSide, { type: 'pickChoice', id: b.dataset.choice });
+                  this.updateDock();
+                };
+              }
+            } else {
+              this.el.evaChoices.hidden = true;
+              this.el.evaChoices.innerHTML = '';
+            }
+          }
         } else {
           tp.innerHTML = '';
+          if (this.el.evaChoices) { this.el.evaChoices.hidden = true; this.el.evaChoices.innerHTML = ''; }
         }
       }
     }
+  }
+
+  // V47 顶栏动态实时战区反制建议一键胶囊（严守迷雾，零 DOM 抖动）
+  updateCounterAdvisor() {
+    const el = this.el.advisorPill;
+    if (!el) return;
+    const adv = computeCounterAdvisor(this.world, this.world.localSide, { en: isEn() });
+    el.hidden = !adv;
+    if (!adv) { this._advSig = ''; return; }
+    const sig = `${adv.id}:${adv.text}:${adv.cta}:${adv.canAfford}`;
+    if (sig === this._advSig) return;
+    this._advSig = sig;
+    el.className = `tone-${adv.tone || 'amber'}${adv.canAfford ? '' : ' cant-afford'}`;
+    el.innerHTML = `<span>${adv.icon} ${adv.text}</span><em>${adv.cta}</em>`;
+    el.onclick = () => {
+      this.game.userPlay = true;
+      const ok = this.world.issueCommand(this.world.localSide, adv.action);
+      if (ok) this.sound?.play?.({ type: 'select' });
+      else this.sound?.play?.({ type: 'error' });
+      this._advSig = '';
+      this.update();
+    };
+  }
+
+  // V47 0.25x 战术子弹时间顶栏按键与画布横幅状态同步
+  updateSlowMoHud() {
+    const on = !!this.game.tacticalSlow && !this.game.isLan && !this.world.observing && !this.world.replaying && !this.world.winner;
+    if (this.el.slowMoBtn) {
+      this.el.slowMoBtn.hidden = !!this.game.isLan || !!this.world.observing || !!this.world.replaying;
+      this.el.slowMoBtn.classList.toggle('active', on);
+      this.el.slowMoBtn.setAttribute('aria-pressed', String(on));
+    }
+    if (this.el.slowMoBanner) this.el.slowMoBanner.hidden = !on;
+    if (typeof document !== 'undefined') document.body?.classList?.toggle('tactical-slow', on);
   }
 
   // PR #36 右上角可交互战场态势警报胶囊刷新（签名缓存防 DOM 抖动，点击可靠）
@@ -2284,6 +2366,8 @@ export class UI {
   updateBattleTicker() {
     const el = this.el.battleTicker;
     if (!el) return;
+    const choiceOpen = !this.world.winner && !this.world.observing && !this.world.replaying && !!this.world.rewards?.pendingChoice;
+    if (choiceOpen) { el.hidden = true; return; }
     const rows = collectBattleTicker(this.world, isEn());
     el.hidden = !rows.length;
     if (!rows.length) { this._btSig = ''; return; }

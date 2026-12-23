@@ -56,6 +56,7 @@ export function personaPortrait(e) {
 
 export function unitPersona(e, world = null) {
   if (!e || e.kind !== 'unit') return null;
+  if (e.customPersona) return e.customPersona;
   if (HERO_PERSONAS[e.type]) return HERO_PERSONAS[e.type];
   const faction = world?.sides?.[e.side]?.faction ?? (e.side === 'enemy' ? 'enemy' : 'player');
   const pool = faction === 'enemy' ? SOVIET_NAMES : ALLIED_NAMES;
@@ -217,7 +218,7 @@ export function checkMiracleSurvivor(world, u) {
 // 战友羁绊复仇：老兵、有羁绊战友或高战果单位壮烈阵亡 → 周边 6 格友军爆发 5s 复仇超频 + 幸存战友发来悲壮电台通话
 export function onComradeFallen(world, victim) {
   if (!victim || victim.kind !== 'unit' || !world?.chronicle) return 0;
-  const isNotable = (victim.level || 0) >= 1 || (victim.kills || 0) >= 2 || UNITS[victim.type]?.uniqueHero || !!victim.bondPartner;
+  const isNotable = (victim.level || 0) >= 1 || (victim.kills || 0) >= 2 || UNITS[victim.type]?.uniqueHero || !!victim.bondPartner || !!victim.carriedVeteran;
   if (!isNotable) return 0;
 
   const p = unitPersona(victim, world);
@@ -230,12 +231,24 @@ export function onComradeFallen(world, victim) {
     bornTick: victim.bornTick ?? 0,
     diedTick: world.tickCount,
     miracleMedal: !!victim.miracleMedal,
+    carriedVeteran: !!victim.carriedVeteran,
+    missionsServed: victim.missionsServed || 1,
+    nameZh: p.zh,
+    nameEn: p.en,
     memories: (victim.memories || []).slice(),
     bondPartner: victim.bondPartner ? { ...victim.bondPartner } : null,
     persona: p,
     portrait: personaPortrait(victim),
     kia: true,
   });
+  if (victim.carriedVeteran && victim.side === world.humanSide) {
+    world.events.push({ type: 'cameraFocus', x: victim.x, y: victim.y, dur: 2.0 });
+    world.events.push({
+      type: 'dramaBanner', level: 'danger',
+      title: `✦ 跨幕王牌陨落 · ${p.zh}`,
+      sub: `曾随队征战 ${victim.missionsServed || 2} 幕、累计击毁 ${victim.kills || 0} 敌——姓名将永铭战区纪念碑`,
+    });
+  }
   if (world.fallenHeroes.length > 16) world.fallenHeroes.shift();
 
   let avengers = 0;

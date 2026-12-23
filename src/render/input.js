@@ -8,6 +8,8 @@ import { computeFormationSlots } from '../sim/formation.js';
 import { canUnitGarrison, canUnitEmbark } from '../sim/garrison.js';
 import { classifyUnitVoice, pickGroupVoiceClass } from '../voiceCatalog.js';
 import { DEFAULT_KEYBINDS, resolveKeyAction } from '../keybinds.js';
+import { resolveSmartIntent } from './tacticalUx.js';
+import { isEn } from '../i18n.js';
 
 export class Input {
   constructor(game, canvas, world, camera, sound, renderer) {
@@ -29,6 +31,7 @@ export class Input {
     this.mouse = game.blinkPointer = { x: 0, y: 0, inside: false };
     this.selboxEl = document.getElementById('selbox');
     this.pingWheelEl = document.getElementById('pingWheel');
+    this.smartIntentEl = document.getElementById('smartIntent');
 
     canvas.addEventListener('contextmenu', this._ctxMenu = e => e.preventDefault());
     // 中键拖拽平移视角（经典 RTS 右键拖屏的替代，右键已用于命令）
@@ -56,7 +59,13 @@ export class Input {
     // 拖拽跟踪挂 window：拖出画布也能继续/完成框选
     window.addEventListener('mousemove', this._onMove = e => this.onMove(e));
     window.addEventListener('mouseup', this._onUp = e => this.onUp(e));
-    canvas.addEventListener('mouseleave', this._onMl = () => { this.mouse.inside = false; this.game.hoverId = null; if (!this.dragStart) this.game.mouseTile = null; });
+    canvas.addEventListener('mouseleave', this._onMl = () => {
+      this.mouse.inside = false;
+      this.game.hoverId = null;
+      this.game.smartIntent = null;
+      if (this.smartIntentEl) this.smartIntentEl.hidden = true;
+      if (!this.dragStart) this.game.mouseTile = null;
+    });
     canvas.addEventListener('wheel', this._onWh = e => this.onWheel(e), { passive: false });
     // —— 触控最小可用链路：点选=左键 / 拖拽=框选 / 长按=右键命令 / 双指=缩放+拖屏 ——
     canvas.addEventListener('touchstart', this._onTs = e => this.onTouchStart(e), { passive: false });
@@ -88,6 +97,7 @@ export class Input {
     this.pingDrag = null;
     this.game.formationDrag = null;
     if (this.pingWheelEl) this.pingWheelEl.hidden = true;
+    if (this.smartIntentEl) this.smartIntentEl.hidden = true;
   }
 
   // 相机边界软限制：配合 38 格地形外裙，角落基地可自然居中而绝不露出黑边虚空
@@ -552,15 +562,23 @@ export class Input {
     const t = this.s2t(cx, cy);
     this.game.mouseTile = overMap ? { tx: Math.floor(t.x), ty: Math.floor(t.y) } : null;
 
-    // 悬停单位/建筑高亮 + 敌人攻击光标（节流）：提供即时商业 RTS 悬停触感反馈
+    // 悬停单位/建筑高亮 + 敌人攻击光标 + V47 上下文智能战术意图提示（节流）：让玩家一眼看懂右键会触发何种高光战术动作
     if ((this.hoverCd = (this.hoverCd || 0) - 1) <= 0) {
       this.hoverCd = 4;
-      const armed = this.selectedUnits().some(u => u.weapon);
+      const selUnits = this.selectedUnits();
+      const armed = selUnits.some(u => u.weapon);
       const picked = overMap ? this.pickAt(t.x, t.y) : null;
       this.game.hoverId = picked?.id ?? null;
       const pickedTrap = picked?.kind === 'building' && !!BUILDINGS[picked.type]?.explosiveTrap;
       this.hoverEnemy = !!(armed && picked?.side && (this.world.hostile(this.world.localSide, picked.side) || pickedTrap));
+      const intent = (overMap && !this.dragStart && !this.rightDrag && !this.pingDrag && !this.world.winner && !this.world.observing)
+        ? resolveSmartIntent(this.world, selUnits, picked, t.x, t.y, { attackMove: this.attackMove, en: isEn() })
+        : null;
+      this.game.smartIntent = intent;
+      this._syncSmartIntentDom(intent, px, py);
       this.updateCursorState();
+    } else if (this.smartIntentEl && !this.smartIntentEl.hidden) {
+      this._positionSmartIntentDom(px, py);
     }
 
     if (this.pingDrag) {
@@ -611,6 +629,34 @@ export class Input {
         }
       }
     }
+  }
+
+  _positionSmartIntentDom(px, py) {
+    const el = this.smartIntentEl;
+    if (!el || el.hidden) return;
+    const rect = this.cv.getBoundingClientRect();
+    const x = Math.min(Math.max(8, px + 18), Math.max(8, rect.width - 210));
+    const y = Math.min(Math.max(8, py + 14), Math.max(8, rect.height - 54));
+    el.style.left = `${Math.round(x)}px`;
+    el.style.top = `${Math.round(y)}px`;
+  }
+
+  _syncSmartIntentDom(intent, px, py) {
+    const el = this.smartIntentEl;
+    if (!el) return;
+    if (!intent) {
+      el.hidden = true;
+      this._smartIntentKey = '';
+      return;
+    }
+    const key = `${intent.kind}:${intent.label}:${intent.sub}`;
+    if (key !== this._smartIntentKey) {
+      this._smartIntentKey = key;
+      el.className = `tone-${intent.tone || 'cyan'}`;
+      el.innerHTML = `<span class="si-ico">${intent.icon}</span><div class="si-body"><b>${intent.label}</b><small>${intent.sub}</small></div>`;
+    }
+    el.hidden = false;
+    this._positionSmartIntentDom(px, py);
   }
 
   _syncPingWheelDom(kind) {
@@ -919,7 +965,24 @@ export class Input {
       this.sound.unlock();
       if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'q', 'e'].includes(k) && !action) {
         this.keys.add(k);
+        this.renderer?.cancelCameraFocus?.();
         if (k.startsWith('arrow')) e.preventDefault?.();
+      }
+      // V47 Alt+R 一键残血倒车撤修（不干扰 R 巡逻键位）
+      if (e.altKey && (k === 'r' || e.code === 'KeyR') && !this.world.observing && !this.world.replaying) {
+        const uIds = this.selectedUnits().map(u => u.id);
+        if (uIds.length) {
+          this.world.issueCommand(this.world.localSide, { type: 'retreatRepair', ids: uIds });
+          this.sound?.play?.({ type: 'select' });
+        }
+        e.preventDefault?.();
+        return;
+      }
+      // V47 反引号 ` 或 Shift+Space 切换 0.25x 战术子弹时间指挥模式（单人/战役/遭遇战生效）
+      if ((k === '`' || e.code === 'Backquote' || (k === ' ' && e.shiftKey)) && !this.world.observing && !this.world.replaying) {
+        this.game.onToggleSlowMo?.();
+        e.preventDefault?.();
+        return;
       }
       const w = this.world;
       const isCamBookmark = e.altKey && (/^[1-4]$/.test(k) || /^Digit[1-4]$/.test(e.code || ''));
@@ -1207,9 +1270,10 @@ export class Input {
   // 光标状态：攻击移动/巡逻/指向敌人时用红色攻击光标；超武/技能瞄准用十字光标
   updateCursorState() {
     const armed = this.selectedUnits().some(u => u.weapon);
-    const attacking = this.superTarget || this.attackMove || this.patrolMode || (armed && this.hoverEnemy);
+    const intentCur = this.game.smartIntent?.cursor;
+    const attacking = this.superTarget || this.attackMove || this.patrolMode || (armed && this.hoverEnemy) || intentCur === 'attack';
     this.cv.classList.toggle('cursor-attack', !!attacking);
-    this.cv.classList.toggle('cursor-super', !!this.superTarget || !!this.game.powerTarget || this.game.blinkTarget || this.game.novaTarget);
+    this.cv.classList.toggle('cursor-super', !!this.superTarget || !!this.game.powerTarget || this.game.blinkTarget || this.game.novaTarget || intentCur === 'special');
   }
 
   updateCamera(dt) {

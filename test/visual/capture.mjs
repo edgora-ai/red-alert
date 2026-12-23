@@ -2209,6 +2209,100 @@ const shots = [
     }
     game.paused = true;
   })()`, wait: 2 },
+  // PR #47A 三核灵魂实机：Boss 二阶段地面红圈蓄力预警 + 0.25x 战术子弹时间框 + 顶栏动态防空反制胶囊 + 智能意图光标 + 破甲悬停卡
+  { name: 'gameplay-combat-ux-v47', url: '?ff&map=plains&tod=dusk&quality=medium&seed=7471', prepare: `(() => {
+    const { world, ui, game, renderer, minimap, input } = window.__dbg;
+    const cx = 44, cy = 48;
+    for (let dy = -10; dy <= 10; dy++) for (let dx = -10; dx <= 10; dx++) {
+      const tx = Math.floor(cx + dx), ty = Math.floor(cy + dy);
+      if (world.inBounds(tx, ty)) { world.tiles[world.idx(tx, ty)] = 0; world.ore[world.idx(tx, ty)] = 0; }
+    }
+    world.fog.fill(2); world.fogVersion++;
+    const yard = world.buildingsOf('player')[0];
+    if (yard) world.addBuilding('player', 'factory', Math.floor(yard.x + 4), Math.floor(yard.y));
+    const prism = world.addUnit('player', 'prism', cx - 3.0, cy + 1.2);
+    const cheetah = world.addUnit('player', 'cheetah', cx - 3.6, cy - 1.2);
+    if (cheetah) cheetah.hp = Math.round(cheetah.maxHp * 0.34);
+    const bossApoc = world.addUnit('enemy', 'apoc', cx + 2.6, cy + 0.2);
+    const kirov = world.addUnit('enemy', 'kirov', cx + 4.8, cy - 2.4);
+    if (bossApoc) {
+      bossApoc.isBoss = true;
+      bossApoc.bossPhase = 2;
+      bossApoc.maxShield = 180;
+      bossApoc.shield = 165;
+      bossApoc.shred = 3;
+      bossApoc.shredT = 120;
+      bossApoc.hp = Math.round(bossApoc.maxHp * 0.44);
+      bossApoc.dir = Math.PI;
+      bossApoc.telegraph = { kind: 'apocSalvo', x: cx - 1.0, y: cy + 0.6, r: 3.2, ttl: 24, max: 54, dmg: 120, dtype: 'shell' };
+    }
+    if (prism && bossApoc) {
+      prism.dir = -0.15;
+      world.fx.push({ type: 'beam', weapon: 'prismW', side: 'player', x1: prism.x + 0.5, y1: prism.y, x2: bossApoc.x - 0.5, y2: bossApoc.y, color: '#6df2ff', ttl: 10, max: 10, twin: true });
+    }
+    game.selection = new Set([prism?.id, cheetah?.id].filter(Boolean));
+    game.hoverId = bossApoc?.id ?? null;
+    game.tacticalSlow = true;
+    document.body.classList.add('tactical-slow');
+    renderer.cam.x = cx + 0.4; renderer.cam.y = cy + 0.1;
+    renderer.cam.dist = 14.8;
+    renderer.cam.yaw = 0.45;
+    renderer.snapCamera();
+    // 展示上下文智能意图光标（集火打断 Boss 蓄力！）
+    if (input?._syncSmartIntentDom) {
+      input._syncSmartIntentDom({
+        kind: 'interrupt', cursor: 'attack', tone: 'cyan', icon: '⚡',
+        label: '集火 / EMP 打断蓄力!', sub: '瘫痪可打断大招并附加破甲×2',
+      }, 680, 415);
+    }
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
+    game.paused = true;
+  })()`, wait: 2 },
+  // PR #47B 故事核实机：跨幕王牌连队空降 + 沃尔科夫记忆反制电台 + 仁帅/铁腕双路线交互抉择窗
+  { name: 'gameplay-story-carry-v47', url: '?ff&map=river&tod=dusk&quality=medium&seed=7472', prepare: `(() => {
+    const { world, ui, game, renderer, minimap, drama } = window.__dbg;
+    const cx = 24, cy = 54;
+    world.fog.fill(2); world.fogVersion++;
+    const ace = world.addUnit('player', 'prism', cx - 1.5, cy + 0.8);
+    if (ace) {
+      ace.carriedVeteran = true;
+      ace.missionsServed = 3;
+      ace.kills = 11;
+      ace.customPersona = { zh: '陆沉舟中尉', en: 'Lt. Chen', bioZh: '曾守卫河谷双桥三天三夜，从不抛弃侧翼战友。', bioEn: 'Held twin bridges 72h.', portrait: 'armor' };
+      world.addXp(ace, 680);
+      ace.dir = -0.5;
+    }
+    const titan = world.addUnit('player', 'titan', cx + 1.8, cy + 1.4);
+    if (titan) { titan.shield = 250; titan.dir = -0.6; }
+    game.selection = new Set([ace?.id, titan?.id].filter(Boolean));
+    // 触发仁帅 vs 铁腕双路线互动抉择 + 沃尔科夫记忆点名全息电台
+    world.rewards.pendingChoice = {
+      title: '✦ 第 I 幕高潮 · 河谷路线抉择',
+      subtitle: '保桥护民（仁帅）或铁拳强破（铁腕）将跨幕改变后续增援与双线结局',
+      options: [
+        { id: 'guardian_shield', doctrine: 'guardian', tag: '🛡 仁帅 · 保桥护民', name: '护桥光棱与抢修组', nameEn: 'Guardian · Preserve Bridges', desc: '空降老兵光棱 + 焊修工程师 + 全军 35% 急救 + $600（仁帅路线 +1）', tone: 'cyan' },
+        { id: 'iron_barrage', doctrine: 'iron', tag: '⚔ 铁腕 · 铁拳碾压', name: '强攻泰坦与全军狂热', nameEn: 'Iron · Scorched Breakthrough', desc: '轨道空降老兵泰坦 + 全军 14s 超频狂热 + 超武 -25s（铁腕路线 +1）', tone: 'amber' },
+        { id: 'drop_prism', tag: '光棱破甲', name: '空投双老兵光棱', nameEn: 'Twin Veteran Prisms', desc: '前线再空降 2 台老兵光棱坦克，撕碎敌方重甲与塔群', tone: 'gold' },
+      ],
+    };
+    drama?.showEva?.({
+      speaker: 'hero_soviet',
+      callsign: '沃尔科夫元帅 · 宿敌加密频段',
+      tone: 'danger',
+      title: '沃尔科夫 · 宿敌档案锁定',
+      text: '又是那个叫「陆沉舟中尉」的漏网王牌？我的近卫反制编队已就位，今天就把你们的连队一起埋在河谷！',
+    }, 10);
+    renderer.cam.x = cx; renderer.cam.y = cy;
+    renderer.cam.dist = 15.2;
+    renderer.cam.yaw = 0.42;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

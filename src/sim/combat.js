@@ -8,6 +8,7 @@ import { entityOnHighGround, damageBridgesInRadius } from './terrainOps.js';
 import { clearGarrisonOccupants } from './garrison.js';
 import { COMBO_RULES, SMOKE_RULES, isInSmoke, findPrismSupporters } from './teamplay.js';
 import { igniteForestAround } from './environment.js';
+import { TACTIC_RULES, scoreTargetPriority, applyCombatStatuses } from './combatTactics.js';
 
 const AIR_ALT = { ghost: 1.05, reaper: 1.45, gunship: 1.6, kirov: 2.2, carrier: 2.8 };
 export function unitAirAlt(e) {
@@ -22,6 +23,7 @@ export function effectiveRange(e, w, world = null) {
 export function effectiveCooldown(world, e, w) {
   let mul = 1;
   if (e.sieged) mul *= UNIT_SKILLS.siege.cdMul;
+  if (e.suppressed > 0) mul *= TACTIC_RULES.suppressCdMul;
   if (e.overclock > 0) mul *= CRATES.overclockCdMul;
   if (world.rift && e.kind === 'unit') {
     for (const side of world.sideIds) {
@@ -180,9 +182,8 @@ function acquireTarget(world, e, w, range, leash) {
       const scanned = (world.scans || []).some(sc => world.allied(sc.side, e.side) && dist(t.x, t.y, sc.x, sc.y) <= sc.r);
       if (!scanned) continue;
     }
-    // 集火微操：残血目标（<35%）距离打 65 折——优先补刀，火力不浪费在满血肉盾上
-    const dmgBias = t.hp < t.maxHp * 0.35 ? 0.65 : 1;
-    const score = (isAir ? distance * aaBias : distance) * dmgBias;
+    // V47 兵种克制权重 + 破甲易伤集火 + Boss 蓄力打断优先级智能索敌
+    const score = scoreTargetPriority(world, e, w, t, distance, aaBias);
     if (score < bestD) { bestD = score; best = t; }
   }
   return best;
@@ -455,6 +456,11 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
   if (!opts?.noFlank && target.kind === 'unit' && !world.unitDef(target)?.fly && isInSmoke(world, target.x, target.y)) {
     damage *= SMOKE_RULES.dmgMul;
   }
+  // V47 步兵伏地压制轻掩体减伤（子弹 -15%）& 重甲熔甲破防易伤（每层 +10%，满 3 层 +30%）
+  if (target.kind === 'unit') {
+    if (target.suppressed > 0 && dtype === 'bullet') damage *= TACTIC_RULES.suppressCoverDmgMul;
+    if (target.shred > 0) damage *= 1 + target.shred * TACTIC_RULES.shredDmgPerStack;
+  }
   // PR #26 元素团战连携「⚡ 超导破甲」：目标处于 EMP/磁暴瘫痪态被重炮/导弹/光棱命中 → +35% 爆伤 + 感生电弧溅射！
   const canSuperconduct = !opts?.noCombo && src && target.stun > 0
     && ((dtype === 'shell' || dtype === 'missile') && raw >= 40
@@ -561,6 +567,7 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
     });
   }
   if (world.unitDef(target)?.stealth) target.cloak = Math.max(target.cloak || 0, 45); // 受击显形 1.5s
+  if (damage > 0) applyCombatStatuses(world, target, raw, dtype, src, isFlankCrit);
   world.onDamaged(target, src);
   if (target.hp <= 0) world.killEntity(target, src);
 }

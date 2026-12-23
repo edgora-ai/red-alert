@@ -4,6 +4,7 @@
 import { TICK_RATE, GAME_MODES } from './config.js';
 import { createMatch, matchMinutes } from './sim/match.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from './sim/campaign.js';
+import { archiveMissionOutcome } from './sim/campaignCarry.js';
 import { deserializeMatch, saveSnapshotToStorage, loadSnapshotFromStorage, clearSavedSnapshot } from './sim/snapshot.js';
 import {
   attachReplayRecorder, createReplayPlayer, encodeReplayCode, decodeReplayCode,
@@ -12,7 +13,7 @@ import {
 import { createLockstepController } from './sim/lockstep.js';
 import { getDailyChallenge } from './sim/daily.js';
 import { TALENT_BRANCHES, COMMANDER_TALENTS, talentUpgradeCost, totalSpentMerit, totalTalentPoints } from './sim/talents.js';
-import { loadCareer, CAREER_MEDALS, upgradeTalent, resetTalents } from './progression.js';
+import { loadCareer, CAREER_MEDALS, upgradeTalent, resetTalents, loadCampaignProfile, saveCampaignProfile } from './progression.js';
 import { presetSeats } from './sim/roster.js';
 import { setupLobby, describeSeats } from './render/lobby.js';
 import { setupLanLobby, updateLanHudBadge } from './render/lanLobby.js';
@@ -116,7 +117,25 @@ function quickLoadMatch() {
 game.onQuickSave = () => quickSaveMatch(false);
 game.onQuickLoad = () => quickLoadMatch();
 game.onReopenOnboarding = () => onboarding?.start();
+game.onToggleSlowMo = () => {
+  if (!world || world.winner || world.observing || world.replaying || lockstep) return false;
+  game.tacticalSlow = !game.tacticalSlow;
+  document.body?.classList?.toggle('tactical-slow', game.tacticalSlow);
+  sound?.play?.({ type: 'select' });
+  ui?.updateSlowMoHud?.();
+  return game.tacticalSlow;
+};
+document.getElementById('slowMoBtn')?.addEventListener('click', () => game.onToggleSlowMo?.());
 game.onMatchEnded = () => {
+  game.tacticalSlow = false;
+  document.body?.classList?.remove('tactical-slow');
+  // V47 战役结算自动持久化跨幕王牌老兵连队、指挥官路线与阵亡纪念碑
+  if (world?.mode?.campaign && world.campaignState && !world.replaying && !isHeadless && !isDemo) {
+    const won = world.winner === world.teamOf(world.humanSide || world.localSide);
+    const archived = archiveMissionOutcome(world.campaignProfile || loadCampaignProfile(), world, world.campaignState.missionId, won);
+    world.campaignProfile = archived;
+    saveCampaignProfile(archived);
+  }
   if (!replayRecorder || world?.replaying) return lastFinishedReplay;
   replayRecorder.stop();
   lastFinishedReplay = replayRecorder.finalize();
@@ -144,9 +163,10 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   game.isLan = !!isLan;
   game.onTogglePause = isLan ? () => lanLobby?.client?.sendPause(!game.paused) : null;
   Object.assign(game, {
-    paused: false, blinkTarget: false, novaTarget: false, superTargeting: false, powerTarget: null, mouseTile: null, selectBox: null,
-    alertTtl: 0, vignette: 0, userCam: false, userPlay: false, speedIdx: 1,
+    paused: false, tacticalSlow: false, blinkTarget: false, novaTarget: false, superTargeting: false, powerTarget: null, mouseTile: null, selectBox: null,
+    smartIntent: null, alertTtl: 0, vignette: 0, userCam: false, userPlay: false, speedIdx: 1,
   });
+  document.body?.classList?.remove('tactical-slow');
   game.selection.clear();
   game.markers.length = 0;
   const me = world.localSide;
@@ -336,10 +356,12 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
   const careerTalents = dailyChallenge ? null : loadCareer().talents;
   const appliedTalents = careerTalents && totalTalentPoints(careerTalents) > 0 ? careerTalents : null;
 
+  const campaignProfile = (mission && !dailyChallenge && !isHeadless && !isDemo) ? loadCampaignProfile() : null;
   const builtMatch = restored?.match ?? createMatch({
     seed, map: mapKey, mode, fund, graceMul, seats, limit: limitVal, mission: mission?.id,
     dailyChallenge: dailyChallenge || null,
     talents: appliedTalents,
+    campaignProfile,
   });
   replayRecorder = (!restored && !builtMatch.world.observing)
     ? attachReplayRecorder(builtMatch, {
@@ -1099,9 +1121,9 @@ function boot() {
             roomCode: lanRoomCode,
           });
         } else {
-          // PR #32 离线单人史诗慢动作余韵（0.42× 柔顺回弹至 1.0×，仅限单人离线，绝不触碰联机/回放确定性）
-          let slowMul = 1;
-          if (game.slowMo > 0) {
+          // PR #32 / V47 离线单人史诗慢动作余韵 + 主动 0.25x 战术子弹时间指挥模式（严限单人离线，绝不触碰联机/回放确定性）
+          let slowMul = game.tacticalSlow ? 0.25 : 1;
+          if (!game.tacticalSlow && game.slowMo > 0) {
             game.slowMo = Math.max(0, game.slowMo - dt);
             slowMul = 0.42 + 0.58 * (1 - game.slowMo / 0.58);
           }
