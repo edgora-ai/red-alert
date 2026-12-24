@@ -1,0 +1,379 @@
+{
+  "version": 1,
+  "license": "CC0-1.0",
+  "source": "Robj1925/free-sfx-library",
+  "clips": {
+    "wpn_mg": {
+      "cat": "weapon",
+      "file": "assets/sfx/wpn_mg.mp3",
+      "bytes": 2204,
+      "dur": 0.34,
+      "sources": [
+        "sounds/lavender-cc0-sounds/warfork-cc0/sounds/weapons/machinegun_fire.ogg"
+      ]
+    },
+    "wpn_cannon": {
+      "cat": "weapon",
+      "file": "assets/sfx/wpn_cannon.mp3",
+      "bytes": 4580,
+      "dur": 0.72,
+      "sources": [
+        "sounds/lavender-cc0-sounds/warfork-cc0/sounds/weapons/grenlaunch_strong.ogg",
+        "sounds/sfx-kit/impacts/impact-heavy-hard.wav"
+      ]
+    },
+    "wpn_heavy_cannon": {
+      "cat": "weapon",
+      "file": "assets/sfx/wpn_heavy_cannon.mp3",
+      "bytes": 5876,
+      "dur": 0.92,
+      "sources": [
+        "sounds/lavender-cc0-sounds/warfork-cc0/sounds/weapons/riotgun_fire_strong.ogg",
+        "sounds/sfx-kit/booms-and-bass/boom-hit-soft.wav"
+      ]
+    },
+    "wpn_sniper": {
+      "cat": "weapon",
+      "file": "assets/sfx/wpn_sniper.mp3",
+      "bytes": 4148,
+      "dur": 0.62,
+      "sources": [
+        "sounds/lavender-cc0-sounds/warfork-cc0/sounds/weapons/riotgun_fire_strong.ogg",
+        "sounds/sfx-kit/impacts/impact-light-hard.wav"
+      ]
+    },
+    "wpn_rocket": {
+      "cat": "weapon",
+      "file": "assets/sfx/wpn_rocket.mp3",
+      "bytes": 5444,
+      "dur": 0.85,
+      "sources": [
+        "sounds/lavender-cc0-sounds/warfork-cc0/sounds/weapons/rocket_fire_strong.ogg"
+      ]
+    },
+    "wpn_railgun": {
+      "cat": "weapon",
+      "file": "assets/sfx/wpn_railgun.mp3",
+      "bytes": 5876,
+      "dur": 0.92,
+      "sources": [
+        "sounds/lavender-cc0-sounds/warfork-cc0/sounds/weapons/instagun_strong.ogg",
+        "sounds/sfx-kit/impacts/impact-deep-firm.wav"
+      ]
+    },
+    "wpn_tesla": {
+      "cat": "weapon",
+      "file": "assets/sfx/wpn_tesla.mp3",
+      "bytes": 5012,
+      "dur": 0.78,
+      "sources": [
+        "sounds/lavender-cc0-sounds/warfork-cc0/sounds/weapons/electrobolt_strong.ogg"
+      ]
+    },
+    "wpn_plasma": {
+      "cat": "weapon",
+      "file": "assets/sfx/wpn_plasma.mp3",
+      "bytes": 2420,
+      "dur": 0.36,
+      "sources": [
+        "sounds/lavender-cc0-sounds/warfork-cc0/sounds/weapons/plasmagun_strong1.ogg"
+      ]
+    },
+    "wpn_laser": {
+      "cat": "weapon",
+      "file": "assets/sfx/wpn_laser.mp3",
+      "bytes": 3716,
+      "dur": 0.56,
+      "sources": [
+        "sounds/lavender-cc0-sounds/warfork-cc0/sounds/weapons/laser_strong_fire.ogg"
+      ]
+    },
+    "wpn_flame": {
+      "cat": "weapon",
+      "file": "assets/sfx/wpn_flame.mp3",
+      "bytes": 4364,
+      "dur": 0.68,
+      "sources": [
+        "sounds/plinkfx/shoot/flamethrower-1.ogg"
+      ]
+    },
+    "boom_small": {
+      "cat": "boom",
+      "file": "assets/sfx/boom_small.mp3",
+      "bytes": 5876,
+      "dur": 0.92,
+      "sources": [
+        "sounds/lavender-cc0-sounds/warfork-cc0/sounds/weapons/gren_strong_explosion1.ogg"
+      ]
+    },
+    "boom_med": {
+      "cat": "boom",
+      "file": "assets/sfx/boom_med.mp3",
+      "bytes": 7820,
+      "dur": 1.25,
+      "sources": [
+        "sounds/lavender-cc0-sounds/warfork-cc0/sounds/weapons/gren_strong_explosion2.ogg",
+        "sounds/sfx-kit/booms-and-bass/boom-hit-medium.wav"
+      ]
+    },
+    "boom_big": {
+      "cat": "boom",
+      "file": "assets/sfx/boom_big.mp3",
+      "bytes": 10196,
+      "dur": 1.65,
+      "sources": [
+        "sounds/lavender-cc0-sounds/warfork-cc0/sounds/weapons/rocket_strong_explosion.ogg",
+        "sounds/sfx-kit/booms-and-bass/boom-drop-medium.wav"
+      ]
+    },
+    "boom_nuke": {
+      "cat": "boom",
+      "file": "assets/sfx/boom_nuke.mp3",
+      "bytes": 23478,
+      "dur": 2.85,
+      "sources": [
+        "sounds/sfx-kit/booms-and-bass/boom-drop-strong.wav",
+        "sounds/sfx-kit/cinematic-hits/cinematic-thunder-massive.wav",
+        "sounds/lavender-cc0-sounds/warfork-cc0/sounds/weapons/rocket_strong_explosion.ogg"
+      ]
+    },
+    "hit_ricochet1": {
+      "cat": "impact",
+      "file": "assets/sfx/hit_ricochet1.mp3",
+      "bytes": 2852,
+      "dur": 0.44,
+      "sources": [
+        "sounds/lavender-cc0-sounds/warfork-cc0/sounds/weapons/ric1.ogg"
+      ]
+    },
+    "hit_ricochet2": {
+      "cat": "impact",
+      "file": "assets/sfx/hit_ricochet2.mp3",
+      "bytes": 2636,
+      "dur": 0.38,
+      "sources": [
+        "sounds/lavender-cc0-sounds/warfork-cc0/sounds/weapons/ric2.ogg"
+      ]
+    },
+    "hit_metal": {
+      "cat": "impact",
+      "file": "assets/sfx/hit_metal.mp3",
+      "bytes": 2420,
+      "dur": 0.38,
+      "sources": [
+        "sounds/lavender-cc0-sounds/kenney_impactsounds/Audio/impactMetal_heavy_001.ogg"
+      ]
+    },
+    "hit_debris": {
+      "cat": "impact",
+      "file": "assets/sfx/hit_debris.mp3",
+      "bytes": 2311,
+      "dur": 0.42,
+      "sources": [
+        "sounds/sfx-kit/impacts/impact-heavy-hard.wav"
+      ]
+    },
+    "hit_shield": {
+      "cat": "impact",
+      "file": "assets/sfx/hit_shield.mp3",
+      "bytes": 3068,
+      "dur": 0.44,
+      "sources": [
+        "sounds/lavender-cc0-sounds/sci-fi-sounds/Audio/forceField_000.ogg"
+      ]
+    },
+    "kill_confirm": {
+      "cat": "ui",
+      "file": "assets/sfx/kill_confirm.mp3",
+      "bytes": 2234,
+      "dur": 0.3,
+      "sources": [
+        "sounds/lavender-cc0-sounds/warfork-cc0/sounds/misc/hit_2.wav"
+      ]
+    },
+    "foley_leaf": {
+      "cat": "foley",
+      "file": "assets/sfx/foley_leaf.mp3",
+      "bytes": 2636,
+      "dur": 0.46,
+      "sources": [
+        "sounds/plinkfx/nature/leaf-rustle-1.ogg"
+      ]
+    },
+    "foley_bird": {
+      "cat": "foley",
+      "file": "assets/sfx/foley_bird.mp3",
+      "bytes": 4580,
+      "dur": 0.72,
+      "sources": [
+        "sounds/plinkfx/nature/bird-chirp-1.ogg",
+        "sounds/plinkfx/nature/leaf-rustle-2.ogg"
+      ]
+    },
+    "foley_water": {
+      "cat": "foley",
+      "file": "assets/sfx/foley_water.mp3",
+      "bytes": 6740,
+      "dur": 1.05,
+      "sources": [
+        "sounds/lavender-cc0-sounds/40-cc0-water-splash-slime-sfx/splash_03.ogg",
+        "sounds/plinkfx/nature/dive-splash-1.ogg"
+      ]
+    },
+    "foley_crystal": {
+      "cat": "foley",
+      "file": "assets/sfx/foley_crystal.mp3",
+      "bytes": 4170,
+      "dur": 0.62,
+      "sources": [
+        "sounds/soundkit/sfx/glass-ding.wav",
+        "sounds/sfx-kit/notifications/notification-success-sparkle.wav"
+      ]
+    },
+    "foley_metal": {
+      "cat": "foley",
+      "file": "assets/sfx/foley_metal.mp3",
+      "bytes": 3500,
+      "dur": 0.56,
+      "sources": [
+        "sounds/lavender-cc0-sounds/100-CC0-wood-metal-SFX/metal_slam_01.ogg"
+      ]
+    },
+    "foley_electric": {
+      "cat": "foley",
+      "file": "assets/sfx/foley_electric.mp3",
+      "bytes": 908,
+      "dur": 0.34,
+      "sources": [
+        "sounds/lavender-cc0-sounds/warfork-cc0/sounds/weapons/electrobolt_hit.ogg"
+      ]
+    },
+    "foley_steam": {
+      "cat": "foley",
+      "file": "assets/sfx/foley_steam.mp3",
+      "bytes": 3500,
+      "dur": 0.62,
+      "sources": [
+        "sounds/lavender-cc0-sounds/sci-fi-sounds/Audio/doorOpen_000.ogg"
+      ]
+    },
+    "foley_mech": {
+      "cat": "foley",
+      "file": "assets/sfx/foley_mech.mp3",
+      "bytes": 1124,
+      "dur": 0.28,
+      "sources": [
+        "sounds/lavender-cc0-sounds/warfork-cc0/sounds/weapons/weapon_switch.ogg",
+        "sounds/lavender-cc0-sounds/kenney_impactsounds/Audio/impactMetal_medium_001.ogg"
+      ]
+    },
+    "foley_radio": {
+      "cat": "foley",
+      "file": "assets/sfx/foley_radio.mp3",
+      "bytes": 1810,
+      "dur": 0.22,
+      "sources": [
+        "sounds/soundkit/sfx/grimy-radio-static-texture.wav"
+      ]
+    },
+    "foley_thunder": {
+      "cat": "foley",
+      "file": "assets/sfx/foley_thunder.mp3",
+      "bytes": 22907,
+      "dur": 2.8,
+      "sources": [
+        "sounds/sfx-kit/cinematic-hits/cinematic-thunder-big.wav"
+      ]
+    },
+    "foley_cheer": {
+      "cat": "foley",
+      "file": "assets/sfx/foley_cheer.mp3",
+      "bytes": 8584,
+      "dur": 1.35,
+      "sources": [
+        "sounds/sfx-kit/celebration/celebration-applause-small.wav"
+      ]
+    },
+    "ui_click": {
+      "cat": "ui",
+      "file": "assets/sfx/ui_click.mp3",
+      "bytes": 798,
+      "dur": 0.16,
+      "sources": [
+        "sounds/sfx-kit/interface/click-latch-firm.wav"
+      ]
+    },
+    "ui_coin": {
+      "cat": "ui",
+      "file": "assets/sfx/ui_coin.mp3",
+      "bytes": 2957,
+      "dur": 0.42,
+      "sources": [
+        "sounds/sfx-kit/money/money-coin-drop.wav"
+      ]
+    },
+    "ui_alarm": {
+      "cat": "ui",
+      "file": "assets/sfx/ui_alarm.mp3",
+      "bytes": 4148,
+      "dur": 0.64,
+      "sources": [
+        "sounds/plinkfx/alert/alarm-1.ogg"
+      ]
+    },
+    "ui_horn": {
+      "cat": "ui",
+      "file": "assets/sfx/ui_horn.mp3",
+      "bytes": 18221,
+      "dur": 2.2,
+      "sources": [
+        "sounds/soundkit/sfx/brass-fanfare-stinger.wav"
+      ]
+    },
+    "drum_kick": {
+      "cat": "music",
+      "file": "assets/sfx/drum_kick.mp3",
+      "bytes": 2494,
+      "dur": 0.34,
+      "sources": [
+        "sounds/stargate-sample-pack/fugue-state-audio/drums/kicks/distkit-kick.wav"
+      ]
+    },
+    "drum_snare": {
+      "cat": "music",
+      "file": "assets/sfx/drum_snare.mp3",
+      "bytes": 2636,
+      "dur": 0.38,
+      "sources": [
+        "sounds/stargate-sample-pack/freesound/drums/snare/501249__veiler__brian-snare-loud.wav"
+      ]
+    },
+    "drum_hat": {
+      "cat": "music",
+      "file": "assets/sfx/drum_hat.mp3",
+      "bytes": 1198,
+      "dur": 0.14,
+      "sources": [
+        "sounds/stargate-sample-pack/fugue-state-audio/drums/hihats/distkit-hatclsd.wav"
+      ]
+    },
+    "drum_crash": {
+      "cat": "music",
+      "file": "assets/sfx/drum_crash.mp3",
+      "bytes": 9190,
+      "dur": 1.45,
+      "sources": [
+        "sounds/stargate-sample-pack/fugue-state-audio/drums/cymbals/distkit-crash.wav"
+      ]
+    },
+    "drum_tom": {
+      "cat": "music",
+      "file": "assets/sfx/drum_tom.mp3",
+      "bytes": 7280,
+      "dur": 1.15,
+      "sources": [
+        "sounds/sfx-kit/cinematic-hits/cinematic-drum-big.wav"
+      ]
+    }
+  }
+}

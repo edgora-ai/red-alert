@@ -203,6 +203,7 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   try {
     if (renderer) renderer.setWorld(world);
     else renderer = new Renderer(canvas, world, camera, game);
+    if (renderer) renderer.sound = sound;
     const todParam = params.get('tod') || world.dailyChallenge?.tod || mission?.tod;
     if (todParam) renderer.setTimeOfDay(todParam);
     const weatherParam = params.get('weather') || world.dailyChallenge?.weather || mission?.weather;
@@ -218,6 +219,7 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
     ui = new UI(game, world, sound, renderer, input);
     if (!drama) drama = new DramaHUD(renderer);
     else { drama.setRenderer(renderer); drama.reset(); }
+    if (renderer) renderer.drama = drama;
     onboarding?.hide();
     onboarding = new OnboardingCoach(game, world, {
       force: !isReplay && params.has('onboard'),
@@ -1266,6 +1268,20 @@ function boot() {
         if (world.winner) sound.musicPaused = true; // 胜负已分：战斗配乐淡出，把舞台留给胜负 jingle
         drama?.consumeEvents(world.events, world);
         drama?.update(dt);
+        if (renderer?.livingActors && world.events.length) {
+          const lctx = renderer.livingContext(sound);
+          for (const ev of world.events) {
+            if (ev.type === 'hijack' || ev.type === 'capture') {
+              renderer.livingActors.dispatchEvent({ type: ev.type, x: ev.x ?? camera.x, z: ev.y ?? camera.y, radius: 18 }, lctx);
+            } else if (ev.type === 'underAttack') {
+              renderer.livingActors.dispatchEvent({ type: 'underAttack', x: ev.x ?? camera.x, z: ev.y ?? camera.y, radius: 18 }, lctx);
+            } else if (ev.type === 'ready' && Number.isFinite(ev.x)) {
+              renderer.livingActors.dispatchEvent({ type: 'ready', x: ev.x, z: ev.y, radius: 4 }, lctx);
+            } else if (ev.type === 'shot' && Number.isFinite(ev.x)) {
+              renderer.livingActors.dispatchEvent({ type: 'shot', x: ev.x, z: ev.y, radius: 10 }, lctx);
+            }
+          }
+        }
         if (renderer?.scenic?.pendingThunder) {
           world.events.push({ type: 'thunder', ...renderer.scenic.pendingThunder });
           renderer.scenic.pendingThunder = null;

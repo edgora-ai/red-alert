@@ -2571,6 +2571,62 @@ const shots = [
     for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
     game.paused = true;
   })()`, wait: 2 },
+  // PR #53 面向对象活体世界引擎验收：零战场满屏飘字 — 泰坦头顶金色喇叭声波 + 固定单兵电台 + 遇袭地勤红感叹号 + 敬礼星标 + 矿晶极简$微牌 + 林木飞鸟物理
+  { name: 'gameplay-v53-living-actors', url: '?ff&map=river&tod=dawn&quality=medium&seed=7531', prepare: `(() => {
+    const { world, ui, game, renderer, minimap } = window.__dbg;
+    world.fog.fill(2); world.fogVersion++;
+    const y = world.buildingsOf('player')[0];
+    const cx = y ? y.x + 2.5 : 22, cy = y ? y.y - 1.5 : 74;
+    const titan = world.addUnit('player', 'titan', cx - 1.0, cy + 0.4);
+    if (titan) { titan.dir = 0.35; titan.level = 2; titan.shield = 240; }
+    renderer.syncEntities();
+    // 1) 连续 3 次点选泰坦：头顶亮起金色脉冲喇叭声波微标，固定单兵电台窗播报彩蛋，3D 地图零长文字！
+    const lctx = renderer.livingContext();
+    if (titan) {
+      for (let i = 0; i < 3; i++) {
+        lctx.animTime = 8 + i * 0.4;
+        renderer.livingActors.onEntitySelected(titan, lctx);
+      }
+      game.selection = new Set([titan.id]);
+    }
+    // 2) 树木被震弯抖落树叶惊飞林鸟（零文字）、矿晶浮现极简 $500、地勤亮起敬礼金星与遇袭红感叹号！
+    let pokedTree = null;
+    let bestTreeD = Infinity;
+    for (const actor of renderer.livingActors.actors.values()) {
+      if (actor.kind !== 'foliage') continue;
+      const d = Math.hypot(actor.x - (cx + 4.8), actor.z - (cy - 3.6));
+      if (d < bestTreeD && d < 8) { bestTreeD = d; pokedTree = actor; }
+    }
+    if (pokedTree) pokedTree.onPoke(lctx);
+
+    let pokedOre = null;
+    let bestOreD = Infinity;
+    for (const actor of renderer.livingActors.actors.values()) {
+      if (actor.kind !== 'ore') continue;
+      const d = Math.hypot(actor.x - (cx + 4.6), actor.z - (cy + 3.0));
+      if (d < bestOreD && d < 14) { bestOreD = d; pokedOre = actor; }
+    }
+    if (pokedOre) pokedOre.onPoke(lctx);
+
+    const crews = [...renderer.livingActors.actors.values()].filter(a => a.kind === 'crew' && Math.hypot(a.x - cx, a.z - cy) < 12);
+    if (crews[0]) crews[0].onPoke(lctx);
+
+    const boomX = pokedTree ? pokedTree.x + 1.2 : cx + 5.2;
+    const boomZ = pokedTree ? pokedTree.z - 0.8 : cy - 3.4;
+    renderer.livingActors.dispatchEvent({ type: 'boom', x: boomX, z: boomZ, radius: 8.5, big: true }, lctx);
+    renderer.cam.x = cx + 0.5; renderer.cam.y = cy;
+    renderer.cam.dist = 15.2;
+    renderer.cam.yaw = 0.38;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 6; i++) {
+      renderer.animDt = 0.05;
+      renderer.animTime += 0.05;
+      renderer.render();
+    }
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

@@ -134,8 +134,8 @@ test('V51-B/C 确定性空间网格索引与 7:00 经典决战超频阶段（Sud
   assert.ok(w.events.some(e => e.type === 'dramaBanner' && /决战破局时刻/.test(e.title)), '应触发决战超频史诗横幅');
 });
 
-test('V51-B/C 新增 10 条高燃语音接线（40 条总量）+ 3D 旗舰模型 0/45 预算零告警', async () => {
-  assert.equal(VOICE_CLIP_IDS.length, 40, 'V51 语音目录应包含 40 条中英双语语音');
+test('V51-B/C 新增 10 条高燃语音接线（>=40 条总量）+ 3D 旗舰模型 0/45 预算零告警', async () => {
+  assert.ok(VOICE_CLIP_IDS.length >= 40, `语音目录应至少包含 40 条中英双语语音，实际 ${VOICE_CLIP_IDS.length}`);
   const newIds = [
     'boss_phase2', 'boss_interrupt', 'shatter_crit', 'veteran_carry',
     'doctrine_guardian', 'doctrine_iron', 'retreat_repair', 'slowmo_on',

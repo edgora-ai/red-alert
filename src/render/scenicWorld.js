@@ -7,6 +7,7 @@ import { getBiome, hash2, applyWorldFog } from './terrain.js';
 import { makeDeer, makeSwan, makeCrew, makeSnowPine, makeWillow } from './models.js';
 import { onWorldLightning } from '../sim/environment.js';
 import { isEn } from '../i18n.js';
+import { WildlifeActor, BaseCrewActor } from './livingActors.js';
 
 export const TIME_PRESETS = {
   dawn: {
@@ -713,6 +714,7 @@ export class ScenicWorld {
     this.r.particles?.impact?.(lx, lz, 0xa8ecff, true);
     this.r.particles?.ring?.(lx, lz, 0.2, 2.2, 0x9ce8ff, 0.32);
     if (!this.world?.replaying && !this.r.game?.isLan) onWorldLightning(this.world, lx, lz);
+    this.r?.livingActors?.dispatchEvent?.({ type: 'lightning', x: lx, z: lz, radius: 14 }, this.r.livingContext());
     this.pendingThunder = { x: lx, y: lz };
   }
 
@@ -742,10 +744,12 @@ export class ScenicWorld {
             mesh.scale.setScalar(sc);
             mesh.position.set(dx, heightAt(dx, dz), dz);
             this.group.add(mesh);
-            this.deer.push({
+            const rec = {
               mesh, x: dx, z: dz, homeX: dx, homeZ: dz, dir: h * 6.28 + m,
               speed: 0, stateT: 1 + m * 1.2, phase: m * 1.9 + groups,
-            });
+            };
+            this.deer.push(rec);
+            this.r?.livingActors?.register(new WildlifeActor({ species: 'deer', x: dx, z: dz, ref: rec }));
           }
         }
       }
@@ -772,7 +776,9 @@ export class ScenicWorld {
       mesh.scale.setScalar(1.22);
       mesh.position.set(wx, -0.205, wz);
       this.group.add(mesh);
-      this.swans.push({ mesh, cx: wx, cz: wz, rx: 1.45, rz: 0.95, spd: 0.24 + (i % 3) * 0.06, phase: i * 1.7 });
+      const srec = { mesh, cx: wx, cz: wz, rx: 1.45, rz: 0.95, spd: 0.24 + (i % 3) * 0.06, phase: i * 1.7 };
+      this.swans.push(srec);
+      this.r?.livingActors?.register(new WildlifeActor({ species: 'swan', x: wx, z: wz, ref: srec }));
     }
 
     // 3) 基地地勤人物与河谷桥头哨兵（在停机坪与桥肩外侧慢步巡检、挥动荧光棒）
@@ -782,7 +788,9 @@ export class ScenicWorld {
       mesh.scale.setScalar(1.38);
       mesh.position.set(x1, heightAt(x1, z1), z1);
       this.group.add(mesh);
-      this.crew.push({ mesh, x1, z1, x2, z2, t: Math.random(), dirSign: 1, spd: 0.14 + Math.random() * 0.06, phase: Math.random() * 6 });
+      const crec = { mesh, x1, z1, x2, z2, t: Math.random(), dirSign: 1, spd: 0.14 + Math.random() * 0.06, phase: Math.random() * 6 };
+      this.crew.push(crec);
+      this.r?.livingActors?.register(new BaseCrewActor({ x: x1, z: z1, ref: crec }));
     };
     for (const y of yards) {
       addCrew(y.x - 2.2, y.y + 2.2, y.x + 1.8, y.y + 2.2, 'tech');

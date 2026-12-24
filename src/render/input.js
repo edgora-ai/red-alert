@@ -516,6 +516,7 @@ export class Input {
       const onlyEngHijack = units.every(u => UNITS[u.type]?.capture) && isHijackableChassis(w, me, target);
       w.issueCommand(me, { type: onlyEngHijack ? 'hijack' : 'attack', ids, targetId: target.id, queued });
       this.game.markers.push({ x: wx, y: wy, type: onlyEngHijack ? 'special' : 'attack', ttl: 30, max: 30 });
+      this.renderer?.livingActors?.onEntitySpoke?.(units[0], this.renderer.livingContext?.(this.sound));
       return;
     }
     // PR #23 可破坏跨河桥梁交互：
@@ -554,6 +555,7 @@ export class Input {
     const am = this.attackMove ? 'attackmove' : 'move';
     w.issueCommand(me, { type: am, ids, x: wx, y: wy, queued });
     this.game.markers.push({ x: wx, y: wy, type: am === 'attackmove' ? 'attack' : 'move', ttl: 30, max: 30 });
+    this.renderer?.livingActors?.onEntitySpoke?.(units[0], this.renderer.livingContext?.(this.sound));
     if (!queued && this.attackMove) { this.attackMove = false; this.updateCursorState(); }
   }
 
@@ -768,6 +770,8 @@ export class Input {
         heavy: picked.kind === 'unit' && !this.world.unitDef(picked)?.inf,
         unitClass: picked.kind === 'unit' ? classifyUnitVoice(picked.type, this.world.unitDef(picked)) : null,
       });
+      // V53 活体实体点选反馈（建筑弹性回弹+工业白汽 / 单位连续点选 3/5/7 次触发经典红警彩蛋微语）
+      this.renderer?.livingActors?.onEntitySelected?.(picked, this.renderer.livingContext?.(this.sound));
       const now = performance.now();
       if (this.lastClick && now - this.lastClick.t < 350 && this.lastClick.type === picked.type) {
         const ids = this.world.unitsOf(me)
@@ -778,12 +782,14 @@ export class Input {
         this.lastClick = { t: now, type: picked.type };
       }
     } else if (!picked) {
-      // PR #28 点击野生动物或基地地勤触发活态生态微故事
-      const actor = this.renderer?.scenic?.pickActor?.(t.x, t.y);
-      if (actor) {
-        this.world.messages.push({ side: me, text: actor.story, ttl: 160 });
-        this.world.fx.push({ type: 'text', text: actor.bark, color: '#9cf6ff', x: actor.x, y: actor.y - 1.25, ttl: 66, max: 66 });
-        this.sound.play({ type: 'select' });
+      // V53 万物皆可互动（OOP LivingActors）：点击树/矿晶/鹿/天鹅/地勤/路灯/油桶皆有专属动作、声音与微特效
+      const poked = this.renderer?.pokeWorldAt?.(t.x, t.y, this.sound);
+      if (!poked) {
+        const actor = this.renderer?.scenic?.pickActor?.(t.x, t.y);
+        if (actor) {
+          this.world.fx.push({ type: 'livingIcon', icon: 'cheer', color: '#78f2ff', label: '', x: actor.x, y: actor.y, yOffset: 1.15, ttl: 48, max: 48 });
+          this.sound.playFoley?.('crewSalute', { x: actor.x, y: actor.y, gain: 0.85 });
+        }
       }
     }
   }

@@ -8,6 +8,7 @@
 //   建筑开工蓝图焊弧、建筑回收液压折叠、分材质受击、五级分层爆炸与相机偏航真 3D 立体声像
 
 import { VOICE_CLIPS } from './voiceCatalog.js';
+import { SFX_CLIPS, PREWARM_SFX_IDS } from './sfxCatalog.js';
 
 const LS_KEY = 'mra-audio-v2';
 
@@ -96,6 +97,35 @@ function makeSoftClipCurve(amount = 1.22) {
   return curve;
 }
 
+function makeAcousticIR(ctx, seconds = 2.0) {
+  // V54 物理声学立体声脉冲响应（离散早期反射拍 + 随时间递增的空气高频阻尼低通，告别刺耳白噪铁皮混响！）
+  const sr = ctx.sampleRate || 44100;
+  const len = Math.max(64, Math.floor(sr * seconds));
+  const ir = ctx.createBuffer(2, len, sr);
+  const earlyTaps = [
+    [0.011, 0.72, 0.35], [0.017, 0.32, 0.68], [0.024, 0.56, 0.44],
+    [0.031, 0.40, 0.52], [0.039, 0.48, 0.30], [0.047, 0.28, 0.42],
+  ];
+  for (let ch = 0; ch < 2; ch++) {
+    const d = ir.getChannelData(ch);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const k = i / len;
+      const white = Math.random() * 2 - 1;
+      // 随时间推移低通截止频率自然降低（模拟户外山谷/城市空气高频吸收）
+      const alpha = Math.max(0.035, 0.42 * Math.pow(1 - k, 1.8));
+      lp += alpha * (white - lp);
+      const decay = Math.pow(1 - k, 2.85);
+      d[i] = lp * decay * 0.58;
+    }
+    for (const [sec, gL, gR] of earlyTaps) {
+      const idx = Math.floor(sec * sr);
+      if (idx > 0 && idx < len) d[idx] += (ch === 0 ? gL : gR) * 0.42;
+    }
+  }
+  return ir;
+}
+
 function makePinkNoise(ctx, seconds = 2.5) {
   const len = Math.floor(ctx.sampleRate * seconds);
   const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -140,6 +170,10 @@ export class Sound {
     this.voiceLoading = new Map();
     this.voiceLast = {};
     this.activeVoice = null;
+    // V54 真实 CC0 实录音效母带采样池（零延迟缓存 + 无头环境平滑降级程序化分层）
+    this.sfxCache = new Map();
+    this.sfxLoading = new Map();
+    this.lastCam = null;
   }
 
   setLang(lang) {
@@ -181,6 +215,78 @@ export class Sound {
     return next;
   }
 
+  prewarmSfx() {
+    if (!this.ctx || typeof fetch !== 'function' || typeof window === 'undefined') return;
+    for (const id of PREWARM_SFX_IDS) {
+      this.loadSfx(id).catch(() => {});
+    }
+  }
+
+  async loadSfx(id) {
+    if (!this.ctx || !SFX_CLIPS[id]) return null;
+    if (this.sfxCache.has(id)) return this.sfxCache.get(id);
+    if (this.sfxLoading.has(id)) return this.sfxLoading.get(id);
+    if (typeof fetch !== 'function' || typeof this.ctx.decodeAudioData !== 'function') return null;
+
+    const task = fetch(`./assets/sfx/${id}.mp3`)
+      .then(res => (res.ok ? res.arrayBuffer() : null))
+      .then(arr => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
+      .then(buf => {
+        if (buf) this.sfxCache.set(id, buf);
+        this.sfxLoading.delete(id);
+        return buf;
+      })
+      .catch(() => {
+        this.sfxLoading.delete(id);
+        return null;
+      });
+    this.sfxLoading.set(id, task);
+    return task;
+  }
+
+  // V54 商业级实录采样播放器：自动 ±变调防机械重复 + 瞬态塑形包络 + 可选高低通 + 精准延迟调度
+  playSample(id, { out = null, gain = 1, rate = 1, rateSpread = null, delay = 0, lp = null, hp = null, transientBoost = 0 } = {}) {
+    const ctx = this.ctx;
+    if (!ctx) return false;
+    const spec = SFX_CLIPS[id];
+    if (!spec) return false;
+    const buf = this.sfxCache.get(id);
+    if (!buf) {
+      this.loadSfx(id).catch(() => {});
+      return false;
+    }
+    const t0 = ctx.currentTime + Math.max(0, delay);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const spread = rateSpread ?? spec.rateSpread ?? 0.05;
+    const jitter = spread > 0 ? (1 + (Math.random() * 2 - 1) * spread) : 1;
+    src.playbackRate.value = Math.max(0.45, Math.min(2.2, rate * jitter));
+
+    const g = ctx.createGain();
+    const baseGain = Math.max(0.001, (spec.gain ?? 0.85) * gain);
+    if (transientBoost > 0 && typeof g.gain.setValueAtTime === 'function') {
+      g.gain.setValueAtTime(baseGain * (1 + transientBoost), t0);
+      g.gain.exponentialRampToValueAtTime(baseGain, t0 + 0.018);
+    } else {
+      g.gain.value = baseGain;
+    }
+
+    let node = src;
+    if (hp && ctx.createBiquadFilter) {
+      const f = ctx.createBiquadFilter();
+      f.type = 'highpass'; f.frequency.value = hp;
+      node.connect(f); node = f;
+    }
+    if (lp && ctx.createBiquadFilter) {
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass'; f.frequency.value = lp;
+      node.connect(f); node = f;
+    }
+    node.connect(g).connect(out || this.sfxBus);
+    src.start(t0);
+    return true;
+  }
+
   prewarmVoices() {
     if (!this.ctx || !this.voiceEnabled || typeof fetch !== 'function' || typeof window === 'undefined') return;
     for (const id of PREWARM_VOICE_IDS) {
@@ -213,7 +319,16 @@ export class Sound {
 
   radioSquelch(open = true, delay = 0) {
     if (!this.ctx || !this.voiceBus) return;
-    // 军用无线电按键静噪滴答（PTT 开闭质感，绝不刺耳）
+    // 军用无线电按键静噪（优先叠入真实步话机静噪实录，绝不刺耳）
+    if (this.playSample('foley_radio', {
+      out: this.voiceBus,
+      gain: open ? 0.24 : 0.16,
+      rate: open ? 1.18 : 0.92,
+      delay,
+      lp: open ? 3600 : 2600,
+    })) {
+      return;
+    }
     this.noise({
       dur: open ? 0.022 : 0.028,
       type: 'bandpass',
@@ -357,24 +472,15 @@ export class Sound {
     this.voiceBus = ctx.createGain();
     this.voiceBus.connect(this.master);
 
-    // 温暖战场卷积混响：2.1s 早期反射 + 指数衰减立体声脉冲响应 + 4.2kHz 阻尼低通（防金属刺耳）
-    const irLen = Math.max(64, Math.floor(ctx.sampleRate * 2.1));
-    const ir = ctx.createBuffer(2, irLen, ctx.sampleRate);
-    for (let ch = 0; ch < 2; ch++) {
-      const d = ir.getChannelData(ch);
-      for (let i = 0; i < irLen; i++) {
-        const k = i / irLen;
-        const early = k < 0.035 ? 1.25 : 1;
-        d[i] = (Math.random() * 2 - 1) * Math.pow(1 - k, 2.75) * early;
-      }
-    }
+    // V54 物理声学立体声卷积混响（离散早期反射 + 高频空气吸收阻尼，温暖宏阔无金属味）
+    const ir = makeAcousticIR(ctx, 2.0);
     this.verb = ctx.createConvolver();
     this.verb.buffer = ir;
     this.verbIn = ctx.createGain();
-    this.verbIn.gain.value = 0.42;
+    this.verbIn.gain.value = 0.40;
     this.verbTone = ctx.createBiquadFilter();
     this.verbTone.type = 'lowpass';
-    this.verbTone.frequency.value = 4200;
+    this.verbTone.frequency.value = 3800;
     this.verbIn.connect(this.verb).connect(this.verbTone).connect(this.master);
 
     // 共享白噪声与粉红噪声缓冲
@@ -397,6 +503,7 @@ export class Sound {
 
     this.startAmbience();
     this.applyVolumes();
+    this.prewarmSfx();
     this.prewarmVoices();
     this.nextStepT = ctx.currentTime + 0.1;
   }
@@ -474,6 +581,7 @@ export class Sound {
 
   drain(events, cam = null) {
     if (!this.ctx) return;
+    if (cam) this.lastCam = cam;
     const now = performance.now();
     const gapTable = {
       shot: null, boom: 72, hitMat: 68, shieldHit: 85, deposit: 350,
@@ -514,6 +622,11 @@ export class Sound {
     const tod = sceneCtx.tod || this.sceneState.tod || 'day';
     const weather = sceneCtx.weather || this.sceneState.weather || 'clear';
     const cam = sceneCtx.cam;
+    if (cam) this.lastCam = cam;
+    if (this.verbTone?.frequency && typeof this.verbTone.frequency.setTargetAtTime === 'function') {
+      const vCut = mapType === 'maze' ? 2800 : mapType === 'arctic' ? 4600 : mapType === 'urban' ? 3400 : 3800;
+      this.verbTone.frequency.setTargetAtTime(vCut, this.ctx.currentTime, 0.5);
+    }
 
     // 计算相机到瀑布与主河道的空间亲近度（0~1）
     let waterProx = 0;
@@ -653,7 +766,9 @@ export class Sound {
 
   play(e, cam = null) {
     if (!this.ctx) return;
-    const S = (x, y) => this.spatial(x, y, cam);
+    const activeCam = cam || this.lastCam;
+    if (cam) this.lastCam = cam;
+    const S = (x, y) => this.spatial(x, y, activeCam);
     switch (e.type) {
       case 'shot': return this.bankShot(e.w, S(e.x, e.y), e.vet || 0, e.techBoost || null);
       case 'hitMat': return this.bankHitMat(e, S(e.x, e.y));
@@ -1055,143 +1170,344 @@ export class Sound {
     }
   }
 
-  // ---------- 全 23 种武器独立签名音色库 + 老兵/科技进化音色 ----------
+  // ---------- V54 活体世界空间拟音（优先真实 CC0 实录 + 真人神经语音 + 真 3D 相机声像，无头自动降级） ----------
+  playFoley(kind, { x = 48, y = 48, gain = 1, cam = null } = {}) {
+    if (!this.ctx || this.settings.muted || (this.settings.sfx ?? 1) <= 0.04) return false;
+    const now = this.ctx.currentTime;
+    const key = `foley_${kind}`;
+    if (now - (this.last[key] || 0) < 0.09) return false;
+    this.last[key] = now;
+    const g = Math.max(0.15, Math.min(1.2, gain));
+    const out = this.spatial(x, y, cam || this.lastCam);
+    switch (kind) {
+      case 'foliageRustle':
+        if (this.playSample('foley_leaf', { out, gain: 0.92 * g })) return true;
+        this.noise({ dur: 0.24, type: 'bandpass', freq: 1850, freqEnd: 920, gain: 0.16 * g, out });
+        return true;
+      case 'crystalChime':
+        if (this.playSample('foley_crystal', { out, gain: 0.85 * g })) return true;
+        this.tone({ freq: 1318.5, slideTo: 1568, dur: 0.16, type: 'sine', gain: 0.11 * g, out });
+        this.tone({ freq: 2093, dur: 0.22, type: 'sine', gain: 0.07 * g, delay: 0.045, out });
+        return true;
+      case 'deerCall':
+        // 实录灌木踏叶声 + 轻柔低共振自然动物呼吸感（绝不用尖锐电子方波/三角波）
+        if (this.playSample('foley_leaf', { out, gain: 0.72 * g, rate: 0.88 })) {
+          this.noise({ dur: 0.14, type: 'bandpass', freq: 680, freqEnd: 420, gain: 0.09 * g, delay: 0.03, out, pink: true });
+          return true;
+        }
+        this.noise({ dur: 0.18, type: 'bandpass', freq: 720, freqEnd: 460, gain: 0.12 * g, out, pink: true });
+        this.tone({ freq: 440, slideTo: 520, dur: 0.11, type: 'sine', gain: 0.055 * g, lp: 900, out });
+        return true;
+      case 'birdFlutter':
+        if (this.playSample('foley_bird', { out, gain: 0.88 * g })) return true;
+        for (let i = 0; i < 3; i++) {
+          this.noise({ dur: 0.05, type: 'bandpass', freq: 2400 + i * 260, gain: 0.10 * g, delay: i * 0.055, out });
+        }
+        return true;
+      case 'steamHiss':
+        if (this.playSample('foley_steam', { out, gain: 0.85 * g })) return true;
+        this.noise({ dur: 0.28, type: 'highpass', freq: 2600, gain: 0.14 * g, out });
+        return true;
+      case 'metalClank':
+        if (this.playSample('foley_metal', { out, gain: 0.90 * g })) return true;
+        this.tone({ freq: 420, slideTo: 240, dur: 0.09, type: 'square', gain: 0.09 * g, lp: 1800, out });
+        this.noise({ dur: 0.05, type: 'highpass', freq: 2800, gain: 0.11 * g, out });
+        return true;
+      case 'electricBuzz':
+        if (this.playSample('foley_electric', { out, gain: 0.88 * g })) return true;
+        this.tone({ freq: 180, slideTo: 95, dur: 0.14, type: 'sawtooth', gain: 0.10 * g, lp: 2200, out });
+        this.noise({ dur: 0.08, type: 'highpass', freq: 3400, gain: 0.12 * g, out });
+        return true;
+      case 'waterSplash':
+        if (this.playSample('foley_water', { out, gain: 0.95 * g, transientBoost: 0.2 })) return true;
+        this.noise({ dur: 0.32, type: 'bandpass', freq: 920, freqEnd: 2600, gain: 0.24 * g, out });
+        this.thump(92, 0.22, 0.38 * g, out, 0);
+        return true;
+      case 'crewCheer':
+        this.playVoice?.('crew_cheer');
+        if (this.playSample('foley_cheer', { out, gain: 0.72 * g })) return true;
+        this.fanfare([523.25, 659.25, 783.99], 0.055, 'triangle');
+        return true;
+      case 'crewAlert':
+        // 真人地勤警报语音 + 真实战术警报短促提示（零玩具蜂鸣感）
+        this.playVoice?.('crew_alert', { urgent: false });
+        if (this.playSample('ui_alarm', { out, gain: 0.48 * g, rate: 1.15 })) return true;
+        this.tone({ freq: 980, slideTo: 1380, dur: 0.085, type: 'triangle', gain: 0.12 * g, out, vary: false });
+        this.noise({ dur: 0.08, type: 'bandpass', freq: 1100, gain: 0.08 * g, delay: 0.05, out });
+        return true;
+      case 'crewSalute':
+        // 真人地勤敬礼汇报语音 + 实录干脆军工微触音
+        this.playVoice?.('crew_salute');
+        if (this.playSample('ui_click', { out, gain: 0.78 * g, rate: 1.12 })) return true;
+        this.noise({ dur: 0.03, type: 'highpass', freq: 2800, gain: 0.08 * g, out });
+        this.tone({ freq: 1480, slideTo: 1860, dur: 0.06, type: 'sine', gain: 0.08 * g, out, vary: false });
+        return true;
+      case 'unitChatter':
+        // 真实军用对讲机步话机静噪（绝不用电子嘀嘀声模仿人声；具体彩蛋人声由 LivingActors 触发神经语音！）
+        if (this.playSample('foley_radio', { out: this.voiceBus || out, gain: 0.42 * g, rate: 1.05 })) return true;
+        this.noise({ dur: 0.05, type: 'bandpass', freq: 2200, gain: 0.12 * g, out });
+        this.tone({ freq: 1320, dur: 0.04, type: 'sine', gain: 0.07 * g, delay: 0.05, out, vary: false });
+        return true;
+      case 'unitBounce':
+        if (this.playSample('foley_mech', { out, gain: 0.82 * g })) return true;
+        this.tone({ freq: 640, slideTo: 880, dur: 0.07, type: 'triangle', gain: 0.09 * g, out, vary: false });
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  // ---------- 全 27 种武器实录分层混音库（CC0 真实枪炮采样 + 瞬态/次声低频增厚 + 老兵/科技进化谐波） ----------
   bankShot(kind, out, vet = 0, techBoost = null) {
+    const sampled = (id, opts) => this.playSample(id, { out, ...opts });
     switch (kind) {
       case 'ray': // 白隼双联弧光脉冲
-        this.tone({ freq: 1350, slideTo: 210, dur: .15, type: 'triangle', gain: .29, out });
-        this.tone({ freq: 2300, slideTo: 420, dur: .09, gain: .085, delay: .03, out });
+        if (sampled('wpn_laser', { gain: 0.85, rate: 1.18 })) {
+          this.tone({ freq: 1650, slideTo: 320, dur: 0.11, type: 'triangle', gain: 0.14, out });
+        } else {
+          this.tone({ freq: 1350, slideTo: 210, dur: .15, type: 'triangle', gain: .29, out });
+          this.tone({ freq: 2300, slideTo: 420, dur: .09, gain: .085, delay: .03, out });
+        }
         break;
-      case 'mg': // 突击步枪：枪机脆裂 + 双点连发主体
-        this.noise({ dur: 0.03, type: 'highpass', freq: 3200, gain: 0.42, out });
-        this.noise({ dur: 0.048, type: 'bandpass', freq: 1550 + Math.random() * 480, gain: 0.48, out });
-        this.noise({ dur: 0.032, type: 'bandpass', freq: 1250, gain: 0.30, out, delay: 0.048 });
+      case 'mg': // 突击步枪：Warfork 实录机枪 + 枪机高频瞬态
+        if (sampled('wpn_mg', { gain: 0.82, transientBoost: 0.18 })) {
+          this.noise({ dur: 0.02, type: 'highpass', freq: 3800, gain: 0.16, out });
+        } else {
+          this.noise({ dur: 0.03, type: 'highpass', freq: 3200, gain: 0.42, out });
+          this.noise({ dur: 0.048, type: 'bandpass', freq: 1550 + Math.random() * 480, gain: 0.48, out });
+          this.noise({ dur: 0.032, type: 'bandpass', freq: 1250, gain: 0.30, out, delay: 0.048 });
+        }
         break;
-      case 'sniperW': // 反器材狙击：超音速裂空瞬态 + 厚重膛压尾音
-        this.noise({ dur: 0.022, type: 'highpass', freq: 4800, gain: 0.62, out });
-        this.noise({ dur: 0.095, type: 'bandpass', freq: 880, gain: 0.62, out });
-        this.thump(98, 0.19, 0.56, out, 0.008);
-        this.noise({ dur: 0.34, type: 'lowpass', freq: 480, gain: 0.22, out, delay: 0.05, pink: true });
+      case 'sniperW': // 反器材狙击：实录超音速裂空 + 胸腔膛压
+        if (sampled('wpn_sniper', { gain: 0.96, transientBoost: 0.28 })) {
+          this.thump(92, 0.16, 0.36, out, 0.005);
+        } else {
+          this.noise({ dur: 0.022, type: 'highpass', freq: 4800, gain: 0.62, out });
+          this.noise({ dur: 0.095, type: 'bandpass', freq: 880, gain: 0.62, out });
+          this.thump(98, 0.19, 0.56, out, 0.008);
+          this.noise({ dur: 0.34, type: 'lowpass', freq: 480, gain: 0.22, out, delay: 0.05, pink: true });
+        }
         break;
-      case 'rpg': // 单兵火箭筒：筒尾闷冲 + 粗粝助推尾焰
-        this.thump(118, 0.14, 0.42, out);
-        this.noise({ dur: 0.055, type: 'lowpass', freq: 1050, gain: 0.44, out });
-        this.whoosh(0.32, 620, 2600, 0.48, out, 0.02);
+      case 'rpg': // 单兵火箭筒：实录火箭筒点火呼啸 + 筒尾闷冲
+        if (sampled('wpn_rocket', { gain: 0.84, rate: 1.08 })) {
+          this.thump(114, 0.14, 0.30, out);
+        } else {
+          this.thump(118, 0.14, 0.42, out);
+          this.noise({ dur: 0.055, type: 'lowpass', freq: 1050, gain: 0.44, out });
+          this.whoosh(0.32, 620, 2600, 0.48, out, 0.02);
+        }
         break;
-      case 'aamissile': // 便携防空导弹：锋利雷达导引 + 尖锐高速破空
-        this.tone({ freq: 1820, dur: 0.04, type: 'sine', gain: 0.09, out });
-        this.noise({ dur: 0.045, type: 'highpass', freq: 2200, gain: 0.35, out });
-        this.whoosh(0.38, 920, 3600, 0.52, out, 0.02);
+      case 'aamissile': // 便携防空导弹：实录火箭升空 + 导引头锁定高频
+        if (sampled('wpn_rocket', { gain: 0.78, rate: 1.24 })) {
+          this.tone({ freq: 1860, dur: 0.04, type: 'sine', gain: 0.08, out });
+        } else {
+          this.tone({ freq: 1820, dur: 0.04, type: 'sine', gain: 0.09, out });
+          this.noise({ dur: 0.045, type: 'highpass', freq: 2200, gain: 0.35, out });
+          this.whoosh(0.38, 920, 3600, 0.52, out, 0.02);
+        }
         break;
-      case 'samW': // 垂直发射防空导弹阵地：气动弹射闷响 + 猛烈双推啸叫
-        this.thump(86, 0.22, 0.62, out);
-        this.noise({ dur: 0.06, type: 'bandpass', freq: 1400, gain: 0.48, out, delay: 0.02 });
-        this.whoosh(0.46, 560, 3400, 0.56, out, 0.04);
+      case 'samW': // 垂直发射防空导弹阵地
+        if (sampled('wpn_rocket', { gain: 0.92, rate: 0.96, transientBoost: 0.2 })) {
+          this.thump(84, 0.22, 0.44, out);
+        } else {
+          this.thump(86, 0.22, 0.62, out);
+          this.noise({ dur: 0.06, type: 'bandpass', freq: 1400, gain: 0.48, out, delay: 0.02 });
+          this.whoosh(0.46, 560, 3400, 0.56, out, 0.04);
+        }
         break;
-      case 'pods': // 浮空炮艇微导弹荚舱：三联高速连射
-        for (let i = 0; i < 3; i++) this.whoosh(0.16, 1150, 3300, 0.34, out, i * 0.055);
+      case 'pods': // 浮空炮艇微导弹荚舱
+        if (sampled('wpn_rocket', { gain: 0.68, rate: 1.32 })) {
+          this.playSample('wpn_rocket', { out, gain: 0.56, rate: 1.38, delay: 0.07 });
+        } else {
+          for (let i = 0; i < 3; i++) this.whoosh(0.16, 1150, 3300, 0.34, out, i * 0.055);
+        }
         break;
-      case 'reaperW': // 死神无人机空地导弹：重推脱架 + 啸叫俯冲
-        this.noise({ dur: 0.06, type: 'lowpass', freq: 820, gain: 0.5, out });
-        this.whoosh(0.46, 440, 2300, 0.56, out);
-        this.thump(84, 0.25, 0.52, out, 0.02);
+      case 'reaperW': // 死神无人机空地导弹
+        if (sampled('wpn_rocket', { gain: 0.88, rate: 1.02 })) {
+          this.thump(84, 0.22, 0.36, out, 0.02);
+        } else {
+          this.noise({ dur: 0.06, type: 'lowpass', freq: 820, gain: 0.5, out });
+          this.whoosh(0.46, 440, 2300, 0.56, out);
+          this.thump(84, 0.25, 0.52, out, 0.02);
+        }
         break;
-      case 'mlrsW': // 多管火箭炮齐射：连续喷焰扫频 + 发射架震动
-        this.noise({ dur: 0.07, type: 'lowpass', freq: 920, gain: 0.52, out });
-        this.whoosh(0.52, 480, 2500, 0.52, out);
-        this.whoosh(0.42, 720, 2900, 0.36, out, 0.085);
+      case 'mlrsW': // 多管火箭炮齐射
+        if (sampled('wpn_rocket', { gain: 0.88, rate: 0.94, transientBoost: 0.16 })) {
+          this.playSample('wpn_rocket', { out, gain: 0.66, rate: 1.05, delay: 0.085 });
+        } else {
+          this.noise({ dur: 0.07, type: 'lowpass', freq: 920, gain: 0.52, out });
+          this.whoosh(0.52, 480, 2500, 0.52, out);
+          this.whoosh(0.42, 720, 2900, 0.36, out, 0.085);
+        }
         break;
-      case 'cruise': // 远程巡航导弹：低频重型助推点火 + 拖长啸声
-        this.whoosh(0.72, 250, 1550, 0.56, out);
-        this.thump(68, 0.38, 0.68, out);
+      case 'cruise': // 远程巡航导弹
+        if (sampled('wpn_rocket', { gain: 0.96, rate: 0.78 })) {
+          this.thump(64, 0.38, 0.52, out);
+        } else {
+          this.whoosh(0.72, 250, 1550, 0.56, out);
+          this.thump(68, 0.38, 0.68, out);
+        }
         break;
-      case 'cannon': // 125mm 滑膛炮：金属闭锁脆响 + 膛口高压冲波 + 胸腔次低音
-        this.noise({ dur: 0.022, type: 'highpass', freq: 3600, gain: 0.52, out });
-        this.noise({ dur: 0.19, type: 'lowpass', freq: 920, freqEnd: 280, gain: 0.86, out, pink: true });
-        this.thump(102, 0.32, 0.96, out);
-        this.noise({ dur: 0.42, type: 'lowpass', freq: 210, gain: 0.24, out, delay: 0.1, pink: true });
+      case 'cannon': // 125mm 滑膛炮：多层实录主炮 + 胸腔次低音
+        if (sampled('wpn_cannon', { gain: 0.98, transientBoost: 0.25 })) {
+          this.thump(96, 0.26, 0.45, out);
+        } else {
+          this.noise({ dur: 0.022, type: 'highpass', freq: 3600, gain: 0.52, out });
+          this.noise({ dur: 0.19, type: 'lowpass', freq: 920, freqEnd: 280, gain: 0.86, out, pink: true });
+          this.thump(102, 0.32, 0.96, out);
+          this.noise({ dur: 0.42, type: 'lowpass', freq: 210, gain: 0.24, out, delay: 0.1, pink: true });
+        }
         break;
-      case 'hcannon': // 152mm 重炮：低沉轰膛 + 深远余震
-        this.noise({ dur: 0.026, type: 'highpass', freq: 2900, gain: 0.58, out });
-        this.noise({ dur: 0.28, type: 'lowpass', freq: 640, freqEnd: 185, gain: 1.02, out, pink: true });
-        this.thump(68, 0.48, 1.08, out);
-        this.noise({ dur: 0.65, type: 'lowpass', freq: 175, gain: 0.32, out, delay: 0.12, pink: true });
+      case 'hcannon': // 152mm 重炮：厚重实录重炮 + 深沉次低冲击
+        if (sampled('wpn_heavy_cannon', { gain: 1.05, transientBoost: 0.28 })) {
+          this.thump(64, 0.42, 0.62, out);
+        } else {
+          this.noise({ dur: 0.026, type: 'highpass', freq: 2900, gain: 0.58, out });
+          this.noise({ dur: 0.28, type: 'lowpass', freq: 640, freqEnd: 185, gain: 1.02, out, pink: true });
+          this.thump(68, 0.48, 1.08, out);
+          this.noise({ dur: 0.65, type: 'lowpass', freq: 175, gain: 0.32, out, delay: 0.12, pink: true });
+        }
         break;
-      case 'beam': // 极光粒子束：高频切割 + 谐振下滑光鸣
-        this.zap(1550, 180, 0.22, 0.38, out);
-        this.tone({ freq: 2650, dur: 0.25, type: 'sine', gain: 0.16, slideTo: 680, out });
+      case 'beam': // 极光粒子束
+        if (sampled('wpn_laser', { gain: 0.88, rate: 0.92 })) {
+          this.tone({ freq: 2400, dur: 0.22, type: 'sine', gain: 0.10, slideTo: 680, out });
+        } else {
+          this.zap(1550, 180, 0.22, 0.38, out);
+          this.tone({ freq: 2650, dur: 0.25, type: 'sine', gain: 0.16, slideTo: 680, out });
+        }
         break;
-      case 'laserT': // 基地激光塔：高频干脆点射
-        this.zap(2350, 400, 0.12, 0.32, out);
-        this.tone({ freq: 3400, slideTo: 1200, dur: 0.08, type: 'sine', gain: 0.1, out });
+      case 'laserT': // 基地激光塔
+        if (sampled('wpn_laser', { gain: 0.82, rate: 1.22 })) {
+          this.tone({ freq: 3200, slideTo: 1200, dur: 0.08, type: 'sine', gain: 0.08, out });
+        } else {
+          this.zap(2350, 400, 0.12, 0.32, out);
+          this.tone({ freq: 3400, slideTo: 1200, dur: 0.08, type: 'sine', gain: 0.1, out });
+        }
         break;
-      case 'railW': // 电磁轨道防御塔：高压充能攀升 + 马赫音爆 + 轨道振鸣
-        this.tone({ freq: 165, dur: 0.30, type: 'sawtooth', gain: 0.17, slideTo: 860, out, lp: 2800 });
-        this.noise({ dur: 0.10, type: 'highpass', freq: 2900, gain: 0.58, out, delay: 0.28 });
-        this.noise({ dur: 0.06, type: 'bandpass', freq: 5200, gain: 0.36, out, delay: 0.30 });
-        this.thump(82, 0.34, 0.88, out, 0.28);
+      case 'railW': // 电磁轨道防御塔：充能攀升 + 实录电磁轨炮音爆
+        if (sampled('wpn_railgun', { gain: 0.96, delay: 0.14, transientBoost: 0.25 })) {
+          this.tone({ freq: 190, dur: 0.16, type: 'sawtooth', gain: 0.14, slideTo: 920, out, lp: 2800 });
+          this.thump(76, 0.30, 0.48, out, 0.14);
+        } else {
+          this.tone({ freq: 165, dur: 0.30, type: 'sawtooth', gain: 0.17, slideTo: 860, out, lp: 2800 });
+          this.noise({ dur: 0.10, type: 'highpass', freq: 2900, gain: 0.58, out, delay: 0.28 });
+          this.noise({ dur: 0.06, type: 'bandpass', freq: 5200, gain: 0.36, out, delay: 0.30 });
+          this.thump(82, 0.34, 0.88, out, 0.28);
+        }
         break;
-      case 'titanW': // 泰坦机甲双联重型电磁轨炮：双轨共振 + 超音速音爆裂空 + 震地低频
-        this.tone({ freq: 195, slideTo: 1180, dur: 0.13, type: 'sawtooth', gain: 0.20, out, lp: 3400 });
-        this.noise({ dur: 0.045, type: 'highpass', freq: 3400, gain: 0.72, out, delay: 0.06 });
-        this.thump(56, 0.44, 1.05, out, 0.06);
-        this.tone({ freq: 1480, slideTo: 320, dur: 0.28, type: 'triangle', gain: 0.22, delay: 0.07, out });
-        this.noise({ dur: 0.38, type: 'lowpass', freq: 380, freqEnd: 110, gain: 0.36, out, delay: 0.08, pink: true });
+      case 'titanW': // 泰坦机甲双联重型电磁轨炮：震撼实录轨炮 + 超深次低音
+        if (sampled('wpn_railgun', { gain: 1.06, rate: 0.88, transientBoost: 0.3 })) {
+          this.thump(54, 0.42, 0.68, out, 0.01);
+          this.tone({ freq: 210, slideTo: 980, dur: 0.09, type: 'sawtooth', gain: 0.12, out, lp: 3000 });
+        } else {
+          this.tone({ freq: 195, slideTo: 1180, dur: 0.13, type: 'sawtooth', gain: 0.20, out, lp: 3400 });
+          this.noise({ dur: 0.045, type: 'highpass', freq: 3400, gain: 0.72, out, delay: 0.06 });
+          this.thump(56, 0.44, 1.05, out, 0.06);
+          this.tone({ freq: 1480, slideTo: 320, dur: 0.28, type: 'triangle', gain: 0.22, delay: 0.07, out });
+          this.noise({ dur: 0.38, type: 'lowpass', freq: 380, freqEnd: 110, gain: 0.36, out, delay: 0.08, pink: true });
+        }
         break;
-      case 'teslaW': // 磁暴线圈：深沉聚能攀升 + 高压电弧撕裂 + 电流震荡
-        this.tone({ freq: 72, dur: 0.26, type: 'sawtooth', gain: 0.28, slideTo: 720, out, lp: 2600 });
-        this.noise({ dur: 0.065, type: 'highpass', freq: 3300, gain: 0.58, out, delay: 0.24 });
-        this.noise({ dur: 0.22, type: 'bandpass', freq: 1850 + Math.random() * 750, gain: 0.42, out, delay: 0.26 });
-        this.thump(78, 0.26, 0.78, out, 0.25);
+      case 'teslaW': // 磁暴线圈：实录高压电弧爆裂 + 线圈聚能
+        if (sampled('wpn_tesla', { gain: 0.96, delay: 0.08, transientBoost: 0.22 })) {
+          this.tone({ freq: 78, dur: 0.14, type: 'sawtooth', gain: 0.18, slideTo: 640, out, lp: 2400 });
+          this.thump(74, 0.22, 0.42, out, 0.08);
+        } else {
+          this.tone({ freq: 72, dur: 0.26, type: 'sawtooth', gain: 0.28, slideTo: 720, out, lp: 2600 });
+          this.noise({ dur: 0.065, type: 'highpass', freq: 3300, gain: 0.58, out, delay: 0.24 });
+          this.noise({ dur: 0.22, type: 'bandpass', freq: 1850 + Math.random() * 750, gain: 0.42, out, delay: 0.26 });
+          this.thump(78, 0.26, 0.78, out, 0.25);
+        }
         break;
-      case 'prismW': // 光棱折射激光：晶莹双谐振折射和弦 + 高频光切
-        this.zap(2050, 380, 0.17, 0.34, out);
-        this.tone({ freq: 2960, slideTo: 1180, dur: 0.22, type: 'sine', gain: 0.15, out });
-        this.tone({ freq: 3920, slideTo: 1960, dur: 0.14, type: 'triangle', gain: 0.09, delay: 0.02, out });
+      case 'prismW': // 光棱折射激光：实录光束 + 水晶双谐振折射
+        if (sampled('wpn_laser', { gain: 0.88, rate: 1.08 })) {
+          this.playSample('foley_crystal', { out, gain: 0.42, rate: 1.25 });
+          this.tone({ freq: 2960, slideTo: 1280, dur: 0.18, type: 'sine', gain: 0.09, out });
+        } else {
+          this.zap(2050, 380, 0.17, 0.34, out);
+          this.tone({ freq: 2960, slideTo: 1180, dur: 0.22, type: 'sine', gain: 0.15, out });
+          this.tone({ freq: 3920, slideTo: 1960, dur: 0.14, type: 'triangle', gain: 0.09, delay: 0.02, out });
+        }
         break;
-      case 'vanguardW': // 光棱指挥官聚焦光棱手炮：清脆晶振和弦 + 双联高频脉冲光切
-        this.zap(2420, 520, 0.14, 0.36, out);
-        this.tone({ freq: 3320, slideTo: 1460, dur: 0.18, type: 'sine', gain: 0.16, out });
-        this.tone({ freq: 4400, slideTo: 2200, dur: 0.12, type: 'triangle', gain: 0.10, delay: 0.025, out });
-        this.thump(145, 0.12, 0.32, out);
+      case 'vanguardW': // 光棱指挥官聚焦光棱手炮
+        if (sampled('wpn_laser', { gain: 0.90, rate: 1.24 })) {
+          this.playSample('foley_crystal', { out, gain: 0.48, rate: 1.4 });
+          this.thump(145, 0.12, 0.24, out);
+        } else {
+          this.zap(2420, 520, 0.14, 0.36, out);
+          this.tone({ freq: 3320, slideTo: 1460, dur: 0.18, type: 'sine', gain: 0.16, out });
+          this.tone({ freq: 4400, slideTo: 2200, dur: 0.12, type: 'triangle', gain: 0.10, delay: 0.025, out });
+          this.thump(145, 0.12, 0.32, out);
+        }
         break;
-      case 'volkovW': // 磁暴突击英雄便携重型磁暴炮：重型电弧爆裂 + 高压铜圈轰鸣
-        this.tone({ freq: 88, dur: 0.20, type: 'sawtooth', gain: 0.30, slideTo: 860, out, lp: 2900 });
-        this.noise({ dur: 0.055, type: 'highpass', freq: 3600, gain: 0.62, out, delay: 0.14 });
-        this.noise({ dur: 0.18, type: 'bandpass', freq: 2100 + Math.random() * 650, gain: 0.44, out, delay: 0.16 });
-        this.thump(68, 0.28, 0.84, out, 0.15);
+      case 'volkovW': // 磁暴突击英雄重型磁暴炮
+        if (sampled('wpn_tesla', { gain: 1.02, rate: 0.92, transientBoost: 0.24 })) {
+          this.thump(66, 0.24, 0.48, out);
+        } else {
+          this.tone({ freq: 88, dur: 0.20, type: 'sawtooth', gain: 0.30, slideTo: 860, out, lp: 2900 });
+          this.noise({ dur: 0.055, type: 'highpass', freq: 3600, gain: 0.62, out, delay: 0.14 });
+          this.noise({ dur: 0.18, type: 'bandpass', freq: 2100 + Math.random() * 650, gain: 0.44, out, delay: 0.16 });
+          this.thump(68, 0.28, 0.84, out, 0.15);
+        }
         break;
-      case 'flameW': // 高压喷火器：加压点火爆燃 + 滚滚烈焰喷流嘶吼
-        this.noise({ dur: 0.34, type: 'bandpass', freq: 620, freqEnd: 1350, gain: 0.62, out, pink: true });
-        this.noise({ dur: 0.24, type: 'highpass', freq: 1900, gain: 0.30, out, delay: 0.03 });
-        this.thump(92, 0.18, 0.45, out);
+      case 'flameW': // 高压喷火器：实录喷火器轰鸣
+        if (sampled('wpn_flame', { gain: 0.92 })) {
+          this.thump(90, 0.16, 0.28, out);
+        } else {
+          this.noise({ dur: 0.34, type: 'bandpass', freq: 620, freqEnd: 1350, gain: 0.62, out, pink: true });
+          this.noise({ dur: 0.24, type: 'highpass', freq: 1900, gain: 0.30, out, delay: 0.03 });
+          this.thump(92, 0.18, 0.45, out);
+        }
         break;
-      case 'hoverMg': // 气垫登陆艇双联机炮：双连清脆速射点射
-        this.noise({ dur: 0.05, type: 'bandpass', freq: 2100, gain: 0.44, out });
-        this.thump(145, 0.06, 0.32, out);
-        this.noise({ dur: 0.05, type: 'bandpass', freq: 2250, gain: 0.40, out, delay: 0.075 });
-        this.thump(150, 0.06, 0.28, out, 0.075);
+      case 'hoverMg': // 气垫登陆艇双联机炮
+        if (sampled('wpn_mg', { gain: 0.78, rate: 1.12 })) {
+          this.playSample('wpn_mg', { out, gain: 0.68, rate: 1.18, delay: 0.075 });
+        } else {
+          this.noise({ dur: 0.05, type: 'bandpass', freq: 2100, gain: 0.44, out });
+          this.thump(145, 0.06, 0.32, out);
+          this.noise({ dur: 0.05, type: 'bandpass', freq: 2250, gain: 0.40, out, delay: 0.075 });
+          this.thump(150, 0.06, 0.28, out, 0.075);
+        }
         break;
-      case 'mirageW': // 幻影热能光束：焦灼热浪嘶鸣 + 空气折射震颤
-        this.noise({ dur: 0.16, type: 'bandpass', freq: 2400, freqEnd: 950, gain: 0.48, out });
-        this.tone({ freq: 1220, slideTo: 290, dur: 0.18, type: 'sawtooth', gain: 0.20, out, lp: 2400 });
-        this.tone({ freq: 620, slideTo: 180, dur: 0.22, type: 'triangle', gain: 0.15, delay: 0.02, out });
+      case 'mirageW': // 幻影热能光束
+        if (sampled('wpn_plasma', { gain: 0.88, rate: 0.84 })) {
+          this.noise({ dur: 0.14, type: 'bandpass', freq: 2200, freqEnd: 900, gain: 0.24, out });
+        } else {
+          this.noise({ dur: 0.16, type: 'bandpass', freq: 2400, freqEnd: 950, gain: 0.48, out });
+          this.tone({ freq: 1220, slideTo: 290, dur: 0.18, type: 'sawtooth', gain: 0.20, out, lp: 2400 });
+          this.tone({ freq: 620, slideTo: 180, dur: 0.22, type: 'triangle', gain: 0.15, delay: 0.02, out });
+        }
         break;
-      case 'kirovW': // 基洛夫重型航弹投放：液压挂架释放 + 长下坠呼啸
-        this.noise({ dur: 0.09, type: 'lowpass', freq: 580, gain: 0.52, out });
-        this.whoosh(0.56, 360, 1550, 0.42, out, 0.05);
+      case 'kirovW': // 基洛夫重型航弹投放
+        if (sampled('foley_steam', { gain: 0.78, rate: 0.72 })) {
+          this.whoosh(0.52, 360, 1450, 0.36, out, 0.06);
+        } else {
+          this.noise({ dur: 0.09, type: 'lowpass', freq: 580, gain: 0.52, out });
+          this.whoosh(0.56, 360, 1550, 0.42, out, 0.05);
+        }
         break;
-      case 'apocW': // 天启双联导弹：粗重齐发 + 双通道推进啸声
-        this.noise({ dur: 0.05, type: 'lowpass', freq: 980, gain: 0.52, out });
-        this.whoosh(0.40, 480, 2450, 0.52, out);
-        this.thump(88, 0.24, 0.64, out, 0.02);
+      case 'apocW': // 天启双联导弹
+        if (sampled('wpn_rocket', { gain: 0.92, rate: 0.88 })) {
+          this.thump(84, 0.24, 0.46, out, 0.02);
+        } else {
+          this.noise({ dur: 0.05, type: 'lowpass', freq: 980, gain: 0.52, out });
+          this.whoosh(0.40, 480, 2450, 0.52, out);
+          this.thump(88, 0.24, 0.64, out, 0.02);
+        }
         break;
-      case 'droneW': // 航母自爆蜂群：三连高频涡轮俯冲蜂鸣
-        for (let i = 0; i < 3; i++) this.whoosh(0.3, 920, 2850, 0.38, out, i * 0.085);
+      case 'droneW': // 航母自爆蜂群
+        if (sampled('wpn_plasma', { gain: 0.72, rate: 1.38 })) {
+          this.whoosh(0.28, 980, 2850, 0.30, out, 0.05);
+        } else {
+          for (let i = 0; i < 3; i++) this.whoosh(0.3, 920, 2850, 0.38, out, i * 0.085);
+        }
         break;
-      case 'plasmaW': // 浮空炮艇等离子重炮：低频聚变轰鸣 + 电浆高频嘶鸣
-        this.tone({ freq: 94, dur: 0.32, type: 'sawtooth', gain: 0.38, slideTo: 36, out, lp: 1400 });
-        this.noise({ dur: 0.20, type: 'bandpass', freq: 2300, freqEnd: 1100, gain: 0.36, out, delay: 0.02 });
+      case 'plasmaW': // 浮空炮艇等离子重炮
+        if (sampled('wpn_plasma', { gain: 0.94, rate: 0.86, transientBoost: 0.2 })) {
+          this.thump(84, 0.24, 0.42, out);
+        } else {
+          this.tone({ freq: 94, dur: 0.32, type: 'sawtooth', gain: 0.38, slideTo: 36, out, lp: 1400 });
+          this.noise({ dur: 0.20, type: 'bandpass', freq: 2300, freqEnd: 1100, gain: 0.36, out, delay: 0.02 });
+        }
         break;
       default:
         this.noise({ dur: 0.12, type: 'lowpass', freq: 700, gain: 0.45, out });
@@ -1218,53 +1534,65 @@ export class Sound {
     const isCrit = (e.mult ?? 1) >= 1.2 || (e.vet || 0) >= 2;
 
     if (isRicochet) {
-      // 重甲跳弹：清脆钢板「叮！」+ 标志性擦弹拐弯啸叫「咻——！」
-      this.tone({ freq: 2950, slideTo: 2150, dur: 0.075, type: 'sine', gain: 0.18, out });
-      this.tone({ freq: 2200, slideTo: 860, dur: 0.20, type: 'triangle', gain: 0.14, delay: 0.02, out, lp: 4200 });
-      this.noise({ dur: 0.035, type: 'highpass', freq: 3800, gain: 0.22, out });
+      // 重甲跳弹：Warfork 实录装甲跳弹金属嘶啸！
+      if (!this.playSample(Math.random() < 0.5 ? 'hit_ricochet1' : 'hit_ricochet2', { out, gain: 0.85 })) {
+        this.tone({ freq: 2950, slideTo: 2150, dur: 0.075, type: 'sine', gain: 0.18, out });
+        this.tone({ freq: 2200, slideTo: 860, dur: 0.20, type: 'triangle', gain: 0.14, delay: 0.02, out, lp: 4200 });
+        this.noise({ dur: 0.035, type: 'highpass', freq: 3800, gain: 0.22, out });
+      }
     }
     if (e.comp) {
-      // 复合装甲偏导：钛钢钝击 + 高科技电磁偏导高频脉冲
-      this.tone({ freq: 1380, slideTo: 2740, dur: 0.11, type: 'sine', gain: 0.15, out });
-      this.noise({ dur: 0.055, type: 'bandpass', freq: 2800, gain: 0.24, out });
+      // 复合装甲偏导：真实重金属撞击 + 电磁偏导微鸣
+      this.playSample('hit_metal', { out, gain: 0.72, rate: 1.15 });
+      this.tone({ freq: 1380, slideTo: 2740, dur: 0.11, type: 'sine', gain: 0.13, out });
     }
     if (isBuilding) {
-      // 建筑混凝土受击：厚重砖石崩裂 + 三连碎水泥颗粒滚落
-      this.noise({ dur: 0.11, type: 'bandpass', freq: 680, freqEnd: 280, gain: 0.42, out, pink: true });
-      this.thump(115, 0.14, 0.34, out);
-      for (let i = 0; i < 3; i++) {
-        this.noise({ dur: 0.055, type: 'bandpass', freq: 1150 + i * 380, gain: 0.18, out, delay: 0.06 + i * 0.055 });
+      // 建筑混凝土受击：实录重击碎屑崩裂
+      if (!this.playSample('hit_debris', { out, gain: 0.86, transientBoost: 0.18 })) {
+        this.noise({ dur: 0.11, type: 'bandpass', freq: 680, freqEnd: 280, gain: 0.42, out, pink: true });
+        this.thump(115, 0.14, 0.34, out);
+        for (let i = 0; i < 3; i++) {
+          this.noise({ dur: 0.055, type: 'bandpass', freq: 1150 + i * 380, gain: 0.18, out, delay: 0.06 + i * 0.055 });
+        }
       }
     }
     if (isCrit) {
-      // 克制破甲 / Lv3 王牌暴击：厚实穿甲撕裂 + 金属穿透低冲 + 清亮暴击微鸣
-      this.thump(140, 0.16, 0.46, out);
-      this.noise({ dur: 0.065, type: 'bandpass', freq: 2100, gain: 0.34, out });
-      this.tone({ freq: 1680, slideTo: 1260, dur: 0.09, type: 'triangle', gain: 0.11, delay: 0.015, out });
+      // 克制破甲 / Lv3 王牌暴击：实录重甲撕裂 + 次低冲击
+      if (this.playSample('hit_metal', { out, gain: 0.88, rate: 0.86, transientBoost: 0.22 })) {
+        this.thump(132, 0.14, 0.36, out);
+      } else {
+        this.thump(140, 0.16, 0.46, out);
+        this.noise({ dur: 0.065, type: 'bandpass', freq: 2100, gain: 0.34, out });
+        this.tone({ freq: 1680, slideTo: 1260, dur: 0.09, type: 'triangle', gain: 0.11, delay: 0.015, out });
+      }
     }
   }
 
   shieldHit(out) {
-    // 能量护盾受击：六边形力场晶莹震颤 + 相位波纹
-    this.tone({ freq: 920, slideTo: 520, dur: 0.16, type: 'sine', gain: 0.20, out });
-    this.tone({ freq: 1840, slideTo: 1080, dur: 0.14, type: 'triangle', gain: 0.11, delay: 0.015, out });
-    this.noise({ dur: 0.07, type: 'highpass', freq: 3400, gain: 0.14, out });
+    // 能量护盾受击：实录力场震颤 + 相位波纹
+    if (!this.playSample('hit_shield', { out, gain: 0.88 })) {
+      this.tone({ freq: 920, slideTo: 520, dur: 0.16, type: 'sine', gain: 0.20, out });
+      this.tone({ freq: 1840, slideTo: 1080, dur: 0.14, type: 'triangle', gain: 0.11, delay: 0.015, out });
+      this.noise({ dur: 0.07, type: 'highpass', freq: 3400, gain: 0.14, out });
+    }
   }
 
-  // ---------- 闪电瞬裂 + 延迟立体声滚雷 ----------
+  // ---------- 闪电瞬裂 + 延迟立体声滚雷（实录电影级雷暴！） ----------
   thunder(out, x, y, cam) {
     const d = cam && typeof x === 'number' ? Math.hypot(x - cam.x, y - cam.y) : 14;
     const rollDelay = Math.min(0.42, 0.08 + d * 0.008);
-    // 1) 撕裂大气瞬间高电压裂响
+    if (this.playSample('foley_thunder', { out, gain: 1.0, delay: rollDelay * 0.5 })) {
+      this.playSample('foley_electric', { out, gain: 0.65 });
+      return;
+    }
     this.noise({ dur: 0.09, type: 'highpass', freq: 2600, gain: 0.56, out });
     this.tone({ freq: 220, slideTo: 48, dur: 0.22, type: 'sawtooth', gain: 0.26, out, lp: 900 });
-    // 2) 随距离延迟的深沉多峰滚雷（低频滚动穿过山谷/峡谷）
     this.tone({ freq: 44, slideTo: 18, dur: 1.85, type: 'sine', gain: 0.72, delay: rollDelay, out });
     this.noise({ dur: 2.4, type: 'lowpass', freq: 260, freqEnd: 68, gain: 0.68, delay: rollDelay, out, pink: true });
     this.noise({ dur: 1.6, type: 'bandpass', freq: 160, freqEnd: 82, gain: 0.38, delay: rollDelay + 0.45, out, pink: true });
   }
 
-  // ---------- 五级分层爆炸（核电熔毁 / 建筑坍塌 / 重坦殉爆 / 空军坠毁 / 武器弹头爆裂） ----------
+  // ---------- 五级分层实录爆炸（核电熔毁 / 建筑坍塌 / 重坦殉爆 / 空军坠毁 / 武器弹头爆裂） ----------
   bankBoom(e, out) {
     const big = typeof e === 'boolean' ? e : !!e.big;
     const kind = typeof e === 'object' ? e.kind : null;
@@ -1272,6 +1600,10 @@ export class Sound {
 
     if (kind === 'nuke') {
       this.duckBuses(0.24, 0.38, 1.0, 0.9);
+      if (this.playSample('boom_nuke', { out, gain: 1.12, transientBoost: 0.25 })) {
+        this.tone({ freq: 38, dur: 1.8, type: 'sine', gain: 0.78, slideTo: 16, out });
+        return;
+      }
       this.noise({ dur: 0.09, type: 'highpass', freq: 1900, gain: 0.92, out });
       this.noise({ dur: 1.25, type: 'lowpass', freq: 520, freqEnd: 85, gain: 1.15, out, pink: true });
       this.tone({ freq: 40, dur: 2.0, type: 'sine', gain: 1.12, slideTo: 15, out });
@@ -1281,24 +1613,31 @@ export class Sound {
 
     if (big) {
       this.duckBuses(0.38, 0.55, 0.45, 0.6);
+      if (this.playSample('boom_big', { out, gain: 1.02, transientBoost: 0.24 })) {
+        this.tone({ freq: 54, dur: 0.72, type: 'sine', gain: 0.56, slideTo: 22, out });
+        if (kind === 'heavyTank') {
+          this.playSample('foley_metal', { out, gain: 0.65, delay: 0.22, rate: 0.85 });
+        } else if (kind === 'building') {
+          this.playSample('hit_debris', { out, gain: 0.82, delay: 0.18, rate: 0.78 });
+          this.playSample('hit_debris', { out, gain: 0.55, delay: 0.38, rate: 0.94 });
+        }
+        return;
+      }
       this.noise({ dur: 0.05, type: 'highpass', freq: 2600, gain: 0.64, out });
       this.noise({ dur: 0.56, type: 'lowpass', freq: 620, freqEnd: 130, gain: 0.98, out, pink: true });
       this.tone({ freq: 56, dur: 0.92, type: 'sine', gain: 0.94, slideTo: 22, out });
       this.noise({ dur: 1.85, type: 'lowpass', freq: 145, gain: 0.32, out, delay: 0.14, pink: true });
 
       if (kind === 'heavyTank') {
-        // 弹药殉爆二次爆响 + 炮塔飞天金属撞击
         this.noise({ dur: 0.22, type: 'bandpass', freq: 1850, freqEnd: 750, gain: 0.42, out, delay: 0.14 });
         this.tone({ freq: 1420, slideTo: 780, dur: 0.14, type: 'triangle', gain: 0.16, out, delay: 0.32 });
         this.tone({ freq: 980, slideTo: 540, dur: 0.18, type: 'sine', gain: 0.12, out, delay: 0.48 });
       } else if (kind === 'building') {
-        // 混凝土结构坍塌低吼 + 漫长瓦砾倾泻
         this.tone({ freq: 48, slideTo: 20, dur: 1.35, type: 'triangle', gain: 0.46, out, delay: 0.16, lp: 280 });
         for (let i = 0; i < 5; i++) {
           this.noise({ dur: 0.12, type: 'bandpass', freq: 650 + i * 240, gain: 0.24, out, delay: 0.18 + i * 0.12, pink: true });
         }
       } else if (kind === 'air') {
-        // 飞行器涡轮失速尖啸 + 空中解体火球
         this.tone({ freq: 1280, slideTo: 240, dur: 0.42, type: 'sawtooth', gain: 0.18, out, lp: 2400 });
         this.noise({ dur: 0.42, type: 'bandpass', freq: 1200, freqEnd: 320, gain: 0.45, out, delay: 0.18 });
       } else {
@@ -1309,14 +1648,17 @@ export class Sound {
       return;
     }
 
-    // 中小型命中爆炸按武器弹头微调
+    // 中小型命中爆炸优先实录分层采样
     if (weapon === 'plasmaW') {
+      if (this.playSample('boom_small', { out, gain: 0.72, rate: 1.24 })) return;
       this.tone({ freq: 640, slideTo: 120, dur: 0.24, type: 'sawtooth', gain: 0.26, out, lp: 1800 });
       this.noise({ dur: 0.16, type: 'bandpass', freq: 2400, gain: 0.34, out });
     } else if (weapon === 'railW' || weapon === 'titanW') {
+      if (this.playSample('boom_med', { out, gain: 0.86, rate: 1.08, transientBoost: 0.2 })) return;
       this.noise({ dur: 0.04, type: 'highpass', freq: 3800, gain: 0.50, out });
       this.thump(94, 0.28, 0.72, out);
     } else {
+      if (this.playSample('boom_small', { out, gain: 0.82, transientBoost: 0.18 })) return;
       this.noise({ dur: 0.038, type: 'highpass', freq: 3200, gain: 0.35, out });
       this.noise({ dur: 0.30, type: 'lowpass', freq: 800, freqEnd: 250, gain: 0.70, out, pink: true });
       this.tone({ freq: 105, dur: 0.26, type: 'sine', gain: 0.58, slideTo: 38, out });
@@ -1379,11 +1721,11 @@ export class Sound {
   }
 
   bossAlert(out) {
-    // 电影级低频铜管号 (BRAAAM) + 双拍红警雷达脉动
-    this.duckBuses(0.45, 0.55, 0.75, 0.7);
-    this.tone({ freq: 55, slideTo: 51, dur: 1.05, type: 'sawtooth', gain: 0.26, lp: 580, vary: false });
-    this.tone({ freq: 82.4, slideTo: 77, dur: 0.98, type: 'sawtooth', gain: 0.18, lp: 740, delay: 0.04, vary: false });
-    this.tone({ freq: 110, slideTo: 103, dur: 0.86, type: 'triangle', gain: 0.14, delay: 0.06, vary: false });
+    // 电影级真实管弦铜管号角 (ui_horn) + 战鼓重击 + 红警雷达脉动
+    this.duckBuses(0.42, 0.52, 0.9, 0.75);
+    this.playSample('ui_horn', { out: this.sfxBus, gain: 0.92, rate: 0.86 });
+    this.playSample('drum_tom', { out: this.sfxBus, gain: 0.82 });
+    this.tone({ freq: 55, slideTo: 51, dur: 1.05, type: 'sawtooth', gain: 0.20, lp: 520, vary: false });
     this.strikeSiren(out);
   }
 
@@ -1538,6 +1880,7 @@ export class Sound {
   }
 
   coin(out) {
+    if (this.playSample('ui_coin', { out, gain: 0.85 })) return;
     const v = 0.98 + Math.random() * 0.04;
     this.tone({ freq: 1245 * v, dur: 0.07, type: 'square', gain: 0.07, out, vary: false });
     this.tone({ freq: 1865 * v, dur: 0.1, type: 'square', gain: 0.06, out, delay: 0.06, vary: false });
@@ -1613,6 +1956,7 @@ export class Sound {
   }
 
   killConfirm() {
+    if (this.playSample('kill_confirm', { out: this.sfxBus, gain: 0.72 })) return;
     this.tone({ freq: 1320, dur: 0.05, type: 'triangle', gain: 0.09, vary: false, lp: 4000 });
     this.tone({ freq: 880, dur: 0.07, type: 'triangle', gain: 0.07, delay: 0.05, vary: false, lp: 4000 });
     this.noise({ dur: 0.02, type: 'highpass', freq: 4500, gain: 0.05, delay: 0.11 });
@@ -1630,9 +1974,11 @@ export class Sound {
 
   jingle(win) {
     if (win) {
+      this.playSample('ui_horn', { out: this.sfxBus, gain: 0.88, rate: 1.0 });
       this.fanfare([523, 659, 784, 1046, 1318], 0.3, 'triangle');
       [523, 659, 784].forEach(f => this.tone({ freq: f, dur: 1.6, type: 'sine', gain: 0.05, delay: 0.5, vary: false }));
     } else {
+      this.playSample('drum_tom', { out: this.sfxBus, gain: 0.78, rate: 0.82 });
       this.fanfare([392, 330, 262, 196], 0.4, 'triangle');
       this.tone({ freq: 98, dur: 2.0, type: 'sine', gain: 0.09, delay: 0.3, vary: false });
     }
@@ -1827,38 +2173,51 @@ export class Sound {
       });
     }
 
-    // 3) 打击乐分层（红军重步军鼓 / 盟军清脆电鼓 / Boss 疾风双踩）
+    // 3) V54 真实工作室采样鼓组（工业重底鼓 + 响弦军鼓 + 干脆踩镲 + 高潮吊镲 + 史诗战鼓；冷启动/无头自动降级）
     if (heat <= t1 && (s === 0 || s === 8)) {
-      this.tone({ freq: isSoviet ? 58 : 68, dur: 0.3, type: 'sine', gain: 0.09, slideTo: 36, delay, out: this.musicBus, vary: false });
+      if (!this.playSample('drum_tom', { out: this.musicBus, gain: 0.16, rate: isSoviet ? 0.86 : 0.96, delay })) {
+        this.tone({ freq: isSoviet ? 58 : 68, dur: 0.3, type: 'sine', gain: 0.09, slideTo: 36, delay, out: this.musicBus, vary: false });
+      }
     }
     const kickHit = isSoviet ? (s % 4 === 0 || (heat > 0.6 && s === 14))
       : isBoss ? (s === 0 || s === 3 || s === 6 || s === 8 || s === 11 || (heat > 0.7 && s === 14))
       : (s === 0 || s === 8 || (heat > 0.45 && s === 11) || (heat > t3 && s === 4));
     if (heat > t1 && kickHit) {
-      this.tone({ freq: isSoviet ? 720 : 950, dur: 0.014, type: 'sine', gain: 0.06, delay, out: this.musicBus, vary: false });
-      this.tone({ freq: isSoviet ? 122 : 135, dur: 0.17, type: 'sine', gain: 0.17 + heat * 0.1, slideTo: 34, delay, out: this.musicBus, vary: false });
+      const kGain = 0.24 + heat * 0.16;
+      if (!this.playSample('drum_kick', { out: this.musicBus, gain: kGain, rate: isSoviet ? 0.92 : 1.0, delay })) {
+        this.tone({ freq: isSoviet ? 720 : 950, dur: 0.014, type: 'sine', gain: 0.06, delay, out: this.musicBus, vary: false });
+        this.tone({ freq: isSoviet ? 122 : 135, dur: 0.17, type: 'sine', gain: 0.17 + heat * 0.1, slideTo: 34, delay, out: this.musicBus, vary: false });
+      }
     }
     const snareThresh = isSoviet ? 0.28 : 0.55;
     if (heat > snareThresh && (s === 4 || s === 12)) {
-      this.noise({ dur: 0.055, type: 'highpass', freq: isSoviet ? 2600 : 3500, gain: 0.085, delay, out: this.musicBus });
-      this.noise({ dur: 0.14, type: 'bandpass', freq: isSoviet ? 1250 : 1800, gain: 0.12 + heat * 0.06, delay, out: this.musicBus });
+      const sGain = 0.20 + heat * 0.12;
+      if (!this.playSample('drum_snare', { out: this.musicBus, gain: sGain, rate: isSoviet ? 0.94 : 1.04, delay })) {
+        this.noise({ dur: 0.055, type: 'highpass', freq: isSoviet ? 2600 : 3500, gain: 0.085, delay, out: this.musicBus });
+        this.noise({ dur: 0.14, type: 'bandpass', freq: isSoviet ? 1250 : 1800, gain: 0.12 + heat * 0.06, delay, out: this.musicBus });
+      }
       if (isSoviet) {
-        // 工业铁砧金属敲击泛音
-        this.tone({ freq: 290, slideTo: 180, dur: 0.06, type: 'square', gain: 0.055, delay, out: this.musicBus, lp: 1100, vary: false });
+        this.playSample('foley_metal', { out: this.musicBus, gain: 0.10, rate: 1.15, delay });
       }
     }
     if (heat > 0.52 && barInPhrase === 7 && s >= 12) {
       const k = (s - 12) / 4;
-      this.noise({ dur: 0.04, type: 'bandpass', freq: 1800, gain: 0.05 + k * 0.09, delay, out: this.musicBus });
+      if (!this.playSample('drum_snare', { out: this.musicBus, gain: 0.10 + k * 0.14, rate: 1.08 + k * 0.08, delay })) {
+        this.noise({ dur: 0.04, type: 'bandpass', freq: 1800, gain: 0.05 + k * 0.09, delay, out: this.musicBus });
+      }
     }
     if (heat > t2 && s === 0 && barInPhrase === 0) {
-      this.noise({ dur: 0.8, type: 'highpass', freq: 6000, gain: 0.06, delay, out: this.musicBus });
+      if (!this.playSample('drum_crash', { out: this.musicBus, gain: 0.22, delay })) {
+        this.noise({ dur: 0.8, type: 'highpass', freq: 6000, gain: 0.06, delay, out: this.musicBus });
+      }
     }
     if (heat > 0.3 && (s % 4 === 2 || ((heat > t3 || isBoss) && s % 2 === 1))) {
-      this.noise({ dur: 0.045, type: 'highpass', freq: 7500, gain: 0.03 + heat * 0.04, delay, out: this.musicBus });
+      if (!this.playSample('drum_hat', { out: this.musicBus, gain: 0.16 + heat * 0.10, delay })) {
+        this.noise({ dur: 0.045, type: 'highpass', freq: 7500, gain: 0.03 + heat * 0.04, delay, out: this.musicBus });
+      }
     }
 
-    // 4) 战术琶音与主旋律（三主题独立音阶动机）
+    // 4) 温暖模拟滤波战术琶音与主旋律（去掉尖刺 8-bit 方波蜂鸣感！）
     if (heat > t1) {
       const chord = [root * 4, root * 4 * third, root * 6, root * 8];
       const pat = isBoss ? [0, 1, 2, 3, 2, 1, 3, 2, 0, 1, 3, 2, 1, 2, 3, 1]
@@ -1866,8 +2225,8 @@ export class Sound {
         : [0, 2, 1, 3, 0, 3, 1, 2, 0, 2, 3, 1, 0, 1, 2, 3];
       const f = chord[pat[s]] * (heat > t3 ? 2 : 1);
       this.tone({
-        freq: f, dur: spb16 * 0.55, type: isSoviet ? 'sawtooth' : 'square', gain: 0.02 + heat * 0.036,
-        delay, out: this.arpOut ?? (this.arpOut = this.makeArpBus()), lp: (isSoviet ? 1850 : 2600) * moodMul, vary: false,
+        freq: f, dur: spb16 * 0.58, type: isSoviet ? 'sawtooth' : 'triangle', gain: 0.018 + heat * 0.028,
+        delay, out: this.arpOut ?? (this.arpOut = this.makeArpBus()), lp: (isSoviet ? 1450 : 1950) * moodMul, vary: false,
       });
     }
     if (heat > (isBoss ? 0.38 : t2)) {

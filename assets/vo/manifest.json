@@ -1,5 +1,6 @@
 {
-  "version": 1,
+  "version": 2,
+  "engine": "edge-neural-tts",
   "codec": "mp3",
   "sampleRate": 22050,
   "bitrateKbps": 32,
@@ -326,6 +327,86 @@
       "files": {
         "zh": "assets/vo/zh/sudden_death.mp3",
         "en": "assets/vo/en/sudden_death.mp3"
+      }
+    },
+    "crew_alert": {
+      "profile": "radio_a",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/crew_alert.mp3",
+        "en": "assets/vo/en/crew_alert.mp3"
+      }
+    },
+    "crew_salute": {
+      "profile": "radio_a",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/crew_salute.mp3",
+        "en": "assets/vo/en/crew_salute.mp3"
+      }
+    },
+    "crew_cheer": {
+      "profile": "radio_a",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/crew_cheer.mp3",
+        "en": "assets/vo/en/crew_cheer.mp3"
+      }
+    },
+    "titan_poke": {
+      "profile": "heavy",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/titan_poke.mp3",
+        "en": "assets/vo/en/titan_poke.mp3"
+      }
+    },
+    "apoc_poke": {
+      "profile": "heavy",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/apoc_poke.mp3",
+        "en": "assets/vo/en/apoc_poke.mp3"
+      }
+    },
+    "kirov_poke": {
+      "profile": "heavy",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/kirov_poke.mp3",
+        "en": "assets/vo/en/kirov_poke.mp3"
+      }
+    },
+    "prism_poke": {
+      "profile": "radio_b",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/prism_poke.mp3",
+        "en": "assets/vo/en/prism_poke.mp3"
+      }
+    },
+    "eng_poke": {
+      "profile": "radio_b",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/eng_poke.mp3",
+        "en": "assets/vo/en/eng_poke.mp3"
+      }
+    },
+    "inf_poke": {
+      "profile": "radio_a",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/inf_poke.mp3",
+        "en": "assets/vo/en/inf_poke.mp3"
+      }
+    },
+    "tank_poke": {
+      "profile": "radio_b",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/tank_poke.mp3",
+        "en": "assets/vo/en/tank_poke.mp3"
       }
     }
   }

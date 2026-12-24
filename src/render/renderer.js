@@ -15,6 +15,9 @@ import {
   StartledFlockSystem, ShellCasingSystem, WaterRippleSystem,
 } from './livingWorld.js';
 import {
+  LivingWorldRegistry, FoliageActor, OreCrystalActor, PropActor,
+} from './livingActors.js';
+import {
   WreckManager, updateTurretPopFx, ConstructionRigSystem, buildUrbanRoadOverlay,
 } from './destructionSystem.js';
 import { FloatingTextSystem } from './floatingText.js';
@@ -432,6 +435,8 @@ export class Renderer {
     this.buildWater();
     this.buildClouds();
     this.buildSkyBirds();
+    this.livingActors = new LivingWorldRegistry();
+    this._livingWinCelebrated = false;
     this.buildDeco();
     this.buildGhost();
 
@@ -820,6 +825,10 @@ export class Renderer {
       if (trackKeys === true) {
         list.forEach((p, i) => {
           if (p.key) this.treeLookup.set(p.key, { meshes: created, index: i });
+          this.livingActors?.register(new FoliageActor({
+            x: p.x, y: p.y ?? 0, z: p.z, sx: p.sx ?? p.s ?? 1, sy: p.sy ?? p.s ?? 1, sz: p.sz ?? p.s ?? 1, ry: p.ry ?? p.r ?? 0,
+            meshes: created, locals, index: i, variant: 'tree', tileKey: p.key || null,
+          }));
         });
       } else if (trackKeys === 'ore') {
         list.forEach((p, i) => {
@@ -827,6 +836,24 @@ export class Renderer {
             idx: p.idx, maxOre: p.maxOre, meshes: created, locals, index: i,
             x: p.x, y: p.y ?? 0, z: p.z, sx: p.sx, sy: p.sy, sz: p.sz, ry: p.ry ?? 0, lastTier: 4,
           });
+          this.livingActors?.register(new OreCrystalActor({
+            x: p.x, y: p.y ?? 0, z: p.z, sx: p.sx ?? 1, sy: p.sy ?? 1, sz: p.sz ?? 1, ry: p.ry ?? 0,
+            meshes: created, locals, index: i, tileIdx: p.idx,
+          }));
+        });
+      } else if (trackKeys === 'willow' || trackKeys === 'snowPine' || trackKeys === 'bush' || trackKeys === 'reeds') {
+        list.forEach((p, i) => {
+          this.livingActors?.register(new FoliageActor({
+            x: p.x, y: p.y ?? 0, z: p.z, sx: p.sx ?? p.s ?? 1, sy: p.sy ?? p.s ?? 1, sz: p.sz ?? p.s ?? 1, ry: p.ry ?? p.r ?? 0,
+            meshes: created, locals, index: i, variant: trackKeys,
+          }));
+        });
+      } else if (trackKeys === 'lamp' || trackKeys === 'barrel' || trackKeys === 'crate' || trackKeys === 'pylon') {
+        list.forEach((p, i) => {
+          this.livingActors?.register(new PropActor({
+            x: p.x, y: p.y ?? 0, z: p.z, sx: p.sx ?? p.s ?? 1, sy: p.sy ?? p.s ?? 1, sz: p.sz ?? p.s ?? 1, ry: p.ry ?? p.r ?? 0,
+            meshes: created, locals, index: i, propKind: trackKeys,
+          }));
         });
       }
     };
@@ -1085,20 +1112,20 @@ export class Renderer {
       }
     }
 
-    inst(makeCrate(), props[0]);
-    inst(makeBarrel(), props[1]);
+    inst(makeCrate(), props[0], null, 'crate');
+    inst(makeBarrel(), props[1], null, 'barrel');
     inst(makeSandbags(), props[2]);
     inst(makeBarrier(), barriers);
-    inst(makeLightPost(), lamps);
+    inst(makeLightPost(), lamps, null, 'lamp');
     inst(makeMineDerrick(), derricks);
-    inst(makeCanyonPylon(), pylons);
+    inst(makeCanyonPylon(), pylons, null, 'pylon');
     inst(makeHedgehog(), hedgehogs);
     inst(makeRuinedWall(), ruins);
     if (burnedCars.length) inst(makeBurnedCar(), burnedCars);
-    inst(makeReeds(), reeds, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.055, windBase: -0.20 } });
-    inst(makeBush(mapType), bushes, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.022, windBase: -0.08 } });
-    inst(makeSnowPine(), snowPines, treeWind);
-    inst(makeWillow(), willows, treeWind);
+    inst(makeReeds(), reeds, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.055, windBase: -0.20 } }, 'reeds');
+    inst(makeBush(mapType), bushes, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.022, windBase: -0.08 } }, 'bush');
+    inst(makeSnowPine(), snowPines, treeWind, 'snowPine');
+    inst(makeWillow(), willows, treeWind, 'willow');
     inst(makeWildflowers(), wildflowers, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.036, windBase: -0.08 } });
     inst(makeLilyPad(), lilyPads);
     inst(makeShoreBoulder(), shoreBoulders);
@@ -1633,6 +1660,7 @@ export class Renderer {
         group.position.set(e.x, rec.baseY, e.y);
         this.scene.add(group);
         this.meshMap.set(e.id, rec);
+        this.livingActors?.bindEntity(e, rec);
         // 重型地面载具战术前车灯投影束（增强行军与推进立体氛围，隐身幻影自动关闭）
         if (e.kind === 'unit' && TRACKED.has(e.type) && e.type !== 'mirage' && this.headlightTex && this.headlightGeo) {
           const isFoe = w.sides[e.side]?.faction === 'enemy';
@@ -3085,6 +3113,7 @@ export class Renderer {
     // 移除死亡实体（连带释放血条纹理/选中环资源，防长局泄漏）
     for (const [id, rec] of this.meshMap) {
       if (w.entities.has(id)) continue;
+      this.livingActors?.unbindEntity(id);
       this.disposeEntity(rec);
       this.meshMap.delete(id);
     }
@@ -4886,6 +4915,7 @@ export class Renderer {
           const alt = f.alt || 0;
           const inWater = this.world.tileAt(Math.floor(f.x), Math.floor(f.y)) === T.WATER;
           triggerWeaponImpact(this, f, inWater);
+          this.livingActors?.dispatchEvent({ type: 'boom', x: f.x, z: f.y, radius: Math.max(8, (f.r || 1) * 5.2), big: !!(f.nuke || (f.r || 0) >= 1.2) }, this.livingContext());
           if (f.nuke) {
             // 核电站殉爆：辐射绿闪 + 第二道大冲击波环 + 放射性烟柱
             this.particles.ring(f.x, f.y, 0.3, f.r * 3.2, 0xbfffb0, 0.7);
@@ -5195,6 +5225,38 @@ export class Renderer {
             });
           }
         }
+      } else if (f.type === 'livingIcon') {
+        // V53 极简头顶矢量动态微标（喇叭声波 speak / 惊叹号 alert / 欢呼星标 cheer / 音符 note / 金矿纯数字 ore）
+        if (!f._mesh || f._dirty) {
+          f._dirty = false;
+          const tex = this.getLivingIconTexture(f.icon, f.color || '#62f2ff', f.label || '');
+          if (!f._mesh) {
+            const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, fog: false }));
+            sp.renderOrder = 25;
+            f._mesh = sp;
+            f._age = 0;
+            this.scene.add(sp);
+          } else {
+            f._mesh.material.map = tex;
+            f._mesh.material.needsUpdate = true;
+            f._age = 0;
+          }
+        }
+        f._age = (f._age || 0) + this.animDt;
+        const follow = f.entityId != null ? w.entities.get(f.entityId) : null;
+        const ix = (follow && !follow.dead) ? follow.x : f.x;
+        const iz = (follow && !follow.dead) ? follow.y : f.y;
+        const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(ix, iz)) : 0;
+        const pop = f._age < 0.14 ? 0.45 + (f._age / 0.14) * 0.7 : 1 + Math.max(0, 0.24 - f._age) * 0.8;
+        const pulse = f.icon === 'speak' ? 1 + Math.sin(this.animTime * 15) * 0.08 : f.icon === 'alert' ? 1 + Math.sin(this.animTime * 18) * 0.06 : 1;
+        const isPill = f.icon === 'ore' && f.label;
+        const sx = (isPill ? 1.55 : 0.92) * pop * pulse;
+        const sy = (isPill ? 0.68 : 0.92) * pop * pulse;
+        const bob = f.icon === 'cheer' || f.icon === 'note' ? Math.sin(this.animTime * 9) * 0.12 : 0;
+        const rise = isPill ? Math.min(0.65, f._age * 0.48) : 0;
+        f._mesh.scale.set(sx, sy, 1);
+        f._mesh.position.set(ix, gy + (f.yOffset ?? 1.25) + bob + rise, iz);
+        f._mesh.material.opacity = Math.max(0, Math.min(1, f.ttl / Math.max(8, f.max * 0.28)));
       } else if (f.type === 'text') {
         // 飘字（入账/占领/连击提示）：高对比深蓝描边 + 发光填充，在亮金回斩上也清晰锐利
         if (!f._mesh) {
@@ -5404,6 +5466,8 @@ export class Renderer {
     this.wrecksMgr?.reset();
     this.constructRigs?.reset();
     this.floatText?.reset();
+    this.livingActors?.reset();
+    this._livingWinCelebrated = false;
     // 回收弹坑/熔岩/履带池，避免换局后着色器仍采样旧局已释放的 uFogMap
     for (const pool of [this.scorchPool, this.moltenPool, this.trackPool]) {
       if (!pool) continue;
@@ -6903,6 +6967,157 @@ export class Renderer {
     this.constructRigs?.prune(w.entities);
     this.syncMines(w, groundAt);
     this.floatText?.update(this.animDt, this.viewCam?.dist ?? this.cam?.dist ?? 24);
+    // V53 面向对象活体世界总线每帧更新（暂停时冻结，零模拟污染）
+    if (this.livingActors && !this.game?.paused) {
+      const lctx = this.livingContext();
+      if (w.winner && !this._livingWinCelebrated) {
+        this._livingWinCelebrated = true;
+        if (w.winner === w.localSide) this.livingActors.dispatchEvent({ type: 'victory', global: true }, lctx);
+      }
+      // 重甲/矿车行进时每隔 ~0.4s 向邻近树木/矿晶发送地面震颤脉冲
+      if ((this._unitPassT = (this._unitPassT || 0) - this.animDt) <= 0) {
+        this._unitPassT = 0.42;
+        for (const u of w.entities.values()) {
+          if (u.dead || u.kind !== 'unit' || !u.path) continue;
+          const ud = UNITS[u.type];
+          if (!ud || ud.fly || ud.inf) continue;
+          if (!lctx.isNearCam(u.x, u.y, 26)) continue;
+          this.livingActors.dispatchEvent({
+            type: 'unitPass', x: u.x, z: u.y, radius: 2.3,
+            heavy: ud.armor === 'heavy' || u.type === 'harvester', unitType: u.type,
+          }, lctx);
+        }
+      }
+      this.livingActors.update(this.animDt, this.animTime, lctx);
+    }
+  }
+
+  // V53 高锐度矢量微标纹理缓存（喇叭声波 / 战术感叹号 / 欢呼星标 / 音符 / 金矿数值牌）
+  getLivingIconTexture(icon, color = '#62f2ff', label = '') {
+    if (!this._livingIconTexCache) this._livingIconTexCache = new Map();
+    const key = `${icon}|${color}|${label}`;
+    const hit = this._livingIconTexCache.get(key);
+    if (hit) return hit;
+    const isPill = icon === 'ore' && label;
+    const cv = document.createElement('canvas');
+    cv.width = isPill ? 180 : 128;
+    cv.height = isPill ? 80 : 128;
+    const c = cv.getContext('2d');
+    const cx = cv.width / 2, cy = cv.height / 2;
+
+    if (isPill) {
+      // 经典 C&C 极简金矿纯数字微牌（例如 $500）
+      c.fillStyle = 'rgba(10, 18, 28, 0.88)';
+      c.strokeStyle = color;
+      c.lineWidth = 4;
+      c.beginPath();
+      c.roundRect(12, 14, cv.width - 24, cv.height - 28, 24);
+      c.fill();
+      c.stroke();
+      c.font = '800 34px "JetBrains Mono", system-ui, sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = color;
+      c.fillText(label, cx, cy + 1);
+    } else {
+      // 外圈柔光 + 军工磨砂深色圆章 + 锐利亮边
+      const grad = c.createRadialGradient(cx, cy, 24, cx, cy, 58);
+      grad.addColorStop(0, 'rgba(8, 18, 30, 0.92)');
+      grad.addColorStop(0.76, 'rgba(8, 18, 30, 0.86)');
+      grad.addColorStop(1, 'rgba(8, 18, 30, 0)');
+      c.fillStyle = grad;
+      c.beginPath();
+      c.arc(cx, cy, 58, 0, Math.PI * 2);
+      c.fill();
+
+      c.save();
+      c.shadowColor = color;
+      c.shadowBlur = 12;
+      c.strokeStyle = color;
+      c.lineWidth = 4.5;
+      c.beginPath();
+      if (icon === 'alert') {
+        // 战术菱形警报徽章
+        c.moveTo(cx, 16); c.lineTo(112, cy); c.lineTo(cx, 112); c.lineTo(16, cy); c.closePath();
+      } else {
+        c.arc(cx, cy, 44, 0, Math.PI * 2);
+      }
+      c.fillStyle = icon === 'alert' ? 'rgba(38, 10, 12, 0.92)' : 'rgba(9, 20, 34, 0.9)';
+      c.fill();
+      c.stroke();
+      c.restore();
+
+      c.fillStyle = color;
+      c.strokeStyle = color;
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      if (icon === 'speak') {
+        // 战术电台喇叭 + 3 条声波弧，清晰传达「谁在说话」
+        c.beginPath();
+        c.moveTo(35, 55); c.lineTo(48, 55); c.lineTo(64, 41); c.lineTo(64, 87); c.lineTo(48, 73); c.lineTo(35, 73);
+        c.closePath();
+        c.fill();
+        c.lineWidth = 4.6;
+        for (const r of [12, 22, 31]) {
+          c.beginPath();
+          c.arc(66, 64, r, -0.68, 0.68);
+          c.stroke();
+        }
+      } else if (icon === 'alert') {
+        // 经典锐利战术感叹号 !
+        c.beginPath();
+        c.roundRect(cx - 6, 34, 12, 39, 5);
+        c.fill();
+        c.beginPath();
+        c.arc(cx, 88, 7, 0, Math.PI * 2);
+        c.fill();
+      } else if (icon === 'cheer') {
+        // 荣耀五角星 ★
+        c.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const r = i % 2 === 0 ? 27 : 11.5;
+          const a = -Math.PI / 2 + (i * Math.PI) / 5;
+          const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r;
+          if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+        }
+        c.closePath();
+        c.fill();
+      } else {
+        // 清新自然音符 ♪
+        c.lineWidth = 5.5;
+        c.beginPath();
+        c.moveTo(54, 82); c.lineTo(54, 42); c.lineTo(82, 36); c.lineTo(82, 74);
+        c.stroke();
+        c.beginPath(); c.ellipse(46, 82, 10, 7.5, -0.35, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.ellipse(74, 74, 10, 7.5, -0.35, 0, Math.PI * 2); c.fill();
+      }
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this._livingIconTexCache.set(key, tex);
+    return tex;
+  }
+
+  livingContext(soundOverride = null) {
+    const cx = this.viewCam?.x ?? this.cam?.x ?? 48;
+    const cz = this.viewCam?.y ?? this.cam?.y ?? 48;
+    return {
+      world: this.world,
+      particles: this.particles,
+      flock: this.flock,
+      waterRipples: this.waterRipples,
+      sound: soundOverride || this.sound || null,
+      drama: this.drama || null,
+      cam: this.viewCam || this.cam || null,
+      animTime: this.animTime,
+      groundAt: (x, z) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, z)) : 0),
+      isNearCam: (x, z, r = 28) => Math.hypot(x - cx, z - cz) <= r,
+    };
+  }
+
+  pokeWorldAt(wx, wy, sound = null) {
+    if (!this.livingActors) return null;
+    return this.livingActors.pokeAt(wx, wy, this.livingContext(sound));
   }
 
   // PR #32 潜伏反装甲地雷 3D 模型同步（深钢蛛式雷盘 + 脉动阵营警示 LED + 友军柔和感应圈，严格遵循潜伏可见性）
