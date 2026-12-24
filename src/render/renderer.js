@@ -5114,65 +5114,55 @@ export class Renderer {
           }
         }
       } else if (f.type === 'oreDeposit') {
-        // PR #37 矿车归巢倾倒金晶矿石：熔炉金光涌动 + 矿车至精炼厂高能金晶传输束 + 飞溅熔金火星
+        // V55 精修矿车归巢倾倒金晶：严守战争迷雾 + 去掉矿车驶离后滞空长棍 + 柔和炉口金辉与金粒飞溅
+        const otx = Math.floor(f.x), oty = Math.floor(f.y);
+        const oreSeen = w.spectating || (f.side && w.allied(w.localSide, f.side))
+          || (w.inBounds(otx, oty) && w.fog[w.idx(otx, oty)] === 2);
+        if (!oreSeen) {
+          if (f._mesh) f._mesh.visible = false;
+          continue;
+        }
         const gyR = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
         if (!f._done) {
           f._done = true;
-          this.particles.ring(f.x, f.y, 0.22, 1.55, 0xffd866, 0.36);
-          for (let i = 0; i < 14; i++) {
+          this.particles.ring(f.x, f.y, 0.22, 1.25, 0xffd258, 0.24);
+          for (let i = 0; i < 10; i++) {
             const ang = Math.random() * Math.PI * 2;
-            const sp = 0.9 + Math.random() * 1.9;
+            const sp = 0.7 + Math.random() * 1.25;
             this.particles.spawn({
               layer: 'spark',
-              x: f.x + Math.cos(ang) * 0.42, y: gyR + 0.75 + Math.random() * 0.35, z: f.y + Math.sin(ang) * 0.42,
-              vx: Math.cos(ang) * sp, vy: 1.8 + Math.random() * 2.2, vz: Math.sin(ang) * sp,
-              life: 0.46 + Math.random() * 0.22, size: 0.16, sizeEnd: 0.03,
-              col0: 0xfff7c8, col1: 0xffa618, alpha: 0.98, grav: -5.8, bounce: true,
+              x: f.x + Math.cos(ang) * 0.34, y: gyR + 0.76 + Math.random() * 0.22, z: f.y + Math.sin(ang) * 0.34,
+              vx: Math.cos(ang) * sp, vy: 1.5 + Math.random() * 1.35, vz: Math.sin(ang) * sp,
+              life: 0.36 + Math.random() * 0.16, size: 0.095, sizeEnd: 0.02,
+              col0: 0xffe89c, col1: 0xd98418, alpha: 0.72, grav: -5.8, bounce: true,
             });
           }
         }
         if (!f._mesh) {
           const g = new THREE.Group();
-          const hx = f.hx ?? f.x, hy = f.hy ?? f.y;
-          const gyH = this.terrainField ? Math.max(0, this.terrainField.heightAt(hx, hy)) : 0;
-          const p1 = new THREE.Vector3(hx, gyH + 0.56, hy);
-          const p2 = new THREE.Vector3(f.x, gyR + 0.98, f.y);
-          const len = p1.distanceTo(p2);
-          if (len > 0.2) {
-            const dir = p2.clone().sub(p1).normalize();
-            const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-            const stream = new THREE.Mesh(
-              new THREE.CylinderGeometry(0.06, 0.16, len, 8, 1, true),
-              new THREE.MeshBasicMaterial({ color: 0xffd554, transparent: true, opacity: 0.76, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
-            );
-            stream.position.copy(p1).addScaledVector(dir, len * 0.5);
-            stream.quaternion.copy(q);
-            g.add(stream);
-            f._stream = stream;
-          }
-          // 柔边径向熔炉金辉（取代硬边球体，杜绝“橙色气泡”塑料感）
+          // 克制温润的炉口金辉（NormalBlending 低透明柔边，不触发 Bloom 死白过曝，且无僵硬滞空长棍）
           const glowTex = typeof document !== 'undefined' ? this.ensureHitGlowTex() : null;
           const glow = glowTex
             ? new THREE.Sprite(new THREE.SpriteMaterial({
-                map: glowTex, color: 0xffd058, transparent: true, opacity: 0.90, blending: THREE.AdditiveBlending, depthWrite: false,
+                map: glowTex, color: 0xf0b238, transparent: true, opacity: 0.34, depthWrite: false,
               }))
             : new THREE.Mesh(
-                new THREE.RingGeometry(0.18, 0.72, 24),
-                new THREE.MeshBasicMaterial({ color: 0xffd058, transparent: true, opacity: 0.52, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+                new THREE.RingGeometry(0.18, 0.65, 24),
+                new THREE.MeshBasicMaterial({ color: 0xf0b238, transparent: true, opacity: 0.34, side: THREE.DoubleSide, depthWrite: false }),
               );
           if (!glowTex) glow.rotation.x = -Math.PI / 2;
-          glow.position.set(f.x, gyR + 1.05, f.y);
-          glow.scale.setScalar(2.1);
+          glow.position.set(f.x, gyR + 0.96, f.y);
+          glow.scale.setScalar(1.0);
           g.add(glow);
           g.traverse(o => { o.renderOrder = 9; });
           f._mesh = g; f._glow = glow;
           this.scene.add(g);
         }
-        const pulse = 0.8 + 0.2 * Math.sin(this.animTime * 28);
-        if (f._stream) f._stream.material.opacity = 0.78 * a * pulse;
+        f._mesh.visible = true;
+        const pulse = 0.85 + 0.15 * Math.sin(this.animTime * 22);
         if (f._glow) {
-          f._glow.material.opacity = 0.86 * a * pulse;
-          f._glow.scale.setScalar(1.75 + (1 - a) * 0.85);
+          f._glow.material.opacity = 0.32 * a * pulse;
+          f._glow.scale.setScalar(0.84 + (1 - a) * 0.32);
         }
       } else if (f.type === 'landmarkPulse') {
         // PR #38 战略地标运作脉冲波（油井金波收益 / 战地医院 6 格翠绿医疗波）
@@ -5258,35 +5248,69 @@ export class Renderer {
         f._mesh.position.set(ix, gy + (f.yOffset ?? 1.25) + bob + rise, iz);
         f._mesh.material.opacity = Math.max(0, Math.min(1, f.ttl / Math.max(8, f.max * 0.28)));
       } else if (f.type === 'text') {
-        // 飘字（入账/占领/连击提示）：高对比深蓝描边 + 发光填充，在亮金回斩上也清晰锐利
+        // V55 战斗飘字严守战争迷雾 + 去重 + 局部(5.8格≤2)与全屏(≤3)上限，彻底告别交火叠罗汉与迷雾透视！
+        const ttx = Math.floor(f.x), tty = Math.floor(f.y);
+        const textSeen = w.spectating || (f.side && w.allied(w.localSide, f.side))
+          || (w.inBounds(ttx, tty) && w.fog[w.idx(ttx, tty)] === 2);
+        if (!textSeen) {
+          if (f._mesh) f._mesh.visible = false;
+          else f.ttl = 0;
+          continue;
+        }
         if (!f._mesh) {
+          const label = locText(f.text);
+          const near = [];
+          const activeAll = [];
+          let dup = false;
+          for (let j = 0; j < w.fx.length; j++) {
+            const o = w.fx[j];
+            if (o === f || o.type !== 'text' || !o._mesh || o.ttl <= 4) continue;
+            activeAll.push(o);
+            const d = Math.hypot(o.x - f.x, o.y - f.y);
+            if (d < 6.0 && o._label === label) { dup = true; break; }
+            if (d < 5.8) near.push(o);
+          }
+          if (dup) { f.ttl = 0; continue; }
+          if (near.length >= 2) {
+            near.sort((a, b) => a.ttl - b.ttl);
+            const drop = near.shift();
+            if (drop) drop.ttl = Math.min(drop.ttl, 4);
+          } else if (activeAll.length >= 3) {
+            activeAll.sort((a, b) => a.ttl - b.ttl);
+            const drop = activeAll.shift();
+            if (drop) drop.ttl = Math.min(drop.ttl, 4);
+          }
           const cv = document.createElement('canvas');
           cv.width = 400; cv.height = 68;
           const c = cv.getContext('2d');
-          const label = locText(f.text);
-          const fontPx = label.length > 10 ? 25 : 31;
+          const fontPx = label.length > 10 ? 23 : 28;
           c.font = `800 ${fontPx}px "PingFang SC", system-ui, sans-serif`;
           c.textAlign = 'center';
           c.textBaseline = 'middle';
           c.lineJoin = 'round';
           c.strokeStyle = 'rgba(6, 13, 22, 0.94)';
-          c.lineWidth = 6.5;
+          c.lineWidth = 6.0;
           c.strokeText(label, 200, 34);
           c.shadowColor = 'rgba(0,0,0,0.85)';
-          c.shadowBlur = 6;
+          c.shadowBlur = 5;
           c.fillStyle = f.color;
           c.fillText(label, 200, 34);
           const tex = new THREE.CanvasTexture(cv);
           tex.colorSpace = THREE.SRGBColorSpace;
           const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
-          sp.scale.set(4.5, 0.78, 1);
+          sp.scale.set(3.25, 0.56, 1);
           sp.renderOrder = 24;
           f._mesh = sp;
+          f._label = label;
           f._rise = 0;
+          // 避让邻近飘字的垂直高度，保证清晰分行不重叠
+          const usedSlot = near.some(o => (o._ySlot || 0) === 0) ? 1 : 0;
+          f._ySlot = usedSlot;
           this.scene.add(sp);
         }
-        f._rise += this.animDt * 0.55;
-        f._mesh.position.set(f.x, 1.05 + f._rise, f.y);
+        f._mesh.visible = true;
+        f._rise += this.animDt * 0.58;
+        f._mesh.position.set(f.x, 1.12 + (f._ySlot || 0) * 0.72 + f._rise, f.y);
         f._mesh.material.opacity = Math.max(0, Math.min(1, f.ttl / (f.max * 0.45)));
       } else if (f.type === 'muzzle') {
         if (!f._done) {
@@ -5708,7 +5732,7 @@ export class Renderer {
       this.buildZoneTex.minFilter = THREE.LinearFilter;
       this.buildZonePlane = new THREE.Mesh(
         new THREE.PlaneGeometry(w.w, w.h),
-        new THREE.MeshBasicMaterial({ map: this.buildZoneTex, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false }),
+        new THREE.MeshBasicMaterial({ map: this.buildZoneTex, transparent: true, opacity: 0.46, depthWrite: false }),
       );
       this.buildZonePlane.rotation.x = -Math.PI / 2;
       this.buildZonePlane.position.set(w.w / 2, 0.055, w.h / 2);
@@ -5740,14 +5764,14 @@ export class Renderer {
         for (let tx = 0; tx < w.w; tx++) {
           if (!valid[ty * w.w + tx]) continue;
           const px = tx * CELL, py = ty * CELL;
-          c.fillStyle = 'rgba(56, 224, 152, 0.08)';
+          c.fillStyle = 'rgba(56, 224, 152, 0.045)';
           c.fillRect(px, py, CELL, CELL);
-          // 细密内部格网
-          c.fillStyle = 'rgba(96, 255, 194, 0.36)';
+          // 细密柔和内部格网（不喧宾夺主）
+          c.fillStyle = 'rgba(92, 236, 186, 0.16)';
           c.fillRect(px, py, CELL, 1);
           c.fillRect(px, py, 1, CELL);
-          // 外廓发光边界（仅在可建区边缘高亮描边，一眼界定建造边界）
-          c.fillStyle = 'rgba(112, 255, 206, 0.96)';
+          // 清晰外廓战术边界（材质 NormalBlending×0.44 柔和呈现，无加色泛白）
+          c.fillStyle = 'rgba(112, 248, 200, 0.96)';
           if (!isValid(tx, ty - 1)) c.fillRect(px, py, CELL, 1.5);
           if (!isValid(tx, ty + 1)) c.fillRect(px, py + CELL - 1.5, CELL, 1.5);
           if (!isValid(tx - 1, ty)) c.fillRect(px, py, 1.5, CELL);
@@ -5756,6 +5780,8 @@ export class Renderer {
       }
       this.buildZoneTex.needsUpdate = true;
     }
+    // 鼠标在地图上主动选址时清晰可见，移回 HUD/激战态时自动柔化不抢戏
+    this.buildZonePlane.material.opacity = this.game?.mouseTile ? 0.50 : 0.28;
     this.buildZonePlane.visible = true;
   }
 

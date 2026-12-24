@@ -423,6 +423,7 @@ export function collectProductionQueues(world, en = false) {
     const ready = b.type === 'yard' && placing === item && (b.progress || 0) >= total;
     const pct = ready ? 100 : Math.max(0, Math.min(99, Math.round(((b.progress || 0) * 100) / total)));
     const name = en ? (EN_ITEMS[item] || def.name || item) : (def.name || item);
+    const headCount = b.queue.filter(q => q === item).length;
     out.push({
       id: b.id,
       bType: b.type,
@@ -432,6 +433,7 @@ export function collectProductionQueues(world, en = false) {
       item,
       name,
       count: b.queue.length,
+      headCount,
       pct,
       loop: !!b.repeatLoop,
       ready,
@@ -2554,9 +2556,14 @@ export class UI {
     this._prodStripSig = sig;
     el.innerHTML = rows.map(r => {
       const cls = `ps-pill${r.ready ? ' ready' : ''}${r.loop ? ' loop' : ''}${r.lowPower && !r.ready ? ' low' : ''}${r.tab === this.tab ? ' active-tab' : ''}`;
+      const hc = r.headCount ?? r.count;
+      const other = Math.max(0, r.count - hc);
+      const countTag = other > 0
+        ? (hc > 1 ? `×${hc}+${other}` : `+${other}`)
+        : (r.count > 1 ? `×${r.count}` : '');
       const stat = r.ready
         ? (en ? 'READY' : '就绪')
-        : (r.loop ? `∞×${r.count}` : (r.count > 1 ? `×${r.count} ${r.pct}%` : `${r.pct}%`));
+        : (r.loop ? `∞${countTag || `×${r.count}`}` : (countTag ? `${countTag} ${r.pct}%` : `${r.pct}%`));
       const tip = r.ready
         ? (en ? `${r.name} ready · Click to focus base & place · Right-click cancel` : `${r.name} 已就绪 · 点击定位基地放置 · 右键取消`)
         : (en ? `${r.name} (${r.pct}%) · Click switch tab · Shift+Click +1 · Right-click cancel` : `${r.name}（${r.pct}%）· 左键切页选中 · Shift+左键加排 · 右键取消`);

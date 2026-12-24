@@ -406,10 +406,10 @@
 }
 #campaignBonus[hidden] { display: none; }
 
-/* 右上角连杀悬赏肾上腺素弹条 */
+/* 右上角连杀悬赏肾上腺素弹条（位于快建/告警胶囊下方，彻底零重叠） */
 #comboToast {
   position: absolute;
-  top: 14px;
+  top: 62px;
   right: 16px;
   z-index: 27;
   display: flex;
@@ -515,19 +515,19 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 9px 14px;
+  gap: 6px;
+  padding: 5px 12px;
   background: linear-gradient(90deg, rgba(58, 42, 12, 0.78), rgba(22, 32, 46, 0.72));
   border: 1px solid rgba(255, 212, 74, 0.55);
   border-left: 3px solid #ffd858;
   border-radius: 4px;
 }
 #overlayMedals[hidden] { display: none; }
-.om-label { font-size: 11px; font-weight: 800; letter-spacing: 0.08em; color: #ffe066; margin-right: 4px; }
+.om-label { font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em; color: #ffe066; margin-right: 4px; }
 .om-pill {
-  display: inline-flex; align-items: center; gap: 5px;
-  padding: 3px 9px; border-radius: 3px;
-  font-size: 11.5px; font-weight: 700; color: #fff6d6;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 7px; border-radius: 3px;
+  font-size: 11px; font-weight: 700; color: #fff6d6;
   background: rgba(255, 206, 68, 0.16);
   border: 1px solid rgba(255, 216, 88, 0.45);
 }
@@ -777,15 +777,15 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 14px;
-  margin-bottom: 8px;
+  padding: 5px 12px;
+  margin-bottom: 0;
   background: linear-gradient(90deg, rgba(22, 54, 46, 0.82), rgba(46, 36, 12, 0.82));
   border: 1px solid rgba(126, 247, 178, 0.48);
   border-left: 3px solid #7ef7b2;
   border-radius: 4px;
-  font-size: 12px;
+  font-size: 11.5px;
   color: #e6fff2;
 }
-#overlayMerit strong { font-family: var(--font-display); font-size: 14px; color: #ffe270; letter-spacing: 0.05em; }
-#overlayMerit small { color: #9fc8bc; font-size: 11px; }
+#overlayMerit strong { font-family: var(--font-display); font-size: 13px; color: #ffe270; letter-spacing: 0.05em; }
+#overlayMerit small { color: #9fc8bc; font-size: 10.5px; }
 #overlayMerit[hidden] { display: none; }
