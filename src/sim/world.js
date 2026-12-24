@@ -68,7 +68,10 @@ export class World {
     this.visionMask = new Uint8Array(this.fog.length);
     this.fogVersion = 0;
     this.alerts = [];   // 受击警报点（小地图红点ping + AI 防守），UI 消费
-    this.stats = this.perSide(() => ({ kills: 0, lost: 0, built: 0, spent: 0, mined: 0, superFired: 0, killsValue: 0 }));
+    this.stats = this.perSide(() => ({
+      kills: 0, lost: 0, built: 0, spent: 0, mined: 0, superFired: 0, killsValue: 0,
+      flankCrits: 0, shatters: 0, interrupts: 0, retreats: 0, suppressions: 0,
+    }));
     this.upgrades = this.perSide(() => ({ fire: 1, armor: 1, speed: 1, mine: 1, owned: new Set(), wf: {} }));
     this.tickCount = 0;
     this.winner = null;

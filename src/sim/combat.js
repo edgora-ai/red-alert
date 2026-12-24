@@ -432,6 +432,7 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
     const angleDiff = Math.abs(Math.atan2(Math.sin(atkAngle - (target.dir ?? 0)), Math.cos(atkAngle - (target.dir ?? 0))));
     if (angleDiff > 2.18) {
       isFlankCrit = true;
+      if (world.stats?.[src.side]) world.stats[src.side].flankCrits = (world.stats[src.side].flankCrits || 0) + 1;
       damage *= 1.45 + (world.flankBonus?.[src.side] || 0);
       if (world.tickCount - (target.lastFlankFx ?? -999) >= 24) {
         target.lastFlankFx = world.tickCount;

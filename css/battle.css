@@ -2097,3 +2097,135 @@ body.tactical-slow #canvasWrap::after {
 .debrief-epilogue p { margin: 0; font-size: 11.5px; line-height: 1.5; color: #c4dcee; }
 .debrief-epilogue .de-vets { margin-top: 7px; display: flex; flex-wrap: wrap; gap: 5px; }
 .debrief-epilogue .de-vet { font-size: 10.5px; padding: 2px 7px; border-radius: 3px; background: rgba(255, 220, 108, 0.14); border: 1px solid rgba(255, 218, 92, 0.42); color: #ffe99c; }
+.debrief-epilogue .de-memorial {
+  margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(255, 160, 140, 0.25);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  font-size: 10.5px; color: #e2b4ab;
+}
+.debrief-epilogue .de-memorial span { font-weight: 800; color: #ffaba0; letter-spacing: 0.04em; }
+.debrief-epilogue .de-memorial em {
+  font-style: normal; padding: 1px 6px; border-radius: 3px;
+  background: rgba(120, 26, 26, 0.34); border: 1px solid rgba(255, 118, 96, 0.32); color: #ffd4cc;
+}
+
+/* V50 顶置电影级 Boss 旗舰血条 + 蓄力打断读条 (#bossBar) */
+#bossBar {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 25;
+  width: min(566px, calc(100vw - 440px)); min-width: 340px;
+  display: flex; align-items: center; gap: 9px;
+  padding: 7px 11px 8px 8px;
+  background: linear-gradient(180deg, rgba(36, 10, 14, 0.94), rgba(16, 6, 10, 0.96));
+  border: 1px solid rgba(255, 86, 68, 0.62);
+  border-top: 2px solid #ff5242;
+  clip-path: var(--chamfer-sm);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.62), 0 0 22px rgba(255, 68, 52, 0.22);
+  pointer-events: auto; cursor: pointer;
+  transition: top .18s ease, border-color .18s;
+}
+#bossBar[hidden] { display: none; }
+#bossBar.below-slow { top: 44px; }
+#bossBar.phase-2 {
+  border-color: rgba(255, 132, 64, 0.85);
+  border-top-color: #ffd058;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.66), 0 0 26px rgba(255, 82, 48, 0.38);
+}
+.bb-ico {
+  width: 38px; height: 38px; flex: 0 0 38px;
+  border-radius: 4px; overflow: hidden;
+  border: 1px solid rgba(255, 106, 82, 0.65);
+  background: rgba(24, 6, 8, 0.92);
+}
+.bb-ico svg { width: 100%; height: 100%; display: block; }
+.bb-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.bb-head { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; }
+.bb-title {
+  font-family: var(--font-display); font-size: 12px; font-weight: 800;
+  color: #fff2eb; letter-spacing: 0.04em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.bb-phase {
+  flex: none; font-size: 9.5px; font-weight: 800; letter-spacing: 0.05em;
+  padding: 1px 6px; border-radius: 3px;
+  background: rgba(255, 76, 56, 0.24); border: 1px solid rgba(255, 104, 78, 0.56); color: #ffba9c;
+}
+#bossBar.phase-2 .bb-phase {
+  background: linear-gradient(90deg, rgba(186, 36, 24, 0.82), rgba(146, 74, 14, 0.82));
+  border-color: #ffd058; color: #fff2a8;
+}
+.bb-tag {
+  flex: none; font-size: 9.2px; font-weight: 800; padding: 1px 5px; border-radius: 2px; white-space: nowrap;
+}
+.bb-tag.warn { background: rgba(164, 68, 18, 0.72); border: 1px solid #ff9e44; color: #ffe49c; }
+.bb-tag.hot { background: rgba(176, 36, 18, 0.85); border: 1px solid #ff5638; color: #fff0a8; }
+.bb-tag.emp { background: rgba(16, 82, 108, 0.85); border: 1px solid #5ef2ff; color: #b8fbff; }
+.bb-nums {
+  margin-left: auto; flex: none;
+  font-family: var(--font-mono, monospace); font-size: 10.5px; font-weight: 800; color: #ffdfd6;
+}
+.bb-nums em { font-style: normal; color: #70f2ff; margin-left: 3px; }
+.bb-bar {
+  position: relative; height: 9px; border-radius: 2px; overflow: hidden;
+  background: rgba(0, 0, 0, 0.58); border: 1px solid rgba(255, 128, 106, 0.32);
+}
+.bb-hp {
+  position: absolute; inset: 0 auto 0 0; display: block;
+  background: linear-gradient(90deg, #b8221e, #ff4b3a 65%, #ff8248);
+  transition: width .16s linear;
+}
+.bb-shd {
+  position: absolute; top: 0; left: 0; height: 3.5px; display: block;
+  background: linear-gradient(90deg, #32d0ff, #9afaff);
+  box-shadow: 0 0 8px rgba(96, 244, 255, 0.75);
+}
+.bb-notch {
+  position: absolute; top: 0; bottom: 0; left: 50%; width: 2px;
+  background: rgba(255, 232, 130, 0.85); box-shadow: 0 0 4px #ffd858;
+}
+.bb-cast { display: flex; align-items: center; gap: 6px; margin-top: 1px; }
+.bb-cast-track {
+  position: relative; flex: 1; height: 18px; border-radius: 2px; overflow: hidden;
+  background: rgba(58, 12, 12, 0.92); border: 1px solid rgba(255, 108, 72, 0.68);
+  display: flex; align-items: center; padding: 0 7px;
+}
+.bb-cast-track i {
+  position: absolute; inset: 0 auto 0 0; display: block;
+  background: linear-gradient(90deg, rgba(255, 68, 42, 0.62), rgba(255, 196, 68, 0.72));
+}
+.bb-cast-track span {
+  position: relative; z-index: 1;
+  font-size: 10px; font-weight: 800; color: #fff6c8; letter-spacing: 0.03em;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.bb-emp {
+  flex: none; height: 20px; padding: 0 8px; cursor: pointer;
+  font-family: var(--font-display); font-size: 10px; font-weight: 800;
+  color: #041824; background: linear-gradient(180deg, #8afaff, #32d2f0);
+  border: 1px solid #d0feff; border-radius: 3px;
+  box-shadow: 0 0 12px rgba(78, 238, 255, 0.65);
+  white-space: nowrap;
+  transition: transform .1s, filter .12s;
+}
+.bb-emp:hover { transform: scale(1.04); filter: brightness(1.12); }
+
+/* V50 战后战术微操高光与复盘教练条 (.debrief-tactics) */
+.debrief-tactics {
+  margin: 0 0 10px; padding: 9px 13px;
+  background: linear-gradient(135deg, rgba(10, 26, 44, 0.90), rgba(7, 16, 28, 0.94));
+  border: 1px solid rgba(92, 212, 255, 0.34);
+  border-left: 3.5px solid #5ceeff;
+  border-radius: 4px;
+}
+.dt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.dt-kicker { font-family: var(--font-display); font-size: 10px; font-weight: 800; letter-spacing: 0.08em; color: #7ceeff; }
+.dt-badges { display: flex; flex-wrap: wrap; gap: 5px; }
+.dt-badge {
+  font-size: 10.5px; padding: 2px 7px; border-radius: 3px;
+  background: rgba(20, 48, 72, 0.85); border: 1px solid rgba(112, 204, 240, 0.35); color: #d8f2ff;
+}
+.dt-badge b { color: #ffe88a; margin-left: 2px; }
+.dt-badge.tone-gold { border-color: rgba(255, 214, 92, 0.5); background: rgba(68, 48, 12, 0.55); }
+.dt-badge.tone-amber { border-color: rgba(255, 146, 66, 0.52); background: rgba(74, 30, 12, 0.55); }
+.dt-badge.tone-cyan { border-color: rgba(88, 234, 255, 0.55); background: rgba(12, 54, 74, 0.62); }
+.dt-badge.tone-green { border-color: rgba(88, 240, 166, 0.52); background: rgba(12, 58, 40, 0.55); }
+.dt-tip { margin: 5px 0 0; font-size: 11px; line-height: 1.45; color: #bcd8ec; }
