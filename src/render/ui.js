@@ -204,6 +204,62 @@ export function collectSuperTimers(world, en = false) {
   return out.slice(0, 4);
 }
 
+// V50 顶置电影级敌方旗舰 / Boss 血条与蓄力打断条数据收集器（严守战争迷雾，零 DOM 依赖）
+export function collectActiveBoss(world, side = world?.localSide, en = false) {
+  if (!world || world.rift || world.winner || !side) return null;
+  let best = null, bestScore = -1;
+  for (const e of world.entities.values()) {
+    if (e.dead || e.kind !== 'unit' || !world.hostile(side, e.side)) continue;
+    if (!e.isBoss && !(e.bossPhase >= 2) && !e.telegraph) continue;
+    if (!visibleToPlayer(world, e)) continue;
+    const score = (e.telegraph ? 4000 : 0) + ((e.bossPhase || 0) >= 2 ? 2000 : 0) + (e.isBoss ? 1000 : 0) + (e.maxHp || 0);
+    if (score > bestScore) { bestScore = score; best = e; }
+  }
+  if (!best) return null;
+  const def = UNITS[best.type];
+  const uName = en ? (EN_ITEMS[best.type] || def?.name || best.type) : (def?.name || best.type);
+  const title = best.type === 'volkov'
+    ? (en ? 'MARSHAL VOLKOV · IRON DREADNOUGHT' : '沃尔科夫元帅 · 磁暴终极战甲')
+    : (en ? `HOSTILE FLAGSHIP · ${uName.toUpperCase()}` : `敌方旗舰 · ${uName}`);
+  const hp = Math.max(0, Math.round(best.hp));
+  const maxHp = Math.max(1, Math.round(best.maxHp));
+  const hpPct = Math.max(0, Math.min(100, Math.round((hp / maxHp) * 100)));
+  const maxShield = Math.round(best.maxShield || 0);
+  const shield = Math.max(0, Math.round(best.shield || 0));
+  const shieldPct = maxShield > 0 ? Math.max(0, Math.min(100, Math.round((shield / maxShield) * 100))) : 0;
+  let telegraph = null;
+  if (best.telegraph) {
+    const tg = best.telegraph;
+    const frac = Math.max(0, Math.min(1, 1 - (tg.ttl / Math.max(1, tg.max || 54))));
+    const remSec = Math.max(0.1, tg.ttl / TICK_RATE).toFixed(1);
+    telegraph = {
+      label: en ? (tg.labelEn || 'BOSS STRIKE') : (tg.labelZh || '旗舰蓄力大招'),
+      frac,
+      pct: Math.round(frac * 100),
+      remSec,
+    };
+  }
+  const canQuickEmp = !world.observing && !world.replaying && !!telegraph && canCastPower(world, side, 'emp').ok;
+  return {
+    id: best.id,
+    unitType: best.type,
+    title,
+    phase: (best.bossPhase || 0) >= 2 ? 2 : 1,
+    hp,
+    maxHp,
+    hpPct,
+    shield,
+    maxShield,
+    shieldPct,
+    shred: best.shred || 0,
+    stunned: (best.stun || 0) > 0,
+    telegraph,
+    canQuickEmp,
+    x: best.x,
+    y: best.y,
+  };
+}
+
 // V49 英雄 / 跨幕王牌连队快选栏数据收集器（纯函数，支持中英双语零中文残留与一键伤撤）
 export function collectAceSquad(world, side = world?.localSide, en = false) {
   if (!world || world.rift || world.winner || world.observing || world.replaying || !side) return [];
@@ -699,6 +755,7 @@ export class UI {
       alertStrip: document.getElementById('alertStrip'),
       hoverCard: document.getElementById('hoverCard'),
       aceSquadBar: document.getElementById('aceSquadBar'),
+      bossBar: document.getElementById('bossBar'),
       swTimers: document.getElementById('swTimers'),
       battleTicker: document.getElementById('battleTicker'),
       casterBar: document.getElementById('casterBar'),
@@ -1691,6 +1748,7 @@ export class UI {
       this.updateSlowMoHud();
       this.updateHoverCard();
       this.updateAceSquadBar();
+      this.updateBossBar();
       this.updateAimBanner();
     } else {
       if (this.el.cmdDock) this.el.cmdDock.hidden = true;
@@ -1701,6 +1759,7 @@ export class UI {
       if (this.el.slowMoBanner) this.el.slowMoBanner.hidden = true;
       if (this.el.hoverCard) this.el.hoverCard.hidden = true;
       if (this.el.aceSquadBar) this.el.aceSquadBar.hidden = true;
+      if (this.el.bossBar) this.el.bossBar.hidden = true;
       if (this.el.prodStrip) this.el.prodStrip.hidden = true;
       if (this.el.aimBanner) this.el.aimBanner.hidden = true;
     }
@@ -2559,6 +2618,77 @@ export class UI {
         this.updateSelInfo();
         this.updateDock();
         this.updateAceSquadBar();
+      };
+    }
+  }
+
+  // V50 顶置电影级敌方旗舰 / Boss 压迫感血条 + 实时蓄力读条与一键 EMP 打断
+  updateBossBar() {
+    const el = this.el.bossBar;
+    if (!el) return;
+    const dramaOpen = !!(document.getElementById('dramaBanner') && !document.getElementById('dramaBanner').hidden);
+    const aimOpen = !!(this.el.aimBanner && !this.el.aimBanner.hidden);
+    const casterOpen = !!(this.el.casterBar && !this.el.casterBar.hidden);
+    if (dramaOpen || aimOpen || casterOpen) { el.hidden = true; return; }
+    const en = isEn();
+    const boss = collectActiveBoss(this.world, this.world.localSide, en);
+    el.hidden = !boss;
+    if (!boss) { this._bossSig = ''; this._bossData = null; return; }
+    this._bossData = boss;
+    const slowOpen = !!(this.el.slowMoBanner && !this.el.slowMoBanner.hidden);
+    el.classList.toggle('below-slow', slowOpen);
+    el.classList.toggle('phase-2', boss.phase >= 2);
+    el.classList.toggle('casting', !!boss.telegraph);
+    const tgSig = boss.telegraph ? `${boss.telegraph.label}:${boss.telegraph.remSec}:${Math.round(boss.telegraph.pct / 4)}:${boss.canQuickEmp ? 1 : 0}` : '';
+    const sig = `${en}|${boss.id}|${boss.phase}|${boss.hp}|${boss.shield}|${boss.shred}|${boss.stunned ? 1 : 0}|${tgSig}`;
+    if (this._bossSig === sig) return;
+    this._bossSig = sig;
+    const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    const phaseTag = boss.phase >= 2
+      ? (en ? '☠ PHASE II · OVERDRIVE' : '☠ 二阶段 · 过载狂暴')
+      : (en ? 'PHASE I' : '阶段 I');
+    const tags = [];
+    if (boss.shred >= 3) tags.push(`<span class="bb-tag hot">${en ? '🔥 SHRED ×3 · SHATTER READY' : '🔥 破甲 ×3 · 可爆裂处决'}</span>`);
+    else if (boss.shred > 0) tags.push(`<span class="bb-tag warn">${en ? `🔥 SHRED ×${boss.shred}` : `🔥 破甲 ×${boss.shred}`}</span>`);
+    if (boss.stunned) tags.push(`<span class="bb-tag emp">${en ? '⚡ EMP STUNNED' : '⚡ EMP 瘫痪'}</span>`);
+    const castHtml = boss.telegraph ? `
+      <div class="bb-cast">
+        <div class="bb-cast-track"><i style="width:${boss.telegraph.pct}%"></i><span>⚠ ${esc(boss.telegraph.label)} · ${boss.telegraph.remSec}s · ${en ? '[X] Scatter / EMP Interrupt' : '[X] 智能散兵 / EMP 可打断'}</span></div>
+        ${boss.canQuickEmp ? `<button type="button" class="bb-emp" data-boss-emp="1">⚡ ${en ? 'EMP [F3]' : 'EMP 打断 [F3]'}</button>` : ''}
+      </div>` : '';
+    el.innerHTML = `
+      <div class="bb-ico">${portraitSvg('hero_soviet')}</div>
+      <div class="bb-main">
+        <div class="bb-head">
+          <strong class="bb-title">${esc(boss.title)}</strong>
+          <span class="bb-phase">${phaseTag}</span>
+          ${tags.join('')}
+          <span class="bb-nums">${boss.hp} / ${boss.maxHp}${boss.shield > 0 ? ` <em>+${boss.shield}</em>` : ''}</span>
+        </div>
+        <div class="bb-bar">
+          <i class="bb-hp" style="width:${boss.hpPct}%"></i>
+          ${boss.shieldPct > 0 ? `<i class="bb-shd" style="width:${boss.shieldPct}%"></i>` : ''}
+          <b class="bb-notch" title="${en ? '50% Phase II Overdrive Threshold' : '50% 二阶段觉醒阈值'}"></b>
+        </div>
+        ${castHtml}
+      </div>`;
+    if (!this._bossBound) {
+      this._bossBound = true;
+      el.onclick = e => {
+        const b = this._bossData;
+        if (!b || this.world.winner || this.world.observing || this.world.replaying) return;
+        if (e.target?.closest?.('[data-boss-emp]')) {
+          e.stopPropagation();
+          this.game.userPlay = true;
+          this.world.issueCommand(this.world.localSide, { type: 'power', powerId: 'emp', x: b.x, y: b.y });
+          this.renderer?.focusTarget?.(b.x, b.y, 1.1);
+          this._bossSig = '';
+          this.updateBossBar();
+          return;
+        }
+        this.renderer?.focusTarget?.(b.x, b.y, 1.0);
+        this.game.userCam = true;
+        this.sound?.play?.({ type: 'select' });
       };
     }
   }

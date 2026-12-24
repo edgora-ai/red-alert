@@ -2424,6 +2424,82 @@ const shots = [
     for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
     game.paused = true;
   })()`, wait: 2 },
+  // PR #50A 顶置电影级 Boss 旗舰血条 + 实时蓄力打断读条 + 一键 EMP 打断按钮实机验收
+  { name: 'gameplay-bossbar-v50', url: '?ff&map=standard&tod=dusk&quality=medium&seed=7501', prepare: `(() => {
+    const { world, ui, game, renderer, minimap } = window.__dbg;
+    const cx = 42, cy = 48;
+    world.fog.fill(2); world.fogVersion++;
+    world.powerCd.player.emp = 0;
+    const acePrism = world.addUnit('player', 'prism', cx - 3.0, cy + 1.0);
+    if (acePrism) {
+      acePrism.carriedVeteran = true; acePrism.missionsServed = 3; acePrism.level = 2; acePrism.xp = 700; acePrism.kills = 15;
+      acePrism.customPersona = { zh: '陆沉舟中尉', en: 'Lt. Lu', portrait: 'armor' };
+      acePrism.dir = -0.15;
+    }
+    const bossApoc = world.addUnit('enemy', 'apoc', cx + 2.6, cy - 0.2);
+    if (bossApoc) {
+      bossApoc.isBoss = true;
+      bossApoc.bossPhase = 2;
+      bossApoc.maxShield = 180;
+      bossApoc.shield = 138;
+      bossApoc.shred = 3;
+      bossApoc.shredT = 120;
+      bossApoc.hp = Math.round(bossApoc.maxHp * 0.43);
+      bossApoc.dir = Math.PI;
+      bossApoc.telegraph = { kind: 'apocSalvo', x: cx - 1.0, y: cy + 0.8, r: 3.1, ttl: 24, max: 54, dmg: 120, dtype: 'shell', labelZh: '聚变齐射蓄力', labelEn: 'FUSION SALVO' };
+    }
+    if (acePrism && bossApoc) {
+      world.fx.push({ type: 'beam', weapon: 'prismW', side: 'player', x1: acePrism.x + 0.5, y1: acePrism.y, x2: bossApoc.x - 0.5, y2: bossApoc.y, color: '#6df2ff', ttl: 10, max: 10, twin: true });
+    }
+    game.selection = new Set([acePrism?.id].filter(Boolean));
+    renderer.cam.x = cx + 0.3; renderer.cam.y = cy + 0.2;
+    renderer.cam.dist = 14.5;
+    renderer.cam.yaw = 0.42;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
+    game.paused = true;
+  })()`, wait: 2 },
+  // PR #50B 战后结算「战术微操高光 + 复盘教练 + 仁帅结局与跨幕英灵碑」实机验收
+  { name: 'debrief-tactical-v50', url: '?ff&map=river&tod=dawn&quality=medium&seed=7502', prepare: `(() => {
+    const { world, ui, game, renderer } = window.__dbg;
+    world.tickCount = 360 * 30;
+    world.stats.player.kills = 42;
+    world.stats.player.lost = 6;
+    world.stats.player.killsValue = 18400;
+    world.stats.player.mined = 14200;
+    world.stats.player.built = 12;
+    world.stats.player.flankCrits = 7;
+    world.stats.player.shatters = 4;
+    world.stats.player.interrupts = 2;
+    world.stats.player.suppressions = 5;
+    world.stats.player.retreats = 3;
+    world.stats.enemy.kills = 6;
+    world.stats.enemy.killsValue = 3800;
+    world.stats.enemy.mined = 9800;
+    world.timeline = [
+      { t: 0, teams: { 1: { army: 1200, kills: 0 }, 2: { army: 1400, kills: 0 } } },
+      { t: 120, teams: { 1: { army: 4200, kills: 3600 }, 2: { army: 3800, kills: 1200 } } },
+      { t: 240, teams: { 1: { army: 8800, kills: 11200 }, 2: { army: 4600, kills: 2900 } } },
+      { t: 360, teams: { 1: { army: 12400, kills: 18400 }, 2: { army: 800, kills: 3800 } } },
+    ];
+    world.campaignState = { missionId: 'bridge_hold', act: '第 I 幕', name: '晨雾桥头', stage: 3, total: 3 };
+    world.campaignProfile = {
+      version: 1, doctrine: 'guardian', guardianPts: 2, ironPts: 0, completedMissions: ['first_contact', 'bridge_hold'],
+      veterans: [
+        { callsignZh: '陆沉舟中尉', callsignEn: 'Lt. Lu', type: 'prism', portrait: 'armor', level: 2, kills: 16, missionsServed: 3 },
+        { callsignZh: '林若岚少尉', callsignEn: 'Ens. Lin', type: 'titan', portrait: 'hero_ally', level: 2, kills: 11, missionsServed: 2 },
+      ],
+      memorial: [{ callsignZh: '赵烈班长', callsignEn: 'Sgt. Zhao', unitType: 'flamer', kills: 6, missionId: 'bridge_hold' }],
+    };
+    world.winner = 'player';
+    world.winReason = '全歼沃尔科夫河谷军团';
+    ui.overlayShown = false;
+    renderer.render();
+    ui.update();
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

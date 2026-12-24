@@ -375,6 +375,25 @@ html[lang="en"] #showcaseBar .sc-btn { padding: 5px 9px; font-size: 11px; letter
   color: #7ea3be;
   font-style: italic;
 }
+.cd-memorial {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(255, 142, 122, 0.22);
+  font-size: 10px;
+  color: #d8a69e;
+}
+.cd-memorial span { color: #ffaba0; font-weight: 700; }
+.cd-memorial em {
+  font-style: normal;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(114, 26, 26, 0.34);
+  border: 1px solid rgba(255, 118, 96, 0.28);
+  color: #ffd6ce;
+}
 .cd-reset {
   padding: 2px 7px;
   font-size: 10px;

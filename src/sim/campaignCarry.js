@@ -297,13 +297,33 @@ export function buildEndingEpilogue(profile, isEn = false) {
     };
 }
 
-// V48 大厅「战役连队档案」摘要（纯计算函数，支持中英双语零泄漏与前端直接渲染）
+// V48/V50 大厅「战役连队档案」与跨幕英灵碑摘要（纯计算函数，支持中英双语零泄漏）
+const MISSION_TITLES = {
+  first_contact: ['破晓突围', 'First Contact'],
+  bridge_hold: ['晨雾桥头', 'Misty Bridgehead'],
+  obsidian_core: ['黑曜石核灾', 'Obsidian Meltdown'],
+  orbital_endgame: ['天基终局', 'Orbital Endgame'],
+  urban_purge: ['废墟清剿', 'Urban Purge'],
+  arctic_citadel: ['极地决战', 'Arctic Citadel'],
+};
+
 export function summarizeCampaignDossier(profile, isEn = false) {
   const p = profile ? { ...createEmptyCampaignProfile(), ...profile } : createEmptyCampaignProfile();
   const doc = resolveDoctrine(p.guardianPts || 0, p.ironPts || 0);
   const completed = Array.isArray(p.completedMissions) ? p.completedMissions : [];
   const vets = Array.isArray(p.veterans) ? p.veterans.slice(0, 4) : [];
-  const memorialCount = Array.isArray(p.memorial) ? p.memorial.length : 0;
+  const memorialRaw = Array.isArray(p.memorial) ? p.memorial : [];
+  const memorialCount = memorialRaw.length;
+  const memorial = memorialRaw.slice(-4).map(m => {
+    const mt = MISSION_TITLES[m.missionId];
+    const missionName = mt ? (isEn ? mt[1] : mt[0]) : (isEn ? 'Campaign' : '前线战区');
+    return {
+      callsign: isEn ? (m.callsignEn || m.callsignZh || 'Veteran') : (m.callsignZh || m.callsignEn || '烈士'),
+      unitType: m.unitType || 'cheetah',
+      kills: m.kills || 0,
+      missionName,
+    };
+  });
 
   let badge, perk, tone;
   if (doc === 'guardian' && (p.guardianPts || 0) > 0) {
@@ -338,6 +358,7 @@ export function summarizeCampaignDossier(profile, isEn = false) {
       kills: v.kills || 0,
       tours: v.missionsServed || 2,
     })),
+    memorial,
     memorialCount,
     hasProgress: completed.length > 0 || vets.length > 0 || memorialCount > 0 || (p.guardianPts || 0) > 0 || (p.ironPts || 0) > 0,
   };

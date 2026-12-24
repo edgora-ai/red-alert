@@ -2,7 +2,7 @@ import { DIFFS, TICK_RATE, UNITS } from '../config.js';
 import { PAINTS } from '../sim/roster.js';
 import { isEn, locDiffName, locItemName, locRankLabel, locText } from '../i18n.js';
 import { pickMatchMvp, formatChronicleClock } from '../sim/chronicle.js';
-import { buildEndingEpilogue } from '../sim/campaignCarry.js';
+import { buildEndingEpilogue, summarizeCampaignDossier } from '../sim/campaignCarry.js';
 import { AI_PERSONALITIES } from '../sim/ai.js';
 import { portraitSvg } from './drama.js';
 
@@ -207,6 +207,47 @@ export function buildTimelineChartHtml(world, myTeam, rivalTeam, en = isEn()) {
   </div>`;
 }
 
+// V50 战后「战术操作高光 & 智能复盘教练」（纯函数，全中英双语零中文泄漏）
+export function buildTacticalDebrief(world, side = world?.humanSide || world?.localSide, en = false) {
+  if (!world || !side) return { badges: [], coachTip: '', won: false };
+  const st = world.stats?.[side] || {};
+  const won = !world.humanSide ? world.winner !== 'draw' : world.winner === world.teamOf(world.humanSide);
+  const badges = [];
+  if ((st.flankCrits || 0) > 0) badges.push({ icon: '💥', label: en ? 'Flank Crits' : '侧背暴击', value: `×${st.flankCrits}`, tone: 'gold' });
+  if ((st.shatters || 0) > 0) badges.push({ icon: '⚔', label: en ? 'Armor Shatters' : '破甲爆裂', value: `×${st.shatters}`, tone: 'amber' });
+  if ((st.interrupts || 0) > 0) badges.push({ icon: '⚡', label: en ? 'Boss Interrupts' : '打断 Boss', value: `×${st.interrupts}`, tone: 'cyan' });
+  if ((st.suppressions || 0) > 0) badges.push({ icon: '⚠', label: en ? 'Suppressions' : '火力压制', value: `×${st.suppressions}`, tone: 'amber' });
+  if ((st.retreats || 0) > 0) badges.push({ icon: '🔧', label: en ? 'Retreat Saves' : '伤撤保兵', value: `×${st.retreats}`, tone: 'green' });
+
+  const microScore = (st.flankCrits || 0) + (st.shatters || 0) * 2 + (st.interrupts || 0) * 3 + (st.retreats || 0) * 2;
+  const enemyAir = [...world.entities.values()].some(e => !e.dead && e.kind === 'unit' && world.hostile(side, e.side) && UNITS[e.type]?.fly);
+  let coachTip = '';
+  if (won) {
+    if (microScore >= 6) {
+      coachTip = en
+        ? 'Masterful combined-arms micro! Your flank crits, armor shatters, and tactical saves dismantled enemy lines.'
+        : '顶级多兵种微操！侧背暴击、破甲爆裂与伤撤保兵完美撕碎了敌方防线。';
+    } else {
+      coachTip = en
+        ? 'Solid victory! Try [`] 0.25× Tactical Slow-Mo + Flank Crits (1.45×) next match to push for an S-Rank!'
+        : '漂亮的胜利！下局试试按 [`] 开启 0.25× 战术子弹时间配合绕后 1.45× 暴击冲刺 S 级传奇评价！';
+    }
+  } else if (enemyAir) {
+    coachTip = en
+      ? 'Coach Tip: Enemy air power pressured your line — deploy AA Hunters ($700) or SAM sites early when the topbar Advisor flashes.'
+      : '复盘建议：敌方空军造成重创——留意顶栏克制顾问提示，尽早补防空猎手或防空导弹阵地拦截。';
+  } else if ((st.mined || 0) < 3500) {
+    coachTip = en
+      ? 'Coach Tip: Economy fell behind — maintain 2 Harvesters and send an Engineer to capture neutral Oil Derricks early.'
+      : '复盘建议：前中期采矿节奏偏慢——保持 2 辆矿车运转，并尽早派工程师占领中立油井建立资金优势。';
+  } else {
+    coachTip = en
+      ? 'Coach Tip: Use [`] 0.25× Slow-Mo to issue [Alt+R] Retreat Repair on wounded veterans and [X] Smart Scatter out of Boss red telegraphs.'
+      : '复盘建议：团战关键时刻按 [`] 切入 0.25× 战术子弹时间，配合 [Alt+R] 倒车撤修保老兵与 [X] 散兵躲避 Boss 红圈！';
+  }
+  return { badges, coachTip, won };
+}
+
 export function resultTable(world) {
   const focusSide = world.humanSide || world.seats[0]?.side || 'player';
   const focusSeat = world.sides[focusSide] || world.seats[0];
@@ -280,17 +321,27 @@ export function resultTable(world) {
       <td>${stats.superFired}</td><td>$${stats.spent}</td><td>$${Math.floor(world.credits[seat.side])}</td></tr>`;
   });
   const chartHtml = buildTimelineChartHtml(world, myTeam, rivalTeam, en);
+  const tac = buildTacticalDebrief(world, focusSide, en);
+  const tacticsHtml = `<div class="debrief-tactics">
+    <div class="dt-head">
+      <span class="dt-kicker">${en ? '🎯 TACTICAL MASTERY & DEBRIEF COACH' : '🎯 本场战术微操高光 · 复盘教练'}</span>
+      ${tac.badges.length ? `<div class="dt-badges">${tac.badges.map(b => `<span class="dt-badge tone-${b.tone}">${b.icon} ${escapeHtml(b.label)} <b>${escapeHtml(b.value)}</b></span>`).join('')}</div>` : ''}
+    </div>
+    <p class="dt-tip">${escapeHtml(tac.coachTip)}</p>
+  </div>`;
   let epilogueHtml = '';
   if (world.campaignState && world.campaignProfile && world.winner === world.teamOf(world.humanSide || world.localSide)) {
     const ep = buildEndingEpilogue(world.campaignProfile, en);
+    const dos = summarizeCampaignDossier(world.campaignProfile, en);
     const vets = (world.campaignProfile.veterans || []).slice(0, 4);
     epilogueHtml = `<div class="debrief-epilogue doc-${world.campaignProfile.doctrine || 'balanced'}">
       <span class="de-badge">${escapeHtml(ep.badge)}</span>
       <h4>${escapeHtml(ep.title)}</h4>
       <p>${escapeHtml(ep.text)}</p>
       ${vets.length ? `<div class="de-vets">${vets.map(v => `<span class="de-vet">★ ${escapeHtml(en ? v.callsignEn : v.callsignZh)} · ${escapeHtml(locItemName(v.type, UNITS[v.type]?.name || v.type))} (${v.kills || 0}K)</span>`).join('')}</div>` : ''}
+      ${dos.memorial.length ? `<div class="de-memorial"><span>🕯 ${en ? 'CAMPAIGN MEMORIAL' : '跨幕英灵碑'}</span>${dos.memorial.map(m => `<em>${escapeHtml(m.callsign)} · ${m.kills}K (${escapeHtml(m.missionName)})</em>`).join('')}</div>` : ''}
     </div>`;
   }
-  return `${kpis}${epilogueHtml}${chronicleHtml}${chartHtml}${bars}<table><caption>${reason} · ${clock(world.tickCount)}</caption><thead><tr><th>${en ? 'Seat' : '席位'}</th><th>${en ? 'Team' : '队伍'}</th>${world.rift ? `<th>${en ? 'Pts' : '队分'}</th>` : ''}
+  return `${kpis}${tacticsHtml}${epilogueHtml}${chronicleHtml}${chartHtml}${bars}<table><caption>${reason} · ${clock(world.tickCount)}</caption><thead><tr><th>${en ? 'Seat' : '席位'}</th><th>${en ? 'Team' : '队伍'}</th>${world.rift ? `<th>${en ? 'Pts' : '队分'}</th>` : ''}
     <th>${en ? 'K / L' : '击毁 / 损失'}</th><th>${en ? 'Value' : '击毁价值'}</th><th>${en ? 'Mined' : '采矿'}</th><th>${en ? 'Built' : '建造'}</th><th>${en ? 'SW' : '超武'}</th><th>${en ? 'Spent' : '军费'}</th><th>${en ? 'Bank' : '余额'}</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
 }

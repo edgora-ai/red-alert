@@ -636,6 +636,9 @@ function renderCampaignDossier() {
   const memorialHtml = summary.memorialCount > 0
     ? `<span>🕯 ${en ? `Fallen ${summary.memorialCount}` : `纪念碑 ${summary.memorialCount}`}</span>`
     : '';
+  const memorialWallHtml = summary.memorial?.length
+    ? `<div class="cd-memorial"><span>🕯 ${en ? 'Fallen Honor:' : '英灵铭刻：'}</span>${summary.memorial.map(m => `<em>${esc(m.callsign)} · ${m.kills}K (${esc(m.missionName)})</em>`).join('')}</div>`
+    : '';
   const resetHtml = summary.hasProgress
     ? `<button type="button" class="cd-reset" id="resetCampaignBtn">${en ? 'Reset Run' : '重置档案'}</button>`
     : '';
@@ -649,7 +652,7 @@ function renderCampaignDossier() {
       </div>
     </div>
     <div class="cd-perk">${esc(summary.perk)}</div>
-    ${rosterHtml}`;
+    ${rosterHtml}${memorialWallHtml}`;
   const resetBtn = el.querySelector('#resetCampaignBtn');
   if (resetBtn) {
     resetBtn.onclick = () => {

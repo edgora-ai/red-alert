@@ -52,6 +52,7 @@ export function tryArmorShatter(world, target, src) {
   if (!SHATTER_WEAPONS.has(src.weapon)) return 1;
   target.shred = TACTIC_RULES.shredMaxStacks - 1;
   target.shredT = TACTIC_RULES.shredDuration;
+  if (world.stats?.[src.side]) world.stats[src.side].shatters = (world.stats[src.side].shatters || 0) + 1;
   if (world.tickCount - (target._lastShatterTick ?? -999) >= 18) {
     target._lastShatterTick = world.tickCount;
     world.fx.push({
@@ -117,6 +118,9 @@ export function applyCombatStatuses(world, target, raw, dtype, src, isFlankCrit 
     if (target.suppressionMeter >= TACTIC_RULES.suppressThreshold) {
       const fresh = !(target.suppressed > 0);
       target.suppressed = Math.max(target.suppressed || 0, TACTIC_RULES.suppressDuration);
+      if (fresh && src?.side && world.stats?.[src.side]) {
+        world.stats[src.side].suppressions = (world.stats[src.side].suppressions || 0) + 1;
+      }
       if (fresh && (target.side === world.humanSide || src?.side === world.humanSide)) {
         world.fx.push({ type: 'suppressedFx', x: target.x, y: target.y, ttl: 16, max: 16 });
         world.events.push({ type: 'suppressed', x: target.x, y: target.y, side: target.side });
@@ -178,6 +182,11 @@ export function updateTacticalStates(world, e, splashDamageFn, applyDamageFn) {
     e.bossSkillCd = Math.max(e.bossSkillCd || 0, 10 * TICK_RATE);
     e.shred = Math.min(TACTIC_RULES.shredMaxStacks, (e.shred || 0) + 2);
     e.shredT = TACTIC_RULES.shredDuration;
+    for (const sId of world.sideIds || []) {
+      if (world.hostile(sId, e.side) && world.stats?.[sId]) {
+        world.stats[sId].interrupts = (world.stats[sId].interrupts || 0) + 1;
+      }
+    }
     world.fx.push({ type: 'emp', side: world.localSide, x: e.x, y: e.y, r: 2.6, ttl: 20, max: 20 });
     world.fx.push({ type: 'bossInterruptFx', x: e.x, y: e.y, ttl: 20, max: 20 });
     world.events.push({ type: 'bossInterrupt', x: e.x, y: e.y, unitType: e.type, kind: tg.kind });
@@ -319,6 +328,9 @@ export function retreatDamagedUnits(world, side, ids = []) {
       world.cmdMove(side, [u.id], tx, ty, 'move', false);
     }
     moved++;
+  }
+  if (moved > 0 && world.stats?.[side]) {
+    world.stats[side].retreats = (world.stats[side].retreats || 0) + 1;
   }
   if (moved > 0 && side === world.humanSide) {
     const first = damaged[0];
