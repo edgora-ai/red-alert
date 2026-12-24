@@ -189,7 +189,25 @@ export function deploySmoke(world, side, ids = []) {
   return false;
 }
 
-// ================== 5. 经典红警一键散兵（躲核弹/炮击/重坦碾压） ==================
+// ================== 5. 经典红警一键散兵（智能躲避 Boss 蓄力红圈 / 核弹 / 空袭 / 炮击） ==================
+
+function collectActiveDangerZones(world, side) {
+  const zones = [];
+  for (const e of world.entities.values()) {
+    if (e.dead || e.kind !== 'unit' || !e.telegraph) continue;
+    if (!world.hostile(side, e.side)) continue;
+    zones.push({ x: e.telegraph.x, y: e.telegraph.y, r: Math.max(2.0, e.telegraph.r || 3.0) });
+  }
+  for (const st of world.airStrikes || []) {
+    if (!world.hostile(side, st.side)) continue;
+    zones.push({ x: st.x, y: st.y, r: Math.max(1.8, st.splash || 2.4) });
+  }
+  for (const st of world.strikes || []) {
+    if (!world.hostile(side, st.side)) continue;
+    zones.push({ x: st.x, y: st.y, r: 5.5 });
+  }
+  return zones;
+}
 
 export function scatterUnits(world, side, ids = []) {
   const units = [];
@@ -201,16 +219,35 @@ export function scatterUnits(world, side, ids = []) {
   if (!units.length) return false;
   const cx = units.reduce((s, u) => s + u.x, 0) / units.length;
   const cy = units.reduce((s, u) => s + u.y, 0) / units.length;
+  const dangerZones = collectActiveDangerZones(world, side);
+  let dodgedTelegraph = false;
 
   units.forEach((u, idx) => {
     if (u.sieged) u.sieged = false;
-    let dx = u.x - cx, dy = u.y - cy;
-    let len = Math.hypot(dx, dy);
-    if (len < 0.15) {
-      const ang = (idx / Math.max(1, units.length)) * Math.PI * 2 + 0.35;
-      dx = Math.cos(ang); dy = Math.sin(ang); len = 1;
+    // V48 智能避红圈：若单位身处敌方 Boss 蓄力圈/空袭/核弹预警内，直接沿预警中心径向向外逃离至安全圈外！
+    let threat = null;
+    for (const z of dangerZones) {
+      if (dist(u.x, u.y, z.x, z.y) <= z.r + 0.65) { threat = z; break; }
     }
-    const step = UNITS[u.type]?.inf ? 2.8 : 3.2;
+    let dx, dy, len, step;
+    if (threat) {
+      dodgedTelegraph = true;
+      dx = u.x - threat.x; dy = u.y - threat.y;
+      len = Math.hypot(dx, dy);
+      if (len < 0.15) {
+        const ang = (idx / Math.max(1, units.length)) * Math.PI * 2 + 0.4;
+        dx = Math.cos(ang); dy = Math.sin(ang); len = 1;
+      }
+      step = Math.max(UNITS[u.type]?.inf ? 2.8 : 3.2, (threat.r + 1.65) - len);
+    } else {
+      dx = u.x - cx; dy = u.y - cy;
+      len = Math.hypot(dx, dy);
+      if (len < 0.15) {
+        const ang = (idx / Math.max(1, units.length)) * Math.PI * 2 + 0.35;
+        dx = Math.cos(ang); dy = Math.sin(ang); len = 1;
+      }
+      step = UNITS[u.type]?.inf ? 2.8 : 3.2;
+    }
     let tx = clamp(u.x + (dx / len) * step, 1.2, world.w - 1.2);
     let ty = clamp(u.y + (dy / len) * step, 1.2, world.h - 1.2);
     const def = UNITS[u.type];
@@ -225,6 +262,9 @@ export function scatterUnits(world, side, ids = []) {
   });
   if (side === world.humanSide) {
     world.fx.push({ type: 'pulse', side, x: cx, y: cy, r: 2.4, ttl: 14, max: 14 });
+    if (dodgedTelegraph) {
+      world.fx.push({ type: 'dodgeFx', x: cx, y: cy, ttl: 18, max: 18 });
+    }
     world.events.push({ type: 'move', heavy: world.idsHeavy(units.map(u => u.id)), unitClass: world.idsVoiceClass(units.map(u => u.id)) });
   }
   return true;

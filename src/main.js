@@ -4,7 +4,7 @@
 import { TICK_RATE, GAME_MODES } from './config.js';
 import { createMatch, matchMinutes } from './sim/match.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from './sim/campaign.js';
-import { archiveMissionOutcome } from './sim/campaignCarry.js';
+import { archiveMissionOutcome, summarizeCampaignDossier } from './sim/campaignCarry.js';
 import { deserializeMatch, saveSnapshotToStorage, loadSnapshotFromStorage, clearSavedSnapshot } from './sim/snapshot.js';
 import {
   attachReplayRecorder, createReplayPlayer, encodeReplayCode, decodeReplayCode,
@@ -13,12 +13,12 @@ import {
 import { createLockstepController } from './sim/lockstep.js';
 import { getDailyChallenge } from './sim/daily.js';
 import { TALENT_BRANCHES, COMMANDER_TALENTS, talentUpgradeCost, totalSpentMerit, totalTalentPoints } from './sim/talents.js';
-import { loadCareer, CAREER_MEDALS, upgradeTalent, resetTalents, loadCampaignProfile, saveCampaignProfile } from './progression.js';
+import { loadCareer, CAREER_MEDALS, upgradeTalent, resetTalents, loadCampaignProfile, saveCampaignProfile, resetCampaignProfile } from './progression.js';
 import { presetSeats } from './sim/roster.js';
 import { setupLobby, describeSeats } from './render/lobby.js';
 import { setupLanLobby, updateLanHudBadge } from './render/lanLobby.js';
 import { Renderer } from './render/renderer.js';
-import { DramaHUD } from './render/drama.js';
+import { DramaHUD, portraitSvg } from './render/drama.js';
 import { OnboardingCoach } from './render/onboarding.js';
 import { Minimap } from './render/minimap.js';
 import { Input } from './render/input.js';
@@ -121,7 +121,7 @@ game.onToggleSlowMo = () => {
   if (!world || world.winner || world.observing || world.replaying || lockstep) return false;
   game.tacticalSlow = !game.tacticalSlow;
   document.body?.classList?.toggle('tactical-slow', game.tacticalSlow);
-  sound?.play?.({ type: 'select' });
+  sound?.setTacticalSlow?.(game.tacticalSlow);
   ui?.updateSlowMoHud?.();
   return game.tacticalSlow;
 };
@@ -129,12 +129,14 @@ document.getElementById('slowMoBtn')?.addEventListener('click', () => game.onTog
 game.onMatchEnded = () => {
   game.tacticalSlow = false;
   document.body?.classList?.remove('tactical-slow');
+  sound?.setTacticalSlow?.(false, true);
   // V47 战役结算自动持久化跨幕王牌老兵连队、指挥官路线与阵亡纪念碑
   if (world?.mode?.campaign && world.campaignState && !world.replaying && !isHeadless && !isDemo) {
     const won = world.winner === world.teamOf(world.humanSide || world.localSide);
     const archived = archiveMissionOutcome(world.campaignProfile || loadCampaignProfile(), world, world.campaignState.missionId, won);
     world.campaignProfile = archived;
     saveCampaignProfile(archived);
+    renderCampaignDossier();
   }
   if (!replayRecorder || world?.replaying) return lastFinishedReplay;
   replayRecorder.stop();
@@ -167,6 +169,7 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
     smartIntent: null, alertTtl: 0, vignette: 0, userCam: false, userPlay: false, speedIdx: 1,
   });
   document.body?.classList?.remove('tactical-slow');
+  sound?.setTacticalSlow?.(false, true);
   game.selection.clear();
   game.markers.length = 0;
   const me = world.localSide;
@@ -519,6 +522,7 @@ function updateRules() {
   document.getElementById('riftHelp').hidden = !mode.rift;
   const campPicker = document.getElementById('campaignPicker');
   if (campPicker) campPicker.hidden = !mode.campaign;
+  if (mode.campaign) renderCampaignDossier();
   const activeMission = mode.campaign ? CAMPAIGN_MISSIONS[document.querySelector('.mission-btn.active')?.dataset.mission || 'bridge_hold'] : null;
   if (activeMission) {
     for (const mBtn of document.querySelectorAll('.map-btn')) {
@@ -607,6 +611,64 @@ if (mapParam && document.querySelector(`.map-btn[data-map="${mapParam}"]`)) {
 const career = loadCareer();
 const careerBadge = document.getElementById('careerBadge');
 const careerDialog = document.getElementById('careerDialog');
+function renderCampaignDossier() {
+  const el = document.getElementById('campaignDossier');
+  const profile = loadCampaignProfile();
+  const en = isEn();
+  const summary = summarizeCampaignDossier(profile, en);
+  const completedSet = new Set(summary.completed);
+  for (const btn of document.querySelectorAll('.mission-btn[data-mission]')) {
+    btn.classList.toggle('is-cleared', completedSet.has(btn.dataset.mission));
+  }
+  if (!el) return;
+  el.className = `campaign-dossier tone-${summary.tone}`;
+  const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const rosterHtml = summary.veterans.length
+    ? `<div class="cd-roster">${summary.veterans.map(v => `
+      <div class="cd-vet">
+        <span class="cd-vet-ico">${portraitSvg(v.portrait)}</span>
+        <div class="cd-vet-info">
+          <strong>${esc(v.callsign)}</strong>
+          <small>Lv${v.level} · ${en ? `${v.kills} Kills · Tour #${v.tours}` : `${v.kills} 击杀 · 第${v.tours}次出征`}</small>
+        </div>
+      </div>`).join('')}</div>`
+    : `<div class="cd-empty">${en ? 'Surviving Lv2/Lv3 veterans carry over automatically into your next campaign mission.' : '战役存活的 Lv2/Lv3 老兵将自动携带姓名与军衔跨幕空降至下一关！'}</div>`;
+  const memorialHtml = summary.memorialCount > 0
+    ? `<span>🕯 ${en ? `Fallen ${summary.memorialCount}` : `纪念碑 ${summary.memorialCount}`}</span>`
+    : '';
+  const resetHtml = summary.hasProgress
+    ? `<button type="button" class="cd-reset" id="resetCampaignBtn">${en ? 'Reset Run' : '重置档案'}</button>`
+    : '';
+  el.innerHTML = `
+    <div class="cd-head">
+      <span class="cd-doctrine">${esc(summary.badge)}</span>
+      <div class="cd-meta">
+        <span>${en ? 'Acts' : '进度'} <strong>${summary.completedCount}/${summary.totalActs}</strong></span>
+        ${memorialHtml}
+        ${resetHtml}
+      </div>
+    </div>
+    <div class="cd-perk">${esc(summary.perk)}</div>
+    ${rosterHtml}`;
+  const resetBtn = el.querySelector('#resetCampaignBtn');
+  if (resetBtn) {
+    resetBtn.onclick = () => {
+      if (!resetBtn.classList.contains('confirming')) {
+        resetBtn.classList.add('confirming');
+        resetBtn.textContent = en ? 'Confirm?' : '确认重置?';
+        clearTimeout(renderCampaignDossier._resetTimer);
+        renderCampaignDossier._resetTimer = setTimeout(() => {
+          resetBtn.classList.remove('confirming');
+          resetBtn.textContent = en ? 'Reset Run' : '重置档案';
+        }, 4000);
+        return;
+      }
+      clearTimeout(renderCampaignDossier._resetTimer);
+      resetCampaignProfile();
+      renderCampaignDossier();
+    };
+  }
+}
 function renderDailyCard() {
   const dailyBtn = document.getElementById('dailyBtn');
   if (!dailyBtn) return;
@@ -727,6 +789,7 @@ function syncCareerBadge() {
 game.onCareerUpdated = () => {
   syncCareerBadge();
   renderDailyCard();
+  renderCampaignDossier();
 };
 if (careerBadge) {
   syncCareerBadge();
@@ -759,6 +822,7 @@ function switchLanguage(nextLang = null, audition = false) {
   sound?.setLang?.(lang);
   syncCareerBadge();
   renderDailyCard();
+  renderCampaignDossier();
   if (careerDialog?.open) renderCareerDialog();
   if (keybindDialog?.open) renderKeybindGrid();
   if (document.getElementById('replayDialog')?.open) renderReplayDialog();

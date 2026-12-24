@@ -129,6 +129,7 @@ export class Sound {
     this.bpm = 98;
     this.musicTheme = 'allied';
     this.musicPaused = false;
+    this.tacticalSlow = false;
     this.sceneState = { mapType: 'standard', tod: 'day', weather: 'clear', waterProx: 0 };
     this.ambEventT = 2.4;
     this.ambience = null;
@@ -149,6 +150,34 @@ export class Sound {
   setMusicTheme(theme) {
     if (!Object.hasOwn(MUSIC_THEMES, theme) || this.musicTheme === theme) return;
     this.musicTheme = theme;
+  }
+
+  // V48 0.25× 战术子弹时间听觉时间膨胀（低通潜航滤波 + 进出时间伸缩低音滑降/回弹）
+  setTacticalSlow(on, silent = false) {
+    const next = !!on;
+    const changed = this.tacticalSlow !== next;
+    this.tacticalSlow = next;
+    if (!this.ctx) return next;
+    const t = this.ctx.currentTime;
+    if (this.musicFilter?.frequency) {
+      const targetFreq = next ? 880 : 22000;
+      if (typeof this.musicFilter.frequency.setTargetAtTime === 'function') {
+        this.musicFilter.frequency.setTargetAtTime(targetFreq, t, next ? 0.14 : 0.18);
+      } else {
+        this.musicFilter.frequency.value = targetFreq;
+      }
+    }
+    if (!silent && changed && !this.settings.muted && this.settings.sfx > 0.05) {
+      if (next) {
+        this.tone({ freq: 340, slideTo: 48, dur: 0.34, type: 'sine', gain: 0.32, vary: false });
+        this.whoosh(0.32, 2400, 260, 0.26, this.sfxBus, 0.01);
+        this.tone({ freq: 1180, slideTo: 320, dur: 0.18, type: 'triangle', gain: 0.08, delay: 0.02, vary: false });
+      } else {
+        this.tone({ freq: 68, slideTo: 440, dur: 0.22, type: 'triangle', gain: 0.22, vary: false });
+        this.whoosh(0.22, 360, 2600, 0.20, this.sfxBus, 0.01);
+      }
+    }
+    return next;
   }
 
   prewarmVoices() {
@@ -312,7 +341,16 @@ export class Sound {
     this.ambienceBus.connect(this.master);
 
     this.musicBus = ctx.createGain();
-    this.musicBus.connect(this.master);
+    if (ctx.createBiquadFilter) {
+      this.musicFilter = ctx.createBiquadFilter();
+      this.musicFilter.type = 'lowpass';
+      this.musicFilter.frequency.value = 22000;
+      this.musicFilter.Q.value = 0.7;
+      this.musicBus.connect(this.musicFilter).connect(this.master);
+    } else {
+      this.musicFilter = null;
+      this.musicBus.connect(this.master);
+    }
 
     // 独立离线语音总线（绕过 sfx 软削波保持咬字清晰，接入主总线动态压限器）
     this.voiceBus = ctx.createGain();
@@ -592,7 +630,8 @@ export class Sound {
     this.eventHeat = Math.max(0, this.eventHeat - dt * 0.28);
     this.heat += (Math.min(1, this.eventHeat) - this.heat) * Math.min(1, dt * 2.2);
     const theme = MUSIC_THEMES[this.musicTheme] || MUSIC_THEMES.allied;
-    const targetBpm = theme.baseBpm + Math.max(0, this.heat - 0.35) * theme.boostBpm;
+    const rawBpm = theme.baseBpm + Math.max(0, this.heat - 0.35) * theme.boostBpm;
+    const targetBpm = this.tacticalSlow ? rawBpm * 0.78 : rawBpm;
     if (Math.abs(targetBpm - this.bpm) > 0.2) {
       this.bpm = targetBpm;
       this.delay.delayTime.setTargetAtTime(60 / this.bpm / 2, this.ctx.currentTime, 1.5);
@@ -885,6 +924,80 @@ export class Sound {
         this.tone({ freq: 123.5, slideTo: 114, dur: 0.86, type: 'sawtooth', gain: 0.17, delay: 0.18, lp: 880, vary: false });
         this.strikeSiren(S(e.x, e.y));
         this.playVoice('boss_kirov', { urgent: true });
+        break;
+      }
+      case 'bossPhase': {
+        // V48 Boss 50% 血量二阶段觉醒：切入 Boss 决战原声 + 电影级铜管过载轰鸣 (BRAAAM) + 高压电弧
+        this.setMusicTheme('boss');
+        this.duckBuses(0.48, 0.54, 0.95, 0.6);
+        const out = S(e.x, e.y);
+        this.thump(54, 0.75, 0.96, out, 0);
+        this.tone({ freq: 73.4, slideTo: 68, dur: 1.05, type: 'sawtooth', gain: 0.28, lp: 620, out, vary: false });
+        this.tone({ freq: 146.8, slideTo: 138, dur: 0.9, type: 'sawtooth', gain: 0.16, delay: 0.08, lp: 1080, out, vary: false });
+        this.whoosh(0.55, 420, 2600, 0.44, out, 0.04);
+        this.eventHeat = 1.25;
+        break;
+      }
+      case 'bossTelegraph': {
+        // V48 旗舰地面蓄力红圈预警：等离子电容升频蓄能 + 双响危险雷达提示
+        const now = this.ctx.currentTime;
+        if (now - (this.last.bossTelegraph || 0) < 0.8) break;
+        this.last.bossTelegraph = now;
+        const out = S(e.x, e.y);
+        this.tone({ freq: 480, slideTo: 1320, dur: 0.55, type: 'sawtooth', gain: 0.14, lp: 2400, out, vary: false });
+        this.tone({ freq: 1040, dur: 0.075, type: 'square', gain: 0.11, delay: 0.06, lp: 2800, out, vary: false });
+        this.tone({ freq: 1280, dur: 0.085, type: 'square', gain: 0.12, delay: 0.20, lp: 3000, out, vary: false });
+        this.eventHeat = Math.min(1.25, this.eventHeat + 0.22);
+        break;
+      }
+      case 'bossInterrupt': {
+        // V48 EMP / 磁暴打断 Boss 蓄力：高压失稳脆裂 + 凯旋和弦 + 破甲反馈
+        this.duckBuses(0.58, 0.7, 0.65, 0.4);
+        const out = S(e.x, e.y);
+        this.noise({ dur: 0.16, type: 'highpass', freq: 2900, gain: 0.52, out });
+        this.tone({ freq: 1620, slideTo: 150, dur: 0.36, type: 'sawtooth', gain: 0.22, lp: 3200, out, vary: false });
+        this.fanfare([523, 659, 784, 1046], 0.065, 'triangle');
+        this.killConfirm();
+        break;
+      }
+      case 'shatterCrit': {
+        // V48 满层破甲爆裂处决：钢甲裂解清脆爆鸣 + 穿透重锤
+        const now = this.ctx.currentTime;
+        if (now - (this.last.shatterCrit || 0) < 0.14) break;
+        this.last.shatterCrit = now;
+        const out = S(e.x, e.y);
+        this.noise({ dur: 0.09, type: 'highpass', freq: 3400, gain: 0.44, out });
+        this.tone({ freq: 1740, slideTo: 260, dur: 0.16, type: 'sawtooth', gain: 0.16, lp: 3800, out });
+        this.thump(96, 0.22, 0.62, out, 0.01);
+        this.eventHeat = Math.min(1.25, this.eventHeat + 0.14);
+        break;
+      }
+      case 'doctrineShift': {
+        // V48 战役仁帅 vs 铁腕路线抉择专属仪式音效
+        if (e.doctrine === 'guardian') {
+          this.fanfare([523.25, 659.25, 783.99, 1046.5], 0.095, 'sine');
+          this.tone({ freq: 261.6, dur: 0.55, type: 'triangle', gain: 0.14, vary: false });
+        } else {
+          this.thump(62, 0.48, 0.85, this.sfxBus, 0);
+          this.tone({ freq: 82.4, slideTo: 78, dur: 0.56, type: 'sawtooth', gain: 0.22, lp: 780, vary: false });
+          this.tone({ freq: 123.5, slideTo: 118, dur: 0.48, type: 'sawtooth', gain: 0.14, delay: 0.06, lp: 1020, vary: false });
+          this.noise({ dur: 0.12, type: 'bandpass', freq: 1650, gain: 0.34, delay: 0.02 });
+        }
+        break;
+      }
+      case 'retreatRepair': {
+        // V48 一键伤撤指令：战术倒车双响哨 + 无线电回执
+        const out = S(e.x, e.y);
+        this.tone({ freq: 560, slideTo: 420, dur: 0.08, type: 'triangle', gain: 0.14, out, vary: false });
+        this.tone({ freq: 560, slideTo: 420, dur: 0.09, type: 'triangle', gain: 0.14, delay: 0.11, out, vary: false });
+        break;
+      }
+      case 'suppressed': {
+        const now = this.ctx.currentTime;
+        if (now - (this.last.suppressed || 0) < 0.45) break;
+        this.last.suppressed = now;
+        const out = S(e.x, e.y);
+        this.noise({ dur: 0.06, type: 'bandpass', freq: 2200, freqEnd: 900, gain: 0.16, out });
         break;
       }
       case 'win': this.jingle(true); this.playVoice('victory', { urgent: true }); break;

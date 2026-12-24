@@ -8,7 +8,7 @@ import { entityOnHighGround, damageBridgesInRadius } from './terrainOps.js';
 import { clearGarrisonOccupants } from './garrison.js';
 import { COMBO_RULES, SMOKE_RULES, isInSmoke, findPrismSupporters } from './teamplay.js';
 import { igniteForestAround } from './environment.js';
-import { TACTIC_RULES, scoreTargetPriority, applyCombatStatuses } from './combatTactics.js';
+import { TACTIC_RULES, scoreTargetPriority, applyCombatStatuses, tryArmorShatter } from './combatTactics.js';
 
 const AIR_ALT = { ghost: 1.05, reaper: 1.45, gunship: 1.6, kirov: 2.2, carrier: 2.8 };
 export function unitAirAlt(e) {
@@ -456,10 +456,15 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
   if (!opts?.noFlank && target.kind === 'unit' && !world.unitDef(target)?.fly && isInSmoke(world, target.x, target.y)) {
     damage *= SMOKE_RULES.dmgMul;
   }
-  // V47 步兵伏地压制轻掩体减伤（子弹 -15%）& 重甲熔甲破防易伤（每层 +10%，满 3 层 +30%）
+  // V47/V48 步兵伏地压制轻掩体减伤（子弹 -15%）& 重甲熔甲破防易伤（每层 +10%，满 3 层 +30%）+ 精准穿甲「破甲爆裂」
+  let didShatter = false;
   if (target.kind === 'unit') {
     if (target.suppressed > 0 && dtype === 'bullet') damage *= TACTIC_RULES.suppressCoverDmgMul;
     if (target.shred > 0) damage *= 1 + target.shred * TACTIC_RULES.shredDmgPerStack;
+    if (!opts?.noCombo) {
+      const shMul = tryArmorShatter(world, target, src);
+      if (shMul > 1) { damage *= shMul; didShatter = true; }
+    }
   }
   // PR #26 元素团战连携「⚡ 超导破甲」：目标处于 EMP/磁暴瘫痪态被重炮/导弹/光棱命中 → +35% 爆伤 + 感生电弧溅射！
   const canSuperconduct = !opts?.noCombo && src && target.stun > 0
@@ -567,7 +572,7 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
     });
   }
   if (world.unitDef(target)?.stealth) target.cloak = Math.max(target.cloak || 0, 45); // 受击显形 1.5s
-  if (damage > 0) applyCombatStatuses(world, target, raw, dtype, src, isFlankCrit);
+  if (damage > 0) applyCombatStatuses(world, target, raw, dtype, src, isFlankCrit, didShatter);
   world.onDamaged(target, src);
   if (target.hp <= 0) world.killEntity(target, src);
 }
