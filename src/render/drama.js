@@ -138,21 +138,35 @@ export class DramaHUD {
     if (this.comboEl) { this.comboEl.hidden = true; this.comboEl.className = ''; }
   }
 
-  showEva({ speaker = 'eva', callsign = 'EVA · 战术情报中枢', tone = 'ally', title = '', text = '' }, duration = 6.2) {
+  showEva(payload, duration = 6.2) {
     if (!this.commsEl) return;
+    const {
+      speaker = 'eva',
+      callsign = 'EVA · 战术情报中枢',
+      callsignEn = null,
+      tone = 'ally',
+      title = '',
+      titleEn = null,
+      text = '',
+      textEn = null,
+    } = payload || {};
+    this._lastEva = { speaker, callsign, callsignEn, tone, title, titleEn, text, textEn };
+    const en = isEn();
     if (this.portraitEl) this.portraitEl.innerHTML = PORTRAITS[speaker] || PORTRAITS.eva;
-    if (this.callsignEl) this.callsignEl.textContent = locText(callsign);
-    if (this.titleEl) this.titleEl.textContent = locText(title);
-    if (this.textEl) this.textEl.textContent = locText(text);
+    if (this.callsignEl) this.callsignEl.textContent = en ? (callsignEn || locText(callsign)) : callsign;
+    if (this.titleEl) this.titleEl.textContent = en ? (titleEn || locText(title)) : title;
+    if (this.textEl) this.textEl.textContent = en ? (textEn || locText(text)) : text;
     this.commsEl.className = `tone-${tone} show`;
     this.commsEl.hidden = false;
     this.commsTtl = duration;
   }
 
-  showBanner(level, title, sub = '', duration = 4.2) {
+  showBanner(level, title, sub = '', duration = 4.2, enPair = null) {
     if (!this.bannerEl) return;
-    if (this.bannerTitleEl) this.bannerTitleEl.textContent = locText(title);
-    if (this.bannerSubEl) this.bannerSubEl.textContent = locText(sub);
+    this._lastBanner = { level, title, sub, titleEn: enPair?.titleEn || null, subEn: enPair?.subEn || null };
+    const en = isEn();
+    if (this.bannerTitleEl) this.bannerTitleEl.textContent = en ? (this._lastBanner.titleEn || locText(title)) : title;
+    if (this.bannerSubEl) this.bannerSubEl.textContent = en ? (this._lastBanner.subEn || locText(sub)) : sub;
     this.bannerEl.className = `lvl-${level} show`;
     this.bannerEl.hidden = false;
     this.bannerTtl = duration;
@@ -160,6 +174,7 @@ export class DramaHUD {
 
   showCombo(count, label, bounty, tier = 1) {
     if (!this.comboEl) return;
+    this._lastCombo = { count, label, bounty, tier };
     if (this.comboCountEl) this.comboCountEl.textContent = `×${count}`;
     if (this.comboLabelEl) this.comboLabelEl.textContent = locText(label);
     if (this.comboBountyEl) this.comboBountyEl.textContent = `+$${bounty}`;
@@ -170,6 +185,7 @@ export class DramaHUD {
 
   setObjective(act, name, stage, total, text, bonusText = null, bonusDone = false) {
     if (!this.objEl) return;
+    this._lastObj = { act, name, stage, total, text, bonusText, bonusDone };
     if (this.objActEl) this.objActEl.textContent = `${locText(act)} · ${locText(name)} (${stage}/${total})`;
     if (this.objTextEl) this.objTextEl.textContent = locText(text);
     this.objEl.hidden = false;
@@ -180,19 +196,45 @@ export class DramaHUD {
     }
   }
 
+  // V56 局内中英切换时即时重译正在显示的 EVA 电台、横幅、连杀条与战役目标，杜绝零星汉字残留
+  refreshLanguage() {
+    if (this._lastEva && this.commsEl && !this.commsEl.hidden) {
+      const e = this._lastEva, en = isEn();
+      if (this.callsignEl) this.callsignEl.textContent = en ? (e.callsignEn || locText(e.callsign)) : e.callsign;
+      if (this.titleEl) this.titleEl.textContent = en ? (e.titleEn || locText(e.title)) : e.title;
+      if (this.textEl) this.textEl.textContent = en ? (e.textEn || locText(e.text)) : e.text;
+    }
+    if (this._lastBanner && this.bannerEl && !this.bannerEl.hidden) {
+      const b = this._lastBanner, en = isEn();
+      if (this.bannerTitleEl) this.bannerTitleEl.textContent = en ? (b.titleEn || locText(b.title)) : b.title;
+      if (this.bannerSubEl) this.bannerSubEl.textContent = en ? (b.subEn || locText(b.sub)) : b.sub;
+    }
+    if (this._lastCombo && this.comboEl && !this.comboEl.hidden && this.comboLabelEl) {
+      this.comboLabelEl.textContent = locText(this._lastCombo.label);
+    }
+    if (this._lastObj && this.objEl && !this.objEl.hidden) {
+      const o = this._lastObj;
+      if (this.objActEl) this.objActEl.textContent = `${locText(o.act)} · ${locText(o.name)} (${o.stage}/${o.total})`;
+      if (this.objTextEl) this.objTextEl.textContent = locText(o.text);
+      if (this.bonusEl && o.bonusText) this.bonusEl.textContent = locText(o.bonusText);
+    }
+  }
+
   consumeEvents(events, world) {
     if (!events?.length) return;
     for (const e of events) {
       if (e.type === 'eva') {
         this.showEva(e);
       } else if (e.type === 'characterComms') {
-        const en = isEn();
         this.showEva({
           speaker: e.speaker || 'armor',
-          callsign: en ? e.callsignEn : e.callsignZh,
+          callsign: e.callsignZh,
+          callsignEn: e.callsignEn,
           tone: e.tone || 'ally',
-          title: en ? e.titleEn : e.titleZh,
-          text: en ? e.lineEn : e.lineZh,
+          title: e.titleZh,
+          titleEn: e.titleEn,
+          text: e.lineZh,
+          textEn: e.lineEn,
         }, 6.8);
       } else if (e.type === 'dramaBanner') {
         this.showBanner(e.level || 'info', e.title, e.sub);
@@ -217,17 +259,19 @@ export class DramaHUD {
           }
         }
       } else if (e.type === 'promote' && e.level >= 2 && e.side === world?.humanSide) {
-        const name = locItemName(e.unitType, UNITS[e.unitType]?.name || (isEn() ? 'Combat Unit' : '作战单位'));
+        const nameZh = UNITS[e.unitType]?.name || '作战单位';
+        const nameEn = locItemName(e.unitType, nameZh);
         this.showBanner('gold',
-          isEn() ? `★ ACE PROMOTION · ${name} LV3 ELITE` : `★ 王牌授勋 · ${name} 晋升 Lv3 精英`,
-          isEn() ? 'Unlocked golden firepower boost, critical penetration & Ace halo!' : '解锁赤金强化火力、暴击穿透与贴地王牌光环！', 4.2);
+          `★ 王牌授勋 · ${nameZh} 晋升 Lv3 精英`,
+          '解锁赤金强化火力、暴击穿透与贴地王牌光环！', 4.2,
+          { titleEn: `★ ACE PROMOTION · ${nameEn} LV3 ELITE`, subEn: 'Unlocked golden firepower boost, critical penetration & Ace halo!' });
         if (!this.aceAnnounced) {
           this.aceAnnounced = true;
           this.showEva({
-            speaker: 'eva', callsign: isEn() ? 'EVA · CITATION' : 'EVA · 荣誉授勋频道', tone: 'gold',
-            title: isEn() ? 'First Lv3 Elite Ace Promoted' : '首位 Lv3 精英王牌诞生',
-            text: isEn() ? `${name} reached Lv3 Elite Ace rank with upgraded firepower and golden chevron halo.`
-              : `${name} 在激战中晋升为最高级 Lv3 精英王牌！火力弹道全面强化并获得地面金环标识。`,
+            speaker: 'eva', callsign: 'EVA · 荣誉授勋频道', callsignEn: 'EVA · CITATION', tone: 'gold',
+            title: '首位 Lv3 精英王牌诞生', titleEn: 'First Lv3 Elite Ace Promoted',
+            text: `${nameZh} 在激战中晋升为最高级 Lv3 精英王牌！火力弹道全面强化并获得地面金环标识。`,
+            textEn: `${nameEn} reached Lv3 Elite Ace rank with upgraded firepower and golden chevron halo.`,
           }, 5.4);
         }
       } else if (e.type === 'cameraFocus') {

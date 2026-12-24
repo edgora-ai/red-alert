@@ -1241,6 +1241,16 @@ export class UI {
     this.lastGroupKey = '';
     this.lastModuleOfferKey = '';
     this.lastModuleBadgesKey = '';
+    this._aceSig = '';
+    this._swSig = '';
+    this._bossSig = '';
+    this._aimSig = '';
+    this._alertSig = '';
+    this._advSig = '';
+    this._prodStripSig = '';
+    if (this._lastMsgRaw && this.el.msg && this.msgTtl > 0) {
+      this.el.msg.textContent = locText(this._lastMsgRaw);
+    }
     this.scoreboard.setOpen(!this.scoreboard.board.hidden);
     const w = this.world;
     if (this.el.diffBadge && w) {
@@ -1677,11 +1687,13 @@ export class UI {
         : (w.spectating ? '全图观战 · 点席位定位基地，空格跳转交战区' : '你已出局 · 继续观看队友作战');
       this.el.msg.style.opacity = 1;
     } else if (msgs.length) {
-      this.el.msg.textContent = locText(msgs[msgs.length - 1].text);
+      this._lastMsgRaw = msgs[msgs.length - 1].text;
+      this.el.msg.textContent = locText(this._lastMsgRaw);
       this.el.msg.style.opacity = 1;
       this.msgTtl = 36; // ~3.6s
     } else if (this.msgTtl > 0 && --this.msgTtl === 0) {
       this.el.msg.style.opacity = 0;
+      this._lastMsgRaw = null;
     }
 
     // 受击警报横幅（game.alertTtl 由 main 驱动衰减；敌方超武预警期间强制显示）
@@ -1758,6 +1770,7 @@ export class UI {
       this.updateAceSquadBar();
       this.updateBossBar();
       this.updateAimBanner();
+      this.layoutHudStacks();
     } else {
       if (this.el.cmdDock) this.el.cmdDock.hidden = true;
       if (this.el.groupBar) this.el.groupBar.hidden = true;
@@ -2348,30 +2361,20 @@ export class UI {
               this.updateDock();
             };
           }
-          // V47 同步在全息电台通讯窗内提供交互路线快捷按钮（双通道直达剧情抉择）
+          // V56：底部已完整展示带 F5/F6/F7 热键的 3 选 1 战术卡时，不再在左上角敌方电台里重复塞 2 个阉割版按钮，避免新手困惑
           if (this.el.evaChoices) {
-            const docOpts = pending.options.filter(o => o.doctrine);
-            if (docOpts.length >= 2) {
-              this.el.evaChoices.innerHTML = docOpts.map(o =>
-                `<button type="button" class="doc-${o.doctrine}" data-choice="${o.id}">${en ? (o.nameEn || o.id) : o.name}</button>`,
-              ).join('');
-              this.el.evaChoices.hidden = false;
-              for (const b of this.el.evaChoices.querySelectorAll('button[data-choice]')) {
-                b.onclick = () => {
-                  this.game.userPlay = true;
-                  this.world.issueCommand(this.world.localSide, { type: 'pickChoice', id: b.dataset.choice });
-                  this.updateDock();
-                };
-              }
-            } else {
-              this.el.evaChoices.hidden = true;
-              this.el.evaChoices.innerHTML = '';
-            }
+            this.el.evaChoices.hidden = true;
+            this.el.evaChoices.innerHTML = '';
           }
         } else {
           tp.innerHTML = '';
           if (this.el.evaChoices) { this.el.evaChoices.hidden = true; this.el.evaChoices.innerHTML = ''; }
         }
+      }
+      // V56：三选一浮层弹出时自动让位隐藏左下角新手特训卡，彻底杜绝 45×132px 重叠遮字；选完自动恢复
+      const obCard = typeof document !== 'undefined' ? document.getElementById('onboardCard') : null;
+      if (obCard && this.game?.onboarding?.active) {
+        obCard.hidden = !!pending;
       }
     }
   }
@@ -2583,10 +2586,13 @@ export class UI {
     if (!rows.length) { this._aceSig = ''; return; }
     const evaEl = document.getElementById('evaComms');
     const objEl = document.getElementById('campaignObj');
+    const swEl = this.el.swTimers;
     const evaOpen = !!(evaEl && !evaEl.hidden);
     const objOpen = !!(objEl && !objEl.hidden);
+    const swOpen = !!(swEl && !swEl.hidden);
     el.classList.toggle('below-eva', evaOpen);
     el.classList.toggle('below-obj', !evaOpen && objOpen);
+    el.classList.toggle('below-sw', !evaOpen && swOpen);
     const selSig = rows.map(r => `${r.id}:${this.game.selection.has(r.id) ? 1 : 0}:${Math.round(r.hpPct / 3)}:${r.shieldPct ?? ''}:${r.shred}:${r.suppressed ? 1 : 0}:${r.skillReady ? 1 : 0}:${r.kills}`).join('|');
     const sig = `${en}|${selSig}`;
     if (this._aceSig === sig) return;
@@ -2743,4 +2749,61 @@ export class UI {
       + `<span class="ab-badge${data.hot ? ' hot' : ''}">${data.badge}</span>`
       + `<button type="button" class="ab-cancel" aria-label="${en ? 'Cancel targeting' : '取消瞄准'}">×</button>`;
   }
+
+  // V56 左上角与顶部中央动态无重叠排布器（杜绝超武倒计时×王牌栏、剧情横幅×子弹时间条任何组合撞车）
+  layoutHudStacks() {
+    if (typeof document === 'undefined') return;
+    layoutTopLeftHud(document);
+    layoutTopCenterHud(document);
+  }
+}
+
+export function layoutTopLeftHud(doc) {
+  if (!doc) return {};
+  const specs = [
+    { id: 'campaignObj', fallbackH: 28, gap: 4 },
+    { id: 'campaignBonus', fallbackH: 23, gap: 8 },
+    { id: 'swTimers', fallbackH: 58, gap: 8 },
+    { id: 'evaComms', fallbackH: 108, gap: 8 },
+    { id: 'aceSquadBar', fallbackH: 52, gap: 8 },
+  ];
+  let y = 12;
+  const tops = {};
+  for (const s of specs) {
+    const el = doc.getElementById?.(s.id);
+    if (!el || el.hidden || el.classList?.contains?.('hidden')) continue;
+    if (el.style) el.style.top = `${y}px`;
+    tops[s.id] = y;
+    const h = (el.offsetHeight && el.offsetHeight > 4) ? el.offsetHeight : s.fallbackH;
+    y += h + s.gap;
+  }
+  return tops;
+}
+
+export function layoutTopCenterHud(doc) {
+  if (!doc) return {};
+  const slowEl = doc.getElementById?.('slowMoBanner');
+  const aimEl = doc.getElementById?.('aimBanner');
+  const dramaEl = doc.getElementById?.('dramaBanner');
+  const slowOpen = !!(slowEl && !slowEl.hidden);
+  const aimOpen = !!(aimEl && !aimEl.hidden);
+  const tops = {};
+  let y = 10;
+  if (slowOpen) {
+    if (slowEl.style) slowEl.style.top = `${y}px`;
+    tops.slowMoBanner = y;
+    y += ((slowEl.offsetHeight && slowEl.offsetHeight > 4) ? slowEl.offsetHeight : 28) + 6;
+  }
+  if (aimOpen) {
+    const aimTop = Math.max(12, y);
+    if (aimEl.style) aimEl.style.top = `${aimTop}px`;
+    tops.aimBanner = aimTop;
+    y = aimTop + ((aimEl.offsetHeight && aimEl.offsetHeight > 4) ? aimEl.offsetHeight : 44) + 6;
+  }
+  if (dramaEl && !dramaEl.hidden) {
+    const dTop = Math.max(12, y);
+    if (dramaEl.style) dramaEl.style.top = `${dTop}px`;
+    tops.dramaBanner = dTop;
+  }
+  return tops;
 }
