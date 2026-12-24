@@ -516,6 +516,7 @@ export class Input {
       const onlyEngHijack = units.every(u => UNITS[u.type]?.capture) && isHijackableChassis(w, me, target);
       w.issueCommand(me, { type: onlyEngHijack ? 'hijack' : 'attack', ids, targetId: target.id, queued });
       this.game.markers.push({ x: wx, y: wy, type: onlyEngHijack ? 'special' : 'attack', ttl: 30, max: 30 });
+      this.renderer?.livingActors?.onEntitySpoke?.(units[0], this.renderer.livingContext?.(this.sound));
       return;
     }
     // PR #23 可破坏跨河桥梁交互：
@@ -554,6 +555,7 @@ export class Input {
     const am = this.attackMove ? 'attackmove' : 'move';
     w.issueCommand(me, { type: am, ids, x: wx, y: wy, queued });
     this.game.markers.push({ x: wx, y: wy, type: am === 'attackmove' ? 'attack' : 'move', ttl: 30, max: 30 });
+    this.renderer?.livingActors?.onEntitySpoke?.(units[0], this.renderer.livingContext?.(this.sound));
     if (!queued && this.attackMove) { this.attackMove = false; this.updateCursorState(); }
   }
 
@@ -785,9 +787,8 @@ export class Input {
       if (!poked) {
         const actor = this.renderer?.scenic?.pickActor?.(t.x, t.y);
         if (actor) {
-          this.world.messages.push({ side: me, text: actor.story, ttl: 160 });
-          this.world.fx.push({ type: 'text', text: actor.bark, color: '#9cf6ff', x: actor.x, y: actor.y - 1.25, ttl: 66, max: 66 });
-          this.sound.play({ type: 'select' });
+          this.world.fx.push({ type: 'livingIcon', icon: 'cheer', color: '#78f2ff', label: '', x: actor.x, y: actor.y, yOffset: 1.15, ttl: 48, max: 48 });
+          this.sound.playFoley?.('crewSalute', { x: actor.x, y: actor.y, gain: 0.85 });
         }
       }
     }

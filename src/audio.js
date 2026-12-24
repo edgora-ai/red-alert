@@ -1099,6 +1099,26 @@ export class Sound {
       case 'crewCheer':
         this.fanfare([523.25, 659.25, 783.99], 0.055, 'triangle');
         return true;
+      case 'crewAlert':
+        // 经典战术惊叹警报双音（MGS/红警风）+ 急促脚步沙沙
+        this.tone({ freq: 980, slideTo: 1380, dur: 0.085, type: 'triangle', gain: 0.14 * g, out, vary: false });
+        this.tone({ freq: 1480, dur: 0.09, type: 'sine', gain: 0.11 * g, delay: 0.075, out, vary: false });
+        this.noise({ dur: 0.09, type: 'bandpass', freq: 1100, gain: 0.09 * g, delay: 0.06, out });
+        return true;
+      case 'crewSalute':
+        // 跑道地勤双响哨 + 立正靴跟脆响
+        this.tone({ freq: 1680, slideTo: 2180, dur: 0.075, type: 'sine', gain: 0.10 * g, out, vary: false });
+        this.tone({ freq: 1960, slideTo: 2480, dur: 0.09, type: 'sine', gain: 0.09 * g, delay: 0.09, out, vary: false });
+        this.noise({ dur: 0.035, type: 'highpass', freq: 3200, gain: 0.08 * g, delay: 0.02, out });
+        return true;
+      case 'unitChatter':
+        // 军用步话机 PTT 静噪开麦 + 三音节战术吐槽调制 + Roger-Beep 收尾
+        this.noise({ dur: 0.04, type: 'bandpass', freq: 2400, gain: 0.14 * g, out });
+        this.tone({ freq: 520, slideTo: 690, dur: 0.065, type: 'triangle', gain: 0.11 * g, delay: 0.045, out });
+        this.tone({ freq: 640, slideTo: 480, dur: 0.075, type: 'triangle', gain: 0.10 * g, delay: 0.12, out });
+        this.tone({ freq: 590, slideTo: 760, dur: 0.06, type: 'triangle', gain: 0.09 * g, delay: 0.21, out });
+        this.tone({ freq: 1320, dur: 0.055, type: 'sine', gain: 0.09 * g, delay: 0.29, out, vary: false });
+        return true;
       case 'unitBounce':
         this.tone({ freq: 640, slideTo: 880, dur: 0.07, type: 'triangle', gain: 0.10 * g, out, vary: false });
         return true;

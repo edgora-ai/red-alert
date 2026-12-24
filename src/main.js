@@ -219,6 +219,7 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
     ui = new UI(game, world, sound, renderer, input);
     if (!drama) drama = new DramaHUD(renderer);
     else { drama.setRenderer(renderer); drama.reset(); }
+    if (renderer) renderer.drama = drama;
     onboarding?.hide();
     onboarding = new OnboardingCoach(game, world, {
       force: !isReplay && params.has('onboard'),

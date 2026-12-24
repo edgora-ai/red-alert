@@ -19,7 +19,7 @@ import {
 } from '../src/render/livingActors.js';
 
 function mockCtx(world) {
-  const log = { particles: [], foley: [], flock: [], ripples: [] };
+  const log = { particles: [], foley: [], flock: [], ripples: [], eva: [], voices: [] };
   return {
     log,
     ctx: {
@@ -28,14 +28,18 @@ function mockCtx(world) {
       particles: { spawn: s => log.particles.push(s) },
       flock: { flush: (...a) => log.flock.push(a) },
       waterRipples: { spawn: (...a) => log.ripples.push(a) },
-      sound: { playFoley: (k, o) => log.foley.push({ k, ...o }) },
+      sound: {
+        playFoley: (k, o) => log.foley.push({ k, ...o }),
+        playVoice: (id) => log.voices.push(id),
+      },
+      drama: { showEva: (spec, dur) => log.eva.push({ spec, dur }) },
       groundAt: () => 0,
       isNearCam: () => true,
     },
   };
 }
 
-test('V53-1 OOP 类继承结构完整 + 爆炸冲击波经空间网格联动树/矿晶/动物/地勤/水柱', () => {
+test('V53-1 OOP 类继承结构完整 + 爆炸冲击波经空间网格联动树/矿晶/动物/地勤/水柱且零满屏漂浮文字', () => {
   const w = createSkirmish(5301, 'river');
   const { ctx, log } = mockCtx(w);
   const reg = new LivingWorldRegistry();
@@ -58,7 +62,7 @@ test('V53-1 OOP 类继承结构完整 + 爆炸冲击波经空间网格联动树/
   assert.ok(deer instanceof WildlifeActor && crew instanceof BaseCrewActor && crew2 instanceof BaseCrewActor);
   assert.ok(reg.envReactor instanceof EnvironmentReactor);
 
-  // 引爆邻近大爆炸：树受迫弯折落叶惊鸟、矿晶叮当、鹿进入 panic 狂奔、地勤 alert 俯身且同类飘字不重复叠字！
+  // 引爆邻近大爆炸：树受迫弯折落叶惊鸟、矿晶叮当、鹿进入 panic 狂奔、地勤 alert 俯身 + 感叹号微标去重且零长文字！
   w.fx.length = 0;
   const hit = reg.dispatchEvent({ type: 'boom', x: 30.8, z: 30.2, radius: 10, big: true }, ctx);
   assert.ok(hit >= 6, `空间网格应命中周边全部 6 个活体对象，实际=${hit}`);
@@ -67,12 +71,14 @@ test('V53-1 OOP 类继承结构完整 + 爆炸冲击波经空间网格联动树/
   assert.equal(deer.state, 'panic', '梅花鹿闻爆应进入受惊逃离态');
   assert.equal(crew.state, 'alert', '基地地勤遇袭应进入卧倒警报态');
   assert.equal(crew2.state, 'alert', '邻近第二名地勤也应进入卧倒态');
-  const alertTexts = w.fx.filter(f => f.type === 'text' && f.text.includes('卧倒'));
-  assert.equal(alertTexts.length, 1, '邻近多名地勤遇袭应去重仅弹 1 条警报飘字，禁止叠字');
+  assert.equal(w.fx.some(f => f.type === 'text'), false, '活体事件反应不得向 3D 战场倾倒大段漂浮文字');
+  const alertIcons = w.fx.filter(f => f.type === 'livingIcon' && f.icon === 'alert');
+  assert.equal(alertIcons.length, 1, '邻近同类惊叹号微标应自动去重，仅保留 1 枚清晰感叹号');
   assert.ok(log.flock.length >= 1, '树林遇爆应惊飞林鸟群');
   assert.ok(log.foley.some(f => f.k === 'foliageRustle'), '应触发树叶沙沙拟音');
   assert.ok(log.foley.some(f => f.k === 'crystalChime'), '应触发矿晶共鸣拟音');
   assert.ok(log.foley.some(f => f.k === 'deerCall'), '应触发鹿受惊鸣叫拟音');
+  assert.ok(log.foley.some(f => f.k === 'crewAlert'), '地勤遇袭应触发战术警报提示音');
 
   // 推进多帧物理弹簧 + 动物逃离 + 地勤俯身动画
   const deerX0 = deerRef.x;
@@ -94,7 +100,7 @@ test('V53-1 OOP 类继承结构完整 + 爆炸冲击波经空间网格联动树/
   assert.ok(log.foley.some(f => f.k === 'waterSplash'), '水中爆炸应触发水爆拟音');
 });
 
-test('V53-2 万物皆可点击互动（Poke Anything）+ 连续点选同一单位 3 次触发双语彩蛋微语', () => {
+test('V53-2 万物皆可点击互动（纯图标+拟音零文字刷屏）+ 连点 3 次头顶喇叭声波与固定电台彩蛋', () => {
   const w = createSkirmish(5302, 'plains');
   const { ctx, log } = mockCtx(w);
   const reg = new LivingWorldRegistry();
@@ -104,20 +110,23 @@ test('V53-2 万物皆可点击互动（Poke Anything）+ 连续点选同一单�
   reg.register(new FoliageActor({ x: 20, y: 0, z: 20, meshes: [im], locals: [new THREE.Matrix4()], index: 0, variant: 'snowPine' }));
   reg.register(new OreCrystalActor({ x: 26, y: 0, z: 20, meshes: [im], locals: [new THREE.Matrix4()], index: 1, tileIdx: -1 }));
 
+  w.fx.length = 0;
   const p1 = reg.pokeAt(20.2, 20.1, ctx);
   assert.ok(p1 instanceof FoliageActor, '轻点寒松应命中 FoliageActor');
   assert.ok(log.particles.length >= 4, '轻点寒松应抖落雪粉微粒');
   assert.ok(log.foley.some(f => f.k === 'foliageRustle'), '轻点寒松应发沙沙声');
+  assert.equal(w.fx.some(f => f.type === 'text'), false, '轻点树木不产生漂浮文字干扰');
 
   const p2 = reg.pokeAt(26.1, 20.0, ctx);
   assert.ok(p2 instanceof OreCrystalActor, '轻点矿晶应命中 OreCrystalActor');
   assert.ok(log.foley.some(f => f.k === 'crystalChime'), '轻点矿晶应发清脆晶鸣');
+  assert.ok(w.fx.some(f => f.type === 'livingIcon' && f.icon === 'ore' && f.label.startsWith('$')), '轻点矿晶仅浮现极简 $ 储量微牌');
 
-  // 绑定泰坦与基地建筑：测试建筑点选回弹 + 泰坦连点 3 次彩蛋微语
+  // 绑定泰坦与基地建筑：测试建筑点选回弹 + 泰坦发声喇叭微标 + 连点 3 次固定电台彩蛋
   const titan = w.addUnit('player', 'titan', 40, 40);
   const tGroup = new THREE.Group();
   tGroup.userData.turret = new THREE.Group();
-  const unitActor = reg.bindEntity(titan, { group: tGroup });
+  const unitActor = reg.bindEntity(titan, { group: tGroup, topY: 1.5 });
   assert.ok(unitActor instanceof CombatUnitActor);
 
   const yard = w.buildingsOf('player')[0];
@@ -128,11 +137,17 @@ test('V53-2 万物皆可点击互动（Poke Anything）+ 连续点选同一单�
   assert.ok(bldActor.isSpringActive, '点选建筑应触发工业弹性回弹');
 
   w.fx.length = 0;
+  log.eva.length = 0;
   ctx.animTime = 10.0; reg.onEntitySelected(titan, ctx);
+  assert.ok(w.fx.some(f => f.type === 'livingIcon' && f.icon === 'speak' && f.entityId === titan.id), '点选单位头顶应亮起喇叭声波微标，标明谁在说话');
   ctx.animTime = 10.5; reg.onEntitySelected(titan, ctx);
-  assert.equal(w.fx.some(f => f.type === 'text' && f.text.includes('💬')), false, '前两次点选不剧透彩蛋');
+  assert.equal(log.eva.length, 0, '前两次点选不触发固定电台彩蛋');
   ctx.animTime = 11.0; reg.onEntitySelected(titan, ctx);
-  assert.equal(w.fx.some(f => f.type === 'text' && f.text.includes('💬')), true, '第 3 次连续点选同一单位应触发红警彩蛋微语！');
+  assert.equal(w.fx.some(f => f.type === 'text'), false, '3 次连点不向 3D 地图堆砌大段漂浮文字');
+  assert.equal(w.fx.filter(f => f.type === 'livingIcon' && f.entityId === titan.id).length, 1, '同一单位头顶仅原地刷新 1 枚金色喇叭微标');
+  assert.equal(log.eva.length, 1, '第 3 次连点应通过统一固定电台窗播报彩蛋微语');
+  assert.ok(log.foley.some(f => f.k === 'unitChatter'), '3 次连点应播放步话机无线电吐槽拟音');
+  assert.ok(log.voices.includes('titan_sel'), '3 次连点应联动泰坦母带配音');
 
   // 校验全部彩蛋库英文零中文泄漏
   const cjk = /[\u4e00-\u9fff]/;
@@ -144,6 +159,10 @@ test('V53-2 万物皆可点击互动（Poke Anything）+ 连续点选同一单�
   }
   setLang('zh');
 
+  // 指令回执 onEntitySpoke 同样亮起头顶喇叭微标
+  reg.onEntitySpoke(titan, ctx);
+  assert.ok(w.fx.some(f => f.type === 'livingIcon' && f.icon === 'speak' && f.entityId === titan.id));
+
   // 胜利广播令单位与地勤同步进入庆祝态
   reg.dispatchEvent({ type: 'victory', global: true }, ctx);
   assert.equal(unitActor.state, 'celebrating', '胜利时存活单位应进入庆祝态');
@@ -153,7 +172,7 @@ test('V53-2 万物皆可点击互动（Poke Anything）+ 连续点选同一单�
   assert.equal(reg.entityActors.has(titan.id), false);
 });
 
-test('V53-3 Sound.playFoley 全部 10 种程序化空间拟音无异常播放且具备限频保护', () => {
+test('V53-3 Sound.playFoley 全部 13 种程序化空间拟音无异常播放且具备限频保护', () => {
   const s = new Sound();
   s.ctx = { currentTime: 10, state: 'running', destination: {} };
   s.sfxBus = {};
@@ -166,12 +185,13 @@ test('V53-3 Sound.playFoley 全部 10 种程序化空间拟音无异常播放且
 
   const kinds = [
     'foliageRustle', 'crystalChime', 'deerCall', 'birdFlutter',
-    'steamHiss', 'metalClank', 'electricBuzz', 'waterSplash', 'crewCheer', 'unitBounce',
+    'steamHiss', 'metalClank', 'electricBuzz', 'waterSplash',
+    'crewCheer', 'crewAlert', 'crewSalute', 'unitChatter', 'unitBounce',
   ];
   for (const k of kinds) {
     assert.equal(s.playFoley(k, { x: 40, y: 40, gain: 0.9 }), true, `拟音 ${k} 应成功触发`);
   }
-  assert.ok(calls >= 14, '应实际驱动底层 WebAudio 振荡/噪声合成器');
+  assert.ok(calls >= 24, '应实际驱动底层 WebAudio 振荡/噪声合成器');
   // 0.09s 限频保护防止同帧叠音爆音
   assert.equal(s.playFoley('foliageRustle', { x: 40, y: 40 }), false, '同帧重复触发同类拟音应被限频拦截');
 });

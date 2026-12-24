@@ -5225,6 +5225,38 @@ export class Renderer {
             });
           }
         }
+      } else if (f.type === 'livingIcon') {
+        // V53 极简头顶矢量动态微标（喇叭声波 speak / 惊叹号 alert / 欢呼星标 cheer / 音符 note / 金矿纯数字 ore）
+        if (!f._mesh || f._dirty) {
+          f._dirty = false;
+          const tex = this.getLivingIconTexture(f.icon, f.color || '#62f2ff', f.label || '');
+          if (!f._mesh) {
+            const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, fog: false }));
+            sp.renderOrder = 25;
+            f._mesh = sp;
+            f._age = 0;
+            this.scene.add(sp);
+          } else {
+            f._mesh.material.map = tex;
+            f._mesh.material.needsUpdate = true;
+            f._age = 0;
+          }
+        }
+        f._age = (f._age || 0) + this.animDt;
+        const follow = f.entityId != null ? w.entities.get(f.entityId) : null;
+        const ix = (follow && !follow.dead) ? follow.x : f.x;
+        const iz = (follow && !follow.dead) ? follow.y : f.y;
+        const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(ix, iz)) : 0;
+        const pop = f._age < 0.14 ? 0.45 + (f._age / 0.14) * 0.7 : 1 + Math.max(0, 0.24 - f._age) * 0.8;
+        const pulse = f.icon === 'speak' ? 1 + Math.sin(this.animTime * 15) * 0.08 : f.icon === 'alert' ? 1 + Math.sin(this.animTime * 18) * 0.06 : 1;
+        const isPill = f.icon === 'ore' && f.label;
+        const sx = (isPill ? 1.55 : 0.92) * pop * pulse;
+        const sy = (isPill ? 0.68 : 0.92) * pop * pulse;
+        const bob = f.icon === 'cheer' || f.icon === 'note' ? Math.sin(this.animTime * 9) * 0.12 : 0;
+        const rise = isPill ? Math.min(0.65, f._age * 0.48) : 0;
+        f._mesh.scale.set(sx, sy, 1);
+        f._mesh.position.set(ix, gy + (f.yOffset ?? 1.25) + bob + rise, iz);
+        f._mesh.material.opacity = Math.max(0, Math.min(1, f.ttl / Math.max(8, f.max * 0.28)));
       } else if (f.type === 'text') {
         // 飘字（入账/占领/连击提示）：高对比深蓝描边 + 发光填充，在亮金回斩上也清晰锐利
         if (!f._mesh) {
@@ -6960,6 +6992,112 @@ export class Renderer {
     }
   }
 
+  // V53 高锐度矢量微标纹理缓存（喇叭声波 / 战术感叹号 / 欢呼星标 / 音符 / 金矿数值牌）
+  getLivingIconTexture(icon, color = '#62f2ff', label = '') {
+    if (!this._livingIconTexCache) this._livingIconTexCache = new Map();
+    const key = `${icon}|${color}|${label}`;
+    const hit = this._livingIconTexCache.get(key);
+    if (hit) return hit;
+    const isPill = icon === 'ore' && label;
+    const cv = document.createElement('canvas');
+    cv.width = isPill ? 180 : 128;
+    cv.height = isPill ? 80 : 128;
+    const c = cv.getContext('2d');
+    const cx = cv.width / 2, cy = cv.height / 2;
+
+    if (isPill) {
+      // 经典 C&C 极简金矿纯数字微牌（例如 $500）
+      c.fillStyle = 'rgba(10, 18, 28, 0.88)';
+      c.strokeStyle = color;
+      c.lineWidth = 4;
+      c.beginPath();
+      c.roundRect(12, 14, cv.width - 24, cv.height - 28, 24);
+      c.fill();
+      c.stroke();
+      c.font = '800 34px "JetBrains Mono", system-ui, sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = color;
+      c.fillText(label, cx, cy + 1);
+    } else {
+      // 外圈柔光 + 军工磨砂深色圆章 + 锐利亮边
+      const grad = c.createRadialGradient(cx, cy, 24, cx, cy, 58);
+      grad.addColorStop(0, 'rgba(8, 18, 30, 0.92)');
+      grad.addColorStop(0.76, 'rgba(8, 18, 30, 0.86)');
+      grad.addColorStop(1, 'rgba(8, 18, 30, 0)');
+      c.fillStyle = grad;
+      c.beginPath();
+      c.arc(cx, cy, 58, 0, Math.PI * 2);
+      c.fill();
+
+      c.save();
+      c.shadowColor = color;
+      c.shadowBlur = 12;
+      c.strokeStyle = color;
+      c.lineWidth = 4.5;
+      c.beginPath();
+      if (icon === 'alert') {
+        // 战术菱形警报徽章
+        c.moveTo(cx, 16); c.lineTo(112, cy); c.lineTo(cx, 112); c.lineTo(16, cy); c.closePath();
+      } else {
+        c.arc(cx, cy, 44, 0, Math.PI * 2);
+      }
+      c.fillStyle = icon === 'alert' ? 'rgba(38, 10, 12, 0.92)' : 'rgba(9, 20, 34, 0.9)';
+      c.fill();
+      c.stroke();
+      c.restore();
+
+      c.fillStyle = color;
+      c.strokeStyle = color;
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      if (icon === 'speak') {
+        // 战术电台喇叭 + 3 条声波弧，清晰传达「谁在说话」
+        c.beginPath();
+        c.moveTo(35, 55); c.lineTo(48, 55); c.lineTo(64, 41); c.lineTo(64, 87); c.lineTo(48, 73); c.lineTo(35, 73);
+        c.closePath();
+        c.fill();
+        c.lineWidth = 4.6;
+        for (const r of [12, 22, 31]) {
+          c.beginPath();
+          c.arc(66, 64, r, -0.68, 0.68);
+          c.stroke();
+        }
+      } else if (icon === 'alert') {
+        // 经典锐利战术感叹号 !
+        c.beginPath();
+        c.roundRect(cx - 6, 34, 12, 39, 5);
+        c.fill();
+        c.beginPath();
+        c.arc(cx, 88, 7, 0, Math.PI * 2);
+        c.fill();
+      } else if (icon === 'cheer') {
+        // 荣耀五角星 ★
+        c.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const r = i % 2 === 0 ? 27 : 11.5;
+          const a = -Math.PI / 2 + (i * Math.PI) / 5;
+          const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r;
+          if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+        }
+        c.closePath();
+        c.fill();
+      } else {
+        // 清新自然音符 ♪
+        c.lineWidth = 5.5;
+        c.beginPath();
+        c.moveTo(54, 82); c.lineTo(54, 42); c.lineTo(82, 36); c.lineTo(82, 74);
+        c.stroke();
+        c.beginPath(); c.ellipse(46, 82, 10, 7.5, -0.35, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.ellipse(74, 74, 10, 7.5, -0.35, 0, Math.PI * 2); c.fill();
+      }
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this._livingIconTexCache.set(key, tex);
+    return tex;
+  }
+
   livingContext(soundOverride = null) {
     const cx = this.viewCam?.x ?? this.cam?.x ?? 48;
     const cz = this.viewCam?.y ?? this.cam?.y ?? 48;
@@ -6969,6 +7107,7 @@ export class Renderer {
       flock: this.flock,
       waterRipples: this.waterRipples,
       sound: soundOverride || this.sound || null,
+      drama: this.drama || null,
       animTime: this.animTime,
       groundAt: (x, z) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, z)) : 0),
       isNearCam: (x, z, r = 28) => Math.hypot(x - cx, z - cz) <= r,

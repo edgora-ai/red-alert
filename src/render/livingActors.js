@@ -61,6 +61,28 @@ function pokePoolForUnit(unit) {
   return UNIT_POKE_EASTER_EGGS.default;
 }
 
+function portraitForUnit(unit) {
+  if (!unit) return 'armor';
+  const def = UNITS[unit.type];
+  if (def?.uniqueHero) return unit.side === 'enemy' ? 'hero_soviet' : 'hero_ally';
+  if (def?.fly) return 'pilot';
+  if (unit.type === 'engineer' || unit.type === 'harvester') return 'tech';
+  if (def?.inf) return 'infantry';
+  return 'armor';
+}
+
+function voiceClassForUnit(unit) {
+  if (!unit) return 'tank';
+  const def = UNITS[unit.type];
+  if (unit.type === 'titan') return 'titan';
+  if (def?.fly) return 'air';
+  if (unit.type === 'prism' || unit.type === 'mirage') return 'prism';
+  if (unit.type === 'engineer') return 'eng';
+  if (def?.armor === 'heavy') return 'heavy';
+  if (def?.inf) return 'inf';
+  return 'tank';
+}
+
 // =========================================================================
 // 基类：LivingActor（一切活体对象的统一 OOP 接口、状态机与弹簧物理内核）
 // =========================================================================
@@ -90,7 +112,7 @@ export class LivingActor {
 
     this.vfxCd = 0;
     this.soundCd = 0;
-    this.barkCd = 0;
+    this.iconCd = 0;
     this.pokeCount = 0;
     this.lastPokeAt = -999;
     this.alive = true;
@@ -122,7 +144,7 @@ export class LivingActor {
     if (!this.alive || dt <= 0) return;
     if (this.vfxCd > 0) this.vfxCd = Math.max(0, this.vfxCd - dt);
     if (this.soundCd > 0) this.soundCd = Math.max(0, this.soundCd - dt);
-    if (this.barkCd > 0) this.barkCd = Math.max(0, this.barkCd - dt);
+    if (this.iconCd > 0) this.iconCd = Math.max(0, this.iconCd - dt);
     if (this.stateT > 0) {
       this.stateT -= dt;
       if (this.stateT <= 0) {
@@ -165,37 +187,43 @@ export class LivingActor {
     return true;
   }
 
-  emitBark(ctx, zh, en, color = '#9cf6ff', ttl = 68, opts = {}) {
-    const text = isEn() ? en : zh;
-    if (!text) return false;
-    if (!opts.force && this.barkCd > 0) return false;
+  // V53 极简头顶动态微标（喇叭声波 speak / 惊叹号 alert / 欢呼星标 cheer / 音符 note / 金矿纯数字 ore）
+  // 零大段漂浮文字遮挡战场：看图标知谁在说话或受惊，听拟音/语音获沉浸反馈！
+  emitIcon(ctx, icon, { color = '#6ef2ff', label = '', ttl = 48, yOffset = 1.15, force = false, cd = 1.6, dedupeDist = 5.5, entityId = null } = {}) {
+    if (!force && this.iconCd > 0) return false;
     const fx = ctx?.world?.fx;
     if (!fx) return false;
-    const dedupeDist = opts.dedupeDist ?? 14;
-    let y = this.z - 0.9;
     for (let i = 0; i < fx.length; i++) {
       const f = fx[i];
-      if (!f || f.type !== 'text' || f.ttl <= 8) continue;
-      if (f.text === text && Math.hypot(f.x - this.x, f.y - y) < dedupeDist) {
-        return false; // 邻近同类活体不重复叠字刷屏
+      if (!f || f.type !== 'livingIcon' || f.ttl <= 6) continue;
+      if (entityId != null && f.entityId === entityId) {
+        // 同一实体再次发声/反应：原地刷新徽章，绝不叠加双图标
+        f.icon = icon;
+        f.color = color;
+        f.label = label;
+        f.ttl = ttl;
+        f.max = ttl;
+        f._dirty = true;
+        this.iconCd = cd;
+        return true;
+      }
+      if (f.icon === icon && f.label === label && Math.hypot(f.x - this.x, f.y - this.z) < dedupeDist) {
+        return false; // 邻近同类微标去重防扎堆
       }
     }
-    // 若附近已有其他飘字，自动向上阶梯错峰排布避免重叠遮挡
-    for (let pass = 0; pass < 3; pass++) {
-      let collided = false;
-      for (let i = 0; i < fx.length; i++) {
-        const f = fx[i];
-        if (!f || f.type !== 'text' || f.ttl <= 8) continue;
-        if (Math.abs(f.x - this.x) < 4.2 && Math.abs(f.y - y) < 1.35) {
-          y -= 1.3;
-          collided = true;
-          break;
-        }
-      }
-      if (!collided) break;
-    }
-    this.barkCd = opts.cd ?? 2.2;
-    fx.push({ type: 'text', text, color, x: this.x, y, ttl, max: ttl });
+    this.iconCd = cd;
+    fx.push({
+      type: 'livingIcon',
+      icon,
+      color,
+      label,
+      x: this.x,
+      y: this.z,
+      yOffset,
+      entityId,
+      ttl,
+      max: ttl,
+    });
     return true;
   }
 }
@@ -314,16 +342,8 @@ export class FoliageActor extends InstancedActor {
     this.emitSound(ctx, 'foliageRustle', { force: true, gain: 0.95 });
     if (this.variant === 'tree' || this.variant === 'willow' || this.variant === 'snowPine') {
       ctx?.flock?.flush?.(this.x, this.y + 1.6, this.z, 3);
-      this.emitSound(ctx, 'birdFlutter', { force: true, gain: 0.7 });
+      this.emitSound(ctx, 'birdFlutter', { force: true, gain: 0.78 });
     }
-    const isSnow = this.variant === 'snowPine' || ctx?.world?.mapType === 'arctic';
-    this.emitBark(ctx,
-      isSnow ? '❄ 寒松抖落积雪' : this.variant === 'willow' ? '🌿 垂柳摇曳生风' : '🍃 惊起林间飞鸟',
-      isSnow ? '❄ Pine shakes off snow' : this.variant === 'willow' ? '🌿 Willow sways in breeze' : '🍃 Birds flushed from canopy',
-      isSnow ? '#d8f0ff' : '#9ff59b',
-      58,
-      { force: true, cd: 1.6 },
-    );
     return true;
   }
 }
@@ -406,7 +426,7 @@ export class OreCrystalActor extends InstancedActor {
     this._sparkle(ctx, 8);
     this.emitSound(ctx, 'crystalChime', { force: true, gain: 0.95 });
     const left = this.tileIdx >= 0 && ctx?.world?.ore ? Math.round(ctx.world.ore[this.tileIdx] || 0) : 500;
-    this.emitBark(ctx, `💎 高纯金矿晶脉 · 储量 $${left}`, `💎 Rich Ore Vein · $${left} left`, '#ffe066', 64, { force: true, cd: 1.6 });
+    this.emitIcon(ctx, 'ore', { color: '#ffe066', label: `$${left}`, ttl: 52, yOffset: 0.95, force: true, cd: 0.8 });
     return true;
   }
 }
@@ -455,10 +475,8 @@ export class PropActor extends InstancedActor {
           life: 0.35, size: 0.12, sizeEnd: 0.02, col0: 0xfff6b8, col1: 0xffa838, alpha: 0.92,
         });
       }
-      this.emitBark(ctx, '💡 战术照明灯闪烁自检', '💡 Tactical floodlight flickering', '#ffe38a', 54, { force: true, cd: 1.6 });
     } else {
       this.emitSound(ctx, 'metalClank', { force: true, gain: 0.85 });
-      this.emitBark(ctx, '🛢 战备物资箱（空壳）', '🛢 Supply crate (empty)', '#d8e4f0', 50, { force: true, cd: 1.6 });
     }
     return true;
   }
@@ -519,7 +537,8 @@ export class WildlifeActor extends LivingActor {
       this.panicVx = (dx / len) * spd;
       this.panicVz = (dz / len) * spd;
       this.setState('panic', 3.6);
-      this.emitSound(ctx, this.species === 'deer' ? 'deerCall' : 'birdFlutter', { gain: 0.72, cd: 2.0 });
+      this.emitSound(ctx, this.species === 'deer' ? 'deerCall' : 'birdFlutter', { gain: 0.78, cd: 2.0 });
+      this.emitIcon(ctx, 'alert', { color: '#ffad54', ttl: 46, yOffset: 1.05, cd: 2.8, dedupeDist: 6 });
       if (this.species === 'swan') ctx?.waterRipples?.spawn?.(this.x, this.z, 1.3);
     }
   }
@@ -530,11 +549,11 @@ export class WildlifeActor extends LivingActor {
     if (this.species === 'deer') {
       this.emitSound(ctx, 'deerCall', { force: true, gain: 0.95 });
       if (this.ref) { this.ref.grazeT = 0; this.ref.speed = 1.35; }
-      this.emitBark(ctx, '🦌 梅花鹿警觉抬头，轻跃入林', '🦌 Forest deer leaps gracefully', '#ffe6a8', 68, { force: true, cd: 1.8 });
+      this.emitIcon(ctx, 'note', { color: '#ffe6a8', ttl: 48, yOffset: 1.05, force: true, cd: 1.0 });
     } else {
-      this.emitSound(ctx, 'waterSplash', { force: true, gain: 0.75 });
+      this.emitSound(ctx, 'waterSplash', { force: true, gain: 0.78 });
       ctx?.waterRipples?.spawn?.(this.x, this.z, 1.45);
-      this.emitBark(ctx, '🦢 白天鹅展翅轻掠碧波', '🦢 White swan ripples across the river', '#d2f6ff', 68, { force: true, cd: 1.8 });
+      this.emitIcon(ctx, 'note', { color: '#9cf4ff', ttl: 48, yOffset: 0.85, force: true, cd: 1.0 });
     }
     return true;
   }
@@ -575,20 +594,21 @@ export class BaseCrewActor extends LivingActor {
   onEvent(ev, _d, ctx) {
     if (ev.type === 'boom' || ev.type === 'underAttack') {
       if (this.state !== 'alert') {
-        this.emitBark(ctx, '⚠ 敌袭！地勤人员卧倒隐蔽！', '⚠ Incoming fire! Crew taking cover!', '#ffae66', 64, { cd: 3.5, dedupeDist: 16 });
+        this.emitSound(ctx, 'crewAlert', { gain: 0.78, cd: 2.2 });
+        this.emitIcon(ctx, 'alert', { color: '#ff6e4e', ttl: 54, yOffset: 1.1, cd: 3.0, dedupeDist: 10 });
       }
       this.setState('alert', 4.0);
     } else if (ev.type === 'victory' || ev.type === 'hijack' || ev.type === 'capture') {
       this.setState('celebrating', 3.8);
-      this.emitSound(ctx, 'crewCheer', { gain: 0.75, cd: 3.0 });
-      this.emitBark(ctx, '🎉 干得漂亮，指挥官！', '🎉 Outstanding move, Commander!', '#ffe066', 72, { cd: 3.5, dedupeDist: 16 });
+      this.emitSound(ctx, 'crewCheer', { gain: 0.8, cd: 2.8 });
+      this.emitIcon(ctx, 'cheer', { color: '#ffe066', ttl: 58, yOffset: 1.15, cd: 3.0, dedupeDist: 8 });
     }
   }
 
   onPoke(ctx) {
     this.setState('celebrating', 1.6);
-    this.emitSound(ctx, 'unitBounce', { force: true, gain: 0.85 });
-    this.emitBark(ctx, '🫡 地勤班组待命，跑道一切正常！', '🫡 Ground crew ready—tarmac clear, sir!', '#88f2ff', 68, { force: true, cd: 2.5 });
+    this.emitSound(ctx, 'crewSalute', { force: true, gain: 0.92 });
+    this.emitIcon(ctx, 'cheer', { color: '#78f2ff', ttl: 50, yOffset: 1.15, force: true, cd: 1.2 });
     return true;
   }
 }
@@ -781,20 +801,40 @@ export class CombatUnitActor extends LivingActor {
       else this.pokeCount = 1;
       this.lastPokeAt = now;
       this.bumpScale(0.055);
-      // 连续点选 3 / 5 / 7 次：触发经典红警/魔兽幽默彩蛋微语！
+      const e = ctx?.world?.entities?.get(this.entityId);
+      const yOff = (this.rec?.topY ?? 1.45) + 0.85;
+      // 连续点选 3 / 5 / 7 次：头顶弹出金色脉冲喇叭微标 + 无线电吐槽语音 + 固定通讯窗展示双语彩蛋（战场零满屏飘字！）
       if (this.pokeCount >= 3 && this.pokeCount % 2 === 1) {
-        const e = ctx?.world?.entities?.get(this.entityId);
         const pool = pokePoolForUnit(e);
         const idx = Math.floor((this.pokeCount - 3) / 2) % pool.zh.length;
-        this.emitBark(ctx, `💬 ${pool.zh[idx]}`, `💬 ${pool.en[idx]}`, '#ffe896', 92, { force: true, cd: 0.4 });
-        this.emitSound(ctx, 'unitBounce', { force: true, gain: 0.9 });
+        const zh = pool.zh[idx], en = pool.en[idx];
+        this.lastChatter = { zh, en, at: now };
+        this.emitIcon(ctx, 'speak', { color: '#ffd864', ttl: 74, yOffset: yOff, force: true, cd: 0.25, entityId: this.entityId });
+        this.emitSound(ctx, 'unitChatter', { force: true, gain: 0.95 });
+        ctx?.sound?.playVoice?.(`${voiceClassForUnit(e)}_sel`);
+        const unitName = UNITS[e?.type]?.name || (isEn() ? 'Unit' : '单位');
+        const callsign = e?.callsign ? `${e.callsign} · ${unitName}` : unitName;
+        ctx?.drama?.showEva?.({
+          speaker: portraitForUnit(e),
+          callsign: isEn() ? `UNIT RADIO · ${(e?.type || 'UNIT').toUpperCase()}` : `单兵电台 · ${callsign}`,
+          tone: 'gold',
+          title: isEn() ? 'Channel Active' : '前线加密频道回执',
+          text: isEn() ? en : zh,
+        }, 4.4);
+      } else {
+        // 普通点选：在发声单位头顶弹出轻盈青色喇叭声波微标，一眼知道谁在回话！
+        this.emitIcon(ctx, 'speak', { color: '#62f2ff', ttl: 34, yOffset: yOff, force: true, cd: 0.25, entityId: this.entityId });
       }
+    } else if (ev.type === 'speak') {
+      const yOff = (this.rec?.topY ?? 1.45) + 0.85;
+      this.emitIcon(ctx, 'speak', { color: ev.color || '#62f2ff', ttl: ev.ttl || 36, yOffset: yOff, force: true, cd: 0.3, entityId: this.entityId });
     } else if (ev.type === 'shot') {
       this.pitchKick = 0.095;
     } else if (ev.type === 'boom') {
       this.applyImpulse(this.x - ev.x, this.z - ev.z, 1.35);
     } else if (ev.type === 'victory') {
       this.setState('celebrating', 5.0);
+      this.emitIcon(ctx, 'cheer', { color: '#ffe066', ttl: 72, yOffset: (this.rec?.topY ?? 1.4) + 0.85, cd: 4.0, dedupeDist: 6, entityId: this.entityId });
     }
   }
 }
@@ -960,12 +1000,21 @@ export class LivingWorldRegistry {
     return count;
   }
 
-  // 选中己方实体触发反馈与连点彩蛋
+  // 选中己方实体触发反馈、喇叭声波标识与连点彩蛋
   onEntitySelected(entity, ctx) {
     if (!entity) return null;
     const actor = this.entityActors.get(entity.id);
     if (!actor || !actor.alive) return null;
     actor.onEvent({ type: 'select', x: actor.x, z: actor.z }, 0, ctx);
+    return actor;
+  }
+
+  // 单位下达指令或语音回执时在头顶亮起喇叭声波，一眼看清谁在说话
+  onEntitySpoke(entity, ctx, opts = {}) {
+    if (!entity) return null;
+    const actor = this.entityActors.get(entity.id);
+    if (!actor || !actor.alive) return null;
+    actor.onEvent({ type: 'speak', x: actor.x, z: actor.z, ...opts }, 0, ctx);
     return actor;
   }
 

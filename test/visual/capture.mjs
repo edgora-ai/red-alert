@@ -2571,16 +2571,16 @@ const shots = [
     for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
     game.paused = true;
   })()`, wait: 2 },
-  // PR #53 面向对象活体世界引擎验收：连点泰坦彩蛋吐槽 + 爆炸震弯周边林木落叶惊鸟 + 矿晶共鸣金星 + 水柱喷泉涟漪 + 地勤欢呼
+  // PR #53 面向对象活体世界引擎验收：零战场满屏飘字 — 泰坦头顶金色喇叭声波 + 固定单兵电台 + 遇袭地勤红感叹号 + 敬礼星标 + 矿晶极简$微牌 + 林木飞鸟物理
   { name: 'gameplay-v53-living-actors', url: '?ff&map=river&tod=dawn&quality=medium&seed=7531', prepare: `(() => {
     const { world, ui, game, renderer, minimap } = window.__dbg;
     world.fog.fill(2); world.fogVersion++;
     const y = world.buildingsOf('player')[0];
     const cx = y ? y.x + 2.5 : 22, cy = y ? y.y - 1.5 : 74;
-    const titan = world.addUnit('player', 'titan', cx - 1.2, cy + 0.6);
+    const titan = world.addUnit('player', 'titan', cx - 1.0, cy + 0.4);
     if (titan) { titan.dir = 0.35; titan.level = 2; titan.shield = 240; }
     renderer.syncEntities();
-    // 1) 连续 3 次点选泰坦触发经典红警彩蛋微语 + 弹性响应
+    // 1) 连续 3 次点选泰坦：头顶亮起金色脉冲喇叭声波微标，固定单兵电台窗播报彩蛋，3D 地图零长文字！
     const lctx = renderer.livingContext();
     if (titan) {
       for (let i = 0; i < 3; i++) {
@@ -2589,7 +2589,7 @@ const shots = [
       }
       game.selection = new Set([titan.id]);
     }
-    // 2) 精选视野内分布舒朗的树木/矿晶/地勤各自互动（零重叠），并在林缘引爆小爆炸展示树冠受迫弯折、飞叶与林鸟惊飞
+    // 2) 树木被震弯抖落树叶惊飞林鸟（零文字）、矿晶浮现极简 $500、地勤亮起敬礼金星与遇袭红感叹号！
     let pokedTree = null;
     let bestTreeD = Infinity;
     for (const actor of renderer.livingActors.actors.values()) {
@@ -2603,20 +2603,17 @@ const shots = [
     let bestOreD = Infinity;
     for (const actor of renderer.livingActors.actors.values()) {
       if (actor.kind !== 'ore') continue;
-      const d = Math.hypot(actor.x - (cx + 5.2), actor.z - (cy + 3.2));
+      const d = Math.hypot(actor.x - (cx + 4.6), actor.z - (cy + 3.0));
       if (d < bestOreD && d < 14) { bestOreD = d; pokedOre = actor; }
     }
     if (pokedOre) pokedOre.onPoke(lctx);
 
-    let pokedCrew = null;
-    for (const actor of renderer.livingActors.actors.values()) {
-      if (actor.kind === 'crew' && Math.hypot(actor.x - cx, actor.z - cy) < 10) { pokedCrew = actor; break; }
-    }
-    if (pokedCrew) pokedCrew.onPoke(lctx);
+    const crews = [...renderer.livingActors.actors.values()].filter(a => a.kind === 'crew' && Math.hypot(a.x - cx, a.z - cy) < 12);
+    if (crews[0]) crews[0].onPoke(lctx);
 
     const boomX = pokedTree ? pokedTree.x + 1.2 : cx + 5.2;
     const boomZ = pokedTree ? pokedTree.z - 0.8 : cy - 3.4;
-    renderer.livingActors.dispatchEvent({ type: 'boom', x: boomX, z: boomZ, radius: 6.5, big: true }, lctx);
+    renderer.livingActors.dispatchEvent({ type: 'boom', x: boomX, z: boomZ, radius: 8.5, big: true }, lctx);
     renderer.cam.x = cx + 0.5; renderer.cam.y = cy;
     renderer.cam.dist = 15.2;
     renderer.cam.yaw = 0.38;
