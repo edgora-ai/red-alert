@@ -2365,6 +2365,65 @@ const shots = [
     for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
     game.paused = true;
   })()`, wait: 2 },
+  // PR #49 左侧英雄与跨幕王牌快选栏（含危急一键撤修按钮 + 破甲/大招微标）+ 战术雷达 Boss 红圈/二阶段环/王牌金菱
+  { name: 'gameplay-ace-radar-v49', url: '?ff&map=river&tod=dawn&quality=medium&seed=7491', prepare: `(() => {
+    const { world, ui, game, renderer, minimap, drama } = window.__dbg;
+    const cx = 24, cy = 54;
+    world.fog.fill(2); world.fogVersion++;
+    const carryPrism = world.addUnit('player', 'prism', cx - 2.6, cy + 0.8);
+    if (carryPrism) {
+      carryPrism.carriedVeteran = true;
+      carryPrism.missionsServed = 3;
+      carryPrism.level = 2;
+      carryPrism.xp = 700;
+      carryPrism.kills = 14;
+      carryPrism.customPersona = { zh: '陆沉舟中尉', en: 'Lt. Lu', portrait: 'armor' };
+      carryPrism.dir = -0.35;
+    }
+    const carryTitan = world.addUnit('player', 'titan', cx - 0.6, cy + 2.2);
+    if (carryTitan) {
+      carryTitan.carriedVeteran = true;
+      carryTitan.missionsServed = 2;
+      carryTitan.level = 1;
+      carryTitan.xp = 320;
+      carryTitan.kills = 9;
+      carryTitan.hp = Math.round(carryTitan.maxHp * 0.34);
+      carryTitan.shield = 60;
+      carryTitan.shred = 2;
+      carryTitan.shredT = 110;
+      carryTitan.skillCd = 0;
+      carryTitan.customPersona = { zh: '林若岚少尉', en: 'Ens. Lin', portrait: 'hero_ally' };
+      carryTitan.dir = -0.45;
+    }
+    const vanguard = world.addUnit('player', 'vanguard', cx + 1.8, cy + 1.4);
+    if (vanguard) {
+      vanguard.kills = 6;
+      vanguard.skillCd = 0;
+      vanguard.dir = -0.55;
+    }
+    const bossApoc = world.addUnit('enemy', 'apoc', cx + 2.8, cy - 3.6);
+    if (bossApoc) {
+      bossApoc.isBoss = true;
+      bossApoc.bossPhase = 2;
+      bossApoc.maxShield = 180;
+      bossApoc.shield = 155;
+      bossApoc.shred = 2;
+      bossApoc.shredT = 100;
+      bossApoc.hp = Math.round(bossApoc.maxHp * 0.45);
+      bossApoc.dir = Math.PI * 0.7;
+      bossApoc.telegraph = { kind: 'apocSalvo', x: cx - 0.4, y: cy + 1.6, r: 3.0, ttl: 34, max: 54, dmg: 110, dtype: 'shell', labelZh: '聚变齐射蓄力', labelEn: 'FUSION SALVO' };
+    }
+    drama?.setObjective?.('第 I 幕', '晨雾桥头', 2, 3, '守住河谷双桥，击溃沃尔科夫近卫天启！', '支线：占领河谷中立补给站（+$1,200）', false);
+    game.selection = new Set([carryPrism?.id].filter(Boolean));
+    renderer.cam.x = cx + 0.3; renderer.cam.y = cy - 0.2;
+    renderer.cam.dist = 15.2;
+    renderer.cam.yaw = 0.42;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

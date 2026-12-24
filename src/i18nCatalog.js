@@ -497,7 +497,7 @@ export function helpManualHtml(lang, keys = {}) {
         <div><b>${k('hold', 'G')}</b> Hold ⇄ Guard Stance · <b>${k('stop', 'S')}</b> Stop</div><div><b>Tab / Shift+Tab</b> Cycle Mixed-Army Subgroups</div>
         <div><b>Shift</b> Queue Orders / ×5 Production</div><div><b>1–9</b> Control Groups (Ctrl+# set · <b>Shift+# append</b> · 2× focus)</div>
         <div><b>${k('idle', 'F')}</b> Idle Combat · <b>I</b> Idle Harvester · <b>Y</b> All Combat</div><div><b>${k('deploy', 'D')}</b> Deploy / Siege / Mines / <b>Loop Production</b> · <b>${k('sell', 'X')}</b> Scatter / Sell</div>
-        <div><b>U</b> Reverse Armor Move · <b>Z</b> Tactical Smoke</div><div><b>Alt + Left Click</b> 4-Way Team Ping (Allied AI obeys!)</div>
+        <div><b>U</b> Reverse Armor Move · <b>Z</b> Tactical Smoke · <b>Alt+R</b> Retreat Damaged</div><div><b>Alt + Left Click</b> 4-Way Team Ping (Allied AI obeys!) · <b>&#96; / Shift+Space</b> 0.25× Tactical Slow-Mo</div>
         <div><b>F2 / F3 / F4</b> Commander Powers · <b>${k('superweapon', 'V')}</b> Superweapon</div><div><b>${k('heroSkill', 'W')}</b> Hero Skill · <b>${k('surge', 'T')}</b> Surge · <b>${k('pause', 'P')}</b> Pause · <b>${k('home', 'H')}</b> Base</div>
         <div><b>${k('tabBuildings', 'B')}/${k('tabInfantry', 'N')}/${k('tabVehicles', 'C')}/${k('tabTech', 'K')}</b> Build Tabs</div><div><b>Alt+1–4</b> Camera Bookmarks (Shift+Alt+# save) · <b>+/-</b> Speed · <b>F9</b> Save · <b>Space</b> Alert</div>
       </div>
@@ -514,7 +514,7 @@ export function helpManualHtml(lang, keys = {}) {
           </tbody>
         </table>
       </div>
-      <div class="help-tips">Pro Tip: Shoot neutral Fuel Depots for chain AoE blasts; hover any unit or tower to inspect live stats &amp; range; garrison Infantry in Urban Bunkers (+2.2 RNG / -35% DMG); press [D] on Barracks/Factory for infinite Loop Production and A+Right-Click for Attack-Move Rally!</div>`;
+      <div class="help-tips"><b>Tactical Core &amp; Story</b> Heavy/Flank hits stack <b>Armor Shred ×1–3</b> (+10–30% dmg); Precision beams/snipers detonate <b>Armor Shatter (×1.18)</b> at max stacks! Rapid/Flame fire suppresses Infantry (crouched, slowed; Heroes &amp; Lv3 Aces rally nearby squads). Dodge Boss red ground telegraphs with <b>[X] Smart Scatter</b> or interrupt with EMP for instant Shred ×2. In Campaign, Lv2/Lv3 Veterans carry over across Acts (click the left Ace Squad Bar to jump or emergency-retreat!) and your Guardian vs Iron choices shape Volkov's counter-squads &amp; dual endings.</div>`;
   }
   return `<div class="help-title">指挥官手册 <button id="closeHelp" class="help-key">关闭　×</button></div>
     <div class="help-tips"><b>席位与组队</b>　部署时可配置 2～8 个席位，最多一名真人。队友共享视野和星核积分，资源与指挥独立。点「战况」查看各席状态并定位友军。纯电脑观战时可点席位或按 ${k('home', 'H')} 切换基地，空格跳转交战区，按 + / − 调整速度。</div>
@@ -531,7 +531,7 @@ export function helpManualHtml(lang, keys = {}) {
       <div><b>${k('hold', 'G')}</b> 固守 ⇄ 警戒 · <b>${k('stop', 'S')}</b> 停止</div><div><b>Tab / Shift+Tab</b> 混编部队兵种循环切换</div>
       <div><b>Shift</b> 排队指令 / ×5 批量生产</div><div><b>1-9</b> 编队（Ctrl+数字保存 · <b>Shift+数字追加</b> · 双击聚焦）</div>
       <div><b>${k('idle', 'F')}</b> 空闲部队 · <b>I</b> 空闲矿车 · <b>Y</b> 全军集结</div><div><b>${k('deploy', 'D')}</b> 展开/架设/布雷/<b>循环造兵</b> · <b>${k('sell', 'X')}</b> 散兵/变卖</div>
-      <div><b>U</b> 装甲倒车护前甲 · <b>Z</b> 载具战术烟雾弹</div><div><b>Alt + 左键</b> 4 向团战信号轮盘（AI 队友实时响应！）</div>
+      <div><b>U</b> 装甲倒车护前甲 · <b>Z</b> 战术烟雾弹 · <b>Alt+R</b> 一键伤撤回修</div><div><b>Alt + 左键</b> 4 向团战信号轮盘 · <b>&#96; / Shift+空格</b> 0.25× 战术子弹时间</div>
       <div><b>F2 / F3 / F4</b> 指挥官支援 · <b>${k('superweapon', 'V')}</b> 超级武器</div><div><b>${k('heroSkill', 'W')}</b> 终极技 · <b>${k('surge', 'T')}</b> 狂热 · <b>${k('pause', 'P')}</b> 暂停 · <b>${k('home', 'H')}</b> 基地</div>
       <div><b>${k('tabBuildings', 'B')}/${k('tabInfantry', 'N')}/${k('tabVehicles', 'C')}/${k('tabTech', 'K')}</b> 建造页切换</div><div><b>Alt+1–4</b> 镜头位置书签（Shift+Alt+# 保存）· <b>+/-</b> 变速 · <b>F9</b> 快存 · <b>空格</b> 警报</div>
     </div>
@@ -548,5 +548,5 @@ export function helpManualHtml(lang, keys = {}) {
         </tbody>
       </table>
     </div>
-    <div class="help-tips">进阶技巧：集火点爆中立油料堆可触发 270 范围连锁殉爆；悬停任意敌我/中立实体即时检视参数与射程；步兵进驻城市堡垒 +2.2 射程/-35% 承伤（烈焰喷火兵可清楼）；选中兵营/车厂按 D 开启无限循环造兵，A/Shift+右键设前线攻击集结！</div>`;
+    <div class="help-tips"><b>三核进阶指南</b>：重炮/烈焰/侧背暴击叠加 <b>熔甲破防 ×1–3</b>（最高 +30% 易伤），光棱/狙击/泰坦命中满层触发 <b>破甲爆裂 ×1.18</b>！机枪/烈焰可 <b>火力压制</b> 步兵使其蹲伏减速（英雄与 Lv3 王牌光环可快速鼓舞解除）；遇 Boss 二阶段红圈蓄力按 <b>[X] 智能散兵</b> 径向逃离，或用 EMP 打断并附加破甲×2。战役存活老兵将跨幕继承（左侧王牌栏一键选中/定位/危急撤修），仁帅与铁腕抉择将改写沃尔科夫反制与双线结局！</div>`;
 }

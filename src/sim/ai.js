@@ -101,6 +101,7 @@ export class Commander {
     this.respondToAllyPing();
     this.dodgeSuper();
     this.manageTacticalSmoke();
+    this.retreatDamagedElites();
     this.manageUrbanGarrison();
     this.manageAmphibiousRaid();
     this.tryDetonateFuelTrap();
@@ -228,6 +229,17 @@ export class Commander {
           threats.push({ x: p.tx, y: p.ty, r: 3.4 });
         }
       }
+      // V49 普通/困难 AI 主动躲避敌方 Boss 地面红圈蓄力与精导空袭/喀秋莎预警圈
+      for (const e of w.entities.values()) {
+        if (!e.dead && e.kind === 'unit' && e.telegraph && !w.allied(e.side, s)) {
+          threats.push({ x: e.telegraph.x, y: e.telegraph.y, r: Math.max(3.2, (e.telegraph.r || 3.0) + 0.8) });
+        }
+      }
+      for (const st of w.airStrikes || []) {
+        if (!w.allied(st.side, s)) {
+          threats.push({ x: st.x, y: st.y, r: Math.max(2.8, (st.splash || 2.4) + 0.8) });
+        }
+      }
     }
     for (const th of threats) {
       const doomed = w.unitsOf(s).filter(u => u.weapon && !UNITS[u.type]?.fly
@@ -261,6 +273,26 @@ export class Commander {
           return;
         }
       }
+    }
+  }
+
+  // V49 AI 高价值老兵伤车倒车撤修（普通/困难 AI 建有修理厂时，主动撤回 <32% 血量的老兵/重型载具保命清破甲，绝不撤回 Boss）
+  retreatDamagedElites() {
+    if ((this.diff.incomeMul ?? 1) < 0.9) return;
+    if ((this.retreatCd ?? 0) > 0) { this.retreatCd--; return; }
+    const w = this.world, s = this.side;
+    const hasRepair = w.buildingsOf(s).some(b => b.type === 'repair' && !b.dead);
+    if (!hasRepair) return;
+    const critical = w.unitsOf(s).filter(u =>
+      !u.dead && !u.isBoss && u.weapon && !UNITS[u.type]?.inf && !UNITS[u.type]?.fly
+      && !u.order?.reverse
+      && ((u.level || 0) >= 1 || (UNITS[u.type]?.cost || 0) >= 1100)
+      && u.hp <= u.maxHp * 0.32
+      && ((u.flash || 0) > 0 || (u.shred || 0) >= 2));
+    if (!critical.length) return;
+    const pick = critical[0];
+    if (w.issueCommand(s, { type: 'retreatRepair', ids: [pick.id] })) {
+      this.retreatCd = 16;
     }
   }
 
@@ -479,6 +511,12 @@ export class Commander {
         if (hasRadar && hasNPower && this.diff.incomeMul > 1.2) cycle = [...cycle, 'titan', 'carrier'];
         if (playerAir) {
           cycle = hasRadar && hasNPower ? ['tyrant', 'hunter', 'hunter', 'tyrant', 'apoc'] : ['tyrant', 'hunter', 'hunter', 'tyrant'];
+        } else if (!isEasy && hasRadar) {
+          // V49 反重甲动态配兵：侦测到对手集结 ≥3 台重甲主力时，提升反甲重炮/光棱/天启比例
+          const foeHeavy = w.opponents(s, 'unit').filter(u => ['apoc', 'titan', 'tyrant', 'prism'].includes(u.type)).length;
+          if (foeHeavy >= 3) {
+            cycle = hasNPower ? ['apoc', 'tyrant', 'apoc', 'mlrs'] : ['tyrant', 'mlrs', 'tyrant', 'hunter'];
+          }
         }
         item = cycle[this.armyCounter % cycle.length];
         if (this.blue) item = ({ tyrant: 'cheetah', apoc: 'prism', kirov: 'reaper', carrier: 'gunship' })[item] ?? item;

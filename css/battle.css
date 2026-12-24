@@ -1759,6 +1759,98 @@ body.survival-mode #evaComms { top: 132px; }
 .sw-row.hostile.urgent .sw-clock, .sw-row.hostile.ready .sw-clock { color: #ff7c6e; }
 .sw-row.ready .sw-clock { color: #8effd0; }
 
+/* V49 左侧英雄 / 跨幕王牌连队快选肖像栏（自动避让战役目标条与 EVA 电台，危急一键倒车撤修） */
+#aceSquadBar {
+  position: absolute; top: 18px; left: 14px; z-index: 23;
+  display: flex; flex-direction: column; gap: 5px;
+  width: 204px;
+  pointer-events: none;
+  transition: top .2s ease;
+}
+#aceSquadBar.below-obj { top: 80px; }
+#aceSquadBar.below-eva { top: 214px; }
+#aceSquadBar[hidden] { display: none; }
+.ace-row {
+  pointer-events: auto;
+  display: flex; align-items: stretch; gap: 4px;
+}
+.ace-card {
+  flex: 1; min-width: 0;
+  display: flex; align-items: center; gap: 7px;
+  padding: 4px 7px 5px 5px;
+  background: linear-gradient(135deg, rgba(8, 20, 34, 0.90), rgba(6, 15, 26, 0.94));
+  border: 1px solid rgba(255, 214, 96, 0.34);
+  border-left: 2.5px solid #ffd866;
+  border-radius: 4px;
+  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.44);
+  color: #e6f4ff; text-align: left; cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: transform .12s, border-color .14s, background .14s, box-shadow .14s;
+}
+.ace-card:hover {
+  transform: translateX(2px);
+  border-color: rgba(112, 232, 255, 0.72);
+  background: linear-gradient(135deg, rgba(15, 36, 58, 0.95), rgba(8, 22, 36, 0.96));
+}
+.ace-row.sel .ace-card {
+  border-color: #6df2ff;
+  border-left-color: #6df2ff;
+  box-shadow: 0 0 12px rgba(88, 232, 255, 0.34);
+}
+.ace-row.crit .ace-card {
+  border-color: rgba(255, 92, 74, 0.78);
+  border-left-color: #ff5a4e;
+  box-shadow: 0 0 12px rgba(255, 76, 58, 0.34);
+}
+.ace-ico {
+  width: 28px; height: 28px; flex: 0 0 28px;
+  border-radius: 3px; overflow: hidden;
+  border: 1px solid rgba(255, 216, 102, 0.36);
+  background: rgba(6, 14, 24, 0.9);
+}
+.ace-ico svg { width: 100%; height: 100%; display: block; }
+.ace-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ace-top { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
+.ace-top b {
+  font-size: 11px; font-weight: 800; color: #fff2be;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ace-top i {
+  font-style: normal; font-family: var(--font-mono, monospace);
+  font-size: 9px; font-weight: 800; color: #ffd866; flex: none;
+}
+.ace-sub {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
+  font-size: 9.4px; color: #96bdd8;
+}
+.ace-sub > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ace-pips { display: inline-flex; gap: 3px; flex: none; }
+.ace-pip {
+  font-style: normal; font-size: 8.8px; font-weight: 800; padding: 0 3px;
+  border-radius: 2px; line-height: 1.25;
+}
+.ace-pip.warn { background: rgba(255, 92, 54, 0.25); color: #ffb36b; border: 1px solid rgba(255, 112, 64, 0.5); }
+.ace-pip.ready { background: rgba(78, 224, 255, 0.2); color: #8af6ff; border: 1px solid rgba(90, 232, 255, 0.45); }
+.ace-bars { display: flex; flex-direction: column; gap: 1.5px; margin-top: 1px; }
+.ace-hp, .ace-shd {
+  display: block; height: 3.5px; width: 100%;
+  background: rgba(255, 255, 255, 0.12); border-radius: 2px; overflow: hidden;
+}
+.ace-shd { height: 2.5px; }
+.ace-hp b, .ace-shd b { display: block; height: 100%; border-radius: 2px; }
+.ace-shd b { background: #58ecff; }
+.ace-retreat {
+  flex: 0 0 28px;
+  display: grid; place-items: center;
+  background: linear-gradient(180deg, rgba(154, 34, 28, 0.92), rgba(88, 18, 16, 0.95));
+  border: 1px solid rgba(255, 116, 94, 0.72);
+  border-radius: 4px;
+  color: #fff2c2; font-size: 13px; cursor: pointer;
+  box-shadow: 0 4px 12px rgba(255, 68, 52, 0.32);
+  transition: transform .12s, background .14s;
+}
+.ace-retreat:hover { transform: scale(1.06); background: rgba(196, 46, 36, 0.96); }
+
 /* PR #39 左中侧实时可点击战地编年简报栏（近 14s 关键事件自动浮现与淡出，点击直跳坐标） */
 #battleTicker {
   position: absolute; bottom: 205px; left: 16px; z-index: 22;
