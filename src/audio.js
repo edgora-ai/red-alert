@@ -1016,6 +1016,32 @@ export class Sound {
         this.playVoice('sudden_death', { urgent: true });
         break;
       }
+      case 'hijack': {
+        // V52 工程师破门劫车：液压破门脆响 + 电磁策反和弦 + 语音播报
+        const out = S(e.x, e.y);
+        this.noise({ dur: 0.11, type: 'bandpass', freq: 2400, gain: 0.36, out });
+        this.tone({ freq: 380, slideTo: 920, dur: 0.22, type: 'sawtooth', gain: 0.18, lp: 2800, out, vary: false });
+        this.fanfare([523.25, 659.25, 783.99, 1046.5], 0.06, 'triangle');
+        this.playVoice('veh_ready', { urgent: true });
+        break;
+      }
+      case 'scrapUpgrade': {
+        // V52 战地废料吞噬改装：金属棘轮咬合声 + 升调能量强化音
+        const out = S(e.x, e.y);
+        this.noise({ dur: 0.07, type: 'highpass', freq: 3200, gain: 0.26, out });
+        const base = e.level >= 2 ? 660 : 520;
+        this.tone({ freq: base, slideTo: base * 1.5, dur: 0.16, type: 'triangle', gain: 0.16, out, vary: false });
+        this.tone({ freq: base * 1.5, dur: 0.12, type: 'sine', gain: 0.12, delay: 0.09, out, vary: false });
+        break;
+      }
+      case 'aceBounty': {
+        // V52 猎头赏金 / 窃取敌库：三连清脆金币入库和弦
+        const out = S(e.x, e.y);
+        this.tone({ freq: 987.7, dur: 0.08, type: 'sine', gain: 0.15, out, vary: false });
+        this.tone({ freq: 1318.5, dur: 0.09, type: 'sine', gain: 0.16, delay: 0.065, out, vary: false });
+        this.tone({ freq: 1568.0, dur: 0.16, type: 'triangle', gain: 0.16, delay: 0.13, out, vary: false });
+        break;
+      }
       case 'suppressed': {
         const now = this.ctx.currentTime;
         if (now - (this.last.suppressed || 0) < 0.45) break;

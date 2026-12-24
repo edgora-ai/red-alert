@@ -4,6 +4,7 @@
 import { T, UNITS, TICK_RATE } from '../config.js';
 import { dist } from './util.js';
 import { recordChronicle, recordUnitMemory, emitCharacterComms } from './chronicle.js';
+import { canCombatUnitScrap, applyScrapSalvage } from './tricks.js';
 
 export const ENV_RULES = {
   fireDuration: 7 * TICK_RATE,       // 单格林火燃烧 7 秒后烧毁为可通行平地
@@ -171,29 +172,24 @@ export function tickEnvironment(world, applyDamageFn) {
     }
   }
 
-  // 3) 战地残骸打捞回收（己方或敌方工程兵/矿车经过 2.3 格内即拆解转化为军费）
+  // 3) V52 GLA 式战地废料回收与武器改装（工程兵/矿车全额拆解；地面战斗载具/机甲路过自动吞噬返现 + 回血 + 最高 Lv2 改装强化）
   for (let i = world.wrecks.length - 1; i >= 0; i--) {
     const wk = world.wrecks[i];
     if (--wk.ttl <= 0) { world.wrecks.splice(i, 1); continue; }
     let salvager = null;
     for (const u of world.entities.values()) {
       if (u.dead || u.kind !== 'unit') continue;
-      if (u.type !== 'engineer' && u.type !== 'harvester') continue;
-      if (dist(u.x, u.y, wk.x, wk.y) <= ENV_RULES.wreckSalvageDist) {
+      const isUtility = u.type === 'engineer' || u.type === 'harvester';
+      if (!isUtility && !canCombatUnitScrap(u)) continue;
+      const r = isUtility ? ENV_RULES.wreckSalvageDist : 2.1;
+      if (dist(u.x, u.y, wk.x, wk.y) <= r) {
         salvager = u;
         break;
       }
     }
     if (salvager) {
-      world.credits[salvager.side] = (world.credits[salvager.side] || 0) + wk.value;
-      if (world.stats?.[salvager.side]) world.stats[salvager.side].mined += wk.value;
       world.wrecks.splice(i, 1);
-      world.fx.push({ type: 'pulse', side: salvager.side, x: wk.x, y: wk.y, r: 1.5, ttl: 14, max: 14 });
-      if (salvager.side === world.humanSide) {
-        world.fx.push({ type: 'text', text: `+$${wk.value}`, color: '#ffd866', x: wk.x, y: wk.y - 1.0, ttl: 48, max: 48 });
-        recordUnitMemory(world, salvager, `战地拆解残骸回收 +$${wk.value}`, `Salvaged battlefield wreckage (+$${wk.value})`);
-        world.events.push({ type: 'ready', x: wk.x, y: wk.y });
-      }
+      applyScrapSalvage(world, salvager, wk);
     }
   }
 }

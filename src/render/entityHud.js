@@ -149,23 +149,26 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
     if (rec.vetRing) rec.vetRing.visible = false;
   }
 
-  // V48 3D 头顶实时战术状态微章（Boss 二阶段 / 破甲层数 / 压制伏低 / 跨幕老兵）+ 二阶段猩红过载环 + 熔甲火花
-  if (e.kind === 'unit') {
+  // V48+V52 3D 头顶实时战术状态微章（Boss 二阶段 / 破甲 / 压制 / 跨幕老兵 / 废料改装 / 王牌悬赏 / 炮塔超频充能）
+  if (e.kind === 'unit' || (e.kind === 'building' && (e.overcharged || 0) > 0)) {
     const isPhase2 = (e.bossPhase || 0) >= 2;
     const shredN = e.shred || 0;
     const isSup = (e.suppressed || 0) > 0;
     const carryTour = e.carriedVeteran ? (e.missionsServed || 2) : 0;
-    const statusSig = (isPhase2 || shredN > 0 || isSup || carryTour > 0)
-      ? `${isPhase2 ? 1 : 0}|${shredN}|${isSup ? 1 : 0}|${carryTour}|${getLang()}`
+    const scrapLv = e.scrapLevel || 0;
+    const overChg = e.kind === 'building' && (e.overcharged || 0) > 0;
+    const wanted = e.kind === 'unit' && w.hostile(w.localSide, e.side) && ((e.level || 0) >= 2 || e.isBoss);
+    const statusSig = (isPhase2 || shredN > 0 || isSup || carryTour > 0 || scrapLv > 0 || overChg || wanted)
+      ? `${isPhase2 ? 1 : 0}|${shredN}|${isSup ? 1 : 0}|${carryTour}|${scrapLv}|${overChg ? 1 : 0}|${wanted ? 1 : 0}|${getLang()}`
       : '';
     if (statusSig && typeof document !== 'undefined') {
       if (!rec.statusBadge) {
         const cv = document.createElement('canvas');
-        cv.width = 184; cv.height = 34;
+        cv.width = 216; cv.height = 34;
         const tex = new THREE.CanvasTexture(cv);
         tex.colorSpace = THREE.SRGBColorSpace;
         const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, fog: false }));
-        sp.scale.set(1.65, 0.305, 1);
+        sp.scale.set(1.92, 0.305, 1);
         sp.renderOrder = 22;
         rec.statusBadge = sp;
         rec.statusCv = cv;
@@ -177,15 +180,18 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
         const en = getLang() === 'en';
         const chips = [];
         if (isPhase2) chips.push({ text: '☠ P2', bg: 'rgba(130,18,22,0.92)', bd: '#ff5244', fg: '#ffe38c' });
+        if (overChg) chips.push({ text: en ? '⚡BOOST' : '⚡超频', bg: 'rgba(12,56,82,0.92)', bd: '#57ecff', fg: '#d6fcff' });
+        if (scrapLv > 0) chips.push({ text: `⚙×${scrapLv}`, bg: 'rgba(68,46,12,0.92)', bd: '#ffcb52', fg: '#fff1b8' });
         if (shredN > 0) chips.push({ text: `🔥×${shredN}`, bg: shredN >= 3 ? 'rgba(124,26,10,0.92)' : 'rgba(84,38,10,0.90)', bd: shredN >= 3 ? '#ff5228' : '#ffaa38', fg: '#ffe694' });
         if (isSup) chips.push({ text: en ? '▼PIN' : '▼压制', bg: 'rgba(66,46,10,0.92)', bd: '#ffd166', fg: '#fff0a8' });
         if (carryTour > 0) chips.push({ text: `★T${carryTour}`, bg: 'rgba(18,40,56,0.92)', bd: '#ffd866', fg: '#ffe892' });
+        if (wanted && !isPhase2) chips.push({ text: en ? '💰ACE' : '💰悬赏', bg: 'rgba(92,48,10,0.92)', bd: '#ffd866', fg: '#fff0a8' });
         const c = rec.statusCv.getContext('2d');
-        c.clearRect(0, 0, 184, 34);
+        c.clearRect(0, 0, rec.statusCv.width, 34);
         c.font = '800 17px "PingFang SC", "SF Pro Display", system-ui, sans-serif';
         const widths = chips.map(ch => Math.max(46, Math.ceil(c.measureText(ch.text).width) + 14));
         const totalW = widths.reduce((s, v) => s + v, 0) + Math.max(0, chips.length - 1) * 5;
-        let cx = Math.max(2, (184 - totalW) * 0.5);
+        let cx = Math.max(2, (rec.statusCv.width - totalW) * 0.5);
         c.textAlign = 'center';
         c.textBaseline = 'middle';
         chips.forEach((ch, idx) => {

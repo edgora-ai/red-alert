@@ -33,6 +33,11 @@ export function updateVisibility(world) {
     return;
   }
   visionMask.fill(0);
+  // V52 传说补给箱「全图卫星透视」临时揭开整张战区战争迷雾
+  const hasFullReveal = Object.entries(world.mapReveal || {}).some(([s, t]) => t > 0 && world.allied(me, s));
+  if (hasFullReveal) {
+    visionMask.fill(2);
+  }
   for (const entity of world.entities.values()) {
     if (entity.dead || !world.allied(me, entity.side)) continue;
     const column = Math.floor(entity.x), row = Math.floor(entity.y);

@@ -514,7 +514,8 @@ export function helpManualHtml(lang, keys = {}) {
           </tbody>
         </table>
       </div>
-      <div class="help-tips"><b>Tactical Core &amp; Story</b> Heavy/Flank hits stack <b>Armor Shred ×1–3</b> (+10–30% dmg); Precision beams/snipers detonate <b>Armor Shatter (×1.18)</b> at max stacks! Rapid/Flame fire suppresses Infantry (crouched, slowed; Heroes &amp; Lv3 Aces rally nearby squads). Dodge Boss red ground telegraphs with <b>[X] Smart Scatter</b> or interrupt with EMP for instant Shred ×2. In Campaign, Lv2/Lv3 Veterans carry over across Acts (click the left Ace Squad Bar to jump or emergency-retreat!) and your Guardian vs Iron choices shape Volkov's counter-squads &amp; dual endings.</div>`;
+      <div class="help-tips"><b>Tactical Core &amp; Story</b> Heavy/Flank hits stack <b>Armor Shred ×1–3</b> (+10–30% dmg); Precision beams/snipers detonate <b>Armor Shatter (×1.18)</b> at max stacks! Rapid/Flame fire suppresses Infantry (crouched, slowed; Heroes &amp; Lv3 Aces rally nearby squads). Dodge Boss red ground telegraphs with <b>[X] Smart Scatter</b> or interrupt with EMP for instant Shred ×2. In Campaign, Lv2/Lv3 Veterans carry over across Acts (click the left Ace Squad Bar to jump or emergency-retreat!) and your Guardian vs Iron choices shape Volkov's counter-squads &amp; dual endings.</div>
+      <div class="help-tips"><b>Classic RTS Tricks (V52)</b> <b>Engineer Hijack</b>: right-click an EMP-stunned, &lt;35% HP vehicle, or enemy Harvester to seize it (+48% HP)! <b>Base Sabotage</b>: capturing enemy Refinery steals 25% credits, Power triggers an 8s blackout, Barracks/Factory grants 3 instant-Veteran builds. <b>Scrap Refit</b>: drive combat vehicles over battlefield wrecks for +$ credits, +12% heal &amp; up to ⚙×2 (+20% DMG / +16% ROF). <b>Turret Overcharge</b>: park Volkov near a Tesla Coil or Vanguard near a Laser Turret for +35% DMG, +2 range &amp; blackout immunity! Watch for 16% Jackpot Crates (18s Full Map Reveal or cross-faction prototype drop) and Ace Wanted Bounties.</div>`;
   }
   return `<div class="help-title">指挥官手册 <button id="closeHelp" class="help-key">关闭　×</button></div>
     <div class="help-tips"><b>席位与组队</b>　部署时可配置 2～8 个席位，最多一名真人。队友共享视野和星核积分，资源与指挥独立。点「战况」查看各席状态并定位友军。纯电脑观战时可点席位或按 ${k('home', 'H')} 切换基地，空格跳转交战区，按 + / − 调整速度。</div>
@@ -548,5 +549,6 @@ export function helpManualHtml(lang, keys = {}) {
         </tbody>
       </table>
     </div>
-    <div class="help-tips"><b>三核进阶指南</b>：重炮/烈焰/侧背暴击叠加 <b>熔甲破防 ×1–3</b>（最高 +30% 易伤），光棱/狙击/泰坦命中满层触发 <b>破甲爆裂 ×1.18</b>！机枪/烈焰可 <b>火力压制</b> 步兵使其蹲伏减速（英雄与 Lv3 王牌光环可快速鼓舞解除）；遇 Boss 二阶段红圈蓄力按 <b>[X] 智能散兵</b> 径向逃离，或用 EMP 打断并附加破甲×2。战役存活老兵将跨幕继承（左侧王牌栏一键选中/定位/危急撤修），仁帅与铁腕抉择将改写沃尔科夫反制与双线结局！</div>`;
+    <div class="help-tips"><b>三核进阶指南</b>：重炮/烈焰/侧背暴击叠加 <b>熔甲破防 ×1–3</b>（最高 +30% 易伤），光棱/狙击/泰坦命中满层触发 <b>破甲爆裂 ×1.18</b>！机枪/烈焰可 <b>火力压制</b> 步兵使其蹲伏减速（英雄与 Lv3 王牌光环可快速鼓舞解除）；遇 Boss 二阶段红圈蓄力按 <b>[X] 智能散兵</b> 径向逃离，或用 EMP 打断并附加破甲×2。战役存活老兵将跨幕继承（左侧王牌栏一键选中/定位/危急撤修），仁帅与铁腕抉择将改写沃尔科夫反制与双线结局！</div>
+    <div class="help-tips"><b>红警灵魂骚套路（V52）</b>：<b>工程师破门劫车</b>（右键 EMP/磁暴瘫痪、残血 ≤35% 敌方载具或敌军矿车直接策反接管并回血 48%）；<b>敌营渗透三连</b>（占敌矿厂窃库 25%、占电厂令敌营断电 8s、占兵营重工窃取 3 次天生 Lv1 老兵蓝图）；<b>战地废料改装</b>（地面战车/机甲碾压回收残骸返现 + 回血 12% + 最高 ⚙×2 火力/射速改装）；<b>英雄高压充能</b>（沃尔科夫站磁暴线圈旁 / 凌霄站激光塔旁触发 +35% 火力、+2 射程且停电照样开火）；中场补给箱 16% 概率爆出 <b>18s 全图透视 / 跨阵营绝密原型机空投</b>，击杀敌方王牌更有 <b>猎头悬赏金币雨</b>！</div>`;
 }

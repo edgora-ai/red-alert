@@ -11,6 +11,10 @@ import { resolveSeats, SPAWNS } from './roster.js';
 import { canTargetLayer, effectiveRange, updateCombat, updateProjectiles, splashDamage, fire, applyDamage } from './combat.js';
 import { TACTIC_RULES, updateTacticalStates, retreatDamagedUnits, cleanseRepairDebuffs } from './combatTactics.js';
 import { rebuildSpatialIndex, forEachInRadius } from './spatial.js';
+import {
+  isHijackableChassis, cmdHijack, updateHijackOrder, applyCaptureSabotageBonus,
+  consumeStolenVetBlueprint, updateTurretOvercharge, awardAceBounty,
+} from './tricks.js';
 import { initRift, updateRift, castRiftSkill, rallyRift, onRiftKill, pickRiftModule } from './rift.js';
 import { initPowers, castPower, castHeroSkill, updatePowersAndCrates } from './powers.js';
 import { initMines, deployMinefield, updateMines, MINE_RULES } from './mines.js';
@@ -329,8 +333,12 @@ export class World {
           other._chainDepth = (e._chainDepth || 0) + 1;
         }
       }
-      splashDamage(this, e.x, e.y, { dmg: fdef.blastDmg || 270, dtype: 'shell', splash: blastR }, killer, null);
+      const blastMul = 1 + Math.min(3, e._chainDepth || 0) * 0.25;
+      splashDamage(this, e.x, e.y, { dmg: Math.round((fdef.blastDmg || 270) * blastMul), dtype: 'shell', splash: blastR }, killer, null);
       igniteForestAround(this, e.x, e.y, blastR + 0.6, killer?.side || null);
+      if (chain && (!killer || killer.side === this.humanSide || this.spectating)) {
+        this.fx.push({ type: 'text', text: `🔥 连环殉爆 ×${(e._chainDepth || 1) + 1}!`, color: '#ff8a3d', x: e.x, y: e.y - 1.2, ttl: 72, max: 72 });
+      }
       this.fx.push({ type: 'fuelBlast', x: e.x, y: e.y, r: blastR, chain, side: killer?.side || null, ttl: 28, max: 28 });
       this.events.push({ type: 'fuelBlast', x: e.x, y: e.y, chain, side: killer?.side || null });
     }
@@ -343,6 +351,7 @@ export class World {
       killer.kills = (killer.kills || 0) + 1;
       const def = this.defOf(e);
       this.addXp(killer, Math.round((def.cost || 300) * 0.3 + (e.maxHp || 100) * 0.35));
+      awardAceBounty(this, e, killer);
       onCombatKillBond(this, killer, e);
       if (this.rift) onRiftKill(this, e, killer);
       onRewardKill(this, e, killer);
@@ -404,6 +413,7 @@ export class World {
       case 'attackBridge': return this.cmdAttackBridge(side, cmd.ids, cmd.bridgeId, cmd.queued);
       case 'harvest': return this.cmdHarvest(side, cmd.ids, cmd.x, cmd.y, cmd.queued);
       case 'capture': return this.cmdCapture(side, cmd.ids, cmd.targetId, cmd.queued);
+      case 'hijack': return cmdHijack(this, side, cmd.ids, cmd.targetId, cmd.queued);
       case 'fieldRepair': return this.cmdFieldRepair(side, cmd.ids, cmd.targetId, cmd.queued);
       case 'garrison': return this.cmdGarrison(side, cmd.ids, cmd.targetId, cmd.queued);
       case 'embark': return this.cmdEmbark(side, cmd.ids, cmd.targetId, cmd.queued);
@@ -762,6 +772,7 @@ export class World {
       if (!u || u.kind !== 'unit' || u.side !== side || u.dead) continue;
       const def = UNITS[u.type];
       if (def.capture && t.kind === 'building' && !isTrap) { this.cmdCapture(side, [id], targetId, queued); continue; }
+      if (def.capture && isHijackableChassis(this, side, t)) { cmdHijack(this, side, [id], targetId, queued); continue; }
       if (t.side === 'neutral' && !isTrap) continue;
       if (isTrap && (!u.weapon || WEAPONS[u.weapon]?.airOnly)) continue;
       if (queued && u.order && u.order.type !== 'idle') { this.queueOrder(u, { type: 'attack', targetId }); continue; }
@@ -1469,6 +1480,7 @@ export class World {
       const u = this.spawnUnitNear(b.side, item, b);
       if (!u) { b.progress = total; return; } // 出口被堵，等待
       b.queue.shift(); b.progress = 0;
+      consumeStolenVetBlueprint(this, b.side, u);
       // PR #35 循环造兵：若产线已开启循环且资金充足，自动续排同款非唯一兵种
       if (b.repeatLoop && !UNITS[item]?.uniqueHero && b.queue.length < 6) {
         const check = this.canProduce(b.side, item);
@@ -1607,8 +1619,10 @@ export class World {
     // 中立建筑可直接占领；敌方建筑需先打残（<50%）
     if (t.side === 'neutral' || t.hp < t.maxHp * 0.5) {
       const wasNeutral = t.side === 'neutral';
+      const prevSide = t.side;
       this.discardProduction(t);
       t.side = u.side;
+      if (!wasNeutral) applyCaptureSabotageBonus(this, u.side, prevSide, t);
       t.rally = this.defaultRally(t);
       t.repairSelf = false;
       t.targetId = null;
@@ -1842,6 +1856,17 @@ export class World {
     rebuildSpatialIndex(this);
 
     updatePower(this);
+    updateTurretOvercharge(this);
+    if (this.mapReveal) {
+      let revealExpired = false;
+      for (const s of Object.keys(this.mapReveal)) {
+        if (this.mapReveal[s] > 0) {
+          this.mapReveal[s]--;
+          if (this.mapReveal[s] === 0 && this.allied(this.localSide, s)) revealExpired = true;
+        }
+      }
+      if (revealExpired) this.updateFog();
+    }
     if (this.tickCount > 0 && this.tickCount % 60 === 0) this.tickAutoMacro();
     if (!this.overdrivePhase && this.tickCount === 7 * 60 * TICK_RATE) this.triggerOverdrivePhase();
 
@@ -1876,6 +1901,7 @@ export class World {
         this.updateMovement(e);
         if (e.order?.type === 'harvest') updateHarvester(this, e);
         else if (e.order?.type === 'capture') this.updateCapture(e);
+        else if (e.order?.type === 'hijack') updateHijackOrder(this, e);
         else if (e.order?.type === 'garrison' || e.order?.type === 'embark') updateGarrisonAndTransportOrder(this, e);
         if (UNITS[e.type]?.capture && e.order?.type !== 'capture') this.updateFieldRepair(e);
         else if (e.order?.type === 'attackmove' && !e.targetId && !e.path) {
