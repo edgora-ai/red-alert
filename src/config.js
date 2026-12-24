@@ -161,8 +161,8 @@ export const VET = { thresholds: [240, 640], dmgPerLevel: 0.15, hpPerLevel: 0.2 
 export const DIFFS = {
   easy:   { name: '简单', trickle: 2,  waveBase: 3, waveStep: 1, maxWave: 6,  incomeMul: 0.7, waveCd0: 10800, waveGap: 9000,
     extraWave: { minIdle: 10, gap: 30 * TICK_RATE, advance: 90 * TICK_RATE } },
-  normal: { name: '普通', trickle: 10, waveBase: 6, waveStep: 2, maxWave: 13, incomeMul: 1.0, waveCd0: 6300,  waveGap: 4200,
-    extraWave: { minIdle: 18, gap: 50 * TICK_RATE, advance: 45 * TICK_RATE } },
+  normal: { name: '普通', trickle: 6,  waveBase: 5, waveStep: 2, maxWave: 12, incomeMul: 1.0, waveCd0: 6300,  waveGap: 4500,
+    extraWave: { minIdle: 20, gap: 60 * TICK_RATE, advance: 40 * TICK_RATE } },
   hard:   { name: '困难', trickle: 20, waveBase: 8, waveStep: 3, maxWave: 16, incomeMul: 1.3, waveCd0: 3600,  waveGap: 2100,
     extraWave: { minIdle: 16, gap: 25 * TICK_RATE, advance: 30 * TICK_RATE } },
 };

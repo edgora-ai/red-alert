@@ -1796,26 +1796,49 @@ export class World {
     if (this.winner) this.recordTimelineSample();
   }
 
-  // V51 可选智能后勤副官：仅接管低电补电厂与断矿补矿车，绝不干扰玩家手动队列
+  // V51+V55 可选智能后勤副官：低电保命插队补电厂 + 自动落基电厂/核电 + 断矿优先抢补矿车
   tickAutoMacro() {
     for (const side of this.sideIds) {
       if (!this.autoMacro?.[side] || this.eliminated.has(side)) continue;
-      if (this.sides[side].placing === 'power') {
+      if (this.sides[side].placing === 'power' || this.sides[side].placing === 'npower') {
         this.cmdPlaceNearBase(side);
         continue;
       }
       const blds = this.buildingsOf(side);
       const yard = blds.find(b => b.type === 'yard');
-      if (this.power[side]?.low && yard && !yard.queue.length && !this.sides[side].placing) {
-        if ((this.credits[side] || 0) >= BUILDINGS.power.cost) {
-          this.cmdProduce(side, 'power', 1);
-          continue;
+      if (this.power[side]?.low && yard && !this.sides[side].placing) {
+        const head = yard.queue[0];
+        if (head !== 'power' && head !== 'npower') {
+          const pIdx = yard.queue.findIndex(q => q === 'power' || q === 'npower');
+          if (pIdx > 0) {
+            const [pItem] = yard.queue.splice(pIdx, 1);
+            yard.queue.unshift(pItem);
+            yard.progress = 0;
+            continue;
+          }
+          if ((this.credits[side] || 0) >= BUILDINGS.power.cost && yard.queue.length < 6) {
+            this.credits[side] -= BUILDINGS.power.cost;
+            if (this.stats[side]) this.stats[side].spent += BUILDINGS.power.cost;
+            yard.queue.unshift('power');
+            yard.progress = 0;
+            continue;
+          }
         }
       }
       const factory = blds.find(b => b.type === 'factory');
       const harvs = this.unitsOf(side).filter(u => u.type === 'harvester').length;
-      if (harvs === 0 && factory && !factory.queue.length && (this.credits[side] || 0) >= UNITS.harvester.cost) {
-        this.cmdProduce(side, 'harvester', 1);
+      if (harvs === 0 && factory && factory.queue[0] !== 'harvester') {
+        const hIdx = factory.queue.indexOf('harvester');
+        if (hIdx > 0) {
+          factory.queue.splice(hIdx, 1);
+          factory.queue.unshift('harvester');
+          factory.progress = 0;
+        } else if (hIdx < 0 && (this.credits[side] || 0) >= UNITS.harvester.cost && factory.queue.length < 6) {
+          this.credits[side] -= UNITS.harvester.cost;
+          if (this.stats[side]) this.stats[side].spent += UNITS.harvester.cost;
+          factory.queue.unshift('harvester');
+          factory.progress = 0;
+        }
       }
     }
   }

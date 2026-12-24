@@ -250,6 +250,29 @@ export class FloatingTextSystem {
     }
 
     const fmt = formatFloatingCallout(kind, data, opts?.lang);
+    // V55 局部+全局反堆叠上限：5.5 格战区内同时最多 2 条、全屏最多 4 条战术胶囊，超出自动淘汰最旧条目并垂直错峰排布
+    const nearActive = [];
+    const allActive = [];
+    for (const s of this.slots) {
+      if (!s.active) continue;
+      allActive.push(s);
+      if (Math.hypot(s.x - x, s.z - z) < 5.5) nearActive.push(s);
+    }
+    if (nearActive.length >= 2) {
+      nearActive.sort((a, b) => b.age - a.age);
+      const oldest = nearActive.shift();
+      if (oldest) {
+        oldest.active = false;
+        if (oldest.sprite) oldest.sprite.visible = false;
+      }
+    } else if (allActive.length >= 4) {
+      allActive.sort((a, b) => b.age - a.age);
+      const oldest = allActive.shift();
+      if (oldest) {
+        oldest.active = false;
+        if (oldest.sprite) oldest.sprite.visible = false;
+      }
+    }
     const slot = this.slots.find(s => !s.active) || this.slots[this.cursor++ % this.poolSize];
     const jitterIdx = (this.cursor++) % 5 - 2;
 
@@ -257,7 +280,7 @@ export class FloatingTextSystem {
     slot.age = 0;
     slot.dur = fmt.dur;
     slot.x = x + jitterIdx * 0.16;
-    slot.y = y;
+    slot.y = y + nearActive.length * 0.72;
     slot.z = z;
     slot.driftX = jitterIdx * 0.14;
     slot.baseScale = fmt.scale;
@@ -297,7 +320,7 @@ export class FloatingTextSystem {
       const rise = 1.25 * (1 - Math.pow(1 - u, 1.8));
       if (slot.sprite) {
         slot.sprite.position.set(slot.x + slot.driftX * u, slot.y + rise, slot.z);
-        slot.sprite.scale.set(3.45 * slot.baseScale * pop * zoom, 0.69 * slot.baseScale * pop * zoom, 1);
+        slot.sprite.scale.set(2.85 * slot.baseScale * pop * zoom, 0.57 * slot.baseScale * pop * zoom, 1);
         slot.sprite.material.opacity = alpha;
       }
     }

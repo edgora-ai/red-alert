@@ -211,15 +211,16 @@ export function computeCounterAdvisor(world, side, opts = {}) {
     seenFoes.push(e);
   }
 
-  // 优先级 1：电力不足 → 一键造燃气电厂（或已完工直接放置）
+  // 优先级 1：电力不足 → 一键造燃气电厂（或已完工电厂/核电直接放置）
   if (world.power?.[side]?.low) {
-    const ready = world.sides[side].placing === 'power';
+    const ready = world.sides[side].placing === 'power' || world.sides[side].placing === 'npower';
+    const cost = BUILDINGS.power?.cost || 600;
     return {
       id: 'lowPower', tone: 'amber', icon: '⚡',
       text: en ? 'Low Power' : '电力告急',
-      cta: ready ? (en ? 'Place Power' : '点击放置电厂') : (en ? '+Power $300' : '+造电厂 $300'),
+      cta: ready ? (en ? 'Place Power' : '点击放置电厂') : (en ? `+Power $${cost}` : `+造电厂 $${cost}`),
       action: ready ? { type: 'placeNearBase' } : { type: 'produce', item: 'power' },
-      canAfford: ready || credits >= (BUILDINGS.power?.cost || 300),
+      canAfford: ready || credits >= cost,
     };
   }
 

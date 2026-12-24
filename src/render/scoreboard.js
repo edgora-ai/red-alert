@@ -161,7 +161,7 @@ export function debriefCrestSvg(state = 'win') {
 export function buildTimelineChartHtml(world, myTeam, rivalTeam, en = isEn()) {
   const samples = world?.timeline;
   if (!myTeam || !rivalTeam || !Array.isArray(samples) || samples.length < 2) return '';
-  const W = 560, H = 108, padL = 42, padR = 12, padT = 10, padB = 20;
+  const W = 760, H = 86, padL = 44, padR = 12, padT = 8, padB = 18;
   const plotW = W - padL - padR, plotH = H - padT - padB;
   const maxT = Math.max(1, samples[samples.length - 1].t);
   let maxVal = 1200;
