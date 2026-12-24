@@ -9,14 +9,14 @@ export const ONBOARD_STEPS = [
     id: 'select_move',
     title: '① 框选并调动部队',
     desc: '在地图上左键框选或点选己方战斗单位，右键地面下达移动或攻击指令。',
-    hint: '快捷键：A 攻击移动 · H 回到基地',
+    hint: '快捷键：A 攻击移动 · Alt+R 残血回修 · ` 键 0.25× 慢动作',
     target: null,
   },
   {
     id: 'produce_build',
     title: '② 建造设施与扩军',
     desc: '点击右侧建造栏建造电厂/兵营或生产坦克，建筑就绪后点空地或按 L 部署。',
-    hint: '快捷键：B/N/C/K 切建造页 · Shift 连排 ×5',
+    hint: '快捷键：B/N/C/K 切建造页 · Shift 连排 ×5 · 顶栏「⚙ 副官」自动补电补矿',
     target: '#buildgrid',
   },
   {

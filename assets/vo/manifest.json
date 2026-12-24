@@ -247,6 +247,86 @@
         "zh": "assets/vo/zh/titan_move.mp3",
         "en": "assets/vo/en/titan_move.mp3"
       }
+    },
+    "boss_phase2": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/boss_phase2.mp3",
+        "en": "assets/vo/en/boss_phase2.mp3"
+      }
+    },
+    "boss_interrupt": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/boss_interrupt.mp3",
+        "en": "assets/vo/en/boss_interrupt.mp3"
+      }
+    },
+    "shatter_crit": {
+      "profile": "radio_b",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/shatter_crit.mp3",
+        "en": "assets/vo/en/shatter_crit.mp3"
+      }
+    },
+    "veteran_carry": {
+      "profile": "heavy",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/veteran_carry.mp3",
+        "en": "assets/vo/en/veteran_carry.mp3"
+      }
+    },
+    "doctrine_guardian": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/doctrine_guardian.mp3",
+        "en": "assets/vo/en/doctrine_guardian.mp3"
+      }
+    },
+    "doctrine_iron": {
+      "profile": "heavy",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/doctrine_iron.mp3",
+        "en": "assets/vo/en/doctrine_iron.mp3"
+      }
+    },
+    "retreat_repair": {
+      "profile": "radio_a",
+      "radio": true,
+      "files": {
+        "zh": "assets/vo/zh/retreat_repair.mp3",
+        "en": "assets/vo/en/retreat_repair.mp3"
+      }
+    },
+    "slowmo_on": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/slowmo_on.mp3",
+        "en": "assets/vo/en/slowmo_on.mp3"
+      }
+    },
+    "auto_macro": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/auto_macro.mp3",
+        "en": "assets/vo/en/auto_macro.mp3"
+      }
+    },
+    "sudden_death": {
+      "profile": "eva",
+      "radio": false,
+      "files": {
+        "zh": "assets/vo/zh/sudden_death.mp3",
+        "en": "assets/vo/en/sudden_death.mp3"
+      }
     }
   }
 }

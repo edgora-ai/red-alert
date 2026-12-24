@@ -127,6 +127,48 @@ export const VOICE_CLIPS = {
     profile: 'heavy', radio: true, category: 'unit', priority: 1, cooldown: 1700,
     zh: '重型迈进，目标清除', en: 'Advancing. Target locked.',
   },
+
+  // ---------- V51 高燃战斗 / 剧情抉择 / 战术操作新增 10 条中英双语无线电语音 ----------
+  boss_phase2: {
+    profile: 'eva', radio: false, category: 'urgent', priority: 5, cooldown: 3200,
+    zh: '警报，敌方旗舰进入二阶段过载', en: 'Warning. Dreadnought entering phase two overdrive.',
+  },
+  boss_interrupt: {
+    profile: 'eva', radio: false, category: 'urgent', priority: 4, cooldown: 2600,
+    zh: '敌方蓄力已打断，全军集火', en: 'Boss charge interrupted. Focus fire!',
+  },
+  shatter_crit: {
+    profile: 'radio_b', radio: true, category: 'unit', priority: 2, cooldown: 3600,
+    zh: '装甲击穿，脆弱点暴露', en: 'Armor shattered. Target exposed!',
+  },
+  veteran_carry: {
+    profile: 'heavy', radio: true, category: 'eva', priority: 4, cooldown: 2400,
+    zh: '老兵连队归位，随时听令', en: 'Veteran spearhead deployed. Ready for action.',
+  },
+  doctrine_guardian: {
+    profile: 'eva', radio: false, category: 'eva', priority: 4, cooldown: 2400,
+    zh: '仁帅路线确立，民心士气高涨', en: 'Guardian doctrine confirmed. Morale rising.',
+  },
+  doctrine_iron: {
+    profile: 'heavy', radio: true, category: 'eva', priority: 4, cooldown: 2400,
+    zh: '铁腕路线确立，钢铁碾压一切', en: 'Iron fist doctrine confirmed. Crush all resistance.',
+  },
+  retreat_repair: {
+    profile: 'radio_a', radio: true, category: 'unit', priority: 2, cooldown: 2800,
+    zh: '收到，伤员后撤维修', en: 'Copy, pulling back for repairs.',
+  },
+  slowmo_on: {
+    profile: 'eva', radio: false, category: 'eva', priority: 2, cooldown: 3600,
+    zh: '战术慢动作已启动', en: 'Tactical slow motion engaged.',
+  },
+  auto_macro: {
+    profile: 'eva', radio: false, category: 'eva', priority: 2, cooldown: 3000,
+    zh: '智能副官已接管基础后勤', en: 'Logistics adjutant online.',
+  },
+  sudden_death: {
+    profile: 'eva', radio: false, category: 'urgent', priority: 5, cooldown: 4000,
+    zh: '警报，决战超频阶段启动', en: 'Alert. Sudden death overdrive active.',
+  },
 };
 
 export const VOICE_CLIP_IDS = Object.keys(VOICE_CLIPS);

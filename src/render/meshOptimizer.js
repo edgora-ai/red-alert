@@ -101,7 +101,7 @@ export function optimizeStaticMeshes(root) {
         if (child.isMesh) {
           if (!child.geometry || !child.material || Array.isArray(child.material)) continue;
           if (child.children.length > 0) continue;
-          if (child.material.isShaderMaterial || child.material.transparent) continue;
+          if (child.material.isShaderMaterial || (child.material.transparent && child.material.blending !== THREE.AdditiveBlending)) continue;
           if (child.renderOrder !== 0) continue;
           const key = `${getMatId(child.material)}:${child.castShadow ? 1 : 0}:${child.receiveShadow ? 1 : 0}`;
           let list = buckets.get(key);

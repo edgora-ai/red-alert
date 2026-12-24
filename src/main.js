@@ -13,6 +13,7 @@ import {
 import { createLockstepController } from './sim/lockstep.js';
 import { getDailyChallenge } from './sim/daily.js';
 import { TALENT_BRANCHES, COMMANDER_TALENTS, talentUpgradeCost, totalSpentMerit, totalTalentPoints } from './sim/talents.js';
+import { factionDoctrines, getDoctrine, defaultDoctrineForFaction } from './sim/doctrines.js';
 import { loadCareer, CAREER_MEDALS, upgradeTalent, resetTalents, loadCampaignProfile, saveCampaignProfile, resetCampaignProfile } from './progression.js';
 import { presetSeats } from './sim/roster.js';
 import { setupLobby, describeSeats } from './render/lobby.js';
@@ -360,11 +361,14 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
   const appliedTalents = careerTalents && totalTalentPoints(careerTalents) > 0 ? careerTalents : null;
 
   const campaignProfile = (mission && !dailyChallenge && !isHeadless && !isDemo) ? loadCampaignProfile() : null;
+  const docParam = params.get('doctrine');
+  const activeDoc = (!dailyChallenge && (!isHeadless || docParam) && !isDemo) ? (docParam || selectedDoctrine) : null;
   const builtMatch = restored?.match ?? createMatch({
     seed, map: mapKey, mode, fund, graceMul, seats, limit: limitVal, mission: mission?.id,
     dailyChallenge: dailyChallenge || null,
     talents: appliedTalents,
     campaignProfile,
+    doctrine: activeDoc,
   });
   replayRecorder = (!restored && !builtMatch.world.observing)
     ? attachReplayRecorder(builtMatch, {
@@ -485,6 +489,38 @@ window.addEventListener('keydown', e => {
 });
 let showcaseKind = 'falcon';
 let manualShowcase = false;
+let selectedDoctrine = defaultDoctrineForFaction('player');
+function renderDoctrinePicker(faction, hidden = false) {
+  const wrap = document.getElementById('doctrinePicker');
+  const row = document.getElementById('doctrineRow');
+  const perk = document.getElementById('doctrinePerk');
+  if (!wrap || !row) return;
+  wrap.hidden = !!hidden;
+  if (hidden) return;
+  const list = factionDoctrines(faction);
+  if (!list.some(d => d.id === selectedDoctrine)) selectedDoctrine = defaultDoctrineForFaction(faction);
+  const en = isEn();
+  row.innerHTML = list.map(d => {
+    const on = d.id === selectedDoctrine;
+    return `<button type="button" class="diff-btn doc-btn${on ? ' active' : ''}" data-doctrine="${d.id}" aria-pressed="${on}">`
+      + `<b>${d.icon} ${en ? d.nameEn : d.nameZh}</b>`
+      + `<small>${en ? d.tagEn : d.tagZh}</small></button>`;
+  }).join('');
+  const cur = getDoctrine(selectedDoctrine) || list[0];
+  if (perk && cur) perk.textContent = `${cur.icon} ${en ? cur.perkEn : cur.perkZh}`;
+  for (const btn of row.querySelectorAll('.doc-btn[data-doctrine]')) {
+    btn.onclick = () => {
+      selectedDoctrine = btn.dataset.doctrine;
+      const spec = getDoctrine(selectedDoctrine);
+      if (spec?.showcase) {
+        showcaseKind = spec.showcase;
+        manualShowcase = true;
+      }
+      renderDoctrinePicker(faction, false);
+      syncShowcaseUI(faction);
+    };
+  }
+}
 function syncShowcaseUI(faction) {
   const d = dict();
   const info = (d.showcase[showcaseKind] ?? d.showcase.falcon)(faction);
@@ -542,6 +578,7 @@ function updateRules() {
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
   }
+  renderDoctrinePicker(faction, !!mode.campaign);
   if (!manualShowcase) {
     const missionCraft = {
       first_contact: 'titan', bridge_hold: 'prism', obsidian_core: 'titan',

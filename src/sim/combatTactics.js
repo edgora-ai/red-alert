@@ -32,10 +32,11 @@ export const TACTIC_RULES = {
 // V48 精准穿甲处决武器：命中满 3 层破甲重甲时引爆「破甲爆裂」并消耗 1 层续期
 export const SHATTER_WEAPONS = new Set(['sniperW', 'prismW', 'railW', 'titanW', 'vanguardW']);
 
-// V48 英雄或 Lv3 精英王牌鼓舞光环：半径 5.2 格内友军步兵压制积累 -65% 且快速振作
+// V48/V51 英雄或 Lv3 精英王牌鼓舞光环：半径 5.2 格内友军步兵压制积累 -65% 且快速振作（复用空间索引零 O(N²) 遍历）
 export function isRalliedByOfficer(world, unit) {
   if (!world || !unit || unit.dead || unit.kind !== 'unit') return false;
-  for (const ally of world.entities.values()) {
+  const pool = world._spatial?.tick === world.tickCount ? world._spatial.officers : world.entities.values();
+  for (const ally of pool) {
     if (ally.dead || ally.kind !== 'unit' || ally.id === unit.id) continue;
     if (!world.allied(ally.side, unit.side)) continue;
     const aDef = world.unitDef(ally);
@@ -133,8 +134,9 @@ export function applyCombatStatuses(world, target, raw, dtype, src, isFlankCrit 
   if (!skipShred && def.armor === 'heavy' && (isFlankCrit || (isBreachWeapon && raw >= 45))) {
     const prev = target.shred || 0;
     const add = isFlankCrit ? 2 : 1;
+    const durMul = src?.side ? (world.subFaction?.[src.side]?.shredDurMul || 1) : 1;
     target.shred = Math.min(TACTIC_RULES.shredMaxStacks, prev + add);
-    target.shredT = TACTIC_RULES.shredDuration;
+    target.shredT = Math.round(TACTIC_RULES.shredDuration * durMul);
     if (target.shred > prev && (target.shred === 3 || isFlankCrit)
       && (target.side === world.humanSide || src?.side === world.humanSide)
       && world.tickCount - (target._lastShredFx ?? -999) >= 36) {

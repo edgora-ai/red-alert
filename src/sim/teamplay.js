@@ -120,12 +120,14 @@ export function transferCredits(world, fromSide, toSide, amount = TRANSFER_AMOUN
 export function findPrismSupporters(world, shooter) {
   if (!shooter || shooter.type !== 'prism' || shooter.dead) return [];
   const out = [];
+  const bonusRange = world.subFaction?.[shooter.side]?.prismLinkBonusRange || 0;
+  const maxRange = COMBO_RULES.prismLinkRange + bonusRange;
   for (const ally of world.entities.values()) {
     if (ally.dead || ally.id === shooter.id || ally.kind !== 'unit' || ally.type !== 'prism') continue;
     if (!world.allied(ally.side, shooter.side)) continue;
     if (ally.stun > 0) continue;
     const d = dist(shooter.x, shooter.y, ally.x, ally.y);
-    if (d <= COMBO_RULES.prismLinkRange) out.push({ ally, d });
+    if (d <= maxRange) out.push({ ally, d });
   }
   out.sort((a, b) => a.d - b.d);
   return out.slice(0, COMBO_RULES.prismLinkMax).map(entry => entry.ally);

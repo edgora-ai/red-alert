@@ -172,6 +172,7 @@ export class Sound {
         this.tone({ freq: 340, slideTo: 48, dur: 0.34, type: 'sine', gain: 0.32, vary: false });
         this.whoosh(0.32, 2400, 260, 0.26, this.sfxBus, 0.01);
         this.tone({ freq: 1180, slideTo: 320, dur: 0.18, type: 'triangle', gain: 0.08, delay: 0.02, vary: false });
+        this.playVoice('slowmo_on');
       } else {
         this.tone({ freq: 68, slideTo: 440, dur: 0.22, type: 'triangle', gain: 0.22, vary: false });
         this.whoosh(0.22, 360, 2600, 0.20, this.sfxBus, 0.01);
@@ -936,6 +937,7 @@ export class Sound {
         this.tone({ freq: 146.8, slideTo: 138, dur: 0.9, type: 'sawtooth', gain: 0.16, delay: 0.08, lp: 1080, out, vary: false });
         this.whoosh(0.55, 420, 2600, 0.44, out, 0.04);
         this.eventHeat = 1.25;
+        this.playVoice('boss_phase2', { urgent: true });
         break;
       }
       case 'bossTelegraph': {
@@ -958,6 +960,7 @@ export class Sound {
         this.tone({ freq: 1620, slideTo: 150, dur: 0.36, type: 'sawtooth', gain: 0.22, lp: 3200, out, vary: false });
         this.fanfare([523, 659, 784, 1046], 0.065, 'triangle');
         this.killConfirm();
+        this.playVoice('boss_interrupt', { urgent: true });
         break;
       }
       case 'shatterCrit': {
@@ -970,6 +973,7 @@ export class Sound {
         this.tone({ freq: 1740, slideTo: 260, dur: 0.16, type: 'sawtooth', gain: 0.16, lp: 3800, out });
         this.thump(96, 0.22, 0.62, out, 0.01);
         this.eventHeat = Math.min(1.25, this.eventHeat + 0.14);
+        this.playVoice('shatter_crit');
         break;
       }
       case 'doctrineShift': {
@@ -977,11 +981,13 @@ export class Sound {
         if (e.doctrine === 'guardian') {
           this.fanfare([523.25, 659.25, 783.99, 1046.5], 0.095, 'sine');
           this.tone({ freq: 261.6, dur: 0.55, type: 'triangle', gain: 0.14, vary: false });
+          this.playVoice('doctrine_guardian', { urgent: true });
         } else {
           this.thump(62, 0.48, 0.85, this.sfxBus, 0);
           this.tone({ freq: 82.4, slideTo: 78, dur: 0.56, type: 'sawtooth', gain: 0.22, lp: 780, vary: false });
           this.tone({ freq: 123.5, slideTo: 118, dur: 0.48, type: 'sawtooth', gain: 0.14, delay: 0.06, lp: 1020, vary: false });
           this.noise({ dur: 0.12, type: 'bandpass', freq: 1650, gain: 0.34, delay: 0.02 });
+          this.playVoice('doctrine_iron', { urgent: true });
         }
         break;
       }
@@ -990,6 +996,24 @@ export class Sound {
         const out = S(e.x, e.y);
         this.tone({ freq: 560, slideTo: 420, dur: 0.08, type: 'triangle', gain: 0.14, out, vary: false });
         this.tone({ freq: 560, slideTo: 420, dur: 0.09, type: 'triangle', gain: 0.14, delay: 0.11, out, vary: false });
+        this.playVoice('retreat_repair');
+        break;
+      }
+      case 'autoMacro': {
+        // V51 智能后勤副官开关确认音 + 语音播报
+        const on = !!(e.on ?? e.enabled);
+        this.tone({ freq: on ? 620 : 480, slideTo: on ? 940 : 320, dur: 0.12, type: 'triangle', gain: 0.13, vary: false });
+        if (on) this.playVoice('auto_macro');
+        break;
+      }
+      case 'suddenDeath': {
+        // V51 7:00 决战超频阶段：低沉战角轰鸣 + 紧急 EVA 播报
+        this.duckBuses(0.52, 0.62, 0.85, 0.5);
+        this.thump(58, 0.65, 0.9, this.sfxBus, 0);
+        this.tone({ freq: 92.5, slideTo: 110, dur: 0.85, type: 'sawtooth', gain: 0.22, lp: 900, vary: false });
+        this.fanfare([392, 523.25, 659.25, 783.99], 0.075, 'triangle');
+        this.eventHeat = 1.25;
+        this.playVoice('sudden_death', { urgent: true });
         break;
       }
       case 'suppressed': {

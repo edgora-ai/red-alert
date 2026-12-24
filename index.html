@@ -89,6 +89,10 @@ window.addEventListener('error', () => {
         <button class="diff-btn faction-btn active" data-faction="player"><i></i>蓝军 · 精确科技</button>
         <button class="diff-btn faction-btn" data-faction="enemy"><i></i>红军 · 重装磁暴</button>
       </div>
+      <div id="doctrinePicker">
+        <div id="doctrineRow" class="diff-row doctrines" role="group" aria-label="战术师子阵营特化"></div>
+        <div id="doctrinePerk" class="doctrine-perk"></div>
+      </div>
       <div class="diff-label"><span data-i18n="secDiff">电脑难度</span> <button id="rosterBtn" aria-haspopup="dialog"><span data-i18n="rosterBtn">席位与组队</span> <span id="rosterSummary"></span> ›</button></div>
       <div class="diff-row difficulty">
         <button class="diff-btn" data-diff="easy"><i></i>简单</button>
@@ -336,6 +340,7 @@ window.addEventListener('error', () => {
     <span id="fpsBadge" class="badge fps hidden" title="实时帧率与画质档位"></span>
     <button id="scoreBtn" aria-expanded="false" aria-controls="battleRoster">战况</button>
     <button id="homeBtn" title="返回基地 H">基地</button>
+    <button id="autoMacroBtn" type="button" title="智能后勤副官：自动补电厂防断电、矿车全灭自动补线（随时开关）">副官</button>
     <button id="slowMoBtn" type="button" title="0.25× 战术子弹时间指挥模式（慢放战局、全速下令 · 按 ` 或 Shift+Space）">0.25×</button>
     <button id="pauseBtn" title="暂停 / 继续 P">Ⅱ</button>
     <button id="fsBtn" title="全屏切换">⛶</button>

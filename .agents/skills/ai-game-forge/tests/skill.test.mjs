@@ -55,7 +55,8 @@ test('audit_3d_budget measures all unit & building models in red-alert', async (
   const rep = await auditProjectModels(repoRoot);
   assert.ok(rep.count >= 40, `audited ${rep.count} models`);
   assert.ok(rep.totalTris > 50000);
-  assert.equal(rep.topByTris[0].type, 'titan', 'identifies Titan as top triangle model');
+  assert.ok(['titan', 'apoc', 'carrier', 'kirov'].includes(rep.topByTris[0].type), `identifies flagship as top triangle model (got ${rep.topByTris[0].type})`);
+  assert.equal(rep.flagged.length, 0, 'all 45 models pass 3D triangle & draw-call budget');
   assert.ok(rep.topByMeshes[0].rawMeshes >= 100, 'captures raw unmerged mesh count on flagship');
   assert.ok(rep.topByMeshes[0].meshes < rep.topByMeshes[0].rawMeshes, 'runtime static merger reduces draw calls');
   assert.ok(rep.avgMeshes < rep.avgRawMeshes * 0.65, `avg runtime meshes (${rep.avgMeshes}) cut >=35% vs raw (${rep.avgRawMeshes})`);

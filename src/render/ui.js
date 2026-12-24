@@ -702,6 +702,7 @@ export class UI {
       power: document.getElementById('power'),
       msg: document.getElementById('msg'),
       advisorPill: document.getElementById('advisorPill'),
+      autoMacroBtn: document.getElementById('autoMacroBtn'),
       slowMoBtn: document.getElementById('slowMoBtn'),
       slowMoBanner: document.getElementById('slowMoBanner'),
       evaChoices: document.getElementById('evaChoices'),
@@ -2390,13 +2391,33 @@ export class UI {
     };
   }
 
-  // V47 0.25x 战术子弹时间顶栏按键与画布横幅状态同步
+  // V47/V51 0.25x 战术子弹时间 & 智能后勤副官顶栏按钮同步
   updateSlowMoHud() {
+    const en = isEn();
     const on = !!this.game.tacticalSlow && !this.game.isLan && !this.world.observing && !this.world.replaying && !this.world.winner;
     if (this.el.slowMoBtn) {
       this.el.slowMoBtn.hidden = !!this.game.isLan || !!this.world.observing || !!this.world.replaying;
       this.el.slowMoBtn.classList.toggle('active', on);
       this.el.slowMoBtn.setAttribute('aria-pressed', String(on));
+    }
+    if (this.el.autoMacroBtn) {
+      const hideMacro = !!this.world.rift || !!this.world.observing || !!this.world.replaying;
+      this.el.autoMacroBtn.hidden = hideMacro;
+      if (!hideMacro) {
+        const autoOn = !!this.world.autoMacro?.[this.world.localSide];
+        this.el.autoMacroBtn.classList.toggle('active', autoOn);
+        this.el.autoMacroBtn.setAttribute('aria-pressed', String(autoOn));
+        this.el.autoMacroBtn.textContent = en ? (autoOn ? '⚙ AUTO' : 'AUTO') : (autoOn ? '⚙ 副官' : '副官');
+        if (!this._autoMacroBound) {
+          this._autoMacroBound = true;
+          this.el.autoMacroBtn.onclick = () => {
+            if (this.world.winner || this.world.observing || this.world.replaying) return;
+            const cur = !!this.world.autoMacro?.[this.world.localSide];
+            this.world.issueCommand(this.world.localSide, { type: 'setAutoMacro', enabled: !cur });
+            this.updateSlowMoHud();
+          };
+        }
+      }
     }
     if (this.el.slowMoBanner) this.el.slowMoBanner.hidden = !on;
     if (typeof document !== 'undefined') document.body?.classList?.toggle('tactical-slow', on);
