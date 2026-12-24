@@ -204,6 +204,51 @@ export function collectSuperTimers(world, en = false) {
   return out.slice(0, 4);
 }
 
+// V49 英雄 / 跨幕王牌连队快选栏数据收集器（纯函数，支持中英双语零中文残留与一键伤撤）
+export function collectAceSquad(world, side = world?.localSide, en = false) {
+  if (!world || world.rift || world.winner || world.observing || world.replaying || !side) return [];
+  const scored = [];
+  for (const u of world.unitsOf(side)) {
+    if (u.dead || !u.weapon) continue;
+    const def = UNITS[u.type];
+    const isHero = !!def?.uniqueHero;
+    const isCarry = !!u.carriedVeteran;
+    const isAce = (u.level || 0) >= 2;
+    const isVetFlag = (u.level || 0) >= 1 && ['titan', 'apoc', 'carrier', 'kirov'].includes(u.type);
+    if (!isCarry && !isHero && !isAce && !isVetFlag) continue;
+    const prio = (isCarry ? 3000 : isHero ? 2500 : isAce ? 2000 : 1500) + (u.kills || 0) * 18;
+    scored.push({ u, def, isHero, isCarry, prio });
+  }
+  if (!scored.length) return [];
+  scored.sort((a, b) => b.prio - a.prio || a.u.id - b.u.id);
+  return scored.slice(0, 4).map(({ u, def, isHero, isCarry }) => {
+    const p = u.customPersona || unitPersona(u, world);
+    const unitLabel = en ? (EN_ITEMS[u.type] || def?.name || u.type) : (def?.name || u.type);
+    const name = p ? (en ? p.en : p.zh) : unitLabel;
+    const hpPct = Math.max(0, Math.min(100, Math.round((u.hp / Math.max(1, u.maxHp)) * 100)));
+    const shieldPct = u.maxShield > 0 ? Math.max(0, Math.min(100, Math.round(((u.shield || 0) / u.maxShield) * 100))) : null;
+    const tag = isCarry ? `★T${u.missionsServed || 2}` : isHero ? (en ? '★HERO' : '★英雄') : (u.level >= 2 ? '★★Lv3' : '★Lv2');
+    const heroSkill = HERO_SKILLS[u.type];
+    const skillReady = !!(heroSkill && !(u.skillCd > 0));
+    return {
+      id: u.id,
+      name,
+      unitLabel,
+      portrait: p?.portrait || (isHero ? (world.sides?.[side]?.faction === 'enemy' ? 'hero_soviet' : 'hero_ally') : 'armor'),
+      tag,
+      hpPct,
+      shieldPct,
+      critical: hpPct <= 45,
+      shred: u.shred || 0,
+      suppressed: (u.suppressed || 0) > 0,
+      skillReady,
+      kills: u.kills || 0,
+      x: u.x,
+      y: u.y,
+    };
+  });
+}
+
 // PR #39 实时战地事件简报收集器（取近 14 秒最多 3 条关键战情，附带坐标支持一键跳镜头）
 const TICKER_TONES = {
   ace: '#ffd85e', miracle: '#ffd85e', crate: '#ffd85e',
@@ -653,6 +698,7 @@ export class UI {
       aimBanner: document.getElementById('aimBanner'),
       alertStrip: document.getElementById('alertStrip'),
       hoverCard: document.getElementById('hoverCard'),
+      aceSquadBar: document.getElementById('aceSquadBar'),
       swTimers: document.getElementById('swTimers'),
       battleTicker: document.getElementById('battleTicker'),
       casterBar: document.getElementById('casterBar'),
@@ -1644,6 +1690,7 @@ export class UI {
       this.updateCounterAdvisor();
       this.updateSlowMoHud();
       this.updateHoverCard();
+      this.updateAceSquadBar();
       this.updateAimBanner();
     } else {
       if (this.el.cmdDock) this.el.cmdDock.hidden = true;
@@ -1653,6 +1700,7 @@ export class UI {
       if (this.el.advisorPill) this.el.advisorPill.hidden = true;
       if (this.el.slowMoBanner) this.el.slowMoBanner.hidden = true;
       if (this.el.hoverCard) this.el.hoverCard.hidden = true;
+      if (this.el.aceSquadBar) this.el.aceSquadBar.hidden = true;
       if (this.el.prodStrip) this.el.prodStrip.hidden = true;
       if (this.el.aimBanner) this.el.aimBanner.hidden = true;
     }
@@ -2431,6 +2479,88 @@ export class UI {
         + `<div class="ps-top"><kbd>${r.badge}</kbd><span class="ps-name">${r.name}</span><span class="ps-stat">${stat}</span></div>`
         + `<span class="ps-bar"><i style="width:${r.pct}%"></i></span></button>`;
     }).join('');
+  }
+
+  // V49 英雄 / 跨幕王牌连队左侧快选肖像栏（左键选中、二次/双击聚焦、危急一键撤修，自动避让 EVA 电台）
+  updateAceSquadBar() {
+    const el = this.el.aceSquadBar;
+    if (!el) return;
+    const en = isEn();
+    const rows = collectAceSquad(this.world, this.world.localSide, en);
+    el.hidden = !rows.length;
+    if (!rows.length) { this._aceSig = ''; return; }
+    const evaEl = document.getElementById('evaComms');
+    const objEl = document.getElementById('campaignObj');
+    const evaOpen = !!(evaEl && !evaEl.hidden);
+    const objOpen = !!(objEl && !objEl.hidden);
+    el.classList.toggle('below-eva', evaOpen);
+    el.classList.toggle('below-obj', !evaOpen && objOpen);
+    const selSig = rows.map(r => `${r.id}:${this.game.selection.has(r.id) ? 1 : 0}:${Math.round(r.hpPct / 3)}:${r.shieldPct ?? ''}:${r.shred}:${r.suppressed ? 1 : 0}:${r.skillReady ? 1 : 0}:${r.kills}`).join('|');
+    const sig = `${en}|${selSig}`;
+    if (this._aceSig === sig) return;
+    this._aceSig = sig;
+    const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    el.innerHTML = rows.map(r => {
+      const selected = this.game.selection.has(r.id);
+      const hpCol = r.hpPct > 55 ? '#58e69a' : r.hpPct > 30 ? '#ffd166' : '#ff5a4e';
+      const pips = [
+        r.shred > 0 ? `<em class="ace-pip warn">🔥×${r.shred}</em>` : '',
+        r.suppressed ? `<em class="ace-pip warn">▼</em>` : '',
+        r.skillReady ? `<em class="ace-pip ready">⚡</em>` : '',
+      ].filter(Boolean).join('');
+      const retreatBtn = r.critical
+        ? `<button type="button" class="ace-retreat" data-retreat-id="${r.id}" title="${en ? 'Emergency Retreat & Repair' : '危急一键倒车撤修'}">🔧</button>`
+        : '';
+      return `<div class="ace-row${selected ? ' sel' : ''}${r.critical ? ' crit' : ''}">`
+        + `<button type="button" class="ace-card" data-ace-id="${r.id}" title="${esc(r.name)} · ${esc(r.unitLabel)} (${r.hpPct}% HP) · ${en ? 'Click select · 2× focus' : '左键选中 · 再点定位'}">`
+        + `<span class="ace-ico">${portraitSvg(r.portrait)}</span>`
+        + `<span class="ace-body">`
+        + `<span class="ace-top"><b>${esc(r.name)}</b><i>${esc(r.tag)}</i></span>`
+        + `<span class="ace-sub"><span>${esc(r.unitLabel)}</span><span class="ace-pips">${pips}</span></span>`
+        + `<span class="ace-bars"><span class="ace-hp"><b style="width:${r.hpPct}%;background:${hpCol}"></b></span>`
+        + (r.shieldPct != null ? `<span class="ace-shd"><b style="width:${r.shieldPct}%"></b></span>` : '')
+        + `</span></span></button>${retreatBtn}</div>`;
+    }).join('');
+    if (!this._aceBound) {
+      this._aceBound = true;
+      el.onclick = e => {
+        if (this.world.winner || this.world.observing || this.world.replaying) return;
+        const retBtn = e.target?.closest?.('[data-retreat-id]');
+        if (retBtn) {
+          e.stopPropagation();
+          const rid = Number(retBtn.dataset.retreatId);
+          const u = this.world.entities.get(rid);
+          if (u && !u.dead) {
+            this.game.userPlay = true;
+            this.world.issueCommand(this.world.localSide, { type: 'retreatRepair', ids: [rid] });
+            this.renderer?.focusTarget?.(u.x, u.y, 1.0);
+          }
+          return;
+        }
+        const card = e.target?.closest?.('[data-ace-id]');
+        if (!card) return;
+        const id = Number(card.dataset.aceId);
+        const u = this.world.entities.get(id);
+        if (!u || u.dead) return;
+        this.game.userPlay = true;
+        const alreadySole = this.game.selection.size === 1 && this.game.selection.has(id);
+        if (e.shiftKey) {
+          if (this.game.selection.has(id)) this.game.selection.delete(id);
+          else this.game.selection.add(id);
+        } else {
+          this.game.selection = new Set([id]);
+        }
+        if (alreadySole || e.detail >= 2) {
+          this.renderer?.focusTarget?.(u.x, u.y, 0.9);
+          this.game.userCam = true;
+        }
+        this.sound?.play?.({ type: 'select', heavy: true });
+        this._aceSig = '';
+        this.updateSelInfo();
+        this.updateDock();
+        this.updateAceSquadBar();
+      };
+    }
   }
 
   // PR #44 顶部中央火控瞄准态实时横幅刷新（签名缓存防抖，实时显示杀伤圈锁定敌军数量）

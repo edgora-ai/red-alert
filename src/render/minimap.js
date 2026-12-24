@@ -132,8 +132,14 @@ export class Minimap {
 
     // 实体点（建筑带外框，空中旗舰画定向翼标，英雄/泰坦画金边菱标，普通单位实心）
     const flagships = [];
+    const bossTelegraphs = [];
+    const carriedAces = [];
     for (const e of w.entities.values()) {
       if (!visibleToPlayer(w, e)) continue;
+      if (e.kind === 'unit' && e.telegraph) bossTelegraphs.push(e);
+      if (e.kind === 'unit' && !w.hostile(w.localSide, e.side) && (e.carriedVeteran || (e.level || 0) >= 2)) {
+        carriedAces.push(e);
+      }
       ctx.fillStyle = SIDE_COLORS[w.paint(e.side)];
       if (e.kind === 'building') {
         if (e.type === 'fuel_depot') {
@@ -211,6 +217,53 @@ export class Minimap {
         ctx.fillRect(-2.4, -2.4, 4.8, 4.8);
         ctx.strokeRect(-2.4, -2.4, 4.8, 4.8);
       }
+      if ((e.bossPhase || 0) >= 2) {
+        // V49 Boss 二阶段过载猩红脉动外环
+        ctx.rotate(0);
+        ctx.beginPath();
+        ctx.arc(0, 0, 6.4, 0, Math.PI * 2);
+        ctx.strokeStyle = '#ff4438';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // V49 己方跨幕王牌 / Lv3 精英雷达金菱高亮（多线混战一眼定位核心王牌）
+    if (carriedAces.length) {
+      ctx.save();
+      for (const a of carriedAces) {
+        const ax = a.x * s, ay = a.y * s;
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(Math.PI / 4);
+        ctx.strokeStyle = '#ffe470';
+        ctx.lineWidth = 1.3;
+        ctx.strokeRect(-3.3, -3.3, 6.6, 6.6);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // V49 敌方 Boss 地面蓄力红圈预警同步投射至小地图（严守战争迷雾，仅绘制可见 Boss 的蓄力落点）
+    for (const b of bossTelegraphs) {
+      const tg = b.telegraph;
+      const tx = tg.x * s, ty = tg.y * s;
+      const rad = Math.max(5.2, (tg.r || 3.1) * s);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(tx, ty, rad, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 58, 44, 0.24)';
+      ctx.fill();
+      ctx.strokeStyle = '#ff4b3a';
+      ctx.lineWidth = 1.65;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(tx - 3.5, ty); ctx.lineTo(tx + 3.5, ty);
+      ctx.moveTo(tx, ty - 3.5); ctx.lineTo(tx, ty + 3.5);
+      ctx.strokeStyle = '#ffe57a';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
       ctx.restore();
     }
 
