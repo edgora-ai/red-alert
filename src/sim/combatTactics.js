@@ -15,9 +15,11 @@ export const TACTIC_RULES = {
   suppressSpeedMul: 0.52, // 移速 -48%
   suppressCdMul: 1.40,    // 射速减慢 40%
   suppressCoverDmgMul: 0.85, // 伏地隐蔽降低 15% 子弹伤害
+  rallyRadius: 5.2,       // 英雄/Lv3 王牌 5.2 格内鼓舞步兵快速解除压制
   shredMaxStacks: 3,
   shredDuration: 135,     // 4.5s 熔甲易伤窗口
   shredDmgPerStack: 0.10, // 每层 +10% 承伤（满 3 层 +30%）
+  shatterMul: 1.18,       // V48 满层破甲遇精准穿透武器触发「破甲爆裂」额外 +18% 处决爆伤
   bossPhaseHpRatio: 0.50,
   bossPhaseShield: 180,
   bossSkillCooldown: 16 * TICK_RATE,
@@ -26,6 +28,44 @@ export const TACTIC_RULES = {
   retreatPrimaryHp: 0.45,
   retreatFallbackHp: 0.75,
 };
+
+// V48 精准穿甲处决武器：命中满 3 层破甲重甲时引爆「破甲爆裂」并消耗 1 层续期
+export const SHATTER_WEAPONS = new Set(['sniperW', 'prismW', 'railW', 'titanW', 'vanguardW']);
+
+// V48 英雄或 Lv3 精英王牌鼓舞光环：半径 5.2 格内友军步兵压制积累 -65% 且快速振作
+export function isRalliedByOfficer(world, unit) {
+  if (!world || !unit || unit.dead || unit.kind !== 'unit') return false;
+  for (const ally of world.entities.values()) {
+    if (ally.dead || ally.kind !== 'unit' || ally.id === unit.id) continue;
+    if (!world.allied(ally.side, unit.side)) continue;
+    const aDef = world.unitDef(ally);
+    if (!aDef?.uniqueHero && (ally.level || 0) < 2) continue;
+    if (dist(unit.x, unit.y, ally.x, ally.y) <= TACTIC_RULES.rallyRadius) return true;
+  }
+  return false;
+}
+
+// V48 破甲爆裂连携：满 3 层破甲重甲遭精准高穿武器（狙击/光棱/轨炮/泰坦/光棱指挥官）命中时触发 +18% 爆裂处决
+export function tryArmorShatter(world, target, src) {
+  if (!world || !target || target.dead || target.kind !== 'unit' || !src) return 1;
+  if ((target.shred || 0) < TACTIC_RULES.shredMaxStacks) return 1;
+  if (!SHATTER_WEAPONS.has(src.weapon)) return 1;
+  target.shred = TACTIC_RULES.shredMaxStacks - 1;
+  target.shredT = TACTIC_RULES.shredDuration;
+  if (world.tickCount - (target._lastShatterTick ?? -999) >= 18) {
+    target._lastShatterTick = world.tickCount;
+    world.fx.push({
+      type: 'shatterCrit',
+      x: target.x, y: target.y,
+      dir: Math.atan2(target.y - src.y, target.x - src.x),
+      ttl: 16, max: 16,
+    });
+    if (src.side === world.humanSide || target.side === world.humanSide) {
+      world.events.push({ type: 'shatterCrit', x: target.x, y: target.y, side: src.side });
+    }
+  }
+  return TACTIC_RULES.shatterMul;
+}
 
 const BOSS_TELEGRAPH_SPECS = {
   apoc:    { kind: 'apocSalvo',    r: 3.1, dmg: 95,  dtype: 'shell',  minRange: 1.4, maxRange: 8.4, labelZh: '聚变齐射蓄力', labelEn: 'FUSION SALVO' },
@@ -63,28 +103,30 @@ export function scoreTargetPriority(world, e, w, target, distance, aaBias = 1) {
 }
 
 // 2) 步兵火力压制 & 重甲熔甲破防施加
-export function applyCombatStatuses(world, target, raw, dtype, src, isFlankCrit = false) {
+export function applyCombatStatuses(world, target, raw, dtype, src, isFlankCrit = false, skipShred = false) {
   if (!target || target.dead || target.kind !== 'unit') return;
   const def = world.unitDef(target);
   if (!def) return;
 
-  // A. 步兵火力压制（英雄免疫完全压制；烟雾内减半积累）
+  // A. 步兵火力压制（英雄免疫完全压制；烟雾内减半积累；身旁有英雄/Lv3王牌鼓舞减免 65%）
   if (def.inf && !def.uniqueHero && (dtype === 'bullet' || dtype === 'flame' || (dtype === 'shell' && raw >= 32))) {
     const inSmoke = isInSmoke(world, target.x, target.y);
-    const gain = (dtype === 'flame' ? 54 : dtype === 'shell' ? 48 : 34) * (inSmoke ? 0.45 : 1);
+    const rallied = isRalliedByOfficer(world, target);
+    const gain = (dtype === 'flame' ? 54 : dtype === 'shell' ? 48 : 34) * (inSmoke ? 0.45 : 1) * (rallied ? 0.35 : 1);
     target.suppressionMeter = Math.min(140, (target.suppressionMeter || 0) + gain);
     if (target.suppressionMeter >= TACTIC_RULES.suppressThreshold) {
       const fresh = !(target.suppressed > 0);
       target.suppressed = Math.max(target.suppressed || 0, TACTIC_RULES.suppressDuration);
       if (fresh && (target.side === world.humanSide || src?.side === world.humanSide)) {
-        world.fx.push({ type: 'text', text: '⚠ 火力压制!', color: '#ffd166', x: target.x, y: target.y - 0.72, ttl: 46, max: 46 });
+        world.fx.push({ type: 'suppressedFx', x: target.x, y: target.y, ttl: 16, max: 16 });
+        world.events.push({ type: 'suppressed', x: target.x, y: target.y, side: target.side });
       }
     }
   }
 
-  // B. 重甲熔甲破防（具名穿甲重炮 / 侧背暴击 / 烈焰 / 光棱 / 轨炮逐层叠加，最多 3 层 +30% 易伤；不干扰匿名测试伤害与幻影常规能量弹）
+  // B. 重甲熔甲破防（具名穿甲重炮 / 侧背暴击 / 烈焰 / 光棱 / 轨炮逐层叠加，最多 3 层 +30% 易伤；若本发刚引爆破甲爆裂则不重复叠加）
   const isBreachWeapon = !!src && (dtype === 'shell' || dtype === 'flame' || src.weapon === 'prismW' || src.weapon === 'railW');
-  if (def.armor === 'heavy' && (isFlankCrit || (isBreachWeapon && raw >= 45))) {
+  if (!skipShred && def.armor === 'heavy' && (isFlankCrit || (isBreachWeapon && raw >= 45))) {
     const prev = target.shred || 0;
     const add = isFlankCrit ? 2 : 1;
     target.shred = Math.min(TACTIC_RULES.shredMaxStacks, prev + add);
@@ -116,10 +158,11 @@ export function cleanseRepairDebuffs(unit) {
 export function updateTacticalStates(world, e, splashDamageFn, applyDamageFn) {
   if (!e || e.dead || e.kind !== 'unit') return;
 
-  // 状态衰减：压制 & 破甲
+  // 状态衰减：压制 & 破甲（烟雾与英雄/王牌光环显著加速步兵解除压制）
   if (e.suppressed > 0) {
     e.suppressed--;
     if (isInSmoke(world, e.x, e.y)) e.suppressed = Math.max(0, e.suppressed - 4);
+    else if (isRalliedByOfficer(world, e)) e.suppressed = Math.max(0, e.suppressed - 3);
   }
   if (e.suppressionMeter > 0) {
     e.suppressionMeter = Math.max(0, e.suppressionMeter - TACTIC_RULES.suppressDecay);
@@ -136,7 +179,7 @@ export function updateTacticalStates(world, e, splashDamageFn, applyDamageFn) {
     e.shred = Math.min(TACTIC_RULES.shredMaxStacks, (e.shred || 0) + 2);
     e.shredT = TACTIC_RULES.shredDuration;
     world.fx.push({ type: 'emp', side: world.localSide, x: e.x, y: e.y, r: 2.6, ttl: 20, max: 20 });
-    world.fx.push({ type: 'text', text: '⚡ 蓄力打断! 破甲+2', color: '#6df6ff', x: e.x, y: e.y - 1.25, ttl: 60, max: 60 });
+    world.fx.push({ type: 'bossInterruptFx', x: e.x, y: e.y, ttl: 20, max: 20 });
     world.events.push({ type: 'bossInterrupt', x: e.x, y: e.y, unitType: e.type, kind: tg.kind });
     if (applyDamageFn) {
       applyDamageFn(world, e, TACTIC_RULES.interruptBonusDmg, 'energy', null, { noFlank: true, noCombo: true, friendlyFire: true });
@@ -188,7 +231,7 @@ export function updateTacticalStates(world, e, splashDamageFn, applyDamageFn) {
     e.cooldown = 0;
     e.bossSkillCd = 15; // 觉醒后 0.5s 立即蓄力反击
     world.fx.push({ type: 'pulse', side: e.side, x: e.x, y: e.y, r: 4.2, ttl: 18, max: 18 });
-    world.fx.push({ type: 'text', text: '⚠ 旗舰过载 · 二阶段!', color: '#ff5238', x: e.x, y: e.y - 1.35, ttl: 66, max: 66 });
+    world.fx.push({ type: 'bossPhaseFx', x: e.x, y: e.y, ttl: 22, max: 22 });
     world.events.push({
       type: 'bossPhase',
       unitId: e.id,
@@ -279,7 +322,7 @@ export function retreatDamagedUnits(world, side, ids = []) {
   }
   if (moved > 0 && side === world.humanSide) {
     const first = damaged[0];
-    world.fx.push({ type: 'text', text: `🔧 ${moved} 队倒车撤修`, color: '#5ef6ff', x: first.x, y: first.y - 0.9, ttl: 54, max: 54 });
+    world.fx.push({ type: 'retreatFx', count: moved, x: first.x, y: first.y, ttl: 18, max: 18 });
     world.events.push({ type: 'retreatRepair', side, count: moved, x: first.x, y: first.y });
   }
   return moved > 0;

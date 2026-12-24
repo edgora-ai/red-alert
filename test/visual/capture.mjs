@@ -2303,6 +2303,68 @@ const shots = [
     for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
     game.paused = true;
   })()`, wait: 2 },
+  // PR #48A 大厅「战役连队档案」：展示仁帅跨幕路线增益、已通关卡 ✓ 标记与存活王牌老兵连队名册
+  { name: 'lobby-campaign-dossier-v48', url: '?seed=4801', prepare: `(() => {
+    localStorage.setItem('future-war-campaign-story-v1', JSON.stringify({
+      version: 1,
+      doctrine: 'guardian',
+      guardianPts: 2,
+      ironPts: 0,
+      lastWinStyle: 'prism',
+      completedMissions: ['first_contact', 'bridge_hold'],
+      choices: {},
+      veterans: [
+        { callsignZh: '陆沉舟中尉', callsignEn: 'Lt. Lu Chenzhou', type: 'prism', portrait: 'armor', level: 2, xp: 700, kills: 14, missionsServed: 3 },
+        { callsignZh: '林若岚少尉', callsignEn: 'Ens. Lin Ruolan', type: 'titan', portrait: 'hero_ally', level: 1, xp: 340, kills: 8, missionsServed: 2 },
+      ],
+      memorial: [{ callsignZh: '赵烈班长', callsignEn: 'Sgt. Zhao Lie', unitType: 'flamer', kills: 6, missionId: 'bridge_hold' }],
+    }));
+    document.querySelector('.mode-btn[data-mode="campaign"]')?.click();
+    document.querySelector('.mission-btn[data-mission="obsidian_core"]')?.click();
+  })()`, wait: 5 },
+  // PR #48B 3D 战场状态可读性大跃升：Boss 二阶段红环 + 头顶 ☠P2/🔥×3/▼压制/★T3 实时微章 + 红圈 3D 倒计时标签 + 破甲爆裂飘字
+  { name: 'gameplay-v48-combat-readability', url: '?ff&map=standard&tod=dusk&quality=medium&seed=7482', prepare: `(() => {
+    const { world, ui, game, renderer, minimap } = window.__dbg;
+    const cx = 42, cy = 48;
+    world.fog.fill(2); world.fogVersion++;
+    const acePrism = world.addUnit('player', 'prism', cx - 3.2, cy + 0.8);
+    if (acePrism) {
+      acePrism.carriedVeteran = true;
+      acePrism.missionsServed = 3;
+      acePrism.kills = 14;
+      acePrism.level = 2;
+      acePrism.xp = 680;
+      acePrism.customPersona = { zh: '陆沉舟中尉', en: 'Lt. Lu', bioZh: '王牌光棱车长', bioEn: 'Ace Prism', portrait: 'armor' };
+      acePrism.dir = -0.15;
+    }
+    const pinnedRifle = world.addUnit('player', 'rifle', cx - 1.2, cy + 2.3);
+    if (pinnedRifle) { pinnedRifle.suppressed = 85; pinnedRifle.hp = Math.round(pinnedRifle.maxHp * 0.65); pinnedRifle.dir = -0.2; }
+    const bossApoc = world.addUnit('enemy', 'apoc', cx + 2.6, cy - 0.1);
+    if (bossApoc) {
+      bossApoc.isBoss = true;
+      bossApoc.bossPhase = 2;
+      bossApoc.maxShield = 180;
+      bossApoc.shield = 140;
+      bossApoc.shred = 3;
+      bossApoc.shredT = 120;
+      bossApoc.hp = Math.round(bossApoc.maxHp * 0.42);
+      bossApoc.dir = Math.PI;
+      bossApoc.telegraph = { kind: 'apocSalvo', x: cx - 0.9, y: cy + 0.7, r: 3.1, ttl: 33, max: 54, dmg: 120, dtype: 'shell', labelZh: '聚变齐射蓄力', labelEn: 'FUSION SALVO' };
+    }
+    if (acePrism && bossApoc) {
+      world.fx.push({ type: 'beam', weapon: 'prismW', side: 'player', x1: acePrism.x + 0.5, y1: acePrism.y, x2: bossApoc.x - 0.5, y2: bossApoc.y, color: '#6df2ff', ttl: 10, max: 10, twin: true });
+      world.fx.push({ type: 'shatterCrit', x: bossApoc.x, y: bossApoc.y, dir: 0, ttl: 14, max: 16 });
+    }
+    game.selection = new Set([acePrism?.id, pinnedRifle?.id].filter(Boolean));
+    renderer.cam.x = cx + 0.3; renderer.cam.y = cy + 0.3;
+    renderer.cam.dist = 14.2;
+    renderer.cam.yaw = 0.42;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

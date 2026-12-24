@@ -267,6 +267,131 @@ html[lang="en"] #showcaseBar .sc-btn { padding: 5px 9px; font-size: 11px; letter
   background: linear-gradient(120deg, rgba(138, 34, 28, 0.88), rgba(62, 16, 18, 0.94));
   box-shadow: 0 0 14px rgba(255, 98, 72, 0.36), inset 0 -2px 0 #ff6e54;
 }
+/* V48 大厅「战役连队档案」玻璃拟态战术卡片（展示当前仁帅/铁腕路线、跨幕老兵名册与战损纪念） */
+.mission-btn.is-cleared::before {
+  content: '✓';
+  position: absolute;
+  top: 4px;
+  right: 7px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #6df2b0;
+  text-shadow: 0 0 6px rgba(109, 242, 176, 0.72);
+  pointer-events: none;
+}
+.mission-btn.is-cleared:has(.mission-rank)::before { right: 34px; }
+.campaign-dossier {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: linear-gradient(180deg, rgba(11, 25, 40, 0.88), rgba(6, 15, 26, 0.94));
+  border: 1px solid rgba(104, 198, 240, 0.28);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  backdrop-filter: blur(8px);
+}
+.campaign-dossier.tone-cyan { border-color: rgba(88, 226, 255, 0.45); box-shadow: inset 0 0 18px rgba(48, 176, 228, 0.08); }
+.campaign-dossier.tone-amber { border-color: rgba(255, 176, 76, 0.48); box-shadow: inset 0 0 18px rgba(255, 140, 48, 0.09); }
+.cd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.cd-doctrine {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(88, 226, 255, 0.14);
+  border: 1px solid rgba(88, 226, 255, 0.35);
+  color: #8df6ff;
+}
+.campaign-dossier.tone-amber .cd-doctrine {
+  background: rgba(255, 168, 66, 0.16);
+  border-color: rgba(255, 178, 76, 0.44);
+  color: #ffd47a;
+}
+.campaign-dossier.tone-neutral .cd-doctrine {
+  background: rgba(154, 186, 214, 0.12);
+  border-color: rgba(154, 186, 214, 0.28);
+  color: #cfe6f7;
+}
+.cd-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10.5px;
+  color: #8eb4d0;
+}
+.cd-meta strong { color: #e8f6ff; }
+.cd-perk {
+  font-size: 11px;
+  color: #bfe2f8;
+  line-height: 1.3;
+}
+.cd-roster {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.cd-vet {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  background: rgba(16, 36, 56, 0.72);
+  border: 1px solid rgba(255, 216, 102, 0.28);
+  border-radius: 4px;
+  min-width: 0;
+}
+.cd-vet-ico {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  color: #7eeeff;
+}
+.cd-vet-ico svg { width: 100%; height: 100%; display: block; }
+.cd-vet-info { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.cd-vet-info strong {
+  font-size: 11px;
+  color: #ffe89e;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cd-vet-info small {
+  font-size: 9.5px;
+  color: #9cc4df;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cd-empty {
+  font-size: 10.5px;
+  color: #7ea3be;
+  font-style: italic;
+}
+.cd-reset {
+  padding: 2px 7px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #9ec0d8;
+  background: rgba(18, 36, 54, 0.75);
+  border: 1px solid rgba(130, 174, 206, 0.3);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s;
+}
+.cd-reset:hover { color: #fff; border-color: rgba(255, 128, 104, 0.65); }
+.cd-reset.confirming {
+  color: #fff6da;
+  border-color: #ff6e54;
+  background: rgba(154, 34, 28, 0.78);
+}
 /* PR #21 主行动按钮扫光质感 */
 #startBtn { position: relative; overflow: hidden; }
 #startBtn::after {

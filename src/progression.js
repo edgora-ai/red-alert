@@ -230,3 +230,14 @@ export function saveCampaignProfile(profile, storage = null) {
     return false;
   }
 }
+
+export function resetCampaignProfile(storage = null) {
+  const empty = createEmptyCampaignProfile();
+  try {
+    const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+    if (store) store.removeItem?.(CAMPAIGN_PROFILE_KEY);
+  } catch {
+    /* ignore */
+  }
+  return empty;
+}

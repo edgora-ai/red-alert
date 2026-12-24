@@ -2,7 +2,8 @@
 // 地形/水面/迷雾由 terrain.js 驱动（纯程序化 PBR 贴图，零外部 CDN 依赖），实体为真实 3D 网格
 
 import * as THREE from '../../vendor/three.module.min.js';
-import { T, UNITS, BUILDINGS, UPGRADES, WEAPONS, ECON, POWERS, TERRAIN_RULES, buildTicks } from '../config.js';
+import { T, TICK_RATE, UNITS, BUILDINGS, UPGRADES, WEAPONS, ECON, POWERS, TERRAIN_RULES, buildTicks } from '../config.js';
+import { getLang } from '../i18n.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { effectiveRange } from '../sim/combat.js';
 import { entityOnHighGround } from '../sim/terrainOps.js';
@@ -1608,6 +1609,8 @@ export class Renderer {
           if (rec.targetLock) rec.targetLock.visible = false;
           if (rec.airShadow) rec.airShadow.visible = false;
           if (rec.auraRing) rec.auraRing.visible = false;
+          if (rec.bossRing) rec.bossRing.visible = false;
+          if (rec.statusBadge) rec.statusBadge.visible = false;
           rec.health = rec.hitTime = rec.shownChip = undefined;
         }
         continue;
@@ -1780,8 +1783,11 @@ export class Renderer {
       const isInfUnit = e.kind === 'unit' && !!UNITS[e.type]?.inf;
       if (e.kind === 'unit') {
         rec.group.rotation.order = 'YXZ';
-        // 待命步兵不再僵直罚站：缓慢呼吸律动 + 自然警戒左顾右盼
-        if (isInfUnit && !e.path && e.targetId == null) {
+        // V48 步兵受火力压制时实体伏低隐蔽（视觉可见贴地蹲伏）；待命步兵缓慢呼吸警戒张望
+        if (isInfUnit && e.suppressed > 0) {
+          rec.group.rotation.y = -e.dir;
+          rec.group.scale.y = 0.72 + Math.sin(this.animTime * 22 + e.id) * 0.015;
+        } else if (isInfUnit && !e.path && e.targetId == null) {
           const wCycle = this.animTime * 0.42 + e.id * 1.91;
           const glance = Math.tanh(Math.sin(wCycle) * 2.1) * 0.24;
           rec.group.rotation.y = -e.dir + glance;
@@ -2914,11 +2920,12 @@ export class Renderer {
       // 统一商业级延迟掉血芯片血条（全模式共享：暗钢底框 + 延迟金色扣血条 + 阵营主色 + 泰坦独立护盾条）
       const sel = this.game.selection.has(e.id);
       const hasShield = (e.maxShield || 0) > 0;
+      const hasTacticalStatus = e.kind === 'unit' && ((e.shred || 0) > 0 || (e.suppressed || 0) > 0 || (e.bossPhase || 0) >= 2);
       const showShield = hasShield && ((e.shield || 0) < e.maxShield - 0.5 || sel || e.hp < e.maxHp - 0.5);
       if (w.rift && e.kind === 'unit' && e.weapon) {
         const zoom = Math.min(1.8, Math.max(1, (this.viewCam?.dist ?? this.cam.dist) * 26 / this.vh));
         syncRiftBar(rec, e, sel, this.animTime, zoom, !w.spectating && w.hostile(w.localSide, e.side));
-      } else if (e.hp < e.maxHp - 0.5 || sel || showShield) {
+      } else if (e.hp < e.maxHp - 0.5 || sel || showShield || hasTacticalStatus) {
         const heavyBar = e.kind === 'building' || e.maxHp >= 550;
         if (!rec.bar) {
           const cv = document.createElement('canvas');
@@ -3051,6 +3058,102 @@ export class Renderer {
       } else {
         if (rec.chev) rec.chev.visible = false;
         if (rec.vetRing) rec.vetRing.visible = false;
+      }
+
+      // V48 3D 头顶实时战术状态微章（Boss 二阶段 / 破甲层数 / 压制伏低 / 跨幕老兵）+ 二阶段猩红过载环 + 熔甲火花
+      if (e.kind === 'unit') {
+        const isPhase2 = (e.bossPhase || 0) >= 2;
+        const shredN = e.shred || 0;
+        const isSup = (e.suppressed || 0) > 0;
+        const carryTour = e.carriedVeteran ? (e.missionsServed || 2) : 0;
+        const statusSig = (isPhase2 || shredN > 0 || isSup || carryTour > 0)
+          ? `${isPhase2 ? 1 : 0}|${shredN}|${isSup ? 1 : 0}|${carryTour}|${getLang()}`
+          : '';
+        if (statusSig && typeof document !== 'undefined') {
+          if (!rec.statusBadge) {
+            const cv = document.createElement('canvas');
+            cv.width = 184; cv.height = 34;
+            const tex = new THREE.CanvasTexture(cv);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, fog: false }));
+            sp.scale.set(1.65, 0.305, 1);
+            sp.renderOrder = 22;
+            rec.statusBadge = sp;
+            rec.statusCv = cv;
+            rec.statusTex = tex;
+            rec.group.add(sp);
+          }
+          if (rec.lastStatusSig !== statusSig) {
+            rec.lastStatusSig = statusSig;
+            const en = getLang() === 'en';
+            const chips = [];
+            if (isPhase2) chips.push({ text: '☠ P2', bg: 'rgba(130,18,22,0.92)', bd: '#ff5244', fg: '#ffe38c' });
+            if (shredN > 0) chips.push({ text: `🔥×${shredN}`, bg: shredN >= 3 ? 'rgba(124,26,10,0.92)' : 'rgba(84,38,10,0.90)', bd: shredN >= 3 ? '#ff5228' : '#ffaa38', fg: '#ffe694' });
+            if (isSup) chips.push({ text: en ? '▼PIN' : '▼压制', bg: 'rgba(66,46,10,0.92)', bd: '#ffd166', fg: '#fff0a8' });
+            if (carryTour > 0) chips.push({ text: `★T${carryTour}`, bg: 'rgba(18,40,56,0.92)', bd: '#ffd866', fg: '#ffe892' });
+            const c = rec.statusCv.getContext('2d');
+            c.clearRect(0, 0, 184, 34);
+            c.font = '800 17px "PingFang SC", "SF Pro Display", system-ui, sans-serif';
+            const widths = chips.map(ch => Math.max(46, Math.ceil(c.measureText(ch.text).width) + 14));
+            const totalW = widths.reduce((s, v) => s + v, 0) + Math.max(0, chips.length - 1) * 5;
+            let cx = Math.max(2, (184 - totalW) * 0.5);
+            c.textAlign = 'center';
+            c.textBaseline = 'middle';
+            chips.forEach((ch, idx) => {
+              const cw = widths[idx], chH = 26, cy = 4;
+              c.fillStyle = ch.bg;
+              c.beginPath();
+              c.roundRect ? c.roundRect(cx, cy, cw, chH, 6) : c.rect(cx, cy, cw, chH);
+              c.fill();
+              c.lineWidth = 1.8;
+              c.strokeStyle = ch.bd;
+              c.stroke();
+              c.fillStyle = ch.fg;
+              c.fillText(ch.text, cx + cw * 0.5, cy + chH * 0.5 + 0.5);
+              cx += cw + 5;
+            });
+            rec.statusTex.needsUpdate = true;
+          }
+          rec.statusBadge.position.y = rec.topY + (ud.airframe ? 1.55 : hasShield ? 0.96 : 0.78);
+          rec.statusBadge.visible = true;
+        } else if (rec.statusBadge) {
+          rec.statusBadge.visible = false;
+        }
+
+        // 重甲破甲 ≥ 2 层持续冒出熔甲橙红火星
+        if (shredN >= 2 && dt > 0 && (rec.shredSparkT = (rec.shredSparkT ?? 0.14) - dt) <= 0) {
+          rec.shredSparkT = shredN >= 3 ? 0.12 : 0.22;
+          const a = Math.random() * Math.PI * 2, rr = rec.r * 0.45;
+          this.particles?.spawn?.({
+            layer: 'spark', x: e.x + Math.cos(a) * rr, y: groundY + 0.42, z: e.y + Math.sin(a) * rr,
+            vx: (Math.random() - 0.5) * 0.9, vy: 1.2 + Math.random() * 1.1, vz: (Math.random() - 0.5) * 0.9,
+            life: 0.36, size: 0.13, sizeEnd: 0.02, col0: 0xffe488, col1: 0xff4c1a, alpha: 0.95,
+          });
+        }
+
+        // Boss 二阶段猩红过载光环 + 反应堆火星
+        if (isPhase2) {
+          if (!rec.bossRing) {
+            const br = new THREE.Mesh(
+              new THREE.RingGeometry(rec.r * 1.08, rec.r * 1.28, 36),
+              new THREE.MeshBasicMaterial({
+                color: 0xff4234, transparent: true, opacity: 0.72, side: THREE.DoubleSide,
+                blending: THREE.AdditiveBlending, depthWrite: false,
+              }),
+            );
+            br.rotation.x = -Math.PI / 2;
+            br.renderOrder = 7;
+            rec.bossRing = br;
+            this.scene.add(br);
+          }
+          const bp = 0.65 + 0.35 * Math.sin(this.animTime * 9.5);
+          rec.bossRing.visible = true;
+          rec.bossRing.position.set(e.x, groundY + 0.068, e.y);
+          rec.bossRing.scale.setScalar(0.96 + 0.08 * bp);
+          rec.bossRing.material.opacity = 0.52 + 0.36 * bp;
+        } else if (rec.bossRing) {
+          rec.bossRing.visible = false;
+        }
       }
 
       // 选中战术准星环（四段角标 + 缓慢轨道旋转 + 呼吸脉冲）
@@ -3345,6 +3448,10 @@ export class Renderer {
     if (rec.airShadow) {
       this.scene.remove(rec.airShadow);
       this.disposeModel(rec.airShadow);
+    }
+    if (rec.bossRing) {
+      this.scene.remove(rec.bossRing);
+      this.disposeModel(rec.bossRing);
     }
   }
 
@@ -4891,6 +4998,51 @@ export class Renderer {
               life: 0.38 + Math.random() * 0.22, size: 0.15, sizeEnd: 0.02,
               col0: 0xfff8d0, col1: 0xff6b14, alpha: 1, grav: -9.5, bounce: true,
             });
+          }
+        }
+      } else if (f.type === 'shatterCrit') {
+        // V48 满层破甲爆裂处决：高能猩金爆裂火花 + 破甲飘字 + 镜头重击微震
+        if (!f._done) {
+          f._done = true;
+          this.particles.ring(f.x, f.y, 0.2, 1.75, 0xff5228, 0.34);
+          const sGy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+          const stx = Math.floor(f.x), sty = Math.floor(f.y);
+          if (w.spectating || (w.inBounds(stx, sty) && w.fog[w.idx(stx, sty)] === 2)) {
+            this.floatText?.spawnKind('shatterCrit', f.x, sGy + 2.05, f.y, null, { force: true });
+          }
+          for (let i = 0; i < 20; i++) {
+            const ang = (f.dir || 0) + (Math.random() - 0.5) * Math.PI * 1.4;
+            const spd = 3.0 + Math.random() * 4.4;
+            this.particles.spawn({
+              layer: 'spark', x: f.x, y: sGy + 0.55, z: f.y,
+              vx: Math.cos(ang) * spd, vy: 2.0 + Math.random() * 2.8, vz: Math.sin(ang) * spd,
+              life: 0.42 + Math.random() * 0.2, size: 0.17, sizeEnd: 0.02,
+              col0: 0xfff4c2, col1: 0xff3b18, alpha: 1, grav: -9.8, bounce: true,
+            });
+          }
+          this.addShake(0.16);
+        }
+      } else if (f.type === 'bossInterruptFx' || f.type === 'bossPhaseFx' || f.type === 'suppressedFx' || f.type === 'retreatFx' || f.type === 'dodgeFx') {
+        if (!f._done) {
+          f._done = true;
+          const fGy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+          const ftx = Math.floor(f.x), fty = Math.floor(f.y);
+          if (w.spectating || (w.inBounds(ftx, fty) && w.fog[w.idx(ftx, fty)] === 2)) {
+            if (f.type === 'bossInterruptFx') {
+              this.particles.ring(f.x, f.y, 0.25, 2.6, 0x4ef4ff, 0.42);
+              this.floatText?.spawnKind('bossInterrupt', f.x, fGy + 1.65, f.y, null, { force: true });
+              this.addShake(0.24);
+            } else if (f.type === 'bossPhaseFx') {
+              this.particles.ring(f.x, f.y, 0.35, 3.6, 0xff4234, 0.52);
+              this.floatText?.spawnKind('bossPhase', f.x, fGy + 1.8, f.y, null, { force: true });
+              this.addShake(0.32);
+            } else if (f.type === 'suppressedFx') {
+              this.floatText?.spawnKind('suppressed', f.x, fGy + 1.05, f.y);
+            } else if (f.type === 'retreatFx') {
+              this.floatText?.spawnKind('retreat', f.x, fGy + 1.25, f.y, { count: f.count }, { force: true });
+            } else if (f.type === 'dodgeFx') {
+              this.floatText?.spawnKind('dodge', f.x, fGy + 1.2, f.y, null, { force: true });
+            }
           }
         }
       } else if (f.type === 'crush') {
@@ -6614,13 +6766,18 @@ export class Renderer {
       alerts.push({ x: p.tx, y: p.ty, r: Math.max(1.1, splash), frac });
       if (alerts.length >= 16) break;
     }
-    // V47 旗舰 / Boss 地面红色蓄力预警圈（1.8s 收缩读条，玩家可散兵微操躲避或用 EMP/磁暴打断）
+    // V47/V48 旗舰 / Boss 地面红色蓄力预警圈（1.8s 收缩读条 + 世界坐标倒计时与可打断标签）
     for (const e of w.entities.values()) {
       if (e.dead || e.kind !== 'unit' || !e.telegraph) continue;
       if (!w.spectating && !visibleToPlayer(w, e)) continue;
       const tg = e.telegraph;
       const frac = 1 - Math.min(1, Math.max(0, tg.ttl / Math.max(1, tg.max || 54)));
-      alerts.push({ x: tg.x, y: tg.y, r: Math.max(1.8, tg.r || 3.0), frac, isBossTelegraph: true });
+      const remSec = Math.max(0.1, tg.ttl / TICK_RATE).toFixed(1);
+      const en = getLang() === 'en';
+      const label = en
+        ? `⚠ ${tg.labelEn || 'BOSS STRIKE'} ${remSec}s · EMP`
+        : `⚠ ${tg.labelZh || '旗舰蓄力'} ${remSec}s · 可打断`;
+      alerts.push({ x: tg.x, y: tg.y, r: Math.max(1.8, tg.r || 3.0), frac, isBossTelegraph: true, label });
       if (alerts.length >= 16) break;
     }
     for (let i = 0; i < alerts.length; i++) {
@@ -6647,19 +6804,61 @@ export class Renderer {
         fill.renderOrder = 9;
         g.add(fill, outer, inner);
         this.scene.add(g);
-        item = { g, outer, inner, fill };
+        let labelSp = null, lCv = null, lTex = null;
+        if (typeof document !== 'undefined') {
+          lCv = document.createElement('canvas');
+          lCv.width = 360; lCv.height = 54;
+          lTex = new THREE.CanvasTexture(lCv);
+          lTex.colorSpace = THREE.SRGBColorSpace;
+          labelSp = new THREE.Sprite(new THREE.SpriteMaterial({ map: lTex, transparent: true, depthTest: false, depthWrite: false, fog: false }));
+          labelSp.scale.set(4.1, 0.62, 1);
+          labelSp.renderOrder = 25;
+          labelSp.visible = false;
+          this.scene.add(labelSp);
+        }
+        item = { g, outer, inner, fill, labelSp, lCv, lTex, lastLabel: '' };
         this.dangerPool.push(item);
       }
       const a = alerts[i];
       const pulse = 0.72 + 0.28 * Math.sin(this.animTime * 14);
+      const gy = groundAt(a.x, a.y);
       item.g.visible = true;
-      item.g.position.set(a.x, groundAt(a.x, a.y) + 0.09, a.y);
+      item.g.position.set(a.x, gy + 0.09, a.y);
       item.g.scale.setScalar(a.r);
       item.outer.material.opacity = 0.86 * pulse;
       item.inner.scale.setScalar(Math.max(0.15, 1 - a.frac));
       item.fill.material.opacity = 0.055 + a.frac * 0.075;
+      if (a.isBossTelegraph && a.label && item.labelSp) {
+        if (item.lastLabel !== a.label) {
+          item.lastLabel = a.label;
+          const lc = item.lCv.getContext('2d');
+          lc.clearRect(0, 0, 360, 54);
+          lc.font = '800 22px "PingFang SC", "SF Pro Display", system-ui, sans-serif';
+          const tw = Math.min(324, Math.ceil(lc.measureText(a.label).width));
+          const pw = tw + 30, ph = 38, px = (360 - pw) * 0.5, py = 8;
+          lc.fillStyle = 'rgba(34, 8, 10, 0.90)';
+          lc.beginPath();
+          lc.roundRect ? lc.roundRect(px, py, pw, ph, 10) : lc.rect(px, py, pw, ph);
+          lc.fill();
+          lc.lineWidth = 2.4;
+          lc.strokeStyle = '#ff5844';
+          lc.stroke();
+          lc.fillStyle = '#ffe58f';
+          lc.textAlign = 'center';
+          lc.textBaseline = 'middle';
+          lc.fillText(a.label, 180, py + ph * 0.5 + 1);
+          item.lTex.needsUpdate = true;
+        }
+        item.labelSp.position.set(a.x, gy + 1.55 + 0.1 * pulse, a.y);
+        item.labelSp.visible = true;
+      } else if (item.labelSp) {
+        item.labelSp.visible = false;
+      }
     }
-    for (let i = alerts.length; i < this.dangerPool.length; i++) this.dangerPool[i].g.visible = false;
+    for (let i = alerts.length; i < this.dangerPool.length; i++) {
+      this.dangerPool[i].g.visible = false;
+      if (this.dangerPool[i].labelSp) this.dangerPool[i].labelSp.visible = false;
+    }
   }
 
   _disposeWildfire(g) {

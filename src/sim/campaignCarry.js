@@ -296,3 +296,49 @@ export function buildEndingEpilogue(profile, isEn = false) {
       text: `你在果断强攻与保全战友之间拿捏得恰到好处，率领 ${vets} 名身经百战的王牌连队赢下战区决胜。`,
     };
 }
+
+// V48 大厅「战役连队档案」摘要（纯计算函数，支持中英双语零泄漏与前端直接渲染）
+export function summarizeCampaignDossier(profile, isEn = false) {
+  const p = profile ? { ...createEmptyCampaignProfile(), ...profile } : createEmptyCampaignProfile();
+  const doc = resolveDoctrine(p.guardianPts || 0, p.ironPts || 0);
+  const completed = Array.isArray(p.completedMissions) ? p.completedMissions : [];
+  const vets = Array.isArray(p.veterans) ? p.veterans.slice(0, 4) : [];
+  const memorialCount = Array.isArray(p.memorial) ? p.memorial.length : 0;
+
+  let badge, perk, tone;
+  if (doc === 'guardian' && (p.guardianPts || 0) > 0) {
+    tone = 'cyan';
+    badge = isEn ? `🛡 GUARDIAN (${p.guardianPts})` : `🛡 仁帅路线 (${p.guardianPts})`;
+    perk = isEn ? 'Next Act: +$800 Credits · +15% Unit XP' : '下幕生效：开局 +$800 军费 · 全军经验 +15%';
+  } else if (doc === 'iron' && (p.ironPts || 0) > 0) {
+    tone = 'amber';
+    badge = isEn ? `⚔ IRON (${p.ironPts})` : `⚔ 铁腕路线 (${p.ironPts})`;
+    perk = isEn ? 'Next Act: +8% Firepower · +15% Flank Crit' : '下幕生效：全军火力 +8% · 侧背暴击 +15%';
+  } else {
+    tone = 'neutral';
+    badge = isEn ? '⚖ BALANCED DOCTRINE' : '⚖ 均衡统帅路线';
+    perk = isEn
+      ? 'Your Act choices unlock Guardian or Iron buffs & dual endings'
+      : '战役高潮抉择将解锁仁帅/铁腕跨幕增益与双线结局';
+  }
+
+  return {
+    doctrine: doc,
+    tone,
+    badge,
+    perk,
+    completed,
+    completedCount: completed.length,
+    totalActs: 6,
+    veterans: vets.map(v => ({
+      callsign: isEn ? (v.callsignEn || v.callsignZh || 'Ace') : (v.callsignZh || v.callsignEn || '王牌'),
+      type: v.type,
+      portrait: v.portrait || 'armor',
+      level: Math.max(1, (v.level || 0) + 1),
+      kills: v.kills || 0,
+      tours: v.missionsServed || 2,
+    })),
+    memorialCount,
+    hasProgress: completed.length > 0 || vets.length > 0 || memorialCount > 0 || (p.guardianPts || 0) > 0 || (p.ironPts || 0) > 0,
+  };
+}

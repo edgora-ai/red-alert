@@ -425,7 +425,11 @@ export class CampaignDirector {
       addBuildingNear(w, 'enemy', 'npower', ex - 5, ey + 4);
       addBuildingNear(w, 'enemy', 'radar', ex - 2, ey + 6);
       for (const [uType, dx, dy] of [['carrier', -8, 8], ['kirov', -11, 6], ['kirov', -6, 11], ['apoc', -9, 9], ['apoc', -7, 7]]) {
-        addUnitNear(w, 'enemy', uType, ex + dx, ey + dy);
+        const u = addUnitNear(w, 'enemy', uType, ex + dx, ey + dy);
+        if (u && (uType === 'carrier' || uType === 'kirov')) {
+          u.isBoss = true;
+          u.bossSkillCd = 90;
+        }
       }
       this.initEnemyFlagships = w.unitsOf('enemy').filter(u => u.type === 'carrier' || u.type === 'kirov').length;
       this.eva('enemy', '沃尔科夫元帅 · 加密广播', 'danger', `${m.act}《${m.name}》`,
@@ -721,7 +725,11 @@ export class CampaignDirector {
         this.banner('gold', '破晓总攻 · Lv3 王牌泰坦空降', '晨光划破夜空，满级王牌泰坦与浮空炮艇加入终局决战！');
         this.eva('ally_cmd', '陈凛上校 · 轨道总指挥部', 'gold', '天基破晓 · 决胜时刻',
           '黎明来了！满级 Lv3 精英王牌「泰坦」已空降战区，下达最终增援命令，一举终结这场战争！', 'reinf_arrived');
-        offerTacticalChoice(w, '✦ 第 III 幕终局 · 破晓总攻抉择', '挑选你的终极决战王牌，向红军总司令部发起总攻');
+        offerTacticalChoice(w, '✦ 第 III 幕终局 · 破晓路线抉择', '以精准护城还是全频轨道毁灭终结战争？这将直接定格你的终章结局', [
+          { id: 'guardian_shield', doctrine: 'guardian', tag: '🛡 仁帅 · 精准终战', name: '破晓护盾与光棱抢修组', nameEn: 'Guardian · Precision Dawn', desc: '保全平原城防：空降老兵光棱 + 工程师 + 全军急救 35% + $600（仁帅 +1）', tone: 'cyan' },
+          { id: 'iron_barrage', doctrine: 'iron', tag: '⚔ 铁腕 · 轨道毁灭', name: '天基过载泰坦总攻', nameEn: 'Iron · Orbital Annihilation', desc: '绝不手软：空降老兵泰坦 + 14s 全军狂热 + 超武冷却 -25s（铁腕 +1）', tone: 'amber' },
+          { id: 'drop_titan', tag: '机甲王牌', name: '轨道双泰坦空降', nameEn: 'Twin Orbital Titans', desc: '在决战前线空降 2 台老兵泰坦重甲，正面碾碎敌阵', tone: 'gold' },
+        ]);
         this.setStage(1);
       }
       if (!this.beats.has('finale3') && eYard && eYard.hp < eYard.maxHp * 0.5) {
@@ -749,7 +757,11 @@ export class CampaignDirector {
         this.banner('gold', '市区重装空降抵达', '泰坦机甲与光棱支援队降临都市大道，挑选强攻指令击穿废墟防线！');
         this.eva('enemy', '沃尔科夫元帅 · 暗影游击频道', 'danger', '废墟巷战才刚刚开始！',
           '烧掉几座地堡就以为赢了？火箭炮营，把整条中心大道炸平！');
-        offerTacticalChoice(w, '✦ 第 IV 幕高潮 · 都市清剿抉择', '选择你的巷战突破增援，直捣东北红军司令部');
+        offerTacticalChoice(w, '✦ 第 IV 幕高潮 · 都市路线抉择', '逐栋精准救民（仁帅）还是铁拳夷平巷道（铁腕）？', [
+          { id: 'guardian_shield', doctrine: 'guardian', tag: '🛡 仁帅 · 护民清剿', name: '光棱精准清楼与战地急救', nameEn: 'Guardian · Civilian Shield', desc: '精准拔点不毁街区：空降光棱 + 焊修工程师 + 全军急救 35% + $600（仁帅 +1）', tone: 'cyan' },
+          { id: 'iron_barrage', doctrine: 'iron', tag: '⚔ 铁腕 · 焦土平推', name: '泰坦焦土破城总攻', nameEn: 'Iron · Raze the Sector', desc: '重装开道：空降老兵泰坦 + 全军 14s 狂热 + 超武冷却 -25s（铁腕 +1）', tone: 'amber' },
+          { id: 'surge_ammo', tag: '巷战强冲', name: '全军超频 + $1,000', nameEn: 'Overclock & $1,000', desc: '全军 14 秒狂热加速 + 35% 急救 + $1,000 军费', tone: 'gold' },
+        ]);
         this.setStage(1);
       }
       if (!this.beats.has('urbanFinale') && eYard && eYard.hp < eYard.maxHp * 0.55) {
@@ -773,7 +785,11 @@ export class CampaignDirector {
         this.banner('gold', '极光破雪 · Lv3 陨星航母降临', '满级王牌「陨星」航母与泰坦增援抵达冰湖！发起终极总攻！');
         this.eva('ally_cmd', '陈凛上校 · 极地联合司令部', 'gold', '极地终战 · 全军突击！',
           '王牌航母已切入极地上空！选好最终增援，碾平沃尔科夫的雪原要塞！', 'reinf_arrived');
-        offerTacticalChoice(w, '✦ 第 V 幕终局 · 极地决战抉择', '挑选你的终极王牌力量，彻底终结极地战役');
+        offerTacticalChoice(w, '✦ 第 V 幕终局 · 极地路线抉择', '决定极地终战的最终信条，定格全战役史诗结局', [
+          { id: 'guardian_shield', doctrine: 'guardian', tag: '🛡 仁帅 · 极光护航', name: '破冰光棱与战地救援组', nameEn: 'Guardian · Aurora Escort', desc: '护送老兵全员凯旋：空降光棱 + 工程师 + 全军急救 35% + $600（仁帅 +1）', tone: 'cyan' },
+          { id: 'iron_barrage', doctrine: 'iron', tag: '⚔ 铁腕 · 冰原铁幕', name: '极地铁拳泰坦毁灭冲击', nameEn: 'Iron · Arctic Hammer', desc: '绝对武力终结沃尔科夫：空降老兵泰坦 + 14s 狂热 + 超武 -25s（铁腕 +1）', tone: 'amber' },
+          { id: 'tech_rush', tag: '极地超频', name: '全军技能 -60% 冷却', nameEn: 'Tech Surge -60% CD', desc: '全部支援技与超武冷却缩减 60%，3 台主力晋升老兵', tone: 'gold' },
+        ]);
         this.setStage(1);
       }
       if (!this.beats.has('arcticFinale') && eYard && eYard.hp < eYard.maxHp * 0.5) {
