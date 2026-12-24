@@ -10,6 +10,7 @@ import { updateVisibility } from './visibility.js';
 import { resolveSeats, SPAWNS } from './roster.js';
 import { canTargetLayer, effectiveRange, updateCombat, updateProjectiles, splashDamage, fire, applyDamage } from './combat.js';
 import { TACTIC_RULES, updateTacticalStates, retreatDamagedUnits, cleanseRepairDebuffs } from './combatTactics.js';
+import { rebuildSpatialIndex, forEachInRadius } from './spatial.js';
 import { initRift, updateRift, castRiftSkill, rallyRift, onRiftKill, pickRiftModule } from './rift.js';
 import { initPowers, castPower, castHeroSkill, updatePowersAndCrates } from './powers.js';
 import { initMines, deployMinefield, updateMines, MINE_RULES } from './mines.js';
@@ -78,6 +79,10 @@ export class World {
     this.seed = seed;
     this.rng = mulberry32(seed);
     this.superCd = this.perSide(() => 0);
+    this.subFaction = {};                   // V51 战前六大战术师子阵营特化
+    this.autoMacro = this.perSide(() => false); // V51 可选智能后勤副官（自动补电/补矿车）
+    this.overdrivePhase = false;            // V51 经典模式 7:00 决战破局时刻
+    this._pathOps = 0;                      // V51 每帧寻路预算计数（防止大波次卡帧尖峰）
     this.strikes = [];                      // 进行中的超武打击 {x, y, t, side, kind}
     this.fallouts = [];                     // 红军战术核弹残留辐射区
     this.timeline = [];                     // PR #34 战后复盘时间轴采样（每 10s 记录各队现役军力/采矿/击毁价值）
@@ -154,9 +159,11 @@ export class World {
       const alt = nearestOpen(this, Math.floor(x), Math.floor(y), 4, amp);
       if (alt) { x = alt.x + 0.5; y = alt.y + 0.5; }
     }
+    const heavyHpMul = (!def.fly && def.armor === 'heavy') ? (this.subFaction?.[side]?.heavyHpMul || 1) : 1;
+    const baseHp = Math.round(def.hp * heavyHpMul);
     const u = {
       id: this.nextId++, side, kind: 'unit', type, x, y,
-      hp: def.hp, maxHp: def.hp, dir: -Math.PI / 2,
+      hp: baseHp, maxHp: baseHp, dir: -Math.PI / 2,
       speed: def.speed, sight: def.sight, weapon: def.weapon,
       path: null, pathi: 0, order: { type: 'idle' },
       cooldown: 0, scanCd: (this.nextId * 7) % 10, repathCd: 0,
@@ -375,6 +382,20 @@ export class World {
       case 'formation': return this.cmdFormation(side, cmd.ids, cmd.x0, cmd.y0, cmd.x1, cmd.y1, cmd.mode, cmd.arc, cmd.queued);
       case 'reverse': return reverseMoveUnits(this, side, cmd.ids, cmd.x, cmd.y, cmd.queued);
       case 'retreatRepair': return retreatDamagedUnits(this, side, cmd.ids);
+      case 'setAutoMacro': {
+        this.autoMacro[side] = !!cmd.enabled;
+        if (side === this.humanSide) {
+          this.messages.push({
+            side,
+            text: this.autoMacro[side]
+              ? '⚙ 智能后勤副官已上线：低电自动补电厂、矿车全灭自动补线！'
+              : '⚙ 智能后勤副官已关闭，切回全手动基地运营',
+            ttl: 140,
+          });
+          this.events.push({ type: 'autoMacro', on: this.autoMacro[side] });
+        }
+        return true;
+      }
       case 'smoke': return deploySmoke(this, side, cmd.ids);
       case 'scatter': return scatterUnits(this, side, cmd.ids);
       case 'ping': return issuePing(this, side, cmd.kind, cmd.x, cmd.y);
@@ -1057,7 +1078,9 @@ export class World {
     }
     x = clamp(x, 1, this.w - 1); y = clamp(y, 1, this.h - 1);
     const kind = isNuke ? 'nuke' : 'ion';
-    const cdScale = (this.cdMul?.[side] ?? 1) * (hasTechUplink(this, side) ? TERRAIN_RULES.uplink.cdMul : 1);
+    const cdScale = (this.cdMul?.[side] ?? 1)
+      * (this.subFaction?.[side]?.superCdMul ?? 1)
+      * (hasTechUplink(this, side) ? TERRAIN_RULES.uplink.cdMul : 1);
     this.superCd[side] = Math.max(150, Math.round(ECON.super.cooldown * cdScale));
     if (this.stats[side]) this.stats[side].superFired++; // 超武发射次数战报
     this.fx.push({ type: isNuke ? 'nukeAim' : 'ionAim', x, y, ttl: ECON.super.delay, max: ECON.super.delay, side });
@@ -1140,7 +1163,8 @@ export class World {
         const def = UNITS[u.type];
         if (def.fly || def.inf) continue;
         if (dist(u.x, u.y, b.x, b.y) > ECON.repair.radius) continue;
-        const heal = Math.min(ECON.repair.rate / TICK_RATE, u.maxHp - u.hp, this.credits[b.side] / ECON.repair.costPerHp);
+        const repMul = this.subFaction?.[b.side]?.repairMul || 1;
+        const heal = Math.min((ECON.repair.rate * repMul) / TICK_RATE, u.maxHp - u.hp, this.credits[b.side] / ECON.repair.costPerHp);
         if (heal <= 0) continue;
         u.hp += heal;
         cleanseRepairDebuffs(u);
@@ -1263,7 +1287,9 @@ export class World {
         reach = Math.max(Math.SQRT1_2, WEAPONS[u.weapon].range - halfDiagonal);
       }
     }
-    const path = findPath(this, u.x, u.y, tx, ty, def.fly, Infinity, reach, amp);
+    // V51 确定性每帧寻路预算摊销：前 12 次全图精搜，大波次并发超额时改用 900 步局域精搜防 150ms 卡顿尖峰
+    const maxExpand = (++this._pathOps > 12) ? 900 : Infinity;
+    const path = findPath(this, u.x, u.y, tx, ty, def.fly, maxExpand, reach, amp);
     u.path = path ?? [];
     u.pathi = 0;
     return path !== null;
@@ -1318,7 +1344,10 @@ export class World {
       return;
     }
     const isReverse = !!(u.order?.reverse && !UNITS[u.type]?.inf && !UNITS[u.type]?.fly);
+    const airSubMul = UNITS[u.type]?.fly ? (this.subFaction?.[u.side]?.airSpeedMul || 1) : 1;
     const step = (u.speed * (this.upgrades[u.side]?.speed || 1)
+      * airSubMul
+      * (this.overdrivePhase ? 1.12 : 1)
       * (u.overclock > 0 ? CRATES.overclockSpeedMul : 1)
       * (u.juggernaut > 0 ? HERO_SKILLS.apoc.speedMul : 1)
       * (u.cripple > 0 ? MINE_RULES.crippleSpeedMul : 1)
@@ -1339,18 +1368,21 @@ export class World {
     if (!reached) u.dir = Math.atan2(wp.y - u.y, wp.x - u.x) + (isReverse ? Math.PI : 0);
     u.x = clamp(nextX, 0.5, this.w - 0.5);
     u.y = clamp(nextY, 0.5, this.h - 0.5);
-    // PR #21 重型履带战车碾压敌方步兵（红警经典物理手感：猎豹/暴君/天启/泰坦/矿车行进中直接碾碎贴身步兵）
+    // PR #21 / V51 重型履带战车碾压敌方步兵（复用空间哈希 O(1) 邻域查，消除每帧数组拷贝与 O(N²) 卡顿）
     if (CRUSH_UNITS.has(u.type) && !reached) {
-      for (const v of [...this.entities.values()]) {
-        if (v.dead || v.kind !== 'unit' || !UNITS[v.type]?.inf || !this.hostile(u.side, v.side)) continue;
-        if (dist(u.x, u.y, v.x, v.y) < 0.68) {
-          this.fx.push({ type: 'crush', x: v.x, y: v.y, side: u.side, ttl: 16, max: 16 });
-          if (u.side === this.humanSide || v.side === this.humanSide) {
-            this.fx.push({ type: 'text', text: '碾压!', color: u.side === this.humanSide ? '#ffbe4d' : '#ff6b62', x: v.x, y: v.y - 0.5, ttl: 48, max: 48 });
-            this.events.push({ type: 'crush', x: v.x, y: v.y });
-          }
-          this.killEntity(v, u);
+      const victims = [];
+      forEachInRadius(this, u.x, u.y, 1.0, v => {
+        if (v.dead || v.kind !== 'unit' || !UNITS[v.type]?.inf || !this.hostile(u.side, v.side)) return;
+        if (dist(u.x, u.y, v.x, v.y) < 0.68) victims.push(v);
+      });
+      for (const v of victims) {
+        if (v.dead) continue;
+        this.fx.push({ type: 'crush', x: v.x, y: v.y, side: u.side, ttl: 16, max: 16 });
+        if (u.side === this.humanSide || v.side === this.humanSide) {
+          this.fx.push({ type: 'text', text: '碾压!', color: u.side === this.humanSide ? '#ffbe4d' : '#ff6b62', x: v.x, y: v.y - 0.5, ttl: 48, max: 48 });
+          this.events.push({ type: 'crush', x: v.x, y: v.y });
         }
+        this.killEntity(v, u);
       }
     }
     if (reached) {
@@ -1750,12 +1782,68 @@ export class World {
     if (this.winner) this.recordTimelineSample();
   }
 
+  // V51 可选智能后勤副官：仅接管低电补电厂与断矿补矿车，绝不干扰玩家手动队列
+  tickAutoMacro() {
+    for (const side of this.sideIds) {
+      if (!this.autoMacro?.[side] || this.eliminated.has(side)) continue;
+      if (this.sides[side].placing === 'power') {
+        this.cmdPlaceNearBase(side);
+        continue;
+      }
+      const blds = this.buildingsOf(side);
+      const yard = blds.find(b => b.type === 'yard');
+      if (this.power[side]?.low && yard && !yard.queue.length && !this.sides[side].placing) {
+        if ((this.credits[side] || 0) >= BUILDINGS.power.cost) {
+          this.cmdProduce(side, 'power', 1);
+          continue;
+        }
+      }
+      const factory = blds.find(b => b.type === 'factory');
+      const harvs = this.unitsOf(side).filter(u => u.type === 'harvester').length;
+      if (harvs === 0 && factory && !factory.queue.length && (this.credits[side] || 0) >= UNITS.harvester.cost) {
+        this.cmdProduce(side, 'harvester', 1);
+      }
+    }
+  }
+
+  // V51 经典遭遇战 7:00 决战破局时刻（资源倍增 + 移速提振 + 超武充能提速 + 中场高额补给空投，杜绝 20 分钟乌龟平局）
+  triggerOverdrivePhase() {
+    if (this.overdrivePhase || this.rift || this.mode?.survival || this.mode?.campaign) return;
+    this.overdrivePhase = true;
+    for (const s of this.sideIds) {
+      if (this.upgrades[s]) this.upgrades[s].mine = +((this.upgrades[s].mine || 1) * 1.6).toFixed(3);
+    }
+    const cx = Math.floor(this.w / 2), cy = Math.floor(this.h / 2);
+    const open = this.isBlocked(cx, cy) ? nearestOpen(this, cx, cy, 8) : { x: cx, y: cy };
+    if (open && Array.isArray(this.crates)) {
+      this.crates.push({
+        id: this.nextCrateId++,
+        x: open.x + 0.5, y: open.y + 0.5,
+        kind: 'credits', amount: 1200, ttl: 2400, max: 2400,
+      });
+      this.alerts.push({ x: open.x + 0.5, y: open.y + 0.5, ttl: 180, max: 180, side: this.localSide, kind: 'crate' });
+    }
+    this.events.push({ type: 'suddenDeath' });
+    this.events.push({
+      type: 'dramaBanner', level: 'gold',
+      title: '⚡ 决战破局时刻 · 全军总攻过载！',
+      sub: '采矿收益 +60% · 移速 +12% · 超武充能提速 1.5× · 中场空投 $1,200 决战补给箱！',
+    });
+    if (this.humanSide) {
+      this.messages.push({ side: this.humanSide, text: '⚡ 决战破局时刻启动！双倍节奏 + 中场 $1,200 补给箱已空投，一举终结战局！', ttl: 220 });
+    }
+  }
+
   // ---------- 主 tick ----------
   tick() {
     if (this.winner) return;
     this.tickCount++;
+    this._pathOps = 0;
+    rebuildSpatialIndex(this);
 
     updatePower(this);
+    if (this.tickCount > 0 && this.tickCount % 60 === 0) this.tickAutoMacro();
+    if (!this.overdrivePhase && this.tickCount === 7 * 60 * TICK_RATE) this.triggerOverdrivePhase();
 
     for (const e of [...this.entities.values()]) {
       if (e.dead) continue; // 同 tick 内被击杀的实体立即停摆：死者不再移动/开火/生产
@@ -1893,7 +1981,8 @@ export class World {
     for (const s of this.sideIds) {
       this.updateMopup(s);
       if (this.superCd[s] > 0) {
-        this.superCd[s]--;
+        const dec = (this.overdrivePhase && (this.tickCount % 2 === 0)) ? 2 : 1;
+        this.superCd[s] = Math.max(0, this.superCd[s] - dec);
         if (this.superCd[s] === 0 && s === this.humanSide && this.upgrades[s].owned.has('super')) {
           // 充能完毕：以往只能盯着按钮倒数，现在有明确的声音+文字提示
           this.messages.push({ side: s, text: '轨道动能炮充能完毕（V 键发射）', ttl: 150 });

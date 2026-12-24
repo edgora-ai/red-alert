@@ -2500,6 +2500,41 @@ const shots = [
     ui.update();
     game.paused = true;
   })()`, wait: 2 },
+  // PR #51A 大厅六大子阵营将军选择条 + 实时 3D 机库旗舰联动验收
+  { name: 'lobby-doctrines-v51', url: '?seed=5101', prepare: `(() => {
+    document.querySelector('.mode-btn[data-mode="classic"]')?.click();
+    document.querySelector('.doc-btn[data-doctrine="aegis_armor"]')?.click();
+  })()`, wait: 6 },
+  // PR #51B 决战超频阶段 + 智能后勤副官激活 + 瘦身后 0/45 预算微轮廓光旗舰同屏验收
+  { name: 'gameplay-v51-overdrive-adjutant', url: '?ff&map=plains&tod=dusk&quality=medium&seed=7512&doctrine=aegis_armor', prepare: `(() => {
+    const { world, ui, game, renderer, minimap, drama } = window.__dbg;
+    const cx = 48, cy = 48;
+    world.fog.fill(2); world.fogVersion++;
+    world.issueCommand('player', { type: 'setAutoMacro', enabled: true });
+    world.tickCount = 7 * 60 * 30 - 1;
+    world.tick();
+    const titan = world.addUnit('player', 'titan', cx - 2.6, cy + 0.8);
+    if (titan) { titan.dir = -0.1; titan.level = 2; titan.shield = 220; }
+    const carrier = world.addUnit('player', 'carrier', cx - 4.0, cy - 2.1);
+    if (carrier) { carrier.dir = 0.08; }
+    const apoc = world.addUnit('enemy', 'apoc', cx + 2.1, cy + 0.4);
+    if (apoc) { apoc.dir = Math.PI - 0.1; apoc.shred = 3; apoc.shredT = 90; }
+    const kirov = world.addUnit('enemy', 'kirov', cx + 2.8, cy - 2.3);
+    if (kirov) { kirov.dir = Math.PI + 0.12; }
+    if (titan && apoc) {
+      world.fx.push({ type: 'beam', weapon: 'railW', side: 'player', x1: titan.x + 0.5, y1: titan.y, x2: apoc.x - 0.5, y2: apoc.y, color: '#6df2ff', ttl: 10, max: 10, twin: true });
+    }
+    game.selection = new Set([titan?.id].filter(Boolean));
+    drama?.consumeEvents?.(world.events.splice(0), world);
+    renderer.cam.x = cx + 0.4; renderer.cam.y = cy - 0.2;
+    renderer.cam.dist = 15.8;
+    renderer.cam.yaw = 0.36;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

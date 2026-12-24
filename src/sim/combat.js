@@ -9,6 +9,7 @@ import { clearGarrisonOccupants } from './garrison.js';
 import { COMBO_RULES, SMOKE_RULES, isInSmoke, findPrismSupporters } from './teamplay.js';
 import { igniteForestAround } from './environment.js';
 import { TACTIC_RULES, scoreTargetPriority, applyCombatStatuses, tryArmorShatter } from './combatTactics.js';
+import { forEachInRadius } from './spatial.js';
 
 const AIR_ALT = { ghost: 1.05, reaper: 1.45, gunship: 1.6, kirov: 2.2, carrier: 2.8 };
 export function unitAirAlt(e) {
@@ -166,26 +167,26 @@ function acquireTarget(world, e, w, range, leash) {
   const anchorX = e.order?.x ?? e.x, anchorY = e.order?.y ?? e.y;
   // 防空单位优先打空（距离打 5 折参与最近比较），避免被地面肉盾吸火力
   const aaBias = leash === null && w.canAir && (e.type === 'hunter' || e.kind === 'building') ? 0.5 : 1;
-  for (const t of world.entities.values()) {
-    if (t.dead || t.side === e.side) continue;
-    if (Math.abs(e.x - t.x) > range || Math.abs(e.y - t.y) > range) continue;
-    if (!world.hostile(e.side, t.side)) continue;
+  forEachInRadius(world, e.x, e.y, range, t => {
+    if (t.dead || t.side === e.side) return;
+    if (Math.abs(e.x - t.x) > range || Math.abs(e.y - t.y) > range) return;
+    if (!world.hostile(e.side, t.side)) return;
     const distance = dist(e.x, e.y, t.x, t.y);
-    if (distance > range || (leash !== null && dist(anchorX, anchorY, t.x, t.y) > leash)) continue;
+    if (distance > range || (leash !== null && dist(anchorX, anchorY, t.x, t.y) > leash)) return;
     const def = world.unitDef(t);
     const isAir = !!def?.fly;
-    if (!canTargetLayer(w, isAir)) continue;
+    if (!canTargetLayer(w, isAir)) return;
     // 光学迷彩：隐形单位只有近身（或现形倒计时中）才能被索敌
-    if (def?.stealth && !(t.cloak > 0) && distance > ECON.cloak.near) continue;
+    if (def?.stealth && !(t.cloak > 0) && distance > ECON.cloak.near) return;
     // PR #26 战术烟雾弹遮蔽：烟雾内地面目标需近身 <= 2.6 格才能锁定（被卫星扫描照射则显形）
     if (t.kind === 'unit' && !isAir && distance > SMOKE_RULES.visionDist && isInSmoke(world, t.x, t.y)) {
       const scanned = (world.scans || []).some(sc => world.allied(sc.side, e.side) && dist(t.x, t.y, sc.x, sc.y) <= sc.r);
-      if (!scanned) continue;
+      if (!scanned) return;
     }
     // V47 兵种克制权重 + 破甲易伤集火 + Boss 蓄力打断优先级智能索敌
     const score = scoreTargetPriority(world, e, w, t, distance, aaBias);
     if (score < bestD) { bestD = score; best = t; }
-  }
+  });
   return best;
 }
 
@@ -417,6 +418,11 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
   // 承伤倍率按"乘法"生效（value=1/1.2 即 ×0.833=-17%）——写成除法会把减伤变成增伤
   const armorUp = target.kind === 'building' ? (ups?.barmor || 1) : (ups?.armor || 1);
   let damage = raw * mult * armorUp;
+  // V51 极光棱镜师子阵营特化：光棱 / 激光 / 指挥官聚焦光束火力 +14%
+  const prismMul = src?.side ? (world.subFaction?.[src.side]?.prismFireMul || 1) : 1;
+  if (prismMul > 1 && src && (src.weapon === 'prismW' || src.weapon === 'laserT' || src.weapon === 'vanguardW' || src.weapon === 'beam')) {
+    damage *= prismMul;
+  }
   // PR #23 战略高地俯射优势：居高临下打击低地目标获得 +12% 伤害加成
   if (!opts?.noFlank && src && entityOnHighGround(world, src) && !entityOnHighGround(world, target)
     && !(target.kind === 'unit' && world.unitDef(target)?.fly)) {
@@ -506,10 +512,12 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
   if (target.kind === 'unit' && target.juggernaut > 0) {
     damage *= HERO_SKILLS.apoc.dmgMul;
   }
-  // PR #24 红军磁暴突击英雄被动战术光环：5.5 格内友军承伤 -15%
+  // PR #24 红军磁暴突击英雄被动战术光环：5.5 格内友军承伤 -15%（V51 复用空间索引 volkovs 列表零全图遍历）
   if (target.kind === 'unit') {
     const volkSpec = UNITS.volkov;
-    for (const ally of world.entities.values()) {
+    const volks = world._spatial?.tick === world.tickCount ? world._spatial.volkovs : null;
+    const pool = volks ?? world.entities.values();
+    for (const ally of pool) {
       if (ally.kind !== 'unit' || ally.dead || ally.type !== 'volkov') continue;
       if (!world.allied(ally.side, target.side)) continue;
       if (dist(target.x, target.y, ally.x, ally.y) <= volkSpec.auraRadius) {

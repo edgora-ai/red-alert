@@ -5,6 +5,7 @@ import { CampaignDirector } from './campaign.js';
 import { SurvivalDirector } from './survival.js';
 import { applyDailyChallengeToWorld } from './daily.js';
 import { applyCommanderTalents } from './talents.js';
+import { applySubFactionDoctrine } from './doctrines.js';
 
 export function matchMinutes(seats, limit) {
   if (limit === 'auto') return seats.length === 2 && seats.some(seat => seat.role === 'human') ? 0 : 20;
@@ -12,7 +13,7 @@ export function matchMinutes(seats, limit) {
   return Number(limit);
 }
 
-export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic, seats, fund = ECON.startCredits, graceMul = 1, limit = 'auto', mission = null, allowMultiHuman = false, localSide = null, dailyChallenge = null, talents = null, campaignProfile = null } = {}) {
+export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic, seats, fund = ECON.startCredits, graceMul = 1, limit = 'auto', mission = null, allowMultiHuman = false, localSide = null, dailyChallenge = null, talents = null, campaignProfile = null, doctrine = null } = {}) {
   const world = createSkirmish(seed, map, mode, seats, { allowMultiHuman, localSide });
   world.timeLimit = mode.survival ? 0 : matchMinutes(world.seats, limit) * 60 * TICK_RATE;
   world.graceMul = graceMul;
@@ -31,11 +32,15 @@ export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic,
   if (dailyChallenge) {
     applyDailyChallengeToWorld(world, dailyChallenge);
     survival?.syncState();
-  } else if (talents && !allowMultiHuman && !world.observing) {
+  } else if (!allowMultiHuman && !world.observing) {
+    // V51 战前六大战术师子阵营特化（联机与每日挑战禁用以保障绝对公平）
+    if (doctrine) applySubFactionDoctrine(world, 'player', doctrine);
     // 单人战役 / 遭遇战 / 生存模式生效局外指挥官天赋树（联机与每日挑战禁用）
-    const applied = applyCommanderTalents(world, 'player', talents);
-    if (applied.tac_perk && survival) {
-      survival.offerWavePerks(0);
+    if (talents) {
+      const applied = applyCommanderTalents(world, 'player', talents);
+      if (applied.tac_perk && survival) {
+        survival.offerWavePerks(0);
+      }
     }
   }
   return {

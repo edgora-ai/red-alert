@@ -36,6 +36,8 @@ function heroPalette(side) {
 function pbr(color, o = {}) {
   const useWear = !o.em && !o.map && !o.noWear && (o.metal ?? 0.45) >= 0.25 && (o.metal ?? 0.45) <= 0.88;
   const armor = useWear ? armorPbr() : null;
+  const emissive = o.em ?? o.rim ?? 0x000000;
+  const emissiveIntensity = o.em ? (o.emi ?? 1) : (o.rim ? (o.rimi ?? 0.1) : 1);
   return new THREE.MeshStandardMaterial({
     color: o.map ? 0xffffff : color,
     map: o.map ?? armor?.albedoMap ?? null,
@@ -44,8 +46,8 @@ function pbr(color, o = {}) {
     roughnessMap: armor?.roughnessMap ?? null,
     roughness: o.rough ?? (armor ? 0.50 : 0.36),
     metalness: o.metal ?? (armor ? 0.58 : 0.48),
-    emissive: o.em ?? 0x000000,
-    emissiveIntensity: o.emi ?? 1,
+    emissive,
+    emissiveIntensity,
     transparent: o.alpha !== undefined,
     opacity: o.alpha ?? 1,
     envMapIntensity: o.env ?? 1.45,
@@ -79,14 +81,14 @@ function bevelPlate(pts, depth, mat, o = {}) {
   const shape = new THREE.Shape();
   pts.forEach(([px, py], i) => (i ? shape.lineTo(px, py) : shape.moveTo(px, py)));
   shape.closePath();
-  const bevel = o.bevel ?? Math.min(0.026, depth * 0.22);
+  const bevel = o.bevel ?? Math.min(0.024, depth * 0.2);
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth,
     bevelEnabled: bevel > 0,
     bevelThickness: bevel,
     bevelSize: bevel * 0.85,
-    bevelSegments: o.seg ?? 2,
-    curveSegments: 8,
+    bevelSegments: o.seg ?? 1,
+    curveSegments: o.curve ?? 1,
   });
   geo.translate(0, 0, -depth * 0.5);
   const uv = geo.attributes.uv;
@@ -96,35 +98,35 @@ function bevelPlate(pts, depth, mat, o = {}) {
 
 function lathePart(pairs, mat, o = {}) {
   const pts = pairs.map(([r, y]) => new THREE.Vector2(Math.max(0.001, r), y));
-  const geo = new THREE.LatheGeometry(pts, o.seg ?? 28);
+  const geo = new THREE.LatheGeometry(pts, o.seg ?? 14);
   return place(new THREE.Mesh(geo, mat), o.x ?? 0, o.y ?? 0, o.z ?? 0, o);
 }
 
 function pipeTube(points, radius, mat, o = {}) {
   const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
-  const geo = new THREE.TubeGeometry(curve, o.tubular ?? 14, radius, o.radial ?? 8, false);
+  const geo = new THREE.TubeGeometry(curve, o.tubular ?? 7, radius, o.radial ?? 5, false);
   return place(new THREE.Mesh(geo, mat), 0, 0, 0, o);
 }
 
 function bevelBox(w, h, d, mat, x = 0, y = 0, z = 0, o = {}) {
-  const hw = w * 0.5, hh = h * 0.5;
-  const ch = Math.min(o.chamfer ?? Math.min(w, h) * 0.14, hw * 0.45, hh * 0.45);
-  const pts = [
-    [-hw + ch, -hh], [hw - ch, -hh], [hw, -hh + ch], [hw, hh - ch],
-    [hw - ch, hh], [-hw + ch, hh], [-hw, hh - ch], [-hw, -hh + ch],
-  ];
-  return bevelPlate(pts, Math.max(0.01, d - (o.bevel ?? 0.015) * 1.4), mat, {
-    bevel: o.bevel ?? Math.min(0.016, w * 0.12, h * 0.12, d * 0.18),
+  const bev = o.bevel ?? Math.min(0.015, w * 0.12, h * 0.12, d * 0.18);
+  if (bev <= 0.005 || Math.min(w, h, d) <= 0.055) {
+    return place(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat), x, y, z, o);
+  }
+  const hw = Math.max(0.004, w * 0.5 - bev), hh = Math.max(0.004, h * 0.5 - bev);
+  const pts = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]];
+  return bevelPlate(pts, Math.max(0.01, d - bev * 1.4), mat, {
+    bevel: bev,
     x, y, z, ...o,
   });
 }
 
 function cyl(rt, rb, h, mat, x = 0, y = 0, z = 0, o = {}) {
-  return place(new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, o.seg ?? 16, 1, !!o.open), mat), x, y, z, o);
+  return place(new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, o.seg ?? 10, 1, !!o.open), mat), x, y, z, o);
 }
 
 function sph(r, mat, x = 0, y = 0, z = 0, o = {}) {
-  return place(new THREE.Mesh(new THREE.SphereGeometry(r, o.seg ?? 18, o.hseg ?? 12), mat), x, y, z, o);
+  return place(new THREE.Mesh(new THREE.SphereGeometry(r, o.seg ?? 10, o.hseg ?? 7), mat), x, y, z, o);
 }
 
 // ================= 高清程序化共享贴图 =================
@@ -345,8 +347,8 @@ export function buildHeroTitan(side) {
   const P = heroPalette(side);
   const g = new THREE.Group();
 
-  const mPaint = pbr(P.paint, { rough: 0.36, metal: 0.64 });
-  const mPaintD = pbr(P.paintDark, { rough: 0.44, metal: 0.68 });
+  const mPaint = pbr(P.paint, { rough: 0.36, metal: 0.64, rim: P.paint, rimi: 0.14 });
+  const mPaintD = pbr(P.paintDark, { rough: 0.44, metal: 0.68, rim: P.paintDark, rimi: 0.08 });
   const mTrim = pbr(P.trim, { rough: 0.3, metal: 0.58 });
   const mGold = pbr(P.goldHex, { rough: 0.24, metal: 0.88, noWear: true, env: 1.6 });
   const mSteel = pbr(P.steel, { rough: 0.4, metal: 0.78 });
@@ -356,6 +358,7 @@ export function buildHeroTitan(side) {
   const mCopper = pbr(COPPER, { rough: 0.28, metal: 0.86, noWear: true });
   const mGlow = glowMat(P.accentHex);
   const mGlowSoft = glowMat(P.accentHex, 0.32, true, THREE.DoubleSide);
+  const mThruster = glowMat(P.accentHex, 0.88, true);
   const mAmber = glowMat(P.amberHex);
   const mRed = pbr(0xd63226, { rough: 0.32, metal: 0.44, noWear: true });
 
@@ -367,12 +370,12 @@ export function buildHeroTitan(side) {
     hip.rotation.x = s * 0.055; // 微外八英雄站姿
 
     hip.add(cyl(0.09, 0.09, 0.16, mFrame, 0, 0, -s * 0.05, { rx: Math.PI / 2 }));
-    hip.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.014, 8, 20), mGlow), 0, 0, s * 0.055));
-    // 股骨内构 + 镀铬液压缸
+    hip.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.014, 6, 14), mGlow), 0, 0, s * 0.055, { noShadow: true }));
+    // 股骨内构 + 液压缸
     hip.add(cyl(0.062, 0.054, 0.46, mFrame, 0, -0.24, 0));
-    hip.add(cyl(0.022, 0.022, 0.38, mChrome, -0.078, -0.24, s * 0.036, { rz: -0.14 }));
-    hip.add(cyl(0.036, 0.036, 0.17, mSteel, -0.06, -0.15, s * 0.036, { rz: -0.14 }));
-    // 流线锐利斜切大腿护甲 + 金色边饰
+    hip.add(cyl(0.022, 0.022, 0.38, mTrim, -0.078, -0.24, s * 0.036, { rz: -0.14 }));
+    hip.add(cyl(0.036, 0.036, 0.17, mFrame, -0.06, -0.15, s * 0.036, { rz: -0.14 }));
+    // 流线锐利斜切大腿护甲
     hip.add(bevelPlate([[-0.1, 0.04], [0.15, 0.09], [0.18, -0.32], [0.05, -0.44], [-0.11, -0.36]], 0.16, mPaint, { x: 0.01, y: -0.02, z: s * 0.012 }));
     hip.add(bevelPlate([[0.06, -0.02], [0.18, 0.04], [0.2, -0.24], [0.09, -0.3]], 0.12, mTrim, { x: 0.02, y: -0.01, z: s * 0.015 }));
     hip.add(bevelBox(0.14, 0.032, 0.02, mGlow, 0.04, -0.18, s * 0.105, { noShadow: true }));
@@ -382,21 +385,21 @@ export function buildHeroTitan(side) {
     knee.position.set(0.04, -0.48, 0);
     knee.add(cyl(0.078, 0.078, 0.2, mFrame, 0, 0, 0, { rx: Math.PI / 2 }));
     knee.add(bevelPlate([[0.02, 0.2], [0.22, 0.06], [0.16, -0.14], [0.02, -0.08]], 0.12, mTrim, { x: 0.04, y: 0.02, z: 0 }));
-    knee.add(bevelBox(0.04, 0.11, 0.03, mGold, 0.18, 0.08, 0, { rz: -0.35 }));
+    knee.add(bevelBox(0.04, 0.11, 0.03, mTrim, 0.18, 0.08, 0, { rz: -0.35 }));
 
     // 修长小腿骨架 + 外侧推进矢量喷口 + 尖头装甲战靴
     knee.add(cyl(0.056, 0.048, 0.48, mFrame, -0.02, -0.24, 0));
-    knee.add(cyl(0.02, 0.02, 0.36, mChrome, -0.095, -0.24, 0, { rz: 0.12 }));
+    knee.add(cyl(0.02, 0.02, 0.36, mTrim, -0.095, -0.24, 0, { rz: 0.12 }));
     knee.add(bevelPlate([[-0.12, -0.04], [0.14, -0.02], [0.1, -0.44], [-0.14, -0.4]], 0.18, mPaint, { x: 0, y: 0, z: s * 0.01 }));
-    knee.add(bevelPlate([[0.04, -0.08], [0.16, -0.1], [0.12, -0.38], [0.02, -0.36]], 0.12, mPaintD, { x: 0.02, y: 0, z: 0 }));
+    knee.add(bevelPlate([[0.04, -0.08], [0.16, -0.1], [0.12, -0.38], [0.02, -0.36]], 0.12, mFrame, { x: 0.02, y: 0, z: 0 }));
     // 小腿外侧推进喷口
-    knee.add(bevelBox(0.14, 0.16, 0.07, mSteel, -0.04, -0.18, s * 0.12, { rx: s * 0.22 }));
+    knee.add(bevelBox(0.14, 0.16, 0.07, mFrame, -0.04, -0.18, s * 0.12, { rx: s * 0.22 }));
     knee.add(bevelBox(0.08, 0.05, 0.03, mGlow, -0.08, -0.24, s * 0.145, { noShadow: true }));
     // 尖锐高机动装甲战靴 + 脚踝护板
     knee.add(cyl(0.058, 0.064, 0.15, mFrame, -0.01, -0.48, 0, { rx: Math.PI / 2 }));
-    knee.add(bevelPlate([[-0.22, -0.54], [0.24, -0.54], [0.34, -0.5], [0.16, -0.42], [-0.18, -0.43]], 0.21, mDark, { x: 0, y: 0, z: 0 }));
+    knee.add(bevelPlate([[-0.22, -0.54], [0.24, -0.54], [0.34, -0.5], [0.16, -0.42], [-0.18, -0.43]], 0.21, mFrame, { x: 0, y: 0, z: 0 }));
     knee.add(bevelPlate([[0.04, -0.5], [0.3, -0.5], [0.22, -0.43], [0.02, -0.42]], 0.15, mTrim, { x: 0, y: 0.01, z: 0 }));
-    knee.add(bevelPlate([[-0.3, -0.54], [-0.14, -0.54], [-0.12, -0.46], [-0.26, -0.48]], 0.12, mSteel, { x: 0, y: 0, z: 0 }));
+    knee.add(bevelPlate([[-0.3, -0.54], [-0.14, -0.54], [-0.12, -0.46], [-0.26, -0.48]], 0.12, mFrame, { x: 0, y: 0, z: 0 }));
 
     hip.add(knee);
     g.add(hip);
@@ -412,10 +415,10 @@ export function buildHeroTitan(side) {
   pelvis.add(bevelBox(0.04, 0.09, 0.09, mGold, 0.24, -0.04, 0, { rx: Math.PI / 4 }));
   for (const s of [-1, 1]) {
     pelvis.add(bevelPlate([[-0.18, 0.08], [0.18, 0.06], [0.14, -0.2], [-0.2, -0.18]], 0.055, mPaint, { x: 0, y: 0, z: s * 0.24, rx: s * 0.2 }));
-    pelvis.add(cyl(0.022, 0.022, 0.24, mChrome, 0.07, 0.17, s * 0.1, { rz: -0.12 }));
+    pelvis.add(cyl(0.022, 0.022, 0.24, mTrim, 0.07, 0.17, s * 0.1, { rz: -0.12 }));
   }
-  pelvis.add(cyl(0.15, 0.19, 0.2, mDark, -0.02, 0.16, 0));
-  pelvis.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.018, 8, 24), mGlow), -0.02, 0.14, 0, { rx: Math.PI / 2, noShadow: true }));
+  pelvis.add(cyl(0.15, 0.19, 0.2, mFrame, -0.02, 0.16, 0));
+  pelvis.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.018, 6, 16), mGlow), -0.02, 0.14, 0, { rx: Math.PI / 2, noShadow: true }));
   g.add(pelvis);
 
   // 上半身独立旋转炮塔躯干（高达自由级宽肩倒三角轮廓 + 4 片等离子羽翼推进器！）
@@ -431,8 +434,8 @@ export function buildHeroTitan(side) {
     }
   }
   // 胸口深凹弧光反应核心 + 双金青光环
-  tur.add(cyl(0.13, 0.15, 0.08, mDark, 0.34, 0.18, 0, { rz: Math.PI / 2 }));
-  tur.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.018, 8, 24), mGlow), 0.38, 0.18, 0, { ry: Math.PI / 2, noShadow: true }));
+  tur.add(cyl(0.13, 0.15, 0.08, mFrame, 0.34, 0.18, 0, { rz: Math.PI / 2 }));
+  tur.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.018, 6, 16), mGlow), 0.38, 0.18, 0, { ry: Math.PI / 2, noShadow: true }));
   const core = place(new THREE.Mesh(new THREE.OctahedronGeometry(0.105, 1), pbr(P.accentHex, { em: P.accentHex, emi: 3.2, rough: 0.1, metal: 0.2 })), 0.36, 0.18, 0, { noShadow: true });
   tur.add(core);
 
@@ -442,7 +445,7 @@ export function buildHeroTitan(side) {
   head.add(cyl(0.068, 0.082, 0.09, mFrame, 0, -0.02, 0));
   head.add(bevelPlate([[-0.15, 0.01], [0.13, 0.01], [0.18, 0.09], [0.11, 0.21], [-0.13, 0.19], [-0.18, 0.1]], 0.2, mTrim, { x: 0, y: 0, z: 0 }));
   head.add(bevelBox(0.22, 0.08, 0.18, mPaint, -0.01, 0.17, 0));
-  head.add(bevelBox(0.14, 0.065, 0.17, mDark, 0.095, 0.08, 0));
+  head.add(bevelBox(0.14, 0.065, 0.17, mFrame, 0.095, 0.08, 0));
   head.add(bevelBox(0.06, 0.036, 0.18, mGlow, 0.155, 0.095, 0, { noShadow: true }));
   head.add(bevelBox(0.08, 0.045, 0.05, mGold, 0.12, 0.19, 0));
   head.add(bevelBox(0.04, 0.035, 0.035, mAmber, 0.15, 0.19, 0, { noShadow: true }));
@@ -463,10 +466,10 @@ export function buildHeroTitan(side) {
     sh.add(bevelBox(0.18, 0.028, 0.03, mGlow, 0.06, 0.14, s * 0.125, { noShadow: true }));
     const pod = new THREE.Group();
     pod.position.set(-0.08, 0.3, -s * 0.05);
-    pod.add(bevelBox(0.26, 0.14, 0.18, mSteel, 0, 0, 0));
+    pod.add(bevelBox(0.26, 0.14, 0.18, mFrame, 0, 0, 0));
     for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) {
-      pod.add(cyl(0.02, 0.02, 0.05, mDark, 0.12, -0.03 + r * 0.06, -0.05 + c * 0.05, { rz: Math.PI / 2 }));
-      pod.add(sph(0.016, mRed, 0.14, -0.03 + r * 0.06, -0.05 + c * 0.05));
+      pod.add(cyl(0.02, 0.02, 0.05, mFrame, 0.12, -0.03 + r * 0.06, -0.05 + c * 0.05, { rz: Math.PI / 2, seg: 6 }));
+      pod.add(sph(0.016, mRed, 0.14, -0.03 + r * 0.06, -0.05 + c * 0.05, { seg: 6, hseg: 4 }));
     }
     sh.add(pod);
     tur.add(sh);
@@ -491,8 +494,8 @@ export function buildHeroTitan(side) {
     lowerWing.add(bevelPlate([[-0.16, 0.12], [-0.05, 0.12], [-0.12, 0.76], [-0.36, 0.52]], 0.01, mGlowSoft, { x: 0, y: 0, z: 0, bevel: 0, noShadow: true }));
     wingRoot.add(lowerWing);
     // 车削钟形 Vernier 主推喷口 + 蓝白尾焰
-    wingRoot.add(lathePart([[0.05, 0], [0.095, 0.08], [0.115, 0.18], [0.085, 0.18]], mSteel, { x: -0.18, y: -0.12, z: 0, rz: Math.PI / 2 + 0.18, seg: 18 }));
-    wingRoot.add(cyl(0.072, 0.018, 0.34, glowMat(P.accentHex, 0.88, true), -0.34, -0.15, 0, { rz: Math.PI / 2 + 0.18, noShadow: true }));
+    wingRoot.add(lathePart([[0.05, 0], [0.095, 0.08], [0.115, 0.18], [0.085, 0.18]], mFrame, { x: -0.18, y: -0.12, z: 0, rz: Math.PI / 2 + 0.18, seg: 12 }));
+    wingRoot.add(cyl(0.072, 0.018, 0.34, mThruster, -0.34, -0.15, 0, { rz: Math.PI / 2 + 0.18, noShadow: true, seg: 8 }));
     tur.add(wingRoot);
   }
 
@@ -503,7 +506,7 @@ export function buildHeroTitan(side) {
     arm.position.set(0.2, 0.06, s * 0.46);
     arm.userData.baseX = 0.2;
     arm.add(cyl(0.082, 0.082, 0.18, mFrame, -0.12, 0.06, 0, { rx: Math.PI / 2 }));
-    arm.add(bevelPlate([[-0.2, -0.09], [0.22, -0.09], [0.28, 0.04], [0.2, 0.11], [-0.2, 0.09]], 0.18, mSteel, { x: 0.02, y: 0, z: 0 }));
+    arm.add(bevelPlate([[-0.2, -0.09], [0.22, -0.09], [0.28, 0.04], [0.2, 0.11], [-0.2, 0.09]], 0.18, mFrame, { x: 0.02, y: 0, z: 0 }));
     arm.add(bevelBox(0.3, 0.11, 0.21, mPaint, -0.02, 0.04, 0));
     // 右臂更长主轨道巨炮 / 左臂中段轨道炮 + 巨型外挂能量塔盾
     const len = s < 0 ? 1.12 : 0.88;
@@ -520,18 +523,18 @@ export function buildHeroTitan(side) {
       buckler.position.set(0.16, 0.02, 0.20);
       buckler.rotation.set(0.10, -0.34, 0.06);
       // 镂空双轨合金盾骨（上下两道倾斜发射臂 + 中央弧光发生器）
-      buckler.add(bevelPlate([[-0.12, -0.38], [0.12, -0.38], [0.16, -0.06], [0.10, 0.42], [-0.10, 0.42], [-0.16, -0.06]], 0.032, mPaintD, { x: 0, y: 0, z: 0, bevel: 0.012 }));
+      buckler.add(bevelPlate([[-0.12, -0.38], [0.12, -0.38], [0.16, -0.06], [0.10, 0.42], [-0.10, 0.42], [-0.16, -0.06]], 0.032, mPaint, { x: 0, y: 0, z: 0, bevel: 0.012 }));
       buckler.add(bevelBox(0.06, 0.56, 0.042, mTrim, 0, 0.02, 0.016));
-      buckler.add(bevelBox(0.28, 0.055, 0.045, mSteel, 0, 0.18, 0.015));
-      buckler.add(bevelBox(0.30, 0.055, 0.045, mSteel, 0, -0.16, 0.015));
-      buckler.add(bevelBox(0.045, 0.28, 0.028, mGold, 0, 0.04, 0.034));
-      buckler.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.014, 8, 20), mGlow), 0, 0.04, 0.032, { noShadow: true }));
+      buckler.add(bevelBox(0.28, 0.055, 0.045, mFrame, 0, 0.18, 0.015));
+      buckler.add(bevelBox(0.30, 0.055, 0.045, mFrame, 0, -0.16, 0.015));
+      buckler.add(bevelBox(0.045, 0.28, 0.028, mCopper, 0, 0.04, 0.034));
+      buckler.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.014, 6, 14), mGlow), 0, 0.04, 0.032, { noShadow: true }));
       // 通透半透明能量盾膜（呈现科幻科技锋芒，零灰厚板遮挡感）
       const energyPts = [[-0.28, -0.46], [0.28, -0.46], [0.38, -0.12], [0.34, 0.36], [0, 0.54], [-0.34, 0.36], [-0.38, -0.12]];
-      buckler.add(bevelPlate(energyPts, 0.008, glowMat(P.accentHex, 0.24, true, THREE.DoubleSide), { x: 0, y: 0, z: 0.038, bevel: 0, noShadow: true }));
+      buckler.add(bevelPlate(energyPts, 0.008, mGlowSoft, { x: 0, y: 0, z: 0.038, bevel: 0, noShadow: true }));
       arm.add(buckler);
     }
-    arm.add(pipeTube([[-0.44, 0.16, -s * 0.12], [-0.34, -0.08, s * 0.04], [-0.06, -0.05, s * 0.02]], 0.02, mDark, { tubular: 12 }));
+    arm.add(pipeTube([[-0.44, 0.16, -s * 0.12], [-0.34, -0.08, s * 0.04], [-0.06, -0.05, s * 0.02]], 0.02, mFrame, { tubular: 6 }));
     tur.add(arm);
     barrels.push(arm);
   }
@@ -543,7 +546,7 @@ export function buildHeroTitan(side) {
 
   // PR #46 底部齐平地面的锐利 GLSL 六边形菲涅尔护盾（球冠截切 y >= 0.04，彻底消除地下穿模与雾白光球）
   const shieldMat = createHexShieldMaterial(P.accentHex);
-  const shieldDome = new THREE.Mesh(new THREE.SphereGeometry(1.30, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.78), shieldMat);
+  const shieldDome = new THREE.Mesh(new THREE.SphereGeometry(1.30, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.78), shieldMat);
   shieldDome.position.set(0.02, 1.08, 0);
   shieldDome.renderOrder = 10;
   shieldDome.userData = { shaderMat: shieldMat };
@@ -558,8 +561,8 @@ export function buildHeroApoc(side) {
   const P = heroPalette(side);
   const g = new THREE.Group();
 
-  const mPaint = pbr(P.paint, { rough: 0.4, metal: 0.58 });
-  const mPaintD = pbr(P.paintDark, { rough: 0.48, metal: 0.64 });
+  const mPaint = pbr(P.paint, { rough: 0.4, metal: 0.58, rim: P.paint, rimi: 0.14 });
+  const mPaintD = pbr(P.paintDark, { rough: 0.48, metal: 0.64, rim: P.paintDark, rimi: 0.08 });
   const mTrim = pbr(P.trim, { rough: 0.34, metal: 0.55 });
   const mSteel = pbr(P.steel, { rough: 0.42, metal: 0.76 });
   const mFrame = pbr(GUNMETAL, { rough: 0.5, metal: 0.78, noWear: true });
@@ -568,6 +571,8 @@ export function buildHeroApoc(side) {
   const mCopper = pbr(COPPER, { rough: 0.28, metal: 0.86, noWear: true });
   const mGlow = glowMat(P.accentHex);
   const mMolten = glowMat(0xff6b20);
+  const mHeadlamp = glowMat(0xffe6a0);
+  const mRedGlow = glowMat(P.redHex);
   const mRed = pbr(0xd63226, { rough: 0.34, metal: 0.44, noWear: true });
   const mHaz = pbr(0xffffff, { map: sharedHazardTexture(), rough: 0.52, metal: 0.2, noWear: true });
 
@@ -592,14 +597,14 @@ export function buildHeroApoc(side) {
       pod.position.set(sx, 0, sz * 0.53);
       pod.add(bevelPlate([[-0.32, 0.08], [0.32, 0.08], [0.38, 0.22], [0.28, 0.31], [-0.28, 0.31], [-0.38, 0.22]], 0.24, mDark, { x: 0, y: 0, z: 0 }));
       for (const wx of [-0.24, -0.08, 0.08, 0.24]) {
-        pod.add(cyl(0.088, 0.088, 0.26, mFrame, wx, 0.12, 0, { rx: Math.PI / 2, seg: 14 }));
-        pod.add(cyl(0.044, 0.044, 0.28, mChrome, wx, 0.12, 0, { rx: Math.PI / 2, seg: 10 }));
+        pod.add(cyl(0.088, 0.088, 0.26, mFrame, wx, 0.12, 0, { rx: Math.PI / 2, seg: 10 }));
+        pod.add(cyl(0.044, 0.044, 0.28, mChrome, wx, 0.12, 0, { rx: Math.PI / 2, seg: 8 }));
       }
       pod.add(bevelPlate([[-0.38, 0.22], [0.38, 0.22], [0.31, 0.38], [-0.31, 0.38]], 0.28, mPaint, { x: 0, y: 0, z: 0 }));
       pod.add(bevelBox(0.58, 0.055, 0.04, mTrim, 0, 0.34, sz * 0.145));
       // 履带荚外侧发光热能槽
       pod.add(bevelBox(0.28, 0.026, 0.02, mMolten, 0, 0.27, sz * 0.155, { noShadow: true }));
-      if (sx > 0) pod.add(bevelBox(0.04, 0.052, 0.12, glowMat(0xffe6a0), 0.36, 0.31, 0, { noShadow: true }));
+      if (sx > 0) pod.add(bevelBox(0.04, 0.052, 0.12, mHeadlamp, 0.36, 0.31, 0, { noShadow: true }));
       g.add(pod);
     }
   }
@@ -608,13 +613,13 @@ export function buildHeroApoc(side) {
   g.add(bevelPlate([[-0.06, 0.06], [0.06, 0.06], [0.12, 0.24], [0.02, 0.36], [-0.08, 0.32]], 1.26, mFrame, { x: 0.9, y: 0.01, z: 0 }));
   g.add(bevelBox(0.05, 0.12, 1.2, mHaz, 0.97, 0.24, 0, { rz: 0.28 }));
   for (let i = -2; i <= 2; i++) {
-    g.add(lathePart([[0.054, 0], [0.036, 0.16], [0.004, 0.3]], mSteel, { x: 0.94, y: 0.11, z: i * 0.25, rz: -Math.PI / 2, seg: 8 }));
-    g.add(lathePart([[0.026, 0], [0.004, 0.12]], mMolten, { x: 1.13, y: 0.11, z: i * 0.25, rz: -Math.PI / 2, seg: 8, noShadow: true }));
+    g.add(lathePart([[0.054, 0], [0.036, 0.16], [0.004, 0.3]], mSteel, { x: 0.94, y: 0.11, z: i * 0.25, rz: -Math.PI / 2, seg: 6 }));
+    g.add(lathePart([[0.026, 0], [0.004, 0.12]], mMolten, { x: 1.13, y: 0.11, z: i * 0.25, rz: -Math.PI / 2, seg: 6, noShadow: true }));
   }
   for (const s of [-1, 1]) {
     g.add(cyl(0.028, 0.028, 0.36, mChrome, 0.74, 0.22, s * 0.32, { rz: Math.PI / 2 - 0.18 }));
-    g.add(lathePart([[0.075, 0], [0.12, 0.1], [0.145, 0.26], [0.11, 0.26]], mSteel, { x: -0.95, y: 0.34, z: s * 0.22, rz: Math.PI / 2, seg: 20 }));
-    g.add(cyl(0.1, 0.1, 0.04, glowMat(P.redHex), -0.96, 0.34, s * 0.22, { rz: Math.PI / 2, noShadow: true }));
+    g.add(lathePart([[0.075, 0], [0.12, 0.1], [0.145, 0.26], [0.11, 0.26]], mSteel, { x: -0.95, y: 0.34, z: s * 0.22, rz: Math.PI / 2, seg: 12 }));
+    g.add(cyl(0.1, 0.1, 0.04, mRedGlow, -0.96, 0.34, s * 0.22, { rz: Math.PI / 2, noShadow: true }));
   }
 
   // 重型多面堡垒炮塔 + 180mm 过热电磁助推双炮 + 8联装红头VLS + 激光瞄准束！
@@ -649,10 +654,10 @@ export function buildHeroApoc(side) {
     gun.position.set(0.42, 0.14, s * 0.16);
     gun.userData.baseX = 0.42;
     gun.add(bevelBox(0.24, 0.19, 0.15, mFrame, -0.02, 0, 0));
-    gun.add(lathePart([[0.066, 0], [0.06, 0.35], [0.074, 0.42], [0.074, 0.56], [0.052, 0.62], [0.044, 1.1]], mSteel, { x: 0.04, y: 0, z: 0, rz: -Math.PI / 2, seg: 18 }));
+    gun.add(lathePart([[0.066, 0], [0.06, 0.35], [0.074, 0.42], [0.074, 0.56], [0.052, 0.62], [0.044, 1.1]], mSteel, { x: 0.04, y: 0, z: 0, rz: -Math.PI / 2, seg: 12 }));
     // 炮身 3 道赤热铜箍电磁助推环
     for (const cx of [0.34, 0.58, 0.82]) {
-      gun.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.014, 8, 16), mCopper), cx, 0, 0, { ry: Math.PI / 2 }));
+      gun.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.014, 6, 12), mCopper), cx, 0, 0, { ry: Math.PI / 2 }));
     }
     gun.add(cyl(0.022, 0.022, 0.38, mChrome, 0.22, -0.062, 0, { rz: Math.PI / 2 }));
     gun.add(bevelBox(0.2, 0.135, 0.135, mDark, 1.12, 0, 0));
@@ -666,10 +671,11 @@ export function buildHeroApoc(side) {
 
   // 聚变冲锋火焰护盾（u.juggernaut > 0 激活）
   const overdriveFx = new THREE.Group();
+  const mFlame = glowMat(0xff4c1e, 0.88, true);
   for (const s of [-1, 1]) {
-    overdriveFx.add(place(new THREE.Mesh(new THREE.ConeGeometry(0.2, 1.1, 14), glowMat(0xff4c1e, 0.88, true)), -1.45, 0.34, s * 0.22, { rz: Math.PI / 2, noShadow: true }));
+    overdriveFx.add(place(new THREE.Mesh(new THREE.ConeGeometry(0.2, 1.1, 10), mFlame), -1.45, 0.34, s * 0.22, { rz: Math.PI / 2, noShadow: true }));
   }
-  overdriveFx.add(place(new THREE.Mesh(new THREE.TorusGeometry(1.02, 0.055, 10, 32), glowMat(0xff5a22, 0.72, true)), 0.08, 0.24, 0, { rx: Math.PI / 2, noShadow: true }));
+  overdriveFx.add(place(new THREE.Mesh(new THREE.TorusGeometry(1.02, 0.055, 6, 20), glowMat(0xff5a22, 0.72, true)), 0.08, 0.24, 0, { rx: Math.PI / 2, noShadow: true }));
   overdriveFx.visible = false;
   g.add(overdriveFx);
   g.userData.overdriveFx = overdriveFx;
@@ -682,8 +688,8 @@ export function buildHeroKirov(side) {
   const P = heroPalette(side);
   const g = new THREE.Group();
 
-  const mPaint = pbr(P.paint, { rough: 0.38, metal: 0.54 });
-  const mPaintD = pbr(P.paintDark, { rough: 0.46, metal: 0.6 });
+  const mPaint = pbr(P.paint, { rough: 0.38, metal: 0.54, rim: P.paint, rimi: 0.14 });
+  const mPaintD = pbr(P.paintDark, { rough: 0.46, metal: 0.6, rim: P.paintDark, rimi: 0.08 });
   const mTrim = pbr(P.trim, { rough: 0.34, metal: 0.56 });
   const mSteel = pbr(P.steel, { rough: 0.38, metal: 0.78 });
   const mFrame = pbr(GUNMETAL, { rough: 0.46, metal: 0.8, noWear: true });
@@ -691,22 +697,24 @@ export function buildHeroKirov(side) {
   const mCopper = pbr(COPPER, { rough: 0.28, metal: 0.88, noWear: true });
   const mAmber = glowMat(P.amberHex);
   const mHot = glowMat(0xff451e);
+  const mPropBlur = glowMat(0x202630, 0.25);
+  const mJetFlame = glowMat(0xff5a22, 0.78, true);
   const mRed = pbr(0xd63226, { rough: 0.32, metal: 0.46, noWear: true });
   const mHull = pbr(0xffffff, { map: kirovHullTexture(), rough: 0.44, metal: 0.46, noWear: true });
 
-  // 32 段丝滑曲面气囊
+  // 22 段丝滑曲面气囊（兼顾近赏光滑轮廓与 8k 旗舰三角预算）
   const kirovR = x => Math.sin(Math.pow(Math.max(0.001, Math.min(0.999, (x + 1.88) / 3.76)), 0.82) * Math.PI) * 0.72;
   const profile = [];
-  const N = 24;
+  const N = 16;
   for (let i = 0; i <= N; i++) {
     const y = -1.88 + (i / N) * 3.76;
     profile.push([Math.max(0.015, kirovR(y)), y]);
   }
-  g.add(lathePart(profile, mHull, { rz: -Math.PI / 2, seg: 36 }));
+  g.add(lathePart(profile, mHull, { rz: -Math.PI / 2, seg: 22 }));
 
   // 4 道精准贴合艇体曲率方程的铆接钢骨加强环 + 顶部流线装甲背脊 + 3 座背脊红光磁暴节！
   for (const rx of [-1.12, -0.52, 0.08, 0.68]) {
-    g.add(place(new THREE.Mesh(new THREE.TorusGeometry(kirovR(rx) + 0.012, 0.03, 10, 36), mFrame), rx, 0, 0, { ry: Math.PI / 2 }));
+    g.add(place(new THREE.Mesh(new THREE.TorusGeometry(kirovR(rx) + 0.012, 0.03, 6, 20), mFrame), rx, 0, 0, { ry: Math.PI / 2 }));
   }
   g.add(bevelPlate([[-1.25, 0.44], [-0.4, 0.69], [0.55, 0.69], [1.28, 0.44], [0.58, 0.81], [-0.5, 0.81]], 0.3, mPaint, { x: 0, y: 0, z: 0 }));
   for (const tx of [-0.5, 0.05, 0.6]) {
@@ -714,8 +722,8 @@ export function buildHeroKirov(side) {
     g.add(sph(0.055, mHot, tx, 0.96, 0, { noShadow: true }));
   }
   // ★ 冷峻枪钢破空撞角长矛 + 4 片倒刺避雷刃（取代普通黄圆锥！）
-  g.add(lathePart([[0.22, 0], [0.16, 0.16], [0.06, 0.36], [0.008, 0.56]], mFrame, { x: 1.72, y: 0, z: 0, rz: -Math.PI / 2, seg: 20 }));
-  g.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.022, 8, 22), mCopper), 1.82, 0, 0, { ry: Math.PI / 2 }));
+  g.add(lathePart([[0.22, 0], [0.16, 0.16], [0.06, 0.36], [0.008, 0.56]], mFrame, { x: 1.72, y: 0, z: 0, rz: -Math.PI / 2, seg: 14 }));
+  g.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.022, 6, 14), mCopper), 1.82, 0, 0, { ry: Math.PI / 2 }));
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
     g.add(bevelBox(0.32, 0.09, 0.02, mSteel, 1.88, Math.cos(a) * 0.14, Math.sin(a) * 0.14, { rx: a, bevel: 0.004 }));
@@ -753,19 +761,19 @@ export function buildHeroKirov(side) {
   const rotors = [];
   for (const s of [-1, 1]) {
     g.add(bevelPlate([[-0.22, -0.05], [0.22, -0.05], [0.16, 0.06], [-0.16, 0.06]], 0.56, mFrame, { x: -0.68, y: -0.26, z: s * 0.64 }));
-    g.add(lathePart([[0.09, 0], [0.175, 0.12], [0.185, 0.58], [0.115, 0.74]], mPaintD, { x: -0.98, y: -0.26, z: s * 0.94, rz: -Math.PI / 2, seg: 22 }));
-    g.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.43, 0.044, 12, 28), mCopper), -1.04, -0.26, s * 0.94, { ry: Math.PI / 2 }));
+    g.add(lathePart([[0.09, 0], [0.175, 0.12], [0.185, 0.58], [0.115, 0.74]], mPaintD, { x: -0.98, y: -0.26, z: s * 0.94, rz: -Math.PI / 2, seg: 14 }));
+    g.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.43, 0.044, 6, 18), mCopper), -1.04, -0.26, s * 0.94, { ry: Math.PI / 2 }));
     const prop = new THREE.Group();
     prop.position.set(-1.08, -0.26, s * 0.94);
     prop.userData.spinAxis = 'x';
-    prop.add(lathePart([[0.062, 0], [0.042, 0.14], [0.005, 0.2]], mSteel, { rz: Math.PI / 2, seg: 12 }));
+    prop.add(lathePart([[0.062, 0], [0.042, 0.14], [0.005, 0.2]], mSteel, { rz: Math.PI / 2, seg: 10 }));
     for (let i = 0; i < 4; i++) {
-      prop.add(bevelPlate([[-0.015, 0.04], [0.015, 0.04], [0.052, 0.37], [-0.03, 0.39]], 0.016, mTrim, { rx: (i / 4) * Math.PI * 2 }));
+      prop.add(bevelPlate([[-0.015, 0.04], [0.015, 0.04], [0.052, 0.37], [-0.03, 0.39]], 0.016, mTrim, { rx: (i / 4) * Math.PI * 2, bevel: 0 }));
     }
-    prop.add(cyl(0.38, 0.38, 0.01, glowMat(0x202630, 0.25), 0, 0, 0, { rz: Math.PI / 2, noShadow: true }));
+    prop.add(cyl(0.38, 0.38, 0.01, mPropBlur, 0, 0, 0, { rz: Math.PI / 2, noShadow: true, seg: 12 }));
     g.add(prop);
     rotors.push(prop);
-    g.add(place(new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.68, 12), glowMat(0xff5a22, 0.78, true)), -1.4, -0.26, s * 0.94, { rz: Math.PI / 2, noShadow: true }));
+    g.add(place(new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.68, 8), mJetFlame), -1.4, -0.26, s * 0.94, { rz: Math.PI / 2, noShadow: true }));
   }
   g.userData.rotors = rotors;
   return g;
@@ -776,8 +784,8 @@ export function buildHeroCarrier(side) {
   const P = heroPalette(side);
   const g = new THREE.Group();
 
-  const mPaint = pbr(P.paint, { rough: 0.38, metal: 0.58 });
-  const mPaintD = pbr(P.paintDark, { rough: 0.46, metal: 0.64 });
+  const mPaint = pbr(P.paint, { rough: 0.38, metal: 0.58, rim: P.paint, rimi: 0.14 });
+  const mPaintD = pbr(P.paintDark, { rough: 0.46, metal: 0.64, rim: P.paintDark, rimi: 0.08 });
   const mTrim = pbr(P.trim, { rough: 0.32, metal: 0.56 });
   const mSteel = pbr(P.steel, { rough: 0.4, metal: 0.76 });
   const mFrame = pbr(GUNMETAL, { rough: 0.48, metal: 0.78, noWear: true });
@@ -786,6 +794,7 @@ export function buildHeroCarrier(side) {
   const mGlass = pbr(P.glass, { rough: 0.12, metal: 0.88, noWear: true, env: 1.7 });
   const mGlow = glowMat(P.accentHex);
   const mGlowSoft = glowMat(P.accentHex, 0.38, true, THREE.DoubleSide);
+  const mIon = glowMat(P.accentHex, 0.86, true);
   const mAmber = glowMat(P.amberHex);
 
   // 星舰双层倒角中央母体 + 中部装甲散热脊骨
@@ -827,8 +836,8 @@ export function buildHeroCarrier(side) {
     }
 
     // 舰尾双车削巨型离子推进喷口 + 内部等离子尾焰
-    g.add(lathePart([[0.16, 0], [0.23, 0.14], [0.25, 0.4], [0.19, 0.4]], mSteel, { x: -2.16, y: 0.06, z: s * 0.32, rz: Math.PI / 2, seg: 24 }));
-    g.add(cyl(0.17, 0.04, 0.64, glowMat(P.accentHex, 0.85, true), -2.44, 0.06, s * 0.32, { rz: Math.PI / 2, noShadow: true }));
+    g.add(lathePart([[0.16, 0], [0.23, 0.14], [0.25, 0.4], [0.19, 0.4]], mSteel, { x: -2.16, y: 0.06, z: s * 0.32, rz: Math.PI / 2, seg: 14 }));
+    g.add(cyl(0.17, 0.04, 0.64, mIon, -2.44, 0.06, s * 0.32, { rz: Math.PI / 2, noShadow: true, seg: 10 }));
   }
 
   // 偏置装甲舰岛上层建筑 + 旋转舰桥全息战术指挥环
@@ -840,14 +849,14 @@ export function buildHeroCarrier(side) {
   island.add(bevelBox(0.46, 0.06, 0.35, mGlass, 0.08, 0.22, 0));
   island.add(cyl(0.02, 0.04, 0.46, mSteel, -0.14, 0.78, 0));
   island.add(bevelBox(0.06, 0.04, 0.36, mTrim, -0.14, 0.94, 0));
-  island.add(lathePart([[0.01, 0], [0.1, 0.04], [0.14, 0.09]], mTrim, { x: 0.16, y: 0.66, z: -0.02, rz: -0.8, seg: 16 }));
-  const holoRing = place(new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.015, 8, 32), glowMat(P.accentHex, 0.72, true)), -0.14, 0.92, 0, { rx: Math.PI / 2, noShadow: true });
+  island.add(lathePart([[0.01, 0], [0.1, 0.04], [0.14, 0.09]], mTrim, { x: 0.16, y: 0.66, z: -0.02, rz: -0.8, seg: 12 }));
+  const holoRing = place(new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.015, 6, 18), mIon), -0.14, 0.92, 0, { rx: Math.PI / 2, noShadow: true });
   island.add(holoRing);
   g.add(island);
 
   // 中央主反应核心 + 双层反旋能量环
   const core = place(new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 1), pbr(P.accentHex, { em: P.accentHex, emi: 2.9, rough: 0.1, metal: 0.2 })), -0.12, 0.36, -0.08, { noShadow: true });
-  const ringCore = place(new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.024, 10, 28), glowMat(P.accentHex, 0.9, true)), -0.12, 0.34, -0.08, { rx: Math.PI / 2, noShadow: true });
+  const ringCore = place(new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.024, 6, 18), mIon), -0.12, 0.34, -0.08, { rx: Math.PI / 2, noShadow: true });
   g.add(core, ringCore);
   g.userData.prism = core;
   g.userData.spinRings = [holoRing, ringCore];
@@ -855,34 +864,34 @@ export function buildHeroCarrier(side) {
   // 4 座嵌入式反重力涡扇引擎井
   const rotors = [];
   for (const [ex, ez] of [[-1.12, -0.8], [-1.12, 0.8], [0.22, -0.88], [0.22, 0.88]]) {
-    g.add(cyl(0.33, 0.36, 0.14, mFrame, ex, -0.02, ez, { seg: 20 }));
-    g.add(cyl(0.28, 0.28, 0.16, mDark, ex, -0.02, ez, { seg: 18 }));
+    g.add(cyl(0.33, 0.36, 0.14, mFrame, ex, -0.02, ez, { seg: 14 }));
+    g.add(cyl(0.28, 0.28, 0.16, mDark, ex, -0.02, ez, { seg: 12 }));
     const fan = new THREE.Group();
     fan.position.set(ex, -0.06, ez);
     fan.userData.spinAxis = 'y';
     for (let i = 0; i < 6; i++) {
-      fan.add(bevelBox(0.5, 0.016, 0.055, mSteel, 0, 0, 0, { ry: (i / 6) * Math.PI, rx: 0.22, bevel: 0.004 }));
+      fan.add(bevelBox(0.5, 0.016, 0.055, mSteel, 0, 0, 0, { ry: (i / 6) * Math.PI, rx: 0.22, bevel: 0 }));
     }
-    fan.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.036, 10, 26), glowMat(P.accentHex, 0.88, true)), 0, -0.06, 0, { rx: Math.PI / 2, noShadow: true }));
+    fan.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.036, 6, 16), mIon), 0, -0.06, 0, { rx: Math.PI / 2, noShadow: true }));
     g.add(fan);
     rotors.push(fan);
   }
   g.userData.rotors = rotors;
 
-  // 6 架精雕隐身微缩拦截无人机（附带弯曲发光尾迹弧，盘旋如星际母舰舰载机群！）
+  // 6 架精雕隐身微缩拦截无人机（附带弯曲发光尾迹弧，共享材质让每架仅 3 draw-call！）
   const orbitDrones = [];
   const droneWingPts = [[-0.18, -0.22], [0.24, 0], [-0.18, 0.22], [-0.1, 0]];
   for (let i = 0; i < 6; i++) {
     const d = new THREE.Group();
-    d.add(bevelPlate(droneWingPts, 0.036, mTrim, { rx: Math.PI / 2, bevel: 0.008 }));
-    d.add(bevelBox(0.24, 0.042, 0.09, mPaint, -0.02, 0.022, 0, { bevel: 0.008 }));
-    d.add(sph(0.045, mGlass, 0.05, 0.045, 0, { sx: 1.5, sy: 0.65, sz: 0.8, seg: 10 }));
+    d.add(bevelPlate(droneWingPts, 0.036, mTrim, { rx: Math.PI / 2, bevel: 0 }));
+    d.add(bevelBox(0.24, 0.042, 0.09, mPaint, -0.02, 0.022, 0, { bevel: 0 }));
+    d.add(sph(0.045, mPaint, 0.05, 0.045, 0, { sx: 1.5, sy: 0.65, sz: 0.8, seg: 8, hseg: 6 }));
     for (const ts of [-1, 1]) {
-      d.add(bevelBox(0.09, 0.07, 0.014, mPaintD, -0.13, 0.05, ts * 0.075, { rx: ts * 0.35, bevel: 0.003 }));
+      d.add(bevelBox(0.09, 0.07, 0.014, mTrim, -0.13, 0.05, ts * 0.075, { rx: ts * 0.35, bevel: 0 }));
     }
-    // 发光引擎尾锥 + 流光拖尾丝带
-    d.add(place(new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.28, 8), glowMat(P.accentHex, 0.9, true)), -0.3, 0.01, 0, { rz: Math.PI / 2, noShadow: true }));
-    d.add(pipeTube([[-0.22, 0.01, 0], [-0.55, 0.0, 0.08], [-0.95, -0.02, 0.24]], 0.014, glowMat(P.accentHex, 0.55, true), { tubular: 10, radial: 5, noShadow: true }));
+    // 发光引擎尾锥 + 流光拖尾丝带（同 mIon 叠加材质由 meshOptimizer 合为单 mesh）
+    d.add(place(new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.28, 6), mIon), -0.3, 0.01, 0, { rz: Math.PI / 2, noShadow: true }));
+    d.add(pipeTube([[-0.22, 0.01, 0], [-0.55, 0.0, 0.08], [-0.95, -0.02, 0.24]], 0.014, mIon, { tubular: 6, radial: 4, noShadow: true }));
     d.userData = { phase: (i / 6) * Math.PI * 2, radius: 1.68 + (i % 2) * 0.48, alt: (i % 3 - 1) * 0.38 };
     g.add(d);
     orbitDrones.push(d);
@@ -896,17 +905,18 @@ export function buildHeroGunship(side) {
   const P = heroPalette(side);
   const g = new THREE.Group();
 
-  const mPaint = pbr(P.paint, { rough: 0.36, metal: 0.58 });
-  const mPaintD = pbr(P.paintDark, { rough: 0.44, metal: 0.64 });
+  const mPaint = pbr(P.paint, { rough: 0.36, metal: 0.58, rim: P.paint, rimi: 0.14 });
+  const mPaintD = pbr(P.paintDark, { rough: 0.44, metal: 0.64, rim: P.paintDark, rimi: 0.08 });
   const mTrim = pbr(P.trim, { rough: 0.3, metal: 0.56 });
   const mSteel = pbr(P.steel, { rough: 0.4, metal: 0.76 });
   const mFrame = pbr(GUNMETAL, { rough: 0.48, metal: 0.76, noWear: true });
   const mGlass = pbr(P.glass, { rough: 0.1, metal: 0.9, noWear: true, env: 1.7 });
   const mGlow = glowMat(P.accentHex);
+  const mFanGlow = glowMat(P.accentHex, 0.84, true);
 
   g.add(bevelPlate([[-0.82, -0.16], [0.42, -0.24], [0.96, -0.08], [0.96, 0.08], [0.42, 0.24], [-0.82, 0.16]], 0.22, mPaint, { rx: Math.PI / 2, bevel: 0.032 }));
   g.add(bevelPlate([[-0.64, 0.08], [0.18, 0.14], [0.76, 0.02], [0.22, 0.26], [-0.56, 0.24]], 0.26, mTrim, { x: 0, y: 0.02, z: 0 }));
-  g.add(sph(0.22, mGlass, 0.34, 0.18, 0, { sx: 1.7, sy: 0.62, sz: 0.78, seg: 18 }));
+  g.add(sph(0.22, mGlass, 0.34, 0.18, 0, { sx: 1.7, sy: 0.62, sz: 0.78, seg: 12, hseg: 8 }));
 
   const rotors = [];
   for (const s of [-1, 1]) {
@@ -916,16 +926,16 @@ export function buildHeroGunship(side) {
     g.add(cyl(0.065, 0.075, 0.56, mSteel, 0.22, -0.15, s * 0.32, { rz: Math.PI / 2 }));
     g.add(cyl(0.032, 0.032, 0.44, mFrame, 0.56, -0.15, s * 0.32, { rz: Math.PI / 2 }));
     g.add(sph(0.034, mGlow, 0.78, -0.15, s * 0.32, { noShadow: true }));
-    g.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.042, 10, 22), mFrame), -0.58, 0.04, s * 0.48, { rx: Math.PI / 2 }));
+    g.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.042, 6, 16), mFrame), -0.58, 0.04, s * 0.48, { rx: Math.PI / 2 }));
     const fan = new THREE.Group();
     fan.position.set(-0.58, 0.04, s * 0.48);
     fan.userData.spinAxis = 'y';
-    for (let i = 0; i < 4; i++) fan.add(bevelBox(0.4, 0.012, 0.045, mTrim, 0, 0, 0, { ry: (i / 4) * Math.PI, bevel: 0.003 }));
-    fan.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.02, 8, 20), glowMat(P.accentHex, 0.85, true)), 0, -0.02, 0, { rx: Math.PI / 2, noShadow: true }));
+    for (let i = 0; i < 4; i++) fan.add(bevelBox(0.4, 0.012, 0.045, mTrim, 0, 0, 0, { ry: (i / 4) * Math.PI, bevel: 0 }));
+    fan.add(place(new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.02, 6, 14), mFanGlow), 0, -0.02, 0, { rx: Math.PI / 2, noShadow: true }));
     g.add(fan);
     rotors.push(fan);
-    g.add(lathePart([[0.06, 0], [0.095, 0.1], [0.1, 0.22]], mSteel, { x: -0.92, y: 0.06, z: s * 0.22, rz: Math.PI / 2, seg: 16 }));
-    g.add(place(new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.66, 10), glowMat(P.accentHex, 0.8, true)), -1.26, 0.06, s * 0.22, { rz: Math.PI / 2, noShadow: true }));
+    g.add(lathePart([[0.06, 0], [0.095, 0.1], [0.1, 0.22]], mSteel, { x: -0.92, y: 0.06, z: s * 0.22, rz: Math.PI / 2, seg: 12 }));
+    g.add(place(new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.66, 8), mFanGlow), -1.26, 0.06, s * 0.22, { rz: Math.PI / 2, noShadow: true }));
   }
   g.userData.rotors = rotors;
   return g;
@@ -936,8 +946,8 @@ export function buildHeroPrism(side) {
   const P = heroPalette(side);
   const g = new THREE.Group();
 
-  const mPaint = pbr(P.paint, { rough: 0.38, metal: 0.58 });
-  const mPaintD = pbr(P.paintDark, { rough: 0.46, metal: 0.64 });
+  const mPaint = pbr(P.paint, { rough: 0.38, metal: 0.58, rim: P.paint, rimi: 0.14 });
+  const mPaintD = pbr(P.paintDark, { rough: 0.46, metal: 0.64, rim: P.paintDark, rimi: 0.08 });
   const mTrim = pbr(P.trim, { rough: 0.32, metal: 0.56 });
   const mSteel = pbr(P.steel, { rough: 0.4, metal: 0.76 });
   const mFrame = pbr(GUNMETAL, { rough: 0.5, metal: 0.76, noWear: true });
@@ -981,8 +991,8 @@ export function buildHeroArtillery(side, isLongsword = false) {
   const P = heroPalette(side);
   const g = new THREE.Group();
 
-  const mPaint = pbr(P.paint, { rough: 0.4, metal: 0.56 });
-  const mPaintD = pbr(P.paintDark, { rough: 0.46, metal: 0.62 });
+  const mPaint = pbr(P.paint, { rough: 0.4, metal: 0.56, rim: P.paint, rimi: 0.14 });
+  const mPaintD = pbr(P.paintDark, { rough: 0.46, metal: 0.62, rim: P.paintDark, rimi: 0.08 });
   const mTrim = pbr(P.trim, { rough: 0.34, metal: 0.54 });
   const mSteel = pbr(P.steel, { rough: 0.42, metal: 0.74 });
   const mFrame = pbr(GUNMETAL, { rough: 0.52, metal: 0.76, noWear: true });
@@ -990,19 +1000,21 @@ export function buildHeroArtillery(side, isLongsword = false) {
   const mChrome = pbr(CHROME, { rough: 0.2, metal: 0.92, noWear: true });
   const mGlass = pbr(P.glass, { rough: 0.12, metal: 0.88, noWear: true, env: 1.5 });
   const mRed = pbr(0xd63226, { rough: 0.32, metal: 0.42, noWear: true });
+  const mGlow = glowMat(P.accentHex);
+  const mPad = pbr(0xe8a832, { rough: 0.45, metal: 0.4 });
 
   g.add(bevelBox(1.18, 0.14, 0.52, mFrame, -0.02, 0.18, 0));
   g.add(bevelPlate([[0.18, 0.22], [0.56, 0.22], [0.64, 0.32], [0.52, 0.48], [0.18, 0.48]], 0.48, mPaint, { x: 0, y: 0, z: 0 }));
   g.add(bevelBox(0.14, 0.12, 0.42, mGlass, 0.52, 0.38, 0, { rz: -0.42 }));
   g.add(bevelBox(0.28, 0.04, 0.38, mTrim, 0.34, 0.49, 0));
   for (const s of [-1, 1]) {
-    g.add(bevelBox(0.03, 0.05, 0.09, glowMat(P.accentHex), 0.63, 0.26, s * 0.16, { noShadow: true }));
+    g.add(bevelBox(0.03, 0.05, 0.09, mGlow, 0.63, 0.26, s * 0.16, { noShadow: true }));
   }
 
   for (const x of [-0.42, -0.15, 0.14, 0.4]) {
     for (const s of [-1, 1]) {
-      g.add(cyl(0.12, 0.12, 0.09, mDark, x, 0.12, s * 0.29, { rx: Math.PI / 2, seg: 14 }));
-      g.add(cyl(0.06, 0.06, 0.1, mSteel, x, 0.12, s * 0.29, { rx: Math.PI / 2, seg: 10 }));
+      g.add(cyl(0.12, 0.12, 0.09, mDark, x, 0.12, s * 0.29, { rx: Math.PI / 2, seg: 10 }));
+      g.add(cyl(0.06, 0.06, 0.1, mSteel, x, 0.12, s * 0.29, { rx: Math.PI / 2, seg: 8 }));
     }
   }
 
@@ -1012,8 +1024,8 @@ export function buildHeroArtillery(side, isLongsword = false) {
     leg.position.set(lx, 0.18, lz);
     const dir = Math.sign(lz);
     leg.add(bevelBox(0.09, 0.065, 0.34, mTrim, 0, 0, dir * 0.17));
-    leg.add(cyl(0.022, 0.022, 0.22, mChrome, 0, -0.07, dir * 0.31));
-    leg.add(bevelBox(0.16, 0.045, 0.16, pbr(0xe8a832, { rough: 0.45, metal: 0.4 }), 0, -0.16, dir * 0.32));
+    leg.add(cyl(0.022, 0.022, 0.22, mChrome, 0, -0.07, dir * 0.31, { seg: 8 }));
+    leg.add(bevelBox(0.16, 0.045, 0.16, mPad, 0, -0.16, dir * 0.32));
     leg.userData = { dir };
     g.add(leg);
     siegeLegs.push(leg);
@@ -1028,19 +1040,19 @@ export function buildHeroArtillery(side, isLongsword = false) {
   launcher.rotation.z = 0.32;
   if (isLongsword) {
     launcher.add(bevelBox(0.74, 0.07, 0.24, mFrame, 0.02, -0.02, 0));
-    launcher.add(lathePart([[0.008, 0], [0.11, 0.24], [0.12, 0.96], [0.095, 1.04]], mTrim, { x: 0.56, y: 0.14, z: 0, rz: Math.PI / 2, seg: 20 }));
-    launcher.add(lathePart([[0.008, 0], [0.112, 0.24]], mRed, { x: 0.56, y: 0.14, z: 0, rz: Math.PI / 2, seg: 20 }));
+    launcher.add(lathePart([[0.008, 0], [0.11, 0.24], [0.12, 0.96], [0.095, 1.04]], mTrim, { x: 0.56, y: 0.14, z: 0, rz: Math.PI / 2, seg: 14 }));
+    launcher.add(lathePart([[0.008, 0], [0.112, 0.24]], mRed, { x: 0.56, y: 0.14, z: 0, rz: Math.PI / 2, seg: 14 }));
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      launcher.add(bevelBox(0.18, 0.14, 0.022, mPaint, -0.36, 0.14 + Math.cos(a) * 0.12, Math.sin(a) * 0.12, { rx: a, bevel: 0.004 }));
+      launcher.add(bevelBox(0.18, 0.14, 0.022, mPaint, -0.36, 0.14 + Math.cos(a) * 0.12, Math.sin(a) * 0.12, { rx: a, bevel: 0 }));
     }
   } else {
     launcher.add(bevelBox(0.68, 0.34, 0.46, mPaintD, 0.04, 0.16, 0));
     launcher.add(bevelBox(0.62, 0.05, 0.42, mTrim, 0.04, 0.34, 0));
     for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) {
       const ry = 0.07 + r * 0.09, rz = -0.135 + c * 0.09;
-      launcher.add(cyl(0.032, 0.032, 0.08, mDark, 0.36, ry, rz, { rz: Math.PI / 2, seg: 10 }));
-      launcher.add(sph(0.024, mRed, 0.39, ry, rz, { seg: 8 }));
+      launcher.add(cyl(0.032, 0.032, 0.08, mDark, 0.36, ry, rz, { rz: Math.PI / 2, seg: 6 }));
+      launcher.add(sph(0.024, mRed, 0.39, ry, rz, { seg: 6, hseg: 4 }));
     }
   }
   tur.add(launcher);

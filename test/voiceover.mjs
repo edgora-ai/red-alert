@@ -69,7 +69,7 @@ function createMockAudioContext() {
   return ctx;
 }
 
-test('PR17 离线母带语音包完整性：全部 30 条中英双语 MP3 存在、非空且与清单 1:1 匹配', () => {
+test('PR17+V51 离线母带语音包完整性：全部 40 条中英双语 MP3 存在、非空且与清单 1:1 匹配', () => {
   const manifestPath = join(ROOT, 'assets/vo/manifest.json');
   assert.ok(existsSync(manifestPath), 'assets/vo/manifest.json 必须存在');
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -89,7 +89,7 @@ test('PR17 离线母带语音包完整性：全部 30 条中英双语 MP3 存在
       totalBytes += size;
     }
   }
-  assert.ok(totalBytes < 650 * 1024, `全套 60 条语音总大小应控制在 650 KB 内，实际 ${(totalBytes / 1024).toFixed(1)} KB`);
+  assert.ok(totalBytes < 900 * 1024, `全套 80 条语音总大小应控制在 900 KB 内，实际 ${(totalBytes / 1024).toFixed(1)} KB`);
 });
 
 test('PR17 兵种声线分类与混合编队优先级（泰坦 > 重装 > 空中 > 光棱 > 主战坦克 > 工程兵 > 步兵）', () => {

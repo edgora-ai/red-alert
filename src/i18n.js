@@ -178,8 +178,8 @@ export const I18N = {
     onboardSkip: '跳过',
     onboardDone: '完成特训 · 领取 $300',
     onboardSteps: {
-      select_move: ['① 框选并调动部队', '在地图上左键框选或点选己方战斗单位，右键地面下达移动或攻击指令。', '快捷键：A 攻击移动 · H 回到基地'],
-      produce_build: ['② 建造设施与扩军', '点击右侧建造栏建造电厂/兵营或生产坦克，建筑就绪后点空地或按 L 部署。', '快捷键：B/N/C/K 切建造页 · Shift 连排 ×5'],
+      select_move: ['① 框选并调动部队', '在地图上左键框选或点选己方战斗单位，右键地面下达移动或攻击指令。', '快捷键：A 攻击移动 · Alt+R 残血回修 · ` 键 0.25× 慢动作'],
+      produce_build: ['② 建造设施与扩军', '点击右侧建造栏建造电厂/兵营或生产坦克，建筑就绪后点空地或按 L 部署。', '快捷键：B/N/C/K 切建造页 · Shift ×5 · 顶栏「⚙ 副官」自动补电补矿'],
       cast_skill: ['③ 释放指挥官技能', '点击底部技能槽或按 F2 / Z / W 释放一次卫星扫描、空降或指挥机技能。', '技能冷却免费循环，团战前先手收益极高'],
       surge_finish: ['④ 击杀连破与战术狂热', '击毁敌军触发连杀悬赏并充能「战术狂热」，满格后按 T 激活全军 10 秒超频爆发！', '特训完成奖励：+$300 战区启动经费'],
     },
@@ -368,8 +368,8 @@ export const I18N = {
     onboardSkip: 'SKIP',
     onboardDone: 'COMPLETE DRILL · +$300',
     onboardSteps: {
-      select_move: ['① Select & Move Units', 'Drag-select or click your units on the field, then right-click to move or attack.', 'Hotkeys: [A] Attack-Move · [H] Home Base'],
-      produce_build: ['② Construct & Expand', 'Use the right build panel to construct buildings or tanks; click ground or press [L] to place.', 'Hotkeys: [B/N/C/K] Tabs · Shift ×5 Queue'],
+      select_move: ['① Select & Move Units', 'Drag-select or click your units on the field, then right-click to move or attack.', 'Hotkeys: [A] Attack-Move · [Alt+R] Retreat · [`] 0.25× Slow-Mo'],
+      produce_build: ['② Construct & Expand', 'Use the right build panel to construct buildings or tanks; click ground or press [L] to place.', 'Hotkeys: [B/N/C/K] Tabs · Shift ×5 · Top [⚙ AUTO] Logistics'],
       cast_skill: ['③ Cast Tactical Powers', 'Trigger a Commander Power or Hero ability via the bottom dock or [F2 / Z / W].', 'Free cooldown abilities swing early skirmishes'],
       surge_finish: ['④ Kill Streaks & Surge', 'Destroy enemies for combo bounties and charge Tactical Surge — press [T] at 100%!', 'Completion Bonus: +$300 War Funds'],
     },

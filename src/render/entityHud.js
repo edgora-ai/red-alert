@@ -1,0 +1,247 @@
+// V51 模块化 3D 实体头顶战术 HUD（从 renderer.js 抽离）
+// 涵盖：商业级延迟掉血芯片血条、泰坦能量护盾条、老兵星级徽章与精英金环、
+// V48 3D 头顶状态微章（☠P2 / 🔥×N / ▼压制 / ★T2）、重甲破甲熔甲火星与 Boss 二阶段猩红过载环。
+
+import * as THREE from '../../vendor/three.module.min.js';
+import { getLang } from '../i18n.js';
+import { SIDE_COLORS } from './models.js';
+import { getEliteHaloTexture } from './weaponVfx.js';
+import { syncRiftBar } from './riftScene.js';
+
+export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
+  const hasShield = (e.maxShield || 0) > 0;
+  const hasTacticalStatus = e.kind === 'unit' && ((e.shred || 0) > 0 || (e.suppressed || 0) > 0 || (e.bossPhase || 0) >= 2);
+  const showShield = hasShield && ((e.shield || 0) < e.maxShield - 0.5 || sel || e.hp < e.maxHp - 0.5);
+
+  if (w.rift && e.kind === 'unit' && e.weapon) {
+    const zoom = Math.min(1.8, Math.max(1, (renderer.viewCam?.dist ?? renderer.cam.dist) * 26 / renderer.vh));
+    syncRiftBar(rec, e, sel, renderer.animTime, zoom, !w.spectating && w.hostile(w.localSide, e.side));
+  } else if (e.hp < e.maxHp - 0.5 || sel || showShield || hasTacticalStatus) {
+    if (typeof document !== 'undefined') {
+      const heavyBar = e.kind === 'building' || e.maxHp >= 550;
+      if (!rec.bar) {
+        const cv = document.createElement('canvas');
+        cv.width = heavyBar ? 96 : 64;
+        cv.height = hasShield ? 18 : heavyBar ? 12 : 10;
+        const tex = new THREE.CanvasTexture(cv);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, fog: false }));
+        if (ud.airframe) sp.scale.set(2.25, 0.21, 1);
+        else if (e.kind === 'building') sp.scale.set(Math.min(2.4, Math.max(1.25, (e.w || 2) * 0.62)), 0.17, 1);
+        else sp.scale.set(heavyBar ? 1.24 : 0.96, hasShield ? 0.23 : 0.135, 1);
+        sp.renderOrder = 20;
+        rec.bar = sp; rec.barCv = cv; rec.barTex = tex;
+        rec.health = 1;
+        rec.group.add(sp);
+      }
+      const hp = Math.max(0, e.hp / e.maxHp);
+      const sh = hasShield ? Math.max(0, (e.shield || 0) / e.maxShield) : 0;
+      if (hp < (rec.health ?? 1)) {
+        rec.chip = Math.max(rec.health ?? 1, rec.shownChip ?? hp);
+        rec.hitTime = renderer.animTime;
+      }
+      rec.health = hp;
+      const elapsed = renderer.animTime - (rec.hitTime ?? -1);
+      rec.shownChip = elapsed < 0.52 ? hp + Math.max(0, (rec.chip ?? hp) - hp) * Math.min(1, (0.52 - elapsed) / 0.38) : hp;
+      const bw = rec.barCv.width - 4;
+      const shH = hasShield ? 5 : 0;
+      const hpTop = hasShield ? 8 : 2;
+      const bh = rec.barCv.height - hpTop - 2;
+      const live = Math.ceil(bw * hp), chip = Math.ceil(bw * rec.shownChip), shLive = Math.ceil(bw * sh);
+      if (rec.lastHp !== live || rec.lastChip !== chip || rec.lastSh !== shLive) {
+        rec.lastHp = live; rec.lastChip = chip; rec.lastSh = shLive;
+        const c = rec.barCv.getContext('2d');
+        c.fillStyle = '#071019'; c.fillRect(0, 0, rec.barCv.width, rec.barCv.height);
+        c.strokeStyle = 'rgba(180,210,235,0.38)'; c.lineWidth = 1;
+        c.strokeRect(0.5, 0.5, rec.barCv.width - 1, rec.barCv.height - 1);
+        if (hasShield) {
+          c.fillStyle = '#092233'; c.fillRect(2, 2, bw, shH);
+          c.fillStyle = '#57ecff'; c.fillRect(2, 2, shLive, shH);
+          c.fillStyle = 'rgba(255,255,255,0.55)'; c.fillRect(2, 2, shLive, 1.5);
+        }
+        c.fillStyle = '#ffdf9a'; c.fillRect(2, hpTop, chip, bh);
+        c.fillStyle = hp > 0.32 ? SIDE_COLORS[rec.paint] : hp > 0.18 ? '#ffbe4d' : '#ff5a52';
+        c.fillRect(2, hpTop, live, bh);
+        c.fillStyle = 'rgba(255,255,255,0.32)'; c.fillRect(2, hpTop, live, 1.5);
+        if (heavyBar) {
+          c.fillStyle = 'rgba(7,16,25,0.72)';
+          const segs = e.kind === 'building' ? 5 : 4;
+          for (let i = 1; i < segs; i++) c.fillRect(Math.round(2 + (bw * i) / segs), hpTop, 1.5, bh);
+        }
+        rec.barTex.needsUpdate = true;
+      }
+      rec.bar.position.y = rec.topY + (ud.airframe ? 0.85 : hasShield ? 0.4 : 0.32);
+      rec.bar.visible = true;
+    }
+  } else if (rec.bar) {
+    rec.bar.visible = false;
+    rec.health = 1;
+  }
+
+  // 老兵军衔标志（金袖标）+ 精英王牌旋转脚下金环
+  const lvl = e.level || 0;
+  if (lvl > 0 && e.kind === 'unit') {
+    if (typeof document !== 'undefined') {
+      if (rec.lastLevel !== lvl) {
+        rec.lastLevel = lvl;
+        if (!rec.chev) {
+          const cv = document.createElement('canvas');
+          cv.width = 30; cv.height = 16;
+          rec.chevCv = cv;
+          rec.chevTex = new THREE.CanvasTexture(cv);
+          rec.chev = new THREE.Sprite(new THREE.SpriteMaterial({ map: rec.chevTex, depthTest: false }));
+          rec.chev.scale.set(0.42, 0.22, 1);
+          rec.chev.renderOrder = 20;
+          rec.group.add(rec.chev);
+        }
+        const c = rec.chevCv.getContext('2d');
+        c.clearRect(0, 0, 30, 16);
+        c.fillStyle = 'rgba(8,10,12,0.66)';
+        c.fillRect(1, 1, 28, 14);
+        c.strokeStyle = '#ffc94d';
+        c.lineWidth = 2;
+        for (let i = 0; i < Math.min(3, lvl); i++) {
+          const cx = 8 + i * 7;
+          c.beginPath();
+          c.moveTo(cx - 3, 10);
+          c.lineTo(cx, 5);
+          c.lineTo(cx + 3, 10);
+          c.stroke();
+        }
+        rec.chevTex.needsUpdate = true;
+      }
+      rec.chev.position.y = rec.topY + (ud.airframe ? 1.9 : w.rift ? 0.73 : 0.52);
+      rec.chev.visible = true;
+    }
+    if (e.level >= 2 || ['titan', 'apoc', 'kirov', 'carrier'].includes(e.type)) {
+      if (!rec.vetRing) {
+        const haloTex = getEliteHaloTexture();
+        const isAce = e.level >= 2;
+        const sz = Math.max(1.35, rec.r * (isAce ? 2.45 : 2.15));
+        const vr = new THREE.Mesh(
+          haloTex ? new THREE.PlaneGeometry(sz, sz) : new THREE.RingGeometry(rec.r * 0.92, rec.r * 1.05, 32),
+          new THREE.MeshBasicMaterial({
+            ...(haloTex ? { map: haloTex } : {}),
+            color: isAce ? 0xffdf6b : 0xffbe52, side: THREE.DoubleSide, transparent: true, opacity: isAce ? 0.82 : 0.56,
+            blending: THREE.AdditiveBlending, depthWrite: false,
+          }),
+        );
+        vr.rotation.x = -Math.PI / 2;
+        vr.renderOrder = 6;
+        rec.vetRing = vr;
+        renderer.scene.add(vr);
+      }
+      rec.vetRing.visible = true;
+      rec.vetRing.position.set(e.x, 0.055, e.y);
+      rec.vetRing.rotation.z = -renderer.animTime * (e.level >= 2 ? 1.15 : 0.72);
+      if (e.level >= 2 && dt > 0 && (rec.aceT = (rec.aceT ?? 0.2) - dt) <= 0) {
+        rec.aceT = 0.26 + Math.random() * 0.24;
+        const a = Math.random() * Math.PI * 2, rr = rec.r * 0.65;
+        renderer.particles?.spawn?.({
+          layer: 'spark', x: e.x + Math.cos(a) * rr, y: 0.25, z: e.y + Math.sin(a) * rr,
+          vx: 0, vy: 0.95 + Math.random() * 0.65, vz: 0,
+          life: 0.45, size: 0.13, sizeEnd: 0.02, col0: 0xffffff, col1: 0xffd24a, alpha: 0.92,
+        });
+      }
+    }
+  } else {
+    if (rec.chev) rec.chev.visible = false;
+    if (rec.vetRing) rec.vetRing.visible = false;
+  }
+
+  // V48 3D 头顶实时战术状态微章（Boss 二阶段 / 破甲层数 / 压制伏低 / 跨幕老兵）+ 二阶段猩红过载环 + 熔甲火花
+  if (e.kind === 'unit') {
+    const isPhase2 = (e.bossPhase || 0) >= 2;
+    const shredN = e.shred || 0;
+    const isSup = (e.suppressed || 0) > 0;
+    const carryTour = e.carriedVeteran ? (e.missionsServed || 2) : 0;
+    const statusSig = (isPhase2 || shredN > 0 || isSup || carryTour > 0)
+      ? `${isPhase2 ? 1 : 0}|${shredN}|${isSup ? 1 : 0}|${carryTour}|${getLang()}`
+      : '';
+    if (statusSig && typeof document !== 'undefined') {
+      if (!rec.statusBadge) {
+        const cv = document.createElement('canvas');
+        cv.width = 184; cv.height = 34;
+        const tex = new THREE.CanvasTexture(cv);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, fog: false }));
+        sp.scale.set(1.65, 0.305, 1);
+        sp.renderOrder = 22;
+        rec.statusBadge = sp;
+        rec.statusCv = cv;
+        rec.statusTex = tex;
+        rec.group.add(sp);
+      }
+      if (rec.lastStatusSig !== statusSig) {
+        rec.lastStatusSig = statusSig;
+        const en = getLang() === 'en';
+        const chips = [];
+        if (isPhase2) chips.push({ text: '☠ P2', bg: 'rgba(130,18,22,0.92)', bd: '#ff5244', fg: '#ffe38c' });
+        if (shredN > 0) chips.push({ text: `🔥×${shredN}`, bg: shredN >= 3 ? 'rgba(124,26,10,0.92)' : 'rgba(84,38,10,0.90)', bd: shredN >= 3 ? '#ff5228' : '#ffaa38', fg: '#ffe694' });
+        if (isSup) chips.push({ text: en ? '▼PIN' : '▼压制', bg: 'rgba(66,46,10,0.92)', bd: '#ffd166', fg: '#fff0a8' });
+        if (carryTour > 0) chips.push({ text: `★T${carryTour}`, bg: 'rgba(18,40,56,0.92)', bd: '#ffd866', fg: '#ffe892' });
+        const c = rec.statusCv.getContext('2d');
+        c.clearRect(0, 0, 184, 34);
+        c.font = '800 17px "PingFang SC", "SF Pro Display", system-ui, sans-serif';
+        const widths = chips.map(ch => Math.max(46, Math.ceil(c.measureText(ch.text).width) + 14));
+        const totalW = widths.reduce((s, v) => s + v, 0) + Math.max(0, chips.length - 1) * 5;
+        let cx = Math.max(2, (184 - totalW) * 0.5);
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        chips.forEach((ch, idx) => {
+          const cw = widths[idx], chH = 26, cy = 4;
+          c.fillStyle = ch.bg;
+          c.beginPath();
+          c.roundRect ? c.roundRect(cx, cy, cw, chH, 6) : c.rect(cx, cy, cw, chH);
+          c.fill();
+          c.lineWidth = 1.8;
+          c.strokeStyle = ch.bd;
+          c.stroke();
+          c.fillStyle = ch.fg;
+          c.fillText(ch.text, cx + cw * 0.5, cy + chH * 0.5 + 0.5);
+          cx += cw + 5;
+        });
+        rec.statusTex.needsUpdate = true;
+      }
+      rec.statusBadge.position.y = rec.topY + (ud.airframe ? 1.55 : hasShield ? 0.96 : 0.78);
+      rec.statusBadge.visible = true;
+    } else if (rec.statusBadge) {
+      rec.statusBadge.visible = false;
+    }
+
+    // 重甲破甲 ≥ 2 层持续冒出熔甲橙红火星
+    if (shredN >= 2 && dt > 0 && (rec.shredSparkT = (rec.shredSparkT ?? 0.14) - dt) <= 0) {
+      rec.shredSparkT = shredN >= 3 ? 0.12 : 0.22;
+      const a = Math.random() * Math.PI * 2, rr = rec.r * 0.45;
+      renderer.particles?.spawn?.({
+        layer: 'spark', x: e.x + Math.cos(a) * rr, y: groundY + 0.42, z: e.y + Math.sin(a) * rr,
+        vx: (Math.random() - 0.5) * 0.9, vy: 1.2 + Math.random() * 1.1, vz: (Math.random() - 0.5) * 0.9,
+        life: 0.36, size: 0.13, sizeEnd: 0.02, col0: 0xffe488, col1: 0xff4c1a, alpha: 0.95,
+      });
+    }
+
+    // Boss 二阶段猩红过载光环
+    if (isPhase2) {
+      if (!rec.bossRing) {
+        const br = new THREE.Mesh(
+          new THREE.RingGeometry(rec.r * 1.08, rec.r * 1.28, 36),
+          new THREE.MeshBasicMaterial({
+            color: 0xff4234, transparent: true, opacity: 0.72, side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending, depthWrite: false,
+          }),
+        );
+        br.rotation.x = -Math.PI / 2;
+        br.renderOrder = 7;
+        rec.bossRing = br;
+        renderer.scene.add(br);
+      }
+      const bp = 0.65 + 0.35 * Math.sin(renderer.animTime * 9.5);
+      rec.bossRing.visible = true;
+      rec.bossRing.position.set(e.x, groundY + 0.068, e.y);
+      rec.bossRing.scale.setScalar(0.96 + 0.08 * bp);
+      rec.bossRing.material.opacity = 0.52 + 0.36 * bp;
+    } else if (rec.bossRing) {
+      rec.bossRing.visible = false;
+    }
+  }
+}
