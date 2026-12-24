@@ -7108,6 +7108,7 @@ export class Renderer {
       waterRipples: this.waterRipples,
       sound: soundOverride || this.sound || null,
       drama: this.drama || null,
+      cam: this.viewCam || this.cam || null,
       animTime: this.animTime,
       groundAt: (x, z) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, z)) : 0),
       isNearCam: (x, z, r = 28) => Math.hypot(x - cx, z - cz) <= r,

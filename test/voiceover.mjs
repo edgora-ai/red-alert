@@ -6,6 +6,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Sound } from '../src/audio.js';
 import { VOICE_CLIPS, VOICE_CLIP_IDS, VOICE_LANGS, classifyUnitVoice, pickGroupVoiceClass } from '../src/voiceCatalog.js';
+import { SFX_CLIP_IDS } from '../src/sfxCatalog.js';
 import { I18N, SUPPORTED_LANGS, dict, getLang, normalizeLang, setLang } from '../src/i18n.js';
 import { GAME_MODES, UNITS } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
@@ -69,7 +70,7 @@ function createMockAudioContext() {
   return ctx;
 }
 
-test('PR17+V51 离线母带语音包完整性：全部 40 条中英双语 MP3 存在、非空且与清单 1:1 匹配', () => {
+test('PR17+V54 离线神经母带语音包与 40 套 CC0 实录音效包完整性：全部 MP3 存在、非空且与清单 1:1 匹配', () => {
   const manifestPath = join(ROOT, 'assets/vo/manifest.json');
   assert.ok(existsSync(manifestPath), 'assets/vo/manifest.json 必须存在');
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -89,7 +90,37 @@ test('PR17+V51 离线母带语音包完整性：全部 40 条中英双语 MP3 �
       totalBytes += size;
     }
   }
-  assert.ok(totalBytes < 900 * 1024, `全套 80 条语音总大小应控制在 900 KB 内，实际 ${(totalBytes / 1024).toFixed(1)} KB`);
+  assert.ok(totalBytes < 950 * 1024, `全套 100 条神经语音总大小应控制在 950 KB 内，实际 ${(totalBytes / 1024).toFixed(1)} KB`);
+
+  // V54 40 套 CC0 实录分层音效与鼓组母带包完整性校验
+  const sfxManifestPath = join(ROOT, 'assets/sfx/manifest.json');
+  assert.ok(existsSync(sfxManifestPath), 'assets/sfx/manifest.json 必须存在');
+  const sfxManifest = JSON.parse(readFileSync(sfxManifestPath, 'utf8'));
+  assert.deepEqual(Object.keys(sfxManifest.clips).sort(), [...SFX_CLIP_IDS].sort());
+  let sfxTotal = 0;
+  for (const id of SFX_CLIP_IDS) {
+    const rel = sfxManifest.clips[id].file;
+    const abs = join(ROOT, rel);
+    assert.ok(existsSync(abs), `缺少实录音效文件: ${rel}`);
+    const sz = statSync(abs).size;
+    assert.ok(sz >= 700 && sz <= 40000, `实录音效文件体积异常 (${rel}: ${sz} B)`);
+    sfxTotal += sz;
+  }
+  assert.ok(sfxTotal < 350 * 1024, `40 套实录音效总大小应控制在 350 KB 内，实际 ${(sfxTotal / 1024).toFixed(1)} KB`);
+
+  // 校验 Sound.playSample 真实采样分支（含武器/爆炸/拟音/真鼓组路径）与物理混响 IR 无异常
+  const ctx = createMockAudioContext();
+  const s = new Sound();
+  s.unlock(ctx);
+  const fakeBuf = ctx.createBuffer(1, 2048, 22050);
+  for (const id of SFX_CLIP_IDS) s.sfxCache.set(id, fakeBuf);
+  const n0 = ctx.log.noises.length;
+  s.play({ type: 'shot', w: 'cannon', x: 48, y: 48, vet: 2 }, { x: 48, y: 48, yaw: 0 });
+  s.play({ type: 'boom', big: true, kind: 'heavyTank', x: 48, y: 48 }, { x: 48, y: 48, yaw: 0 });
+  s.playFoley('foliageRustle', { x: 52, y: 48, cam: { x: 48, y: 48, yaw: 0 } });
+  s.heat = 0.8;
+  s.step16(4, ctx.currentTime + 0.05);
+  assert.ok(ctx.log.noises.length >= n0 + 5, '采样混合引擎应直接调度真实 AudioBufferSourceNode 播放武器/爆炸/拟音/鼓组');
 });
 
 test('PR17 兵种声线分类与混合编队优先级（泰坦 > 重装 > 空中 > 光棱 > 主战坦克 > 工程兵 > 步兵）', () => {

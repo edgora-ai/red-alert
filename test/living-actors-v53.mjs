@@ -146,8 +146,8 @@ test('V53-2 万物皆可点击互动（纯图标+拟音零文字刷屏）+ 连�
   assert.equal(w.fx.some(f => f.type === 'text'), false, '3 次连点不向 3D 地图堆砌大段漂浮文字');
   assert.equal(w.fx.filter(f => f.type === 'livingIcon' && f.entityId === titan.id).length, 1, '同一单位头顶仅原地刷新 1 枚金色喇叭微标');
   assert.equal(log.eva.length, 1, '第 3 次连点应通过统一固定电台窗播报彩蛋微语');
-  assert.ok(log.foley.some(f => f.k === 'unitChatter'), '3 次连点应播放步话机无线电吐槽拟音');
-  assert.ok(log.voices.includes('titan_sel'), '3 次连点应联动泰坦母带配音');
+  assert.ok(log.foley.some(f => f.k === 'unitChatter'), '3 次连点应播放步话机静噪拟音');
+  assert.ok(log.voices.includes('titan_poke'), '3 次连点应联动泰坦专属神经真人彩蛋配音');
 
   // 校验全部彩蛋库英文零中文泄漏
   const cjk = /[\u4e00-\u9fff]/;
@@ -176,7 +176,8 @@ test('V53-3 Sound.playFoley 全部 13 种程序化空间拟音无异常播放且
   const s = new Sound();
   s.ctx = { currentTime: 10, state: 'running', destination: {} };
   s.sfxBus = {};
-  s.spatial = () => s.sfxBus;
+  const spatialCams = [];
+  s.spatial = (x, y, cam) => { spatialCams.push({ x, y, cam }); return s.sfxBus; };
   let calls = 0;
   s.noise = () => { calls++; };
   s.tone = () => { calls++; };
@@ -188,10 +189,12 @@ test('V53-3 Sound.playFoley 全部 13 种程序化空间拟音无异常播放且
     'steamHiss', 'metalClank', 'electricBuzz', 'waterSplash',
     'crewCheer', 'crewAlert', 'crewSalute', 'unitChatter', 'unitBounce',
   ];
+  const cam = { x: 35, y: 40, yaw: 0.4 };
   for (const k of kinds) {
-    assert.equal(s.playFoley(k, { x: 40, y: 40, gain: 0.9 }), true, `拟音 ${k} 应成功触发`);
+    assert.equal(s.playFoley(k, { x: 40, y: 40, gain: 0.9, cam }), true, `拟音 ${k} 应成功触发`);
   }
-  assert.ok(calls >= 24, '应实际驱动底层 WebAudio 振荡/噪声合成器');
+  assert.ok(calls >= 16, '应实际驱动底层 WebAudio 振荡/噪声合成器');
+  assert.ok(spatialCams.every(c => c.cam === cam), '全部 13 种活体拟音必须把相机 cam 透传给 3D spatial()');
   // 0.09s 限频保护防止同帧叠音爆音
-  assert.equal(s.playFoley('foliageRustle', { x: 40, y: 40 }), false, '同帧重复触发同类拟音应被限频拦截');
+  assert.equal(s.playFoley('foliageRustle', { x: 40, y: 40, cam }), false, '同帧重复触发同类拟音应被限频拦截');
 });

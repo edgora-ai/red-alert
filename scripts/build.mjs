@@ -98,6 +98,15 @@ export function buildDist({ root = ROOT, dist = DIST, quiet = false } = {}) {
       }
     }
   }
+  const sfxManifestPath = join(dist, 'assets/sfx/manifest.json');
+  if (existsSync(sfxManifestPath)) {
+    const sfxManifest = JSON.parse(readFileSync(sfxManifestPath, 'utf8'));
+    for (const [id, entry] of Object.entries(sfxManifest.clips || {})) {
+      if (!existsSync(join(dist, entry.file))) {
+        throw new Error(`sfx/manifest.json 音效资源缺失 (${id}): ${entry.file}`);
+      }
+    }
+  }
 
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const info = {

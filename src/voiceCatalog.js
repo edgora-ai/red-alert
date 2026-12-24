@@ -169,6 +169,48 @@ export const VOICE_CLIPS = {
     profile: 'eva', radio: false, category: 'urgent', priority: 5, cooldown: 4000,
     zh: '警报，决战超频阶段启动', en: 'Alert. Sudden death overdrive active.',
   },
+
+  // ---------- V54 活体世界地勤呼喊与单位连点彩蛋真人级神经配音（彻底告别蜂鸣器模拟！） ----------
+  crew_alert: {
+    profile: 'radio_a', radio: true, category: 'unit', priority: 2, cooldown: 3200,
+    zh: '敌袭！快卧倒隐蔽！', en: 'Incoming! Take cover!',
+  },
+  crew_salute: {
+    profile: 'radio_a', radio: true, category: 'unit', priority: 2, cooldown: 2200,
+    zh: '地勤就位，跑道一切正常！', en: 'Ground crew ready. Tarmac clear, sir!',
+  },
+  crew_cheer: {
+    profile: 'radio_a', radio: true, category: 'unit', priority: 2, cooldown: 2800,
+    zh: '干得漂亮，直接命中！', en: 'Outstanding! Direct hit, Commander!',
+  },
+  titan_poke: {
+    profile: 'heavy', radio: true, category: 'unit', priority: 3, cooldown: 1200,
+    zh: '装甲板敲得咚咚响，长官有急事？', en: 'Quit tapping the armor plating, Commander!',
+  },
+  apoc_poke: {
+    profile: 'heavy', radio: true, category: 'unit', priority: 3, cooldown: 1200,
+    zh: '天启很重，戳不动，不如派我去碾平他们！', en: 'Too heavy to tickle. Send me to crush them!',
+  },
+  kirov_poke: {
+    profile: 'heavy', radio: true, category: 'unit', priority: 3, cooldown: 1200,
+    zh: '基洛夫报道，别戳气囊，会漏气的！', en: 'Kirov reporting. Careful poking the hull!',
+  },
+  prism_poke: {
+    profile: 'radio_b', radio: true, category: 'unit', priority: 3, cooldown: 1200,
+    zh: '别对着棱镜呵气，刚擦亮的光学镜片！', en: 'Hey! I just polished those crystal lenses!',
+  },
+  eng_poke: {
+    profile: 'radio_b', radio: true, category: 'unit', priority: 3, cooldown: 1200,
+    zh: '扳手在手，天下我有，指哪修哪！', en: 'Wrench in hand, Commander. Point the way!',
+  },
+  inf_poke: {
+    profile: 'radio_a', radio: true, category: 'unit', priority: 3, cooldown: 1200,
+    zh: '长官，别老戳头盔，容易晕！', en: 'Quit tapping my helmet, sir!',
+  },
+  tank_poke: {
+    profile: 'radio_b', radio: true, category: 'unit', priority: 3, cooldown: 1200,
+    zh: '引擎怠速嗡嗡响，随时听候调遣！', en: 'Engine idling hot. Awaiting your mark!',
+  },
 };
 
 export const VOICE_CLIP_IDS = Object.keys(VOICE_CLIPS);

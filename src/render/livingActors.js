@@ -83,6 +83,18 @@ function voiceClassForUnit(unit) {
   return 'tank';
 }
 
+function pokeVoiceIdForUnit(unit) {
+  if (!unit) return 'tank_poke';
+  if (unit.type === 'titan') return 'titan_poke';
+  if (unit.type === 'apoc') return 'apoc_poke';
+  if (unit.type === 'kirov') return 'kirov_poke';
+  if (unit.type === 'prism' || unit.type === 'mirage' || unit.type === 'vanguard') return 'prism_poke';
+  if (unit.type === 'engineer') return 'eng_poke';
+  const def = UNITS[unit.type];
+  if (def?.inf) return 'inf_poke';
+  return 'tank_poke';
+}
+
 // =========================================================================
 // 基类：LivingActor（一切活体对象的统一 OOP 接口、状态机与弹簧物理内核）
 // =========================================================================
@@ -183,7 +195,7 @@ export class LivingActor {
   emitSound(ctx, foleyKind, opts = {}) {
     if (this.soundCd > 0 && !opts.force) return false;
     this.soundCd = opts.cd ?? 0.35;
-    ctx?.sound?.playFoley?.(foleyKind, { x: this.x, y: this.z, gain: opts.gain ?? 1 });
+    ctx?.sound?.playFoley?.(foleyKind, { x: this.x, y: this.z, gain: opts.gain ?? 1, cam: ctx?.cam || null });
     return true;
   }
 
@@ -811,7 +823,7 @@ export class CombatUnitActor extends LivingActor {
         this.lastChatter = { zh, en, at: now };
         this.emitIcon(ctx, 'speak', { color: '#ffd864', ttl: 74, yOffset: yOff, force: true, cd: 0.25, entityId: this.entityId });
         this.emitSound(ctx, 'unitChatter', { force: true, gain: 0.95 });
-        ctx?.sound?.playVoice?.(`${voiceClassForUnit(e)}_sel`);
+        ctx?.sound?.playVoice?.(pokeVoiceIdForUnit(e), { urgent: true });
         const unitName = UNITS[e?.type]?.name || (isEn() ? 'Unit' : '单位');
         const callsign = e?.callsign ? `${e.callsign} · ${unitName}` : unitName;
         ctx?.drama?.showEva?.({
