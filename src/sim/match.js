@@ -12,7 +12,7 @@ export function matchMinutes(seats, limit) {
   return Number(limit);
 }
 
-export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic, seats, fund = ECON.startCredits, graceMul = 1, limit = 'auto', mission = null, allowMultiHuman = false, localSide = null, dailyChallenge = null, talents = null } = {}) {
+export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic, seats, fund = ECON.startCredits, graceMul = 1, limit = 'auto', mission = null, allowMultiHuman = false, localSide = null, dailyChallenge = null, talents = null, campaignProfile = null } = {}) {
   const world = createSkirmish(seed, map, mode, seats, { allowMultiHuman, localSide });
   world.timeLimit = mode.survival ? 0 : matchMinutes(world.seats, limit) * 60 * TICK_RATE;
   world.graceMul = graceMul;
@@ -24,7 +24,7 @@ export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic,
   }
   if (mode.eliteStart) applyEliteStart(world);
   if (mode.apex) applyApexStart(world);
-  const campaign = mode.campaign ? new CampaignDirector(world, mission || 'bridge_hold') : null;
+  const campaign = mode.campaign ? new CampaignDirector(world, mission || 'bridge_hold', campaignProfile) : null;
   const survival = mode.survival ? new SurvivalDirector(world) : null;
   if (survival) world._survival = survival;
   // 每日同种子挑战：按全球统一变异词缀初始化，禁用局外天赋保障公平冲榜

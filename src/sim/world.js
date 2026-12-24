@@ -9,6 +9,7 @@ import { updateHarvester, updatePower } from './economy.js';
 import { updateVisibility } from './visibility.js';
 import { resolveSeats, SPAWNS } from './roster.js';
 import { canTargetLayer, effectiveRange, updateCombat, updateProjectiles, splashDamage, fire, applyDamage } from './combat.js';
+import { TACTIC_RULES, updateTacticalStates, retreatDamagedUnits, cleanseRepairDebuffs } from './combatTactics.js';
 import { initRift, updateRift, castRiftSkill, rallyRift, onRiftKill, pickRiftModule } from './rift.js';
 import { initPowers, castPower, castHeroSkill, updatePowersAndCrates } from './powers.js';
 import { initMines, deployMinefield, updateMines, MINE_RULES } from './mines.js';
@@ -199,7 +200,7 @@ export class World {
   addXp(u, gain) {
     if (!u || u.dead || u.kind !== 'unit' || !u.weapon) return;
     if (u.type === 'harvester' || u.type === 'mcv') return;
-    u.xp += gain;
+    u.xp += Math.round(gain * (this.xpBonusMul?.[u.side] || 1));
     const prevLevel = u.level;
     while (u.level < VET.thresholds.length && u.xp >= VET.thresholds[u.level]) {
       u.level++;
@@ -370,6 +371,7 @@ export class World {
       case 'attackmove': return this.cmdMove(side, cmd.ids, cmd.x, cmd.y, 'attackmove', cmd.queued);
       case 'formation': return this.cmdFormation(side, cmd.ids, cmd.x0, cmd.y0, cmd.x1, cmd.y1, cmd.mode, cmd.arc, cmd.queued);
       case 'reverse': return reverseMoveUnits(this, side, cmd.ids, cmd.x, cmd.y, cmd.queued);
+      case 'retreatRepair': return retreatDamagedUnits(this, side, cmd.ids);
       case 'smoke': return deploySmoke(this, side, cmd.ids);
       case 'scatter': return scatterUnits(this, side, cmd.ids);
       case 'ping': return issuePing(this, side, cmd.kind, cmd.x, cmd.y);
@@ -1138,6 +1140,7 @@ export class World {
         const heal = Math.min(ECON.repair.rate / TICK_RATE, u.maxHp - u.hp, this.credits[b.side] / ECON.repair.costPerHp);
         if (heal <= 0) continue;
         u.hp += heal;
+        cleanseRepairDebuffs(u);
         this.credits[b.side] -= heal * ECON.repair.costPerHp;
         if (this.tickCount % 8 === 0) this.fx.push({ type: 'repair', side: u.side, x: u.x, y: u.y, x1: b.x, y1: b.y, ttl: 9, max: 9 });
       }
@@ -1316,6 +1319,7 @@ export class World {
       * (u.overclock > 0 ? CRATES.overclockSpeedMul : 1)
       * (u.juggernaut > 0 ? HERO_SKILLS.apoc.speedMul : 1)
       * (u.cripple > 0 ? MINE_RULES.crippleSpeedMul : 1)
+      * (u.suppressed > 0 ? TACTIC_RULES.suppressSpeedMul : 1)
       * (isReverse ? REVERSE_SPEED_MUL : 1)
       * (hasTechUplink(this, u.side) ? TERRAIN_RULES.uplink.speedMul : 1)) / TICK_RATE;
     const distance = dist(u.x, u.y, wp.x, wp.y);
@@ -1757,6 +1761,9 @@ export class World {
       if (e.kind === 'unit') {
         if (e.cripple > 0) e.cripple--;
         if (e.mineCd > 0) e.mineCd--;
+        // V47 战斗核状态机推进（火力压制/破甲衰减、Boss 二阶段觉醒与蓄力预警推进/打断）
+        updateTacticalStates(this, e, splashDamage, applyDamage);
+        if (e.dead) continue;
         // 磁暴瘫痪：原地僵直，不能移动不能开火（渲染层冒电火花）
         if (e.stun > 0) { e.stun--; continue; }
         // 停摆看门狗：attackmove/move 有目标无路径无交火、位移 < ε 达 ~45 tick → 强制重寻路+散点

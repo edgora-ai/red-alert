@@ -1,0 +1,286 @@
+// V47 战斗核深度战术系统（纯模拟层，零 DOM、零 Math.random、100% 确定性）
+// 1. 兵种克制权重智能索敌（按 DAMAGE_MULT + 破甲层数 + 蓄力打断优先级，显式点名集火仍拥有最高权）
+// 2. 步兵火力压制伏低 (suppressed) & 重甲熔甲破防层数 (shred 1..3 -> +10%..+30% 易伤窗口)
+// 3. 旗舰 / Boss 可躲避/可打断地面蓄力预警大招 (telegraph) & 50% 血量二阶段过载觉醒 (bossPhase)
+// 4. 一键残血倒车撤修指令 (retreatDamagedUnits -> 护前甲退回最近修理厂/医院/工程师/主基地)
+
+import { UNITS, BUILDINGS, DAMAGE_MULT, TICK_RATE } from '../config.js';
+import { dist } from './util.js';
+import { isInSmoke, reverseMoveUnits } from './teamplay.js';
+
+export const TACTIC_RULES = {
+  suppressThreshold: 100,
+  suppressDuration: 90,   // 3.0s 火力压制伏低
+  suppressDecay: 0.75,    // 每 tick 衰减
+  suppressSpeedMul: 0.52, // 移速 -48%
+  suppressCdMul: 1.40,    // 射速减慢 40%
+  suppressCoverDmgMul: 0.85, // 伏地隐蔽降低 15% 子弹伤害
+  shredMaxStacks: 3,
+  shredDuration: 135,     // 4.5s 熔甲易伤窗口
+  shredDmgPerStack: 0.10, // 每层 +10% 承伤（满 3 层 +30%）
+  bossPhaseHpRatio: 0.50,
+  bossPhaseShield: 180,
+  bossSkillCooldown: 16 * TICK_RATE,
+  telegraphTicks: 54,     // 1.8s 地面红色蓄力预警（足够微操散兵躲避或 EMP/磁暴打断）
+  interruptBonusDmg: 120,
+  retreatPrimaryHp: 0.45,
+  retreatFallbackHp: 0.75,
+};
+
+const BOSS_TELEGRAPH_SPECS = {
+  apoc:    { kind: 'apocSalvo',    r: 3.1, dmg: 95,  dtype: 'shell',  minRange: 1.4, maxRange: 8.4, labelZh: '聚变齐射蓄力', labelEn: 'FUSION SALVO' },
+  titan:   { kind: 'titanPulse',   r: 3.0, dmg: 105, dtype: 'energy', minRange: 1.4, maxRange: 9.0, labelZh: '电磁裂解蓄力', labelEn: 'RAIL SURGE' },
+  volkov:  { kind: 'volkovNova',   r: 3.3, dmg: 100, dtype: 'energy', minRange: 0.4, maxRange: 7.5, stun: 30, labelZh: '高压磁暴过载', labelEn: 'TESLA OVERLOAD' },
+  kirov:   { kind: 'kirovDrop',    r: 3.4, dmg: 120, dtype: 'shell',  minRange: 0.0, maxRange: 6.2, labelZh: '重磅地毯轰炸', labelEn: 'CARPET BOMB' },
+  carrier: { kind: 'swarmBarrage', r: 3.4, dmg: 105, dtype: 'energy', minRange: 1.5, maxRange: 9.2, labelZh: '蜂群饱和齐射', labelEn: 'SWARM BARRAGE' },
+};
+
+// 1) 兵种克制权重 + 破甲集火 + Boss 蓄力打断智能索敌评分（分数越低越优先）
+export function scoreTargetPriority(world, e, w, target, distance, aaBias = 1) {
+  const def = target.kind === 'unit' ? world.unitDef(target) : null;
+  const isAir = !!def?.fly;
+  const armor = target.kind === 'building' ? 'building' : (def?.armor || 'light');
+  const mult = DAMAGE_MULT[w.dtype]?.[armor] ?? 1;
+
+  // 克制权重：强克制优先锁定，刮痧目标延后（含 shell 0.6 避步兵 / bullet 0.4 避重甲 / 反甲导弹与重炮优先高危重甲）
+  let counterBias = 1;
+  if (mult >= 1.2) counterBias = 0.64;
+  else if (mult <= 0.62) counterBias = 1.46;
+  else if (armor === 'heavy' && (w.dtype === 'shell' || (w.dtype === 'missile' && w.dmg >= 40))) {
+    counterBias = 0.72;
+  }
+  // 喷火兵/狙击手优先针对敌方已驻防堡垒清楼
+  if (w.clearGarrison > 0 && target.kind === 'building' && (target.garrison?.length || 0) > 0) {
+    counterBias = 0.52;
+  }
+
+  // 残血补刀 + 熔甲破防易伤集火 + Boss 蓄力打断最高优先级
+  const dmgBias = target.hp < target.maxHp * 0.35 ? 0.66 : 1;
+  const shredBias = target.shred > 0 ? Math.max(0.65, 1 - target.shred * 0.11) : 1;
+  const interruptBias = target.telegraph ? (w.stun ? 0.46 : 0.62) : 1;
+
+  return (isAir ? distance * aaBias : distance) * counterBias * dmgBias * shredBias * interruptBias;
+}
+
+// 2) 步兵火力压制 & 重甲熔甲破防施加
+export function applyCombatStatuses(world, target, raw, dtype, src, isFlankCrit = false) {
+  if (!target || target.dead || target.kind !== 'unit') return;
+  const def = world.unitDef(target);
+  if (!def) return;
+
+  // A. 步兵火力压制（英雄免疫完全压制；烟雾内减半积累）
+  if (def.inf && !def.uniqueHero && (dtype === 'bullet' || dtype === 'flame' || (dtype === 'shell' && raw >= 32))) {
+    const inSmoke = isInSmoke(world, target.x, target.y);
+    const gain = (dtype === 'flame' ? 54 : dtype === 'shell' ? 48 : 34) * (inSmoke ? 0.45 : 1);
+    target.suppressionMeter = Math.min(140, (target.suppressionMeter || 0) + gain);
+    if (target.suppressionMeter >= TACTIC_RULES.suppressThreshold) {
+      const fresh = !(target.suppressed > 0);
+      target.suppressed = Math.max(target.suppressed || 0, TACTIC_RULES.suppressDuration);
+      if (fresh && (target.side === world.humanSide || src?.side === world.humanSide)) {
+        world.fx.push({ type: 'text', text: '⚠ 火力压制!', color: '#ffd166', x: target.x, y: target.y - 0.72, ttl: 46, max: 46 });
+      }
+    }
+  }
+
+  // B. 重甲熔甲破防（具名穿甲重炮 / 侧背暴击 / 烈焰 / 光棱 / 轨炮逐层叠加，最多 3 层 +30% 易伤；不干扰匿名测试伤害与幻影常规能量弹）
+  const isBreachWeapon = !!src && (dtype === 'shell' || dtype === 'flame' || src.weapon === 'prismW' || src.weapon === 'railW');
+  if (def.armor === 'heavy' && (isFlankCrit || (isBreachWeapon && raw >= 45))) {
+    const prev = target.shred || 0;
+    const add = isFlankCrit ? 2 : 1;
+    target.shred = Math.min(TACTIC_RULES.shredMaxStacks, prev + add);
+    target.shredT = TACTIC_RULES.shredDuration;
+    if (target.shred > prev && (target.shred === 3 || isFlankCrit)
+      && (target.side === world.humanSide || src?.side === world.humanSide)
+      && world.tickCount - (target._lastShredFx ?? -999) >= 36) {
+      target._lastShredFx = world.tickCount;
+      world.fx.push({
+        type: 'text',
+        text: `🔥 破甲 ×${target.shred}!`,
+        color: target.shred >= 3 ? '#ff6432' : '#ffaa44',
+        x: target.x, y: target.y - 0.95, ttl: 50, max: 50,
+      });
+    }
+  }
+}
+
+// 清除单兵异常状态（修理厂/焊修清除破甲，烟雾/英雄光环解除压制）
+export function cleanseRepairDebuffs(unit) {
+  if (!unit) return;
+  unit.shred = 0;
+  unit.shredT = 0;
+  unit.suppressed = 0;
+  unit.suppressionMeter = 0;
+}
+
+// 3) 旗舰 / Boss 50% 血量二阶段觉醒 + 地面预警蓄力招式推进 + EMP/磁暴打断反制
+export function updateTacticalStates(world, e, splashDamageFn, applyDamageFn) {
+  if (!e || e.dead || e.kind !== 'unit') return;
+
+  // 状态衰减：压制 & 破甲
+  if (e.suppressed > 0) {
+    e.suppressed--;
+    if (isInSmoke(world, e.x, e.y)) e.suppressed = Math.max(0, e.suppressed - 4);
+  }
+  if (e.suppressionMeter > 0) {
+    e.suppressionMeter = Math.max(0, e.suppressionMeter - TACTIC_RULES.suppressDecay);
+  }
+  if (e.shredT > 0) {
+    if (--e.shredT <= 0) e.shred = 0;
+  }
+
+  // Boss / 旗舰蓄力被 EMP 或磁暴瘫痪打断！
+  if (e.telegraph && e.stun > 0) {
+    const tg = e.telegraph;
+    e.telegraph = null;
+    e.bossSkillCd = Math.max(e.bossSkillCd || 0, 10 * TICK_RATE);
+    e.shred = Math.min(TACTIC_RULES.shredMaxStacks, (e.shred || 0) + 2);
+    e.shredT = TACTIC_RULES.shredDuration;
+    world.fx.push({ type: 'emp', side: world.localSide, x: e.x, y: e.y, r: 2.6, ttl: 20, max: 20 });
+    world.fx.push({ type: 'text', text: '⚡ 蓄力打断! 破甲+2', color: '#6df6ff', x: e.x, y: e.y - 1.25, ttl: 60, max: 60 });
+    world.events.push({ type: 'bossInterrupt', x: e.x, y: e.y, unitType: e.type, kind: tg.kind });
+    if (applyDamageFn) {
+      applyDamageFn(world, e, TACTIC_RULES.interruptBonusDmg, 'energy', null, { noFlank: true, noCombo: true, friendlyFire: true });
+    }
+    return;
+  }
+
+  // 推进已激活的地面蓄力预警环
+  if (e.telegraph) {
+    const tg = e.telegraph;
+    tg.ttl--;
+    if (tg.ttl <= 0) {
+      e.telegraph = null;
+      const spec = BOSS_TELEGRAPH_SPECS[e.type];
+      if (spec && splashDamageFn) {
+        const wProxy = { dmg: tg.dmg, dtype: tg.dtype, splash: tg.r };
+        splashDamageFn(world, tg.x, tg.y, wProxy, e, e.side);
+        if (spec.stun) {
+          for (const t of world.entities.values()) {
+            if (t.dead || t.kind !== 'unit' || !world.hostile(e.side, t.side)) continue;
+            if (dist(tg.x, tg.y, t.x, t.y) <= tg.r) t.stun = Math.max(t.stun || 0, spec.stun);
+          }
+        }
+        world.fx.push({
+          type: tg.dtype === 'shell' ? 'fuelBlast' : 'emp',
+          side: e.side, x: tg.x, y: tg.y, r: tg.r, chain: e.bossPhase >= 2, ttl: 20, max: 20,
+        });
+        world.events.push({ type: 'boom', big: true, weapon: e.weapon, x: tg.x, y: tg.y });
+      }
+    }
+    return;
+  }
+
+  // 旗舰 / Boss 机制（仅对敌对 AI 旗舰或战役 Boss 自动触发蓄力与二阶段，不抢夺玩家手操）
+  const spec = BOSS_TELEGRAPH_SPECS[e.type];
+  if (!spec) return;
+  if (e.bossSkillCd === undefined) e.bossSkillCd = 9 * TICK_RATE;
+  if (e.bossSkillCd > 0) e.bossSkillCd--;
+
+  const isAiBoss = world.sides?.[e.side]?.role === 'ai' && (e.side !== world.humanSide);
+  if (!isAiBoss && !e.isBoss) return;
+
+  // 50% 血量二阶段觉醒（战役/生存 Boss 单位或高难旗舰：护盾激涌 + 震撼波 + 立刻触发过载蓄力打击）
+  const allowPhase2 = !!e.isBoss || !!world.campaignState || !!world._survival;
+  if (allowPhase2 && !e.bossPhase && e.hp > 0 && e.hp <= e.maxHp * TACTIC_RULES.bossPhaseHpRatio) {
+    e.bossPhase = 2;
+    e.maxShield = Math.max(e.maxShield || 0, TACTIC_RULES.bossPhaseShield);
+    e.shield = Math.max(e.shield || 0, TACTIC_RULES.bossPhaseShield);
+    e.cooldown = 0;
+    e.bossSkillCd = 15; // 觉醒后 0.5s 立即蓄力反击
+    world.fx.push({ type: 'pulse', side: e.side, x: e.x, y: e.y, r: 4.2, ttl: 18, max: 18 });
+    world.fx.push({ type: 'text', text: '⚠ 旗舰过载 · 二阶段!', color: '#ff5238', x: e.x, y: e.y - 1.35, ttl: 66, max: 66 });
+    world.events.push({
+      type: 'bossPhase',
+      unitId: e.id,
+      unitType: e.type,
+      side: e.side,
+      x: e.x, y: e.y,
+      phase: 2,
+    });
+  }
+
+  // 冷却就绪且附近有敌军目标 → 锁定目标当前坐标发起 1.8s 地面红色蓄力预警
+  if (e.bossSkillCd <= 0 && !(e.stun > 0)) {
+    const target = e.targetId != null ? world.entities.get(e.targetId) : null;
+    if (target && !target.dead && world.hostile(e.side, target.side)) {
+      const d = dist(e.x, e.y, target.x, target.y);
+      if (d >= spec.minRange && d <= spec.maxRange) {
+        const phaseMul = e.bossPhase >= 2 ? 1.32 : 1.0;
+        e.telegraph = {
+          kind: spec.kind,
+          x: target.x,
+          y: target.y,
+          r: spec.r * (e.bossPhase >= 2 ? 1.12 : 1.0),
+          ttl: TACTIC_RULES.telegraphTicks,
+          max: TACTIC_RULES.telegraphTicks,
+          dmg: Math.round(spec.dmg * phaseMul),
+          dtype: spec.dtype,
+          labelZh: spec.labelZh,
+          labelEn: spec.labelEn,
+        };
+        e.bossSkillCd = Math.round(TACTIC_RULES.bossSkillCooldown * (e.bossPhase >= 2 ? 0.78 : 1));
+        world.events.push({ type: 'bossTelegraph', unitId: e.id, unitType: e.type, x: target.x, y: target.y, r: e.telegraph.r });
+      }
+    }
+  }
+}
+
+// 4) 一键残血倒车撤修指令（筛选 <45% 伤兵/伤车，无则回退 <75%，载具自动倒车护前甲退回最近修理厂/工程师/医院/主基地）
+export function retreatDamagedUnits(world, side, ids = []) {
+  const units = (ids || [])
+    .map(id => world.entities.get(id))
+    .filter(u => u && !u.dead && u.kind === 'unit' && u.side === side && u.hp < u.maxHp);
+  if (!units.length) return false;
+
+  let damaged = units.filter(u => u.hp <= u.maxHp * TACTIC_RULES.retreatPrimaryHp);
+  if (!damaged.length) damaged = units.filter(u => u.hp <= u.maxHp * TACTIC_RULES.retreatFallbackHp);
+  if (!damaged.length) return false;
+
+  const friendlyBuildings = world.buildingsOf(side).filter(b => !b.dead);
+  const repairs = friendlyBuildings.filter(b => b.type === 'repair');
+  const hospitals = friendlyBuildings.filter(b => b.type === 'hospital');
+  const yards = friendlyBuildings.filter(b => b.type === 'yard');
+  const engineers = world.unitsOf(side).filter(u => !u.dead && UNITS[u.type]?.capture);
+
+  const pickRefuge = (u) => {
+    const isInf = !!UNITS[u.type]?.inf;
+    const pools = isInf
+      ? [hospitals, yards, friendlyBuildings]
+      : [repairs, engineers, yards, friendlyBuildings];
+    for (const pool of pools) {
+      if (!pool.length) continue;
+      let best = null, bestD = Infinity;
+      for (const p of pool) {
+        if (p.id === u.id) continue;
+        const d = dist(u.x, u.y, p.x, p.y);
+        if (d < bestD) { bestD = d; best = p; }
+      }
+      if (best) return best;
+    }
+    return null;
+  };
+
+  let moved = 0;
+  for (const u of damaged) {
+    const refuge = pickRefuge(u);
+    if (!refuge) continue;
+    // 稍微停靠在设施周边 1.5 格处避免重叠加塞
+    const ang = Math.atan2(u.y - refuge.y, u.x - refuge.x);
+    const tx = Math.max(1, Math.min(world.w - 1, refuge.x + Math.cos(ang) * 1.6));
+    const ty = Math.max(1, Math.min(world.h - 1, refuge.y + Math.sin(ang) * 1.6));
+    const def = UNITS[u.type];
+    if (u.sieged) u.sieged = false;
+    if (!def?.inf && !def?.fly) {
+      reverseMoveUnits(world, side, [u.id], tx, ty, false);
+    } else {
+      world.cmdMove(side, [u.id], tx, ty, 'move', false);
+    }
+    moved++;
+  }
+  if (moved > 0 && side === world.humanSide) {
+    const first = damaged[0];
+    world.fx.push({ type: 'text', text: `🔧 ${moved} 队倒车撤修`, color: '#5ef6ff', x: first.x, y: first.y - 0.9, ttl: 54, max: 54 });
+    world.events.push({ type: 'retreatRepair', side, count: moved, x: first.x, y: first.y });
+  }
+  return moved > 0;
+}

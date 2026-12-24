@@ -4,6 +4,7 @@
 import { HERO_SKILLS, TICK_RATE, UNITS } from '../config.js';
 import { nearestOpen } from './pathfind.js';
 import { applySurvivalPerk } from './survival.js';
+import { recordDoctrineChoice } from './campaignCarry.js';
 
 export const COMBO_WINDOW = 9 * TICK_RATE; // 9 秒连杀窗口
 export const SURGE_MAX = 100;
@@ -224,6 +225,33 @@ export function pickTacticalChoice(world, side, choiceId) {
 
   if (choiceId.startsWith('perk_')) {
     applySurvivalPerk(world, side, choiceId);
+  } else if (choiceId === 'guardian_shield') {
+    dropVeteranUnit(world, side, 'prism', anchor.x - 1.6, anchor.y + 1.2, 260);
+    dropVeteranUnit(world, side, 'engineer', anchor.x + 1.6, anchor.y + 1.2, 120);
+    for (const u of world.unitsOf(side)) {
+      u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.35);
+      if (u.maxShield > 0) u.shield = u.maxShield;
+      u.shred = 0; u.shredT = 0; u.suppressed = 0;
+    }
+    world.credits[side] += 600;
+    r.bountyEarned += 600;
+    world.fx.push({ type: 'pulse', side, x: anchor.x, y: anchor.y, r: 3.8, ttl: 20, max: 20 });
+    if (isLocal) {
+      world.events.push({ type: 'podLand', x: anchor.x, y: anchor.y });
+      world.fx.push({ type: 'text', text: '🛡 仁帅护盾 · 光棱与焊修组就位!', color: '#6df2ff', x: anchor.x, y: anchor.y - 0.85, ttl: 80, max: 80 });
+    }
+  } else if (choiceId === 'iron_barrage') {
+    dropVeteranUnit(world, side, 'titan', anchor.x, anchor.y + 1.2, 260);
+    if (world.superCd?.[side] > 0) world.superCd[side] = Math.max(0, world.superCd[side] - 25 * TICK_RATE);
+    for (const u of world.unitsOf(side)) {
+      if (u.weapon) u.overclock = Math.max(u.overclock || 0, 14 * TICK_RATE);
+    }
+    world.fx.push({ type: 'pulse', side, x: anchor.x, y: anchor.y, r: 4.0, ttl: 20, max: 20 });
+    if (isLocal) {
+      world.events.push({ type: 'podLand', x: anchor.x, y: anchor.y });
+      world.events.push({ type: 'surge', x: anchor.x, y: anchor.y });
+      world.fx.push({ type: 'text', text: '⚔ 铁腕强攻 · 泰坦狂热空降!', color: '#ff9642', x: anchor.x, y: anchor.y - 0.85, ttl: 80, max: 80 });
+    }
   } else if (choiceId === 'drop_elite' || choiceId === 'drop_prism' || choiceId === 'drop_titan') {
     const pair = choiceId === 'drop_titan'
       ? [['titan', 260], ['cheetah', 260]]
@@ -262,6 +290,21 @@ export function pickTacticalChoice(world, side, choiceId) {
     if (isLocal) {
       world.fx.push({ type: 'text', text: '冷却 -60% · 三军授勋！', color: '#ffbe4d', x: anchor.x, y: anchor.y - 0.8, ttl: 80, max: 80 });
       world.events.push({ type: 'techDone' });
+    }
+  }
+
+  if (opt.doctrine && world.campaignProfile) {
+    recordDoctrineChoice(world.campaignProfile, world.campaignState?.missionId, opt);
+    if (world.campaignState) world.campaignState.doctrine = world.campaignProfile.doctrine;
+    if (isLocal) {
+      world.events.push({
+        type: 'doctrineShift',
+        doctrine: opt.doctrine,
+        overall: world.campaignProfile.doctrine,
+        choiceId: opt.id,
+        labelZh: opt.name,
+        labelEn: opt.nameEn || opt.id,
+      });
     }
   }
 

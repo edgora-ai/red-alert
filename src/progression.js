@@ -1,6 +1,7 @@
 // PR #15 + PR #22 持久化生涯进度、指挥官军功天赋树、每日挑战记录与战区勋章系统（纯数据层，无 DOM 依赖）
 
 import { COMMANDER_TALENTS, TALENT_MAP, sanitizeTalents, talentUpgradeCost, totalSpentMerit } from './sim/talents.js';
+import { CAMPAIGN_PROFILE_KEY, createEmptyCampaignProfile } from './sim/campaignCarry.js';
 
 const STORAGE_KEY = 'fw-career-v1';
 const RANK_ORDER = { S: 4, A: 3, B: 2, C: 1 };
@@ -204,4 +205,28 @@ export function recordMatchResult(world, rank, storage = null) {
   career.medals = [...owned];
   saveCareer(career, storage);
   return { career, newlyUnlocked, meritEarned };
+}
+
+// V47 战役跨幕王牌连队与指挥官路线档案持久化（严格置于表现/存储边缘，保持 src/sim/ 零 DOM 纯净）
+export function loadCampaignProfile(storage = null) {
+  try {
+    const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+    if (!store) return createEmptyCampaignProfile();
+    const raw = store.getItem(CAMPAIGN_PROFILE_KEY);
+    if (!raw) return createEmptyCampaignProfile();
+    return { ...createEmptyCampaignProfile(), ...JSON.parse(raw) };
+  } catch {
+    return createEmptyCampaignProfile();
+  }
+}
+
+export function saveCampaignProfile(profile, storage = null) {
+  try {
+    const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+    if (!store || !profile) return false;
+    store.setItem(CAMPAIGN_PROFILE_KEY, JSON.stringify(profile));
+    return true;
+  } catch {
+    return false;
+  }
 }

@@ -327,6 +327,7 @@ window.addEventListener('error', () => {
       <span id="power">0/0</span>
     </div>
     <span id="msg"></span>
+    <button id="advisorPill" type="button" hidden title="动态战区反制建议（一键响应）"></button>
     <span id="matchClock" class="clock" title="对局时长">00:00</span>
     <span id="gameState" class="badge"></span>
     <span id="diffBadge" class="badge diff"></span>
@@ -334,6 +335,7 @@ window.addEventListener('error', () => {
     <span id="fpsBadge" class="badge fps hidden" title="实时帧率与画质档位"></span>
     <button id="scoreBtn" aria-expanded="false" aria-controls="battleRoster">战况</button>
     <button id="homeBtn" title="返回基地 H">基地</button>
+    <button id="slowMoBtn" type="button" title="0.25× 战术子弹时间指挥模式（慢放战局、全速下令 · 按 ` 或 Shift+Space）">0.25×</button>
     <button id="pauseBtn" title="暂停 / 继续 P">Ⅱ</button>
     <button id="fsBtn" title="全屏切换">⛶</button>
     <button id="gearBtn" title="画质与音频设置">⚙</button>
@@ -404,6 +406,8 @@ window.addEventListener('error', () => {
         <span><b id="comboLabel">双杀连破</b><small id="comboBounty">+$120</small></span>
       </div>
       <div id="alertStrip" hidden aria-live="polite"></div>
+      <div id="smartIntent" hidden aria-live="off"></div>
+      <div id="slowMoBanner" hidden aria-live="polite">⏱ 0.25× 战术子弹时间 · 随时全速排兵布阵（按 ` 退出）</div>
       <div id="hoverCard" hidden aria-live="off"></div>
       <div id="battleTicker" hidden aria-live="polite"></div>
       <div id="casterBar" hidden aria-label="观战与回放实时战况对比栏"></div>
@@ -420,6 +424,7 @@ window.addEventListener('error', () => {
           </div>
           <b id="evaTitle"></b>
           <p id="evaText"></p>
+          <div id="evaChoices" hidden></div>
         </div>
       </div>
       <div id="riftHUD" hidden>
@@ -516,6 +521,10 @@ window.addEventListener('error', () => {
           <button data-cmd="scatter" class="dock-pro" title="经典红警一键散兵：瞬间向四周散开躲避核弹/炮击/重坦碾压 (X)">
             <svg viewBox="0 0 24 24"><path d="M4 4l5 5m11-5-5 5M4 20l5-5m11 5-5-5M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/></svg>
             <span id="dockScatterLabel">散兵<kbd>X</kbd></span>
+          </button>
+          <button data-cmd="retreatRepair" title="一键伤撤：筛选选中残血单位倒车护前甲退回最近修理厂/医院/工程师 (Alt+R)">
+            <svg viewBox="0 0 24 24"><path d="M12 4v6m-3-3h6M5 17l4-4 4 4m-4-4v7m10-7a4 4 0 0 0-4-4"/></svg>
+            <span id="dockRetreatLabel">伤撤<kbd>Alt+R</kbd></span>
           </button>
           <button id="dockProToggle" type="button" class="dock-pro-toggle" aria-expanded="false" title="展开 / 收起高阶微操按钮（倒车 / 烟幕 / 散兵 / 巡逻 · 快捷键始终可用）">
             <span id="dockProLabel">微操 ▸</span>

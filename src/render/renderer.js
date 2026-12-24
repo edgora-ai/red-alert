@@ -6614,6 +6614,15 @@ export class Renderer {
       alerts.push({ x: p.tx, y: p.ty, r: Math.max(1.1, splash), frac });
       if (alerts.length >= 16) break;
     }
+    // V47 旗舰 / Boss 地面红色蓄力预警圈（1.8s 收缩读条，玩家可散兵微操躲避或用 EMP/磁暴打断）
+    for (const e of w.entities.values()) {
+      if (e.dead || e.kind !== 'unit' || !e.telegraph) continue;
+      if (!w.spectating && !visibleToPlayer(w, e)) continue;
+      const tg = e.telegraph;
+      const frac = 1 - Math.min(1, Math.max(0, tg.ttl / Math.max(1, tg.max || 54)));
+      alerts.push({ x: tg.x, y: tg.y, r: Math.max(1.8, tg.r || 3.0), frac, isBossTelegraph: true });
+      if (alerts.length >= 16) break;
+    }
     for (let i = 0; i < alerts.length; i++) {
       let item = this.dangerPool[i];
       if (!item) {
@@ -6646,9 +6655,9 @@ export class Renderer {
       item.g.visible = true;
       item.g.position.set(a.x, groundAt(a.x, a.y) + 0.09, a.y);
       item.g.scale.setScalar(a.r);
-      item.outer.material.opacity = 0.82 * pulse;
+      item.outer.material.opacity = 0.86 * pulse;
       item.inner.scale.setScalar(Math.max(0.15, 1 - a.frac));
-      item.fill.material.opacity = 0.11 + a.frac * 0.14;
+      item.fill.material.opacity = 0.055 + a.frac * 0.075;
     }
     for (let i = alerts.length; i < this.dangerPool.length; i++) this.dangerPool[i].g.visible = false;
   }
@@ -6999,8 +7008,25 @@ export class Renderer {
     this.impactPunch = Math.min(1.4, Math.max(this.impactPunch || 0, amount));
   }
 
+  // V47 关键剧情/Boss 二阶段平滑运镜聚焦（玩家手动拖屏立即让位，绝不抢镜头）
+  focusTarget(wx, wy, dur = 2.2) {
+    if (!Number.isFinite(wx) || !Number.isFinite(wy)) return;
+    this._camFocus = { x: wx, y: wy, ttl: dur };
+  }
+
+  cancelCameraFocus() {
+    this._camFocus = null;
+  }
+
   // ---------- 相机（指数阻尼平滑移动 + 震屏 + 史诗瞬冲 FOV + 光照与环境时间同步） ----------
   updateCamera() {
+    if (this._camFocus && this.frameDt > 0) {
+      this._camFocus.ttl -= this.frameDt;
+      const fk = 1 - Math.exp(-Math.min(0.05, this.frameDt) * 4.8);
+      this.cam.x += (this._camFocus.x - this.cam.x) * fk;
+      this.cam.y += (this._camFocus.y - this.cam.y) * fk;
+      if (this._camFocus.ttl <= 0) this._camFocus = null;
+    }
     if (!this.viewCam || this._snapCam || !(this.frameDt > 0)) {
       this.snapCamera();
     } else {
