@@ -1055,6 +1055,58 @@ export class Sound {
     }
   }
 
+  // ---------- V53 活体物体程序化空间拟音（树叶沙沙 / 水晶叮当 / 鹿鸣扑翼 / 工业汽阀 / 电弧滋滋 / 水柱喷溅） ----------
+  playFoley(kind, { x = 48, y = 48, gain = 1 } = {}) {
+    if (!this.ctx || this.settings.muted || (this.settings.sfx ?? 1) <= 0.04) return false;
+    const now = this.ctx.currentTime;
+    const key = `foley_${kind}`;
+    if (now - (this.last[key] || 0) < 0.09) return false;
+    this.last[key] = now;
+    const g = Math.max(0.15, Math.min(1.2, gain));
+    const out = this.spatial(x, y);
+    switch (kind) {
+      case 'foliageRustle':
+        this.noise({ dur: 0.24, type: 'bandpass', freq: 1850, freqEnd: 920, gain: 0.16 * g, out });
+        return true;
+      case 'crystalChime':
+        this.tone({ freq: 1318.5, slideTo: 1568, dur: 0.16, type: 'sine', gain: 0.11 * g, out });
+        this.tone({ freq: 2093, dur: 0.22, type: 'sine', gain: 0.07 * g, delay: 0.045, out });
+        return true;
+      case 'deerCall':
+        this.tone({ freq: 620, slideTo: 860, dur: 0.12, type: 'triangle', gain: 0.09 * g, out });
+        this.tone({ freq: 840, slideTo: 540, dur: 0.15, type: 'sine', gain: 0.07 * g, delay: 0.11, out });
+        return true;
+      case 'birdFlutter':
+        for (let i = 0; i < 3; i++) {
+          this.noise({ dur: 0.05, type: 'bandpass', freq: 2400 + i * 260, gain: 0.10 * g, delay: i * 0.055, out });
+        }
+        return true;
+      case 'steamHiss':
+        this.noise({ dur: 0.28, type: 'highpass', freq: 2600, gain: 0.14 * g, out });
+        return true;
+      case 'metalClank':
+        this.tone({ freq: 420, slideTo: 240, dur: 0.09, type: 'square', gain: 0.09 * g, lp: 1800, out });
+        this.noise({ dur: 0.05, type: 'highpass', freq: 2800, gain: 0.11 * g, out });
+        return true;
+      case 'electricBuzz':
+        this.tone({ freq: 180, slideTo: 95, dur: 0.14, type: 'sawtooth', gain: 0.10 * g, lp: 2200, out });
+        this.noise({ dur: 0.08, type: 'highpass', freq: 3400, gain: 0.12 * g, out });
+        return true;
+      case 'waterSplash':
+        this.noise({ dur: 0.32, type: 'bandpass', freq: 920, freqEnd: 2600, gain: 0.24 * g, out });
+        this.thump(92, 0.22, 0.38 * g, out, 0);
+        return true;
+      case 'crewCheer':
+        this.fanfare([523.25, 659.25, 783.99], 0.055, 'triangle');
+        return true;
+      case 'unitBounce':
+        this.tone({ freq: 640, slideTo: 880, dur: 0.07, type: 'triangle', gain: 0.10 * g, out, vary: false });
+        return true;
+      default:
+        return false;
+    }
+  }
+
   // ---------- 全 23 种武器独立签名音色库 + 老兵/科技进化音色 ----------
   bankShot(kind, out, vet = 0, techBoost = null) {
     switch (kind) {

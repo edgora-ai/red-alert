@@ -15,6 +15,9 @@ import {
   StartledFlockSystem, ShellCasingSystem, WaterRippleSystem,
 } from './livingWorld.js';
 import {
+  LivingWorldRegistry, FoliageActor, OreCrystalActor, PropActor,
+} from './livingActors.js';
+import {
   WreckManager, updateTurretPopFx, ConstructionRigSystem, buildUrbanRoadOverlay,
 } from './destructionSystem.js';
 import { FloatingTextSystem } from './floatingText.js';
@@ -432,6 +435,8 @@ export class Renderer {
     this.buildWater();
     this.buildClouds();
     this.buildSkyBirds();
+    this.livingActors = new LivingWorldRegistry();
+    this._livingWinCelebrated = false;
     this.buildDeco();
     this.buildGhost();
 
@@ -820,6 +825,10 @@ export class Renderer {
       if (trackKeys === true) {
         list.forEach((p, i) => {
           if (p.key) this.treeLookup.set(p.key, { meshes: created, index: i });
+          this.livingActors?.register(new FoliageActor({
+            x: p.x, y: p.y ?? 0, z: p.z, sx: p.sx ?? p.s ?? 1, sy: p.sy ?? p.s ?? 1, sz: p.sz ?? p.s ?? 1, ry: p.ry ?? p.r ?? 0,
+            meshes: created, locals, index: i, variant: 'tree', tileKey: p.key || null,
+          }));
         });
       } else if (trackKeys === 'ore') {
         list.forEach((p, i) => {
@@ -827,6 +836,24 @@ export class Renderer {
             idx: p.idx, maxOre: p.maxOre, meshes: created, locals, index: i,
             x: p.x, y: p.y ?? 0, z: p.z, sx: p.sx, sy: p.sy, sz: p.sz, ry: p.ry ?? 0, lastTier: 4,
           });
+          this.livingActors?.register(new OreCrystalActor({
+            x: p.x, y: p.y ?? 0, z: p.z, sx: p.sx ?? 1, sy: p.sy ?? 1, sz: p.sz ?? 1, ry: p.ry ?? 0,
+            meshes: created, locals, index: i, tileIdx: p.idx,
+          }));
+        });
+      } else if (trackKeys === 'willow' || trackKeys === 'snowPine' || trackKeys === 'bush' || trackKeys === 'reeds') {
+        list.forEach((p, i) => {
+          this.livingActors?.register(new FoliageActor({
+            x: p.x, y: p.y ?? 0, z: p.z, sx: p.sx ?? p.s ?? 1, sy: p.sy ?? p.s ?? 1, sz: p.sz ?? p.s ?? 1, ry: p.ry ?? p.r ?? 0,
+            meshes: created, locals, index: i, variant: trackKeys,
+          }));
+        });
+      } else if (trackKeys === 'lamp' || trackKeys === 'barrel' || trackKeys === 'crate' || trackKeys === 'pylon') {
+        list.forEach((p, i) => {
+          this.livingActors?.register(new PropActor({
+            x: p.x, y: p.y ?? 0, z: p.z, sx: p.sx ?? p.s ?? 1, sy: p.sy ?? p.s ?? 1, sz: p.sz ?? p.s ?? 1, ry: p.ry ?? p.r ?? 0,
+            meshes: created, locals, index: i, propKind: trackKeys,
+          }));
         });
       }
     };
@@ -1085,20 +1112,20 @@ export class Renderer {
       }
     }
 
-    inst(makeCrate(), props[0]);
-    inst(makeBarrel(), props[1]);
+    inst(makeCrate(), props[0], null, 'crate');
+    inst(makeBarrel(), props[1], null, 'barrel');
     inst(makeSandbags(), props[2]);
     inst(makeBarrier(), barriers);
-    inst(makeLightPost(), lamps);
+    inst(makeLightPost(), lamps, null, 'lamp');
     inst(makeMineDerrick(), derricks);
-    inst(makeCanyonPylon(), pylons);
+    inst(makeCanyonPylon(), pylons, null, 'pylon');
     inst(makeHedgehog(), hedgehogs);
     inst(makeRuinedWall(), ruins);
     if (burnedCars.length) inst(makeBurnedCar(), burnedCars);
-    inst(makeReeds(), reeds, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.055, windBase: -0.20 } });
-    inst(makeBush(mapType), bushes, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.022, windBase: -0.08 } });
-    inst(makeSnowPine(), snowPines, treeWind);
-    inst(makeWillow(), willows, treeWind);
+    inst(makeReeds(), reeds, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.055, windBase: -0.20 } }, 'reeds');
+    inst(makeBush(mapType), bushes, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.022, windBase: -0.08 } }, 'bush');
+    inst(makeSnowPine(), snowPines, treeWind, 'snowPine');
+    inst(makeWillow(), willows, treeWind, 'willow');
     inst(makeWildflowers(), wildflowers, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.036, windBase: -0.08 } });
     inst(makeLilyPad(), lilyPads);
     inst(makeShoreBoulder(), shoreBoulders);
@@ -1633,6 +1660,7 @@ export class Renderer {
         group.position.set(e.x, rec.baseY, e.y);
         this.scene.add(group);
         this.meshMap.set(e.id, rec);
+        this.livingActors?.bindEntity(e, rec);
         // 重型地面载具战术前车灯投影束（增强行军与推进立体氛围，隐身幻影自动关闭）
         if (e.kind === 'unit' && TRACKED.has(e.type) && e.type !== 'mirage' && this.headlightTex && this.headlightGeo) {
           const isFoe = w.sides[e.side]?.faction === 'enemy';
@@ -3085,6 +3113,7 @@ export class Renderer {
     // 移除死亡实体（连带释放血条纹理/选中环资源，防长局泄漏）
     for (const [id, rec] of this.meshMap) {
       if (w.entities.has(id)) continue;
+      this.livingActors?.unbindEntity(id);
       this.disposeEntity(rec);
       this.meshMap.delete(id);
     }
@@ -4886,6 +4915,7 @@ export class Renderer {
           const alt = f.alt || 0;
           const inWater = this.world.tileAt(Math.floor(f.x), Math.floor(f.y)) === T.WATER;
           triggerWeaponImpact(this, f, inWater);
+          this.livingActors?.dispatchEvent({ type: 'boom', x: f.x, z: f.y, radius: Math.max(8, (f.r || 1) * 5.2), big: !!(f.nuke || (f.r || 0) >= 1.2) }, this.livingContext());
           if (f.nuke) {
             // 核电站殉爆：辐射绿闪 + 第二道大冲击波环 + 放射性烟柱
             this.particles.ring(f.x, f.y, 0.3, f.r * 3.2, 0xbfffb0, 0.7);
@@ -5404,6 +5434,8 @@ export class Renderer {
     this.wrecksMgr?.reset();
     this.constructRigs?.reset();
     this.floatText?.reset();
+    this.livingActors?.reset();
+    this._livingWinCelebrated = false;
     // 回收弹坑/熔岩/履带池，避免换局后着色器仍采样旧局已释放的 uFogMap
     for (const pool of [this.scorchPool, this.moltenPool, this.trackPool]) {
       if (!pool) continue;
@@ -6903,6 +6935,49 @@ export class Renderer {
     this.constructRigs?.prune(w.entities);
     this.syncMines(w, groundAt);
     this.floatText?.update(this.animDt, this.viewCam?.dist ?? this.cam?.dist ?? 24);
+    // V53 面向对象活体世界总线每帧更新（暂停时冻结，零模拟污染）
+    if (this.livingActors && !this.game?.paused) {
+      const lctx = this.livingContext();
+      if (w.winner && !this._livingWinCelebrated) {
+        this._livingWinCelebrated = true;
+        if (w.winner === w.localSide) this.livingActors.dispatchEvent({ type: 'victory', global: true }, lctx);
+      }
+      // 重甲/矿车行进时每隔 ~0.4s 向邻近树木/矿晶发送地面震颤脉冲
+      if ((this._unitPassT = (this._unitPassT || 0) - this.animDt) <= 0) {
+        this._unitPassT = 0.42;
+        for (const u of w.entities.values()) {
+          if (u.dead || u.kind !== 'unit' || !u.path) continue;
+          const ud = UNITS[u.type];
+          if (!ud || ud.fly || ud.inf) continue;
+          if (!lctx.isNearCam(u.x, u.y, 26)) continue;
+          this.livingActors.dispatchEvent({
+            type: 'unitPass', x: u.x, z: u.y, radius: 2.3,
+            heavy: ud.armor === 'heavy' || u.type === 'harvester', unitType: u.type,
+          }, lctx);
+        }
+      }
+      this.livingActors.update(this.animDt, this.animTime, lctx);
+    }
+  }
+
+  livingContext(soundOverride = null) {
+    const cx = this.viewCam?.x ?? this.cam?.x ?? 48;
+    const cz = this.viewCam?.y ?? this.cam?.y ?? 48;
+    return {
+      world: this.world,
+      particles: this.particles,
+      flock: this.flock,
+      waterRipples: this.waterRipples,
+      sound: soundOverride || this.sound || null,
+      animTime: this.animTime,
+      groundAt: (x, z) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, z)) : 0),
+      isNearCam: (x, z, r = 28) => Math.hypot(x - cx, z - cz) <= r,
+    };
+  }
+
+  pokeWorldAt(wx, wy, sound = null) {
+    if (!this.livingActors) return null;
+    return this.livingActors.pokeAt(wx, wy, this.livingContext(sound));
   }
 
   // PR #32 潜伏反装甲地雷 3D 模型同步（深钢蛛式雷盘 + 脉动阵营警示 LED + 友军柔和感应圈，严格遵循潜伏可见性）
