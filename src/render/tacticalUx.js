@@ -6,6 +6,7 @@ import { UNITS, BUILDINGS } from '../config.js';
 import { bridgeAt } from '../sim/terrainOps.js';
 import { canUnitGarrison, canUnitEmbark } from '../sim/garrison.js';
 import { visibleToPlayer } from '../sim/visibility.js';
+import { canHijackTarget, isHijackableChassis, canCombatUnitScrap } from '../sim/tricks.js';
 
 // 1) 上下文智能意图判定：告诉玩家“此时右键下去将触发何种高光战术动作”
 export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = {}) {
@@ -85,13 +86,48 @@ export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = 
     }
   }
 
-  // 6. 工程师占领中立/敌方战略建筑（油井/前哨/医院/信号站/敌方主建筑）
+  // 6. 工程师破门劫车（敌方 EMP/磁暴瘫痪、残血 ≤35% 载具或敌方采矿车！）
+  if (picked && hasEng && isHijackableChassis(world, me, picked)) {
+    const ready = canHijackTarget(world, me, picked);
+    return {
+      kind: 'hijack', cursor: 'special', tone: ready ? 'gold' : 'amber', icon: '⚡',
+      label: ready
+        ? (en ? 'Hijack Enemy Vehicle!' : '工程师破门劫车策反!')
+        : (en ? 'Chase & Hijack (EMP or <35% HP)' : '抵近劫车（需 EMP 瘫痪或 <35% 血）'),
+      sub: ready
+        ? (en ? 'Seize enemy armor instantly (+48% HP)' : '瞬间策反接管敌方载具并回血 48%')
+        : (en ? 'Stun with EMP/Tesla or weaken first' : '先用 EMP 瘫痪或打残再劫持'),
+    };
+  }
+
+  // 6.5 英雄高压超频充能防御塔（沃尔科夫 → 磁暴线圈 / 凌霄 → 激光塔）
+  if (picked && picked.kind === 'building' && world.allied(me, picked.side)) {
+    const canBoostTesla = picked.type === 'tesla' && selectedUnits.some(u => u.type === 'volkov');
+    const canBoostLaser = picked.type === 'laser' && selectedUnits.some(u => u.type === 'vanguard');
+    if (canBoostTesla || canBoostLaser) {
+      return {
+        kind: 'overcharge', cursor: 'special', tone: 'cyan', icon: '⚡',
+        label: en ? 'Overcharge Turret (+35% DMG)' : '英雄高压超频充能 (+35% 火力)',
+        sub: en ? '+2 range · fires even during blackout' : '射程 +2 · 停电照样开火 · 额外电弧',
+      };
+    }
+  }
+
+  // 6.8 工程师占领中立/敌方战略建筑（油井/前哨/医院/信号站/敌方渗透三连彩蛋）
   if (picked && picked.kind === 'building' && !world.allied(me, picked.side) && hasEng
     && !BUILDINGS[picked.type]?.indestructible && !BUILDINGS[picked.type]?.explosiveTrap) {
+    const isHostile = picked.side !== 'neutral';
+    const sub = isHostile && picked.type === 'refinery'
+      ? (en ? 'Steals 25% enemy treasury (+$400–$1500)' : '占领并窃取敌库 25% 军费（$400–$1500）')
+      : isHostile && (picked.type === 'power' || picked.type === 'npower')
+        ? (en ? 'Triggers 8s enemy base blackout!' : '占领并令敌全基地短路断电 8 秒!')
+        : isHostile && (picked.type === 'barracks' || picked.type === 'factory')
+          ? (en ? 'Steals Veteran Blueprints (next 3 units Lv1)' : '窃取老兵蓝图：下 3 个单位天生 Lv1 晋升!')
+          : (en ? 'Engineer seizes instant control' : '工程师潜入即刻接管增益');
     return {
       kind: 'capture', cursor: 'special', tone: 'gold', icon: '🚩',
       label: en ? 'Capture Facility' : '占领战略设施',
-      sub: en ? 'Engineer seizes instant control' : '工程师潜入即刻接管增益',
+      sub,
     };
   }
 
@@ -135,14 +171,21 @@ export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = 
     }
   }
 
-  // 10. 工程师打捞战车残骸
-  if (hasEng && Number.isFinite(wx) && Number.isFinite(wy) && Array.isArray(world.wrecks)) {
-    const wr = world.wrecks.find(r => Math.hypot(r.x - wx, r.y - wy) <= 1.5);
+  // 10. 战地残骸回收 / 战斗载具 GLA 废料吞噬改装
+  const hasScrapper = hasEng || selectedUnits.some(u => u.type === 'harvester' || canCombatUnitScrap(u));
+  if (hasScrapper && Number.isFinite(wx) && Number.isFinite(wy) && Array.isArray(world.wrecks)) {
+    const wr = world.wrecks.find(r => Math.hypot(r.x - wx, r.y - wy) <= 1.6);
     if (wr) {
+      const combatRefit = !hasEng && selectedUnits.some(u => canCombatUnitScrap(u));
+      const est = combatRefit ? Math.max(100, Math.round(wr.value * 0.6)) : wr.value;
       return {
-        kind: 'salvage', cursor: 'special', tone: 'gold', icon: '🔧',
-        label: en ? `Salvage Wreck (+$${wr.value})` : `打捞战车残骸 (+$${wr.value})`,
-        sub: en ? 'Recover instant war credits' : '工程师就地拆解回收军费',
+        kind: 'salvage', cursor: 'special', tone: 'gold', icon: combatRefit ? '⚙' : '🔧',
+        label: combatRefit
+          ? (en ? `Scrap Weapon Refit (+$${est})` : `碾压废料改装 (+$${est})`)
+          : (en ? `Salvage Wreck (+$${est})` : `打捞战车残骸 (+$${est})`),
+        sub: combatRefit
+          ? (en ? '+12% HP & +10% DMG/+8% ROF (up to Lv2)' : '回血 12% + 武器改装火力/射速飙升（上限 Lv2）')
+          : (en ? 'Recover instant war credits' : '工程师就地拆解回收军费'),
       };
     }
   }

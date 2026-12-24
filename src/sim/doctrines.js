@@ -22,6 +22,8 @@ export const SUB_FACTIONS = {
     prismFireMul: 1.14,
     prismLinkBonusRange: 1.2,
     bonusUnits: [{ type: 'prism', xp: 140 }],
+    tauntZh: '「光棱阵列已完成相位校准——在折射死光蒸发你的防线前，好好欣赏这场极光秀吧！」',
+    tauntEn: '"Prism arrays phase-locked. Enjoy the aurora before our refracted beams erase your line!"',
   },
   aegis_armor: {
     id: 'aegis_armor',
@@ -39,6 +41,8 @@ export const SUB_FACTIONS = {
     repairMul: 1.40,
     bonusCredits: 600,
     bonusUnits: [{ type: 'cheetah', xp: 0 }],
+    tauntZh: '「铁壁装甲旅绝不后退半步！尽管把你所有的火力砸在我的泰坦盾牌上吧！」',
+    tauntEn: '"Aegis Armored never yields an inch. Throw everything you have against our Titan shields!"',
   },
   skyborne: {
     id: 'skyborne',
@@ -56,6 +60,8 @@ export const SUB_FACTIONS = {
     cdMul: 0.80,
     bonusCredits: 350,
     bonusUnits: [{ type: 'aurora', xp: 0 }],
+    tauntZh: '「提醒你记得修防空——空天奇袭团的机群已经锁定你的每一座采矿厂！」',
+    tauntEn: '"Hope you built anti-air—Skyborne Wing already has a lock on every refinery you own!"',
   },
 
   // ===== 红军三大战术师 =====
@@ -74,6 +80,8 @@ export const SUB_FACTIONS = {
     heavyHpMul: 1.14,
     cdMul: 0.82,
     bonusUnits: [{ type: 'tyrant', xp: 0 }],
+    tauntZh: '「钢铁洪流已经开动！在我四履带天启的碾压面前，你的花哨科技毫无意义！」',
+    tauntEn: '"The Iron Tide rolls forward! Your fancy gadgets mean nothing beneath Apocalypse treads!"',
   },
   scorched_nuke: {
     id: 'scorched_nuke',
@@ -90,6 +98,8 @@ export const SUB_FACTIONS = {
     shredDurMul: 1.35,
     superCdMul: 0.82,
     bonusUnits: [{ type: 'flamer', xp: 0 }, { type: 'flamer', xp: 0 }],
+    tauntZh: '「焦土核爆纵队向你致意——倒数核弹发射的时间，顺便感受一下烈焰焚城的温度！」',
+    tauntEn: '"Scorched Earth salutes you—count down to our nuclear launch while your base burns!"',
   },
   shadow_raider: {
     id: 'shadow_raider',
@@ -107,6 +117,8 @@ export const SUB_FACTIONS = {
     flankBonus: 0.20,
     bonusCredits: 500,
     bonusUnits: [{ type: 'sniper', xp: 0 }],
+    tauntZh: '「看紧你的矿车和侧翼吧——幽灵游击营从不在正面和你讲规矩！」',
+    tauntEn: '"Watch your harvesters and flanks—Shadow Raiders never play fair on the front line!"',
   },
 };
 

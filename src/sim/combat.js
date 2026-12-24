@@ -10,6 +10,7 @@ import { COMBO_RULES, SMOKE_RULES, isInSmoke, findPrismSupporters } from './team
 import { igniteForestAround } from './environment.js';
 import { TACTIC_RULES, scoreTargetPriority, applyCombatStatuses, tryArmorShatter } from './combatTactics.js';
 import { forEachInRadius } from './spatial.js';
+import { TRICK_RULES } from './tricks.js';
 
 const AIR_ALT = { ghost: 1.05, reaper: 1.45, gunship: 1.6, kirov: 2.2, carrier: 2.8 };
 export function unitAirAlt(e) {
@@ -17,7 +18,7 @@ export function unitAirAlt(e) {
 }
 
 export function effectiveRange(e, w, world = null) {
-  const base = w.range + (e.sieged ? UNIT_SKILLS.siege.rangeBonus : 0);
+  const base = w.range + (e.sieged ? UNIT_SKILLS.siege.rangeBonus : 0) + ((e.overcharged || 0) > 0 ? TRICK_RULES.overchargeRangeBonus : 0);
   return entityOnHighGround(world, e) ? +(base * TERRAIN_RULES.highGround.rangeMul).toFixed(2) : base;
 }
 
@@ -26,6 +27,7 @@ export function effectiveCooldown(world, e, w) {
   if (e.sieged) mul *= UNIT_SKILLS.siege.cdMul;
   if (e.suppressed > 0) mul *= TACTIC_RULES.suppressCdMul;
   if (e.overclock > 0) mul *= CRATES.overclockCdMul;
+  if ((e.scrapLevel || 0) > 0) mul *= 1 / (1 + e.scrapLevel * TRICK_RULES.scrapFireRatePerLvl);
   if (world.rift && e.kind === 'unit') {
     for (const side of world.sideIds) {
       if (!world.allied(side, e.side) || !hasRiftModule(world, side, 'fireAura')) continue;
@@ -58,8 +60,8 @@ export function updateCombat(world, e) {
   if (e.cooldown > 0) e.cooldown--;
   if (e.cloak > 0) e.cloak--; // 迷彩现形倒计时（狙击手开火/受击后短暂显形）
 
-  // 防御塔低电或 EMP 瘫痪停摆
-  if (e.kind === 'building' && (world.power[e.side]?.low || e.stun > 0)) return;
+  // 防御塔低电或 EMP 瘫痪停摆（V52 英雄高压超频充能可无视断电照常开火！）
+  if (e.kind === 'building' && ((world.power[e.side]?.low && !(e.overcharged > 0)) || e.stun > 0)) return;
 
   // 火箭炮齐射进行中：按 burstCd 逐发发射，期间不索敌
   if (e.burst) {
@@ -229,7 +231,9 @@ function fireOne(world, e, w, target, off = 0) {
       alt: world.unitDef(e)?.fly ? 2.2 : 0,
     });
   }
-  let dmg = w.dmg * (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1); // 老兵 + 全军火力 + 武器专属火力
+  const scrapMul = 1 + (e.scrapLevel || 0) * TRICK_RULES.scrapDmgPerLvl;
+  const overchargeMul = (e.overcharged || 0) > 0 ? TRICK_RULES.overchargeDmgMul : 1;
+  let dmg = w.dmg * (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1) * scrapMul * overchargeMul; // 老兵 + 全军火力 + 武器专属 + 废料改装 + 超频充能
   // PR #26 经典红警「光棱充能折射」：附近最多 3 台友方/队友光棱坦克汇聚光束，每台增伤 +25%（最高 +75%）！
   if (e.type === 'prism' && e.weapon === 'prismW') {
     const supporters = findPrismSupporters(world, e);
@@ -251,7 +255,8 @@ function fireOne(world, e, w, target, off = 0) {
   if (isAmbush) {
     dmg *= UNIT_SKILLS.mirage.ambushMul;
     if (e.side === world.humanSide) {
-      world.fx.push({ type: 'text', text: '伏击暴击!', color: '#ffe066', x: target.x, y: target.y - 0.7, ttl: 55, max: 55 });
+      world.fx.push({ type: 'text', text: `🌲 伏击暴击 ×${UNIT_SKILLS.mirage.ambushMul}!`, color: '#ffe066', x: target.x, y: target.y - 0.75, ttl: 64, max: 64 });
+      world.events.push({ type: 'shatterCrit', x: target.x, y: target.y });
     }
   }
   // 白隼「弧光」升级为高能双联束标记（渲染层绘双核心 + 星爆）
@@ -290,14 +295,18 @@ function fireOne(world, e, w, target, off = 0) {
     } else {
       applyDamage(world, target, dmg, w.dtype, e);
     }
-    const extraChain = (energy && e.side === 'player' && world.survivalMods?.prismChain) ? world.survivalMods.prismChain : 0;
+    if (isAmbush && target.kind === 'unit' && !target.dead) {
+      target.cripple = Math.max(target.cripple || 0, 36);
+    }
+    const extraChain = ((energy && e.side === 'player' && world.survivalMods?.prismChain) ? world.survivalMods.prismChain : 0)
+      + ((e.overcharged || 0) > 0 && e.type === 'tesla' ? 1 : 0);
     const totalChain = (w.chain || 0) + extraChain;
     if (totalChain > 0) chainArcs(world, e, { ...w, chain: totalChain, chainFall: w.chainFall ?? 0.65 }, target, dmg); // 链式跳跃（磁暴电弧/光棱折射/肉鸽全军连锁流）
   } else {
     world.projectiles.push({
       x: e.x, y: e.y + off, targetId: target.id, tx: target.x, ty: target.y,
       speed: w.projSpeed, weapon: e.weapon, side: e.side, srcId: e.id, vet, techBoost,
-      dmgMul: (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1),
+      dmgMul: (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1) * scrapMul * overchargeMul,
       // 轮49：homing 与 dtype 解耦（此前只有导弹追踪；泰坦电磁炮弹末端制导，设定自洽，
       // 否则高速炮打移动靶全脱靶，$3200 终极被 $2800 碾压）
       homing: w.homing ?? w.dtype === 'missile',

@@ -6,6 +6,7 @@ import { factionPowers, canCastPower } from '../sim/powers.js';
 import { bridgeAt } from '../sim/terrainOps.js';
 import { computeFormationSlots } from '../sim/formation.js';
 import { canUnitGarrison, canUnitEmbark } from '../sim/garrison.js';
+import { isHijackableChassis } from '../sim/tricks.js';
 import { classifyUnitVoice, pickGroupVoiceClass } from '../voiceCatalog.js';
 import { DEFAULT_KEYBINDS, resolveKeyAction } from '../keybinds.js';
 import { resolveSmartIntent } from './tacticalUx.js';
@@ -512,8 +513,9 @@ export class Input {
     }
 
     if (target && !w.allied(me, target.side)) {
-      w.issueCommand(me, { type: 'attack', ids, targetId: target.id, queued });
-      this.game.markers.push({ x: wx, y: wy, type: 'attack', ttl: 30, max: 30 });
+      const onlyEngHijack = units.every(u => UNITS[u.type]?.capture) && isHijackableChassis(w, me, target);
+      w.issueCommand(me, { type: onlyEngHijack ? 'hijack' : 'attack', ids, targetId: target.id, queued });
+      this.game.markers.push({ x: wx, y: wy, type: onlyEngHijack ? 'special' : 'attack', ttl: 30, max: 30 });
       return;
     }
     // PR #23 可破坏跨河桥梁交互：

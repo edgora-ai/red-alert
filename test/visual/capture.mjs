@@ -2535,6 +2535,42 @@ const shots = [
     for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
     game.paused = true;
   })()`, wait: 2 },
+  // PR #52 红警灵魂骚套路同屏验收：⚙×2 废料改装泰坦 + 英雄超频充能激光塔电弧 + 破门劫车策反天启 + 敌方王牌 💰悬赏 + 敌方宿敌将军全息呛声
+  { name: 'gameplay-v52-tricks-rivals', url: '?ff&map=plains&tod=day&quality=medium&seed=7521&doctrine=aegis_armor', prepare: `(() => {
+    const { world, ui, game, renderer, minimap, drama } = window.__dbg;
+    const cx = 48, cy = 48;
+    world.fog.fill(2); world.fogVersion++;
+    const titan = world.addUnit('player', 'titan', cx - 2.6, cy + 1.0);
+    if (titan) { titan.dir = -0.15; titan.level = 2; titan.scrapLevel = 2; titan.shield = 250; }
+    const hijackedApoc = world.addUnit('player', 'apoc', cx + 0.6, cy + 1.2);
+    if (hijackedApoc) { hijackedApoc.dir = 0.25; hijackedApoc.hijacked = true; hijackedApoc.hp = Math.round(hijackedApoc.maxHp * 0.55); }
+    const vanguard = world.addUnit('player', 'vanguard', cx - 2.4, cy - 1.9);
+    const laser = world.addBuilding('player', 'laser', cx - 0.6, cy - 2.2);
+    if (laser) { laser.overcharged = 18; }
+    if (vanguard && laser) {
+      world.fx.push({ type: 'prismLink', side: 'player', x1: vanguard.x, y1: vanguard.y, x2: laser.x, y2: laser.y, ttl: 12, max: 12 });
+    }
+    const aceFoe = world.addUnit('enemy', 'tyrant', cx + 3.4, cy - 1.0);
+    if (aceFoe) { aceFoe.dir = Math.PI - 0.2; aceFoe.level = 2; aceFoe.shred = 2; aceFoe.shredT = 90; }
+    world.wrecks.push({ id: 9521, x: cx - 0.9, y: cy + 2.5, unitType: 'tyrant', side: 'enemy', value: 260, ttl: 900, max: 900 });
+    world.fx.push({ type: 'text', text: '⚡ 劫车成功 · 天启重坦!', color: '#ffe066', x: hijackedApoc.x, y: hijackedApoc.y - 1.1, ttl: 90, max: 90 });
+    drama?.showBanner?.('gold', '⚡ 破门劫车 · 策反「天启重坦」!', 'EMP 瘫痪后工程师强行接管 · 战地废料改装 ⚙×2 与英雄超频炮塔全面就位！', 8);
+    drama?.showEva?.({
+      speaker: 'enemy', tone: 'danger',
+      callsign: '☢ 敌方宿敌 · 焦土核爆纵队',
+      title: '敌方指挥官确认：焦土核爆纵队（延长破甲 · 核武提速）',
+      text: '「可恶！你竟然敢派工程师当面劫走我的天启重坦？核弹井已经开始倒计时了！」',
+    }, 8);
+    game.selection = new Set([titan?.id].filter(Boolean));
+    renderer.cam.x = cx + 0.3; renderer.cam.y = cy + 0.1;
+    renderer.cam.dist = 14.8;
+    renderer.cam.yaw = 0.38;
+    renderer.snapCamera();
+    ui.update();
+    if (minimap) { minimap.frame = 0; minimap.update(renderer); }
+    for (let i = 0; i < 4; i++) { renderer.animDt = 0.05; renderer.render(); }
+    game.paused = true;
+  })()`, wait: 2 },
 ];
 
 mkdirSync(outDir, { recursive: true });

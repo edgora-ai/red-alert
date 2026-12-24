@@ -153,7 +153,9 @@ export function updatePower(world) {
   }
   for (const side of world.sideIds) {
     const { supply, demand, low: was } = world.power[side];
-    world.power[side].low = demand > supply;
+    const sabotaged = (world.powerSabotage?.[side] || 0) > 0;
+    if (sabotaged) world.powerSabotage[side]--;
+    world.power[side].low = sabotaged || demand > supply;
     if (side === world.humanSide) {
       if (world.power[side].low && !was) {
         // P1-7 低电明细：缺口数值 + 耗电大头（原提示不说明原因）

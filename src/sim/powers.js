@@ -8,6 +8,7 @@ import { igniteForestAround } from './environment.js';
 import { addSurge } from './rewards.js';
 import { hasTechUplink } from './terrainOps.js';
 import { recordChronicle } from './chronicle.js';
+import { TRICK_RULES } from './tricks.js';
 
 export function factionPowers(faction) {
   return faction === 'enemy'
@@ -257,12 +258,19 @@ function spawnSymmetricCrates(world) {
 
 export function applyCrateReward(world, picker, crate, forcedRoll = null) {
   const side = picker.side;
-  const roll = forcedRoll ?? Math.floor(world.rng() * 4);
+  let roll = forcedRoll;
+  if (roll === null) {
+    const r = world.rng();
+    if (r < 0.08) roll = 4;       // 8% 经典红警彩蛋：全图卫星透视 18s
+    else if (r < 0.16) roll = 5;  // 8% 经典红警彩蛋：机密敌阵原型机空投（跨阵营绝密装备！）
+    else roll = Math.floor(((r - 0.16) / 0.84) * 4);
+  }
   let label = '', msg = '';
   if (roll === 0) {
-    world.credits[side] += CRATES.credits;
-    label = `补给 +$${CRATES.credits}`;
-    msg = `📦 抢获战术资金箱：+$${CRATES.credits}`;
+    const amt = crate.amount || CRATES.credits;
+    world.credits[side] += amt;
+    label = `补给 +$${amt}`;
+    msg = `📦 抢获战术资金箱：+$${amt}`;
   } else if (roll === 1) {
     world.addXp(picker, 260);
     for (const ally of world.entities.values()) {
@@ -286,6 +294,32 @@ export function applyCrateReward(world, picker, crate, forcedRoll = null) {
     world.stats[side].built++;
     label = `轨道空投：${UNITS[unitType].name}`;
     msg = `📦 抢获装甲空投箱：轨道空投舱携 1 辆${UNITS[unitType].name}砸落战场！`;
+  } else if (roll === 4) {
+    world.mapReveal ??= {};
+    world.mapReveal[side] = Math.max(world.mapReveal[side] || 0, TRICK_RULES.mapRevealTicks);
+    if (world.allied(world.localSide, side)) world.updateFog();
+    label = '🛰 全图卫星透视 18s!';
+    msg = '📦 传说彩蛋！抢获轨道情报核心：全图战争迷雾揭开 18 秒！';
+  } else if (roll === 5) {
+    const isBlue = world.sides[side].faction === 'player';
+    const protoPool = isBlue ? ['apoc', 'tyrant', 'flamer'] : ['prism', 'mirage', 'titan'];
+    const protoType = protoPool[Math.floor(world.rng() * protoPool.length) % protoPool.length];
+    const alt = nearestOpen(world, Math.floor(crate.x), Math.floor(crate.y), 4) || { x: Math.floor(crate.x), y: Math.floor(crate.y) };
+    const proto = world.addUnit(side, protoType, alt.x + 0.5, alt.y + 0.5);
+    proto.dropPod = 26;
+    proto.maxDropPod = 26;
+    proto.stolenPrototype = true;
+    world.addXp(proto, 160);
+    world.stats[side].built++;
+    label = `☢ 机密原型机：${UNITS[protoType].name}!`;
+    msg = `📦 传说彩蛋！截获敌方绝密原型空投舱，获得跨阵营「${UNITS[protoType].name}」1 台！`;
+    if (side === world.humanSide) {
+      world.events.push({
+        type: 'dramaBanner', level: 'gold',
+        title: `☢ 机密原型空投 · ${UNITS[protoType].name}`,
+        sub: '截获敌军绝密试验兵器！已归入我方序列，尽情让对手尝尝自家王牌的滋味！',
+      });
+    }
   } else {
     for (const ally of world.entities.values()) {
       if (ally.kind !== 'unit' || ally.dead || !world.allied(ally.side, side) || !ally.weapon) continue;

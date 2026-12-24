@@ -5,7 +5,7 @@ import { CampaignDirector } from './campaign.js';
 import { SurvivalDirector } from './survival.js';
 import { applyDailyChallengeToWorld } from './daily.js';
 import { applyCommanderTalents } from './talents.js';
-import { applySubFactionDoctrine } from './doctrines.js';
+import { applySubFactionDoctrine, factionDoctrines } from './doctrines.js';
 
 export function matchMinutes(seats, limit) {
   if (limit === 'auto') return seats.length === 2 && seats.some(seat => seat.role === 'human') ? 0 : 20;
@@ -33,8 +33,18 @@ export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic,
     applyDailyChallengeToWorld(world, dailyChallenge);
     survival?.syncState();
   } else if (!allowMultiHuman && !world.observing) {
-    // V51 战前六大战术师子阵营特化（联机与每日挑战禁用以保障绝对公平）
-    if (doctrine) applySubFactionDoctrine(world, 'player', doctrine);
+    // V51+V52 战前六大战术师子阵营特化（单人遭遇战玩家与 AI 宿敌均化身特色将军；联机与每日挑战禁用保障公平）
+    if (doctrine) {
+      applySubFactionDoctrine(world, 'player', doctrine);
+      if (!mode.campaign && !mode.survival) {
+        for (const seat of world.seats) {
+          if (seat.role !== 'ai') continue;
+          const pool = factionDoctrines(seat.faction);
+          const pick = pool[Math.abs((world.seed || 2333) + (seat.slot || 2) * 17) % pool.length];
+          if (pick) applySubFactionDoctrine(world, seat.side, pick.id);
+        }
+      }
+    }
     // 单人战役 / 遭遇战 / 生存模式生效局外指挥官天赋树（联机与每日挑战禁用）
     if (talents) {
       const applied = applyCommanderTalents(world, 'player', talents);

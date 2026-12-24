@@ -77,6 +77,7 @@ export class Commander {
     this.trickle = 0;
     this.defendCd = 0;
     this.lastTauntTick = -9999;
+    this.introTauntSent = false;
     this.amphibState = null; // { hoverId, phase: 'loading'|'crossing', landX, landY, since }
   }
 
@@ -86,6 +87,25 @@ export class Commander {
     this.decisionN = (this.decisionN ?? 0) + 1;
     const w = this.world;
     if (w.winner || w.eliminated.has(this.side)) return;
+    // V52 宿敌将军开局自报家门呛声电台（第 3 秒，仅非战役且 AI 拥有子阵营将军身份时触发一次）
+    if (!this.introTauntSent && w.tickCount >= 3 * TICK_RATE && !w.mode?.campaign) {
+      this.introTauntSent = true;
+      const doc = w.subFaction?.[this.side];
+      if (doc && w.humanSide && w.hostile(w.humanSide, this.side) && !w._rivalIntroSent) {
+        w._rivalIntroSent = true;
+        w.events.push({
+          type: 'characterComms',
+          speaker: 'enemy',
+          tone: 'danger',
+          callsignZh: `${doc.icon} 敌方宿敌 · ${doc.nameZh}`,
+          callsignEn: `${doc.icon} RIVAL GENERAL · ${doc.nameEn}`,
+          titleZh: `敌方指挥官确认：${doc.nameZh}（${doc.tagZh}）`,
+          titleEn: `HOSTILE DOCTRINE: ${doc.nameEn.toUpperCase()}`,
+          lineZh: doc.tauntZh,
+          lineEn: doc.tauntEn,
+        });
+      }
+    }
     // 难度+模式运营补贴：每 2s 结算一次（= 每 4 次决策）
     if (++this.trickle >= 4) {
       this.trickle = 0;
@@ -518,8 +538,22 @@ export class Commander {
             cycle = hasNPower ? ['apoc', 'tyrant', 'apoc', 'mlrs'] : ['tyrant', 'mlrs', 'tyrant', 'hunter'];
           }
         }
+        const docId = w.subFaction?.[s]?.id;
+        if (docId === 'skyborne' && hasRadar) {
+          cycle = hasNPower ? ['aurora', 'gunship', 'aurora', 'carrier', 'hunter'] : ['aurora', 'aurora', 'hunter', 'cheetah'];
+        } else if (docId === 'prism_div' && hasRadar) {
+          cycle = hasNPower ? ['prism', 'prism', 'mirage', 'cheetah', 'titan'] : ['prism', 'cheetah', 'mirage', 'hunter'];
+        } else if (docId === 'aegis_armor' && hasRadar) {
+          cycle = hasNPower ? ['titan', 'cheetah', 'titan', 'longsword', 'hunter'] : ['cheetah', 'cheetah', 'longsword', 'hunter'];
+        } else if (docId === 'iron_tide' && hasRadar) {
+          cycle = hasNPower ? ['apoc', 'tyrant', 'apoc', 'apoc', 'hunter'] : ['tyrant', 'tyrant', 'tyrant', 'hunter'];
+        } else if (docId === 'scorched_nuke' && hasRadar) {
+          cycle = hasNPower ? ['mlrs', 'kirov', 'apoc', 'mlrs', 'tyrant'] : ['mlrs', 'mlrs', 'tyrant', 'hunter'];
+        } else if (docId === 'shadow_raider' && hasRadar) {
+          cycle = hasNPower ? ['hunter', 'tyrant', 'mlrs', 'kirov', 'hunter'] : ['hunter', 'tyrant', 'hunter', 'mlrs'];
+        }
         item = cycle[this.armyCounter % cycle.length];
-        if (this.blue) item = ({ tyrant: 'cheetah', apoc: 'prism', kirov: 'reaper', carrier: 'gunship' })[item] ?? item;
+        if (this.blue && (!docId || !hasRadar)) item = ({ tyrant: 'cheetah', apoc: 'prism', kirov: 'reaper', carrier: 'gunship' })[item] ?? item;
         // 避免未建核电时被科技流 apoc/prism 阻塞
         if (!w.hasPrereq(s, UNITS[item])) item = this.blue ? 'cheetah' : 'tyrant';
         if (UNITS[item].cost >= 2400 && w.credits[s] < UNITS[item].cost) {
@@ -562,8 +596,11 @@ export class Commander {
       const foeGarrisoned = [...w.entities.values()].some(b => b.type === 'bunker_civ' && !b.dead && w.hostile(s, b.side) && b.garrison?.length);
       const myFlamers = myUnits.filter(u => u.type === 'flamer').length;
       const mySnipers = myUnits.filter(u => u.type === 'sniper').length;
+      const docId = w.subFaction?.[s]?.id;
       let infItem = this.armyCounter % 5 === 0 ? 'rocket' : 'rifle';
       if (foeGarrisoned && myFlamers < 2) infItem = 'flamer';
+      else if (docId === 'scorched_nuke' && myFlamers < 3 && this.decisionN % 4 === 0) infItem = 'flamer';
+      else if (docId === 'shadow_raider' && hasRadar && mySnipers < 3 && this.decisionN % 5 === 0) infItem = 'sniper';
       else if (!isEasy && hasRadar && (foeGarrisoned || this.personality.id === 'tech') && mySnipers < 2 && this.decisionN % 8 === 0) infItem = 'sniper';
       else if (!isEasy && this.personality.id === 'guerrilla' && myFlamers < 2 && this.decisionN % 6 === 0) infItem = 'flamer';
       w.issueCommand(s, { type: 'produce', item: infItem });

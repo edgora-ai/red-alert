@@ -7,6 +7,7 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { buildUnitModel, makeWreck } from './models.js';
+import { canCombatUnitScrap } from '../sim/tricks.js';
 import { spawnCookoffJet } from './weaponVfx.js';
 import { applyWorldFog } from './terrain.js';
 
@@ -58,7 +59,7 @@ export class WreckManager {
     let salvagerSelected = false;
     for (const sid of selection || []) {
       const su = world.entities.get(sid);
-      if (su && (su.type === 'engineer' || su.type === 'harvester')) { salvagerSelected = true; break; }
+      if (su && (su.type === 'engineer' || su.type === 'harvester' || canCombatUnitScrap(su))) { salvagerSelected = true; break; }
     }
     const liveWrecks = new Set();
     for (const wk of world.wrecks || []) {
