@@ -559,10 +559,10 @@ export class Input {
     }
     const tile = w.tileAt(Math.floor(wx), Math.floor(wy));
     if (tile === T.ORE && units.some(u => u.type === 'harvester')) {
-      // 点到矿区：矿车去采矿，其余选中单位移动到同一点（经典红警行为）
+      // 点到矿区：矿车去采矿并记住分矿坐标，其余选中单位移动到同一点（经典红警行为）
       const harvIds = units.filter(u => u.type === 'harvester').map(u => u.id);
       const otherIds = ids.filter(id => !harvIds.includes(id));
-      w.issueCommand(me, { type: 'harvest', ids: harvIds, queued });
+      w.issueCommand(me, { type: 'harvest', ids: harvIds, x: wx, y: wy, queued });
       if (otherIds.length) w.issueCommand(me, { type: 'move', ids: otherIds, x: wx, y: wy, queued });
       this.game.markers.push({ x: wx, y: wy, type: 'move', ttl: 30, max: 30 });
       return;
@@ -951,18 +951,70 @@ export class Input {
     this.game.userCam = true;
   }
 
+  // V73 职业 RTS 编队绑定：有单位优先编单位，纯选建筑（兵营/战车工厂/基地/雷达）亦可绑入 1..9 热键！
+  // steal=true（Ctrl+Shift+1..9）：SC2 风格「夺取编队」，将所选单位从其它编队自动剥离再归入目标编队
+  bindControlGroup(digit, { append = false, steal = false } = {}) {
+    const w = this.world, me = w.localSide;
+    const uIds = this.selectedUnits().map(u => u.id);
+    const bIds = uIds.length ? [] : this.selectedBuildings().map(b => b.id);
+    const pickIds = uIds.length ? uIds : bIds;
+    if (!pickIds.length) {
+      if (!append) delete this.groups[digit];
+      return false;
+    }
+    if (steal) {
+      const stolen = new Set(pickIds);
+      for (const k of Object.keys(this.groups)) {
+        if (k === digit || !this.groups[k]?.length) continue;
+        const left = this.groups[k].filter(id => !stolen.has(id));
+        if (left.length) this.groups[k] = left;
+        else delete this.groups[k];
+      }
+    }
+    if (append) {
+      const prev = (this.groups[digit] || []).filter(id => {
+        const e = w.entities.get(id);
+        return e && !e.dead && e.side === me;
+      });
+      const merged = [...new Set([...prev, ...pickIds])];
+      this.groups[digit] = merged;
+      this.game.selection = new Set(merged);
+    } else {
+      this.groups[digit] = [...pickIds];
+    }
+    this.sound?.play?.({ type: 'select', heavy: bIds.length > 0 });
+    if (steal) {
+      w.messages.push({ side: me, text: `✦ 已夺取编入第 ${digit} 编队（已从原编队剥离）`, ttl: 95 });
+    }
+    return true;
+  }
+
   selectControlGroup(k, forceFocus = false) {
     const w = this.world, me = w.localSide;
     if (!this.groups[k]?.length) return false;
-    this.groups[k] = this.groups[k].filter(id => w.entities.get(id)?.side === me);
-    if (!this.groups[k].length) return false;
-    this.game.selection = new Set(this.groups[k]);
-    const grpUnits = this.groups[k].map(id => w.entities.get(id)).filter(u => u?.kind === 'unit');
-    this.sound.play({
-      type: 'select',
-      heavy: grpUnits.some(u => !w.unitDef(u)?.inf),
-      unitClass: pickGroupVoiceClass(grpUnits, u => w.unitDef(u)),
+    this.groups[k] = this.groups[k].filter(id => {
+      const e = w.entities.get(id);
+      return e && !e.dead && e.side === me;
     });
+    if (!this.groups[k].length) { delete this.groups[k]; return false; }
+    this.game.selection = new Set(this.groups[k]);
+    const entities = this.groups[k].map(id => w.entities.get(id)).filter(Boolean);
+    const grpUnits = entities.filter(e => e.kind === 'unit');
+    const grpBlds = entities.filter(e => e.kind === 'building');
+    this.sound?.play?.({
+      type: 'select',
+      heavy: grpBlds.length > 0 || grpUnits.some(u => !w.unitDef(u)?.inf),
+      unitClass: grpUnits.length ? pickGroupVoiceClass(grpUnits, u => w.unitDef(u)) : undefined,
+    });
+    // 纯建筑生产热键：自动切到对应建造页签（4=兵营→步兵，5=车厂→载具，6=基地→建筑，7=雷达→科技）
+    if (!grpUnits.length && grpBlds.length && typeof document !== 'undefined') {
+      const leadType = grpBlds[0].type;
+      const tab = leadType === 'barracks' ? 'infantry'
+        : leadType === 'factory' ? 'vehicles'
+        : leadType === 'radar' ? 'tech'
+        : leadType === 'yard' ? 'buildings' : null;
+      if (tab) document.querySelector(`.tab[data-tab="${tab}"]`)?.click();
+    }
     const now2 = performance.now();
     if (forceFocus || (this.lastGroup === k && now2 - this.lastGroupT < 350)) {
       const sel2 = [...this.game.selection].map(id => w.entities.get(id)).filter(Boolean);
@@ -1211,18 +1263,12 @@ export class Input {
               }
               e.preventDefault?.();
             } else if (e.ctrlKey || e.metaKey) {
-              this.groups[digit] = ids;
+              // V73: Ctrl+1..9 编队（支持建筑与部队）；Ctrl+Shift+1..9 夺取编队（从原编队剥离再归入新队）
+              this.bindControlGroup(digit, { append: false, steal: !!e.shiftKey });
               e.preventDefault?.();
-            } else if (e.shiftKey && ids.length) {
-              // PR #39 职业 RTS Shift+1..9：将当前选中增援部队无损追加合并进编队（自动剔除阵亡与去重）
-              const prev = (this.groups[digit] || []).filter(id => {
-                const u = w.entities.get(id);
-                return u && !u.dead && u.side === w.localSide;
-              });
-              const merged = [...new Set([...prev, ...ids])];
-              this.groups[digit] = merged;
-              this.game.selection = new Set(merged);
-              this.sound?.play?.({ type: 'select' });
+            } else if (e.shiftKey) {
+              // PR #39+V73 职业 RTS Shift+1..9：将当前选中增援部队或生产建筑无损追加合并进编队
+              this.bindControlGroup(digit, { append: true, steal: false });
               e.preventDefault?.();
             } else {
               this.selectControlGroup(digit, false);

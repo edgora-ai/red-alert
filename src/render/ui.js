@@ -2174,7 +2174,9 @@ export class UI {
       const hpPct = Math.round(alive.reduce((s, e) => s + e.hp, 0) * 100 / Math.max(1, alive.reduce((s, e) => s + e.maxHp, 0)));
       const selMatch = alive.length === this.game.selection.size && alive.every(e => this.game.selection.has(e.id));
       const lead = alive.find(e => ['titan', 'apoc', 'carrier', 'kirov', 'prism'].includes(e.type)) || alive[0];
-      const icon = lead.type === 'titan' ? '🤖' : lead.type === 'kirov' || lead.type === 'carrier' || UNITS[lead.type]?.fly ? '✈'
+      const icon = lead.kind === 'building'
+        ? (lead.type === 'yard' ? '🏛' : lead.type === 'radar' ? '📡' : BUILDINGS[lead.type]?.produces ? '🏭' : '🗼')
+        : lead.type === 'titan' ? '🤖' : lead.type === 'kirov' || lead.type === 'carrier' || UNITS[lead.type]?.fly ? '✈'
         : UNITS[lead.type]?.inf ? '⚔' : '🛡';
       activeEntries.push({ k, count: alive.length, hpPct, selMatch, icon, leadName: locItemName(lead.type, w.defOf(lead)?.name || lead.type) });
     }

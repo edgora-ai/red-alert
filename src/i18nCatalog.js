@@ -610,6 +610,10 @@ export function translateZhToEn(text) {
   if (mWaveClear) return `✦ WAVE ${mWaveClear[1]} CLEARED · +$${mWaveClear[2]}`;
   const mWaveDraft = text.match(/^✦ 第 (\d+) 波清场 · 肉鸽强化三选一$/);
   if (mWaveDraft) return `✦ WAVE ${mWaveDraft[1]} CLEARED · ROGUELIKE DRAFT`;
+  // V73 职业编队夺取提示
+  const mSteal = text.match(/^✦ 已夺取编入第 (\d) 编队（已从原编队剥离）$/);
+  if (mSteal) return `✦ Stolen into Group #${mSteal[1]} (detached from previous groups)`;
+
   const mWaveLoss = text.match(/^防线失守 · 成功守过 (\d+) 波$/);
   if (mWaveLoss) return `Base Overrun · Survived ${mWaveLoss[1]} Waves`;
   const mWaveStop = text.match(/^防线失守 · 止步第 (\d+) 波$/);
