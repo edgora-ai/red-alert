@@ -464,6 +464,30 @@ export const EN_TEXT_MAP = {
   '绝对武力终结沃尔科夫：空降老兵泰坦 + 14s 狂热 + 超武 -25s（铁腕 +1）': 'Overwhelming force: Drop Vet Titan + 14s Surge + Super -25s (Iron +1)',
   '极地超频': 'ARCTIC SURGE',
   '敌方核电殉爆 · 军费 +$2,000': 'ENEMY REACTOR DETONATED · +$2,000',
+  // V68 无尽生存与每日挑战全量英文补齐（16 项词条飘字、波次简报与提示）
+  '火力超载 +18%!': 'OVERLOAD +18% DMG!',
+  '纳米复合甲 +15% 减伤!': 'NANO ARMOR -15% DMG TAKEN!',
+  '+$1,400 · 采矿 +25%': '+$1,400 · MINING +25%',
+  '涡轮增压 +18% · 冷却减半': 'TURBO +18% SPD · -50% CD',
+  '超武已解禁 · 10s 就绪!': 'SUPERWEAPON UNLOCKED · READY IN 10s!',
+  '★ 全军光棱折射链激活!': '★ PRISM CHAIN +2 ACTIVE!',
+  '★ 防御塔高压 EMP 过载!': '★ TURRET EMP OVERLOAD ACTIVE!',
+  '★ 焦土铝热燃烧弹就绪!': '★ THERMITE NAPALM SHELLS ONLINE!',
+  '★ 敌军殉爆弹片连锁!': '★ SHRAPNEL CHAIN DETONATION!',
+  '★ 战地纳米吸能 18%!': '★ VAMPIRIC NANITES 18% ACTIVE!',
+  '★ 残骸蜂群孵化启动!': '★ WRECK DRONE SWARM ONLINE!',
+  '★ 轨道常备装甲连就绪!': '★ ORBITAL GARRISON DROP READY!',
+  '★ 狂热永动反应堆激活!': '★ SURGE PERPETUAL REACTOR ONLINE!',
+  '★ 赏金猎人 +$45/杀!': '★ BOUNTY HUNTER +$45/KILL!',
+  '★ 轨道轰炸协奏激活!': '★ ORBITAL BARRAGE SYMPHONY!',
+  'EVA · 无尽守城中枢': 'EVA · ENDLESS DEFENSE CORE',
+  '无尽波次防御战启动': 'ENDLESS SURVIVAL INITIATED',
+  '指挥官！敌军无尽装甲潮将在 15 秒后从北/东多路逼近。每清退一波即可触发肉鸽三选一永久强化！': 'Commander! Hostile armor waves inbound in 15s from multiple flanks. Clear each wave to draft a permanent Roguelike upgrade!',
+  '无尽生存模式 · 守卫基地': 'ENDLESS SURVIVAL · HOLD THE LINE',
+  '第 1 波将在 15 秒后袭来 · 可随时点击「立即召波」抢先赚取 $250': 'Wave 1 inbound in 15s — click Call Wave early for +$250 bonus',
+  '✦ 先手空投 · 开局肉鸽流派抉择': '✦ OPENING DROP · DRAFT YOUR BUILD',
+  '挑选质变流派核心或战术强化，构筑清屏化学反应！': 'Draft a build-defining core perk or tactical boost for explosive synergies!',
+  '肉鸽强化三选一已就绪！挑选质变词条迎接下一波': 'Roguelike 3-card upgrade ready! Pick a synergy perk for the next wave',
 };
 
 export function translateZhToEn(text) {
@@ -647,6 +671,21 @@ export function translateZhToEn(text) {
   }
   const mCoils = text.match(/^磁暴电网瘫痪 6 秒（(\d+) 座防塔离线）！轨道增援泰坦抵达！$/);
   if (mCoils) return `Tesla Grid blacked out for 6s (${mCoils[1]} turrets offline)! Orbital Titan reinforcements landed!`;
+  // V68 无尽生存动态波次模板
+  const mSurvEarlyCall = text.match(/^抢先召波 \+\$(\d+)$/);
+  if (mSurvEarlyCall) return `EARLY WAVE +$${mSurvEarlyCall[1]}`;
+  const mSurvBossWave = text.match(/^⚠ 第 (\d+) 波 · BOSS 终极重装压境！$/);
+  if (mSurvBossWave) return `⚠ WAVE ${mSurvBossWave[1]} · BOSS ASSAULT INBOUND!`;
+  const mSurvBossSub = text.match(/^(\d+) 个敌军单位多路来袭（含重型终极 Boss）· 守住基地！$/);
+  if (mSurvBossSub) return `${mSurvBossSub[1]} hostiles incoming on multiple flanks (Heavy Bosses) — Hold the base!`;
+  const mSurvNormWave = text.match(/^第 (\d+) 波敌军进攻！$/);
+  if (mSurvNormWave) return `WAVE ${mSurvNormWave[1]} INBOUND!`;
+  const mSurvNormSub = text.match(/^(\d+) 个作战单位从 (\d+) 路逼近防线$/);
+  if (mSurvNormSub) return `${mSurvNormSub[1]} hostile units advancing from ${mSurvNormSub[2]} flanks`;
+  const mSurvClear = text.match(/^✦ 第 (\d+) 波击退 · 赏金 \+\$(\d+)$/);
+  if (mSurvClear) return `✦ WAVE ${mSurvClear[1]} CLEARED · +$${mSurvClear[2]}`;
+  const mSurvDraft = text.match(/^✦ 第 (\d+) 波清场 · 肉鸽强化三选一$/);
+  if (mSurvDraft) return `✦ WAVE ${mSurvDraft[1]} CLEARED · DRAFT AN UPGRADE`;
   return text;
 }
 

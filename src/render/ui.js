@@ -2800,8 +2800,8 @@ export class UI {
   // V56 左上角与顶部中央动态无重叠排布器（杜绝超武倒计时×王牌栏、剧情横幅×子弹时间条任何组合撞车）
   layoutHudStacks() {
     if (typeof document === 'undefined') return;
-    layoutTopLeftHud(document);
     layoutTopCenterHud(document);
+    layoutTopLeftHud(document);
   }
 }
 
@@ -2814,18 +2814,26 @@ export function layoutTopLeftHud(doc) {
     { id: 'evaComms', fallbackH: 108, gap: 8 },
     { id: 'aceSquadBar', fallbackH: 52, gap: 8 },
   ];
-  // V58：计算顶部中央宽栏（电竞观战 #casterBar 或 720p 窄画布下的 #aimBanner）是否侵入左侧 386px 通道
+  // V58+V68：计算顶部中央栏（观战/火控/生存波次/剧情横幅/Boss 血条）是否侵入左侧 388px 通道，确保 720p 零重叠
   let leftBannerFloor = 0;
   const wrap = doc.getElementById?.('canvasWrap');
   const wrapW = wrap?.clientWidth || 1180;
-  for (const cid of ['casterBar', 'aimBanner']) {
+  const centerFallbacks = {
+    casterBar: { w: 740, top: 10, h: 86 },
+    aimBanner: { w: 440, top: 12, h: 44 },
+    survivalHUD: { w: 320, top: 10, h: 46 },
+    dramaBanner: { w: 420, top: 64, h: 66 },
+    bossBar: { w: 480, top: 56, h: 74 },
+  };
+  for (const cid of Object.keys(centerFallbacks)) {
     const cel = doc.getElementById?.(cid);
     if (!cel || cel.hidden || cel.classList?.contains?.('hidden')) continue;
-    const cw = (cel.offsetWidth && cel.offsetWidth > 4) ? cel.offsetWidth : (cid === 'casterBar' ? 740 : 440);
+    const fb = centerFallbacks[cid];
+    const cw = (cel.offsetWidth && cel.offsetWidth > 4) ? cel.offsetWidth : fb.w;
     const leftEdge = (wrapW - cw) * 0.5;
-    if (leftEdge < 388) {
-      const cTop = parseInt(cel.style?.top, 10) || (cid === 'casterBar' ? 10 : 12);
-      const ch = (cel.offsetHeight && cel.offsetHeight > 4) ? cel.offsetHeight : (cid === 'casterBar' ? 86 : 44);
+    if (leftEdge < 392) {
+      const cTop = parseInt(cel.style?.top, 10) || fb.top;
+      const ch = (cel.offsetHeight && cel.offsetHeight > 4) ? cel.offsetHeight : fb.h;
       leftBannerFloor = Math.max(leftBannerFloor, cTop + ch + 8);
     }
   }
@@ -2850,12 +2858,14 @@ export function layoutTopCenterHud(doc) {
   const casterEl = doc.getElementById?.('casterBar');
   const survEl = doc.getElementById?.('survivalHUD');
   const slowEl = doc.getElementById?.('slowMoBanner');
+  const bossEl = doc.getElementById?.('bossBar');
   const aimEl = doc.getElementById?.('aimBanner');
   const dramaEl = doc.getElementById?.('dramaBanner');
   const objOpen = !!(objEl && !objEl.hidden);
   const casterOpen = !!(casterEl && !casterEl.hidden && !casterEl.classList?.contains?.('hidden'));
   const survOpen = !!(survEl && !survEl.hidden);
   const slowOpen = !!(slowEl && !slowEl.hidden);
+  const bossOpen = !!(bossEl && !bossEl.hidden);
   const aimOpen = !!(aimEl && !aimEl.hidden);
   const tops = {};
   let y = 10;
@@ -2884,6 +2894,12 @@ export function layoutTopCenterHud(doc) {
     if (slowEl.style) slowEl.style.top = `${slowTop}px`;
     tops.slowMoBanner = slowTop;
     y = slowTop + ((slowEl.offsetHeight && slowEl.offsetHeight > 4) ? slowEl.offsetHeight : 28) + 6;
+  }
+  if (bossOpen) {
+    const bossTop = Math.max(10, y);
+    if (bossEl.style) bossEl.style.top = `${bossTop}px`;
+    tops.bossBar = bossTop;
+    y = bossTop + ((bossEl.offsetHeight && bossEl.offsetHeight > 4) ? bossEl.offsetHeight : 74) + 6;
   }
   if (aimOpen) {
     const aimTop = Math.max(12, y);
