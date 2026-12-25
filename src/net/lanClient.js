@@ -1,4 +1,5 @@
 // PR #20 浏览器端局域网 WebSocket 客户端（同源自动探测 /ws，支持指定局域网主机 IP 连接、RTT 测速与房间状态同步）
+import { isEn } from '../i18n.js';
 
 export function defaultLanWsUrl() {
   if (typeof location === 'undefined' || !location.host) return 'ws://localhost:8080/ws';
@@ -41,7 +42,7 @@ export class LanClient {
       ws = new WebSocket(this.url);
     } catch (err) {
       this.setState('disconnected');
-      this.handlers.onError?.(err.message || '无法连接局域网主机');
+      this.handlers.onError?.(err.message || (isEn() ? 'Cannot connect to LAN host' : '无法连接局域网主机'));
       return;
     }
     this.ws = ws;
@@ -123,7 +124,7 @@ export class LanClient {
 
     ws.onerror = () => {
       if (this.ws !== ws) return;
-      this.handlers.onError?.('无法连接局域网主机（请先运行 npm run lan）');
+      this.handlers.onError?.(isEn() ? 'Cannot connect to LAN host (run: npm run lan)' : '无法连接局域网主机（请先运行 npm run lan）');
     };
 
     ws.onclose = () => {
