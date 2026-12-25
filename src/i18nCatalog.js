@@ -1,5 +1,6 @@
 // PR #18 完整局内双语词库（全 22 单位 / 13 建筑 / 8 科技 / 指挥官技能 / 英雄大招 / 星核模组 / 三幕剧情 / 战报 / 手册）
 // 纯数据模块，无 DOM 依赖，严格保证英文模式全链路零中文残留。
+import { UNITS, BUILDINGS, UPGRADES } from './config.js';
 
 export const EN_ITEMS = {
   // 22 Units
@@ -476,6 +477,24 @@ export function translateZhToEn(text) {
   if (mCamSave) return `📍 Camera bookmark #${mCamSave[1]} saved (press Alt+${mCamSave[2]} to jump)`;
   const mCamEmpty = text.match(/^📍 镜头书签 #(\d+) 未设（Shift\+Alt\+(\d+) 保存当前视角）$/);
   if (mCamEmpty) return `📍 Camera bookmark #${mCamEmpty[1]} empty (press Shift+Alt+${mCamEmpty[2]} to save)`;
+  // V56：通用生产/研发/遇袭/迷雾防御塔等动态顶栏消息全自动英文映射，杜绝局内切 EN 残留汉字
+  const enItemByZh = zhName => {
+    for (const [k, def] of Object.entries(UNITS)) if (def?.name === zhName) return EN_ITEMS[k] || zhName;
+    for (const [k, def] of Object.entries(BUILDINGS)) if (def?.name === zhName) return EN_ITEMS[k] || zhName;
+    for (const [k, def] of Object.entries(UPGRADES)) if (def?.name === zhName) return EN_ITEMS[k] || zhName;
+    return zhName;
+  };
+  const mTrained = text.match(/^(.+?)\s+训练完成$/);
+  if (mTrained) return `${enItemByZh(mTrained[1])} trained`;
+  const mBldReady = text.match(/^(.+?)\s+已就绪，点击地图放置$/);
+  if (mBldReady) return `${enItemByZh(mBldReady[1])} ready — click map to deploy`;
+  const mTechDone = text.match(/^(.+?)\s+研发完成[！!]?$/);
+  if (mTechDone) return `${enItemByZh(mTechDone[1])} research complete!`;
+  const mFogTurret = text.match(/^⚠ 目标区域疑似有 (\d+) 座敌方防御塔/);
+  if (mFogTurret) return `⚠ Intel: ~${mFogTurret[1]} hostile turrets near target (in Fog)`;
+  if (text.includes('我方部队遭到攻击')) return 'Warning: Our forces are under attack!';
+  if (text.includes('基地遭到攻击')) return 'Warning: Base is under attack!';
+  if (text.startsWith('✦ 战术抉择已执行：')) return '✦ Tactical doctrine choice executed!';
   return text;
 }
 

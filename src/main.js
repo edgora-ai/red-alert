@@ -871,6 +871,7 @@ function switchLanguage(nextLang = null, audition = false) {
   if (document.getElementById('lanDialog')?.open) lanLobby?.refresh?.();
   updateRules();
   ui?.refreshLanguage?.();
+  drama?.refreshLanguage?.();
   if (onboarding?.active) onboarding.renderStep();
   const preloadText = document.getElementById('preloadText');
   if (preloadText && document.getElementById('preloadStatus')?.classList.contains('ready')) {

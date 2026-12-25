@@ -152,6 +152,11 @@ export class OnboardingCoach {
     const w = this.world;
     const step = ONBOARD_STEPS[this.index];
     if (!step) return;
+    // V56：战中三选一浮层弹出时自动暂避隐藏新手卡，杜绝底部重叠遮字
+    if (this.card) {
+      const choiceOpen = !!(w.rewards?.pendingChoice && !w.winner && !w.observing && !w.replaying);
+      this.card.hidden = choiceOpen;
+    }
 
     if (step.id === 'select_move') {
       const hasSel = (this.game?.selection?.size || 0) > 0;
