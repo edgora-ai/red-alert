@@ -1264,6 +1264,9 @@ export class UI {
     }
     this.timer = 5;
     this.update();
+    if (this.overlayShown && w?.winner && this.el.overlay && !this.el.overlay.classList.contains('hidden')) {
+      this.renderDebriefOverlay(w, this._debriefOutcomeMeta);
+    }
   }
 
   syncKeybindLabels() {
@@ -1836,69 +1839,78 @@ export class UI {
     if (w.winner && !w.replaying && !this.overlayShown) {
       this.overlayShown = true;
       const savedReplay = this.game.onMatchEnded?.();
-      const en = isEn();
       this.el.overlay.classList.remove('hidden');
-      const won = w.winner === w.teamOf(me);
-      const state = w.winner === 'draw' ? 'draw' : (!w.humanSide || won ? 'win' : 'lose');
-      const outcome = !w.humanSide ? (en ? 'WINS' : '获胜') : won ? (en ? 'VICTORY' : '胜利') : (en ? 'DEFEAT' : '战败');
-      this.el.overlay.dataset.outcome = state;
-      if (this.el.overlayCrest) {
-        this.el.overlayCrest.innerHTML = debriefCrestSvg(state);
-        this.el.overlayCrest.className = `crest-${state}`;
-      }
-      if (this.el.overlaySub) {
-        this.el.overlaySub.textContent = w.dailyChallenge
-          ? (en
-            ? `📅 DAILY CHALLENGE · ${w.dailyChallenge.dateKey} · SCORE ×${w.dailyChallenge.scoreMul}`
-            : `📅 每日战区挑战 · ${w.dailyChallenge.dateKey} · 积分倍率 ×${w.dailyChallenge.scoreMul}`)
-          : w.campaignState
-            ? `${locText(w.campaignState.act)} · ${locText(w.campaignState.name)} · ${locText(w.winReason || (en ? 'Operation Complete' : '行动结束'))}`
-            : `${locText(w.mode?.name || (en ? 'Skirmish' : '战区对抗'))} · ${locText(w.winReason || (en ? 'Debrief' : '作战结算'))}`;
-      }
-      this.el.overlayText.textContent = w.winner === 'draw' ? (en ? 'DRAW' : '战局平手')
-        : w.mode?.survival ? (en ? `SURVIVED ${w.survivalState?.wavesCleared || 0} WAVES` : `无尽生存 · 守过 ${w.survivalState?.wavesCleared || 0} 波`)
-        : w.campaignState && won ? (en ? `${locText(w.campaignState.act)} VICTORY` : `${w.campaignState.act} 凯旋`)
-        : w.humanSide && !won ? (en ? `DEFEAT · TEAM ${w.sides[w.winner].team} WINS` : `战败 · ${w.sides[w.winner].team} 队获胜`)
-        : (en ? `TEAM ${w.sides[w.winner].team} ${outcome}` : `${w.sides[w.winner].team} 队${outcome}`);
-      this.el.overlayText.className = state === 'draw' ? '' : state;
-      if (this.el.overlayRank) {
-        const rank = computeMatchRank(w);
-        this.el.overlayRank.className = `rank-${rank.tone}`;
-        this.el.overlayRank.innerHTML = `<b>${rank.grade}</b><small>${rank.label}</small>`;
-        const { newlyUnlocked, meritEarned = 0 } = recordMatchResult(w, rank);
-        this.game.onCareerUpdated?.();
-        if (this.el.overlayMerit) {
-          this.el.overlayMerit.hidden = meritEarned <= 0;
-          if (meritEarned > 0) {
-            this.el.overlayMerit.innerHTML = en
-              ? `<strong>⚡ +${meritEarned} WAR MERIT</strong><small>Upgrade Commander Talents in the Lobby Workshop</small>`
-              : `<strong>⚡ 战局嘉奖 +${meritEarned} 军功点</strong><small>返回大厅点击「天赋·勋章」永久升级指挥官天赋</small>`;
-          }
-        }
-        if (this.el.overlayMedals) {
-          this.el.overlayMedals.hidden = newlyUnlocked.length === 0;
-          if (newlyUnlocked.length) {
-            const md = dict().medals;
-            this.el.overlayMedals.innerHTML = `<span class="om-label">${en ? '✦ NEW MEDAL' : '✦ 解锁新勋章'}</span>`
-              + newlyUnlocked.map(m => `<span class="om-pill" title="${md[m.id]?.[1] || m.desc}">${m.icon} ${md[m.id]?.[0] || m.name}</span>`).join('');
-          }
-        }
-      }
+      const rank = computeMatchRank(w);
+      const outcomeMeta = this.el.overlayRank ? recordMatchResult(w, rank) : { newlyUnlocked: [], meritEarned: 0 };
+      this._debriefOutcomeMeta = outcomeMeta;
+      if (this.el.overlayRank) this.game.onCareerUpdated?.();
+      this.renderDebriefOverlay(w, outcomeMeta);
       if (this.el.watchReplayBtn) this.el.watchReplayBtn.hidden = !savedReplay;
       if (this.el.copyReplayBtn) this.el.copyReplayBtn.hidden = !savedReplay;
-      if (this.el.nextMissionBtn) {
-        const curIdx = w.campaignState ? CAMPAIGN_ORDER.indexOf(w.campaignState.missionId) : -1;
-        const nextId = won && curIdx >= 0 ? CAMPAIGN_ORDER[curIdx + 1] : null;
-        this.el.nextMissionBtn.hidden = !nextId;
-        if (nextId) {
-          const nm = CAMPAIGN_MISSIONS[nextId];
-          this.el.nextMissionBtn.textContent = en
-            ? `NEXT ACT · ${locText(nm.act)} ${locText(nm.name)} →`
-            : `进入下一幕 · ${nm.act}《${nm.name}》 →`;
+    }
+  }
+
+  // V72: 战报结算覆盖层独立渲染（支持结算弹窗打开期间即时切换中英文且不重复记入生涯/军功）
+  renderDebriefOverlay(w, outcomeMeta = null) {
+    const me = w.localSide;
+    const en = isEn();
+    const won = w.winner === w.teamOf(me);
+    const state = w.winner === 'draw' ? 'draw' : (!w.humanSide || won ? 'win' : 'lose');
+    const outcome = !w.humanSide ? (en ? 'WINS' : '获胜') : won ? (en ? 'VICTORY' : '胜利') : (en ? 'DEFEAT' : '战败');
+    this.el.overlay.dataset.outcome = state;
+    if (this.el.overlayCrest) {
+      this.el.overlayCrest.innerHTML = debriefCrestSvg(state);
+      this.el.overlayCrest.className = `crest-${state}`;
+    }
+    if (this.el.overlaySub) {
+      this.el.overlaySub.textContent = w.dailyChallenge
+        ? (en
+          ? `📅 DAILY CHALLENGE · ${w.dailyChallenge.dateKey} · SCORE ×${w.dailyChallenge.scoreMul}`
+          : `📅 每日战区挑战 · ${w.dailyChallenge.dateKey} · 积分倍率 ×${w.dailyChallenge.scoreMul}`)
+        : w.campaignState
+          ? `${locText(w.campaignState.act)} · ${locText(w.campaignState.name)} · ${locText(w.winReason || (en ? 'Operation Complete' : '行动结束'))}`
+          : `${locText(w.mode?.name || (en ? 'Skirmish' : '战区对抗'))} · ${locText(w.winReason || (en ? 'Debrief' : '作战结算'))}`;
+    }
+    this.el.overlayText.textContent = w.winner === 'draw' ? (en ? 'DRAW' : '战局平手')
+      : w.mode?.survival ? (en ? `SURVIVED ${w.survivalState?.wavesCleared || 0} WAVES` : `无尽生存 · 守过 ${w.survivalState?.wavesCleared || 0} 波`)
+      : w.campaignState && won ? (en ? `${locText(w.campaignState.act)} VICTORY` : `${w.campaignState.act} 凯旋`)
+      : w.humanSide && !won ? (en ? `DEFEAT · TEAM ${w.sides[w.winner].team} WINS` : `战败 · ${w.sides[w.winner].team} 队获胜`)
+      : (en ? `TEAM ${w.sides[w.winner].team} ${outcome}` : `${w.sides[w.winner].team} 队${outcome}`);
+    this.el.overlayText.className = state === 'draw' ? '' : state;
+    if (this.el.overlayRank) {
+      const rank = computeMatchRank(w);
+      this.el.overlayRank.className = `rank-${rank.tone}`;
+      this.el.overlayRank.innerHTML = `<b>${rank.grade}</b><small>${rank.label}</small>`;
+      const { newlyUnlocked = [], meritEarned = 0 } = outcomeMeta || {};
+      if (this.el.overlayMerit) {
+        this.el.overlayMerit.hidden = meritEarned <= 0;
+        if (meritEarned > 0) {
+          this.el.overlayMerit.innerHTML = en
+            ? `<strong>⚡ +${meritEarned} WAR MERIT</strong><small>Upgrade Commander Talents in the Lobby Workshop</small>`
+            : `<strong>⚡ 战局嘉奖 +${meritEarned} 军功点</strong><small>返回大厅点击「天赋·勋章」永久升级指挥官天赋</small>`;
         }
       }
-      this.el.statsGrid.innerHTML = resultTable(w);
+      if (this.el.overlayMedals) {
+        this.el.overlayMedals.hidden = newlyUnlocked.length === 0;
+        if (newlyUnlocked.length) {
+          const md = dict().medals;
+          this.el.overlayMedals.innerHTML = `<span class="om-label">${en ? '✦ NEW MEDAL' : '✦ 解锁新勋章'}</span>`
+            + newlyUnlocked.map(m => `<span class="om-pill" title="${md[m.id]?.[1] || m.desc}">${m.icon} ${md[m.id]?.[0] || m.name}</span>`).join('');
+        }
+      }
     }
+    if (this.el.nextMissionBtn) {
+      const curIdx = w.campaignState ? CAMPAIGN_ORDER.indexOf(w.campaignState.missionId) : -1;
+      const nextId = won && curIdx >= 0 ? CAMPAIGN_ORDER[curIdx + 1] : null;
+      this.el.nextMissionBtn.hidden = !nextId;
+      if (nextId) {
+        const nm = CAMPAIGN_MISSIONS[nextId];
+        this.el.nextMissionBtn.textContent = en
+          ? `NEXT ACT · ${locText(nm.act)} ${locText(nm.name)} →`
+          : `进入下一幕 · ${nm.act}《${nm.name}》 →`;
+      }
+    }
+    this.el.statsGrid.innerHTML = resultTable(w);
   }
 
   updateSurvival() {

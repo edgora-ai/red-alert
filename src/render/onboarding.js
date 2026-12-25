@@ -63,9 +63,10 @@ export class OnboardingCoach {
     this.active = false;
     this.index = 0;
     this.highlightedEl = null;
-    this.initBuilt = world?.stats?.player?.built || 0;
-    this.initPowers = world?.stats?.player?.powersUsed || 0;
-    this.initKills = world?.stats?.player?.kills || 0;
+    const me = this.meSide();
+    this.initBuilt = world?.stats?.[me]?.built || 0;
+    this.initPowers = world?.stats?.[me]?.powersUsed || 0;
+    this.initKills = world?.stats?.[me]?.kills || 0;
 
     if (this.skipBtn) this.skipBtn.onclick = () => this.dismiss();
     if (this.doneBtn) this.doneBtn.onclick = () => this.complete();
@@ -77,12 +78,17 @@ export class OnboardingCoach {
     }
   }
 
+  meSide() {
+    return this.world?.humanSide || this.world?.localSide || 'player';
+  }
+
   start() {
     this.active = true;
     this.index = 0;
-    this.initBuilt = this.world?.stats?.player?.built || 0;
-    this.initPowers = this.world?.stats?.player?.powersUsed || 0;
-    this.initKills = this.world?.stats?.player?.kills || 0;
+    const me = this.meSide();
+    this.initBuilt = this.world?.stats?.[me]?.built || 0;
+    this.initPowers = this.world?.stats?.[me]?.powersUsed || 0;
+    this.initKills = this.world?.stats?.[me]?.kills || 0;
     this.renderStep();
   }
 
@@ -107,9 +113,17 @@ export class OnboardingCoach {
   complete() {
     setOnboardingDone(true, this.storage);
     const w = this.world;
-    if (w && !w.winner && !w.observing && w.humanSide) {
+    // V72: 联机/回放绝不擅自本地改写资金（严守锁步与回放确定性）
+    if (w && !w.winner && !w.observing && !w.replaying && !this.game?.isLan && w.humanSide) {
       w.credits[w.humanSide] += 300;
-      w.events.push({ type: 'dramaBanner', level: 'gold', title: '✦ 新手战术特训完成 · +$300', sub: '你已掌握核心指挥流程，祝旗开得胜！' });
+      w.events.push({
+        type: 'dramaBanner',
+        level: 'gold',
+        title: '✦ 新手战术特训完成 · +$300',
+        sub: '你已掌握核心指挥流程，祝旗开得胜！',
+        titleEn: '✦ BASIC TRAINING COMPLETE · +$300',
+        subEn: 'Core command loop mastered — good luck, Commander!',
+      });
       w.events.push({ type: 'ready', kind: 'building' });
     }
     this.hide();
@@ -158,21 +172,24 @@ export class OnboardingCoach {
       this.card.hidden = choiceOpen;
     }
 
+    const me = this.meSide();
+    const myStats = w.stats?.[me];
     if (step.id === 'select_move') {
       const hasSel = (this.game?.selection?.size || 0) > 0;
-      const hasMoved = w.unitsOf('player').some(u => u.weapon && u.order && u.order.type !== 'idle');
+      const hasMoved = w.unitsOf(me).some(u => u.weapon && u.order && u.order.type !== 'idle');
       if (hasSel && hasMoved) this.advance();
     } else if (step.id === 'produce_build') {
-      const builtGrew = (w.stats.player.built || 0) > this.initBuilt;
-      const queued = w.buildingsOf('player').some(b => b.queue?.length > 0) || !!w.sides.player.placing;
+      const builtGrew = (myStats?.built || 0) > this.initBuilt;
+      const queued = w.buildingsOf(me).some(b => b.queue?.length > 0) || !!w.sides?.[me]?.placing;
       if (builtGrew || queued) this.advance();
     } else if (step.id === 'cast_skill') {
-      const usedPower = (w.stats.player.powersUsed || 0) > this.initPowers;
-      const usedRift = !!(w.rift?.pilots?.player?.unit && (w.rift.pilots.player.unit.blinkReady > 0 || w.rift.pilots.player.unit.fieldReady > 0));
-      const usedSuper = (w.stats.player.superFired || 0) > 0;
+      const usedPower = (myStats?.powersUsed || 0) > this.initPowers;
+      const pilotUnit = w.rift?.pilots?.[me]?.unit;
+      const usedRift = !!(pilotUnit && (pilotUnit.blinkReady > 0 || pilotUnit.fieldReady > 0));
+      const usedSuper = (myStats?.superFired || 0) > 0;
       if (usedPower || usedRift || usedSuper) this.advance();
     } else if (step.id === 'surge_finish') {
-      const gotKill = (w.stats.player.kills || 0) > this.initKills;
+      const gotKill = (myStats?.kills || 0) > this.initKills;
       const surged = (w.rewards?.surgeActiveUntil || 0) > w.tickCount;
       if (gotKill || surged) this.complete();
     }
