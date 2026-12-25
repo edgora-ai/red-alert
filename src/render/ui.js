@@ -216,7 +216,7 @@ export function collectActiveBoss(world, side = world?.localSide, en = false) {
   for (const e of world.entities.values()) {
     if (e.dead || e.kind !== 'unit' || !world.hostile(side, e.side)) continue;
     if (!e.isBoss && !(e.bossPhase >= 2) && !e.telegraph) continue;
-    if (!visibleToPlayer(world, e)) continue;
+    if (!(world.observing || world.replaying) && !visibleToPlayer(world, e)) continue;
     const score = (e.telegraph ? 4000 : 0) + ((e.bossPhase || 0) >= 2 ? 2000 : 0) + (e.isBoss ? 1000 : 0) + (e.maxHp || 0);
     if (score > bestScore) { bestScore = score; best = e; }
   }
@@ -1361,8 +1361,8 @@ export class UI {
   showStreak(label, sub = '', tier = 2) {
     const el = this.el.killFeed;
     if (!el) return;
-    this.el.killTitle.textContent = label;
-    this.el.killSub.textContent = sub;
+    this.el.killTitle.textContent = locText(label);
+    this.el.killSub.textContent = locText(sub);
     el.className = `tier-${Math.min(5, Math.max(2, tier))}`;
     clearTimeout(this.streakTimer);
     this.streakTimer = setTimeout(() => el.classList.add('hidden'), 2600);
@@ -2742,8 +2742,9 @@ export class UI {
         <div class="bb-cast-track"><i style="width:${boss.telegraph.pct}%"></i><span>⚠ ${esc(boss.telegraph.label)} · ${boss.telegraph.remSec}s · ${en ? '[X] Scatter / EMP Interrupt' : '[X] 智能散兵 / EMP 可打断'}</span></div>
         ${boss.canQuickEmp ? `<button type="button" class="bb-emp" data-boss-emp="1">⚡ ${en ? 'EMP [F3]' : 'EMP 打断 [F3]'}</button>` : ''}
       </div>` : '';
+    const portraitKey = boss.unitType === 'vanguard' || boss.unitType === 'titan' ? 'hero_allied' : 'hero_soviet';
     el.innerHTML = `
-      <div class="bb-ico">${portraitSvg('hero_soviet')}</div>
+      <div class="bb-ico">${portraitSvg(portraitKey)}</div>
       <div class="bb-main">
         <div class="bb-head">
           <strong class="bb-title">${esc(boss.title)}</strong>

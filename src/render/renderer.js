@@ -1230,7 +1230,9 @@ export class Renderer {
       }
     }
     if (w.mapType === 'river') this.buildBridges(w);
-    this.arena = w.rift ? new RiftScene(w, this.worldFog?.uniforms) : null;
+    this.arena = w.rift
+      ? new RiftScene(w, this.worldFog?.uniforms, (x, z) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, z)) : 0))
+      : null;
     if (this.arena) {
       this.scene.add(this.arena.group);
       this.terrainLayers.push(this.arena.group);
@@ -6763,7 +6765,7 @@ export class Renderer {
     // V47/V48 旗舰 / Boss 地面红色蓄力预警圈（1.8s 收缩读条 + 世界坐标倒计时与可打断标签）
     for (const e of w.entities.values()) {
       if (e.dead || e.kind !== 'unit' || !e.telegraph) continue;
-      if (!w.spectating && !visibleToPlayer(w, e)) continue;
+      if (!(w.observing || w.replaying) && !visibleToPlayer(w, e)) continue;
       const tg = e.telegraph;
       const frac = 1 - Math.min(1, Math.max(0, tg.ttl / Math.max(1, tg.max || 54)));
       const remSec = Math.max(0.1, tg.ttl / TICK_RATE).toFixed(1);

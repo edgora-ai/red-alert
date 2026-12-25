@@ -488,6 +488,18 @@ export const EN_TEXT_MAP = {
   '✦ 先手空投 · 开局肉鸽流派抉择': '✦ OPENING DROP · DRAFT YOUR BUILD',
   '挑选质变流派核心或战术强化，构筑清屏化学反应！': 'Draft a build-defining core perk or tactical boost for explosive synergies!',
   '肉鸽强化三选一已就绪！挑选质变词条迎接下一波': 'Roguelike 3-card upgrade ready! Pick a synergy perk for the next wave',
+  // V69 星核争夺全量英文补齐（连杀播报 / 终极裂变 / 能量核 / 战术模组）
+  '✦ 终极技「星穹裂变」充能完毕！按 Tab 选点释放': '✦ STAR NOVA 100% READY! Press [Tab] to target',
+  '双杀 · DOUBLE KILL': 'DOUBLE KILL',
+  '三杀 · TRIPLE KILL': 'TRIPLE KILL',
+  '四杀 · QUADRA KILL': 'QUADRA KILL',
+  '五杀 · PENTA KILL': 'PENTA KILL',
+  '主宰战场 · UNSTOPPABLE': 'UNSTOPPABLE',
+  '击坠敌方指挥机': 'ENEMY FALCON DOWN',
+  '白隼冷却 -2s · 星核充能加速': 'Falcon Cooldown -2s · Nova Charge Boosted',
+  '✦ 战术能量核已投放 · 抢夺获 +$300 与 30% 终极充能': '✦ TACTICAL ENERGY ORB DROPPED · Capture for +$300 & +30% Nova Charge',
+  '⚠ 敌方白隼启动星穹裂变，注意规避预警圈！': '⚠ Enemy Falcon triggered Star Nova — Evacuate the blast zone!',
+  '星核已转移 · 按 U 集结部队': 'Star Rift Relocated — Press [U] to rally forces',
 };
 
 export function translateZhToEn(text) {
@@ -686,6 +698,27 @@ export function translateZhToEn(text) {
   if (mSurvClear) return `✦ WAVE ${mSurvClear[1]} CLEARED · +$${mSurvClear[2]}`;
   const mSurvDraft = text.match(/^✦ 第 (\d+) 波清场 · 肉鸽强化三选一$/);
   if (mSurvDraft) return `✦ WAVE ${mSurvDraft[1]} CLEARED · DRAFT AN UPGRADE`;
+  // V69 星核争夺动态模板
+  const mRiftEcho = text.match(/^回斩 ×(\d+)$/);
+  if (mRiftEcho) return `ECHO SLASH ×${mRiftEcho[1]}`;
+  const mRiftNova = text.match(/^星穹裂变 ×(\d+)$/);
+  if (mRiftNova) return `STAR NOVA ×${mRiftNova[1]}`;
+  const mPilotDown = text.match(/^击坠指挥机 \+\$(\d+)$/);
+  if (mPilotDown) return `FALCON DOWN +$${mPilotDown[1]}`;
+  const mPilotSub = text.match(/^悬赏 \+\$(\d+) · 技能冷却 -2s$/);
+  if (mPilotSub) return `Bounty +$${mPilotSub[1]} · Cooldown -2s`;
+  const mOrbPick = text.match(/^\+\$(\d+) · 充能 \+(\d+)%$/);
+  if (mOrbPick) return `+$${mOrbPick[1]} · NOVA +${mOrbPick[2]}%`;
+  const mModUnlock = text.match(/^✦ 白隼战术模组解锁（阶段 (\d+)）：在下方三选一强化$/);
+  if (mModUnlock) return `✦ FALCON MODULE TIER ${mModUnlock[1]} UNLOCKED — Pick 1 of 3 below`;
+  const modEnMap = {
+    '双相折跃': 'Dual Blink', '震荡力场': 'Shock Field', '纳米力场': 'Nano Field',
+    '余烬裂变': 'Nova Burn', '指挥光环': 'Command Aura', '疾速充能': 'Overcharge',
+  };
+  const mModFx = text.match(/^模组：(.+)$/);
+  if (mModFx) return `MOD: ${modEnMap[mModFx[1]] || mModFx[1]}`;
+  const mModEquip = text.match(/^✦ 已装配战术模组「(.+?)」：(.+)$/);
+  if (mModEquip) return `✦ Equipped Falcon Module: ${modEnMap[mModEquip[1]] || mModEquip[1]}`;
   return text;
 }
 
