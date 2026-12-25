@@ -4947,6 +4947,17 @@ export class Renderer {
           }
           this.addShake(0.16);
         }
+      } else if (f.type === 'ricochet') {
+        // V81 重甲跳弹可读性反馈：锐利冷银偏导闪光 + 3D 跳弹战术飘字
+        if (!f._done) {
+          f._done = true;
+          const rGy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+          const rtx = Math.floor(f.x), rty = Math.floor(f.y);
+          if (w.spectating || (w.inBounds(rtx, rty) && w.fog[w.idx(rtx, rty)] === 2)) {
+            this.particles.ring(f.x, f.y, 0.14, 0.92, 0x8ce2ff, 0.24);
+            this.floatText?.spawnKind('ricochet', f.x, rGy + 1.18, f.y);
+          }
+        }
       } else if (f.type === 'bossInterruptFx' || f.type === 'bossPhaseFx' || f.type === 'suppressedFx' || f.type === 'retreatFx' || f.type === 'dodgeFx') {
         if (!f._done) {
           f._done = true;
@@ -5677,6 +5688,9 @@ export class Renderer {
     this.buildGround();
     this.buildWater();
     this.buildDeco();
+    if (this.world?.craters?.length) {
+      for (const c of this.world.craters) this.spawnScorch(c.x, c.y, Math.min(3.4, c.r * 1.45), false);
+    }
     this.scenic?.rebuild(this.world, this.terrainField, this.worldFog?.uniforms, this.terrainEnvUniforms);
   }
 

@@ -4,7 +4,7 @@ import { BUILDINGS, UNITS, WEAPONS, DAMAGE_MULT, ECON, RIFT, CRATES, POWERS, UNI
 import { dist } from './util.js';
 import { addNovaCharge, hasRiftModule } from './rift.js';
 import { PAINTS } from './roster.js';
-import { entityOnHighGround, damageBridgesInRadius } from './terrainOps.js';
+import { entityOnHighGround, damageBridgesInRadius, CRATER_RULES, stampCrater, unitInCraterCover } from './terrainOps.js';
 import { clearGarrisonOccupants } from './garrison.js';
 import { COMBO_RULES, SMOKE_RULES, isInSmoke, findPrismSupporters } from './teamplay.js';
 import { igniteForestAround } from './environment.js';
@@ -431,6 +431,10 @@ export function updateProjectiles(world) {  const list = world.projectiles;
 export function splashDamage(world, x, y, w, src = null, side = src?.side) {
   // PR #23 可破坏桥梁：炮弹/导弹/航弹/超武爆炸溅射对跨河大桥造成真实毁伤
   damageBridgesInRadius(world, x, y, w.splash, w.dmg, src);
+  // V81 重型炮击/航弹/油料/超武落地在可通行地面留下持久弹坑掩体（烈焰不炸坑）
+  if (w.dtype !== 'flame' && (w.splash || 0) >= CRATER_RULES.minSplash) {
+    stampCrater(world, x, y, w.splash);
+  }
   const friendlyFire = side === null;
   for (const t of [...world.entities.values()]) {
     const isTrap = t.kind === 'building' && !!BUILDINGS[t.type]?.explosiveTrap;
@@ -513,6 +517,10 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
   // PR #26 战术烟雾内减伤 -25%（仅远程打击）
   if (!opts?.noFlank && target.kind === 'unit' && !world.unitDef(target)?.fly && isInSmoke(world, target.x, target.y)) {
     damage *= SMOKE_RULES.dmgMul;
+  }
+  // V81 英雄连风格弹坑掩体：步兵伏入重炮/空袭炸出的弹坑获得 -25% 伤害减免（喷火与清楼武器无视掩体）
+  if (dtype !== 'flame' && !(src && WEAPONS[src.weapon]?.clearGarrison > 0) && unitInCraterCover(world, target)) {
+    damage *= CRATER_RULES.dmgMul;
   }
   // V47/V48 步兵伏地压制轻掩体减伤（子弹 -15%）& 重甲熔甲破防易伤（每层 +10%，满 3 层 +30%）+ 精准穿甲「破甲爆裂」
   let didShatter = false;
@@ -629,6 +637,18 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
     world.events.push({
       type: 'hitMat', x: target.x, y: target.y,
       armor, mult, dtype, vet: src?.level || 0, comp: isCompHit,
+    });
+  }
+  // V81 重甲跳弹可读性飘字（轻武器打重甲 mult <= 0.5 时限频提示，让玩家一眼识别护甲克制）
+  if (damage > 0 && mult <= 0.5 && armor === 'heavy'
+    && (src?.side === world.humanSide || target.side === world.humanSide)
+    && world.tickCount - (target._lastRicochetFx ?? -999) >= 48) {
+    target._lastRicochetFx = world.tickCount;
+    world.fx.push({
+      type: 'ricochet',
+      x: target.x, y: target.y,
+      dir: src ? Math.atan2(target.y - src.y, target.x - src.x) : 0,
+      ttl: 12, max: 12,
     });
   }
   if (world.unitDef(target)?.stealth) target.cloak = Math.max(target.cloak || 0, 45); // 受击显形 1.5s

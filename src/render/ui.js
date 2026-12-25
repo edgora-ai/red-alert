@@ -15,7 +15,7 @@ import {
   locModule, locPower, locStance, locSurvivalPerk, locText, locUpgradeDesc,
 } from '../i18n.js';
 import { SURVIVAL_PERK_MAP } from '../sim/survival.js';
-import { entityOnHighGround } from '../sim/terrainOps.js';
+import { entityOnHighGround, unitInCraterCover } from '../sim/terrainOps.js';
 import { effectiveRange, effectiveCooldown } from '../sim/combat.js';
 import { TRICK_RULES } from '../sim/tricks.js';
 import { cargoUsed } from '../sim/garrison.js';
@@ -36,8 +36,9 @@ export function computeEntityCombatStats(world, e) {
   const speed = e.kind === 'unit'
     ? +((e.speed || def?.speed || 0) * (ups?.speed || 1)).toFixed(1)
     : 0;
+  const inCraterCover = unitInCraterCover(world, e);
   if (!w) {
-    return { armor, speed, dmg: 0, baseDmg: 0, dps: 0, range: 0, baseRange: 0, buffedDmg: false, buffedRng: false };
+    return { armor, speed, dmg: 0, baseDmg: 0, dps: 0, range: 0, baseRange: 0, buffedDmg: false, buffedRng: false, inCraterCover };
   }
   const scrapMul = 1 + (e.scrapLevel || 0) * TRICK_RULES.scrapDmgPerLvl;
   const overchargeMul = (e.overcharged || 0) > 0 ? TRICK_RULES.overchargeDmgMul : 1;
@@ -58,6 +59,7 @@ export function computeEntityCombatStats(world, e) {
     baseRange: w.range,
     buffedDmg: effDmg > w.dmg,
     buffedRng: effRng > w.range + 0.05,
+    inCraterCover,
   };
 }
 
@@ -2094,6 +2096,7 @@ export class UI {
       if (e.maxShield > 0) html += `　<span style="color:#6df2ff">🛡 ${Math.ceil(e.shield || 0)}/${e.maxShield}</span>`;
       if ((e.level || 0) > 0) html += `　<span class="vet">★ ${en ? 'Vet' : '老兵'} Lv${e.level + 1}</span>`;
       if (entityOnHighGround(this.world, e)) html += `　<span style="color:#7ef7b2">⛰ ${en ? 'High Ground (+15% RNG / +12% DMG)' : '高地优势 (+15%射程 / +12%伤)'}</span>`;
+      if (unitInCraterCover(this.world, e)) html += `　<span style="color:#5effb8">🕳 ${en ? 'Crater Cover (-25% DMG / -35% Pin)' : '弹坑掩体 (-25%伤 / -35%压制)'}</span>`;
       if (e.sieged) html += `　<span style="color:#ffbe4d">⚙ ${en ? 'Sieged' : '已架设'}</span>`;
       if (e.juggernaut > 0) html += `　<span style="color:#ff6a42">🔥 ${en ? 'Fusion Rush' : '聚变冲锋'}</span>`;
       if (e.ironCurtain > 0) html += `　<span style="color:#ff667e">🛡 ${en ? 'Iron Curtain' : '铁幕'}</span>`;

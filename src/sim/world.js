@@ -89,6 +89,7 @@ export class World {
     this._pathOps = 0;                      // V51 每帧寻路预算计数（防止大波次卡帧尖峰）
     this.strikes = [];                      // 进行中的超武打击 {x, y, t, side, kind}
     this.fallouts = [];                     // 红军战术核弹残留辐射区
+    this.craters = [];                      // V81 弹坑战术掩体列表（重炮/空袭/超武爆炸留存，供步兵伏入减伤抗压）
     this.timeline = [];                     // PR #34 战后复盘时间轴采样（每 10s 记录各队现役军力/采矿/击毁价值）
     initPowers(this);
     initMines(this);
