@@ -144,10 +144,10 @@ function echoTrail(parent, side) {
   return trail;
 }
 
-function showTrail(trail, x, y, tx, ty, time, power, burst = 0) {
+function showTrail(trail, x, y, tx, ty, time, power, burst = 0, elev = 0) {
   const dx = tx - x, dy = ty - y, span = Math.hypot(dx, dy), width = RIFT.field.echoRadius * 2;
   trail.visible = true;
-  trail.position.set((x + tx) / 2, .126, (y + ty) / 2);
+  trail.position.set((x + tx) / 2, elev + .126, (y + ty) / 2);
   trail.rotation.set(-Math.PI / 2, -Math.atan2(dy, dx), 0, 'YXZ');
   trail.scale.set(span + width, width, 1);
   const u = trail.material.uniforms;
@@ -225,7 +225,8 @@ export function syncRiftBar(rec, e, selected, time, zoom, enemy) {
 }
 
 export class RiftScene {
-  constructor(w, fogUniforms = null) {
+  constructor(w, fogUniforms = null, groundAt = null) {
+    this.groundAt = typeof groundAt === 'function' ? groundAt : () => 0;
     this.group = new THREE.Group();
     const padMat = new THREE.MeshStandardMaterial({ map: padTexture(), metalness: .4, roughness: .73 });
     if (fogUniforms) applyWorldFog(padMat, fogUniforms, { hideUnexplored: false });
@@ -233,7 +234,7 @@ export class RiftScene {
     base.rotation.x = -Math.PI / 2; base.receiveShadow = true;
     for (const p of w.rift.sites) {
       const pad = base.clone();
-      pad.position.set(p.x, .012, p.y); this.group.add(pad);
+      pad.position.set(p.x, this.groundAt(p.x, p.y) + .014, p.y); this.group.add(pad);
     }
     const active = this.active = new THREE.Group();
     this.group.add(active);
@@ -319,7 +320,9 @@ export class RiftScene {
 
   update(w, game, meshMap, point) {
     const r = w.rift, p = r.sites[r.index], t = w.tickCount / TICK_RATE;
-    this.active.position.set(p.x, .088, p.y);
+    const gy = (x, z) => Math.max(0, this.groundAt(x, z) || 0);
+    const fullVision = !!(w.observing || w.replaying);
+    this.active.position.set(p.x, gy(p.x, p.y) + .088, p.y);
     const tint = colors[w.paint(r.control)] || 0xffa02f;
     this.core.material.emissive.setHex(tint);
     this.shard.color.setHex(tint).multiplyScalar(2);
@@ -339,7 +342,7 @@ export class RiftScene {
     this.nextBeacon.visible = remainTicks <= 10 * TICK_RATE && !w.winner;
     if (this.nextBeacon.visible) {
       const nextSite = r.sites[(r.index + 1) % r.sites.length];
-      this.nextBeacon.position.set(nextSite.x, .09, nextSite.y);
+      this.nextBeacon.position.set(nextSite.x, gy(nextSite.x, nextSite.y) + .09, nextSite.y);
       const pulse = .5 + .5 * Math.sin(t * (remainTicks <= 4 * TICK_RATE ? 11 : 5));
       this.nextRing.material.opacity = .35 + .45 * pulse;
       this.nextInner.scale.setScalar(.8 + .35 * pulse);
@@ -350,7 +353,7 @@ export class RiftScene {
     // 星核战术能量核
     this.orbGroup.visible = !!r.orb;
     if (r.orb) {
-      this.orbGroup.position.set(r.orb.x, .1, r.orb.y);
+      this.orbGroup.position.set(r.orb.x, gy(r.orb.x, r.orb.y) + .1, r.orb.y);
       this.orbCore.position.y = .88 + Math.sin(t * 3.4) * .12;
       this.orbCore.rotation.y = t * 2.2;
       this.orbRingA.position.y = this.orbRingB.position.y = this.orbCore.position.y;
@@ -366,13 +369,13 @@ export class RiftScene {
     for (const n of r.novas) {
       if (ni >= this.novaPool.length) break;
       const me = w.localSide;
-      const seen = w.allied(me, n.side) || w.fog[w.idx(Math.floor(n.x), Math.floor(n.y))] >= 1;
+      const seen = fullVision || w.allied(me, n.side) || w.fog[w.idx(Math.floor(n.x), Math.floor(n.y))] >= 1;
       if (!seen) continue;
       const slot = this.novaPool[ni++];
       const k = 1 - Math.max(0, n.t) / n.max;
       const col = colors[w.paint(n.side)];
       slot.g.visible = true;
-      slot.g.position.set(n.x, .13, n.y);
+      slot.g.position.set(n.x, gy(n.x, n.y) + .13, n.y);
       slot.outer.material.color.setHex(col);
       slot.disk.material.color.setHex(col);
       slot.disk.material.opacity = .14 + .28 * k;
@@ -387,43 +390,48 @@ export class RiftScene {
     for (const [side, layer] of Object.entries(this.teams)) {
       const u = r.pilots[side].unit, visible = u && meshMap.get(u.id)?.group.visible;
       layer.shield.visible = !!(visible && u.field);
-      layer.anchor.visible = !!(visible && u.anchor && (w.spectating || w.allied(w.localSide, side)));
+      layer.anchor.visible = !!(visible && u.anchor && (fullVision || w.allied(w.localSide, side)));
       if (layer.shield.visible) {
-        layer.shield.position.set(u.x, .1, u.y);
+        layer.shield.position.set(u.x, gy(u.x, u.y) + .1, u.y);
         layer.surface.time.value = t;
         layer.surface.power.value = u.field.charge / RIFT.field.cap;
         layer.meter.geometry.setDrawRange(0, 6 * Math.ceil(96 * layer.surface.power.value));
       }
       layer.trail.visible = false;
       if (layer.anchor.visible) {
-        layer.anchor.position.set(u.anchor.x, .1, u.anchor.y);
+        const aGy = gy(u.anchor.x, u.anchor.y);
+        layer.anchor.position.set(u.anchor.x, aGy + .1, u.anchor.y);
         layer.anchor.rotation.y = t * 2.4;
         if (u.field && !u.stun && !anchorBlocked(w, u.anchor)) {
-          showTrail(layer.trail, u.x, u.y, u.anchor.x, u.anchor.y, t, layer.surface.power.value);
+          showTrail(layer.trail, u.x, u.y, u.anchor.x, u.anchor.y, t, layer.surface.power.value, 0, Math.max(gy(u.x, u.y), aGy));
         }
       }
     }
     for (const f of w.fx) {
-      if (f.echo && f._mesh) showTrail(this.teams[f.side].trail, f.x1, f.y1, f.x2, f.y2, t, 1, f.ttl / f.max);
+      if (f.echo && f._mesh) {
+        showTrail(this.teams[f.side].trail, f.x1, f.y1, f.x2, f.y2, t, 1, f.ttl / f.max, Math.max(gy(f.x1, f.y1), gy(f.x2, f.y2)));
+      }
     }
     const u = r.pilots[w.localSide]?.unit;
     this.range.visible = !!(game.blinkTarget && u);
-    if (this.range.visible) this.range.position.set(u.x, .11, u.y);
+    if (this.range.visible) this.range.position.set(u.x, gy(u.x, u.y) + .11, u.y);
     this.target.visible = this.fill.visible = !!(this.range.visible && point);
     if (this.target.visible) {
       const dest = blinkPoint(w, u, point.x, point.y);
+      const dGy = gy(dest.x, dest.y);
       for (const m of [this.target, this.fill]) {
-        m.position.set(dest.x, .12, dest.y);
+        m.position.set(dest.x, dGy + .12, dest.y);
         m.material.color.setHex(dest.valid ? (colors[w.localSide] ?? colors.player) : colors.enemy);
       }
     }
     this.novaRange.visible = !!(game.novaTarget && u);
-    if (this.novaRange.visible) this.novaRange.position.set(u.x, .11, u.y);
+    if (this.novaRange.visible) this.novaRange.position.set(u.x, gy(u.x, u.y) + .11, u.y);
     this.novaTarget.visible = this.novaFill.visible = !!(this.novaRange.visible && point);
     if (this.novaTarget.visible) {
       const dest = novaPoint(w, u, point.x, point.y);
+      const nGy = gy(dest.x, dest.y);
       for (const m of [this.novaTarget, this.novaFill]) {
-        m.position.set(dest.x, .125, dest.y);
+        m.position.set(dest.x, nGy + .125, dest.y);
         m.material.color.setHex(dest.valid ? 0xffd36b : colors.enemy);
       }
     }

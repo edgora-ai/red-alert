@@ -4,6 +4,7 @@
 
 import { BUILDINGS, T, TICK_RATE, UNITS } from '../config.js';
 import { addSurge, offerTacticalChoice } from './rewards.js';
+import { enterGarrison } from './garrison.js';
 import {
   createEmptyCampaignProfile, deployCarriedVeterans, buildVolkovMemoryPlan,
 } from './campaignCarry.js';
@@ -319,13 +320,10 @@ export class CampaignDirector {
       const bunker = addBuildingNear(w, 'enemy', 'bunker_civ', fx, fy);
       if (bunker) {
         this.prologueBunkerId = bunker.id;
-        bunker.garrison = bunker.garrison || [];
+        bunker.side = 'enemy';
         for (let i = 0; i < 2; i++) {
           const g = addUnitNear(w, 'enemy', 'rifle', fx + i - 0.5, fy + 2.2);
-          if (g) {
-            g.garrisonedIn = bunker.id;
-            bunker.garrison.push(g.id);
-          }
+          if (g) enterGarrison(w, g, bunker);
         }
         // PR #31 序章前沿地堡旁联动油料弹药堆（点射引爆即可顺势炸穿敌军先锋）
         addBuildingNear(w, 'neutral', 'fuel_depot', fx + 2.4, fy + 0.5);
@@ -452,17 +450,17 @@ export class CampaignDirector {
       }
       w.campaignCamera = { x: px + 11.5, y: py - 11.5, dist: 21 };
       w.campaignPreselectIds = urbanIds;
-      // 敌军在市区 3 座交叉路口地堡重兵驻防
+      // 敌军在市区 3 座交叉路口地堡重兵驻防（若地图仅生成 2 座，则在城中主十字路口补建第 3 座以严格匹配简报与支线）
       const civBunkers = [...w.entities.values()].filter(b => b.kind === 'building' && b.type === 'bunker_civ' && !b.dead);
+      if (civBunkers.length < 3) {
+        const extra = addBuildingNear(w, 'enemy', 'bunker_civ', Math.round(w.w * 0.5), Math.round(w.h * 0.5));
+        if (extra) civBunkers.push(extra);
+      }
       for (const b of civBunkers.slice(0, 3)) {
         b.side = 'enemy';
-        b.garrison = b.garrison || [];
         for (let i = 0; i < 3; i++) {
           const g = addUnitNear(w, 'enemy', i === 0 ? 'rocket' : 'rifle', b.x + i - 1, b.y + 2);
-          if (g) {
-            g.garrisonedIn = b.id;
-            b.garrison.push(g.id);
-          }
+          if (g) enterGarrison(w, g, b);
         }
         this.urbanBunkerIds.push(b.id);
       }
@@ -506,7 +504,13 @@ export class CampaignDirector {
     // V47 跨幕持久化王牌老兵空降 + 指挥官路线被动生效 + 沃尔科夫跨幕记忆动态反制
     const dropAnchorX = w.campaignCamera?.x ?? (px + 8);
     const dropAnchorY = w.campaignCamera?.y ?? (py - 8);
-    this.carriedVeterans = deployCarriedVeterans(w, this.profile, spawnDropUnit, dropAnchorX, dropAnchorY, m.name);
+    const MISSION_NAME_EN = {
+      first_contact: 'Dawn Breakthrough', bridge_hold: 'Misty Bridgehead', obsidian_core: 'Obsidian Core',
+      orbital_endgame: 'Orbital Endgame', urban_purge: 'Urban Purge', arctic_citadel: 'Arctic Citadel',
+    };
+    this.carriedVeterans = deployCarriedVeterans(
+      w, this.profile, spawnDropUnit, dropAnchorX, dropAnchorY, m.name, MISSION_NAME_EN[m.id] || m.id,
+    );
     if (this.carriedVeterans.length && Array.isArray(w.campaignPreselectIds)) {
       for (const v of this.carriedVeterans) w.campaignPreselectIds.push(v.id);
     }

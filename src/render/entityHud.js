@@ -132,7 +132,7 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
         renderer.scene.add(vr);
       }
       rec.vetRing.visible = true;
-      rec.vetRing.position.set(e.x, 0.055, e.y);
+      rec.vetRing.position.set(e.x, groundY + 0.055, e.y);
       rec.vetRing.rotation.z = -renderer.animTime * (e.level >= 2 ? 1.15 : 0.72);
       if (e.level >= 2 && dt > 0 && (rec.aceT = (rec.aceT ?? 0.2) - dt) <= 0) {
         rec.aceT = 0.26 + Math.random() * 0.24;

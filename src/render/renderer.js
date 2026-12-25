@@ -475,6 +475,9 @@ export class Renderer {
     this.particles = new Particles(this.scene, this.quality.particleBudget);
     this.particles.setCamera(this.cam3);
     this.debris = new DebrisSystem(this.scene, 64);
+    const groundAtFn = (x, z) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, z)) : 0);
+    this.particles.setTerrainHeightFn(groundAtFn);
+    this.debris.setTerrainHeightFn(groundAtFn);
     this.machRings = createMachRingPool(this.scene, 28);
     this.flock = new StartledFlockSystem(this.scene, 28);
     this.casings = new ShellCasingSystem(this.scene, 48);
@@ -1227,7 +1230,9 @@ export class Renderer {
       }
     }
     if (w.mapType === 'river') this.buildBridges(w);
-    this.arena = w.rift ? new RiftScene(w, this.worldFog?.uniforms) : null;
+    this.arena = w.rift
+      ? new RiftScene(w, this.worldFog?.uniforms, (x, z) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, z)) : 0))
+      : null;
     if (this.arena) {
       this.scene.add(this.arena.group);
       this.terrainLayers.push(this.arena.group);
@@ -2239,10 +2244,13 @@ export class Renderer {
         ud.strobe.material.emissiveIntensity = fusing ? (2.2 + pulse * 4.5) : (0.75 + pulse * 2.2);
         ud.strobe.scale.setScalar(fusing ? (1.15 + pulse * 0.45) : (0.9 + pulse * 0.22));
       }
-      // PR #31 防御塔/城市堡垒夜战与黄昏探照灯扫射（白天自动熄灭，夜/黄昏/晨雾自动开启并追踪目标）
+      // PR #31 + V65 防御塔/城市堡垒夜战、黄昏与雷雨/晨雾探照灯扫射（追踪目标或待机扇形巡逻）
       if (rec.searchlight && rec.searchlightMat) {
         const tod = this.scenic?.tod || 'day';
-        const baseA = tod === 'night' ? 0.36 : tod === 'dusk' ? 0.25 : tod === 'dawn' ? 0.13 : 0;
+        const weather = this.scenic?.weather || 'clear';
+        const todA = tod === 'night' ? 0.42 : tod === 'dusk' ? 0.27 : tod === 'dawn' ? 0.14 : 0;
+        const weatherA = weather === 'rain' ? 0.16 : weather === 'mist' ? 0.08 : 0;
+        const baseA = Math.min(0.52, todA + weatherA);
         const powered = e.side === 'neutral' || (!w.power[e.side]?.low && !(e.stun > 0));
         if (baseA > 0 && powered) {
           rec.searchlight.visible = true;
@@ -3181,21 +3189,27 @@ export class Renderer {
 
   disposeModel(model, sharedMaterials = null) {
     model.traverse(m => {
-      if (!m.isMesh && !m.isSprite) return;
+      if (!m.isMesh && !m.isSprite && !m.isLine && !m.isLineSegments) return;
+      const mats = Array.isArray(m.material) ? m.material : (m.material ? [m.material] : []);
       if (m.isMesh && sharedMaterials) {
-        if (!sharedMaterials.has(m.material) && !m.material?.userData?.shared) m.material.dispose();
+        for (const mat of mats) {
+          if (mat && !sharedMaterials.has(mat) && !mat.userData?.shared) mat.dispose();
+        }
         return;
       }
-      if (!m.isSprite && m.geometry !== this.headlightGeo && m.geometry !== this.searchlightGeo && !m.geometry?.userData?.shared) {
+      if (!m.isSprite && m.geometry && m.geometry !== this.headlightGeo && m.geometry !== this.searchlightGeo && !m.geometry.userData?.shared) {
         m.geometry.dispose();
       }
-      if (m.material.map && m.material.map !== this.contactTex && m.material.map !== this.reticleTex
-        && m.material.map !== this.scorchTex && m.material.map !== this.moltenTex && m.material.map !== this.trackTex
-        && m.material.map !== this.headlightTex && m.material.map !== this.radarSweepTex
-        && m.material.map !== this.hitGlowTex && !m.material.map?.userData?.shared && !isHeroSharedTexture(m.material.map)) {
-        m.material.map.dispose();
+      for (const mat of mats) {
+        if (!mat) continue;
+        if (mat.map && mat.map !== this.contactTex && mat.map !== this.reticleTex
+          && mat.map !== this.scorchTex && mat.map !== this.moltenTex && mat.map !== this.trackTex
+          && mat.map !== this.headlightTex && mat.map !== this.radarSweepTex
+          && mat.map !== this.hitGlowTex && !mat.map.userData?.shared && !isHeroSharedTexture(mat.map)) {
+          mat.map.dispose();
+        }
+        if (!mat.userData?.shared) mat.dispose();
       }
-      if (!m.material?.userData?.shared) m.material.dispose();
     });
   }
 
@@ -4565,7 +4579,8 @@ export class Renderer {
           }
         }
         if (!f._mesh) {
-          f._mesh = buildPromotePillar(f.x, f.y, f.level || 1);
+          const pgy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+          f._mesh = buildPromotePillar(f.x, f.y, f.level || 1, pgy);
           this.scene.add(f._mesh);
         }
         const k = 1 - a;
@@ -5541,9 +5556,16 @@ export class Renderer {
       this.scene.remove(layer);
       layer.traverse(m => {
         if (m.isInstancedMesh) m.dispose();
-        m.geometry?.dispose(); m.material?.map?.dispose(); m.material?.dispose();
+        if (m.geometry && !m.geometry.userData?.shared) m.geometry.dispose();
+        const mats = Array.isArray(m.material) ? m.material : (m.material ? [m.material] : []);
+        for (const mat of mats) {
+          if (!mat) continue;
+          if (mat.map && !mat.map.userData?.shared) mat.map.dispose();
+          if (!mat.userData?.shared) mat.dispose();
+        }
       });
     }
+    this.arena = null;
     for (const entry of this.bridgeVisuals ?? []) {
       this._clearBridgeDebris(entry);
       for (const m of entry.ruinedExtra ?? []) {
@@ -5591,8 +5613,25 @@ export class Renderer {
     this.pingMeshes?.clear();
     for (const m of this.smokeMeshes?.values() ?? []) { this.scene.remove(m); this.disposeModel(m); }
     this.smokeMeshes?.clear();
-    for (const m of this.dangerPool ?? []) { this.scene.remove(m.g); this.disposeModel(m.g); }
+    for (const m of this.dangerPool ?? []) {
+      this.scene.remove(m.g);
+      this.disposeModel(m.g);
+      if (m.labelSp) {
+        this.scene.remove(m.labelSp);
+        m.labelSp.material?.map?.dispose();
+        m.labelSp.material?.dispose();
+      }
+    }
     if (this.dangerPool) this.dangerPool.length = 0;
+    if (this.qGroup) {
+      for (let i = this.qGroup.children.length - 1; i >= 0; i--) {
+        const c = this.qGroup.children[i];
+        this.qGroup.remove(c);
+        if (c.geometry && c.geometry !== this._qWpGeo && c.geometry !== this._qDotGeo) c.geometry.dispose();
+        if (c.material && !this._qKeepMats?.has(c.material)) c.material.dispose();
+      }
+      this._qLastSig = '';
+    }
     for (const m of this.wildfireMeshes?.values() ?? []) { this._disposeWildfire(m); }
     this.wildfireMeshes?.clear();
     for (const m of this.stumpMeshes?.values() ?? []) { this.scene.remove(m); this.disposeModel(m); }
@@ -6756,7 +6795,7 @@ export class Renderer {
     // V47/V48 旗舰 / Boss 地面红色蓄力预警圈（1.8s 收缩读条 + 世界坐标倒计时与可打断标签）
     for (const e of w.entities.values()) {
       if (e.dead || e.kind !== 'unit' || !e.telegraph) continue;
-      if (!w.spectating && !visibleToPlayer(w, e)) continue;
+      if (!(w.observing || w.replaying) && !visibleToPlayer(w, e)) continue;
       const tg = e.telegraph;
       const frac = 1 - Math.min(1, Math.max(0, tg.ttl / Math.max(1, tg.max || 54)));
       const remSec = Math.max(0.1, tg.ttl / TICK_RATE).toFixed(1);
@@ -7251,6 +7290,7 @@ export class Renderer {
     }
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.userData.shared = true;
     this._livingIconTexCache.set(key, tex);
     return tex;
   }

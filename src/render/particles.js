@@ -317,6 +317,24 @@ export class Particles {
     }
     this.spriteI = 0;
     this.cam = null;
+    this.groundAt = null;
+    this.dustCol0 = 0x766a58;
+    this.dustCol1 = 0x453e33;
+    this.dustAlpha = 0.24;
+  }
+
+  setTerrainHeightFn(fn) {
+    this.groundAt = typeof fn === 'function' ? fn : null;
+  }
+
+  setDustPalette(col0 = 0x766a58, col1 = 0x453e33, alpha = 0.24) {
+    this.dustCol0 = col0;
+    this.dustCol1 = col1;
+    this.dustAlpha = alpha;
+  }
+
+  groundY(x, z) {
+    return this.groundAt ? Math.max(0, this.groundAt(x, z) || 0) : 0;
   }
 
   reset() {
@@ -338,7 +356,8 @@ export class Particles {
   fireball(x, z, r, dur = 0.55, alt = null) {
     const s = this.sprites[this.spriteI++ % this.sprites.length];
     s.t = 0; s.dur = dur; s.r = r;
-    s.m.position.set(x, alt ?? r * 0.48 + 0.24, z);
+    const gy = this.groundY(x, z);
+    s.m.position.set(x, alt != null ? alt : (gy + r * 0.48 + 0.24), z);
     s.m.visible = true;
   }
 
@@ -373,7 +392,7 @@ export class Particles {
 
   ring(x, z, r0, r1, color, life = 0.45) {
     const r = this.rings[this.ringI++ % this.rings.length];
-    r.m.position.set(x, 0.065, z);
+    r.m.position.set(x, this.groundY(x, z) + 0.065, z);
     r.m.material.color.setHex(color);
     r.r0 = r0; r.r1 = r1;
     r.ttl = r.max = life;
@@ -382,7 +401,8 @@ export class Particles {
 
   scorch(x, z, r) {
     const d = this.decals[this.decalI++ % this.decals.length];
-    d.m.position.set(x, d.m.position.y, z);
+    const baseOff = d.baseY ?? (d.baseY = d.m.position.y);
+    d.m.position.set(x, this.groundY(x, z) + baseOff, z);
     d.m.scale.setScalar(r);
     d.m.rotation.z = Math.random() * Math.PI * 2;
     d.m.material.opacity = 0.85;
@@ -414,17 +434,18 @@ export class Particles {
       return;
     }
 
-    // 1) 短促高亮爆闪 + 10 帧层次感火球精灵（克制白核尺寸，保留橙红翻滚湍流与下方熔岩坑可读性）
+    // 1) 短促高亮爆闪 + 10 帧层次感火球精灵（V63 贴合高地地形海拔，绝不埋入高原地下）
+    const gy = this.groundY(x, z);
     this.fireball(x, z, r * 1.42, 0.52 + r * 0.12);
-    this.spawn({ x, y: 0.42, z, life: 0.08, size: r * 1.45, sizeEnd: r * 2.1, col0: 0xfff4c4, col1: 0xff7018, alpha: 0.92 });
-    this.spawn({ layer: 'spark', x, y: 0.48, z, life: 0.12, size: r * 1.65, sizeEnd: r * 0.35, col0: 0xffffff, col1: 0xffb848, alpha: 0.9 });
+    this.spawn({ x, y: gy + 0.42, z, life: 0.08, size: r * 1.45, sizeEnd: r * 2.1, col0: 0xfff4c4, col1: 0xff7018, alpha: 0.92 });
+    this.spawn({ layer: 'spark', x, y: gy + 0.48, z, life: 0.12, size: r * 1.65, sizeEnd: r * 0.35, col0: 0xffffff, col1: 0xffb848, alpha: 0.9 });
 
     // 2) 翻涌橙红火舌
     const nFire = Math.round(9 + r * 8);
     for (let i = 0; i < nFire; i++) {
       const a = Math.random() * Math.PI * 2, sp = (0.85 + Math.random() * 2.5) * r;
       this.spawn({
-        x, y: 0.28 + Math.random() * 0.38, z,
+        x, y: gy + 0.28 + Math.random() * 0.38, z,
         vx: Math.cos(a) * sp, vy: 1.3 + Math.random() * 2.5, vz: Math.sin(a) * sp,
         life: 0.34 + Math.random() * 0.42, size: r * 0.42, sizeEnd: r * (0.95 + Math.random() * 0.7),
         col0: 0xffbe52, col1: 0x9e1804, alpha: 0.85, grav: -2.0, drag: 2.2,
@@ -436,7 +457,7 @@ export class Particles {
     for (let i = 0; i < nSpark; i++) {
       const a = Math.random() * Math.PI * 2, sp = (3.0 + Math.random() * 6.8) * Math.max(0.75, r);
       this.spawn({
-        layer: 'spark', x: x + Math.cos(a) * r * 0.3, y: 0.36, z: z + Math.sin(a) * r * 0.3,
+        layer: 'spark', x: x + Math.cos(a) * r * 0.3, y: gy + 0.36, z: z + Math.sin(a) * r * 0.3,
         vx: Math.cos(a) * sp, vy: 2.8 + Math.random() * 5.4, vz: Math.sin(a) * sp,
         life: 0.42 + Math.random() * 0.52, size: 0.22 + Math.random() * 0.10, sizeEnd: 0.04,
         col0: 0xfff6c4, col1: 0xff520a, alpha: 1, grav: -11.5, drag: 0.55, bounce: true,
@@ -448,7 +469,7 @@ export class Particles {
     for (let i = 0; i < nSmoke; i++) {
       const a = Math.random() * Math.PI * 2, sp = (0.45 + Math.random() * 1.45) * r;
       this.spawn({
-        layer: 'smoke', x: x + Math.cos(a) * r * 0.35, y: 0.48 + Math.random() * 0.65, z: z + Math.sin(a) * r * 0.35,
+        layer: 'smoke', x: x + Math.cos(a) * r * 0.35, y: gy + 0.48 + Math.random() * 0.65, z: z + Math.sin(a) * r * 0.35,
         vx: Math.cos(a) * sp, vy: 1.05 + Math.random() * 1.55, vz: Math.sin(a) * sp,
         life: 1.35 + Math.random() * 1.35, size: r * 0.92, sizeEnd: r * (2.5 + Math.random() * 1.2),
         col0: 0x3b3632, col1: 0x151312, alpha: 0.64, grav: -0.35, drag: 1.05,
@@ -458,7 +479,7 @@ export class Particles {
     for (let i = 0; i < nDust; i++) {
       const a = (i / nDust) * Math.PI * 2 + Math.random() * 0.35, sp = (1.9 + Math.random() * 1.6) * r;
       this.spawn({
-        layer: 'smoke', x: x + Math.cos(a) * r * 0.45, y: 0.14, z: z + Math.sin(a) * r * 0.45,
+        layer: 'smoke', x: x + Math.cos(a) * r * 0.45, y: gy + 0.14, z: z + Math.sin(a) * r * 0.45,
         vx: Math.cos(a) * sp, vy: 0.24 + Math.random() * 0.34, vz: Math.sin(a) * sp,
         life: 0.8 + Math.random() * 0.5, size: r * 0.55, sizeEnd: r * 1.65,
         col0: 0x766854, col1: 0x3c342b, alpha: 0.38, grav: -0.06, drag: 2.0,
@@ -498,12 +519,13 @@ export class Particles {
       });
     }
     // 重炮贴地炮口冲击波扬尘 + 侧向抛射黄铜弹壳跳弹（增强重型坦克开炮厚重机械手感）
-    if (big && alt <= 0.75) {
+    const gy = this.groundY(x, z);
+    if (big && alt <= gy + 0.75) {
       this.ring(x + Math.cos(dir) * 0.2, z + Math.sin(dir) * 0.2, 0.14, 0.95, 0xffd28a, 0.2);
       for (let i = 0; i < 4; i++) {
         const a = dir + (i - 1.5) * 0.7 + (Math.random() - 0.5) * 0.3;
         this.spawn({
-          layer: 'smoke', x: x + Math.cos(a) * 0.25, y: 0.09, z: z + Math.sin(a) * 0.25,
+          layer: 'smoke', x: x + Math.cos(a) * 0.25, y: gy + 0.09, z: z + Math.sin(a) * 0.25,
           vx: Math.cos(a) * 1.5, vy: 0.18 + Math.random() * 0.2, vz: Math.sin(a) * 1.5,
           life: 0.52, size: 0.24, sizeEnd: 0.68, col0: 0x867864, col1: 0x4c4338, alpha: 0.26, drag: 2.5,
         });
@@ -524,19 +546,20 @@ export class Particles {
   }
 
   impact(x, z, color = 0xffd080, energy = false) {
-    this.spawn({ layer: 'spark', x, y: 0.36, z, life: 0.12, size: energy ? 0.56 : 0.42, sizeEnd: 0.08, col0: 0xffffff, col1: color, alpha: 1 });
-    this.spawn({ x, y: 0.34, z, life: 0.12, size: 0.36, sizeEnd: 0.12, col0: color, alpha: 0.85 });
+    const gy = this.groundY(x, z);
+    this.spawn({ layer: 'spark', x, y: gy + 0.36, z, life: 0.12, size: energy ? 0.56 : 0.42, sizeEnd: 0.08, col0: 0xffffff, col1: color, alpha: 1 });
+    this.spawn({ x, y: gy + 0.34, z, life: 0.12, size: 0.36, sizeEnd: 0.12, col0: color, alpha: 0.85 });
     const count = energy ? 7 : 6;
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2, sp = 2.4 + Math.random() * 3.4;
       this.spawn({
-        layer: 'spark', x, y: 0.3, z, vx: Math.cos(a) * sp, vy: 1.6 + Math.random() * 2.6, vz: Math.sin(a) * sp,
+        layer: 'spark', x, y: gy + 0.3, z, vx: Math.cos(a) * sp, vy: 1.6 + Math.random() * 2.6, vz: Math.sin(a) * sp,
         life: 0.20 + Math.random() * 0.18, size: 0.12, sizeEnd: 0.03,
         col0: 0xffffff, col1: energy ? color : 0xff6814, alpha: 1, grav: -10.5, bounce: true,
       });
     }
     this.spawn({
-      layer: 'smoke', x, y: 0.24, z, vx: (Math.random() - 0.5) * 0.5, vy: 0.45, vz: (Math.random() - 0.5) * 0.5,
+      layer: 'smoke', x, y: gy + 0.24, z, vx: (Math.random() - 0.5) * 0.5, vy: 0.45, vz: (Math.random() - 0.5) * 0.5,
       life: 0.42, size: 0.16, sizeEnd: 0.48, col0: energy ? 0x8aa8bc : 0x7c7264, col1: 0x2a2622, alpha: 0.28, drag: 1.8,
     });
   }
@@ -572,21 +595,22 @@ export class Particles {
   dust(x, z) {
     if (this.budget < 1 && Math.random() > this.budget) return; // 低配抽稀环境粒子
     this.spawn({
-      layer: 'smoke', x, y: 0.11, z,
+      layer: 'smoke', x, y: this.groundY(x, z) + 0.11, z,
       vx: (Math.random() - 0.5) * 0.42, vy: 0.28 + Math.random() * 0.32, vz: (Math.random() - 0.5) * 0.42,
       life: 0.56 + Math.random() * 0.4, size: 0.18, sizeEnd: 0.62 + Math.random() * 0.3,
-      col0: 0x766a58, col1: 0x453e33, alpha: 0.24, grav: -0.08, drag: 1.3,
+      col0: this.dustCol0, col1: this.dustCol1, alpha: this.dustAlpha, grav: -0.08, drag: 1.3,
     });
   }
 
   buildDust(x, z, r) {
+    const gy = this.groundY(x, z);
     for (let i = 0; i < 12; i++) {
       const a = Math.random() * Math.PI * 2, rr = r * (0.3 + Math.random() * 0.5);
       this.spawn({
-        layer: 'smoke', x: x + Math.cos(a) * rr, y: 0.1, z: z + Math.sin(a) * rr,
+        layer: 'smoke', x: x + Math.cos(a) * rr, y: gy + 0.1, z: z + Math.sin(a) * rr,
         vx: Math.cos(a) * 1.25, vy: 0.4 + Math.random() * 0.5, vz: Math.sin(a) * 1.25,
         life: 0.85 + Math.random() * 0.6, size: 0.34, sizeEnd: 1.08 + Math.random() * 0.6,
-        col0: 0x8e806b, col1: 0x55493a, alpha: 0.36, grav: -0.1, drag: 2,
+        col0: this.dustCol0, col1: this.dustCol1, alpha: Math.min(0.42, this.dustAlpha + 0.12), grav: -0.1, drag: 2,
       });
     }
   }
@@ -624,8 +648,9 @@ export class Particles {
         p.vy += p.grav * dt;
         p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
         p.rot += p.spin * dt;
-        if (p.y < 0.05 && p.grav < 0) {
-          p.y = 0.05;
+        const floorY = this.groundAt ? (this.groundY(p.x, p.z) + 0.05) : 0.05;
+        if (p.y < floorY && p.grav < 0) {
+          p.y = floorY;
           if (p.bounce && p.vy < -0.6) {
             p.vy = -p.vy * 0.42;
             p.vx *= 0.72;
