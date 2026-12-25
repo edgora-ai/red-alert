@@ -442,7 +442,7 @@ export class Input {
     this.game.superTargeting = false;
   }
 
-  rightCommand(wx, wy, queued = false) {
+  rightCommand(wx, wy, queued = false, matchSpeed = false) {
     const w = this.world, me = w.localSide;
     if (w.observing || w.replaying) return;
     const units = this.selectedUnits();
@@ -595,7 +595,7 @@ export class Input {
       return;
     }
     const am = this.attackMove ? 'attackmove' : 'move';
-    w.issueCommand(me, { type: am, ids, x: wx, y: wy, queued });
+    w.issueCommand(me, { type: am, ids, x: wx, y: wy, queued, matchSpeed: !!matchSpeed });
     this.game.markers.push({ x: wx, y: wy, type: am === 'attackmove' ? 'attack' : 'move', ttl: 30, max: 30 });
     this.renderer?.livingActors?.onEntitySpoke?.(units[0], this.renderer.livingContext?.(this.sound));
     if (!queued && this.attackMove) { this.attackMove = false; this.updateCursorState(); }
@@ -733,14 +733,15 @@ export class Input {
       const units = this.selectedUnits();
       if (units.length && (preview || dragDist >= 1.6 || pxDist >= 22)) {
         const me = this.world.localSide;
-        const mode = (e.ctrlKey || e.metaKey || rd.mode === 'attackmove') ? 'attackmove' : 'move';
+        const matchSpeed = !!(e.ctrlKey || e.metaKey);
+        const mode = (matchSpeed || rd.mode === 'attackmove') ? 'attackmove' : 'move';
         const arc = !!(e.altKey || rd.arc);
         const ids = units.map(u => u.id);
         this.game.userPlay = true;
         this.world.issueCommand(me, {
           type: 'formation', ids,
           x0: rd.x0, y0: rd.y0, x1: t.x, y1: t.y,
-          mode, arc, queued: rd.shift,
+          mode, arc, queued: rd.shift, matchSpeed,
         });
         const slots = preview?.slots ?? computeFormationSlots(units, rd.x0, rd.y0, t.x, t.y, this.world, { arc }).slots;
         const step = Math.max(1, Math.ceil(slots.length / 8));
@@ -749,7 +750,7 @@ export class Input {
         }
         return;
       }
-      this.rightCommand(t.x, t.y, rd.shift);
+      this.rightCommand(t.x, t.y, rd.shift, !!(e.ctrlKey || e.metaKey));
       return;
     }
     if (e.button !== 0 || !this.dragStart) { this.dragStart = null; return; }

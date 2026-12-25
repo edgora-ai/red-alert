@@ -386,9 +386,9 @@ export class World {
       case 'build': return this.cmdPlace(side, cmd.tx, cmd.ty);
       case 'placeNearBase': return this.cmdPlaceNearBase(side);
       case 'cancelPlace': return this.cmdCancelPlace(side);
-      case 'move': return this.cmdMove(side, cmd.ids, cmd.x, cmd.y, 'move', cmd.queued);
-      case 'attackmove': return this.cmdMove(side, cmd.ids, cmd.x, cmd.y, 'attackmove', cmd.queued);
-      case 'formation': return this.cmdFormation(side, cmd.ids, cmd.x0, cmd.y0, cmd.x1, cmd.y1, cmd.mode, cmd.arc, cmd.queued);
+      case 'move': return this.cmdMove(side, cmd.ids, cmd.x, cmd.y, 'move', cmd.queued, undefined, !!cmd.matchSpeed);
+      case 'attackmove': return this.cmdMove(side, cmd.ids, cmd.x, cmd.y, 'attackmove', cmd.queued, undefined, !!cmd.matchSpeed);
+      case 'formation': return this.cmdFormation(side, cmd.ids, cmd.x0, cmd.y0, cmd.x1, cmd.y1, cmd.mode, cmd.arc, cmd.queued, !!cmd.matchSpeed);
       case 'reverse': return reverseMoveUnits(this, side, cmd.ids, cmd.x, cmd.y, cmd.queued);
       case 'retreatRepair': return retreatDamagedUnits(this, side, cmd.ids);
       case 'setAutoMacro': {
@@ -673,7 +673,7 @@ export class World {
     return true;
   }
 
-  cmdMove(side, ids, x, y, mode, queued = false, offs = groupOffsets(ids.length)) {
+  cmdMove(side, ids, x, y, mode, queued = false, offs = groupOffsets(ids.length), matchSpeed = false) {
     // P2-11 塔防威胁提示：attackmove 落点 9 格内有"迷雾中"的敌方防御塔 → 预警（防无准备推进被瞬吃）
     if (side === this.humanSide && mode === 'attackmove' && this.tickCount - (this.turretTipTick ?? -9999) > 1200) {
       let hidden = 0;
@@ -689,11 +689,24 @@ export class World {
         this.events.push({ type: 'error' });
       }
     }
+    let convoySpeed = 0;
+    if (matchSpeed && ids.length >= 2) {
+      let slowest = Infinity;
+      for (const id of ids) {
+        const u = this.entities.get(id);
+        if (!u || u.kind !== 'unit' || u.side !== side || u.dead) continue;
+        if (u.type === 'harvester' && mode === 'attackmove') continue;
+        if (u.speed > 0 && u.speed < slowest) slowest = u.speed;
+      }
+      if (Number.isFinite(slowest)) convoySpeed = slowest;
+    }
     ids.forEach((id, i) => {
       const u = this.entities.get(id);
       if (!u || u.kind !== 'unit' || u.side !== side || u.dead) return;
       if (u.type === 'harvester' && mode === 'attackmove') return; // 采矿车不理会攻击移动，继续干活
-      const order = { type: mode, x: x + offs[i].x, y: y + offs[i].y };
+      const order = convoySpeed > 0
+        ? { type: mode, x: x + offs[i].x, y: y + offs[i].y, convoySpeed }
+        : { type: mode, x: x + offs[i].x, y: y + offs[i].y };
       if (queued && u.order && u.order.type !== 'idle') { this.queueOrder(u, order); return; }
       if (u.type === 'harvester' && mode === 'move') u.harvest = { state: 'idle', timer: 0 }; // 手动打断采矿
       if (u.sieged) u.sieged = false; // 移动/攻击移动自动收起架设支架，手感丝滑不卡壳
@@ -705,8 +718,8 @@ export class World {
     if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids), unitClass: this.idsVoiceClass(ids) });
   }
 
-  // PR #24 右键拖拽战术阵型展开（前坦/中锋/后炮/空军自动分排，支持水平横排与凹形包抄弧形阵）
-  cmdFormation(side, ids, x0, y0, x1, y1, mode = 'move', arc = false, queued = false) {
+  // PR #24+V75 右键拖拽战术阵型展开（前坦/中锋/后炮/空军自动分排，支持水平横排、凹形包抄弧形阵与 Ctrl 匀速协同推进）
+  cmdFormation(side, ids, x0, y0, x1, y1, mode = 'move', arc = false, queued = false, matchSpeed = false) {
     const orderType = mode === 'attackmove' ? 'attackmove' : 'move';
     const units = [];
     for (const id of ids || []) {
@@ -716,18 +729,27 @@ export class World {
       units.push(u);
     }
     if (!units.length) return false;
+    let convoySpeed = 0;
+    if (matchSpeed && units.length >= 2) {
+      let slowest = Infinity;
+      for (const u of units) if (u.speed > 0 && u.speed < slowest) slowest = u.speed;
+      if (Number.isFinite(slowest)) convoySpeed = slowest;
+    }
     const plan = computeFormationSlots(units, x0, y0, x1, y1, this, { arc });
     for (const slot of plan.slots) {
       const u = this.entities.get(slot.id);
       if (!u) continue;
       if (u.sieged) u.sieged = false;
+      const ord = convoySpeed > 0
+        ? { type: orderType, x: slot.x, y: slot.y, facing: plan.facing, convoySpeed }
+        : { type: orderType, x: slot.x, y: slot.y, facing: plan.facing };
       if (queued && u.order && u.order.type !== 'idle') {
-        this.queueOrder(u, { type: orderType, x: slot.x, y: slot.y, facing: plan.facing });
+        this.queueOrder(u, ord);
         continue;
       }
       u.oq = [];
       u.targetId = null;
-      u.order = { type: orderType, x: slot.x, y: slot.y, facing: plan.facing };
+      u.order = ord;
       this.setPath(u, slot.x, slot.y);
     }
     if (side === this.humanSide) {
@@ -1432,7 +1454,9 @@ export class World {
     }
     const isReverse = !!(u.order?.reverse && !UNITS[u.type]?.inf && !UNITS[u.type]?.fly);
     const airSubMul = UNITS[u.type]?.fly ? (this.subFaction?.[u.side]?.airSpeedMul || 1) : 1;
-    const step = (u.speed * (this.upgrades[u.side]?.speed || 1)
+    // V75 匀速协同推进：Ctrl+右键/拖拽阵型时快车自动降速与队内最慢重甲齐头并进
+    const baseSpeed = (u.order?.convoySpeed > 0) ? Math.min(u.speed, u.order.convoySpeed) : u.speed;
+    const step = (baseSpeed * (this.upgrades[u.side]?.speed || 1)
       * airSubMul
       * (this.overdrivePhase ? 1.12 : 1)
       * (u.overclock > 0 ? CRATES.overclockSpeedMul : 1)

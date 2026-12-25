@@ -149,8 +149,41 @@ export function updateCombat(world, e) {
 
   e.dir = Math.atan2(target.y - e.y, target.x - e.x);
   if (e.cooldown > 0) return;
+  // V75 自动防溢出集火：非手动点名(attack)时，若当前目标已被在途炮弹/导弹锁定必杀，立即转火射程内其他存活敌军，杜绝 10 炮齐射残血杂兵
+  if (e.order?.type !== 'attack' && w.projSpeed > 0) {
+    const inDmg = getIncomingDamageMap(world);
+    const effHp = target.hp + (target.shield || 0);
+    if ((inDmg.get(target.id) || 0) >= effHp) {
+      const alt = acquireTarget(world, e, w, effRange, null);
+      if (alt && alt.id !== target.id && (inDmg.get(alt.id) || 0) < alt.hp + (alt.shield || 0)) {
+        target = alt;
+        e.targetId = alt.id;
+        e.dir = Math.atan2(target.y - e.y, target.x - e.x);
+      }
+    }
+  }
   e.cooldown = effectiveCooldown(world, e, w);
   fire(world, e, w, target);
+}
+
+// V75 按 tick 缓存各目标已锁定在途弹道预期伤害（纯确定性，O(P) 零多余开销）
+export function getIncomingDamageMap(world) {
+  if (world._inDmgTick === world.tickCount && world._inDmgMap) return world._inDmgMap;
+  const map = new Map();
+  for (const p of world.projectiles || []) {
+    if (!p.homing || p.targetId == null) continue;
+    const t = world.entities.get(p.targetId);
+    if (!t || t.dead) continue;
+    const pw = WEAPONS[p.weapon];
+    if (!pw) continue;
+    const armor = t.kind === 'building' ? 'building' : (world.unitDef(t)?.armor || 'light');
+    const mult = DAMAGE_MULT[pw.dtype]?.[armor] ?? 1;
+    const est = pw.dmg * (p.dmgMul || 1) * mult;
+    map.set(t.id, (map.get(t.id) || 0) + est);
+  }
+  world._inDmgTick = world.tickCount;
+  world._inDmgMap = map;
+  return map;
 }
 
 export function canTargetLayer(weapon, airborne) {
@@ -167,6 +200,7 @@ function canEngage(world, e, w, target, slack = 1) {
 function acquireTarget(world, e, w, range, leash) {
   let best = null, bestD = Infinity;
   const anchorX = e.order?.x ?? e.x, anchorY = e.order?.y ?? e.y;
+  const inDmg = w.projSpeed > 0 ? getIncomingDamageMap(world) : null;
   // 防空单位优先打空（距离打 5 折参与最近比较），避免被地面肉盾吸火力
   const aaBias = leash === null && w.canAir && (e.type === 'hunter' || e.kind === 'building') ? 0.5 : 1;
   forEachInRadius(world, e.x, e.y, range, t => {
@@ -185,8 +219,9 @@ function acquireTarget(world, e, w, range, leash) {
       const scanned = (world.scans || []).some(sc => world.allied(sc.side, e.side) && dist(t.x, t.y, sc.x, sc.y) <= sc.r);
       if (!scanned) return;
     }
-    // V47 兵种克制权重 + 破甲易伤集火 + Boss 蓄力打断优先级智能索敌
-    const score = scoreTargetPriority(world, e, w, t, distance, aaBias);
+    // V47+V75 兵种克制权重 + 破甲易伤集火 + Boss 蓄力打断 + 在途弹道必杀防溢出分火
+    const doomedMul = (inDmg && (inDmg.get(t.id) || 0) >= t.hp + (t.shield || 0)) ? 2.65 : 1;
+    const score = scoreTargetPriority(world, e, w, t, distance, aaBias) * doomedMul;
     if (score < bestD) { bestD = score; best = t; }
   });
   return best;
@@ -303,6 +338,13 @@ function fireOne(world, e, w, target, off = 0) {
     const totalChain = (w.chain || 0) + extraChain;
     if (totalChain > 0) chainArcs(world, e, { ...w, chain: totalChain, chainFall: w.chainFall ?? 0.65 }, target, dmg); // 链式跳跃（磁暴电弧/光棱折射/肉鸽全军连锁流）
   } else {
+    // V75 即刻累加至本 tick 在途伤害缓存，保证同一 tick 内同帧开火的其余单位立即识别必杀并分火！
+    if (w.homing ?? w.dtype === 'missile') {
+      const inDmg = getIncomingDamageMap(world);
+      const armor = target.kind === 'building' ? 'building' : (world.unitDef(target)?.armor || 'light');
+      const mult = DAMAGE_MULT[w.dtype]?.[armor] ?? 1;
+      inDmg.set(target.id, (inDmg.get(target.id) || 0) + dmg * mult);
+    }
     world.projectiles.push({
       x: e.x, y: e.y + off, targetId: target.id, tx: target.x, ty: target.y,
       speed: w.projSpeed, weapon: e.weapon, side: e.side, srcId: e.id, vet, techBoost,
