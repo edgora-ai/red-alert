@@ -146,6 +146,34 @@ function makePinkNoise(ctx, seconds = 2.5) {
   return buf;
 }
 
+// V77 英雄连/最高指挥官风格 3D 空间+相机海拔动态混音纯函数（近景清脆干声、高空战略视角空气吸声+宽广战区混响）
+export function computeSpatialMix(x, y, cam, mapType = 'standard') {
+  let vol = 1, pan = 0, cutoff = 19000, reverbSend = 0.35;
+  const biomeSend = BIOME_REVERB[mapType] ?? 0.48;
+  if (cam && typeof x === 'number' && typeof y === 'number') {
+    const dx = x - cam.x, dy = y - cam.y;
+    const camDist = Number.isFinite(cam.dist) ? cam.dist : 22;
+    const altRatio = Math.max(0, Math.min(1, (camDist - 24) / 42)); // 0 (近景) .. 1 (高空战略视角 dist>=66)
+    const camAlt = altRatio * 18;
+    const dHoriz = Math.hypot(dx, dy);
+    const d3d = Math.hypot(dHoriz, camAlt);
+    const yaw = cam.yaw || 0;
+    // 与 input.js 屏幕右向一致：rx = cos(yaw), ry = -sin(yaw)
+    const right = dx * Math.cos(yaw) - dy * Math.sin(yaw);
+    vol = Math.max(0.11, 1 - d3d / 58) * (1 - altRatio * 0.22);
+    const panSpan = 22 + altRatio * 18;
+    pan = Math.max(-0.86, Math.min(0.86, right / panSpan));
+    const horizMuffle = Math.max(0.18, 1 - dHoriz / 68);
+    const altMuffle = 1 - altRatio * 0.62;
+    cutoff = Math.round(500 + 18500 * horizMuffle * altMuffle);
+    const distRatio = Math.min(1, d3d / 44);
+    reverbSend = biomeSend * vol * (0.78 + distRatio * 0.52 + altRatio * 0.45);
+  } else {
+    reverbSend = biomeSend * 0.78;
+  }
+  return { vol, pan, cutoff, reverbSend };
+}
+
 export class Sound {
   constructor() {
     this.ctx = null;
@@ -561,39 +589,27 @@ export class Sound {
     this.ambienceBus.gain.setTargetAtTime(this.ambienceBase ?? 0.5, t + holdSec, recoverSec * 0.8);
   }
 
-  // ---------- 真 3D 空间化（随相机 yaw 偏航修正左右声像 + 空气吸声 + 生态混响） ----------
+  // ---------- 真 3D 空间化（随相机 yaw 偏航修正左右声像 + 海拔空气吸声 + 生态混响） ----------
   spatial(x, y, cam) {
     const ctx = this.ctx;
     const g = ctx.createGain();
-    let vol = 1, pan = 0, muffle = 1, distRatio = 0;
-    if (cam && typeof x === 'number' && typeof y === 'number') {
-      const dx = x - cam.x, dy = y - cam.y;
-      const d = Math.hypot(dx, dy);
-      const yaw = cam.yaw || 0;
-      // 与 input.js 屏幕右向一致：rx = cos(yaw), ry = -sin(yaw)
-      const right = dx * Math.cos(yaw) - dy * Math.sin(yaw);
-      vol = Math.max(0.11, 1 - d / 54);
-      pan = Math.max(-0.86, Math.min(0.86, right / 22));
-      muffle = Math.max(0.18, 1 - d / 68);
-      distRatio = Math.min(1, d / 44);
-    }
-    g.gain.value = vol;
+    const mix = computeSpatialMix(x, y, cam, this.sceneState.mapType);
+    g.gain.value = mix.vol;
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 500 + 18500 * muffle;
+    lp.frequency.value = mix.cutoff;
     lp.Q.value = 0.45;
     g.connect(lp);
     if (ctx.createStereoPanner) {
       const p = ctx.createStereoPanner();
-      p.pan.value = pan;
+      p.pan.value = mix.pan;
       lp.connect(p).connect(this.sfxBus);
     } else {
       lp.connect(this.sfxBus);
     }
-    const biomeSend = BIOME_REVERB[this.sceneState.mapType] ?? 0.48;
     const send = ctx.createGain();
-    // 远处交火相对干声更湿润，自然拉出纵深感
-    send.gain.value = biomeSend * vol * (0.78 + distRatio * 0.52);
+    // 远处与高空战区交火相对干声更湿润，自然拉出纵深感
+    send.gain.value = mix.reverbSend;
     lp.connect(send).connect(this.verbIn);
     return g;
   }
@@ -669,16 +685,32 @@ export class Sound {
     this.sceneState = { mapType, tod, weather, waterProx };
 
     const t = this.ctx.currentTime;
+    const camDist = Number.isFinite(cam?.dist) ? cam.dist : 22;
+    const altRatio = Math.max(0, Math.min(1, (camDist - 24) / 42));
+    // V77 高空战略视角动态总滤波 + 高烈度交火生态总线避让（绝不与 0.25× 慢动作滤波冲突）
+    if (!this.tacticalSlow && this.sfxFilter?.frequency) {
+      const targetSfxHz = Math.round(22000 - altRatio * 15800);
+      if (typeof this.sfxFilter.frequency.setTargetAtTime === 'function') {
+        this.sfxFilter.frequency.setTargetAtTime(targetSfxHz, t, 0.25);
+      } else {
+        this.sfxFilter.frequency.value = targetSfxHz;
+      }
+    }
+    if (this.ambienceBus?.gain && typeof this.ambienceBus.gain.setTargetAtTime === 'function') {
+      const heatDuck = 1 - Math.max(0, Math.min(0.45, (this.heat - 0.35) * 0.68));
+      this.ambienceBus.gain.setTargetAtTime((this.ambienceBase ?? 0.5) * heatDuck, t, 0.35);
+    }
     const amb = this.ambience;
     if (amb) {
-      // 1) 生态风场滤色与强弱
+      // 1) 生态风场滤色与强弱（拉升至高空战略视角时高空风声自然增强）
       let windFreq = mapType === 'maze' ? 155 : mapType === 'plains' ? 540 : mapType === 'arctic' ? 620 : mapType === 'urban' ? 240 : mapType === 'river' ? 430 : 320;
       let windQ = (mapType === 'plains' || mapType === 'arctic') ? 1.2 : 0.55;
       let windGain = mapType === 'arctic' ? 0.064 : mapType === 'plains' ? 0.056 : mapType === 'maze' ? 0.068 : 0.036;
       if (weather === 'snow') { windFreq = 760; windQ = 2.1; windGain = 0.072; }
       else if (weather === 'mist') { windFreq = 230; windQ = 0.45; windGain = 0.032; }
       else if (weather === 'rain') { windFreq = 290; windQ = 0.5; windGain = 0.048; }
-      amb.windFilter.frequency.setTargetAtTime(windFreq, t, 0.6);
+      windGain *= 1 + altRatio * 0.55;
+      amb.windFilter.frequency.setTargetAtTime(windFreq * (1 + altRatio * 0.22), t, 0.6);
       amb.windFilter.Q.setTargetAtTime(windQ, t, 0.6);
       amb.windGain.gain.setTargetAtTime(windGain, t, 0.6);
 
@@ -687,9 +719,10 @@ export class Sound {
       amb.rainBodyGain.gain.setTargetAtTime(rainTarget * 0.078, t, 0.75);
       amb.rainDropGain.gain.setTargetAtTime(rainTarget * 0.044, t, 0.75);
 
-      // 3) 瀑布与河道随动水声（相机拉近瀑布时轰鸣渐强）
-      amb.waterBodyGain.gain.setTargetAtTime(waterProx * waterProx * 0.085, t, 0.35);
-      amb.waterFoamGain.gain.setTargetAtTime(waterProx * waterProx * 0.038, t, 0.35);
+      // 3) 瀑布与河道随动水声（相机拉近瀑布时轰鸣渐强，拉至高空自然退远）
+      const effWater = waterProx * (1 - altRatio * 0.65);
+      amb.waterBodyGain.gain.setTargetAtTime(effWater * effWater * 0.085, t, 0.35);
+      amb.waterFoamGain.gain.setTargetAtTime(effWater * effWater * 0.038, t, 0.35);
     }
 
     // 4) 有机自然微生态音（交火时自动退让，平静时让战场真正"活着"）
