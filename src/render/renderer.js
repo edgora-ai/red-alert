@@ -7570,8 +7570,13 @@ export class Renderer {
         this.particles.setBudgetFactor(factor);
       }
     }
-    if (this.world.fogVersion !== this.lastFogTick) {
+    const obsSide = (this.world.spectating || this.world.replaying) ? (this.world.observerVision || null) : null;
+    const obsChanged = obsSide !== (this._lastObsVision ?? null);
+    const obsRefresh = !!obsSide && (this.world.tickCount !== (this._lastObsFogTick ?? -1)) && (this.world.tickCount % 6 === 0);
+    if (this.world.fogVersion !== this.lastFogTick || obsChanged || obsRefresh) {
       this.lastFogTick = this.world.fogVersion;
+      this._lastObsVision = obsSide;
+      this._lastObsFogTick = this.world.tickCount;
       this.updateFogTexture();
     }
     if (this.arena) {

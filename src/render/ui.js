@@ -915,8 +915,20 @@ export class UI {
     }
 
     if (this.el.casterBar) {
-      // PR #40 观战/回放播报条点击任意阵营 → 镜头瞬间定位至该方核心基地或主力部队
+      // PR #40+V80 观战/回放播报条：点击阵营定位基地；点击视野按钮在「全图 / T1 / T2」间切换纯只读战争迷雾视角
       this.el.casterBar.onclick = e => {
+        const visBtn = e.target?.closest?.('.cb-vis-btn');
+        if (visBtn) {
+          const data = collectCasterSummary(this.world, isEn());
+          if (!data) return;
+          const order = [null, data.left.leadSide, data.right.leadSide];
+          const curIdx = order.indexOf(this.world.observerVision || null);
+          this.world.observerVision = order[(curIdx + 1) % order.length];
+          this._casterSig = '';
+          this.sound?.play?.({ type: 'click' });
+          this.updateCasterBar();
+          return;
+        }
         const btn = e.target?.closest?.('.cb-team[data-side]');
         if (!btn) return;
         const side = btn.dataset.side;
@@ -2668,19 +2680,29 @@ export class UI {
     el.hidden = !data;
     if (!data) { this._casterSig = ''; return; }
     const { left, right, leftShare, modeTag } = data;
-    const sig = `${modeTag}|${left.credits}:${left.armyValue}:${left.killsValue}:${left.queues.join(',')}|${right.credits}:${right.armyValue}:${right.killsValue}:${right.queues.join(',')}`;
+    const obsVis = this.world.observerVision || null;
+    const leftTech = this.world.upgrades?.[left.leadSide]?.owned?.size || 0;
+    const rightTech = this.world.upgrades?.[right.leadSide]?.owned?.size || 0;
+    const sig = `${en}|${obsVis || 'all'}|${modeTag}|${left.credits}:${left.armyValue}:${left.killsValue}:${leftTech}:${left.queues.join(',')}|${right.credits}:${right.armyValue}:${right.killsValue}:${rightTech}:${right.queues.join(',')}`;
     if (this._casterSig === sig) return;
     this._casterSig = sig;
-    const renderSide = (tm, cls) => {
+    const renderSide = (tm, cls, techN) => {
       const qLine = tm.queues.length
         ? `<div class="cb-queue">${en ? 'Prod: ' : '在产：'}${tm.queues.join(' · ')}</div>`
         : `<div class="cb-queue" style="opacity:.55">${en ? 'Prod: Idle' : '产线空闲'}</div>`;
       const head = cls === 'left'
         ? `<div class="cb-head"><span class="cb-name">${tm.name}</span><span class="cb-funds">$${tm.credits.toLocaleString()}</span></div>`
         : `<div class="cb-head"><span class="cb-funds">$${tm.credits.toLocaleString()}</span><span class="cb-name">${tm.name}</span></div>`;
-      return `<button type="button" class="cb-team ${cls}" data-side="${tm.leadSide}" style="--cb-col:${tm.color}">${head}<div class="cb-stats"><span>${en ? 'ARMY' : '现役'} $${tm.armyValue.toLocaleString()}</span><span>${en ? 'KILLS' : '战果'} $${tm.killsValue.toLocaleString()}</span><span>${en ? 'HARV' : '矿车'} ×${tm.harvs}</span></div>${qLine}</button>`;
+      const activeVis = obsVis === tm.leadSide ? ' vis-focus' : '';
+      return `<button type="button" class="cb-team ${cls}${activeVis}" data-side="${tm.leadSide}" style="--cb-col:${tm.color}">${head}<div class="cb-stats"><span>${en ? 'ARMY' : '现役'} $${tm.armyValue.toLocaleString()}</span><span>${en ? 'KILLS' : '战果'} $${tm.killsValue.toLocaleString()}</span><span>${en ? 'HARV' : '矿车'} ×${tm.harvs}</span><span>🔬 ${techN}</span></div>${qLine}</button>`;
     };
-    el.innerHTML = `<div class="cb-row">${renderSide(left, 'left')}<div class="cb-vs"><b>VS</b><small>${modeTag}</small></div>${renderSide(right, 'right')}</div>`
+    const visLabel = obsVis === left.leadSide
+      ? (en ? '👁 T1 FOG' : '👁 1队视野')
+      : obsVis === right.leadSide
+        ? (en ? '👁 T2 FOG' : '👁 2队视野')
+        : (en ? '👁 ALL' : '👁 全图');
+    const visTip = en ? 'Switch Fog-of-War perspective (All / Team 1 / Team 2) · Hotkey [V] · [N] Jump to Hotspot' : '切换战争迷雾视野（全图 / 1队 / 2队）· 快捷键 [V] · [N] 跳转交火热点';
+    el.innerHTML = `<div class="cb-row">${renderSide(left, 'left', leftTech)}<div class="cb-vs"><b>VS</b><small>${modeTag}</small><button type="button" class="cb-vis-btn${obsVis ? ' filtered' : ''}" title="${visTip}">${visLabel}</button></div>${renderSide(right, 'right', rightTech)}</div>`
       + `<div class="cb-bar"><i style="width:${leftShare}%;background:${left.color}"></i><i style="width:${100 - leftShare}%;background:${right.color}"></i></div>`;
   }
 

@@ -3,6 +3,7 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { T } from '../config.js';
+import { computeSideVisionGrid } from '../sim/visibility.js';
 
 // ---------- 真实扫描 CC0 PBR 地表贴图异步加载（本地离线，加载完成后热切换，零首帧阻塞） ----------
 let _scannedCache = null;
@@ -628,8 +629,17 @@ export function createWorldFog(world) {
 export function updateWorldFog(fog, world) {
   const w = world.w, h = world.h;
   const { tmpA, tmpB, img, ctx, fw, fh, scale } = fog;
-  // 把离散 0 / 1 / 2 转为连续可见度：0 -> 0.0（未探索）, 1 -> 0.5（已探索）, 2 -> 1.0（实时可见）；回放模式全局可视且不改写仿真 fog
-  for (let i = 0; i < w * h; i++) tmpA[i] = world.replaying ? 1.0 : world.fog[i] * 0.5;
+  // 把离散 0 / 1 / 2 转为连续可见度：0 -> 0.0（未探索）, 1 -> 0.5（已探索）, 2 -> 1.0（实时可见）
+  // V80：观战/回放支持按 observerVision 实时切换指定阵营真实视野（零改写仿真 fog）
+  const obsSide = (world.spectating || world.replaying) && world.observerVision && world.sides?.[world.observerVision]
+    ? world.observerVision
+    : null;
+  const srcFog = obsSide
+    ? (world._obsGridTick === world.tickCount && world._obsGridSide === obsSide && world._obsGrid
+      ? world._obsGrid
+      : (world._obsGrid = computeSideVisionGrid(world, obsSide, world._obsGrid), world._obsGridTick = world.tickCount, world._obsGridSide = obsSide, world._obsGrid))
+    : world.fog;
+  for (let i = 0; i < w * h; i++) tmpA[i] = (world.replaying && !obsSide) ? 1.0 : srcFog[i] * 0.5;
 
   // 1 遍 3×3 高斯柔化，消除硬方块锯齿同时保留准确视野边界
   for (let y = 0; y < h; y++) {
@@ -662,7 +672,7 @@ export function updateWorldFog(fog, world) {
       const v00 = tmpA[y0 * w + x0], v10 = tmpA[y0 * w + x1];
       const v01 = tmpA[y1 * w + x0], v11 = tmpA[y1 * w + x1];
       const smoothVis = v00 + (v10 - v00) * tx + (v01 - v00) * ty + (v00 - v10 - v01 + v11) * tx * ty;
-      const raw = world.fog[ty0 * w + Math.max(0, Math.min(w - 1, Math.floor((px + 0.5) / scale)))];
+      const raw = srcFog[ty0 * w + Math.max(0, Math.min(w - 1, Math.floor((px + 0.5) / scale)))];
       const idx = (py * fw + px) * 4;
       data[idx] = Math.round(clamp01(smoothVis) * 255);
       data[idx + 1] = raw >= 1 ? 255 : 0;

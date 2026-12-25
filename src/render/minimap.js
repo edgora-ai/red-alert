@@ -1,7 +1,7 @@
 // 小地图：地形预渲染 + 实体点 + 迷雾 + 视口框 + 雷达扫描 + 受击警报 ping，点击/拖动跳转视角
 
 import { T, ECON, POWERS } from '../config.js';
-import { visibleToPlayer } from '../sim/visibility.js';
+import { visibleToPlayer, computeSideVisionGrid } from '../sim/visibility.js';
 import { isMineVisibleTo } from '../sim/mines.js';
 import { SIDE_COLORS } from './models.js';
 import { PING_KINDS } from '../sim/teamplay.js';
@@ -115,9 +115,13 @@ export class Minimap {
       paintLayer(this.terrain, w, w.tiles, getBiome(w.mapType).mini);
       this.terrainVersion = w.terrainVersion;
     }
-    if (this.fogVersion !== w.fogVersion) {
-      paintLayer(this.fogLayer, w, w.fog, FOG_COLORS);
-      this.fogVersion = w.fogVersion;
+    const obsSide = (w.spectating || w.replaying) && w.observerVision && w.sides?.[w.observerVision] ? w.observerVision : null;
+    const fogKey = obsSide ? `${obsSide}:${w.tickCount >> 3}` : String(w.fogVersion);
+    if (this.fogVersion !== fogKey) {
+      const fogTiles = obsSide ? computeSideVisionGrid(w, obsSide, w._obsGrid) : w.fog;
+      if (obsSide) { w._obsGrid = fogTiles; w._obsGridTick = w.tickCount; w._obsGridSide = obsSide; }
+      paintLayer(this.fogLayer, w, fogTiles, FOG_COLORS);
+      this.fogVersion = fogKey;
     }
     ctx.drawImage(this.terrain, 0, 0);
 

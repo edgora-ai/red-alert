@@ -13,8 +13,56 @@ function rowsFor(radius) {
   return rows;
 }
 
+// V80 观战/录像按阵营纯只读视野判定（绝不改写 world.fog，100% 保持 FW1 回放确定性）
+export function computeSideVisionGrid(world, viewSide, out = null) {
+  const { w: width, h: height } = world;
+  const grid = out && out.length === width * height ? out : new Uint8Array(width * height);
+  grid.fill(0);
+  if (!viewSide || !world.sides?.[viewSide]) {
+    grid.fill(2);
+    return grid;
+  }
+  const hasFullReveal = Object.entries(world.mapReveal || {}).some(([s, t]) => t > 0 && world.allied(viewSide, s));
+  if (hasFullReveal) {
+    grid.fill(2);
+    return grid;
+  }
+  for (const entity of world.entities.values()) {
+    if (entity.dead || !world.allied(viewSide, entity.side)) continue;
+    const column = Math.floor(entity.x), row = Math.floor(entity.y);
+    const radius = (entity.sight || 5) + (entityOnHighGround(world, entity) ? TERRAIN_RULES.highGround.sightBonus : 0);
+    for (const { offset, span } of rowsFor(radius)) {
+      const line = row + offset;
+      if (line < 0 || line >= height) continue;
+      const start = line * width;
+      grid.fill(2, start + Math.max(0, column - span), start + Math.min(width, column + span + 1));
+    }
+  }
+  for (const scan of world.scans ?? []) {
+    if (!world.allied(viewSide, scan.side)) continue;
+    const column = Math.floor(scan.x), row = Math.floor(scan.y);
+    for (const { offset, span } of rowsFor(scan.r)) {
+      const line = row + offset;
+      if (line < 0 || line >= height) continue;
+      const start = line * width;
+      grid.fill(2, start + Math.max(0, column - span), start + Math.min(width, column + span + 1));
+    }
+  }
+  return grid;
+}
+
 export function visibleToPlayer(world, entity) {
   if (!entity || entity.dead) return false;
+  // V80 观战/回放按指定阵营视角过滤可见单位（纯表现层，默认 observerVision=null 保持全图上帝视角）
+  if ((world.spectating || world.replaying) && world.observerVision && world.sides?.[world.observerVision]) {
+    const vs = world.observerVision;
+    if (world.allied(vs, entity.side)) return true;
+    const grid = (world._obsGridTick === world.tickCount && world._obsGridSide === vs && world._obsGrid)
+      ? world._obsGrid
+      : (world._obsGrid = computeSideVisionGrid(world, vs, world._obsGrid), world._obsGridTick = world.tickCount, world._obsGridSide = vs, world._obsGrid);
+    const tile = world.idx(Math.floor(entity.x), Math.floor(entity.y));
+    return grid[tile] >= 2;
+  }
   const me = world.localSide;
   if (world.spectating || world.replaying || world.allied(me, entity.side)) return true;
   const tile = world.idx(Math.floor(entity.x), Math.floor(entity.y));

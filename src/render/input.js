@@ -1147,8 +1147,36 @@ export class Input {
       }
       const w = this.world;
       const isCamBookmark = e.altKey && (/^[1-4]$/.test(k) || /^Digit[1-4]$/.test(e.code || ''));
-      const obsAllowed = ['pause', 'home'].includes(action) || ['m', 'o', '=', '+', '-', '_', 'f1', 'escape', ' '].includes(k) || isCamBookmark;
+      const obsAllowed = ['pause', 'home'].includes(action) || ['m', 'o', 'v', 'n', '=', '+', '-', '_', 'f1', 'escape', ' '].includes(k) || isCamBookmark;
       if ((w.observing || w.replaying) && !obsAllowed) return;
+      // V80 观战/回放模式专属快捷键 V（切换阵营视野）与 N（跳转战地交火热点），不与正常对局 V/N 键位冲突
+      if ((w.spectating || w.replaying) && (k === 'v' || k === 'n')) {
+        if (k === 'v') {
+          const sides = [null, ...w.sideIds.slice(0, 2)];
+          const idx = sides.indexOf(w.observerVision || null);
+          w.observerVision = sides[(idx + 1) % sides.length];
+          this.sound?.play?.({ type: 'select' });
+        } else {
+          const spots = [];
+          for (const st of w.strikes || []) spots.push({ x: st.x, y: st.y, pri: 3 });
+          for (const u of w.entities.values()) {
+            if (!u.dead && u.kind === 'unit' && (u.telegraph || u.targetId != null)) {
+              spots.push({ x: u.x, y: u.y, pri: u.telegraph ? 2 : 1 });
+            }
+          }
+          for (const a of w.alerts || []) spots.push({ x: a.x, y: a.y, pri: 2 });
+          if (spots.length) {
+            spots.sort((a, b) => b.pri - a.pri);
+            this._hotspotIdx = ((this._hotspotIdx ?? -1) + 1) % spots.length;
+            const pick = spots[this._hotspotIdx];
+            this.cam.x = pick.x; this.cam.y = pick.y;
+            this.game.userCam = true;
+            this.sound?.play?.({ type: 'select' });
+          }
+        }
+        e.preventDefault?.();
+        return;
+      }
       const ids = this.selectedUnits().map(u => u.id);
       if ((this.game.blinkTarget || this.game.novaTarget || this.game.powerTarget)
         && (['attackmove', 'patrol', 'home', 'pause'].includes(action) || k === 'escape')) {
