@@ -1774,7 +1774,6 @@ body.survival-mode #evaComms { top: 132px; }
   display: flex; flex-direction: column; gap: 5px;
   width: 204px;
   pointer-events: none;
-  transition: top .2s ease;
 }
 #aceSquadBar.below-obj { top: 80px; }
 #aceSquadBar.below-sw { top: 84px; }

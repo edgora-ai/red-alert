@@ -1288,8 +1288,8 @@ export class UI {
     if (this.el.dockRetreatLabel) this.el.dockRetreatLabel.innerHTML = `${en ? 'REPAIR' : '伤撤'}<kbd>Alt+R</kbd>`;
     if (this.el.slowMoBanner) {
       this.el.slowMoBanner.textContent = en
-        ? '⏱ 0.25× TACTICAL SLOW-MO · ISSUE ORDERS AT FULL SPEED (PRESS ` TO EXIT)'
-        : '⏱ 0.25× 战术子弹时间 · 随时全速排兵布阵（按 ` 退出）';
+        ? '⏱ 0.25× TACTICAL SLOW-MO (PRESS ` TO EXIT)'
+        : '⏱ 0.25× 战术子弹时间（按 ` 退出）';
     }
     if (this.el.dockProLabel) this.el.dockProLabel.textContent = en ? (this.proHud ? 'MICRO ◂' : 'MICRO ▸') : (this.proHud ? '微操 ◂' : '微操 ▸');
     const pwMap = en
@@ -1513,52 +1513,87 @@ export class UI {
 
   updateRift() {
     const w = this.world, r = w.rift, a = this.actions;
+    const en = isEn();
     const set = (name, label) => {
-      if (this.el[name].textContent !== label) this.el[name].textContent = label;
+      if (this.el[name] && this.el[name].textContent !== label) this.el[name].textContent = label;
     };
     const seconds = tick => Math.max(0, Math.ceil((tick - w.tickCount) / TICK_RATE));
     const remaining = tick => `${seconds(tick)}s`;
     const [left, right] = scoreTeams(w);
-    const teamName = side => `${w.sides[side].team}队`;
-    set('leftTeam', w.spectating ? teamName(left) : '我方');
-    set('rightTeam', !w.spectating && w.teams.length === 2 ? '敌方' : teamName(right));
+    const teamName = side => (en ? `T${w.sides[side].team}` : `${w.sides[side].team}队`);
+    set('leftTeam', w.spectating ? teamName(left) : (en ? 'YOU' : '我方'));
+    set('rightTeam', !w.spectating && w.teams.length === 2 ? (en ? 'ENEMY' : '敌方') : teamName(right));
     for (const [side, id] of [[left, 'blueScore'], [right, 'redScore']]) {
       const score = r.score[side];
       set(id, String(Math.floor(score / TICK_RATE)).padStart(2, '0'));
       const team = this.el[id].parentElement;
       team.style.setProperty('--level', `${score * 100 / RIFT.goal}%`);
       team.style.setProperty('--paint', SIDE_COLORS[w.paint(side)]);
-      team.title = `${teamName(side)}占领 ${(score / TICK_RATE).toFixed(1)} / ${RIFT.goal / TICK_RATE} 秒`;
+      team.title = en
+        ? `${teamName(side)} held ${(score / TICK_RATE).toFixed(1)} / ${RIFT.goal / TICK_RATE}s`
+        : `${teamName(side)}占领 ${(score / TICK_RATE).toFixed(1)} / ${RIFT.goal / TICK_RATE} 秒`;
     }
-    const state = !r.control ? '待占领' : r.control === 'contested' ? '争夺中' : `${teamName(r.control)}占领`;
-    set('siteName', `${'ABC'[r.index]} 区 · ${state}`);
-    set('shiftTime', `${remaining(r.until)} 转移至 ${'ABC'[(r.index + 1) % r.sites.length]}  ·  ${RIFT.goal / TICK_RATE} 分制`);
+    const zoneLetter = 'ABC'[r.index];
+    const nextLetter = 'ABC'[(r.index + 1) % r.sites.length];
+    const state = !r.control
+      ? (en ? 'OPEN' : '待占领')
+      : r.control === 'contested'
+        ? (en ? 'CONTESTED' : '争夺中')
+        : (en ? `${teamName(r.control)} HELD` : `${teamName(r.control)}占领`);
+    set('siteName', en ? `ZONE ${zoneLetter} · ${state}` : `${zoneLetter} 区 · ${state}`);
+    set('shiftTime', en
+      ? `${remaining(r.until)} → ${nextLetter} · ${RIFT.goal / TICK_RATE} PTS`
+      : `${remaining(r.until)} 转移至 ${nextLetter}  ·  ${RIFT.goal / TICK_RATE} 分制`);
     this.el.shiftTime.classList.toggle('soon', seconds(r.until) <= 7);
     if (w.observing) return;
     const me = w.localSide;
     const { unit: u, respawnAt } = r.pilots[me];
     const blocked = !u || u.stun > 0 || this.game.paused || !!w.winner;
+    set('pilotLabel', en ? 'Falcon' : '白隼');
+    set('fieldLabel', en ? 'Field' : '力场');
+    set('rallyLabel', en ? 'Rally' : '集结');
+    set('quickBuildLabel', en ? 'Deploy Base' : '部署到基地');
     a.pilot.disabled = !u;
     a.pilot.style.setProperty('--level', `${u ? u.hp / u.maxHp * 100 : 0}%`);
-    set('pilotHp', u ? `${Math.ceil(u.hp)} / ${Math.ceil(u.maxHp)}` : w.buildingsOf(me).some(b => b.type === 'yard') ? `重返 ${remaining(respawnAt)}` : '缺建造厂');
+    set('pilotHp', u
+      ? `${Math.ceil(u.hp)} / ${Math.ceil(u.maxHp)}`
+      : w.buildingsOf(me).some(b => b.type === 'yard')
+        ? (en ? `Back ${remaining(respawnAt)}` : `重返 ${remaining(respawnAt)}`)
+        : (en ? 'No Yard' : '缺建造厂'));
     const item = w.sides[me].placing;
     a.placeNearBase.hidden = !item || !!w.winner;
     a.placeNearBase.disabled = this.game.paused;
-    if (item) set('readyBuilding', w.tickCount < this.input.placeFailedUntil ? '无空位 · 请选址' : BUILDINGS[item].name);
+    if (item) {
+      set('readyBuilding', w.tickCount < this.input.placeFailedUntil
+        ? (en ? 'No Space · Place' : '无空位 · 请选址')
+        : locItemName(item, BUILDINGS[item].name));
+    }
 
     const aim = this.game.blinkTarget, anchor = u?.anchor, field = u?.field;
     const echo = !!(anchor && field), obstructed = anchor && anchorBlocked(w, anchor);
     const doubleBlink = hasRiftModule(w, me, 'doubleBlink');
     const blinkCharges = u?.blinkCharges ?? 1;
-    const status = ready => !u ? '离线' : u.stun > 0 ? '瘫痪' : seconds(ready) ? remaining(ready) : '就绪';
+    const status = ready => !u
+      ? (en ? 'Offline' : '离线')
+      : u.stun > 0
+        ? (en ? 'Stunned' : '瘫痪')
+        : seconds(ready) ? remaining(ready) : (en ? 'Ready' : '就绪');
     const timer = tick => `${(Math.ceil((tick - w.tickCount) * 10 / TICK_RATE) / 10).toFixed(1)}s`;
     const until = echo ? Math.min(anchor.until, field.until) : anchor?.until;
     a.blink.disabled = blocked || obstructed || (!anchor && (doubleBlink ? blinkCharges <= 0 : w.tickCount < u.blinkReady));
     a.blink.classList.toggle('on', !!anchor || aim);
     a.blink.classList.toggle('echo', echo && !obstructed);
-    set('blinkName', echo ? '回斩' : anchor ? '回溯' : aim ? '取消' : '折跃');
-    const blinkReadyLabel = doubleBlink ? (blinkCharges > 0 ? `×${blinkCharges} 就绪` : remaining(u?.blinkRecharge || u?.blinkReady)) : status(u?.blinkReady);
-    set('blinkState', obstructed ? '锚点受阻' : u?.stun > 0 ? '瘫痪' : anchor ? timer(until) : aim ? '选择落点' : blinkReadyLabel);
+    set('blinkName', en
+      ? (echo ? 'Slash' : anchor ? 'Recall' : aim ? 'Cancel' : 'Blink')
+      : (echo ? '回斩' : anchor ? '回溯' : aim ? '取消' : '折跃'));
+    const blinkReadyLabel = doubleBlink
+      ? (blinkCharges > 0 ? (en ? `×${blinkCharges} Ready` : `×${blinkCharges} 就绪`) : remaining(u?.blinkRecharge || u?.blinkReady))
+      : status(u?.blinkReady);
+    set('blinkState', obstructed
+      ? (en ? 'Blocked' : '锚点受阻')
+      : u?.stun > 0
+        ? (en ? 'Stunned' : '瘫痪')
+        : anchor ? timer(until) : aim ? (en ? 'Pick Spot' : '选择落点') : blinkReadyLabel);
     a.field.disabled = blocked || w.tickCount < u.fieldReady;
     a.field.classList.toggle('on', !!field);
     const charge = field ? `${Math.round(field.charge * 100 / RIFT.field.cap)}%` : '0%';
@@ -1572,30 +1607,37 @@ export class UI {
       a.nova.classList.toggle('ready', novaReady && !blocked);
       a.nova.classList.toggle('on', !!novaAim);
       a.nova.style.setProperty('--charge', `${Math.min(100, nc)}%`);
-      set('novaName', novaAim ? '取消' : '裂变');
-      set('novaState', !u ? '离线' : u.stun > 0 ? '瘫痪' : novaAim ? '选择落点' : novaReady ? '就绪' : `${nc}%`);
+      set('novaName', en ? (novaAim ? 'Cancel' : 'Nova') : (novaAim ? '取消' : '裂变'));
+      set('novaState', !u
+        ? (en ? 'Offline' : '离线')
+        : u.stun > 0
+          ? (en ? 'Stunned' : '瘫痪')
+          : novaAim ? (en ? 'Pick Spot' : '选择落点') : novaReady ? (en ? 'Ready' : '就绪') : `${nc}%`);
     }
     const size = w.unitsOf(me).filter(e => e.weapon).length;
     a.rally.disabled = !size || this.game.paused || !!w.winner;
-    set('rallyState', `${pilotNeedsRally(r, me) ? '回圈' : '全军'} ×${size}`);
+    set('rallyState', `${pilotNeedsRally(r, me) ? (en ? 'To Rift' : '回圈') : (en ? 'All' : '全军')} ×${size}`);
 
-    // M5 星核战术模组三选一浮层（不中断战斗）
+    // M5 星核战术模组三选一浮层（不中断战斗，支持全中英双语切换）
     if (this.el.modulePicker) {
       const pending = !w.winner ? r.pendingModule?.[me] : null;
       this.el.modulePicker.hidden = !pending;
-      const offerKey = pending ? `${pending.tier}:${pending.choices.join(',')}` : '';
+      const offerKey = pending ? `${en ? 'e' : 'z'}:${pending.tier}:${pending.choices.join(',')}` : '';
       if (offerKey !== this.lastModuleOfferKey) {
         this.lastModuleOfferKey = offerKey;
         this.el.modulePicker.innerHTML = '';
         if (pending) {
           const head = document.createElement('div');
           head.className = 'mod-head';
-          head.textContent = `✦ 战术模组强化 · 阶段 ${pending.tier}（三选一）`;
+          head.textContent = en
+            ? `✦ TACTICAL MODULE · TIER ${pending.tier} (PICK 1 OF 3)`
+            : `✦ 战术模组强化 · 阶段 ${pending.tier}（三选一）`;
           const cards = document.createElement('div');
           cards.className = 'mod-cards';
           pending.choices.forEach((id, idx) => {
-            const mod = RIFT_MODULES.pool[id];
-            if (!mod) return;
+            const rawMod = RIFT_MODULES.pool[id];
+            if (!rawMod) return;
+            const mod = locModule(id, rawMod);
             const card = document.createElement('button');
             card.className = 'mod-card';
             card.innerHTML = `<div class="mod-card-top"><span class="mod-card-tag">${mod.tag}</span><kbd>F${idx + 2}</kbd></div>` +
@@ -1611,16 +1653,19 @@ export class UI {
           this.el.modulePicker.appendChild(cards);
         }
       }
+      // 星核模组三选一弹出时同样自动暂避左下角新手卡
+      const obCard = typeof document !== 'undefined' ? document.getElementById('onboardCard') : null;
+      if (obCard && this.game?.onboarding?.active && pending) obCard.hidden = true;
     }
     if (this.el.moduleBadges) {
       const owned = r.modules?.[me] ?? [];
       const showBadges = owned.length > 0 && !r.pendingModule?.[me] && !w.winner;
       this.el.moduleBadges.hidden = !showBadges;
-      const key = owned.join(',');
+      const key = `${en ? 'e' : 'z'}:${owned.join(',')}`;
       if (key !== this.lastModuleBadgesKey) {
         this.lastModuleBadgesKey = key;
         this.el.moduleBadges.innerHTML = owned
-          .map(id => `<span class="mod-pill">✦ ${RIFT_MODULES.pool[id]?.name ?? id}</span>`).join('');
+          .map(id => `<span class="mod-pill">✦ ${locModule(id, RIFT_MODULES.pool[id] || { id, name: id }).name}</span>`).join('');
       }
     }
   }
@@ -2782,17 +2827,36 @@ export function layoutTopLeftHud(doc) {
 
 export function layoutTopCenterHud(doc) {
   if (!doc) return {};
+  const riftHud = doc.getElementById?.('riftHUD');
+  const objEl = (riftHud && !riftHud.hidden) ? doc.getElementById?.('objective') : null;
+  const survEl = doc.getElementById?.('survivalHUD');
   const slowEl = doc.getElementById?.('slowMoBanner');
   const aimEl = doc.getElementById?.('aimBanner');
   const dramaEl = doc.getElementById?.('dramaBanner');
+  const objOpen = !!(objEl && !objEl.hidden);
+  const survOpen = !!(survEl && !survEl.hidden);
   const slowOpen = !!(slowEl && !slowEl.hidden);
   const aimOpen = !!(aimEl && !aimEl.hidden);
   const tops = {};
   let y = 10;
+  // V57：星核比分牌 (#objective) 与无尽生存波次牌 (#survivalHUD) 占顶中第 1 层，子弹时间/火控瞄准/剧情横幅自动顺延下移绝不撞车！
+  if (objOpen) {
+    const h = (objEl.offsetHeight && objEl.offsetHeight > 4) ? objEl.offsetHeight : 54;
+    tops.objective = 0;
+    y = h + 6;
+  }
+  if (survOpen) {
+    const sTop = Math.max(10, y);
+    if (survEl.style) survEl.style.top = `${sTop}px`;
+    tops.survivalHUD = sTop;
+    const h = (survEl.offsetHeight && survEl.offsetHeight > 4) ? survEl.offsetHeight : 46;
+    y = sTop + h + 8;
+  }
   if (slowOpen) {
-    if (slowEl.style) slowEl.style.top = `${y}px`;
-    tops.slowMoBanner = y;
-    y += ((slowEl.offsetHeight && slowEl.offsetHeight > 4) ? slowEl.offsetHeight : 28) + 6;
+    const slowTop = Math.max(10, y);
+    if (slowEl.style) slowEl.style.top = `${slowTop}px`;
+    tops.slowMoBanner = slowTop;
+    y = slowTop + ((slowEl.offsetHeight && slowEl.offsetHeight > 4) ? slowEl.offsetHeight : 28) + 6;
   }
   if (aimOpen) {
     const aimTop = Math.max(12, y);

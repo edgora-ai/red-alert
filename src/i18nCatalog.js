@@ -495,6 +495,18 @@ export function translateZhToEn(text) {
   if (text.includes('我方部队遭到攻击')) return 'Warning: Our forces are under attack!';
   if (text.includes('基地遭到攻击')) return 'Warning: Base is under attack!';
   if (text.startsWith('✦ 战术抉择已执行：')) return '✦ Tactical doctrine choice executed!';
+  if (text.includes('战术狂热已充能 100%')) return '🔥 Tactical Surge 100% READY! Press [T] for 10s overdrive & heal!';
+  const mAceBounty = text.match(/^💰 猎杀敌方王牌 \+\$(\d+)!/);
+  if (mAceBounty) return `💰 Enemy Ace Eliminated +$${mAceBounty[1]}! (+Tactical Surge)`;
+  const mActIntro = text.match(/^🎯\s*(序章|第 [I|V]+ 幕)《(.+?)》/);
+  if (mActIntro) {
+    const actMap = { '序章': 'PROLOGUE', '第 I 幕': 'ACT I', '第 II 幕': 'ACT II', '第 III 幕': 'ACT III', '第 IV 幕': 'ACT IV', '第 V 幕': 'ACT V' };
+    const nameMap = {
+      '破晓突围': 'Dawn Breakthrough', '晨雾桥头': 'Misty Bridgehead', '黑曜石核灾': 'Obsidian Core',
+      '天基终局': 'Orbital Endgame', '废墟清剿': 'Urban Purge', '极地决战': 'Arctic Citadel',
+    };
+    return `🎯 ${actMap[mActIntro[1]] || mActIntro[1]} · ${nameMap[mActIntro[2]] || mActIntro[2]} — Objective Updated`;
+  }
   return text;
 }
 

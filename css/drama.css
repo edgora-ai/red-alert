@@ -5,7 +5,7 @@
   top: 78px;
   left: 14px;
   z-index: 26;
-  width: min(390px, calc(100vw - 320px));
+  width: min(368px, calc(100vw - 320px));
   display: flex;
   align-items: center;
   gap: 12px;
@@ -350,6 +350,8 @@ body.tactical-slow #aimBanner { top: 44px; }
   clip-path: var(--chamfer-sm);
 }
 #onboardCard[hidden] { display: none; }
+/* V57：星核模式下适当抬高新手特训卡底边，避免擦碰底部白隼技能栏 (#deck) */
+#riftHUD:not([hidden]) ~ #onboardCard { bottom: 102px; }
 .ob-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
 #onboardStep { font-family: var(--font-display); font-size: 10px; font-weight: 800; letter-spacing: 0.1em; color: #7df9ff; }
 #onboardSkip { background: transparent; border: 1px solid rgba(130, 186, 222, 0.35); color: #9fc2dc; font-size: 10px; padding: 1px 7px; cursor: pointer; border-radius: 2px; }
