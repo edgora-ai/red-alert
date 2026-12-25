@@ -79,8 +79,8 @@ export function updateHijackOrder(world, u) {
     return;
   }
   if (dist(u.x, u.y, t.x, t.y) > TRICK_RULES.hijackReach) {
-    if (!u.path && --u.repathCd <= 0) {
-      u.repathCd = 12;
+    if (!u.path || u.pathi >= u.path.length || (u.repathCd = (u.repathCd || 0) - 1) <= 0) {
+      u.repathCd = 14;
       world.setPath(u, t.x, t.y);
     }
     return;
@@ -289,6 +289,7 @@ export function updateTurretOvercharge(world) {
         if (!was && b.side === world.humanSide) {
           const bName = BUILDINGS[b.type]?.name || b.type;
           world.fx.push({ type: 'text', text: `⚡ ${bName}超频充能!`, color: '#7ef9ff', x: b.x, y: b.y - 1.3, ttl: 65, max: 65 });
+          world.events.push({ type: 'overcharge', x: b.x, y: b.y, building: b.type });
         }
         break;
       }

@@ -158,6 +158,18 @@ export function serializeMatch(match, camera = null) {
     flankBonus: w.flankBonus ? clonePlain(w.flankBonus) : null,
     surgeRateMul: w.surgeRateMul ? clonePlain(w.surgeRateMul) : null,
     appliedTalents: w.appliedTalents ? clonePlain(w.appliedTalents) : null,
+    subFaction: w.subFaction ? clonePlain(w.subFaction) : null,
+    autoMacro: w.autoMacro ? clonePlain(w.autoMacro) : null,
+    overdrivePhase: !!w.overdrivePhase,
+    wrecks: clonePlain(w.wrecks || []),
+    nextWreckId: w._nextWreckId || 1,
+    wildfires: clonePlain(w.wildfires || []),
+    burnedTrees: [...(w.burnedTrees || [])],
+    weather: w.weather || 'clear',
+    smokeClouds: clonePlain(w.smokeClouds || []),
+    stolenVet: w.stolenVet ? clonePlain(w.stolenVet) : null,
+    powerSabotage: w.powerSabotage ? clonePlain(w.powerSabotage) : null,
+    mapReveal: w.mapReveal ? clonePlain(w.mapReveal) : null,
     bridges: w.bridges ? clonePlain(w.bridges) : null,
     commanders,
     camera: camera ? { x: camera.x, y: camera.y, dist: camera.dist, yaw: camera.yaw } : null,
@@ -266,6 +278,24 @@ export function deserializeMatch(snap) {
   if (snap.flankBonus) w.flankBonus = clonePlain(snap.flankBonus);
   if (snap.surgeRateMul) w.surgeRateMul = clonePlain(snap.surgeRateMul);
   if (snap.appliedTalents) w.appliedTalents = clonePlain(snap.appliedTalents);
+  if (snap.subFaction) w.subFaction = clonePlain(snap.subFaction);
+  if (snap.autoMacro) w.autoMacro = clonePlain(snap.autoMacro);
+  w.overdrivePhase = !!snap.overdrivePhase;
+  if (Array.isArray(snap.wrecks)) w.wrecks = clonePlain(snap.wrecks);
+  if (snap.nextWreckId) w._nextWreckId = snap.nextWreckId;
+  if (Array.isArray(snap.wildfires)) w.wildfires = clonePlain(snap.wildfires);
+  if (Array.isArray(snap.burnedTrees)) {
+    w.burnedTrees = new Set(snap.burnedTrees);
+    for (const key of w.burnedTrees) {
+      const [bx, by] = key.split(',').map(Number);
+      if (w.inBounds(bx, by) && w.tiles[w.idx(bx, by)] === T.TREE) w.tiles[w.idx(bx, by)] = T.GRASS;
+    }
+  }
+  if (snap.weather) w.weather = snap.weather;
+  if (Array.isArray(snap.smokeClouds)) w.smokeClouds = clonePlain(snap.smokeClouds);
+  if (snap.stolenVet) w.stolenVet = clonePlain(snap.stolenVet);
+  if (snap.powerSabotage) w.powerSabotage = clonePlain(snap.powerSabotage);
+  if (snap.mapReveal) w.mapReveal = clonePlain(snap.mapReveal);
   if (snap.bridges) {
     w.bridges = clonePlain(snap.bridges);
     for (const br of w.bridges) {

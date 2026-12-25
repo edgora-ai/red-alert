@@ -377,6 +377,11 @@ export const EN_TEXT_MAP = {
   '🔥 森林起火！烧穿开辟通路': '🔥 FOREST ABLAZE! CARVING NEW CORRIDOR',
   '⚡ 雷暴过载充能!': '⚡ STORM TESLA OVERCHARGE!',
   '🎖 绝境生还!': '🎖 MIRACLE SURVIVOR!',
+  '⚡ 载具装甲完好无法强行劫车：先用 EMP/磁暴瘫痪或打残至 35% 以下！': '⚡ Target armor intact — stun with EMP/Tesla or weaken below 35% HP to hijack!',
+  '经典红警骚操作达成！新接管重甲已就位，立刻掉转炮口反击！': 'Classic Red Alert maneuver! Reclaimed armor online — turn the turret and counter-fire!',
+  '⚡ 敌营短路断电 8s!': '⚡ ENEMY BASE BLACKOUT 8s!',
+  '⚡ 破坏电网成功！敌方全基地强制短路断电 8 秒，防御炮塔全部停摆！': '⚡ Grid sabotaged! Enemy base forced into 8s blackout — all defense turrets offline!',
+  '★ 偷星老兵出厂!': '★ VETERAN BLUEPRINT DEPLOYED!',
 };
 
 export function translateZhToEn(text) {
@@ -399,6 +404,38 @@ export function translateZhToEn(text) {
   if (mSink) return `🌊 ${mSink[1]} EMBARKED UNITS SUNK!`;
   const mEvac = text.match(/^🏰 (\d+) 名驻守步兵已撤出堡垒$/);
   if (mEvac) return `🏰 ${mEvac[1]} garrisoned troops evacuated bunker`;
+  const mGarIn = text.match(/^🏰 步兵已进驻「(.+)」（(\d+)\/(\d+)）：射程 \+([\d.]+) · 减伤 (\d+)%（按 D 撤离）$/);
+  if (mGarIn) return `🏰 Infantry garrisoned bunker (${mGarIn[2]}/${mGarIn[3]}): +${mGarIn[4]} RNG · -${mGarIn[5]}% DMG ([D] Evacuate)`;
+  const mEmbark = text.match(/^🚤 (.+)已登艇（载员 (\d+)\/(\d+)，靠岸按 D 卸载）$/);
+  if (mEmbark) return `🚤 Unit embarked Hovercraft (${mEmbark[2]}/${mEmbark[3]}, press [D] near shore to unload)`;
+  const mBeachDone = text.match(/^🚤 两栖登陆完成：(\d+) 支突击部队已抢滩展开！$/);
+  if (mBeachDone) return `🚤 Amphibious assault complete: ${mBeachDone[1]} strike units deployed ashore!`;
+  const mHijackFx = text.match(/^⚡ 劫车成功 · (.+)!$/);
+  if (mHijackFx) return `⚡ VEHICLE HIJACKED!`;
+  const mHijackBanner = text.match(/^⚡ 破门劫车 · 策反「(.+)」!$/);
+  if (mHijackBanner) return `⚡ VEHICLE HIJACKED!`;
+  const mHijackMsg = text.match(/^⚡ 工程师破门劫车！已策反接管敌方「(.+)」并紧急修复至 (\d+)% 耐久！$/);
+  if (mHijackMsg) return `⚡ Engineer hijacked enemy vehicle and emergency-restored it to ${mHijackMsg[2]}% HP!`;
+  const mHijackWarn = text.match(/^⚠ 警报：我方「(.+)」遭到敌军工程师劫持策反！$/);
+  if (mHijackWarn) return `⚠ WARNING: Enemy Engineer hijacked one of our vehicles!`;
+  const mStealFx = text.match(/^💰 窃取敌库 \+\$(\d+)!$/);
+  if (mStealFx) return `💰 TREASURY HEIST +$${mStealFx[1]}!`;
+  const mStealMsg = text.match(/^💰 渗透精炼厂成功！从敌方金库直接窃走 \+\$(\d+) 军费！$/);
+  if (mStealMsg) return `💰 Refinery infiltrated! Stole +$${mStealMsg[1]} directly from enemy war chest!`;
+  const mVetBpFx = text.match(/^★ 窃取老兵蓝图 ×(\d+)!$/);
+  if (mVetBpFx) return `★ VETERAN BLUEPRINTS ×${mVetBpFx[1]}!`;
+  const mVetBpMsg = text.match(/^★ 窃取敌军(步兵|装甲)精锐蓝图！接下来生产的 (\d+) 支单位直接天生 Lv1 老兵晋升！$/);
+  if (mVetBpMsg) return `★ Stole enemy ${mVetBpMsg[1] === '步兵' ? 'Infantry' : 'Armor'} blueprints! Next ${mVetBpMsg[2]} units deploy at Veteran Lv1!`;
+  const mScrapUp = text.match(/^⚙ 废料改装 Lv(\d+) \+\$(\d+)$/);
+  if (mScrapUp) return `⚙ SCRAP REFIT Lv${mScrapUp[1]} +$${mScrapUp[2]}`;
+  const mScrapRec = text.match(/^🔧 废料回收 \+\$(\d+)$/);
+  if (mScrapRec) return `🔧 SCRAP SALVAGE +$${mScrapRec[1]}`;
+  const mOverChg = text.match(/^⚡ (.+)超频充能!$/);
+  if (mOverChg) return `⚡ TURRET OVERCHARGED!`;
+  const mBossBounty = text.match(/^👑 斩首 Boss 赏金 \+\$(\d+)!(.*)$/);
+  if (mBossBounty) return `👑 BOSS BOUNTY +$${mBossBounty[1]}!${mBossBounty[2] ? ' (+Tactical Surge)' : ''}`;
+  const mAceBounty = text.match(/^💰 猎杀敌方王牌 \+\$(\d+)!(.*)$/);
+  if (mAceBounty) return `💰 ACE BOUNTY +$${mAceBounty[1]}!${mAceBounty[2] ? ' (+Tactical Surge)' : ''}`;
   const mPrismLink = text.match(/^✦ 光棱充能 ×(\d+)!$/);
   if (mPrismLink) return `✦ PRISM CONVERGENCE ×${mPrismLink[1]}!`;
   const mAidFloat = text.match(/^\+\$(\d+) 盟友援助$/);
@@ -486,6 +523,8 @@ export function translateZhToEn(text) {
   };
   const mTrained = text.match(/^(.+?)\s+训练完成$/);
   if (mTrained) return `${enItemByZh(mTrained[1])} trained`;
+  const mQueuedBld = text.match(/^(.+?)已加入建造队列，生产完成后点击地图放置$/);
+  if (mQueuedBld) return `${enItemByZh(mQueuedBld[1])} queued — click map to deploy when ready`;
   const mBldReady = text.match(/^(.+?)\s+已就绪，点击地图放置$/);
   if (mBldReady) return `${enItemByZh(mBldReady[1])} ready — click map to deploy`;
   const mTechDone = text.match(/^(.+?)\s+研发完成[！!]?$/);
@@ -496,8 +535,6 @@ export function translateZhToEn(text) {
   if (text.includes('基地遭到攻击')) return 'Warning: Base is under attack!';
   if (text.startsWith('✦ 战术抉择已执行：')) return '✦ Tactical doctrine choice executed!';
   if (text.includes('战术狂热已充能 100%')) return '🔥 Tactical Surge 100% READY! Press [T] for 10s overdrive & heal!';
-  const mAceBounty = text.match(/^💰 猎杀敌方王牌 \+\$(\d+)!/);
-  if (mAceBounty) return `💰 Enemy Ace Eliminated +$${mAceBounty[1]}! (+Tactical Surge)`;
   const mActIntro = text.match(/^🎯\s*(序章|第 [I|V]+ 幕)《(.+?)》/);
   if (mActIntro) {
     const actMap = { '序章': 'PROLOGUE', '第 I 幕': 'ACT I', '第 II 幕': 'ACT II', '第 III 幕': 'ACT III', '第 IV 幕': 'ACT IV', '第 V 幕': 'ACT V' };

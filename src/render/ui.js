@@ -361,9 +361,10 @@ export function collectCasterSummary(world, en = false) {
     const lead = members[0];
     const color = SIDE_COLORS[world.paint(lead)] || '#58ecff';
     const isEnemyFac = world.sides?.[lead]?.faction === 'enemy';
+    const teamNum = world.sides?.[lead]?.team ?? tm;
     const name = members.length === 1
       ? (isEnemyFac ? (en ? 'RED SOVIET' : '红军重装') : (en ? 'BLUE ALLIED' : '蓝军科技'))
-      : (en ? `TEAM ${tm}` : `${tm} 队联军`);
+      : (en ? `TEAM ${teamNum}` : `${teamNum} 队联军`);
     let credits = 0, killsValue = 0, armyValue = 0, harvs = 0;
     const qCounts = new Map();
     for (const s of members) {
@@ -1810,12 +1811,10 @@ export class UI {
       this.updateDock();
       this.updateAlertStrip();
       this.updateCounterAdvisor();
-      this.updateSlowMoHud();
       this.updateHoverCard();
       this.updateAceSquadBar();
       this.updateBossBar();
       this.updateAimBanner();
-      this.layoutHudStacks();
     } else {
       if (this.el.cmdDock) this.el.cmdDock.hidden = true;
       if (this.el.groupBar) this.el.groupBar.hidden = true;
@@ -1829,6 +1828,9 @@ export class UI {
       if (this.el.prodStrip) this.el.prodStrip.hidden = true;
       if (this.el.aimBanner) this.el.aimBanner.hidden = true;
     }
+    // V58：观战与回放态同样同步顶栏按钮隐藏（副官/0.25x）与无重叠栈排布（EVA 自动避让 740px 解说栏）
+    this.updateSlowMoHud();
+    this.layoutHudStacks();
 
     // 胜负结算（回放模式不弹遮罩，由回放时间轴 bar 掌控）
     if (w.winner && !w.replaying && !this.overlayShown) {
@@ -2812,11 +2814,27 @@ export function layoutTopLeftHud(doc) {
     { id: 'evaComms', fallbackH: 108, gap: 8 },
     { id: 'aceSquadBar', fallbackH: 52, gap: 8 },
   ];
+  // V58：计算顶部中央宽栏（电竞观战 #casterBar 或 720p 窄画布下的 #aimBanner）是否侵入左侧 386px 通道
+  let leftBannerFloor = 0;
+  const wrap = doc.getElementById?.('canvasWrap');
+  const wrapW = wrap?.clientWidth || 1180;
+  for (const cid of ['casterBar', 'aimBanner']) {
+    const cel = doc.getElementById?.(cid);
+    if (!cel || cel.hidden || cel.classList?.contains?.('hidden')) continue;
+    const cw = (cel.offsetWidth && cel.offsetWidth > 4) ? cel.offsetWidth : (cid === 'casterBar' ? 740 : 440);
+    const leftEdge = (wrapW - cw) * 0.5;
+    if (leftEdge < 388) {
+      const cTop = parseInt(cel.style?.top, 10) || (cid === 'casterBar' ? 10 : 12);
+      const ch = (cel.offsetHeight && cel.offsetHeight > 4) ? cel.offsetHeight : (cid === 'casterBar' ? 86 : 44);
+      leftBannerFloor = Math.max(leftBannerFloor, cTop + ch + 8);
+    }
+  }
   let y = 12;
   const tops = {};
   for (const s of specs) {
     const el = doc.getElementById?.(s.id);
     if (!el || el.hidden || el.classList?.contains?.('hidden')) continue;
+    if (s.id === 'evaComms' && leftBannerFloor > y) y = leftBannerFloor;
     if (el.style) el.style.top = `${y}px`;
     tops[s.id] = y;
     const h = (el.offsetHeight && el.offsetHeight > 4) ? el.offsetHeight : s.fallbackH;
@@ -2829,21 +2847,30 @@ export function layoutTopCenterHud(doc) {
   if (!doc) return {};
   const riftHud = doc.getElementById?.('riftHUD');
   const objEl = (riftHud && !riftHud.hidden) ? doc.getElementById?.('objective') : null;
+  const casterEl = doc.getElementById?.('casterBar');
   const survEl = doc.getElementById?.('survivalHUD');
   const slowEl = doc.getElementById?.('slowMoBanner');
   const aimEl = doc.getElementById?.('aimBanner');
   const dramaEl = doc.getElementById?.('dramaBanner');
   const objOpen = !!(objEl && !objEl.hidden);
+  const casterOpen = !!(casterEl && !casterEl.hidden && !casterEl.classList?.contains?.('hidden'));
   const survOpen = !!(survEl && !survEl.hidden);
   const slowOpen = !!(slowEl && !slowEl.hidden);
   const aimOpen = !!(aimEl && !aimEl.hidden);
   const tops = {};
   let y = 10;
-  // V57：星核比分牌 (#objective) 与无尽生存波次牌 (#survivalHUD) 占顶中第 1 层，子弹时间/火控瞄准/剧情横幅自动顺延下移绝不撞车！
+  // V57+V58：星核比分牌 (#objective)、观战/回放解说栏 (#casterBar) 与无尽生存波次牌 (#survivalHUD) 占顶中第 1 层，子弹时间/火控瞄准/剧情横幅自动顺延下移绝不撞车！
   if (objOpen) {
     const h = (objEl.offsetHeight && objEl.offsetHeight > 4) ? objEl.offsetHeight : 54;
     tops.objective = 0;
     y = h + 6;
+  }
+  if (casterOpen) {
+    const cTop = Math.max(10, y);
+    if (casterEl.style) casterEl.style.top = `${cTop}px`;
+    tops.casterBar = cTop;
+    const h = (casterEl.offsetHeight && casterEl.offsetHeight > 4) ? casterEl.offsetHeight : 86;
+    y = cTop + h + 8;
   }
   if (survOpen) {
     const sTop = Math.max(10, y);
