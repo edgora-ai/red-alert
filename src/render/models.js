@@ -20,7 +20,33 @@ import { getLoadedModel } from './assetLoader.js';
 import { PAINTS, PAINT_HEX } from '../sim/roster.js';
 
 // 阵营涂装：玩家藏青钢 / 红军锈红钢 / 中立沙金，炮塔顶部与细节用阵营亮色
-export const SIDE_COLORS = { ...Object.fromEntries(Object.entries(PAINTS).map(([key, paint]) => [key, paint.color])), neutral: '#d8c46a' };
+const DEFAULT_SIDE_COLORS = { ...Object.fromEntries(Object.entries(PAINTS).map(([key, paint]) => [key, paint.color])), neutral: '#d8c46a' };
+// V82 Okabe-Ito 科学无障碍色弱友好 / 高对比战术色板（红绿色盲可清晰区分蓝/橙/青绿/亮黄，纯表现层零仿真影响）
+export const COLORBLIND_SIDE_COLORS = {
+  player: '#2ea8ff',
+  enemy: '#ff7b1c',
+  green: '#00c49a',
+  violet: '#d47cff',
+  gold: '#ffe047',
+  cyan: '#66f2ff',
+  pink: '#ff96d2',
+  orange: '#ffb347',
+  neutral: '#f0e29a',
+};
+export const SIDE_COLORS = { ...DEFAULT_SIDE_COLORS };
+let _colorblindActive = false;
+
+export function isColorblindMode() {
+  return _colorblindActive;
+}
+
+export function applyColorblindPalette(enabled, doc = typeof document !== 'undefined' ? document : null) {
+  _colorblindActive = !!enabled;
+  const src = _colorblindActive ? COLORBLIND_SIDE_COLORS : DEFAULT_SIDE_COLORS;
+  for (const [k, v] of Object.entries(src)) SIDE_COLORS[k] = v;
+  doc?.body?.classList?.toggle('colorblind-mode', _colorblindActive);
+  return { enabled: _colorblindActive, colors: { ...SIDE_COLORS } };
+}
 const HULL = { player: 0x3a5f82, enemy: 0x7d3d33, neutral: 0x8a7a5c };
 const ACCENT = { ...PAINT_HEX, neutral: 0xd8c46a };
 for (const [key, color] of Object.entries(PAINT_HEX)) HULL[key] ??= new THREE.Color(color).multiplyScalar(.28).getHex();

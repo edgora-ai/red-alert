@@ -2,6 +2,7 @@
 
 import { UNITS, BUILDINGS, UPGRADES, WEAPONS, DAMAGE_MULT, ECON, VET, POWERS, buildTicks, DIFFS, RIFT, RIFT_MODULES, UNIT_SKILLS, HERO_SKILLS, TICK_RATE, firstWaveTicks } from '../config.js';
 import { SIDE_COLORS } from './renderer.js';
+import { applyColorblindPalette } from './models.js';
 import { portraitSvg } from './drama.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
@@ -1202,6 +1203,23 @@ export class UI {
       };
     }
     this.el.fpsBadge?.classList.toggle('hidden', !this.showFps);
+
+    // V82 无障碍高对比 / 色弱友好战术配色（Okabe-Ito 蓝橙色板，纯表现层即时刷新）
+    const colorblindChk = document.getElementById('colorblindChk');
+    const initCb = !!userPref.colorblind;
+    if (renderer?.setColorblindMode) renderer.setColorblindMode(initCb);
+    else applyColorblindPalette(initCb);
+    if (colorblindChk) {
+      colorblindChk.checked = initCb;
+      colorblindChk.onchange = () => {
+        const on = !!colorblindChk.checked;
+        saveUserSettings({ colorblind: on });
+        if (renderer?.setColorblindMode) renderer.setColorblindMode(on);
+        else applyColorblindPalette(on);
+        this.updateSelInfo();
+        sound.play({ type: 'select' });
+      };
+    }
 
     // 实时天时光线与战场天气切换（默认随地图生态自动匹配，亦可手动切换）
     const todBtns = [...document.querySelectorAll('.q-btn[data-tod]')];

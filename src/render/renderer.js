@@ -27,7 +27,7 @@ import {
   makeShoreBoulder, makeDriftwood,
   makeBarrier, makeLightPost, makeRock, makeOre, makeCrate, makeBarrel, makeSandbags, makeWreck,
   makeMineDerrick, makeCanyonPylon, makeHedgehog, makeRuinedWall, makeUrbanRuinB, makeBurnedCar,
-  makeSnowPine, makeWillow, makeWildflowers, makeLilyPad, SIDE_COLORS,
+  makeSnowPine, makeWillow, makeWildflowers, makeLilyPad, SIDE_COLORS, applyColorblindPalette,
 } from './models.js';
 import { ScenicWorld } from './scenicWorld.js';
 import {
@@ -5696,6 +5696,15 @@ export class Renderer {
 
   setTimeOfDay(tod) { this.scenic?.setTimeOfDay(tod, true); }
   setWeather(weather) { this.scenic?.setWeather(weather, true); }
+
+  setColorblindMode(enabled) {
+    const res = applyColorblindPalette(enabled);
+    this.strategicIcons?.clearTextureCache?.();
+    for (const rec of this.meshes?.values?.() || []) {
+      rec.lastHp = -1;
+    }
+    return res;
+  }
 
   // 持久弹坑焦痕 + 炽热冷却熔岩核（环形池均自动采样世界坐标迷雾，绝不穿雾）
   spawnScorch(x, y, radius = 1.2, hot = true) {

@@ -168,6 +168,14 @@ export class StrategicIconOverlay {
     for (const sp of this.pool) sp.visible = false;
   }
 
+  clearTextureCache() {
+    for (const tex of this.texCache.values()) tex?.dispose?.();
+    this.texCache.clear();
+    for (const sp of this.pool) {
+      if (sp?.material) sp.material.map = null;
+    }
+  }
+
   sync(world, game, camDist, groundAt = null) {
     if (!world || !Number.isFinite(camDist) || camDist < STRATEGIC_ZOOM_START) {
       if (this.group.visible) this.reset();

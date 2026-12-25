@@ -119,8 +119,8 @@ const CALLOUT_STYLES = {
     dur: 1.2,
   },
   ricochet: {
-    zh: () => '🛡 跳弹 · 重甲减伤',
-    en: () => '🛡 RICOCHET · HEAVY ARMOR',
+    zh: () => '🛡 跳弹 · 重甲',
+    en: () => '🛡 RICOCHET!',
     fill: '#d8f4ff',
     border: '#66c2ff',
     bg: 'rgba(10, 22, 34, 0.88)',
