@@ -2242,10 +2242,13 @@ export class Renderer {
         ud.strobe.material.emissiveIntensity = fusing ? (2.2 + pulse * 4.5) : (0.75 + pulse * 2.2);
         ud.strobe.scale.setScalar(fusing ? (1.15 + pulse * 0.45) : (0.9 + pulse * 0.22));
       }
-      // PR #31 防御塔/城市堡垒夜战与黄昏探照灯扫射（白天自动熄灭，夜/黄昏/晨雾自动开启并追踪目标）
+      // PR #31 + V65 防御塔/城市堡垒夜战、黄昏与雷雨/晨雾探照灯扫射（追踪目标或待机扇形巡逻）
       if (rec.searchlight && rec.searchlightMat) {
         const tod = this.scenic?.tod || 'day';
-        const baseA = tod === 'night' ? 0.36 : tod === 'dusk' ? 0.25 : tod === 'dawn' ? 0.13 : 0;
+        const weather = this.scenic?.weather || 'clear';
+        const todA = tod === 'night' ? 0.42 : tod === 'dusk' ? 0.27 : tod === 'dawn' ? 0.14 : 0;
+        const weatherA = weather === 'rain' ? 0.16 : weather === 'mist' ? 0.08 : 0;
+        const baseA = Math.min(0.52, todA + weatherA);
         const powered = e.side === 'neutral' || (!w.power[e.side]?.low && !(e.stun > 0));
         if (baseA > 0 && powered) {
           rec.searchlight.visible = true;

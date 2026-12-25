@@ -39,12 +39,12 @@ export const TIME_PRESETS = {
   },
   night: {
     id: 'night', label: '夜战',
-    sunOffset: [-20, 22, -16], sunColor: 0x8cb8f0, sunMul: 0.42,
-    hemiSky: 0x3b5882, hemiGround: 0x101822, hemiMul: 0.88,
-    rimColor: 0x56b2ff, rimMul: 1.35,
-    skyZenith: [0.015, 0.032, 0.085], skyHorizon: [0.07, 0.12, 0.22], skyGround: [0.012, 0.018, 0.028],
-    fogTint: 0x1a283c, fogMul: 1.32,
-    beamColor: 0x7ab8ff, beamAlpha: 0.07, headlightAlpha: 0.56, fireflies: true,
+    sunOffset: [-20, 22, -16], sunColor: 0x9ac4f8, sunMul: 0.56,
+    hemiSky: 0x4c70a4, hemiGround: 0x162230, hemiMul: 1.05,
+    rimColor: 0x6ac4ff, rimMul: 1.65,
+    skyZenith: [0.018, 0.038, 0.095], skyHorizon: [0.085, 0.14, 0.25], skyGround: [0.014, 0.022, 0.034],
+    fogTint: 0x1e3048, fogMul: 1.18,
+    beamColor: 0x86c2ff, beamAlpha: 0.08, headlightAlpha: 0.64, fireflies: true,
   },
 };
 
@@ -387,10 +387,18 @@ export class ScenicWorld {
     // 雨丝显隐
     if (this.rainLines) this.rainLines.visible = this.weather === 'rain';
     // 更新所有已存在载具的车灯亮度（暮色/夜战/雷雨自动加亮探照灯！）
-    const hlAlpha = Math.min(0.62, tp.headlightAlpha + (this.weather === 'rain' ? 0.14 : 0));
+    const hlAlpha = Math.min(0.68, tp.headlightAlpha + (this.weather === 'rain' ? 0.14 : 0));
     r._headlightAlpha = hlAlpha;
     for (const rec of r.meshMap?.values() ?? []) {
       if (rec.headlight?.material) rec.headlight.material.opacity = hlAlpha;
+    }
+    // V65 同步地形/天气扬尘与建造烟尘色板（暴雨溅起湿泥雾、极地雪原踢起雪雾、废墟都市扬起水泥灰尘）
+    if (r.particles?.setDustPalette) {
+      if (this.weather === 'rain') r.particles.setDustPalette(0x6b7c8a, 0x3b4854, 0.26);
+      else if (this.weather === 'snow' || w.mapType === 'arctic') r.particles.setDustPalette(0xdff2ff, 0x9ac2dc, 0.30);
+      else if (w.mapType === 'urban') r.particles.setDustPalette(0x7c828d, 0x484d56, 0.26);
+      else if (w.mapType === 'maze') r.particles.setDustPalette(0x6e594b, 0x3e322a, 0.26);
+      else r.particles.setDustPalette(0x766a58, 0x453e33, 0.24);
     }
   }
 
@@ -664,12 +672,13 @@ export class ScenicWorld {
     const cam = this.r.viewCam || this.r.cam || { x: 48, y: 48 };
     const lx = cx ?? (cam.x + (Math.random() - 0.5) * 14);
     const lz = cz ?? (cam.y - 4 + (Math.random() - 0.5) * 12);
+    const baseGy = this.field ? Math.max(0, this.field.heightAt(lx, lz) || 0) : 0;
     const pts = [];
     for (let i = 0; i <= 8; i++) {
       const k = i / 8;
       pts.push(new THREE.Vector3(
         lx + (Math.random() - 0.5) * 2.4 * Math.sin(k * Math.PI),
-        17.5 * (1 - k) + 0.1,
+        baseGy + 17.5 * (1 - k) + 0.1,
         lz + (Math.random() - 0.5) * 2.4 * Math.sin(k * Math.PI),
       ));
     }
@@ -781,9 +790,11 @@ export class ScenicWorld {
       this.r?.livingActors?.register(new WildlifeActor({ species: 'swan', x: wx, z: wz, ref: srec }));
     }
 
-    // 3) 基地地勤人物与河谷桥头哨兵（在停机坪与桥肩外侧慢步巡检、挥动荧光棒）
+    // 3) 基地地勤人物与河谷桥头哨兵（在停机坪与桥肩外侧慢步巡检、挥动荧光棒；支持高地基地）
     const addCrew = (x1, z1, x2, z2, role) => {
-      if (!w.inBounds(Math.floor(x1), Math.floor(z1)) || w.tileAt(Math.floor(x1), Math.floor(z1)) !== T.GRASS) return;
+      if (!w.inBounds(Math.floor(x1), Math.floor(z1))) return;
+      const t0 = w.tileAt(Math.floor(x1), Math.floor(z1));
+      if (t0 !== T.GRASS && t0 !== T.HIGH) return;
       const mesh = makeCrew(role);
       mesh.scale.setScalar(1.38);
       mesh.position.set(x1, heightAt(x1, z1), z1);
@@ -877,8 +888,9 @@ export class ScenicWorld {
     if (!w) return;
     const isSeen = (x, z) => {
       const tx = Math.floor(x), ty = Math.floor(z);
-      return w.inBounds(tx, ty) && (w.spectating || w.fog[w.idx(tx, ty)] === 2);
+      return w.inBounds(tx, ty) && (w.observing || w.replaying || w.fog[w.idx(tx, ty)] === 2);
     };
+    const heightAt = (x, z) => this.field ? Math.max(0, this.field.heightAt(x, z) || 0) : 0;
 
     // 1) 瀑布着色器推进 + 瀑底水雾微粒
     for (const wf of this.waterfalls) {
@@ -956,28 +968,57 @@ export class ScenicWorld {
       if (this.lightningBolt) this.lightningBolt.visible = false;
     }
 
-    // 天气环境粒子（雨滴水花 / 漫天雪花 / 晨雾飘带 / 统一风场驱动的林间落叶、暖光尘埃与暮色萤火虫）
+    // 天气环境粒子（雨滴水花 / 漫天雪花 / 晨雾飘带 / 随生态精准匹配的冰晶、废墟余烬、火山灰或林间落叶与萤火虫，全部贴合真实 3D 地形高度！）
     const wind = this.getWind(animTime);
     if (dt > 0 && (this.moteFxT -= dt) <= 0 && this.weather !== 'rain') {
       this.moteFxT = 0.20;
       const mx = cam.x + (Math.random() - 0.5) * 24 - wind.x * 1.8;
       const mz = cam.y + (Math.random() - 0.5) * 24 - wind.z * 1.8;
       if (isSeen(mx, mz)) {
-        const isLeaf = this.world?.tileAt(Math.floor(mx), Math.floor(mz)) === T.TREE || Math.random() < 0.35;
-        const leafCol = this.world?.mapType === 'plains' ? 0xd9a84a : this.tod === 'dusk' ? 0xe69f56 : 0x7cb35c;
-        this.r.particles?.spawn?.({
-          layer: 'spark',
-          x: mx, y: (isLeaf ? 1.4 : 0.5) + Math.random() * 1.8, z: mz,
-          vx: wind.x * (0.95 + Math.random() * 0.45),
-          vy: isLeaf ? (-0.28 - Math.random() * 0.18) : (0.08 + (Math.random() - 0.5) * 0.14),
-          vz: wind.z * (0.95 + Math.random() * 0.45),
-          life: 2.8 + Math.random() * 1.6,
-          size: isLeaf ? 0.11 : 0.08,
-          sizeEnd: isLeaf ? 0.09 : 0.03,
-          col0: isLeaf ? leafCol : (this.tod === 'dusk' ? 0xffdfa0 : 0xfff5d6),
-          col1: isLeaf ? 0x6b4c28 : 0xffe4a8,
-          alpha: isLeaf ? 0.65 : 0.46,
-        });
+        const mgy = heightAt(mx, mz);
+        const mt = this.world?.mapType;
+        if (mt === 'arctic' || this.weather === 'snow') {
+          this.r.particles?.spawn?.({
+            layer: 'spark',
+            x: mx, y: mgy + 0.65 + Math.random() * 2.1, z: mz,
+            vx: wind.x * (1.25 + Math.random() * 0.5),
+            vy: -0.22 - Math.random() * 0.20,
+            vz: wind.z * (1.25 + Math.random() * 0.5),
+            life: 2.2 + Math.random() * 1.2,
+            size: 0.085, sizeEnd: 0.04,
+            col0: 0xebf8ff, col1: 0x9cd2f0, alpha: 0.62,
+          });
+        } else if (mt === 'urban' || mt === 'maze') {
+          const ember = mt === 'maze' || this.tod === 'dusk' || this.tod === 'night';
+          const isEmber = ember && Math.random() < 0.42;
+          this.r.particles?.spawn?.({
+            layer: 'spark',
+            x: mx, y: mgy + 0.45 + Math.random() * 1.8, z: mz,
+            vx: wind.x * (0.9 + Math.random() * 0.45),
+            vy: isEmber ? (0.32 + Math.random() * 0.25) : (-0.12 + (Math.random() - 0.5) * 0.14),
+            vz: wind.z * (0.9 + Math.random() * 0.45),
+            life: 2.0 + Math.random() * 1.4,
+            size: isEmber ? 0.09 : 0.10, sizeEnd: isEmber ? 0.025 : 0.06,
+            col0: isEmber ? 0xffa652 : 0x7a808a, col1: isEmber ? 0xd94820 : 0x454a52,
+            alpha: isEmber ? 0.78 : 0.42,
+          });
+        } else {
+          const isLeaf = this.world?.tileAt(Math.floor(mx), Math.floor(mz)) === T.TREE || Math.random() < 0.35;
+          const leafCol = mt === 'plains' ? 0xd9a84a : this.tod === 'dusk' ? 0xe69f56 : 0x7cb35c;
+          this.r.particles?.spawn?.({
+            layer: 'spark',
+            x: mx, y: mgy + (isLeaf ? 1.4 : 0.5) + Math.random() * 1.8, z: mz,
+            vx: wind.x * (0.95 + Math.random() * 0.45),
+            vy: isLeaf ? (-0.28 - Math.random() * 0.18) : (0.08 + (Math.random() - 0.5) * 0.14),
+            vz: wind.z * (0.95 + Math.random() * 0.45),
+            life: 2.8 + Math.random() * 1.6,
+            size: isLeaf ? 0.11 : 0.08,
+            sizeEnd: isLeaf ? 0.09 : 0.03,
+            col0: isLeaf ? leafCol : (this.tod === 'dusk' ? 0xffdfa0 : 0xfff5d6),
+            col1: isLeaf ? 0x6b4c28 : 0xffe4a8,
+            alpha: isLeaf ? 0.65 : 0.46,
+          });
+        }
       }
     }
     if (dt > 0 && (this.weatherFxT -= dt) <= 0) {
@@ -985,40 +1026,41 @@ export class ScenicWorld {
       const sx = cam.x + (Math.random() - 0.5) * 26;
       const sz = cam.y + (Math.random() - 0.5) * 26;
       if (isSeen(sx, sz)) {
+        const sgy = heightAt(sx, sz);
         if (this.weather === 'snow') {
           this.r.particles?.spawn?.({
-            layer: 'spark', x: sx, y: 7.5 + Math.random() * 4, z: sz,
+            layer: 'spark', x: sx, y: sgy + 7.5 + Math.random() * 4, z: sz,
             vx: wind.x * 0.85 + (Math.random() - 0.5) * 0.5, vy: -1.55 - Math.random() * 0.65, vz: wind.z * 0.85 + (Math.random() - 0.5) * 0.5,
             life: 3.6 + Math.random() * 1.4, size: 0.095, sizeEnd: 0.075,
             col0: 0xffffff, col1: 0xd8f0ff, alpha: 0.88,
           });
         } else if (this.weather === 'rain') {
           this.r.particles?.spawn?.({
-            layer: 'spark', x: sx, y: 0.08, z: sz,
+            layer: 'spark', x: sx, y: sgy + 0.08, z: sz,
             vx: (Math.random() - 0.5) * 0.8, vy: 0.8 + Math.random() * 0.6, vz: (Math.random() - 0.5) * 0.8,
             life: 0.22, size: 0.11, sizeEnd: 0.02, col0: 0xd8f2ff, col1: 0x7eb8d8, alpha: 0.7, grav: -6.5,
           });
         } else if (this.weather === 'mist') {
           this.r.particles?.spawn?.({
-            layer: 'smoke', x: sx, y: 0.25 + Math.random() * 0.8, z: sz,
+            layer: 'smoke', x: sx, y: sgy + 0.25 + Math.random() * 0.8, z: sz,
             vx: wind.x * 0.65 + 0.15, vy: 0.06, vz: wind.z * 0.65,
             life: 3.2 + Math.random() * 1.6, size: 1.4, sizeEnd: 3.0,
             col0: 0xe6f4fa, col1: 0xbad4e2, alpha: 0.14,
           });
         } else {
-          // 晴朗天气：暮色/夜战飘飞微光萤火虫，晨光/晴昼飘飞随风起伏的花间彩蝶
+          // 晴朗天气：暮色/夜战飘飞微光萤火虫，晨光/晴昼飘飞随风起伏的花间彩蝶（极地地图不刷夏季彩蝶）
           const tp = TIME_PRESETS[this.tod] || TIME_PRESETS.day;
-          if (tp.fireflies) {
+          if (tp.fireflies && this.world?.mapType !== 'arctic') {
             this.r.particles?.spawn?.({
-              layer: 'spark', x: sx, y: 0.35 + Math.random() * 1.2, z: sz,
+              layer: 'spark', x: sx, y: sgy + 0.35 + Math.random() * 1.2, z: sz,
               vx: wind.x * 0.25 + (Math.random() - 0.5) * 0.45, vy: 0.18 + Math.random() * 0.2, vz: wind.z * 0.25 + (Math.random() - 0.5) * 0.45,
               life: 2.0 + Math.random() * 1.2, size: 0.14, sizeEnd: 0.04,
               col0: 0xe8ff78, col1: 0x76ff4d, alpha: 0.88,
             });
-          } else {
+          } else if (this.world?.mapType !== 'arctic' && this.world?.mapType !== 'urban' && this.world?.mapType !== 'maze') {
             const bCol = [0xffde68, 0xffeef6, 0x9ce2ff][Math.floor(Math.random() * 3)];
             this.r.particles?.spawn?.({
-              layer: 'spark', x: sx, y: 0.45 + Math.random() * 1.1, z: sz,
+              layer: 'spark', x: sx, y: sgy + 0.45 + Math.random() * 1.1, z: sz,
               vx: wind.x * 0.45 + (Math.random() - 0.5) * 0.9, vy: 0.12 + (Math.random() - 0.5) * 0.35, vz: wind.z * 0.45 + (Math.random() - 0.5) * 0.9,
               life: 1.6 + Math.random() * 1.0, size: 0.12, sizeEnd: 0.09,
               col0: bCol, col1: 0xffffff, alpha: 0.78,
@@ -1029,7 +1071,6 @@ export class ScenicWorld {
     }
 
     // 4) 活态动物与基地人物同步（严守战争迷雾，零透视）
-    const heightAt = (x, z) => this.field ? this.field.heightAt(x, z) : 0;
     for (const d of this.deer) {
       d.mesh.visible = isSeen(d.x, d.z);
       if (!d.mesh.visible) continue;

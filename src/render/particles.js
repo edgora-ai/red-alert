@@ -318,10 +318,19 @@ export class Particles {
     this.spriteI = 0;
     this.cam = null;
     this.groundAt = null;
+    this.dustCol0 = 0x766a58;
+    this.dustCol1 = 0x453e33;
+    this.dustAlpha = 0.24;
   }
 
   setTerrainHeightFn(fn) {
     this.groundAt = typeof fn === 'function' ? fn : null;
+  }
+
+  setDustPalette(col0 = 0x766a58, col1 = 0x453e33, alpha = 0.24) {
+    this.dustCol0 = col0;
+    this.dustCol1 = col1;
+    this.dustAlpha = alpha;
   }
 
   groundY(x, z) {
@@ -589,7 +598,7 @@ export class Particles {
       layer: 'smoke', x, y: this.groundY(x, z) + 0.11, z,
       vx: (Math.random() - 0.5) * 0.42, vy: 0.28 + Math.random() * 0.32, vz: (Math.random() - 0.5) * 0.42,
       life: 0.56 + Math.random() * 0.4, size: 0.18, sizeEnd: 0.62 + Math.random() * 0.3,
-      col0: 0x766a58, col1: 0x453e33, alpha: 0.24, grav: -0.08, drag: 1.3,
+      col0: this.dustCol0, col1: this.dustCol1, alpha: this.dustAlpha, grav: -0.08, drag: 1.3,
     });
   }
 
@@ -601,7 +610,7 @@ export class Particles {
         layer: 'smoke', x: x + Math.cos(a) * rr, y: gy + 0.1, z: z + Math.sin(a) * rr,
         vx: Math.cos(a) * 1.25, vy: 0.4 + Math.random() * 0.5, vz: Math.sin(a) * 1.25,
         life: 0.85 + Math.random() * 0.6, size: 0.34, sizeEnd: 1.08 + Math.random() * 0.6,
-        col0: 0x8e806b, col1: 0x55493a, alpha: 0.36, grav: -0.1, drag: 2,
+        col0: this.dustCol0, col1: this.dustCol1, alpha: Math.min(0.42, this.dustAlpha + 0.12), grav: -0.1, drag: 2,
       });
     }
   }
