@@ -442,6 +442,49 @@ export class Input {
     this.game.superTargeting = false;
   }
 
+  // V79 职业 RTS 小地图左键战术命令：支持超武/指挥官支援直打、攻移/巡逻/倒车直下与 Alt+点击团战打标
+  minimapLeftCommand(wx, wy, mods = {}) {
+    const w = this.world, me = w.localSide;
+    if (w.observing || w.replaying || w.winner) return false;
+    if (mods.alt) {
+      const foeNear = [...w.entities.values()].some(e => !e.dead && w.hostile(me, e.side) && Math.hypot(e.x - wx, e.y - wy) < 6);
+      w.issueCommand(me, { type: 'ping', kind: foeNear ? 'attack' : 'rally', x: wx, y: wy });
+      this.game.userPlay = true;
+      return true;
+    }
+    if (this.game.superTargeting) {
+      this.game.userPlay = true;
+      w.issueCommand(me, { type: 'superstrike', x: wx, y: wy });
+      this._clearSuperTarget();
+      this.updateCursorState();
+      return true;
+    }
+    if (this.game.powerTarget) {
+      const pid = this.game.powerTarget;
+      this.game.userPlay = true;
+      w.issueCommand(me, { type: 'power', power: pid, x: wx, y: wy });
+      this.setPowerTarget(null);
+      this.updateCursorState();
+      return true;
+    }
+    if (this.reverseMode) {
+      const uIds = this.selectedUnits().map(u => u.id);
+      if (uIds.length) {
+        this.game.userPlay = true;
+        w.issueCommand(me, { type: 'reverse', ids: uIds, x: wx, y: wy, queued: !!mods.shift });
+        this.game.markers.push({ x: wx, y: wy, type: 'move', ttl: 30, max: 30 });
+        if (!mods.shift) { this.reverseMode = false; this.updateCursorState(); }
+        return true;
+      }
+    }
+    if (this.attackMove || this.patrolMode) {
+      this.game.userPlay = true;
+      this.rightCommand(wx, wy, !!mods.shift, !!mods.ctrl);
+      return true;
+    }
+    return false;
+  }
+
   rightCommand(wx, wy, queued = false, matchSpeed = false) {
     const w = this.world, me = w.localSide;
     if (w.observing || w.replaying) return;
