@@ -468,9 +468,14 @@ export function updatePowersAndCrates(world) {
 }
 
 // AI 智能使用阵营指挥官支援技能（普通/困难启用，遵循开局首波保护期，每 ~3s 评估一次）
-export function aiUsePowers(world, side, diff, waveNo = 0) {
+export function aiUsePowers(world, side, diff, waveNo = 0, decisionN = null) {
   if ((diff.incomeMul ?? 1) < 1) return;
-  if (world.tickCount % 90 !== ((world.sides[side]?.slot ?? 1) * 15) % 90) return;
+  const slot = world.sides[side]?.slot ?? 1;
+  if (decisionN != null) {
+    if (decisionN % 6 !== (slot % 6)) return;
+  } else if (world.tickCount % 90 !== (slot * 15) % 90) {
+    return;
+  }
   const faction = world.sides[side].faction;
   if (faction === 'player') {
     if (canCastPower(world, side, 'emp').ok && waveNo >= 1) {
@@ -732,10 +737,15 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
   return castAny;
 }
 
-// AI 智能释放终极单位主动大招（普通/困难）
-export function aiUseHeroSkills(world, side, diff) {
+// AI 智能释放终极单位主动大招（普通/困难；通过 decisionN 对齐 Commander 15-tick 节拍，修复 1v1 与多人席位取模永不命中的死代码缺陷）
+export function aiUseHeroSkills(world, side, diff, decisionN = null) {
   if ((diff.incomeMul ?? 1) < 1) return;
-  if (world.tickCount % 45 !== ((world.sides[side]?.slot ?? 1) * 9) % 45) return;
+  const slot = world.sides[side]?.slot ?? 1;
+  if (decisionN != null) {
+    if (decisionN % 3 !== (slot % 3)) return;
+  } else if (world.tickCount % 45 !== (slot * 9) % 45) {
+    return;
+  }
   for (const u of world.unitsOf(side)) {
     if (!HERO_SKILLS[u.type] || (u.skillCd || 0) > 0 || u.stun > 0) continue;
     const foes = world.opponents(side, 'unit').concat(world.opponents(side, 'building'));
