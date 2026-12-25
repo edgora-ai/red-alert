@@ -93,8 +93,9 @@ export function computeSelectedRangeSpec(world, e) {
   }
   if (e.kind === 'building' && e.type === 'bunker_civ' && e.garrison?.length > 0) {
     let maxR = 4.5;
-    for (const id of e.garrison) {
-      const g = world.entities.get(id);
+    for (const item of e.garrison) {
+      // V60：b.garrison 存储的是驻军快照对象（单位进驻时已移出 world.entities），兼容对象与旧 ID 两种形态
+      const g = (item && typeof item === 'object') ? item : world.entities.get(item);
       const r = g?.weapon ? (WEAPONS[g.weapon]?.range || 4.5) : 4.5;
       if (r > maxR) maxR = r;
     }
@@ -1642,13 +1643,16 @@ export class Renderer {
     const w = this.world;
     const now = performance.now();
     this.unitBatches.setCamera(this.cam3);
-    // PR #43 收集当前选中友军明确集火的敌方目标 ID（用于在敌军周围绘制 3D 猩红四翼锁敌准星框）
+    // PR #43 收集当前选中友军明确集火的敌方目标 ID + V60 检查是否选中可进驻堡垒的步兵（用于空堡垒 0/6 槽位视觉提示）
     const focusTargets = new Set();
+    let selHasGarrisonInf = false;
     if (!w.observing && this.game?.selection?.size) {
       for (const sid of this.game.selection) {
         const su = w.entities.get(sid);
         if (!su || su.dead || su.kind !== 'unit' || su.side !== w.localSide) continue;
-        if (su.order?.type === 'attack' && su.order.targetId != null) focusTargets.add(su.order.targetId);
+        if ((su.order?.type === 'attack' || su.order?.type === 'hijack') && su.order.targetId != null) focusTargets.add(su.order.targetId);
+        const sdef = UNITS[su.type];
+        if (sdef?.inf && !sdef.capture) selHasGarrisonInf = true;
       }
     }
     for (const e of w.entities.values()) {
@@ -3094,10 +3098,11 @@ export class Renderer {
         rec.auraRing.userData.inner.material.opacity = 0.50 + pulse * 0.24;
       }
 
-      // PR #25 城市堡垒驻军槽位点（6 格）/ 气垫登陆艇载员槽位点（6 格）红警经典头顶格点徽标
+      // PR #25+V60 城市堡垒驻军槽位点（6 格）/ 气垫登陆艇载员槽位点（6 格）：选中步兵时主动点亮中立/己方空堡垒槽位引导进驻
       const occCap = e.kind === 'building' ? (BUILDINGS[e.type]?.garrisonCap || 0) : (UNITS[e.type]?.transportCap || 0);
       const occVal = e.kind === 'building' ? (e.garrison?.length || 0) : cargoUsed(e);
-      if (occCap > 0 && (occVal > 0 || sel)) {
+      const hintBunker = e.kind === 'building' && occCap > 0 && selHasGarrisonInf && (e.side === 'neutral' || e.side === w.localSide);
+      if (occCap > 0 && (occVal > 0 || sel || hintBunker)) {
         if (!rec.occPips) {
           const cv = document.createElement('canvas');
           cv.width = 96; cv.height = 18;

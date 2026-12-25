@@ -79,8 +79,8 @@ export function updateHijackOrder(world, u) {
     return;
   }
   if (dist(u.x, u.y, t.x, t.y) > TRICK_RULES.hijackReach) {
-    if (!u.path && --u.repathCd <= 0) {
-      u.repathCd = 12;
+    if (!u.path || u.pathi >= u.path.length || (u.repathCd = (u.repathCd || 0) - 1) <= 0) {
+      u.repathCd = 14;
       world.setPath(u, t.x, t.y);
     }
     return;
