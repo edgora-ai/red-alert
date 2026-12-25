@@ -16,6 +16,8 @@ import {
 } from '../i18n.js';
 import { SURVIVAL_PERK_MAP } from '../sim/survival.js';
 import { entityOnHighGround } from '../sim/terrainOps.js';
+import { effectiveRange, effectiveCooldown } from '../sim/combat.js';
+import { TRICK_RULES } from '../sim/tricks.js';
 import { cargoUsed } from '../sim/garrison.js';
 import { canUseSmoke } from '../sim/teamplay.js';
 import { unitCallsign, unitServiceRecord } from './livingWorld.js';
@@ -23,6 +25,41 @@ import { unitPersona } from '../sim/chronicle.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { EN_ITEMS, EN_POWERS } from '../i18nCatalog.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../keybinds.js';
+
+// V78 帝国时代 4 / 星际 2 风格单兵实时战力面板计算（含老兵/科技/废料/超频/高地全乘区，零 DOM 依赖）
+export function computeEntityCombatStats(world, e) {
+  if (!world || !e) return null;
+  const def = world.defOf?.(e) || (e.kind === 'building' ? BUILDINGS[e.type] : UNITS[e.type]);
+  const w = e.weapon ? WEAPONS[e.weapon] : null;
+  const ups = world.upgrades?.[e.side];
+  const armor = e.kind === 'building' ? 'building' : (def?.armor || 'light');
+  const speed = e.kind === 'unit'
+    ? +((e.speed || def?.speed || 0) * (ups?.speed || 1)).toFixed(1)
+    : 0;
+  if (!w) {
+    return { armor, speed, dmg: 0, baseDmg: 0, dps: 0, range: 0, baseRange: 0, buffedDmg: false, buffedRng: false };
+  }
+  const scrapMul = 1 + (e.scrapLevel || 0) * TRICK_RULES.scrapDmgPerLvl;
+  const overchargeMul = (e.overcharged || 0) > 0 ? TRICK_RULES.overchargeDmgMul : 1;
+  const hgMul = entityOnHighGround(world, e) ? 1.12 : 1;
+  const dmgMul = (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1) * scrapMul * overchargeMul * hgMul;
+  const effDmg = Math.round(w.dmg * dmgMul);
+  const effRng = +effectiveRange(e, w, world).toFixed(1);
+  const effCd = Math.max(1, effectiveCooldown(world, e, w));
+  const burst = w.burst || 1;
+  const dps = Math.round((effDmg * burst) / (effCd / TICK_RATE));
+  return {
+    armor,
+    speed,
+    dmg: effDmg,
+    baseDmg: w.dmg,
+    dps,
+    range: effRng,
+    baseRange: w.range,
+    buffedDmg: effDmg > w.dmg,
+    buffedRng: effRng > w.range + 0.05,
+  };
+}
 
 // PR #36 战场态势高优先级可交互警报收集器（纯函数，无 DOM 依赖，支持中英双语零残留测试）
 export function collectTacticalAlerts(world, en = false) {
@@ -971,6 +1008,22 @@ export class UI {
           this._selSingleHtml = '';
           this.updateSelInfo();
           this.updateDock();
+          return;
+        }
+        const woundBtn = e.target?.closest?.('.sel-wounded-btn');
+        if (woundBtn && this.game.selection.size) {
+          const sel = [...this.game.selection].map(id => this.world.entities.get(id)).filter(Boolean);
+          const next = e.shiftKey
+            ? sel.filter(u => u.hp > u.maxHp * 0.5)
+            : sel.filter(u => u.hp <= u.maxHp * 0.5);
+          if (next.length) {
+            if (this.input && !this.input._tabPool?.length) this.input._tabPool = sel.map(u => u.id);
+            this.game.selection = new Set(next.map(u => u.id));
+            this.sound?.play?.({ type: 'select', heavy: next.some(u => u.kind === 'unit' && !UNITS[u.type]?.inf) });
+            this.input?.updateCursorState?.();
+            this.updateSelInfo();
+            this.updateDock();
+          }
           return;
         }
         const pill = e.target?.closest?.('.sel-pill[data-utype]');
@@ -2033,6 +2086,20 @@ export class UI {
       if (e.juggernaut > 0) html += `　<span style="color:#ff6a42">🔥 ${en ? 'Fusion Rush' : '聚变冲锋'}</span>`;
       if (e.ironCurtain > 0) html += `　<span style="color:#ff667e">🛡 ${en ? 'Iron Curtain' : '铁幕'}</span>`;
       if (e.overclock > 0) html += `　<span style="color:#ffd866">⚡ ${en ? 'Overclock' : '超频'}</span>`;
+      if ((e.overcharged || 0) > 0) html += `　<span style="color:#6df2ff">⚡ ${en ? 'Turret Boost +35%' : '高压超频 +35%'}</span>`;
+      if ((e.scrapLevel || 0) > 0) html += `　<span style="color:#ffcb52">⚙ ${en ? `Scrap Lv${e.scrapLevel}` : `废料改装 Lv${e.scrapLevel}`}</span>`;
+      if ((e.shred || 0) > 0) html += `　<span style="color:#ff7b4a">🔥 ${en ? `Shred ×${e.shred}` : `破甲 ×${e.shred}`}</span>`;
+      if ((e.suppressed || 0) > 0) html += `　<span style="color:#ffd166">▼ ${en ? 'Suppressed' : '火力压制'}</span>`;
+      const st = computeEntityCombatStats(this.world, e);
+      if (st) {
+        const armorTxt = locArmor(st.armor);
+        const cells = [];
+        if (st.dmg > 0) cells.push(`<span class="sel-stat${st.buffedDmg ? ' up' : ''}">⚔ ${st.dmg} <small>(${st.dps}/s)</small></span>`);
+        if (st.range > 0) cells.push(`<span class="sel-stat${st.buffedRng ? ' up' : ''}">🎯 ${st.range}</span>`);
+        cells.push(`<span class="sel-stat">🛡 ${armorTxt}</span>`);
+        if (st.speed > 0) cells.push(`<span class="sel-stat">💨 ${st.speed}</span>`);
+        html += `<div class="sel-stats">${cells.join('')}</div>`;
+      }
       if (e.kind === 'unit' && UNITS[e.type]?.stealth) {
         const cloaked = !(e.cloak > 0);
         html += cloaked
@@ -2107,9 +2174,13 @@ export class UI {
           const loopLabel = e.repeatLoop
             ? (en ? `Loop ON [${dk}]` : `循环造兵 · 开 [${dk}]`)
             : (en ? `Loop OFF [${dk}]` : `循环造兵 · 关 [${dk}]`);
-          const rallyTag = e.rally?.attackMove
-            ? `<span class="sel-rally-tag assault">⚔ ${en ? 'Assault Rally' : '攻击集结'}</span>`
-            : (e.rally ? `<span class="sel-rally-tag">⚑ ${en ? 'Move Rally' : '行军集结'}</span>` : '');
+          const rallyTag = e.rally?.followId != null
+            ? `<span class="sel-rally-tag follow">🚩 ${en ? 'Follow Unit' : '跟车增援'}</span>`
+            : e.rally?.oreRally
+              ? `<span class="sel-rally-tag ore">⛏ ${en ? 'Ore Rally' : '分矿集结'}</span>`
+              : e.rally?.attackMove
+                ? `<span class="sel-rally-tag assault">⚔ ${en ? 'Assault Rally' : '攻击集结'}</span>`
+                : (e.rally ? `<span class="sel-rally-tag">⚑ ${en ? 'Move Rally' : '行军集结'}</span>` : '');
           html += `<div class="sel-prod-bar"><button type="button" class="sel-loop-btn${e.repeatLoop ? ' on' : ''}" data-loop-id="${e.id}" title="${en ? 'Toggle infinite auto-requeue when funded (excludes unique heroes)' : '资金充足时自动续排同款单位（不含唯一英雄）'}">🔁 ${loopLabel}</button>${rallyTag}</div>`;
           html += `<div class="sel-multi-hint">${en ? `Right-click: Move Rally · ${ak}/Shift+Right-click: Attack-Move Rally` : `右键设行军集结 · ${ak}/Shift+右键设攻击集结`}</div>`;
         } else {
@@ -2132,18 +2203,25 @@ export class UI {
     }
     this._selSingleHtml = '';
     const groups = new Map();
-    let vet = 0;
+    let vet = 0, totalDps = 0, wounded = 0;
     for (const e of sel) {
       const rec = groups.get(e.type) || { type: e.type, name: locItemName(e.type, this.world.defOf(e).name), count: 0, hp: 0, maxHp: 0, vet: 0 };
       rec.count++;
       rec.hp += e.hp;
       rec.maxHp += e.maxHp;
       if ((e.level || 0) > 0) { rec.vet++; vet++; }
+      if (e.hp <= e.maxHp * 0.5) wounded++;
+      const st = computeEntityCombatStats(this.world, e);
+      if (st?.dps) totalDps += st.dps;
       groups.set(e.type, rec);
     }
-    const sig = [...groups.values()].map(g => `${g.type}:${g.count}:${Math.round(g.hp * 10 / Math.max(1, g.maxHp))}:${g.vet}`).join('|') + `|${en}`;
+    const sig = [...groups.values()].map(g => `${g.type}:${g.count}:${Math.round(g.hp * 10 / Math.max(1, g.maxHp))}:${g.vet}`).join('|') + `|${totalDps}|${wounded}|${en}`;
     if (this._selMultiSig === sig) return;
     this._selMultiSig = sig;
+    const woundBtn = wounded > 0
+      ? `<button type="button" class="sel-wounded-btn" data-sel-wounded="1" title="${en ? 'Click: isolate wounded (<50% HP) · Shift+Click: keep healthy' : '点击单独选中残血(<50%) · Shift+点击剔除残血'}">🔧 ${en ? `Wounded ×${wounded}` : `残血 ×${wounded}`}</button>`
+      : '';
+    const armyHead = `<div class="sel-army-head"><span>${en ? `Squad ${sel.length}` : `编队 ${sel.length}`}${totalDps > 0 ? ` · ⚔ ${totalDps}/s` : ''}</span>${woundBtn}</div>`;
     const pills = [...groups.values()].map(g => {
       const pct = Math.max(4, Math.min(100, Math.round(g.hp * 100 / Math.max(1, g.maxHp))));
       const col = pct > 55 ? '#65e69a' : pct > 28 ? '#ffd866' : '#ff6b62';
@@ -2152,7 +2230,7 @@ export class UI {
     const hint = groups.size >= 2
       ? `<div class="sel-multi-hint">${en ? 'Tab cycle · Click isolate · Shift+Click remove' : 'Tab 切兵种 · 点击筛选 · Shift+点击剔除'}${vet ? ` · <span class="vet">★ ${vet}</span>` : ''}</div>`
       : (vet ? `<div class="sel-multi-hint"><span class="vet">★ ${en ? `${vet} Veterans` : `含 ${vet} 名老兵`}</span></div>` : '');
-    this.el.selinfo.innerHTML = `<div class="sel-pills">${pills}</div>${hint}`;
+    this.el.selinfo.innerHTML = `${armyHead}<div class="sel-pills">${pills}</div>${hint}`;
   }
 
   // PR #18 1–9 战术编队徽章栏（显示活跃编队、兵种类型徽记、存活数量与实时平均血条；单击选中，双击跳镜头，右键清空）
