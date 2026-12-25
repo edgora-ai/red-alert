@@ -182,15 +182,20 @@ export function updateProjectileVisual(mesh, p, vfx, animTime, particles, lastPo
   const distRem = Math.hypot(p.x - p.tx, p.y - p.ty);
   const total = Math.max(0.001, p.totalDist || distRem || 1);
   const k = Math.min(1, Math.max(0, 1 - distRem / total));
-  const cy = projectileHeight(p, vfx, k);
+  const baseCy = projectileHeight(p, vfx, k);
+  const gy = renderer?.terrainField ? Math.max(0, renderer.terrainField.heightAt(p.x, p.y)) : 0;
+  const cy = ((p.alt0 ?? 0.35) < 0.9 && (p.alt1 ?? 0.35) < 0.9) ? Math.max(baseCy, gy + 0.32) : baseCy;
 
   // 计算前向切线瞄准点：让火箭起飞抬头、过顶压头俯冲，航弹垂直扎地！
   const kNext = Math.min(1, k + 0.05);
-  const cyNext = projectileHeight(p, vfx, kNext);
   const dx = p.tx - p.x, dy = p.ty - p.y;
   const stepFrac = distRem > 0.02 ? Math.min(1, (total * 0.05) / distRem) : 1;
+  const nx = p.x + dx * stepFrac, ny = p.y + dy * stepFrac;
+  const baseCyNext = projectileHeight(p, vfx, kNext);
+  const gyNext = renderer?.terrainField ? Math.max(0, renderer.terrainField.heightAt(nx, ny)) : 0;
+  const cyNext = ((p.alt0 ?? 0.35) < 0.9 && (p.alt1 ?? 0.35) < 0.9) ? Math.max(baseCyNext, gyNext + 0.32) : baseCyNext;
   mesh.position.set(p.x, cy, p.y);
-  mesh.lookAt(p.x + dx * stepFrac, cyNext, p.y + dy * stepFrac);
+  mesh.lookAt(nx, cyNext, ny);
 
   const kind = variants[vfx.kind] ? vfx.kind : 'shell';
   for (const [vk, node] of Object.entries(variants)) node.visible = vk === kind;
@@ -647,6 +652,7 @@ export function triggerWeaponImpact(renderer, f, inWater) {
   const impactKind = f.impactKind ?? vfx?.impactKind ?? null;
   const r = f.r ?? 0.6;
   const alt = f.alt || 0;
+  const gy = renderer?.terrainField ? Math.max(0, renderer.terrainField.heightAt(f.x, f.y)) : (parts?.groundY?.(f.x, f.y) ?? 0);
 
   if (inWater && alt < 0.8) {
     parts.explosion(f.x, f.y, r, true);
@@ -681,14 +687,14 @@ export function triggerWeaponImpact(renderer, f, inWater) {
   }
 
   if (impactKind === 'plasma') {
-    // 浮空炮艇等离子内爆：青白核心爆闪 + 碧青电离冲击波 + 上升电离火花（无普通黄火）
-    parts.spawn({ x: f.x, y: 0.45, z: f.y, life: 0.14, size: r * 2.2, sizeEnd: r * 3.1, col0: 0xffffff, col1: 0x26e8ff, alpha: 0.96 });
+    // 浮空炮艇等离子内爆：青白核心爆闪 + 碧青电离冲击波 + 上升电离火花（V63 贴合高地海拔）
+    parts.spawn({ x: f.x, y: gy + 0.45, z: f.y, life: 0.14, size: r * 2.2, sizeEnd: r * 3.1, col0: 0xffffff, col1: 0x26e8ff, alpha: 0.96 });
     parts.ring(f.x, f.y, 0.18, r * 2.4, 0x4cf6ff, 0.28);
     parts.ring(f.x, f.y, 0.32, r * 3.2, 0x1688ff, 0.48);
     for (let i = 0; i < 24; i++) {
       const a = Math.random() * Math.PI * 2, sp = (2.0 + Math.random() * 4.5) * Math.max(0.7, r);
       parts.spawn({
-        layer: 'spark', x: f.x, y: 0.4, z: f.y,
+        layer: 'spark', x: f.x, y: gy + 0.4, z: f.y,
         vx: Math.cos(a) * sp, vy: 1.8 + Math.random() * 3.8, vz: Math.sin(a) * sp,
         life: 0.36 + Math.random() * 0.28, size: 0.22, sizeEnd: 0.03,
         col0: 0xffffff, col1: i % 2 ? 0x38f2ff : 0x28ffb8, alpha: 0.98, grav: -5.5, bounce: true,
@@ -697,7 +703,7 @@ export function triggerWeaponImpact(renderer, f, inWater) {
     for (let i = 0; i < 8; i++) {
       const a = Math.random() * Math.PI * 2;
       parts.spawn({
-        layer: 'smoke', x: f.x, y: 0.4, z: f.y,
+        layer: 'smoke', x: f.x, y: gy + 0.4, z: f.y,
         vx: Math.cos(a) * 1.2, vy: 1.2 + Math.random() * 1.4, vz: Math.sin(a) * 1.2,
         life: 0.85, size: 0.45, sizeEnd: 1.35, col0: 0x487a8a, col1: 0x152028, alpha: 0.42, drag: 1.5,
       });
@@ -708,7 +714,7 @@ export function triggerWeaponImpact(renderer, f, inWater) {
 
   if (impactKind === 'railgun') {
     // 电磁轨道炮超高速穿甲命中：白青马赫爆闪 + 猛烈穿透火星柱 + 双青白激波环 + 3D 崩碎金属块
-    parts.spawn({ layer: 'spark', x: f.x, y: 0.48, z: f.y, life: 0.14, size: 1.55, sizeEnd: 0.25, col0: 0xffffff, col1: 0x42f0ff, alpha: 1 });
+    parts.spawn({ layer: 'spark', x: f.x, y: gy + 0.48, z: f.y, life: 0.14, size: 1.55, sizeEnd: 0.25, col0: 0xffffff, col1: 0x42f0ff, alpha: 1 });
     parts.ring(f.x, f.y, 0.14, Math.max(1.4, r * 2.6), 0xffffff, 0.22);
     parts.ring(f.x, f.y, 0.24, Math.max(2.1, r * 3.4), 0x42e8ff, 0.40);
     const hitDir = f.dir ?? Math.random() * Math.PI * 2;
@@ -718,13 +724,13 @@ export function triggerWeaponImpact(renderer, f, inWater) {
       const a = through ? hitDir + (Math.random() - 0.5) * 0.65 : Math.random() * Math.PI * 2;
       const sp = through ? (4.8 + Math.random() * 5.8) : (2.4 + Math.random() * 3.6);
       parts.spawn({
-        layer: 'spark', x: f.x, y: 0.42, z: f.y,
+        layer: 'spark', x: f.x, y: gy + 0.42, z: f.y,
         vx: Math.cos(a) * sp, vy: 1.6 + Math.random() * 3.8, vz: Math.sin(a) * sp,
         life: 0.34 + Math.random() * 0.32, size: 0.20, sizeEnd: 0.03,
         col0: 0xffffff, col1: through ? 0x52f2ff : 0xffaa38, alpha: 1, grav: -10.5, bounce: true,
       });
     }
-    renderer.debris?.burst(f.x, 0.45, f.y, 5, 1.0, true);
+    renderer.debris?.burst(f.x, gy + 0.45, f.y, 5, 1.0, true);
     renderer.spawnScorch(f.x, f.y, 1.25, true);
     return;
   }
@@ -740,18 +746,18 @@ export function triggerWeaponImpact(renderer, f, inWater) {
     parts.ring(f.x, f.y, 0.4, r * 3.6, 0xfff0b0, 0.36);
     for (let i = 0; i < 14; i++) {
       parts.spawn({
-        x: f.x + (Math.random() - 0.5) * 0.6, y: 0.3 + i * 0.16, z: f.y + (Math.random() - 0.5) * 0.6,
+        x: f.x + (Math.random() - 0.5) * 0.6, y: gy + 0.3 + i * 0.16, z: f.y + (Math.random() - 0.5) * 0.6,
         vx: (Math.random() - 0.5) * 1.4, vy: 2.8 + Math.random() * 3.2, vz: (Math.random() - 0.5) * 1.4,
         life: 0.62 + Math.random() * 0.35, size: 0.65 + r * 0.28, sizeEnd: 1.5 + r * 0.45,
         col0: 0xffe48c, col1: 0xc22006, alpha: 0.9, grav: -1.6, drag: 1.2,
       });
     }
-    renderer.debris?.burst(f.x, 0.45, f.y, 10, 1.35, true);
+    renderer.debris?.burst(f.x, gy + 0.45, f.y, 10, 1.35, true);
   } else if (impactKind === 'artillery' || impactKind === 'heavyKinetic') {
-    renderer.debris?.burst(f.x, 0.35, f.y, impactKind === 'artillery' ? 6 : 4, 0.95, true);
+    renderer.debris?.burst(f.x, gy + 0.35, f.y, impactKind === 'artillery' ? 6 : 4, 0.95, true);
   } else if (r >= 1.15 && !alt) {
     // 载具/建筑大型阵亡爆炸：触发 3D 装甲碎块飞溅 + 建筑连环二次殉爆
-    renderer.debris?.burst(f.x, 0.5, f.y, r >= 1.6 ? 12 : 7, r >= 1.6 ? 1.3 : 1.0, true);
+    renderer.debris?.burst(f.x, gy + 0.5, f.y, r >= 1.6 ? 12 : 7, r >= 1.6 ? 1.3 : 1.0, true);
     if (f.bw >= 2) {
       renderer.scheduleSecondaryBooms?.(f.x, f.y, f.bw, f.bh || f.bw);
     }
@@ -759,11 +765,12 @@ export function triggerWeaponImpact(renderer, f, inWater) {
 }
 
 // 坦克弹药架殉爆高压火柱喷射（炮塔飞天瞬间从车体喷出炽白-赤橙垂直高压焰柱！）
-export function spawnCookoffJet(particles, x, z) {
+export function spawnCookoffJet(particles, x, z, baseY = null) {
   if (!particles) return;
+  const gy = baseY ?? (particles.groundY ? particles.groundY(x, z) : 0);
   for (let i = 0; i < 16; i++) {
     particles.spawn({
-      x: x + (Math.random() - 0.5) * 0.22, y: 0.32 + i * 0.10, z: z + (Math.random() - 0.5) * 0.22,
+      x: x + (Math.random() - 0.5) * 0.22, y: gy + 0.32 + i * 0.10, z: z + (Math.random() - 0.5) * 0.22,
       vx: (Math.random() - 0.5) * 0.7, vy: 4.5 + Math.random() * 4.2, vz: (Math.random() - 0.5) * 0.7,
       life: 0.32 + Math.random() * 0.26, size: 0.28 + Math.random() * 0.16, sizeEnd: 0.72,
       col0: 0xfff8d0, col1: 0xff480a, alpha: 0.96, grav: -1.8, drag: 0.8,
@@ -772,7 +779,7 @@ export function spawnCookoffJet(particles, x, z) {
   for (let i = 0; i < 12; i++) {
     const a = Math.random() * Math.PI * 2;
     particles.spawn({
-      layer: 'spark', x, y: 0.4, z,
+      layer: 'spark', x, y: gy + 0.4, z,
       vx: Math.cos(a) * (1.2 + Math.random() * 2.2), vy: 5.5 + Math.random() * 4.5, vz: Math.sin(a) * (1.2 + Math.random() * 2.2),
       life: 0.55 + Math.random() * 0.35, size: 0.18, sizeEnd: 0.03,
       col0: 0xffffff, col1: 0xff6a14, alpha: 1, grav: -10.5, bounce: true,
@@ -786,6 +793,7 @@ export class DebrisSystem {
     this.scene = scene;
     this.items = [];
     this.cursor = 0;
+    this.groundAt = null;
     // 锐利细长焦黑金属装甲薄片与碎石（彻底消除大块橙色塑料多面体观感）
     const geos = [
       new THREE.BoxGeometry(0.16, 0.022, 0.085),
@@ -810,6 +818,10 @@ export class DebrisSystem {
         life: 0, max: 1, hot: 0, bounced: false, smokeT: 0,
       });
     }
+  }
+
+  setTerrainHeightFn(fn) {
+    this.groundAt = typeof fn === 'function' ? fn : null;
   }
 
   burst(x, y, z, count = 6, power = 1, hot = true) {
@@ -859,8 +871,9 @@ export class DebrisSystem {
           vy: 0.25, life: 0.42, size: 0.10, sizeEnd: 0.32, col0: 0x3a3430, col1: 0x161412, alpha: 0.34, drag: 1.5,
         });
       }
-      if (it.mesh.position.y <= 0.06) {
-        it.mesh.position.y = 0.06;
+      const floorY = (this.groundAt ? Math.max(0, this.groundAt(it.mesh.position.x, it.mesh.position.z) || 0) : 0) + 0.06;
+      if (it.mesh.position.y <= floorY) {
+        it.mesh.position.y = floorY;
         if (Math.abs(it.vy) > 1.1) {
           it.vy = -it.vy * 0.36;
           it.vx *= 0.62;
@@ -869,7 +882,7 @@ export class DebrisSystem {
           if (!it.bounced && particles) {
             it.bounced = true;
             particles.spawn({
-              layer: 'smoke', x: it.mesh.position.x, y: 0.1, z: it.mesh.position.z,
+              layer: 'smoke', x: it.mesh.position.x, y: floorY + 0.04, z: it.mesh.position.z,
               vy: 0.35, life: 0.42, size: 0.14, sizeEnd: 0.42, col0: 0x6a6256, col1: 0x322e28, alpha: 0.28, drag: 2.2,
             });
           }
@@ -980,7 +993,8 @@ export function buildEmpDomeAndTendrils(renderer, x, y, r) {
       prev = next;
     }
   }
-  g.position.set(x, 0.05, y);
+  const gy = renderer?.terrainField ? Math.max(0, renderer.terrainField.heightAt(x, y)) : 0;
+  g.position.set(x, gy + 0.05, y);
   g.traverse(o => { o.renderOrder = 8; });
   return g;
 }
@@ -989,7 +1003,8 @@ export function buildEmpDomeAndTendrils(renderer, x, y, r) {
 export function triggerMaterialHit(renderer, f) {
   const parts = renderer.particles;
   if (!parts) return;
-  const alt = f.alt ?? 0.42;
+  const gy = renderer?.terrainField ? Math.max(0, renderer.terrainField.heightAt(f.x, f.y)) : (parts?.groundY?.(f.x, f.y) ?? 0);
+  const alt = (f.alt != null && f.alt > 0.8) ? f.alt : (gy + (f.alt ?? 0.42));
   const dir = f.dir ?? 0;
 
   // 1) 重甲跳弹 / 刮痧反馈（mult <= 0.5，如突击步枪打坦克）：斜向锐利金属跳弹火星（Ricochet！）
@@ -1059,7 +1074,8 @@ export function buildMaterialHitMesh(renderer, f) {
 
   const g = new THREE.Group();
   const dir = f.dir ?? 0;
-  const alt = f.alt ?? 0.45;
+  const gy = renderer?.terrainField ? Math.max(0, renderer.terrainField.heightAt(f.x, f.y)) : 0;
+  const alt = (f.alt != null && f.alt > 0.8) ? f.alt : (gy + (f.alt ?? 0.45));
   g.position.set(f.x, alt, f.y);
 
   // 1) 重甲跳弹：3 条锐利 3D 擦弹光针沿钝角掠射反弹
@@ -1134,7 +1150,7 @@ export function buildMaterialHitMesh(renderer, f) {
   return g;
 }
 
-export function buildPromotePillar(x, y, level = 1) {
+export function buildPromotePillar(x, y, level = 1, baseY = 0) {
   const g = new THREE.Group();
   const isAce = level >= 2;
   const col = isAce ? 0xffd24a : 0x62eeff;
@@ -1215,7 +1231,7 @@ export function buildPromotePillar(x, y, level = 1) {
   star.userData.isStar = true;
 
   g.add(veil, ring1, ring2, star);
-  g.position.set(x, 0.04, y);
+  g.position.set(x, baseY + 0.04, y);
   g.traverse(o => { o.renderOrder = 9; });
   return g;
 }

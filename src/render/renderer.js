@@ -475,6 +475,9 @@ export class Renderer {
     this.particles = new Particles(this.scene, this.quality.particleBudget);
     this.particles.setCamera(this.cam3);
     this.debris = new DebrisSystem(this.scene, 64);
+    const groundAtFn = (x, z) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, z)) : 0);
+    this.particles.setTerrainHeightFn(groundAtFn);
+    this.debris.setTerrainHeightFn(groundAtFn);
     this.machRings = createMachRingPool(this.scene, 28);
     this.flock = new StartledFlockSystem(this.scene, 28);
     this.casings = new ShellCasingSystem(this.scene, 48);
@@ -4565,7 +4568,8 @@ export class Renderer {
           }
         }
         if (!f._mesh) {
-          f._mesh = buildPromotePillar(f.x, f.y, f.level || 1);
+          const pgy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+          f._mesh = buildPromotePillar(f.x, f.y, f.level || 1, pgy);
           this.scene.add(f._mesh);
         }
         const k = 1 - a;

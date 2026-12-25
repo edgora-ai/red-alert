@@ -63,7 +63,7 @@ export class WreckManager {
     }
     const liveWrecks = new Set();
     for (const wk of world.wrecks || []) {
-      const seen = world.spectating || world.fog[world.idx(Math.floor(wk.x), Math.floor(wk.y))] === 2;
+      const seen = world.observing || world.replaying || world.fog[world.idx(Math.floor(wk.x), Math.floor(wk.y))] === 2;
       if (!seen) continue;
       liveWrecks.add(wk.id);
       let m = this.meshes.get(wk.id);
@@ -148,8 +148,9 @@ export class WreckManager {
 // 2) 重坦/天启/光棱殉爆炮塔崩飞演出（含二次落地弹跳、冲击烟环与炽热弹药柱）
 export function updateTurretPopFx(f, a, { scene, particles, debris, groundAt, animDt, spawnScorch, addShake }) {
   if (!f._mesh) {
-    spawnCookoffJet(particles, f.x, f.y);
-    debris?.burst(f.x, 0.48, f.y, f.unitType === 'apoc' ? 11 : 7, 1.25, true);
+    const gy0 = groundAt ? groundAt(f.x, f.y) : 0;
+    spawnCookoffJet(particles, f.x, f.y, gy0);
+    debris?.burst(f.x, gy0 + 0.48, f.y, f.unitType === 'apoc' ? 11 : 7, 1.25, true);
     const g = new THREE.Group();
     const isApoc = f.unitType === 'apoc';
     const isPrism = f.unitType === 'prism';
