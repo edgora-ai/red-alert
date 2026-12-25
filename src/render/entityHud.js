@@ -15,7 +15,7 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
 
   if (w.rift && e.kind === 'unit' && e.weapon) {
     const zoom = Math.min(1.8, Math.max(1, (renderer.viewCam?.dist ?? renderer.cam.dist) * 26 / renderer.vh));
-    syncRiftBar(rec, e, sel, renderer.animTime, zoom, !w.spectating && w.hostile(w.localSide, e.side));
+    syncRiftBar(rec, e, sel, renderer.animTime, zoom, !w.observing && w.hostile(w.localSide, e.side));
   } else if (e.hp < e.maxHp - 0.5 || sel || showShield || hasTacticalStatus) {
     if (typeof document !== 'undefined') {
       const heavyBar = e.kind === 'building' || e.maxHp >= 550;
