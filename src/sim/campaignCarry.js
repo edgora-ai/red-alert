@@ -135,7 +135,7 @@ export function archiveMissionOutcome(profile, world, missionId, won = true) {
 }
 
 // 在新一幕开局将跨幕王牌老兵连队空投进战场（恢复姓名、履历、老兵等级、击杀数与路线增益）
-export function deployCarriedVeterans(world, profile, spawnFn, anchorX, anchorY, missionName = '') {
+export function deployCarriedVeterans(world, profile, spawnFn, anchorX, anchorY, missionName = '', missionNameEn = '') {
   if (!world || !profile) return [];
   // 1) 应用跨幕指挥官路线被动收益
   if (profile.doctrine === 'guardian' && (profile.guardianPts || 0) > 0) {
@@ -169,7 +169,7 @@ export function deployCarriedVeterans(world, profile, spawnFn, anchorX, anchorY,
     recordUnitMemory(
       world, u,
       `第 ${u.missionsServed} 次随队跨幕空降《${missionName || '新战区'}》`,
-      `Tour #${u.missionsServed} orbital drop into ${missionName || 'theater'}`,
+      `Tour #${u.missionsServed} orbital drop into ${missionNameEn || 'active theater'}`,
     );
     deployed.push(u);
   });

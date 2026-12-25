@@ -382,6 +382,88 @@ export const EN_TEXT_MAP = {
   '⚡ 敌营短路断电 8s!': '⚡ ENEMY BASE BLACKOUT 8s!',
   '⚡ 破坏电网成功！敌方全基地强制短路断电 8 秒，防御炮塔全部停摆！': '⚡ Grid sabotaged! Enemy base forced into 8s blackout — all defense turrets offline!',
   '★ 偷星老兵出厂!': '★ VETERAN BLUEPRINT DEPLOYED!',
+  // V67 六幕战役全量英文补齐（任务简报、战术抉择卡、支线悬赏与结局通讯）
+  '3 分钟高燃开局！率光棱指挥官、喷火突击队与工程师直扑前沿地堡与装甲纵队，瞬享清剿、抢修与空降破阵！': '3-minute adrenaline opener! Lead Prism Commander, Flamers & Engineer straight into forward bunkers and armor!',
+  '晨雾弥漫的大河要冲，死守双桥抗击沃尔科夫装甲先锋，在雷暴空降增援与战术抉择后渡桥反攻！': 'Misty river chokepoint! Hold twin bridges against Volkov’s vanguard, then counterattack after storm drop-pod reinforcements!',
+  '雷暴倾盆的玄武峡谷，随陈凛上校率老兵泰坦与光棱突袭核电站，引爆电网瘫痪磁暴防线！': 'Storm-lashed basalt canyon! Strike enemy Nuclear Reactors with Col. Chen’s veteran Titans & Prisms to blackout Tesla defenses!',
+  '星夜决战平原！迎战沃尔科夫「陨星」航母与基洛夫空天舰队，在超武对轰与破晓总攻中终结战争！': 'Starlit plains finale! Clash with Volkov’s Meteor Carrier & Kirov armada in a superweapon showdown at dawn!',
+  '暴雨暮色中的废墟都市！红军游击军团盘踞十字路口四座钢筋地堡，率喷火兵、狙击手与光棱纵队逐栋清剿！': 'Stormy urban ruins! Red guerrillas hold crossroads bunkers—breach and clear block-by-block with Flamers, Snipers & Prisms!',
+  '风雪呼啸的极地冰湖要塞！沃尔科夫亲率双天启与英雄重甲死守雪原堡垒，率空天舰队与王牌泰坦终结极地战局！': 'Blizzard-swept Arctic fortress! Volkov defends the frozen citadel with twin Apocalypses—end the war with Carrier & Ace Titan!',
+  '光棱指挥官「星穹一号」': 'PRISM VANGUARD "NOVA-1"',
+  '破晓突击 · 武器全开': 'FIRST CONTACT · WEAPONS HOT',
+  '光棱阵列已充能完毕！喷火组跟我压制前方地堡，工程师顺手回收路旁战车残骸！': 'Prism array hot! Flamers on me to clear that bunker—Engineer, salvage that armored wreck!',
+  '防线失守': 'DEFENSE BREACHED',
+  '这就是你们的全部实力？整顿残部再来挑战我的钢铁军团吧！': 'Is that all you have? Regroup your remnants and challenge my Iron Legion again!',
+  '沃尔科夫元帅 · 宿敌加密频段': 'MARSHAL VOLKOV · RIVAL CHANNEL',
+  '✦ 序章高潮 · 破晓路线抉择': '✦ PROLOGUE CLIMAX · DAWN DOCTRINE',
+  '你的战略风格将载入战役档案，影响后续关卡增援与终局结局': 'Your strategic doctrine carries across acts, shaping reinforcements and final endings',
+  '🛡 仁帅路线': '🛡 GUARDIAN',
+  '掩护护盾 · 光棱与焊修组': 'Guardian Shield · Prism & Welders',
+  '空降老兵光棱 + 工程师，全军急救 35% + $600（后续关卡 +$800 & 经验+15%）': 'Drop Vet Prism + Engineer, heal 35% + $600 (+$800 & +15% XP in later acts)',
+  '⚔ 铁腕路线': '⚔ IRON FIST',
+  '铁拳强攻 · 泰坦狂热空降': 'Iron Barrage · Titan Overdrive',
+  '空降老兵泰坦 + 全军 14s 超频 + 超武 -25s（后续关卡全军火力+8% & 暴击+15%）': 'Drop Vet Titan + 14s Surge + Super -25s (+8% Fire & +15% Flank in later acts)',
+  '均衡增援': 'BALANCED',
+  '全军超频 + $1,000': 'Overclock & $1,000',
+  '全军 14 秒狂热加速 + 35% 急救 + $1,000 军费': '14s army Overdrive + 35% heal + $1,000 war funds',
+  '河谷补给线已掌控': 'Valley Supply Line Secured',
+  '工程师成功接管河谷前哨！额外军费 $1,200 与 40% 战术狂热已注入全军！': 'Engineer captured the Valley Outpost! +$1,200 funds & +40% Tactical Surge awarded!',
+  '✦ 第 I 幕高潮 · 河谷路线抉择': '✦ ACT I CLIMAX · RIVER DOCTRINE',
+  '保桥护民（仁帅）或铁拳强破（铁腕）将跨幕改变后续战局与沃尔科夫应对': 'Guardian or Iron Fist choices persist across acts and reshape Volkov’s countermeasures',
+  '🛡 仁帅 · 保桥护民': '🛡 GUARDIAN · PRESERVE BRIDGES',
+  '护桥光棱与抢修组': 'Guardian · Preserve Bridges',
+  '空降老兵光棱 + 焊修工程师 + 全军 35% 急救 + $600（仁帅路线 +1）': 'Drop Vet Prism + Welder Engineer + 35% heal + $600 (Guardian +1)',
+  '⚔ 铁腕 · 铁拳碾压': '⚔ IRON · SCORCHED PUSH',
+  '强攻泰坦与全军狂热': 'Iron · Scorched Breakthrough',
+  '轨道空降老兵泰坦 + 全军 14s 超频狂热 + 超武 -25s（铁腕路线 +1）': 'Drop Vet Titan + 14s Surge + Super -25s (Iron Fist +1)',
+  '光棱破甲': 'PRISM STRIKE',
+  '空投双老兵光棱': 'Twin Veteran Prisms',
+  '前线再空降 2 台老兵光棱坦克，撕碎敌方重甲与塔群': 'Drop 2 Veteran Prism Tanks at the front to melt heavy armor and turrets',
+  '3 分钟闪电破核达成': '3-Min Reactor Blitz Complete',
+  '高速突袭摧毁首座核电站！总部额外拨发 $1,500 闪电突袭奖金！': 'Destroyed the first Nuclear Reactor under 3 minutes! +$1,500 Blitz Bonus awarded!',
+  '✦ 第 II 幕高潮 · 峡谷路线抉择': '✦ ACT II CLIMAX · CANYON DOCTRINE',
+  '趁敌方电网离线，选择你的战术与路线立场': 'Strike while enemy Tesla grids are offline — choose your doctrine',
+  '🛡 仁帅 · 精准控灾': '🛡 GUARDIAN · CONTAINMENT',
+  '稳态光棱突击与战地抢修': 'Guardian · Precision Containment',
+  '控制核辐射扩散：空降光棱+焊修组+全军急救 35%+$600（仁帅 +1）': 'Contain fallout: Drop Prism + Welders + 35% heal + $600 (Guardian +1)',
+  '⚔ 铁腕 · 过载强破': '⚔ IRON · OVERLOAD PUSH',
+  '铁血泰坦强攻 + 超武提速': 'Iron · Overload Assault',
+  '引爆电网余能：空降老兵泰坦+14s狂热+超武冷却-25s（铁腕 +1）': 'Exploit grid surge: Drop Vet Titan + 14s Surge + Super -25s (Iron +1)',
+  '科技压制': 'TECH SURGE',
+  '全军技能 -60% 冷却': 'Tech Surge -60% CD',
+  '全部支援技与超武冷却缩减 60%，3 台主力晋升老兵': '-60% cooldown on all Powers & Superweapons + promote 3 frontline units',
+  '敌方空天旗舰陨落！': 'Enemy Aerial Flagship Down!',
+  '天基轨道炮充能加速 25 秒 + $2,000 斩首赏金！把剩下的敌舰全部打下来！': 'Orbital Ion Cannon -25s CD + $2,000 Decapitation Bounty! Clear the skies!',
+  '✦ 第 III 幕终局 · 破晓路线抉择': '✦ ACT III FINALE · DAWN DOCTRINE',
+  '以精准护城还是全频轨道毁灭终结战争？这将直接定格你的终章结局': 'End the war with precision defense or total orbital fire? Determines your epilogue',
+  '🛡 仁帅 · 精准终战': '🛡 GUARDIAN · PRECISION DAWN',
+  '破晓护盾与光棱抢修组': 'Guardian · Precision Dawn',
+  '保全平原城防：空降老兵光棱 + 工程师 + 全军急救 35% + $600（仁帅 +1）': 'Spare the plains: Drop Vet Prism + Engineer + 35% heal + $600 (Guardian +1)',
+  '⚔ 铁腕 · 轨道毁灭': '⚔ IRON · ORBITAL FURY',
+  '天基过载泰坦总攻': 'Iron · Orbital Annihilation',
+  '绝不手软：空降老兵泰坦 + 14s 全军狂热 + 超武冷却 -25s（铁腕 +1）': 'No mercy: Drop Vet Titan + 14s Surge + Super -25s (Iron +1)',
+  '机甲王牌': 'MECH ACES',
+  '轨道双泰坦空降': 'Twin Orbital Titans',
+  '在决战前线空降 2 台老兵泰坦重甲，正面碾碎敌阵': 'Drop 2 Veteran Titan Mechs directly onto the front line',
+  '✦ 第 IV 幕高潮 · 都市路线抉择': '✦ ACT IV CLIMAX · URBAN DOCTRINE',
+  '逐栋精准救民（仁帅）还是铁拳夷平巷道（铁腕）？': 'Clear block-by-block to spare civilians (Guardian) or raze the sector (Iron)?',
+  '🛡 仁帅 · 护民清剿': '🛡 GUARDIAN · CIVILIAN SHIELD',
+  '光棱精准清楼与战地急救': 'Guardian · Civilian Shield',
+  '精准拔点不毁街区：空降光棱 + 焊修工程师 + 全军急救 35% + $600（仁帅 +1）': 'Surgical breach: Drop Prism + Welder Engineer + 35% heal + $600 (Guardian +1)',
+  '⚔ 铁腕 · 焦土平推': '⚔ IRON · RAZE SECTOR',
+  '泰坦焦土破城总攻': 'Iron · Raze the Sector',
+  '重装开道：空降老兵泰坦 + 全军 14s 狂热 + 超武冷却 -25s（铁腕 +1）': 'Heavy steamroll: Drop Vet Titan + 14s Surge + Super -25s (Iron +1)',
+  '巷战强冲': 'URBAN BLITZ',
+  '✦ 第 V 幕终局 · 极地路线抉择': '✦ ACT V FINALE · ARCTIC DOCTRINE',
+  '决定极地终战的最终信条，定格全战役史诗结局': 'Choose your final Arctic doctrine to seal the campaign epilogue',
+  '🛡 仁帅 · 极光护航': '🛡 GUARDIAN · AURORA ESCORT',
+  '破冰光棱与战地救援组': 'Guardian · Aurora Escort',
+  '护送老兵全员凯旋：空降光棱 + 工程师 + 全军急救 35% + $600（仁帅 +1）': 'Bring every veteran home: Drop Prism + Engineer + 35% heal + $600 (Guardian +1)',
+  '⚔ 铁腕 · 冰原铁幕': '⚔ IRON · ARCTIC HAMMER',
+  '极地铁拳泰坦毁灭冲击': 'Iron · Arctic Hammer',
+  '绝对武力终结沃尔科夫：空降老兵泰坦 + 14s 狂热 + 超武 -25s（铁腕 +1）': 'Overwhelming force: Drop Vet Titan + 14s Surge + Super -25s (Iron +1)',
+  '极地超频': 'ARCTIC SURGE',
+  '敌方核电殉爆 · 军费 +$2,000': 'ENEMY REACTOR DETONATED · +$2,000',
 };
 
 export function translateZhToEn(text) {
@@ -535,15 +617,36 @@ export function translateZhToEn(text) {
   if (text.includes('基地遭到攻击')) return 'Warning: Base is under attack!';
   if (text.startsWith('✦ 战术抉择已执行：')) return '✦ Tactical doctrine choice executed!';
   if (text.includes('战术狂热已充能 100%')) return '🔥 Tactical Surge 100% READY! Press [T] for 10s overdrive & heal!';
-  const mActIntro = text.match(/^🎯\s*(序章|第 [I|V]+ 幕)《(.+?)》/);
+  const mActIntro = text.match(/^(?:🎯\s*)?(序章|第 [IV]+ 幕)《(.+?)》/);
   if (mActIntro) {
     const actMap = { '序章': 'PROLOGUE', '第 I 幕': 'ACT I', '第 II 幕': 'ACT II', '第 III 幕': 'ACT III', '第 IV 幕': 'ACT IV', '第 V 幕': 'ACT V' };
     const nameMap = {
       '破晓突围': 'Dawn Breakthrough', '晨雾桥头': 'Misty Bridgehead', '黑曜石核灾': 'Obsidian Core',
       '天基终局': 'Orbital Endgame', '废墟清剿': 'Urban Purge', '极地决战': 'Arctic Citadel',
     };
-    return `🎯 ${actMap[mActIntro[1]] || mActIntro[1]} · ${nameMap[mActIntro[2]] || mActIntro[2]} — Objective Updated`;
+    return text.startsWith('🎯')
+      ? `🎯 ${actMap[mActIntro[1]] || mActIntro[1]} · ${nameMap[mActIntro[2]] || mActIntro[2]} — Objective Updated`
+      : `${actMap[mActIntro[1]] || mActIntro[1]} · ${nameMap[mActIntro[2]] || mActIntro[2]}`;
   }
+  // V67 动态战役模板（支线完成 / 章节凯旋 / 电网瘫痪 / 勾选前缀）
+  if (text.startsWith('✓ ')) return `✓ ${translateZhToEn(text.slice(2))}`;
+  const mBonusDone = text.match(/^✦ 支线悬赏达成 · \+\$([\d,]+)$/);
+  if (mBonusDone) return `✦ BONUS OBJECTIVE COMPLETE · +$${mBonusDone[1]}`;
+  const mActWin = text.match(/^(序章|第 [IV]+ 幕) 胜利凯旋$/);
+  if (mActWin) {
+    const actMap = { '序章': 'PROLOGUE', '第 I 幕': 'ACT I', '第 II 幕': 'ACT II', '第 III 幕': 'ACT III', '第 IV 幕': 'ACT IV', '第 V 幕': 'ACT V' };
+    return `${actMap[mActWin[1]] || mActWin[1]} VICTORY`;
+  }
+  const mWinBody = text.match(/^漂亮，指挥官！《(.+)》防线已全面攻破，全军士气高涨，准备迎接下一阶段战役！$/);
+  if (mWinBody) {
+    const nameMap = {
+      '破晓突围': 'Dawn Breakthrough', '晨雾桥头': 'Misty Bridgehead', '黑曜石核灾': 'Obsidian Core',
+      '天基终局': 'Orbital Endgame', '废墟清剿': 'Urban Purge', '极地决战': 'Arctic Citadel',
+    };
+    return `Well done, Commander! "${nameMap[mWinBody[1]] || mWinBody[1]}" defense line shattered — prepare for the next operation!`;
+  }
+  const mCoils = text.match(/^磁暴电网瘫痪 6 秒（(\d+) 座防塔离线）！轨道增援泰坦抵达！$/);
+  if (mCoils) return `Tesla Grid blacked out for 6s (${mCoils[1]} turrets offline)! Orbital Titan reinforcements landed!`;
   return text;
 }
 

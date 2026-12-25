@@ -471,7 +471,13 @@ export function locText(zhText) {
 export function locSurvivalPerk(opt) {
   if (!opt || !isEn()) return opt;
   const en = EN_SURVIVAL_PERKS[opt.id];
-  return en ? { ...opt, tag: en.tag, name: en.name, desc: en.desc } : opt;
+  if (en) return { ...opt, tag: en.tag, name: en.name, desc: en.desc };
+  return {
+    ...opt,
+    tag: opt.tagEn || locText(opt.tag || ''),
+    name: opt.nameEn || locText(opt.name || ''),
+    desc: opt.descEn || locText(opt.desc || ''),
+  };
 }
 
 export function refreshHelpManual(lang = currentLang, keys = {}, doc = typeof document !== 'undefined' ? document : null) {
