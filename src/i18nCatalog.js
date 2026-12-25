@@ -523,6 +523,8 @@ export function translateZhToEn(text) {
   };
   const mTrained = text.match(/^(.+?)\s+训练完成$/);
   if (mTrained) return `${enItemByZh(mTrained[1])} trained`;
+  const mQueuedBld = text.match(/^(.+?)已加入建造队列，生产完成后点击地图放置$/);
+  if (mQueuedBld) return `${enItemByZh(mQueuedBld[1])} queued — click map to deploy when ready`;
   const mBldReady = text.match(/^(.+?)\s+已就绪，点击地图放置$/);
   if (mBldReady) return `${enItemByZh(mBldReady[1])} ready — click map to deploy`;
   const mTechDone = text.match(/^(.+?)\s+研发完成[！!]?$/);
