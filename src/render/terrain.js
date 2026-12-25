@@ -1416,9 +1416,9 @@ export function buildWaterSurface(world, field, biome, fogUniforms) {
       uSkyReflect: { value: new THREE.Color(0.42, 0.64, 0.86) },
       uSunGlint: { value: new THREE.Color(1.0, 0.90, 0.72) },
       uSunDir: { value: new THREE.Vector3(0.55, 0.65, 0.42).normalize() },
-      uDetail: { value: pbr.detailTex },
-      uFogMap: fogUniforms.uFogMap,
-      uFogWorldSize: fogUniforms.uFogWorldSize,
+      uDetail: { value: null },
+      uFogMap: { value: null },
+      uFogWorldSize: { value: fogUniforms.uFogWorldSize.value.clone() },
     }]),
     vertexShader: /* glsl */`
       attribute float aDepth;
@@ -1513,6 +1513,10 @@ export function buildWaterSurface(world, field, biome, fogUniforms) {
         #include <fog_fragment>
       }`,
   });
+  // V71: 构造后再绑定共享纹理引用，避免 UniformsUtils.merge / ShaderMaterial 克隆 Texture 造成 WebGLTextures usedTimes>1 泄漏
+  mat.uniforms.uDetail.value = pbr.detailTex;
+  mat.uniforms.uFogMap = fogUniforms.uFogMap;
+  mat.uniforms.uFogWorldSize = fogUniforms.uFogWorldSize;
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.renderOrder = 1;

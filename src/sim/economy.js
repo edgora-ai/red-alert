@@ -32,21 +32,57 @@ export function updateHarvester(world, u) {
       // 全图无矿待命时限频重扫（96×96 全图扫描不是每 tick 都该做的）
       if ((h.scanCd ?? 0) > 0) { h.scanCd--; return; }
       if (u.load >= ECON.loadAmount * 0.5) return deliverCargo(world, u);
-      const ore = findNearestOre(world, u.x, u.y);
+      let ore = null;
+      if (Number.isFinite(h.prefX) && Number.isFinite(h.prefY)) {
+        const prefOre = findNearestOre(world, h.prefX, h.prefY, u.id, u.side);
+        if (prefOre && Math.hypot(prefOre.x + 0.5 - h.prefX, prefOre.y + 0.5 - h.prefY) <= 9) {
+          ore = prefOre;
+        } else {
+          h.prefX = h.prefY = undefined;
+        }
+      }
+      if (!ore) ore = findNearestOre(world, u.x, u.y, u.id, u.side);
       if (!ore && u.load > 0) return deliverCargo(world, u);
       if (!ore) { h.scanCd = 15; return; } // 半秒后再找
       h.oreTx = ore.x; h.oreTy = ore.y;
+      h.oreStallN = 0; h.oreStallX = u.x; h.oreStallY = u.y;
       world.setPath(u, ore.x + 0.5, ore.y + 0.5);
       h.state = 'toOre';
       break;
     }
     case 'toOre': {
       const i = world.idx(h.oreTx, h.oreTy);
-      if (world.ore[i] <= 0) { h.state = 'idle'; u.path = null; break; } // 矿被抢完，重找
-      if (!u.path) { // 到达
-        h.state = 'loading';
-        h.timer = ECON.harvestTicks;
+      if (world.ore[i] <= 0) { h.state = 'idle'; u.path = null; h.oreStallN = 0; break; } // 矿被抢完，重找
+      if (!u.path) { // 到达或路径受阻
+        if (Math.floor(u.x) === h.oreTx && Math.floor(u.y) === h.oreTy) {
+          h.state = 'loading';
+          h.timer = ECON.harvestTicks;
+          h.oreStallN = 0;
+          break;
+        }
+        world.setPath(u, h.oreTx + 0.5, h.oreTy + 0.5);
       }
+      // V66 toOre 拥堵/死胡同自愈：受阻 6s 自动换矿格，15s 自动脱困并回 idle
+      const movedOre = Math.hypot(u.x - (h.oreStallX ?? u.x), u.y - (h.oreStallY ?? u.y));
+      if (h.oreStallX === undefined) { h.oreStallX = u.x; h.oreStallY = u.y; h.oreStallN = 0; }
+      else if (movedOre < 0.05) {
+        h.oreStallN = (h.oreStallN ?? 0) + 1;
+        if (h.oreStallN === 180) {
+          const altOre = findNearestOre(world, u.x, u.y, u.id, u.side, `${h.oreTx},${h.oreTy}`);
+          if (altOre) {
+            h.oreTx = altOre.x; h.oreTy = altOre.y;
+            world.setPath(u, altOre.x + 0.5, altOre.y + 0.5);
+          } else {
+            world.setPath(u, h.oreTx + 0.5, h.oreTy + 0.5);
+          }
+        } else if (h.oreStallN >= 450) {
+          const alt = nearestOpen(world, Math.floor(u.x), Math.floor(u.y), 4);
+          if (alt) { u.x = alt.x + 0.5; u.y = alt.y + 0.5; }
+          u.path = null;
+          h.state = 'idle';
+          h.oreStallN = 0;
+        }
+      } else { h.oreStallN = 0; h.oreStallX = u.x; h.oreStallY = u.y; }
       break;
     }
     case 'loading': {
@@ -114,26 +150,48 @@ export function updateHarvester(world, u) {
   }
 }
 
-export function findNearestOre(world, x, y) {
-  let best = null, bestD = Infinity;
+export function findNearestOre(world, x, y, harvesterId = null, side = null, excludeKey = null) {
+  // V66 采矿车分散防扎堆：统计同阵营其他矿车已锁定的矿格并施加软惩罚，自然铺开采矿不互挤
+  let claimed = null;
+  if (harvesterId != null && side != null) {
+    for (const e of world.entities.values()) {
+      if (e.kind !== 'unit' || e.dead || e.type !== 'harvester' || e.id === harvesterId || e.side !== side) continue;
+      const eh = e.harvest;
+      if (eh && (eh.state === 'toOre' || eh.state === 'loading') && Number.isInteger(eh.oreTx) && Number.isInteger(eh.oreTy)) {
+        if (!claimed) claimed = new Set();
+        claimed.add(eh.oreTy * world.w + eh.oreTx);
+      }
+    }
+  }
+  let best = null, bestScore = Infinity;
   for (let ty = 0; ty < world.h; ty++) {
     for (let tx = 0; tx < world.w; tx++) {
       const i = ty * world.w + tx;
       if (world.tiles[i] !== T.ORE || world.ore[i] <= 0) continue;
-      const d = (tx + 0.5 - x) ** 2 + (ty + 0.5 - y) ** 2;
-      if (d < bestD) { bestD = d; best = { x: tx, y: ty }; }
+      if (excludeKey && `${tx},${ty}` === excludeKey) continue;
+      let score = (tx + 0.5 - x) ** 2 + (ty + 0.5 - y) ** 2;
+      if (claimed?.has(i)) score += 18;
+      if (score < bestScore) { bestScore = score; best = { x: tx, y: ty }; }
     }
   }
   return best;
 }
 
 export function findRefinery(world, u) {
-  let best = null, bestD = Infinity;
+  // V66 多精炼厂负载均衡：已排有友军卸货矿车的精炼厂加轻微拥堵权重，扩张双矿厂自动分流
+  const queueLoad = new Map();
+  for (const e of world.entities.values()) {
+    if (e.kind !== 'unit' || e.dead || e.type !== 'harvester' || e.id === u.id || e.side !== u.side) continue;
+    if (e.harvest?.state === 'toRefinery' && e.harvest.refId != null) {
+      queueLoad.set(e.harvest.refId, (queueLoad.get(e.harvest.refId) || 0) + 1);
+    }
+  }
+  let best = null, bestScore = Infinity;
   for (const b of world.entities.values()) {
     if (b.kind !== 'building' || b.side !== u.side || b.dead) continue;
     if (!world.buildingDef(b).refinery) continue;
-    const d = (b.x - u.x) ** 2 + (b.y - u.y) ** 2;
-    if (d < bestD) { bestD = d; best = b; }
+    const score = (b.x - u.x) ** 2 + (b.y - u.y) ** 2 + (queueLoad.get(b.id) || 0) * 12;
+    if (score < bestScore) { bestScore = score; best = b; }
   }
   return best;
 }

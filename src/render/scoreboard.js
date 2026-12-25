@@ -16,7 +16,7 @@ function escapeHtml(s) {
 }
 
 function seatName(seat, world = null) {
-  if (seat.name) return `${seat.slot} · ${escapeHtml(seat.name)}`;
+  if (seat.name) return `${seat.slot} · ${seat.name}`;
   if (isEn()) {
     const label = seat.role === 'human'
       ? (world && seat.side !== world.humanSide ? `P${seat.slot}` : 'YOU')
@@ -48,8 +48,9 @@ export class Scoreboard {
     this.game = game;
     this.board = document.getElementById('battleRoster');
     this.toggle = document.getElementById('scoreBtn');
+    const en = isEn();
     this.board.innerHTML = '<header></header>' + world.seats.map(seat =>
-      `<div class="roster-item"><button data-side="${seat.side}" style="--paint:${PAINTS[seat.color].color}"><strong>${seatName(seat, world)}</strong><span>${seat.team} 队</span><small></small></button><button class="ally-aid-btn" data-aid="${seat.side}" hidden title="划拨 $500 应急军费援助该队友">+$500</button></div>`).join('');
+      `<div class="roster-item"><button data-side="${seat.side}" style="--paint:${PAINTS[seat.color].color}"><strong>${escapeHtml(seatName(seat, world))}</strong><span>${en ? `T${seat.team}` : `${seat.team} 队`}</span><small></small></button><button class="ally-aid-btn" data-aid="${seat.side}" hidden title="${en ? 'Send $500 war funds to this teammate' : '划拨 $500 应急军费援助该队友'}">+$500</button></div>`).join('');
     this.rows = [...this.board.querySelectorAll('button[data-side]')];
     this.aidBtns = [...this.board.querySelectorAll('button[data-aid]')].filter(b => b.dataset?.aid);
     for (const row of this.rows) row.onclick = () => input.focusSeat(row.dataset.side);
@@ -97,6 +98,10 @@ export class Scoreboard {
       const disabled = out || (!world.spectating && !ally);
       if (row.disabled !== disabled) row.disabled = disabled;
       row.classList.toggle('out', out);
+      const nameEl = row.querySelector('strong');
+      if (nameEl) setText(nameEl, seatName(seat, world));
+      const teamEl = row.querySelector('span');
+      if (teamEl) setText(teamEl, en ? `T${seat.team}` : `${seat.team} 队`);
       const relation = en
         ? (world.spectating ? (seat.faction === 'player' ? 'Allies' : 'Soviet') : side === me ? 'You' : ally ? 'Ally' : 'Enemy')
         : (world.spectating ? (seat.faction === 'player' ? '蓝军' : '红军') : side === me ? '本方' : ally ? '友军' : '敌军');
@@ -220,6 +225,7 @@ export function buildTacticalDebrief(world, side = world?.humanSide || world?.lo
   if ((st.retreats || 0) > 0) badges.push({ icon: '🔧', label: en ? 'Retreat Saves' : '伤撤保兵', value: `×${st.retreats}`, tone: 'green' });
 
   const microScore = (st.flankCrits || 0) + (st.shatters || 0) * 2 + (st.interrupts || 0) * 3 + (st.retreats || 0) * 2;
+  const rank = computeMatchRank(world);
   const enemyAir = [...world.entities.values()].some(e => !e.dead && e.kind === 'unit' && world.hostile(side, e.side) && UNITS[e.type]?.fly);
   let coachTip = '';
   if (won) {
@@ -227,6 +233,10 @@ export function buildTacticalDebrief(world, side = world?.humanSide || world?.lo
       coachTip = en
         ? 'Masterful combined-arms micro! Your flank crits, armor shatters, and tactical saves dismantled enemy lines.'
         : '顶级多兵种微操！侧背暴击、破甲爆裂与伤撤保兵完美撕碎了敌方防线。';
+    } else if (rank.grade === 'S') {
+      coachTip = en
+        ? 'Legendary S-Rank command! Take [`] 0.25× Tactical Slow-Mo + Flank Crits (1.45×) into Brutal Skirmish or Endless Survival next.'
+        : '传奇 S 级指挥表现！下局不妨带入 [`] 0.25× 战术子弹时间与绕后暴击，挑战残酷遭遇战或无尽生存！';
     } else {
       coachTip = en
         ? 'Solid victory! Try [`] 0.25× Tactical Slow-Mo + Flank Crits (1.45×) next match to push for an S-Rank!'
@@ -291,6 +301,9 @@ export function resultTable(world) {
   const logs = (world.chronicle || []).slice(-4);
   const fallenList = (world.fallenHeroes || []).filter(f => !world.humanSide || world.allied(world.humanSide, f.side)).slice(-3);
   const mvpMems = (mvp?.memories || []).slice(-2);
+  const mvpName = mvp ? (mvp.persona ? (en ? mvp.persona.en : mvp.persona.zh) : (en ? (mvp.nameEn || mvp.callsignEn || 'Veteran') : (mvp.nameZh || mvp.callsignZh || '战地老兵'))) : '';
+  const mvpUnit = mvp ? (mvp.type ? locItemName(mvp.type, UNITS[mvp.type]?.name || mvp.type) : (en ? 'Veteran' : '王牌单位')) : '';
+  const mvpBio = mvp?.persona ? (en ? (mvp.persona.bioEn || '') : (mvp.persona.bioZh || '')) : '';
   const chronicleHtml = (mvp || logs.length) ? `<div class="debrief-chronicle">
     ${mvp ? `<div class="dc-mvp">
       <div class="dc-kicker">${en ? '★ BATTLE MVP · HONOR ROLL' : '★ 本场英雄榜 · 战地纪念碑'}</div>
@@ -298,14 +311,19 @@ export function resultTable(world) {
         <div class="dc-portrait">${portraitSvg(mvp.portrait || mvp.persona?.portrait || 'armor')}</div>
         <div class="dc-mvp-body">
           <div class="dc-hero-head">
-            <strong>${escapeHtml(en ? mvp.persona.en : mvp.persona.zh)}</strong>
+            <strong>${escapeHtml(mvpName)}</strong>
             <span class="dc-status ${mvp.kia ? 'kia' : 'alive'}">${mvp.kia ? (en ? '✦ FALLEN HERO (KIA)' : '✦ 壮烈殉职 · 永垂不朽') : (en ? '★ SURVIVED' : '★ 荣耀凯旋')}</span>
           </div>
-          <div class="dc-meta">${escapeHtml(locItemName(mvp.type, UNITS[mvp.type]?.name || mvp.type))} · ${en ? 'Kills' : '击毁'} ${mvp.kills}${mvp.level > 0 ? ` · ★Lv${mvp.level + 1}` : ''}${mvp.miracleMedal ? (en ? ' · ✦ Miracle Survivor' : ' · ✦ 死里逃生') : ''}</div>
-          ${mvpMems.length ? `<ul class="dc-mems">${mvpMems.map(m => `<li><b>${m.clock}</b><span>${escapeHtml(en ? m.en : m.zh)}</span></li>`).join('')}</ul>` : `<p class="dc-bio">“${escapeHtml(en ? mvp.persona.bioEn : mvp.persona.bioZh)}”</p>`}
+          <div class="dc-meta">${escapeHtml(mvpUnit)} · ${en ? 'Kills' : '击毁'} ${mvp.kills || 0}${mvp.level > 0 ? ` · ★Lv${mvp.level + 1}` : ''}${mvp.miracleMedal ? (en ? ' · ✦ Miracle Survivor' : ' · ✦ 死里逃生') : ''}</div>
+          ${mvpMems.length ? `<ul class="dc-mems">${mvpMems.map(m => `<li><b>${m.clock}</b><span>${escapeHtml(en ? m.en : m.zh)}</span></li>`).join('')}</ul>` : (mvpBio ? `<p class="dc-bio">“${escapeHtml(mvpBio)}”</p>` : '')}
         </div>
       </div>
-      ${fallenList.length ? `<div class="dc-memoriam"><span>${en ? 'IN MEMORIAM' : '悼念阵亡战友'}</span>${fallenList.map(f => `<em>${escapeHtml(en ? f.persona.en : f.persona.zh)} · ${en ? `${f.kills}K` : `${f.kills} 杀`} (${formatChronicleClock(f.diedTick)})</em>`).join('')}</div>` : ''}
+      ${fallenList.length ? `<div class="dc-memoriam"><span>${en ? 'IN MEMORIAM' : '悼念阵亡战友'}</span>${fallenList.map(f => {
+        const fallenName = f.persona
+          ? (en ? f.persona.en : f.persona.zh)
+          : (en ? (f.nameEn || f.callsignEn || f.name || 'Unit') : (f.nameZh || f.callsignZh || f.name || '阵亡单位'));
+        return `<em>${escapeHtml(fallenName)} · ${en ? `${f.kills || 0}K` : `${f.kills || 0} 杀`} (${formatChronicleClock(f.diedTick || 0)})</em>`;
+      }).join('')}</div>` : ''}
     </div>` : ''}
     ${logs.length ? `<div class="dc-diary">
       <div class="dc-kicker">${en ? '📜 CAMPAIGN WAR CHRONICLE' : '📜 本场战役编年史'}</div>
@@ -316,7 +334,7 @@ export function resultTable(world) {
   const rows = world.seats.map(seat => {
     const stats = world.stats[seat.side];
     const points = world.rift ? `<td>${(world.rift.score[seat.teamSide] / TICK_RATE).toFixed(1)}</td>` : '';
-    return `<tr><th style="color:${PAINTS[seat.color].color}">${seatName(seat)}</th><td>${en ? `T${seat.team}` : `${seat.team} 队`}</td>${points}
+    return `<tr><th style="color:${PAINTS[seat.color].color}">${escapeHtml(seatName(seat, world))}</th><td>${en ? `T${seat.team}` : `${seat.team} 队`}</td>${points}
       <td>${stats.kills} / ${stats.lost}</td><td>$${stats.killsValue}</td><td>$${stats.mined}</td><td>${stats.built}</td>
       <td>${stats.superFired}</td><td>$${stats.spent}</td><td>$${Math.floor(world.credits[seat.side])}</td></tr>`;
   });

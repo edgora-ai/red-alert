@@ -658,6 +658,21 @@
   transform: translateY(-1px);
 }
 .dock-powers button:hover:enabled { transform: translateY(-1px); filter: brightness(1.12); }
+
+/* V58：1280×720 / 1366×768 笔记本屏宽紧凑底部战术指挥坞，杜绝左右溢出战场画布 */
+@media (max-width: 1366px) {
+  #cmdDock { max-width: calc(100% - 16px); gap: 6px; padding: 5px 8px; }
+  #dockSel { min-width: 116px; max-width: 140px; padding-right: 7px; }
+  #dockTitle { font-size: 12px; }
+  .dock-cmds { gap: 4px; }
+  .dock-cmds button { min-width: 50px; height: 44px; padding: 2px 5px; font-size: 10.5px; }
+  .dock-cmds button svg { width: 15px; height: 15px; }
+  .dock-cmds button.dock-pro-toggle { min-width: 40px; padding: 2px 4px; font-size: 10px; }
+  .dock-hero-skill { min-width: 92px; height: 44px; padding: 3px 20px 3px 7px; }
+  .dock-powers { gap: 4px; padding-left: 6px; }
+  .dock-powers button { min-width: 78px; height: 44px; padding: 3px 20px 3px 7px; }
+  .dock-powers button b { font-size: 10.5px; }
+}
 .dock-powers button:disabled { opacity: 0.56; cursor: default; }
 
 /* M5 星核模式：不中断战斗的白隼战术模组三选一浮层 */

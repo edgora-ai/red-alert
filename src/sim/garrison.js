@@ -271,13 +271,13 @@ export function updateGarrisonAndTransportOrder(world, u) {
       world.arriveAdvance(u);
       return true;
     }
-    if (world.distToBuilding(u, b) <= 1.25) {
+    if (world.distToBuilding(u, b) <= 1.65) {
       u.path = null;
       enterGarrison(world, u, b);
       return true;
     }
-    if (!u.path && (u.repathCd = (u.repathCd || 0) - 1) <= 0) {
-      u.repathCd = 12;
+    if ((!u.path || u.pathi >= u.path.length) && (u.repathCd = (u.repathCd || 0) - 1) <= 0) {
+      u.repathCd = 10;
       world.setPath(u, b.x, b.y);
     }
     return true;

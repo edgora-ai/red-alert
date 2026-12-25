@@ -97,7 +97,13 @@ function quickSaveMatch(silent = false) {
   const snap = saveSnapshotToStorage(match, camera);
   if (!snap) return false;
   if (!silent) {
-    world.messages.push({ side: world.localSide, text: `💾 战局已保存（${snap.meta.label} · ${snap.meta.clock}，按 F9 随时快存）`, ttl: 160 });
+    world.messages.push({
+      side: world.localSide,
+      text: isEn()
+        ? `💾 Match saved (${snap.meta.clock} · press F9 anytime to quick-save)`
+        : `💾 战局已保存（${snap.meta.label} · ${snap.meta.clock}，按 F9 随时快存）`,
+      ttl: 160,
+    });
     sound?.play?.({ type: 'ready', kind: 'building', silentVoice: true });
   }
   return true;
@@ -110,7 +116,13 @@ function quickLoadMatch() {
   const restored = deserializeMatch(raw);
   if (!restored) return false;
   startGame(restored);
-  world.messages.push({ side: world.localSide, text: `📂 已读取战局存档（${restored.meta.label} · ${restored.meta.clock}）`, ttl: 160 });
+  world.messages.push({
+    side: world.localSide,
+    text: isEn()
+      ? `📂 Match snapshot restored (${restored.meta.clock})`
+      : `📂 已读取战局存档（${restored.meta.label} · ${restored.meta.clock}）`,
+    ttl: 160,
+  });
   sound?.play?.({ type: 'ready', kind: 'building', silentVoice: true });
   return true;
 }
@@ -377,6 +389,7 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
       seed, map: mapKey, modeKey, fund, graceMul, limit: limitVal, mission: mission?.id,
       dailyChallenge: dailyChallenge || null,
       talents: appliedTalents,
+      doctrine: activeDoc,
     })
     : null;
   game.diff = diffSel;
@@ -1124,7 +1137,10 @@ const resumeBtn = document.getElementById('resumeBtn');
 if (resumeBtn && savedSnap) {
   resumeBtn.hidden = false;
   const metaEl = document.getElementById('resumeMeta');
-  if (metaEl) metaEl.textContent = `${savedSnap.meta?.label || '未完成战局'} · ${savedSnap.meta?.clock || '00:00'}`;
+  if (metaEl) {
+    const modeLabel = isEn() ? (GAME_MODES[savedSnap.modeKey]?.nameEn || 'SAVED MATCH') : (savedSnap.meta?.label || '未完成战局');
+    metaEl.textContent = `${modeLabel} · ${savedSnap.meta?.clock || '00:00'}`;
+  }
   resumeBtn.onclick = e => {
     try {
       if (e.isTrusted) sound?.unlock();

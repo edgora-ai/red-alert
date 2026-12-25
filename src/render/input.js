@@ -6,7 +6,7 @@ import { factionPowers, canCastPower } from '../sim/powers.js';
 import { bridgeAt } from '../sim/terrainOps.js';
 import { computeFormationSlots } from '../sim/formation.js';
 import { canUnitGarrison, canUnitEmbark } from '../sim/garrison.js';
-import { isHijackableChassis } from '../sim/tricks.js';
+import { isHijackableChassis, canHijackTarget } from '../sim/tricks.js';
 import { classifyUnitVoice, pickGroupVoiceClass } from '../voiceCatalog.js';
 import { DEFAULT_KEYBINDS, resolveKeyAction } from '../keybinds.js';
 import { resolveSmartIntent } from './tacticalUx.js';
@@ -513,9 +513,24 @@ export class Input {
     }
 
     if (target && !w.allied(me, target.side)) {
-      const onlyEngHijack = units.every(u => UNITS[u.type]?.capture) && isHijackableChassis(w, me, target);
-      w.issueCommand(me, { type: onlyEngHijack ? 'hijack' : 'attack', ids, targetId: target.id, queued });
-      this.game.markers.push({ x: wx, y: wy, type: onlyEngHijack ? 'special' : 'attack', ttl: 30, max: 30 });
+      // V60 混合编队智能破门劫车：若编队含工程师且右键可劫持敌方载具，工程师分流执行劫车；目标已瘫痪/残血时护航火力改为近距待命免误炸猎物！
+      const engIds = isHijackableChassis(w, me, target) ? units.filter(u => UNITS[u.type]?.capture).map(u => u.id) : [];
+      if (engIds.length) {
+        w.issueCommand(me, { type: 'hijack', ids: engIds, targetId: target.id, queued });
+        const others = ids.filter(id => !engIds.includes(id));
+        if (others.length) {
+          if (canHijackTarget(w, me, target)) {
+            w.issueCommand(me, { type: 'move', ids: others, x: target.x, y: target.y, queued });
+          } else {
+            w.issueCommand(me, { type: 'attack', ids: others, targetId: target.id, queued });
+          }
+        }
+        this.game.markers.push({ x: wx, y: wy, type: 'special', ttl: 30, max: 30 });
+        this.renderer?.livingActors?.onEntitySpoke?.(units[0], this.renderer.livingContext?.(this.sound));
+        return;
+      }
+      w.issueCommand(me, { type: 'attack', ids, targetId: target.id, queued });
+      this.game.markers.push({ x: wx, y: wy, type: 'attack', ttl: 30, max: 30 });
       this.renderer?.livingActors?.onEntitySpoke?.(units[0], this.renderer.livingContext?.(this.sound));
       return;
     }

@@ -190,6 +190,12 @@ export function applySurvivalPerk(world, side, perkId) {
     const t2 = faction === 'enemy' ? 'tesla' : 'railgun';
     const b1 = addBuildingNear(world, side, 'laser', ax + 3, ay - 3, 14);
     const b2 = addBuildingNear(world, side, t2, ax + 5, ay - 1, 14);
+    // V68 防止“空投双防御塔”把玩家基地直接拉进低电停摆：供电余量不足 90 时随赠 1 座应急电厂
+    const pwr = world.power?.[side];
+    if (pwr && (pwr.supply - pwr.demand) < 90) {
+      const bp = addBuildingNear(world, side, 'power', ax - 4, ay + 3, 14);
+      if (bp) { bp.buildAnim = bp.maxBuildAnim = 24; }
+    }
     if (b1) { b1.buildAnim = b1.maxBuildAnim = 24; world.fx.push({ type: 'buildUnfold', x: b1.x, y: b1.y, w: b1.w, h: b1.h, side, ttl: 24, max: 24 }); }
     if (b2) { b2.buildAnim = b2.maxBuildAnim = 24; world.fx.push({ type: 'buildUnfold', x: b2.x, y: b2.y, w: b2.w, h: b2.h, side, ttl: 24, max: 24 }); }
     world.credits[side] += 400;
@@ -297,6 +303,7 @@ export class SurvivalDirector {
     this.nextWaveTick = PREP_FIRST_TICKS;
     this.waveSpawnedCount = 0;
     this.perks = [];
+    this.queuedPerkWaves = [];
     ensureSurvivalMods(world);
     this.setup();
   }
@@ -438,6 +445,8 @@ export class SurvivalDirector {
       }
       if (dmgMul !== 1) u.dmgMul = (u.dmgMul || 1) * dmgMul;
       if (isBoss && ['apoc', 'kirov', 'carrier', 'titan'].includes(type)) {
+        u.isBoss = true;
+        u.bossSkillCd = 75;
         w.addXp(u, waveNo >= 6 ? 650 : 260);
       } else if (eliteDaily && idx < 3) {
         w.addXp(u, 260);
@@ -511,6 +520,11 @@ export class SurvivalDirector {
 
   offerWavePerks(waveNo) {
     const w = this.world;
+    // V68 防止提前召波叠加清波覆盖尚未挑选的肉鸽强化卡：若有未选卡则自动排队，选完瞬间弹出下一张
+    if (w.rewards?.pendingChoice) {
+      this.queuedPerkWaves.push(waveNo);
+      return;
+    }
     const owned = new Set(w.survivalState?.perks || this.perks || []);
     const pool = SURVIVAL_PERKS.filter(p => {
       if (p.id === 'perk_super' && w.upgrades.player.owned.has('super')) return false;
@@ -543,6 +557,9 @@ export class SurvivalDirector {
   tick() {
     const w = this.world;
     if (w.winner) return;
+    if (!w.rewards?.pendingChoice && this.queuedPerkWaves?.length) {
+      this.offerWavePerks(this.queuedPerkWaves.shift());
+    }
 
     if (this.phase === 'prep') {
       if (w.tickCount >= this.nextWaveTick) {

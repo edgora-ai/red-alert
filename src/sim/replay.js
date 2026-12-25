@@ -67,6 +67,8 @@ export function attachReplayRecorder(match, config = {}) {
     dailyChallenge: config.dailyChallenge || w.dailyChallenge ? clonePlain(config.dailyChallenge || w.dailyChallenge) : null,
     talents: (config.talents || w.appliedTalents) && !(config.dailyChallenge || w.dailyChallenge)
       ? clonePlain(config.talents || w.appliedTalents) : null,
+    doctrine: !(config.dailyChallenge || w.dailyChallenge)
+      ? (config.doctrine ?? w.subFaction?.player?.id ?? null) : null,
   };
   const commands = [];
   const origIssue = w.issueCommand.bind(w);
@@ -185,6 +187,7 @@ export function createReplayPlayer(replay) {
       allowMultiHuman: !!cfg.allowMultiHuman,
       dailyChallenge: cfg.dailyChallenge ? clonePlain(cfg.dailyChallenge) : null,
       talents: cfg.talents ? clonePlain(cfg.talents) : null,
+      doctrine: cfg.doctrine || null,
     });
     match.world.replaying = true;
     return match;

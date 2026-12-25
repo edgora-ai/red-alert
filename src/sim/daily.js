@@ -175,6 +175,8 @@ export function applyDailyChallengeToWorld(world, challenge) {
     const t2 = faction === 'enemy' ? 'tesla' : 'railgun';
     placeBuildingNear(world, side, 'laser', px + 7, py - 4);
     placeBuildingNear(world, side, t2, px + 5, py - 7);
+    // V68 附赠 1 座电厂承接 2 座高耗电防御塔，避免要塞空降开局即陷入低电惩罚
+    placeBuildingNear(world, side, 'power', px - 4, py + 4);
     const heroType = faction === 'enemy' ? 'apoc' : 'titan';
     const spot = nearestOpen(world, Math.floor(px + 6), Math.floor(py - 5), 10);
     if (spot) {
@@ -196,6 +198,8 @@ export function applyDailyChallengeToWorld(world, challenge) {
     type: 'dramaBanner',
     level: 'gold',
     title: `📅 每日战区挑战 · ${challenge.dateKey}`,
+    titleEn: `📅 DAILY CHALLENGE · ${challenge.dateKey}`,
     sub: `${challenge.mutators.map(m => `${m.badge} ${m.name}`).join('  +  ')} · 积分倍率 ×${challenge.scoreMul}`,
+    subEn: `${challenge.mutators.map(m => `${m.badge} ${m.enName}`).join('  +  ')} · Score ×${challenge.scoreMul}`,
   });
 }

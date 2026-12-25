@@ -471,7 +471,13 @@ export function locText(zhText) {
 export function locSurvivalPerk(opt) {
   if (!opt || !isEn()) return opt;
   const en = EN_SURVIVAL_PERKS[opt.id];
-  return en ? { ...opt, tag: en.tag, name: en.name, desc: en.desc } : opt;
+  if (en) return { ...opt, tag: en.tag, name: en.name, desc: en.desc };
+  return {
+    ...opt,
+    tag: opt.tagEn || locText(opt.tag || ''),
+    name: opt.nameEn || locText(opt.name || ''),
+    desc: opt.descEn || locText(opt.desc || ''),
+  };
 }
 
 export function refreshHelpManual(lang = currentLang, keys = {}, doc = typeof document !== 'undefined' ? document : null) {
@@ -686,6 +692,70 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setText(doc.getElementById('rpExitBtn'), d.rpExitBtn);
   setText(doc.getElementById('nextWaveBtn'), d.nextWaveBtn);
   setText(doc.getElementById('surgeName'), d.surgeName);
+
+  // V70 全量弹窗英文零残留补齐（席位/组队、联机 P2P/LAN、生涯、录像、快捷键与 aria-label）
+  const enMode = L === 'en';
+  const setAria = (id, zh, en) => { const el = doc.getElementById(id); if (el) el.setAttribute('aria-label', enMode ? en : zh); };
+  setAria('cancelRoster', '取消配置', 'Cancel roster setup');
+  setAria('closeLan', '关闭联机面板', 'Close multiplayer dialog');
+  setAria('lanServerUrl', '局域网主机地址', 'LAN host WebSocket URL');
+  setAria('closeCareer', '关闭勋章墙', 'Close commander dossier');
+  setAria('closeReplay', '关闭录像库', 'Close replay archive');
+  setAria('replayCodeInput', '录像分享码', 'Replay share code');
+  setAria('closeKeybinds', '关闭快捷键设置', 'Close keybindings');
+  setAria('seatCount', '参战席位', 'Match seat count');
+
+  // #rosterDialog static controls
+  setText(doc.getElementById('rosterTitle'), enMode ? 'Roster & Teams' : '席位与组队');
+  setText(doc.querySelector('#rosterDialog [data-preset="ffa"]'), enMode ? 'FFA' : '自由混战');
+  setLabelKeepInput('watchMatch', enMode ? 'AI Spectator Mode' : '纯电脑观战', doc);
+  const limitOpts = enMode
+    ? { auto: 'Auto', '0': 'Unlimited', '10': '10 min', '20': '20 min', '30': '30 min' }
+    : { auto: '自动', '0': '不限时', '10': '10 分钟', '20': '20 分钟', '30': '30 分钟' };
+  setOpts('matchLimit', limitOpts);
+  setOpts('lanLimitSel', limitOpts);
+  const scSel = doc.getElementById('seatCount');
+  if (scSel?.parentElement?.firstChild?.nodeType === 3) scSel.parentElement.firstChild.textContent = enMode ? 'Seats ' : '参战席位 ';
+  const mlSel = doc.getElementById('matchLimit');
+  if (mlSel?.parentElement?.firstChild?.nodeType === 3) mlSel.parentElement.firstChild.textContent = enMode ? 'Time Limit ' : '对局时限 ';
+  const headSpans = doc.querySelectorAll('#rosterDialog .seat-head span');
+  const headLabels = enMode ? ['#', 'Role', 'Diff', 'Faction', 'Team', 'Color', 'Spawn'] : ['席', '控制', '难度', '阵营', '队伍', '颜色', '出生点'];
+  headSpans.forEach((sp, i) => { if (headLabels[i]) sp.textContent = headLabels[i]; });
+  const rHints = doc.querySelectorAll('#rosterDialog .roster-hint');
+  if (rHints[0]) rHints[0].textContent = enMode
+    ? 'Up to 1 local human player. Allies share vision & Star Rift points while managing independent funds. Selecting a used color or spawn swaps automatically.'
+    : '本机最多一名真人。队友共享视野和星核积分，资金与指挥独立。选择已用颜色或出生点会自动互换。';
+  if (rHints[1]) rHints[1].textContent = enMode
+    ? 'Auto time limit: 20 min for multi-seat or Spectator, unlimited for 1v1 human duels. Tiebreakers: Star Rift score → destruction value → draw.'
+    : '自动时限：多人或纯观战 20 分钟，真人单挑不限时。到时按存活队伍的星核积分、击毁价值依次决胜，同分平局。';
+  setText(doc.getElementById('applyRoster'), enMode ? 'Apply Roster' : '确认配置');
+
+  // #lanDialog remaining static labels
+  const lanTip = doc.getElementById('lanServerTip');
+  if (lanTip) {
+    lanTip.innerHTML = enMode
+      ? 'Run <code>npm run lan</code> on the host PC to start a LAN relay server; players on the same Wi-Fi open the host URL to join mixed Human + Bot rooms.'
+      : '主机电脑运行 <code>npm run lan</code> 启动局域网服，同 Wi-Fi 设备打开局域网地址即可加入真人与机器人混战。';
+  }
+  setText(doc.getElementById('lanCodeLabel'), enMode ? 'CODE' : '房号');
+  setText(doc.getElementById('lanMapLbl'), enMode ? 'Map' : '地图');
+  setText(doc.getElementById('lanModeLbl'), enMode ? 'Mode' : '模式');
+  setText(doc.getElementById('lanFundLbl'), enMode ? 'Funds' : '资金');
+  setText(doc.getElementById('lanLimitLbl'), enMode ? 'Limit' : '时限');
+  const p2pStat = doc.getElementById('p2pStatus');
+  if (p2pStat && (p2pStat.textContent === '待建立直连' || p2pStat.textContent === 'Idle')) {
+    p2pStat.textContent = enMode ? 'Idle' : '待建立直连';
+  }
+  const lanNick = doc.getElementById('lanNickInput');
+  if (lanNick && (lanNick.value === '指挥官' || lanNick.value === 'Commander')) {
+    lanNick.value = enMode ? 'Commander' : '指挥官';
+  }
+  const meritEl = doc.getElementById('careerMerit');
+  if (meritEl) {
+    const mNum = meritEl.textContent.match(/\d+/);
+    const pts = mNum ? mNum[0] : '0';
+    meritEl.textContent = enMode ? `⚡ ${pts} MERIT` : `⚡ ${pts} 军功点`;
+  }
 
   for (const tab of doc.querySelectorAll('#tabs .tab[data-tab]')) {
     const label = d.tabs[tab.dataset.tab];

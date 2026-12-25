@@ -5,6 +5,7 @@ import { T, BUILDINGS, UNITS, UPGRADES, WEAPONS, DIFFS, ECON, TERRAIN_RULES, TIC
 import { contestRift } from './rift.js';
 import { aiUsePowers, aiContestCrate, aiUseHeroSkills } from './powers.js';
 import { canUseSmoke } from './teamplay.js';
+import { canHijackTarget } from './tricks.js';
 
 const BUILD_ORDER = [
   'power', 'refinery', 'barracks', 'factory', 'repair', 'power',
@@ -129,8 +130,8 @@ export class Commander {
     this.tryCapture();
     this.research();
     this.fireSuper();
-    aiUsePowers(w, this.side, this.diff, this.waveNo);
-    aiUseHeroSkills(w, this.side, this.diff);
+    aiUsePowers(w, this.side, this.diff, this.waveNo, this.decisionN);
+    aiUseHeroSkills(w, this.side, this.diff, this.decisionN);
   }
 
   // 敌军指挥官性格电台（严格限频 35s，仅在关键战术动作发生时切入敌方频段）
@@ -444,7 +445,13 @@ export class Commander {
   nextBuilding() {
     const w = this.world, s = this.side;
     const owned = w.buildingsOf(s).map(b => b.type);
-    if (w.power[s] && w.power[s].supply - w.power[s].demand < 30) return 'power';
+    const isEasy = (this.diff.incomeMul ?? 1) < 0.8;
+    const powerMargin = w.power[s] ? w.power[s].supply - w.power[s].demand : 99;
+    if (powerMargin < 30) {
+      const canNPower = !isEasy && owned.includes('radar') && w.hasPrereq(s, BUILDINGS.npower)
+        && (w.credits[s] >= BUILDINGS.npower.cost || powerMargin <= -60 || owned.filter(x => x === 'power').length >= 4);
+      return canNPower ? 'npower' : 'power';
+    }
     if (this.riftRush) {
       const missing = ['refinery', 'barracks', 'factory', 'radar'].find(t => !owned.includes(t));
       if (missing) return missing;
@@ -461,11 +468,22 @@ export class Commander {
       if (t === 'radar' && owned.includes('radar')) continue;
       return t;
     }
-    if ((this.diff.incomeMul ?? 1) < 0.8) return owned.filter(x => x === 'laser').length < 2 ? 'laser' : null;
+    // V64 核心命脉建筑受损后自动抢建恢复（避免矿厂/重工/雷达被偷掉后 AI 陷入经济或科技死锁）
+    if (!owned.includes('refinery')) return 'refinery';
+    if (!owned.includes('barracks')) return 'barracks';
+    if (!owned.includes('factory')) return 'factory';
+    if (!isEasy && !owned.includes('radar')) return 'radar';
+    // V64 防空应急响应：侦测到敌方空中单位且雷达在线时，优先补齐最多 2 座防空导弹阵地
+    if (!isEasy && owned.includes('radar') && owned.filter(x => x === 'sam').length < 2
+      && w.opponents(s, 'unit').some(u => UNITS[u.type]?.fly)) {
+      return 'sam';
+    }
+    if (isEasy) return owned.filter(x => x === 'laser').length < 2 ? 'laser' : null;
     if (w.credits[s] > 4500 && owned.filter(x => x === 'factory').length < 2) return 'factory';
     if (w.credits[s] > 3500 && owned.filter(x => x === 'barracks').length < 2) return 'barracks';
     if (w.credits[s] > 3000 && owned.filter(x => x === 'refinery').length < 2) return 'refinery';
-    if (this.world.credits[s] > 3000 && owned.filter(x => x === 'laser').length < 2) return 'laser';
+    const defType = !this.blue && owned.includes('radar') ? 'tesla' : 'laser';
+    if (this.world.credits[s] > 3000 && owned.filter(x => x === defType).length < 2) return defType;
     return null;
   }
 
@@ -632,11 +650,12 @@ export class Commander {
     });
   }
 
-  // 派遣空闲工程师占领最近的中立设施/修断桥；若无据点任务则主动打捞附近高价值战地残骸！
+  // 派遣空闲工程师占领中立设施/修断桥；普通/困难难度还会伺机劫持瘫痪重甲、基地前沿布雷、打捞残骸与抢修核心受损建筑/重甲！
   tryCapture() {
     const w = this.world, s = this.side;
     const targets = this.neutralOutposts();
-    const engs = w.unitsOf(s).filter(u => UNITS[u.type]?.capture && u.order?.type !== 'capture');
+    const engs = w.unitsOf(s).filter(u => UNITS[u.type]?.capture
+      && u.order?.type !== 'capture' && u.order?.type !== 'hijack' && u.order?.type !== 'fieldRepair');
     if (!engs.length) return;
     if (targets.length) {
       for (const u of engs) {
@@ -648,6 +667,22 @@ export class Commander {
       return;
     }
     if ((this.diff.incomeMul ?? 1) < 0.8) return;
+    // V64 伺机劫车：普通/困难 AI 工程师发现 14 格内有瘫痪或残血的高价值敌方重型载具时主动冲锋劫车！
+    const hijackTargets = w.opponents(s, 'unit').filter(f =>
+      (UNITS[f.type]?.cost || 0) >= 1100 && canHijackTarget(w, s, f));
+    if (hijackTargets.length) {
+      for (const u of engs) {
+        if (u.path) continue;
+        const pick = hijackTargets
+          .filter(f => Math.hypot(f.x - u.x, f.y - u.y) <= 14)
+          .sort((a, b) => (UNITS[b.type]?.cost || 0) - (UNITS[a.type]?.cost || 0)
+            || Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0];
+        if (pick) {
+          w.issueCommand(s, { type: 'hijack', ids: [u.id], targetId: pick.id });
+          return;
+        }
+      }
+    }
     // PR #32 普通/困难 AI 空闲工程师在己方基地前沿顺手布设反装甲潜伏地雷（单方限 ≤6 枚）
     const ownMines = (w.mines || []).filter(m => m.side === s).length;
     if (ownMines < 6 && w.credits[s] >= 1400) {
@@ -655,13 +690,36 @@ export class Commander {
       const mineEng = baseBld && engs.find(u => !u.path && !(u.mineCd > 0) && Math.hypot(u.x - baseBld.x, u.y - baseBld.y) <= 18);
       if (mineEng) w.issueCommand(s, { type: 'deploy', ids: [mineEng.id] });
     }
-    if (!w.wrecks?.length) return;
-    for (const u of engs) {
-      if (u.path) continue;
-      const wk = w.wrecks
-        .filter(rec => rec.value >= 180 && Math.hypot(rec.x - u.x, rec.y - u.y) <= 22)
-        .sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0];
-      if (wk) w.issueCommand(s, { type: 'move', ids: [u.id], x: wk.x, y: wk.y });
+    if (w.wrecks?.length) {
+      for (const u of engs) {
+        if (u.path) continue;
+        const wk = w.wrecks
+          .filter(rec => rec.value >= 180 && Math.hypot(rec.x - u.x, rec.y - u.y) <= 22)
+          .sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0];
+        if (wk) {
+          w.issueCommand(s, { type: 'move', ids: [u.id], x: wk.x, y: wk.y });
+          return;
+        }
+      }
+    }
+    // V64 战地抢修：无据点/劫车/残骸任务时，空闲工程师主动抢修 16 格内受损核心建筑或重型/老兵载具
+    const hurtCore = w.buildingsOf(s).filter(b =>
+      ['yard', 'factory', 'npower', 'radar', 'refinery'].includes(b.type) && b.hp < b.maxHp * 0.72);
+    const hurtVeh = w.unitsOf(s).filter(v =>
+      !v.dead && !UNITS[v.type]?.inf && !UNITS[v.type]?.fly
+      && ((UNITS[v.type]?.cost || 0) >= 1100 || (v.level || 0) >= 1) && v.hp < v.maxHp * 0.62);
+    const repairPool = [...hurtCore, ...hurtVeh];
+    if (repairPool.length) {
+      for (const u of engs) {
+        if (u.path) continue;
+        const tgt = repairPool
+          .filter(t => Math.hypot(t.x - u.x, t.y - u.y) <= 16)
+          .sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || a.id - b.id)[0];
+        if (tgt) {
+          w.issueCommand(s, { type: 'fieldRepair', ids: [u.id], targetId: tgt.id });
+          return;
+        }
+      }
     }
   }
 
@@ -680,10 +738,49 @@ export class Commander {
     return best;
   }
 
+  // V64 超武集群价值寻优：按杀伤半径评估敌方建筑群 + 重甲集群总价值并规避误伤友军（简单难度保持直瞄主基地）
+  pickSuperTarget() {
+    const w = this.world, s = this.side;
+    if ((this.diff.incomeMul ?? 1) < 0.8) return this.targetBase();
+    const foesB = w.opponents(s, 'building').filter(b => b.type !== 'bunker_civ' && b.type !== 'bridge_hut');
+    const foesU = w.opponents(s, 'unit').filter(u => !UNITS[u.type]?.fly);
+    const friends = w.unitsOf(s).concat(w.buildingsOf(s));
+    const r = ECON.super.radius + 0.6;
+    const bVal = { yard: 1800, npower: 1500, factory: 1350, radar: 1200, refinery: 1100, barracks: 850, railgun: 950, tesla: 950, laser: 700, sam: 650 };
+    const candidates = [...foesB];
+    for (let i = 0; i < foesU.length; i += 2) {
+      if ((UNITS[foesU[i].type]?.cost || 0) >= 600) candidates.push(foesU[i]);
+    }
+    let best = null, bestScore = -Infinity;
+    for (const c of candidates) {
+      let score = 0;
+      for (const b of foesB) {
+        if (Math.hypot(b.x - c.x, b.y - c.y) <= r) score += bVal[b.type] ?? 500;
+      }
+      for (const u of foesU) {
+        if (Math.hypot(u.x - c.x, u.y - c.y) <= r) {
+          const baseCost = UNITS[u.type]?.cost || 300;
+          score += baseCost * ((u.level || 0) >= 1 ? 1.3 : 1.0);
+        }
+      }
+      for (const f of friends) {
+        if (Math.hypot(f.x - c.x, f.y - c.y) <= r) {
+          const fCost = f.kind === 'building' ? (BUILDINGS[f.type]?.cost || 600) : (UNITS[f.type]?.cost || 400);
+          score -= fCost * 1.5;
+        }
+      }
+      if (score > bestScore || (score === bestScore && best && c.id < best.id)) {
+        bestScore = score;
+        best = c;
+      }
+    }
+    return best ?? this.targetBase();
+  }
+
   fireSuper() {
     const w = this.world, s = this.side;
     if (!w.upgrades[s].owned.has('super') || (w.superCd[s] ?? 0) > 0) return;
-    const t = this.targetBase();
+    const t = this.pickSuperTarget();
     if (!t) return;
     w.issueCommand(s, { type: 'superstrike', x: t.x + (w.rng() - 0.5) * 1.2, y: t.y + (w.rng() - 0.5) * 1.2 });
   }
@@ -747,17 +844,24 @@ export class Commander {
     }
   }
 
-  // 基地防守：警报点在自家附近时，空闲部队回防
+  // 基地防守：警报点或敌军直接闯入基地警戒圈/骚扰矿车时，调动空闲与基地周边驻军回防拦截
   defendBase() {
     if (this.defendCd > 0) { this.defendCd -= DECISION_INTERVAL; return; }
     const w = this.world, s = this.side;
-    const threat = w.alerts.find(a => a.side === s && a.ttl > 30);
-    if (!threat) return;
     const base = w.buildingsOf(s)[0];
     if (!base) return;
-    if (Math.hypot(threat.x - base.x, threat.y - base.y) > 18) return;
+    let threat = w.alerts.find(a => a.side === s && a.ttl > 30 && Math.hypot(a.x - base.x, a.y - base.y) <= 18);
+    if (!threat && (this.diff.incomeMul ?? 1) >= 0.85) {
+      const intruder = w.opponents(s, 'unit')
+        .filter(u => Math.hypot(u.x - base.x, u.y - base.y) <= 15)
+        .sort((a, b) => Math.hypot(a.x - base.x, a.y - base.y) - Math.hypot(b.x - base.x, b.y - base.y))[0];
+      if (intruder) threat = { x: intruder.x, y: intruder.y };
+    }
+    if (!threat) return;
     const defenders = w.unitsOf(s).filter(u =>
-      u.weapon && !u.path && u.order?.type !== 'attackmove' && u.order?.type !== 'attack').slice(0, 8);
+      u.weapon && u.type !== 'harvester' && u.order?.type !== 'garrison' && u.order?.type !== 'embark'
+      && ((!u.path && u.order?.type !== 'attackmove' && u.order?.type !== 'attack')
+        || Math.hypot(u.x - base.x, u.y - base.y) <= 14)).slice(0, 10);
     if (!defenders.length) return;
     w.issueCommand(s, { type: 'attackmove', ids: defenders.map(u => u.id), x: threat.x, y: threat.y });
     this.defendCd = 90;

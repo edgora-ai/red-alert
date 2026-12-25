@@ -97,12 +97,19 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   let activeTransport = 'ws'; // 'ws' | 'p2p'
   let lastP2pInviteUrl = '';
 
+  function defaultNick() {
+    return isEn() ? 'Commander' : '指挥官';
+  }
   function switchTab(mode) {
     const isP2p = mode === 'p2p';
     if (p2pPane) p2pPane.hidden = !isP2p;
     if (wsPane) wsPane.hidden = isP2p;
     if (tabP2p) { tabP2p.classList.toggle('active', isP2p); tabP2p.setAttribute('aria-selected', String(isP2p)); }
     if (tabWs) { tabWs.classList.toggle('active', !isP2p); tabWs.setAttribute('aria-selected', String(!isP2p)); }
+    if (isP2p) {
+      renderP2pState(p2p.state);
+      setMsg('');
+    }
   }
   tabP2p?.addEventListener('click', () => switchTab('p2p'));
   tabWs?.addEventListener('click', () => switchTab('ws'));
@@ -150,7 +157,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
     }).join('');
     for (const btn of roomsList.querySelectorAll('button[data-join]')) {
       btn.onclick = () => {
-        const nick = nickInp?.value.trim() || '指挥官';
+        const nick = nickInp?.value.trim() || defaultNick();
         client.joinRoom(btn.dataset.join, nick);
       };
     }
@@ -320,7 +327,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   p2pHostBtn?.addEventListener('click', async () => {
     try {
       setMsg(isEn() ? 'Gathering ICE candidates…' : '正在收集网络通道并生成直连邀请链接…');
-      const nick = nickInp?.value.trim() || '指挥官';
+      const nick = nickInp?.value.trim() || defaultNick();
       const { token, url } = await p2p.createHostOffer({
         name: nick,
         preset: p2pPresetSel?.value || 'coop2v2',
@@ -345,7 +352,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
     if (!raw) return;
     try {
       setMsg(isEn() ? 'Building P2P answer…' : '正在解析房主邀请并生成应答码…');
-      const nick = nickInp?.value.trim() || '盟友';
+      const nick = nickInp?.value.trim() || (isEn() ? 'Ally' : '盟友');
       const { answerToken, hostName } = await p2p.acceptOfferCreateAnswer(raw, nick);
       if (p2pAnswerOut) p2pAnswerOut.value = answerToken;
       if (p2pCopyAnswerBtn) p2pCopyAnswerBtn.disabled = false;
@@ -383,7 +390,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   });
 
   function ensureConnected() {
-    const nick = nickInp?.value.trim() || '指挥官';
+    const nick = nickInp?.value.trim() || defaultNick();
     try { localStorage.setItem('fw-lan-nick', nick); } catch { /* ignore */ }
     if (client.state === 'disconnected') {
       client.connect(urlInp?.value.trim() || defaultLanWsUrl(), nick);
@@ -394,15 +401,16 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
     inMatch = false;
     setMsg('');
     renderConn(client.state);
+    renderP2pState(p2p.state);
     renderRooms(client.rooms);
     renderRoom(client.room);
     dialog?.showModal?.();
-    ensureConnected();
+    if (!wsPane?.hidden) ensureConnected();
   });
   document.getElementById('closeLan')?.addEventListener('click', () => dialog?.close?.());
   connectBtn?.addEventListener('click', () => {
     setMsg('');
-    const nick = nickInp?.value.trim() || '指挥官';
+    const nick = nickInp?.value.trim() || defaultNick();
     try { localStorage.setItem('fw-lan-nick', nick); } catch { /* ignore */ }
     client.connect(urlInp?.value.trim() || defaultLanWsUrl(), nick);
   });
@@ -410,7 +418,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   joinBtn?.addEventListener('click', () => {
     const code = joinCodeInp?.value.trim().toUpperCase();
     if (!code) return;
-    const nick = nickInp?.value.trim() || '指挥官';
+    const nick = nickInp?.value.trim() || defaultNick();
     try { localStorage.setItem('fw-lan-nick', nick); } catch { /* ignore */ }
     if (client.state !== 'connected') {
       pendingJoinCode = code;
@@ -421,7 +429,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   });
   for (const btn of document.querySelectorAll('.lan-preset[data-lan-preset]')) {
     btn.onclick = () => {
-      const nick = nickInp?.value.trim() || '指挥官';
+      const nick = nickInp?.value.trim() || defaultNick();
       try { localStorage.setItem('fw-lan-nick', nick); } catch { /* ignore */ }
       if (client.state !== 'connected') {
         setMsg(isEn() ? '⚠ Connect to LAN server first (run: npm run lan)' : '⚠ 请先连接局域网主机（在终端运行 npm run lan）');

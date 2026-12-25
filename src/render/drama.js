@@ -237,7 +237,8 @@ export class DramaHUD {
           textEn: e.lineEn,
         }, 6.8);
       } else if (e.type === 'dramaBanner') {
-        this.showBanner(e.level || 'info', e.title, e.sub);
+        const enPair = (e.titleEn || e.subEn) ? { titleEn: e.titleEn, subEn: e.subEn } : null;
+        this.showBanner(e.level || 'info', e.title, e.sub, e.duration || 4.2, enPair);
       } else if (e.type === 'objective') {
         this.setObjective(e.act, e.name, e.stage, e.total, e.text, e.bonusText, e.bonusDone);
       } else if (e.type === 'combo') {

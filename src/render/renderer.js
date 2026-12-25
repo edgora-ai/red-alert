@@ -54,6 +54,37 @@ import { getQualityPreset, resolveQualityTier } from '../platform.js';
 
 export { SIDE_COLORS };
 
+// V59 指令航线坐标与语义配色纯函数（与 syncQueueLines 共享，确保所有微操/劫车/倒车/修桥/驻防指令均有清晰可读航线）
+export function resolveOrderVisualPoint(world, o) {
+  if (!o) return null;
+  if (o.type === 'move' || o.type === 'attackmove' || o.type === 'reverse') {
+    return Number.isFinite(o.x) && Number.isFinite(o.y) ? { x: o.x, y: o.y } : null;
+  }
+  if (o.type === 'patrol') return { x: o.leg ? o.x2 : o.x1, y: o.leg ? o.y2 : o.y1 };
+  if (o.type === 'attack' || o.type === 'capture' || o.type === 'hijack' || o.type === 'fieldRepair' || o.type === 'garrison' || o.type === 'embark') {
+    const t = o.targetId != null ? world?.entities?.get?.(o.targetId) : null;
+    return t && !t.dead ? { x: t.x, y: t.y } : null;
+  }
+  if (o.type === 'attackBridge' || o.type === 'repairBridge') {
+    const br = world?.bridges?.find?.(b => b.id === o.bridgeId);
+    if (!br) return null;
+    if (o.type === 'attackBridge' && br.broken) return null;
+    return { x: br.x, y: br.y ?? 48 };
+  }
+  return null;
+}
+
+export function resolveOrderLineStyle(o) {
+  if (!o) return 'move';
+  const ot = o.type;
+  if (ot === 'attack' || ot === 'attackBridge' || ot === 'attackmove') return 'attack';
+  if (ot === 'reverse' || (ot === 'move' && o.reverse)) return 'reverse';
+  if (ot === 'fieldRepair') return 'repair';
+  if (ot === 'patrol') return 'patrol';
+  if (ot === 'capture' || ot === 'hijack' || ot === 'garrison' || ot === 'embark' || ot === 'repairBridge') return 'special';
+  return 'move';
+}
+
 // PR #33 单选单位/防御塔/驻防堡垒/野战医院/修理厂/油料堆爆炸半径计算（与 syncRangeRings 共用）
 export function computeSelectedRangeSpec(world, e) {
   if (!world || !e || e.dead) return null;
@@ -62,8 +93,9 @@ export function computeSelectedRangeSpec(world, e) {
   }
   if (e.kind === 'building' && e.type === 'bunker_civ' && e.garrison?.length > 0) {
     let maxR = 4.5;
-    for (const id of e.garrison) {
-      const g = world.entities.get(id);
+    for (const item of e.garrison) {
+      // V60：b.garrison 存储的是驻军快照对象（单位进驻时已移出 world.entities），兼容对象与旧 ID 两种形态
+      const g = (item && typeof item === 'object') ? item : world.entities.get(item);
       const r = g?.weapon ? (WEAPONS[g.weapon]?.range || 4.5) : 4.5;
       if (r > maxR) maxR = r;
     }
@@ -443,6 +475,9 @@ export class Renderer {
     this.particles = new Particles(this.scene, this.quality.particleBudget);
     this.particles.setCamera(this.cam3);
     this.debris = new DebrisSystem(this.scene, 64);
+    const groundAtFn = (x, z) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, z)) : 0);
+    this.particles.setTerrainHeightFn(groundAtFn);
+    this.debris.setTerrainHeightFn(groundAtFn);
     this.machRings = createMachRingPool(this.scene, 28);
     this.flock = new StartledFlockSystem(this.scene, 28);
     this.casings = new ShellCasingSystem(this.scene, 48);
@@ -1195,7 +1230,9 @@ export class Renderer {
       }
     }
     if (w.mapType === 'river') this.buildBridges(w);
-    this.arena = w.rift ? new RiftScene(w, this.worldFog?.uniforms) : null;
+    this.arena = w.rift
+      ? new RiftScene(w, this.worldFog?.uniforms, (x, z) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, z)) : 0))
+      : null;
     if (this.arena) {
       this.scene.add(this.arena.group);
       this.terrainLayers.push(this.arena.group);
@@ -1611,13 +1648,16 @@ export class Renderer {
     const w = this.world;
     const now = performance.now();
     this.unitBatches.setCamera(this.cam3);
-    // PR #43 收集当前选中友军明确集火的敌方目标 ID（用于在敌军周围绘制 3D 猩红四翼锁敌准星框）
+    // PR #43 收集当前选中友军明确集火的敌方目标 ID + V60 检查是否选中可进驻堡垒的步兵（用于空堡垒 0/6 槽位视觉提示）
     const focusTargets = new Set();
+    let selHasGarrisonInf = false;
     if (!w.observing && this.game?.selection?.size) {
       for (const sid of this.game.selection) {
         const su = w.entities.get(sid);
         if (!su || su.dead || su.kind !== 'unit' || su.side !== w.localSide) continue;
-        if (su.order?.type === 'attack' && su.order.targetId != null) focusTargets.add(su.order.targetId);
+        if ((su.order?.type === 'attack' || su.order?.type === 'hijack') && su.order.targetId != null) focusTargets.add(su.order.targetId);
+        const sdef = UNITS[su.type];
+        if (sdef?.inf && !sdef.capture) selHasGarrisonInf = true;
       }
     }
     for (const e of w.entities.values()) {
@@ -2204,10 +2244,13 @@ export class Renderer {
         ud.strobe.material.emissiveIntensity = fusing ? (2.2 + pulse * 4.5) : (0.75 + pulse * 2.2);
         ud.strobe.scale.setScalar(fusing ? (1.15 + pulse * 0.45) : (0.9 + pulse * 0.22));
       }
-      // PR #31 防御塔/城市堡垒夜战与黄昏探照灯扫射（白天自动熄灭，夜/黄昏/晨雾自动开启并追踪目标）
+      // PR #31 + V65 防御塔/城市堡垒夜战、黄昏与雷雨/晨雾探照灯扫射（追踪目标或待机扇形巡逻）
       if (rec.searchlight && rec.searchlightMat) {
         const tod = this.scenic?.tod || 'day';
-        const baseA = tod === 'night' ? 0.36 : tod === 'dusk' ? 0.25 : tod === 'dawn' ? 0.13 : 0;
+        const weather = this.scenic?.weather || 'clear';
+        const todA = tod === 'night' ? 0.42 : tod === 'dusk' ? 0.27 : tod === 'dawn' ? 0.14 : 0;
+        const weatherA = weather === 'rain' ? 0.16 : weather === 'mist' ? 0.08 : 0;
+        const baseA = Math.min(0.52, todA + weatherA);
         const powered = e.side === 'neutral' || (!w.power[e.side]?.low && !(e.stun > 0));
         if (baseA > 0 && powered) {
           rec.searchlight.visible = true;
@@ -3063,10 +3106,11 @@ export class Renderer {
         rec.auraRing.userData.inner.material.opacity = 0.50 + pulse * 0.24;
       }
 
-      // PR #25 城市堡垒驻军槽位点（6 格）/ 气垫登陆艇载员槽位点（6 格）红警经典头顶格点徽标
+      // PR #25+V60 城市堡垒驻军槽位点（6 格）/ 气垫登陆艇载员槽位点（6 格）：选中步兵时主动点亮中立/己方空堡垒槽位引导进驻
       const occCap = e.kind === 'building' ? (BUILDINGS[e.type]?.garrisonCap || 0) : (UNITS[e.type]?.transportCap || 0);
       const occVal = e.kind === 'building' ? (e.garrison?.length || 0) : cargoUsed(e);
-      if (occCap > 0 && (occVal > 0 || sel)) {
+      const hintBunker = e.kind === 'building' && occCap > 0 && selHasGarrisonInf && (e.side === 'neutral' || e.side === w.localSide);
+      if (occCap > 0 && (occVal > 0 || sel || hintBunker)) {
         if (!rec.occPips) {
           const cv = document.createElement('canvas');
           cv.width = 96; cv.height = 18;
@@ -3145,21 +3189,27 @@ export class Renderer {
 
   disposeModel(model, sharedMaterials = null) {
     model.traverse(m => {
-      if (!m.isMesh && !m.isSprite) return;
+      if (!m.isMesh && !m.isSprite && !m.isLine && !m.isLineSegments) return;
+      const mats = Array.isArray(m.material) ? m.material : (m.material ? [m.material] : []);
       if (m.isMesh && sharedMaterials) {
-        if (!sharedMaterials.has(m.material) && !m.material?.userData?.shared) m.material.dispose();
+        for (const mat of mats) {
+          if (mat && !sharedMaterials.has(mat) && !mat.userData?.shared) mat.dispose();
+        }
         return;
       }
-      if (!m.isSprite && m.geometry !== this.headlightGeo && m.geometry !== this.searchlightGeo && !m.geometry?.userData?.shared) {
+      if (!m.isSprite && m.geometry && m.geometry !== this.headlightGeo && m.geometry !== this.searchlightGeo && !m.geometry.userData?.shared) {
         m.geometry.dispose();
       }
-      if (m.material.map && m.material.map !== this.contactTex && m.material.map !== this.reticleTex
-        && m.material.map !== this.scorchTex && m.material.map !== this.moltenTex && m.material.map !== this.trackTex
-        && m.material.map !== this.headlightTex && m.material.map !== this.radarSweepTex
-        && m.material.map !== this.hitGlowTex && !m.material.map?.userData?.shared && !isHeroSharedTexture(m.material.map)) {
-        m.material.map.dispose();
+      for (const mat of mats) {
+        if (!mat) continue;
+        if (mat.map && mat.map !== this.contactTex && mat.map !== this.reticleTex
+          && mat.map !== this.scorchTex && mat.map !== this.moltenTex && mat.map !== this.trackTex
+          && mat.map !== this.headlightTex && mat.map !== this.radarSweepTex
+          && mat.map !== this.hitGlowTex && !mat.map.userData?.shared && !isHeroSharedTexture(mat.map)) {
+          mat.map.dispose();
+        }
+        if (!mat.userData?.shared) mat.dispose();
       }
-      if (!m.material?.userData?.shared) m.material.dispose();
     });
   }
 
@@ -3869,30 +3919,62 @@ export class Renderer {
               varying vec2 vUv; varying vec3 vNormal; varying vec3 vView;
               void main() {
                 float ndv = abs(dot(normalize(vNormal), normalize(vView)));
-                float helix = pow(0.5 + 0.5 * sin(vUv.x * 37.699 + vUv.y * 26.0 - uTime * 14.0), 3.0);
+                float helixA = pow(0.5 + 0.5 * sin(vUv.x * 37.699 + vUv.y * 24.0 - uTime * 14.0), 2.4);
+                float helixB = pow(0.5 + 0.5 * sin(vUv.x * 25.133 - vUv.y * 18.0 - uTime * 10.5), 2.8);
                 float bands = 0.72 + 0.28 * sin(vUv.y * 42.0 - uTime * 22.0);
-                float core = pow(ndv, 0.75) * 0.85 + helix * 0.55;
-                vec3 col = mix(vec3(0.14, 0.72, 1.0), vec3(0.88, 0.99, 1.0), clamp(core * bands, 0.0, 1.0));
-                gl_FragColor = vec4(col * 1.45, clamp(core * uAlpha, 0.0, 0.95));
+                float edgeRim = pow(1.0 - clamp(ndv, 0.0, 1.0), 1.8) * 0.65;
+                float core = pow(ndv, 1.15) * 0.68 + helixA * 0.48 + helixB * 0.34 + edgeRim;
+                vec3 deep = vec3(0.06, 0.44, 0.98);
+                vec3 cyan = vec3(0.28, 0.88, 1.0);
+                vec3 bright = vec3(0.84, 0.99, 1.0);
+                vec3 col = mix(deep, cyan, smoothstep(0.18, 0.65, core * bands));
+                col = mix(col, bright, smoothstep(0.76, 1.18, core));
+                float fadeEdge = smoothstep(0.03, 0.32, ndv);
+                gl_FragColor = vec4(col * 1.18, clamp(core * fadeEdge * uAlpha, 0.0, 0.92));
               }
             `,
           });
-          const outer = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 2.35, 34, 32, 1, true), ionMat);
+          const outer = new THREE.Mesh(new THREE.CylinderGeometry(1.38, 2.25, 34, 36, 1, true), ionMat);
           outer.position.y = 17;
           const core = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.56, 0.96, 34, 20, 1, true),
-            new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.96, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+            new THREE.CylinderGeometry(0.36, 0.66, 34, 24, 1, true),
+            new THREE.MeshBasicMaterial({ color: 0xe6fbff, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
           );
           core.position.y = 17;
-          const dome = new THREE.Mesh(
-            new THREE.SphereGeometry(2.7, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.52),
-            new THREE.MeshBasicMaterial({ color: 0x62f4ff, transparent: true, opacity: 0.52, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
-          );
+          // V59 菲涅尔等离子能量穹顶 Shader：透明内芯 + 电弧青蓝亮缘 + 柔和贴地衰减，彻底消除生硬塑料半圆切边
+          const domeMat = new THREE.ShaderMaterial({
+            transparent: true, depthWrite: false, side: THREE.FrontSide, blending: THREE.AdditiveBlending, fog: false,
+            uniforms: { uTime: { value: 0 }, uAlpha: { value: 0.85 } },
+            vertexShader: /* glsl */`
+              varying vec3 vNormal; varying vec3 vView; varying vec3 vLocal;
+              void main() {
+                vLocal = position;
+                vec4 mv = modelViewMatrix * vec4(position, 1.0);
+                vView = -mv.xyz; vNormal = normalize(normalMatrix * normal);
+                gl_Position = projectionMatrix * mv;
+              }
+            `,
+            fragmentShader: /* glsl */`
+              uniform float uTime; uniform float uAlpha;
+              varying vec3 vNormal; varying vec3 vView; varying vec3 vLocal;
+              void main() {
+                float ndv = clamp(abs(dot(normalize(vNormal), normalize(vView))), 0.0, 1.0);
+                float fresnel = pow(1.0 - ndv, 2.15);
+                float ripple = 0.72 + 0.28 * sin(length(vLocal.xz) * 7.5 - uTime * 16.0);
+                float groundFade = smoothstep(0.0, 0.42, vLocal.y);
+                vec3 col = mix(vec3(0.08, 0.62, 1.0), vec3(0.75, 0.98, 1.0), fresnel);
+                float alpha = (fresnel * 0.88 + 0.10 * ripple) * groundFade * uAlpha;
+                gl_FragColor = vec4(col * 1.15, clamp(alpha, 0.0, 0.82));
+              }
+            `,
+          });
+          const dome = new THREE.Mesh(new THREE.SphereGeometry(2.85, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.50), domeMat);
           g.add(outer, core, dome);
           g.traverse(o => { o.renderOrder = 9; });
           g.position.set(f.x, 0.06, f.y);
           f._mesh = g;
           f._ionMat = ionMat;
+          f._domeMat = domeMat;
           this.scene.add(g);
         }
         const s = 0.35 + a * 0.95;
@@ -3901,8 +3983,9 @@ export class Renderer {
         f._mesh.children[2].scale.setScalar(1 + (1 - a) * 1.15);
         f._ionMat.uniforms.uTime.value = this.animTime + (1 - a) * 2.0;
         f._ionMat.uniforms.uAlpha.value = a * 0.92;
-        f._mesh.children[1].material.opacity = a;
-        f._mesh.children[2].material.opacity = a * a * 0.58;
+        f._mesh.children[1].material.opacity = a * 0.92;
+        f._domeMat.uniforms.uTime.value = this.animTime + (1 - a) * 2.0;
+        f._domeMat.uniforms.uAlpha.value = a * a * 0.86;
       } else if (f.type === 'nukeAim') {
         // 红军超武「战术核导弹」：真实 3D 红色核弹头自天顶呼啸垂直俯冲 + 红色核警示圈
         if (!f._mesh) {
@@ -3985,20 +4068,20 @@ export class Renderer {
         }
         if (!f._mesh) {
           const g = new THREE.Group();
-          // 电影级 3D 体积湍流核爆蘑菇云 Shader：暗烟翻涌中迸发白热熔岩裂纹 + 柔和边缘体积衰减
+          // V59 电影级无缝 3D 体积湍流核爆蘑菇云 Shader：FrontSide 消除纵缝重影 + 纯 3D 坐标采样绝无 UV 接缝 + 焦黑火山烟云包覆熔岩红金裂纹（杜绝死白过曝）
           const nukeShader = (isCap) => new THREE.ShaderMaterial({
-            transparent: true, depthWrite: false, side: THREE.DoubleSide,
+            transparent: true, depthWrite: false, side: THREE.FrontSide, fog: false,
             uniforms: { uTime: { value: 0 }, uProg: { value: 0 }, uAlpha: { value: 1 }, uCap: { value: isCap ? 1.0 : 0.0 } },
             vertexShader: /* glsl */`
               uniform float uTime; uniform float uCap;
-              varying vec3 vPos; varying vec3 vNormal; varying vec3 vView; varying vec2 vUv;
+              varying vec3 vPos; varying vec3 vNormal; varying vec3 vView; varying float vHeight;
               void main() {
-                vUv = uv;
                 vec3 p = position;
-                float roll = sin(p.x * 2.8 + uTime * 2.6) * cos(p.z * 2.8 - uTime * 2.2) * sin(p.y * 2.4 - uTime * 3.1);
-                float disp = (0.14 + uCap * 0.16) * roll;
+                float roll = sin(p.x * 2.6 + uTime * 2.4) * cos(p.z * 2.6 - uTime * 2.1) * sin(p.y * 2.2 - uTime * 2.8);
+                float disp = (0.12 + uCap * 0.16) * roll;
                 p += normal * disp;
                 vPos = p;
+                vHeight = clamp(uCap > 0.5 ? (p.y + 0.85) / 2.65 : p.y, 0.0, 1.0);
                 vec4 mv = modelViewMatrix * vec4(p, 1.0);
                 vView = -mv.xyz;
                 vNormal = normalize(normalMatrix * normal);
@@ -4007,7 +4090,7 @@ export class Renderer {
             `,
             fragmentShader: /* glsl */`
               uniform float uTime; uniform float uProg; uniform float uAlpha; uniform float uCap;
-              varying vec3 vPos; varying vec3 vNormal; varying vec3 vView; varying vec2 vUv;
+              varying vec3 vPos; varying vec3 vNormal; varying vec3 vView; varying float vHeight;
 
               float hash3(vec3 p) {
                 p = fract(p * 0.3183099 + 0.1);
@@ -4027,7 +4110,7 @@ export class Renderer {
                 float v = 0.0, amp = 0.52;
                 for (int i = 0; i < 4; i++) {
                   v += amp * noise3(p);
-                  p = p * 2.05 + vec3(0.0, -uTime * 0.45, 0.0);
+                  p = p * 2.02 + vec3(0.0, -uTime * 0.42, 0.0);
                   amp *= 0.5;
                 }
                 return v;
@@ -4036,22 +4119,26 @@ export class Renderer {
               void main() {
                 vec3 n = normalize(vNormal);
                 vec3 v = normalize(vView);
-                float ndv = abs(dot(n, v));
-                float turb = fbm(vPos * (uCap > 0.5 ? 0.95 : 1.35) + vec3(0.0, -uTime * 1.4, 0.0));
-                // 底部与内芯白热、外表面翻涌暗红焦烟，随 uProg 逐渐冷却
-                float cool = smoothstep(0.15, 0.85, uProg);
-                float heat = clamp(turb * 1.45 - cool * 0.42 + (1.0 - vUv.y) * 0.38, 0.0, 1.0);
-                vec3 ash = vec3(0.18, 0.12, 0.11);
-                vec3 ember = vec3(0.95, 0.28, 0.06);
-                vec3 magma = vec3(1.0, 0.72, 0.22);
-                vec3 whiteHot = vec3(1.0, 0.97, 0.84);
-                vec3 col = mix(ash, ember, smoothstep(0.18, 0.52, heat));
-                col = mix(col, magma, smoothstep(0.46, 0.76, heat));
-                col = mix(col, whiteHot, smoothstep(0.74, 0.95, heat));
-                // 体积边缘柔化（消除硬塑料球边！）
-                float edgeSoft = smoothstep(0.05, 0.52, ndv);
-                float alpha = clamp(edgeSoft * (0.72 + turb * 0.38) * uAlpha, 0.0, 0.96);
-                gl_FragColor = vec4(col * (1.15 + (1.0 - cool) * 0.45), alpha);
+                float ndv = clamp(dot(n, v), 0.0, 1.0);
+                // 纯 3D 坐标 fbm（彻底告别 UV 接缝竖线）+ 自下而上翻涌冷却梯度
+                float turb = fbm(vPos * (uCap > 0.5 ? 0.92 : 1.32) + vec3(0.0, -uTime * 1.25, 0.0));
+                float ridge = fbm(vPos * 1.85 + vec3(turb * 1.2, -uTime * 0.7, turb * 1.2));
+                float cool = smoothstep(0.12, 0.85, uProg);
+                float baseHeat = (1.0 - vHeight) * 0.36 + (1.0 - ndv) * 0.08;
+                float heat = clamp(turb * 0.95 + ridge * 0.42 + baseHeat - cool * 0.46 - (uCap * vHeight * 0.24), 0.0, 1.0);
+                // 火山焦烟暗脊 → 深红余烬 → 熔金烈焰 → 核芯白炽（保留饱和色阶，绝不死白成块）
+                vec3 soot = vec3(0.11, 0.08, 0.08);
+                vec3 ember = vec3(0.76, 0.20, 0.04);
+                vec3 magma = vec3(0.98, 0.52, 0.10);
+                vec3 coreGold = vec3(1.0, 0.88, 0.58);
+                vec3 col = mix(soot, ember, smoothstep(0.24, 0.50, heat));
+                col = mix(col, magma, smoothstep(0.50, 0.74, heat));
+                col = mix(col, coreGold, smoothstep(0.76, 0.96, heat));
+                // 顶部暗烟轮廓自阴影，显著增强立体翻卷感
+                col *= (0.72 + 0.28 * ndv);
+                float edgeSoft = smoothstep(0.06, 0.48, ndv);
+                float alpha = clamp(edgeSoft * (0.78 + turb * 0.28) * uAlpha, 0.0, 0.94);
+                gl_FragColor = vec4(col * (0.98 + (1.0 - cool) * 0.14), alpha);
               }
             `,
           });
@@ -4064,7 +4151,7 @@ export class Renderer {
           const stemMat = nukeShader(false);
           const stem = new THREE.Mesh(new THREE.LatheGeometry(stemPts, 36), stemMat);
 
-          // 36 段连续曲面翻卷蘑菇云盖（底部内卷、腰部厚重外翻、顶部饱满穹顶，绝非拼球！）
+          // 40 段连续曲面翻卷蘑菇云盖（底部内卷、腰部厚重外翻、顶部饱满穹顶）
           const capPts = [
             [0.65, -0.78], [1.95, -0.82], [3.15, -0.52], [3.55, 0.08],
             [3.25, 0.76], [2.42, 1.34], [1.28, 1.66], [0.02, 1.76],
@@ -4072,29 +4159,69 @@ export class Renderer {
           const capMat = nukeShader(true);
           const cap = new THREE.Mesh(new THREE.LatheGeometry(capPts, 40), capMat);
 
-          // 双层半透明威尔逊冷凝冲击波云环
-          const collarMat = new THREE.MeshBasicMaterial({ color: 0xffebd0, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-          const collar = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.24, 14, 36), collarMat);
+          // V59 柔边威尔逊水汽冷凝云环 Shader（中心半透柔雾、边缘自然消散，不再是硬边白塑胶圈）
+          const makeMistRingMat = (opacity) => new THREE.ShaderMaterial({
+            transparent: true, depthWrite: false, side: THREE.FrontSide, fog: false,
+            uniforms: { uAlpha: { value: opacity } },
+            vertexShader: /* glsl */`
+              varying vec3 vNormal; varying vec3 vView;
+              void main() {
+                vec4 mv = modelViewMatrix * vec4(position, 1.0);
+                vView = -mv.xyz; vNormal = normalize(normalMatrix * normal);
+                gl_Position = projectionMatrix * mv;
+              }
+            `,
+            fragmentShader: /* glsl */`
+              uniform float uAlpha;
+              varying vec3 vNormal; varying vec3 vView;
+              void main() {
+                float ndv = clamp(abs(dot(normalize(vNormal), normalize(vView))), 0.0, 1.0);
+                float soft = pow(ndv, 1.65);
+                gl_FragColor = vec4(vec3(0.98, 0.88, 0.74), soft * uAlpha);
+              }
+            `,
+          });
+          const collarMat = makeMistRingMat(0.42);
+          const collar = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.30, 14, 40), collarMat);
           collar.rotation.x = Math.PI / 2;
-          const collar2 = new THREE.Mesh(new THREE.TorusGeometry(3.25, 0.18, 12, 36), collarMat.clone());
+          const collar2Mat = makeMistRingMat(0.30);
+          const collar2 = new THREE.Mesh(new THREE.TorusGeometry(3.25, 0.24, 12, 40), collar2Mat);
           collar2.rotation.x = Math.PI / 2;
 
-          const baseFlash = new THREE.Mesh(
-            new THREE.SphereGeometry(2.9, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.52),
-            new THREE.MeshBasicMaterial({ color: 0xfff2cc, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
-          );
+          // V59 径向柔和衰减地面核闪光盘（替代硬边灰白半圆球，无缝融入焦土冲击波）
+          const baseFlashMat = new THREE.ShaderMaterial({
+            transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
+            uniforms: { uAlpha: { value: 0.78 } },
+            vertexShader: /* glsl */`
+              varying vec2 vUv;
+              void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+            `,
+            fragmentShader: /* glsl */`
+              uniform float uAlpha;
+              varying vec2 vUv;
+              void main() {
+                float d = length(vUv * 2.0 - 1.0);
+                float fall = pow(clamp(1.0 - d, 0.0, 1.0), 2.4);
+                vec3 col = mix(vec3(1.0, 0.38, 0.08), vec3(1.0, 0.92, 0.65), fall);
+                gl_FragColor = vec4(col, fall * uAlpha);
+              }
+            `,
+          });
+          const baseFlash = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 8.6), baseFlashMat);
+          baseFlash.rotation.x = -Math.PI / 2;
+          baseFlash.position.y = 0.08;
           g.add(stem, cap, collar, collar2, baseFlash);
           g.traverse(o => { o.renderOrder = 9; });
           g.position.set(f.x, 0.08, f.y);
           f._mesh = g;
-          f._nuke = { stem, stemMat, cap, capMat, collar, collar2, baseFlash };
+          f._nuke = { stem, stemMat, cap, capMat, collar, collarMat, collar2, collar2Mat, baseFlash, baseFlashMat };
           this.scene.add(g);
         }
         const k = 1 - a;
         const rise = 1 - Math.pow(1 - Math.min(1, k * 1.45), 2.2);
         const fade = k < 0.62 ? 1 : Math.max(0, (1 - k) / 0.38);
         const h = 1.5 + rise * 6.2;
-        const { stem, stemMat, cap, capMat, collar, collar2, baseFlash } = f._nuke;
+        const { stem, stemMat, cap, capMat, collar, collarMat, collar2, collar2Mat, baseFlash, baseFlashMat } = f._nuke;
         const tVal = this.animTime + k * 2.5;
         stem.scale.set(0.75 + rise * 0.42, h, 0.75 + rise * 0.42);
         stemMat.uniforms.uTime.value = tVal;
@@ -4108,12 +4235,12 @@ export class Renderer {
         capMat.uniforms.uAlpha.value = fade;
         collar.position.y = h * 0.54;
         collar.scale.setScalar(0.5 + rise * 1.02);
-        collar.material.opacity = fade * 0.55;
+        collarMat.uniforms.uAlpha.value = fade * 0.46;
         collar2.position.y = h * 0.82;
         collar2.scale.setScalar(0.45 + rise * 0.95);
-        collar2.material.opacity = fade * 0.38;
-        baseFlash.scale.setScalar(0.8 + k * 1.65);
-        baseFlash.material.opacity = Math.max(0, 1 - k * 2.3) * 0.85;
+        collar2Mat.uniforms.uAlpha.value = fade * 0.32;
+        baseFlash.scale.setScalar(0.85 + k * 1.35);
+        baseFlashMat.uniforms.uAlpha.value = Math.max(0, 1 - k * 2.1) * 0.78;
       } else if (f.type === 'shieldHit' && !f._done) {
         f._done = true;
         this.particles.ring(f.x, f.y, 0.25, f.r || 1.0, 0x57ecff, 0.28);
@@ -4452,7 +4579,8 @@ export class Renderer {
           }
         }
         if (!f._mesh) {
-          f._mesh = buildPromotePillar(f.x, f.y, f.level || 1);
+          const pgy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+          f._mesh = buildPromotePillar(f.x, f.y, f.level || 1, pgy);
           this.scene.add(f._mesh);
         }
         const k = 1 - a;
@@ -5428,9 +5556,16 @@ export class Renderer {
       this.scene.remove(layer);
       layer.traverse(m => {
         if (m.isInstancedMesh) m.dispose();
-        m.geometry?.dispose(); m.material?.map?.dispose(); m.material?.dispose();
+        if (m.geometry && !m.geometry.userData?.shared) m.geometry.dispose();
+        const mats = Array.isArray(m.material) ? m.material : (m.material ? [m.material] : []);
+        for (const mat of mats) {
+          if (!mat) continue;
+          if (mat.map && !mat.map.userData?.shared) mat.map.dispose();
+          if (!mat.userData?.shared) mat.dispose();
+        }
       });
     }
+    this.arena = null;
     for (const entry of this.bridgeVisuals ?? []) {
       this._clearBridgeDebris(entry);
       for (const m of entry.ruinedExtra ?? []) {
@@ -5478,8 +5613,25 @@ export class Renderer {
     this.pingMeshes?.clear();
     for (const m of this.smokeMeshes?.values() ?? []) { this.scene.remove(m); this.disposeModel(m); }
     this.smokeMeshes?.clear();
-    for (const m of this.dangerPool ?? []) { this.scene.remove(m.g); this.disposeModel(m.g); }
+    for (const m of this.dangerPool ?? []) {
+      this.scene.remove(m.g);
+      this.disposeModel(m.g);
+      if (m.labelSp) {
+        this.scene.remove(m.labelSp);
+        m.labelSp.material?.map?.dispose();
+        m.labelSp.material?.dispose();
+      }
+    }
     if (this.dangerPool) this.dangerPool.length = 0;
+    if (this.qGroup) {
+      for (let i = this.qGroup.children.length - 1; i >= 0; i--) {
+        const c = this.qGroup.children[i];
+        this.qGroup.remove(c);
+        if (c.geometry && c.geometry !== this._qWpGeo && c.geometry !== this._qDotGeo) c.geometry.dispose();
+        if (c.material && !this._qKeepMats?.has(c.material)) c.material.dispose();
+      }
+      this._qLastSig = '';
+    }
     for (const m of this.wildfireMeshes?.values() ?? []) { this._disposeWildfire(m); }
     this.wildfireMeshes?.clear();
     for (const m of this.stumpMeshes?.values() ?? []) { this.scene.remove(m); this.disposeModel(m); }
@@ -6278,51 +6430,64 @@ export class Renderer {
     }
   }
 
-  // ---------- Shift 队列航线 + 姿态标识（选中单位才画，10 帧重建一次） ----------
+  // ---------- V59 商业级指令航线 + 分语义色标落点信标（支持全指令类型：移/攻/倒车/劫车/驻防/修桥/焊修/巡逻/队列，变更瞬刷无延迟） ----------
   syncQueueLines(game, w) {
     if (!this.qGroup) {
       this.qGroup = new THREE.Group();
       this.qGroup.frustumCulled = false;
       this.scene.add(this.qGroup);
-      this._qWpGeo = new THREE.RingGeometry(0.13, 0.21, 16);
-      this._qWpMat = new THREE.MeshBasicMaterial({ color: 0x7ee787, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false });
-      this._qLineMat = new THREE.LineBasicMaterial({ color: 0x7ee787, transparent: true, opacity: 0.55 });
-      this._qAtkMat = new THREE.LineBasicMaterial({ color: 0xff5e52, transparent: true, opacity: 0.72 });
-      this._qRepMat = new THREE.LineBasicMaterial({ color: 0x4effc8, transparent: true, opacity: 0.72 });
-      this._qSpecMat = new THREE.LineBasicMaterial({ color: 0xffd554, transparent: true, opacity: 0.68 });
-      this._qPatrolMat = new THREE.LineBasicMaterial({ color: 0x57d7e8, transparent: true, opacity: 0.7 });
-      this._qTick = 9;
+      this._qWpGeo = new THREE.RingGeometry(0.18, 0.30, 20);
+      this._qDotGeo = new THREE.CircleGeometry(0.10, 14);
+      const mkLine = (color, opacity) => new THREE.LineBasicMaterial({ color, transparent: true, opacity });
+      const mkWp = (color, opacity = 0.92) => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity, depthWrite: false });
+      this._qStyles = {
+        move:    { line: mkLine(0x7ee787, 0.74), wp: mkWp(0x7ee787, 0.94) },
+        attack:  { line: mkLine(0xff5e52, 0.86), wp: mkWp(0xff5e52, 0.96) },
+        reverse: { line: mkLine(0xffb347, 0.84), wp: mkWp(0xffb347, 0.94) },
+        repair:  { line: mkLine(0x4effc8, 0.84), wp: mkWp(0x4effc8, 0.94) },
+        special: { line: mkLine(0xffd858, 0.86), wp: mkWp(0xffd858, 0.96) },
+        patrol:  { line: mkLine(0x57d7e8, 0.82), wp: mkWp(0x57d7e8, 0.94) },
+      };
+      this._qWpMat = this._qStyles.move.wp;
+      this._qLineMat = this._qStyles.move.line;
+      this._qAtkMat = this._qStyles.attack.line;
+      this._qRepMat = this._qStyles.repair.line;
+      this._qSpecMat = this._qStyles.special.line;
+      this._qPatrolMat = this._qStyles.patrol.line;
+      this._qHoldMat = mkWp(0x4da3ff, 0.92);
+      this._qGuardMat = mkWp(0xffc94d, 0.92);
+      this._qKeepMats = new Set([
+        this._qHoldMat, this._qGuardMat,
+        ...Object.values(this._qStyles).flatMap(s => [s.line, s.wp]),
+      ]);
+      this._qTick = 2;
+      this._qLastSig = '';
     }
-    if (++this._qTick % 10 !== 0) return;
+    // 选中集或指令变化时立刻重绘（零延迟），否则每 3 帧平滑跟踪单位位置
+    let sig = '';
+    for (const id of game.selection) {
+      const e = w.entities.get(id);
+      if (e && e.kind === 'unit' && e.side === w.localSide && !e.dead) {
+        sig += `${id}:${e.order?.type || ''}:${e.order?.reverse ? 1 : 0}:${e.order?.targetId ?? ''}:${e.oq?.length || 0};`;
+      }
+    }
+    const dirty = sig !== this._qLastSig;
+    if (!dirty && (++this._qTick % 3 !== 0)) return;
+    this._qLastSig = sig;
     const g = this.qGroup;
     for (let i = g.children.length - 1; i >= 0; i--) {
       const c = g.children[i];
       g.remove(c);
-      if (c.geometry && c.geometry !== this._qWpGeo) c.geometry.dispose();
-      if (c.material && c.material !== this._qWpMat && c.material !== this._qLineMat && c.material !== this._qAtkMat
-        && c.material !== this._qRepMat && c.material !== this._qSpecMat && c.material !== this._qPatrolMat) c.material.dispose();
+      if (c.geometry && c.geometry !== this._qWpGeo && c.geometry !== this._qDotGeo) c.geometry.dispose();
+      if (c.material && !this._qKeepMats.has(c.material)) c.material.dispose();
     }
-    const orderPt = (o) => {
-      if (!o) return null;
-      if (o.type === 'move' || o.type === 'attackmove') return { x: o.x, y: o.y };
-      if (o.type === 'patrol') return { x: o.leg ? o.x2 : o.x1, y: o.leg ? o.y2 : o.y1 };
-      if (o.type === 'attack' || o.type === 'capture' || o.type === 'fieldRepair' || o.type === 'garrison' || o.type === 'embark') {
-        const t = o.targetId != null ? w.entities.get(o.targetId) : null;
-        return t && !t.dead ? { x: t.x, y: t.y } : null;
-      }
-      if (o.type === 'attackBridge') {
-        const br = w.bridges?.find(b => b.id === o.bridgeId);
-        return br && !br.broken ? { x: br.x, y: 48 } : null;
-      }
-      return null;
-    };
     const groundAt = (x, y) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, y)) : 0);
     // PR #45 贴合地形采样器：长距离队列/巡逻航线自动翻越坡道与高地台地，绝不穿模埋入地下
-    const samplePath = (nodes, lift = 0.12) => {
+    const samplePath = (nodes, lift = 0.14) => {
       const out = [];
       for (let i = 0; i < nodes.length - 1; i++) {
         const a = nodes[i], b = nodes[i + 1];
-        const steps = Math.max(1, Math.min(10, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2.5)));
+        const steps = Math.max(1, Math.min(12, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2.2)));
         for (let s = (i === 0 ? 0 : 1); s <= steps; s++) {
           const t = s / steps;
           const sx = a.x + (b.x - a.x) * t, sy = a.y + (b.y - a.y) * t;
@@ -6331,56 +6496,61 @@ export class Renderer {
       }
       return out;
     };
+    const addBeacon = (pt, mat, scale = 1) => {
+      const gy = groundAt(pt.x, pt.y) + 0.10;
+      const ring = new THREE.Mesh(this._qWpGeo, mat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(pt.x, gy, pt.y);
+      if (scale !== 1) ring.scale.setScalar(scale);
+      ring.renderOrder = 7;
+      const dot = new THREE.Mesh(this._qDotGeo, mat);
+      dot.rotation.x = -Math.PI / 2;
+      dot.position.set(pt.x, gy + 0.01, pt.y);
+      if (scale !== 1) dot.scale.setScalar(scale);
+      dot.renderOrder = 7;
+      g.add(ring, dot);
+    };
     for (const id of game.selection) {
       const e = w.entities.get(id);
       if (!e || e.kind !== 'unit' || e.side !== w.localSide || e.dead) continue;
-      const pts = [];
-      const cur = orderPt(e.order);
-      if (cur) pts.push(cur);
-      for (const q of (e.oq || [])) {
-        const p = orderPt(q);
-        if (p) pts.push(p);
-      }
-      // 巡逻画双端点贴地连线（青色）
-      if (e.order?.type === 'patrol') {
-        const pPts = samplePath([{ x: e.order.x1, y: e.order.y1 }, { x: e.order.x2, y: e.order.y2 }], 0.13);
-        const geo = new THREE.BufferGeometry().setFromPoints(pPts);
-        const line = new THREE.Line(geo, this._qPatrolMat);
-        line.renderOrder = 6;
-        g.add(line);
-      }
       // 固守/警戒画锚点圈（蓝=固守 / 琥珀=警戒，贴合高地地形）
       if (e.order?.type === 'hold' || e.order?.type === 'guard') {
-        const ring = new THREE.Mesh(
-          this._qWpGeo,
-          new THREE.MeshBasicMaterial({
-            color: e.order.type === 'hold' ? 0x4da3ff : 0xffc94d,
-            side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false,
-          }),
-        );
+        const ring = new THREE.Mesh(this._qWpGeo, e.order.type === 'hold' ? this._qHoldMat : this._qGuardMat);
         ring.rotation.x = -Math.PI / 2;
-        ring.position.set(e.order.x, groundAt(e.order.x, e.order.y) + 0.09, e.order.y);
-        ring.scale.setScalar(3);
-        ring.renderOrder = 6;
+        ring.position.set(e.order.x, groundAt(e.order.x, e.order.y) + 0.10, e.order.y);
+        ring.scale.setScalar(2.6);
+        ring.renderOrder = 7;
         g.add(ring);
         continue;
       }
-      if (!pts.length) continue; // 无目标无队列：不画
-      const v3 = samplePath([{ x: e.x, y: e.y }, ...pts], 0.12);
-      const ot = e.order?.type;
-      const lineMat = (ot === 'attack' || ot === 'attackBridge' || ot === 'attackmove') ? this._qAtkMat
-        : ot === 'fieldRepair' ? this._qRepMat
-        : (ot === 'capture' || ot === 'garrison' || ot === 'embark') ? this._qSpecMat
-        : this._qLineMat;
-      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(v3), lineMat);
-      line.renderOrder = 6;
-      g.add(line);
-      for (const p of pts) {
-        const m = new THREE.Mesh(this._qWpGeo, this._qWpMat);
-        m.rotation.x = -Math.PI / 2;
-        m.position.set(p.x, groundAt(p.x, p.y) + 0.09, p.y);
-        m.renderOrder = 6;
-        g.add(m);
+      // 巡逻画双端点青色贴地连线 + 双信标
+      if (e.order?.type === 'patrol') {
+        const pA = { x: e.order.x1, y: e.order.y1 }, pB = { x: e.order.x2, y: e.order.y2 };
+        const pPts = samplePath([pA, pB], 0.15);
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pPts), this._qStyles.patrol.line);
+        line.renderOrder = 7;
+        g.add(line);
+        addBeacon(pA, this._qStyles.patrol.wp);
+        addBeacon(pB, this._qStyles.patrol.wp);
+      }
+      // 按段渲染当前指令 + 全部 Shift 排队指令（每段严格使用自身指令语义配色，不再把攻移落点画成绿圈！）
+      const legs = [];
+      const curPt = resolveOrderVisualPoint(w, e.order);
+      if (curPt) legs.push({ pt: curPt, style: resolveOrderLineStyle(e.order) });
+      for (const q of (e.oq || [])) {
+        const qp = resolveOrderVisualPoint(w, q);
+        if (qp) legs.push({ pt: qp, style: resolveOrderLineStyle(q) });
+      }
+      if (!legs.length) continue;
+      let prev = { x: e.x, y: e.y };
+      for (const leg of legs) {
+        const st = this._qStyles[leg.style] || this._qStyles.move;
+        const v3 = samplePath([prev, leg.pt], 0.14);
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(v3), st.line);
+        line.renderOrder = 7;
+        g.add(line);
+        addBeacon(leg.pt, st.wp, leg.style === 'special' || leg.style === 'attack' ? 1.15 : 1.0);
+        prev = leg.pt;
       }
     }
   }
@@ -6625,7 +6795,7 @@ export class Renderer {
     // V47/V48 旗舰 / Boss 地面红色蓄力预警圈（1.8s 收缩读条 + 世界坐标倒计时与可打断标签）
     for (const e of w.entities.values()) {
       if (e.dead || e.kind !== 'unit' || !e.telegraph) continue;
-      if (!w.spectating && !visibleToPlayer(w, e)) continue;
+      if (!(w.observing || w.replaying) && !visibleToPlayer(w, e)) continue;
       const tg = e.telegraph;
       const frac = 1 - Math.min(1, Math.max(0, tg.ttl / Math.max(1, tg.max || 54)));
       const remSec = Math.max(0.1, tg.ttl / TICK_RATE).toFixed(1);
@@ -7120,6 +7290,7 @@ export class Renderer {
     }
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.userData.shared = true;
     this._livingIconTexCache.set(key, tex);
     return tex;
   }

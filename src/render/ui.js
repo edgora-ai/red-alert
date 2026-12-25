@@ -216,7 +216,7 @@ export function collectActiveBoss(world, side = world?.localSide, en = false) {
   for (const e of world.entities.values()) {
     if (e.dead || e.kind !== 'unit' || !world.hostile(side, e.side)) continue;
     if (!e.isBoss && !(e.bossPhase >= 2) && !e.telegraph) continue;
-    if (!visibleToPlayer(world, e)) continue;
+    if (!(world.observing || world.replaying) && !visibleToPlayer(world, e)) continue;
     const score = (e.telegraph ? 4000 : 0) + ((e.bossPhase || 0) >= 2 ? 2000 : 0) + (e.isBoss ? 1000 : 0) + (e.maxHp || 0);
     if (score > bestScore) { bestScore = score; best = e; }
   }
@@ -361,9 +361,10 @@ export function collectCasterSummary(world, en = false) {
     const lead = members[0];
     const color = SIDE_COLORS[world.paint(lead)] || '#58ecff';
     const isEnemyFac = world.sides?.[lead]?.faction === 'enemy';
+    const teamNum = world.sides?.[lead]?.team ?? tm;
     const name = members.length === 1
       ? (isEnemyFac ? (en ? 'RED SOVIET' : '红军重装') : (en ? 'BLUE ALLIED' : '蓝军科技'))
-      : (en ? `TEAM ${tm}` : `${tm} 队联军`);
+      : (en ? `TEAM ${teamNum}` : `${teamNum} 队联军`);
     let credits = 0, killsValue = 0, armyValue = 0, harvs = 0;
     const qCounts = new Map();
     for (const s of members) {
@@ -1263,6 +1264,9 @@ export class UI {
     }
     this.timer = 5;
     this.update();
+    if (this.overlayShown && w?.winner && this.el.overlay && !this.el.overlay.classList.contains('hidden')) {
+      this.renderDebriefOverlay(w, this._debriefOutcomeMeta);
+    }
   }
 
   syncKeybindLabels() {
@@ -1360,8 +1364,8 @@ export class UI {
   showStreak(label, sub = '', tier = 2) {
     const el = this.el.killFeed;
     if (!el) return;
-    this.el.killTitle.textContent = label;
-    this.el.killSub.textContent = sub;
+    this.el.killTitle.textContent = locText(label);
+    this.el.killSub.textContent = locText(sub);
     el.className = `tier-${Math.min(5, Math.max(2, tier))}`;
     clearTimeout(this.streakTimer);
     this.streakTimer = setTimeout(() => el.classList.add('hidden'), 2600);
@@ -1810,12 +1814,10 @@ export class UI {
       this.updateDock();
       this.updateAlertStrip();
       this.updateCounterAdvisor();
-      this.updateSlowMoHud();
       this.updateHoverCard();
       this.updateAceSquadBar();
       this.updateBossBar();
       this.updateAimBanner();
-      this.layoutHudStacks();
     } else {
       if (this.el.cmdDock) this.el.cmdDock.hidden = true;
       if (this.el.groupBar) this.el.groupBar.hidden = true;
@@ -1829,74 +1831,86 @@ export class UI {
       if (this.el.prodStrip) this.el.prodStrip.hidden = true;
       if (this.el.aimBanner) this.el.aimBanner.hidden = true;
     }
+    // V58：观战与回放态同样同步顶栏按钮隐藏（副官/0.25x）与无重叠栈排布（EVA 自动避让 740px 解说栏）
+    this.updateSlowMoHud();
+    this.layoutHudStacks();
 
     // 胜负结算（回放模式不弹遮罩，由回放时间轴 bar 掌控）
     if (w.winner && !w.replaying && !this.overlayShown) {
       this.overlayShown = true;
       const savedReplay = this.game.onMatchEnded?.();
-      const en = isEn();
       this.el.overlay.classList.remove('hidden');
-      const won = w.winner === w.teamOf(me);
-      const state = w.winner === 'draw' ? 'draw' : (!w.humanSide || won ? 'win' : 'lose');
-      const outcome = !w.humanSide ? (en ? 'WINS' : '获胜') : won ? (en ? 'VICTORY' : '胜利') : (en ? 'DEFEAT' : '战败');
-      this.el.overlay.dataset.outcome = state;
-      if (this.el.overlayCrest) {
-        this.el.overlayCrest.innerHTML = debriefCrestSvg(state);
-        this.el.overlayCrest.className = `crest-${state}`;
-      }
-      if (this.el.overlaySub) {
-        this.el.overlaySub.textContent = w.dailyChallenge
-          ? (en
-            ? `📅 DAILY CHALLENGE · ${w.dailyChallenge.dateKey} · SCORE ×${w.dailyChallenge.scoreMul}`
-            : `📅 每日战区挑战 · ${w.dailyChallenge.dateKey} · 积分倍率 ×${w.dailyChallenge.scoreMul}`)
-          : w.campaignState
-            ? `${locText(w.campaignState.act)} · ${locText(w.campaignState.name)} · ${locText(w.winReason || (en ? 'Operation Complete' : '行动结束'))}`
-            : `${locText(w.mode?.name || (en ? 'Skirmish' : '战区对抗'))} · ${locText(w.winReason || (en ? 'Debrief' : '作战结算'))}`;
-      }
-      this.el.overlayText.textContent = w.winner === 'draw' ? (en ? 'DRAW' : '战局平手')
-        : w.mode?.survival ? (en ? `SURVIVED ${w.survivalState?.wavesCleared || 0} WAVES` : `无尽生存 · 守过 ${w.survivalState?.wavesCleared || 0} 波`)
-        : w.campaignState && won ? (en ? `${locText(w.campaignState.act)} VICTORY` : `${w.campaignState.act} 凯旋`)
-        : w.humanSide && !won ? (en ? `DEFEAT · TEAM ${w.sides[w.winner].team} WINS` : `战败 · ${w.sides[w.winner].team} 队获胜`)
-        : (en ? `TEAM ${w.sides[w.winner].team} ${outcome}` : `${w.sides[w.winner].team} 队${outcome}`);
-      this.el.overlayText.className = state === 'draw' ? '' : state;
-      if (this.el.overlayRank) {
-        const rank = computeMatchRank(w);
-        this.el.overlayRank.className = `rank-${rank.tone}`;
-        this.el.overlayRank.innerHTML = `<b>${rank.grade}</b><small>${rank.label}</small>`;
-        const { newlyUnlocked, meritEarned = 0 } = recordMatchResult(w, rank);
-        this.game.onCareerUpdated?.();
-        if (this.el.overlayMerit) {
-          this.el.overlayMerit.hidden = meritEarned <= 0;
-          if (meritEarned > 0) {
-            this.el.overlayMerit.innerHTML = en
-              ? `<strong>⚡ +${meritEarned} WAR MERIT</strong><small>Upgrade Commander Talents in the Lobby Workshop</small>`
-              : `<strong>⚡ 战局嘉奖 +${meritEarned} 军功点</strong><small>返回大厅点击「天赋·勋章」永久升级指挥官天赋</small>`;
-          }
-        }
-        if (this.el.overlayMedals) {
-          this.el.overlayMedals.hidden = newlyUnlocked.length === 0;
-          if (newlyUnlocked.length) {
-            const md = dict().medals;
-            this.el.overlayMedals.innerHTML = `<span class="om-label">${en ? '✦ NEW MEDAL' : '✦ 解锁新勋章'}</span>`
-              + newlyUnlocked.map(m => `<span class="om-pill" title="${md[m.id]?.[1] || m.desc}">${m.icon} ${md[m.id]?.[0] || m.name}</span>`).join('');
-          }
-        }
-      }
+      const rank = computeMatchRank(w);
+      const outcomeMeta = this.el.overlayRank ? recordMatchResult(w, rank) : { newlyUnlocked: [], meritEarned: 0 };
+      this._debriefOutcomeMeta = outcomeMeta;
+      if (this.el.overlayRank) this.game.onCareerUpdated?.();
+      this.renderDebriefOverlay(w, outcomeMeta);
       if (this.el.watchReplayBtn) this.el.watchReplayBtn.hidden = !savedReplay;
       if (this.el.copyReplayBtn) this.el.copyReplayBtn.hidden = !savedReplay;
-      if (this.el.nextMissionBtn) {
-        const curIdx = w.campaignState ? CAMPAIGN_ORDER.indexOf(w.campaignState.missionId) : -1;
-        const nextId = won && curIdx >= 0 ? CAMPAIGN_ORDER[curIdx + 1] : null;
-        this.el.nextMissionBtn.hidden = !nextId;
-        if (nextId) {
-          const nm = CAMPAIGN_MISSIONS[nextId];
-          this.el.nextMissionBtn.textContent = en
-            ? `NEXT ACT · ${locText(nm.act)} ${locText(nm.name)} →`
-            : `进入下一幕 · ${nm.act}《${nm.name}》 →`;
+    }
+  }
+
+  // V72: 战报结算覆盖层独立渲染（支持结算弹窗打开期间即时切换中英文且不重复记入生涯/军功）
+  renderDebriefOverlay(w, outcomeMeta = null) {
+    const me = w.localSide;
+    const en = isEn();
+    const won = w.winner === w.teamOf(me);
+    const state = w.winner === 'draw' ? 'draw' : (!w.humanSide || won ? 'win' : 'lose');
+    const outcome = !w.humanSide ? (en ? 'WINS' : '获胜') : won ? (en ? 'VICTORY' : '胜利') : (en ? 'DEFEAT' : '战败');
+    this.el.overlay.dataset.outcome = state;
+    if (this.el.overlayCrest) {
+      this.el.overlayCrest.innerHTML = debriefCrestSvg(state);
+      this.el.overlayCrest.className = `crest-${state}`;
+    }
+    if (this.el.overlaySub) {
+      this.el.overlaySub.textContent = w.dailyChallenge
+        ? (en
+          ? `📅 DAILY CHALLENGE · ${w.dailyChallenge.dateKey} · SCORE ×${w.dailyChallenge.scoreMul}`
+          : `📅 每日战区挑战 · ${w.dailyChallenge.dateKey} · 积分倍率 ×${w.dailyChallenge.scoreMul}`)
+        : w.campaignState
+          ? `${locText(w.campaignState.act)} · ${locText(w.campaignState.name)} · ${locText(w.winReason || (en ? 'Operation Complete' : '行动结束'))}`
+          : `${locText(w.mode?.name || (en ? 'Skirmish' : '战区对抗'))} · ${locText(w.winReason || (en ? 'Debrief' : '作战结算'))}`;
+    }
+    this.el.overlayText.textContent = w.winner === 'draw' ? (en ? 'DRAW' : '战局平手')
+      : w.mode?.survival ? (en ? `SURVIVED ${w.survivalState?.wavesCleared || 0} WAVES` : `无尽生存 · 守过 ${w.survivalState?.wavesCleared || 0} 波`)
+      : w.campaignState && won ? (en ? `${locText(w.campaignState.act)} VICTORY` : `${w.campaignState.act} 凯旋`)
+      : w.humanSide && !won ? (en ? `DEFEAT · TEAM ${w.sides[w.winner].team} WINS` : `战败 · ${w.sides[w.winner].team} 队获胜`)
+      : (en ? `TEAM ${w.sides[w.winner].team} ${outcome}` : `${w.sides[w.winner].team} 队${outcome}`);
+    this.el.overlayText.className = state === 'draw' ? '' : state;
+    if (this.el.overlayRank) {
+      const rank = computeMatchRank(w);
+      this.el.overlayRank.className = `rank-${rank.tone}`;
+      this.el.overlayRank.innerHTML = `<b>${rank.grade}</b><small>${rank.label}</small>`;
+      const { newlyUnlocked = [], meritEarned = 0 } = outcomeMeta || {};
+      if (this.el.overlayMerit) {
+        this.el.overlayMerit.hidden = meritEarned <= 0;
+        if (meritEarned > 0) {
+          this.el.overlayMerit.innerHTML = en
+            ? `<strong>⚡ +${meritEarned} WAR MERIT</strong><small>Upgrade Commander Talents in the Lobby Workshop</small>`
+            : `<strong>⚡ 战局嘉奖 +${meritEarned} 军功点</strong><small>返回大厅点击「天赋·勋章」永久升级指挥官天赋</small>`;
         }
       }
-      this.el.statsGrid.innerHTML = resultTable(w);
+      if (this.el.overlayMedals) {
+        this.el.overlayMedals.hidden = newlyUnlocked.length === 0;
+        if (newlyUnlocked.length) {
+          const md = dict().medals;
+          this.el.overlayMedals.innerHTML = `<span class="om-label">${en ? '✦ NEW MEDAL' : '✦ 解锁新勋章'}</span>`
+            + newlyUnlocked.map(m => `<span class="om-pill" title="${md[m.id]?.[1] || m.desc}">${m.icon} ${md[m.id]?.[0] || m.name}</span>`).join('');
+        }
+      }
     }
+    if (this.el.nextMissionBtn) {
+      const curIdx = w.campaignState ? CAMPAIGN_ORDER.indexOf(w.campaignState.missionId) : -1;
+      const nextId = won && curIdx >= 0 ? CAMPAIGN_ORDER[curIdx + 1] : null;
+      this.el.nextMissionBtn.hidden = !nextId;
+      if (nextId) {
+        const nm = CAMPAIGN_MISSIONS[nextId];
+        this.el.nextMissionBtn.textContent = en
+          ? `NEXT ACT · ${locText(nm.act)} ${locText(nm.name)} →`
+          : `进入下一幕 · ${nm.act}《${nm.name}》 →`;
+      }
+    }
+    this.el.statsGrid.innerHTML = resultTable(w);
   }
 
   updateSurvival() {
@@ -2740,8 +2754,9 @@ export class UI {
         <div class="bb-cast-track"><i style="width:${boss.telegraph.pct}%"></i><span>⚠ ${esc(boss.telegraph.label)} · ${boss.telegraph.remSec}s · ${en ? '[X] Scatter / EMP Interrupt' : '[X] 智能散兵 / EMP 可打断'}</span></div>
         ${boss.canQuickEmp ? `<button type="button" class="bb-emp" data-boss-emp="1">⚡ ${en ? 'EMP [F3]' : 'EMP 打断 [F3]'}</button>` : ''}
       </div>` : '';
+    const portraitKey = boss.unitType === 'vanguard' || boss.unitType === 'titan' ? 'hero_allied' : 'hero_soviet';
     el.innerHTML = `
-      <div class="bb-ico">${portraitSvg('hero_soviet')}</div>
+      <div class="bb-ico">${portraitSvg(portraitKey)}</div>
       <div class="bb-main">
         <div class="bb-head">
           <strong class="bb-title">${esc(boss.title)}</strong>
@@ -2798,8 +2813,8 @@ export class UI {
   // V56 左上角与顶部中央动态无重叠排布器（杜绝超武倒计时×王牌栏、剧情横幅×子弹时间条任何组合撞车）
   layoutHudStacks() {
     if (typeof document === 'undefined') return;
-    layoutTopLeftHud(document);
     layoutTopCenterHud(document);
+    layoutTopLeftHud(document);
   }
 }
 
@@ -2812,11 +2827,35 @@ export function layoutTopLeftHud(doc) {
     { id: 'evaComms', fallbackH: 108, gap: 8 },
     { id: 'aceSquadBar', fallbackH: 52, gap: 8 },
   ];
+  // V58+V68：计算顶部中央栏（观战/火控/生存波次/剧情横幅/Boss 血条）是否侵入左侧 388px 通道，确保 720p 零重叠
+  let leftBannerFloor = 0;
+  const wrap = doc.getElementById?.('canvasWrap');
+  const wrapW = wrap?.clientWidth || 1180;
+  const centerFallbacks = {
+    casterBar: { w: 740, top: 10, h: 86 },
+    aimBanner: { w: 440, top: 12, h: 44 },
+    survivalHUD: { w: 320, top: 10, h: 46 },
+    dramaBanner: { w: 420, top: 64, h: 66 },
+    bossBar: { w: 480, top: 56, h: 74 },
+  };
+  for (const cid of Object.keys(centerFallbacks)) {
+    const cel = doc.getElementById?.(cid);
+    if (!cel || cel.hidden || cel.classList?.contains?.('hidden')) continue;
+    const fb = centerFallbacks[cid];
+    const cw = (cel.offsetWidth && cel.offsetWidth > 4) ? cel.offsetWidth : fb.w;
+    const leftEdge = (wrapW - cw) * 0.5;
+    if (leftEdge < 392) {
+      const cTop = parseInt(cel.style?.top, 10) || fb.top;
+      const ch = (cel.offsetHeight && cel.offsetHeight > 4) ? cel.offsetHeight : fb.h;
+      leftBannerFloor = Math.max(leftBannerFloor, cTop + ch + 8);
+    }
+  }
   let y = 12;
   const tops = {};
   for (const s of specs) {
     const el = doc.getElementById?.(s.id);
     if (!el || el.hidden || el.classList?.contains?.('hidden')) continue;
+    if (s.id === 'evaComms' && leftBannerFloor > y) y = leftBannerFloor;
     if (el.style) el.style.top = `${y}px`;
     tops[s.id] = y;
     const h = (el.offsetHeight && el.offsetHeight > 4) ? el.offsetHeight : s.fallbackH;
@@ -2829,21 +2868,32 @@ export function layoutTopCenterHud(doc) {
   if (!doc) return {};
   const riftHud = doc.getElementById?.('riftHUD');
   const objEl = (riftHud && !riftHud.hidden) ? doc.getElementById?.('objective') : null;
+  const casterEl = doc.getElementById?.('casterBar');
   const survEl = doc.getElementById?.('survivalHUD');
   const slowEl = doc.getElementById?.('slowMoBanner');
+  const bossEl = doc.getElementById?.('bossBar');
   const aimEl = doc.getElementById?.('aimBanner');
   const dramaEl = doc.getElementById?.('dramaBanner');
   const objOpen = !!(objEl && !objEl.hidden);
+  const casterOpen = !!(casterEl && !casterEl.hidden && !casterEl.classList?.contains?.('hidden'));
   const survOpen = !!(survEl && !survEl.hidden);
   const slowOpen = !!(slowEl && !slowEl.hidden);
+  const bossOpen = !!(bossEl && !bossEl.hidden);
   const aimOpen = !!(aimEl && !aimEl.hidden);
   const tops = {};
   let y = 10;
-  // V57：星核比分牌 (#objective) 与无尽生存波次牌 (#survivalHUD) 占顶中第 1 层，子弹时间/火控瞄准/剧情横幅自动顺延下移绝不撞车！
+  // V57+V58：星核比分牌 (#objective)、观战/回放解说栏 (#casterBar) 与无尽生存波次牌 (#survivalHUD) 占顶中第 1 层，子弹时间/火控瞄准/剧情横幅自动顺延下移绝不撞车！
   if (objOpen) {
     const h = (objEl.offsetHeight && objEl.offsetHeight > 4) ? objEl.offsetHeight : 54;
     tops.objective = 0;
     y = h + 6;
+  }
+  if (casterOpen) {
+    const cTop = Math.max(10, y);
+    if (casterEl.style) casterEl.style.top = `${cTop}px`;
+    tops.casterBar = cTop;
+    const h = (casterEl.offsetHeight && casterEl.offsetHeight > 4) ? casterEl.offsetHeight : 86;
+    y = cTop + h + 8;
   }
   if (survOpen) {
     const sTop = Math.max(10, y);
@@ -2857,6 +2907,12 @@ export function layoutTopCenterHud(doc) {
     if (slowEl.style) slowEl.style.top = `${slowTop}px`;
     tops.slowMoBanner = slowTop;
     y = slowTop + ((slowEl.offsetHeight && slowEl.offsetHeight > 4) ? slowEl.offsetHeight : 28) + 6;
+  }
+  if (bossOpen) {
+    const bossTop = Math.max(10, y);
+    if (bossEl.style) bossEl.style.top = `${bossTop}px`;
+    tops.bossBar = bossTop;
+    y = bossTop + ((bossEl.offsetHeight && bossEl.offsetHeight > 4) ? bossEl.offsetHeight : 74) + 6;
   }
   if (aimOpen) {
     const aimTop = Math.max(12, y);
