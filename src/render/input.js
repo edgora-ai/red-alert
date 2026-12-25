@@ -1104,7 +1104,7 @@ export class Input {
       }
       const w = this.world;
       const isCamBookmark = e.altKey && (/^[1-4]$/.test(k) || /^Digit[1-4]$/.test(e.code || ''));
-      const obsAllowed = ['pause', 'home'].includes(action) || ['m', '=', '+', '-', '_', 'f1', 'escape', ' '].includes(k) || isCamBookmark;
+      const obsAllowed = ['pause', 'home'].includes(action) || ['m', 'o', '=', '+', '-', '_', 'f1', 'escape', ' '].includes(k) || isCamBookmark;
       if ((w.observing || w.replaying) && !obsAllowed) return;
       const ids = this.selectedUnits().map(u => u.id);
       if ((this.game.blinkTarget || this.game.novaTarget || this.game.powerTarget)
@@ -1225,6 +1225,17 @@ export class Input {
             this.game.selection = new Set(ids2);
             this.sound.play({ type: 'select' });
           }
+          break;
+        }
+        case 'o': { // V76 最高指挥官风格：O 键一键切换「战术近景 ↔ 高空战略全图图标视角」
+          this.game.userCam = true;
+          if (this.cam.dist >= 44) {
+            this.cam.dist = this._savedCamDist || 22;
+          } else {
+            this._savedCamDist = this.cam.dist;
+            this.cam.dist = 56;
+          }
+          this.sound?.play?.({ type: 'select' });
           break;
         }
         case 'm':

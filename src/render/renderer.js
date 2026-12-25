@@ -42,6 +42,7 @@ import { Particles } from './particles.js';
 import { animateFalcon } from './falcon.js';
 import { RiftScene } from './riftScene.js';
 import { syncEntityHud } from './entityHud.js';
+import { StrategicIconOverlay } from './strategicIcons.js';
 import { PAINT_HEX } from '../sim/roster.js';
 import { locText, isEn } from '../i18n.js';
 import {
@@ -485,6 +486,7 @@ export class Renderer {
     this.wrecksMgr = new WreckManager(this.scene);
     this.constructRigs = new ConstructionRigSystem(this.scene);
     this.floatText = new FloatingTextSystem(this.scene);
+    this.strategicIcons = new StrategicIconOverlay(this.scene);
     this.secondaryBooms = [];
     this.scenic = new ScenicWorld(this);
     this.scenic.rebuild(this.world, this.terrainField, this.worldFog?.uniforms, this.terrainEnvUniforms);
@@ -5642,6 +5644,7 @@ export class Renderer {
     this.wrecksMgr?.reset();
     this.constructRigs?.reset();
     this.floatText?.reset();
+    this.strategicIcons?.reset();
     this.livingActors?.reset();
     this._livingWinCelebrated = false;
     // 回收弹坑/熔岩/履带池，避免换局后着色器仍采样旧局已释放的 uFogMap
@@ -7576,6 +7579,12 @@ export class Renderer {
       const point = (this.game.blinkTarget || this.game.novaTarget) && mouse?.inside ? this.screenToTile(mouse.x, mouse.y) : null;
       this.arena.update(this.world, this.game, this.meshMap, point);
     }
+    this.strategicIcons?.sync(
+      this.world,
+      this.game,
+      this.viewCam?.dist ?? this.cam.dist,
+      (x, z) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, z)) : 0),
+    );
     // 场景渲入离屏 HDR 目标，后处理链合成到屏幕（lowfx 时直接上屏）
     const rt = this.postfx.begin();
     this.renderer.setRenderTarget(rt);

@@ -1,0 +1,226 @@
+// V76 最高指挥官 / BAR 风格「战略高空缩放战术图标层」
+// 当相机拉升至宏观战区视野（dist >= 40）时自动平滑淡入高辨识度 NATO/军工矢量兵种符号，
+// 零每帧纹理分配（全共享缓存 + 对象池）、严守战争迷雾（绝不透视迷雾内敌军）、零 WebGL 重启泄漏。
+
+import * as THREE from '../../vendor/three.module.min.js';
+import { UNITS, BUILDINGS } from '../config.js';
+import { visibleToPlayer } from '../sim/visibility.js';
+import { SIDE_COLORS } from './models.js';
+
+export const STRATEGIC_ZOOM_START = 40;
+export const STRATEGIC_ZOOM_FULL = 50;
+const MAX_POOL = 180;
+
+const HERO_TYPES = new Set(['vanguard', 'volkov', 'titan', 'apoc', 'falcon']);
+const ARTY_TYPES = new Set(['mlrs', 'longsword', 'sniper', 'prism']);
+const AA_TYPES = new Set(['hunter', 'sam']);
+const ECON_TYPES = new Set(['harvester', 'engineer']);
+const KEY_BLDS = new Set(['yard', 'factory', 'barracks', 'radar', 'refinery', 'derrick', 'uplink', 'bunker_civ', 'sam', 'laser', 'tesla', 'rail']);
+
+export function classifyStrategicRole(e) {
+  if (!e || e.dead) return null;
+  if (e.kind === 'building') {
+    if (!KEY_BLDS.has(e.type)) return null;
+    if (e.type === 'sam') return 'aa';
+    if (e.type === 'laser' || e.type === 'tesla' || e.type === 'rail' || e.type === 'bunker_civ') return 'turret';
+    if (e.type === 'derrick' || e.type === 'uplink' || e.type === 'refinery') return 'econ';
+    return 'hq';
+  }
+  if (e.isBoss || HERO_TYPES.has(e.type)) return 'hero';
+  const def = UNITS[e.type];
+  if (def?.fly) return 'air';
+  if (AA_TYPES.has(e.type)) return 'aa';
+  if (ARTY_TYPES.has(e.type)) return 'arty';
+  if (ECON_TYPES.has(e.type)) return 'econ';
+  if (def?.inf) return 'inf';
+  return 'heavy';
+}
+
+function drawRoleGlyph(c, role, color, selected) {
+  const S = 64, cx = 32, cy = 32;
+  c.clearRect(0, 0, S, S);
+  // 选中态外发光白金框
+  if (selected) {
+    c.save();
+    c.strokeStyle = '#ffffff';
+    c.lineWidth = 3.5;
+    c.shadowColor = '#7cf6ff';
+    c.shadowBlur = 10;
+    c.beginPath();
+    c.arc(cx, cy, 27, 0, Math.PI * 2);
+    c.stroke();
+    c.restore();
+  }
+
+  c.save();
+  c.fillStyle = 'rgba(7, 15, 25, 0.86)';
+  c.strokeStyle = color;
+  c.lineWidth = 3.2;
+  c.lineJoin = 'round';
+  c.lineCap = 'round';
+
+  // 外轮廓底徽按兵种类别区分几何形状（色弱友好：双编码形状+颜色）
+  c.beginPath();
+  if (role === 'hero') {
+    // 盾形徽章 + 金星
+    c.moveTo(cx, 8); c.lineTo(54, 17); c.lineTo(50, 42); c.lineTo(cx, 56); c.lineTo(14, 42); c.lineTo(10, 17); c.closePath();
+  } else if (role === 'hq') {
+    c.rect(11, 11, 42, 42);
+  } else if (role === 'heavy') {
+    c.moveTo(cx, 9); c.lineTo(55, cy); c.lineTo(cx, 55); c.lineTo(9, cy); c.closePath();
+  } else if (role === 'air') {
+    c.moveTo(cx, 8); c.lineTo(55, 45); c.lineTo(cx, 37); c.lineTo(9, 45); c.closePath();
+  } else if (role === 'aa') {
+    c.moveTo(cx, 9); c.lineTo(54, 51); c.lineTo(10, 51); c.closePath();
+  } else if (role === 'econ') {
+    for (let i = 0; i < 6; i++) {
+      const a = -Math.PI / 2 + i * Math.PI / 3;
+      const x = cx + Math.cos(a) * 22, y = cy + Math.sin(a) * 22;
+      if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+    }
+    c.closePath();
+  } else if (role === 'turret') {
+    c.moveTo(cx, 10); c.lineTo(52, 22); c.lineTo(52, 46); c.lineTo(12, 46); c.lineTo(12, 22); c.closePath();
+  } else {
+    c.arc(cx, cy, 21, 0, Math.PI * 2);
+  }
+  c.fill();
+  c.stroke();
+
+  // 内部符号
+  c.fillStyle = role === 'hero' ? '#ffe169' : color;
+  c.strokeStyle = role === 'hero' ? '#ffe169' : '#f4fbff';
+  c.lineWidth = 3.0;
+  if (role === 'hero') {
+    c.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? 14 : 6.2;
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r;
+      if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+    }
+    c.closePath(); c.fill();
+  } else if (role === 'heavy') {
+    c.fillRect(cx - 10, cy - 6, 20, 12);
+    c.fillStyle = '#ffffff';
+    c.fillRect(cx - 6, cy - 2, 12, 4);
+  } else if (role === 'arty') {
+    c.beginPath();
+    c.arc(cx, cy, 9, 0, Math.PI * 2);
+    c.moveTo(cx - 14, cy); c.lineTo(cx + 14, cy);
+    c.moveTo(cx, cy - 14); c.lineTo(cx, cy + 14);
+    c.stroke();
+  } else if (role === 'aa') {
+    c.beginPath();
+    c.moveTo(cx - 8, 43); c.lineTo(cx, 31); c.lineTo(cx + 8, 43);
+    c.moveTo(cx - 6, 33); c.lineTo(cx, 22); c.lineTo(cx + 6, 33);
+    c.stroke();
+  } else if (role === 'econ') {
+    c.beginPath(); c.arc(cx, cy, 8, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#070f19'; c.beginPath(); c.arc(cx, cy, 3.6, 0, Math.PI * 2); c.fill();
+  } else if (role === 'inf') {
+    c.beginPath();
+    c.moveTo(22, 37); c.lineTo(cx, 23); c.lineTo(42, 37);
+    c.stroke();
+  } else if (role === 'hq') {
+    c.fillRect(21, 21, 22, 22);
+    c.fillStyle = '#ffffff';
+    c.fillRect(28, 28, 8, 8);
+  } else if (role === 'turret') {
+    c.beginPath();
+    c.moveTo(cx, 20); c.lineTo(cx, 40);
+    c.moveTo(22, 30); c.lineTo(42, 30);
+    c.stroke();
+  }
+  c.restore();
+}
+
+export class StrategicIconOverlay {
+  constructor(scene) {
+    this.scene = scene;
+    this.group = new THREE.Group();
+    this.group.visible = false;
+    this.group.renderOrder = 26;
+    if (scene) scene.add(this.group);
+    this.pool = [];
+    this.texCache = new Map();
+    this.activeCount = 0;
+  }
+
+  getTexture(role, color, selected) {
+    const key = `${role}|${color}|${selected ? 1 : 0}`;
+    const hit = this.texCache.get(key);
+    if (hit) return hit;
+    if (typeof document === 'undefined') return null;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    drawRoleGlyph(cv.getContext('2d'), role, color, selected);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.userData.shared = true;
+    this.texCache.set(key, tex);
+    return tex;
+  }
+
+  reset() {
+    this.group.visible = false;
+    this.activeCount = 0;
+    for (const sp of this.pool) sp.visible = false;
+  }
+
+  sync(world, game, camDist, groundAt = null) {
+    if (!world || !Number.isFinite(camDist) || camDist < STRATEGIC_ZOOM_START) {
+      if (this.group.visible) this.reset();
+      return 0;
+    }
+    const alpha = Math.min(0.95, Math.max(0, (camDist - STRATEGIC_ZOOM_START) / (STRATEGIC_ZOOM_FULL - STRATEGIC_ZOOM_START)) * 0.95);
+    if (alpha <= 0.02) {
+      if (this.group.visible) this.reset();
+      return 0;
+    }
+    this.group.visible = true;
+    const scaleBase = Math.max(1.25, camDist * 0.046);
+    const selSet = game?.selection;
+    let used = 0;
+
+    for (const e of world.entities.values()) {
+      if (used >= MAX_POOL) break;
+      if (e.dead || !visibleToPlayer(world, e)) continue;
+      const role = classifyStrategicRole(e);
+      if (!role) continue;
+      const paint = world.paint(e.side);
+      const color = SIDE_COLORS[paint] || '#5ceeff';
+      const selected = !!(selSet && selSet.has(e.id));
+      const tex = this.getTexture(role, color, selected);
+      let sp = this.pool[used];
+      if (!sp) {
+        const mat = new THREE.SpriteMaterial({
+          map: tex,
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+          fog: false,
+        });
+        sp = new THREE.Sprite(mat);
+        sp.renderOrder = 26;
+        this.group.add(sp);
+        this.pool.push(sp);
+      }
+      if (sp.material.map !== tex) {
+        sp.material.map = tex;
+        sp.material.needsUpdate = true;
+      }
+      const gy = groundAt ? groundAt(e.x, e.y) : 0;
+      const lift = e.kind === 'unit' && UNITS[e.type]?.fly ? 3.2 : (e.kind === 'building' ? 1.8 : 1.35);
+      const sizeMul = role === 'hero' ? 1.38 : role === 'hq' ? 1.24 : role === 'air' ? 1.18 : role === 'inf' ? 0.86 : 1.04;
+      sp.position.set(e.x, gy + lift, e.y);
+      sp.scale.setScalar(scaleBase * sizeMul);
+      sp.material.opacity = alpha * (selected ? 1 : 0.92);
+      sp.visible = true;
+      used++;
+    }
+    for (let i = used; i < this.pool.length; i++) this.pool[i].visible = false;
+    this.activeCount = used;
+    return used;
+  }
+}
