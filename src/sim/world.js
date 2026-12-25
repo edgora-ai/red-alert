@@ -5,7 +5,7 @@ import {
 } from '../config.js';
 import { mulberry32, dist, clamp } from './util.js';
 import { findPath, nearestOpen } from './pathfind.js';
-import { updateHarvester, updatePower } from './economy.js';
+import { updateHarvester, updatePower, findNearestOre } from './economy.js';
 import { updateVisibility } from './visibility.js';
 import { resolveSeats, SPAWNS } from './roster.js';
 import { canTargetLayer, effectiveRange, updateCombat, updateProjectiles, splashDamage, fire, applyDamage } from './combat.js';
@@ -560,16 +560,53 @@ export class World {
     const buildings = this.buildingsOf(side);
     const yard = buildings.find(b => b.type === 'yard') || buildings[0];
     if (!yard) return false;
+    const def = BUILDINGS[item];
+    const isRefinery = !!def?.refinery;
+    const isDefense = !!def?.defense;
+    const oreHint = isRefinery ? findNearestOre(this, yard.x, yard.y) : null;
+    const foe = isDefense ? (this.opponents(side, 'building')[0] || { x: this.w * 0.5, y: this.h * 0.5 }) : null;
+    let fdx = 0, fdy = 0;
+    if (foe) {
+      const len = Math.hypot(foe.x - yard.x, foe.y - yard.y) || 1;
+      fdx = (foe.x - yard.x) / len;
+      fdy = (foe.y - yard.y) / len;
+    }
+    const rallies = buildings.filter(b => b.rally).map(b => b.rally);
+    let best = null, bestScore = Infinity;
     for (let r = 2; r <= 14; r++) {
       for (let dy = -r; dy <= r; dy++) {
         for (let dx = -r; dx <= r; dx++) {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
           const tx = yard.tx + dx, ty = yard.ty + dy;
-          if (this.canPlace(side, item, tx, ty)) return this.cmdPlace(side, tx, ty);
+          if (!this.canPlace(side, item, tx, ty)) continue;
+          const cx = tx + def.w * 0.5, cy = ty + def.h * 0.5;
+          let score = r * 2.2;
+          if (oreHint) {
+            score += Math.hypot(cx - (oreHint.x + 0.5), cy - (oreHint.y + 0.5)) * 3.0;
+          } else if (isDefense && foe) {
+            // 防御塔优先面向敌军方向（前出 4~9 格），绝不躲在建造厂身后
+            const rx = cx - yard.x, ry = cy - yard.y;
+            const rLen = Math.hypot(rx, ry) || 1;
+            const forward = (rx * fdx + ry * fdy) / rLen; // -1..+1
+            score += (1 - forward) * 14 + Math.abs(r - 6) * 1.4;
+          } else if (item === 'power' || item === 'npower' || item === 'radar') {
+            // 能源/科技建筑略偏向后翼，给前线与兵营/重工留通道
+            if (foe) {
+              const rx = cx - yard.x, ry = cy - yard.y;
+              const rLen = Math.hypot(rx, ry) || 1;
+              score += ((rx * fdx + ry * fdy) / rLen) * 2.0;
+            }
+          }
+          // 避开兵营/战车工厂集结点与出兵口，防止 [L] 一键落基把坦克卡死在门前
+          for (const ral of rallies) {
+            if (Math.hypot(cx - ral.x, cy - ral.y) < 2.4) score += 16;
+          }
+          if (score < bestScore) { bestScore = score; best = { tx, ty }; }
         }
       }
+      if (best && r >= (isDefense ? 8 : isRefinery ? 10 : 5)) break;
     }
-    return false;
+    return best ? this.cmdPlace(side, best.tx, best.ty) : false;
   }
 
   defaultRally(building) {
@@ -731,7 +768,18 @@ export class World {
     }
     if (nx.type === 'patrol') { u.order = nx; u.targetId = null; this.setPath(u, nx.x2, nx.y2); return true; }
     if (nx.type === 'guard' || nx.type === 'hold') { u.order = nx; u.path = null; u.targetId = null; return true; }
-    if (nx.type === 'harvest') { u.harvest = { state: 'idle', timer: 0 }; u.order = { type: 'harvest' }; return true; }
+    if (nx.type === 'harvest') {
+      if (Number.isFinite(nx.x) && Number.isFinite(nx.y)) {
+        const ore = findNearestOre(this, nx.x, nx.y, u.id, u.side);
+        if (ore) {
+          u.harvest = { state: 'toOre', oreTx: ore.x, oreTy: ore.y, timer: 0, prefX: ore.x + 0.5, prefY: ore.y + 0.5 };
+          u.order = { type: 'harvest' };
+          this.setPath(u, ore.x + 0.5, ore.y + 0.5);
+          return true;
+        }
+      }
+      u.harvest = { state: 'idle', timer: 0 }; u.order = { type: 'harvest' }; return true;
+    }
     return false;
   }
 
@@ -819,13 +867,25 @@ export class World {
   }
 
   cmdHarvest(side, ids, x, y, queued = false) {
+    const hasPoint = Number.isFinite(x) && Number.isFinite(y);
     for (const id of ids) {
       const u = this.entities.get(id);
       if (!u || u.type !== 'harvester' || u.side !== side || u.dead) continue;
-      if (queued && u.order && u.order.type !== 'idle' && u.order.type !== 'harvest') { this.queueOrder(u, { type: 'harvest' }); continue; }
+      if (queued && u.order && u.order.type !== 'idle' && u.order.type !== 'harvest') {
+        this.queueOrder(u, hasPoint ? { type: 'harvest', x, y } : { type: 'harvest' });
+        continue;
+      }
       u.oq = [];
-      u.harvest = { state: 'idle', timer: 0 };
-      u.order = { type: 'harvest' };
+      // V66 响应玩家右键指定矿区：精确派往点击点最近的矿脉并记忆首选矿场，直到该矿区采空才回退默认矿区
+      const ore = hasPoint ? findNearestOre(this, x, y, u.id, side) : null;
+      if (ore) {
+        u.harvest = { state: 'toOre', oreTx: ore.x, oreTy: ore.y, timer: 0, prefX: ore.x + 0.5, prefY: ore.y + 0.5, oreStallN: 0, oreStallX: u.x, oreStallY: u.y };
+        u.order = { type: 'harvest' };
+        this.setPath(u, ore.x + 0.5, ore.y + 0.5);
+      } else {
+        u.harvest = { state: 'idle', timer: 0 };
+        u.order = { type: 'harvest' };
+      }
     }
     if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids), unitClass: this.idsVoiceClass(ids) });
   }
@@ -1809,18 +1869,30 @@ export class World {
       if (this.power[side]?.low && yard && !this.sides[side].placing) {
         const head = yard.queue[0];
         if (head !== 'power' && head !== 'npower') {
+          // V66 保护玩家即将完工的建筑进度（>=70% 不强行清零，排在下一顺位）
+          const headNeed = head ? (BUILDINGS[head]?.buildTime || 10) * TICK_RATE : Infinity;
+          const keepHead = !!head && yard.progress >= headNeed * 0.7;
           const pIdx = yard.queue.findIndex(q => q === 'power' || q === 'npower');
           if (pIdx > 0) {
-            const [pItem] = yard.queue.splice(pIdx, 1);
-            yard.queue.unshift(pItem);
-            yard.progress = 0;
+            if (!keepHead) {
+              const [pItem] = yard.queue.splice(pIdx, 1);
+              yard.queue.unshift(pItem);
+              yard.progress = 0;
+            } else if (pIdx > 1) {
+              const [pItem] = yard.queue.splice(pIdx, 1);
+              yard.queue.splice(1, 0, pItem);
+            }
             continue;
           }
           if ((this.credits[side] || 0) >= BUILDINGS.power.cost && yard.queue.length < 6) {
             this.credits[side] -= BUILDINGS.power.cost;
             if (this.stats[side]) this.stats[side].spent += BUILDINGS.power.cost;
-            yard.queue.unshift('power');
-            yard.progress = 0;
+            if (keepHead) {
+              yard.queue.splice(1, 0, 'power');
+            } else {
+              yard.queue.unshift('power');
+              yard.progress = 0;
+            }
             continue;
           }
         }
@@ -1828,16 +1900,28 @@ export class World {
       const factory = blds.find(b => b.type === 'factory');
       const harvs = this.unitsOf(side).filter(u => u.type === 'harvester').length;
       if (harvs === 0 && factory && factory.queue[0] !== 'harvester') {
+        const headU = factory.queue[0];
+        const headUNeed = headU ? (UNITS[headU]?.buildTime || 10) * TICK_RATE : Infinity;
+        const keepHeadU = !!headU && factory.progress >= headUNeed * 0.7;
         const hIdx = factory.queue.indexOf('harvester');
         if (hIdx > 0) {
-          factory.queue.splice(hIdx, 1);
-          factory.queue.unshift('harvester');
-          factory.progress = 0;
+          if (!keepHeadU) {
+            factory.queue.splice(hIdx, 1);
+            factory.queue.unshift('harvester');
+            factory.progress = 0;
+          } else if (hIdx > 1) {
+            factory.queue.splice(hIdx, 1);
+            factory.queue.splice(1, 0, 'harvester');
+          }
         } else if (hIdx < 0 && (this.credits[side] || 0) >= UNITS.harvester.cost && factory.queue.length < 6) {
           this.credits[side] -= UNITS.harvester.cost;
           if (this.stats[side]) this.stats[side].spent += UNITS.harvester.cost;
-          factory.queue.unshift('harvester');
-          factory.progress = 0;
+          if (keepHeadU) {
+            factory.queue.splice(1, 0, 'harvester');
+          } else {
+            factory.queue.unshift('harvester');
+            factory.progress = 0;
+          }
         }
       }
     }
