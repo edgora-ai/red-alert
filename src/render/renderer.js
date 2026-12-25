@@ -3189,21 +3189,27 @@ export class Renderer {
 
   disposeModel(model, sharedMaterials = null) {
     model.traverse(m => {
-      if (!m.isMesh && !m.isSprite) return;
+      if (!m.isMesh && !m.isSprite && !m.isLine && !m.isLineSegments) return;
+      const mats = Array.isArray(m.material) ? m.material : (m.material ? [m.material] : []);
       if (m.isMesh && sharedMaterials) {
-        if (!sharedMaterials.has(m.material) && !m.material?.userData?.shared) m.material.dispose();
+        for (const mat of mats) {
+          if (mat && !sharedMaterials.has(mat) && !mat.userData?.shared) mat.dispose();
+        }
         return;
       }
-      if (!m.isSprite && m.geometry !== this.headlightGeo && m.geometry !== this.searchlightGeo && !m.geometry?.userData?.shared) {
+      if (!m.isSprite && m.geometry && m.geometry !== this.headlightGeo && m.geometry !== this.searchlightGeo && !m.geometry.userData?.shared) {
         m.geometry.dispose();
       }
-      if (m.material.map && m.material.map !== this.contactTex && m.material.map !== this.reticleTex
-        && m.material.map !== this.scorchTex && m.material.map !== this.moltenTex && m.material.map !== this.trackTex
-        && m.material.map !== this.headlightTex && m.material.map !== this.radarSweepTex
-        && m.material.map !== this.hitGlowTex && !m.material.map?.userData?.shared && !isHeroSharedTexture(m.material.map)) {
-        m.material.map.dispose();
+      for (const mat of mats) {
+        if (!mat) continue;
+        if (mat.map && mat.map !== this.contactTex && mat.map !== this.reticleTex
+          && mat.map !== this.scorchTex && mat.map !== this.moltenTex && mat.map !== this.trackTex
+          && mat.map !== this.headlightTex && mat.map !== this.radarSweepTex
+          && mat.map !== this.hitGlowTex && !mat.map.userData?.shared && !isHeroSharedTexture(mat.map)) {
+          mat.map.dispose();
+        }
+        if (!mat.userData?.shared) mat.dispose();
       }
-      if (!m.material?.userData?.shared) m.material.dispose();
     });
   }
 
@@ -5550,9 +5556,16 @@ export class Renderer {
       this.scene.remove(layer);
       layer.traverse(m => {
         if (m.isInstancedMesh) m.dispose();
-        m.geometry?.dispose(); m.material?.map?.dispose(); m.material?.dispose();
+        if (m.geometry && !m.geometry.userData?.shared) m.geometry.dispose();
+        const mats = Array.isArray(m.material) ? m.material : (m.material ? [m.material] : []);
+        for (const mat of mats) {
+          if (!mat) continue;
+          if (mat.map && !mat.map.userData?.shared) mat.map.dispose();
+          if (!mat.userData?.shared) mat.dispose();
+        }
       });
     }
+    this.arena = null;
     for (const entry of this.bridgeVisuals ?? []) {
       this._clearBridgeDebris(entry);
       for (const m of entry.ruinedExtra ?? []) {
@@ -5600,8 +5613,25 @@ export class Renderer {
     this.pingMeshes?.clear();
     for (const m of this.smokeMeshes?.values() ?? []) { this.scene.remove(m); this.disposeModel(m); }
     this.smokeMeshes?.clear();
-    for (const m of this.dangerPool ?? []) { this.scene.remove(m.g); this.disposeModel(m.g); }
+    for (const m of this.dangerPool ?? []) {
+      this.scene.remove(m.g);
+      this.disposeModel(m.g);
+      if (m.labelSp) {
+        this.scene.remove(m.labelSp);
+        m.labelSp.material?.map?.dispose();
+        m.labelSp.material?.dispose();
+      }
+    }
     if (this.dangerPool) this.dangerPool.length = 0;
+    if (this.qGroup) {
+      for (let i = this.qGroup.children.length - 1; i >= 0; i--) {
+        const c = this.qGroup.children[i];
+        this.qGroup.remove(c);
+        if (c.geometry && c.geometry !== this._qWpGeo && c.geometry !== this._qDotGeo) c.geometry.dispose();
+        if (c.material && !this._qKeepMats?.has(c.material)) c.material.dispose();
+      }
+      this._qLastSig = '';
+    }
     for (const m of this.wildfireMeshes?.values() ?? []) { this._disposeWildfire(m); }
     this.wildfireMeshes?.clear();
     for (const m of this.stumpMeshes?.values() ?? []) { this.scene.remove(m); this.disposeModel(m); }
@@ -7260,6 +7290,7 @@ export class Renderer {
     }
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.userData.shared = true;
     this._livingIconTexCache.set(key, tex);
     return tex;
   }

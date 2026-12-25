@@ -57,14 +57,14 @@ export const WEATHER_PRESETS = {
 
 // 3D 动态飞流瀑布着色器（高速倾泻水帘 + 顶缘亮沫 + 底端白雾 + 世界迷雾严格同步）
 function makeWaterfallMaterial(fogUniforms) {
-  return new THREE.ShaderMaterial({
+  const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
     uniforms: {
       uTime: { value: 0 },
       uLightMul: { value: new THREE.Color(0.92, 0.96, 1.0) },
-      uFogMap: fogUniforms.uFogMap,
+      uFogMap: { value: null },
       uFogWorldSize: fogUniforms.uFogWorldSize,
     },
     vertexShader: /* glsl */`
@@ -113,18 +113,21 @@ function makeWaterfallMaterial(fogUniforms) {
         gl_FragColor = vec4(col, alpha * smoothstep(0.04, 0.22, vis));
       }`,
   });
+  // V71: 构造后再共享 uFogMap 引用，避免 ShaderMaterial/UniformsUtils.clone 复制 Texture 导致 WebGLTextures usedTimes>1 永不释放
+  mat.uniforms.uFogMap = fogUniforms.uFogMap;
+  return mat;
 }
 
 // 瀑底翻滚浪花环着色器
 function makePlungePoolMaterial(fogUniforms) {
-  return new THREE.ShaderMaterial({
+  const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
     uniforms: {
       uTime: { value: 0 },
       uLightMul: { value: new THREE.Color(0.92, 0.96, 1.0) },
-      uFogMap: fogUniforms.uFogMap,
+      uFogMap: { value: null },
       uFogWorldSize: fogUniforms.uFogWorldSize,
     },
     vertexShader: /* glsl */`
@@ -161,11 +164,13 @@ function makePlungePoolMaterial(fogUniforms) {
         gl_FragColor = vec4(col, alpha * smoothstep(0.05, 0.25, vis));
       }`,
   });
+  mat.uniforms.uFogMap = fogUniforms.uFogMap;
+  return mat;
 }
 
 // 丁达尔斜射景光着色器（柔和体积光束，零硬边，不干扰战场清晰度）
 function makeSunbeamMaterial(fogUniforms) {
-  return new THREE.ShaderMaterial({
+  const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
@@ -174,7 +179,7 @@ function makeSunbeamMaterial(fogUniforms) {
       uTime: { value: 0 },
       uColor: { value: new THREE.Color(0xffe0a8) },
       uOpacity: { value: 0.13 },
-      uFogMap: fogUniforms.uFogMap,
+      uFogMap: { value: null },
       uFogWorldSize: fogUniforms.uFogWorldSize,
     },
     vertexShader: /* glsl */`
@@ -205,6 +210,8 @@ function makeSunbeamMaterial(fogUniforms) {
         gl_FragColor = vec4(uColor, a);
       }`,
   });
+  mat.uniforms.uFogMap = fogUniforms.uFogMap;
+  return mat;
 }
 
 export class ScenicWorld {
@@ -248,9 +255,13 @@ export class ScenicWorld {
       this.group.remove(ch);
       ch.traverse(o => {
         if (o.isMesh || o.isLine || o.isLineSegments) {
-          o.geometry?.dispose();
-          if (Array.isArray(o.material)) o.material.forEach(m => m.dispose());
-          else o.material?.dispose();
+          if (o.geometry && !o.geometry.userData?.shared) o.geometry.dispose();
+          const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+          for (const m of mats) {
+            if (!m) continue;
+            if (m.map && !m.map.userData?.shared) m.map.dispose();
+            if (!m.userData?.shared) m.dispose();
+          }
         }
       });
     }
