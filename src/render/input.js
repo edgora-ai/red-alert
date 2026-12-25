@@ -449,18 +449,30 @@ export class Input {
     const buildings = this.selectedBuildings();
     if (!units.length && !buildings.length) return;
 
-    // 只选中生产建筑：右键批量设集结点（Shift+右键或 A+右键设为「攻击移动」前线突击集结点！）
+    // 只选中生产建筑：右键批量设集结点（右键友军单位=动态跟随增援，右键矿区=矿车分矿集结，Shift/A+右键=攻击移动突击集结）
     if (!units.length && buildings.length) {
       let set = 0;
-      const isAssault = !!(queued || this.attackMove);
+      const rallyTarget = this.pickAt(wx, wy);
+      const followUnit = rallyTarget && rallyTarget.kind === 'unit' && !rallyTarget.dead && w.allied(me, rallyTarget.side) ? rallyTarget : null;
+      const isOreRally = !followUnit && w.tileAt(Math.floor(wx), Math.floor(wy)) === T.ORE;
+      const isAssault = !!(queued || this.attackMove || followUnit);
       for (const b of buildings) {
         if (BUILDINGS[b.type]?.produces) {
-          w.issueCommand(me, { type: 'rally', id: b.id, x: wx, y: wy, attackMove: isAssault });
+          w.issueCommand(me, {
+            type: 'rally',
+            id: b.id,
+            x: followUnit ? followUnit.x : wx,
+            y: followUnit ? followUnit.y : wy,
+            attackMove: isAssault,
+            followId: followUnit ? followUnit.id : null,
+            oreRally: isOreRally && b.type === 'factory',
+          });
           set++;
         }
       }
       if (set) {
-        this.game.markers.push({ x: wx, y: wy, type: isAssault ? 'attack' : 'move', ttl: 30, max: 30 });
+        const markerType = (followUnit || isOreRally) ? 'special' : (isAssault ? 'attack' : 'move');
+        this.game.markers.push({ x: followUnit ? followUnit.x : wx, y: followUnit ? followUnit.y : wy, type: markerType, ttl: 30, max: 30 });
         if (this.attackMove) { this.attackMove = false; this.updateCursorState(); }
         return;
       }
@@ -508,6 +520,21 @@ export class Input {
         const others = ids.filter(id => !engIds.includes(id));
         if (others.length) w.issueCommand(me, { type: 'move', ids: others, x: wx, y: wy, queued });
         this.game.markers.push({ x: target.x, y: target.y, type: 'special', ttl: 30, max: 30 });
+        return;
+      }
+    }
+
+    // V74 英雄右键友方激光塔/磁暴线圈 → 自动靠拢进入超频充能范围（凌霄→激光塔 / 沃尔科夫→磁暴线圈）
+    if (target && target.kind === 'building' && w.allied(me, target.side)
+      && (target.type === 'laser' || target.type === 'tesla')) {
+      const matchHero = target.type === 'tesla' ? 'volkov' : 'vanguard';
+      const heroIds = units.filter(u => u.type === matchHero).map(u => u.id);
+      if (heroIds.length) {
+        w.issueCommand(me, { type: 'move', ids: heroIds, x: target.x, y: target.y, queued });
+        const others = ids.filter(id => !heroIds.includes(id));
+        if (others.length) w.issueCommand(me, { type: 'move', ids: others, x: wx, y: wy, queued });
+        this.game.markers.push({ x: target.x, y: target.y, type: 'special', ttl: 30, max: 30 });
+        this.renderer?.livingActors?.onEntitySpoke?.(units[0], this.renderer.livingContext?.(this.sound));
         return;
       }
     }
@@ -987,6 +1014,21 @@ export class Input {
       w.messages.push({ side: me, text: `✦ 已夺取编入第 ${digit} 编队（已从原编队剥离）`, ttl: 95 });
     }
     return true;
+  }
+
+  // V74 BAR 风格增援自动归队：当产线集结点跟随某编队内前线单位时，新出厂增援自动并入对应数字编队
+  autoAssignReinforcement(unitId, followId) {
+    if (unitId == null || followId == null) return false;
+    const u = this.world?.entities.get(unitId);
+    if (!u || u.dead || u.side !== this.world.localSide) return false;
+    let joined = false;
+    for (const k of Object.keys(this.groups)) {
+      const arr = this.groups[k];
+      if (!arr?.length || !arr.includes(followId) || arr.includes(unitId)) continue;
+      arr.push(unitId);
+      joined = true;
+    }
+    return joined;
   }
 
   selectControlGroup(k, forceFocus = false) {

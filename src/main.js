@@ -1321,6 +1321,9 @@ function boot() {
           musicTheme,
         });
         for (const e of world.events) {
+          if (e.unitId != null && e.followId != null) {
+            input?.autoAssignReinforcement?.(e.unitId, e.followId);
+          }
           if (e.type === 'streak') {
             ui?.showStreak(e.label, e.sub, e.tier);
           }

@@ -610,9 +610,19 @@ export function translateZhToEn(text) {
   if (mWaveClear) return `✦ WAVE ${mWaveClear[1]} CLEARED · +$${mWaveClear[2]}`;
   const mWaveDraft = text.match(/^✦ 第 (\d+) 波清场 · 肉鸽强化三选一$/);
   if (mWaveDraft) return `✦ WAVE ${mWaveDraft[1]} CLEARED · ROGUELIKE DRAFT`;
-  // V73 职业编队夺取提示
+  // V73-V74 职业编队夺取 & 动态集结提示
   const mSteal = text.match(/^✦ 已夺取编入第 (\d) 编队（已从原编队剥离）$/);
   if (mSteal) return `✦ Stolen into Group #${mSteal[1]} (detached from previous groups)`;
+  const mFollowRally = text.match(/^🚩 (.+?)集结点已跟随「(.+?)」（出兵自动增援并归队）$/);
+  if (mFollowRally) {
+    const bNm = mFollowRally[1] === '兵营' ? 'Barracks' : mFollowRally[1] === '战车工厂' ? 'War Factory' : 'Facility';
+    return `🚩 ${bNm} rally locked onto frontline unit (auto-reinforce)`;
+  }
+  const mOreRally = text.match(/^⛏ (.+?)集结点已定向至指定矿区（新矿车自动前往）$/);
+  if (mOreRally) {
+    const bNm = mOreRally[1] === '战车工厂' ? 'War Factory' : 'Facility';
+    return `⛏ ${bNm} ore rally set (new harvesters auto-route)`;
+  }
 
   const mWaveLoss = text.match(/^防线失守 · 成功守过 (\d+) 波$/);
   if (mWaveLoss) return `Base Overrun · Survived ${mWaveLoss[1]} Waves`;

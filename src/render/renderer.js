@@ -6202,7 +6202,10 @@ export class Renderer {
         slot = { line, lineMat, beacon, flag, flagMat, tipMat, ring, ringMat };
         this.rallyPool.push(slot);
       }
-      const rx = b.rally.x, ry = b.rally.y;
+      const followEnt = b.rally.followId != null ? w.entities.get(b.rally.followId) : null;
+      const following = !!(followEnt && !followEnt.dead);
+      const rx = following ? followEnt.x : b.rally.x;
+      const ry = following ? followEnt.y : b.rally.y;
       const distR = Math.hypot(rx - b.x, ry - b.y);
       const archH = Math.min(1.05, distR * 0.055);
       const posAttr = slot.line.geometry.attributes.position;
@@ -6215,8 +6218,9 @@ export class Renderer {
       }
       posAttr.needsUpdate = true;
       const assault = !!b.rally.attackMove;
-      const rCol = assault ? 0xff6e3a : 0x5ef29e;
-      const tipCol = assault ? 0xffc670 : 0xc6ffe2;
+      const isOre = !!b.rally.oreRally;
+      const rCol = following ? 0x46f0ff : isOre ? 0xffd659 : assault ? 0xff6e3a : 0x5ef29e;
+      const tipCol = following ? 0xc8fbff : isOre ? 0xfff2b2 : assault ? 0xffc670 : 0xc6ffe2;
       slot.lineMat.color.setHex(rCol);
       slot.flagMat.color.setHex(rCol);
       slot.tipMat.color.setHex(tipCol);
