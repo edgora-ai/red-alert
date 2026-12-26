@@ -117,6 +117,28 @@ export function evacuateGarrison(world, side, b, collapse = false) {
   return deployed;
 }
 
+// V175 选择性单兵撤出堡垒（保留其余驻军火力，支持残血抽调回医或精准换防，100% 确定性）
+export function evacuateGarrisonOne(world, side, b, idx) {
+  if (!b || b.kind !== 'building' || b.dead || !b.garrison?.length) return null;
+  if (side && b.side !== side) return null;
+  if (!Number.isInteger(idx) || idx < 0 || idx >= b.garrison.length) return null;
+  const pt = findExitSpots(world, b.x, b.y, 1, 4)[0] || nearestOpen(world, Math.floor(b.x), Math.floor(b.y), 5, false);
+  if (!pt) return null;
+  const [snap] = b.garrison.splice(idx, 1);
+  const x = pt.x > Math.floor(pt.x) ? pt.x : pt.x + 0.5;
+  const y = pt.y > Math.floor(pt.y) ? pt.y : pt.y + 0.5;
+  const u = restoreUnit(world, snap, x, y, 1);
+  if (b.garrison.length === 0) {
+    b.side = 'neutral';
+    world.fogVersion++;
+  }
+  world.fx.push({ type: 'pulse', side: side || snap.side || 'neutral', x: b.x, y: b.y, r: 1.3, ttl: 12, max: 12 });
+  if (side === world.humanSide) {
+    world.events.push({ type: 'move', heavy: false, unitClass: 'inf' });
+  }
+  return u;
+}
+
 // 烈焰喷火兵 / 幽灵狙击手清楼克制：无视掩体直接击杀堡垒内驻军
 export function clearGarrisonOccupants(world, b, count, src, kind = 'flame') {
   if (!b || !b.garrison?.length || count <= 0) return 0;
@@ -278,6 +300,32 @@ export function unloadTransport(world, side, t, killed = false) {
     world.events.push({ type: 'move', heavy: true });
   }
   return deployed;
+}
+
+// V175 选择性单兵卸载两栖登陆艇（如仅放工程兵占油井，坦克继续留艇机动，100% 确定性）
+export function unloadTransportOne(world, side, t, idx) {
+  if (!t || t.kind !== 'unit' || t.dead || !t.cargo?.length) return null;
+  if (side && t.side !== side) return null;
+  if (!Number.isInteger(idx) || idx < 0 || idx >= t.cargo.length) return null;
+  if (!isNearLandShore(world, t.x, t.y, 2)) {
+    if (side === world.humanSide) {
+      world.messages.push({ side, text: '请驶近陆地海岸再卸载部队', ttl: 90 });
+      world.events.push({ type: 'error' });
+    }
+    return null;
+  }
+  const pt = findExitSpots(world, t.x, t.y, 1, 4)[0] || nearestOpen(world, Math.floor(t.x), Math.floor(t.y), 4, false);
+  if (!pt) return null;
+  const [snap] = t.cargo.splice(idx, 1);
+  const x = pt.x > Math.floor(pt.x) ? pt.x : pt.x + 0.5;
+  const y = pt.y > Math.floor(pt.y) ? pt.y : pt.y + 0.5;
+  const u = restoreUnit(world, snap, x, y, 1);
+  u.dir = t.dir;
+  world.fx.push({ type: 'pulse', side: t.side, x: t.x, y: t.y, r: 1.25, ttl: 12, max: 12 });
+  if (side === world.humanSide) {
+    world.events.push({ type: 'move', heavy: !UNITS[u.type]?.inf });
+  }
+  return u;
 }
 
 // ================== 3. 逐帧进驻/登艇移动推进 ==================

@@ -25,7 +25,8 @@ import {
 } from './terrainOps.js';
 import { computeFormationSlots } from './formation.js';
 import {
-  canUnitGarrison, canUnitEmbark, evacuateGarrison, unloadTransport,
+  canUnitGarrison, canUnitEmbark, evacuateGarrison, evacuateGarrisonOne,
+  unloadTransport, unloadTransportOne,
   isNearLandShore, findNearestShoreTile,
   updateGarrisonAndTransportOrder, updateGarrisonFire,
 } from './garrison.js';
@@ -468,6 +469,7 @@ export class World {
       case 'escort': return this.cmdEscort(side, cmd.ids, cmd.targetId, cmd.queued);
       case 'deploy': return this.cmdDeploy(side, cmd.ids);
       case 'unloadAt': return this.cmdUnloadAt(side, cmd.ids, cmd.x, cmd.y, !!cmd.queued);
+      case 'unloadOne': return this.cmdUnloadOne(side, cmd.id, cmd.index);
       case 'stop': return this.cmdStop(side, cmd.ids);
       case 'rally': return cmd.clear ? this.cmdClearRally(side, cmd.id) : this.cmdRally(side, cmd.id, cmd.x, cmd.y, !!cmd.attackMove, cmd.followId ?? null, !!cmd.oreRally);
       case 'clearRally': return this.cmdClearRally(side, cmd.id);
@@ -1340,6 +1342,14 @@ export class World {
   }
 
   // PR #25 一键撤离堡垒或卸载登陆艇
+  cmdUnloadOne(side, id, index) {
+    const e = this.entities.get(id);
+    if (!e || e.dead || e.side !== side) return null;
+    if (e.kind === 'building') return evacuateGarrisonOne(this, side, e, index);
+    if (e.kind === 'unit') return unloadTransportOne(this, side, e, index);
+    return null;
+  }
+
   cmdEvacuate(side, ids) {
     let any = false;
     for (const id of ids || []) {

@@ -1243,6 +1243,28 @@ export function computeControlGroupSummary(world, groups, selection, localSide =
   return out;
 }
 
+// V175 纯函数：构建城市堡垒驻军 / 两栖气垫艇载员单兵清单芯片（严守战争迷雾，支持一键单兵撤离/卸载）
+export function buildPassengerChips(world, e, en = false) {
+  if (!world || !e || e.dead) return [];
+  if (!world.observing && !world.replaying && !world.allied(world.localSide, e.side)) return [];
+  const list = e.kind === 'building' ? e.garrison : e.cargo;
+  if (!list?.length) return [];
+  return list.map((snap, index) => {
+    const def = UNITS[snap.type];
+    const label = locItemName(snap.type, def?.name || snap.type, en);
+    const hpPct = Math.max(1, Math.min(100, Math.round((snap.hp * 100) / Math.max(1, snap.maxHp || def?.hp || 1))));
+    return {
+      index,
+      type: snap.type,
+      label,
+      hpPct,
+      level: snap.level || 0,
+      kills: snap.kills || 0,
+      weight: snap.weight || 1,
+    };
+  });
+}
+
 // V171 纯函数：底部统一战术指挥坞单选实体的标题与实时遥测摘要（含 [⏸ HOLD] / ⚡ EMP Ns / 🛡 IRON Ns 读秒，零 DOM 依赖）
 export function formatDockSingleStatus(world, e, en = false) {
   if (!world || !e || e.dead) return { title: '', meta: '' };
@@ -1813,6 +1835,21 @@ export class UI {
           this._selSingleHtml = '';
           this.updateSelInfo();
           this.updateDock();
+          return;
+        }
+        const unloadOneChip = e.target?.closest?.('.sel-pax-chip[data-unload-entity]');
+        if (unloadOneChip) {
+          if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+          const id = Number(unloadOneChip.dataset.unloadEntity);
+          const index = Number(unloadOneChip.dataset.unloadIdx);
+          if (Number.isFinite(id) && Number.isFinite(index)) {
+            this.game.userPlay = true;
+            this.world.issueCommand(this.world.localSide, { type: 'unloadOne', id, index });
+            this.sound?.play?.({ type: 'click' });
+            this._selSingleHtml = '';
+            this.updateSelInfo();
+            this.updateDock();
+          }
           return;
         }
         const deployBtn = e.target?.closest?.('.sel-loop-btn[data-deploy-id]');
@@ -3322,6 +3359,14 @@ export class UI {
           ? `<br><span style="color:#7ef9ff">🏰 ${en ? `Garrisoned ${occ}/${cap} (+2.2 RNG · -35% DMG) · Press ${dk} to Evacuate` : `已驻守 ${occ}/${cap} 名步兵（射程 +2.2 · 减伤 35%）· 按 ${dk} 撤离`}</span>`
           : `<br><span style="color:#ffd866">🏰 ${en ? `Urban Bunker (0/${cap}): Right-click with Infantry to garrison` : `城市战术堡垒（0/${cap}）：选中步兵右键即可进驻控场`}</span>`;
         if (occ > 0 && e.side === this.world.localSide && !this.world.observing && !this.world.replaying) {
+          const pax = buildPassengerChips(this.world, e, en);
+          if (pax.length) {
+            html += `<div class="sel-pax-chips">${pax.map(p => {
+              const barCol = p.hpPct > 55 ? '#5ef29e' : p.hpPct > 28 ? '#ffd166' : '#ff6254';
+              const vet = p.level > 0 ? `<em>★${p.level + 1}</em>` : '';
+              return `<button type="button" class="sel-pax-chip" data-unload-entity="${e.id}" data-unload-idx="${p.index}" title="${en ? `Click to evacuate ${p.label} (${p.hpPct}% HP) individually` : `点击单独撤出 ${p.label}（${p.hpPct}% 血量）`}">${p.label}${vet} <span class="pax-exit">↗</span><i style="width:${p.hpPct}%;background:${barCol}"></i></button>`;
+            }).join('')}</div>`;
+          }
           html += `<div class="sel-prod-bar"><button type="button" class="sel-loop-btn on" data-deploy-id="${e.id}" title="${en ? 'Evacuate all garrisoned infantry immediately [D]' : '立即全员撤离掩体投入战斗 [D]'}">🏰 ${en ? `Evacuate (${occ}) [${dk}]` : `全员撤离 (${occ}) [${dk}]`}</button></div>`;
         }
       }
@@ -3331,6 +3376,14 @@ export class UI {
         const dk = keyLabel(binds, 'deploy');
         html += `<br><span style="color:#7ef9ff">🚤 ${en ? `Amphibious Cargo ${used}/${cap}${used ? ` · Press ${dk} near shore to Unload` : ' · Right-click with ground units to board'}` : `两栖载员 ${used}/${cap}${used ? ` · 靠岸按 ${dk} 抢滩卸载` : ' · 选中地面部队右键登艇'}`}</span>`;
         if (e.side === this.world.localSide && !this.world.observing && !this.world.replaying) {
+          const pax = buildPassengerChips(this.world, e, en);
+          if (pax.length) {
+            html += `<div class="sel-pax-chips">${pax.map(p => {
+              const barCol = p.hpPct > 55 ? '#5ef29e' : p.hpPct > 28 ? '#ffd166' : '#ff6254';
+              const vet = p.level > 0 ? `<em>★${p.level + 1}</em>` : '';
+              return `<button type="button" class="sel-pax-chip" data-unload-entity="${e.id}" data-unload-idx="${p.index}" title="${en ? `Click to unload ${p.label} (${p.hpPct}% HP) individually near shore` : `点击近岸单独卸载 ${p.label}（${p.hpPct}% 血量）`}">${p.label}${vet} <span class="pax-exit">↗</span><i style="width:${p.hpPct}%;background:${barCol}"></i></button>`;
+            }).join('')}</div>`;
+          }
           const idleGuards = this.world.unitsOf(e.side).filter(u => u.weapon && u.id !== e.id && (!u.order || u.order.type === 'idle') && !(u.oq?.length)).length;
           const unloadBtn = used > 0
             ? `<button type="button" class="sel-loop-btn on" data-deploy-id="${e.id}" title="${en ? 'Unload embarked troops onto nearby shore [D]' : '立即向近岸卸载全部载员 [D]'}">🚤 ${en ? `Unload (${e.cargo?.length || 0}) [${dk}]` : `抢滩卸载 (${e.cargo?.length || 0}) [${dk}]`}</button>`
