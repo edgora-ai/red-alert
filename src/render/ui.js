@@ -2887,6 +2887,17 @@ export class UI {
     this.update();
   }
 
+  setWorld(nextWorld) {
+    this.world = nextWorld;
+    this.scoreboard?.setWorld?.(nextWorld);
+    this.minedHist = [];
+    this._selSingleHtml = '';
+    this._selMultiSig = '';
+    this._alertSig = '';
+    this._advSig = '';
+    this.lastGroupKey = '';
+  }
+
   refreshLanguage() {
     this.rebuildGrid();
     this.syncKeybindLabels();
@@ -3132,6 +3143,7 @@ export class UI {
         `<span class="bcount" style="display:none"></span><span class="block"></span><span class="bprog"></span>`);
       // 左键下单（Shift=×5；V84 若前置未解锁则自动切至对应建造页并脉冲高亮根前置项！），右键取消一个
       btn.onclick = (e) => {
+        if (this.world.observing || this.world.replaying || this.world.winner) return;
         this.game.userPlay = true;
         const me = this.world.localSide;
         const jump = resolvePrereqJumpTarget(this.world, me, item);
@@ -3154,7 +3166,12 @@ export class UI {
         }
         this.world.issueCommand(me, { type: 'produce', item, n: e.shiftKey ? 5 : 1 });
       };
-      btn.oncontextmenu = e => { e.preventDefault(); this.game.userPlay = true; this.world.issueCommand(this.world.localSide, { type: 'cancelProduce', item, n: e.shiftKey ? 5 : 1 }); };
+      btn.oncontextmenu = e => {
+        e.preventDefault();
+        if (this.world.observing || this.world.replaying || this.world.winner) return;
+        this.game.userPlay = true;
+        this.world.issueCommand(this.world.localSide, { type: 'cancelProduce', item, n: e.shiftKey ? 5 : 1 });
+      };
       // 工具提示
       btn.onmouseenter = e => this.showTip(item, e);
       btn.onmousemove = e => this.moveTip(e);

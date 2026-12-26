@@ -1,6 +1,6 @@
 // PR #16 新手 90 秒零门槛互动引导教练（非阻塞式，检测真实玩家操作推进，可随时跳过/重开，支持中英双语）
 
-import { dict } from '../i18n.js';
+import { dict, isEn } from '../i18n.js';
 
 const ONBOARD_KEY = 'fw-onboard-v1';
 
@@ -71,7 +71,7 @@ export class OnboardingCoach {
     if (this.skipBtn) this.skipBtn.onclick = () => this.dismiss();
     if (this.doneBtn) this.doneBtn.onclick = () => this.complete();
 
-    if (enabled && !world?.observing && (force || !isOnboardingDone(this.storage))) {
+    if (enabled && !world?.observing && !world?.replaying && (force || !isOnboardingDone(this.storage))) {
       this.start();
     } else {
       this.hide();
@@ -135,7 +135,7 @@ export class OnboardingCoach {
     const d = dict();
     const loc = d.onboardSteps?.[step.id];
     const isRift = !!this.world?.rift;
-    const isEnLang = d.onboardSkip === 'Skip';
+    const isEnLang = isEn();
     this.clearHighlight();
     if (this.card) this.card.hidden = false;
     if (this.stepEl) this.stepEl.textContent = d.onboardHeader(this.index + 1, ONBOARD_STEPS.length);
@@ -175,8 +175,8 @@ export class OnboardingCoach {
   }
 
   update() {
-    if (!this.active || !this.world || this.world.winner || this.world.observing) {
-      if (this.active && (this.world?.winner || this.world?.observing)) this.hide();
+    if (!this.active || !this.world || this.world.winner || this.world.observing || this.world.replaying) {
+      if (this.active && (this.world?.winner || this.world?.observing || this.world?.replaying)) this.hide();
       return;
     }
     const w = this.world;
