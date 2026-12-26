@@ -1002,11 +1002,17 @@ export function computeEffectiveBuildTimeSec(world, side, item) {
   return { baseSec, effSec, rate: Math.round(rate * 100) / 100, lowPower, lines };
 }
 
-// V169 纯函数：工具提示智能避让定位（靠近视口右缘自动左翻，确保不遮挡右侧栏与 [F6] T3 科技树节点）
-export function computeTooltipPosition(clientX, clientY, tipW = 244, tipH = 160, vw = 1280, vh = 720) {
+// V169/V183 纯函数：工具提示智能避让定位（靠近视口右缘自动左翻、靠近底缘自动上翻，绝不遮挡底部 #cmdDock 与右侧栏）
+export function computeTooltipPosition(clientX, clientY, tipW = 244, tipH = 160, vw = 1280, vh = 720, anchorTop = null) {
   const rawX = clientX + 14;
-  const x = rawX + tipW > vw - 12 ? Math.max(12, clientX - tipW - 14) : Math.max(12, rawX);
-  const y = Math.max(12, Math.min(clientY + 10, vh - tipH - 12));
+  const rawY = clientY + 10;
+  const flipUp = rawY + tipH > vh - 12;
+  const x = flipUp && typeof anchorTop === 'number'
+    ? Math.max(12, Math.min(Math.round(clientX - tipW * 0.5), vw - tipW - 12))
+    : (rawX + tipW > vw - 12 ? Math.max(12, clientX - tipW - 14) : Math.max(12, rawX));
+  const y = flipUp
+    ? Math.max(12, Math.round((typeof anchorTop === 'number' ? anchorTop - 10 : clientY - 18) - tipH))
+    : Math.max(12, rawY);
   return { x, y };
 }
 
@@ -3096,6 +3102,8 @@ export class UI {
   moveTip(e) {
     const tip = this.el.tooltip;
     if (!tip || !e) return;
+    const dockEl = e.currentTarget?.closest?.('#cmdDock');
+    const anchorTop = dockEl?.getBoundingClientRect ? dockEl.getBoundingClientRect().top : null;
     const { x, y } = computeTooltipPosition(
       e.clientX,
       e.clientY,
@@ -3103,6 +3111,7 @@ export class UI {
       tip.offsetHeight || 160,
       typeof window !== 'undefined' ? window.innerWidth : 1280,
       typeof window !== 'undefined' ? window.innerHeight : 720,
+      anchorTop,
     );
     tip.style.left = x + 'px';
     tip.style.top = y + 'px';

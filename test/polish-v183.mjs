@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES, POWERS, TICK_RATE } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { buildCmdPowerTooltipHtml, buildHeroSkillTooltipHtml } from '../src/render/ui.js';
+import { buildCmdPowerTooltipHtml, buildHeroSkillTooltipHtml, computeTooltipPosition } from '../src/render/ui.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 
@@ -45,4 +45,9 @@ test('V183: buildHeroSkillTooltipHtml 覆盖全部 6 大英雄/旗舰终极技�
   const stunEn = buildHeroSkillTooltipHtml(w, titan, 'W', true);
   assert.ok(stunEn.includes('EMP Stunned (3s)'));
   assert.equal(CJK.test(stunEn), false);
+
+  // 悬停底部 #cmdDock 按钮时，#tooltip 自动上翻至 #cmdDock 顶缘上方 10px，绝不遮挡按钮本身
+  const dockPos = computeTooltipPosition(600, 680, 244, 150, 1280, 720, 646);
+  assert.ok(dockPos.y + 150 <= 636, `Dock tooltip floats strictly above #cmdDock (y=${dockPos.y})`);
+  assert.ok(dockPos.x >= 12 && dockPos.x + 244 <= 1268, 'Dock tooltip horizontally clamped inside 720p');
 });
