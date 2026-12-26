@@ -1243,6 +1243,104 @@ export function computeControlGroupSummary(world, groups, selection, localSide =
   return out;
 }
 
+// V177 纯函数：单选详情栏 (#selinfo) 实时状态倒计时徽章集合（统一覆盖单位与建筑 EMP/铁幕/冲锋/超频/暂挂/断电/掩体/破甲/压制）
+export function collectSelectionStatusBadges(world, e, en = false) {
+  if (!world || !e || e.dead) return [];
+  const out = [];
+  if ((e.stun || 0) > 0) {
+    const s = Math.ceil(e.stun / TICK_RATE);
+    out.push({ color: '#68c8ff', text: en ? `⚡ EMP ${s}s` : `⚡ EMP 瘫痪 ${s}s` });
+  }
+  if ((e.ironCurtain || 0) > 0) {
+    const s = Math.ceil(e.ironCurtain / TICK_RATE);
+    out.push({ color: '#ff667e', text: en ? `🛡 Iron Curtain ${s}s (-70%)` : `🛡 铁幕 ${s}s (-70%)` });
+  }
+  if ((e.juggernaut || 0) > 0) {
+    const s = Math.ceil(e.juggernaut / TICK_RATE);
+    out.push({ color: '#ff6a42', text: en ? `🔥 Fusion Rush ${s}s` : `🔥 聚变冲锋 ${s}s` });
+  }
+  if ((e.overclock || 0) > 0) {
+    const s = Math.ceil(e.overclock / TICK_RATE);
+    out.push({ color: '#ffd866', text: en ? `⚡ Overclock ${s}s` : `⚡ 超频 ${s}s` });
+  }
+  if (e.kind === 'building' && e.poweredOff) {
+    out.push({ color: '#ffbe4d', text: en ? '⏻ Powered Off' : '⏻ 已断电' });
+  } else if (e.kind === 'building' && e.prodPaused) {
+    out.push({ color: '#ffd166', text: en ? '⏸ On Hold' : '⏸ 生产暂挂' });
+  }
+  if (entityOnHighGround(world, e)) {
+    out.push({ color: '#7ef7b2', text: en ? '⛰ High Ground (+15% RNG / +12% DMG)' : '⛰ 高地优势 (+15%射程 / +12%伤)' });
+  }
+  if (unitInCraterCover(world, e)) {
+    out.push({ color: '#5effb8', text: en ? '🕳 Crater Cover (-25% DMG / -35% Pin)' : '🕳 弹坑掩体 (-25%伤 / -35%压制)' });
+  }
+  if (e.sieged) out.push({ color: '#ffbe4d', text: en ? '⚙ Sieged' : '⚙ 已架设' });
+  if ((e.overcharged || 0) > 0) out.push({ color: '#6df2ff', text: en ? '⚡ Turret Boost +35%' : '⚡ 高压超频 +35%' });
+  if ((e.scrapLevel || 0) > 0) out.push({ color: '#ffcb52', text: en ? `⚙ Scrap Lv${e.scrapLevel}` : `⚙ 废料改装 Lv${e.scrapLevel}` });
+  if ((e.shred || 0) > 0) out.push({ color: '#ff7b4a', text: en ? `🔥 Shred ×${e.shred}` : `🔥 破甲 ×${e.shred}` });
+  if ((e.suppressed || 0) > 0) out.push({ color: '#ffd166', text: en ? '▼ Suppressed' : '▼ 火力压制' });
+  return out;
+}
+
+// V176 纯函数：计算侧栏建造卡实时余电、排队计数、进度与暂挂/断电态（精准排除手动断电建筑，零 DOM 依赖）
+export function computeBuildGridCardMeta(world, side = world?.localSide) {
+  const counts = new Map();
+  const progress = new Map();
+  const lowestQueuedPower = new Map();
+  const itemStates = new Map(); // item -> { active: bool, hold: bool, offline: bool }
+  if (!world || !side) return { sparePower: 0, counts, progress, lowestQueuedPower, holdState: new Map() };
+  const buildings = world.buildingsOf(side);
+  let sparePower = buildings.reduce((total, b) => (b.poweredOff ? total : total + (BUILDINGS[b.type]?.power || 0)), 0);
+  for (const building of buildings) {
+    for (const item of building.queue || []) {
+      counts.set(item, (counts.get(item) ?? 0) + 1);
+      const st = itemStates.get(item) || { active: false, hold: false, offline: false };
+      if (building.poweredOff) st.offline = true;
+      else if (building.prodPaused) st.hold = true;
+      else st.active = true;
+      itemStates.set(item, st);
+      if (BUILDINGS[item] && !building.poweredOff) {
+        sparePower += BUILDINGS[item].power;
+        lowestQueuedPower.set(item, Math.min(lowestQueuedPower.get(item) ?? Infinity, sparePower));
+      }
+    }
+    const current = building.queue?.[0];
+    if (current) {
+      const pct = Math.min(100, building.progress * 100 / buildTicks(defOfItem(current)));
+      if (!progress.has(current) || (!building.poweredOff && !building.prodPaused)) {
+        progress.set(current, pct);
+      }
+    }
+  }
+  const holdState = new Map();
+  for (const [item, st] of itemStates) {
+    holdState.set(item, st.active ? 'active' : st.hold ? 'hold' : 'offline');
+  }
+  return { sparePower, counts, progress, lowestQueuedPower, holdState };
+}
+
+// V175 纯函数：构建城市堡垒驻军 / 两栖气垫艇载员单兵清单芯片（严守战争迷雾，支持一键单兵撤离/卸载）
+export function buildPassengerChips(world, e, en = false) {
+  if (!world || !e || e.dead) return [];
+  if (!world.observing && !world.replaying && !world.allied(world.localSide, e.side)) return [];
+  const list = e.kind === 'building' ? e.garrison : e.cargo;
+  if (!list?.length) return [];
+  return list.map((snap, index) => {
+    const def = UNITS[snap.type];
+    const label = locItemName(snap.type, def?.name || snap.type, en);
+    const hpPct = Math.max(1, Math.min(100, Math.round((snap.hp * 100) / Math.max(1, snap.maxHp || def?.hp || 1))));
+    return {
+      index,
+      type: snap.type,
+      label,
+      hpPct,
+      level: snap.level || 0,
+      kills: snap.kills || 0,
+      weight: snap.weight || 1,
+    };
+  });
+}
+
 // V171 纯函数：底部统一战术指挥坞单选实体的标题与实时遥测摘要（含 [⏸ HOLD] / ⚡ EMP Ns / 🛡 IRON Ns 读秒，零 DOM 依赖）
 export function formatDockSingleStatus(world, e, en = false) {
   if (!world || !e || e.dead) return { title: '', meta: '' };
@@ -1552,6 +1650,14 @@ export class UI {
         this.game.userCam = true;
         this.sound?.play?.({ type: 'select' });
       };
+      // V178 悬停战报条时无需切走视角即可在小地图先看坐标定位靶
+      this.el.battleTicker.onmouseover = e => {
+        const btn = e.target?.closest?.('.bt-row.jump[data-x]');
+        if (!btn) return;
+        const x = Number(btn.dataset.x), y = Number(btn.dataset.y);
+        if (Number.isFinite(x) && Number.isFinite(y)) this.game.hoverCoordBeacon = { x, y, color: '#ffd85e' };
+      };
+      this.el.battleTicker.onmouseleave = () => { this.game.hoverCoordBeacon = null; };
     }
 
     if (this.el.swTimers) {
@@ -1575,6 +1681,18 @@ export class UI {
           this.sound?.play?.({ type: 'select' });
         }
       };
+      // V178 悬停超武倒计时条在小地图高亮其指挥基地（严守迷雾）
+      this.el.swTimers.onmouseover = e => {
+        const btn = e.target?.closest?.('.sw-row.clickable');
+        if (!btn || this.world.winner) return;
+        const side = btn.dataset.swSide || this.world.localSide;
+        const nav = resolveSuperTimerTarget(this.world, side);
+        if (nav?.action === 'focus') {
+          const hostile = !this.world.observing && this.world.hostile(this.world.localSide, side);
+          this.game.hoverCoordBeacon = { x: nav.x, y: nav.y, color: hostile ? '#ff5a4e' : '#58ecff' };
+        }
+      };
+      this.el.swTimers.onmouseleave = () => { this.game.hoverCoordBeacon = null; };
     }
 
     if (this.el.alertStrip) {
@@ -1681,6 +1799,16 @@ export class UI {
         this.updateAlertStrip();
         this.updateSelInfo();
       };
+      // V178 悬停右上角带坐标态势警报（敌空袭旗舰 / 闲置矿车 / 暂挂产线）同步在小地图亮靶
+      this.el.alertStrip.onmouseover = e => {
+        const btn = e.target?.closest?.('.t-alert[data-x]');
+        if (!btn) return;
+        const x = Number(btn.dataset.x), y = Number(btn.dataset.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        const color = btn.classList.contains('danger') ? '#ff5642' : btn.classList.contains('warn') ? '#ffd166' : '#58ecff';
+        this.game.hoverCoordBeacon = { x, y, color };
+      };
+      this.el.alertStrip.onmouseleave = () => { this.game.hoverCoordBeacon = null; };
     }
 
     if (this.el.selinfo) {
@@ -1813,6 +1941,21 @@ export class UI {
           this._selSingleHtml = '';
           this.updateSelInfo();
           this.updateDock();
+          return;
+        }
+        const unloadOneChip = e.target?.closest?.('.sel-pax-chip[data-unload-entity]');
+        if (unloadOneChip) {
+          if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+          const id = Number(unloadOneChip.dataset.unloadEntity);
+          const index = Number(unloadOneChip.dataset.unloadIdx);
+          if (Number.isFinite(id) && Number.isFinite(index)) {
+            this.game.userPlay = true;
+            this.world.issueCommand(this.world.localSide, { type: 'unloadOne', id, index });
+            this.sound?.play?.({ type: 'click' });
+            this._selSingleHtml = '';
+            this.updateSelInfo();
+            this.updateDock();
+          }
           return;
         }
         const deployBtn = e.target?.closest?.('.sel-loop-btn[data-deploy-id]');
@@ -3107,27 +3250,17 @@ export class UI {
   updateBuildGrid() {
     const world = this.world, me = world.localSide;
     const buildings = world.buildingsOf(me);
-    const counts = new Map(), progress = new Map();
-    const lowestQueuedPower = new Map();
-    let sparePower = buildings.reduce((total, building) => total + BUILDINGS[building.type].power, 0);
-    for (const building of buildings) {
-      for (const item of building.queue) {
-        counts.set(item, (counts.get(item) ?? 0) + 1);
-        if (BUILDINGS[item]) {
-          sparePower += BUILDINGS[item].power;
-          lowestQueuedPower.set(item, Math.min(lowestQueuedPower.get(item) ?? Infinity, sparePower));
-        }
-      }
-      const current = building.queue[0];
-      if (current) progress.set(current, Math.min(100, building.progress * 100 / buildTicks(defOfItem(current))));
-    }
+    const { sparePower, counts, progress, lowestQueuedPower, holdState } = computeBuildGridCardMeta(world, me);
     const en = isEn();
     for (const [item, button] of this.buttons) {
       const status = world.canProduce(me, item, buildings);
       const locked = !status.ok && !status.insufficientFunds;
+      const hs = holdState.get(item) || null;
       button.classList.toggle('disabled', locked);
       button.classList.toggle('has-jump', !!(locked && status.missing));
       button.classList.toggle('placing', world.sides[me].placing === item);
+      button.classList.toggle('on-hold', hs === 'hold');
+      button.classList.toggle('off-line', hs === 'offline');
       const power = BUILDINGS[item]?.power ?? 0;
       const balance = lowestQueuedPower.get(item) ?? sparePower + power;
       let label = power < 0 && balance < 0 ? (en ? `Low Pwr -${-balance}` : `将缺电 ${-balance}`) : '';
@@ -3138,7 +3271,7 @@ export class UI {
       const count = counts.get(item) ?? 0;
       const badge = button.querySelector('.bcount');
       badge.style.display = count ? 'block' : 'none';
-      badge.textContent = count;
+      badge.textContent = !count ? '' : hs === 'hold' ? `⏸${count}` : hs === 'offline' ? `⏻${count}` : count;
       button.querySelector('.bprog').style.width = (progress.get(item) ?? 0) + '%';
     }
   }
@@ -3214,16 +3347,9 @@ export class UI {
       let html = `<b style="color:${SIDE_COLORS[this.world.paint(e.side)]}">${eName}</b>　HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}`;
       if (e.maxShield > 0) html += `　<span style="color:#6df2ff">🛡 ${Math.ceil(e.shield || 0)}/${e.maxShield}</span>`;
       if ((e.level || 0) > 0) html += `　<span class="vet">★ ${en ? 'Vet' : '老兵'} Lv${e.level + 1}</span>`;
-      if (entityOnHighGround(this.world, e)) html += `　<span style="color:#7ef7b2">⛰ ${en ? 'High Ground (+15% RNG / +12% DMG)' : '高地优势 (+15%射程 / +12%伤)'}</span>`;
-      if (unitInCraterCover(this.world, e)) html += `　<span style="color:#5effb8">🕳 ${en ? 'Crater Cover (-25% DMG / -35% Pin)' : '弹坑掩体 (-25%伤 / -35%压制)'}</span>`;
-      if (e.sieged) html += `　<span style="color:#ffbe4d">⚙ ${en ? 'Sieged' : '已架设'}</span>`;
-      if (e.juggernaut > 0) html += `　<span style="color:#ff6a42">🔥 ${en ? 'Fusion Rush' : '聚变冲锋'}</span>`;
-      if (e.ironCurtain > 0) html += `　<span style="color:#ff667e">🛡 ${en ? 'Iron Curtain' : '铁幕'}</span>`;
-      if (e.overclock > 0) html += `　<span style="color:#ffd866">⚡ ${en ? 'Overclock' : '超频'}</span>`;
-      if ((e.overcharged || 0) > 0) html += `　<span style="color:#6df2ff">⚡ ${en ? 'Turret Boost +35%' : '高压超频 +35%'}</span>`;
-      if ((e.scrapLevel || 0) > 0) html += `　<span style="color:#ffcb52">⚙ ${en ? `Scrap Lv${e.scrapLevel}` : `废料改装 Lv${e.scrapLevel}`}</span>`;
-      if ((e.shred || 0) > 0) html += `　<span style="color:#ff7b4a">🔥 ${en ? `Shred ×${e.shred}` : `破甲 ×${e.shred}`}</span>`;
-      if ((e.suppressed || 0) > 0) html += `　<span style="color:#ffd166">▼ ${en ? 'Suppressed' : '火力压制'}</span>`;
+      for (const b of collectSelectionStatusBadges(this.world, e, en)) {
+        html += `　<span style="color:${b.color}">${b.text}</span>`;
+      }
       const st = computeEntityCombatStats(this.world, e);
       if (st) {
         const armorTxt = locArmor(st.armor);
@@ -3322,6 +3448,14 @@ export class UI {
           ? `<br><span style="color:#7ef9ff">🏰 ${en ? `Garrisoned ${occ}/${cap} (+2.2 RNG · -35% DMG) · Press ${dk} to Evacuate` : `已驻守 ${occ}/${cap} 名步兵（射程 +2.2 · 减伤 35%）· 按 ${dk} 撤离`}</span>`
           : `<br><span style="color:#ffd866">🏰 ${en ? `Urban Bunker (0/${cap}): Right-click with Infantry to garrison` : `城市战术堡垒（0/${cap}）：选中步兵右键即可进驻控场`}</span>`;
         if (occ > 0 && e.side === this.world.localSide && !this.world.observing && !this.world.replaying) {
+          const pax = buildPassengerChips(this.world, e, en);
+          if (pax.length) {
+            html += `<div class="sel-pax-chips">${pax.map(p => {
+              const barCol = p.hpPct > 55 ? '#5ef29e' : p.hpPct > 28 ? '#ffd166' : '#ff6254';
+              const vet = p.level > 0 ? `<em>★${p.level + 1}</em>` : '';
+              return `<button type="button" class="sel-pax-chip" data-unload-entity="${e.id}" data-unload-idx="${p.index}" title="${en ? `Click to evacuate ${p.label} (${p.hpPct}% HP) individually` : `点击单独撤出 ${p.label}（${p.hpPct}% 血量）`}">${p.label}${vet} <span class="pax-exit">↗</span><i style="width:${p.hpPct}%;background:${barCol}"></i></button>`;
+            }).join('')}</div>`;
+          }
           html += `<div class="sel-prod-bar"><button type="button" class="sel-loop-btn on" data-deploy-id="${e.id}" title="${en ? 'Evacuate all garrisoned infantry immediately [D]' : '立即全员撤离掩体投入战斗 [D]'}">🏰 ${en ? `Evacuate (${occ}) [${dk}]` : `全员撤离 (${occ}) [${dk}]`}</button></div>`;
         }
       }
@@ -3331,6 +3465,14 @@ export class UI {
         const dk = keyLabel(binds, 'deploy');
         html += `<br><span style="color:#7ef9ff">🚤 ${en ? `Amphibious Cargo ${used}/${cap}${used ? ` · Press ${dk} near shore to Unload` : ' · Right-click with ground units to board'}` : `两栖载员 ${used}/${cap}${used ? ` · 靠岸按 ${dk} 抢滩卸载` : ' · 选中地面部队右键登艇'}`}</span>`;
         if (e.side === this.world.localSide && !this.world.observing && !this.world.replaying) {
+          const pax = buildPassengerChips(this.world, e, en);
+          if (pax.length) {
+            html += `<div class="sel-pax-chips">${pax.map(p => {
+              const barCol = p.hpPct > 55 ? '#5ef29e' : p.hpPct > 28 ? '#ffd166' : '#ff6254';
+              const vet = p.level > 0 ? `<em>★${p.level + 1}</em>` : '';
+              return `<button type="button" class="sel-pax-chip" data-unload-entity="${e.id}" data-unload-idx="${p.index}" title="${en ? `Click to unload ${p.label} (${p.hpPct}% HP) individually near shore` : `点击近岸单独卸载 ${p.label}（${p.hpPct}% 血量）`}">${p.label}${vet} <span class="pax-exit">↗</span><i style="width:${p.hpPct}%;background:${barCol}"></i></button>`;
+            }).join('')}</div>`;
+          }
           const idleGuards = this.world.unitsOf(e.side).filter(u => u.weapon && u.id !== e.id && (!u.order || u.order.type === 'idle') && !(u.oq?.length)).length;
           const unloadBtn = used > 0
             ? `<button type="button" class="sel-loop-btn on" data-deploy-id="${e.id}" title="${en ? 'Unload embarked troops onto nearby shore [D]' : '立即向近岸卸载全部载员 [D]'}">🚤 ${en ? `Unload (${e.cargo?.length || 0}) [${dk}]` : `抢滩卸载 (${e.cargo?.length || 0}) [${dk}]`}</button>`

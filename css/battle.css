@@ -335,6 +335,11 @@
   background: linear-gradient(90deg, #3be091, #7df9ff);
   box-shadow: 0 0 8px rgba(90, 232, 255, 0.7);
 }
+.bbtn.on-hold { border-color: rgba(255, 209, 102, 0.68); }
+.bbtn.on-hold .bcount { background: linear-gradient(135deg, #ffd166, #d98218); color: #1a0f00; }
+.bbtn.on-hold .bprog { background: linear-gradient(90deg, #ffae34, #ffe58f); box-shadow: 0 0 8px rgba(255, 209, 102, 0.72); }
+.bbtn.off-line .bcount { background: linear-gradient(135deg, #64768a, #3e4d5e); color: #ffd166; }
+.bbtn.off-line .bprog { background: #6f8194; box-shadow: none; }
 
 /* 雷达小地图框：斜角装甲外壳 + 内嵌顶部标题条（绝不被 clip-path 裁切） */
 #minimapWrap {
@@ -2016,6 +2021,21 @@ button.sel-rally-tag:hover { border-color: #ff7e70; background: rgba(88, 24, 24,
   position: absolute; left: 0; bottom: 0; height: 2px;
   background: linear-gradient(90deg, #59e9ff, #74ffb8);
 }
+.sel-pax-chips {
+  display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px;
+}
+.sel-pax-chip {
+  position: relative; overflow: hidden;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 6px 5px; border-radius: 3px; cursor: pointer;
+  background: rgba(10, 34, 48, 0.92); border: 1px solid rgba(88, 226, 255, 0.42);
+  color: #dcf7ff; font-size: 10px; font-weight: 600; line-height: 1.2;
+  transition: border-color .12s, background .12s, color .12s;
+}
+.sel-pax-chip:hover { border-color: #ffd166; background: rgba(58, 44, 12, 0.92); color: #fff4c2; }
+.sel-pax-chip em { font-style: normal; font-size: 9px; color: #ffd866; font-weight: 700; }
+.sel-pax-chip .pax-exit { font-size: 9px; color: #7ef2ff; opacity: 0.85; }
+.sel-pax-chip i { position: absolute; left: 0; bottom: 0; height: 2.5px; }
 
 /* PR #36 右上角可交互战场态势警报胶囊栏（敌方空军旗舰/低电/闲置矿车/待放置建筑一键定位或修复） */
 #alertStrip {

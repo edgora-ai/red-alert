@@ -95,6 +95,13 @@ export function collectMinimapOrderVectors(world, selection, maxLines = 24) {
   return out;
 }
 
+// V178 纯函数：校验 HUD 悬停事件/警报/超武倒计时条投射的小地图坐标标靶信标（零 DOM 依赖）
+export function resolveMinimapCoordBeacon(world, beacon) {
+  if (!world || !beacon || !Number.isFinite(beacon.x) || !Number.isFinite(beacon.y)) return null;
+  if (beacon.x < 0 || beacon.y < 0 || beacon.x > world.w || beacon.y > world.h) return null;
+  return { x: beacon.x, y: beacon.y, color: beacon.color || '#ffe066' };
+}
+
 // V174 纯函数：悬停 HUD 编队/王牌/产线/微操格时同步在小地图投射金色雷达信标（严守战争迷雾，零 DOM 依赖）
 export function collectMinimapHoverBeacons(world, hoverHudIds, maxBeacons = 16) {
   if (!world || !hoverHudIds?.size) return [];
@@ -772,6 +779,34 @@ export class Minimap {
         ctx.arc(bx, by, 2.0, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.restore();
+    }
+
+    // V178 悬停战报条 (#battleTicker) / 态势警报 (#alertStrip) / 超武倒计时 (#swTimers)：在小地图实时投射脉冲十字定位标靶
+    const coordBeacon = resolveMinimapCoordBeacon(w, this.game?.hoverCoordBeacon);
+    if (coordBeacon) {
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 115);
+      const bx = coordBeacon.x * s, by = coordBeacon.y * s;
+      const r = 6.2 + pulse * 3.0;
+      ctx.save();
+      ctx.strokeStyle = coordBeacon.color;
+      ctx.lineWidth = 1.65;
+      ctx.globalAlpha = 0.78 + 0.22 * pulse;
+      ctx.beginPath();
+      ctx.arc(bx, by, r, 0, Math.PI * 2);
+      ctx.stroke();
+      // 四向十字定位刻度
+      ctx.beginPath();
+      ctx.moveTo(bx - r - 3, by); ctx.lineTo(bx - r + 2, by);
+      ctx.moveTo(bx + r - 2, by); ctx.lineTo(bx + r + 3, by);
+      ctx.moveTo(bx, by - r - 3); ctx.lineTo(bx, by - r + 2);
+      ctx.moveTo(bx, by + r - 2); ctx.lineTo(bx, by + r + 3);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = 0.95;
+      ctx.beginPath();
+      ctx.arc(bx, by, 2.0, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
 
