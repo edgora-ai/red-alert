@@ -165,6 +165,35 @@ export class Input {
     return true;
   }
 
+  // V249 Alt+V 工程兵军团专选宏操（全选全部己方工程兵，与主力炮火彻底分离；Shift+Alt+V 优先仅选空闲工程兵避免打断占楼/修桥；连按聚焦重心并点亮全队 2.6 格排雷光环）
+  selectEngineers(idleOnly = false, panCamera = false) {
+    const w = this.world;
+    if (!w || w.observing || w.replaying || w.winner) return [];
+    const me = w.localSide;
+    const all = w.unitsOf(me)
+      .filter(u => !u.dead && !!UNITS[u.type]?.capture)
+      .sort((a, b) => a.id - b.id);
+    if (!all.length) return [];
+    let picked = all;
+    if (idleOnly) {
+      const idle = all.filter(u => (!u.order || u.order.type === 'idle') && !u.path);
+      picked = idle.length ? idle : all;
+    }
+    this.clearTabPool?.();
+    this.game.selection = new Set(picked.map(u => u.id));
+    this.game.userPlay = true;
+    const cx = picked.reduce((s, u) => s + u.x, 0) / picked.length;
+    const cy = picked.reduce((s, u) => s + u.y, 0) / picked.length;
+    if (panCamera && this.cam) {
+      this.game.userCam = true;
+      this.cam.x = cx;
+      this.cam.y = cy;
+    }
+    this.game.minimap?.pingFocus?.(cx, cy, '#4effb4');
+    this.sound?.play?.({ type: 'select', heavy: false });
+    return picked;
+  }
+
   // V243 Alt+N 紧急防空升空/集火宏操（全选全部可对空机动战力；Shift+Alt+N 连同在线防空炮塔 SAM/激光塔一并选中以右键齐射集火；连按聚焦来袭敌方空中旗舰或防空重心）
   selectAntiAirForce(includeTurrets = false, panCamera = false) {
     const w = this.world;
@@ -1702,6 +1731,15 @@ export class Input {
         const dbl = (now - (this._lastAaKeyT || 0)) < 420;
         this._lastAaKeyT = now;
         this.selectAntiAirForce(!!e.shiftKey, dbl || !!e.shiftKey);
+        e.preventDefault?.();
+        return;
+      }
+      // V249 Alt+V 工程兵专选宏操（Shift+Alt+V 优先仅选空闲工程兵，连按聚焦重心，自动点亮 2.6 格排雷光环）
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'v' || e.code === 'KeyV') && !this.world.observing && !this.world.replaying) {
+        const now = performance.now();
+        const dbl = (now - (this._lastEngKeyT || 0)) < 420;
+        this._lastEngKeyT = now;
+        this.selectEngineers(!!e.shiftKey, dbl || !!e.shiftKey);
         e.preventDefault?.();
         return;
       }
