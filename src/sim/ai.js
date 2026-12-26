@@ -6,7 +6,7 @@ import { contestRift } from './rift.js';
 import { aiUsePowers, aiContestCrate, aiUseHeroSkills, canCastPower, castPower } from './powers.js';
 import { aiMaybeCastDoctrineProtocol } from './doctrines.js';
 import { canUseSmoke } from './teamplay.js';
-import { canHijackTarget } from './tricks.js';
+import { canHijackTarget, canCombatUnitScrap } from './tricks.js';
 import { isMineDetectedBySide } from './mines.js';
 import { nearestOpen } from './pathfind.js';
 import { isNearLandShore, canUnitEmbark } from './garrison.js';
@@ -14,6 +14,35 @@ import { canTargetLayer } from './combat.js';
 
 const recentlyHit = (w, u, windowTicks = 45) => (u.flash || 0) > 0
   || (Number.isFinite(u.lastHitTick) && (w.tickCount - u.lastHitTick) <= windowTicks);
+
+// V253 纯函数：为 AI 战地战斗载具筛选近距可吞噬战地残骸（优先尚未满级 Scrap Lv<2 的空闲地面装甲载具，100% 确定性）
+export function pickCombatScrapWreck(world, side, maxDist = 8.0) {
+  if (!world?.wrecks?.length) return null;
+  const candidates = world.unitsOf(side).filter(u =>
+    canCombatUnitScrap(u)
+    && !u.order?.reverse && u.order?.type !== 'embark' && u.order?.type !== 'garrison'
+    && !recentlyHit(world, u, 30)
+    && (!u.order || u.order.type === 'idle' || (!u.path && u.order.type !== 'attack' && u.order.type !== 'attackmove')));
+  if (!candidates.length) return null;
+  let best = null;
+  let bestScore = Infinity;
+  for (const u of candidates) {
+    const maxed = (u.scrapLevel || 0) >= 2 ? 1 : 0;
+    for (const wk of world.wrecks) {
+      if ((wk.ttl || 0) <= 0) continue;
+      const d = Math.hypot(wk.x - u.x, wk.y - u.y);
+      if (d > maxDist) continue;
+      // 优先未满级载具完成废料改装（+10%火控+回血），次优先近距高值残骸，同分以 id 确定性决胜
+      const score = maxed * 100 + d - (wk.value || 180) * 0.006;
+      if (score < bestScore - 1e-6
+        || (Math.abs(score - bestScore) <= 1e-6 && best && (u.id < best.unit.id || (u.id === best.unit.id && wk.id < best.wreck.id)))) {
+        bestScore = score;
+        best = { unit: u, wreck: wk, dist: d };
+      }
+    }
+  }
+  return best;
+}
 
 const BUILD_ORDER = [
   'power', 'refinery', 'barracks', 'factory', 'repair', 'power',
@@ -230,6 +259,7 @@ export class Commander {
     this.escortTeslaCoils();
     this.manageExpansion();
     this.tryCapture();
+    this.scavengeCombatWrecks();
     this.research();
     this.fireSuper();
     aiUsePowers(w, this.side, this.diff, this.waveNo, this.decisionN);
@@ -1356,5 +1386,16 @@ export class Commander {
       w.issueCommand(s, { type: 'attack', ids: mobileAA.map(u => u.id), targetId: airFoe.id });
     }
     if (aaTurrets.length || mobileAA.length) this.aaScrambleCd = 45;
+  }
+
+  // V253 普通/困难 AI 战地装甲废料吞噬：激战结束后派遣近距空闲战车顺路拾取 8 格内残骸完成 Scrap Lv1/Lv2 改装与回血（100% 确定性）
+  scavengeCombatWrecks() {
+    if ((this.diff.incomeMul ?? 1) < 0.9) return;
+    if ((this.scrapScavengeCd ?? 0) > 0) { this.scrapScavengeCd -= DECISION_INTERVAL; return; }
+    const pick = pickCombatScrapWreck(this.world, this.side, 8.0);
+    if (!pick) return;
+    if (this.world.issueCommand(this.side, { type: 'move', ids: [pick.unit.id], x: pick.wreck.x, y: pick.wreck.y })) {
+      this.scrapScavengeCd = 36;
+    }
   }
 }

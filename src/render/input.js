@@ -165,6 +165,51 @@ export class Input {
     return true;
   }
 
+  // V253 Alt+I / Shift+Alt+I 采矿车经济应急宏操（Alt+I 全选矿车、连按居中；Shift+Alt+I 精准锁定受袭/残血/空闲矿车并立刻跳转最危急矿车急救经济）
+  selectHarvesters(urgentOnly = false, panCamera = false) {
+    const w = this.world;
+    if (!w || w.observing || w.replaying || w.winner) return [];
+    const me = w.localSide;
+    const all = w.unitsOf(me)
+      .filter(u => !u.dead && u.type === 'harvester')
+      .sort((a, b) => a.id - b.id);
+    if (!all.length) return [];
+    const isHit = (h) => (h.flash || 0) > 0 || (Number.isFinite(h.lastHitTick) && (w.tickCount - h.lastHitTick) <= 80);
+    const isIdle = (h) => !h.path && (!h.order || h.order.type === 'idle')
+      && h.harvest?.state !== 'loading' && h.harvest?.state !== 'toRefinery' && h.harvest?.state !== 'toOre';
+    let picked = all;
+    let hasUnderFire = false;
+    if (urgentOnly) {
+      const urgent = all
+        .filter(h => isHit(h) || h.hp < h.maxHp * 0.85 || isIdle(h))
+        .sort((a, b) => {
+          const pa = isHit(a) ? 0 : (a.hp < a.maxHp * 0.85 ? 1 : 2);
+          const pb = isHit(b) ? 0 : (b.hp < b.maxHp * 0.85 ? 1 : 2);
+          return pa - pb || (a.hp / Math.max(1, a.maxHp)) - (b.hp / Math.max(1, b.maxHp)) || (a.id - b.id);
+        });
+      if (!urgent.length) {
+        this.game.ui?.toast?.(isEn() ? 'All Harvesters safe & actively mining' : '全部采矿车状态安全且正常作业中');
+        return [];
+      }
+      picked = urgent;
+      hasUnderFire = isHit(picked[0]);
+    }
+    this.clearTabPool?.();
+    this.game.selection = new Set(picked.map(u => u.id));
+    this.game.userPlay = true;
+    const lead = picked[0];
+    if ((panCamera || urgentOnly) && this.cam) {
+      this.cam.x = lead.x;
+      this.cam.y = lead.y;
+      this.game.userCam = true;
+    }
+    if (panCamera || urgentOnly) {
+      this.game.minimap?.pingFocus?.(lead.x, lead.y, hasUnderFire ? '#ff5a48' : '#ffd85e');
+    }
+    this.sound?.play?.({ type: 'select', heavy: true });
+    return picked;
+  }
+
   // V249 Alt+V 工程兵军团专选宏操（全选全部己方工程兵，与主力炮火彻底分离；Shift+Alt+V 优先仅选空闲工程兵避免打断占楼/修桥；连按聚焦重心并点亮全队 2.6 格排雷光环）
   selectEngineers(idleOnly = false, panCamera = false) {
     const w = this.world;
@@ -1583,20 +1628,10 @@ export class Input {
         return;
       }
       if (e.altKey && (k === 'i' || e.code === 'KeyI') && !this.world.observing && !this.world.replaying) {
-        const harvs = this.world.unitsOf(this.world.localSide).filter(u => u.type === 'harvester');
-        if (harvs.length) {
-          this.clearTabPool();
-          this.game.selection = new Set(harvs.map(u => u.id));
-          this.game.userPlay = true;
-          const nowH = performance.now();
-          if (nowH - (this._lastHarvKeyT || 0) < 420) {
-            this.cam.x = harvs[0].x; this.cam.y = harvs[0].y;
-            this.game.userCam = true;
-            this.game.minimap?.pingFocus?.(harvs[0].x, harvs[0].y, '#ffd85e');
-          }
-          this._lastHarvKeyT = nowH;
-          this.sound?.play?.({ type: 'select', heavy: true });
-        }
+        const nowH = performance.now();
+        const dblH = nowH - (this._lastHarvKeyT || 0) < 420;
+        this._lastHarvKeyT = nowH;
+        this.selectHarvesters(!!e.shiftKey, dblH || !!e.shiftKey);
         e.preventDefault?.();
         return;
       }
