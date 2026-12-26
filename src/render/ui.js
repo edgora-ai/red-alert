@@ -2564,6 +2564,16 @@ export class UI {
       if (e.kind === 'building' && e.weapon && (this.world.power[e.side]?.low || e.stun > 0)) {
         html += `<br><span style="color:#ffbe4d">⚡ ${e.stun > 0 ? (en ? 'EMP Disabled — Weapon Offline' : 'EMP 瘫痪中 · 防御火力暂时离线') : (en ? 'Low Power — Defense Turret Offline!' : '电力不足 · 防御炮塔已停机！请速补电厂')}</span>`;
       }
+      if (e.kind === 'building' && e.weapon && e.side === this.world.localSide) {
+        const ft = e.focusTargetId != null ? this.world.entities.get(e.focusTargetId) : null;
+        if (ft && !ft.dead) {
+          const ftName = locItemName(ft.type, this.world.defOf(ft).name);
+          const sk = keyLabel(binds, 'stop');
+          html += `<div class="sel-multi-hint" style="color:#ff8a7a">🎯 ${en ? `Focus-Fire Locked: ${ftName} · Press ${sk} to clear` : `已锁定集火：${ftName} · 按 ${sk} 取消`}</div>`;
+        } else {
+          html += `<div class="sel-multi-hint">${en ? 'Right-click an enemy to manually Focus-Fire' : '右键点击敌军可手动指定炮塔集火目标'}</div>`;
+        }
+      }
       if (e.kind === 'building') {
         const rk = keyLabel(binds, 'patrol');
         if (e.repairSelf && e.hp < e.maxHp) html += `　<span class="vet">🔧 ${en ? 'Repairing' : '挂机维修中'}</span>`;

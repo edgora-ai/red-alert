@@ -549,6 +549,7 @@ export const EN_TEXT_MAP = {
   '电力供应已恢复': 'Power grid restored — defenses & full build speed online',
   '🚛 建造厂已打包为机动基地车！可转移至新矿区后按 D 重新展开': '🚛 Construction Yard packed into MCV! Move to a new site and press [D] to redeploy',
   '星核模式需保留至少一座建造厂用于白隼复活': 'Star Rift mode requires keeping at least one Construction Yard for Falcon respawn',
+  '🎯 防御塔已锁定集火目标': '🎯 Defense turrets locked onto priority target',
   '参战席位须为 2～8 个': 'Match requires 2–8 seats',
   '本地对局最多支持一名真人': 'Local matches support at most 1 human player',
   '请选择席位类型和电脑难度': 'Please choose seat role and AI difficulty',

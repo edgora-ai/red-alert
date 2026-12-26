@@ -421,6 +421,7 @@ export class World {
       case 'ping': return issuePing(this, side, cmd.kind, cmd.x, cmd.y);
       case 'transfer': return transferCredits(this, side, cmd.toSide, cmd.amount);
       case 'attack': return this.cmdAttack(side, cmd.ids, cmd.targetId, cmd.queued);
+      case 'turretFocus': return this.cmdTurretFocus(side, cmd.ids, cmd.targetId);
       case 'attackBridge': return this.cmdAttackBridge(side, cmd.ids, cmd.bridgeId, cmd.queued);
       case 'harvest': return this.cmdHarvest(side, cmd.ids, cmd.x, cmd.y, cmd.queued);
       case 'capture': return this.cmdCapture(side, cmd.ids, cmd.targetId, cmd.queued);
@@ -898,6 +899,30 @@ export class World {
     if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids), unitClass: this.idsVoiceClass(ids) });
   }
 
+  // V112 经典红警防御塔手动点名集火（选定光棱/激光/磁暴/轨炮/防空塔右键敌军强制锁定优先目标）
+  cmdTurretFocus(side, ids, targetId) {
+    const t = this.entities.get(targetId);
+    if (!t || t.dead) return false;
+    const isTrap = t.kind === 'building' && !!BUILDINGS[t.type]?.explosiveTrap;
+    if (!this.hostile(side, t.side) && !isTrap) return false;
+    const isAir = !!this.unitDef(t)?.fly;
+    let locked = 0;
+    for (const id of ids || []) {
+      const b = this.entities.get(id);
+      if (!b || b.kind !== 'building' || b.side !== side || b.dead || !b.weapon) continue;
+      const w = WEAPONS[b.weapon];
+      if (!w || !canTargetLayer(w, isAir)) continue;
+      b.focusTargetId = t.id;
+      b.targetId = t.id;
+      locked++;
+    }
+    if (locked > 0 && side === this.humanSide) {
+      this.events.push({ type: 'objective' });
+      this.messages.push({ side, text: '🎯 防御塔已锁定集火目标', ttl: 75 });
+    }
+    return locked > 0;
+  }
+
   cmdAttackBridge(side, ids, bridgeId, queued = false) {
     const br = bridgeById(this, bridgeId);
     if (!br || !br.destructible || br.broken) return false;
@@ -1178,7 +1203,15 @@ export class World {
   cmdStop(side, ids) {
     for (const id of ids) {
       const u = this.entities.get(id);
-      if (!u || u.kind !== 'unit' || u.side !== side || u.dead) continue;
+      if (!u || u.side !== side || u.dead) continue;
+      if (u.kind === 'building') {
+        if (u.weapon) {
+          u.focusTargetId = null;
+          u.targetId = null;
+        }
+        continue;
+      }
+      if (u.kind !== 'unit') continue;
       u.oq = []; // 停止=清空队列
       u.order = { type: 'idle' };
       u.path = null; u.targetId = null;

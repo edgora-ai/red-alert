@@ -1663,7 +1663,12 @@ export class Renderer {
     if (!w.observing && this.game?.selection?.size) {
       for (const sid of this.game.selection) {
         const su = w.entities.get(sid);
-        if (!su || su.dead || su.kind !== 'unit' || su.side !== w.localSide) continue;
+        if (!su || su.dead || su.side !== w.localSide) continue;
+        if (su.kind === 'building') {
+          if (su.weapon && su.focusTargetId != null) focusTargets.add(su.focusTargetId);
+          continue;
+        }
+        if (su.kind !== 'unit') continue;
         if ((su.order?.type === 'attack' || su.order?.type === 'hijack') && su.order.targetId != null) focusTargets.add(su.order.targetId);
         const sdef = UNITS[su.type];
         if (sdef?.inf && !sdef.capture) selHasGarrisonInf = true;
@@ -6557,8 +6562,11 @@ export class Renderer {
     let sig = '';
     for (const id of game.selection) {
       const e = w.entities.get(id);
-      if (e && e.kind === 'unit' && e.side === w.localSide && !e.dead) {
+      if (!e || e.side !== w.localSide || e.dead) continue;
+      if (e.kind === 'unit') {
         sig += `${id}:${e.order?.type || ''}:${e.order?.reverse ? 1 : 0}:${e.order?.targetId ?? ''}:${e.oq?.length || 0};`;
+      } else if (e.kind === 'building' && e.weapon && e.focusTargetId != null) {
+        sig += `${id}:tf:${e.focusTargetId};`;
       }
     }
     const dirty = sig !== this._qLastSig;
@@ -6646,7 +6654,20 @@ export class Renderer {
     };
     for (const id of game.selection) {
       const e = w.entities.get(id);
-      if (!e || e.kind !== 'unit' || e.side !== w.localSide || e.dead) continue;
+      if (!e || e.side !== w.localSide || e.dead) continue;
+      // V112 选中防御塔手动集火锁定时，绘制猩红激光锁敌连线与目标信标
+      if (e.kind === 'building') {
+        if (e.weapon && e.focusTargetId != null) {
+          const ft = w.entities.get(e.focusTargetId);
+          if (ft && !ft.dead && visibleToPlayer(w, ft)) {
+            const st = this._qStyles.attack;
+            acquireLine(samplePathCoords([{ x: e.x, y: e.y }, { x: ft.x, y: ft.y }], 0.20), st.line);
+            addBeacon({ x: ft.x, y: ft.y }, st.wp, 1.25);
+          }
+        }
+        continue;
+      }
+      if (e.kind !== 'unit') continue;
       // 固守/警戒画锚点圈（蓝=固守 / 琥珀=警戒，贴合高地地形）
       if (e.order?.type === 'hold' || e.order?.type === 'guard') {
         acquireRing(e.order.x, groundAt(e.order.x, e.order.y) + 0.10, e.order.y, e.order.type === 'hold' ? this._qHoldMat : this._qGuardMat, 2.6);
