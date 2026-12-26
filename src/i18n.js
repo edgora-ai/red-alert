@@ -516,6 +516,12 @@ export function locModeName(modeKey, fallback = '', en = isEn()) {
   return EN_MODES[modeKey] || fallback;
 }
 
+export function locMapName(mapKey, fallback = '', en = isEn()) {
+  if (!mapKey) return fallback || '';
+  const d = dict(en ? 'en' : 'zh');
+  return d.p2pMapOpts?.[mapKey] || d.maps?.[mapKey] || fallback || mapKey;
+}
+
 export function locDiffName(diffKey, fallback = '') {
   if (!isEn()) return fallback;
   return I18N.en.diffs[diffKey] || fallback;
@@ -914,6 +920,8 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setTitle('quickBuild', '在建造厂附近自动选址，也可以直接点地图手动放置', 'Auto-deploy ready structure near Yard, or click terrain manually');
   setTitle('rpPlayBtn', '播放 / 暂停', 'Play / Pause');
   setTitle('rpSpeedBtn', '切换回放倍速', 'Cycle Replay Speed');
+  setTitle('rpPrevMark', '上一个高光时刻 ([)', 'Previous highlight ([)');
+  setTitle('rpNextMark', '下一个高光时刻 (])', 'Next highlight (])');
   setTitle('rpTakeoverBtn', '从当前时间点直接接管实战指挥，改写战局结局！', 'Take live command from this exact replay timestamp and rewrite the battle!');
   setTitle('dockProToggle', '展开 / 收起高阶微操按钮（倒车 / 烟幕 / 散兵 / 炮击 / 巡逻 · 快捷键始终可用）', 'Expand / Collapse Pro Micro Buttons (Reverse / Smoke / Scatter / Bombard / Patrol)');
   setTitle('unitSkillBtn', '终极单位主动大招 (W)', 'Hero / Flagship Active Ultimate (W)');

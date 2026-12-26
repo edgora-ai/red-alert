@@ -1256,6 +1256,27 @@
 .grp-pill .grp-hp i { display: block; height: 100%; background: #5ee69c; transition: width .2s; }
 .grp-pill .grp-hp.mid i { background: #ffbe4d; }
 .grp-pill .grp-hp.low i { background: #ff6259; }
+.grp-pill.under-fire {
+  border-color: #ff5a52;
+  background: linear-gradient(180deg, rgba(132, 26, 28, 0.94), rgba(58, 12, 16, 0.96));
+  color: #fff2ea;
+  box-shadow: 0 0 12px rgba(255, 90, 82, 0.58), inset 0 0 8px rgba(255, 82, 74, 0.32);
+  animation: grpFirePulse 0.85s ease-in-out infinite;
+}
+@keyframes grpFirePulse {
+  0%, 100% { border-color: #ff5a52; }
+  50% { border-color: #ffd080; }
+}
+.grp-pill .grp-alert {
+  font-size: 10.5px; line-height: 1; color: #ffd45e;
+  text-shadow: 0 0 6px rgba(255, 84, 72, 0.9);
+}
+.grp-pill .grp-dot {
+  width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0;
+}
+.grp-pill .grp-dot.busy { background: #59e9ff; box-shadow: 0 0 6px rgba(89, 233, 255, 0.85); }
+.grp-pill .grp-dot.idle { background: #ffbe4d; box-shadow: 0 0 6px rgba(255, 190, 77, 0.78); }
+.grp-pill .grp-dot.offline { background: #7e8d9c; opacity: 0.75; }
 
 #keybindDialog {
   width: min(640px, 92vw); max-height: 86vh; overflow: auto; padding: 20px 22px; margin: auto;
@@ -1353,11 +1374,11 @@ body.survival-mode #evaComms { top: 132px; }
   font-family: var(--font-display); font-size: 11px; font-weight: 800; letter-spacing: 0.1em;
   color: #ff6e66; white-space: nowrap;
 }
-#replayBar button {
+#replayBar > button {
   height: 28px; padding: 0 9px; font-size: 11.5px; font-weight: 650; cursor: pointer;
   background: #10263a; border: 1px solid #3c6586; color: #d9eefa; white-space: nowrap;
 }
-#replayBar button:hover { border-color: #6df2ff; color: #fff; }
+#replayBar > button:hover { border-color: #6df2ff; color: #fff; }
 #replayBar .rp-takeover {
   background: linear-gradient(180deg, rgba(255, 196, 62, 0.24), rgba(164, 96, 18, 0.42));
   border-color: rgba(255, 206, 86, 0.78);
@@ -1383,7 +1404,9 @@ body.survival-mode #evaComms { top: 132px; }
 .rp-marker.kind-super { background: #ff5d4d; box-shadow: 0 0 7px rgba(255, 93, 77, 0.85); }
 .rp-marker.kind-surge { background: #ff9c3b; }
 .rp-marker.kind-power { background: #59e9ff; }
+.rp-marker.kind-capture { background: #5effb8; box-shadow: 0 0 6px rgba(94, 255, 184, 0.8); }
 .rp-marker:hover { transform: translateX(-50%) scale(1.35); }
+#rpPrevMark:disabled, #rpNextMark:disabled { opacity: 0.35; cursor: default; }
 #rpScrub { width: 100%; accent-color: #5eeeff; cursor: pointer; margin: 0; }
 .rp-clock { font-family: var(--font-display); font-size: 11.5px; color: #9fd0ec; white-space: nowrap; }
 
@@ -1913,8 +1936,28 @@ body.survival-mode #evaComms { top: 132px; }
   padding: 2px 6px; border-radius: 3px; font-size: 10px; font-weight: 600;
   color: #9df0be; background: rgba(18, 56, 40, 0.72); border: 1px solid rgba(110, 231, 160, 0.35);
 }
+button.sel-rally-tag { cursor: pointer; transition: border-color .14s, background .14s, color .14s; }
+button.sel-rally-tag:hover { border-color: #ff7e70; background: rgba(88, 24, 24, 0.85); color: #ffd4cc; }
 .sel-rally-tag.assault {
   color: #ffc299; background: rgba(92, 34, 18, 0.78); border-color: rgba(255, 123, 66, 0.55);
+}
+.sel-q-chips {
+  display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px;
+}
+.sel-q-chip {
+  position: relative; overflow: hidden;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 6px 4px; border-radius: 3px; cursor: pointer;
+  background: rgba(12, 28, 44, 0.92); border: 1px solid rgba(94, 188, 235, 0.38);
+  color: #d6ecff; font-size: 10px; font-weight: 600; line-height: 1.2;
+  transition: border-color .12s, background .12s, color .12s;
+}
+.sel-q-chip.active { border-color: #59e9ff; color: #ffffff; }
+.sel-q-chip:hover { border-color: #ff7c70; background: rgba(82, 24, 26, 0.92); color: #ffe0da; }
+.sel-q-chip em { font-style: normal; font-size: 9px; color: #7ef2ff; font-family: var(--font-display); }
+.sel-q-chip i {
+  position: absolute; left: 0; bottom: 0; height: 2px;
+  background: linear-gradient(90deg, #59e9ff, #74ffb8);
 }
 
 /* PR #36 右上角可交互战场态势警报胶囊栏（敌方空军旗舰/低电/闲置矿车/待放置建筑一键定位或修复） */

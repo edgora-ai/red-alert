@@ -180,15 +180,20 @@ export function deleteReplayFromLibrary(id, storage = typeof localStorage !== 'u
   return next;
 }
 
-// V107 录像时间轴关键高光节点提取（纯函数，无 DOM 依赖：超武/大招/狂热/支援/战术抉择）
+// V107+V137 录像时间轴关键高光节点提取（纯函数，无 DOM 依赖：修复 superstrike/nova 真实指令名 + 新增占领/劫持/炮击）
 const HIGHLIGHT_RULES = {
-  super:      { pri: 5, kind: 'super',  icon: '☢', labelZh: '超武发射', labelEn: 'Superweapon' },
-  riftNova:   { pri: 5, kind: 'super',  icon: '✦', labelZh: '星穹裂变', labelEn: 'Star Nova' },
-  surge:      { pri: 4, kind: 'surge',  icon: '🔥', labelZh: '战术狂热', labelEn: 'Tactical Surge' },
-  unitSkill:  { pri: 3, kind: 'skill',  icon: '⚡', labelZh: '旗舰大招', labelEn: 'Hero Ultimate' },
-  power:      { pri: 3, kind: 'power',  icon: '🛰', labelZh: '指挥支援', labelEn: 'Support Power' },
-  pickChoice: { pri: 2, kind: 'choice', icon: '✦', labelZh: '战术抉择', labelEn: 'Tactical Draft' },
-  nextWave:   { pri: 2, kind: 'wave',   icon: '⚔', labelZh: '提前召波', labelEn: 'Early Wave' },
+  superstrike: { pri: 5, kind: 'super',   icon: '☢', labelZh: '超武发射', labelEn: 'Superweapon' },
+  super:       { pri: 5, kind: 'super',   icon: '☢', labelZh: '超武发射', labelEn: 'Superweapon' },
+  nova:        { pri: 5, kind: 'super',   icon: '✦', labelZh: '星穹裂变', labelEn: 'Star Nova' },
+  riftNova:    { pri: 5, kind: 'super',   icon: '✦', labelZh: '星穹裂变', labelEn: 'Star Nova' },
+  surge:       { pri: 4, kind: 'surge',   icon: '🔥', labelZh: '战术狂热', labelEn: 'Tactical Surge' },
+  unitSkill:   { pri: 3, kind: 'skill',   icon: '⚡', labelZh: '旗舰大招', labelEn: 'Hero Ultimate' },
+  power:       { pri: 3, kind: 'power',   icon: '🛰', labelZh: '指挥支援', labelEn: 'Support Power' },
+  capture:     { pri: 3, kind: 'capture', icon: '🏴', labelZh: '占领建筑', labelEn: 'Building Capture' },
+  hijack:      { pri: 3, kind: 'capture', icon: '🔧', labelZh: '劫持载具', labelEn: 'Vehicle Hijack' },
+  pickChoice:  { pri: 2, kind: 'choice',  icon: '✦', labelZh: '战术抉择', labelEn: 'Tactical Draft' },
+  nextWave:    { pri: 2, kind: 'wave',    icon: '⚔', labelZh: '提前召波', labelEn: 'Early Wave' },
+  forceFire:   { pri: 1, kind: 'skill',   icon: '💣', labelZh: '火力压制', labelEn: 'Bombardment' },
 };
 
 export function extractReplayHighlights(replay, maxMarkers = 12) {
@@ -210,6 +215,7 @@ export function extractReplayHighlights(replay, maxMarkers = 12) {
       icon: rule.icon,
       labelZh: rule.labelZh,
       labelEn: rule.labelEn,
+      ...(Number.isFinite(cmd.x) && Number.isFinite(cmd.y) ? { x: cmd.x, y: cmd.y } : {}),
     });
   }
   if (!raw.length) return [];
@@ -230,6 +236,18 @@ export function extractReplayHighlights(replay, maxMarkers = 12) {
     .sort((a, b) => b.pri - a.pri || a.tick - b.tick)
     .slice(0, maxMarkers)
     .sort((a, b) => a.tick - b.tick);
+}
+
+// V137 回放高光节点上下跳转（dir > 0 跳下一节点，dir < 0 跳上一节点；首尾循环）
+export function findAdjacentReplayHighlight(markers, currentTick, dir = 1) {
+  if (!Array.isArray(markers) || !markers.length) return null;
+  if (dir >= 0) {
+    return markers.find(m => m.tick > currentTick + 5) || markers[0];
+  }
+  for (let i = markers.length - 1; i >= 0; i--) {
+    if (markers[i].tick < currentTick - 15) return markers[i];
+  }
+  return markers[markers.length - 1];
 }
 
 // 确定性回放播放器：保持模拟层与实局 100% 比特一致（仅通过 world.replaying 标记屏蔽手动操作并开放全局观战视野）

@@ -3,7 +3,7 @@
 // V48 3D 头顶状态微章（☠P2 / 🔥×N / ▼压制 / ★T2）、重甲破甲熔甲火星与 Boss 二阶段猩红过载环。
 
 import * as THREE from '../../vendor/three.module.min.js';
-import { UNITS, BUILDINGS, UPGRADES, buildTicks } from '../config.js';
+import { UNITS, BUILDINGS, UPGRADES, ECON, buildTicks } from '../config.js';
 import { getLang } from '../i18n.js';
 import { SIDE_COLORS } from './models.js';
 import { getEliteHaloTexture } from './weaponVfx.js';
@@ -31,28 +31,71 @@ export function computeBuildingProdHud(world, e) {
   };
 }
 
+// V135 3D 矿车货舱载矿比例（仅对己方/友军/观战回放可见，绝不泄露敌军采矿进度，纯函数零 DOM 依赖）
+export function computeHarvesterCargoFrac(world, e) {
+  if (!e || e.dead || e.kind !== 'unit' || e.type !== 'harvester') return null;
+  if (world && !world.observing && !world.replaying && !world.allied(world.localSide, e.side)) return null;
+  const cap = Math.max(1, ECON.loadAmount || 700);
+  return Math.max(0, Math.min(1, (e.load || 0) / cap));
+}
+
+// V135 3D 实体头顶状态微章计算（覆盖 Boss P2 / 超频 / 断电⚡OFF / 废料 / 破甲 / 压制 / 掩体 / 跨幕老兵 / 悬赏，纯函数零 DOM 依赖）
+export function computeEntityStatusChips(world, e, en = false) {
+  if (!e || e.dead) return [];
+  const chips = [];
+  if (e.kind === 'building') {
+    if ((e.overcharged || 0) > 0) {
+      chips.push({ text: en ? '⚡BOOST' : '⚡超频', bg: 'rgba(12,56,82,0.92)', bd: '#57ecff', fg: '#d6fcff' });
+    }
+    if (e.poweredOff && (!world || world.observing || world.replaying || world.allied(world.localSide, e.side))) {
+      chips.push({ text: en ? '⚡OFF' : '⚡断电', bg: 'rgba(72,42,8,0.92)', bd: '#ffbe4d', fg: '#ffe696' });
+    }
+    return chips;
+  }
+  if (e.kind !== 'unit') return chips;
+  const inCover = world ? unitInCraterCover(world, e) : false;
+  const isPhase2 = (e.bossPhase || 0) >= 2;
+  const shredN = e.shred || 0;
+  const isSup = (e.suppressed || 0) > 0;
+  const carryTour = e.carriedVeteran ? (e.missionsServed || 2) : 0;
+  const scrapLv = e.scrapLevel || 0;
+  const wanted = !!(world && world.hostile(world.localSide, e.side) && ((e.level || 0) >= 2 || e.isBoss));
+  if (isPhase2) chips.push({ text: '☠ P2', bg: 'rgba(130,18,22,0.92)', bd: '#ff5244', fg: '#ffe38c' });
+  if (scrapLv > 0) chips.push({ text: `⚙×${scrapLv}`, bg: 'rgba(68,46,12,0.92)', bd: '#ffcb52', fg: '#fff1b8' });
+  if (shredN > 0) chips.push({ text: `🔥×${shredN}`, bg: shredN >= 3 ? 'rgba(124,26,10,0.92)' : 'rgba(84,38,10,0.90)', bd: shredN >= 3 ? '#ff5228' : '#ffaa38', fg: '#ffe694' });
+  if (isSup) chips.push({ text: en ? '▼PIN' : '▼压制', bg: 'rgba(66,46,10,0.92)', bd: '#ffd166', fg: '#fff0a8' });
+  if (inCover) chips.push({ text: en ? '🛡CVR' : '🛡掩体', bg: 'rgba(10,54,32,0.92)', bd: '#5effb8', fg: '#d4ffea' });
+  if (carryTour > 0) chips.push({ text: `★T${carryTour}`, bg: 'rgba(18,40,56,0.92)', bd: '#ffd866', fg: '#ffe892' });
+  if (wanted && !isPhase2) chips.push({ text: en ? '💰ACE' : '💰悬赏', bg: 'rgba(92,48,10,0.92)', bd: '#ffd866', fg: '#fff0a8' });
+  return chips;
+}
+
 export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
   const hasShield = (e.maxShield || 0) > 0;
+  const cargoFrac = computeHarvesterCargoFrac(w, e);
+  const hasCargoBar = cargoFrac !== null && !hasShield;
   const inCover = unitInCraterCover(w, e);
   const hasTacticalStatus = e.kind === 'unit' && ((e.shred || 0) > 0 || (e.suppressed || 0) > 0 || (e.bossPhase || 0) >= 2 || inCover);
   const showShield = hasShield && ((e.shield || 0) < e.maxShield - 0.5 || sel || e.hp < e.maxHp - 0.5);
+  const showCargo = hasCargoBar && (cargoFrac > 0.01 || sel);
 
   if (w.rift && e.kind === 'unit' && e.weapon) {
     const zoom = Math.min(1.8, Math.max(1, (renderer.viewCam?.dist ?? renderer.cam.dist) * 26 / renderer.vh));
     syncRiftBar(rec, e, sel, renderer.animTime, zoom, !w.observing && w.hostile(w.localSide, e.side));
-  } else if (e.hp < e.maxHp - 0.5 || sel || showShield || hasTacticalStatus) {
+  } else if (e.hp < e.maxHp - 0.5 || sel || showShield || showCargo || hasTacticalStatus) {
     if (typeof document !== 'undefined') {
       const heavyBar = e.kind === 'building' || e.maxHp >= 550;
+      const dualBar = hasShield || hasCargoBar;
       if (!rec.bar) {
         const cv = document.createElement('canvas');
         cv.width = heavyBar ? 96 : 64;
-        cv.height = hasShield ? 18 : heavyBar ? 12 : 10;
+        cv.height = dualBar ? 18 : heavyBar ? 12 : 10;
         const tex = new THREE.CanvasTexture(cv);
         tex.colorSpace = THREE.SRGBColorSpace;
         const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, fog: false }));
         if (ud.airframe) sp.scale.set(2.25, 0.21, 1);
         else if (e.kind === 'building') sp.scale.set(Math.min(2.4, Math.max(1.25, (e.w || 2) * 0.62)), 0.17, 1);
-        else sp.scale.set(heavyBar ? 1.24 : 0.96, hasShield ? 0.23 : 0.135, 1);
+        else sp.scale.set(heavyBar ? 1.24 : 0.96, dualBar ? 0.23 : 0.135, 1);
         sp.renderOrder = 20;
         rec.bar = sp; rec.barCv = cv; rec.barTex = tex;
         rec.health = 1;
@@ -69,11 +112,13 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
       rec.shownChip = elapsed < 0.52 ? hp + Math.max(0, (rec.chip ?? hp) - hp) * Math.min(1, (0.52 - elapsed) / 0.38) : hp;
       const bw = rec.barCv.width - 4;
       const shH = hasShield ? 5 : 0;
+      const cargoH = hasCargoBar ? 5 : 0;
       const hpTop = hasShield ? 8 : 2;
-      const bh = rec.barCv.height - hpTop - 2;
-      const live = Math.ceil(bw * hp), chip = Math.ceil(bw * rec.shownChip), shLive = Math.ceil(bw * sh);
-      if (rec.lastHp !== live || rec.lastChip !== chip || rec.lastSh !== shLive) {
-        rec.lastHp = live; rec.lastChip = chip; rec.lastSh = shLive;
+      const bh = rec.barCv.height - hpTop - (hasCargoBar ? cargoH + 3 : 2);
+      const live = Math.ceil(bw * hp), chip = Math.ceil(bw * rec.shownChip);
+      const shLive = Math.ceil(bw * sh), cargoLive = hasCargoBar ? Math.ceil(bw * cargoFrac) : 0;
+      if (rec.lastHp !== live || rec.lastChip !== chip || rec.lastSh !== shLive || rec.lastCargo !== cargoLive) {
+        rec.lastHp = live; rec.lastChip = chip; rec.lastSh = shLive; rec.lastCargo = cargoLive;
         const c = rec.barCv.getContext('2d');
         c.fillStyle = '#071019'; c.fillRect(0, 0, rec.barCv.width, rec.barCv.height);
         c.strokeStyle = 'rgba(180,210,235,0.38)'; c.lineWidth = 1;
@@ -92,9 +137,19 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
           const segs = e.kind === 'building' ? 5 : 4;
           for (let i = 1; i < segs; i++) c.fillRect(Math.round(2 + (bw * i) / segs), hpTop, 1.5, bh);
         }
+        if (hasCargoBar) {
+          const cargoTop = hpTop + bh + 1;
+          c.fillStyle = '#241808'; c.fillRect(2, cargoTop, bw, cargoH);
+          if (cargoLive > 0) {
+            c.fillStyle = cargoFrac >= 0.85 ? '#ffe778' : '#ffbd3a';
+            c.fillRect(2, cargoTop, cargoLive, cargoH);
+            c.fillStyle = 'rgba(255,255,255,0.52)';
+            c.fillRect(2, cargoTop, cargoLive, 1.5);
+          }
+        }
         rec.barTex.needsUpdate = true;
       }
-      rec.bar.position.y = rec.topY + (ud.airframe ? 0.85 : hasShield ? 0.4 : 0.32);
+      rec.bar.position.y = rec.topY + (ud.airframe ? 0.85 : dualBar ? 0.4 : 0.32);
       rec.bar.visible = true;
     }
   } else if (rec.bar) {
@@ -173,8 +228,9 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
     if (rec.vetRing) rec.vetRing.visible = false;
   }
 
-  // V48+V52 3D 头顶实时战术状态微章（Boss 二阶段 / 破甲 / 压制 / 跨幕老兵 / 废料改装 / 王牌悬赏 / 炮塔超频充能）
-  if (e.kind === 'unit' || (e.kind === 'building' && (e.overcharged || 0) > 0)) {
+  // V48+V52+V135 3D 头顶实时战术状态微章（Boss 二阶段 / 破甲 / 压制 / 跨幕老兵 / 废料改装 / 王牌悬赏 / 炮塔超频 / 建筑手动断电 ⚡OFF）
+  const bldPoweredOff = e.kind === 'building' && !!e.poweredOff && (w.observing || w.replaying || w.allied(w.localSide, e.side));
+  if (e.kind === 'unit' || (e.kind === 'building' && ((e.overcharged || 0) > 0 || bldPoweredOff))) {
     const isPhase2 = (e.bossPhase || 0) >= 2;
     const shredN = e.shred || 0;
     const isSup = (e.suppressed || 0) > 0;
@@ -182,8 +238,8 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
     const scrapLv = e.scrapLevel || 0;
     const overChg = e.kind === 'building' && (e.overcharged || 0) > 0;
     const wanted = e.kind === 'unit' && w.hostile(w.localSide, e.side) && ((e.level || 0) >= 2 || e.isBoss);
-    const statusSig = (isPhase2 || shredN > 0 || isSup || inCover || carryTour > 0 || scrapLv > 0 || overChg || wanted)
-      ? `${isPhase2 ? 1 : 0}|${shredN}|${isSup ? 1 : 0}|${inCover ? 1 : 0}|${carryTour}|${scrapLv}|${overChg ? 1 : 0}|${wanted ? 1 : 0}|${getLang()}`
+    const statusSig = (isPhase2 || shredN > 0 || isSup || inCover || carryTour > 0 || scrapLv > 0 || overChg || bldPoweredOff || wanted)
+      ? `${isPhase2 ? 1 : 0}|${shredN}|${isSup ? 1 : 0}|${inCover ? 1 : 0}|${carryTour}|${scrapLv}|${overChg ? 1 : 0}|${bldPoweredOff ? 1 : 0}|${wanted ? 1 : 0}|${getLang()}`
       : '';
     if (statusSig && typeof document !== 'undefined') {
       if (!rec.statusBadge) {
@@ -202,15 +258,7 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
       if (rec.lastStatusSig !== statusSig) {
         rec.lastStatusSig = statusSig;
         const en = getLang() === 'en';
-        const chips = [];
-        if (isPhase2) chips.push({ text: '☠ P2', bg: 'rgba(130,18,22,0.92)', bd: '#ff5244', fg: '#ffe38c' });
-        if (overChg) chips.push({ text: en ? '⚡BOOST' : '⚡超频', bg: 'rgba(12,56,82,0.92)', bd: '#57ecff', fg: '#d6fcff' });
-        if (scrapLv > 0) chips.push({ text: `⚙×${scrapLv}`, bg: 'rgba(68,46,12,0.92)', bd: '#ffcb52', fg: '#fff1b8' });
-        if (shredN > 0) chips.push({ text: `🔥×${shredN}`, bg: shredN >= 3 ? 'rgba(124,26,10,0.92)' : 'rgba(84,38,10,0.90)', bd: shredN >= 3 ? '#ff5228' : '#ffaa38', fg: '#ffe694' });
-        if (isSup) chips.push({ text: en ? '▼PIN' : '▼压制', bg: 'rgba(66,46,10,0.92)', bd: '#ffd166', fg: '#fff0a8' });
-        if (inCover) chips.push({ text: en ? '🛡CVR' : '🛡掩体', bg: 'rgba(10,54,32,0.92)', bd: '#5effb8', fg: '#d4ffea' });
-        if (carryTour > 0) chips.push({ text: `★T${carryTour}`, bg: 'rgba(18,40,56,0.92)', bd: '#ffd866', fg: '#ffe892' });
-        if (wanted && !isPhase2) chips.push({ text: en ? '💰ACE' : '💰悬赏', bg: 'rgba(92,48,10,0.92)', bd: '#ffd866', fg: '#fff0a8' });
+        const chips = computeEntityStatusChips(w, e, en);
         const c = rec.statusCv.getContext('2d');
         c.clearRect(0, 0, rec.statusCv.width, 34);
         c.font = '800 17px "PingFang SC", "SF Pro Display", system-ui, sans-serif';
@@ -234,7 +282,7 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
         });
         rec.statusTex.needsUpdate = true;
       }
-      rec.statusBadge.position.y = rec.topY + (ud.airframe ? 1.55 : hasShield ? 0.96 : 0.78);
+      rec.statusBadge.position.y = rec.topY + (ud.airframe ? 1.55 : (hasShield || hasCargoBar) ? 0.96 : 0.78);
       rec.statusBadge.visible = true;
     } else if (rec.statusBadge) {
       rec.statusBadge.visible = false;
@@ -274,5 +322,7 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
     } else if (rec.bossRing) {
       rec.bossRing.visible = false;
     }
+  } else if (rec.statusBadge) {
+    rec.statusBadge.visible = false;
   }
 }

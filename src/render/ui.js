@@ -899,6 +899,65 @@ export function collectTheaterEventPill(world, en = isEn()) {
   return null;
 }
 
+// V138 纯函数：构建选中生产建筑的交互式队列芯片描述（含队首实时进度%，最多展示 6 格，零 DOM 依赖）
+export function buildBuildingQueueChips(world, b, en = false, maxChips = 6) {
+  if (!world || !b || b.dead || b.kind !== 'building' || !b.queue?.length) return [];
+  return b.queue.slice(0, maxChips).map((item, idx) => {
+    const def = defOfItem(item);
+    const label = locItemName(item, def?.name || item, en);
+    let pct = 0;
+    if (idx === 0 && def) {
+      const total = Math.max(1, buildTicks(def));
+      const ready = b.type === 'yard' && world.sides?.[b.side]?.placing === item && (b.progress || 0) >= total;
+      pct = ready ? 100 : Math.max(0, Math.min(99, Math.round(((b.progress || 0) * 100) / total)));
+    }
+    return { item, label, pct, active: idx === 0, index: idx };
+  });
+}
+
+// V136 纯函数：汇总 1–9 战术编队血量、实时受击警报与产线忙碌/闲置/断电状态（零 DOM 依赖）
+export function computeControlGroupSummary(world, groups, selection, localSide = world?.localSide) {
+  if (!world || !groups) return [];
+  const sel = selection instanceof Set ? selection : new Set(selection || []);
+  const out = [];
+  for (let i = 1; i <= 9; i++) {
+    const k = String(i);
+    const raw = groups[k];
+    if (!raw?.length) continue;
+    const alive = raw.map(id => world.entities.get(id)).filter(e => e && !e.dead && e.side === localSide);
+    if (!alive.length) continue;
+    const hpPct = Math.round(alive.reduce((s, e) => s + e.hp, 0) * 100 / Math.max(1, alive.reduce((s, e) => s + e.maxHp, 0)));
+    const selMatch = alive.length === sel.size && alive.every(e => sel.has(e.id));
+    const underFire = alive.some(e => (e.flash || 0) > 0 || ((world.tickCount ?? 0) - (e.lastHitTick ?? -9999)) <= 90);
+    const allBlds = alive.every(e => e.kind === 'building');
+    const prods = allBlds ? alive.filter(b => BUILDINGS[b.type]?.produces) : [];
+    let prodState = null;
+    if (prods.length) {
+      const online = prods.filter(b => !b.poweredOff);
+      if (!online.length) prodState = 'offline';
+      else if (online.some(b => (b.queue?.length || 0) > 0 || (b.type === 'yard' && world.sides?.[localSide]?.placing))) prodState = 'busy';
+      else prodState = 'idle';
+    }
+    const lead = alive.find(e => ['titan', 'apoc', 'carrier', 'kirov', 'prism'].includes(e.type)) || alive[0];
+    const icon = lead.kind === 'building'
+      ? (lead.type === 'yard' ? '🏛' : lead.type === 'radar' ? '📡' : BUILDINGS[lead.type]?.produces ? '🏭' : '🗼')
+      : lead.type === 'titan' ? '🤖' : lead.type === 'kirov' || lead.type === 'carrier' || UNITS[lead.type]?.fly ? '✈'
+      : UNITS[lead.type]?.inf ? '⚔' : '🛡';
+    out.push({
+      k,
+      ids: alive.map(e => e.id),
+      count: alive.length,
+      hpPct,
+      selMatch,
+      underFire,
+      prodState,
+      icon,
+      leadName: locItemName(lead.type, world.defOf(lead)?.name || lead.type),
+    });
+  }
+  return out;
+}
+
 export class UI {
   // 无 GL 占位图标：SVG data URL，按类型首字渲染（建造栏在渲染器缺失时用）
   static placeholderIcon(item) {
@@ -1312,6 +1371,42 @@ export class UI {
           this.world.issueCommand(this.world.localSide, { type: 'callEscort', targetId: id, maxEscorts: 2 });
           this._selSingleHtml = '';
           this.updateSelInfo();
+          return;
+        }
+        const clearRallyBtn = e.target?.closest?.('[data-clear-rally]');
+        if (clearRallyBtn) {
+          if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+          const id = Number(clearRallyBtn.dataset.clearRally);
+          this.game.userPlay = true;
+          this.world.issueCommand(this.world.localSide, { type: 'clearRally', id });
+          this.sound?.play?.({ type: 'click' });
+          this._selSingleHtml = '';
+          this.updateSelInfo();
+          return;
+        }
+        const cancelChip = e.target?.closest?.('.sel-q-chip[data-cancel-item]');
+        if (cancelChip) {
+          if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+          const item = cancelChip.dataset.cancelItem;
+          const buildingId = cancelChip.dataset.cancelBld ? Number(cancelChip.dataset.cancelBld) : null;
+          this.game.userPlay = true;
+          this.world.issueCommand(this.world.localSide, { type: 'cancelProduce', item, n: e.shiftKey ? 5 : 1, buildingId });
+          this.sound?.play?.({ type: 'click' });
+          this._selSingleHtml = '';
+          this.updateSelInfo();
+          this.updateDock();
+          return;
+        }
+        const deployBtn = e.target?.closest?.('.sel-loop-btn[data-deploy-id]');
+        if (deployBtn) {
+          if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+          const id = Number(deployBtn.dataset.deployId);
+          this.game.userPlay = true;
+          this.world.issueCommand(this.world.localSide, { type: 'deploy', ids: [id] });
+          this.sound?.play?.({ type: 'click' });
+          this._selSingleHtml = '';
+          this.updateSelInfo();
+          this.updateDock();
           return;
         }
         const woundBtn = e.target?.closest?.('.sel-wounded-btn');
@@ -2408,6 +2503,18 @@ export class UI {
       if (this.el.tacticalPicker) this.el.tacticalPicker.hidden = true;
       if (this.el.alertStrip) this.el.alertStrip.hidden = true;
       if (this.el.advisorPill) this.el.advisorPill.hidden = true;
+      if (this.el.selinfo) {
+        const en = isEn();
+        const obsSig = `${w.replaying ? 'rp' : 'ob'}:${en ? 'e' : 'z'}`;
+        if (this._selIdleSig !== obsSig) {
+          this._selIdleSig = obsSig;
+          this._selSingleHtml = '';
+          this._selMultiSig = '';
+          this.el.selinfo.innerHTML = w.replaying
+            ? `<div class="sel-multi-hint">${en ? '🎬 Replay: [ / ] Highlights · V Vision · N Hotspot · Space Pause' : '🎬 录像回放：[ / ] 高光跳转 · V 切换视野 · N 跳战区 · 空格暂停'}</div>`
+            : `<div class="sel-multi-hint">${en ? '👁 Spectator: V Vision · N Hotspot · +/- Speed · O Strategic Zoom' : '👁 观战模式：V 切换视野 · N 跳激战 · +/- 变速 · O 战略缩放'}</div>`;
+        }
+      }
       if (this.el.slowMoBanner) this.el.slowMoBanner.hidden = true;
       if (this.el.hoverCard) this.el.hoverCard.hidden = true;
       if (this.el.aceSquadBar) this.el.aceSquadBar.hidden = true;
@@ -2721,6 +2828,13 @@ export class UI {
       if (e.kind === 'building' && e.queue?.length) {
         const qName = locItemName(e.queue[0], defOfItem(e.queue[0]).name);
         html += `<br>${UPGRADES[e.queue[0]] ? (en ? 'Researching' : '研发中') : (en ? 'Building' : '生产中')}${en ? ': ' : '：'}${qName} ×${e.queue.length}`;
+        if (e.side === this.world.localSide && !this.world.observing && !this.world.replaying) {
+          const chips = buildBuildingQueueChips(this.world, e, en, 6);
+          const extra = e.queue.length > chips.length ? `<span class="sel-q-chip">+${e.queue.length - chips.length}</span>` : '';
+          html += `<div class="sel-q-chips">${chips.map(ch =>
+            `<button type="button" class="sel-q-chip${ch.active ? ' active' : ''}" data-cancel-item="${ch.item}" data-cancel-bld="${e.id}" title="${en ? `Click to cancel 1 ${ch.label} · Shift+Click cancel ×5` : `点击取消 1 个${ch.label} · Shift+点击批量撤 ×5`}">${ch.label}${ch.active ? `<em>${ch.pct}%</em><i style="width:${ch.pct}%"></i>` : ''} ×</button>`,
+          ).join('')}${extra}</div>`;
+        }
       }
       if (e.type === 'harvester') html += `<br>${en ? 'Ore Load: ' : '载矿：'}${Math.round(e.load || 0)}`;
       if (e.type === 'mcv') html += `<br>${en ? `Press ${keyLabel(binds, 'deploy')} to deploy Construction Yard` : `按 ${keyLabel(binds, 'deploy')} 展开为建造厂`}`;
@@ -2748,12 +2862,23 @@ export class UI {
         html += occ > 0
           ? `<br><span style="color:#7ef9ff">🏰 ${en ? `Garrisoned ${occ}/${cap} (+2.2 RNG · -35% DMG) · Press ${dk} to Evacuate` : `已驻守 ${occ}/${cap} 名步兵（射程 +2.2 · 减伤 35%）· 按 ${dk} 撤离`}</span>`
           : `<br><span style="color:#ffd866">🏰 ${en ? `Urban Bunker (0/${cap}): Right-click with Infantry to garrison` : `城市战术堡垒（0/${cap}）：选中步兵右键即可进驻控场`}</span>`;
+        if (occ > 0 && e.side === this.world.localSide && !this.world.observing && !this.world.replaying) {
+          html += `<div class="sel-prod-bar"><button type="button" class="sel-loop-btn on" data-deploy-id="${e.id}" title="${en ? 'Evacuate all garrisoned infantry immediately [D]' : '立即全员撤离掩体投入战斗 [D]'}">🏰 ${en ? `Evacuate (${occ}) [${dk}]` : `全员撤离 (${occ}) [${dk}]`}</button></div>`;
+        }
       }
       if (e.type === 'hovercraft') {
         const used = cargoUsed(e);
         const cap = UNITS.hovercraft.transportCap;
         const dk = keyLabel(binds, 'deploy');
         html += `<br><span style="color:#7ef9ff">🚤 ${en ? `Amphibious Cargo ${used}/${cap}${used ? ` · Press ${dk} near shore to Unload` : ' · Right-click with ground units to board'}` : `两栖载员 ${used}/${cap}${used ? ` · 靠岸按 ${dk} 抢滩卸载` : ' · 选中地面部队右键登艇'}`}</span>`;
+        if (e.side === this.world.localSide && !this.world.observing && !this.world.replaying) {
+          const idleGuards = this.world.unitsOf(e.side).filter(u => u.weapon && u.id !== e.id && (!u.order || u.order.type === 'idle') && !(u.oq?.length)).length;
+          const unloadBtn = used > 0
+            ? `<button type="button" class="sel-loop-btn on" data-deploy-id="${e.id}" title="${en ? 'Unload embarked troops onto nearby shore [D]' : '立即向近岸卸载全部载员 [D]'}">🚤 ${en ? `Unload (${e.cargo?.length || 0}) [${dk}]` : `抢滩卸载 (${e.cargo?.length || 0}) [${dk}]`}</button>`
+            : '';
+          const guardBtn = `<button type="button" class="sel-loop-btn${idleGuards > 0 ? ' on' : ''}" data-escort-vip="${e.id}"${idleGuards === 0 ? ' disabled' : ''} title="${en ? 'Assign up to 2 nearest idle combat units to escort this transport' : '立即派遣最近 2 支空闲作战单位护航登陆艇'}">🛡 ${en ? `Call Escort (${Math.min(2, idleGuards)})` : `呼叫护航 (${Math.min(2, idleGuards)})`}</button>`;
+          html += `<div class="sel-prod-bar">${unloadBtn}${guardBtn}</div>`;
+        }
       }
       if (e.type === 'flamer') html += `<br><span style="color:#ff944d">🔥 ${en ? 'Bunker Buster: Flame stream clears 2 enemy garrison troops per hit' : '清楼克星：喷射火焰无视掩体，每次直接清除 2 名敌方驻军'}</span>`;
       if (e.type === 'engineer') {
@@ -2767,13 +2892,14 @@ export class UI {
           const loopLabel = e.repeatLoop
             ? (en ? `Loop ON [${dk}]` : `循环造兵 · 开 [${dk}]`)
             : (en ? `Loop OFF [${dk}]` : `循环造兵 · 关 [${dk}]`);
+          const clearTip = en ? 'Click to clear rally point (spawn at default exit)' : '点击清除集结点（恢复默认出厂位置）';
           const rallyTag = e.rally?.followId != null
-            ? `<span class="sel-rally-tag follow">🚩 ${en ? 'Follow Unit' : '跟车增援'}</span>`
+            ? `<button type="button" class="sel-rally-tag follow" data-clear-rally="${e.id}" title="${clearTip}">🚩 ${en ? 'Follow Unit' : '跟车增援'} ✕</button>`
             : e.rally?.oreRally
-              ? `<span class="sel-rally-tag ore">⛏ ${en ? 'Ore Rally' : '分矿集结'}</span>`
+              ? `<button type="button" class="sel-rally-tag ore" data-clear-rally="${e.id}" title="${clearTip}">⛏ ${en ? 'Ore Rally' : '分矿集结'} ✕</button>`
               : e.rally?.attackMove
-                ? `<span class="sel-rally-tag assault">⚔ ${en ? 'Assault Rally' : '攻击集结'}</span>`
-                : (e.rally ? `<span class="sel-rally-tag">⚑ ${en ? 'Move Rally' : '行军集结'}</span>` : '');
+                ? `<button type="button" class="sel-rally-tag assault" data-clear-rally="${e.id}" title="${clearTip}">⚔ ${en ? 'Assault Rally' : '攻击集结'} ✕</button>`
+                : (e.rally ? `<button type="button" class="sel-rally-tag" data-clear-rally="${e.id}" title="${clearTip}">⚑ ${en ? 'Move Rally' : '行军集结'} ✕</button>` : '');
           html += `<div class="sel-prod-bar"><button type="button" class="sel-loop-btn${e.repeatLoop ? ' on' : ''}" data-loop-id="${e.id}" title="${en ? 'Toggle infinite auto-requeue when funded (excludes unique heroes)' : '资金充足时自动续排同款单位（不含唯一英雄）'}">🔁 ${loopLabel}</button>${rallyTag}</div>`;
           html += `<div class="sel-multi-hint">${en ? `Right-click: Move Rally · ${ak}/Shift+Right-click: Attack-Move Rally` : `右键设行军集结 · ${ak}/Shift+右键设攻击集结`}</div>`;
         } else {
@@ -2855,7 +2981,7 @@ export class UI {
     this.el.selinfo.innerHTML = `${armyHead}<div class="sel-pills">${pills}</div>${microHtml}${hint}`;
   }
 
-  // PR #18 1–9 战术编队徽章栏（显示活跃编队、兵种类型徽记、存活数量与实时平均血条；单击选中，双击跳镜头，右键清空）
+  // PR #18 + V136 1–9 战术编队徽章栏（实时血条 + 受击红闪预警 + 产线忙闲圆点；单击选中，Shift+单击合并选中，双击跳镜头，右键清空）
   updateGroupBar() {
     const bar = this.el.groupBar;
     if (!bar) return;
@@ -2863,41 +2989,52 @@ export class UI {
     const show = !w.observing && !w.winner && !w.rift;
     if (!show) { bar.hidden = true; return; }
     const groups = this.input?.groups || {};
-    const activeEntries = [];
+    const activeEntries = computeControlGroupSummary(w, groups, this.game.selection, w.localSide);
+    const liveKeys = new Set(activeEntries.map(g => g.k));
     for (let i = 1; i <= 9; i++) {
       const k = String(i);
-      const raw = groups[k];
-      if (!raw?.length) continue;
-      const alive = raw.map(id => w.entities.get(id)).filter(e => e && !e.dead && e.side === w.localSide);
-      if (!alive.length) { delete groups[k]; continue; }
-      groups[k] = alive.map(e => e.id);
-      const hpPct = Math.round(alive.reduce((s, e) => s + e.hp, 0) * 100 / Math.max(1, alive.reduce((s, e) => s + e.maxHp, 0)));
-      const selMatch = alive.length === this.game.selection.size && alive.every(e => this.game.selection.has(e.id));
-      const lead = alive.find(e => ['titan', 'apoc', 'carrier', 'kirov', 'prism'].includes(e.type)) || alive[0];
-      const icon = lead.kind === 'building'
-        ? (lead.type === 'yard' ? '🏛' : lead.type === 'radar' ? '📡' : BUILDINGS[lead.type]?.produces ? '🏭' : '🗼')
-        : lead.type === 'titan' ? '🤖' : lead.type === 'kirov' || lead.type === 'carrier' || UNITS[lead.type]?.fly ? '✈'
-        : UNITS[lead.type]?.inf ? '⚔' : '🛡';
-      activeEntries.push({ k, count: alive.length, hpPct, selMatch, icon, leadName: locItemName(lead.type, w.defOf(lead)?.name || lead.type) });
+      if (groups[k] && !liveKeys.has(k)) delete groups[k];
     }
+    for (const g of activeEntries) groups[g.k] = g.ids;
     bar.hidden = activeEntries.length === 0;
     if (bar.hidden) return;
-    const sig = activeEntries.map(g => `${g.k}:${g.count}:${Math.round(g.hpPct / 5)}:${g.selMatch ? 1 : 0}:${g.icon}`).join('|');
+    const en = isEn();
+    const sig = activeEntries.map(g => `${g.k}:${g.count}:${Math.round(g.hpPct / 5)}:${g.selMatch ? 1 : 0}:${g.underFire ? 1 : 0}:${g.prodState || ''}:${g.icon}`).join('|') + `|${en ? 1 : 0}`;
     if (sig === this.lastGroupKey) return;
     this.lastGroupKey = sig;
-    const en = isEn();
     bar.innerHTML = activeEntries.map(g => {
       const hpCls = g.hpPct <= 30 ? ' low' : g.hpPct <= 65 ? ' mid' : '';
+      const statusCls = `${g.underFire ? ' under-fire' : ''}${g.prodState ? ` prod-${g.prodState}` : ''}`;
+      const fireTag = g.underFire ? (en ? ' · ⚠ UNDER FIRE!' : ' · ⚠ 正在受击！') : '';
+      const prodTag = g.prodState === 'busy' ? (en ? ' · Producing' : ' · 生产中')
+        : g.prodState === 'idle' ? (en ? ' · Idle' : ' · 产线空闲')
+        : g.prodState === 'offline' ? (en ? ' · Powered Off' : ' · 已断电') : '';
       const tip = en
-        ? `Group ${g.k}: ${g.leadName} ×${g.count} (Click select · Double-click focus · Right-click clear)`
-        : `第 ${g.k} 编队：${g.leadName} 等 ×${g.count}（单击选中 · 双击定位 · 右键清除）`;
-      return `<button type="button" class="grp-pill${g.selMatch ? ' active' : ''}" data-group="${g.k}" title="${tip}">` +
-        `<kbd>${g.k}</kbd><span>${g.icon}</span><span class="grp-cnt">×${g.count}</span>` +
+        ? `Group ${g.k}: ${g.leadName} ×${g.count}${prodTag}${fireTag} (Click select · Shift+Click combine · Double-click focus · Right-click clear)`
+        : `第 ${g.k} 编队：${g.leadName} 等 ×${g.count}${prodTag}${fireTag}（单击选中 · Shift+单击合并 · 双击定位 · 右键清除）`;
+      const alertEl = g.underFire ? `<span class="grp-alert" aria-hidden="true">⚠</span>` : '';
+      const dotEl = g.prodState ? `<i class="grp-dot ${g.prodState}" aria-hidden="true"></i>` : '';
+      return `<button type="button" class="grp-pill${g.selMatch ? ' active' : ''}${statusCls}" data-group="${g.k}" title="${tip}">` +
+        `<kbd>${g.k}</kbd><span>${g.icon}</span><span class="grp-cnt">×${g.count}</span>${dotEl}${alertEl}` +
         `<span class="grp-hp${hpCls}"><i style="width:${g.hpPct}%"></i></span></button>`;
     }).join('');
     for (const btn of bar.querySelectorAll('.grp-pill[data-group]')) {
       const k = btn.dataset.group;
-      btn.onclick = () => { this.game.userPlay = true; this.input.selectControlGroup(k, false); this.lastGroupKey = ''; this.updateGroupBar(); };
+      btn.onclick = ev => {
+        this.game.userPlay = true;
+        if (ev?.shiftKey && this.input.groups?.[k]?.length) {
+          for (const id of this.input.groups[k]) {
+            const e = w.entities.get(id);
+            if (e && !e.dead && e.side === w.localSide) this.game.selection.add(id);
+          }
+          this.input.sound?.play?.({ type: 'select' });
+          this.input.updateCursorState?.();
+        } else {
+          this.input.selectControlGroup(k, false);
+        }
+        this.lastGroupKey = '';
+        this.updateGroupBar();
+      };
       btn.ondblclick = () => { this.game.userPlay = true; this.input.selectControlGroup(k, true); };
       btn.oncontextmenu = ev => { ev.preventDefault(); delete this.input.groups[k]; this.lastGroupKey = ''; this.updateGroupBar(); };
     }
