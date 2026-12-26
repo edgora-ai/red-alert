@@ -356,7 +356,7 @@ export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
     uplink: en ? '13-tile radar · -20% power cooldown · +10% army speed' : '13 格视野 · 支援冷却 -20% · 全军移速 +10%',
     bridge_hut: en ? 'Send an Engineer here to rebuild the destroyed bridge' : '派工程师抵达可瞬间重建已炸毁大桥',
     bunker_civ: en ? 'Right-click with Infantry to garrison (+2.2 RNG · -35% DMG)' : '步兵右键进驻控场（射程 +2.2 · 减伤 35%）',
-    repair: en ? 'Auto-repairs allied vehicles within 4.5 tiles' : '自动焊修 4.5 格内受损友方载具',
+    repair: en ? `Auto-repairs allied vehicles within ${ECON.repair.radius} tiles` : `自动焊修 ${ECON.repair.radius} 格内受损友方载具`,
     kirov: en ? 'Heavy Air Flagship · Deploy SAM or Anti-Air interceptors' : '重型空中旗舰 · 速调防空火力高空拦截',
     carrier: en ? 'Orbital Carrier Flagship · Deploys strike drone swarms' : '空天航母旗舰 · 持续释放自爆无人机群',
   };
@@ -1912,7 +1912,7 @@ export class UI {
               this.camera.x = bld.x;
               this.camera.y = bld.y;
               this.game.userCam = true;
-              this.minimap?.pingFocus?.(bld.x, bld.y, '#66f2ff');
+              this.game.minimap?.pingFocus?.(bld.x, bld.y, '#66f2ff');
             }
             this.updateSelInfo();
             this.updateDock();
@@ -2011,7 +2011,7 @@ export class UI {
           this.camera.y = nav.y;
           this.game.userCam = true;
           const hostile = !this.world.observing && this.world.hostile(this.world.localSide, side);
-          this.minimap?.pingFocus?.(nav.x, nav.y, hostile ? '#ff6454' : '#66f2ff');
+          this.game.minimap?.pingFocus?.(nav.x, nav.y, hostile ? '#ff6454' : '#66f2ff');
           this.sound?.play?.({ type: 'select' });
         }
       };
@@ -2102,7 +2102,7 @@ export class UI {
               this.camera.x = first.x;
               this.camera.y = first.y;
               this.game.userCam = true;
-              this.minimap?.pingFocus?.(first.x, first.y, '#ffd166');
+              this.game.minimap?.pingFocus?.(first.x, first.y, '#ffd166');
             }
             this.updateSelInfo();
             this.updateDock();
@@ -4138,8 +4138,15 @@ export class UI {
       if (groups[k] && !liveKeys.has(k)) delete groups[k];
     }
     for (const g of activeEntries) groups[g.k] = g.ids;
+    const wasVisible = !bar.hidden;
     bar.hidden = activeEntries.length === 0;
-    if (bar.hidden) return;
+    if (bar.hidden) {
+      if (wasVisible) {
+        this.hideTip?.();
+        if (this.game.hoverHudIds?.size) this.game.hoverHudIds = new Set();
+      }
+      return;
+    }
     const en = isEn();
     const sig = activeEntries.map(g => `${g.k}:${g.count}:${Math.round(g.hpPct / 5)}:${g.selMatch ? 1 : 0}:${g.underFire ? 1 : 0}:${g.prodState || ''}:${g.icon}`).join('|') + `|${en ? 1 : 0}`;
     if (sig === this.lastGroupKey) return;
@@ -4179,7 +4186,14 @@ export class UI {
         this.updateGroupBar();
       };
       btn.ondblclick = () => { this.game.userPlay = true; this.input.selectControlGroup(k, true); };
-      btn.oncontextmenu = ev => { ev.preventDefault(); delete this.input.groups[k]; this.lastGroupKey = ''; this.updateGroupBar(); };
+      btn.oncontextmenu = ev => {
+        ev.preventDefault();
+        delete this.input.groups[k];
+        this.lastGroupKey = '';
+        this.hideTip?.();
+        if (this.game.hoverHudIds?.size) this.game.hoverHudIds = new Set();
+        this.updateGroupBar();
+      };
     }
   }
 
@@ -4338,6 +4352,10 @@ export class UI {
       const heroUnits = units.filter(u => HERO_SKILLS[u.type]);
       const hero = heroUnits.find(u => !(u.skillCd > 0) && !(u.stun > 0)) || heroUnits[0];
       skillBtn.hidden = !hero;
+      if (!hero && this.game.hoverHeroSkill) {
+        this.game.hoverHeroSkill = false;
+        this.hideTip?.();
+      }
       if (hero) {
         const spec = locHeroSkill(hero.type, HERO_SKILLS[hero.type]);
         const cd = hero.skillCd || 0;
@@ -4535,10 +4553,17 @@ export class UI {
     }).join('');
   }
 
-  // PR #37 悬停目标即时战术侦察卡片刷新（单选已展示同实体时自动避让隐藏，签名缓存零抖动）
+  // PR #37 悬停目标即时战术侦察卡片刷新（单选已展示同实体或三选一浮层展开时自动避让隐藏，签名缓存零抖动）
   updateHoverCard() {
     const el = this.el.hoverCard;
     if (!el) return;
+    const pickerOpen = !!(this.el.tacticalPicker && !this.el.tacticalPicker.hidden)
+      || !!(this.el.modulePicker && !this.el.modulePicker.hidden);
+    if (pickerOpen) {
+      el.hidden = true;
+      this._hoverSig = '';
+      return;
+    }
     const hid = this.game.hoverId;
     const redundant = hid != null && this.game.selection.size === 1 && this.game.selection.has(hid);
     const ent = (hid != null && !redundant && !this.world.winner) ? this.world.entities.get(hid) : null;
@@ -4976,9 +5001,47 @@ export function layoutTopLeftHud(doc) {
     const h = (el.offsetHeight && el.offsetHeight > 4) ? el.offsetHeight : s.fallbackH;
     y += h + s.gap;
   }
+  let rightY = rightBannerFloor;
   if (alertStripEl && !alertStripEl.hidden && alertStripEl.style) {
-    alertStripEl.style.top = `${rightBannerFloor}px`;
-    tops.alertStrip = rightBannerFloor;
+    alertStripEl.style.top = `${rightY}px`;
+    tops.alertStrip = rightY;
+    const ah = (alertStripEl.offsetHeight && alertStripEl.offsetHeight > 4) ? alertStripEl.offsetHeight : 44;
+    rightY += ah + 8;
+  }
+  // V200: 720p 防撞 #1 — #comboToast 严格顺延排在 #alertStrip 下方
+  const comboEl = doc.getElementById?.('comboToast');
+  if (comboEl && !comboEl.hidden && comboEl.style) {
+    const comboTop = Math.max(62, rightY);
+    comboEl.style.top = `${comboTop}px`;
+    tops.comboToast = comboTop;
+  }
+  // V200: 720p 防撞 #2 — #battleTicker 自动避让左侧 #aceSquadBar / #evaComms 底沿
+  const tickerEl = doc.getElementById?.('battleTicker');
+  if (tickerEl && !tickerEl.hidden && tickerEl.style) {
+    const wrapH = wrap?.clientHeight || 674;
+    const tickerH = (tickerEl.offsetHeight && tickerEl.offsetHeight > 4) ? tickerEl.offsetHeight : 86;
+    const defaultBottom = 205;
+    const minBottom = 88;
+    const maxAllowedBottom = wrapH - y - tickerH - 8;
+    if (maxAllowedBottom < minBottom) {
+      tickerEl.style.visibility = 'hidden';
+      tickerEl.style.pointerEvents = 'none';
+      tops.battleTickerHidden = true;
+    } else {
+      tickerEl.style.visibility = '';
+      tickerEl.style.pointerEvents = '';
+      const clampedBottom = Math.min(defaultBottom, Math.max(minBottom, Math.floor(maxAllowedBottom)));
+      tickerEl.style.bottom = clampedBottom < defaultBottom ? `${clampedBottom}px` : '';
+      tops.battleTickerBottom = clampedBottom;
+    }
+  }
+  // V200: 720p 防撞 #3 — 底部编队栏 (#groupBar) 显示时抬升新手特训卡 (#onboardCard) 杜绝与 5+ 编队徽章相撞
+  const onboardEl = doc.getElementById?.('onboardCard');
+  const groupBarEl = doc.getElementById?.('groupBar');
+  if (onboardEl && !onboardEl.hidden && onboardEl.style) {
+    const grpOpen = !!(groupBarEl && !groupBarEl.hidden);
+    onboardEl.style.bottom = grpOpen ? '118px' : '';
+    tops.onboardBottom = grpOpen ? 118 : 92;
   }
   return tops;
 }

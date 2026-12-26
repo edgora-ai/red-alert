@@ -2,11 +2,11 @@
 // 1. resolveSmartIntent：悬停上下文智能战术意图判定（引爆油料/打断蓄力/侧背暴击/电弧焊修/修桥/打捞/进驻/登艇/清楼/破甲集火）
 // 2. computeCounterAdvisor：基于己方真实可见视野的实时动态战术反制建议（严禁迷雾透视！）
 
-import { T, UNITS, BUILDINGS, WEAPONS, DAMAGE_MULT, ECON, HERO_SKILLS, TICK_RATE } from '../config.js';
+import { T, UNITS, BUILDINGS, WEAPONS, DAMAGE_MULT, ECON, HERO_SKILLS, TICK_RATE, TERRAIN_RULES } from '../config.js';
 import { bridgeAt } from '../sim/terrainOps.js';
 import { canUnitGarrison, canUnitEmbark } from '../sim/garrison.js';
 import { visibleToPlayer } from '../sim/visibility.js';
-import { canHijackTarget, isHijackableChassis, canCombatUnitScrap } from '../sim/tricks.js';
+import { canHijackTarget, isHijackableChassis, canCombatUnitScrap, TRICK_RULES } from '../sim/tricks.js';
 import { effectiveRange } from '../sim/combat.js';
 import { isMineVisibleTo, MINE_RULES } from '../sim/mines.js';
 import { locItemName } from '../i18n.js';
@@ -597,8 +597,9 @@ export function computePlacementSynergy(world, side, item, tx, ty) {
     if (bestX >= 0) oreLink = { x: bestX, y: bestY, d: +bestD.toFixed(1), optimal: bestD <= 7.5 };
   }
 
-  // 5. 英雄 / 磁暴步兵超频充能感应（5.5 格内：沃尔科夫/磁暴步兵→磁暴塔，凌霄→激光/光棱塔）
+  // 5. 英雄 / 磁暴步兵超频充能感应（V200: 严格对齐 TRICK_RULES.overchargeRadius = 3.8 格，杜绝 5.5 格虚报预览）
   const overchargeLinks = [];
+  const overchargeR = TRICK_RULES.overchargeRadius || 3.8;
   if (hasTile && (item === 'tesla' || item === 'laser' || item === 'prism_tower')) {
     for (const e of world.entities.values()) {
       if (e.dead || e.kind !== 'unit' || !world.allied(side, e.side)) continue;
@@ -607,7 +608,7 @@ export function computePlacementSynergy(world, side, item, tx, ty) {
         : (e.type === 'vanguard');
       if (!match) continue;
       const d = Math.hypot(e.x - cx, e.y - cy);
-      if (d <= 5.5) overchargeLinks.push({ id: e.id, x: e.x, y: e.y, type: e.type, d });
+      if (d <= overchargeR) overchargeLinks.push({ id: e.id, x: e.x, y: e.y, type: e.type, d });
     }
   }
 
@@ -699,11 +700,29 @@ export function computeHoverRangeVisual(world, hovered) {
       kind: 'repair',
     };
   }
+  if (hovered.kind === 'building' && hovered.type === 'bunker_civ' && (hovered.garrison?.length || 0) > 0) {
+    let maxRng = 0;
+    for (const g of hovered.garrison) {
+      const gw = UNITS[g.type]?.weapon && WEAPONS[UNITS[g.type].weapon];
+      if (gw && gw.range > maxRng) maxRng = gw.range;
+    }
+    if (maxRng > 0) {
+      return {
+        x: hovered.x,
+        y: hovered.y,
+        radius: +(maxRng + (TERRAIN_RULES.garrison?.rangeBonus || 2.2)).toFixed(2),
+        colorHex: hostile ? 0xff4b42 : 0xffd866,
+        opacity: hostile ? 0.72 : 0.56,
+        offline: false,
+        kind: hostile ? 'hostileWeapon' : 'allyWeapon',
+      };
+    }
+  }
   if (hovered.kind === 'building' && hovered.type === 'hospital') {
     return {
       x: hovered.x,
       y: hovered.y,
-      radius: 6,
+      radius: TERRAIN_RULES.hospital?.nearRadius || 6,
       colorHex: 0x5ef2b2,
       opacity: 0.56,
       offline: false,
@@ -714,7 +733,7 @@ export function computeHoverRangeVisual(world, hovered) {
     return {
       x: hovered.x,
       y: hovered.y,
-      radius: 3.8,
+      radius: BUILDINGS.fuel_depot?.blastRadius || 4.2,
       colorHex: 0xff7b2c,
       opacity: 0.74,
       offline: false,

@@ -6848,10 +6848,14 @@ export class Renderer {
       this._rrFillGeo = new THREE.CircleGeometry(0.992, 64);
     }
     const specs = [];
-    const selList = game.formationDrag?.slots?.length
-      ? []
-      : [...game.selection].map(id => w.entities.get(id)).filter(e => e && !e.dead && e.side === w.localSide);
-    const LONG_RANGE_UNITS = new Set(['mlrs', 'longsword', 'sniper', 'prism', 'titan', 'carrier', 'aurora', 'gunship']);
+    const selList = [];
+    if (!game.formationDrag?.slots?.length) {
+      for (const id of game.selection) {
+        const e = w.entities.get(id);
+        if (e && !e.dead && e.side === w.localSide) selList.push(e);
+      }
+    }
+    const longRange = Renderer._LONG_RANGE_UNITS ??= new Set(['mlrs', 'longsword', 'sniper', 'prism', 'titan', 'carrier', 'aurora', 'gunship']);
     for (const e of selList) {
       const groundY = this.terrainField ? Math.max(0, this.terrainField.heightAt(e.x, e.y)) : 0;
       const onHigh = entityOnHighGround(w, e);
@@ -6867,7 +6871,7 @@ export class Renderer {
         } else if (BUILDINGS[e.type]?.repair) {
           specs.push({ x: e.x, y: e.y, h: groundY, r: ECON.repair.radius, color: 0x57e8ff, op: 0.40, fillOp: 0.025 });
         }
-      } else if (e.kind === 'unit' && e.weapon && WEAPONS[e.weapon] && (LONG_RANGE_UNITS.has(e.type) || e.sieged || onHigh)) {
+      } else if (e.kind === 'unit' && e.weapon && WEAPONS[e.weapon] && (longRange.has(e.type) || e.sieged || onHigh)) {
         const wep = WEAPONS[e.weapon];
         const range = effectiveRange(e, wep, w);
         specs.push({ x: e.x, y: e.y, h: groundY, r: range, color: onHigh ? 0x7ef7b2 : e.sieged ? 0xffc94d : 0x5eeeff, op: e.sieged ? 0.42 : 0.28, fillOp: e.sieged ? 0.022 : 0.010 });
@@ -6883,8 +6887,8 @@ export class Renderer {
       }
       if (specs.length >= 16) break;
     }
-    // 悬停可见敌方防御塔/驻防地堡/易爆油料堆：实时显示威胁射程或 4.2 格热压爆破杀伤圈，辅助微操切入与点爆伏击
-    const hov = game.hoverId != null ? w.entities.get(game.hoverId) : null;
+    // 悬停可见敌方防御塔/驻防地堡/易爆油料堆：V200 仅在 hoverRangeRing 未渲染时兜底，彻底杜绝双圈重绘与半径冲突
+    const hov = (!this.hoverRangeRing?.visible && game.hoverId != null) ? w.entities.get(game.hoverId) : null;
     if (hov && !hov.dead && hov.kind === 'building' && visibleToPlayer(w, hov)) {
       const hY = this.terrainField ? Math.max(0, this.terrainField.heightAt(hov.x, hov.y)) : 0;
       if (BUILDINGS[hov.type]?.explosiveTrap) {
