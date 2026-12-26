@@ -734,6 +734,9 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
       castAny = true;
     }
   }
+  if (castAny && world.stats?.[side]) {
+    world.stats[side].powersUsed = (world.stats[side].powersUsed || 0) + 1;
+  }
   return castAny;
 }
 

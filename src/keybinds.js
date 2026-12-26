@@ -29,14 +29,14 @@ export const KEYBIND_PRESETS = {
     stop: 's',
     idle: 'f',
     deploy: 'd',
-    sell: 'z',
+    sell: 'x',
     home: 'b',
-    heroSkill: 'q',
+    heroSkill: 'w',
     surge: 't',
     superweapon: 'v',
-    pause: 'u',
-    tabBuildings: 'e',
-    tabInfantry: 'r',
+    pause: 'g',
+    tabBuildings: 'r',
+    tabInfantry: 'n',
     tabVehicles: 'c',
     tabTech: 'k',
   },
@@ -62,18 +62,30 @@ export const KEYBIND_META = [
 ];
 
 const VALID_KEY_RE = /^[a-z0-9]$/;
-const RESERVED_KEYS = new Set(['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'q', 'e', 'm', 'i', 'j', 'l']);
+const RESERVED_KEYS = new Set(['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'q', 'e', 'z', 'u', 'm', 'i', 'j', 'l', 'y', 'o']);
 
 export function normalizeKeybinds(raw = null) {
   const out = { ...DEFAULT_KEYBINDS };
   if (!raw || typeof raw !== 'object') return out;
-  const used = new Map();
+  const used = new Set();
+  const pending = [];
   for (const [action, defKey] of Object.entries(DEFAULT_KEYBINDS)) {
     const cand = typeof raw[action] === 'string' ? raw[action].trim().toLowerCase() : '';
-    const key = VALID_KEY_RE.test(cand) && !/^[1-9]$/.test(cand) ? cand : defKey;
+    const valid = VALID_KEY_RE.test(cand) && !/^[0-9]$/.test(cand);
+    const key = valid ? cand : defKey;
     if (!used.has(key)) {
       out[action] = key;
-      used.set(key, action);
+      used.add(key);
+    } else {
+      pending.push([action, defKey]);
+    }
+  }
+  const pool = Object.values(DEFAULT_KEYBINDS);
+  for (const [action, defKey] of pending) {
+    const pick = !used.has(defKey) ? defKey : pool.find(k => !used.has(k));
+    if (pick) {
+      out[action] = pick;
+      used.add(pick);
     }
   }
   return out;

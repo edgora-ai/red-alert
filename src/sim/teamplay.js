@@ -192,6 +192,7 @@ export function deploySmoke(world, side, ids = []) {
     deployed++;
   }
   if (deployed > 0) {
+    if (world.stats?.[side]) world.stats[side].powersUsed = (world.stats[side].powersUsed || 0) + 1;
     if (side === world.humanSide) {
       const lead = world.entities.get(ids.find(id => canUseSmoke(world.entities.get(id))));
       if (lead) world.fx.push({ type: 'text', text: '💨 战术烟幕!', color: '#b4e8ff', x: lead.x, y: lead.y - 1.1, ttl: 55, max: 55 });

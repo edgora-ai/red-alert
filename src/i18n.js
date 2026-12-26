@@ -824,5 +824,69 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
     if (kbd) tab.appendChild(kbd);
   }
 
+  // 全量原生 title 工具提示中英同步（杜绝 EN 模式下悬停按钮弹出中文 tooltip）
+  const setTitle = (id, zh, en) => { const el = doc.getElementById(id); if (el) el.title = enMode ? en : zh; };
+  setTitle('careerBadge', '查看战区荣誉勋章墙与生涯战绩', 'View Theater Medals & Career Dossier');
+  setTitle('lanBtn', '多人联机与人机混编对战（支持零服务器 WebRTC P2P 直连与局域网）', 'Multiplayer & Mixed Bot Battles (Serverless WebRTC P2P & LAN)');
+  setTitle('replayBtn', '观看最近战局录像或导入分享码', 'Watch Recent Replays or Import Share Code');
+  setTitle('lobbyFsBtn', '全屏切换', 'Toggle Fullscreen');
+  setAria('lobbyFsBtn', '全屏切换', 'Toggle Fullscreen');
+  setTitle('prologueSpotlight', '新兵指挥官推荐：3 分钟全实景序章，零门槛上手并直接体验前线装甲激战', 'Recommended for New Commanders: 3-Min Action Prologue');
+  setTitle('dailyBtn', '今日全球同种子战区挑战（禁用局外天赋 · 公平冲榜 · 支持 FW1 录像分享）', 'Daily Global Seeded Challenge (No Talents · Fair Leaderboard · FW1 Replay)');
+  setTitle('incomeRate', '近期净采矿速率', 'Recent Net Mining Rate');
+  setTitle('killsBadge', '击毁 / 损失', 'Kills / Losses');
+  setTitle('powerWrap', '电力：需求/供给', 'Power: Demand / Supply');
+  setTitle('advisorPill', '动态战区反制建议（一键响应）', 'Live Tactical Counter Advice (1-Click Action)');
+  setTitle('matchClock', '对局时长', 'Match Clock');
+  setTitle('lanHudBadge', '局域网锁步帧同步状态', 'LAN Lockstep Sync Status');
+  setTitle('fpsBadge', '实时帧率与画质档位', 'Live FPS & Quality Tier');
+  setTitle('techTreeBtn', '阵营科技树与兵种定位图谱 (F6)', 'Faction Tech Tree & Unit Blueprints (F6)');
+  setTitle('homeBtn', '返回基地 H', 'Center on Base (H)');
+  setTitle('autoMacroBtn', '智能后勤副官：自动补电厂防断电、矿车全灭自动补线（随时开关）', 'Auto-Macro Adjutant: Auto-rebuilds Power & lost Harvesters (Toggleable)');
+  setTitle('slowMoBtn', '0.25× 战术子弹时间指挥模式（慢放战局、全速下令 · 按 ` 或 Shift+Space）', '0.25× Tactical Slow-Mo Command Mode (Press ` or Shift+Space)');
+  setTitle('pauseBtn', '暂停 / 继续 P', 'Pause / Resume (P)');
+  setTitle('fsBtn', '全屏切换', 'Toggle Fullscreen');
+  setTitle('gearBtn', '画质与音频设置', 'Graphics & Audio Settings');
+  setTitle('saveGameBtn', '保存当前战局进度 (F9)', 'Save Current Match (F9)');
+  setTitle('loadGameBtn', '读取上次保存的战局', 'Load Saved Match');
+  setTitle('objective', '定位当前星核 · 单队独占每秒得 1 分，多队在场暂停计分', 'Focus Active Star Rift · Solo control +1 pt/s, contested pauses');
+  setTitle('quickBuild', '在建造厂附近自动选址，也可以直接点地图手动放置', 'Auto-deploy ready structure near Yard, or click terrain manually');
+  setTitle('rpPlayBtn', '播放 / 暂停', 'Play / Pause');
+  setTitle('rpSpeedBtn', '切换回放倍速', 'Cycle Replay Speed');
+  setTitle('dockProToggle', '展开 / 收起高阶微操按钮（倒车 / 烟幕 / 散兵 / 巡逻 · 快捷键始终可用）', 'Expand / Collapse Pro Micro Buttons (Reverse / Smoke / Scatter / Patrol)');
+  setTitle('unitSkillBtn', '终极单位主动大招 (W)', 'Hero / Flagship Active Ultimate (W)');
+  setTitle('powerBtn0', '指挥官支援技能 1 (F2)', 'Commander Support Power 1 (F2)');
+  setTitle('powerBtn1', '指挥官支援技能 2 (F3)', 'Commander Support Power 2 (F3)');
+  setTitle('powerBtn2', '指挥官支援技能 3 (F4)', 'Commander Support Power 3 (F4)');
+  setTitle('surgeBtn', '战术狂热 (T)：击杀/占点/抢箱充能至 100%，激活全军 10 秒超频冲锋 + 耐久急救 + $400 补给', 'Tactical Surge (T): Charge to 100% via kills/crates for 10s Army Overdrive + Heal + $400');
+  setTitle('superBtn', '阵营超级武器（V）：蓝军天基离子炮 / 红军战术核导弹', 'Faction Superweapon (V): Allied Ion Cannon / Soviet Tactical Nuke');
+  const cmdTitles = {
+    attackmove: ['攻击移动：沿途遇敌自动接战 (A)', 'Attack-Move: Engage hostiles along path (A)'],
+    patrol: ['巡逻：两点往返警戒 (R)', 'Patrol: Guard between two points (R)'],
+    hold: ['固守 / 警戒切换 (G)', 'Toggle Hold / Guard Stance (G)'],
+    stop: ['停止当前命令并清空队列 (S)', 'Stop current orders & clear queue (S)'],
+    idle: ['定位并选中空闲战斗单位 (F)', 'Select & focus next idle combat unit (F)'],
+    reverse: ['倒车移动：装甲倒退保持厚重前甲迎敌，免疫 1.45× 侧背暴击 (U)', 'Reverse-Move: Keep front armor facing threat, avoid 1.45× flank crit (U)'],
+    smoke: ['战术烟雾弹：展开 6.5s 遮蔽烟幕，隐蔽装甲、打断追踪导弹并减伤 25% (Z)', 'Tactical Smoke: 6.5s screen hides armor, breaks homing missiles & -25% dmg (Z)'],
+    scatter: ['经典红警一键散兵：瞬间向四周散开躲避核弹/炮击/重坦碾压 (X)', 'Smart Scatter: Spread out to dodge AoE strikes & heavy crush (X)'],
+    retreatRepair: ['一键伤撤：筛选选中残血单位倒车护前甲退回最近修理厂/医院/工程师 (Alt+R)', 'Emergency Retreat: Reverse damaged units to nearest Depot/Hospital/Engineer (Alt+R)'],
+    context: ['上下文指令：火炮架设、建筑维修/变卖、基地车展开、卸载/撤离或返回基地', 'Context Command: Siege / Repair / Sell / Deploy MCV / Unload / Home'],
+  };
+  for (const [cmd, pair] of Object.entries(cmdTitles)) {
+    const btn = doc.querySelector(`#cmdDock [data-cmd="${cmd}"]`);
+    if (btn) btn.title = enMode ? pair[1] : pair[0];
+  }
+  const deckTitles = {
+    pilot: ['选中并定位白隼指挥机', 'Select & focus Falcon Commander'],
+    blink: ['选择落点，折跃冲击附近敌人。4 秒内再按可回溯并恢复期间损血的一半。力场生效时回溯，沿金色路径释放回斩。', 'Target location to Phase Blink & shock foes. Press again within 4s to Recall (+50% dmg heal; triggers Echo Slash during Field).'],
+    field: ['3 秒内为周围友军吸收 55% 伤害。等力场结束释放圆形冲击，或提前回溯打出回斩。', 'Absorb 55% damage for nearby allies for 3s. Unleashes pulse on expire or Echo Slash on Recall.'],
+    nova: ['终极技「星穹裂变」：满 100% 后按 Tab 选点释放，0.8 秒后引爆，造成高额伤害和 1.2 秒瘫痪，并急救友方地面部队。', 'Star Nova Ultimate: At 100%, press [Tab] to target — 0.8s blast deals heavy AoE + 1.2s stun & heals allied ground units.'],
+    rally: ['全军前往当前星核。白隼停在圈外时，可按 U 重新集结。', 'Rally all forces toward the active Star Rift (U).'],
+  };
+  for (const [act, pair] of Object.entries(deckTitles)) {
+    const btn = doc.querySelector(`#deck [data-action="${act}"]`);
+    if (btn) btn.title = enMode ? pair[1] : pair[0];
+  }
+
   return L;
 }

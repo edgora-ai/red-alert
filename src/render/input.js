@@ -931,7 +931,7 @@ export class Input {
     const finger = e.touches[0];
     const { clientX: x, clientY: y } = finger;
     // 第一指也可能是双指手势的开头，落点类命令只能在松手时执行。
-    const targeting = this.game.blinkTarget || this.game.novaTarget || this.game.powerTarget || this.superTarget || this.attackMove || this.patrolMode;
+    const targeting = this.game.blinkTarget || this.game.novaTarget || this.game.powerTarget || this.superTarget || this.attackMove || this.patrolMode || this.reverseMode;
     let build = null;
     const me = this.world.localSide;
     if (!targeting && this.world.sides[me]?.placing) {
@@ -1119,6 +1119,14 @@ export class Input {
   onKey(e, down) {
     if (typeof document !== 'undefined' && document.getElementById('keybindDialog')?.open && !e._action) return;
     const k = (e.key || '').toLowerCase();
+    // 弹窗打开期间屏蔽战场热键（仅放行 Escape / F1 / F6，以及 keyup 释放防卡键）
+    if (down && !e._action && typeof document !== 'undefined') {
+      const modalOpen = ['techTreePanel', 'helpPanel', 'overlay'].some(id => {
+        const el = document.getElementById(id);
+        return !!(el && typeof el.classList?.contains === 'function' && !el.classList.contains('hidden'));
+      });
+      if (modalOpen && !['escape', 'f1', 'f6'].includes(k)) return;
+    }
     const binds = this.game.keybinds || DEFAULT_KEYBINDS;
     const action = e._action || resolveKeyAction(binds, k);
     if (down) {
@@ -1290,7 +1298,10 @@ export class Input {
           }
           break;
         case 'j': this.riftAction('pilot'); break;
-        case 'l': this.riftAction('placeNearBase'); break;
+        case 'l':
+          if (w.rift) this.riftAction('placeNearBase');
+          else if (!w.observing && !w.replaying && w.sides[w.localSide]?.placing) w.issueCommand(w.localSide, { type: 'placeNearBase' });
+          break;
         case 'i': { // 选中空闲采矿车
           const harvs = w.unitsOf(w.localSide).filter(u => u.type === 'harvester' && u.harvest?.state === 'idle' && !u.path);
           if (harvs.length) {
@@ -1367,11 +1378,11 @@ export class Input {
           this.game.onQuickSave?.();
           break;
         case 'escape':
-          if (!document.getElementById('techTreePanel')?.classList.contains('hidden')) {
+          if (typeof document !== 'undefined' && !document.getElementById('techTreePanel')?.classList.contains('hidden')) {
             document.getElementById('techTreePanel')?.classList.add('hidden');
             break;
           }
-          if (!document.getElementById('helpPanel')?.classList.contains('hidden')) {
+          if (typeof document !== 'undefined' && !document.getElementById('helpPanel')?.classList.contains('hidden')) {
             document.getElementById('helpPanel')?.classList.add('hidden');
             break;
           }
@@ -1380,7 +1391,8 @@ export class Input {
           this._clearSuperTarget();
           this.setPowerTarget(null);
           this.patrolMode = false;
-          document.getElementById('settings')?.classList.add('hidden'); // 顺手收起设置面板
+          this.reverseMode = false;
+          if (typeof document !== 'undefined') document.getElementById('settings')?.classList.add('hidden'); // 顺手收起设置面板
           break;
         case ' ': { // 空格：循环跳转警报点（多线作战逐个巡检，再按下一个）
           const al = w.alerts.filter(alert => w.spectating || w.allied(w.localSide, alert.side));

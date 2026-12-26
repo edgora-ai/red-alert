@@ -228,8 +228,9 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
           [1, 2, 3, 4, 5, 6, 7, 8].map(t => `<option value="${t}"${s.team === t ? ' selected' : ''}>${en ? `T${t}` : `${t} 队`}</option>`).join('') +
           `</select>`;
 
+        const PAINT_EN = { player: 'Azure', enemy: 'Crimson', green: 'Emerald', violet: 'Violet', gold: 'Gold', cyan: 'Cyan', pink: 'Rose', orange: 'Amber' };
         const colorHtml = `<select data-field="color" ${canEdit ? '' : 'disabled'}>` +
-          PAINT_KEYS.map(k => `<option value="${k}"${s.color === k ? ' selected' : ''}>${en ? k : PAINTS[k].name}</option>`).join('') +
+          PAINT_KEYS.map(k => `<option value="${k}"${s.color === k ? ' selected' : ''}>${en ? (PAINT_EN[k] || k) : PAINTS[k].name}</option>`).join('') +
           `</select>`;
 
         const rmHtml = (isHost && room.seats.length > 2 && s.clientId !== room.hostId)

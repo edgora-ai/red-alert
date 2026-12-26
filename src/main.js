@@ -262,17 +262,14 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   window.__dbg = { world, game, camera, renderer, input, sound, ui, drama, onboarding, ai, commanders, match, replayPlayer, lockstep, lanLobby };
   const mode = GAME_MODES[modeKey] ?? world.mode ?? GAME_MODES.classic;
   if (ui) {
-    const mutIcons = (!world.dailyChallenge && world.mutators?.length) ? ` · ${formatMutatorIcons(world.mutators)}` : '';
-    ui.el.diffBadge.textContent = isReplay
-      ? (isEn() ? `REPLAY · ${locText(mode.name)}${mutIcons}` : `录像回放 · ${mode.name}${mutIcons}`)
-      : isLan
-        ? (isEn() ? `LAN [${roomCode || ''}] · ${locModeName(modeKey, mode.name)}` : `局域网 [${roomCode || ''}] · ${mode.name}`)
-        : world.dailyChallenge
-          ? (isEn() ? `📅 DAILY ${world.dailyChallenge.dateKey} · ×${world.dailyChallenge.scoreMul}` : `📅 每日挑战 ${world.dailyChallenge.dateKey} · ×${world.dailyChallenge.scoreMul}`)
-          : mission
-            ? `${locText(mission.act)} · ${locText(mission.name)}`
-            : `${describeSeats(world.seats)} · ${locModeName(modeKey, mode.name)}${mutIcons}`;
-    ui.el.diffBadge.title = (!world.dailyChallenge && world.mutators?.length) ? formatMutatorLabels(world.mutators, isEn()) : '';
+    ui.setDiffBadgeContext({
+      modeKey,
+      isReplay,
+      isLan,
+      roomCode,
+      mission,
+      seatsLabel: describeSeats(world.seats),
+    });
   }
   updateLanHudBadge(document.getElementById('lanHudBadge'), {
     active: !!isLan, rttMs: lanLobby?.client?.rttMs, waiting: false, syncOk: true, roomCode,
@@ -396,8 +393,7 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
   const appliedTalents = careerTalents && totalTalentPoints(careerTalents) > 0 ? careerTalents : null;
 
   const campaignProfile = (mission && !dailyChallenge && !isHeadless && !isDemo) ? loadCampaignProfile() : null;
-  const docParam = params.get('doctrine');
-  const activeDoc = (!dailyChallenge && !mode.campaign && (!isHeadless || docParam) && !isDemo) ? (docParam || selectedDoctrine) : null;
+  const activeDoc = (!dailyChallenge && !mode.campaign && (!isHeadless || !!params.get('doctrine')) && !isDemo) ? selectedDoctrine : null;
   const builtMatch = restored?.match ?? createMatch({
     seed, map: mapKey, mode, fund, graceMul, seats, limit: limitVal, mission: mission?.id,
     dailyChallenge: dailyChallenge || null,
@@ -569,8 +565,11 @@ techTreePanel?.addEventListener('click', e => {
 const soundBtn = document.getElementById('soundBtn');
 let closeDeployment = null;
 function syncSoundButton() {
-  soundBtn.setAttribute('aria-pressed', String(!!sound?.settings.muted));
-  soundBtn.title = sound?.settings.muted ? '开启声音' : '静音';
+  const muted = !!sound?.settings.muted;
+  soundBtn.setAttribute('aria-pressed', String(muted));
+  const label = isEn() ? (muted ? 'Unmute Audio' : 'Mute Audio') : (muted ? '开启声音' : '静音');
+  soundBtn.title = label;
+  soundBtn.setAttribute('aria-label', label);
 }
 syncSoundButton();
 soundBtn.onclick = () => {
@@ -809,6 +808,17 @@ if (graceParam && document.querySelector(`.grace-btn[data-grace="${graceParam}"]
 const factionParam = params.get('faction');
 if (factionParam && document.querySelector(`.faction-btn[data-faction="${factionParam}"]`)) {
   document.querySelector(`.faction-btn[data-faction="${factionParam}"]`).click();
+}
+const doctrineParam = params.get('doctrine');
+if (doctrineParam && getDoctrine(doctrineParam)) {
+  const spec = getDoctrine(doctrineParam);
+  if (!factionParam && spec.faction && document.querySelector(`.faction-btn[data-faction="${spec.faction}"]`)) {
+    document.querySelector(`.faction-btn[data-faction="${spec.faction}"]`).click();
+  }
+  selectedDoctrine = doctrineParam;
+  if (spec.showcase) { showcaseKind = spec.showcase; manualShowcase = true; }
+  const curFac = (lobby.seats.find(s => s.role === 'human') ?? lobby.seats[0])?.faction === 'enemy' ? 'enemy' : 'player';
+  renderDoctrinePicker(curFac, !!GAME_MODES[modeSel]?.campaign);
 }
 const mutParam = parseMutatorsParam(params.get('mut'));
 if (mutParam.length) {
@@ -1057,6 +1067,8 @@ function switchLanguage(nextLang = null, audition = false) {
   saveUserSettings({ lang });
   sound?.setLang?.(lang);
   syncCareerBadge();
+  syncSoundButton();
+  syncResumeMeta();
   renderDailyCard();
   renderCampaignDossier();
   if (careerDialog?.open) renderCareerDialog();
@@ -1328,6 +1340,7 @@ game.onToggleLang = (audition = true) => switchLanguage(null, audition);
 const langBtn = document.getElementById('langBtn');
 if (langBtn) langBtn.onclick = () => switchLanguage(null, true);
 applyDomLanguage(getLang());
+syncSoundButton();
 refreshHelpManual(getLang(), game.keybinds);
 syncCareerBadge();
 renderDailyCard();
@@ -1344,13 +1357,18 @@ for (const btn of document.querySelectorAll('.mission-btn[data-mission]')) {
 // 大厅检测未完成的本地存档：有则展示「继续上次战局」快捷入口
 const savedSnap = loadSnapshotFromStorage();
 const resumeBtn = document.getElementById('resumeBtn');
+function syncResumeMeta() {
+  const metaEl = document.getElementById('resumeMeta');
+  if (!metaEl || !savedSnap) return;
+  const modeDef = GAME_MODES[savedSnap.modeKey];
+  const modeLabel = isEn()
+    ? locModeName(savedSnap.modeKey, modeDef?.name ? locText(modeDef.name) : 'SAVED MATCH')
+    : (savedSnap.meta?.label || modeDef?.name || '未完成战局');
+  metaEl.textContent = `${modeLabel} · ${savedSnap.meta?.clock || '00:00'}`;
+}
 if (resumeBtn && savedSnap) {
   resumeBtn.hidden = false;
-  const metaEl = document.getElementById('resumeMeta');
-  if (metaEl) {
-    const modeLabel = isEn() ? (GAME_MODES[savedSnap.modeKey]?.nameEn || 'SAVED MATCH') : (savedSnap.meta?.label || '未完成战局');
-    metaEl.textContent = `${modeLabel} · ${savedSnap.meta?.clock || '00:00'}`;
-  }
+  syncResumeMeta();
   resumeBtn.onclick = e => {
     try {
       if (e.isTrusted) sound?.unlock();
