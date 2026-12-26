@@ -562,6 +562,11 @@ export const EN_TEXT_MAP = {
   '矿车受阻，正在重新规划卸货路线': 'Harvester obstructed — rerouting back to Refinery',
   '⚠ 矿车严重受阻，已就近调度并标记检查路线': '⚠ Harvester stuck — dispatched to nearest clear route',
   '电力供应已恢复': 'Power grid restored — defenses & full build speed online',
+  '无法在此建造': 'Cannot build here — terrain blocked or out of range',
+  '此处无法展开': 'Cannot deploy MCV here — clear open ground required',
+  '🎯 部队正在轰炸河谷大桥！': '🎯 Forces bombarding river bridge!',
+  '✦ 基洛夫重型飞艇已升空（对建筑伤害 +35%）': '✦ Kirov Airship reporting! (+35% vs structures)',
+  '⚠ 警告：侦测到敌方基洛夫重型飞艇升空！速建防空火力！': '⚠ WARNING: Enemy Kirov Airship detected! Build Anti-Air immediately!',
   '🚛 建造厂已打包为机动基地车！可转移至新矿区后按 D 重新展开': '🚛 Construction Yard packed into MCV! Move to a new site and press [D] to redeploy',
   '🔇 已开启静默停火（仅响应手动右键点名，伏击潜行绝不提前破隐）': '🔇 Hold-Fire ON (manual right-click focus-fire only — stealth preserved!)',
   '🔥 已恢复自由开火（自动索敌交战）': '🔥 Weapons Free restored (auto-engaging hostiles)',
@@ -766,15 +771,46 @@ export function translateZhToEn(text) {
     for (const [k, def] of Object.entries(UNITS)) if (def?.name === zhName) return EN_ITEMS[k] || zhName;
     for (const [k, def] of Object.entries(BUILDINGS)) if (def?.name === zhName) return EN_ITEMS[k] || zhName;
     for (const [k, def] of Object.entries(UPGRADES)) if (def?.name === zhName) return EN_ITEMS[k] || zhName;
-    const aliases = { '基洛夫空艇': 'Kirov Airship', '空天航母': 'Meteor Carrier', '陨星空天航母': 'Meteor Carrier', '采矿车': 'Harvester', '机动基地车': 'MCV' };
+    const aliases = { '发电厂': 'Power Plant', '光棱指挥官·凌霄': 'Prism Commander', '磁暴突击英雄·沃尔科夫': 'Tesla Commando', '基洛夫空艇': 'Kirov Airship', '空天航母': 'Meteor Carrier', '陨星空天航母': 'Meteor Carrier', '采矿车': 'Harvester', '机动基地车': 'MCV' };
     return aliases[zhName] || zhName;
   };
   const mTrained = text.match(/^(.+?)\s+训练完成$/);
   if (mTrained) return `${enItemByZh(mTrained[1])} trained`;
-  const mQueuedBld = text.match(/^(.+?)已加入建造队列，生产完成后点击地图放置$/);
-  if (mQueuedBld) return `${enItemByZh(mQueuedBld[1])} queued — click map to deploy when ready`;
-  const mBldReady = text.match(/^(.+?)\s+已就绪，点击地图放置$/);
-  if (mBldReady) return `${enItemByZh(mBldReady[1])} ready — click map to deploy`;
+  const mQueuedBld = text.match(/^(.+?)已加入建造队列，(.+)$/);
+  if (mQueuedBld) {
+    const riftHint = /按 L/.test(mQueuedBld[2]);
+    return `${enItemByZh(mQueuedBld[1])} queued — ${riftHint ? 'press [L] when ready or click map to deploy' : 'click map to deploy when ready'}`;
+  }
+  const mBldReady = text.match(/^(.+?)\s+已就绪，(.+)$/);
+  if (mBldReady) {
+    const riftHint = /按 L/.test(mBldReady[2]);
+    return `${enItemByZh(mBldReady[1])} ready — ${riftHint ? 'press [L] to auto-deploy or click map' : 'click map to deploy'}`;
+  }
+  const mReplayTake = text.match(/^⚡ 已在 ([0-9:]+) 接管战局实时指挥权！$/);
+  if (mReplayTake) return `⚡ Live command seized at ${mReplayTake[1]}!`;
+  const mVetRank = text.match(/^★ (.+?) 晋升为 (.+?)！$/);
+  if (mVetRank) {
+    const rk = /Lv3|精英王牌/.test(mVetRank[2]) ? 'Lv3 Elite Ace' : /Lv2/.test(mVetRank[2]) ? 'Veteran (Lv2)' : 'Veteran';
+    return `★ ${enItemByZh(mVetRank[1])} promoted to ${rk}!`;
+  }
+  const mSiegeOn = text.match(/^⚙ (.+?)已架设：射程 \+([\d.]+)、装填 -20%（再按 D 收起）$/);
+  if (mSiegeOn) return `⚙ ${enItemByZh(mSiegeOn[1])} sieged: +${mSiegeOn[2]} range, -20% reload (press [D] to pack)`;
+  const mSiegeOff = text.match(/^(.+?)已收起支架，恢复机动$/);
+  if (mSiegeOff) return `${enItemByZh(mSiegeOff[1])} packed up — mobile again`;
+  const mSuperCd = text.match(/^(天基离子炮|战术核导弹)充能中$/);
+  if (mSuperCd) return `${mSuperCd[1] === '战术核导弹' ? 'Tactical Nuke' : 'Ion Cannon'} recharging`;
+  const mSuperLock = text.match(/^(天基离子炮|战术核导弹)已锁定目标！$/);
+  if (mSuperLock) return `${mSuperLock[1] === '战术核导弹' ? 'Tactical Nuke' : 'Ion Cannon'} target locked!`;
+  const mSuperWarn = text.match(/^⚠ 侦测到敌方(天基离子炮|战术核导弹)发射！立即疏散部队！$/);
+  if (mSuperWarn) return `⚠ WARNING: Enemy ${mSuperWarn[1] === '战术核导弹' ? 'Tactical Nuke' : 'Ion Cannon'} launched! Evacuate immediately!`;
+  const mAutoRetreat = text.match(/^🔧 (.+?)残血，已自动返回修理厂（战斗指令可随时打断）$/);
+  if (mAutoRetreat) return `🔧 ${enItemByZh(mAutoRetreat[1])} damaged — returning to Repair Bay (issue orders anytime to override)`;
+  const mHeroArrive = text.match(/^✦ 传奇特种英雄「(.+?)」抵达前线！按 W 释放主动终极技！$/);
+  if (mHeroArrive) return `✦ Legendary Hero "${enItemByZh(mHeroArrive[1])}" arrived! Press [W] for Ultimate!`;
+  const mStealBp = text.match(/^★ 窃取敌军(步兵|装甲)精锐蓝图！接下来生产的 (\d+) 支单位直接天生 Lv1 老兵晋升！$/);
+  if (mStealBp) return `★ Stole enemy ${mStealBp[1] === '步兵' ? 'Infantry' : 'Armor'} blueprints! Next ${mStealBp[2]} builds spawn as Lv1 Veterans!`;
+  const mDisarmDyn = text.match(/^🔧 工程师安全拆除敌方潜伏地雷（\+\$(\d+) 拆弹回收）$/);
+  if (mDisarmDyn) return `🔧 Engineer safely disarmed enemy stealth mine (+$${mDisarmDyn[1]} salvage)`;
   const mTechDone = text.match(/^(.+?)\s+研发完成(?:：(.*))?[！!]?$/);
   if (mTechDone) {
     let upKey = null;
