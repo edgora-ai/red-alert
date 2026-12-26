@@ -257,15 +257,17 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   window.__dbg = { world, game, camera, renderer, input, sound, ui, drama, onboarding, ai, commanders, match, replayPlayer, lockstep, lanLobby };
   const mode = GAME_MODES[modeKey] ?? world.mode ?? GAME_MODES.classic;
   if (ui) {
+    const mutIcons = (!world.dailyChallenge && world.mutators?.length) ? ` · ${formatMutatorIcons(world.mutators)}` : '';
     ui.el.diffBadge.textContent = isReplay
-      ? (isEn() ? `REPLAY · ${locText(mode.name)}` : `录像回放 · ${mode.name}`)
+      ? (isEn() ? `REPLAY · ${locText(mode.name)}${mutIcons}` : `录像回放 · ${mode.name}${mutIcons}`)
       : isLan
         ? (isEn() ? `LAN [${roomCode || ''}] · ${locModeName(modeKey, mode.name)}` : `局域网 [${roomCode || ''}] · ${mode.name}`)
         : world.dailyChallenge
           ? (isEn() ? `📅 DAILY ${world.dailyChallenge.dateKey} · ×${world.dailyChallenge.scoreMul}` : `📅 每日挑战 ${world.dailyChallenge.dateKey} · ×${world.dailyChallenge.scoreMul}`)
           : mission
             ? `${locText(mission.act)} · ${locText(mission.name)}`
-            : `${describeSeats(world.seats)} · ${locModeName(modeKey, mode.name)}`;
+            : `${describeSeats(world.seats)} · ${locModeName(modeKey, mode.name)}${mutIcons}`;
+    ui.el.diffBadge.title = (!world.dailyChallenge && world.mutators?.length) ? formatMutatorLabels(world.mutators, isEn()) : '';
   }
   updateLanHudBadge(document.getElementById('lanHudBadge'), {
     active: !!isLan, rttMs: lanLobby?.client?.rttMs, waiting: false, syncOk: true, roomCode,

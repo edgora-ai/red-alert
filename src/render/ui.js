@@ -3,6 +3,7 @@
 import { UNITS, BUILDINGS, UPGRADES, WEAPONS, DAMAGE_MULT, ECON, VET, POWERS, buildTicks, DIFFS, RIFT, RIFT_MODULES, UNIT_SKILLS, HERO_SKILLS, TICK_RATE, firstWaveTicks } from '../config.js';
 import { SIDE_COLORS } from './renderer.js';
 import { applyColorblindPalette } from './models.js';
+import { formatMutatorIcons, formatMutatorLabels } from '../sim/mutators.js';
 import { portraitSvg } from './drama.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
@@ -360,9 +361,10 @@ export function collectAceSquad(world, side = world?.localSide, en = false) {
     const isHero = !!def?.uniqueHero;
     const isCarry = !!u.carriedVeteran;
     const isAce = (u.level || 0) >= 2;
-    const isVetFlag = (u.level || 0) >= 1 && ['titan', 'apoc', 'carrier', 'kirov'].includes(u.type);
-    if (!isCarry && !isHero && !isAce && !isVetFlag) continue;
-    const prio = (isCarry ? 3000 : isHero ? 2500 : isAce ? 2000 : 1500) + (u.kills || 0) * 18;
+    const isVet = (u.level || 0) >= 1;
+    const isVetFlag = isVet && ['titan', 'apoc', 'carrier', 'kirov'].includes(u.type);
+    if (!isCarry && !isHero && !isAce && !isVet) continue;
+    const prio = (isCarry ? 3000 : isHero ? 2500 : isAce ? 2000 : isVetFlag ? 1600 : 1200) + (u.kills || 0) * 18;
     scored.push({ u, def, isHero, isCarry, prio });
   }
   if (!scored.length) return [];
@@ -1438,11 +1440,13 @@ export class UI {
     const w = this.world;
     if (this.el.diffBadge && w) {
       const m = w.campaignState ? CAMPAIGN_MISSIONS[w.campaignState.missionId] : null;
+      const mutIcons = (!w.dailyChallenge && w.mutators?.length) ? ` · ${formatMutatorIcons(w.mutators)}` : '';
       this.el.diffBadge.textContent = w.replaying
-        ? (isEn() ? `REPLAY · ${locText(w.mode?.name || '')}` : `录像回放 · ${w.mode?.name || ''}`)
+        ? (isEn() ? `REPLAY · ${locText(w.mode?.name || '')}${mutIcons}` : `录像回放 · ${w.mode?.name || ''}${mutIcons}`)
         : m
           ? `${locText(m.act)} · ${locText(m.name)}`
-          : `${locText(w.mode?.name || '')}`;
+          : `${locText(w.mode?.name || '')}${mutIcons}`;
+      this.el.diffBadge.title = (!w.dailyChallenge && w.mutators?.length) ? formatMutatorLabels(w.mutators, isEn()) : '';
     }
     this.timer = 5;
     this.update();
@@ -3001,7 +3005,7 @@ export class UI {
         + `<span class="ace-ico">${portraitSvg(r.portrait)}</span>`
         + `<span class="ace-body">`
         + `<span class="ace-top"><b>${esc(r.name)}</b><i>${esc(r.tag)}</i></span>`
-        + `<span class="ace-sub"><span>${esc(r.unitLabel)}</span><span class="ace-pips">${pips}</span></span>`
+        + `<span class="ace-sub"><span>${esc(r.unitLabel)}${r.kills > 0 ? ` · ${r.kills}K` : ''}</span><span class="ace-pips">${pips}</span></span>`
         + `<span class="ace-bars"><span class="ace-hp"><b style="width:${r.hpPct}%;background:${hpCol}"></b></span>`
         + (r.shieldPct != null ? `<span class="ace-shd"><b style="width:${r.shieldPct}%"></b></span>` : '')
         + `</span></span></button>${retreatBtn}</div>`;
