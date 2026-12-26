@@ -502,6 +502,27 @@ export class World {
     return !this.missingPrereq(side, def);
   }
 
+  // V140 多兵营/多战车工厂智能负载均衡：按各在线产线剩余排队耗时（总工时 - 当前进度）择优分配，杜绝二厂闲置
+  pickBestProducer(side, item, buildings = this.buildingsOf(side)) {
+    const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
+    if (!def) return null;
+    const producerType = def.producer ?? 'yard';
+    const matches = buildings.filter(b => b.type === producerType && BUILDINGS[producerType].produces?.includes(item));
+    if (!matches.length) return null;
+    const online = matches.filter(b => !b.poweredOff);
+    const pool = online.length ? online : matches;
+    if (pool.length === 1 || !UNITS[item]) return pool[0];
+    const remTicks = b => {
+      let tot = 0;
+      for (const q of b.queue || []) {
+        const qd = UNITS[q] || BUILDINGS[q] || UPGRADES[q];
+        tot += qd ? buildTicks(qd) : 300;
+      }
+      return Math.max(0, tot - (b.progress || 0));
+    };
+    return [...pool].sort((a, b) => remTicks(a) - remTicks(b) || a.queue.length - b.queue.length || a.id - b.id)[0];
+  }
+
   canProduce(side, item, buildings = this.buildingsOf(side)) {
     const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
     if (!def) return { ok: false, reason: '未知项目' };
@@ -509,8 +530,7 @@ export class World {
     if (UPGRADES[item] && this.upgrades[side].owned.has(item)) return { ok: false, reason: '已研发' };
     if (def.side && def.side !== this.sides[side].faction) return { ok: false, reason: '阵营限定' };
     const producerType = def.producer ?? 'yard';
-    const producer = buildings.find(building => building.type === producerType && !building.poweredOff && BUILDINGS[producerType].produces?.includes(item))
-      || buildings.find(building => building.type === producerType && BUILDINGS[producerType].produces?.includes(item));
+    const producer = this.pickBestProducer(side, item, buildings);
     if (!producer) return { ok: false, reason: '缺少生产建筑', missing: producerType };
     if (UPGRADES[item] && buildings.some(building => building.queue.includes(item))) return { ok: false, reason: '研发中' };
     if (UNITS[item]?.uniqueHero) {
@@ -529,7 +549,8 @@ export class World {
     if (!def) return false;
     // Shift×5：按 Shift 连点一次排 5 个（科技与唯一英雄强制为 1）
     n = (UPGRADES[item] || UNITS[item]?.uniqueHero) ? 1 : Math.max(1, Math.min(5, n | 0));
-    const check = this.canProduce(side, item);
+    const buildings = this.buildingsOf(side);
+    const check = this.canProduce(side, item, buildings);
     if (!check.ok) {
       if (side === this.humanSide) { this.messages.push({ side, text: check.reason, ttl: 90 }); this.events.push({ type: 'error' }); }
       return false;
@@ -537,7 +558,10 @@ export class World {
     const count = def.cost ? Math.min(n, Math.floor(this.credits[side] / def.cost)) : n;
     this.credits[side] -= count * def.cost;
     this.stats[side].spent += count * def.cost;
-    for (let index = 0; index < count; index++) check.producer.queue.push(item);
+    for (let index = 0; index < count; index++) {
+      const targetProd = UNITS[item] ? (this.pickBestProducer(side, item, buildings) || check.producer) : check.producer;
+      targetProd.queue.push(item);
+    }
     if (side === this.humanSide && BUILDINGS[item]) {
       const hint = this.rift ? '就绪后按 L 部署，或回基地选址' : '生产完成后点击地图放置';
       this.messages.push({ side, text: `${def.name}已加入建造队列，${hint}`, ttl: 150 });

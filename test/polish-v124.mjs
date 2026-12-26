@@ -10,7 +10,8 @@ test('V124: Shift+Right-Click batch cancel (×5) preserves in-progress front slo
   const fac2 = w.addBuilding('player', 'factory', yard.tx + 4, yard.ty + 4);
   w.credits.player = 10000;
 
-  // Queue 6 Cheetah tanks (Shift×5 + 1)
+  // Queue 6 Cheetah tanks on fac1 while fac2 is offline (then turn fac2 online to test dual-factory priority)
+  fac2.poweredOff = true;
   const cost = UNITS.cheetah.cost;
   const startCredits = w.credits.player;
   assert.equal(w.issueCommand('player', { type: 'produce', item: 'cheetah', n: 5 }), true);
@@ -28,7 +29,8 @@ test('V124: Shift+Right-Click batch cancel (×5) preserves in-progress front slo
   assert.equal(fac1.progress, 95, 'active build progress must be 100% preserved');
   assert.equal(w.credits.player, startCredits - cost, 'all 5 cancelled slots refunded 100%');
 
-  // If two producers both have active front slots, batch cancel removes the lower-progress one first
+  // Re-enable fac2: if two producers both have active front slots, batch cancel removes the lower-progress one first
+  fac2.poweredOff = false;
   fac2.queue = ['cheetah'];
   fac2.progress = 12;
   assert.equal(w.issueCommand('player', { type: 'cancelProduce', item: 'cheetah', n: 1 }), true);
