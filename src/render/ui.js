@@ -928,7 +928,7 @@ export function computeControlGroupSummary(world, groups, selection, localSide =
     if (!alive.length) continue;
     const hpPct = Math.round(alive.reduce((s, e) => s + e.hp, 0) * 100 / Math.max(1, alive.reduce((s, e) => s + e.maxHp, 0)));
     const selMatch = alive.length === sel.size && alive.every(e => sel.has(e.id));
-    const underFire = alive.some(e => (e.flash || 0) > 0 || ((world.tickCount ?? 0) - (e.lastHitTick ?? -9999)) <= 45);
+    const underFire = alive.some(e => (e.flash || 0) > 0 || ((world.tickCount ?? 0) - (e.lastHitTick ?? -9999)) <= 90);
     const allBlds = alive.every(e => e.kind === 'building');
     const prods = allBlds ? alive.filter(b => BUILDINGS[b.type]?.produces) : [];
     let prodState = null;
@@ -2503,6 +2503,18 @@ export class UI {
       if (this.el.tacticalPicker) this.el.tacticalPicker.hidden = true;
       if (this.el.alertStrip) this.el.alertStrip.hidden = true;
       if (this.el.advisorPill) this.el.advisorPill.hidden = true;
+      if (this.el.selinfo) {
+        const en = isEn();
+        const obsSig = `${w.replaying ? 'rp' : 'ob'}:${en ? 'e' : 'z'}`;
+        if (this._selIdleSig !== obsSig) {
+          this._selIdleSig = obsSig;
+          this._selSingleHtml = '';
+          this._selMultiSig = '';
+          this.el.selinfo.innerHTML = w.replaying
+            ? `<div class="sel-multi-hint">${en ? '🎬 Replay: [ / ] Highlights · V Vision · N Hotspot · Space Pause' : '🎬 录像回放：[ / ] 高光跳转 · V 切换视野 · N 跳战区 · 空格暂停'}</div>`
+            : `<div class="sel-multi-hint">${en ? '👁 Spectator: V Vision · N Hotspot · +/- Speed · O Strategic Zoom' : '👁 观战模式：V 切换视野 · N 跳激战 · +/- 变速 · O 战略缩放'}</div>`;
+        }
+      }
       if (this.el.slowMoBanner) this.el.slowMoBanner.hidden = true;
       if (this.el.hoverCard) this.el.hoverCard.hidden = true;
       if (this.el.aceSquadBar) this.el.aceSquadBar.hidden = true;

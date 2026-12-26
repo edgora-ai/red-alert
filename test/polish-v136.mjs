@@ -26,11 +26,11 @@ import { serializeMatch, deserializeMatch } from '../src/sim/snapshot.js';
   list = computeControlGroupSummary(world, groups, new Set(), 'player');
   assert.equal(list[0].underFire, true, 'group 1 flags underFire immediately after hit');
 
-  // Advance 50 ticks -> underFire cools off
-  world.tickCount = 150;
+  // Advance 95 ticks -> underFire cools off
+  world.tickCount = 195;
   tank.flash = 0;
   list = computeControlGroupSummary(world, groups, new Set(), 'player');
-  assert.equal(list[0].underFire, false, 'underFire clears after 45-tick alert window');
+  assert.equal(list[0].underFire, false, 'underFire clears after 90-tick alert window');
 
   // Factory queues a tank -> prodState transitions idle -> busy -> offline
   fac.queue.push('cheetah');
