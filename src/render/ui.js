@@ -265,7 +265,9 @@ export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
   }
   if (e.weapon && WEAPONS[e.weapon]) {
     const wep = WEAPONS[e.weapon];
+    const effRng = +effectiveRange(e, wep, world).toFixed(1);
     tags.push({ text: `${en ? 'DMG' : '火力'} ${wep.dmg}` });
+    tags.push({ text: `${en ? 'RNG' : '射程'} ${effRng}` });
     if (wep.airOnly) tags.push({ text: en ? 'Anti-Air' : '专职防空' });
     else {
       const m = DAMAGE_MULT[wep.dtype];
