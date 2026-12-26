@@ -147,11 +147,12 @@ export function decodeReplayCode(code) {
     if (!GAME_MODES[parsed.config.modeKey]) return null;
     const safeStr = (v, max = 64) => String(v ?? '').replace(/[<>"'`]/g, '').trim().slice(0, max);
     const m = parsed.meta && typeof parsed.meta === 'object' ? parsed.meta : {};
-    const cleanId = safeStr(parsed.id || `rp_${Date.now()}`, 48).replace(/[^a-zA-Z0-9_-]/g, '_') || `rp_${Date.now()}`;
+    const fallbackId = `rp_${Math.abs(Math.floor(parsed.config.seed))}_${Math.max(1, Math.floor(Number(parsed.endTick) || 1))}`;
+    const cleanId = safeStr(parsed.id || fallbackId, 48).replace(/[^a-zA-Z0-9_-]/g, '_') || fallbackId;
     return {
       v: REPLAY_VERSION,
       id: cleanId,
-      createdAt: Number.isFinite(Number(parsed.createdAt)) ? Number(parsed.createdAt) : Date.now(),
+      createdAt: Number.isFinite(Number(parsed.createdAt)) ? Number(parsed.createdAt) : 0,
       endTick: Math.max(1, Math.floor(Number(parsed.endTick) || 1)),
       config: parsed.config,
       commands: parsed.commands.filter(c => Array.isArray(c) && typeof c[0] === 'number' && typeof c[1] === 'string' && c[2] && typeof c[2] === 'object'),
