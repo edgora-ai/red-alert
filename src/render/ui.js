@@ -1160,7 +1160,8 @@ export class UI {
         if (!btn || this.world.observing || this.world.replaying || this.world.winner) return;
         e.preventDefault();
         this.game.userPlay = true;
-        this.world.issueCommand(this.world.localSide, { type: 'cancelProduce', item: btn.dataset.item, n: e.shiftKey ? 5 : 1 });
+        const buildingId = btn.dataset.id ? Number(btn.dataset.id) : null;
+        this.world.issueCommand(this.world.localSide, { type: 'cancelProduce', item: btn.dataset.item, n: e.shiftKey ? 5 : 1, buildingId });
         this.sound?.play?.({ type: 'click' });
         this._prodStripSig = '';
         this.updateProdStrip();
@@ -2981,13 +2982,18 @@ export class UI {
     }
     const tiles = buildMicroTiles(this.world, sel, en, 16);
     const tileSig = tiles.map(t => `${t.id}:${Math.round(t.hpPct / 4)}:${t.vet}`).join(',');
-    const sig = [...groups.values()].map(g => `${g.type}:${g.count}:${Math.round(g.hp * 10 / Math.max(1, g.maxHp))}:${g.vet}`).join('|') + `|${totalDps}|${wounded}|${en}|${tileSig}`;
+    const combatUnits = sel.filter(u => u.kind === 'unit' && u.weapon && u.side === this.world.localSide);
+    const holdFireCnt = combatUnits.filter(u => u.holdFire).length;
+    const sig = [...groups.values()].map(g => `${g.type}:${g.count}:${Math.round(g.hp * 10 / Math.max(1, g.maxHp))}:${g.vet}`).join('|') + `|${totalDps}|${wounded}|${holdFireCnt}|${en}|${tileSig}`;
     if (this._selMultiSig === sig) return;
     this._selMultiSig = sig;
     const woundBtn = wounded > 0
       ? `<button type="button" class="sel-wounded-btn" data-sel-wounded="1" title="${en ? 'Click: isolate wounded (<50% HP) · Shift+Click: keep healthy' : '点击单独选中残血(<50%) · Shift+点击剔除残血'}">🔧 ${en ? `Wounded ×${wounded}` : `残血 ×${wounded}`}</button>`
       : '';
-    const armyHead = `<div class="sel-army-head"><span>${en ? `Squad ${sel.length}` : `编队 ${sel.length}`}${totalDps > 0 ? ` · ⚔ ${totalDps}/s` : ''}</span>${woundBtn}</div>`;
+    const holdFireBtn = combatUnits.length > 0 && !this.world.observing && !this.world.replaying
+      ? `<button type="button" class="sel-loop-btn${holdFireCnt > 0 ? ' on' : ''}" data-holdfire-ids="${combatUnits.map(u => u.id).join(',')}" title="${en ? 'Toggle Squad Hold-Fire [Alt+H]: preserve stealth/ambush; manual right-click still fires' : '切换编队静默停火 [Alt+H]：防止潜行破隐，手动右键点名仍正常集火'}">${holdFireCnt > 0 ? '🔇' : '🔥'} ${holdFireCnt > 0 ? (en ? `Hold ${holdFireCnt}` : `停火 ${holdFireCnt}`) : (en ? 'Hold' : '停火')}</button>`
+      : '';
+    const armyHead = `<div class="sel-army-head"><span>${en ? `Squad ${sel.length}` : `编队 ${sel.length}`}${totalDps > 0 ? ` · ⚔ ${totalDps}/s` : ''}</span><span style="display:inline-flex;gap:4px;align-items:center">${holdFireBtn}${woundBtn}</span></div>`;
     const pills = [...groups.values()].map(g => {
       const pct = Math.max(4, Math.min(100, Math.round(g.hp * 100 / Math.max(1, g.maxHp))));
       const col = pct > 55 ? '#65e69a' : pct > 28 ? '#ffd866' : '#ff6b62';
