@@ -531,6 +531,17 @@ export class World {
     return [...pool].sort((a, b) => remTicks(a) - remTicks(b) || a.queue.length - b.queue.length || a.id - b.id)[0];
   }
 
+  // V191: 全域检索指定阵营是否已拥有某兵种（覆盖在场单位、城市堡垒驻军与气垫登陆艇载员，彻底封堵唯一英雄克隆漏洞）
+  hasUnitTypeAnywhere(side, type) {
+    for (const e of this.entities.values()) {
+      if (e.dead) continue;
+      if (e.kind === 'unit' && e.side === side && e.type === type) return true;
+      if (e.kind === 'building' && e.garrison?.length && e.garrison.some(g => (g.side || e.side) === side && g.type === type)) return true;
+      if (e.kind === 'unit' && e.cargo?.length && e.cargo.some(c => (c.side || e.side) === side && c.type === type)) return true;
+    }
+    return false;
+  }
+
   canProduce(side, item, buildings = this.buildingsOf(side)) {
     const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
     if (!def) return { ok: false, reason: '未知项目' };
@@ -542,7 +553,7 @@ export class World {
     if (!producer) return { ok: false, reason: '缺少生产建筑', missing: producerType };
     if (UPGRADES[item] && buildings.some(building => building.queue.includes(item))) return { ok: false, reason: '研发中' };
     if (UNITS[item]?.uniqueHero) {
-      const alive = this.unitsOf(side).some(u => u.type === item);
+      const alive = this.hasUnitTypeAnywhere(side, item);
       const queued = buildings.some(b => b.queue.includes(item));
       if (alive || queued) return { ok: false, reason: alive ? '已在场（限编 1 名）' : '训练中（限编 1 名）' };
     }
@@ -936,6 +947,34 @@ export class World {
       const t = this.entities.get(nx.targetId);
       if (!t || t.dead) return this.popQueued(u);
       u.order = nx; u.targetId = null; u.path = null; u.repathCd = 0;
+      return true;
+    }
+    if (nx.type === 'unloadAt') {
+      if (!u.cargo?.length || !Number.isFinite(nx.x) || !Number.isFinite(nx.y)) return this.popQueued(u);
+      u.order = { type: 'unloadAt', x: nx.x, y: nx.y };
+      u.targetId = null;
+      this.setPath(u, nx.x, nx.y);
+      return true;
+    }
+    if (nx.type === 'fieldRepair') {
+      const t = this.entities.get(nx.targetId);
+      if (!t || t.dead || !this.allied(u.side, t.side) || t.hp >= t.maxHp - 0.5) return this.popQueued(u);
+      u.order = { type: 'fieldRepair', targetId: t.id };
+      u.targetId = null; u.path = null; u.repathCd = 0;
+      return true;
+    }
+    if (nx.type === 'hijack') {
+      const t = this.entities.get(nx.targetId);
+      if (!t || t.dead || !isHijackableChassis(this, u.side, t)) return this.popQueued(u);
+      u.order = { type: 'hijack', targetId: t.id };
+      u.targetId = null; u.path = null; u.repathCd = 0;
+      return true;
+    }
+    if (nx.type === 'attackBridge') {
+      const br = bridgeById(this, nx.bridgeId);
+      if (!br || !br.destructible || br.broken) return this.popQueued(u);
+      u.order = { type: 'attackBridge', bridgeId: br.id };
+      u.targetId = null; u.path = null; u.repathCd = 0;
       return true;
     }
     if (nx.type === 'patrol') { u.order = nx; u.targetId = null; this.setPath(u, nx.x2, nx.y2); return true; }
@@ -1388,15 +1427,20 @@ export class World {
           }
           continue;
         }
-        // 退还建造厂当前生产队列与（若为最后一座建造厂时的）待放置建筑费用
+        // V191: 严格按实际队列项退还一次（已完工待放项仍在 u.queue[0]，绝不二次退款，亦绝不残留免费 placing）
+        const pItem = this.sides[side]?.placing || null;
+        const ownsPlacing = !!(pItem && u.queue?.[0] === pItem && (u.progress || 0) >= buildTicks(BUILDINGS[pItem] || { buildTime: 1 }));
+        const refundedPlacing = !!(pItem && (u.queue || []).includes(pItem));
         for (const qItem of u.queue || []) {
-          this.credits[side] = (this.credits[side] || 0) + (BUILDINGS[qItem]?.cost || 0);
+          this.refundProduction(side, qItem);
         }
         u.queue = [];
-        u.prog = 0;
-        if (yards.length <= 1 && this.sides[side]?.placing) {
-          const pItem = this.sides[side].placing;
-          this.credits[side] = (this.credits[side] || 0) + (BUILDINGS[pItem]?.cost || 0);
+        u.progress = 0;
+        if (ownsPlacing) {
+          this.sides[side].placing = null;
+        } else if (yards.length <= 1 && pItem) {
+          // 仅当 placing 不在本厂已退队列中（如孤立待放态）时补退 1×，绝不双倍退款
+          if (!refundedPlacing) this.refundProduction(side, pItem);
           this.sides[side].placing = null;
         }
         for (let dy = 0; dy < u.h; dy++) {
@@ -2756,7 +2800,7 @@ export class World {
         if (e.order?.type === 'harvest') updateHarvester(this, e);
         else if (e.order?.type === 'capture') this.updateCapture(e);
         else if (e.order?.type === 'hijack') updateHijackOrder(this, e);
-        else if (e.order?.type === 'garrison' || e.order?.type === 'embark') updateGarrisonAndTransportOrder(this, e);
+        else if (e.order?.type === 'garrison' || e.order?.type === 'embark' || e.order?.type === 'unloadAt') updateGarrisonAndTransportOrder(this, e);
         if (UNITS[e.type]?.capture && e.order?.type !== 'capture') this.updateFieldRepair(e);
         else if (e.order?.type === 'attackmove' && !e.targetId && !e.path) {
           // P0-1 孪生：已抵达目标（1.5 格内）无事可做 → 转 idle 警戒（索敌照常），不再永远挂着 attackmove；
