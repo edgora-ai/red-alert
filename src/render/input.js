@@ -641,6 +641,34 @@ export class Input {
       }
     }
 
+    // V155 受损地面载具右键己方在线修理厂 → 直接驶入维修圈快速修甲（并给出清晰确认反馈）
+    if (target && target.kind === 'building' && !target.dead && target.side === me && !target.poweredOff && BUILDINGS[target.type]?.repair) {
+      const hurtVeh = units.filter(u => !UNITS[u.type]?.inf && !UNITS[u.type]?.fly && u.hp < u.maxHp - 0.5).map(u => u.id);
+      if (hurtVeh.length) {
+        w.issueCommand(me, { type: 'move', ids: hurtVeh, x: target.x, y: target.y, queued });
+        const others = ids.filter(id => !hurtVeh.includes(id));
+        if (others.length) w.issueCommand(me, { type: 'move', ids: others, x: target.x, y: target.y, queued });
+        this.game.markers.push({ x: target.x, y: target.y, type: 'special', ttl: 30, max: 30 });
+        this.sound?.play?.({ type: 'select', heavy: true });
+        this.renderer?.livingActors?.onEntitySpoke?.(units[0], this.renderer.livingContext?.(this.sound));
+        return;
+      }
+    }
+
+    // V155 受损步兵右键友方野战医院 → 直奔 6 格三倍速急救圈 (+18 HP/s)
+    if (target && target.kind === 'building' && !target.dead && w.allied(me, target.side) && BUILDINGS[target.type]?.fieldHospital) {
+      const hurtInf = units.filter(u => UNITS[u.type]?.inf && u.hp < u.maxHp - 0.5).map(u => u.id);
+      if (hurtInf.length) {
+        w.issueCommand(me, { type: 'move', ids: hurtInf, x: target.x, y: target.y, queued });
+        const others = ids.filter(id => !hurtInf.includes(id));
+        if (others.length) w.issueCommand(me, { type: 'move', ids: others, x: target.x, y: target.y, queued });
+        this.game.markers.push({ x: target.x, y: target.y, type: 'special', ttl: 30, max: 30 });
+        this.sound?.play?.({ type: 'select' });
+        this.renderer?.livingActors?.onEntitySpoke?.(units[0], this.renderer.livingContext?.(this.sound));
+        return;
+      }
+    }
+
     // V119 作战单位右键友军单位（矿车/基地车/英雄/基洛夫/重坦）→ 绑定动态伴随护航与自动护卫！
     if (target && target.kind === 'unit' && !target.dead && w.allied(me, target.side)) {
       const escortIds = units.filter(u => u.weapon && u.id !== target.id).map(u => u.id);
