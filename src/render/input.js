@@ -1184,6 +1184,29 @@ export class Input {
         this.renderer?.cancelCameraFocus?.();
         if (k.startsWith('arrow')) e.preventDefault?.();
       }
+      // V126 Alt+A / Shift+Alt+A 全选全部作战部队 / 全部空闲后备战力；Alt+I 全选全部采矿车
+      if (e.altKey && (k === 'a' || e.code === 'KeyA') && !this.world.observing && !this.world.replaying) {
+        this.selectArmyUnits({ idleOnly: !!e.shiftKey });
+        e.preventDefault?.();
+        return;
+      }
+      if (e.altKey && (k === 'i' || e.code === 'KeyI') && !this.world.observing && !this.world.replaying) {
+        const harvs = this.world.unitsOf(this.world.localSide).filter(u => u.type === 'harvester');
+        if (harvs.length) {
+          this.game.selection = new Set(harvs.map(u => u.id));
+          this.game.userPlay = true;
+          const nowH = performance.now();
+          if (nowH - (this._lastHarvKeyT || 0) < 420) {
+            this.cam.x = harvs[0].x; this.cam.y = harvs[0].y;
+            this.game.userCam = true;
+            this.game.minimap?.pingFocus?.(harvs[0].x, harvs[0].y, '#ffd85e');
+          }
+          this._lastHarvKeyT = nowH;
+          this.sound?.play?.({ type: 'select', heavy: true });
+        }
+        e.preventDefault?.();
+        return;
+      }
       // V123 Alt+U 紧急电网减载 / 自动恢复待机建筑（低电瞬间保防御塔，富余自动复电）
       if (e.altKey && (k === 'u' || e.code === 'KeyU') && !this.world.observing && !this.world.replaying) {
         this.game.userPlay = true;
@@ -1403,12 +1426,8 @@ export class Input {
           }
           break;
         }
-        case 'y': { // 全选所有战斗单位（跨屏，经典 Ctrl+T 变体）
-          const ids2 = w.unitsOf(w.localSide).filter(u => u.weapon).map(u => u.id);
-          if (ids2.length) {
-            this.game.selection = new Set(ids2);
-            this.sound.play({ type: 'select' });
-          }
+        case 'y': { // V126 Y 全选全部作战单位 / Shift+Y 仅选空闲待命战力（不拉走巡逻/护航/驻防部队；双击聚焦主力）
+          this.selectArmyUnits({ idleOnly: !!e.shiftKey });
           break;
         }
         case 'o': { // V76 最高指挥官风格：O 键一键切换「战术近景 ↔ 高空战略全图图标视角」
@@ -1551,6 +1570,50 @@ export class Input {
     } else {
       this.keys.delete(k);
     }
+  }
+
+  // V126 全军 / 全空闲后备军一键集结（Y / Alt+A 全选作战部队，Shift+Y / Shift+Alt+A 仅选空闲待命兵，连按两次聚焦主力）
+  selectArmyUnits({ idleOnly = false } = {}) {
+    const w = this.world, me = w.localSide;
+    const picked = w.unitsOf(me).filter(u => {
+      if (!u.weapon) return false;
+      if (!idleOnly) return true;
+      return (!u.order || u.order.type === 'idle') && !(u.oq?.length);
+    });
+    if (!picked.length) {
+      if (idleOnly) {
+        w.messages.push({ side: me, text: 'ℹ 当前无空闲作战部队待命', ttl: 75 });
+      }
+      return false;
+    }
+    this.game.selection = new Set(picked.map(u => u.id));
+    this.game.userPlay = true;
+    this.sound?.play?.({
+      type: 'select',
+      heavy: picked.some(u => !w.unitDef(u)?.inf),
+      unitClass: pickGroupVoiceClass(picked, u => w.unitDef(u)),
+    });
+    const now = performance.now();
+    const key = idleOnly ? 'idle' : 'all';
+    if (this._lastArmyKey === key && now - (this._lastArmyKeyT || 0) < 420) {
+      const cx = picked.reduce((s, u) => s + u.x, 0) / picked.length;
+      const cy = picked.reduce((s, u) => s + u.y, 0) / picked.length;
+      this.cam.x = cx; this.cam.y = cy;
+      this.game.userCam = true;
+      this.game.minimap?.pingFocus?.(cx, cy, '#66f2ff');
+    } else {
+      w.messages.push({
+        side: me,
+        text: idleOnly
+          ? `⚔ 已全选 ${picked.length} 支空闲待命作战单位`
+          : `⚔ 已全选全部 ${picked.length} 支作战单位（再按聚焦主力）`,
+        ttl: 85,
+      });
+    }
+    this._lastArmyKey = key;
+    this._lastArmyKeyT = now;
+    this.updateCursorState();
+    return true;
   }
 
   // PR #33 职业 RTS Tab 混编兵种循环切换（按战术优先级：英雄 > 旗舰 > 架设火炮 > 工程/特种 > 主战装甲 > 步兵；循环末尾自动还原整编！）

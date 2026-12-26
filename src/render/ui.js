@@ -2571,8 +2571,8 @@ export class UI {
         ? `<button type="button" class="sel-macro-chip${cls ? ` ${cls}` : ''}" data-macro="${macro}" title="${en ? tipEn : tipZh}"><b>${label}</b> ${n}</button>`
         : `<span class="sel-macro-chip off"><b>${label}</b> 0</span>`);
       const chips = [
-        chip('harv', en ? 'Harv' : '矿车', harvs, '', '点击全选矿车（Shift+点定位）', 'Click to select all Harvesters (Shift+Click pans)'),
-        chip('army', en ? 'Army' : '战力', combat, '', '点击全选作战部队（Shift+点定位）', 'Click to select all combat units (Shift+Click pans)'),
+        chip('harv', en ? 'Harv' : '矿车', harvs, '', '点击全选矿车（Shift+点定位）[Alt+I]', 'Click to select all Harvesters (Shift+Click pans) [Alt+I]'),
+        chip('army', en ? 'Army' : '战力', combat, '', '点击全选作战部队（Shift+点定位）[Y / Alt+A]', 'Click to select all combat units (Shift+Click pans) [Y / Alt+A]'),
         chip('prod', en ? 'Prod' : '产线', producers, '', '点击全选兵营/车厂，右键统一设集结点！[Shift+Alt+F]', 'Click to select all Barracks/Factories — right-click to unify rally! [Shift+Alt+F]'),
       ];
       if (turrets > 0) chips.push(chip('turrets', en ? 'Turr' : '炮塔', turrets, 'cyan', '点击全选防御炮塔以便手动集火', 'Click to select all defense turrets for focus-fire'));
