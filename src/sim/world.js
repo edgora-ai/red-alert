@@ -471,6 +471,7 @@ export class World {
       case 'clearRally': return this.cmdClearRally(side, cmd.id);
       case 'toggleLoop': return this.cmdToggleLoop(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
       case 'togglePower': return this.cmdTogglePower(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
+      case 'toggleHoldProd': return this.cmdToggleHoldProd(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
       case 'shedPower': return this.cmdShedPower(side);
       case 'sell': return cmd.ids ? this.cmdSellMany(side, cmd.ids) : this.cmdSell(side, cmd.id);
       case 'repairBuilding': return this.cmdRepairBuilding(side, cmd.id);
@@ -510,7 +511,8 @@ export class World {
     const producerType = def.producer ?? 'yard';
     const matches = buildings.filter(b => b.type === producerType && BUILDINGS[producerType].produces?.includes(item));
     if (!matches.length) return null;
-    const online = matches.filter(b => !b.poweredOff);
+    const active = matches.filter(b => !b.poweredOff && !b.prodPaused);
+    const online = active.length ? active : matches.filter(b => !b.poweredOff);
     const pool = online.length ? online : matches;
     if (pool.length === 1 || !UNITS[item]) return pool[0];
     const remTicks = b => {
@@ -1564,6 +1566,32 @@ export class World {
     return true;
   }
 
+  // V152: 经典红警生产队列暂挂 / 恢复（ON HOLD）：冻结单座产线（含建造厂/兵营/工厂/雷达）建造进度且完整保留进度与队列，不断电、不撤单
+  cmdToggleHoldProd(side, ids) {
+    const eligible = [];
+    for (const id of ids || []) {
+      const b = this.entities.get(id);
+      if (!b || b.kind !== 'building' || b.side !== side || b.dead) continue;
+      if (!BUILDINGS[b.type]?.produces?.length) continue;
+      eligible.push(b);
+    }
+    if (!eligible.length) return false;
+    const turnHold = eligible.some(b => !b.prodPaused);
+    for (const b of eligible) b.prodPaused = turnHold;
+    if (side === this.humanSide) {
+      const firstName = BUILDINGS[eligible[0].type].name;
+      this.events.push({ type: 'select', heavy: false });
+      this.messages.push({
+        side,
+        text: turnHold
+          ? (eligible.length > 1 ? `⏸ 已暂挂 ${eligible.length} 座产线生产（保留进度）` : `⏸ ${firstName}生产已暂挂（保留进度，点击恢复）`)
+          : (eligible.length > 1 ? `▶ 已恢复 ${eligible.length} 座产线生产` : `▶ ${firstName}生产已恢复继续`),
+        ttl: 95,
+      });
+    }
+    return true;
+  }
+
   // V123: 紧急电网减载 / 一键恢复待机建筑（Alt+U）：低电时按低优先级依次关停非防御建筑直至恢复正电，富余时按高优先级自动重启待机建筑
   cmdShedPower(side) {
     const pwr = this.power?.[side];
@@ -2142,7 +2170,7 @@ export class World {
   }
 
   updateProduction(b, lines) {
-    if (b.poweredOff || !b.queue.length) return;
+    if (b.poweredOff || b.prodPaused || !b.queue.length) return;
     const item = b.queue[0];
     const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
     const total = buildTicks(def);
