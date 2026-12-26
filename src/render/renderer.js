@@ -378,6 +378,24 @@ function reticleTexture() {
   return tex;
 }
 
+// V244: 红警经典 3D 铁幕/聚变冲锋暗红黑耀无敌力场罩配色与参数解析（共享单位几何体，零显存泄漏）
+export function computeIronCurtainVisualSpec(e) {
+  if (!e || e.dead) return null;
+  const hasIron = (e.ironCurtain || 0) > 0;
+  const hasJug = (e.juggernaut || 0) > 0;
+  if (!hasIron && !hasJug) return null;
+  const isJuggernaut = !hasIron && hasJug;
+  return {
+    active: true,
+    isJuggernaut,
+    shellHex: isJuggernaut ? 0xff4c24 : 0xd8182e,
+    wireHex: isJuggernaut ? 0xffb84d : 0xff3b52,
+    ringHex: isJuggernaut ? 0xff7a28 : 0xff2840,
+    sparkCol0: isJuggernaut ? 0xffe8a8 : 0xffc8c8,
+    sparkCol1: isJuggernaut ? 0xd93810 : 0x8c0818,
+  };
+}
+
 // V240: 温压弹/基洛夫航弹/巡航导弹/喷火兵落点持续 3D 凝固汽油燃烧区（10 槽有界复用共享几何体，自动邻域合并防堆叠）
 export function createBurningPatchState(x, y, r = 1.6, duration = 6.5) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
@@ -3113,29 +3131,45 @@ export class Renderer {
         }
         if (ud.launcher) ud.launcher.rotation.z = 0.32 + rec.siegeT * 0.62;
       }
-      // M5 火箭炮/导弹车架设态：琥珀色稳定锚定环
+      // M5+V244 火箭炮/导弹车架设态：共享几何体琥珀色八角锚定环 + 四角稳定锁标
       if (e.sieged) {
         if (!rec.siegeRing) {
-          const m = new THREE.Mesh(
-            new THREE.RingGeometry(0.54, 0.72, 8),
-            new THREE.MeshBasicMaterial({ color: 0xffbe4d, side: THREE.DoubleSide, transparent: true, opacity: 0.82, depthWrite: false }),
+          const sg = new THREE.Group();
+          const sGeos = this._getSiegePadGeos();
+          const baseM = new THREE.Mesh(
+            sGeos.ring,
+            new THREE.MeshBasicMaterial({ color: 0xffbe4d, side: THREE.DoubleSide, transparent: true, opacity: 0.84, depthWrite: false }),
           );
-          m.rotation.x = -Math.PI / 2;
-          m.renderOrder = 6;
-          rec.siegeRing = m;
-          this.scene.add(m);
+          baseM.rotation.x = -Math.PI / 2;
+          baseM.renderOrder = 6;
+          sg.add(baseM);
+          const tickMat = new THREE.MeshBasicMaterial({ color: 0xffe88c, side: THREE.DoubleSide, transparent: true, opacity: 0.90, blending: THREE.AdditiveBlending, depthWrite: false });
+          for (let k = 0; k < 4; k++) {
+            const ang = (k / 4) * Math.PI * 2 + Math.PI / 4;
+            const tk = new THREE.Mesh(sGeos.tick, tickMat);
+            tk.rotation.x = -Math.PI / 2;
+            tk.rotation.z = -ang;
+            tk.position.set(Math.cos(ang) * 0.84, 0.008, Math.sin(ang) * 0.84);
+            tk.renderOrder = 7;
+            sg.add(tk);
+          }
+          sg.userData = { baseM, tickMat };
+          rec.siegeRing = sg;
+          this.scene.add(sg);
         }
         rec.siegeRing.visible = true;
-        rec.siegeRing.position.set(e.x, groundY + 0.055, e.y);
-        rec.siegeRing.rotation.z = this.animTime * 0.35;
+        rec.siegeRing.position.set(e.x, groundY + 0.058, e.y);
+        rec.siegeRing.rotation.y = this.animTime * 0.32;
+        const sp = 0.78 + 0.22 * Math.sin(this.animTime * 5.2 + e.id);
+        rec.siegeRing.userData.tickMat.opacity = sp;
       } else if (rec.siegeRing) {
         rec.siegeRing.visible = false;
       }
-      // M5 超频金焰微粒
+      // M5+V244 超频金焰微粒（严格贴合高地 groundY 海拔）
       if (e.kind === 'unit' && e.overclock > 0 && (rec.ocT = (rec.ocT ?? 0) - dt) <= 0) {
         rec.ocT = 0.14;
         this.particles.spawn({
-          x: e.x + (Math.random() - 0.5) * 0.5, y: 0.3, z: e.y + (Math.random() - 0.5) * 0.5,
+          x: e.x + (Math.random() - 0.5) * 0.5, y: groundY + 0.32, z: e.y + (Math.random() - 0.5) * 0.5,
           vx: (Math.random() - 0.5) * 0.4, vy: 0.9, vz: (Math.random() - 0.5) * 0.4,
           life: 0.28, size: 0.11, sizeEnd: 0.02, col0: 0xffe484, col1: 0xff8c24, alpha: 0.9,
         });
@@ -3391,13 +3425,81 @@ export class Renderer {
       }
       if (rec.unitSmokeT !== undefined) rec.unitSmokeT -= dt;
 
-      if (e.ironCurtain > 0 || e.juggernaut > 0) {
+      const ironSpec = computeIronCurtainVisualSpec(e);
+      if (ironSpec) {
         this.flashEntity(rec, 0.52 + Math.sin(this.animTime * 12) * 0.14, 'iron');
-      } else if (e.flash > 0) {
-        const hit = Math.min(1, e.flash / 4);
-        this.flashEntity(rec, hit * (ud.airframe ? .24 : .38), rec.paint);
-      } else if (rec.flashed) {
-        this.flashEntity(rec, 0);
+        // V244 红警经典 3D 暗红黑耀铁幕/聚变冲锋能量罩（共享球体+网格晶格+旋转底环+暗红电弧微粒）
+        if (!rec.ironShell) {
+          const iGeos = this._getIronShellGeos();
+          const ig = new THREE.Group();
+          const rad = Math.max(0.75, rec.r * 1.18);
+          const shell = new THREE.Mesh(
+            iGeos.dome,
+            new THREE.MeshBasicMaterial({
+              color: ironSpec.shellHex, transparent: true, opacity: 0.24,
+              blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+            }),
+          );
+          shell.scale.set(rad, Math.max(0.55, rec.topY * 0.72), rad);
+          shell.position.y = Math.max(0.35, rec.topY * 0.48);
+          shell.renderOrder = 10;
+          const wire = new THREE.Mesh(
+            iGeos.dome,
+            new THREE.MeshBasicMaterial({
+              color: ironSpec.wireHex, transparent: true, opacity: 0.32,
+              wireframe: true, blending: THREE.AdditiveBlending, depthWrite: false,
+            }),
+          );
+          wire.scale.set(rad * 1.04, Math.max(0.58, rec.topY * 0.76), rad * 1.04);
+          wire.position.y = shell.position.y;
+          wire.renderOrder = 11;
+          const halo = new THREE.Mesh(
+            iGeos.ring,
+            new THREE.MeshBasicMaterial({
+              color: ironSpec.ringHex, transparent: true, opacity: 0.68,
+              blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+            }),
+          );
+          halo.rotation.x = -Math.PI / 2;
+          halo.scale.setScalar(rad * 1.08);
+          halo.position.y = 0.08;
+          halo.renderOrder = 8;
+          ig.add(shell, wire, halo);
+          ig.userData = { shell, wire, halo };
+          rec.group.add(ig);
+          rec.ironShell = ig;
+        }
+        const iu = rec.ironShell.userData;
+        const p = 0.78 + 0.22 * Math.sin(this.animTime * 9.5 + e.id);
+        rec.ironShell.visible = true;
+        iu.shell.material.color.setHex(ironSpec.shellHex);
+        iu.shell.material.opacity = 0.22 * p;
+        iu.wire.material.color.setHex(ironSpec.wireHex);
+        iu.wire.material.opacity = 0.34 * p;
+        iu.wire.rotation.y = this.animTime * 1.35 + e.id;
+        iu.halo.material.color.setHex(ironSpec.ringHex);
+        iu.halo.material.opacity = 0.68 * p;
+        iu.halo.rotation.z = -this.animTime * 1.8;
+        if (dt > 0 && (rec.ironSparkT = (rec.ironSparkT ?? 0) - dt) <= 0) {
+          rec.ironSparkT = 0.12 + Math.random() * 0.08;
+          const a = Math.random() * Math.PI * 2;
+          const sr = Math.max(0.5, rec.r * 0.9);
+          this.particles?.spawn?.({
+            layer: 'spark',
+            x: e.x + Math.cos(a) * sr, y: gy + 0.25 + Math.random() * 0.45, z: e.y + Math.sin(a) * sr,
+            vx: -Math.sin(a) * 1.4, vy: 1.2 + Math.random() * 1.2, vz: Math.cos(a) * 1.4,
+            life: 0.36, size: 0.16, sizeEnd: 0.02,
+            col0: ironSpec.sparkCol0, col1: ironSpec.sparkCol1, alpha: 0.94, grav: -1.6,
+          });
+        }
+      } else {
+        if (rec.ironShell) rec.ironShell.visible = false;
+        if (e.flash > 0) {
+          const hit = Math.min(1, e.flash / 4);
+          this.flashEntity(rec, hit * (ud.airframe ? .24 : .38), rec.paint);
+        } else if (rec.flashed) {
+          this.flashEntity(rec, 0);
+        }
       }
 
       // 统一商业级 3D 实体头顶 HUD（血条/护盾条、老兵星徽/精英金环、V48 战术状态微章、破甲火星与 Boss 二阶段过载环）
@@ -6713,6 +6815,28 @@ export class Renderer {
   }
 
   // V216: 超级武器基地 3D 实景充能光柱与反向自转电容环（严守战争迷雾，零泄漏共享几何体池）
+  _getIronShellGeos() {
+    if (!this._ironShellGeos) {
+      const dome = new THREE.SphereGeometry(1, 18, 12);
+      const ring = new THREE.RingGeometry(0.92, 1.06, 28);
+      dome.userData.shared = true;
+      ring.userData.shared = true;
+      this._ironShellGeos = { dome, ring };
+    }
+    return this._ironShellGeos;
+  }
+
+  _getSiegePadGeos() {
+    if (!this._siegePadGeos) {
+      const ring = new THREE.RingGeometry(0.56, 0.72, 8);
+      const tick = new THREE.PlaneGeometry(0.28, 0.09);
+      ring.userData.shared = true;
+      tick.userData.shared = true;
+      this._siegePadGeos = { ring, tick };
+    }
+    return this._siegePadGeos;
+  }
+
   _getSuperAftermathGeos() {
     if (!this._superAftermathGeos) {
       const disc = new THREE.CircleGeometry(1, 40);
