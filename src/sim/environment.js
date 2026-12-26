@@ -196,6 +196,9 @@ export function tickEnvironment(world, applyDamageFn) {
     if (regrown > 0) {
       world.terrainVersion++;
       world.fx.push({ type: 'pulse', side: 'neutral', x: ax + 0.5, y: ay + 0.5, r: 4.2, ttl: 36, max: 36 });
+      if (!world.observing) {
+        world.alerts.push({ x: ax + 0.5, y: ay + 0.5, ttl: 120, max: 120, side: world.localSide, kind: 'crate' });
+      }
       if (world.humanSide) {
         world.messages.push({
           side: world.humanSide,

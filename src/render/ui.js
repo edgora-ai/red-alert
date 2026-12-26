@@ -762,6 +762,32 @@ export function describeMode(mode, difficulty, graceMul) {
   return `${mode.desc} · 敌军首波 ${settings.waveBase} 个单位，${timing}`;
 }
 
+// V97: 动态战区天象倒计时胶囊数据（极地暴风雪 / 峡谷离子风暴，纯函数零中文泄露）
+export function collectTheaterEventPill(world, en = isEn()) {
+  if (!world || world.winner) return null;
+  if ((world.blizzardTicks || 0) > 0) {
+    const secs = Math.max(1, Math.ceil(world.blizzardTicks / TICK_RATE));
+    return {
+      kind: 'blizzard',
+      icon: '❄',
+      title: en ? 'ARCTIC BLIZZARD' : '极地暴风雪',
+      clock: `${secs}s`,
+      effect: en ? '-2 Vision · Stealth Window' : '全军视野 -2 格 · 潜行奇袭窗口',
+    };
+  }
+  if ((world.ionStormTicks || 0) > 0) {
+    const secs = Math.max(1, Math.ceil(world.ionStormTicks / TICK_RATE));
+    return {
+      kind: 'ion',
+      icon: '⚡',
+      title: en ? 'CANYON ION STORM' : '峡谷离子风暴',
+      clock: `${secs}s`,
+      effect: en ? 'Energy +15% DMG · Air -20% Spd' : '能量火力 +15% · 空中航速 -20%',
+    };
+  }
+  return null;
+}
+
 export class UI {
   // 无 GL 占位图标：SVG data URL，按类型首字渲染（建造栏在渲染器缺失时用）
   static placeholderIcon(item) {
@@ -799,6 +825,7 @@ export class UI {
       autoMacroBtn: document.getElementById('autoMacroBtn'),
       slowMoBtn: document.getElementById('slowMoBtn'),
       slowMoBanner: document.getElementById('slowMoBanner'),
+      eventPill: document.getElementById('eventPill'),
       evaChoices: document.getElementById('evaChoices'),
       prodStrip: document.getElementById('prodStrip'),
       grid: document.getElementById('buildgrid'),
@@ -2033,10 +2060,11 @@ export class UI {
     // 无尽生存模式顶栏波次/肉鸽状态
     this.updateSurvival();
 
-    // 全局超级武器倒计时条、实时战地简报栏与观战/回放电竞播报条
+    // 全局超级武器倒计时条、实时战地简报栏、动态天象胶囊与观战/回放电竞播报条
     this.updateSuperTimers();
     this.updateBattleTicker();
     this.updateCasterBar();
+    this.updateEventPill();
 
     // 选中信息、1–9 编队栏、右上角可交互警报胶囊与底部统一战术指挥坞
     if (!w.observing && !w.replaying) {
@@ -2827,6 +2855,24 @@ export class UI {
       const close = clickable ? 'button' : 'div';
       return `<${tag} class="${cls}" style="--sw-col:${t.color}"><span class="sw-ico">${t.isNuke ? NUKE_SVG : ION_SVG}</span><span class="sw-name">${t.label}</span><span class="sw-clock">${t.clock}</span></${close}>`;
     }).join('');
+  }
+
+  // V97: 动态战区天象倒计时胶囊（暴风雪/离子风暴存续期间常驻可读）
+  updateEventPill() {
+    const el = this.el.eventPill;
+    if (!el) return;
+    const data = collectTheaterEventPill(this.world, isEn());
+    if (!data) {
+      if (!el.hidden) el.hidden = true;
+      this._eventPillSig = '';
+      return;
+    }
+    el.hidden = false;
+    const sig = `${data.kind}:${data.clock}:${isEn() ? 'e' : 'z'}`;
+    if (this._eventPillSig === sig) return;
+    this._eventPillSig = sig;
+    el.className = `ev-pill tone-${data.kind}`;
+    el.innerHTML = `<span class="ev-ico">${data.icon}</span><b>${data.title}</b><span class="ev-clk">${data.clock}</span><small>${data.effect}</small>`;
   }
 
   // PR #39 左中侧实时可点击战地编年简报栏刷新（签名缓存零抖动；新手特训卡显示时自动避让防重叠）
