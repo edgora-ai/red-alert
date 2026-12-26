@@ -206,7 +206,7 @@ export class Minimap {
       if (this.game && (this.game.superTargeting || this.game.powerTarget)) {
         this.game.mouseTile = { tx: Math.floor(p.x), ty: Math.floor(p.y) };
       }
-      const tipEl = typeof document !== 'undefined' ? document.getElementById('minimapTip') : null;
+      const tipEl = typeof document !== 'undefined' ? document.getElementById?.('minimapTip') : null;
       if (tipEl) {
         const lbl = resolveMinimapHoverLabel(this.world, p.x, p.y, isEn());
         if (lbl) {
@@ -218,7 +218,7 @@ export class Minimap {
       }
     });
     canvas.addEventListener('mouseleave', this._onMl = () => {
-      const tipEl = typeof document !== 'undefined' ? document.getElementById('minimapTip') : null;
+      const tipEl = typeof document !== 'undefined' ? document.getElementById?.('minimapTip') : null;
       if (tipEl) tipEl.hidden = true;
     });
     window.addEventListener('mouseup', this._onMup = () => { this.dragging = false; });
@@ -231,7 +231,7 @@ export class Minimap {
     this.cv.removeEventListener('mousemove', this._onMv);
     this.cv.removeEventListener('mouseleave', this._onMl);
     window.removeEventListener('mouseup', this._onMup);
-    const tipEl = typeof document !== 'undefined' ? document.getElementById('minimapTip') : null;
+    const tipEl = typeof document !== 'undefined' ? document.getElementById?.('minimapTip') : null;
     if (tipEl) tipEl.hidden = true;
   }
 
