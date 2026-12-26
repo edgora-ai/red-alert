@@ -2,6 +2,7 @@
 
 import { T, ECON, POWERS, BUILDINGS, UNITS, UPGRADES, TICK_RATE, buildTicks } from '../config.js';
 import { visibleToPlayer, computeSideVisionGrid, hasFullVision } from '../sim/visibility.js';
+import { collectSuperChargeSpireSpecs } from './tacticalUx.js';
 import { isMineVisibleTo } from '../sim/mines.js';
 import { isEn, locItemName } from '../i18n.js';
 import { SIDE_COLORS } from './models.js';
@@ -277,6 +278,27 @@ export function resolveMinimapHoverLabel(world, wx, wy, en = isEn()) {
     return en ? '⛏ Rich Ore Field' : '⛏ 战略矿脉区';
   }
   return null;
+}
+
+// V239 纯函数：收集小地图超级武器充能/就绪雷达信标（复用防穿雾 3D 光柱规则，<=25s 或 READY 标亮 ⚡/☢）
+export function collectMinimapSuperBeacons(w) {
+  const spires = collectSuperChargeSpireSpecs(w);
+  return spires.map(sp => {
+    const hostile = !!(w?.hostile && w.hostile(w.localSide, sp.side));
+    const color = hostile ? (sp.isNuke ? '#ff5a52' : '#ff9848') : (sp.isNuke ? '#7cff52' : '#5ef6ff');
+    return {
+      id: sp.id,
+      side: sp.side,
+      x: sp.x,
+      y: sp.y,
+      isNuke: sp.isNuke,
+      ready: sp.ready,
+      chargePct: sp.chargePct,
+      hostile,
+      color,
+      glyph: sp.isNuke ? '☢' : '⚡',
+    };
+  });
 }
 
 // V235 纯函数：收集小地图战略跨河大桥状态（完好 intact / 危桥 damaged <55% HP / 断桥 broken，严格遵守战争迷雾）
@@ -836,6 +858,50 @@ export class Minimap {
       ctx.setLineDash([3, 2]);
       ctx.lineWidth = 1.5;
       ctx.stroke();
+      ctx.restore();
+    }
+
+    // V239: 小地图超武充能/就绪设施脉冲信标（严守战争迷雾，<=25s 或 READY 投射 ⚡/☢ 雷达告警环）
+    const superBeacons = collectMinimapSuperBeacons(w);
+    if (superBeacons.length) {
+      const now = performance.now() * 0.001;
+      ctx.save();
+      for (const sb of superBeacons) {
+        const sx = sb.x * s, sy = sb.y * s;
+        const speed = sb.ready ? 2.4 : 1.1;
+        const phase = (now * speed) % 1;
+        const maxR = sb.ready ? 12.5 : 8.5;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 3.8 + phase * maxR, 0, Math.PI * 2);
+        ctx.strokeStyle = sb.color;
+        ctx.globalAlpha = (1 - phase) * (sb.ready ? 0.92 : 0.65);
+        ctx.lineWidth = sb.ready ? 1.8 : 1.25;
+        ctx.stroke();
+        if (sb.ready) {
+          const phase2 = (phase + 0.5) % 1;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 3.8 + phase2 * maxR, 0, Math.PI * 2);
+          ctx.globalAlpha = (1 - phase2) * 0.72;
+          ctx.lineWidth = 1.3;
+          ctx.stroke();
+        }
+        // 高对比充能进度圆环 + 中心 ☢/⚡ 标章
+        ctx.globalAlpha = 1;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 5.2, 0, Math.PI * 2);
+        ctx.fillStyle = sb.hostile ? 'rgba(42, 8, 10, 0.92)' : 'rgba(6, 22, 34, 0.92)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(sx, sy, 5.2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (sb.ready ? 1 : Math.max(0.12, sb.chargePct)));
+        ctx.strokeStyle = sb.color;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = sb.ready ? '#ffffff' : sb.color;
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(sb.glyph, sx, sy + 0.4);
+      }
       ctx.restore();
     }
 
