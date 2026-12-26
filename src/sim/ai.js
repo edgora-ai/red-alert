@@ -16,12 +16,14 @@ const BUILD_ORDER = [
 const DECISION_INTERVAL = 15;
 const HEAVY_SMOKE_UNITS = new Set(['cheetah', 'tyrant', 'prism', 'apoc', 'titan', 'mirage', 'aurora']);
 
-// 三大鲜明 AI 指挥官性格（按种子+席位确定性分配，决定兵种偏重、科研顺序、战术偏好与电台风格）
+// 四大鲜明 AI 指挥官性格（支持手动指派或按种子+席位确定性分配，决定兵种偏重、科研顺序、战术偏好与电台风格）
 export const AI_PERSONALITIES = {
   iron: {
     id: 'iron',
     zh: '铁血装甲师', en: 'Iron Vanguard',
     callsignZh: '铁血装甲师 · 重装督战官', callsignEn: 'IRON VANGUARD · ARMOR COMMAND',
+    introZh: '我的重装钢铁洪流已经列阵，准备好迎接正面碾压吧！',
+    introEn: 'My heavy armor divisions are rolling out — brace for a frontal crush!',
     researchOrder: ['ap', 'composite', 'mining', 'super', 'engine', 'bunker'],
     heroMinCredits: 1650,
     garrisonRadius: 20,
@@ -31,6 +33,8 @@ export const AI_PERSONALITIES = {
     id: 'guerrilla',
     zh: '诡诈游击派', en: 'Shadow Raider',
     callsignZh: '诡诈游击派 · 暗影奇袭官', callsignEn: 'SHADOW RAIDER · FLANK COMMAND',
+    introZh: '盯紧你的矿车与侧翼——我的奇袭分队从不走正面！',
+    introEn: 'Watch your harvesters and flanks — my raiders never knock at the front door!',
     researchOrder: ['engine', 'mining', 'ap', 'bunker', 'composite', 'super'],
     heroMinCredits: 2100,
     garrisonRadius: 34,
@@ -40,13 +44,27 @@ export const AI_PERSONALITIES = {
     id: 'tech',
     zh: '科技控场流', en: 'Prism Tactician',
     callsignZh: '科技控场流 · 极光战术官', callsignEn: 'PRISM TACTICIAN · TECH COMMAND',
+    introZh: '高能射线与轨道科技将接管这片战区，感受代差压制！',
+    introEn: 'Precision beams and orbital supremacy will own this theater — yield to superior tech!',
     researchOrder: ['mining', 'ap', 'super', 'composite', 'bunker', 'engine'],
     heroMinCredits: 1850,
     garrisonRadius: 24,
     preferAmphibious: false,
   },
+  air: {
+    id: 'air',
+    zh: '空天霸权派', en: 'Sky Marshal',
+    callsignZh: '空天霸权派 · 制空统帅', callsignEn: 'SKY MARSHAL · AIR COMMAND',
+    introZh: '制空权即胜利！空天机群与巨型飞艇正在升空，防空网守不住了！',
+    introEn: 'Air superiority decides everything! Scramble the strike wings — your skies belong to us!',
+    researchOrder: ['mining', 'engine', 'ap', 'super', 'composite', 'bunker'],
+    heroMinCredits: 1700,
+    garrisonRadius: 22,
+    preferAmphibious: false,
+    preferAir: true,
+  },
 };
-const PERSONALITY_LIST = [AI_PERSONALITIES.iron, AI_PERSONALITIES.guerrilla, AI_PERSONALITIES.tech];
+const PERSONALITY_LIST = [AI_PERSONALITIES.iron, AI_PERSONALITIES.guerrilla, AI_PERSONALITIES.tech, AI_PERSONALITIES.air];
 
 export function pickAiPersonality(world, side, requested = null) {
   if (requested && AI_PERSONALITIES[requested]) return AI_PERSONALITIES[requested];
@@ -122,6 +140,20 @@ export class Commander {
     this.escortRanged();
     this.defendBase();
     this.respondToAllyPing();
+    if (w.tickCount >= 90 && !w._rivalAnnounced && !w.campaignState && !w.mode?.survival && !w.replaying && !w.observing && w.humanSide && w.hostile(w.humanSide, this.side)) {
+      w._rivalAnnounced = true;
+      w.events.push({
+        type: 'characterComms',
+        speaker: 'enemy',
+        tone: 'danger',
+        callsignZh: this.personality.callsignZh,
+        callsignEn: this.personality.callsignEn,
+        titleZh: `宿敌将军登场 · ${this.personality.zh}`,
+        titleEn: `RIVAL GENERAL · ${this.personality.en.toUpperCase()}`,
+        lineZh: this.personality.introZh,
+        lineEn: this.personality.introEn,
+      });
+    }
     this.dodgeSuper();
     this.manageTacticalSmoke();
     this.retreatDamagedElites();
@@ -681,15 +713,24 @@ export class Commander {
             ? ['tyrant', 'hunter', 'tyrant', 'hunter']
             : ['tyrant', 'tyrant', 'hunter', 'tyrant'];
         if (hasRadar) {
-          cycle = this.personality.id === 'tech'
-            ? [...cycle, 'mlrs', 'mlrs', 'apoc']
-            : this.personality.id === 'guerrilla' && !this.blue
-              ? [...cycle, 'terror_drone', 'terror_drone', 'mlrs']
-              : (!this.blue ? [...cycle, 'terror_drone', 'mlrs', 'mlrs'] : [...cycle, 'mlrs', 'mlrs']);
+          cycle = this.personality.id === 'air'
+            ? (this.blue ? ['ghost', 'reaper', 'hunter', 'reaper', 'cheetah'] : ['tyrant', 'hunter', 'mlrs', 'terror_drone', 'hunter'])
+            : this.personality.id === 'tech'
+              ? [...cycle, 'mlrs', 'mlrs', 'apoc']
+              : this.personality.id === 'guerrilla' && !this.blue
+                ? [...cycle, 'terror_drone', 'terror_drone', 'mlrs']
+                : (!this.blue ? [...cycle, 'terror_drone', 'mlrs', 'mlrs'] : [...cycle, 'mlrs', 'mlrs']);
         }
         if (hasRadar && hasNPower) {
-          if (this.diff.incomeMul > 1.2 || (!isEasy && this.personality.id === 'iron')) cycle = [...cycle, 'apoc', 'kirov', 'apoc'];
-          else cycle = [...cycle, 'apoc'];
+          if (this.personality.id === 'air') {
+            cycle = this.blue
+              ? ['reaper', 'gunship', 'ghost', 'reaper', 'hunter']
+              : ['kirov', 'carrier', 'kirov', 'hunter', 'apoc'];
+          } else if (this.diff.incomeMul > 1.2 || (!isEasy && this.personality.id === 'iron')) {
+            cycle = [...cycle, 'apoc', 'kirov', 'apoc'];
+          } else {
+            cycle = [...cycle, 'apoc'];
+          }
         }
         if (hasRadar && hasNPower && this.diff.incomeMul > 1.2) cycle = [...cycle, 'titan', 'carrier'];
         const docId = w.subFaction?.[s]?.id;

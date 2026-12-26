@@ -49,11 +49,13 @@ function formatClock(ticks) {
 }
 
 // 挂载到任意对局 world 上，无侵入录制全部真人席有效命令（AI 与导演脚本严格确定性重算，无需录制）
-export function attachReplayRecorder(match, config = {}) {
+export function attachReplayRecorder(match, config = {}, { seedCommands = null, seedTakeovers = null } = {}) {
   const w = match.world;
   const modeKey = config.modeKey || resolveModeKey(w.mode);
-  const seats = w.seats.map(({ slot, role, difficulty, faction, team, color, spawn, name }) => ({
-    slot, role, difficulty, faction, team, color, spawn, ...(name ? { name } : {}),
+  const seats = w.seats.map(({ slot, role, difficulty, faction, team, color, spawn, name, personality }) => ({
+    slot, role, difficulty, faction, team, color, spawn,
+    ...(name ? { name } : {}),
+    ...(personality ? { personality } : {}),
   }));
   const cfg = {
     seed: config.seed ?? w.seed ?? 2333,
@@ -75,8 +77,8 @@ export function attachReplayRecorder(match, config = {}) {
     campaignProfile: (config.campaignProfile || w.campaignProfile)
       ? clonePlain(config.campaignProfile || w.campaignProfile) : null,
   };
-  const commands = [];
-  const takeovers = [];
+  const commands = Array.isArray(seedCommands) ? clonePlain(seedCommands) : [];
+  const takeovers = Array.isArray(seedTakeovers) ? clonePlain(seedTakeovers) : [];
   const origIssue = w.issueCommand.bind(w);
   let active = true;
 
@@ -178,6 +180,58 @@ export function deleteReplayFromLibrary(id, storage = typeof localStorage !== 'u
   return next;
 }
 
+// V107 录像时间轴关键高光节点提取（纯函数，无 DOM 依赖：超武/大招/狂热/支援/战术抉择）
+const HIGHLIGHT_RULES = {
+  super:      { pri: 5, kind: 'super',  icon: '☢', labelZh: '超武发射', labelEn: 'Superweapon' },
+  riftNova:   { pri: 5, kind: 'super',  icon: '✦', labelZh: '星穹裂变', labelEn: 'Star Nova' },
+  surge:      { pri: 4, kind: 'surge',  icon: '🔥', labelZh: '战术狂热', labelEn: 'Tactical Surge' },
+  unitSkill:  { pri: 3, kind: 'skill',  icon: '⚡', labelZh: '旗舰大招', labelEn: 'Hero Ultimate' },
+  power:      { pri: 3, kind: 'power',  icon: '🛰', labelZh: '指挥支援', labelEn: 'Support Power' },
+  pickChoice: { pri: 2, kind: 'choice', icon: '✦', labelZh: '战术抉择', labelEn: 'Tactical Draft' },
+  nextWave:   { pri: 2, kind: 'wave',   icon: '⚔', labelZh: '提前召波', labelEn: 'Early Wave' },
+};
+
+export function extractReplayHighlights(replay, maxMarkers = 12) {
+  if (!replay || !Array.isArray(replay.commands)) return [];
+  const endTick = Math.max(1, replay.endTick || 1);
+  const raw = [];
+  for (const entry of replay.commands) {
+    if (!Array.isArray(entry) || !entry[2]) continue;
+    const [tick, , cmd] = entry;
+    const rule = HIGHLIGHT_RULES[cmd.type];
+    if (!rule) continue;
+    const clamped = Math.max(0, Math.min(endTick, tick));
+    raw.push({
+      tick: clamped,
+      pct: Math.max(1, Math.min(99, Math.round((clamped / endTick) * 1000) / 10)),
+      clock: formatClock(clamped),
+      pri: rule.pri,
+      kind: rule.kind,
+      icon: rule.icon,
+      labelZh: rule.labelZh,
+      labelEn: rule.labelEn,
+    });
+  }
+  if (!raw.length) return [];
+  // 合并间距 < 3% 的密集标记，优先保留高权重高光事件
+  raw.sort((a, b) => a.tick - b.tick || b.pri - a.pri);
+  const minGap = Math.max(15, Math.floor(endTick * 0.03));
+  const merged = [];
+  for (const m of raw) {
+    const prev = merged[merged.length - 1];
+    if (prev && Math.abs(m.tick - prev.tick) < minGap) {
+      if (m.pri > prev.pri) merged[merged.length - 1] = m;
+    } else {
+      merged.push(m);
+    }
+  }
+  if (merged.length <= maxMarkers) return merged;
+  return merged
+    .sort((a, b) => b.pri - a.pri || a.tick - b.tick)
+    .slice(0, maxMarkers)
+    .sort((a, b) => a.tick - b.tick);
+}
+
 // 确定性回放播放器：保持模拟层与实局 100% 比特一致（仅通过 world.replaying 标记屏蔽手动操作并开放全局观战视野）
 export function createReplayPlayer(replay) {
   if (!replay || replay.v !== REPLAY_VERSION || !replay.config) return null;
@@ -265,6 +319,62 @@ export function createReplayPlayer(replay) {
         }
       }
       return match;
+    },
+    // V107 经典 RTS「录像中途接管实战」(Take Command)：从当前回放帧无缝切回实时操控，保留完整时间线！
+    takeCommand(preferredSide = null) {
+      const w = match.world;
+      if (w.winner) return null;
+      const aliveSide = s => !!(s && w.sides[s] && !w.eliminated.has(s));
+      let targetSide = aliveSide(preferredSide) ? preferredSide : null;
+      if (!targetSide) {
+        const humanSeat = w.seats.find(s => s.role === 'human' && aliveSide(s.side));
+        targetSide = humanSeat?.side || w.seats.find(s => aliveSide(s.side))?.side || null;
+      }
+      if (!targetSide) return null;
+
+      // 若接管的是 AI 席位（例如纯电脑观战录像或按 V 切到对手视角接管），移除其 AI 控制器并转为真人席
+      const seat = w.sides[targetSide];
+      if (seat && seat.role !== 'human') seat.role = 'human';
+      for (let i = match.commanders.length - 1; i >= 0; i--) {
+        if (match.commanders[i].side === targetSide) match.commanders.splice(i, 1);
+      }
+
+      w.replaying = false;
+      w.spectating = false;
+      w.observerVision = null;
+      w.humanSide = targetSide;
+      w.updateFog();
+
+      const clk = formatClock(w.tickCount);
+      w.events.push({
+        type: 'dramaBanner',
+        level: 'gold',
+        title: `⚡ 录像实战接管 · ${clk}`,
+        sub: '实时指挥权已移交！由你亲手改写这场战局的结局！',
+        titleEn: `⚡ REPLAY TAKEOVER · ${clk}`,
+        subEn: 'Live command transferred — rewrite the outcome of this battle!',
+      });
+      w.events.push({ type: 'ready', kind: 'building' });
+      w.messages.push({
+        side: targetSide,
+        text: `⚡ 已在 ${clk} 接管战局实时指挥权！`,
+        ttl: 180,
+      });
+
+      const takeoverConfig = clonePlain(cfg);
+      takeoverConfig.seats = w.seats.map(({ slot, role, difficulty, faction, team, color, spawn, name, personality }) => ({
+        slot, role, difficulty, faction, team, color, spawn,
+        ...(name ? { name } : {}),
+        ...(personality ? { personality } : {}),
+      }));
+      return {
+        match,
+        world: w,
+        side: targetSide,
+        replayConfig: takeoverConfig,
+        priorCommands: clonePlain(cmds.slice(0, cursor)),
+        priorTakeovers: clonePlain(tkvs.slice(0, tkCursor)),
+      };
     },
   };
   return player;

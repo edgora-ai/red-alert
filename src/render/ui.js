@@ -28,6 +28,71 @@ import { visibleToPlayer } from '../sim/visibility.js';
 import { EN_ITEMS, EN_POWERS } from '../i18nCatalog.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../keybinds.js';
 
+const MICRO_TAG = {
+  rifle: 'RIF', rocket: 'RKT', engineer: 'ENG', sniper: 'SNP', flamer: 'FLM', tesla_trooper: 'TSL',
+  vanguard: 'VAN', volkov: 'VLK', cheetah: 'CHT', hunter: 'AA', tyrant: 'TYR', prism: 'PRM',
+  mirage: 'MRG', aurora: 'AUR', mlrs: 'MLR', longsword: 'LNG', hovercraft: 'HVR',
+  terror_drone: 'DRN', titan: 'TIT', apoc: 'APO', ghost: 'GST', reaper: 'RPR', gunship: 'GNS',
+  kirov: 'KRV', carrier: 'CAR', harvester: 'HRV', mcv: 'MCV',
+};
+
+// V109 星际2/红警式多选编队单兵血条微操格（伤兵优先前置 + 支持单击选定/Shift剔除/右键秒撤修，纯函数无 DOM 依赖）
+export function buildMicroTiles(world, entities, en = false, maxTiles = 16) {
+  if (!world || !Array.isArray(entities) || entities.length < 2) return [];
+  const units = entities.filter(e => e && !e.dead && e.kind === 'unit');
+  if (units.length < 2) return [];
+  const ranked = [...units].sort((a, b) => {
+    const ra = a.hp / Math.max(1, a.maxHp);
+    const rb = b.hp / Math.max(1, b.maxHp);
+    const wa = ra < 0.6 ? 0 : 1;
+    const wb = rb < 0.6 ? 0 : 1;
+    if (wa !== wb) return wa - wb;
+    if (wa === 0 && Math.abs(ra - rb) > 0.02) return ra - rb;
+    const la = a.level || 0, lb = b.level || 0;
+    if (la !== lb) return lb - la;
+    return a.id - b.id;
+  });
+  return ranked.slice(0, maxTiles).map(u => {
+    const hpPct = Math.max(3, Math.min(100, Math.round((u.hp * 100) / Math.max(1, u.maxHp))));
+    const tone = hpPct <= 35 ? 'crit' : hpPct <= 65 ? 'warn' : 'good';
+    const def = world.defOf(u) || UNITS[u.type] || {};
+    const name = locItemName(u.type, def.name || u.type, en);
+    const vet = u.level || 0;
+    const shortTag = MICRO_TAG[u.type] || String(u.type || 'UNT').slice(0, 3).toUpperCase();
+    const title = en
+      ? `${name} (${hpPct}% HP${vet ? ` · Lv${vet + 1}` : ''}) · Click: select · Shift+Click: drop · Right-click: Retreat & Repair`
+      : `${name}（${hpPct}% 耐久${vet ? ` · Lv${vet + 1}` : ''}）· 左键选中 · Shift+左键剔除 · 右键立即伤撤回修`;
+    return {
+      id: u.id,
+      type: u.type,
+      shortTag,
+      hpPct,
+      tone,
+      vet,
+      isHero: !!def.hero,
+      shielded: (u.shield || 0) > 1,
+      title,
+    };
+  });
+}
+
+// V109 镜外基地/部队遇袭边缘危险脉冲检测（仅本地真人视角触发，绝不泄露迷雾）
+export function detectOffscreenBaseAlert(world, camera, viewRadius = 15) {
+  if (!world || world.observing || world.replaying || world.winner) return { active: false, kind: null };
+  if ((world.strikeAlarm?.ttl ?? 0) > 0) return { active: true, kind: 'strike' };
+  const me = world.localSide;
+  const cx = camera?.x ?? 48;
+  const cy = camera?.y ?? 48;
+  for (const a of world.alerts || []) {
+    if (!a || (a.ttl ?? 0) < 120) continue;
+    if (a.side !== me) continue;
+    if (Math.hypot((a.x ?? cx) - cx, (a.y ?? cy) - cy) >= viewRadius) {
+      return { active: true, kind: 'offscreen', x: a.x, y: a.y };
+    }
+  }
+  return { active: false, kind: null };
+}
+
 // V84 科技树前置一键跳转解析器（点击被锁建筑/兵种/科技时，自动定位当前可直接建造的根前置项与所属建造页，纯函数零 DOM 依赖）
 export function resolvePrereqJumpTarget(world, side, item) {
   if (!world || !side || !item) return null;
@@ -877,6 +942,7 @@ export class UI {
       statsGrid: document.getElementById('statsGrid'),
       tooltip: document.getElementById('tooltip'),
       alertBanner: document.getElementById('alertBanner'),
+      edgeDangerPulse: document.getElementById('edgeDangerPulse'),
       aimBanner: document.getElementById('aimBanner'),
       alertStrip: document.getElementById('alertStrip'),
       hoverCard: document.getElementById('hoverCard'),
@@ -1129,6 +1195,31 @@ export class UI {
           }
           return;
         }
+        const microTile = e.target?.closest?.('.sel-micro-tile[data-uid]');
+        if (microTile && this.game.selection.size) {
+          const uid = Number(microTile.dataset.uid);
+          const ent = this.world.entities.get(uid);
+          if (!ent || ent.dead) return;
+          if (e.shiftKey && this.game.selection.size > 1) {
+            this.game.selection.delete(uid);
+          } else {
+            const now = performance.now();
+            const isDbl = this._lastMicroUid === uid && (now - (this._lastMicroT || 0)) < 360;
+            this._lastMicroUid = uid;
+            this._lastMicroT = now;
+            this.game.selection = new Set([uid]);
+            if (isDbl && this.camera) {
+              this.camera.x = ent.x;
+              this.camera.y = ent.y;
+              this.game.userCam = true;
+            }
+          }
+          this.sound?.play?.({ type: 'select', heavy: !UNITS[ent.type]?.inf });
+          this.input?.updateCursorState?.();
+          this.updateSelInfo();
+          this.updateDock();
+          return;
+        }
         const pill = e.target?.closest?.('.sel-pill[data-utype]');
         if (!pill || !this.game.selection.size) return;
         const utype = pill.dataset.utype;
@@ -1141,6 +1232,23 @@ export class UI {
         if (!next.length) return;
         this.game.selection = new Set(next.map(u => u.id));
         this.sound?.play?.({ type: 'select', heavy: next.some(u => u.kind === 'unit' && !UNITS[u.type]?.inf) });
+        this.input?.updateCursorState?.();
+        this.updateSelInfo();
+        this.updateDock();
+      };
+      // V109 右键编队单兵血条格 → 瞬间令该残血单位倒车伤撤回修并移出前线编队（大部队火力零中断！）
+      this.el.selinfo.oncontextmenu = e => {
+        const microTile = e.target?.closest?.('.sel-micro-tile[data-uid]');
+        if (!microTile) return;
+        e.preventDefault();
+        if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+        const uid = Number(microTile.dataset.uid);
+        const ent = this.world.entities.get(uid);
+        if (!ent || ent.dead || ent.side !== this.world.localSide) return;
+        this.game.userPlay = true;
+        this.world.issueCommand(this.world.localSide, { type: 'retreatRepair', ids: [uid] });
+        if (this.game.selection.size > 1) this.game.selection.delete(uid);
+        this.sound?.play?.({ type: 'click' });
         this.input?.updateCursorState?.();
         this.updateSelInfo();
         this.updateDock();
@@ -2067,6 +2175,11 @@ export class UI {
     } else {
       this.el.alertBanner.style.display = 'none';
     }
+    if (this.el.edgeDangerPulse) {
+      const pulse = detectOffscreenBaseAlert(w, this.camera);
+      this.el.edgeDangerPulse.classList.toggle('active', pulse.active);
+      this.el.edgeDangerPulse.classList.toggle('strike', pulse.kind === 'strike');
+    }
 
     // 暂停/变速徽章
     const binds = this.game.keybinds || DEFAULT_KEYBINDS;
@@ -2475,7 +2588,9 @@ export class UI {
       if (st?.dps) totalDps += st.dps;
       groups.set(e.type, rec);
     }
-    const sig = [...groups.values()].map(g => `${g.type}:${g.count}:${Math.round(g.hp * 10 / Math.max(1, g.maxHp))}:${g.vet}`).join('|') + `|${totalDps}|${wounded}|${en}`;
+    const tiles = buildMicroTiles(this.world, sel, en, 16);
+    const tileSig = tiles.map(t => `${t.id}:${Math.round(t.hpPct / 4)}:${t.vet}`).join(',');
+    const sig = [...groups.values()].map(g => `${g.type}:${g.count}:${Math.round(g.hp * 10 / Math.max(1, g.maxHp))}:${g.vet}`).join('|') + `|${totalDps}|${wounded}|${en}|${tileSig}`;
     if (this._selMultiSig === sig) return;
     this._selMultiSig = sig;
     const woundBtn = wounded > 0
@@ -2487,10 +2602,13 @@ export class UI {
       const col = pct > 55 ? '#65e69a' : pct > 28 ? '#ffd866' : '#ff6b62';
       return `<button type="button" class="sel-pill" data-utype="${g.type}" title="${en ? 'Click to isolate · Shift+Click to remove' : '点击单独选中 · Shift+点击剔除'}"><span class="sp-n">${g.name}${g.vet ? '<em>★</em>' : ''}</span><b>×${g.count}</b><i style="width:${pct}%;background:${col}"></i></button>`;
     }).join('');
-    const hint = groups.size >= 2
-      ? `<div class="sel-multi-hint">${en ? 'Tab cycle · Click isolate · Shift+Click remove' : 'Tab 切兵种 · 点击筛选 · Shift+点击剔除'}${vet ? ` · <span class="vet">★ ${vet}</span>` : ''}</div>`
-      : (vet ? `<div class="sel-multi-hint"><span class="vet">★ ${en ? `${vet} Veterans` : `含 ${vet} 名老兵`}</span></div>` : '');
-    this.el.selinfo.innerHTML = `${armyHead}<div class="sel-pills">${pills}</div>${hint}`;
+    const microHtml = tiles.length
+      ? `<div class="sel-micro-grid">${tiles.map(t =>
+          `<button type="button" class="sel-micro-tile tone-${t.tone}${t.isHero ? ' hero' : ''}" data-uid="${t.id}" title="${t.title}"><span class="smt-tag">${t.shortTag}${t.vet ? `<em>${t.vet >= 2 ? '✦' : '★'}</em>` : ''}</span><span class="smt-bar"><i style="width:${t.hpPct}%"></i></span></button>`,
+        ).join('')}</div>`
+      : '';
+    const hint = `<div class="sel-multi-hint">${en ? 'Click tile select · Right-click tile Retreat-Repair · Shift drop' : '左键微操格单选 · 右键残血格秒撤修 · Shift 剔除'}${vet ? ` · <span class="vet">★ ${vet}</span>` : ''}</div>`;
+    this.el.selinfo.innerHTML = `${armyHead}<div class="sel-pills">${pills}</div>${microHtml}${hint}`;
   }
 
   // PR #18 1–9 战术编队徽章栏（显示活跃编队、兵种类型徽记、存活数量与实时平均血条；单击选中，双击跳镜头，右键清空）

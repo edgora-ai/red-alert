@@ -5,17 +5,24 @@ import { TICK_RATE, GAME_MODES } from './config.js';
 import { createMatch, matchMinutes } from './sim/match.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from './sim/campaign.js';
 import { archiveMissionOutcome, summarizeCampaignDossier } from './sim/campaignCarry.js';
-import { deserializeMatch, saveSnapshotToStorage, loadSnapshotFromStorage, clearSavedSnapshot } from './sim/snapshot.js';
+import {
+  deserializeMatch, saveSnapshotToStorage, loadSnapshotFromStorage, clearSavedSnapshot,
+  saveSnapshotToSlot, loadSnapshotFromSlot, deleteSnapshotSlot, listSnapshotSlots,
+} from './sim/snapshot.js';
 import {
   attachReplayRecorder, createReplayPlayer, encodeReplayCode, decodeReplayCode,
-  loadReplayLibrary, saveReplayToLibrary, deleteReplayFromLibrary,
+  loadReplayLibrary, saveReplayToLibrary, deleteReplayFromLibrary, extractReplayHighlights,
 } from './sim/replay.js';
 import { createLockstepController } from './sim/lockstep.js';
 import { getDailyChallenge } from './sim/daily.js';
 import { TALENT_BRANCHES, COMMANDER_TALENTS, talentUpgradeCost, totalSpentMerit, totalTalentPoints } from './sim/talents.js';
 import { factionDoctrines, getDoctrine, defaultDoctrineForFaction } from './sim/doctrines.js';
 import { parseMutatorsParam, formatMutatorIcons, formatMutatorLabels, buildSeedShareQuery } from './sim/mutators.js';
-import { loadCareer, CAREER_MEDALS, upgradeTalent, resetTalents, loadCampaignProfile, saveCampaignProfile, resetCampaignProfile } from './progression.js';
+import {
+  loadCareer, CAREER_MEDALS, upgradeTalent, resetTalents,
+  loadCampaignProfile, saveCampaignProfile, resetCampaignProfile,
+  exportCommanderProfile, importCommanderProfile,
+} from './progression.js';
 import { presetSeats } from './sim/roster.js';
 import { visibleToPlayer } from './sim/visibility.js';
 import { setupLobby, describeSeats } from './render/lobby.js';
@@ -92,20 +99,22 @@ try {
   game.keybinds = loadKeybinds();
 } catch (e) { showFatal(e.message); console.error(e); }
 
-function quickSaveMatch(silent = false) {
+function quickSaveMatch(silent = false, slotId = 'quick') {
   if (!match || !world || world.winner || world.observing || world.replaying) return false;
   if (lockstep) {
     if (!silent) world.messages.push({ side: world.localSide, text: isEn() ? 'LAN match auto-saves replay on finish' : '局域网联机暂不支持本地快存，完局自动归档录像', ttl: 140 });
     return false;
   }
-  const snap = saveSnapshotToStorage(match, camera);
+  const snap = saveSnapshotToSlot(slotId, match, camera);
   if (!snap) return false;
+  renderSaveSlots();
   if (!silent) {
+    const slotTag = slotId === 'quick' ? '' : ` [${slotId.toUpperCase()}]`;
     world.messages.push({
       side: world.localSide,
       text: isEn()
-        ? `💾 Match saved (${snap.meta.clock} · press F9 anytime to quick-save)`
-        : `💾 战局已保存（${snap.meta.label} · ${snap.meta.clock}，按 F9 随时快存）`,
+        ? `💾 Match saved${slotTag} (${snap.meta.clock} · press F9 anytime to quick-save)`
+        : `💾 战局已保存${slotTag}（${snap.meta.label} · ${snap.meta.clock}，按 F9 随时快存）`,
       ttl: 160,
     });
     sound?.play?.({ type: 'ready', kind: 'building', silentVoice: true });
@@ -113,9 +122,9 @@ function quickSaveMatch(silent = false) {
   return true;
 }
 
-function quickLoadMatch() {
+function quickLoadMatch(slotId = 'quick') {
   if (lockstep) return false;
-  const raw = loadSnapshotFromStorage();
+  const raw = loadSnapshotFromSlot(slotId);
   if (!raw) return false;
   const restored = deserializeMatch(raw);
   if (!restored) return false;
@@ -131,8 +140,38 @@ function quickLoadMatch() {
   return true;
 }
 
+function renderSaveSlots() {
+  const host = document.getElementById('saveSlotList');
+  if (!host) return;
+  const en = isEn();
+  const canSaveNow = !!(match && world && !world.winner && !world.observing && !world.replaying && !lockstep);
+  const slots = listSnapshotSlots().filter(s => s.slotId !== 'quick');
+  host.innerHTML = slots.map((s, idx) => {
+    const label = en ? `Slot ${idx + 1}` : `存档位 ${idx + 1}`;
+    const info = s.exists
+      ? `${en ? locModeName(s.modeKey, locText(s.meta?.label || '')) : (s.meta?.label || '')} · ${s.meta?.clock || '00:00'}`
+      : (en ? 'Empty' : '空槽位');
+    return `<div class="save-slot-row" data-slot="${s.slotId}">`
+      + `<div class="save-slot-meta"><b>${label}</b><small>${info}</small></div>`
+      + `<div class="save-slot-btns">`
+      + `<button type="button" data-act="save"${canSaveNow ? '' : ' disabled'} title="${en ? 'Save to slot' : '保存到此槽位'}">💾</button>`
+      + `<button type="button" data-act="load"${s.exists && !lockstep ? '' : ' disabled'} title="${en ? 'Load slot' : '读取此槽位'}">📂</button>`
+      + `<button type="button" class="del" data-act="del"${s.exists ? '' : ' disabled'} title="${en ? 'Clear slot' : '清空槽位'}">×</button>`
+      + `</div></div>`;
+  }).join('');
+  for (const row of host.querySelectorAll('.save-slot-row[data-slot]')) {
+    const sid = row.dataset.slot;
+    row.querySelector('[data-act="save"]').onclick = () => quickSaveMatch(false, sid);
+    row.querySelector('[data-act="load"]').onclick = () => {
+      if (quickLoadMatch(sid)) document.getElementById('settings')?.classList.add('hidden');
+    };
+    row.querySelector('[data-act="del"]').onclick = () => { deleteSnapshotSlot(sid); renderSaveSlots(); };
+  }
+}
+
 game.onQuickSave = () => quickSaveMatch(false);
 game.onQuickLoad = () => quickLoadMatch();
+document.getElementById('gearBtn')?.addEventListener('click', () => renderSaveSlots());
 game.onReopenOnboarding = () => onboarding?.start();
 game.onToggleSlowMo = () => {
   if (!world || world.winner || world.observing || world.replaying || lockstep) return false;
@@ -284,6 +323,7 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   } else if (world.dailyChallenge && !restored) {
     drama?.consumeEvents(world.events, world);
   }
+  renderSaveSlots();
   const rpBar = document.getElementById('replayBar');
   if (rpBar) rpBar.hidden = !isReplay;
   startEl.classList.add('hidden');
@@ -820,6 +860,17 @@ if (doctrineParam && getDoctrine(doctrineParam)) {
   const curFac = (lobby.seats.find(s => s.role === 'human') ?? lobby.seats[0])?.faction === 'enemy' ? 'enemy' : 'player';
   renderDoctrinePicker(curFac, !!GAME_MODES[modeSel]?.campaign);
 }
+for (const btn of document.querySelectorAll('.rival-btn[data-rival]')) {
+  btn.onclick = () => {
+    for (const b of document.querySelectorAll('.rival-btn[data-rival]')) {
+      const on = b === btn;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    lobby.setRivalPersonality(btn.dataset.rival);
+    updateRules();
+  };
+}
 const mutParam = parseMutatorsParam(params.get('mut'));
 if (mutParam.length) {
   for (const id of mutParam) {
@@ -827,6 +878,10 @@ if (mutParam.length) {
     if (b) { b.classList.add('active'); b.setAttribute('aria-pressed', 'true'); }
   }
   updateRules();
+}
+const rivalParam = params.get('rival');
+if (rivalParam && document.querySelector(`.rival-btn[data-rival="${rivalParam}"]`)) {
+  document.querySelector(`.rival-btn[data-rival="${rivalParam}"]`).click();
 }
 const career = loadCareer();
 const careerBadge = document.getElementById('careerBadge');
@@ -1039,6 +1094,31 @@ document.getElementById('resetTalentsBtn')?.addEventListener('click', () => {
     syncCareerBadge();
   }
 });
+document.getElementById('exportProfileBtn')?.addEventListener('click', async () => {
+  const code = exportCommanderProfile();
+  const inp = document.getElementById('profileCodeInput');
+  const msg = document.getElementById('profileBackupMsg');
+  if (inp) { inp.value = code; inp.select?.(); }
+  try { await navigator.clipboard?.writeText?.(code); } catch { /* ignore */ }
+  if (msg) msg.textContent = isEn() ? `✓ Backup code copied (${code.length} chars) — save it safely!` : `✓ 档案备份码已复制（${code.length} 字符），请妥善保存！`;
+  sound?.play?.({ type: 'select' });
+});
+document.getElementById('importProfileBtn')?.addEventListener('click', () => {
+  const inp = document.getElementById('profileCodeInput');
+  const msg = document.getElementById('profileBackupMsg');
+  const res = importCommanderProfile(inp?.value || '');
+  if (!res.ok) {
+    if (msg) msg.textContent = isEn() ? '⚠ Invalid FWP_PROF1: backup code' : '⚠ 档案备份码无效（需以 FWP_PROF1: 开头）';
+    sound?.play?.({ type: 'error' });
+    return;
+  }
+  syncCareerBadge();
+  renderDailyCard();
+  renderCampaignDossier();
+  renderCareerDialog();
+  if (msg) msg.textContent = isEn() ? `✓ Commander archive restored (${res.career.medals.length} medals · ⚡${res.career.merit} merit)!` : `✓ 指挥官档案已成功恢复（${res.career.medals.length} 枚勋章 · ⚡${res.career.merit} 军功）！`;
+  sound?.play?.({ type: 'ready', kind: 'building' });
+});
 const prologueSpotBtn = document.getElementById('prologueSpotlight');
 if (prologueSpotBtn) {
   prologueSpotBtn.onclick = e => {
@@ -1069,11 +1149,13 @@ function switchLanguage(nextLang = null, audition = false) {
   syncCareerBadge();
   syncSoundButton();
   syncResumeMeta();
+  renderSaveSlots();
   renderDailyCard();
   renderCampaignDossier();
   if (careerDialog?.open) renderCareerDialog();
   if (keybindDialog?.open) renderKeybindGrid();
   if (document.getElementById('replayDialog')?.open) renderReplayDialog();
+  if (replayPlayer) renderReplayMarkers(replayPlayer.replay);
   if (document.getElementById('lanDialog')?.open) lanLobby?.refresh?.();
   updateRules();
   ui?.refreshLanguage?.();
@@ -1167,6 +1249,37 @@ async function copyReplayShareCode(replay, feedbackEl = null) {
   return true;
 }
 
+function renderReplayMarkers(replay) {
+  const host = document.getElementById('rpMarkers');
+  if (!host) return;
+  const markers = extractReplayHighlights(replay);
+  const en = isEn();
+  host.innerHTML = markers.map((m, i) =>
+    `<button type="button" class="rp-marker kind-${m.kind}" data-idx="${i}" data-tick="${m.tick}" style="left:${m.pct}%" title="${m.icon} ${en ? m.labelEn : m.labelZh} (${m.clock})"></button>`,
+  ).join('');
+  for (const btn of host.querySelectorAll('.rp-marker[data-tick]')) {
+    btn.onclick = () => {
+      if (!replayPlayer) return;
+      const targetTick = Number(btn.dataset.tick);
+      const prevWorld = replayPlayer.world;
+      replayPlayer.seekToTick(targetTick);
+      if (replayPlayer.world !== prevWorld) {
+        match = replayPlayer.match;
+        world = replayPlayer.world;
+        game.world = world;
+        renderer?.setWorld(world);
+        minimap?.setWorld(world);
+        if (input) input.world = world;
+        if (ui) ui.world = world;
+        window.__dbg.world = world;
+        window.__dbg.match = match;
+      }
+      syncReplayBar();
+      sound?.play?.({ type: 'select' });
+    };
+  }
+}
+
 function syncReplayBar() {
   if (!replayPlayer) return;
   const cur = replayPlayer.world.tickCount;
@@ -1175,6 +1288,8 @@ function syncReplayBar() {
   if (rpClock) rpClock.textContent = `${fmtTickClock(cur)} / ${fmtTickClock(end)}`;
   if (rpPlayBtn) rpPlayBtn.textContent = game.paused ? '▶' : 'Ⅱ';
   if (rpSpeedBtn) rpSpeedBtn.textContent = `${REPLAY_SPEEDS[replaySpeedIdx]}×`;
+  const tkBtn = document.getElementById('rpTakeoverBtn');
+  if (tkBtn) tkBtn.disabled = !!replayPlayer.world.winner;
 }
 
 function startReplay(replay) {
@@ -1187,13 +1302,57 @@ function startReplay(replay) {
   replayRecorder = null;
   replayPlayer = player;
   replaySpeedIdx = 1;
+  game.selection = new Set();
   lastFinishedReplay = replay;
   const cfg = replay.config;
   const mission = cfg.mission ? CAMPAIGN_MISSIONS[cfg.mission] : null;
   replayDialog?.close?.();
   document.getElementById('overlay')?.classList.add('hidden');
   bindWorldSubsystems(player.match, { mission, modeKey: cfg.modeKey, isReplay: true });
+  renderReplayMarkers(replay);
   syncReplayBar();
+  return true;
+}
+
+function takeOverReplay(preferredSide = null) {
+  if (!replayPlayer || !world || world.winner) return false;
+  const pickedSide = preferredSide || world.observerVision || null;
+  const res = replayPlayer.takeCommand(pickedSide);
+  if (!res) return false;
+  replayPlayer = null;
+  lastFinishedReplay = null;
+  match = res.match;
+  world = res.world;
+  game.world = world;
+  game.paused = false;
+  game.selection = new Set();
+  game.userPlay = true;
+  replayRecorder = attachReplayRecorder(match, res.replayConfig, {
+    seedCommands: res.priorCommands,
+    seedTakeovers: res.priorTakeovers,
+  });
+  renderSaveSlots();
+  const rpBar = document.getElementById('replayBar');
+  if (rpBar) rpBar.hidden = true;
+  document.body.classList.remove('observing');
+  if (renderer) renderer.lastFogTick = -1;
+  minimap?.setWorld?.(world);
+  const modeKey = res.replayConfig?.modeKey || 'classic';
+  const mission = res.replayConfig?.mission ? CAMPAIGN_MISSIONS[res.replayConfig.mission] : null;
+  ui?.setDiffBadgeContext?.({
+    modeKey,
+    isReplay: false,
+    isLan: false,
+    roomCode: null,
+    mission,
+    seatsLabel: describeSeats(world.seats),
+  });
+  ui?.refreshLanguage?.();
+  const home = world.buildingsOf(res.side)[0] || world.unitsOf(res.side)[0];
+  if (home) { camera.x = home.x; camera.y = home.y; game.userCam = true; }
+  drama?.consumeEvents?.(world.events, world);
+  sound?.play?.({ type: 'ready', kind: 'building' });
+  window.__dbg = { ...window.__dbg, world, match, replayPlayer: null };
   return true;
 }
 
@@ -1281,9 +1440,11 @@ document.getElementById('rpActionBtn')?.addEventListener('click', () => {
   const pick = hot[0] || world.unitsOf('enemy')[0] || world.unitsOf('player')[0];
   if (pick) { camera.x = pick.x; camera.y = pick.y; game.userCam = true; }
 });
+document.getElementById('rpTakeoverBtn')?.addEventListener('click', () => { takeOverReplay(); });
 document.getElementById('rpCopyBtn')?.addEventListener('click', () => { if (replayPlayer) copyReplayShareCode(replayPlayer.replay); });
 document.getElementById('rpExitBtn')?.addEventListener('click', () => location.assign(location.pathname));
 game.startReplay = startReplay;
+game.takeOverReplay = takeOverReplay;
 
 lanLobby = setupLanLobby({
   onMatchStart: payload => { sound?.unlock?.(); startLanMatch(payload); },

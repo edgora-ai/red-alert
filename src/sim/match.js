@@ -20,9 +20,12 @@ export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic,
   world.graceMul = graceMul;
   if (dailyChallenge) world.dailyChallenge = dailyChallenge;
   const commanders = [];
-  for (const { role, side, difficulty } of world.seats) {
+  for (const { role, side, difficulty, personality } of world.seats) {
     world.credits[side] = fund;
-    if (role === 'ai' && !mode.survival) commanders.push(new Commander(world, side, difficulty, { graceMul }));
+    if (role === 'ai' && !mode.survival) {
+      const reqPers = personality && personality !== 'auto' ? personality : null;
+      commanders.push(new Commander(world, side, difficulty, { graceMul, personality: reqPers }));
+    }
   }
   if (mode.eliteStart) applyEliteStart(world);
   if (mode.apex) applyApexStart(world);
@@ -45,7 +48,12 @@ export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic,
         for (const seat of world.seats) {
           if (seat.role !== 'ai') continue;
           const pool = factionDoctrines(seat.faction);
-          const pick = pool[Math.abs((world.seed || 2333) + (seat.slot || 2) * 17) % pool.length];
+          const persDocMap = seat.faction === 'player'
+            ? { iron: 'aegis_armor', guerrilla: 'skyborne', tech: 'prism_div', air: 'skyborne' }
+            : { iron: 'iron_tide', guerrilla: 'shadow_raider', tech: 'scorched_nuke', air: 'scorched_nuke' };
+          const mappedId = persDocMap[seat.personality];
+          const pick = pool.find(d => d.id === mappedId)
+            || pool[Math.abs((world.seed || 2333) + (seat.slot || 2) * 17) % pool.length];
           if (pick) applySubFactionDoctrine(world, seat.side, pick.id);
         }
       }

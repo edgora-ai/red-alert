@@ -378,21 +378,27 @@ export function deserializeMatch(snap) {
   return { match, camera: snap.camera || null, meta: snap.meta };
 }
 
-export function saveSnapshotToStorage(match, camera = null, storage = null) {
+export const SAVE_SLOTS = ['quick', 'slot1', 'slot2', 'slot3'];
+
+function slotStorageKey(slotId = 'quick') {
+  return slotId === 'quick' || !SAVE_SLOTS.includes(slotId) ? SAVE_KEY : `${SAVE_KEY}-${slotId}`;
+}
+
+export function saveSnapshotToSlot(slotId, match, camera = null, storage = null) {
   const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
   const snap = serializeMatch(match, camera);
   if (!snap || !store) return snap;
   try {
-    store.setItem(SAVE_KEY, JSON.stringify(snap));
+    store.setItem(slotStorageKey(slotId), JSON.stringify(snap));
   } catch { /* 配额或隐私模式忽略 */ }
   return snap;
 }
 
-export function loadSnapshotFromStorage(storage = null) {
+export function loadSnapshotFromSlot(slotId = 'quick', storage = null) {
   const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
   if (!store) return null;
   try {
-    const raw = store.getItem(SAVE_KEY);
+    const raw = store.getItem(slotStorageKey(slotId));
     if (!raw) return null;
     const snap = JSON.parse(raw);
     if (!snap || snap.v !== SNAPSHOT_VERSION || snap.winner) return null;
@@ -402,7 +408,32 @@ export function loadSnapshotFromStorage(storage = null) {
   }
 }
 
-export function clearSavedSnapshot(storage = null) {
+export function deleteSnapshotSlot(slotId = 'quick', storage = null) {
   const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
-  try { store?.removeItem(SAVE_KEY); } catch { /* ignore */ }
+  try { store?.removeItem(slotStorageKey(slotId)); } catch { /* ignore */ }
+}
+
+export function listSnapshotSlots(storage = null) {
+  return SAVE_SLOTS.map(slotId => {
+    const snap = loadSnapshotFromSlot(slotId, storage);
+    return {
+      slotId,
+      exists: !!snap,
+      modeKey: snap?.modeKey || null,
+      map: snap?.map || null,
+      meta: snap?.meta || null,
+    };
+  });
+}
+
+export function saveSnapshotToStorage(match, camera = null, storage = null) {
+  return saveSnapshotToSlot('quick', match, camera, storage);
+}
+
+export function loadSnapshotFromStorage(storage = null) {
+  return loadSnapshotFromSlot('quick', storage);
+}
+
+export function clearSavedSnapshot(storage = null) {
+  return deleteSnapshotSlot('quick', storage);
 }

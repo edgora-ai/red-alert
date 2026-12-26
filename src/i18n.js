@@ -64,6 +64,7 @@ export const I18N = {
     copyReplayBtn: '📋 复制录像码',
     exportPosterBtn: '📸 导出战报图',
     rpActionBtn: '⚔ 跳至激战',
+    rpTakeoverBtn: '⚡ 接管实战',
     rpCopyBtn: '📋 分享码',
     rpExitBtn: '退出回放',
     nextWaveBtn: '⚡ 立即召波 +$250',
@@ -80,6 +81,14 @@ export const I18N = {
     fundLabel: '初始资金',
     graceLabel: '首波进攻',
     graceOpts: { '0': '立即', '1': '标准', '1.6': '延迟' },
+    rivalLabel: '宿敌流派',
+    rivalOpts: {
+      auto: ['🎲 随机宿敌', '按战局种子自动指派敌军将军流派'],
+      iron: ['🛡 铁血装甲', '重装坦克海与高血量正面碾压'],
+      guerrilla: ['🗡 诡诈游击', '高频偷矿、两栖登陆与抢占地堡'],
+      tech: ['💎 科技控场', '速攀雷达核电、光棱/导弹与超武'],
+      air: ['✈ 空天霸权', '高频无人机、基洛夫飞艇与空天航母编队'],
+    },
     mutatorsLabel: '战局规则',
     seedLabel: '战局种子',
     seedPlaceholder: '随机种子',
@@ -142,6 +151,10 @@ export const I18N = {
     dailyLaunch: '立即挑战 →',
     careerActsTitle: '六幕剧情战役通关评级',
     careerMedalsTitle: '战区成就勋章',
+    careerBackupTitle: '指挥官档案代码备份（勋章 / 天赋 / 六幕战役）',
+    exportProfileBtn: '📋 导出档案备份码',
+    importProfileBtn: '📂 导入恢复',
+    profileCodePlaceholder: '粘贴 FWP_PROF1:... 恢复档案',
     careerStats: ['总场次', '总胜场', '综合胜率', '最高连杀'],
     careerCleared: '已通关',
     careerPending: '待出击',
@@ -265,6 +278,7 @@ export const I18N = {
     copyReplayBtn: '📋 COPY CODE',
     exportPosterBtn: '📸 EXPORT PNG',
     rpActionBtn: '⚔ ACTION',
+    rpTakeoverBtn: '⚡ TAKE COMMAND',
     rpCopyBtn: '📋 SHARE',
     rpExitBtn: 'EXIT',
     nextWaveBtn: '⚡ NEXT WAVE +$250',
@@ -281,6 +295,14 @@ export const I18N = {
     fundLabel: 'STARTING FUNDS',
     graceLabel: 'FIRST WAVE',
     graceOpts: { '0': 'INSTANT', '1': 'STANDARD', '1.6': 'DELAYED' },
+    rivalLabel: 'RIVAL AI',
+    rivalOpts: {
+      auto: ['🎲 Random', 'Assign rival AI general deterministically from seed'],
+      iron: ['🛡 Iron', 'Heavy tank columns & relentless frontal armor pushes'],
+      guerrilla: ['🗡 Raider', 'Harvester raids, amphibious landings & bunker rush'],
+      tech: ['💎 Tech', 'Fast radar/reactor tech rush, artillery & superweapons'],
+      air: ['✈ Sky', 'Drone wings, Kirov dreadnoughts & aerial supremacy'],
+    },
     mutatorsLabel: 'MUTATORS',
     seedLabel: 'MAP SEED',
     seedPlaceholder: 'Random Seed',
@@ -353,6 +375,10 @@ export const I18N = {
     dailyLaunch: 'DEPLOY →',
     careerActsTitle: '6-OP CAMPAIGN CLEAR RANKS',
     careerMedalsTitle: 'THEATER ACHIEVEMENTS',
+    careerBackupTitle: 'COMMANDER ARCHIVE BACKUP (MEDALS / TALENTS / CAMPAIGN)',
+    exportProfileBtn: '📋 EXPORT BACKUP CODE',
+    importProfileBtn: '📂 RESTORE',
+    profileCodePlaceholder: 'Paste FWP_PROF1:... backup code',
     careerStats: ['MATCHES', 'VICTORIES', 'WIN RATE', 'BEST COMBO'],
     careerCleared: 'CLEARED',
     careerPending: 'READY',
@@ -629,6 +655,14 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   for (const btn of doc.querySelectorAll('.grace-btn[data-grace]')) {
     setText(btn, d.graceOpts[btn.dataset.grace]);
   }
+  // V108 Rival AI General quick-selector
+  for (const btn of doc.querySelectorAll('.rival-btn[data-rival]')) {
+    const entry = d.rivalOpts?.[btn.dataset.rival];
+    if (entry) {
+      setText(btn, entry[0]);
+      btn.title = entry[1];
+    }
+  }
   // V98 Skirmish Mutators & Seed Share controls
   for (const btn of doc.querySelectorAll('.mut-btn[data-mut]')) {
     const entry = d.mutatorOpts?.[btn.dataset.mut];
@@ -652,6 +686,10 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setText(doc.getElementById('careerTitle'), d.careerTitle);
   setText(doc.getElementById('careerTalentsTitle'), d.careerTalentsTitle);
   setText(doc.getElementById('resetTalentsBtn'), d.resetTalentsBtn);
+  setText(doc.getElementById('exportProfileBtn'), d.exportProfileBtn);
+  setText(doc.getElementById('importProfileBtn'), d.importProfileBtn);
+  const pcInp = doc.getElementById('profileCodeInput');
+  if (pcInp && d.profileCodePlaceholder) pcInp.placeholder = d.profileCodePlaceholder;
 
   // Topbar, Settings, Sidebar tabs, Debrief buttons
   setText(doc.querySelector('#topbar .brand'), d.brand);
@@ -747,6 +785,7 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setText(doc.getElementById('prologueSpotTitle'), d.prologueSpotTitle);
   setText(doc.getElementById('prologueSpotGo'), d.prologueSpotGo);
   setText(doc.getElementById('rpActionBtn'), d.rpActionBtn);
+  setText(doc.getElementById('rpTakeoverBtn'), d.rpTakeoverBtn);
   setText(doc.getElementById('rpCopyBtn'), d.rpCopyBtn);
   setText(doc.getElementById('rpExitBtn'), d.rpExitBtn);
   setText(doc.getElementById('nextWaveBtn'), d.nextWaveBtn);
@@ -761,6 +800,7 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setAria('closeCareer', '关闭勋章墙', 'Close commander dossier');
   setAria('closeReplay', '关闭录像库', 'Close replay archive');
   setAria('replayCodeInput', '录像分享码', 'Replay share code');
+  setAria('profileCodeInput', '指挥官档案备份码', 'Commander profile backup code');
   setAria('closeKeybinds', '关闭快捷键设置', 'Close keybindings');
   setAria('seatCount', '参战席位', 'Match seat count');
 
@@ -778,7 +818,7 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   const mlSel = doc.getElementById('matchLimit');
   if (mlSel?.parentElement?.firstChild?.nodeType === 3) mlSel.parentElement.firstChild.textContent = enMode ? 'Time Limit ' : '对局时限 ';
   const headSpans = doc.querySelectorAll('#rosterDialog .seat-head span');
-  const headLabels = enMode ? ['#', 'Role', 'Diff', 'Faction', 'Team', 'Color', 'Spawn'] : ['席', '控制', '难度', '阵营', '队伍', '颜色', '出生点'];
+  const headLabels = enMode ? ['#', 'Role', 'Diff', 'General', 'Faction', 'Team', 'Color', 'Spawn'] : ['席', '控制', '难度', '流派', '阵营', '队伍', '颜色', '出生点'];
   headSpans.forEach((sp, i) => { if (headLabels[i]) sp.textContent = headLabels[i]; });
   const rHints = doc.querySelectorAll('#rosterDialog .roster-hint');
   if (rHints[0]) rHints[0].textContent = enMode
@@ -853,6 +893,7 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setTitle('quickBuild', '在建造厂附近自动选址，也可以直接点地图手动放置', 'Auto-deploy ready structure near Yard, or click terrain manually');
   setTitle('rpPlayBtn', '播放 / 暂停', 'Play / Pause');
   setTitle('rpSpeedBtn', '切换回放倍速', 'Cycle Replay Speed');
+  setTitle('rpTakeoverBtn', '从当前时间点直接接管实战指挥，改写战局结局！', 'Take live command from this exact replay timestamp and rewrite the battle!');
   setTitle('dockProToggle', '展开 / 收起高阶微操按钮（倒车 / 烟幕 / 散兵 / 巡逻 · 快捷键始终可用）', 'Expand / Collapse Pro Micro Buttons (Reverse / Smoke / Scatter / Patrol)');
   setTitle('unitSkillBtn', '终极单位主动大招 (W)', 'Hero / Flagship Active Ultimate (W)');
   setTitle('powerBtn0', '指挥官支援技能 1 (F2)', 'Commander Support Power 1 (F2)');

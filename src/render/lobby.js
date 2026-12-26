@@ -15,6 +15,7 @@ function getFields(en) {
     return {
       role: ['Role', { human: 'Human', ai: 'AI' }],
       difficulty: ['Diff', EN_DIFFS],
+      personality: ['General', { auto: 'Random', iron: 'Iron', guerrilla: 'Raider', tech: 'Tech', air: 'Sky' }],
       faction: ['Faction', { player: 'Allies', enemy: 'Soviet' }],
       team: ['Team', Object.fromEntries(SPAWNS.map((_, index) => [index + 1, `T${index + 1}`]))],
       color: ['Color', Object.fromEntries(Object.keys(PAINTS).map(k => [k, EN_PAINTS[k] || k]))],
@@ -24,6 +25,7 @@ function getFields(en) {
   return {
     role: ['控制', { human: '真人', ai: '电脑' }],
     difficulty: ['难度', named(DIFFS)],
+    personality: ['流派', { auto: '随机', iron: '铁血', guerrilla: '游击', tech: '科技', air: '空天' }],
     faction: ['阵营', { player: '蓝军', enemy: '红军' }],
     team: ['队伍', Object.fromEntries(SPAWNS.map((_, index) => [index + 1, `${index + 1} 队`]))],
     color: ['颜色', named(PAINTS)],
@@ -56,8 +58,8 @@ function seatRow(seat, index) {
   const fields = getFields(en);
   const controls = Object.entries(fields).map(([field, [label, values]]) => {
     const options = Object.entries(values).map(([key, text]) =>
-      `<option value="${key}" ${String(seat[field]) === key ? 'selected' : ''}>${text}</option>`).join('');
-    const disabled = field === 'difficulty' && seat.role === 'human';
+      `<option value="${key}" ${String(seat[field] ?? (field === 'personality' ? 'auto' : '')) === key ? 'selected' : ''}>${text}</option>`).join('');
+    const disabled = (field === 'difficulty' || field === 'personality') && seat.role === 'human';
     const aria = en ? `Seat ${index + 1} ${label}` : `席位 ${index + 1} ${label}`;
     return `<label><span>${label}</span><select data-field="${field}" aria-label="${aria}" ${disabled ? 'disabled' : ''}>${options}</select></label>`;
   });
@@ -76,6 +78,11 @@ export function setupLobby(onChange) {
     seats: presetSeats(), limit: 'auto',
     setDifficulty(difficulty) {
       for (const seat of this.seats) seat.difficulty = difficulty;
+    },
+    setRivalPersonality(personality) {
+      for (const seat of this.seats) {
+        if (seat.role === 'ai') seat.personality = personality;
+      }
     },
     setFaction(faction) {
       const target = this.seats.find(seat => seat.role === 'human') ?? this.seats[0];

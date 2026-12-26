@@ -111,6 +111,14 @@ window.addEventListener('error', () => {
             <button class="diff-btn grace-btn active" data-grace="1">标准</button>
             <button class="diff-btn grace-btn" data-grace="1.6">延迟</button>
           </div>
+          <span data-i18n="rivalLabel">宿敌流派</span>
+          <div class="mut-grid" id="rivalRow" role="group" aria-label="宿敌 AI 将军流派">
+            <button type="button" class="diff-btn rival-btn active" data-rival="auto" aria-pressed="true">🎲 随机宿敌</button>
+            <button type="button" class="diff-btn rival-btn" data-rival="iron" aria-pressed="false">🛡 铁血装甲</button>
+            <button type="button" class="diff-btn rival-btn" data-rival="guerrilla" aria-pressed="false">🗡 诡诈游击</button>
+            <button type="button" class="diff-btn rival-btn" data-rival="tech" aria-pressed="false">💎 科技控场</button>
+            <button type="button" class="diff-btn rival-btn" data-rival="air" aria-pressed="false">✈ 空天霸权</button>
+          </div>
           <span data-i18n="mutatorsLabel">战局规则</span>
           <div class="mut-grid" id="mutatorRow" role="group" aria-label="自定义变异规则">
             <button type="button" class="diff-btn mut-btn" data-mut="rich_ore" aria-pressed="false" title="全图矿车采矿收益 ×1.50，节奏全面提速">⛏ 富矿×1.5</button>
@@ -191,6 +199,13 @@ window.addEventListener('error', () => {
     <div id="careerSurvival" class="career-survival"></div>
     <div class="career-sec-title" data-i18n="careerMedalsTitle">战区成就勋章</div>
     <div id="careerMedalsGrid" class="career-medals"></div>
+    <div class="career-sec-title" id="careerBackupTitle" data-i18n="careerBackupTitle">指挥官档案云端代码备份（勋章 / 天赋 / 六幕战役）</div>
+    <div class="career-backup">
+      <button id="exportProfileBtn" type="button">📋 导出档案备份码</button>
+      <input id="profileCodeInput" type="text" placeholder="粘贴 FWP_PROF1:... 恢复档案" aria-label="指挥官档案备份码">
+      <button id="importProfileBtn" type="button">📂 导入恢复</button>
+    </div>
+    <div id="profileBackupMsg" class="rp-msg" role="status"></div>
   </dialog>
 
   <dialog id="replayDialog" aria-labelledby="replayTitle">
@@ -217,7 +232,7 @@ window.addEventListener('error', () => {
       <label>参战席位 <select id="seatCount" aria-label="参战席位"></select></label>
       <label>对局时限 <select id="matchLimit"><option value="auto">自动</option><option value="0">不限时</option><option value="10">10 分钟</option><option value="20">20 分钟</option><option value="30">30 分钟</option></select></label>
     </div>
-    <div class="seat-row seat-head"><span>席</span><span>控制</span><span>难度</span><span>阵营</span><span>队伍</span><span>颜色</span><span>出生点</span></div>
+    <div class="seat-row seat-head"><span>席</span><span>控制</span><span>难度</span><span>流派</span><span>阵营</span><span>队伍</span><span>颜色</span><span>出生点</span></div>
     <div id="seatRows"></div>
     <p class="roster-hint">本机最多一名真人。队友共享视野和星核积分，资金与指挥独立。选择已用颜色或出生点会自动互换。</p>
     <p class="roster-hint">自动时限：多人或纯观战 20 分钟，真人单挑不限时。到时按存活队伍的星核积分、击毁价值依次决胜，同分平局。</p>
@@ -403,6 +418,7 @@ window.addEventListener('error', () => {
         <button id="saveGameBtn" type="button" title="保存当前战局进度 (F9)">💾 保存战局</button>
         <button id="loadGameBtn" type="button" title="读取上次保存的战局">📂 读取战局</button>
       </div>
+      <div id="saveSlotList" class="save-slots" aria-label="多槽位战局存档"></div>
       <button id="keybindsBtn" type="button" class="set-sub-btn">⌨ 自定义快捷键</button>
       <button id="reopenOnboardBtn" type="button" class="set-sub-btn">🎓 重开新手 90 秒引导</button>
       <button id="leaveBtn">结束本局，返回部署</button>
@@ -412,6 +428,7 @@ window.addEventListener('error', () => {
   <div id="main">
     <div id="canvasWrap">
       <canvas id="game"></canvas>
+      <div id="edgeDangerPulse" aria-hidden="true"></div>
       <div id="campaignObj" hidden aria-live="polite">
         <span id="objAct"></span>
         <span id="objText"></span>
@@ -506,9 +523,13 @@ window.addEventListener('error', () => {
         <span id="rpBadge" class="rp-live">● REPLAY</span>
         <button id="rpPlayBtn" type="button" title="播放 / 暂停">Ⅱ</button>
         <button id="rpSpeedBtn" type="button" title="切换回放倍速">1×</button>
-        <input id="rpScrub" type="range" min="0" max="1000" value="0" aria-label="回放时间轴">
+        <div class="rp-scrub-wrap">
+          <div id="rpMarkers" class="rp-markers" aria-hidden="true"></div>
+          <input id="rpScrub" type="range" min="0" max="1000" value="0" aria-label="回放时间轴">
+        </div>
         <span id="rpClock" class="rp-clock">00:00 / 00:00</span>
         <button id="rpActionBtn" type="button">⚔ 跳至激战</button>
+        <button id="rpTakeoverBtn" type="button" class="rp-takeover" title="从当前时间点直接接管实战指挥，改写战局结局！">⚡ 接管实战</button>
         <button id="rpCopyBtn" type="button">📋 分享码</button>
         <button id="rpExitBtn" type="button" class="rp-exit">退出回放</button>
       </div>
