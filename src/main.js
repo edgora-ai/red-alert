@@ -685,11 +685,16 @@ const soundBtn = document.getElementById('soundBtn');
 let closeDeployment = null;
 function syncSoundButton() {
   const muted = !!sound?.settings.muted;
-  soundBtn.setAttribute('aria-pressed', String(muted));
-  const label = isEn() ? (muted ? 'Unmute Audio' : 'Mute Audio') : (muted ? '开启声音' : '静音');
-  soundBtn.title = label;
-  soundBtn.setAttribute('aria-label', label);
+  if (soundBtn) {
+    soundBtn.setAttribute('aria-pressed', String(muted));
+    const label = isEn() ? (muted ? 'Unmute Audio' : 'Mute Audio') : (muted ? '开启声音' : '静音');
+    soundBtn.title = label;
+    soundBtn.setAttribute('aria-label', label);
+  }
+  const muteChk = document.getElementById('muteChk');
+  if (muteChk) muteChk.checked = muted;
 }
+game.syncSoundButton = syncSoundButton;
 syncSoundButton();
 soundBtn.onclick = () => {
   sound.unlock();

@@ -1039,6 +1039,7 @@ export class World {
       }
     }
     if (side === this.humanSide) {
+      this.events.push({ type: 'holdFire', on: enable, x: eligible[0].x, y: eligible[0].y });
       this.messages.push({
         side,
         text: enable
@@ -1587,6 +1588,9 @@ export class World {
       }
       any = true;
     }
+    if (any && side === this.humanSide) {
+      this.events.push({ type: 'unloadAt', x: shore.x, y: shore.y });
+    }
     return any;
   }
 
@@ -1671,7 +1675,7 @@ export class World {
     updatePower(this);
     const anchor = eligible[0];
     if (side === this.humanSide) {
-      this.events.push({ type: 'repair', on: !turnOff, x: anchor.x, y: anchor.y });
+      this.events.push({ type: 'powerToggle', on: !turnOff, x: anchor.x, y: anchor.y });
       this.messages.push({
         side,
         text: turnOff
@@ -1697,7 +1701,7 @@ export class World {
     for (const b of eligible) b.prodPaused = turnHold;
     if (side === this.humanSide) {
       const firstName = BUILDINGS[eligible[0].type].name;
-      this.events.push({ type: 'select', heavy: false });
+      this.events.push({ type: 'prodHold', paused: turnHold, x: eligible[0].x, y: eligible[0].y });
       this.messages.push({
         side,
         text: turnHold
@@ -1765,7 +1769,7 @@ export class World {
       }
       updatePower(this);
       if (side === this.humanSide) {
-        this.events.push({ type: 'repair', on: false, x: anchor.x, y: anchor.y });
+        this.events.push({ type: 'powerToggle', on: false, x: anchor.x, y: anchor.y });
         if (!this.power[side].low) {
           this.messages.push({ side, text: `⚡ 紧急减载成功：关停 ${count} 座非防御建筑（+${saved}⚡），防线电力已恢复！`, ttl: 120 });
         } else {
@@ -1804,7 +1808,7 @@ export class World {
     if (restored > 0) {
       updatePower(this);
       if (side === this.humanSide) {
-        this.events.push({ type: 'repair', on: true, x: anchor.x, y: anchor.y });
+        this.events.push({ type: 'powerToggle', on: true, x: anchor.x, y: anchor.y });
         this.messages.push({ side, text: `⚡ 已自动恢复 ${restored} 座待机建筑供电（消耗 ${used}⚡）`, ttl: 110 });
       }
       return true;

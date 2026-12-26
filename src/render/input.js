@@ -1578,7 +1578,8 @@ export class Input {
           }
         }
       }
-      if (!noChordMod && !['escape', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f9'].includes(k)) return;
+      const isDigitKey = /^[1-9]$/.test(k) || /^Digit[1-9]$/.test(e.code || '');
+      if (!noChordMod && !isDigitKey && !['escape', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f9'].includes(k)) return;
       switch (k) {
         case 'tab':
           if (w.rift) { e.preventDefault?.(); this.riftAction('nova'); }
@@ -1637,10 +1638,12 @@ export class Input {
           break;
         }
         case 'm': {
+          this.sound.unlock();
           const nextMuted = !this.sound.settings.muted;
           this.sound.setSetting('muted', nextMuted);
           const muteChk = typeof document !== 'undefined' ? document.getElementById('muteChk') : null;
           if (muteChk) muteChk.checked = nextMuted;
+          this.game.syncSoundButton?.();
           w.messages.push({
             side: w.localSide,
             text: nextMuted ? '🔇 音频已静音（按 M 恢复）' : '🔊 音频已恢复',

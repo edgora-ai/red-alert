@@ -3843,11 +3843,12 @@ export class UI {
       const def = this.world.defOf(e);
       const eName = locItemName(e.type, def.name);
       const binds = this.game.keybinds || DEFAULT_KEYBINDS;
-      let html = `<b style="color:${SIDE_COLORS[this.world.paint(e.side)]}">${eName}</b>　HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}`;
-      if (e.maxShield > 0) html += `　<span style="color:#6df2ff">🛡 ${Math.ceil(e.shield || 0)}/${e.maxShield}</span>`;
-      if ((e.level || 0) > 0) html += `　<span class="vet">★ ${en ? 'Vet' : '老兵'} Lv${e.level + 1}</span>`;
+      const sep = en ? ' · ' : '　';
+      let html = `<b style="color:${SIDE_COLORS[this.world.paint(e.side)]}">${eName}</b>${sep}HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}`;
+      if (e.maxShield > 0) html += `${sep}<span style="color:#6df2ff">🛡 ${Math.ceil(e.shield || 0)}/${e.maxShield}</span>`;
+      if ((e.level || 0) > 0) html += `${sep}<span class="vet">★ ${en ? 'Vet' : '老兵'} Lv${e.level + 1}</span>`;
       for (const b of collectSelectionStatusBadges(this.world, e, en)) {
-        html += `　<span style="color:${b.color}">${b.text}</span>`;
+        html += `${sep}<span style="color:${b.color}">${b.text}</span>`;
       }
       const st = computeEntityCombatStats(this.world, e);
       if (st) {
@@ -3862,8 +3863,8 @@ export class UI {
       if (e.kind === 'unit' && UNITS[e.type]?.stealth) {
         const cloaked = !(e.cloak > 0);
         html += cloaked
-          ? `　<span style="color:#62f4ff">◉ ${e.type === 'mirage' ? (en ? 'Stealthed · 150% Ambush Ready' : '光学伪装 · 首击 150% 伏击就绪') : (en ? 'Optical Stealth Active' : '光学隐形中')}</span>`
-          : `　<span style="color:#ffbe4d">⚠ ${en ? `Exposed (${Math.ceil(e.cloak / TICK_RATE)}s)` : `已暴露现形 (${Math.ceil(e.cloak / TICK_RATE)}s)`}</span>`;
+          ? `${sep}<span style="color:#62f4ff">◉ ${e.type === 'mirage' ? (en ? 'Stealthed · 150% Ambush Ready' : '光学伪装 · 首击 150% 伏击就绪') : (en ? 'Optical Stealth Active' : '光学隐形中')}</span>`
+          : `${sep}<span style="color:#ffbe4d">⚠ ${en ? `Exposed (${Math.ceil(e.cloak / TICK_RATE)}s)` : `已暴露现形 (${Math.ceil(e.cloak / TICK_RATE)}s)`}</span>`;
       }
       if (HERO_SKILLS[e.type]) {
         const hs = locHeroSkill(e.type, HERO_SKILLS[e.type]);
@@ -3875,12 +3876,12 @@ export class UI {
         if (e.order.type === 'escort') {
           const vip = this.world.entities.get(e.order.targetId);
           const vName = vip ? locItemName(vip.type, this.world.defOf(vip).name) : (en ? 'Ally' : '友军');
-          html += `　<span style="color:#62f4ff">🛡 ${en ? `Escorting ${vName}` : `护航：${vName}`}</span>`;
+          html += `${sep}<span style="color:#62f4ff">🛡 ${en ? `Escorting ${vName}` : `护航：${vName}`}</span>`;
         } else {
-          html += `　${locStance(e.order.type)}`;
+          html += `${sep}${locStance(e.order.type)}`;
         }
       }
-      if (e.kind === 'unit' && e.oq?.length) html += en ? `　Queue×${e.oq.length} (Shift)` : `　队列×${e.oq.length}（Shift 追加）`;
+      if (e.kind === 'unit' && e.oq?.length) html += en ? `${sep}Queue×${e.oq.length} (Shift)` : `　队列×${e.oq.length}（Shift 追加）`;
       if (e.kind === 'unit') {
         const persona = unitPersona(e, this.world);
         const pName = persona ? (en ? persona.en : persona.zh) : '';
@@ -3888,7 +3889,7 @@ export class UI {
         const portrait = portraitSvg(persona?.portrait || 'armor');
         const miracle = e.miracleMedal ? `<span class="sel-tag-miracle">✦ ${en ? 'Miracle' : '死里逃生'}</span>` : '';
         const bond = e.bondPartner
-          ? `<div class="sel-bond">${en ? 'Buddy' : '并肩战友'}：<b>${en ? e.bondPartner.nameEn : e.bondPartner.nameZh}</b>${e.bondPartner.kia ? `<em class="kia">${en ? 'KIA' : '已殉职'}</em>` : ''}</div>`
+          ? `<div class="sel-bond">${en ? 'Buddy: ' : '并肩战友：'}<b>${en ? e.bondPartner.nameEn : e.bondPartner.nameZh}</b>${e.bondPartner.kia ? `<em class="kia">${en ? 'KIA' : '已殉职'}</em>` : ''}</div>`
           : '';
         const mems = (e.memories || []).slice(-2);
         const memHtml = mems.length
@@ -4041,8 +4042,8 @@ export class UI {
       }
       if (e.kind === 'building') {
         const rk = keyLabel(binds, 'patrol');
-        if (e.repairSelf && e.hp < e.maxHp) html += `　<span class="vet">🔧 ${en ? 'Repairing' : '挂机维修中'}</span>`;
-        else if (e.hp < e.maxHp) html += `　<span style="color:var(--dim)">${en ? `Press ${rk} to Repair` : `按 ${rk} 挂机维修`}</span>`;
+        if (e.repairSelf && e.hp < e.maxHp) html += `${sep}<span class="vet">🔧 ${en ? 'Repairing' : '挂机维修中'}</span>`;
+        else if (e.hp < e.maxHp) html += `${sep}<span style="color:var(--dim)">${en ? `Press ${rk} to Repair` : `按 ${rk} 挂机维修`}</span>`;
         if (e.type === 'yard' && !this.world.rift) {
           const dk = keyLabel(binds, 'deploy');
           html += `<div class="sel-multi-hint">${en ? `Press ${dk} to Pack into MCV (relocate base!)` : `按 ${dk} 打包为基地车（转移基地/躲核弹！）`}</div>`;
