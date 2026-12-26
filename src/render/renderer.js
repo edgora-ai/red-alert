@@ -2406,7 +2406,9 @@ export class Renderer {
       }
       // PR #43 经典红警建筑自修 3D 金翠扳手浮标 + 焊花微粒（按 R 挂机自修一眼可辨，智能避让闪电标与产线浮条）
       if (e.kind === 'building') {
-        const repairing = !!(e.repairSelf && e.hp < e.maxHp - 0.5 && (w.spectating || w.allied(w.localSide, e.side)));
+        const isObsVis = !!(w.spectating || w.replaying);
+        const obsPov = isObsVis && w.observerVision && w.sides?.[w.observerVision] ? w.observerVision : null;
+        const repairing = !!(e.repairSelf && e.hp < e.maxHp - 0.5 && ((isObsVis && !obsPov) || w.allied(obsPov || w.localSide, e.side)));
         if (repairing && typeof document !== 'undefined') {
           if (!rec.repairIcon) {
             const tex = this._getRepairWrenchTex();
@@ -2417,7 +2419,7 @@ export class Renderer {
             rec.repairIcon = sp;
           }
           const offX = rec.offlineIcon?.visible ? 0.56 : 0;
-          const prodShown = e.queue?.length > 0 && (w.spectating || e.side === w.localSide);
+          const prodShown = e.queue?.length > 0 && ((isObsVis && !obsPov) || w.allied(obsPov || w.localSide, e.side));
           const baseH = prodShown ? 1.32 : 0.92;
           const bob = Math.sin(this.animTime * 5.4 + e.id * 1.3) * 0.06;
           const sc = 0.66 + 0.06 * Math.sin(this.animTime * 7.2 + e.id);
@@ -6951,7 +6953,7 @@ export class Renderer {
     const live = new Set();
     const groundAt = (x, y) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, y)) : 0);
     for (const p of w.pings || []) {
-      if (!w.spectating && !w.allied(w.localSide, p.side)) continue;
+      if (!(w.spectating || w.replaying) && !w.allied(w.localSide, p.side)) continue;
       live.add(p.id);
       let g = this.pingMeshes.get(p.id);
       const spec = PING_KINDS[p.kind] || PING_KINDS.attack;
@@ -7691,7 +7693,9 @@ export class Renderer {
         const armed = (m.arm || 0) <= 0;
         const pulse = 0.5 + 0.5 * Math.sin(this.animTime * (armed ? 5.2 : 16) + m.id);
         g.userData.led.scale.setScalar(0.8 + pulse * 0.45);
-        g.userData.ring.visible = w.spectating || w.allied(viewer, m.side);
+        const mineObs = !!(w.spectating || w.replaying);
+        const minePov = mineObs && w.observerVision && w.sides?.[w.observerVision] ? w.observerVision : viewer;
+        g.userData.ring.visible = (mineObs && !w.observerVision) || w.allied(minePov, m.side);
         g.userData.ring.material.opacity = armed ? (0.16 + pulse * 0.14) : 0.38;
       }
     }
@@ -8074,8 +8078,10 @@ export class Renderer {
     // 扫描区 + 余烬裂变灼烧区环形池
     this.zoneRings ??= [];
     const zones = [];
+    const scanObs = !!(w.spectating || w.replaying);
+    const scanPov = scanObs && w.observerVision && w.sides?.[w.observerVision] ? w.observerVision : null;
     for (const sc of w.scans ?? []) {
-      if (!w.spectating && !w.allied(w.localSide, sc.side)) continue;
+      if (!scanObs ? !w.allied(w.localSide, sc.side) : (scanPov && !w.allied(scanPov, sc.side))) continue;
       zones.push({ x: sc.x, y: sc.y, r: sc.r, color: 0x59e9ff, opacity: 0.45, spin: 0.8 });
     }
     for (const bz of w.rift?.burnZones ?? []) {

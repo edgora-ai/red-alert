@@ -10,10 +10,14 @@ import { getEliteHaloTexture } from './weaponVfx.js';
 import { syncRiftBar } from './riftScene.js';
 import { unitInCraterCover } from '../sim/terrainOps.js';
 
-// V85 3D 生产建筑头顶实时产线进度计算（仅对己方/友军/观战可见，绝不泄露敌军产线，零 DOM 依赖）
+// V85+V139 3D 生产建筑头顶实时产线进度计算（己方/友军/全图观战与回放可见，支持 [V] 分阵营视野过滤，零 DOM 依赖）
 export function computeBuildingProdHud(world, e) {
   if (!world || !e || e.dead || e.kind !== 'building' || !e.queue?.length) return null;
-  if (!world.spectating && !world.allied(world.localSide, e.side)) return null;
+  const isObs = !!(world.observing || world.replaying);
+  const povSide = isObs && world.observerVision && world.sides?.[world.observerVision]
+    ? world.observerVision
+    : world.localSide;
+  if (!(isObs && !world.observerVision) && !world.allied(povSide, e.side)) return null;
   const item = e.queue[0];
   const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
   if (!def) return null;

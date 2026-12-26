@@ -31,14 +31,20 @@ export function initMines(world) {
 
 export function isMineVisibleTo(world, mine, viewerSide) {
   if (!mine) return false;
-  if (world.spectating || world.allied(viewerSide, mine.side)) return true;
+  const isObs = !!(world.spectating || world.replaying);
+  const effectiveViewer = isObs && world.observerVision && world.sides?.[world.observerVision]
+    ? world.observerVision
+    : viewerSide;
+  if (isObs && !world.observerVision) return true;
+  if (world.allied(effectiveViewer, mine.side)) return true;
   const tx = Math.floor(mine.x), ty = Math.floor(mine.y);
-  if (!world.inBounds(tx, ty) || world.fog[world.idx(tx, ty)] !== 2) return false;
+  if (!world.inBounds(tx, ty)) return false;
+  if (!isObs && world.fog[world.idx(tx, ty)] !== 2) return false;
   for (const sc of world.scans || []) {
-    if (world.allied(viewerSide, sc.side) && dist(mine.x, mine.y, sc.x, sc.y) <= sc.r) return true;
+    if (world.allied(effectiveViewer, sc.side) && dist(mine.x, mine.y, sc.x, sc.y) <= sc.r) return true;
   }
   for (const u of world.entities.values()) {
-    if (u.dead || u.kind !== 'unit' || !world.allied(viewerSide, u.side)) continue;
+    if (u.dead || u.kind !== 'unit' || !world.allied(effectiveViewer, u.side)) continue;
     const d = dist(u.x, u.y, mine.x, mine.y);
     if (d <= MINE_RULES.detectNear) return true;
     if ((u.type === 'sniper' || u.type === 'engineer') && d <= MINE_RULES.detectSpecialist) return true;
