@@ -10,7 +10,7 @@ import { entityOnHighGround } from '../sim/terrainOps.js';
 import { cargoUsed } from '../sim/garrison.js';
 import { isMineVisibleTo } from '../sim/mines.js';
 import { PING_KINDS } from '../sim/teamplay.js';
-import { computePlacementSynergy, computeHoverRangeVisual, computeHeroAuraAndSkillRings, collectSuperChargeSpireSpecs } from './tacticalUx.js';
+import { computePlacementSynergy, computeHoverRangeVisual, computeHeroAuraAndSkillRings, collectSuperChargeSpireSpecs, collectSupportTetherSpecs } from './tacticalUx.js';
 import {
   EXHAUST_PROFILE, trackStyleForTile, pickUnitBark, makeArchedBirdWingGeometry,
   StartledFlockSystem, ShellCasingSystem, WaterRippleSystem,
@@ -6027,6 +6027,7 @@ export class Renderer {
     if (this.craterRingPool) for (const item of this.craterRingPool) item.g.visible = false;
     if (this.craterMeshPool) for (const item of this.craterMeshPool) item.g.visible = false;
     if (this.superSpirePool) for (const item of this.superSpirePool) item.g.visible = false;
+    if (this.supportTetherPool) for (const item of this.supportTetherPool) item.g.visible = false;
     this.livingActors?.reset();
     if (this._livingIconTexCache) {
       for (const tex of this._livingIconTexCache.values()) tex?.dispose?.();
@@ -6531,6 +6532,92 @@ export class Renderer {
     }
   }
 
+  // V220: 3D 光棱塔常驻串联光导 + 修理厂焊修激光 + 野战医院生物急救光束（零每帧分配共享池）
+  _getSupportTetherGeos() {
+    if (!this._supportTetherGeos) {
+      const beam = new THREE.CylinderGeometry(0.044, 0.044, 1, 8, 1, true);
+      beam.userData.shared = true;
+      const core = new THREE.CylinderGeometry(0.018, 0.018, 1, 6, 1, true);
+      core.userData.shared = true;
+      const ring = new THREE.RingGeometry(0.32, 0.46, 20);
+      ring.userData.shared = true;
+      this._supportTetherGeos = { beam, core, ring };
+      this._tetherV0 = new THREE.Vector3();
+      this._tetherV1 = new THREE.Vector3();
+      this._tetherDir = new THREE.Vector3();
+      this._tetherMid = new THREE.Vector3();
+      this._tetherUp = new THREE.Vector3(0, 1, 0);
+    }
+    return this._supportTetherGeos;
+  }
+
+  syncSupportTethers(w) {
+    this.supportTetherPool ??= [];
+    const specs = collectSupportTetherSpecs(w);
+    const geos = specs.length ? this._getSupportTetherGeos() : null;
+    for (let i = 0; i < specs.length; i++) {
+      const sp = specs[i];
+      let item = this.supportTetherPool[i];
+      if (!item) {
+        const g = new THREE.Group();
+        const beam = new THREE.Mesh(
+          geos.beam,
+          new THREE.MeshBasicMaterial({ color: 0x5ef6ff, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+        );
+        beam.renderOrder = 8;
+        const core = new THREE.Mesh(
+          geos.core,
+          new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+        );
+        core.renderOrder = 9;
+        const ring = new THREE.Mesh(
+          geos.ring,
+          new THREE.MeshBasicMaterial({ color: 0x4effc8, transparent: true, opacity: 0.68, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.renderOrder = 8;
+        g.add(beam, core, ring);
+        this.scene.add(g);
+        item = { g, beam, core, ring };
+        this.supportTetherPool.push(item);
+      }
+      const gy0 = this.terrainField ? Math.max(0, this.terrainField.heightAt(sp.x0, sp.y0)) : 0;
+      const gy1 = this.terrainField ? Math.max(0, this.terrainField.heightAt(sp.x1, sp.y1)) : 0;
+      this._tetherV0.set(sp.x0, gy0 + sp.lift0, sp.y0);
+      this._tetherV1.set(sp.x1, gy1 + sp.lift1, sp.y1);
+      this._tetherDir.subVectors(this._tetherV1, this._tetherV0);
+      const len = this._tetherDir.length();
+      if (len < 0.05) { item.g.visible = false; continue; }
+      this._tetherMid.addVectors(this._tetherV0, this._tetherV1).multiplyScalar(0.5);
+      this._tetherDir.divideScalar(len);
+
+      const isPrism = sp.kind === 'prismRelay';
+      const pulse = 0.68 + 0.32 * Math.sin(this.animTime * (isPrism ? 5.2 : 9.4) + i * 1.3);
+      item.g.visible = true;
+      item.beam.position.copy(this._tetherMid);
+      item.beam.quaternion.setFromUnitVectors(this._tetherUp, this._tetherDir);
+      item.beam.scale.set(isPrism ? 0.95 : 1.15, len, isPrism ? 0.95 : 1.15);
+      item.beam.material.color.setHex(sp.color);
+      item.beam.material.opacity = (isPrism ? 0.28 : 0.44) * pulse;
+
+      item.core.position.copy(this._tetherMid);
+      item.core.quaternion.copy(item.beam.quaternion);
+      item.core.scale.set(1, len, 1);
+      item.core.material.opacity = (isPrism ? 0.56 : 0.78) * pulse;
+
+      item.ring.visible = !!sp.targetRing;
+      if (sp.targetRing) {
+        item.ring.position.set(sp.x1, gy1 + 0.09, sp.y1);
+        item.ring.scale.setScalar(1.0 + 0.16 * pulse);
+        item.ring.material.color.setHex(sp.color);
+        item.ring.material.opacity = 0.65 * pulse;
+      }
+    }
+    for (let i = specs.length; i < this.supportTetherPool.length; i++) {
+      this.supportTetherPool[i].g.visible = false;
+    }
+  }
+
   // PR #24 职业 RTS 右键拖拽战术阵型 3D 全息落点预览（前坦/中锋/后炮/空军分色槽位 + 战线导向带 + 朝向箭头）
   syncFormationPreview() {
     const drag = this.game.formationDrag;
@@ -6690,6 +6777,7 @@ export class Renderer {
     this.syncSmokeClouds();
     this.syncDangerTelegraphs();
     this.syncSuperChargeSpires(w);
+    this.syncSupportTethers(w);
     this.syncWildfiresAndWrecks();
     this.syncOreDepletion();
 
