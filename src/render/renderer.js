@@ -1734,6 +1734,29 @@ export class Renderer {
           entry.barTex.needsUpdate = true;
         }
       }
+      // V235 危桥 (<55% 耐久) 结构受压滚烟与钢筋脆裂火花（提醒指挥官抢修或疏散重甲过桥部队）
+      if (dt > 0 && br.maxHp > 0 && br.hp < br.maxHp * 0.55) {
+        if ((entry.dmgSmokeT = (entry.dmgSmokeT ?? 0) - dt) <= 0) {
+          entry.dmgSmokeT = 0.22 + Math.random() * 0.14;
+          const sx = br.x + (Math.random() - 0.5) * Math.max(2, (br.width || 5) * 0.72);
+          const sz = (br.yStart ?? 44) + 1.2 + Math.random() * Math.max(3, ((br.yEnd ?? 51) - (br.yStart ?? 44)) - 2.4);
+          this.particles?.spawn?.({
+            layer: 'smoke', x: sx, y: 0.42, z: sz,
+            vx: (Math.random() - 0.5) * 0.45, vy: 1.05 + Math.random() * 0.65, vz: (Math.random() - 0.5) * 0.45,
+            life: 0.95 + Math.random() * 0.35, size: 0.28, sizeEnd: 0.95,
+            col0: 0x5c5852, col1: 0x22201e, alpha: 0.56, drag: 1.4, grav: 0.12,
+          });
+          if (Math.random() < 0.65) {
+            const a = Math.random() * Math.PI * 2;
+            this.particles?.spawn?.({
+              layer: 'spark', x: sx, y: 0.48, z: sz,
+              vx: Math.cos(a) * 1.4, vy: 1.8 + Math.random() * 1.4, vz: Math.sin(a) * 1.4,
+              life: 0.34, size: 0.12, sizeEnd: 0.02,
+              col0: 0xffe8a0, col1: 0xff6a24, alpha: 0.94, grav: -7.5,
+            });
+          }
+        }
+      }
     }
   }
 
