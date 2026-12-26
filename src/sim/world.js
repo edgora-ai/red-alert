@@ -421,7 +421,7 @@ export class World {
     if (this.winner || !Object.hasOwn(this.sides, side) || this.eliminated.has(side)) return false;
     switch (cmd.type) {
       case 'produce': return this.cmdProduce(side, cmd.item, cmd.n);
-      case 'cancelProduce': return this.cmdCancel(side, cmd.item, cmd.n || 1);
+      case 'cancelProduce': return this.cmdCancel(side, cmd.item, cmd.n || 1, cmd.buildingId ?? null);
       case 'build': return this.cmdPlace(side, cmd.tx, cmd.ty);
       case 'placeNearBase': return this.cmdPlaceNearBase(side);
       case 'cancelPlace': return this.cmdCancelPlace(side);
@@ -466,7 +466,8 @@ export class World {
       case 'escort': return this.cmdEscort(side, cmd.ids, cmd.targetId, cmd.queued);
       case 'deploy': return this.cmdDeploy(side, cmd.ids);
       case 'stop': return this.cmdStop(side, cmd.ids);
-      case 'rally': return this.cmdRally(side, cmd.id, cmd.x, cmd.y, !!cmd.attackMove, cmd.followId ?? null, !!cmd.oreRally);
+      case 'rally': return cmd.clear ? this.cmdClearRally(side, cmd.id) : this.cmdRally(side, cmd.id, cmd.x, cmd.y, !!cmd.attackMove, cmd.followId ?? null, !!cmd.oreRally);
+      case 'clearRally': return this.cmdClearRally(side, cmd.id);
       case 'toggleLoop': return this.cmdToggleLoop(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
       case 'togglePower': return this.cmdTogglePower(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
       case 'shedPower': return this.cmdShedPower(side);
@@ -562,13 +563,15 @@ export class World {
     building.progress = 0;
   }
 
-  // V124: 支持 Shift+右键批量取消（×5），优先撤除队尾待产项并保留进度最高的在产首项，零浪费退款！
-  cmdCancel(side, item, count = 1) {
+  // V124+V138: 支持 Shift+右键批量取消（×5）及指定产线精确取消，优先撤除队尾待产项并保留进度最高的在产首项，零浪费退款！
+  cmdCancel(side, item, count = 1, buildingId = null) {
     const target = Math.max(1, Math.min(20, Math.floor(count || 1)));
     let removed = 0;
     while (removed < target) {
-      const producers = this.buildingsOf(side).filter(b => b.queue.includes(item));
-      if (!producers.length) break;
+      const allProducers = this.buildingsOf(side).filter(b => b.queue.includes(item));
+      if (!allProducers.length) break;
+      const focused = buildingId != null ? allProducers.filter(b => b.id === buildingId) : [];
+      const producers = focused.length ? focused : allProducers;
       // 优先从任一产线移除非首项（idx > 0），避免误清已推进 80% 的当前建造进度
       const waiting = producers
         .map(b => ({ b, idx: b.queue.lastIndexOf(item) }))
@@ -1413,6 +1416,16 @@ export class World {
       u.path = null; u.targetId = null;
       if (u.type === 'harvester') u.order = { type: 'harvest' };
     }
+  }
+
+  cmdClearRally(side, id) {
+    const b = this.entities.get(id);
+    if (!b || b.kind !== 'building' || b.side !== side || b.dead || !b.rally) return false;
+    b.rally = null;
+    if (side === this.humanSide) {
+      this.messages.push({ side, text: `🚩 ${BUILDINGS[b.type].name}集结点已清除`, ttl: 95 });
+    }
+    return true;
   }
 
   cmdRally(side, id, x, y, attackMove = false, followId = null, oreRally = false) {

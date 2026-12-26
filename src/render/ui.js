@@ -899,6 +899,22 @@ export function collectTheaterEventPill(world, en = isEn()) {
   return null;
 }
 
+// V138 纯函数：构建选中生产建筑的交互式队列芯片描述（含队首实时进度%，最多展示 6 格，零 DOM 依赖）
+export function buildBuildingQueueChips(world, b, en = false, maxChips = 6) {
+  if (!world || !b || b.dead || b.kind !== 'building' || !b.queue?.length) return [];
+  return b.queue.slice(0, maxChips).map((item, idx) => {
+    const def = defOfItem(item);
+    const label = locItemName(item, def?.name || item, en);
+    let pct = 0;
+    if (idx === 0 && def) {
+      const total = Math.max(1, buildTicks(def));
+      const ready = b.type === 'yard' && world.sides?.[b.side]?.placing === item && (b.progress || 0) >= total;
+      pct = ready ? 100 : Math.max(0, Math.min(99, Math.round(((b.progress || 0) * 100) / total)));
+    }
+    return { item, label, pct, active: idx === 0, index: idx };
+  });
+}
+
 // V136 纯函数：汇总 1–9 战术编队血量、实时受击警报与产线忙碌/闲置/断电状态（零 DOM 依赖）
 export function computeControlGroupSummary(world, groups, selection, localSide = world?.localSide) {
   if (!world || !groups) return [];
@@ -1355,6 +1371,42 @@ export class UI {
           this.world.issueCommand(this.world.localSide, { type: 'callEscort', targetId: id, maxEscorts: 2 });
           this._selSingleHtml = '';
           this.updateSelInfo();
+          return;
+        }
+        const clearRallyBtn = e.target?.closest?.('[data-clear-rally]');
+        if (clearRallyBtn) {
+          if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+          const id = Number(clearRallyBtn.dataset.clearRally);
+          this.game.userPlay = true;
+          this.world.issueCommand(this.world.localSide, { type: 'clearRally', id });
+          this.sound?.play?.({ type: 'click' });
+          this._selSingleHtml = '';
+          this.updateSelInfo();
+          return;
+        }
+        const cancelChip = e.target?.closest?.('.sel-q-chip[data-cancel-item]');
+        if (cancelChip) {
+          if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+          const item = cancelChip.dataset.cancelItem;
+          const buildingId = cancelChip.dataset.cancelBld ? Number(cancelChip.dataset.cancelBld) : null;
+          this.game.userPlay = true;
+          this.world.issueCommand(this.world.localSide, { type: 'cancelProduce', item, n: e.shiftKey ? 5 : 1, buildingId });
+          this.sound?.play?.({ type: 'click' });
+          this._selSingleHtml = '';
+          this.updateSelInfo();
+          this.updateDock();
+          return;
+        }
+        const deployBtn = e.target?.closest?.('.sel-loop-btn[data-deploy-id]');
+        if (deployBtn) {
+          if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+          const id = Number(deployBtn.dataset.deployId);
+          this.game.userPlay = true;
+          this.world.issueCommand(this.world.localSide, { type: 'deploy', ids: [id] });
+          this.sound?.play?.({ type: 'click' });
+          this._selSingleHtml = '';
+          this.updateSelInfo();
+          this.updateDock();
           return;
         }
         const woundBtn = e.target?.closest?.('.sel-wounded-btn');
@@ -2764,6 +2816,13 @@ export class UI {
       if (e.kind === 'building' && e.queue?.length) {
         const qName = locItemName(e.queue[0], defOfItem(e.queue[0]).name);
         html += `<br>${UPGRADES[e.queue[0]] ? (en ? 'Researching' : '研发中') : (en ? 'Building' : '生产中')}${en ? ': ' : '：'}${qName} ×${e.queue.length}`;
+        if (e.side === this.world.localSide && !this.world.observing && !this.world.replaying) {
+          const chips = buildBuildingQueueChips(this.world, e, en, 6);
+          const extra = e.queue.length > chips.length ? `<span class="sel-q-chip">+${e.queue.length - chips.length}</span>` : '';
+          html += `<div class="sel-q-chips">${chips.map(ch =>
+            `<button type="button" class="sel-q-chip${ch.active ? ' active' : ''}" data-cancel-item="${ch.item}" data-cancel-bld="${e.id}" title="${en ? `Click to cancel 1 ${ch.label} · Shift+Click cancel ×5` : `点击取消 1 个${ch.label} · Shift+点击批量撤 ×5`}">${ch.label}${ch.active ? `<em>${ch.pct}%</em><i style="width:${ch.pct}%"></i>` : ''} ×</button>`,
+          ).join('')}${extra}</div>`;
+        }
       }
       if (e.type === 'harvester') html += `<br>${en ? 'Ore Load: ' : '载矿：'}${Math.round(e.load || 0)}`;
       if (e.type === 'mcv') html += `<br>${en ? `Press ${keyLabel(binds, 'deploy')} to deploy Construction Yard` : `按 ${keyLabel(binds, 'deploy')} 展开为建造厂`}`;
@@ -2791,12 +2850,23 @@ export class UI {
         html += occ > 0
           ? `<br><span style="color:#7ef9ff">🏰 ${en ? `Garrisoned ${occ}/${cap} (+2.2 RNG · -35% DMG) · Press ${dk} to Evacuate` : `已驻守 ${occ}/${cap} 名步兵（射程 +2.2 · 减伤 35%）· 按 ${dk} 撤离`}</span>`
           : `<br><span style="color:#ffd866">🏰 ${en ? `Urban Bunker (0/${cap}): Right-click with Infantry to garrison` : `城市战术堡垒（0/${cap}）：选中步兵右键即可进驻控场`}</span>`;
+        if (occ > 0 && e.side === this.world.localSide && !this.world.observing && !this.world.replaying) {
+          html += `<div class="sel-prod-bar"><button type="button" class="sel-loop-btn on" data-deploy-id="${e.id}" title="${en ? 'Evacuate all garrisoned infantry immediately [D]' : '立即全员撤离掩体投入战斗 [D]'}">🏰 ${en ? `Evacuate (${occ}) [${dk}]` : `全员撤离 (${occ}) [${dk}]`}</button></div>`;
+        }
       }
       if (e.type === 'hovercraft') {
         const used = cargoUsed(e);
         const cap = UNITS.hovercraft.transportCap;
         const dk = keyLabel(binds, 'deploy');
         html += `<br><span style="color:#7ef9ff">🚤 ${en ? `Amphibious Cargo ${used}/${cap}${used ? ` · Press ${dk} near shore to Unload` : ' · Right-click with ground units to board'}` : `两栖载员 ${used}/${cap}${used ? ` · 靠岸按 ${dk} 抢滩卸载` : ' · 选中地面部队右键登艇'}`}</span>`;
+        if (e.side === this.world.localSide && !this.world.observing && !this.world.replaying) {
+          const idleGuards = this.world.unitsOf(e.side).filter(u => u.weapon && u.id !== e.id && (!u.order || u.order.type === 'idle') && !(u.oq?.length)).length;
+          const unloadBtn = used > 0
+            ? `<button type="button" class="sel-loop-btn on" data-deploy-id="${e.id}" title="${en ? 'Unload embarked troops onto nearby shore [D]' : '立即向近岸卸载全部载员 [D]'}">🚤 ${en ? `Unload (${e.cargo?.length || 0}) [${dk}]` : `抢滩卸载 (${e.cargo?.length || 0}) [${dk}]`}</button>`
+            : '';
+          const guardBtn = `<button type="button" class="sel-loop-btn${idleGuards > 0 ? ' on' : ''}" data-escort-vip="${e.id}"${idleGuards === 0 ? ' disabled' : ''} title="${en ? 'Assign up to 2 nearest idle combat units to escort this transport' : '立即派遣最近 2 支空闲作战单位护航登陆艇'}">🛡 ${en ? `Call Escort (${Math.min(2, idleGuards)})` : `呼叫护航 (${Math.min(2, idleGuards)})`}</button>`;
+          html += `<div class="sel-prod-bar">${unloadBtn}${guardBtn}</div>`;
+        }
       }
       if (e.type === 'flamer') html += `<br><span style="color:#ff944d">🔥 ${en ? 'Bunker Buster: Flame stream clears 2 enemy garrison troops per hit' : '清楼克星：喷射火焰无视掩体，每次直接清除 2 名敌方驻军'}</span>`;
       if (e.type === 'engineer') {
@@ -2810,13 +2880,14 @@ export class UI {
           const loopLabel = e.repeatLoop
             ? (en ? `Loop ON [${dk}]` : `循环造兵 · 开 [${dk}]`)
             : (en ? `Loop OFF [${dk}]` : `循环造兵 · 关 [${dk}]`);
+          const clearTip = en ? 'Click to clear rally point (spawn at default exit)' : '点击清除集结点（恢复默认出厂位置）';
           const rallyTag = e.rally?.followId != null
-            ? `<span class="sel-rally-tag follow">🚩 ${en ? 'Follow Unit' : '跟车增援'}</span>`
+            ? `<button type="button" class="sel-rally-tag follow" data-clear-rally="${e.id}" title="${clearTip}">🚩 ${en ? 'Follow Unit' : '跟车增援'} ✕</button>`
             : e.rally?.oreRally
-              ? `<span class="sel-rally-tag ore">⛏ ${en ? 'Ore Rally' : '分矿集结'}</span>`
+              ? `<button type="button" class="sel-rally-tag ore" data-clear-rally="${e.id}" title="${clearTip}">⛏ ${en ? 'Ore Rally' : '分矿集结'} ✕</button>`
               : e.rally?.attackMove
-                ? `<span class="sel-rally-tag assault">⚔ ${en ? 'Assault Rally' : '攻击集结'}</span>`
-                : (e.rally ? `<span class="sel-rally-tag">⚑ ${en ? 'Move Rally' : '行军集结'}</span>` : '');
+                ? `<button type="button" class="sel-rally-tag assault" data-clear-rally="${e.id}" title="${clearTip}">⚔ ${en ? 'Assault Rally' : '攻击集结'} ✕</button>`
+                : (e.rally ? `<button type="button" class="sel-rally-tag" data-clear-rally="${e.id}" title="${clearTip}">⚑ ${en ? 'Move Rally' : '行军集结'} ✕</button>` : '');
           html += `<div class="sel-prod-bar"><button type="button" class="sel-loop-btn${e.repeatLoop ? ' on' : ''}" data-loop-id="${e.id}" title="${en ? 'Toggle infinite auto-requeue when funded (excludes unique heroes)' : '资金充足时自动续排同款单位（不含唯一英雄）'}">🔁 ${loopLabel}</button>${rallyTag}</div>`;
           html += `<div class="sel-multi-hint">${en ? `Right-click: Move Rally · ${ak}/Shift+Right-click: Attack-Move Rally` : `右键设行军集结 · ${ak}/Shift+右键设攻击集结`}</div>`;
         } else {
