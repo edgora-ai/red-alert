@@ -740,7 +740,11 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
     if (target.shred > 0) damage *= 1 + target.shred * TACTIC_RULES.shredDmgPerStack;
     if (!opts?.noCombo) {
       const shMul = tryArmorShatter(world, target, src);
-      if (shMul > 1) { damage *= shMul; didShatter = true; }
+      if (shMul > 1) {
+        damage *= shMul;
+        didShatter = true;
+        if (world.events.length < 160) world.events.push({ type: 'armorShatter', x: target.x, y: target.y });
+      }
     }
   }
   // PR #26 元素团战连携「⚡ 超导破甲」：目标处于 EMP/磁暴瘫痪态被重炮/导弹/光棱命中 → +35% 爆伤 + 感生电弧溅射！
@@ -811,7 +815,16 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
   if (world.rift && src?.type === 'falcon' && damage > 0 && src.side !== target.side) {
     addNovaCharge(world, src.side, damage * RIFT.nova.dmgRate);
   }
-  if (damage > 0) target.lastHitTick = world.tickCount;
+  if (damage > 0) {
+    target.lastHitTick = world.tickCount;
+    // V263 己方采矿车遇袭专属无线电双响告警（限频 8s，避免连续机炮扫射刷屏）
+    if (target.kind === 'unit' && target.type === 'harvester' && target.side === world.humanSide
+      && src && world.hostile(target.side, src.side)
+      && (world.tickCount - (world._harvDistressTick ?? -999)) >= 160) {
+      world._harvDistressTick = world.tickCount;
+      world.events.push({ type: 'harvDistress', x: target.x, y: target.y });
+    }
+  }
   // M5+V88 偏导能量护盾（先于本体 HP 吸收伤害；极光粒子束等破盾武器对护盾造成 2× 穿透爆破！）
   let absorbedShield = 0;
   if (target.shield > 0 && damage > 0) {

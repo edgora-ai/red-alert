@@ -1004,6 +1004,23 @@ export class Sound {
         this.tone({ freq: 2880, slideTo: 2150, dur: 0.08, type: 'sine', gain: 0.11, delay: 0.025, out });
         break;
       }
+      case 'armorShatter': {
+        const out = S(e.x, e.y);
+        // V263 满层熔甲破防爆裂（Armor Shatter ×1.18）：晶裂高频碎甲 + 重锤亚低频冲击 + 金属共振回响
+        this.thump(118, 0.19, 0.68, out);
+        this.noise({ dur: 0.14, type: 'bandpass', freq: 3650, gain: 0.48, out });
+        this.tone({ freq: 2640, slideTo: 1320, dur: 0.16, type: 'sawtooth', gain: 0.14, delay: 0.008, out, lp: 4200 });
+        this.tone({ freq: 3520, slideTo: 2210, dur: 0.13, type: 'sine', gain: 0.13, delay: 0.022, out });
+        break;
+      }
+      case 'harvDistress': {
+        const out = S(e.x, e.y);
+        // V263 采矿车遇袭紧急经济双响预警（高辨识度无线电双音）
+        this.tone({ freq: 988, slideTo: 1175, dur: 0.08, type: 'triangle', gain: 0.16, out });
+        this.tone({ freq: 784, slideTo: 988, dur: 0.10, type: 'triangle', gain: 0.18, delay: 0.10, out });
+        this.tone({ freq: 1175, slideTo: 880, dur: 0.11, type: 'sine', gain: 0.14, delay: 0.21, out });
+        break;
+      }
       case 'crush': {
         const out = S(e.x, e.y);
         // 重坦履带碾压：沉闷底盘碾碎声 + 低频履带震动
