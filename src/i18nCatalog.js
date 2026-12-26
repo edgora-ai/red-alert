@@ -135,6 +135,7 @@ export const EN_SURVIVAL_PERKS = {
   perk_orbital_barrage: { tag: '★ CORE · ORBITAL', name: 'Orbital Barrage Matrix', desc: 'Superweapon CD -45%, plus free automatic Ion/Nuke strike on each wave vanguard!' },
   guardian_shield: { tag: '🛡 GUARDIAN', name: 'Guardian Shield · Prism & Welders', desc: 'Drop veteran Prism + Engineer, heal all forces 35% + $600 (Next acts: +$800 & +15% XP)' },
   iron_barrage: { tag: '⚔ IRON DOCTRINE', name: 'Iron Barrage · Titan Overdrive', desc: 'Drop veteran Titan + 14s army overdrive + superweapon -25s (Next acts: +8% fire & +15% flank crit)' },
+  drop_elite: { tag: 'ORBITAL DROP', name: 'Veteran Armor Drop', desc: 'Orbital-drop 2 veteran main battle tanks near the frontline to spearhead the assault' },
   drop_prism: { tag: 'PRISM BREACH', name: 'Twin Veteran Prisms', desc: 'Orbital-drop 2 veteran Prism Tanks to melt heavy armor and defense grids' },
   drop_titan: { tag: 'TITAN FIST', name: 'Veteran Titan Vanguard', desc: 'Orbital-drop 1 veteran Titan Mech and 1 veteran Cheetah II' },
   surge_ammo: { tag: 'OVERCLOCK', name: 'Army Overclock + $1,000', desc: '14s army speed/fire overdrive + 35% field heal + $1,000 war funds' },
@@ -876,6 +877,10 @@ export function translateZhToEn(text) {
   if (mShedRest) return `⚡ Auto-restored power to ${mShedRest[1]} standby structure(s) (-${mShedRest[2]}⚡)`;
   const mShedLowSurplus = text.match(/^⚠ 当前富余电力（\+(\d+)⚡）不足以重启待机建筑，请先补建电厂$/);
   if (mShedLowSurplus) return `⚠ Power surplus (+${mShedLowSurplus[1]}⚡) insufficient to restart standby structures — build Power Plant!`;
+  if (text === '✦ 战功卓著 · 空投战术抉择') return '✦ BATTLEFIELD HONORS · TACTICAL DROP';
+  if (text === '✦ 统帅嘉奖 · 终局突破抉择') return '✦ SUPREME COMMAND · BREAKTHROUGH DROP';
+  const mKillMs = text.match(/^已达成 (\d+) 次击毁！从以下三项即时增援中任选其一扭转战局$/);
+  if (mKillMs) return `${mKillMs[1]} Kills Achieved! Pick one instant reinforcement below to turn the tide`;
   if (text === '⚠ 无可关停的非防御耗电建筑，请立即补建电厂！') return '⚠ No non-defense draining structures left to shed — build a Power Plant!';
   if (text === '⚠ 电网正遭渗透短路瘫痪，需等待电力恢复') return '⚠ Grid sabotaged by enemy infiltration — waiting for blackout to clear';
   const mArmyAll = text.match(/^⚔ 已全选全部 (\d+) 支作战单位（再按聚焦主力）$/);
