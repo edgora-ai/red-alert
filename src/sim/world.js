@@ -463,6 +463,7 @@ export class World {
       case 'evacuate': return this.cmdEvacuate(side, cmd.ids);
       case 'patrol': return this.cmdPatrol(side, cmd.ids, cmd.x, cmd.y, cmd.queued);
       case 'hold': return this.cmdHold(side, cmd.ids, cmd.queued);
+      case 'toggleHoldFire': return this.cmdToggleHoldFire(side, cmd.ids);
       case 'escort': return this.cmdEscort(side, cmd.ids, cmd.targetId, cmd.queued);
       case 'deploy': return this.cmdDeploy(side, cmd.ids);
       case 'stop': return this.cmdStop(side, cmd.ids);
@@ -951,6 +952,34 @@ export class World {
       this.setPath(u, x, y);
     }
     if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids), unitClass: this.idsVoiceClass(ids) });
+  }
+
+  // V141 静默停火开关（[Alt+H]）：关闭自动索敌防止潜行单位提前破隐，但仍严格执行手动右键点名攻击与强制炮击
+  cmdToggleHoldFire(side, ids) {
+    const eligible = [];
+    for (const id of ids || []) {
+      const u = this.entities.get(id);
+      if (!u || u.dead || u.kind !== 'unit' || u.side !== side || !u.weapon) continue;
+      eligible.push(u);
+    }
+    if (!eligible.length) return false;
+    const enable = eligible.some(u => !u.holdFire);
+    for (const u of eligible) {
+      u.holdFire = enable;
+      if (enable && u.order?.type !== 'attack' && u.order?.type !== 'forceFire') {
+        u.targetId = null;
+      }
+    }
+    if (side === this.humanSide) {
+      this.messages.push({
+        side,
+        text: enable
+          ? '🔇 已开启静默停火（仅响应手动右键点名，伏击潜行绝不提前破隐）'
+          : '🔥 已恢复自由开火（自动索敌交战）',
+        ttl: 110,
+      });
+    }
+    return true;
   }
 
   cmdHold(side, ids, queued = false) {

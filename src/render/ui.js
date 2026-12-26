@@ -1409,6 +1409,20 @@ export class UI {
           this.updateDock();
           return;
         }
+        const holdFireBtn = e.target?.closest?.('.sel-loop-btn[data-holdfire-ids]');
+        if (holdFireBtn) {
+          if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+          const ids = holdFireBtn.dataset.holdfireIds.split(',').map(Number).filter(Number.isFinite);
+          if (ids.length) {
+            this.game.userPlay = true;
+            this.world.issueCommand(this.world.localSide, { type: 'toggleHoldFire', ids });
+            this.sound?.play?.({ type: 'click' });
+            this._selSingleHtml = '';
+            this._selMultiSig = '';
+            this.updateSelInfo();
+          }
+          return;
+        }
         const woundBtn = e.target?.closest?.('.sel-wounded-btn');
         if (woundBtn && this.game.selection.size) {
           const sel = [...this.game.selection].map(id => this.world.entities.get(id)).filter(Boolean);
@@ -2845,6 +2859,13 @@ export class UI {
           : '';
         const guardBtn = `<button type="button" class="sel-loop-btn${idleGuards > 0 ? ' on' : ''}" data-escort-vip="${e.id}"${idleGuards === 0 ? ' disabled' : ''} title="${en ? 'Assign up to 2 nearest idle combat units to dynamically escort this unit' : '立即派遣最近 2 支空闲作战单位绑定贴身护航'}">🛡 ${en ? `Call Escort (${Math.min(2, idleGuards)})` : `呼叫护航 (${Math.min(2, idleGuards)})`}</button>`;
         html += `<div class="sel-prod-bar">${retBtn}${guardBtn}</div>`;
+      }
+      if (e.kind === 'unit' && e.weapon && e.side === this.world.localSide && !this.world.observing && !this.world.replaying) {
+        const hfOn = !!e.holdFire;
+        const hfLabel = hfOn
+          ? (en ? 'Hold Fire ON [Alt+H]' : '静默停火 · 开 [Alt+H]')
+          : (en ? 'Hold Fire [Alt+H]' : '静默停火 [Alt+H]');
+        html += `<div class="sel-prod-bar"><button type="button" class="sel-loop-btn${hfOn ? ' on' : ''}" data-holdfire-ids="${e.id}" title="${en ? 'Toggle Hold-Fire: blocks auto-fire to preserve stealth/ambush; manual right-click attack still fires [Alt+H]' : '开关静默停火：禁止自动开火以免潜行单位提前破隐，手动右键点名仍正常集火 [Alt+H]'}">${hfOn ? '🔇' : '🔥'} ${hfLabel}</button></div>`;
       }
       if (UNIT_SKILLS.siege.units.includes(e.type)) {
         const dk = keyLabel(binds, 'deploy');

@@ -1242,6 +1242,17 @@ export class Input {
         e.preventDefault?.();
         return;
       }
+      // V141 Alt+H 静默停火开关（潜行幻影/狙击手伏击控隐，仅响应手动右键点名与强制炮击）
+      if (e.altKey && (k === 'h' || e.code === 'KeyH') && !this.world.observing && !this.world.replaying) {
+        const uIds = this.selectedUnits().filter(u => u.weapon).map(u => u.id);
+        if (uIds.length) {
+          this.game.userPlay = true;
+          this.world.issueCommand(this.world.localSide, { type: 'toggleHoldFire', ids: uIds });
+          this.sound?.play?.({ type: 'click' });
+        }
+        e.preventDefault?.();
+        return;
+      }
       // V128 Alt+G 强制炮击地面模式（经典红警盲炸树林/烟雾/雷场/桥梁）
       if (e.altKey && (k === 'g' || e.code === 'KeyG') && !this.world.observing && !this.world.replaying) {
         const groundShooters = this.selectedUnits().filter(u => u.weapon && !WEAPONS[u.weapon]?.airOnly);
