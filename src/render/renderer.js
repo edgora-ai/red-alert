@@ -43,6 +43,7 @@ import { animateFalcon } from './falcon.js';
 import { RiftScene } from './riftScene.js';
 import { syncEntityHud } from './entityHud.js';
 import { StrategicIconOverlay } from './strategicIcons.js';
+import { collectVisibleCraterCovers } from './tacticalUx.js';
 import { PAINT_HEX } from '../sim/roster.js';
 import { locText, isEn } from '../i18n.js';
 import {
@@ -5656,6 +5657,7 @@ export class Renderer {
     this.constructRigs?.reset();
     this.floatText?.reset();
     this.strategicIcons?.reset();
+    if (this.craterRingPool) for (const item of this.craterRingPool) item.g.visible = false;
     this.livingActors?.reset();
     this._livingWinCelebrated = false;
     // 回收弹坑/熔岩/履带池，避免换局后着色器仍采样旧局已释放的 uFogMap
@@ -6428,6 +6430,8 @@ export class Renderer {
     this.syncQueueLines(game, w);
     // 选中防御塔/修理厂：显示射程/工作半径圈（战术决策刚需）
     this.syncRangeRings(game, w);
+    // V83 选中地面步兵时，在可见弹坑周围亮起英雄连风格翡翠掩体环（已进驻高亮，零纹理分配）
+    this.syncCraterCoverOverlay(game, w);
 
     // 真 3D 全息放置幽灵 + 防御塔/修理厂射程预览环
     if (this.ghostRoot && item && game.mouseTile && (!w.rift || w.inBuildRange(w.localSide, item, game.mouseTile.tx, game.mouseTile.ty))) {
@@ -6670,6 +6674,52 @@ export class Renderer {
       }
     }
     for (let i = specs.length; i < this.rrPool.length; i++) this.rrPool[i].g.visible = false;
+  }
+
+  // V83 英雄连风格 3D 弹坑掩体战术环（仅选中地面步兵且非高空总览时点亮，严守战争迷雾，零泄漏复用池）
+  syncCraterCoverOverlay(game, w) {
+    const camDist = this.viewCam?.dist ?? this.cam?.dist ?? 24;
+    const covers = camDist < 44 ? collectVisibleCraterCovers(w, game?.selection) : [];
+    if (!covers.length) {
+      if (this.craterRingPool) for (const item of this.craterRingPool) item.g.visible = false;
+      return;
+    }
+    this.craterRingPool ??= [];
+    this._craterRingGeo ??= new THREE.RingGeometry(0.86, 1.0, 28);
+    this._craterFillGeo ??= new THREE.CircleGeometry(0.86, 24);
+    const pulse = 0.5 + 0.5 * Math.sin(this.animTime * 4.2);
+    for (let i = 0; i < covers.length; i++) {
+      let item = this.craterRingPool[i];
+      if (!item) {
+        const g = new THREE.Group();
+        const ring = new THREE.Mesh(
+          this._craterRingGeo,
+          new THREE.MeshBasicMaterial({ color: 0x5effb8, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.renderOrder = 6;
+        const fill = new THREE.Mesh(
+          this._craterFillGeo,
+          new THREE.MeshBasicMaterial({ color: 0x5effb8, side: THREE.DoubleSide, transparent: true, opacity: 0.08, depthWrite: false }),
+        );
+        fill.rotation.x = -Math.PI / 2;
+        fill.renderOrder = 5;
+        g.add(fill, ring);
+        this.scene.add(g);
+        item = { g, ring, fill };
+        this.craterRingPool.push(item);
+      }
+      const c = covers[i];
+      const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(c.x, c.y)) : 0;
+      item.g.visible = true;
+      item.g.position.set(c.x, gy + 0.085, c.y);
+      item.g.scale.setScalar(c.r);
+      item.ring.material.color.setHex(c.occupied ? 0x8affd2 : 0x46e89e);
+      item.ring.material.opacity = c.occupied ? 0.78 : (0.40 + 0.16 * pulse);
+      item.fill.material.color.setHex(c.occupied ? 0x7effcc : 0x3ad88e);
+      item.fill.material.opacity = c.occupied ? 0.14 : (0.05 + 0.03 * pulse);
+    }
+    for (let i = covers.length; i < this.craterRingPool.length; i++) this.craterRingPool[i].g.visible = false;
   }
 
   // PR #26 3D 团战战术信号光柱 + 地面波纹 + 漂浮战术图标

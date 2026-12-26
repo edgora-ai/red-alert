@@ -190,7 +190,48 @@ export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = 
     }
   }
 
+  // 11. V83 英雄连风格弹坑掩体悬停提示（选中地面步兵悬停在炮击弹坑上时提示掩体增益）
+  if (!picked && Number.isFinite(wx) && Number.isFinite(wy) && Array.isArray(world.craters) && world.craters.length
+    && selectedUnits.some(u => UNITS[u.type]?.inf && !UNITS[u.type]?.fly)) {
+    const cr = world.craters.find(c => Math.hypot(c.x - wx, c.y - wy) <= c.r);
+    if (cr) {
+      return {
+        kind: 'craterCover', cursor: 'special', tone: 'green', icon: '🛡',
+        label: en ? 'Take Crater Cover (-25% DMG)' : '进驻弹坑战术掩体 (-25% 伤)',
+        sub: en ? '-35% suppression · beware flamethrowers' : '压制抗性 +35%（注意喷火兵清场）',
+      };
+    }
+  }
+
   return null;
+}
+
+// V83 纯计算辅助：筛选当前选中地面步兵可见的弹坑战术掩体环（严格遵守战争迷雾，零 DOM 依赖）
+export function collectVisibleCraterCovers(world, selection) {
+  if (!world || world.observing || !world.craters?.length || !selection?.size) return [];
+  const me = world.localSide;
+  const infSel = [];
+  for (const id of selection) {
+    const e = world.entities.get(id);
+    if (e && !e.dead && e.kind === 'unit' && e.side === me && UNITS[e.type]?.inf && !UNITS[e.type]?.fly) {
+      infSel.push(e);
+    }
+  }
+  if (!infSel.length) return [];
+  const out = [];
+  for (const c of world.craters) {
+    const tx = Math.floor(c.x), ty = Math.floor(c.y);
+    if (!world.inBounds(tx, ty)) continue;
+    const fogVal = world.fog?.[world.idx(tx, ty)] ?? 0;
+    if (!world.spectating && fogVal < 1) continue;
+    const occupied = infSel.some(u => {
+      const dx = u.x - c.x, dy = u.y - c.y;
+      return dx * dx + dy * dy <= c.r * c.r;
+    });
+    out.push({ x: c.x, y: c.y, r: c.r, occupied });
+    if (out.length >= 24) break;
+  }
+  return out;
 }
 
 // 2) 实时可见战场威胁扫描 + 一键可执行战术反制建议（绝不读取迷雾外敌军！）
