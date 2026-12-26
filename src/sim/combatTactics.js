@@ -7,6 +7,7 @@
 import { UNITS, BUILDINGS, DAMAGE_MULT, TICK_RATE } from '../config.js';
 import { dist } from './util.js';
 import { isInSmoke, reverseMoveUnits } from './teamplay.js';
+import { CRATER_RULES, unitInCraterCover } from './terrainOps.js';
 
 export const TACTIC_RULES = {
   suppressThreshold: 100,
@@ -110,11 +111,15 @@ export function applyCombatStatuses(world, target, raw, dtype, src, isFlankCrit 
   const def = world.unitDef(target);
   if (!def) return;
 
-  // A. 步兵火力压制（英雄免疫完全压制；烟雾内减半积累；身旁有英雄/Lv3王牌鼓舞减免 65%）
+  // A. 步兵火力压制（英雄免疫完全压制；烟雾内减半积累；弹坑掩体内 -35% 积累；身旁有英雄/Lv3王牌鼓舞减免 65%）
   if (def.inf && !def.uniqueHero && (dtype === 'bullet' || dtype === 'flame' || (dtype === 'shell' && raw >= 32))) {
     const inSmoke = isInSmoke(world, target.x, target.y);
+    const inCrater = dtype !== 'flame' && unitInCraterCover(world, target);
     const rallied = isRalliedByOfficer(world, target);
-    const gain = (dtype === 'flame' ? 54 : dtype === 'shell' ? 48 : 34) * (inSmoke ? 0.45 : 1) * (rallied ? 0.35 : 1);
+    const gain = (dtype === 'flame' ? 54 : dtype === 'shell' ? 48 : 34)
+      * (inSmoke ? 0.45 : 1)
+      * (inCrater ? CRATER_RULES.suppressMul : 1)
+      * (rallied ? 0.35 : 1);
     target.suppressionMeter = Math.min(140, (target.suppressionMeter || 0) + gain);
     if (target.suppressionMeter >= TACTIC_RULES.suppressThreshold) {
       const fresh = !(target.suppressed > 0);

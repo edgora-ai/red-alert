@@ -39,9 +39,9 @@ test('M6 画质预设与参数解析：URL 显式参数 > 存档档位 > 硬件�
 
 test('M6 平台适配层：用户设置持久化与桌面端（Tauri/Electron）自动识别', () => {
   const store = memStorage();
-  assert.deepEqual(loadUserSettings(store), { quality: 'auto', showFps: false, edgeScroll: true, camSpeed: 1, voice: true, lang: 'zh' });
+  assert.deepEqual(loadUserSettings(store), { quality: 'auto', showFps: false, colorblind: false, edgeScroll: true, camSpeed: 1, voice: true, lang: 'zh' });
   saveUserSettings({ quality: 'medium', showFps: true, lang: 'en' }, store);
-  assert.deepEqual(loadUserSettings(store), { quality: 'medium', showFps: true, edgeScroll: true, camSpeed: 1, voice: true, lang: 'en' });
+  assert.deepEqual(loadUserSettings(store), { quality: 'medium', showFps: true, colorblind: false, edgeScroll: true, camSpeed: 1, voice: true, lang: 'en' });
 
   assert.equal(detectPlatform(null).runtime, 'headless');
   assert.equal(detectPlatform({ innerWidth: 1440 }).runtime, 'web');

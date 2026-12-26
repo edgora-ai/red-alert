@@ -151,6 +151,7 @@ export const I18N = {
     setQuality: '画质预设',
     qualityBtns: { high: '高画质', medium: '中画质', low: '流畅' },
     setFps: '显示帧率 / 画质',
+    setColorblind: '色弱友好 / 高对比阵营色',
     setTod: '天时光线',
     todBtns: { dawn: '晨光', day: '晴昼', dusk: '暮色', night: '夜战' },
     setWeather: '战场天气',
@@ -341,6 +342,7 @@ export const I18N = {
     setQuality: 'GRAPHICS PRESET',
     qualityBtns: { high: 'HIGH', medium: 'MEDIUM', low: 'FAST' },
     setFps: 'Show FPS / Quality',
+    setColorblind: 'Colorblind High-Contrast Mode',
     setTod: 'TIME OF DAY',
     todBtns: { dawn: 'DAWN', day: 'DAY', dusk: 'DUSK', night: 'NIGHT' },
     setWeather: 'WEATHER',
@@ -607,6 +609,7 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   for (const b of doc.querySelectorAll('.q-btn[data-tod]')) setText(b, d.todBtns[b.dataset.tod]);
   for (const b of doc.querySelectorAll('.q-btn[data-weather]')) setText(b, d.weatherBtns[b.dataset.weather]);
   setLabelKeepInput('fpsChk', d.setFps, doc);
+  setLabelKeepInput('colorblindChk', d.setColorblind, doc);
   setLabelKeepInput('voiceChk', d.setVoice, doc);
   setLabelKeepInput('muteChk', d.setMute, doc);
   setLabelKeepInput('edgeScrollChk', d.setEdgeScroll, doc);

@@ -27,7 +27,7 @@ import {
   makeShoreBoulder, makeDriftwood,
   makeBarrier, makeLightPost, makeRock, makeOre, makeCrate, makeBarrel, makeSandbags, makeWreck,
   makeMineDerrick, makeCanyonPylon, makeHedgehog, makeRuinedWall, makeUrbanRuinB, makeBurnedCar,
-  makeSnowPine, makeWillow, makeWildflowers, makeLilyPad, SIDE_COLORS,
+  makeSnowPine, makeWillow, makeWildflowers, makeLilyPad, SIDE_COLORS, applyColorblindPalette,
 } from './models.js';
 import { ScenicWorld } from './scenicWorld.js';
 import {
@@ -42,6 +42,7 @@ import { Particles } from './particles.js';
 import { animateFalcon } from './falcon.js';
 import { RiftScene } from './riftScene.js';
 import { syncEntityHud } from './entityHud.js';
+import { StrategicIconOverlay } from './strategicIcons.js';
 import { PAINT_HEX } from '../sim/roster.js';
 import { locText, isEn } from '../i18n.js';
 import {
@@ -485,6 +486,7 @@ export class Renderer {
     this.wrecksMgr = new WreckManager(this.scene);
     this.constructRigs = new ConstructionRigSystem(this.scene);
     this.floatText = new FloatingTextSystem(this.scene);
+    this.strategicIcons = new StrategicIconOverlay(this.scene);
     this.secondaryBooms = [];
     this.scenic = new ScenicWorld(this);
     this.scenic.rebuild(this.world, this.terrainField, this.worldFog?.uniforms, this.terrainEnvUniforms);
@@ -4945,6 +4947,17 @@ export class Renderer {
           }
           this.addShake(0.16);
         }
+      } else if (f.type === 'ricochet') {
+        // V81 重甲跳弹可读性反馈：锐利冷银偏导闪光 + 3D 跳弹战术飘字
+        if (!f._done) {
+          f._done = true;
+          const rGy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+          const rtx = Math.floor(f.x), rty = Math.floor(f.y);
+          if (w.spectating || (w.inBounds(rtx, rty) && w.fog[w.idx(rtx, rty)] === 2)) {
+            this.particles.ring(f.x, f.y, 0.14, 0.92, 0x8ce2ff, 0.24);
+            this.floatText?.spawnKind('ricochet', f.x, rGy + 1.18, f.y);
+          }
+        }
       } else if (f.type === 'bossInterruptFx' || f.type === 'bossPhaseFx' || f.type === 'suppressedFx' || f.type === 'retreatFx' || f.type === 'dodgeFx') {
         if (!f._done) {
           f._done = true;
@@ -5642,6 +5655,7 @@ export class Renderer {
     this.wrecksMgr?.reset();
     this.constructRigs?.reset();
     this.floatText?.reset();
+    this.strategicIcons?.reset();
     this.livingActors?.reset();
     this._livingWinCelebrated = false;
     // 回收弹坑/熔岩/履带池，避免换局后着色器仍采样旧局已释放的 uFogMap
@@ -5674,11 +5688,23 @@ export class Renderer {
     this.buildGround();
     this.buildWater();
     this.buildDeco();
+    if (this.world?.craters?.length) {
+      for (const c of this.world.craters) this.spawnScorch(c.x, c.y, Math.min(3.4, c.r * 1.45), false);
+    }
     this.scenic?.rebuild(this.world, this.terrainField, this.worldFog?.uniforms, this.terrainEnvUniforms);
   }
 
   setTimeOfDay(tod) { this.scenic?.setTimeOfDay(tod, true); }
   setWeather(weather) { this.scenic?.setWeather(weather, true); }
+
+  setColorblindMode(enabled) {
+    const res = applyColorblindPalette(enabled);
+    this.strategicIcons?.clearTextureCache?.();
+    for (const rec of this.meshes?.values?.() || []) {
+      rec.lastHp = -1;
+    }
+    return res;
+  }
 
   // 持久弹坑焦痕 + 炽热冷却熔岩核（环形池均自动采样世界坐标迷雾，绝不穿雾）
   spawnScorch(x, y, radius = 1.2, hot = true) {
@@ -6202,7 +6228,10 @@ export class Renderer {
         slot = { line, lineMat, beacon, flag, flagMat, tipMat, ring, ringMat };
         this.rallyPool.push(slot);
       }
-      const rx = b.rally.x, ry = b.rally.y;
+      const followEnt = b.rally.followId != null ? w.entities.get(b.rally.followId) : null;
+      const following = !!(followEnt && !followEnt.dead);
+      const rx = following ? followEnt.x : b.rally.x;
+      const ry = following ? followEnt.y : b.rally.y;
       const distR = Math.hypot(rx - b.x, ry - b.y);
       const archH = Math.min(1.05, distR * 0.055);
       const posAttr = slot.line.geometry.attributes.position;
@@ -6215,8 +6244,9 @@ export class Renderer {
       }
       posAttr.needsUpdate = true;
       const assault = !!b.rally.attackMove;
-      const rCol = assault ? 0xff6e3a : 0x5ef29e;
-      const tipCol = assault ? 0xffc670 : 0xc6ffe2;
+      const isOre = !!b.rally.oreRally;
+      const rCol = following ? 0x46f0ff : isOre ? 0xffd659 : assault ? 0xff6e3a : 0x5ef29e;
+      const tipCol = following ? 0xc8fbff : isOre ? 0xfff2b2 : assault ? 0xffc670 : 0xc6ffe2;
       slot.lineMat.color.setHex(rCol);
       slot.flagMat.color.setHex(rCol);
       slot.tipMat.color.setHex(tipCol);
@@ -7563,8 +7593,13 @@ export class Renderer {
         this.particles.setBudgetFactor(factor);
       }
     }
-    if (this.world.fogVersion !== this.lastFogTick) {
+    const obsSide = (this.world.spectating || this.world.replaying) ? (this.world.observerVision || null) : null;
+    const obsChanged = obsSide !== (this._lastObsVision ?? null);
+    const obsRefresh = !!obsSide && (this.world.tickCount !== (this._lastObsFogTick ?? -1)) && (this.world.tickCount % 6 === 0);
+    if (this.world.fogVersion !== this.lastFogTick || obsChanged || obsRefresh) {
       this.lastFogTick = this.world.fogVersion;
+      this._lastObsVision = obsSide;
+      this._lastObsFogTick = this.world.tickCount;
       this.updateFogTexture();
     }
     if (this.arena) {
@@ -7572,6 +7607,12 @@ export class Renderer {
       const point = (this.game.blinkTarget || this.game.novaTarget) && mouse?.inside ? this.screenToTile(mouse.x, mouse.y) : null;
       this.arena.update(this.world, this.game, this.meshMap, point);
     }
+    this.strategicIcons?.sync(
+      this.world,
+      this.game,
+      this.viewCam?.dist ?? this.cam.dist,
+      (x, z) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, z)) : 0),
+    );
     // 场景渲入离屏 HDR 目标，后处理链合成到屏幕（lowfx 时直接上屏）
     const rt = this.postfx.begin();
     this.renderer.setRenderTarget(rt);

@@ -15,6 +15,49 @@ export function entityOnHighGround(world, entity) {
   return isHighGround(world, entity.x, entity.y);
 }
 
+// V81 英雄连风格弹坑战术掩体（重炮/核爆/空袭/油料堆爆炸留下持久真实弹坑，步兵伏入获 -25% 减伤与 -35% 压制抗性，纯确定性无 DOM）
+export const CRATER_RULES = {
+  maxCraters: 48,
+  minSplash: 1.4,
+  minR: 1.25,
+  maxR: 2.6,
+  mergeDist: 1.4,
+  dmgMul: 0.75,
+  suppressMul: 0.65,
+};
+
+export function stampCrater(world, x, y, splashRadius) {
+  if (!world || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+  if ((splashRadius || 0) < CRATER_RULES.minSplash) return null;
+  const tx = Math.floor(x), ty = Math.floor(y);
+  if (!world.inBounds(tx, ty)) return null;
+  const tile = world.tileAt(tx, ty);
+  if (tile === T.WATER || tile === T.ROCK || tile === T.CLIFF) return null;
+  if (!world.craters) world.craters = [];
+  const r = +Math.min(CRATER_RULES.maxR, Math.max(CRATER_RULES.minR, splashRadius * 0.78)).toFixed(2);
+  for (const c of world.craters) {
+    if (dist(c.x, c.y, x, y) <= CRATER_RULES.mergeDist) {
+      if (r > c.r) c.r = r;
+      return c;
+    }
+  }
+  const crater = { x: +x.toFixed(2), y: +y.toFixed(2), r };
+  world.craters.push(crater);
+  if (world.craters.length > CRATER_RULES.maxCraters) world.craters.shift();
+  return crater;
+}
+
+export function unitInCraterCover(world, entity) {
+  if (!world?.craters?.length || !entity || entity.dead || entity.kind !== 'unit') return false;
+  const def = UNITS[entity.type];
+  if (!def?.inf || def.fly) return false;
+  for (const c of world.craters) {
+    const dx = entity.x - c.x, dy = entity.y - c.y;
+    if (dx * dx + dy * dy <= c.r * c.r) return true;
+  }
+  return false;
+}
+
 export function hasTechUplink(world, side) {
   if (!world || !side || side === 'neutral') return false;
   for (const e of world.entities.values()) {

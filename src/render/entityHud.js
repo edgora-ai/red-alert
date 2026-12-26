@@ -7,10 +7,12 @@ import { getLang } from '../i18n.js';
 import { SIDE_COLORS } from './models.js';
 import { getEliteHaloTexture } from './weaponVfx.js';
 import { syncRiftBar } from './riftScene.js';
+import { unitInCraterCover } from '../sim/terrainOps.js';
 
 export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
   const hasShield = (e.maxShield || 0) > 0;
-  const hasTacticalStatus = e.kind === 'unit' && ((e.shred || 0) > 0 || (e.suppressed || 0) > 0 || (e.bossPhase || 0) >= 2);
+  const inCover = unitInCraterCover(w, e);
+  const hasTacticalStatus = e.kind === 'unit' && ((e.shred || 0) > 0 || (e.suppressed || 0) > 0 || (e.bossPhase || 0) >= 2 || inCover);
   const showShield = hasShield && ((e.shield || 0) < e.maxShield - 0.5 || sel || e.hp < e.maxHp - 0.5);
 
   if (w.rift && e.kind === 'unit' && e.weapon) {
@@ -158,8 +160,8 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
     const scrapLv = e.scrapLevel || 0;
     const overChg = e.kind === 'building' && (e.overcharged || 0) > 0;
     const wanted = e.kind === 'unit' && w.hostile(w.localSide, e.side) && ((e.level || 0) >= 2 || e.isBoss);
-    const statusSig = (isPhase2 || shredN > 0 || isSup || carryTour > 0 || scrapLv > 0 || overChg || wanted)
-      ? `${isPhase2 ? 1 : 0}|${shredN}|${isSup ? 1 : 0}|${carryTour}|${scrapLv}|${overChg ? 1 : 0}|${wanted ? 1 : 0}|${getLang()}`
+    const statusSig = (isPhase2 || shredN > 0 || isSup || inCover || carryTour > 0 || scrapLv > 0 || overChg || wanted)
+      ? `${isPhase2 ? 1 : 0}|${shredN}|${isSup ? 1 : 0}|${inCover ? 1 : 0}|${carryTour}|${scrapLv}|${overChg ? 1 : 0}|${wanted ? 1 : 0}|${getLang()}`
       : '';
     if (statusSig && typeof document !== 'undefined') {
       if (!rec.statusBadge) {
@@ -184,6 +186,7 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
         if (scrapLv > 0) chips.push({ text: `⚙×${scrapLv}`, bg: 'rgba(68,46,12,0.92)', bd: '#ffcb52', fg: '#fff1b8' });
         if (shredN > 0) chips.push({ text: `🔥×${shredN}`, bg: shredN >= 3 ? 'rgba(124,26,10,0.92)' : 'rgba(84,38,10,0.90)', bd: shredN >= 3 ? '#ff5228' : '#ffaa38', fg: '#ffe694' });
         if (isSup) chips.push({ text: en ? '▼PIN' : '▼压制', bg: 'rgba(66,46,10,0.92)', bd: '#ffd166', fg: '#fff0a8' });
+        if (inCover) chips.push({ text: en ? '🛡CVR' : '🛡掩体', bg: 'rgba(10,54,32,0.92)', bd: '#5effb8', fg: '#d4ffea' });
         if (carryTour > 0) chips.push({ text: `★T${carryTour}`, bg: 'rgba(18,40,56,0.92)', bd: '#ffd866', fg: '#ffe892' });
         if (wanted && !isPhase2) chips.push({ text: en ? '💰ACE' : '💰悬赏', bg: 'rgba(92,48,10,0.92)', bd: '#ffd866', fg: '#fff0a8' });
         const c = rec.statusCv.getContext('2d');

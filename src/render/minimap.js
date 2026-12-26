@@ -1,7 +1,7 @@
 // 小地图：地形预渲染 + 实体点 + 迷雾 + 视口框 + 雷达扫描 + 受击警报 ping，点击/拖动跳转视角
 
 import { T, ECON, POWERS } from '../config.js';
-import { visibleToPlayer } from '../sim/visibility.js';
+import { visibleToPlayer, computeSideVisionGrid } from '../sim/visibility.js';
 import { isMineVisibleTo } from '../sim/mines.js';
 import { SIDE_COLORS } from './models.js';
 import { PING_KINDS } from '../sim/teamplay.js';
@@ -58,17 +58,31 @@ export class Minimap {
     };
     canvas.addEventListener('contextmenu', this._ctx = e => e.preventDefault());
     canvas.addEventListener('mousedown', this._onMd = e => {
+      const p = toWorld(e);
       if (e.button === 2) {
-        // 右键小地图 = 直接下命令（移动/攻击），Shift=排队
-        const p = toWorld(e);
-        if (this.cmdCb) this.cmdCb(p.x, p.y, e.shiftKey);
+        // 右键小地图 = 直接下命令（移动/攻击/集结），Shift=排队，Ctrl=匀速协同
+        if (this.cmdCb) this.cmdCb(p.x, p.y, e.shiftKey, !!(e.ctrlKey || e.metaKey));
         else jump(e);
         return;
       }
       if (e.button !== 0) return;
+      // V79 职业 RTS 小地图左键战术动作：攻移/巡逻/超武/指挥官技瞄准或 Alt+点击打标直接生效，不抢镜头！
+      if (this.leftActionCb && this.leftActionCb(p.x, p.y, {
+        shift: !!e.shiftKey,
+        alt: !!e.altKey,
+        ctrl: !!(e.ctrlKey || e.metaKey),
+      })) {
+        return;
+      }
       jump(e); this.dragging = true;
     });
-    canvas.addEventListener('mousemove', this._onMv = e => { if (this.dragging) jump(e); });
+    canvas.addEventListener('mousemove', this._onMv = e => {
+      if (this.dragging) { jump(e); return; }
+      if (this.game && (this.game.superTargeting || this.game.powerTarget)) {
+        const p = toWorld(e);
+        this.game.mouseTile = { tx: Math.floor(p.x), ty: Math.floor(p.y) };
+      }
+    });
     window.addEventListener('mouseup', this._onMup = () => { this.dragging = false; });
   }
 
@@ -80,8 +94,9 @@ export class Minimap {
     window.removeEventListener('mouseup', this._onMup);
   }
 
-  // main 注入：右键小地图命令回调 (x, y, queued)
+  // main 注入：右键小地图命令回调 (x, y, queued, matchSpeed) & 左键战术动作回调 (x, y, mods) -> boolean
   bindCmd(cb) { this.cmdCb = cb; }
+  bindLeftAction(cb) { this.leftActionCb = cb; }
 
   // 开局重开换绑新世界（地形预渲染重建）
   setWorld(world) {
@@ -100,9 +115,13 @@ export class Minimap {
       paintLayer(this.terrain, w, w.tiles, getBiome(w.mapType).mini);
       this.terrainVersion = w.terrainVersion;
     }
-    if (this.fogVersion !== w.fogVersion) {
-      paintLayer(this.fogLayer, w, w.fog, FOG_COLORS);
-      this.fogVersion = w.fogVersion;
+    const obsSide = (w.spectating || w.replaying) && w.observerVision && w.sides?.[w.observerVision] ? w.observerVision : null;
+    const fogKey = obsSide ? `${obsSide}:${w.tickCount >> 3}` : String(w.fogVersion);
+    if (this.fogVersion !== fogKey) {
+      const fogTiles = obsSide ? computeSideVisionGrid(w, obsSide, w._obsGrid) : w.fog;
+      if (obsSide) { w._obsGrid = fogTiles; w._obsGridTick = w.tickCount; w._obsGridSide = obsSide; }
+      paintLayer(this.fogLayer, w, fogTiles, FOG_COLORS);
+      this.fogVersion = fogKey;
     }
     ctx.drawImage(this.terrain, 0, 0);
 
@@ -429,17 +448,38 @@ export class Minimap {
       ctx.globalAlpha = 1;
     }
 
-    // PR #43 当前选中单位小地图亮白青环高亮（多线战场一眼辨认手头选中编队位置）
+    // PR #43+V79 当前选中单位小地图亮白青环高亮 + 选中产线动态集结航线投影
     const selSet = this.game?.selection;
     if (selSet?.size) {
       ctx.save();
-      ctx.fillStyle = '#ffffff';
-      ctx.strokeStyle = '#5eeeff';
-      ctx.lineWidth = 1.05;
       for (const sid of selSet) {
         const e = w.entities.get(sid);
         if (!e || e.dead || !visibleToPlayer(w, e)) continue;
         const sx = e.x * s, sy = e.y * s;
+        if (e.kind === 'building' && e.side === w.localSide && e.rally) {
+          const followEnt = e.rally.followId != null ? w.entities.get(e.rally.followId) : null;
+          const following = !!(followEnt && !followEnt.dead);
+          const rx = (following ? followEnt.x : e.rally.x) * s;
+          const ry = (following ? followEnt.y : e.rally.y) * s;
+          const col = following ? '#46f0ff' : e.rally.oreRally ? '#ffd659' : e.rally.attackMove ? '#ff6e3a' : '#5ef29e';
+          ctx.save();
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1.25;
+          ctx.setLineDash([3, 2]);
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(rx, ry);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(rx, ry, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#5eeeff';
+        ctx.lineWidth = 1.05;
         ctx.beginPath();
         ctx.arc(sx, sy, e.kind === 'building' ? 3.2 : 2.35, 0, Math.PI * 2);
         ctx.fill();

@@ -89,6 +89,7 @@ export class World {
     this._pathOps = 0;                      // V51 每帧寻路预算计数（防止大波次卡帧尖峰）
     this.strikes = [];                      // 进行中的超武打击 {x, y, t, side, kind}
     this.fallouts = [];                     // 红军战术核弹残留辐射区
+    this.craters = [];                      // V81 弹坑战术掩体列表（重炮/空袭/超武爆炸留存，供步兵伏入减伤抗压）
     this.timeline = [];                     // PR #34 战后复盘时间轴采样（每 10s 记录各队现役军力/采矿/击毁价值）
     initPowers(this);
     initMines(this);
@@ -386,9 +387,9 @@ export class World {
       case 'build': return this.cmdPlace(side, cmd.tx, cmd.ty);
       case 'placeNearBase': return this.cmdPlaceNearBase(side);
       case 'cancelPlace': return this.cmdCancelPlace(side);
-      case 'move': return this.cmdMove(side, cmd.ids, cmd.x, cmd.y, 'move', cmd.queued);
-      case 'attackmove': return this.cmdMove(side, cmd.ids, cmd.x, cmd.y, 'attackmove', cmd.queued);
-      case 'formation': return this.cmdFormation(side, cmd.ids, cmd.x0, cmd.y0, cmd.x1, cmd.y1, cmd.mode, cmd.arc, cmd.queued);
+      case 'move': return this.cmdMove(side, cmd.ids, cmd.x, cmd.y, 'move', cmd.queued, undefined, !!cmd.matchSpeed);
+      case 'attackmove': return this.cmdMove(side, cmd.ids, cmd.x, cmd.y, 'attackmove', cmd.queued, undefined, !!cmd.matchSpeed);
+      case 'formation': return this.cmdFormation(side, cmd.ids, cmd.x0, cmd.y0, cmd.x1, cmd.y1, cmd.mode, cmd.arc, cmd.queued, !!cmd.matchSpeed);
       case 'reverse': return reverseMoveUnits(this, side, cmd.ids, cmd.x, cmd.y, cmd.queued);
       case 'retreatRepair': return retreatDamagedUnits(this, side, cmd.ids);
       case 'setAutoMacro': {
@@ -422,7 +423,7 @@ export class World {
       case 'hold': return this.cmdHold(side, cmd.ids, cmd.queued);
       case 'deploy': return this.cmdDeploy(side, cmd.ids);
       case 'stop': return this.cmdStop(side, cmd.ids);
-      case 'rally': return this.cmdRally(side, cmd.id, cmd.x, cmd.y, !!cmd.attackMove);
+      case 'rally': return this.cmdRally(side, cmd.id, cmd.x, cmd.y, !!cmd.attackMove, cmd.followId ?? null, !!cmd.oreRally);
       case 'toggleLoop': return this.cmdToggleLoop(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
       case 'sell': return this.cmdSell(side, cmd.id);
       case 'repairBuilding': return this.cmdRepairBuilding(side, cmd.id);
@@ -673,7 +674,7 @@ export class World {
     return true;
   }
 
-  cmdMove(side, ids, x, y, mode, queued = false, offs = groupOffsets(ids.length)) {
+  cmdMove(side, ids, x, y, mode, queued = false, offs = groupOffsets(ids.length), matchSpeed = false) {
     // P2-11 塔防威胁提示：attackmove 落点 9 格内有"迷雾中"的敌方防御塔 → 预警（防无准备推进被瞬吃）
     if (side === this.humanSide && mode === 'attackmove' && this.tickCount - (this.turretTipTick ?? -9999) > 1200) {
       let hidden = 0;
@@ -689,11 +690,24 @@ export class World {
         this.events.push({ type: 'error' });
       }
     }
+    let convoySpeed = 0;
+    if (matchSpeed && ids.length >= 2) {
+      let slowest = Infinity;
+      for (const id of ids) {
+        const u = this.entities.get(id);
+        if (!u || u.kind !== 'unit' || u.side !== side || u.dead) continue;
+        if (u.type === 'harvester' && mode === 'attackmove') continue;
+        if (u.speed > 0 && u.speed < slowest) slowest = u.speed;
+      }
+      if (Number.isFinite(slowest)) convoySpeed = slowest;
+    }
     ids.forEach((id, i) => {
       const u = this.entities.get(id);
       if (!u || u.kind !== 'unit' || u.side !== side || u.dead) return;
       if (u.type === 'harvester' && mode === 'attackmove') return; // 采矿车不理会攻击移动，继续干活
-      const order = { type: mode, x: x + offs[i].x, y: y + offs[i].y };
+      const order = convoySpeed > 0
+        ? { type: mode, x: x + offs[i].x, y: y + offs[i].y, convoySpeed }
+        : { type: mode, x: x + offs[i].x, y: y + offs[i].y };
       if (queued && u.order && u.order.type !== 'idle') { this.queueOrder(u, order); return; }
       if (u.type === 'harvester' && mode === 'move') u.harvest = { state: 'idle', timer: 0 }; // 手动打断采矿
       if (u.sieged) u.sieged = false; // 移动/攻击移动自动收起架设支架，手感丝滑不卡壳
@@ -705,8 +719,8 @@ export class World {
     if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids), unitClass: this.idsVoiceClass(ids) });
   }
 
-  // PR #24 右键拖拽战术阵型展开（前坦/中锋/后炮/空军自动分排，支持水平横排与凹形包抄弧形阵）
-  cmdFormation(side, ids, x0, y0, x1, y1, mode = 'move', arc = false, queued = false) {
+  // PR #24+V75 右键拖拽战术阵型展开（前坦/中锋/后炮/空军自动分排，支持水平横排、凹形包抄弧形阵与 Ctrl 匀速协同推进）
+  cmdFormation(side, ids, x0, y0, x1, y1, mode = 'move', arc = false, queued = false, matchSpeed = false) {
     const orderType = mode === 'attackmove' ? 'attackmove' : 'move';
     const units = [];
     for (const id of ids || []) {
@@ -716,18 +730,27 @@ export class World {
       units.push(u);
     }
     if (!units.length) return false;
+    let convoySpeed = 0;
+    if (matchSpeed && units.length >= 2) {
+      let slowest = Infinity;
+      for (const u of units) if (u.speed > 0 && u.speed < slowest) slowest = u.speed;
+      if (Number.isFinite(slowest)) convoySpeed = slowest;
+    }
     const plan = computeFormationSlots(units, x0, y0, x1, y1, this, { arc });
     for (const slot of plan.slots) {
       const u = this.entities.get(slot.id);
       if (!u) continue;
       if (u.sieged) u.sieged = false;
+      const ord = convoySpeed > 0
+        ? { type: orderType, x: slot.x, y: slot.y, facing: plan.facing, convoySpeed }
+        : { type: orderType, x: slot.x, y: slot.y, facing: plan.facing };
       if (queued && u.order && u.order.type !== 'idle') {
-        this.queueOrder(u, { type: orderType, x: slot.x, y: slot.y, facing: plan.facing });
+        this.queueOrder(u, ord);
         continue;
       }
       u.oq = [];
       u.targetId = null;
-      u.order = { type: orderType, x: slot.x, y: slot.y, facing: plan.facing };
+      u.order = ord;
       this.setPath(u, slot.x, slot.y);
     }
     if (side === this.humanSide) {
@@ -1080,14 +1103,30 @@ export class World {
     }
   }
 
-  cmdRally(side, id, x, y, attackMove = false) {
+  cmdRally(side, id, x, y, attackMove = false, followId = null, oreRally = false) {
     const b = this.entities.get(id);
-    if (b && b.kind === 'building' && b.side === side) {
-      b.rally = attackMove ? { x, y, attackMove: true } : { x, y };
-      if (attackMove && side === this.humanSide) {
-        this.messages.push({ side, text: `⚔ ${BUILDINGS[b.type].name}已设为「攻击移动」前线集结点！`, ttl: 95 });
+    if (!b || b.kind !== 'building' || b.side !== side) return false;
+    const anchor = followId != null ? this.entities.get(followId) : null;
+    if (anchor && anchor.kind === 'unit' && !anchor.dead && this.allied(side, anchor.side)) {
+      b.rally = { x: anchor.x, y: anchor.y, followId: anchor.id, attackMove: !!attackMove };
+      if (side === this.humanSide) {
+        const uName = UNITS[anchor.type]?.name || anchor.type;
+        this.messages.push({ side, text: `🚩 ${BUILDINGS[b.type].name}集结点已跟随「${uName}」（出兵自动增援并归队）`, ttl: 105 });
       }
+      return true;
     }
+    if (oreRally && this.tileAt(Math.floor(x), Math.floor(y)) === T.ORE) {
+      b.rally = { x, y, oreRally: true };
+      if (side === this.humanSide) {
+        this.messages.push({ side, text: `⛏ ${BUILDINGS[b.type].name}集结点已定向至指定矿区（新矿车自动前往）`, ttl: 100 });
+      }
+      return true;
+    }
+    b.rally = attackMove ? { x, y, attackMove: true } : { x, y };
+    if (attackMove && side === this.humanSide) {
+      this.messages.push({ side, text: `⚔ ${BUILDINGS[b.type].name}已设为「攻击移动」前线集结点！`, ttl: 95 });
+    }
+    return true;
   }
 
   // PR #35 兵营/战车工厂无限循环造兵开关（队列完工且资金充足时自动续排同款单位，限非唯一英雄）
@@ -1416,7 +1455,9 @@ export class World {
     }
     const isReverse = !!(u.order?.reverse && !UNITS[u.type]?.inf && !UNITS[u.type]?.fly);
     const airSubMul = UNITS[u.type]?.fly ? (this.subFaction?.[u.side]?.airSpeedMul || 1) : 1;
-    const step = (u.speed * (this.upgrades[u.side]?.speed || 1)
+    // V75 匀速协同推进：Ctrl+右键/拖拽阵型时快车自动降速与队内最慢重甲齐头并进
+    const baseSpeed = (u.order?.convoySpeed > 0) ? Math.min(u.speed, u.order.convoySpeed) : u.speed;
+    const step = (baseSpeed * (this.upgrades[u.side]?.speed || 1)
       * airSubMul
       * (this.overdrivePhase ? 1.12 : 1)
       * (u.overclock > 0 ? CRATES.overclockSpeedMul : 1)
@@ -1479,10 +1520,25 @@ export class World {
           if (this.unitAtTile(tx, ty)) continue; // 不和别的单位叠罗汉
           const u = this.addUnit(side, type, tx + 0.5, ty + 0.5);
           this.stats[side].built++;
-          if (building.rally && u.type !== 'harvester' && (!building.rally.followRift || u.weapon)) {
-            const otype = (building.rally.attackMove && u.weapon) ? 'attackmove' : 'move';
-            u.order = { ...building.rally, type: otype };
+          if (u.type === 'harvester' && building.rally?.oreRally) {
+            const ox = Math.floor(building.rally.x), oy = Math.floor(building.rally.y);
+            u.harvest = { state: 'toOre', oreTx: ox, oreTy: oy, timer: 0, prefX: building.rally.x, prefY: building.rally.y, oreStallN: 0, oreStallX: u.x, oreStallY: u.y };
+            u.order = { type: 'harvest' };
             this.setPath(u, building.rally.x, building.rally.y);
+          } else if (building.rally && u.type !== 'harvester' && (!building.rally.followRift || u.weapon)) {
+            let rx = building.rally.x, ry = building.rally.y;
+            if (building.rally.followId != null) {
+              const anchor = this.entities.get(building.rally.followId);
+              if (anchor && !anchor.dead && this.allied(side, anchor.side)) {
+                rx = anchor.x; ry = anchor.y;
+                building.rally.x = rx; building.rally.y = ry;
+              } else {
+                delete building.rally.followId;
+              }
+            }
+            const otype = (building.rally.attackMove && u.weapon) ? 'attackmove' : 'move';
+            u.order = { ...building.rally, x: rx, y: ry, type: otype };
+            this.setPath(u, rx, ry);
           }
           return u;
         }
@@ -1551,11 +1607,12 @@ export class World {
         }
       }
       this.fx.push({ type: 'spawn', x: u.x, y: u.y, ttl: 6, max: 6 }); // 出兵扬尘（渲染层）
+      const followId = b.rally?.followId ?? null;
       if (item === 'kirov') {
         // M5 基洛夫升空全图警报广播
         if (b.side === this.humanSide) {
           this.messages.push({ side: b.side, text: '✦ 基洛夫重型飞艇已升空（对建筑伤害 +35%）', ttl: 180 });
-          this.events.push({ type: 'kirovAlert', x: u.x, y: u.y });
+          this.events.push({ type: 'kirovAlert', x: u.x, y: u.y, unitId: u.id, followId });
         } else if (!this.observing && this.hostile(this.localSide, b.side)) {
           this.messages.push({ side: this.localSide, text: '⚠ 警告：侦测到敌方基洛夫重型飞艇升空！速建防空火力！', ttl: 220 });
           this.events.push({ type: 'kirovAlert', x: u.x, y: u.y });
@@ -1565,7 +1622,7 @@ export class World {
         this.fx.push({ type: 'promote', x: u.x, y: u.y, level: 2, ttl: 38, max: 38 });
         if (b.side === this.humanSide) {
           this.messages.push({ side: b.side, text: `✦ 传奇特种英雄「${def.name}」抵达前线！按 W 释放主动终极技！`, ttl: 200 });
-          this.events.push({ type: 'ready', kind: 'inf' });
+          this.events.push({ type: 'ready', kind: 'inf', unitId: u.id, followId });
           this.events.push({
             type: 'dramaBanner', level: 'gold',
             title: `✦ 传奇英雄就位 · ${def.name}`,
@@ -1574,7 +1631,7 @@ export class World {
         }
       } else if (b.side === this.humanSide) {
         this.messages.push({ side: b.side, text: `${def.name} 训练完成`, ttl: 90 });
-        this.events.push({ type: 'ready', kind: UNITS[item].inf ? 'inf' : 'veh' });
+        this.events.push({ type: 'ready', kind: UNITS[item].inf ? 'inf' : 'veh', unitId: u.id, followId });
       }
     }
   }

@@ -238,11 +238,12 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
       enabled: !isReplay && ((!isHeadless && !isDemo && !restored) || params.has('onboard')),
     });
     ui.bindSuper(() => input.startSuperTarget());
-    minimap.bindCmd((x, y, queued) => {
+    minimap.bindCmd((x, y, queued, matchSpeed) => {
       if (world.replaying) return;
       game.userPlay = true;
-      input.rightCommand(x, y, queued);
+      input.rightCommand(x, y, queued, matchSpeed);
     });
+    minimap.bindLeftAction((x, y, mods) => input.minimapLeftCommand(x, y, mods));
   } catch (e) {
     showFatal(e.message);
     console.error(e);
@@ -1321,6 +1322,9 @@ function boot() {
           musicTheme,
         });
         for (const e of world.events) {
+          if (e.unitId != null && e.followId != null) {
+            input?.autoAssignReinforcement?.(e.unitId, e.followId);
+          }
           if (e.type === 'streak') {
             ui?.showStreak(e.label, e.sub, e.tier);
           }
