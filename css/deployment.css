@@ -532,13 +532,16 @@ html[lang="en"] #showcaseBar .sc-btn { padding: 5px 9px; font-size: 11px; letter
   100% { transform: translateX(130%); }
 }
 @media (max-height: 690px) {
-  #start { --space: 2.15vh; --tall: 37px; }
-  .briefing { padding-block: 3vh; }
-  .wordmark { font-size: 46px; margin-bottom: var(--space); }
-  .diff-label { margin-bottom: 7px; font-size: 13px; }
-  .map-btn { height: 10vh; padding-bottom: 5px; }
-  #modeDesc { margin-top: 6px; }
-  #startBtn { height: 48px; }
+  #start { --space: 3px; --tall: 26px; }
+  .briefing { padding-block: 3px; }
+  .wordmark { font-size: clamp(22px, 3.6vh, 30px); margin-bottom: 3px; }
+  .diff-label { margin: 3px 0 2px; font-size: 11px; }
+  .modes-hero .diff-btn { height: 32px; padding: 2px 3px; }
+  .modes-sub .diff-btn { height: 22px; font-size: 11px; }
+  .map-btn { height: 29px; padding-bottom: 3px; font-size: 11.5px; }
+  #modeDesc { margin-top: 2px; font-size: 10.5px; line-height: 1.22; }
+  #startBtn { height: 35px; font-size: 15.5px; }
+  #preloadStatus { margin-top: 2px; padding: 2px 6px; font-size: 9.5px; }
 }
 @media (max-width: 1000px) {
   .briefing { width: max(340px, 40vw); margin-left: 4vw; }

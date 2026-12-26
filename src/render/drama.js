@@ -263,7 +263,7 @@ export class DramaHUD {
         }
       } else if (e.type === 'promote' && e.level >= 2 && e.side === world?.humanSide) {
         const nameZh = UNITS[e.unitType]?.name || '作战单位';
-        const nameEn = locItemName(e.unitType, nameZh);
+        const nameEn = locItemName(e.unitType, nameZh, true);
         this.showBanner('gold',
           `★ 王牌授勋 · ${nameZh} 晋升 Lv3 精英`,
           '解锁赤金强化火力、暴击穿透与贴地王牌光环！', 4.2,

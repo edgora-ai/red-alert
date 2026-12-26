@@ -331,7 +331,7 @@ export class P2pClient {
     this.handlers.onMatchStart?.({
       roomCode: packet.roomCode || 'P2P',
       seed: packet.seed,
-      config: packet.config,
+      config: { ...packet.config, seed: packet.seed, seats: packet.seats, allowMultiHuman: true },
       seats: packet.seats,
       localSide,
     });

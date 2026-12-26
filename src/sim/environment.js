@@ -1,7 +1,7 @@
 // PR #28 活态战场物理环境互动：可点燃蔓延的森林山火（烧穿树林开辟装甲通道）、天象雷暴充能磁暴塔、战地残骸打捞回收
 // 纯模拟层模块：零 DOM 依赖、零 Math.random、100% 确定性（兼容 FW1 回放与局域网锁步）。
 
-import { T, UNITS, TICK_RATE, CRATES } from '../config.js';
+import { T, UNITS, TICK_RATE, CRATES, ECON } from '../config.js';
 import { dist } from './util.js';
 import { nearestOpen } from './pathfind.js';
 import { recordChronicle, recordUnitMemory, emitCharacterComms } from './chronicle.js';
@@ -187,8 +187,10 @@ export function tickEnvironment(world, applyDamageFn) {
       for (let dx = -3; dx <= 3 && regrown < 8; dx++) {
         const tx = ax + dx, ty = ay + dy;
         if (!world.inBounds(tx, ty)) continue;
-        if (world.tileAt(tx, ty) === T.GRASS && world.bgrid[world.idx(tx, ty)] < 0) {
-          world.tiles[world.idx(tx, ty)] = T.ORE;
+        const idx = world.idx(tx, ty);
+        if (world.tileAt(tx, ty) === T.GRASS && world.bgrid[idx] < 0) {
+          world.tiles[idx] = T.ORE;
+          world.ore[idx] = ECON.orePerTile;
           regrown++;
         }
       }

@@ -643,7 +643,12 @@ export class Particles {
       let n = 0;
       for (let i = parts.length - 1; i >= 0; i--) {
         const p = parts[i];
-        if ((p.life -= dt) <= 0) { parts.splice(i, 1); continue; }
+        if ((p.life -= dt) <= 0) {
+          const last = parts.length - 1;
+          if (i !== last) parts[i] = parts[last];
+          parts.pop();
+          continue;
+        }
         p.vx -= p.vx * p.drag * dt; p.vz -= p.vz * p.drag * dt; p.vy -= p.vy * p.drag * dt;
         p.vy += p.grav * dt;
         p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;

@@ -7,6 +7,7 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { buildUnitModel, makeWreck } from './models.js';
+import { isHeroSharedTexture } from './heroModels.js';
 import { canCombatUnitScrap } from '../sim/tricks.js';
 import { spawnCookoffJet } from './weaponVfx.js';
 import { applyWorldFog } from './terrain.js';
@@ -16,11 +17,16 @@ function disposeGroupClean(scene, g) {
   scene?.remove(g);
   g.traverse(m => {
     if (!m.isMesh && !m.isLineSegments) return;
-    if (m.userData?._ownGeo) m.geometry?.dispose();
+    if (m.geometry && !m.geometry.userData?.shared) m.geometry.dispose();
     if (Array.isArray(m.material)) {
-      m.material.forEach(mt => { if (mt && !mt.userData?.shared) mt.dispose(); });
-    } else if (m.material && !m.material.userData?.shared) {
-      m.material.dispose();
+      m.material.forEach(mt => {
+        if (!mt) return;
+        if (mt.map && !mt.map.userData?.shared && !isHeroSharedTexture(mt.map)) mt.map.dispose();
+        if (!mt.userData?.shared) mt.dispose();
+      });
+    } else if (m.material) {
+      if (m.material.map && !m.material.map.userData?.shared && !isHeroSharedTexture(m.material.map)) m.material.map.dispose();
+      if (!m.material.userData?.shared) m.material.dispose();
     }
   });
 }
@@ -79,7 +85,14 @@ export class WreckManager {
         }
         wreckModel.traverse(ch => {
           if (!ch.isMesh) return;
-          const origCol = ch.material?.color ? ch.material.color.clone() : new THREE.Color(0x555555);
+          const oldMats = Array.isArray(ch.material) ? ch.material : (ch.material ? [ch.material] : []);
+          const firstMat = oldMats[0];
+          const origCol = firstMat?.color ? firstMat.color.clone() : new THREE.Color(0x555555);
+          for (const mt of oldMats) {
+            if (!mt) continue;
+            if (mt.map && !mt.map.userData?.shared && !isHeroSharedTexture(mt.map)) mt.map.dispose();
+            if (!mt.userData?.shared) mt.dispose();
+          }
           origCol.multiplyScalar(0.24).lerp(new THREE.Color(0x1b1918), 0.55);
           ch.material = new THREE.MeshStandardMaterial({ color: origCol, roughness: 0.91, metalness: 0.36 });
           ch.castShadow = true;

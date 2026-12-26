@@ -6,6 +6,7 @@ import { T } from '../config.js';
 import { getBiome, hash2, applyWorldFog } from './terrain.js';
 import { makeDeer, makeSwan, makeCrew, makeSnowPine, makeWillow } from './models.js';
 import { onWorldLightning } from '../sim/environment.js';
+import { visibleToPlayer } from '../sim/visibility.js';
 import { isEn } from '../i18n.js';
 import { WildlifeActor, BaseCrewActor } from './livingActors.js';
 
@@ -455,6 +456,12 @@ export class ScenicWorld {
     });
     const mossMat = new THREE.MeshStandardMaterial({ color: 0x2c4e32, roughness: 0.94, metalness: 0.02, flatShading: true });
     const snowMat = new THREE.MeshStandardMaterial({ color: 0xd8e8f4, roughness: 0.72, metalness: 0.04, flatShading: true });
+    const fogTex = this.r?.fogTex;
+    if (fogTex) {
+      applyWorldFog(cliffMat, fogTex, w.w, w.h);
+      applyWorldFog(mossMat, fogTex, w.w, w.h);
+      applyWorldFog(snowMat, fogTex, w.w, w.h);
+    }
 
     for (const s of spots) {
       const g = new THREE.Group();
@@ -959,21 +966,20 @@ export class ScenicWorld {
       }
       this.rainLines.geometry.attributes.position.needsUpdate = true;
 
-      // 定时天空闪电与爆闪衰减
-      if (dt > 0) {
-        if ((this.lightningCd -= dt) <= 0) {
-          this.lightningCd = 4.5 + Math.random() * 5.0;
-          this.triggerLightning();
-        }
-        if (this.lightningFlash > 0) {
-          this.lightningFlash = Math.max(0, this.lightningFlash - dt);
-          const k = this.lightningFlash / 0.36;
-          if (this.lightningLight) this.lightningLight.intensity = k * k * 6.8;
-          if (this.lightningBolt) {
-            for (const ch of this.lightningBolt.children) ch.material.opacity = (ch.userData.baseO ?? 0.9) * k;
-            if (k <= 0.02) this.lightningBolt.visible = false;
-          }
-        }
+      // 定时天空闪电
+      if (dt > 0 && (this.lightningCd -= dt) <= 0) {
+        this.lightningCd = 4.5 + Math.random() * 5.0;
+        this.triggerLightning();
+      }
+    }
+    // 闪电爆闪统一衰减（支持雷雨与峡谷离子风暴跨天气触发）
+    if (this.lightningFlash > 0) {
+      if (dt > 0) this.lightningFlash = Math.max(0, this.lightningFlash - dt);
+      const k = this.lightningFlash / 0.36;
+      if (this.lightningLight) this.lightningLight.intensity = k * k * 6.8;
+      if (this.lightningBolt) {
+        for (const ch of this.lightningBolt.children) ch.material.opacity = (ch.userData.baseO ?? 0.9) * k;
+        if (k <= 0.02) this.lightningBolt.visible = false;
       }
     } else if (this.lightningLight) {
       this.lightningLight.intensity = 0;
@@ -1119,16 +1125,35 @@ export class ScenicWorld {
       }
     }
 
-    // 4) 活态动物与基地人物同步（严守战争迷雾，零透视）
+    // 4) 活态动物与基地人物同步（严守战争迷雾，零透视；邻近单位扫描 0.2s 节流避开 4v4 O(N*M) 热点）
+    let doActorScan = false;
+    if (dt > 0) {
+      this._actorScanT = (this._actorScanT ?? 0) - dt;
+      if (this._actorScanT <= 0) {
+        this._actorScanT = 0.2;
+        doActorScan = true;
+      }
+    }
+    const visibleUnits = doActorScan ? [] : null;
+    if (visibleUnits) {
+      const bypassFog = !!(w.observing || w.replaying);
+      for (const e of w.entities.values()) {
+        if (e.kind !== 'unit' || e.dead) continue;
+        if (!bypassFog && !visibleToPlayer(w, e)) continue;
+        visibleUnits.push(e);
+      }
+    }
+
     for (const d of this.deer) {
       d.mesh.visible = isSeen(d.x, d.z);
       if (!d.mesh.visible) continue;
       if (dt > 0) {
-        // 检测附近军用单位：有坦克靠近则敏捷慢跑避让
+        // 检测附近军用单位：有坦克靠近则敏捷慢跑避让（每 0.2s 扫描）
         let threat = null;
-        for (const e of w.entities.values()) {
-          if (e.kind !== 'unit' || e.dead) continue;
-          if (Math.hypot(e.x - d.x, e.y - d.z) < 4.8) { threat = e; break; }
+        if (visibleUnits) {
+          for (const e of visibleUnits) {
+            if (Math.hypot(e.x - d.x, e.y - d.z) < 4.8) { threat = e; break; }
+          }
         }
         if (threat) {
           d.dir = Math.atan2(d.z - threat.y, d.x - threat.x);
@@ -1173,10 +1198,10 @@ export class ScenicWorld {
       const z = s.cz + Math.sin(a * 0.5) * s.rz;
       s.mesh.visible = isSeen(x, z);
       if (!s.mesh.visible) continue;
-      // 躲避靠近的武装两栖登陆艇
-      if (dt > 0 && !(s.spookT > 0)) {
-        for (const e of w.entities.values()) {
-          if (e.kind === 'unit' && !e.dead && e.type === 'hovercraft' && Math.hypot(e.x - x, e.y - z) < 4.2) {
+      // 躲避靠近的武装两栖登陆艇（每 0.2s 扫描）
+      if (visibleUnits && !(s.spookT > 0)) {
+        for (const e of visibleUnits) {
+          if (e.type === 'hovercraft' && Math.hypot(e.x - x, e.y - z) < 4.2) {
             s.spookT = 2.6;
             break;
           }
@@ -1205,17 +1230,22 @@ export class ScenicWorld {
       const z = c.z1 + (c.z2 - c.z1) * c.t;
       c.mesh.visible = isSeen(x, z);
       if (!c.mesh.visible) continue;
-      // 附近有己方装甲车经过时停步挥动荧光引导棒致意
-      let marshaling = false;
-      for (const e of w.entities.values()) {
-        if (e.kind === 'unit' && !e.dead && !!e.path && Math.hypot(e.x - x, e.y - z) < 4.5) {
-          marshaling = true;
-          c.mesh.rotation.y = -Math.atan2(e.y - z, e.x - x);
-          break;
+      // 附近有己方装甲车经过时停步挥动荧光引导棒致意（每 0.2s 扫描并缓存）
+      if (visibleUnits) {
+        c._marshaling = false;
+        for (const e of visibleUnits) {
+          if (e.path && Math.hypot(e.x - x, e.y - z) < 4.5) {
+            c._marshaling = true;
+            c._marshalYaw = -Math.atan2(e.y - z, e.x - x);
+            break;
+          }
         }
       }
+      const marshaling = !!c._marshaling;
       c.mesh.position.set(x, heightAt(x, z), z);
-      if (!marshaling) c.mesh.rotation.y = -Math.atan2((c.z2 - c.z1) * c.dirSign, (c.x2 - c.x1) * c.dirSign);
+      c.mesh.rotation.y = marshaling
+        ? (c._marshalYaw ?? 0)
+        : -Math.atan2((c.z2 - c.z1) * c.dirSign, (c.x2 - c.x1) * c.dirSign);
       const { legs, arm } = c.mesh.userData;
       const strideRate = (c.alertT || 0) > 0 ? 15 : 7.5;
       const walk = animTime * strideRate + c.phase;

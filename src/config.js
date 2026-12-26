@@ -40,9 +40,9 @@ export const WEAPONS = {
   pods:      { name: '机载火箭巢',   dmg: 30,  dtype: 'missile', range: 5,   cooldown: 27,  projSpeed: 0.45, canAir: false, splash: 0.5 },
   laserT:    { name: '激光炮',       dmg: 38,  dtype: 'energy',  range: 6.5, cooldown: 27,  projSpeed: 0,    canAir: false, splash: 0 },
   samW:      { name: '防空导弹',     dmg: 60,  dtype: 'missile', range: 8.5, cooldown: 30,  projSpeed: 0.5,  canAir: true,  airOnly: true, splash: 0 },
-  railW:     { name: '电磁轨道炮',   dmg: 130, dtype: 'shell',   range: 8,   cooldown: 60,  projSpeed: 1.2,  canAir: false, splash: 0 },
+  railW:     { name: '电磁轨道炮',   dmg: 130, dtype: 'shell',   range: 8,   cooldown: 60,  projSpeed: 1.2,  canAir: false, splash: 0, homing: true },
   mlrsW:     { name: '远程火箭弹',   dmg: 55,  dtype: 'missile', range: 10.5, minRange: 4, cooldown: 150, projSpeed: 0.32, canAir: false, splash: 1.2, burst: 6, burstCd: 5 },
-  reaperW:   { name: '双联地狱火导弹', dmg: 85, burst: 2, burstDelay: 5, dtype: 'missile', range: 8.5, cooldown: 58, projSpeed: 0.56, canAir: false, splash: 0.7, buildingMul: 1.35, bonusShred: 1 },
+  reaperW:   { name: '双联地狱火导弹', dmg: 85, burst: 2, burstCd: 5, dtype: 'missile', range: 8.5, cooldown: 58, projSpeed: 0.56, canAir: false, splash: 0.7, buildingMul: 1.35, bonusShred: 1 },
   sniperW:   { name: '反器材狙击枪', dmg: 70,  dtype: 'bullet',  range: 8.5, cooldown: 55,  projSpeed: 0,    canAir: false, splash: 0, clearGarrison: 1 },
   titanW:    { name: '双联电磁轨道炮', dmg: 115, dtype: 'shell',   range: 8.5, cooldown: 85,  projSpeed: 1.1,  canAir: false, splash: 0.5, burst: 2, burstCd: 9, homing: true }, // 轮49：末端制导（打移动靶不再全脱靶）
   // —— 超级进化：阵营专属武器（chain=链式跳跃目标数，chainFall=衰减系数，stun=瘫痪 tick）——

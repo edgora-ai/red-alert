@@ -805,6 +805,7 @@ export class UI {
     this.sound = sound;
     this.renderer = renderer;
     this.input = input;
+    this.camera = input?.cam ?? renderer?.cam ?? null;
     this.scoreboard = new Scoreboard(world, input, game);
     this.tab = 'buildings';
     this.buttons = new Map();
@@ -929,6 +930,7 @@ export class UI {
       this.el.aimBanner.onclick = e => {
         if (!e.target?.closest?.('.ab-cancel')) return;
         if (this.game.superTargeting) {
+          this.input?._clearSuperTarget?.();
           this.game.superTargeting = false;
         } else if (this.game.powerTarget) {
           this.input?.setPowerTarget?.(null);
@@ -1280,8 +1282,9 @@ export class UI {
         b.classList.toggle('active', on);
         b.setAttribute('aria-pressed', String(on));
       }
-      if (this.el.qualityDesc) this.el.qualityDesc.textContent = preset.desc;
+      if (this.el.qualityDesc) this.el.qualityDesc.textContent = isEn() ? (preset.descEn || preset.desc) : preset.desc;
     };
+    this._syncQualityUi = syncQualityUi;
     syncQualityUi(activeTier);
     for (const b of qBtns) {
       b.onclick = () => {
@@ -1433,26 +1436,56 @@ export class UI {
     this._alertSig = '';
     this._advSig = '';
     this._prodStripSig = '';
+    this._hoverSig = '';
+    this._btSig = '';
+    this._eventPillSig = '';
+    this._casterSig = '';
+    this._syncQualityUi?.(this.renderer?.qualityTier ?? resolveQualityTier());
     if (this._lastMsgRaw && this.el.msg && this.msgTtl > 0) {
       this.el.msg.textContent = locText(this._lastMsgRaw);
     }
     this.scoreboard.setOpen(!this.scoreboard.board.hidden);
-    const w = this.world;
-    if (this.el.diffBadge && w) {
-      const m = w.campaignState ? CAMPAIGN_MISSIONS[w.campaignState.missionId] : null;
-      const mutIcons = (!w.dailyChallenge && w.mutators?.length) ? ` · ${formatMutatorIcons(w.mutators)}` : '';
-      this.el.diffBadge.textContent = w.replaying
-        ? (isEn() ? `REPLAY · ${locText(w.mode?.name || '')}${mutIcons}` : `录像回放 · ${w.mode?.name || ''}${mutIcons}`)
-        : m
-          ? `${locText(m.act)} · ${locText(m.name)}`
-          : `${locText(w.mode?.name || '')}${mutIcons}`;
-      this.el.diffBadge.title = (!w.dailyChallenge && w.mutators?.length) ? formatMutatorLabels(w.mutators, isEn()) : '';
-    }
+    this.updateDiffBadge();
     this.timer = 5;
     this.update();
-    if (this.overlayShown && w?.winner && this.el.overlay && !this.el.overlay.classList.contains('hidden')) {
-      this.renderDebriefOverlay(w, this._debriefOutcomeMeta);
+    if (this.overlayShown && this.world?.winner && this.el.overlay && !this.el.overlay.classList.contains('hidden')) {
+      this.renderDebriefOverlay(this.world, this._debriefOutcomeMeta);
     }
+  }
+
+  setDiffBadgeContext(ctx = {}) {
+    this._diffBadgeCtx = ctx;
+    this.updateDiffBadge();
+  }
+
+  updateDiffBadge() {
+    const w = this.world;
+    if (!this.el.diffBadge || !w) return;
+    const ctx = this._diffBadgeCtx || {};
+    const m = ctx.mission || (w.campaignState ? CAMPAIGN_MISSIONS[w.campaignState.missionId] : null);
+    const modeKey = ctx.modeKey || w.mode?.id || w.mode?.key || '';
+    const modeName = w.mode?.name || '';
+    const mutIcons = (!w.dailyChallenge && w.mutators?.length) ? ` · ${formatMutatorIcons(w.mutators)}` : '';
+    const en = isEn();
+    if (w.replaying || ctx.isReplay) {
+      this.el.diffBadge.textContent = en
+        ? `REPLAY · ${locModeName(modeKey, locText(modeName))}${mutIcons}`
+        : `录像回放 · ${modeName}${mutIcons}`;
+    } else if (ctx.isLan) {
+      this.el.diffBadge.textContent = en
+        ? `LAN [${ctx.roomCode || ''}] · ${locModeName(modeKey, locText(modeName))}`
+        : `局域网 [${ctx.roomCode || ''}] · ${modeName}`;
+    } else if (w.dailyChallenge) {
+      this.el.diffBadge.textContent = en
+        ? `📅 DAILY ${w.dailyChallenge.dateKey} · ×${w.dailyChallenge.scoreMul}`
+        : `📅 每日挑战 ${w.dailyChallenge.dateKey} · ×${w.dailyChallenge.scoreMul}`;
+    } else if (m) {
+      this.el.diffBadge.textContent = `${locText(m.act)} · ${locText(m.name)}`;
+    } else {
+      const prefix = ctx.seatsLabel ? `${ctx.seatsLabel} · ` : '';
+      this.el.diffBadge.textContent = `${prefix}${locModeName(modeKey, locText(modeName))}${mutIcons}`;
+    }
+    this.el.diffBadge.title = (!w.dailyChallenge && w.mutators?.length) ? formatMutatorLabels(w.mutators, en) : '';
   }
 
   syncKeybindLabels() {
@@ -1503,12 +1536,27 @@ export class UI {
       return;
     }
     if (cmd === 'reverse') {
-      this.input.onKey({ key: 'u' }, true);
+      if (this.world.rift) {
+        this.input?.riftAction?.('rally');
+      } else {
+        const ids = this.input.selectedUnits().map(u => u.id);
+        if (ids.length) {
+          this.input.reverseMode = !this.input.reverseMode;
+          this.input.attackMove = false;
+          this.input.patrolMode = false;
+          this.input.updateCursorState?.();
+        }
+      }
       this.updateDock();
       return;
     }
     if (cmd === 'smoke') {
-      this.input.onKey({ key: 'z' }, true);
+      if (this.world.rift) {
+        this.input?.riftAction?.('blink');
+      } else {
+        const ids = this.input.selectedUnits().map(u => u.id);
+        if (ids.length) this.world.issueCommand(this.world.localSide, { type: 'smoke', ids });
+      }
       this.updateDock();
       return;
     }
@@ -2737,7 +2785,8 @@ export class UI {
     const adv = computeCounterAdvisor(this.world, this.world.localSide, { en: isEn() });
     el.hidden = !adv;
     if (!adv) { this._advSig = ''; return; }
-    const sig = `${adv.id}:${adv.text}:${adv.cta}:${adv.canAfford}`;
+    const actKey = adv.action ? `${adv.action.type || ''}:${adv.action.item || ''}:${adv.action.id ?? ''}` : '';
+    const sig = `${adv.id}:${adv.text}:${adv.cta}:${adv.canAfford}:${actKey}`;
     if (sig === this._advSig) return;
     this._advSig = sig;
     el.className = `tone-${adv.tone || 'amber'}${adv.canAfford ? '' : ' cant-afford'}`;
@@ -2790,7 +2839,7 @@ export class UI {
     if (!el) return;
     const alerts = collectTacticalAlerts(this.world, isEn());
     el.hidden = !alerts.length;
-    const sig = alerts.map(a => `${a.kind}:${a.label}:${a.id ?? ''}:${a.item ?? ''}`).join('|');
+    const sig = alerts.map(a => `${a.kind}:${a.label}:${a.id ?? ''}:${a.item ?? ''}:${a.x != null ? Math.round(a.x) : ''}:${a.y != null ? Math.round(a.y) : ''}`).join('|');
     if (this._alertSig === sig) return;
     this._alertSig = sig;
     if (!alerts.length) { el.innerHTML = ''; return; }
@@ -2822,7 +2871,7 @@ export class UI {
     // V87 新手特训卡 (#onboardCard) 可见时自动停靠画布右下角，杜绝左下角层级遮挡
     const obEl = typeof document !== 'undefined' ? document.getElementById('onboardCard') : null;
     el.classList.toggle('dock-right', !!(obEl && !obEl.hidden));
-    const sig = `${ent.id}:${data.hpText}:${data.shieldPct ?? ''}:${data.tags.map(t => t.text).join(',')}:${data.matchup?.label ?? ''}:${data.note}`;
+    const sig = `${isEn() ? 'e' : 'z'}:${ent.id}:${data.name}:${data.relLabel}:${data.hpText}:${data.shieldPct ?? ''}:${data.tags.map(t => t.text).join(',')}:${data.matchup?.label ?? ''}:${data.note}`;
     if (this._hoverSig === sig) return;
     this._hoverSig = sig;
     el.style.setProperty('--hc-col', data.color);
@@ -2984,7 +3033,7 @@ export class UI {
     el.classList.toggle('below-eva', evaOpen);
     el.classList.toggle('below-obj', !evaOpen && objOpen);
     el.classList.toggle('below-sw', !evaOpen && swOpen);
-    const selSig = rows.map(r => `${r.id}:${this.game.selection.has(r.id) ? 1 : 0}:${Math.round(r.hpPct / 3)}:${r.shieldPct ?? ''}:${r.shred}:${r.suppressed ? 1 : 0}:${r.skillReady ? 1 : 0}:${r.kills}`).join('|');
+    const selSig = rows.map(r => `${r.id}:${this.game.selection.has(r.id) ? 1 : 0}:${Math.round(r.hpPct / 3)}:${r.critical ? 1 : 0}:${r.shieldPct ?? ''}:${r.shred}:${r.suppressed ? 1 : 0}:${r.skillReady ? 1 : 0}:${r.kills}`).join('|');
     const sig = `${en}|${selSig}`;
     if (this._aceSig === sig) return;
     this._aceSig = sig;
@@ -3086,7 +3135,7 @@ export class UI {
         <div class="bb-cast-track"><i style="width:${boss.telegraph.pct}%"></i><span>⚠ ${esc(boss.telegraph.label)} · ${boss.telegraph.remSec}s · ${en ? '[X] Scatter / EMP Interrupt' : '[X] 智能散兵 / EMP 可打断'}</span></div>
         ${boss.canQuickEmp ? `<button type="button" class="bb-emp" data-boss-emp="1">⚡ ${en ? 'EMP [F3]' : 'EMP 打断 [F3]'}</button>` : ''}
       </div>` : '';
-    const portraitKey = boss.unitType === 'vanguard' || boss.unitType === 'titan' ? 'hero_allied' : 'hero_soviet';
+    const portraitKey = boss.unitType === 'vanguard' || boss.unitType === 'titan' ? 'hero_ally' : 'hero_soviet';
     el.innerHTML = `
       <div class="bb-ico">${portraitSvg(portraitKey)}</div>
       <div class="bb-main">
@@ -3111,7 +3160,7 @@ export class UI {
         if (e.target?.closest?.('[data-boss-emp]')) {
           e.stopPropagation();
           this.game.userPlay = true;
-          this.world.issueCommand(this.world.localSide, { type: 'power', powerId: 'emp', x: b.x, y: b.y });
+          this.world.issueCommand(this.world.localSide, { type: 'power', power: 'emp', x: b.x, y: b.y });
           this.renderer?.focusTarget?.(b.x, b.y, 1.1);
           this._bossSig = '';
           this.updateBossBar();
@@ -3206,6 +3255,7 @@ export function layoutTopCenterHud(doc) {
   const slowEl = doc.getElementById?.('slowMoBanner');
   const eventEl = doc.getElementById?.('eventPill');
   const bossEl = doc.getElementById?.('bossBar');
+  const alertEl = doc.getElementById?.('alertBanner');
   const aimEl = doc.getElementById?.('aimBanner');
   const dramaEl = doc.getElementById?.('dramaBanner');
   const objOpen = !!(objEl && !objEl.hidden);
@@ -3214,6 +3264,7 @@ export function layoutTopCenterHud(doc) {
   const slowOpen = !!(slowEl && !slowEl.hidden);
   const eventOpen = !!(eventEl && !eventEl.hidden);
   const bossOpen = !!(bossEl && !bossEl.hidden);
+  const alertOpen = !!(alertEl && !alertEl.hidden && alertEl.style?.display !== 'none' && String(alertEl.textContent || '').trim().length > 0);
   const aimOpen = !!(aimEl && !aimEl.hidden);
   const tops = {};
   let y = 10;
@@ -3254,6 +3305,12 @@ export function layoutTopCenterHud(doc) {
     if (bossEl.style) bossEl.style.top = `${bossTop}px`;
     tops.bossBar = bossTop;
     y = bossTop + ((bossEl.offsetHeight && bossEl.offsetHeight > 4) ? bossEl.offsetHeight : 74) + 6;
+  }
+  if (alertOpen) {
+    const alertTop = Math.max(10, y);
+    if (alertEl.style) alertEl.style.top = `${alertTop}px`;
+    tops.alertBanner = alertTop;
+    y = alertTop + ((alertEl.offsetHeight && alertEl.offsetHeight > 4) ? alertEl.offsetHeight : 32) + 6;
   }
   if (aimOpen) {
     const aimTop = Math.max(12, y);

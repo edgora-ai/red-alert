@@ -287,10 +287,12 @@ function disposeHangarModel(group) {
   const mats = new Set(), geos = new Set(), maps = new Set();
   group.traverse(m => {
     if (!m.isMesh) return;
-    if (m.geometry) geos.add(m.geometry);
-    if (m.material) {
-      if (m.material.map && !isHeroSharedTexture(m.material.map) && !m.material.map.userData?.shared) maps.add(m.material.map);
-      mats.add(m.material);
+    if (m.geometry && !m.geometry.userData?.shared) geos.add(m.geometry);
+    const list = Array.isArray(m.material) ? m.material : (m.material ? [m.material] : []);
+    for (const mat of list) {
+      if (!mat) continue;
+      if (mat.map && !isHeroSharedTexture(mat.map) && !mat.map.userData?.shared) maps.add(mat.map);
+      if (!mat.userData?.shared) mats.add(mat);
     }
   });
   maps.forEach(t => t.dispose());

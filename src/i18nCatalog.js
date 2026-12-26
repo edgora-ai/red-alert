@@ -521,6 +521,40 @@ export const EN_TEXT_MAP = {
   '敌军全灭': 'Enemy Forces Eliminated',
   '⚡ 侧背暴击!': '⚡ FLANK CRIT!',
   '⚡ 超导破甲!': '⚡ SUPERCONDUCT!',
+  '🛰 卫星扫描展开：目标区域视野揭开并反隐形（12s）': '🛰 Recon Scan active: target zone revealed & stealth detected (12s)',
+  '⚡ 电磁脉冲已引爆': '⚡ EMP Blast detonated',
+  '⚠ 我方部队遭到敌方电磁脉冲瘫痪！': '⚠ Warning: Allied forces stunned by enemy EMP!',
+  '该区域地形受阻，无法空降': 'Drop zone obstructed — cannot paradrop here',
+  '⚠ 侦测到敌方伞兵空降！': '⚠ Warning: Hostile paratroopers dropping!',
+  '✈ 双机超音速精导空袭已切入航线！': '✈ Supersonic Airstrike inbound on target corridor!',
+  '⚠ 警告：侦测到敌方超音速精导空袭俯冲！': '⚠ Warning: Hostile supersonic airstrike incoming!',
+  '🚀 喀秋莎饱和火箭炮击齐射已锁定目标区！': '🚀 Katyusha saturation rocket barrage locked on target!',
+  '⚠ 警告：敌方喀秋莎饱和炮击来袭！立即散开！': '⚠ Warning: Hostile Katyusha barrage incoming — SCATTER!',
+  '🛡 战术铁幕已展开（范围内无友方载具）': '🛡 Tactical Iron Curtain deployed (no allied vehicles in radius)',
+  '空天航母 10.5 格内无敌方目标': 'No hostile targets within 10.5 tiles of Meteor Carrier',
+  '前方地形受阻，无法布设地雷': 'Terrain obstructed — cannot deploy anti-armor mines here',
+  '建筑生产中…就绪后点击地图放置（可按右键取消）': 'Structure building… click terrain to place when ready (right-click cancel)',
+  '没有待放置的建筑：先在建造栏下单': 'No structure ready to place — queue one in the build bar first',
+  '大桥结构完好无损，无需维修': 'Bridge structure intact — no repairs needed',
+  '目标血量过高，无法占领（需低于50%）': 'Target HP too high to capture (must be below 50%)',
+  '⚡ 决战破局时刻启动！双倍节奏 + 中场 $1,200 补给箱已空投，一举终结战局！': '⚡ Sudden-Death Showdown! 2× pace + $1,200 midfield crate dropped — finish the fight!',
+  '⚠ 采矿线中断：矿车全部损失！战车工厂 → 驮马采矿车（$900）补线': '⚠ Mining halted: All Harvesters lost! Train a replacement ($900) at War Factory',
+  '⚠ 采矿线中断：60s 无矿石入账，检查矿车是否受阻（I 键定位矿车）': '⚠ Mining stalled: 60s with zero ore income — press [I] to inspect Harvesters',
+  '📡 雷达预警：侦测到敌方部队集结来袭，做好防御！': '📡 Radar Alert: Hostile assault wave converging — prepare defenses!',
+  '轨道动能炮充能完毕（V 键发射）': 'Superweapon fully charged — press [V] to fire!',
+  '⚠ 河谷大桥结构受损过半！继续轰炸将切断通路！': '⚠ River bridge below 50% integrity — further strikes will collapse the crossing!',
+  '⚠ 精炼厂全部被摧毁！矿车无法卸货，重建精炼厂恢复经济': '⚠ All Refineries destroyed! Rebuild a Refinery to resume ore income',
+  '矿车受阻，正在重新规划卸货路线': 'Harvester obstructed — rerouting back to Refinery',
+  '⚠ 矿车严重受阻，已就近调度并标记检查路线': '⚠ Harvester stuck — dispatched to nearest clear route',
+  '电力供应已恢复': 'Power grid restored — defenses & full build speed online',
+  '参战席位须为 2～8 个': 'Match requires 2–8 seats',
+  '本地对局最多支持一名真人': 'Local matches support at most 1 human player',
+  '请选择席位类型和电脑难度': 'Please choose seat role and AI difficulty',
+  '请选择阵营': 'Please select a faction',
+  '请选择 1～8 队': 'Please select Team 1–8',
+  '每个席位需要不同的颜色': 'Each seat must have a distinct color',
+  '请选择不同的出生点': 'Each seat must have a distinct spawn point',
+  '至少需要两支不同的队伍': 'At least two opposing teams are required',
 };
 
 export function translateZhToEn(text) {
@@ -690,7 +724,8 @@ export function translateZhToEn(text) {
     for (const [k, def] of Object.entries(UNITS)) if (def?.name === zhName) return EN_ITEMS[k] || zhName;
     for (const [k, def] of Object.entries(BUILDINGS)) if (def?.name === zhName) return EN_ITEMS[k] || zhName;
     for (const [k, def] of Object.entries(UPGRADES)) if (def?.name === zhName) return EN_ITEMS[k] || zhName;
-    return zhName;
+    const aliases = { '基洛夫空艇': 'Kirov Airship', '空天航母': 'Meteor Carrier', '陨星空天航母': 'Meteor Carrier' };
+    return aliases[zhName] || zhName;
   };
   const mTrained = text.match(/^(.+?)\s+训练完成$/);
   if (mTrained) return `${enItemByZh(mTrained[1])} trained`;
@@ -698,8 +733,47 @@ export function translateZhToEn(text) {
   if (mQueuedBld) return `${enItemByZh(mQueuedBld[1])} queued — click map to deploy when ready`;
   const mBldReady = text.match(/^(.+?)\s+已就绪，点击地图放置$/);
   if (mBldReady) return `${enItemByZh(mBldReady[1])} ready — click map to deploy`;
-  const mTechDone = text.match(/^(.+?)\s+研发完成[！!]?$/);
-  if (mTechDone) return `${enItemByZh(mTechDone[1])} research complete!`;
+  const mTechDone = text.match(/^(.+?)\s+研发完成(?:：(.*))?[！!]?$/);
+  if (mTechDone) {
+    let upKey = null;
+    for (const [k, def] of Object.entries(UPGRADES)) if (def?.name === mTechDone[1]) { upKey = k; break; }
+    const upNameEn = upKey ? (EN_ITEMS[upKey] || mTechDone[1]) : enItemByZh(mTechDone[1]);
+    const upDescEn = upKey && EN_UPGRADE_DESC[upKey] ? `: ${EN_UPGRADE_DESC[upKey]}` : '';
+    return `${upNameEn} research complete${upDescEn}!`;
+  }
+  const mPowerCd = text.match(/^(.+?)充能中（(\d+)s）$/);
+  if (mPowerCd) {
+    const pEn = Object.values(EN_POWERS).find(p => p.zh === mPowerCd[1])?.name;
+    const byZh = { '卫星扫描': 'Recon Scan', '电磁脉冲': 'EMP Blast', '前沿空降': 'Paradrop', '精导空袭': 'Airstrike', '战术铁幕': 'Iron Curtain', '喀秋莎齐射': 'Katyusha Barrage' };
+    return `${pEn || byZh[mPowerCd[1]] || 'Support Power'} recharging (${mPowerCd[2]}s)`;
+  }
+  const mPowerReady = text.match(/^✦ 指挥官支援「(.+?)」充能就绪（(.+?)）$/);
+  if (mPowerReady) {
+    const byZh = { '卫星扫描': 'Recon Scan', '电磁脉冲': 'EMP Blast', '前沿空降': 'Paradrop', '精导空袭': 'Airstrike', '战术铁幕': 'Iron Curtain', '喀秋莎齐射': 'Katyusha Barrage' };
+    return `✦ Support Power "${byZh[mPowerReady[1]] || mPowerReady[1]}" READY (${mPowerReady[2]})`;
+  }
+  const mEmpHits = text.match(/^⚡ 电磁脉冲命中 (\d+) 个机械\/炮塔目标（瘫痪 ([\d.]+)s）$/);
+  if (mEmpHits) return `⚡ EMP Blast disabled ${mEmpHits[1]} mechanical/turret targets (${mEmpHits[2]}s stun)`;
+  const mPara = text.match(/^🪂 前沿空降已部署 (\d+) 名步兵！$/);
+  if (mPara) return `🪂 Paradrop deployed ${mPara[1]} infantry squads!`;
+  const mCurtain = text.match(/^🛡 战术铁幕已覆盖 (\d+) 辆载具（(\d+)s 减伤 (\d+)%）$/);
+  if (mCurtain) return `🛡 Tactical Iron Curtain shielded ${mCurtain[1]} vehicles (${mCurtain[2]}s · -${mCurtain[3]}% dmg)`;
+  const mCrateDrop = text.match(/^📦 战术补给箱已空投至中场（×(\d+)）！派部队抢夺获取强化$/);
+  if (mCrateDrop) return `📦 Tactical Supply Crates dropped midfield (×${mCrateDrop[1]}) — send units to claim!`;
+  const mMineCd = text.match(/^💣 布雷冷却中（剩余 (\d+)s）$/);
+  if (mMineCd) return `💣 Anti-Armor Mines recharging (${mMineCd[1]}s)`;
+  const mMineCost = text.match(/^资金不足：布设反装甲雷场需要 \$(\d+)$/);
+  if (mMineCost) return `Insufficient credits: Anti-Armor Minefield requires $${mMineCost[1]}`;
+  const mMinePlant = text.match(/^💣 已布设 (\d+) 枚潜伏反装甲地雷/);
+  if (mMinePlant) return `💣 Deployed ${mMinePlant[1]} concealed Anti-Armor Mines (195 HE + 1.8s tread slow)`;
+  const mAidLow = text.match(/^资金不足，无法向盟友援助 \$(\d+)$/);
+  if (mAidLow) return `Insufficient credits to transfer $${mAidLow[1]} to ally`;
+  const mEngFix = text.match(/^🔧 工程师紧急抢修 (.+?)（\+(\d+) HP）$/);
+  if (mEngFix) return `🔧 Engineer emergency-repaired ${enItemByZh(mEngFix[1])} (+${mEngFix[2]} HP)`;
+  const mAirSpot = text.match(/^⚠ 侦测到敌方(.+?)！部署防空火力！$/);
+  if (mAirSpot) return `⚠ Hostile ${enItemByZh(mAirSpot[1])} detected! Deploy anti-air defenses!`;
+  const mRemnant = text.match(/^📍 敌军残部位置已标定（小地图红圈），(.+)！$/);
+  if (mRemnant) return `📍 Remaining hostile remnants marked on minimap — finish them off!`;
   const mFogTurret = text.match(/^⚠ 目标区域疑似有 (\d+) 座敌方防御塔/);
   if (mFogTurret) return `⚠ Intel: ~${mFogTurret[1]} hostile turrets near target (in Fog)`;
   if (text.includes('我方部队遭到攻击')) return 'Warning: Our forces are under attack!';

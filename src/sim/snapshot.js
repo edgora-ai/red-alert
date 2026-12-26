@@ -76,6 +76,10 @@ export function serializeMatch(match, camera = null) {
     bonusDone: !!match.campaign.bonusDone,
     initEnemyNpowers: match.campaign.initEnemyNpowers || 0,
     initEnemyFlagships: match.campaign.initEnemyFlagships || 0,
+    prologueBunkerId: match.campaign.prologueBunkerId ?? null,
+    initWrecks: match.campaign.initWrecks || 0,
+    urbanBunkerIds: [...(match.campaign.urbanBunkerIds || [])],
+    initArcticBosses: match.campaign.initArcticBosses || 0,
   } : null;
 
   const survival = match.survival ? {
@@ -85,6 +89,7 @@ export function serializeMatch(match, camera = null) {
     nextWaveTick: match.survival.nextWaveTick,
     waveSpawnedCount: match.survival.waveSpawnedCount,
     perks: [...(match.survival.perks || [])],
+    queuedPerkWaves: [...(match.survival.queuedPerkWaves || [])],
   } : null;
 
   const commanders = (match.commanders || []).map(c => ({
@@ -99,6 +104,10 @@ export function serializeMatch(match, camera = null) {
     waveCd: c.waveCd,
     trickle: c.trickle,
     defendCd: c.defendCd,
+    savingUlt: c.savingUlt || null,
+    introTauntSent: !!c.introTauntSent,
+    expandTarget: c.expandTarget ? clonePlain(c.expandTarget) : null,
+    amphibState: c.amphibState ? clonePlain(c.amphibState) : null,
   }));
 
   const secs = Math.floor(w.tickCount / TICK_RATE);
@@ -151,6 +160,10 @@ export function serializeMatch(match, camera = null) {
     rewards,
     campaign,
     campaignState: w.campaignState ? clonePlain(w.campaignState) : null,
+    campaignProfile: w.campaignProfile ? clonePlain(w.campaignProfile) : null,
+    xpBonusMul: w.xpBonusMul ? clonePlain(w.xpBonusMul) : null,
+    fallenHeroes: clonePlain(w.fallenHeroes || []),
+    chronicle: clonePlain(w.chronicle || []),
     survival,
     survivalState: w.survivalState ? clonePlain(w.survivalState) : null,
     survivalMods: w.survivalMods ? clonePlain(w.survivalMods) : null,
@@ -194,6 +207,7 @@ export function deserializeMatch(snap) {
     graceMul: snap.graceMul ?? 1,
     limit: 0,
     mission: snap.missionId || null,
+    campaignProfile: snap.campaignProfile ? clonePlain(snap.campaignProfile) : null,
   });
   const w = match.world;
   w.timeLimit = snap.timeLimit || 0;
@@ -240,11 +254,22 @@ export function deserializeMatch(snap) {
     }
   }
 
-  // 恢复剩余矿脉与探索迷雾
+  // 恢复剩余矿脉与探索迷雾，并同步矿格瓦片状态（杜绝已采空矿格读档后复活成幽灵矿阻挡建造）
   w.ore.fill(0);
   for (let i = 0; i < (snap.oreSparse?.length || 0); i += 2) {
     w.ore[snap.oreSparse[i]] = snap.oreSparse[i + 1];
   }
+  let oreTilesChanged = false;
+  for (let i = 0; i < w.tiles.length; i++) {
+    if (w.tiles[i] === T.ORE && w.ore[i] <= 0) {
+      w.tiles[i] = T.GRASS;
+      oreTilesChanged = true;
+    } else if (w.ore[i] > 0 && w.tiles[i] === T.GRASS) {
+      w.tiles[i] = T.ORE;
+      oreTilesChanged = true;
+    }
+  }
+  if (oreTilesChanged) w.terrainVersion++;
   w.fog.fill(0);
   for (const idx of (snap.explored || [])) w.fog[idx] = 1;
 
@@ -269,8 +294,19 @@ export function deserializeMatch(snap) {
     match.campaign.bonusDone = !!snap.campaign.bonusDone;
     match.campaign.initEnemyNpowers = snap.campaign.initEnemyNpowers || 0;
     match.campaign.initEnemyFlagships = snap.campaign.initEnemyFlagships || 0;
+    if (snap.campaign.prologueBunkerId != null) match.campaign.prologueBunkerId = snap.campaign.prologueBunkerId;
+    if (snap.campaign.initWrecks != null) match.campaign.initWrecks = snap.campaign.initWrecks;
+    if (Array.isArray(snap.campaign.urbanBunkerIds)) match.campaign.urbanBunkerIds = [...snap.campaign.urbanBunkerIds];
+    if (snap.campaign.initArcticBosses != null) match.campaign.initArcticBosses = snap.campaign.initArcticBosses;
   }
   w.campaignState = snap.campaignState ? clonePlain(snap.campaignState) : null;
+  if (snap.campaignProfile) {
+    w.campaignProfile = clonePlain(snap.campaignProfile);
+    if (match.campaign) match.campaign.profile = w.campaignProfile;
+  }
+  if (snap.xpBonusMul) w.xpBonusMul = clonePlain(snap.xpBonusMul);
+  if (Array.isArray(snap.fallenHeroes)) w.fallenHeroes = clonePlain(snap.fallenHeroes);
+  if (Array.isArray(snap.chronicle)) w.chronicle = clonePlain(snap.chronicle);
   if (snap.survival && match.survival) {
     match.survival.wave = snap.survival.wave || 0;
     match.survival.wavesCleared = snap.survival.wavesCleared || 0;
@@ -278,6 +314,7 @@ export function deserializeMatch(snap) {
     match.survival.nextWaveTick = snap.survival.nextWaveTick || 0;
     match.survival.waveSpawnedCount = snap.survival.waveSpawnedCount || 0;
     match.survival.perks = [...(snap.survival.perks || [])];
+    if (Array.isArray(snap.survival.queuedPerkWaves)) match.survival.queuedPerkWaves = [...snap.survival.queuedPerkWaves];
   }
   w.survivalState = snap.survivalState ? clonePlain(snap.survivalState) : null;
   if (snap.survivalMods) w.survivalMods = clonePlain(snap.survivalMods);

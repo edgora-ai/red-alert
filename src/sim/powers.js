@@ -330,10 +330,10 @@ export function applyCrateReward(world, picker, crate, forcedRoll = null) {
     msg = '📦 抢获超频核心：周边友军射速与机动飙升 15 秒！';
   }
   world.fx.push({ type: 'pulse', side, x: crate.x, y: crate.y, r: 2.6, ttl: 18, max: 18 });
+  addSurge(world, 18, crate.x, crate.y, side);
   if (side === world.humanSide) {
     world.fx.push({ type: 'text', text: label, color: '#ffd866', x: crate.x, y: crate.y - 0.6, ttl: 80, max: 80 });
     world.messages.push({ side, text: msg, ttl: 150 });
-    addSurge(world, 18, crate.x, crate.y);
   }
   world.events.push({ type: 'cratePickup', side, x: crate.x, y: crate.y });
   return roll;
@@ -733,6 +733,9 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
       }
       castAny = true;
     }
+  }
+  if (castAny && world.stats?.[side]) {
+    world.stats[side].powersUsed = (world.stats[side].powersUsed || 0) + 1;
   }
   return castAny;
 }

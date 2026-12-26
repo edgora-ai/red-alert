@@ -140,8 +140,9 @@ export class Minimap {
       ctx.stroke();
     }
 
-    // PR #36 燃烧中的野火林带（琥珀橙火点，在迷雾覆盖前绘制遵循视野规则）
+    // PR #36 燃烧中的野火林带（严守战争迷雾，未侦察区域绝不透视敌方纵火点）
     for (const wf of w.wildfires ?? []) {
+      if (!(w.observing || w.replaying) && (!w.inBounds(wf.tx, wf.ty) || w.fog[w.idx(wf.tx, wf.ty)] !== 2)) continue;
       const fx = (wf.tx + 0.5) * s, fy = (wf.ty + 0.5) * s;
       ctx.fillStyle = '#ff7b24';
       ctx.fillRect(fx - 1.4, fy - 1.4, 2.8, 2.8);
@@ -310,6 +311,11 @@ export class Minimap {
       // 按阵营与种类聚合成清晰的空袭/炮击打击标圈（避免 8 发火箭把小地图画糊）
       const groups = new Map();
       for (const st of w.airStrikes) {
+        const hostileSt = !w.spectating && w.hostile(w.localSide, st.side);
+        if (hostileSt && !(w.observing || w.replaying)) {
+          const sx = Math.floor(st.x), sy = Math.floor(st.y);
+          if (!w.inBounds(sx, sy) || w.fog[w.idx(sx, sy)] !== 2) continue;
+        }
         const key = `${st.side}:${st.kind || 'air'}`;
         const g = groups.get(key) || { side: st.side, kind: st.kind, x: 0, y: 0, n: 0, r: st.splash || 2.5 };
         g.x += st.x; g.y += st.y; g.n++;

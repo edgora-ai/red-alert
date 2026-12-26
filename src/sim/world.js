@@ -77,7 +77,7 @@ export class World {
       kills: 0, lost: 0, built: 0, spent: 0, mined: 0, superFired: 0, killsValue: 0,
       flankCrits: 0, shatters: 0, interrupts: 0, retreats: 0, suppressions: 0,
     }));
-    this.upgrades = this.perSide(() => ({ fire: 1, armor: 1, speed: 1, mine: 1, owned: new Set(), wf: {} }));
+    this.upgrades = this.perSide(() => ({ fire: 1, armor: 1, barmor: 1, speed: 1, mine: 1, owned: new Set(), wf: {} }));
     this.tickCount = 0;
     this.winner = null;
     this.seed = seed;
@@ -445,6 +445,12 @@ export class World {
       case 'surge': return triggerSurge(this, side);
       case 'pickChoice': return pickTacticalChoice(this, side, cmd.id);
       case 'nextWave': return side === this.humanSide && this._survival ? this._survival.callNextWaveEarly() : false;
+      case 'onboardBonus': {
+        if (this._onboardBonusClaimed || (side !== this.humanSide && !this.isHumanSeat(side))) return false;
+        this._onboardBonusClaimed = true;
+        this.credits[side] = (this.credits[side] || 0) + (Number(cmd.amount) || 300);
+        return true;
+      }
       case 'blink': case 'field': case 'nova': return castRiftSkill(this, side, cmd);
     }
   }
@@ -1612,9 +1618,10 @@ export class World {
       const up = UPGRADES[item];
       if (up.effect === 'wfire') {
         const wf = this.upgrades[b.side].wf;
-        for (const wk of up.affects) wf[wk] = up.value;
+        for (const wk of up.affects) wf[wk] = (wf[wk] ?? 1) * up.value;
       } else if (up.effect !== 'super') {
-        this.upgrades[b.side][up.effect] = up.value;
+        const cur = this.upgrades[b.side][up.effect];
+        this.upgrades[b.side][up.effect] = ((Number.isFinite(cur) && cur > 0) ? cur : 1) * up.value;
       }
       this.upgrades[b.side].owned.add(item);
       b.queue.shift(); b.progress = 0;
@@ -1797,6 +1804,8 @@ export class World {
       // 玩法模式占领奖金 + 战略油井首次占领启动奖金 (+$500)
       const bonus = (wasNeutral ? (this.mode?.captureBonus || 0) : 0) + (wasNeutral ? (bDef.captureBonus || 0) : 0);
       if (bonus) this.credits[u.side] += bonus;
+      // 确定性锁步：对全部真人席无条件充能战术狂热（显式传 u.side，不依赖客户端本地 humanSide）
+      addSurge(this, 22, t.x, t.y, u.side);
       if (u.side === this.humanSide) {
         const fxTxt = t.type === 'derrick' && bonus ? `🛢 油井启用 +$${bonus}`
           : t.type === 'uplink' ? '🛰 卫星站上线!'
@@ -1812,7 +1821,6 @@ export class World {
               : `${wasNeutral ? '已占领中立' : '已占领敌方'}${label}！`;
         this.messages.push({ side: u.side, text: msgTxt, ttl: 165 });
         this.events.push({ type: 'capture' });
-        addSurge(this, 22, t.x, t.y);
         if (t.type === 'derrick' || t.type === 'uplink' || t.type === 'hospital') {
           const enLabel = t.type === 'derrick' ? 'Oil Derrick' : t.type === 'uplink' ? 'Tech Uplink' : 'Field Hospital';
           recordChronicle(this, 'capture', {

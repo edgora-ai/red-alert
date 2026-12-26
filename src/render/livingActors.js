@@ -6,6 +6,7 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { T, UNITS } from '../config.js';
+import { visibleToPlayer } from '../sim/visibility.js';
 import { isEn } from '../i18n.js';
 
 const CELL_SIZE = 8;
@@ -195,7 +196,7 @@ export class LivingActor {
   emitSound(ctx, foleyKind, opts = {}) {
     if (this.soundCd > 0 && !opts.force) return false;
     this.soundCd = opts.cd ?? 0.35;
-    ctx?.sound?.playFoley?.(foleyKind, { x: this.x, y: this.z, gain: opts.gain ?? 1, cam: ctx?.cam || null });
+    ctx?.sound?.playFoley?.(foleyKind, { x: opts.x ?? this.x, y: opts.y ?? this.z, gain: opts.gain ?? 1, cam: ctx?.cam || null });
     return true;
   }
 
@@ -313,7 +314,7 @@ export class FoliageActor extends InstancedActor {
         vx: Math.cos(a) * 0.9,
         vy: 0.45 + (i % 3) * 0.25,
         vz: Math.sin(a) * 0.9,
-        gravity: 1.4,
+        grav: -1.4,
         life: 0.85,
         size: isSnow ? 0.14 : 0.12,
         sizeEnd: 0.04,
@@ -641,6 +642,7 @@ export class BuildingActor extends LivingActor {
   onUpdate(dt, t, ctx) {
     const e = ctx?.world?.entities?.get(this.entityId);
     if (!e || e.dead || !this.rec?.group) { this.alive = false; return; }
+    if (ctx.world && !(ctx.world.observing || ctx.world.replaying) && !visibleToPlayer(ctx.world, e)) return;
     this.x = e.x;
     this.z = e.y;
 
@@ -737,6 +739,7 @@ export class CombatUnitActor extends LivingActor {
   onUpdate(dt, t, ctx) {
     const e = ctx?.world?.entities?.get(this.entityId);
     if (!e || e.dead || !this.rec?.group) { this.alive = false; return; }
+    if (ctx.world && !(ctx.world.observing || ctx.world.replaying) && !visibleToPlayer(ctx.world, e)) return;
     this.x = e.x;
     this.z = e.y;
 
@@ -884,7 +887,7 @@ export class EnvironmentReactor extends LivingActor {
             vx: Math.cos(a) * (0.65 + (i % 3) * 0.35),
             vy: (ev.big ? 3.8 : 2.3) + (i % 4) * 0.45,
             vz: Math.sin(a) * (0.65 + (i % 3) * 0.35),
-            gravity: 6.2,
+            grav: -6.2,
             life: 0.78,
             size: ev.big ? 0.34 : 0.22,
             sizeEnd: 0.68,
@@ -894,7 +897,7 @@ export class EnvironmentReactor extends LivingActor {
           });
         }
         ctx?.waterRipples?.spawn?.(ev.x, ev.z, ev.big ? 2.8 : 1.6);
-        this.emitSound(ctx, 'waterSplash', { gain: ev.big ? 0.95 : 0.6, cd: 0.25 });
+        this.emitSound(ctx, 'waterSplash', { x: ev.x, y: ev.z, gain: ev.big ? 0.95 : 0.6, cd: 0.25 });
       }
     }
   }

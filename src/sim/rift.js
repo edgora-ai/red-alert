@@ -125,6 +125,7 @@ export function pickRiftModule(w, side, id) {
   const owned = r.modules?.[side];
   if (!owned || owned.includes(id)) return false;
   const pending = r.pendingModule?.[side];
+  if (w.multiHuman && w.isHumanSeat(side) && !pending) return false;
   if (pending && !pending.choices.includes(id)) return false;
   owned.push(id);
   if (r.pendingModule) r.pendingModule[side] = null;
@@ -160,10 +161,12 @@ function checkModuleOffers(w) {
     }
     const choices = pool.slice(0, 3);
     if (!choices.length) continue;
-    if (side === w.humanSide) {
+    if (w.isHumanSeat(side)) {
       r.pendingModule[side] = { tier: r.moduleTier[side], choices };
-      w.messages.push({ side, text: `✦ 白隼战术模组解锁（阶段 ${r.moduleTier[side]}）：在下方三选一强化`, ttl: 180 });
-      w.events.push({ type: 'novaReady' });
+      if (side === w.humanSide) {
+        w.messages.push({ side, text: `✦ 白隼战术模组解锁（阶段 ${r.moduleTier[side]}）：在下方三选一强化`, ttl: 180 });
+        w.events.push({ type: 'novaReady' });
+      }
     } else {
       pickRiftModule(w, side, choices[Math.floor(w.rng() * choices.length)]);
     }

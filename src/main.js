@@ -17,6 +17,7 @@ import { factionDoctrines, getDoctrine, defaultDoctrineForFaction } from './sim/
 import { parseMutatorsParam, formatMutatorIcons, formatMutatorLabels, buildSeedShareQuery } from './sim/mutators.js';
 import { loadCareer, CAREER_MEDALS, upgradeTalent, resetTalents, loadCampaignProfile, saveCampaignProfile, resetCampaignProfile } from './progression.js';
 import { presetSeats } from './sim/roster.js';
+import { visibleToPlayer } from './sim/visibility.js';
 import { setupLobby, describeSeats } from './render/lobby.js';
 import { setupLanLobby, updateLanHudBadge } from './render/lanLobby.js';
 import { Renderer } from './render/renderer.js';
@@ -154,6 +155,10 @@ game.onMatchEnded = () => {
     saveCampaignProfile(archived);
     renderCampaignDossier();
   }
+  if (lockstep) {
+    lanLobby?.client?.sendMatchEnd?.();
+    lanLobby?.resetMatchFlag?.();
+  }
   if (!replayRecorder || world?.replaying) return lastFinishedReplay;
   replayRecorder.stop();
   lastFinishedReplay = replayRecorder.finalize();
@@ -220,9 +225,9 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
     else renderer = new Renderer(canvas, world, camera, game);
     if (renderer) renderer.sound = sound;
     const todParam = params.get('tod') || world.dailyChallenge?.tod || mission?.tod;
-    if (todParam) renderer.setTimeOfDay(todParam);
+    if (todParam) renderer.setTimeOfDay(todParam, !!params.get('tod'));
     const weatherParam = params.get('weather') || world.dailyChallenge?.weather || mission?.weather;
-    if (weatherParam) renderer.setWeather(weatherParam);
+    if (weatherParam) renderer.setWeather(weatherParam, !!params.get('weather'));
   } catch (e) { showFatal(e.message); console.error(e); }
 
   try {
@@ -257,17 +262,14 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   window.__dbg = { world, game, camera, renderer, input, sound, ui, drama, onboarding, ai, commanders, match, replayPlayer, lockstep, lanLobby };
   const mode = GAME_MODES[modeKey] ?? world.mode ?? GAME_MODES.classic;
   if (ui) {
-    const mutIcons = (!world.dailyChallenge && world.mutators?.length) ? ` · ${formatMutatorIcons(world.mutators)}` : '';
-    ui.el.diffBadge.textContent = isReplay
-      ? (isEn() ? `REPLAY · ${locText(mode.name)}${mutIcons}` : `录像回放 · ${mode.name}${mutIcons}`)
-      : isLan
-        ? (isEn() ? `LAN [${roomCode || ''}] · ${locModeName(modeKey, mode.name)}` : `局域网 [${roomCode || ''}] · ${mode.name}`)
-        : world.dailyChallenge
-          ? (isEn() ? `📅 DAILY ${world.dailyChallenge.dateKey} · ×${world.dailyChallenge.scoreMul}` : `📅 每日挑战 ${world.dailyChallenge.dateKey} · ×${world.dailyChallenge.scoreMul}`)
-          : mission
-            ? `${locText(mission.act)} · ${locText(mission.name)}`
-            : `${describeSeats(world.seats)} · ${locModeName(modeKey, mode.name)}${mutIcons}`;
-    ui.el.diffBadge.title = (!world.dailyChallenge && world.mutators?.length) ? formatMutatorLabels(world.mutators, isEn()) : '';
+    ui.setDiffBadgeContext({
+      modeKey,
+      isReplay,
+      isLan,
+      roomCode,
+      mission,
+      seatsLabel: describeSeats(world.seats),
+    });
   }
   updateLanHudBadge(document.getElementById('lanHudBadge'), {
     active: !!isLan, rttMs: lanLobby?.client?.rttMs, waiting: false, syncOk: true, roomCode,
@@ -292,19 +294,22 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   return { ai };
 }
 
-function startLanMatch({ config, localSide, roomCode }) {
+function startLanMatch({ config = {}, seed, seats, localSide, roomCode }) {
   lockstep?.destroy?.();
   lockstep = null;
   replayPlayer = null;
   lastFinishedReplay = null;
+  activeDailyChallenge = null;
   lanRoomCode = roomCode || '';
+  const resolvedSeed = seed ?? config.seed;
+  const resolvedSeats = seats ?? config.seats;
   const modeKey = config.modeKey || 'classic';
   const mode = GAME_MODES[modeKey] ?? GAME_MODES.classic;
   const builtMatch = createMatch({
-    seed: config.seed,
+    seed: resolvedSeed,
     map: config.map || 'standard',
     mode,
-    seats: config.seats,
+    seats: resolvedSeats,
     fund: config.fund ?? 5000,
     graceMul: config.graceMul ?? 1,
     limit: config.limit ?? 'auto',
@@ -312,12 +317,13 @@ function startLanMatch({ config, localSide, roomCode }) {
     localSide,
   });
   // 先挂录像再挂锁步：锁步执行各席权威指令时自动入录，完局可回放整局联机大战！
-  replayRecorder = attachReplayRecorder(builtMatch, { ...config, modeKey, allowMultiHuman: true });
+  replayRecorder = attachReplayRecorder(builtMatch, { ...config, seed: resolvedSeed, seats: resolvedSeats, modeKey, allowMultiHuman: true });
   lockstep = createLockstepController({
     match: builtMatch,
     localSide,
     sendTurn: payload => lanLobby?.client?.sendTurn(payload),
     onTakeover: (side, seat) => {
+      replayRecorder?.recordTakeover?.(side);
       builtMatch.world.messages.push({
         side: builtMatch.world.localSide,
         text: isEn()
@@ -387,8 +393,7 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
   const appliedTalents = careerTalents && totalTalentPoints(careerTalents) > 0 ? careerTalents : null;
 
   const campaignProfile = (mission && !dailyChallenge && !isHeadless && !isDemo) ? loadCampaignProfile() : null;
-  const docParam = params.get('doctrine');
-  const activeDoc = (!dailyChallenge && (!isHeadless || docParam) && !isDemo) ? (docParam || selectedDoctrine) : null;
+  const activeDoc = (!dailyChallenge && !mode.campaign && (!isHeadless || !!params.get('doctrine')) && !isDemo) ? selectedDoctrine : null;
   const builtMatch = restored?.match ?? createMatch({
     seed, map: mapKey, mode, fund, graceMul, seats, limit: limitVal, mission: mission?.id,
     dailyChallenge: dailyChallenge || null,
@@ -402,6 +407,7 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
       seed, map: mapKey, modeKey, fund, graceMul, limit: limitVal, mission: mission?.id,
       dailyChallenge: dailyChallenge || null,
       talents: appliedTalents,
+      campaignProfile,
       doctrine: activeDoc,
       mutators: selectedMutators,
     })
@@ -559,8 +565,11 @@ techTreePanel?.addEventListener('click', e => {
 const soundBtn = document.getElementById('soundBtn');
 let closeDeployment = null;
 function syncSoundButton() {
-  soundBtn.setAttribute('aria-pressed', String(!!sound?.settings.muted));
-  soundBtn.title = sound?.settings.muted ? '开启声音' : '静音';
+  const muted = !!sound?.settings.muted;
+  soundBtn.setAttribute('aria-pressed', String(muted));
+  const label = isEn() ? (muted ? 'Unmute Audio' : 'Mute Audio') : (muted ? '开启声音' : '静音');
+  soundBtn.title = label;
+  soundBtn.setAttribute('aria-label', label);
 }
 syncSoundButton();
 soundBtn.onclick = () => {
@@ -799,6 +808,17 @@ if (graceParam && document.querySelector(`.grace-btn[data-grace="${graceParam}"]
 const factionParam = params.get('faction');
 if (factionParam && document.querySelector(`.faction-btn[data-faction="${factionParam}"]`)) {
   document.querySelector(`.faction-btn[data-faction="${factionParam}"]`).click();
+}
+const doctrineParam = params.get('doctrine');
+if (doctrineParam && getDoctrine(doctrineParam)) {
+  const spec = getDoctrine(doctrineParam);
+  if (!factionParam && spec.faction && document.querySelector(`.faction-btn[data-faction="${spec.faction}"]`)) {
+    document.querySelector(`.faction-btn[data-faction="${spec.faction}"]`).click();
+  }
+  selectedDoctrine = doctrineParam;
+  if (spec.showcase) { showcaseKind = spec.showcase; manualShowcase = true; }
+  const curFac = (lobby.seats.find(s => s.role === 'human') ?? lobby.seats[0])?.faction === 'enemy' ? 'enemy' : 'player';
+  renderDoctrinePicker(curFac, !!GAME_MODES[modeSel]?.campaign);
 }
 const mutParam = parseMutatorsParam(params.get('mut'));
 if (mutParam.length) {
@@ -1047,6 +1067,8 @@ function switchLanguage(nextLang = null, audition = false) {
   saveUserSettings({ lang });
   sound?.setLang?.(lang);
   syncCareerBadge();
+  syncSoundButton();
+  syncResumeMeta();
   renderDailyCard();
   renderCampaignDossier();
   if (careerDialog?.open) renderCareerDialog();
@@ -1158,6 +1180,10 @@ function syncReplayBar() {
 function startReplay(replay) {
   const player = createReplayPlayer(replay);
   if (!player) return false;
+  lockstep?.destroy?.();
+  lockstep = null;
+  lanRoomCode = null;
+  lanLobby?.resetMatchFlag?.();
   replayRecorder = null;
   replayPlayer = player;
   replaySpeedIdx = 1;
@@ -1288,6 +1314,18 @@ lanLobby = setupLanLobby({
       world.messages.push({ side: world.localSide, text: `💬 ${msg.from}: ${msg.text}`, ttl: 180 });
     }
   },
+  onDisconnect: () => {
+    if (lockstep && world && !world.winner) {
+      updateLanHudBadge(document.getElementById('lanHudBadge'), {
+        active: true, rttMs: null, waiting: false, syncOk: false, roomCode: lanRoomCode,
+      });
+      world.messages.push({
+        side: world.localSide,
+        text: isEn() ? '⚠ LAN connection lost — match paused waiting for host' : '⚠ 局域网连接已断开！当前对局已中断同步，请返回大厅重连',
+        ttl: 360,
+      });
+    }
+  },
 });
 const lanCodeParam = params.get('lan');
 const lanWsParam = params.get('ws');
@@ -1302,6 +1340,7 @@ game.onToggleLang = (audition = true) => switchLanguage(null, audition);
 const langBtn = document.getElementById('langBtn');
 if (langBtn) langBtn.onclick = () => switchLanguage(null, true);
 applyDomLanguage(getLang());
+syncSoundButton();
 refreshHelpManual(getLang(), game.keybinds);
 syncCareerBadge();
 renderDailyCard();
@@ -1318,13 +1357,18 @@ for (const btn of document.querySelectorAll('.mission-btn[data-mission]')) {
 // 大厅检测未完成的本地存档：有则展示「继续上次战局」快捷入口
 const savedSnap = loadSnapshotFromStorage();
 const resumeBtn = document.getElementById('resumeBtn');
+function syncResumeMeta() {
+  const metaEl = document.getElementById('resumeMeta');
+  if (!metaEl || !savedSnap) return;
+  const modeDef = GAME_MODES[savedSnap.modeKey];
+  const modeLabel = isEn()
+    ? locModeName(savedSnap.modeKey, modeDef?.name ? locText(modeDef.name) : 'SAVED MATCH')
+    : (savedSnap.meta?.label || modeDef?.name || '未完成战局');
+  metaEl.textContent = `${modeLabel} · ${savedSnap.meta?.clock || '00:00'}`;
+}
 if (resumeBtn && savedSnap) {
   resumeBtn.hidden = false;
-  const metaEl = document.getElementById('resumeMeta');
-  if (metaEl) {
-    const modeLabel = isEn() ? (GAME_MODES[savedSnap.modeKey]?.nameEn || 'SAVED MATCH') : (savedSnap.meta?.label || '未完成战局');
-    metaEl.textContent = `${modeLabel} · ${savedSnap.meta?.clock || '00:00'}`;
-  }
+  syncResumeMeta();
   resumeBtn.onclick = e => {
     try {
       if (e.isTrusted) sound?.unlock();
@@ -1464,14 +1508,25 @@ function boot() {
         }
       }
 
-      // 音频与战场戏剧播报：消费事件（空间化）+ 场景声景/烈度/配乐驱动
+      // 音频与战场戏剧播报：先按战争迷雾过滤敌方空间事件，杜绝听声辩位透视黑雾！
       if (sound && world) {
+        sound.setSuspended(game.paused || document.visibilityState === 'hidden');
         if (world.winner) sound.musicPaused = true; // 胜负已分：战斗配乐淡出，把舞台留给胜负 jingle
         drama?.consumeEvents(world.events, world);
         drama?.update(dt);
-        if (renderer?.livingActors && world.events.length) {
+        const evVisible = ev => {
+          if (world.observing || world.replaying) return true;
+          if (!Number.isFinite(ev.x) || !Number.isFinite(ev.y)) return true;
+          if (ev.side && world.allied(world.localSide, ev.side)) return true;
+          const globalTypes = new Set(['superLaunch', 'superHit', 'siren', 'underAttack', 'bossAlert', 'bossPhase2', 'thunder', 'weatherShift', 'eva', 'dramaBanner', 'objective', 'win', 'lose']);
+          if (globalTypes.has(ev.type)) return true;
+          const tx = Math.floor(ev.x), ty = Math.floor(ev.y);
+          return world.inBounds(tx, ty) && world.fog[world.idx(tx, ty)] === 2;
+        };
+        const visibleEvents = world.events.filter(evVisible);
+        if (renderer?.livingActors && visibleEvents.length) {
           const lctx = renderer.livingContext(sound);
-          for (const ev of world.events) {
+          for (const ev of visibleEvents) {
             if (ev.type === 'hijack' || ev.type === 'capture') {
               renderer.livingActors.dispatchEvent({ type: ev.type, x: ev.x ?? camera.x, z: ev.y ?? camera.y, radius: 18 }, lctx);
             } else if (ev.type === 'underAttack') {
@@ -1484,18 +1539,19 @@ function boot() {
           }
         }
         if (renderer?.scenic?.pendingThunder) {
-          world.events.push({ type: 'thunder', ...renderer.scenic.pendingThunder });
+          visibleEvents.push({ type: 'thunder', ...renderer.scenic.pendingThunder });
           renderer.scenic.pendingThunder = null;
         }
         const me = world.localSide;
         const hasBossFoe = [...world.entities.values()].some(e =>
-          !e.dead && e.kind === 'unit' && world.hostile(me, e.side) && ['kirov', 'apoc', 'carrier', 'titan'].includes(e.type));
+          !e.dead && e.kind === 'unit' && world.hostile(me, e.side) && ['kirov', 'apoc', 'carrier', 'titan'].includes(e.type)
+          && (world.observing || world.replaying || visibleToPlayer(world, e)));
         const riftClimax = !!(world.rift && Math.max(...Object.values(world.rift.score || { a: 0 })) >= world.rift.goal * 0.6);
         const survBoss = !!(world.mode?.survival && world.survivalState?.isBoss && world.survivalState?.phase === 'active');
         const musicTheme = (world.mode?.apex || world.campaignState?.missionId === 'orbital_endgame' || world.campaignState?.missionId === 'arctic_citadel' || world.strikeAlarm || hasBossFoe || riftClimax || survBoss)
           ? 'boss'
           : (world.sides[me].faction === 'enemy' ? 'soviet' : 'allied');
-        sound.drain(world.events, camera);
+        sound.drain(visibleEvents, camera);
         sound.update(dt, {
           mapType: world.mapType,
           tod: renderer?.scenic?.tod || 'day',
@@ -1581,9 +1637,11 @@ function boot() {
   document.addEventListener('visibilitychange', () => {
     if (lockstep) return;
     if (document.visibilityState === 'hidden') {
-      if (game.hitStop > 0 && !lockstep && !replayPlayer) {
-        game.hitStop = Math.max(0, game.hitStop - dt);
-      } else if (game.started && !game.paused) { game.paused = true; autoPaused = true; }
+      if (game.started && !game.paused) {
+        game.hitStop = 0;
+        game.paused = true;
+        autoPaused = true;
+      }
     } else if (autoPaused) {
       game.paused = false;
       autoPaused = false;

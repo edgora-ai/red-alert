@@ -587,6 +587,16 @@ export class Sound {
     this.ambienceBus.gain.cancelScheduledValues(t);
     this.ambienceBus.gain.setTargetAtTime((this.ambienceBase ?? 0.5) * ambMul, t, 0.03);
     this.ambienceBus.gain.setTargetAtTime(this.ambienceBase ?? 0.5, t + holdSec, recoverSec * 0.8);
+    this._duckUntil = Math.max(this._duckUntil || 0, t + holdSec + recoverSec * 0.8);
+  }
+
+  setSuspended(paused) {
+    if (!this.ctx) return;
+    if (paused && this.ctx.state === 'running' && typeof this.ctx.suspend === 'function') {
+      this.ctx.suspend().catch?.(() => {});
+    } else if (!paused && this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
+      this.ctx.resume().catch?.(() => {});
+    }
   }
 
   // ---------- 真 3D 空间化（随相机 yaw 偏航修正左右声像 + 海拔空气吸声 + 生态混响） ----------
@@ -628,6 +638,7 @@ export class Sound {
       sell: 220, buildStart: 120, repair: 160,
       weatherShift: 1200, cameraFocus: 800, hijack: 300, scrapUpgrade: 180, aceBounty: 240,
       fuelBlast: 120, mineBlast: 120, flankCrit: 140, crush: 160, overcharge: 450,
+      weld: 260, weldPatch: 80, bossTelegraph: 800, shatterCrit: 140, suppressed: 450,
     };
     for (const e of events) {
       if (e.type === 'shot') this.eventHeat = Math.min(1.25, this.eventHeat + 0.025);
@@ -642,11 +653,12 @@ export class Sound {
       if (e.type === 'shot') {
         gap = ['cannon', 'hcannon', 'railW', 'titanW', 'kirovW', 'cruise', 'mlrsW', 'apocW', 'plasmaW'].includes(e.w) ? 45 : 70;
       }
-      // 分材质受击按材质分桶限频：确保跳弹声不会被同帧混凝土声吞掉
+      // 分材质受击按材质分桶限频：确保跳弹声不会被同帧混凝土声吞掉；焊修紧急抢修不与常规电弧冲突
       const key = e.type === 'hitMat'
         ? `hitMat:${(e.mult ?? 1) <= 0.5 && e.armor === 'heavy' ? 'ric' : e.armor === 'building' ? 'bld' : e.comp ? 'comp' : 'crit'}`
-        : e.type;
-      if (now - (this.last[key] || 0) < gap) continue;
+        : (e.type === 'weld' && e.patch) ? 'weldPatch' : e.type;
+      if (e.type === 'weld' && e.patch) gap = gapTable.weldPatch;
+      if (now - (this.last[key] ?? -Infinity) < gap) continue;
       this.last[key] = now;
       this.play(e, cam);
     }
@@ -696,7 +708,7 @@ export class Sound {
         this.sfxFilter.frequency.value = targetSfxHz;
       }
     }
-    if (this.ambienceBus?.gain && typeof this.ambienceBus.gain.setTargetAtTime === 'function') {
+    if (this.ambienceBus?.gain && typeof this.ambienceBus.gain.setTargetAtTime === 'function' && t >= (this._duckUntil || 0)) {
       const heatDuck = 1 - Math.max(0, Math.min(0.45, (this.heat - 0.35) * 0.68));
       this.ambienceBus.gain.setTargetAtTime((this.ambienceBase ?? 0.5) * heatDuck, t, 0.35);
     }
@@ -827,7 +839,7 @@ export class Sound {
       case 'shot': return this.bankShot(e.w, S(e.x, e.y), e.vet || 0, e.techBoost || null);
       case 'hitMat': return this.bankHitMat(e, S(e.x, e.y));
       case 'shieldHit': return this.shieldHit(S(e.x, e.y));
-      case 'thunder': return this.thunder(S(e.x, e.y), e.x, e.y, cam);
+      case 'thunder': return this.thunder(S(e.x, e.y), e.x, e.y, activeCam);
       case 'eva': this.evaComms(e.tone || 'ally'); if (e.voiceId) this.playVoice(e.voiceId, { urgent: e.tone === 'danger' }); else if (e.title) this.speak(e.title, { urgent: e.tone === 'danger' }); return;
       case 'characterComms': return this.characterRadio(e);
       case 'bossAlert': this.bossAlert(S(e.x, e.y)); this.playVoice('boss_alert', { urgent: true }); return;
@@ -929,9 +941,6 @@ export class Sound {
       case 'buildStart': this.buildStart(e.kind || 'building'); break;
       case 'repair': this.repair(e.on !== false, S(e.x, e.y)); break;
       case 'weld': {
-        const now = this.ctx.currentTime;
-        if (!e.patch && now - (this.last.weld || 0) < 0.26) break;
-        this.last.weld = now;
         const out = S(e.x, e.y);
         // 高频电弧焊枪滋滋电火花声（建筑紧急抢修附加稳压液压闭合提示音）
         this.noise({ dur: e.patch ? 0.18 : 0.09, type: 'bandpass', freq: 3400 + Math.random() * 900, gain: e.patch ? 0.28 : 0.16, out });
@@ -1114,9 +1123,6 @@ export class Sound {
       }
       case 'bossTelegraph': {
         // V48+V61 旗舰地面蓄力红圈预警：实录警报脉冲 + 等离子电容升频蓄能
-        const now = this.ctx.currentTime;
-        if (now - (this.last.bossTelegraph || 0) < 0.8) break;
-        this.last.bossTelegraph = now;
         const out = S(e.x, e.y);
         this.playSample('ui_alarm', { out, gain: 0.56, rate: 1.12 });
         this.tone({ freq: 480, slideTo: 1320, dur: 0.55, type: 'sawtooth', gain: 0.14, lp: 2400, out, vary: false });
@@ -1140,9 +1146,6 @@ export class Sound {
       }
       case 'shatterCrit': {
         // V48 满层破甲爆裂处决：钢甲裂解清脆爆鸣 + 穿透重锤
-        const now = this.ctx.currentTime;
-        if (now - (this.last.shatterCrit || 0) < 0.14) break;
-        this.last.shatterCrit = now;
         const out = S(e.x, e.y);
         this.noise({ dur: 0.09, type: 'highpass', freq: 3400, gain: 0.44, out });
         this.tone({ freq: 1740, slideTo: 260, dur: 0.16, type: 'sawtooth', gain: 0.16, lp: 3800, out });
@@ -1250,9 +1253,6 @@ export class Sound {
         break;
       }
       case 'suppressed': {
-        const now = this.ctx.currentTime;
-        if (now - (this.last.suppressed || 0) < 0.45) break;
-        this.last.suppressed = now;
         const out = S(e.x, e.y);
         this.noise({ dur: 0.06, type: 'bandpass', freq: 2200, freqEnd: 900, gain: 0.16, out });
         break;

@@ -7,7 +7,9 @@ export const QUALITY_PRESETS = {
   high: {
     id: 'high',
     label: '高画质',
+    labelEn: 'HIGH',
     desc: 'HDR 泛光 · 2048 柔影 · 4×MSAA · 全量粒子',
+    descEn: 'HDR Bloom · 2048 Soft Shadows · 4×MSAA · Full Particles',
     dprCap: 2,
     shadows: true,
     shadowSize: 2048,
@@ -20,7 +22,9 @@ export const QUALITY_PRESETS = {
   medium: {
     id: 'medium',
     label: '中画质',
+    labelEn: 'MEDIUM',
     desc: 'HDR 泛光 · 1024 阴影 · 2×MSAA · 均衡功耗',
+    descEn: 'HDR Bloom · 1024 Shadows · 2×MSAA · Balanced',
     dprCap: 1.5,
     shadows: true,
     shadowSize: 1024,
@@ -33,7 +37,9 @@ export const QUALITY_PRESETS = {
   low: {
     id: 'low',
     label: '流畅',
+    labelEn: 'LOW',
     desc: '关闭后处理与实时阴影 · 1×DPR · 弱机与核显优先',
+    descEn: 'No Post-FX/Shadows · 1×DPR · Best for Integrated GPU',
     dprCap: 1,
     shadows: false,
     shadowSize: 512,

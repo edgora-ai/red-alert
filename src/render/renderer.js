@@ -583,9 +583,10 @@ export class Renderer {
     const key = tod in { dawn: 1, day: 1, dusk: 1, night: 1 } ? tod : 'day';
     if (this._envCache.has(key)) {
       const cached = this._envCache.get(key);
-      this.scene.environment = cached;
+      const tex = cached?.texture || cached;
+      this.scene.environment = tex;
       this._envTod = key;
-      return cached;
+      return tex;
     }
     const PRESETS = {
       day: {
@@ -638,11 +639,12 @@ export class Renderer {
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide });
       envScene.add(new THREE.Mesh(geo, mat));
-      const tex = pmrem.fromScene(envScene, 0.035).texture;
+      const rt = pmrem.fromScene(envScene, 0.035);
+      const tex = rt.texture;
       geo.dispose();
       mat.dispose();
       pmrem.dispose();
-      this._envCache.set(key, tex);
+      this._envCache.set(key, rt);
       this.scene.environment = tex;
       this._envTod = key;
       return tex;
@@ -1629,15 +1631,19 @@ export class Renderer {
     while (this.ghostModelSlot.children.length) {
       const ch = this.ghostModelSlot.children[0];
       this.ghostModelSlot.remove(ch);
-      ch.traverse(m => { if (m.isMesh) m.geometry?.dispose(); });
+      ch.traverse(m => { if (m.isMesh && m.geometry && !m.geometry.userData?.shared) m.geometry.dispose(); });
     }
     this.ghostItem = item;
     if (!item || !BUILDINGS[item]) return;
     const model = buildBuildingModel(item, this.world.paint(this.world.localSide));
     model.traverse(m => {
       if (!m.isMesh) return;
-      if (m.material?.map !== this.contactTex && !m.material?.map?.userData?.shared) m.material?.map?.dispose?.();
-      m.material?.dispose?.();
+      const oldMats = Array.isArray(m.material) ? m.material : (m.material ? [m.material] : []);
+      for (const mt of oldMats) {
+        if (!mt) continue;
+        if (mt.map && mt.map !== this.contactTex && !mt.map.userData?.shared && !isHeroSharedTexture(mt.map)) mt.map.dispose();
+        if (!mt.userData?.shared) mt.dispose();
+      }
       m.material = this.ghostHoloMat;
       m.castShadow = false;
       m.receiveShadow = false;
@@ -3260,6 +3266,16 @@ export class Renderer {
       this.disposeModel(rec.mineBeam);
       rec.mineBeam = null;
     }
+    if (rec.chute) {
+      rec.group.remove(rec.chute);
+      this.disposeModel(rec.chute);
+      rec.chute = null;
+    }
+    if (rec.podMesh) {
+      rec.group.remove(rec.podMesh);
+      this.disposeModel(rec.podMesh);
+      rec.podMesh = null;
+    }
     this.scene.remove(rec.group);
     this.disposeModel(rec.group, rec.batch?.materials);
     if (rec.ring) {
@@ -3455,10 +3471,22 @@ export class Renderer {
     for (const [p, m] of this.projMeshMap) {
       if (!live.has(p)) { m.visible = false; this.projMeshMap.delete(p); }
     }
+    const w = this.world;
+    const tileSeen = (x, y) => {
+      if (w.observing || w.replaying) return true;
+      const tx = Math.floor(x), ty = Math.floor(y);
+      return w.inBounds(tx, ty) && w.fog[w.idx(tx, ty)] === 2;
+    };
     const used = new Set(this.projMeshMap.values());
     let pi = 0;
     const trailLive = new Set();
     for (const p of list) {
+      const pVisible = w.observing || w.replaying || !w.hostile(w.localSide, p.side) || tileSeen(p.x, p.y);
+      if (!pVisible) {
+        const existing = this.projMeshMap.get(p);
+        if (existing) existing.visible = false;
+        continue;
+      }
       if (!this.projMeshMap.has(p)) {
         while (pi < this.projPool.length && used.has(this.projPool[pi])) pi++;
         if (pi >= this.projPool.length) break;
@@ -3485,12 +3513,23 @@ export class Renderer {
       // ttl 以 60 Hz 计；慢帧下多轮命中特效不能累积在同一位置。
       if (!frozen) f.ttl -= f.ttl === f.max ? Math.min(1, this.animDt * 60) : this.animDt * 60;
       const a = Math.max(0, Math.min(1, f.ttl / f.max));
-      // 战争迷雾过滤：敌方折跃/残影两端都须可见；普通弹道/虹吸任一端可见即显示；修理/裂变按落点判断
-      if (f.side && !w.spectating && !w.replaying && w.hostile(w.localSide, f.side)) {
-        const seen = (x, y) => w.fog[w.idx(Math.floor(x), Math.floor(y))] === 2;
-        if ((f.blink || f.type === 'ghost') && (!seen(f.x1, f.y1) || !seen(f.x2, f.y2))) { f.ttl = 0; continue; }
-        if ((f.type === 'beam' || f.type === 'tracer' || f.type === 'absorb' || f.type === 'railbeam' || f.type === 'swarmBeam' || f.type === 'flameJet' || f.type === 'prismLink') && !f.blink && !seen(f.x1, f.y1) && !seen(f.x2, f.y2)) { f.ttl = 0; continue; }
-        if ((f.type === 'repair' || f.type === 'novaHit' || f.type === 'oreDeposit' || f.type === 'landmarkPulse') && !seen(f.x, f.y)) { f.ttl = 0; continue; }
+      // 默认拒绝式战争迷雾过滤：除全局超武与己方特效外，所有空间特效均严守战争迷雾，彻底杜绝黑雾透视敌方开火/爆炸/造兵/埋雷
+      if (!w.observing && !w.replaying) {
+        const isGlobal = f.type === 'nukeAim' || f.type === 'nukeHit' || f.type === 'ionAim' || f.type === 'ionHit' || f.type === 'weatherShift' || (f.type === 'pulse' && f.side === 'neutral');
+        const isFriendly = !!(f.side && w.allied(w.localSide, f.side));
+        if (!isGlobal && !isFriendly) {
+          const seen = (x, y) => {
+            const tx = Math.floor(x), ty = Math.floor(y);
+            return w.inBounds(tx, ty) && w.fog[w.idx(tx, ty)] === 2;
+          };
+          if (f.blink || f.type === 'ghost') {
+            if (!seen(f.x1, f.y1) || !seen(f.x2, f.y2)) { f.ttl = 0; continue; }
+          } else if (Number.isFinite(f.x1) && Number.isFinite(f.y1) && Number.isFinite(f.x2) && Number.isFinite(f.y2)) {
+            if (!seen(f.x1, f.y1) && !seen(f.x2, f.y2)) { f.ttl = 0; continue; }
+          } else if (Number.isFinite(f.x) && Number.isFinite(f.y)) {
+            if (!seen(f.x, f.y)) { f.ttl = 0; continue; }
+          }
+        }
       }
       if (f.type === 'railbeam') {
         // 泰坦终极技「电磁贯穿炮」：超宽青白光束 + 4 道电磁加速环 + 沿线焦土爆闪
@@ -4694,7 +4733,7 @@ export class Renderer {
               col0: 0xfff6c4, col1: 0xff5414, alpha: 1, grav: -9.8, bounce: true,
             });
           }
-          this.addCrater?.(f.x, f.y, 1.05);
+          this.spawnScorch(f.x, f.y, 1.05, true);
           this.addShake(0.38);
           const mtx = Math.floor(f.x), mty = Math.floor(f.y);
           if (w.spectating || (w.inBounds(mtx, mty) && w.fog[w.idx(mtx, mty)] === 2)) {
@@ -4731,7 +4770,7 @@ export class Renderer {
               col0: 0xffd878, col1: 0xff4208, alpha: 1, grav: -10.2, bounce: true,
             });
           }
-          this.addCrater?.(f.x, f.y, 1.45);
+          this.spawnScorch(f.x, f.y, 1.45, true);
           const light = this.boomLights.find(l => !l.visible);
           if (light) {
             light.color.setHex(0xff6b18);
@@ -5639,6 +5678,15 @@ export class Renderer {
     }
     if (this.dangerPool) this.dangerPool.length = 0;
     if (this.qGroup) {
+      for (const l of this._qLinePool || []) {
+        this.qGroup.remove(l);
+        l.geometry?.dispose();
+      }
+      for (const m of this._qRingPool || []) this.qGroup.remove(m);
+      for (const m of this._qDotPool || []) this.qGroup.remove(m);
+      if (this._qLinePool) this._qLinePool.length = 0;
+      if (this._qRingPool) this._qRingPool.length = 0;
+      if (this._qDotPool) this._qDotPool.length = 0;
       for (let i = this.qGroup.children.length - 1; i >= 0; i--) {
         const c = this.qGroup.children[i];
         this.qGroup.remove(c);
@@ -5660,6 +5708,10 @@ export class Renderer {
     this.strategicIcons?.reset();
     if (this.craterRingPool) for (const item of this.craterRingPool) item.g.visible = false;
     this.livingActors?.reset();
+    if (this._livingIconTexCache) {
+      for (const tex of this._livingIconTexCache.values()) tex?.dispose?.();
+      this._livingIconTexCache.clear();
+    }
     this._livingWinCelebrated = false;
     // 回收弹坑/熔岩/履带池，避免换局后着色器仍采样旧局已释放的 uFogMap
     for (const pool of [this.scorchPool, this.moltenPool, this.trackPool]) {
@@ -5697,13 +5749,13 @@ export class Renderer {
     this.scenic?.rebuild(this.world, this.terrainField, this.worldFog?.uniforms, this.terrainEnvUniforms);
   }
 
-  setTimeOfDay(tod) { this.scenic?.setTimeOfDay(tod, true); }
-  setWeather(weather) { this.scenic?.setWeather(weather, true); }
+  setTimeOfDay(tod, pinned = true) { this.scenic?.setTimeOfDay(tod, pinned); }
+  setWeather(weather, pinned = true) { this.scenic?.setWeather(weather, pinned); }
 
   setColorblindMode(enabled) {
     const res = applyColorblindPalette(enabled);
     this.strategicIcons?.clearTextureCache?.();
-    for (const rec of this.meshes?.values?.() || []) {
+    for (const rec of this.meshMap?.values?.() || []) {
       rec.lastHp = -1;
     }
     return res;
@@ -6497,8 +6549,11 @@ export class Renderer {
       ]);
       this._qTick = 2;
       this._qLastSig = '';
+      this._qLinePool = [];
+      this._qRingPool = [];
+      this._qDotPool = [];
     }
-    // 选中集或指令变化时立刻重绘（零延迟），否则每 3 帧平滑跟踪单位位置
+    // 选中集或指令变化时立刻重绘（零延迟），否则每 3 帧平滑跟踪单位位置（对象池零 GC 零 GPU 反复销毁）
     let sig = '';
     for (const id of game.selection) {
       const e = w.entities.get(id);
@@ -6510,15 +6565,10 @@ export class Renderer {
     if (!dirty && (++this._qTick % 3 !== 0)) return;
     this._qLastSig = sig;
     const g = this.qGroup;
-    for (let i = g.children.length - 1; i >= 0; i--) {
-      const c = g.children[i];
-      g.remove(c);
-      if (c.geometry && c.geometry !== this._qWpGeo && c.geometry !== this._qDotGeo) c.geometry.dispose();
-      if (c.material && !this._qKeepMats.has(c.material)) c.material.dispose();
-    }
+    let lineIdx = 0, ringIdx = 0, dotIdx = 0;
     const groundAt = (x, y) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, y)) : 0);
     // PR #45 贴合地形采样器：长距离队列/巡逻航线自动翻越坡道与高地台地，绝不穿模埋入地下
-    const samplePath = (nodes, lift = 0.14) => {
+    const samplePathCoords = (nodes, lift = 0.14) => {
       const out = [];
       for (let i = 0; i < nodes.length - 1; i++) {
         const a = nodes[i], b = nodes[i + 1];
@@ -6526,45 +6576,86 @@ export class Renderer {
         for (let s = (i === 0 ? 0 : 1); s <= steps; s++) {
           const t = s / steps;
           const sx = a.x + (b.x - a.x) * t, sy = a.y + (b.y - a.y) * t;
-          out.push(new THREE.Vector3(sx, groundAt(sx, sy) + lift, sy));
+          out.push(sx, groundAt(sx, sy) + lift, sy);
         }
       }
       return out;
     };
+    const acquireLine = (coords, mat) => {
+      const count = coords.length / 3;
+      let line = this._qLinePool[lineIdx++];
+      if (!line) {
+        const cap = Math.max(16, count);
+        const geo = new THREE.BufferGeometry();
+        const arr = new Float32Array(cap * 3);
+        const attr = new THREE.BufferAttribute(arr, 3);
+        geo.setAttribute('position', attr);
+        line = new THREE.Line(geo, mat);
+        line.renderOrder = 7;
+        line.frustumCulled = false;
+        this._qLinePool.push(line);
+        g.add(line);
+      }
+      let posAttr = line.geometry.getAttribute('position');
+      if (posAttr.count < count) {
+        const cap = Math.max(count, posAttr.count * 2);
+        posAttr = new THREE.BufferAttribute(new Float32Array(cap * 3), 3);
+        line.geometry.setAttribute('position', posAttr);
+      }
+      posAttr.array.set(coords);
+      posAttr.needsUpdate = true;
+      line.geometry.setDrawRange(0, count);
+      line.material = mat;
+      line.visible = true;
+      return line;
+    };
+    const acquireRing = (x, gy, y, mat, scale = 1) => {
+      let ring = this._qRingPool[ringIdx++];
+      if (!ring) {
+        ring = new THREE.Mesh(this._qWpGeo, mat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.renderOrder = 7;
+        this._qRingPool.push(ring);
+        g.add(ring);
+      }
+      ring.material = mat;
+      ring.position.set(x, gy, y);
+      ring.scale.setScalar(scale);
+      ring.visible = true;
+      return ring;
+    };
+    const acquireDot = (x, gy, y, mat, scale = 1) => {
+      let dot = this._qDotPool[dotIdx++];
+      if (!dot) {
+        dot = new THREE.Mesh(this._qDotGeo, mat);
+        dot.rotation.x = -Math.PI / 2;
+        dot.renderOrder = 7;
+        this._qDotPool.push(dot);
+        g.add(dot);
+      }
+      dot.material = mat;
+      dot.position.set(x, gy, y);
+      dot.scale.setScalar(scale);
+      dot.visible = true;
+      return dot;
+    };
     const addBeacon = (pt, mat, scale = 1) => {
       const gy = groundAt(pt.x, pt.y) + 0.10;
-      const ring = new THREE.Mesh(this._qWpGeo, mat);
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.set(pt.x, gy, pt.y);
-      if (scale !== 1) ring.scale.setScalar(scale);
-      ring.renderOrder = 7;
-      const dot = new THREE.Mesh(this._qDotGeo, mat);
-      dot.rotation.x = -Math.PI / 2;
-      dot.position.set(pt.x, gy + 0.01, pt.y);
-      if (scale !== 1) dot.scale.setScalar(scale);
-      dot.renderOrder = 7;
-      g.add(ring, dot);
+      acquireRing(pt.x, gy, pt.y, mat, scale);
+      acquireDot(pt.x, gy + 0.01, pt.y, mat, scale);
     };
     for (const id of game.selection) {
       const e = w.entities.get(id);
       if (!e || e.kind !== 'unit' || e.side !== w.localSide || e.dead) continue;
       // 固守/警戒画锚点圈（蓝=固守 / 琥珀=警戒，贴合高地地形）
       if (e.order?.type === 'hold' || e.order?.type === 'guard') {
-        const ring = new THREE.Mesh(this._qWpGeo, e.order.type === 'hold' ? this._qHoldMat : this._qGuardMat);
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.set(e.order.x, groundAt(e.order.x, e.order.y) + 0.10, e.order.y);
-        ring.scale.setScalar(2.6);
-        ring.renderOrder = 7;
-        g.add(ring);
+        acquireRing(e.order.x, groundAt(e.order.x, e.order.y) + 0.10, e.order.y, e.order.type === 'hold' ? this._qHoldMat : this._qGuardMat, 2.6);
         continue;
       }
       // 巡逻画双端点青色贴地连线 + 双信标
       if (e.order?.type === 'patrol') {
         const pA = { x: e.order.x1, y: e.order.y1 }, pB = { x: e.order.x2, y: e.order.y2 };
-        const pPts = samplePath([pA, pB], 0.15);
-        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pPts), this._qStyles.patrol.line);
-        line.renderOrder = 7;
-        g.add(line);
+        acquireLine(samplePathCoords([pA, pB], 0.15), this._qStyles.patrol.line);
         addBeacon(pA, this._qStyles.patrol.wp);
         addBeacon(pB, this._qStyles.patrol.wp);
       }
@@ -6580,14 +6671,14 @@ export class Renderer {
       let prev = { x: e.x, y: e.y };
       for (const leg of legs) {
         const st = this._qStyles[leg.style] || this._qStyles.move;
-        const v3 = samplePath([prev, leg.pt], 0.14);
-        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(v3), st.line);
-        line.renderOrder = 7;
-        g.add(line);
+        acquireLine(samplePathCoords([prev, leg.pt], 0.14), st.line);
         addBeacon(leg.pt, st.wp, leg.style === 'special' || leg.style === 'attack' ? 1.15 : 1.0);
         prev = leg.pt;
       }
     }
+    for (let i = lineIdx; i < this._qLinePool.length; i++) this._qLinePool[i].visible = false;
+    for (let i = ringIdx; i < this._qRingPool.length; i++) this._qRingPool[i].visible = false;
+    for (let i = dotIdx; i < this._qDotPool.length; i++) this._qDotPool[i].visible = false;
   }
 
   // ---------- PR #18 池化零分配 3D 射程圈（选中防御塔/修理厂 + 远程/单选作战单位 + 悬停敌方炮塔威胁半径） ----------
@@ -6805,6 +6896,10 @@ export class Renderer {
     const live = new Set();
     const groundAt = (x, y) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, y)) : 0);
     for (const c of w.smokeClouds || []) {
+      const tx = Math.floor(c.x), ty = Math.floor(c.y);
+      const seen = w.observing || w.replaying || (c.side && w.allied(w.localSide, c.side))
+        || (w.inBounds(tx, ty) && w.fog[w.idx(tx, ty)] === 2);
+      if (!seen) continue;
       live.add(c.id);
       let g = this.smokeMeshes.get(c.id);
       if (!g) {
@@ -6857,8 +6952,14 @@ export class Renderer {
       const rem = st.t ?? st.delay ?? 0;
       alerts.push({ x: st.x, y: st.y, r: ECON.super.radius, frac: 1 - Math.max(0, rem / ECON.super.delay) });
     }
-    // PR #36 F4 精导空袭 / 喀秋莎饱和炮击地面收缩预警圈（敌我皆可见真实炸点收缩倒计时，支持微操躲避）
+    // PR #36 F4 精导空袭 / 喀秋莎饱和炮击地面收缩预警圈（敌方打击点仅在可见区或己方目标区显示，绝不透视黑雾）
+    const tileSeen = (x, y) => {
+      if (w.observing || w.replaying) return true;
+      const tx = Math.floor(x), ty = Math.floor(y);
+      return w.inBounds(tx, ty) && w.fog[w.idx(tx, ty)] === 2;
+    };
     for (const st of w.airStrikes || []) {
+      if (!(w.observing || w.replaying) && w.hostile(w.localSide, st.side) && !tileSeen(st.x, st.y)) continue;
       const maxD = st.maxDelay || (st.kind === 'barrage' ? 58 : 34);
       const frac = 1 - Math.min(1, Math.max(0, (st.delay ?? 0) / maxD));
       alerts.push({ x: st.x, y: st.y, r: Math.max(1.4, st.splash || 2.2), frac });
@@ -6868,6 +6969,7 @@ export class Renderer {
     for (const p of w.projectiles || []) {
       if (!heavyWep.has(p.weapon)) continue;
       if (!w.spectating && !w.hostile(w.localSide, p.side)) continue;
+      if (!(w.observing || w.replaying) && !tileSeen(p.x, p.y) && !tileSeen(p.tx, p.ty)) continue;
       const splash = WEAPONS[p.weapon]?.splash || 1.2;
       const frac = 1 - Math.min(1, Math.hypot(p.tx - p.x, p.ty - p.y) / Math.max(0.5, p.totalDist || 1));
       alerts.push({ x: p.tx, y: p.ty, r: Math.max(1.1, splash), frac });
@@ -7165,6 +7267,8 @@ export class Renderer {
     const liveFires = new Set();
     let fireSumX = 0, fireSumY = 0, fireSumZ = 0, fireCount = 0;
     for (const f of w.wildfires || []) {
+      const seen = w.observing || w.replaying || (w.inBounds(f.tx, f.ty) && w.fog[w.idx(f.tx, f.ty)] === 2);
+      if (!seen) continue;
       liveFires.add(f.key);
       let g = this.wildfireMeshes.get(f.key);
       const fx = f.tx + 0.5, fz = f.ty + 0.5;
@@ -7256,6 +7360,7 @@ export class Renderer {
         this._unitPassT = 0.42;
         for (const u of w.entities.values()) {
           if (u.dead || u.kind !== 'unit' || !u.path) continue;
+          if (!(w.observing || w.replaying) && !visibleToPlayer(w, u)) continue;
           const ud = UNITS[u.type];
           if (!ud || ud.fly || ud.inf) continue;
           if (!lctx.isNearCam(u.x, u.y, 26)) continue;
@@ -7274,7 +7379,12 @@ export class Renderer {
     if (!this._livingIconTexCache) this._livingIconTexCache = new Map();
     const key = `${icon}|${color}|${label}`;
     const hit = this._livingIconTexCache.get(key);
-    if (hit) return hit;
+    if (hit) {
+      // LRU 保活
+      this._livingIconTexCache.delete(key);
+      this._livingIconTexCache.set(key, hit);
+      return hit;
+    }
     const isPill = icon === 'ore' && label;
     const cv = document.createElement('canvas');
     cv.width = isPill ? 180 : 128;
@@ -7372,6 +7482,13 @@ export class Renderer {
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.userData.shared = true;
+    const MAX_LIVING_ICON_TEX = 48;
+    while (this._livingIconTexCache.size >= MAX_LIVING_ICON_TEX) {
+      const oldestKey = this._livingIconTexCache.keys().next().value;
+      const oldestTex = this._livingIconTexCache.get(oldestKey);
+      this._livingIconTexCache.delete(oldestKey);
+      oldestTex?.dispose?.();
+    }
     this._livingIconTexCache.set(key, tex);
     return tex;
   }

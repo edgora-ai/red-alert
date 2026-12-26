@@ -6,6 +6,8 @@ import { contestRift } from './rift.js';
 import { aiUsePowers, aiContestCrate, aiUseHeroSkills, canCastPower, castPower } from './powers.js';
 import { canUseSmoke } from './teamplay.js';
 import { canHijackTarget } from './tricks.js';
+import { nearestOpen } from './pathfind.js';
+import { isNearLandShore } from './garrison.js';
 
 const BUILD_ORDER = [
   'power', 'refinery', 'barracks', 'factory', 'repair', 'power',
@@ -516,9 +518,14 @@ export class Commander {
     const loadedEnough = (hover.cargo?.length || 0) >= 2
       || (hover.cargo || []).some(c => (c.weight || 1) >= 2);
     if (!this.amphibState || this.amphibState.hoverId !== hover.id) {
-      // 选择避开桥梁的中央抢滩点（若敌在南岸则冲向 y=53，若敌在北岸则冲向 y=42）
-      const raidX = Math.max(12, Math.min(w.w - 12, Math.abs(target.x - 48) < 22 ? target.x : 48));
-      const landY = target.y >= 48 ? 53.5 : 42.2;
+      // 选择避开桥梁的中央抢滩点，并吸附到真实可通行陆地瓦片（杜绝雪原中央冰湖水面坐标导致气垫艇永久搁浅）
+      const rawX = Math.max(12, Math.min(w.w - 12, Math.abs(target.x - 48) < 22 ? target.x : 48));
+      const rawY = target.y >= 48 ? 53.5 : 42.2;
+      const rx = Math.floor(rawX), ry = Math.floor(rawY);
+      const alreadyLand = w.inBounds(rx, ry) && w.tileAt(rx, ry) !== T.WATER && !w.isBlocked(rx, ry, false);
+      const landTile = alreadyLand ? null : nearestOpen(w, rx, ry, 16, false);
+      const raidX = landTile ? landTile.x + 0.5 : rawX;
+      const landY = landTile ? landTile.y + 0.5 : rawY;
       this.amphibState = { hoverId: hover.id, phase: 'loading', landX: raidX, landY, since: w.tickCount };
     }
 
@@ -541,10 +548,10 @@ export class Commander {
       return;
     }
 
-    // 渡河抢滩阶段：抵达对岸陆地（且自身不在深水格）→ 立即按 D 卸载并直插敌方基地/精炼厂！
+    // 渡河抢滩阶段：抵达对岸陆地/浅岸（兼容雪原冰湖岸线）→ 立即按 D 卸载并直插敌方基地/精炼厂！
     const distLand = Math.hypot(hover.x - this.amphibState.landX, hover.y - this.amphibState.landY);
-    const onLand = w.tileAt(Math.floor(hover.x), Math.floor(hover.y)) !== T.WATER;
-    if (hover.cargo?.length && ((distLand <= 4.5 && onLand) || (w.tickCount - this.amphibState.since > 900 && onLand))) {
+    const nearLand = isNearLandShore(w, hover.x, hover.y, 2);
+    if (hover.cargo?.length && ((distLand <= 4.5 && nearLand) || (w.tickCount - this.amphibState.since > 900 && nearLand))) {
       const beforeIds = new Set(w.unitsOf(s).map(u => u.id));
       w.issueCommand(s, { type: 'deploy', ids: [hover.id] });
       const unloaded = w.unitsOf(s).filter(u => !beforeIds.has(u.id) && u.weapon);
@@ -685,15 +692,6 @@ export class Commander {
           else cycle = [...cycle, 'apoc'];
         }
         if (hasRadar && hasNPower && this.diff.incomeMul > 1.2) cycle = [...cycle, 'titan', 'carrier'];
-        if (playerAir) {
-          cycle = hasRadar && hasNPower ? ['tyrant', 'hunter', 'hunter', 'tyrant', 'apoc'] : ['tyrant', 'hunter', 'hunter', 'tyrant'];
-        } else if (!isEasy && hasRadar) {
-          // V49 反重甲动态配兵：侦测到对手集结 ≥3 台重甲主力时，提升反甲重炮/光棱/天启比例
-          const foeHeavy = w.opponents(s, 'unit').filter(u => ['apoc', 'titan', 'tyrant', 'prism'].includes(u.type)).length;
-          if (foeHeavy >= 3) {
-            cycle = hasNPower ? ['apoc', 'tyrant', 'apoc', 'mlrs'] : ['tyrant', 'mlrs', 'tyrant', 'hunter'];
-          }
-        }
         const docId = w.subFaction?.[s]?.id;
         if (docId === 'skyborne' && hasRadar) {
           cycle = hasNPower ? ['reaper', 'gunship', 'aurora', 'ghost', 'hunter'] : ['ghost', 'reaper', 'hunter', 'cheetah'];
@@ -707,6 +705,23 @@ export class Commander {
           cycle = hasNPower ? ['mlrs', 'kirov', 'apoc', 'mlrs', 'tyrant'] : ['mlrs', 'mlrs', 'tyrant', 'hunter'];
         } else if (docId === 'shadow_raider' && hasRadar) {
           cycle = hasNPower ? ['terror_drone', 'tyrant', 'mlrs', 'kirov', 'hunter'] : ['terror_drone', 'tyrant', 'hunter', 'mlrs'];
+        }
+        // 反空 / 反重甲动态适配在学说底池之后覆盖或注入，确保任何学说（含 prism_div/scorched_nuke）面对空军/重甲都能即时反制！
+        if (playerAir) {
+          if (docId && hasRadar) {
+            const lead = cycle[0] || (this.blue ? 'cheetah' : 'tyrant');
+            const heavy = cycle.find(u => ['titan', 'apoc', 'prism', 'gunship', 'kirov'].includes(u)) || lead;
+            cycle = [lead, 'hunter', 'hunter', heavy, 'hunter'];
+          } else {
+            cycle = hasRadar && hasNPower ? ['tyrant', 'hunter', 'hunter', 'tyrant', 'apoc'] : ['tyrant', 'hunter', 'hunter', 'tyrant'];
+          }
+        } else if (!isEasy && hasRadar) {
+          const foeHeavy = w.opponents(s, 'unit').filter(u => ['apoc', 'titan', 'tyrant', 'prism'].includes(u.type)).length;
+          if (foeHeavy >= 3 && !docId) {
+            cycle = hasNPower ? ['apoc', 'tyrant', 'apoc', 'mlrs'] : ['tyrant', 'mlrs', 'tyrant', 'hunter'];
+          } else if (foeHeavy >= 3 && docId) {
+            cycle = [...cycle, this.blue ? (hasNPower ? 'titan' : 'prism') : (hasNPower ? 'apoc' : 'mlrs')];
+          }
         }
         item = cycle[this.armyCounter % cycle.length];
         if (this.blue && (!docId || !hasRadar)) item = ({ tyrant: 'cheetah', apoc: 'prism', kirov: 'reaper', carrier: 'gunship' })[item] ?? item;
@@ -935,8 +950,11 @@ export class Commander {
       : (this.diff.incomeMul < 0.8 ? ['mining', 'ap'] : this.personality.researchOrder.slice(0, 3));
     for (const id of order) {
       if (owned.has(id)) continue;
+      if (id === 'super' && w.noSuperweapons) continue;
       const up = UPGRADES[id];
-      if (!w.hasPrereq(s, up)) continue;
+      if (!up || !w.hasPrereq(s, up)) continue;
+      const chk = w.canProduce(s, id);
+      if (!chk.ok && !chk.insufficientFunds) continue;
       if (w.credits[s] > up.cost + 700) {
         w.issueCommand(s, { type: 'produce', item: id });
       }

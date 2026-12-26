@@ -115,7 +115,7 @@ export class OnboardingCoach {
     const w = this.world;
     // V72: 联机/回放绝不擅自本地改写资金（严守锁步与回放确定性）
     if (w && !w.winner && !w.observing && !w.replaying && !this.game?.isLan && w.humanSide) {
-      w.credits[w.humanSide] += 300;
+      w.issueCommand(w.humanSide, { type: 'onboardBonus', amount: 300 });
       w.events.push({
         type: 'dramaBanner',
         level: 'gold',
@@ -134,16 +134,32 @@ export class OnboardingCoach {
     if (!step) return this.complete();
     const d = dict();
     const loc = d.onboardSteps?.[step.id];
+    const isRift = !!this.world?.rift;
+    const isEnLang = d.onboardSkip === 'Skip';
     this.clearHighlight();
     if (this.card) this.card.hidden = false;
     if (this.stepEl) this.stepEl.textContent = d.onboardHeader(this.index + 1, ONBOARD_STEPS.length);
     if (this.titleEl) this.titleEl.textContent = loc ? loc[0] : step.title;
-    if (this.descEl) this.descEl.textContent = loc ? loc[1] : step.desc;
-    if (this.hintEl) this.hintEl.textContent = loc ? loc[2] : step.hint;
+    let descTxt = loc ? loc[1] : step.desc;
+    let hintTxt = loc ? loc[2] : step.hint;
+    if (isRift && step.id === 'produce_build') {
+      hintTxt = isEnLang
+        ? 'Keys: B/N/C/K Build Tabs · Shift ×5 Queue · [L] Auto-deploy ready building'
+        : '快捷键：B/N/C/K 切建造页 · Shift 连排 ×5 · 按 L 一键部署就绪建筑';
+    } else if (isRift && step.id === 'surge_finish') {
+      descTxt = isEnLang
+        ? 'Score eliminations to charge Star Nova to 100%, then press [Tab] to unleash a devastating AoE stun & allied heal!'
+        : '击毁敌军或占领星核将「星穹裂变」充能至 100%，按 Tab 选点释放大范围瘫痪与友军急救！';
+      hintTxt = isEnLang
+        ? 'Training reward: +$300 war chest bonus'
+        : '特训完成奖励：+$300 战区启动经费';
+    }
+    if (this.descEl) this.descEl.textContent = descTxt;
+    if (this.hintEl) this.hintEl.textContent = hintTxt;
     if (this.barEl) this.barEl.style.width = `${((this.index + 1) / ONBOARD_STEPS.length) * 100}%`;
     if (this.doneBtn) this.doneBtn.hidden = this.index < ONBOARD_STEPS.length - 1;
     if (step.target && typeof document !== 'undefined') {
-      const sel = (step.target === '#cmdPowers' && this.world?.rift) ? '#deck' : step.target;
+      const sel = (isRift && (step.target === '#cmdPowers' || step.target === '#surgeBtn')) ? '#deck' : step.target;
       const el = document.querySelector(sel);
       if (el && !el.hidden) {
         el.classList.add('onboard-pulse');
@@ -186,8 +202,9 @@ export class OnboardingCoach {
       const usedPower = (myStats?.powersUsed || 0) > this.initPowers;
       const pilotUnit = w.rift?.pilots?.[me]?.unit;
       const usedRift = !!(pilotUnit && (pilotUnit.blinkReady > 0 || pilotUnit.fieldReady > 0));
+      const usedUnitSkill = w.unitsOf(me).some(u => (u.skillCd || 0) > 0 || (u.smokeCd || 0) > 0);
       const usedSuper = (myStats?.superFired || 0) > 0;
-      if (usedPower || usedRift || usedSuper) this.advance();
+      if (usedPower || usedRift || usedUnitSkill || usedSuper) this.advance();
     } else if (step.id === 'surge_finish') {
       const gotKill = (myStats?.kills || 0) > this.initKills;
       const surged = (w.rewards?.surgeActiveUntil || 0) > w.tickCount;

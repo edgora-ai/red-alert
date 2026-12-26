@@ -449,7 +449,7 @@ body.tactical-slow #aimBanner { top: 44px; }
 #tacticalPicker {
   position: absolute;
   left: 50%;
-  bottom: 92px;
+  bottom: 120px;
   transform: translateX(-50%);
   z-index: 28;
   width: min(620px, calc(100% - 28px));

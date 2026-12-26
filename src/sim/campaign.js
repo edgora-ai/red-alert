@@ -496,7 +496,6 @@ export class CampaignDirector {
         const u = addUnitNear(w, 'enemy', uType, ex + dx, ey + dy);
         if (u && uType === 'apoc') { u.isBoss = true; w.addXp(u, 220); }
       }
-      this.initArcticBosses = w.unitsOf('enemy').filter(u => u.type === 'volkov' || u.type === 'apoc').length;
       this.eva('enemy', '沃尔科夫元帅 · 极地最高要塞', 'danger', `${m.act}《${m.name}》`,
         '暴雪就是我的铁幕！欢迎来到极地冰湖要塞——我和双天启近卫队亲自在此等候你们！');
     }
@@ -518,6 +517,10 @@ export class CampaignDirector {
     if (this.volkovMemoryPlan && eYard) {
       const counterU = addUnitNear(w, 'enemy', this.volkovMemoryPlan.counterUnit, ex - 6, ey + 6);
       if (counterU) w.addXp(counterU, 220);
+    }
+    // 在沃尔科夫跨幕记忆增援（可能新增 1 台天启）生成完毕后再采样 Boss 基数，杜绝铁腕/光棱路线支线需击杀 2 个 Boss 的 off-by-one 缺陷
+    if (m.id === 'arctic_citadel') {
+      this.initArcticBosses = w.unitsOf('enemy').filter(u => u.type === 'volkov' || u.type === 'apoc').length;
     }
 
     w.events.push({ type: 'weatherShift', tod: m.tod, weather: m.weather, lightning: m.weather === 'rain' });

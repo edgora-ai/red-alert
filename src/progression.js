@@ -78,14 +78,22 @@ export function loadCareer(storage = null) {
   }
 }
 
+function resolveHumanSide(world) {
+  if (!world || world.spectating) return null;
+  if (world.humanSide !== undefined) return world.humanSide;
+  return world.observing ? null : 'player';
+}
+
 export function computeMatchMerit(world, rank) {
-  if (!world || world.observing) return 0;
+  const me = resolveHumanSide(world);
+  if (!world || !me) return 0;
+  const myTeam = typeof world.teamOf === 'function' ? world.teamOf(me) : me;
   let merit = 40;
-  if (world.winner === 'player') merit += 80;
+  if (world.winner === myTeam) merit += 80;
   if (rank?.grade === 'S') merit += 60;
   else if (rank?.grade === 'A') merit += 35;
   else if (rank?.grade === 'B') merit += 15;
-  const kills = world.stats?.player?.kills || 0;
+  const kills = world.stats?.[me]?.kills || 0;
   merit += Math.min(60, kills * 2);
   if (world.mode?.survival && world.survivalState) {
     merit += (Number(world.survivalState.wavesCleared) || 0) * 30;
@@ -135,17 +143,19 @@ export function saveCareer(career, storage = null) {
 
 export function recordMatchResult(world, rank, storage = null) {
   const career = loadCareer(storage);
-  if (!world || world.observing) return { career, newlyUnlocked: [], meritEarned: 0 };
+  const me = resolveHumanSide(world);
+  if (!world || !me) return { career, newlyUnlocked: [], meritEarned: 0 };
 
-  const won = world.winner === 'player';
+  const myTeam = typeof world.teamOf === 'function' ? world.teamOf(me) : me;
+  const won = world.winner === myTeam;
   career.matches++;
   if (won) career.wins++;
 
-  const bestCombo = world.rewards?.streak?.best || 0;
+  const bestCombo = (world.rewardsBySide?.[me]?.streak?.best ?? world.rewards?.streak?.best) || 0;
   if (bestCombo > career.bestCombo) career.bestCombo = bestCombo;
 
-  const hasAce = [...world.entities.values()].some(e => e.kind === 'unit' && e.side === 'player' && (e.level || 0) >= 2)
-    || (world.stats?.player?.kills || 0) >= 15;
+  const hasAce = [...(world.entities?.values?.() || [])].some(e => e.kind === 'unit' && e.side === me && (e.level || 0) >= 2)
+    || (world.stats?.[me]?.kills || 0) >= 15;
 
   const missionId = world.campaignState?.missionId;
   if (won && missionId && rank?.grade) {
@@ -182,11 +192,11 @@ export function recordMatchResult(world, rank, storage = null) {
   if (won && rank?.grade === 'S') grant('s_legend');
   if (won) {
     const ents = [...(world.entities?.values?.() || [])];
-    if (ents.some(e => !e.dead && e.side === 'player' && e.type === 'prism_tower')) {
+    if (ents.some(e => !e.dead && e.side === me && e.type === 'prism_tower')) {
       grant('prism_architect');
     }
-    if (world.sides?.player?.faction === 'enemy'
-      || ents.some(e => !e.dead && e.side === 'player' && (e.type === 'tesla_trooper' || e.type === 'terror_drone' || e.type === 'tesla'))) {
+    if (world.sides?.[me]?.faction === 'enemy'
+      || ents.some(e => !e.dead && e.side === me && (e.type === 'tesla_trooper' || e.type === 'terror_drone' || e.type === 'tesla'))) {
       grant('tesla_master');
     }
     if (!world.campaignState && (world.mapType === 'arctic' || world.mapType === 'maze')) {
@@ -201,13 +211,13 @@ export function recordMatchResult(world, rank, storage = null) {
   if (world.mode?.survival && world.survivalState) {
     const cleared = Number(world.survivalState.wavesCleared) || 0;
     const score = Number(world.survivalState.score) || 0;
-    const kills = world.stats?.player?.kills || 0;
+    const kills = world.stats?.[me]?.kills || 0;
     if (cleared > career.bestSurvivalWave) career.bestSurvivalWave = cleared;
     if (cleared >= 5) grant('survival_5');
     if (cleared > 0 || kills > 0) {
       career.survivalBoard = [
         ...career.survivalBoard,
-        { wave: cleared, kills, score, faction: world.sides?.player?.faction || 'player', at: Date.now() },
+        { wave: cleared, kills, score, faction: world.sides?.[me]?.faction || 'player', at: Date.now() },
       ].sort((a, b) => b.wave - a.wave || b.score - a.score).slice(0, 5);
     }
     if (world.dailyChallenge?.dateKey) {

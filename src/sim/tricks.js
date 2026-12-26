@@ -119,6 +119,7 @@ export function updateHijackOrder(world, u) {
   const def = UNITS[t.type];
   world.fx.push({ type: 'pulse', side: u.side, x: t.x, y: t.y, r: 2.6, ttl: 24, max: 24 });
   if (world.stats?.[u.side]) world.stats[u.side].hijacks = (world.stats[u.side].hijacks || 0) + 1;
+  addSurge(world, 28, t.x, t.y, u.side);
 
   if (u.side === world.humanSide) {
     world.fx.push({ type: 'text', text: `⚡ 劫车成功 · ${def.name}!`, color: '#ffe066', x: t.x, y: t.y - 1.1, ttl: 105, max: 105 });
@@ -129,7 +130,6 @@ export function updateHijackOrder(world, u) {
       title: `⚡ 破门劫车 · 策反「${def.name}」!`,
       sub: '经典红警骚操作达成！新接管重甲已就位，立刻掉转炮口反击！',
     });
-    addSurge(world, 28, t.x, t.y);
     recordUnitMemory(world, t, `在战场上被我方工程师破门劫车策反`, `Hijacked mid-battle by allied Engineer`);
     recordChronicle(world, 'hijack', {
       zh: `工程师在火线下强行破门劫车，成功策反敌方「${def.name}」！`,
@@ -311,13 +311,13 @@ export function awardAceBounty(world, victim, killer) {
   const bounty = isBoss ? 750 : lvl >= 3 ? 500 : 320;
   world.credits[killer.side] = (world.credits[killer.side] || 0) + bounty;
   if (world.stats?.[killer.side]) world.stats[killer.side].mined += bounty;
+  addSurge(world, isBoss ? 30 : 18, victim.x, victim.y, killer.side);
 
   if (killer.side === world.humanSide) {
     const label = isBoss ? `👑 斩首 Boss 赏金 +$${bounty}!` : `💰 猎杀敌方王牌 +$${bounty}!`;
     world.fx.push({ type: 'text', text: label, color: '#ffe066', x: victim.x, y: victim.y - 1.25, ttl: 95, max: 95 });
     world.messages.push({ side: killer.side, text: `${label}（额外充能战术狂热）`, ttl: 150 });
     world.events.push({ type: 'aceBounty', amount: bounty, boss: isBoss, x: victim.x, y: victim.y });
-    addSurge(world, isBoss ? 30 : 18, victim.x, victim.y);
   }
   return bounty;
 }
