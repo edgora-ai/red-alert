@@ -378,6 +378,59 @@ function reticleTexture() {
   return tex;
 }
 
+// V261: 建筑供电/断电/EMP 瘫痪 3D 顶置菱形警示信标参数解算（严守迷雾隐私：仅己方/友军/观战显低电与手动断电，EMP 瘫痪敌我皆可见）
+export function computeBuildingPowerAlertSpec(w, e) {
+  if (!w || !e || e.dead || e.kind !== 'building') return null;
+  if ((e.stun || 0) > 0) {
+    return { kind: 'emp', colorHex: 0x5ef6ff, pulseHz: 11.0, bobAmp: 0.10 };
+  }
+  const canSeeInternal = !!(w.spectating || w.replaying || (w.allied ? w.allied(w.localSide, e.side) : e.side === w.localSide));
+  if (!canSeeInternal) return null;
+  if (e.poweredOff) {
+    return { kind: 'powered_off', colorHex: 0x8ea4ba, pulseHz: 2.2, bobAmp: 0.03 };
+  }
+  const def = BUILDINGS[e.type];
+  const needsPower = !!e.weapon || ((def?.power || 0) < 0 && e.type !== 'yard');
+  if (!needsPower || (e.overcharged || 0) > 0) return null;
+  if ((w.powerSabotage?.[e.side] || 0) > 0) {
+    return { kind: 'sabotage', colorHex: 0xff3b30, pulseHz: 12.0, bobAmp: 0.11 };
+  }
+  if (w.power?.[e.side]?.low) {
+    return { kind: 'low_power', colorHex: 0xffa62b, pulseHz: 7.5, bobAmp: 0.08 };
+  }
+  return null;
+}
+
+// V256: 战斗破甲易伤（Armor Shred ×1-3 熔裂碎弧，满 3 层猩红爆闪提示可引爆破甲）与步兵火力压制（Suppressed 琥珀压制弧）3D 参数解算
+export function computeDebuffVisualSpec(e) {
+  if (!e || e.dead || e.kind !== 'unit') return null;
+  const shred = e.shred || 0;
+  if (shred >= 1) {
+    const stacks = Math.min(3, shred);
+    return {
+      kind: 'shred',
+      stacks,
+      shatterReady: stacks >= 3,
+      colorHex: stacks >= 3 ? 0xff2818 : (stacks === 2 ? 0xff6220 : 0xffa632),
+      pulseHz: stacks >= 3 ? 12.0 : 7.2,
+      spin: stacks >= 3 ? -2.2 : -1.25,
+      radiusMul: stacks >= 3 ? 1.24 : 1.14,
+    };
+  }
+  if ((e.suppressed || 0) > 0) {
+    return {
+      kind: 'suppressed',
+      stacks: 1,
+      shatterReady: false,
+      colorHex: 0xffa038,
+      pulseHz: 6.2,
+      spin: 0.72,
+      radiusMul: 1.08,
+    };
+  }
+  return null;
+}
+
 // V251: 战地废料改装（Scrap Lv1/Lv2 锻金八角光环）与英雄/教义高压超频防御塔（双层逆旋高压电弧环）3D 参数解算
 export function computeUpgradeAuraSpec(e) {
   if (!e || e.dead) return null;
@@ -2020,6 +2073,8 @@ export class Renderer {
           if (rec.armorArc) rec.armorArc.visible = false;
           if (rec.crippleRing) rec.crippleRing.visible = false;
           if (rec.upgradeAura) rec.upgradeAura.visible = false;
+          if (rec.debuffRing) rec.debuffRing.visible = false;
+          if (rec.powerWarnBeacon) rec.powerWarnBeacon.visible = false;
           if (rec.stealthRing) rec.stealthRing.visible = false;
           if (rec.targetLock) rec.targetLock.visible = false;
           if (rec.airShadow) rec.airShadow.visible = false;
@@ -2174,6 +2229,7 @@ export class Renderer {
         if (rec.armorArc) rec.armorArc.visible = false;
         if (rec.crippleRing) rec.crippleRing.visible = false;
         if (rec.upgradeAura) rec.upgradeAura.visible = false;
+        if (rec.debuffRing) rec.debuffRing.visible = false;
         if (rec.stealthRing) rec.stealthRing.visible = false;
         if (rec.targetLock) rec.targetLock.visible = false;
         if (rec.airShadow) rec.airShadow.visible = false;
@@ -3169,6 +3225,101 @@ export class Renderer {
       } else if (rec.upgradeAura) {
         rec.upgradeAura.visible = false;
       }
+      // V256 熔甲破防（Armor Shred ×1–3 熔裂碎弧）与步兵火力压制（Suppressed 压制环，共享几何体零显存泄漏）
+      const debuff = computeDebuffVisualSpec(e);
+      if (debuff) {
+        if (!rec.debuffRing) {
+          const dGeos = this._getDebuffRingGeos();
+          const dg = new THREE.Group();
+          const mat = new THREE.MeshBasicMaterial({
+            color: debuff.colorHex, transparent: true, opacity: 0.78,
+            side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+          });
+          const arcs = [];
+          for (let k = 0; k < 3; k++) {
+            const am = new THREE.Mesh(dGeos.arc, mat);
+            am.rotation.x = -Math.PI / 2;
+            am.rotation.z = (k * Math.PI * 2) / 3;
+            am.renderOrder = 7;
+            dg.add(am);
+            arcs.push(am);
+          }
+          const core = new THREE.Mesh(dGeos.inner, mat);
+          core.rotation.x = -Math.PI / 2;
+          core.renderOrder = 7;
+          dg.add(core);
+          dg.userData = { mat, arcs, core };
+          rec.debuffRing = dg;
+          this.scene.add(dg);
+        }
+        const du = rec.debuffRing.userData;
+        const rad = rec.r * debuff.radiusMul;
+        const pulse = 0.5 + 0.5 * Math.sin(this.animTime * debuff.pulseHz + e.id);
+        rec.debuffRing.visible = true;
+        rec.debuffRing.position.set(e.x, groundY + 0.068, e.y);
+        rec.debuffRing.rotation.y = this.animTime * debuff.spin + e.id;
+        rec.debuffRing.scale.setScalar(rad * (0.97 + pulse * 0.06));
+        du.mat.color.setHex(debuff.colorHex);
+        du.mat.opacity = (debuff.shatterReady ? 0.62 : 0.48) + pulse * 0.36;
+        for (let k = 0; k < du.arcs.length; k++) {
+          du.arcs[k].visible = debuff.kind === 'shred' ? (k < debuff.stacks) : (k < 2);
+        }
+        du.core.visible = debuff.shatterReady;
+        if (debuff.shatterReady && dt > 0 && (rec.shatterEmberT = (rec.shatterEmberT ?? 0.16) - dt) <= 0) {
+          rec.shatterEmberT = 0.15;
+          const ea = Math.random() * Math.PI * 2;
+          this.particles?.spawn?.({
+            layer: 'spark',
+            x: e.x + Math.cos(ea) * rad * 0.65, y: groundY + 0.32 + Math.random() * 0.4, z: e.y + Math.sin(ea) * rad * 0.65,
+            vx: Math.cos(ea) * 0.9, vy: 1.4 + Math.random() * 1.1, vz: Math.sin(ea) * 0.9,
+            life: 0.32, size: 0.13, sizeEnd: 0.02, col0: 0xffe490, col1: 0xff2818, alpha: 0.96,
+          });
+        }
+      } else if (rec.debuffRing) {
+        rec.debuffRing.visible = false;
+      }
+      // V261 建筑低电/破坏断电/EMP 瘫痪/手动待机 3D 顶置菱形警示信标（共享几何体零显存泄漏）
+      if (e.kind === 'building') {
+        const pwSpec = computeBuildingPowerAlertSpec(w, e);
+        if (pwSpec) {
+          if (!rec.powerWarnBeacon) {
+            const pGeos = this._getPowerWarnGeos();
+            const bg = new THREE.Group();
+            const diaMat = new THREE.MeshBasicMaterial({
+              color: pwSpec.colorHex, transparent: true, opacity: 0.88,
+              blending: THREE.AdditiveBlending, depthWrite: false,
+            });
+            const dia = new THREE.Mesh(pGeos.diamond, diaMat);
+            dia.renderOrder = 16;
+            const haloMat = new THREE.MeshBasicMaterial({
+              color: pwSpec.colorHex, transparent: true, opacity: 0.65,
+              side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+            });
+            const halo = new THREE.Mesh(pGeos.halo, haloMat);
+            halo.rotation.x = -Math.PI / 2;
+            halo.renderOrder = 15;
+            bg.add(dia, halo);
+            bg.userData = { dia, halo, diaMat, haloMat };
+            rec.powerWarnBeacon = bg;
+            this.scene.add(bg);
+          }
+          const pu = rec.powerWarnBeacon.userData;
+          const pulse = 0.5 + 0.5 * Math.sin(this.animTime * pwSpec.pulseHz + e.id);
+          const lift = rec.topY + 0.58 + Math.sin(this.animTime * 4.5 + e.id) * pwSpec.bobAmp;
+          rec.powerWarnBeacon.visible = true;
+          rec.powerWarnBeacon.position.set(e.x, groundY + lift, e.y);
+          pu.dia.rotation.y = this.animTime * 2.6 + e.id;
+          pu.dia.scale.setScalar(0.92 + pulse * 0.18);
+          pu.diaMat.color.setHex(pwSpec.colorHex);
+          pu.diaMat.opacity = (pwSpec.kind === 'powered_off' ? 0.52 : 0.72) + pulse * 0.26;
+          pu.halo.rotation.z = -this.animTime * 1.8;
+          pu.halo.scale.setScalar(0.95 + pulse * 0.28);
+          pu.haloMat.color.setHex(pwSpec.colorHex);
+          pu.haloMat.opacity = (pwSpec.kind === 'powered_off' ? 0.30 : 0.50) + pulse * 0.34;
+        } else if (rec.powerWarnBeacon) {
+          rec.powerWarnBeacon.visible = false;
+        }
+      }
       // M5 空降演出：伞兵/补给增援自高空张伞缓降，落地收伞
       if (e.kind === 'unit' && e.drop > 0) {
         const k = e.drop / (e.maxDrop || 32);
@@ -4011,6 +4162,14 @@ export class Renderer {
     if (rec.upgradeAura) {
       this.scene.remove(rec.upgradeAura);
       this.disposeModel(rec.upgradeAura);
+    }
+    if (rec.debuffRing) {
+      this.scene.remove(rec.debuffRing);
+      this.disposeModel(rec.debuffRing);
+    }
+    if (rec.powerWarnBeacon) {
+      this.scene.remove(rec.powerWarnBeacon);
+      this.disposeModel(rec.powerWarnBeacon);
     }
     if (rec.stealthRing) {
       this.scene.remove(rec.stealthRing);
@@ -7125,6 +7284,28 @@ export class Renderer {
   }
 
   // V216: 超级武器基地 3D 实景充能光柱与反向自转电容环（严守战争迷雾，零泄漏共享几何体池）
+  _getPowerWarnGeos() {
+    if (!this._powerWarnGeos) {
+      const diamond = new THREE.OctahedronGeometry(0.24, 0);
+      const halo = new THREE.RingGeometry(0.32, 0.44, 4);
+      diamond.userData.shared = true;
+      halo.userData.shared = true;
+      this._powerWarnGeos = { diamond, halo };
+    }
+    return this._powerWarnGeos;
+  }
+
+  _getDebuffRingGeos() {
+    if (!this._debuffRingGeos) {
+      const arc = new THREE.RingGeometry(0.88, 1.04, 8, 1, 0, Math.PI * 0.46);
+      const inner = new THREE.RingGeometry(0.66, 0.74, 16);
+      arc.userData.shared = true;
+      inner.userData.shared = true;
+      this._debuffRingGeos = { arc, inner };
+    }
+    return this._debuffRingGeos;
+  }
+
   _getUpgradeAuraGeos() {
     if (!this._upgradeAuraGeos) {
       const outer = new THREE.RingGeometry(0.86, 1.0, 8);
@@ -7591,7 +7772,7 @@ export class Renderer {
 
   syncSupportTethers(w) {
     this.supportTetherPool ??= [];
-    const specs = collectSupportTetherSpecs(w);
+    const specs = collectSupportTetherSpecs(w, this.game?.selection);
     const geos = specs.length ? this._getSupportTetherGeos() : null;
     for (let i = 0; i < specs.length; i++) {
       const sp = specs[i];
@@ -7630,25 +7811,38 @@ export class Renderer {
       this._tetherDir.divideScalar(len);
 
       const isPrism = sp.kind === 'prismRelay';
-      const pulse = 0.68 + 0.32 * Math.sin(this.animTime * (isPrism ? 5.2 : 9.4) + i * 1.3);
+      const isEscort = sp.kind === 'escortTether';
+      const pulse = 0.68 + 0.32 * Math.sin(this.animTime * (isPrism ? 5.2 : isEscort ? 4.4 : 9.4) + i * 1.3);
       item.g.visible = true;
       item.beam.position.copy(this._tetherMid);
       item.beam.quaternion.setFromUnitVectors(this._tetherUp, this._tetherDir);
-      item.beam.scale.set(isPrism ? 0.95 : 1.15, len, isPrism ? 0.95 : 1.15);
+      const beamW = isEscort ? (sp.subtle ? 0.55 : 0.78) : (isPrism ? 0.95 : 1.15);
+      item.beam.scale.set(beamW, len, beamW);
       item.beam.material.color.setHex(sp.color);
-      item.beam.material.opacity = (isPrism ? 0.28 : 0.44) * pulse;
+      item.beam.material.opacity = (isEscort ? (sp.subtle ? 0.18 : 0.32) : (isPrism ? 0.28 : 0.44)) * pulse;
 
       item.core.position.copy(this._tetherMid);
       item.core.quaternion.copy(item.beam.quaternion);
-      item.core.scale.set(1, len, 1);
-      item.core.material.opacity = (isPrism ? 0.56 : 0.78) * pulse;
+      item.core.scale.set(isEscort ? 0.65 : 1, len, isEscort ? 0.65 : 1);
+      item.core.material.opacity = (isEscort ? (sp.subtle ? 0.32 : 0.58) : (isPrism ? 0.56 : 0.78)) * pulse;
 
       item.ring.visible = !!sp.targetRing;
       if (sp.targetRing) {
         item.ring.position.set(sp.x1, gy1 + 0.09, sp.y1);
-        item.ring.scale.setScalar(1.0 + 0.16 * pulse);
+        item.ring.scale.setScalar((isEscort ? 1.22 : 1.0) + 0.16 * pulse);
         item.ring.material.color.setHex(sp.color);
-        item.ring.material.opacity = 0.65 * pulse;
+        item.ring.material.opacity = (isEscort ? (sp.subtle ? 0.38 : 0.62) : 0.65) * pulse;
+      }
+      // V258 修理厂焊修与野战医院生物急救上升微粒（严守地形高地 gy1，低频零开销）
+      if ((sp.kind === 'repairTether' || sp.kind === 'healTether') && this.animDt > 0 && Math.random() < this.animDt * 6.5) {
+        const ang = Math.random() * Math.PI * 2;
+        this.particles?.spawn?.({
+          layer: 'spark',
+          x: sp.x1 + Math.cos(ang) * 0.35, y: gy1 + 0.38, z: sp.y1 + Math.sin(ang) * 0.35,
+          vx: (Math.random() - 0.5) * 0.45, vy: 1.1 + Math.random() * 0.75, vz: (Math.random() - 0.5) * 0.45,
+          life: 0.44, size: 0.14, sizeEnd: 0.03,
+          col0: 0xffffff, col1: sp.kind === 'healTether' ? 0x5eff9a : 0x4effe0, alpha: 0.92,
+        });
       }
     }
     for (let i = specs.length; i < this.supportTetherPool.length; i++) {

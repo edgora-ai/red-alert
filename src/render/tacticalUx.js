@@ -803,8 +803,8 @@ export function collectSuperChargeSpireSpecs(world) {
   return out;
 }
 
-// V220: 3D 实时基地能源与急救光束网采集器（光棱塔串联光导 / 修理厂焊修激光 / 野战医院急救光束，严守战争迷雾）
-export function collectSupportTetherSpecs(world) {
+// V220+V258: 3D 实时基地能源、急救与护航联结光束网采集器（光棱塔串联光导 / 修理厂焊修激光 / 野战医院急救光束 / 友军 VIP 护航联结线，严守战争迷雾）
+export function collectSupportTetherSpecs(world, selection = null) {
   if (!world) return [];
   const out = [];
   const MAX_TETHERS = 24;
@@ -885,6 +885,28 @@ export function collectSupportTetherSpecs(world) {
         targetRing: true,
       });
     }
+  }
+  // 4) V258 友军护航联结光束（选中护航/被护航单位，或 14 格内护航采矿车/基地车时显示清爽天青护航连线，绝不泄露敌军护航）
+  for (const u of world.entities?.values?.() || []) {
+    if (out.length >= MAX_TETHERS) break;
+    if (u.dead || u.kind !== 'unit' || u.order?.type !== 'escort' || u.order.targetId == null) continue;
+    if (!world.spectating && !world.replaying && !world.allied?.(world.localSide, u.side)) continue;
+    if (!visibleToPlayer(world, u)) continue;
+    const vip = world.entities.get(u.order.targetId);
+    if (!vip || vip.dead || !visibleToPlayer(world, vip)) continue;
+    const d = Math.hypot(vip.x - u.x, vip.y - u.y);
+    if (d > 16) continue;
+    const isSel = !!(selection?.has?.(u.id) || selection?.has?.(vip.id));
+    const isEcoVip = vip.type === 'harvester' || vip.type === 'mcv';
+    if (!isSel && !(isEcoVip && d <= 12)) continue;
+    out.push({
+      kind: 'escortTether',
+      x0: u.x, y0: u.y, lift0: 0.44,
+      x1: vip.x, y1: vip.y, lift1: 0.52,
+      color: 0x38e8ff,
+      targetRing: true,
+      subtle: !isSel,
+    });
   }
   return out;
 }

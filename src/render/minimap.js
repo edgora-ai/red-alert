@@ -259,17 +259,32 @@ export function resolveMinimapHoverLabel(world, wx, wy, en = isEn()) {
     return `⛏ ${ownerTag} ${nm}${cargoTxt}${dmgTxt}`;
   }
 
-  // 3. 河谷大桥（需已探索）
+  // 3. 河谷大桥（需已探索，V259 补充受损百分比与危桥警告）
   const tx = Math.floor(wx), ty = Math.floor(wy);
   const explored = world.inBounds(tx, ty) && (isObs || world.noFog || (world.fog?.[world.idx(tx, ty)] ?? 0) >= 1);
   if (explored && Array.isArray(world.bridges)) {
     for (const br of world.bridges) {
       const by = ((br.yStart ?? 44) + (br.yEnd ?? 51)) / 2;
       if (Math.abs(wx - br.x) <= Math.max(3, (br.width || 4) * 0.8) && Math.abs(wy - by) <= 4.5) {
-        return br.broken
-          ? (en ? '🌉 River Bridge (Destroyed — Engineer Repairs)' : '🌉 跨河大桥（已炸毁 · 工程师可抢修）')
-          : (en ? '🌉 River Bridge (Intact)' : '🌉 跨河大桥（完好通车）');
+        if (br.broken) {
+          return en ? '🌉 River Bridge (Destroyed — Engineer Repairs)' : '🌉 跨河大桥（已炸毁 · 工程师可抢修）';
+        }
+        const hpPct = br.maxHp > 0 ? Math.max(1, Math.round((br.hp || br.maxHp) * 100 / br.maxHp)) : 100;
+        if (br.destructible && hpPct < 55) {
+          return en ? `🌉 River Bridge (⚠ Damaged ${hpPct}% HP)` : `🌉 跨河大桥（⚠ 危桥 ${hpPct}% HP）`;
+        }
+        if (hpPct < 99) {
+          return en ? `🌉 River Bridge (Intact · ${hpPct}% HP)` : `🌉 跨河大桥（完好 · ${hpPct}% HP）`;
+        }
+        return en ? '🌉 River Bridge (Intact)' : '🌉 跨河大桥（完好通车）';
       }
+    }
+  }
+
+  // 3.6 V259 可见战术烟幕掩体悬停提示
+  for (const sc of collectMinimapSmokeClouds(world)) {
+    if (Math.hypot(sc.x - wx, sc.y - wy) <= Math.max(2.6, sc.r)) {
+      return en ? '💨 Tactical Smoke Cover (-25% DMG)' : '💨 战术烟幕掩体（减伤 25%）';
     }
   }
 
@@ -292,6 +307,24 @@ export function resolveMinimapHoverLabel(world, wx, wy, en = isEn()) {
     return en ? '⛏ Rich Ore Field' : '⛏ 战略矿脉区';
   }
   return null;
+}
+
+// V259 纯函数：收集小地图已探索待占领战略中立地标（油井/卫星站/野战医院，严守迷雾，提示工程师抢占机会）
+const NEUTRAL_LANDMARK_COLORS = { derrick: '#ffd85e', uplink: '#62f4ff', hospital: '#4effb4' };
+export function collectMinimapNeutralLandmarks(w) {
+  const out = [];
+  if (!w?.entities) return out;
+  const fullVis = hasFullVision(w);
+  for (const b of w.entities.values()) {
+    if (b.dead || b.kind !== 'building' || b.side !== 'neutral') continue;
+    const color = NEUTRAL_LANDMARK_COLORS[b.type];
+    if (!color) continue;
+    const tx = Math.floor(b.x), ty = Math.floor(b.y);
+    const explored = fullVis || (w.inBounds?.(tx, ty) && (w.fog?.[w.idx(tx, ty)] ?? 0) >= 1);
+    if (!explored) continue;
+    out.push({ id: b.id, type: b.type, x: b.x, y: b.y, color });
+  }
+  return out;
 }
 
 // V252 纯函数：收集小地图受袭/濒危友方矿车求救信标（严守阵营隔离，绝不泄露敌方采矿车状态）
@@ -977,6 +1010,25 @@ export class Minimap {
         ctx.textBaseline = 'middle';
         ctx.fillText(sb.glyph, sx, sy + 0.4);
       }
+      ctx.restore();
+    }
+
+    // V259: 已探索待占领战略中立地标呼吸提示环（油井金 / 卫星站青 / 野战医院翠绿，一眼识别待抢经济科技点）
+    const neutralLms = collectMinimapNeutralLandmarks(w);
+    if (neutralLms.length) {
+      const pulseL = 0.5 + 0.5 * Math.sin(performance.now() * 0.0042);
+      ctx.save();
+      ctx.setLineDash([2.5, 2]);
+      for (const lm of neutralLms) {
+        const lx = lm.x * s, ly = lm.y * s;
+        ctx.beginPath();
+        ctx.arc(lx, ly, 4.4 + pulseL * 2.1, 0, Math.PI * 2);
+        ctx.strokeStyle = lm.color;
+        ctx.globalAlpha = 0.42 + pulseL * 0.44;
+        ctx.lineWidth = 1.15;
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
       ctx.restore();
     }
 

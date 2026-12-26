@@ -197,6 +197,30 @@ export function collectTacticalAlerts(world, en = false) {
     });
   }
 
+  // 1.5) V255 采矿车遇袭/濒危紧急经济红警（一键锁镜急救 + 内联 🛡 派护航按钮，绝不泄露敌方矿车）
+  const dangerHarvs = world.unitsOf(me)
+    .filter(u => !u.dead && u.type === 'harvester' && (
+      (u.flash || 0) > 0
+      || (Number.isFinite(u.lastHitTick) && (world.tickCount - u.lastHitTick) <= 60)
+      || u.hp < u.maxHp * 0.55
+    ))
+    .sort((a, b) => (a.hp / Math.max(1, a.maxHp)) - (b.hp / Math.max(1, b.maxHp)) || (a.id - b.id));
+  if (dangerHarvs.length > 0) {
+    const h = dangerHarvs[0];
+    alerts.push({
+      kind: 'harvDanger',
+      tone: 'danger',
+      id: h.id,
+      count: dangerHarvs.length,
+      x: h.x,
+      y: h.y,
+      label: en
+        ? (dangerHarvs.length > 1 ? `HARVESTER RAID ×${dangerHarvs.length}` : 'HARVESTER UNDER FIRE')
+        : (dangerHarvs.length > 1 ? `矿车遇袭 ×${dangerHarvs.length}` : '矿车正遭袭击'),
+      sub: en ? 'Focus · [Shift+Alt+I]' : '点击急救 · [Shift+Alt+I]',
+    });
+  }
+
   // 2) 基地电力不足 → 橙警，一键切至建筑页提醒补电厂；V123 可紧急减载时附带一键 ⚡ 减载按钮 [Alt+U]
   if (world.power?.[me]?.low) {
     const canShed = world.buildingsOf(me).some(b => !b.dead && !b.poweredOff && b.type !== 'yard' && !b.weapon && (BUILDINGS[b.type]?.power || 0) < 0);
@@ -219,6 +243,27 @@ export function collectTacticalAlerts(world, en = false) {
       kind: 'idleHarv', tone: 'info', id: h.id, x: h.x, y: h.y,
       label: en ? `IDLE HARV ×${idleHarvs.length}` : `闲置矿车 ×${idleHarvs.length}`,
       sub: en ? 'Click to focus' : '点击选中定位',
+    });
+  }
+
+  // 3.5) V255 战场未拾取战术补给箱机会提示（点击直接跳转补给箱落点，不错过传说/原型机大奖）
+  if (!world.rift && Array.isArray(world.crates) && world.crates.length > 0 && alerts.length < 3) {
+    const baseBld = world.buildingsOf(me)[0];
+    const sorted = [...world.crates].sort((a, b) => {
+      if (!baseBld) return (a.id || 0) - (b.id || 0);
+      return Math.hypot(a.x - baseBld.x, a.y - baseBld.y) - Math.hypot(b.x - baseBld.x, b.y - baseBld.y);
+    });
+    const c = sorted[0];
+    alerts.push({
+      kind: 'supplyCrate',
+      tone: 'ok',
+      count: sorted.length,
+      x: c.x,
+      y: c.y,
+      label: en
+        ? (sorted.length > 1 ? `SUPPLY CRATES ×${sorted.length}` : 'SUPPLY CRATE')
+        : (sorted.length > 1 ? `空投补给箱 ×${sorted.length}` : '空投补给箱'),
+      sub: en ? 'Click to locate & claim' : '点击定位速抢',
     });
   }
 
@@ -370,11 +415,22 @@ export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
   if (e.carriedVeteran) tags.push({ text: en ? `Tour #${e.missionsServed || 2} Vet` : `跨幕王牌·第${e.missionsServed || 2}战` });
   if (e.bossPhase >= 2) tags.push({ text: en ? '☠ Phase 2' : '☠ 二阶段', warn: true });
   if (e.telegraph) tags.push({ text: en ? '⚡ Charging!' : '⚡ 蓄力可打断', warn: true });
-  if ((e.shred || 0) > 0) tags.push({ text: en ? `🔥 Shred +${e.shred * 10}%` : `🔥 破甲 ×${e.shred}`, warn: true });
+  if ((e.shred || 0) >= 3) {
+    tags.push({ text: en ? '🔥 Shred ×3 (+30% · Shatter Ready!)' : '🔥 熔甲 ×3（+30% · 可引爆破甲!）', warn: true });
+  } else if ((e.shred || 0) > 0) {
+    tags.push({ text: en ? `🔥 Shred +${e.shred * 10}%` : `🔥 破甲 ×${e.shred}`, warn: true });
+  }
+  if ((e.cripple || 0) > 0) {
+    const cSec = Math.ceil(e.cripple / TICK_RATE);
+    tags.push({ text: en ? `⚙ Crippled ${cSec}s` : `⚙ 断履减速 ${cSec}s`, warn: true });
+  }
   if ((e.suppressed || 0) > 0) tags.push({ text: en ? '⚠ Pinned' : '⚠ 火力压制', warn: true });
+  if (e.kind === 'building' && e.repairSelf && showInternal) {
+    tags.push({ text: en ? '🔧 Repairing' : '🔧 抢修中' });
+  }
   if (e.kind === 'building' && e.poweredOff && showInternal) {
     tags.push({ text: en ? '⏻ Powered Off' : '⏻ 已断电待机', warn: true });
-  } else if (e.kind === 'building' && e.weapon && world.power?.[e.side]?.low && !(e.stun > 0)) {
+  } else if (e.kind === 'building' && e.weapon && world.power?.[e.side]?.low && !(e.overcharged > 0) && !(e.stun > 0)) {
     tags.push({ text: en ? 'Low Power' : '低电停机', warn: true });
   }
   if (e.repeatLoop && showInternal) tags.push({ text: en ? '∞ Loop' : '∞ 循环造兵' });
@@ -1765,14 +1821,22 @@ export function formatDockMultiStatus(world, sel, en = false) {
   }
   const units = sel.filter(e => e.kind === 'unit');
   const combat = units.filter(u => u.weapon).length;
+  const aaCount = sel.filter(e => !e.dead && e.weapon && WEAPONS[e.weapon]?.canAir).length;
   const wounded = units.filter(u => u.hp <= u.maxHp * 0.5).length;
+  const aaSuffix = combat > 0
+    ? (aaCount > 0
+      ? (en ? ` · AA ${aaCount}` : ` · 防空 ${aaCount}`)
+      : (combat >= 3 ? (en ? ' · No AA' : ' · 无防空') : ''))
+    : '';
   const meta = wounded > 0
-    ? (en ? `Combat ${combat} · Hurt ${wounded} · ${hpPct}%` : `作战 ${combat} · 残血 ${wounded} · ${hpPct}%`)
-    : (en ? `Combat ${combat} · Avg HP ${hpPct}%` : `作战单位 ${combat} · 整体耐久 ${hpPct}%`);
+    ? (en ? `Combat ${combat}${aaSuffix} · Hurt ${wounded} · ${hpPct}%` : `作战 ${combat}${aaSuffix} · 残血 ${wounded} · ${hpPct}%`)
+    : (en ? `Combat ${combat}${aaSuffix} · Avg HP ${hpPct}%` : `作战单位 ${combat}${aaSuffix} · 整体耐久 ${hpPct}%`);
   return {
     title: en ? `SQUAD ×${sel.length}` : `战术编队 ×${sel.length}`,
     meta,
     hpPct,
+    aaCount,
+    wounded,
   };
 }
 
@@ -2147,6 +2211,12 @@ export class UI {
           this.game.userPlay = true;
           if (act === 'shedPower') {
             this.world.issueCommand(this.world.localSide, { type: 'shedPower' });
+          } else if (act === 'escortHarv') {
+            const hId = Number(actEl.dataset.hid);
+            if (Number.isFinite(hId)) {
+              this.world.issueCommand(this.world.localSide, { type: 'callEscort', targetId: hId, maxEscorts: 2 });
+              this.sound?.play?.({ type: 'select', heavy: true });
+            }
           } else if (act === 'resumeHold') {
             const heldIds = this.world.buildingsOf(this.world.localSide)
               .filter(b => !b.dead && b.prodPaused && !b.poweredOff && (b.queue?.length || 0) > 0)
@@ -2169,11 +2239,25 @@ export class UI {
         if (!btn || this.world.observing || this.world.winner || this.world.replaying) return;
         const kind = btn.dataset.kind;
         this.game.userPlay = true;
-        if (kind === 'airThreat') {
+        if (kind === 'airThreat' || kind === 'supplyCrate') {
           this.camera.x = Number(btn.dataset.x);
           this.camera.y = Number(btn.dataset.y);
           this.game.userCam = true;
+          this.game.minimap?.pingFocus?.(Number(btn.dataset.x), Number(btn.dataset.y), kind === 'supplyCrate' ? '#ffd85e' : '#ff5a48');
           this.sound?.play?.({ type: 'select', heavy: true });
+        } else if (kind === 'harvDanger') {
+          const id = Number(btn.dataset.id);
+          const u = this.world.entities.get(id);
+          if (u && !u.dead) {
+            this.game.selection = new Set([u.id]);
+            this.camera.x = u.x;
+            this.camera.y = u.y;
+            this.game.userCam = true;
+            this.game.minimap?.pingFocus?.(u.x, u.y, '#ff5a48');
+            this.sound?.play?.({ type: 'select', heavy: true });
+            this.updateSelInfo();
+            this.updateDock();
+          }
         } else if (kind === 'lowPower') {
           this.setTab('buildings');
           const pBtn = this.buttons.get('power') || this.buttons.get('npower');
@@ -4703,8 +4787,10 @@ export class UI {
     const en = isEn();
     const ICONS = {
       airThreat: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.5 14.5 13H1.5L8 1.5zm-.8 4v3.8h1.6V5.5H7.2zm0 4.8v1.6h1.6v-1.6H7.2z"/></svg>',
+      harvDanger: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.5 14.5 8 8 14.5 1.5 8 8 1.5zm-.8 3.2v4.1h1.6V4.7H7.2zm0 5.1v1.6h1.6V9.8H7.2z"/></svg>',
       lowPower: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M9.4 1 3 9h4.2L6.6 15 13 7H8.8L9.4 1z"/></svg>',
       idleHarv: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 2 13.5 8 8 14 2.5 8 8 2zm0 3.2L5.2 8 8 10.8 10.8 8 8 5.2z"/></svg>',
+      supplyCrate: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2.5 4.2 8 1.5l5.5 2.7v7.6L8 14.5l-5.5-2.7V4.2zm1.5.9v5.6L7.3 12.4V6.8L4 5.1zm8 0L8.7 6.8v5.6l3.3-1.7V5.1z"/></svg>',
       readyBuild: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 13V6l6-4 6 4v7H9.8V9.2H6.2V13H2z"/></svg>',
       prodOnHold: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="2.5" width="3.4" height="11" rx="0.8" fill="currentColor"/><rect x="9.1" y="2.5" width="3.4" height="11" rx="0.8" fill="currentColor"/></svg>',
       idleProd: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M7 1h2l.5 2a5.2 5.2 0 0 1 1.5.6l1.7-1.1 1.4 1.4-1.1 1.7c.3.5.5 1 .6 1.5l2 .5v2l-2 .5a5.2 5.2 0 0 1-.6 1.5l1.1 1.7-1.4 1.4-1.7-1.1c-.5.3-1 .5-1.5.6L9 15H7l-.5-2a5.2 5.2 0 0 1-1.5-.6l-1.7 1.1-1.4-1.4 1.1-1.7a5.2 5.2 0 0 1-.6-1.5L.5 9V7l2-.5c.1-.5.3-1 .6-1.5L2 3.3l1.4-1.4L5 3c.5-.3 1-.5 1.5-.6L7 1zm1 4.5A2.5 2.5 0 1 0 8 10.5 2.5 2.5 0 0 0 8 5.5z"/></svg>',
@@ -4712,9 +4798,11 @@ export class UI {
     el.innerHTML = alerts.map(a => {
       const actPill = a.kind === 'lowPower' && a.canShed
         ? `<span class="t-alert-act" data-al-act="shedPower" title="${en ? 'Emergency load-shed non-defense buildings to restore turrets [Alt+U]' : '紧急关停非防御耗电建筑，立即恢复前线防御塔电力 [Alt+U]'}">${en ? '⚡ SHED' : '⚡ 减载'}</span>`
-        : a.kind === 'prodOnHold'
-          ? `<span class="t-alert-act" data-al-act="resumeHold" title="${en ? 'Resume all ON HOLD production queues immediately' : '一键恢复所有暂挂生产线的排队进度'}">${en ? '▶ RESUME' : '▶ 恢复'}</span>`
-          : '';
+        : a.kind === 'harvDanger' && a.id != null
+          ? `<span class="t-alert-act" data-al-act="escortHarv" data-hid="${a.id}" title="${en ? 'Dispatch nearest 2 idle combat units to escort this Harvester' : '立即派遣最近 2 支空闲战力护航遇袭采矿车'}">${en ? '🛡 ESCORT' : '🛡 护航'}</span>`
+          : a.kind === 'prodOnHold'
+            ? `<span class="t-alert-act" data-al-act="resumeHold" title="${en ? 'Resume all ON HOLD production queues immediately' : '一键恢复所有暂挂生产线的排队进度'}">${en ? '▶ RESUME' : '▶ 恢复'}</span>`
+            : '';
       return `<button type="button" class="t-alert ${a.tone}" data-kind="${a.kind}"${a.id != null ? ` data-id="${a.id}"` : ''}${a.tab ? ` data-tab="${a.tab}"` : ''}${a.x != null ? ` data-x="${a.x.toFixed(1)}" data-y="${a.y.toFixed(1)}"` : ''}><span class="t-alert-ico">${ICONS[a.kind] || ''}</span><b>${a.label}</b><small>${a.sub}</small>${actPill}</button>`;
     }).join('');
   }

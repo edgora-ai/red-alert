@@ -165,6 +165,45 @@ export class Input {
     return true;
   }
 
+  // V257 Alt+J / Shift+Alt+J 全图重伤作战单位急救宏操（跨战线秒选全图 <55% HP 伤兵，优先王牌/英雄与最低血线锁镜；Shift+Alt+J 一键全军伤兵倒车撤修）
+  selectWoundedCombatUnits(autoRetreat = false, panCamera = true) {
+    const w = this.world;
+    if (!w || w.observing || w.replaying || w.winner) return [];
+    const me = w.localSide;
+    const wounded = w.unitsOf(me)
+      .filter(u => !u.dead && u.type !== 'harvester' && u.type !== 'mcv' && u.hp < u.maxHp * 0.55)
+      .sort((a, b) => {
+        const va = (UNITS[a.type]?.uniqueHero || (a.level || 0) >= 2) ? 0 : 1;
+        const vb = (UNITS[b.type]?.uniqueHero || (b.level || 0) >= 2) ? 0 : 1;
+        return va - vb
+          || (a.hp / Math.max(1, a.maxHp)) - (b.hp / Math.max(1, b.maxHp))
+          || (UNITS[b.type]?.cost || 0) - (UNITS[a.type]?.cost || 0)
+          || (a.id - b.id);
+      });
+    if (!wounded.length) {
+      this.game.ui?.toast?.(isEn() ? 'No critical wounded combat units (<55% HP)' : '全军无重伤作战单位（<55% HP）');
+      return [];
+    }
+    this.clearTabPool?.();
+    this.game.selection = new Set(wounded.map(u => u.id));
+    this.game.userPlay = true;
+    const lead = wounded[0];
+    if (panCamera && this.cam) {
+      this.cam.x = lead.x;
+      this.cam.y = lead.y;
+      this.game.userCam = true;
+    }
+    this.game.minimap?.pingFocus?.(lead.x, lead.y, '#5effb8');
+    if (autoRetreat) {
+      w.issueCommand(me, { type: 'retreatRepair', ids: wounded.map(u => u.id) });
+      this.game.ui?.toast?.(isEn()
+        ? `Emergency Retreat-Repair ordered for ${wounded.length} wounded unit${wounded.length > 1 ? 's' : ''}`
+        : `已命令全图 ${wounded.length} 支重伤单位立即撤修`);
+    }
+    this.sound?.play?.({ type: 'select', heavy: true });
+    return wounded;
+  }
+
   // V253 Alt+I / Shift+Alt+I 采矿车经济应急宏操（Alt+I 全选矿车、连按居中；Shift+Alt+I 精准锁定受袭/残血/空闲矿车并立刻跳转最危急矿车急救经济）
   selectHarvesters(urgentOnly = false, panCamera = false) {
     const w = this.world;
@@ -1632,6 +1671,12 @@ export class Input {
         const dblH = nowH - (this._lastHarvKeyT || 0) < 420;
         this._lastHarvKeyT = nowH;
         this.selectHarvesters(!!e.shiftKey, dblH || !!e.shiftKey);
+        e.preventDefault?.();
+        return;
+      }
+      // V257 Alt+J / Shift+Alt+J 全图重伤作战单位急救宏操（+Shift 一键全军伤兵紧急撤修）
+      if (e.altKey && (k === 'j' || e.code === 'KeyJ') && !this.world.observing && !this.world.replaying) {
+        this.selectWoundedCombatUnits(!!e.shiftKey, true);
         e.preventDefault?.();
         return;
       }
