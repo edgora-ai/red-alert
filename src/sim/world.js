@@ -77,7 +77,7 @@ export class World {
       kills: 0, lost: 0, built: 0, spent: 0, mined: 0, superFired: 0, killsValue: 0,
       flankCrits: 0, shatters: 0, interrupts: 0, retreats: 0, suppressions: 0,
     }));
-    this.upgrades = this.perSide(() => ({ fire: 1, armor: 1, speed: 1, mine: 1, owned: new Set(), wf: {} }));
+    this.upgrades = this.perSide(() => ({ fire: 1, armor: 1, barmor: 1, speed: 1, mine: 1, owned: new Set(), wf: {} }));
     this.tickCount = 0;
     this.winner = null;
     this.seed = seed;
@@ -1612,9 +1612,10 @@ export class World {
       const up = UPGRADES[item];
       if (up.effect === 'wfire') {
         const wf = this.upgrades[b.side].wf;
-        for (const wk of up.affects) wf[wk] = up.value;
+        for (const wk of up.affects) wf[wk] = (wf[wk] ?? 1) * up.value;
       } else if (up.effect !== 'super') {
-        this.upgrades[b.side][up.effect] = up.value;
+        const cur = this.upgrades[b.side][up.effect];
+        this.upgrades[b.side][up.effect] = ((Number.isFinite(cur) && cur > 0) ? cur : 1) * up.value;
       }
       this.upgrades[b.side].owned.add(item);
       b.queue.shift(); b.progress = 0;

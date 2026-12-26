@@ -146,7 +146,10 @@ export function applySubFactionDoctrine(world, side, doctrineId) {
 
   const ups = world.upgrades?.[side];
   if (ups) {
-    if (spec.armorMul) ups.armor = +(ups.armor * spec.armorMul).toFixed(4);
+    if (spec.armorMul) {
+      ups.armor = +(ups.armor * spec.armorMul).toFixed(4);
+      ups.barmor = +((ups.barmor ?? 1) * spec.armorMul).toFixed(4);
+    }
     if (spec.speedMul) ups.speed = +(ups.speed * spec.speedMul).toFixed(4);
   }
   if (spec.cdMul) {

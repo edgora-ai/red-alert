@@ -69,7 +69,7 @@ export function updateCombat(world, e) {
     const trap = t?.kind === 'building' && !!BUILDINGS[t.type]?.explosiveTrap;
     if (!t || t.dead || (!world.hostile(e.side, t.side) && !trap)) { e.burst = null; }
     else if (--e.burst.cd <= 0) {
-      e.burst.cd = w.burstCd;
+      e.burst.cd = w.burstCd ?? w.burstDelay ?? 6;
       e.dir = Math.atan2(t.y - e.y, t.x - e.x);
       fireOne(world, e, w, t, (world.rng() - 0.5) * 0.3);
       if (--e.burst.left <= 0) e.burst = null;
@@ -236,7 +236,7 @@ export function fire(world, e, w, target) {
   world.events.push({ type: 'shot', w: e.weapon, side: e.side, x: e.x, y: e.y, vet, techBoost });
   // 齐射武器：先发第一枚，剩余进入连发队列
   if (w.burst) {
-    e.burst = { left: w.burst - 1, targetId: target.id, cd: w.burstCd };
+    e.burst = { left: w.burst - 1, targetId: target.id, cd: w.burstCd ?? w.burstDelay ?? 6 };
     fireOne(world, e, w, target, 0);
     return;
   }
@@ -356,8 +356,15 @@ function fireOne(world, e, w, target, off = 0) {
     }
     const extraChain = ((energy && e.side === 'player' && world.survivalMods?.prismChain) ? world.survivalMods.prismChain : 0)
       + ((e.overcharged || 0) > 0 && e.type === 'tesla' ? 1 : 0);
-    const totalChain = (w.chain || 0) + extraChain;
-    if (totalChain > 0) chainArcs(world, e, { ...w, chain: totalChain, chainFall: w.chainFall ?? 0.65 }, target, dmg); // 链式跳跃（磁暴电弧/光棱折射/肉鸽全军连锁流）
+    const totalChain = (w.chain || 0) + (w.refract || 0) + extraChain;
+    if (totalChain > 0) {
+      chainArcs(world, e, {
+        ...w,
+        chain: totalChain,
+        chainFall: w.chainFall ?? w.refractFall ?? 0.65,
+        chainRange: w.refractRange ?? 3.6,
+      }, target, dmg); // 链式跳跃（磁暴电弧/光棱折射/光棱塔二次折射/肉鸽全军连锁流）
+    }
   } else {
     // V75 即刻累加至本 tick 在途伤害缓存，保证同一 tick 内同帧开火的其余单位立即识别必杀并分火！
     if (w.homing ?? w.dtype === 'missile') {
@@ -369,7 +376,7 @@ function fireOne(world, e, w, target, off = 0) {
     world.projectiles.push({
       x: e.x, y: e.y + off, targetId: target.id, tx: target.x, ty: target.y,
       speed: w.projSpeed, weapon: e.weapon, side: e.side, srcId: e.id, vet, techBoost,
-      dmgMul: (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1) * scrapMul * overchargeMul,
+      dmgMul: (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1) * scrapMul * overchargeMul * ionEnergyMul * mutDmgMul,
       // 轮49：homing 与 dtype 解耦（此前只有导弹追踪；泰坦电磁炮弹末端制导，设定自洽，
       // 否则高速炮打移动靶全脱靶，$3200 终极被 $2800 碾压）
       homing: w.homing ?? w.dtype === 'missile',
@@ -395,7 +402,8 @@ function chainArcs(world, e, w, first, dmg) {
       if (def?.fly) continue; // 电弧/折射贴地跳跃，不打空中
       if (def?.stealth && !(t.cloak > 0) && dist(from.x, from.y, t.x, t.y) > ECON.cloak.near) continue;
       const d = dist(from.x, from.y, t.x, t.y);
-      if (d < 3.6 && d < bd) { bd = d; best = t; }
+      const maxJump = w.chainRange ?? 3.6;
+      if (d < maxJump && d < bd) { bd = d; best = t; }
     }
     if (!best) break;
     hit.add(best.id);
@@ -424,10 +432,17 @@ export function updateProjectiles(world) {  const list = world.projectiles;
       // 命中
       const source = world.entities.get(p.srcId);
       const src = source?.side === p.side ? source : null;
+      const scaledW = { ...w, dmg: w.dmg * (p.dmgMul || 1) };
+      let directHitId = null;
       if (tracking) {
-        applyDamage(world, target, w.dmg * p.dmgMul, w.dtype, src);
+        applyDamage(world, target, scaledW.dmg, w.dtype, src);
+        directHitId = target.id;
+      } else if (target && !target.dead && world.hostile(p.side, target.side)
+        && dist(target.x, target.y, p.tx, p.ty) <= Math.max(0.95, (w.splash || 0) * 0.75)) {
+        applyDamage(world, target, scaledW.dmg, w.dtype, src);
+        directHitId = target.id;
       }
-      if (w.splash > 0) splashDamage(world, p.tx, p.ty, w, src, p.side);
+      if (w.splash > 0) splashDamage(world, p.tx, p.ty, scaledW, src, p.side, directHitId);
       // PR #22 焦土铝热燃烧弹流派：重型炮弹/导弹落地点燃 4.5s 烈焰火海
       if (p.side === 'player' && world.survivalMods?.napalm && (w.dtype === 'shell' || w.dtype === 'missile') && w.dmg >= 40) {
         if ((world.fallouts?.length ?? 0) < 10) {
@@ -449,7 +464,7 @@ export function updateProjectiles(world) {  const list = world.projectiles;
   }
 }
 
-export function splashDamage(world, x, y, w, src = null, side = src?.side) {
+export function splashDamage(world, x, y, w, src = null, side = src?.side, excludeId = null) {
   // PR #23 可破坏桥梁：炮弹/导弹/航弹/超武爆炸溅射对跨河大桥造成真实毁伤
   damageBridgesInRadius(world, x, y, w.splash, w.dmg, src);
   // V81 重型炮击/航弹/油料/超武落地在可通行地面留下持久弹坑掩体（烈焰不炸坑）
@@ -458,6 +473,7 @@ export function splashDamage(world, x, y, w, src = null, side = src?.side) {
   }
   const friendlyFire = side === null;
   for (const t of [...world.entities.values()]) {
+    if (excludeId != null && t.id === excludeId) continue;
     const isTrap = t.kind === 'building' && !!BUILDINGS[t.type]?.explosiveTrap;
     if (t.dead || (side && !world.hostile(side, t.side) && !isTrap)) continue;
     const d = dist(x, y, t.x, t.y);
