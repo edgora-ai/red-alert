@@ -103,6 +103,7 @@ export const I18N = {
       lethal: ['💥 高杀伤', '全部武器伤害 ×1.35，操作与站位决胜瞬间'],
       no_super: ['🚫 禁超武', '禁用天基离子炮与战术核弹，纯粹装甲博弈'],
       double_funds: ['💰 双倍资金', '开局全员启动资金翻倍，直奔中后期重装对抗'],
+      no_fog: ['👁 全图透视', '移除战争迷雾，全场透明博弈与战术推演'],
     },
     modes: {
       rift: ['星核争夺', '占点竞技'],
@@ -321,6 +322,7 @@ export const I18N = {
       lethal: ['💥 Lethal ×1.35', 'All weapon damage ×1.35 — sharp micro decides fights'],
       no_super: ['🚫 No Superweapons', 'Disable Ion Cannon & Nuke — pure tactical combat'],
       double_funds: ['💰 2× Funds', 'Double starting credits for every commander'],
+      no_fog: ['👁 Reveal Map', 'Remove Fog of War for open-map tactics & sandbox testing'],
     },
     modes: {
       rift: ['STAR RIFT', 'DOMINATION'],

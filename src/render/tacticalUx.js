@@ -2,7 +2,7 @@
 // 1. resolveSmartIntent：悬停上下文智能战术意图判定（引爆油料/打断蓄力/侧背暴击/电弧焊修/修桥/打捞/进驻/登艇/清楼/破甲集火）
 // 2. computeCounterAdvisor：基于己方真实可见视野的实时动态战术反制建议（严禁迷雾透视！）
 
-import { UNITS, BUILDINGS, WEAPONS, DAMAGE_MULT } from '../config.js';
+import { T, UNITS, BUILDINGS, WEAPONS, DAMAGE_MULT } from '../config.js';
 import { bridgeAt } from '../sim/terrainOps.js';
 import { canUnitGarrison, canUnitEmbark } from '../sim/garrison.js';
 import { visibleToPlayer } from '../sim/visibility.js';
@@ -411,4 +411,86 @@ export function computeCounterAdvisor(world, side, opts = {}) {
   }
 
   return null;
+}
+
+// V115: 建筑落基前实时战术协同遥测（电网盈亏预测 / 光棱塔串联预览 / 精炼厂矿脉距离 / 高地射程加成 / 英雄超频感应）
+export function computePlacementSynergy(world, side, item, tx, ty) {
+  const def = BUILDINGS[item];
+  if (!world || !def) return null;
+  const hasTile = Number.isFinite(tx) && Number.isFinite(ty);
+  const valid = !hasTile || world.canPlace(side, item, tx, ty);
+  const cx = hasTile ? tx + def.w * 0.5 : null;
+  const cy = hasTile ? ty + def.h * 0.5 : null;
+
+  // 1. 电网实时盈亏预测
+  const p = world.power?.[side] || { supply: 0, demand: 0, low: false };
+  const delta = def.power || 0;
+  const newSupply = p.supply + (delta > 0 ? delta : 0);
+  const newDemand = p.demand + (delta < 0 ? -delta : 0);
+  const curLow = p.demand > p.supply;
+  const willLow = newDemand > newSupply;
+  const restoresPower = curLow && !willLow;
+  const power = { curSupply: p.supply, curDemand: p.demand, newSupply, newDemand, delta, curLow, willLow, restoresPower };
+
+  // 2. 高地射程/增伤加成判定（仅武装防御塔）
+  let highGround = false;
+  if (hasTile && def.weapon && typeof world.tileAt === 'function') {
+    highGround = world.tileAt(Math.floor(cx), Math.floor(cy)) === T.HIGH;
+  }
+
+  // 3. 光棱塔串联折射增幅网实时感应（7.8 + 子阵营射程加成，最多 3 塔，每塔 +40%）
+  const prismLinks = [];
+  if (hasTile && item === 'prism_tower') {
+    const bonusRange = world.subFaction?.[side]?.prismLinkBonusRange || 0;
+    const maxRange = 7.8 + bonusRange;
+    for (const e of world.entities.values()) {
+      if (e.dead || e.kind !== 'building' || e.type !== 'prism_tower' || !world.allied(side, e.side)) continue;
+      const d = Math.hypot(e.x - cx, e.y - cy);
+      if (d <= maxRange) prismLinks.push({ id: e.id, x: e.x, y: e.y, d });
+    }
+    prismLinks.sort((a, b) => a.d - b.d);
+    if (prismLinks.length > 3) prismLinks.length = 3;
+  }
+
+  // 4. 精炼厂距最近矿脉测距（18 格内扫描，≤ 7.5 格为黄金矿位）
+  let oreLink = null;
+  if (hasTile && def.refinery && typeof world.tileAt === 'function') {
+    let bestD = Infinity, bestX = -1, bestY = -1;
+    const x0 = Math.max(0, Math.floor(cx) - 18), x1 = Math.min((world.w || 96) - 1, Math.floor(cx) + 18);
+    const y0 = Math.max(0, Math.floor(cy) - 18), y1 = Math.min((world.h || 96) - 1, Math.floor(cy) + 18);
+    for (let oy = y0; oy <= y1; oy++) {
+      for (let ox = x0; ox <= x1; ox++) {
+        if (world.tileAt(ox, oy) !== T.ORE) continue;
+        const d = Math.hypot(ox + 0.5 - cx, oy + 0.5 - cy);
+        if (d < bestD) { bestD = d; bestX = ox + 0.5; bestY = oy + 0.5; }
+      }
+    }
+    if (bestX >= 0) oreLink = { x: bestX, y: bestY, d: +bestD.toFixed(1), optimal: bestD <= 7.5 };
+  }
+
+  // 5. 英雄 / 磁暴步兵超频充能感应（5.5 格内：沃尔科夫/磁暴步兵→磁暴塔，凌霄→激光/光棱塔）
+  const overchargeLinks = [];
+  if (hasTile && (item === 'tesla' || item === 'laser' || item === 'prism_tower')) {
+    for (const e of world.entities.values()) {
+      if (e.dead || e.kind !== 'unit' || !world.allied(side, e.side)) continue;
+      const match = item === 'tesla'
+        ? (e.type === 'volkov' || e.type === 'tesla_trooper')
+        : (e.type === 'vanguard');
+      if (!match) continue;
+      const d = Math.hypot(e.x - cx, e.y - cy);
+      if (d <= 5.5) overchargeLinks.push({ id: e.id, x: e.x, y: e.y, type: e.type, d });
+    }
+  }
+
+  return {
+    valid,
+    cx,
+    cy,
+    power,
+    highGround,
+    prismLinks,
+    prismBonusPct: prismLinks.length * 40,
+    oreLink,
+    overchargeLinks,
+  };
 }

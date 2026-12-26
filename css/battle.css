@@ -370,7 +370,26 @@
 }
 #selinfo .sel-kpi { font-family: var(--font-display); color: #cde3f4; font-size: 11.5px; letter-spacing: 0.3px; }
 #selinfo .sel-kpi b { font-size: 10.5px; color: #79a7c7; font-weight: 600; }
-#selinfo .sel-prod { color: #7ee7a8; font-size: 11px; }
+#selinfo .sel-prod { color: #7ee7a8; font-size: 11px; margin-top: 2px; }
+.sel-macro-bar {
+  display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
+}
+.sel-macro-chip {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 2px 6px; font-size: 10.5px; font-family: var(--font-display);
+  color: #d8ecf8; background: rgba(18, 36, 54, 0.9);
+  border: 1px solid rgba(92, 160, 206, 0.36); border-radius: 2px;
+  cursor: pointer; transition: border-color 0.14s, background 0.14s;
+}
+.sel-macro-chip b { color: #86bde0; font-weight: 600; font-size: 10px; }
+.sel-macro-chip:hover { border-color: #6df2ff; background: rgba(28, 60, 88, 0.96); }
+.sel-macro-chip.cyan { border-color: rgba(102, 238, 255, 0.45); }
+.sel-macro-chip.cyan b { color: #6df2ff; }
+.sel-macro-chip.warn { border-color: rgba(255, 118, 92, 0.62); background: rgba(68, 22, 20, 0.84); color: #ffd4cc; }
+.sel-macro-chip.warn b { color: #ff8e7a; }
+.sel-macro-chip.gold { border-color: rgba(255, 206, 82, 0.68); background: rgba(58, 42, 12, 0.86); color: #ffe7a3; }
+.sel-macro-chip.gold b { color: #ffd866; }
+.sel-macro-chip.off { opacity: 0.45; cursor: default; pointer-events: none; }
 
 /* 商业级单位/建筑/科技规格提示卡（带属性进度条与特性徽章） */
 #tooltip {
@@ -1054,6 +1073,7 @@
   #diffBadge.show, .rate-pill { display: none; }
   #quickBuild { bottom: calc(max(16px, 3.5%) + 76px); }
 }
+#fpsBadge { white-space: nowrap; flex-shrink: 0; }
 @media (max-width: 900px), (max-height: 520px) {
   .debrief-card { padding: 14px 16px; gap: 10px; }
   .debrief-kpis { grid-template-columns: repeat(2, 1fr); gap: 6px; }

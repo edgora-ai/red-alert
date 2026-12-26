@@ -8,7 +8,7 @@ import { portraitSvg } from './drama.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
 import { Scoreboard, scoreTeams, resultTable, computeMatchRank, debriefCrestSvg } from './scoreboard.js';
-import { computeCounterAdvisor, evaluateSquadMatchup } from './tacticalUx.js';
+import { computeCounterAdvisor, evaluateSquadMatchup, computePlacementSynergy } from './tacticalUx.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../sim/campaign.js';
 import { recordMatchResult } from '../progression.js';
 import { getQualityPreset, loadUserSettings, resolveQualityTier, saveUserSettings } from '../platform.js';
@@ -706,15 +706,42 @@ export function buildAimBannerData(world, game, input = null, en = false) {
   const placing = !world.rift && world.sides?.[me]?.placing;
   if (placing && BUILDINGS[placing]) {
     const bName = en ? (EN_ITEMS[placing] || BUILDINGS[placing].name) : BUILDINGS[placing].name;
-    const valid = !mt || world.canPlace(me, placing, mt.tx, mt.ty);
+    const syn = computePlacementSynergy(world, me, placing, mt?.tx, mt?.ty);
+    const valid = syn ? syn.valid : (!mt || world.canPlace(me, placing, mt.tx, mt.ty));
+    const tags = [];
+    if (syn?.prismLinks?.length) {
+      tags.push(en ? `✦ Relay ×${syn.prismLinks.length} (+${syn.prismBonusPct}%)` : `✦ 串联×${syn.prismLinks.length}(+${syn.prismBonusPct}%)`);
+    }
+    if (syn?.oreLink) {
+      tags.push(en
+        ? `⛏ Ore ${syn.oreLink.d}t (${syn.oreLink.optimal ? 'Optimal' : 'Far'})`
+        : `⛏ 矿距 ${syn.oreLink.d}格(${syn.oreLink.optimal ? '佳' : '远'})`);
+    }
+    if (syn?.highGround) {
+      tags.push(en ? '⛰ High Ground +15%' : '⛰ 高地+15%射程');
+    }
+    if (syn?.overchargeLinks?.length) {
+      tags.push(en ? '⚡ Boost +35%' : '⚡ 超频+35%');
+    }
+    if (syn?.power?.restoresPower) {
+      tags.push(en ? `⚡ Restores Power (${syn.power.newDemand}/${syn.power.newSupply})` : `⚡ 恢复供电(${syn.power.newDemand}/${syn.power.newSupply})`);
+    } else if (syn?.power?.willLow && syn.power.delta < 0) {
+      tags.push(en ? `⚠ Low Pwr ${syn.power.newDemand}/${syn.power.newSupply}⚡` : `⚠ 缺电 ${syn.power.newDemand}/${syn.power.newSupply}⚡`);
+    } else if (syn?.power?.delta > 0) {
+      tags.push(en ? `⚡ +${syn.power.delta} (${syn.power.newDemand}/${syn.power.newSupply})` : `⚡ +${syn.power.delta}(${syn.power.newDemand}/${syn.power.newSupply})`);
+    }
+    const powerWarn = !!(valid && syn?.power?.willLow && syn.power.delta < 0);
+    const badge = !valid
+      ? (en ? 'SITE BLOCKED' : '区域受阻不可建')
+      : (tags.length ? tags.slice(0, 2).join(' · ') : (en ? 'VALID SITE' : '可落基 · 左键建造'));
     return {
       mode: 'place',
       icon: '🏗',
-      tone: valid ? 'ok' : 'danger',
+      tone: !valid ? 'danger' : (powerWarn ? 'warn' : 'ok'),
       title: en ? `DEPLOY · ${bName}` : `选址部署 · ${bName}`,
-      badge: valid ? (en ? 'VALID SITE' : '可落基 · 左键建造') : (en ? 'SITE BLOCKED' : '区域受阻不可建'),
-      hot: !valid,
-      hits: 0,
+      badge,
+      hot: !valid || powerWarn,
+      hits: syn?.prismLinks?.length || 0,
       hint: en ? 'Left-Click Green Grid · [L] Quick-Place · Right-Click Cancel' : '左键点击绿色网格落基 · [L] 基地快建 · 右键取消',
     };
   }
@@ -1166,8 +1193,40 @@ export class UI {
     }
 
     if (this.el.selinfo) {
-      // PR #33 多选兵种胶囊点击交互 + PR #35 兵营/车厂循环造兵按钮点击
+      // PR #33 多选兵种胶囊点击交互 + PR #35 循环造兵 + V116 未选中时宏观快选芯片点击
       this.el.selinfo.onclick = e => {
+        const macroBtn = e.target?.closest?.('.sel-macro-chip[data-macro]');
+        if (macroBtn) {
+          if (this.world.observing || this.world.replaying || this.world.winner) return;
+          const kind = macroBtn.dataset.macro;
+          const me = this.world.localSide;
+          if (kind === 'repairAll') {
+            this.game.userPlay = true;
+            this.world.issueCommand(me, { type: 'repairAll' });
+            this._selIdleSig = '';
+            this.updateSelInfo();
+            return;
+          }
+          let picked = [];
+          if (kind === 'harv') picked = this.world.unitsOf(me).filter(u => u.type === 'harvester');
+          else if (kind === 'army') picked = this.world.unitsOf(me).filter(u => u.weapon);
+          else if (kind === 'prod') picked = this.world.buildingsOf(me).filter(b => BUILDINGS[b.type]?.produces?.some(it => !!UNITS[it]));
+          else if (kind === 'turrets') picked = this.world.buildingsOf(me).filter(b => b.weapon);
+          else if (kind === 'wounded') picked = this.world.unitsOf(me).filter(u => u.weapon && u.hp <= u.maxHp * 0.6);
+          if (picked.length) {
+            this.game.userPlay = true;
+            this.game.selection = new Set(picked.map(x => x.id));
+            if (e.shiftKey && this.renderer?.focusTarget) {
+              this.renderer.focusTarget(picked[0].x, picked[0].y, 0.9);
+              this.game.userCam = true;
+            }
+            this.sound?.play?.({ type: 'select', heavy: kind !== 'harv' });
+            this._selIdleSig = '';
+            this.updateSelInfo();
+            this.updateDock();
+          }
+          return;
+        }
         const loopBtn = e.target?.closest?.('.sel-loop-btn[data-loop-id]');
         if (loopBtn) {
           if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
@@ -2136,7 +2195,13 @@ export class UI {
     }
     if (this.el.fpsBadge && this.showFps && this.renderer) {
       const qLbl = dict().qualityBtns[this.renderer.qualityTier] || this.renderer.quality?.label || 'HIGH';
-      this.el.fpsBadge.textContent = `${this.renderer.fps ?? 60} FPS · ${qLbl}`;
+      const entN = w.entities?.size || 0;
+      const mem = this.renderer.renderer?.info?.memory;
+      const geoPart = mem ? ` · ${mem.geometries}G` : '';
+      this.el.fpsBadge.textContent = `${this.renderer.fps ?? 60} FPS · ${qLbl} · ${entN}E${geoPart}`;
+      this.el.fpsBadge.title = isEn()
+        ? `Live Performance Telemetry: ${this.renderer.fps ?? 60} FPS · ${entN} active entities${mem ? ` · ${mem.geometries} WebGL geometries / ${mem.textures} textures` : ''}`
+        : `实时性能遥测：${this.renderer.fps ?? 60} FPS · ${entN} 个战场实体${mem ? ` · ${mem.geometries} 几何体 / ${mem.textures} 纹理` : ''}`;
     }
     this.el.kills.textContent = `${w.stats[me].kills}/${w.stats[me].lost}`;
     const p = w.power[me];
@@ -2449,15 +2514,43 @@ export class UI {
       const myBlds = w.buildingsOf(me);
       const harvs = myUnits.filter(u => u.type === 'harvester').length;
       const combat = myUnits.filter(u => u.weapon).length;
+      const producers = myBlds.filter(b => BUILDINGS[b.type]?.produces?.some(it => !!UNITS[it])).length;
+      const turrets = myBlds.filter(b => b.weapon).length;
+      const wounded = myUnits.filter(u => u.weapon && u.hp <= u.maxHp * 0.6).length;
+      const dmgBlds = myBlds.filter(b => b.hp < b.maxHp - 0.5);
+      const allRepairing = dmgBlds.length > 0 && dmgBlds.every(b => b.repairSelf);
       const busy = myBlds.filter(b => b.queue?.length);
+      const busySig = busy.slice(0, 2).map(b => `${b.queue[0]}:${b.queue.length}`).join(',');
+      const idleSig = `${en ? 'e' : 'z'}:${harvs}:${combat}:${producers}:${turrets}:${wounded}:${dmgBlds.length}:${allRepairing ? 1 : 0}:${busySig}`;
+      if (this._selIdleSig === idleSig) return;
+      this._selIdleSig = idleSig;
+      const chip = (macro, label, n, cls = '', tipZh = '', tipEn = '') => (n > 0
+        ? `<button type="button" class="sel-macro-chip${cls ? ` ${cls}` : ''}" data-macro="${macro}" title="${en ? tipEn : tipZh}"><b>${label}</b> ${n}</button>`
+        : `<span class="sel-macro-chip off"><b>${label}</b> 0</span>`);
+      const chips = [
+        chip('harv', en ? 'Harv' : '矿车', harvs, '', '点击全选矿车（Shift+点定位）', 'Click to select all Harvesters (Shift+Click pans)'),
+        chip('army', en ? 'Army' : '战力', combat, '', '点击全选作战部队（Shift+点定位）', 'Click to select all combat units (Shift+Click pans)'),
+        chip('prod', en ? 'Prod' : '产线', producers, '', '点击全选兵营/车厂，右键统一设集结点！[Shift+Alt+F]', 'Click to select all Barracks/Factories — right-click to unify rally! [Shift+Alt+F]'),
+      ];
+      if (turrets > 0) chips.push(chip('turrets', en ? 'Turr' : '炮塔', turrets, 'cyan', '点击全选防御炮塔以便手动集火', 'Click to select all defense turrets for focus-fire'));
+      if (wounded > 0) chips.push(chip('wounded', en ? 'Hurt' : '残血', wounded, 'warn', '点击全选伤兵(<60%血)，按 Alt+R 倒车撤修', 'Click to select wounded units (<60% HP) — press Alt+R to retreat'));
+      if (dmgBlds.length > 0) {
+        chips.push(chip(
+          'repairAll',
+          allRepairing ? (en ? '🔧 Fixing' : '🔧 修建中') : (en ? '🔧 Fix Base' : '🔧 全基地维修'),
+          dmgBlds.length,
+          allRepairing ? 'cyan' : 'gold',
+          '一键同步开启/暂停全部受损建筑挂机维修 [Alt+Shift+R]',
+          'Toggle base-wide repair on all damaged structures [Alt+Shift+R]',
+        ));
+      }
       const qTxt = busy.length
-        ? `<br><span class="sel-prod">${en ? 'Queue: ' : '产线：'}${busy.slice(0, 2).map(b => `${locItemName(b.queue[0], defOfItem(b.queue[0]).name)}×${b.queue.length}`).join(' · ')}</span>`
-        : `<br><span style="color:var(--dim)">${en ? 'Drag-select units · Right-click to command' : '左键框选部队 · 右键移动攻击'}</span>`;
-      this.el.selinfo.innerHTML = en
-        ? `<span class="sel-kpi"><b>Harv</b> ${harvs}　<b>Units</b> ${combat}　<b>Bldgs</b> ${myBlds.length}</span>${qTxt}`
-        : `<span class="sel-kpi"><b>矿车</b> ${harvs}　<b>战力</b> ${combat}　<b>建筑</b> ${myBlds.length}</span>${qTxt}`;
+        ? `<div class="sel-prod">${en ? 'Queue: ' : '产线：'}${busy.slice(0, 2).map(b => `${locItemName(b.queue[0], defOfItem(b.queue[0]).name)}×${b.queue.length}`).join(' · ')}</div>`
+        : `<div class="sel-multi-hint">${en ? 'Click chips to quick-select · Drag box to command' : '点上方芯片一键编组 · 框选部队右键作战'}</div>`;
+      this.el.selinfo.innerHTML = `<div class="sel-macro-bar">${chips.join('')}</div>${qTxt}`;
       return;
     }
+    this._selIdleSig = '';
     if (sel.length === 1) {
       this._selMultiSig = '';
       const e = sel[0];
@@ -3358,10 +3451,13 @@ export function layoutTopLeftHud(doc) {
     { id: 'evaComms', fallbackH: 108, gap: 8 },
     { id: 'aceSquadBar', fallbackH: 52, gap: 8 },
   ];
-  // V58+V68：计算顶部中央栏（观战/火控/生存波次/剧情横幅/Boss 血条）是否侵入左侧 388px 通道，确保 720p 零重叠
+  // V58+V68+V118：计算顶部中央栏是否侵入左侧 392px 或右侧 #alertStrip 通道，确保 720p 左右零重叠
   let leftBannerFloor = 0;
+  let rightBannerFloor = 12;
   const wrap = doc.getElementById?.('canvasWrap');
   const wrapW = wrap?.clientWidth || 1180;
+  const alertStripEl = doc.getElementById?.('alertStrip');
+  const alertW = (alertStripEl && alertStripEl.offsetWidth > 4) ? alertStripEl.offsetWidth : 240;
   const centerFallbacks = {
     casterBar: { w: 740, top: 10, h: 86 },
     eventPill: { w: 380, top: 10, h: 28 },
@@ -3376,10 +3472,12 @@ export function layoutTopLeftHud(doc) {
     const fb = centerFallbacks[cid];
     const cw = (cel.offsetWidth && cel.offsetWidth > 4) ? cel.offsetWidth : fb.w;
     const leftEdge = (wrapW - cw) * 0.5;
-    if (leftEdge < 392) {
+    const rightEdge = (wrapW + cw) * 0.5;
+    if (leftEdge < 392 || rightEdge > wrapW - alertW - 24) {
       const cTop = parseInt(cel.style?.top, 10) || fb.top;
       const ch = (cel.offsetHeight && cel.offsetHeight > 4) ? cel.offsetHeight : fb.h;
-      leftBannerFloor = Math.max(leftBannerFloor, cTop + ch + 8);
+      if (leftEdge < 392) leftBannerFloor = Math.max(leftBannerFloor, cTop + ch + 8);
+      if (rightEdge > wrapW - alertW - 24) rightBannerFloor = Math.max(rightBannerFloor, cTop + ch + 8);
     }
   }
   let y = 12;
@@ -3392,6 +3490,10 @@ export function layoutTopLeftHud(doc) {
     tops[s.id] = y;
     const h = (el.offsetHeight && el.offsetHeight > 4) ? el.offsetHeight : s.fallbackH;
     y += h + s.gap;
+  }
+  if (alertStripEl && !alertStripEl.hidden && alertStripEl.style) {
+    alertStripEl.style.top = `${rightBannerFloor}px`;
+    tops.alertStrip = rightBannerFloor;
   }
   return tops;
 }

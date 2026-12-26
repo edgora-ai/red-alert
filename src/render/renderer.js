@@ -10,6 +10,7 @@ import { entityOnHighGround } from '../sim/terrainOps.js';
 import { cargoUsed } from '../sim/garrison.js';
 import { isMineVisibleTo } from '../sim/mines.js';
 import { PING_KINDS } from '../sim/teamplay.js';
+import { computePlacementSynergy } from './tacticalUx.js';
 import {
   EXHAUST_PROFILE, trackStyleForTile, pickUnitBark, makeArchedBirdWingGeometry,
   StartledFlockSystem, ShellCasingSystem, WaterRippleSystem,
@@ -1630,6 +1631,42 @@ export class Renderer {
     this.ghostRoot.add(this.ghostModelSlot, this.ghostPad, this.ghostEdge, this.ghostRange);
     this.ghostItem = null;
     this.scene.add(this.ghostRoot);
+
+    // V115: 池化零分配 3D 放置协同连线（光棱塔串联预览 / 精炼厂矿脉测距线 / 英雄超频感应线）
+    this.ghostLinkGroup = new THREE.Group();
+    this.ghostLinkGroup.visible = false;
+    this.ghostLinkGroup.frustumCulled = false;
+    this._ghostLinkRingGeo = new THREE.RingGeometry(0.32, 0.48, 22);
+    this._ghostLinkMats = {
+      prism: {
+        line: new THREE.LineBasicMaterial({ color: 0x62f7ff, transparent: true, opacity: 0.92 }),
+        ring: new THREE.MeshBasicMaterial({ color: 0x62f7ff, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }),
+      },
+      ore: {
+        line: new THREE.LineBasicMaterial({ color: 0xffd152, transparent: true, opacity: 0.9 }),
+        ring: new THREE.MeshBasicMaterial({ color: 0xffd152, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }),
+      },
+      boost: {
+        line: new THREE.LineBasicMaterial({ color: 0x8cffb8, transparent: true, opacity: 0.9 }),
+        ring: new THREE.MeshBasicMaterial({ color: 0x8cffb8, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }),
+      },
+    };
+    this._ghostLinks = [];
+    for (let i = 0; i < 4; i++) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+      const line = new THREE.Line(geo, this._ghostLinkMats.prism.line);
+      line.renderOrder = 9;
+      line.frustumCulled = false;
+      line.visible = false;
+      const ring = new THREE.Mesh(this._ghostLinkRingGeo, this._ghostLinkMats.prism.ring);
+      ring.rotation.x = -Math.PI / 2;
+      ring.renderOrder = 9;
+      ring.visible = false;
+      this.ghostLinkGroup.add(line, ring);
+      this._ghostLinks.push({ line, ring });
+    }
+    this.scene.add(this.ghostLinkGroup);
   }
 
   ensureGhostModel(item) {
@@ -5665,6 +5702,7 @@ export class Renderer {
     if (this.zoneRings) this.zoneRings.length = 0;
     if (this.powerAimRing) this.powerAimRing.visible = false;
     if (this.superAimRing) this.superAimRing.visible = false;
+    if (this.ghostLinkGroup) this.ghostLinkGroup.visible = false;
     for (const r of this.rallyPool || []) { r.line.visible = r.beacon.visible = false; }
     if (this.formationGroup) {
       this.scene.remove(this.formationGroup);
@@ -6512,19 +6550,48 @@ export class Renderer {
       this.ghostEdge.scale.set(def.w, 1, def.h);
       const cx = game.mouseTile.tx + def.w / 2, cy = game.mouseTile.ty + def.h / 2;
       const gGy = this.terrainField ? Math.max(0, this.terrainField.heightAt(cx, cy)) : 0;
+      const syn = computePlacementSynergy(w, w.localSide, item, game.mouseTile.tx, game.mouseTile.ty);
       this.ghostRoot.position.set(cx, gGy, cy);
-      // 放防御塔/修理厂时同步显示射程圈
-      const range = def.weapon && WEAPONS[def.weapon] ? WEAPONS[def.weapon].range : def.repair ? ECON.repair.radius : 0;
+      // 放防御塔/修理厂时同步显示射程圈（高地自动按 ×1.15 扩展预览！）
+      const baseRange = def.weapon && WEAPONS[def.weapon] ? WEAPONS[def.weapon].range : def.repair ? ECON.repair.radius : 0;
+      const range = baseRange > 0 && syn?.highGround ? +(baseRange * TERRAIN_RULES.highGround.rangeMul).toFixed(2) : baseRange;
       if (range > 0) {
         this.ghostRange.visible = true;
         this.ghostRange.scale.setScalar(range);
-        this.ghostRange.material.color.setHex(ok ? (def.repair ? 0x57e8ff : 0x7ee787) : 0xff5550);
+        this.ghostRange.material.color.setHex(ok ? (syn?.highGround ? 0x5effd4 : def.repair ? 0x57e8ff : 0x7ee787) : 0xff5550);
       } else {
         this.ghostRange.visible = false;
       }
       this.ghostRoot.visible = true;
-    } else if (this.ghostRoot) {
-      this.ghostRoot.visible = false;
+      // V115: 渲染 3D 协同预览连线（光棱串联 / 精炼矿脉 / 英雄超频）
+      if (this.ghostLinkGroup && this._ghostLinks) {
+        const targets = [];
+        for (const p of (syn?.prismLinks || [])) targets.push({ x: p.x, y: p.y, style: 'prism', lift: 1.1 });
+        if (syn?.oreLink) targets.push({ x: syn.oreLink.x, y: syn.oreLink.y, style: 'ore', lift: 0.25 });
+        for (const o of (syn?.overchargeLinks || [])) targets.push({ x: o.x, y: o.y, style: 'boost', lift: 0.75 });
+        const pulse = 1 + Math.sin(this.animTime * 6.5) * 0.14;
+        for (let i = 0; i < this._ghostLinks.length; i++) {
+          const slot = this._ghostLinks[i];
+          const t = targets[i];
+          if (!t) { slot.line.visible = slot.ring.visible = false; continue; }
+          const st = this._ghostLinkMats[t.style] || this._ghostLinkMats.prism;
+          const tGy = this.terrainField ? Math.max(0, this.terrainField.heightAt(t.x, t.y)) : 0;
+          const pos = slot.line.geometry.getAttribute('position');
+          pos.array[0] = cx; pos.array[1] = gGy + (t.style === 'ore' ? 0.45 : 1.05); pos.array[2] = cy;
+          pos.array[3] = t.x; pos.array[4] = tGy + t.lift; pos.array[5] = t.y;
+          pos.needsUpdate = true;
+          slot.line.material = st.line;
+          slot.line.visible = true;
+          slot.ring.material = st.ring;
+          slot.ring.position.set(t.x, tGy + 0.12, t.y);
+          slot.ring.scale.setScalar(pulse);
+          slot.ring.visible = true;
+        }
+        this.ghostLinkGroup.visible = targets.length > 0;
+      }
+    } else {
+      if (this.ghostRoot) this.ghostRoot.visible = false;
+      if (this.ghostLinkGroup) this.ghostLinkGroup.visible = false;
     }
   }
 
