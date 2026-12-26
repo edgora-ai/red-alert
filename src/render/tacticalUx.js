@@ -547,7 +547,7 @@ export function computePlacementSynergy(world, side, item, tx, ty) {
 }
 
 // V146 选中英雄被动光环、工程师 2.6 格排雷光环与悬停 [W] 旗舰大招射程预览环（纯函数，零 DOM 依赖）
-export function computeHeroAuraAndSkillRings(world, e, hoverSkillBtn = false) {
+export function computeHeroAuraAndSkillRings(world, e, hoverSkillBtn = false, showSapperRing = true) {
   if (!world || !e || e.dead || e.kind !== 'unit' || e.side !== world.localSide) return [];
   const rings = [];
   const def = UNITS[e.type];
@@ -560,7 +560,7 @@ export function computeHeroAuraAndSkillRings(world, e, hoverSkillBtn = false) {
       fillOp: 0.028,
     });
   }
-  if (def?.capture) {
+  if (def?.capture && (showSapperRing || (world.mines || []).some(m => world.hostile(e.side, m.side) && isMineVisibleTo(world, m, e.side) && Math.hypot(m.x - e.x, m.y - e.y) <= 10))) {
     rings.push({
       kind: 'sapper',
       r: MINE_RULES.disarmRadius,

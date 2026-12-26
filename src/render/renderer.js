@@ -6849,7 +6849,8 @@ export class Renderer {
         }
       }
       if (e.kind === 'unit') {
-        for (const hr of computeHeroAuraAndSkillRings(w, e, !!game.hoverHeroSkill)) {
+        const pureSapper = selList.length > 0 && selList.every(x => x.kind === 'unit' && UNITS[x.type]?.capture);
+        for (const hr of computeHeroAuraAndSkillRings(w, e, !!game.hoverHeroSkill, pureSapper)) {
           specs.push({ x: e.x, y: e.y, h: groundY, r: hr.r, color: hr.color, op: hr.op, fillOp: hr.fillOp });
         }
       }
