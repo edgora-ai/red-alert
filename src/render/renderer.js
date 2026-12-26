@@ -3239,33 +3239,35 @@ export class Renderer {
       } else if (rec.occPips) {
         rec.occPips.visible = false;
       }
-      // V201: 统一 3D 头顶 Sprite 垂直堆叠光标，杜绝血条/驻军载员点/军衔/产线进度条/状态微章/断电闪电/维修扳手重叠撞车
+      // V201: 统一 3D 头顶 Sprite 俯视角投影补偿（invCosPitch）垂直堆叠光标，杜绝血条/驻军载员点/军衔/产线进度条/状态微章/断电闪电/维修扳手在斜视角下重叠撞车
       {
+        const invCosPitch = 1.68;
         let curY = rec.topY + (ud.airframe ? 0.85 : 0.24);
-        const placeStack = (sp, gap = 0.045) => {
+        const placeStack = (sp, gap = 0.06) => {
           if (!sp || !sp.visible) return;
           const h = sp.scale?.y || 0.24;
-          sp.position.y = curY + h * 0.5;
-          curY += h + gap;
+          sp.position.y = curY + h * 0.5 * invCosPitch;
+          curY += (h + gap) * invCosPitch;
         };
-        placeStack(rec.bar, 0.04);
-        placeStack(rec.occPips, 0.04);
-        placeStack(rec.chev, 0.04);
-        if (rec.prodBar?.visible && e.type === 'factory') curY = Math.max(curY, rec.topY + 1.12);
-        placeStack(rec.prodBar, 0.05);
-        placeStack(rec.statusBadge, 0.05);
+        placeStack(rec.bar, 0.05);
+        placeStack(rec.occPips, 0.05);
+        placeStack(rec.chev, 0.05);
+        if (rec.prodBar?.visible && e.type === 'factory') curY = Math.max(curY, rec.topY + 1.18);
+        placeStack(rec.prodBar, 0.07);
+        placeStack(rec.statusBadge, 0.07);
         const offVis = !!rec.offlineIcon?.visible;
         const repVis = !!rec.repairIcon?.visible;
         if (offVis || repVis) {
           const iconH = Math.max(offVis ? (rec.offlineIcon.scale?.y || 0.68) : 0, repVis ? (rec.repairIcon.scale?.y || 0.68) : 0);
+          const iconCenterY = curY + iconH * 0.5 * invCosPitch;
           const bob = Math.sin(this.animTime * 6 + e.id) * 0.05;
           if (offVis && repVis) {
-            rec.offlineIcon.position.set(-0.34, curY + iconH * 0.5 + bob, 0);
-            rec.repairIcon.position.set(0.34, curY + iconH * 0.5 - bob * 0.5, 0);
+            rec.offlineIcon.position.set(-0.36, iconCenterY + bob, 0);
+            rec.repairIcon.position.set(0.36, iconCenterY - bob * 0.5, 0);
           } else if (offVis) {
-            rec.offlineIcon.position.set(0, curY + iconH * 0.5 + bob, 0);
+            rec.offlineIcon.position.set(0, iconCenterY + bob, 0);
           } else {
-            rec.repairIcon.position.set(0, curY + iconH * 0.5 + bob, 0);
+            rec.repairIcon.position.set(0, iconCenterY + bob, 0);
           }
         }
       }

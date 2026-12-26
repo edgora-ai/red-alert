@@ -88,5 +88,6 @@ test('V201-3: renderer.js 惰性实例化 buildDeco、统一 bldOffline 门控�
   assert.ok(rSrc.includes('this.spawnStunArc(e.x, e.y, groundY + 0.25)'), 'EMP 电弧贴合高地 groundY');
   assert.ok(rSrc.includes('m.position.set(z.x, zGy + 0.06, z.y)'), '扫描/火海/核辐射区圆环贴合高地 groundY');
   assert.ok(rSrc.includes('if (this.hoverRangeRing) this.hoverRangeRing.visible = false;'), 'setWorld 换局必须隐藏残留 hoverRangeRing');
-  assert.ok(hudSrc.includes('Math.max(248, Math.min(540, totalW + 12))'), '多状态 3D 微章动态扩宽防右侧裁切');
+  assert.ok(rSrc.includes('const invCosPitch = 1.68;'), '3D 头顶 Sprite 垂直堆叠须包含俯视角投影补偿防斜视角重叠');
+  assert.ok(hudSrc.includes('const STATUS_CV_W = 512;'), '多状态 3D 微章固定 512px 宽画布防右侧裁切与 WebGL2 texStorage2D 残影');
 });
