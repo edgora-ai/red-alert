@@ -387,6 +387,8 @@
 .sel-macro-chip.cyan b { color: #6df2ff; }
 .sel-macro-chip.warn { border-color: rgba(255, 118, 92, 0.62); background: rgba(68, 22, 20, 0.84); color: #ffd4cc; }
 .sel-macro-chip.warn b { color: #ff8e7a; }
+.sel-macro-chip.gold { border-color: rgba(255, 206, 82, 0.68); background: rgba(58, 42, 12, 0.86); color: #ffe7a3; }
+.sel-macro-chip.gold b { color: #ffd866; }
 .sel-macro-chip.off { opacity: 0.45; cursor: default; pointer-events: none; }
 
 /* 商业级单位/建筑/科技规格提示卡（带属性进度条与特性徽章） */

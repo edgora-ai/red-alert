@@ -550,6 +550,7 @@ export const EN_TEXT_MAP = {
   '🚛 建造厂已打包为机动基地车！可转移至新矿区后按 D 重新展开': '🚛 Construction Yard packed into MCV! Move to a new site and press [D] to redeploy',
   '星核模式需保留至少一座建造厂用于白隼复活': 'Star Rift mode requires keeping at least one Construction Yard for Falcon respawn',
   '🎯 防御塔已锁定集火目标': '🎯 Defense turrets locked onto priority target',
+  '🔧 已暂停全基地建筑同步维修': '🔧 Paused base-wide structure repairs',
   '参战席位须为 2～8 个': 'Match requires 2–8 seats',
   '本地对局最多支持一名真人': 'Local matches support at most 1 human player',
   '请选择席位类型和电脑难度': 'Please choose seat role and AI difficulty',
@@ -773,6 +774,8 @@ export function translateZhToEn(text) {
   if (mAidLow) return `Insufficient credits to transfer $${mAidLow[1]} to ally`;
   const mEngFix = text.match(/^🔧 工程师紧急抢修 (.+?)（\+(\d+) HP）$/);
   if (mEngFix) return `🔧 Engineer emergency-repaired ${enItemByZh(mEngFix[1])} (+${mEngFix[2]} HP)`;
+  const mRepAll = text.match(/^🔧 已启动 (\d+) 座受损建筑全基地同步抢修$/);
+  if (mRepAll) return `🔧 Base-wide repair started on ${mRepAll[1]} damaged structure(s)!`;
   const mAirSpot = text.match(/^⚠ 侦测到敌方(.+?)！部署防空火力！$/);
   if (mAirSpot) return `⚠ Hostile ${enItemByZh(mAirSpot[1])} detected! Deploy anti-air defenses!`;
   const mRemnant = text.match(/^📍 敌军残部位置已标定（小地图红圈），(.+)！$/);

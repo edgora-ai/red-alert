@@ -438,6 +438,7 @@ export class World {
       case 'toggleLoop': return this.cmdToggleLoop(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
       case 'sell': return this.cmdSell(side, cmd.id);
       case 'repairBuilding': return this.cmdRepairBuilding(side, cmd.id);
+      case 'repairAll': return this.cmdRepairAll(side);
       case 'superstrike': return this.cmdSuper(side, cmd.x, cmd.y);
       case 'power': return castPower(this, side, cmd.power, cmd.x, cmd.y);
       case 'unitSkill': return castHeroSkill(this, side, cmd.ids, cmd.x, cmd.y);
@@ -1278,6 +1279,27 @@ export class World {
     if (b.hp >= b.maxHp && !b.repairSelf) return false;
     b.repairSelf = !b.repairSelf;
     if (side === this.humanSide) this.events.push({ type: 'repair', on: b.repairSelf, x: b.x, y: b.y });
+    return true;
+  }
+
+  // V117: 全基地受损建筑一键同步抢修（未全开则全部开启，已全开则统一切关）
+  cmdRepairAll(side) {
+    const damaged = this.buildingsOf(side).filter(b => !b.dead && b.hp < b.maxHp - 0.5);
+    if (!damaged.length) return false;
+    const needStart = damaged.filter(b => !b.repairSelf);
+    const turnOn = needStart.length > 0;
+    for (const b of damaged) b.repairSelf = turnOn;
+    const anchor = damaged[0];
+    if (side === this.humanSide) {
+      this.events.push({ type: 'repair', on: turnOn, x: anchor.x, y: anchor.y });
+      this.messages.push({
+        side,
+        text: turnOn
+          ? `🔧 已启动 ${needStart.length} 座受损建筑全基地同步抢修`
+          : '🔧 已暂停全基地建筑同步维修',
+        ttl: 100,
+      });
+    }
     return true;
   }
 

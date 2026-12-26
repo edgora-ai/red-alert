@@ -1156,12 +1156,30 @@ export class Input {
         this.renderer?.cancelCameraFocus?.();
         if (k.startsWith('arrow')) e.preventDefault?.();
       }
-      // V47 Alt+R 一键残血倒车撤修（不干扰 R 巡逻键位）
+      // V117 Alt+Shift+R 全基地受损建筑一键同步抢修；V47 Alt+R 一键残血倒车撤修（不干扰 R 巡逻键位）
+      if (e.altKey && e.shiftKey && (k === 'r' || e.code === 'KeyR') && !this.world.observing && !this.world.replaying) {
+        this.game.userPlay = true;
+        this.world.issueCommand(this.world.localSide, { type: 'repairAll' });
+        e.preventDefault?.();
+        return;
+      }
       if (e.altKey && (k === 'r' || e.code === 'KeyR') && !this.world.observing && !this.world.replaying) {
         const uIds = this.selectedUnits().map(u => u.id);
         if (uIds.length) {
           this.world.issueCommand(this.world.localSide, { type: 'retreatRepair', ids: uIds });
           this.sound?.play?.({ type: 'select' });
+        }
+        e.preventDefault?.();
+        return;
+      }
+      // V117 Shift+Alt+F 一键全选所有己方造兵产线（兵营/战车工厂，统一右键改集结点）；V99 Alt+F 或逗号 [,] 轮询空闲产线
+      if (e.altKey && e.shiftKey && (k === 'f' || e.code === 'KeyF') && !this.world.observing && !this.world.replaying) {
+        const prods = this.world.buildingsOf(this.world.localSide)
+          .filter(b => BUILDINGS[b.type]?.produces?.some(item => !!UNITS[item]));
+        if (prods.length) {
+          this.game.selection = new Set(prods.map(b => b.id));
+          this.game.userPlay = true;
+          this.sound?.play?.({ type: 'select', heavy: true });
         }
         e.preventDefault?.();
         return;
