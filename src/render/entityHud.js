@@ -312,7 +312,7 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
         const c = rec.statusCv.getContext('2d');
         c.clearRect(0, 0, rec.statusCv.width, 34);
         c.font = '800 17px "PingFang SC", "SF Pro Display", system-ui, sans-serif';
-        const widths = chips.map(ch => Math.max(46, Math.ceil(c.measureText(ch.text).width) + 14));
+        const widths = chips.map(ch => Math.max(46, Math.ceil(c.measureText?.(ch.text)?.width ?? ch.text.length * 10) + 14));
         const totalW = widths.reduce((s, v) => s + v, 0) + Math.max(0, chips.length - 1) * 5;
         let cx = Math.max(2, (rec.statusCv.width - totalW) * 0.5);
         c.textAlign = 'center';

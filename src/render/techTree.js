@@ -194,8 +194,8 @@ export function buildTechTreeHtml({ faction = 'player', world = null, side = nul
   }).join('');
 
   const tip = sameFaction
-    ? (en ? 'Hover any node for live stats & build time · Click READY/ONLINE to queue (Shift ×5 stays open) · Click LOCKED to jump prereq · F6/ESC close'
-          : '悬停任意节点查看属性与实时造时 · 点击「●/✓」排产（Shift ×5 保持开启）· 点击「🔒」跳前置 · F6/ESC 关闭')
+    ? (en ? 'Hover any node for live stats & build time · Click READY/ONLINE to queue · Shift+Click units for ×5 batch · Click LOCKED to jump prereq · F6/ESC close'
+          : '悬停任意节点查看属性与实时造时 · 点击「●/✓」排产 · Shift+点击单位直排 ×5（保持面板开启）· 点击「🔒」跳前置 · F6/ESC 关闭')
     : (en ? 'Hover any node to inspect rival specs · Switch back to your faction to quick-queue production · Press F6 or ESC to close'
           : '悬停节点检视敌对阵营完整参数 · 切回己方阵营可直接点击排产 · 按 F6 或 ESC 关闭');
 
