@@ -1257,14 +1257,17 @@ export function formatDockSingleStatus(world, e, en = false) {
   const title = `${eName}${csTag}${(e.level || 0) > 0 ? ` ★Lv${e.level + 1}` : ''}${e.sieged ? (en ? ' [SIEGE]' : ' [架设]') : ''}${loopTag}${pwrOffTag}${holdTag}${hgTag}`;
   const stunSec = (e.stun || 0) > 0 ? Math.ceil(e.stun / TICK_RATE) : 0;
   const ironSec = e.kind === 'unit' && (e.ironCurtain || 0) > 0 ? Math.ceil(e.ironCurtain / TICK_RATE) : 0;
-  const meta = `HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}`
+  const urgent = [
+    stunSec > 0 ? `⚡ ${en ? `EMP ${stunSec}s` : `EMP瘫痪 ${stunSec}s`}` : '',
+    ironSec > 0 ? `🛡 ${en ? `IRON ${ironSec}s` : `铁幕 ${ironSec}s`}` : '',
+  ].filter(Boolean).join(' · ');
+  const baseMeta = `HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}`
     + (e.maxShield > 0 ? ` · ${en ? 'SHD' : '护盾'} ${Math.ceil(e.shield || 0)}` : '')
     + (e.kind === 'unit' && e.weapon ? ` · ${en ? 'DMG' : '火力'} ${WEAPONS[e.weapon]?.dmg ?? 0}` : e.type === 'harvester' ? ` · ${en ? 'ORE' : '载矿'} ${Math.round(e.load || 0)}` : '')
     + (e.kind === 'unit' && (e.kills || 0) > 0 ? ` · ${en ? 'KILLS' : '战果'} ${e.kills}` : '')
     + (e.kind === 'building' && e.rally ? ` · ${e.rally.attackMove ? (en ? '⚔ Assault Rally' : '⚔ 攻击集结') : (en ? '⚑ Rally' : '⚑ 集结点')}` : '')
-    + (stunSec > 0 ? ` · ⚡ ${en ? `EMP ${stunSec}s` : `EMP瘫痪 ${stunSec}s`}` : '')
-    + (ironSec > 0 ? ` · 🛡 ${en ? `IRON ${ironSec}s` : `铁幕 ${ironSec}s`}` : '')
     + (e.kind === 'building' && e.weapon && world.power?.[e.side]?.low && stunSec === 0 ? ` · ⚡ ${en ? 'LOW POWER' : '低电停机'}` : '');
+  const meta = urgent ? `${urgent} · ${baseMeta}` : baseMeta;
   return { title, meta };
 }
 
@@ -3542,8 +3545,8 @@ export class UI {
       const e = sel[0];
       const pct = Math.max(0, Math.min(100, (e.hp / e.maxHp) * 100));
       const { title, meta } = formatDockSingleStatus(w, e, en);
-      if (this.el.dockUnit) this.el.dockUnit.textContent = title;
-      if (this.el.dockMeta) this.el.dockMeta.textContent = meta;
+      if (this.el.dockUnit) { this.el.dockUnit.textContent = title; this.el.dockUnit.title = title; }
+      if (this.el.dockMeta) { this.el.dockMeta.textContent = meta; this.el.dockMeta.title = meta; }
       if (hpFill) hpFill.style.width = `${pct}%`;
     } else if (sel.length > 1) {
       const hpSum = sel.reduce((s, e) => s + e.hp, 0), maxSum = sel.reduce((s, e) => s + e.maxHp, 0) || 1;
