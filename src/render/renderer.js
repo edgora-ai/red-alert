@@ -378,6 +378,18 @@ function reticleTexture() {
   return tex;
 }
 
+// V233: 己方作战单位 3D 战术姿态微章解析（静默停火 holdFire 优先于 固守阵地 hold，严守战争迷雾绝不泄露敌军姿态）
+export function resolveUnitStanceBadge(e, w) {
+  if (!e || e.dead || e.kind !== 'unit' || !e.weapon) return null;
+  const isObs = !!(w?.spectating || w?.replaying);
+  const pov = isObs && w?.observerVision && w?.sides?.[w.observerVision] ? w.observerVision : w?.localSide;
+  const canSee = (isObs && !w?.observerVision) || (w?.allied ? w.allied(pov, e.side) : e.side === pov);
+  if (!canSee) return null;
+  if (e.holdFire) return 'holdFire';
+  if (e.stance === 'hold') return 'hold';
+  return null;
+}
+
 // V232: 超级武器打击后持续 3D 核辐射余辉场 / 离子化残能场配置（池化复用共享几何体，零显存泄漏）
 export const SUPER_AFTERMATH_CONFIG = {
   nuke: { duration: 22, innerHex: 0x7cff52, outerHex: 0x26e668, ringHex: 0xc8ff48, emberCol0: 0xd8ff78, emberCol1: 0x22d958, radiusMul: 0.92, sparkRate: 0.14 },
@@ -2654,6 +2666,34 @@ export class Renderer {
           rec.repairIcon.visible = false;
         }
       }
+      // V233 作战单位 3D 姿态微章（静默停火 🔇 琥珀准星斜杠 / 固守阵地 🛡 天青盾徽，零文字刷屏、共享纹理零泄漏）
+      if (e.kind === 'unit' && typeof document !== 'undefined') {
+        const stBadge = resolveUnitStanceBadge(e, w);
+        if (stBadge) {
+          const tex = this._getStanceBadgeTex(stBadge);
+          if (!rec.stanceIcon) {
+            const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
+            sp.scale.set(0.50, 0.50, 1);
+            sp.renderOrder = 23;
+            rec.group.add(sp);
+            rec.stanceIcon = sp;
+            rec.stanceKind = stBadge;
+          } else if (rec.stanceKind !== stBadge) {
+            rec.stanceIcon.material.map = tex;
+            rec.stanceIcon.material.needsUpdate = true;
+            rec.stanceKind = stBadge;
+          }
+          const barShown = e.hp < e.maxHp - 0.5 || this.game?.selection?.has(e.id);
+          const bob = Math.sin(this.animTime * 4.2 + e.id * 1.1) * 0.04;
+          rec.stanceIcon.visible = true;
+          rec.stanceIcon.position.set(Math.max(0.36, rec.r * 0.55), rec.topY + (barShown ? 0.86 : 0.54) + bob, 0);
+          rec.stanceIcon.material.opacity = stBadge === 'holdFire'
+            ? (0.82 + 0.18 * Math.sin(this.animTime * 5.2 + e.id))
+            : 0.90;
+        } else if (rec.stanceIcon) {
+          rec.stanceIcon.visible = false;
+        }
+      }
       // PR #37+V85 生产中己方/友军/观战建筑 3D 顶置全息进度浮条（低电闪橙 ⚡ 减速告警 / 循环 ∞ / 待放置 READY / 队列 ×N）
       if (e.kind === 'building' && typeof document !== 'undefined') {
         const prod = computeBuildingProdHud(w, e);
@@ -3690,6 +3730,74 @@ export class Renderer {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.userData.shared = true;
     this._repairWrenchTex = tex;
+    return tex;
+  }
+
+  // V233 作战单位 3D 姿态微章共享纹理（holdFire 琥珀禁射准星 / hold 天青固守盾徽，纯矢量零外链）
+  _getStanceBadgeTex(kind) {
+    this._stanceBadgeTexCache ??= new Map();
+    if (this._stanceBadgeTexCache.has(kind)) return this._stanceBadgeTexCache.get(kind);
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const c = cv.getContext('2d');
+    if (kind === 'holdFire') {
+      // 深琥珀暗底 + 亮金外环 + 白色十字准星 + 鲜橙斜杠（静默停火/潜行伏击）
+      c.beginPath();
+      c.arc(32, 32, 26, 0, Math.PI * 2);
+      c.fillStyle = 'rgba(34, 18, 6, 0.92)';
+      c.fill();
+      c.lineWidth = 4;
+      c.strokeStyle = '#ffb84d';
+      c.stroke();
+      c.strokeStyle = '#fff5dc';
+      c.lineWidth = 2.6;
+      c.beginPath();
+      c.arc(32, 32, 11, 0, Math.PI * 2);
+      c.moveTo(32, 16); c.lineTo(32, 23);
+      c.moveTo(32, 41); c.lineTo(32, 48);
+      c.moveTo(16, 32); c.lineTo(23, 32);
+      c.moveTo(41, 32); c.lineTo(48, 32);
+      c.stroke();
+      c.strokeStyle = '#ff6a3d';
+      c.lineWidth = 5;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(16, 48); c.lineTo(48, 16);
+      c.stroke();
+    } else {
+      // 深海蓝暗底 + 天青发光外环 + 亮白战术盾牌 + 锚定V纹（固守阵地）
+      c.beginPath();
+      c.arc(32, 32, 26, 0, Math.PI * 2);
+      c.fillStyle = 'rgba(8, 22, 38, 0.92)';
+      c.fill();
+      c.lineWidth = 4;
+      c.strokeStyle = '#5ce8ff';
+      c.stroke();
+      c.beginPath();
+      c.moveTo(32, 14);
+      c.lineTo(46, 20);
+      c.lineTo(44, 35);
+      c.quadraticCurveTo(42, 45, 32, 51);
+      c.quadraticCurveTo(22, 45, 20, 35);
+      c.lineTo(18, 20);
+      c.closePath();
+      c.fillStyle = '#d8f8ff';
+      c.fill();
+      c.lineWidth = 2;
+      c.strokeStyle = '#1d78a8';
+      c.stroke();
+      c.beginPath();
+      c.moveTo(25, 31); c.lineTo(32, 39); c.lineTo(39, 31);
+      c.lineWidth = 3.2;
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      c.strokeStyle = '#0c3554';
+      c.stroke();
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.userData.shared = true;
+    this._stanceBadgeTexCache.set(kind, tex);
     return tex;
   }
 
