@@ -774,6 +774,135 @@ export function buildTacticalDebrief(world, side = world?.humanSide || world?.lo
   return { badges, coachTip, won };
 }
 
+// V275 战后战略复盘洞察与可执行指挥官建议（纯函数，全中英双语零中文泄漏）
+export function buildDebriefInsights(world, focusSide = world?.humanSide || world?.localSide, rivalSide = null, en = false) {
+  if (!world || !focusSide) return [];
+  const st = world.stats?.[focusSide] || {};
+  const rivalSt = rivalSide ? (world.stats?.[rivalSide] || null) : null;
+  const won = !world.humanSide ? world.winner !== 'draw' : world.winner === world.teamOf(world.humanSide);
+  const kVal = Math.max(0, st.killsValue || 0);
+  const spent = Math.max(0, st.spent || 0);
+  const mined = Math.max(0, st.mined || 0);
+  const tradePct = spent > 0 ? Math.round((kVal * 100) / spent) : (kVal > 0 ? 150 : 0);
+
+  let harvs = 0, aces = 0, forged = 0, landmarks = 0;
+  for (const e of world.entities?.values?.() || []) {
+    if (e.dead || !world.allied?.(focusSide, e.side)) continue;
+    if (e.kind === 'unit') {
+      if (e.type === 'harvester') harvs++;
+      if ((e.level || 0) >= 2) aces++;
+      if ((e.scrapLevel || 0) >= 1) forged++;
+    } else if (e.kind === 'building' && (e.type === 'derrick' || e.type === 'uplink' || e.type === 'hospital')) {
+      landmarks++;
+    }
+  }
+
+  const insights = [];
+
+  // 1. 战损转化效率洞察
+  if (spent >= 500 && tradePct >= 135) {
+    insights.push({
+      id: 'trade_master',
+      icon: '🏆',
+      tone: 'gold',
+      title: en ? `Elite Trade ROI (${tradePct}%)` : `顶级战损转化（${tradePct}%）`,
+      detail: en
+        ? `Destroyed $${kVal.toLocaleString()} vs $${spent.toLocaleString()} spent — superior focus-fire & preservation.`
+        : `以 $${spent.toLocaleString()} 军费打出 $${kVal.toLocaleString()} 击毁价值，集火与保兵拉满。`,
+    });
+  } else if (spent >= 1000 && tradePct < 90) {
+    insights.push({
+      id: 'trade_deficit',
+      icon: '📉',
+      tone: 'warn',
+      title: en ? `Trade Deficit (${tradePct}%)` : `战损偏高（${tradePct}%）`,
+      detail: en
+        ? 'Use [Alt+J] Wounded Triage & [Alt+R] Reverse-Retreat Repair to save costly armor before losses snowball.'
+        : '善用 [Alt+J] 全局伤兵筛选与 [Alt+R] 倒车撤修，避免高价重甲白白损耗滚雪球。',
+    });
+  }
+
+  // 2. 经济采矿与地标洞察
+  const rivalMined = rivalSt ? Math.max(0, rivalSt.mined || 0) : 0;
+  if (rivalSt && mined >= Math.max(2000, Math.round(rivalMined * 1.25))) {
+    const leadPct = Math.round(((mined - rivalMined) / Math.max(1, rivalMined)) * 100);
+    insights.push({
+      id: 'eco_lead',
+      icon: '⛏',
+      tone: 'green',
+      title: en ? `Economic Dominance (+${leadPct}%)` : `经济全面领跑（+${leadPct}%）`,
+      detail: en
+        ? `Mined $${mined.toLocaleString()} vs rival $${rivalMined.toLocaleString()}${landmarks ? ` · ${landmarks} landmark(s) held` : ''}.`
+        : `累计采矿 $${mined.toLocaleString()} 领先对手 $${rivalMined.toLocaleString()}${landmarks ? ` · 掌控 ${landmarks} 处战略地标` : ''}。`,
+    });
+  } else if (harvs === 0 || (rivalSt && rivalMined >= 1500 && mined < rivalMined * 0.8)) {
+    insights.push({
+      id: 'eco_lag',
+      icon: '⛏',
+      tone: 'warn',
+      title: en ? 'Economy Under Pressure' : '矿产经济承压',
+      detail: en
+        ? 'Respond to Harvester SOS with [Shift+Alt+I] & dispatch [Alt+V] Engineers to capture neutral Oil Derricks.'
+        : '矿车遇袭立刻按 [Shift+Alt+I] 急援，并派 [Alt+V] 工程师抢占中立油井建立被动收入。',
+    });
+  }
+
+  // 3. 精锐王牌 / 废墟强化 / 战略地标掌控洞察
+  if (aces > 0 || forged > 0) {
+    insights.push({
+      id: 'veteran_core',
+      icon: '★',
+      tone: 'cyan',
+      title: en ? 'Veteran Core Preserved' : '精锐王牌班底留存',
+      detail: en
+        ? `${aces} Lv2+ Ace(s) & ${forged} Scrap-Forged hull(s) survived — salvage wrecks to scale mid-game armor.`
+        : `保留 ${aces} 支 Lv2+ 王牌与 ${forged} 辆废墟强化载具，持续拾取战损残骸滚起装备雪球。`,
+    });
+  } else if (landmarks >= 2) {
+    insights.push({
+      id: 'map_control',
+      icon: '🚩',
+      tone: 'gold',
+      title: en ? `Map Control (${landmarks} Landmarks)` : `战区地标制霸（${landmarks} 处）`,
+      detail: en
+        ? 'Neutral Oil Derricks, Radar Uplinks & Hospitals amplified your economy, intel & frontline sustain.'
+        : '中立油井、雷达中继与野战医院协同放大了你的资金、视野与前线续航优势。',
+    });
+  }
+
+  // 4. 补足至 2–3 条可执行指挥官洞察
+  if (insights.length < 3) {
+    if (!won) {
+      insights.push({
+        id: 'counter_macro',
+        icon: '🎯',
+        tone: 'warn',
+        title: en ? 'Siege & Air Tempo Drill' : '空炮协同破局演练',
+        detail: en
+          ? 'Combine [Shift+Alt+E] Idle Air sorties with [Shift+Alt+S] Siege Artillery + [D] to crack fortified lines.'
+          : '结合 [Shift+Alt+E] 空闲空军突袭与 [Shift+Alt+S] 远程火炮 + [D] 架设，无伤瓦解敌军重防。',
+      });
+    } else {
+      insights.push({
+        id: 'pro_tempo',
+        icon: '⚡',
+        tone: 'cyan',
+        title: en ? 'Next-Match Command Edge' : '进阶多线指挥提速',
+        detail: en
+          ? 'Chain [Shift+Alt+S] Artillery + [D], [Shift+Alt+E] Idle Air & [`] 0.25× Slow-Mo to push higher S-Ranks.'
+          : '串联 [Shift+Alt+S] 火炮架设、[Shift+Alt+E] 空闲空军与 [`] 0.25× 战术缓速，冲击更高 S 级战功。',
+      });
+    }
+  }
+  return insights.slice(0, 3);
+}
+
+export function buildDebriefInsightsHtml(world, focusSide, rivalSide, en = isEn()) {
+  const list = buildDebriefInsights(world, focusSide, rivalSide, en);
+  if (!list.length) return '';
+  return `<div class="dt-insights">${list.map(item => `<div class="dt-insight tone-${item.tone}"><div class="dti-head"><span>${item.icon}</span><strong>${escapeHtml(item.title)}</strong></div><p>${escapeHtml(item.detail)}</p></div>`).join('')}</div>`;
+}
+
 export function resultTable(world, metric = 'army') {
   const focusSide = world.humanSide || world.seats[0]?.side || 'player';
   const focusSeat = world.sides[focusSide] || world.seats[0];
@@ -860,12 +989,14 @@ export function resultTable(world, metric = 'army') {
   const buildOrderHtml = buildOrderCompareHtml(world, focusSide, rivalSeat?.side || null, en);
   const effHtml = buildEfficiencyCompareHtml(world, focusSide, rivalSeat?.side || null, en);
   const tac = buildTacticalDebrief(world, focusSide, en);
+  const insightsHtml = buildDebriefInsightsHtml(world, focusSide, rivalSeat?.side || null, en);
   const tacticsHtml = `<div class="debrief-tactics">
     <div class="dt-head">
       <span class="dt-kicker">${en ? '🎯 TACTICAL MASTERY & DEBRIEF COACH' : '🎯 本场战术微操高光 · 复盘教练'}</span>
       ${tac.badges.length ? `<div class="dt-badges">${tac.badges.map(b => `<span class="dt-badge tone-${b.tone}">${b.icon} ${escapeHtml(b.label)} <b>${escapeHtml(b.value)}</b></span>`).join('')}</div>` : ''}
     </div>
     <p class="dt-tip">${escapeHtml(tac.coachTip)}</p>
+    ${insightsHtml}
   </div>`;
   let epilogueHtml = '';
   if (world.campaignState && world.campaignProfile && world.winner === world.teamOf(world.humanSide || world.localSide)) {
