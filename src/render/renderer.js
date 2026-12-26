@@ -378,6 +378,20 @@ function reticleTexture() {
   return tex;
 }
 
+// V240: 温压弹/基洛夫航弹/巡航导弹/喷火兵落点持续 3D 凝固汽油燃烧区（10 槽有界复用共享几何体，自动邻域合并防堆叠）
+export function createBurningPatchState(x, y, r = 1.6, duration = 6.5) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return {
+    x,
+    y,
+    r: Math.max(0.9, Math.min(3.6, r || 1.6)),
+    age: 0,
+    duration: Math.max(3.5, Math.min(9.0, duration || 6.5)),
+    fireT: 0,
+    smokeT: 0,
+  };
+}
+
 // V237: 采矿车 3D 矿斗黄金比例填充与满载闪耀遥测（0% 隐去，2%–100% 矿堆平滑升高，>=85% 触发高值满载金光）
 export function computeHarvesterOreFillState(load, cap = ECON.loadAmount) {
   const max = Math.max(1, cap || ECON.loadAmount || 600);
@@ -4210,6 +4224,10 @@ export class Renderer {
           fLight.position.set((f.x1 + f.x2) * 0.5, Math.max(gy1, gy2) + 1.0, (f.y1 + f.y2) * 0.5);
           fLight.intensity = 18; fLight.distance = 12; fLight.visible = true; fLight.userData.ttl = 0.26;
         }
+        // V240 喷火兵命中陆地留存 5.2s 持续燃烧汽油火斑（水面自动忽略）
+        if (w.tileAt(Math.floor(f.x2), Math.floor(f.y2)) !== T.WATER) {
+          this.spawnBurningPatch(f.x2, f.y2, 1.35, 5.2);
+        }
       } else if (f.type === 'prismLink') {
         // PR #26 红警经典「光棱充能折射」汇聚能源馈送束
         if (!f._mesh) {
@@ -6298,6 +6316,8 @@ export class Renderer {
     if (this.superSpirePool) for (const item of this.superSpirePool) item.g.visible = false;
     if (this.superAftermaths) this.superAftermaths.length = 0;
     if (this.superAftermathPool) for (const item of this.superAftermathPool) item.g.visible = false;
+    if (this.burningPatches) this.burningPatches.length = 0;
+    if (this.burningPatchPool) for (const item of this.burningPatchPool) item.g.visible = false;
     if (this.supportTetherPool) for (const item of this.supportTetherPool) item.g.visible = false;
     this.livingActors?.reset();
     if (this._livingIconTexCache) {
@@ -6821,6 +6841,125 @@ export class Renderer {
     }
   }
 
+  // V240 持续 3D 凝固汽油燃烧区（复用共享圆盘几何体，邻近 1.25 格内自动延寿合并，最多同时 10 处零显存泄漏）
+  spawnBurningPatch(x, y, r = 1.6, duration = 6.5) {
+    const next = createBurningPatchState(x, y, r, duration);
+    if (!next) return null;
+    this.burningPatches ??= [];
+    const existing = this.burningPatches.find(p => Math.hypot(p.x - next.x, p.y - next.y) <= 1.25);
+    if (existing) {
+      existing.age = 0;
+      existing.duration = Math.max(existing.duration, next.duration);
+      existing.r = Math.min(3.4, Math.max(existing.r, next.r * 1.08));
+      return existing;
+    }
+    if (this.burningPatches.length >= 10) this.burningPatches.shift();
+    this.burningPatches.push(next);
+    return next;
+  }
+
+  syncBurningPatches(w, dt = 0) {
+    this.burningPatches ??= [];
+    this.burningPatchPool ??= [];
+    if (!this.burningPatches.length) {
+      for (const item of this.burningPatchPool) item.g.visible = false;
+      return;
+    }
+    const step = Math.max(0, Math.min(0.1, dt || 0));
+    for (let i = this.burningPatches.length - 1; i >= 0; i--) {
+      this.burningPatches[i].age += step;
+      if (this.burningPatches[i].age >= this.burningPatches[i].duration) {
+        this.burningPatches.splice(i, 1);
+      }
+    }
+    const discGeo = this.burningPatches.length ? this._getSuperAftermathGeos().disc : null;
+    const obsVis = !!(w?.spectating || w?.replaying);
+    const fullVis = !w || hasFullVision(w);
+    const povSide = obsVis && w.observerVision && w.sides?.[w.observerVision] ? w.observerVision : w?.localSide;
+    for (let i = 0; i < this.burningPatches.length; i++) {
+      const p = this.burningPatches[i];
+      let item = this.burningPatchPool[i];
+      if (!item) {
+        const g = new THREE.Group();
+        const outer = new THREE.Mesh(
+          discGeo,
+          new THREE.MeshBasicMaterial({
+            ...(this.contactTex ? { map: this.contactTex } : {}),
+            color: 0xff5414, transparent: true, opacity: 0.42,
+            blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+          }),
+        );
+        outer.rotation.x = -Math.PI / 2;
+        outer.position.y = 0.058;
+        outer.renderOrder = 4;
+        const inner = new THREE.Mesh(
+          discGeo,
+          new THREE.MeshBasicMaterial({
+            ...(this.contactTex ? { map: this.contactTex } : {}),
+            color: 0xffd252, transparent: true, opacity: 0.48,
+            blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+          }),
+        );
+        inner.rotation.x = -Math.PI / 2;
+        inner.position.y = 0.068;
+        inner.renderOrder = 5;
+        g.add(outer, inner);
+        this.scene.add(g);
+        item = { g, outer, inner };
+        this.burningPatchPool.push(item);
+      }
+      const vis = fullVis || (w?.fogAt ? w.fogAt(povSide, Math.floor(p.x), Math.floor(p.y)) >= 1 : true);
+      if (!vis) {
+        item.g.visible = false;
+        continue;
+      }
+      const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(p.x, p.y)) : 0;
+      const remain = Math.max(0, p.duration - p.age);
+      const fade = remain < 2.2 ? remain / 2.2 : Math.min(1, p.age / 0.25);
+      const flick = 0.84 + 0.16 * Math.sin(this.animTime * 11.5 + i * 2.3) * Math.cos(this.animTime * 6.8 + i);
+      item.g.visible = true;
+      item.g.position.set(p.x, gy, p.y);
+      item.outer.scale.setScalar(p.r * (0.94 + 0.10 * flick));
+      item.outer.material.opacity = 0.46 * fade * flick;
+      item.inner.scale.setScalar(p.r * (0.48 + 0.12 * flick));
+      item.inner.material.opacity = 0.54 * fade * flick;
+      if (step > 0 && fade > 0.18) {
+        if ((p.fireT -= step) <= 0) {
+          p.fireT = 0.10 + Math.random() * 0.06;
+          const ang = Math.random() * Math.PI * 2;
+          const dist = Math.sqrt(Math.random()) * p.r * 0.65;
+          const fx = p.x + Math.cos(ang) * dist;
+          const fz = p.y + Math.sin(ang) * dist;
+          const fgy = this.terrainField ? Math.max(0, this.terrainField.heightAt(fx, fz)) : gy;
+          this.particles?.spawn?.({
+            layer: 'fire', x: fx, y: fgy + 0.16, z: fz,
+            vx: (Math.random() - 0.5) * 0.4, vy: 1.0 + Math.random() * 1.15, vz: (Math.random() - 0.5) * 0.4,
+            life: 0.36 + Math.random() * 0.22,
+            size: 0.24 * Math.min(1.4, p.r * 0.6), sizeEnd: 0.52 * Math.min(1.4, p.r * 0.6),
+            col0: 0xfff2a6, col1: 0xff4610, alpha: 0.88 * fade, drag: 1.6,
+          });
+        }
+        if ((p.smokeT -= step) <= 0) {
+          p.smokeT = 0.24 + Math.random() * 0.14;
+          const ang = Math.random() * Math.PI * 2;
+          const dist = Math.random() * p.r * 0.55;
+          const sx = p.x + Math.cos(ang) * dist;
+          const sz = p.y + Math.sin(ang) * dist;
+          const sgy = this.terrainField ? Math.max(0, this.terrainField.heightAt(sx, sz)) : gy;
+          this.particles?.spawn?.({
+            layer: 'smoke', x: sx, y: sgy + 0.32, z: sz,
+            vx: (Math.random() - 0.5) * 0.35, vy: 1.1 + Math.random() * 0.65, vz: (Math.random() - 0.5) * 0.35,
+            life: 0.95 + Math.random() * 0.35, size: 0.26, sizeEnd: 0.88,
+            col0: 0x3c322c, col1: 0x141210, alpha: 0.44 * fade, drag: 1.3,
+          });
+        }
+      }
+    }
+    for (let i = this.burningPatches.length; i < this.burningPatchPool.length; i++) {
+      this.burningPatchPool[i].g.visible = false;
+    }
+  }
+
   _getSuperSpireGeos() {
     if (!this._superSpireGeos) {
       const tag = (geo) => { geo.userData.shared = true; return geo; };
@@ -7195,6 +7334,7 @@ export class Renderer {
     this.syncDangerTelegraphs();
     this.syncSuperChargeSpires(w);
     this.syncSuperAftermaths(w, this.frameDt || 0);
+    this.syncBurningPatches(w, this.frameDt || 0);
     this.syncSupportTethers(w);
     this.syncWildfiresAndWrecks();
     this.syncOreDepletion();

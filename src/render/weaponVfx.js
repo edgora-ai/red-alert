@@ -810,6 +810,8 @@ export function triggerWeaponImpact(renderer, f, inWater) {
   }
 
   if (impactKind === 'thermobaric') {
+    // V240 温压航弹/巡航导弹在陆地留下持续 7.2s 的 3D 凝固汽油燃烧火区
+    renderer.spawnBurningPatch?.(f.x, f.y, Math.min(3.2, Math.max(1.55, r * 1.15)), 7.2);
     // 长剑巡航导弹 / 基洛夫航弹：温压油气火柱 + 三重冲击波 + 10 块炽热飞溅 3D 残骸
     parts.ring(f.x, f.y, 0.4, r * 3.6, 0xfff0b0, 0.36);
     for (let i = 0; i < 14; i++) {
