@@ -510,9 +510,15 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
     damage *= 1.35;
     if (target.kind === 'unit' && !target.dead) target.stun = Math.max(target.stun || 0, 24);
   }
-  // M5 基洛夫建筑克星（对建筑 +35% 伤害）
-  if (src?.type === 'kirov' && target.kind === 'building') {
-    damage *= UNIT_SKILLS.kirov.buildingMul;
+  // M5 基洛夫与 V88 长剑巡航导弹车建筑克星（对建筑专属破阵倍率）
+  const srcWep = src?.weapon ? WEAPONS[src.weapon] : null;
+  if (target.kind === 'building') {
+    if (src?.type === 'kirov') damage *= UNIT_SKILLS.kirov.buildingMul;
+    else if (srcWep?.buildingMul > 1) damage *= srcWep.buildingMul;
+  }
+  // V88 空天航母「陨星」近防拦截网：对防空导弹伤害减免 28%
+  if (target.kind === 'unit' && target.type === 'carrier' && dtype === 'missile' && UNIT_SKILLS.carrier?.aaDmgMul) {
+    damage *= UNIT_SKILLS.carrier.aaDmgMul;
   }
   // PR #26 战术烟雾内减伤 -25%（仅远程打击）
   if (!opts?.noFlank && target.kind === 'unit' && !world.unitDef(target)?.fly && isInSmoke(world, target.x, target.y)) {
@@ -601,14 +607,27 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
     addNovaCharge(world, src.side, damage * RIFT.nova.dmgRate);
   }
   if (damage > 0) target.lastHitTick = world.tickCount;
-  // M5 泰坦偏导能量护盾（先于本体 HP 吸收伤害）
+  // M5+V88 偏导能量护盾（先于本体 HP 吸收伤害；极光粒子束等破盾武器对护盾造成 2× 穿透爆破！）
+  let absorbedShield = 0;
   if (target.shield > 0 && damage > 0) {
-    const absorbed = Math.min(target.shield, damage);
-    target.shield -= absorbed;
-    damage -= absorbed;
-    if (absorbed >= 4) {
+    const shMul = srcWep?.shieldMul || 1;
+    const shieldDmg = damage * shMul;
+    absorbedShield = Math.min(target.shield, shieldDmg);
+    target.shield -= absorbedShield;
+    damage = Math.max(0, damage - absorbedShield / shMul);
+    if (absorbedShield >= 4) {
       world.fx.push({ type: 'shieldHit', x: target.x, y: target.y, r: 1.0, ttl: 10, max: 10 });
       world.events.push({ type: 'shieldHit', x: target.x, y: target.y });
+    }
+  }
+  // V88 极光粒子束 / 特种武器附带断履减速与即时破甲（护盾命中同样触发！）
+  if ((damage > 0 || absorbedShield > 0) && target.kind === 'unit' && !target.dead && srcWep) {
+    if (srcWep.cripple > 0 && !world.unitDef(target)?.fly) {
+      target.cripple = Math.max(target.cripple || 0, srcWep.cripple);
+    }
+    if (srcWep.bonusShred > 0) {
+      target.shred = Math.min(TACTIC_RULES.shredMaxStacks, (target.shred || 0) + srcWep.bonusShred);
+      target.shredT = Math.max(target.shredT || 0, TACTIC_RULES.shredDuration);
     }
   }
   target.hp -= damage;

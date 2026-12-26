@@ -177,9 +177,10 @@ export class World {
       bornTick: this.tickCount, kills: 0, // 个人服役履历（零随机数消耗，供战地呼号与故事展现）
     };
     if (def.harvester) u.order = { type: 'harvest' };
-    if (type === 'titan') {
-      u.shield = UNIT_SKILLS.titan.maxShield;
-      u.maxShield = UNIT_SKILLS.titan.maxShield;
+    const initShield = UNIT_SKILLS[type]?.maxShield || 0;
+    if (initShield > 0) {
+      u.shield = initShield;
+      u.maxShield = initShield;
       u.lastHitTick = -999;
     }
     this.entities.set(u.id, u);

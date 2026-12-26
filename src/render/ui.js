@@ -1624,7 +1624,10 @@ export class UI {
       if (UNIT_SKILLS.siege.units.includes(item)) tags.push(en ? 'Siege Mode' : '可架设');
       if (item === 'titan') tags.push(en ? 'Shield 250' : '护盾 250', en ? 'Rail Pierce [W]' : '贯穿炮[W]');
       if (item === 'apoc') tags.push(en ? 'Quad-Track' : '四履带', en ? 'Fusion Rush [W]' : '聚变冲锋[W]');
-      if (item === 'carrier') tags.push(en ? '6 Drones' : '6 无人机', en ? 'Swarm [W]' : '蜂群突袭[W]');
+      if (item === 'aurora') tags.push(en ? '2× vs Shield' : '双倍破盾', en ? 'Slow + Shred' : '减速破甲');
+      if (item === 'longsword') tags.push(en ? 'Siege +45% Bldg' : '拆建 +45%', en ? 'Big Crater' : '重坑轰炸');
+      if (item === 'gunship') tags.push(en ? 'Shield 220' : '护盾 220', en ? 'Air & Ground' : '制空压制');
+      if (item === 'carrier') tags.push(en ? 'Shield 450' : '护盾 450', en ? '6 Drones' : '6 无人机', en ? 'Swarm [W]' : '蜂群突袭[W]');
       if (item === 'kirov') tags.push(en ? 'Siege +35%' : '拆建 +35%', en ? 'Carpet [W]' : '毯式轰炸[W]', en ? 'Crash Blast' : '坠毁巨爆');
       if (item === 'vanguard') tags.push(en ? 'Unique Hero' : '唯一英雄', en ? '+15% ROF Aura' : '攻速光环 +15%', en ? 'Prism Nova [W]' : '光棱新星[W]');
       if (item === 'volkov') tags.push(en ? 'Unique Hero' : '唯一英雄', en ? '-15% DMG Aura' : '减伤光环 -15%', en ? 'Tesla Storm [W]' : '磁暴风暴[W]');
@@ -1645,7 +1648,10 @@ export class UI {
       if (item === 'mirage') notes.push(en ? 'First strike from stealth deals 150% ambush crit' : '隐形状态下首击触发 150% 伏击暴击');
       if (item === 'titan') notes.push(en ? '250 3D energy shield · Active [W] Rail Pierce beam + stun' : '内置 250 3D 能量护盾，主动技[W]「电磁贯穿炮」直线高伤+瘫痪');
       if (item === 'apoc') notes.push(en ? 'Active [W] Fusion Rush: +75% speed, -55% dmg taken, ram blasts' : '主动技[W]「聚变冲锋」加速 75%、减伤 55% 并碾压撞击周身敌军');
-      if (item === 'carrier') notes.push(en ? '6 interceptor drones · Active [W] Swarm Strike laser barrage' : '6 架 3D 拦截无人机护航，主动技[W]「蜂群突袭」瞬间 6 连集中俯冲打击');
+      if (item === 'aurora') notes.push(en ? 'Tactical support tank: 2× damage to energy shields, applies 1.5s slow & instant Armor Shred' : '战术破甲支援坦：对护盾造成 200% 伤害，命中即附带 1.5s 减速与 1 层熔甲破防');
+      if (item === 'longsword') notes.push(en ? 'Bunker & base buster: +45% siege damage to structures and carves wide blast craters' : '超视距拆建专精：对防御塔与建筑伤害 +45%，轰击留下大范围弹坑');
+      if (item === 'gunship') notes.push(en ? '220 energy shield · dual-purpose plasma cannon dominates both air & ground formations' : '配备 220 能量护盾与高射速空地双用等离子炮，全面压制敌方空地集群');
+      if (item === 'carrier') notes.push(en ? '450 energy shield & -28% AA missile resistance · 4-drone salvo + Active [W] Swarm Strike laser barrage' : '配备 450 能量护盾与近防拦截网（防空导弹减伤 28%）、4 连自爆机群与主动技[W]「蜂群突袭」');
       if (item === 'kirov') notes.push(en ? 'Global launch alert · 135% vs buildings · 360 AoE crash blast' : '升空触发全图警报，对建筑伤害 135%，主动技[W]「地狱毯式轰炸 ×5」，坠毁触发 360 范围巨爆');
       if (item === 'vanguard') notes.push(en ? 'Max 1 per commander · Aura: allies within 5.5 tiles gain +15% fire rate · Active [W] Prism Nova (190 AoE dmg + 1.2s stun + 110 ally heal & 4s overclock)' : '每方限编 1 名史诗英雄 · 光环：5.5 格内友军攻速 +15% · 主动技[W]「光棱超载新星」360° 高伤麻痹并急救超频友军');
       if (item === 'volkov') notes.push(en ? 'Max 1 per commander · Aura: allies within 5.5 tiles take -15% damage · Active [W] Tesla Storm (6-target lightning 210 dmg + 1.8s stun + 3s Iron Curtain)' : '每方限编 1 名史诗英雄 · 光环：5.5 格内友军承伤 -15% · 主动技[W]「高压磁暴风暴」6 连高压落雷并获 3s 个人铁幕');
