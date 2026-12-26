@@ -2,11 +2,78 @@
 // 1. resolveSmartIntent：悬停上下文智能战术意图判定（引爆油料/打断蓄力/侧背暴击/电弧焊修/修桥/打捞/进驻/登艇/清楼/破甲集火）
 // 2. computeCounterAdvisor：基于己方真实可见视野的实时动态战术反制建议（严禁迷雾透视！）
 
-import { UNITS, BUILDINGS } from '../config.js';
+import { UNITS, BUILDINGS, WEAPONS, DAMAGE_MULT } from '../config.js';
 import { bridgeAt } from '../sim/terrainOps.js';
 import { canUnitGarrison, canUnitEmbark } from '../sim/garrison.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { canHijackTarget, isHijackableChassis, canCombatUnitScrap } from '../sim/tricks.js';
+
+// V86 选中部队对悬停敌军的实时克制/跳弹/防空倍率评估（纯函数，支持双语零中文泄漏）
+export function evaluateSquadMatchup(world, selectedUnits, target, opts = {}) {
+  if (!world || !target || target.dead || !selectedUnits?.length) return null;
+  const me = world.localSide;
+  if (!world.hostile(me, target.side)) return null;
+  const armed = selectedUnits.filter(u => u && !u.dead && u.kind === 'unit' && u.side === me && u.weapon && WEAPONS[u.weapon]);
+  if (!armed.length) return null;
+  const en = !!opts.en;
+  const def = target.kind === 'unit' ? world.unitDef(target) : null;
+  const isAir = !!(target.kind === 'unit' && def?.fly);
+  const armor = target.kind === 'building' ? 'building' : (def?.armor || 'light');
+
+  let weightSum = 0;
+  let weightedMult = 0;
+  let hitters = 0;
+  for (const u of armed) {
+    const w = WEAPONS[u.weapon];
+    const canHit = isAir ? !!w.canAir : !w.airOnly;
+    if (!canHit) continue;
+    hitters++;
+    const weight = Math.max(10, (w.dmg || 10) * (w.burst || 1));
+    const mult = DAMAGE_MULT[w.dtype]?.[armor] ?? 1;
+    weightSum += weight;
+    weightedMult += weight * mult;
+  }
+
+  if (hitters === 0) {
+    return {
+      kind: 'cannotHit',
+      tone: 'danger',
+      pct: 0,
+      isAir,
+      label: en ? (isAir ? '✕ NO ANTI-AIR' : '✕ AIR-ONLY') : (isAir ? '✕ 无法对空' : '✕ 仅限对空'),
+    };
+  }
+  const avg = weightSum > 0 ? weightedMult / weightSum : 1;
+  const pct = Math.round(avg * 100);
+  if (avg >= 1.18) {
+    return {
+      kind: 'strong',
+      tone: 'good',
+      pct,
+      isAir,
+      label: en ? `★ COUNTER ${pct}%` : `★ 强克制 ${pct}%`,
+    };
+  }
+  if (avg <= 0.62) {
+    const isHeavyRicochet = armor === 'heavy' && avg <= 0.52;
+    return {
+      kind: 'weak',
+      tone: 'warn',
+      pct,
+      isAir,
+      label: isHeavyRicochet
+        ? (en ? `⚠ RICOCHET ${pct}%` : `⚠ 重甲跳弹 ${pct}%`)
+        : (en ? `⚠ WEAK MATCH ${pct}%` : `⚠ 火力刮痧 ${pct}%`),
+    };
+  }
+  return {
+    kind: 'even',
+    tone: 'neutral',
+    pct,
+    isAir,
+    label: en ? `⚔ EFFECTIVE ${pct}%` : `⚔ 有效火力 ${pct}%`,
+  };
+}
 
 // 1) 上下文智能意图判定：告诉玩家“此时右键下去将触发何种高光战术动作”
 export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = {}) {
@@ -44,9 +111,19 @@ export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = 
     };
   }
 
-  // 4. 敌方重甲载具：判定选中部队质心是否位于其 >125° 侧背引擎舱（1.45× 穿甲暴击 + 破甲×2！）
+  // 4. 敌方重甲载具 / 防空缺失检查：先检查空中目标是否无法攻击，再判定侧背引擎暴击与破甲集火
   if (picked && picked.kind === 'unit' && world.hostile(me, picked.side) && hasWeapon) {
     const def = world.unitDef(picked);
+    if (def?.fly) {
+      const mAir = evaluateSquadMatchup(world, selectedUnits, picked, { en });
+      if (mAir?.kind === 'cannotHit') {
+        return {
+          kind: 'noAA', cursor: 'default', tone: 'amber', icon: '✈',
+          label: en ? 'Cannot Target Air' : '当前编队无法对空',
+          sub: en ? 'Use Rocket Troopers, Hunters, or SAMs' : '请调派火箭兵、猎手或防空塔拦截',
+        };
+      }
+    }
     if (def?.armor === 'heavy' && !def.fly) {
       const armed = selectedUnits.filter(u => u.weapon && u.type !== 'falcon');
       if (armed.length) {

@@ -7,7 +7,7 @@ import { portraitSvg } from './drama.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
 import { Scoreboard, scoreTeams, resultTable, computeMatchRank, debriefCrestSvg } from './scoreboard.js';
-import { computeCounterAdvisor } from './tacticalUx.js';
+import { computeCounterAdvisor, evaluateSquadMatchup } from './tacticalUx.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../sim/campaign.js';
 import { recordMatchResult } from '../progression.js';
 import { getQualityPreset, loadUserSettings, resolveQualityTier, saveUserSettings } from '../platform.js';
@@ -170,8 +170,8 @@ export function collectTacticalAlerts(world, en = false) {
   return alerts.slice(0, 3);
 }
 
-// PR #37 悬停目标即时战术侦察卡片数据构造器（纯函数，支持中英双语零残留测试）
-export function buildHoverCardData(world, e, en = false) {
+// PR #37+V86 悬停目标即时战术侦察卡片数据构造器（纯函数，含选中编队实时克制/跳弹/防空倍率判定，支持中英双语零残留测试）
+export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
   if (!world || !e || e.dead || !visibleToPlayer(world, e)) return null;
   const def = world.defOf(e);
   if (!def) return null;
@@ -247,7 +247,9 @@ export function buildHoverCardData(world, e, en = false) {
   if (!note && e.sieged) note = en ? 'Siege Mode: +2.5 range, -20% reload' : '架设阵地：射程 +2.5 · 装填 -20%';
   else if (!note && e.kind === 'unit' && (e.kills || 0) > 0) note = en ? `Combat Kills: ${e.kills}` : `本局击毁战果：${e.kills} 敌`;
 
-  return { name, relLabel, color, hpPct, hpText, shieldPct, tags: tags.slice(0, 4), note };
+  const matchup = selectedUnits?.length ? evaluateSquadMatchup(world, selectedUnits, e, { en }) : null;
+  const matchupChip = matchup && matchup.kind !== 'even' ? matchup : null;
+  return { name, relLabel, color, hpPct, hpText, shieldPct, tags: tags.slice(0, 4), note, matchup: matchupChip };
 }
 
 // PR #38 全局超级武器倒计时收集器（经典红警核弹/离子炮全局读秒，支持多席与双语零残留）
@@ -2728,22 +2730,28 @@ export class UI {
     const hid = this.game.hoverId;
     const redundant = hid != null && this.game.selection.size === 1 && this.game.selection.has(hid);
     const ent = (hid != null && !redundant && !this.world.winner) ? this.world.entities.get(hid) : null;
-    const data = ent ? buildHoverCardData(this.world, ent, isEn()) : null;
+    const selUnits = ent && this.game.selection.size
+      ? [...this.game.selection].map(id => this.world.entities.get(id)).filter(u => u && !u.dead && u.kind === 'unit')
+      : null;
+    const data = ent ? buildHoverCardData(this.world, ent, isEn(), selUnits) : null;
     el.hidden = !data;
     if (!data) { this._hoverSig = ''; return; }
-    const sig = `${ent.id}:${data.hpText}:${data.shieldPct ?? ''}:${data.tags.map(t => t.text).join(',')}:${data.note}`;
+    const sig = `${ent.id}:${data.hpText}:${data.shieldPct ?? ''}:${data.tags.map(t => t.text).join(',')}:${data.matchup?.label ?? ''}:${data.note}`;
     if (this._hoverSig === sig) return;
     this._hoverSig = sig;
     el.style.setProperty('--hc-col', data.color);
     const barCol = data.hpPct > 55 ? '#65e69a' : data.hpPct > 28 ? '#ffd866' : '#ff6b62';
     const shdHtml = data.shieldPct != null ? `<div class="hc-shd"><i style="width:${data.shieldPct}%"></i></div>` : '';
+    const matchHtml = data.matchup
+      ? `<div class="hc-matchup tone-${data.matchup.tone}">${data.matchup.label}</div>`
+      : '';
     const tagsHtml = data.tags.length
       ? `<div class="hc-tags">${data.tags.map(t => `<span class="hc-tag${t.warn ? ' warn' : ''}">${t.text}</span>`).join('')}</div>`
       : '';
     const noteHtml = data.note ? `<div class="hc-note">${data.note}</div>` : '';
     el.innerHTML = `<div class="hc-head"><span class="hc-name">${data.name}</span><span class="hc-rel">${data.relLabel}</span></div>`
       + `<div class="hc-bar-row"><div class="hc-bar"><i style="width:${data.hpPct}%;background:${barCol}"></i></div><span class="hc-hp">${data.hpText}</span></div>`
-      + shdHtml + tagsHtml + noteHtml;
+      + shdHtml + matchHtml + tagsHtml + noteHtml;
   }
 
   // PR #38 经典红警全局超级武器倒计时条刷新（签名缓存防抖，己方就绪可点击开火）

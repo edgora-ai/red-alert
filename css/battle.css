@@ -2326,3 +2326,18 @@ body.colorblind-mode .grp-pill .grp-hp i { background: #2ea8ff; }
 }
 .tt-cost.low { color: #ff7b6b; }
 .tt-short { font-size: 10px; font-weight: 700; color: #ffae52; }
+
+/* V86 悬停敌军实时编队克制/跳弹/防空倍率徽章 */
+.hc-matchup {
+  margin: 4px 0 3px; padding: 2px 7px; border-radius: 3px;
+  font-size: 10.5px; font-weight: 800; letter-spacing: 0.04em; text-align: center;
+}
+.hc-matchup.tone-good {
+  background: rgba(14, 72, 46, 0.82); border: 1px solid rgba(94, 242, 168, 0.72); color: #9effcc;
+}
+.hc-matchup.tone-warn {
+  background: rgba(88, 52, 12, 0.85); border: 1px solid rgba(255, 186, 72, 0.74); color: #ffe094;
+}
+.hc-matchup.tone-danger {
+  background: rgba(102, 20, 20, 0.88); border: 1px solid rgba(255, 98, 86, 0.78); color: #ffc2bc;
+}
