@@ -163,6 +163,9 @@ export const EN_STANCES = {
   embark: 'Boarding',
   fieldRepair: 'Field Repair',
   escort: 'Escort',
+  forceFire: '💣 Bombarding',
+  reverse: '⏪ Reverse',
+  hijack: '⚡ Hijacking',
 };
 
 export const EN_ARMOR = { light: 'Light', heavy: 'Heavy', air: 'Air', building: 'Structure' };
@@ -807,6 +810,7 @@ export function translateZhToEn(text) {
   if (text === '⚠ 确定变卖最后一座建造厂？2.5s 内再按一次变卖键确认（或按 D 打包为 MCV）') {
     return '⚠ Confirm selling your LAST Construction Yard? Press [X] again within 2.5s (or [D] to repack into MCV)';
   }
+  if (text === '敌军主基地摧毁') return 'Enemy HQ Destroyed';
   const mLowPwrHog = text.match(/^电力不足！缺口 (\d+)（需求(\d+)\/供应(\d+)），耗电大头：(.+?)（-(\d+)）——补电厂恢复$/);
   if (mLowPwrHog) return `⚠ Low Power -${mLowPwrHog[1]} (${mLowPwrHog[2]}/${mLowPwrHog[3]}) · Top drain: ${enItemByZh(mLowPwrHog[4])} (-${mLowPwrHog[5]}) — build Power Plant!`;
   const mLowPwr = text.match(/^电力不足！缺口 (\d+)（需求(\d+)\/供应(\d+)）——补电厂恢复$/);
