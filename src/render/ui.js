@@ -1211,7 +1211,8 @@ export function computeControlGroupSummary(world, groups, selection, localSide =
     if (prods.length) {
       const online = prods.filter(b => !b.poweredOff);
       if (!online.length) prodState = 'offline';
-      else if (online.some(b => (b.queue?.length || 0) > 0 || (b.type === 'yard' && world.sides?.[localSide]?.placing))) prodState = 'busy';
+      else if (online.some(b => (!b.prodPaused && (b.queue?.length || 0) > 0) || (b.type === 'yard' && world.sides?.[localSide]?.placing))) prodState = 'busy';
+      else if (online.some(b => b.prodPaused && (b.queue?.length || 0) > 0)) prodState = 'hold';
       else prodState = 'idle';
     }
     const lead = alive.find(e => ['titan', 'apoc', 'carrier', 'kirov', 'prism'].includes(e.type)) || alive[0];
@@ -1232,6 +1233,31 @@ export function computeControlGroupSummary(world, groups, selection, localSide =
     });
   }
   return out;
+}
+
+// V171 纯函数：底部统一战术指挥坞单选实体的标题与实时遥测摘要（含 [⏸ HOLD] / ⚡ EMP Ns / 🛡 IRON Ns 读秒，零 DOM 依赖）
+export function formatDockSingleStatus(world, e, en = false) {
+  if (!world || !e || e.dead) return { title: '', meta: '' };
+  const def = world.defOf(e);
+  if (!def) return { title: '', meta: '' };
+  const eName = locItemName(e.type, def.name, en);
+  const hgTag = entityOnHighGround(world, e) ? (en ? ' [⛰ HIGH]' : ' [⛰高地]') : '';
+  const loopTag = e.kind === 'building' && e.repeatLoop ? (en ? ' [🔁 LOOP]' : ' [🔁循环]') : '';
+  const pwrOffTag = e.kind === 'building' && e.poweredOff ? (en ? ' [⏻ OFF]' : ' [⏻断电]') : '';
+  const holdTag = e.kind === 'building' && e.prodPaused && !e.poweredOff ? (en ? ' [⏸ HOLD]' : ' [⏸暂挂]') : '';
+  const csTag = e.kind === 'unit' ? ` · ${unitCallsign(e, en)}` : '';
+  const title = `${eName}${csTag}${(e.level || 0) > 0 ? ` ★Lv${e.level + 1}` : ''}${e.sieged ? (en ? ' [SIEGE]' : ' [架设]') : ''}${loopTag}${pwrOffTag}${holdTag}${hgTag}`;
+  const stunSec = (e.stun || 0) > 0 ? Math.ceil(e.stun / TICK_RATE) : 0;
+  const ironSec = e.kind === 'unit' && (e.ironCurtain || 0) > 0 ? Math.ceil(e.ironCurtain / TICK_RATE) : 0;
+  const meta = `HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}`
+    + (e.maxShield > 0 ? ` · ${en ? 'SHD' : '护盾'} ${Math.ceil(e.shield || 0)}` : '')
+    + (e.kind === 'unit' && e.weapon ? ` · ${en ? 'DMG' : '火力'} ${WEAPONS[e.weapon]?.dmg ?? 0}` : e.type === 'harvester' ? ` · ${en ? 'ORE' : '载矿'} ${Math.round(e.load || 0)}` : '')
+    + (e.kind === 'unit' && (e.kills || 0) > 0 ? ` · ${en ? 'KILLS' : '战果'} ${e.kills}` : '')
+    + (e.kind === 'building' && e.rally ? ` · ${e.rally.attackMove ? (en ? '⚔ Assault Rally' : '⚔ 攻击集结') : (en ? '⚑ Rally' : '⚑ 集结点')}` : '')
+    + (stunSec > 0 ? ` · ⚡ ${en ? `EMP ${stunSec}s` : `EMP瘫痪 ${stunSec}s`}` : '')
+    + (ironSec > 0 ? ` · 🛡 ${en ? `IRON ${ironSec}s` : `铁幕 ${ironSec}s`}` : '')
+    + (e.kind === 'building' && e.weapon && world.power?.[e.side]?.low && stunSec === 0 ? ` · ⚡ ${en ? 'LOW POWER' : '低电停机'}` : '');
+  return { title, meta };
 }
 
 export class UI {
@@ -3443,6 +3469,7 @@ export class UI {
       const statusCls = `${g.underFire ? ' under-fire' : ''}${g.prodState ? ` prod-${g.prodState}` : ''}`;
       const fireTag = g.underFire ? (en ? ' · ⚠ UNDER FIRE!' : ' · ⚠ 正在受击！') : '';
       const prodTag = g.prodState === 'busy' ? (en ? ' · Producing' : ' · 生产中')
+        : g.prodState === 'hold' ? (en ? ' · ⏸ On Hold' : ' · ⏸ 暂挂中')
         : g.prodState === 'idle' ? (en ? ' · Idle' : ' · 产线空闲')
         : g.prodState === 'offline' ? (en ? ' · Powered Off' : ' · 已断电') : '';
       const tip = en
@@ -3494,20 +3521,11 @@ export class UI {
     const bld = sel.find(e => e.kind === 'building' && e.side === me);
     const hpFill = this.el.dockHpBar?.firstElementChild;
     if (sel.length === 1) {
-      const e = sel[0], def = w.defOf(e);
-      const eName = locItemName(e.type, def.name);
+      const e = sel[0];
       const pct = Math.max(0, Math.min(100, (e.hp / e.maxHp) * 100));
-      const hgTag = entityOnHighGround(w, e) ? (en ? ' [⛰ HIGH]' : ' [⛰高地]') : '';
-      const loopTag = e.kind === 'building' && e.repeatLoop ? (en ? ' [🔁 LOOP]' : ' [🔁循环]') : '';
-      const pwrOffTag = e.kind === 'building' && e.poweredOff ? (en ? ' [⏻ OFF]' : ' [⏻断电]') : '';
-      const csTag = e.kind === 'unit' ? ` · ${unitCallsign(e, en)}` : '';
-      if (this.el.dockUnit) this.el.dockUnit.textContent = `${eName}${csTag}${(e.level || 0) > 0 ? ` ★Lv${e.level + 1}` : ''}${e.sieged ? (en ? ' [SIEGE]' : ' [架设]') : ''}${loopTag}${pwrOffTag}${hgTag}`;
-      if (this.el.dockMeta) this.el.dockMeta.textContent = `HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}` +
-        (e.maxShield > 0 ? ` · ${en ? 'SHD' : '护盾'} ${Math.ceil(e.shield || 0)}` : '') +
-        (e.kind === 'unit' && e.weapon ? ` · ${en ? 'DMG' : '火力'} ${WEAPONS[e.weapon]?.dmg ?? 0}` : e.type === 'harvester' ? ` · ${en ? 'ORE' : '载矿'} ${Math.round(e.load || 0)}` : '') +
-        (e.kind === 'unit' && (e.kills || 0) > 0 ? ` · ${en ? 'KILLS' : '战果'} ${e.kills}` : '') +
-        (e.kind === 'building' && e.rally ? ` · ${e.rally.attackMove ? (en ? '⚔ Assault Rally' : '⚔ 攻击集结') : (en ? '⚑ Rally' : '⚑ 集结点')}` : '') +
-        (e.kind === 'building' && e.weapon && (w.power[e.side]?.low || e.stun > 0) ? ` · ⚡ ${e.stun > 0 ? (en ? 'EMP OFFLINE' : 'EMP瘫痪') : (en ? 'LOW POWER' : '低电停机')}` : '');
+      const { title, meta } = formatDockSingleStatus(w, e, en);
+      if (this.el.dockUnit) this.el.dockUnit.textContent = title;
+      if (this.el.dockMeta) this.el.dockMeta.textContent = meta;
       if (hpFill) hpFill.style.width = `${pct}%`;
     } else if (sel.length > 1) {
       const hpSum = sel.reduce((s, e) => s + e.hp, 0), maxSum = sel.reduce((s, e) => s + e.maxHp, 0) || 1;

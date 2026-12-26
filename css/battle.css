@@ -1275,8 +1275,13 @@
   width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0;
 }
 .grp-pill .grp-dot.busy { background: #59e9ff; box-shadow: 0 0 6px rgba(89, 233, 255, 0.85); }
+.grp-pill .grp-dot.hold { background: #ffd166; box-shadow: 0 0 7px rgba(255, 209, 102, 0.92); animation: grpHoldBlink 1.3s ease-in-out infinite; }
 .grp-pill .grp-dot.idle { background: #ffbe4d; box-shadow: 0 0 6px rgba(255, 190, 77, 0.78); }
 .grp-pill .grp-dot.offline { background: #7e8d9c; opacity: 0.75; }
+@keyframes grpHoldBlink {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.38; transform: scale(0.84); }
+}
 
 #keybindDialog {
   width: min(740px, 94vw); max-height: 92vh; overflow: auto; padding: 14px 18px; margin: auto;
