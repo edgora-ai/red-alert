@@ -1808,6 +1808,7 @@ export class Renderer {
           if (rec.airShadow) rec.airShadow.visible = false;
           if (rec.auraRing) rec.auraRing.visible = false;
           if (rec.bossRing) rec.bossRing.visible = false;
+          if (rec.wantedRing) rec.wantedRing.visible = false;
           if (rec.vetRing) rec.vetRing.visible = false;
           if (rec.siegeRing) rec.siegeRing.visible = false;
           if (rec.buildFx?.group) rec.buildFx.group.visible = false;
@@ -1961,6 +1962,7 @@ export class Renderer {
         if (rec.airShadow) rec.airShadow.visible = false;
         if (rec.auraRing) rec.auraRing.visible = false;
         if (rec.bossRing) rec.bossRing.visible = false;
+        if (rec.wantedRing) rec.wantedRing.visible = false;
         if (rec.vetRing) rec.vetRing.visible = false;
         if (rec.siegeRing) rec.siegeRing.visible = false;
         if (rec.statusBadge) rec.statusBadge.visible = false;
@@ -3499,6 +3501,10 @@ export class Renderer {
     if (rec.bossRing) {
       this.scene.remove(rec.bossRing);
       this.disposeModel(rec.bossRing);
+    }
+    if (rec.wantedRing) {
+      this.scene.remove(rec.wantedRing);
+      this.disposeModel(rec.wantedRing);
     }
   }
 

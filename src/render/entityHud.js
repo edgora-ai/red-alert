@@ -406,7 +406,58 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
     } else if (rec.bossRing) {
       rec.bossRing.visible = false;
     }
-  } else if (rec.statusBadge) {
-    rec.statusBadge.visible = false;
+
+    // V215: 敌方通缉王牌 / Boss 贴地绯金十字悬赏瞄准环（共享几何体零泄漏，一眼锁定 $500/$750 高价值悬赏目标）
+    if (wanted && !isPhase2) {
+      if (!rec.wantedRing) {
+        if (!renderer._wantedGeos) {
+          const ringGeo = new THREE.RingGeometry(0.96, 1.12, 32);
+          ringGeo.userData.shared = true;
+          const tickGeo = new THREE.PlaneGeometry(0.14, 0.36);
+          tickGeo.userData.shared = true;
+          renderer._wantedGeos = { ringGeo, tickGeo };
+        }
+        const { ringGeo, tickGeo } = renderer._wantedGeos;
+        const wg = new THREE.Group();
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: 0xffb84d, transparent: true, opacity: 0.76, side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending, depthWrite: false,
+        });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.renderOrder = 7;
+        wg.add(ring);
+        const tickMat = new THREE.MeshBasicMaterial({
+          color: 0xff4e3a, transparent: true, opacity: 0.88, side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending, depthWrite: false,
+        });
+        for (let k = 0; k < 4; k++) {
+          const a = (k * Math.PI) / 2;
+          const tick = new THREE.Mesh(tickGeo, tickMat);
+          tick.rotation.x = -Math.PI / 2;
+          tick.rotation.z = -a;
+          tick.position.set(Math.cos(a) * 1.16, 0.008, Math.sin(a) * 1.16);
+          tick.renderOrder = 8;
+          wg.add(tick);
+        }
+        wg.userData = { ringMat, tickMat };
+        rec.wantedRing = wg;
+        renderer.scene.add(wg);
+      }
+      const wp = 0.5 + 0.5 * Math.sin(renderer.animTime * 6.8 + e.id);
+      const wr = Math.max(0.75, (rec.r || 0.6) * 1.18) * (0.96 + 0.08 * wp);
+      rec.wantedRing.visible = true;
+      rec.wantedRing.position.set(e.x, groundY + 0.072, e.y);
+      rec.wantedRing.rotation.y = renderer.animTime * 0.95;
+      rec.wantedRing.scale.setScalar(wr);
+      rec.wantedRing.userData.ringMat.opacity = 0.54 + 0.32 * wp;
+      rec.wantedRing.userData.tickMat.opacity = 0.70 + 0.28 * wp;
+    } else if (rec.wantedRing) {
+      rec.wantedRing.visible = false;
+    }
+  } else {
+    if (rec.statusBadge) rec.statusBadge.visible = false;
+    if (rec.bossRing) rec.bossRing.visible = false;
+    if (rec.wantedRing) rec.wantedRing.visible = false;
   }
 }

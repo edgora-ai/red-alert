@@ -21,7 +21,7 @@ import { SURVIVAL_PERK_MAP } from '../sim/survival.js';
 import { entityOnHighGround, unitInCraterCover, hasTechUplink } from '../sim/terrainOps.js';
 import { ACE_AURA_RULES, isInspiredByAce } from '../sim/combatTactics.js';
 import { effectiveRange, effectiveCooldown } from '../sim/combat.js';
-import { TRICK_RULES } from '../sim/tricks.js';
+import { TRICK_RULES, computeAceBounty } from '../sim/tricks.js';
 import { cargoUsed } from '../sim/garrison.js';
 import { canUseSmoke } from '../sim/teamplay.js';
 import { unitCallsign, unitServiceRecord } from './livingWorld.js';
@@ -333,8 +333,16 @@ export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
   if ((e.level || 0) > 0) tags.push({ text: `★Lv${e.level + 1}`, warn: true });
   if ((e.scrapLevel || 0) > 0) tags.push({ text: en ? `⚙ Scrap Lv${e.scrapLevel} (+${e.scrapLevel * 10}% DMG)` : `⚙ 废料改装 Lv${e.scrapLevel}（火力+${e.scrapLevel * 10}%）`, warn: true });
   if (e.kind === 'building' && (e.overcharged || 0) > 0) tags.push({ text: en ? '⚡ Overcharged (+35% DMG · +2 RNG)' : '⚡ 英雄超频（+35%火力 · +2射程 · 无视断电）', warn: true });
-  if (e.kind === 'unit' && world.hostile(me, e.side) && ((e.level || 0) >= 2 || e.isBoss)) {
-    tags.push({ text: en ? `💰 Bounty +$${e.isBoss ? 750 : e.level >= 3 ? 500 : 320}` : `💰 猎头悬赏 +$${e.isBoss ? 750 : e.level >= 3 ? 500 : 320}`, warn: true });
+  if (e.kind === 'unit' && world.hostile(me, e.side)) {
+    const bounty = computeAceBounty(e);
+    if (bounty > 0) {
+      tags.push({
+        text: e.isBoss
+          ? (en ? `👑 Boss Bounty +$${bounty}` : `👑 Boss 悬赏 +$${bounty}`)
+          : (en ? `💰 Bounty +$${bounty}` : `💰 猎头悬赏 +$${bounty}`),
+        warn: true,
+      });
+    }
   }
   if (e.carriedVeteran) tags.push({ text: en ? `Tour #${e.missionsServed || 2} Vet` : `跨幕王牌·第${e.missionsServed || 2}战` });
   if (e.bossPhase >= 2) tags.push({ text: en ? '☠ Phase 2' : '☠ 二阶段', warn: true });
