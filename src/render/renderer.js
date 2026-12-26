@@ -842,8 +842,9 @@ export class Renderer {
         }
       }
     const dummy = new THREE.Object3D();
-    const inst = (model, list, fogOpts = null, trackKeys = false) => {
+    const inst = (modelOrFn, list, fogOpts = null, trackKeys = false) => {
       if (!list.length) return;
+      const model = typeof modelOrFn === 'function' ? modelOrFn() : modelOrFn;
       const meshes = [];
       model.traverse(m => { if (m.isMesh) meshes.push(m); });
       const created = [];
@@ -906,11 +907,11 @@ export class Renderer {
     };
     const mapType = w.mapType || 'standard';
     const treeWind = this.lowfx ? null : { skipFirst: true, opts: { wind: 0.024, windBase: -0.16 } };
-    inst(makeTree(mapType), trees, treeWind, true);
-    inst(makeTree2(mapType), trees2, treeWind, true);
-    inst(makeRock(mapType), rocks);
-    if (urbanTowers.length) inst(makeUrbanRuinB(), urbanTowers);
-    inst(makeOre(), ores, null, 'ore');
+    inst(() => makeTree(mapType), trees, treeWind, true);
+    inst(() => makeTree2(mapType), trees2, treeWind, true);
+    inst(() => makeRock(mapType), rocks);
+    inst(() => makeUrbanRuinB(), urbanTowers);
+    inst(() => makeOre(), ores, null, 'ore');
     // 战场道具：弹药箱/油桶/沙袋 + 水岸芦苇香蒲/垂柳/荷叶睡莲/野花草甸/林缘灌木/碎砾石/雪山寒松 + 桥头与前哨战术防线（纯装饰，不占格）
     const props = [[], [], []];
     const reeds = [], bushes = [], pebbles = [], shoreBoulders = [], driftwood = [], barriers = [], lamps = [];
@@ -1159,24 +1160,24 @@ export class Renderer {
       }
     }
 
-    inst(makeCrate(), props[0], null, 'crate');
-    inst(makeBarrel(), props[1], null, 'barrel');
-    inst(makeSandbags(), props[2]);
-    inst(makeBarrier(), barriers);
-    inst(makeLightPost(), lamps, null, 'lamp');
-    inst(makeMineDerrick(), derricks);
-    inst(makeCanyonPylon(), pylons, null, 'pylon');
-    inst(makeHedgehog(), hedgehogs);
-    inst(makeRuinedWall(), ruins);
-    if (burnedCars.length) inst(makeBurnedCar(), burnedCars);
-    inst(makeReeds(), reeds, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.055, windBase: -0.20 } }, 'reeds');
-    inst(makeBush(mapType), bushes, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.022, windBase: -0.08 } }, 'bush');
-    inst(makeSnowPine(), snowPines, treeWind, 'snowPine');
-    inst(makeWillow(), willows, treeWind, 'willow');
-    inst(makeWildflowers(), wildflowers, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.036, windBase: -0.08 } });
-    inst(makeLilyPad(), lilyPads);
-    inst(makeShoreBoulder(), shoreBoulders);
-    inst(makeDriftwood(), driftwood);
+    inst(() => makeCrate(), props[0], null, 'crate');
+    inst(() => makeBarrel(), props[1], null, 'barrel');
+    inst(() => makeSandbags(), props[2]);
+    inst(() => makeBarrier(), barriers);
+    inst(() => makeLightPost(), lamps, null, 'lamp');
+    inst(() => makeMineDerrick(), derricks);
+    inst(() => makeCanyonPylon(), pylons, null, 'pylon');
+    inst(() => makeHedgehog(), hedgehogs);
+    inst(() => makeRuinedWall(), ruins);
+    inst(() => makeBurnedCar(), burnedCars);
+    inst(() => makeReeds(), reeds, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.055, windBase: -0.20 } }, 'reeds');
+    inst(() => makeBush(mapType), bushes, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.022, windBase: -0.08 } }, 'bush');
+    inst(() => makeSnowPine(), snowPines, treeWind, 'snowPine');
+    inst(() => makeWillow(), willows, treeWind, 'willow');
+    inst(() => makeWildflowers(), wildflowers, this.lowfx ? null : { skipFirst: false, opts: { wind: 0.036, windBase: -0.08 } });
+    inst(() => makeLilyPad(), lilyPads);
+    inst(() => makeShoreBoulder(), shoreBoulders);
+    inst(() => makeDriftwood(), driftwood);
     if (pebbles.length) {
       const pebModel = makePebbles();
       const pMeshes = [];
@@ -2333,6 +2334,8 @@ export class Renderer {
         ud.strobe.material.emissiveIntensity = fusing ? (2.2 + pulse * 4.5) : (0.75 + pulse * 2.2);
         ud.strobe.scale.setScalar(fusing ? (1.15 + pulse * 0.45) : (0.9 + pulse * 0.22));
       }
+      // V201: 统一建筑离线状态（手动断电 / 低电且未超频 / EMP 瘫痪），全面关停探照灯、产线光晕/火花、磁暴电弧、雷达与炮塔巡弋
+      const bldOffline = e.kind === 'building' && (!!e.poweredOff || (w.power[e.side]?.low && !(e.overcharged > 0)) || (e.stun || 0) > 0);
       // PR #31 + V65 防御塔/城市堡垒夜战、黄昏与雷雨/晨雾探照灯扫射（追踪目标或待机扇形巡逻）
       if (rec.searchlight && rec.searchlightMat) {
         const tod = this.scenic?.tod || 'day';
@@ -2340,7 +2343,7 @@ export class Renderer {
         const todA = tod === 'night' ? 0.42 : tod === 'dusk' ? 0.27 : tod === 'dawn' ? 0.14 : 0;
         const weatherA = weather === 'rain' ? 0.16 : weather === 'mist' ? 0.08 : 0;
         const baseA = Math.min(0.52, todA + weatherA);
-        const powered = e.side === 'neutral' || (!w.power[e.side]?.low && !(e.stun > 0));
+        const powered = e.side === 'neutral' || !bldOffline;
         if (baseA > 0 && powered) {
           rec.searchlight.visible = true;
           rec.searchlightMat.opacity = baseA * (0.92 + Math.sin(this.animTime * 3.1 + e.id) * 0.08);
@@ -2353,9 +2356,9 @@ export class Renderer {
           rec.searchlight.visible = false;
         }
       }
-      // PR #31 工厂/兵营生产线活跃脉动光晕
+      // PR #31 工厂/兵营生产线活跃脉动光晕（V201: 断电/低电/暂挂时同步熄灭）
       if (rec.prodGlow && rec.prodGlowMat) {
-        const active = (e.queue?.length || 0) > 0 && !w.power[e.side]?.low;
+        const active = (e.queue?.length || 0) > 0 && !bldOffline && !e.prodPaused;
         rec.prodGlow.visible = active;
         if (active) {
           const p = 0.5 + 0.5 * Math.sin(this.animTime * 4.4 + e.id);
@@ -2461,7 +2464,7 @@ export class Renderer {
             for (let i = 0; i < 2; i++) {
               const a = Math.random() * Math.PI * 2;
               this.particles?.spawn?.({
-                layer: 'spark', x: sx, y: 0.45 + Math.random() * 0.45, z: sz,
+                layer: 'spark', x: sx, y: groundY + 0.45 + Math.random() * 0.45, z: sz,
                 vx: Math.cos(a) * 1.1, vy: 1.3 + Math.random() * 1.1, vz: Math.sin(a) * 1.1,
                 life: 0.30, size: 0.12, sizeEnd: 0.03, col0: 0xd8fff0, col1: 0x5effb8, alpha: 0.92, grav: -6.8, bounce: true,
               });
@@ -2531,14 +2534,14 @@ export class Renderer {
           rec.prodBar.visible = false;
         }
       }
-      // 建筑生产车间工业活态火花与排气（生产队列运行中可肉眼看出基地满负荷运转）
-      if (e.kind === 'building' && e.queue?.length > 0 && dt > 0 && (rec.prodFxT = (rec.prodFxT ?? 0.3) - dt) <= 0) {
+      // 建筑生产车间工业活态火花与排气（V201: 断电/低电/暂挂停火，且贴合 groundY 高地）
+      if (e.kind === 'building' && e.queue?.length > 0 && !bldOffline && !e.prodPaused && dt > 0 && (rec.prodFxT = (rec.prodFxT ?? 0.3) - dt) <= 0) {
         rec.prodFxT = 0.28 + Math.random() * 0.24;
         const wx = e.x + (Math.random() - 0.5) * e.w * 0.45, wz = e.y + (Math.random() - 0.5) * e.h * 0.45;
         for (let i = 0; i < 3; i++) {
           const a = Math.random() * Math.PI * 2;
           this.particles?.spawn?.({
-            layer: 'spark', x: wx, y: 0.42, z: wz,
+            layer: 'spark', x: wx, y: groundY + 0.42, z: wz,
             vx: Math.cos(a) * (1.2 + Math.random() * 1.6), vy: 1.5 + Math.random() * 1.4, vz: Math.sin(a) * (1.2 + Math.random() * 1.6),
             life: 0.36, size: 0.12, sizeEnd: 0.02, col0: 0xffffff, col1: 0x5ce8ff, alpha: 0.92, grav: -8.5, bounce: true,
           });
@@ -2641,19 +2644,19 @@ export class Renderer {
       } else if (rec.targetLock) {
         rec.targetLock.visible = false;
       }
-      // 磁暴/EMP 瘫痪：单位与防御塔僵直冒电火花 + 随机小电弧缠绕
+      // 磁暴/EMP 瘫痪：单位与防御塔僵直冒电火花 + 随机小电弧缠绕（V201: 贴合高地 groundY）
       if (e.stun > 0) {
         if ((rec.stunT = (rec.stunT ?? 0) - dt) <= 0) {
           rec.stunT = 0.09;
           this.particles.spawn({
-            x: e.x + (Math.random() - 0.5) * 0.45, y: 0.35 + Math.random() * 0.6, z: e.y + (Math.random() - 0.5) * 0.45,
+            x: e.x + (Math.random() - 0.5) * 0.45, y: groundY + 0.35 + Math.random() * 0.6, z: e.y + (Math.random() - 0.5) * 0.45,
             vx: (Math.random() - 0.5) * 1.2, vy: -0.3 - Math.random() * 0.8, vz: (Math.random() - 0.5) * 1.2,
             life: 0.2, size: 0.1, sizeEnd: 0.02, col0: 0x8fd4ff, col1: 0x2a6f9f, alpha: 0.95,
           });
         }
         if ((rec.arcT = (rec.arcT ?? 0) - dt) <= 0) {
           rec.arcT = 0.3 + Math.random() * 0.2;
-          this.spawnStunArc(e.x, e.y);
+          this.spawnStunArc(e.x, e.y, groundY + 0.25);
         }
       }
       // PR #33 踩雷断履减速状态视觉反馈：受损履带持续冒焦黑变速箱浓烟 + 橙色摩擦火花 + 脚下琥珀减速警戒环
@@ -2816,10 +2819,10 @@ export class Renderer {
           ring.rotation.x += dt * (i % 2 ? 1.45 : -1.15);
         });
       }
-      // 磁暴线圈常驻电弧跳动（近景可读的电磁能量场）
-      if (e.kind === 'building' && e.type === 'tesla' && dt > 0 && (rec.teslaArcT = (rec.teslaArcT ?? 0.6) - dt) <= 0) {
+      // 磁暴线圈常驻电弧跳动（V201: 离线/断电/瘫痪时停弧，且贴合 groundY 高地）
+      if (e.kind === 'building' && e.type === 'tesla' && !bldOffline && dt > 0 && (rec.teslaArcT = (rec.teslaArcT ?? 0.6) - dt) <= 0) {
         rec.teslaArcT = 0.85 + Math.random() * 0.85;
-        this.spawnStunArc(e.x, e.y, 1.04);
+        this.spawnStunArc(e.x, e.y, groundY + 1.04);
       }
       // 可变形架设载具（火箭炮/长剑导弹车）：4 条液压支腿平滑展开 + 发射架昂起 54°
       if (ud.siegeLegs || ud.launcher) {
@@ -2866,7 +2869,6 @@ export class Renderer {
         const axis = r.userData?.spinAxis || 'y';
         r.rotation[axis] += dt * (axis === 'z' ? 6 : 34);
       }
-      const bldOffline = e.kind === 'building' && (w.power[e.side]?.low || e.stun > 0);
       if (ud.spin && !bldOffline) ud.spin.obj.rotation.y += dt * ud.spin.speed;
       if (rec.radarSweep) rec.radarSweep.visible = !bldOffline;
       if (ud.pumpArm) {
@@ -2974,10 +2976,10 @@ export class Renderer {
         });
       }
 
-      // 建筑炮塔瞄准 + 待机缓慢警戒巡弋（防御塔像真人在值班，不再死锁一动不动）
+      // 建筑炮塔瞄准 + 待机缓慢警戒巡弋（V201: 离线/断电/瘫痪时静止停摆）
       if (ud.turret && e.kind === 'building' && e.weapon && e.dir !== undefined) {
         const hasTgt = e.targetId != null && w.entities.get(e.targetId) && !w.entities.get(e.targetId).dead;
-        const idleSweep = hasTgt ? 0 : Math.tanh(Math.sin(this.animTime * 0.28 + e.id * 2.1) * 1.9) * 0.55;
+        const idleSweep = (hasTgt || bldOffline) ? 0 : Math.tanh(Math.sin(this.animTime * 0.28 + e.id * 2.1) * 1.9) * 0.55;
         ud.turret.rotation.y = -(e.dir + idleSweep);
       }
 
@@ -3236,6 +3238,36 @@ export class Renderer {
         }
       } else if (rec.occPips) {
         rec.occPips.visible = false;
+      }
+      // V201: 统一 3D 头顶 Sprite 垂直堆叠光标，杜绝血条/驻军载员点/军衔/产线进度条/状态微章/断电闪电/维修扳手重叠撞车
+      {
+        let curY = rec.topY + (ud.airframe ? 0.85 : 0.24);
+        const placeStack = (sp, gap = 0.045) => {
+          if (!sp || !sp.visible) return;
+          const h = sp.scale?.y || 0.24;
+          sp.position.y = curY + h * 0.5;
+          curY += h + gap;
+        };
+        placeStack(rec.bar, 0.04);
+        placeStack(rec.occPips, 0.04);
+        placeStack(rec.chev, 0.04);
+        if (rec.prodBar?.visible && e.type === 'factory') curY = Math.max(curY, rec.topY + 1.12);
+        placeStack(rec.prodBar, 0.05);
+        placeStack(rec.statusBadge, 0.05);
+        const offVis = !!rec.offlineIcon?.visible;
+        const repVis = !!rec.repairIcon?.visible;
+        if (offVis || repVis) {
+          const iconH = Math.max(offVis ? (rec.offlineIcon.scale?.y || 0.68) : 0, repVis ? (rec.repairIcon.scale?.y || 0.68) : 0);
+          const bob = Math.sin(this.animTime * 6 + e.id) * 0.05;
+          if (offVis && repVis) {
+            rec.offlineIcon.position.set(-0.34, curY + iconH * 0.5 + bob, 0);
+            rec.repairIcon.position.set(0.34, curY + iconH * 0.5 - bob * 0.5, 0);
+          } else if (offVis) {
+            rec.offlineIcon.position.set(0, curY + iconH * 0.5 + bob, 0);
+          } else {
+            rec.repairIcon.position.set(0, curY + iconH * 0.5 + bob, 0);
+          }
+        }
       }
       rec.batch?.submit(rec);
     }
@@ -5732,6 +5764,21 @@ export class Renderer {
     if (this.powerAimRing) this.powerAimRing.visible = false;
     if (this.superAimRing) this.superAimRing.visible = false;
     if (this.ghostLinkGroup) this.ghostLinkGroup.visible = false;
+    if (this.hoverRing) this.hoverRing.visible = false;
+    if (this.hoverRangeRing) this.hoverRangeRing.visible = false;
+    for (const r of this.rrPool || []) { if (r?.g) r.g.visible = false; }
+    if (this.buildZonePlane) {
+      this.buildZonePlane.visible = false;
+      if (this._bzW !== world.w || this._bzH !== world.h) {
+        this.scene.remove(this.buildZonePlane);
+        this.buildZonePlane.geometry?.dispose();
+        this.buildZonePlane.material?.dispose();
+        this.buildZoneTex?.dispose();
+        this.buildZonePlane = null;
+        this.buildZoneTex = null;
+        this.buildZoneCv = null;
+      }
+    }
     for (const r of this.rallyPool || []) { r.line.visible = r.beacon.visible = false; }
     if (this.formationGroup) {
       this.scene.remove(this.formationGroup);
@@ -6036,6 +6083,7 @@ export class Renderer {
     const w = this.world;
     const CELL = 6;
     if (!this.buildZoneCv) {
+      this._bzW = w.w; this._bzH = w.h;
       this.buildZoneCv = document.createElement('canvas');
       this.buildZoneCv.width = w.w * CELL; this.buildZoneCv.height = w.h * CELL;
       this.buildZoneTex = new THREE.CanvasTexture(this.buildZoneCv);
@@ -8140,13 +8188,14 @@ export class Renderer {
       zones.push({ x: bz.x, y: bz.y, r: bz.r, color: 0xff7b36, opacity: 0.62, spin: -1.4 });
     }
     for (const fl of w.fallouts ?? []) {
+      const flGy = this.terrainField ? Math.max(0, this.terrainField.heightAt(fl.x, fl.y)) : 0;
       if (fl.fire) {
         // PR #22 焦土铝热燃烧弹火海：熔岩橙红灼烧区 + 升腾火舌与火星
         zones.push({ x: fl.x, y: fl.y, r: fl.r, color: 0xff6e24, opacity: 0.62, spin: -0.95 });
         if (this.animDt > 0 && Math.random() < this.animDt * 14) {
           const ang = Math.random() * Math.PI * 2, rr = Math.random() * fl.r * 0.86;
           this.particles.spawn({
-            x: fl.x + Math.cos(ang) * rr, y: 0.14, z: fl.y + Math.sin(ang) * rr,
+            x: fl.x + Math.cos(ang) * rr, y: flGy + 0.14, z: fl.y + Math.sin(ang) * rr,
             vx: (Math.random() - 0.5) * 0.45, vy: 1.35 + Math.random() * 1.1, vz: (Math.random() - 0.5) * 0.45,
             life: 0.55, size: 0.28, sizeEnd: 0.05, col0: 0xffe07a, col1: 0xe63608, alpha: 0.88,
           });
@@ -8156,7 +8205,7 @@ export class Renderer {
         if (this.animDt > 0 && Math.random() < this.animDt * 10) {
           const ang = Math.random() * Math.PI * 2, rr = Math.random() * fl.r * 0.88;
           this.particles.spawn({
-            x: fl.x + Math.cos(ang) * rr, y: 0.16, z: fl.y + Math.sin(ang) * rr,
+            x: fl.x + Math.cos(ang) * rr, y: flGy + 0.16, z: fl.y + Math.sin(ang) * rr,
             vx: (Math.random() - 0.5) * 0.3, vy: 1.1 + Math.random() * 0.9, vz: (Math.random() - 0.5) * 0.3,
             life: 0.85, size: 0.24, sizeEnd: 0.04, col0: 0xa2ff96, col1: 0x22a840, alpha: 0.78,
           });
@@ -8176,8 +8225,9 @@ export class Renderer {
         this.scene.add(m);
       }
       const z = zones[i];
+      const zGy = this.terrainField ? Math.max(0, this.terrainField.heightAt(z.x, z.y)) : 0;
       m.visible = true;
-      m.position.set(z.x, 0.06, z.y);
+      m.position.set(z.x, zGy + 0.06, z.y);
       m.scale.setScalar(z.r * (0.98 + Math.sin(this.animTime * 5 + i) * 0.025));
       m.rotation.z = this.animTime * z.spin;
       m.material.color.setHex(z.color);

@@ -311,10 +311,17 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
         const en = getLang() === 'en';
         const chips = computeEntityStatusChips(w, e, en);
         const c = rec.statusCv.getContext('2d');
-        c.clearRect(0, 0, rec.statusCv.width, 34);
         c.font = '800 17px "PingFang SC", "SF Pro Display", system-ui, sans-serif';
         const widths = chips.map(ch => Math.max(46, Math.ceil(c.measureText?.(ch.text)?.width ?? ch.text.length * 10) + 14));
         const totalW = widths.reduce((s, v) => s + v, 0) + Math.max(0, chips.length - 1) * 5;
+        // V201: 多状态芯片并存时动态扩展画布与精灵宽比，绝不裁切右侧徽章
+        const needW = Math.max(248, Math.min(540, totalW + 12));
+        if (rec.statusCv.width !== needW) {
+          rec.statusCv.width = needW;
+          rec.statusBadge.scale.set((needW / 248) * 2.18, 0.305, 1);
+          c.font = '800 17px "PingFang SC", "SF Pro Display", system-ui, sans-serif';
+        }
+        c.clearRect(0, 0, rec.statusCv.width, 34);
         let cx = Math.max(2, (rec.statusCv.width - totalW) * 0.5);
         c.textAlign = 'center';
         c.textBaseline = 'middle';

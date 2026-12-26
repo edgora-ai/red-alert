@@ -455,11 +455,10 @@ export class ScenicWorld {
     });
     const mossMat = new THREE.MeshStandardMaterial({ color: 0x2c4e32, roughness: 0.94, metalness: 0.02, flatShading: true });
     const snowMat = new THREE.MeshStandardMaterial({ color: 0xd8e8f4, roughness: 0.72, metalness: 0.04, flatShading: true });
-    const fogTex = this.r?.fogTex;
-    if (fogTex) {
-      applyWorldFog(cliffMat, fogTex, w.w, w.h);
-      applyWorldFog(mossMat, fogTex, w.w, w.h);
-      applyWorldFog(snowMat, fogTex, w.w, w.h);
+    if (this.fogUniforms) {
+      applyWorldFog(cliffMat, this.fogUniforms);
+      applyWorldFog(mossMat, this.fogUniforms);
+      applyWorldFog(snowMat, this.fogUniforms);
     }
 
     for (const s of spots) {
@@ -496,13 +495,22 @@ export class ScenicWorld {
         snowSide.scale.set(1.15, 0.35, 0.62);
         snowSide.position.set(1.18, 2.36, -1.08);
         g.add(snowPeak, snowSide);
-        // 崖顶积雪寒松清晰矗立于雪峰两侧 + 瀑畔垂柳拂水
-        const sp1 = makeSnowPine(); sp1.position.set(-1.65, 1.85, -0.78); sp1.scale.setScalar(1.38);
-        const sp2 = makeSnowPine(); sp2.position.set(1.55, 1.75, -0.82); sp2.scale.setScalar(1.26);
-        const sp3 = makeSnowPine(); sp3.position.set(-0.85, 2.48, -1.42); sp3.scale.setScalar(1.15);
+        // 崖顶积雪寒松清晰矗立于雪峰两侧 + 瀑畔垂柳拂水（V201: 全部绑定世界战争迷雾着色器）
+        const fogTree = tree => {
+          if (!this.fogUniforms || !tree) return tree;
+          tree.traverse(m => {
+            if (!m.isMesh) return;
+            const mats = Array.isArray(m.material) ? m.material : (m.material ? [m.material] : []);
+            for (const mat of mats) if (mat) applyWorldFog(mat, this.fogUniforms);
+          });
+          return tree;
+        };
+        const sp1 = fogTree(makeSnowPine()); sp1.position.set(-1.65, 1.85, -0.78); sp1.scale.setScalar(1.38);
+        const sp2 = fogTree(makeSnowPine()); sp2.position.set(1.55, 1.75, -0.82); sp2.scale.setScalar(1.26);
+        const sp3 = fogTree(makeSnowPine()); sp3.position.set(-0.85, 2.48, -1.42); sp3.scale.setScalar(1.15);
         g.add(sp1, sp2, sp3);
         if (w.mapType !== 'arctic') {
-          const wil = makeWillow(); wil.position.set(2.55, 0.02, 0.12); wil.scale.setScalar(1.45);
+          const wil = fogTree(makeWillow()); wil.position.set(2.55, 0.02, 0.12); wil.scale.setScalar(1.45);
           g.add(wil);
         }
       }
