@@ -493,16 +493,16 @@ export function locUpgradeDesc(id, fallback = '', en = isEn()) {
   return EN_UPGRADE_DESC[id] || fallback;
 }
 
-export function locPower(power) {
-  if (!power || !isEn()) return power;
-  const en = EN_POWERS[power.id];
-  return en ? { ...power, name: en.name, desc: en.desc } : power;
+export function locPower(power, en = isEn()) {
+  if (!power || !en) return power;
+  const loc = EN_POWERS[power.id];
+  return loc ? { ...power, name: loc.name, desc: loc.desc } : power;
 }
 
-export function locHeroSkill(unitType, spec) {
-  if (!spec || !isEn()) return spec;
-  const en = EN_HERO_SKILLS[unitType];
-  return en ? { ...spec, name: en.name, desc: en.desc } : spec;
+export function locHeroSkill(unitType, spec, en = isEn()) {
+  if (!spec || !en) return spec;
+  const loc = EN_HERO_SKILLS[unitType];
+  return loc ? { ...spec, name: loc.name, desc: loc.desc } : spec;
 }
 
 export function locModule(id, mod) {

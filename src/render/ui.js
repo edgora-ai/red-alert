@@ -17,7 +17,7 @@ import {
   locModule, locPower, locStance, locSurvivalPerk, locText, locUpgradeDesc,
 } from '../i18n.js';
 import { SURVIVAL_PERK_MAP } from '../sim/survival.js';
-import { entityOnHighGround, unitInCraterCover } from '../sim/terrainOps.js';
+import { entityOnHighGround, unitInCraterCover, hasTechUplink } from '../sim/terrainOps.js';
 import { effectiveRange, effectiveCooldown } from '../sim/combat.js';
 import { TRICK_RULES } from '../sim/tricks.js';
 import { cargoUsed } from '../sim/garrison.js';
@@ -1002,11 +1002,17 @@ export function computeEffectiveBuildTimeSec(world, side, item) {
   return { baseSec, effSec, rate: Math.round(rate * 100) / 100, lowPower, lines };
 }
 
-// V169 纯函数：工具提示智能避让定位（靠近视口右缘自动左翻，确保不遮挡右侧栏与 [F6] T3 科技树节点）
-export function computeTooltipPosition(clientX, clientY, tipW = 244, tipH = 160, vw = 1280, vh = 720) {
+// V169/V183 纯函数：工具提示智能避让定位（靠近视口右缘自动左翻、靠近底缘自动上翻，绝不遮挡底部 #cmdDock 与右侧栏）
+export function computeTooltipPosition(clientX, clientY, tipW = 244, tipH = 160, vw = 1280, vh = 720, anchorTop = null) {
   const rawX = clientX + 14;
-  const x = rawX + tipW > vw - 12 ? Math.max(12, clientX - tipW - 14) : Math.max(12, rawX);
-  const y = Math.max(12, Math.min(clientY + 10, vh - tipH - 12));
+  const rawY = clientY + 10;
+  const flipUp = rawY + tipH > vh - 12;
+  const x = flipUp && typeof anchorTop === 'number'
+    ? Math.max(12, Math.min(Math.round(clientX - tipW * 0.5), vw - tipW - 12))
+    : (rawX + tipW > vw - 12 ? Math.max(12, clientX - tipW - 14) : Math.max(12, rawX));
+  const y = flipUp
+    ? Math.max(12, Math.round((typeof anchorTop === 'number' ? anchorTop - 10 : clientY - 18) - tipH))
+    : Math.max(12, rawY);
   return { x, y };
 }
 
@@ -1243,6 +1249,124 @@ export function computeControlGroupSummary(world, groups, selection, localSide =
   return out;
 }
 
+// V184 纯函数：战术狂热爆发 ([T]) 与超级武器 ([V] 天基离子炮 / 战术核导弹) 军工参数悬停卡（零 DOM 依赖）
+export function buildSurgeTooltipHtml(world, hotkey = 'T', en = false) {
+  const rw = world?.rewards;
+  const pct = Math.max(0, Math.min(100, Math.floor(rw?.surge || 0)));
+  const activeLeft = rw ? Math.max(0, (rw.surgeActiveUntil || 0) - (world?.tickCount || 0)) : 0;
+  const activeSec = Math.ceil(activeLeft / TICK_RATE);
+  const ready = activeLeft <= 0 && pct >= 100;
+  const statusCol = activeSec > 0 ? '#ff944d' : ready ? '#6ef4a8' : '#7ec8f0';
+  const statusTxt = activeSec > 0
+    ? (en ? `🔥 SURGE ACTIVE: ${activeSec}s remaining` : `🔥 狂热爆发中：剩余 ${activeSec}s`)
+    : ready
+      ? (en ? `✓ READY · Click or press [${hotkey}] to unleash army surge!` : `✓ 能量已满 · 点击或按 [${hotkey}] 触发全军狂热！`)
+      : (en ? `Charge ${pct}% · Earn kills & captures to fill Surge` : `充能 ${pct}% · 击杀敌军与占领据点加速充能`);
+  return `<div class="tt-head"><span class="tt-name">${en ? '🔥 TACTICAL SURGE' : '🔥 战术狂热爆发'}</span><span class="tt-cost">[${hotkey}]</span></div>`
+    + `<div class="tt-tags"><span>${en ? 'Overclock 10s' : '全军超频 10s'}</span><span>${en ? 'Heal +22%' : '急救 +22%'}</span><span>${en ? '100% Shield' : '满盾恢复'}</span><span>+$400</span></div>`
+    + `<div class="tt-bars"><div class="tt-bar"><span>${en ? 'CHG' : '能量'}</span><i><b class="${ready || activeSec > 0 ? 'dmg' : 'rng'}" style="width:${Math.max(4, activeSec > 0 ? 100 : pct)}%"></b></i><em>${activeSec > 0 ? `${activeSec}s` : `${pct}%`}</em></div></div>`
+    + `<div class="tt-note">${en ? 'Overclocks all combat units for 10s, restores +22% HP & full energy shields, and awards +$400 instant war funds.' : '令全军作战单位超频 10 秒、全员急救 +22% 耐久与满额能量护盾，并立刻入账 +$400 军费。'}</div>`
+    + `<div class="tt-sub" style="color:${statusCol}">${statusTxt}</div>`;
+}
+
+export function buildSuperweaponTooltipHtml(world, hotkey = 'V', en = false) {
+  if (!world) return '';
+  const me = world.localSide;
+  const isNuke = world.sides?.[me]?.faction === 'enemy';
+  const uplink = hasTechUplink(world, me);
+  const baseCd = Math.round((ECON.super.cooldown || 5400) / TICK_RATE);
+  const effCd = uplink ? Math.round(baseCd * 0.8) : baseCd;
+  const cdSec = Math.ceil((world.superCd?.[me] ?? 0) / TICK_RATE);
+  const ready = cdSec <= 0;
+  const mm = String(Math.floor(cdSec / 60)).padStart(2, '0');
+  const ss = String(cdSec % 60).padStart(2, '0');
+  const name = isNuke ? (en ? '☢ TACTICAL NUKE' : '☢ 战术核导弹') : (en ? '⚡ ION CANNON' : '⚡ 天基离子炮');
+  const tags = [
+    `⏱ CD ${effCd}s${uplink ? ' (-20%)' : ''}`,
+    `${en ? 'DMG' : '中心伤'} ${ECON.super.dmg}`,
+    `${en ? 'Radius' : '半径'} ${ECON.super.radius}t`,
+    isNuke
+      ? (en ? `Fallout 12s (${ECON.nukeFallout.dps}/s)` : `辐射 12s (${ECON.nukeFallout.dps}/s)`)
+      : (en ? 'EMP Disable + Shield Wipe' : 'EMP 瘫痪 + 清盾'),
+  ];
+  const note = isNuke
+    ? (en ? 'Launches an ICBM warhead creating a massive shockwave and 12s radioactive fallout zone (4.4t radius).' : '发射战术核弹引爆蘑菇云巨爆，并留下持续 12 秒的 4.4 格高危辐射沾染区。')
+    : (en ? 'Converges 8 orbital laser beams into a precision plasma pillar with heavy armor damage & EMP disruption.' : '汇聚 8 束天顶激光轰击目标区，造成毁灭性能量穿甲与范围 EMP 瘫痪。');
+  const statusCol = ready ? '#6ef4a8' : '#ffbe4d';
+  const statusTxt = ready
+    ? (en ? `✓ READY · Click or press [${hotkey}] then target map/minimap` : `✓ 充能完毕 · 点击或按 [${hotkey}] 在地图/小地图选点发射`)
+    : (en ? `⏳ Charging: ${mm}:${ss} remaining` : `⏳ 充能倒计时：剩余 ${mm}:${ss}`);
+  return `<div class="tt-head"><span class="tt-name">${name}</span><span class="tt-cost">[${hotkey}]</span></div>`
+    + `<div class="tt-tags">${tags.map(t => `<span>${t}</span>`).join('')}</div>`
+    + `<div class="tt-note">${note}</div>`
+    + `<div class="tt-sub" style="color:${statusCol}">${statusTxt}</div>`;
+}
+
+// V183 纯函数：指挥官支援技 (F2/F3/F4) 军工参数悬停卡（含半径/伤害/瘫痪/持续/卫星站 -20% 冷却与实时就绪态，零 DOM 依赖）
+export function buildCmdPowerTooltipHtml(world, rawPower, en = false) {
+  if (!rawPower) return '';
+  const me = world?.localSide;
+  const p = locPower(rawPower, en);
+  const uplink = !!(world && me && hasTechUplink(world, me));
+  const baseCd = Math.round((p.cooldown || 0) / TICK_RATE);
+  const effCd = uplink ? Math.round(baseCd * 0.8) : baseCd;
+  const cdTicks = (world && me) ? (world.powerCd?.[me]?.[p.id] ?? 0) : 0;
+  const cdSec = Math.ceil(cdTicks / TICK_RATE);
+  const tags = [
+    `⏱ CD ${effCd}s${uplink ? ' (-20%)' : ''}`,
+    p.radius ? `${en ? 'Radius' : '半径'} ${p.radius}t` : '',
+    p.dmg ? `${en ? 'DMG' : '火力'} ${p.dmg}${p.bombs ? `×${p.bombs}` : p.shells ? `×${p.shells}` : ''}` : '',
+    p.stun ? `${en ? 'EMP Stun' : '瘫痪'} ${(p.stun / TICK_RATE).toFixed(1)}s` : '',
+    p.duration ? `${en ? 'Duration' : '持续'} ${Math.round(p.duration / TICK_RATE)}s` : '',
+    p.units?.length ? `${en ? 'Drop' : '空降'} ×${p.units.length}` : '',
+  ].filter(Boolean);
+  const readyCol = cdSec <= 0 ? '#6ef4a8' : '#ffbe4d';
+  const statusTxt = cdSec <= 0
+    ? (en ? `✓ READY · Click or press [${p.hotkey}] then target map/minimap` : `✓ 就绪 · 点击或按 [${p.hotkey}] 在地图/小地图选点施放`)
+    : (en ? `⏳ Recharging: ${cdSec}s remaining` : `⏳ 充能中：剩余 ${cdSec}s`);
+  return `<div class="tt-head"><span class="tt-name">${p.name}</span><span class="tt-cost">[${p.hotkey}]</span></div>`
+    + `<div class="tt-tags">${tags.map(t => `<span>${t}</span>`).join('')}</div>`
+    + `<div class="tt-note">${p.desc}</div>`
+    + `<div class="tt-sub" style="color:${readyCol}">${statusTxt}</div>`;
+}
+
+// V183 纯函数：英雄与旗舰主动终极技 ([W]) 军工参数悬停卡（实时反映就绪/冷却/瘫痪/激活态，零 DOM 依赖）
+export function buildHeroSkillTooltipHtml(world, hero, hotkey = 'W', en = false) {
+  if (!hero || !HERO_SKILLS[hero.type]) return '';
+  const raw = HERO_SKILLS[hero.type];
+  const spec = locHeroSkill(hero.type, raw, en);
+  const uName = locItemName(hero.type, UNITS[hero.type]?.name || hero.type, en);
+  const cdTicks = hero.skillCd || 0;
+  const cdSec = Math.ceil(cdTicks / TICK_RATE);
+  const stunSec = (hero.stun || 0) > 0 ? Math.ceil(hero.stun / TICK_RATE) : 0;
+  const activeSec = (hero.juggernaut || 0) > 0 ? Math.ceil(hero.juggernaut / TICK_RATE) : 0;
+  const tags = [
+    uName,
+    `⏱ CD ${Math.round((raw.cooldown || 0) / TICK_RATE)}s`,
+    raw.range ? `${en ? 'Range' : '射程'} ${raw.range}t` : raw.radius ? `${en ? 'Radius' : '半径'} ${raw.radius}t` : '',
+    raw.dmg ? `${en ? 'DMG' : '伤害'} ${raw.dmg}${raw.strikes ? `×${raw.strikes}` : raw.bombs ? `×${raw.bombs}` : ''}` : raw.ramDmg ? `${en ? 'Ram DMG' : '撞击'} ${raw.ramDmg}` : '',
+    raw.stun ? `${en ? 'Stun' : '瘫痪'} ${(raw.stun / TICK_RATE).toFixed(1)}s` : '',
+    raw.heal ? `${en ? 'Heal' : '急救'} +${raw.heal}` : '',
+    raw.duration ? `${en ? 'Duration' : '持续'} ${Math.round(raw.duration / TICK_RATE)}s` : '',
+  ].filter(Boolean);
+  let statusCol = '#6ef4a8';
+  let statusTxt = en ? `✓ READY · Click or press [${hotkey}] to unleash` : `✓ 就绪 · 点击或按 [${hotkey}] 释放终极技`;
+  if (activeSec > 0) {
+    statusCol = '#ff944d';
+    statusTxt = en ? `🔥 ACTIVE: ${activeSec}s remaining` : `🔥 激活中：剩余 ${activeSec}s`;
+  } else if (stunSec > 0) {
+    statusCol = '#68c8ff';
+    statusTxt = en ? `⚡ EMP Stunned (${stunSec}s) — Cannot cast` : `⚡ EMP 瘫痪中（${stunSec}s）· 暂无法施放`;
+  } else if (cdSec > 0) {
+    statusCol = '#ffbe4d';
+    statusTxt = en ? `⏳ Cooldown: ${cdSec}s remaining` : `⏳ 冷却中：剩余 ${cdSec}s`;
+  }
+  return `<div class="tt-head"><span class="tt-name">${spec.name}</span><span class="tt-cost">[${hotkey}]</span></div>`
+    + `<div class="tt-tags">${tags.map(t => `<span>${t}</span>`).join('')}</div>`
+    + `<div class="tt-note">${spec.desc}</div>`
+    + `<div class="tt-sub" style="color:${statusCol}">${statusTxt}</div>`;
+}
+
 // V180 纯函数：筛选编队内需紧急撤退回修的受损己方作战/辅助单位 ID（默认 <=50% 血量，零 DOM 依赖）
 export function collectWoundedUnitIds(world, selection, hpThreshold = 0.5) {
   if (!world || !selection) return [];
@@ -1414,6 +1538,43 @@ export function buildPassengerChips(world, e, en = false) {
       weight: snap.weight || 1,
     };
   });
+}
+
+// V185 纯函数：底部统一战术指挥坞多选状态摘要（精准区分建筑集群与作战编队，杜绝多选工厂误显「Combat 0」，零 DOM 依赖）
+export function formatDockMultiStatus(world, sel, en = false) {
+  if (!world || !sel || sel.length < 2) return { title: '', meta: '', hpPct: 100 };
+  const hpSum = sel.reduce((s, e) => s + e.hp, 0);
+  const maxSum = sel.reduce((s, e) => s + e.maxHp, 0) || 1;
+  const hpPct = Math.max(0, Math.min(100, Math.round(hpSum * 100 / maxSum)));
+  const allBlds = sel.every(e => e.kind === 'building');
+  if (allBlds) {
+    const prods = sel.filter(b => BUILDINGS[b.type]?.produces).length;
+    const turrets = sel.filter(b => b.weapon).length;
+    const held = sel.filter(b => b.prodPaused && !b.poweredOff).length;
+    const off = sel.filter(b => b.poweredOff).length;
+    const parts = [];
+    if (held > 0) parts.push(en ? `⏸ Hold ${held}` : `⏸ 暂挂 ${held}`);
+    if (off > 0) parts.push(en ? `⏻ Off ${off}` : `⏻ 断电 ${off}`);
+    if (prods > 0) parts.push(en ? `Prod ${prods}` : `产线 ${prods}`);
+    else if (turrets > 0) parts.push(en ? `Turrets ${turrets}` : `炮塔 ${turrets}`);
+    parts.push(en ? `HP ${hpPct}%` : `耐久 ${hpPct}%`);
+    return {
+      title: en ? `STRUCTURES ×${sel.length}` : `建筑集群 ×${sel.length}`,
+      meta: parts.join(' · '),
+      hpPct,
+    };
+  }
+  const units = sel.filter(e => e.kind === 'unit');
+  const combat = units.filter(u => u.weapon).length;
+  const wounded = units.filter(u => u.hp <= u.maxHp * 0.5).length;
+  const meta = wounded > 0
+    ? (en ? `Combat ${combat} · Hurt ${wounded} · ${hpPct}%` : `作战 ${combat} · 残血 ${wounded} · ${hpPct}%`)
+    : (en ? `Combat ${combat} · Avg HP ${hpPct}%` : `作战单位 ${combat} · 整体耐久 ${hpPct}%`);
+  return {
+    title: en ? `SQUAD ×${sel.length}` : `战术编队 ×${sel.length}`,
+    meta,
+    hpPct,
+  };
 }
 
 // V171 纯函数：底部统一战术指挥坞单选实体的标题与实时遥测摘要（含 [⏸ HOLD] / ⚡ EMP Ns / 🛡 IRON Ns 读秒，零 DOM 依赖）
@@ -2294,11 +2455,20 @@ export class UI {
     }
 
     if (this.el.surgeBtn) {
+      this.el.surgeBtn.removeAttribute?.('title');
       this.el.surgeBtn.onclick = () => {
         if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
         this.game.userPlay = true;
         this.world.issueCommand(this.world.localSide, { type: 'surge' });
       };
+      this.el.surgeBtn.onmouseenter = ev => {
+        if (!this.el.tooltip) return;
+        this.el.tooltip.innerHTML = buildSurgeTooltipHtml(this.world, keyLabel(this.game.keybinds || DEFAULT_KEYBINDS, 'surge'), isEn());
+        this.el.tooltip.classList.remove('hidden');
+        this.moveTip(ev);
+      };
+      this.el.surgeBtn.onmousemove = ev => this.moveTip(ev);
+      this.el.surgeBtn.onmouseleave = () => this.hideTip();
     }
     if (this.el.nextWaveBtn) {
       this.el.nextWaveBtn.onclick = () => {
@@ -2310,11 +2480,20 @@ export class UI {
 
     // 超级武器按钮（旧缓存页面可能没有该元素：缺失时跳过，不影响其他功能）
     if (this.el.superBtn) {
+      this.el.superBtn.removeAttribute?.('title');
       this.el.superBtn.onclick = () => {
         if ((this.world.superCd[this.world.localSide] ?? 0) > 0) return;
         this.game.userPlay = true;
         this.superCb?.();
       };
+      this.el.superBtn.onmouseenter = ev => {
+        if (!this.el.tooltip) return;
+        this.el.tooltip.innerHTML = buildSuperweaponTooltipHtml(this.world, keyLabel(this.game.keybinds || DEFAULT_KEYBINDS, 'superweapon'), isEn());
+        this.el.tooltip.classList.remove('hidden');
+        this.moveTip(ev);
+      };
+      this.el.superBtn.onmousemove = ev => this.moveTip(ev);
+      this.el.superBtn.onmouseleave = () => this.hideTip();
     }
 
     document.querySelectorAll('.tab').forEach(btn => {
@@ -2557,12 +2736,37 @@ export class UI {
         btn.onclick = () => this.triggerDockCommand(cmd);
       }
       this.el.powerBtns.forEach((btn, idx) => {
-        if (btn) btn.onclick = () => { this.game.userPlay = true; this.input.startPowerTarget(idx); this.updateDock(); };
+        if (!btn) return;
+        btn.onclick = () => { this.game.userPlay = true; this.input.startPowerTarget(idx); this.updateDock(); };
+        const showPowerTip = ev => {
+          const me = this.world.localSide;
+          const raw = factionPowers(this.world.sides[me]?.faction)?.[idx];
+          const html = raw ? buildCmdPowerTooltipHtml(this.world, raw, isEn()) : '';
+          if (!html || !this.el.tooltip) return;
+          this.el.tooltip.innerHTML = html;
+          this.el.tooltip.classList.remove('hidden');
+          this.moveTip(ev);
+        };
+        btn.onmouseenter = showPowerTip;
+        btn.onmousemove = ev => this.moveTip(ev);
+        btn.onmouseleave = () => this.hideTip();
       });
       if (this.el.unitSkillBtn) {
         this.el.unitSkillBtn.onclick = () => { this.input.castSelectedHeroSkill(); this.updateDock(); };
-        this.el.unitSkillBtn.onmouseenter = () => { this.game.hoverHeroSkill = true; };
-        this.el.unitSkillBtn.onmouseleave = () => { this.game.hoverHeroSkill = false; };
+        const showHeroTip = ev => {
+          this.game.hoverHeroSkill = true;
+          const me = this.world.localSide;
+          const units = [...this.game.selection].map(id => this.world.entities.get(id)).filter(e => e && !e.dead && e.kind === 'unit' && e.side === me && HERO_SKILLS[e.type]);
+          const hero = units.find(u => !(u.skillCd > 0) && !(u.stun > 0)) || units[0];
+          const html = hero ? buildHeroSkillTooltipHtml(this.world, hero, keyLabel(this.game.keybinds || DEFAULT_KEYBINDS, 'heroSkill'), isEn()) : '';
+          if (!html || !this.el.tooltip) return;
+          this.el.tooltip.innerHTML = html;
+          this.el.tooltip.classList.remove('hidden');
+          this.moveTip(ev);
+        };
+        this.el.unitSkillBtn.onmouseenter = showHeroTip;
+        this.el.unitSkillBtn.onmousemove = ev => this.moveTip(ev);
+        this.el.unitSkillBtn.onmouseleave = () => { this.game.hoverHeroSkill = false; this.hideTip(); };
       }
     }
     this.timer = 5;
@@ -2743,11 +2947,13 @@ export class UI {
       const occupiedBunker = sel.find(e => e.kind === 'building' && e.side === me && e.garrison?.length > 0);
       const mineEng = sel.find(e => e.kind === 'unit' && e.side === me && UNITS[e.type]?.capture);
       const loadedHarv = sel.find(e => e.kind === 'unit' && e.side === me && e.type === 'harvester' && (e.load || 0) > 0);
+      const heldBlds = sel.filter(e => e.kind === 'building' && e.side === me && e.prodPaused && !e.poweredOff && (e.queue?.length || 0) > 0);
       const loopBld = b && (b.type === 'barracks' || b.type === 'factory') ? b : null;
       const packYard = b && b.type === 'yard' && !this.world.rift ? b : null;
       if (mcv || siegeUnit || loadedTransport || occupiedBunker || mineEng || loadedHarv) this.input.onKey({ key: '', _action: 'deploy' }, true);
       else if (b && b.hp < b.maxHp) this.input.onKey({ key: '', _action: 'patrol' }, true);
       else if (b && b.poweredOff) this.world.issueCommand(me, { type: 'togglePower', ids: [b.id] });
+      else if (heldBlds.length) this.world.issueCommand(me, { type: 'toggleHoldProd', ids: heldBlds.map(x => x.id) });
       else if (loopBld || packYard) this.input.onKey({ key: '', _action: 'deploy' }, true);
       else if (b && !BUILDINGS[b.type]?.neutral) this.input.onKey({ key: '', _action: 'sell' }, true);
       else this.input.onKey({ key: '', _action: 'home' }, true);
@@ -2896,6 +3102,8 @@ export class UI {
   moveTip(e) {
     const tip = this.el.tooltip;
     if (!tip || !e) return;
+    const dockEl = e.currentTarget?.closest?.('#cmdDock');
+    const anchorTop = dockEl?.getBoundingClientRect ? dockEl.getBoundingClientRect().top : null;
     const { x, y } = computeTooltipPosition(
       e.clientX,
       e.clientY,
@@ -2903,6 +3111,7 @@ export class UI {
       tip.offsetHeight || 160,
       typeof window !== 'undefined' ? window.innerWidth : 1280,
       typeof window !== 'undefined' ? window.innerHeight : 720,
+      anchorTop,
     );
     tip.style.left = x + 'px';
     tip.style.top = y + 'px';
@@ -3187,9 +3396,8 @@ export class UI {
           this.el.superLabel.textContent = isEn() ? (isNuke ? 'Tactical Nuke' : 'Ion Cannon') : (isNuke ? '战术核导弹' : '天基离子炮');
         }
         this.el.superBtn.classList.toggle('is-nuke', isNuke);
-        this.el.superBtn.title = isEn()
-          ? (isNuke ? `Tactical Nuke (${swKey}): Mushroom blast + 12s fallout` : `Ion Cannon (${swKey}): Orbital laser convergence + EMP`)
-          : (isNuke ? `战术核导弹（${swKey}）：3D 核爆蘑菇云 + 12 秒辐射沾染区` : `天基离子炮（${swKey}）：8 束天顶激光汇聚 + 离子巨柱 + EMP 瘫痪`);
+        this.el.superBtn.removeAttribute?.('title');
+        this.el.superBtn.setAttribute?.('aria-label', isEn() ? (isNuke ? `Tactical Nuke (${swKey})` : `Ion Cannon (${swKey})`) : (isNuke ? `战术核导弹 (${swKey})` : `天基离子炮 (${swKey})`));
         this.el.superCd.textContent = cd > 0 ? `${Math.ceil(cd / 30)}s` : (isEn() ? `READY · ${swKey}` : `就绪 · ${swKey}`);
         this.el.superBtn.classList.toggle('ready', cd <= 0);
       }
@@ -3847,12 +4055,10 @@ export class UI {
       if (this.el.dockMeta) { this.el.dockMeta.textContent = meta; this.el.dockMeta.title = meta; }
       if (hpFill) hpFill.style.width = `${pct}%`;
     } else if (sel.length > 1) {
-      const hpSum = sel.reduce((s, e) => s + e.hp, 0), maxSum = sel.reduce((s, e) => s + e.maxHp, 0) || 1;
-      if (this.el.dockUnit) this.el.dockUnit.textContent = en ? `SQUAD ×${sel.length}` : `战术编队 ×${sel.length}`;
-      if (this.el.dockMeta) this.el.dockMeta.textContent = en
-        ? `Combat ${units.filter(u => u.weapon).length} · Avg HP ${Math.round(hpSum * 100 / maxSum)}%`
-        : `作战单位 ${units.filter(u => u.weapon).length} · 整体耐久 ${Math.round(hpSum * 100 / maxSum)}%`;
-      if (hpFill) hpFill.style.width = `${Math.max(0, Math.min(100, hpSum * 100 / maxSum))}%`;
+      const { title, meta, hpPct } = formatDockMultiStatus(w, sel, en);
+      if (this.el.dockUnit) { this.el.dockUnit.textContent = title; this.el.dockUnit.title = title; }
+      if (this.el.dockMeta) { this.el.dockMeta.textContent = meta; this.el.dockMeta.title = meta; }
+      if (hpFill) hpFill.style.width = `${hpPct}%`;
     } else {
       const armed = w.unitsOf(me).filter(u => u.weapon).length;
       const idle = w.unitsOf(me).filter(u => u.weapon && (!u.order || u.order.type === 'idle')).length;
@@ -3957,6 +4163,9 @@ export class UI {
       } else if (bld && bld.poweredOff) {
         this.el.dockCtxLabel.innerHTML = `${en ? 'POWER ON' : '复电'}<kbd>U</kbd>`;
         b.context.classList.add('active');
+      } else if (sel.some(e => e.kind === 'building' && e.side === me && e.prodPaused && !e.poweredOff && (e.queue?.length || 0) > 0)) {
+        this.el.dockCtxLabel.innerHTML = `${en ? 'RESUME' : '恢复'}<kbd>Alt+P</kbd>`;
+        b.context.classList.add('active');
       } else if (loopBld) {
         this.el.dockCtxLabel.innerHTML = `${en ? 'LOOP' : '循环'}<kbd>${K('deploy')}</kbd>`;
         b.context.classList.toggle('active', !!loopBld.repeatLoop);
@@ -3986,7 +4195,8 @@ export class UI {
         skillBtn.classList.toggle('is-amber', hero.type === 'carrier');
         skillBtn.disabled = this.game.paused || !!w.winner || !ready;
         skillBtn.style.setProperty('--cd', `${pct.toFixed(1)}%`);
-        skillBtn.title = `${spec.name} (${K('heroSkill')}): ${spec.desc}`;
+        skillBtn.removeAttribute?.('title');
+        skillBtn.setAttribute?.('aria-label', `${spec.name} (${K('heroSkill')})`);
         if (this.el.unitSkillName) this.el.unitSkillName.textContent = en ? spec.name : (HERO_SKILLS[hero.type].shortName || spec.name);
         if (this.el.unitSkillState) {
           this.el.unitSkillState.textContent = hero.juggernaut > 0 ? (en ? 'ACTIVE!' : '冲锋中!')
@@ -4011,7 +4221,8 @@ export class UI {
       btn.classList.toggle('on', aiming);
       btn.disabled = this.game.paused || !!w.winner || (!status.ok && !aiming);
       btn.style.setProperty('--cd', `${pct.toFixed(1)}%`);
-      btn.title = `${power.name} (${power.hotkey}): ${power.desc}`;
+      btn.removeAttribute?.('title');
+      btn.setAttribute?.('aria-label', `${power.name} (${power.hotkey})`);
       if (this.el.powerNames?.[idx]) this.el.powerNames[idx].textContent = power.name;
       if (this.el.powerStates?.[idx]) {
         this.el.powerStates[idx].textContent = aiming ? (en ? 'AIM' : '选目标') : cd > 0 ? `${Math.ceil(cd / TICK_RATE)}s` : (en ? 'READY' : '就绪');
@@ -4083,8 +4294,21 @@ export class UI {
     this._advSig = sig;
     el.className = `tone-${adv.tone || 'amber'}${adv.canAfford ? '' : ' cant-afford'}`;
     el.innerHTML = `<span>${adv.icon} ${adv.text}</span><em>${adv.cta}</em>`;
+    this._lastAdv = adv;
+    el.onmouseover = () => {
+      const cur = this._lastAdv;
+      if (!cur) return;
+      if (cur.focusPt) this.game.hoverCoordBeacon = cur.focusPt;
+      if (cur.highlightIds?.length) this.game.hoverHudIds = new Set(cur.highlightIds);
+    };
+    el.onmouseleave = () => {
+      this.game.hoverCoordBeacon = null;
+      if (this._lastAdv?.highlightIds?.length) this.game.hoverHudIds = null;
+    };
     el.onclick = () => {
       this.game.userPlay = true;
+      this.game.hoverCoordBeacon = null;
+      if (adv.highlightIds?.length) this.game.hoverHudIds = null;
       const ok = this.world.issueCommand(this.world.localSide, adv.action);
       if (ok) this.sound?.play?.({ type: 'select' });
       else this.sound?.play?.({ type: 'error' });
