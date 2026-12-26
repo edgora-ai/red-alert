@@ -10,7 +10,7 @@ import { entityOnHighGround } from '../sim/terrainOps.js';
 import { cargoUsed } from '../sim/garrison.js';
 import { isMineVisibleTo } from '../sim/mines.js';
 import { PING_KINDS } from '../sim/teamplay.js';
-import { computePlacementSynergy, computeHoverRangeVisual, computeHeroAuraAndSkillRings } from './tacticalUx.js';
+import { computePlacementSynergy, computeHoverRangeVisual, computeHeroAuraAndSkillRings, collectSuperChargeSpireSpecs } from './tacticalUx.js';
 import {
   EXHAUST_PROFILE, trackStyleForTile, pickUnitBark, makeArchedBirdWingGeometry,
   StartledFlockSystem, ShellCasingSystem, WaterRippleSystem,
@@ -3093,13 +3093,13 @@ export class Renderer {
           this.particles.chimney(p.x, p.y, p.z);
         }
       }
-      // 建筑战损分级（视觉读血量，不用盯血条）：66% 细烟 / 45% 浓烟 / 25% 火舌
+      // 建筑战损分级（视觉读血量，不用盯血条；V216: 统一贴合高地 groundY）：66% 细烟 / 45% 浓烟 / 25% 火舌
       if (e.kind === 'building' && e.hp < e.maxHp * 0.66 && (rec.dmgSmokeT ??= 0) <= 0) {
         rec.dmgSmokeT = 0.2 + Math.random() * 0.2;
         const hpR = e.hp / e.maxHp;
         const heavy = hpR < 0.45;
         this.particles.spawn({
-          layer: 'smoke', x: e.x + (Math.random() - 0.5) * e.w * 0.6, y: rec.topY * 0.8, z: e.y + (Math.random() - 0.5) * e.h * 0.6,
+          layer: 'smoke', x: e.x + (Math.random() - 0.5) * e.w * 0.6, y: groundY + rec.topY * 0.8, z: e.y + (Math.random() - 0.5) * e.h * 0.6,
           vy: heavy ? 0.85 : 0.55, life: 1.0 + Math.random() * 0.3, size: 0.2, sizeEnd: heavy ? 0.85 : 0.55,
           col0: heavy ? 0x3c3a38 : 0x6f6b66, col1: 0x151312, alpha: heavy ? 0.42 : 0.25, grav: -0.4,
         });
@@ -3108,7 +3108,7 @@ export class Renderer {
           for (let i = 0; i < 3; i++) {
             const a = Math.random() * Math.PI * 2;
             this.particles.spawn({
-              layer: 'spark', x: sx, y: 0.55, z: sz,
+              layer: 'spark', x: sx, y: groundY + 0.55, z: sz,
               vx: Math.cos(a) * (1.4 + Math.random() * 2.2), vy: 1.6 + Math.random() * 2.0, vz: Math.sin(a) * (1.4 + Math.random() * 2.2),
               life: 0.36 + Math.random() * 0.2, size: 0.14, sizeEnd: 0.02, col0: 0xfff0b0, col1: 0xff6214, alpha: 0.96, grav: -9.5, bounce: true,
             });
@@ -3116,7 +3116,7 @@ export class Renderer {
         }
         if (hpR < 0.25) {
           this.particles.spawn({
-            x: e.x + (Math.random() - 0.5) * e.w * 0.5, y: 0.35, z: e.y + (Math.random() - 0.5) * e.h * 0.5,
+            x: e.x + (Math.random() - 0.5) * e.w * 0.5, y: groundY + 0.35, z: e.y + (Math.random() - 0.5) * e.h * 0.5,
             vx: (Math.random() - 0.5) * 0.3, vy: 1.0 + Math.random() * 0.4, vz: (Math.random() - 0.5) * 0.3,
             life: 0.26 + Math.random() * 0.14, size: 0.15, sizeEnd: 0.34, col0: 0xffa848, col1: 0xff3300, alpha: 0.86, grav: 0.5,
           });
@@ -3124,17 +3124,17 @@ export class Renderer {
       }
       if (rec.dmgSmokeT !== undefined) rec.dmgSmokeT -= dt;
 
-      // 重伤载具拖黑烟与偶发电路打火（战况可读性：残血坦克一路冒烟带火星）
+      // 重伤载具拖黑烟与偶发电路打火（战况可读性：残血坦克一路冒烟带火星；V216: 贴合高地 groundY）
       if (e.kind === 'unit' && !UNITS[e.type]?.inf && !UNITS[e.type]?.fly && e.hp < e.maxHp * 0.40 && (rec.unitSmokeT ??= 0) <= 0) {
         rec.unitSmokeT = 0.16 + Math.random() * 0.14;
         this.particles.spawn({
-          layer: 'smoke', x: e.x, y: 0.45, z: e.y, vx: (Math.random() - 0.5) * 0.2, vy: 0.72 + Math.random() * 0.4, vz: (Math.random() - 0.5) * 0.2,
+          layer: 'smoke', x: e.x, y: groundY + 0.45, z: e.y, vx: (Math.random() - 0.5) * 0.2, vy: 0.72 + Math.random() * 0.4, vz: (Math.random() - 0.5) * 0.2,
           life: 0.85 + Math.random() * 0.4, size: 0.18, sizeEnd: 0.62, col0: 0x3a3733, col1: 0x191715, alpha: 0.42, grav: -0.3,
         });
         if (Math.random() < 0.55) {
           const a = Math.random() * Math.PI * 2;
           this.particles.spawn({
-            layer: 'spark', x: e.x, y: 0.42, z: e.y,
+            layer: 'spark', x: e.x, y: groundY + 0.42, z: e.y,
             vx: Math.cos(a) * 1.8, vy: 1.8 + Math.random() * 1.4, vz: Math.sin(a) * 1.8,
             life: 0.34, size: 0.12, sizeEnd: 0.02, col0: 0xfff0b0, col1: 0xff5a12, alpha: 0.96, grav: -9.5, bounce: true,
           });
@@ -5940,6 +5940,7 @@ export class Renderer {
     this.strategicIcons?.reset();
     if (this.craterRingPool) for (const item of this.craterRingPool) item.g.visible = false;
     if (this.craterMeshPool) for (const item of this.craterMeshPool) item.g.visible = false;
+    if (this.superSpirePool) for (const item of this.superSpirePool) item.g.visible = false;
     this.livingActors?.reset();
     if (this._livingIconTexCache) {
       for (const tex of this._livingIconTexCache.values()) tex?.dispose?.();
@@ -6315,6 +6316,135 @@ export class Renderer {
     for (let index = count; index < this.markerPool.length; index++) this.markerPool[index].visible = false;
   }
 
+  // V216: 超级武器基地 3D 实景充能光柱与反向自转电容环（严守战争迷雾，零泄漏共享几何体池）
+  _getSuperSpireGeos() {
+    if (!this._superSpireGeos) {
+      const tag = (geo) => { geo.userData.shared = true; return geo; };
+      this._superSpireGeos = {
+        beam: tag(new THREE.CylinderGeometry(0.14, 0.56, 7.2, 16, 1, true)),
+        core: tag(new THREE.CylinderGeometry(0.035, 0.15, 7.0, 10, 1, true)),
+        ring: tag(new THREE.TorusGeometry(1.18, 0.052, 8, 32)),
+        ground: tag(new THREE.RingGeometry(1.32, 1.56, 36)),
+      };
+    }
+    return this._superSpireGeos;
+  }
+
+  syncSuperChargeSpires(w) {
+    this.superSpirePool ??= [];
+    const specs = collectSuperChargeSpireSpecs(w);
+    const beamTex = this._getCrateBeamTex();
+    const geos = specs.length ? this._getSuperSpireGeos() : null;
+    for (let i = 0; i < specs.length; i++) {
+      const sp = specs[i];
+      let item = this.superSpirePool[i];
+      if (!item) {
+        const g = new THREE.Group();
+        const beam = new THREE.Mesh(
+          geos.beam,
+          new THREE.MeshBasicMaterial({
+            ...(beamTex ? { map: beamTex } : {}),
+            color: 0x5ef6ff, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+          }),
+        );
+        beam.position.y = 3.6;
+        beam.renderOrder = 8;
+        const core = new THREE.Mesh(
+          geos.core,
+          new THREE.MeshBasicMaterial({
+            ...(beamTex ? { map: beamTex } : {}),
+            color: 0xe8fdff, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+          }),
+        );
+        core.position.y = 3.5;
+        core.renderOrder = 9;
+        const ringA = new THREE.Mesh(
+          geos.ring,
+          new THREE.MeshBasicMaterial({ color: 0x5ef6ff, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        ringA.rotation.x = Math.PI / 2;
+        ringA.renderOrder = 8;
+        const ringB = new THREE.Mesh(
+          geos.ring,
+          new THREE.MeshBasicMaterial({ color: 0xffe27a, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        ringB.rotation.x = Math.PI / 2;
+        ringB.renderOrder = 8;
+        const ground = new THREE.Mesh(
+          geos.ground,
+          new THREE.MeshBasicMaterial({ color: 0x5ef6ff, transparent: true, opacity: 0.56, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        ground.rotation.x = -Math.PI / 2;
+        ground.position.y = 0.08;
+        ground.renderOrder = 7;
+        g.add(beam, core, ringA, ringB, ground);
+        this.scene.add(g);
+        item = { g, beam, core, ringA, ringB, ground, sparkT: 0 };
+        this.superSpirePool.push(item);
+      }
+      const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(sp.x, sp.y)) : 0;
+      const intensity = sp.ready ? 1.0 : (0.35 + sp.chargePct * 0.65);
+      const pulse = 0.78 + 0.22 * Math.sin(this.animTime * (sp.ready ? 9.5 : 4.5 + sp.chargePct * 4.0));
+      const mainCol = sp.isNuke ? 0xff5a36 : (sp.ready ? 0x7efaff : 0x48dcff);
+      const hiCol = sp.isNuke ? 0xffd27a : (sp.ready ? 0xfff0a8 : 0xe4fcff);
+
+      item.g.visible = true;
+      item.g.position.set(sp.x, gy, sp.y);
+      const beamScaleH = 0.55 + intensity * 0.75;
+      const beamScaleW = 0.72 + intensity * 0.48;
+      item.beam.scale.set(beamScaleW, beamScaleH, beamScaleW);
+      item.beam.position.y = sp.topY * 0.5 + 3.6 * beamScaleH;
+      item.beam.material.color.setHex(mainCol);
+      item.beam.material.opacity = (sp.ready ? 0.44 : 0.28 * intensity) * pulse;
+
+      item.core.scale.set(beamScaleW, beamScaleH, beamScaleW);
+      item.core.position.y = sp.topY * 0.5 + 3.5 * beamScaleH;
+      item.core.material.color.setHex(hiCol);
+      item.core.material.opacity = (sp.ready ? 0.78 : 0.52 * intensity) * pulse;
+
+      const spin = this.animTime * (1.8 + intensity * 2.8);
+      item.ringA.position.y = sp.topY + 0.45 + Math.sin(this.animTime * 3.2) * 0.22;
+      item.ringA.rotation.set(Math.PI / 2 + 0.34, spin, 0.24);
+      item.ringA.scale.setScalar(0.88 + intensity * 0.24);
+      item.ringA.material.color.setHex(mainCol);
+      item.ringA.material.opacity = (0.48 + 0.42 * intensity) * pulse;
+
+      item.ringB.position.y = sp.topY + 1.15 - Math.sin(this.animTime * 3.2) * 0.22;
+      item.ringB.rotation.set(Math.PI / 2 - 0.38, -spin * 1.25, -0.28);
+      item.ringB.scale.setScalar(0.68 + intensity * 0.22);
+      item.ringB.material.color.setHex(hiCol);
+      item.ringB.material.opacity = (0.42 + 0.42 * intensity) * pulse;
+
+      item.ground.scale.setScalar(0.95 + 0.14 * pulse);
+      item.ground.material.color.setHex(mainCol);
+      item.ground.material.opacity = (0.36 + 0.36 * intensity) * pulse;
+
+      if (this.animDt > 0 && (item.sparkT -= this.animDt) <= 0) {
+        item.sparkT = sp.ready ? 0.08 : 0.16;
+        const a = Math.random() * Math.PI * 2;
+        const rr = 0.55 + Math.random() * 0.85;
+        this.particles?.spawn?.({
+          layer: 'spark',
+          x: sp.x + Math.cos(a) * rr,
+          y: gy + sp.topY * 0.6,
+          z: sp.y + Math.sin(a) * rr,
+          vx: -Math.cos(a) * 0.45,
+          vy: 2.4 + intensity * 2.4,
+          vz: -Math.sin(a) * 0.45,
+          life: 0.55,
+          size: 0.15,
+          sizeEnd: 0.02,
+          col0: hiCol,
+          col1: mainCol,
+          alpha: 0.92,
+        });
+      }
+    }
+    for (let i = specs.length; i < this.superSpirePool.length; i++) {
+      this.superSpirePool[i].g.visible = false;
+    }
+  }
+
   // PR #24 职业 RTS 右键拖拽战术阵型 3D 全息落点预览（前坦/中锋/后炮/空军分色槽位 + 战线导向带 + 朝向箭头）
   syncFormationPreview() {
     const drag = this.game.formationDrag;
@@ -6473,6 +6603,7 @@ export class Renderer {
     this.syncTeamPings();
     this.syncSmokeClouds();
     this.syncDangerTelegraphs();
+    this.syncSuperChargeSpires(w);
     this.syncWildfiresAndWrecks();
     this.syncOreDepletion();
 

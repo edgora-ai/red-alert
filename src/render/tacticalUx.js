@@ -752,3 +752,35 @@ export function computeHoverRangeVisual(world, hovered) {
   }
   return null;
 }
+
+// V216: 超级武器 3D 实景充能光柱与旋转电容环规格采集器（严守战争迷雾，未侦察敌方基地绝不泄密）
+export function collectSuperChargeSpireSpecs(world) {
+  if (!world || world.noSuperweapons) return [];
+  const out = [];
+  const warnTicks = 25 * TICK_RATE;
+  for (const side of Object.keys(world.sides || {})) {
+    if (!world.upgrades?.[side]?.owned?.has('super')) continue;
+    const cd = Math.max(0, world.superCd?.[side] ?? 0);
+    if (cd > warnTicks) continue;
+    const blds = world.buildingsOf ? world.buildingsOf(side) : [];
+    let anchor = null;
+    for (const b of blds) {
+      if (b.dead || !visibleToPlayer(world, b)) continue;
+      if (b.type === 'radar' && !b.poweredOff) { anchor = b; break; }
+      if (b.type === 'radar' && (!anchor || anchor.type !== 'radar')) anchor = b;
+      else if (b.type === 'yard' && !anchor) anchor = b;
+    }
+    if (!anchor) continue;
+    out.push({
+      side,
+      id: anchor.id,
+      x: anchor.x,
+      y: anchor.y,
+      topY: anchor.type === 'yard' ? 2.4 : 2.1,
+      isNuke: world.sides[side]?.faction === 'enemy',
+      ready: cd <= 0,
+      chargePct: Math.max(0, Math.min(1, 1 - cd / warnTicks)),
+    });
+  }
+  return out;
+}
