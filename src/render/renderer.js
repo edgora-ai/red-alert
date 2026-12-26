@@ -378,6 +378,28 @@ function reticleTexture() {
   return tex;
 }
 
+// V231: 重型悬停/旋翼飞行器（武装炮艇/空天航母/基洛夫）3D 地面下洗尘环与水面喷雾浪环参数（生态地形自适应）
+export const DOWNWASH_AIRCRAFT = {
+  gunship: { interval: 0.14, radius: 1.35, puffs: 4, speed: 2.4, rippleMax: 2.45, rippleAlpha: 0.46, puffSize: 0.24, puffEnd: 0.68 },
+  carrier: { interval: 0.16, radius: 2.15, puffs: 5, speed: 3.1, rippleMax: 3.45, rippleAlpha: 0.56, puffSize: 0.34, puffEnd: 0.96 },
+  kirov:   { interval: 0.20, radius: 1.85, puffs: 4, speed: 2.3, rippleMax: 2.95, rippleAlpha: 0.48, puffSize: 0.30, puffEnd: 0.88 },
+};
+export function computeAircraftDownwashSpec(type, overWater = false, mapId = 'plains') {
+  const base = DOWNWASH_AIRCRAFT[type];
+  if (!base) return null;
+  if (overWater) {
+    return { ...base, overWater: true, ripple: true, col0: 0xeafcff, col1: 0x60c8e8, alpha: 0.54 };
+  }
+  const palette = mapId === 'arctic'
+    ? { col0: 0xf0f8ff, col1: 0xaac8e2, alpha: 0.48 }
+    : (mapId === 'canyon' || mapId === 'basin')
+      ? { col0: 0xe2c79f, col1: 0x9b7a52, alpha: 0.42 }
+      : mapId === 'urban'
+        ? { col0: 0xc2c6cc, col1: 0x686e76, alpha: 0.38 }
+        : { col0: 0xd6cab0, col1: 0x887d68, alpha: 0.40 };
+  return { ...base, overWater: false, ripple: false, ...palette };
+}
+
 // V228: 全防御炮塔夜战/黄昏/雨雾探照灯支持列表（补齐光棱塔与防空导弹阵地）与配色解析
 export const SEARCHLIGHT_TURRET_TYPES = new Set(['laser', 'railgun', 'tesla', 'prism_tower', 'sam', 'bunker_civ']);
 export function resolveSearchlightColor(type, side, faction) {
@@ -2516,6 +2538,40 @@ export class Renderer {
           rec.airShadow.userData.footRing.visible = showTether;
           rec.airShadow.userData.tether.visible = showTether;
           if (showTether) rec.airShadow.userData.tether.scale.set(1, altGap, 1);
+        }
+        // V231 重型悬停/旋翼飞行器 3D 地面旋翼下洗尘环与水面径向喷雾浪环（池化粒子+水波纹零分配）
+        if (dt > 0 && DOWNWASH_AIRCRAFT[e.type] && (rec.downwashT = (rec.downwashT ?? 0) - dt) <= 0) {
+          const overWater = w.tileAt(Math.floor(e.x), Math.floor(e.y)) === T.WATER;
+          const dw = computeAircraftDownwashSpec(e.type, overWater, w.mapId);
+          if (dw) {
+            rec.downwashT = dw.interval;
+            if (dw.ripple) {
+              this.waterRipples?.spawn?.(e.x, e.y, dw.radius * 0.42, dw.rippleMax, 1.35, dw.rippleAlpha);
+            }
+            const baseAng = this.animTime * 2.6 + e.id * 1.13;
+            for (let k = 0; k < dw.puffs; k++) {
+              const a = baseAng + (k / dw.puffs) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
+              const startR = dw.radius * (0.28 + Math.random() * 0.22);
+              const spd = dw.speed * (0.82 + Math.random() * 0.34);
+              this.particles?.spawn?.({
+                layer: 'smoke',
+                x: e.x + Math.cos(a) * startR,
+                y: (overWater ? 0.14 : groundY + 0.14),
+                z: e.y + Math.sin(a) * startR,
+                vx: Math.cos(a) * spd,
+                vy: overWater ? (0.48 + Math.random() * 0.42) : (0.28 + Math.random() * 0.32),
+                vz: Math.sin(a) * spd,
+                life: overWater ? 0.46 : 0.56,
+                size: dw.puffSize,
+                sizeEnd: dw.puffEnd,
+                col0: dw.col0,
+                col1: dw.col1,
+                alpha: dw.alpha,
+                drag: 2.3,
+                grav: overWater ? -1.4 : 0.08,
+              });
+            }
+          }
         }
       }
       // PR #35+V120 防御塔低电/EMP停摆 或 建筑手动断电待机 3D 警示闪电标牌（动态避让血条高度）
