@@ -61,6 +61,9 @@ export const WEAPONS = {
   // —— PR #25 城市巷战清楼喷火器 & 两栖气垫登陆艇武器 ——
   flameW:    { name: '高压喷火器',   dmg: 38,  dtype: 'flame',   range: 3.8, cooldown: 22,  projSpeed: 0,    canAir: false, splash: 0.85, clearGarrison: 2, color: '#ff6e1f' },
   hoverMg:   { name: '双联气垫机炮', dmg: 18,  dtype: 'bullet',  range: 5.2, cooldown: 18,  projSpeed: 0,    canAir: true,  splash: 0 },
+  // —— V89 红军中期非对称精锐武器（磁暴步兵便携电弧 / 恐怖蜘蛛破甲钻爪） ——
+  teslaInfW: { name: '便携磁暴枪',   dmg: 52,  dtype: 'energy',  range: 4.8, cooldown: 38,  projSpeed: 0,    canAir: false, splash: 0, chain: 1, chainFall: 0.65, stun: 18, color: '#78d8ff', jag: true },
+  droneClaw: { name: '破甲钻爪',     dmg: 64,  dtype: 'shell',   range: 1.7, cooldown: 24,  projSpeed: 0,    canAir: false, splash: 0, cripple: 60, bonusShred: 1, color: '#ff9642' },
 };
 
 // 单位：speed 瓦片/s，sight 瓦片，buildTime 秒
@@ -94,8 +97,11 @@ export const UNITS = {
   vanguard: { name: '光棱指挥官',   cost: 1600, buildTime: 22, hp: 460, armor: 'light', speed: 2.3, sight: 9, weapon: 'vanguardW', producer: 'barracks', prereq: ['radar'], inf: true, side: 'player', uniqueHero: true, auraRadius: 5.5, auraFireRate: 1.15 },
   volkov:   { name: '磁暴突击英雄', cost: 1600, buildTime: 22, hp: 580, armor: 'heavy', speed: 2.0, sight: 8, weapon: 'volkovW',   producer: 'barracks', prereq: ['radar'], inf: true, side: 'enemy',  uniqueHero: true, auraRadius: 5.5, auraArmorMul: 0.85 },
   // —— PR #25 城市巷战清楼专家 & 两栖跨河突击登陆艇 ——
-  flamer:     { name: '烈焰喷火兵',     cost: 400, buildTime: 9,  hp: 165, armor: 'light', speed: 1.55, sight: 6, weapon: 'flameW',  producer: 'barracks', inf: true },
-  hovercraft: { name: '气垫突击登陆艇', cost: 900, buildTime: 14, hp: 460, armor: 'heavy', speed: 2.8,  sight: 7, weapon: 'hoverMg', producer: 'factory', amphibious: true, transportCap: 6 },
+  flamer:        { name: '烈焰喷火兵',     cost: 400, buildTime: 9,  hp: 165, armor: 'light', speed: 1.55, sight: 6, weapon: 'flameW',  producer: 'barracks', inf: true },
+  hovercraft:    { name: '气垫突击登陆艇', cost: 900, buildTime: 14, hp: 460, armor: 'heavy', speed: 2.8,  sight: 7, weapon: 'hoverMg', producer: 'factory', amphibious: true, transportCap: 6 },
+  // —— V89 红军中期非对称精锐（重甲防碾压磁暴步兵 + 极速反装甲恐怖自爆蜘蛛） ——
+  tesla_trooper: { name: '磁暴步兵',       cost: 500, buildTime: 10, hp: 240, armor: 'heavy', speed: 1.5,  sight: 6.5, weapon: 'teslaInfW', producer: 'barracks', prereq: ['factory'], side: 'enemy', inf: true, uncrushable: true },
+  terror_drone:  { name: '恐怖自爆蜘蛛',   cost: 650, buildTime: 11, hp: 195, armor: 'light', speed: 3.4,  sight: 7,   weapon: 'droneClaw', producer: 'factory',  prereq: ['radar'],   side: 'enemy' },
 };
 
 // 建筑：power 正=供电 负=耗电；produces 指可生产的单位/建筑列表
@@ -132,7 +138,7 @@ export const UPGRADES = {
   super:     { name: '轨道打击授权', cost: 2500, buildTime: 45, producer: 'radar', prereq: ['npower'], effect: 'super', desc: '解锁超级武器「轨道动能炮」（V 键 / 侧栏按钮，180s 冷却）' },
   // —— 阵营专属科技（对称克制的打法深度）——
   lens:      { name: '聚焦透镜',   cost: 900,  buildTime: 30, producer: 'radar', prereq: ['npower'], side: 'player', effect: 'wfire', value: 1.25, affects: ['prismW', 'beam', 'mirageW', 'vanguardW'], desc: '光棱/粒子束/幻影/光棱指挥官武器伤害 +25%' },
-  overload:  { name: '磁暴过载',   cost: 900,  buildTime: 30, producer: 'radar', prereq: ['npower'], side: 'enemy', effect: 'wfire', value: 1.25, affects: ['teslaW', 'volkovW'], desc: '磁暴线圈与磁暴突击英雄武器伤害 +25%' },
+  overload:  { name: '磁暴过载',   cost: 900,  buildTime: 30, producer: 'radar', prereq: ['npower'], side: 'enemy', effect: 'wfire', value: 1.25, affects: ['teslaW', 'volkovW', 'teslaInfW'], desc: '磁暴线圈、磁暴步兵与磁暴突击英雄武器伤害 +25%' },
 };
 
 for (const [item, { producer }] of Object.entries({ ...UNITS, ...UPGRADES })) {

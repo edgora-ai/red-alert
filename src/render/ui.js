@@ -1633,6 +1633,8 @@ export class UI {
       if (item === 'volkov') tags.push(en ? 'Unique Hero' : '唯一英雄', en ? '-15% DMG Aura' : '减伤光环 -15%', en ? 'Tesla Storm [W]' : '磁暴风暴[W]');
       if (item === 'flamer') tags.push(en ? 'Clear Bunker ×2' : '烈焰清楼 ×2', en ? '150% vs Inf' : '步兵克星');
       if (item === 'hovercraft') tags.push(en ? 'Amphibious' : '两栖跨河', en ? 'Carry 6 Slots' : '载员 6 格', en ? 'Unload [D]' : '抢滩卸载[D]');
+      if (item === 'tesla_trooper') tags.push(en ? 'Uncrushable' : '免疫碾压', en ? 'Boosts Tesla' : '充能磁暴塔');
+      if (item === 'terror_drone') tags.push(en ? 'Ultra-Fast' : '极速猎杀', en ? 'Cripple + Shred' : '断履破甲');
       bars.push(statBar(en ? 'HP' : '耐久', def.hp, 1200, def.hp, 'hp'));
       if (w) {
         const dps = Math.round((w.dmg * (w.burst || 1)) * 30 / w.cooldown);
@@ -1657,6 +1659,8 @@ export class UI {
       if (item === 'volkov') notes.push(en ? 'Max 1 per commander · Aura: allies within 5.5 tiles take -15% damage · Active [W] Tesla Storm (6-target lightning 210 dmg + 1.8s stun + 3s Iron Curtain)' : '每方限编 1 名史诗英雄 · 光环：5.5 格内友军承伤 -15% · 主动技[W]「高压磁暴风暴」6 连高压落雷并获 3s 个人铁幕');
       if (item === 'flamer') notes.push(en ? 'Urban clearing specialist: flame stream ignores cover & clears 2 enemy garrisoned troops per burst' : '城市巷战清楼专家：高压烈焰无视堡垒掩体，每次喷射直接清除 2 名驻军并灼烧步兵群');
       if (item === 'hovercraft') notes.push(en ? 'Amphibious assault transport: glides over rivers & lakes bypassing blown bridges (carries up to 6 slots: inf=1, tank=2; press [D] near shore to land)' : '两栖气垫登陆艇：无视断桥直接横渡水域奇袭敌后（载员 6 格：步兵占 1、载具占 2；右键登艇，靠岸按 D 抢滩卸载）');
+      if (item === 'tesla_trooper') notes.push(en ? 'Heavy power-armored Soviet infantry: immune to tank crush, chains Tesla arcs with micro-stun, and overcharges nearby allied Tesla Coils!' : '红军绝缘重甲步兵：免疫重坦碾压、发射链式磁暴电弧附带麻痹，驻守己方磁暴线圈旁可为其高压超频充能（停电照常开火）！');
+      if (item === 'terror_drone') notes.push(en ? 'Blazing-fast Soviet arachnid flanker: shreds armor & cripples enemy tanks and harvesters in melee!' : '红军极速机械蛛奇袭兵：高移速撕咬敌方坦克与采矿车，命中瞬间断履减速 2s 并叠加熔甲破防！');
       if (def.stealth && item !== 'mirage') notes.push(en ? 'Cloaked while stationary; revealed on firing' : '静止隐形/伪装，开火现形');
       if (def.deploys) notes.push(en ? 'Deploy to unpack into a Construction Yard' : '按 D 就地展开为建造厂');
     } else {

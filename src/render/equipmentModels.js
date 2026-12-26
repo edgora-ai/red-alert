@@ -1671,3 +1671,90 @@ export function buildCadHospital(side, slab) {
 
   return g;
 }
+
+// 24) V89 红军磁暴步兵 (tesla_trooper — 绝缘重甲动力外骨骼 + 背部高压磁暴线圈双电容环 + 便携双叉电弧发射器)
+export function buildCadTeslaTrooper(side) {
+  const M = makeMats(side);
+  const g = new THREE.Group();
+  const arcGlow = new THREE.MeshStandardMaterial({
+    color: 0x7ee8ff, emissive: new THREE.Color(0x42c8ff), emissiveIntensity: 2.2, roughness: 0.2, metalness: 0.1,
+  });
+
+  // 绝缘重甲双腿与厚装甲靴（免疫坦克碾压的厚重下盘）
+  for (const s of [-1, 1]) {
+    g.add(box(0.20, 0.09, 0.14, M.steelDark, 0.01, 0.045, s * 0.13));
+    g.add(cyl(0.068, 0.078, 0.28, M.steelDark, 0, 0.21, s * 0.13, { seg: 8 }));
+    g.add(box(0.11, 0.10, 0.12, M.paint, 0.04, 0.31, s * 0.13));
+    g.add(cyl(0.072, 0.064, 0.20, M.deep, 0, 0.42, s * 0.13, { seg: 8 }));
+  }
+  // 宽厚绝缘动力装甲躯干 + 双重弧形肩甲
+  g.add(sculptPlan(octPts(0.22, 0.24, 0.06), 0.36, M.paint, { y: 0.50, topScale: 1.06, bevel: 0.015 }));
+  g.add(box(0.11, 0.18, 0.24, M.steel, 0.18, 0.68, 0));
+  for (const s of [-1, 1]) {
+    g.add(sculptPlan(octPts(0.12, 0.13, 0.04), 0.14, M.paint, { y: 0.78, topScale: 0.85, x: 0.0, z: s * 0.27 }));
+    g.add(cyl(0.036, 0.036, 0.05, M.copper, 0.0, 0.92, s * 0.27, { seg: 8 }));
+  }
+  // 穹顶磁暴防护头盔 + 发光蓝青护目镜
+  g.add(sph(0.13, M.steelDark, 0.02, 0.96, 0, { seg: 10 }));
+  g.add(box(0.14, 0.065, 0.18, arcGlow, 0.10, 0.96, 0));
+  // 背部标志性便携高压磁暴塔（铜芯 + 双电晕环 + 发光电弧顶球）
+  g.add(cyl(0.075, 0.09, 0.52, M.copper, -0.24, 0.82, 0, { seg: 10 }));
+  for (const ry of [0.84, 0.96]) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.018, 6, 16), M.chrome);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(-0.24, ry, 0);
+    g.add(ring);
+  }
+  g.add(sph(0.075, arcGlow, -0.24, 1.12, 0, { seg: 10, noShadow: true }));
+  // 右臂重型双叉磁暴发射枪
+  g.add(box(0.32, 0.11, 0.11, M.steelDark, 0.24, 0.65, 0.24));
+  g.add(cyl(0.035, 0.045, 0.44, M.copper, 0.52, 0.66, 0.24, { seg: 8, rz: Math.PI / 2 }));
+  g.add(sph(0.058, arcGlow, 0.76, 0.66, 0.24, { seg: 8, noShadow: true }));
+
+  return g;
+}
+
+// 25) V89 红军恐怖自爆蜘蛛 (terror_drone — 极速四足猩红机械蛛 + 发光复眼核心 + 锯齿破甲前钳)
+export function buildCadTerrorDrone(side) {
+  const M = makeMats(side);
+  const g = new THREE.Group();
+  const eyeRed = new THREE.MeshStandardMaterial({
+    color: 0xff4228, emissive: new THREE.Color(0xff2a14), emissiveIntensity: 2.4, roughness: 0.2, metalness: 0.1,
+  });
+
+  // 扁平低矮的六边形机械蛛核心舱（轮廓极具压迫感与速度感）
+  g.add(sculptPlan(octPts(0.34, 0.26, 0.10), 0.19, M.paint, { y: 0.24, topScale: 0.82, bevel: 0.016 }));
+  g.add(sculptPlan(octPts(0.24, 0.18, 0.07), 0.11, M.steelDark, { y: 0.42, topScale: 0.72, bevel: 0.012 }));
+  // 前部猩红侦察复眼 + 顶部旋转电击转子
+  g.add(sph(0.072, eyeRed, 0.30, 0.36, 0, { seg: 10, noShadow: true }));
+  const core = new THREE.Group();
+  core.position.set(-0.04, 0.54, 0);
+  core.add(cyl(0.09, 0.11, 0.07, M.steel, 0, 0, 0, { seg: 8 }));
+  core.add(box(0.24, 0.03, 0.05, M.crane, 0, 0.03, 0));
+  core.add(box(0.05, 0.03, 0.24, M.crane, 0, 0.03, 0));
+  g.add(core);
+  g.userData.spin = { obj: core, speed: 6.5 };
+
+  // 4 条外展锐角高机动机械蛛足（关节+接地爪）
+  const legAngles = [0.62, 2.35, -0.62, -2.35];
+  for (const ang of legAngles) {
+    const leg = new THREE.Group();
+    leg.position.set(Math.cos(ang) * 0.20, 0.30, Math.sin(ang) * 0.20);
+    leg.rotation.y = -ang;
+    const upper = box(0.30, 0.055, 0.055, M.steelDark, 0.14, 0.06, 0);
+    upper.rotation.z = 0.38;
+    const lower = box(0.36, 0.048, 0.048, M.gun, 0.33, -0.11, 0);
+    lower.rotation.z = -1.12;
+    const knee = sph(0.045, M.paint, 0.27, 0.11, 0, { seg: 6 });
+    leg.add(upper, knee, lower);
+    g.add(leg);
+  }
+  // 前部双联锯齿破甲钻爪（专切坦克履带与采矿车）
+  for (const s of [-1, 1]) {
+    const claw = box(0.34, 0.05, 0.06, M.chrome, 0.44, 0.26, s * 0.16);
+    claw.rotation.y = -s * 0.32;
+    g.add(claw);
+  }
+
+  return g;
+}

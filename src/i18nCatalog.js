@@ -30,6 +30,8 @@ export const EN_ITEMS = {
   volkov: 'Tesla Commando',
   flamer: 'Flame Trooper',
   hovercraft: 'Amphibious Hovercraft',
+  tesla_trooper: 'Tesla Trooper',
+  terror_drone: 'Terror Drone',
   // 13 Buildings
   yard: 'Construction Yard',
   power: 'Power Plant',

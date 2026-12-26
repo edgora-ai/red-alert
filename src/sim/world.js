@@ -1486,6 +1486,8 @@ export class World {
       const victims = [];
       forEachInRadius(this, u.x, u.y, 1.0, v => {
         if (v.dead || v.kind !== 'unit' || !UNITS[v.type]?.inf || !this.hostile(u.side, v.side)) return;
+        // V89 动力重甲步兵（磁暴步兵 / 沃尔科夫等 uncrushable 或 heavy 护甲步兵）免疫坦克碾压！
+        if (UNITS[v.type]?.uncrushable || UNITS[v.type]?.armor === 'heavy') return;
         if (dist(u.x, u.y, v.x, v.y) < 0.68) victims.push(v);
       });
       for (const v of victims) {
