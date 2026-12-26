@@ -364,6 +364,20 @@ export function collectSuperTimers(world, en = false) {
   return out.slice(0, 4);
 }
 
+// V153 超级武器倒计时条点击行为解析（己方就绪→直接瞄准；己方/友军/观战/已侦察敌方→跳转镜头，严守战争迷雾零泄露）
+export function resolveSuperTimerTarget(world, side) {
+  if (!world || !side || !world.upgrades?.[side]?.owned?.has('super')) return null;
+  if (!world.observing && !world.replaying && side === world.localSide && (world.superCd?.[side] ?? 0) <= 0) {
+    return { action: 'aim' };
+  }
+  const blds = world.buildingsOf(side);
+  const anchor = blds.find(b => b.type === 'radar') || blds.find(b => b.type === 'yard') || blds[0];
+  if (!anchor) return null;
+  const isObs = !!(world.observing || world.replaying);
+  if (!isObs && !world.allied(world.localSide, side) && !visibleToPlayer(world, anchor)) return null;
+  return { action: 'focus', x: anchor.x, y: anchor.y, id: anchor.id };
+}
+
 // V50 顶置电影级敌方旗舰 / Boss 血条与蓄力打断条数据收集器（严守战争迷雾，零 DOM 依赖）
 export function collectActiveBoss(world, side = world?.localSide, en = false) {
   if (!world || world.rift || world.winner || !side) return null;
@@ -1224,13 +1238,25 @@ export class UI {
     }
 
     if (this.el.swTimers) {
-      // PR #38 点击己方就绪的超级武器倒计时条，直接进入超武打击选点模式
+      // PR #38+V153 点击超级武器倒计时条：己方就绪直接开火选点；充能中/友军/观战/已侦察敌方超武基地可一键定位镜头（严守迷雾）
       this.el.swTimers.onclick = e => {
         const btn = e.target?.closest?.('.sw-row.clickable');
-        if (!btn || this.world.observing || this.world.replaying || this.world.winner) return;
-        if ((this.world.superCd[this.world.localSide] ?? 0) > 0) return;
-        this.game.userPlay = true;
-        this.superCb?.();
+        if (!btn || this.world.winner) return;
+        const side = btn.dataset.swSide || this.world.localSide;
+        const nav = resolveSuperTimerTarget(this.world, side);
+        if (!nav) return;
+        if (nav.action === 'aim') {
+          if (this.world.observing || this.world.replaying) return;
+          this.game.userPlay = true;
+          this.superCb?.();
+        } else if (nav.action === 'focus') {
+          this.camera.x = nav.x;
+          this.camera.y = nav.y;
+          this.game.userCam = true;
+          const hostile = !this.world.observing && this.world.hostile(this.world.localSide, side);
+          this.minimap?.pingFocus?.(nav.x, nav.y, hostile ? '#ff6454' : '#66f2ff');
+          this.sound?.play?.({ type: 'select' });
+        }
       };
     }
 
@@ -1323,14 +1349,29 @@ export class UI {
             this.updateSelInfo();
             return;
           }
+          if (kind === 'onhold' && e.shiftKey) {
+            const heldIds = this.world.buildingsOf(me).filter(b => b.prodPaused && !b.poweredOff).map(b => b.id);
+            if (heldIds.length) {
+              this.game.userPlay = true;
+              this.world.issueCommand(me, { type: 'toggleHoldProd', ids: heldIds });
+              this._selIdleSig = '';
+              this._prodStripSig = '';
+              this.updateSelInfo();
+              this.updateProdStrip();
+            }
+            return;
+          }
+          const SIEGE_SPEC = new Set(['mlrs', 'longsword', 'sniper', 'mirage', 'engineer']);
           let picked = [];
           if (kind === 'harv') picked = this.world.unitsOf(me).filter(u => u.type === 'harvester');
           else if (kind === 'army') picked = this.world.unitsOf(me).filter(u => u.weapon);
           else if (kind === 'air') picked = this.world.unitsOf(me).filter(u => u.weapon && UNITS[u.type]?.fly);
+          else if (kind === 'siege') picked = this.world.unitsOf(me).filter(u => SIEGE_SPEC.has(u.type));
           else if (kind === 'prod') picked = this.world.buildingsOf(me).filter(b => BUILDINGS[b.type]?.produces?.some(it => !!UNITS[it]));
           else if (kind === 'turrets') picked = this.world.buildingsOf(me).filter(b => b.weapon);
           else if (kind === 'wounded') picked = this.world.unitsOf(me).filter(u => u.weapon && u.hp <= u.maxHp * 0.6);
           else if (kind === 'offline') picked = this.world.buildingsOf(me).filter(b => b.poweredOff);
+          else if (kind === 'onhold') picked = this.world.buildingsOf(me).filter(b => b.prodPaused && !b.poweredOff);
           if (picked.length) {
             this.game.userPlay = true;
             this.game.selection = new Set(picked.map(x => x.id));
@@ -2759,15 +2800,18 @@ export class UI {
       const harvs = myUnits.filter(u => u.type === 'harvester').length;
       const combat = myUnits.filter(u => u.weapon).length;
       const airUnits = myUnits.filter(u => u.weapon && UNITS[u.type]?.fly).length;
+      const SIEGE_SPEC = new Set(['mlrs', 'longsword', 'sniper', 'mirage', 'engineer']);
+      const siegeUnits = myUnits.filter(u => SIEGE_SPEC.has(u.type)).length;
       const producers = myBlds.filter(b => BUILDINGS[b.type]?.produces?.some(it => !!UNITS[it])).length;
       const turrets = myBlds.filter(b => b.weapon).length;
       const wounded = myUnits.filter(u => u.weapon && u.hp <= u.maxHp * 0.6).length;
       const dmgBlds = myBlds.filter(b => b.hp < b.maxHp - 0.5);
       const offlineBlds = myBlds.filter(b => b.poweredOff);
+      const holdBlds = myBlds.filter(b => b.prodPaused && !b.poweredOff);
       const allRepairing = dmgBlds.length > 0 && dmgBlds.every(b => b.repairSelf);
       const busy = myBlds.filter(b => b.queue?.length);
       const busySig = busy.slice(0, 2).map(b => `${b.queue[0]}:${b.queue.length}`).join(',');
-      const idleSig = `${en ? 'e' : 'z'}:${harvs}:${combat}:${airUnits}:${producers}:${turrets}:${wounded}:${dmgBlds.length}:${offlineBlds.length}:${allRepairing ? 1 : 0}:${busySig}`;
+      const idleSig = `${en ? 'e' : 'z'}:${harvs}:${combat}:${airUnits}:${siegeUnits}:${producers}:${turrets}:${wounded}:${dmgBlds.length}:${offlineBlds.length}:${holdBlds.length}:${allRepairing ? 1 : 0}:${busySig}`;
       if (this._selIdleSig === idleSig) return;
       this._selIdleSig = idleSig;
       const chip = (macro, label, n, cls = '', tipZh = '', tipEn = '') => (n > 0
@@ -2779,6 +2823,7 @@ export class UI {
         chip('prod', en ? 'Prod' : '产线', producers, '', '点击全选兵营/车厂，右键统一设集结点！[Shift+Alt+F]', 'Click to select all Barracks/Factories — right-click to unify rally! [Shift+Alt+F]'),
       ];
       if (airUnits > 0) chips.push(chip('air', en ? '✈ Air' : '✈ 空军', airUnits, 'cyan', '点击全选全部空天作战机群（Shift+点定位）[Alt+E]', 'Click to select all Air Wing units (Shift+Click pans) [Alt+E]'));
+      if (siegeUnits > 0) chips.push(chip('siege', en ? '🎯 Siege' : '🎯 攻城', siegeUnits, 'cyan', '点击全选远程攻城炮与特种部队（Shift+点定位）[Alt+S]', 'Click to select Siege Artillery & Specialists (Shift+Click pans) [Alt+S]'));
       if (turrets > 0) chips.push(chip('turrets', en ? 'Turr' : '炮塔', turrets, 'cyan', '点击全选防御炮塔以便手动集火', 'Click to select all defense turrets for focus-fire'));
       if (wounded > 0) chips.push(chip('wounded', en ? 'Hurt' : '残血', wounded, 'warn', '点击全选伤兵(<60%血)，按 Alt+R 倒车撤修', 'Click to select wounded units (<60% HP) — press Alt+R to retreat'));
       if (dmgBlds.length > 0) {
@@ -2793,6 +2838,9 @@ export class UI {
       }
       if (offlineBlds.length > 0) {
         chips.push(chip('offline', en ? '⏻ Off' : '⏻ 待机', offlineBlds.length, 'warn', '点击全选断电待机建筑（按 U 复电或 Alt+U 自动恢复）', 'Click to select powered-off structures (press [U] or [Alt+U] to restore)'));
+      }
+      if (holdBlds.length > 0) {
+        chips.push(chip('onhold', en ? '⏸ Hold' : '⏸ 暂挂', holdBlds.length, 'gold', '点击全选暂挂产线 · Shift+点击一键恢复全部暂挂生产', 'Click to select ON HOLD producers · Shift+Click to resume all!'));
       }
       const qTxt = busy.length
         ? `<div class="sel-prod">${en ? 'Queue: ' : '产线：'}${busy.slice(0, 2).map(b => `${locItemName(b.queue[0], defOfItem(b.queue[0]).name)}×${b.queue.length}`).join(' · ')}</div>`
@@ -3483,15 +3531,25 @@ export class UI {
     const timers = collectSuperTimers(this.world, isEn());
     el.hidden = !timers.length;
     if (!timers.length) { this._swSig = ''; return; }
-    const sig = timers.map(t => `${t.side}:${t.label}:${t.clock}:${t.urgent ? 1 : 0}`).join('|');
+    const en = isEn();
+    const sig = timers.map(t => {
+      const nav = resolveSuperTimerTarget(this.world, t.side);
+      return `${t.side}:${t.label}:${t.clock}:${t.urgent ? 1 : 0}:${nav ? nav.action : 'none'}`;
+    }).join('|') + `|${en ? 1 : 0}`;
     if (this._swSig === sig) return;
     this._swSig = sig;
     const ION_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M9.4 1 3 9h4.2L6.6 15 13 7H8.8L9.4 1z"/></svg>';
     const NUKE_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.1" fill="currentColor"/><path fill="currentColor" d="M8 1.4a6.6 6.6 0 0 1 5.7 3.3l-2.6 1.5A3.6 3.6 0 0 0 8 4.4V1.4zm5.7 9.9A6.6 6.6 0 0 1 8 14.6v-3a3.6 3.6 0 0 0 3.1-1.8l2.6 1.5zM2.3 4.7A6.6 6.6 0 0 0 2.3 11.3l2.6-1.5a3.6 3.6 0 0 1 0-3.6L2.3 4.7z"/></svg>';
     el.innerHTML = timers.map(t => {
-      const clickable = t.mine && t.ready;
+      const nav = resolveSuperTimerTarget(this.world, t.side);
+      const clickable = !!nav;
       const cls = `sw-row${t.hostile ? ' hostile' : ''}${t.urgent ? ' urgent' : ''}${t.ready ? ' ready' : ''}${clickable ? ' clickable' : ''}`;
-      const tag = clickable ? 'button type="button"' : 'div';
+      const tip = nav?.action === 'aim'
+        ? (en ? 'Click to aim & fire Superweapon [V]' : '点击立即瞄准发射超级武器 [V]')
+        : nav?.action === 'focus'
+          ? (en ? 'Click to center camera on Superweapon command base' : '点击跳转视角定位该超级武器指挥基地')
+          : '';
+      const tag = clickable ? `button type="button" data-sw-side="${t.side}" title="${tip}"` : 'div';
       const close = clickable ? 'button' : 'div';
       return `<${tag} class="${cls}" style="--sw-col:${t.color}"><span class="sw-ico">${t.isNuke ? NUKE_SVG : ION_SVG}</span><span class="sw-name">${t.label}</span><span class="sw-clock">${t.clock}</span></${close}>`;
     }).join('');
