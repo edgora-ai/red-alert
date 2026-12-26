@@ -5834,6 +5834,7 @@ export class Renderer {
     this.floatText?.reset();
     this.strategicIcons?.reset();
     if (this.craterRingPool) for (const item of this.craterRingPool) item.g.visible = false;
+    if (this.craterMeshPool) for (const item of this.craterMeshPool) item.g.visible = false;
     this.livingActors?.reset();
     if (this._livingIconTexCache) {
       for (const tex of this._livingIconTexCache.values()) tex?.dispose?.();
@@ -6651,6 +6652,7 @@ export class Renderer {
     // 选中防御塔/修理厂：显示射程/工作半径圈（战术决策刚需）
     this.syncRangeRings(game, w);
     // V83 选中地面步兵时，在可见弹坑周围亮起英雄连风格翡翠掩体环（已进驻高亮，零纹理分配）
+    this.syncPersistentCraters(w);
     this.syncCraterCoverOverlay(game, w);
 
     // 真 3D 全息放置幽灵 + 防御塔/修理厂射程预览环
@@ -7005,12 +7007,122 @@ export class Renderer {
     for (let i = specs.length; i < this.rrPool.length; i++) this.rrPool[i].g.visible = false;
   }
 
+  // V207 战场持久 3D 立体炮弹坑（焦黑弹坑底盘 + 隆起土埂环 + 新坑 15s 余烬暗红微光，严格遵循战争迷雾与高地海拔，共享池零 WebGL 泄漏）
+  _getCraterTex() {
+    if (this._craterTex) return this._craterTex;
+    if (typeof document === 'undefined') return null;
+    const S = 128;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = S;
+    const c = cv.getContext('2d');
+    const g = c.createRadialGradient(64, 64, 6, 64, 64, 62);
+    g.addColorStop(0.0, 'rgba(14, 11, 9, 0.96)');
+    g.addColorStop(0.42, 'rgba(26, 20, 16, 0.88)');
+    g.addColorStop(0.68, 'rgba(64, 52, 40, 0.72)');
+    g.addColorStop(0.84, 'rgba(92, 76, 58, 0.42)');
+    g.addColorStop(1.0, 'rgba(40, 32, 24, 0)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, S, S);
+    // 放射状冲击沟纹与泥土碎斑
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2 + (i % 3) * 0.11;
+      c.strokeStyle = i % 2 === 0 ? 'rgba(10, 8, 6, 0.42)' : 'rgba(128, 108, 84, 0.28)';
+      c.lineWidth = 1.6 + (i % 3) * 0.8;
+      c.beginPath();
+      c.moveTo(64 + Math.cos(a) * 14, 64 + Math.sin(a) * 14);
+      c.lineTo(64 + Math.cos(a) * (46 + (i % 4) * 4), 64 + Math.sin(a) * (46 + (i % 4) * 4));
+      c.stroke();
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.userData.shared = true;
+    this._craterTex = tex;
+    return tex;
+  }
+
+  syncPersistentCraters(w) {
+    const list = w?.craters;
+    if (!list?.length) {
+      if (this.craterMeshPool) for (const item of this.craterMeshPool) item.g.visible = false;
+      return;
+    }
+    this.craterMeshPool ??= [];
+    if (!this._craterPitGeo) {
+      this._craterPitGeo = new THREE.CircleGeometry(1.08, 22);
+      this._craterPitGeo.userData.shared = true;
+    }
+    if (!this._craterBermGeo) {
+      this._craterBermGeo = new THREE.TorusGeometry(0.76, 0.15, 6, 22);
+      this._craterBermGeo.userData.shared = true;
+    }
+    if (!this._craterEmberGeo) {
+      this._craterEmberGeo = new THREE.CircleGeometry(0.46, 18);
+      this._craterEmberGeo.userData.shared = true;
+    }
+    const tex = this._getCraterTex();
+    const fullVis = hasFullVision(w);
+    const tick = w.tickCount || 0;
+    const pulse = 0.65 + 0.35 * Math.sin(this.animTime * 4.8);
+    let used = 0;
+    for (let i = 0; i < list.length; i++) {
+      const cr = list[i];
+      if (!fullVis) {
+        const tx = Math.floor(cr.x), ty = Math.floor(cr.y);
+        if (!w.inBounds(tx, ty) || w.fog[w.idx(tx, ty)] === 0) continue;
+      }
+      let item = this.craterMeshPool[used];
+      if (!item) {
+        const g = new THREE.Group();
+        const pitMat = new THREE.MeshBasicMaterial({
+          ...(tex ? { map: tex } : { color: 0x1c1510 }),
+          transparent: true, opacity: 0.90, depthWrite: false,
+        });
+        const pit = new THREE.Mesh(this._craterPitGeo, pitMat);
+        pit.rotation.x = -Math.PI / 2;
+        pit.position.y = 0.024;
+        pit.renderOrder = 3;
+        const bermMat = new THREE.MeshStandardMaterial({
+          color: 0x524234, roughness: 0.96, metalness: 0.04,
+        });
+        const berm = new THREE.Mesh(this._craterBermGeo, bermMat);
+        berm.rotation.x = Math.PI / 2;
+        berm.scale.set(1, 1, 0.42);
+        berm.position.y = 0.018;
+        berm.receiveShadow = true;
+        berm.renderOrder = 3;
+        const emberMat = new THREE.MeshBasicMaterial({
+          color: 0xff6218, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
+        });
+        const ember = new THREE.Mesh(this._craterEmberGeo, emberMat);
+        ember.rotation.x = -Math.PI / 2;
+        ember.position.y = 0.036;
+        ember.renderOrder = 4;
+        g.add(pit, berm, ember);
+        this.scene.add(g);
+        item = { g, pit, berm, ember };
+        this.craterMeshPool.push(item);
+      }
+      const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(cr.x, cr.y)) : 0;
+      const age = Math.max(0, tick - (cr.createdAt ?? -9999));
+      const hot = age < 450 ? (1 - age / 450) : 0;
+      item.g.visible = true;
+      item.g.position.set(cr.x, gy, cr.y);
+      item.g.rotation.y = ((cr.x * 13.7 + cr.y * 7.3) % 6.283);
+      item.g.scale.set(cr.r, Math.min(1.35, 0.72 + cr.r * 0.25), cr.r);
+      item.ember.visible = hot > 0.03;
+      if (item.ember.visible) item.ember.material.opacity = hot * 0.56 * pulse;
+      used++;
+    }
+    for (let i = used; i < this.craterMeshPool.length; i++) this.craterMeshPool[i].g.visible = false;
+  }
+
   // V83 英雄连风格 3D 弹坑掩体战术环（仅选中地面步兵且非高空总览时点亮，严守战争迷雾，零泄漏复用池）
   syncCraterCoverOverlay(game, w) {
     const camDist = this.viewCam?.dist ?? this.cam?.dist ?? 24;
     const covers = camDist < 44 ? collectVisibleCraterCovers(w, game?.selection) : [];
     if (!covers.length) {
       if (this.craterRingPool) for (const item of this.craterRingPool) item.g.visible = false;
+    if (this.craterMeshPool) for (const item of this.craterMeshPool) item.g.visible = false;
       return;
     }
     this.craterRingPool ??= [];

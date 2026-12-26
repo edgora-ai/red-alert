@@ -41,9 +41,12 @@ export function stampCrater(world, x, y, splashRadius) {
       return c;
     }
   }
-  const crater = { x: +x.toFixed(2), y: +y.toFixed(2), r };
+  const crater = { x: +x.toFixed(2), y: +y.toFixed(2), r, createdAt: world.tickCount || 0 };
   world.craters.push(crater);
   if (world.craters.length > CRATER_RULES.maxCraters) world.craters.shift();
+  if (r >= 1.5 && Array.isArray(world.events)) {
+    world.events.push({ type: 'craterFormed', x: crater.x, y: crater.y, r });
+  }
   return crater;
 }
 

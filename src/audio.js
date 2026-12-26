@@ -958,6 +958,14 @@ export class Sound {
         this.duckBuses(0.45, 0.58, 0.5, 0.55);
         break;
       }
+      case 'craterFormed': {
+        // V207: 重炮/炸弹砸出 3D 弹坑时的低频地表沉震与泥土碎石飞溅回响
+        const out = S(e.x, e.y);
+        const scale = Math.min(1.25, Math.max(0.75, (e.r || 1.6) / 1.8));
+        this.thump(54, 0.28 * scale, 0.34 * scale, out, 0.02);
+        this.noise({ dur: 0.24 * scale, type: 'bandpass', freq: 520, freqEnd: 180, gain: 0.22 * scale, delay: 0.05, out, pink: true });
+        break;
+      }
       case 'flankCrit': {
         const out = S(e.x, e.y);
         // 侧背穿甲暴击：金属脆裂高频 + 穿透重锤低冲 + 清亮橙金暴击谐音
