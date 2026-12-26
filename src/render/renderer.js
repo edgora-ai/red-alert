@@ -5797,10 +5797,10 @@ export class Renderer {
       } else if (f.type === 'muzzle') {
         if (!f._done) {
           f._done = true;
-          triggerWeaponMuzzle(this.particles, f);
+          const my = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+          triggerWeaponMuzzle(this.particles, f, my);
           // PR #27 实弹炮塔开火向右侧抛射旋转黄铜弹壳
           if (this.casings && ['cannon', 'hcannon', 'apocW', 'railW', 'aamissile', 'hoverMg'].includes(f.weapon)) {
-            const my = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
             this.casings.eject(f.x, my, f.y, f.dir || 0, f.weapon === 'hcannon' || f.weapon === 'apocW' ? 1.25 : 0.95);
           }
           // 灯池只给近处枪口焰用：远处火光抢爆灯池会让真正的爆炸丢灯光
@@ -5808,7 +5808,7 @@ export class Renderer {
           if (f.big && near) {
             const light = this.boomLights.find(l => !l.visible);
             if (light) {
-              light.position.set(f.x, f.alt > 0 ? f.alt : 0.6, f.y);
+              light.position.set(f.x, my + (f.alt > 0 ? f.alt : 0.6), f.y);
               light.intensity = 5;
               light.distance = 6;
               light.visible = true;

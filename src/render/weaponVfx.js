@@ -574,14 +574,42 @@ export function buildSignatureBeam(renderer, f, p1, p2, glowTex) {
   return g;
 }
 
-// ================= 4. 武器专属炮口焰（制退器侧喷 / 轨炮电磁环 / 导弹尾喷黑烟 / 光学充能闪） =================
-export function triggerWeaponMuzzle(particles, f) {
+// ================= 4. 武器专属炮口焰（制退器侧喷 / 轨炮电磁环 / 导弹尾喷黑烟 / 光学充能闪 / V224 重炮地面震尘冲击环） =================
+export function triggerWeaponMuzzle(particles, f, gy = 0) {
   if (!particles) return;
   const vfx = f.weapon ? getWeaponVfx(f.weapon) : null;
   const kind = vfx?.muzzleKind ?? (f.big ? 'tankHeavy' : 'light');
-  const alt = f.alt > 0 ? f.alt : 0.42;
+  const alt = gy + (f.alt > 0 ? f.alt : 0.42);
   const dir = f.dir || 0;
   if (kind === 'none') return;
+
+  // V224: 重炮/天启/轨炮/火箭炮地面开火震尘环（贴合高地 gy，强化重型火力开火压迫感）
+  const heavyConcussion = !(f.alt > 0.9)
+    && (kind === 'tankHeavy' || kind === 'railgun' || f.weapon === 'apocW' || f.weapon === 'mlrsW' || f.weapon === 'cruise');
+  if (heavyConcussion) {
+    const isRail = kind === 'railgun';
+    particles.ring(f.x, f.y, 0.28, isRail ? 1.45 : 1.72, isRail ? 0x62f4ff : 0xd8c8a8, 0.30);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + dir * 0.3;
+      const spd = 1.6 + Math.random() * 1.1;
+      particles.spawn({
+        layer: 'smoke',
+        x: f.x + Math.cos(a) * 0.28,
+        y: gy + 0.08,
+        z: f.y + Math.sin(a) * 0.28,
+        vx: Math.cos(a) * spd,
+        vy: 0.22 + Math.random() * 0.24,
+        vz: Math.sin(a) * spd,
+        life: 0.46 + Math.random() * 0.16,
+        size: 0.18,
+        sizeEnd: 0.56,
+        col0: isRail ? 0xa8f6ff : 0xcabaa0,
+        col1: 0x5c5448,
+        alpha: 0.36,
+        drag: 3.0,
+      });
+    }
+  }
 
   if (kind === 'railgun') {
     // 电磁轨道炮：青白电容弧爆闪 + 方向性电离火花（无传统火药橙烟！）

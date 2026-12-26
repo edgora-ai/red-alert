@@ -43,6 +43,37 @@ export function scoreTeams(world) {
   return [myTeam, teams.find(team => team !== myTeam)];
 }
 
+// V224: 战况面板席位实时摘要格式化器（盟友/观战显示科技阶梯/军力/超武就绪，敌方严守战争迷雾绝不泄密）
+export function formatSeatStatusLine(world, side, en = false) {
+  const seat = world?.sides?.[side];
+  if (!seat) return '';
+  const me = world.localSide;
+  const out = world.eliminated?.has?.(side) || false;
+  const ally = world.allied?.(me, side) || false;
+  const fullIntel = !!(world.spectating || world.replaying || ally);
+  const relation = en
+    ? (world.spectating ? (seat.faction === 'player' ? 'Allies' : 'Soviet') : side === me ? 'You' : ally ? 'Ally' : 'Enemy')
+    : (world.spectating ? (seat.faction === 'player' ? '蓝军' : '红军') : side === me ? '本方' : ally ? '友军' : '敌军');
+  const pInfo = seat.role === 'ai' && seat.personality ? AI_PERSONALITIES[seat.personality] : null;
+  const pTag = pInfo ? ` · ${en ? pInfo.en : pInfo.zh}` : '';
+  const score = world.rift ? ` · ${Math.floor(world.rift.score[seat.teamSide] / TICK_RATE)}${en ? 'pt' : ' 分'}` : '';
+  const stats = world.stats?.[side] || { kills: 0 };
+  let intel = '';
+  if (fullIntel && !out) {
+    const blds = world.buildingsOf ? world.buildingsOf(side) : [];
+    const units = world.unitsOf ? world.unitsOf(side) : [];
+    const hasSuper = !!world.upgrades?.[side]?.owned?.has('super');
+    const hasRadar = blds.some(b => b.type === 'radar' && !b.dead);
+    const hasNpower = blds.some(b => b.type === 'npower' && !b.dead);
+    const hasFactory = blds.some(b => b.type === 'factory' && !b.dead);
+    const tier = (hasSuper || (hasRadar && hasNpower)) ? 'T3' : (hasRadar || hasFactory) ? 'T2' : 'T1';
+    const combatN = units.filter(u => !u.dead && u.type !== 'harvester' && u.type !== 'mcv').length;
+    const swReady = hasSuper && !world.noSuperweapons && (world.superCd?.[side] ?? 0) <= 0;
+    intel = ` · ${tier} · ⚔${combatN}${swReady ? (en ? ' · ⚡SW' : ' · ⚡超武') : ''}`;
+  }
+  return `${relation}${pTag}${out ? (en ? ' · OUT' : ' · 出局') : ''}${intel}${score} · ${en ? 'Kills' : '击毁'} ${stats.kills}`;
+}
+
 export class Scoreboard {
   constructor(world, input, game) {
     this.world = world;
@@ -116,11 +147,7 @@ export class Scoreboard {
       const relation = en
         ? (world.spectating ? (seat.faction === 'player' ? 'Allies' : 'Soviet') : side === me ? 'You' : ally ? 'Ally' : 'Enemy')
         : (world.spectating ? (seat.faction === 'player' ? '蓝军' : '红军') : side === me ? '本方' : ally ? '友军' : '敌军');
-      const pInfo = seat.role === 'ai' && seat.personality ? AI_PERSONALITIES[seat.personality] : null;
-      const pTag = pInfo ? ` · ${en ? pInfo.en : pInfo.zh}` : '';
-      const score = world.rift ? ` · ${Math.floor(world.rift.score[seat.teamSide] / TICK_RATE)}${en ? 'pt' : ' 分'}` : '';
-      const stats = world.stats[side];
-      setText(row.querySelector('small'), `${relation}${pTag}${out ? (en ? ' · OUT' : ' · 出局') : ''}${score} · ${en ? 'Kills' : '击毁'} ${stats.kills}`);
+      setText(row.querySelector('small'), formatSeatStatusLine(world, side, en));
       const title = disabled ? relation : `${en ? 'Focus Base' : '定位基地'} · ${seatName(seat, world)}`;
       if (row.title !== title) row.title = title;
       const aidBtn = this.aidBtns?.find(b => b.dataset.aid === side);
