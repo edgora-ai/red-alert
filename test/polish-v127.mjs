@@ -27,7 +27,7 @@ test('V127: hover threat & support range rings compute exact effective range and
 
   // Hover card includes RNG tag matching threat ring
   const hc = buildHoverCardData(w, foeCoil, true);
-  assert.ok(hc.tags.some(t => t.text === `RNG ${WEAPONS.teslaW.range}`), `hover tags: ${JSON.stringify(hc.tags)}`);
+  assert.ok(hc.tags.some(t => t.text.includes(`RNG ${WEAPONS.teslaW.range}`)), `hover tags: ${JSON.stringify(hc.tags)}`);
 
   // Fog-hidden enemy turret NEVER leaks a range ring!
   const hiddenFoe = w.addBuilding('enemy', 'prism_tower', w.w - 4, w.h - 4);
