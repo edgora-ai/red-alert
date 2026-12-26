@@ -146,6 +146,27 @@ export function collectTacticalAlerts(world, en = false) {
     });
   }
 
+  // 5) V85 宏观防爆钱提醒：开局 30s 后且军费 >= $1200 时，若战车工厂或兵营空闲则提示一键排产
+  if (!world.rift && (world.tickCount || 0) >= 900 && (world.credits?.[me] || 0) >= 1200 && alerts.length < 3) {
+    const myBlds = world.buildingsOf(me);
+    const idleFac = myBlds.find(b => b.type === 'factory' && !b.dead && !(b.queue?.length));
+    const idleBar = !idleFac ? myBlds.find(b => b.type === 'barracks' && !b.dead && !(b.queue?.length)) : null;
+    const idleB = idleFac || idleBar;
+    if (idleB) {
+      const isFac = idleB.type === 'factory';
+      alerts.push({
+        kind: 'idleProd',
+        tone: 'info',
+        id: idleB.id,
+        tab: isFac ? 'vehicles' : 'infantry',
+        x: idleB.x,
+        y: idleB.y,
+        label: en ? (isFac ? 'IDLE FACTORY' : 'IDLE BARRACKS') : (isFac ? '战车厂空闲' : '兵营空闲'),
+        sub: en ? 'Click to produce' : '点击排产增兵',
+      });
+    }
+  }
+
   return alerts.slice(0, 3);
 }
 
@@ -1026,6 +1047,16 @@ export class UI {
             if (yard) { this.camera.x = yard.x; this.camera.y = yard.y; this.game.userCam = true; }
           }
           this.sound?.play?.({ type: 'click' });
+        } else if (kind === 'idleProd') {
+          const tab = btn.dataset.tab;
+          if (tab) this.setTab(tab);
+          const b = this.world.entities.get(Number(btn.dataset.id));
+          if (b && !b.dead) {
+            this.game.selection = new Set([b.id]);
+            this.updateSelInfo();
+            this.updateDock();
+          }
+          this.sound?.play?.({ type: 'select' });
         }
         this._alertSig = '';
         this.updateAlertStrip();
@@ -2683,9 +2714,10 @@ export class UI {
       lowPower: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M9.4 1 3 9h4.2L6.6 15 13 7H8.8L9.4 1z"/></svg>',
       idleHarv: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 2 13.5 8 8 14 2.5 8 8 2zm0 3.2L5.2 8 8 10.8 10.8 8 8 5.2z"/></svg>',
       readyBuild: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 13V6l6-4 6 4v7H9.8V9.2H6.2V13H2z"/></svg>',
+      idleProd: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M7 1h2l.5 2a5.2 5.2 0 0 1 1.5.6l1.7-1.1 1.4 1.4-1.1 1.7c.3.5.5 1 .6 1.5l2 .5v2l-2 .5a5.2 5.2 0 0 1-.6 1.5l1.1 1.7-1.4 1.4-1.7-1.1c-.5.3-1 .5-1.5.6L9 15H7l-.5-2a5.2 5.2 0 0 1-1.5-.6l-1.7 1.1-1.4-1.4 1.1-1.7a5.2 5.2 0 0 1-.6-1.5L.5 9V7l2-.5c.1-.5.3-1 .6-1.5L2 3.3l1.4-1.4L5 3c.5-.3 1-.5 1.5-.6L7 1zm1 4.5A2.5 2.5 0 1 0 8 10.5 2.5 2.5 0 0 0 8 5.5z"/></svg>',
     };
     el.innerHTML = alerts.map(a =>
-      `<button type="button" class="t-alert ${a.tone}" data-kind="${a.kind}"${a.id != null ? ` data-id="${a.id}"` : ''}${a.x != null ? ` data-x="${a.x.toFixed(1)}" data-y="${a.y.toFixed(1)}"` : ''}><span class="t-alert-ico">${ICONS[a.kind] || ''}</span><b>${a.label}</b><small>${a.sub}</small></button>`,
+      `<button type="button" class="t-alert ${a.tone}" data-kind="${a.kind}"${a.id != null ? ` data-id="${a.id}"` : ''}${a.tab ? ` data-tab="${a.tab}"` : ''}${a.x != null ? ` data-x="${a.x.toFixed(1)}" data-y="${a.y.toFixed(1)}"` : ''}><span class="t-alert-ico">${ICONS[a.kind] || ''}</span><b>${a.label}</b><small>${a.sub}</small></button>`,
     ).join('');
   }
 

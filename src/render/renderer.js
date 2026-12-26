@@ -41,7 +41,7 @@ import { PostFX } from './postfx.js';
 import { Particles } from './particles.js';
 import { animateFalcon } from './falcon.js';
 import { RiftScene } from './riftScene.js';
-import { syncEntityHud } from './entityHud.js';
+import { syncEntityHud, computeBuildingProdHud } from './entityHud.js';
 import { StrategicIconOverlay } from './strategicIcons.js';
 import { collectVisibleCraterCovers } from './tacticalUx.js';
 import { PAINT_HEX } from '../sim/roster.js';
@@ -2383,17 +2383,13 @@ export class Renderer {
           rec.repairIcon.visible = false;
         }
       }
-      // PR #37 生产中己方建筑 3D 顶置全息进度浮条（直接看基地即可读进度、队列数与循环 ∞ / 待放置就绪状态）
+      // PR #37+V85 生产中己方/友军/观战建筑 3D 顶置全息进度浮条（低电闪橙 ⚡ 减速告警 / 循环 ∞ / 待放置 READY / 队列 ×N）
       if (e.kind === 'building' && typeof document !== 'undefined') {
-        const showProd = e.queue?.length > 0 && (w.spectating || e.side === w.localSide);
-        if (showProd) {
-          const item = e.queue[0];
-          const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
-          const total = def ? buildTicks(def) : 100;
-          const ready = !!(BUILDINGS[item] && w.sides[e.side]?.placing === item);
-          const pct = ready ? 100 : Math.max(0, Math.min(100, Math.round((e.progress || 0) * 100 / Math.max(1, total))));
+        const prod = computeBuildingProdHud(w, e);
+        if (prod) {
+          const { item, pct, ready, lowPower, count, loop } = prod;
           const qPct = Math.floor(pct / 2) * 2;
-          const sig = `${item}:${qPct}:${e.queue.length}:${e.repeatLoop ? 1 : 0}:${ready ? 1 : 0}`;
+          const sig = `${item}:${qPct}:${count}:${loop ? 1 : 0}:${ready ? 1 : 0}:${lowPower ? 1 : 0}`;
           if (!rec.prodBar) {
             const cv = document.createElement('canvas');
             cv.width = 160; cv.height = 30;
@@ -2411,7 +2407,7 @@ export class Renderer {
             rec.prodBarSig = sig;
             const c = rec.prodBarCv.getContext('2d');
             c.clearRect(0, 0, 160, 30);
-            const accent = ready ? '#ffd85e' : e.repeatLoop ? '#5effb8' : '#58ecff';
+            const accent = ready ? '#ffd85e' : lowPower ? '#ff9d3b' : loop ? '#5effb8' : '#58ecff';
             c.fillStyle = 'rgba(7, 16, 28, 0.88)';
             c.fillRect(1, 1, 158, 28);
             c.strokeStyle = accent;
@@ -2424,17 +2420,17 @@ export class Renderer {
             c.fillRect(8, 18, Math.round(144 * pct / 100), 6);
             c.fillStyle = 'rgba(255, 255, 255, 0.48)';
             c.fillRect(8, 18, Math.round(144 * pct / 100), 2);
-            // 顶部清晰高对比战术读数（循环 ∞ / 就绪 READY / 进度百分比与队列数）
+            // 顶部清晰高对比战术读数（低电 ⚡ / 循环 ∞ / 就绪 READY / 进度百分比与队列数）
             c.font = 'bold 12px monospace';
-            c.fillStyle = '#effaff';
+            c.fillStyle = lowPower && !ready ? '#ffe0a8' : '#effaff';
             c.textBaseline = 'top';
             c.textAlign = 'left';
-            const leftTxt = ready ? 'READY' : (e.repeatLoop ? `∞ ${pct}%` : `${pct}%`);
+            const leftTxt = ready ? 'READY' : `${lowPower ? '⚡ ' : ''}${loop ? `∞ ${pct}%` : `${pct}%`}`;
             c.fillText(leftTxt, 8, 3);
-            if (e.queue.length > 1) {
+            if (count > 1) {
               c.textAlign = 'right';
               c.fillStyle = accent;
-              c.fillText(`×${e.queue.length}`, 152, 3);
+              c.fillText(`×${count}`, 152, 3);
             }
             rec.prodBarTex.needsUpdate = true;
           }

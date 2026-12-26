@@ -3,11 +3,32 @@
 // V48 3D 头顶状态微章（☠P2 / 🔥×N / ▼压制 / ★T2）、重甲破甲熔甲火星与 Boss 二阶段猩红过载环。
 
 import * as THREE from '../../vendor/three.module.min.js';
+import { UNITS, BUILDINGS, UPGRADES, buildTicks } from '../config.js';
 import { getLang } from '../i18n.js';
 import { SIDE_COLORS } from './models.js';
 import { getEliteHaloTexture } from './weaponVfx.js';
 import { syncRiftBar } from './riftScene.js';
 import { unitInCraterCover } from '../sim/terrainOps.js';
+
+// V85 3D 生产建筑头顶实时产线进度计算（仅对己方/友军/观战可见，绝不泄露敌军产线，零 DOM 依赖）
+export function computeBuildingProdHud(world, e) {
+  if (!world || !e || e.dead || e.kind !== 'building' || !e.queue?.length) return null;
+  if (!world.spectating && !world.allied(world.localSide, e.side)) return null;
+  const item = e.queue[0];
+  const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
+  if (!def) return null;
+  const total = Math.max(1, buildTicks(def));
+  const ready = e.type === 'yard' && world.sides?.[e.side]?.placing === item && (e.progress || 0) >= total;
+  const pct = ready ? 100 : Math.max(0, Math.min(99, Math.round(((e.progress || 0) * 100) / total)));
+  return {
+    item,
+    pct,
+    ready,
+    lowPower: !!world.power?.[e.side]?.low,
+    count: e.queue.length,
+    loop: !!e.repeatLoop,
+  };
+}
 
 export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
   const hasShield = (e.maxShield || 0) > 0;
