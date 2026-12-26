@@ -36,6 +36,61 @@ const PREP_FIRST_TICKS = 15 * TICK_RATE;
 const PREP_BETWEEN_TICKS = 14 * TICK_RATE;
 const EARLY_CALL_BONUS = 250;
 
+// V227: 无尽生存波次阵容确定性纯构造器与下波威胁情报汇总器（供 SurvivalDirector 与准备期 HUD 共享单一真相源）
+export function buildSurvivalWaveRoster(waveNo) {
+  const n = Math.max(1, waveNo | 0);
+  const isBoss = n % 3 === 0;
+  const scale = 1 + Math.max(0, n - 1) * 0.25;
+  const roster = [];
+  const pushN = (type, count) => { for (let i = 0; i < count; i++) roster.push(type); };
+
+  if (n === 1) {
+    pushN('rifle', 4); pushN('rocket', 2); pushN('cheetah', 2);
+  } else if (n === 2) {
+    pushN('rifle', 4); pushN('rocket', 3); pushN('tyrant', 2); pushN('hunter', 2);
+  } else if (n === 3) {
+    pushN('tyrant', 3); pushN('mlrs', 1); pushN('rocket', 3); pushN('apoc', 1);
+  } else if (n === 4) {
+    pushN('prism', 2); pushN('hunter', 3); pushN('ghost', 2); pushN('tyrant', 2);
+  } else if (n === 5) {
+    pushN('mirage', 2); pushN('sniper', 2); pushN('tyrant', 3); pushN('mlrs', 2); pushN('reaper', 2);
+  } else if (n === 6) {
+    pushN('kirov', 1); pushN('apoc', 2); pushN('tyrant', 3); pushN('hunter', 3);
+  } else {
+    pushN('tyrant', Math.min(8, Math.round(2 + scale * 1.1)));
+    pushN('prism', Math.min(5, Math.floor(n / 2)));
+    pushN('mlrs', Math.min(4, Math.floor(n / 3)));
+    pushN('hunter', Math.min(5, 2 + Math.floor(n / 3)));
+    if (n % 2 === 0) pushN('reaper', Math.min(4, Math.floor(n / 2)));
+    if (isBoss) {
+      pushN('apoc', Math.min(3, Math.floor(n / 3)));
+      pushN('kirov', Math.min(2, Math.floor(n / 4)));
+      if (n >= 9) pushN('carrier', 1);
+    }
+  }
+  return { roster, isBoss };
+}
+
+export function summarizeSurvivalWave(waveNo) {
+  const n = Math.max(1, waveNo | 0);
+  const { roster, isBoss } = buildSurvivalWaveRoster(n);
+  const counts = {};
+  const bossTypes = [];
+  let hasAir = false, hasStealth = false, hasArtillery = false;
+  for (const type of roster) {
+    counts[type] = (counts[type] || 0) + 1;
+    const def = UNITS[type];
+    if (def?.fly) hasAir = true;
+    if (def?.stealth) hasStealth = true;
+    if (type === 'mlrs' || type === 'longsword' || type === 'prism') hasArtillery = true;
+    if (isBoss && ['apoc', 'kirov', 'carrier', 'titan'].includes(type) && !bossTypes.includes(type)) {
+      bossTypes.push(type);
+    }
+  }
+  const flankCount = n >= 5 ? 3 : n >= 2 ? 2 : 1;
+  return { waveNo: n, total: roster.length, isBoss, hasAir, hasStealth, hasArtillery, flankCount, bossTypes, counts };
+}
+
 export function ensureSurvivalMods(world) {
   if (!world.survivalMods) {
     world.survivalMods = {
@@ -358,6 +413,7 @@ export class SurvivalDirector {
       remaining: hostiles,
       total: this.waveSpawnedCount,
       isBoss: this.wave > 0 && this.wave % 3 === 0,
+      nextWaveIntel: summarizeSurvivalWave(this.wave + 1),
       score: Math.round(rawScore * scoreMul),
       perks: this.world.survivalState?.perks || this.perks,
     };
@@ -380,36 +436,7 @@ export class SurvivalDirector {
   }
 
   waveRoster(waveNo) {
-    const isBoss = waveNo % 3 === 0;
-    const scale = 1 + Math.max(0, waveNo - 1) * 0.25;
-    const roster = [];
-    const pushN = (type, count) => { for (let i = 0; i < count; i++) roster.push(type); };
-
-    if (waveNo === 1) {
-      pushN('rifle', 4); pushN('rocket', 2); pushN('cheetah', 2);
-    } else if (waveNo === 2) {
-      pushN('rifle', 4); pushN('rocket', 3); pushN('tyrant', 2); pushN('hunter', 2);
-    } else if (waveNo === 3) {
-      pushN('tyrant', 3); pushN('mlrs', 1); pushN('rocket', 3); pushN('apoc', 1);
-    } else if (waveNo === 4) {
-      pushN('prism', 2); pushN('hunter', 3); pushN('ghost', 2); pushN('tyrant', 2);
-    } else if (waveNo === 5) {
-      pushN('mirage', 2); pushN('sniper', 2); pushN('tyrant', 3); pushN('mlrs', 2); pushN('reaper', 2);
-    } else if (waveNo === 6) {
-      pushN('kirov', 1); pushN('apoc', 2); pushN('tyrant', 3); pushN('hunter', 3);
-    } else {
-      pushN('tyrant', Math.min(8, Math.round(2 + scale * 1.1)));
-      pushN('prism', Math.min(5, Math.floor(waveNo / 2)));
-      pushN('mlrs', Math.min(4, Math.floor(waveNo / 3)));
-      pushN('hunter', Math.min(5, 2 + Math.floor(waveNo / 3)));
-      if (waveNo % 2 === 0) pushN('reaper', Math.min(4, Math.floor(waveNo / 2)));
-      if (isBoss) {
-        pushN('apoc', Math.min(3, Math.floor(waveNo / 3)));
-        pushN('kirov', Math.min(2, Math.floor(waveNo / 4)));
-        if (waveNo >= 9) pushN('carrier', 1);
-      }
-    }
-    return { roster, isBoss };
+    return buildSurvivalWaveRoster(waveNo);
   }
 
   spawnWave(waveNo) {

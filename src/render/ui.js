@@ -17,7 +17,7 @@ import {
   dict, isEn, locArmor, locDiffName, locHeroSkill, locItemName, locModeName,
   locModule, locPower, locStance, locSurvivalPerk, locText, locUpgradeDesc,
 } from '../i18n.js';
-import { SURVIVAL_PERK_MAP } from '../sim/survival.js';
+import { SURVIVAL_PERK_MAP, summarizeSurvivalWave } from '../sim/survival.js';
 import { entityOnHighGround, unitInCraterCover, hasTechUplink } from '../sim/terrainOps.js';
 import { ACE_AURA_RULES, isInspiredByAce } from '../sim/combatTactics.js';
 import { effectiveRange, effectiveCooldown } from '../sim/combat.js';
@@ -282,6 +282,29 @@ export function collectTacticalAlerts(world, en = false) {
 }
 
 // PR #37+V86 悬停目标即时战术侦察卡片数据构造器（纯函数，含选中编队实时克制/跳弹/防空倍率判定，支持中英双语零残留测试）
+// V227: 无尽生存下波威胁侦察情报徽标与反制提示纯格式化器（支持 EN 零中文单测）
+export function formatSurvivalWaveIntel(intel, en = false) {
+  if (!intel) return null;
+  const chips = [];
+  if (intel.isBoss) chips.push({ cls: 'boss', text: en ? '☠ BOSS' : '☠ 首领波' });
+  if (intel.hasAir) chips.push({ cls: 'air', text: en ? '✈ AIR' : '✈ 空军' });
+  if (intel.hasStealth) chips.push({ cls: 'stealth', text: en ? '👁 STEALTH' : '👁 潜行' });
+  if (intel.hasArtillery) chips.push({ cls: 'arty', text: en ? '💥 SIEGE' : '💥 远程炮' });
+  chips.push({ cls: 'meta', text: en ? `${intel.flankCount}-FLANK · ${intel.total} HOSTILES` : `${intel.flankCount}路夹击 · ${intel.total} 敌军` });
+  const rosterStr = Object.entries(intel.counts || {})
+    .map(([t, n]) => `${locItemName(t, UNITS[t]?.name || t, en)} ×${n}`)
+    .join(', ');
+  const counters = [];
+  if (intel.hasAir) counters.push(en ? 'SAM / Anti-Air' : '防空导弹/防空车');
+  if (intel.hasStealth) counters.push(en ? 'Radar Scan / Flamers' : '卫星扫描/喷火兵');
+  if (intel.isBoss) counters.push(en ? 'EMP + Focus Fire' : 'EMP 打断 + 集火');
+  if (!counters.length) counters.push(en ? 'Armor + Turret Wall' : '重坦 + 防御阵地');
+  const tooltip = en
+    ? `Wave ${intel.waveNo} Intel: ${rosterStr} | Counter: ${counters.join(' · ')}`
+    : `第 ${intel.waveNo} 波情报：${rosterStr}｜建议反制：${counters.join(' · ')}`;
+  return { chips, tooltip };
+}
+
 export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
   if (!world || !e || e.dead || !visibleToPlayer(world, e)) return null;
   const def = world.defOf(e);
@@ -1827,6 +1850,7 @@ export class UI {
       survStatus: document.getElementById('survStatus'),
       survScore: document.getElementById('survScore'),
       nextWaveBtn: document.getElementById('nextWaveBtn'),
+      survIntel: document.getElementById('survIntel'),
       survPerks: document.getElementById('survPerks'),
       watchReplayBtn: document.getElementById('watchReplayBtn'),
       rewindTurnBtn: document.getElementById('rewindTurnBtn'),
@@ -3825,6 +3849,24 @@ export class UI {
     }
     if (this.el.nextWaveBtn) {
       this.el.nextWaveBtn.hidden = st.phase !== 'prep' || !!w.replaying || !!w.observing;
+    }
+    if (this.el.survIntel) {
+      const showIntel = st.phase === 'prep';
+      this.el.survIntel.hidden = !showIntel;
+      if (showIntel) {
+        const intel = st.nextWaveIntel || summarizeSurvivalWave(st.wave + 1);
+        const key = `${en ? 'e' : 'z'}:${intel.waveNo}:${intel.total}`;
+        if (key !== this._lastSurvIntelKey) {
+          this._lastSurvIntelKey = key;
+          const fmt = formatSurvivalWaveIntel(intel, en);
+          if (fmt) {
+            this.el.survIntel.title = fmt.tooltip;
+            this.el.survIntel.innerHTML = fmt.chips
+              .map(c => `<span class="surv-intel-chip ${c.cls}">${c.text}</span>`)
+              .join('');
+          }
+        }
+      }
     }
     if (this.el.survPerks) {
       const perks = st.perks || [];

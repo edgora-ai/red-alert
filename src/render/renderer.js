@@ -378,6 +378,20 @@ function reticleTexture() {
   return tex;
 }
 
+// V228: 全防御炮塔夜战/黄昏/雨雾探照灯支持列表（补齐光棱塔与防空导弹阵地）与配色解析
+export const SEARCHLIGHT_TURRET_TYPES = new Set(['laser', 'railgun', 'tesla', 'prism_tower', 'sam', 'bunker_civ']);
+export function resolveSearchlightColor(type, side, faction) {
+  if (faction === 'enemy') {
+    if (type === 'prism_tower') return 0xff9a68;
+    if (type === 'sam') return 0xffc864;
+    return 0xffb978;
+  }
+  if (side === 'neutral') return 0xffe4a8;
+  if (type === 'prism_tower') return 0x7efaff;
+  if (type === 'sam') return 0x6effa8;
+  return 0x9ceeff;
+}
+
 export class Renderer {
   constructor(canvas, world, camera, game) {
     this.cv = canvas;
@@ -1869,14 +1883,13 @@ export class Renderer {
           group.userData.spin.obj.add(sweep);
           rec.radarSweep = sweep;
         }
-        // PR #31 防御塔/城市堡垒夜战与黄昏探照灯扫射光束（接敌自动锁定目标，待机缓慢巡逻扫射）
-        if (e.kind === 'building' && (e.type === 'laser' || e.type === 'railgun' || e.type === 'tesla' || e.type === 'bunker_civ') && this.headlightTex && this.searchlightGeo) {
+        // PR #31 + V228 全防御塔（含光棱塔/SAM防空阵地）/城市堡垒夜战与黄昏探照灯扫射光束（接敌自动锁定目标，待机缓慢巡逻扫射）
+        if (e.kind === 'building' && SEARCHLIGHT_TURRET_TYPES.has(e.type) && this.headlightTex && this.searchlightGeo) {
           const pivot = new THREE.Group();
           pivot.position.set(0, 0.055, 0);
-          const isFoe = w.sides[e.side]?.faction === 'enemy';
           const slMat = new THREE.MeshBasicMaterial({
             map: this.headlightTex,
-            color: isFoe ? 0xffb978 : e.side === 'neutral' ? 0xffe4a8 : 0x9ceeff,
+            color: resolveSearchlightColor(e.type, e.side, w.sides[e.side]?.faction),
             transparent: true,
             opacity: 0,
             blending: THREE.AdditiveBlending,
@@ -1884,7 +1897,7 @@ export class Renderer {
           });
           const cone = new THREE.Mesh(this.searchlightGeo, slMat);
           cone.rotation.x = -Math.PI / 2;
-          cone.position.set(e.type === 'bunker_civ' ? 2.45 : 2.1, 0, 0);
+          cone.position.set(e.type === 'bunker_civ' ? 2.45 : e.type === 'sam' ? 2.35 : e.type === 'prism_tower' ? 2.25 : 2.1, 0, 0);
           cone.renderOrder = 4;
           pivot.add(cone);
           pivot.visible = false;
@@ -7363,8 +7376,11 @@ export class Renderer {
       const onHigh = entityOnHighGround(w, e);
       if (e.kind === 'building') {
         if (e.weapon && WEAPONS[e.weapon]) {
-          const range = effectiveRange(e, WEAPONS[e.weapon], w);
-          specs.push({ x: e.x, y: e.y, h: groundY, r: range, color: onHigh ? 0x7ef7b2 : 0x7ee787, op: 0.44, fillOp: 0.022 });
+          const wep = WEAPONS[e.weapon];
+          const range = effectiveRange(e, wep, w);
+          const offline = !!e.poweredOff || (w.power[e.side]?.low && !(e.overcharged > 0)) || (e.stun || 0) > 0;
+          const ringColor = offline ? 0xff9e38 : wep.airOnly ? 0x5ce8ff : (onHigh ? 0x7ef7b2 : 0x7ee787);
+          specs.push({ x: e.x, y: e.y, h: groundY, r: range, color: ringColor, op: offline ? 0.48 : wep.airOnly ? 0.48 : 0.46, fillOp: wep.airOnly ? 0.028 : 0.024 });
         } else if (e.type === 'bunker_civ' && e.garrison?.length > 0) {
           const bSpec = computeSelectedRangeSpec(w, e);
           if (bSpec) specs.push({ x: e.x, y: e.y, h: groundY, r: bSpec.range, color: 0xffd866, op: 0.46, fillOp: 0.026 });

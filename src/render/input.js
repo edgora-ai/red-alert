@@ -25,6 +25,8 @@ export function collectDistinctAlerts(alerts, pred = () => true, mergeDist = 10,
   return spots;
 }
 
+export const DEFENSE_TURRET_TYPES = new Set(['laser', 'prism_tower', 'tesla', 'railgun', 'sam']);
+
 export class Input {
   constructor(game, canvas, world, camera, sound, renderer) {
     this.game = game;
@@ -158,6 +160,41 @@ export class Input {
     this.game.markers?.push?.({ x: wx, y: wy, type: 'attack', ttl: 30, max: 30 });
     this.sound?.play?.({ type: 'order' });
     return true;
+  }
+
+  // V229 Alt+T 全选防线炮塔（默认优选在线塔点亮全防线 3D 覆盖圈并支持右键集火；Shift+Alt+T 筛选受损或断电/瘫痪塔）
+  selectDefenseTurrets(issuesOnly = false, panCamera = false) {
+    const w = this.world;
+    if (!w || w.observing || w.replaying || w.winner) return [];
+    const me = w.localSide;
+    const all = w.buildingsOf(me)
+      .filter(b => !b.dead && DEFENSE_TURRET_TYPES.has(b.type))
+      .sort((a, b) => a.id - b.id);
+    if (!all.length) return [];
+    const lowPwr = !!w.power[me]?.low;
+    const isOffline = (b) => !!b.poweredOff || (lowPwr && !(b.overcharged > 0)) || (b.stun || 0) > 0;
+    const isDamaged = (b) => b.maxHp > 0 && b.hp < b.maxHp - 0.5;
+    let picked;
+    if (issuesOnly) {
+      picked = all.filter(b => isDamaged(b) || isOffline(b));
+      if (!picked.length) return [];
+    } else {
+      const online = all.filter(b => !isOffline(b));
+      picked = online.length ? online : all;
+    }
+    this.clearTabPool?.();
+    this.game.selection = new Set(picked.map(b => b.id));
+    this.game.userPlay = true;
+    const cx = picked.reduce((s, b) => s + b.x, 0) / picked.length;
+    const cy = picked.reduce((s, b) => s + b.y, 0) / picked.length;
+    if (panCamera && this.cam) {
+      this.game.userCam = true;
+      this.cam.x = cx;
+      this.cam.y = cy;
+    }
+    this.game.minimap?.pingFocus?.(cx, cy, issuesOnly ? '#ffaa3b' : '#5ce8ff');
+    this.sound?.play?.({ type: 'select', heavy: true });
+    return picked;
   }
 
   // V225 Alt+B 多基地建造厂 / MCV 轮询快切（选中目标、切至建筑页、平移镜头并点亮雷达信标）
@@ -1491,6 +1528,15 @@ export class Input {
       // V225 Alt+B 多基地宏操：轮询全部己方建造厂与 MCV 并切至建筑建造页（自动跳转镜头与雷达信标）
       if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'b' || e.code === 'KeyB') && !this.world.observing && !this.world.replaying) {
         this.cycleBaseYards(true);
+        e.preventDefault?.();
+        return;
+      }
+      // V229 Alt+T 防线炮塔集群宏操：全选在线防线塔点亮全部 3D 射程圈（连按跳转防线重心，Shift+Alt+T 筛选受损/离线塔）
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 't' || e.code === 'KeyT') && !this.world.observing && !this.world.replaying) {
+        const now = performance.now();
+        const dbl = (now - (this._lastTurretKeyT || 0)) < 420;
+        this._lastTurretKeyT = now;
+        this.selectDefenseTurrets(!!e.shiftKey, dbl || !!e.shiftKey);
         e.preventDefault?.();
         return;
       }
