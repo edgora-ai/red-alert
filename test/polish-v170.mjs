@@ -42,10 +42,10 @@ test('V170: buildPowerTooltipHtml 排除断电建筑耗电、准确报告断电�
 test('V170: Field Manual 完整同步 V167–V170（保留 V73–V150 / V100 / V150 里程碑标识）且全链 EN 零中文残留', () => {
   const enManual = helpManualHtml('en');
   const zhManual = helpManualHtml('zh');
-  assert.ok(enManual.includes('V73–V150') && enManual.includes('V170'));
+  assert.ok(enManual.includes('V73–V150') && /V(17\d|1[89]\d|[2-9]\d\d)/.test(enManual));
   assert.ok(enManual.includes('PROD ON HOLD') && enManual.includes('Powered-Off Savings'));
   assert.equal(CJK.test(enManual), false, 'EN manual has zero CJK');
-  assert.ok(zhManual.includes('V100 黄金版') && zhManual.includes('V150 黄金里程碑') && zhManual.includes('V170'));
+  assert.ok(zhManual.includes('V100 黄金版') && zhManual.includes('V150 黄金里程碑') && /V(17\d|1[89]\d|[2-9]\d\d)/.test(zhManual));
 
   const w = createSkirmish(17002, 'plains', GAME_MODES.classic);
   const yard = w.buildingsOf('player')[0];

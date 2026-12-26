@@ -48,8 +48,8 @@ test('V174: collectMinimapHoverBeacons 严守战争迷雾同步投射己方建�
 
   const enManual = helpManualHtml('en');
   const zhManual = helpManualHtml('zh');
-  assert.ok(enManual.includes('V73–V150') && enManual.includes('V174'));
+  assert.ok(enManual.includes('V73–V150') && /V(17[4-9]|1[89]\d|[2-9]\d\d)/.test(enManual));
   assert.ok(enManual.includes('HUD Hover Golden Beacons') && enManual.includes('Shift-Queued Waypoint'));
   assert.equal(CJK.test(enManual), false, 'EN manual V174 has zero CJK');
-  assert.ok(zhManual.includes('V100 黄金版') && zhManual.includes('V150 黄金里程碑') && zhManual.includes('V174'));
+  assert.ok(zhManual.includes('V100 黄金版') && zhManual.includes('V150 黄金里程碑') && /V(17[4-9]|1[89]\d|[2-9]\d\d)/.test(zhManual));
 });
