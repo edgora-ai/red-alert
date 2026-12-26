@@ -1648,15 +1648,15 @@ export class Input {
         this.renderer?.cancelCameraFocus?.();
         if (k.startsWith('arrow')) e.preventDefault?.();
       }
-      // V145 Alt+E 一键全选全部空天作战机群（基洛夫/空天航母/武装直升机/死神/幽灵无人机，连按两次聚焦机群）
+      // V145+V274 Alt+E 全选全部空天作战机群（+Shift 仅选空闲待命机群，避免打断正在轰炸的前线空军）
       if (e.altKey && (k === 'e' || e.code === 'KeyE') && !this.world.observing && !this.world.replaying) {
-        this.selectArmyUnits({ airOnly: true });
+        this.selectArmyUnits({ airOnly: true, idleOnly: !!e.shiftKey });
         e.preventDefault?.();
         return;
       }
-      // V148 Alt+S 一键全选远程火炮/潜行/工兵特种部队（雷霆/长剑/幻影/狙击/工程师，连按两次聚焦）
+      // V148+V274 Alt+S 全选火炮/潜行/工兵特种部队（+Shift 专选可架设远程火炮 mlrs/longsword，无缝衔接 [D] 集体架炮）
       if (e.altKey && (k === 's' || e.code === 'KeyS') && !this.world.observing && !this.world.replaying) {
-        this.selectArmyUnits({ siegeOnly: true });
+        this.selectArmyUnits({ siegeOnly: true, artilleryOnly: !!e.shiftKey });
         e.preventDefault?.();
         return;
       }
@@ -2237,11 +2237,13 @@ export class Input {
     }
   }
 
-  // V126+V145+V148 全军 / 空闲兵 / 空天机群 / 火炮特种一键集结（连按两次聚焦主力）
-  selectArmyUnits({ idleOnly = false, airOnly = false, siegeOnly = false } = {}) {
+  // V126+V145+V148+V274 全军 / 空闲兵 / 空天机群(+Shift 空闲机群) / 火炮特种(+Shift 专选火炮)一键集结
+  selectArmyUnits({ idleOnly = false, airOnly = false, siegeOnly = false, artilleryOnly = false } = {}) {
     const w = this.world, me = w.localSide;
     const SPECIALIST_TYPES = new Set(['mlrs', 'longsword', 'sniper', 'mirage', 'engineer']);
+    const ARTILLERY_TYPES = new Set(['mlrs', 'longsword']);
     const picked = w.unitsOf(me).filter(u => {
+      if (artilleryOnly) return ARTILLERY_TYPES.has(u.type);
       if (siegeOnly) return SPECIALIST_TYPES.has(u.type);
       if (!u.weapon) return false;
       if (airOnly && !UNITS[u.type]?.fly) return false;
@@ -2249,10 +2251,12 @@ export class Input {
       return (!u.order || u.order.type === 'idle') && !(u.oq?.length);
     });
     if (!picked.length) {
-      if (siegeOnly) {
+      if (artilleryOnly) {
+        w.messages.push({ side: me, text: isEn() ? 'ℹ No siege artillery (MLRS / Longsword) deployed' : 'ℹ 当前暂无远程架设火炮（雷霆/长剑）', ttl: 75 });
+      } else if (siegeOnly) {
         w.messages.push({ side: me, text: isEn() ? 'ℹ No siege artillery or specialists deployed' : 'ℹ 当前暂无远程火炮或特种部队', ttl: 75 });
       } else if (airOnly) {
-        w.messages.push({ side: me, text: isEn() ? 'ℹ No air wing units deployed' : 'ℹ 当前暂无空天作战单位', ttl: 75 });
+        w.messages.push({ side: me, text: isEn() ? (idleOnly ? 'ℹ No idle air wing units standing by' : 'ℹ No air wing units deployed') : (idleOnly ? 'ℹ 当前无空闲待命空天机群' : 'ℹ 当前暂无空天作战单位'), ttl: 75 });
       } else if (idleOnly) {
         w.messages.push({ side: me, text: isEn() ? 'ℹ No idle combat units standing by' : 'ℹ 当前无空闲作战部队待命', ttl: 75 });
       }
@@ -2267,35 +2271,39 @@ export class Input {
       unitClass: pickGroupVoiceClass(picked, u => w.unitDef(u)),
     });
     const now = performance.now();
-    const key = siegeOnly ? 'siege' : (airOnly ? 'air' : (idleOnly ? 'idle' : 'all'));
+    const key = artilleryOnly ? 'artillery' : (siegeOnly ? 'siege' : (airOnly ? (idleOnly ? 'airIdle' : 'air') : (idleOnly ? 'idle' : 'all')));
     if (this._lastArmyKey === key && now - (this._lastArmyKeyT || 0) < 420) {
       const cx = picked.reduce((s, u) => s + u.x, 0) / picked.length;
       const cy = picked.reduce((s, u) => s + u.y, 0) / picked.length;
       this.cam.x = cx; this.cam.y = cy;
       this.game.userCam = true;
-      this.game.minimap?.pingFocus?.(cx, cy, siegeOnly ? '#ffd858' : airOnly ? '#70f4ff' : '#66f2ff');
+      this.game.minimap?.pingFocus?.(cx, cy, (siegeOnly || artilleryOnly) ? '#ffd858' : airOnly ? '#70f4ff' : '#66f2ff');
     } else if (isEn()) {
       w.messages.push({
         side: me,
-        text: siegeOnly
-          ? `🎯 Selected ${picked.length} siege/specialist unit(s) (double-press to focus)`
-          : airOnly
-            ? `✈ Selected ${picked.length} air wing unit(s) (double-press to focus)`
-            : idleOnly
-              ? `⚔ Selected ${picked.length} idle combat unit(s)`
-              : `⚔ Selected all ${picked.length} combat units (double-press to focus)`,
+        text: artilleryOnly
+          ? `🎯 Selected ${picked.length} siege artillery unit(s) — press [D] to Siege`
+          : siegeOnly
+            ? `🎯 Selected ${picked.length} siege/specialist unit(s) (double-press to focus)`
+            : airOnly
+              ? `✈ Selected ${picked.length} ${idleOnly ? 'idle ' : ''}air wing unit(s) (double-press to focus)`
+              : idleOnly
+                ? `⚔ Selected ${picked.length} idle combat unit(s)`
+                : `⚔ Selected all ${picked.length} combat units (double-press to focus)`,
         ttl: 85,
       });
     } else {
       w.messages.push({
         side: me,
-        text: siegeOnly
-          ? `🎯 已全选 ${picked.length} 支火炮与特种单位（再按聚焦定位）`
-          : airOnly
-            ? `✈ 已全选 ${picked.length} 架空天作战机群（再按聚焦机群）`
-            : idleOnly
-              ? `⚔ 已全选 ${picked.length} 支空闲待命作战单位`
-              : `⚔ 已全选全部 ${picked.length} 支作战单位（再按聚焦主力）`,
+        text: artilleryOnly
+          ? `🎯 已专选 ${picked.length} 辆远程架设火炮 — 按 [D] 一键架设`
+          : siegeOnly
+            ? `🎯 已全选 ${picked.length} 支火炮与特种单位（再按聚焦定位）`
+            : airOnly
+              ? `✈ 已全选 ${picked.length} 架${idleOnly ? '空闲' : ''}空天作战机群（再按聚焦机群）`
+              : idleOnly
+                ? `⚔ 已全选 ${picked.length} 支空闲待命作战单位`
+                : `⚔ 已全选全部 ${picked.length} 支作战单位（再按聚焦主力）`,
         ttl: 85,
       });
     }
