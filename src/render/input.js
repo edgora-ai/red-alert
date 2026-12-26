@@ -1219,6 +1219,12 @@ export class Input {
         this.renderer?.cancelCameraFocus?.();
         if (k.startsWith('arrow')) e.preventDefault?.();
       }
+      // V145 Alt+E 一键全选全部空天作战机群（基洛夫/空天航母/武装直升机/死神/幽灵无人机，连按两次聚焦机群）
+      if (e.altKey && (k === 'e' || e.code === 'KeyE') && !this.world.observing && !this.world.replaying) {
+        this.selectArmyUnits({ airOnly: true });
+        e.preventDefault?.();
+        return;
+      }
       // V126 Alt+A / Shift+Alt+A 全选全部作战部队 / 全部空闲后备战力；Alt+I 全选全部采矿车
       if (e.altKey && (k === 'a' || e.code === 'KeyA') && !this.world.observing && !this.world.replaying) {
         this.selectArmyUnits({ idleOnly: !!e.shiftKey });
@@ -1665,17 +1671,20 @@ export class Input {
     }
   }
 
-  // V126 全军 / 全空闲后备军一键集结（Y / Alt+A 全选作战部队，Shift+Y / Shift+Alt+A 仅选空闲待命兵，连按两次聚焦主力）
-  selectArmyUnits({ idleOnly = false } = {}) {
+  // V126+V145 全军 / 全空闲后备军 / 空天机群一键集结（Y/Alt+A 全军，Shift+Y/Shift+Alt+A 空闲兵，Alt+E 全部空军，连按两次聚焦主力）
+  selectArmyUnits({ idleOnly = false, airOnly = false } = {}) {
     const w = this.world, me = w.localSide;
     const picked = w.unitsOf(me).filter(u => {
       if (!u.weapon) return false;
+      if (airOnly && !UNITS[u.type]?.fly) return false;
       if (!idleOnly) return true;
       return (!u.order || u.order.type === 'idle') && !(u.oq?.length);
     });
     if (!picked.length) {
-      if (idleOnly) {
-        w.messages.push({ side: me, text: 'ℹ 当前无空闲作战部队待命', ttl: 75 });
+      if (airOnly) {
+        w.messages.push({ side: me, text: isEn() ? 'ℹ No air wing units deployed' : 'ℹ 当前暂无空天作战单位', ttl: 75 });
+      } else if (idleOnly) {
+        w.messages.push({ side: me, text: isEn() ? 'ℹ No idle combat units standing by' : 'ℹ 当前无空闲作战部队待命', ttl: 75 });
       }
       return false;
     }
@@ -1687,19 +1696,31 @@ export class Input {
       unitClass: pickGroupVoiceClass(picked, u => w.unitDef(u)),
     });
     const now = performance.now();
-    const key = idleOnly ? 'idle' : 'all';
+    const key = airOnly ? 'air' : (idleOnly ? 'idle' : 'all');
     if (this._lastArmyKey === key && now - (this._lastArmyKeyT || 0) < 420) {
       const cx = picked.reduce((s, u) => s + u.x, 0) / picked.length;
       const cy = picked.reduce((s, u) => s + u.y, 0) / picked.length;
       this.cam.x = cx; this.cam.y = cy;
       this.game.userCam = true;
-      this.game.minimap?.pingFocus?.(cx, cy, '#66f2ff');
+      this.game.minimap?.pingFocus?.(cx, cy, airOnly ? '#70f4ff' : '#66f2ff');
+    } else if (isEn()) {
+      w.messages.push({
+        side: me,
+        text: airOnly
+          ? `✈ Selected ${picked.length} air wing unit(s) (double-press to focus)`
+          : idleOnly
+            ? `⚔ Selected ${picked.length} idle combat unit(s)`
+            : `⚔ Selected all ${picked.length} combat units (double-press to focus)`,
+        ttl: 85,
+      });
     } else {
       w.messages.push({
         side: me,
-        text: idleOnly
-          ? `⚔ 已全选 ${picked.length} 支空闲待命作战单位`
-          : `⚔ 已全选全部 ${picked.length} 支作战单位（再按聚焦主力）`,
+        text: airOnly
+          ? `✈ 已全选 ${picked.length} 架空天作战机群（再按聚焦机群）`
+          : idleOnly
+            ? `⚔ 已全选 ${picked.length} 支空闲待命作战单位`
+            : `⚔ 已全选全部 ${picked.length} 支作战单位（再按聚焦主力）`,
         ttl: 85,
       });
     }

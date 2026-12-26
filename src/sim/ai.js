@@ -6,6 +6,7 @@ import { contestRift } from './rift.js';
 import { aiUsePowers, aiContestCrate, aiUseHeroSkills, canCastPower, castPower } from './powers.js';
 import { canUseSmoke } from './teamplay.js';
 import { canHijackTarget } from './tricks.js';
+import { isMineVisibleTo } from './mines.js';
 import { nearestOpen } from './pathfind.js';
 import { isNearLandShore } from './garrison.js';
 
@@ -897,6 +898,20 @@ export class Commander {
             || Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0];
         if (pick) {
           w.issueCommand(s, { type: 'hijack', ids: [u.id], targetId: pick.id });
+          return;
+        }
+      }
+    }
+    // V145 工程师排雷反制：普通/困难 AI 发现已侦测的敌方潜伏雷场时，主动派遣空闲工程师前往安全扫雷（严守侦测视野，零作弊）
+    const seenEnemyMines = (w.mines || []).filter(m => w.hostile(s, m.side) && isMineVisibleTo(w, m, s));
+    if (seenEnemyMines.length) {
+      for (const u of engs) {
+        if (u.path) continue;
+        const nearMine = seenEnemyMines
+          .filter(m => Math.hypot(m.x - u.x, m.y - u.y) <= 18)
+          .sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0];
+        if (nearMine) {
+          w.issueCommand(s, { type: 'move', ids: [u.id], x: nearMine.x, y: nearMine.y });
           return;
         }
       }
