@@ -2134,6 +2134,24 @@ export class Renderer {
           rec.group.rotation.z = sp + susp + dmgPitch + kick * 0.085 + rumble;
           rec.group.rotation.x = sr + tRoll * 0.4 + dmgRoll + rumble * 0.5;
         }
+      } else if (e.kind === 'unit' && UNITS[e.type]?.fly && !ud.airframe) {
+        // V219: 飞行单位拟真转弯压坡侧倾（Bank Roll）+ 巡航俯冲抬头姿态
+        const heavyAir = e.type === 'kirov' || e.type === 'carrier' || e.type === 'gunship';
+        const maxBank = heavyAir ? 0.16 : 0.42;
+        const moving = !!e.path;
+        if (dt > 0) {
+          if (rec._airPrevDir !== undefined) {
+            const turnDelta = Math.atan2(Math.sin(e.dir - rec._airPrevDir), Math.cos(e.dir - rec._airPrevDir));
+            const wantBank = Math.max(-maxBank, Math.min(maxBank, (turnDelta / Math.max(0.016, dt)) * (heavyAir ? 0.06 : 0.14)));
+            rec._airBank = (rec._airBank || 0) + (wantBank - (rec._airBank || 0)) * Math.min(1, dt * 6.5);
+          }
+          rec._airPrevDir = e.dir;
+          const wantPitch = moving ? (heavyAir ? -0.04 : -0.09) : 0.01;
+          rec._airPitch = (rec._airPitch || 0) + (wantPitch - (rec._airPitch || 0)) * Math.min(1, dt * 5.0);
+        }
+        const sway = Math.sin(this.animTime * (heavyAir ? 1.5 : 2.6) + e.id) * (heavyAir ? 0.018 : 0.032);
+        rec.group.rotation.x = (rec._airBank || 0) + sway;
+        rec.group.rotation.z = (rec._airPitch || 0) + Math.cos(this.animTime * 1.9 + e.id) * 0.014;
       }
       // PR #27 泰坦重型机甲大步压地脚印与震尘
       if (e.type === 'titan' && e.path && dt > 0) {
@@ -4055,9 +4073,10 @@ export class Renderer {
         }
         const k = 1 - a;
         const fall = Math.min(1, k / 0.44);
+        const kGy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
         f._mesh.visible = fall < 1;
         if (fall < 1) {
-          f._mesh.position.set(f.x, 2.2 * (1 - fall * fall), f.y);
+          f._mesh.position.set(f.x, kGy + 2.2 * (1 - fall * fall), f.y);
           f._mesh.rotation.z = -fall * 0.95;
           f._mesh.rotation.x += this.animDt * 3.8;
           if (this.animDt > 0 && (f._fireT = (f._fireT ?? 0) - this.animDt) <= 0) {
@@ -4077,18 +4096,85 @@ export class Renderer {
           for (let i = 0; i < 34; i++) {
             const ang = Math.random() * Math.PI * 2;
             this.particles.spawn({
-              x: f.x, y: 0.4, z: f.y,
+              x: f.x, y: kGy + 0.4, z: f.y,
               vx: Math.cos(ang) * (2.2 + Math.random() * 4.2), vy: 2.6 + Math.random() * 4.2, vz: Math.sin(ang) * (2.2 + Math.random() * 4.2),
               life: 0.85, size: 0.28, sizeEnd: 0.05, col0: 0xfff0a8, col1: 0xd9260a, alpha: 0.95, grav: -6.5,
             });
           }
           const light = this.boomLights.find(l => !l.visible);
           if (light) {
-            light.position.set(f.x, 2.4, f.y);
+            light.position.set(f.x, kGy + 2.4, f.y);
             light.intensity = 34; light.distance = 26; light.visible = true; light.userData.ttl = 0.58;
           }
           this.addShake(0.88);
-          this.triggerShockwaveAt(f.x, 0.9, f.y, 1.1, 0.05);
+          this.triggerShockwaveAt(f.x, kGy + 0.9, f.y, 1.1, 0.05);
+        }
+      } else if (f.type === 'airCrash') {
+        // V219: 战机/炮艇/航母击落螺旋着火坠毁演出（坠海溅冲天水柱，坠陆炸焦土弹坑，共享几何体零泄漏）
+        if (!f._mesh) {
+          if (!this._airCrashGeo) {
+            const geo = new THREE.BoxGeometry(1.15, 0.24, 0.56);
+            geo.userData.shared = true;
+            this._airCrashGeo = geo;
+          }
+          const g = new THREE.Group();
+          const sc = f.heavy ? 1.55 : 0.92;
+          const hull = new THREE.Mesh(
+            this._airCrashGeo,
+            new THREE.MeshStandardMaterial({ color: 0x2a2422, roughness: 0.82, metalness: 0.42, emissive: 0xff4e16, emissiveIntensity: 1.5 }),
+          );
+          hull.scale.setScalar(sc);
+          g.add(hull);
+          g.rotation.y = -(f.dir || 0);
+          f._mesh = g;
+          this.scene.add(g);
+        }
+        const k = 1 - a;
+        const fall = Math.min(1, k / 0.52);
+        const drift = f.heavy ? 1.85 : 2.95;
+        const cx = f.x + Math.cos(f.dir || 0) * fall * drift;
+        const cy = f.y + Math.sin(f.dir || 0) * fall * drift;
+        const cGy = this.terrainField ? Math.max(0, this.terrainField.heightAt(cx, cy)) : 0;
+        const startAlt = Math.max(1.4, f.alt || 2.2);
+        f._mesh.visible = fall < 1;
+        if (fall < 1) {
+          f._mesh.position.set(cx, cGy + startAlt * (1 - fall * fall), cy);
+          f._mesh.rotation.x += this.animDt * (f.heavy ? 3.2 : 6.4);
+          f._mesh.rotation.z = -fall * 1.15;
+          if (this.animDt > 0 && (f._fireT = (f._fireT ?? 0) - this.animDt) <= 0) {
+            f._fireT = 0.045;
+            this.particles.spawn({
+              layer: 'smoke', x: cx, y: f._mesh.position.y, z: cy,
+              vx: (Math.random() - 0.5) * 0.4, vy: 0.9, vz: (Math.random() - 0.5) * 0.4,
+              life: 0.65, size: f.heavy ? 0.36 : 0.24, sizeEnd: f.heavy ? 0.95 : 0.62,
+              col0: 0x3b3532, col1: 0x161413, alpha: 0.68,
+            });
+            this.particles.spawn({
+              layer: 'spark', x: cx, y: f._mesh.position.y, z: cy,
+              vx: (Math.random() - 0.5) * 1.4, vy: 1.1, vz: (Math.random() - 0.5) * 1.4,
+              life: 0.34, size: 0.16, sizeEnd: 0.03, col0: 0xffe490, col1: 0xff4c12, alpha: 0.94, grav: -6.5,
+            });
+          }
+        } else if (!f._crashed) {
+          f._crashed = true;
+          const onWater = w.inBounds?.(Math.floor(cx), Math.floor(cy)) && w.tileAt(Math.floor(cx), Math.floor(cy)) === T.WATER;
+          if (onWater) {
+            this.particles.ring(cx, cy, 0.25, f.heavy ? 3.4 : 2.1, 0xbef4ff, 0.48);
+            this.particles.ring(cx, cy, 0.45, f.heavy ? 4.8 : 3.0, 0x62d6ff, 0.64);
+            for (let i = 0; i < (f.heavy ? 16 : 10); i++) {
+              const ang = (i / (f.heavy ? 16 : 10)) * Math.PI * 2;
+              this.particles.spawn({
+                layer: 'spark', x: cx + Math.cos(ang) * 0.35, y: 0.14, z: cy + Math.sin(ang) * 0.35,
+                vx: Math.cos(ang) * 1.2, vy: 3.8 + Math.random() * 2.4, vz: Math.sin(ang) * 1.2,
+                life: 0.58, size: 0.26, sizeEnd: 0.68, col0: 0xf2fdff, col1: 0x4cc9f0, alpha: 0.85, grav: -9.8,
+              });
+            }
+          } else {
+            this.particles.explosion(cx, cy, f.heavy ? 1.85 : 1.05, false);
+            this.spawnScorch(cx, cy, f.heavy ? 2.4 : 1.45);
+            this.particles.ring(cx, cy, 0.25, f.heavy ? 2.8 : 1.75, 0xff7a2e, 0.45);
+          }
+          this.addShake(f.heavy ? 0.55 : 0.26);
         }
       } else if (f.type === 'ionAim') {
         // 蓝军超武「天基离子炮」：8 束天顶激光螺旋向中心汇聚 + 双层全息锁定环

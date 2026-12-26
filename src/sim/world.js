@@ -376,6 +376,20 @@ export class World {
     if (e.type === 'kirov') {
       this.fx.push({ type: 'kirovCrash', x: e.x, y: e.y, r: UNIT_SKILLS.kirov.crashRadius, ttl: 34, max: 34 });
       splashDamage(this, e.x, e.y, { dmg: UNIT_SKILLS.kirov.crashDmg, dtype: 'shell', splash: UNIT_SKILLS.kirov.crashRadius }, { side: e.side, dead: false, id: -1 }, e.side);
+    } else if (fly && e.type !== 'drone') {
+      // V219: 战机/炮艇/航母/白隼击落后进入翻滚冒烟坠毁轨道
+      this.fx.push({
+        type: 'airCrash',
+        x: e.x,
+        y: e.y,
+        alt: e.alt ?? 2.2,
+        dir: e.dir || 0,
+        unitType: e.type,
+        side: e.side,
+        heavy: ['carrier', 'gunship'].includes(e.type),
+        ttl: 34,
+        max: 34,
+      });
     }
     // PR #31 战地油料弹药堆殉爆：先给邻近油料堆装填 0.2s 骨牌连锁引信，再释放无差别热压冲击波 + 引燃林火
     if (e.kind === 'building' && BUILDINGS[e.type]?.explosiveTrap) {
