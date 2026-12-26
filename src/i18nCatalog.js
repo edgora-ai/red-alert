@@ -332,6 +332,7 @@ export const EN_TEXT_MAP = {
   '研发中': 'Researching',
   '阵营限定': 'Faction Only',
   '全歼敌方建筑': 'All Enemy Buildings Destroyed',
+  '全歼敌方基地': 'Enemy Base Destroyed',
   '敌方基地全毁': 'Enemy Base Destroyed',
   '基地失守': 'Base Destroyed',
   '歼灭': 'Annihilation',

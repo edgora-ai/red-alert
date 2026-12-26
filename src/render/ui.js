@@ -784,6 +784,7 @@ export class UI {
     this.msgTtl = 0;
     this.alertTtl = 0;
     this.overlayShown = false;
+    this.debriefMetric = 'army';
 
     this.el = {
       credits: document.getElementById('credits'),
@@ -812,6 +813,7 @@ export class UI {
       survPerks: document.getElementById('survPerks'),
       watchReplayBtn: document.getElementById('watchReplayBtn'),
       copyReplayBtn: document.getElementById('copyReplayBtn'),
+      exportPosterBtn: document.getElementById('exportPosterBtn'),
       dockUnit: document.getElementById('dockUnit'),
       dockMeta: document.getElementById('dockMeta'),
       dockHpBar: document.getElementById('dockHpBar'),
@@ -1144,9 +1146,22 @@ export class UI {
     // P1-6 再来一局保留全部选单配置：直接用上次选择 startGame，不刷新页面
     document.getElementById('restartBtn').onclick = () => {
       this.overlayShown = false;
+      this.debriefMetric = 'army';
       this.el.overlay.classList.add('hidden');
       window.__restartGame?.();
     };
+    // V90: 战后多维度曲线图交互切换（军力 / 经济 / 击毁）
+    if (this.el.statsGrid) {
+      this.el.statsGrid.onclick = e => {
+        const tab = e.target?.closest?.('.dc-tab[data-metric]');
+        if (!tab || !this.world) return;
+        const m = tab.dataset.metric;
+        if (!m || m === this.debriefMetric) return;
+        this.debriefMetric = m;
+        this.sound?.play?.({ type: 'click' });
+        this.el.statsGrid.innerHTML = resultTable(this.world, this.debriefMetric);
+      };
+    }
 
     // 设置面板
     const gear = document.getElementById('gearBtn');
@@ -2100,7 +2115,7 @@ export class UI {
           : `进入下一幕 · ${nm.act}《${nm.name}》 →`;
       }
     }
-    this.el.statsGrid.innerHTML = resultTable(w);
+    this.el.statsGrid.innerHTML = resultTable(w, this.debriefMetric || 'army');
   }
 
   updateSurvival() {

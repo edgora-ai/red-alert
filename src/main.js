@@ -24,6 +24,7 @@ import { OnboardingCoach } from './render/onboarding.js';
 import { Minimap } from './render/minimap.js';
 import { Input } from './render/input.js';
 import { UI, describeMode } from './render/ui.js';
+import { exportBattlePosterPng } from './render/scoreboard.js';
 import { showDeployment } from './render/deployment.js';
 import { waitTerrainAssets } from './render/terrain.js';
 import { preloadModels } from './render/assetLoader.js';
@@ -1042,6 +1043,18 @@ document.getElementById('importReplayBtn')?.addEventListener('click', () => {
 });
 document.getElementById('watchReplayBtn')?.addEventListener('click', () => { if (lastFinishedReplay) startReplay(lastFinishedReplay); });
 document.getElementById('copyReplayBtn')?.addEventListener('click', () => { if (lastFinishedReplay) copyReplayShareCode(lastFinishedReplay); });
+document.getElementById('exportPosterBtn')?.addEventListener('click', () => {
+  if (!world) return;
+  const replayCode = lastFinishedReplay ? encodeReplayCode(lastFinishedReplay) : '';
+  exportBattlePosterPng(world, { en: isEn(), replayCode });
+  sound?.play?.({ type: 'select', heavy: true });
+  const btn = document.getElementById('exportPosterBtn');
+  if (btn) {
+    const prev = btn.textContent;
+    btn.textContent = isEn() ? '✓ PNG EXPORTED' : '✓ 已导出战报 PNG';
+    setTimeout(() => { btn.textContent = isEn() ? dict('en').exportPosterBtn : dict('zh').exportPosterBtn || prev; }, 2200);
+  }
+});
 if (rpPlayBtn) rpPlayBtn.onclick = () => { game.paused = !game.paused; syncReplayBar(); };
 if (rpSpeedBtn) rpSpeedBtn.onclick = () => { replaySpeedIdx = (replaySpeedIdx + 1) % REPLAY_SPEEDS.length; syncReplayBar(); };
 if (rpScrub) {
