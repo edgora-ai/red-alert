@@ -359,6 +359,7 @@
   left: 8px;
 }
 #minimap { border-radius: 1px; border: 1px solid rgba(90, 232, 255, 0.22); }
+#minimap.aiming { cursor: crosshair; }
 
 #selinfo {
   font-size: 11px;

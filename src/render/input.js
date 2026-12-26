@@ -1065,6 +1065,7 @@ export class Input {
     if (!target) return;
     this.cam.x = target.x; this.cam.y = target.y;
     this.game.userCam = true;
+    this.game.minimap?.pingFocus?.(target.x, target.y, '#66f2ff');
   }
 
   // V73 职业 RTS 编队绑定：有单位优先编单位，纯选建筑（兵营/战车工厂/基地/雷达）亦可绑入 1..9 热键！
@@ -1153,6 +1154,7 @@ export class Input {
         this.cam.x = sel2.reduce((s, u) => s + u.x, 0) / sel2.length;
         this.cam.y = sel2.reduce((s, u) => s + u.y, 0) / sel2.length;
         this.game.userCam = true;
+        this.game.minimap?.pingFocus?.(this.cam.x, this.cam.y, '#66f2ff');
       }
     }
     this.lastGroup = k;
@@ -1502,6 +1504,7 @@ export class Input {
             const a = spots[this.alertCycle];
             this.cam.x = a.x; this.cam.y = a.y;
             this.game.userCam = true;
+            this.game.minimap?.pingFocus?.(a.x, a.y, '#ff6e52');
           }
           e.preventDefault();
           break;
@@ -1522,6 +1525,7 @@ export class Input {
                 this.cam.x = bm.x;
                 this.cam.y = bm.y;
                 this.game.userCam = true;
+                this.game.minimap?.pingFocus?.(bm.x, bm.y, '#ffd85e');
                 this.sound?.play?.({ type: 'select' });
               } else {
                 w.messages.push({ side: w.localSide, text: `📍 镜头书签 #${digit} 未设（Shift+Alt+${digit} 保存当前视角）`, ttl: 110 });
@@ -1643,6 +1647,7 @@ export class Input {
     const attacking = this.superTarget || this.attackMove || this.patrolMode || (armed && this.hoverEnemy) || intentCur === 'attack';
     this.cv.classList.toggle('cursor-attack', !!attacking);
     this.cv.classList.toggle('cursor-super', !!this.superTarget || !!this.game.powerTarget || this.game.blinkTarget || this.game.novaTarget || intentCur === 'special');
+    if (this.game) this.game.aimCursor = !!(this.attackMove || this.patrolMode || this.reverseMode);
   }
 
   updateCamera(dt) {
