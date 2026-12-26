@@ -776,6 +776,10 @@ export function translateZhToEn(text) {
   if (mEngFix) return `🔧 Engineer emergency-repaired ${enItemByZh(mEngFix[1])} (+${mEngFix[2]} HP)`;
   const mRepAll = text.match(/^🔧 已启动 (\d+) 座受损建筑全基地同步抢修$/);
   if (mRepAll) return `🔧 Base-wide repair started on ${mRepAll[1]} damaged structure(s)!`;
+  const mLowPwrHog = text.match(/^电力不足！缺口 (\d+)（需求(\d+)\/供应(\d+)），耗电大头：(.+?)（-(\d+)）——补电厂恢复$/);
+  if (mLowPwrHog) return `⚠ Low Power -${mLowPwrHog[1]} (${mLowPwrHog[2]}/${mLowPwrHog[3]}) · Top drain: ${enItemByZh(mLowPwrHog[4])} (-${mLowPwrHog[5]}) — build Power Plant!`;
+  const mLowPwr = text.match(/^电力不足！缺口 (\d+)（需求(\d+)\/供应(\d+)）——补电厂恢复$/);
+  if (mLowPwr) return `⚠ Low Power -${mLowPwr[1]} (${mLowPwr[2]}/${mLowPwr[3]}) — build Power Plant to restore!`;
   const mAirSpot = text.match(/^⚠ 侦测到敌方(.+?)！部署防空火力！$/);
   if (mAirSpot) return `⚠ Hostile ${enItemByZh(mAirSpot[1])} detected! Deploy anti-air defenses!`;
   const mRemnant = text.match(/^📍 敌军残部位置已标定（小地图红圈），(.+)！$/);

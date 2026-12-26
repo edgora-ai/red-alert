@@ -710,25 +710,25 @@ export function buildAimBannerData(world, game, input = null, en = false) {
     const valid = syn ? syn.valid : (!mt || world.canPlace(me, placing, mt.tx, mt.ty));
     const tags = [];
     if (syn?.prismLinks?.length) {
-      tags.push(en ? `✦ Relay ×${syn.prismLinks.length} (+${syn.prismBonusPct}% DMG)` : `✦ 串联 ×${syn.prismLinks.length} (+${syn.prismBonusPct}%伤)`);
+      tags.push(en ? `✦ Relay ×${syn.prismLinks.length} (+${syn.prismBonusPct}%)` : `✦ 串联×${syn.prismLinks.length}(+${syn.prismBonusPct}%)`);
     }
     if (syn?.oreLink) {
       tags.push(en
         ? `⛏ Ore ${syn.oreLink.d}t (${syn.oreLink.optimal ? 'Optimal' : 'Far'})`
-        : `⛏ 距矿 ${syn.oreLink.d}格(${syn.oreLink.optimal ? '黄金位' : '偏远'})`);
+        : `⛏ 矿距 ${syn.oreLink.d}格(${syn.oreLink.optimal ? '佳' : '远'})`);
     }
     if (syn?.highGround) {
-      tags.push(en ? '⛰ High Ground (+15% RNG)' : '⛰ 高地 (+15%射程)');
+      tags.push(en ? '⛰ High Ground +15%' : '⛰ 高地+15%射程');
     }
     if (syn?.overchargeLinks?.length) {
-      tags.push(en ? '⚡ Overcharge +35%' : '⚡ 超频充能 +35%');
+      tags.push(en ? '⚡ Boost +35%' : '⚡ 超频+35%');
     }
     if (syn?.power?.restoresPower) {
-      tags.push(en ? `⚡ RESTORES POWER (${syn.power.newDemand}/${syn.power.newSupply})` : `⚡ 恢复供电 (${syn.power.newDemand}/${syn.power.newSupply})`);
+      tags.push(en ? `⚡ Restores Power (${syn.power.newDemand}/${syn.power.newSupply})` : `⚡ 恢复供电(${syn.power.newDemand}/${syn.power.newSupply})`);
     } else if (syn?.power?.willLow && syn.power.delta < 0) {
-      tags.push(en ? `⚠ LOW POWER (${syn.power.newDemand}/${syn.power.newSupply}⚡)` : `⚠ 落基将缺电 (${syn.power.newDemand}/${syn.power.newSupply}⚡)`);
+      tags.push(en ? `⚠ Low Pwr ${syn.power.newDemand}/${syn.power.newSupply}⚡` : `⚠ 缺电 ${syn.power.newDemand}/${syn.power.newSupply}⚡`);
     } else if (syn?.power?.delta > 0) {
-      tags.push(en ? `⚡ Grid +${syn.power.delta} (${syn.power.newDemand}/${syn.power.newSupply})` : `⚡ 电网 +${syn.power.delta} (${syn.power.newDemand}/${syn.power.newSupply})`);
+      tags.push(en ? `⚡ +${syn.power.delta} (${syn.power.newDemand}/${syn.power.newSupply})` : `⚡ +${syn.power.delta}(${syn.power.newDemand}/${syn.power.newSupply})`);
     }
     const powerWarn = !!(valid && syn?.power?.willLow && syn.power.delta < 0);
     const badge = !valid

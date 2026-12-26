@@ -1073,6 +1073,7 @@
   #diffBadge.show, .rate-pill { display: none; }
   #quickBuild { bottom: calc(max(16px, 3.5%) + 76px); }
 }
+#fpsBadge { white-space: nowrap; flex-shrink: 0; }
 @media (max-width: 900px), (max-height: 520px) {
   .debrief-card { padding: 14px 16px; gap: 10px; }
   .debrief-kpis { grid-template-columns: repeat(2, 1fr); gap: 6px; }

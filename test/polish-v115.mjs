@@ -58,11 +58,11 @@ test('V115: collectAimBanner surfaces bilingual placement telemetry with zero EN
   const game = { mouseTile: { tx: yard.tx + 6, ty: yard.ty } };
   const enBanner = buildAimBannerData(w, game, null, true);
   assert.ok(enBanner && enBanner.mode === 'place');
-  assert.match(enBanner.badge, /Relay ×1 \(\+40% DMG\)/);
-  assert.match(enBanner.badge, /LOW POWER/);
+  assert.match(enBanner.badge, /Relay ×1 \(\+40%\)/);
+  assert.match(enBanner.badge, /Low Pwr/);
   assert.ok(!HAS_CJK.test(enBanner.title) && !HAS_CJK.test(enBanner.badge) && !HAS_CJK.test(enBanner.hint), `EN placement banner zero CJK: ${JSON.stringify(enBanner)}`);
 
   const zhBanner = buildAimBannerData(w, game, null, false);
-  assert.match(zhBanner.badge, /串联 ×1/);
-  assert.match(zhBanner.badge, /落基将缺电/);
+  assert.match(zhBanner.badge, /串联×1/);
+  assert.match(zhBanner.badge, /缺电/);
 });
