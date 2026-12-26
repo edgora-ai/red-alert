@@ -42,6 +42,7 @@ import { preloadModels } from './render/assetLoader.js';
 import { getQualityPreset, resolveQualityTier, loadUserSettings, saveUserSettings, toggleFullscreen } from './platform.js';
 import { applyDomLanguage, dict, getLang, isEn, locMapName, locModeName, locText, refreshHelpManual, setLang } from './i18n.js';
 import { DEFAULT_KEYBINDS, KEYBIND_META, KEYBIND_PRESETS, PRO_CHORD_SHORTCUTS, isValidBindKey, loadKeybinds, rebindAction, saveKeybinds } from './keybinds.js';
+import { loadLobbyPrefs, saveLobbyPrefs } from './lobbyPrefs.js';
 import { Sound } from './audio.js';
 
 const params = new URLSearchParams(location.search);
@@ -464,6 +465,18 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
     })
     : null;
   game.diff = diffSel;
+  if (!restored && !dailyChallenge && !isDemo && !isHeadless) {
+    saveLobbyPrefs({
+      mode: modeKey,
+      map: mapKey,
+      diff: diffSel,
+      fund: String(fund),
+      grace: String(graceMul),
+      faction: humanSeat?.faction === 'enemy' ? 'enemy' : 'player',
+      rival: document.querySelector('.rival-btn[data-rival].active')?.dataset.rival || 'auto',
+      mutators: selectedMutators,
+    });
+  }
   const { ai } = bindWorldSubsystems(builtMatch, { restored, mission, modeKey, isReplay: false });
   if (world.observing) return;
   if (world.dailyChallenge) {
@@ -905,6 +918,33 @@ if (copySeedBtn) {
     setTimeout(() => { copySeedBtn.textContent = dict().copySeedBtn; }, 2200);
   };
 }
+// V161 恢复上次遭遇战大厅偏好（URL 分享参数拥有最高优先级，绝不干扰确定性种子链接或自动化实机测试）
+const savedPrefs = (!isDemo && !params.has('ff') && !isHeadless) ? loadLobbyPrefs() : {};
+if (savedPrefs.mode && document.querySelector(`.mode-btn[data-mode="${savedPrefs.mode}"]`)) {
+  document.querySelector(`.mode-btn[data-mode="${savedPrefs.mode}"]`).click();
+}
+if (savedPrefs.diff && document.querySelector(`.diff-btn[data-diff="${savedPrefs.diff}"]`)) {
+  document.querySelector(`.diff-btn[data-diff="${savedPrefs.diff}"]`).click();
+}
+if (savedPrefs.map && document.querySelector(`.map-btn[data-map="${savedPrefs.map}"]`)) {
+  document.querySelector(`.map-btn[data-map="${savedPrefs.map}"]`).click();
+}
+if (savedPrefs.fund && document.querySelector(`.fund-btn[data-fund="${savedPrefs.fund}"]`)) {
+  document.querySelector(`.fund-btn[data-fund="${savedPrefs.fund}"]`).click();
+}
+if (savedPrefs.grace && document.querySelector(`.grace-btn[data-grace="${savedPrefs.grace}"]`)) {
+  document.querySelector(`.grace-btn[data-grace="${savedPrefs.grace}"]`).click();
+}
+if (savedPrefs.faction && document.querySelector(`.faction-btn[data-faction="${savedPrefs.faction}"]`)) {
+  document.querySelector(`.faction-btn[data-faction="${savedPrefs.faction}"]`).click();
+}
+if (savedPrefs.mutators?.length) {
+  for (const id of savedPrefs.mutators) {
+    const b = document.querySelector(`.mut-btn[data-mut="${id}"]`);
+    if (b) { b.classList.add('active'); b.setAttribute('aria-pressed', 'true'); }
+  }
+  updateRules();
+}
 const modeParam = params.get('mode');
 const missionParam = params.get('mission');
 if (missionParam && document.querySelector(`.mission-btn[data-mission="${missionParam}"]`)) {
@@ -963,7 +1003,7 @@ if (mutParam.length) {
   }
   updateRules();
 }
-const rivalParam = params.get('rival');
+const rivalParam = params.get('rival') || savedPrefs.rival;
 if (rivalParam && document.querySelector(`.rival-btn[data-rival="${rivalParam}"]`)) {
   document.querySelector(`.rival-btn[data-rival="${rivalParam}"]`).click();
 }
