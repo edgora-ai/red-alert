@@ -378,6 +378,29 @@ function reticleTexture() {
   return tex;
 }
 
+// V261: 建筑供电/断电/EMP 瘫痪 3D 顶置菱形警示信标参数解算（严守迷雾隐私：仅己方/友军/观战显低电与手动断电，EMP 瘫痪敌我皆可见）
+export function computeBuildingPowerAlertSpec(w, e) {
+  if (!w || !e || e.dead || e.kind !== 'building') return null;
+  if ((e.stun || 0) > 0) {
+    return { kind: 'emp', colorHex: 0x5ef6ff, pulseHz: 11.0, bobAmp: 0.10 };
+  }
+  const canSeeInternal = !!(w.spectating || w.replaying || (w.allied ? w.allied(w.localSide, e.side) : e.side === w.localSide));
+  if (!canSeeInternal) return null;
+  if (e.poweredOff) {
+    return { kind: 'powered_off', colorHex: 0x8ea4ba, pulseHz: 2.2, bobAmp: 0.03 };
+  }
+  const def = BUILDINGS[e.type];
+  const needsPower = !!e.weapon || ((def?.power || 0) < 0 && e.type !== 'yard');
+  if (!needsPower || (e.overcharged || 0) > 0) return null;
+  if ((w.powerSabotage?.[e.side] || 0) > 0) {
+    return { kind: 'sabotage', colorHex: 0xff3b30, pulseHz: 12.0, bobAmp: 0.11 };
+  }
+  if (w.power?.[e.side]?.low) {
+    return { kind: 'low_power', colorHex: 0xffa62b, pulseHz: 7.5, bobAmp: 0.08 };
+  }
+  return null;
+}
+
 // V256: 战斗破甲易伤（Armor Shred ×1-3 熔裂碎弧，满 3 层猩红爆闪提示可引爆破甲）与步兵火力压制（Suppressed 琥珀压制弧）3D 参数解算
 export function computeDebuffVisualSpec(e) {
   if (!e || e.dead || e.kind !== 'unit') return null;
@@ -2051,6 +2074,7 @@ export class Renderer {
           if (rec.crippleRing) rec.crippleRing.visible = false;
           if (rec.upgradeAura) rec.upgradeAura.visible = false;
           if (rec.debuffRing) rec.debuffRing.visible = false;
+          if (rec.powerWarnBeacon) rec.powerWarnBeacon.visible = false;
           if (rec.stealthRing) rec.stealthRing.visible = false;
           if (rec.targetLock) rec.targetLock.visible = false;
           if (rec.airShadow) rec.airShadow.visible = false;
@@ -3254,6 +3278,48 @@ export class Renderer {
       } else if (rec.debuffRing) {
         rec.debuffRing.visible = false;
       }
+      // V261 建筑低电/破坏断电/EMP 瘫痪/手动待机 3D 顶置菱形警示信标（共享几何体零显存泄漏）
+      if (e.kind === 'building') {
+        const pwSpec = computeBuildingPowerAlertSpec(w, e);
+        if (pwSpec) {
+          if (!rec.powerWarnBeacon) {
+            const pGeos = this._getPowerWarnGeos();
+            const bg = new THREE.Group();
+            const diaMat = new THREE.MeshBasicMaterial({
+              color: pwSpec.colorHex, transparent: true, opacity: 0.88,
+              blending: THREE.AdditiveBlending, depthWrite: false,
+            });
+            const dia = new THREE.Mesh(pGeos.diamond, diaMat);
+            dia.renderOrder = 16;
+            const haloMat = new THREE.MeshBasicMaterial({
+              color: pwSpec.colorHex, transparent: true, opacity: 0.65,
+              side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+            });
+            const halo = new THREE.Mesh(pGeos.halo, haloMat);
+            halo.rotation.x = -Math.PI / 2;
+            halo.renderOrder = 15;
+            bg.add(dia, halo);
+            bg.userData = { dia, halo, diaMat, haloMat };
+            rec.powerWarnBeacon = bg;
+            this.scene.add(bg);
+          }
+          const pu = rec.powerWarnBeacon.userData;
+          const pulse = 0.5 + 0.5 * Math.sin(this.animTime * pwSpec.pulseHz + e.id);
+          const lift = rec.topY + 0.58 + Math.sin(this.animTime * 4.5 + e.id) * pwSpec.bobAmp;
+          rec.powerWarnBeacon.visible = true;
+          rec.powerWarnBeacon.position.set(e.x, groundY + lift, e.y);
+          pu.dia.rotation.y = this.animTime * 2.6 + e.id;
+          pu.dia.scale.setScalar(0.92 + pulse * 0.18);
+          pu.diaMat.color.setHex(pwSpec.colorHex);
+          pu.diaMat.opacity = (pwSpec.kind === 'powered_off' ? 0.52 : 0.72) + pulse * 0.26;
+          pu.halo.rotation.z = -this.animTime * 1.8;
+          pu.halo.scale.setScalar(0.95 + pulse * 0.28);
+          pu.haloMat.color.setHex(pwSpec.colorHex);
+          pu.haloMat.opacity = (pwSpec.kind === 'powered_off' ? 0.30 : 0.50) + pulse * 0.34;
+        } else if (rec.powerWarnBeacon) {
+          rec.powerWarnBeacon.visible = false;
+        }
+      }
       // M5 空降演出：伞兵/补给增援自高空张伞缓降，落地收伞
       if (e.kind === 'unit' && e.drop > 0) {
         const k = e.drop / (e.maxDrop || 32);
@@ -4100,6 +4166,10 @@ export class Renderer {
     if (rec.debuffRing) {
       this.scene.remove(rec.debuffRing);
       this.disposeModel(rec.debuffRing);
+    }
+    if (rec.powerWarnBeacon) {
+      this.scene.remove(rec.powerWarnBeacon);
+      this.disposeModel(rec.powerWarnBeacon);
     }
     if (rec.stealthRing) {
       this.scene.remove(rec.stealthRing);
@@ -7214,6 +7284,17 @@ export class Renderer {
   }
 
   // V216: 超级武器基地 3D 实景充能光柱与反向自转电容环（严守战争迷雾，零泄漏共享几何体池）
+  _getPowerWarnGeos() {
+    if (!this._powerWarnGeos) {
+      const diamond = new THREE.OctahedronGeometry(0.24, 0);
+      const halo = new THREE.RingGeometry(0.32, 0.44, 4);
+      diamond.userData.shared = true;
+      halo.userData.shared = true;
+      this._powerWarnGeos = { diamond, halo };
+    }
+    return this._powerWarnGeos;
+  }
+
   _getDebuffRingGeos() {
     if (!this._debuffRingGeos) {
       const arc = new THREE.RingGeometry(0.88, 1.04, 8, 1, 0, Math.PI * 0.46);
