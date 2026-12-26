@@ -4,7 +4,7 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { T, TICK_RATE, UNITS, BUILDINGS, UPGRADES, WEAPONS, ECON, POWERS, TERRAIN_RULES, buildTicks } from '../config.js';
 import { getLang } from '../i18n.js';
-import { visibleToPlayer } from '../sim/visibility.js';
+import { visibleToPlayer, hasFullVision, isMirageDisguisedTree } from '../sim/visibility.js';
 import { effectiveRange } from '../sim/combat.js';
 import { entityOnHighGround } from '../sim/terrainOps.js';
 import { cargoUsed } from '../sim/garrison.js';
@@ -1724,7 +1724,8 @@ export class Renderer {
         this.meshMap.delete(e.id);
         rec = null;
       }
-      if (!visibleToPlayer(w, e) || (e.kind === 'unit' && !this.unitBatches.inView(e))) {
+      const mirageDecoy = isMirageDisguisedTree(w, e);
+      if ((!visibleToPlayer(w, e) && !mirageDecoy) || (e.kind === 'unit' && !this.unitBatches.inView(e))) {
         if (rec) {
           rec.group.visible = false;
           if (rec.ring) rec.ring.visible = false;
@@ -1735,6 +1736,9 @@ export class Renderer {
           if (rec.airShadow) rec.airShadow.visible = false;
           if (rec.auraRing) rec.auraRing.visible = false;
           if (rec.bossRing) rec.bossRing.visible = false;
+          if (rec.vetRing) rec.vetRing.visible = false;
+          if (rec.siegeRing) rec.siegeRing.visible = false;
+          if (rec.buildFx?.group) rec.buildFx.group.visible = false;
           if (rec.statusBadge) rec.statusBadge.visible = false;
           rec.health = rec.hitTime = rec.shownChip = undefined;
         }
@@ -1866,6 +1870,29 @@ export class Renderer {
             this.particles?.buildDust?.(e.x, e.y, Math.max(e.w, e.h) * 0.55);
           }
         }
+      }
+      if (mirageDecoy) {
+        const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(e.x, e.y)) : 0;
+        const mud = rec.group.userData;
+        rec.group.visible = true;
+        rec.group.position.set(e.x, gy, e.y);
+        if (mud.treeGroup) mud.treeGroup.visible = true;
+        if (mud.tankGroup) mud.tankGroup.visible = false;
+        rec.cloaked = true;
+        if (rec.bar) rec.bar.visible = false;
+        if (rec.chev) rec.chev.visible = false;
+        if (rec.ring) rec.ring.visible = false;
+        if (rec.armorArc) rec.armorArc.visible = false;
+        if (rec.crippleRing) rec.crippleRing.visible = false;
+        if (rec.stealthRing) rec.stealthRing.visible = false;
+        if (rec.targetLock) rec.targetLock.visible = false;
+        if (rec.airShadow) rec.airShadow.visible = false;
+        if (rec.auraRing) rec.auraRing.visible = false;
+        if (rec.bossRing) rec.bossRing.visible = false;
+        if (rec.vetRing) rec.vetRing.visible = false;
+        if (rec.siegeRing) rec.siegeRing.visible = false;
+        if (rec.statusBadge) rec.statusBadge.visible = false;
+        continue;
       }
       rec.group.visible = true;
       const ud = rec.group.userData;
@@ -2819,7 +2846,7 @@ export class Renderer {
           this.scene.add(m);
         }
         rec.siegeRing.visible = true;
-        rec.siegeRing.position.set(e.x, 0.055, e.y);
+        rec.siegeRing.position.set(e.x, groundY + 0.055, e.y);
         rec.siegeRing.rotation.z = this.animTime * 0.35;
       } else if (rec.siegeRing) {
         rec.siegeRing.visible = false;
@@ -3523,7 +3550,7 @@ export class Renderer {
     }
     const w = this.world;
     const tileSeen = (x, y) => {
-      if (w.observing || w.replaying) return true;
+      if (hasFullVision(w)) return true;
       const tx = Math.floor(x), ty = Math.floor(y);
       return w.inBounds(tx, ty) && w.fog[w.idx(tx, ty)] === 2;
     };
@@ -3531,7 +3558,7 @@ export class Renderer {
     let pi = 0;
     const trailLive = new Set();
     for (const p of list) {
-      const pVisible = w.observing || w.replaying || !w.hostile(w.localSide, p.side) || tileSeen(p.x, p.y);
+      const pVisible = hasFullVision(w) || !w.hostile(w.localSide, p.side) || tileSeen(p.x, p.y);
       if (!pVisible) {
         const existing = this.projMeshMap.get(p);
         if (existing) existing.visible = false;
@@ -3564,7 +3591,7 @@ export class Renderer {
       if (!frozen) f.ttl -= f.ttl === f.max ? Math.min(1, this.animDt * 60) : this.animDt * 60;
       const a = Math.max(0, Math.min(1, f.ttl / f.max));
       // 默认拒绝式战争迷雾过滤：除全局超武与己方特效外，所有空间特效均严守战争迷雾，彻底杜绝黑雾透视敌方开火/爆炸/造兵/埋雷
-      if (!w.observing && !w.replaying) {
+      if (!hasFullVision(w)) {
         const isGlobal = f.type === 'nukeAim' || f.type === 'nukeHit' || f.type === 'ionAim' || f.type === 'ionHit' || f.type === 'weatherShift' || (f.type === 'pulse' && f.side === 'neutral');
         const isFriendly = !!(f.side && w.allied(w.localSide, f.side));
         if (!isGlobal && !isFriendly) {
@@ -7050,7 +7077,7 @@ export class Renderer {
     const groundAt = (x, y) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, y)) : 0);
     for (const c of w.smokeClouds || []) {
       const tx = Math.floor(c.x), ty = Math.floor(c.y);
-      const seen = w.observing || w.replaying || (c.side && w.allied(w.localSide, c.side))
+      const seen = hasFullVision(w) || (c.side && w.allied(w.localSide, c.side))
         || (w.inBounds(tx, ty) && w.fog[w.idx(tx, ty)] === 2);
       if (!seen) continue;
       live.add(c.id);
@@ -7107,12 +7134,12 @@ export class Renderer {
     }
     // PR #36 F4 精导空袭 / 喀秋莎饱和炮击地面收缩预警圈（敌方打击点仅在可见区或己方目标区显示，绝不透视黑雾）
     const tileSeen = (x, y) => {
-      if (w.observing || w.replaying) return true;
+      if (hasFullVision(w)) return true;
       const tx = Math.floor(x), ty = Math.floor(y);
       return w.inBounds(tx, ty) && w.fog[w.idx(tx, ty)] === 2;
     };
     for (const st of w.airStrikes || []) {
-      if (!(w.observing || w.replaying) && w.hostile(w.localSide, st.side) && !tileSeen(st.x, st.y)) continue;
+      if (!hasFullVision(w) && w.hostile(w.localSide, st.side) && !tileSeen(st.x, st.y)) continue;
       const maxD = st.maxDelay || (st.kind === 'barrage' ? 58 : 34);
       const frac = 1 - Math.min(1, Math.max(0, (st.delay ?? 0) / maxD));
       alerts.push({ x: st.x, y: st.y, r: Math.max(1.4, st.splash || 2.2), frac });
@@ -7122,7 +7149,7 @@ export class Renderer {
     for (const p of w.projectiles || []) {
       if (!heavyWep.has(p.weapon)) continue;
       if (!w.spectating && !w.hostile(w.localSide, p.side)) continue;
-      if (!(w.observing || w.replaying) && !tileSeen(p.x, p.y) && !tileSeen(p.tx, p.ty)) continue;
+      if (!hasFullVision(w) && !tileSeen(p.x, p.y) && !tileSeen(p.tx, p.ty)) continue;
       const splash = WEAPONS[p.weapon]?.splash || 1.2;
       const frac = 1 - Math.min(1, Math.hypot(p.tx - p.x, p.ty - p.y) / Math.max(0.5, p.totalDist || 1));
       alerts.push({ x: p.tx, y: p.ty, r: Math.max(1.1, splash), frac });
@@ -7131,7 +7158,7 @@ export class Renderer {
     // V47/V48 旗舰 / Boss 地面红色蓄力预警圈（1.8s 收缩读条 + 世界坐标倒计时与可打断标签）
     for (const e of w.entities.values()) {
       if (e.dead || e.kind !== 'unit' || !e.telegraph) continue;
-      if (!(w.observing || w.replaying) && !visibleToPlayer(w, e)) continue;
+      if (!hasFullVision(w) && !visibleToPlayer(w, e)) continue;
       const tg = e.telegraph;
       const frac = 1 - Math.min(1, Math.max(0, tg.ttl / Math.max(1, tg.max || 54)));
       const remSec = Math.max(0.1, tg.ttl / TICK_RATE).toFixed(1);
@@ -7420,7 +7447,7 @@ export class Renderer {
     const liveFires = new Set();
     let fireSumX = 0, fireSumY = 0, fireSumZ = 0, fireCount = 0;
     for (const f of w.wildfires || []) {
-      const seen = w.observing || w.replaying || (w.inBounds(f.tx, f.ty) && w.fog[w.idx(f.tx, f.ty)] === 2);
+      const seen = hasFullVision(w) || (w.inBounds(f.tx, f.ty) && w.fog[w.idx(f.tx, f.ty)] === 2);
       if (!seen) continue;
       liveFires.add(f.key);
       let g = this.wildfireMeshes.get(f.key);
@@ -7513,7 +7540,7 @@ export class Renderer {
         this._unitPassT = 0.42;
         for (const u of w.entities.values()) {
           if (u.dead || u.kind !== 'unit' || !u.path) continue;
-          if (!(w.observing || w.replaying) && !visibleToPlayer(w, u)) continue;
+          if (!hasFullVision(w) && !visibleToPlayer(w, u)) continue;
           const ud = UNITS[u.type];
           if (!ud || ud.fly || ud.inf) continue;
           if (!lctx.isNearCam(u.x, u.y, 26)) continue;

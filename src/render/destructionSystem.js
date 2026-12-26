@@ -11,6 +11,7 @@ import { isHeroSharedTexture } from './heroModels.js';
 import { canCombatUnitScrap } from '../sim/tricks.js';
 import { spawnCookoffJet } from './weaponVfx.js';
 import { applyWorldFog } from './terrain.js';
+import { hasFullVision } from '../sim/visibility.js';
 
 function disposeGroupClean(scene, g) {
   if (!g) return;
@@ -69,7 +70,7 @@ export class WreckManager {
     }
     const liveWrecks = new Set();
     for (const wk of world.wrecks || []) {
-      const seen = world.observing || world.replaying || world.fog[world.idx(Math.floor(wk.x), Math.floor(wk.y))] === 2;
+      const seen = hasFullVision(world) || world.fog[world.idx(Math.floor(wk.x), Math.floor(wk.y))] === 2;
       if (!seen) continue;
       liveWrecks.add(wk.id);
       let m = this.meshes.get(wk.id);

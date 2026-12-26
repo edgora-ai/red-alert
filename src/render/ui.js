@@ -24,7 +24,7 @@ import { cargoUsed } from '../sim/garrison.js';
 import { canUseSmoke } from '../sim/teamplay.js';
 import { unitCallsign, unitServiceRecord } from './livingWorld.js';
 import { unitPersona } from '../sim/chronicle.js';
-import { visibleToPlayer } from '../sim/visibility.js';
+import { visibleToPlayer, hasFullVision } from '../sim/visibility.js';
 import { EN_ITEMS, EN_POWERS } from '../i18nCatalog.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../keybinds.js';
 
@@ -297,7 +297,7 @@ export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
     const sec = Math.ceil(e.ironCurtain / TICK_RATE);
     tags.push({ text: en ? `🛡 Iron Curtain ${sec}s (-70%)` : `🛡 铁幕减伤 ${sec}s (-70%)`, warn: true });
   }
-  const showInternal = !!(world.observing || world.spectating || world.replaying || world.allied(me, e.side));
+  const showInternal = !!(hasFullVision(world) || world.allied(me, e.side));
   if (e.kind === 'building' && e.prodPaused && !e.poweredOff && showInternal) {
     tags.push({ text: en ? '⏸ On Hold' : '⏸ 生产暂挂', warn: true });
   }
@@ -444,7 +444,7 @@ export function resolveSuperTimerTarget(world, side) {
   const blds = world.buildingsOf(side);
   const anchor = blds.find(b => b.type === 'radar') || blds.find(b => b.type === 'yard') || blds[0];
   if (!anchor) return null;
-  const isObs = !!(world.observing || world.replaying);
+  const isObs = hasFullVision(world);
   if (!isObs && !world.allied(world.localSide, side) && !visibleToPlayer(world, anchor)) return null;
   return { action: 'focus', x: anchor.x, y: anchor.y, id: anchor.id };
 }
@@ -520,7 +520,7 @@ export function collectActiveBoss(world, side = world?.localSide, en = false) {
   for (const e of world.entities.values()) {
     if (e.dead || e.kind !== 'unit' || !world.hostile(side, e.side)) continue;
     if (!e.isBoss && !(e.bossPhase >= 2) && !e.telegraph) continue;
-    if (!(world.observing || world.replaying) && !visibleToPlayer(world, e)) continue;
+    if (!hasFullVision(world) && !visibleToPlayer(world, e)) continue;
     const score = (e.telegraph ? 4000 : 0) + ((e.bossPhase || 0) >= 2 ? 2000 : 0) + (e.isBoss ? 1000 : 0) + (e.maxHp || 0);
     if (score > bestScore) { bestScore = score; best = e; }
   }
@@ -1618,7 +1618,7 @@ export function computeBuildGridCardMeta(world, side = world?.localSide) {
 // V175 纯函数：构建城市堡垒驻军 / 两栖气垫艇载员单兵清单芯片（严守战争迷雾，支持一键单兵撤离/卸载）
 export function buildPassengerChips(world, e, en = false) {
   if (!world || !e || e.dead) return [];
-  if (!world.observing && !world.replaying && !world.allied(world.localSide, e.side)) return [];
+  if (!hasFullVision(world) && !world.allied(world.localSide, e.side)) return [];
   const list = e.kind === 'building' ? e.garrison : e.cargo;
   if (!list?.length) return [];
   return list.map((snap, index) => {

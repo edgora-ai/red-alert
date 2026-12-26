@@ -6,7 +6,7 @@ import {
 import { mulberry32, dist, clamp } from './util.js';
 import { findPath, nearestOpen } from './pathfind.js';
 import { updateHarvester, updatePower, findNearestOre, findRefinery } from './economy.js';
-import { updateVisibility } from './visibility.js';
+import { updateVisibility, isStealthDetectedBySide } from './visibility.js';
 import { resolveSeats, SPAWNS } from './roster.js';
 import { canTargetLayer, effectiveRange, updateCombat, updateProjectiles, splashDamage, fire, applyDamage } from './combat.js';
 import { TACTIC_RULES, updateTacticalStates, retreatDamagedUnits, cleanseRepairDebuffs } from './combatTactics.js';
@@ -1153,6 +1153,8 @@ export class World {
   cmdAttack(side, ids, targetId, queued = false) {
     const t = this.entities.get(targetId);
     if (!t || this.allied(side, t.side)) return false;
+    // V192: 未被反隐侦测到的敌方隐形单位不可通过手动右键指令远距点名锁定
+    if (t.kind === 'unit' && UNITS[t.type]?.stealth && !isStealthDetectedBySide(this, t, side)) return false;
     const isTrap = t.kind === 'building' && !!BUILDINGS[t.type]?.explosiveTrap;
     for (const id of ids) {
       const u = this.entities.get(id);

@@ -25,7 +25,7 @@ import {
   exportCommanderProfile, importCommanderProfile,
 } from './progression.js';
 import { presetSeats } from './sim/roster.js';
-import { visibleToPlayer } from './sim/visibility.js';
+import { visibleToPlayer, hasFullVision } from './sim/visibility.js';
 import { setupLobby, describeSeats } from './render/lobby.js';
 import { setupLanLobby, updateLanHudBadge } from './render/lanLobby.js';
 import { Renderer } from './render/renderer.js';
@@ -1917,7 +1917,7 @@ function boot() {
         drama?.consumeEvents(world.events, world);
         drama?.update(dt);
         const evVisible = ev => {
-          if (world.observing || world.replaying) return true;
+          if (hasFullVision(world)) return true;
           if (!Number.isFinite(ev.x) || !Number.isFinite(ev.y)) return true;
           if (ev.side && world.allied(world.localSide, ev.side)) return true;
           const globalTypes = new Set(['superLaunch', 'superHit', 'siren', 'underAttack', 'bossAlert', 'bossPhase2', 'thunder', 'weatherShift', 'eva', 'dramaBanner', 'objective', 'win', 'lose']);
