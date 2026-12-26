@@ -41,7 +41,7 @@ import { waitTerrainAssets } from './render/terrain.js';
 import { preloadModels } from './render/assetLoader.js';
 import { getQualityPreset, resolveQualityTier, loadUserSettings, saveUserSettings, toggleFullscreen } from './platform.js';
 import { applyDomLanguage, dict, getLang, isEn, locMapName, locModeName, locText, refreshHelpManual, setLang } from './i18n.js';
-import { DEFAULT_KEYBINDS, KEYBIND_META, KEYBIND_PRESETS, isValidBindKey, loadKeybinds, rebindAction, saveKeybinds } from './keybinds.js';
+import { DEFAULT_KEYBINDS, KEYBIND_META, KEYBIND_PRESETS, PRO_CHORD_SHORTCUTS, isValidBindKey, loadKeybinds, rebindAction, saveKeybinds } from './keybinds.js';
 import { Sound } from './audio.js';
 
 const params = new URLSearchParams(location.search);
@@ -1278,6 +1278,13 @@ function renderKeybindGrid() {
       listeningAction = listeningAction === btn.dataset.action ? null : btn.dataset.action;
       renderKeybindGrid();
     };
+  }
+  const chordsHost = document.getElementById('keybindChords');
+  if (chordsHost) {
+    chordsHost.innerHTML = `<div class="kb-chords-head">${en ? 'PRO TACTICAL CHORDS & MACRO SHORTCUTS' : '职业进阶组合键与宏操速查'}</div>`
+      + `<div class="kb-chords-grid">${PRO_CHORD_SHORTCUTS.map(c =>
+        `<div class="kb-chord-row"><kbd>${c.keys}</kbd><span>${en ? c.en : c.zh}</span></div>`,
+      ).join('')}</div>`;
   }
 }
 window.addEventListener('keydown', e => {

@@ -1301,6 +1301,25 @@
 .kb-presets button:hover { border-color: #6df2ff; color: #fff; }
 .kb-presets .kb-reset { margin-left: auto; border-color: rgba(255, 138, 86, 0.5); color: #ffbe94; }
 .kb-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px 12px; }
+.kb-chords {
+  margin-top: 14px; padding-top: 12px;
+  border-top: 1px solid rgba(98, 178, 226, 0.28);
+}
+.kb-chords-head {
+  font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em;
+  color: #7ee8ff; margin-bottom: 8px;
+}
+.kb-chords-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 10px;
+}
+.kb-chord-row {
+  display: flex; align-items: center; gap: 7px; font-size: 11px; color: #c4dff4;
+}
+.kb-chord-row kbd {
+  flex: none; padding: 2px 6px; font: 700 10px/1.1 var(--font-display);
+  background: rgba(89, 233, 255, 0.14); border: 1px solid rgba(89, 233, 255, 0.36);
+  color: #9af4ff; border-radius: 3px; white-space: nowrap;
+}
 .kb-row {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 7px 10px; background: rgba(14, 32, 48, 0.72); border: 1px solid rgba(90, 146, 186, 0.28);
