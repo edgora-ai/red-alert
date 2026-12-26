@@ -7,7 +7,7 @@ import { portraitSvg } from './drama.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
 import { Scoreboard, scoreTeams, resultTable, computeMatchRank, debriefCrestSvg } from './scoreboard.js';
-import { computeCounterAdvisor } from './tacticalUx.js';
+import { computeCounterAdvisor, evaluateSquadMatchup } from './tacticalUx.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../sim/campaign.js';
 import { recordMatchResult } from '../progression.js';
 import { getQualityPreset, loadUserSettings, resolveQualityTier, saveUserSettings } from '../platform.js';
@@ -26,6 +26,28 @@ import { unitPersona } from '../sim/chronicle.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { EN_ITEMS, EN_POWERS } from '../i18nCatalog.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../keybinds.js';
+
+// V84 科技树前置一键跳转解析器（点击被锁建筑/兵种/科技时，自动定位当前可直接建造的根前置项与所属建造页，纯函数零 DOM 依赖）
+export function resolvePrereqJumpTarget(world, side, item) {
+  if (!world || !side || !item) return null;
+  const buildings = world.buildingsOf(side);
+  const first = world.canProduce(side, item, buildings);
+  if (first.ok || first.insufficientFunds || !first.missing) return null;
+  const tabOf = key => (BUILDINGS[key] ? 'buildings' : UPGRADES[key] ? 'tech' : UNITS[key]?.producer === 'barracks' ? 'infantry' : 'vehicles');
+  let cur = first.missing;
+  for (let depth = 0; depth < 4; depth++) {
+    const st = world.canProduce(side, cur, buildings);
+    if (st.ok || st.insufficientFunds || !st.missing || st.missing === cur) break;
+    cur = st.missing;
+  }
+  const curSt = world.canProduce(side, cur, buildings);
+  return {
+    missing: first.missing,
+    actionItem: cur,
+    tab: tabOf(cur),
+    buildable: !!(curSt.ok || curSt.insufficientFunds),
+  };
+}
 
 // V78 帝国时代 4 / 星际 2 风格单兵实时战力面板计算（含老兵/科技/废料/超频/高地全乘区，零 DOM 依赖）
 export function computeEntityCombatStats(world, e) {
@@ -124,11 +146,32 @@ export function collectTacticalAlerts(world, en = false) {
     });
   }
 
+  // 5) V85 宏观防爆钱提醒：开局 30s 后且军费 >= $1200 时，若战车工厂或兵营空闲则提示一键排产
+  if (!world.rift && (world.tickCount || 0) >= 900 && (world.credits?.[me] || 0) >= 1200 && alerts.length < 3) {
+    const myBlds = world.buildingsOf(me);
+    const idleFac = myBlds.find(b => b.type === 'factory' && !b.dead && !(b.queue?.length));
+    const idleBar = !idleFac ? myBlds.find(b => b.type === 'barracks' && !b.dead && !(b.queue?.length)) : null;
+    const idleB = idleFac || idleBar;
+    if (idleB) {
+      const isFac = idleB.type === 'factory';
+      alerts.push({
+        kind: 'idleProd',
+        tone: 'info',
+        id: idleB.id,
+        tab: isFac ? 'vehicles' : 'infantry',
+        x: idleB.x,
+        y: idleB.y,
+        label: en ? (isFac ? 'IDLE FACTORY' : 'IDLE BARRACKS') : (isFac ? '战车厂空闲' : '兵营空闲'),
+        sub: en ? 'Click to produce' : '点击排产增兵',
+      });
+    }
+  }
+
   return alerts.slice(0, 3);
 }
 
-// PR #37 悬停目标即时战术侦察卡片数据构造器（纯函数，支持中英双语零残留测试）
-export function buildHoverCardData(world, e, en = false) {
+// PR #37+V86 悬停目标即时战术侦察卡片数据构造器（纯函数，含选中编队实时克制/跳弹/防空倍率判定，支持中英双语零残留测试）
+export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
   if (!world || !e || e.dead || !visibleToPlayer(world, e)) return null;
   const def = world.defOf(e);
   if (!def) return null;
@@ -204,7 +247,9 @@ export function buildHoverCardData(world, e, en = false) {
   if (!note && e.sieged) note = en ? 'Siege Mode: +2.5 range, -20% reload' : '架设阵地：射程 +2.5 · 装填 -20%';
   else if (!note && e.kind === 'unit' && (e.kills || 0) > 0) note = en ? `Combat Kills: ${e.kills}` : `本局击毁战果：${e.kills} 敌`;
 
-  return { name, relLabel, color, hpPct, hpText, shieldPct, tags: tags.slice(0, 4), note };
+  const matchup = selectedUnits?.length ? evaluateSquadMatchup(world, selectedUnits, e, { en }) : null;
+  const matchupChip = matchup && matchup.kind !== 'even' ? matchup : null;
+  return { name, relLabel, color, hpPct, hpText, shieldPct, tags: tags.slice(0, 4), note, matchup: matchupChip };
 }
 
 // PR #38 全局超级武器倒计时收集器（经典红警核弹/离子炮全局读秒，支持多席与双语零残留）
@@ -1004,6 +1049,16 @@ export class UI {
             if (yard) { this.camera.x = yard.x; this.camera.y = yard.y; this.game.userCam = true; }
           }
           this.sound?.play?.({ type: 'click' });
+        } else if (kind === 'idleProd') {
+          const tab = btn.dataset.tab;
+          if (tab) this.setTab(tab);
+          const b = this.world.entities.get(Number(btn.dataset.id));
+          if (b && !b.dead) {
+            this.game.selection = new Set([b.id]);
+            this.updateSelInfo();
+            this.updateDock();
+          }
+          this.sound?.play?.({ type: 'select' });
         }
         this._alertSig = '';
         this.updateAlertStrip();
@@ -1499,8 +1554,30 @@ export class UI {
       btn.insertAdjacentHTML('beforeend',
         `${powBadge}<span class="bname">${itemName}</span><span class="bcost">$${def.cost}</span>` +
         `<span class="bcount" style="display:none"></span><span class="block"></span><span class="bprog"></span>`);
-      // 左键下单（Shift=×5），右键取消一个
-      btn.onclick = (e) => { this.game.userPlay = true; this.world.issueCommand(this.world.localSide, { type: 'produce', item, n: e.shiftKey ? 5 : 1 }); };
+      // 左键下单（Shift=×5；V84 若前置未解锁则自动切至对应建造页并脉冲高亮根前置项！），右键取消一个
+      btn.onclick = (e) => {
+        this.game.userPlay = true;
+        const me = this.world.localSide;
+        const jump = resolvePrereqJumpTarget(this.world, me, item);
+        if (jump && jump.buildable && jump.actionItem !== item) {
+          this.setTab(jump.tab);
+          this.highlightBuildCard(jump.actionItem);
+          const en = isEn();
+          const wantNm = locItemName(item, def.name);
+          const actDef = defOfItem(jump.actionItem);
+          const actNm = locItemName(jump.actionItem, actDef?.name || jump.actionItem);
+          this.world.messages.push({
+            side: me,
+            text: en
+              ? `🔗 To unlock ${wantNm}, build ${actNm} first (highlighted)`
+              : `🔗 解锁「${wantNm}」需先建造「${actNm}」（已为您高亮定位）`,
+            ttl: 115,
+          });
+          this.sound?.play?.({ type: 'select' });
+          return;
+        }
+        this.world.issueCommand(me, { type: 'produce', item, n: e.shiftKey ? 5 : 1 });
+      };
       btn.oncontextmenu = e => { e.preventDefault(); this.game.userPlay = true; this.world.issueCommand(this.world.localSide, { type: 'cancelProduce', item }); };
       // 工具提示
       btn.onmouseenter = e => this.showTip(item, e);
@@ -1509,6 +1586,17 @@ export class UI {
       this.el.grid.appendChild(btn);
       this.buttons.set(item, btn);
     }
+  }
+
+  highlightBuildCard(item) {
+    const btn = this.buttons.get(item);
+    if (!btn) return;
+    btn.classList.remove('prereq-pulse');
+    void btn.offsetWidth;
+    btn.classList.add('prereq-pulse');
+    btn.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    clearTimeout(btn._prereqTimer);
+    btn._prereqTimer = setTimeout(() => btn.classList.remove('prereq-pulse'), 1700);
   }
 
   showTip(item, e) {
@@ -1582,8 +1670,15 @@ export class UI {
       if (def.repair) notes.push(en ? 'Auto-repairs nearby allied vehicles ($0.5/HP)' : '自动维修范围内友方载具（$0.5/HP）');
     }
     const prereq = def.prereq ? `<div class="tt-sub">${en ? 'Requires: ' : '前置：'}${def.prereq.map(key => locItemName(key, defOfItem(key).name)).join(' / ')}</div>` : '';
+    const me = this.world?.localSide;
+    const shortBy = (me && this.world?.credits?.[me] != null && this.world.credits[me] < def.cost)
+      ? Math.ceil(def.cost - this.world.credits[me])
+      : 0;
+    const costHtml = shortBy > 0
+      ? `<span class="tt-cost low">$${def.cost} <small class="tt-short">(${en ? `-$${shortBy}` : `缺 $${shortBy}`})</small></span>`
+      : `<span class="tt-cost">$${def.cost}</span>`;
     this.el.tooltip.innerHTML =
-      `<div class="tt-head"><span class="tt-name">${itemName}</span><span class="tt-cost">$${def.cost}</span></div>` +
+      `<div class="tt-head"><span class="tt-name">${itemName}</span>${costHtml}</div>` +
       `<div class="tt-tags"><span>⏱ ${def.buildTime}s</span>${tags.map(t => `<span>${t}</span>`).join('')}</div>` +
       (bars.length ? `<div class="tt-bars">${bars.join('')}</div>` : '') +
       notes.map(n => `<div class="tt-note">${n}</div>`).join('') +
@@ -2067,6 +2162,7 @@ export class UI {
       const status = world.canProduce(me, item, buildings);
       const locked = !status.ok && !status.insufficientFunds;
       button.classList.toggle('disabled', locked);
+      button.classList.toggle('has-jump', !!(locked && status.missing));
       button.classList.toggle('placing', world.sides[me].placing === item);
       const power = BUILDINGS[item]?.power ?? 0;
       const balance = lowestQueuedPower.get(item) ?? sparePower + power;
@@ -2620,9 +2716,10 @@ export class UI {
       lowPower: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M9.4 1 3 9h4.2L6.6 15 13 7H8.8L9.4 1z"/></svg>',
       idleHarv: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 2 13.5 8 8 14 2.5 8 8 2zm0 3.2L5.2 8 8 10.8 10.8 8 8 5.2z"/></svg>',
       readyBuild: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 13V6l6-4 6 4v7H9.8V9.2H6.2V13H2z"/></svg>',
+      idleProd: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M7 1h2l.5 2a5.2 5.2 0 0 1 1.5.6l1.7-1.1 1.4 1.4-1.1 1.7c.3.5.5 1 .6 1.5l2 .5v2l-2 .5a5.2 5.2 0 0 1-.6 1.5l1.1 1.7-1.4 1.4-1.7-1.1c-.5.3-1 .5-1.5.6L9 15H7l-.5-2a5.2 5.2 0 0 1-1.5-.6l-1.7 1.1-1.4-1.4 1.1-1.7a5.2 5.2 0 0 1-.6-1.5L.5 9V7l2-.5c.1-.5.3-1 .6-1.5L2 3.3l1.4-1.4L5 3c.5-.3 1-.5 1.5-.6L7 1zm1 4.5A2.5 2.5 0 1 0 8 10.5 2.5 2.5 0 0 0 8 5.5z"/></svg>',
     };
     el.innerHTML = alerts.map(a =>
-      `<button type="button" class="t-alert ${a.tone}" data-kind="${a.kind}"${a.id != null ? ` data-id="${a.id}"` : ''}${a.x != null ? ` data-x="${a.x.toFixed(1)}" data-y="${a.y.toFixed(1)}"` : ''}><span class="t-alert-ico">${ICONS[a.kind] || ''}</span><b>${a.label}</b><small>${a.sub}</small></button>`,
+      `<button type="button" class="t-alert ${a.tone}" data-kind="${a.kind}"${a.id != null ? ` data-id="${a.id}"` : ''}${a.tab ? ` data-tab="${a.tab}"` : ''}${a.x != null ? ` data-x="${a.x.toFixed(1)}" data-y="${a.y.toFixed(1)}"` : ''}><span class="t-alert-ico">${ICONS[a.kind] || ''}</span><b>${a.label}</b><small>${a.sub}</small></button>`,
     ).join('');
   }
 
@@ -2633,22 +2730,31 @@ export class UI {
     const hid = this.game.hoverId;
     const redundant = hid != null && this.game.selection.size === 1 && this.game.selection.has(hid);
     const ent = (hid != null && !redundant && !this.world.winner) ? this.world.entities.get(hid) : null;
-    const data = ent ? buildHoverCardData(this.world, ent, isEn()) : null;
+    const selUnits = ent && this.game.selection.size
+      ? [...this.game.selection].map(id => this.world.entities.get(id)).filter(u => u && !u.dead && u.kind === 'unit')
+      : null;
+    const data = ent ? buildHoverCardData(this.world, ent, isEn(), selUnits) : null;
     el.hidden = !data;
     if (!data) { this._hoverSig = ''; return; }
-    const sig = `${ent.id}:${data.hpText}:${data.shieldPct ?? ''}:${data.tags.map(t => t.text).join(',')}:${data.note}`;
+    // V87 新手特训卡 (#onboardCard) 可见时自动停靠画布右下角，杜绝左下角层级遮挡
+    const obEl = typeof document !== 'undefined' ? document.getElementById('onboardCard') : null;
+    el.classList.toggle('dock-right', !!(obEl && !obEl.hidden));
+    const sig = `${ent.id}:${data.hpText}:${data.shieldPct ?? ''}:${data.tags.map(t => t.text).join(',')}:${data.matchup?.label ?? ''}:${data.note}`;
     if (this._hoverSig === sig) return;
     this._hoverSig = sig;
     el.style.setProperty('--hc-col', data.color);
     const barCol = data.hpPct > 55 ? '#65e69a' : data.hpPct > 28 ? '#ffd866' : '#ff6b62';
     const shdHtml = data.shieldPct != null ? `<div class="hc-shd"><i style="width:${data.shieldPct}%"></i></div>` : '';
+    const matchHtml = data.matchup
+      ? `<div class="hc-matchup tone-${data.matchup.tone}">${data.matchup.label}</div>`
+      : '';
     const tagsHtml = data.tags.length
       ? `<div class="hc-tags">${data.tags.map(t => `<span class="hc-tag${t.warn ? ' warn' : ''}">${t.text}</span>`).join('')}</div>`
       : '';
     const noteHtml = data.note ? `<div class="hc-note">${data.note}</div>` : '';
     el.innerHTML = `<div class="hc-head"><span class="hc-name">${data.name}</span><span class="hc-rel">${data.relLabel}</span></div>`
       + `<div class="hc-bar-row"><div class="hc-bar"><i style="width:${data.hpPct}%;background:${barCol}"></i></div><span class="hc-hp">${data.hpText}</span></div>`
-      + shdHtml + tagsHtml + noteHtml;
+      + shdHtml + matchHtml + tagsHtml + noteHtml;
   }
 
   // PR #38 经典红警全局超级武器倒计时条刷新（签名缓存防抖，己方就绪可点击开火）

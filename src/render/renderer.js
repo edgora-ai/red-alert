@@ -41,8 +41,9 @@ import { PostFX } from './postfx.js';
 import { Particles } from './particles.js';
 import { animateFalcon } from './falcon.js';
 import { RiftScene } from './riftScene.js';
-import { syncEntityHud } from './entityHud.js';
+import { syncEntityHud, computeBuildingProdHud } from './entityHud.js';
 import { StrategicIconOverlay } from './strategicIcons.js';
+import { collectVisibleCraterCovers } from './tacticalUx.js';
 import { PAINT_HEX } from '../sim/roster.js';
 import { locText, isEn } from '../i18n.js';
 import {
@@ -2382,17 +2383,13 @@ export class Renderer {
           rec.repairIcon.visible = false;
         }
       }
-      // PR #37 生产中己方建筑 3D 顶置全息进度浮条（直接看基地即可读进度、队列数与循环 ∞ / 待放置就绪状态）
+      // PR #37+V85 生产中己方/友军/观战建筑 3D 顶置全息进度浮条（低电闪橙 ⚡ 减速告警 / 循环 ∞ / 待放置 READY / 队列 ×N）
       if (e.kind === 'building' && typeof document !== 'undefined') {
-        const showProd = e.queue?.length > 0 && (w.spectating || e.side === w.localSide);
-        if (showProd) {
-          const item = e.queue[0];
-          const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
-          const total = def ? buildTicks(def) : 100;
-          const ready = !!(BUILDINGS[item] && w.sides[e.side]?.placing === item);
-          const pct = ready ? 100 : Math.max(0, Math.min(100, Math.round((e.progress || 0) * 100 / Math.max(1, total))));
+        const prod = computeBuildingProdHud(w, e);
+        if (prod) {
+          const { item, pct, ready, lowPower, count, loop } = prod;
           const qPct = Math.floor(pct / 2) * 2;
-          const sig = `${item}:${qPct}:${e.queue.length}:${e.repeatLoop ? 1 : 0}:${ready ? 1 : 0}`;
+          const sig = `${item}:${qPct}:${count}:${loop ? 1 : 0}:${ready ? 1 : 0}:${lowPower ? 1 : 0}`;
           if (!rec.prodBar) {
             const cv = document.createElement('canvas');
             cv.width = 160; cv.height = 30;
@@ -2410,7 +2407,7 @@ export class Renderer {
             rec.prodBarSig = sig;
             const c = rec.prodBarCv.getContext('2d');
             c.clearRect(0, 0, 160, 30);
-            const accent = ready ? '#ffd85e' : e.repeatLoop ? '#5effb8' : '#58ecff';
+            const accent = ready ? '#ffd85e' : lowPower ? '#ff9d3b' : loop ? '#5effb8' : '#58ecff';
             c.fillStyle = 'rgba(7, 16, 28, 0.88)';
             c.fillRect(1, 1, 158, 28);
             c.strokeStyle = accent;
@@ -2423,17 +2420,17 @@ export class Renderer {
             c.fillRect(8, 18, Math.round(144 * pct / 100), 6);
             c.fillStyle = 'rgba(255, 255, 255, 0.48)';
             c.fillRect(8, 18, Math.round(144 * pct / 100), 2);
-            // 顶部清晰高对比战术读数（循环 ∞ / 就绪 READY / 进度百分比与队列数）
+            // 顶部清晰高对比战术读数（低电 ⚡ / 循环 ∞ / 就绪 READY / 进度百分比与队列数）
             c.font = 'bold 12px monospace';
-            c.fillStyle = '#effaff';
+            c.fillStyle = lowPower && !ready ? '#ffe0a8' : '#effaff';
             c.textBaseline = 'top';
             c.textAlign = 'left';
-            const leftTxt = ready ? 'READY' : (e.repeatLoop ? `∞ ${pct}%` : `${pct}%`);
+            const leftTxt = ready ? 'READY' : `${lowPower ? '⚡ ' : ''}${loop ? `∞ ${pct}%` : `${pct}%`}`;
             c.fillText(leftTxt, 8, 3);
-            if (e.queue.length > 1) {
+            if (count > 1) {
               c.textAlign = 'right';
               c.fillStyle = accent;
-              c.fillText(`×${e.queue.length}`, 152, 3);
+              c.fillText(`×${count}`, 152, 3);
             }
             rec.prodBarTex.needsUpdate = true;
           }
@@ -5656,6 +5653,7 @@ export class Renderer {
     this.constructRigs?.reset();
     this.floatText?.reset();
     this.strategicIcons?.reset();
+    if (this.craterRingPool) for (const item of this.craterRingPool) item.g.visible = false;
     this.livingActors?.reset();
     this._livingWinCelebrated = false;
     // 回收弹坑/熔岩/履带池，避免换局后着色器仍采样旧局已释放的 uFogMap
@@ -6428,6 +6426,8 @@ export class Renderer {
     this.syncQueueLines(game, w);
     // 选中防御塔/修理厂：显示射程/工作半径圈（战术决策刚需）
     this.syncRangeRings(game, w);
+    // V83 选中地面步兵时，在可见弹坑周围亮起英雄连风格翡翠掩体环（已进驻高亮，零纹理分配）
+    this.syncCraterCoverOverlay(game, w);
 
     // 真 3D 全息放置幽灵 + 防御塔/修理厂射程预览环
     if (this.ghostRoot && item && game.mouseTile && (!w.rift || w.inBuildRange(w.localSide, item, game.mouseTile.tx, game.mouseTile.ty))) {
@@ -6670,6 +6670,52 @@ export class Renderer {
       }
     }
     for (let i = specs.length; i < this.rrPool.length; i++) this.rrPool[i].g.visible = false;
+  }
+
+  // V83 英雄连风格 3D 弹坑掩体战术环（仅选中地面步兵且非高空总览时点亮，严守战争迷雾，零泄漏复用池）
+  syncCraterCoverOverlay(game, w) {
+    const camDist = this.viewCam?.dist ?? this.cam?.dist ?? 24;
+    const covers = camDist < 44 ? collectVisibleCraterCovers(w, game?.selection) : [];
+    if (!covers.length) {
+      if (this.craterRingPool) for (const item of this.craterRingPool) item.g.visible = false;
+      return;
+    }
+    this.craterRingPool ??= [];
+    this._craterRingGeo ??= new THREE.RingGeometry(0.86, 1.0, 28);
+    this._craterFillGeo ??= new THREE.CircleGeometry(0.86, 24);
+    const pulse = 0.5 + 0.5 * Math.sin(this.animTime * 4.2);
+    for (let i = 0; i < covers.length; i++) {
+      let item = this.craterRingPool[i];
+      if (!item) {
+        const g = new THREE.Group();
+        const ring = new THREE.Mesh(
+          this._craterRingGeo,
+          new THREE.MeshBasicMaterial({ color: 0x5effb8, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.renderOrder = 6;
+        const fill = new THREE.Mesh(
+          this._craterFillGeo,
+          new THREE.MeshBasicMaterial({ color: 0x5effb8, side: THREE.DoubleSide, transparent: true, opacity: 0.08, depthWrite: false }),
+        );
+        fill.rotation.x = -Math.PI / 2;
+        fill.renderOrder = 5;
+        g.add(fill, ring);
+        this.scene.add(g);
+        item = { g, ring, fill };
+        this.craterRingPool.push(item);
+      }
+      const c = covers[i];
+      const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(c.x, c.y)) : 0;
+      item.g.visible = true;
+      item.g.position.set(c.x, gy + 0.085, c.y);
+      item.g.scale.setScalar(c.r);
+      item.ring.material.color.setHex(c.occupied ? 0x8affd2 : 0x46e89e);
+      item.ring.material.opacity = c.occupied ? 0.78 : (0.40 + 0.16 * pulse);
+      item.fill.material.color.setHex(c.occupied ? 0x7effcc : 0x3ad88e);
+      item.fill.material.opacity = c.occupied ? 0.14 : (0.05 + 0.03 * pulse);
+    }
+    for (let i = covers.length; i < this.craterRingPool.length; i++) this.craterRingPool[i].g.visible = false;
   }
 
   // PR #26 3D 团战战术信号光柱 + 地面波纹 + 漂浮战术图标
