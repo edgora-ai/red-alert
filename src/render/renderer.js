@@ -378,6 +378,41 @@ function reticleTexture() {
   return tex;
 }
 
+// V270: 重伤飞行器（<50% 引擎黑烟与坠落火星，<28% 双发火尾）与危损建筑（<45% 建筑火舌与浓烟柱）3D 战损动态参数解算
+export function computeBattleDamageTrailSpec(e) {
+  if (!e || e.dead || !(e.maxHp > 0)) return null;
+  const hpFrac = e.hp / e.maxHp;
+  if (e.kind === 'unit' && UNITS[e.type]?.fly) {
+    if (hpFrac >= 0.50) return null;
+    const critical = hpFrac < 0.28;
+    const heavy = e.type === 'kirov' || e.type === 'carrier' || e.type === 'gunship';
+    return {
+      kind: 'airBurn',
+      critical,
+      heavy,
+      interval: critical ? 0.055 : 0.11,
+      smokeSize: heavy ? 0.64 : 0.38,
+      flameSize: heavy ? 0.52 : 0.32,
+      flameChance: critical ? 0.94 : 0.60,
+    };
+  }
+  if (e.kind === 'building') {
+    if (hpFrac >= 0.45) return null;
+    const critical = hpFrac < 0.24;
+    const heavy = (e.w || 2) >= 3;
+    return {
+      kind: 'bldBurn',
+      critical,
+      heavy,
+      interval: critical ? 0.065 : 0.14,
+      smokeSize: heavy ? 0.68 : 0.44,
+      flameSize: critical ? 0.54 : 0.34,
+      flameChance: critical ? 0.95 : 0.68,
+    };
+  }
+  return null;
+}
+
 // V265: 天基离子炮 / 战术核导弹 3D 地面倒计时全息警示与轨道锁定激光束参数解算（区分电青离子 / 猩红核爆，中英零残留）
 export function buildSuperStrikeTelegraphSpec(st, en = false) {
   if (!st) return null;
@@ -2529,6 +2564,59 @@ export class Renderer {
               layer: 'spark', x: exX, y: exY, z: exZ,
               vx: (Math.random() - 0.5) * 0.7, vy: 0.65 + Math.random() * 0.5, vz: (Math.random() - 0.5) * 0.7,
               life: 0.26, size: 0.11, sizeEnd: 0.02, col0: 0xffe48a, col1: 0xff6e28, alpha: 0.86,
+            });
+          }
+        }
+      }
+      // V270 重伤战机高空起火尾迹（真实航高 gy 黑烟+引擎火舌+坠落火星）与危损建筑火灾浓烟柱（贴合高地 groundY）
+      const dmgTrail = dt > 0 ? computeBattleDamageTrailSpec(e) : null;
+      if (dmgTrail && (rec.dmgTrailT = (rec.dmgTrailT ?? 0.08) - dt) <= 0) {
+        rec.dmgTrailT = dmgTrail.interval * (0.8 + Math.random() * 0.4);
+        if (dmgTrail.kind === 'airBurn') {
+          const offsets = dmgTrail.heavy && dmgTrail.critical ? [-0.62, 0.62] : [0];
+          const sx = -Math.sin(e.dir || 0), sz = Math.cos(e.dir || 0);
+          const airLift = dmgTrail.heavy ? 0.78 : 0.36;
+          for (const lat of offsets) {
+            const px = e.x - Math.cos(e.dir || 0) * (dmgTrail.heavy ? 0.75 : 0.4) + sx * lat;
+            const pz = e.y - Math.sin(e.dir || 0) * (dmgTrail.heavy ? 0.75 : 0.4) + sz * lat;
+            this.particles?.spawn?.({
+              layer: 'smoke', x: px, y: gy + airLift, z: pz,
+              vx: -Math.cos(e.dir || 0) * 0.95 + (Math.random() - 0.5) * 0.45,
+              vy: 0.55 + Math.random() * 0.35,
+              vz: -Math.sin(e.dir || 0) * 0.95 + (Math.random() - 0.5) * 0.45,
+              life: 1.15, size: dmgTrail.smokeSize, sizeEnd: dmgTrail.smokeSize * 2.4,
+              col0: 0x302924, col1: 0x100e0c, alpha: dmgTrail.critical ? 0.84 : 0.62,
+            });
+            if (Math.random() < dmgTrail.flameChance) {
+              this.particles?.spawn?.({
+                layer: 'add', x: px, y: gy + airLift - 0.08, z: pz,
+                vx: -Math.cos(e.dir || 0) * 0.45, vy: 0.68 + Math.random() * 0.45, vz: -Math.sin(e.dir || 0) * 0.45,
+                life: 0.42, size: dmgTrail.flameSize, sizeEnd: 0.08,
+                col0: 0xfff4a8, col1: 0xff3c0c, alpha: 0.98,
+              });
+              this.particles?.spawn?.({
+                layer: 'spark', x: px, y: gy + airLift * 0.6, z: pz,
+                vx: (Math.random() - 0.5) * 1.4, vy: -0.7 - Math.random() * 0.9, vz: (Math.random() - 0.5) * 1.4,
+                life: 0.54, size: 0.15, sizeEnd: 0.03, col0: 0xffe896, col1: 0xff3c0a, alpha: 0.96, grav: -5.8,
+              });
+            }
+          }
+        } else {
+          const rx = e.x + (Math.random() - 0.5) * (e.w || 2) * 0.46;
+          const rz = e.y + (Math.random() - 0.5) * (e.h || 2) * 0.46;
+          const ry = groundY + rec.topY + 0.16;
+          this.particles?.spawn?.({
+            layer: 'smoke', x: rx, y: ry + 0.18, z: rz,
+            vx: (Math.random() - 0.5) * 0.35, vy: 1.25 + Math.random() * 0.65, vz: (Math.random() - 0.5) * 0.35,
+            life: 1.30, size: dmgTrail.smokeSize, sizeEnd: dmgTrail.smokeSize * 2.5,
+            col0: 0x2e2620, col1: 0x0e0c0a, alpha: dmgTrail.critical ? 0.80 : 0.58,
+          });
+          if (Math.random() < dmgTrail.flameChance) {
+            this.particles?.spawn?.({
+              layer: 'add', x: rx, y: ry, z: rz,
+              vx: (Math.random() - 0.5) * 0.30, vy: 1.15 + Math.random() * 0.60, vz: (Math.random() - 0.5) * 0.30,
+              life: 0.46, size: dmgTrail.flameSize, sizeEnd: 0.08,
+              col0: 0xfff5b0, col1: 0xff360a, alpha: 0.96,
             });
           }
         }
