@@ -826,35 +826,44 @@ export class Input {
       // 框到混合部队：只留战斗单位（矿车/MCV 不参战，避免一波 A 把经济送掉）
       const combat = units.filter(u => u.weapon);
       if (combat.length && combat.length < units.length) units = combat;
-      const ids = units.map(u => u.id);
+      let ids = units.map(u => u.id);
+      // V116: 若框内无己方单位但包含己方防御炮塔，自动框选防御塔集群以便快速右键集火！
+      if (!ids.length) {
+        const turrets = this.world.buildingsOf(me)
+          .filter(b => b.weapon && b.x >= x0 && b.x <= x1 && b.y >= y0 && b.y <= y1);
+        ids = turrets.map(b => b.id);
+      }
       if (!shift) this.game.selection.clear();
       ids.forEach(id => this.game.selection.add(id));
       if (ids.length) {
         this.sound.play({
           type: 'select',
-          heavy: units.some(u => !this.world.unitDef(u)?.inf),
-          unitClass: pickGroupVoiceClass(units, u => this.world.unitDef(u)),
+          heavy: units.length ? units.some(u => !this.world.unitDef(u)?.inf) : true,
+          unitClass: units.length ? pickGroupVoiceClass(units, u => this.world.unitDef(u)) : null,
         });
         this.game.userPlay = true;
       }
       return;
     }
 
-    // 点选（双击同类 = 全选屏内该型单位；Ctrl+点 = 全选屏内同类追加）
+    // 点选（双击同类 / Ctrl+点 = 全选屏内该型单位或同类建筑，支持一键全选光棱塔集火/全选工厂改集结）
     const t = this.s2t(cx, cy);
     const picked = this.pickAt(t.x, t.y);
     const ctrl = e.ctrlKey || e.metaKey;
     const me = this.world.localSide;
-    if (picked && picked.side === me && ctrl && picked.kind === 'unit') {
-      const ids = this.world.unitsOf(me)
-        .filter(u => u.type === picked.type && this.onScreen(u)).map(u => u.id);
+    const sameTypeOnScreen = entity => (entity.kind === 'unit'
+      ? this.world.unitsOf(me)
+      : this.world.buildingsOf(me)
+    ).filter(x => x.type === entity.type && this.onScreen(x)).map(x => x.id);
+    if (picked && picked.side === me && ctrl && (picked.kind === 'unit' || picked.kind === 'building')) {
+      const ids = sameTypeOnScreen(picked);
       if (!shift) this.game.selection.clear();
       ids.forEach(id => this.game.selection.add(id));
       this.game.userPlay = true;
       this.sound.play({
         type: 'select',
-        heavy: !this.world.unitDef(picked)?.inf,
-        unitClass: classifyUnitVoice(picked.type, this.world.unitDef(picked)),
+        heavy: picked.kind === 'unit' ? !this.world.unitDef(picked)?.inf : true,
+        unitClass: picked.kind === 'unit' ? classifyUnitVoice(picked.type, this.world.unitDef(picked)) : null,
       });
       return;
     }
@@ -870,13 +879,12 @@ export class Input {
       // V53 活体实体点选反馈（建筑弹性回弹+工业白汽 / 单位连续点选 3/5/7 次触发经典红警彩蛋微语）
       this.renderer?.livingActors?.onEntitySelected?.(picked, this.renderer.livingContext?.(this.sound));
       const now = performance.now();
-      if (this.lastClick && now - this.lastClick.t < 350 && this.lastClick.type === picked.type) {
-        const ids = this.world.unitsOf(me)
-          .filter(u => u.type === picked.type && this.onScreen(u)).map(u => u.id);
+      if (this.lastClick && now - this.lastClick.t < 350 && this.lastClick.type === picked.type && this.lastClick.kind === picked.kind) {
+        const ids = sameTypeOnScreen(picked);
         ids.forEach(id => this.game.selection.add(id));
         this.lastClick = null;
       } else {
-        this.lastClick = { t: now, type: picked.type };
+        this.lastClick = { t: now, type: picked.type, kind: picked.kind };
       }
     } else if (!picked) {
       // V53 万物皆可互动（OOP LivingActors）：点击树/矿晶/鹿/天鹅/地勤/路灯/油桶皆有专属动作、声音与微特效

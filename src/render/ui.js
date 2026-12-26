@@ -1193,8 +1193,33 @@ export class UI {
     }
 
     if (this.el.selinfo) {
-      // PR #33 多选兵种胶囊点击交互 + PR #35 兵营/车厂循环造兵按钮点击
+      // PR #33 多选兵种胶囊点击交互 + PR #35 循环造兵 + V116 未选中时宏观快选芯片点击
       this.el.selinfo.onclick = e => {
+        const macroBtn = e.target?.closest?.('.sel-macro-chip[data-macro]');
+        if (macroBtn) {
+          if (this.world.observing || this.world.replaying || this.world.winner) return;
+          const kind = macroBtn.dataset.macro;
+          const me = this.world.localSide;
+          let picked = [];
+          if (kind === 'harv') picked = this.world.unitsOf(me).filter(u => u.type === 'harvester');
+          else if (kind === 'army') picked = this.world.unitsOf(me).filter(u => u.weapon);
+          else if (kind === 'prod') picked = this.world.buildingsOf(me).filter(b => BUILDINGS[b.type]?.produces);
+          else if (kind === 'turrets') picked = this.world.buildingsOf(me).filter(b => b.weapon);
+          else if (kind === 'wounded') picked = this.world.unitsOf(me).filter(u => u.weapon && u.hp <= u.maxHp * 0.6);
+          if (picked.length) {
+            this.game.userPlay = true;
+            this.game.selection = new Set(picked.map(x => x.id));
+            if (e.shiftKey && this.renderer?.focusTarget) {
+              this.renderer.focusTarget(picked[0].x, picked[0].y, 0.9);
+              this.game.userCam = true;
+            }
+            this.sound?.play?.({ type: 'select', heavy: kind !== 'harv' });
+            this._selIdleSig = '';
+            this.updateSelInfo();
+            this.updateDock();
+          }
+          return;
+        }
         const loopBtn = e.target?.closest?.('.sel-loop-btn[data-loop-id]');
         if (loopBtn) {
           if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
@@ -2476,15 +2501,31 @@ export class UI {
       const myBlds = w.buildingsOf(me);
       const harvs = myUnits.filter(u => u.type === 'harvester').length;
       const combat = myUnits.filter(u => u.weapon).length;
+      const producers = myBlds.filter(b => BUILDINGS[b.type]?.produces).length;
+      const turrets = myBlds.filter(b => b.weapon).length;
+      const wounded = myUnits.filter(u => u.weapon && u.hp <= u.maxHp * 0.6).length;
       const busy = myBlds.filter(b => b.queue?.length);
+      const busySig = busy.slice(0, 2).map(b => `${b.queue[0]}:${b.queue.length}`).join(',');
+      const idleSig = `${en ? 'e' : 'z'}:${harvs}:${combat}:${producers}:${turrets}:${wounded}:${busySig}`;
+      if (this._selIdleSig === idleSig) return;
+      this._selIdleSig = idleSig;
+      const chip = (macro, label, n, cls = '', tipZh = '', tipEn = '') => (n > 0
+        ? `<button type="button" class="sel-macro-chip${cls ? ` ${cls}` : ''}" data-macro="${macro}" title="${en ? tipEn : tipZh}"><b>${label}</b> ${n}</button>`
+        : `<span class="sel-macro-chip off"><b>${label}</b> 0</span>`);
+      const chips = [
+        chip('harv', en ? 'Harv' : '矿车', harvs, '', '点击全选矿车（Shift+点定位）', 'Click to select all Harvesters (Shift+Click pans)'),
+        chip('army', en ? 'Army' : '战力', combat, '', '点击全选作战部队（Shift+点定位）', 'Click to select all combat units (Shift+Click pans)'),
+        chip('prod', en ? 'Prod' : '产线', producers, '', '点击全选兵营/车厂，右键统一设集结点！', 'Click to select all Barracks/Factories — right-click to unify rally!'),
+      ];
+      if (turrets > 0) chips.push(chip('turrets', en ? 'Turr' : '炮塔', turrets, 'cyan', '点击全选防御炮塔以便手动集火', 'Click to select all defense turrets for focus-fire'));
+      if (wounded > 0) chips.push(chip('wounded', en ? 'Hurt' : '残血', wounded, 'warn', '点击全选伤兵(<60%血)，按 Alt+R 倒车撤修', 'Click to select wounded units (<60% HP) — press Alt+R to retreat'));
       const qTxt = busy.length
-        ? `<br><span class="sel-prod">${en ? 'Queue: ' : '产线：'}${busy.slice(0, 2).map(b => `${locItemName(b.queue[0], defOfItem(b.queue[0]).name)}×${b.queue.length}`).join(' · ')}</span>`
-        : `<br><span style="color:var(--dim)">${en ? 'Drag-select units · Right-click to command' : '左键框选部队 · 右键移动攻击'}</span>`;
-      this.el.selinfo.innerHTML = en
-        ? `<span class="sel-kpi"><b>Harv</b> ${harvs}　<b>Units</b> ${combat}　<b>Bldgs</b> ${myBlds.length}</span>${qTxt}`
-        : `<span class="sel-kpi"><b>矿车</b> ${harvs}　<b>战力</b> ${combat}　<b>建筑</b> ${myBlds.length}</span>${qTxt}`;
+        ? `<div class="sel-prod">${en ? 'Queue: ' : '产线：'}${busy.slice(0, 2).map(b => `${locItemName(b.queue[0], defOfItem(b.queue[0]).name)}×${b.queue.length}`).join(' · ')}</div>`
+        : `<div class="sel-multi-hint">${en ? 'Click chips to quick-select · Drag box to command' : '点上方芯片一键编组 · 框选部队右键作战'}</div>`;
+      this.el.selinfo.innerHTML = `<div class="sel-macro-bar">${chips.join('')}</div>${qTxt}`;
       return;
     }
+    this._selIdleSig = '';
     if (sel.length === 1) {
       this._selMultiSig = '';
       const e = sel[0];
