@@ -327,10 +327,15 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
       enabled: !isReplay && ((!isHeadless && !isDemo && !restored) || params.has('onboard')),
     });
     ui.bindSuper(() => input.startSuperTarget());
-    minimap.bindCmd((x, y, queued, matchSpeed) => {
+    minimap.bindCmd((x, y, queued, matchSpeed, forceAttackMove = false) => {
       if (world.replaying) return;
       game.userPlay = true;
-      input.rightCommand(x, y, queued, matchSpeed);
+      if (forceAttackMove) {
+        input.minimapQuickAttackMove(x, y, queued, matchSpeed);
+        minimap.pingFocus?.(x, y, '#ff6852');
+      } else {
+        input.rightCommand(x, y, queued, matchSpeed);
+      }
     });
     minimap.bindLeftAction((x, y, mods) => input.minimapLeftCommand(x, y, mods));
   } catch (e) {

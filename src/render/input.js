@@ -147,6 +147,49 @@ export class Input {
     return this.renderer.screenToTile(px, py);
   }
 
+  // V221 小地图 Alt+右键快捷攻移（无需先按 A 切换光标，直接向目标点发攻移指令并滤除矿车）
+  minimapQuickAttackMove(wx, wy, queued = false, matchSpeed = false) {
+    const w = this.world;
+    if (!w || w.observing || w.replaying || w.winner) return false;
+    const combatUnits = this.selectedUnits().filter(u => u.type !== 'harvester');
+    if (!combatUnits.length) return false;
+    const ids = combatUnits.map(u => u.id);
+    w.issueCommand(w.localSide, { type: 'attackmove', ids, x: wx, y: wy, queued: !!queued, matchSpeed: !!matchSpeed });
+    this.game.markers?.push?.({ x: wx, y: wy, type: 'attack', ttl: 30, max: 30 });
+    this.sound?.play?.({ type: 'order' });
+    return true;
+  }
+
+  // V221 Alt+C 按伤势严重度轮询受损建筑并跳转镜头（Shift+Alt+C 或对已选建筑再按立即开启自修）
+  cycleDamagedBuilding(autoRepair = false) {
+    const w = this.world;
+    if (!w || w.observing || w.replaying || w.winner) return null;
+    const damaged = w.buildingsOf(w.localSide)
+      .filter(b => !b.dead && b.maxHp > 0 && b.hp < b.maxHp - 0.5 && b.type !== 'bunker_civ')
+      .sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || (a.id - b.id));
+    if (!damaged.length) return null;
+    const curSingle = this.game.selection.size === 1 ? [...this.game.selection][0] : null;
+    const curIdx = damaged.findIndex(b => b.id === curSingle);
+    let target;
+    if (curIdx >= 0 && !damaged[curIdx].repairSelf && (autoRepair || damaged.length === 1)) {
+      target = damaged[curIdx];
+      w.issueCommand(w.localSide, { type: 'repairBuilding', id: target.id });
+    } else {
+      target = damaged[(curIdx + 1) % damaged.length];
+      this.clearTabPool?.();
+      this.game.selection = new Set([target.id]);
+      if (autoRepair && !target.repairSelf) {
+        w.issueCommand(w.localSide, { type: 'repairBuilding', id: target.id });
+      }
+    }
+    this.game.userPlay = true;
+    this.game.userCam = true;
+    if (this.cam) { this.cam.x = target.x; this.cam.y = target.y; }
+    this.game.minimap?.pingFocus?.(target.x, target.y, '#ffaa3b');
+    this.sound?.play?.({ type: 'select', heavy: true });
+    return target;
+  }
+
   // V217 一键剥离伤兵撤修（优先剥离当前选区残血单位并保留健康主力；若当前选区无伤兵则召回全图残血部队）
   peelWoundedRetreat(ratio = 0.55) {
     if (!this.world || this.world.observing || this.world.replaying || this.world.winner) return 0;
@@ -1408,6 +1451,12 @@ export class Input {
       // V217 Alt+W 一键剥离伤兵倒车撤修（混编中仅令残血 ≤55% 单位撤修并剔出选区，保留健康主力无缝继续微操；若未选则全图伤兵撤修）
       if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'w' || e.code === 'KeyW') && !this.world.observing && !this.world.replaying) {
         this.peelWoundedRetreat(0.55);
+        e.preventDefault?.();
+        return;
+      }
+      // V221 Alt+C 按耐久从低到高轮询定位受损建筑（Shift+Alt+C 或连按自动开启该建筑自修）
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'c' || e.code === 'KeyC') && !this.world.observing && !this.world.replaying) {
+        this.cycleDamagedBuilding(!!e.shiftKey);
         e.preventDefault?.();
         return;
       }

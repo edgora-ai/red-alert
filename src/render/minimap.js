@@ -313,8 +313,8 @@ export class Minimap {
     canvas.addEventListener('mousedown', this._onMd = e => {
       const p = toWorld(e);
       if (e.button === 2) {
-        // 右键小地图 = 直接下命令（移动/攻击/集结），Shift=排队，Ctrl=匀速协同
-        if (this.cmdCb) this.cmdCb(p.x, p.y, e.shiftKey, !!(e.ctrlKey || e.metaKey));
+        // 右键小地图 = 直接下命令（移动/攻击/集结），Shift=排队，Ctrl=匀速协同，V221 Alt+右键=快捷攻移
+        if (this.cmdCb) this.cmdCb(p.x, p.y, e.shiftKey, !!(e.ctrlKey || e.metaKey), !!e.altKey);
         else jump(e);
         return;
       }
