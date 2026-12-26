@@ -1359,6 +1359,12 @@ export class Input {
             this.attackMove = false;
             this.patrolMode = false;
             this.updateCursorState();
+          } else if (!w.observing && !w.replaying) {
+            const bIds = this.selectedBuildings().map(b => b.id);
+            if (bIds.length) {
+              this.game.userPlay = true;
+              w.issueCommand(w.localSide, { type: 'togglePower', ids: bIds });
+            }
           }
           break;
         case 'j': this.riftAction('pilot'); break;

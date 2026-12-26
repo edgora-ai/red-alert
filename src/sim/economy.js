@@ -188,7 +188,7 @@ export function findRefinery(world, u) {
   }
   let best = null, bestScore = Infinity;
   for (const b of world.entities.values()) {
-    if (b.kind !== 'building' || b.side !== u.side || b.dead) continue;
+    if (b.kind !== 'building' || b.side !== u.side || b.dead || b.poweredOff) continue;
     if (!world.buildingDef(b).refinery) continue;
     const score = (b.x - u.x) ** 2 + (b.y - u.y) ** 2 + (queueLoad.get(b.id) || 0) * 12;
     if (score < bestScore) { bestScore = score; best = b; }
@@ -203,7 +203,7 @@ export function updatePower(world) {
     world.productionLines[side].barracks = world.productionLines[side].factory = 0;
   }
   for (const building of world.entities.values()) {
-    if (building.kind !== 'building' || building.dead || !world.power[building.side]) continue;
+    if (building.kind !== 'building' || building.dead || building.poweredOff || !world.power[building.side]) continue;
     if (building.type === 'barracks' || building.type === 'factory') world.productionLines[building.side][building.type]++;
     const amount = world.buildingDef(building).power || 0;
     if (amount > 0) world.power[building.side].supply += amount;

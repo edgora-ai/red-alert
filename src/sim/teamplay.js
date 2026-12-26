@@ -125,7 +125,7 @@ export function findPrismSupporters(world, shooter) {
   for (const ally of world.entities.values()) {
     if (ally.dead || ally.id === shooter.id || ally.kind !== 'unit' || ally.type !== 'prism') continue;
     if (!world.allied(ally.side, shooter.side)) continue;
-    if (ally.stun > 0) continue;
+    if (ally.stun > 0 || ally.poweredOff) continue;
     const d = dist(shooter.x, shooter.y, ally.x, ally.y);
     if (d <= maxRange) out.push({ ally, d });
   }
@@ -142,7 +142,7 @@ export function findPrismTowerSupporters(world, shooter) {
   for (const ally of world.entities.values()) {
     if (ally.dead || ally.id === shooter.id || ally.kind !== 'building' || ally.type !== 'prism_tower') continue;
     if (!world.allied(ally.side, shooter.side)) continue;
-    if (ally.stun > 0) continue;
+    if (ally.stun > 0 || ally.poweredOff) continue;
     if (world.power?.[ally.side]?.low && !(ally.overcharged > 0)) continue;
     if ((ally.cooldown || 0) > 10) continue;
     const d = dist(shooter.x, shooter.y, ally.x, ally.y);

@@ -2384,9 +2384,9 @@ export class Renderer {
           if (showTether) rec.airShadow.userData.tether.scale.set(1, altGap, 1);
         }
       }
-      // PR #35 防御塔低电停摆 / EMP 瘫痪 3D 警示闪电标牌（动态避让血条高度，双方态势瞬时可读）
-      if (e.kind === 'building' && e.weapon) {
-        const isOffline = !!(w.power[e.side]?.low || e.stun > 0);
+      // PR #35+V120 防御塔低电/EMP停摆 或 建筑手动断电待机 3D 警示闪电标牌（动态避让血条高度）
+      if (e.kind === 'building' && (e.weapon || e.poweredOff)) {
+        const isOffline = !!(e.poweredOff || (e.weapon && (w.power[e.side]?.low || e.stun > 0)));
         if (isOffline && typeof document !== 'undefined') {
           if (!rec.offlineIcon) {
             const tex = this._getOfflineBoltTex();

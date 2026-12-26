@@ -779,6 +779,10 @@ export function translateZhToEn(text) {
   if (mRepAll) return `🔧 Base-wide repair started on ${mRepAll[1]} damaged structure(s)!`;
   const mEscort = text.match(/^🛡 (\d+) 支护航部队已绑定护卫「(.+?)」$/);
   if (mEscort) return `🛡 ${mEscort[1]} escort unit(s) assigned to guard ${enItemByZh(mEscort[2])}!`;
+  const mPwrOff = text.match(/^⏻ 已断电待机 (\d+) 座建筑（节电 \+(\d+)⚡，按 U 恢复）$/);
+  if (mPwrOff) return `⏻ Powered off ${mPwrOff[1]} structure(s) (saved +${mPwrOff[2]}⚡ — press [U] to restore)`;
+  const mPwrOn = text.match(/^⚡ 已恢复供电 (\d+) 座建筑$/);
+  if (mPwrOn) return `⚡ Restored power to ${mPwrOn[1]} structure(s)`;
   const mLowPwrHog = text.match(/^电力不足！缺口 (\d+)（需求(\d+)\/供应(\d+)），耗电大头：(.+?)（-(\d+)）——补电厂恢复$/);
   if (mLowPwrHog) return `⚠ Low Power -${mLowPwrHog[1]} (${mLowPwrHog[2]}/${mLowPwrHog[3]}) · Top drain: ${enItemByZh(mLowPwrHog[4])} (-${mLowPwrHog[5]}) — build Power Plant!`;
   const mLowPwr = text.match(/^电力不足！缺口 (\d+)（需求(\d+)\/供应(\d+)）——补电厂恢复$/);

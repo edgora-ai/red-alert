@@ -437,6 +437,7 @@ export class World {
       case 'stop': return this.cmdStop(side, cmd.ids);
       case 'rally': return this.cmdRally(side, cmd.id, cmd.x, cmd.y, !!cmd.attackMove, cmd.followId ?? null, !!cmd.oreRally);
       case 'toggleLoop': return this.cmdToggleLoop(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
+      case 'togglePower': return this.cmdTogglePower(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
       case 'sell': return this.cmdSell(side, cmd.id);
       case 'repairBuilding': return this.cmdRepairBuilding(side, cmd.id);
       case 'repairAll': return this.cmdRepairAll(side);
@@ -1311,6 +1312,37 @@ export class World {
     return any;
   }
 
+  // V120: 经典红警建筑选择性断电节能（低电危急时刻关停非核心耗电建筑如雷达/工厂，瞬间恢复前线光棱/磁暴塔供电！）
+  cmdTogglePower(side, ids) {
+    const eligible = [];
+    for (const id of ids || []) {
+      const b = this.entities.get(id);
+      if (!b || b.kind !== 'building' || b.side !== side || b.dead) continue;
+      if (b.type === 'yard' || (BUILDINGS[b.type]?.power || 0) >= 0) continue; // 建造厂与发电设施不可断电待机
+      eligible.push(b);
+    }
+    if (!eligible.length) return false;
+    const turnOff = eligible.some(b => !b.poweredOff);
+    let saved = 0;
+    for (const b of eligible) {
+      b.poweredOff = turnOff;
+      saved += -(BUILDINGS[b.type]?.power || 0);
+    }
+    updatePower(this);
+    const anchor = eligible[0];
+    if (side === this.humanSide) {
+      this.events.push({ type: 'repair', on: !turnOff, x: anchor.x, y: anchor.y });
+      this.messages.push({
+        side,
+        text: turnOff
+          ? `⏻ 已断电待机 ${eligible.length} 座建筑（节电 +${saved}⚡，按 U 恢复）`
+          : `⚡ 已恢复供电 ${eligible.length} 座建筑`,
+        ttl: 105,
+      });
+    }
+    return true;
+  }
+
   // 建筑挂机维修开关：按修理厂同价自修（$0.5/HP），R 键切换
   cmdRepairBuilding(side, id) {
     const b = this.entities.get(id);
@@ -1764,7 +1796,7 @@ export class World {
   }
 
   updateProduction(b, lines) {
-    if (!b.queue.length) return;
+    if (b.poweredOff || !b.queue.length) return;
     const item = b.queue[0];
     const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
     const total = buildTicks(def);

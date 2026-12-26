@@ -1239,6 +1239,17 @@ export class UI {
           this.updateDock();
           return;
         }
+        const pwrBtn = e.target?.closest?.('.sel-pwr-btn[data-pwr-id]');
+        if (pwrBtn) {
+          if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+          const id = Number(pwrBtn.dataset.pwrId);
+          this.game.userPlay = true;
+          this.world.issueCommand(this.world.localSide, { type: 'togglePower', ids: [id] });
+          this._selSingleHtml = '';
+          this.updateSelInfo();
+          this.updateDock();
+          return;
+        }
         const woundBtn = e.target?.closest?.('.sel-wounded-btn');
         if (woundBtn && this.game.selection.size) {
           const sel = [...this.game.selection].map(id => this.world.entities.get(id)).filter(Boolean);
@@ -2675,8 +2686,18 @@ export class UI {
           html += `<br>${en ? 'Right-click map to set rally point' : '右键地图设集结点'}`;
         }
       }
-      if (e.kind === 'building' && e.weapon && (this.world.power[e.side]?.low || e.stun > 0)) {
+      if (e.kind === 'building' && e.poweredOff) {
+        const drain = -(BUILDINGS[e.type]?.power || 0);
+        html += `<br><span style="color:#ffbe4d">⏻ ${en ? `Powered Off (Saving +${drain}⚡) · Press U to Restore` : `手动断电待机中（节电 +${drain}⚡）· 按 U 恢复供电`}</span>`;
+      } else if (e.kind === 'building' && e.weapon && (this.world.power[e.side]?.low || e.stun > 0)) {
         html += `<br><span style="color:#ffbe4d">⚡ ${e.stun > 0 ? (en ? 'EMP Disabled — Weapon Offline' : 'EMP 瘫痪中 · 防御火力暂时离线') : (en ? 'Low Power — Defense Turret Offline!' : '电力不足 · 防御炮塔已停机！请速补电厂')}</span>`;
+      }
+      if (e.kind === 'building' && e.type !== 'yard' && e.side === this.world.localSide && (BUILDINGS[e.type]?.power || 0) < 0) {
+        const drain = -BUILDINGS[e.type].power;
+        const pwrLbl = e.poweredOff
+          ? (en ? `Restore Power (+${drain}⚡) [U]` : `恢复供电 [U]`)
+          : (en ? `Power OFF (Save ${drain}⚡) [U]` : `断电节能 (-${drain}⚡) [U]`);
+        html += `<div class="sel-prod-bar"><button type="button" class="sel-pwr-btn${e.poweredOff ? ' off' : ''}" data-pwr-id="${e.id}" title="${en ? 'Toggle selective building power to rescue low-power defenses [U]' : '选择性切断建筑电力以紧急恢复前线防御塔供电 [U]'}">⏻ ${pwrLbl}</button></div>`;
       }
       if (e.kind === 'building' && e.weapon && e.side === this.world.localSide) {
         const ft = e.focusTargetId != null ? this.world.entities.get(e.focusTargetId) : null;
@@ -2811,8 +2832,9 @@ export class UI {
       const pct = Math.max(0, Math.min(100, (e.hp / e.maxHp) * 100));
       const hgTag = entityOnHighGround(w, e) ? (en ? ' [⛰ HIGH]' : ' [⛰高地]') : '';
       const loopTag = e.kind === 'building' && e.repeatLoop ? (en ? ' [🔁 LOOP]' : ' [🔁循环]') : '';
+      const pwrOffTag = e.kind === 'building' && e.poweredOff ? (en ? ' [⏻ OFF]' : ' [⏻断电]') : '';
       const csTag = e.kind === 'unit' ? ` · ${unitCallsign(e, en)}` : '';
-      if (this.el.dockUnit) this.el.dockUnit.textContent = `${eName}${csTag}${(e.level || 0) > 0 ? ` ★Lv${e.level + 1}` : ''}${e.sieged ? (en ? ' [SIEGE]' : ' [架设]') : ''}${loopTag}${hgTag}`;
+      if (this.el.dockUnit) this.el.dockUnit.textContent = `${eName}${csTag}${(e.level || 0) > 0 ? ` ★Lv${e.level + 1}` : ''}${e.sieged ? (en ? ' [SIEGE]' : ' [架设]') : ''}${loopTag}${pwrOffTag}${hgTag}`;
       if (this.el.dockMeta) this.el.dockMeta.textContent = `HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}` +
         (e.maxShield > 0 ? ` · ${en ? 'SHD' : '护盾'} ${Math.ceil(e.shield || 0)}` : '') +
         (e.kind === 'unit' && e.weapon ? ` · ${en ? 'DMG' : '火力'} ${WEAPONS[e.weapon]?.dmg ?? 0}` : e.type === 'harvester' ? ` · ${en ? 'ORE' : '载矿'} ${Math.round(e.load || 0)}` : '') +

@@ -60,8 +60,8 @@ export function updateCombat(world, e) {
   if (e.cooldown > 0) e.cooldown--;
   if (e.cloak > 0) e.cloak--; // 迷彩现形倒计时（狙击手开火/受击后短暂显形）
 
-  // 防御塔低电或 EMP 瘫痪停摆（V52 英雄高压超频充能可无视断电照常开火！）
-  if (e.kind === 'building' && ((world.power[e.side]?.low && !(e.overcharged > 0)) || e.stun > 0)) return;
+  // 防御塔低电、手动断电待机或 EMP 瘫痪停摆（V52 英雄高压超频充能可无视全基地低电照常开火，但尊重玩家主动断电）
+  if (e.kind === 'building' && (e.poweredOff || (world.power[e.side]?.low && !(e.overcharged > 0)) || e.stun > 0)) return;
 
   // 火箭炮齐射进行中：按 burstCd 逐发发射，期间不索敌
   if (e.burst) {
