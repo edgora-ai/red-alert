@@ -1,6 +1,6 @@
 // 小地图：地形预渲染 + 实体点 + 迷雾 + 视口框 + 雷达扫描 + 受击警报 ping，点击/拖动跳转视角
 
-import { T, ECON, POWERS, BUILDINGS } from '../config.js';
+import { T, ECON, POWERS, BUILDINGS, TICK_RATE } from '../config.js';
 import { visibleToPlayer, computeSideVisionGrid } from '../sim/visibility.js';
 import { isMineVisibleTo } from '../sim/mines.js';
 import { isEn, locItemName } from '../i18n.js';
@@ -155,6 +155,14 @@ export function resolveMinimapHoverLabel(world, wx, wy, en = isEn()) {
     return en ? '⛏ Rich Ore Field' : '⛏ 战略矿脉区';
   }
   return null;
+}
+
+// V166 纯函数：格式化小地图超级武器打击剩余落点秒数标签（零 DOM 依赖）
+export function formatStrikeMinimapEta(st) {
+  if (!st) return null;
+  const sec = Math.max(1, Math.ceil((st.t || 0) / TICK_RATE));
+  const isNuke = st.kind === 'nuke';
+  return { sec, isNuke, label: `${isNuke ? '☢' : '⚡'}${sec}s` };
 }
 
 // V160 纯函数：判定小地图战略建筑与状态图元类型（区分驻军/空置城市堡垒、断电斜杠与暂挂双竖，严守迷雾不泄露敌方停产态）
@@ -497,6 +505,21 @@ export class Minimap {
       ctx.strokeStyle = '#ffe580';
       ctx.lineWidth = 1.1;
       ctx.stroke();
+      const eta = formatStrikeMinimapEta(st);
+      if (eta) {
+        const ly = Math.max(10, sy - rad - 5);
+        const lx = Math.max(18, Math.min(this.cv.width - 18, sx));
+        ctx.font = 'bold 9.5px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(18, 6, 8, 0.90)';
+        ctx.fillRect(lx - 15, ly - 6, 30, 12);
+        ctx.strokeStyle = eta.isNuke ? '#ff6b4a' : '#6df2ff';
+        ctx.lineWidth = 0.9;
+        ctx.strokeRect(lx - 15, ly - 6, 30, 12);
+        ctx.fillStyle = '#fff2a8';
+        ctx.fillText(eta.label, lx, ly + 0.5);
+      }
       ctx.restore();
     }
     if (w.airStrikes?.length) {
