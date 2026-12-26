@@ -12,6 +12,19 @@ import { DEFAULT_KEYBINDS, resolveKeyAction } from '../keybinds.js';
 import { resolveSmartIntent } from './tacticalUx.js';
 import { isEn } from '../i18n.js';
 
+// V121: 空间聚类去重警报热点（最新优先，合并 10 格内同一战区重复告警，最多保留 5 个独立热点供空格快速巡检）
+export function collectDistinctAlerts(alerts, pred = () => true, mergeDist = 10, maxSpots = 5) {
+  const spots = [];
+  if (!Array.isArray(alerts)) return spots;
+  for (let i = alerts.length - 1; i >= 0 && spots.length < maxSpots; i--) {
+    const a = alerts[i];
+    if (!a || !pred(a)) continue;
+    if (spots.some(s => Math.hypot(s.x - a.x, s.y - a.y) <= mergeDist)) continue;
+    spots.push(a);
+  }
+  return spots;
+}
+
 export class Input {
   constructor(game, canvas, world, camera, sound, renderer) {
     this.game = game;
@@ -588,6 +601,19 @@ export class Input {
         const others = ids.filter(id => !heroIds.includes(id));
         if (others.length) w.issueCommand(me, { type: 'move', ids: others, x: wx, y: wy, queued });
         this.game.markers.push({ x: target.x, y: target.y, type: 'special', ttl: 30, max: 30 });
+        this.renderer?.livingActors?.onEntitySpoke?.(units[0], this.renderer.livingContext?.(this.sound));
+        return;
+      }
+    }
+
+    // V119 作战单位右键友军单位（矿车/基地车/英雄/基洛夫/重坦）→ 绑定动态伴随护航与自动护卫！
+    if (target && target.kind === 'unit' && !target.dead && w.allied(me, target.side)) {
+      const escortIds = units.filter(u => u.weapon && u.id !== target.id).map(u => u.id);
+      if (escortIds.length) {
+        w.issueCommand(me, { type: 'escort', ids: escortIds, targetId: target.id, queued });
+        const others = ids.filter(id => !escortIds.includes(id) && id !== target.id);
+        if (others.length) w.issueCommand(me, { type: 'move', ids: others, x: target.x, y: target.y, queued });
+        this.game.markers.push({ x: target.x, y: target.y, type: 'patrol', ttl: 30, max: 30 });
         this.renderer?.livingActors?.onEntitySpoke?.(units[0], this.renderer.livingContext?.(this.sound));
         return;
       }
@@ -1346,6 +1372,12 @@ export class Input {
             this.attackMove = false;
             this.patrolMode = false;
             this.updateCursorState();
+          } else if (!w.observing && !w.replaying) {
+            const bIds = this.selectedBuildings().map(b => b.id);
+            if (bIds.length) {
+              this.game.userPlay = true;
+              w.issueCommand(w.localSide, { type: 'togglePower', ids: bIds });
+            }
           }
           break;
         case 'j': this.riftAction('pilot'); break;
@@ -1381,10 +1413,18 @@ export class Input {
           this.sound?.play?.({ type: 'select' });
           break;
         }
-        case 'm':
-          this.sound.setSetting('muted', !this.sound.settings.muted);
-          document.getElementById('muteChk').checked = this.sound.settings.muted;
+        case 'm': {
+          const nextMuted = !this.sound.settings.muted;
+          this.sound.setSetting('muted', nextMuted);
+          const muteChk = typeof document !== 'undefined' ? document.getElementById('muteChk') : null;
+          if (muteChk) muteChk.checked = nextMuted;
+          w.messages.push({
+            side: w.localSide,
+            text: nextMuted ? '🔇 音频已静音（按 M 恢复）' : '🔊 音频已恢复',
+            ttl: 75,
+          });
           break;
+        }
         case '=': case '+': if (!this.game.isLan) this.game.speedIdx = Math.min(this.game.SPEEDS.length - 1, this.game.speedIdx + 1); break;
         case '-': case '_': if (!this.game.isLan) this.game.speedIdx = Math.max(0, this.game.speedIdx - 1); break;
         case 'f1': // P2-10 游戏内帮助面板（进阶操作教学常驻游戏内）
@@ -1445,11 +1485,14 @@ export class Input {
           this.reverseMode = false;
           if (typeof document !== 'undefined') document.getElementById('settings')?.classList.add('hidden'); // 顺手收起设置面板
           break;
-        case ' ': { // 空格：循环跳转警报点（多线作战逐个巡检，再按下一个）
-          const al = w.alerts.filter(alert => w.spectating || w.allied(w.localSide, alert.side));
-          if (al.length) {
-            this.alertCycle = (this.alertCycle ?? -1) + 1;
-            const a = al[this.alertCycle % al.length];
+        case ' ': { // V121 空格：智能空间去重多线警报环（2.2s 内连按依次巡检不同战区，超时回到最新热点）
+          const spots = collectDistinctAlerts(w.alerts, alert => w.spectating || w.allied(w.localSide, alert.side), 10, 5);
+          if (spots.length) {
+            const now = performance.now();
+            const burst = (now - (this._lastAlertSpaceT || 0)) < 2200;
+            this._lastAlertSpaceT = now;
+            this.alertCycle = burst ? ((this.alertCycle ?? 0) + 1) % spots.length : 0;
+            const a = spots[this.alertCycle];
             this.cam.x = a.x; this.cam.y = a.y;
             this.game.userCam = true;
           }

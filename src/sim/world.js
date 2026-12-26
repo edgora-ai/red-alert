@@ -95,12 +95,21 @@ export class World {
     this.fallouts = [];                     // 红军战术核弹残留辐射区
     this.craters = [];                      // V81 弹坑战术掩体列表（重炮/空袭/超武爆炸留存，供步兵伏入减伤抗压）
     this.timeline = [];                     // PR #34 战后复盘时间轴采样（每 10s 记录各队现役军力/采矿/击毁价值）
+    this.buildLog = [];                     // V121 科技攀升与建造时序里程碑日志（战后双方 Build Order 复盘对比）
     initPowers(this);
     initMines(this);
     initRewards(this);
     initTeamplay(this);
     initEnvironment(this);
     initChronicle(this);
+  }
+
+  // V121: 记录战局科技攀升与核心设施建造里程碑（每阵营每类仅记首次，最多 48 条，100% 确定性）
+  recordBuildMilestone(side, item, kind = 'building') {
+    if (!this.sides?.[side] || this.tickCount <= 0 || this.buildLog.length >= 48) return false;
+    if (this.buildLog.some(m => m.side === side && m.item === item)) return false;
+    this.buildLog.push({ tick: this.tickCount, side, item, kind });
+    return true;
   }
 
   // ---------- 基础查询 ----------
@@ -189,6 +198,9 @@ export class World {
     }
     this.entities.set(u.id, u);
     // 敌方终极单位/Boss 首度登场触发战场红警事件（每局每种单位仅播报一次）
+    if (this.tickCount > 0 && (type === 'kirov' || type === 'apoc' || type === 'carrier' || type === 'titan' || type === 'vanguard' || type === 'volkov')) {
+      this.recordBuildMilestone(side, type, 'unit');
+    }
     if (this.tickCount > 10 && this.hostile(this.humanSide, side)
       && (type === 'kirov' || type === 'apoc' || type === 'carrier' || type === 'titan' || type === 'gunship')) {
       this._bossAlerted ??= new Set();
@@ -213,6 +225,16 @@ export class World {
       for (let dx = 0; dx < def.w; dx++)
         this.bgrid[this.idx(tx + dx, ty + dy)] = b.id;
     if (this.stats[side]) this.stats[side].built++;
+    if (this.tickCount > 0 && this.sides?.[side]) {
+      if (type === 'yard') {
+        if (this.buildingsOf(side).filter(x => x.type === 'yard').length >= 2) this.recordBuildMilestone(side, 'expansion', 'building');
+      } else if (type === 'refinery') {
+        const refs = this.buildingsOf(side).filter(x => x.type === 'refinery').length;
+        if (refs >= 2) this.recordBuildMilestone(side, 'refinery2', 'building');
+      } else if (['barracks', 'factory', 'radar', 'npower', 'prism_tower', 'tesla'].includes(type)) {
+        this.recordBuildMilestone(side, type, 'building');
+      }
+    }
     return b;
   }
 
@@ -432,10 +454,12 @@ export class World {
       case 'evacuate': return this.cmdEvacuate(side, cmd.ids);
       case 'patrol': return this.cmdPatrol(side, cmd.ids, cmd.x, cmd.y, cmd.queued);
       case 'hold': return this.cmdHold(side, cmd.ids, cmd.queued);
+      case 'escort': return this.cmdEscort(side, cmd.ids, cmd.targetId, cmd.queued);
       case 'deploy': return this.cmdDeploy(side, cmd.ids);
       case 'stop': return this.cmdStop(side, cmd.ids);
       case 'rally': return this.cmdRally(side, cmd.id, cmd.x, cmd.y, !!cmd.attackMove, cmd.followId ?? null, !!cmd.oreRally);
       case 'toggleLoop': return this.cmdToggleLoop(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
+      case 'togglePower': return this.cmdTogglePower(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
       case 'sell': return this.cmdSell(side, cmd.id);
       case 'repairBuilding': return this.cmdRepairBuilding(side, cmd.id);
       case 'repairAll': return this.cmdRepairAll(side);
@@ -829,6 +853,14 @@ export class World {
     }
     if (nx.type === 'patrol') { u.order = nx; u.targetId = null; this.setPath(u, nx.x2, nx.y2); return true; }
     if (nx.type === 'guard' || nx.type === 'hold') { u.order = nx; u.path = null; u.targetId = null; return true; }
+    if (nx.type === 'escort') {
+      const vip = this.entities.get(nx.targetId);
+      if (!vip || vip.dead || !this.allied(u.side, vip.side)) return this.popQueued(u);
+      u.order = { type: 'escort', targetId: vip.id, x: vip.x, y: vip.y };
+      u.targetId = null;
+      u.repathCd = 0;
+      return true;
+    }
     if (nx.type === 'harvest') {
       if (Number.isFinite(nx.x) && Number.isFinite(nx.y)) {
         const ore = findNearestOre(this, nx.x, nx.y, u.id, u.side);
@@ -870,6 +902,36 @@ export class World {
       u.order = order; u.path = null; u.targetId = null;
     }
     if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids), unitClass: this.idsVoiceClass(ids) });
+  }
+
+  // V119: 动态护航指令（右键友军矿车/MCV/英雄/旗舰 → 贴身伴随护航并在 8.5 格拴绳内自动拦截来敌）
+  cmdEscort(side, ids, targetId, queued = false) {
+    const vip = this.entities.get(targetId);
+    if (!vip || vip.dead || vip.kind !== 'unit' || !this.allied(side, vip.side)) return false;
+    const sentIds = [];
+    for (const id of ids || []) {
+      const u = this.entities.get(id);
+      if (!u || u.kind !== 'unit' || u.side !== side || u.dead || !u.weapon || u.id === vip.id) continue;
+      if (queued && u.order && u.order.type !== 'idle') {
+        this.queueOrder(u, { type: 'escort', targetId: vip.id });
+        sentIds.push(u.id);
+        continue;
+      }
+      if (u.sieged) u.sieged = false;
+      u.oq = [];
+      u.order = { type: 'escort', targetId: vip.id, x: vip.x, y: vip.y };
+      u.targetId = null;
+      u.repathCd = 0;
+      const ang = ((u.id * 2.39996) % (Math.PI * 2));
+      this.setPath(u, clamp(vip.x + Math.cos(ang) * 2.2, 1, this.w - 2), clamp(vip.y + Math.sin(ang) * 2.2, 1, this.h - 2));
+      sentIds.push(u.id);
+    }
+    if (sentIds.length && side === this.humanSide) {
+      this.events.push({ type: 'move', heavy: this.idsHeavy(sentIds), unitClass: this.idsVoiceClass(sentIds) });
+      const vName = UNITS[vip.type]?.name || vip.type;
+      this.messages.push({ side, text: `🛡 ${sentIds.length} 支护航部队已绑定护卫「${vName}」`, ttl: 95 });
+    }
+    return sentIds.length > 0;
   }
 
   cmdAttack(side, ids, targetId, queued = false) {
@@ -1272,6 +1334,37 @@ export class World {
     return any;
   }
 
+  // V120: 经典红警建筑选择性断电节能（低电危急时刻关停非核心耗电建筑如雷达/工厂，瞬间恢复前线光棱/磁暴塔供电！）
+  cmdTogglePower(side, ids) {
+    const eligible = [];
+    for (const id of ids || []) {
+      const b = this.entities.get(id);
+      if (!b || b.kind !== 'building' || b.side !== side || b.dead) continue;
+      if (b.type === 'yard' || (BUILDINGS[b.type]?.power || 0) >= 0) continue; // 建造厂与发电设施不可断电待机
+      eligible.push(b);
+    }
+    if (!eligible.length) return false;
+    const turnOff = eligible.some(b => !b.poweredOff);
+    let saved = 0;
+    for (const b of eligible) {
+      b.poweredOff = turnOff;
+      saved += -(BUILDINGS[b.type]?.power || 0);
+    }
+    updatePower(this);
+    const anchor = eligible[0];
+    if (side === this.humanSide) {
+      this.events.push({ type: 'repair', on: !turnOff, x: anchor.x, y: anchor.y });
+      this.messages.push({
+        side,
+        text: turnOff
+          ? `⏻ 已断电待机 ${eligible.length} 座建筑（节电 +${saved}⚡，按 U 恢复）`
+          : `⚡ 已恢复供电 ${eligible.length} 座建筑`,
+        ttl: 105,
+      });
+    }
+    return true;
+  }
+
   // 建筑挂机维修开关：按修理厂同价自修（$0.5/HP），R 键切换
   cmdRepairBuilding(side, id) {
     const b = this.entities.get(id);
@@ -1578,6 +1671,32 @@ export class World {
     if (dist(u.x, u.y, ax, ay) > 0.8 && !u.path) this.setPath(u, ax, ay);
   }
 
+  // V119: 动态护航更新 — 紧跟友军目标并在 8.5 格拴绳内拦截敌军，VIP 阵亡后自动转为原地警戒
+  updateEscort(u) {
+    const o = u.order;
+    const vip = this.entities.get(o.targetId);
+    if (!vip || vip.dead || !this.allied(u.side, vip.side)) {
+      u.order = { type: 'guard', x: o.x ?? u.x, y: o.y ?? u.y };
+      return;
+    }
+    o.x = vip.x;
+    o.y = vip.y;
+    const t = u.targetId != null ? this.entities.get(u.targetId) : null;
+    if (t && !t.dead) {
+      if (dist(t.x, t.y, vip.x, vip.y) > 8.5) u.targetId = null;
+      else if (!u.path && (u.repathCd = (u.repathCd || 0) - 1) <= 0) {
+        u.repathCd = 15;
+        this.setPath(u, t.x, t.y);
+      }
+      return;
+    }
+    if (dist(u.x, u.y, vip.x, vip.y) > 3.1 && (u.repathCd = (u.repathCd || 0) - 1) <= 0) {
+      u.repathCd = 12;
+      const ang = ((u.id * 2.39996) % (Math.PI * 2));
+      this.setPath(u, clamp(vip.x + Math.cos(ang) * 2.2, 1, this.w - 2), clamp(vip.y + Math.sin(ang) * 2.2, 1, this.h - 2));
+    }
+  }
+
   // 抵达后推进队列；返回 true 表示还有后续/循环指令
   arriveAdvance(u) {
     if (typeof u.order?.facing === 'number') u.dir = u.order.facing;
@@ -1699,7 +1818,7 @@ export class World {
   }
 
   updateProduction(b, lines) {
-    if (!b.queue.length) return;
+    if (b.poweredOff || !b.queue.length) return;
     const item = b.queue[0];
     const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
     const total = buildTicks(def);
@@ -1726,6 +1845,7 @@ export class World {
         this.upgrades[b.side][up.effect] = ((Number.isFinite(cur) && cur > 0) ? cur : 1) * up.value;
       }
       this.upgrades[b.side].owned.add(item);
+      if (item === 'super') this.recordBuildMilestone(b.side, 'super', 'upgrade');
       b.queue.shift(); b.progress = 0;
       if (b.side === this.humanSide) {
         this.messages.push({ side: b.side, text: `${up.name} 研发完成：${up.desc}`, ttl: 180 });
@@ -2225,6 +2345,7 @@ export class World {
         // hold/guard 每 tick 都要跑姿态判定：guard 的 8 格拴绳必须在追击路径存在时也生效，
         // 否则目标跑远后 path 挂着，警戒变成无限追击
         else if ((e.order?.type === 'hold' || e.order?.type === 'guard') && e.weapon) this.updateStance(e);
+        else if (e.order?.type === 'escort' && e.weapon) this.updateEscort(e);
         if (e.order?.type === 'attackBridge' && e.weapon) {
           if (e.cooldown > 0) e.cooldown--;
           updateBridgeAttack(this, e, effectiveRange);

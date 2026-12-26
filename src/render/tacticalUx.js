@@ -229,6 +229,17 @@ export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = 
     };
   }
 
+  // 8.5 V119 作战单位悬停友军单位 → 绑定动态伴随护航守卫（矿车/基地车/英雄/旗舰）
+  if (picked && picked.kind === 'unit' && world.allied(me, picked.side)
+    && selectedUnits.some(u => u.weapon && u.id !== picked.id)) {
+    const vName = en ? (UNITS[picked.type]?.nameEn || picked.type) : (UNITS[picked.type]?.name || picked.type);
+    return {
+      kind: 'escort', cursor: 'special', tone: 'cyan', icon: '🛡',
+      label: en ? 'Escort & Guard Ally' : `动态护航：${vName}`,
+      sub: en ? 'Follows ally & intercepts incoming threats within 8.5 tiles' : '全程贴身护航并在 8.5 格内自动拦截来敌',
+    };
+  }
+
   // 9. 工程师抢修断桥 / 攻击移动炸毁完整大桥
   const br = Number.isFinite(wx) && Number.isFinite(wy) ? bridgeAt(world, wx, wy, 0.7) : null;
   if (br && br.destructible) {

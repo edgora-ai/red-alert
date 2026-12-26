@@ -60,8 +60,8 @@ export function updateCombat(world, e) {
   if (e.cooldown > 0) e.cooldown--;
   if (e.cloak > 0) e.cloak--; // 迷彩现形倒计时（狙击手开火/受击后短暂显形）
 
-  // 防御塔低电或 EMP 瘫痪停摆（V52 英雄高压超频充能可无视断电照常开火！）
-  if (e.kind === 'building' && ((world.power[e.side]?.low && !(e.overcharged > 0)) || e.stun > 0)) return;
+  // 防御塔低电、手动断电待机或 EMP 瘫痪停摆（V52 英雄高压超频充能可无视全基地低电照常开火，但尊重玩家主动断电）
+  if (e.kind === 'building' && (e.poweredOff || (world.power[e.side]?.low && !(e.overcharged > 0)) || e.stun > 0)) return;
 
   // 火箭炮齐射进行中：按 burstCd 逐发发射，期间不索敌
   if (e.burst) {
@@ -93,15 +93,15 @@ export function updateCombat(world, e) {
       else if (e.order?.type === 'move' || e.order?.type === 'attackmove') return;
     }
   }
-  const chaseOrder = e.order?.type === 'attack' || e.order?.type === 'guard';
+  const chaseOrder = e.order?.type === 'attack' || e.order?.type === 'guard' || e.order?.type === 'escort';
   if (target && (target.dead || !canEngage(world, e, w, target, chaseOrder ? Infinity : 1.05))) {
     target = null; e.targetId = null;
     if (e.order?.type === 'attack' && e.kind === 'unit') {
       if (!world.popQueued(e)) { e.order = { type: 'idle' }; }
       else if (e.order?.type === 'move' || e.order?.type === 'attackmove') return; // 切到移动指令：本帧先走路
     }
-    // 巡逻/警戒被打断后恢复走路（由 updatePatrol/updateStance 接管）
-    if ((e.order?.type === 'patrol' || e.order?.type === 'guard' || e.order?.type === 'attackmove') && !e.path) {
+    // 巡逻/警戒/护航被打断后恢复走路（由 updatePatrol/updateStance/updateEscort 接管）
+    if ((e.order?.type === 'patrol' || e.order?.type === 'guard' || e.order?.type === 'escort' || e.order?.type === 'attackmove') && !e.path) {
       target = null;
     }
   }
@@ -133,22 +133,19 @@ export function updateCombat(world, e) {
   if (!target && --e.scanCd <= 0) {
     e.scanCd = 10;
     const o = e.order?.type;
-    const range = (o === 'attackmove' || o === 'patrol') && e.sight ? Math.max(e.sight, effRange) : effRange;
-    const leash = e.kind === 'unit' && (o === 'guard' || o === 'hold') ? (o === 'hold' ? effRange : 8) : null;
+    const range = (o === 'attackmove' || o === 'patrol' || o === 'escort') && e.sight ? Math.max(e.sight, effRange) : effRange;
+    const leash = e.kind === 'unit' && (o === 'guard' || o === 'hold' || o === 'escort') ? (o === 'hold' ? effRange : o === 'escort' ? 8.5 : 8) : null;
     target = acquireTarget(world, e, w, range, leash);
     if (target) e.targetId = target.id;
   }
 
   if (!target) return;
 
-  // 巡逻/攻击移动/警戒：停下来开火（经典 RTS 行为），打完继续走
   const o = e.order?.type;
-  if ((o === 'patrol' || o === 'attackmove' || o === 'guard') && e.path) e.path = null;
-
   const d = dist(e.x, e.y, target.x, target.y);
   if (d > effRange) {
-    // 固守(hold)/idle/架设态绝不追击；只有 attack/attackmove/guard（拴绳内）追击
-    const chase = !e.sieged && (o === 'attack' || o === 'attackmove' || o === 'guard');
+    // 固守(hold)/idle/架设态绝不追击；只有 attack/attackmove/guard/escort（拴绳内）追击
+    const chase = !e.sieged && (o === 'attack' || o === 'attackmove' || o === 'guard' || o === 'escort');
     if (e.kind === 'unit' && chase) {
       if ((e.repathCd = (e.repathCd || 0) - 1) <= 0) {
         e.repathCd = 15;
@@ -157,6 +154,8 @@ export function updateCombat(world, e) {
     }
     return;
   }
+  // 巡逻/攻击移动/警戒/护航：进入射程后停下来开火（经典 RTS 行为），打完继续走
+  if ((o === 'patrol' || o === 'attackmove' || o === 'guard' || o === 'escort') && e.path) e.path = null;
   // 长手风筝：有最小射程的火炮（巡航导弹/火箭炮）被贴脸时主动后撤拉开（架设态固定阵地不后撤）
   if (w.minRange && d < w.minRange && !e.sieged && e.kind === 'unit' && (e.order?.type === 'attack' || e.order?.type === 'attackmove' || e.order?.type === 'guard')) {
     if ((e.repathCd = (e.repathCd || 0) - 1) <= 0) {

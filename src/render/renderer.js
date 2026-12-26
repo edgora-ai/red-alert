@@ -64,7 +64,7 @@ export function resolveOrderVisualPoint(world, o) {
     return Number.isFinite(o.x) && Number.isFinite(o.y) ? { x: o.x, y: o.y } : null;
   }
   if (o.type === 'patrol') return { x: o.leg ? o.x2 : o.x1, y: o.leg ? o.y2 : o.y1 };
-  if (o.type === 'attack' || o.type === 'capture' || o.type === 'hijack' || o.type === 'fieldRepair' || o.type === 'garrison' || o.type === 'embark') {
+  if (o.type === 'attack' || o.type === 'capture' || o.type === 'hijack' || o.type === 'fieldRepair' || o.type === 'garrison' || o.type === 'embark' || o.type === 'escort') {
     const t = o.targetId != null ? world?.entities?.get?.(o.targetId) : null;
     return t && !t.dead ? { x: t.x, y: t.y } : null;
   }
@@ -83,7 +83,7 @@ export function resolveOrderLineStyle(o) {
   if (ot === 'attack' || ot === 'attackBridge' || ot === 'attackmove') return 'attack';
   if (ot === 'reverse' || (ot === 'move' && o.reverse)) return 'reverse';
   if (ot === 'fieldRepair') return 'repair';
-  if (ot === 'patrol') return 'patrol';
+  if (ot === 'patrol' || ot === 'escort') return 'patrol';
   if (ot === 'capture' || ot === 'hijack' || ot === 'garrison' || ot === 'embark' || ot === 'repairBridge') return 'special';
   return 'move';
 }
@@ -2384,9 +2384,9 @@ export class Renderer {
           if (showTether) rec.airShadow.userData.tether.scale.set(1, altGap, 1);
         }
       }
-      // PR #35 防御塔低电停摆 / EMP 瘫痪 3D 警示闪电标牌（动态避让血条高度，双方态势瞬时可读）
-      if (e.kind === 'building' && e.weapon) {
-        const isOffline = !!(w.power[e.side]?.low || e.stun > 0);
+      // PR #35+V120 防御塔低电/EMP停摆 或 建筑手动断电待机 3D 警示闪电标牌（动态避让血条高度）
+      if (e.kind === 'building' && (e.weapon || e.poweredOff)) {
+        const isOffline = !!(e.poweredOff || (e.weapon && (w.power[e.side]?.low || e.stun > 0)));
         if (isOffline && typeof document !== 'undefined') {
           if (!rec.offlineIcon) {
             const tex = this._getOfflineBoltTex();
