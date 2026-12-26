@@ -2502,3 +2502,48 @@ body.colorblind-mode .grp-pill .grp-hp i { background: #2ea8ff; }
 .hc-matchup.tone-danger {
   background: rgba(102, 20, 20, 0.88); border: 1px solid rgba(255, 98, 86, 0.78); color: #ffc2bc;
 }
+
+/* V109 多选单兵血条微操格（支持左键单选 / Shift 剔除 / 右键秒撤修）与镜外基地遇袭边缘脉冲 */
+.sel-micro-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px;
+  margin-top: 5px;
+}
+.sel-micro-tile {
+  display: flex; flex-direction: column; gap: 2px; padding: 3px 4px;
+  background: rgba(11, 26, 40, 0.9); border: 1px solid rgba(92, 162, 204, 0.42);
+  border-radius: 2px; cursor: pointer; text-align: left;
+  transition: border-color .1s, transform .08s, background .1s;
+}
+.sel-micro-tile:hover { border-color: #6df2ff; background: rgba(18, 44, 66, 0.96); transform: translateY(-1px); }
+.sel-micro-tile.tone-warn { border-color: rgba(255, 204, 82, 0.65); }
+.sel-micro-tile.tone-crit { border-color: rgba(255, 92, 82, 0.85); background: rgba(68, 18, 18, 0.72); }
+.sel-micro-tile.hero { border-color: rgba(255, 214, 96, 0.82); }
+.smt-tag {
+  display: flex; justify-content: space-between; align-items: center;
+  font-family: var(--font-display); font-size: 9px; font-weight: 800; color: #d8eefc; line-height: 1.1;
+}
+.smt-tag em { font-style: normal; color: #ffd85e; font-size: 8.5px; }
+.smt-bar { display: block; height: 3px; width: 100%; background: rgba(4, 10, 18, 0.85); border-radius: 1px; overflow: hidden; }
+.smt-bar i { display: block; height: 100%; background: #5ce69a; }
+.sel-micro-tile.tone-warn .smt-bar i { background: #ffd15c; }
+.sel-micro-tile.tone-crit .smt-bar i { background: #ff5b52; }
+body.colorblind-mode .sel-micro-tile.tone-good .smt-bar i { background: #2ea8ff; }
+body.colorblind-mode .sel-micro-tile.tone-crit .smt-bar i { background: #ff7b1c; }
+
+#edgeDangerPulse {
+  position: absolute; inset: 0; pointer-events: none; z-index: 6;
+  opacity: 0; transition: opacity 0.25s ease;
+  box-shadow: inset 0 0 68px rgba(255, 52, 38, 0.56), inset 0 0 18px rgba(255, 84, 56, 0.42);
+}
+#edgeDangerPulse.active { opacity: 1; animation: edgeDangerBreath 1.15s ease-in-out infinite; }
+#edgeDangerPulse.active.strike {
+  box-shadow: inset 0 0 92px rgba(255, 42, 24, 0.78), inset 0 0 26px rgba(255, 132, 48, 0.65);
+  animation-duration: 0.58s;
+}
+@keyframes edgeDangerBreath {
+  0%, 100% { opacity: 0.42; }
+  50% { opacity: 0.92; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #edgeDangerPulse.active { animation: none; opacity: 0.5; }
+}
