@@ -12,6 +12,7 @@ import {
 import {
   attachReplayRecorder, createReplayPlayer, encodeReplayCode, decodeReplayCode,
   loadReplayLibrary, saveReplayToLibrary, deleteReplayFromLibrary, extractReplayHighlights,
+  findAdjacentReplayHighlight,
 } from './sim/replay.js';
 import { createLockstepController } from './sim/lockstep.js';
 import { getDailyChallenge } from './sim/daily.js';
@@ -39,7 +40,7 @@ import { showDeployment } from './render/deployment.js';
 import { waitTerrainAssets } from './render/terrain.js';
 import { preloadModels } from './render/assetLoader.js';
 import { getQualityPreset, resolveQualityTier, loadUserSettings, saveUserSettings, toggleFullscreen } from './platform.js';
-import { applyDomLanguage, dict, getLang, isEn, locModeName, locText, refreshHelpManual, setLang } from './i18n.js';
+import { applyDomLanguage, dict, getLang, isEn, locMapName, locModeName, locText, refreshHelpManual, setLang } from './i18n.js';
 import { DEFAULT_KEYBINDS, KEYBIND_META, KEYBIND_PRESETS, isValidBindKey, loadKeybinds, rebindAction, saveKeybinds } from './keybinds.js';
 import { Sound } from './audio.js';
 
@@ -151,8 +152,9 @@ function renderSaveSlots() {
   const slots = listSnapshotSlots().filter(s => s.slotId !== 'quick');
   host.innerHTML = slots.map((s, idx) => {
     const label = en ? `Slot ${idx + 1}` : `存档位 ${idx + 1}`;
+    const mapTag = s.map ? ` · ${locMapName(s.map, s.map, en)}` : '';
     const info = s.exists
-      ? `${en ? locModeName(s.modeKey, locText(s.meta?.label || '')) : (s.meta?.label || '')} · ${s.meta?.clock || '00:00'}`
+      ? `${en ? locModeName(s.modeKey, locText(s.meta?.label || '')) : (s.meta?.label || '')}${mapTag} · ${s.meta?.clock || '00:00'}`
       : (en ? 'Empty' : '空槽位');
     return `<div class="save-slot-row" data-slot="${s.slotId}">`
       + `<div class="save-slot-meta"><b>${label}</b><small>${info}</small></div>`
@@ -1302,9 +1304,54 @@ const replayCodeInput = document.getElementById('replayCodeInput');
 const replayImportMsg = document.getElementById('replayImportMsg');
 const rpPlayBtn = document.getElementById('rpPlayBtn');
 const rpSpeedBtn = document.getElementById('rpSpeedBtn');
+const rpPrevMark = document.getElementById('rpPrevMark');
+const rpNextMark = document.getElementById('rpNextMark');
 const rpScrub = document.getElementById('rpScrub');
 const rpClock = document.getElementById('rpClock');
 let scrubbingReplay = false;
+let currentReplayMarkers = [];
+
+function seekReplayTo(targetTick, focusPos = null) {
+  if (!replayPlayer) return false;
+  const prevWorld = replayPlayer.world;
+  replayPlayer.seekToTick(targetTick);
+  if (replayPlayer.world !== prevWorld) {
+    match = replayPlayer.match;
+    world = replayPlayer.world;
+    game.world = world;
+    renderer?.setWorld(world);
+    minimap?.setWorld(world);
+    if (input) input.world = world;
+    if (ui) ui.world = world;
+    window.__dbg.world = world;
+    window.__dbg.match = match;
+  }
+  if (focusPos && Number.isFinite(focusPos.x) && Number.isFinite(focusPos.y)) {
+    camera.x = focusPos.x;
+    camera.y = focusPos.y;
+    game.userCam = true;
+  }
+  syncReplayBar();
+  sound?.play?.({ type: 'select' });
+  return true;
+}
+
+function jumpReplayHighlight(dir = 1) {
+  if (!replayPlayer || !currentReplayMarkers.length) return false;
+  const target = findAdjacentReplayHighlight(currentReplayMarkers, replayPlayer.world.tickCount, dir);
+  if (!target) return false;
+  seekReplayTo(target.tick, Number.isFinite(target.x) && Number.isFinite(target.y) ? { x: target.x, y: target.y } : null);
+  if (world) {
+    const en = isEn();
+    world.messages.push({
+      side: world.localSide,
+      text: `${target.icon} ${en ? target.labelEn : target.labelZh} (${target.clock})`,
+      ttl: 110,
+    });
+  }
+  return true;
+}
+game.onReplayJumpHighlight = dir => jumpReplayHighlight(dir);
 
 function fmtTickClock(ticks) {
   const s = Math.max(0, Math.floor(ticks / TICK_RATE));
@@ -1325,29 +1372,17 @@ function renderReplayMarkers(replay) {
   const host = document.getElementById('rpMarkers');
   if (!host) return;
   const markers = extractReplayHighlights(replay);
+  currentReplayMarkers = markers;
+  if (rpPrevMark) rpPrevMark.disabled = markers.length === 0;
+  if (rpNextMark) rpNextMark.disabled = markers.length === 0;
   const en = isEn();
   host.innerHTML = markers.map((m, i) =>
     `<button type="button" class="rp-marker kind-${m.kind}" data-idx="${i}" data-tick="${m.tick}" style="left:${m.pct}%" title="${m.icon} ${en ? m.labelEn : m.labelZh} (${m.clock})"></button>`,
   ).join('');
   for (const btn of host.querySelectorAll('.rp-marker[data-tick]')) {
     btn.onclick = () => {
-      if (!replayPlayer) return;
-      const targetTick = Number(btn.dataset.tick);
-      const prevWorld = replayPlayer.world;
-      replayPlayer.seekToTick(targetTick);
-      if (replayPlayer.world !== prevWorld) {
-        match = replayPlayer.match;
-        world = replayPlayer.world;
-        game.world = world;
-        renderer?.setWorld(world);
-        minimap?.setWorld(world);
-        if (input) input.world = world;
-        if (ui) ui.world = world;
-        window.__dbg.world = world;
-        window.__dbg.match = match;
-      }
-      syncReplayBar();
-      sound?.play?.({ type: 'select' });
+      const m = markers[Number(btn.dataset.idx)];
+      seekReplayTo(Number(btn.dataset.tick), m && Number.isFinite(m.x) && Number.isFinite(m.y) ? { x: m.x, y: m.y } : null);
     };
   }
 }
@@ -1523,6 +1558,8 @@ document.getElementById('exportPosterBtn')?.addEventListener('click', () => {
 });
 if (rpPlayBtn) rpPlayBtn.onclick = () => { game.paused = !game.paused; syncReplayBar(); };
 if (rpSpeedBtn) rpSpeedBtn.onclick = () => { replaySpeedIdx = (replaySpeedIdx + 1) % REPLAY_SPEEDS.length; syncReplayBar(); };
+if (rpPrevMark) rpPrevMark.onclick = () => { jumpReplayHighlight(-1); };
+if (rpNextMark) rpNextMark.onclick = () => { jumpReplayHighlight(1); };
 if (rpScrub) {
   rpScrub.oninput = () => { scrubbingReplay = true; };
   rpScrub.onchange = () => {

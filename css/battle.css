@@ -1402,7 +1402,9 @@ body.survival-mode #evaComms { top: 132px; }
 .rp-marker.kind-super { background: #ff5d4d; box-shadow: 0 0 7px rgba(255, 93, 77, 0.85); }
 .rp-marker.kind-surge { background: #ff9c3b; }
 .rp-marker.kind-power { background: #59e9ff; }
+.rp-marker.kind-capture { background: #5effb8; box-shadow: 0 0 6px rgba(94, 255, 184, 0.8); }
 .rp-marker:hover { transform: translateX(-50%) scale(1.35); }
+#rpPrevMark:disabled, #rpNextMark:disabled { opacity: 0.35; cursor: default; }
 #rpScrub { width: 100%; accent-color: #5eeeff; cursor: pointer; margin: 0; }
 .rp-clock { font-family: var(--font-display); font-size: 11.5px; color: #9fd0ec; white-space: nowrap; }
 

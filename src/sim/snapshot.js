@@ -474,7 +474,7 @@ export function listSnapshotSlots(storage = null) {
       slotId,
       exists: !!snap,
       modeKey: snap?.modeKey || null,
-      map: snap?.map || null,
+      map: snap?.mapType || snap?.meta?.mapType || snap?.map || null,
       meta: snap?.meta || null,
     };
   });

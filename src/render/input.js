@@ -1308,8 +1308,14 @@ export class Input {
       }
       const w = this.world;
       const isCamBookmark = e.altKey && (/^[1-4]$/.test(k) || /^Digit[1-4]$/.test(e.code || ''));
-      const obsAllowed = ['pause', 'home'].includes(action) || ['m', 'o', 'v', 'n', '=', '+', '-', '_', 'f1', 'escape', ' '].includes(k) || isCamBookmark;
+      const obsAllowed = ['pause', 'home'].includes(action) || ['m', 'o', 'v', 'n', '[', ']', '=', '+', '-', '_', 'f1', 'escape', ' '].includes(k) || isCamBookmark;
       if ((w.observing || w.replaying) && !obsAllowed) return;
+      // V137 回放高光上下跳转快捷键 [ / ]
+      if (w.replaying && (k === '[' || k === ']')) {
+        this.game.onReplayJumpHighlight?.(k === ']' ? 1 : -1);
+        e.preventDefault?.();
+        return;
+      }
       // V80 观战/回放模式专属快捷键 V（切换阵营视野）与 N（跳转战地交火热点），不与正常对局 V/N 键位冲突
       if ((w.spectating || w.replaying) && (k === 'v' || k === 'n')) {
         if (k === 'v') {
