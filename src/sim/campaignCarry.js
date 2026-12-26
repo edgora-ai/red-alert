@@ -90,8 +90,17 @@ export function archiveMissionOutcome(profile, world, missionId, won = true) {
     }
     next.lastWinStyle = inferPlayerWinStyle(world, 'player');
 
-    // 从存活的己方高价值老兵/英雄中按战绩选出最多 4 名跨幕老兵
-    const candidates = world.unitsOf('player')
+    // V196: 从存活的己方高价值老兵/英雄（含驻守堡垒与气垫艇内未卸载老兵）中按战绩选出最多 4 名跨幕老兵
+    const allPlayerUnits = [...world.unitsOf('player')];
+    for (const e of world.entities.values()) {
+      if (e.dead) continue;
+      if (e.kind === 'building' && e.garrison?.length) {
+        for (const g of e.garrison) if ((g.side || e.side) === 'player') allPlayerUnits.push(g);
+      } else if (e.kind === 'unit' && e.cargo?.length) {
+        for (const c of e.cargo) if ((c.side || e.side) === 'player') allPlayerUnits.push(c);
+      }
+    }
+    const candidates = allPlayerUnits
       .filter(u => !u.dead && CARRY_ELIGIBLE.has(u.type) && ((u.level || 0) >= 1 || u.carriedVeteran || UNITS[u.type]?.uniqueHero))
       .sort((a, b) => ((b.level || 0) * 1000 + (b.kills || 0) * 120 + (b.xp || 0))
         - ((a.level || 0) * 1000 + (a.kills || 0) * 120 + (a.xp || 0)));

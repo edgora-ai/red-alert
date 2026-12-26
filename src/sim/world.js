@@ -1728,8 +1728,8 @@ export class World {
         if ((b.type === 'barracks' || b.type === 'factory') && !(b.queue?.length)) return 1;
         if (b.type === 'radar') return 2;
         if (b.type === 'barracks' || b.type === 'factory') return 3;
-        if (b.type === 'refinery') return 4;
-        return 5;
+        if (b.type === 'refinery') return 9;
+        return 4;
       };
       const candidates = myBlds
         .filter(b => !b.poweredOff && b.type !== 'yard' && !b.weapon && (BUILDINGS[b.type]?.power || 0) < 0)
@@ -1741,16 +1741,29 @@ export class World {
         }
         return false;
       }
+      let activeRefs = myBlds.filter(b => b.type === 'refinery' && !b.poweredOff).length;
       let saved = 0;
       let count = 0;
+      let anchor = null;
       for (const b of candidates) {
+        const gain = -(BUILDINGS[b.type]?.power || 0);
+        // V198: 唯一精炼厂绝不白白断电拖垮经济——仅当关停它确实能填平缺电恢复防御塔时才允许减载
+        if (b.type === 'refinery' && activeRefs <= 1 && (saved + gain < deficit)) continue;
         b.poweredOff = true;
-        saved += -(BUILDINGS[b.type]?.power || 0);
+        if (b.type === 'refinery') activeRefs--;
+        saved += gain;
         count++;
+        if (!anchor) anchor = b;
         if (saved >= deficit) break;
       }
+      if (!count) {
+        if (side === this.humanSide) {
+          this.messages.push({ side, text: '⚠ 无可关停的非防御耗电建筑，请立即补建电厂！', ttl: 105 });
+          this.events.push({ type: 'error' });
+        }
+        return false;
+      }
       updatePower(this);
-      const anchor = candidates[0];
       if (side === this.humanSide) {
         this.events.push({ type: 'repair', on: false, x: anchor.x, y: anchor.y });
         if (!this.power[side].low) {
@@ -2472,8 +2485,14 @@ export class World {
     if (t.side === 'neutral' || t.hp < t.maxHp * 0.5) {
       const wasNeutral = t.side === 'neutral';
       const prevSide = t.side;
+      // V196: 占领敌方驻军堡垒前先强制驱离原敌军驻员，并重置建筑断电/暂挂私密态
+      if (!wasNeutral && t.garrison?.length) {
+        evacuateGarrison(this, prevSide, t, true);
+      }
       this.discardProduction(t);
       t.side = u.side;
+      t.poweredOff = false;
+      t.prodPaused = false;
       if (!wasNeutral) applyCaptureSabotageBonus(this, u.side, prevSide, t);
       t.rally = this.defaultRally(t);
       t.repairSelf = false;
@@ -2949,6 +2968,8 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
   const w = new World(seed, seats, opts);
   w.mode = mode;
   w.mapType = mapType; // 渲染层按类型加建地形装饰（桥梁等）
+  // V197: 初始默认天气由模拟层按地图原型确定性设定，与渲染层 BIOMES.defaultWeather 严格一致
+  w.weather = mapType === 'river' ? 'mist' : mapType === 'arctic' ? 'snow' : 'clear';
   const rng = w.rng;
   const isRiver = mapType === 'river';
   const isMaze = mapType === 'maze';

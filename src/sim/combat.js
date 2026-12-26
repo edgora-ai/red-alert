@@ -193,19 +193,20 @@ export function updateCombat(world, e) {
     }
     return;
   }
-  // 巡逻/攻击移动/警戒/护航：进入射程后停下来开火（经典 RTS 行为），打完继续走
-  if ((o === 'patrol' || o === 'attackmove' || o === 'guard' || o === 'escort') && e.path) e.path = null;
-  // 长手风筝：有最小射程的火炮（巡航导弹/火箭炮）被贴脸时主动后撤拉开（架设态固定阵地不后撤）
-  if (w.minRange && d < w.minRange && !e.sieged && e.kind === 'unit' && (e.order?.type === 'attack' || e.order?.type === 'attackmove' || e.order?.type === 'guard')) {
-    if ((e.repathCd = (e.repathCd || 0) - 1) <= 0) {
-      e.repathCd = 20;
-      const dx = e.x - target.x, dy = e.y - target.y;
-      const len = Math.hypot(dx, dy) || 1;
-      world.setPath(e, e.x + (dx / len) * (w.minRange + 1.5), e.y + (dy / len) * (w.minRange + 1.5));
+  // V195: 长手风筝优先于停步清路执行（有最小射程的火炮/导弹车被贴脸时顺畅后撤拉开，不再每帧清空自己刚规划的后撤路径）
+  if (w.minRange && d < w.minRange) {
+    if (!e.sieged && e.kind === 'unit' && (e.order?.type === 'attack' || e.order?.type === 'attackmove' || e.order?.type === 'guard')) {
+      if ((e.repathCd = (e.repathCd || 0) - 1) <= 0) {
+        e.repathCd = 20;
+        const dx = e.x - target.x, dy = e.y - target.y;
+        const len = Math.hypot(dx, dy) || 1;
+        world.setPath(e, e.x + (dx / len) * (w.minRange + 1.5), e.y + (dy / len) * (w.minRange + 1.5));
+      }
     }
-    return;
+    return; // 贴脸盲区内打不了
   }
-  if (w.minRange && d < w.minRange) return; // 贴脸盲区内打不了
+  // 巡逻/攻击移动/警戒/护航：进入有效射程后停下来开火（经典 RTS 行为），打完继续走
+  if ((o === 'patrol' || o === 'attackmove' || o === 'guard' || o === 'escort') && e.path) e.path = null;
 
   e.dir = Math.atan2(target.y - e.y, target.x - e.x);
   if (e.cooldown > 0) return;
@@ -254,9 +255,17 @@ function canEngage(world, e, w, target, slack = 1) {
   const isTrap = target.kind === 'building' && !!BUILDINGS[target.type]?.explosiveTrap;
   const manualTrap = isTrap && ((e.targetId === target.id && e.order?.type === 'attack') || (e.kind === 'building' && e.focusTargetId === target.id));
   if (!world.hostile(e.side, target.side) && !manualTrap) return false;
-  if (!canTargetLayer(w, world.unitDef(target)?.fly)) return false;
+  const targetDef = world.unitDef(target);
+  const isAir = !!targetDef?.fly;
+  if (!canTargetLayer(w, isAir)) return false;
   if (target.kind === 'unit' && UNITS[target.type]?.stealth && !isStealthDetectedBySide(world, target, e.side)) return false;
-  return dist(e.x, e.y, target.x, target.y) <= effectiveRange(e, w, world) * slack;
+  const d = dist(e.x, e.y, target.x, target.y);
+  // V195: 战术烟幕同样阻断已有目标锁定（> 2.6 格地面单位被烟雾遮蔽时即刻脱锁，除非己方卫星扫描照射）
+  if (target.kind === 'unit' && !isAir && d > SMOKE_RULES.visionDist && isInSmoke(world, target.x, target.y)) {
+    const scanned = (world.scans || []).some(sc => world.allied(sc.side, e.side) && dist(target.x, target.y, sc.x, sc.y) <= sc.r);
+    if (!scanned) return false;
+  }
+  return d <= effectiveRange(e, w, world) * slack;
 }
 
 function acquireTarget(world, e, w, range, leash) {
@@ -356,7 +365,7 @@ function fireOneGround(world, e, w, tx, ty, off = 0) {
     });
   } else {
     const dmg = w.dmg * dmgMul;
-    const rad = Math.max(w.splash || 0, 1.45);
+    const rad = (w.splash || 0) > 0 ? w.splash : 0.65;
     world.fx.push({
       type: 'beam', weapon: e.weapon, x1: e.x, y1: e.y, x2: gx, y2: gy,
       color: w.color ?? '#9fd8ff', ttl: 9, max: 9, jag: w.jag,
@@ -465,7 +474,7 @@ function fireOne(world, e, w, target, off = 0) {
         twin: e.type === 'falcon' || isAmbush || vet >= 2,
       });
     }
-    if (w.stun && target.kind === 'unit') target.stun = w.stun; // 磁暴麻痹
+    if (w.stun && target.kind === 'unit') target.stun = Math.max(target.stun || 0, w.stun); // V195: 磁暴麻痹取最大值，绝不缩短长 EMP 瘫痪
     if (w.clearGarrison > 0 && target.kind === 'building' && target.garrison?.length > 0 && world.hostile(e.side, target.side)) {
       clearGarrisonOccupants(world, target, w.clearGarrison, e, isFlame ? 'flame' : 'sniper');
     }
@@ -536,7 +545,7 @@ function chainArcs(world, e, w, first, dmg) {
       color: w.color ?? '#9fd8ff', ttl: 8, max: 8, jag: w.jag,
     });
     const d2 = dmg * Math.pow(w.chainFall ?? 0.6, i + 1);
-    if (w.stun) best.stun = w.stun; // 链式磁暴同样带麻痹
+    if (w.stun) best.stun = Math.max(best.stun || 0, w.stun); // V195: 链式磁暴取最大值，绝不覆盖长 EMP 瘫痪
     applyDamage(world, best, d2, w.dtype, e);
     from = best;
   }
@@ -565,7 +574,7 @@ export function updateProjectiles(world) {  const list = world.projectiles;
         applyDamage(world, target, scaledW.dmg, w.dtype, src);
         directHitId = target.id;
       }
-      const effSplash = p.groundFire ? Math.max(w.splash || 0, 1.35) : (w.splash || 0);
+      const effSplash = p.groundFire ? ((w.splash || 0) > 0 ? w.splash : 0.72) : (w.splash || 0);
       if (effSplash > 0) splashDamage(world, p.tx, p.ty, { ...scaledW, splash: effSplash }, src, p.side, directHitId);
       if (p.groundFire && (w.dtype === 'flame' || w.dtype === 'shell' || w.dtype === 'missile')) {
         igniteForestAround(world, p.tx, p.ty, Math.max(1.8, effSplash));
@@ -592,14 +601,15 @@ export function updateProjectiles(world) {  const list = world.projectiles;
 }
 
 export function splashDamage(world, x, y, w, src = null, side = src?.side, excludeId = null) {
-  // PR #23 可破坏桥梁：炮弹/导弹/航弹/超武爆炸溅射对跨河大桥造成真实毁伤
-  damageBridgesInRadius(world, x, y, w.splash, w.dmg, src);
-  // V81 重型炮击/航弹/油料/超武落地在可通行地面留下持久弹坑掩体（烈焰不炸坑）
-  if (w.dtype !== 'flame' && (w.splash || 0) >= CRATER_RULES.minSplash) {
+  const isOrdnance = w.dtype !== 'bullet' && ((w.splash || 0) >= 1.2 || w.dtype === 'shell' || w.dtype === 'missile');
+  // PR #23+V195 可破坏桥梁：仅真实重火炮/导弹/高爆溅射对跨河大桥造成毁伤，杜绝轻武器打地板磨桥
+  if (isOrdnance) damageBridgesInRadius(world, x, y, w.splash, w.dmg, src);
+  // V81+V195 重型炮击/航弹/油料/超武落地留下持久弹坑掩体（步枪机枪与烈焰不炸坑）
+  if (isOrdnance && w.dtype !== 'flame' && (w.splash || 0) >= CRATER_RULES.minSplash) {
     stampCrater(world, x, y, w.splash);
   }
-  // V128 火力炮击/高爆溅射可就地扫雷排爆（清扫敌方潜伏反装甲雷场）
-  if (world.mines?.length && (w.splash || 0) >= 1.2) {
+  // V128+V195 高爆火力炮击可就地扫雷排爆（清扫敌方潜伏反装甲雷场）
+  if (isOrdnance && world.mines?.length && (w.splash || 0) >= 1.2) {
     for (let mi = world.mines.length - 1; mi >= 0; mi--) {
       const m = world.mines[mi];
       if (side && !world.hostile(side, m.side)) continue;
@@ -614,6 +624,8 @@ export function splashDamage(world, x, y, w, src = null, side = src?.side, exclu
     if (excludeId != null && t.id === excludeId) continue;
     const isTrap = t.kind === 'building' && !!BUILDINGS[t.type]?.explosiveTrap;
     if (t.dead || (side && !world.hostile(side, t.side) && !isTrap)) continue;
+    // V195: 溅射严格校验对空层，纯对地武器（canAir === false）严禁误炸头顶空中旗舰/战机
+    if (t.kind === 'unit' && world.unitDef(t)?.fly && w.canAir === false) continue;
     const d = dist(x, y, t.x, t.y);
     if (d > w.splash) continue;
     const falloff = d < w.splash * 0.5 ? 1 : 0.5;

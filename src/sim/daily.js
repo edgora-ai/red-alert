@@ -188,6 +188,7 @@ export function applyDailyChallengeToWorld(world, challenge) {
     }
   }
 
+  if (challenge.weather) world.weather = challenge.weather;
   world.events.push({
     type: 'weatherShift',
     tod: challenge.tod,

@@ -497,6 +497,7 @@ export class SurvivalDirector {
         { tod: 'night', weather: 'clear', lightning: false },
       ];
       const env = isBoss ? { tod: 'night', weather: 'rain', lightning: true } : cycle[(waveNo - 1) % cycle.length];
+      if (env?.weather) w.weather = env.weather;
       w.events.push({ type: 'weatherShift', ...env });
     }
 

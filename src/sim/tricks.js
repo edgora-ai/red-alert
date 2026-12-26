@@ -10,6 +10,7 @@
 import { BUILDINGS, TICK_RATE, UNITS, VET } from '../config.js';
 import { clamp, dist } from './util.js';
 import { addSurge } from './rewards.js';
+import { unloadTransport, isNearLandShore } from './garrison.js';
 import { recordChronicle, recordUnitMemory } from './chronicle.js';
 
 export const TRICK_RULES = {
@@ -96,6 +97,11 @@ export function updateHijackOrder(world, u) {
   }
 
   const prevSide = t.side;
+  // V196: 劫持载有敌军的气垫登陆艇前先驱逐敌方乘员（靠岸迫降，深水弃艇），杜绝己方登陆艇卸载出敌兵
+  if (t.cargo?.length) {
+    if (isNearLandShore(world, t.x, t.y, 2)) unloadTransport(world, prevSide, t, false);
+    else t.cargo.length = 0;
+  }
   t.side = u.side;
   t.stun = 0;
   t.hp = Math.min(t.maxHp, Math.max(t.hp, Math.round(t.maxHp * TRICK_RULES.hijackRestoreRatio)));

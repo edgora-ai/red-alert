@@ -180,12 +180,26 @@ export function deploySmoke(world, side, ids = []) {
       max: SMOKE_RULES.duration,
     };
     world.smokeClouds.push(cloud);
-    // 立刻打断锁定烟雾区内己方载具的追踪导弹！
+    // 立刻打断锁定烟雾区内己方载具的追踪导弹，并解除远处敌方单位/炮塔的既有锁定！
     for (const p of world.projectiles || []) {
       if (!p.homing || !world.hostile(side, p.side)) continue;
       const tgt = p.targetId != null ? world.entities.get(p.targetId) : null;
       if (tgt && dist(tgt.x, tgt.y, u.x, u.y) <= SMOKE_RULES.radius) {
         p.homing = false;
+      }
+    }
+    for (const foe of world.entities.values()) {
+      if (foe.dead || !world.hostile(side, foe.side)) continue;
+      const tid = foe.targetId ?? foe.focusTargetId;
+      if (tid == null) continue;
+      const tgt = world.entities.get(tid);
+      if (!tgt || tgt.dead || tgt.kind !== 'unit') continue;
+      if (dist(tgt.x, tgt.y, u.x, u.y) > SMOKE_RULES.radius) continue;
+      if (dist(foe.x, foe.y, tgt.x, tgt.y) <= SMOKE_RULES.visionDist) continue;
+      const scanned = (world.scans || []).some(sc => world.allied(sc.side, foe.side) && dist(tgt.x, tgt.y, sc.x, sc.y) <= sc.r);
+      if (!scanned) {
+        if (foe.targetId === tid) foe.targetId = null;
+        if (foe.focusTargetId === tid) foe.focusTargetId = null;
       }
     }
     world.fx.push({ type: 'smokePop', side, x: u.x, y: u.y, r: SMOKE_RULES.radius, ttl: 24, max: 24 });

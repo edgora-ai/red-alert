@@ -682,7 +682,7 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
         if (d > spec.radius) continue;
         if (world.hostile(side, t.side)) {
           if (t.kind === 'unit') t.stun = Math.max(t.stun || 0, spec.stun);
-          applyDamage(world, t, spec.dmg, 'energy', u, { noFlank: true });
+          applyDamage(world, t, spec.dmg, 'energy', u, { noFlank: true, noCombo: true });
           world.fx.push({
             type: 'beam', side, x1: u.x, y1: u.y, x2: t.x, y2: t.y,
             alt1: 0.72, alt2: t.kind === 'building' ? 0.85 : 0.45,

@@ -220,15 +220,20 @@ export function computeTurningPointRewindTick(world, replay = null, leadSeconds 
   const endTick = Math.max(0, Math.round(Number(replay?.endTick ?? world?.tickCount ?? 0)));
   if (endTick < TICK_RATE) return null;
   const me = world?.localSide;
-  const myTeamId = world?.teamOf?.(me) ?? world?.sides?.[me]?.team ?? 1;
+  // V197: recordTimelineSample 以数字 seat.team (1/2/...) 为键，必须优先取 sides[me].team 与 seats 内的数字队号，兼容旧 mock 再回退 teamOf/teams
+  const myTeamId = world?.sides?.[me]?.team ?? world?.teamOf?.(me) ?? 1;
   let rivalTeamId = null;
-  if (Array.isArray(world?.teams)) {
-    rivalTeamId = world.teams.find(t => t !== myTeamId) ?? null;
+  if (Array.isArray(world?.seats)) {
+    const rivalSeat = world.seats.find(s => s && s.team != null && s.team !== myTeamId);
+    if (rivalSeat) rivalTeamId = rivalSeat.team;
   }
   if (rivalTeamId == null && world?.sides) {
     for (const s of Object.values(world.sides)) {
-      if (s && s.team !== myTeamId) { rivalTeamId = s.team; break; }
+      if (s && s.team != null && s.team !== myTeamId) { rivalTeamId = s.team; break; }
     }
+  }
+  if (rivalTeamId == null && Array.isArray(world?.teams)) {
+    rivalTeamId = world.teams.find(t => t !== myTeamId) ?? null;
   }
   const series = (myTeamId != null && rivalTeamId != null)
     ? buildTimelineSeries(world, myTeamId, rivalTeamId, 'army')
