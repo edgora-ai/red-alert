@@ -643,6 +643,36 @@ window.addEventListener('keydown', e => {
   if (e.key === 'F1') { e.preventDefault(); techTreePanel?.classList.add('hidden'); manual.classList.toggle('hidden'); }
   if (e.key === 'F6') { e.preventDefault(); toggleTechTree(); }
 });
+// V114: 战后结算键盘快捷流（Enter 再来一局 / R 回到转折点重战 / Esc 返回部署）
+window.addEventListener('keydown', e => {
+  if (!game.started || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (document.querySelector('dialog[open]')) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  const ov = document.getElementById('overlay');
+  if (!ov || ov.classList.contains('hidden')) return;
+  const helpEl = document.getElementById('helpPanel');
+  const treeEl = document.getElementById('techTreePanel');
+  if ((helpEl && !helpEl.classList.contains('hidden')) || (treeEl && !treeEl.classList.contains('hidden'))) return;
+  const key = (e.key || '').toLowerCase();
+  if (key === 'enter') {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    document.getElementById('restartBtn')?.click();
+  } else if (key === 'r') {
+    const rwBtn = document.getElementById('rewindTurnBtn');
+    if (rwBtn && !rwBtn.hidden) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      rwBtn.click();
+    }
+  } else if (key === 'escape') {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    document.getElementById('backBtn')?.click();
+  }
+});
+document.getElementById('glReloadBtn')?.addEventListener('click', () => location.reload());
 let showcaseKind = 'falcon';
 let manualShowcase = false;
 let selectedDoctrine = defaultDoctrineForFaction('player');

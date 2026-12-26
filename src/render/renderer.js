@@ -430,6 +430,12 @@ export class Renderer {
     this.renderer.shadowMap.enabled = this.quality.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.NoToneMapping; // 色调映射在后处理里做 ACES
+    // V114: WebGL 上下文丢失/恢复守护（自动暂停战局并展示恢复横幅，恢复后无缝续播）
+    this.contextLost = false;
+    this._onContextLost = e => this.handleContextLost(e);
+    this._onContextRestored = () => this.handleContextRestored();
+    this.cv?.addEventListener?.('webglcontextlost', this._onContextLost, false);
+    this.cv?.addEventListener?.('webglcontextrestored', this._onContextRestored, false);
 
     this.scene = new THREE.Scene();
     this.unitBatches = new UnitBatches(this.scene, this.contactTex);
@@ -7730,8 +7736,35 @@ export class Renderer {
     return url;
   }
 
+  // ---------- V114 WebGL 上下文丢失/恢复守护 ----------
+  handleContextLost(e) {
+    e?.preventDefault?.();
+    if (this.contextLost) return;
+    this.contextLost = true;
+    if (this.game) {
+      this.game._pausedBeforeGlLoss = !!this.game.paused;
+      this.game.paused = true;
+    }
+    const banner = typeof document !== 'undefined' ? document.getElementById('glContextBanner') : null;
+    if (banner) banner.hidden = false;
+  }
+
+  handleContextRestored() {
+    this.contextLost = false;
+    const banner = typeof document !== 'undefined' ? document.getElementById('glContextBanner') : null;
+    if (banner) banner.hidden = true;
+    if (this.game && this.game._pausedBeforeGlLoss !== undefined) {
+      this.game.paused = this.game._pausedBeforeGlLoss;
+      delete this.game._pausedBeforeGlLoss;
+    }
+    if (this.renderer?.shadowMap) this.renderer.shadowMap.needsUpdate = true;
+    this.lastFogTick = -1;
+    try { this.resize?.(); } catch (_) { /* noop */ }
+  }
+
   // ---------- 主渲染 ----------
   render() {
+    if (this.contextLost) return;
     const now = performance.now();
     this.frameDt = Math.min(0.1, (now - this.lastT) / 1000);
     this.lastT = now;
