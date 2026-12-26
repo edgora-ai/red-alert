@@ -1650,6 +1650,14 @@ export class UI {
         this.game.userCam = true;
         this.sound?.play?.({ type: 'select' });
       };
+      // V178 悬停战报条时无需切走视角即可在小地图先看坐标定位靶
+      this.el.battleTicker.onmouseover = e => {
+        const btn = e.target?.closest?.('.bt-row.jump[data-x]');
+        if (!btn) return;
+        const x = Number(btn.dataset.x), y = Number(btn.dataset.y);
+        if (Number.isFinite(x) && Number.isFinite(y)) this.game.hoverCoordBeacon = { x, y, color: '#ffd85e' };
+      };
+      this.el.battleTicker.onmouseleave = () => { this.game.hoverCoordBeacon = null; };
     }
 
     if (this.el.swTimers) {
@@ -1673,6 +1681,18 @@ export class UI {
           this.sound?.play?.({ type: 'select' });
         }
       };
+      // V178 悬停超武倒计时条在小地图高亮其指挥基地（严守迷雾）
+      this.el.swTimers.onmouseover = e => {
+        const btn = e.target?.closest?.('.sw-row.clickable');
+        if (!btn || this.world.winner) return;
+        const side = btn.dataset.swSide || this.world.localSide;
+        const nav = resolveSuperTimerTarget(this.world, side);
+        if (nav?.action === 'focus') {
+          const hostile = !this.world.observing && this.world.hostile(this.world.localSide, side);
+          this.game.hoverCoordBeacon = { x: nav.x, y: nav.y, color: hostile ? '#ff5a4e' : '#58ecff' };
+        }
+      };
+      this.el.swTimers.onmouseleave = () => { this.game.hoverCoordBeacon = null; };
     }
 
     if (this.el.alertStrip) {
@@ -1779,6 +1799,16 @@ export class UI {
         this.updateAlertStrip();
         this.updateSelInfo();
       };
+      // V178 悬停右上角带坐标态势警报（敌空袭旗舰 / 闲置矿车 / 暂挂产线）同步在小地图亮靶
+      this.el.alertStrip.onmouseover = e => {
+        const btn = e.target?.closest?.('.t-alert[data-x]');
+        if (!btn) return;
+        const x = Number(btn.dataset.x), y = Number(btn.dataset.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        const color = btn.classList.contains('danger') ? '#ff5642' : btn.classList.contains('warn') ? '#ffd166' : '#58ecff';
+        this.game.hoverCoordBeacon = { x, y, color };
+      };
+      this.el.alertStrip.onmouseleave = () => { this.game.hoverCoordBeacon = null; };
     }
 
     if (this.el.selinfo) {
