@@ -378,6 +378,39 @@ function reticleTexture() {
   return tex;
 }
 
+// V251: 战地废料改装（Scrap Lv1/Lv2 锻金八角光环）与英雄/教义高压超频防御塔（双层逆旋高压电弧环）3D 参数解算
+export function computeUpgradeAuraSpec(e) {
+  if (!e || e.dead) return null;
+  if (e.kind === 'building' && (e.overcharged || 0) > 0) {
+    return {
+      kind: 'overcharge',
+      level: 1,
+      primaryHex: 0x5ef6ff,
+      accentHex: 0xbefbff,
+      sparkCol0: 0xffffff,
+      sparkCol1: 0x3ec8ff,
+      elevated: true,
+      spin: 1.95,
+      radiusMul: 1.06,
+    };
+  }
+  if (e.kind === 'unit' && (e.scrapLevel || 0) > 0) {
+    const lv = Math.min(2, e.scrapLevel);
+    return {
+      kind: 'scrap',
+      level: lv,
+      primaryHex: lv >= 2 ? 0xffe46b : 0xffaa33,
+      accentHex: lv >= 2 ? 0xff9c24 : 0xffd26a,
+      sparkCol0: 0xfff5c0,
+      sparkCol1: lv >= 2 ? 0xff8c1a : 0xd47818,
+      elevated: lv >= 2,
+      spin: lv >= 2 ? 1.55 : 0.95,
+      radiusMul: lv >= 2 ? 1.12 : 1.04,
+    };
+  }
+  return null;
+}
+
 // V248: 战术补给箱 3D 降落伞空投运动学解算（13.5 格高空缓降风摆 → 着陆扬尘 → 伞衣侧倾收拢淡出）
 export function computeParachuteDropPose(progress, groundY = 0) {
   const p = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
@@ -1986,6 +2019,7 @@ export class Renderer {
           if (rec.ring) rec.ring.visible = false;
           if (rec.armorArc) rec.armorArc.visible = false;
           if (rec.crippleRing) rec.crippleRing.visible = false;
+          if (rec.upgradeAura) rec.upgradeAura.visible = false;
           if (rec.stealthRing) rec.stealthRing.visible = false;
           if (rec.targetLock) rec.targetLock.visible = false;
           if (rec.airShadow) rec.airShadow.visible = false;
@@ -2139,6 +2173,7 @@ export class Renderer {
         if (rec.ring) rec.ring.visible = false;
         if (rec.armorArc) rec.armorArc.visible = false;
         if (rec.crippleRing) rec.crippleRing.visible = false;
+        if (rec.upgradeAura) rec.upgradeAura.visible = false;
         if (rec.stealthRing) rec.stealthRing.visible = false;
         if (rec.targetLock) rec.targetLock.visible = false;
         if (rec.airShadow) rec.airShadow.visible = false;
@@ -3062,6 +3097,78 @@ export class Renderer {
       } else if (rec.crippleRing) {
         rec.crippleRing.visible = false;
       }
+      // V251 战地废料改装（Scrap Lv1/Lv2 锻金八角底环）与高压超频防御塔（双层逆旋高压电弧光环，共享几何体零显存泄漏）
+      const upAura = computeUpgradeAuraSpec(e);
+      if (upAura) {
+        if (!rec.upgradeAura) {
+          const uGeos = this._getUpgradeAuraGeos();
+          const ag = new THREE.Group();
+          const outerMat = new THREE.MeshBasicMaterial({
+            color: upAura.primaryHex, transparent: true, opacity: 0.78,
+            side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+          });
+          const outer = new THREE.Mesh(uGeos.outer, outerMat);
+          outer.rotation.x = -Math.PI / 2;
+          outer.renderOrder = 6;
+          const upperMat = new THREE.MeshBasicMaterial({
+            color: upAura.accentHex, transparent: true, opacity: 0.72,
+            side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+          });
+          const upper = new THREE.Mesh(uGeos.inner, upperMat);
+          upper.rotation.x = -Math.PI / 2;
+          upper.renderOrder = 7;
+          const fins = new THREE.Group();
+          for (let k = 0; k < 4; k++) {
+            const ang = (k / 4) * Math.PI * 2 + Math.PI / 4;
+            const fin = new THREE.Mesh(uGeos.bolt, upperMat);
+            fin.rotation.x = -Math.PI / 2;
+            fin.rotation.z = -ang;
+            fin.position.set(Math.cos(ang) * 1.06, 0.008, Math.sin(ang) * 1.06);
+            fin.renderOrder = 7;
+            fins.add(fin);
+          }
+          ag.add(outer, upper, fins);
+          ag.userData = { outer, upper, fins, outerMat, upperMat };
+          rec.upgradeAura = ag;
+          this.scene.add(ag);
+        }
+        const au = rec.upgradeAura.userData;
+        const rad = rec.r * upAura.radiusMul;
+        const pulse = 0.5 + 0.5 * Math.sin(this.animTime * (upAura.kind === 'overcharge' ? 9.5 : 5.4) + e.id);
+        rec.upgradeAura.visible = true;
+        rec.upgradeAura.position.set(e.x, groundY + 0.056, e.y);
+        au.outer.scale.setScalar(rad * (0.98 + pulse * 0.04));
+        au.outer.rotation.z = this.animTime * upAura.spin + e.id;
+        au.outerMat.color.setHex(upAura.primaryHex);
+        au.outerMat.opacity = (upAura.kind === 'overcharge' ? 0.62 : 0.54) + pulse * 0.30;
+        au.fins.scale.setScalar(rad);
+        au.fins.rotation.y = -this.animTime * upAura.spin * 0.65;
+        au.upper.visible = upAura.elevated;
+        if (upAura.elevated) {
+          au.upper.position.y = upAura.kind === 'overcharge' ? Math.max(0.56, rec.topY * 0.68) : 0.28;
+          au.upper.scale.setScalar(rad * (upAura.kind === 'overcharge' ? 0.78 : 0.88));
+          au.upper.rotation.z = -this.animTime * (upAura.spin * 1.35) - e.id;
+        }
+        au.upperMat.color.setHex(upAura.accentHex);
+        au.upperMat.opacity = 0.52 + pulse * 0.36;
+        if (dt > 0 && (rec.upAuraSparkT = (rec.upAuraSparkT ?? 0.24) - dt) <= 0) {
+          rec.upAuraSparkT = upAura.kind === 'overcharge' ? 0.14 : (upAura.level >= 2 ? 0.22 : 0.34);
+          const sa = Math.random() * Math.PI * 2;
+          this.particles?.spawn?.({
+            layer: 'spark',
+            x: e.x + Math.cos(sa) * rad * 0.75,
+            y: groundY + (upAura.kind === 'overcharge' ? 0.48 + Math.random() * 0.55 : 0.22 + Math.random() * 0.35),
+            z: e.y + Math.sin(sa) * rad * 0.75,
+            vx: (Math.random() - 0.5) * 0.85,
+            vy: 1.05 + Math.random() * 1.15,
+            vz: (Math.random() - 0.5) * 0.85,
+            life: 0.34, size: 0.11, sizeEnd: 0.02,
+            col0: upAura.sparkCol0, col1: upAura.sparkCol1, alpha: 0.92,
+          });
+        }
+      } else if (rec.upgradeAura) {
+        rec.upgradeAura.visible = false;
+      }
       // M5 空降演出：伞兵/补给增援自高空张伞缓降，落地收伞
       if (e.kind === 'unit' && e.drop > 0) {
         const k = e.drop / (e.maxDrop || 32);
@@ -3900,6 +4007,10 @@ export class Renderer {
     if (rec.crippleRing) {
       this.scene.remove(rec.crippleRing);
       this.disposeModel(rec.crippleRing);
+    }
+    if (rec.upgradeAura) {
+      this.scene.remove(rec.upgradeAura);
+      this.disposeModel(rec.upgradeAura);
     }
     if (rec.stealthRing) {
       this.scene.remove(rec.stealthRing);
@@ -7014,6 +7125,19 @@ export class Renderer {
   }
 
   // V216: 超级武器基地 3D 实景充能光柱与反向自转电容环（严守战争迷雾，零泄漏共享几何体池）
+  _getUpgradeAuraGeos() {
+    if (!this._upgradeAuraGeos) {
+      const outer = new THREE.RingGeometry(0.86, 1.0, 8);
+      const inner = new THREE.RingGeometry(0.68, 0.78, 8);
+      const bolt = new THREE.PlaneGeometry(0.24, 0.08);
+      outer.userData.shared = true;
+      inner.userData.shared = true;
+      bolt.userData.shared = true;
+      this._upgradeAuraGeos = { outer, inner, bolt };
+    }
+    return this._upgradeAuraGeos;
+  }
+
   _getParachuteGeos() {
     if (!this._parachuteGeos) {
       const canopy = new THREE.SphereGeometry(1.18, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56);
