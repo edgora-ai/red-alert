@@ -12,20 +12,22 @@ export const STRATEGIC_ZOOM_FULL = 50;
 const MAX_POOL = 180;
 
 const HERO_TYPES = new Set(['vanguard', 'volkov', 'titan', 'apoc', 'falcon']);
+const FLAG_AIR_TYPES = new Set(['kirov', 'carrier']);
 const ARTY_TYPES = new Set(['mlrs', 'longsword', 'sniper', 'prism']);
 const AA_TYPES = new Set(['hunter', 'sam']);
 const ECON_TYPES = new Set(['harvester', 'engineer']);
-const KEY_BLDS = new Set(['yard', 'factory', 'barracks', 'radar', 'refinery', 'derrick', 'uplink', 'bunker_civ', 'sam', 'laser', 'tesla', 'rail']);
+const KEY_BLDS = new Set(['yard', 'factory', 'barracks', 'radar', 'refinery', 'derrick', 'uplink', 'bunker_civ', 'sam', 'laser', 'tesla', 'railgun', 'prism_tower', 'hospital', 'repair', 'npower']);
 
 export function classifyStrategicRole(e) {
   if (!e || e.dead) return null;
   if (e.kind === 'building') {
     if (!KEY_BLDS.has(e.type)) return null;
     if (e.type === 'sam') return 'aa';
-    if (e.type === 'laser' || e.type === 'tesla' || e.type === 'rail' || e.type === 'bunker_civ') return 'turret';
-    if (e.type === 'derrick' || e.type === 'uplink' || e.type === 'refinery') return 'econ';
+    if (e.type === 'laser' || e.type === 'tesla' || e.type === 'railgun' || e.type === 'prism_tower' || e.type === 'bunker_civ') return 'turret';
+    if (e.type === 'derrick' || e.type === 'uplink' || e.type === 'refinery' || e.type === 'hospital' || e.type === 'repair' || e.type === 'npower') return 'econ';
     return 'hq';
   }
+  if (e.type === 'mcv') return 'hq';
   if (e.isBoss || HERO_TYPES.has(e.type)) return 'hero';
   const def = UNITS[e.type];
   if (def?.fly) return 'air';
@@ -36,7 +38,7 @@ export function classifyStrategicRole(e) {
   return 'heavy';
 }
 
-function drawRoleGlyph(c, role, color, selected) {
+function drawRoleGlyph(c, role, color, selected, offline = false, flagship = false) {
   const S = 64, cx = 32, cy = 32;
   c.clearRect(0, 0, S, S);
   // 选中态外发光白金框
@@ -64,6 +66,9 @@ function drawRoleGlyph(c, role, color, selected) {
   if (role === 'hero') {
     // 盾形徽章 + 金星
     c.moveTo(cx, 8); c.lineTo(54, 17); c.lineTo(50, 42); c.lineTo(cx, 56); c.lineTo(14, 42); c.lineTo(10, 17); c.closePath();
+  } else if (role === 'air' && flagship) {
+    // 空天旗舰（基洛夫 / 空天航母）：双翼金边重型箭翼徽标
+    c.moveTo(cx, 6); c.lineTo(57, 36); c.lineTo(44, 48); c.lineTo(cx, 41); c.lineTo(20, 48); c.lineTo(7, 36); c.closePath();
   } else if (role === 'hq') {
     c.rect(11, 11, 42, 42);
   } else if (role === 'heavy') {
@@ -91,7 +96,15 @@ function drawRoleGlyph(c, role, color, selected) {
   c.fillStyle = role === 'hero' ? '#ffe169' : color;
   c.strokeStyle = role === 'hero' ? '#ffe169' : '#f4fbff';
   c.lineWidth = 3.0;
-  if (role === 'hero') {
+  if (role === 'air' && flagship) {
+    c.strokeStyle = '#ffe169';
+    c.lineWidth = 2.6;
+    c.stroke();
+    c.fillStyle = '#ffe169';
+    c.beginPath();
+    c.moveTo(cx, 17); c.lineTo(41, 33); c.lineTo(cx, 29); c.lineTo(23, 33); c.closePath();
+    c.fill();
+  } else if (role === 'hero') {
     c.beginPath();
     for (let i = 0; i < 10; i++) {
       const r = i % 2 === 0 ? 14 : 6.2;
@@ -132,6 +145,13 @@ function drawRoleGlyph(c, role, color, selected) {
     c.moveTo(22, 30); c.lineTo(42, 30);
     c.stroke();
   }
+  if (offline) {
+    c.strokeStyle = '#ffad38';
+    c.lineWidth = 4.2;
+    c.beginPath();
+    c.moveTo(14, 50); c.lineTo(50, 14);
+    c.stroke();
+  }
   c.restore();
 }
 
@@ -147,14 +167,14 @@ export class StrategicIconOverlay {
     this.activeCount = 0;
   }
 
-  getTexture(role, color, selected) {
-    const key = `${role}|${color}|${selected ? 1 : 0}`;
+  getTexture(role, color, selected, offline = false, flagship = false) {
+    const key = `${role}|${color}|${selected ? 1 : 0}|${offline ? 1 : 0}|${flagship ? 1 : 0}`;
     const hit = this.texCache.get(key);
     if (hit) return hit;
     if (typeof document === 'undefined') return null;
     const cv = document.createElement('canvas');
     cv.width = cv.height = 64;
-    drawRoleGlyph(cv.getContext('2d'), role, color, selected);
+    drawRoleGlyph(cv.getContext('2d'), role, color, selected, offline, flagship);
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.userData.shared = true;
@@ -199,7 +219,9 @@ export class StrategicIconOverlay {
       const paint = world.paint(e.side);
       const color = SIDE_COLORS[paint] || '#5ceeff';
       const selected = !!(selSet && selSet.has(e.id));
-      const tex = this.getTexture(role, color, selected);
+      const offline = !!(e.kind === 'building' && e.poweredOff && !world.hostile(world.localSide, e.side));
+      const flagship = e.kind === 'unit' && FLAG_AIR_TYPES.has(e.type);
+      const tex = this.getTexture(role, color, selected, offline, flagship);
       let sp = this.pool[used];
       if (!sp) {
         const mat = new THREE.SpriteMaterial({
@@ -220,10 +242,10 @@ export class StrategicIconOverlay {
       }
       const gy = groundAt ? groundAt(e.x, e.y) : 0;
       const lift = e.kind === 'unit' && UNITS[e.type]?.fly ? 3.2 : (e.kind === 'building' ? 1.8 : 1.35);
-      const sizeMul = role === 'hero' ? 1.38 : role === 'hq' ? 1.24 : role === 'air' ? 1.18 : role === 'inf' ? 0.86 : 1.04;
+      const sizeMul = role === 'hero' || flagship ? 1.38 : role === 'hq' ? 1.24 : role === 'air' ? 1.18 : role === 'inf' ? 0.86 : 1.04;
       sp.position.set(e.x, gy + lift, e.y);
       sp.scale.setScalar(scaleBase * sizeMul);
-      sp.material.opacity = alpha * (selected ? 1 : 0.92);
+      sp.material.opacity = alpha * (offline ? 0.68 : selected ? 1 : 0.92);
       sp.visible = true;
       used++;
     }
