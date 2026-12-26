@@ -845,6 +845,7 @@ export class Sound {
       case 'bossAlert': this.bossAlert(S(e.x, e.y)); this.playVoice('boss_alert', { urgent: true }); return;
       case 'dramaBanner': return this.dramaBanner(e.level || 'info');
       case 'objective': return this.objectivePing();
+      case 'turretLock': return this.objectivePing();
       case 'combo': return this.comboChime(e.tier || 1);
       case 'surgeReady': this.fanfare([523, 784, 1046, 1568], 0.08, 'triangle'); this.playVoice('surge_ready'); return;
       case 'surge': this.surgeActivate(S(e.x, e.y)); this.playVoice('surge_active', { urgent: true }); return;

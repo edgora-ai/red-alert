@@ -917,7 +917,7 @@ export class World {
       locked++;
     }
     if (locked > 0 && side === this.humanSide) {
-      this.events.push({ type: 'objective' });
+      this.events.push({ type: 'turretLock' });
       this.messages.push({ side, text: '🎯 防御塔已锁定集火目标', ttl: 75 });
     }
     return locked > 0;

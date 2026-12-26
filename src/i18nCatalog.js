@@ -164,7 +164,7 @@ export const EN_STANCES = {
   fieldRepair: 'Field Repair',
 };
 
-export const EN_ARMOR = { light: 'Light', heavy: 'Heavy', air: 'Air' };
+export const EN_ARMOR = { light: 'Light', heavy: 'Heavy', air: 'Air', building: 'Structure' };
 
 export const EN_RANKS = {
   '传奇统帅': 'LEGENDARY MARSHAL',

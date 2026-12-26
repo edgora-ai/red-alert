@@ -184,7 +184,7 @@ export class DramaHUD {
   }
 
   setObjective(act, name, stage, total, text, bonusText = null, bonusDone = false) {
-    if (!this.objEl) return;
+    if (!this.objEl || !act || !text) return;
     this._lastObj = { act, name, stage, total, text, bonusText, bonusDone };
     if (this.objActEl) this.objActEl.textContent = `${locText(act)} · ${locText(name)} (${stage}/${total})`;
     if (this.objTextEl) this.objTextEl.textContent = locText(text);

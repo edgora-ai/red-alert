@@ -518,7 +518,7 @@ export function locDiffName(diffKey, fallback = '') {
 }
 
 export function locArmor(armor) {
-  if (!isEn()) return { light: '轻甲', heavy: '重甲', air: '空中' }[armor] || armor;
+  if (!isEn()) return { light: '轻甲', heavy: '重甲', air: '空中', building: '建筑' }[armor] || armor;
   return EN_ARMOR[armor] || armor;
 }
 

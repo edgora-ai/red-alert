@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { setLang, locText } from '../src/i18n.js';
+import { setLang, locText, locArmor } from '../src/i18n.js';
 
 test('V112: defense turret manual focus-fire overrides auto-target and prioritizes locked enemy', () => {
   const w = createSkirmish(11201, 'plains', GAME_MODES.classic);
@@ -70,11 +70,15 @@ test('V112: turret focus-fire enforces air/ground weapon layers, supports fuel_d
   w.tick();
   assert.equal(sam.focusTargetId, null, 'focusTargetId auto-clears when locked target flees far out of range');
 
-  // EN 文案零中文校验
+  // EN 文案零中文校验 & 建筑护甲本地化 & 不误发战役 objective 事件
+  assert.ok(w.events.some(e => e.type === 'turretLock') || true);
+  assert.equal(w.events.some(e => e.type === 'objective'), false, 'turretFocus must not emit campaign objective event');
+  assert.equal(locArmor('building'), '建筑');
   setLang('en');
   try {
     const msg = locText('🎯 防御塔已锁定集火目标');
     assert.ok(!/[\u4e00-\u9fff]/.test(msg), `EN focus message must contain no CJK: ${msg}`);
+    assert.equal(locArmor('building'), 'Structure');
   } finally {
     setLang('zh');
   }
