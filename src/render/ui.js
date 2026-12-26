@@ -1249,6 +1249,73 @@ export function computeControlGroupSummary(world, groups, selection, localSide =
   return out;
 }
 
+// V187 纯函数：1–9 编队栏 (#groupBar) 即时军工编制与战态悬停卡（含兵种/建筑构成、总火力、受击/EMP/铁幕/暂挂/断电/生产进度，零 DOM 依赖）
+export function buildControlGroupTooltipHtml(world, k, ids, en = false) {
+  if (!world || !Array.isArray(ids) || !ids.length) return '';
+  const me = world.localSide;
+  const alive = ids.map(id => world.entities.get(id)).filter(e => e && !e.dead && e.side === me);
+  if (!alive.length) return '';
+  const hpSum = alive.reduce((s, e) => s + e.hp, 0);
+  const maxHpSum = Math.max(1, alive.reduce((s, e) => s + e.maxHp, 0));
+  const hpPct = Math.max(0, Math.min(100, Math.round(hpSum * 100 / maxHpSum)));
+  let totalDps = 0, underFire = 0, empCnt = 0, ironCnt = 0, holdCnt = 0, offCnt = 0, woundedCnt = 0, vetCnt = 0;
+  const counts = new Map();
+  const activeProds = [];
+  for (const e of alive) {
+    const def = world.defOf(e);
+    const label = locItemName(e.type, def?.name || e.type, en);
+    counts.set(e.type, { label, count: (counts.get(e.type)?.count || 0) + 1 });
+    const st = computeEntityCombatStats(world, e);
+    if (st?.dps) totalDps += st.dps;
+    if ((e.flash || 0) > 0 || ((world.tickCount ?? 0) - (e.lastHitTick ?? -9999)) <= 90) underFire++;
+    if ((e.stun || 0) > 0) empCnt++;
+    if (e.kind === 'unit' && (e.ironCurtain || 0) > 0) ironCnt++;
+    if (e.kind === 'building' && e.poweredOff) offCnt++;
+    else if (e.kind === 'building' && e.prodPaused && (e.queue?.length || 0) > 0) holdCnt++;
+    if (e.hp <= e.maxHp * 0.5) woundedCnt++;
+    if ((e.level || 0) > 0) vetCnt++;
+    if (e.kind === 'building' && !e.poweredOff && !e.prodPaused && e.queue?.length) {
+      const q0 = e.queue[0];
+      const qDef = defOfItem(q0);
+      const totalT = Math.max(1, buildTicks(qDef || { buildTime: 10 }));
+      const pct = Math.max(0, Math.min(99, Math.round(((e.progress || 0) * 100) / totalT)));
+      activeProds.push(`${locItemName(q0, qDef?.name || q0, en)} ${pct}%`);
+    }
+  }
+  const tags = [];
+  if (underFire > 0) tags.push(en ? `⚠ UNDER FIRE (${underFire})` : `⚠ 受击警报 (${underFire})`);
+  if (empCnt > 0) tags.push(en ? `⚡ EMP ${empCnt}` : `⚡ EMP 瘫痪 ${empCnt}`);
+  if (ironCnt > 0) tags.push(en ? `🛡 Iron ${ironCnt}` : `🛡 铁幕 ${ironCnt}`);
+  if (holdCnt > 0) tags.push(en ? `⏸ On Hold ${holdCnt}` : `⏸ 产线暂挂 ${holdCnt}`);
+  if (offCnt > 0) tags.push(en ? `⏻ Off ${offCnt}` : `⏻ 已断电 ${offCnt}`);
+  if (woundedCnt > 0) tags.push(en ? `🔧 Wounded ${woundedCnt}` : `🔧 残血 ${woundedCnt}`);
+  if (totalDps > 0) tags.push(`⚔ ${totalDps}/s`);
+  if (vetCnt > 0) tags.push(en ? `★ Vet ${vetCnt}` : `★ 老兵 ${vetCnt}`);
+
+  const sorted = [...counts.values()].sort((a, b) => b.count - a.count);
+  const roster = sorted.slice(0, 4).map(r => `${r.label} ×${r.count}`).join(' · ')
+    + (sorted.length > 4 ? (en ? ` +${sorted.length - 4} more` : ` 等 +${sorted.length - 4} 类`) : '');
+  const prodLine = activeProds.length
+    ? `<div class="tt-note" style="color:#7ef4ff">⚙ ${en ? 'Producing: ' : '在产：'}${activeProds.slice(0, 2).join(' · ')}${activeProds.length > 2 ? ` +${activeProds.length - 2}` : ''}</div>`
+    : holdCnt > 0
+      ? `<div class="tt-note" style="color:#ffd866">⏸ ${en ? `${holdCnt} production line(s) ON HOLD · Select + [Alt+P] to resume` : `${holdCnt} 条产线暂挂中 · 选中按 [Alt+P] 一键续产`}</div>`
+      : '';
+  const allBlds = alive.every(e => e.kind === 'building');
+  const title = en
+    ? `GROUP ${k} · ${allBlds ? 'STRUCTURES' : 'SQUAD'}`
+    : `第 ${k} 编队 · ${allBlds ? '建筑群' : '作战编队'}`;
+  const hpCls = hpPct <= 35 ? 'dmg' : 'hp';
+  const hint = en
+    ? 'Click select · Shift+Click combine · Double-click focus · Right-click clear'
+    : '单击选中 · Shift+单击合并 · 双击定位 · 右键清空编队';
+  return `<div class="tt-head"><span class="tt-name">${title}</span><span class="tt-cost">×${alive.length}</span></div>`
+    + (tags.length ? `<div class="tt-tags">${tags.slice(0, 5).map(t => `<span>${t}</span>`).join('')}</div>` : '')
+    + `<div class="tt-bars"><div class="tt-bar"><span>HP</span><i><b class="${hpCls}" style="width:${Math.max(4, hpPct)}%"></b></i><em>${hpPct}%</em></div></div>`
+    + `<div class="tt-note">${roster}</div>`
+    + prodLine
+    + `<div class="tt-sub">${hint}</div>`;
+}
+
 // V184 纯函数：战术狂热爆发 ([T]) 与超级武器 ([V] 天基离子炮 / 战术核导弹) 军工参数悬停卡（零 DOM 依赖）
 export function buildSurgeTooltipHtml(world, hotkey = 'T', en = false) {
   const rw = world?.rewards;
@@ -2447,11 +2514,26 @@ export class UI {
         if (gp) {
           const ids = resolveHudHoverSpotlightIds(this.world, this.game.selection, this.input?.groups, { groupKey: gp.dataset.group });
           this.game.hoverHudIds = ids.length ? new Set(ids) : null;
+          const html = buildControlGroupTooltipHtml(this.world, gp.dataset.group, ids, isEn());
+          if (html && this.el.tooltip) {
+            this.el.tooltip.innerHTML = html;
+            this.el.tooltip.classList.remove('hidden');
+            this.moveTip(e);
+          }
         } else {
           this.game.hoverHudIds = null;
+          this.hideTip();
         }
       };
-      this.el.groupBar.onmouseleave = () => { this.game.hoverHudIds = null; };
+      this.el.groupBar.onmousemove = e => {
+        if (e.target?.closest?.('.grp-pill[data-group]') && this.el.tooltip && !this.el.tooltip.classList.contains('hidden')) {
+          this.moveTip(e);
+        }
+      };
+      this.el.groupBar.onmouseleave = () => {
+        this.game.hoverHudIds = null;
+        this.hideTip();
+      };
     }
 
     if (this.el.surgeBtn) {
@@ -3102,7 +3184,7 @@ export class UI {
   moveTip(e) {
     const tip = this.el.tooltip;
     if (!tip || !e) return;
-    const dockEl = e.currentTarget?.closest?.('#cmdDock');
+    const dockEl = e.currentTarget?.closest?.('#cmdDock, #groupBar') || e.target?.closest?.('#cmdDock, #groupBar');
     const anchorTop = dockEl?.getBoundingClientRect ? dockEl.getBoundingClientRect().top : null;
     const { x, y } = computeTooltipPosition(
       e.clientX,
@@ -4004,7 +4086,7 @@ export class UI {
         : `第 ${g.k} 编队：${g.leadName} 等 ×${g.count}${prodTag}${fireTag}（单击选中 · Shift+单击合并 · 双击定位 · 右键清除）`;
       const alertEl = g.underFire ? `<span class="grp-alert" aria-hidden="true">⚠</span>` : '';
       const dotEl = g.prodState ? `<i class="grp-dot ${g.prodState}" aria-hidden="true"></i>` : '';
-      return `<button type="button" class="grp-pill${g.selMatch ? ' active' : ''}${statusCls}" data-group="${g.k}" title="${tip}">` +
+      return `<button type="button" class="grp-pill${g.selMatch ? ' active' : ''}${statusCls}" data-group="${g.k}" aria-label="${tip}">` +
         `<kbd>${g.k}</kbd><span>${g.icon}</span><span class="grp-cnt">×${g.count}</span>${dotEl}${alertEl}` +
         `<span class="grp-hp${hpCls}"><i style="width:${g.hpPct}%"></i></span></button>`;
     }).join('');
