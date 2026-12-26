@@ -8,7 +8,11 @@ import { canUseSmoke } from './teamplay.js';
 import { canHijackTarget } from './tricks.js';
 import { isMineDetectedBySide } from './mines.js';
 import { nearestOpen } from './pathfind.js';
-import { isNearLandShore } from './garrison.js';
+import { isNearLandShore, canUnitEmbark } from './garrison.js';
+import { canTargetLayer } from './combat.js';
+
+const recentlyHit = (w, u, windowTicks = 45) => (u.flash || 0) > 0
+  || (Number.isFinite(u.lastHitTick) && (w.tickCount - u.lastHitTick) <= windowTicks);
 
 const BUILD_ORDER = [
   'power', 'refinery', 'barracks', 'factory', 'repair', 'power',
@@ -482,7 +486,7 @@ export class Commander {
       && !u.order?.reverse
       && ((u.level || 0) >= 1 || (UNITS[u.type]?.cost || 0) >= 1100)
       && u.hp <= u.maxHp * 0.32
-      && ((u.flash || 0) > 0 || (u.shred || 0) >= 2));
+      && (recentlyHit(w, u, 45) || (u.shred || 0) >= 2));
     if (!critical.length) return;
     const pick = critical[0];
     if (w.issueCommand(s, { type: 'retreatRepair', ids: [pick.id] })) {
@@ -499,7 +503,7 @@ export class Commander {
       const endangered = w.unitsOf(s).find(h =>
         !h.dead && h.type === 'harvester'
         && h.hp <= h.maxHp * 0.58
-        && (h.flash || 0) > 0
+        && recentlyHit(w, h, 45)
         && !h.order?.reverse
         && h.harvest?.state !== 'toRefinery');
       if (endangered) {
@@ -554,14 +558,13 @@ export class Commander {
       }
     }
 
-    // 2) 登陆艇陆地濒毁紧急抢滩卸载（避免载员随艇全灭）
+    // 2) 登陆艇陆地/浅岸濒毁紧急抢滩卸载（避免载员随艇全灭；V198: 使用 45-tick 受击窗口与 2 格浅岸判定）
     if ((this.transportSaveCd ?? 0) > 0) this.transportSaveCd--;
     else {
       const doomed = w.unitsOf(s).find(h => {
         if (h.dead || h.type !== 'hovercraft' || !(h.cargo?.length > 0)) return false;
-        if (h.hp > h.maxHp * 0.45 || !(h.flash > 0)) return false;
-        const tx = Math.floor(h.x), ty = Math.floor(h.y);
-        return w.inBounds(tx, ty) && w.tileAt(tx, ty) !== T.WATER;
+        if (h.hp > h.maxHp * 0.45 || !recentlyHit(w, h, 45)) return false;
+        return isNearLandShore(w, h.x, h.y, 2);
       });
       if (doomed && w.issueCommand(s, { type: 'deploy', ids: [doomed.id] })) {
         this.transportSaveCd = 8;
@@ -674,14 +677,29 @@ export class Commander {
         w.issueCommand(s, { type: 'move', ids: [hover.id], x: this.amphibState.landX, y: this.amphibState.landY });
         return;
       }
-      // 召集附近最多 3 名空闲单位登艇
+      // V198: 严格校验 canUnitEmbark，避免向重型超载/不可登船单位重复发无效登船指令
       const boarders = w.unitsOf(s)
-        .filter(u => u.id !== hover.id && u.weapon && !UNITS[u.type]?.fly && u.type !== 'hovercraft'
+        .filter(u => u.id !== hover.id && u.weapon && canUnitEmbark(u, hover)
           && (!u.order || u.order.type === 'idle')
           && Math.hypot(u.x - hover.x, u.y - hover.y) <= 18)
         .slice(0, 3);
       if (boarders.length) {
         w.issueCommand(s, { type: 'embark', ids: boarders.map(u => u.id), targetId: hover.id });
+      } else if (!(hover.cargo?.length) && !hover.path) {
+        const home = w.buildingsOf(s).find(b => b.type === 'yard') || w.buildingsOf(s)[0];
+        if (home && Math.hypot(hover.x - home.x, hover.y - home.y) > 18) {
+          w.issueCommand(s, { type: 'move', ids: [hover.id], x: home.x, y: home.y });
+        }
+      }
+      return;
+    }
+
+    // V198: 若渡河途中舱内兵员已清空（如遭遇紧急抢滩保兵），立即解除 crossing 死锁并返航接兵
+    if (!hover.cargo?.length) {
+      this.amphibState = null;
+      const home = w.buildingsOf(s).find(b => b.type === 'yard') || w.buildingsOf(s)[0];
+      if (home && !hover.path && Math.hypot(hover.x - home.x, hover.y - home.y) > 16) {
+        w.issueCommand(s, { type: 'move', ids: [hover.id], x: home.x, y: home.y });
       }
       return;
     }
@@ -750,8 +768,10 @@ export class Commander {
     const offlineDrain = w.buildingsOf(s).reduce((sum, b) => sum + (b.poweredOff ? -(BUILDINGS[b.type]?.power || 0) : 0), 0);
     const powerMargin = w.power[s] ? (w.power[s].supply - w.power[s].demand - offlineDrain) : 99;
     if (powerMargin < 30) {
+      // V198: 低电缺口期间若资金不足 $1,200 核电，绝不强行卡等核电，优先建 $600 常规电厂破冰恢复电力
+      const canAffordNPower = w.credits[s] >= BUILDINGS.npower.cost;
       const canNPower = !isEasy && owned.includes('radar') && w.hasPrereq(s, BUILDINGS.npower)
-        && (w.credits[s] >= BUILDINGS.npower.cost || powerMargin <= -60 || owned.filter(x => x === 'power').length >= 4);
+        && (canAffordNPower || (powerMargin >= 0 && owned.filter(x => x === 'power').length >= 4));
       return canNPower ? 'npower' : 'power';
     }
     if (this.riftRush) {
@@ -819,20 +839,34 @@ export class Commander {
       }
     }
     if (this.riftRush) return this.reinforceRift(factory, barracks);
+    // V198: 若前置重工/核电被毁导致 savingUlt 失效，立即清除避免永久卡死步兵与常规生产
+    if (this.savingUlt && (!factory || !UNITS[this.savingUlt] || !w.hasPrereq(s, UNITS[this.savingUlt]))) {
+      this.savingUlt = null;
+    }
     const hasRadar = buildings.some(b => b.type === 'radar');
     const hasNPower = buildings.some(b => b.type === 'npower');
     const savingTech = (!hasRadar || !hasNPower) && w.credits[s] < 2500;
     const isEasy = (this.diff.incomeMul ?? 1) < 0.8;
 
+    // V198: 补足缺失矿车优先级高于 savingTech / savingUlt，防止矿车被偷后因攒科技或终极单位陷入经济死锁
+    const refs = buildings.filter(b => b.type === 'refinery').length;
+    const queuedHarvs = buildings.filter(b => b.type === 'factory')
+      .reduce((n, b) => n + (b.queue || []).filter(q => q === 'harvester').length, 0);
+    const harvs = myUnits.filter(u => u.type === 'harvester').length + queuedHarvs;
+    if (factory && refs > 0 && harvs < refs && factory.queue.length < 2) {
+      if (w.credits[s] >= UNITS.harvester.cost) {
+        w.issueCommand(s, { type: 'produce', item: 'harvester' });
+        return;
+      }
+      if (harvs === 0) return;
+    }
+
     if (factory && factory.queue.length < 2 && !savingTech) {
-      const refs = buildings.filter(b => b.type === 'refinery').length;
-      const harvs = myUnits.filter(u => u.type === 'harvester').length;
       const hasWater = w.mapType === 'river' || w.mapType === 'arctic' || (w.bridges || []).some(b => b.broken);
       const wantHover = !isEasy && hasWater && (this.personality.preferAmphibious || (w.bridges || []).some(b => b.broken) || this.waveNo >= 1)
         && !myUnits.some(u => u.type === 'hovercraft') && !factory.queue.includes('hovercraft') && w.credits[s] >= 1200;
       let item;
-      if (harvs < refs) item = 'harvester';
-      else if (wantHover) item = 'hovercraft';
+      if (wantHover) item = 'hovercraft';
       else {
         const playerAir = w.opponents(s, 'unit').some(u => UNITS[u.type]?.fly);
         let cycle = this.personality.id === 'iron'
@@ -1184,24 +1218,58 @@ export class Commander {
     }
   }
 
-  // 基地防守：警报点或敌军直接闯入基地警戒圈/骚扰矿车时，调动空闲与基地周边驻军回防拦截
+  // 基地防守：扫描所有己方主基地/分矿核心警戒圈，精准筛选可对空/非撤修/非充能/非登陆艇守军回防拦截
   defendBase() {
     if (this.defendCd > 0) { this.defendCd -= DECISION_INTERVAL; return; }
     const w = this.world, s = this.side;
-    const base = w.buildingsOf(s)[0];
-    if (!base) return;
-    let threat = w.alerts.find(a => a.side === s && a.ttl > 30 && Math.hypot(a.x - base.x, a.y - base.y) <= 18);
+    const myBlds = w.buildingsOf(s);
+    if (!myBlds.length) return;
+    const keyHubs = myBlds.filter(b => b.type === 'yard' || b.type === 'refinery');
+    const hubs = keyHubs.length ? keyHubs : [myBlds[0]];
+
+    let threat = null;
+    let threatAnchor = hubs[0];
+    let threatIsAir = false;
+    for (const hub of hubs) {
+      const a = w.alerts.find(al => al.side === s && al.ttl > 30 && Math.hypot(al.x - hub.x, al.y - hub.y) <= 18);
+      if (a) {
+        threat = a;
+        threatAnchor = hub;
+        const nearFoes = w.opponents(s, 'unit').filter(u => Math.hypot(u.x - a.x, u.y - a.y) <= 6);
+        if (nearFoes.length > 0 && nearFoes.every(u => UNITS[u.type]?.fly)) threatIsAir = true;
+        break;
+      }
+    }
     if (!threat && (this.diff.incomeMul ?? 1) >= 0.85) {
-      const intruder = w.opponents(s, 'unit')
-        .filter(u => Math.hypot(u.x - base.x, u.y - base.y) <= 15)
-        .sort((a, b) => Math.hypot(a.x - base.x, a.y - base.y) - Math.hypot(b.x - base.x, b.y - base.y))[0];
-      if (intruder) threat = { x: intruder.x, y: intruder.y };
+      let bestIntruder = null, bestD = Infinity, bestHub = hubs[0];
+      for (const hub of hubs) {
+        for (const u of w.opponents(s, 'unit')) {
+          const d = Math.hypot(u.x - hub.x, u.y - hub.y);
+          if (d <= 15 && d < bestD) {
+            bestD = d;
+            bestIntruder = u;
+            bestHub = hub;
+          }
+        }
+      }
+      if (bestIntruder) {
+        threat = { x: bestIntruder.x, y: bestIntruder.y };
+        threatAnchor = bestHub;
+        threatIsAir = !!UNITS[bestIntruder.type]?.fly;
+      }
     }
     if (!threat) return;
-    const defenders = w.unitsOf(s).filter(u =>
-      u.weapon && u.type !== 'harvester' && u.order?.type !== 'garrison' && u.order?.type !== 'embark'
-      && ((!u.path && u.order?.type !== 'attackmove' && u.order?.type !== 'attack')
-        || Math.hypot(u.x - base.x, u.y - base.y) <= 14)).slice(0, 10);
+
+    const coils = myBlds.filter(b => b.type === 'tesla');
+    const defenders = w.unitsOf(s).filter(u => {
+      if (!u.weapon || u.type === 'harvester' || u.type === 'hovercraft') return false;
+      if (u.order?.reverse || u.order?.type === 'garrison' || u.order?.type === 'embark') return false;
+      // 保护正在为磁暴线圈超频供电的磁暴步兵不被拉走
+      if (u.type === 'tesla_trooper' && coils.some(c => Math.hypot(u.x - c.x, u.y - c.y) <= 3.0)) return false;
+      if (threatIsAir && !canTargetLayer(WEAPONS[u.weapon], true)) return false;
+      return (!u.path && u.order?.type !== 'attackmove' && u.order?.type !== 'attack')
+        || Math.hypot(u.x - threatAnchor.x, u.y - threatAnchor.y) <= 14;
+    }).slice(0, 10);
     if (!defenders.length) return;
     w.issueCommand(s, { type: 'attackmove', ids: defenders.map(u => u.id), x: threat.x, y: threat.y });
     this.defendCd = 90;

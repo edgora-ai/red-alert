@@ -1728,8 +1728,8 @@ export class World {
         if ((b.type === 'barracks' || b.type === 'factory') && !(b.queue?.length)) return 1;
         if (b.type === 'radar') return 2;
         if (b.type === 'barracks' || b.type === 'factory') return 3;
-        if (b.type === 'refinery') return 4;
-        return 5;
+        if (b.type === 'refinery') return 9;
+        return 4;
       };
       const candidates = myBlds
         .filter(b => !b.poweredOff && b.type !== 'yard' && !b.weapon && (BUILDINGS[b.type]?.power || 0) < 0)
@@ -1741,16 +1741,29 @@ export class World {
         }
         return false;
       }
+      let activeRefs = myBlds.filter(b => b.type === 'refinery' && !b.poweredOff).length;
       let saved = 0;
       let count = 0;
+      let anchor = null;
       for (const b of candidates) {
+        const gain = -(BUILDINGS[b.type]?.power || 0);
+        // V198: 唯一精炼厂绝不白白断电拖垮经济——仅当关停它确实能填平缺电恢复防御塔时才允许减载
+        if (b.type === 'refinery' && activeRefs <= 1 && (saved + gain < deficit)) continue;
         b.poweredOff = true;
-        saved += -(BUILDINGS[b.type]?.power || 0);
+        if (b.type === 'refinery') activeRefs--;
+        saved += gain;
         count++;
+        if (!anchor) anchor = b;
         if (saved >= deficit) break;
       }
+      if (!count) {
+        if (side === this.humanSide) {
+          this.messages.push({ side, text: '⚠ 无可关停的非防御耗电建筑，请立即补建电厂！', ttl: 105 });
+          this.events.push({ type: 'error' });
+        }
+        return false;
+      }
       updatePower(this);
-      const anchor = candidates[0];
       if (side === this.humanSide) {
         this.events.push({ type: 'repair', on: false, x: anchor.x, y: anchor.y });
         if (!this.power[side].low) {
