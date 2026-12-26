@@ -1,7 +1,7 @@
 // PR #29 AI 指挥官战术大脑全面升级：三大指挥官性格流派 + 城市驻防与喷火清楼 + 两栖气垫跨河偷袭 + 残骸打捞修桥 + 烟幕微操 + 来袭规避 + 敌军督战电台
 // 纯模拟层：零 DOM 依赖、零 Math.random、100% 确定性（兼容 FW1 回放与局域网锁步）。
 
-import { T, BUILDINGS, UNITS, UPGRADES, WEAPONS, DIFFS, ECON, TERRAIN_RULES, TICK_RATE, firstWaveTicks } from '../config.js';
+import { T, BUILDINGS, UNITS, UPGRADES, WEAPONS, DAMAGE_MULT, DIFFS, ECON, TERRAIN_RULES, TICK_RATE, firstWaveTicks } from '../config.js';
 import { contestRift } from './rift.js';
 import { aiUsePowers, aiContestCrate, aiUseHeroSkills, canCastPower, castPower } from './powers.js';
 import { canUseSmoke } from './teamplay.js';
@@ -160,6 +160,7 @@ export class Commander {
     this.manageTacticalSmoke();
     this.retreatDamagedElites();
     this.manageHarvesterAndBaseSurvival();
+    this.interceptSaboteursAndSaveTransports();
     this.manageUrbanGarrison();
     this.manageAmphibiousRaid();
     this.tryDetonateFuelTrap();
@@ -516,6 +517,54 @@ export class Commander {
         .sort((a, b) => (PRIO[b.type] || 1) - (PRIO[a.type] || 1) || (a.hp / a.maxHp) - (b.hp / b.maxHp));
       if (damaged.length && w.issueCommand(s, { type: 'repairBuilding', id: damaged[0].id })) {
         this.baseRepairCd = 8;
+      }
+    }
+  }
+
+  // V190 普通/困难 AI 反渗透与登陆艇保兵微操：高优集火逼近己方关键建筑的敌方工程师 + 陆地濒毁载兵气垫艇紧急抢滩卸载（100% 确定性）
+  interceptSaboteursAndSaveTransports() {
+    if ((this.diff.incomeMul ?? 1) < 0.85) return;
+    const w = this.world, s = this.side;
+
+    // 1) 高优拦截敌方渗透工程师（防止空降/侧翼工程师偷走 25% 军费、引发 8s 基地断电或偷窃建造厂）
+    if ((this.saboteurCd ?? 0) > 0) this.saboteurCd--;
+    else {
+      const HIGH_VALUE = new Set(['yard', 'refinery', 'npower', 'power', 'radar', 'factory', 'barracks', 'derrick', 'uplink', 'hospital']);
+      const myBlds = w.buildingsOf(s).filter(b => !b.dead && HIGH_VALUE.has(b.type));
+      if (myBlds.length) {
+        const saboteurs = w.opponents(s, 'unit').filter(u =>
+          !u.dead && u.type === 'engineer'
+          && myBlds.some(b => Math.hypot(u.x - b.x, u.y - b.y) <= 11));
+        if (saboteurs.length) {
+          const eng = saboteurs[0];
+          const defenders = w.unitsOf(s)
+            .filter(u => !u.dead && u.weapon && !WEAPONS[u.weapon]?.airOnly && u.type !== 'harvester'
+              && !u.order?.reverse
+              && Math.hypot(u.x - eng.x, u.y - eng.y) <= 18
+              && (u.order?.type !== 'attack' || u.targetId !== eng.id))
+            .sort((a, b) => {
+              const aAntiInf = (DAMAGE_MULT[WEAPONS[a.weapon]?.dtype]?.light || 1) >= 1.2 ? 0 : 1;
+              const bAntiInf = (DAMAGE_MULT[WEAPONS[b.weapon]?.dtype]?.light || 1) >= 1.2 ? 0 : 1;
+              return aAntiInf - bAntiInf || Math.hypot(a.x - eng.x, a.y - eng.y) - Math.hypot(b.x - eng.x, b.y - eng.y);
+            });
+          if (defenders.length && w.issueCommand(s, { type: 'attack', ids: defenders.slice(0, 3).map(u => u.id), targetId: eng.id })) {
+            this.saboteurCd = 6;
+          }
+        }
+      }
+    }
+
+    // 2) 登陆艇陆地濒毁紧急抢滩卸载（避免载员随艇全灭）
+    if ((this.transportSaveCd ?? 0) > 0) this.transportSaveCd--;
+    else {
+      const doomed = w.unitsOf(s).find(h => {
+        if (h.dead || h.type !== 'hovercraft' || !(h.cargo?.length > 0)) return false;
+        if (h.hp > h.maxHp * 0.45 || !(h.flash > 0)) return false;
+        const tx = Math.floor(h.x), ty = Math.floor(h.y);
+        return w.inBounds(tx, ty) && w.tileAt(tx, ty) !== T.WATER;
+      });
+      if (doomed && w.issueCommand(s, { type: 'deploy', ids: [doomed.id] })) {
+        this.transportSaveCd = 8;
       }
     }
   }

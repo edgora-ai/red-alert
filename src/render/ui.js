@@ -297,7 +297,8 @@ export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
     const sec = Math.ceil(e.ironCurtain / TICK_RATE);
     tags.push({ text: en ? `🛡 Iron Curtain ${sec}s (-70%)` : `🛡 铁幕减伤 ${sec}s (-70%)`, warn: true });
   }
-  if (e.kind === 'building' && e.prodPaused && !e.poweredOff && (world.observing || world.replaying || world.allied(me, e.side))) {
+  const showInternal = !!(world.observing || world.spectating || world.replaying || world.allied(me, e.side));
+  if (e.kind === 'building' && e.prodPaused && !e.poweredOff && showInternal) {
     tags.push({ text: en ? '⏸ On Hold' : '⏸ 生产暂挂', warn: true });
   }
   if (e.kind === 'unit' && def.armor) {
@@ -326,14 +327,19 @@ export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
   if (e.telegraph) tags.push({ text: en ? '⚡ Charging!' : '⚡ 蓄力可打断', warn: true });
   if ((e.shred || 0) > 0) tags.push({ text: en ? `🔥 Shred +${e.shred * 10}%` : `🔥 破甲 ×${e.shred}`, warn: true });
   if ((e.suppressed || 0) > 0) tags.push({ text: en ? '⚠ Pinned' : '⚠ 火力压制', warn: true });
-  if (e.kind === 'building' && e.poweredOff) {
+  if (e.kind === 'building' && e.poweredOff && showInternal) {
     tags.push({ text: en ? '⏻ Powered Off' : '⏻ 已断电待机', warn: true });
   } else if (e.kind === 'building' && e.weapon && world.power?.[e.side]?.low && !(e.stun > 0)) {
     tags.push({ text: en ? 'Low Power' : '低电停机', warn: true });
   }
-  if (e.repeatLoop) tags.push({ text: en ? '∞ Loop' : '∞ 循环造兵' });
-  if (e.type === 'harvester') tags.push({ text: `${en ? 'Ore' : '载矿'} ${Math.round(e.load || 0)}/${ECON.loadAmount}` });
+  if (e.repeatLoop && showInternal) tags.push({ text: en ? '∞ Loop' : '∞ 循环造兵' });
+  if (e.type === 'harvester' && showInternal) tags.push({ text: `${en ? 'Ore' : '载矿'} ${Math.round(e.load || 0)}/${ECON.loadAmount}` });
   if (e.type === 'bunker_civ') tags.push({ text: `${en ? 'Garrison' : '驻军'} ${e.garrison?.length || 0}/${BUILDINGS.bunker_civ.garrisonCap}` });
+  if (e.kind === 'unit' && (UNITS[e.type]?.transportCap || 0) > 0 && showInternal) {
+    const cap = UNITS[e.type].transportCap;
+    const used = (e.cargo || []).reduce((s, c) => s + (c.weight || 1), 0);
+    tags.push({ text: `${en ? '⚓ Cargo' : '⚓ 载员'} ${used}/${cap}` });
+  }
   if (e.kind === 'unit' && UNITS[e.type]?.stealth) {
     const cloaked = !(e.cloak > 0);
     if (cloaked && (world.spectating || world.replaying || world.allied(me, e.side))) {
@@ -355,6 +361,30 @@ export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
     carrier: en ? 'Orbital Carrier Flagship · Deploys strike drone swarms' : '空天航母旗舰 · 持续释放自爆无人机群',
   };
   let note = NOTES[e.type] || '';
+  if (!note && e.kind === 'building' && showInternal && !e.poweredOff && (e.queue?.length || 0) > 0) {
+    const q0 = e.queue[0];
+    const qDef = defOfItem(q0);
+    const qName = locItemName(q0, qDef?.name || q0, en);
+    const pct = Math.max(0, Math.min(99, Math.round(((e.progress || 0) * 100) / Math.max(1, buildTicks(qDef || { buildTime: 10 })))));
+    const more = e.queue.length > 1 ? ` (+${e.queue.length - 1})` : '';
+    note = e.prodPaused
+      ? (en ? `⏸ On Hold: ${qName} (${pct}%)${more} · Press [Alt+P] to resume` : `⏸ 暂挂中：${qName} (${pct}%)${more} · 按 [Alt+P] 续产`)
+      : (en ? `⚙ Producing: ${qName} (${pct}%)${more}` : `⚙ 正在生产：${qName} (${pct}%)${more}`);
+  } else if (!note && e.kind === 'unit' && (UNITS[e.type]?.transportCap || 0) > 0 && showInternal && (e.cargo?.length || 0) > 0) {
+    const names = e.cargo.slice(0, 3).map(c => locItemName(c.type, UNITS[c.type]?.name || c.type, en)).join(', ');
+    const more = e.cargo.length > 3 ? ` +${e.cargo.length - 3}` : '';
+    note = en ? `⚓ Onboard: ${names}${more} · Press [D] on shore to unload` : `⚓ 舱内载员：${names}${more} · 靠岸按 [D] 卸载`;
+  } else if (!note && e.kind === 'unit' && HERO_SKILLS[e.type] && showInternal) {
+    const sk = locHeroSkill(e.type, HERO_SKILLS[e.type], en);
+    const cdSec = Math.ceil((e.skillCd || 0) / TICK_RATE);
+    note = cdSec <= 0 && !(e.stun > 0)
+      ? (en ? `⚡ [W] ${sk.name}: READY` : `⚡ [W] ${sk.name}：已就绪`)
+      : (en ? `⏱ [W] ${sk.name}: CD ${cdSec}s` : `⏱ [W] ${sk.name}：冷却 ${cdSec}s`);
+  } else if (!note && e.kind === 'building' && world.hostile(me, e.side)) {
+    if (e.type === 'refinery') note = en ? '🔑 Engineer Infiltration: Steal 25% enemy credits' : '🔑 工程师渗透：瞬间窃取敌军 25% 国库军费';
+    else if (e.type === 'power' || e.type === 'npower') note = en ? '⚡ Engineer Sabotage: Trigger 8s enemy base blackout' : '⚡ 工程师渗透：引发敌军全基地 8 秒短路断电';
+    else if (e.type === 'radar' || e.type === 'factory' || e.type === 'barracks') note = en ? '★ Engineer Espionage: Steal 3× Veteran Blueprints' : '★ 工程师渗透：窃取 3 份王牌老兵蓝图（新车直晋老兵）';
+  }
   if (!note && e.sieged) note = en ? 'Siege Mode: +2.5 range, -20% reload' : '架设阵地：射程 +2.5 · 装填 -20%';
   else if (!note && e.kind === 'unit' && (e.kills || 0) > 0) note = en ? `Combat Kills: ${e.kills}` : `本局击毁战果：${e.kills} 敌`;
 
@@ -1247,6 +1277,73 @@ export function computeControlGroupSummary(world, groups, selection, localSide =
     });
   }
   return out;
+}
+
+// V187 纯函数：1–9 编队栏 (#groupBar) 即时军工编制与战态悬停卡（含兵种/建筑构成、总火力、受击/EMP/铁幕/暂挂/断电/生产进度，零 DOM 依赖）
+export function buildControlGroupTooltipHtml(world, k, ids, en = false) {
+  if (!world || !Array.isArray(ids) || !ids.length) return '';
+  const me = world.localSide;
+  const alive = ids.map(id => world.entities.get(id)).filter(e => e && !e.dead && e.side === me);
+  if (!alive.length) return '';
+  const hpSum = alive.reduce((s, e) => s + e.hp, 0);
+  const maxHpSum = Math.max(1, alive.reduce((s, e) => s + e.maxHp, 0));
+  const hpPct = Math.max(0, Math.min(100, Math.round(hpSum * 100 / maxHpSum)));
+  let totalDps = 0, underFire = 0, empCnt = 0, ironCnt = 0, holdCnt = 0, offCnt = 0, woundedCnt = 0, vetCnt = 0;
+  const counts = new Map();
+  const activeProds = [];
+  for (const e of alive) {
+    const def = world.defOf(e);
+    const label = locItemName(e.type, def?.name || e.type, en);
+    counts.set(e.type, { label, count: (counts.get(e.type)?.count || 0) + 1 });
+    const st = computeEntityCombatStats(world, e);
+    if (st?.dps) totalDps += st.dps;
+    if ((e.flash || 0) > 0 || ((world.tickCount ?? 0) - (e.lastHitTick ?? -9999)) <= 90) underFire++;
+    if ((e.stun || 0) > 0) empCnt++;
+    if (e.kind === 'unit' && (e.ironCurtain || 0) > 0) ironCnt++;
+    if (e.kind === 'building' && e.poweredOff) offCnt++;
+    else if (e.kind === 'building' && e.prodPaused && (e.queue?.length || 0) > 0) holdCnt++;
+    if (e.hp <= e.maxHp * 0.5) woundedCnt++;
+    if ((e.level || 0) > 0) vetCnt++;
+    if (e.kind === 'building' && !e.poweredOff && !e.prodPaused && e.queue?.length) {
+      const q0 = e.queue[0];
+      const qDef = defOfItem(q0);
+      const totalT = Math.max(1, buildTicks(qDef || { buildTime: 10 }));
+      const pct = Math.max(0, Math.min(99, Math.round(((e.progress || 0) * 100) / totalT)));
+      activeProds.push(`${locItemName(q0, qDef?.name || q0, en)} ${pct}%`);
+    }
+  }
+  const tags = [];
+  if (underFire > 0) tags.push(en ? `⚠ UNDER FIRE (${underFire})` : `⚠ 受击警报 (${underFire})`);
+  if (empCnt > 0) tags.push(en ? `⚡ EMP ${empCnt}` : `⚡ EMP 瘫痪 ${empCnt}`);
+  if (ironCnt > 0) tags.push(en ? `🛡 Iron ${ironCnt}` : `🛡 铁幕 ${ironCnt}`);
+  if (holdCnt > 0) tags.push(en ? `⏸ On Hold ${holdCnt}` : `⏸ 产线暂挂 ${holdCnt}`);
+  if (offCnt > 0) tags.push(en ? `⏻ Off ${offCnt}` : `⏻ 已断电 ${offCnt}`);
+  if (woundedCnt > 0) tags.push(en ? `🔧 Wounded ${woundedCnt}` : `🔧 残血 ${woundedCnt}`);
+  if (totalDps > 0) tags.push(`⚔ ${totalDps}/s`);
+  if (vetCnt > 0) tags.push(en ? `★ Vet ${vetCnt}` : `★ 老兵 ${vetCnt}`);
+
+  const sorted = [...counts.values()].sort((a, b) => b.count - a.count);
+  const roster = sorted.slice(0, 4).map(r => `${r.label} ×${r.count}`).join(' · ')
+    + (sorted.length > 4 ? (en ? ` +${sorted.length - 4} more` : ` 等 +${sorted.length - 4} 类`) : '');
+  const prodLine = activeProds.length
+    ? `<div class="tt-note" style="color:#7ef4ff">⚙ ${en ? 'Producing: ' : '在产：'}${activeProds.slice(0, 2).join(' · ')}${activeProds.length > 2 ? ` +${activeProds.length - 2}` : ''}</div>`
+    : holdCnt > 0
+      ? `<div class="tt-note" style="color:#ffd866">⏸ ${en ? `${holdCnt} production line(s) ON HOLD · Select + [Alt+P] to resume` : `${holdCnt} 条产线暂挂中 · 选中按 [Alt+P] 一键续产`}</div>`
+      : '';
+  const allBlds = alive.every(e => e.kind === 'building');
+  const title = en
+    ? `GROUP ${k} · ${allBlds ? 'STRUCTURES' : 'SQUAD'}`
+    : `第 ${k} 编队 · ${allBlds ? '建筑群' : '作战编队'}`;
+  const hpCls = hpPct <= 35 ? 'dmg' : 'hp';
+  const hint = en
+    ? 'Click select · Shift+Click combine · Double-click focus · Right-click clear'
+    : '单击选中 · Shift+单击合并 · 双击定位 · 右键清空编队';
+  return `<div class="tt-head"><span class="tt-name">${title}</span><span class="tt-cost">×${alive.length}</span></div>`
+    + (tags.length ? `<div class="tt-tags">${tags.slice(0, 5).map(t => `<span>${t}</span>`).join('')}</div>` : '')
+    + `<div class="tt-bars"><div class="tt-bar"><span>HP</span><i><b class="${hpCls}" style="width:${Math.max(4, hpPct)}%"></b></i><em>${hpPct}%</em></div></div>`
+    + `<div class="tt-note">${roster}</div>`
+    + prodLine
+    + `<div class="tt-sub">${hint}</div>`;
 }
 
 // V184 纯函数：战术狂热爆发 ([T]) 与超级武器 ([V] 天基离子炮 / 战术核导弹) 军工参数悬停卡（零 DOM 依赖）
@@ -2447,11 +2544,26 @@ export class UI {
         if (gp) {
           const ids = resolveHudHoverSpotlightIds(this.world, this.game.selection, this.input?.groups, { groupKey: gp.dataset.group });
           this.game.hoverHudIds = ids.length ? new Set(ids) : null;
+          const html = buildControlGroupTooltipHtml(this.world, gp.dataset.group, ids, isEn());
+          if (html && this.el.tooltip) {
+            this.el.tooltip.innerHTML = html;
+            this.el.tooltip.classList.remove('hidden');
+            this.moveTip(e);
+          }
         } else {
           this.game.hoverHudIds = null;
+          this.hideTip();
         }
       };
-      this.el.groupBar.onmouseleave = () => { this.game.hoverHudIds = null; };
+      this.el.groupBar.onmousemove = e => {
+        if (e.target?.closest?.('.grp-pill[data-group]') && this.el.tooltip && !this.el.tooltip.classList.contains('hidden')) {
+          this.moveTip(e);
+        }
+      };
+      this.el.groupBar.onmouseleave = () => {
+        this.game.hoverHudIds = null;
+        this.hideTip();
+      };
     }
 
     if (this.el.surgeBtn) {
@@ -3102,7 +3214,7 @@ export class UI {
   moveTip(e) {
     const tip = this.el.tooltip;
     if (!tip || !e) return;
-    const dockEl = e.currentTarget?.closest?.('#cmdDock');
+    const dockEl = e.currentTarget?.closest?.('#cmdDock, #groupBar') || e.target?.closest?.('#cmdDock, #groupBar');
     const anchorTop = dockEl?.getBoundingClientRect ? dockEl.getBoundingClientRect().top : null;
     const { x, y } = computeTooltipPosition(
       e.clientX,
@@ -4004,7 +4116,7 @@ export class UI {
         : `第 ${g.k} 编队：${g.leadName} 等 ×${g.count}${prodTag}${fireTag}（单击选中 · Shift+单击合并 · 双击定位 · 右键清除）`;
       const alertEl = g.underFire ? `<span class="grp-alert" aria-hidden="true">⚠</span>` : '';
       const dotEl = g.prodState ? `<i class="grp-dot ${g.prodState}" aria-hidden="true"></i>` : '';
-      return `<button type="button" class="grp-pill${g.selMatch ? ' active' : ''}${statusCls}" data-group="${g.k}" title="${tip}">` +
+      return `<button type="button" class="grp-pill${g.selMatch ? ' active' : ''}${statusCls}" data-group="${g.k}" aria-label="${tip}">` +
         `<kbd>${g.k}</kbd><span>${g.icon}</span><span class="grp-cnt">×${g.count}</span>${dotEl}${alertEl}` +
         `<span class="grp-hp${hpCls}"><i style="width:${g.hpPct}%"></i></span></button>`;
     }).join('');
