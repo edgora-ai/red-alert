@@ -378,6 +378,33 @@ export function resolveSuperTimerTarget(world, side) {
   return { action: 'focus', x: anchor.x, y: anchor.y, id: anchor.id };
 }
 
+// V154 悬停 HUD 微操格 / 兵种胶囊 / 编队徽章 → 3D 战场金色高亮定位环目标解析（纯函数零 DOM 依赖）
+export function resolveHudHoverSpotlightIds(world, selection, groups, { uid = null, utype = null, groupKey = null } = {}) {
+  if (!world) return [];
+  const me = world.localSide;
+  if (uid != null) {
+    const e = world.entities.get(Number(uid));
+    return (e && !e.dead && (world.observing || world.replaying || e.side === me)) ? [e.id] : [];
+  }
+  if (utype) {
+    const out = [];
+    for (const id of selection || []) {
+      const e = world.entities.get(id);
+      if (e && !e.dead && e.type === utype) out.push(e.id);
+    }
+    return out;
+  }
+  if (groupKey && groups?.[groupKey]?.length) {
+    const out = [];
+    for (const id of groups[groupKey]) {
+      const e = world.entities.get(id);
+      if (e && !e.dead && e.side === me) out.push(e.id);
+    }
+    return out;
+  }
+  return [];
+}
+
 // V50 顶置电影级敌方旗舰 / Boss 血条与蓄力打断条数据收集器（严守战争迷雾，零 DOM 依赖）
 export function collectActiveBoss(world, side = world?.localSide, en = false) {
   if (!world || world.rift || world.winner || !side) return null;
@@ -1561,11 +1588,39 @@ export class UI {
         this.game.userPlay = true;
         this.world.issueCommand(this.world.localSide, { type: 'retreatRepair', ids: [uid] });
         if (this.game.selection.size > 1) this.game.selection.delete(uid);
+        this.game.hoverHudIds = null;
         this.sound?.play?.({ type: 'click' });
         this.input?.updateCursorState?.();
         this.updateSelInfo();
         this.updateDock();
       };
+      // V154 悬停微操单兵血条格 / 兵种胶囊，在 3D 战场同步点亮金色聚焦环（所指即所撤）
+      this.el.selinfo.onmouseover = e => {
+        const tile = e.target?.closest?.('.sel-micro-tile[data-uid]');
+        const pill = !tile ? e.target?.closest?.('.sel-pill[data-utype]') : null;
+        if (tile) {
+          const ids = resolveHudHoverSpotlightIds(this.world, this.game.selection, this.input?.groups, { uid: tile.dataset.uid });
+          this.game.hoverHudIds = ids.length ? new Set(ids) : null;
+        } else if (pill) {
+          const ids = resolveHudHoverSpotlightIds(this.world, this.game.selection, this.input?.groups, { utype: pill.dataset.utype });
+          this.game.hoverHudIds = ids.length ? new Set(ids) : null;
+        } else {
+          this.game.hoverHudIds = null;
+        }
+      };
+      this.el.selinfo.onmouseleave = () => { this.game.hoverHudIds = null; };
+    }
+    if (this.el.groupBar) {
+      this.el.groupBar.onmouseover = e => {
+        const gp = e.target?.closest?.('.grp-pill[data-group]');
+        if (gp) {
+          const ids = resolveHudHoverSpotlightIds(this.world, this.game.selection, this.input?.groups, { groupKey: gp.dataset.group });
+          this.game.hoverHudIds = ids.length ? new Set(ids) : null;
+        } else {
+          this.game.hoverHudIds = null;
+        }
+      };
+      this.el.groupBar.onmouseleave = () => { this.game.hoverHudIds = null; };
     }
 
     if (this.el.surgeBtn) {

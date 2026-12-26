@@ -6869,6 +6869,21 @@ export class Renderer {
         if (bSpec) specs.push({ x: hov.x, y: hov.y, h: hY, r: bSpec.range, color: 0xff5a52, op: 0.56, fillOp: 0.055 });
       }
     }
+    // V154 悬停右侧微操单兵血条格 / 兵种胶囊 / 底部 1–9 编队徽章：在 3D 战场同步投射脉冲金色定位光环
+    if (game.hoverHudIds?.size > 0) {
+      const pulse = 0.5 + 0.5 * Math.sin((this.animTime || 0) * 7.5);
+      let added = 0;
+      for (const hid of game.hoverHudIds) {
+        const he = w.entities.get(hid);
+        if (!he || he.dead || !visibleToPlayer(w, he)) continue;
+        const hY = this.terrainField ? Math.max(0, this.terrainField.heightAt(he.x, he.y)) : 0;
+        const rad = he.kind === 'building'
+          ? Math.max(1.35, Math.max(he.w || 2, he.h || 2) * 0.68)
+          : Math.max(0.88, (he.r || 0.55) * 1.65);
+        specs.push({ x: he.x, y: he.y, h: hY, r: rad * (0.96 + 0.08 * pulse), color: 0xffe066, op: 0.78 + 0.2 * pulse, fillOp: 0.14 + 0.06 * pulse });
+        if (++added >= 16) break;
+      }
+    }
 
     for (let i = 0; i < specs.length; i++) {
       let item = this.rrPool[i];
