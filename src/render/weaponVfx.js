@@ -671,6 +671,9 @@ export function triggerWeaponMuzzle(particles, f, gy = 0) {
   }
 }
 
+// V228: 重型武器落水触发高耸 3D 水柱间歇泉与双层青白浪花冲击环
+export const HEAVY_WATER_GEYSER_WEAPONS = new Set(['hcannon', 'apocW', 'mlrsW', 'cruise', 'kirovW', 'railW', 'titanW', 'plasmaW']);
+
 // ================= 5. 武器专属命中毁伤与爆炸演出（离子/轨炮穿甲/温压火风暴/建筑连环殉爆） =================
 export function triggerWeaponImpact(renderer, f, inWater) {
   const parts = renderer.particles;
@@ -682,6 +685,45 @@ export function triggerWeaponImpact(renderer, f, inWater) {
 
   if (inWater && alt < 0.8) {
     parts.explosion(f.x, f.y, r, true);
+    if (r >= 0.85 || HEAVY_WATER_GEYSER_WEAPONS.has(f.weapon)) {
+      const scale = Math.min(1.65, Math.max(0.85, r));
+      // 双层扩散青白水花浪环
+      parts.ring(f.x, f.y, 0.25, Math.max(1.9, r * 2.0), 0xdcfbff, 0.44);
+      parts.ring(f.x, f.y, 0.52, Math.max(2.8, r * 2.95), 0x4cc9f0, 0.66);
+      // 落水瞬间白浪核心闪花
+      parts.spawn({
+        x: f.x, y: 0.28, z: f.y, life: 0.22,
+        size: 1.2 * scale, sizeEnd: 2.35 * scale,
+        col0: 0xffffff, col1: 0x78e8ff, alpha: 0.76,
+      });
+      // 高耸垂直水柱烟雾羽流
+      for (let i = 0; i < 10; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spread = (0.14 + Math.random() * 0.42) * scale;
+        const spd = (0.35 + Math.random() * 0.95) * scale;
+        parts.spawn({
+          layer: 'smoke',
+          x: f.x + Math.cos(a) * spread, y: 0.16 + Math.random() * 0.35, z: f.y + Math.sin(a) * spread,
+          vx: Math.cos(a) * spd, vy: (4.3 + Math.random() * 3.1) * scale, vz: Math.sin(a) * spd,
+          life: 0.62 + Math.random() * 0.34,
+          size: (0.34 + Math.random() * 0.18) * scale, sizeEnd: (0.92 + Math.random() * 0.34) * scale,
+          col0: 0xf4feff, col1: 0x4cc9f0, alpha: 0.84, drag: 1.4, grav: -10.4,
+        });
+      }
+      // 顶部高抛亮白飞溅水珠
+      for (let i = 0; i < 6; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = (0.85 + Math.random() * 1.45) * scale;
+        parts.spawn({
+          layer: 'spark',
+          x: f.x, y: 0.35, z: f.y,
+          vx: Math.cos(a) * spd, vy: (5.2 + Math.random() * 3.2) * scale, vz: Math.sin(a) * spd,
+          life: 0.48 + Math.random() * 0.26,
+          size: 0.22 * scale, sizeEnd: 0.05,
+          col0: 0xffffff, col1: 0x7eeeff, alpha: 0.94, grav: -11.5,
+        });
+      }
+    }
     return;
   }
 
