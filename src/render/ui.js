@@ -899,6 +899,49 @@ export function collectTheaterEventPill(world, en = isEn()) {
   return null;
 }
 
+// V136 纯函数：汇总 1–9 战术编队血量、实时受击警报与产线忙碌/闲置/断电状态（零 DOM 依赖）
+export function computeControlGroupSummary(world, groups, selection, localSide = world?.localSide) {
+  if (!world || !groups) return [];
+  const sel = selection instanceof Set ? selection : new Set(selection || []);
+  const out = [];
+  for (let i = 1; i <= 9; i++) {
+    const k = String(i);
+    const raw = groups[k];
+    if (!raw?.length) continue;
+    const alive = raw.map(id => world.entities.get(id)).filter(e => e && !e.dead && e.side === localSide);
+    if (!alive.length) continue;
+    const hpPct = Math.round(alive.reduce((s, e) => s + e.hp, 0) * 100 / Math.max(1, alive.reduce((s, e) => s + e.maxHp, 0)));
+    const selMatch = alive.length === sel.size && alive.every(e => sel.has(e.id));
+    const underFire = alive.some(e => (e.flash || 0) > 0 || ((world.tickCount ?? 0) - (e.lastHitTick ?? -9999)) <= 45);
+    const allBlds = alive.every(e => e.kind === 'building');
+    const prods = allBlds ? alive.filter(b => BUILDINGS[b.type]?.produces) : [];
+    let prodState = null;
+    if (prods.length) {
+      const online = prods.filter(b => !b.poweredOff);
+      if (!online.length) prodState = 'offline';
+      else if (online.some(b => (b.queue?.length || 0) > 0 || (b.type === 'yard' && world.sides?.[localSide]?.placing))) prodState = 'busy';
+      else prodState = 'idle';
+    }
+    const lead = alive.find(e => ['titan', 'apoc', 'carrier', 'kirov', 'prism'].includes(e.type)) || alive[0];
+    const icon = lead.kind === 'building'
+      ? (lead.type === 'yard' ? '🏛' : lead.type === 'radar' ? '📡' : BUILDINGS[lead.type]?.produces ? '🏭' : '🗼')
+      : lead.type === 'titan' ? '🤖' : lead.type === 'kirov' || lead.type === 'carrier' || UNITS[lead.type]?.fly ? '✈'
+      : UNITS[lead.type]?.inf ? '⚔' : '🛡';
+    out.push({
+      k,
+      ids: alive.map(e => e.id),
+      count: alive.length,
+      hpPct,
+      selMatch,
+      underFire,
+      prodState,
+      icon,
+      leadName: locItemName(lead.type, world.defOf(lead)?.name || lead.type),
+    });
+  }
+  return out;
+}
+
 export class UI {
   // 无 GL 占位图标：SVG data URL，按类型首字渲染（建造栏在渲染器缺失时用）
   static placeholderIcon(item) {
@@ -2855,7 +2898,7 @@ export class UI {
     this.el.selinfo.innerHTML = `${armyHead}<div class="sel-pills">${pills}</div>${microHtml}${hint}`;
   }
 
-  // PR #18 1–9 战术编队徽章栏（显示活跃编队、兵种类型徽记、存活数量与实时平均血条；单击选中，双击跳镜头，右键清空）
+  // PR #18 + V136 1–9 战术编队徽章栏（实时血条 + 受击红闪预警 + 产线忙闲圆点；单击选中，Shift+单击合并选中，双击跳镜头，右键清空）
   updateGroupBar() {
     const bar = this.el.groupBar;
     if (!bar) return;
@@ -2863,41 +2906,52 @@ export class UI {
     const show = !w.observing && !w.winner && !w.rift;
     if (!show) { bar.hidden = true; return; }
     const groups = this.input?.groups || {};
-    const activeEntries = [];
+    const activeEntries = computeControlGroupSummary(w, groups, this.game.selection, w.localSide);
+    const liveKeys = new Set(activeEntries.map(g => g.k));
     for (let i = 1; i <= 9; i++) {
       const k = String(i);
-      const raw = groups[k];
-      if (!raw?.length) continue;
-      const alive = raw.map(id => w.entities.get(id)).filter(e => e && !e.dead && e.side === w.localSide);
-      if (!alive.length) { delete groups[k]; continue; }
-      groups[k] = alive.map(e => e.id);
-      const hpPct = Math.round(alive.reduce((s, e) => s + e.hp, 0) * 100 / Math.max(1, alive.reduce((s, e) => s + e.maxHp, 0)));
-      const selMatch = alive.length === this.game.selection.size && alive.every(e => this.game.selection.has(e.id));
-      const lead = alive.find(e => ['titan', 'apoc', 'carrier', 'kirov', 'prism'].includes(e.type)) || alive[0];
-      const icon = lead.kind === 'building'
-        ? (lead.type === 'yard' ? '🏛' : lead.type === 'radar' ? '📡' : BUILDINGS[lead.type]?.produces ? '🏭' : '🗼')
-        : lead.type === 'titan' ? '🤖' : lead.type === 'kirov' || lead.type === 'carrier' || UNITS[lead.type]?.fly ? '✈'
-        : UNITS[lead.type]?.inf ? '⚔' : '🛡';
-      activeEntries.push({ k, count: alive.length, hpPct, selMatch, icon, leadName: locItemName(lead.type, w.defOf(lead)?.name || lead.type) });
+      if (groups[k] && !liveKeys.has(k)) delete groups[k];
     }
+    for (const g of activeEntries) groups[g.k] = g.ids;
     bar.hidden = activeEntries.length === 0;
     if (bar.hidden) return;
-    const sig = activeEntries.map(g => `${g.k}:${g.count}:${Math.round(g.hpPct / 5)}:${g.selMatch ? 1 : 0}:${g.icon}`).join('|');
+    const en = isEn();
+    const sig = activeEntries.map(g => `${g.k}:${g.count}:${Math.round(g.hpPct / 5)}:${g.selMatch ? 1 : 0}:${g.underFire ? 1 : 0}:${g.prodState || ''}:${g.icon}`).join('|') + `|${en ? 1 : 0}`;
     if (sig === this.lastGroupKey) return;
     this.lastGroupKey = sig;
-    const en = isEn();
     bar.innerHTML = activeEntries.map(g => {
       const hpCls = g.hpPct <= 30 ? ' low' : g.hpPct <= 65 ? ' mid' : '';
+      const statusCls = `${g.underFire ? ' under-fire' : ''}${g.prodState ? ` prod-${g.prodState}` : ''}`;
+      const fireTag = g.underFire ? (en ? ' · ⚠ UNDER FIRE!' : ' · ⚠ 正在受击！') : '';
+      const prodTag = g.prodState === 'busy' ? (en ? ' · Producing' : ' · 生产中')
+        : g.prodState === 'idle' ? (en ? ' · Idle' : ' · 产线空闲')
+        : g.prodState === 'offline' ? (en ? ' · Powered Off' : ' · 已断电') : '';
       const tip = en
-        ? `Group ${g.k}: ${g.leadName} ×${g.count} (Click select · Double-click focus · Right-click clear)`
-        : `第 ${g.k} 编队：${g.leadName} 等 ×${g.count}（单击选中 · 双击定位 · 右键清除）`;
-      return `<button type="button" class="grp-pill${g.selMatch ? ' active' : ''}" data-group="${g.k}" title="${tip}">` +
-        `<kbd>${g.k}</kbd><span>${g.icon}</span><span class="grp-cnt">×${g.count}</span>` +
+        ? `Group ${g.k}: ${g.leadName} ×${g.count}${prodTag}${fireTag} (Click select · Shift+Click combine · Double-click focus · Right-click clear)`
+        : `第 ${g.k} 编队：${g.leadName} 等 ×${g.count}${prodTag}${fireTag}（单击选中 · Shift+单击合并 · 双击定位 · 右键清除）`;
+      const alertEl = g.underFire ? `<span class="grp-alert" aria-hidden="true">⚠</span>` : '';
+      const dotEl = g.prodState ? `<i class="grp-dot ${g.prodState}" aria-hidden="true"></i>` : '';
+      return `<button type="button" class="grp-pill${g.selMatch ? ' active' : ''}${statusCls}" data-group="${g.k}" title="${tip}">` +
+        `<kbd>${g.k}</kbd><span>${g.icon}</span><span class="grp-cnt">×${g.count}</span>${dotEl}${alertEl}` +
         `<span class="grp-hp${hpCls}"><i style="width:${g.hpPct}%"></i></span></button>`;
     }).join('');
     for (const btn of bar.querySelectorAll('.grp-pill[data-group]')) {
       const k = btn.dataset.group;
-      btn.onclick = () => { this.game.userPlay = true; this.input.selectControlGroup(k, false); this.lastGroupKey = ''; this.updateGroupBar(); };
+      btn.onclick = ev => {
+        this.game.userPlay = true;
+        if (ev?.shiftKey && this.input.groups?.[k]?.length) {
+          for (const id of this.input.groups[k]) {
+            const e = w.entities.get(id);
+            if (e && !e.dead && e.side === w.localSide) this.game.selection.add(id);
+          }
+          this.input.sound?.play?.({ type: 'select' });
+          this.input.updateCursorState?.();
+        } else {
+          this.input.selectControlGroup(k, false);
+        }
+        this.lastGroupKey = '';
+        this.updateGroupBar();
+      };
       btn.ondblclick = () => { this.game.userPlay = true; this.input.selectControlGroup(k, true); };
       btn.oncontextmenu = ev => { ev.preventDefault(); delete this.input.groups[k]; this.lastGroupKey = ''; this.updateGroupBar(); };
     }

@@ -18,7 +18,7 @@ function clonePlain(v) {
   return JSON.parse(JSON.stringify(v));
 }
 
-export function serializeMatch(match, camera = null) {
+export function serializeMatch(match, camera = null, uiState = null) {
   const w = match?.world;
   if (!w) return null;
   const modeKey = resolveModeKey(w.mode);
@@ -116,6 +116,30 @@ export function serializeMatch(match, camera = null) {
     ? `${w.campaignState.act}《${w.campaignState.name}》`
     : (GAME_MODES[modeKey]?.name || '战区对抗');
 
+  let groups = null;
+  if (uiState?.groups && typeof uiState.groups === 'object') {
+    const cleaned = {};
+    for (let i = 1; i <= 9; i++) {
+      const k = String(i);
+      const arr = uiState.groups[k];
+      if (!Array.isArray(arr) || !arr.length) continue;
+      const aliveIds = arr.filter(id => {
+        const e = w.entities.get(id);
+        return e && !e.dead && e.side === w.localSide;
+      });
+      if (aliveIds.length) cleaned[k] = aliveIds;
+    }
+    if (Object.keys(cleaned).length) groups = cleaned;
+  }
+  let camBookmarks = null;
+  if (uiState?.camBookmarks && typeof uiState.camBookmarks === 'object') {
+    const cleaned = {};
+    for (const [k, v] of Object.entries(uiState.camBookmarks)) {
+      if (v && Number.isFinite(v.x) && Number.isFinite(v.y)) cleaned[k] = { x: v.x, y: v.y };
+    }
+    if (Object.keys(cleaned).length) camBookmarks = cleaned;
+  }
+
   return {
     v: SNAPSHOT_VERSION,
     savedAt: Date.now(),
@@ -195,6 +219,8 @@ export function serializeMatch(match, camera = null) {
     bridges: w.bridges ? clonePlain(w.bridges) : null,
     commanders,
     camera: camera ? { x: camera.x, y: camera.y, dist: camera.dist, yaw: camera.yaw } : null,
+    groups,
+    camBookmarks,
   };
 }
 
@@ -373,13 +399,37 @@ export function deserializeMatch(snap) {
   }
   if (snap.rngState != null && w.rng?.setState) w.rng.setState(snap.rngState);
 
+  let groups = null;
+  if (snap.groups && typeof snap.groups === 'object') {
+    const restoredGroups = {};
+    for (let i = 1; i <= 9; i++) {
+      const k = String(i);
+      const arr = snap.groups[k];
+      if (!Array.isArray(arr) || !arr.length) continue;
+      const aliveIds = arr.filter(id => {
+        const e = w.entities.get(id);
+        return e && !e.dead && e.side === w.localSide;
+      });
+      if (aliveIds.length) restoredGroups[k] = aliveIds;
+    }
+    if (Object.keys(restoredGroups).length) groups = restoredGroups;
+  }
+  let camBookmarks = null;
+  if (snap.camBookmarks && typeof snap.camBookmarks === 'object') {
+    const restoredBms = {};
+    for (const [k, v] of Object.entries(snap.camBookmarks)) {
+      if (v && Number.isFinite(v.x) && Number.isFinite(v.y)) restoredBms[k] = { x: v.x, y: v.y };
+    }
+    if (Object.keys(restoredBms).length) camBookmarks = restoredBms;
+  }
+
   // 清掉初始建图残留事件并立即重算电力与视野
   w.fx.length = 0;
   w.events.length = 0;
   w.messages.length = 0;
   updatePower(w);
   w.updateFog();
-  return { match, camera: snap.camera || null, meta: snap.meta };
+  return { match, camera: snap.camera || null, groups, camBookmarks, meta: snap.meta };
 }
 
 export const SAVE_SLOTS = ['quick', 'slot1', 'slot2', 'slot3'];
@@ -388,9 +438,9 @@ function slotStorageKey(slotId = 'quick') {
   return slotId === 'quick' || !SAVE_SLOTS.includes(slotId) ? SAVE_KEY : `${SAVE_KEY}-${slotId}`;
 }
 
-export function saveSnapshotToSlot(slotId, match, camera = null, storage = null) {
+export function saveSnapshotToSlot(slotId, match, camera = null, storage = null, uiState = null) {
   const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
-  const snap = serializeMatch(match, camera);
+  const snap = serializeMatch(match, camera, uiState);
   if (!snap || !store) return snap;
   try {
     store.setItem(slotStorageKey(slotId), JSON.stringify(snap));
@@ -430,8 +480,8 @@ export function listSnapshotSlots(storage = null) {
   });
 }
 
-export function saveSnapshotToStorage(match, camera = null, storage = null) {
-  return saveSnapshotToSlot('quick', match, camera, storage);
+export function saveSnapshotToStorage(match, camera = null, storage = null, uiState = null) {
+  return saveSnapshotToSlot('quick', match, camera, storage, uiState);
 }
 
 export function loadSnapshotFromStorage(storage = null) {

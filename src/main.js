@@ -105,7 +105,10 @@ function quickSaveMatch(silent = false, slotId = 'quick') {
     if (!silent) world.messages.push({ side: world.localSide, text: isEn() ? 'LAN match auto-saves replay on finish' : '局域网联机暂不支持本地快存，完局自动归档录像', ttl: 140 });
     return false;
   }
-  const snap = saveSnapshotToSlot(slotId, match, camera);
+  const snap = saveSnapshotToSlot(slotId, match, camera, null, {
+    groups: input?.groups || null,
+    camBookmarks: input?.camBookmarks || null,
+  });
   if (!snap) return false;
   renderSaveSlots();
   if (!silent) {
@@ -508,14 +511,29 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
       ttl: 420,
     });
   }
-  // 开局编组：初始坦克编 1 队、步兵编 2 队（双击数字键跳视角）
+  // 开局编组：读档优先还原玩家存档时的 1–9 编队与镜头书签；新局默认坦克 1 队、步兵 2 队
   try {
-    const tanks = world.unitsOf('player').filter(u => u.type === 'cheetah' || u.type === 'tyrant').map(u => u.id);
-    const infs = world.unitsOf('player').filter(u => u.type === 'rifle' || u.type === 'rocket').map(u => u.id);
     if (input) {
-      input.groups = {};
-      if (tanks.length) input.groups['1'] = tanks;
-      if (infs.length) input.groups['2'] = infs;
+      if (restored?.groups) {
+        input.groups = {};
+        for (const [k, ids] of Object.entries(restored.groups)) {
+          if (Array.isArray(ids) && ids.length) input.groups[k] = [...ids];
+        }
+      } else {
+        const tanks = world.unitsOf('player').filter(u => u.type === 'cheetah' || u.type === 'tyrant').map(u => u.id);
+        const infs = world.unitsOf('player').filter(u => u.type === 'rifle' || u.type === 'rocket').map(u => u.id);
+        input.groups = {};
+        if (tanks.length) input.groups['1'] = tanks;
+        if (infs.length) input.groups['2'] = infs;
+      }
+      if (restored?.camBookmarks) {
+        input.camBookmarks = {};
+        for (const [k, bm] of Object.entries(restored.camBookmarks)) {
+          if (bm && Number.isFinite(bm.x) && Number.isFinite(bm.y)) input.camBookmarks[k] = { x: bm.x, y: bm.y };
+        }
+        game.camBookmarks = input.camBookmarks;
+      }
+      if (ui) { ui.lastGroupKey = ''; ui.updateGroupBar?.(); }
     }
   } catch { /* 编组失败不挡开局 */ }
   if (isDemo) {
