@@ -1,8 +1,9 @@
 // 小地图：地形预渲染 + 实体点 + 迷雾 + 视口框 + 雷达扫描 + 受击警报 ping，点击/拖动跳转视角
 
-import { T, ECON, POWERS } from '../config.js';
+import { T, ECON, POWERS, BUILDINGS } from '../config.js';
 import { visibleToPlayer, computeSideVisionGrid } from '../sim/visibility.js';
 import { isMineVisibleTo } from '../sim/mines.js';
+import { isEn, locItemName } from '../i18n.js';
 import { SIDE_COLORS } from './models.js';
 import { PING_KINDS } from '../sim/teamplay.js';
 import { getBiome } from './terrain.js';
@@ -84,6 +85,78 @@ export function collectMinimapOrderVectors(world, selection, maxLines = 24) {
   return out;
 }
 
+// V149 纯函数：悬停战术小地图时解析可见战略地标/补给箱/大桥/主力建筑与富矿区标签（严格遵守战争迷雾，零 DOM 依赖）
+const LANDMARK_PRIO = {
+  derrick: 1, hospital: 1, uplink: 1, bunker_civ: 2, fuel_depot: 2, bridge_hut: 2,
+  yard: 3, npower: 4, factory: 4, radar: 4, refinery: 5, barracks: 5,
+};
+export function resolveMinimapHoverLabel(world, wx, wy, en = isEn()) {
+  if (!world || !Number.isFinite(wx) || !Number.isFinite(wy)) return null;
+  const me = world.localSide;
+  const isObs = !!(world.spectating || world.replaying);
+
+  // 1. 战术补给箱（全图透视）
+  for (const c of world.crates || []) {
+    if (Math.hypot(c.x - wx, c.y - wy) <= 3.8) {
+      return en ? '📦 Supply Crate (Claim for Bonus)' : '📦 战术补给箱（速派部队抢夺）';
+    }
+  }
+
+  // 2. 战略中立/己方/可见敌方关键建筑（严守 visibleToPlayer 迷雾校验）
+  let best = null;
+  let bestScore = Infinity;
+  for (const e of world.entities.values()) {
+    if (e.dead || e.kind !== 'building') continue;
+    const pri = LANDMARK_PRIO[e.type];
+    if (!pri) continue;
+    if (!visibleToPlayer(world, e)) continue;
+    const d = Math.hypot(e.x - wx, e.y - wy);
+    if (d > 4.4) continue;
+    const score = pri * 10 + d;
+    if (score < bestScore) { bestScore = score; best = e; }
+  }
+  if (best) {
+    const nm = locItemName(best.type, BUILDINGS[best.type]?.name || best.type, en);
+    const ownerTag = best.side === 'neutral'
+      ? (en ? 'Neutral' : '中立')
+      : best.side === me
+        ? (en ? 'Friendly' : '我方')
+        : world.allied(me, best.side)
+          ? (en ? 'Allied' : '友军')
+          : (en ? 'Enemy' : '敌方');
+    if (best.type === 'derrick') return `🛢 ${ownerTag} ${nm} (+$75/5s)`;
+    if (best.type === 'hospital') return `✚ ${ownerTag} ${nm} (+6 HP/s)`;
+    if (best.type === 'uplink') return `🛰 ${ownerTag} ${nm} (-20% CD)`;
+    if (best.type === 'bunker_civ') {
+      const occ = best.garrison?.length || 0;
+      return `🏰 ${ownerTag} ${nm}${occ ? ` (${occ}/${BUILDINGS.bunker_civ.garrisonCap})` : ''}`;
+    }
+    if (best.type === 'fuel_depot') return `💥 ${nm}`;
+    if (best.type === 'bridge_hut') return `🔧 ${nm}`;
+    return `${best.type === 'yard' ? '🏛' : '🏭'} ${ownerTag} ${nm}`;
+  }
+
+  // 3. 河谷大桥（需已探索）
+  const tx = Math.floor(wx), ty = Math.floor(wy);
+  const explored = world.inBounds(tx, ty) && (isObs || world.noFog || (world.fog?.[world.idx(tx, ty)] ?? 0) >= 1);
+  if (explored && Array.isArray(world.bridges)) {
+    for (const br of world.bridges) {
+      const by = ((br.yStart ?? 44) + (br.yEnd ?? 51)) / 2;
+      if (Math.abs(wx - br.x) <= Math.max(3, (br.width || 4) * 0.8) && Math.abs(wy - by) <= 4.5) {
+        return br.broken
+          ? (en ? '🌉 River Bridge (Destroyed — Engineer Repairs)' : '🌉 跨河大桥（已炸毁 · 工程师可抢修）')
+          : (en ? '🌉 River Bridge (Intact)' : '🌉 跨河大桥（完好通车）');
+      }
+    }
+  }
+
+  // 4. 可见战略矿脉区
+  if (explored && world.tileAt(tx, ty) === T.ORE) {
+    return en ? '⛏ Rich Ore Field' : '⛏ 战略矿脉区';
+  }
+  return null;
+}
+
 export class Minimap {
   constructor(canvas, world, camera, game = null) {
     this.cv = canvas;
@@ -129,10 +202,24 @@ export class Minimap {
     });
     canvas.addEventListener('mousemove', this._onMv = e => {
       if (this.dragging) { jump(e); return; }
+      const p = toWorld(e);
       if (this.game && (this.game.superTargeting || this.game.powerTarget)) {
-        const p = toWorld(e);
         this.game.mouseTile = { tx: Math.floor(p.x), ty: Math.floor(p.y) };
       }
+      const tipEl = typeof document !== 'undefined' ? document.getElementById('minimapTip') : null;
+      if (tipEl) {
+        const lbl = resolveMinimapHoverLabel(this.world, p.x, p.y, isEn());
+        if (lbl) {
+          tipEl.textContent = lbl;
+          tipEl.hidden = false;
+        } else {
+          tipEl.hidden = true;
+        }
+      }
+    });
+    canvas.addEventListener('mouseleave', this._onMl = () => {
+      const tipEl = typeof document !== 'undefined' ? document.getElementById('minimapTip') : null;
+      if (tipEl) tipEl.hidden = true;
     });
     window.addEventListener('mouseup', this._onMup = () => { this.dragging = false; });
   }
@@ -142,7 +229,10 @@ export class Minimap {
     this.cv.removeEventListener('contextmenu', this._ctx);
     this.cv.removeEventListener('mousedown', this._onMd);
     this.cv.removeEventListener('mousemove', this._onMv);
+    this.cv.removeEventListener('mouseleave', this._onMl);
     window.removeEventListener('mouseup', this._onMup);
+    const tipEl = typeof document !== 'undefined' ? document.getElementById('minimapTip') : null;
+    if (tipEl) tipEl.hidden = true;
   }
 
   // main 注入：右键小地图命令回调 (x, y, queued, matchSpeed) & 左键战术动作回调 (x, y, mods) -> boolean

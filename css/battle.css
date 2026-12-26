@@ -1300,6 +1300,17 @@
 }
 .kb-presets button:hover { border-color: #6df2ff; color: #fff; }
 .kb-presets .kb-reset { margin-left: auto; border-color: rgba(255, 138, 86, 0.5); color: #ffbe94; }
+#minimapWrap { position: relative; }
+#minimapTip {
+  position: absolute; left: 4px; right: 4px; bottom: 5px; z-index: 6;
+  pointer-events: none; padding: 3px 7px; border-radius: 3px;
+  background: rgba(6, 16, 28, 0.92); border: 1px solid rgba(94, 218, 255, 0.52);
+  color: #e2f5ff; font-size: 10px; font-weight: 650; line-height: 1.25;
+  text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+}
+#minimapTip[hidden] { display: none; }
+
 .kb-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px 12px; }
 .kb-chords {
   margin-top: 14px; padding-top: 12px;
