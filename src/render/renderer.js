@@ -378,6 +378,32 @@ function reticleTexture() {
   return tex;
 }
 
+// V265: 天基离子炮 / 战术核导弹 3D 地面倒计时全息警示与轨道锁定激光束参数解算（区分电青离子 / 猩红核爆，中英零残留）
+export function buildSuperStrikeTelegraphSpec(st, en = false) {
+  if (!st) return null;
+  const isIon = st.kind === 'ion';
+  const rem = Math.max(0, st.t ?? st.delay ?? 0);
+  const frac = 1 - Math.min(1, rem / Math.max(1, ECON.super.delay));
+  const remSec = Math.max(0.1, rem / TICK_RATE).toFixed(1);
+  return {
+    isSuperStrike: true,
+    isIon,
+    x: st.x,
+    y: st.y,
+    r: ECON.super.radius,
+    frac,
+    remSec,
+    outerHex: isIon ? 0x4ef6ff : 0xff3b28,
+    innerHex: isIon ? 0xc2fbff : 0xffd24a,
+    fillHex: isIon ? 0x26b8e8 : 0xff2818,
+    strokeCss: isIon ? '#5ef6ff' : '#ff5844',
+    bgCss: isIon ? 'rgba(6, 26, 38, 0.92)' : 'rgba(38, 8, 10, 0.92)',
+    label: en
+      ? (isIon ? `⚡ ION STRIKE ${remSec}s · SCATTER [X]` : `☢ NUKE IMPACT ${remSec}s · SCATTER [X]`)
+      : (isIon ? `⚡ 离子炮锁定 ${remSec}s · 散兵 [X]` : `☢ 战术核爆 ${remSec}s · 散兵 [X]`),
+  };
+}
+
 // V261: 建筑供电/断电/EMP 瘫痪 3D 顶置菱形警示信标参数解算（严守迷雾隐私：仅己方/友军/观战显低电与手动断电，EMP 瘫痪敌我皆可见）
 export function computeBuildingPowerAlertSpec(w, e) {
   if (!w || !e || e.dead || e.kind !== 'building') return null;
@@ -9003,9 +9029,10 @@ export class Renderer {
     this.dangerPool ??= [];
     const groundAt = (x, y) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, y)) : 0);
     const alerts = [];
+    const en = getLang() === 'en';
     for (const st of w.strikes || []) {
-      const rem = st.t ?? st.delay ?? 0;
-      alerts.push({ x: st.x, y: st.y, r: ECON.super.radius, frac: 1 - Math.max(0, rem / ECON.super.delay) });
+      const spec = buildSuperStrikeTelegraphSpec(st, en);
+      if (spec) alerts.push(spec);
     }
     // PR #36 F4 精导空袭 / 喀秋莎饱和炮击地面收缩预警圈（敌方打击点仅在可见区或己方目标区显示，绝不透视黑雾）
     const tileSeen = (x, y) => {
@@ -9066,54 +9093,75 @@ export class Renderer {
         );
         fill.rotation.x = -Math.PI / 2;
         fill.renderOrder = 9;
-        g.add(fill, outer, inner);
+        const beam = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.14, 0.55, 18, 12, 1, true),
+          new THREE.MeshBasicMaterial({ color: 0x4ef6ff, transparent: true, opacity: 0.55, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        beam.renderOrder = 11;
+        beam.visible = false;
+        g.add(fill, outer, inner, beam);
         this.scene.add(g);
         let labelSp = null, lCv = null, lTex = null;
         if (typeof document !== 'undefined') {
           lCv = document.createElement('canvas');
-          lCv.width = 360; lCv.height = 54;
+          lCv.width = 380; lCv.height = 54;
           lTex = new THREE.CanvasTexture(lCv);
           lTex.colorSpace = THREE.SRGBColorSpace;
           labelSp = new THREE.Sprite(new THREE.SpriteMaterial({ map: lTex, transparent: true, depthTest: false, depthWrite: false, fog: false }));
-          labelSp.scale.set(4.1, 0.62, 1);
+          labelSp.scale.set(4.4, 0.62, 1);
           labelSp.renderOrder = 25;
           labelSp.visible = false;
           this.scene.add(labelSp);
         }
-        item = { g, outer, inner, fill, labelSp, lCv, lTex, lastLabel: '' };
+        item = { g, outer, inner, fill, beam, labelSp, lCv, lTex, lastLabel: '' };
         this.dangerPool.push(item);
       }
       const a = alerts[i];
       const pulse = 0.72 + 0.28 * Math.sin(this.animTime * 14);
       const gy = groundAt(a.x, a.y);
+      const rad = Math.max(0.5, a.r);
       item.g.visible = true;
       item.g.position.set(a.x, gy + 0.09, a.y);
-      item.g.scale.setScalar(a.r);
+      item.g.scale.setScalar(rad);
+      item.outer.material.color.setHex(a.outerHex ?? 0xff4438);
+      item.inner.material.color.setHex(a.innerHex ?? 0xffc652);
+      item.fill.material.color.setHex(a.fillHex ?? 0xff3b30);
       item.outer.material.opacity = 0.86 * pulse;
       item.inner.scale.setScalar(Math.max(0.15, 1 - a.frac));
       item.fill.material.opacity = 0.055 + a.frac * 0.075;
-      if (a.isBossTelegraph && a.label && item.labelSp) {
-        if (item.lastLabel !== a.label) {
-          item.lastLabel = a.label;
+      if (item.beam) {
+        item.beam.visible = !!a.isSuperStrike;
+        if (a.isSuperStrike) {
+          const bw = (0.42 + (1 - a.frac) * 0.95) / rad;
+          item.beam.position.set(0, 9 / rad, 0);
+          item.beam.scale.set(bw, 1 / rad, bw);
+          item.beam.material.color.setHex(a.outerHex);
+          item.beam.material.opacity = (0.34 + a.frac * 0.44) * pulse;
+        }
+      }
+      if ((a.isBossTelegraph || a.isSuperStrike) && a.label && item.labelSp) {
+        const sig = `${a.label}|${a.strokeCss || ''}`;
+        if (item.lastLabel !== sig) {
+          item.lastLabel = sig;
           const lc = item.lCv.getContext('2d');
-          lc.clearRect(0, 0, 360, 54);
-          lc.font = '800 22px "PingFang SC", "SF Pro Display", system-ui, sans-serif';
-          const tw = Math.min(324, Math.ceil(lc.measureText(a.label).width));
-          const pw = tw + 30, ph = 38, px = (360 - pw) * 0.5, py = 8;
-          lc.fillStyle = 'rgba(34, 8, 10, 0.90)';
+          lc.clearRect(0, 0, 380, 54);
+          lc.font = '800 21px "PingFang SC", "SF Pro Display", system-ui, sans-serif';
+          const tw = Math.min(344, Math.ceil(lc.measureText(a.label).width));
+          const pw = tw + 30, ph = 38, px = (380 - pw) * 0.5, py = 8;
+          lc.fillStyle = a.bgCss || 'rgba(34, 8, 10, 0.90)';
           lc.beginPath();
           lc.roundRect ? lc.roundRect(px, py, pw, ph, 10) : lc.rect(px, py, pw, ph);
           lc.fill();
           lc.lineWidth = 2.4;
-          lc.strokeStyle = '#ff5844';
+          lc.strokeStyle = a.strokeCss || '#ff5844';
           lc.stroke();
-          lc.fillStyle = '#ffe58f';
+          lc.fillStyle = a.isIon ? '#d8fbff' : '#ffe58f';
           lc.textAlign = 'center';
           lc.textBaseline = 'middle';
-          lc.fillText(a.label, 180, py + ph * 0.5 + 1);
+          lc.fillText(a.label, 190, py + ph * 0.5 + 1);
           item.lTex.needsUpdate = true;
         }
-        item.labelSp.position.set(a.x, gy + 1.55 + 0.1 * pulse, a.y);
+        item.labelSp.position.set(a.x, gy + (a.isSuperStrike ? 2.15 : 1.55) + 0.1 * pulse, a.y);
         item.labelSp.visible = true;
       } else if (item.labelSp) {
         item.labelSp.visible = false;
