@@ -1661,8 +1661,24 @@ export class UI {
         this.updateSelInfo();
         this.updateDock();
       };
-      // V109 右键编队单兵血条格 → 瞬间令该残血单位倒车伤撤回修并移出前线编队（大部队火力零中断！）
+      // V109+V159 右键编队单兵血条格秒撤修 / 右键待产队列芯片紧急插队至下一顺位（不丢进度！）
       this.el.selinfo.oncontextmenu = e => {
+        const qChip = e.target?.closest?.('.sel-q-chip[data-q-idx]');
+        if (qChip) {
+          e.preventDefault();
+          if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+          const bId = Number(qChip.dataset.cancelBld);
+          const qIdx = Number(qChip.dataset.qIdx);
+          if (qIdx >= 1) {
+            this.game.userPlay = true;
+            this.world.issueCommand(this.world.localSide, { type: 'prioritizeQueue', buildingId: bId, index: qIdx });
+            this._selSingleHtml = '';
+            this._prodStripSig = '';
+            this.updateSelInfo();
+            this.updateProdStrip();
+          }
+          return;
+        }
         const microTile = e.target?.closest?.('.sel-micro-tile[data-uid]');
         if (!microTile) return;
         e.preventDefault();
@@ -3075,7 +3091,9 @@ export class UI {
           const chips = buildBuildingQueueChips(this.world, e, en, 6);
           const extra = e.queue.length > chips.length ? `<span class="sel-q-chip">+${e.queue.length - chips.length}</span>` : '';
           html += `<div class="sel-q-chips">${chips.map(ch =>
-            `<button type="button" class="sel-q-chip${ch.active ? ' active' : ''}" data-cancel-item="${ch.item}" data-cancel-bld="${e.id}" title="${en ? `Click to cancel 1 ${ch.label} · Shift+Click cancel ×5` : `点击取消 1 个${ch.label} · Shift+点击批量撤 ×5`}">${ch.label}${ch.active ? `<em>${ch.pct}%</em><i style="width:${ch.pct}%"></i>` : ''} ×</button>`,
+            `<button type="button" class="sel-q-chip${ch.active ? ' active' : ''}" data-cancel-item="${ch.item}" data-cancel-bld="${e.id}" data-q-idx="${ch.index}" title="${ch.active
+              ? (en ? `Click to cancel 1 ${ch.label} · Shift+Click cancel ×5` : `点击取消 1 个${ch.label} · Shift+点击批量撤 ×5`)
+              : (en ? `Click cancel · Right-click prioritize next · Shift+Click cancel ×5` : `左键取消 · 右键优先插队 · Shift+左键批量撤 ×5`)}">${ch.label}${ch.active ? `<em>${ch.pct}%</em><i style="width:${ch.pct}%"></i>` : ''} ×</button>`,
           ).join('')}${extra}</div>`;
         }
       }

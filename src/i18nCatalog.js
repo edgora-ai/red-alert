@@ -864,6 +864,8 @@ export function translateZhToEn(text) {
   if (mResOne) return `▶ ${enItemByZh(mResOne[1])} production resumed`;
   const mResMany = text.match(/^▶ 已恢复 (\d+) 座产线生产$/);
   if (mResMany) return `▶ Resumed ${mResMany[1]} production line(s)`;
+  const mPrioQ = text.match(/^⬆ 已优先插队：(.+)$/);
+  if (mPrioQ) return `⬆ Prioritized next in queue: ${enItemByZh(mPrioQ[1])}`;
   const mShedOk = text.match(/^⚡ 紧急减载成功：关停 (\d+) 座非防御建筑（\+(\d+)⚡），防线电力已恢复！$/);
   if (mShedOk) return `⚡ Emergency load-shed: powered off ${mShedOk[1]} non-defense structure(s) (+${mShedOk[2]}⚡) — defenses online!`;
   const mShedPart = text.match(/^⚡ 已紧急减载 (\d+) 座建筑（\+(\d+)⚡），仍缺 (\d+)⚡——请补建电厂！$/);

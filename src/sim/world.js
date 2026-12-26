@@ -472,6 +472,7 @@ export class World {
       case 'toggleLoop': return this.cmdToggleLoop(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
       case 'togglePower': return this.cmdTogglePower(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
       case 'toggleHoldProd': return this.cmdToggleHoldProd(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
+      case 'prioritizeQueue': return this.cmdPrioritizeQueue(side, cmd.buildingId, cmd.index);
       case 'shedPower': return this.cmdShedPower(side);
       case 'sell': return cmd.ids ? this.cmdSellMany(side, cmd.ids) : this.cmdSell(side, cmd.id);
       case 'repairBuilding': return this.cmdRepairBuilding(side, cmd.id);
@@ -622,6 +623,28 @@ export class World {
       removed++;
     }
     return removed > 0;
+  }
+
+  // V159: 职业 RTS 产线紧急插队（右键待产芯片直接提拔至下一位，不打断当前在产进度、不退单！）
+  cmdPrioritizeQueue(side, buildingId, index) {
+    const b = this.entities.get(buildingId);
+    if (!b || b.dead || b.kind !== 'building' || b.side !== side || !Array.isArray(b.queue)) return false;
+    const idx = Math.floor(index);
+    if (!Number.isInteger(idx) || idx < 1 || idx >= b.queue.length) return false;
+    const dest = (b.progress || 0) > 1 ? 1 : 0;
+    if (idx === dest) return false;
+    const [item] = b.queue.splice(idx, 1);
+    b.queue.splice(dest, 0, item);
+    if (side === this.humanSide) {
+      const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
+      this.events.push({ type: 'select', heavy: false });
+      this.messages.push({
+        side,
+        text: `⬆ 已优先插队：${def?.name || item}`,
+        ttl: 85,
+      });
+    }
+    return true;
   }
 
   canPlace(side, btype, tx, ty) {
