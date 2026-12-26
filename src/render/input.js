@@ -1752,7 +1752,7 @@ export class Input {
     const PRIO = { factory: 0, barracks: 1, yard: 2, radar: 3 };
     const TAB_OF = { factory: 'vehicles', barracks: 'infantry', yard: 'buildings', radar: 'tech' };
     const idle = w.buildingsOf(me)
-      .filter(b => !b.dead && Object.hasOwn(PRIO, b.type) && !(b.queue?.length > 0) && !(b.type === 'yard' && w.sides[me]?.placing))
+      .filter(b => !b.dead && !b.poweredOff && Object.hasOwn(PRIO, b.type) && !(b.queue?.length > 0) && !(b.type === 'yard' && w.sides[me]?.placing))
       .sort((a, b) => PRIO[a.type] - PRIO[b.type] || a.id - b.id);
     if (!idle.length) {
       w.messages.push({

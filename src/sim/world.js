@@ -267,16 +267,22 @@ export class World {
   // 矿车被打：丢下矿石逃向最近精炼厂（经典 RTS 保矿车行为）
   onDamaged(target, src) {
     if (src && this.allied(src.side, target.side)) return;
+    target.lastHitTick = this.tickCount;
     if (target.kind === 'unit' && target.type === 'harvester' && src && !target.dead) {
       if ((target.fleeCd ?? 0) <= this.tickCount) {
         target.fleeCd = this.tickCount + 60;
-        let best = null, bestD = Infinity;
+        let best = null, bestD = Infinity, fallback = null, fallbackD = Infinity;
         for (const b of this.entities.values()) {
           if (b.kind !== 'building' || b.side !== target.side || b.dead) continue;
           if (!this.buildingDef(b).refinery) continue;
           const d = dist(target.x, target.y, b.x, b.y);
-          if (d < bestD) { bestD = d; best = b; }
+          if (!b.poweredOff) {
+            if (d < bestD) { bestD = d; best = b; }
+          } else if (d < fallbackD) {
+            fallbackD = d; fallback = b;
+          }
         }
+        best = best || fallback;
         if (best) {
           // 逃向精炼厂先卸货再干活：直接进卸货流程（修复前带着满载去采矿，
           // 下一车卸货 load 叠加到 1400——一车双倍入账的经济漏洞）
@@ -2473,7 +2479,7 @@ export class World {
           }
         }
       }
-      const factory = blds.find(b => b.type === 'factory');
+      const factory = blds.find(b => b.type === 'factory' && !b.poweredOff);
       const harvs = this.unitsOf(side).filter(u => u.type === 'harvester').length;
       if (harvs === 0 && factory && factory.queue[0] !== 'harvester') {
         const headU = factory.queue[0];
