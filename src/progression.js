@@ -317,8 +317,12 @@ export function importCommanderProfile(code, storage = null) {
   }
   const rawC = parsed.career;
   const VALID_RANKS = new Set(['S', 'A', 'B', 'C']);
-  const VALID_DOCTRINES = new Set(['guardian', 'iron']);
+  const VALID_DOCTRINES = new Set(['guardian', 'iron', 'balanced']);
+  const VALID_STYLES = new Set(['prism', 'air', 'superweapon', 'armor']);
   const safeStr = (v, max = 48) => String(v ?? '').replace(/[<>"'`&]/g, '').trim().slice(0, max);
+  const safeIds = (arr, max = 20) => Array.isArray(arr)
+    ? [...new Set(arr.filter(id => typeof id === 'string' && /^[a-z0-9_]{1,32}$/i.test(id)))].slice(0, max)
+    : [];
   const cleanSurvival = Array.isArray(rawC.survivalBoard)
     ? rawC.survivalBoard.slice(0, 5)
       .filter(r => r && typeof r === 'object')
@@ -361,33 +365,59 @@ export function importCommanderProfile(code, storage = null) {
   const baseCamp = createEmptyCampaignProfile();
   const rawCamp = parsed.campaign && typeof parsed.campaign === 'object' ? parsed.campaign : {};
   const cleanVets = Array.isArray(rawCamp.veterans)
-    ? rawCamp.veterans.slice(0, 12).filter(v => v && typeof v === 'object' && /^[a-z0-9_]{1,24}$/i.test(String(v.type || ''))).map(v => ({
-      type: String(v.type),
-      name: safeStr(v.name, 32),
-      callsign: safeStr(v.callsign, 24),
-      level: Math.max(0, Math.min(3, Math.floor(Number(v.level) || 0))),
-      xp: Math.max(0, Math.floor(Number(v.xp) || 0)),
-      kills: Math.max(0, Math.floor(Number(v.kills) || 0)),
-      tours: Math.max(1, Math.floor(Number(v.tours) || 1)),
-    }))
+    ? rawCamp.veterans.slice(0, 12)
+      .filter(v => v && typeof v === 'object' && /^[a-z0-9_]{1,24}$/i.test(String(v.type || v.unitType || '')))
+      .map(v => {
+        const t = String(v.type || v.unitType);
+        return {
+          type: t,
+          ...(v.unitType ? { unitType: t } : {}),
+          name: safeStr(v.name, 32),
+          callsign: safeStr(v.callsign || v.name, 24),
+          ...(v.portrait ? { portrait: safeStr(v.portrait, 24) } : {}),
+          level: Math.max(0, Math.min(3, Math.floor(Number(v.level) || 0))),
+          xp: Math.max(0, Math.floor(Number(v.xp) || 0)),
+          kills: Math.max(0, Math.floor(Number(v.kills) || 0)),
+          tours: Math.max(1, Math.floor(Number(v.tours ?? v.missionsServed) || 1)),
+          missionsServed: Math.max(1, Math.floor(Number(v.missionsServed ?? v.tours) || 1)),
+        };
+      })
     : [];
   const cleanMemorial = Array.isArray(rawCamp.memorial)
     ? rawCamp.memorial.slice(0, 20).filter(m => m && typeof m === 'object').map(m => ({
       type: safeStr(m.type, 24),
       name: safeStr(m.name, 32),
-      callsign: safeStr(m.callsign, 24),
+      callsign: safeStr(m.callsign || m.name, 24),
       kills: Math.max(0, Math.floor(Number(m.kills) || 0)),
       mission: safeStr(m.mission, 32),
+      ...(m.missionName ? { missionName: safeStr(m.missionName, 32) } : {}),
     }))
     : [];
+  const cleanChoices = {};
+  if (rawCamp.choices && typeof rawCamp.choices === 'object') {
+    for (const [k, ch] of Object.entries(rawCamp.choices)) {
+      if (!/^[a-z0-9_]{1,32}$/i.test(k) || !ch || typeof ch !== 'object') continue;
+      cleanChoices[k] = {
+        choiceId: safeStr(ch.choiceId, 32),
+        doctrine: VALID_DOCTRINES.has(ch.doctrine) ? ch.doctrine : 'balanced',
+        labelZh: safeStr(ch.labelZh, 48),
+        labelEn: safeStr(ch.labelEn, 48),
+      };
+    }
+  }
   const cleanCamp = {
     ...baseCamp,
-    doctrine: VALID_DOCTRINES.has(rawCamp.doctrine) ? rawCamp.doctrine : null,
+    doctrine: VALID_DOCTRINES.has(rawCamp.doctrine) ? rawCamp.doctrine : baseCamp.doctrine,
+    guardianPts: Math.max(0, Math.floor(Number(rawCamp.guardianPts) || 0)),
+    ironPts: Math.max(0, Math.floor(Number(rawCamp.ironPts) || 0)),
+    ...(rawCamp.guardianScore != null ? { guardianScore: Math.max(0, Math.floor(Number(rawCamp.guardianScore) || 0)) } : {}),
+    ...(rawCamp.ironScore != null ? { ironScore: Math.max(0, Math.floor(Number(rawCamp.ironScore) || 0)) } : {}),
+    lastWinStyle: VALID_STYLES.has(rawCamp.lastWinStyle) ? rawCamp.lastWinStyle : null,
+    completedMissions: safeIds(rawCamp.completedMissions),
+    ...(Array.isArray(rawCamp.actCleared) ? { actCleared: safeIds(rawCamp.actCleared) } : {}),
+    choices: cleanChoices,
     veterans: cleanVets,
     memorial: cleanMemorial,
-    missionsCleared: Array.isArray(rawCamp.missionsCleared)
-      ? [...new Set(rawCamp.missionsCleared.filter(id => typeof id === 'string' && /^[a-z0-9_]{1,32}$/i.test(id)))]
-      : [],
   };
   saveCareer(cleanCareer, storage);
   saveCampaignProfile(cleanCamp, storage);

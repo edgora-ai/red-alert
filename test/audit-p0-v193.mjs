@@ -39,7 +39,7 @@ test('V193-2: importCommanderProfile 与 decodeReplayCode 严格清洗 XSS 载�
   assert.equal(res.career.survivalBoard[0].wave, 0, 'Non-numeric wave coerced to 0');
   assert.equal(res.career.survivalBoard[0].score, 0, 'Non-numeric score coerced to 0');
   assert.equal(res.career.survivalBoard[0].kills, 9);
-  assert.equal(res.campaign.doctrine, null, 'Unknown doctrine rejected');
+  assert.equal(res.campaign.doctrine, 'balanced', 'Unknown doctrine sanitized to balanced');
   assert.equal(res.campaign.veterans[0].callsign.includes('<'), false, 'Angle brackets stripped from callsign');
   assert.equal(res.campaign.veterans[0].level, 3, 'Veteran level clamped to 3');
 

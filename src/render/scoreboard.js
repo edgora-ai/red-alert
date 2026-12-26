@@ -88,9 +88,11 @@ export class Scoreboard {
     const en = isEn();
     const isReadOnly = !!(world.observing || world.replaying);
     if (isReadOnly !== this.observing) {
+      const wasObs = this.observing;
       this.observing = isReadOnly;
       document.body.classList.toggle('observing', isReadOnly);
-      this.setOpen(isReadOnly);
+      if (isReadOnly) this.setOpen(true);
+      else if (wasObs === true) this.setOpen(false);
     }
     if (isReadOnly) setText(this.toggle, `${en ? 'SPEC' : '观战'} ${this.game.SPEEDS[this.game.speedIdx]}×`);
     if (this.board.hidden) return;
