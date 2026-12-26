@@ -34,6 +34,29 @@
   border-color: rgba(255, 212, 74, 0.65);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.58), inset 0 0 28px rgba(255, 200, 56, 0.14);
 }
+#evaComms.can-focus {
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform .15s, border-color .15s, box-shadow .18s;
+}
+#evaComms.can-focus:hover {
+  transform: translateY(-1px);
+  border-color: #ffe074;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.64), 0 0 16px rgba(255, 214, 92, 0.32);
+}
+#evaFocusTag {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #ffe896;
+  background: rgba(255, 212, 74, 0.16);
+  border: 1px solid rgba(255, 212, 74, 0.45);
+  white-space: nowrap;
+}
+#evaFocusTag[hidden] { display: none; }
 
 #evaPortrait {
   flex: none;

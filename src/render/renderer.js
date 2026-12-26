@@ -7078,8 +7078,19 @@ export class Renderer {
       this._craterPitGeo.userData.shared = true;
     }
     if (!this._craterBermGeo) {
-      this._craterBermGeo = new THREE.TorusGeometry(0.76, 0.15, 6, 22);
-      this._craterBermGeo.userData.shared = true;
+      // 有机不规则碎土弹坑埂：确定性多频谐波扰动半径与高度，告别机械光滑圆环
+      const geo = new THREE.TorusGeometry(0.76, 0.14, 6, 28);
+      const pos = geo.attributes.position;
+      for (let vi = 0; vi < pos.count; vi++) {
+        const vx = pos.getX(vi), vy = pos.getY(vi), vz = pos.getZ(vi);
+        const a = Math.atan2(vy, vx);
+        const jag = 1 + 0.14 * Math.sin(a * 3 + 0.6) + 0.09 * Math.cos(a * 5 - 0.4) + 0.06 * Math.sin(a * 7 + 1.1);
+        const hJag = 0.72 + 0.34 * Math.sin(a * 4 + 0.9) + 0.22 * Math.cos(a * 6);
+        pos.setXYZ(vi, vx * jag, vy * jag, vz * Math.max(0.25, hJag));
+      }
+      geo.computeVertexNormals();
+      geo.userData.shared = true;
+      this._craterBermGeo = geo;
     }
     if (!this._craterEmberGeo) {
       this._craterEmberGeo = new THREE.CircleGeometry(0.46, 18);
@@ -7108,12 +7119,12 @@ export class Renderer {
         pit.position.y = 0.024;
         pit.renderOrder = 3;
         const bermMat = new THREE.MeshStandardMaterial({
-          color: 0x524234, roughness: 0.96, metalness: 0.04,
+          color: 0x3f3328, roughness: 0.98, metalness: 0.02,
         });
         const berm = new THREE.Mesh(this._craterBermGeo, bermMat);
         berm.rotation.x = Math.PI / 2;
-        berm.scale.set(1, 1, 0.42);
-        berm.position.y = 0.018;
+        berm.scale.set(1, 1, 0.36);
+        berm.position.y = 0.012;
         berm.receiveShadow = true;
         berm.renderOrder = 3;
         const emberMat = new THREE.MeshBasicMaterial({
@@ -7148,7 +7159,6 @@ export class Renderer {
     const covers = camDist < 44 ? collectVisibleCraterCovers(w, game?.selection) : [];
     if (!covers.length) {
       if (this.craterRingPool) for (const item of this.craterRingPool) item.g.visible = false;
-    if (this.craterMeshPool) for (const item of this.craterMeshPool) item.g.visible = false;
       return;
     }
     this.craterRingPool ??= [];

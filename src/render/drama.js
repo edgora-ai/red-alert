@@ -3,6 +3,8 @@
 
 import { UNITS } from '../config.js';
 import { isEn, locBossLine, locItemName, locText } from '../i18n.js';
+import { DOCTRINE_PROTOCOLS } from '../sim/doctrines.js';
+import { hasFullVision } from '../sim/visibility.js';
 
 const PORTRAITS = {
   eva: `<svg viewBox="0 0 64 64" aria-hidden="true">
@@ -100,6 +102,7 @@ export class DramaHUD {
     this.commsEl = document.getElementById('evaComms');
     this.portraitEl = document.getElementById('evaPortrait');
     this.callsignEl = document.getElementById('evaCallsign');
+    this.focusTagEl = document.getElementById('evaFocusTag');
     this.titleEl = document.getElementById('evaTitle');
     this.textEl = document.getElementById('evaText');
     this.choicesEl = document.getElementById('evaChoices');
@@ -118,6 +121,22 @@ export class DramaHUD {
     this.bannerTtl = 0;
     this.comboTtl = 0;
     this.aceAnnounced = false;
+    this._evaFocus = null;
+    this.onFocus = null;
+    this.onHoverCoord = null;
+    if (this.commsEl) {
+      this.commsEl.onclick = () => {
+        if (!this._evaFocus) return;
+        this.onFocus?.(this._evaFocus.x, this._evaFocus.y);
+      };
+      this.commsEl.onmouseenter = () => {
+        if (!this._evaFocus) return;
+        this.onHoverCoord?.({ x: this._evaFocus.x, y: this._evaFocus.y, color: this._evaFocus.color || '#ffd866' });
+      };
+      this.commsEl.onmouseleave = () => {
+        this.onHoverCoord?.(null);
+      };
+    }
     this.reset();
   }
 
@@ -130,7 +149,9 @@ export class DramaHUD {
     this.bannerTtl = 0;
     this.comboTtl = 0;
     this.aceAnnounced = false;
+    this._evaFocus = null;
     if (this.commsEl) { this.commsEl.hidden = true; this.commsEl.className = ''; }
+    if (this.focusTagEl) this.focusTagEl.hidden = true;
     if (this.choicesEl) { this.choicesEl.hidden = true; this.choicesEl.innerHTML = ''; }
     if (this.bannerEl) { this.bannerEl.hidden = true; this.bannerEl.className = ''; }
     if (this.objEl) this.objEl.hidden = true;
@@ -149,14 +170,20 @@ export class DramaHUD {
       titleEn = null,
       text = '',
       textEn = null,
+      focus = null,
     } = payload || {};
-    this._lastEva = { speaker, callsign, callsignEn, tone, title, titleEn, text, textEn };
+    this._lastEva = { speaker, callsign, callsignEn, tone, title, titleEn, text, textEn, focus };
+    this._evaFocus = (focus && Number.isFinite(focus.x) && Number.isFinite(focus.y)) ? focus : null;
     const en = isEn();
     if (this.portraitEl) this.portraitEl.innerHTML = PORTRAITS[speaker] || PORTRAITS.eva;
     if (this.callsignEl) this.callsignEl.textContent = en ? (callsignEn || locText(callsign)) : callsign;
     if (this.titleEl) this.titleEl.textContent = en ? (titleEn || locText(title)) : title;
     if (this.textEl) this.textEl.textContent = en ? (textEn || locText(text)) : text;
-    this.commsEl.className = `tone-${tone} show`;
+    if (this.focusTagEl) {
+      this.focusTagEl.hidden = !this._evaFocus;
+      this.focusTagEl.textContent = en ? '📍 FOCUS' : '📍 定位';
+    }
+    this.commsEl.className = `tone-${tone} show${this._evaFocus ? ' can-focus' : ''}`;
     this.commsEl.hidden = false;
     this.commsTtl = duration;
   }
@@ -203,6 +230,7 @@ export class DramaHUD {
       if (this.callsignEl) this.callsignEl.textContent = en ? (e.callsignEn || locText(e.callsign)) : e.callsign;
       if (this.titleEl) this.titleEl.textContent = en ? (e.titleEn || locText(e.title)) : e.title;
       if (this.textEl) this.textEl.textContent = en ? (e.textEn || locText(e.text)) : e.text;
+      if (this.focusTagEl && !this.focusTagEl.hidden) this.focusTagEl.textContent = en ? '📍 FOCUS' : '📍 定位';
     }
     if (this._lastBanner && this.bannerEl && !this.bannerEl.hidden) {
       const b = this._lastBanner, en = isEn();
@@ -220,14 +248,28 @@ export class DramaHUD {
     }
   }
 
+  // V209: 严格战争迷雾校验（未探明黑雾中的敌方事件绝不暴露跳转坐标）
+  _safeEventFocus(world, e, color = '#ffd866', requireVisible = false) {
+    if (!Number.isFinite(e?.x) || !Number.isFinite(e?.y)) return null;
+    if (!world || hasFullVision(world)) return { x: e.x, y: e.y, color };
+    if (e.side && world.allied(world.localSide, e.side)) return { x: e.x, y: e.y, color };
+    const tx = Math.floor(e.x), ty = Math.floor(e.y);
+    if (!world.inBounds(tx, ty)) return null;
+    const f = world.fog[world.idx(tx, ty)];
+    if (requireVisible ? f === 2 : f >= 1) return { x: e.x, y: e.y, color };
+    return null;
+  }
+
   consumeEvents(events, world) {
     if (!events?.length) return;
     for (const e of events) {
       if (e.type === 'eva') {
-        this.showEva(e);
+        const focus = this._safeEventFocus(world, e, '#6df6ff');
+        this.showEva(focus ? { ...e, focus } : e);
       } else if (e.type === 'characterComms') {
         const onboardEl = typeof document !== 'undefined' ? document.getElementById('onboardCard') : null;
         const earlyOnboard = !!(onboardEl && !onboardEl.hidden && !world?.campaignState && (world?.tickCount || 0) < 15 * 30);
+        const focus = this._safeEventFocus(world, e, e.tone === 'danger' ? '#ff6c52' : '#6df6ff');
         this.showEva({
           speaker: e.speaker || 'armor',
           callsign: e.callsignZh,
@@ -237,7 +279,16 @@ export class DramaHUD {
           titleEn: e.titleEn,
           text: e.lineZh,
           textEn: e.lineEn,
+          focus,
         }, earlyOnboard ? 3.8 : 6.8);
+      } else if (e.type === 'doctrineProtocol' && e.side === world?.humanSide) {
+        const spec = Object.values(DOCTRINE_PROTOCOLS).find(p => p.id === e.protocol);
+        if (spec) {
+          this.showBanner('gold',
+            `${spec.icon} ${spec.nameZh} · 战地协议激活！`,
+            spec.descZh, 3.0,
+            { titleEn: `${spec.icon} ${spec.nameEn.toUpperCase()} · ACTIVE!`, subEn: spec.descEn });
+        }
       } else if (e.type === 'dramaBanner') {
         const enPair = (e.titleEn || e.subEn) ? { titleEn: e.titleEn, subEn: e.subEn } : null;
         this.showBanner(e.level || 'info', e.title, e.sub, e.duration || 4.2, enPair);
@@ -255,8 +306,10 @@ export class DramaHUD {
       } else if (e.type === 'bossAlert') {
         const line = locBossLine(e.unitType, BOSS_LINES[e.unitType]);
         if (line) {
+          const focus = this._safeEventFocus(world, e, '#ff5e4a', true);
           this.showBanner('danger', line[0], isEn() ? 'High-threat dreadnought detected · Deploy countermeasures!' : '战区高威胁目标现身 · 请立即部署反制力量', 4.6);
-          this.showEva({ speaker: 'eva', callsign: isEn() ? 'EVA · CRITICAL ALERT' : 'EVA · 最高战术警报', tone: 'danger', title: line[0], text: line[1] }, 5.6);
+          this.showEva({ speaker: 'eva', callsign: isEn() ? 'EVA · CRITICAL ALERT' : 'EVA · 最高战术警报', tone: 'danger', title: line[0], text: line[1], focus }, 5.6);
+          if (focus) this.renderer?.triggerShockwaveAt?.(e.x, 1.0, e.y, 0.72, 0.03);
           if (this.renderer?.scenic && this.renderer.scenic.weather === 'rain') {
             this.renderer.scenic.triggerLightning(e.x, e.y);
           }
@@ -264,6 +317,7 @@ export class DramaHUD {
       } else if (e.type === 'promote' && e.level >= 2 && e.side === world?.humanSide) {
         const nameZh = UNITS[e.unitType]?.name || '作战单位';
         const nameEn = locItemName(e.unitType, nameZh, true);
+        const focus = this._safeEventFocus(world, e, '#ffd866');
         this.showBanner('gold',
           `★ 王牌授勋 · ${nameZh} 晋升 Lv3 精英`,
           '解锁赤金强化火力、暴击穿透与贴地王牌光环！', 4.2,
@@ -275,6 +329,7 @@ export class DramaHUD {
             title: '首位 Lv3 精英王牌诞生', titleEn: 'First Lv3 Elite Ace Promoted',
             text: `${nameZh} 在激战中晋升为最高级 Lv3 精英王牌！火力弹道全面强化并获得地面金环标识。`,
             textEn: `${nameEn} reached Lv3 Elite Ace rank with upgraded firepower and golden chevron halo.`,
+            focus,
           }, 5.4);
         }
       } else if (e.type === 'cameraFocus') {
@@ -294,6 +349,7 @@ export class DramaHUD {
           title: en ? 'Maximum Power — Shatter Their Line!' : '反应堆全功率过载！',
           text: en ? `${uName} has entered Phase 2 Overdrive! Dodge its ground telegraph or stun it to shatter armor!`
             : `旗舰${uName}已激活应急护盾与蓄力饱和打击！立即散兵躲避红圈，或用 EMP/磁暴强行打断破甲！`,
+          focus: this._safeEventFocus(world, e, '#ff5e4a', true),
         }, 6.2);
       } else if (e.type === 'bossInterrupt') {
         const en = isEn();
@@ -323,8 +379,12 @@ export class DramaHUD {
     if (this.commsTtl > 0) {
       this.commsTtl -= dt;
       if (this.commsTtl <= 0 && this.commsEl) {
-        this.commsEl.classList.remove('show');
+        this.commsEl.classList.remove('show', 'can-focus');
         this.commsEl.hidden = true;
+        if (this._evaFocus) {
+          this._evaFocus = null;
+          this.onHoverCoord?.(null);
+        }
       }
     }
     if (this.bannerTtl > 0) {

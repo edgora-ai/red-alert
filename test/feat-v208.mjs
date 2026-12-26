@@ -77,9 +77,11 @@ test('V208-1: 六大子阵营战地主动王牌协议（蓝3 + 红3）各自生�
     // EN 零中文残留检验
     setLang('en');
     const castMsg = locText(`${DOCTRINE_PROTOCOLS[docId].icon} 子阵营协议启动：${DOCTRINE_PROTOCOLS[docId].nameZh}！`);
+    const floatMsg = locText(`${DOCTRINE_PROTOCOLS[docId].icon} ${DOCTRINE_PROTOCOLS[docId].nameZh}!`);
     const enemyMsg = locText(`⚠ 敌军激活子阵营王牌协议：${DOCTRINE_PROTOCOLS[docId].nameZh}！`);
     setLang('zh');
     assert.equal(/[\u4e00-\u9fff]/.test(castMsg), false, `EN 协议播报零中文 (${castMsg})`);
+    assert.equal(/[\u4e00-\u9fff]/.test(floatMsg), false, `EN 3D 飘字零中文 (${floatMsg})`);
     assert.equal(/[\u4e00-\u9fff]/.test(enemyMsg), false, `EN 敌方协议预警零中文 (${enemyMsg})`);
   }
 });

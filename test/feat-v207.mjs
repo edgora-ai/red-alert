@@ -56,10 +56,11 @@ test('V207-2: syncPersistentCraters 严守战争迷雾（未探明黑雾隐藏�
   assert.equal(fakeR._craterBermGeo.userData.shared, true);
   assert.equal(fakeR._craterEmberGeo.userData.shared, true);
 
-  // 经过 500 tick（>15s）余烬冷却熄灭，弹坑本体仍持久保留作为掩体地形伤痕
+  // 经过 500 tick（>15s）余烬冷却熄灭，弹坑本体仍持久保留作为掩体地形伤痕；未选步兵调用 syncCraterCoverOverlay 不得隐藏 3D 弹坑
   w.tickCount = 620;
   Renderer.prototype.syncPersistentCraters.call(fakeR, w);
-  assert.equal(item.g.visible, true);
+  Renderer.prototype.syncCraterCoverOverlay.call(fakeR, { selection: new Set() }, w);
+  assert.equal(item.g.visible, true, '未选步兵时持久 3D 弹坑不得被 syncCraterCoverOverlay 隐藏');
   assert.equal(item.ember.visible, false, '15s 后弹坑余烬自然冷却熄灭');
   assert.ok(visCr.r >= 1.5);
 });
