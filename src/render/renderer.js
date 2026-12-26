@@ -4,7 +4,7 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { T, TICK_RATE, UNITS, BUILDINGS, UPGRADES, WEAPONS, ECON, POWERS, TERRAIN_RULES, buildTicks } from '../config.js';
 import { getLang } from '../i18n.js';
-import { visibleToPlayer, hasFullVision, isMirageDisguisedTree } from '../sim/visibility.js';
+import { visibleToPlayer, hasFullVision, isMirageDisguisedTree, isStealthDetectedBySide } from '../sim/visibility.js';
 import { effectiveRange } from '../sim/combat.js';
 import { entityOnHighGround } from '../sim/terrainOps.js';
 import { cargoUsed } from '../sim/garrison.js';
@@ -376,6 +376,19 @@ function reticleTexture() {
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+// V247: 己方/友军潜行单位（幻影坦克/幽灵狙击手）是否已被敌方反隐侦测或卫星扫描识破（绝不泄露敌军潜行态）
+export function isFriendlyStealthExposed(w, e) {
+  if (!w || !e || e.dead || e.kind !== 'unit' || !UNITS[e.type]?.stealth) return false;
+  if ((e.cloak || 0) > 0) return false; // 刚开火主动破隐态无需重复提示「被识破」
+  const canSee = !!(w.spectating || w.replaying || (w.allied ? w.allied(w.localSide, e.side) : e.side === w.localSide));
+  if (!canSee) return false;
+  for (const sid of (w.sideIds || Object.keys(w.sides || {}))) {
+    if (!w.hostile(e.side, sid)) continue;
+    if (isStealthDetectedBySide(w, e, sid)) return true;
+  }
+  return false;
 }
 
 // V244: 红警经典 3D 铁幕/聚变冲锋暗红黑耀无敌力场罩配色与参数解析（共享单位几何体，零显存泄漏）
@@ -2885,12 +2898,34 @@ export class Renderer {
             rec.stealthRing = sg;
             this.scene.add(sg);
           }
+          const exposed = isFriendlyStealthExposed(w, e);
           rec.stealthRing.visible = true;
           rec.stealthRing.position.set(e.x, groundY + 0.058, e.y);
-          rec.stealthRing.rotation.y = this.animTime * 0.85 + e.id;
-          rec.stealthRing.userData.mat.opacity = 0.36 + 0.22 * (0.5 + 0.5 * Math.sin(this.animTime * 3.4 + e.id));
-        } else if (rec.stealthRing) {
-          rec.stealthRing.visible = false;
+          rec.stealthRing.rotation.y = this.animTime * (exposed ? 2.25 : 0.85) + e.id;
+          rec.stealthRing.userData.mat.color.setHex(exposed ? 0xff4438 : 0x62f4ff);
+          rec.stealthRing.userData.mat.opacity = exposed
+            ? (0.58 + 0.36 * (0.5 + 0.5 * Math.sin(this.animTime * 9.0 + e.id)))
+            : (0.36 + 0.22 * (0.5 + 0.5 * Math.sin(this.animTime * 3.4 + e.id)));
+          // V247 隐身被敌方反隐识破：左上翼弹出纯矢量猩红雷达告警眼徽章（与右侧姿态徽章完全对称零撞车）
+          if (exposed && typeof document !== 'undefined') {
+            if (!rec.exposedIcon) {
+              const tex = this._getExposedEyeTex();
+              const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
+              sp.scale.set(0.46, 0.46, 1);
+              sp.renderOrder = 24;
+              rec.group.add(sp);
+              rec.exposedIcon = sp;
+            }
+            const bob = Math.sin(this.animTime * 7.2 + e.id) * 0.04;
+            rec.exposedIcon.visible = true;
+            rec.exposedIcon.position.set(-Math.max(0.72, rec.r * 0.88), rec.topY + 0.56 + bob, 0);
+            rec.exposedIcon.material.opacity = 0.78 + 0.22 * Math.sin(this.animTime * 10.0 + e.id);
+          } else if (rec.exposedIcon) {
+            rec.exposedIcon.visible = false;
+          }
+        } else {
+          if (rec.stealthRing) rec.stealthRing.visible = false;
+          if (rec.exposedIcon) rec.exposedIcon.visible = false;
         }
       }
       // PR #43 集火目标 3D 猩红四翼战术锁敌准星框（选中部队右键指定打击目标时立即高亮锁定）
@@ -4002,6 +4037,50 @@ export class Renderer {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.userData.shared = true;
     this._stanceBadgeTexCache.set(kind, tex);
+    return tex;
+  }
+
+  // V247 友军潜行暴露（EXPOSED）纯矢量猩红雷达侦测眼共享纹理（零文字、零泄漏）
+  _getExposedEyeTex() {
+    if (this._exposedEyeTex) return this._exposedEyeTex;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const c = cv.getContext('2d');
+    c.beginPath();
+    c.arc(32, 32, 26, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(44, 8, 12, 0.94)';
+    c.fill();
+    c.lineWidth = 4;
+    c.strokeStyle = '#ff4438';
+    c.stroke();
+    // 锐利雷达探测眼轮廓
+    c.beginPath();
+    c.moveTo(11, 32);
+    c.quadraticCurveTo(32, 14, 53, 32);
+    c.quadraticCurveTo(32, 50, 11, 32);
+    c.closePath();
+    c.fillStyle = '#fff5f2';
+    c.fill();
+    c.lineWidth = 2.2;
+    c.strokeStyle = '#ff6a52';
+    c.stroke();
+    // 猩红雷达虹膜 + 亮白高光瞳仁
+    c.beginPath();
+    c.arc(32, 32, 8.5, 0, Math.PI * 2);
+    c.fillStyle = '#ff2c24';
+    c.fill();
+    c.beginPath();
+    c.arc(32, 32, 3.6, 0, Math.PI * 2);
+    c.fillStyle = '#240507';
+    c.fill();
+    c.beginPath();
+    c.arc(35, 29, 2.1, 0, Math.PI * 2);
+    c.fillStyle = '#ffffff';
+    c.fill();
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.userData.shared = true;
+    this._exposedEyeTex = tex;
     return tex;
   }
 
