@@ -72,6 +72,28 @@ export const AI_PERSONALITIES = {
 };
 const PERSONALITY_LIST = [AI_PERSONALITIES.iron, AI_PERSONALITIES.guerrilla, AI_PERSONALITIES.tech, AI_PERSONALITIES.air];
 
+// V245: 普通/困难 AI 防空紧急拦截目标优先级评分器（基洛夫 > 空天航母 > 炮艇 > 无人机，零随机完全确定性）
+export function pickPriorityAirThreat(world, side, hubs, maxDist = 22) {
+  if (!world || !hubs?.length) return null;
+  let best = null, bestScore = -Infinity;
+  for (const u of world.opponents(side, 'unit')) {
+    if (!u || u.dead || !UNITS[u.type]?.fly) continue;
+    let minD = Infinity;
+    for (const h of hubs) {
+      const d = Math.hypot(u.x - h.x, u.y - h.y);
+      if (d < minD) minD = d;
+    }
+    if (minD > maxDist) continue;
+    const base = u.type === 'kirov' ? 220 : u.type === 'carrier' ? 190 : u.type === 'gunship' ? 130 : 70;
+    const score = base - minD * 3;
+    if (score > bestScore || (score === bestScore && (!best || u.id < best.id))) {
+      bestScore = score;
+      best = u;
+    }
+  }
+  return best;
+}
+
 // V225: 普通/困难 AI 基地突击高价值节点择优器（优先外科手术打击核电站殉爆点、串联光棱塔集群、修理厂/医院与建造厂；简单难度保持直推主基地）
 export function pickPriorityAssaultTarget(world, side, origin, diffMul = 1) {
   if (!world || !origin) return null;
@@ -179,6 +201,7 @@ export class Commander {
     this.launchWaves();
     this.escortRanged();
     this.defendBase();
+    this.scrambleAirDefense();
     this.respondToAllyPing();
     if (w.tickCount >= 90 && !w._rivalAnnounced && !w.campaignState && !w.mode?.survival && !w.replaying && !w.observing && w.humanSide && w.hostile(w.humanSide, this.side)) {
       w._rivalAnnounced = true;
@@ -1300,5 +1323,38 @@ export class Commander {
     if (!defenders.length) return;
     w.issueCommand(s, { type: 'attackmove', ids: defenders.map(u => u.id), x: threat.x, y: threat.y });
     this.defendCd = 90;
+  }
+
+  // V245 普通/困难 AI 紧急防空拦截：敌方基洛夫/空天航母/炮艇逼近基地时，立即令在线防空塔锁定并派防空机动部队直追拦截（简单 AI 保持宽容）
+  scrambleAirDefense() {
+    if ((this.diff.incomeMul ?? 1) < 0.9) return;
+    if ((this.aaScrambleCd ?? 0) > 0) { this.aaScrambleCd -= DECISION_INTERVAL; return; }
+    const w = this.world, s = this.side;
+    const myBlds = w.buildingsOf(s);
+    if (!myBlds.length) return;
+    const keyHubs = myBlds.filter(b => b.type === 'yard' || b.type === 'refinery' || b.type === 'npower');
+    const hubs = keyHubs.length ? keyHubs : [myBlds[0]];
+    const airFoe = pickPriorityAirThreat(w, s, hubs, 22);
+    if (!airFoe) return;
+
+    const lowPwr = !!w.power?.[s]?.low;
+    const aaTurrets = myBlds.filter(b =>
+      !b.dead && b.weapon && canTargetLayer(WEAPONS[b.weapon], true)
+      && !b.poweredOff && !(b.stun > 0) && (!lowPwr || b.overcharged > 0)
+      && Math.hypot(b.x - airFoe.x, b.y - airFoe.y) <= (WEAPONS[b.weapon].range || 9) + 3.5);
+    if (aaTurrets.length) {
+      w.issueCommand(s, { type: 'turretFocus', ids: aaTurrets.map(b => b.id), targetId: airFoe.id });
+    }
+    const mobileAA = w.unitsOf(s)
+      .filter(u => !u.dead && u.weapon && canTargetLayer(WEAPONS[u.weapon], true)
+        && u.type !== 'harvester' && u.type !== 'hovercraft' && !u.order?.reverse
+        && (u.targetId !== airFoe.id)
+        && ((!u.order || u.order.type === 'idle' || u.order.type === 'attackmove') || Math.hypot(u.x - airFoe.x, u.y - airFoe.y) <= 18))
+      .sort((a, b) => Math.hypot(a.x - airFoe.x, a.y - airFoe.y) - Math.hypot(b.x - airFoe.x, b.y - airFoe.y) || (a.id - b.id))
+      .slice(0, 5);
+    if (mobileAA.length) {
+      w.issueCommand(s, { type: 'attack', ids: mobileAA.map(u => u.id), targetId: airFoe.id });
+    }
+    if (aaTurrets.length || mobileAA.length) this.aaScrambleCd = 45;
   }
 }
