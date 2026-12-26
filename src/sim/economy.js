@@ -219,7 +219,7 @@ export function updatePower(world) {
         // P1-7 低电明细：缺口数值 + 耗电大头（原提示不说明原因）
         let hog = null, hogP = 0;
         for (const b of world.entities.values()) {
-          if (b.kind !== 'building' || b.side !== side || b.dead) continue;
+          if (b.kind !== 'building' || b.side !== side || b.dead || b.poweredOff) continue;
           const p = world.buildingDef(b).power || 0;
           if (p < hogP) { hogP = p; hog = b; }
         }

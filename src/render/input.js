@@ -165,6 +165,44 @@ export class Input {
     return true;
   }
 
+  // V243 Alt+N 紧急防空升空/集火宏操（全选全部可对空机动战力；Shift+Alt+N 连同在线防空炮塔 SAM/激光塔一并选中以右键齐射集火；连按聚焦来袭敌方空中旗舰或防空重心）
+  selectAntiAirForce(includeTurrets = false, panCamera = false) {
+    const w = this.world;
+    if (!w || w.observing || w.replaying || w.winner) return [];
+    const me = w.localSide;
+    const mobileAA = w.unitsOf(me)
+      .filter(u => !u.dead && u.weapon && WEAPONS[u.weapon]?.canAir)
+      .sort((a, b) => a.id - b.id);
+    const lowPwr = !!w.power[me]?.low;
+    const turretAA = w.buildingsOf(me)
+      .filter(b => !b.dead && b.weapon && WEAPONS[b.weapon]?.canAir && !b.poweredOff && !(b.stun > 0) && (!lowPwr || b.overcharged > 0))
+      .sort((a, b) => a.id - b.id);
+    const picked = includeTurrets ? [...mobileAA, ...turretAA] : (mobileAA.length ? mobileAA : turretAA);
+    if (!picked.length) return [];
+    this.clearTabPool?.();
+    this.game.selection = new Set(picked.map(e => e.id));
+    this.game.userPlay = true;
+    // 若场上存在可见敌方空中威胁（优先基洛夫/空天航母 > 炮艇 > 无人机），连按直接切镜锁定敌机并亮红警信标！
+    const airRank = (t) => (t === 'kirov' || t === 'carrier' ? 0 : t === 'gunship' ? 1 : 2);
+    const airThreats = [];
+    for (const e of w.entities.values()) {
+      if (e.dead || e.kind !== 'unit' || !UNITS[e.type]?.fly || !w.hostile(me, e.side)) continue;
+      if (!visibleToPlayer(w, e)) continue;
+      airThreats.push(e);
+    }
+    airThreats.sort((a, b) => airRank(a.type) - airRank(b.type) || (a.id - b.id));
+    const focusX = airThreats.length ? airThreats[0].x : (picked.reduce((s, e) => s + e.x, 0) / picked.length);
+    const focusY = airThreats.length ? airThreats[0].y : (picked.reduce((s, e) => s + e.y, 0) / picked.length);
+    if (panCamera && this.cam) {
+      this.game.userCam = true;
+      this.cam.x = focusX;
+      this.cam.y = focusY;
+    }
+    this.game.minimap?.pingFocus?.(focusX, focusY, airThreats.length ? '#ff5a52' : '#62f2ff');
+    this.sound?.play?.({ type: 'select', heavy: true });
+    return picked;
+  }
+
   // V241 Alt+K 一键选中全部 T3 高科精锐与英雄打击群（与前排廉价兵分离精控；无 T3 时自动退选 Lv3 王牌；Shift+Alt+K 仅选英雄与决战旗舰，连按聚焦）
   selectApexStrikeForce(heroesOnly = false, panCamera = false) {
     const w = this.world;
@@ -941,6 +979,11 @@ export class Input {
         return;
       }
       w.issueCommand(me, { type: 'attack', ids, targetId: target.id, queued });
+      // V243 混选部队 + 防御塔（如 Shift+Alt+N 防空齐射）右键敌军时，同步令所选防御塔锁定同一目标集火！
+      const selTurrets = buildings.filter(b => b.weapon);
+      if (selTurrets.length) {
+        w.issueCommand(me, { type: 'turretFocus', ids: selTurrets.map(b => b.id), targetId: target.id });
+      }
       this.game.markers.push({ x: wx, y: wy, type: 'attack', ttl: 30, max: 30 });
       this.renderer?.livingActors?.onEntitySpoke?.(units[0], this.renderer.livingContext?.(this.sound));
       return;
@@ -1650,6 +1693,15 @@ export class Input {
         const dbl = (now - (this._lastApexKeyT || 0)) < 420;
         this._lastApexKeyT = now;
         this.selectApexStrikeForce(!!e.shiftKey, dbl || !!e.shiftKey);
+        e.preventDefault?.();
+        return;
+      }
+      // V243 Alt+N 紧急防空升空宏操：全选可对空机动部队（Shift+Alt+N 连同在线 SAM/激光塔一并选中可右键联合集火，连按聚焦可见敌机）
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'n' || e.code === 'KeyN') && !this.world.observing && !this.world.replaying) {
+        const now = performance.now();
+        const dbl = (now - (this._lastAaKeyT || 0)) < 420;
+        this._lastAaKeyT = now;
+        this.selectAntiAirForce(!!e.shiftKey, dbl || !!e.shiftKey);
         e.preventDefault?.();
         return;
       }
