@@ -702,6 +702,9 @@ export function collectProductionQueues(world, en = false) {
     const total = Math.max(1, buildTicks(def));
     const ready = b.type === 'yard' && placing === item && (b.progress || 0) >= total;
     const pct = ready ? 100 : Math.max(0, Math.min(99, Math.round(((b.progress || 0) * 100) / total)));
+    const remFrac = Math.max(0, 1 - (b.progress || 0) / total);
+    const bt = (!ready && !b.poweredOff && !b.prodPaused) ? computeEffectiveBuildTimeSec(world, me, item) : null;
+    const etaSec = bt ? Math.max(1, Math.ceil(bt.effSec * remFrac)) : null;
     const name = en ? (EN_ITEMS[item] || def.name || item) : (def.name || item);
     const headCount = b.queue.filter(q => q === item).length;
     out.push({
@@ -715,6 +718,7 @@ export function collectProductionQueues(world, en = false) {
       count: b.queue.length,
       headCount,
       pct,
+      etaSec,
       loop: !!b.repeatLoop,
       ready,
       lowPower,
@@ -1493,6 +1497,16 @@ export class UI {
         this.sound?.play?.({ type: 'click' });
         this._prodStripSig = '';
         this.updateProdStrip();
+      };
+      // V173 悬停侧栏产线监视胶囊：同步点亮对应生产建筑的 3D 金色定位环
+      this.el.prodStrip.onmouseover = e => {
+        const btn = e.target?.closest?.('.ps-pill[data-id]');
+        if (!btn) return;
+        const id = Number(btn.dataset.id);
+        if (Number.isFinite(id)) this.game.hoverHudIds = new Set([id]);
+      };
+      this.el.prodStrip.onmouseleave = () => {
+        if (this.game.hoverHudIds?.size) this.game.hoverHudIds = new Set();
       };
     }
 
@@ -3992,7 +4006,7 @@ export class UI {
     const rows = collectProductionQueues(this.world, en);
     el.hidden = !rows.length;
     if (!rows.length) { this._prodStripSig = ''; return; }
-    const sig = `${en}|${this.tab}|` + rows.map(r => `${r.id}:${r.item}:${r.count}:${Math.floor(r.pct / 2)}:${r.loop ? 1 : 0}:${r.ready ? 1 : 0}:${r.lowPower ? 1 : 0}:${r.paused ? 1 : 0}:${r.onHold ? 1 : 0}`).join('|');
+    const sig = `${en}|${this.tab}|` + rows.map(r => `${r.id}:${r.item}:${r.count}:${Math.floor(r.pct / 2)}:${r.etaSec ?? ''}:${r.loop ? 1 : 0}:${r.ready ? 1 : 0}:${r.lowPower ? 1 : 0}:${r.paused ? 1 : 0}:${r.onHold ? 1 : 0}`).join('|');
     if (this._prodStripSig === sig) return;
     this._prodStripSig = sig;
     el.innerHTML = rows.map(r => {
@@ -4002,20 +4016,22 @@ export class UI {
       const countTag = other > 0
         ? (hc > 1 ? `×${hc}+${other}` : `+${other}`)
         : (r.count > 1 ? `×${r.count}` : '');
+      const etaLabel = r.etaSec != null ? `${r.etaSec}s` : `${r.pct}%`;
       const stat = r.ready
         ? (en ? 'READY' : '就绪')
         : r.poweredOff
           ? (en ? '⏻ OFF' : '⏻ 断电')
           : r.onHold
             ? (en ? '⏸ HOLD' : '⏸ 暂挂')
-            : (r.loop ? `∞${countTag || `×${r.count}`}` : (countTag ? `${countTag} ${r.pct}%` : `${r.pct}%`));
+            : (r.loop ? `∞${countTag || `×${r.count}`} ${etaLabel}` : (countTag ? `${countTag} ${etaLabel}` : etaLabel));
+      const etaTip = r.etaSec != null ? ` · ~${r.etaSec}s` : '';
       const tip = r.ready
         ? (en ? `${r.name} ready · Click to focus base & place · Right-click cancel` : `${r.name} 已就绪 · 点击定位基地放置 · 右键取消`)
         : r.poweredOff
           ? (en ? `${r.name} paused (building powered off · click to select & press [U] or [Alt+U] to restore)` : `${r.name} 已暂停（建筑断电待机 · 点击选中后按 U 或 Alt+U 恢复供电）`)
           : r.onHold
             ? (en ? `${r.name} ON HOLD (${r.pct}% preserved) · Click ▶ to resume · Right-click cancel` : `${r.name} 生产暂挂中（保留 ${r.pct}% 进度）· 点 ▶ 恢复 · 右键取消`)
-            : (en ? `${r.name} (${r.pct}%) · Click select · ⏸ Hold · Shift+Click +1 · Right-click cancel (Shift ×5)` : `${r.name}（${r.pct}%）· 左键选中 · ⏸ 暂挂 · Shift+左键加排 · 右键取消（Shift×5）`);
+            : (en ? `${r.name} (${r.pct}%${etaTip}) · Click select · 2× focus · ⏸ Hold · Shift+Click +1 · Right-click cancel` : `${r.name}（${r.pct}%${etaTip}）· 左键选中 · 双击定位 · ⏸ 暂挂 · Shift+左键加排 · 右键取消`);
       const holdChip = (!r.ready && !r.poweredOff)
         ? `<span class="ps-hold-btn${r.onHold ? ' active' : ''}" data-hold-id="${r.id}" title="${r.onHold ? (en ? 'Resume production' : '恢复生产') : (en ? 'Put queue ON HOLD (preserves progress)' : '暂挂生产（保留当前进度）')}">${r.onHold ? '▶' : '⏸'}</span>`
         : '';
