@@ -3,6 +3,7 @@
 import { UNITS, BUILDINGS, UPGRADES, WEAPONS, DAMAGE_MULT, ECON, VET, POWERS, buildTicks, DIFFS, RIFT, RIFT_MODULES, UNIT_SKILLS, HERO_SKILLS, TICK_RATE, firstWaveTicks } from '../config.js';
 import { SIDE_COLORS } from './renderer.js';
 import { applyColorblindPalette } from './models.js';
+import { formatMutatorIcons, formatMutatorLabels } from '../sim/mutators.js';
 import { portraitSvg } from './drama.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
@@ -360,9 +361,10 @@ export function collectAceSquad(world, side = world?.localSide, en = false) {
     const isHero = !!def?.uniqueHero;
     const isCarry = !!u.carriedVeteran;
     const isAce = (u.level || 0) >= 2;
-    const isVetFlag = (u.level || 0) >= 1 && ['titan', 'apoc', 'carrier', 'kirov'].includes(u.type);
-    if (!isCarry && !isHero && !isAce && !isVetFlag) continue;
-    const prio = (isCarry ? 3000 : isHero ? 2500 : isAce ? 2000 : 1500) + (u.kills || 0) * 18;
+    const isVet = (u.level || 0) >= 1;
+    const isVetFlag = isVet && ['titan', 'apoc', 'carrier', 'kirov'].includes(u.type);
+    if (!isCarry && !isHero && !isAce && !isVet) continue;
+    const prio = (isCarry ? 3000 : isHero ? 2500 : isAce ? 2000 : isVetFlag ? 1600 : 1200) + (u.kills || 0) * 18;
     scored.push({ u, def, isHero, isCarry, prio });
   }
   if (!scored.length) return [];
@@ -762,6 +764,32 @@ export function describeMode(mode, difficulty, graceMul) {
   return `${mode.desc} · 敌军首波 ${settings.waveBase} 个单位，${timing}`;
 }
 
+// V97: 动态战区天象倒计时胶囊数据（极地暴风雪 / 峡谷离子风暴，纯函数零中文泄露）
+export function collectTheaterEventPill(world, en = isEn()) {
+  if (!world || world.winner) return null;
+  if ((world.blizzardTicks || 0) > 0) {
+    const secs = Math.max(1, Math.ceil(world.blizzardTicks / TICK_RATE));
+    return {
+      kind: 'blizzard',
+      icon: '❄',
+      title: en ? 'ARCTIC BLIZZARD' : '极地暴风雪',
+      clock: `${secs}s`,
+      effect: en ? '-2 Vision · Stealth Window' : '全军视野 -2 格 · 潜行奇袭窗口',
+    };
+  }
+  if ((world.ionStormTicks || 0) > 0) {
+    const secs = Math.max(1, Math.ceil(world.ionStormTicks / TICK_RATE));
+    return {
+      kind: 'ion',
+      icon: '⚡',
+      title: en ? 'CANYON ION STORM' : '峡谷离子风暴',
+      clock: `${secs}s`,
+      effect: en ? 'Energy +15% DMG · Air -20% Spd' : '能量火力 +15% · 空中航速 -20%',
+    };
+  }
+  return null;
+}
+
 export class UI {
   // 无 GL 占位图标：SVG data URL，按类型首字渲染（建造栏在渲染器缺失时用）
   static placeholderIcon(item) {
@@ -799,6 +827,7 @@ export class UI {
       autoMacroBtn: document.getElementById('autoMacroBtn'),
       slowMoBtn: document.getElementById('slowMoBtn'),
       slowMoBanner: document.getElementById('slowMoBanner'),
+      eventPill: document.getElementById('eventPill'),
       evaChoices: document.getElementById('evaChoices'),
       prodStrip: document.getElementById('prodStrip'),
       grid: document.getElementById('buildgrid'),
@@ -1411,11 +1440,13 @@ export class UI {
     const w = this.world;
     if (this.el.diffBadge && w) {
       const m = w.campaignState ? CAMPAIGN_MISSIONS[w.campaignState.missionId] : null;
+      const mutIcons = (!w.dailyChallenge && w.mutators?.length) ? ` · ${formatMutatorIcons(w.mutators)}` : '';
       this.el.diffBadge.textContent = w.replaying
-        ? (isEn() ? `REPLAY · ${locText(w.mode?.name || '')}` : `录像回放 · ${w.mode?.name || ''}`)
+        ? (isEn() ? `REPLAY · ${locText(w.mode?.name || '')}${mutIcons}` : `录像回放 · ${w.mode?.name || ''}${mutIcons}`)
         : m
           ? `${locText(m.act)} · ${locText(m.name)}`
-          : `${locText(w.mode?.name || '')}`;
+          : `${locText(w.mode?.name || '')}${mutIcons}`;
+      this.el.diffBadge.title = (!w.dailyChallenge && w.mutators?.length) ? formatMutatorLabels(w.mutators, isEn()) : '';
     }
     this.timer = 5;
     this.update();
@@ -2033,10 +2064,11 @@ export class UI {
     // 无尽生存模式顶栏波次/肉鸽状态
     this.updateSurvival();
 
-    // 全局超级武器倒计时条、实时战地简报栏与观战/回放电竞播报条
+    // 全局超级武器倒计时条、实时战地简报栏、动态天象胶囊与观战/回放电竞播报条
     this.updateSuperTimers();
     this.updateBattleTicker();
     this.updateCasterBar();
+    this.updateEventPill();
 
     // 选中信息、1–9 编队栏、右上角可交互警报胶囊与底部统一战术指挥坞
     if (!w.observing && !w.replaying) {
@@ -2829,6 +2861,24 @@ export class UI {
     }).join('');
   }
 
+  // V97: 动态战区天象倒计时胶囊（暴风雪/离子风暴存续期间常驻可读）
+  updateEventPill() {
+    const el = this.el.eventPill;
+    if (!el) return;
+    const data = collectTheaterEventPill(this.world, isEn());
+    if (!data) {
+      if (!el.hidden) el.hidden = true;
+      this._eventPillSig = '';
+      return;
+    }
+    el.hidden = false;
+    const sig = `${data.kind}:${data.clock}:${isEn() ? 'e' : 'z'}`;
+    if (this._eventPillSig === sig) return;
+    this._eventPillSig = sig;
+    el.className = `ev-pill tone-${data.kind}`;
+    el.innerHTML = `<span class="ev-ico">${data.icon}</span><b>${data.title}</b><span class="ev-clk">${data.clock}</span><small>${data.effect}</small>`;
+  }
+
   // PR #39 左中侧实时可点击战地编年简报栏刷新（签名缓存零抖动；新手特训卡显示时自动避让防重叠）
   updateBattleTicker() {
     const el = this.el.battleTicker;
@@ -2955,7 +3005,7 @@ export class UI {
         + `<span class="ace-ico">${portraitSvg(r.portrait)}</span>`
         + `<span class="ace-body">`
         + `<span class="ace-top"><b>${esc(r.name)}</b><i>${esc(r.tag)}</i></span>`
-        + `<span class="ace-sub"><span>${esc(r.unitLabel)}</span><span class="ace-pips">${pips}</span></span>`
+        + `<span class="ace-sub"><span>${esc(r.unitLabel)}${r.kills > 0 ? ` · ${r.kills}K` : ''}</span><span class="ace-pips">${pips}</span></span>`
         + `<span class="ace-bars"><span class="ace-hp"><b style="width:${r.hpPct}%;background:${hpCol}"></b></span>`
         + (r.shieldPct != null ? `<span class="ace-shd"><b style="width:${r.shieldPct}%"></b></span>` : '')
         + `</span></span></button>${retreatBtn}</div>`;
@@ -3115,6 +3165,7 @@ export function layoutTopLeftHud(doc) {
   const wrapW = wrap?.clientWidth || 1180;
   const centerFallbacks = {
     casterBar: { w: 740, top: 10, h: 86 },
+    eventPill: { w: 380, top: 10, h: 28 },
     aimBanner: { w: 440, top: 12, h: 44 },
     survivalHUD: { w: 320, top: 10, h: 46 },
     dramaBanner: { w: 420, top: 64, h: 66 },
@@ -3153,6 +3204,7 @@ export function layoutTopCenterHud(doc) {
   const casterEl = doc.getElementById?.('casterBar');
   const survEl = doc.getElementById?.('survivalHUD');
   const slowEl = doc.getElementById?.('slowMoBanner');
+  const eventEl = doc.getElementById?.('eventPill');
   const bossEl = doc.getElementById?.('bossBar');
   const aimEl = doc.getElementById?.('aimBanner');
   const dramaEl = doc.getElementById?.('dramaBanner');
@@ -3160,6 +3212,7 @@ export function layoutTopCenterHud(doc) {
   const casterOpen = !!(casterEl && !casterEl.hidden && !casterEl.classList?.contains?.('hidden'));
   const survOpen = !!(survEl && !survEl.hidden);
   const slowOpen = !!(slowEl && !slowEl.hidden);
+  const eventOpen = !!(eventEl && !eventEl.hidden);
   const bossOpen = !!(bossEl && !bossEl.hidden);
   const aimOpen = !!(aimEl && !aimEl.hidden);
   const tops = {};
@@ -3189,6 +3242,12 @@ export function layoutTopCenterHud(doc) {
     if (slowEl.style) slowEl.style.top = `${slowTop}px`;
     tops.slowMoBanner = slowTop;
     y = slowTop + ((slowEl.offsetHeight && slowEl.offsetHeight > 4) ? slowEl.offsetHeight : 28) + 6;
+  }
+  if (eventOpen) {
+    const evTop = Math.max(10, y);
+    if (eventEl.style) eventEl.style.top = `${evTop}px`;
+    tops.eventPill = evTop;
+    y = evTop + ((eventEl.offsetHeight && eventEl.offsetHeight > 4) ? eventEl.offsetHeight : 28) + 6;
   }
   if (bossOpen) {
     const bossTop = Math.max(10, y);

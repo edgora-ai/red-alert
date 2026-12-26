@@ -14,6 +14,7 @@ import { createLockstepController } from './sim/lockstep.js';
 import { getDailyChallenge } from './sim/daily.js';
 import { TALENT_BRANCHES, COMMANDER_TALENTS, talentUpgradeCost, totalSpentMerit, totalTalentPoints } from './sim/talents.js';
 import { factionDoctrines, getDoctrine, defaultDoctrineForFaction } from './sim/doctrines.js';
+import { parseMutatorsParam, formatMutatorIcons, formatMutatorLabels, buildSeedShareQuery } from './sim/mutators.js';
 import { loadCareer, CAREER_MEDALS, upgradeTalent, resetTalents, loadCampaignProfile, saveCampaignProfile, resetCampaignProfile } from './progression.js';
 import { presetSeats } from './sim/roster.js';
 import { setupLobby, describeSeats } from './render/lobby.js';
@@ -256,15 +257,17 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   window.__dbg = { world, game, camera, renderer, input, sound, ui, drama, onboarding, ai, commanders, match, replayPlayer, lockstep, lanLobby };
   const mode = GAME_MODES[modeKey] ?? world.mode ?? GAME_MODES.classic;
   if (ui) {
+    const mutIcons = (!world.dailyChallenge && world.mutators?.length) ? ` · ${formatMutatorIcons(world.mutators)}` : '';
     ui.el.diffBadge.textContent = isReplay
-      ? (isEn() ? `REPLAY · ${locText(mode.name)}` : `录像回放 · ${mode.name}`)
+      ? (isEn() ? `REPLAY · ${locText(mode.name)}${mutIcons}` : `录像回放 · ${mode.name}${mutIcons}`)
       : isLan
         ? (isEn() ? `LAN [${roomCode || ''}] · ${locModeName(modeKey, mode.name)}` : `局域网 [${roomCode || ''}] · ${mode.name}`)
         : world.dailyChallenge
           ? (isEn() ? `📅 DAILY ${world.dailyChallenge.dateKey} · ×${world.dailyChallenge.scoreMul}` : `📅 每日挑战 ${world.dailyChallenge.dateKey} · ×${world.dailyChallenge.scoreMul}`)
           : mission
             ? `${locText(mission.act)} · ${locText(mission.name)}`
-            : `${describeSeats(world.seats)} · ${locModeName(modeKey, mode.name)}`;
+            : `${describeSeats(world.seats)} · ${locModeName(modeKey, mode.name)}${mutIcons}`;
+    ui.el.diffBadge.title = (!world.dailyChallenge && world.mutators?.length) ? formatMutatorLabels(world.mutators, isEn()) : '';
   }
   updateLanHudBadge(document.getElementById('lanHudBadge'), {
     active: !!isLan, rttMs: lanLobby?.client?.rttMs, waiting: false, syncOk: true, roomCode,
@@ -364,8 +367,14 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
     : mission ? mission.fund : mode.survival ? Math.max(6000, parseInt(document.querySelector('.fund-btn.active')?.dataset.fund || '5000', 10))
     : parseInt(document.querySelector('.fund-btn.active')?.dataset.fund || '5000', 10);
   const graceMul = mission ? 0.6 : parseFloat(document.querySelector('.grace-btn.active')?.dataset.grace || '1');
+  const seedInputVal = parseInt(document.getElementById('seedInput')?.value || '0', 10);
   const seed = dailyChallenge ? dailyChallenge.seed
-    : seedParam > 0 ? seedParam : (mission ? mission.seed : (Date.now() % 900000) + 10000);
+    : seedInputVal > 0 ? seedInputVal
+    : seedParam > 0 ? seedParam
+    : (mission ? mission.seed : (Date.now() % 900000) + 10000);
+  const selectedMutators = (!dailyChallenge && !mode.campaign)
+    ? [...document.querySelectorAll('.mut-btn.active[data-mut]')].map(b => b.dataset.mut)
+    : [];
   const humanSeat = lobby.seats.find(seat => seat.role === 'human') ?? lobby.seats[0];
   let seats = mission ? presetSeats(2, false, mission.difficulty, false) : lobby.seats;
   if (mode.survival) {
@@ -386,6 +395,7 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
     talents: appliedTalents,
     campaignProfile,
     doctrine: activeDoc,
+    mutators: selectedMutators,
   });
   replayRecorder = (!restored && !builtMatch.world.observing)
     ? attachReplayRecorder(builtMatch, {
@@ -393,6 +403,7 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
       dailyChallenge: dailyChallenge || null,
       talents: appliedTalents,
       doctrine: activeDoc,
+      mutators: selectedMutators,
     })
     : null;
   game.diff = diffSel;
@@ -439,6 +450,14 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
       text: world.rift
         ? (isEn() ? 'Press [U] to Rally to Rift · Hold solo for +1 pt/s, first to 75 wins!' : '按 U 集结进圈 · 独占每秒得 1 分，先到 75 分获胜')
         : (isEn() ? 'Commander: Build a Power Plant, Barracks & Harvesters to expand! (B/N/C/K switch tabs)' : '指挥官：建造发电厂，再建兵营与矿车，扩张采矿线！（B/N/C/K 切换建造页）'),
+      ttl: 420,
+    });
+  }
+  if (world.mutators?.length && !world.dailyChallenge) {
+    const label = formatMutatorLabels(world.mutators, isEn());
+    world.messages.push({
+      side: world.localSide,
+      text: isEn() ? `🧪 Active Mutators: ${label} · Seed #${world.seed}` : `🧪 已启用变异规则：${label} · 种子 #${world.seed}`,
       ttl: 420,
     });
   }
@@ -695,11 +714,13 @@ function updateRules() {
     : activeMission ? `${activeMission.act}《${activeMission.name}》· ${activeMission.desc}`
     : mixed ? `${mode.desc} · 已分席设置难度，点击下方难度可统一设置`
     : describeMode(mode, difficulty, Number(pace.dataset.grace));
+  const activeMuts = [...document.querySelectorAll('.mut-btn.active[data-mut]')].map(b => b.dataset.mut);
+  const mutSuffix = (!activeMission && activeMuts.length) ? ` · ${formatMutatorIcons(activeMuts)}` : '';
   document.getElementById('rulesValue').textContent = activeMission
     ? `$${activeMission.fund.toLocaleString()} / ${getLang() === 'en' ? 'Campaign' : '战役剧本'}`
     : mode.survival
-    ? `${money} / ${getLang() === 'en' ? 'Endless Waves' : '无尽波次'}`
-    : `${money} / ${getLang() === 'en' ? pace.textContent : `首波${pace.textContent}`}${minutes ? ` / ${minutes}${getLang() === 'en' ? 'm' : ' 分钟'}` : ''}`;
+    ? `${money} / ${getLang() === 'en' ? 'Endless Waves' : '无尽波次'}${mutSuffix}`
+    : `${money} / ${getLang() === 'en' ? pace.textContent : `首波${pace.textContent}`}${minutes ? ` / ${minutes}${getLang() === 'en' ? 'm' : ' 分钟'}` : ''}${mutSuffix}`;
 }
 for (const selector of ['.diff-btn[data-diff]', '.faction-btn[data-faction]', '.grace-btn', '.fund-btn', '.map-btn', '.mode-btn', '.mission-btn']) {
   const group = document.querySelectorAll(selector);
@@ -718,6 +739,39 @@ for (const selector of ['.diff-btn[data-diff]', '.faction-btn[data-faction]', '.
     };
   }
 }
+for (const btn of document.querySelectorAll('.mut-btn[data-mut]')) {
+  btn.onclick = () => {
+    const next = !btn.classList.contains('active');
+    btn.classList.toggle('active', next);
+    btn.setAttribute('aria-pressed', String(next));
+    updateRules();
+  };
+}
+const seedInputEl = document.getElementById('seedInput');
+if (seedInputEl && seedParam > 0) seedInputEl.value = String(seedParam);
+const copySeedBtn = document.getElementById('copySeedBtn');
+if (copySeedBtn) {
+  copySeedBtn.onclick = async () => {
+    const chosenSeed = parseInt(seedInputEl?.value || '0', 10) || ((Date.now() % 900000) + 10000);
+    if (seedInputEl) seedInputEl.value = String(chosenSeed);
+    const modeCur = document.querySelector('.mode-btn.active')?.dataset.mode || 'classic';
+    const mapCur = document.querySelector('.map-btn.active')?.dataset.map || 'standard';
+    const diffCur = document.querySelector('.diff-btn[data-diff].active')?.dataset.diff || 'normal';
+    const fundCur = parseInt(document.querySelector('.fund-btn.active')?.dataset.fund || '5000', 10);
+    const graceCur = parseFloat(document.querySelector('.grace-btn.active')?.dataset.grace || '1');
+    const facCur = document.querySelector('.faction-btn.active')?.dataset.faction || 'player';
+    const mutCur = [...document.querySelectorAll('.mut-btn.active[data-mut]')].map(b => b.dataset.mut);
+    const query = buildSeedShareQuery({
+      mode: modeCur, map: mapCur, diff: diffCur, fund: fundCur, grace: graceCur,
+      seed: chosenSeed, mutators: mutCur, doctrine: selectedDoctrine, faction: facCur,
+    });
+    const url = `${location.origin}${location.pathname}${query}`;
+    try { await navigator.clipboard?.writeText?.(url); } catch { /* ignore */ }
+    copySeedBtn.textContent = isEn() ? `✓ COPIED (#${chosenSeed})` : `✓ 已复制 (#${chosenSeed})`;
+    sound?.play?.({ type: 'select' });
+    setTimeout(() => { copySeedBtn.textContent = dict().copySeedBtn; }, 2200);
+  };
+}
 const modeParam = params.get('mode');
 const missionParam = params.get('mission');
 if (missionParam && document.querySelector(`.mission-btn[data-mission="${missionParam}"]`)) {
@@ -733,6 +787,26 @@ if (['easy', 'normal', 'hard'].includes(diff)) document.querySelector(`[data-dif
 const mapParam = params.get('map');
 if (mapParam && document.querySelector(`.map-btn[data-map="${mapParam}"]`)) {
   document.querySelector(`.map-btn[data-map="${mapParam}"]`).click();
+}
+const fundParam = params.get('fund');
+if (fundParam && document.querySelector(`.fund-btn[data-fund="${fundParam}"]`)) {
+  document.querySelector(`.fund-btn[data-fund="${fundParam}"]`).click();
+}
+const graceParam = params.get('grace');
+if (graceParam && document.querySelector(`.grace-btn[data-grace="${graceParam}"]`)) {
+  document.querySelector(`.grace-btn[data-grace="${graceParam}"]`).click();
+}
+const factionParam = params.get('faction');
+if (factionParam && document.querySelector(`.faction-btn[data-faction="${factionParam}"]`)) {
+  document.querySelector(`.faction-btn[data-faction="${factionParam}"]`).click();
+}
+const mutParam = parseMutatorsParam(params.get('mut'));
+if (mutParam.length) {
+  for (const id of mutParam) {
+    const b = document.querySelector(`.mut-btn[data-mut="${id}"]`);
+    if (b) { b.classList.add('active'); b.setAttribute('aria-pressed', 'true'); }
+  }
+  updateRules();
 }
 const career = loadCareer();
 const careerBadge = document.getElementById('careerBadge');

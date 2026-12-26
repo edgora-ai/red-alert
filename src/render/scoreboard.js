@@ -4,6 +4,7 @@ import { dict, isEn, locDiffName, locItemName, locModeName, locRankLabel, locTex
 import { pickMatchMvp, formatChronicleClock } from '../sim/chronicle.js';
 import { buildEndingEpilogue, summarizeCampaignDossier } from '../sim/campaignCarry.js';
 import { AI_PERSONALITIES } from '../sim/ai.js';
+import { formatMutatorIcons, formatMutatorLabels } from '../sim/mutators.js';
 import { portraitSvg } from './drama.js';
 
 function clock(ticks) {
@@ -317,11 +318,14 @@ export function buildPosterPayload(world, { en = isEn(), replayCode = '' } = {})
     kia: !!mvpRaw.kia,
   } : null;
 
+  const mutIcons = (!world.dailyChallenge && world.mutators?.length) ? ` · ${formatMutatorIcons(world.mutators)}` : '';
+  const mutLabels = (!world.dailyChallenge && world.mutators?.length) ? formatMutatorLabels(world.mutators, en) : '';
   return {
     en,
     state,
     title,
-    subtitle: `${mapLabel} · ${modeLabel} · ${reason}`,
+    subtitle: `${mapLabel} · ${modeLabel} · ${reason}${mutIcons}`,
+    mutatorsLine: mutLabels,
     duration: clock(world.tickCount || 0),
     rank,
     kpis: [
@@ -500,10 +504,11 @@ export function renderBattlePosterCanvas(world, opts = {}) {
     ctx.fillText(payload.en ? 'CONFIRMED KILLS' : '确认击毁战果', mx + 18, my + 230);
   }
 
-  // 页脚签名 + 录像码标识
+  // 页脚签名 + 活跃变异规则 + 录像码标识
   ctx.fillStyle = '#7da5c0';
   ctx.font = '600 13px system-ui, sans-serif';
-  ctx.fillText(payload.footer, 52, 586);
+  const footLine = payload.mutatorsLine ? `${payload.footer}  ·  🧪 ${payload.mutatorsLine}` : payload.footer;
+  ctx.fillText(footLine, 52, 586);
   if (payload.replayTag) {
     ctx.fillStyle = '#6fe8ff';
     ctx.textAlign = 'right';

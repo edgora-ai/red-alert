@@ -33,8 +33,8 @@ test('全部 6 幕剧情战役开局均设置前线焦点镜头与先锋预选�
   }
 });
 
-test('12 枚全战役生涯勋章解锁与 WebRTC P2P 全英文零中文残留', () => {
-  assert.equal(CAREER_MEDALS.length, 12);
+test('16 枚全生涯勋章解锁与 WebRTC P2P 全英文零中文残留', () => {
+  assert.equal(CAREER_MEDALS.length, 16);
   const store = memStorage();
   const winMission = id => {
     const m = CAMPAIGN_MISSIONS[id];

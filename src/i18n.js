@@ -80,6 +80,17 @@ export const I18N = {
     fundLabel: '初始资金',
     graceLabel: '首波进攻',
     graceOpts: { '0': '立即', '1': '标准', '1.6': '延迟' },
+    mutatorsLabel: '战局规则',
+    seedLabel: '战局种子',
+    seedPlaceholder: '随机种子',
+    copySeedBtn: '🔗 复制战局链接',
+    mutatorOpts: {
+      rich_ore: ['⛏ 富矿×1.5', '全图矿车采矿收益 ×1.50，节奏全面提速'],
+      fast_build: ['⚡ 极速军工', '建筑建造、兵营与工厂产速 ×1.60'],
+      lethal: ['💥 高杀伤', '全部武器伤害 ×1.35，操作与站位决胜瞬间'],
+      no_super: ['🚫 禁超武', '禁用天基离子炮与战术核弹，纯粹装甲博弈'],
+      double_funds: ['💰 双倍资金', '开局全员启动资金翻倍，直奔中后期重装对抗'],
+    },
     modes: {
       rift: ['星核争夺', '占点竞技'],
       campaign: ['剧情战役', '史诗行动'],
@@ -147,6 +158,10 @@ export const I18N = {
       grand_campaign: ['全战区传奇', '通关全部六幕史诗战役（序章 + I–V 幕）'],
       s_legend: ['S 级传奇', '任意战局斩获 S 级统帅评级'],
       survival_5: ['铁壁守望者', '无尽生存模式成功守过第 5 波'],
+      prism_architect: ['光棱大师', '建造蓝军光棱防御塔并赢下战局'],
+      tesla_master: ['磁暴统帅', '指挥红军或磁暴步兵 / 恐怖蜘蛛赢下战局'],
+      storm_commander: ['天象主宰', '在雪原要塞或玄武峡谷动态天象战区赢下遭遇战'],
+      sandbox_architect: ['规则造物主', '启用至少 1 项自定义变异规则并赢下遭遇战'],
     },
     brand: '未来战争',
     topScore: '战况',
@@ -266,6 +281,17 @@ export const I18N = {
     fundLabel: 'STARTING FUNDS',
     graceLabel: 'FIRST WAVE',
     graceOpts: { '0': 'INSTANT', '1': 'STANDARD', '1.6': 'DELAYED' },
+    mutatorsLabel: 'MUTATORS',
+    seedLabel: 'MAP SEED',
+    seedPlaceholder: 'Random Seed',
+    copySeedBtn: '🔗 COPY SEED LINK',
+    mutatorOpts: {
+      rich_ore: ['⛏ Rich Ore ×1.5', 'All ore harvest yield ×1.50 for faster economy'],
+      fast_build: ['⚡ Turbo Build', 'Structure & unit production speed ×1.60'],
+      lethal: ['💥 Lethal ×1.35', 'All weapon damage ×1.35 — sharp micro decides fights'],
+      no_super: ['🚫 No Superweapons', 'Disable Ion Cannon & Nuke — pure tactical combat'],
+      double_funds: ['💰 2× Funds', 'Double starting credits for every commander'],
+    },
     modes: {
       rift: ['STAR RIFT', 'DOMINATION'],
       campaign: ['CAMPAIGN', 'STORY OPS'],
@@ -343,6 +369,10 @@ export const I18N = {
       grand_campaign: ['GRAND MARSHAL', 'Clear all 6 Campaign Operations'],
       s_legend: ['S-RANK LEGEND', 'Earn an S-Rank Commander Rating'],
       survival_5: ['BASTION WARDEN', 'Survive 5 waves in Endless Survival'],
+      prism_architect: ['PRISM ARCHITECT', 'Win a match constructing Allied Prism Towers'],
+      tesla_master: ['TESLA OVERLORD', 'Win a match commanding Soviet forces or Tesla units'],
+      storm_commander: ['STORM COMMANDER', 'Win a skirmish in Arctic Citadel or Basalt Canyon dynamic weather'],
+      sandbox_architect: ['SANDBOX ARCHITECT', 'Win a skirmish with at least 1 Custom Mutator active'],
     },
     brand: 'FUTURE WAR',
     topScore: 'STATUS',
@@ -599,6 +629,17 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   for (const btn of doc.querySelectorAll('.grace-btn[data-grace]')) {
     setText(btn, d.graceOpts[btn.dataset.grace]);
   }
+  // V98 Skirmish Mutators & Seed Share controls
+  for (const btn of doc.querySelectorAll('.mut-btn[data-mut]')) {
+    const entry = d.mutatorOpts?.[btn.dataset.mut];
+    if (entry) {
+      setText(btn, entry[0]);
+      btn.title = entry[1];
+    }
+  }
+  const seedInp = doc.getElementById('seedInput');
+  if (seedInp && d.seedPlaceholder) seedInp.placeholder = d.seedPlaceholder;
+  setText(doc.getElementById('copySeedBtn'), d.copySeedBtn);
 
   // Showcase switcher tabs & drag hint
   for (const btn of doc.querySelectorAll('.sc-btn[data-showcase]')) {

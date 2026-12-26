@@ -161,6 +161,10 @@ export function serializeMatch(match, camera = null) {
     appliedTalents: w.appliedTalents ? clonePlain(w.appliedTalents) : null,
     subFaction: w.subFaction ? clonePlain(w.subFaction) : null,
     autoMacro: w.autoMacro ? clonePlain(w.autoMacro) : null,
+    mutators: Array.isArray(w.mutators) ? [...w.mutators] : [],
+    prodSpeedMul: w.prodSpeedMul || 1,
+    mutatorDmgMul: w.mutatorDmgMul || 1,
+    noSuperweapons: !!w.noSuperweapons,
     overdrivePhase: !!w.overdrivePhase,
     wrecks: clonePlain(w.wrecks || []),
     nextWreckId: w._nextWreckId || 1,
@@ -284,6 +288,10 @@ export function deserializeMatch(snap) {
   if (snap.appliedTalents) w.appliedTalents = clonePlain(snap.appliedTalents);
   if (snap.subFaction) w.subFaction = clonePlain(snap.subFaction);
   if (snap.autoMacro) w.autoMacro = clonePlain(snap.autoMacro);
+  if (Array.isArray(snap.mutators)) w.mutators = [...snap.mutators];
+  if (typeof snap.prodSpeedMul === 'number') w.prodSpeedMul = snap.prodSpeedMul;
+  if (typeof snap.mutatorDmgMul === 'number') w.mutatorDmgMul = snap.mutatorDmgMul;
+  w.noSuperweapons = !!snap.noSuperweapons;
   w.overdrivePhase = !!snap.overdrivePhase;
   if (Array.isArray(snap.wrecks)) w.wrecks = clonePlain(snap.wrecks);
   if (snap.nextWreckId) w._nextWreckId = snap.nextWreckId;

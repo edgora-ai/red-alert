@@ -1139,6 +1139,16 @@ export class Input {
         e.preventDefault?.();
         return;
       }
+      // V99 Alt+F 或逗号 [,] 职业微操：轮询选中空闲生产建筑并自动切换建造页（连按两次或 Shift+, 同步跳镜头）
+      if (((e.altKey && (k === 'f' || e.code === 'KeyF')) || (!e.ctrlKey && !e.metaKey && !e.altKey && (k === ',' || e.code === 'Comma')))
+        && !this.world.observing && !this.world.replaying) {
+        const now = performance.now();
+        const dbl = (now - (this._lastIdleProdKeyT || 0)) < 420;
+        this._lastIdleProdKeyT = now;
+        this.cycleIdleProducer(!!e.shiftKey || dbl);
+        e.preventDefault?.();
+        return;
+      }
       // V47 反引号 ` 或 Shift+Space 切换 0.25x 战术子弹时间指挥模式（单人/战役/遭遇战生效）
       if ((k === '`' || e.code === 'Backquote' || (k === ' ' && e.shiftKey)) && !this.world.observing && !this.world.replaying) {
         this.game.onToggleSlowMo?.();
@@ -1320,11 +1330,18 @@ export class Input {
           document.getElementById('helpPanel')?.classList.toggle('hidden');
           e.preventDefault();
           break;
-        case 'f6': // V95 交互式阵营科技树面板
+        case 'f6': { // V95 交互式阵营科技树面板（有待选战术抉择时优先响应 F6 选项 #2）
+          const opts = w.rewards?.pendingChoice?.options;
+          if (opts?.[1]) {
+            e.preventDefault?.();
+            w.issueCommand(w.localSide, { type: 'pickChoice', id: opts[1].id });
+            break;
+          }
           document.getElementById('helpPanel')?.classList.add('hidden');
           this.game.toggleTechTree?.();
           e.preventDefault();
           break;
+        }
         case 'f2': case 'f3': case 'f4': {
           e.preventDefault?.();
           const idx = Number(k.slice(1)) - 2;
@@ -1336,7 +1353,7 @@ export class Input {
           }
           break;
         }
-        case 'f5': case 'f6': case 'f7': {
+        case 'f5': case 'f7': {
           const opts = w.rewards?.pendingChoice?.options;
           const idx = Number(k.slice(1)) - 5;
           if (opts?.[idx]) {
@@ -1469,6 +1486,41 @@ export class Input {
     }
     this.updateCursorState();
     return true;
+  }
+
+  // V99 职业微操宏快捷键 [,] / [Alt+F]：不打断前线视野轮询空闲产线并切至对应建造页（连按两次或 Shift+, 跳镜定位）
+  cycleIdleProducer(panCamera = false) {
+    const w = this.world;
+    if (!w || w.winner || w.observing || w.replaying) return null;
+    const me = w.localSide;
+    const PRIO = { factory: 0, barracks: 1, yard: 2, radar: 3 };
+    const TAB_OF = { factory: 'vehicles', barracks: 'infantry', yard: 'buildings', radar: 'tech' };
+    const idle = w.buildingsOf(me)
+      .filter(b => !b.dead && Object.hasOwn(PRIO, b.type) && !(b.queue?.length > 0) && !(b.type === 'yard' && w.sides[me]?.placing))
+      .sort((a, b) => PRIO[a.type] - PRIO[b.type] || a.id - b.id);
+    if (!idle.length) {
+      w.messages.push({
+        side: me,
+        text: isEn() ? '✓ All production facilities active — macro on point!' : '✓ 全部产线满负荷运转中！',
+        ttl: 90,
+      });
+      return null;
+    }
+    this._idleProdIdx = ((this._idleProdIdx ?? -1) + 1) % idle.length;
+    const pick = idle[this._idleProdIdx];
+    this.game.selection = new Set([pick.id]);
+    const tab = TAB_OF[pick.type];
+    if (tab && typeof document !== 'undefined') {
+      document.querySelector(`.tab[data-tab="${tab}"]`)?.click();
+    }
+    if (panCamera) {
+      this.cam.x = pick.x;
+      this.cam.y = pick.y;
+      this.game.userCam = true;
+    }
+    this.sound?.play?.({ type: 'select', heavy: true });
+    this.updateCursorState();
+    return pick;
   }
 
   // 光标状态：攻击移动/巡逻/指向敌人时用红色攻击光标；超武/技能瞄准用十字光标

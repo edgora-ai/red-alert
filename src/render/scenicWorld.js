@@ -720,7 +720,7 @@ export class ScenicWorld {
       for (let s = 0; s < 3; s++) {
         const nxt = new THREE.Vector3(
           cur.x + Math.cos(ang) * (1.2 + Math.random() * 0.7),
-          Math.max(0.2, cur.y - (1.8 + Math.random() * 1.1)),
+          Math.max(baseGy + 0.2, cur.y - (1.8 + Math.random() * 1.1)),
           cur.z + Math.sin(ang) * (1.2 + Math.random() * 0.7),
         );
         stretchSeg(cur, nxt, 0.036, 0xe8faff, 0.85);
@@ -1034,9 +1034,31 @@ export class ScenicWorld {
       }
     }
     const inBlizzard = (this.world?.blizzardTicks || 0) > 0;
+    const inIonStorm = (this.world?.ionStormTicks || 0) > 0;
     if (this.r.scene?.fog && this._baseFogDensity) {
-      const targetFog = this._baseFogDensity * (inBlizzard ? 1.38 : 1);
+      const targetFog = this._baseFogDensity * (inBlizzard ? 1.38 : inIonStorm ? 1.18 : 1);
       this.r.scene.fog.density += (targetFog - this.r.scene.fog.density) * Math.min(1, dt * 2.5);
+    }
+    // V97 峡谷离子风暴 3D 大气闪电与浮升紫青电火花
+    if (inIonStorm && dt > 0) {
+      this._ionBoltT = (this._ionBoltT ?? 0.4) - dt;
+      if (this._ionBoltT <= 0) {
+        this._ionBoltT = 2.1 + Math.random() * 1.6;
+        this.triggerLightning?.(cam.x + (Math.random() - 0.5) * 18, cam.y + (Math.random() - 0.5) * 18);
+      }
+      this._ionSparkT = (this._ionSparkT ?? 0) - dt;
+      if (this._ionSparkT <= 0) {
+        this._ionSparkT = 0.065;
+        const ix = cam.x + (Math.random() - 0.5) * 24, iz = cam.y + (Math.random() - 0.5) * 24;
+        if (isSeen(ix, iz)) {
+          this.r.particles?.spawn?.({
+            layer: 'spark', x: ix, y: heightAt(ix, iz) + 0.4 + Math.random() * 2.2, z: iz,
+            vx: (Math.random() - 0.5) * 1.4, vy: 1.4 + Math.random() * 1.6, vz: (Math.random() - 0.5) * 1.4,
+            life: 0.55 + Math.random() * 0.35, size: 0.14, sizeEnd: 0.03,
+            col0: 0xb68aff, col1: 0x56f0ff, alpha: 0.92,
+          });
+        }
+      }
     }
     if (dt > 0 && (this.weatherFxT -= dt) <= 0) {
       this.weatherFxT = inBlizzard ? 0.022 : this.weather === 'snow' ? 0.045 : this.weather === 'rain' ? 0.06 : 0.18;
