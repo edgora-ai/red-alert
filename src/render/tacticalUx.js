@@ -2,7 +2,7 @@
 // 1. resolveSmartIntent：悬停上下文智能战术意图判定（引爆油料/打断蓄力/侧背暴击/电弧焊修/修桥/打捞/进驻/登艇/清楼/破甲集火）
 // 2. computeCounterAdvisor：基于己方真实可见视野的实时动态战术反制建议（严禁迷雾透视！）
 
-import { T, UNITS, BUILDINGS, WEAPONS, DAMAGE_MULT, ECON, HERO_SKILLS } from '../config.js';
+import { T, UNITS, BUILDINGS, WEAPONS, DAMAGE_MULT, ECON, HERO_SKILLS, TICK_RATE } from '../config.js';
 import { bridgeAt } from '../sim/terrainOps.js';
 import { canUnitGarrison, canUnitEmbark } from '../sim/garrison.js';
 import { visibleToPlayer } from '../sim/visibility.js';
@@ -127,6 +127,15 @@ export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = 
         };
       }
     }
+    // V181 敌方铁幕保护预警（-70% 减伤）：优先提醒玩家切目标，避免把高冷却爆发浪费在铁幕上
+    if ((picked.ironCurtain || 0) > 0) {
+      const sec = Math.ceil(picked.ironCurtain / TICK_RATE);
+      return {
+        kind: 'ironShielded', cursor: 'attack', tone: 'amber', icon: '🛡',
+        label: en ? `Iron Curtain (-70% DMG · ${sec}s)` : `敌方铁幕减伤（-70% · ${sec}s）`,
+        sub: en ? 'Switch targets or wait out shield' : '建议转火其他目标或待铁幕结束再集火',
+      };
+    }
     if (def?.armor === 'heavy' && !def.fly) {
       const armed = selectedUnits.filter(u => u.weapon && u.type !== 'falcon');
       if (armed.length) {
@@ -151,6 +160,15 @@ export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = 
         sub: en ? 'Focus fire during armor break' : '趁破甲窗口全军集火秒杀',
       };
     }
+    // V181 目标处于 EMP/磁暴瘫痪窗口（且未选工程兵劫车）：提示免费集火输出
+    if ((picked.stun || 0) > 0 && !(hasEng && isHijackableChassis(world, me, picked))) {
+      const sec = Math.ceil(picked.stun / TICK_RATE);
+      return {
+        kind: 'empTarget', cursor: 'attack', tone: 'cyan', icon: '⚡',
+        label: en ? `EMP Stunned (${sec}s) — Free Fire!` : `EMP 瘫痪（${sec}s）· 免费输出!`,
+        sub: en ? 'Target cannot fire or dodge' : '敌方无法反击与机动，全军趁机集火',
+      };
+    }
     // V143 静默停火伏击提示：悬停敌军确认右键点名可打破静默执行伏击/集火
     const holdFireUnits = selectedUnits.filter(u => u.weapon && u.holdFire);
     if (holdFireUnits.length) {
@@ -163,6 +181,16 @@ export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = 
         sub: en ? 'Right-click overrides Hold-Fire for this target' : '右键点名即刻开火，其余目标保持静默',
       };
     }
+  }
+
+  // 4.5 V181 敌方防御炮塔处于 EMP 瘫痪状态 → 提示炮塔离线免费强拆窗口
+  if (picked && picked.kind === 'building' && world.hostile(me, picked.side) && picked.weapon && (picked.stun || 0) > 0 && hasWeapon) {
+    const sec = Math.ceil(picked.stun / TICK_RATE);
+    return {
+      kind: 'empTarget', cursor: 'attack', tone: 'cyan', icon: '⚡',
+      label: en ? `Turret EMP Offline (${sec}s)` : `敌塔 EMP 瘫痪（${sec}s）· 趁机强拆`,
+      sub: en ? 'Defense disabled — push & destroy!' : '防御塔火力已离线，立即推进拔除',
+    };
   }
 
   // 5. 工程师战地焊修受损友军载具 / 建筑
