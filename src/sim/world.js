@@ -269,6 +269,11 @@ export class World {
       }
     }
     this.alerts.push({ x: target.x, y: target.y, ttl: 75, max: 75, side: target.side });
+    // V94: 隐身单位（狙击手/幻影坦克）偷袭留痕，供 AI 触发卫星扫描反隐与快反侦察清剿（纯确定性，无作弊视野）
+    if (src && src.kind === 'unit' && UNITS[src.type]?.stealth) {
+      this.lastStealthAlert ??= {};
+      this.lastStealthAlert[target.side] = { x: src.x, y: src.y, tick: this.tickCount };
+    }
     if (target.side !== this.humanSide) return;
     if (this.tickCount - (this.lastAlarmTick ?? -999) < 110) return;
     this.lastAlarmTick = this.tickCount;
@@ -560,11 +565,30 @@ export class World {
     const item = this.sides[side].placing;
     if (!item || this.winner) return false;
     const buildings = this.buildingsOf(side);
-    const yard = buildings.find(b => b.type === 'yard') || buildings[0];
-    if (!yard) return false;
+    const yards = buildings.filter(b => b.type === 'yard');
     const def = BUILDINGS[item];
     const isRefinery = !!def?.refinery;
     const isDefense = !!def?.defense;
+    // V94: 多基地（自然分矿）时，新精炼厂自动落户矿厂最少且富矿最多的分矿建造厂旁！
+    let yard = yards[0] || buildings[0];
+    if (isRefinery && yards.length > 1) {
+      const refs = buildings.filter(b => this.buildingDef(b)?.refinery);
+      let bestScore = -Infinity;
+      for (const y of yards) {
+        const localRefs = refs.filter(r => dist(r.x, r.y, y.x, y.y) <= 16).length;
+        let oreCnt = 0;
+        const x0 = Math.max(0, Math.floor(y.x) - 14), x1 = Math.min(this.w - 1, Math.floor(y.x) + 14);
+        const y0 = Math.max(0, Math.floor(y.y) - 14), y1 = Math.min(this.h - 1, Math.floor(y.y) + 14);
+        for (let ty = y0; ty <= y1; ty += 2) {
+          for (let tx = x0; tx <= x1; tx += 2) {
+            if (this.tileAt(tx, ty) === T.ORE) oreCnt++;
+          }
+        }
+        const sc = oreCnt - localRefs * 24;
+        if (sc > bestScore) { bestScore = sc; yard = y; }
+      }
+    }
+    if (!yard) return false;
     const oreHint = isRefinery ? findNearestOre(this, yard.x, yard.y) : null;
     const foe = isDefense ? (this.opponents(side, 'building')[0] || { x: this.w * 0.5, y: this.h * 0.5 }) : null;
     let fdx = 0, fdy = 0;
