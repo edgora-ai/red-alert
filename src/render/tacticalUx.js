@@ -2,12 +2,14 @@
 // 1. resolveSmartIntent：悬停上下文智能战术意图判定（引爆油料/打断蓄力/侧背暴击/电弧焊修/修桥/打捞/进驻/登艇/清楼/破甲集火）
 // 2. computeCounterAdvisor：基于己方真实可见视野的实时动态战术反制建议（严禁迷雾透视！）
 
-import { T, UNITS, BUILDINGS, WEAPONS, DAMAGE_MULT, ECON } from '../config.js';
+import { T, UNITS, BUILDINGS, WEAPONS, DAMAGE_MULT, ECON, HERO_SKILLS } from '../config.js';
 import { bridgeAt } from '../sim/terrainOps.js';
 import { canUnitGarrison, canUnitEmbark } from '../sim/garrison.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { canHijackTarget, isHijackableChassis, canCombatUnitScrap } from '../sim/tricks.js';
 import { effectiveRange } from '../sim/combat.js';
+import { isMineVisibleTo, MINE_RULES } from '../sim/mines.js';
+import { locItemName } from '../i18n.js';
 
 // V86 选中部队对悬停敌军的实时克制/跳弹/防空倍率评估（纯函数，支持双语零中文泄漏）
 export function evaluateSquadMatchup(world, selectedUnits, target, opts = {}) {
@@ -149,6 +151,18 @@ export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = 
         sub: en ? 'Focus fire during armor break' : '趁破甲窗口全军集火秒杀',
       };
     }
+    // V143 静默停火伏击提示：悬停敌军确认右键点名可打破静默执行伏击/集火
+    const holdFireUnits = selectedUnits.filter(u => u.weapon && u.holdFire);
+    if (holdFireUnits.length) {
+      const cloakedMirage = holdFireUnits.some(u => u.type === 'mirage' && !(u.cloak > 0));
+      return {
+        kind: 'holdFireStrike', cursor: 'attack', tone: cloakedMirage ? 'gold' : 'cyan', icon: '🔇',
+        label: cloakedMirage
+          ? (en ? 'Ambush Strike · 150% Crit!' : '破隐伏击一击 · 150% 暴击!')
+          : (en ? 'Manual Focus-Fire (Hold-Fire)' : '手动点名集火（静默停火态）'),
+        sub: en ? 'Right-click overrides Hold-Fire for this target' : '右键点名即刻开火，其余目标保持静默',
+      };
+    }
   }
 
   // 5. 工程师战地焊修受损友军载具 / 建筑
@@ -243,15 +257,27 @@ export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = 
     };
   }
 
-  // 8.5 V119 作战单位悬停友军单位 → 绑定动态伴随护航守卫（矿车/基地车/英雄/旗舰）
+  // 8.5 V119+V143 作战单位悬停友军单位 → 绑定动态伴随护航守卫（矿车/基地车/英雄/旗舰）
   if (picked && picked.kind === 'unit' && world.allied(me, picked.side)
     && selectedUnits.some(u => u.weapon && u.id !== picked.id)) {
-    const vName = en ? (UNITS[picked.type]?.nameEn || picked.type) : (UNITS[picked.type]?.name || picked.type);
+    const vName = locItemName(picked.type, UNITS[picked.type]?.name || picked.type, en);
     return {
       kind: 'escort', cursor: 'special', tone: 'cyan', icon: '🛡',
-      label: en ? 'Escort & Guard Ally' : `动态护航：${vName}`,
+      label: en ? `Escort & Guard ${vName}` : `动态护航：${vName}`,
       sub: en ? 'Follows ally & intercepts incoming threats within 8.5 tiles' : '全程贴身护航并在 8.5 格内自动拦截来敌',
     };
+  }
+
+  // 8.8 V143 工程师悬停已侦测到的敌方潜伏地雷 → 安全排雷 (+$50) 意图预览
+  if (!picked && hasEng && Number.isFinite(wx) && Number.isFinite(wy) && Array.isArray(world.mines) && world.mines.length) {
+    const mine = world.mines.find(m => world.hostile(me, m.side) && isMineVisibleTo(world, m, me) && Math.hypot(m.x - wx, m.y - wy) <= 1.8);
+    if (mine) {
+      return {
+        kind: 'disarmMine', cursor: 'special', tone: 'green', icon: '🔧',
+        label: en ? `Disarm Enemy Mine (+$${MINE_RULES.disarmBounty})` : `安全拆除敌方地雷 (+$${MINE_RULES.disarmBounty})`,
+        sub: en ? 'Engineer sweeps mines safely within 2.6 tiles' : '工程师靠近 2.6 格自动安全排雷并回收军费',
+      };
+    }
   }
 
   // 9. 工程师抢修断桥 / 攻击移动炸毁完整大桥
@@ -518,6 +544,46 @@ export function computePlacementSynergy(world, side, item, tx, ty) {
     oreLink,
     overchargeLinks,
   };
+}
+
+// V146 选中英雄被动光环、工程师 2.6 格排雷光环与悬停 [W] 旗舰大招射程预览环（纯函数，零 DOM 依赖）
+export function computeHeroAuraAndSkillRings(world, e, hoverSkillBtn = false, showSapperRing = true) {
+  if (!world || !e || e.dead || e.kind !== 'unit' || e.side !== world.localSide) return [];
+  const rings = [];
+  const def = UNITS[e.type];
+  if (def?.auraRadius > 0) {
+    rings.push({
+      kind: 'aura',
+      r: def.auraRadius,
+      color: e.type === 'volkov' ? 0xff8a4c : 0x59e9ff,
+      op: 0.42,
+      fillOp: 0.028,
+    });
+  }
+  if (def?.capture && (showSapperRing || (world.mines || []).some(m => world.hostile(e.side, m.side) && isMineVisibleTo(world, m, e.side) && Math.hypot(m.x - e.x, m.y - e.y) <= 10))) {
+    rings.push({
+      kind: 'sapper',
+      r: MINE_RULES.disarmRadius,
+      color: 0x4effb4,
+      op: 0.42,
+      fillOp: 0.025,
+    });
+  }
+  const spec = HERO_SKILLS[e.type];
+  if (spec && hoverSkillBtn) {
+    const r = spec.range || spec.radius || (spec.bombs && spec.step ? +(spec.bombs * spec.step).toFixed(2) : (spec.ramRadius || 0));
+    if (r > 0) {
+      const ready = !(e.skillCd > 0) && !(e.stun > 0);
+      rings.push({
+        kind: 'heroSkill',
+        r,
+        color: ready ? 0xffd858 : 0x8eaac4,
+        op: ready ? 0.68 : 0.32,
+        fillOp: ready ? 0.055 : 0.015,
+      });
+    }
+  }
+  return rings;
 }
 
 // V127 悬停实体实时 3D 火力射程 / 维修圈 / 油料爆破圈计算器（严守战争迷雾，纯函数零 DOM 依赖）

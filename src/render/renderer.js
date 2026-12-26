@@ -10,7 +10,7 @@ import { entityOnHighGround } from '../sim/terrainOps.js';
 import { cargoUsed } from '../sim/garrison.js';
 import { isMineVisibleTo } from '../sim/mines.js';
 import { PING_KINDS } from '../sim/teamplay.js';
-import { computePlacementSynergy, computeHoverRangeVisual } from './tacticalUx.js';
+import { computePlacementSynergy, computeHoverRangeVisual, computeHeroAuraAndSkillRings } from './tacticalUx.js';
 import {
   EXHAUST_PROFILE, trackStyleForTile, pickUnitBark, makeArchedBirdWingGeometry,
   StartledFlockSystem, ShellCasingSystem, WaterRippleSystem,
@@ -5482,7 +5482,7 @@ export class Renderer {
       } else if (f.type === 'text') {
         // V55 战斗飘字严守战争迷雾 + 去重 + 局部(5.8格≤2)与全屏(≤3)上限，彻底告别交火叠罗汉与迷雾透视！
         const ttx = Math.floor(f.x), tty = Math.floor(f.y);
-        const textSeen = w.spectating || (f.side && w.allied(w.localSide, f.side))
+        const textSeen = w.spectating || w.replaying || (f.side && w.allied(w.localSide, f.side))
           || (w.inBounds(ttx, tty) && w.fog[w.idx(ttx, tty)] === 2);
         if (!textSeen) {
           if (f._mesh) f._mesh.visible = false;
@@ -6846,6 +6846,12 @@ export class Renderer {
         specs.push({ x: e.x, y: e.y, h: groundY, r: range, color: onHigh ? 0x7ef7b2 : e.sieged ? 0xffc94d : 0x5eeeff, op: e.sieged ? 0.42 : 0.28, fillOp: e.sieged ? 0.022 : 0.010 });
         if (wep.minRange > 0) {
           specs.push({ x: e.x, y: e.y, h: groundY, r: wep.minRange, color: 0xff8a4c, op: 0.36, fillOp: 0 });
+        }
+      }
+      if (e.kind === 'unit') {
+        const pureSapper = selList.length > 0 && selList.every(x => x.kind === 'unit' && UNITS[x.type]?.capture);
+        for (const hr of computeHeroAuraAndSkillRings(w, e, !!game.hoverHeroSkill, pureSapper)) {
+          specs.push({ x: e.x, y: e.y, h: groundY, r: hr.r, color: hr.color, op: hr.op, fillOp: hr.fillOp });
         }
       }
       if (specs.length >= 16) break;
