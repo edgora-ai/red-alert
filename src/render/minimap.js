@@ -273,11 +273,86 @@ export function resolveMinimapHoverLabel(world, wx, wy, en = isEn()) {
     }
   }
 
+  // 3.5 V252 实时视野内可打捞战地残骸（严守迷雾：仅实时视野 fog===2 或上帝视角显示）
+  if (Array.isArray(world.wrecks)) {
+    for (const wk of world.wrecks) {
+      const wtx = Math.floor(wk.x), wty = Math.floor(wk.y);
+      const vis = isObs || world.noFog || (world.inBounds?.(wtx, wty) && (world.fog?.[world.idx(wtx, wty)] ?? 0) === 2);
+      if (!vis) continue;
+      if (Math.hypot(wk.x - wx, wk.y - wy) <= 3.0) {
+        return en
+          ? `⚙ Salvage Wreck ($${wk.value || 180} · Scrap Refit)`
+          : `⚙ 战地残骸（$${wk.value || 180} · 废料改装）`;
+      }
+    }
+  }
+
   // 4. 可见战略矿脉区
   if (explored && world.tileAt(tx, ty) === T.ORE) {
     return en ? '⛏ Rich Ore Field' : '⛏ 战略矿脉区';
   }
   return null;
+}
+
+// V252 纯函数：收集小地图受袭/濒危友方矿车求救信标（严守阵营隔离，绝不泄露敌方采矿车状态）
+export function collectMinimapHarvesterDistress(w) {
+  const out = [];
+  if (!w?.entities) return out;
+  const fullVis = hasFullVision(w);
+  const obsPov = (w.spectating || w.replaying) && w.observerVision && w.sides?.[w.observerVision] ? w.observerVision : null;
+  for (const h of w.entities.values()) {
+    if (h.dead || h.kind !== 'unit' || h.type !== 'harvester') continue;
+    if (!fullVis) {
+      const pov = obsPov || w.localSide;
+      if (!w.allied?.(pov, h.side)) continue;
+    }
+    const underAttack = (h.flash || 0) > 0 || (Number.isFinite(h.lastHitTick) && (w.tickCount - h.lastHitTick) <= 60);
+    const critical = h.hp < h.maxHp * 0.65;
+    if (!underAttack && !critical) continue;
+    out.push({
+      id: h.id,
+      side: h.side,
+      x: h.x,
+      y: h.y,
+      hpPct: Math.max(0, Math.min(1, h.hp / Math.max(1, h.maxHp))),
+      underAttack,
+      critical,
+    });
+  }
+  return out;
+}
+
+// V252 纯函数：收集小地图战术烟雾掩体（严守战争迷雾，敌方未侦察烟雾绝不透视）
+export function collectMinimapSmokeClouds(w) {
+  const out = [];
+  if (!w || !Array.isArray(w.smokeClouds)) return out;
+  const fullVis = hasFullVision(w);
+  const obsPov = (w.spectating || w.replaying) && w.observerVision && w.sides?.[w.observerVision] ? w.observerVision : null;
+  const pov = obsPov || w.localSide;
+  for (const sc of w.smokeClouds) {
+    if ((sc.ttl || 0) <= 0) continue;
+    const tx = Math.floor(sc.x), ty = Math.floor(sc.y);
+    const allied = !!(sc.side && w.allied?.(pov, sc.side));
+    const vis = fullVis || allied || (w.inBounds?.(tx, ty) && (w.fog?.[w.idx(tx, ty)] ?? 0) === 2);
+    if (!vis) continue;
+    out.push({ x: sc.x, y: sc.y, r: sc.r || 3.4, side: sc.side, ttl: sc.ttl });
+  }
+  return out;
+}
+
+// V252 纯函数：收集小地图实时视野内可打捞战地残骸（严守战争迷雾，仅实时视野 fog===2 或上帝视角显示）
+export function collectMinimapWrecks(w) {
+  const out = [];
+  if (!w || !Array.isArray(w.wrecks)) return out;
+  const fullVis = hasFullVision(w);
+  for (const wk of w.wrecks) {
+    if ((wk.ttl || 0) <= 0) continue;
+    const tx = Math.floor(wk.x), ty = Math.floor(wk.y);
+    const vis = fullVis || (w.inBounds?.(tx, ty) && (w.fog?.[w.idx(tx, ty)] ?? 0) === 2);
+    if (!vis) continue;
+    out.push({ id: wk.id, x: wk.x, y: wk.y, value: wk.value || 180, unitType: wk.unitType });
+  }
+  return out;
 }
 
 // V239 纯函数：收集小地图超级武器充能/就绪雷达信标（复用防穿雾 3D 光柱规则，<=25s 或 READY 标亮 ⚡/☢）
@@ -901,6 +976,71 @@ export class Minimap {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(sb.glyph, sx, sy + 0.4);
+      }
+      ctx.restore();
+    }
+
+    // V252: 战术烟雾掩体 + 实时视野可打捞战地残骸 + 受袭/濒危友方矿车求救菱标（严守战争迷雾）
+    const smokeClouds = collectMinimapSmokeClouds(w);
+    if (smokeClouds.length) {
+      ctx.save();
+      for (const sc of smokeClouds) {
+        const sx = sc.x * s, sy = sc.y * s;
+        const rad = Math.max(4.5, sc.r * s);
+        ctx.beginPath();
+        ctx.arc(sx, sy, rad, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(196, 224, 242, 0.22)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(210, 238, 255, 0.78)';
+        ctx.setLineDash([2.5, 2]);
+        ctx.lineWidth = 1.15;
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    const visWrecks = collectMinimapWrecks(w);
+    if (visWrecks.length) {
+      ctx.save();
+      for (const wk of visWrecks) {
+        const wx0 = wk.x * s, wy0 = wk.y * s;
+        ctx.save();
+        ctx.translate(wx0, wy0);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = '#ffb838';
+        ctx.strokeStyle = '#241406';
+        ctx.lineWidth = 0.9;
+        ctx.fillRect(-2.1, -2.1, 4.2, 4.2);
+        ctx.strokeRect(-2.1, -2.1, 4.2, 4.2);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    const harvSos = collectMinimapHarvesterDistress(w);
+    if (harvSos.length) {
+      const nowH = performance.now() * 0.001;
+      ctx.save();
+      for (const hs of harvSos) {
+        const hx = hs.x * s, hy = hs.y * s;
+        const phase = (nowH * (hs.underAttack ? 2.6 : 1.5)) % 1;
+        ctx.beginPath();
+        ctx.arc(hx, hy, 3.2 + phase * 8.5, 0, Math.PI * 2);
+        ctx.strokeStyle = hs.underAttack ? '#ff4a38' : '#ffb838';
+        ctx.globalAlpha = (1 - phase) * 0.92;
+        ctx.lineWidth = hs.underAttack ? 1.6 : 1.2;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.save();
+        ctx.translate(hx, hy);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = hs.underAttack ? '#ff4a38' : '#ffb838';
+        ctx.strokeStyle = '#fff3b0';
+        ctx.lineWidth = 1.15;
+        ctx.fillRect(-2.7, -2.7, 5.4, 5.4);
+        ctx.strokeRect(-2.7, -2.7, 5.4, 5.4);
+        ctx.restore();
       }
       ctx.restore();
     }
