@@ -26,6 +26,7 @@ export function collectDistinctAlerts(alerts, pred = () => true, mergeDist = 10,
 }
 
 export const DEFENSE_TURRET_TYPES = new Set(['laser', 'prism_tower', 'tesla', 'railgun', 'sam']);
+export const STRATEGIC_LANDMARK_TYPES = new Set(['derrick', 'uplink', 'hospital', 'bridge_hut', 'outpost']);
 
 export class Input {
   constructor(game, canvas, world, camera, sound, renderer) {
@@ -160,6 +161,35 @@ export class Input {
     this.game.markers?.push?.({ x: wx, y: wy, type: 'attack', ttl: 30, max: 30 });
     this.sound?.play?.({ type: 'order' });
     return true;
+  }
+
+  // V233 Alt+L 战略地标巡检宏操（油井/科技卫星站/野战医院/桥梁维修屋/前沿补给站）：优先定位未占领的中立或敌控可见地标，Shift+Alt+L 仅筛选未占领地标
+  cycleStrategicLandmarks(uncapturedOnly = false) {
+    const w = this.world;
+    if (!w || w.winner) return null;
+    const me = w.localSide;
+    const list = [];
+    for (const e of w.entities.values()) {
+      if (!e || e.dead || e.kind !== 'building' || !STRATEGIC_LANDMARK_TYPES.has(e.type)) continue;
+      if (!visibleToPlayer(w, e)) continue;
+      if (uncapturedOnly && e.side !== 'neutral' && !w.hostile(me, e.side)) continue;
+      list.push(e);
+    }
+    if (!list.length) return null;
+    const rank = (b) => (b.side === 'neutral' ? 0 : w.hostile(me, b.side) ? 1 : 2);
+    list.sort((a, b) => rank(a) - rank(b) || (a.id - b.id));
+    const curIdx = list.findIndex(b => b.id === this._lastLandmarkId);
+    const target = list[(curIdx + 1) % list.length];
+    this._lastLandmarkId = target.id;
+    if (this.cam) {
+      this.game.userCam = true;
+      this.cam.x = target.x;
+      this.cam.y = target.y;
+    }
+    const pingColor = target.side === 'neutral' ? '#ffe066' : w.hostile(me, target.side) ? '#ff6b52' : '#58f7b2';
+    this.game.minimap?.pingFocus?.(target.x, target.y, pingColor);
+    this.sound?.play?.({ type: 'select', heavy: false });
+    return target;
   }
 
   // V229 Alt+T 全选防线炮塔（默认优选在线塔点亮全防线 3D 覆盖圈并支持右键集火；Shift+Alt+T 筛选受损或断电/瘫痪塔）
@@ -1537,6 +1567,12 @@ export class Input {
         const dbl = (now - (this._lastTurretKeyT || 0)) < 420;
         this._lastTurretKeyT = now;
         this.selectDefenseTurrets(!!e.shiftKey, dbl || !!e.shiftKey);
+        e.preventDefault?.();
+        return;
+      }
+      // V233 Alt+L 战略地标巡检（中立油井/科技卫星站/野战医院/桥梁维修屋优先，Shift+Alt+L 专看未占领地标；支持观战/回放）
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'l' || e.code === 'KeyL')) {
+        this.cycleStrategicLandmarks(!!e.shiftKey);
         e.preventDefault?.();
         return;
       }

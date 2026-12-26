@@ -378,6 +378,60 @@ function reticleTexture() {
   return tex;
 }
 
+// V233: 己方作战单位 3D 战术姿态微章解析（静默停火 holdFire 优先于 固守阵地 hold，严守战争迷雾绝不泄露敌军姿态）
+export function resolveUnitStanceBadge(e, w) {
+  if (!e || e.dead || e.kind !== 'unit' || !e.weapon) return null;
+  const isObs = !!(w?.spectating || w?.replaying);
+  const pov = isObs && w?.observerVision && w?.sides?.[w.observerVision] ? w.observerVision : w?.localSide;
+  const canSee = (isObs && !w?.observerVision) || (w?.allied ? w.allied(pov, e.side) : e.side === pov);
+  if (!canSee) return null;
+  if (e.holdFire) return 'holdFire';
+  if (e.stance === 'hold') return 'hold';
+  return null;
+}
+
+// V232: 超级武器打击后持续 3D 核辐射余辉场 / 离子化残能场配置（池化复用共享几何体，零显存泄漏）
+export const SUPER_AFTERMATH_CONFIG = {
+  nuke: { duration: 22, innerHex: 0x7cff52, outerHex: 0x26e668, ringHex: 0xc8ff48, emberCol0: 0xd8ff78, emberCol1: 0x22d958, radiusMul: 0.92, sparkRate: 0.14 },
+  ion:  { duration: 18, innerHex: 0x62f6ff, outerHex: 0x1b8cff, ringHex: 0xcafbff, emberCol0: 0xffffff, emberCol1: 0x2ae6ff, radiusMul: 0.88, sparkRate: 0.12 },
+};
+export function createSuperAftermathState(kind, x, y, r = 4.2) {
+  const cfg = SUPER_AFTERMATH_CONFIG[kind];
+  if (!cfg) return null;
+  return {
+    kind,
+    x,
+    y,
+    r: Math.max(2.2, (r || 4.2) * cfg.radiusMul),
+    age: 0,
+    duration: cfg.duration,
+    sparkT: 0,
+    cfg,
+  };
+}
+
+// V231: 重型悬停/旋翼飞行器（武装炮艇/空天航母/基洛夫）3D 地面下洗尘环与水面喷雾浪环参数（生态地形自适应）
+export const DOWNWASH_AIRCRAFT = {
+  gunship: { interval: 0.14, radius: 1.35, puffs: 4, speed: 2.4, rippleMax: 2.45, rippleAlpha: 0.46, puffSize: 0.24, puffEnd: 0.68 },
+  carrier: { interval: 0.16, radius: 2.15, puffs: 5, speed: 3.1, rippleMax: 3.45, rippleAlpha: 0.56, puffSize: 0.34, puffEnd: 0.96 },
+  kirov:   { interval: 0.20, radius: 1.85, puffs: 4, speed: 2.3, rippleMax: 2.95, rippleAlpha: 0.48, puffSize: 0.30, puffEnd: 0.88 },
+};
+export function computeAircraftDownwashSpec(type, overWater = false, mapId = 'plains') {
+  const base = DOWNWASH_AIRCRAFT[type];
+  if (!base) return null;
+  if (overWater) {
+    return { ...base, overWater: true, ripple: true, col0: 0xeafcff, col1: 0x60c8e8, alpha: 0.54 };
+  }
+  const palette = mapId === 'arctic'
+    ? { col0: 0xf0f8ff, col1: 0xaac8e2, alpha: 0.48 }
+    : (mapId === 'canyon' || mapId === 'basin')
+      ? { col0: 0xe2c79f, col1: 0x9b7a52, alpha: 0.42 }
+      : mapId === 'urban'
+        ? { col0: 0xc2c6cc, col1: 0x686e76, alpha: 0.38 }
+        : { col0: 0xd6cab0, col1: 0x887d68, alpha: 0.40 };
+  return { ...base, overWater: false, ripple: false, ...palette };
+}
+
 // V228: 全防御炮塔夜战/黄昏/雨雾探照灯支持列表（补齐光棱塔与防空导弹阵地）与配色解析
 export const SEARCHLIGHT_TURRET_TYPES = new Set(['laser', 'railgun', 'tesla', 'prism_tower', 'sam', 'bunker_civ']);
 export function resolveSearchlightColor(type, side, faction) {
@@ -2517,6 +2571,40 @@ export class Renderer {
           rec.airShadow.userData.tether.visible = showTether;
           if (showTether) rec.airShadow.userData.tether.scale.set(1, altGap, 1);
         }
+        // V231 重型悬停/旋翼飞行器 3D 地面旋翼下洗尘环与水面径向喷雾浪环（池化粒子+水波纹零分配）
+        if (dt > 0 && DOWNWASH_AIRCRAFT[e.type] && (rec.downwashT = (rec.downwashT ?? 0) - dt) <= 0) {
+          const overWater = w.tileAt(Math.floor(e.x), Math.floor(e.y)) === T.WATER;
+          const dw = computeAircraftDownwashSpec(e.type, overWater, w.mapId);
+          if (dw) {
+            rec.downwashT = dw.interval;
+            if (dw.ripple) {
+              this.waterRipples?.spawn?.(e.x, e.y, dw.radius * 0.42, dw.rippleMax, 1.35, dw.rippleAlpha);
+            }
+            const baseAng = this.animTime * 2.6 + e.id * 1.13;
+            for (let k = 0; k < dw.puffs; k++) {
+              const a = baseAng + (k / dw.puffs) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
+              const startR = dw.radius * (0.28 + Math.random() * 0.22);
+              const spd = dw.speed * (0.82 + Math.random() * 0.34);
+              this.particles?.spawn?.({
+                layer: 'smoke',
+                x: e.x + Math.cos(a) * startR,
+                y: (overWater ? 0.14 : groundY + 0.14),
+                z: e.y + Math.sin(a) * startR,
+                vx: Math.cos(a) * spd,
+                vy: overWater ? (0.48 + Math.random() * 0.42) : (0.28 + Math.random() * 0.32),
+                vz: Math.sin(a) * spd,
+                life: overWater ? 0.46 : 0.56,
+                size: dw.puffSize,
+                sizeEnd: dw.puffEnd,
+                col0: dw.col0,
+                col1: dw.col1,
+                alpha: dw.alpha,
+                drag: 2.3,
+                grav: overWater ? -1.4 : 0.08,
+              });
+            }
+          }
+        }
       }
       // PR #35+V120 防御塔低电/EMP停摆 或 建筑手动断电待机 3D 警示闪电标牌（动态避让血条高度）
       if (e.kind === 'building' && (e.weapon || e.poweredOff)) {
@@ -2576,6 +2664,36 @@ export class Renderer {
           }
         } else if (rec.repairIcon) {
           rec.repairIcon.visible = false;
+        }
+      }
+      // V233 作战单位 3D 姿态微章（静默停火 🔇 琥珀准星斜杠 / 固守阵地 🛡 天青盾徽，零文字刷屏、共享纹理零泄漏）
+      if (e.kind === 'unit' && typeof document !== 'undefined') {
+        const stBadge = resolveUnitStanceBadge(e, w);
+        if (stBadge) {
+          const tex = this._getStanceBadgeTex(stBadge);
+          if (!rec.stanceIcon) {
+            const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
+            sp.scale.set(0.50, 0.50, 1);
+            sp.renderOrder = 23;
+            rec.group.add(sp);
+            rec.stanceIcon = sp;
+            rec.stanceKind = stBadge;
+          } else if (rec.stanceKind !== stBadge) {
+            rec.stanceIcon.material.map = tex;
+            rec.stanceIcon.material.needsUpdate = true;
+            rec.stanceKind = stBadge;
+          }
+          const barShown = e.hp < e.maxHp - 0.5 || this.game?.selection?.has(e.id);
+          const bob = Math.sin(this.animTime * 4.2 + e.id * 1.1) * 0.035;
+          rec.stanceIcon.visible = true;
+          rec.stanceIcon.scale.set(0.44, 0.44, 1);
+          // 居于血条与状态微章右侧边缘，绝不与 🔇HOLD 芯片或血条堆叠遮挡
+          rec.stanceIcon.position.set(Math.max(0.76, rec.r * 0.94), rec.topY + (barShown ? 0.58 : 0.46) + bob, 0);
+          rec.stanceIcon.material.opacity = stBadge === 'holdFire'
+            ? (0.84 + 0.16 * Math.sin(this.animTime * 5.2 + e.id))
+            : 0.90;
+        } else if (rec.stanceIcon) {
+          rec.stanceIcon.visible = false;
         }
       }
       // PR #37+V85 生产中己方/友军/观战建筑 3D 顶置全息进度浮条（低电闪橙 ⚡ 减速告警 / 循环 ∞ / 待放置 READY / 队列 ×N）
@@ -3617,6 +3735,74 @@ export class Renderer {
     return tex;
   }
 
+  // V233 作战单位 3D 姿态微章共享纹理（holdFire 琥珀禁射准星 / hold 天青固守盾徽，纯矢量零外链）
+  _getStanceBadgeTex(kind) {
+    this._stanceBadgeTexCache ??= new Map();
+    if (this._stanceBadgeTexCache.has(kind)) return this._stanceBadgeTexCache.get(kind);
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const c = cv.getContext('2d');
+    if (kind === 'holdFire') {
+      // 深琥珀暗底 + 亮金外环 + 白色十字准星 + 鲜橙斜杠（静默停火/潜行伏击）
+      c.beginPath();
+      c.arc(32, 32, 26, 0, Math.PI * 2);
+      c.fillStyle = 'rgba(34, 18, 6, 0.92)';
+      c.fill();
+      c.lineWidth = 4;
+      c.strokeStyle = '#ffb84d';
+      c.stroke();
+      c.strokeStyle = '#fff5dc';
+      c.lineWidth = 2.6;
+      c.beginPath();
+      c.arc(32, 32, 11, 0, Math.PI * 2);
+      c.moveTo(32, 16); c.lineTo(32, 23);
+      c.moveTo(32, 41); c.lineTo(32, 48);
+      c.moveTo(16, 32); c.lineTo(23, 32);
+      c.moveTo(41, 32); c.lineTo(48, 32);
+      c.stroke();
+      c.strokeStyle = '#ff6a3d';
+      c.lineWidth = 5;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(16, 48); c.lineTo(48, 16);
+      c.stroke();
+    } else {
+      // 深海蓝暗底 + 天青发光外环 + 亮白战术盾牌 + 锚定V纹（固守阵地）
+      c.beginPath();
+      c.arc(32, 32, 26, 0, Math.PI * 2);
+      c.fillStyle = 'rgba(8, 22, 38, 0.92)';
+      c.fill();
+      c.lineWidth = 4;
+      c.strokeStyle = '#5ce8ff';
+      c.stroke();
+      c.beginPath();
+      c.moveTo(32, 14);
+      c.lineTo(46, 20);
+      c.lineTo(44, 35);
+      c.quadraticCurveTo(42, 45, 32, 51);
+      c.quadraticCurveTo(22, 45, 20, 35);
+      c.lineTo(18, 20);
+      c.closePath();
+      c.fillStyle = '#d8f8ff';
+      c.fill();
+      c.lineWidth = 2;
+      c.strokeStyle = '#1d78a8';
+      c.stroke();
+      c.beginPath();
+      c.moveTo(25, 31); c.lineTo(32, 39); c.lineTo(39, 31);
+      c.lineWidth = 3.2;
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      c.strokeStyle = '#0c3554';
+      c.stroke();
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.userData.shared = true;
+    this._stanceBadgeTexCache.set(kind, tex);
+    return tex;
+  }
+
   flashEntity(rec, intensity, side) {
     rec.flashed = intensity > 0;
     rec.group.traverse(m => {
@@ -4235,6 +4421,7 @@ export class Renderer {
           f._done = true;
           const r = f.r || 4.2;
           this.spawnScorch(f.x, f.y, 4.0);
+          this.spawnSuperAftermath('ion', f.x, f.y, r);
           this.particles.ring(f.x, f.y, 0.3, r, 0x57ecff, 0.55);
           this.particles.ring(f.x, f.y, 0.6, r * 1.45, 0xffffff, 0.42);
           this.particles.ring(f.x, f.y, 0.4, r * 1.7, 0x2299ff, 0.78);
@@ -4401,6 +4588,7 @@ export class Renderer {
           f._done = true;
           const r = f.r || 4.8;
           this.spawnScorch(f.x, f.y, 4.6);
+          this.spawnSuperAftermath('nuke', f.x, f.y, r);
           this.particles.ring(f.x, f.y, 0.3, r, 0xffffff, 0.45);
           this.particles.ring(f.x, f.y, 0.5, r * 1.45, 0xff7824, 0.72);
           this.particles.ring(f.x, f.y, 0.4, r * 1.8, 0x62ff70, 0.92);
@@ -6040,6 +6228,8 @@ export class Renderer {
     if (this.craterRingPool) for (const item of this.craterRingPool) item.g.visible = false;
     if (this.craterMeshPool) for (const item of this.craterMeshPool) item.g.visible = false;
     if (this.superSpirePool) for (const item of this.superSpirePool) item.g.visible = false;
+    if (this.superAftermaths) this.superAftermaths.length = 0;
+    if (this.superAftermathPool) for (const item of this.superAftermathPool) item.g.visible = false;
     if (this.supportTetherPool) for (const item of this.supportTetherPool) item.g.visible = false;
     this.livingActors?.reset();
     if (this._livingIconTexCache) {
@@ -6417,6 +6607,152 @@ export class Renderer {
   }
 
   // V216: 超级武器基地 3D 实景充能光柱与反向自转电容环（严守战争迷雾，零泄漏共享几何体池）
+  _getSuperAftermathGeos() {
+    if (!this._superAftermathGeos) {
+      const disc = new THREE.CircleGeometry(1, 40);
+      // 精细锐利战术辐射/电离边界细环，避免粗硬实心白圈遮挡地面肌理
+      const ring = new THREE.RingGeometry(0.962, 1.0, 48);
+      const innerRing = new THREE.RingGeometry(0.555, 0.585, 40);
+      disc.userData.shared = true;
+      ring.userData.shared = true;
+      innerRing.userData.shared = true;
+      this._superAftermathGeos = { disc, ring, innerRing };
+    }
+    return this._superAftermathGeos;
+  }
+
+  spawnSuperAftermath(kind, x, y, r = 4.2) {
+    const state = createSuperAftermathState(kind, x, y, r);
+    if (!state) return null;
+    this.superAftermaths ??= [];
+    if (this.superAftermaths.length >= 6) this.superAftermaths.shift();
+    this.superAftermaths.push(state);
+    return state;
+  }
+
+  syncSuperAftermaths(w, dt = 0) {
+    this.superAftermaths ??= [];
+    this.superAftermathPool ??= [];
+    if (!this.superAftermaths.length) {
+      for (const item of this.superAftermathPool) item.g.visible = false;
+      return;
+    }
+    const step = Math.max(0, Math.min(0.1, dt || 0));
+    for (let i = this.superAftermaths.length - 1; i >= 0; i--) {
+      this.superAftermaths[i].age += step;
+      if (this.superAftermaths[i].age >= this.superAftermaths[i].duration) {
+        this.superAftermaths.splice(i, 1);
+      }
+    }
+    const geos = this.superAftermaths.length ? this._getSuperAftermathGeos() : null;
+    const obsVis = !!(w?.spectating || w?.replaying);
+    const fullVis = !w || hasFullVision(w);
+    const povSide = obsVis && w.observerVision && w.sides?.[w.observerVision] ? w.observerVision : w?.localSide;
+    for (let i = 0; i < this.superAftermaths.length; i++) {
+      const a = this.superAftermaths[i];
+      let item = this.superAftermathPool[i];
+      if (!item) {
+        const g = new THREE.Group();
+        const disc = new THREE.Mesh(
+          geos.disc,
+          new THREE.MeshBasicMaterial({
+            ...(this.contactTex ? { map: this.contactTex } : {}),
+            color: 0x7cff52, transparent: true, opacity: 0.34,
+            blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+          }),
+        );
+        disc.rotation.x = -Math.PI / 2;
+        disc.position.y = 0.055;
+        disc.renderOrder = 4;
+        const ring = new THREE.Mesh(
+          geos.ring,
+          new THREE.MeshBasicMaterial({
+            color: 0xc8ff48, transparent: true, opacity: 0.55,
+            blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+          }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.075;
+        ring.renderOrder = 5;
+        const innerRing = new THREE.Mesh(
+          geos.innerRing,
+          new THREE.MeshBasicMaterial({
+            color: 0x26e668, transparent: true, opacity: 0.44,
+            blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+          }),
+        );
+        innerRing.rotation.x = -Math.PI / 2;
+        innerRing.position.y = 0.085;
+        innerRing.renderOrder = 5;
+        const coreDisc = new THREE.Mesh(
+          geos.disc,
+          new THREE.MeshBasicMaterial({
+            ...(this.contactTex ? { map: this.contactTex } : {}),
+            color: 0xc8ff48, transparent: true, opacity: 0.36,
+            blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+          }),
+        );
+        coreDisc.rotation.x = -Math.PI / 2;
+        coreDisc.position.y = 0.068;
+        coreDisc.renderOrder = 4;
+        g.add(disc, coreDisc, ring, innerRing);
+        this.scene.add(g);
+        item = { g, disc, coreDisc, ring, innerRing };
+        this.superAftermathPool.push(item);
+      }
+      const vis = fullVis || (w?.fogAt ? w.fogAt(povSide, Math.floor(a.x), Math.floor(a.y)) >= 1 : true);
+      if (!vis) {
+        item.g.visible = false;
+        continue;
+      }
+      const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(a.x, a.y)) : 0;
+      const remain = Math.max(0, a.duration - a.age);
+      const fade = remain < 5.0 ? remain / 5.0 : Math.min(1, a.age / 0.65);
+      const pulse = 0.86 + 0.14 * Math.sin(this.animTime * 2.9 + i * 1.7);
+      const cfg = a.cfg;
+      item.g.visible = true;
+      item.g.position.set(a.x, gy, a.y);
+      item.disc.scale.setScalar(a.r * (0.98 + 0.04 * pulse));
+      item.disc.material.color.setHex(cfg.outerHex);
+      item.disc.material.opacity = 0.44 * fade * pulse;
+      item.coreDisc.scale.setScalar(a.r * (0.56 + 0.06 * pulse));
+      item.coreDisc.material.color.setHex(cfg.innerHex);
+      item.coreDisc.material.opacity = 0.42 * fade * pulse;
+      item.ring.scale.setScalar(a.r * (0.96 + 0.04 * pulse));
+      item.ring.rotation.z = this.animTime * (a.kind === 'ion' ? 0.55 : -0.35) + i;
+      item.ring.material.color.setHex(cfg.ringHex);
+      item.ring.material.opacity = 0.36 * fade * pulse;
+      item.innerRing.scale.setScalar(a.r * (0.85 + 0.08 * Math.sin(this.animTime * 4.2 + i)));
+      item.innerRing.rotation.z = -this.animTime * (a.kind === 'ion' ? 0.9 : 0.45);
+      item.innerRing.material.color.setHex(cfg.innerHex);
+      item.innerRing.material.opacity = 0.28 * fade;
+      if (step > 0 && (a.sparkT -= step) <= 0 && fade > 0.15) {
+        a.sparkT = cfg.sparkRate * (0.8 + Math.random() * 0.45);
+        const ang = Math.random() * Math.PI * 2;
+        const dist = Math.sqrt(Math.random()) * a.r * 0.82;
+        const sx = a.x + Math.cos(ang) * dist;
+        const sz = a.y + Math.sin(ang) * dist;
+        const sgy = this.terrainField ? Math.max(0, this.terrainField.heightAt(sx, sz)) : gy;
+        this.particles?.spawn?.({
+          layer: a.kind === 'ion' ? 'spark' : 'smoke',
+          x: sx, y: sgy + 0.18, z: sz,
+          vx: (Math.random() - 0.5) * (a.kind === 'ion' ? 1.2 : 0.35),
+          vy: a.kind === 'ion' ? (1.4 + Math.random() * 1.8) : (0.55 + Math.random() * 0.75),
+          vz: (Math.random() - 0.5) * (a.kind === 'ion' ? 1.2 : 0.35),
+          life: a.kind === 'ion' ? 0.38 : 1.15,
+          size: a.kind === 'ion' ? 0.18 : 0.28,
+          sizeEnd: a.kind === 'ion' ? 0.03 : 0.72,
+          col0: cfg.emberCol0, col1: cfg.emberCol1,
+          alpha: (a.kind === 'ion' ? 0.92 : 0.48) * fade,
+          drag: 1.5, grav: a.kind === 'ion' ? -1.8 : 0.12,
+        });
+      }
+    }
+    for (let i = this.superAftermaths.length; i < this.superAftermathPool.length; i++) {
+      this.superAftermathPool[i].g.visible = false;
+    }
+  }
+
   _getSuperSpireGeos() {
     if (!this._superSpireGeos) {
       const tag = (geo) => { geo.userData.shared = true; return geo; };
@@ -6790,6 +7126,7 @@ export class Renderer {
     this.syncSmokeClouds();
     this.syncDangerTelegraphs();
     this.syncSuperChargeSpires(w);
+    this.syncSuperAftermaths(w, this.frameDt || 0);
     this.syncSupportTethers(w);
     this.syncWildfiresAndWrecks();
     this.syncOreDepletion();
