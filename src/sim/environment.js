@@ -156,6 +156,7 @@ export function tickEnvironment(world, applyDamageFn) {
   if (world.mapType === 'maze') {
     if (world.tickCount > 0 && world.tickCount % ENV_RULES.ionStormCycle === 0) {
       world.ionStormTicks = ENV_RULES.ionStormDuration;
+      world.weather = 'rain';
       world.events.push({ type: 'weatherShift', weather: 'rain', lightning: true });
       if (world.humanSide) {
         world.messages.push({
@@ -173,6 +174,24 @@ export function tickEnvironment(world, applyDamageFn) {
       }
     } else if ((world.ionStormTicks || 0) > 0) {
       world.ionStormTicks--;
+      if (world.ionStormTicks === 0 && world.weather === 'rain') {
+        world.weather = 'clear';
+      }
+    }
+  }
+
+  // 0.25) V197 确定性雷暴闪电充能（仅雨天/离子风暴期间按确定性哈希在模拟层触发，不消耗 world.rng 且与直播/回放/联机 100% 一致）
+  if (world.weather === 'rain' && world.tickCount > 0 && world.tickCount % 150 === 0) {
+    const hash = Math.imul((world.seed || 2333) ^ world.tickCount, 2654435761) >>> 0;
+    if (hash % 100 < 35) {
+      const conduits = [];
+      for (const e of world.entities.values()) {
+        if (!e.dead && (e.type === 'tesla' || e.type === 'volkov')) conduits.push(e);
+      }
+      if (conduits.length > 0) {
+        const pick = conduits[(hash >>> 8) % conduits.length];
+        onWorldLightning(world, pick.x, pick.y);
+      }
     }
   }
 

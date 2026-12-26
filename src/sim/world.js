@@ -2955,6 +2955,8 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
   const w = new World(seed, seats, opts);
   w.mode = mode;
   w.mapType = mapType; // 渲染层按类型加建地形装饰（桥梁等）
+  // V197: 初始默认天气由模拟层按地图原型确定性设定，与渲染层 BIOMES.defaultWeather 严格一致
+  w.weather = mapType === 'river' ? 'mist' : mapType === 'arctic' ? 'snow' : 'clear';
   const rng = w.rng;
   const isRiver = mapType === 'river';
   const isMaze = mapType === 'maze';

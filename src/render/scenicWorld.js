@@ -5,7 +5,6 @@ import * as THREE from '../../vendor/three.module.min.js';
 import { T } from '../config.js';
 import { getBiome, hash2, applyWorldFog } from './terrain.js';
 import { makeDeer, makeSwan, makeCrew, makeSnowPine, makeWillow } from './models.js';
-import { onWorldLightning } from '../sim/environment.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { isEn } from '../i18n.js';
 import { WildlifeActor, BaseCrewActor } from './livingActors.js';
@@ -738,10 +737,9 @@ export class ScenicWorld {
     this.lightningBolt.visible = true;
     this.lightningFlash = 0.36;
     if (this.lightningLight) this.lightningLight.intensity = 6.8;
-    // 雷击落地溅起蓝白电花与冲击环，并触发空间雷声事件与磁暴过载物理充能（回放/联机态仅视觉不改模拟）
+    // V197: 渲染层雷电仅负责视觉粒子、光照与空间雷声，严禁从 Math.random rAF 反向改写模拟层（雷暴磁暴超频已移至 sim/environment.js 确定性驱动）
     this.r.particles?.impact?.(lx, lz, 0xa8ecff, true);
     this.r.particles?.ring?.(lx, lz, 0.2, 2.2, 0x9ce8ff, 0.32);
-    if (!this.world?.replaying && !this.r.game?.isLan) onWorldLightning(this.world, lx, lz);
     this.r?.livingActors?.dispatchEvent?.({ type: 'lightning', x: lx, z: lz, radius: 14 }, this.r.livingContext());
     this.pendingThunder = { x: lx, y: lz };
   }

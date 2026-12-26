@@ -7300,7 +7300,7 @@ export class Renderer {
   // PR #28 深度战场物理环境表现：真实焦黑树桩/倒伏焦木 + 有机尖焰林火与动态火光 + 实车克隆烧焦坦克残骸
   syncWildfiresAndWrecks() {
     const w = this.world;
-    if (this.scenic?.weather && !w.replaying && !this.game?.isLan) w.weather = this.scenic.weather;
+    // V197: 渲染层严禁反向改写模拟层 w.weather，所有天象均由模拟层确定性驱动，确保直播/回放/联机锁步零分叉
     const groundAt = (x, y) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, y)) : 0);
 
     // 1) 已烧毁的林格：抹除原树 InstancedMesh + 生成 3D 焦黑劈裂树桩、倒伏焦木、碳化灰烬与微红余火！

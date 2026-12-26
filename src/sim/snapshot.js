@@ -3,6 +3,7 @@
 import { GAME_MODES, T, TICK_RATE } from '../config.js';
 import { createMatch } from './match.js';
 import { updatePower } from './economy.js';
+import { AI_PERSONALITIES } from './ai.js';
 
 const SAVE_KEY = 'fw-save-v1';
 const SNAPSHOT_VERSION = 1;
@@ -80,6 +81,7 @@ export function serializeMatch(match, camera = null, uiState = null) {
     initWrecks: match.campaign.initWrecks || 0,
     urbanBunkerIds: [...(match.campaign.urbanBunkerIds || [])],
     initArcticBosses: match.campaign.initArcticBosses || 0,
+    volkovMemoryPlan: match.campaign.volkovMemoryPlan ? clonePlain(match.campaign.volkovMemoryPlan) : null,
   } : null;
 
   const survival = match.survival ? {
@@ -94,6 +96,7 @@ export function serializeMatch(match, camera = null, uiState = null) {
 
   const commanders = (match.commanders || []).map(c => ({
     side: c.side,
+    personality: c.personality?.id || null,
     timer: c.timer,
     decisionN: c.decisionN || 0,
     bi: c.bi,
@@ -104,6 +107,16 @@ export function serializeMatch(match, camera = null, uiState = null) {
     waveCd: c.waveCd,
     trickle: c.trickle,
     defendCd: c.defendCd,
+    escortN: c.escortN ?? 0,
+    garrisonCd: c.garrisonCd ?? 0,
+    smokeCheckCd: c.smokeCheckCd ?? 0,
+    harvEvadeCd: c.harvEvadeCd ?? 0,
+    baseRepairCd: c.baseRepairCd ?? 0,
+    saboteurCd: c.saboteurCd ?? 0,
+    transportSaveCd: c.transportSaveCd ?? 0,
+    lastTauntTick: Number.isFinite(c.lastTauntTick) ? c.lastTauntTick : -9999,
+    _ackedPingId: c._ackedPingId ?? null,
+    _handledStealthTick: c._handledStealthTick ?? null,
     savingUlt: c.savingUlt || null,
     introTauntSent: !!c.introTauntSent,
     expandTarget: c.expandTarget ? clonePlain(c.expandTarget) : null,
@@ -149,8 +162,10 @@ export function serializeMatch(match, camera = null, uiState = null) {
     mapType: w.mapType,
     modeKey,
     missionId,
-    seats: clonePlain(w.seats.map(({ slot, role, difficulty, faction, team, color, spawn }) => ({
+    seats: clonePlain(w.seats.map(({ slot, role, difficulty, faction, team, color, spawn, personality, name }) => ({
       slot, role, difficulty, faction, team, color, spawn,
+      ...(personality ? { personality } : {}),
+      ...(name ? { name } : {}),
     }))),
     timeLimit: w.timeLimit || 0,
     graceMul: w.graceMul ?? 1,
@@ -216,6 +231,17 @@ export function serializeMatch(match, camera = null, uiState = null) {
     stolenVet: w.stolenVet ? clonePlain(w.stolenVet) : null,
     powerSabotage: w.powerSabotage ? clonePlain(w.powerSabotage) : null,
     mapReveal: w.mapReveal ? clonePlain(w.mapReveal) : null,
+    lastMineTick: w.lastMineTick ? clonePlain(w.lastMineTick) : null,
+    strikeAlarm: w.strikeAlarm ? clonePlain(w.strikeAlarm) : null,
+    pings: clonePlain(w.pings || []),
+    lastTeamPing: w.lastTeamPing ? clonePlain(w.lastTeamPing) : {},
+    pingCd: w.pingCd ? clonePlain(w.pingCd) : {},
+    _nextPingId: w._nextPingId || 1,
+    lastStealthAlert: w.lastStealthAlert ? clonePlain(w.lastStealthAlert) : null,
+    _bossAlerted: [...(w._bossAlerted || [])],
+    _rivalAnnounced: !!w._rivalAnnounced,
+    _rivalIntroSent: !!w._rivalIntroSent,
+    _onboardBonusClaimed: !!w._onboardBonusClaimed,
     bridges: w.bridges ? clonePlain(w.bridges) : null,
     commanders,
     camera: camera ? { x: camera.x, y: camera.y, dist: camera.dist, yaw: camera.yaw } : null,
@@ -327,13 +353,16 @@ export function deserializeMatch(snap) {
     if (snap.campaign.initWrecks != null) match.campaign.initWrecks = snap.campaign.initWrecks;
     if (Array.isArray(snap.campaign.urbanBunkerIds)) match.campaign.urbanBunkerIds = [...snap.campaign.urbanBunkerIds];
     if (snap.campaign.initArcticBosses != null) match.campaign.initArcticBosses = snap.campaign.initArcticBosses;
+    if (snap.campaign.volkovMemoryPlan !== undefined) {
+      match.campaign.volkovMemoryPlan = snap.campaign.volkovMemoryPlan ? clonePlain(snap.campaign.volkovMemoryPlan) : null;
+    }
   }
   w.campaignState = snap.campaignState ? clonePlain(snap.campaignState) : null;
   if (snap.campaignProfile) {
     w.campaignProfile = clonePlain(snap.campaignProfile);
     if (match.campaign) match.campaign.profile = w.campaignProfile;
   }
-  if (snap.xpBonusMul) w.xpBonusMul = clonePlain(snap.xpBonusMul);
+  w.xpBonusMul = snap.xpBonusMul ? clonePlain(snap.xpBonusMul) : null;
   if (Array.isArray(snap.fallenHeroes)) w.fallenHeroes = clonePlain(snap.fallenHeroes);
   if (Array.isArray(snap.chronicle)) w.chronicle = clonePlain(snap.chronicle);
   if (snap.survival && match.survival) {
@@ -349,7 +378,7 @@ export function deserializeMatch(snap) {
   if (snap.survivalMods) w.survivalMods = clonePlain(snap.survivalMods);
   w.dailyChallenge = snap.dailyChallenge ? clonePlain(snap.dailyChallenge) : null;
   if (snap.cdMul) w.cdMul = clonePlain(snap.cdMul);
-  if (snap.flankBonus) w.flankBonus = clonePlain(snap.flankBonus);
+  w.flankBonus = snap.flankBonus ? clonePlain(snap.flankBonus) : null;
   if (snap.surgeRateMul) w.surgeRateMul = clonePlain(snap.surgeRateMul);
   if (snap.appliedTalents) w.appliedTalents = clonePlain(snap.appliedTalents);
   if (snap.subFaction) w.subFaction = clonePlain(snap.subFaction);
@@ -377,6 +406,17 @@ export function deserializeMatch(snap) {
   if (snap.stolenVet) w.stolenVet = clonePlain(snap.stolenVet);
   if (snap.powerSabotage) w.powerSabotage = clonePlain(snap.powerSabotage);
   if (snap.mapReveal) w.mapReveal = clonePlain(snap.mapReveal);
+  if (snap.lastMineTick) w.lastMineTick = clonePlain(snap.lastMineTick);
+  w.strikeAlarm = snap.strikeAlarm ? clonePlain(snap.strikeAlarm) : null;
+  if (Array.isArray(snap.pings)) w.pings = clonePlain(snap.pings);
+  if (snap.lastTeamPing) w.lastTeamPing = clonePlain(snap.lastTeamPing);
+  if (snap.pingCd) w.pingCd = clonePlain(snap.pingCd);
+  if (typeof snap._nextPingId === 'number') w._nextPingId = snap._nextPingId;
+  w.lastStealthAlert = snap.lastStealthAlert ? clonePlain(snap.lastStealthAlert) : null;
+  w._bossAlerted = new Set(snap._bossAlerted || []);
+  w._rivalAnnounced = !!snap._rivalAnnounced;
+  w._rivalIntroSent = !!snap._rivalIntroSent;
+  w._onboardBonusClaimed = !!snap._onboardBonusClaimed;
   if (snap.bridges) {
     w.bridges = clonePlain(snap.bridges);
     for (const br of w.bridges) {
@@ -394,7 +434,14 @@ export function deserializeMatch(snap) {
   if (Array.isArray(snap.commanders)) {
     for (const saved of snap.commanders) {
       const c = match.commanders.find(cmd => cmd.side === saved.side);
-      if (c) Object.assign(c, saved);
+      if (c) {
+        const { personality: savedPers, ...rest } = saved;
+        Object.assign(c, rest);
+        if (savedPers && AI_PERSONALITIES[savedPers]) {
+          c.personality = AI_PERSONALITIES[savedPers];
+          if (w.sides[c.side]) w.sides[c.side].personality = savedPers;
+        }
+      }
     }
   }
   if (snap.rngState != null && w.rng?.setState) w.rng.setState(snap.rngState);
@@ -423,11 +470,13 @@ export function deserializeMatch(snap) {
     if (Object.keys(restoredBms).length) camBookmarks = restoredBms;
   }
 
-  // 清掉初始建图残留事件并立即重算电力与视野
+  // 清掉初始建图残留事件并立即重算电力与视野（V197: 重算电力时保留 powerSabotage 原始剩余倒计时，避免读档平白少 1 tick）
   w.fx.length = 0;
   w.events.length = 0;
   w.messages.length = 0;
+  const savedSabotage = w.powerSabotage ? clonePlain(w.powerSabotage) : null;
   updatePower(w);
+  if (savedSabotage) w.powerSabotage = savedSabotage;
   w.updateFog();
   return { match, camera: snap.camera || null, groups, camBookmarks, meta: snap.meta };
 }

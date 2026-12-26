@@ -523,6 +523,7 @@ export class CampaignDirector {
       this.initArcticBosses = w.unitsOf('enemy').filter(u => u.type === 'volkov' || u.type === 'apoc').length;
     }
 
+    if (m.weather) w.weather = m.weather;
     w.events.push({ type: 'weatherShift', tod: m.tod, weather: m.weather, lightning: m.weather === 'rain' });
     this.banner('info', `${m.act} · ${m.name}`, m.stages[0]);
     this.setStage(0);
@@ -583,6 +584,7 @@ export class CampaignDirector {
         spawnDropUnit(w, 'player', 'cheetah', dx + 1.8, dy + 0.8, true);
         spawnDropUnit(w, 'player', 'rifle', dx, dy + 2.0, false);
         w.events.push({ type: 'podLand', x: dx, y: dy });
+        w.weather = 'clear';
         w.events.push({ type: 'weatherShift', tod: 'day', weather: 'clear', lightning: false });
         this.banner('gold', '破晓轨道增援降临', '老兵光棱坦克与猎豹纵队已空降前线！选择强攻方案直捣敌营！');
         this.eva('enemy', '沃尔科夫元帅 · 前线警告', 'danger', '竟然突破了我的前沿警戒线？',
@@ -628,6 +630,7 @@ export class CampaignDirector {
         spawnDropUnit(w, 'player', 'rifle', bridgeX - 1.2, dropY + 1.8, false);
         spawnDropUnit(w, 'player', 'rocket', bridgeX + 1.2, dropY + 1.8, false);
         w.events.push({ type: 'podLand', x: bridgeX, y: dropY });
+        w.weather = 'rain';
         w.events.push({ type: 'weatherShift', tod: 'dusk', weather: 'rain', lightning: true });
         this.banner('gold', '盟军援军空降到达', '猎豹 II、光棱坦克与步兵小队已空降河谷桥头！');
         this.eva('eva', 'EVA · 空降指挥部', 'gold', '援军已就位 · 战术抉择就绪',
@@ -672,6 +675,7 @@ export class CampaignDirector {
         const pYard = w.buildingsOf('player')[0];
         const rx = (pYard?.x ?? 18) + 6, ry = (pYard?.y ?? 78) - 6;
         spawnDropUnit(w, 'player', 'titan', rx, ry, true);
+        w.weather = 'rain';
         w.events.push({ type: 'weatherShift', tod: 'night', weather: 'rain', lightning: true });
         this.banner('gold', `敌方核电殉爆 · 军费 +$2,000`, `磁暴电网瘫痪 6 秒（${stunnedCoils} 座防塔离线）！轨道增援泰坦抵达！`);
         this.eva('ally_cmd', '陈凛上校 · 战地突击', 'gold', '连锁核爆 · 电网瘫痪！',
@@ -728,6 +732,7 @@ export class CampaignDirector {
         const ace = spawnDropUnit(w, 'player', 'titan', rx, ry, true);
         if (ace) w.addXp(ace, 680); // 满级 Lv3 王牌泰坦！
         addUnitNear(w, 'player', 'gunship', rx + 2.5, ry - 1.5);
+        w.weather = 'mist';
         w.events.push({ type: 'weatherShift', tod: 'dawn', weather: 'mist', lightning: false });
         this.banner('gold', '破晓总攻 · Lv3 王牌泰坦空降', '晨光划破夜空，满级王牌泰坦与浮空炮艇加入终局决战！');
         this.eva('ally_cmd', '陈凛上校 · 轨道总指挥部', 'gold', '天基破晓 · 决胜时刻',
@@ -760,6 +765,7 @@ export class CampaignDirector {
         spawnDropUnit(w, 'player', 'prism', dx + 2.2, dy - 1.2, true);
         spawnDropUnit(w, 'player', 'flamer', dx - 1.6, dy + 1.6, false);
         w.events.push({ type: 'podLand', x: dx, y: dy });
+        w.weather = 'rain';
         w.events.push({ type: 'weatherShift', tod: 'night', weather: 'rain', lightning: true });
         this.banner('gold', '市区重装空降抵达', '泰坦机甲与光棱支援队降临都市大道，挑选强攻指令击穿废墟防线！');
         this.eva('enemy', '沃尔科夫元帅 · 暗影游击频道', 'danger', '废墟巷战才刚刚开始！',
@@ -788,6 +794,7 @@ export class CampaignDirector {
         const aceCarrier = spawnDropUnit(w, 'player', 'carrier', rx, ry, true);
         if (aceCarrier) w.addXp(aceCarrier, 680);
         spawnDropUnit(w, 'player', 'titan', rx + 2.5, ry - 2.0, true);
+        w.weather = 'snow';
         w.events.push({ type: 'weatherShift', tod: 'day', weather: 'snow', lightning: false });
         this.banner('gold', '极光破雪 · Lv3 陨星航母降临', '满级王牌「陨星」航母与泰坦增援抵达冰湖！发起终极总攻！');
         this.eva('ally_cmd', '陈凛上校 · 极地联合司令部', 'gold', '极地终战 · 全军突击！',
