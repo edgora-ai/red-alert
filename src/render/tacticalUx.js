@@ -9,6 +9,7 @@ import { visibleToPlayer } from '../sim/visibility.js';
 import { canHijackTarget, isHijackableChassis, canCombatUnitScrap, TRICK_RULES } from '../sim/tricks.js';
 import { effectiveRange } from '../sim/combat.js';
 import { isMineVisibleTo, MINE_RULES } from '../sim/mines.js';
+import { ACE_AURA_RULES } from '../sim/combatTactics.js';
 import { locItemName } from '../i18n.js';
 
 // V86 选中部队对悬停敌军的实时克制/跳弹/防空倍率评估（纯函数，支持双语零中文泄漏）
@@ -638,6 +639,15 @@ export function computeHeroAuraAndSkillRings(world, e, hoverSkillBtn = false, sh
       op: 0.42,
       fillOp: 0.028,
     });
+  } else if ((e.level || 0) >= 2 && !(e.stun > 0)) {
+    // V211 Lv3 精英王牌战地指挥光环（4.5 格：友军 +10% 火力 / +8% 移速）
+    rings.push({
+      kind: 'aceAura',
+      r: ACE_AURA_RULES.radius,
+      color: 0xffd866,
+      op: 0.68,
+      fillOp: 0.055,
+    });
   }
   if (def?.capture && (showSapperRing || (world.mines || []).some(m => world.hostile(e.side, m.side) && isMineVisibleTo(world, m, e.side) && Math.hypot(m.x - e.x, m.y - e.y) <= 10))) {
     rings.push({
@@ -741,4 +751,36 @@ export function computeHoverRangeVisual(world, hovered) {
     };
   }
   return null;
+}
+
+// V216: 超级武器 3D 实景充能光柱与旋转电容环规格采集器（严守战争迷雾，未侦察敌方基地绝不泄密）
+export function collectSuperChargeSpireSpecs(world) {
+  if (!world || world.noSuperweapons) return [];
+  const out = [];
+  const warnTicks = 25 * TICK_RATE;
+  for (const side of Object.keys(world.sides || {})) {
+    if (!world.upgrades?.[side]?.owned?.has('super')) continue;
+    const cd = Math.max(0, world.superCd?.[side] ?? 0);
+    if (cd > warnTicks) continue;
+    const blds = world.buildingsOf ? world.buildingsOf(side) : [];
+    let anchor = null;
+    for (const b of blds) {
+      if (b.dead || !visibleToPlayer(world, b)) continue;
+      if (b.type === 'radar' && !b.poweredOff) { anchor = b; break; }
+      if (b.type === 'radar' && (!anchor || anchor.type !== 'radar')) anchor = b;
+      else if (b.type === 'yard' && !anchor) anchor = b;
+    }
+    if (!anchor) continue;
+    out.push({
+      side,
+      id: anchor.id,
+      x: anchor.x,
+      y: anchor.y,
+      topY: anchor.type === 'yard' ? 2.4 : 2.1,
+      isNuke: world.sides[side]?.faction === 'enemy',
+      ready: cd <= 0,
+      chargePct: Math.max(0, Math.min(1, 1 - cd / warnTicks)),
+    });
+  }
+  return out;
 }

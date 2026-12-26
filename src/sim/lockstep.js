@@ -38,6 +38,7 @@ export function computeWorldHash(world) {
     mixInt(world.stats[side]?.kills || 0);
     mixInt(world.stats[side]?.lost || 0);
     mixInt(world.superCd[side] || 0);
+    mixInt(world.doctrineCd?.[side] || 0);
     mixInt(world.upgrades[side]?.owned?.size || 0);
   }
   const ents = [...world.entities.values()].sort((a, b) => a.id - b.id);

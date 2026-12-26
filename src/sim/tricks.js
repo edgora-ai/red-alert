@@ -307,14 +307,18 @@ export function updateTurretOvercharge(world) {
 
 // ---------- 5. 敌方王牌与 Boss 猎头通缉赏金 ----------
 
+export function computeAceBounty(victim) {
+  if (!victim || victim.kind !== 'unit') return 0;
+  if (victim.isBoss) return 750;
+  return (victim.level || 0) >= 2 ? 500 : 0;
+}
+
 export function awardAceBounty(world, victim, killer) {
   if (!world || !victim || !killer || victim.kind !== 'unit') return 0;
   if (!world.hostile(killer.side, victim.side)) return 0;
   const isBoss = !!victim.isBoss;
-  const lvl = victim.level || 0;
-  if (!isBoss && lvl < 2) return 0;
-
-  const bounty = isBoss ? 750 : lvl >= 3 ? 500 : 320;
+  const bounty = computeAceBounty(victim);
+  if (bounty <= 0) return 0;
   world.credits[killer.side] = (world.credits[killer.side] || 0) + bounty;
   if (world.stats?.[killer.side]) world.stats[killer.side].mined += bounty;
   addSurge(world, isBoss ? 30 : 18, victim.x, victim.y, killer.side);

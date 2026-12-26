@@ -41,9 +41,12 @@ export function stampCrater(world, x, y, splashRadius) {
       return c;
     }
   }
-  const crater = { x: +x.toFixed(2), y: +y.toFixed(2), r };
+  const crater = { x: +x.toFixed(2), y: +y.toFixed(2), r, createdAt: world.tickCount || 0 };
   world.craters.push(crater);
   if (world.craters.length > CRATER_RULES.maxCraters) world.craters.shift();
+  if (r >= 1.5 && Array.isArray(world.events)) {
+    world.events.push({ type: 'craterFormed', x: crater.x, y: crater.y, r });
+  }
   return crater;
 }
 
@@ -133,6 +136,7 @@ export function collapseBridge(world, br, killer = null) {
   }
   world.events.push({ type: 'boom', big: true, epic: true, x: br.x, y: 48 });
   world.events.push({ type: 'siren', x: br.x, y: 48 });
+  world.events.push({ type: 'bridgeCollapse', x: br.x, y: 48, drowned, bridgeId: br.id });
   world.events.push({
     type: 'dramaBanner',
     level: 'danger',
@@ -202,6 +206,7 @@ export function repairBridge(world, br, side, engineer = null) {
   // 全息重建扫描框 + 修复音效 + 战报通知
   world.fx.push({ type: 'buildUnfold', x: br.x, y: 48, w: br.width, h: 10, side: side || 'player', ttl: 28, max: 28 });
   world.fx.push({ type: 'pulse', side: side || 'player', x: br.x, y: 48, r: 4.0, ttl: 22, max: 22 });
+  world.events.push({ type: 'bridgeRepair', x: br.x, y: 48, rebuilt: wasBroken, side: side || 'player', bridgeId: br.id });
   if (side === world.humanSide || world.humanSide) {
     world.fx.push({ type: 'text', text: wasBroken ? '🔧 大桥修复通车!' : '🔧 大桥已加固', color: '#7ef7b2', x: br.x, y: 47.2, ttl: 90, max: 90 });
     world.events.push({ type: 'ready', kind: 'building' });
