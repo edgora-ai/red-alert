@@ -595,7 +595,9 @@ export function collectProductionQueues(world, en = false) {
       loop: !!b.repeatLoop,
       ready,
       lowPower,
-      paused: !!b.poweredOff,
+      poweredOff: !!b.poweredOff,
+      onHold: !!b.prodPaused,
+      paused: !!(b.poweredOff || b.prodPaused),
     });
   }
   out.sort((a, b) => (a.order - b.order) || (a.id - b.id));
@@ -1123,6 +1125,18 @@ export class UI {
     if (this.el.prodStrip) {
       // PR #42 侧栏全局在产产线胶囊交互：左键切页并选中/定位产线（Shift+左键加排 +1；就绪建筑自动拉回基地或快建），右键直接取消一个
       this.el.prodStrip.onclick = e => {
+        const holdEl = e.target?.closest?.('.ps-hold-btn[data-hold-id]');
+        if (holdEl) {
+          if (this.world.observing || this.world.replaying || this.world.winner) return;
+          e.stopPropagation();
+          this.game.userPlay = true;
+          this.world.issueCommand(this.world.localSide, { type: 'toggleHoldProd', id: Number(holdEl.dataset.holdId) });
+          this._prodStripSig = '';
+          this._selSingleHtml = '';
+          this.updateProdStrip();
+          this.updateSelInfo();
+          return;
+        }
         const btn = e.target?.closest?.('.ps-pill[data-id]');
         if (!btn || this.world.observing || this.world.replaying || this.world.winner) return;
         const id = Number(btn.dataset.id);
@@ -1352,6 +1366,18 @@ export class UI {
           this._selSingleHtml = '';
           this.updateSelInfo();
           this.updateDock();
+          return;
+        }
+        const holdProdBtn = e.target?.closest?.('.sel-loop-btn[data-hold-prod]');
+        if (holdProdBtn) {
+          if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+          const id = Number(holdProdBtn.dataset.holdProd);
+          this.game.userPlay = true;
+          this.world.issueCommand(this.world.localSide, { type: 'toggleHoldProd', id });
+          this._selSingleHtml = '';
+          this._prodStripSig = '';
+          this.updateSelInfo();
+          this.updateProdStrip();
           return;
         }
         const retOreBtn = e.target?.closest?.('.sel-loop-btn[data-return-id]');
@@ -2927,9 +2953,15 @@ export class UI {
               : e.rally?.attackMove
                 ? `<button type="button" class="sel-rally-tag assault" data-clear-rally="${e.id}" title="${clearTip}">⚔ ${en ? 'Assault Rally' : '攻击集结'} ✕</button>`
                 : (e.rally ? `<button type="button" class="sel-rally-tag" data-clear-rally="${e.id}" title="${clearTip}">⚑ ${en ? 'Move Rally' : '行军集结'} ✕</button>` : '');
-          html += `<div class="sel-prod-bar"><button type="button" class="sel-loop-btn${e.repeatLoop ? ' on' : ''}" data-loop-id="${e.id}" title="${en ? 'Toggle infinite auto-requeue when funded (excludes unique heroes)' : '资金充足时自动续排同款单位（不含唯一英雄）'}">🔁 ${loopLabel}</button>${rallyTag}</div>`;
+          const holdBtn = (!e.poweredOff && ((e.queue?.length || 0) > 0 || e.prodPaused))
+            ? `<button type="button" class="sel-loop-btn${e.prodPaused ? ' on' : ''}" data-hold-prod="${e.id}" title="${en ? 'Classic ON HOLD: freeze production progress without canceling queue or powering off' : '经典红警暂挂：冻结本产线生产进度，保留队列与进度不断电'}">${e.prodPaused ? (en ? '▶ Resume' : '▶ 恢复') : (en ? '⏸ Hold' : '⏸ 暂挂')}</button>`
+            : '';
+          html += `<div class="sel-prod-bar"><button type="button" class="sel-loop-btn${e.repeatLoop ? ' on' : ''}" data-loop-id="${e.id}" title="${en ? 'Toggle infinite auto-requeue when funded (excludes unique heroes)' : '资金充足时自动续排同款单位（不含唯一英雄）'}">🔁 ${loopLabel}</button>${holdBtn}${rallyTag}</div>`;
           html += `<div class="sel-multi-hint">${en ? `Right-click: Move Rally · ${ak}/Shift+Right-click: Attack-Move Rally` : `右键设行军集结 · ${ak}/Shift+右键设攻击集结`}</div>`;
         } else {
+          if (e.side === this.world.localSide && !e.poweredOff && ((e.queue?.length || 0) > 0 || e.prodPaused)) {
+            html += `<div class="sel-prod-bar"><button type="button" class="sel-loop-btn${e.prodPaused ? ' on' : ''}" data-hold-prod="${e.id}" title="${en ? 'Classic ON HOLD: pause build/research while preserving 100% progress' : '经典红警暂挂：暂停建造/研发并完整保留当前进度'}">${e.prodPaused ? (en ? '▶ Resume Queue' : '▶ 恢复建造') : (en ? '⏸ Hold Queue' : '⏸ 暂挂建造')}</button></div>`;
+          }
           html += `<br>${en ? 'Right-click map to set rally point' : '右键地图设集结点'}`;
         }
       }
@@ -3549,7 +3581,7 @@ export class UI {
     const rows = collectProductionQueues(this.world, en);
     el.hidden = !rows.length;
     if (!rows.length) { this._prodStripSig = ''; return; }
-    const sig = `${en}|${this.tab}|` + rows.map(r => `${r.id}:${r.item}:${r.count}:${Math.floor(r.pct / 2)}:${r.loop ? 1 : 0}:${r.ready ? 1 : 0}:${r.lowPower ? 1 : 0}:${r.paused ? 1 : 0}`).join('|');
+    const sig = `${en}|${this.tab}|` + rows.map(r => `${r.id}:${r.item}:${r.count}:${Math.floor(r.pct / 2)}:${r.loop ? 1 : 0}:${r.ready ? 1 : 0}:${r.lowPower ? 1 : 0}:${r.paused ? 1 : 0}:${r.onHold ? 1 : 0}`).join('|');
     if (this._prodStripSig === sig) return;
     this._prodStripSig = sig;
     el.innerHTML = rows.map(r => {
@@ -3561,16 +3593,23 @@ export class UI {
         : (r.count > 1 ? `×${r.count}` : '');
       const stat = r.ready
         ? (en ? 'READY' : '就绪')
-        : r.paused
+        : r.poweredOff
           ? (en ? '⏻ OFF' : '⏻ 断电')
-          : (r.loop ? `∞${countTag || `×${r.count}`}` : (countTag ? `${countTag} ${r.pct}%` : `${r.pct}%`));
+          : r.onHold
+            ? (en ? '⏸ HOLD' : '⏸ 暂挂')
+            : (r.loop ? `∞${countTag || `×${r.count}`}` : (countTag ? `${countTag} ${r.pct}%` : `${r.pct}%`));
       const tip = r.ready
         ? (en ? `${r.name} ready · Click to focus base & place · Right-click cancel` : `${r.name} 已就绪 · 点击定位基地放置 · 右键取消`)
-        : r.paused
+        : r.poweredOff
           ? (en ? `${r.name} paused (building powered off · click to select & press [U] or [Alt+U] to restore)` : `${r.name} 已暂停（建筑断电待机 · 点击选中后按 U 或 Alt+U 恢复供电）`)
-          : (en ? `${r.name} (${r.pct}%) · Click switch tab · Shift+Click +1 · Right-click cancel (Shift ×5)` : `${r.name}（${r.pct}%）· 左键切页选中 · Shift+左键加排 · 右键取消（Shift×5）`);
+          : r.onHold
+            ? (en ? `${r.name} ON HOLD (${r.pct}% preserved) · Click ▶ to resume · Right-click cancel` : `${r.name} 生产暂挂中（保留 ${r.pct}% 进度）· 点 ▶ 恢复 · 右键取消`)
+            : (en ? `${r.name} (${r.pct}%) · Click select · ⏸ Hold · Shift+Click +1 · Right-click cancel (Shift ×5)` : `${r.name}（${r.pct}%）· 左键选中 · ⏸ 暂挂 · Shift+左键加排 · 右键取消（Shift×5）`);
+      const holdChip = (!r.ready && !r.poweredOff)
+        ? `<span class="ps-hold-btn${r.onHold ? ' active' : ''}" data-hold-id="${r.id}" title="${r.onHold ? (en ? 'Resume production' : '恢复生产') : (en ? 'Put queue ON HOLD (preserves progress)' : '暂挂生产（保留当前进度）')}">${r.onHold ? '▶' : '⏸'}</span>`
+        : '';
       return `<button type="button" class="${cls}" data-id="${r.id}" data-tab="${r.tab}" data-item="${r.item}" data-ready="${r.ready ? 1 : 0}" title="${tip}">`
-        + `<div class="ps-top"><kbd>${r.badge}</kbd><span class="ps-name">${r.name}</span><span class="ps-stat">${stat}</span></div>`
+        + `<div class="ps-top"><kbd>${r.badge}</kbd><span class="ps-name">${r.name}</span><span class="ps-stat">${stat}</span>${holdChip}</div>`
         + `<span class="ps-bar"><i style="width:${r.pct}%"></i></span></button>`;
     }).join('');
   }

@@ -30,7 +30,8 @@ export function computeBuildingProdHud(world, e) {
     pct,
     ready,
     lowPower: !!world.power?.[e.side]?.low,
-    paused: !!e.poweredOff,
+    paused: !!(e.poweredOff || e.prodPaused),
+    onHold: !!e.prodPaused,
     count: e.queue.length,
     loop: !!e.repeatLoop,
   };
@@ -63,6 +64,8 @@ export function computeEntityStatusChips(world, e, en = false) {
     }
     if (e.poweredOff && (!world || world.observing || world.replaying || world.allied(world.localSide, e.side))) {
       chips.push({ text: en ? '⚡OFF' : '⚡断电', bg: 'rgba(72,42,8,0.92)', bd: '#ffbe4d', fg: '#ffe696' });
+    } else if (e.prodPaused && (!world || world.observing || world.replaying || world.allied(world.localSide, e.side))) {
+      chips.push({ text: en ? '⏸HOLD' : '⏸暂挂', bg: 'rgba(66,44,10,0.92)', bd: '#ffd166', fg: '#fff1b0' });
     }
     if (e.type === 'bunker_civ' && (e.garrison?.length || 0) > 0) {
       const cap = BUILDINGS.bunker_civ?.garrisonCap || 4;
@@ -265,9 +268,10 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
 
   // V48+V52+V135+V151 3D 头顶实时战术状态微章（Boss 二阶段 / 堡垒驻军🏰 / 气垫艇载员🚤 / 破甲 / 压制 / 跨幕老兵 / 废料改装 / 王牌悬赏 / 炮塔超频 / 建筑手动断电 ⚡OFF）
   const bldPoweredOff = e.kind === 'building' && !!e.poweredOff && (w.observing || w.replaying || w.allied(w.localSide, e.side));
+  const bldOnHold = e.kind === 'building' && !!e.prodPaused && !e.poweredOff && (w.observing || w.replaying || w.allied(w.localSide, e.side));
   const bunkerGarCount = e.kind === 'building' && e.type === 'bunker_civ' ? (e.garrison?.length || 0) : 0;
   const transUsedCount = isTransportBar && (e.cargo?.length || 0) > 0 ? cargoUsed(e) : 0;
-  if (e.kind === 'unit' || (e.kind === 'building' && ((e.overcharged || 0) > 0 || bldPoweredOff || bunkerGarCount > 0))) {
+  if (e.kind === 'unit' || (e.kind === 'building' && ((e.overcharged || 0) > 0 || bldPoweredOff || bldOnHold || bunkerGarCount > 0))) {
     const isPhase2 = (e.bossPhase || 0) >= 2;
     const shredN = e.shred || 0;
     const isSup = (e.suppressed || 0) > 0;
@@ -275,8 +279,8 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
     const scrapLv = e.scrapLevel || 0;
     const overChg = e.kind === 'building' && (e.overcharged || 0) > 0;
     const wanted = e.kind === 'unit' && w.hostile(w.localSide, e.side) && ((e.level || 0) >= 2 || e.isBoss);
-    const statusSig = (isPhase2 || shredN > 0 || isSup || inCover || carryTour > 0 || scrapLv > 0 || overChg || bldPoweredOff || bunkerGarCount > 0 || transUsedCount > 0 || holdFireChip || wanted)
-      ? `${isPhase2 ? 1 : 0}|${shredN}|${isSup ? 1 : 0}|${inCover ? 1 : 0}|${carryTour}|${scrapLv}|${overChg ? 1 : 0}|${bldPoweredOff ? 1 : 0}|${bunkerGarCount}:${e.side}|${transUsedCount}|${holdFireChip ? 1 : 0}|${wanted ? 1 : 0}|${getLang()}`
+    const statusSig = (isPhase2 || shredN > 0 || isSup || inCover || carryTour > 0 || scrapLv > 0 || overChg || bldPoweredOff || bldOnHold || bunkerGarCount > 0 || transUsedCount > 0 || holdFireChip || wanted)
+      ? `${isPhase2 ? 1 : 0}|${shredN}|${isSup ? 1 : 0}|${inCover ? 1 : 0}|${carryTour}|${scrapLv}|${overChg ? 1 : 0}|${bldPoweredOff ? 1 : 0}|${bldOnHold ? 1 : 0}|${bunkerGarCount}:${e.side}|${transUsedCount}|${holdFireChip ? 1 : 0}|${wanted ? 1 : 0}|${getLang()}`
       : '';
     if (statusSig && typeof document !== 'undefined') {
       if (!rec.statusBadge) {
