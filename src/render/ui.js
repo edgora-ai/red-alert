@@ -219,6 +219,30 @@ export function collectTacticalAlerts(world, en = false) {
     });
   }
 
+  // 4.5) V168 产线暂挂（ON HOLD）提醒：存在正在排队但被暂挂的己方产线时提醒玩家防遗忘，支持一键 ▶ RESUME 恢复
+  if (!world.rift && alerts.length < 3) {
+    const heldBlds = world.buildingsOf(me).filter(b => !b.dead && b.prodPaused && !b.poweredOff && (b.queue?.length || 0) > 0);
+    if (heldBlds.length > 0) {
+      const first = heldBlds[0];
+      const tab = first.type === 'yard' ? 'buildings'
+        : first.type === 'barracks' ? 'infantry'
+        : first.type === 'factory' ? 'vehicles'
+        : 'tech';
+      alerts.push({
+        kind: 'prodOnHold',
+        tone: 'warn',
+        count: heldBlds.length,
+        ids: heldBlds.map(b => b.id),
+        id: first.id,
+        tab,
+        x: first.x,
+        y: first.y,
+        label: en ? `PROD ON HOLD ×${heldBlds.length}` : `产线暂挂 ×${heldBlds.length}`,
+        sub: en ? 'Click focus · [Alt+P]' : '点击定位 · [Alt+P]',
+      });
+    }
+  }
+
   // 5) V85 宏观防爆钱提醒：开局 30s 后且军费 >= $1200 时，若战车工厂或兵营空闲则提示一键排产
   if (!world.rift && (world.tickCount || 0) >= 900 && (world.credits?.[me] || 0) >= 1200 && alerts.length < 3) {
     const myBlds = world.buildingsOf(me);
@@ -265,6 +289,17 @@ export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
   const hpText = `${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}`;
   const shieldPct = e.maxShield > 0 ? Math.max(0, Math.min(100, Math.round((e.shield || 0) * 100 / e.maxShield))) : null;
   const tags = [];
+  if ((e.stun || 0) > 0) {
+    const sec = Math.ceil(e.stun / TICK_RATE);
+    tags.push({ text: en ? `⚡ EMP ${sec}s` : `⚡ EMP 瘫痪 ${sec}s`, warn: true });
+  }
+  if (e.kind === 'unit' && (e.ironCurtain || 0) > 0) {
+    const sec = Math.ceil(e.ironCurtain / TICK_RATE);
+    tags.push({ text: en ? `🛡 Iron Curtain ${sec}s (-70%)` : `🛡 铁幕减伤 ${sec}s (-70%)`, warn: true });
+  }
+  if (e.kind === 'building' && e.prodPaused && !e.poweredOff && (world.observing || world.replaying || world.allied(me, e.side))) {
+    tags.push({ text: en ? '⏸ On Hold' : '⏸ 生产暂挂', warn: true });
+  }
   if (e.kind === 'unit' && def.armor) {
     const aMap = en ? { light: 'Light', heavy: 'Heavy', air: 'Air' } : { light: '轻甲', heavy: '重甲', air: '空中' };
     tags.push({ text: aMap[def.armor] || def.armor });
@@ -293,8 +328,8 @@ export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
   if ((e.suppressed || 0) > 0) tags.push({ text: en ? '⚠ Pinned' : '⚠ 火力压制', warn: true });
   if (e.kind === 'building' && e.poweredOff) {
     tags.push({ text: en ? '⏻ Powered Off' : '⏻ 已断电待机', warn: true });
-  } else if (e.kind === 'building' && e.weapon && (world.power?.[e.side]?.low || e.stun > 0)) {
-    tags.push({ text: e.stun > 0 ? (en ? 'EMP Offline' : 'EMP瘫痪') : (en ? 'Low Power' : '低电停机'), warn: true });
+  } else if (e.kind === 'building' && e.weapon && world.power?.[e.side]?.low && !(e.stun > 0)) {
+    tags.push({ text: en ? 'Low Power' : '低电停机', warn: true });
   }
   if (e.repeatLoop) tags.push({ text: en ? '∞ Loop' : '∞ 循环造兵' });
   if (e.type === 'harvester') tags.push({ text: `${en ? 'Ore' : '载矿'} ${Math.round(e.load || 0)}/${ECON.loadAmount}` });
@@ -1367,15 +1402,29 @@ export class UI {
     if (this.el.alertStrip) {
       // PR #36 右上角可交互战场态势警报胶囊点击响应
       this.el.alertStrip.onclick = e => {
-        const actEl = e.target?.closest?.('[data-al-act="shedPower"]');
+        const actEl = e.target?.closest?.('[data-al-act]');
         if (actEl) {
           e.stopPropagation();
           if (this.world.observing || this.world.winner || this.world.replaying) return;
+          const act = actEl.dataset.alAct;
           this.game.userPlay = true;
-          this.world.issueCommand(this.world.localSide, { type: 'shedPower' });
+          if (act === 'shedPower') {
+            this.world.issueCommand(this.world.localSide, { type: 'shedPower' });
+          } else if (act === 'resumeHold') {
+            const heldIds = this.world.buildingsOf(this.world.localSide)
+              .filter(b => !b.dead && b.prodPaused && !b.poweredOff && (b.queue?.length || 0) > 0)
+              .map(b => b.id);
+            if (heldIds.length) {
+              this.world.issueCommand(this.world.localSide, { type: 'toggleHoldProd', ids: heldIds });
+              this.sound?.play?.({ type: 'click' });
+            }
+          }
           this._alertSig = '';
+          this._prodStripSig = '';
+          this._selSingleHtml = '';
           this._selIdleSig = '';
           this.updateAlertStrip();
+          this.updateProdStrip();
           this.updateSelInfo();
           return;
         }
@@ -1411,6 +1460,24 @@ export class UI {
             if (yard) { this.camera.x = yard.x; this.camera.y = yard.y; this.game.userCam = true; }
           }
           this.sound?.play?.({ type: 'click' });
+        } else if (kind === 'prodOnHold') {
+          const tab = btn.dataset.tab;
+          if (tab) this.setTab(tab);
+          const heldBlds = this.world.buildingsOf(this.world.localSide)
+            .filter(b => !b.dead && b.prodPaused && !b.poweredOff && (b.queue?.length || 0) > 0);
+          const first = this.world.entities.get(Number(btn.dataset.id)) || heldBlds[0];
+          if (heldBlds.length) {
+            this.game.selection = new Set(heldBlds.map(b => b.id));
+            if (first && !first.dead) {
+              this.camera.x = first.x;
+              this.camera.y = first.y;
+              this.game.userCam = true;
+              this.minimap?.pingFocus?.(first.x, first.y, '#ffd166');
+            }
+            this.updateSelInfo();
+            this.updateDock();
+          }
+          this.sound?.play?.({ type: 'select' });
         } else if (kind === 'idleProd') {
           const tab = btn.dataset.tab;
           if (tab) this.setTab(tab);
@@ -3684,7 +3751,7 @@ export class UI {
     if (!el) return;
     const alerts = collectTacticalAlerts(this.world, isEn());
     el.hidden = !alerts.length;
-    const sig = alerts.map(a => `${a.kind}:${a.label}:${a.canShed ? 1 : 0}:${a.id ?? ''}:${a.item ?? ''}:${a.x != null ? Math.round(a.x) : ''}:${a.y != null ? Math.round(a.y) : ''}`).join('|');
+    const sig = alerts.map(a => `${a.kind}:${a.label}:${a.count ?? ''}:${a.canShed ? 1 : 0}:${a.id ?? ''}:${a.item ?? ''}:${a.x != null ? Math.round(a.x) : ''}:${a.y != null ? Math.round(a.y) : ''}`).join('|');
     if (this._alertSig === sig) return;
     this._alertSig = sig;
     if (!alerts.length) { el.innerHTML = ''; return; }
@@ -3694,13 +3761,16 @@ export class UI {
       lowPower: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M9.4 1 3 9h4.2L6.6 15 13 7H8.8L9.4 1z"/></svg>',
       idleHarv: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 2 13.5 8 8 14 2.5 8 8 2zm0 3.2L5.2 8 8 10.8 10.8 8 8 5.2z"/></svg>',
       readyBuild: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 13V6l6-4 6 4v7H9.8V9.2H6.2V13H2z"/></svg>',
+      prodOnHold: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="2.5" width="3.4" height="11" rx="0.8" fill="currentColor"/><rect x="9.1" y="2.5" width="3.4" height="11" rx="0.8" fill="currentColor"/></svg>',
       idleProd: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M7 1h2l.5 2a5.2 5.2 0 0 1 1.5.6l1.7-1.1 1.4 1.4-1.1 1.7c.3.5.5 1 .6 1.5l2 .5v2l-2 .5a5.2 5.2 0 0 1-.6 1.5l1.1 1.7-1.4 1.4-1.7-1.1c-.5.3-1 .5-1.5.6L9 15H7l-.5-2a5.2 5.2 0 0 1-1.5-.6l-1.7 1.1-1.4-1.4 1.1-1.7a5.2 5.2 0 0 1-.6-1.5L.5 9V7l2-.5c.1-.5.3-1 .6-1.5L2 3.3l1.4-1.4L5 3c.5-.3 1-.5 1.5-.6L7 1zm1 4.5A2.5 2.5 0 1 0 8 10.5 2.5 2.5 0 0 0 8 5.5z"/></svg>',
     };
     el.innerHTML = alerts.map(a => {
-      const shedPill = a.kind === 'lowPower' && a.canShed
+      const actPill = a.kind === 'lowPower' && a.canShed
         ? `<span class="t-alert-act" data-al-act="shedPower" title="${en ? 'Emergency load-shed non-defense buildings to restore turrets [Alt+U]' : '紧急关停非防御耗电建筑，立即恢复前线防御塔电力 [Alt+U]'}">${en ? '⚡ SHED' : '⚡ 减载'}</span>`
-        : '';
-      return `<button type="button" class="t-alert ${a.tone}" data-kind="${a.kind}"${a.id != null ? ` data-id="${a.id}"` : ''}${a.tab ? ` data-tab="${a.tab}"` : ''}${a.x != null ? ` data-x="${a.x.toFixed(1)}" data-y="${a.y.toFixed(1)}"` : ''}><span class="t-alert-ico">${ICONS[a.kind] || ''}</span><b>${a.label}</b><small>${a.sub}</small>${shedPill}</button>`;
+        : a.kind === 'prodOnHold'
+          ? `<span class="t-alert-act" data-al-act="resumeHold" title="${en ? 'Resume all ON HOLD production queues immediately' : '一键恢复所有暂挂生产线的排队进度'}">${en ? '▶ RESUME' : '▶ 恢复'}</span>`
+          : '';
+      return `<button type="button" class="t-alert ${a.tone}" data-kind="${a.kind}"${a.id != null ? ` data-id="${a.id}"` : ''}${a.tab ? ` data-tab="${a.tab}"` : ''}${a.x != null ? ` data-x="${a.x.toFixed(1)}" data-y="${a.y.toFixed(1)}"` : ''}><span class="t-alert-ico">${ICONS[a.kind] || ''}</span><b>${a.label}</b><small>${a.sub}</small>${actPill}</button>`;
     }).join('');
   }
 
