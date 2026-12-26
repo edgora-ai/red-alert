@@ -111,6 +111,19 @@ window.addEventListener('error', () => {
             <button class="diff-btn grace-btn active" data-grace="1">标准</button>
             <button class="diff-btn grace-btn" data-grace="1.6">延迟</button>
           </div>
+          <span data-i18n="mutatorsLabel">战局规则</span>
+          <div class="mut-grid" id="mutatorRow" role="group" aria-label="自定义变异规则">
+            <button type="button" class="diff-btn mut-btn" data-mut="rich_ore" aria-pressed="false" title="全图矿车采矿收益 ×1.50，节奏全面提速">⛏ 富矿×1.5</button>
+            <button type="button" class="diff-btn mut-btn" data-mut="fast_build" aria-pressed="false" title="建筑建造、兵营与工厂产速 ×1.60">⚡ 极速军工</button>
+            <button type="button" class="diff-btn mut-btn" data-mut="lethal" aria-pressed="false" title="全部武器伤害 ×1.35，操作与站位决胜瞬间">💥 高杀伤</button>
+            <button type="button" class="diff-btn mut-btn" data-mut="no_super" aria-pressed="false" title="禁用天基离子炮与战术核弹，纯粹装甲博弈">🚫 禁超武</button>
+            <button type="button" class="diff-btn mut-btn" data-mut="double_funds" aria-pressed="false" title="开局全员启动资金翻倍，直奔中后期重装对抗">💰 双倍资金</button>
+          </div>
+          <span data-i18n="seedLabel">战局种子</span>
+          <div class="seed-share-row">
+            <input id="seedInput" type="number" min="1" max="999999" placeholder="随机种子" aria-label="战局地图种子">
+            <button id="copySeedBtn" type="button" class="diff-btn seed-copy-btn">🔗 复制战局链接</button>
+          </div>
         </div>
       </details>
       <button id="prologueSpotlight" type="button" class="prologue-spotlight" hidden title="新兵指挥官推荐：3 分钟全实景序章，零门槛上手并直接体验前线装甲激战">

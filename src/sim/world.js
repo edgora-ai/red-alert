@@ -85,6 +85,10 @@ export class World {
     this.superCd = this.perSide(() => 0);
     this.subFaction = {};                   // V51 战前六大战术师子阵营特化
     this.autoMacro = this.perSide(() => false); // V51 可选智能后勤副官（自动补电/补矿车）
+    this.mutators = [];                     // V98 自定义遭遇战变异规则
+    this.prodSpeedMul = 1;                  // V98 极速军工倍率
+    this.mutatorDmgMul = 1;                 // V98 高杀伤倍率
+    this.noSuperweapons = false;            // V98 禁用超武标记
     this.overdrivePhase = false;            // V51 经典模式 7:00 决战破局时刻
     this._pathOps = 0;                      // V51 每帧寻路预算计数（防止大波次卡帧尖峰）
     this.strikes = [];                      // 进行中的超武打击 {x, y, t, side, kind}
@@ -458,6 +462,7 @@ export class World {
   canProduce(side, item, buildings = this.buildingsOf(side)) {
     const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
     if (!def) return { ok: false, reason: '未知项目' };
+    if (item === 'super' && this.noSuperweapons) return { ok: false, reason: '本局已启用「禁用超武」变异规则' };
     if (UPGRADES[item] && this.upgrades[side].owned.has(item)) return { ok: false, reason: '已研发' };
     if (def.side && def.side !== this.sides[side].faction) return { ok: false, reason: '阵营限定' };
     const producerType = def.producer ?? 'yard';
@@ -1204,6 +1209,10 @@ export class World {
 
   // 超级武器双阵营分化：蓝军「天基离子炮」（螺旋汇聚光柱+EMP瘫痪） / 红军「战术核导弹」（3D蘑菇云+12s辐射区）
   cmdSuper(side, x, y) {
+    if (this.noSuperweapons) {
+      if (side === this.humanSide) { this.messages.push({ side, text: '本局已启用「禁用超武」变异规则', ttl: 90 }); this.events.push({ type: 'error' }); }
+      return false;
+    }
     if (!this.upgrades[side]?.owned.has('super')) return false;
     const isNuke = this.sides[side]?.faction === 'enemy';
     const label = isNuke ? '战术核导弹' : '天基离子炮';
@@ -1594,6 +1603,7 @@ export class World {
       const same = lines?.[b.type] ?? this.buildingsOf(b.side).filter(building => building.type === b.type).length;
       rate *= Math.min(ECON.prodSpeed.cap, 1 + (same - 1) * ECON.prodSpeed.bonus);
     }
+    rate *= (this.prodSpeedMul || 1);
     b.progress += rate;
     if (b.progress < total) return;
 

@@ -517,6 +517,7 @@ export const EN_TEXT_MAP = {
   '✦ 战术能量核已投放 · 抢夺获 +$300 与 30% 终极充能': '✦ TACTICAL ENERGY ORB DROPPED · Capture for +$300 & +30% Nova Charge',
   '⚠ 敌方白隼启动星穹裂变，注意规避预警圈！': '⚠ Enemy Falcon triggered Star Nova — Evacuate the blast zone!',
   '星核已转移 · 按 U 集结部队': 'Star Rift Relocated — Press [U] to rally forces',
+  '本局已启用「禁用超武」变异规则': 'Superweapons disabled by active Skirmish Mutator',
 };
 
 export function translateZhToEn(text) {

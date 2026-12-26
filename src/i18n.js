@@ -80,6 +80,17 @@ export const I18N = {
     fundLabel: '初始资金',
     graceLabel: '首波进攻',
     graceOpts: { '0': '立即', '1': '标准', '1.6': '延迟' },
+    mutatorsLabel: '战局规则',
+    seedLabel: '战局种子',
+    seedPlaceholder: '随机种子',
+    copySeedBtn: '🔗 复制战局链接',
+    mutatorOpts: {
+      rich_ore: ['⛏ 富矿×1.5', '全图矿车采矿收益 ×1.50，节奏全面提速'],
+      fast_build: ['⚡ 极速军工', '建筑建造、兵营与工厂产速 ×1.60'],
+      lethal: ['💥 高杀伤', '全部武器伤害 ×1.35，操作与站位决胜瞬间'],
+      no_super: ['🚫 禁超武', '禁用天基离子炮与战术核弹，纯粹装甲博弈'],
+      double_funds: ['💰 双倍资金', '开局全员启动资金翻倍，直奔中后期重装对抗'],
+    },
     modes: {
       rift: ['星核争夺', '占点竞技'],
       campaign: ['剧情战役', '史诗行动'],
@@ -266,6 +277,17 @@ export const I18N = {
     fundLabel: 'STARTING FUNDS',
     graceLabel: 'FIRST WAVE',
     graceOpts: { '0': 'INSTANT', '1': 'STANDARD', '1.6': 'DELAYED' },
+    mutatorsLabel: 'MUTATORS',
+    seedLabel: 'MAP SEED',
+    seedPlaceholder: 'Random Seed',
+    copySeedBtn: '🔗 COPY SEED LINK',
+    mutatorOpts: {
+      rich_ore: ['⛏ Rich Ore ×1.5', 'All ore harvest yield ×1.50 for faster economy'],
+      fast_build: ['⚡ Turbo Build', 'Structure & unit production speed ×1.60'],
+      lethal: ['💥 Lethal ×1.35', 'All weapon damage ×1.35 — sharp micro decides fights'],
+      no_super: ['🚫 No Superweapons', 'Disable Ion Cannon & Nuke — pure tactical combat'],
+      double_funds: ['💰 2× Funds', 'Double starting credits for every commander'],
+    },
     modes: {
       rift: ['STAR RIFT', 'DOMINATION'],
       campaign: ['CAMPAIGN', 'STORY OPS'],
@@ -599,6 +621,17 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   for (const btn of doc.querySelectorAll('.grace-btn[data-grace]')) {
     setText(btn, d.graceOpts[btn.dataset.grace]);
   }
+  // V98 Skirmish Mutators & Seed Share controls
+  for (const btn of doc.querySelectorAll('.mut-btn[data-mut]')) {
+    const entry = d.mutatorOpts?.[btn.dataset.mut];
+    if (entry) {
+      setText(btn, entry[0]);
+      btn.title = entry[1];
+    }
+  }
+  const seedInp = doc.getElementById('seedInput');
+  if (seedInp && d.seedPlaceholder) seedInp.placeholder = d.seedPlaceholder;
+  setText(doc.getElementById('copySeedBtn'), d.copySeedBtn);
 
   // Showcase switcher tabs & drag hint
   for (const btn of doc.querySelectorAll('.sc-btn[data-showcase]')) {

@@ -6,6 +6,7 @@ import { SurvivalDirector } from './survival.js';
 import { applyDailyChallengeToWorld } from './daily.js';
 import { applyCommanderTalents } from './talents.js';
 import { applySubFactionDoctrine, factionDoctrines } from './doctrines.js';
+import { applySkirmishMutators } from './mutators.js';
 
 export function matchMinutes(seats, limit) {
   if (limit === 'auto') return seats.length === 2 && seats.some(seat => seat.role === 'human') ? 0 : 20;
@@ -13,7 +14,7 @@ export function matchMinutes(seats, limit) {
   return Number(limit);
 }
 
-export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic, seats, fund = ECON.startCredits, graceMul = 1, limit = 'auto', mission = null, allowMultiHuman = false, localSide = null, dailyChallenge = null, talents = null, campaignProfile = null, doctrine = null } = {}) {
+export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic, seats, fund = ECON.startCredits, graceMul = 1, limit = 'auto', mission = null, allowMultiHuman = false, localSide = null, dailyChallenge = null, talents = null, campaignProfile = null, doctrine = null, mutators = [] } = {}) {
   const world = createSkirmish(seed, map, mode, seats, { allowMultiHuman, localSide });
   world.timeLimit = mode.survival ? 0 : matchMinutes(world.seats, limit) * 60 * TICK_RATE;
   world.graceMul = graceMul;
@@ -25,6 +26,10 @@ export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic,
   }
   if (mode.eliteStart) applyEliteStart(world);
   if (mode.apex) applyApexStart(world);
+  // V98 自定义遭遇战变异规则（每日挑战与剧情战役禁用，确保全球同榜与剧情平衡）
+  if (!dailyChallenge && !mode.campaign && mutators?.length) {
+    applySkirmishMutators(world, mutators);
+  }
   const campaign = mode.campaign ? new CampaignDirector(world, mission || 'bridge_hold', campaignProfile) : null;
   const survival = mode.survival ? new SurvivalDirector(world) : null;
   if (survival) world._survival = survival;

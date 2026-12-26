@@ -720,7 +720,7 @@ export class ScenicWorld {
       for (let s = 0; s < 3; s++) {
         const nxt = new THREE.Vector3(
           cur.x + Math.cos(ang) * (1.2 + Math.random() * 0.7),
-          Math.max(0.2, cur.y - (1.8 + Math.random() * 1.1)),
+          Math.max(baseGy + 0.2, cur.y - (1.8 + Math.random() * 1.1)),
           cur.z + Math.sin(ang) * (1.2 + Math.random() * 0.7),
         );
         stretchSeg(cur, nxt, 0.036, 0xe8faff, 0.85);

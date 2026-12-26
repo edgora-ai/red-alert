@@ -1,0 +1,121 @@
+// V98 自定义遭遇战变异规则与一键战局种子分享（纯模拟层，零 DOM / 零随机 / 100% 确定性）
+
+export const SKIRMISH_MUTATORS = [
+  {
+    id: 'rich_ore',
+    icon: '⛏',
+    nameZh: '富矿×1.5',
+    nameEn: 'Rich Ore ×1.5',
+    descZh: '全图矿车采矿收益 ×1.50，节奏全面提速',
+    descEn: 'All ore harvest yield ×1.50 for faster economy',
+  },
+  {
+    id: 'fast_build',
+    icon: '⚡',
+    nameZh: '极速军工',
+    nameEn: 'Turbo Build ×1.6',
+    descZh: '建筑建造、兵营与工厂产速 ×1.60',
+    descEn: 'Structure & unit production speed ×1.60',
+  },
+  {
+    id: 'lethal',
+    icon: '💥',
+    nameZh: '高杀伤',
+    nameEn: 'Lethal ×1.35',
+    descZh: '全部武器伤害 ×1.35，操作与站位决胜瞬间',
+    descEn: 'All weapon damage ×1.35 — sharp micro decides fights',
+  },
+  {
+    id: 'no_super',
+    icon: '🚫',
+    nameZh: '禁超武',
+    nameEn: 'No Superweapons',
+    descZh: '禁用天基离子炮与战术核弹，纯粹装甲博弈',
+    descEn: 'Disable Ion Cannon & Nuke — pure tactical combat',
+  },
+  {
+    id: 'double_funds',
+    icon: '💰',
+    nameZh: '双倍资金',
+    nameEn: '2× Funds',
+    descZh: '开局全员启动资金翻倍，直奔中后期重装对抗',
+    descEn: 'Double starting credits for every commander',
+  },
+];
+
+export const MUTATOR_MAP = Object.fromEntries(SKIRMISH_MUTATORS.map(m => [m.id, m]));
+
+export function sanitizeMutators(input) {
+  const raw = Array.isArray(input)
+    ? input
+    : typeof input === 'string'
+      ? input.split(/[,\s+]+/)
+      : [];
+  const picked = new Set();
+  for (const token of raw) {
+    const id = String(token || '').trim().toLowerCase();
+    if (MUTATOR_MAP[id]) picked.add(id);
+  }
+  return SKIRMISH_MUTATORS.map(m => m.id).filter(id => picked.has(id));
+}
+
+export function parseMutatorsParam(str) {
+  return sanitizeMutators(str);
+}
+
+export function applySkirmishMutators(world, ids) {
+  const active = sanitizeMutators(ids);
+  world.mutators = active;
+  world.prodSpeedMul = world.prodSpeedMul || 1;
+  world.mutatorDmgMul = world.mutatorDmgMul || 1;
+  world.noSuperweapons = !!world.noSuperweapons;
+  if (!active.length) return active;
+
+  for (const id of active) {
+    if (id === 'rich_ore') {
+      for (const side of world.sideIds) {
+        if (world.upgrades[side]) world.upgrades[side].mine = +(world.upgrades[side].mine * 1.5).toFixed(3);
+      }
+    } else if (id === 'fast_build') {
+      world.prodSpeedMul = +(world.prodSpeedMul * 1.6).toFixed(3);
+    } else if (id === 'lethal') {
+      world.mutatorDmgMul = +(world.mutatorDmgMul * 1.35).toFixed(3);
+    } else if (id === 'no_super') {
+      world.noSuperweapons = true;
+      for (const side of world.sideIds) {
+        world.upgrades[side]?.owned?.delete?.('super');
+      }
+    } else if (id === 'double_funds') {
+      for (const side of world.sideIds) {
+        world.credits[side] = Math.round((world.credits[side] || 0) * 2);
+      }
+    }
+  }
+  return active;
+}
+
+export function formatMutatorIcons(ids) {
+  return sanitizeMutators(ids).map(id => MUTATOR_MAP[id].icon).join('');
+}
+
+export function formatMutatorLabels(ids, en = false) {
+  return sanitizeMutators(ids)
+    .map(id => `${MUTATOR_MAP[id].icon} ${en ? MUTATOR_MAP[id].nameEn : MUTATOR_MAP[id].nameZh}`)
+    .join(' · ');
+}
+
+export function buildSeedShareQuery({ mode = 'classic', map = 'standard', diff = 'normal', fund = 5000, grace = 1, seed = 2333, mutators = [], doctrine = null, faction = 'player' } = {}) {
+  const q = new URLSearchParams();
+  if (mode) q.set('mode', String(mode));
+  if (map) q.set('map', String(map));
+  if (diff) q.set('diff', String(diff));
+  if (Number(seed) > 0) q.set('seed', String(Math.floor(Number(seed))));
+  if (Number(fund) && Number(fund) !== 5000) q.set('fund', String(Number(fund)));
+  if (Number.isFinite(Number(grace)) && Number(grace) !== 1) q.set('grace', String(Number(grace)));
+  if (faction === 'enemy') q.set('faction', 'enemy');
+  if (doctrine) q.set('doctrine', String(doctrine));
+  const cleanMuts = sanitizeMutators(mutators);
+  if (cleanMuts.length) q.set('mut', cleanMuts.join(','));
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
