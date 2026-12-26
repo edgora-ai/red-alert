@@ -2684,11 +2684,13 @@ export class Renderer {
             rec.stanceKind = stBadge;
           }
           const barShown = e.hp < e.maxHp - 0.5 || this.game?.selection?.has(e.id);
-          const bob = Math.sin(this.animTime * 4.2 + e.id * 1.1) * 0.04;
+          const bob = Math.sin(this.animTime * 4.2 + e.id * 1.1) * 0.035;
           rec.stanceIcon.visible = true;
-          rec.stanceIcon.position.set(Math.max(0.36, rec.r * 0.55), rec.topY + (barShown ? 0.86 : 0.54) + bob, 0);
+          rec.stanceIcon.scale.set(0.44, 0.44, 1);
+          // 居于血条与状态微章右侧边缘，绝不与 🔇HOLD 芯片或血条堆叠遮挡
+          rec.stanceIcon.position.set(Math.max(0.76, rec.r * 0.94), rec.topY + (barShown ? 0.58 : 0.46) + bob, 0);
           rec.stanceIcon.material.opacity = stBadge === 'holdFire'
-            ? (0.82 + 0.18 * Math.sin(this.animTime * 5.2 + e.id))
+            ? (0.84 + 0.16 * Math.sin(this.animTime * 5.2 + e.id))
             : 0.90;
         } else if (rec.stanceIcon) {
           rec.stanceIcon.visible = false;
@@ -6607,9 +6609,10 @@ export class Renderer {
   // V216: 超级武器基地 3D 实景充能光柱与反向自转电容环（严守战争迷雾，零泄漏共享几何体池）
   _getSuperAftermathGeos() {
     if (!this._superAftermathGeos) {
-      const disc = new THREE.CircleGeometry(1, 36);
-      const ring = new THREE.RingGeometry(0.88, 1.0, 40);
-      const innerRing = new THREE.RingGeometry(0.46, 0.56, 28);
+      const disc = new THREE.CircleGeometry(1, 40);
+      // 精细锐利战术辐射/电离边界细环，避免粗硬实心白圈遮挡地面肌理
+      const ring = new THREE.RingGeometry(0.962, 1.0, 48);
+      const innerRing = new THREE.RingGeometry(0.555, 0.585, 40);
       disc.userData.shared = true;
       ring.userData.shared = true;
       innerRing.userData.shared = true;
@@ -6681,9 +6684,20 @@ export class Renderer {
         innerRing.rotation.x = -Math.PI / 2;
         innerRing.position.y = 0.085;
         innerRing.renderOrder = 5;
-        g.add(disc, ring, innerRing);
+        const coreDisc = new THREE.Mesh(
+          geos.disc,
+          new THREE.MeshBasicMaterial({
+            ...(this.contactTex ? { map: this.contactTex } : {}),
+            color: 0xc8ff48, transparent: true, opacity: 0.36,
+            blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+          }),
+        );
+        coreDisc.rotation.x = -Math.PI / 2;
+        coreDisc.position.y = 0.068;
+        coreDisc.renderOrder = 4;
+        g.add(disc, coreDisc, ring, innerRing);
         this.scene.add(g);
-        item = { g, disc, ring, innerRing };
+        item = { g, disc, coreDisc, ring, innerRing };
         this.superAftermathPool.push(item);
       }
       const vis = fullVis || (w?.fogAt ? w.fogAt(povSide, Math.floor(a.x), Math.floor(a.y)) >= 1 : true);
@@ -6699,16 +6713,19 @@ export class Renderer {
       item.g.visible = true;
       item.g.position.set(a.x, gy, a.y);
       item.disc.scale.setScalar(a.r * (0.98 + 0.04 * pulse));
-      item.disc.material.color.setHex(cfg.innerHex);
-      item.disc.material.opacity = 0.34 * fade * pulse;
-      item.ring.scale.setScalar(a.r * (0.94 + 0.06 * pulse));
+      item.disc.material.color.setHex(cfg.outerHex);
+      item.disc.material.opacity = 0.44 * fade * pulse;
+      item.coreDisc.scale.setScalar(a.r * (0.56 + 0.06 * pulse));
+      item.coreDisc.material.color.setHex(cfg.innerHex);
+      item.coreDisc.material.opacity = 0.42 * fade * pulse;
+      item.ring.scale.setScalar(a.r * (0.96 + 0.04 * pulse));
       item.ring.rotation.z = this.animTime * (a.kind === 'ion' ? 0.55 : -0.35) + i;
       item.ring.material.color.setHex(cfg.ringHex);
-      item.ring.material.opacity = 0.56 * fade * pulse;
-      item.innerRing.scale.setScalar(a.r * (0.85 + 0.1 * Math.sin(this.animTime * 4.2 + i)));
+      item.ring.material.opacity = 0.36 * fade * pulse;
+      item.innerRing.scale.setScalar(a.r * (0.85 + 0.08 * Math.sin(this.animTime * 4.2 + i)));
       item.innerRing.rotation.z = -this.animTime * (a.kind === 'ion' ? 0.9 : 0.45);
-      item.innerRing.material.color.setHex(cfg.outerHex);
-      item.innerRing.material.opacity = 0.46 * fade;
+      item.innerRing.material.color.setHex(cfg.innerHex);
+      item.innerRing.material.opacity = 0.28 * fade;
       if (step > 0 && (a.sparkT -= step) <= 0 && fade > 0.15) {
         a.sparkT = cfg.sparkRate * (0.8 + Math.random() * 0.45);
         const ang = Math.random() * Math.PI * 2;
@@ -7109,7 +7126,7 @@ export class Renderer {
     this.syncSmokeClouds();
     this.syncDangerTelegraphs();
     this.syncSuperChargeSpires(w);
-    this.syncSuperAftermaths(w, dt);
+    this.syncSuperAftermaths(w, this.frameDt || 0);
     this.syncSupportTethers(w);
     this.syncWildfiresAndWrecks();
     this.syncOreDepletion();
