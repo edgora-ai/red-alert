@@ -8,7 +8,7 @@ import { portraitSvg } from './drama.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
 import { Scoreboard, scoreTeams, resultTable, computeMatchRank, debriefCrestSvg } from './scoreboard.js';
-import { computeCounterAdvisor, evaluateSquadMatchup } from './tacticalUx.js';
+import { computeCounterAdvisor, evaluateSquadMatchup, computePlacementSynergy } from './tacticalUx.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../sim/campaign.js';
 import { recordMatchResult } from '../progression.js';
 import { getQualityPreset, loadUserSettings, resolveQualityTier, saveUserSettings } from '../platform.js';
@@ -706,15 +706,42 @@ export function buildAimBannerData(world, game, input = null, en = false) {
   const placing = !world.rift && world.sides?.[me]?.placing;
   if (placing && BUILDINGS[placing]) {
     const bName = en ? (EN_ITEMS[placing] || BUILDINGS[placing].name) : BUILDINGS[placing].name;
-    const valid = !mt || world.canPlace(me, placing, mt.tx, mt.ty);
+    const syn = computePlacementSynergy(world, me, placing, mt?.tx, mt?.ty);
+    const valid = syn ? syn.valid : (!mt || world.canPlace(me, placing, mt.tx, mt.ty));
+    const tags = [];
+    if (syn?.prismLinks?.length) {
+      tags.push(en ? `✦ Relay ×${syn.prismLinks.length} (+${syn.prismBonusPct}% DMG)` : `✦ 串联 ×${syn.prismLinks.length} (+${syn.prismBonusPct}%伤)`);
+    }
+    if (syn?.oreLink) {
+      tags.push(en
+        ? `⛏ Ore ${syn.oreLink.d}t (${syn.oreLink.optimal ? 'Optimal' : 'Far'})`
+        : `⛏ 距矿 ${syn.oreLink.d}格(${syn.oreLink.optimal ? '黄金位' : '偏远'})`);
+    }
+    if (syn?.highGround) {
+      tags.push(en ? '⛰ High Ground (+15% RNG)' : '⛰ 高地 (+15%射程)');
+    }
+    if (syn?.overchargeLinks?.length) {
+      tags.push(en ? '⚡ Overcharge +35%' : '⚡ 超频充能 +35%');
+    }
+    if (syn?.power?.restoresPower) {
+      tags.push(en ? `⚡ RESTORES POWER (${syn.power.newDemand}/${syn.power.newSupply})` : `⚡ 恢复供电 (${syn.power.newDemand}/${syn.power.newSupply})`);
+    } else if (syn?.power?.willLow && syn.power.delta < 0) {
+      tags.push(en ? `⚠ LOW POWER (${syn.power.newDemand}/${syn.power.newSupply}⚡)` : `⚠ 落基将缺电 (${syn.power.newDemand}/${syn.power.newSupply}⚡)`);
+    } else if (syn?.power?.delta > 0) {
+      tags.push(en ? `⚡ Grid +${syn.power.delta} (${syn.power.newDemand}/${syn.power.newSupply})` : `⚡ 电网 +${syn.power.delta} (${syn.power.newDemand}/${syn.power.newSupply})`);
+    }
+    const powerWarn = !!(valid && syn?.power?.willLow && syn.power.delta < 0);
+    const badge = !valid
+      ? (en ? 'SITE BLOCKED' : '区域受阻不可建')
+      : (tags.length ? tags.slice(0, 2).join(' · ') : (en ? 'VALID SITE' : '可落基 · 左键建造'));
     return {
       mode: 'place',
       icon: '🏗',
-      tone: valid ? 'ok' : 'danger',
+      tone: !valid ? 'danger' : (powerWarn ? 'warn' : 'ok'),
       title: en ? `DEPLOY · ${bName}` : `选址部署 · ${bName}`,
-      badge: valid ? (en ? 'VALID SITE' : '可落基 · 左键建造') : (en ? 'SITE BLOCKED' : '区域受阻不可建'),
-      hot: !valid,
-      hits: 0,
+      badge,
+      hot: !valid || powerWarn,
+      hits: syn?.prismLinks?.length || 0,
       hint: en ? 'Left-Click Green Grid · [L] Quick-Place · Right-Click Cancel' : '左键点击绿色网格落基 · [L] 基地快建 · 右键取消',
     };
   }
