@@ -2446,9 +2446,9 @@ export class Renderer {
       if (e.kind === 'building' && typeof document !== 'undefined') {
         const prod = computeBuildingProdHud(w, e);
         if (prod) {
-          const { item, pct, ready, lowPower, count, loop } = prod;
+          const { item, pct, ready, lowPower, paused, count, loop } = prod;
           const qPct = Math.floor(pct / 2) * 2;
-          const sig = `${item}:${qPct}:${count}:${loop ? 1 : 0}:${ready ? 1 : 0}:${lowPower ? 1 : 0}`;
+          const sig = `${item}:${qPct}:${count}:${loop ? 1 : 0}:${ready ? 1 : 0}:${lowPower ? 1 : 0}:${paused ? 1 : 0}`;
           if (!rec.prodBar) {
             const cv = document.createElement('canvas');
             cv.width = 160; cv.height = 30;
@@ -2466,7 +2466,7 @@ export class Renderer {
             rec.prodBarSig = sig;
             const c = rec.prodBarCv.getContext('2d');
             c.clearRect(0, 0, 160, 30);
-            const accent = ready ? '#ffd85e' : lowPower ? '#ff9d3b' : loop ? '#5effb8' : '#58ecff';
+            const accent = ready ? '#ffd85e' : paused ? '#ff9f43' : lowPower ? '#ff9d3b' : loop ? '#5effb8' : '#58ecff';
             c.fillStyle = 'rgba(7, 16, 28, 0.88)';
             c.fillRect(1, 1, 158, 28);
             c.strokeStyle = accent;
@@ -2479,12 +2479,12 @@ export class Renderer {
             c.fillRect(8, 18, Math.round(144 * pct / 100), 6);
             c.fillStyle = 'rgba(255, 255, 255, 0.48)';
             c.fillRect(8, 18, Math.round(144 * pct / 100), 2);
-            // 顶部清晰高对比战术读数（低电 ⚡ / 循环 ∞ / 就绪 READY / 进度百分比与队列数）
+            // 顶部清晰高对比战术读数（断电待机 ⏻ OFF / 低电 ⚡ / 循环 ∞ / 就绪 READY / 进度百分比与队列数）
             c.font = 'bold 12px monospace';
-            c.fillStyle = lowPower && !ready ? '#ffe0a8' : '#effaff';
+            c.fillStyle = (paused || lowPower) && !ready ? '#ffe0a8' : '#effaff';
             c.textBaseline = 'top';
             c.textAlign = 'left';
-            const leftTxt = ready ? 'READY' : `${lowPower ? '⚡ ' : ''}${loop ? `∞ ${pct}%` : `${pct}%`}`;
+            const leftTxt = ready ? 'READY' : paused ? `⏻ OFF ${pct}%` : `${lowPower ? '⚡ ' : ''}${loop ? `∞ ${pct}%` : `${pct}%`}`;
             c.fillText(leftTxt, 8, 3);
             if (count > 1) {
               c.textAlign = 'right';

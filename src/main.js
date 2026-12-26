@@ -272,6 +272,7 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   try {
     if (minimap) minimap.setWorld(world);
     else minimap = new Minimap(document.getElementById('minimap'), world, camera, game);
+    game.minimap = minimap;
     input?.destroy();
     ui?.destroy();
     input = new Input(game, canvas, world, camera, sound, renderer);
@@ -298,7 +299,7 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   if (input) input.world = world;
   if (ui) ui.world = world;
   if (sound?.musicPaused) { sound.musicPaused = false; sound.applyVolumes(); }
-  window.__dbg = { world, game, camera, renderer, input, sound, ui, drama, onboarding, ai, commanders, match, replayPlayer, lockstep, lanLobby };
+  window.__dbg = { world, game, camera, renderer, input, sound, ui, minimap, drama, onboarding, ai, commanders, match, replayPlayer, lockstep, lanLobby };
   const mode = GAME_MODES[modeKey] ?? world.mode ?? GAME_MODES.classic;
   if (ui) {
     ui.setDiffBadgeContext({

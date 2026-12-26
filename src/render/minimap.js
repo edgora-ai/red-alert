@@ -33,6 +33,54 @@ function paintLayer(canvas, world, tiles, colors) {
   }
 }
 
+// V125 选中编队小地图作战航线与目标向量收集器（纯函数、零 DOM、严守战争迷雾，上限 24 条保持雷达清晰）
+export function collectMinimapOrderVectors(world, selection, maxLines = 24) {
+  if (!world || !selection?.size) return [];
+  const me = world.localSide;
+  const out = [];
+  for (const sid of selection) {
+    if (out.length >= maxLines) break;
+    const u = world.entities.get(sid);
+    if (!u || u.dead || u.kind !== 'unit' || !u.order) continue;
+    if (!world.spectating && !world.replaying && u.side !== me) continue;
+    if (!visibleToPlayer(world, u)) continue;
+    const o = u.order;
+    let tx = null, ty = null, color = '#5ef29e';
+    if (o.type === 'attack') {
+      const tgt = o.targetId != null ? world.entities.get(o.targetId) : null;
+      if (!tgt || tgt.dead || !visibleToPlayer(world, tgt)) continue;
+      tx = tgt.x; ty = tgt.y; color = '#ff6248';
+    } else if (o.type === 'escort') {
+      const vip = o.targetId != null ? world.entities.get(o.targetId) : null;
+      if (vip && !vip.dead && visibleToPlayer(world, vip)) {
+        tx = vip.x; ty = vip.y;
+      } else if (Number.isFinite(o.x) && Number.isFinite(o.y)) {
+        tx = o.x; ty = o.y;
+      } else continue;
+      color = '#46f0ff';
+    } else if (o.type === 'attackmove') {
+      if (!Number.isFinite(o.x) || !Number.isFinite(o.y)) continue;
+      tx = o.x; ty = o.y; color = '#ff7c45';
+    } else if (o.type === 'patrol') {
+      if (!Number.isFinite(o.x) || !Number.isFinite(o.y)) continue;
+      tx = o.x; ty = o.y; color = '#5ce8ff';
+    } else if (['move', 'reverseMove', 'fieldRepair', 'garrison', 'embark', 'capture', 'hijack'].includes(o.type)) {
+      const tgt = o.targetId != null ? world.entities.get(o.targetId) : null;
+      if (tgt && !tgt.dead && visibleToPlayer(world, tgt)) {
+        tx = tgt.x; ty = tgt.y;
+      } else if (Number.isFinite(o.x) && Number.isFinite(o.y)) {
+        tx = o.x; ty = o.y;
+      } else continue;
+      color = o.type === 'reverseMove' ? '#ffd85e' : '#5ef29e';
+    } else {
+      continue;
+    }
+    if (Math.hypot(tx - u.x, ty - u.y) < 1.2) continue;
+    out.push({ x0: u.x, y0: u.y, x1: tx, y1: ty, color, type: o.type });
+  }
+  return out;
+}
+
 export class Minimap {
   constructor(canvas, world, camera, game = null) {
     this.cv = canvas;
@@ -104,12 +152,26 @@ export class Minimap {
     this.scale = this.cv.width / world.w;
     this.frame = 0;
     this.dragging = false;
+    this.focusPings = [];
     this.terrainVersion = this.fogVersion = -1;
+  }
+
+  // V125 跳转镜头时在小地图发射扩散定位光环（[Space] / [H] / Alt+1..4 / 双击编队）
+  pingFocus(x, y, color = '#66f2ff') {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.focusPings = (this.focusPings || []).filter(p => now - p.t0 < 780).slice(-3);
+    this.focusPings.push({ x, y, color, t0: now });
   }
 
   update(renderer) {
     this.frame++;
-    if (this.frame !== 1 && this.frame % (this.world.rift ? 3 : 10) !== 0) return;
+    const hasFocusPing = (this.focusPings?.length || 0) > 0;
+    const cadence = hasFocusPing ? 2 : (this.world.rift ? 3 : 10);
+    if (this.frame !== 1 && this.frame % cadence !== 0) return;
+    if (this.cv?.classList) {
+      this.cv.classList.toggle('aiming', !!(this.game?.superTargeting || this.game?.powerTarget || this.game?.aimCursor));
+    }
     const { ctx, world: w, scale: s } = this;
     if (this.terrainVersion !== w.terrainVersion) {
       paintLayer(this.terrain, w, w.tiles, getBiome(w.mapType).mini);
@@ -125,8 +187,8 @@ export class Minimap {
     }
     ctx.drawImage(this.terrain, 0, 0);
 
-    // 雷达扫描线（建有正常供电的雷达站后启用，低电或 EMP 瘫痪时自动暂停）
-    if (!w.observing && !w.power?.[w.localSide]?.low && w.buildingsOf(w.localSide).some(b => b.type === 'radar' && !(b.stun > 0))) {
+    // 雷达扫描线（建有正常供电的雷达站后启用，低电、断电待机或 EMP 瘫痪时自动暂停）
+    if (!w.observing && !w.power?.[w.localSide]?.low && w.buildingsOf(w.localSide).some(b => b.type === 'radar' && !(b.stun > 0) && !b.poweredOff)) {
       const a = (performance.now() / 1200) % (Math.PI * 2);
       const cx = this.cv.width / 2, cy = this.cv.height / 2;
       const grad = ctx.createLinearGradient(cx, cy, cx + Math.cos(a) * cx, cy + Math.sin(a) * cy);
@@ -189,9 +251,15 @@ export class Minimap {
           ctx.stroke();
         } else {
           ctx.fillRect(e.x * s - 2.2, e.y * s - 2.2, 4.4, 4.4);
-          ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-          ctx.lineWidth = 0.8;
+          ctx.strokeStyle = (e.poweredOff && !w.hostile(w.localSide, e.side)) ? '#ffb347' : 'rgba(255,255,255,0.55)';
+          ctx.lineWidth = (e.poweredOff && !w.hostile(w.localSide, e.side)) ? 1.2 : 0.8;
           ctx.strokeRect(e.x * s - 2.2, e.y * s - 2.2, 4.4, 4.4);
+          if (e.poweredOff && !w.hostile(w.localSide, e.side)) {
+            ctx.beginPath();
+            ctx.moveTo(e.x * s - 2.2, e.y * s + 2.2);
+            ctx.lineTo(e.x * s + 2.2, e.y * s - 2.2);
+            ctx.stroke();
+          }
         }
       } else if (AIR_FLAGSHIPS.has(e.type) || HERO_BLIPS.has(e.type)) {
         flagships.push(e);
@@ -454,10 +522,30 @@ export class Minimap {
       ctx.globalAlpha = 1;
     }
 
-    // PR #43+V79 当前选中单位小地图亮白青环高亮 + 选中产线动态集结航线投影
+    // PR #43+V79+V125 当前选中单位小地图亮白青环高亮 + 选中产线集结线 + 选中作战编队行军/攻移/护航航线
     const selSet = this.game?.selection;
     if (selSet?.size) {
       ctx.save();
+      const orderVecs = collectMinimapOrderVectors(w, selSet, 24);
+      if (orderVecs.length) {
+        ctx.lineWidth = 1.05;
+        ctx.setLineDash([2.5, 2]);
+        for (const v of orderVecs) {
+          ctx.strokeStyle = v.color;
+          ctx.globalAlpha = 0.72;
+          ctx.beginPath();
+          ctx.moveTo(v.x0 * s, v.y0 * s);
+          ctx.lineTo(v.x1 * s, v.y1 * s);
+          ctx.stroke();
+          ctx.globalAlpha = 0.92;
+          ctx.fillStyle = v.color;
+          ctx.beginPath();
+          ctx.arc(v.x1 * s, v.y1 * s, 1.65, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      }
       for (const sid of selSet) {
         const e = w.entities.get(sid);
         if (!e || e.dead || !visibleToPlayer(w, e)) continue;
@@ -548,6 +636,29 @@ export class Minimap {
       ctx.lineWidth = 1.0;
       ctx.stroke();
       ctx.restore();
+    }
+
+    // V125 镜头跳转定位光环（[Space] / [H] / Alt+1..4 / 双击编队）
+    if (this.focusPings?.length) {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      this.focusPings = this.focusPings.filter(p => now - p.t0 < 780);
+      if (this.focusPings.length) {
+        ctx.save();
+        for (const p of this.focusPings) {
+          const k = Math.max(0, Math.min(1, (now - p.t0) / 780));
+          const px = p.x * s, py = p.y * s;
+          ctx.strokeStyle = p.color || '#66f2ff';
+          ctx.globalAlpha = (1 - k) * 0.92;
+          ctx.lineWidth = 1.8 - k * 0.8;
+          ctx.beginPath();
+          ctx.arc(px, py, 3 + k * 14, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(px, py, 1.5 + k * 7, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
 
     // 视口范围：屏幕四角反投影到地面，画四边形（支持旋转视角）

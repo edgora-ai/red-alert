@@ -107,7 +107,7 @@ export function updateHarvester(world, u) {
     }
     case 'toRefinery': {
       const ref = world.entities.get(h.refId);
-      if (!ref || ref.side !== u.side) return deliverCargo(world, u);
+      if (!ref || ref.side !== u.side || ref.poweredOff) return deliverCargo(world, u);
       // 靠近精炼厂边缘即卸货
       if (world.distToBuilding(u, ref) <= world.unitDef(u).buildingReach) {
         const gain = Math.round(u.load || 0);

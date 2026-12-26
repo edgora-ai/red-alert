@@ -415,7 +415,7 @@ export class World {
     if (this.winner || !Object.hasOwn(this.sides, side) || this.eliminated.has(side)) return false;
     switch (cmd.type) {
       case 'produce': return this.cmdProduce(side, cmd.item, cmd.n);
-      case 'cancelProduce': return this.cmdCancel(side, cmd.item);
+      case 'cancelProduce': return this.cmdCancel(side, cmd.item, cmd.n || 1);
       case 'build': return this.cmdPlace(side, cmd.tx, cmd.ty);
       case 'placeNearBase': return this.cmdPlaceNearBase(side);
       case 'cancelPlace': return this.cmdCancelPlace(side);
@@ -460,6 +460,7 @@ export class World {
       case 'rally': return this.cmdRally(side, cmd.id, cmd.x, cmd.y, !!cmd.attackMove, cmd.followId ?? null, !!cmd.oreRally);
       case 'toggleLoop': return this.cmdToggleLoop(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
       case 'togglePower': return this.cmdTogglePower(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
+      case 'shedPower': return this.cmdShedPower(side);
       case 'sell': return this.cmdSell(side, cmd.id);
       case 'repairBuilding': return this.cmdRepairBuilding(side, cmd.id);
       case 'repairAll': return this.cmdRepairAll(side);
@@ -498,7 +499,8 @@ export class World {
     if (UPGRADES[item] && this.upgrades[side].owned.has(item)) return { ok: false, reason: '已研发' };
     if (def.side && def.side !== this.sides[side].faction) return { ok: false, reason: '阵营限定' };
     const producerType = def.producer ?? 'yard';
-    const producer = buildings.find(building => building.type === producerType && BUILDINGS[producerType].produces?.includes(item));
+    const producer = buildings.find(building => building.type === producerType && !building.poweredOff && BUILDINGS[producerType].produces?.includes(item))
+      || buildings.find(building => building.type === producerType && BUILDINGS[producerType].produces?.includes(item));
     if (!producer) return { ok: false, reason: '缺少生产建筑', missing: producerType };
     if (UPGRADES[item] && buildings.some(building => building.queue.includes(item))) return { ok: false, reason: '研发中' };
     if (UNITS[item]?.uniqueHero) {
@@ -551,17 +553,36 @@ export class World {
     building.progress = 0;
   }
 
-  cmdCancel(side, item) {
-    const producers = this.buildingsOf(side).filter(b => b.queue.includes(item));
-    if (!producers.length) return false;
-    const b = producers[0];
-    const i = b.queue.lastIndexOf(item);
-    b.queue.splice(i, 1);
-    if (i === 0) b.progress = 0;
-    // 若该建筑已就绪等待放置，取消订单必须同时撤掉放置状态——否则退款后还能免费放置
-    if (i === 0 && this.sides[side].placing === item) this.sides[side].placing = null;
-    this.refundProduction(side, item);
-    return true;
+  // V124: 支持 Shift+右键批量取消（×5），优先撤除队尾待产项并保留进度最高的在产首项，零浪费退款！
+  cmdCancel(side, item, count = 1) {
+    const target = Math.max(1, Math.min(20, Math.floor(count || 1)));
+    let removed = 0;
+    while (removed < target) {
+      const producers = this.buildingsOf(side).filter(b => b.queue.includes(item));
+      if (!producers.length) break;
+      // 优先从任一产线移除非首项（idx > 0），避免误清已推进 80% 的当前建造进度
+      const waiting = producers
+        .map(b => ({ b, idx: b.queue.lastIndexOf(item) }))
+        .filter(x => x.idx > 0)
+        .sort((a, c) => c.b.queue.length - a.b.queue.length || c.b.id - a.b.id);
+      let pick = waiting[0];
+      if (!pick) {
+        // 无待产尾项时再取消进度最少的在产首项（双工厂时保留快造好的那辆）
+        const active = producers
+          .filter(b => b.queue[0] === item)
+          .sort((a, c) => (a.progress || 0) - (c.progress || 0) || c.id - a.id);
+        if (!active.length) break;
+        pick = { b: active[0], idx: 0 };
+      }
+      const { b, idx } = pick;
+      b.queue.splice(idx, 1);
+      if (idx === 0) b.progress = 0;
+      // 若该建筑已就绪等待放置，取消订单必须同时撤掉放置状态——否则退款后还能免费放置
+      if (idx === 0 && this.sides[side].placing === item) this.sides[side].placing = null;
+      this.refundProduction(side, item);
+      removed++;
+    }
+    return removed > 0;
   }
 
   canPlace(side, btype, tx, ty) {
@@ -1365,7 +1386,99 @@ export class World {
     return true;
   }
 
-  // 建筑挂机维修开关：按修理厂同价自修（$0.5/HP），R 键切换
+  // V123: 紧急电网减载 / 一键恢复待机建筑（Alt+U）：低电时按低优先级依次关停非防御建筑直至恢复正电，富余时按高优先级自动重启待机建筑
+  cmdShedPower(side) {
+    const pwr = this.power?.[side];
+    if (!pwr) return false;
+    const myBlds = this.buildingsOf(side).filter(b => !b.dead);
+    if (pwr.low) {
+      const deficit = Math.max(0, pwr.demand - pwr.supply);
+      if (deficit <= 0) {
+        if (side === this.humanSide) {
+          this.messages.push({ side, text: '⚠ 电网正遭渗透短路瘫痪，需等待电力恢复', ttl: 95 });
+          this.events.push({ type: 'error' });
+        }
+        return false;
+      }
+      const shedRank = b => {
+        if (b.type === 'repair') return 0;
+        if ((b.type === 'barracks' || b.type === 'factory') && !(b.queue?.length)) return 1;
+        if (b.type === 'radar') return 2;
+        if (b.type === 'barracks' || b.type === 'factory') return 3;
+        if (b.type === 'refinery') return 4;
+        return 5;
+      };
+      const candidates = myBlds
+        .filter(b => !b.poweredOff && b.type !== 'yard' && !b.weapon && (BUILDINGS[b.type]?.power || 0) < 0)
+        .sort((a, b) => shedRank(a) - shedRank(b) || a.id - b.id);
+      if (!candidates.length) {
+        if (side === this.humanSide) {
+          this.messages.push({ side, text: '⚠ 无可关停的非防御耗电建筑，请立即补建电厂！', ttl: 105 });
+          this.events.push({ type: 'error' });
+        }
+        return false;
+      }
+      let saved = 0;
+      let count = 0;
+      for (const b of candidates) {
+        b.poweredOff = true;
+        saved += -(BUILDINGS[b.type]?.power || 0);
+        count++;
+        if (saved >= deficit) break;
+      }
+      updatePower(this);
+      const anchor = candidates[0];
+      if (side === this.humanSide) {
+        this.events.push({ type: 'repair', on: false, x: anchor.x, y: anchor.y });
+        if (!this.power[side].low) {
+          this.messages.push({ side, text: `⚡ 紧急减载成功：关停 ${count} 座非防御建筑（+${saved}⚡），防线电力已恢复！`, ttl: 120 });
+        } else {
+          const remain = Math.max(0, this.power[side].demand - this.power[side].supply);
+          this.messages.push({ side, text: `⚡ 已紧急减载 ${count} 座建筑（+${saved}⚡），仍缺 ${remain}⚡——请补建电厂！`, ttl: 120 });
+        }
+      }
+      return true;
+    }
+
+    const offline = myBlds.filter(b => b.poweredOff);
+    if (!offline.length) return false;
+    const restoreRank = b => {
+      if (b.weapon) return 0;
+      if (b.type === 'refinery') return 1;
+      if (b.type === 'factory' || b.type === 'barracks') return 2;
+      if (b.type === 'radar') return 3;
+      if (b.type === 'repair') return 4;
+      return 5;
+    };
+    offline.sort((a, b) => restoreRank(a) - restoreRank(b) || a.id - b.id);
+    let surplus = Math.max(0, pwr.supply - pwr.demand);
+    let restored = 0;
+    let used = 0;
+    let anchor = null;
+    for (const b of offline) {
+      const drain = -(BUILDINGS[b.type]?.power || 0);
+      if (drain <= surplus) {
+        b.poweredOff = false;
+        surplus -= drain;
+        used += drain;
+        restored++;
+        if (!anchor) anchor = b;
+      }
+    }
+    if (restored > 0) {
+      updatePower(this);
+      if (side === this.humanSide) {
+        this.events.push({ type: 'repair', on: true, x: anchor.x, y: anchor.y });
+        this.messages.push({ side, text: `⚡ 已自动恢复 ${restored} 座待机建筑供电（消耗 ${used}⚡）`, ttl: 110 });
+      }
+      return true;
+    }
+    if (side === this.humanSide) {
+      this.messages.push({ side, text: `⚠ 当前富余电力（+${surplus}⚡）不足以重启待机建筑，请先补建电厂`, ttl: 105 });
+      this.events.push({ type: 'error' });
+    }
+    return false;
+  }
   cmdRepairBuilding(side, id) {
     const b = this.entities.get(id);
     if (!b || b.kind !== 'building' || b.side !== side || b.dead) return false;
@@ -1476,7 +1589,7 @@ export class World {
       if (u.autoRepair) continue;
       let best = null, bestD = Infinity;
       for (const b of this.entities.values()) {
-        if (b.kind !== 'building' || b.side !== u.side || b.dead) continue;
+        if (b.kind !== 'building' || b.side !== u.side || b.dead || b.poweredOff) continue;
         if (!BUILDINGS[b.type]?.repair) continue;
         const d = dist(u.x, u.y, b.x, b.y);
         if (d < bestD) { bestD = d; best = b; }
@@ -1499,10 +1612,10 @@ export class World {
     }
   }
 
-  // 修理厂：范围内友军地面载具持续维修（按耐久扣费）
+  // 修理厂：范围内友军地面载具持续维修（按耐久扣费，断电待机暂停）
   updateRepairPads() {
     for (const b of this.entities.values()) {
-      if (b.kind !== 'building' || b.dead || !BUILDINGS[b.type].repair) continue;
+      if (b.kind !== 'building' || b.dead || b.poweredOff || !BUILDINGS[b.type].repair) continue;
       for (const u of this.entities.values()) {
         if (u.kind !== 'unit' || u.dead || u.side !== b.side || u.hp >= u.maxHp) continue;
         const def = UNITS[u.type];

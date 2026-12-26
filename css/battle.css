@@ -359,6 +359,7 @@
   left: 8px;
 }
 #minimap { border-radius: 1px; border: 1px solid rgba(90, 232, 255, 0.22); }
+#minimap.aiming { cursor: crosshair; }
 
 #selinfo {
   font-size: 11px;
@@ -1952,6 +1953,14 @@ body.survival-mode #evaComms { top: 132px; }
   background: rgba(42, 26, 8, 0.92); border-color: rgba(255, 196, 68, 0.58); border-left-color: #ffc542;
 }
 .t-alert.warn b { color: #ffe28c; }
+.t-alert-act {
+  margin-left: 2px; padding: 2px 6px; border-radius: 2px;
+  font-size: 9.8px; font-weight: 800; letter-spacing: 0.03em; white-space: nowrap;
+  color: #1a0f00; background: linear-gradient(180deg, #ffe27a, #ffad38);
+  border: 1px solid rgba(255, 240, 180, 0.72);
+  box-shadow: 0 0 8px rgba(255, 185, 62, 0.35);
+}
+.t-alert-act:hover { filter: brightness(1.12); }
 .t-alert.ok {
   background: rgba(10, 38, 28, 0.92); border-color: rgba(94, 242, 178, 0.55); border-left-color: #5ef2b2;
 }
@@ -2222,6 +2231,13 @@ body.survival-mode #evaComms { top: 132px; }
 .ps-pill.active-tab { border-color: rgba(116, 224, 255, 0.62); }
 .ps-pill.loop { border-color: rgba(88, 238, 174, 0.68); }
 .ps-pill.low { border-color: rgba(255, 174, 68, 0.72); }
+.ps-pill.paused {
+  border-color: rgba(255, 168, 66, 0.78);
+  border-style: dashed;
+  background: rgba(42, 24, 8, 0.88);
+}
+.ps-pill.paused .ps-stat { color: #ffc56b; }
+.ps-pill.paused .ps-bar i { background: linear-gradient(90deg, #d87a24, #ffbe5c); }
 .ps-pill.ready {
   border-color: rgba(255, 210, 82, 0.9);
   background: linear-gradient(180deg, rgba(64, 46, 16, 0.96), rgba(34, 24, 8, 0.98));
