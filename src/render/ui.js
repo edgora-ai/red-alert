@@ -1243,6 +1243,81 @@ export function computeControlGroupSummary(world, groups, selection, localSide =
   return out;
 }
 
+// V180 纯函数：筛选编队内需紧急撤退回修的受损己方作战/辅助单位 ID（默认 <=50% 血量，零 DOM 依赖）
+export function collectWoundedUnitIds(world, selection, hpThreshold = 0.5) {
+  if (!world || !selection) return [];
+  const me = world.localSide;
+  const ids = [];
+  for (const id of selection) {
+    const u = world.entities.get(id);
+    if (!u || u.dead || u.kind !== 'unit' || u.side !== me) continue;
+    if (u.hp <= u.maxHp * hpThreshold) ids.push(u.id);
+  }
+  return ids;
+}
+
+// V179 纯函数：多选己方建筑时的批量控制栏数据构造器（支持一键群控 ⏸ 暂挂 / 🔁 循环 / ⏻ 断电节能 / 🔧 挂机维修，零 DOM 依赖）
+export function collectMultiBuildingActions(world, sel, en = false) {
+  if (!world || !sel || sel.length < 2) return null;
+  const me = world.localSide;
+  if (!sel.every(e => e && !e.dead && e.kind === 'building' && e.side === me)) return null;
+  const holdTargets = sel.filter(b => !b.poweredOff && BUILDINGS[b.type]?.produces && ((b.queue?.length || 0) > 0 || b.prodPaused));
+  const loopTargets = sel.filter(b => b.type === 'barracks' || b.type === 'factory');
+  const powerTargets = sel.filter(b => b.type !== 'yard' && (BUILDINGS[b.type]?.power || 0) < 0);
+  const repairTargets = sel.filter(b => b.hp < b.maxHp - 0.5);
+  const actions = [];
+  if (holdTargets.length) {
+    const anyHeld = holdTargets.some(b => b.prodPaused);
+    const ids = (anyHeld ? holdTargets.filter(b => b.prodPaused) : holdTargets).map(b => b.id);
+    actions.push({
+      kind: 'hold',
+      active: anyHeld,
+      ids,
+      label: anyHeld ? (en ? `▶ Resume (${ids.length})` : `▶ 恢复 (${ids.length})`) : (en ? `⏸ Hold (${ids.length})` : `⏸ 暂挂 (${ids.length})`),
+      tip: en ? 'Toggle ON HOLD on selected producers [Alt+P]' : '批量暂挂/恢复所选产线进度 [Alt+P]',
+    });
+  }
+  if (loopTargets.length) {
+    const allLoop = loopTargets.every(b => b.repeatLoop);
+    const ids = (allLoop ? loopTargets : loopTargets.filter(b => !b.repeatLoop)).map(b => b.id);
+    actions.push({
+      kind: 'loop',
+      active: allLoop,
+      ids,
+      label: allLoop ? (en ? '🔁 Loop ON' : '🔁 循环 · 开') : (en ? `🔁 Loop (${ids.length})` : `🔁 循环 (${ids.length})`),
+      tip: en ? 'Toggle auto-repeat loop on selected factories/barracks [D]' : '批量开关所选兵营/工厂循环造兵 [D]',
+    });
+  }
+  if (powerTargets.length) {
+    const anyOff = powerTargets.some(b => b.poweredOff);
+    const targets = anyOff ? powerTargets.filter(b => b.poweredOff) : powerTargets;
+    const drain = targets.reduce((s, b) => s + Math.abs(BUILDINGS[b.type]?.power || 0), 0);
+    actions.push({
+      kind: 'power',
+      active: anyOff,
+      ids: targets.map(b => b.id),
+      label: anyOff ? (en ? `⏻ Restore (+${drain}⚡)` : `⏻ 复电 (+${drain}⚡)`) : (en ? `⏻ Power Off (-${drain}⚡)` : `⏻ 断电 (-${drain}⚡)`),
+      tip: en ? 'Bulk toggle power on selected structures [U]' : '批量切换所选建筑供电以节能保塔 [U]',
+    });
+  }
+  if (repairTargets.length) {
+    const allRep = repairTargets.every(b => b.repairSelf);
+    const targets = allRep ? repairTargets : repairTargets.filter(b => !b.repairSelf);
+    actions.push({
+      kind: 'repair',
+      active: allRep,
+      ids: targets.map(b => b.id),
+      label: allRep ? (en ? `🔧 Fixing ×${repairTargets.length}` : `🔧 维修中 ×${repairTargets.length}`) : (en ? `🔧 Repair ×${targets.length}` : `🔧 维修 ×${targets.length}`),
+      tip: en ? 'Toggle self-repair on damaged selected structures [R]' : '批量开启/暂停受损建筑挂机维修 [R]',
+    });
+  }
+  return {
+    count: sel.length,
+    header: en ? `Structures ${sel.length}` : `建筑群 ${sel.length}`,
+    actions,
+  };
+}
+
 // V177 纯函数：单选详情栏 (#selinfo) 实时状态倒计时徽章集合（统一覆盖单位与建筑 EMP/铁幕/冲锋/超频/暂挂/断电/掩体/破甲/压制）
 export function collectSelectionStatusBadges(world, e, en = false) {
   if (!world || !e || e.dead) return [];
@@ -1970,6 +2045,31 @@ export class UI {
           this.updateDock();
           return;
         }
+        const bulkBtn = e.target?.closest?.('.sel-loop-btn[data-bulk-act]');
+        if (bulkBtn) {
+          if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+          const act = bulkBtn.dataset.bulkAct;
+          const ids = (bulkBtn.dataset.bulkIds || '').split(',').map(Number).filter(Number.isFinite);
+          if (ids.length) {
+            this.game.userPlay = true;
+            const me = this.world.localSide;
+            if (act === 'hold') this.world.issueCommand(me, { type: 'toggleHoldProd', ids });
+            else if (act === 'loop') this.world.issueCommand(me, { type: 'toggleLoop', ids });
+            else if (act === 'power') this.world.issueCommand(me, { type: 'togglePower', ids });
+            else if (act === 'repair') {
+              for (const id of ids) this.world.issueCommand(me, { type: 'repairBuilding', id });
+            }
+            this.sound?.play?.({ type: 'click' });
+            this._selMultiSig = '';
+            this._prodStripSig = '';
+            this._alertSig = '';
+            this.updateSelInfo();
+            this.updateProdStrip();
+            this.updateAlertStrip();
+            this.updateDock();
+          }
+          return;
+        }
         const holdFireBtn = e.target?.closest?.('.sel-loop-btn[data-holdfire-ids]');
         if (holdFireBtn) {
           if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
@@ -1981,6 +2081,24 @@ export class UI {
             this._selSingleHtml = '';
             this._selMultiSig = '';
             this.updateSelInfo();
+          }
+          return;
+        }
+        const retreatWoundBtn = e.target?.closest?.('[data-retreat-wounded]');
+        if (retreatWoundBtn && this.game.selection.size) {
+          if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+          const ids = collectWoundedUnitIds(this.world, this.game.selection, 0.5);
+          if (ids.length) {
+            this.game.userPlay = true;
+            this.world.issueCommand(this.world.localSide, { type: 'retreatRepair', ids });
+            if (this.game.selection.size > ids.length) {
+              for (const id of ids) this.game.selection.delete(id);
+            }
+            this.sound?.play?.({ type: 'order' });
+            this._selMultiSig = '';
+            this.input?.updateCursorState?.();
+            this.updateSelInfo();
+            this.updateDock();
           }
           return;
         }
@@ -2097,6 +2215,25 @@ export class UI {
           }
           return;
         }
+        const woundCtx = e.target?.closest?.('.sel-wounded-btn');
+        if (woundCtx && this.game.selection.size) {
+          e.preventDefault();
+          if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+          const ids = collectWoundedUnitIds(this.world, this.game.selection, 0.5);
+          if (ids.length) {
+            this.game.userPlay = true;
+            this.world.issueCommand(this.world.localSide, { type: 'retreatRepair', ids });
+            if (this.game.selection.size > ids.length) {
+              for (const id of ids) this.game.selection.delete(id);
+            }
+            this.sound?.play?.({ type: 'order' });
+            this._selMultiSig = '';
+            this.input?.updateCursorState?.();
+            this.updateSelInfo();
+            this.updateDock();
+          }
+          return;
+        }
         const microTile = e.target?.closest?.('.sel-micro-tile[data-uid]');
         if (!microTile) return;
         e.preventDefault();
@@ -2105,10 +2242,15 @@ export class UI {
         const ent = this.world.entities.get(uid);
         if (!ent || ent.dead || ent.side !== this.world.localSide) return;
         this.game.userPlay = true;
-        this.world.issueCommand(this.world.localSide, { type: 'retreatRepair', ids: [uid] });
-        if (this.game.selection.size > 1) this.game.selection.delete(uid);
+        if (ent.kind === 'building') {
+          if (ent.hp < ent.maxHp - 0.5) this.world.issueCommand(this.world.localSide, { type: 'repairBuilding', id: uid });
+        } else {
+          this.world.issueCommand(this.world.localSide, { type: 'retreatRepair', ids: [uid] });
+          if (this.game.selection.size > 1) this.game.selection.delete(uid);
+        }
         this.game.hoverHudIds = null;
         this.sound?.play?.({ type: 'click' });
+        this._selMultiSig = '';
         this.input?.updateCursorState?.();
         this.updateSelInfo();
         this.updateDock();
@@ -3575,18 +3717,30 @@ export class UI {
     const tileSig = tiles.map(t => `${t.id}:${Math.round(t.hpPct / 4)}:${t.vet}:${t.isMvp ? 1 : 0}`).join(',');
     const combatUnits = sel.filter(u => u.kind === 'unit' && u.weapon && u.side === this.world.localSide);
     const holdFireCnt = combatUnits.filter(u => u.holdFire).length;
+    const bulkBlds = (!this.world.observing && !this.world.replaying) ? collectMultiBuildingActions(this.world, sel, en) : null;
+    const bulkSig = bulkBlds ? bulkBlds.actions.map(a => `${a.kind}:${a.active ? 1 : 0}:${a.ids.length}`).join(',') : '';
     const tabStMulti = computeTabSubgroupState(this.world, this.game.selection, this.input?._tabPool, en);
     const tabSig = tabStMulti ? `${tabStMulti.activeType || ''}:${tabStMulti.poolCount}:${tabStMulti.types.map(t => `${t.type}${t.count}`).join(',')}` : '';
-    const sig = [...groups.values()].map(g => `${g.type}:${g.count}:${Math.round(g.hp * 10 / Math.max(1, g.maxHp))}:${g.vet}`).join('|') + `|${totalDps}|${wounded}|${holdFireCnt}|${en}|${tileSig}|${tabSig}`;
+    const sig = [...groups.values()].map(g => `${g.type}:${g.count}:${Math.round(g.hp * 10 / Math.max(1, g.maxHp))}:${g.vet}`).join('|') + `|${totalDps}|${wounded}|${holdFireCnt}|${bulkSig}|${en}|${tileSig}|${tabSig}`;
     if (this._selMultiSig === sig) return;
     this._selMultiSig = sig;
-    const woundBtn = wounded > 0
-      ? `<button type="button" class="sel-wounded-btn" data-sel-wounded="1" title="${en ? 'Click: isolate wounded (<50% HP) · Shift+Click: keep healthy' : '点击单独选中残血(<50%) · Shift+点击剔除残血'}">🔧 ${en ? `Wounded ×${wounded}` : `残血 ×${wounded}`}</button>`
+    const woundedUnitIds = !bulkBlds ? collectWoundedUnitIds(this.world, this.game.selection, 0.5) : [];
+    const woundBtn = !bulkBlds && wounded > 0
+      ? `<button type="button" class="sel-wounded-btn" data-sel-wounded="1" title="${en ? 'Click: isolate wounded (<50% HP) · Right-click: Retreat wounded · Shift+Click: keep healthy' : '左键单选残血(<50%) · 右键全员撤修 · Shift+左键剔除残血'}">🔧 ${en ? `Wounded ×${wounded}` : `残血 ×${wounded}`}</button>`
+        + (woundedUnitIds.length > 0 && !this.world.observing && !this.world.replaying
+          ? `<button type="button" class="sel-wounded-btn" data-retreat-wounded="1" title="${en ? 'Peel & reverse-retreat wounded units to Repair Bay / Hospital while healthy frontline stays selected' : '一键令编队内所有残血单位倒车撤修，同时保留健康主力继续作战'}">↩</button>`
+          : '')
       : '';
     const holdFireBtn = combatUnits.length > 0 && !this.world.observing && !this.world.replaying
       ? `<button type="button" class="sel-loop-btn${holdFireCnt > 0 ? ' on' : ''}" data-holdfire-ids="${combatUnits.map(u => u.id).join(',')}" title="${en ? 'Toggle Squad Hold-Fire [Alt+H]: preserve stealth/ambush; manual right-click still fires' : '切换编队静默停火 [Alt+H]：防止潜行破隐，手动右键点名仍正常集火'}">${holdFireCnt > 0 ? '🔇' : '🔥'} ${holdFireCnt > 0 ? (en ? `Hold ${holdFireCnt}` : `停火 ${holdFireCnt}`) : (en ? 'Hold' : '停火')}</button>`
       : '';
-    const armyHead = `<div class="sel-army-head"><span>${en ? `Squad ${sel.length}` : `编队 ${sel.length}`}${totalDps > 0 ? ` · ⚔ ${totalDps}/s` : ''}</span><span style="display:inline-flex;gap:4px;align-items:center">${holdFireBtn}${woundBtn}</span></div>`;
+    const headLabel = bulkBlds ? bulkBlds.header : (en ? `Squad ${sel.length}` : `编队 ${sel.length}`);
+    const armyHead = `<div class="sel-army-head"><span>${headLabel}${totalDps > 0 ? ` · ⚔ ${totalDps}/s` : ''}</span><span style="display:inline-flex;gap:4px;align-items:center">${holdFireBtn}${woundBtn}</span></div>`;
+    const bulkBarHtml = bulkBlds?.actions.length
+      ? `<div class="sel-prod-bar">${bulkBlds.actions.map(a =>
+          `<button type="button" class="sel-loop-btn${a.active ? ' on' : ''}" data-bulk-act="${a.kind}" data-bulk-ids="${a.ids.join(',')}" title="${a.tip}">${a.label}</button>`,
+        ).join('')}</div>`
+      : '';
     const tabBarHtml = tabStMulti
       ? `<div class="sel-tab-bar"><kbd>TAB</kbd>${tabStMulti.types.map(t =>
           `<button type="button" class="sel-tab-btn${t.active ? ' active' : ''}" data-tab-type="${t.type}">${t.label}×${t.count}</button>`,
@@ -3602,8 +3756,10 @@ export class UI {
           `<button type="button" class="sel-micro-tile tone-${t.tone}${t.isHero || t.isMvp ? ' hero' : ''}" data-uid="${t.id}" title="${t.title}"><span class="smt-tag">${t.shortTag}${t.isMvp ? '<em>👑</em>' : (t.vet ? `<em>${t.vet >= 2 ? '✦' : '★'}</em>` : '')}</span><span class="smt-bar"><i style="width:${t.hpPct}%"></i></span></button>`,
         ).join('')}</div>`
       : '';
-    const hint = `<div class="sel-multi-hint">${en ? 'Click tile select · Right-click tile Retreat-Repair · Shift drop' : '左键微操格单选 · 右键残血格秒撤修 · Shift 剔除'}${vet ? ` · <span class="vet">★ ${vet}</span>` : ''}</div>`;
-    this.el.selinfo.innerHTML = `${armyHead}${tabBarHtml}<div class="sel-pills">${pills}</div>${microHtml}${hint}`;
+    const hint = bulkBlds
+      ? `<div class="sel-multi-hint">${en ? 'Click tile select · Right-click damaged tile Repair · Right-click map Rally/Focus' : '左键微操格单选 · 右键受损建筑格挂机维修 · 右键地图统一集结/集火'}</div>`
+      : `<div class="sel-multi-hint">${en ? 'Click tile select · Right-click tile Retreat-Repair · Shift drop' : '左键微操格单选 · 右键残血格秒撤修 · Shift 剔除'}${vet ? ` · <span class="vet">★ ${vet}</span>` : ''}</div>`;
+    this.el.selinfo.innerHTML = `${armyHead}${bulkBarHtml}${tabBarHtml}<div class="sel-pills">${pills}</div>${microHtml}${hint}`;
   }
 
   // PR #18 + V136 1–9 战术编队徽章栏（实时血条 + 受击红闪预警 + 产线忙闲圆点；单击选中，Shift+单击合并选中，双击跳镜头，右键清空）
