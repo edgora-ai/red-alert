@@ -886,7 +886,7 @@ export function buildAimBannerData(world, game, input = null, en = false) {
   return null;
 }
 
-// PR #45 顶栏电力网格 & 战区经济实时遥测详情构造器（纯函数，复用于军工 #tooltip 悬浮卡片，支持 EN 零中文单测）
+// PR #45+V170 顶栏电力网格 & 战区经济实时遥测详情构造器（纯函数，精准排除断电建筑并汇总节能与渗透破坏，支持 EN 零中文单测）
 export function buildPowerTooltipHtml(world, en = false) {
   if (!world) return '';
   const me = world.localSide;
@@ -896,9 +896,16 @@ export function buildPowerTooltipHtml(world, en = false) {
   const supplyMap = new Map();
   const drainMap = new Map();
   let armedCount = 0;
+  let offlineCount = 0;
+  let offlineSaved = 0;
   for (const b of world.buildingsOf(me)) {
     const def = BUILDINGS[b.type];
     if (!def) continue;
+    if (b.poweredOff) {
+      offlineCount++;
+      if ((def.power || 0) < 0) offlineSaved += -def.power;
+      continue;
+    }
     if (b.weapon) armedCount++;
     if (!def.power) continue;
     const nm = en ? (EN_ITEMS[b.type] || def.name) : def.name;
@@ -915,19 +922,28 @@ export function buildPowerTooltipHtml(world, en = false) {
     .join(' · ');
   const supLine = fmtList(supplyMap);
   const drnLine = fmtList(drainMap);
+  const sabSec = (world.powerSabotage?.[me] || 0) > 0 ? Math.ceil(world.powerSabotage[me] / TICK_RATE) : 0;
   const netCol = p.low ? '#ff6a58' : '#6ef4a8';
-  const statusNote = p.low
+  const statusNote = sabSec > 0
     ? (en
-      ? `⚠ LOW POWER: ${armedCount} defense turrets OFFLINE · Production & build speed halved (-50%). Build a Power Plant!`
-      : `⚠ 电力不足：${armedCount} 座防御炮塔停机 · 建造与造兵速度减半（50%）！请立即补建电厂`)
-    : (en
-      ? '✓ Power grid optimal · All turrets online & factories at 100% speed'
-      : '✓ 电网充裕 · 全线防御炮塔在线、产线保持 100% 满速运转');
+      ? `⚠ POWER SABOTAGED (${sabSec}s remaining): ${armedCount} defense turrets OFFLINE · Production & build speed halved (-50%).`
+      : `⚠ 电网遭渗透瘫痪（剩余 ${sabSec}s）：${armedCount} 座防御炮塔停机 · 建造与造兵速度减半（50%）！`)
+    : p.low
+      ? (en
+        ? `⚠ LOW POWER: ${armedCount} defense turrets OFFLINE · Production & build speed halved (-50%). Build a Power Plant!`
+        : `⚠ 电力不足：${armedCount} 座防御炮塔停机 · 建造与造兵速度减半（50%）！请立即补建电厂`)
+      : (en
+        ? '✓ Power grid optimal · All turrets online & factories at 100% speed'
+        : '✓ 电网充裕 · 全线防御炮塔在线、产线保持 100% 满速运转');
+  const offLine = offlineCount > 0
+    ? `<div class="tt-note" style="color:#ffbe4d">${en ? `⏻ Powered Off: ${offlineCount} building${offlineCount > 1 ? 's' : ''} (saved +${offlineSaved}⚡) · press [U] to toggle` : `⏻ 已断电待机：${offlineCount} 座建筑（节能 +${offlineSaved}⚡）· 按 [U] 切换供电`}</div>`
+    : '';
   return `<div class="tt-head"><span class="tt-name">${en ? '⚡ BASE POWER GRID' : '⚡ 基地电网遥测'}</span><span class="tt-cost" style="color:${netCol}">${net >= 0 ? `+${net}` : net}⚡</span></div>`
     + `<div class="tt-tags"><span>${en ? 'Supply' : '发电'} +${p.supply}⚡</span><span>${en ? 'Load' : '负荷'} -${p.demand}⚡</span><span>${en ? 'Prod' : '产速'} ${p.low ? '50%' : '100%'}</span></div>`
     + `<div class="tt-bars"><div class="tt-bar"><span>${en ? 'LOAD' : '负载'}</span><i><b class="${p.low ? 'dmg' : 'hp'}" style="width:${Math.max(4, loadPct)}%"></b></i><em>${p.demand}/${p.supply}</em></div></div>`
     + (supLine ? `<div class="tt-note">${en ? 'Generators: ' : '发电设施：'}${supLine}</div>` : '')
     + (drnLine ? `<div class="tt-note">${en ? 'Top Drains: ' : '主要耗电：'}${drnLine}</div>` : '')
+    + offLine
     + `<div class="tt-sub" style="color:${netCol}">${statusNote}</div>`;
 }
 
