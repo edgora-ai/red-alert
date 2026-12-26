@@ -784,3 +784,89 @@ export function collectSuperChargeSpireSpecs(world) {
   }
   return out;
 }
+
+// V220: 3D 实时基地能源与急救光束网采集器（光棱塔串联光导 / 修理厂焊修激光 / 野战医院急救光束，严守战争迷雾）
+export function collectSupportTetherSpecs(world) {
+  if (!world) return [];
+  const out = [];
+  const MAX_TETHERS = 24;
+  const prismTowers = [];
+  const repairBays = [];
+  const hospitals = [];
+  for (const b of world.entities?.values?.() || []) {
+    if (b.dead || b.kind !== 'building' || !visibleToPlayer(world, b)) continue;
+    const online = !b.poweredOff && !(b.stun > 0) && (!world.power?.[b.side]?.low || (b.overcharged || 0) > 0);
+    if (b.type === 'prism_tower' && online) prismTowers.push(b);
+    else if (b.type === 'repair' && online) repairBays.push(b);
+    else if (b.type === 'hospital' && b.side !== 'neutral') hospitals.push(b);
+  }
+  // 1) 光棱防御塔串联增幅光导（严格对齐 findPrismTowerSupporters 7.8 + prismLinkBonusRange 半径）
+  for (let i = 0; i < prismTowers.length && out.length < MAX_TETHERS; i++) {
+    const a = prismTowers[i];
+    const maxR = 7.8 + (world.subFaction?.[a.side]?.prismLinkBonusRange || 0);
+    for (let j = i + 1; j < prismTowers.length && out.length < MAX_TETHERS; j++) {
+      const b = prismTowers[j];
+      if (!world.allied(a.side, b.side)) continue;
+      if (Math.hypot(a.x - b.x, a.y - b.y) <= maxR) {
+        const boosted = (a.overcharged || 0) > 0 || (b.overcharged || 0) > 0;
+        out.push({
+          kind: 'prismRelay',
+          x0: a.x, y0: a.y, lift0: 1.50,
+          x1: b.x, y1: b.y, lift1: 1.50,
+          color: boosted ? 0xffe27a : 0x5ef6ff,
+          targetRing: false,
+        });
+      }
+    }
+  }
+  // 2) 战车修理厂焊修激光束（覆盖 ECON.repair.radius 内受损地面载具）
+  const repR = ECON.repair?.radius || 3.2;
+  for (const bay of repairBays) {
+    if (out.length >= MAX_TETHERS) break;
+    const cands = [];
+    for (const u of world.entities.values()) {
+      if (u.dead || u.kind !== 'unit' || !world.allied(bay.side, u.side)) continue;
+      if (!visibleToPlayer(world, u)) continue;
+      const def = UNITS[u.type];
+      if (!def || def.inf || def.fly || u.hp >= u.maxHp - 0.5) continue;
+      const d = Math.hypot(u.x - bay.x, u.y - bay.y);
+      if (d <= repR) cands.push({ u, d });
+    }
+    cands.sort((x, y) => x.d - y.d);
+    for (const { u } of cands.slice(0, 2)) {
+      if (out.length >= MAX_TETHERS) break;
+      out.push({
+        kind: 'repairTether',
+        x0: bay.x, y0: bay.y, lift0: 1.05,
+        x1: u.x, y1: u.y, lift1: 0.45,
+        color: 0x4effc8,
+        targetRing: true,
+      });
+    }
+  }
+  // 3) 野战医院步兵急救生物光束（覆盖 TERRAIN_RULES.hospital.nearRadius 内伤兵）
+  const hospR = TERRAIN_RULES.hospital?.nearRadius || 6;
+  for (const h of hospitals) {
+    if (out.length >= MAX_TETHERS) break;
+    const cands = [];
+    for (const u of world.entities.values()) {
+      if (u.dead || u.kind !== 'unit' || !world.allied(h.side, u.side)) continue;
+      if (!visibleToPlayer(world, u)) continue;
+      if (!UNITS[u.type]?.inf || u.hp >= u.maxHp - 0.5) continue;
+      const d = Math.hypot(u.x - h.x, u.y - h.y);
+      if (d <= hospR) cands.push({ u, d });
+    }
+    cands.sort((x, y) => x.d - y.d);
+    for (const { u } of cands.slice(0, 3)) {
+      if (out.length >= MAX_TETHERS) break;
+      out.push({
+        kind: 'healTether',
+        x0: h.x, y0: h.y, lift0: 1.38,
+        x1: u.x, y1: u.y, lift1: 0.40,
+        color: 0x68ff9e,
+        targetRing: true,
+      });
+    }
+  }
+  return out;
+}
