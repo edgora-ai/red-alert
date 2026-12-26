@@ -19,6 +19,7 @@ import {
 } from '../i18n.js';
 import { SURVIVAL_PERK_MAP } from '../sim/survival.js';
 import { entityOnHighGround, unitInCraterCover, hasTechUplink } from '../sim/terrainOps.js';
+import { ACE_AURA_RULES, isInspiredByAce } from '../sim/combatTactics.js';
 import { effectiveRange, effectiveCooldown } from '../sim/combat.js';
 import { TRICK_RULES } from '../sim/tricks.js';
 import { cargoUsed } from '../sim/garrison.js';
@@ -1593,6 +1594,13 @@ export function collectSelectionStatusBadges(world, e, en = false) {
   if ((e.overclock || 0) > 0) {
     const s = Math.ceil(e.overclock / TICK_RATE);
     out.push({ color: '#ffd866', text: en ? `⚡ Overclock ${s}s` : `⚡ 超频 ${s}s` });
+  }
+  if (e.kind === 'unit' && (hasFullVision(world) || world.allied(world.localSide, e.side))) {
+    if ((e.level || 0) >= 2 && !(e.stun > 0)) {
+      out.push({ color: '#ffd866', text: en ? `★ Ace Aura (${ACE_AURA_RULES.radius}t)` : `★ 王牌指挥光环 (${ACE_AURA_RULES.radius}格)` });
+    } else if (isInspiredByAce(world, e)) {
+      out.push({ color: '#ffe074', text: en ? '★ Ace Inspired (+10% DMG/+8% SPD)' : '★ 王牌鼓舞 (+10%火力/+8%移速)' });
+    }
   }
   if (e.kind === 'building' && e.poweredOff) {
     out.push({ color: '#ffbe4d', text: en ? '⏻ Powered Off' : '⏻ 已断电' });

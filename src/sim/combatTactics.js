@@ -33,6 +33,25 @@ export const TACTIC_RULES = {
 // V48 精准穿甲处决武器：命中满 3 层破甲重甲时引爆「破甲爆裂」并消耗 1 层续期
 export const SHATTER_WEAPONS = new Set(['sniperW', 'prismW', 'railW', 'titanW', 'vanguardW']);
 
+// V211 Lv3 精英王牌战地指挥光环：4.5 格内友军获得 +10% 火力与 +8% 移速鼓舞（零 O(N²) 复用空间索引，纯确定性）
+export const ACE_AURA_RULES = {
+  radius: 4.5,
+  dmgMul: 1.10,
+  speedMul: 1.08,
+};
+
+export function isInspiredByAce(world, unit) {
+  if (!world || !unit || unit.dead || unit.kind !== 'unit') return false;
+  const pool = world._spatial?.tick === world.tickCount ? world._spatial.officers : world.entities.values();
+  for (const ally of pool) {
+    if (ally.dead || ally.kind !== 'unit' || ally.id === unit.id) continue;
+    if ((ally.level || 0) < 2 || (ally.stun || 0) > 0) continue;
+    if (!world.allied(ally.side, unit.side)) continue;
+    if (dist(unit.x, unit.y, ally.x, ally.y) <= ACE_AURA_RULES.radius) return true;
+  }
+  return false;
+}
+
 // V48/V51 英雄或 Lv3 精英王牌鼓舞光环：半径 5.2 格内友军步兵压制积累 -65% 且快速振作（复用空间索引零 O(N²) 遍历）
 export function isRalliedByOfficer(world, unit) {
   if (!world || !unit || unit.dead || unit.kind !== 'unit') return false;

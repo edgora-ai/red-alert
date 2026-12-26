@@ -9,7 +9,7 @@ import { updateHarvester, updatePower, findNearestOre, findRefinery } from './ec
 import { updateVisibility, isStealthDetectedBySide } from './visibility.js';
 import { resolveSeats, SPAWNS } from './roster.js';
 import { canTargetLayer, effectiveRange, updateCombat, updateProjectiles, splashDamage, fire, applyDamage } from './combat.js';
-import { TACTIC_RULES, updateTacticalStates, retreatDamagedUnits, cleanseRepairDebuffs } from './combatTactics.js';
+import { TACTIC_RULES, ACE_AURA_RULES, isInspiredByAce, updateTacticalStates, retreatDamagedUnits, cleanseRepairDebuffs } from './combatTactics.js';
 import { rebuildSpatialIndex, forEachInRadius } from './spatial.js';
 import {
   isHijackableChassis, cmdHijack, updateHijackOrder, applyCaptureSabotageBonus,
@@ -2240,6 +2240,7 @@ export class World {
       * airSubMul
       * (this.overdrivePhase ? 1.12 : 1)
       * (u.overclock > 0 ? CRATES.overclockSpeedMul : 1)
+      * (isInspiredByAce(this, u) ? ACE_AURA_RULES.speedMul : 1)
       * (u.juggernaut > 0 ? HERO_SKILLS.apoc.speedMul : 1)
       * (u.cripple > 0 ? MINE_RULES.crippleSpeedMul : 1)
       * (u.suppressed > 0 ? TACTIC_RULES.suppressSpeedMul : 1)

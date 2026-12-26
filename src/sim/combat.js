@@ -8,7 +8,7 @@ import { entityOnHighGround, damageBridgesInRadius, CRATER_RULES, stampCrater, u
 import { clearGarrisonOccupants } from './garrison.js';
 import { COMBO_RULES, SMOKE_RULES, isInSmoke, findPrismSupporters, findPrismTowerSupporters } from './teamplay.js';
 import { igniteForestAround } from './environment.js';
-import { TACTIC_RULES, scoreTargetPriority, applyCombatStatuses, tryArmorShatter } from './combatTactics.js';
+import { TACTIC_RULES, ACE_AURA_RULES, isInspiredByAce, scoreTargetPriority, applyCombatStatuses, tryArmorShatter } from './combatTactics.js';
 import { forEachInRadius } from './spatial.js';
 import { TRICK_RULES } from './tricks.js';
 import { isStealthDetectedBySide } from './visibility.js';
@@ -350,7 +350,8 @@ function fireOneGround(world, e, w, tx, ty, off = 0) {
   const overchargeMul = (e.overcharged || 0) > 0 ? TRICK_RULES.overchargeDmgMul : 1;
   const ionEnergyMul = (w.dtype === 'energy' && (world.ionStormTicks || 0) > 0) ? 1.15 : 1;
   const mutDmgMul = world.mutatorDmgMul || 1;
-  const dmgMul = (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1) * scrapMul * overchargeMul * ionEnergyMul * mutDmgMul;
+  const aceAuraMul = (e.kind === 'unit' && isInspiredByAce(world, e)) ? ACE_AURA_RULES.dmgMul : 1;
+  const dmgMul = (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1) * scrapMul * overchargeMul * ionEnergyMul * mutDmgMul * aceAuraMul;
   const gx = Math.max(0.5, Math.min(world.w - 0.5, tx + off));
   const gy = Math.max(0.5, Math.min(world.h - 0.5, ty + off));
 
@@ -402,7 +403,8 @@ function fireOne(world, e, w, target, off = 0) {
   const overchargeMul = (e.overcharged || 0) > 0 ? TRICK_RULES.overchargeDmgMul : 1;
   const ionEnergyMul = (w.dtype === 'energy' && (world.ionStormTicks || 0) > 0) ? 1.15 : 1;
   const mutDmgMul = world.mutatorDmgMul || 1;
-  let dmg = w.dmg * (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1) * scrapMul * overchargeMul * ionEnergyMul * mutDmgMul; // 老兵 + 全军火力 + 武器专属 + 废料改装 + 超频充能 + 离子风暴增幅 + 变异规则
+  const aceAuraMul = (e.kind === 'unit' && isInspiredByAce(world, e)) ? ACE_AURA_RULES.dmgMul : 1;
+  let dmg = w.dmg * (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1) * scrapMul * overchargeMul * ionEnergyMul * mutDmgMul * aceAuraMul; // 老兵 + 全军火力 + 武器专属 + 废料改装 + 超频充能 + 离子风暴增幅 + 变异规则 + 王牌光环
   // PR #26 经典红警「光棱充能折射」：附近最多 3 台友方/队友光棱坦克汇聚光束，每台增伤 +25%（最高 +75%）！
   if (e.type === 'prism' && e.weapon === 'prismW') {
     const supporters = findPrismSupporters(world, e);

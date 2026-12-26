@@ -9,6 +9,7 @@ import { visibleToPlayer } from '../sim/visibility.js';
 import { canHijackTarget, isHijackableChassis, canCombatUnitScrap, TRICK_RULES } from '../sim/tricks.js';
 import { effectiveRange } from '../sim/combat.js';
 import { isMineVisibleTo, MINE_RULES } from '../sim/mines.js';
+import { ACE_AURA_RULES } from '../sim/combatTactics.js';
 import { locItemName } from '../i18n.js';
 
 // V86 选中部队对悬停敌军的实时克制/跳弹/防空倍率评估（纯函数，支持双语零中文泄漏）
@@ -637,6 +638,15 @@ export function computeHeroAuraAndSkillRings(world, e, hoverSkillBtn = false, sh
       color: e.type === 'volkov' ? 0xff8a4c : 0x59e9ff,
       op: 0.42,
       fillOp: 0.028,
+    });
+  } else if ((e.level || 0) >= 2 && !(e.stun > 0)) {
+    // V211 Lv3 精英王牌战地指挥光环（4.5 格：友军 +10% 火力 / +8% 移速）
+    rings.push({
+      kind: 'aceAura',
+      r: ACE_AURA_RULES.radius,
+      color: 0xffd866,
+      op: 0.48,
+      fillOp: 0.032,
     });
   }
   if (def?.capture && (showSapperRing || (world.mines || []).some(m => world.hostile(e.side, m.side) && isMineVisibleTo(world, m, e.side) && Math.hypot(m.x - e.x, m.y - e.y) <= 10))) {
