@@ -129,6 +129,7 @@ test('V90: buildPosterPayload & renderBattlePosterCanvas produce 1200x630 battle
     assert.equal(mockCanvas.width, 1200);
     assert.equal(mockCanvas.height, 630);
     assert.equal(payload.state, 'win');
+    assert.ok(payload.subtitle.includes('ARCTIC CITADEL'), `poster subtitle includes full EN map name, got: ${payload.subtitle}`);
     assert.equal(payload.kpis.length, 4);
     assert.ok(payload.replayTag.startsWith('FW1:'));
 

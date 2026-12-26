@@ -289,7 +289,8 @@ export function buildPosterPayload(world, { en = isEn(), replayCode = '' } = {})
   const state = world.winner === 'draw' ? 'draw' : (!world.humanSide || won ? 'win' : 'lose');
   const rank = computeMatchRank(world, en);
   const d = dict(en ? 'en' : 'zh');
-  const mapLabel = d.maps?.[world.mapKey]?.[0] || world.mapKey || (en ? 'Skirmish' : '战区');
+  const mapKey = world.mapType || world.mapKey || 'standard';
+  const mapLabel = d.maps?.[mapKey] || mapKey || (en ? 'Skirmish' : '战区');
   const modeLabel = world.mode?.key ? locModeName(world.mode.key, world.mode.name, en) : locText(world.mode?.name || (en ? 'Skirmish' : '经典歼灭'), en);
   const reason = locText(world.winReason || (en ? 'Operation Complete' : '战役结算'), en);
   const title = state === 'draw'
@@ -516,7 +517,7 @@ export function renderBattlePosterCanvas(world, opts = {}) {
 export function exportBattlePosterPng(world, opts = {}) {
   const { canvas, payload } = renderBattlePosterCanvas(world, opts);
   const dataUrl = typeof canvas.toDataURL === 'function' ? canvas.toDataURL('image/png') : '';
-  const safeMap = (world.mapKey || 'match').replace(/[^a-z0-9_-]/gi, '');
+  const safeMap = (world.mapType || world.mapKey || 'match').replace(/[^a-z0-9_-]/gi, '');
   const filename = `future-war-${safeMap}-${payload.rank.grade}.png`;
   if (dataUrl && typeof document !== 'undefined' && document.createElement) {
     const a = document.createElement('a');

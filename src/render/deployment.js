@@ -1,7 +1,137 @@
 import * as THREE from '../../vendor/three.module.min.js';
+import { T, GAME_MODES } from '../config.js';
+import { createSkirmish } from '../sim/world.js';
+import { getBiome } from './terrain.js';
 import { falcon, animateFalcon } from './falcon.js';
 import { buildUnitModel } from './models.js';
 import { buildHeroTitan, buildHeroApoc, buildHeroKirov, buildHeroCarrier, isHeroSharedTexture } from './heroModels.js';
+
+const MAP_PREVIEW_CACHE = new Map();
+
+function getMapPreviewData(mapKey) {
+  const key = mapKey || 'standard';
+  if (MAP_PREVIEW_CACHE.has(key)) return MAP_PREVIEW_CACHE.get(key);
+  const w = createSkirmish(20260801, key, GAME_MODES.classic);
+  const neutrals = [];
+  for (const e of w.entities.values()) {
+    if (e.side === 'neutral' && !e.dead) neutrals.push({ x: e.x, y: e.y, type: e.type });
+  }
+  const spawns = (w.seats || []).map(s => ({
+    x: s.spawn?.x ?? (s.side === 'player' ? 14 : w.w - 14),
+    y: s.spawn?.y ?? (s.side === 'player' ? w.h - 14 : 14),
+    faction: s.faction || (s.side === 'player' ? 'player' : 'enemy'),
+  }));
+  const bridges = (w.bridges || []).map(b => ({
+    tx: b.tx, ty: b.ty, w: b.w || 3, h: b.h || 3,
+  }));
+  const data = { w: w.w, h: w.h, tiles: w.tiles, mapType: key, neutrals, spawns, bridges };
+  MAP_PREVIEW_CACHE.set(key, data);
+  return data;
+}
+
+// V91: 真实程序化俯视战略地形缩略图（直接读取 createSkirmish 真实地形/水域/高地/矿脉/桥梁/堡垒/出生点）
+export function renderTacticalMapPreview(canvas, mapKey = 'standard') {
+  if (!canvas) return null;
+  const c = canvas.getContext('2d');
+  if (!c) return null;
+  const data = getMapPreviewData(mapKey);
+  const cw = canvas.width = 280;
+  const ch = canvas.height = 192;
+  const biome = getBiome(data.mapType);
+  const palette = {
+    [T.GRASS]: biome.mini?.[T.GRASS] || '#3d5846',
+    [T.TREE]: biome.mini?.[T.TREE] || '#243c2c',
+    [T.ROCK]: biome.mini?.[T.ROCK] || '#485058',
+    [T.WATER]: biome.mini?.[T.WATER] || '#175480',
+    [T.ORE]: '#f5c249',
+    [T.HIGH]: biome.mini?.[T.HIGH] || '#6b7e68',
+  };
+
+  c.fillStyle = '#07121e';
+  c.fillRect(0, 0, cw, ch);
+
+  const sx = cw / data.w;
+  const sy = ch / data.h;
+  for (let row = 0; row < data.h; row++) {
+    const start = row * data.w;
+    let col = 0;
+    while (col < data.w) {
+      const t = data.tiles[start + col];
+      let end = col + 1;
+      while (end < data.w && data.tiles[start + end] === t) end++;
+      c.fillStyle = palette[t] || palette[T.GRASS];
+      c.fillRect(col * sx, row * sy, (end - col) * sx + 0.6, sy + 0.6);
+      col = end;
+    }
+  }
+
+  // 高地明暗等高线微提亮与浅水亮边，让地形层次一眼清晰
+  c.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  for (let row = 1; row < data.h; row += 2) {
+    const start = row * data.w;
+    for (let col = 1; col < data.w; col += 2) {
+      const t = data.tiles[start + col];
+      if (t === T.HIGH && data.tiles[start - data.w + col] !== T.HIGH) {
+        c.fillRect(col * sx, row * sy, sx * 2.1, sy * 1.4);
+      }
+    }
+  }
+
+  // 战略桥梁（醒目暖金通道）
+  for (const b of data.bridges) {
+    c.fillStyle = '#e8a852';
+    c.fillRect(b.tx * sx, b.ty * sy, Math.max(4, b.w * sx), Math.max(4, b.h * sy));
+    c.strokeStyle = 'rgba(255, 240, 190, 0.78)';
+    c.lineWidth = 1;
+    c.strokeRect(b.tx * sx, b.ty * sy, Math.max(4, b.w * sx), Math.max(4, b.h * sy));
+  }
+
+  // 细微战略雷达格栅
+  c.strokeStyle = 'rgba(130, 215, 255, 0.10)';
+  c.lineWidth = 1;
+  for (let gx = 40; gx < cw; gx += 40) { c.beginPath(); c.moveTo(gx, 0); c.lineTo(gx, ch); c.stroke(); }
+  for (let gy = 32; gy < ch; gy += 32) { c.beginPath(); c.moveTo(0, gy); c.lineTo(cw, gy); c.stroke(); }
+
+  // 中立油井/城市堡垒战略点
+  for (const n of data.neutrals) {
+    const nx = n.x * sx, ny = n.y * sy;
+    c.fillStyle = n.type === 'bunker_civ' ? '#66f2ff' : '#ffd85c';
+    c.beginPath();
+    if (n.type === 'bunker_civ') c.rect(nx - 3, ny - 3, 6, 6);
+    else c.arc(nx, ny, 3.2, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = 'rgba(6, 16, 28, 0.85)';
+    c.lineWidth = 1;
+    c.stroke();
+  }
+
+  // 双方基地出生点菱形战略信标
+  for (const sp of data.spawns) {
+    const px = sp.x * sx, py = sp.y * sy;
+    const col = sp.faction === 'enemy' ? '#ff584a' : '#4ce6ff';
+    c.save();
+    c.beginPath();
+    c.arc(px, py, 9, 0, Math.PI * 2);
+    c.fillStyle = sp.faction === 'enemy' ? 'rgba(255, 88, 74, 0.24)' : 'rgba(76, 230, 255, 0.24)';
+    c.fill();
+    c.translate(px, py);
+    c.rotate(Math.PI / 4);
+    c.fillStyle = col;
+    c.fillRect(-4.2, -4.2, 8.4, 8.4);
+    c.strokeStyle = '#ffffff';
+    c.lineWidth = 1.2;
+    c.strokeRect(-4.2, -4.2, 8.4, 8.4);
+    c.restore();
+  }
+
+  // 轻度四边战术暗角，保证底端地图标题清晰可读
+  const vig = c.createLinearGradient(0, ch * 0.45, 0, ch);
+  vig.addColorStop(0, 'rgba(6, 15, 26, 0)');
+  vig.addColorStop(1, 'rgba(4, 11, 20, 0.72)');
+  c.fillStyle = vig;
+  c.fillRect(0, ch * 0.45, cw, ch * 0.55);
+  return data;
+}
 
 // 山脊和建筑用固定种子，切换尺寸不会改变天际线的轮廓。
 function landscape(canvas, map) {
@@ -314,7 +444,7 @@ function createHangarAtmosphere() {
 }
 
 export function showDeployment() {
-  document.querySelectorAll('.map-btn').forEach(btn => landscape(btn.querySelector('canvas'), btn.dataset.map));
+  document.querySelectorAll('.map-btn').forEach(btn => renderTacticalMapPreview(btn.querySelector('canvas'), btn.dataset.map));
   const bg = document.getElementById('skyline'), canvas = document.getElementById('hangar');
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: true });
   if (!gl) { landscape(bg); return; }

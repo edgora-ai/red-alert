@@ -643,6 +643,7 @@ for (const selector of ['.diff-btn[data-diff]', '.faction-btn[data-faction]', '.
         b.setAttribute('aria-pressed', b === btn);
       }
       updateRules();
+      syncPrologueSpotlight();
     };
   }
 }
@@ -749,6 +750,17 @@ function renderDailyCard() {
   }
   if (mulEl) mulEl.textContent = `×${daily.scoreMul}`;
   if (goEl) goEl.textContent = d.dailyLaunch;
+  syncPrologueSpotlight();
+}
+function syncPrologueSpotlight() {
+  const spot = document.getElementById('prologueSpotlight');
+  const startEl = document.getElementById('start');
+  if (!spot) return;
+  const c = loadCareer();
+  const isCamp = document.querySelector('.mode-btn.active')?.dataset.mode === 'campaign';
+  const show = (c.matches || 0) === 0 && !isCamp;
+  spot.hidden = !show;
+  startEl?.classList.toggle('is-rookie', show);
 }
 function renderCareerDialog() {
   const c = loadCareer();
@@ -842,6 +854,7 @@ function renderCareerDialog() {
 function syncCareerBadge() {
   const c = loadCareer();
   if (careerBadge) careerBadge.textContent = dict().careerLabel(c.medals.length, CAREER_MEDALS.length, c.wins, c.merit);
+  syncPrologueSpotlight();
 }
 game.onCareerUpdated = () => {
   syncCareerBadge();
@@ -861,6 +874,17 @@ document.getElementById('resetTalentsBtn')?.addEventListener('click', () => {
     syncCareerBadge();
   }
 });
+const prologueSpotBtn = document.getElementById('prologueSpotlight');
+if (prologueSpotBtn) {
+  prologueSpotBtn.onclick = e => {
+    try {
+      if (e.isTrusted) sound?.unlock?.();
+      document.querySelector('.mode-btn[data-mode="campaign"]')?.click();
+      document.querySelector('.mission-btn[data-mission="first_contact"]')?.click();
+      startGame();
+    } catch (err) { showFatal(err.message); console.error(err); }
+  };
+}
 const dailyBtn = document.getElementById('dailyBtn');
 if (dailyBtn) {
   renderDailyCard();

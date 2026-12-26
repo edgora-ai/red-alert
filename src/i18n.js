@@ -103,6 +103,9 @@ export const I18N = {
     diffs: { easy: '简单', normal: '普通', hard: '困难' },
     startDeploy: '开始行动',
     startSpectate: '开始观战',
+    prologueSpotTag: '⚡ 新兵推荐',
+    prologueSpotTitle: '3 分钟序章《破晓突围》',
+    prologueSpotGo: '立即体验 →',
     startAct: act => `出击 · ${act}`,
     resumeLabel: '↻ 继续上次战局',
     preloadLoading: (d, tot) => `加载战场 PBR 贴图 ${d}/${tot}`,
@@ -295,6 +298,9 @@ export const I18N = {
     diffs: { easy: 'EASY', normal: 'NORMAL', hard: 'HARD' },
     startDeploy: 'DEPLOY NOW',
     startSpectate: 'SPECTATE',
+    prologueSpotTag: '⚡ NEW COMMANDER',
+    prologueSpotTitle: '3-Min Prologue "First Contact"',
+    prologueSpotGo: 'PLAY NOW →',
     startAct: act => `LAUNCH · ${act}`,
     resumeLabel: '↻ RESUME SAVED MATCH',
     preloadLoading: (d, tot) => `LOADING PBR ASSETS ${d}/${tot}`,
@@ -693,6 +699,9 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setText(doc.getElementById('watchReplayBtn'), d.watchReplayBtn);
   setText(doc.getElementById('copyReplayBtn'), d.copyReplayBtn);
   setText(doc.getElementById('exportPosterBtn'), d.exportPosterBtn);
+  setText(doc.getElementById('prologueSpotTag'), d.prologueSpotTag);
+  setText(doc.getElementById('prologueSpotTitle'), d.prologueSpotTitle);
+  setText(doc.getElementById('prologueSpotGo'), d.prologueSpotGo);
   setText(doc.getElementById('rpActionBtn'), d.rpActionBtn);
   setText(doc.getElementById('rpCopyBtn'), d.rpCopyBtn);
   setText(doc.getElementById('rpExitBtn'), d.rpExitBtn);
