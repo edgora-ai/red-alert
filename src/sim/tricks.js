@@ -274,7 +274,7 @@ export function updateTurretOvercharge(world) {
 
   for (const b of world.entities.values()) {
     if (b.dead || b.kind !== 'building') continue;
-    if (b.type !== 'tesla' && b.type !== 'laser') continue;
+    if (b.type !== 'tesla' && b.type !== 'laser' && b.type !== 'prism_tower') continue;
     for (const hero of chargers) {
       const okType = b.type === 'tesla'
         ? (hero.type === 'volkov' || hero.type === 'tesla_trooper')

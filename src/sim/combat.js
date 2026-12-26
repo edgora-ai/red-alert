@@ -6,7 +6,7 @@ import { addNovaCharge, hasRiftModule } from './rift.js';
 import { PAINTS } from './roster.js';
 import { entityOnHighGround, damageBridgesInRadius, CRATER_RULES, stampCrater, unitInCraterCover } from './terrainOps.js';
 import { clearGarrisonOccupants } from './garrison.js';
-import { COMBO_RULES, SMOKE_RULES, isInSmoke, findPrismSupporters } from './teamplay.js';
+import { COMBO_RULES, SMOKE_RULES, isInSmoke, findPrismSupporters, findPrismTowerSupporters } from './teamplay.js';
 import { igniteForestAround } from './environment.js';
 import { TACTIC_RULES, scoreTargetPriority, applyCombatStatuses, tryArmorShatter } from './combatTactics.js';
 import { forEachInRadius } from './spatial.js';
@@ -230,7 +230,7 @@ function acquireTarget(world, e, w, range, leash) {
 export function fire(world, e, w, target) {
   const ups = world.upgrades?.[e.side];
   const vet = e.level || 0;
-  const techBoost = (ups?.owned?.has('lens') && (e.weapon === 'prismW' || e.weapon === 'beam' || e.weapon === 'mirageW')) ? 'lens'
+  const techBoost = (ups?.owned?.has('lens') && (e.weapon === 'prismW' || e.weapon === 'prismTowerW' || e.weapon === 'beam' || e.weapon === 'mirageW')) ? 'lens'
     : (ups?.owned?.has('overload') && e.weapon === 'teslaW') ? 'overload'
     : ups?.owned?.has('ap') ? 'ap' : null;
   world.events.push({ type: 'shot', w: e.weapon, side: e.side, x: e.x, y: e.y, vet, techBoost });
@@ -253,7 +253,7 @@ function fireOne(world, e, w, target, off = 0) {
   // 步兵枪短，焰口贴身（0.3）而非按载具的 0.55 悬在半格外
   const ups = world.upgrades?.[e.side];
   const vet = e.level || 0;
-  const techBoost = (ups?.owned?.has('lens') && (e.weapon === 'prismW' || e.weapon === 'beam' || e.weapon === 'mirageW')) ? 'lens'
+  const techBoost = (ups?.owned?.has('lens') && (e.weapon === 'prismW' || e.weapon === 'prismTowerW' || e.weapon === 'beam' || e.weapon === 'mirageW')) ? 'lens'
     : (ups?.owned?.has('overload') && e.weapon === 'teslaW') ? 'overload'
     : ups?.owned?.has('ap') ? 'ap' : null;
   if (!(e.kind === 'building' && w.projSpeed <= 0)) {
@@ -268,7 +268,8 @@ function fireOne(world, e, w, target, off = 0) {
   }
   const scrapMul = 1 + (e.scrapLevel || 0) * TRICK_RULES.scrapDmgPerLvl;
   const overchargeMul = (e.overcharged || 0) > 0 ? TRICK_RULES.overchargeDmgMul : 1;
-  let dmg = w.dmg * (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1) * scrapMul * overchargeMul; // 老兵 + 全军火力 + 武器专属 + 废料改装 + 超频充能
+  const ionEnergyMul = (w.dtype === 'energy' && (world.ionStormTicks || 0) > 0) ? 1.15 : 1;
+  let dmg = w.dmg * (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1) * scrapMul * overchargeMul * ionEnergyMul; // 老兵 + 全军火力 + 武器专属 + 废料改装 + 超频充能 + 离子风暴增幅
   // PR #26 经典红警「光棱充能折射」：附近最多 3 台友方/队友光棱坦克汇聚光束，每台增伤 +25%（最高 +75%）！
   if (e.type === 'prism' && e.weapon === 'prismW') {
     const supporters = findPrismSupporters(world, e);
@@ -284,6 +285,25 @@ function fireOne(world, e, w, target, off = 0) {
       if (e.side === world.humanSide && world.tickCount - (e._lastPrismLinkTxt ?? -999) >= 45) {
         e._lastPrismLinkTxt = world.tickCount;
         world.fx.push({ type: 'text', text: `✦ 光棱充能 ×${supporters.length + 1}!`, color: '#7ef9ff', x: e.x, y: e.y - 1.1, ttl: 52, max: 52 });
+      }
+    }
+  }
+  // V93 蓝军专属「光棱塔串联折射防御网」：附近最多 3 座友方光棱塔汇聚激光束，每座增伤 +40%（最高 +120%）
+  if (e.type === 'prism_tower' && e.weapon === 'prismTowerW') {
+    const relays = findPrismTowerSupporters(world, e);
+    if (relays.length > 0) {
+      dmg *= 1 + relays.length * 0.40;
+      for (const sup of relays) {
+        sup.cooldown = Math.max(sup.cooldown || 0, 12);
+        world.fx.push({
+          type: 'prismLink', side: e.side,
+          x1: sup.x, y1: sup.y, x2: e.x, y2: e.y,
+          ttl: 13, max: 13,
+        });
+      }
+      if (e.side === world.humanSide && world.tickCount - (e._lastPrismLinkTxt ?? -999) >= 45) {
+        e._lastPrismLinkTxt = world.tickCount;
+        world.fx.push({ type: 'text', text: `✦ 光棱塔串联 ×${relays.length + 1}!`, color: '#88f8ff', x: e.x, y: e.y - 1.25, ttl: 56, max: 56 });
       }
     }
   }
@@ -475,7 +495,7 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
   let damage = raw * mult * armorUp;
   // V51 极光棱镜师子阵营特化：光棱 / 激光 / 指挥官聚焦光束火力 +14%
   const prismMul = src?.side ? (world.subFaction?.[src.side]?.prismFireMul || 1) : 1;
-  if (prismMul > 1 && src && (src.weapon === 'prismW' || src.weapon === 'laserT' || src.weapon === 'vanguardW' || src.weapon === 'beam')) {
+  if (prismMul > 1 && src && (src.weapon === 'prismW' || src.weapon === 'prismTowerW' || src.weapon === 'laserT' || src.weapon === 'vanguardW' || src.weapon === 'beam')) {
     damage *= prismMul;
   }
   // PR #23 战略高地俯射优势：居高临下打击低地目标获得 +12% 伤害加成
@@ -541,7 +561,7 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
   // PR #26 元素团战连携「⚡ 超导破甲」：目标处于 EMP/磁暴瘫痪态被重炮/导弹/光棱命中 → +35% 爆伤 + 感生电弧溅射！
   const canSuperconduct = !opts?.noCombo && src && target.stun > 0
     && ((dtype === 'shell' || dtype === 'missile') && raw >= 40
-      || (src.weapon === 'prismW' || src.weapon === 'vanguardW'));
+      || (src.weapon === 'prismW' || src.weapon === 'prismTowerW' || src.weapon === 'vanguardW'));
   if (canSuperconduct) {
     damage *= COMBO_RULES.superconductDmgMul;
     if (world.tickCount - (target.lastSuperconduct ?? -999) >= 24) {

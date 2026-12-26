@@ -180,7 +180,7 @@ export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = 
   // 6.5 英雄/磁暴步兵高压超频充能防御塔（沃尔科夫/磁暴步兵 → 磁暴线圈 / 凌霄 → 激光塔）
   if (picked && picked.kind === 'building' && world.allied(me, picked.side)) {
     const canBoostTesla = picked.type === 'tesla' && selectedUnits.some(u => u.type === 'volkov' || u.type === 'tesla_trooper');
-    const canBoostLaser = picked.type === 'laser' && selectedUnits.some(u => u.type === 'vanguard');
+    const canBoostLaser = (picked.type === 'laser' || picked.type === 'prism_tower') && selectedUnits.some(u => u.type === 'vanguard');
     if (canBoostTesla || canBoostLaser) {
       return {
         kind: 'overcharge', cursor: 'special', tone: 'cyan', icon: '⚡',

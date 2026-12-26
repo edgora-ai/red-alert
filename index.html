@@ -344,6 +344,7 @@ window.addEventListener('error', () => {
     <span id="lanHudBadge" class="badge lan-badge" hidden title="局域网锁步帧同步状态"></span>
     <span id="fpsBadge" class="badge fps hidden" title="实时帧率与画质档位"></span>
     <button id="scoreBtn" aria-expanded="false" aria-controls="battleRoster">战况</button>
+    <button id="techTreeBtn" type="button" title="阵营科技树与兵种定位图谱 (F6)">科技树</button>
     <button id="homeBtn" title="返回基地 H">基地</button>
     <button id="autoMacroBtn" type="button" title="智能后勤副官：自动补电厂防断电、矿车全灭自动补线（随时开关）">副官</button>
     <button id="slowMoBtn" type="button" title="0.25× 战术子弹时间指挥模式（慢放战局、全速下令 · 按 ` 或 Shift+Space）">0.25×</button>
@@ -657,6 +658,8 @@ window.addEventListener('error', () => {
     </div>
     <div id="keybindGrid" class="kb-grid"></div>
   </dialog>
+
+  <div id="techTreePanel" class="hidden" role="dialog" aria-label="阵营科技树"></div>
 
   <div id="overlay" class="hidden">
     <div class="debrief-card">

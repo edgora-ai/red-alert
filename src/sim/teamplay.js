@@ -133,6 +133,25 @@ export function findPrismSupporters(world, shooter) {
   return out.slice(0, COMBO_RULES.prismLinkMax).map(entry => entry.ally);
 }
 
+// V93: 蓝军专属「光棱防御塔串联增幅网」——周边最多 3 座在线友方光棱塔汇聚光束，每座 +40% 伤害（最高 +120%）
+export function findPrismTowerSupporters(world, shooter) {
+  if (!shooter || shooter.type !== 'prism_tower' || shooter.dead) return [];
+  const out = [];
+  const bonusRange = world.subFaction?.[shooter.side]?.prismLinkBonusRange || 0;
+  const maxRange = 7.8 + bonusRange;
+  for (const ally of world.entities.values()) {
+    if (ally.dead || ally.id === shooter.id || ally.kind !== 'building' || ally.type !== 'prism_tower') continue;
+    if (!world.allied(ally.side, shooter.side)) continue;
+    if (ally.stun > 0) continue;
+    if (world.power?.[ally.side]?.low && !(ally.overcharged > 0)) continue;
+    if ((ally.cooldown || 0) > 10) continue;
+    const d = dist(shooter.x, shooter.y, ally.x, ally.y);
+    if (d <= maxRange) out.push({ ally, d });
+  }
+  out.sort((a, b) => a.d - b.d);
+  return out.slice(0, 3).map(entry => entry.ally);
+}
+
 // ================== 4. 装甲战术烟雾弹 ==================
 
 export function isInSmoke(world, x, y) {

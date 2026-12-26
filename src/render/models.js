@@ -12,7 +12,7 @@ import {
   buildCadMirage, buildCadAurora, buildCadGhost, buildCadReaper,
   buildCadYard, buildCadPower, buildCadNPower, buildCadRefinery,
   buildCadBarracks, buildCadFactory, buildCadRadar, buildCadRepair,
-  buildCadTesla, buildCadOutpost, buildCadDerrick, buildCadUplink, buildCadBridgeHut, buildCadLaser, buildCadSam, buildCadRailgun,
+  buildCadTesla, buildCadPrismTower, buildCadOutpost, buildCadDerrick, buildCadUplink, buildCadBridgeHut, buildCadLaser, buildCadSam, buildCadRailgun,
   buildCadVanguard, buildCadVolkov, buildCadBunkerCiv, buildCadFlamer, buildCadHovercraft, buildCadFuelDepot, buildCadHospital,
   buildCadTeslaTrooper, buildCadTerrorDrone,
 } from './equipmentModels.js';
@@ -214,6 +214,7 @@ const BUILDING_BUILDERS = {
   factory: side => buildCadFactory(side, slab),
   radar: side => buildCadRadar(side, slab),
   repair: side => buildCadRepair(side, slab),
+  prism_tower: side => buildCadPrismTower(side, slab),
   tesla: side => buildCadTesla(side, slab),
   outpost: side => buildCadOutpost(side, slab),
   derrick: side => buildCadDerrick(side, slab),

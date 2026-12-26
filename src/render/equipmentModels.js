@@ -1060,6 +1060,36 @@ export function buildCadLaser(side, slab) {
   return g;
 }
 
+// 9.5) 蓝军专属光棱防御塔 (prism_tower — 八角阶梯聚光基座 + 镀铬棱镜塔柱 + 三臂反射镜架 + 悬空双环主棱晶)
+export function buildCadPrismTower(side, slab) {
+  const M = makeMats(side);
+  const g = slab(1, 1, side);
+  const mPrism = M.plain(0xb8fbff, { em: 0x52ecff, emi: 2.6, noWear: true });
+  const mMirror = M.plain(0xdaf4ff, { rough: 0.14, metal: 0.92, noWear: true });
+
+  g.add(sculptPlan(octPts(0.47, 0.47, 0.16), 0.24, M.deep, { y: 0.08, topScale: 0.80, bevel: 0.018 }));
+  g.add(sculptPlan(octPts(0.32, 0.32, 0.10), 0.24, M.paint, { y: 0.30, topScale: 0.72, bevel: 0.014 }));
+  g.add(cyl(0.11, 0.16, 0.56, M.steel, 0, 0.66, 0, { seg: 10 }));
+  g.add(cyl(0.19, 0.13, 0.10, M.trim, 0, 0.92, 0, { seg: 8 }));
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.35;
+    g.add(pipeTube([
+      [Math.cos(a) * 0.34, 0.26, Math.sin(a) * 0.34],
+      [Math.cos(a) * 0.24, 0.74, Math.sin(a) * 0.24],
+      [Math.cos(a) * 0.20, 1.08, Math.sin(a) * 0.20],
+    ], 0.026, M.steel));
+    g.add(box(0.04, 0.22, 0.14, mMirror, Math.cos(a) * 0.24, 1.06, Math.sin(a) * 0.24, { ry: -a, rz: 0.22 }));
+  }
+  const crystal = place(new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), mPrism), 0, 1.16, 0, { sy: 1.45, noShadow: true });
+  const ring1 = place(new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.016, 6, 22), new THREE.MeshBasicMaterial({ color: 0x8ef8ff, transparent: true, opacity: 0.86, blending: THREE.AdditiveBlending, depthWrite: false })), 0, 1.16, 0, { rx: Math.PI / 2, noShadow: true });
+  const ring2 = place(new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.014, 6, 20), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.76, blending: THREE.AdditiveBlending, depthWrite: false })), 0, 1.16, 0, { rx: Math.PI / 3, noShadow: true });
+  g.add(crystal, ring1, ring2);
+  g.userData.bob = { obj: crystal, y: 1.16 };
+  g.userData.prism = crystal;
+  g.userData.spinRings = [ring1, ring2];
+  return g;
+}
+
 // 10) 防空导弹阵地 (sam — 八角防爆底座 + 4 联斜倾爱国者圆/方管发射筒 + 旋转条状搜索雷达)
 export function buildCadSam(side, slab) {
   const M = makeMats(side);

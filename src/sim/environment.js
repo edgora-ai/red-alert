@@ -1,8 +1,9 @@
 // PR #28 活态战场物理环境互动：可点燃蔓延的森林山火（烧穿树林开辟装甲通道）、天象雷暴充能磁暴塔、战地残骸打捞回收
 // 纯模拟层模块：零 DOM 依赖、零 Math.random、100% 确定性（兼容 FW1 回放与局域网锁步）。
 
-import { T, UNITS, TICK_RATE } from '../config.js';
+import { T, UNITS, TICK_RATE, CRATES } from '../config.js';
 import { dist } from './util.js';
+import { nearestOpen } from './pathfind.js';
 import { recordChronicle, recordUnitMemory, emitCharacterComms } from './chronicle.js';
 import { canCombatUnitScrap, applyScrapSalvage } from './tricks.js';
 
@@ -18,6 +19,10 @@ export const ENV_RULES = {
   blizzardCycle: 75 * TICK_RATE,       // V92 雪原要塞每 75s 触发一次极地暴风雪突袭
   blizzardDuration: 15 * TICK_RATE,    // 暴风雪持续 15s（全军视野 -2 格，潜行包抄窗口）
   blizzardSightPenalty: 2,
+  ionStormCycle: 70 * TICK_RATE,       // V96 玄武峡谷每 70s 触发一次离子风暴
+  ionStormDuration: 12 * TICK_RATE,    // 离子风暴持续 12s（能量武器 +15% 伤，空军移速 -20%）
+  oreSurgeCycle: 80 * TICK_RATE,       // V96 工业矿区每 80s 触发一次中场富矿井喷（再生矿格）
+  plainsDropCycle: 85 * TICK_RATE,     // V96 战火草原每 85s 触发一次战略空投走廊（×2 补给箱）
 };
 
 export function initEnvironment(world) {
@@ -26,6 +31,7 @@ export function initEnvironment(world) {
   world.wrecks = [];          // [{ id, x, y, value, unitType, side, ttl, max }]
   world.weather = 'clear';    // 'clear' | 'rain' | 'snow' | 'mist'
   world.blizzardTicks = 0;    // V92 极地暴风雪剩余 tick（仅 arctic 地图周期触发）
+  world.ionStormTicks = 0;    // V96 峡谷离子风暴剩余 tick（仅 maze 地图周期触发）
   world._nextWreckId = 1;
 }
 
@@ -143,6 +149,95 @@ export function tickEnvironment(world, applyDamageFn) {
       }
     } else if ((world.blizzardTicks || 0) > 0) {
       world.blizzardTicks--;
+    }
+  }
+
+  // 0.2) V96 玄武峡谷离子风暴（每 70s 持续 12s：能量武器 +15% 伤害，空军移速 -20%）
+  if (world.mapType === 'maze') {
+    if (world.tickCount > 0 && world.tickCount % ENV_RULES.ionStormCycle === 0) {
+      world.ionStormTicks = ENV_RULES.ionStormDuration;
+      world.events.push({ type: 'weatherShift', weather: 'rain', lightning: true });
+      if (world.humanSide) {
+        world.messages.push({
+          side: world.humanSide,
+          text: '⚡ 峡谷离子风暴爆发！能量武器火力 +15%，空中航速 -20%（12s）！',
+          ttl: 180,
+        });
+      }
+      if (!world._ionStormLogged) {
+        world._ionStormLogged = true;
+        recordChronicle(world, 'ionStorm', {
+          zh: '玄武峡谷爆发高能离子风暴，光棱与磁暴武器全面增幅！',
+          en: 'A Basalt Canyon Ion Storm surged, supercharging all energy weapons while disrupting aircraft!',
+        });
+      }
+    } else if ((world.ionStormTicks || 0) > 0) {
+      world.ionStormTicks--;
+    }
+  }
+
+  // 0.3) V96 工业矿区富矿井喷（每 80s 在中场再生最多 8 格富矿脉，维持中后期争夺热度）
+  if (world.mapType === 'standard' && world.tickCount > 0 && world.tickCount % ENV_RULES.oreSurgeCycle === 0) {
+    const cx = Math.floor(world.w * 0.5), cy = Math.floor(world.h * 0.5);
+    const phase = Math.floor(world.tickCount / ENV_RULES.oreSurgeCycle);
+    const ax = cx + ((phase % 2 === 0 ? 1 : -1) * 9);
+    const ay = cy + ((phase % 3 === 0 ? -7 : 7));
+    let regrown = 0;
+    for (let dy = -3; dy <= 3 && regrown < 8; dy++) {
+      for (let dx = -3; dx <= 3 && regrown < 8; dx++) {
+        const tx = ax + dx, ty = ay + dy;
+        if (!world.inBounds(tx, ty)) continue;
+        if (world.tileAt(tx, ty) === T.GRASS && world.bgrid[world.idx(tx, ty)] < 0) {
+          world.tiles[world.idx(tx, ty)] = T.ORE;
+          regrown++;
+        }
+      }
+    }
+    if (regrown > 0) {
+      world.terrainVersion++;
+      world.fx.push({ type: 'pulse', side: 'neutral', x: ax + 0.5, y: ay + 0.5, r: 4.2, ttl: 36, max: 36 });
+      if (world.humanSide) {
+        world.messages.push({
+          side: world.humanSide,
+          text: '⛏ 工业矿区地层富矿井喷！中场再生高产矿脉，速派矿车抢采！',
+          ttl: 180,
+        });
+      }
+    }
+  }
+
+  // 0.4) V96 战火草原战略空投走廊（每 85s 在中线两侧精准投放 2 个战术补给箱，引爆装甲遭遇战）
+  if (world.mapType === 'plains' && !world.rift && world.tickCount > 0 && world.tickCount % ENV_RULES.plainsDropCycle === 0) {
+    world.crates ??= [];
+    if (world.crates.length <= 3) {
+      const cx = Math.floor(world.w * 0.5), cy = Math.floor(world.h * 0.5);
+      const pts = [
+        nearestOpen(world, cx - 10, cy - 6, 6, false),
+        nearestOpen(world, cx + 10, cy + 6, 6, false),
+      ].filter(Boolean);
+      let dropped = 0;
+      for (const p of pts) {
+        const crate = {
+          id: world.nextCrateId++,
+          x: p.x + 0.5, y: p.y + 0.5,
+          drop: CRATES.dropTicks, maxDrop: CRATES.dropTicks,
+          ttl: CRATES.lifeTicks, spawnTick: world.tickCount,
+        };
+        world.crates.push(crate);
+        world.fx.push({ type: 'crateDrop', x: crate.x, y: crate.y, ttl: CRATES.dropTicks, max: CRATES.dropTicks });
+        if (!world.observing) world.alerts.push({ x: crate.x, y: crate.y, ttl: 120, max: 120, side: world.localSide, kind: 'crate' });
+        dropped++;
+      }
+      if (dropped > 0) {
+        world.events.push({ type: 'crateDrop', x: pts[0].x + 0.5, y: pts[0].y + 0.5 });
+        if (world.humanSide) {
+          world.messages.push({
+            side: world.humanSide,
+            text: '📦 战火草原战略空投走廊开启！2 个中场空投箱落地，装甲集群速抢！',
+            ttl: 180,
+          });
+        }
+      }
     }
   }
 

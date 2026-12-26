@@ -3,13 +3,13 @@
 
 import { T, BUILDINGS, UNITS, UPGRADES, WEAPONS, DIFFS, ECON, TERRAIN_RULES, TICK_RATE, firstWaveTicks } from '../config.js';
 import { contestRift } from './rift.js';
-import { aiUsePowers, aiContestCrate, aiUseHeroSkills } from './powers.js';
+import { aiUsePowers, aiContestCrate, aiUseHeroSkills, canCastPower, castPower } from './powers.js';
 import { canUseSmoke } from './teamplay.js';
 import { canHijackTarget } from './tricks.js';
 
 const BUILD_ORDER = [
   'power', 'refinery', 'barracks', 'factory', 'repair', 'power',
-  'radar', 'laser', 'sam', 'npower', 'railgun', 'tesla', 'power', 'laser',
+  'radar', 'laser', 'sam', 'npower', 'railgun', 'prism_tower', 'tesla', 'power', 'laser',
 ];
 const DECISION_INTERVAL = 15;
 const HEAVY_SMOKE_UNITS = new Set(['cheetah', 'tyrant', 'prism', 'apoc', 'titan', 'mirage', 'aurora']);
@@ -127,6 +127,9 @@ export class Commander {
     this.manageAmphibiousRaid();
     this.tryDetonateFuelTrap();
     this.harassEconomy();
+    this.counterStealth();
+    this.escortTeslaCoils();
+    this.manageExpansion();
     this.tryCapture();
     this.research();
     this.fireSuper();
@@ -205,18 +208,150 @@ export class Commander {
     }
   }
 
-  // 经济骚扰：抽 2 个空闲猎手猎杀敌方矿车（诡诈游击派冷却更短，简单难度关闭新手保护）
+  // 经济骚扰：抽 2 个空闲恐怖蜘蛛或猎手猎杀敌方矿车（诡诈游击派冷却更短，简单难度关闭新手保护）
   harassEconomy() {
     if ((this.diff.incomeMul ?? 1) < 0.8) return;
     if (this.harassCd > 0) { this.harassCd--; return; }
     const w = this.world, s = this.side;
     const harvs = w.opponents(s, 'unit').filter(u => u.type === 'harvester');
     if (!harvs.length) return;
-    const hunters = w.unitsOf(s).filter(u => u.type === 'hunter' && (!u.order || u.order.type === 'idle'));
-    if (hunters.length < 2) return;
+    const raiders = w.unitsOf(s)
+      .filter(u => (u.type === 'terror_drone' || u.type === 'hunter') && (!u.order || u.order.type === 'idle'))
+      .sort((a, b) => (a.type === 'terror_drone' ? 0 : 1) - (b.type === 'terror_drone' ? 0 : 1));
+    if (raiders.length < 2) return;
     const target = harvs[Math.floor(w.rng() * harvs.length)];
-    w.issueCommand(s, { type: 'attack', ids: hunters.slice(0, 2).map(u => u.id), targetId: target.id });
+    w.issueCommand(s, { type: 'attack', ids: raiders.slice(0, 2).map(u => u.id), targetId: target.id });
     this.harassCd = this.personality.id === 'guerrilla' ? 80 : 120;
+  }
+
+  // V94 反隐战术：遭隐身狙击手/幻影坦克偷袭后，主动呼叫卫星扫描显形并派快反部队清剿伏兵（纯确定性，无透视作弊）
+  counterStealth() {
+    if ((this.diff.incomeMul ?? 1) < 0.9) return;
+    const w = this.world, s = this.side;
+    const alert = w.lastStealthAlert?.[s];
+    if (!alert || alert.tick === this._handledStealthTick) return;
+    if (w.tickCount - alert.tick > 6 * TICK_RATE) return;
+    this._handledStealthTick = alert.tick;
+    if (this.blue && canCastPower(w, s, 'scan').ok) {
+      castPower(w, s, 'scan', alert.x, alert.y);
+    }
+    const flushers = w.unitsOf(s)
+      .filter(u => u.weapon && !UNITS[u.type]?.fly && u.type !== 'harvester'
+        && (!u.order || u.order.type === 'idle')
+        && ['terror_drone', 'hunter', 'flamer', 'cheetah', 'tyrant', 'tesla_trooper'].includes(u.type))
+      .sort((a, b) => Math.hypot(a.x - alert.x, a.y - alert.y) - Math.hypot(b.x - alert.x, b.y - alert.y))
+      .slice(0, 2);
+    if (flushers.length) {
+      w.issueCommand(s, { type: 'attackmove', ids: flushers.map(u => u.id), x: alert.x, y: alert.y });
+    }
+  }
+
+  // V94 红军 T2 协同：派 1 名空闲磁暴步兵常驻友军磁暴线圈旁触发高压超频充能（+35% 火力、+2 射程、断电不熄火）
+  escortTeslaCoils() {
+    if (this.blue || (this.diff.incomeMul ?? 1) < 0.9 || this.decisionN % 6 !== 0) return;
+    const w = this.world, s = this.side;
+    const coils = w.buildingsOf(s).filter(b => b.type === 'tesla');
+    if (!coils.length) return;
+    const troopers = w.unitsOf(s).filter(u => u.type === 'tesla_trooper');
+    if (!troopers.length) return;
+    const uncharged = coils.find(c => !troopers.some(t => Math.hypot(t.x - c.x, t.y - c.y) <= 2.8));
+    if (!uncharged) return;
+    const idle = troopers.find(t => !t.order || t.order.type === 'idle');
+    if (idle) {
+      w.issueCommand(s, { type: 'move', ids: [idle.id], x: uncharged.x + 1.2, y: uncharged.y + 1.2 });
+    }
+  }
+
+  // V94 大师级 AI 自然分矿扩张：主矿趋枯或中后期资金充裕时，生产 MCV 开赴次级富矿区展开分基地与分矿厂
+  findExpansionSite(mainYard) {
+    const w = this.world, s = this.side;
+    const foeBlds = w.opponents(s, 'building').filter(b => b.side !== 'neutral');
+    let best = null, bestScore = -Infinity;
+    for (let ty = 6; ty < w.h - 8; ty += 5) {
+      for (let tx = 6; tx < w.w - 8; tx += 5) {
+        const dHome = Math.hypot(tx - mainYard.x, ty - mainYard.y);
+        if (dHome < 16 || dHome > 64) continue;
+        if (foeBlds.some(b => Math.hypot(b.x - tx, b.y - ty) < 16)) continue;
+        let ore = 0;
+        for (let oy = -5; oy <= 5; oy++) {
+          for (let ox = -5; ox <= 5; ox++) {
+            if (w.inBounds(tx + ox, ty + oy) && w.tileAt(tx + ox, ty + oy) === T.ORE) ore++;
+          }
+        }
+        if (ore < 5) continue;
+        // 查找该矿区旁可展开 3×3 建造厂的平地落点（避开矿格本身以免压矿）
+        let spot = null;
+        for (let r = 3; r <= 9 && !spot; r++) {
+          for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, -r], [r, -r], [-r, r]]) {
+            const sx = tx + dx, sy = ty + dy;
+            if (sx < 3 || sy < 3 || sx > w.w - 6 || sy > w.h - 6) continue;
+            let clear = true;
+            for (let by = 0; by < 3 && clear; by++) {
+              for (let bx = 0; bx < 3 && clear; bx++) {
+                const t = w.tileAt(sx + bx, sy + by);
+                if (w.isBlocked(sx + bx, sy + by) || t === T.ORE || w.bgrid[w.idx(sx + bx, sy + by)] >= 0) clear = false;
+              }
+            }
+            if (clear) spot = { x: sx + 1.5, y: sy + 1.5 };
+          }
+        }
+        if (!spot) continue;
+        const score = ore * 8 - dHome * 0.65;
+        if (score > bestScore) { bestScore = score; best = spot; }
+      }
+    }
+    return best;
+  }
+
+  manageExpansion() {
+    if ((this.diff.incomeMul ?? 1) < 0.9 || this.riftRush || this.world.mode?.survival) return;
+    if (this.decisionN % 8 !== 0) return;
+    const w = this.world, s = this.side;
+    const yards = w.buildingsOf(s).filter(b => b.type === 'yard');
+    if (yards.length >= 2 || !yards.length) return;
+    const mainYard = yards[0];
+
+    // 若已有在途 MCV：引导前往目标分矿点并原地展开！
+    const mcv = w.unitsOf(s).find(u => u.type === 'mcv');
+    if (mcv) {
+      if (!this.expandTarget) this.expandTarget = this.findExpansionSite(mainYard);
+      if (!this.expandTarget) return;
+      const d = Math.hypot(mcv.x - this.expandTarget.x, mcv.y - this.expandTarget.y);
+      if (d <= 2.4) {
+        if (w.issueCommand(s, { type: 'deploy', ids: [mcv.id] })) {
+          this.expandTarget = null;
+          this.emitRivalComms(
+            '自然分矿 · 敌军已展开前线采矿基地', 'NATURAL EXPANSION · FORWARD BASE',
+            '“主矿枯竭就想拖死我？我的机动基地车已经占领外围富矿区——有本事过来拆！”',
+            '"Thought you could starve me out? My MCV just deployed on the rich outer ore fields—come and take it!"',
+          );
+        } else {
+          // 落点临时被占，重新寻址
+          this.expandTarget = this.findExpansionSite(mainYard);
+        }
+      } else if (!mcv.path) {
+        w.issueCommand(s, { type: 'move', ids: [mcv.id], x: this.expandTarget.x, y: this.expandTarget.y });
+      }
+      return;
+    }
+
+    // 触发扩张条件：主矿周边矿格 < 8 或对局满 3.5 分钟且经济/重工完备
+    const factory = w.buildingsOf(s).find(b => b.type === 'factory');
+    if (!factory || factory.queue.length || (w.credits[s] || 0) < 2300) return;
+    let homeOre = 0;
+    const x0 = Math.max(0, Math.floor(mainYard.x) - 16), x1 = Math.min(w.w - 1, Math.floor(mainYard.x) + 16);
+    const y0 = Math.max(0, Math.floor(mainYard.y) - 16), y1 = Math.min(w.h - 1, Math.floor(mainYard.y) + 16);
+    for (let ty = y0; ty <= y1; ty += 2) {
+      for (let tx = x0; tx <= x1; tx += 2) {
+        if (w.tileAt(tx, ty) === T.ORE) homeOre++;
+      }
+    }
+    const wantExpand = homeOre < 8 || w.tickCount >= 210 * TICK_RATE;
+    if (!wantExpand) return;
+    const site = this.findExpansionSite(mainYard);
+    if (!site) return;
+    this.expandTarget = site;
+    w.issueCommand(s, { type: 'produce', item: 'mcv' });
   }
 
   // PR #26 AI 队友实时响应人类盟友战术信号
@@ -461,7 +596,7 @@ export class Commander {
     while (!this.riftRush && this.bi < BUILD_ORDER.length) {
       const t = BUILD_ORDER[this.bi++];
       if (BUILDINGS[t].side && BUILDINGS[t].side !== w.sides[s].faction) continue;
-      if ((t === 'laser' || t === 'sam' || t === 'railgun' || t === 'tesla') && owned.filter(x => x === t).length >= 2) continue;
+      if ((t === 'laser' || t === 'sam' || t === 'railgun' || t === 'tesla' || t === 'prism_tower') && owned.filter(x => x === t).length >= 2) continue;
       if (t === 'refinery' && owned.includes('refinery')) continue;
       if (t === 'barracks' && owned.includes('barracks')) continue;
       if (t === 'factory' && owned.includes('factory')) continue;
@@ -481,8 +616,9 @@ export class Commander {
     if (isEasy) return owned.filter(x => x === 'laser').length < 2 ? 'laser' : null;
     if (w.credits[s] > 4500 && owned.filter(x => x === 'factory').length < 2) return 'factory';
     if (w.credits[s] > 3500 && owned.filter(x => x === 'barracks').length < 2) return 'barracks';
-    if (w.credits[s] > 3000 && owned.filter(x => x === 'refinery').length < 2) return 'refinery';
-    const defType = !this.blue && owned.includes('radar') ? 'tesla' : 'laser';
+    const maxRef = owned.filter(x => x === 'yard').length >= 2 ? 3 : 2;
+    if (w.credits[s] > 2600 && owned.filter(x => x === 'refinery').length < maxRef) return 'refinery';
+    const defType = !this.blue && owned.includes('radar') ? 'tesla' : (this.blue && owned.includes('radar') ? 'prism_tower' : 'laser');
     if (this.world.credits[s] > 3000 && owned.filter(x => x === defType).length < 2) return defType;
     return null;
   }
@@ -560,7 +696,7 @@ export class Commander {
         }
         const docId = w.subFaction?.[s]?.id;
         if (docId === 'skyborne' && hasRadar) {
-          cycle = hasNPower ? ['aurora', 'gunship', 'aurora', 'carrier', 'hunter'] : ['aurora', 'aurora', 'hunter', 'cheetah'];
+          cycle = hasNPower ? ['reaper', 'gunship', 'aurora', 'ghost', 'hunter'] : ['ghost', 'reaper', 'hunter', 'cheetah'];
         } else if (docId === 'prism_div' && hasRadar) {
           cycle = hasNPower ? ['prism', 'prism', 'mirage', 'cheetah', 'titan'] : ['prism', 'cheetah', 'mirage', 'hunter'];
         } else if (docId === 'aegis_armor' && hasRadar) {
@@ -570,7 +706,7 @@ export class Commander {
         } else if (docId === 'scorched_nuke' && hasRadar) {
           cycle = hasNPower ? ['mlrs', 'kirov', 'apoc', 'mlrs', 'tyrant'] : ['mlrs', 'mlrs', 'tyrant', 'hunter'];
         } else if (docId === 'shadow_raider' && hasRadar) {
-          cycle = hasNPower ? ['hunter', 'tyrant', 'mlrs', 'kirov', 'hunter'] : ['hunter', 'tyrant', 'hunter', 'mlrs'];
+          cycle = hasNPower ? ['terror_drone', 'tyrant', 'mlrs', 'kirov', 'hunter'] : ['terror_drone', 'tyrant', 'hunter', 'mlrs'];
         }
         item = cycle[this.armyCounter % cycle.length];
         if (this.blue && (!docId || !hasRadar)) item = ({ tyrant: 'cheetah', apoc: 'prism', kirov: 'reaper', carrier: 'gunship' })[item] ?? item;
@@ -749,7 +885,7 @@ export class Commander {
     const foesU = w.opponents(s, 'unit').filter(u => !UNITS[u.type]?.fly);
     const friends = w.unitsOf(s).concat(w.buildingsOf(s));
     const r = ECON.super.radius + 0.6;
-    const bVal = { yard: 1800, npower: 1500, factory: 1350, radar: 1200, refinery: 1100, barracks: 850, railgun: 950, tesla: 950, laser: 700, sam: 650 };
+    const bVal = { yard: 1800, npower: 1500, factory: 1350, radar: 1200, refinery: 1100, barracks: 850, railgun: 950, prism_tower: 980, tesla: 950, laser: 700, sam: 650 };
     const candidates = [...foesB];
     for (let i = 0; i < foesU.length; i += 2) {
       if ((UNITS[foesU[i].type]?.cost || 0) >= 600) candidates.push(foesU[i]);
