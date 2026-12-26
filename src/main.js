@@ -33,7 +33,7 @@ import { DramaHUD, portraitSvg } from './render/drama.js';
 import { OnboardingCoach } from './render/onboarding.js';
 import { Minimap } from './render/minimap.js';
 import { Input } from './render/input.js';
-import { UI, describeMode } from './render/ui.js';
+import { UI, describeMode, buildItemTooltipHtml, computeTooltipPosition } from './render/ui.js';
 import { buildTechTreeHtml } from './render/techTree.js';
 import { exportBattlePosterPng, computeTurningPointRewindTick } from './render/scoreboard.js';
 import { showDeployment } from './render/deployment.js';
@@ -574,8 +574,39 @@ const lobby = setupLobby(updateRules);
 const manual = document.getElementById('helpPanel');
 const techTreePanel = document.getElementById('techTreePanel');
 let techTreeViewFaction = null;
+const tooltipEl = document.getElementById('tooltip');
+function showTechNodeTip(item, ev, faction) {
+  if (ui) {
+    ui.showTip(item, ev, faction);
+    return;
+  }
+  if (!tooltipEl) return;
+  const html = buildItemTooltipHtml(null, item, isEn(), faction);
+  if (!html) return;
+  tooltipEl.innerHTML = html;
+  tooltipEl.classList.remove('hidden');
+  const { x, y } = computeTooltipPosition(ev.clientX, ev.clientY, tooltipEl.offsetWidth || 244, tooltipEl.offsetHeight || 160, window.innerWidth, window.innerHeight);
+  tooltipEl.style.left = x + 'px';
+  tooltipEl.style.top = y + 'px';
+}
+function moveTechNodeTip(ev) {
+  if (ui) { ui.moveTip(ev); return; }
+  if (!tooltipEl || tooltipEl.classList.contains('hidden')) return;
+  const { x, y } = computeTooltipPosition(ev.clientX, ev.clientY, tooltipEl.offsetWidth || 244, tooltipEl.offsetHeight || 160, window.innerWidth, window.innerHeight);
+  tooltipEl.style.left = x + 'px';
+  tooltipEl.style.top = y + 'px';
+}
+function hideTechNodeTip() {
+  if (ui) ui.hideTip();
+  else tooltipEl?.classList.add('hidden');
+}
+function closeTechTreePanel() {
+  techTreePanel?.classList.add('hidden');
+  hideTechNodeTip();
+}
 function renderTechTreePanel(factionOverride = null) {
   if (!techTreePanel) return;
+  hideTechNodeTip();
   const activeSide = world?.localSide || 'player';
   const myFaction = world?.sides?.[activeSide]?.faction || (document.querySelector('.faction-btn.active')?.dataset.faction || 'player');
   techTreeViewFaction = factionOverride || techTreeViewFaction || myFaction;
@@ -585,9 +616,9 @@ function renderTechTreePanel(factionOverride = null) {
     side: activeSide,
     en: isEn(),
   });
-  document.getElementById('closeTechTree')?.addEventListener('click', () => techTreePanel.classList.add('hidden'));
+  document.getElementById('closeTechTree')?.addEventListener('click', closeTechTreePanel);
   document.getElementById('ttOpenManualBtn')?.addEventListener('click', () => {
-    techTreePanel.classList.add('hidden');
+    closeTechTreePanel();
     manual?.classList.remove('hidden');
   });
   techTreePanel.querySelectorAll('.tt-ftab[data-tt-faction]').forEach(btn => {
@@ -597,6 +628,9 @@ function renderTechTreePanel(factionOverride = null) {
     };
   });
   techTreePanel.querySelectorAll('.tt-node[data-item]').forEach(btn => {
+    btn.onmouseenter = ev => showTechNodeTip(btn.dataset.item, ev, techTreeViewFaction);
+    btn.onmousemove = ev => moveTechNodeTip(ev);
+    btn.onmouseleave = () => hideTechNodeTip();
     btn.onclick = ev => {
       const item = btn.dataset.item;
       const tab = btn.dataset.tab;
@@ -604,7 +638,7 @@ function renderTechTreePanel(factionOverride = null) {
       if (!world || world.observing || world.replaying || world.winner) return;
       if (world.sides?.[activeSide]?.faction !== techTreeViewFaction) return;
       if (st === 'locked') {
-        techTreePanel.classList.add('hidden');
+        closeTechTreePanel();
         ui?.focusPrereqFor?.(item);
         return;
       }
@@ -620,7 +654,7 @@ function renderTechTreePanel(factionOverride = null) {
         if (ev?.shiftKey && kind === 'unit') {
           renderTechTreePanel(techTreeViewFaction);
         } else {
-          techTreePanel.classList.add('hidden');
+          closeTechTreePanel();
         }
       }
     };
@@ -635,7 +669,7 @@ function toggleTechTree(forceOpen = null) {
     renderTechTreePanel();
     techTreePanel.classList.remove('hidden');
   } else {
-    techTreePanel.classList.add('hidden');
+    closeTechTreePanel();
   }
 }
 game.toggleTechTree = toggleTechTree;
@@ -644,7 +678,7 @@ document.getElementById('techTreeBtn')?.addEventListener('click', () => {
   toggleTechTree();
 });
 techTreePanel?.addEventListener('click', e => {
-  if (e.target === techTreePanel) techTreePanel.classList.add('hidden');
+  if (e.target === techTreePanel) closeTechTreePanel();
 });
 const soundBtn = document.getElementById('soundBtn');
 let closeDeployment = null;
@@ -683,8 +717,8 @@ if (nextMissionBtn) {
 }
 window.addEventListener('keydown', e => {
   if (game.started || document.querySelector('dialog[open]')) return;
-  if (e.key === 'Escape') { manual.classList.add('hidden'); techTreePanel?.classList.add('hidden'); return; }
-  if (e.key === 'F1') { e.preventDefault(); techTreePanel?.classList.add('hidden'); manual.classList.toggle('hidden'); return; }
+  if (e.key === 'Escape') { manual.classList.add('hidden'); closeTechTreePanel(); return; }
+  if (e.key === 'F1') { e.preventDefault(); closeTechTreePanel(); manual.classList.toggle('hidden'); return; }
   if (e.key === 'F6') { e.preventDefault(); toggleTechTree(); return; }
   // V122: 大厅键盘快捷流（1–6 切换 3D 机库旗舰展台 / Enter 立即出击，避开输入框与已展开弹窗）
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;

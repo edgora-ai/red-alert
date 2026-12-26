@@ -488,8 +488,8 @@ export function locItemName(id, fallback = '', en = isEn()) {
   return EN_ITEMS[id] || fallback || id;
 }
 
-export function locUpgradeDesc(id, fallback = '') {
-  if (!isEn()) return fallback;
+export function locUpgradeDesc(id, fallback = '', en = isEn()) {
+  if (!en) return fallback;
   return EN_UPGRADE_DESC[id] || fallback;
 }
 
@@ -527,8 +527,8 @@ export function locDiffName(diffKey, fallback = '') {
   return I18N.en.diffs[diffKey] || fallback;
 }
 
-export function locArmor(armor) {
-  if (!isEn()) return { light: '轻甲', heavy: '重甲', air: '空中', building: '建筑' }[armor] || armor;
+export function locArmor(armor, en = isEn()) {
+  if (!en) return { light: '轻甲', heavy: '重甲', air: '空中', building: '建筑' }[armor] || armor;
   return EN_ARMOR[armor] || armor;
 }
 
