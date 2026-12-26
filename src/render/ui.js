@@ -565,7 +565,9 @@ export function collectAceSquad(world, side = world?.localSide, en = false) {
     const shieldPct = u.maxShield > 0 ? Math.max(0, Math.min(100, Math.round(((u.shield || 0) / u.maxShield) * 100))) : null;
     const tag = isCarry ? `★T${u.missionsServed || 2}` : isHero ? (en ? '★HERO' : '★英雄') : (u.level >= 2 ? '★★Lv3' : '★Lv2');
     const heroSkill = HERO_SKILLS[u.type];
-    const skillReady = !!(heroSkill && !(u.skillCd > 0));
+    const stunSec = (u.stun || 0) > 0 ? Math.ceil(u.stun / TICK_RATE) : 0;
+    const ironSec = (u.ironCurtain || 0) > 0 ? Math.ceil(u.ironCurtain / TICK_RATE) : 0;
+    const skillReady = !!(heroSkill && !(u.skillCd > 0) && stunSec === 0);
     return {
       id: u.id,
       name,
@@ -577,6 +579,8 @@ export function collectAceSquad(world, side = world?.localSide, en = false) {
       critical: hpPct <= 45,
       shred: u.shred || 0,
       suppressed: (u.suppressed || 0) > 0,
+      stunSec,
+      ironSec,
       skillReady,
       kills: u.kills || 0,
       x: u.x,
@@ -4038,7 +4042,7 @@ export class UI {
     el.classList.toggle('below-eva', evaOpen);
     el.classList.toggle('below-obj', !evaOpen && objOpen);
     el.classList.toggle('below-sw', !evaOpen && swOpen);
-    const selSig = rows.map(r => `${r.id}:${this.game.selection.has(r.id) ? 1 : 0}:${Math.round(r.hpPct / 3)}:${r.critical ? 1 : 0}:${r.shieldPct ?? ''}:${r.shred}:${r.suppressed ? 1 : 0}:${r.skillReady ? 1 : 0}:${r.kills}`).join('|');
+    const selSig = rows.map(r => `${r.id}:${this.game.selection.has(r.id) ? 1 : 0}:${Math.round(r.hpPct / 3)}:${r.critical ? 1 : 0}:${r.shieldPct ?? ''}:${r.shred}:${r.suppressed ? 1 : 0}:${r.stunSec}:${r.ironSec}:${r.skillReady ? 1 : 0}:${r.kills}`).join('|');
     const sig = `${en}|${selSig}`;
     if (this._aceSig === sig) return;
     this._aceSig = sig;
@@ -4047,6 +4051,8 @@ export class UI {
       const selected = this.game.selection.has(r.id);
       const hpCol = r.hpPct > 55 ? '#58e69a' : r.hpPct > 30 ? '#ffd166' : '#ff5a4e';
       const pips = [
+        r.stunSec > 0 ? `<em class="ace-pip emp">⚡${r.stunSec}s</em>` : '',
+        r.ironSec > 0 ? `<em class="ace-pip iron">🛡${r.ironSec}s</em>` : '',
         r.shred > 0 ? `<em class="ace-pip warn">🔥×${r.shred}</em>` : '',
         r.suppressed ? `<em class="ace-pip warn">▼</em>` : '',
         r.skillReady ? `<em class="ace-pip ready">⚡</em>` : '',
@@ -4055,7 +4061,7 @@ export class UI {
         ? `<button type="button" class="ace-retreat" data-retreat-id="${r.id}" title="${en ? 'Emergency Retreat & Repair' : '危急一键倒车撤修'}">🔧</button>`
         : '';
       return `<div class="ace-row${selected ? ' sel' : ''}${r.critical ? ' crit' : ''}">`
-        + `<button type="button" class="ace-card" data-ace-id="${r.id}" title="${esc(r.name)} · ${esc(r.unitLabel)} (${r.hpPct}% HP) · ${en ? 'Click select · 2× focus' : '左键选中 · 再点定位'}">`
+        + `<button type="button" class="ace-card" data-ace-id="${r.id}" title="${esc(r.name)} · ${esc(r.unitLabel)} (${r.hpPct}% HP) · ${en ? 'Click select · 2× focus · Right-click retreat-repair' : '左键选中 · 再点定位 · 右键撤退回修'}">`
         + `<span class="ace-ico">${portraitSvg(r.portrait)}</span>`
         + `<span class="ace-body">`
         + `<span class="ace-top"><b>${esc(r.name)}</b><i>${esc(r.tag)}</i></span>`
@@ -4102,6 +4108,27 @@ export class UI {
         this.updateSelInfo();
         this.updateDock();
         this.updateAceSquadBar();
+      };
+      // V172 悬停王牌卡片同步点亮 3D 战场金色定位环 + 右键王牌卡片直接紧急撤退回修
+      el.onmouseover = e => {
+        const card = e.target?.closest?.('[data-ace-id]');
+        if (!card) return;
+        const id = Number(card.dataset.aceId);
+        if (Number.isFinite(id)) this.game.hoverHudIds = new Set([id]);
+      };
+      el.onmouseleave = () => {
+        if (this.game.hoverHudIds?.size) this.game.hoverHudIds = new Set();
+      };
+      el.oncontextmenu = e => {
+        const card = e.target?.closest?.('[data-ace-id]');
+        if (!card || this.world.winner || this.world.observing || this.world.replaying) return;
+        e.preventDefault();
+        const id = Number(card.dataset.aceId);
+        const u = this.world.entities.get(id);
+        if (!u || u.dead) return;
+        this.game.userPlay = true;
+        this.world.issueCommand(this.world.localSide, { type: 'retreatRepair', ids: [id] });
+        this.sound?.play?.({ type: 'order' });
       };
     }
   }
