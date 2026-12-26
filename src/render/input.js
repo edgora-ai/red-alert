@@ -160,6 +160,34 @@ export class Input {
     return true;
   }
 
+  // V225 Alt+B 多基地建造厂 / MCV 轮询快切（选中目标、切至建筑页、平移镜头并点亮雷达信标）
+  cycleBaseYards(panCamera = true) {
+    const w = this.world;
+    if (!w || w.observing || w.replaying || w.winner) return null;
+    const me = w.localSide;
+    const yards = w.buildingsOf(me).filter(b => !b.dead && b.type === 'yard').sort((a, b) => a.id - b.id);
+    const mcvs = w.unitsOf(me).filter(u => !u.dead && u.type === 'mcv').sort((a, b) => a.id - b.id);
+    const all = [...yards, ...mcvs];
+    if (!all.length) return null;
+    const curSingle = this.game.selection.size === 1 ? [...this.game.selection][0] : null;
+    const curIdx = all.findIndex(x => x.id === curSingle);
+    const target = all[(curIdx + 1) % all.length];
+    this.clearTabPool?.();
+    this.game.selection = new Set([target.id]);
+    this.game.userPlay = true;
+    if (typeof document !== 'undefined') {
+      document.querySelector('.tab[data-tab="buildings"]')?.click();
+    }
+    if (panCamera && this.cam) {
+      this.game.userCam = true;
+      this.cam.x = target.x;
+      this.cam.y = target.y;
+    }
+    this.game.minimap?.pingFocus?.(target.x, target.y, '#66f2ff');
+    this.sound?.play?.({ type: 'select', heavy: true });
+    return target;
+  }
+
   // V221 Alt+C 按伤势严重度轮询受损建筑并跳转镜头（Shift+Alt+C 或对已选建筑再按立即开启自修）
   cycleDamagedBuilding(autoRepair = false) {
     const w = this.world;
@@ -1457,6 +1485,12 @@ export class Input {
       // V221 Alt+C 按耐久从低到高轮询定位受损建筑（Shift+Alt+C 或连按自动开启该建筑自修）
       if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'c' || e.code === 'KeyC') && !this.world.observing && !this.world.replaying) {
         this.cycleDamagedBuilding(!!e.shiftKey);
+        e.preventDefault?.();
+        return;
+      }
+      // V225 Alt+B 多基地宏操：轮询全部己方建造厂与 MCV 并切至建筑建造页（自动跳转镜头与雷达信标）
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'b' || e.code === 'KeyB') && !this.world.observing && !this.world.replaying) {
+        this.cycleBaseYards(true);
         e.preventDefault?.();
         return;
       }

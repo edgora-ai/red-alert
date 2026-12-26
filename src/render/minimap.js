@@ -11,6 +11,21 @@ import { getBiome } from './terrain.js';
 const AIR_FLAGSHIPS = new Set(['kirov', 'carrier', 'gunship']);
 const HERO_BLIPS = new Set(['vanguard', 'volkov', 'titan', 'apoc']);
 
+// V223: 雷达站供电与在线状态评估器（决定战术小地图磷光扇扫 / 断电干扰徽章）
+export function evaluateMinimapRadarState(world) {
+  if (!world) return { status: 'none', sabSec: 0 };
+  if (world.observing || world.replaying) return { status: 'spectator', sabSec: 0 };
+  const me = world.localSide;
+  const radars = (world.buildingsOf?.(me) || []).filter(b => !b.dead && b.type === 'radar');
+  if (!radars.length) return { status: 'none', sabSec: 0 };
+  const sabTicks = world.powerSabotage?.[me] || 0;
+  const lowPower = !!world.power?.[me]?.low;
+  const anyOnline = radars.some(b => !b.poweredOff && !(b.stun > 0));
+  if (lowPower || sabTicks > 0) return { status: 'low_power', sabSec: Math.ceil(sabTicks / TICK_RATE) };
+  if (!anyOnline) return { status: 'offline', sabSec: 0 };
+  return { status: 'online', sabSec: 0 };
+}
+
 // 未探索区保留 58% 半透深蓝暗幕，地图山河轮廓在战术小地图上依然可读
 const FOG_COLORS = ['rgba(6,13,22,0.58)', 'rgba(6,13,22,0.28)', null];
 
@@ -409,19 +424,92 @@ export class Minimap {
     }
     ctx.drawImage(this.terrain, 0, 0);
 
-    // 雷达扫描线（建有正常供电的雷达站后启用，低电、断电待机或 EMP 瘫痪时自动暂停）
-    if (!w.observing && !w.power?.[w.localSide]?.low && w.buildingsOf(w.localSide).some(b => b.type === 'radar' && !(b.stun > 0) && !b.poweredOff)) {
-      const a = (performance.now() / 1200) % (Math.PI * 2);
+    // V223: 经典红警磷光扇形雷达扫描波束（在线雷达站启用 38° 翠青余辉扇扫 + 同心距环；低电/断电显示琥珀红干扰条与离线微标）
+    const radarState = evaluateMinimapRadarState(w);
+    if (radarState.status === 'online') {
+      const a = (performance.now() / 1350) % (Math.PI * 2);
       const cx = this.cv.width / 2, cy = this.cv.height / 2;
-      const grad = ctx.createLinearGradient(cx, cy, cx + Math.cos(a) * cx, cy + Math.sin(a) * cy);
-      grad.addColorStop(0, 'rgba(126,231,135,0.28)');
-      grad.addColorStop(1, 'rgba(126,231,135,0)');
+      const rad = Math.hypot(cx, cy);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(110, 238, 180, 0.10)';
+      ctx.lineWidth = 1;
+      for (const frac of [0.35, 0.70]) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, cx * frac, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      const sweepSpan = 0.66;
+      const slices = 6;
+      for (let i = 0; i < slices; i++) {
+        const t0 = i / slices, t1 = (i + 1) / slices;
+        ctx.fillStyle = `rgba(102, 242, 168, ${(0.018 + t0 * 0.030).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, rad, a - sweepSpan * (1 - t0), a - sweepSpan * (1 - t1));
+        ctx.closePath();
+        ctx.fill();
+      }
+      const grad = ctx.createLinearGradient(cx, cy, cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
+      grad.addColorStop(0, 'rgba(148, 255, 204, 0.42)');
+      grad.addColorStop(1, 'rgba(102, 242, 168, 0.02)');
       ctx.strokeStyle = grad;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 2.0;
       ctx.beginPath();
       ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + Math.cos(a) * cx, cy + Math.sin(a) * cy);
+      ctx.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
       ctx.stroke();
+      ctx.restore();
+    } else if (radarState.status === 'low_power' || radarState.status === 'offline') {
+      const t = performance.now() * 0.004;
+      const flick = 0.55 + 0.45 * Math.sin(t * 2.4);
+      ctx.save();
+      ctx.fillStyle = `rgba(255, 118, 64, ${(0.055 * flick).toFixed(3)})`;
+      for (let y = (Math.floor(t * 14) % 8); y < this.cv.height; y += 8) {
+        ctx.fillRect(0, y, this.cv.width, 1.2);
+      }
+      const lbl = isEn()
+        ? (radarState.status === 'low_power' ? '⚡ LOW PWR' : '⚡ RADAR OFF')
+        : (radarState.status === 'low_power' ? '⚡ 雷达低电' : '⚡ 雷达离线');
+      ctx.font = 'bold 9.5px monospace';
+      const tw = ctx.measureText?.(lbl)?.width || 62;
+      const bx = this.cv.width - tw - 10, by = this.cv.height - 17;
+      ctx.fillStyle = 'rgba(34, 12, 10, 0.86)';
+      ctx.fillRect(bx, by, tw + 7, 13);
+      ctx.strokeStyle = `rgba(255, 134, 72, ${(0.55 + 0.35 * flick).toFixed(2)})`;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx, by, tw + 7, 13);
+      ctx.fillStyle = '#ffd27a';
+      ctx.textBaseline = 'top';
+      ctx.fillText(lbl, bx + 3.5, by + 2);
+      ctx.restore();
+    }
+
+    // V223: 友方/可见在线光棱塔串联光导网在小地图同步投射（严格遵守战争迷雾）
+    const prismNodes = [];
+    for (const e of w.entities.values()) {
+      if (e.dead || e.kind !== 'building' || e.type !== 'prism_tower' || !visibleToPlayer(w, e)) continue;
+      if (e.poweredOff || e.stun > 0 || (w.power?.[e.side]?.low && !(e.overcharged > 0))) continue;
+      prismNodes.push(e);
+    }
+    if (prismNodes.length >= 2) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(104, 245, 255, 0.52)';
+      ctx.lineWidth = 1.15;
+      for (let i = 0; i < prismNodes.length; i++) {
+        const a = prismNodes[i];
+        const maxR = 7.8 + (w.subFaction?.[a.side]?.prismLinkBonusRange || 0);
+        for (let j = i + 1; j < prismNodes.length; j++) {
+          const b = prismNodes[j];
+          if (!w.allied(a.side, b.side)) continue;
+          if (Math.hypot(a.x - b.x, a.y - b.y) <= maxR) {
+            ctx.beginPath();
+            ctx.moveTo(a.x * s, a.y * s);
+            ctx.lineTo(b.x * s, b.y * s);
+            ctx.stroke();
+          }
+        }
+      }
+      ctx.restore();
     }
 
     // PR #36 燃烧中的野火林带（严守战争迷雾，未侦察区域绝不透视敌方纵火点）

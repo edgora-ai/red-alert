@@ -72,6 +72,39 @@ export const AI_PERSONALITIES = {
 };
 const PERSONALITY_LIST = [AI_PERSONALITIES.iron, AI_PERSONALITIES.guerrilla, AI_PERSONALITIES.tech, AI_PERSONALITIES.air];
 
+// V225: 普通/困难 AI 基地突击高价值节点择优器（优先外科手术打击核电站殉爆点、串联光棱塔集群、修理厂/医院与建造厂；简单难度保持直推主基地）
+export function pickPriorityAssaultTarget(world, side, origin, diffMul = 1) {
+  if (!world || !origin) return null;
+  const targets = world.opponents(side, 'building');
+  if (!targets.length) return null;
+  if (diffMul < 0.9) {
+    return (world.standardDuel ? targets.find(b => b.type === 'yard') : null)
+      ?? targets.reduce((best, t) => (!best || Math.hypot(origin.x - t.x, origin.y - t.y) < Math.hypot(origin.x - best.x, origin.y - best.y)) ? t : best, null);
+  }
+  const prismSet = targets.filter(b => b.type === 'prism_tower' && !b.poweredOff);
+  const BONUS = { npower: 20, repair: 15, hospital: 14, yard: 13, prism_tower: 12, radar: 9, factory: 8, refinery: 7 };
+  let best = null, bestScore = -Infinity;
+  for (const t of targets) {
+    if (t.type === 'bridge_hut') continue;
+    const d = Math.hypot(origin.x - t.x, origin.y - t.y);
+    let bonus = BONUS[t.type] ?? 0;
+    if (t.type === 'outpost' || t.type === 'bunker_civ') bonus -= 180;
+    if (t.type === 'prism_tower' && !t.poweredOff) {
+      let links = 0;
+      for (const p of prismSet) {
+        if (p !== t && p.side === t.side && Math.hypot(p.x - t.x, p.y - t.y) <= 7.8) links++;
+      }
+      bonus += links * 6;
+    }
+    const score = bonus - d * 0.85;
+    if (score > bestScore || (score === bestScore && best && t.id < best.id)) {
+      bestScore = score;
+      best = t;
+    }
+  }
+  return best ?? targets[0];
+}
+
 export function pickAiPersonality(world, side, requested = null) {
   if (requested && AI_PERSONALITIES[requested]) return AI_PERSONALITIES[requested];
   const existing = world?.sides?.[side]?.personality;
@@ -1098,17 +1131,9 @@ export class Commander {
 
   targetBase() {
     const world = this.world;
-    const targets = world.opponents(this.side, 'building');
-    if (world.standardDuel) return targets.find(building => building.type === 'yard') ?? targets[0];
     const origin = world.buildingsOf(this.side)[0] ?? world.unitsOf(this.side)[0];
     if (!origin) return null;
-    let best = null, bestScore = Infinity;
-    for (const target of targets) {
-      const score = Math.hypot(origin.x - target.x, origin.y - target.y)
-        + (target.type === 'yard' ? 0 : (target.type === 'outpost' || target.type === 'bunker_civ') ? 200 : 30);
-      if (score < bestScore) { best = target; bestScore = score; }
-    }
-    return best;
+    return pickPriorityAssaultTarget(world, this.side, origin, this.diff.incomeMul ?? 1);
   }
 
   // V64 超武集群价值寻优：按杀伤半径评估敌方建筑群 + 重甲集群总价值并规避误伤友军（简单难度保持直瞄主基地）
