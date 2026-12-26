@@ -505,8 +505,9 @@ function renderTechTreePanel(factionOverride = null) {
         return;
       }
       if (st === 'ready' || st === 'built') {
+        const kind = btn.dataset.kind;
         if (tab) ui?.setTab?.(tab);
-        if (item !== 'yard' && st === 'ready') {
+        if (item !== 'yard' && (st === 'ready' || (st === 'built' && kind === 'building'))) {
           game.userPlay = true;
           world.issueCommand(activeSide, { type: 'produce', item });
         }

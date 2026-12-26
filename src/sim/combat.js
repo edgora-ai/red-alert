@@ -268,7 +268,8 @@ function fireOne(world, e, w, target, off = 0) {
   }
   const scrapMul = 1 + (e.scrapLevel || 0) * TRICK_RULES.scrapDmgPerLvl;
   const overchargeMul = (e.overcharged || 0) > 0 ? TRICK_RULES.overchargeDmgMul : 1;
-  let dmg = w.dmg * (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1) * scrapMul * overchargeMul; // 老兵 + 全军火力 + 武器专属 + 废料改装 + 超频充能
+  const ionEnergyMul = (w.dtype === 'energy' && (world.ionStormTicks || 0) > 0) ? 1.15 : 1;
+  let dmg = w.dmg * (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1) * scrapMul * overchargeMul * ionEnergyMul; // 老兵 + 全军火力 + 武器专属 + 废料改装 + 超频充能 + 离子风暴增幅
   // PR #26 经典红警「光棱充能折射」：附近最多 3 台友方/队友光棱坦克汇聚光束，每台增伤 +25%（最高 +75%）！
   if (e.type === 'prism' && e.weapon === 'prismW') {
     const supporters = findPrismSupporters(world, e);

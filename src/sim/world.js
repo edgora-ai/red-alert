@@ -1479,7 +1479,7 @@ export class World {
       return;
     }
     const isReverse = !!(u.order?.reverse && !UNITS[u.type]?.inf && !UNITS[u.type]?.fly);
-    const airSubMul = UNITS[u.type]?.fly ? (this.subFaction?.[u.side]?.airSpeedMul || 1) : 1;
+    const airSubMul = UNITS[u.type]?.fly ? ((this.subFaction?.[u.side]?.airSpeedMul || 1) * ((this.ionStormTicks || 0) > 0 ? 0.80 : 1)) : 1;
     // V75 匀速协同推进：Ctrl+右键/拖拽阵型时快车自动降速与队内最慢重甲齐头并进
     const baseSpeed = (u.order?.convoySpeed > 0) ? Math.min(u.speed, u.order.convoySpeed) : u.speed;
     const step = (baseSpeed * (this.upgrades[u.side]?.speed || 1)
