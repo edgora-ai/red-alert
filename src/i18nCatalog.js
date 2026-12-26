@@ -405,6 +405,7 @@ export const EN_TEXT_MAP = {
   '被动光环：周围友军攻速 +15% · [W] 光棱超载新星': 'Aura: Allies within 5.5 tiles +15% Attack Speed · [W] Prism Nova',
   '被动光环：周围友军减伤 15% · [W] 高压磁暴风暴': 'Aura: Allies within 5.5 tiles -15% Damage Taken · [W] Tesla Storm',
   '🏰 堡垒已驻防!': '🏰 BUNKER GARRISONED!',
+  '🚨 堡垒危急·紧急撤离!': '🚨 BUNKER CRITICAL · AUTO-EVAC!',
   '请驶近陆地海岸再卸载部队': 'Move closer to land shore before unloading!',
   '🚤 两栖登陆艇正自动驶向最近海岸抢滩卸载！': '🚤 Hovercraft auto-routing to nearest shore for beach landing!',
   '⚡ 超导破甲!': '⚡ SUPERCONDUCT SHATTER!',
@@ -622,6 +623,8 @@ export function translateZhToEn(text) {
   if (mSink) return `🌊 ${mSink[1]} EMBARKED UNITS SUNK!`;
   const mEvac = text.match(/^🏰 (\d+) 名驻守步兵已撤出堡垒$/);
   if (mEvac) return `🏰 ${mEvac[1]} garrisoned troops evacuated bunker`;
+  const mAutoEvac = text.match(/^🚨 堡垒危损，(\d+) 名驻守步兵已自动紧急撤离保命！$/);
+  if (mAutoEvac) return `🚨 Bunker critical — ${mAutoEvac[1]} garrisoned troop(s) auto-evacuated safely!`;
   const mGarIn = text.match(/^🏰 步兵已进驻「(.+)」（(\d+)\/(\d+)）：射程 \+([\d.]+) · 减伤 (\d+)%（按 D 撤离）$/);
   if (mGarIn) return `🏰 Infantry garrisoned bunker (${mGarIn[2]}/${mGarIn[3]}): +${mGarIn[4]} RNG · -${mGarIn[5]}% DMG ([D] Evacuate)`;
   const mEmbark = text.match(/^🚤 (.+)已登艇（载员 (\d+)\/(\d+)，靠岸按 D 卸载）$/);
