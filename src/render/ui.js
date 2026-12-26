@@ -1243,6 +1243,43 @@ export function computeControlGroupSummary(world, groups, selection, localSide =
   return out;
 }
 
+// V176 纯函数：计算侧栏建造卡实时余电、排队计数、进度与暂挂/断电态（精准排除手动断电建筑，零 DOM 依赖）
+export function computeBuildGridCardMeta(world, side = world?.localSide) {
+  const counts = new Map();
+  const progress = new Map();
+  const lowestQueuedPower = new Map();
+  const itemStates = new Map(); // item -> { active: bool, hold: bool, offline: bool }
+  if (!world || !side) return { sparePower: 0, counts, progress, lowestQueuedPower, holdState: new Map() };
+  const buildings = world.buildingsOf(side);
+  let sparePower = buildings.reduce((total, b) => (b.poweredOff ? total : total + (BUILDINGS[b.type]?.power || 0)), 0);
+  for (const building of buildings) {
+    for (const item of building.queue || []) {
+      counts.set(item, (counts.get(item) ?? 0) + 1);
+      const st = itemStates.get(item) || { active: false, hold: false, offline: false };
+      if (building.poweredOff) st.offline = true;
+      else if (building.prodPaused) st.hold = true;
+      else st.active = true;
+      itemStates.set(item, st);
+      if (BUILDINGS[item] && !building.poweredOff) {
+        sparePower += BUILDINGS[item].power;
+        lowestQueuedPower.set(item, Math.min(lowestQueuedPower.get(item) ?? Infinity, sparePower));
+      }
+    }
+    const current = building.queue?.[0];
+    if (current) {
+      const pct = Math.min(100, building.progress * 100 / buildTicks(defOfItem(current)));
+      if (!progress.has(current) || (!building.poweredOff && !building.prodPaused)) {
+        progress.set(current, pct);
+      }
+    }
+  }
+  const holdState = new Map();
+  for (const [item, st] of itemStates) {
+    holdState.set(item, st.active ? 'active' : st.hold ? 'hold' : 'offline');
+  }
+  return { sparePower, counts, progress, lowestQueuedPower, holdState };
+}
+
 // V175 纯函数：构建城市堡垒驻军 / 两栖气垫艇载员单兵清单芯片（严守战争迷雾，支持一键单兵撤离/卸载）
 export function buildPassengerChips(world, e, en = false) {
   if (!world || !e || e.dead) return [];
@@ -3144,27 +3181,17 @@ export class UI {
   updateBuildGrid() {
     const world = this.world, me = world.localSide;
     const buildings = world.buildingsOf(me);
-    const counts = new Map(), progress = new Map();
-    const lowestQueuedPower = new Map();
-    let sparePower = buildings.reduce((total, building) => total + BUILDINGS[building.type].power, 0);
-    for (const building of buildings) {
-      for (const item of building.queue) {
-        counts.set(item, (counts.get(item) ?? 0) + 1);
-        if (BUILDINGS[item]) {
-          sparePower += BUILDINGS[item].power;
-          lowestQueuedPower.set(item, Math.min(lowestQueuedPower.get(item) ?? Infinity, sparePower));
-        }
-      }
-      const current = building.queue[0];
-      if (current) progress.set(current, Math.min(100, building.progress * 100 / buildTicks(defOfItem(current))));
-    }
+    const { sparePower, counts, progress, lowestQueuedPower, holdState } = computeBuildGridCardMeta(world, me);
     const en = isEn();
     for (const [item, button] of this.buttons) {
       const status = world.canProduce(me, item, buildings);
       const locked = !status.ok && !status.insufficientFunds;
+      const hs = holdState.get(item) || null;
       button.classList.toggle('disabled', locked);
       button.classList.toggle('has-jump', !!(locked && status.missing));
       button.classList.toggle('placing', world.sides[me].placing === item);
+      button.classList.toggle('on-hold', hs === 'hold');
+      button.classList.toggle('off-line', hs === 'offline');
       const power = BUILDINGS[item]?.power ?? 0;
       const balance = lowestQueuedPower.get(item) ?? sparePower + power;
       let label = power < 0 && balance < 0 ? (en ? `Low Pwr -${-balance}` : `将缺电 ${-balance}`) : '';
@@ -3175,7 +3202,7 @@ export class UI {
       const count = counts.get(item) ?? 0;
       const badge = button.querySelector('.bcount');
       badge.style.display = count ? 'block' : 'none';
-      badge.textContent = count;
+      badge.textContent = !count ? '' : hs === 'hold' ? `⏸${count}` : hs === 'offline' ? `⏻${count}` : count;
       button.querySelector('.bprog').style.width = (progress.get(item) ?? 0) + '%';
     }
   }

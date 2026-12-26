@@ -335,6 +335,11 @@
   background: linear-gradient(90deg, #3be091, #7df9ff);
   box-shadow: 0 0 8px rgba(90, 232, 255, 0.7);
 }
+.bbtn.on-hold { border-color: rgba(255, 209, 102, 0.68); }
+.bbtn.on-hold .bcount { background: linear-gradient(135deg, #ffd166, #d98218); color: #1a0f00; }
+.bbtn.on-hold .bprog { background: linear-gradient(90deg, #ffae34, #ffe58f); box-shadow: 0 0 8px rgba(255, 209, 102, 0.72); }
+.bbtn.off-line .bcount { background: linear-gradient(135deg, #64768a, #3e4d5e); color: #ffd166; }
+.bbtn.off-line .bprog { background: #6f8194; box-shadow: none; }
 
 /* 雷达小地图框：斜角装甲外壳 + 内嵌顶部标题条（绝不被 clip-path 裁切） */
 #minimapWrap {
