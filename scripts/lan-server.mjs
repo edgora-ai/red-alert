@@ -673,9 +673,45 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
     }
   }
 
+  const resolvedRoot = path.resolve(rootDir);
+
+  function resolveSafeAssetPath(pathname) {
+    if (pathname.includes('\0')) return { ok: false, status: 400, msg: 'Bad Request' };
+    const relPath = pathname === '/' ? '/index.html' : pathname;
+    const segments = relPath.split('/').filter(Boolean);
+    if (segments.some(seg => seg === '.' || seg === '..' || seg.startsWith('.'))) {
+      return { ok: false, status: 403, msg: 'Forbidden' };
+    }
+    const absPath = path.resolve(resolvedRoot, '.' + relPath);
+    const rel = path.relative(resolvedRoot, absPath);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+      return { ok: false, status: 403, msg: 'Forbidden' };
+    }
+    return { ok: true, absPath };
+  }
+
   const server = http.createServer((req, res) => {
-    const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-    const pathname = decodeURIComponent(urlObj.pathname);
+    const rawUrl = String(req.url || '/');
+    const rawPath = rawUrl.split('?')[0];
+    if (/(?:%00|\0)/.test(rawPath)) {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Bad Request');
+      return;
+    }
+    if (/(?:^|[\\/])(?:\.\.|%2e%2e|%2e\.|\.%2e)(?:[\\/]|$)/i.test(rawPath) || /[\\]|%5c/i.test(rawPath)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Forbidden');
+      return;
+    }
+    let pathname;
+    try {
+      const urlObj = new URL(rawUrl, `http://${req.headers.host || 'localhost'}`);
+      pathname = decodeURIComponent(urlObj.pathname);
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Bad Request');
+      return;
+    }
 
     if (pathname === '/api/lan-info') {
       const actualPort = server.address()?.port ?? port;
@@ -692,13 +728,13 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
       return;
     }
 
-    let relPath = pathname === '/' ? '/index.html' : pathname;
-    const absPath = path.resolve(rootDir, '.' + relPath);
-    if (!absPath.startsWith(rootDir)) {
-      res.writeHead(403);
-      res.end('Forbidden');
+    const safe = resolveSafeAssetPath(pathname);
+    if (!safe.ok) {
+      res.writeHead(safe.status, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(safe.msg);
       return;
     }
+    const { absPath } = safe;
     fs.stat(absPath, (err, st) => {
       if (err || !st.isFile()) {
         res.writeHead(404);
@@ -712,12 +748,23 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
         Pragma: 'no-cache',
         Expires: '0',
       });
-      fs.createReadStream(absPath).pipe(res);
+      const stream = fs.createReadStream(absPath);
+      stream.on('error', () => {
+        if (!res.headersSent) res.writeHead(500);
+        res.end();
+      });
+      stream.pipe(res);
     });
   });
 
   server.on('upgrade', (req, socket) => {
-    const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    let urlObj;
+    try {
+      urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    } catch {
+      socket.destroy();
+      return;
+    }
     if (urlObj.pathname !== '/ws') {
       socket.destroy();
       return;

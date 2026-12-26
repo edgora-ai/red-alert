@@ -346,7 +346,7 @@ export const I18N = {
     },
     modeDescs: {
       rift: 'Control shifting Star Rifts with ground forces (+1 pt/s, first to 75 wins). Pilot the Falcon hero commander with Blink, Aegis Field, and Star Nova.',
-      campaign: 'Three-act playable story campaign with live weather shifts, orbital drops, tactical choices, and boss counterattacks.',
+      campaign: 'Six-mission playable story campaign (Prologue + Acts I–V) with live weather shifts, orbital drops, tactical choices, and boss counterattacks.',
       survival: 'Defend your base against endless escalating waves & Boss dreadnoughts. Clear each wave to draft permanent roguelike perks!',
       apex: 'Flagship showdown: start with orbital-dropped Titans, Apocalypses, Carriers & superweapons unlocked at 45s.',
       classic: 'Classic base-building RTS: harvest ore, climb the tech tree, and wipe out all enemy structures.',

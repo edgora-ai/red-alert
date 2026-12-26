@@ -224,6 +224,22 @@ function frameRift() {
   camera.yaw = aspect < .9 ? -.52 : .39;
 }
 
+// V205: 联机锁步对局与公网生产环境自动屏蔽 window.__dbg，防止篡改 world/credits 或窥视战争迷雾；本地研发/单机测试保留调试句柄
+function canExposeDebugHandle() {
+  if (lockstep || game.isLan) return false;
+  if (params.has('debug') || params.has('demo') || params.has('quality') || params.has('seed')) return true;
+  const host = typeof location !== 'undefined' ? (location.hostname || '') : '';
+  return host === '' || host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+}
+
+function syncDebugHandle(payload) {
+  if (!canExposeDebugHandle()) {
+    try { delete window.__dbg; } catch { window.__dbg = undefined; }
+    return;
+  }
+  window.__dbg = payload;
+}
+
 // 开局（支持全新开局、存档快照恢复或确定性录像回放）：构建/接管世界并换绑全部子系统
 function bindWorldSubsystems(targetMatch, { restored = null, mission = null, modeKey = 'classic', isReplay = false, isLan = false, roomCode = null } = {}) {
   match = targetMatch;
@@ -315,7 +331,7 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   if (input) input.world = world;
   if (ui) ui.world = world;
   if (sound?.musicPaused) { sound.musicPaused = false; sound.applyVolumes(); }
-  window.__dbg = { world, game, camera, renderer, input, sound, ui, minimap, drama, onboarding, ai, commanders, match, replayPlayer, lockstep, lanLobby };
+  syncDebugHandle({ world, game, camera, renderer, input, sound, ui, minimap, drama, onboarding, ai, commanders, match, replayPlayer, lockstep, lanLobby });
   const mode = GAME_MODES[modeKey] ?? world.mode ?? GAME_MODES.classic;
   if (ui) {
     ui.setDiffBadgeContext({
@@ -1441,8 +1457,10 @@ function seekReplayTo(targetTick, focusPos = null) {
     if (input) input.world = world;
     if (ui) ui.setWorld ? ui.setWorld(world) : (ui.world = world);
     if (onboarding) onboarding.world = world;
-    window.__dbg.world = world;
-    window.__dbg.match = match;
+    if (window.__dbg) {
+      window.__dbg.world = world;
+      window.__dbg.match = match;
+    }
   }
   if (focusPos && Number.isFinite(focusPos.x) && Number.isFinite(focusPos.y)) {
     camera.x = focusPos.x;
@@ -1581,7 +1599,7 @@ function takeOverReplay(preferredSide = null) {
   if (home) { camera.x = home.x; camera.y = home.y; game.userCam = true; }
   drama?.consumeEvents?.(world.events, world);
   sound?.play?.({ type: 'ready', kind: 'building' });
-  window.__dbg = { ...window.__dbg, world, match, replayPlayer: null };
+  syncDebugHandle(window.__dbg ? { ...window.__dbg, world, match, replayPlayer: null } : { world, game, camera, renderer, input, sound, ui, minimap, drama, onboarding, match, replayPlayer: null, lockstep, lanLobby });
   return true;
 }
 
@@ -1608,8 +1626,10 @@ function rewindToTurningPoint() {
     if (input) input.world = world;
     if (ui) ui.setWorld ? ui.setWorld(world) : (ui.world = world);
     if (onboarding) onboarding.world = world;
-    window.__dbg.world = world;
-    window.__dbg.match = match;
+    if (window.__dbg) {
+      window.__dbg.world = world;
+      window.__dbg.match = match;
+    }
   }
   const ok = takeOverReplay(mySide);
   if (ok && world) {
@@ -2087,5 +2107,5 @@ function boot() {
   });
 }
 
-// 调试句柄（自动化测试/排查用）
-if (!game.started) window.__dbg = { world, game, camera, renderer, input, sound, ui, ai: null, commanders: [], match, lanLobby };
+// 调试句柄（V205: 联机锁步与非本地生产环境自动隐藏）
+if (!game.started) syncDebugHandle({ world, game, camera, renderer, input, sound, ui, ai: null, commanders: [], match, lanLobby });
