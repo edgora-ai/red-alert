@@ -17,9 +17,9 @@ import { Input } from '../src/render/input.js';
   myHarv.load = ECON.loadAmount * 2;
   assert.equal(computeHarvesterCargoFrac(world, myHarv), 1, 'clamped at 1.0');
   assert.equal(computeHarvesterCargoFrac(world, enemyHarv), null, 'never leaks enemy harvester load');
-  world.spectating = true;
-  assert.equal(computeHarvesterCargoFrac(world, enemyHarv), (enemyHarv.load || 0) / ECON.loadAmount, 'spectator can inspect enemy harvester cargo');
-  world.spectating = false;
+  world.replaying = true;
+  assert.equal(computeHarvesterCargoFrac(world, enemyHarv), (enemyHarv.load || 0) / ECON.loadAmount, 'replay viewer can inspect enemy harvester cargo');
+  world.replaying = false;
 }
 
 // 2. 3D overhead ⚡OFF / ⚡断电 badge on selectively powered-off buildings (friendly visible, enemy hidden)
@@ -38,9 +38,9 @@ import { Input } from '../src/render/input.js';
 
   enemyRef.poweredOff = true;
   assert.equal(computeEntityStatusChips(world, enemyRef, true).length, 0, 'never leaks enemy poweredOff status');
-  world.spectating = true;
-  assert.equal(computeEntityStatusChips(world, enemyRef, true)[0].text, '⚡OFF', 'spectator sees enemy ⚡OFF');
-  world.spectating = false;
+  world.replaying = true;
+  assert.equal(computeEntityStatusChips(world, enemyRef, true)[0].text, '⚡OFF', 'replay viewer sees enemy ⚡OFF');
+  world.replaying = false;
 }
 
 // 3. Fleeing harvester prefers online refinery over powered-off closer refinery + records lastHitTick

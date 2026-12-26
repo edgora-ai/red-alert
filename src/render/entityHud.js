@@ -31,10 +31,10 @@ export function computeBuildingProdHud(world, e) {
   };
 }
 
-// V135 3D 矿车货舱载矿比例（仅对己方/友军/观战可见，绝不泄露敌军采矿进度，纯函数零 DOM 依赖）
+// V135 3D 矿车货舱载矿比例（仅对己方/友军/观战回放可见，绝不泄露敌军采矿进度，纯函数零 DOM 依赖）
 export function computeHarvesterCargoFrac(world, e) {
   if (!e || e.dead || e.kind !== 'unit' || e.type !== 'harvester') return null;
-  if (world && !world.spectating && !world.allied(world.localSide, e.side)) return null;
+  if (world && !world.observing && !world.replaying && !world.allied(world.localSide, e.side)) return null;
   const cap = Math.max(1, ECON.loadAmount || 700);
   return Math.max(0, Math.min(1, (e.load || 0) / cap));
 }
@@ -47,7 +47,7 @@ export function computeEntityStatusChips(world, e, en = false) {
     if ((e.overcharged || 0) > 0) {
       chips.push({ text: en ? '⚡BOOST' : '⚡超频', bg: 'rgba(12,56,82,0.92)', bd: '#57ecff', fg: '#d6fcff' });
     }
-    if (e.poweredOff && (!world || world.spectating || world.allied(world.localSide, e.side))) {
+    if (e.poweredOff && (!world || world.observing || world.replaying || world.allied(world.localSide, e.side))) {
       chips.push({ text: en ? '⚡OFF' : '⚡断电', bg: 'rgba(72,42,8,0.92)', bd: '#ffbe4d', fg: '#ffe696' });
     }
     return chips;
@@ -229,7 +229,7 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
   }
 
   // V48+V52+V135 3D 头顶实时战术状态微章（Boss 二阶段 / 破甲 / 压制 / 跨幕老兵 / 废料改装 / 王牌悬赏 / 炮塔超频 / 建筑手动断电 ⚡OFF）
-  const bldPoweredOff = e.kind === 'building' && !!e.poweredOff && (w.spectating || w.allied(w.localSide, e.side));
+  const bldPoweredOff = e.kind === 'building' && !!e.poweredOff && (w.observing || w.replaying || w.allied(w.localSide, e.side));
   if (e.kind === 'unit' || (e.kind === 'building' && ((e.overcharged || 0) > 0 || bldPoweredOff))) {
     const isPhase2 = (e.bossPhase || 0) >= 2;
     const shredN = e.shred || 0;
