@@ -978,6 +978,121 @@ export function computeEffectiveBuildTimeSec(world, side, item) {
   return { baseSec, effSec, rate: Math.round(rate * 100) / 100, lowPower, lines };
 }
 
+// V169 纯函数：工具提示智能避让定位（靠近视口右缘自动左翻，确保不遮挡右侧栏与 [F6] T3 科技树节点）
+export function computeTooltipPosition(clientX, clientY, tipW = 244, tipH = 160, vw = 1280, vh = 720) {
+  const rawX = clientX + 14;
+  const x = rawX + tipW > vw - 12 ? Math.max(12, clientX - tipW - 14) : Math.max(12, rawX);
+  const y = Math.max(12, Math.min(clientY + 10, vh - tipH - 12));
+  return { x, y };
+}
+
+// V169 纯函数：单位/建筑/科技完整军工规格悬停卡（复用于右侧建造栏与 [F6] 科技树，支持实时有效造时与 EN 零中文单测）
+export function buildItemTooltipHtml(world, item, en = false, factionOverride = null) {
+  const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
+  if (!def) return '';
+  const itemName = locItemName(item, def.name, en);
+  const w = UNITS[item]?.weapon ? WEAPONS[UNITS[item].weapon] : (BUILDINGS[item]?.weapon ? WEAPONS[BUILDINGS[item].weapon] : null);
+  const statBar = (label, val, max, text, cls = '') =>
+    `<div class="tt-bar"><span>${label}</span><i><b class="${cls}" style="width:${Math.min(100, Math.max(4, Math.round(val * 100 / max)))}%"></b></i><em>${text}</em></div>`;
+  const bars = [];
+  const tags = [];
+  const notes = [];
+  const me = world?.localSide;
+  const faction = factionOverride || world?.sides?.[me]?.faction || 'player';
+  if (UPGRADES[item]) {
+    tags.push(def.side ? (def.side === 'player' ? (en ? 'Allied Tech' : '蓝军专属') : (en ? 'Soviet Tech' : '红军专属')) : (en ? 'Global Tech' : '全军科技'));
+    notes.push(locUpgradeDesc(item, def.desc, en));
+    notes.push(en ? 'Permanent army-wide upgrade once researched' : '研发完成后对全军永久生效');
+  } else if (UNITS[item]) {
+    tags.push(locArmor(def.armor, en));
+    if (w?.canAir) tags.push(en ? 'Anti-Air' : '可对空');
+    if (def.fly) tags.push(en ? 'Air' : '空中');
+    if (def.stealth) tags.push(en ? 'Stealth' : '隐形');
+    if (def.capture) tags.push(en ? 'Capture' : '占领');
+    if (def.harvester) tags.push(en ? 'Harvester' : '采矿');
+    if (def.deploys) tags.push(en ? 'Deploys' : '可展开');
+    if (UNIT_SKILLS.siege.units.includes(item)) tags.push(en ? 'Siege Mode' : '可架设');
+    if (item === 'titan') tags.push(en ? 'Shield 250' : '护盾 250', en ? 'Rail Pierce [W]' : '贯穿炮[W]');
+    if (item === 'apoc') tags.push(en ? 'Quad-Track' : '四履带', en ? 'Fusion Rush [W]' : '聚变冲锋[W]');
+    if (item === 'aurora') tags.push(en ? '2× vs Shield' : '双倍破盾', en ? 'Slow + Shred' : '减速破甲');
+    if (item === 'longsword') tags.push(en ? 'Siege +45% Bldg' : '拆建 +45%', en ? 'Big Crater' : '重坑轰炸');
+    if (item === 'gunship') tags.push(en ? 'Shield 220' : '护盾 220', en ? 'Air & Ground' : '制空压制');
+    if (item === 'carrier') tags.push(en ? 'Shield 450' : '护盾 450', en ? '6 Drones' : '6 无人机', en ? 'Swarm [W]' : '蜂群突袭[W]');
+    if (item === 'kirov') tags.push(en ? 'Siege +35%' : '拆建 +35%', en ? 'Carpet [W]' : '毯式轰炸[W]', en ? 'Crash Blast' : '坠毁巨爆');
+    if (item === 'vanguard') tags.push(en ? 'Unique Hero' : '唯一英雄', en ? '+15% ROF Aura' : '攻速光环 +15%', en ? 'Prism Nova [W]' : '光棱新星[W]');
+    if (item === 'volkov') tags.push(en ? 'Unique Hero' : '唯一英雄', en ? '-15% DMG Aura' : '减伤光环 -15%', en ? 'Tesla Storm [W]' : '磁暴风暴[W]');
+    if (item === 'flamer') tags.push(en ? 'Clear Bunker ×2' : '烈焰清楼 ×2', en ? '150% vs Inf' : '步兵克星');
+    if (item === 'hovercraft') tags.push(en ? 'Amphibious' : '两栖跨河', en ? 'Carry 6 Slots' : '载员 6 格', en ? 'Unload [D]' : '抢滩卸载[D]');
+    if (item === 'tesla_trooper') tags.push(en ? 'Uncrushable' : '免疫碾压', en ? 'Boosts Tesla' : '充能磁暴塔');
+    if (item === 'terror_drone') tags.push(en ? 'Ultra-Fast' : '极速猎杀', en ? 'Cripple + Shred' : '断履破甲');
+    bars.push(statBar(en ? 'HP' : '耐久', def.hp, 1200, def.hp, 'hp'));
+    if (w) {
+      const dps = Math.round((w.dmg * (w.burst || 1)) * 30 / w.cooldown);
+      bars.push(statBar(en ? 'DMG' : '火力', dps, 120, `${w.dmg}${w.burst ? `×${w.burst}` : ''}`, 'dmg'));
+      bars.push(statBar(en ? 'RNG' : '射程', w.range, 14, w.range, 'rng'));
+    }
+    bars.push(statBar(en ? 'SPD' : '机动', def.speed, 6.5, def.speed.toFixed(1), 'spd'));
+    if (w?.chain) notes.push(en ? `Chain arc ×${w.chain + 1} targets` : `链式跳跃 ×${w.chain + 1}`);
+    if (w?.stun) notes.push(en ? 'Applies EMP stun on hit' : '命中附加电磁麻痹');
+    if (UNIT_SKILLS.siege.units.includes(item)) {
+      notes.push(en ? `Deploy to enter Siege Mode: +${UNIT_SKILLS.siege.rangeBonus} range, -20% reload` : `按 D 切换架设模式：射程 +${UNIT_SKILLS.siege.rangeBonus}、装填 -20%`);
+    }
+    if (item === 'mirage') notes.push(en ? 'First strike from stealth deals 150% ambush crit' : '隐形状态下首击触发 150% 伏击暴击');
+    if (item === 'titan') notes.push(en ? '250 3D energy shield · Active [W] Rail Pierce beam + stun' : '内置 250 3D 能量护盾，主动技[W]「电磁贯穿炮」直线高伤+瘫痪');
+    if (item === 'apoc') notes.push(en ? 'Active [W] Fusion Rush: +75% speed, -55% dmg taken, ram blasts' : '主动技[W]「聚变冲锋」加速 75%、减伤 55% 并碾压撞击周身敌军');
+    if (item === 'aurora') notes.push(en ? 'Tactical support tank: 2× damage to energy shields, applies 1.5s slow & instant Armor Shred' : '战术破甲支援坦：对护盾造成 200% 伤害，命中即附带 1.5s 减速与 1 层熔甲破防');
+    if (item === 'reaper') notes.push(en ? 'Stand-off strike UAV: fires twin Hellfire salvo (8.5 range, +35% vs structures + Armor Shred)' : '超视距精准察打无人机：发射双联地狱火齐射（8.5 射程、对防御塔与建筑 +35% 伤害并附加破甲）');
+    if (item === 'longsword') notes.push(en ? 'Bunker & base buster: +45% siege damage to structures and carves wide blast craters' : '超视距拆建专精：对防御塔与建筑伤害 +45%，轰击留下大范围弹坑');
+    if (item === 'gunship') notes.push(en ? '220 energy shield · dual-purpose plasma cannon dominates both air & ground formations' : '配备 220 能量护盾与高射速空地双用等离子炮，全面压制敌方空地集群');
+    if (item === 'carrier') notes.push(en ? '450 energy shield & -28% AA missile resistance · 4-drone salvo + Active [W] Swarm Strike laser barrage' : '配备 450 能量护盾与近防拦截网（防空导弹减伤 28%）、4 连自爆机群与主动技[W]「蜂群突袭」');
+    if (item === 'kirov') notes.push(en ? 'Global launch alert · 135% vs buildings · 360 AoE crash blast' : '升空触发全图警报，对建筑伤害 135%，主动技[W]「地狱毯式轰炸 ×5」，坠毁触发 360 范围巨爆');
+    if (item === 'vanguard') notes.push(en ? 'Max 1 per commander · Aura: allies within 5.5 tiles gain +15% fire rate · Active [W] Prism Nova (190 AoE dmg + 1.2s stun + 110 ally heal & 4s overclock)' : '每方限编 1 名史诗英雄 · 光环：5.5 格内友军攻速 +15% · 主动技[W]「光棱超载新星」360° 高伤麻痹并急救超频友军');
+    if (item === 'volkov') notes.push(en ? 'Max 1 per commander · Aura: allies within 5.5 tiles take -15% damage · Active [W] Tesla Storm (6-target lightning 210 dmg + 1.8s stun + 3s Iron Curtain)' : '每方限编 1 名史诗英雄 · 光环：5.5 格内友军承伤 -15% · 主动技[W]「高压磁暴风暴」6 连高压落雷并获 3s 个人铁幕');
+    if (item === 'flamer') notes.push(en ? 'Urban clearing specialist: flame stream ignores cover & clears 2 enemy garrisoned troops per burst' : '城市巷战清楼专家：高压烈焰无视堡垒掩体，每次喷射直接清除 2 名驻军并灼烧步兵群');
+    if (item === 'hovercraft') notes.push(en ? 'Amphibious assault transport: glides over rivers & lakes bypassing blown bridges (carries up to 6 slots: inf=1, tank=2; press [D] near shore to land)' : '两栖气垫登陆艇：无视断桥直接横渡水域奇袭敌后（载员 6 格：步兵占 1、载具占 2；右键登艇，靠岸按 D 抢滩卸载）');
+    if (item === 'tesla_trooper') notes.push(en ? 'Heavy power-armored Soviet infantry: immune to tank crush, chains Tesla arcs with micro-stun, and overcharges nearby allied Tesla Coils!' : '红军绝缘重甲步兵：免疫重坦碾压、发射链式磁暴电弧附带麻痹，驻守己方磁暴线圈旁可为其高压超频充能（停电照常开火）！');
+    if (item === 'terror_drone') notes.push(en ? 'Blazing-fast Soviet arachnid flanker: shreds armor & cripples enemy tanks and harvesters in melee!' : '红军极速机械蛛奇袭兵：高移速撕咬敌方坦克与采矿车，命中瞬间断履减速 2s 并叠加熔甲破防！');
+    if (def.stealth && item !== 'mirage') notes.push(en ? 'Cloaked while stationary; revealed on firing' : '静止隐形/伪装，开火现形');
+    if (def.deploys) notes.push(en ? 'Deploy to unpack into a Construction Yard' : '按 D 就地展开为建造厂');
+  } else {
+    if (def.power) tags.push(def.power > 0 ? `${en ? 'Power' : '供电'} +${def.power}⚡` : `${en ? 'Drain' : '耗电'} ${-def.power}⚡`);
+    if (w?.canAir) tags.push(en ? 'Anti-Air' : '防空');
+    if (def.repair) tags.push(en ? 'Auto-Repair' : '自动维修');
+    bars.push(statBar(en ? 'HP' : '耐久', def.hp, 2000, def.hp, 'hp'));
+    if (w) {
+      const dps = Math.round(w.dmg * 30 / w.cooldown);
+      bars.push(statBar(en ? 'DMG' : '火力', dps, 120, `${w.dmg}`, 'dmg'));
+      bars.push(statBar(en ? 'RNG' : '射程', w.range, 14, w.range, 'rng'));
+    }
+    if (def.produces) {
+      notes.push((en ? 'Produces: ' : '可产：') + playerProducts(item, faction).map(key => locItemName(key, defOfItem(key).name, en)).join(en ? ', ' : '、'));
+    }
+    if (def.power < 0) notes.push(en ? 'Low power disables defenses and halves build speed' : '缺电时防御塔停机、产速减半');
+    if (def.repair) notes.push(en ? 'Auto-repairs nearby allied vehicles ($0.5/HP)' : '自动维修范围内友方载具（$0.5/HP）');
+    if (item === 'prism_tower') notes.push(en ? 'Allied Prism Relay Array: up to 3 nearby allied Prism Towers channel beams into the shooter (+40% DMG per relay, max +120%) + refracts to 2 targets!' : '蓝军串联光棱网：周边最多 3 座在线友方光棱塔自动汇聚增幅光束（每座 +40% 伤害，最高 +120%）并折射弹射 2 个目标！');
+  }
+  const prereq = def.prereq ? `<div class="tt-sub">${en ? 'Requires: ' : '前置：'}${def.prereq.map(key => locItemName(key, defOfItem(key).name, en)).join(' / ')}</div>` : '';
+  const sameFaction = !factionOverride || !me || world?.sides?.[me]?.faction === factionOverride;
+  const shortBy = (sameFaction && me && world?.credits?.[me] != null && world.credits[me] < def.cost)
+    ? Math.ceil(def.cost - world.credits[me])
+    : 0;
+  const costHtml = shortBy > 0
+    ? `<span class="tt-cost low">$${def.cost} <small class="tt-short">(${en ? `-$${shortBy}` : `缺 $${shortBy}`})</small></span>`
+    : `<span class="tt-cost">$${def.cost}</span>`;
+  const queueHint = !UPGRADES[item] && item !== 'yard'
+    ? `<div class="tt-sub">${en ? 'Shift+Click: Queue ×5 · Right-click: Cancel (Shift ×5)' : 'Shift+左键排产 ×5 · 右键取消（Shift 批量撤 ×5）'}</div>`
+    : '';
+  const bt = computeEffectiveBuildTimeSec(sameFaction ? world : null, sameFaction ? me : null, item);
+  const timeTag = bt && Math.abs(bt.rate - 1) >= 0.05
+    ? `<span style="color:${bt.rate > 1 ? '#5effb8' : '#ffbe4d'}">⏱ ${bt.effSec}s (${bt.rate > 1 ? `⚡×${bt.rate}` : `⚠ ×${bt.rate}`})</span>`
+    : `<span>⏱ ${def.buildTime}s</span>`;
+  return `<div class="tt-head"><span class="tt-name">${itemName}</span>${costHtml}</div>`
+    + `<div class="tt-tags">${timeTag}${tags.map(t => `<span>${t}</span>`).join('')}</div>`
+    + (bars.length ? `<div class="tt-bars">${bars.join('')}</div>` : '')
+    + notes.map(n => `<div class="tt-note">${n}</div>`).join('')
+    + prereq + queueHint;
+}
+
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
 function defOfItem(item) { return UNITS[item] || BUILDINGS[item] || UPGRADES[item]; }
 
@@ -2418,117 +2533,29 @@ export class UI {
     return true;
   }
 
-  showTip(item, e) {
-    const en = isEn();
-    const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
-    const itemName = locItemName(item, def.name);
-    const w = UNITS[item]?.weapon ? WEAPONS[UNITS[item].weapon] : (BUILDINGS[item]?.weapon ? WEAPONS[BUILDINGS[item].weapon] : null);
-    const statBar = (label, val, max, text, cls = '') =>
-      `<div class="tt-bar"><span>${label}</span><i><b class="${cls}" style="width:${Math.min(100, Math.max(4, Math.round(val * 100 / max)))}%"></b></i><em>${text}</em></div>`;
-    const bars = [];
-    const tags = [];
-    const notes = [];
-    if (UPGRADES[item]) {
-      tags.push(def.side ? (def.side === 'player' ? (en ? 'Allied Tech' : '蓝军专属') : (en ? 'Soviet Tech' : '红军专属')) : (en ? 'Global Tech' : '全军科技'));
-      notes.push(locUpgradeDesc(item, def.desc));
-      notes.push(en ? 'Permanent army-wide upgrade once researched' : '研发完成后对全军永久生效');
-    } else if (UNITS[item]) {
-      tags.push(locArmor(def.armor));
-      if (w?.canAir) tags.push(en ? 'Anti-Air' : '可对空');
-      if (def.fly) tags.push(en ? 'Air' : '空中');
-      if (def.stealth) tags.push(en ? 'Stealth' : '隐形');
-      if (def.capture) tags.push(en ? 'Capture' : '占领');
-      if (def.harvester) tags.push(en ? 'Harvester' : '采矿');
-      if (def.deploys) tags.push(en ? 'Deploys' : '可展开');
-      if (UNIT_SKILLS.siege.units.includes(item)) tags.push(en ? 'Siege Mode' : '可架设');
-      if (item === 'titan') tags.push(en ? 'Shield 250' : '护盾 250', en ? 'Rail Pierce [W]' : '贯穿炮[W]');
-      if (item === 'apoc') tags.push(en ? 'Quad-Track' : '四履带', en ? 'Fusion Rush [W]' : '聚变冲锋[W]');
-      if (item === 'aurora') tags.push(en ? '2× vs Shield' : '双倍破盾', en ? 'Slow + Shred' : '减速破甲');
-      if (item === 'longsword') tags.push(en ? 'Siege +45% Bldg' : '拆建 +45%', en ? 'Big Crater' : '重坑轰炸');
-      if (item === 'gunship') tags.push(en ? 'Shield 220' : '护盾 220', en ? 'Air & Ground' : '制空压制');
-      if (item === 'carrier') tags.push(en ? 'Shield 450' : '护盾 450', en ? '6 Drones' : '6 无人机', en ? 'Swarm [W]' : '蜂群突袭[W]');
-      if (item === 'kirov') tags.push(en ? 'Siege +35%' : '拆建 +35%', en ? 'Carpet [W]' : '毯式轰炸[W]', en ? 'Crash Blast' : '坠毁巨爆');
-      if (item === 'vanguard') tags.push(en ? 'Unique Hero' : '唯一英雄', en ? '+15% ROF Aura' : '攻速光环 +15%', en ? 'Prism Nova [W]' : '光棱新星[W]');
-      if (item === 'volkov') tags.push(en ? 'Unique Hero' : '唯一英雄', en ? '-15% DMG Aura' : '减伤光环 -15%', en ? 'Tesla Storm [W]' : '磁暴风暴[W]');
-      if (item === 'flamer') tags.push(en ? 'Clear Bunker ×2' : '烈焰清楼 ×2', en ? '150% vs Inf' : '步兵克星');
-      if (item === 'hovercraft') tags.push(en ? 'Amphibious' : '两栖跨河', en ? 'Carry 6 Slots' : '载员 6 格', en ? 'Unload [D]' : '抢滩卸载[D]');
-      if (item === 'tesla_trooper') tags.push(en ? 'Uncrushable' : '免疫碾压', en ? 'Boosts Tesla' : '充能磁暴塔');
-      if (item === 'terror_drone') tags.push(en ? 'Ultra-Fast' : '极速猎杀', en ? 'Cripple + Shred' : '断履破甲');
-      bars.push(statBar(en ? 'HP' : '耐久', def.hp, 1200, def.hp, 'hp'));
-      if (w) {
-        const dps = Math.round((w.dmg * (w.burst || 1)) * 30 / w.cooldown);
-        bars.push(statBar(en ? 'DMG' : '火力', dps, 120, `${w.dmg}${w.burst ? `×${w.burst}` : ''}`, 'dmg'));
-        bars.push(statBar(en ? 'RNG' : '射程', w.range, 14, w.range, 'rng'));
-      }
-      bars.push(statBar(en ? 'SPD' : '机动', def.speed, 6.5, def.speed.toFixed(1), 'spd'));
-      if (w?.chain) notes.push(en ? `Chain arc ×${w.chain + 1} targets` : `链式跳跃 ×${w.chain + 1}`);
-      if (w?.stun) notes.push(en ? 'Applies EMP stun on hit' : '命中附加电磁麻痹');
-      if (UNIT_SKILLS.siege.units.includes(item)) {
-        notes.push(en ? `Deploy to enter Siege Mode: +${UNIT_SKILLS.siege.rangeBonus} range, -20% reload` : `按 D 切换架设模式：射程 +${UNIT_SKILLS.siege.rangeBonus}、装填 -20%`);
-      }
-      if (item === 'mirage') notes.push(en ? 'First strike from stealth deals 150% ambush crit' : '隐形状态下首击触发 150% 伏击暴击');
-      if (item === 'titan') notes.push(en ? '250 3D energy shield · Active [W] Rail Pierce beam + stun' : '内置 250 3D 能量护盾，主动技[W]「电磁贯穿炮」直线高伤+瘫痪');
-      if (item === 'apoc') notes.push(en ? 'Active [W] Fusion Rush: +75% speed, -55% dmg taken, ram blasts' : '主动技[W]「聚变冲锋」加速 75%、减伤 55% 并碾压撞击周身敌军');
-      if (item === 'aurora') notes.push(en ? 'Tactical support tank: 2× damage to energy shields, applies 1.5s slow & instant Armor Shred' : '战术破甲支援坦：对护盾造成 200% 伤害，命中即附带 1.5s 减速与 1 层熔甲破防');
-      if (item === 'reaper') notes.push(en ? 'Stand-off strike UAV: fires twin Hellfire salvo (8.5 range, +35% vs structures + Armor Shred)' : '超视距精准察打无人机：发射双联地狱火齐射（8.5 射程、对防御塔与建筑 +35% 伤害并附加破甲）');
-      if (item === 'longsword') notes.push(en ? 'Bunker & base buster: +45% siege damage to structures and carves wide blast craters' : '超视距拆建专精：对防御塔与建筑伤害 +45%，轰击留下大范围弹坑');
-      if (item === 'gunship') notes.push(en ? '220 energy shield · dual-purpose plasma cannon dominates both air & ground formations' : '配备 220 能量护盾与高射速空地双用等离子炮，全面压制敌方空地集群');
-      if (item === 'carrier') notes.push(en ? '450 energy shield & -28% AA missile resistance · 4-drone salvo + Active [W] Swarm Strike laser barrage' : '配备 450 能量护盾与近防拦截网（防空导弹减伤 28%）、4 连自爆机群与主动技[W]「蜂群突袭」');
-      if (item === 'kirov') notes.push(en ? 'Global launch alert · 135% vs buildings · 360 AoE crash blast' : '升空触发全图警报，对建筑伤害 135%，主动技[W]「地狱毯式轰炸 ×5」，坠毁触发 360 范围巨爆');
-      if (item === 'vanguard') notes.push(en ? 'Max 1 per commander · Aura: allies within 5.5 tiles gain +15% fire rate · Active [W] Prism Nova (190 AoE dmg + 1.2s stun + 110 ally heal & 4s overclock)' : '每方限编 1 名史诗英雄 · 光环：5.5 格内友军攻速 +15% · 主动技[W]「光棱超载新星」360° 高伤麻痹并急救超频友军');
-      if (item === 'volkov') notes.push(en ? 'Max 1 per commander · Aura: allies within 5.5 tiles take -15% damage · Active [W] Tesla Storm (6-target lightning 210 dmg + 1.8s stun + 3s Iron Curtain)' : '每方限编 1 名史诗英雄 · 光环：5.5 格内友军承伤 -15% · 主动技[W]「高压磁暴风暴」6 连高压落雷并获 3s 个人铁幕');
-      if (item === 'flamer') notes.push(en ? 'Urban clearing specialist: flame stream ignores cover & clears 2 enemy garrisoned troops per burst' : '城市巷战清楼专家：高压烈焰无视堡垒掩体，每次喷射直接清除 2 名驻军并灼烧步兵群');
-      if (item === 'hovercraft') notes.push(en ? 'Amphibious assault transport: glides over rivers & lakes bypassing blown bridges (carries up to 6 slots: inf=1, tank=2; press [D] near shore to land)' : '两栖气垫登陆艇：无视断桥直接横渡水域奇袭敌后（载员 6 格：步兵占 1、载具占 2；右键登艇，靠岸按 D 抢滩卸载）');
-      if (item === 'tesla_trooper') notes.push(en ? 'Heavy power-armored Soviet infantry: immune to tank crush, chains Tesla arcs with micro-stun, and overcharges nearby allied Tesla Coils!' : '红军绝缘重甲步兵：免疫重坦碾压、发射链式磁暴电弧附带麻痹，驻守己方磁暴线圈旁可为其高压超频充能（停电照常开火）！');
-      if (item === 'terror_drone') notes.push(en ? 'Blazing-fast Soviet arachnid flanker: shreds armor & cripples enemy tanks and harvesters in melee!' : '红军极速机械蛛奇袭兵：高移速撕咬敌方坦克与采矿车，命中瞬间断履减速 2s 并叠加熔甲破防！');
-      if (def.stealth && item !== 'mirage') notes.push(en ? 'Cloaked while stationary; revealed on firing' : '静止隐形/伪装，开火现形');
-      if (def.deploys) notes.push(en ? 'Deploy to unpack into a Construction Yard' : '按 D 就地展开为建造厂');
-    } else {
-      if (def.power) tags.push(def.power > 0 ? `${en ? 'Power' : '供电'} +${def.power}⚡` : `${en ? 'Drain' : '耗电'} ${-def.power}⚡`);
-      if (w?.canAir) tags.push(en ? 'Anti-Air' : '防空');
-      if (def.repair) tags.push(en ? 'Auto-Repair' : '自动维修');
-      bars.push(statBar(en ? 'HP' : '耐久', def.hp, 2000, def.hp, 'hp'));
-      if (w) {
-        const dps = Math.round(w.dmg * 30 / w.cooldown);
-        bars.push(statBar(en ? 'DMG' : '火力', dps, 120, `${w.dmg}`, 'dmg'));
-        bars.push(statBar(en ? 'RNG' : '射程', w.range, 14, w.range, 'rng'));
-      }
-      if (def.produces) {
-        notes.push((en ? 'Produces: ' : '可产：') + playerProducts(item, this.world?.sides[this.world.localSide]?.faction).map(key => locItemName(key, defOfItem(key).name)).join(en ? ', ' : '、'));
-      }
-      if (def.power < 0) notes.push(en ? 'Low power disables defenses and halves build speed' : '缺电时防御塔停机、产速减半');
-      if (def.repair) notes.push(en ? 'Auto-repairs nearby allied vehicles ($0.5/HP)' : '自动维修范围内友方载具（$0.5/HP）');
-      if (item === 'prism_tower') notes.push(en ? 'Allied Prism Relay Array: up to 3 nearby allied Prism Towers channel beams into the shooter (+40% DMG per relay, max +120%) + refracts to 2 targets!' : '蓝军串联光棱网：周边最多 3 座在线友方光棱塔自动汇聚增幅光束（每座 +40% 伤害，最高 +120%）并折射弹射 2 个目标！');
-    }
-    const prereq = def.prereq ? `<div class="tt-sub">${en ? 'Requires: ' : '前置：'}${def.prereq.map(key => locItemName(key, defOfItem(key).name)).join(' / ')}</div>` : '';
-    const me = this.world?.localSide;
-    const shortBy = (me && this.world?.credits?.[me] != null && this.world.credits[me] < def.cost)
-      ? Math.ceil(def.cost - this.world.credits[me])
-      : 0;
-    const costHtml = shortBy > 0
-      ? `<span class="tt-cost low">$${def.cost} <small class="tt-short">(${en ? `-$${shortBy}` : `缺 $${shortBy}`})</small></span>`
-      : `<span class="tt-cost">$${def.cost}</span>`;
-    const queueHint = !UPGRADES[item]
-      ? `<div class="tt-sub">${en ? 'Shift+Click: Queue ×5 · Right-click: Cancel (Shift ×5)' : 'Shift+左键排产 ×5 · 右键取消（Shift 批量撤 ×5）'}</div>`
-      : '';
-    const bt = computeEffectiveBuildTimeSec(this.world, me, item);
-    const timeTag = bt && Math.abs(bt.rate - 1) >= 0.05
-      ? `<span style="color:${bt.rate > 1 ? '#5effb8' : '#ffbe4d'}">⏱ ${bt.effSec}s (${bt.rate > 1 ? `⚡×${bt.rate}` : `⚠ ×${bt.rate}`})</span>`
-      : `<span>⏱ ${def.buildTime}s</span>`;
-    this.el.tooltip.innerHTML =
-      `<div class="tt-head"><span class="tt-name">${itemName}</span>${costHtml}</div>` +
-      `<div class="tt-tags">${timeTag}${tags.map(t => `<span>${t}</span>`).join('')}</div>` +
-      (bars.length ? `<div class="tt-bars">${bars.join('')}</div>` : '') +
-      notes.map(n => `<div class="tt-note">${n}</div>`).join('') +
-      prereq + queueHint;
+  showTip(item, e, factionOverride = null) {
+    const html = buildItemTooltipHtml(this.world, item, isEn(), factionOverride);
+    if (!html || !this.el.tooltip) return;
+    this.el.tooltip.innerHTML = html;
     this.el.tooltip.classList.remove('hidden');
     this.moveTip(e);
   }
 
+  hideTip() {
+    this.el.tooltip?.classList.add('hidden');
+  }
+
   moveTip(e) {
     const tip = this.el.tooltip;
-    const x = Math.min(e.clientX + 14, window.innerWidth - 240);
-    const y = Math.min(e.clientY + 10, window.innerHeight - tip.offsetHeight - 12);
+    if (!tip || !e) return;
+    const { x, y } = computeTooltipPosition(
+      e.clientX,
+      e.clientY,
+      tip.offsetWidth || 244,
+      tip.offsetHeight || 160,
+      typeof window !== 'undefined' ? window.innerWidth : 1280,
+      typeof window !== 'undefined' ? window.innerHeight : 720,
+    );
     tip.style.left = x + 'px';
     tip.style.top = y + 'px';
   }
