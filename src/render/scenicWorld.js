@@ -6,6 +6,7 @@ import { T } from '../config.js';
 import { getBiome, hash2, applyWorldFog } from './terrain.js';
 import { makeDeer, makeSwan, makeCrew, makeSnowPine, makeWillow } from './models.js';
 import { onWorldLightning } from '../sim/environment.js';
+import { visibleToPlayer } from '../sim/visibility.js';
 import { isEn } from '../i18n.js';
 import { WildlifeActor, BaseCrewActor } from './livingActors.js';
 
@@ -455,6 +456,12 @@ export class ScenicWorld {
     });
     const mossMat = new THREE.MeshStandardMaterial({ color: 0x2c4e32, roughness: 0.94, metalness: 0.02, flatShading: true });
     const snowMat = new THREE.MeshStandardMaterial({ color: 0xd8e8f4, roughness: 0.72, metalness: 0.04, flatShading: true });
+    const fogTex = this.r?.fogTex;
+    if (fogTex) {
+      applyWorldFog(cliffMat, fogTex, w.w, w.h);
+      applyWorldFog(mossMat, fogTex, w.w, w.h);
+      applyWorldFog(snowMat, fogTex, w.w, w.h);
+    }
 
     for (const s of spots) {
       const g = new THREE.Group();
@@ -1128,6 +1135,7 @@ export class ScenicWorld {
         let threat = null;
         for (const e of w.entities.values()) {
           if (e.kind !== 'unit' || e.dead) continue;
+          if (!(w.observing || w.replaying) && !visibleToPlayer(w, e)) continue;
           if (Math.hypot(e.x - d.x, e.y - d.z) < 4.8) { threat = e; break; }
         }
         if (threat) {
@@ -1176,7 +1184,7 @@ export class ScenicWorld {
       // 躲避靠近的武装两栖登陆艇
       if (dt > 0 && !(s.spookT > 0)) {
         for (const e of w.entities.values()) {
-          if (e.kind === 'unit' && !e.dead && e.type === 'hovercraft' && Math.hypot(e.x - x, e.y - z) < 4.2) {
+          if (e.kind === 'unit' && !e.dead && e.type === 'hovercraft' && ((w.observing || w.replaying) || visibleToPlayer(w, e)) && Math.hypot(e.x - x, e.y - z) < 4.2) {
             s.spookT = 2.6;
             break;
           }
@@ -1208,7 +1216,7 @@ export class ScenicWorld {
       // 附近有己方装甲车经过时停步挥动荧光引导棒致意
       let marshaling = false;
       for (const e of w.entities.values()) {
-        if (e.kind === 'unit' && !e.dead && !!e.path && Math.hypot(e.x - x, e.y - z) < 4.5) {
+        if (e.kind === 'unit' && !e.dead && !!e.path && ((w.observing || w.replaying) || visibleToPlayer(w, e)) && Math.hypot(e.x - x, e.y - z) < 4.5) {
           marshaling = true;
           c.mesh.rotation.y = -Math.atan2(e.y - z, e.x - x);
           break;

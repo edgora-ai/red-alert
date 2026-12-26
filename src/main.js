@@ -17,6 +17,7 @@ import { factionDoctrines, getDoctrine, defaultDoctrineForFaction } from './sim/
 import { parseMutatorsParam, formatMutatorIcons, formatMutatorLabels, buildSeedShareQuery } from './sim/mutators.js';
 import { loadCareer, CAREER_MEDALS, upgradeTalent, resetTalents, loadCampaignProfile, saveCampaignProfile, resetCampaignProfile } from './progression.js';
 import { presetSeats } from './sim/roster.js';
+import { visibleToPlayer } from './sim/visibility.js';
 import { setupLobby, describeSeats } from './render/lobby.js';
 import { setupLanLobby, updateLanHudBadge } from './render/lanLobby.js';
 import { Renderer } from './render/renderer.js';
@@ -1489,14 +1490,25 @@ function boot() {
         }
       }
 
-      // 音频与战场戏剧播报：消费事件（空间化）+ 场景声景/烈度/配乐驱动
+      // 音频与战场戏剧播报：先按战争迷雾过滤敌方空间事件，杜绝听声辩位透视黑雾！
       if (sound && world) {
+        sound.setSuspended(game.paused || document.visibilityState === 'hidden');
         if (world.winner) sound.musicPaused = true; // 胜负已分：战斗配乐淡出，把舞台留给胜负 jingle
         drama?.consumeEvents(world.events, world);
         drama?.update(dt);
-        if (renderer?.livingActors && world.events.length) {
+        const evVisible = ev => {
+          if (world.observing || world.replaying) return true;
+          if (!Number.isFinite(ev.x) || !Number.isFinite(ev.y)) return true;
+          if (ev.side && world.allied(world.localSide, ev.side)) return true;
+          const globalTypes = new Set(['superLaunch', 'superHit', 'siren', 'underAttack', 'bossAlert', 'bossPhase2', 'thunder', 'weatherShift', 'eva', 'dramaBanner', 'objective', 'win', 'lose']);
+          if (globalTypes.has(ev.type)) return true;
+          const tx = Math.floor(ev.x), ty = Math.floor(ev.y);
+          return world.inBounds(tx, ty) && world.fog[world.idx(tx, ty)] === 2;
+        };
+        const visibleEvents = world.events.filter(evVisible);
+        if (renderer?.livingActors && visibleEvents.length) {
           const lctx = renderer.livingContext(sound);
-          for (const ev of world.events) {
+          for (const ev of visibleEvents) {
             if (ev.type === 'hijack' || ev.type === 'capture') {
               renderer.livingActors.dispatchEvent({ type: ev.type, x: ev.x ?? camera.x, z: ev.y ?? camera.y, radius: 18 }, lctx);
             } else if (ev.type === 'underAttack') {
@@ -1509,18 +1521,19 @@ function boot() {
           }
         }
         if (renderer?.scenic?.pendingThunder) {
-          world.events.push({ type: 'thunder', ...renderer.scenic.pendingThunder });
+          visibleEvents.push({ type: 'thunder', ...renderer.scenic.pendingThunder });
           renderer.scenic.pendingThunder = null;
         }
         const me = world.localSide;
         const hasBossFoe = [...world.entities.values()].some(e =>
-          !e.dead && e.kind === 'unit' && world.hostile(me, e.side) && ['kirov', 'apoc', 'carrier', 'titan'].includes(e.type));
+          !e.dead && e.kind === 'unit' && world.hostile(me, e.side) && ['kirov', 'apoc', 'carrier', 'titan'].includes(e.type)
+          && (world.observing || world.replaying || visibleToPlayer(world, e)));
         const riftClimax = !!(world.rift && Math.max(...Object.values(world.rift.score || { a: 0 })) >= world.rift.goal * 0.6);
         const survBoss = !!(world.mode?.survival && world.survivalState?.isBoss && world.survivalState?.phase === 'active');
         const musicTheme = (world.mode?.apex || world.campaignState?.missionId === 'orbital_endgame' || world.campaignState?.missionId === 'arctic_citadel' || world.strikeAlarm || hasBossFoe || riftClimax || survBoss)
           ? 'boss'
           : (world.sides[me].faction === 'enemy' ? 'soviet' : 'allied');
-        sound.drain(world.events, camera);
+        sound.drain(visibleEvents, camera);
         sound.update(dt, {
           mapType: world.mapType,
           tod: renderer?.scenic?.tod || 'day',

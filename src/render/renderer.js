@@ -3455,10 +3455,22 @@ export class Renderer {
     for (const [p, m] of this.projMeshMap) {
       if (!live.has(p)) { m.visible = false; this.projMeshMap.delete(p); }
     }
+    const w = this.world;
+    const tileSeen = (x, y) => {
+      if (w.observing || w.replaying) return true;
+      const tx = Math.floor(x), ty = Math.floor(y);
+      return w.inBounds(tx, ty) && w.fog[w.idx(tx, ty)] === 2;
+    };
     const used = new Set(this.projMeshMap.values());
     let pi = 0;
     const trailLive = new Set();
     for (const p of list) {
+      const pVisible = w.observing || w.replaying || !w.hostile(w.localSide, p.side) || tileSeen(p.x, p.y);
+      if (!pVisible) {
+        const existing = this.projMeshMap.get(p);
+        if (existing) existing.visible = false;
+        continue;
+      }
       if (!this.projMeshMap.has(p)) {
         while (pi < this.projPool.length && used.has(this.projPool[pi])) pi++;
         if (pi >= this.projPool.length) break;
@@ -3485,12 +3497,23 @@ export class Renderer {
       // ttl 以 60 Hz 计；慢帧下多轮命中特效不能累积在同一位置。
       if (!frozen) f.ttl -= f.ttl === f.max ? Math.min(1, this.animDt * 60) : this.animDt * 60;
       const a = Math.max(0, Math.min(1, f.ttl / f.max));
-      // 战争迷雾过滤：敌方折跃/残影两端都须可见；普通弹道/虹吸任一端可见即显示；修理/裂变按落点判断
-      if (f.side && !w.spectating && !w.replaying && w.hostile(w.localSide, f.side)) {
-        const seen = (x, y) => w.fog[w.idx(Math.floor(x), Math.floor(y))] === 2;
-        if ((f.blink || f.type === 'ghost') && (!seen(f.x1, f.y1) || !seen(f.x2, f.y2))) { f.ttl = 0; continue; }
-        if ((f.type === 'beam' || f.type === 'tracer' || f.type === 'absorb' || f.type === 'railbeam' || f.type === 'swarmBeam' || f.type === 'flameJet' || f.type === 'prismLink') && !f.blink && !seen(f.x1, f.y1) && !seen(f.x2, f.y2)) { f.ttl = 0; continue; }
-        if ((f.type === 'repair' || f.type === 'novaHit' || f.type === 'oreDeposit' || f.type === 'landmarkPulse') && !seen(f.x, f.y)) { f.ttl = 0; continue; }
+      // 默认拒绝式战争迷雾过滤：除全局超武与己方特效外，所有空间特效均严守战争迷雾，彻底杜绝黑雾透视敌方开火/爆炸/造兵/埋雷
+      if (!w.observing && !w.replaying) {
+        const isGlobal = f.type === 'nukeAim' || f.type === 'nukeHit' || f.type === 'ionAim' || f.type === 'ionHit' || f.type === 'weatherShift' || (f.type === 'pulse' && f.side === 'neutral');
+        const isFriendly = !!(f.side && w.allied(w.localSide, f.side));
+        if (!isGlobal && !isFriendly) {
+          const seen = (x, y) => {
+            const tx = Math.floor(x), ty = Math.floor(y);
+            return w.inBounds(tx, ty) && w.fog[w.idx(tx, ty)] === 2;
+          };
+          if (f.blink || f.type === 'ghost') {
+            if (!seen(f.x1, f.y1) || !seen(f.x2, f.y2)) { f.ttl = 0; continue; }
+          } else if (Number.isFinite(f.x1) && Number.isFinite(f.y1) && Number.isFinite(f.x2) && Number.isFinite(f.y2)) {
+            if (!seen(f.x1, f.y1) && !seen(f.x2, f.y2)) { f.ttl = 0; continue; }
+          } else if (Number.isFinite(f.x) && Number.isFinite(f.y)) {
+            if (!seen(f.x, f.y)) { f.ttl = 0; continue; }
+          }
+        }
       }
       if (f.type === 'railbeam') {
         // 泰坦终极技「电磁贯穿炮」：超宽青白光束 + 4 道电磁加速环 + 沿线焦土爆闪
@@ -6805,6 +6828,10 @@ export class Renderer {
     const live = new Set();
     const groundAt = (x, y) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, y)) : 0);
     for (const c of w.smokeClouds || []) {
+      const tx = Math.floor(c.x), ty = Math.floor(c.y);
+      const seen = w.observing || w.replaying || (c.side && w.allied(w.localSide, c.side))
+        || (w.inBounds(tx, ty) && w.fog[w.idx(tx, ty)] === 2);
+      if (!seen) continue;
       live.add(c.id);
       let g = this.smokeMeshes.get(c.id);
       if (!g) {
@@ -6857,8 +6884,14 @@ export class Renderer {
       const rem = st.t ?? st.delay ?? 0;
       alerts.push({ x: st.x, y: st.y, r: ECON.super.radius, frac: 1 - Math.max(0, rem / ECON.super.delay) });
     }
-    // PR #36 F4 精导空袭 / 喀秋莎饱和炮击地面收缩预警圈（敌我皆可见真实炸点收缩倒计时，支持微操躲避）
+    // PR #36 F4 精导空袭 / 喀秋莎饱和炮击地面收缩预警圈（敌方打击点仅在可见区或己方目标区显示，绝不透视黑雾）
+    const tileSeen = (x, y) => {
+      if (w.observing || w.replaying) return true;
+      const tx = Math.floor(x), ty = Math.floor(y);
+      return w.inBounds(tx, ty) && w.fog[w.idx(tx, ty)] === 2;
+    };
     for (const st of w.airStrikes || []) {
+      if (!(w.observing || w.replaying) && w.hostile(w.localSide, st.side) && !tileSeen(st.x, st.y)) continue;
       const maxD = st.maxDelay || (st.kind === 'barrage' ? 58 : 34);
       const frac = 1 - Math.min(1, Math.max(0, (st.delay ?? 0) / maxD));
       alerts.push({ x: st.x, y: st.y, r: Math.max(1.4, st.splash || 2.2), frac });
@@ -6868,6 +6901,7 @@ export class Renderer {
     for (const p of w.projectiles || []) {
       if (!heavyWep.has(p.weapon)) continue;
       if (!w.spectating && !w.hostile(w.localSide, p.side)) continue;
+      if (!(w.observing || w.replaying) && !tileSeen(p.x, p.y) && !tileSeen(p.tx, p.ty)) continue;
       const splash = WEAPONS[p.weapon]?.splash || 1.2;
       const frac = 1 - Math.min(1, Math.hypot(p.tx - p.x, p.ty - p.y) / Math.max(0.5, p.totalDist || 1));
       alerts.push({ x: p.tx, y: p.ty, r: Math.max(1.1, splash), frac });
@@ -7165,6 +7199,8 @@ export class Renderer {
     const liveFires = new Set();
     let fireSumX = 0, fireSumY = 0, fireSumZ = 0, fireCount = 0;
     for (const f of w.wildfires || []) {
+      const seen = w.observing || w.replaying || (w.inBounds(f.tx, f.ty) && w.fog[w.idx(f.tx, f.ty)] === 2);
+      if (!seen) continue;
       liveFires.add(f.key);
       let g = this.wildfireMeshes.get(f.key);
       const fx = f.tx + 0.5, fz = f.ty + 0.5;
@@ -7256,6 +7292,7 @@ export class Renderer {
         this._unitPassT = 0.42;
         for (const u of w.entities.values()) {
           if (u.dead || u.kind !== 'unit' || !u.path) continue;
+          if (!(w.observing || w.replaying) && !visibleToPlayer(w, u)) continue;
           const ud = UNITS[u.type];
           if (!ud || ud.fly || ud.inf) continue;
           if (!lctx.isNearCam(u.x, u.y, 26)) continue;
