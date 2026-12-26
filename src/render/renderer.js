@@ -378,6 +378,26 @@ function reticleTexture() {
   return tex;
 }
 
+// V232: 超级武器打击后持续 3D 核辐射余辉场 / 离子化残能场配置（池化复用共享几何体，零显存泄漏）
+export const SUPER_AFTERMATH_CONFIG = {
+  nuke: { duration: 22, innerHex: 0x7cff52, outerHex: 0x26e668, ringHex: 0xc8ff48, emberCol0: 0xd8ff78, emberCol1: 0x22d958, radiusMul: 0.92, sparkRate: 0.14 },
+  ion:  { duration: 18, innerHex: 0x62f6ff, outerHex: 0x1b8cff, ringHex: 0xcafbff, emberCol0: 0xffffff, emberCol1: 0x2ae6ff, radiusMul: 0.88, sparkRate: 0.12 },
+};
+export function createSuperAftermathState(kind, x, y, r = 4.2) {
+  const cfg = SUPER_AFTERMATH_CONFIG[kind];
+  if (!cfg) return null;
+  return {
+    kind,
+    x,
+    y,
+    r: Math.max(2.2, (r || 4.2) * cfg.radiusMul),
+    age: 0,
+    duration: cfg.duration,
+    sparkT: 0,
+    cfg,
+  };
+}
+
 // V231: 重型悬停/旋翼飞行器（武装炮艇/空天航母/基洛夫）3D 地面下洗尘环与水面喷雾浪环参数（生态地形自适应）
 export const DOWNWASH_AIRCRAFT = {
   gunship: { interval: 0.14, radius: 1.35, puffs: 4, speed: 2.4, rippleMax: 2.45, rippleAlpha: 0.46, puffSize: 0.24, puffEnd: 0.68 },
@@ -4291,6 +4311,7 @@ export class Renderer {
           f._done = true;
           const r = f.r || 4.2;
           this.spawnScorch(f.x, f.y, 4.0);
+          this.spawnSuperAftermath('ion', f.x, f.y, r);
           this.particles.ring(f.x, f.y, 0.3, r, 0x57ecff, 0.55);
           this.particles.ring(f.x, f.y, 0.6, r * 1.45, 0xffffff, 0.42);
           this.particles.ring(f.x, f.y, 0.4, r * 1.7, 0x2299ff, 0.78);
@@ -4457,6 +4478,7 @@ export class Renderer {
           f._done = true;
           const r = f.r || 4.8;
           this.spawnScorch(f.x, f.y, 4.6);
+          this.spawnSuperAftermath('nuke', f.x, f.y, r);
           this.particles.ring(f.x, f.y, 0.3, r, 0xffffff, 0.45);
           this.particles.ring(f.x, f.y, 0.5, r * 1.45, 0xff7824, 0.72);
           this.particles.ring(f.x, f.y, 0.4, r * 1.8, 0x62ff70, 0.92);
@@ -6096,6 +6118,8 @@ export class Renderer {
     if (this.craterRingPool) for (const item of this.craterRingPool) item.g.visible = false;
     if (this.craterMeshPool) for (const item of this.craterMeshPool) item.g.visible = false;
     if (this.superSpirePool) for (const item of this.superSpirePool) item.g.visible = false;
+    if (this.superAftermaths) this.superAftermaths.length = 0;
+    if (this.superAftermathPool) for (const item of this.superAftermathPool) item.g.visible = false;
     if (this.supportTetherPool) for (const item of this.supportTetherPool) item.g.visible = false;
     this.livingActors?.reset();
     if (this._livingIconTexCache) {
@@ -6473,6 +6497,137 @@ export class Renderer {
   }
 
   // V216: 超级武器基地 3D 实景充能光柱与反向自转电容环（严守战争迷雾，零泄漏共享几何体池）
+  _getSuperAftermathGeos() {
+    if (!this._superAftermathGeos) {
+      const disc = new THREE.CircleGeometry(1, 36);
+      const ring = new THREE.RingGeometry(0.88, 1.0, 40);
+      const innerRing = new THREE.RingGeometry(0.46, 0.56, 28);
+      disc.userData.shared = true;
+      ring.userData.shared = true;
+      innerRing.userData.shared = true;
+      this._superAftermathGeos = { disc, ring, innerRing };
+    }
+    return this._superAftermathGeos;
+  }
+
+  spawnSuperAftermath(kind, x, y, r = 4.2) {
+    const state = createSuperAftermathState(kind, x, y, r);
+    if (!state) return null;
+    this.superAftermaths ??= [];
+    if (this.superAftermaths.length >= 6) this.superAftermaths.shift();
+    this.superAftermaths.push(state);
+    return state;
+  }
+
+  syncSuperAftermaths(w, dt = 0) {
+    this.superAftermaths ??= [];
+    this.superAftermathPool ??= [];
+    if (!this.superAftermaths.length) {
+      for (const item of this.superAftermathPool) item.g.visible = false;
+      return;
+    }
+    const step = Math.max(0, Math.min(0.1, dt || 0));
+    for (let i = this.superAftermaths.length - 1; i >= 0; i--) {
+      this.superAftermaths[i].age += step;
+      if (this.superAftermaths[i].age >= this.superAftermaths[i].duration) {
+        this.superAftermaths.splice(i, 1);
+      }
+    }
+    const geos = this.superAftermaths.length ? this._getSuperAftermathGeos() : null;
+    const obsVis = !!(w?.spectating || w?.replaying);
+    const fullVis = !w || hasFullVision(w);
+    const povSide = obsVis && w.observerVision && w.sides?.[w.observerVision] ? w.observerVision : w?.localSide;
+    for (let i = 0; i < this.superAftermaths.length; i++) {
+      const a = this.superAftermaths[i];
+      let item = this.superAftermathPool[i];
+      if (!item) {
+        const g = new THREE.Group();
+        const disc = new THREE.Mesh(
+          geos.disc,
+          new THREE.MeshBasicMaterial({
+            ...(this.contactTex ? { map: this.contactTex } : {}),
+            color: 0x7cff52, transparent: true, opacity: 0.34,
+            blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+          }),
+        );
+        disc.rotation.x = -Math.PI / 2;
+        disc.position.y = 0.055;
+        disc.renderOrder = 4;
+        const ring = new THREE.Mesh(
+          geos.ring,
+          new THREE.MeshBasicMaterial({
+            color: 0xc8ff48, transparent: true, opacity: 0.55,
+            blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+          }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.075;
+        ring.renderOrder = 5;
+        const innerRing = new THREE.Mesh(
+          geos.innerRing,
+          new THREE.MeshBasicMaterial({
+            color: 0x26e668, transparent: true, opacity: 0.44,
+            blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+          }),
+        );
+        innerRing.rotation.x = -Math.PI / 2;
+        innerRing.position.y = 0.085;
+        innerRing.renderOrder = 5;
+        g.add(disc, ring, innerRing);
+        this.scene.add(g);
+        item = { g, disc, ring, innerRing };
+        this.superAftermathPool.push(item);
+      }
+      const vis = fullVis || (w?.fogAt ? w.fogAt(povSide, Math.floor(a.x), Math.floor(a.y)) >= 1 : true);
+      if (!vis) {
+        item.g.visible = false;
+        continue;
+      }
+      const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(a.x, a.y)) : 0;
+      const remain = Math.max(0, a.duration - a.age);
+      const fade = remain < 5.0 ? remain / 5.0 : Math.min(1, a.age / 0.65);
+      const pulse = 0.86 + 0.14 * Math.sin(this.animTime * 2.9 + i * 1.7);
+      const cfg = a.cfg;
+      item.g.visible = true;
+      item.g.position.set(a.x, gy, a.y);
+      item.disc.scale.setScalar(a.r * (0.98 + 0.04 * pulse));
+      item.disc.material.color.setHex(cfg.innerHex);
+      item.disc.material.opacity = 0.34 * fade * pulse;
+      item.ring.scale.setScalar(a.r * (0.94 + 0.06 * pulse));
+      item.ring.rotation.z = this.animTime * (a.kind === 'ion' ? 0.55 : -0.35) + i;
+      item.ring.material.color.setHex(cfg.ringHex);
+      item.ring.material.opacity = 0.56 * fade * pulse;
+      item.innerRing.scale.setScalar(a.r * (0.85 + 0.1 * Math.sin(this.animTime * 4.2 + i)));
+      item.innerRing.rotation.z = -this.animTime * (a.kind === 'ion' ? 0.9 : 0.45);
+      item.innerRing.material.color.setHex(cfg.outerHex);
+      item.innerRing.material.opacity = 0.46 * fade;
+      if (step > 0 && (a.sparkT -= step) <= 0 && fade > 0.15) {
+        a.sparkT = cfg.sparkRate * (0.8 + Math.random() * 0.45);
+        const ang = Math.random() * Math.PI * 2;
+        const dist = Math.sqrt(Math.random()) * a.r * 0.82;
+        const sx = a.x + Math.cos(ang) * dist;
+        const sz = a.y + Math.sin(ang) * dist;
+        const sgy = this.terrainField ? Math.max(0, this.terrainField.heightAt(sx, sz)) : gy;
+        this.particles?.spawn?.({
+          layer: a.kind === 'ion' ? 'spark' : 'smoke',
+          x: sx, y: sgy + 0.18, z: sz,
+          vx: (Math.random() - 0.5) * (a.kind === 'ion' ? 1.2 : 0.35),
+          vy: a.kind === 'ion' ? (1.4 + Math.random() * 1.8) : (0.55 + Math.random() * 0.75),
+          vz: (Math.random() - 0.5) * (a.kind === 'ion' ? 1.2 : 0.35),
+          life: a.kind === 'ion' ? 0.38 : 1.15,
+          size: a.kind === 'ion' ? 0.18 : 0.28,
+          sizeEnd: a.kind === 'ion' ? 0.03 : 0.72,
+          col0: cfg.emberCol0, col1: cfg.emberCol1,
+          alpha: (a.kind === 'ion' ? 0.92 : 0.48) * fade,
+          drag: 1.5, grav: a.kind === 'ion' ? -1.8 : 0.12,
+        });
+      }
+    }
+    for (let i = this.superAftermaths.length; i < this.superAftermathPool.length; i++) {
+      this.superAftermathPool[i].g.visible = false;
+    }
+  }
+
   _getSuperSpireGeos() {
     if (!this._superSpireGeos) {
       const tag = (geo) => { geo.userData.shared = true; return geo; };
@@ -6846,6 +7001,7 @@ export class Renderer {
     this.syncSmokeClouds();
     this.syncDangerTelegraphs();
     this.syncSuperChargeSpires(w);
+    this.syncSuperAftermaths(w, dt);
     this.syncSupportTethers(w);
     this.syncWildfiresAndWrecks();
     this.syncOreDepletion();
