@@ -54,7 +54,7 @@ export function recordDoctrineChoice(profile, missionId, choice) {
 export function inferPlayerWinStyle(world, side = 'player') {
   if (!world) return 'armor';
   const stats = world.stats?.[side];
-  if ((stats?.superUsed || 0) >= 1) return 'superweapon';
+  if ((stats?.superFired || stats?.superUsed || 0) >= 1) return 'superweapon';
   const units = world.unitsOf(side).filter(u => !u.dead);
   const airN = units.filter(u => UNITS[u.type]?.fly).length;
   const prismN = units.filter(u => u.type === 'prism' || u.type === 'mirage' || u.type === 'vanguard').length;
