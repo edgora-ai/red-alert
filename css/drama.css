@@ -468,6 +468,67 @@ body.tactical-slow #aimBanner { top: 44px; }
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 26px rgba(255, 130, 48, 0.42);
 }
 
+/* V213 右侧紧凑高价值击杀/劫车/断桥/协议战报微胶囊（最多 3 条，点击即定位跳转） */
+#hvFeed {
+  position: absolute;
+  top: 112px;
+  right: 16px;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  max-width: 252px;
+  pointer-events: none;
+}
+#hvFeed[hidden] { display: none; }
+.hv-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 252px;
+  padding: 4px 9px 4px 8px;
+  border-radius: 3px;
+  background: rgba(8, 18, 30, 0.88);
+  border: 1px solid rgba(94, 212, 255, 0.42);
+  border-right: 3px solid #5eeeff;
+  color: #e6f6ff;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.25;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(6px);
+  cursor: pointer;
+  transition: transform .12s, border-color .14s, background .14s;
+  text-align: left;
+}
+.hv-pill:hover {
+  transform: translateX(-2px);
+  background: rgba(14, 32, 52, 0.96);
+  border-color: #ffe074;
+}
+.hv-pill.tone-danger {
+  background: rgba(40, 11, 15, 0.90);
+  border-color: rgba(255, 96, 74, 0.56);
+  border-right-color: #ff604a;
+  color: #ffd0c6;
+}
+.hv-pill.tone-gold {
+  background: rgba(34, 24, 8, 0.90);
+  border-color: rgba(255, 212, 74, 0.58);
+  border-right-color: #ffd858;
+  color: #fff0b8;
+}
+.hv-pill .hv-ico { flex: none; font-size: 12px; }
+.hv-pill .hv-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hv-pill .hv-pin {
+  flex: none;
+  font-size: 9.5px;
+  color: #ffe27a;
+  opacity: 0.85;
+}
+
 /* 战中互动战术三选一浮层（位于底部指挥坞正上方，不暂停战斗） */
 #tacticalPicker {
   position: absolute;

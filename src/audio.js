@@ -1399,6 +1399,14 @@ export class Sound {
         }
         break;
       }
+      case 'hvKill': {
+        // V213: 高价值目标击毁微确认音（主力爆炸声由 boom/killConfirm 负责，此处仅追加清脆高音标记）
+        if (e.killerSide && e.killerSide === this.humanSide) {
+          this.tone({ freq: 1174.6, dur: 0.065, type: 'triangle', gain: 0.075, vary: false });
+          this.tone({ freq: 1568.0, dur: 0.095, type: 'sine', gain: 0.07, delay: 0.055, vary: false });
+        }
+        break;
+      }
       case 'win': this.jingle(true); this.playVoice('victory', { urgent: true }); break;
       case 'lose': this.jingle(false); this.playVoice('defeat', { urgent: true }); break;
     }

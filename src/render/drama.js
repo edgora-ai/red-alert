@@ -1,10 +1,113 @@
 // PR #12 战场戏剧演出控制器：EVA 全息战术通讯窗 + 高光警报横幅 + 战役目标追踪条
 // 自动响应全模式高光事件（Boss 首现红警、首个 Lv3 王牌授勋、超武锁定、战役剧情播报与天象骤变）
 
-import { UNITS } from '../config.js';
+import { BUILDINGS, UNITS } from '../config.js';
 import { isEn, locBossLine, locItemName, locText } from '../i18n.js';
 import { DOCTRINE_PROTOCOLS } from '../sim/doctrines.js';
 import { hasFullVision } from '../sim/visibility.js';
+
+// V213: 高价值战报快讯纯格式化器（严格迷雾校验：未探明黑雾中的敌方事件绝不泄密）
+export function formatHvFeedEntry(e, world, en = false) {
+  if (!e || !e.type) return null;
+  const fullVis = !world || hasFullVision(world);
+  const local = world?.localSide || 'player';
+  const tileFog = (x, y) => {
+    if (!world || !Number.isFinite(x) || !Number.isFinite(y)) return 0;
+    const tx = Math.floor(x), ty = Math.floor(y);
+    return world.inBounds?.(tx, ty) ? (world.fog?.[world.idx(tx, ty)] ?? 0) : 0;
+  };
+  const safeFocus = (x, y, side, color, minFog = 1) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    if (fullVis) return { x, y, color };
+    if (side && world?.allied?.(local, side)) return { x, y, color };
+    return tileFog(x, y) >= minFog ? { x, y, color } : null;
+  };
+  if (e.type === 'hvKill') {
+    const victimAllied = !!(e.victimSide && world?.allied?.(local, e.victimSide));
+    const killerAllied = !!(e.killerSide && world?.allied?.(local, e.killerSide));
+    if (!fullVis && !victimAllied && !killerAllied && tileFog(e.x, e.y) < 1) return null;
+    const def = e.kind === 'building' ? BUILDINGS[e.victimType] : UNITS[e.victimType];
+    const nameZh = def?.name || e.victimType || '高价值目标';
+    const nameEn = locItemName(e.victimType, nameZh, true);
+    const aceTagZh = (e.victimLevel || 0) >= 2 ? 'Lv3 ' : '';
+    const aceTagEn = (e.victimLevel || 0) >= 2 ? 'Lv3 ' : '';
+    const icon = e.kind === 'building' ? '🏛' : (e.victimLevel || 0) >= 2 ? '★' : '☠';
+    const tone = victimAllied ? 'danger' : (killerAllied ? 'gold' : 'ally');
+    const color = tone === 'danger' ? '#ff6452' : '#ffd866';
+    const textZh = victimAllied ? `我方 ${aceTagZh}${nameZh} 损毁` : `击毁 ${aceTagZh}${nameZh}`;
+    const textEn = victimAllied ? `Lost ${aceTagEn}${nameEn}` : `Destroyed ${aceTagEn}${nameEn}`;
+    return {
+      key: `hvKill:${e.victimType}:${e.victimSide}:${Math.round(e.x || 0)}:${Math.round(e.y || 0)}`,
+      icon,
+      tone,
+      textZh,
+      textEn,
+      text: en ? textEn : textZh,
+      focus: safeFocus(e.x, e.y, victimAllied ? e.victimSide : e.killerSide, color, 1),
+    };
+  }
+  if (e.type === 'hijack') {
+    const allied = !!(e.side && world?.allied?.(local, e.side));
+    if (!fullVis && !allied && tileFog(e.x, e.y) < 1) return null;
+    const nameZh = UNITS[e.unitType]?.name || '载具';
+    const nameEn = locItemName(e.unitType, nameZh, true);
+    const textZh = allied ? `劫持敌方 ${nameZh}` : `敌方劫持 ${nameZh}`;
+    const textEn = allied ? `Hijacked ${nameEn}` : `Enemy hijacked ${nameEn}`;
+    return {
+      key: `hijack:${e.unitType}:${Math.round(e.x || 0)}:${Math.round(e.y || 0)}`,
+      icon: '🔧',
+      tone: allied ? 'gold' : 'danger',
+      textZh,
+      textEn,
+      text: en ? textEn : textZh,
+      focus: safeFocus(e.x, e.y, e.side, allied ? '#ffd866' : '#ff6452', 1),
+    };
+  }
+  if (e.type === 'bridgeCollapse') {
+    const textZh = e.drowned > 0 ? `大桥炸毁 · ${e.drowned} 队坠河` : '河谷大桥炸毁';
+    const textEn = e.drowned > 0 ? `Bridge Down · ${e.drowned} Drowned` : 'River Bridge Destroyed';
+    return {
+      key: `bridgeCollapse:${e.bridgeId ?? Math.round(e.x || 0)}`,
+      icon: '💥',
+      tone: 'danger',
+      textZh,
+      textEn,
+      text: en ? textEn : textZh,
+      focus: Number.isFinite(e.x) && Number.isFinite(e.y) ? { x: e.x, y: e.y, color: '#ff6452' } : null,
+    };
+  }
+  if (e.type === 'bridgeRepair') {
+    const textZh = e.rebuilt ? '河谷大桥修复通车' : '河谷大桥已加固';
+    const textEn = e.rebuilt ? 'River Bridge Rebuilt' : 'Bridge Repaired';
+    return {
+      key: `bridgeRepair:${e.bridgeId ?? Math.round(e.x || 0)}`,
+      icon: '🔧',
+      tone: 'ally',
+      textZh,
+      textEn,
+      text: en ? textEn : textZh,
+      focus: Number.isFinite(e.x) && Number.isFinite(e.y) ? { x: e.x, y: e.y, color: '#6df6ff' } : null,
+    };
+  }
+  if (e.type === 'doctrineProtocol') {
+    const allied = !!(e.side && world?.allied?.(local, e.side));
+    if (!fullVis && !allied && tileFog(e.x, e.y) < 1) return null;
+    const spec = Object.values(DOCTRINE_PROTOCOLS).find(p => p.id === e.protocol);
+    if (!spec) return null;
+    const textZh = `${allied ? '' : '敌方 '}${spec.nameZh}`;
+    const textEn = `${allied ? '' : 'Enemy '}${spec.nameEn}`;
+    return {
+      key: `protocol:${spec.id}:${e.side || ''}`,
+      icon: spec.icon || '⚡',
+      tone: allied ? 'gold' : 'danger',
+      textZh,
+      textEn,
+      text: en ? textEn : textZh,
+      focus: safeFocus(e.x, e.y, e.side, allied ? '#ffd866' : '#ff6452', 1),
+    };
+  }
+  return null;
+}
 
 const PORTRAITS = {
   eva: `<svg viewBox="0 0 64 64" aria-hidden="true">
@@ -117,6 +220,8 @@ export class DramaHUD {
     this.comboCountEl = document.getElementById('comboCount');
     this.comboLabelEl = document.getElementById('comboLabel');
     this.comboBountyEl = document.getElementById('comboBounty');
+    this.hvFeedEl = document.getElementById('hvFeed');
+    this._hvItems = [];
     this.commsTtl = 0;
     this.bannerTtl = 0;
     this.comboTtl = 0;
@@ -157,6 +262,53 @@ export class DramaHUD {
     if (this.objEl) this.objEl.hidden = true;
     if (this.bonusEl) { this.bonusEl.hidden = true; this.bonusEl.classList.remove('done'); }
     if (this.comboEl) { this.comboEl.hidden = true; this.comboEl.className = ''; }
+    this._hvItems = [];
+    if (this.hvFeedEl) { this.hvFeedEl.hidden = true; this.hvFeedEl.innerHTML = ''; }
+  }
+
+  pushHvFeed(entry, duration = 5.5) {
+    if (!entry || !this.hvFeedEl) return;
+    const existing = this._hvItems.find(it => it.key === entry.key && it.ttl > duration - 0.5);
+    if (existing) return;
+    this._hvItems.unshift({ ...entry, ttl: duration });
+    if (this._hvItems.length > 3) this._hvItems.length = 3;
+    this._renderHvFeed();
+  }
+
+  _renderHvFeed() {
+    const el = this.hvFeedEl;
+    if (!el) return;
+    if (!this._hvItems.length) {
+      el.hidden = true;
+      el.innerHTML = '';
+      return;
+    }
+    const en = isEn();
+    el.hidden = false;
+    el.innerHTML = '';
+    for (const item of this._hvItems) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `hv-pill tone-${item.tone || 'ally'}`;
+      const ico = document.createElement('span');
+      ico.className = 'hv-ico';
+      ico.textContent = item.icon || '⚡';
+      const txt = document.createElement('span');
+      txt.className = 'hv-txt';
+      txt.textContent = en ? (item.textEn || item.text) : (item.textZh || item.text);
+      btn.append(ico, txt);
+      if (item.focus) {
+        const pin = document.createElement('span');
+        pin.className = 'hv-pin';
+        pin.textContent = '📍';
+        btn.append(pin);
+        btn.title = en ? 'Click to focus camera' : '点击立即跳转定位';
+        btn.onclick = () => this.onFocus?.(item.focus.x, item.focus.y);
+        btn.onmouseenter = () => this.onHoverCoord?.({ x: item.focus.x, y: item.focus.y, color: item.focus.color || '#ffd866' });
+        btn.onmouseleave = () => this.onHoverCoord?.(null);
+      }
+      el.append(btn);
+    }
   }
 
   showEva(payload, duration = 6.2) {
@@ -246,6 +398,7 @@ export class DramaHUD {
       if (this.objTextEl) this.objTextEl.textContent = locText(o.text);
       if (this.bonusEl && o.bonusText) this.bonusEl.textContent = locText(o.bonusText);
     }
+    if (this._hvItems?.length) this._renderHvFeed();
   }
 
   // V209: 严格战争迷雾校验（未探明黑雾中的敌方事件绝不暴露跳转坐标）
@@ -262,7 +415,12 @@ export class DramaHUD {
 
   consumeEvents(events, world) {
     if (!events?.length) return;
+    const en = isEn();
     for (const e of events) {
+      if (e.type === 'hvKill' || e.type === 'hijack' || e.type === 'bridgeCollapse' || e.type === 'bridgeRepair' || e.type === 'doctrineProtocol') {
+        const hv = formatHvFeedEntry(e, world, en);
+        if (hv) this.pushHvFeed(hv);
+      }
       if (e.type === 'eva') {
         const focus = this._safeEventFocus(world, e, '#6df6ff');
         this.showEva(focus ? { ...e, focus } : e);
@@ -399,6 +557,20 @@ export class DramaHUD {
       if (this.comboTtl <= 0 && this.comboEl) {
         this.comboEl.classList.remove('show');
         this.comboEl.hidden = true;
+      }
+    }
+    if (this._hvItems?.length) {
+      let dirty = false;
+      for (let i = this._hvItems.length - 1; i >= 0; i--) {
+        this._hvItems[i].ttl -= dt;
+        if (this._hvItems[i].ttl <= 0) {
+          this._hvItems.splice(i, 1);
+          dirty = true;
+        }
+      }
+      if (dirty) {
+        this._renderHvFeed();
+        if (!this._hvItems.length) this.onHoverCoord?.(null);
       }
     }
   }

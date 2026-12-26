@@ -845,6 +845,30 @@ export function buildAimBannerData(world, game, input = null, en = false) {
     };
   }
 
+  if (game.formationDrag?.slots?.length > 0) {
+    const drag = game.formationDrag;
+    const n = drag.slots.length;
+    const isAttack = drag.mode === 'attackmove';
+    const isArc = !!drag.arc;
+    const title = isAttack && isArc
+      ? (en ? 'FLANK-ARC ATTACK FORMATION' : '包抄弧阵 · 攻击移动')
+      : isArc
+        ? (en ? 'FLANK-ARC FORMATION' : '包抄弧阵展开')
+        : isAttack
+          ? (en ? 'ATTACK-MOVE LINE' : '攻击移动战线')
+          : (en ? 'TACTICAL LINE FORMATION' : '战术横队展开');
+    return {
+      mode: 'formation',
+      icon: isAttack ? '⚔' : isArc ? '⌒' : '➤',
+      tone: isAttack ? 'danger' : isArc ? 'warn' : 'cyan',
+      title,
+      badge: en ? `${n} UNITS` : `${n} 支单位`,
+      hot: isAttack || isArc,
+      hits: n,
+      hint: en ? 'Release Right-Click to Deploy · Ctrl: A-Move · Alt: Flank Arc' : '松开右键部署 · Ctrl 攻移 · Alt 包抄弧阵',
+    };
+  }
+
   if (input?.attackMove) {
     return {
       mode: 'attackmove',
@@ -5102,6 +5126,15 @@ export function layoutTopLeftHud(doc) {
     const comboTop = Math.max(62, rightY);
     comboEl.style.top = `${comboTop}px`;
     tops.comboToast = comboTop;
+    const ch = (comboEl.offsetHeight && comboEl.offsetHeight > 4) ? comboEl.offsetHeight : 44;
+    rightY = comboTop + ch + 8;
+  }
+  // V213: 右侧高价值战报微胶囊 (#hvFeed) 严格顺延排在 #alertStrip / #comboToast 下方
+  const hvFeedEl = doc.getElementById?.('hvFeed');
+  if (hvFeedEl && !hvFeedEl.hidden && hvFeedEl.style) {
+    const hvTop = Math.max(12, rightY);
+    hvFeedEl.style.top = `${hvTop}px`;
+    tops.hvFeed = hvTop;
   }
   // V200: 720p 防撞 #2 — #battleTicker 自动避让左侧 #aceSquadBar / #evaComms 底沿
   const tickerEl = doc.getElementById?.('battleTicker');

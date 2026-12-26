@@ -5885,6 +5885,7 @@ export class Renderer {
       this.disposeModel(this.formationGroup);
       this.formationGroup = null;
       this.formationLine = null;
+      this.formationArcLine = null;
       this.formationArrow = null;
       this.formationSlots = null;
     }
@@ -6325,6 +6326,17 @@ export class Renderer {
       ribbon.rotation.x = -Math.PI / 2;
       ribbon.renderOrder = 7;
 
+      // V213: Alt 包抄弧阵 17 点弧形战线预瞄光带（零每帧分配，原位更新顶点）
+      const arcPos = new Float32Array(17 * 3);
+      const arcGeo = new THREE.BufferGeometry();
+      arcGeo.setAttribute('position', new THREE.BufferAttribute(arcPos, 3));
+      const arcLine = new THREE.Line(
+        arcGeo,
+        new THREE.LineBasicMaterial({ color: 0xffd866, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }),
+      );
+      arcLine.renderOrder = 8;
+      arcLine.visible = false;
+
       // 中心前向朝向大箭头（提示部队展开后的正面迎敌方向）
       const arrowGroup = new THREE.Group();
       const arrowHead = new THREE.Mesh(
@@ -6344,35 +6356,61 @@ export class Renderer {
       arrowGroup.add(arrowHead, arrowShaft);
       arrowGroup.userData = { head: arrowHead, shaft: arrowShaft };
 
-      g.add(ribbon, arrowGroup);
+      g.add(ribbon, arcLine, arrowGroup);
       this.formationGroup = g;
       this.formationLine = ribbon;
+      this.formationArcLine = arcLine;
       this.formationArrow = arrowGroup;
       this.formationSlots = [];
       this.scene.add(g);
     }
 
     const isAttack = drag.mode === 'attackmove';
+    const isArc = !!drag.arc;
     const pulse = 0.85 + 0.15 * Math.sin(this.animTime * 8.5);
     const tierColors = isAttack
       ? [0xff684c, 0xff9f44, 0xffd866, 0xd88cff]
-      : [0x52f7ff, 0x7ee787, 0xffd866, 0xb8a4ff];
-    const lineCol = isAttack ? 0xff6e4a : 0x58f7ff;
+      : isArc
+        ? [0xffd866, 0xffe896, 0x7ef6ff, 0xc8a4ff]
+        : [0x52f7ff, 0x7ee787, 0xffd866, 0xb8a4ff];
+    const lineCol = isAttack ? 0xff6e4a : isArc ? 0xffd866 : 0x58f7ff;
 
-    // 战线基准光带
+    // 战线基准光带（直线横队 / Alt 包抄弧阵弯月线）
     const dx = drag.x1 - drag.x0, dy = drag.y1 - drag.y0;
     const len = Math.max(0.5, Math.hypot(dx, dy));
     const mx = (drag.x0 + drag.x1) * 0.5, my = (drag.y0 + drag.y1) * 0.5;
     const midY = groundAt(mx, my) + 0.11;
-    this.formationLine.position.set(mx, midY, my);
-    this.formationLine.scale.set(len, 1, 1);
-    this.formationLine.rotation.z = Math.atan2(-dy, dx);
-    this.formationLine.material.color.setHex(lineCol);
-    this.formationLine.material.opacity = 0.52 * pulse;
+    if (isArc && this.formationArcLine) {
+      const fx = Math.cos(drag.facing ?? 0), fy = Math.sin(drag.facing ?? 0);
+      const bow = Math.min(2.6, Math.max(0.75, len * 0.24));
+      const attr = this.formationArcLine.geometry.attributes.position;
+      for (let i = 0; i < 17; i++) {
+        const u = i / 16;
+        const s = u * 2 - 1;
+        const curve = (s * s - 0.5) * bow;
+        const px = drag.x0 + dx * u + fx * curve;
+        const py = drag.y0 + dy * u + fy * curve;
+        attr.setXYZ(i, px, groundAt(px, py) + 0.14, py);
+      }
+      attr.needsUpdate = true;
+      this.formationArcLine.material.color.setHex(lineCol);
+      this.formationArcLine.material.opacity = 0.88 * pulse;
+      this.formationArcLine.visible = true;
+      this.formationLine.visible = false;
+    } else {
+      if (this.formationArcLine) this.formationArcLine.visible = false;
+      this.formationLine.visible = true;
+      this.formationLine.position.set(mx, midY, my);
+      this.formationLine.scale.set(len, 1, 1);
+      this.formationLine.rotation.z = Math.atan2(-dy, dx);
+      this.formationLine.material.color.setHex(lineCol);
+      this.formationLine.material.opacity = 0.52 * pulse;
+    }
 
     // 中心朝向箭头
     this.formationArrow.position.set(mx, midY + 0.02, my);
     this.formationArrow.rotation.y = -(drag.facing ?? 0);
+    this.formationArrow.scale.setScalar(isArc ? 1.22 : 1.0);
     this.formationArrow.userData.head.material.color.setHex(lineCol);
     this.formationArrow.userData.shaft.material.color.setHex(lineCol);
     this.formationArrow.userData.head.material.opacity = 0.88 * pulse;

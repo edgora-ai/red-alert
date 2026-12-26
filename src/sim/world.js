@@ -347,6 +347,20 @@ export class World {
     });
     const isEpic = (e.kind === 'unit' && ['titan', 'apoc', 'kirov', 'carrier', 'prism'].includes(e.type))
       || (e.kind === 'building' && (e.type === 'yard' || e.type === 'npower'));
+    const isHvKill = (e.kind === 'unit' && ((e.level || 0) >= 2 || ['vanguard', 'volkov', 'falcon', 'titan', 'apoc', 'kirov', 'gunship', 'carrier', 'mcv'].includes(e.type)))
+      || (e.kind === 'building' && ['yard', 'factory', 'radar', 'npower'].includes(e.type));
+    if (isHvKill) {
+      this.events.push({
+        type: 'hvKill',
+        kind: e.kind,
+        victimType: e.type,
+        victimSide: e.side,
+        victimLevel: e.level || 0,
+        killerSide: killer?.side || null,
+        x: e.x,
+        y: e.y,
+      });
+    }
     const boomKind = isNuke ? 'nuke' : e.kind === 'building' ? 'building' : fly ? 'air' : heavy ? 'heavyTank' : 'unit';
     this.events.push({ type: 'boom', big: e.kind === 'building' || fly || heavy, epic: isEpic, kind: boomKind, x: e.x, y: e.y });
     if (isEpic) {
