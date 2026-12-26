@@ -1,6 +1,6 @@
 // 输入：框选、命令下发、相机控制（平移/旋转/缩放）、快捷键、编队
 
-import { T, UNITS, BUILDINGS, RIFT, POWERS, HERO_SKILLS, UNIT_SKILLS, TICK_RATE } from '../config.js';
+import { T, UNITS, BUILDINGS, WEAPONS, RIFT, POWERS, HERO_SKILLS, UNIT_SKILLS, TICK_RATE } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
 import { bridgeAt } from '../sim/terrainOps.js';
@@ -36,6 +36,7 @@ export class Input {
     this.keys = new Set();
     this.attackMove = false;
     this.reverseMode = false;
+    this.forceFireMode = false;
     this.groups = {};
     this.camBookmarks = {};
     if (game) game.camBookmarks = this.camBookmarks;
@@ -381,6 +382,16 @@ export class Input {
         if (!e.shiftKey) { this.reverseMode = false; this.updateCursorState(); }
         return;
       }
+      // V128 Alt+G 强制炮击地面模式：左键点击任意坐标持续轰炸（清雷/焚林/逼出隐身伏兵）
+      if (this.forceFireMode) {
+        const ids = this.selectedUnits().filter(u => u.weapon && !WEAPONS[u.weapon]?.airOnly).map(u => u.id);
+        if (ids.length) {
+          w.issueCommand(me, { type: 'forceFire', ids, x: t.x, y: t.y, queued: e.shiftKey });
+          this.game.markers.push({ x: t.x, y: t.y, type: 'attack', ttl: 30, max: 30 });
+        }
+        if (!e.shiftKey) { this.forceFireMode = false; this.updateCursorState(); }
+        return;
+      }
       this.dragStart = { x: px, y: py, shift: e.shiftKey };
     } else if (e.button === 2) {
       if (this.superTarget) { this._clearSuperTarget(); this.updateCursorState(); return; }
@@ -388,6 +399,7 @@ export class Input {
       if (this.attackMove && !e.shiftKey) { this.attackMove = false; this.updateCursorState(); return; }
       if (this.patrolMode && !e.shiftKey) { this.patrolMode = false; this.updateCursorState(); return; }
       if (this.reverseMode && !e.shiftKey) { this.reverseMode = false; this.updateCursorState(); return; }
+      if (this.forceFireMode && !e.shiftKey) { this.forceFireMode = false; this.updateCursorState(); return; }
       const units = this.selectedUnits();
       if (!units.length || w.observing || w.replaying) {
         this.rightCommand(t.x, t.y, e.shiftKey);
@@ -487,6 +499,16 @@ export class Input {
         w.issueCommand(me, { type: 'reverse', ids: uIds, x: wx, y: wy, queued: !!mods.shift });
         this.game.markers.push({ x: wx, y: wy, type: 'move', ttl: 30, max: 30 });
         if (!mods.shift) { this.reverseMode = false; this.updateCursorState(); }
+        return true;
+      }
+    }
+    if (this.forceFireMode) {
+      const uIds = this.selectedUnits().filter(u => u.weapon && !WEAPONS[u.weapon]?.airOnly).map(u => u.id);
+      if (uIds.length) {
+        this.game.userPlay = true;
+        w.issueCommand(me, { type: 'forceFire', ids: uIds, x: wx, y: wy, queued: !!mods.shift });
+        this.game.markers.push({ x: wx, y: wy, type: 'attack', ttl: 30, max: 30 });
+        if (!mods.shift) { this.forceFireMode = false; this.updateCursorState(); }
         return true;
       }
     }
@@ -976,7 +998,7 @@ export class Input {
     const finger = e.touches[0];
     const { clientX: x, clientY: y } = finger;
     // 第一指也可能是双指手势的开头，落点类命令只能在松手时执行。
-    const targeting = this.game.blinkTarget || this.game.novaTarget || this.game.powerTarget || this.superTarget || this.attackMove || this.patrolMode || this.reverseMode;
+    const targeting = this.game.blinkTarget || this.game.novaTarget || this.game.powerTarget || this.superTarget || this.attackMove || this.patrolMode || this.reverseMode || this.forceFireMode;
     let build = null;
     const me = this.world.localSide;
     if (!targeting && this.world.sides[me]?.placing) {
@@ -1203,6 +1225,19 @@ export class Input {
           }
           this._lastHarvKeyT = nowH;
           this.sound?.play?.({ type: 'select', heavy: true });
+        }
+        e.preventDefault?.();
+        return;
+      }
+      // V128 Alt+G 强制炮击地面模式（经典红警盲炸树林/烟雾/雷场/桥梁）
+      if (e.altKey && (k === 'g' || e.code === 'KeyG') && !this.world.observing && !this.world.replaying) {
+        const groundShooters = this.selectedUnits().filter(u => u.weapon && !WEAPONS[u.weapon]?.airOnly);
+        if (groundShooters.length) {
+          this.forceFireMode = !this.forceFireMode;
+          this.attackMove = false;
+          this.patrolMode = false;
+          this.reverseMode = false;
+          this.updateCursorState();
         }
         e.preventDefault?.();
         return;
@@ -1511,6 +1546,7 @@ export class Input {
           this.setPowerTarget(null);
           this.patrolMode = false;
           this.reverseMode = false;
+          this.forceFireMode = false;
           if (typeof document !== 'undefined') document.getElementById('settings')?.classList.add('hidden'); // 顺手收起设置面板
           break;
         case ' ': { // V121 空格：智能空间去重多线警报环（2.2s 内连按依次巡检不同战区，超时回到最新热点）
@@ -1707,10 +1743,10 @@ export class Input {
   updateCursorState() {
     const armed = this.selectedUnits().some(u => u.weapon);
     const intentCur = this.game.smartIntent?.cursor;
-    const attacking = this.superTarget || this.attackMove || this.patrolMode || (armed && this.hoverEnemy) || intentCur === 'attack';
+    const attacking = this.superTarget || this.attackMove || this.patrolMode || this.forceFireMode || (armed && this.hoverEnemy) || intentCur === 'attack';
     this.cv.classList.toggle('cursor-attack', !!attacking);
     this.cv.classList.toggle('cursor-super', !!this.superTarget || !!this.game.powerTarget || this.game.blinkTarget || this.game.novaTarget || intentCur === 'special');
-    if (this.game) this.game.aimCursor = !!(this.attackMove || this.patrolMode || this.reverseMode);
+    if (this.game) this.game.aimCursor = !!(this.attackMove || this.patrolMode || this.reverseMode || this.forceFireMode);
   }
 
   updateCamera(dt) {

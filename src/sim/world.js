@@ -443,6 +443,7 @@ export class World {
       case 'ping': return issuePing(this, side, cmd.kind, cmd.x, cmd.y);
       case 'transfer': return transferCredits(this, side, cmd.toSide, cmd.amount);
       case 'attack': return this.cmdAttack(side, cmd.ids, cmd.targetId, cmd.queued);
+      case 'forceFire': return this.cmdForceFire(side, cmd.ids, cmd.x, cmd.y, cmd.queued);
       case 'turretFocus': return this.cmdTurretFocus(side, cmd.ids, cmd.targetId);
       case 'attackBridge': return this.cmdAttackBridge(side, cmd.ids, cmd.bridgeId, cmd.queued);
       case 'harvest': return this.cmdHarvest(side, cmd.ids, cmd.x, cmd.y, cmd.queued);
@@ -873,6 +874,11 @@ export class World {
       return true;
     }
     if (nx.type === 'patrol') { u.order = nx; u.targetId = null; this.setPath(u, nx.x2, nx.y2); return true; }
+    if (nx.type === 'forceFire') {
+      u.order = { type: 'forceFire', x: nx.x, y: nx.y };
+      u.targetId = null; u.path = null; u.repathCd = 0;
+      return true;
+    }
     if (nx.type === 'guard' || nx.type === 'hold') { u.order = nx; u.path = null; u.targetId = null; return true; }
     if (nx.type === 'escort') {
       const vip = this.entities.get(nx.targetId);
@@ -1005,6 +1011,42 @@ export class World {
       this.messages.push({ side, text: '🎯 防御塔已锁定集火目标', ttl: 75 });
     }
     return locked > 0;
+  }
+
+  // V128 经典红警强制炮击地面（Alt+G）：无视视野盲炸烟雾/树林伏兵、引爆敌方雷场与油料堆、炸出战术弹坑掩体
+  cmdForceFire(side, ids, x, y, queued = false) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+    const tx = clamp(x, 1, this.w - 1);
+    const ty = clamp(y, 1, this.h - 1);
+    const sentIds = [];
+    for (const id of ids || []) {
+      const u = this.entities.get(id);
+      if (!u || u.kind !== 'unit' || u.side !== side || u.dead || !u.weapon) continue;
+      const w = WEAPONS[u.weapon];
+      if (!w || w.airOnly) continue;
+      if (queued && u.order && u.order.type !== 'idle') {
+        this.queueOrder(u, { type: 'forceFire', x: tx, y: ty });
+        sentIds.push(u.id);
+        continue;
+      }
+      u.oq = [];
+      u.order = { type: 'forceFire', x: tx, y: ty };
+      u.targetId = null;
+      u.repathCd = 0;
+      const effRange = effectiveRange(u, w, this);
+      if (u.sieged) {
+        if (dist(u.x, u.y, tx, ty) <= effRange) { u.path = null; sentIds.push(u.id); continue; }
+        u.sieged = false;
+      }
+      if (dist(u.x, u.y, tx, ty) > effRange) this.setPath(u, tx, ty);
+      else u.path = null;
+      sentIds.push(u.id);
+    }
+    if (sentIds.length && side === this.humanSide) {
+      this.events.push({ type: 'move', heavy: this.idsHeavy(sentIds), unitClass: this.idsVoiceClass(sentIds) });
+      this.messages.push({ side, text: `💣 ${sentIds.length} 支火力单位开始强制炮击目标坐标（按 S 停止）`, ttl: 95 });
+    }
+    return sentIds.length > 0;
   }
 
   cmdAttackBridge(side, ids, bridgeId, queued = false) {

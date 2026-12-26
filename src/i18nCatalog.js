@@ -800,6 +800,8 @@ export function translateZhToEn(text) {
   const mArmyIdle = text.match(/^⚔ 已全选 (\d+) 支空闲待命作战单位$/);
   if (mArmyIdle) return `⚔ Selected ${mArmyIdle[1]} idle reserve combat unit(s)`;
   if (text === 'ℹ 当前无空闲作战部队待命') return 'ℹ No idle combat reserves available';
+  const mForceFire = text.match(/^💣 (\d+) 支火力单位开始强制炮击目标坐标（按 S 停止）$/);
+  if (mForceFire) return `💣 ${mForceFire[1]} unit(s) bombarding target ground (press [S] to stop)`;
   const mLowPwrHog = text.match(/^电力不足！缺口 (\d+)（需求(\d+)\/供应(\d+)），耗电大头：(.+?)（-(\d+)）——补电厂恢复$/);
   if (mLowPwrHog) return `⚠ Low Power -${mLowPwrHog[1]} (${mLowPwrHog[2]}/${mLowPwrHog[3]}) · Top drain: ${enItemByZh(mLowPwrHog[4])} (-${mLowPwrHog[5]}) — build Power Plant!`;
   const mLowPwr = text.match(/^电力不足！缺口 (\d+)（需求(\d+)\/供应(\d+)）——补电厂恢复$/);
