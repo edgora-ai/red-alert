@@ -955,6 +955,9 @@ export function buildAimBannerData(world, game, input = null, en = false) {
     const syn = computePlacementSynergy(world, me, placing, mt?.tx, mt?.ty);
     const valid = syn ? syn.valid : (!mt || world.canPlace(me, placing, mt.tx, mt.ty));
     const tags = [];
+    if (syn?.hostileTurrets?.length) {
+      tags.push(en ? `⚠ Under Enemy Fire ×${syn.hostileTurrets.length}` : `⚠ 敌塔射程覆盖 ×${syn.hostileTurrets.length}`);
+    }
     if (syn?.prismLinks?.length) {
       tags.push(en ? `✦ Relay ×${syn.prismLinks.length} (+${syn.prismBonusPct}%)` : `✦ 串联×${syn.prismLinks.length}(+${syn.prismBonusPct}%)`);
     }
@@ -977,16 +980,17 @@ export function buildAimBannerData(world, game, input = null, en = false) {
       tags.push(en ? `⚡ +${syn.power.delta} (${syn.power.newDemand}/${syn.power.newSupply})` : `⚡ +${syn.power.delta}(${syn.power.newDemand}/${syn.power.newSupply})`);
     }
     const powerWarn = !!(valid && syn?.power?.willLow && syn.power.delta < 0);
+    const threatWarn = !!(valid && syn?.hostileTurrets?.length);
     const badge = !valid
       ? (en ? 'SITE BLOCKED' : '区域受阻不可建')
       : (tags.length ? tags.slice(0, 2).join(' · ') : (en ? 'VALID SITE' : '可落基 · 左键建造'));
     return {
       mode: 'place',
-      icon: '🏗',
-      tone: !valid ? 'danger' : (powerWarn ? 'warn' : 'ok'),
+      icon: threatWarn ? '⚠️' : '🏗',
+      tone: !valid ? 'danger' : ((threatWarn || powerWarn) ? 'warn' : 'ok'),
       title: en ? `DEPLOY · ${bName}` : `选址部署 · ${bName}`,
       badge,
-      hot: !valid || powerWarn,
+      hot: !valid || threatWarn || powerWarn,
       hits: syn?.prismLinks?.length || 0,
       hint: en ? 'Left-Click Green Grid · [L] Quick-Place · Right-Click Cancel' : '左键点击绿色网格落基 · [L] 基地快建 · 右键取消',
     };

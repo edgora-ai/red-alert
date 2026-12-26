@@ -613,6 +613,22 @@ export function computePlacementSynergy(world, side, item, tx, ty) {
     }
   }
 
+  // 6. V236 严守迷雾：检测该建筑落点是否暴露在可见敌方对地防御塔射程火力网内
+  const hostileTurrets = [];
+  if (hasTile) {
+    const footprintPad = Math.max(def.w || 2, def.h || 2) * 0.35;
+    for (const e of world.entities.values()) {
+      if (e.dead || e.kind !== 'building' || !world.hostile(side, e.side) || !visibleToPlayer(world, e)) continue;
+      if (!e.weapon || !WEAPONS[e.weapon] || WEAPONS[e.weapon].airOnly) continue;
+      const rng = effectiveRange(e, WEAPONS[e.weapon], world);
+      const d = Math.hypot(e.x - cx, e.y - cy);
+      if (d <= rng + footprintPad) {
+        hostileTurrets.push({ id: e.id, x: e.x, y: e.y, type: e.type, range: +rng.toFixed(2), d: +d.toFixed(1) });
+      }
+    }
+    hostileTurrets.sort((a, b) => a.d - b.d || (a.id - b.id));
+  }
+
   return {
     valid,
     cx,
@@ -623,6 +639,8 @@ export function computePlacementSynergy(world, side, item, tx, ty) {
     prismBonusPct: prismLinks.length * 40,
     oreLink,
     overchargeLinks,
+    hostileTurrets,
+    underEnemyFire: hostileTurrets.length > 0,
   };
 }
 

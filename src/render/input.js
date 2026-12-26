@@ -163,6 +163,34 @@ export class Input {
     return true;
   }
 
+  // V237 Alt+M 选中载兵气垫登陆艇或驻军战术堡垒（默认优先满载两栖登陆艇，无艇时退选驻军堡垒；Shift+Alt+M 全选两者，连按聚焦重心便于一键按 D 抢滩/撤离）
+  selectLoadedTransportsAndBunkers(includeAll = false, panCamera = false) {
+    const w = this.world;
+    if (!w || w.observing || w.replaying || w.winner) return [];
+    const me = w.localSide;
+    const transports = w.unitsOf(me)
+      .filter(u => !u.dead && (UNITS[u.type]?.transportCap || 0) > 0 && (u.cargo?.length || 0) > 0)
+      .sort((a, b) => a.id - b.id);
+    const bunkers = w.buildingsOf(me)
+      .filter(b => !b.dead && (BUILDINGS[b.type]?.garrisonCap || 0) > 0 && (b.garrison?.length || 0) > 0)
+      .sort((a, b) => a.id - b.id);
+    const picked = includeAll ? [...transports, ...bunkers] : (transports.length ? transports : bunkers);
+    if (!picked.length) return [];
+    this.clearTabPool?.();
+    this.game.selection = new Set(picked.map(e => e.id));
+    this.game.userPlay = true;
+    const cx = picked.reduce((s, e) => s + e.x, 0) / picked.length;
+    const cy = picked.reduce((s, e) => s + e.y, 0) / picked.length;
+    if (panCamera && this.cam) {
+      this.game.userCam = true;
+      this.cam.x = cx;
+      this.cam.y = cy;
+    }
+    this.game.minimap?.pingFocus?.(cx, cy, '#57e8ff');
+    this.sound?.play?.({ type: 'select', heavy: true });
+    return picked;
+  }
+
   // V233 Alt+L 战略地标巡检宏操（油井/科技卫星站/野战医院/桥梁维修屋/前沿补给站）：优先定位未占领的中立或敌控可见地标，Shift+Alt+L 仅筛选未占领地标
   cycleStrategicLandmarks(uncapturedOnly = false) {
     const w = this.world;
@@ -1573,6 +1601,15 @@ export class Input {
       // V233 Alt+L 战略地标巡检（中立油井/科技卫星站/野战医院/桥梁维修屋优先，Shift+Alt+L 专看未占领地标；支持观战/回放）
       if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'l' || e.code === 'KeyL')) {
         this.cycleStrategicLandmarks(!!e.shiftKey);
+        e.preventDefault?.();
+        return;
+      }
+      // V237 Alt+M 一键选中载兵登陆艇 / 驻军堡垒（连按聚焦，Shift+Alt+M 全选登陆艇+驻军堡垒，配合 D 瞬时抢滩/撤离）
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'm' || e.code === 'KeyM') && !this.world.observing && !this.world.replaying) {
+        const now = performance.now();
+        const dbl = (now - (this._lastCargoKeyT || 0)) < 420;
+        this._lastCargoKeyT = now;
+        this.selectLoadedTransportsAndBunkers(!!e.shiftKey, dbl || !!e.shiftKey);
         e.preventDefault?.();
         return;
       }

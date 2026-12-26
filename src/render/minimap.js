@@ -279,6 +279,25 @@ export function resolveMinimapHoverLabel(world, wx, wy, en = isEn()) {
   return null;
 }
 
+// V235 纯函数：收集小地图战略跨河大桥状态（完好 intact / 危桥 damaged <55% HP / 断桥 broken，严格遵守战争迷雾）
+export function collectMinimapBridgeStates(w) {
+  const out = [];
+  if (!w || !Array.isArray(w.bridges)) return out;
+  const fullVis = hasFullVision(w);
+  for (const br of w.bridges) {
+    const yStart = br.yStart ?? 44;
+    const yEnd = br.yEnd ?? 51;
+    const bx = Math.floor(br.x);
+    const by = Math.floor((yStart + yEnd) / 2);
+    const explored = fullVis || (w.inBounds?.(bx, by) && (w.fog?.[w.idx(bx, by)] ?? 0) >= 1);
+    if (!explored) continue;
+    const hpPct = br.broken ? 0 : (br.maxHp > 0 ? Math.max(0, Math.min(1, br.hp / br.maxHp)) : 1);
+    const status = br.broken ? 'broken' : (br.destructible && hpPct < 0.55 ? 'damaged' : 'intact');
+    out.push({ id: br.id, x: br.x, yStart, yEnd, width: br.width || 5, status, hpPct });
+  }
+  return out;
+}
+
 // V166 纯函数：格式化小地图超级武器打击剩余落点秒数标签（零 DOM 依赖）
 export function formatStrikeMinimapEta(st) {
   if (!st) return null;
@@ -481,6 +500,42 @@ export class Minimap {
       ctx.fillStyle = '#ffd27a';
       ctx.textBaseline = 'top';
       ctx.fillText(lbl, bx + 3.5, by + 2);
+      ctx.restore();
+    }
+
+    // V235: 战略跨河大桥小地图实时战损/断桥态势覆盖层（完好/危桥闪橙/断桥红✕，严格遵守战争迷雾）
+    const mmBridges = collectMinimapBridgeStates(w);
+    if (mmBridges.length) {
+      const pulse = 0.55 + 0.45 * Math.sin(performance.now() * 0.008);
+      ctx.save();
+      for (const b of mmBridges) {
+        const bw = Math.max(4, b.width * s * 0.92);
+        const bx = b.x * s - bw / 2;
+        const by0 = b.yStart * s;
+        const bh = Math.max(6, (b.yEnd - b.yStart) * s);
+        const midX = b.x * s, midY = by0 + bh / 2;
+        if (b.status === 'broken') {
+          // 断桥：南北残端桥墩 + 鲜红 ✕ 路阻标记
+          ctx.fillStyle = 'rgba(130, 62, 54, 0.85)';
+          ctx.fillRect(bx, by0, bw, Math.max(2, bh * 0.22));
+          ctx.fillRect(bx, by0 + bh - Math.max(2, bh * 0.22), bw, Math.max(2, bh * 0.22));
+          ctx.strokeStyle = `rgba(255, 86, 78, ${(0.72 + 0.28 * pulse).toFixed(2)})`;
+          ctx.lineWidth = 1.65;
+          const xr = Math.max(3.2, bw * 0.55);
+          ctx.beginPath();
+          ctx.moveTo(midX - xr, midY - xr); ctx.lineTo(midX + xr, midY + xr);
+          ctx.moveTo(midX + xr, midY - xr); ctx.lineTo(midX - xr, midY + xr);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = b.status === 'damaged'
+            ? `rgba(255, 174, 58, ${(0.72 + 0.28 * pulse).toFixed(2)})`
+            : 'rgba(218, 200, 152, 0.92)';
+          ctx.fillRect(bx, by0, bw, bh);
+          ctx.strokeStyle = b.status === 'damaged' ? '#ff5e48' : 'rgba(18, 30, 42, 0.85)';
+          ctx.lineWidth = 0.95;
+          ctx.strokeRect(bx, by0, bw, bh);
+        }
+      }
       ctx.restore();
     }
 

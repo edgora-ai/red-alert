@@ -76,6 +76,7 @@ export const PRO_CHORD_SHORTCUTS = [
   { keys: 'Alt+B', zh: '轮询多基地建造厂 / 基地车 (切建造页)', en: 'Cycle ConYards & MCVs (Build Tab)' },
   { keys: 'Alt+T', zh: '全选防线炮塔 (+Shift 受损/离线塔)', en: 'Select Turrets (+Shift Damaged/Off)' },
   { keys: 'Alt+L', zh: '轮询战略地标 (+Shift 未占领)', en: 'Cycle Landmarks (+Shift Uncaptured)' },
+  { keys: 'Alt+M', zh: '选中载兵艇/驻军堡垒 (+Shift 全选)', en: 'Loaded Transports/Bunkers (+Shift All)' },
   { keys: ', / Alt+F', zh: '轮询空闲产线 (+Shift+Alt 全产线)', en: 'Idle Producer (+Shift All)' },
   { keys: 'F6 / O', zh: '实时科技树 / 高空战略视角', en: 'Tech Tree / Strategic Zoom' },
   { keys: 'F9 / Shift+F9', zh: '战局快存 / 快速读档', en: 'Quick-Save / Quick-Load' },
