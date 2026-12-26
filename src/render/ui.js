@@ -2736,6 +2736,9 @@ export class UI {
     const data = ent ? buildHoverCardData(this.world, ent, isEn(), selUnits) : null;
     el.hidden = !data;
     if (!data) { this._hoverSig = ''; return; }
+    // V87 新手特训卡 (#onboardCard) 可见时自动停靠画布右下角，杜绝左下角层级遮挡
+    const obEl = typeof document !== 'undefined' ? document.getElementById('onboardCard') : null;
+    el.classList.toggle('dock-right', !!(obEl && !obEl.hidden));
     const sig = `${ent.id}:${data.hpText}:${data.shieldPct ?? ''}:${data.tags.map(t => t.text).join(',')}:${data.matchup?.label ?? ''}:${data.note}`;
     if (this._hoverSig === sig) return;
     this._hoverSig = sig;
