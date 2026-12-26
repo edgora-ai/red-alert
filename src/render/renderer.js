@@ -390,10 +390,10 @@ export function computeBattleDamageTrailSpec(e) {
       kind: 'airBurn',
       critical,
       heavy,
-      interval: critical ? 0.065 : 0.12,
-      smokeSize: heavy ? 0.36 : 0.22,
-      flameSize: heavy ? 0.28 : 0.16,
-      flameChance: critical ? 0.88 : 0.45,
+      interval: critical ? 0.055 : 0.11,
+      smokeSize: heavy ? 0.64 : 0.38,
+      flameSize: heavy ? 0.52 : 0.32,
+      flameChance: critical ? 0.94 : 0.60,
     };
   }
   if (e.kind === 'building') {
@@ -404,10 +404,10 @@ export function computeBattleDamageTrailSpec(e) {
       kind: 'bldBurn',
       critical,
       heavy,
-      interval: critical ? 0.08 : 0.16,
-      smokeSize: heavy ? 0.40 : 0.26,
-      flameSize: critical ? 0.30 : 0.20,
-      flameChance: critical ? 0.90 : 0.55,
+      interval: critical ? 0.065 : 0.14,
+      smokeSize: heavy ? 0.68 : 0.44,
+      flameSize: critical ? 0.54 : 0.34,
+      flameChance: critical ? 0.95 : 0.68,
     };
   }
   return null;
@@ -2573,49 +2573,50 @@ export class Renderer {
       if (dmgTrail && (rec.dmgTrailT = (rec.dmgTrailT ?? 0.08) - dt) <= 0) {
         rec.dmgTrailT = dmgTrail.interval * (0.8 + Math.random() * 0.4);
         if (dmgTrail.kind === 'airBurn') {
-          const offsets = dmgTrail.heavy && dmgTrail.critical ? [-0.42, 0.42] : [0];
+          const offsets = dmgTrail.heavy && dmgTrail.critical ? [-0.62, 0.62] : [0];
           const sx = -Math.sin(e.dir || 0), sz = Math.cos(e.dir || 0);
+          const airLift = dmgTrail.heavy ? 0.78 : 0.36;
           for (const lat of offsets) {
-            const px = e.x - Math.cos(e.dir || 0) * 0.45 + sx * lat;
-            const pz = e.y - Math.sin(e.dir || 0) * 0.45 + sz * lat;
+            const px = e.x - Math.cos(e.dir || 0) * (dmgTrail.heavy ? 0.75 : 0.4) + sx * lat;
+            const pz = e.y - Math.sin(e.dir || 0) * (dmgTrail.heavy ? 0.75 : 0.4) + sz * lat;
             this.particles?.spawn?.({
-              layer: 'smoke', x: px, y: gy + 0.06, z: pz,
-              vx: -Math.cos(e.dir || 0) * 0.8 + (Math.random() - 0.5) * 0.35,
-              vy: 0.35 + Math.random() * 0.25,
-              vz: -Math.sin(e.dir || 0) * 0.8 + (Math.random() - 0.5) * 0.35,
-              life: 0.85, size: dmgTrail.smokeSize, sizeEnd: dmgTrail.smokeSize * 2.4,
-              col0: 0x2b2622, col1: 0x12100e, alpha: dmgTrail.critical ? 0.72 : 0.54,
+              layer: 'smoke', x: px, y: gy + airLift, z: pz,
+              vx: -Math.cos(e.dir || 0) * 0.95 + (Math.random() - 0.5) * 0.45,
+              vy: 0.55 + Math.random() * 0.35,
+              vz: -Math.sin(e.dir || 0) * 0.95 + (Math.random() - 0.5) * 0.45,
+              life: 1.15, size: dmgTrail.smokeSize, sizeEnd: dmgTrail.smokeSize * 2.4,
+              col0: 0x302924, col1: 0x100e0c, alpha: dmgTrail.critical ? 0.84 : 0.62,
             });
             if (Math.random() < dmgTrail.flameChance) {
               this.particles?.spawn?.({
-                layer: 'add', x: px, y: gy + 0.04, z: pz,
-                vx: -Math.cos(e.dir || 0) * 0.45, vy: 0.45 + Math.random() * 0.35, vz: -Math.sin(e.dir || 0) * 0.45,
-                life: 0.28, size: dmgTrail.flameSize, sizeEnd: 0.04,
-                col0: 0xfff0a0, col1: 0xff4614, alpha: 0.94,
+                layer: 'add', x: px, y: gy + airLift - 0.08, z: pz,
+                vx: -Math.cos(e.dir || 0) * 0.45, vy: 0.68 + Math.random() * 0.45, vz: -Math.sin(e.dir || 0) * 0.45,
+                life: 0.42, size: dmgTrail.flameSize, sizeEnd: 0.08,
+                col0: 0xfff4a8, col1: 0xff3c0c, alpha: 0.98,
               });
               this.particles?.spawn?.({
-                layer: 'spark', x: px, y: gy, z: pz,
-                vx: (Math.random() - 0.5) * 1.1, vy: -0.6 - Math.random() * 0.8, vz: (Math.random() - 0.5) * 1.1,
-                life: 0.46, size: 0.11, sizeEnd: 0.02, col0: 0xffe488, col1: 0xff4210, alpha: 0.95, grav: -6.0,
+                layer: 'spark', x: px, y: gy + airLift * 0.6, z: pz,
+                vx: (Math.random() - 0.5) * 1.4, vy: -0.7 - Math.random() * 0.9, vz: (Math.random() - 0.5) * 1.4,
+                life: 0.54, size: 0.15, sizeEnd: 0.03, col0: 0xffe896, col1: 0xff3c0a, alpha: 0.96, grav: -5.8,
               });
             }
           }
         } else {
-          const rx = e.x + (Math.random() - 0.5) * (e.w || 2) * 0.42;
-          const rz = e.y + (Math.random() - 0.5) * (e.h || 2) * 0.42;
-          const ry = groundY + rec.topY * 0.68;
+          const rx = e.x + (Math.random() - 0.5) * (e.w || 2) * 0.46;
+          const rz = e.y + (Math.random() - 0.5) * (e.h || 2) * 0.46;
+          const ry = groundY + rec.topY + 0.16;
           this.particles?.spawn?.({
-            layer: 'smoke', x: rx, y: ry + 0.14, z: rz,
-            vx: (Math.random() - 0.5) * 0.28, vy: 1.05 + Math.random() * 0.55, vz: (Math.random() - 0.5) * 0.28,
-            life: 1.05, size: dmgTrail.smokeSize, sizeEnd: dmgTrail.smokeSize * 2.5,
-            col0: 0x2a2420, col1: 0x100e0c, alpha: dmgTrail.critical ? 0.68 : 0.50,
+            layer: 'smoke', x: rx, y: ry + 0.18, z: rz,
+            vx: (Math.random() - 0.5) * 0.35, vy: 1.25 + Math.random() * 0.65, vz: (Math.random() - 0.5) * 0.35,
+            life: 1.30, size: dmgTrail.smokeSize, sizeEnd: dmgTrail.smokeSize * 2.5,
+            col0: 0x2e2620, col1: 0x0e0c0a, alpha: dmgTrail.critical ? 0.80 : 0.58,
           });
           if (Math.random() < dmgTrail.flameChance) {
             this.particles?.spawn?.({
               layer: 'add', x: rx, y: ry, z: rz,
-              vx: (Math.random() - 0.5) * 0.24, vy: 0.95 + Math.random() * 0.55, vz: (Math.random() - 0.5) * 0.24,
-              life: 0.34, size: dmgTrail.flameSize, sizeEnd: 0.05,
-              col0: 0xfff2a8, col1: 0xff3e10, alpha: 0.92,
+              vx: (Math.random() - 0.5) * 0.30, vy: 1.15 + Math.random() * 0.60, vz: (Math.random() - 0.5) * 0.30,
+              life: 0.46, size: dmgTrail.flameSize, sizeEnd: 0.08,
+              col0: 0xfff5b0, col1: 0xff360a, alpha: 0.96,
             });
           }
         }

@@ -70,7 +70,7 @@ export function formatSeatStatusLine(world, side, en = false) {
     const combatN = units.filter(u => !u.dead && u.type !== 'harvester' && u.type !== 'mcv').length;
     const harvN = units.filter(u => !u.dead && u.type === 'harvester').length;
     const swReady = hasSuper && !world.noSuperweapons && (world.superCd?.[side] ?? 0) <= 0;
-    intel = ` · ${tier} · ⚔${combatN} · ⛏${harvN}${swReady ? (en ? ' · ⚡SW' : ' · ⚡超武') : ''}`;
+    intel = ` · ${tier} · ⚔${combatN}${swReady ? (en ? ' · ⚡SW' : ' · ⚡超武') : ''} · ⛏${harvN}`;
   }
   return `${relation}${pTag}${out ? (en ? ' · OUT' : ' · 出局') : ''}${intel}${score} · ${en ? 'Kills' : '击毁'} ${stats.kills}`;
 }
@@ -122,7 +122,7 @@ export class Scoreboard {
     this.board.innerHTML = '<header></header>' + world.seats.map(seat =>
       `<div class="roster-item"><button data-side="${seat.side}" style="--paint:${PAINTS[seat.color].color}"><strong>${escapeHtml(seatName(seat, world))}</strong><span>${en ? `T${seat.team}` : `${seat.team} 队`}</span><small></small></button><button class="ally-aid-btn" data-aid="${seat.side}" hidden title="${en ? 'Send $500 war funds to this teammate' : '划拨 $500 应急军费援助该队友'}">+$500</button></div>`).join('')
       + '<footer class="roster-theater" style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(120,210,255,.16);font-size:11px;color:#9cc7e6;text-align:center"></footer>';
-    this.footer = this.board.querySelector('.roster-theater');
+    this.footer = this.board.querySelector?.('.roster-theater') || null;
     this.rows = [...this.board.querySelectorAll('button[data-side]')];
     this.aidBtns = [...this.board.querySelectorAll('button[data-aid]')].filter(b => b.dataset?.aid);
     for (const row of this.rows) row.onclick = () => input.focusSeat(row.dataset.side);
