@@ -385,7 +385,7 @@ export function buildTimelineChartHtml(world, myTeam, rivalTeam, en = isEn(), me
 export function buildPosterPayload(world, { en = isEn(), replayCode = '' } = {}) {
   const focusSide = world.humanSide || world.seats?.[0]?.side || world.localSide || 'player';
   const focusSeat = world.sides?.[focusSide] || world.seats?.[0];
-  const ps = world.stats?.[focusSide] || { kills: 0, lost: 0, killsValue: 0, mined: 0, built: 0 };
+  const ps = world.stats?.[focusSide] || { kills: 0, lost: 0, killsValue: 0, mined: 0, built: 0, spent: 0 };
   const won = !world.humanSide ? world.winner !== 'draw' : world.winner === world.teamOf(world.humanSide);
   const state = world.winner === 'draw' ? 'draw' : (!world.humanSide || won ? 'win' : 'lose');
   const rank = computeMatchRank(world, en);
@@ -410,6 +410,7 @@ export function buildPosterPayload(world, { en = isEn(), replayCode = '' } = {})
   const myTeam = teamTotals.get(focusSeat?.team) || [...teamTotals.values()][0] || { team: 'A', color: '#45b7ff' };
   const rivalTeam = [...teamTotals.values()].filter(t => t.team !== myTeam.team).sort((a, b) => b.killsValue - a.killsValue)[0] || { team: 'B', color: '#ff6054' };
   const kdText = ps.lost > 0 ? (ps.kills / ps.lost).toFixed(2) : `${ps.kills}.0`;
+  const tradeEffPct = (ps.spent || 0) > 0 ? Math.round(((ps.killsValue || 0) * 100) / ps.spent) : 0;
   const mvpRaw = pickMatchMvp(world);
   const mvp = mvpRaw ? {
     name: mvpRaw.persona ? (en ? mvpRaw.persona.en : mvpRaw.persona.zh) : (en ? (mvpRaw.nameEn || mvpRaw.callsignEn || 'Veteran') : (mvpRaw.nameZh || mvpRaw.callsignZh || '战地老兵')),
@@ -428,10 +429,17 @@ export function buildPosterPayload(world, { en = isEn(), replayCode = '' } = {})
     mutatorsLine: mutLabels,
     duration: clock(world.tickCount || 0),
     rank,
+    tradeEffPct,
     kpis: [
       { label: en ? 'DURATION' : '作战时长', value: clock(world.tickCount || 0), sub: mapLabel },
       { label: en ? 'KILLS / LOSSES' : '击毁 / 战损', value: `${ps.kills} / ${ps.lost}`, sub: `K/D ${kdText}` },
-      { label: en ? 'DESTROYED VALUE' : '总击毁价值', value: `$${(ps.killsValue || 0).toLocaleString()}`, sub: en ? 'Combat Output' : '火力压制估值' },
+      {
+        label: en ? 'DESTROYED VALUE' : '总击毁价值',
+        value: `$${(ps.killsValue || 0).toLocaleString()}`,
+        sub: tradeEffPct > 0
+          ? (en ? `Trade Eff ${tradeEffPct}%` : `战损转化 ${tradeEffPct}%`)
+          : (en ? 'Combat Output' : '火力压制估值'),
+      },
       { label: en ? 'ORE HARVESTED' : '累计采矿军费', value: `$${(ps.mined || 0).toLocaleString()}`, sub: en ? `${ps.built || 0} Built` : `建造 ${ps.built || 0} 项` },
     ],
     myTeam,
@@ -686,6 +694,7 @@ export function resultTable(world, metric = 'army') {
   const focusSeat = world.sides[focusSide] || world.seats[0];
   const ps = world.stats[focusSide] || { kills: 0, lost: 0, killsValue: 0, mined: 0, built: 0 };
   const kdText = ps.lost > 0 ? (ps.kills / ps.lost).toFixed(2) : `${ps.kills}.0`;
+  const tradeEffPct = (ps.spent || 0) > 0 ? Math.round(((ps.killsValue || 0) * 100) / ps.spent) : 0;
 
   // 聚合我方阵营 vs 最强对手阵营数据，生成直观双边对比条
   const teamTotals = new Map();

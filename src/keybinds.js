@@ -61,6 +61,22 @@ export const KEYBIND_META = [
   { id: 'tabTech', zh: '切至科技页', en: 'Tech Tab' },
 ];
 
+// V148 进阶指挥组合键速查表（只读展示于自定义快捷键弹窗底部，中英双语零残留）
+export const PRO_CHORD_SHORTCUTS = [
+  { keys: 'Alt+A / Y', zh: '全选作战部队 (+Shift 空闲兵)', en: 'All Combat (+Shift Idle)' },
+  { keys: 'Alt+E', zh: '全选空天作战机群', en: 'Select Air Wing' },
+  { keys: 'Alt+S', zh: '全选火炮/潜行/工兵特种群', en: 'Siege & Specialists' },
+  { keys: 'Alt+I', zh: '全选全部采矿车', en: 'All Harvesters' },
+  { keys: 'Alt+G', zh: '强制炮击地面（逼隐/排雷）', en: 'Force-Fire Ground' },
+  { keys: 'Alt+H', zh: '静默停火开关（潜行伏击）', en: 'Toggle Hold-Fire' },
+  { keys: 'Alt+U / U', zh: '紧急减载 / 单建筑断电', en: 'Grid Shed / Power Off' },
+  { keys: 'Alt+R', zh: '残血倒车撤修 (+Shift 全基地修)', en: 'Retreat Repair (+Shift Base)' },
+  { keys: ', / Alt+F', zh: '轮询空闲产线 (+Shift+Alt 全产线)', en: 'Idle Producer (+Shift All)' },
+  { keys: 'F6 / O', zh: '实时科技树 / 高空战略视角', en: 'Tech Tree / Strategic Zoom' },
+  { keys: 'F9 / Shift+F9', zh: '战局快存 / 快速读档', en: 'Quick-Save / Quick-Load' },
+  { keys: '[ / ]', zh: '回放高光时刻上下跳转', en: 'Replay Highlight Prev/Next' },
+];
+
 const VALID_KEY_RE = /^[a-z0-9]$/;
 const RESERVED_KEYS = new Set(['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'q', 'e', 'z', 'u', 'm', 'i', 'j', 'l', 'y', 'o']);
 

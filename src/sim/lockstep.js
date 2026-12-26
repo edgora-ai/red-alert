@@ -42,6 +42,7 @@ export function computeWorldHash(world) {
   }
   const ents = [...world.entities.values()].sort((a, b) => a.id - b.id);
   mixInt(ents.length);
+  mixInt(world.mines?.length || 0);
   for (const e of ents) {
     mixInt(e.id);
     mixStr(e.side);
@@ -49,6 +50,8 @@ export function computeWorldHash(world) {
     mixInt(Math.round(e.x * 1000));
     mixInt(Math.round(e.y * 1000));
     mixInt(Math.round(e.hp * 100));
+    mixInt((e.poweredOff ? 1 : 0) | (e.holdFire ? 2 : 0) | ((e.queue?.length || 0) << 4));
+    if (e.focusTargetId != null) mixInt(e.focusTargetId);
   }
   return (h >>> 0).toString(16).toUpperCase().padStart(8, '0');
 }
