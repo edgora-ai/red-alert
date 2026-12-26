@@ -492,10 +492,21 @@ export class Input {
     const buildings = this.selectedBuildings();
     if (!units.length && !buildings.length) return;
 
-    // 只选中生产建筑：右键批量设集结点（右键友军单位=动态跟随增援，右键矿区=矿车分矿集结，Shift/A+右键=攻击移动突击集结）
+    // 只选中建筑：V112 防御塔右键敌军/易爆油罐手动锁定集火；生产建筑右键批量设集结点
     if (!units.length && buildings.length) {
       let set = 0;
       const rallyTarget = this.pickAt(wx, wy);
+      const turrets = buildings.filter(b => b.weapon);
+      const isHostileTarget = rallyTarget && !rallyTarget.dead
+        && (w.hostile(me, rallyTarget.side) || (rallyTarget.kind === 'building' && BUILDINGS[rallyTarget.type]?.explosiveTrap));
+      if (turrets.length && isHostileTarget) {
+        const locked = w.issueCommand(me, { type: 'turretFocus', ids: turrets.map(b => b.id), targetId: rallyTarget.id });
+        if (locked) {
+          this.game.markers.push({ x: rallyTarget.x, y: rallyTarget.y, type: 'attack', ttl: 30, max: 30 });
+          if (this.attackMove) { this.attackMove = false; this.updateCursorState(); }
+          return;
+        }
+      }
       const followUnit = rallyTarget && rallyTarget.kind === 'unit' && !rallyTarget.dead && w.allied(me, rallyTarget.side) ? rallyTarget : null;
       const isOreRally = !followUnit && w.tileAt(Math.floor(wx), Math.floor(wy)) === T.ORE;
       const isAssault = !!(queued || this.attackMove || followUnit);
@@ -1244,10 +1255,24 @@ export class Input {
             return;
           }
           case 'superweapon': this.startSuperTarget(); this.updateCursorState(); return;
-          case 'stop': w.issueCommand(w.localSide, { type: 'stop', ids }); this.updateCursorState(); return;
+          case 'stop': w.issueCommand(w.localSide, { type: 'stop', ids: [...ids, ...this.selectedBuildings().map(b => b.id)] }); this.updateCursorState(); return;
           case 'deploy': {
             const allIds = [...ids, ...this.selectedBuildings().map(b => b.id)];
             w.issueCommand(w.localSide, { type: 'deploy', ids: allIds });
+            // V111 基地车展开 / 建造厂打包后自动无缝切选新实体，避免玩家二次框选
+            if (allIds.length) {
+              const idSet = new Set(allIds);
+              for (const ent of w.entities.values()) {
+                if (ent.side !== w.localSide || ent.dead) continue;
+                if ((ent._repackedFrom != null && idSet.has(ent._repackedFrom))
+                  || (ent._unpackedFrom != null && idSet.has(ent._unpackedFrom))) {
+                  this.game.selection.delete(ent._repackedFrom ?? ent._unpackedFrom);
+                  this.game.selection.add(ent.id);
+                  delete ent._repackedFrom;
+                  delete ent._unpackedFrom;
+                }
+              }
+            }
             this.updateCursorState();
             return;
           }

@@ -428,6 +428,13 @@ window.addEventListener('error', () => {
   <div id="main">
     <div id="canvasWrap">
       <canvas id="game"></canvas>
+      <div id="glContextBanner" hidden role="alert">
+        <div class="gl-banner-card">
+          <strong id="glBannerTitle">⚠ 图形上下文已中断，正在恢复 3D 渲染…</strong>
+          <p id="glBannerDesc">已自动暂停战局防止丢帧。若数秒后未恢复，可点击重新加载。</p>
+          <button id="glReloadBtn" type="button">重新加载战区</button>
+        </div>
+      </div>
       <div id="edgeDangerPulse" aria-hidden="true"></div>
       <div id="campaignObj" hidden aria-live="polite">
         <span id="objAct"></span>
@@ -711,6 +718,7 @@ window.addEventListener('error', () => {
       <div id="statsGrid"></div>
       <div class="debrief-actions">
         <button id="nextMissionBtn" hidden>进入下一幕 →</button>
+        <button id="rewindTurnBtn" type="button" hidden>⚡ 回到转折点重战</button>
         <button id="watchReplayBtn" type="button" hidden>🎬 观看本局回放</button>
         <button id="copyReplayBtn" type="button" hidden>📋 复制录像码</button>
         <button id="exportPosterBtn" type="button">📸 导出战报图</button>

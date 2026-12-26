@@ -1000,13 +1000,21 @@
   background: linear-gradient(180deg, rgba(8, 19, 32, 0.82), rgba(7, 17, 29, 0.98) 26%);
   border-top: 1px solid rgba(94, 186, 232, 0.24);
 }
-#nextMissionBtn, #restartBtn, #backBtn, #watchReplayBtn, #copyReplayBtn, #exportPosterBtn {
+#nextMissionBtn, #rewindTurnBtn, #restartBtn, #backBtn, #watchReplayBtn, #copyReplayBtn, #exportPosterBtn {
   font-family: var(--font-display);
   font-weight: 700;
   white-space: nowrap;
   clip-path: var(--chamfer-sm);
   cursor: pointer;
 }
+#rewindTurnBtn {
+  padding: 8px 14px; font-size: 13px; letter-spacing: 0.04em; border: none;
+  color: #16181d;
+  background: linear-gradient(110deg, #ffcb52, #ff7f2a);
+  box-shadow: 0 0 18px rgba(255, 168, 48, 0.34);
+}
+#rewindTurnBtn:hover { filter: brightness(1.12); }
+#rewindTurnBtn[hidden] { display: none; }
 #nextMissionBtn {
   padding: 8px 16px; font-size: 13px; letter-spacing: 0.06em; border: none;
   color: #16181d;
@@ -2547,6 +2555,55 @@ body.colorblind-mode .sel-micro-tile.tone-crit .smt-bar i { background: #ff7b1c;
 @media (prefers-reduced-motion: reduce) {
   #edgeDangerPulse.active { animation: none; opacity: 0.5; }
 }
+
+/* V114 WebGL 上下文丢失/恢复横幅 */
+#glContextBanner {
+  position: absolute;
+  inset: 0;
+  z-index: 48;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(6, 12, 20, 0.78);
+  backdrop-filter: blur(6px);
+}
+#glContextBanner[hidden] { display: none; }
+.gl-banner-card {
+  max-width: 420px;
+  padding: 20px 24px;
+  text-align: center;
+  background: linear-gradient(180deg, rgba(16, 29, 44, 0.96), rgba(9, 17, 28, 0.98));
+  border: 1px solid rgba(255, 168, 56, 0.55);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.58), 0 0 24px rgba(255, 138, 42, 0.22);
+  clip-path: var(--chamfer-md);
+}
+.gl-banner-card strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  color: #ffd166;
+  margin-bottom: 8px;
+}
+.gl-banner-card p {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #cbe0f0;
+}
+#glReloadBtn {
+  padding: 7px 18px;
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #16181d;
+  background: linear-gradient(110deg, #ffd866, #ff9632);
+  border: none;
+  clip-path: var(--chamfer-sm);
+  cursor: pointer;
+}
+#glReloadBtn:hover { filter: brightness(1.1); }
 
 /* V110 多槽位战局存档管理与指挥官档案备份条 */
 .save-slots {

@@ -61,8 +61,12 @@ export const I18N = {
     importReplayBtn: '播放分享码',
     replayCodePlaceholder: '粘贴 FW1:... 战局录像分享码',
     watchReplayBtn: '🎬 观看本局回放',
+    rewindTurnBtn: '⚡ 回到转折点重战',
     copyReplayBtn: '📋 复制录像码',
     exportPosterBtn: '📸 导出战报图',
+    glBannerTitle: '⚠ 图形上下文已中断，正在恢复 3D 渲染…',
+    glBannerDesc: '已自动暂停战局防止丢帧。若数秒后未恢复，可点击重新加载。',
+    glReloadBtn: '重新加载战区',
     rpActionBtn: '⚔ 跳至激战',
     rpTakeoverBtn: '⚡ 接管实战',
     rpCopyBtn: '📋 分享码',
@@ -275,8 +279,12 @@ export const I18N = {
     importReplayBtn: 'LOAD CODE',
     replayCodePlaceholder: 'Paste FW1:... replay share code',
     watchReplayBtn: '🎬 WATCH REPLAY',
+    rewindTurnBtn: '⚡ REWIND TURNING POINT',
     copyReplayBtn: '📋 COPY CODE',
     exportPosterBtn: '📸 EXPORT PNG',
+    glBannerTitle: '⚠ WebGL Context Interrupted — Recovering 3D Renderer…',
+    glBannerDesc: 'Match automatically paused to protect state. Reload if recovery does not finish shortly.',
+    glReloadBtn: 'RELOAD THEATER',
     rpActionBtn: '⚔ ACTION',
     rpTakeoverBtn: '⚡ TAKE COMMAND',
     rpCopyBtn: '📋 SHARE',
@@ -510,7 +518,7 @@ export function locDiffName(diffKey, fallback = '') {
 }
 
 export function locArmor(armor) {
-  if (!isEn()) return { light: '轻甲', heavy: '重甲', air: '空中' }[armor] || armor;
+  if (!isEn()) return { light: '轻甲', heavy: '重甲', air: '空中', building: '建筑' }[armor] || armor;
   return EN_ARMOR[armor] || armor;
 }
 
@@ -779,8 +787,12 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   const rcInp = doc.getElementById('replayCodeInput');
   if (rcInp) rcInp.placeholder = d.replayCodePlaceholder;
   setText(doc.getElementById('watchReplayBtn'), d.watchReplayBtn);
+  setText(doc.getElementById('rewindTurnBtn'), d.rewindTurnBtn);
   setText(doc.getElementById('copyReplayBtn'), d.copyReplayBtn);
   setText(doc.getElementById('exportPosterBtn'), d.exportPosterBtn);
+  setText(doc.getElementById('glBannerTitle'), d.glBannerTitle);
+  setText(doc.getElementById('glBannerDesc'), d.glBannerDesc);
+  setText(doc.getElementById('glReloadBtn'), d.glReloadBtn);
   setText(doc.getElementById('prologueSpotTag'), d.prologueSpotTag);
   setText(doc.getElementById('prologueSpotTitle'), d.prologueSpotTitle);
   setText(doc.getElementById('prologueSpotGo'), d.prologueSpotGo);

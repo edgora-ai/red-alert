@@ -421,6 +421,7 @@ export class World {
       case 'ping': return issuePing(this, side, cmd.kind, cmd.x, cmd.y);
       case 'transfer': return transferCredits(this, side, cmd.toSide, cmd.amount);
       case 'attack': return this.cmdAttack(side, cmd.ids, cmd.targetId, cmd.queued);
+      case 'turretFocus': return this.cmdTurretFocus(side, cmd.ids, cmd.targetId);
       case 'attackBridge': return this.cmdAttackBridge(side, cmd.ids, cmd.bridgeId, cmd.queued);
       case 'harvest': return this.cmdHarvest(side, cmd.ids, cmd.x, cmd.y, cmd.queued);
       case 'capture': return this.cmdCapture(side, cmd.ids, cmd.targetId, cmd.queued);
@@ -898,6 +899,30 @@ export class World {
     if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids), unitClass: this.idsVoiceClass(ids) });
   }
 
+  // V112 经典红警防御塔手动点名集火（选定光棱/激光/磁暴/轨炮/防空塔右键敌军强制锁定优先目标）
+  cmdTurretFocus(side, ids, targetId) {
+    const t = this.entities.get(targetId);
+    if (!t || t.dead) return false;
+    const isTrap = t.kind === 'building' && !!BUILDINGS[t.type]?.explosiveTrap;
+    if (!this.hostile(side, t.side) && !isTrap) return false;
+    const isAir = !!this.unitDef(t)?.fly;
+    let locked = 0;
+    for (const id of ids || []) {
+      const b = this.entities.get(id);
+      if (!b || b.kind !== 'building' || b.side !== side || b.dead || !b.weapon) continue;
+      const w = WEAPONS[b.weapon];
+      if (!w || !canTargetLayer(w, isAir)) continue;
+      b.focusTargetId = t.id;
+      b.targetId = t.id;
+      locked++;
+    }
+    if (locked > 0 && side === this.humanSide) {
+      this.events.push({ type: 'turretLock' });
+      this.messages.push({ side, text: '🎯 防御塔已锁定集火目标', ttl: 75 });
+    }
+    return locked > 0;
+  }
+
   cmdAttackBridge(side, ids, bridgeId, queued = false) {
     const br = bridgeById(this, bridgeId);
     if (!br || !br.destructible || br.broken) return false;
@@ -1069,6 +1094,49 @@ export class World {
         this.cmdToggleLoop(side, [u.id]);
         continue;
       }
+      // V111 经典红警：建造厂按 [D] 重新打包为机动基地车（MCV），保留血量比例并退还排产/待放费用！
+      if (u.kind === 'building' && u.type === 'yard') {
+        const yards = this.buildingsOf(side).filter(b => b.type === 'yard');
+        if (this.rift && yards.length <= 1) {
+          if (side === this.humanSide) {
+            this.messages.push({ side, text: '星核模式需保留至少一座建造厂用于白隼复活', ttl: 90 });
+            this.events.push({ type: 'error' });
+          }
+          continue;
+        }
+        // 退还建造厂当前生产队列与（若为最后一座建造厂时的）待放置建筑费用
+        for (const qItem of u.queue || []) {
+          this.credits[side] = (this.credits[side] || 0) + (BUILDINGS[qItem]?.cost || 0);
+        }
+        u.queue = [];
+        u.prog = 0;
+        if (yards.length <= 1 && this.sides[side]?.placing) {
+          const pItem = this.sides[side].placing;
+          this.credits[side] = (this.credits[side] || 0) + (BUILDINGS[pItem]?.cost || 0);
+          this.sides[side].placing = null;
+        }
+        for (let dy = 0; dy < u.h; dy++) {
+          for (let dx = 0; dx < u.w; dx++) {
+            const ci = this.idx(u.tx + dx, u.ty + dy);
+            if (this.bgrid[ci] === u.id) this.bgrid[ci] = -1;
+          }
+        }
+        const hpRatio = u.hp / Math.max(1, u.maxHp);
+        const cx = u.x, cy = u.y;
+        const oldId = u.id;
+        this.entities.delete(u.id);
+        const mcv = this.addUnit(side, 'mcv', cx, cy);
+        mcv.hp = Math.max(1, Math.min(mcv.maxHp, Math.round(mcv.maxHp * hpRatio)));
+        mcv._repackedFrom = oldId;
+        this.terrainVersion++;
+        updatePower(this);
+        this.fx.push({ type: 'pulse', side, x: cx, y: cy, r: 1.85, ttl: 16, max: 16 });
+        if (side === this.humanSide) {
+          this.events.push({ type: 'siege', x: cx, y: cy });
+          this.messages.push({ side, text: '🚛 建造厂已打包为机动基地车！可转移至新矿区后按 D 重新展开', ttl: 130 });
+        }
+        continue;
+      }
       if (u.kind === 'unit' && u.cargo?.length) {
         unloadTransport(this, side, u, false);
         continue;
@@ -1120,8 +1188,12 @@ export class World {
         const alt = nearestOpen(this, Math.floor(v.x), Math.floor(v.y), 6);
         if (alt) { v.x = alt.x + 0.5; v.y = alt.y + 0.5; v.path = null; }
       }
+      const hpRatio = u.hp / Math.max(1, u.maxHp);
+      const oldId = u.id;
       this.entities.delete(u.id);
       const nb = this.addBuilding(side, deploys, tx, ty);
+      nb.hp = Math.max(1, Math.min(nb.maxHp, Math.round(nb.maxHp * hpRatio)));
+      nb._unpackedFrom = oldId;
       nb.buildAnim = nb.maxBuildAnim = 24;
       this.fx.push({ type: 'buildUnfold', x: nb.x, y: nb.y, w: nb.w, h: nb.h, side, ttl: 24, max: 24 });
       if (side === this.humanSide) this.events.push({ type: 'place' });
@@ -1131,7 +1203,15 @@ export class World {
   cmdStop(side, ids) {
     for (const id of ids) {
       const u = this.entities.get(id);
-      if (!u || u.kind !== 'unit' || u.side !== side || u.dead) continue;
+      if (!u || u.side !== side || u.dead) continue;
+      if (u.kind === 'building') {
+        if (u.weapon) {
+          u.focusTargetId = null;
+          u.targetId = null;
+        }
+        continue;
+      }
+      if (u.kind !== 'unit') continue;
       u.oq = []; // 停止=清空队列
       u.order = { type: 'idle' };
       u.path = null; u.targetId = null;

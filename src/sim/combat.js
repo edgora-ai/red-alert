@@ -108,6 +108,28 @@ export function updateCombat(world, e) {
 
   // 索敌：防御塔扫武器射程；单位按姿态扫（攻击移动/巡逻用视野，固守只看射程，警戒看锚点 8 格）
   const effRange = effectiveRange(e, w, world);
+
+  // V112 防御塔手动集火锁定：优先级高于自动索敌；目标死亡/转阵营/逃出射程+4.5格时自动解绑
+  if (e.kind === 'building' && e.focusTargetId != null) {
+    const ft = world.entities.get(e.focusTargetId);
+    const ftTrap = ft?.kind === 'building' && !!BUILDINGS[ft.type]?.explosiveTrap;
+    const ftDef = ft ? world.unitDef(ft) : null;
+    const ftAir = !!ftDef?.fly;
+    const ftDist = ft ? dist(e.x, e.y, ft.x, ft.y) : Infinity;
+    if (!ft || ft.dead || (!world.hostile(e.side, ft.side) && !ftTrap) || !canTargetLayer(w, ftAir) || ftDist > effRange + 4.5) {
+      e.focusTargetId = null;
+    } else if (ftDist <= effRange) {
+      let ftHidden = !!(ftDef?.stealth && !(ft.cloak > 0) && ftDist > ECON.cloak.near);
+      if (!ftHidden && ft.kind === 'unit' && !ftAir && ftDist > SMOKE_RULES.visionDist && isInSmoke(world, ft.x, ft.y)) {
+        ftHidden = !(world.scans || []).some(sc => world.allied(sc.side, e.side) && dist(ft.x, ft.y, sc.x, sc.y) <= sc.r);
+      }
+      if (!ftHidden) {
+        target = ft;
+        e.targetId = ft.id;
+      }
+    }
+  }
+
   if (!target && --e.scanCd <= 0) {
     e.scanCd = 10;
     const o = e.order?.type;
@@ -149,8 +171,8 @@ export function updateCombat(world, e) {
 
   e.dir = Math.atan2(target.y - e.y, target.x - e.x);
   if (e.cooldown > 0) return;
-  // V75 自动防溢出集火：非手动点名(attack)时，若当前目标已被在途炮弹/导弹锁定必杀，立即转火射程内其他存活敌军，杜绝 10 炮齐射残血杂兵
-  if (e.order?.type !== 'attack' && w.projSpeed > 0) {
+  // V75 自动防溢出集火：非手动点名(attack/turretFocus)时，若当前目标已被在途炮弹/导弹锁定必杀，立即转火射程内其他存活敌军，杜绝 10 炮齐射残血杂兵
+  if (e.order?.type !== 'attack' && e.focusTargetId == null && w.projSpeed > 0) {
     const inDmg = getIncomingDamageMap(world);
     const effHp = target.hp + (target.shield || 0);
     if ((inDmg.get(target.id) || 0) >= effHp) {
@@ -192,7 +214,8 @@ export function canTargetLayer(weapon, airborne) {
 
 function canEngage(world, e, w, target, slack = 1) {
   const isTrap = target.kind === 'building' && !!BUILDINGS[target.type]?.explosiveTrap;
-  if (!world.hostile(e.side, target.side) && !(isTrap && e.targetId === target.id && e.order?.type === 'attack')) return false;
+  const manualTrap = isTrap && ((e.targetId === target.id && e.order?.type === 'attack') || (e.kind === 'building' && e.focusTargetId === target.id));
+  if (!world.hostile(e.side, target.side) && !manualTrap) return false;
   if (!canTargetLayer(w, world.unitDef(target)?.fly)) return false;
   return dist(e.x, e.y, target.x, target.y) <= effectiveRange(e, w, world) * slack;
 }

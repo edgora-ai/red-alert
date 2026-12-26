@@ -430,6 +430,12 @@ export class Renderer {
     this.renderer.shadowMap.enabled = this.quality.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.NoToneMapping; // 色调映射在后处理里做 ACES
+    // V114: WebGL 上下文丢失/恢复守护（自动暂停战局并展示恢复横幅，恢复后无缝续播）
+    this.contextLost = false;
+    this._onContextLost = e => this.handleContextLost(e);
+    this._onContextRestored = () => this.handleContextRestored();
+    this.cv?.addEventListener?.('webglcontextlost', this._onContextLost, false);
+    this.cv?.addEventListener?.('webglcontextrestored', this._onContextRestored, false);
 
     this.scene = new THREE.Scene();
     this.unitBatches = new UnitBatches(this.scene, this.contactTex);
@@ -1663,7 +1669,12 @@ export class Renderer {
     if (!w.observing && this.game?.selection?.size) {
       for (const sid of this.game.selection) {
         const su = w.entities.get(sid);
-        if (!su || su.dead || su.kind !== 'unit' || su.side !== w.localSide) continue;
+        if (!su || su.dead || su.side !== w.localSide) continue;
+        if (su.kind === 'building') {
+          if (su.weapon && su.focusTargetId != null) focusTargets.add(su.focusTargetId);
+          continue;
+        }
+        if (su.kind !== 'unit') continue;
         if ((su.order?.type === 'attack' || su.order?.type === 'hijack') && su.order.targetId != null) focusTargets.add(su.order.targetId);
         const sdef = UNITS[su.type];
         if (sdef?.inf && !sdef.capture) selHasGarrisonInf = true;
@@ -6557,8 +6568,11 @@ export class Renderer {
     let sig = '';
     for (const id of game.selection) {
       const e = w.entities.get(id);
-      if (e && e.kind === 'unit' && e.side === w.localSide && !e.dead) {
+      if (!e || e.side !== w.localSide || e.dead) continue;
+      if (e.kind === 'unit') {
         sig += `${id}:${e.order?.type || ''}:${e.order?.reverse ? 1 : 0}:${e.order?.targetId ?? ''}:${e.oq?.length || 0};`;
+      } else if (e.kind === 'building' && e.weapon && e.focusTargetId != null) {
+        sig += `${id}:tf:${e.focusTargetId};`;
       }
     }
     const dirty = sig !== this._qLastSig;
@@ -6646,7 +6660,20 @@ export class Renderer {
     };
     for (const id of game.selection) {
       const e = w.entities.get(id);
-      if (!e || e.kind !== 'unit' || e.side !== w.localSide || e.dead) continue;
+      if (!e || e.side !== w.localSide || e.dead) continue;
+      // V112 选中防御塔手动集火锁定时，绘制猩红激光锁敌连线与目标信标
+      if (e.kind === 'building') {
+        if (e.weapon && e.focusTargetId != null) {
+          const ft = w.entities.get(e.focusTargetId);
+          if (ft && !ft.dead && visibleToPlayer(w, ft)) {
+            const st = this._qStyles.attack;
+            acquireLine(samplePathCoords([{ x: e.x, y: e.y }, { x: ft.x, y: ft.y }], 0.20), st.line);
+            addBeacon({ x: ft.x, y: ft.y }, st.wp, 1.25);
+          }
+        }
+        continue;
+      }
+      if (e.kind !== 'unit') continue;
       // 固守/警戒画锚点圈（蓝=固守 / 琥珀=警戒，贴合高地地形）
       if (e.order?.type === 'hold' || e.order?.type === 'guard') {
         acquireRing(e.order.x, groundAt(e.order.x, e.order.y) + 0.10, e.order.y, e.order.type === 'hold' ? this._qHoldMat : this._qGuardMat, 2.6);
@@ -7709,8 +7736,35 @@ export class Renderer {
     return url;
   }
 
+  // ---------- V114 WebGL 上下文丢失/恢复守护 ----------
+  handleContextLost(e) {
+    e?.preventDefault?.();
+    if (this.contextLost) return;
+    this.contextLost = true;
+    if (this.game) {
+      this.game._pausedBeforeGlLoss = !!this.game.paused;
+      this.game.paused = true;
+    }
+    const banner = typeof document !== 'undefined' ? document.getElementById('glContextBanner') : null;
+    if (banner) banner.hidden = false;
+  }
+
+  handleContextRestored() {
+    this.contextLost = false;
+    const banner = typeof document !== 'undefined' ? document.getElementById('glContextBanner') : null;
+    if (banner) banner.hidden = true;
+    if (this.game && this.game._pausedBeforeGlLoss !== undefined) {
+      this.game.paused = this.game._pausedBeforeGlLoss;
+      delete this.game._pausedBeforeGlLoss;
+    }
+    if (this.renderer?.shadowMap) this.renderer.shadowMap.needsUpdate = true;
+    this.lastFogTick = -1;
+    try { this.resize?.(); } catch (_) { /* noop */ }
+  }
+
   // ---------- 主渲染 ----------
   render() {
+    if (this.contextLost) return;
     const now = performance.now();
     this.frameDt = Math.min(0.1, (now - this.lastT) / 1000);
     this.lastT = now;

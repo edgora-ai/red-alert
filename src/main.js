@@ -34,7 +34,7 @@ import { Minimap } from './render/minimap.js';
 import { Input } from './render/input.js';
 import { UI, describeMode } from './render/ui.js';
 import { buildTechTreeHtml } from './render/techTree.js';
-import { exportBattlePosterPng } from './render/scoreboard.js';
+import { exportBattlePosterPng, computeTurningPointRewindTick } from './render/scoreboard.js';
 import { showDeployment } from './render/deployment.js';
 import { waitTerrainAssets } from './render/terrain.js';
 import { preloadModels } from './render/assetLoader.js';
@@ -643,6 +643,36 @@ window.addEventListener('keydown', e => {
   if (e.key === 'F1') { e.preventDefault(); techTreePanel?.classList.add('hidden'); manual.classList.toggle('hidden'); }
   if (e.key === 'F6') { e.preventDefault(); toggleTechTree(); }
 });
+// V114: 战后结算键盘快捷流（Enter 再来一局 / R 回到转折点重战 / Esc 返回部署）
+window.addEventListener('keydown', e => {
+  if (!game.started || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (document.querySelector('dialog[open]')) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  const ov = document.getElementById('overlay');
+  if (!ov || ov.classList.contains('hidden')) return;
+  const helpEl = document.getElementById('helpPanel');
+  const treeEl = document.getElementById('techTreePanel');
+  if ((helpEl && !helpEl.classList.contains('hidden')) || (treeEl && !treeEl.classList.contains('hidden'))) return;
+  const key = (e.key || '').toLowerCase();
+  if (key === 'enter') {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    document.getElementById('restartBtn')?.click();
+  } else if (key === 'r') {
+    const rwBtn = document.getElementById('rewindTurnBtn');
+    if (rwBtn && !rwBtn.hidden) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      rwBtn.click();
+    }
+  } else if (key === 'escape') {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    document.getElementById('backBtn')?.click();
+  }
+});
+document.getElementById('glReloadBtn')?.addEventListener('click', () => location.reload());
 let showcaseKind = 'falcon';
 let manualShowcase = false;
 let selectedDoctrine = defaultDoctrineForFaction('player');
@@ -1356,6 +1386,44 @@ function takeOverReplay(preferredSide = null) {
   return true;
 }
 
+// V113: 战后结算「⚡ 回到转折点重战」— 一键回溯至战局转折点前 10 秒并无缝接管实战
+function getRewindTurningPointInfo() {
+  if (!lastFinishedReplay || !world || world.observing || world.replaying || lockstep) return null;
+  return computeTurningPointRewindTick(world, lastFinishedReplay, 10);
+}
+
+function rewindToTurningPoint() {
+  const info = getRewindTurningPointInfo();
+  if (!info || !lastFinishedReplay) return false;
+  const rep = lastFinishedReplay;
+  const mySide = world?.localSide || null;
+  if (!startReplay(rep) || !replayPlayer) return false;
+  const prevWorld = replayPlayer.world;
+  replayPlayer.seekToTick(info.tick);
+  if (replayPlayer.world !== prevWorld) {
+    match = replayPlayer.match;
+    world = replayPlayer.world;
+    game.world = world;
+    renderer?.setWorld(world);
+    minimap?.setWorld(world);
+    if (input) input.world = world;
+    if (ui) ui.world = world;
+    window.__dbg.world = world;
+    window.__dbg.match = match;
+  }
+  const ok = takeOverReplay(mySide);
+  if (ok && world) {
+    world.messages.push({
+      side: world.localSide,
+      text: isEn()
+        ? `⚡ Rewound to ${info.clock} — rewrite the turning point!`
+        : `⚡ 已回溯至 ${info.clock} 转折点前 — 改写战局！`,
+      ttl: 150,
+    });
+  }
+  return ok;
+}
+
 function renderReplayDialog() {
   if (!replayList) return;
   const en = isEn();
@@ -1396,6 +1464,7 @@ document.getElementById('importReplayBtn')?.addEventListener('click', () => {
   sound?.unlock?.();
   startReplay(parsed);
 });
+document.getElementById('rewindTurnBtn')?.addEventListener('click', () => { sound?.unlock?.(); rewindToTurningPoint(); });
 document.getElementById('watchReplayBtn')?.addEventListener('click', () => { if (lastFinishedReplay) startReplay(lastFinishedReplay); });
 document.getElementById('copyReplayBtn')?.addEventListener('click', () => { if (lastFinishedReplay) copyReplayShareCode(lastFinishedReplay); });
 document.getElementById('exportPosterBtn')?.addEventListener('click', () => {
@@ -1445,6 +1514,8 @@ document.getElementById('rpCopyBtn')?.addEventListener('click', () => { if (repl
 document.getElementById('rpExitBtn')?.addEventListener('click', () => location.assign(location.pathname));
 game.startReplay = startReplay;
 game.takeOverReplay = takeOverReplay;
+game.getRewindTurningPointInfo = getRewindTurningPointInfo;
+game.rewindToTurningPoint = rewindToTurningPoint;
 
 lanLobby = setupLanLobby({
   onMatchStart: payload => { sound?.unlock?.(); startLanMatch(payload); },

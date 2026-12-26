@@ -907,6 +907,7 @@ export class UI {
       nextWaveBtn: document.getElementById('nextWaveBtn'),
       survPerks: document.getElementById('survPerks'),
       watchReplayBtn: document.getElementById('watchReplayBtn'),
+      rewindTurnBtn: document.getElementById('rewindTurnBtn'),
       copyReplayBtn: document.getElementById('copyReplayBtn'),
       exportPosterBtn: document.getElementById('exportPosterBtn'),
       dockUnit: document.getElementById('dockUnit'),
@@ -1690,9 +1691,10 @@ export class UI {
       const occupiedBunker = sel.find(e => e.kind === 'building' && e.side === me && e.garrison?.length > 0);
       const mineEng = sel.find(e => e.kind === 'unit' && e.side === me && UNITS[e.type]?.capture);
       const loopBld = b && (b.type === 'barracks' || b.type === 'factory') ? b : null;
+      const packYard = b && b.type === 'yard' && !this.world.rift ? b : null;
       if (mcv || siegeUnit || loadedTransport || occupiedBunker || mineEng) this.input.onKey({ key: '', _action: 'deploy' }, true);
       else if (b && b.hp < b.maxHp) this.input.onKey({ key: '', _action: 'patrol' }, true);
-      else if (loopBld) this.input.onKey({ key: '', _action: 'deploy' }, true);
+      else if (loopBld || packYard) this.input.onKey({ key: '', _action: 'deploy' }, true);
       else if (b && !BUILDINGS[b.type]?.neutral) this.input.onKey({ key: '', _action: 'sell' }, true);
       else this.input.onKey({ key: '', _action: 'home' }, true);
       this.updateDock();
@@ -2334,6 +2336,18 @@ export class UI {
           : `进入下一幕 · ${nm.act}《${nm.name}》 →`;
       }
     }
+    if (this.el.rewindTurnBtn) {
+      const rw = (!w.observing && !w.replaying && !this.game.isLan) ? this.game.getRewindTurningPointInfo?.() : null;
+      this.el.rewindTurnBtn.hidden = !rw;
+      if (rw) {
+        this.el.rewindTurnBtn.textContent = en
+          ? `⚡ REWIND & RETRY (${rw.clock})`
+          : `⚡ 回到转折点重战 (${rw.clock})`;
+        this.el.rewindTurnBtn.title = en
+          ? 'Jump 10s before the turning point and take command live [R]'
+          : '一键回溯至战局转折点前 10 秒并立即接管实战 [R]';
+      }
+    }
     this.el.statsGrid.innerHTML = resultTable(w, this.debriefMetric || 'army');
   }
 
@@ -2563,10 +2577,24 @@ export class UI {
       if (e.kind === 'building' && e.weapon && (this.world.power[e.side]?.low || e.stun > 0)) {
         html += `<br><span style="color:#ffbe4d">⚡ ${e.stun > 0 ? (en ? 'EMP Disabled — Weapon Offline' : 'EMP 瘫痪中 · 防御火力暂时离线') : (en ? 'Low Power — Defense Turret Offline!' : '电力不足 · 防御炮塔已停机！请速补电厂')}</span>`;
       }
+      if (e.kind === 'building' && e.weapon && e.side === this.world.localSide) {
+        const ft = e.focusTargetId != null ? this.world.entities.get(e.focusTargetId) : null;
+        if (ft && !ft.dead) {
+          const ftName = locItemName(ft.type, this.world.defOf(ft).name);
+          const sk = keyLabel(binds, 'stop');
+          html += `<div class="sel-multi-hint" style="color:#ff8a7a">🎯 ${en ? `Focus-Fire Locked: ${ftName} · Press ${sk} to clear` : `已锁定集火：${ftName} · 按 ${sk} 取消`}</div>`;
+        } else {
+          html += `<div class="sel-multi-hint">${en ? 'Right-click an enemy to manually Focus-Fire' : '右键点击敌军可手动指定炮塔集火目标'}</div>`;
+        }
+      }
       if (e.kind === 'building') {
         const rk = keyLabel(binds, 'patrol');
         if (e.repairSelf && e.hp < e.maxHp) html += `　<span class="vet">🔧 ${en ? 'Repairing' : '挂机维修中'}</span>`;
         else if (e.hp < e.maxHp) html += `　<span style="color:var(--dim)">${en ? `Press ${rk} to Repair` : `按 ${rk} 挂机维修`}</span>`;
+        if (e.type === 'yard' && !this.world.rift) {
+          const dk = keyLabel(binds, 'deploy');
+          html += `<div class="sel-multi-hint">${en ? `Press ${dk} to Pack into MCV (relocate base!)` : `按 ${dk} 打包为基地车（转移基地/躲核弹！）`}</div>`;
+        }
       }
       if (this._selSingleHtml !== html) {
         this._selSingleHtml = html;
@@ -2764,6 +2792,7 @@ export class UI {
       const occupiedBunker = bld && bld.garrison?.length > 0;
       const mineEng = units.find(u => UNITS[u.type]?.capture);
       const loopBld = bld && (bld.type === 'barracks' || bld.type === 'factory') ? bld : null;
+      const packYard = bld && bld.type === 'yard' && !w.rift ? bld : null;
       b.context.classList.remove('active', 'danger');
       if (mcv) {
         this.el.dockCtxLabel.innerHTML = `${en ? 'DEPLOY' : '展开'}<kbd>${K('deploy')}</kbd>`;
@@ -2789,6 +2818,9 @@ export class UI {
       } else if (loopBld) {
         this.el.dockCtxLabel.innerHTML = `${en ? 'LOOP' : '循环'}<kbd>${K('deploy')}</kbd>`;
         b.context.classList.toggle('active', !!loopBld.repeatLoop);
+      } else if (packYard) {
+        this.el.dockCtxLabel.innerHTML = `${en ? 'PACK MCV' : '打包基地'}<kbd>${K('deploy')}</kbd>`;
+        b.context.classList.add('active');
       } else if (bld && !BUILDINGS[bld.type]?.neutral) {
         this.el.dockCtxLabel.innerHTML = `${en ? 'SELL' : '变卖'}<kbd>${K('sell')}</kbd>`;
         b.context.classList.add('danger');
