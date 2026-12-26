@@ -265,7 +265,8 @@ export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
   }
   if (e.weapon && WEAPONS[e.weapon]) {
     const wep = WEAPONS[e.weapon];
-    tags.push({ text: `${en ? 'DMG' : '火力'} ${wep.dmg}` });
+    const effRng = +effectiveRange(e, wep, world).toFixed(1);
+    tags.push({ text: `${en ? 'DMG' : '火力'} ${wep.dmg} · ${en ? 'RNG' : '射程'} ${effRng}` });
     if (wep.airOnly) tags.push({ text: en ? 'Anti-Air' : '专职防空' });
     else {
       const m = DAMAGE_MULT[wep.dtype];
@@ -694,6 +695,18 @@ export function buildAimBannerData(world, game, input = null, en = false) {
       hint: en ? 'Left-Click Patrol Endpoint · Right-Click / Esc Cancel' : '左键指定巡逻折返点 · 右键 / Esc 取消',
     };
   }
+  if (input?.forceFireMode) {
+    return {
+      mode: 'forceFire',
+      icon: '💣',
+      tone: 'danger',
+      title: en ? 'FORCE-FIRE BOMBARDMENT [Alt+G]' : '强制炮击地面坐标 [Alt+G]',
+      badge: en ? 'FLUSH STEALTH · CLEAR MINES' : '盲炸扫雷 · 焚林逼隐',
+      hot: true,
+      hits: 0,
+      hint: en ? 'Left-Click Ground to Bombard · Right-Click / Esc Cancel' : '左键点击目标坐标持续炮击 · 右键 / Esc 取消',
+    };
+  }
   if (input?.reverseMode) {
     return {
       mode: 'reverse',
@@ -1032,10 +1045,11 @@ export class UI {
           this.game.superTargeting = false;
         } else if (this.game.powerTarget) {
           this.input?.setPowerTarget?.(null);
-        } else if (this.input?.attackMove || this.input?.patrolMode || this.input?.reverseMode) {
+        } else if (this.input?.attackMove || this.input?.patrolMode || this.input?.reverseMode || this.input?.forceFireMode) {
           this.input.attackMove = false;
           this.input.patrolMode = false;
           this.input.reverseMode = false;
+          this.input.forceFireMode = false;
         } else if (this.world.sides?.[this.world.localSide]?.placing) {
           this.world.issueCommand(this.world.localSide, { type: 'cancelPlace' });
         }

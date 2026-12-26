@@ -63,8 +63,18 @@ export function updateCombat(world, e) {
   // 防御塔低电、手动断电待机或 EMP 瘫痪停摆（V52 英雄高压超频充能可无视全基地低电照常开火，但尊重玩家主动断电）
   if (e.kind === 'building' && (e.poweredOff || (world.power[e.side]?.low && !(e.overcharged > 0)) || e.stun > 0)) return;
 
-  // 火箭炮齐射进行中：按 burstCd 逐发发射，期间不索敌
+  // 火箭炮齐射进行中：按 burstCd 逐发发射，期间不索敌（同步支持 V128 强制炮击地面坐标）
   if (e.burst) {
+    if (e.burst.ground) {
+      const g = e.burst.ground;
+      if (--e.burst.cd <= 0) {
+        e.burst.cd = w.burstCd ?? w.burstDelay ?? 6;
+        e.dir = Math.atan2(g.y - e.y, g.x - e.x);
+        fireOneGround(world, e, w, g.x, g.y, (world.rng() - 0.5) * 0.45);
+        if (--e.burst.left <= 0) e.burst = null;
+      }
+      return;
+    }
     const t = world.entities.get(e.burst.targetId);
     const trap = t?.kind === 'building' && !!BUILDINGS[t.type]?.explosiveTrap;
     if (!t || t.dead || (!world.hostile(e.side, t.side) && !trap)) { e.burst = null; }
@@ -74,6 +84,28 @@ export function updateCombat(world, e) {
       fireOne(world, e, w, t, (world.rng() - 0.5) * 0.3);
       if (--e.burst.left <= 0) e.burst = null;
     }
+    return;
+  }
+
+  // V128 经典红警强制炮击地面坐标（盲炸烟雾/隐身伏兵/雷场/森林/桥梁，不受战争迷雾阻拦）
+  if (e.kind === 'unit' && e.order?.type === 'forceFire') {
+    if (w.airOnly || !Number.isFinite(e.order.x) || !Number.isFinite(e.order.y)) return;
+    const effRange = effectiveRange(e, w, world);
+    const gx = e.order.x, gy = e.order.y;
+    const gd = dist(e.x, e.y, gx, gy);
+    if (gd > effRange) {
+      if (!e.sieged && (e.repathCd = (e.repathCd || 0) - 1) <= 0) {
+        e.repathCd = 15;
+        world.setPath(e, gx, gy);
+      }
+      return;
+    }
+    if (e.path) e.path = null;
+    if (w.minRange && gd < w.minRange) return;
+    e.dir = Math.atan2(gy - e.y, gx - e.x);
+    if (e.cooldown > 0) return;
+    e.cooldown = effectiveCooldown(world, e, w);
+    fireGround(world, e, w, gx, gy);
     return;
   }
 
@@ -263,6 +295,67 @@ export function fire(world, e, w, target) {
     return;
   }
   fireOne(world, e, w, target, 0);
+}
+
+// V128 强制炮击地面坐标开火（支持抛物线炮弹/多联火箭齐射/光棱/烈焰瞬时照射）
+function fireGround(world, e, w, tx, ty) {
+  const ups = world.upgrades?.[e.side];
+  const vet = e.level || 0;
+  const techBoost = (ups?.owned?.has('lens') && (e.weapon === 'prismW' || e.weapon === 'prismTowerW' || e.weapon === 'beam' || e.weapon === 'mirageW')) ? 'lens'
+    : (ups?.owned?.has('overload') && e.weapon === 'teslaW') ? 'overload'
+    : ups?.owned?.has('ap') ? 'ap' : null;
+  world.events.push({ type: 'shot', w: e.weapon, side: e.side, x: e.x, y: e.y, vet, techBoost });
+  if (w.burst) {
+    e.burst = { left: w.burst - 1, ground: { x: tx, y: ty }, cd: w.burstCd ?? w.burstDelay ?? 6 };
+    fireOneGround(world, e, w, tx, ty, 0);
+    return;
+  }
+  fireOneGround(world, e, w, tx, ty, 0);
+}
+
+function fireOneGround(world, e, w, tx, ty, off = 0) {
+  if (w.projSpeed > 0) e.recoil = 5;
+  if (world.unitDef(e)?.stealth) e.cloak = ECON.cloak.reveal;
+  const ups = world.upgrades?.[e.side];
+  const vet = e.level || 0;
+  const techBoost = (ups?.owned?.has('lens') && (e.weapon === 'prismW' || e.weapon === 'prismTowerW' || e.weapon === 'beam' || e.weapon === 'mirageW')) ? 'lens'
+    : (ups?.owned?.has('overload') && e.weapon === 'teslaW') ? 'overload'
+    : ups?.owned?.has('ap') ? 'ap' : null;
+  const mo = world.unitDef(e)?.inf ? 0.3 : 0.55;
+  world.fx.push({
+    type: 'muzzle',
+    weapon: e.weapon, vet, techBoost,
+    x: e.x + Math.cos(e.dir) * mo, y: e.y + Math.sin(e.dir) * mo,
+    dir: e.dir, big: w.dmg >= 60 || vet >= 2, ttl: 4, max: 4,
+    alt: world.unitDef(e)?.fly ? 2.2 : 0,
+  });
+  const scrapMul = 1 + (e.scrapLevel || 0) * TRICK_RULES.scrapDmgPerLvl;
+  const overchargeMul = (e.overcharged || 0) > 0 ? TRICK_RULES.overchargeDmgMul : 1;
+  const ionEnergyMul = (w.dtype === 'energy' && (world.ionStormTicks || 0) > 0) ? 1.15 : 1;
+  const mutDmgMul = world.mutatorDmgMul || 1;
+  const dmgMul = (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1) * scrapMul * overchargeMul * ionEnergyMul * mutDmgMul;
+  const gx = Math.max(0.5, Math.min(world.w - 0.5, tx + off));
+  const gy = Math.max(0.5, Math.min(world.h - 0.5, ty + off));
+
+  if (w.projSpeed > 0) {
+    world.projectiles.push({
+      x: e.x, y: e.y, sx: e.x, sy: e.y, tx: gx, ty: gy, targetId: null,
+      speed: w.projSpeed, weapon: e.weapon, side: e.side, srcId: e.id, vet, techBoost,
+      dmgMul, homing: false, groundFire: true,
+      alt0: unitAirAlt(e) || 0.35, alt1: 0.15,
+      dir: Math.atan2(gy - e.y, gx - e.x),
+      totalDist: Math.max(0.001, dist(e.x, e.y, gx, gy)),
+    });
+  } else {
+    const dmg = w.dmg * dmgMul;
+    const rad = Math.max(w.splash || 0, 1.45);
+    world.fx.push({
+      type: 'beam', weapon: e.weapon, x1: e.x, y1: e.y, x2: gx, y2: gy,
+      color: w.color ?? '#9fd8ff', ttl: 9, max: 9, jag: w.jag,
+    });
+    splashDamage(world, gx, gy, { ...w, dmg, splash: rad }, e, e.side, null);
+    if (w.dtype === 'flame') igniteForestAround(world, gx, gy, Math.max(2.2, rad));
+  }
 }
 
 function fireOne(world, e, w, target, off = 0) {
@@ -464,7 +557,11 @@ export function updateProjectiles(world) {  const list = world.projectiles;
         applyDamage(world, target, scaledW.dmg, w.dtype, src);
         directHitId = target.id;
       }
-      if (w.splash > 0) splashDamage(world, p.tx, p.ty, scaledW, src, p.side, directHitId);
+      const effSplash = p.groundFire ? Math.max(w.splash || 0, 1.35) : (w.splash || 0);
+      if (effSplash > 0) splashDamage(world, p.tx, p.ty, { ...scaledW, splash: effSplash }, src, p.side, directHitId);
+      if (p.groundFire && (w.dtype === 'flame' || w.dtype === 'shell' || w.dtype === 'missile')) {
+        igniteForestAround(world, p.tx, p.ty, Math.max(1.8, effSplash));
+      }
       // PR #22 焦土铝热燃烧弹流派：重型炮弹/导弹落地点燃 4.5s 烈焰火海
       if (p.side === 'player' && world.survivalMods?.napalm && (w.dtype === 'shell' || w.dtype === 'missile') && w.dmg >= 40) {
         if ((world.fallouts?.length ?? 0) < 10) {
@@ -492,6 +589,17 @@ export function splashDamage(world, x, y, w, src = null, side = src?.side, exclu
   // V81 重型炮击/航弹/油料/超武落地在可通行地面留下持久弹坑掩体（烈焰不炸坑）
   if (w.dtype !== 'flame' && (w.splash || 0) >= CRATER_RULES.minSplash) {
     stampCrater(world, x, y, w.splash);
+  }
+  // V128 火力炮击/高爆溅射可就地扫雷排爆（清扫敌方潜伏反装甲雷场）
+  if (world.mines?.length && (w.splash || 0) >= 1.2) {
+    for (let mi = world.mines.length - 1; mi >= 0; mi--) {
+      const m = world.mines[mi];
+      if (side && !world.hostile(side, m.side)) continue;
+      if (dist(x, y, m.x, m.y) <= w.splash) {
+        world.mines.splice(mi, 1);
+        world.fx.push({ type: 'boom', x: m.x, y: m.y, r: 1.2, ttl: 12, max: 12 });
+      }
+    }
   }
   const friendlyFire = side === null;
   for (const t of [...world.entities.values()]) {

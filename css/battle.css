@@ -2739,3 +2739,18 @@ body.colorblind-mode .sel-micro-tile.tone-crit .smt-bar i { background: #ff7b1c;
   background: linear-gradient(180deg, #17354f, #0d2133); border: 1px solid #4981a8; color: #e2f5ff;
 }
 .career-backup button:hover { border-color: #6df2ff; color: #fff; }
+
+/* V130 战后战损转化率与经济效率对比条 */
+.debrief-eff {
+  margin: 8px 0 10px; padding: 9px 11px; border-radius: 3px;
+  background: rgba(8, 18, 30, 0.72); border: 1px solid rgba(94, 210, 255, 0.22);
+}
+.db-eff-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; font-size: 11px; }
+.db-eff-who { font-weight: 800; min-width: 96px; font-size: 11px; }
+.db-eff-chip {
+  padding: 2px 7px; border-radius: 2px; font-variant-numeric: tabular-nums;
+  background: rgba(14, 34, 52, 0.85); border: 1px solid rgba(110, 200, 245, 0.24); color: #dceeff;
+}
+.db-eff-chip b { color: #7ecae8; font-weight: 600; margin-right: 3px; }
+.db-eff-chip.gold { color: #ffe78a; border-color: rgba(255, 212, 82, 0.45); background: rgba(68, 44, 10, 0.72); }
+.db-eff-chip.gold b { color: #ffd45a; }

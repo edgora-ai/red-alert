@@ -2,11 +2,12 @@
 // 1. resolveSmartIntent：悬停上下文智能战术意图判定（引爆油料/打断蓄力/侧背暴击/电弧焊修/修桥/打捞/进驻/登艇/清楼/破甲集火）
 // 2. computeCounterAdvisor：基于己方真实可见视野的实时动态战术反制建议（严禁迷雾透视！）
 
-import { T, UNITS, BUILDINGS, WEAPONS, DAMAGE_MULT } from '../config.js';
+import { T, UNITS, BUILDINGS, WEAPONS, DAMAGE_MULT, ECON } from '../config.js';
 import { bridgeAt } from '../sim/terrainOps.js';
 import { canUnitGarrison, canUnitEmbark } from '../sim/garrison.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { canHijackTarget, isHijackableChassis, canCombatUnitScrap } from '../sim/tricks.js';
+import { effectiveRange } from '../sim/combat.js';
 
 // V86 选中部队对悬停敌军的实时克制/跳弹/防空倍率评估（纯函数，支持双语零中文泄漏）
 export function evaluateSquadMatchup(world, selectedUnits, target, opts = {}) {
@@ -504,4 +505,64 @@ export function computePlacementSynergy(world, side, item, tx, ty) {
     oreLink,
     overchargeLinks,
   };
+}
+
+// V127 悬停实体实时 3D 火力射程 / 维修圈 / 油料爆破圈计算器（严守战争迷雾，纯函数零 DOM 依赖）
+export function computeHoverRangeVisual(world, hovered) {
+  if (!world || !hovered || hovered.dead || !visibleToPlayer(world, hovered)) return null;
+  const me = world.localSide;
+  const hostile = world.hostile(me, hovered.side);
+  if (hovered.weapon && WEAPONS[hovered.weapon]) {
+    const wep = WEAPONS[hovered.weapon];
+    const radius = effectiveRange(hovered, wep, world);
+    if (!Number.isFinite(radius) || radius < 1.5) return null;
+    const offline = (hovered.stun || 0) > 0
+      || (hovered.kind === 'building' && (hovered.poweredOff || (world.power?.[hovered.side]?.low && !(hovered.overcharged > 0))));
+    const colorHex = hostile ? (offline ? 0xd49b42 : 0xff4b42) : (offline ? 0xd49b42 : 0x58ecff);
+    const opacity = hostile ? (offline ? 0.44 : 0.78) : (offline ? 0.36 : 0.54);
+    return {
+      x: hovered.x,
+      y: hovered.y,
+      radius: +radius.toFixed(2),
+      colorHex,
+      opacity,
+      offline: !!offline,
+      kind: hostile ? (offline ? 'hostileOffline' : 'hostileWeapon') : 'allyWeapon',
+    };
+  }
+  if (hovered.kind === 'building' && hovered.type === 'repair') {
+    const off = !!hovered.poweredOff;
+    return {
+      x: hovered.x,
+      y: hovered.y,
+      radius: ECON.repair.radius,
+      colorHex: off ? 0xd49b42 : 0x5ef2b2,
+      opacity: off ? 0.38 : 0.62,
+      offline: off,
+      kind: 'repair',
+    };
+  }
+  if (hovered.kind === 'building' && hovered.type === 'hospital') {
+    return {
+      x: hovered.x,
+      y: hovered.y,
+      radius: 6,
+      colorHex: 0x5ef2b2,
+      opacity: 0.56,
+      offline: false,
+      kind: 'hospital',
+    };
+  }
+  if (hovered.kind === 'building' && hovered.type === 'fuel_depot') {
+    return {
+      x: hovered.x,
+      y: hovered.y,
+      radius: 3.8,
+      colorHex: 0xff7b2c,
+      opacity: 0.74,
+      offline: false,
+      kind: 'blast',
+    };
+  }
+  return null;
 }

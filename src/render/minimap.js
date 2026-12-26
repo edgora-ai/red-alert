@@ -61,6 +61,9 @@ export function collectMinimapOrderVectors(world, selection, maxLines = 24) {
     } else if (o.type === 'attackmove') {
       if (!Number.isFinite(o.x) || !Number.isFinite(o.y)) continue;
       tx = o.x; ty = o.y; color = '#ff7c45';
+    } else if (o.type === 'forceFire') {
+      if (!Number.isFinite(o.x) || !Number.isFinite(o.y)) continue;
+      tx = o.x; ty = o.y; color = '#ff9e3b';
     } else if (o.type === 'patrol') {
       if (!Number.isFinite(o.x) || !Number.isFinite(o.y)) continue;
       tx = o.x; ty = o.y; color = '#5ce8ff';

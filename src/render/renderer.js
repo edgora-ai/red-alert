@@ -10,7 +10,7 @@ import { entityOnHighGround } from '../sim/terrainOps.js';
 import { cargoUsed } from '../sim/garrison.js';
 import { isMineVisibleTo } from '../sim/mines.js';
 import { PING_KINDS } from '../sim/teamplay.js';
-import { computePlacementSynergy } from './tacticalUx.js';
+import { computePlacementSynergy, computeHoverRangeVisual } from './tacticalUx.js';
 import {
   EXHAUST_PROFILE, trackStyleForTile, pickUnitBark, makeArchedBirdWingGeometry,
   StartledFlockSystem, ShellCasingSystem, WaterRippleSystem,
@@ -60,7 +60,7 @@ export { SIDE_COLORS };
 // V59 指令航线坐标与语义配色纯函数（与 syncQueueLines 共享，确保所有微操/劫车/倒车/修桥/驻防指令均有清晰可读航线）
 export function resolveOrderVisualPoint(world, o) {
   if (!o) return null;
-  if (o.type === 'move' || o.type === 'attackmove' || o.type === 'reverse') {
+  if (o.type === 'move' || o.type === 'attackmove' || o.type === 'reverse' || o.type === 'forceFire') {
     return Number.isFinite(o.x) && Number.isFinite(o.y) ? { x: o.x, y: o.y } : null;
   }
   if (o.type === 'patrol') return { x: o.leg ? o.x2 : o.x1, y: o.leg ? o.y2 : o.y1 };
@@ -80,7 +80,7 @@ export function resolveOrderVisualPoint(world, o) {
 export function resolveOrderLineStyle(o) {
   if (!o) return 'move';
   const ot = o.type;
-  if (ot === 'attack' || ot === 'attackBridge' || ot === 'attackmove') return 'attack';
+  if (ot === 'attack' || ot === 'attackBridge' || ot === 'attackmove' || ot === 'forceFire') return 'attack';
   if (ot === 'reverse' || (ot === 'move' && o.reverse)) return 'reverse';
   if (ot === 'fieldRepair') return 'repair';
   if (ot === 'patrol' || ot === 'escort') return 'patrol';
@@ -6276,6 +6276,42 @@ export class Renderer {
       } else if (this.hoverRing) {
         this.hoverRing.visible = false;
       }
+    }
+
+    // V127 悬停敌方/友方武装实体实时 3D 射程威慑圈 + 修理厂/医院/油料堆影响半径（严守战争迷雾，单池复用零显存泄漏）
+    const hovEnt = game.hoverId != null ? w.entities.get(game.hoverId) : null;
+    const hr = (hovEnt && !hovEnt.dead && !game.selection.has(hovEnt.id)) ? computeHoverRangeVisual(w, hovEnt) : null;
+    if (hr) {
+      if (!this.hoverRangeRing) {
+        const grp = new THREE.Group();
+        const edge = new THREE.Mesh(
+          new THREE.RingGeometry(0.972, 1.0, 64),
+          new THREE.MeshBasicMaterial({ color: 0xff4b42, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false }),
+        );
+        edge.rotation.x = -Math.PI / 2;
+        edge.renderOrder = 5;
+        const fill = new THREE.Mesh(
+          new THREE.CircleGeometry(0.972, 64),
+          new THREE.MeshBasicMaterial({ color: 0xff4b42, side: THREE.DoubleSide, transparent: true, opacity: 0.08, depthWrite: false }),
+        );
+        fill.rotation.x = -Math.PI / 2;
+        fill.renderOrder = 4;
+        grp.add(fill, edge);
+        grp.userData = { edge, fill };
+        this.hoverRangeRing = grp;
+        this.scene.add(grp);
+      }
+      const rGy = this.terrainField ? Math.max(0, this.terrainField.heightAt(hr.x, hr.y)) : 0;
+      const pulse = 1 + Math.sin(this.animTime * 4.5) * 0.008;
+      this.hoverRangeRing.visible = true;
+      this.hoverRangeRing.position.set(hr.x, rGy + 0.064, hr.y);
+      this.hoverRangeRing.scale.setScalar(hr.radius * pulse);
+      this.hoverRangeRing.userData.edge.material.color.setHex(hr.colorHex);
+      this.hoverRangeRing.userData.edge.material.opacity = hr.opacity;
+      this.hoverRangeRing.userData.fill.material.color.setHex(hr.colorHex);
+      this.hoverRangeRing.userData.fill.material.opacity = hr.opacity * 0.11;
+    } else if (this.hoverRangeRing) {
+      this.hoverRangeRing.visible = false;
     }
 
     // PR #45 多建筑并行 3D 战术集结旗杆信标（支持同时选中兵营+车厂等全部产线，抛物线贴地弧线 + 飘扬战术三角旗 + 落点发光环）

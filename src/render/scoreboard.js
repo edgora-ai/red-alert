@@ -273,6 +273,38 @@ export function buildOrderCompareHtml(world, focusSide, rivalSide, en = isEn()) 
   return `<div class="debrief-buildlog"><div class="dbl-kicker">${en ? '📋 TECH & BUILD-ORDER TIMING' : '📋 科技攀升与建造时序复盘'}</div>${myRow}${rivalRow}</div>`;
 }
 
+// V130 战损转化率与经济效率复盘对比条（纯函数，EN 零中文残留）
+export function buildEfficiencyCompareHtml(world, focusSide, rivalSide, en = isEn()) {
+  if (!world?.stats?.[focusSide]) return '';
+  const mins = Math.max(0.25, (world.tickCount || 0) / (TICK_RATE * 60));
+  const metric = (side) => {
+    const st = world.stats[side] || {};
+    const seat = world.sides?.[side];
+    const col = seat ? (PAINTS[seat.color]?.color || '#66f2ff') : '#66f2ff';
+    const tradePct = Math.round(((st.killsValue || 0) / Math.max(1, st.spent || 1)) * 100);
+    const epm = Math.round((st.mined || 0) / mins);
+    const kd = (st.lost || 0) > 0 ? ((st.kills || 0) / st.lost).toFixed(2) : `${st.kills || 0}.0`;
+    const plays = (st.flanks || 0) + (st.shatters || 0) + (st.interrupts || 0) + (st.retreats || 0);
+    return {
+      name: seat ? seatName(seat, world) : side,
+      col,
+      tradePct,
+      epm,
+      kd,
+      plays,
+    };
+  };
+  const a = metric(focusSide);
+  const b = rivalSide && world.stats?.[rivalSide] ? metric(rivalSide) : null;
+  const card = (m) => `<div class="db-eff-row"><span class="db-eff-who" style="color:${m.col}">${escapeHtml(m.name)}</span>`
+    + `<span class="db-eff-chip"><b>${en ? 'Trade ROI' : '战损比'}</b> ${m.tradePct}%</span>`
+    + `<span class="db-eff-chip"><b>${en ? 'Income/m' : '每分采矿'}</b> $${m.epm.toLocaleString()}</span>`
+    + `<span class="db-eff-chip"><b>K/D</b> ${m.kd}</span>`
+    + (m.plays > 0 ? `<span class="db-eff-chip gold"><b>${en ? 'Tactics' : '战术高光'}</b> ×${m.plays}</span>` : '')
+    + `</div>`;
+  return `<div class="debrief-eff"><div class="dbl-kicker">${en ? '📈 COMBAT & MACRO EFFICIENCY' : '📈 战损转化率与经济效率复盘'}</div>${card(a)}${b ? card(b) : ''}</div>`;
+}
+
 // PR #34 + V90 战后商业级多维度交互 SVG 曲线图（支持军力 / 采矿经济 / 击毁价值即时切换 + 转折点菱形标注）
 export function buildTimelineChartHtml(world, myTeam, rivalTeam, en = isEn(), metric = 'army') {
   const samples = world?.timeline;
@@ -732,6 +764,7 @@ export function resultTable(world, metric = 'army') {
   const chartHtml = buildTimelineChartHtml(world, myTeam, rivalTeam, en, metric);
   const rivalSeat = world.seats.find(s => rivalTeam && s.team === rivalTeam.team) || null;
   const buildOrderHtml = buildOrderCompareHtml(world, focusSide, rivalSeat?.side || null, en);
+  const effHtml = buildEfficiencyCompareHtml(world, focusSide, rivalSeat?.side || null, en);
   const tac = buildTacticalDebrief(world, focusSide, en);
   const tacticsHtml = `<div class="debrief-tactics">
     <div class="dt-head">
@@ -753,6 +786,6 @@ export function resultTable(world, metric = 'army') {
       ${dos.memorial.length ? `<div class="de-memorial"><span>🕯 ${en ? 'CAMPAIGN MEMORIAL' : '跨幕英灵碑'}</span>${dos.memorial.map(m => `<em>${escapeHtml(m.callsign)} · ${m.kills}K (${escapeHtml(m.missionName)})</em>`).join('')}</div>` : ''}
     </div>`;
   }
-  return `${kpis}${tacticsHtml}${epilogueHtml}${chronicleHtml}${chartHtml}${buildOrderHtml}${bars}<table><caption>${reason} · ${clock(world.tickCount)}</caption><thead><tr><th>${en ? 'Seat' : '席位'}</th><th>${en ? 'Team' : '队伍'}</th>${world.rift ? `<th>${en ? 'Pts' : '队分'}</th>` : ''}
+  return `${kpis}${tacticsHtml}${epilogueHtml}${chronicleHtml}${chartHtml}${buildOrderHtml}${effHtml}${bars}<table><caption>${reason} · ${clock(world.tickCount)}</caption><thead><tr><th>${en ? 'Seat' : '席位'}</th><th>${en ? 'Team' : '队伍'}</th>${world.rift ? `<th>${en ? 'Pts' : '队分'}</th>` : ''}
     <th>${en ? 'K / L' : '击毁 / 损失'}</th><th>${en ? 'Value' : '击毁价值'}</th><th>${en ? 'Mined' : '采矿'}</th><th>${en ? 'Built' : '建造'}</th><th>${en ? 'SW' : '超武'}</th><th>${en ? 'Spent' : '军费'}</th><th>${en ? 'Bank' : '余额'}</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
 }

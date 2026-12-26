@@ -443,6 +443,7 @@ export class World {
       case 'ping': return issuePing(this, side, cmd.kind, cmd.x, cmd.y);
       case 'transfer': return transferCredits(this, side, cmd.toSide, cmd.amount);
       case 'attack': return this.cmdAttack(side, cmd.ids, cmd.targetId, cmd.queued);
+      case 'forceFire': return this.cmdForceFire(side, cmd.ids, cmd.x, cmd.y, cmd.queued);
       case 'turretFocus': return this.cmdTurretFocus(side, cmd.ids, cmd.targetId);
       case 'attackBridge': return this.cmdAttackBridge(side, cmd.ids, cmd.bridgeId, cmd.queued);
       case 'harvest': return this.cmdHarvest(side, cmd.ids, cmd.x, cmd.y, cmd.queued);
@@ -461,7 +462,7 @@ export class World {
       case 'toggleLoop': return this.cmdToggleLoop(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
       case 'togglePower': return this.cmdTogglePower(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
       case 'shedPower': return this.cmdShedPower(side);
-      case 'sell': return this.cmdSell(side, cmd.id);
+      case 'sell': return cmd.ids ? this.cmdSellMany(side, cmd.ids) : this.cmdSell(side, cmd.id);
       case 'repairBuilding': return this.cmdRepairBuilding(side, cmd.id);
       case 'repairAll': return this.cmdRepairAll(side);
       case 'superstrike': return this.cmdSuper(side, cmd.x, cmd.y);
@@ -873,6 +874,11 @@ export class World {
       return true;
     }
     if (nx.type === 'patrol') { u.order = nx; u.targetId = null; this.setPath(u, nx.x2, nx.y2); return true; }
+    if (nx.type === 'forceFire') {
+      u.order = { type: 'forceFire', x: nx.x, y: nx.y };
+      u.targetId = null; u.path = null; u.repathCd = 0;
+      return true;
+    }
     if (nx.type === 'guard' || nx.type === 'hold') { u.order = nx; u.path = null; u.targetId = null; return true; }
     if (nx.type === 'escort') {
       const vip = this.entities.get(nx.targetId);
@@ -1005,6 +1011,42 @@ export class World {
       this.messages.push({ side, text: '🎯 防御塔已锁定集火目标', ttl: 75 });
     }
     return locked > 0;
+  }
+
+  // V128 经典红警强制炮击地面（Alt+G）：无视视野盲炸烟雾/树林伏兵、引爆敌方雷场与油料堆、炸出战术弹坑掩体
+  cmdForceFire(side, ids, x, y, queued = false) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+    const tx = clamp(x, 1, this.w - 1);
+    const ty = clamp(y, 1, this.h - 1);
+    const sentIds = [];
+    for (const id of ids || []) {
+      const u = this.entities.get(id);
+      if (!u || u.kind !== 'unit' || u.side !== side || u.dead || !u.weapon) continue;
+      const w = WEAPONS[u.weapon];
+      if (!w || w.airOnly) continue;
+      if (queued && u.order && u.order.type !== 'idle') {
+        this.queueOrder(u, { type: 'forceFire', x: tx, y: ty });
+        sentIds.push(u.id);
+        continue;
+      }
+      u.oq = [];
+      u.order = { type: 'forceFire', x: tx, y: ty };
+      u.targetId = null;
+      u.repathCd = 0;
+      const effRange = effectiveRange(u, w, this);
+      if (u.sieged) {
+        if (dist(u.x, u.y, tx, ty) <= effRange) { u.path = null; sentIds.push(u.id); continue; }
+        u.sieged = false;
+      }
+      if (dist(u.x, u.y, tx, ty) > effRange) this.setPath(u, tx, ty);
+      else u.path = null;
+      sentIds.push(u.id);
+    }
+    if (sentIds.length && side === this.humanSide) {
+      this.events.push({ type: 'move', heavy: this.idsHeavy(sentIds), unitClass: this.idsVoiceClass(sentIds) });
+      this.messages.push({ side, text: `💣 ${sentIds.length} 支火力单位开始强制炮击目标坐标（按 S 停止）`, ttl: 95 });
+    }
+    return sentIds.length > 0;
   }
 
   cmdAttackBridge(side, ids, bridgeId, queued = false) {
@@ -1518,6 +1560,39 @@ export class World {
       this.events.push({ type: 'sell', x: b.x, y: b.y }); // 建筑液压折叠回收 + 回款声
     }
     this.killEntity(b);
+    return true;
+  }
+
+  // V129 批量变卖选中建筑（混合选区自动保护建造厂防误卖，合计返现并汇总提示）
+  cmdSellMany(side, ids) {
+    const raw = [];
+    const seen = new Set();
+    for (const id of ids || []) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const b = this.entities.get(id);
+      if (!b || b.kind !== 'building' || b.side !== side || b.dead || BUILDINGS[b.type]?.neutral) continue;
+      raw.push(b);
+    }
+    if (!raw.length) return false;
+    const targets = raw.length > 1 ? raw.filter(b => b.type !== 'yard') : raw;
+    if (!targets.length) return false;
+    if (targets.length === 1) return this.cmdSell(side, targets[0].id);
+    let total = 0;
+    const anchor = targets[0];
+    for (const b of targets) {
+      const refund = Math.floor(BUILDINGS[b.type].cost / 2);
+      this.credits[side] += refund;
+      total += refund;
+      if (side === this.humanSide) {
+        this.fx.push({ type: 'text', text: `+$${refund}`, color: '#ffd866', x: b.x, y: b.y - 0.9, ttl: 80, max: 80 });
+      }
+      this.killEntity(b);
+    }
+    if (side === this.humanSide) {
+      this.events.push({ type: 'sell', x: anchor.x, y: anchor.y });
+      this.messages.push({ side, text: `💰 已批量回收 ${targets.length} 座建筑（+$${total}）`, ttl: 100 });
+    }
     return true;
   }
 
