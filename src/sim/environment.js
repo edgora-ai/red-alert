@@ -15,6 +15,9 @@ export const ENV_RULES = {
   wreckTtl: 36 * TICK_RATE,          // 可回收战地残骸存续 36 秒
   wreckSalvageDist: 2.3,             // 工程兵/矿车 2.3 格内自动回收打捞
   lightningChargeTicks: 5 * TICK_RATE, // 雷暴劈中磁暴建筑/磁暴英雄超频 5 秒
+  blizzardCycle: 75 * TICK_RATE,       // V92 雪原要塞每 75s 触发一次极地暴风雪突袭
+  blizzardDuration: 15 * TICK_RATE,    // 暴风雪持续 15s（全军视野 -2 格，潜行包抄窗口）
+  blizzardSightPenalty: 2,
 };
 
 export function initEnvironment(world) {
@@ -22,6 +25,7 @@ export function initEnvironment(world) {
   world.burnedTrees = new Set(); // 已烧毁的树林格 "tx,ty"（供渲染层实时隐藏对应树木网格）
   world.wrecks = [];          // [{ id, x, y, value, unitType, side, ttl, max }]
   world.weather = 'clear';    // 'clear' | 'rain' | 'snow' | 'mist'
+  world.blizzardTicks = 0;    // V92 极地暴风雪剩余 tick（仅 arctic 地图周期触发）
   world._nextWreckId = 1;
 }
 
@@ -116,6 +120,31 @@ export function onWorldLightning(world, x, y) {
 export function tickEnvironment(world, applyDamageFn) {
   const isRain = world.weather === 'rain';
   const isMist = world.weather === 'mist';
+
+  // 0) V92 雪原要塞动态极地暴风雪周期（每 75s 突袭 15s，全军视野缩减 -2 格，纯确定性）
+  if (world.mapType === 'arctic') {
+    if (world.tickCount > 0 && world.tickCount % ENV_RULES.blizzardCycle === 0) {
+      world.blizzardTicks = ENV_RULES.blizzardDuration;
+      world.weather = 'snow';
+      world.events.push({ type: 'weatherShift', weather: 'snow' });
+      if (world.humanSide) {
+        world.messages.push({
+          side: world.humanSide,
+          text: '❄ 极地暴风雪袭来！全军视野缩减 -2 格（15s），正是潜行突袭良机！',
+          ttl: 180,
+        });
+      }
+      if (!world._blizzardLogged) {
+        world._blizzardLogged = true;
+        recordChronicle(world, 'blizzard', {
+          zh: '极地暴风雪席卷雪原要塞，能见度骤降，战场进入盲区伏击时刻！',
+          en: 'An Arctic Blizzard swept across the citadel, slashing visibility and opening a stealth ambush window!',
+        });
+      }
+    } else if ((world.blizzardTicks || 0) > 0) {
+      world.blizzardTicks--;
+    }
+  }
 
   // 1) 晨雾天象：隐形单位现形计时消退更快（更快重入迷彩）
   if (isMist) {

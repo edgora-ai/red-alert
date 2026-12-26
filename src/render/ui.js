@@ -2803,12 +2803,14 @@ export class UI {
     }).join('');
   }
 
-  // PR #39 左中侧实时可点击战地编年简报栏刷新（签名缓存零抖动）
+  // PR #39 左中侧实时可点击战地编年简报栏刷新（签名缓存零抖动；新手特训卡显示时自动避让防重叠）
   updateBattleTicker() {
     const el = this.el.battleTicker;
     if (!el) return;
     const choiceOpen = !this.world.winner && !this.world.observing && !this.world.replaying && !!this.world.rewards?.pendingChoice;
-    if (choiceOpen) { el.hidden = true; return; }
+    const obEl = typeof document !== 'undefined' ? document.getElementById('onboardCard') : null;
+    const obOpen = !!(obEl && !obEl.hidden);
+    if (choiceOpen || obOpen) { el.hidden = true; return; }
     const rows = collectBattleTicker(this.world, isEn());
     el.hidden = !rows.length;
     if (!rows.length) { this._btSig = ''; return; }
