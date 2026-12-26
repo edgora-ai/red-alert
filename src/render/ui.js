@@ -3794,10 +3794,14 @@ export class UI {
     if (!el) return;
     const alerts = collectTacticalAlerts(this.world, isEn());
     el.hidden = !alerts.length;
+    if (!alerts.length) {
+      if (this._alertSig !== '') { this._alertSig = ''; el.innerHTML = ''; }
+      else if (el.innerHTML) { el.innerHTML = ''; }
+      return;
+    }
     const sig = alerts.map(a => `${a.kind}:${a.label}:${a.count ?? ''}:${a.canShed ? 1 : 0}:${a.id ?? ''}:${a.item ?? ''}:${a.x != null ? Math.round(a.x) : ''}:${a.y != null ? Math.round(a.y) : ''}`).join('|');
     if (this._alertSig === sig) return;
     this._alertSig = sig;
-    if (!alerts.length) { el.innerHTML = ''; return; }
     const en = isEn();
     const ICONS = {
       airThreat: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.5 14.5 13H1.5L8 1.5zm-.8 4v3.8h1.6V5.5H7.2zm0 4.8v1.6h1.6v-1.6H7.2z"/></svg>',
