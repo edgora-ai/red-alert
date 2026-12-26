@@ -4285,8 +4285,21 @@ export class UI {
     this._advSig = sig;
     el.className = `tone-${adv.tone || 'amber'}${adv.canAfford ? '' : ' cant-afford'}`;
     el.innerHTML = `<span>${adv.icon} ${adv.text}</span><em>${adv.cta}</em>`;
+    this._lastAdv = adv;
+    el.onmouseover = () => {
+      const cur = this._lastAdv;
+      if (!cur) return;
+      if (cur.focusPt) this.game.hoverCoordBeacon = cur.focusPt;
+      if (cur.highlightIds?.length) this.game.hoverHudIds = new Set(cur.highlightIds);
+    };
+    el.onmouseleave = () => {
+      this.game.hoverCoordBeacon = null;
+      if (this._lastAdv?.highlightIds?.length) this.game.hoverHudIds = null;
+    };
     el.onclick = () => {
       this.game.userPlay = true;
+      this.game.hoverCoordBeacon = null;
+      if (adv.highlightIds?.length) this.game.hoverHudIds = null;
       const ok = this.world.issueCommand(this.world.localSide, adv.action);
       if (ok) this.sound?.play?.({ type: 'select' });
       else this.sound?.play?.({ type: 'error' });

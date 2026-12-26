@@ -436,12 +436,14 @@ export function computeCounterAdvisor(world, side, opts = {}) {
   if (world.power?.[side]?.low) {
     const ready = world.sides[side].placing === 'power' || world.sides[side].placing === 'npower';
     const cost = BUILDINGS.power?.cost || 600;
+    const yard = myBuildings.find(b => b.type === 'yard') || myBuildings[0];
     return {
       id: 'lowPower', tone: 'amber', icon: '⚡',
       text: en ? 'Low Power' : '电力告急',
       cta: ready ? (en ? 'Place Power' : '点击放置电厂') : (en ? `+Power $${cost}` : `+造电厂 $${cost}`),
       action: ready ? { type: 'placeNearBase' } : { type: 'produce', item: 'power' },
       canAfford: ready || credits >= cost,
+      ...(yard ? { focusPt: { x: yard.x, y: yard.y, color: '#ffd166' } } : {}),
     };
   }
 
@@ -463,6 +465,7 @@ export function computeCounterAdvisor(world, side, opts = {}) {
         cta: `${en ? labelEn : labelZh} $${cost}`,
         action: { type: 'produce', item },
         canAfford: credits >= cost,
+        focusPt: { x: seenAir[0].x, y: seenAir[0].y, color: '#ff5642' },
       };
     }
   }
@@ -471,12 +474,14 @@ export function computeCounterAdvisor(world, side, opts = {}) {
   const harvs = myUnits.filter(u => u.type === 'harvester').length;
   if (harvs === 0 && hasType('factory') && world.tickCount > 150) {
     const cost = UNITS.harvester?.cost || 900;
+    const fac = myBuildings.find(b => b.type === 'factory');
     return {
       id: 'noHarvester', tone: 'amber', icon: '⛏',
       text: en ? 'Mining Halted' : '采矿线中断',
       cta: en ? `+Harvester $${cost}` : `+补矿车 $${cost}`,
       action: { type: 'produce', item: 'harvester' },
       canAfford: credits >= cost,
+      ...(fac ? { focusPt: { x: fac.x, y: fac.y, color: '#ffd166' } } : {}),
     };
   }
 
@@ -497,6 +502,7 @@ export function computeCounterAdvisor(world, side, opts = {}) {
         cta: `${en ? labelEn : labelZh} $${cost}`,
         action: { type: 'produce', item },
         canAfford: credits >= cost,
+        focusPt: { x: seenHeavy[0].x, y: seenHeavy[0].y, color: '#ff8a42' },
       };
     }
   }
@@ -510,6 +516,8 @@ export function computeCounterAdvisor(world, side, opts = {}) {
       cta: en ? 'Retreat & Repair' : '一键倒车撤修',
       action: { type: 'retreatRepair', ids: criticalDamaged.map(u => u.id) },
       canAfford: true,
+      highlightIds: criticalDamaged.map(u => u.id),
+      focusPt: { x: criticalDamaged[0].x, y: criticalDamaged[0].y, color: '#5effb8' },
     };
   }
 
