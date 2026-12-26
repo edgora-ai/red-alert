@@ -159,6 +159,7 @@ export class Commander {
     this.dodgeSuper();
     this.manageTacticalSmoke();
     this.retreatDamagedElites();
+    this.manageHarvesterAndBaseSurvival();
     this.manageUrbanGarrison();
     this.manageAmphibiousRaid();
     this.tryDetonateFuelTrap();
@@ -485,6 +486,37 @@ export class Commander {
     const pick = critical[0];
     if (w.issueCommand(s, { type: 'retreatRepair', ids: [pick.id] })) {
       this.retreatCd = 16;
+    }
+  }
+
+  // V182 普通/困难 AI 经济与基地生存微操：受袭残血矿车紧急回厂卸矿/撤修 + 核心建筑与前线炮塔受损自动挂机抢修（100% 确定性）
+  manageHarvesterAndBaseSurvival() {
+    if ((this.diff.incomeMul ?? 1) < 0.85) return;
+    const w = this.world, s = this.side;
+    if ((this.harvEvadeCd ?? 0) > 0) this.harvEvadeCd--;
+    else {
+      const endangered = w.unitsOf(s).find(h =>
+        !h.dead && h.type === 'harvester'
+        && h.hp <= h.maxHp * 0.58
+        && (h.flash || 0) > 0
+        && !h.order?.reverse
+        && h.harvest?.state !== 'toRefinery');
+      if (endangered) {
+        const ok = (endangered.load || 0) >= 80
+          ? w.issueCommand(s, { type: 'returnOre', ids: [endangered.id] })
+          : w.issueCommand(s, { type: 'retreatRepair', ids: [endangered.id] });
+        if (ok) this.harvEvadeCd = 14;
+      }
+    }
+    if ((this.baseRepairCd ?? 0) > 0) this.baseRepairCd--;
+    else if ((w.credits[s] || 0) >= 850) {
+      const PRIO = { yard: 4, factory: 3, radar: 2, npower: 2 };
+      const damaged = w.buildingsOf(s)
+        .filter(b => !b.dead && !b.repairSelf && b.hp < b.maxHp * 0.65 && (PRIO[b.type] || b.weapon))
+        .sort((a, b) => (PRIO[b.type] || 1) - (PRIO[a.type] || 1) || (a.hp / a.maxHp) - (b.hp / b.maxHp));
+      if (damaged.length && w.issueCommand(s, { type: 'repairBuilding', id: damaged[0].id })) {
+        this.baseRepairCd = 8;
+      }
     }
   }
 
