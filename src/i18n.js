@@ -688,7 +688,7 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   const rollSeedEl = doc.getElementById('rollSeedBtn');
   if (rollSeedEl) {
     setText(rollSeedEl, d.rollSeedBtn);
-    rollSeedEl.title = enMode ? 'Roll a fresh 6-digit deterministic map seed' : '随机生成新的 6 位战局种子';
+    rollSeedEl.title = isEn() ? 'Roll a fresh 6-digit deterministic map seed' : '随机生成新的 6 位战局种子';
   }
   setText(doc.getElementById('copySeedBtn'), d.copySeedBtn);
 
