@@ -220,6 +220,19 @@ export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = 
     };
   }
 
+  // 7.5 V133 采矿车悬停己方在线精炼厂 → 立即返厂卸矿变现
+  if (picked && picked.kind === 'building' && picked.side === me && !picked.poweredOff && BUILDINGS[picked.type]?.refinery) {
+    const loadedHarvs = selectedUnits.filter(u => u.type === 'harvester' && (u.load || 0) > 0);
+    if (loadedHarvs.length) {
+      const amt = Math.round(loadedHarvs.reduce((s, u) => s + (u.load || 0), 0));
+      return {
+        kind: 'returnOre', cursor: 'special', tone: 'gold', icon: '🚛',
+        label: en ? `Return & Deposit Ore (+$${amt})` : `立即返厂卸矿 (+$${amt})`,
+        sub: en ? 'Deposits cargo immediately into this Refinery' : '立即将车上矿石入库变现',
+      };
+    }
+  }
+
   // 8. 地面部队登乘己方两栖气垫登陆艇
   if (picked && picked.kind === 'unit' && picked.side === me && (UNITS[picked.type]?.transportCap || 0) > 0
     && selectedUnits.some(u => canUnitEmbark(u, picked))) {

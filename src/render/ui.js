@@ -1293,6 +1293,27 @@ export class UI {
           this.updateDock();
           return;
         }
+        const retOreBtn = e.target?.closest?.('.sel-loop-btn[data-return-id]');
+        if (retOreBtn) {
+          if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+          const id = Number(retOreBtn.dataset.returnId);
+          this.game.userPlay = true;
+          this.world.issueCommand(this.world.localSide, { type: 'returnOre', ids: [id] });
+          this._selSingleHtml = '';
+          this.updateSelInfo();
+          this.updateDock();
+          return;
+        }
+        const escortBtn = e.target?.closest?.('.sel-loop-btn[data-escort-vip]');
+        if (escortBtn) {
+          if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+          const id = Number(escortBtn.dataset.escortVip);
+          this.game.userPlay = true;
+          this.world.issueCommand(this.world.localSide, { type: 'callEscort', targetId: id, maxEscorts: 2 });
+          this._selSingleHtml = '';
+          this.updateSelInfo();
+          return;
+        }
         const woundBtn = e.target?.closest?.('.sel-wounded-btn');
         if (woundBtn && this.game.selection.size) {
           const sel = [...this.game.selection].map(id => this.world.entities.get(id)).filter(Boolean);
@@ -1816,9 +1837,10 @@ export class UI {
       const loadedTransport = sel.find(e => e.kind === 'unit' && e.side === me && e.cargo?.length > 0);
       const occupiedBunker = sel.find(e => e.kind === 'building' && e.side === me && e.garrison?.length > 0);
       const mineEng = sel.find(e => e.kind === 'unit' && e.side === me && UNITS[e.type]?.capture);
+      const loadedHarv = sel.find(e => e.kind === 'unit' && e.side === me && e.type === 'harvester' && (e.load || 0) > 0);
       const loopBld = b && (b.type === 'barracks' || b.type === 'factory') ? b : null;
       const packYard = b && b.type === 'yard' && !this.world.rift ? b : null;
-      if (mcv || siegeUnit || loadedTransport || occupiedBunker || mineEng) this.input.onKey({ key: '', _action: 'deploy' }, true);
+      if (mcv || siegeUnit || loadedTransport || occupiedBunker || mineEng || loadedHarv) this.input.onKey({ key: '', _action: 'deploy' }, true);
       else if (b && b.hp < b.maxHp) this.input.onKey({ key: '', _action: 'patrol' }, true);
       else if (b && b.poweredOff) this.world.issueCommand(me, { type: 'togglePower', ids: [b.id] });
       else if (loopBld || packYard) this.input.onKey({ key: '', _action: 'deploy' }, true);
@@ -2702,6 +2724,14 @@ export class UI {
       }
       if (e.type === 'harvester') html += `<br>${en ? 'Ore Load: ' : '载矿：'}${Math.round(e.load || 0)}`;
       if (e.type === 'mcv') html += `<br>${en ? `Press ${keyLabel(binds, 'deploy')} to deploy Construction Yard` : `按 ${keyLabel(binds, 'deploy')} 展开为建造厂`}`;
+      if (e.side === this.world.localSide && !this.world.observing && !this.world.replaying && (e.type === 'harvester' || e.type === 'mcv')) {
+        const idleGuards = this.world.unitsOf(e.side).filter(u => u.weapon && u.id !== e.id && (!u.order || u.order.type === 'idle') && !(u.oq?.length)).length;
+        const retBtn = e.type === 'harvester' && (e.load || 0) > 0
+          ? `<button type="button" class="sel-loop-btn on" data-return-id="${e.id}" title="${en ? 'Return immediately to nearest online Refinery to deposit ore [D]' : '立即中断采矿返回最近精炼厂卸矿变现 [D]'}">🚛 ${en ? `Return $${Math.round(e.load)}` : `卸矿 $${Math.round(e.load)}`} [${keyLabel(binds, 'deploy')}]</button>`
+          : '';
+        const guardBtn = `<button type="button" class="sel-loop-btn${idleGuards > 0 ? ' on' : ''}" data-escort-vip="${e.id}"${idleGuards === 0 ? ' disabled' : ''} title="${en ? 'Assign up to 2 nearest idle combat units to dynamically escort this unit' : '立即派遣最近 2 支空闲作战单位绑定贴身护航'}">🛡 ${en ? `Call Escort (${Math.min(2, idleGuards)})` : `呼叫护航 (${Math.min(2, idleGuards)})`}</button>`;
+        html += `<div class="sel-prod-bar">${retBtn}${guardBtn}</div>`;
+      }
       if (UNIT_SKILLS.siege.units.includes(e.type)) {
         const dk = keyLabel(binds, 'deploy');
         html += `<br>${e.sieged ? (en ? `Press ${dk} to pack up & move` : `按 ${dk} 收起支架恢复机动`) : (en ? `Press ${dk} to Siege (+2.5 range, -20% CD)` : `按 ${dk} 架设（射程 +2.5 · 装填 -20%）`)}`;
@@ -2986,6 +3016,7 @@ export class UI {
       const loadedTransport = units.find(u => u.cargo?.length > 0);
       const occupiedBunker = bld && bld.garrison?.length > 0;
       const mineEng = units.find(u => UNITS[u.type]?.capture);
+      const loadedHarv = units.find(u => u.type === 'harvester' && (u.load || 0) > 0);
       const loopBld = bld && (bld.type === 'barracks' || bld.type === 'factory') ? bld : null;
       const packYard = bld && bld.type === 'yard' && !w.rift ? bld : null;
       b.context.classList.remove('active', 'danger');
@@ -3007,6 +3038,9 @@ export class UI {
           ? `${en ? `MINES ${cdSec}s` : `布雷 ${cdSec}s`}`
           : `${en ? 'MINES' : '布雷'}<kbd>${K('deploy')}</kbd>`;
         b.context.classList.toggle('active', !cdSec);
+      } else if (loadedHarv) {
+        this.el.dockCtxLabel.innerHTML = `${en ? 'UNLOAD' : '卸矿'}<kbd>${K('deploy')}</kbd>`;
+        b.context.classList.add('active');
       } else if (bld && bld.hp < bld.maxHp) {
         this.el.dockCtxLabel.innerHTML = `${bld.repairSelf ? (en ? 'STOP' : '停修') : (en ? 'REPAIR' : '自修')}<kbd>${K('patrol')}</kbd>`;
         b.context.classList.toggle('active', !!bld.repairSelf);

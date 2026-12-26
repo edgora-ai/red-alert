@@ -5,7 +5,7 @@ import {
 } from '../config.js';
 import { mulberry32, dist, clamp } from './util.js';
 import { findPath, nearestOpen } from './pathfind.js';
-import { updateHarvester, updatePower, findNearestOre } from './economy.js';
+import { updateHarvester, updatePower, findNearestOre, findRefinery } from './economy.js';
 import { updateVisibility } from './visibility.js';
 import { resolveSeats, SPAWNS } from './roster.js';
 import { canTargetLayer, effectiveRange, updateCombat, updateProjectiles, splashDamage, fire, applyDamage } from './combat.js';
@@ -447,6 +447,8 @@ export class World {
       case 'turretFocus': return this.cmdTurretFocus(side, cmd.ids, cmd.targetId);
       case 'attackBridge': return this.cmdAttackBridge(side, cmd.ids, cmd.bridgeId, cmd.queued);
       case 'harvest': return this.cmdHarvest(side, cmd.ids, cmd.x, cmd.y, cmd.queued);
+      case 'returnOre': return this.cmdReturnOre(side, cmd.ids, cmd.refineryId ?? null);
+      case 'callEscort': return this.cmdCallEscort(side, cmd.targetId, cmd.maxEscorts || 2);
       case 'capture': return this.cmdCapture(side, cmd.ids, cmd.targetId, cmd.queued);
       case 'hijack': return cmdHijack(this, side, cmd.ids, cmd.targetId, cmd.queued);
       case 'fieldRepair': return this.cmdFieldRepair(side, cmd.ids, cmd.targetId, cmd.queued);
@@ -961,6 +963,63 @@ export class World {
     return sentIds.length > 0;
   }
 
+  // V133 经典红警矿车立即返厂卸矿（右键己方精炼厂或按 D，不受 50% 载矿阈值限制，急救变现/避险！）
+  cmdReturnOre(side, ids, refineryId = null) {
+    const fixedRef = refineryId != null ? this.entities.get(refineryId) : null;
+    const validFixed = fixedRef && !fixedRef.dead && fixedRef.kind === 'building'
+      && fixedRef.side === side && !fixedRef.poweredOff && BUILDINGS[fixedRef.type]?.refinery
+      ? fixedRef : null;
+    const sent = [];
+    let totalOre = 0;
+    let missingRef = false;
+    for (const id of ids || []) {
+      const u = this.entities.get(id);
+      if (!u || u.dead || u.kind !== 'unit' || u.side !== side || u.type !== 'harvester') continue;
+      if (!((u.load || 0) > 0)) continue;
+      const ref = validFixed || findRefinery(this, u);
+      if (!ref) { missingRef = true; continue; }
+      u.oq = [];
+      u.order = { type: 'harvest' };
+      u.harvest = {
+        ...(u.harvest || {}),
+        state: 'toRefinery',
+        refId: ref.id,
+        timer: 0,
+        stallN: 0,
+        stallX: u.x,
+        stallY: u.y,
+      };
+      this.setPath(u, ref.x, ref.y);
+      sent.push(u.id);
+      totalOre += u.load || 0;
+    }
+    if (!sent.length && missingRef && side === this.humanSide) {
+      this.messages.push({ side, text: '⚠ 无在线精炼厂可供卸矿！请恢复精炼厂供电或补建精炼厂', ttl: 105 });
+      this.events.push({ type: 'error' });
+    } else if (sent.length && side === this.humanSide) {
+      this.events.push({ type: 'move', heavy: true, unitClass: this.idsVoiceClass(sent) });
+      this.messages.push({ side, text: `🚛 ${sent.length} 辆矿车立即返厂卸矿（+$${Math.round(totalOre)}）`, ttl: 90 });
+    }
+    return sent.length > 0;
+  }
+
+  // V133 一键呼叫最近空闲友军护航（矿车 / MCV 选中栏直接召来 1–2 支就近空闲战力伴随护卫）
+  cmdCallEscort(side, targetId, maxEscorts = 2) {
+    const vip = this.entities.get(targetId);
+    if (!vip || vip.dead || vip.kind !== 'unit' || !this.allied(side, vip.side)) return false;
+    const idleCombat = this.unitsOf(side)
+      .filter(u => u.weapon && u.id !== vip.id && (!u.order || u.order.type === 'idle') && !(u.oq?.length))
+      .sort((a, b) => dist(a.x, a.y, vip.x, vip.y) - dist(b.x, b.y, vip.x, vip.y) || a.id - b.id)
+      .slice(0, Math.max(1, Math.min(4, maxEscorts | 0)));
+    if (!idleCombat.length) {
+      if (side === this.humanSide) {
+        this.messages.push({ side, text: 'ℹ 附近无空闲作战单位可派往护航', ttl: 85 });
+      }
+      return false;
+    }
+    return this.cmdEscort(side, idleCombat.map(u => u.id), vip.id, false);
+  }
+
   cmdAttack(side, ids, targetId, queued = false) {
     const t = this.entities.get(targetId);
     if (!t || this.allied(side, t.side)) return false;
@@ -1265,6 +1324,11 @@ export class World {
       }
       if (u.kind === 'unit' && u.cargo?.length) {
         unloadTransport(this, side, u, false);
+        continue;
+      }
+      // V133 采矿车载矿时按 [D] 立即中断采矿奔赴最近在线精炼厂卸矿变现
+      if (u.kind === 'unit' && u.type === 'harvester' && (u.load || 0) > 0) {
+        this.cmdReturnOre(side, [u.id]);
         continue;
       }
       // PR #32 工程师按 [D] 在前方布设 3 枚反装甲潜伏地雷阵（$200，12s CD）

@@ -628,6 +628,19 @@ export class Input {
       }
     }
 
+    // V133 矿车右键己方在线精炼厂 → 立即返厂卸矿变现（无视 50% 载矿阈值）
+    if (target && target.kind === 'building' && !target.dead && target.side === me && !target.poweredOff && BUILDINGS[target.type]?.refinery) {
+      const loadedHarvs = units.filter(u => u.type === 'harvester' && (u.load || 0) > 0).map(u => u.id);
+      if (loadedHarvs.length) {
+        w.issueCommand(me, { type: 'returnOre', ids: loadedHarvs, refineryId: target.id });
+        const others = ids.filter(id => !loadedHarvs.includes(id));
+        if (others.length) w.issueCommand(me, { type: 'move', ids: others, x: target.x, y: target.y, queued });
+        this.game.markers.push({ x: target.x, y: target.y, type: 'special', ttl: 30, max: 30 });
+        this.renderer?.livingActors?.onEntitySpoke?.(units[0], this.renderer.livingContext?.(this.sound));
+        return;
+      }
+    }
+
     // V119 作战单位右键友军单位（矿车/基地车/英雄/基洛夫/重坦）→ 绑定动态伴随护航与自动护卫！
     if (target && target.kind === 'unit' && !target.dead && w.allied(me, target.side)) {
       const escortIds = units.filter(u => u.weapon && u.id !== target.id).map(u => u.id);

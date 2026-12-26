@@ -811,6 +811,10 @@ export function translateZhToEn(text) {
     return '⚠ Confirm selling your LAST Construction Yard? Press [X] again within 2.5s (or [D] to repack into MCV)';
   }
   if (text === '敌军主基地摧毁') return 'Enemy HQ Destroyed';
+  const mRetOre = text.match(/^🚛 (\d+) 辆矿车立即返厂卸矿（\+\$(\d+)）$/);
+  if (mRetOre) return `🚛 ${mRetOre[1]} Harvester(s) returning to deposit ore (+$${mRetOre[2]})`;
+  if (text === '⚠ 无在线精炼厂可供卸矿！请恢复精炼厂供电或补建精炼厂') return '⚠ No online Refinery available — restore power or build a Refinery!';
+  if (text === 'ℹ 附近无空闲作战单位可派往护航') return 'ℹ No idle combat units available to assign as escort';
   const mLowPwrHog = text.match(/^电力不足！缺口 (\d+)（需求(\d+)\/供应(\d+)），耗电大头：(.+?)（-(\d+)）——补电厂恢复$/);
   if (mLowPwrHog) return `⚠ Low Power -${mLowPwrHog[1]} (${mLowPwrHog[2]}/${mLowPwrHog[3]}) · Top drain: ${enItemByZh(mLowPwrHog[4])} (-${mLowPwrHog[5]}) — build Power Plant!`;
   const mLowPwr = text.match(/^电力不足！缺口 (\d+)（需求(\d+)\/供应(\d+)）——补电厂恢复$/);
