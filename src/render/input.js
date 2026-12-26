@@ -1182,6 +1182,13 @@ export class Input {
         this.renderer?.cancelCameraFocus?.();
         if (k.startsWith('arrow')) e.preventDefault?.();
       }
+      // V123 Alt+U 紧急电网减载 / 自动恢复待机建筑（低电瞬间保防御塔，富余自动复电）
+      if (e.altKey && (k === 'u' || e.code === 'KeyU') && !this.world.observing && !this.world.replaying) {
+        this.game.userPlay = true;
+        this.world.issueCommand(this.world.localSide, { type: 'shedPower' });
+        e.preventDefault?.();
+        return;
+      }
       // V117 Alt+Shift+R 全基地受损建筑一键同步抢修；V47 Alt+R 一键残血倒车撤修（不干扰 R 巡逻键位）
       if (e.altKey && e.shiftKey && (k === 'r' || e.code === 'KeyR') && !this.world.observing && !this.world.replaying) {
         this.game.userPlay = true;

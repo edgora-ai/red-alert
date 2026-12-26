@@ -296,7 +296,7 @@ export function retreatDamagedUnits(world, side, ids = []) {
   if (!damaged.length) return false;
 
   const friendlyBuildings = world.buildingsOf(side).filter(b => !b.dead);
-  const repairs = friendlyBuildings.filter(b => b.type === 'repair');
+  const repairs = friendlyBuildings.filter(b => b.type === 'repair' && !b.poweredOff);
   const hospitals = friendlyBuildings.filter(b => b.type === 'hospital');
   const yards = friendlyBuildings.filter(b => b.type === 'yard');
   const engineers = world.unitsOf(side).filter(u => !u.dead && UNITS[u.type]?.capture);

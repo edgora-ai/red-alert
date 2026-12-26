@@ -25,6 +25,7 @@ export function computeBuildingProdHud(world, e) {
     pct,
     ready,
     lowPower: !!world.power?.[e.side]?.low,
+    paused: !!e.poweredOff,
     count: e.queue.length,
     loop: !!e.repeatLoop,
   };

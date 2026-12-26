@@ -125,8 +125,8 @@ export class Minimap {
     }
     ctx.drawImage(this.terrain, 0, 0);
 
-    // 雷达扫描线（建有正常供电的雷达站后启用，低电或 EMP 瘫痪时自动暂停）
-    if (!w.observing && !w.power?.[w.localSide]?.low && w.buildingsOf(w.localSide).some(b => b.type === 'radar' && !(b.stun > 0))) {
+    // 雷达扫描线（建有正常供电的雷达站后启用，低电、断电待机或 EMP 瘫痪时自动暂停）
+    if (!w.observing && !w.power?.[w.localSide]?.low && w.buildingsOf(w.localSide).some(b => b.type === 'radar' && !(b.stun > 0) && !b.poweredOff)) {
       const a = (performance.now() / 1200) % (Math.PI * 2);
       const cx = this.cv.width / 2, cy = this.cv.height / 2;
       const grad = ctx.createLinearGradient(cx, cy, cx + Math.cos(a) * cx, cy + Math.sin(a) * cy);

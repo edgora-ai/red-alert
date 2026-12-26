@@ -785,6 +785,16 @@ export function translateZhToEn(text) {
   if (mPwrOff) return `⏻ Powered off ${mPwrOff[1]} structure(s) (saved +${mPwrOff[2]}⚡ — press [U] to restore)`;
   const mPwrOn = text.match(/^⚡ 已恢复供电 (\d+) 座建筑$/);
   if (mPwrOn) return `⚡ Restored power to ${mPwrOn[1]} structure(s)`;
+  const mShedOk = text.match(/^⚡ 紧急减载成功：关停 (\d+) 座非防御建筑（\+(\d+)⚡），防线电力已恢复！$/);
+  if (mShedOk) return `⚡ Emergency load-shed: powered off ${mShedOk[1]} non-defense structure(s) (+${mShedOk[2]}⚡) — defenses online!`;
+  const mShedPart = text.match(/^⚡ 已紧急减载 (\d+) 座建筑（\+(\d+)⚡），仍缺 (\d+)⚡——请补建电厂！$/);
+  if (mShedPart) return `⚡ Load-shed ${mShedPart[1]} structure(s) (+${mShedPart[2]}⚡), still short ${mShedPart[3]}⚡ — build Power Plant!`;
+  const mShedRest = text.match(/^⚡ 已自动恢复 (\d+) 座待机建筑供电（消耗 (\d+)⚡）$/);
+  if (mShedRest) return `⚡ Auto-restored power to ${mShedRest[1]} standby structure(s) (-${mShedRest[2]}⚡)`;
+  const mShedLowSurplus = text.match(/^⚠ 当前富余电力（\+(\d+)⚡）不足以重启待机建筑，请先补建电厂$/);
+  if (mShedLowSurplus) return `⚠ Power surplus (+${mShedLowSurplus[1]}⚡) insufficient to restart standby structures — build Power Plant!`;
+  if (text === '⚠ 无可关停的非防御耗电建筑，请立即补建电厂！') return '⚠ No non-defense draining structures left to shed — build a Power Plant!';
+  if (text === '⚠ 电网正遭渗透短路瘫痪，需等待电力恢复') return '⚠ Grid sabotaged by enemy infiltration — waiting for blackout to clear';
   const mLowPwrHog = text.match(/^电力不足！缺口 (\d+)（需求(\d+)\/供应(\d+)），耗电大头：(.+?)（-(\d+)）——补电厂恢复$/);
   if (mLowPwrHog) return `⚠ Low Power -${mLowPwrHog[1]} (${mLowPwrHog[2]}/${mLowPwrHog[3]}) · Top drain: ${enItemByZh(mLowPwrHog[4])} (-${mLowPwrHog[5]}) — build Power Plant!`;
   const mLowPwr = text.match(/^电力不足！缺口 (\d+)（需求(\d+)\/供应(\d+)）——补电厂恢复$/);

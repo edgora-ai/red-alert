@@ -177,12 +177,13 @@ export function collectTacticalAlerts(world, en = false) {
     });
   }
 
-  // 2) 基地电力不足 → 橙警，一键切至建筑页提醒补电厂
+  // 2) 基地电力不足 → 橙警，一键切至建筑页提醒补电厂；V123 可紧急减载时附带一键 ⚡ 减载按钮 [Alt+U]
   if (world.power?.[me]?.low) {
+    const canShed = world.buildingsOf(me).some(b => !b.dead && !b.poweredOff && b.type !== 'yard' && !b.weapon && (BUILDINGS[b.type]?.power || 0) < 0);
     alerts.push({
-      kind: 'lowPower', tone: 'warn',
+      kind: 'lowPower', tone: 'warn', canShed,
       label: en ? 'LOW POWER' : '电力不足',
-      sub: en ? 'Build Power Plant' : '点击补建电厂',
+      sub: canShed ? (en ? 'Power Plant · [Alt+U]' : '补电厂 · [Alt+U]') : (en ? 'Build Power Plant' : '点击补建电厂'),
     });
   }
 
@@ -215,8 +216,8 @@ export function collectTacticalAlerts(world, en = false) {
   // 5) V85 宏观防爆钱提醒：开局 30s 后且军费 >= $1200 时，若战车工厂或兵营空闲则提示一键排产
   if (!world.rift && (world.tickCount || 0) >= 900 && (world.credits?.[me] || 0) >= 1200 && alerts.length < 3) {
     const myBlds = world.buildingsOf(me);
-    const idleFac = myBlds.find(b => b.type === 'factory' && !b.dead && !(b.queue?.length));
-    const idleBar = !idleFac ? myBlds.find(b => b.type === 'barracks' && !b.dead && !(b.queue?.length)) : null;
+    const idleFac = myBlds.find(b => b.type === 'factory' && !b.dead && !b.poweredOff && !(b.queue?.length));
+    const idleBar = !idleFac ? myBlds.find(b => b.type === 'barracks' && !b.dead && !b.poweredOff && !(b.queue?.length)) : null;
     const idleB = idleFac || idleBar;
     if (idleB) {
       const isFac = idleB.type === 'factory';
@@ -283,7 +284,9 @@ export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
   if (e.telegraph) tags.push({ text: en ? '⚡ Charging!' : '⚡ 蓄力可打断', warn: true });
   if ((e.shred || 0) > 0) tags.push({ text: en ? `🔥 Shred +${e.shred * 10}%` : `🔥 破甲 ×${e.shred}`, warn: true });
   if ((e.suppressed || 0) > 0) tags.push({ text: en ? '⚠ Pinned' : '⚠ 火力压制', warn: true });
-  if (e.kind === 'building' && e.weapon && (world.power?.[e.side]?.low || e.stun > 0)) {
+  if (e.kind === 'building' && e.poweredOff) {
+    tags.push({ text: en ? '⏻ Powered Off' : '⏻ 已断电待机', warn: true });
+  } else if (e.kind === 'building' && e.weapon && (world.power?.[e.side]?.low || e.stun > 0)) {
     tags.push({ text: e.stun > 0 ? (en ? 'EMP Offline' : 'EMP瘫痪') : (en ? 'Low Power' : '低电停机'), warn: true });
   }
   if (e.repeatLoop) tags.push({ text: en ? '∞ Loop' : '∞ 循环造兵' });
@@ -591,6 +594,7 @@ export function collectProductionQueues(world, en = false) {
       loop: !!b.repeatLoop,
       ready,
       lowPower,
+      paused: !!b.poweredOff,
     });
   }
   out.sort((a, b) => (a.order - b.order) || (a.id - b.id));
@@ -1144,6 +1148,18 @@ export class UI {
     if (this.el.alertStrip) {
       // PR #36 右上角可交互战场态势警报胶囊点击响应
       this.el.alertStrip.onclick = e => {
+        const actEl = e.target?.closest?.('[data-al-act="shedPower"]');
+        if (actEl) {
+          e.stopPropagation();
+          if (this.world.observing || this.world.winner || this.world.replaying) return;
+          this.game.userPlay = true;
+          this.world.issueCommand(this.world.localSide, { type: 'shedPower' });
+          this._alertSig = '';
+          this._selIdleSig = '';
+          this.updateAlertStrip();
+          this.updateSelInfo();
+          return;
+        }
         const btn = e.target?.closest?.('.t-alert[data-kind]');
         if (!btn || this.world.observing || this.world.winner || this.world.replaying) return;
         const kind = btn.dataset.kind;
@@ -1190,6 +1206,17 @@ export class UI {
         this._alertSig = '';
         this.updateAlertStrip();
       };
+      this.el.alertStrip.oncontextmenu = e => {
+        const btn = e.target?.closest?.('.t-alert[data-kind="lowPower"]');
+        if (!btn || this.world.observing || this.world.winner || this.world.replaying) return;
+        e.preventDefault();
+        this.game.userPlay = true;
+        this.world.issueCommand(this.world.localSide, { type: 'shedPower' });
+        this._alertSig = '';
+        this._selIdleSig = '';
+        this.updateAlertStrip();
+        this.updateSelInfo();
+      };
     }
 
     if (this.el.selinfo) {
@@ -1213,6 +1240,7 @@ export class UI {
           else if (kind === 'prod') picked = this.world.buildingsOf(me).filter(b => BUILDINGS[b.type]?.produces?.some(it => !!UNITS[it]));
           else if (kind === 'turrets') picked = this.world.buildingsOf(me).filter(b => b.weapon);
           else if (kind === 'wounded') picked = this.world.unitsOf(me).filter(u => u.weapon && u.hp <= u.maxHp * 0.6);
+          else if (kind === 'offline') picked = this.world.buildingsOf(me).filter(b => b.poweredOff);
           if (picked.length) {
             this.game.userPlay = true;
             this.game.selection = new Set(picked.map(x => x.id));
@@ -2529,10 +2557,11 @@ export class UI {
       const turrets = myBlds.filter(b => b.weapon).length;
       const wounded = myUnits.filter(u => u.weapon && u.hp <= u.maxHp * 0.6).length;
       const dmgBlds = myBlds.filter(b => b.hp < b.maxHp - 0.5);
+      const offlineBlds = myBlds.filter(b => b.poweredOff);
       const allRepairing = dmgBlds.length > 0 && dmgBlds.every(b => b.repairSelf);
       const busy = myBlds.filter(b => b.queue?.length);
       const busySig = busy.slice(0, 2).map(b => `${b.queue[0]}:${b.queue.length}`).join(',');
-      const idleSig = `${en ? 'e' : 'z'}:${harvs}:${combat}:${producers}:${turrets}:${wounded}:${dmgBlds.length}:${allRepairing ? 1 : 0}:${busySig}`;
+      const idleSig = `${en ? 'e' : 'z'}:${harvs}:${combat}:${producers}:${turrets}:${wounded}:${dmgBlds.length}:${offlineBlds.length}:${allRepairing ? 1 : 0}:${busySig}`;
       if (this._selIdleSig === idleSig) return;
       this._selIdleSig = idleSig;
       const chip = (macro, label, n, cls = '', tipZh = '', tipEn = '') => (n > 0
@@ -2554,6 +2583,9 @@ export class UI {
           '一键同步开启/暂停全部受损建筑挂机维修 [Alt+Shift+R]',
           'Toggle base-wide repair on all damaged structures [Alt+Shift+R]',
         ));
+      }
+      if (offlineBlds.length > 0) {
+        chips.push(chip('offline', en ? '⏻ Off' : '⏻ 待机', offlineBlds.length, 'warn', '点击全选断电待机建筑（按 U 复电或 Alt+U 自动恢复）', 'Click to select powered-off structures (press [U] or [Alt+U] to restore)'));
       }
       const qTxt = busy.length
         ? `<div class="sel-prod">${en ? 'Queue: ' : '产线：'}${busy.slice(0, 2).map(b => `${locItemName(b.queue[0], defOfItem(b.queue[0]).name)}×${b.queue.length}`).join(' · ')}</div>`
@@ -3112,10 +3144,11 @@ export class UI {
     if (!el) return;
     const alerts = collectTacticalAlerts(this.world, isEn());
     el.hidden = !alerts.length;
-    const sig = alerts.map(a => `${a.kind}:${a.label}:${a.id ?? ''}:${a.item ?? ''}:${a.x != null ? Math.round(a.x) : ''}:${a.y != null ? Math.round(a.y) : ''}`).join('|');
+    const sig = alerts.map(a => `${a.kind}:${a.label}:${a.canShed ? 1 : 0}:${a.id ?? ''}:${a.item ?? ''}:${a.x != null ? Math.round(a.x) : ''}:${a.y != null ? Math.round(a.y) : ''}`).join('|');
     if (this._alertSig === sig) return;
     this._alertSig = sig;
     if (!alerts.length) { el.innerHTML = ''; return; }
+    const en = isEn();
     const ICONS = {
       airThreat: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.5 14.5 13H1.5L8 1.5zm-.8 4v3.8h1.6V5.5H7.2zm0 4.8v1.6h1.6v-1.6H7.2z"/></svg>',
       lowPower: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M9.4 1 3 9h4.2L6.6 15 13 7H8.8L9.4 1z"/></svg>',
@@ -3123,9 +3156,12 @@ export class UI {
       readyBuild: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 13V6l6-4 6 4v7H9.8V9.2H6.2V13H2z"/></svg>',
       idleProd: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M7 1h2l.5 2a5.2 5.2 0 0 1 1.5.6l1.7-1.1 1.4 1.4-1.1 1.7c.3.5.5 1 .6 1.5l2 .5v2l-2 .5a5.2 5.2 0 0 1-.6 1.5l1.1 1.7-1.4 1.4-1.7-1.1c-.5.3-1 .5-1.5.6L9 15H7l-.5-2a5.2 5.2 0 0 1-1.5-.6l-1.7 1.1-1.4-1.4 1.1-1.7a5.2 5.2 0 0 1-.6-1.5L.5 9V7l2-.5c.1-.5.3-1 .6-1.5L2 3.3l1.4-1.4L5 3c.5-.3 1-.5 1.5-.6L7 1zm1 4.5A2.5 2.5 0 1 0 8 10.5 2.5 2.5 0 0 0 8 5.5z"/></svg>',
     };
-    el.innerHTML = alerts.map(a =>
-      `<button type="button" class="t-alert ${a.tone}" data-kind="${a.kind}"${a.id != null ? ` data-id="${a.id}"` : ''}${a.tab ? ` data-tab="${a.tab}"` : ''}${a.x != null ? ` data-x="${a.x.toFixed(1)}" data-y="${a.y.toFixed(1)}"` : ''}><span class="t-alert-ico">${ICONS[a.kind] || ''}</span><b>${a.label}</b><small>${a.sub}</small></button>`,
-    ).join('');
+    el.innerHTML = alerts.map(a => {
+      const shedPill = a.kind === 'lowPower' && a.canShed
+        ? `<span class="t-alert-act" data-al-act="shedPower" title="${en ? 'Emergency load-shed non-defense buildings to restore turrets [Alt+U]' : '紧急关停非防御耗电建筑，立即恢复前线防御塔电力 [Alt+U]'}">${en ? '⚡ SHED' : '⚡ 减载'}</span>`
+        : '';
+      return `<button type="button" class="t-alert ${a.tone}" data-kind="${a.kind}"${a.id != null ? ` data-id="${a.id}"` : ''}${a.tab ? ` data-tab="${a.tab}"` : ''}${a.x != null ? ` data-x="${a.x.toFixed(1)}" data-y="${a.y.toFixed(1)}"` : ''}><span class="t-alert-ico">${ICONS[a.kind] || ''}</span><b>${a.label}</b><small>${a.sub}</small>${shedPill}</button>`;
+    }).join('');
   }
 
   // PR #37 悬停目标即时战术侦察卡片刷新（单选已展示同实体时自动避让隐藏，签名缓存零抖动）
@@ -3267,11 +3303,11 @@ export class UI {
     const rows = collectProductionQueues(this.world, en);
     el.hidden = !rows.length;
     if (!rows.length) { this._prodStripSig = ''; return; }
-    const sig = `${en}|${this.tab}|` + rows.map(r => `${r.id}:${r.item}:${r.count}:${Math.floor(r.pct / 2)}:${r.loop ? 1 : 0}:${r.ready ? 1 : 0}:${r.lowPower ? 1 : 0}`).join('|');
+    const sig = `${en}|${this.tab}|` + rows.map(r => `${r.id}:${r.item}:${r.count}:${Math.floor(r.pct / 2)}:${r.loop ? 1 : 0}:${r.ready ? 1 : 0}:${r.lowPower ? 1 : 0}:${r.paused ? 1 : 0}`).join('|');
     if (this._prodStripSig === sig) return;
     this._prodStripSig = sig;
     el.innerHTML = rows.map(r => {
-      const cls = `ps-pill${r.ready ? ' ready' : ''}${r.loop ? ' loop' : ''}${r.lowPower && !r.ready ? ' low' : ''}${r.tab === this.tab ? ' active-tab' : ''}`;
+      const cls = `ps-pill${r.ready ? ' ready' : ''}${r.paused && !r.ready ? ' paused' : ''}${r.loop ? ' loop' : ''}${r.lowPower && !r.ready && !r.paused ? ' low' : ''}${r.tab === this.tab ? ' active-tab' : ''}`;
       const hc = r.headCount ?? r.count;
       const other = Math.max(0, r.count - hc);
       const countTag = other > 0
@@ -3279,10 +3315,14 @@ export class UI {
         : (r.count > 1 ? `×${r.count}` : '');
       const stat = r.ready
         ? (en ? 'READY' : '就绪')
-        : (r.loop ? `∞${countTag || `×${r.count}`}` : (countTag ? `${countTag} ${r.pct}%` : `${r.pct}%`));
+        : r.paused
+          ? (en ? '⏻ OFF' : '⏻ 断电')
+          : (r.loop ? `∞${countTag || `×${r.count}`}` : (countTag ? `${countTag} ${r.pct}%` : `${r.pct}%`));
       const tip = r.ready
         ? (en ? `${r.name} ready · Click to focus base & place · Right-click cancel` : `${r.name} 已就绪 · 点击定位基地放置 · 右键取消`)
-        : (en ? `${r.name} (${r.pct}%) · Click switch tab · Shift+Click +1 · Right-click cancel` : `${r.name}（${r.pct}%）· 左键切页选中 · Shift+左键加排 · 右键取消`);
+        : r.paused
+          ? (en ? `${r.name} paused (building powered off · click to select & press [U] or [Alt+U] to restore)` : `${r.name} 已暂停（建筑断电待机 · 点击选中后按 U 或 Alt+U 恢复供电）`)
+          : (en ? `${r.name} (${r.pct}%) · Click switch tab · Shift+Click +1 · Right-click cancel` : `${r.name}（${r.pct}%）· 左键切页选中 · Shift+左键加排 · 右键取消`);
       return `<button type="button" class="${cls}" data-id="${r.id}" data-tab="${r.tab}" data-item="${r.item}" data-ready="${r.ready ? 1 : 0}" title="${tip}">`
         + `<div class="ps-top"><kbd>${r.badge}</kbd><span class="ps-name">${r.name}</span><span class="ps-stat">${stat}</span></div>`
         + `<span class="ps-bar"><i style="width:${r.pct}%"></i></span></button>`;
