@@ -1534,6 +1534,43 @@ export function buildPassengerChips(world, e, en = false) {
   });
 }
 
+// V185 纯函数：底部统一战术指挥坞多选状态摘要（精准区分建筑集群与作战编队，杜绝多选工厂误显「Combat 0」，零 DOM 依赖）
+export function formatDockMultiStatus(world, sel, en = false) {
+  if (!world || !sel || sel.length < 2) return { title: '', meta: '', hpPct: 100 };
+  const hpSum = sel.reduce((s, e) => s + e.hp, 0);
+  const maxSum = sel.reduce((s, e) => s + e.maxHp, 0) || 1;
+  const hpPct = Math.max(0, Math.min(100, Math.round(hpSum * 100 / maxSum)));
+  const allBlds = sel.every(e => e.kind === 'building');
+  if (allBlds) {
+    const prods = sel.filter(b => BUILDINGS[b.type]?.produces).length;
+    const turrets = sel.filter(b => b.weapon).length;
+    const held = sel.filter(b => b.prodPaused && !b.poweredOff).length;
+    const off = sel.filter(b => b.poweredOff).length;
+    const parts = [];
+    if (held > 0) parts.push(en ? `⏸ Hold ${held}` : `⏸ 暂挂 ${held}`);
+    if (off > 0) parts.push(en ? `⏻ Off ${off}` : `⏻ 断电 ${off}`);
+    if (prods > 0) parts.push(en ? `Prod ${prods}` : `产线 ${prods}`);
+    else if (turrets > 0) parts.push(en ? `Turrets ${turrets}` : `炮塔 ${turrets}`);
+    parts.push(en ? `HP ${hpPct}%` : `耐久 ${hpPct}%`);
+    return {
+      title: en ? `STRUCTURES ×${sel.length}` : `建筑集群 ×${sel.length}`,
+      meta: parts.join(' · '),
+      hpPct,
+    };
+  }
+  const units = sel.filter(e => e.kind === 'unit');
+  const combat = units.filter(u => u.weapon).length;
+  const wounded = units.filter(u => u.hp <= u.maxHp * 0.5).length;
+  const meta = wounded > 0
+    ? (en ? `Combat ${combat} · Hurt ${wounded} · ${hpPct}%` : `作战 ${combat} · 残血 ${wounded} · ${hpPct}%`)
+    : (en ? `Combat ${combat} · Avg HP ${hpPct}%` : `作战单位 ${combat} · 整体耐久 ${hpPct}%`);
+  return {
+    title: en ? `SQUAD ×${sel.length}` : `战术编队 ×${sel.length}`,
+    meta,
+    hpPct,
+  };
+}
+
 // V171 纯函数：底部统一战术指挥坞单选实体的标题与实时遥测摘要（含 [⏸ HOLD] / ⚡ EMP Ns / 🛡 IRON Ns 读秒，零 DOM 依赖）
 export function formatDockSingleStatus(world, e, en = false) {
   if (!world || !e || e.dead) return { title: '', meta: '' };
@@ -2904,11 +2941,13 @@ export class UI {
       const occupiedBunker = sel.find(e => e.kind === 'building' && e.side === me && e.garrison?.length > 0);
       const mineEng = sel.find(e => e.kind === 'unit' && e.side === me && UNITS[e.type]?.capture);
       const loadedHarv = sel.find(e => e.kind === 'unit' && e.side === me && e.type === 'harvester' && (e.load || 0) > 0);
+      const heldBlds = sel.filter(e => e.kind === 'building' && e.side === me && e.prodPaused && !e.poweredOff && (e.queue?.length || 0) > 0);
       const loopBld = b && (b.type === 'barracks' || b.type === 'factory') ? b : null;
       const packYard = b && b.type === 'yard' && !this.world.rift ? b : null;
       if (mcv || siegeUnit || loadedTransport || occupiedBunker || mineEng || loadedHarv) this.input.onKey({ key: '', _action: 'deploy' }, true);
       else if (b && b.hp < b.maxHp) this.input.onKey({ key: '', _action: 'patrol' }, true);
       else if (b && b.poweredOff) this.world.issueCommand(me, { type: 'togglePower', ids: [b.id] });
+      else if (heldBlds.length) this.world.issueCommand(me, { type: 'toggleHoldProd', ids: heldBlds.map(x => x.id) });
       else if (loopBld || packYard) this.input.onKey({ key: '', _action: 'deploy' }, true);
       else if (b && !BUILDINGS[b.type]?.neutral) this.input.onKey({ key: '', _action: 'sell' }, true);
       else this.input.onKey({ key: '', _action: 'home' }, true);
@@ -4007,12 +4046,10 @@ export class UI {
       if (this.el.dockMeta) { this.el.dockMeta.textContent = meta; this.el.dockMeta.title = meta; }
       if (hpFill) hpFill.style.width = `${pct}%`;
     } else if (sel.length > 1) {
-      const hpSum = sel.reduce((s, e) => s + e.hp, 0), maxSum = sel.reduce((s, e) => s + e.maxHp, 0) || 1;
-      if (this.el.dockUnit) this.el.dockUnit.textContent = en ? `SQUAD ×${sel.length}` : `战术编队 ×${sel.length}`;
-      if (this.el.dockMeta) this.el.dockMeta.textContent = en
-        ? `Combat ${units.filter(u => u.weapon).length} · Avg HP ${Math.round(hpSum * 100 / maxSum)}%`
-        : `作战单位 ${units.filter(u => u.weapon).length} · 整体耐久 ${Math.round(hpSum * 100 / maxSum)}%`;
-      if (hpFill) hpFill.style.width = `${Math.max(0, Math.min(100, hpSum * 100 / maxSum))}%`;
+      const { title, meta, hpPct } = formatDockMultiStatus(w, sel, en);
+      if (this.el.dockUnit) { this.el.dockUnit.textContent = title; this.el.dockUnit.title = title; }
+      if (this.el.dockMeta) { this.el.dockMeta.textContent = meta; this.el.dockMeta.title = meta; }
+      if (hpFill) hpFill.style.width = `${hpPct}%`;
     } else {
       const armed = w.unitsOf(me).filter(u => u.weapon).length;
       const idle = w.unitsOf(me).filter(u => u.weapon && (!u.order || u.order.type === 'idle')).length;
@@ -4116,6 +4153,9 @@ export class UI {
         b.context.classList.toggle('active', !!bld.repairSelf);
       } else if (bld && bld.poweredOff) {
         this.el.dockCtxLabel.innerHTML = `${en ? 'POWER ON' : '复电'}<kbd>U</kbd>`;
+        b.context.classList.add('active');
+      } else if (sel.some(e => e.kind === 'building' && e.side === me && e.prodPaused && !e.poweredOff && (e.queue?.length || 0) > 0)) {
+        this.el.dockCtxLabel.innerHTML = `${en ? 'RESUME' : '恢复'}<kbd>Alt+P</kbd>`;
         b.context.classList.add('active');
       } else if (loopBld) {
         this.el.dockCtxLabel.innerHTML = `${en ? 'LOOP' : '循环'}<kbd>${K('deploy')}</kbd>`;
