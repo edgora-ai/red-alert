@@ -96,6 +96,7 @@ export const I18N = {
     mutatorsLabel: '战局规则',
     seedLabel: '战局种子',
     seedPlaceholder: '随机种子',
+    rollSeedBtn: '🎲 随机',
     copySeedBtn: '🔗 复制战局链接',
     mutatorOpts: {
       rich_ore: ['⛏ 富矿×1.5', '全图矿车采矿收益 ×1.50，节奏全面提速'],
@@ -315,6 +316,7 @@ export const I18N = {
     mutatorsLabel: 'MUTATORS',
     seedLabel: 'MAP SEED',
     seedPlaceholder: 'Random Seed',
+    rollSeedBtn: '🎲 ROLL',
     copySeedBtn: '🔗 COPY SEED LINK',
     mutatorOpts: {
       rich_ore: ['⛏ Rich Ore ×1.5', 'All ore harvest yield ×1.50 for faster economy'],
@@ -683,6 +685,8 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   }
   const seedInp = doc.getElementById('seedInput');
   if (seedInp && d.seedPlaceholder) seedInp.placeholder = d.seedPlaceholder;
+  setText(doc.getElementById('rollSeedBtn'), d.rollSeedBtn);
+  setTitle('rollSeedBtn', '随机生成新的 6 位战局种子', 'Roll a fresh 6-digit deterministic map seed');
   setText(doc.getElementById('copySeedBtn'), d.copySeedBtn);
 
   // Showcase switcher tabs & drag hint

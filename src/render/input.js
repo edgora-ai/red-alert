@@ -1568,7 +1568,8 @@ export class Input {
         }
         case 'f9':
           e.preventDefault?.();
-          this.game.onQuickSave?.();
+          if (e.shiftKey) this.game.onQuickLoad?.();
+          else this.game.onQuickSave?.();
           break;
         case 'escape':
           if (typeof document !== 'undefined' && !document.getElementById('techTreePanel')?.classList.contains('hidden')) {
