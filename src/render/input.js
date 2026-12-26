@@ -437,8 +437,8 @@ export class Input {
     return picked;
   }
 
-  // V225 Alt+B 多基地建造厂 / MCV 轮询快切（选中目标、切至建筑页、平移镜头并点亮雷达信标）
-  cycleBaseYards(panCamera = true) {
+  // V225+V279 Alt+B 多基地建造厂 / MCV 轮询快切（Shift+Alt+B 全选所有己方建造厂与 MCV 便于统一检查/打包/维护）
+  cycleBaseYards(panCamera = true, selectAll = false) {
     const w = this.world;
     if (!w || w.observing || w.replaying || w.winner) return null;
     const me = w.localSide;
@@ -446,11 +446,24 @@ export class Input {
     const mcvs = w.unitsOf(me).filter(u => !u.dead && u.type === 'mcv').sort((a, b) => a.id - b.id);
     const all = [...yards, ...mcvs];
     if (!all.length) return null;
-    const curSingle = this.game.selection.size === 1 ? [...this.game.selection][0] : null;
-    const curIdx = all.findIndex(x => x.id === curSingle);
-    const target = all[(curIdx + 1) % all.length];
     this.clearTabPool?.();
-    this.game.selection = new Set([target.id]);
+    let target;
+    if (selectAll) {
+      this.game.selection = new Set(all.map(x => x.id));
+      target = all[0];
+      w.messages.push({
+        side: me,
+        text: isEn()
+          ? `🏗 Selected all ${all.length} base hub(s) (${yards.length} Yard · ${mcvs.length} MCV)`
+          : `🏗 已全选全部 ${all.length} 座基地核心（${yards.length} 建造厂 · ${mcvs.length} 基地车）`,
+        ttl: 85,
+      });
+    } else {
+      const curSingle = this.game.selection.size === 1 ? [...this.game.selection][0] : null;
+      const curIdx = all.findIndex(x => x.id === curSingle);
+      target = all[(curIdx + 1) % all.length];
+      this.game.selection = new Set([target.id]);
+    }
     this.game.userPlay = true;
     if (typeof document !== 'undefined') {
       document.querySelector('.tab[data-tab="buildings"]')?.click();
@@ -462,7 +475,7 @@ export class Input {
     }
     this.game.minimap?.pingFocus?.(target.x, target.y, '#66f2ff');
     this.sound?.play?.({ type: 'select', heavy: true });
-    return target;
+    return selectAll ? all : target;
   }
 
   // V221 Alt+C 按伤势严重度轮询受损建筑并跳转镜头（Shift+Alt+C 或对已选建筑再按立即开启自修）
@@ -1766,9 +1779,9 @@ export class Input {
         e.preventDefault?.();
         return;
       }
-      // V225 Alt+B 多基地宏操：轮询全部己方建造厂与 MCV 并切至建筑建造页（自动跳转镜头与雷达信标）
+      // V225+V279 Alt+B 多基地宏操：轮询全部己方建造厂与 MCV（Shift+Alt+B 全选所有基地核心）
       if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'b' || e.code === 'KeyB') && !this.world.observing && !this.world.replaying) {
-        this.cycleBaseYards(true);
+        this.cycleBaseYards(true, !!e.shiftKey);
         e.preventDefault?.();
         return;
       }

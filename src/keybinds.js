@@ -73,7 +73,7 @@ export const PRO_CHORD_SHORTCUTS = [
   { keys: 'Alt+R', zh: '残血倒车撤修 (+Shift 全基地修)', en: 'Retreat Repair (+Shift Base)' },
   { keys: 'Alt+W / Alt+Q', zh: '剥离伤兵撤修 / 子阵营王牌协议', en: 'Peel Wounded / Field Protocol' },
   { keys: 'Alt+C / Alt+RMB Map', zh: '轮询受损建筑 (+Shift 修) / 小地图攻移', en: 'Cycle Damaged Bld / Map A-Move' },
-  { keys: 'Alt+B', zh: '轮询多基地建造厂 / 基地车 (切建造页)', en: 'Cycle ConYards & MCVs (Build Tab)' },
+  { keys: 'Alt+B', zh: '轮询多基地建造厂/基地车 (+Shift 全选)', en: 'Cycle ConYards & MCVs (+Shift Select All)' },
   { keys: 'Alt+T', zh: '全选防线炮塔 (+Shift 受损/离线塔)', en: 'Select Turrets (+Shift Damaged/Off)' },
   { keys: 'Alt+L', zh: '轮询战略地标 (+Shift 未占领)', en: 'Cycle Landmarks (+Shift Uncaptured)' },
   { keys: 'Alt+M', zh: '选中载兵艇/驻军堡垒 (+Shift 全选)', en: 'Loaded Transports/Bunkers (+Shift All)' },
