@@ -157,6 +157,20 @@ export function resolveMinimapHoverLabel(world, wx, wy, en = isEn()) {
   return null;
 }
 
+// V160 纯函数：判定小地图战略建筑与状态图元类型（区分驻军/空置城市堡垒、断电斜杠与暂挂双竖，严守迷雾不泄露敌方停产态）
+export function classifyMinimapBuildingGlyph(world, e) {
+  if (!e || e.kind !== 'building') return 'standard';
+  if (e.type === 'fuel_depot') return 'fuel_depot';
+  if (e.type === 'hospital') return 'hospital';
+  if (e.type === 'derrick') return 'derrick';
+  if (e.type === 'uplink') return 'uplink';
+  if (e.type === 'bunker_civ') return (e.garrison?.length || 0) > 0 ? 'bunker_occupied' : 'bunker_empty';
+  const showState = !world || world.observing || world.replaying || !world.hostile(world.localSide, e.side);
+  if (showState && e.poweredOff) return 'powered_off';
+  if (showState && e.prodPaused) return 'on_hold';
+  return 'standard';
+}
+
 export class Minimap {
   constructor(canvas, world, camera, game = null) {
     this.cv = canvas;
@@ -317,14 +331,15 @@ export class Minimap {
       }
       ctx.fillStyle = SIDE_COLORS[w.paint(e.side)];
       if (e.kind === 'building') {
-        if (e.type === 'fuel_depot') {
+        const glyph = classifyMinimapBuildingGlyph(w, e);
+        if (glyph === 'fuel_depot') {
           ctx.fillStyle = '#ff6e2a';
           ctx.fillRect(e.x * s - 1.8, e.y * s - 1.8, 3.6, 3.6);
-        } else if (e.type === 'hospital') {
+        } else if (glyph === 'hospital') {
           ctx.fillStyle = '#4effb4';
           ctx.fillRect(e.x * s - 2.6, e.y * s - 0.9, 5.2, 1.8);
           ctx.fillRect(e.x * s - 0.9, e.y * s - 2.6, 1.8, 5.2);
-        } else if (e.type === 'derrick') {
+        } else if (glyph === 'derrick') {
           // PR #38 战略油井：金边菱标 + 所属阵营填色
           ctx.save();
           ctx.translate(e.x * s, e.y * s);
@@ -334,7 +349,7 @@ export class Minimap {
           ctx.lineWidth = 1.25;
           ctx.strokeRect(-2.1, -2.1, 4.2, 4.2);
           ctx.restore();
-        } else if (e.type === 'uplink') {
+        } else if (glyph === 'uplink') {
           // PR #38 科技卫星站：青蓝遥测信标圆环 + 所属阵营填色
           ctx.beginPath();
           ctx.arc(e.x * s, e.y * s, 2.7, 0, Math.PI * 2);
@@ -342,16 +357,32 @@ export class Minimap {
           ctx.strokeStyle = '#62f4ff';
           ctx.lineWidth = 1.2;
           ctx.stroke();
+        } else if (glyph === 'bunker_occupied' || glyph === 'bunker_empty') {
+          // V160 城市战术堡垒：驻军实心阵营方堡 + 白芯，空置暗底金框，一眼辨识巷战卡点归属！
+          const bx = e.x * s, by = e.y * s;
+          ctx.fillStyle = glyph === 'bunker_occupied' ? SIDE_COLORS[w.paint(e.side)] : 'rgba(18, 30, 44, 0.88)';
+          ctx.fillRect(bx - 2.6, by - 2.6, 5.2, 5.2);
+          ctx.strokeStyle = glyph === 'bunker_occupied' ? '#fff2b2' : '#ffd85e';
+          ctx.lineWidth = glyph === 'bunker_occupied' ? 1.25 : 1.05;
+          ctx.strokeRect(bx - 2.6, by - 2.6, 5.2, 5.2);
+          if (glyph === 'bunker_occupied') {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(bx - 0.9, by - 0.9, 1.8, 1.8);
+          }
         } else {
           ctx.fillRect(e.x * s - 2.2, e.y * s - 2.2, 4.4, 4.4);
-          ctx.strokeStyle = (e.poweredOff && !w.hostile(w.localSide, e.side)) ? '#ffb347' : 'rgba(255,255,255,0.55)';
-          ctx.lineWidth = (e.poweredOff && !w.hostile(w.localSide, e.side)) ? 1.2 : 0.8;
+          ctx.strokeStyle = glyph === 'powered_off' ? '#ffb347' : glyph === 'on_hold' ? '#ffd166' : 'rgba(255,255,255,0.55)';
+          ctx.lineWidth = (glyph === 'powered_off' || glyph === 'on_hold') ? 1.2 : 0.8;
           ctx.strokeRect(e.x * s - 2.2, e.y * s - 2.2, 4.4, 4.4);
-          if (e.poweredOff && !w.hostile(w.localSide, e.side)) {
+          if (glyph === 'powered_off') {
             ctx.beginPath();
             ctx.moveTo(e.x * s - 2.2, e.y * s + 2.2);
             ctx.lineTo(e.x * s + 2.2, e.y * s - 2.2);
             ctx.stroke();
+          } else if (glyph === 'on_hold') {
+            ctx.fillStyle = '#ffd166';
+            ctx.fillRect(e.x * s - 1.3, e.y * s - 1.5, 0.9, 3.0);
+            ctx.fillRect(e.x * s + 0.4, e.y * s - 1.5, 0.9, 3.0);
           }
         }
       } else if (AIR_FLAGSHIPS.has(e.type) || HERO_BLIPS.has(e.type)) {

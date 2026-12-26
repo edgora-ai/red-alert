@@ -52,16 +52,20 @@ export function buildMicroTiles(world, entities, en = false, maxTiles = 16) {
     if (la !== lb) return lb - la;
     return a.id - b.id;
   });
+  const maxKills = Math.max(0, ...units.map(u => u.kills || 0));
+  const mvpId = maxKills >= 3 ? (ranked.find(u => (u.kills || 0) === maxKills)?.id ?? null) : null;
   return ranked.slice(0, maxTiles).map(u => {
     const hpPct = Math.max(3, Math.min(100, Math.round((u.hp * 100) / Math.max(1, u.maxHp))));
     const tone = hpPct <= 35 ? 'crit' : hpPct <= 65 ? 'warn' : 'good';
     const def = world.defOf(u) || UNITS[u.type] || {};
     const name = locItemName(u.type, def.name || u.type, en);
     const vet = u.level || 0;
+    const kills = u.kills || 0;
+    const isMvp = u.id === mvpId;
     const shortTag = MICRO_TAG[u.type] || String(u.type || 'UNT').slice(0, 3).toUpperCase();
     const title = en
-      ? `${name} (${hpPct}% HP${vet ? ` · Lv${vet + 1}` : ''}) · Click: select · Shift+Click: drop · Right-click: Retreat & Repair`
-      : `${name}（${hpPct}% 耐久${vet ? ` · Lv${vet + 1}` : ''}）· 左键选中 · Shift+左键剔除 · 右键立即伤撤回修`;
+      ? `${isMvp ? '👑 ' : ''}${name} (${hpPct}% HP${vet ? ` · Lv${vet + 1}` : ''}${kills > 0 ? ` · ${kills}K` : ''}) · Click: select · Shift+Click: drop · Right-click: Retreat & Repair`
+      : `${isMvp ? '👑 ' : ''}${name}（${hpPct}% 耐久${vet ? ` · Lv${vet + 1}` : ''}${kills > 0 ? ` · ${kills}击杀` : ''}）· 左键选中 · Shift+左键剔除 · 右键立即伤撤回修`;
     return {
       id: u.id,
       type: u.type,
@@ -69,6 +73,8 @@ export function buildMicroTiles(world, entities, en = false, maxTiles = 16) {
       hpPct,
       tone,
       vet,
+      kills,
+      isMvp,
       isHero: !!def.hero,
       shielded: (u.shield || 0) > 1,
       title,
@@ -900,15 +906,19 @@ export function buildEconomyTooltipHtml(world, en = false) {
   const blds = world.buildingsOf(me);
   const refs = blds.filter(b => b.type === 'refinery').length;
   const derricks = blds.filter(b => b.type === 'derrick').length;
-  const busyQueues = blds.filter(b => b.queue?.length > 0).length;
+  const activeQueues = blds.filter(b => b.queue?.length > 0 && !b.poweredOff && !b.prodPaused).length;
+  const pausedQueues = blds.filter(b => b.queue?.length > 0 && (b.poweredOff || b.prodPaused)).length;
   const warnHarv = !world.rift && harvs.length === 0
     ? (en ? '⚠ No active Harvesters! Build one at War Factory ($900).' : '⚠ 采矿车已全损！请立即在战车工厂补造驮马采矿车（$900）')
     : idleHarvs > 0
       ? (en ? `⚠ ${idleHarvs} idle Harvester(s) — press [I] to locate` : `⚠ 当前有 ${idleHarvs} 台矿车闲置 — 按 [I] 键一键定位`)
       : (en ? 'Press [I] to focus Harvesters · Capture Oil Derricks for +$75/5s passive income' : '按 [I] 定位矿车 · 占领中立战略油井可享 +$75/5s 持续被动军费');
+  const pausedTag = pausedQueues > 0
+    ? ` <span style="color:#ffd166">(⏸ ${pausedQueues} ${en ? 'on hold' : '暂挂/断电'})</span>`
+    : '';
   return `<div class="tt-head"><span class="tt-name">${en ? '💰 WAR ECONOMY' : '💰 战区经济遥测'}</span><span class="tt-cost">$${creds.toLocaleString()}</span></div>`
     + `<div class="tt-tags"><span>${en ? 'Harvesters' : '矿车'} ×${harvs.length}</span><span>${en ? 'Refineries' : '精炼厂'} ×${refs}</span>${derricks > 0 ? `<span>${en ? 'Derricks' : '油井'} ×${derricks}</span>` : ''}</div>`
-    + `<div class="tt-note">${en ? 'Total Harvested: ' : '本局累计采矿：'}<b>$${mined.toLocaleString()}</b> · ${en ? 'Active Lines: ' : '运转产线：'}<b>${busyQueues}</b></div>`
+    + `<div class="tt-note">${en ? 'Total Harvested: ' : '本局累计采矿：'}<b>$${mined.toLocaleString()}</b> · ${en ? 'Active Lines: ' : '运转产线：'}<b>${activeQueues}</b>${pausedTag}</div>`
     + (derricks > 0 ? `<div class="tt-note" style="color:#ffd866">${en ? `Oil Derrick Passive Income: +$${derricks * 75} / 5s` : `战略油井被动产出：+$${derricks * 75} / 5s`}</div>` : '')
     + `<div class="tt-sub" style="color:${idleHarvs > 0 || (!world.rift && !harvs.length) ? '#ffbe4d' : '#8ec4e2'}">${warnHarv}</div>`;
 }
@@ -1661,8 +1671,24 @@ export class UI {
         this.updateSelInfo();
         this.updateDock();
       };
-      // V109 右键编队单兵血条格 → 瞬间令该残血单位倒车伤撤回修并移出前线编队（大部队火力零中断！）
+      // V109+V159 右键编队单兵血条格秒撤修 / 右键待产队列芯片紧急插队至下一顺位（不丢进度！）
       this.el.selinfo.oncontextmenu = e => {
+        const qChip = e.target?.closest?.('.sel-q-chip[data-q-idx]');
+        if (qChip) {
+          e.preventDefault();
+          if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+          const bId = Number(qChip.dataset.cancelBld);
+          const qIdx = Number(qChip.dataset.qIdx);
+          if (qIdx >= 1) {
+            this.game.userPlay = true;
+            this.world.issueCommand(this.world.localSide, { type: 'prioritizeQueue', buildingId: bId, index: qIdx });
+            this._selSingleHtml = '';
+            this._prodStripSig = '';
+            this.updateSelInfo();
+            this.updateProdStrip();
+          }
+          return;
+        }
         const microTile = e.target?.closest?.('.sel-micro-tile[data-uid]');
         if (!microTile) return;
         e.preventDefault();
@@ -3075,7 +3101,9 @@ export class UI {
           const chips = buildBuildingQueueChips(this.world, e, en, 6);
           const extra = e.queue.length > chips.length ? `<span class="sel-q-chip">+${e.queue.length - chips.length}</span>` : '';
           html += `<div class="sel-q-chips">${chips.map(ch =>
-            `<button type="button" class="sel-q-chip${ch.active ? ' active' : ''}" data-cancel-item="${ch.item}" data-cancel-bld="${e.id}" title="${en ? `Click to cancel 1 ${ch.label} · Shift+Click cancel ×5` : `点击取消 1 个${ch.label} · Shift+点击批量撤 ×5`}">${ch.label}${ch.active ? `<em>${ch.pct}%</em><i style="width:${ch.pct}%"></i>` : ''} ×</button>`,
+            `<button type="button" class="sel-q-chip${ch.active ? ' active' : ''}" data-cancel-item="${ch.item}" data-cancel-bld="${e.id}" data-q-idx="${ch.index}" title="${ch.active
+              ? (en ? `Click to cancel 1 ${ch.label} · Shift+Click cancel ×5` : `点击取消 1 个${ch.label} · Shift+点击批量撤 ×5`)
+              : (en ? `Click cancel · Right-click prioritize next · Shift+Click cancel ×5` : `左键取消 · 右键优先插队 · Shift+左键批量撤 ×5`)}">${ch.label}${ch.active ? `<em>${ch.pct}%</em><i style="width:${ch.pct}%"></i>` : ''} ×</button>`,
           ).join('')}${extra}</div>`;
         }
       }
@@ -3221,7 +3249,7 @@ export class UI {
       groups.set(e.type, rec);
     }
     const tiles = buildMicroTiles(this.world, sel, en, 16);
-    const tileSig = tiles.map(t => `${t.id}:${Math.round(t.hpPct / 4)}:${t.vet}`).join(',');
+    const tileSig = tiles.map(t => `${t.id}:${Math.round(t.hpPct / 4)}:${t.vet}:${t.isMvp ? 1 : 0}`).join(',');
     const combatUnits = sel.filter(u => u.kind === 'unit' && u.weapon && u.side === this.world.localSide);
     const holdFireCnt = combatUnits.filter(u => u.holdFire).length;
     const tabStMulti = computeTabSubgroupState(this.world, this.game.selection, this.input?._tabPool, en);
@@ -3248,7 +3276,7 @@ export class UI {
     }).join('');
     const microHtml = tiles.length
       ? `<div class="sel-micro-grid">${tiles.map(t =>
-          `<button type="button" class="sel-micro-tile tone-${t.tone}${t.isHero ? ' hero' : ''}" data-uid="${t.id}" title="${t.title}"><span class="smt-tag">${t.shortTag}${t.vet ? `<em>${t.vet >= 2 ? '✦' : '★'}</em>` : ''}</span><span class="smt-bar"><i style="width:${t.hpPct}%"></i></span></button>`,
+          `<button type="button" class="sel-micro-tile tone-${t.tone}${t.isHero || t.isMvp ? ' hero' : ''}" data-uid="${t.id}" title="${t.title}"><span class="smt-tag">${t.shortTag}${t.isMvp ? '<em>👑</em>' : (t.vet ? `<em>${t.vet >= 2 ? '✦' : '★'}</em>` : '')}</span><span class="smt-bar"><i style="width:${t.hpPct}%"></i></span></button>`,
         ).join('')}</div>`
       : '';
     const hint = `<div class="sel-multi-hint">${en ? 'Click tile select · Right-click tile Retreat-Repair · Shift drop' : '左键微操格单选 · 右键残血格秒撤修 · Shift 剔除'}${vet ? ` · <span class="vet">★ ${vet}</span>` : ''}</div>`;
