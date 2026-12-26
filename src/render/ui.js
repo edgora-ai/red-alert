@@ -1086,7 +1086,7 @@ export class UI {
         if (!btn || this.world.observing || this.world.replaying || this.world.winner) return;
         e.preventDefault();
         this.game.userPlay = true;
-        this.world.issueCommand(this.world.localSide, { type: 'cancelProduce', item: btn.dataset.item });
+        this.world.issueCommand(this.world.localSide, { type: 'cancelProduce', item: btn.dataset.item, n: e.shiftKey ? 5 : 1 });
         this.sound?.play?.({ type: 'click' });
         this._prodStripSig = '';
         this.updateProdStrip();
@@ -1880,7 +1880,7 @@ export class UI {
         }
         this.world.issueCommand(me, { type: 'produce', item, n: e.shiftKey ? 5 : 1 });
       };
-      btn.oncontextmenu = e => { e.preventDefault(); this.game.userPlay = true; this.world.issueCommand(this.world.localSide, { type: 'cancelProduce', item }); };
+      btn.oncontextmenu = e => { e.preventDefault(); this.game.userPlay = true; this.world.issueCommand(this.world.localSide, { type: 'cancelProduce', item, n: e.shiftKey ? 5 : 1 }); };
       // 工具提示
       btn.onmouseenter = e => this.showTip(item, e);
       btn.onmousemove = e => this.moveTip(e);
@@ -2015,12 +2015,15 @@ export class UI {
     const costHtml = shortBy > 0
       ? `<span class="tt-cost low">$${def.cost} <small class="tt-short">(${en ? `-$${shortBy}` : `缺 $${shortBy}`})</small></span>`
       : `<span class="tt-cost">$${def.cost}</span>`;
+    const queueHint = !UPGRADES[item]
+      ? `<div class="tt-sub">${en ? 'Shift+Click: Queue ×5 · Right-click: Cancel (Shift ×5)' : 'Shift+左键排产 ×5 · 右键取消（Shift 批量撤 ×5）'}</div>`
+      : '';
     this.el.tooltip.innerHTML =
       `<div class="tt-head"><span class="tt-name">${itemName}</span>${costHtml}</div>` +
       `<div class="tt-tags"><span>⏱ ${def.buildTime}s</span>${tags.map(t => `<span>${t}</span>`).join('')}</div>` +
       (bars.length ? `<div class="tt-bars">${bars.join('')}</div>` : '') +
       notes.map(n => `<div class="tt-note">${n}</div>`).join('') +
-      prereq;
+      prereq + queueHint;
     this.el.tooltip.classList.remove('hidden');
     this.moveTip(e);
   }
@@ -3322,7 +3325,7 @@ export class UI {
         ? (en ? `${r.name} ready · Click to focus base & place · Right-click cancel` : `${r.name} 已就绪 · 点击定位基地放置 · 右键取消`)
         : r.paused
           ? (en ? `${r.name} paused (building powered off · click to select & press [U] or [Alt+U] to restore)` : `${r.name} 已暂停（建筑断电待机 · 点击选中后按 U 或 Alt+U 恢复供电）`)
-          : (en ? `${r.name} (${r.pct}%) · Click switch tab · Shift+Click +1 · Right-click cancel` : `${r.name}（${r.pct}%）· 左键切页选中 · Shift+左键加排 · 右键取消`);
+          : (en ? `${r.name} (${r.pct}%) · Click switch tab · Shift+Click +1 · Right-click cancel (Shift ×5)` : `${r.name}（${r.pct}%）· 左键切页选中 · Shift+左键加排 · 右键取消（Shift×5）`);
       return `<button type="button" class="${cls}" data-id="${r.id}" data-tab="${r.tab}" data-item="${r.item}" data-ready="${r.ready ? 1 : 0}" title="${tip}">`
         + `<div class="ps-top"><kbd>${r.badge}</kbd><span class="ps-name">${r.name}</span><span class="ps-stat">${stat}</span></div>`
         + `<span class="ps-bar"><i style="width:${r.pct}%"></i></span></button>`;
