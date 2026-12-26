@@ -378,6 +378,20 @@ function reticleTexture() {
   return tex;
 }
 
+// V237: 采矿车 3D 矿斗黄金比例填充与满载闪耀遥测（0% 隐去，2%–100% 矿堆平滑升高，>=85% 触发高值满载金光）
+export function computeHarvesterOreFillState(load, cap = ECON.loadAmount) {
+  const max = Math.max(1, cap || ECON.loadAmount || 600);
+  const ratio = Math.max(0, Math.min(1, (load || 0) / max));
+  if (ratio <= 0.02) {
+    return { ratio: 0, scale: 0.001, scaleY: 0.001, rich: false, emissive: 0.35 };
+  }
+  const scale = +(0.46 + ratio * 0.54).toFixed(3);
+  const scaleY = +(0.24 + ratio * 0.92).toFixed(3);
+  const rich = ratio >= 0.85;
+  const emissive = rich ? 1.55 : +(0.45 + ratio * 0.65).toFixed(2);
+  return { ratio, scale, scaleY, rich, emissive };
+}
+
 // V233: 己方作战单位 3D 战术姿态微章解析（静默停火 holdFire 优先于 固守阵地 hold，严守战争迷雾绝不泄露敌军姿态）
 export function resolveUnitStanceBadge(e, w) {
   if (!e || e.dead || e.kind !== 'unit' || !e.weapon) return null;
@@ -3148,11 +3162,38 @@ export class Renderer {
         }
       }
       if (ud.oreFill) {
-        // 矿石晶体平滑显隐：卸货缩回不闪没
-        const target = (e.load || 0) > 10 ? 1 : 0.001;
-        const os = ud.oreFill.scale.x + (target - ud.oreFill.scale.x) * Math.min(1, dt * 8);
-        ud.oreFill.scale.setScalar(os);
-        ud.oreFill.visible = os > 0.02;
+        // V237 矿车 3D 矿斗比例装填：矿堆随实际载矿 0→100% 平滑长高，满载 >=85% 泛起高价值金光微粒
+        const oreSt = computeHarvesterOreFillState(e.load || 0, ECON.loadAmount);
+        const lerpK = Math.min(1, dt * 8 || 0.25);
+        const ox = ud.oreFill.scale.x + (oreSt.scale - ud.oreFill.scale.x) * lerpK;
+        const oy = ud.oreFill.scale.y + (oreSt.scaleY - ud.oreFill.scale.y) * lerpK;
+        ud.oreFill.scale.set(ox, oy, ox);
+        ud.oreFill.visible = ox > 0.02;
+        const oMat = ud.oreFill.material;
+        if (oMat && 'emissiveIntensity' in oMat) {
+          oMat.emissiveIntensity = oreSt.rich
+            ? (oreSt.emissive + Math.sin(this.animTime * 6.2 + e.id) * 0.38)
+            : oreSt.emissive;
+        }
+        if (dt > 0 && oreSt.rich && (rec.oreGlintT = (rec.oreGlintT ?? 0) - dt) <= 0) {
+          rec.oreGlintT = 0.38 + Math.random() * 0.22;
+          this.particles?.spawn?.({
+            layer: 'spark',
+            x: e.x + (Math.random() - 0.5) * 0.45,
+            y: gy + 0.62,
+            z: e.y + (Math.random() - 0.5) * 0.45,
+            vx: (Math.random() - 0.5) * 0.35,
+            vy: 0.75 + Math.random() * 0.45,
+            vz: (Math.random() - 0.5) * 0.35,
+            life: 0.42,
+            size: 0.14,
+            sizeEnd: 0.02,
+            col0: 0xfff8c8,
+            col1: 0xffc636,
+            alpha: 0.92,
+            grav: -0.8,
+          });
+        }
       }
       // 炮管后坐动画
       const barrels = ud.turret?.userData?.barrels;
