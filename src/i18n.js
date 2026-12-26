@@ -81,6 +81,14 @@ export const I18N = {
     fundLabel: '初始资金',
     graceLabel: '首波进攻',
     graceOpts: { '0': '立即', '1': '标准', '1.6': '延迟' },
+    rivalLabel: '宿敌流派',
+    rivalOpts: {
+      auto: ['🎲 随机宿敌', '按战局种子自动指派敌军将军流派'],
+      iron: ['🛡 铁血装甲', '重装坦克海与高血量正面碾压'],
+      guerrilla: ['🗡 诡诈游击', '高频偷矿、两栖登陆与抢占地堡'],
+      tech: ['💎 科技控场', '速攀雷达核电、光棱/导弹与超武'],
+      air: ['✈ 空天霸权', '高频无人机、基洛夫飞艇与空天航母编队'],
+    },
     mutatorsLabel: '战局规则',
     seedLabel: '战局种子',
     seedPlaceholder: '随机种子',
@@ -283,6 +291,14 @@ export const I18N = {
     fundLabel: 'STARTING FUNDS',
     graceLabel: 'FIRST WAVE',
     graceOpts: { '0': 'INSTANT', '1': 'STANDARD', '1.6': 'DELAYED' },
+    rivalLabel: 'RIVAL AI',
+    rivalOpts: {
+      auto: ['🎲 Random', 'Assign rival AI general deterministically from seed'],
+      iron: ['🛡 Iron', 'Heavy tank columns & relentless frontal armor pushes'],
+      guerrilla: ['🗡 Raider', 'Harvester raids, amphibious landings & bunker rush'],
+      tech: ['💎 Tech', 'Fast radar/reactor tech rush, artillery & superweapons'],
+      air: ['✈ Sky', 'Drone wings, Kirov dreadnoughts & aerial supremacy'],
+    },
     mutatorsLabel: 'MUTATORS',
     seedLabel: 'MAP SEED',
     seedPlaceholder: 'Random Seed',
@@ -631,6 +647,14 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   for (const btn of doc.querySelectorAll('.grace-btn[data-grace]')) {
     setText(btn, d.graceOpts[btn.dataset.grace]);
   }
+  // V108 Rival AI General quick-selector
+  for (const btn of doc.querySelectorAll('.rival-btn[data-rival]')) {
+    const entry = d.rivalOpts?.[btn.dataset.rival];
+    if (entry) {
+      setText(btn, entry[0]);
+      btn.title = entry[1];
+    }
+  }
   // V98 Skirmish Mutators & Seed Share controls
   for (const btn of doc.querySelectorAll('.mut-btn[data-mut]')) {
     const entry = d.mutatorOpts?.[btn.dataset.mut];
@@ -781,7 +805,7 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   const mlSel = doc.getElementById('matchLimit');
   if (mlSel?.parentElement?.firstChild?.nodeType === 3) mlSel.parentElement.firstChild.textContent = enMode ? 'Time Limit ' : '对局时限 ';
   const headSpans = doc.querySelectorAll('#rosterDialog .seat-head span');
-  const headLabels = enMode ? ['#', 'Role', 'Diff', 'Faction', 'Team', 'Color', 'Spawn'] : ['席', '控制', '难度', '阵营', '队伍', '颜色', '出生点'];
+  const headLabels = enMode ? ['#', 'Role', 'Diff', 'General', 'Faction', 'Team', 'Color', 'Spawn'] : ['席', '控制', '难度', '流派', '阵营', '队伍', '颜色', '出生点'];
   headSpans.forEach((sp, i) => { if (headLabels[i]) sp.textContent = headLabels[i]; });
   const rHints = doc.querySelectorAll('#rosterDialog .roster-hint');
   if (rHints[0]) rHints[0].textContent = enMode

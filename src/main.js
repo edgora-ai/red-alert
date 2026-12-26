@@ -820,6 +820,17 @@ if (doctrineParam && getDoctrine(doctrineParam)) {
   const curFac = (lobby.seats.find(s => s.role === 'human') ?? lobby.seats[0])?.faction === 'enemy' ? 'enemy' : 'player';
   renderDoctrinePicker(curFac, !!GAME_MODES[modeSel]?.campaign);
 }
+for (const btn of document.querySelectorAll('.rival-btn[data-rival]')) {
+  btn.onclick = () => {
+    for (const b of document.querySelectorAll('.rival-btn[data-rival]')) {
+      const on = b === btn;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    lobby.setRivalPersonality(btn.dataset.rival);
+    updateRules();
+  };
+}
 const mutParam = parseMutatorsParam(params.get('mut'));
 if (mutParam.length) {
   for (const id of mutParam) {
@@ -827,6 +838,10 @@ if (mutParam.length) {
     if (b) { b.classList.add('active'); b.setAttribute('aria-pressed', 'true'); }
   }
   updateRules();
+}
+const rivalParam = params.get('rival');
+if (rivalParam && document.querySelector(`.rival-btn[data-rival="${rivalParam}"]`)) {
+  document.querySelector(`.rival-btn[data-rival="${rivalParam}"]`).click();
 }
 const career = loadCareer();
 const careerBadge = document.getElementById('careerBadge');

@@ -23,7 +23,7 @@
 .roster-options { gap: 16px; margin: 14px 0; color: #b3cede; }
 #rosterDialog select { border-color: #415d75; padding: 7px 4px; border-radius: 2px; }
 #rosterDialog select:disabled { opacity: .42; cursor: default; }
-.seat-row { display: grid; grid-template-columns: 30px repeat(5,minmax(0,1fr)) 1.25fr; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid #38516880; }
+.seat-row { display: grid; grid-template-columns: 28px repeat(6,minmax(0,1fr)) 1.15fr; gap: 6px; align-items: center; padding: 6px 0; border-top: 1px solid #38516880; }
 .seat-row b { padding: 6px 0; color: var(--paint); border-left: 3px solid; text-align: center; }
 .seat-head { font-size: 12px; color: #a3bdd0; padding: 9px 0; }
 .seat-row label span { display: none; }

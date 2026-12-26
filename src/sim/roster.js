@@ -16,12 +16,15 @@ export const SPAWNS = [
   { name: '南偏东', tx: 59, ty: 79 }, { name: '北偏西', tx: 34, ty: 14 },
 ];
 
+export const VALID_PERSONALITIES = new Set(['auto', 'iron', 'guerrilla', 'tech', 'air']);
+
 export function presetSeats(count = 2, teams = false, difficulty = 'normal', watch = false) {
   const colors = Object.keys(PAINTS);
   return Array.from({ length: count }, (_, index) => ({
     role: index === 0 && !watch ? 'human' : 'ai', difficulty,
     team: teams ? index % 2 + 1 : index + 1,
     faction: index % 2 ? 'enemy' : 'player', color: colors[index], spawn: 0,
+    personality: 'auto',
   }));
 }
 
@@ -44,8 +47,12 @@ export function resolveSeats(seats = presetSeats(), { allowMultiHuman = false } 
   const first = allowMultiHuman ? seats[0] : (humans[0] ?? seats[0]);
   const ordered = [first, ...seats.filter(seat => seat !== first)];
   const ids = ['player', 'enemy', 'seat3', 'seat4', 'seat5', 'seat6', 'seat7', 'seat8'];
-  const resolved = seats.map((seat, index) => ({ ...seat, slot: index + 1, side: ids[ordered.indexOf(seat)],
-    position: seat.spawn || open.shift(), placing: null }));
+  const resolved = seats.map((seat, index) => ({
+    ...seat,
+    personality: VALID_PERSONALITIES.has(seat.personality) ? seat.personality : 'auto',
+    slot: index + 1, side: ids[ordered.indexOf(seat)],
+    position: seat.spawn || open.shift(), placing: null,
+  }));
   for (const seat of resolved) {
     seat.teamSide = seat.team === first.team ? 'player' : resolved.find(other => other.team === seat.team).side;
   }
