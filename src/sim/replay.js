@@ -143,9 +143,32 @@ export function decodeReplayCode(code) {
   try {
     const parsed = JSON.parse(fromBase64Url(trimmed.slice(REPLAY_PREFIX.length)));
     if (!parsed || parsed.v !== REPLAY_VERSION) return null;
-    if (!parsed.config || typeof parsed.config.seed !== 'number' || !Array.isArray(parsed.commands)) return null;
+    if (!parsed.config || typeof parsed.config.seed !== 'number' || !Number.isFinite(parsed.config.seed) || !Array.isArray(parsed.commands)) return null;
     if (!GAME_MODES[parsed.config.modeKey]) return null;
-    return parsed;
+    const safeStr = (v, max = 64) => String(v ?? '').replace(/[<>"'`]/g, '').trim().slice(0, max);
+    const m = parsed.meta && typeof parsed.meta === 'object' ? parsed.meta : {};
+    const fallbackId = `rp_${Math.abs(Math.floor(parsed.config.seed))}_${Math.max(1, Math.floor(Number(parsed.endTick) || 1))}`;
+    const cleanId = safeStr(parsed.id || fallbackId, 48).replace(/[^a-zA-Z0-9_-]/g, '_') || fallbackId;
+    return {
+      v: REPLAY_VERSION,
+      id: cleanId,
+      createdAt: Number.isFinite(Number(parsed.createdAt)) ? Number(parsed.createdAt) : 0,
+      endTick: Math.max(1, Math.floor(Number(parsed.endTick) || 1)),
+      config: parsed.config,
+      commands: parsed.commands.filter(c => Array.isArray(c) && typeof c[0] === 'number' && typeof c[1] === 'string' && c[2] && typeof c[2] === 'object'),
+      takeovers: Array.isArray(parsed.takeovers)
+        ? parsed.takeovers.filter(t => Array.isArray(t) && typeof t[0] === 'number' && typeof t[1] === 'string')
+        : [],
+      meta: {
+        label: safeStr(m.label || '战区对抗', 64) || '战区对抗',
+        clock: /^\d{1,3}:\d{2}$/.test(String(m.clock || '')) ? String(m.clock) : '00:00',
+        winner: typeof m.winner === 'string' ? safeStr(m.winner, 24) : null,
+        kills: Math.max(0, Math.floor(Number(m.kills) || 0)),
+        lost: Math.max(0, Math.floor(Number(m.lost) || 0)),
+        wave: Math.max(0, Math.floor(Number(m.wave) || 0)),
+        cmdCount: Math.max(0, Math.floor(Number(m.cmdCount ?? parsed.commands.length) || 0)),
+      },
+    };
   } catch {
     return null;
   }
@@ -286,12 +309,18 @@ export function createReplayPlayer(replay) {
   const dispatchDue = () => {
     const t = match.world.tickCount;
     while (tkCursor < tkvs.length && tkvs[tkCursor][0] <= t) {
-      const [, dropSide] = tkvs[tkCursor++];
-      const seat = match.world.sides[dropSide];
-      if (seat && seat.role === 'human') {
+      const [, swSide, swRole = 'ai'] = tkvs[tkCursor++];
+      const seat = match.world.sides[swSide];
+      if (!seat) continue;
+      if (swRole === 'human') {
+        seat.role = 'human';
+        for (let i = match.commanders.length - 1; i >= 0; i--) {
+          if (match.commanders[i].side === swSide) match.commanders.splice(i, 1);
+        }
+      } else if (seat.role === 'human') {
         seat.role = 'ai';
-        if (!match.commanders.some(c => c.side === dropSide)) {
-          match.commanders.push(new Commander(match.world, dropSide, 'normal', { graceMul: match.world.graceMul ?? 1 }));
+        if (!match.commanders.some(c => c.side === swSide)) {
+          match.commanders.push(new Commander(match.world, swSide, seat.difficulty || 'normal', { graceMul: match.world.graceMul ?? 1, personality: seat.personality }));
         }
       }
     }
@@ -350,9 +379,22 @@ export function createReplayPlayer(replay) {
       }
       if (!targetSide) return null;
 
-      // 若接管的是 AI 席位（例如纯电脑观战录像或按 V 切到对手视角接管），移除其 AI 控制器并转为真人席
+      // V193: 接管前先把原真人席位安全交由 AI 接管（杜绝原席永久挂机及双 human 席位存档回放崩溃），再接管目标席位并清零迷雾重算视野
+      const nextTakeovers = clonePlain(tkvs.slice(0, tkCursor));
+      for (const s of w.seats) {
+        if (s.side !== targetSide && s.role === 'human') {
+          s.role = 'ai';
+          if (!match.commanders.some(c => c.side === s.side)) {
+            match.commanders.push(new Commander(w, s.side, s.difficulty || 'normal', { graceMul: w.graceMul ?? 1, personality: s.personality }));
+          }
+          nextTakeovers.push([w.tickCount, s.side, 'ai']);
+        }
+      }
       const seat = w.sides[targetSide];
-      if (seat && seat.role !== 'human') seat.role = 'human';
+      if (seat && seat.role !== 'human') {
+        seat.role = 'human';
+        nextTakeovers.push([w.tickCount, targetSide, 'human']);
+      }
       for (let i = match.commanders.length - 1; i >= 0; i--) {
         if (match.commanders[i].side === targetSide) match.commanders.splice(i, 1);
       }
@@ -361,6 +403,8 @@ export function createReplayPlayer(replay) {
       w.spectating = false;
       w.observerVision = null;
       w.humanSide = targetSide;
+      w.fog.fill(0);
+      w.fullVision = false;
       w.updateFog();
 
       const clk = formatClock(w.tickCount);
@@ -379,19 +423,15 @@ export function createReplayPlayer(replay) {
         ttl: 180,
       });
 
+      // 保留 tick-0 合法初始席位配置，中途席位角色切换统一通过 takeovers 事件重演，确保新录像可 100% 确定性回放且不触发单人多席校验异常
       const takeoverConfig = clonePlain(cfg);
-      takeoverConfig.seats = w.seats.map(({ slot, role, difficulty, faction, team, color, spawn, name, personality }) => ({
-        slot, role, difficulty, faction, team, color, spawn,
-        ...(name ? { name } : {}),
-        ...(personality ? { personality } : {}),
-      }));
       return {
         match,
         world: w,
         side: targetSide,
         replayConfig: takeoverConfig,
         priorCommands: clonePlain(cmds.slice(0, cursor)),
-        priorTakeovers: clonePlain(tkvs.slice(0, tkCursor)),
+        priorTakeovers: nextTakeovers,
       };
     },
   };

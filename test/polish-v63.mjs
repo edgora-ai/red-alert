@@ -45,6 +45,6 @@ test('V63-1 Particles 与 DebrisSystem 在高地海拔 (y=1.45) 正确抬升冲�
 test('V63-2 残骸在 FW1 录像回放/淘汰观战下正常显示 + 精英王牌光环贴合高地海拔', () => {
   const ds = fs.readFileSync(new URL('../src/render/destructionSystem.js', import.meta.url), 'utf8');
   const eh = fs.readFileSync(new URL('../src/render/entityHud.js', import.meta.url), 'utf8');
-  assert.ok(ds.includes('world.observing || world.replaying'), 'WreckManager 应对 observing 与 replaying 开放全图残骸显示');
+  assert.ok(ds.includes('hasFullVision(world)'), 'WreckManager 应对全图观战/回放开放全图残骸显示并防止阵亡队友穿雾');
   assert.ok(eh.includes('rec.vetRing.position.set(e.x, groundY + 0.055, e.y)'), '王牌金环应贴合高地海拔 groundY + 0.055');
 });

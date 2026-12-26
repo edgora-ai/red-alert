@@ -58,16 +58,23 @@ export class Scoreboard {
     for (const btn of this.aidBtns) {
       btn.onclick = (e) => {
         e.stopPropagation();
-        world.issueCommand(world.localSide, { type: 'transfer', toSide: btn.dataset.aid, amount: 500 });
+        if (this.world.observing || this.world.replaying) return;
+        this.world.issueCommand(this.world.localSide, { type: 'transfer', toSide: btn.dataset.aid, amount: 500 });
         this.update();
       };
     }
     this.toggle.onclick = () => {
-      if (world.observing) game.speedIdx = (game.speedIdx + 1) % game.SPEEDS.length;
+      if (this.world.observing || this.world.replaying) game.speedIdx = (game.speedIdx + 1) % game.SPEEDS.length;
       else this.setOpen(this.board.hidden);
       this.update();
     };
-    this.setOpen(world.observing);
+    this.setOpen(!!(world.observing || world.replaying));
+  }
+
+  setWorld(nextWorld) {
+    this.world = nextWorld;
+    this.observing = undefined;
+    this.update();
   }
 
   setOpen(open) {
@@ -79,12 +86,15 @@ export class Scoreboard {
   update() {
     const world = this.world;
     const en = isEn();
-    if (world.observing !== this.observing) {
-      this.observing = world.observing;
-      document.body.classList.toggle('observing', world.observing);
-      if (world.observing) this.setOpen(true);
+    const isReadOnly = !!(world.observing || world.replaying);
+    if (isReadOnly !== this.observing) {
+      const wasObs = this.observing;
+      this.observing = isReadOnly;
+      document.body.classList.toggle('observing', isReadOnly);
+      if (isReadOnly) this.setOpen(true);
+      else if (wasObs === true) this.setOpen(false);
     }
-    if (world.observing) setText(this.toggle, `${en ? 'SPEC' : '观战'} ${this.game.SPEEDS[this.game.speedIdx]}×`);
+    if (isReadOnly) setText(this.toggle, `${en ? 'SPEC' : '观战'} ${this.game.SPEEDS[this.game.speedIdx]}×`);
     if (this.board.hidden) return;
     const time = world.timeLimit ? `${en ? 'Left ' : '剩余 '}${clock(Math.max(0, world.timeLimit - world.tickCount))}` : clock(world.tickCount);
     const label = en

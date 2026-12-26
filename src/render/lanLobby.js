@@ -147,11 +147,14 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
       return;
     }
     roomsList.innerHTML = rooms.map(r => {
-      const mName = MAP_NAMES[r.map]?.[en ? 1 : 0] || r.map;
-      const modeName = MODE_NAMES[r.modeKey]?.[en ? 1 : 0] || r.modeKey;
+      const mName = esc(MAP_NAMES[r.map]?.[en ? 1 : 0] || r.map || '');
+      const modeName = esc(MODE_NAMES[r.modeKey]?.[en ? 1 : 0] || r.modeKey || '');
+      const hCnt = Math.max(0, Math.floor(Number(r.humans) || 0));
+      const oCnt = Math.max(0, Math.floor(Number(r.opens) || 0));
+      const bCnt = Math.max(0, Math.floor(Number(r.bots) || 0));
       const sub = en
-        ? `${modeName} · ${mName} · Humans ${r.humans}/${r.humans + r.opens} · Bots ${r.bots}`
-        : `${modeName} · ${mName} · 真人 ${r.humans}/${r.humans + r.opens} · 机器人 ${r.bots}`;
+        ? `${modeName} · ${mName} · Humans ${hCnt}/${hCnt + oCnt} · Bots ${bCnt}`
+        : `${modeName} · ${mName} · 真人 ${hCnt}/${hCnt + oCnt} · 机器人 ${bCnt}`;
       return `<div class="lan-room-card"><div><b>[${esc(r.code)}] ${esc(r.hostName)}</b><small>${sub}</small></div>` +
         `<button type="button" data-join="${esc(r.code)}">${en ? 'Join' : '加入'}</button></div>`;
     }).join('');
@@ -496,10 +499,30 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
     autoJoinCode(code, wsUrl = null) {
       if (!code) return;
       switchTab('ws');
-      if (wsUrl && urlInp) urlInp.value = wsUrl;
-      pendingJoinCode = String(code).trim().toUpperCase();
+      pendingJoinCode = String(code).trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16);
+      if (!pendingJoinCode) return;
+      let allowAuto = true;
+      if (wsUrl) {
+        try {
+          const parsed = new URL(String(wsUrl));
+          if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') {
+            allowAuto = false;
+          } else {
+            if (urlInp) urlInp.value = parsed.href;
+            const curHost = typeof location !== 'undefined' ? location.host : '';
+            if (curHost && parsed.host !== curHost) {
+              allowAuto = false;
+              setStatus(isEn()
+                ? `External LAN server (${parsed.host}) requested — review URL and click Connect to join [${pendingJoinCode}]`
+                : `链接指向外部服务器（${parsed.host}），请确认地址安全后手动点击「连接」加入房间 [${pendingJoinCode}]`, true);
+            }
+          }
+        } catch {
+          allowAuto = false;
+        }
+      }
       dialog?.showModal?.();
-      ensureConnected();
+      if (allowAuto) ensureConnected();
     },
     async autoJoinP2p(token) {
       if (!token) return;

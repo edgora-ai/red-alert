@@ -11,6 +11,7 @@ import { igniteForestAround } from './environment.js';
 import { TACTIC_RULES, scoreTargetPriority, applyCombatStatuses, tryArmorShatter } from './combatTactics.js';
 import { forEachInRadius } from './spatial.js';
 import { TRICK_RULES } from './tricks.js';
+import { isStealthDetectedBySide } from './visibility.js';
 
 const AIR_ALT = { ghost: 1.05, reaper: 1.45, gunship: 1.6, kirov: 2.2, carrier: 2.8 };
 export function unitAirAlt(e) {
@@ -254,6 +255,7 @@ function canEngage(world, e, w, target, slack = 1) {
   const manualTrap = isTrap && ((e.targetId === target.id && e.order?.type === 'attack') || (e.kind === 'building' && e.focusTargetId === target.id));
   if (!world.hostile(e.side, target.side) && !manualTrap) return false;
   if (!canTargetLayer(w, world.unitDef(target)?.fly)) return false;
+  if (target.kind === 'unit' && UNITS[target.type]?.stealth && !isStealthDetectedBySide(world, target, e.side)) return false;
   return dist(e.x, e.y, target.x, target.y) <= effectiveRange(e, w, world) * slack;
 }
 

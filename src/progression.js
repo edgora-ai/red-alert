@@ -316,21 +316,108 @@ export function importCommanderProfile(code, storage = null) {
     return { ok: false, reason: 'schema' };
   }
   const rawC = parsed.career;
+  const VALID_RANKS = new Set(['S', 'A', 'B', 'C']);
+  const VALID_DOCTRINES = new Set(['guardian', 'iron', 'balanced']);
+  const VALID_STYLES = new Set(['prism', 'air', 'superweapon', 'armor']);
+  const safeStr = (v, max = 48) => String(v ?? '').replace(/[<>"'`&]/g, '').trim().slice(0, max);
+  const safeIds = (arr, max = 20) => Array.isArray(arr)
+    ? [...new Set(arr.filter(id => typeof id === 'string' && /^[a-z0-9_]{1,32}$/i.test(id)))].slice(0, max)
+    : [];
+  const cleanSurvival = Array.isArray(rawC.survivalBoard)
+    ? rawC.survivalBoard.slice(0, 5)
+      .filter(r => r && typeof r === 'object')
+      .map(r => ({
+        wave: Math.max(0, Math.floor(Number(r.wave) || 0)),
+        score: Math.max(0, Math.floor(Number(r.score) || 0)),
+        kills: Math.max(0, Math.floor(Number(r.kills) || 0)),
+        ...(r.date ? { date: safeStr(r.date, 24) } : {}),
+      }))
+    : [];
+  const cleanRanks = {};
+  if (rawC.missionRanks && typeof rawC.missionRanks === 'object') {
+    for (const [k, v] of Object.entries(rawC.missionRanks)) {
+      if (/^[a-z0-9_]{1,32}$/i.test(k) && VALID_RANKS.has(v)) cleanRanks[k] = v;
+    }
+  }
+  const cleanDaily = {};
+  if (rawC.dailyRecords && typeof rawC.dailyRecords === 'object') {
+    for (const [k, v] of Object.entries(rawC.dailyRecords)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !v || typeof v !== 'object') continue;
+      cleanDaily[k] = {
+        won: !!v.won,
+        bestTimeSec: Math.max(0, Math.floor(Number(v.bestTimeSec) || 0)),
+        kills: Math.max(0, Math.floor(Number(v.kills) || 0)),
+      };
+    }
+  }
   const cleanCareer = {
     wins: Math.max(0, Math.floor(Number(rawC.wins) || 0)),
     matches: Math.max(0, Math.floor(Number(rawC.matches) || 0)),
     bestCombo: Math.max(0, Math.floor(Number(rawC.bestCombo) || 0)),
     bestSurvivalWave: Math.max(0, Math.floor(Number(rawC.bestSurvivalWave) || 0)),
-    survivalBoard: Array.isArray(rawC.survivalBoard) ? rawC.survivalBoard.slice(0, 5) : [],
-    missionRanks: rawC.missionRanks && typeof rawC.missionRanks === 'object' ? { ...rawC.missionRanks } : {},
+    survivalBoard: cleanSurvival,
+    missionRanks: cleanRanks,
     medals: Array.isArray(rawC.medals) ? [...new Set(rawC.medals.filter(id => MEDAL_MAP[id]))] : [],
     merit: Math.max(0, Math.floor(Number(rawC.merit) || 0)),
     talents: sanitizeTalents(rawC.talents),
-    dailyRecords: rawC.dailyRecords && typeof rawC.dailyRecords === 'object' ? { ...rawC.dailyRecords } : {},
+    dailyRecords: cleanDaily,
   };
+  const baseCamp = createEmptyCampaignProfile();
+  const rawCamp = parsed.campaign && typeof parsed.campaign === 'object' ? parsed.campaign : {};
+  const cleanVets = Array.isArray(rawCamp.veterans)
+    ? rawCamp.veterans.slice(0, 12)
+      .filter(v => v && typeof v === 'object' && /^[a-z0-9_]{1,24}$/i.test(String(v.type || v.unitType || '')))
+      .map(v => {
+        const t = String(v.type || v.unitType);
+        return {
+          type: t,
+          ...(v.unitType ? { unitType: t } : {}),
+          name: safeStr(v.name, 32),
+          callsign: safeStr(v.callsign || v.name, 24),
+          ...(v.portrait ? { portrait: safeStr(v.portrait, 24) } : {}),
+          level: Math.max(0, Math.min(3, Math.floor(Number(v.level) || 0))),
+          xp: Math.max(0, Math.floor(Number(v.xp) || 0)),
+          kills: Math.max(0, Math.floor(Number(v.kills) || 0)),
+          tours: Math.max(1, Math.floor(Number(v.tours ?? v.missionsServed) || 1)),
+          missionsServed: Math.max(1, Math.floor(Number(v.missionsServed ?? v.tours) || 1)),
+        };
+      })
+    : [];
+  const cleanMemorial = Array.isArray(rawCamp.memorial)
+    ? rawCamp.memorial.slice(0, 20).filter(m => m && typeof m === 'object').map(m => ({
+      type: safeStr(m.type, 24),
+      name: safeStr(m.name, 32),
+      callsign: safeStr(m.callsign || m.name, 24),
+      kills: Math.max(0, Math.floor(Number(m.kills) || 0)),
+      mission: safeStr(m.mission, 32),
+      ...(m.missionName ? { missionName: safeStr(m.missionName, 32) } : {}),
+    }))
+    : [];
+  const cleanChoices = {};
+  if (rawCamp.choices && typeof rawCamp.choices === 'object') {
+    for (const [k, ch] of Object.entries(rawCamp.choices)) {
+      if (!/^[a-z0-9_]{1,32}$/i.test(k) || !ch || typeof ch !== 'object') continue;
+      cleanChoices[k] = {
+        choiceId: safeStr(ch.choiceId, 32),
+        doctrine: VALID_DOCTRINES.has(ch.doctrine) ? ch.doctrine : 'balanced',
+        labelZh: safeStr(ch.labelZh, 48),
+        labelEn: safeStr(ch.labelEn, 48),
+      };
+    }
+  }
   const cleanCamp = {
-    ...createEmptyCampaignProfile(),
-    ...(parsed.campaign && typeof parsed.campaign === 'object' ? parsed.campaign : {}),
+    ...baseCamp,
+    doctrine: VALID_DOCTRINES.has(rawCamp.doctrine) ? rawCamp.doctrine : baseCamp.doctrine,
+    guardianPts: Math.max(0, Math.floor(Number(rawCamp.guardianPts) || 0)),
+    ironPts: Math.max(0, Math.floor(Number(rawCamp.ironPts) || 0)),
+    ...(rawCamp.guardianScore != null ? { guardianScore: Math.max(0, Math.floor(Number(rawCamp.guardianScore) || 0)) } : {}),
+    ...(rawCamp.ironScore != null ? { ironScore: Math.max(0, Math.floor(Number(rawCamp.ironScore) || 0)) } : {}),
+    lastWinStyle: VALID_STYLES.has(rawCamp.lastWinStyle) ? rawCamp.lastWinStyle : null,
+    completedMissions: safeIds(rawCamp.completedMissions),
+    ...(Array.isArray(rawCamp.actCleared) ? { actCleared: safeIds(rawCamp.actCleared) } : {}),
+    choices: cleanChoices,
+    veterans: cleanVets,
+    memorial: cleanMemorial,
   };
   saveCareer(cleanCareer, storage);
   saveCampaignProfile(cleanCamp, storage);

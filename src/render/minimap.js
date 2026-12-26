@@ -1,7 +1,7 @@
 // 小地图：地形预渲染 + 实体点 + 迷雾 + 视口框 + 雷达扫描 + 受击警报 ping，点击/拖动跳转视角
 
 import { T, ECON, POWERS, BUILDINGS, UNITS, UPGRADES, TICK_RATE, buildTicks } from '../config.js';
-import { visibleToPlayer, computeSideVisionGrid } from '../sim/visibility.js';
+import { visibleToPlayer, computeSideVisionGrid, hasFullVision } from '../sim/visibility.js';
 import { isMineVisibleTo } from '../sim/mines.js';
 import { isEn, locItemName } from '../i18n.js';
 import { SIDE_COLORS } from './models.js';
@@ -125,7 +125,7 @@ const LANDMARK_PRIO = {
 export function resolveMinimapHoverLabel(world, wx, wy, en = isEn()) {
   if (!world || !Number.isFinite(wx) || !Number.isFinite(wy)) return null;
   const me = world.localSide;
-  const isObs = !!(world.spectating || world.observing || world.replaying);
+  const isObs = hasFullVision(world);
 
   // 1. 战术补给箱（全图透视）
   for (const c of world.crates || []) {
@@ -280,7 +280,7 @@ export function classifyMinimapBuildingGlyph(world, e) {
   if (e.type === 'derrick') return 'derrick';
   if (e.type === 'uplink') return 'uplink';
   if (e.type === 'bunker_civ') return (e.garrison?.length || 0) > 0 ? 'bunker_occupied' : 'bunker_empty';
-  const showState = !world || world.observing || world.replaying || !world.hostile(world.localSide, e.side);
+  const showState = !world || hasFullVision(world) || !world.hostile(world.localSide, e.side);
   if (showState && e.poweredOff) return 'powered_off';
   if (showState && e.prodPaused) return 'on_hold';
   return 'standard';
@@ -426,7 +426,7 @@ export class Minimap {
 
     // PR #36 燃烧中的野火林带（严守战争迷雾，未侦察区域绝不透视敌方纵火点）
     for (const wf of w.wildfires ?? []) {
-      if (!(w.observing || w.replaying) && (!w.inBounds(wf.tx, wf.ty) || w.fog[w.idx(wf.tx, wf.ty)] !== 2)) continue;
+      if (!hasFullVision(w) && (!w.inBounds(wf.tx, wf.ty) || w.fog[w.idx(wf.tx, wf.ty)] !== 2)) continue;
       const fx = (wf.tx + 0.5) * s, fy = (wf.ty + 0.5) * s;
       ctx.fillStyle = '#ff7b24';
       ctx.fillRect(fx - 1.4, fy - 1.4, 2.8, 2.8);
@@ -634,7 +634,7 @@ export class Minimap {
       const groups = new Map();
       for (const st of w.airStrikes) {
         const hostileSt = !w.spectating && w.hostile(w.localSide, st.side);
-        if (hostileSt && !(w.observing || w.replaying)) {
+        if (hostileSt && !hasFullVision(w)) {
           const sx = Math.floor(st.x), sy = Math.floor(st.y);
           if (!w.inBounds(sx, sy) || w.fog[w.idx(sx, sy)] !== 2) continue;
         }

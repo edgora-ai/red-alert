@@ -320,6 +320,7 @@ export function retreatDamagedUnits(world, side, ids = []) {
   };
 
   let moved = 0;
+  const evStart = world.events.length;
   for (const u of damaged) {
     const refuge = pickRefuge(u);
     if (!refuge) continue;
@@ -335,6 +336,12 @@ export function retreatDamagedUnits(world, side, ids = []) {
       world.cmdMove(side, [u.id], tx, ty, 'move', false);
     }
     moved++;
+  }
+  // V194: 剔除内部倒车/移动调用产生的同帧 move 事件，防止其抢占 unit 语音冷却导致 retreat_repair 永久失声
+  if (moved > 0 && side === world.humanSide) {
+    for (let i = world.events.length - 1; i >= evStart; i--) {
+      if (world.events[i]?.type === 'move') world.events.splice(i, 1);
+    }
   }
   if (moved > 0 && world.stats?.[side]) {
     world.stats[side].retreats = (world.stats[side].retreats || 0) + 1;

@@ -6,7 +6,7 @@ import { contestRift } from './rift.js';
 import { aiUsePowers, aiContestCrate, aiUseHeroSkills, canCastPower, castPower } from './powers.js';
 import { canUseSmoke } from './teamplay.js';
 import { canHijackTarget } from './tricks.js';
-import { isMineVisibleTo } from './mines.js';
+import { isMineDetectedBySide } from './mines.js';
 import { nearestOpen } from './pathfind.js';
 import { isNearLandShore } from './garrison.js';
 
@@ -913,7 +913,7 @@ export class Commander {
     // 阵营史诗英雄招募（雷达上线后普通/困难 AI 主动派出本阵营专属英雄，触发史诗对决！）
     if (!isEasy && hasRadar && barracks && !barracks.queue.length) {
       const heroType = this.blue ? 'vanguard' : 'volkov';
-      const hasHero = myUnits.some(u => u.type === heroType);
+      const hasHero = w.hasUnitTypeAnywhere(s, heroType);
       if (!hasHero && w.credits[s] >= this.personality.heroMinCredits) {
         if (w.issueCommand(s, { type: 'produce', item: heroType })) {
           this.emitRivalComms(
@@ -1006,8 +1006,8 @@ export class Commander {
         }
       }
     }
-    // V145 工程师排雷反制：普通/困难 AI 发现已侦测的敌方潜伏雷场时，主动派遣空闲工程师前往安全扫雷（严守侦测视野，零作弊）
-    const seenEnemyMines = (w.mines || []).filter(m => w.hostile(s, m.side) && isMineVisibleTo(w, m, s));
+    // V145+V191 工程师排雷反制：使用纯仿真确定性侦测 isMineDetectedBySide（不读本地 world.fog / replaying，杜绝回放与联机失步）
+    const seenEnemyMines = (w.mines || []).filter(m => w.hostile(s, m.side) && isMineDetectedBySide(w, m, s));
     if (seenEnemyMines.length) {
       for (const u of engs) {
         if (u.path) continue;

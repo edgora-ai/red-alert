@@ -25,7 +25,8 @@ import {
   exportCommanderProfile, importCommanderProfile,
 } from './progression.js';
 import { presetSeats } from './sim/roster.js';
-import { visibleToPlayer } from './sim/visibility.js';
+import { visibleToPlayer, hasFullVision } from './sim/visibility.js';
+import { escapeHtml } from './render/html.js';
 import { setupLobby, describeSeats } from './render/lobby.js';
 import { setupLanLobby, updateLanHudBadge } from './render/lanLobby.js';
 import { Renderer } from './render/renderer.js';
@@ -162,8 +163,8 @@ function renderSaveSlots() {
     const info = s.exists
       ? `${en ? locModeName(s.modeKey, locText(s.meta?.label || '')) : (s.meta?.label || '')}${mapTag} · ${s.meta?.clock || '00:00'}`
       : (en ? 'Empty' : '空槽位');
-    return `<div class="save-slot-row" data-slot="${s.slotId}">`
-      + `<div class="save-slot-meta"><b>${label}</b><small>${info}</small></div>`
+    return `<div class="save-slot-row" data-slot="${escapeHtml(s.slotId)}">`
+      + `<div class="save-slot-meta"><b>${escapeHtml(label)}</b><small>${escapeHtml(info)}</small></div>`
       + `<div class="save-slot-btns">`
       + `<button type="button" data-act="save"${canSaveNow ? '' : ' disabled'} title="${en ? 'Save to slot' : '保存到此槽位'}">💾</button>`
       + `<button type="button" data-act="load"${s.exists && !lockstep ? '' : ' disabled'} title="${en ? 'Load slot' : '读取此槽位'}">📂</button>`
@@ -979,44 +980,43 @@ if (savedPrefs.mutators?.length) {
   }
   updateRules();
 }
+const findBtnByData = (selector, key, val) => {
+  if (!val) return null;
+  for (const el of document.querySelectorAll(selector)) {
+    if (el.dataset?.[key] === val) return el;
+  }
+  return null;
+};
 const modeParam = params.get('mode');
 const missionParam = params.get('mission');
-if (missionParam && document.querySelector(`.mission-btn[data-mission="${missionParam}"]`)) {
+const missionBtn = findBtnByData('.mission-btn[data-mission]', 'mission', missionParam);
+const modeBtn = findBtnByData('.mode-btn[data-mode]', 'mode', modeParam);
+if (missionBtn) {
   document.querySelector('.mode-btn[data-mode="campaign"]')?.click();
-  document.querySelector(`.mission-btn[data-mission="${missionParam}"]`)?.click();
-} else if (modeParam && document.querySelector(`.mode-btn[data-mode="${modeParam}"]`)) {
-  document.querySelector(`.mode-btn[data-mode="${modeParam}"]`).click();
+  missionBtn.click();
+} else if (modeBtn) {
+  modeBtn.click();
 } else if (isDemo || params.has('ff')) {
-  document.querySelector('[data-mode="classic"]').click();
+  document.querySelector('[data-mode="classic"]')?.click();
 }
 const diff = params.get('diff');
-if (['easy', 'normal', 'hard'].includes(diff)) document.querySelector(`[data-diff="${diff}"]`).click();
-const mapParam = params.get('map');
-if (mapParam && document.querySelector(`.map-btn[data-map="${mapParam}"]`)) {
-  document.querySelector(`.map-btn[data-map="${mapParam}"]`).click();
-}
-const fundParam = params.get('fund');
-if (fundParam && document.querySelector(`.fund-btn[data-fund="${fundParam}"]`)) {
-  document.querySelector(`.fund-btn[data-fund="${fundParam}"]`).click();
-}
-const graceParam = params.get('grace');
-if (graceParam && document.querySelector(`.grace-btn[data-grace="${graceParam}"]`)) {
-  document.querySelector(`.grace-btn[data-grace="${graceParam}"]`).click();
-}
+if (['easy', 'normal', 'hard'].includes(diff)) findBtnByData('[data-diff]', 'diff', diff)?.click();
+findBtnByData('.map-btn[data-map]', 'map', params.get('map'))?.click();
+findBtnByData('.fund-btn[data-fund]', 'fund', params.get('fund'))?.click();
+findBtnByData('.grace-btn[data-grace]', 'grace', params.get('grace'))?.click();
 const factionParam = params.get('faction');
-if (factionParam && document.querySelector(`.faction-btn[data-faction="${factionParam}"]`)) {
-  document.querySelector(`.faction-btn[data-faction="${factionParam}"]`).click();
-}
+findBtnByData('.faction-btn[data-faction]', 'faction', factionParam)?.click();
 const doctrineParam = params.get('doctrine');
 if (doctrineParam && getDoctrine(doctrineParam)) {
   const spec = getDoctrine(doctrineParam);
-  if (!factionParam && spec.faction && document.querySelector(`.faction-btn[data-faction="${spec.faction}"]`)) {
-    document.querySelector(`.faction-btn[data-faction="${spec.faction}"]`).click();
+  if (!factionParam && spec.faction) {
+    findBtnByData('.faction-btn[data-faction]', 'faction', spec.faction)?.click();
   }
   selectedDoctrine = doctrineParam;
   if (spec.showcase) { showcaseKind = spec.showcase; manualShowcase = true; }
   const curFac = (lobby.seats.find(s => s.role === 'human') ?? lobby.seats[0])?.faction === 'enemy' ? 'enemy' : 'player';
-  renderDoctrinePicker(curFac, !!GAME_MODES[modeSel]?.campaign);
+  const activeMode = document.querySelector('.mode-btn.active')?.dataset.mode || 'classic';
+  renderDoctrinePicker(curFac, !!GAME_MODES[activeMode]?.campaign);
 }
 for (const btn of document.querySelectorAll('.rival-btn[data-rival]')) {
   btn.onclick = () => {
@@ -1038,9 +1038,7 @@ if (mutParam.length) {
   updateRules();
 }
 const rivalParam = params.get('rival') || savedPrefs.rival;
-if (rivalParam && document.querySelector(`.rival-btn[data-rival="${rivalParam}"]`)) {
-  document.querySelector(`.rival-btn[data-rival="${rivalParam}"]`).click();
-}
+findBtnByData('.rival-btn[data-rival]', 'rival', rivalParam)?.click();
 const career = loadCareer();
 const careerBadge = document.getElementById('careerBadge');
 const careerDialog = document.getElementById('careerDialog');
@@ -1208,7 +1206,7 @@ function renderCareerDialog() {
       const m = CAMPAIGN_MISSIONS[id];
       const locM = d.missions[id];
       const g = c.missionRanks[id];
-      return `<div class="ca-card${g ? ' cleared' : ''}"><div><b>${locM ? `${locM[0]} · ${locM[1]}` : `${m.act} · ${m.name}`}</b><small>${g ? d.careerCleared : d.careerPending}</small></div><span class="ca-grade">${g || '—'}</span></div>`;
+      return `<div class="ca-card${g ? ' cleared' : ''}"><div><b>${escapeHtml(locM ? `${locM[0]} · ${locM[1]}` : `${m.act} · ${m.name}`)}</b><small>${escapeHtml(g ? d.careerCleared : d.careerPending)}</small></div><span class="ca-grade">${escapeHtml(g || '—')}</span></div>`;
     }).join('');
   }
   const survEl = document.getElementById('careerSurvival');
@@ -1216,7 +1214,7 @@ function renderCareerDialog() {
     const runs = c.survivalBoard || [];
     survEl.innerHTML = runs.length
       ? runs.slice(0, 3).map((r, i) =>
-        `<div class="cs-run"><span>#${i + 1} · ${en ? `Wave ${r.wave}` : `第 ${r.wave} 波`}</span><b>${(r.score || 0).toLocaleString()} PTS</b><small>${r.kills} ${en ? 'kills' : '击毁'}</small></div>`
+        `<div class="cs-run"><span>#${i + 1} · ${en ? `Wave ${Math.max(0, Number(r.wave) || 0)}` : `第 ${Math.max(0, Number(r.wave) || 0)} 波`}</span><b>${Math.max(0, Number(r.score) || 0).toLocaleString()} PTS</b><small>${Math.max(0, Number(r.kills) || 0)} ${en ? 'kills' : '击毁'}</small></div>`
       ).join('')
       : `<div class="cs-run"><span>${en ? 'No Survival runs yet — try Endless Survival!' : '暂无无尽生存纪录 · 立即挑战无尽波次！'}</span><b>${en ? 'BEST 0' : '最高 0 波'}</b></div>`;
   }
@@ -1413,7 +1411,8 @@ function seekReplayTo(targetTick, focusPos = null) {
     renderer?.setWorld(world);
     minimap?.setWorld(world);
     if (input) input.world = world;
-    if (ui) ui.world = world;
+    if (ui) ui.setWorld ? ui.setWorld(world) : (ui.world = world);
+    if (onboarding) onboarding.world = world;
     window.__dbg.world = world;
     window.__dbg.match = match;
   }
@@ -1535,6 +1534,8 @@ function takeOverReplay(preferredSide = null) {
   document.body.classList.remove('observing');
   if (renderer) renderer.lastFogTick = -1;
   minimap?.setWorld?.(world);
+  ui?.setWorld?.(world);
+  if (onboarding) onboarding.world = world;
   const modeKey = res.replayConfig?.modeKey || 'classic';
   const mission = res.replayConfig?.mission ? CAMPAIGN_MISSIONS[res.replayConfig.mission] : null;
   ui?.setDiffBadgeContext?.({
@@ -1575,7 +1576,8 @@ function rewindToTurningPoint() {
     renderer?.setWorld(world);
     minimap?.setWorld(world);
     if (input) input.world = world;
-    if (ui) ui.world = world;
+    if (ui) ui.setWorld ? ui.setWorld(world) : (ui.world = world);
+    if (onboarding) onboarding.world = world;
     window.__dbg.world = world;
     window.__dbg.match = match;
   }
@@ -1603,9 +1605,9 @@ function renderReplayDialog() {
   }
   replayList.innerHTML = list.map(r => {
     const m = r.meta || {};
-    const title = `${locText(m.label || '战区对抗')} · ${m.clock || '00:00'}`;
-    const sub = `${en ? 'Kills' : '击毁'} ${m.kills || 0}${m.wave ? ` · ${en ? `Wave ${m.wave}` : `第 ${m.wave} 波`}` : ''} · ${m.cmdCount || 0} ${en ? 'cmds' : '指令'}`;
-    return `<div class="rp-item" data-id="${r.id}"><div class="rp-item-meta"><b>${title}</b><small>${sub}</small></div>` +
+    const title = escapeHtml(`${locText(m.label || '战区对抗')} · ${m.clock || '00:00'}`);
+    const sub = escapeHtml(`${en ? 'Kills' : '击毁'} ${Math.max(0, Number(m.kills) || 0)}${Number(m.wave) > 0 ? ` · ${en ? `Wave ${Number(m.wave)}` : `第 ${Number(m.wave)} 波`}` : ''} · ${Math.max(0, Number(m.cmdCount) || 0)} ${en ? 'cmds' : '指令'}`);
+    return `<div class="rp-item" data-id="${escapeHtml(r.id)}"><div class="rp-item-meta"><b>${title}</b><small>${sub}</small></div>` +
       `<div class="rp-item-btns"><button type="button" class="rp-watch" data-act="watch">${en ? '▶ Watch' : '▶ 播放'}</button>` +
       `<button type="button" data-act="copy">${en ? 'Copy Code' : '分享码'}</button>` +
       `<button type="button" data-act="del">×</button></div></div>`;
@@ -1917,7 +1919,7 @@ function boot() {
         drama?.consumeEvents(world.events, world);
         drama?.update(dt);
         const evVisible = ev => {
-          if (world.observing || world.replaying) return true;
+          if (hasFullVision(world)) return true;
           if (!Number.isFinite(ev.x) || !Number.isFinite(ev.y)) return true;
           if (ev.side && world.allied(world.localSide, ev.side)) return true;
           const globalTypes = new Set(['superLaunch', 'superHit', 'siren', 'underAttack', 'bossAlert', 'bossPhase2', 'thunder', 'weatherShift', 'eva', 'dramaBanner', 'objective', 'win', 'lose']);

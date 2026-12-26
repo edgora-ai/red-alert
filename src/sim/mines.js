@@ -31,6 +31,24 @@ export function initMines(world) {
   world.nextMineId = 1;
 }
 
+// V191: 纯仿真层、与观战/回放/localSide 无关的确定性地雷侦测判定（供 AI 排雷使用，杜绝回放与联机锁步失步）
+export function isMineDetectedBySide(world, mine, side) {
+  if (!mine || !world) return false;
+  if (world.allied(side, mine.side)) return true;
+  const tx = Math.floor(mine.x), ty = Math.floor(mine.y);
+  if (!world.inBounds(tx, ty)) return false;
+  for (const sc of world.scans || []) {
+    if (world.allied(side, sc.side) && dist(mine.x, mine.y, sc.x, sc.y) <= sc.r) return true;
+  }
+  for (const u of world.entities.values()) {
+    if (u.dead || u.kind !== 'unit' || !world.allied(side, u.side)) continue;
+    const d = dist(u.x, u.y, mine.x, mine.y);
+    if (d <= MINE_RULES.detectNear) return true;
+    if ((u.type === 'sniper' || u.type === 'engineer') && d <= MINE_RULES.detectSpecialist) return true;
+  }
+  return false;
+}
+
 export function isMineVisibleTo(world, mine, viewerSide) {
   if (!mine) return false;
   const isObs = !!(world.spectating || world.replaying);

@@ -233,7 +233,7 @@ export class Input {
 
   riftAction(action) {
     const w = this.world, me = w.localSide, r = w.rift, game = this.game;
-    if (!r || w.winner || (w.observing && action !== 'site')) return;
+    if (!r || w.winner || ((w.observing || w.replaying) && action !== 'site')) return;
     const u = r.pilots[me]?.unit, p = r.sites[r.index];
     this.sound.unlock();
     if (action === 'site' || action === 'pilot') {
@@ -1662,7 +1662,14 @@ export class Input {
           this.forceFireMode = false;
           if (typeof document !== 'undefined') document.getElementById('settings')?.classList.add('hidden'); // 顺手收起设置面板
           break;
-        case ' ': { // V121 空格：智能空间去重多线警报环（2.2s 内连按依次巡检不同战区，超时回到最新热点）
+        case ' ': { // V121+V193 空格：回放模式直接暂停/继续，实战模式智能空间去重巡检多线警报环
+          if (w.replaying && !e.shiftKey) {
+            this.game.paused = !this.game.paused;
+            const rpBtn = typeof document !== 'undefined' ? document.getElementById('rpPlayBtn') : null;
+            if (rpBtn) rpBtn.textContent = this.game.paused ? '▶' : '⏸';
+            e.preventDefault();
+            break;
+          }
           const spots = collectDistinctAlerts(w.alerts, alert => w.spectating || w.allied(w.localSide, alert.side), 10, 5);
           if (spots.length) {
             const now = performance.now();

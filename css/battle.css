@@ -684,41 +684,49 @@
 }
 .dock-powers button:hover:enabled { transform: translateY(-1px); filter: brightness(1.12); }
 
-/* V58+V106：1280×720 / 1366×768 笔记本屏宽紧凑顶栏与底部战术指挥坞，杜绝设置按钮与展开微操坞裁剪溢出 */
+/* V58+V106+V194：1280×720 / 1366×768 笔记本屏宽紧凑顶栏与底部战术指挥坞，杜绝 #advisorPill 挤出 #gearBtn 及展开微操坞裁剪 #surgeBtn */
 @media (max-width: 1366px) {
-  #topbar { gap: 6px; padding: 0 8px 0 10px; }
-  #topbar .brand { font-size: 13.5px; letter-spacing: 2px; }
-  .res-cluster { padding: 2px 7px; gap: 5px; }
-  #credits { font-size: 14.5px; min-width: 46px; }
-  #killsBadge { padding: 2px 6px; font-size: 11.5px; }
-  #powerWrap { padding: 2px 6px; gap: 5px; }
-  #powerBar { width: 58px; }
-  #msg { flex: 1 1 0; min-width: 0; font-size: 11.5px; }
-  #topbar .badge.diff { max-width: 185px; overflow: hidden; text-overflow: ellipsis; font-size: 11px; padding: 2px 6px; }
-  #topbar button { padding: 4px 7px; font-size: 11.5px; white-space: nowrap; flex-shrink: 0; }
-  #topbar .clock { font-size: 12px; padding: 2px 6px; }
+  #topbar { gap: 4px; padding: 0 6px; }
+  #topbar .brand { font-size: 12px; letter-spacing: 1px; flex-shrink: 0; }
+  .res-cluster { padding: 2px 5px; gap: 4px; }
+  #credits { font-size: 13.5px; min-width: 42px; }
+  #killsBadge { padding: 2px 5px; font-size: 11px; }
+  #powerWrap { padding: 2px 5px; gap: 4px; }
+  #powerBar { width: 42px; }
+  #msg { flex: 1 1 0; min-width: 0; font-size: 11px; }
+  #advisorPill {
+    flex: 0 1 auto; max-width: 192px; min-width: 0; overflow: hidden;
+    padding: 0 6px; gap: 4px; margin-left: 0; font-size: 10px;
+  }
+  #advisorPill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #advisorPill em { flex-shrink: 0; padding: 1px 4px; }
+  #topbar .badge.diff { max-width: 102px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; padding: 2px 5px; }
+  #topbar button { padding: 3px 5px; font-size: 10.5px; white-space: nowrap; flex-shrink: 0; }
+  #slowMoBtn, #autoMacroBtn { padding: 0 5px; min-width: 34px; font-size: 10px; }
+  #topbar .clock { font-size: 11px; padding: 2px 5px; }
   #cmdDock { max-width: calc(100% - 16px); gap: 5px; padding: 5px 7px; overflow-x: auto; scrollbar-width: none; }
   #cmdDock::-webkit-scrollbar { display: none; }
-  #dockSel { min-width: 106px; max-width: 130px; padding-right: 6px; }
-  #dockTitle { font-size: 11.5px; }
+  #dockSel { min-width: 104px; max-width: 128px; padding-right: 6px; }
+  #dockUnit { font-size: 11.5px; }
   .dock-cmds { gap: 3px; }
   .dock-cmds button { min-width: 46px; height: 44px; padding: 2px 4px; font-size: 10px; }
   .dock-cmds button svg { width: 14px; height: 14px; }
   .dock-cmds button.dock-pro-toggle { min-width: 38px; padding: 2px 4px; font-size: 9.5px; white-space: nowrap; }
   #cmdDock.pro-open { gap: 3px; padding: 4px 5px; }
-  #cmdDock.pro-open #dockSel { min-width: 72px; max-width: 84px; padding-right: 4px; }
-  #cmdDock.pro-open #dockTitle { font-size: 10.5px; }
+  #cmdDock.pro-open #dockSel { min-width: 68px; max-width: 78px; padding-right: 4px; }
+  #cmdDock.pro-open #dockUnit { font-size: 10px; }
   #cmdDock.pro-open .dock-cmds { gap: 2px; }
-  #cmdDock.pro-open .dock-cmds button { min-width: 35px; padding: 2px 3px; font-size: 9px; white-space: nowrap; }
-  #cmdDock.pro-open .dock-cmds button kbd { font-size: 8px; padding: 0 2px; }
-  #cmdDock.pro-open .dock-cmds button.dock-pro-toggle { min-width: 44px; padding: 2px 4px; font-size: 9px; white-space: nowrap; }
-  #cmdDock.pro-open .dock-hero-skill { min-width: 72px; padding: 3px 15px 3px 5px; }
-  #cmdDock.pro-open .dock-hero-skill b { font-size: 10px; }
+  #cmdDock.pro-open .dock-cmds button { min-width: 31px; padding: 2px 2px; font-size: 8.5px; white-space: nowrap; }
+  #cmdDock.pro-open .dock-cmds button svg { width: 12px; height: 12px; }
+  #cmdDock.pro-open .dock-cmds button kbd { font-size: 7.5px; padding: 0 2px; }
+  #cmdDock.pro-open .dock-cmds button.dock-pro-toggle { min-width: 38px; padding: 2px 3px; font-size: 8.5px; white-space: nowrap; }
+  #cmdDock.pro-open .dock-hero-skill { min-width: 64px; max-width: 76px; padding: 3px 12px 3px 4px; }
+  #cmdDock.pro-open .dock-hero-skill b { font-size: 9.5px; }
   #cmdDock.pro-open .dock-powers { gap: 2px; padding-left: 4px; }
-  #cmdDock.pro-open .dock-powers button { min-width: 60px; padding: 3px 15px 3px 5px; }
-  #cmdDock.pro-open .dock-powers button b { font-size: 9.5px; }
-  #cmdDock.pro-open .dock-powers button small { font-size: 9px; }
-  #cmdDock.pro-open #surgeBtn { min-width: 66px; }
+  #cmdDock.pro-open .dock-powers button { min-width: 54px; max-width: 64px; padding: 3px 12px 3px 4px; }
+  #cmdDock.pro-open .dock-powers button b { font-size: 9px; }
+  #cmdDock.pro-open .dock-powers button small { font-size: 8.5px; }
+  #cmdDock.pro-open #surgeBtn { min-width: 60px; max-width: 72px; }
   .dock-hero-skill { min-width: 88px; height: 44px; padding: 3px 18px 3px 7px; }
   .dock-powers { gap: 3px; padding-left: 5px; }
   .dock-powers button { min-width: 74px; height: 44px; padding: 3px 18px 3px 6px; }

@@ -10,15 +10,16 @@ import { getEliteHaloTexture } from './weaponVfx.js';
 import { syncRiftBar } from './riftScene.js';
 import { unitInCraterCover } from '../sim/terrainOps.js';
 import { cargoUsed } from '../sim/garrison.js';
+import { hasFullVision } from '../sim/visibility.js';
 
 // V85+V139 3D 生产建筑头顶实时产线进度计算（己方/友军/全图观战与回放可见，支持 [V] 分阵营视野过滤，零 DOM 依赖）
 export function computeBuildingProdHud(world, e) {
   if (!world || !e || e.dead || e.kind !== 'building' || !e.queue?.length) return null;
-  const isObs = !!(world.observing || world.replaying);
+  const isObs = !!(world.spectating || world.replaying);
   const povSide = isObs && world.observerVision && world.sides?.[world.observerVision]
     ? world.observerVision
     : world.localSide;
-  if (!(isObs && !world.observerVision) && !world.allied(povSide, e.side)) return null;
+  if (!hasFullVision(world) && !world.allied(povSide, e.side)) return null;
   const item = e.queue[0];
   const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
   if (!def) return null;
@@ -40,7 +41,7 @@ export function computeBuildingProdHud(world, e) {
 // V135 3D 矿车货舱载矿比例（仅对己方/友军/观战回放可见，绝不泄露敌军采矿进度，纯函数零 DOM 依赖）
 export function computeHarvesterCargoFrac(world, e) {
   if (!e || e.dead || e.kind !== 'unit' || e.type !== 'harvester') return null;
-  if (world && !world.observing && !world.replaying && !world.allied(world.localSide, e.side)) return null;
+  if (world && !hasFullVision(world) && !world.allied(world.localSide, e.side)) return null;
   const cap = Math.max(1, ECON.loadAmount || 700);
   return Math.max(0, Math.min(1, (e.load || 0) / cap));
 }
@@ -50,7 +51,7 @@ export function computeTransportCargoFrac(world, e) {
   if (!e || e.dead || e.kind !== 'unit') return null;
   const cap = UNITS[e.type]?.transportCap || 0;
   if (cap <= 0) return null;
-  if (world && !world.observing && !world.replaying && !world.allied(world.localSide, e.side)) return null;
+  if (world && !hasFullVision(world) && !world.allied(world.localSide, e.side)) return null;
   return Math.max(0, Math.min(1, cargoUsed(e) / cap));
 }
 
@@ -66,14 +67,14 @@ export function computeEntityStatusChips(world, e, en = false) {
     if ((e.overcharged || 0) > 0) {
       chips.push({ text: en ? '⚡BOOST' : '⚡超频', bg: 'rgba(12,56,82,0.92)', bd: '#57ecff', fg: '#d6fcff' });
     }
-    if (e.poweredOff && (!world || world.observing || world.replaying || world.allied(world.localSide, e.side))) {
+    if (e.poweredOff && (!world || hasFullVision(world) || world.allied(world.localSide, e.side))) {
       chips.push({ text: en ? '⚡OFF' : '⚡断电', bg: 'rgba(72,42,8,0.92)', bd: '#ffbe4d', fg: '#ffe696' });
-    } else if (e.prodPaused && (!world || world.observing || world.replaying || world.allied(world.localSide, e.side))) {
+    } else if (e.prodPaused && (!world || hasFullVision(world) || world.allied(world.localSide, e.side))) {
       chips.push({ text: en ? '⏸HOLD' : '⏸暂挂', bg: 'rgba(66,44,10,0.92)', bd: '#ffd166', fg: '#fff1b0' });
     }
     if (e.type === 'bunker_civ' && (e.garrison?.length || 0) > 0) {
       const cap = BUILDINGS.bunker_civ?.garrisonCap || 4;
-      const hostile = !!(world && !world.observing && !world.replaying && world.hostile(world.localSide, e.side));
+      const hostile = !!(world && !hasFullVision(world) && world.hostile(world.localSide, e.side));
       chips.push(hostile
         ? { text: `🏰 ${e.garrison.length}/${cap}`, bg: 'rgba(116,22,22,0.92)', bd: '#ff6e5a', fg: '#ffe0d4' }
         : { text: `🏰 ${e.garrison.length}/${cap}`, bg: 'rgba(12,56,48,0.92)', bd: '#57f2c4', fg: '#d6fff2' });
@@ -89,9 +90,9 @@ export function computeEntityStatusChips(world, e, en = false) {
   const carryTour = e.carriedVeteran ? (e.missionsServed || 2) : 0;
   const scrapLv = e.scrapLevel || 0;
   const wanted = !!(world && world.hostile(world.localSide, e.side) && ((e.level || 0) >= 2 || e.isBoss));
-  const holdFire = !!(e.holdFire && (!world || world.observing || world.replaying || world.allied(world.localSide, e.side)));
+  const holdFire = !!(e.holdFire && (!world || hasFullVision(world) || world.allied(world.localSide, e.side)));
   const transCap = UNITS[e.type]?.transportCap || 0;
-  const transUsed = (transCap > 0 && (e.cargo?.length || 0) > 0 && (!world || world.observing || world.replaying || world.allied(world.localSide, e.side)))
+  const transUsed = (transCap > 0 && (e.cargo?.length || 0) > 0 && (!world || hasFullVision(world) || world.allied(world.localSide, e.side)))
     ? cargoUsed(e)
     : 0;
   if (stunSec > 0) chips.push({ text: en ? `⚡EMP ${stunSec}s` : `⚡瘫痪 ${stunSec}s`, bg: 'rgba(12,38,84,0.94)', bd: '#68c8ff', fg: '#dcf6ff' });
@@ -118,7 +119,7 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
   const stunSec = (e.stun || 0) > 0 ? Math.ceil(e.stun / TICK_RATE) : 0;
   const ironSec = e.kind === 'unit' && (e.ironCurtain || 0) > 0 ? Math.ceil(e.ironCurtain / TICK_RATE) : 0;
   const inCover = unitInCraterCover(w, e);
-  const holdFireChip = e.kind === 'unit' && !!e.holdFire && (w.observing || w.replaying || w.allied(w.localSide, e.side));
+  const holdFireChip = e.kind === 'unit' && !!e.holdFire && (hasFullVision(w) || w.allied(w.localSide, e.side));
   const hasTacticalStatus = e.kind === 'unit' && ((e.shred || 0) > 0 || (e.suppressed || 0) > 0 || (e.bossPhase || 0) >= 2 || inCover || holdFireChip || stunSec > 0 || ironSec > 0);
   const showShield = hasShield && ((e.shield || 0) < e.maxShield - 0.5 || sel || e.hp < e.maxHp - 0.5);
   const showCargo = hasCargoBar && (cargoFrac > 0.01 || sel);
@@ -276,8 +277,8 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
   }
 
   // V48+V52+V135+V151+V167 3D 头顶实时战术状态微章（EMP 瘫痪⚡ / 铁幕🛡 / Boss 二阶段 / 堡垒驻军🏰 / 气垫艇载员🚤 / 破甲 / 压制 / 跨幕老兵 / 废料改装 / 王牌悬赏 / 炮塔超频 / 建筑手动断电 ⚡OFF / 暂挂 ⏸HOLD）
-  const bldPoweredOff = e.kind === 'building' && !!e.poweredOff && (w.observing || w.replaying || w.allied(w.localSide, e.side));
-  const bldOnHold = e.kind === 'building' && !!e.prodPaused && !e.poweredOff && (w.observing || w.replaying || w.allied(w.localSide, e.side));
+  const bldPoweredOff = e.kind === 'building' && !!e.poweredOff && (hasFullVision(w) || w.allied(w.localSide, e.side));
+  const bldOnHold = e.kind === 'building' && !!e.prodPaused && !e.poweredOff && (hasFullVision(w) || w.allied(w.localSide, e.side));
   const bunkerGarCount = e.kind === 'building' && e.type === 'bunker_civ' ? (e.garrison?.length || 0) : 0;
   const transUsedCount = isTransportBar && (e.cargo?.length || 0) > 0 ? cargoUsed(e) : 0;
   if (e.kind === 'unit' || (e.kind === 'building' && ((e.overcharged || 0) > 0 || bldPoweredOff || bldOnHold || bunkerGarCount > 0 || stunSec > 0))) {
