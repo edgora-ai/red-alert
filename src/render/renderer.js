@@ -5482,7 +5482,7 @@ export class Renderer {
       } else if (f.type === 'text') {
         // V55 战斗飘字严守战争迷雾 + 去重 + 局部(5.8格≤2)与全屏(≤3)上限，彻底告别交火叠罗汉与迷雾透视！
         const ttx = Math.floor(f.x), tty = Math.floor(f.y);
-        const textSeen = w.spectating || (f.side && w.allied(w.localSide, f.side))
+        const textSeen = w.spectating || w.replaying || (f.side && w.allied(w.localSide, f.side))
           || (w.inBounds(ttx, tty) && w.fog[w.idx(ttx, tty)] === 2);
         if (!textSeen) {
           if (f._mesh) f._mesh.visible = false;

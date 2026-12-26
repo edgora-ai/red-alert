@@ -383,6 +383,17 @@ export const EN_TEXT_MAP = {
   '训练中（限编 1 名）': 'Hero Training (Max 1)',
   '✦ 光棱超载新星!': '✦ PRISM NOVA!',
   '⚡ 高压磁暴风暴!': '⚡ TESLA STORM!',
+  'EMP 冲击': 'EMP PULSE!',
+  '战术铁幕': 'IRON CURTAIN!',
+  '电磁贯穿炮！': 'RAIL BEAM!',
+  '聚变冲锋！': 'FUSION RUSH!',
+  '蜂群突袭 ×6！': 'SWARM STRIKE ×6!',
+  '地狱毯式轰炸 ×5！': 'CARPET BOMB ×5!',
+  '轨道精锐抵达！': 'ORBITAL ELITES DEPLOYED!',
+  '全军超频急救 +$1,000': 'ARMY OVERCLOCK HEAL +$1,000',
+  '冷却 -60% · 三军授勋！': 'CD -60% · ARMY PROMOTED!',
+  '🛡 仁帅护盾 · 光棱与焊修组就位!': '🛡 GUARDIAN AEGIS · PRISM & REPAIR READY!',
+  '⚔ 铁腕强攻 · 泰坦狂热空降!': '⚔ IRON ASSAULT · TITAN SURGE DROP!',
   '✦ 史诗英雄降临 · 光棱指挥官': '✦ FACTION HERO DEPLOYED · PRISM COMMANDER',
   '⚡ 史诗英雄降临 · 磁暴突击英雄': '⚡ FACTION HERO DEPLOYED · TESLA COMMANDO',
   '✦ 传奇英雄就位 · 光棱指挥官': '✦ FACTION HERO DEPLOYED · PRISM COMMANDER',
@@ -581,6 +592,18 @@ export function translateZhToEn(text) {
   if (mNova) return `✦ PRISM NOVA ×${mNova[1]}`;
   const mTesla = text.match(/^⚡ 高压磁暴风暴 ×(\d+)$/);
   if (mTesla) return `⚡ TESLA STORM ×${mTesla[1]}`;
+  const mEmpFx = text.match(/^EMP 瘫痪 ×(\d+)$/);
+  if (mEmpFx) return `⚡ EMP STUN ×${mEmpFx[1]}`;
+  const mParaFx = text.match(/^前沿空降 ×(\d+)$/);
+  if (mParaFx) return `🪂 PARADROP ×${mParaFx[1]}`;
+  const mIronFx = text.match(/^战术铁幕 ×(\d+)$/);
+  if (mIronFx) return `🛡 IRON CURTAIN ×${mIronFx[1]}`;
+  const mRailFx = text.match(/^电磁贯穿 ×(\d+)$/);
+  if (mRailFx) return `⚡ RAIL BEAM ×${mRailFx[1]}`;
+  const mChainFx = text.match(/^🔥 连环殉爆 ×(\d+)!$/);
+  if (mChainFx) return `🔥 CHAIN BLAST ×${mChainFx[1]}!`;
+  const mSurgeFx = text.match(/^🔥 战术狂热 ×(\d+)\s+\+\$(\d+)$/);
+  if (mSurgeFx) return `🔥 TACTICAL SURGE ×${mSurgeFx[1]} +$${mSurgeFx[2]}`;
   const mClear = text.match(/^🔥 烈焰清楼 ×(\d+)!$/);
   if (mClear) return `🔥 GARRISON CLEARED ×${mClear[1]}!`;
   const mSnipe = text.match(/^🎯 狙杀驻军 ×(\d+)$/);
