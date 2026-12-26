@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { GAME_MODES, TICK_RATE } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { ENV_RULES, tickEnvironment } from '../src/sim/environment.js';
-import { collectTheaterEventPill } from '../src/render/ui.js';
+import { collectTheaterEventPill, layoutTopCenterHud } from '../src/render/ui.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 
@@ -47,4 +47,13 @@ test('V97: Basin Rich Ore Surge emits tactical minimap alert & index.html contai
   const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(x => x[1]);
   assert.equal(ids.length, new Set(ids).size, 'index.html has zero duplicate DOM IDs');
   assert.ok(ids.includes('eventPill'), 'index.html contains #eventPill');
+
+  // Regression guard: #eventPill and #dramaBanner NEVER overlap in top-center HUD stack
+  const mk = h => ({ hidden: false, offsetHeight: h, style: {} });
+  const fakeDoc = {
+    map: { eventPill: mk(28), dramaBanner: mk(54) },
+    getElementById(id) { return this.map[id] || null; },
+  };
+  const tops = layoutTopCenterHud(fakeDoc);
+  assert.ok(tops.dramaBanner >= tops.eventPill + 28 + 6, `#dramaBanner (${tops.dramaBanner}) must clear #eventPill (${tops.eventPill})`);
 });

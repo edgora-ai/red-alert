@@ -3165,6 +3165,7 @@ export function layoutTopLeftHud(doc) {
   const wrapW = wrap?.clientWidth || 1180;
   const centerFallbacks = {
     casterBar: { w: 740, top: 10, h: 86 },
+    eventPill: { w: 380, top: 10, h: 28 },
     aimBanner: { w: 440, top: 12, h: 44 },
     survivalHUD: { w: 320, top: 10, h: 46 },
     dramaBanner: { w: 420, top: 64, h: 66 },
@@ -3203,6 +3204,7 @@ export function layoutTopCenterHud(doc) {
   const casterEl = doc.getElementById?.('casterBar');
   const survEl = doc.getElementById?.('survivalHUD');
   const slowEl = doc.getElementById?.('slowMoBanner');
+  const eventEl = doc.getElementById?.('eventPill');
   const bossEl = doc.getElementById?.('bossBar');
   const aimEl = doc.getElementById?.('aimBanner');
   const dramaEl = doc.getElementById?.('dramaBanner');
@@ -3210,6 +3212,7 @@ export function layoutTopCenterHud(doc) {
   const casterOpen = !!(casterEl && !casterEl.hidden && !casterEl.classList?.contains?.('hidden'));
   const survOpen = !!(survEl && !survEl.hidden);
   const slowOpen = !!(slowEl && !slowEl.hidden);
+  const eventOpen = !!(eventEl && !eventEl.hidden);
   const bossOpen = !!(bossEl && !bossEl.hidden);
   const aimOpen = !!(aimEl && !aimEl.hidden);
   const tops = {};
@@ -3239,6 +3242,12 @@ export function layoutTopCenterHud(doc) {
     if (slowEl.style) slowEl.style.top = `${slowTop}px`;
     tops.slowMoBanner = slowTop;
     y = slowTop + ((slowEl.offsetHeight && slowEl.offsetHeight > 4) ? slowEl.offsetHeight : 28) + 6;
+  }
+  if (eventOpen) {
+    const evTop = Math.max(10, y);
+    if (eventEl.style) eventEl.style.top = `${evTop}px`;
+    tops.eventPill = evTop;
+    y = evTop + ((eventEl.offsetHeight && eventEl.offsetHeight > 4) ? eventEl.offsetHeight : 28) + 6;
   }
   if (bossOpen) {
     const bossTop = Math.max(10, y);

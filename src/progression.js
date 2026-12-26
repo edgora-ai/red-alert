@@ -19,6 +19,10 @@ export const CAREER_MEDALS = [
   { id: 'grand_campaign', icon: '🎖', name: '全战区传奇', desc: '通关全部六幕史诗战役（序章 + I–V 幕）' },
   { id: 's_legend', icon: '🏆', name: 'S 级传奇', desc: '任意战局斩获 S 级统帅评级' },
   { id: 'survival_5', icon: '🛡', name: '铁壁守望者', desc: '无尽生存模式成功守过第 5 波' },
+  { id: 'prism_architect', icon: '💎', name: '光棱大师', desc: '建造蓝军光棱防御塔并赢下战局' },
+  { id: 'tesla_master', icon: '⚡', name: '磁暴统帅', desc: '指挥红军或磁暴步兵 / 恐怖蜘蛛赢下战局' },
+  { id: 'storm_commander', icon: '🌪', name: '天象主宰', desc: '在雪原要塞或玄武峡谷动态天象战区赢下遭遇战' },
+  { id: 'sandbox_architect', icon: '🧪', name: '规则造物主', desc: '启用至少 1 项自定义变异规则并赢下遭遇战' },
 ];
 
 export const MEDAL_MAP = Object.fromEntries(CAREER_MEDALS.map(m => [m.id, m]));
@@ -176,6 +180,22 @@ export function recordMatchResult(world, rank, storage = null) {
     grant('grand_campaign');
   }
   if (won && rank?.grade === 'S') grant('s_legend');
+  if (won) {
+    const ents = [...(world.entities?.values?.() || [])];
+    if (ents.some(e => !e.dead && e.side === 'player' && e.type === 'prism_tower')) {
+      grant('prism_architect');
+    }
+    if (world.sides?.player?.faction === 'enemy'
+      || ents.some(e => !e.dead && e.side === 'player' && (e.type === 'tesla_trooper' || e.type === 'terror_drone' || e.type === 'tesla'))) {
+      grant('tesla_master');
+    }
+    if (!world.campaignState && (world.mapType === 'arctic' || world.mapType === 'maze')) {
+      grant('storm_commander');
+    }
+    if (!world.campaignState && (world.mutators?.length || 0) > 0) {
+      grant('sandbox_architect');
+    }
+  }
 
   // 无尽生存模式最高波次与本地 Top-5 榜单记录
   if (world.mode?.survival && world.survivalState) {
