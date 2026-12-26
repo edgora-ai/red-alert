@@ -247,6 +247,30 @@ export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = 
     }
   }
 
+  // 7.6 V155 受损地面载具悬停己方在线修理厂 → 经典红警一键进厂抢修
+  if (picked && picked.kind === 'building' && picked.side === me && !picked.poweredOff && BUILDINGS[picked.type]?.repair) {
+    const hurtVeh = selectedUnits.filter(u => !UNITS[u.type]?.inf && !UNITS[u.type]?.fly && u.hp < u.maxHp - 0.5);
+    if (hurtVeh.length) {
+      return {
+        kind: 'repairBay', cursor: 'special', tone: 'green', icon: '🔧',
+        label: en ? `Repair at Bay (${hurtVeh.length})` : `进厂维修 (${hurtVeh.length} 辆)`,
+        sub: en ? 'Drive into Repair Bay radius for rapid armor restoration' : '驶入修理厂维修圈快速修复战车装甲',
+      };
+    }
+  }
+
+  // 7.7 V155 受损步兵悬停友方野战医院 → 前往 6 格三倍速急救圈 (+18 HP/s)
+  if (picked && picked.kind === 'building' && world.allied(me, picked.side) && BUILDINGS[picked.type]?.fieldHospital) {
+    const hurtInf = selectedUnits.filter(u => UNITS[u.type]?.inf && u.hp < u.maxHp - 0.5);
+    if (hurtInf.length) {
+      return {
+        kind: 'fieldHospital', cursor: 'special', tone: 'green', icon: '✚',
+        label: en ? `Heal at Field Hospital (${hurtInf.length})` : `前往野战医院急救 (${hurtInf.length} 名)`,
+        sub: en ? '3× rapid triage healing (+18 HP/s within 6 tiles)' : '院区 6 格内三倍速急救回血 (+18 HP/s)',
+      };
+    }
+  }
+
   // 8. 地面部队登乘己方两栖气垫登陆艇
   if (picked && picked.kind === 'unit' && picked.side === me && (UNITS[picked.type]?.transportCap || 0) > 0
     && selectedUnits.some(u => canUnitEmbark(u, picked))) {

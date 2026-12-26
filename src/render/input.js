@@ -641,6 +641,34 @@ export class Input {
       }
     }
 
+    // V155 受损地面载具右键己方在线修理厂 → 直接驶入维修圈快速修甲（并给出清晰确认反馈）
+    if (target && target.kind === 'building' && !target.dead && target.side === me && !target.poweredOff && BUILDINGS[target.type]?.repair) {
+      const hurtVeh = units.filter(u => !UNITS[u.type]?.inf && !UNITS[u.type]?.fly && u.hp < u.maxHp - 0.5).map(u => u.id);
+      if (hurtVeh.length) {
+        w.issueCommand(me, { type: 'move', ids: hurtVeh, x: target.x, y: target.y, queued });
+        const others = ids.filter(id => !hurtVeh.includes(id));
+        if (others.length) w.issueCommand(me, { type: 'move', ids: others, x: target.x, y: target.y, queued });
+        this.game.markers.push({ x: target.x, y: target.y, type: 'special', ttl: 30, max: 30 });
+        this.sound?.play?.({ type: 'select', heavy: true });
+        this.renderer?.livingActors?.onEntitySpoke?.(units[0], this.renderer.livingContext?.(this.sound));
+        return;
+      }
+    }
+
+    // V155 受损步兵右键友方野战医院 → 直奔 6 格三倍速急救圈 (+18 HP/s)
+    if (target && target.kind === 'building' && !target.dead && w.allied(me, target.side) && BUILDINGS[target.type]?.fieldHospital) {
+      const hurtInf = units.filter(u => UNITS[u.type]?.inf && u.hp < u.maxHp - 0.5).map(u => u.id);
+      if (hurtInf.length) {
+        w.issueCommand(me, { type: 'move', ids: hurtInf, x: target.x, y: target.y, queued });
+        const others = ids.filter(id => !hurtInf.includes(id));
+        if (others.length) w.issueCommand(me, { type: 'move', ids: others, x: target.x, y: target.y, queued });
+        this.game.markers.push({ x: target.x, y: target.y, type: 'special', ttl: 30, max: 30 });
+        this.sound?.play?.({ type: 'select' });
+        this.renderer?.livingActors?.onEntitySpoke?.(units[0], this.renderer.livingContext?.(this.sound));
+        return;
+      }
+    }
+
     // V119 作战单位右键友军单位（矿车/基地车/英雄/基洛夫/重坦）→ 绑定动态伴随护航与自动护卫！
     if (target && target.kind === 'unit' && !target.dead && w.allied(me, target.side)) {
       const escortIds = units.filter(u => u.weapon && u.id !== target.id).map(u => u.id);
@@ -1282,6 +1310,22 @@ export class Input {
       if (e.altKey && (k === 'u' || e.code === 'KeyU') && !this.world.observing && !this.world.replaying) {
         this.game.userPlay = true;
         this.world.issueCommand(this.world.localSide, { type: 'shedPower' });
+        e.preventDefault?.();
+        return;
+      }
+      // V158 Alt+P 经典红警键盘暂挂 / 恢复生产（优先作用于选中产线，未选产线时自动切控当前在产/暂挂产线，前线微操零切屏）
+      if (e.altKey && (k === 'p' || e.code === 'KeyP') && !this.world.observing && !this.world.replaying) {
+        const me = this.world.localSide;
+        let targets = this.selectedBuildings().filter(b => BUILDINGS[b.type]?.produces?.length);
+        if (!targets.length) {
+          targets = this.world.buildingsOf(me).filter(b =>
+            BUILDINGS[b.type]?.produces?.length && !b.poweredOff && ((b.queue?.length || 0) > 0 || b.prodPaused));
+        }
+        if (targets.length) {
+          this.game.userPlay = true;
+          this.world.issueCommand(me, { type: 'toggleHoldProd', ids: targets.map(b => b.id) });
+          this.sound?.play?.({ type: 'click' });
+        }
         e.preventDefault?.();
         return;
       }

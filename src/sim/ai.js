@@ -498,6 +498,27 @@ export class Commander {
     if (!base) return;
     const myUnits = w.unitsOf(s);
 
+    // 0) V157 危急弃堡战术（普通/困难 AI）：若己方驻军堡垒遭遇敌军烈焰喷火兵抵近（≤5.5 格）或堡垒濒临坍塌（<28% 血），立即全员紧急撤离并集火喷火兵，绝不坐等活烧！
+    const hostileFlamers = [...w.entities.values()].filter(u =>
+      u.kind === 'unit' && !u.dead && u.type === 'flamer' && w.hostile(s, u.side));
+    if ((this.diff.incomeMul ?? 1) >= 0.85) {
+      const ownOccupied = [...w.entities.values()].filter(b =>
+        b.type === 'bunker_civ' && !b.dead && b.side === s && (b.garrison?.length || 0) > 0);
+      for (const b of ownOccupied) {
+        const nearFlamer = hostileFlamers.find(f => Math.hypot(f.x - b.x, f.y - b.y) <= 5.5);
+        const criticalHp = b.hp < b.maxHp * 0.28;
+        if (nearFlamer || criticalHp) {
+          w.issueCommand(s, { type: 'deploy', ids: [b.id] });
+          if (nearFlamer) {
+            const rescued = w.unitsOf(s)
+              .filter(u => UNITS[u.type]?.inf && Math.hypot(u.x - b.x, u.y - b.y) <= 4.5)
+              .map(u => u.id);
+            if (rescued.length) w.issueCommand(s, { type: 'attack', ids: rescued, targetId: nearFlamer.id });
+          }
+        }
+      }
+    }
+
     // 1) 反制清楼：发现敌方驻军堡垒 → 优先派喷火兵或狙击手集火清楼
     const foeBunkers = [...w.entities.values()].filter(b =>
       b.type === 'bunker_civ' && !b.dead && w.hostile(s, b.side) && b.garrison?.length > 0);
@@ -510,13 +531,15 @@ export class Commander {
       }
     }
 
-    // 2) 抢占路口堡垒：派附近空闲步枪兵/火箭兵进驻中立或己方未满员堡垒
+    // 2) 抢占路口堡垒：派附近空闲步枪兵/火箭兵进驻中立或己方未满员堡垒（避开濒毁或有喷火兵封门的陷阱堡垒）
     const cap = TERRAIN_RULES.garrison.cap;
     const radius = this.personality.garrisonRadius;
     const openBunker = [...w.entities.values()]
       .filter(b => b.type === 'bunker_civ' && !b.dead
         && (b.side === 'neutral' || w.allied(b.side, s))
         && (b.garrison?.length || 0) < Math.min(cap, 4)
+        && b.hp >= b.maxHp * 0.35
+        && !hostileFlamers.some(f => Math.hypot(f.x - b.x, f.y - b.y) <= 6.5)
         && Math.hypot(b.x - base.x, b.y - base.y) <= radius)
       .sort((a, b) => Math.hypot(a.x - base.x, a.y - base.y) - Math.hypot(b.x - base.x, b.y - base.y))[0];
     if (!openBunker) return;

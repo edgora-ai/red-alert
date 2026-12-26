@@ -1807,6 +1807,23 @@ body.survival-mode #evaComms { top: 132px; }
 
 /* PR #33 多选兵种战术胶囊（点击筛选 / Shift+点击剔除 / 实时平均血条） */
 .sel-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.sel-tab-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 3px;
+  margin: 4px 0 5px; padding: 3px 4px;
+  background: rgba(8, 22, 36, 0.86); border: 1px solid rgba(94, 214, 255, 0.34); border-radius: 3px;
+}
+.sel-tab-bar kbd {
+  flex: none; padding: 1px 4px; font: 700 8.5px/1.1 var(--font-display);
+  color: #8ceeff; background: rgba(76, 224, 255, 0.14); border: 1px solid rgba(94, 214, 255, 0.42); border-radius: 2px;
+}
+.sel-tab-btn, .sel-tab-all {
+  padding: 2px 5px; font-size: 9.5px; line-height: 1.15; font-weight: 600; cursor: pointer;
+  background: rgba(14, 34, 52, 0.9); border: 1px solid rgba(96, 172, 216, 0.34); border-radius: 2px;
+  color: #b7d8ee; transition: border-color .12s, background .12s, color .12s;
+}
+.sel-tab-btn:hover, .sel-tab-all:hover { border-color: #6df2ff; color: #fff; background: rgba(24, 54, 80, 0.96); }
+.sel-tab-btn.active { border-color: #ffe066; color: #fff6cf; background: rgba(86, 62, 14, 0.92); }
+.sel-tab-all { margin-left: auto; border-color: rgba(102, 236, 174, 0.46); color: #8affc8; }
 .sel-pill {
   position: relative; display: inline-flex; align-items: center; gap: 4px;
   padding: 3px 7px 5px; border-radius: 3px; cursor: pointer;
