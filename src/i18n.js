@@ -151,6 +151,10 @@ export const I18N = {
     dailyLaunch: '立即挑战 →',
     careerActsTitle: '六幕剧情战役通关评级',
     careerMedalsTitle: '战区成就勋章',
+    careerBackupTitle: '指挥官档案代码备份（勋章 / 天赋 / 六幕战役）',
+    exportProfileBtn: '📋 导出档案备份码',
+    importProfileBtn: '📂 导入恢复',
+    profileCodePlaceholder: '粘贴 FWP_PROF1:... 恢复档案',
     careerStats: ['总场次', '总胜场', '综合胜率', '最高连杀'],
     careerCleared: '已通关',
     careerPending: '待出击',
@@ -371,6 +375,10 @@ export const I18N = {
     dailyLaunch: 'DEPLOY →',
     careerActsTitle: '6-OP CAMPAIGN CLEAR RANKS',
     careerMedalsTitle: 'THEATER ACHIEVEMENTS',
+    careerBackupTitle: 'COMMANDER ARCHIVE BACKUP (MEDALS / TALENTS / CAMPAIGN)',
+    exportProfileBtn: '📋 EXPORT BACKUP CODE',
+    importProfileBtn: '📂 RESTORE',
+    profileCodePlaceholder: 'Paste FWP_PROF1:... backup code',
     careerStats: ['MATCHES', 'VICTORIES', 'WIN RATE', 'BEST COMBO'],
     careerCleared: 'CLEARED',
     careerPending: 'READY',
@@ -678,6 +686,10 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setText(doc.getElementById('careerTitle'), d.careerTitle);
   setText(doc.getElementById('careerTalentsTitle'), d.careerTalentsTitle);
   setText(doc.getElementById('resetTalentsBtn'), d.resetTalentsBtn);
+  setText(doc.getElementById('exportProfileBtn'), d.exportProfileBtn);
+  setText(doc.getElementById('importProfileBtn'), d.importProfileBtn);
+  const pcInp = doc.getElementById('profileCodeInput');
+  if (pcInp && d.profileCodePlaceholder) pcInp.placeholder = d.profileCodePlaceholder;
 
   // Topbar, Settings, Sidebar tabs, Debrief buttons
   setText(doc.querySelector('#topbar .brand'), d.brand);
@@ -788,6 +800,7 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setAria('closeCareer', '关闭勋章墙', 'Close commander dossier');
   setAria('closeReplay', '关闭录像库', 'Close replay archive');
   setAria('replayCodeInput', '录像分享码', 'Replay share code');
+  setAria('profileCodeInput', '指挥官档案备份码', 'Commander profile backup code');
   setAria('closeKeybinds', '关闭快捷键设置', 'Close keybindings');
   setAria('seatCount', '参战席位', 'Match seat count');
 

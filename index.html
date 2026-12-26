@@ -199,6 +199,13 @@ window.addEventListener('error', () => {
     <div id="careerSurvival" class="career-survival"></div>
     <div class="career-sec-title" data-i18n="careerMedalsTitle">战区成就勋章</div>
     <div id="careerMedalsGrid" class="career-medals"></div>
+    <div class="career-sec-title" id="careerBackupTitle" data-i18n="careerBackupTitle">指挥官档案云端代码备份（勋章 / 天赋 / 六幕战役）</div>
+    <div class="career-backup">
+      <button id="exportProfileBtn" type="button">📋 导出档案备份码</button>
+      <input id="profileCodeInput" type="text" placeholder="粘贴 FWP_PROF1:... 恢复档案" aria-label="指挥官档案备份码">
+      <button id="importProfileBtn" type="button">📂 导入恢复</button>
+    </div>
+    <div id="profileBackupMsg" class="rp-msg" role="status"></div>
   </dialog>
 
   <dialog id="replayDialog" aria-labelledby="replayTitle">
@@ -411,6 +418,7 @@ window.addEventListener('error', () => {
         <button id="saveGameBtn" type="button" title="保存当前战局进度 (F9)">💾 保存战局</button>
         <button id="loadGameBtn" type="button" title="读取上次保存的战局">📂 读取战局</button>
       </div>
+      <div id="saveSlotList" class="save-slots" aria-label="多槽位战局存档"></div>
       <button id="keybindsBtn" type="button" class="set-sub-btn">⌨ 自定义快捷键</button>
       <button id="reopenOnboardBtn" type="button" class="set-sub-btn">🎓 重开新手 90 秒引导</button>
       <button id="leaveBtn">结束本局，返回部署</button>

@@ -271,3 +271,68 @@ export function resetCampaignProfile(storage = null) {
   }
   return empty;
 }
+
+// V110 指挥官生涯与六幕战役档案一键导出/导入备份（FWP_PROF1:... 严格校验防脏数据）
+export const PROFILE_BACKUP_PREFIX = 'FWP_PROF1:';
+
+function profToBase64Url(str) {
+  if (typeof Buffer !== 'undefined') return Buffer.from(str, 'utf8').toString('base64url');
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function profFromBase64Url(code) {
+  if (typeof Buffer !== 'undefined') return Buffer.from(code, 'base64url').toString('utf8');
+  let b64 = code.replace(/-/g, '+').replace(/_/g, '/');
+  while (b64.length % 4) b64 += '=';
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+export function exportCommanderProfile(storage = null) {
+  const payload = {
+    v: 1,
+    career: loadCareer(storage),
+    campaign: loadCampaignProfile(storage),
+  };
+  return PROFILE_BACKUP_PREFIX + profToBase64Url(JSON.stringify(payload));
+}
+
+export function importCommanderProfile(code, storage = null) {
+  if (typeof code !== 'string') return { ok: false, reason: 'invalid' };
+  const trimmed = code.trim();
+  if (!trimmed.startsWith(PROFILE_BACKUP_PREFIX)) return { ok: false, reason: 'prefix' };
+  let parsed;
+  try {
+    parsed = JSON.parse(profFromBase64Url(trimmed.slice(PROFILE_BACKUP_PREFIX.length)));
+  } catch {
+    return { ok: false, reason: 'corrupt' };
+  }
+  if (!parsed || parsed.v !== 1 || !parsed.career || typeof parsed.career !== 'object') {
+    return { ok: false, reason: 'schema' };
+  }
+  const rawC = parsed.career;
+  const cleanCareer = {
+    wins: Math.max(0, Math.floor(Number(rawC.wins) || 0)),
+    matches: Math.max(0, Math.floor(Number(rawC.matches) || 0)),
+    bestCombo: Math.max(0, Math.floor(Number(rawC.bestCombo) || 0)),
+    bestSurvivalWave: Math.max(0, Math.floor(Number(rawC.bestSurvivalWave) || 0)),
+    survivalBoard: Array.isArray(rawC.survivalBoard) ? rawC.survivalBoard.slice(0, 5) : [],
+    missionRanks: rawC.missionRanks && typeof rawC.missionRanks === 'object' ? { ...rawC.missionRanks } : {},
+    medals: Array.isArray(rawC.medals) ? [...new Set(rawC.medals.filter(id => MEDAL_MAP[id]))] : [],
+    merit: Math.max(0, Math.floor(Number(rawC.merit) || 0)),
+    talents: sanitizeTalents(rawC.talents),
+    dailyRecords: rawC.dailyRecords && typeof rawC.dailyRecords === 'object' ? { ...rawC.dailyRecords } : {},
+  };
+  const cleanCamp = {
+    ...createEmptyCampaignProfile(),
+    ...(parsed.campaign && typeof parsed.campaign === 'object' ? parsed.campaign : {}),
+  };
+  saveCareer(cleanCareer, storage);
+  saveCampaignProfile(cleanCamp, storage);
+  return { ok: true, career: cleanCareer, campaign: cleanCamp };
+}

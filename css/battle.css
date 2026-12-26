@@ -2547,3 +2547,40 @@ body.colorblind-mode .sel-micro-tile.tone-crit .smt-bar i { background: #ff7b1c;
 @media (prefers-reduced-motion: reduce) {
   #edgeDangerPulse.active { animation: none; opacity: 0.5; }
 }
+
+/* V110 多槽位战局存档管理与指挥官档案备份条 */
+.save-slots {
+  display: flex; flex-direction: column; gap: 4px; margin: 5px 0 7px;
+}
+.save-slot-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 4px 6px; border-radius: 3px;
+  background: rgba(10, 24, 38, 0.85); border: 1px solid rgba(72, 118, 152, 0.42);
+  font-size: 11px; color: #c8e2f4;
+}
+.save-slot-meta {
+  display: flex; flex-direction: column; min-width: 0; flex: 1;
+}
+.save-slot-meta b { font-size: 11px; color: #8ad8ff; font-weight: 700; }
+.save-slot-meta small { font-size: 10px; color: #8cb2cc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.save-slot-btns { display: flex; gap: 3px; flex-shrink: 0; }
+.save-slot-btns button {
+  padding: 2px 6px; font-size: 10.5px; font-weight: 700; cursor: pointer; border-radius: 2px;
+  background: #122a40; border: 1px solid #3c6586; color: #dcf2ff;
+}
+.save-slot-btns button:hover:enabled { border-color: #6df2ff; color: #fff; }
+.save-slot-btns button:disabled { opacity: 0.36; cursor: default; }
+.save-slot-btns button.del { border-color: rgba(255, 114, 98, 0.45); color: #ffb4a8; }
+
+.career-backup {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px;
+}
+.career-backup input {
+  flex: 1; min-width: 180px; height: 32px; padding: 0 10px;
+  background: rgba(7, 16, 26, 0.92); border: 1px solid #355874; color: #e6f5ff; font-size: 12px;
+}
+.career-backup button {
+  height: 32px; padding: 0 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+  background: linear-gradient(180deg, #17354f, #0d2133); border: 1px solid #4981a8; color: #e2f5ff;
+}
+.career-backup button:hover { border-color: #6df2ff; color: #fff; }
