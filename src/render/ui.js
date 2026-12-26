@@ -1238,7 +1238,17 @@ export class UI {
           if (tab) this.setTab(tab);
           const bld = this.world.entities.get(id);
           if (bld && !bld.dead) {
+            const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+            const isDbl = this._lastProdClickId === id && (now - (this._lastProdClickT || 0)) < 380;
+            this._lastProdClickId = id;
+            this._lastProdClickT = now;
             this.game.selection = new Set([bld.id]);
+            if (isDbl && this.camera) {
+              this.camera.x = bld.x;
+              this.camera.y = bld.y;
+              this.game.userCam = true;
+              this.minimap?.pingFocus?.(bld.x, bld.y, '#66f2ff');
+            }
             this.updateSelInfo();
             this.updateDock();
           }

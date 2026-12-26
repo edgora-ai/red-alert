@@ -69,7 +69,7 @@ export const PRO_CHORD_SHORTCUTS = [
   { keys: 'Alt+I', zh: '全选全部采矿车', en: 'All Harvesters' },
   { keys: 'Alt+G', zh: '强制炮击地面（逼隐/排雷）', en: 'Force-Fire Ground' },
   { keys: 'Alt+H', zh: '静默停火开关（潜行伏击）', en: 'Toggle Hold-Fire' },
-  { keys: 'Alt+U / U', zh: '紧急减载 / 单建筑断电', en: 'Grid Shed / Power Off' },
+  { keys: 'Alt+U / Alt+P', zh: '紧急减载 / 产线暂挂恢复', en: 'Grid Shed / Hold Prod' },
   { keys: 'Alt+R', zh: '残血倒车撤修 (+Shift 全基地修)', en: 'Retreat Repair (+Shift Base)' },
   { keys: ', / Alt+F', zh: '轮询空闲产线 (+Shift+Alt 全产线)', en: 'Idle Producer (+Shift All)' },
   { keys: 'F6 / O', zh: '实时科技树 / 高空战略视角', en: 'Tech Tree / Strategic Zoom' },

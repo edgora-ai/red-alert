@@ -1313,6 +1313,22 @@ export class Input {
         e.preventDefault?.();
         return;
       }
+      // V158 Alt+P 经典红警键盘暂挂 / 恢复生产（优先作用于选中产线，未选产线时自动切控当前在产/暂挂产线，前线微操零切屏）
+      if (e.altKey && (k === 'p' || e.code === 'KeyP') && !this.world.observing && !this.world.replaying) {
+        const me = this.world.localSide;
+        let targets = this.selectedBuildings().filter(b => BUILDINGS[b.type]?.produces?.length);
+        if (!targets.length) {
+          targets = this.world.buildingsOf(me).filter(b =>
+            BUILDINGS[b.type]?.produces?.length && !b.poweredOff && ((b.queue?.length || 0) > 0 || b.prodPaused));
+        }
+        if (targets.length) {
+          this.game.userPlay = true;
+          this.world.issueCommand(me, { type: 'toggleHoldProd', ids: targets.map(b => b.id) });
+          this.sound?.play?.({ type: 'click' });
+        }
+        e.preventDefault?.();
+        return;
+      }
       // V117 Alt+Shift+R 全基地受损建筑一键同步抢修；V47 Alt+R 一键残血倒车撤修（不干扰 R 巡逻键位）
       if (e.altKey && e.shiftKey && (k === 'r' || e.code === 'KeyR') && !this.world.observing && !this.world.replaying) {
         this.game.userPlay = true;
