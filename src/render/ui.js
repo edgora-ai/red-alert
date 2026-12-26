@@ -405,6 +405,43 @@ export function resolveHudHoverSpotlightIds(world, selection, groups, { uid = nu
   return [];
 }
 
+// V156 Tab 混编兵种子群面包屑状态计算（当选中为 _tabPool 严格子集时返回各兵种快切标签与一键还原整编计数，纯函数零 DOM 依赖）
+export function computeTabSubgroupState(world, selection, tabPool, en = false) {
+  if (!world || !selection?.size || !Array.isArray(tabPool) || tabPool.length < 2) return null;
+  const me = world.localSide;
+  const livePool = tabPool
+    .map(id => world.entities.get(id))
+    .filter(u => u && !u.dead && u.kind === 'unit' && u.side === me);
+  if (livePool.length < 2 || selection.size >= livePool.length) return null;
+  const poolIdSet = new Set(livePool.map(u => u.id));
+  const selUnits = [...selection].map(id => world.entities.get(id)).filter(u => u && !u.dead);
+  if (!selUnits.length || !selUnits.every(u => poolIdSet.has(u.id))) return null;
+
+  const prio = type => {
+    if (UNITS[type]?.uniqueHero) return 0;
+    if (HERO_SKILLS[type]) return 1;
+    if (UNIT_SKILLS.siege.units.includes(type)) return 2;
+    if (type === 'engineer' || type === 'hovercraft' || type === 'sniper' || type === 'flamer') return 3;
+    if (!UNITS[type]?.inf) return 4;
+    return 5;
+  };
+  const counts = new Map();
+  for (const u of livePool) counts.set(u.type, (counts.get(u.type) || 0) + 1);
+  if (counts.size < 2) return null;
+
+  const selTypes = new Set(selUnits.map(u => u.type));
+  const activeType = selTypes.size === 1 ? [...selTypes][0] : null;
+  const types = [...counts.keys()]
+    .sort((a, b) => prio(a) - prio(b) || a.localeCompare(b))
+    .map(type => {
+      const def = UNITS[type];
+      const fullName = en ? (EN_ITEMS[type] || def?.name || type) : (def?.name || type);
+      const shortName = fullName.length > 10 ? fullName.split(' ')[0] : fullName;
+      return { type, label: shortName, count: counts.get(type), active: type === activeType };
+    });
+  return { poolCount: livePool.length, activeType, types };
+}
+
 // V50 顶置电影级敌方旗舰 / Boss 血条与蓄力打断条数据收集器（严守战争迷雾，零 DOM 依赖）
 export function collectActiveBoss(world, side = world?.localSide, en = false) {
   if (!world || world.rift || world.winner || !side) return null;
@@ -1535,6 +1572,44 @@ export class UI {
           }
           return;
         }
+        const tabRestore = e.target?.closest?.('.sel-tab-all[data-tab-restore]');
+        if (tabRestore && this.input?._tabPool?.length) {
+          const me = this.world.localSide;
+          const live = this.input._tabPool.filter(id => {
+            const u = this.world.entities.get(id);
+            return u && !u.dead && u.kind === 'unit' && u.side === me;
+          });
+          if (live.length) {
+            this.game.selection = new Set(live);
+            this.input._tabTypeIdx = -1;
+            this.game.hoverHudIds = null;
+            this.sound?.play?.({ type: 'select', heavy: true });
+            this.input?.updateCursorState?.();
+            this.updateSelInfo();
+            this.updateDock();
+          }
+          return;
+        }
+        const tabBtn = e.target?.closest?.('.sel-tab-btn[data-tab-type]');
+        if (tabBtn && this.input?._tabPool?.length) {
+          const me = this.world.localSide;
+          const targetType = tabBtn.dataset.tabType;
+          const st = computeTabSubgroupState(this.world, this.game.selection, this.input._tabPool, isEn());
+          const live = this.input._tabPool.filter(id => {
+            const u = this.world.entities.get(id);
+            return u && !u.dead && u.kind === 'unit' && u.side === me && u.type === targetType;
+          });
+          if (live.length) {
+            this.game.selection = new Set(live);
+            if (st) this.input._tabTypeIdx = st.types.findIndex(t => t.type === targetType);
+            this.game.hoverHudIds = null;
+            this.sound?.play?.({ type: 'select', heavy: !UNITS[targetType]?.inf });
+            this.input?.updateCursorState?.();
+            this.updateSelInfo();
+            this.updateDock();
+          }
+          return;
+        }
         const microTile = e.target?.closest?.('.sel-micro-tile[data-uid]');
         if (microTile && this.game.selection.size) {
           const uid = Number(microTile.dataset.uid);
@@ -1594,15 +1669,24 @@ export class UI {
         this.updateSelInfo();
         this.updateDock();
       };
-      // V154 悬停微操单兵血条格 / 兵种胶囊，在 3D 战场同步点亮金色聚焦环（所指即所撤）
+      // V154+V156 悬停微操单兵血条格 / 兵种胶囊 / Tab 子群标签，在 3D 战场同步点亮金色聚焦环（所指即所撤）
       this.el.selinfo.onmouseover = e => {
         const tile = e.target?.closest?.('.sel-micro-tile[data-uid]');
         const pill = !tile ? e.target?.closest?.('.sel-pill[data-utype]') : null;
+        const tabBtn = (!tile && !pill) ? e.target?.closest?.('.sel-tab-btn[data-tab-type]') : null;
+        const tabAll = (!tile && !pill && !tabBtn) ? e.target?.closest?.('.sel-tab-all[data-tab-restore]') : null;
         if (tile) {
           const ids = resolveHudHoverSpotlightIds(this.world, this.game.selection, this.input?.groups, { uid: tile.dataset.uid });
           this.game.hoverHudIds = ids.length ? new Set(ids) : null;
         } else if (pill) {
           const ids = resolveHudHoverSpotlightIds(this.world, this.game.selection, this.input?.groups, { utype: pill.dataset.utype });
+          this.game.hoverHudIds = ids.length ? new Set(ids) : null;
+        } else if (tabBtn && this.input?._tabPool?.length) {
+          const ids = resolveHudHoverSpotlightIds(this.world, new Set(this.input._tabPool), this.input?.groups, { utype: tabBtn.dataset.tabType });
+          this.game.hoverHudIds = ids.length ? new Set(ids) : null;
+        } else if (tabAll && this.input?._tabPool?.length) {
+          const me = this.world.localSide;
+          const ids = this.input._tabPool.filter(id => { const u = this.world.entities.get(id); return u && !u.dead && u.side === me; });
           this.game.hoverHudIds = ids.length ? new Set(ids) : null;
         } else {
           this.game.hoverHudIds = null;
@@ -3100,6 +3184,12 @@ export class UI {
           html += `<div class="sel-multi-hint">${en ? `Press ${dk} to Pack into MCV (relocate base!)` : `按 ${dk} 打包为基地车（转移基地/躲核弹！）`}</div>`;
         }
       }
+      const tabStSingle = computeTabSubgroupState(this.world, this.game.selection, this.input?._tabPool, en);
+      if (tabStSingle) {
+        html += `<div class="sel-tab-bar"><kbd>TAB</kbd>${tabStSingle.types.map(t =>
+          `<button type="button" class="sel-tab-btn${t.active ? ' active' : ''}" data-tab-type="${t.type}">${t.label}×${t.count}</button>`,
+        ).join('')}<button type="button" class="sel-tab-all" data-tab-restore="1" title="${en ? 'Restore full mixed army selection' : '一键还原完整混编部队'}">↩ ${en ? `All ${tabStSingle.poolCount}` : `全选 ${tabStSingle.poolCount}`}</button></div>`;
+      }
       if (this._selSingleHtml !== html) {
         this._selSingleHtml = html;
         this.el.selinfo.innerHTML = html;
@@ -3124,7 +3214,9 @@ export class UI {
     const tileSig = tiles.map(t => `${t.id}:${Math.round(t.hpPct / 4)}:${t.vet}`).join(',');
     const combatUnits = sel.filter(u => u.kind === 'unit' && u.weapon && u.side === this.world.localSide);
     const holdFireCnt = combatUnits.filter(u => u.holdFire).length;
-    const sig = [...groups.values()].map(g => `${g.type}:${g.count}:${Math.round(g.hp * 10 / Math.max(1, g.maxHp))}:${g.vet}`).join('|') + `|${totalDps}|${wounded}|${holdFireCnt}|${en}|${tileSig}`;
+    const tabStMulti = computeTabSubgroupState(this.world, this.game.selection, this.input?._tabPool, en);
+    const tabSig = tabStMulti ? `${tabStMulti.activeType || ''}:${tabStMulti.poolCount}:${tabStMulti.types.map(t => `${t.type}${t.count}`).join(',')}` : '';
+    const sig = [...groups.values()].map(g => `${g.type}:${g.count}:${Math.round(g.hp * 10 / Math.max(1, g.maxHp))}:${g.vet}`).join('|') + `|${totalDps}|${wounded}|${holdFireCnt}|${en}|${tileSig}|${tabSig}`;
     if (this._selMultiSig === sig) return;
     this._selMultiSig = sig;
     const woundBtn = wounded > 0
@@ -3134,6 +3226,11 @@ export class UI {
       ? `<button type="button" class="sel-loop-btn${holdFireCnt > 0 ? ' on' : ''}" data-holdfire-ids="${combatUnits.map(u => u.id).join(',')}" title="${en ? 'Toggle Squad Hold-Fire [Alt+H]: preserve stealth/ambush; manual right-click still fires' : '切换编队静默停火 [Alt+H]：防止潜行破隐，手动右键点名仍正常集火'}">${holdFireCnt > 0 ? '🔇' : '🔥'} ${holdFireCnt > 0 ? (en ? `Hold ${holdFireCnt}` : `停火 ${holdFireCnt}`) : (en ? 'Hold' : '停火')}</button>`
       : '';
     const armyHead = `<div class="sel-army-head"><span>${en ? `Squad ${sel.length}` : `编队 ${sel.length}`}${totalDps > 0 ? ` · ⚔ ${totalDps}/s` : ''}</span><span style="display:inline-flex;gap:4px;align-items:center">${holdFireBtn}${woundBtn}</span></div>`;
+    const tabBarHtml = tabStMulti
+      ? `<div class="sel-tab-bar"><kbd>TAB</kbd>${tabStMulti.types.map(t =>
+          `<button type="button" class="sel-tab-btn${t.active ? ' active' : ''}" data-tab-type="${t.type}">${t.label}×${t.count}</button>`,
+        ).join('')}<button type="button" class="sel-tab-all" data-tab-restore="1" title="${en ? 'Restore full mixed army selection' : '一键还原完整混编部队'}">↩ ${en ? `All ${tabStMulti.poolCount}` : `全选 ${tabStMulti.poolCount}`}</button></div>`
+      : '';
     const pills = [...groups.values()].map(g => {
       const pct = Math.max(4, Math.min(100, Math.round(g.hp * 100 / Math.max(1, g.maxHp))));
       const col = pct > 55 ? '#65e69a' : pct > 28 ? '#ffd866' : '#ff6b62';
@@ -3145,7 +3242,7 @@ export class UI {
         ).join('')}</div>`
       : '';
     const hint = `<div class="sel-multi-hint">${en ? 'Click tile select · Right-click tile Retreat-Repair · Shift drop' : '左键微操格单选 · 右键残血格秒撤修 · Shift 剔除'}${vet ? ` · <span class="vet">★ ${vet}</span>` : ''}</div>`;
-    this.el.selinfo.innerHTML = `${armyHead}<div class="sel-pills">${pills}</div>${microHtml}${hint}`;
+    this.el.selinfo.innerHTML = `${armyHead}${tabBarHtml}<div class="sel-pills">${pills}</div>${microHtml}${hint}`;
   }
 
   // PR #18 + V136 1–9 战术编队徽章栏（实时血条 + 受击红闪预警 + 产线忙闲圆点；单击选中，Shift+单击合并选中，双击跳镜头，右键清空）
