@@ -378,6 +378,36 @@ function reticleTexture() {
   return tex;
 }
 
+// V256: 战斗破甲易伤（Armor Shred ×1-3 熔裂碎弧，满 3 层猩红爆闪提示可引爆破甲）与步兵火力压制（Suppressed 琥珀压制弧）3D 参数解算
+export function computeDebuffVisualSpec(e) {
+  if (!e || e.dead || e.kind !== 'unit') return null;
+  const shred = e.shred || 0;
+  if (shred >= 1) {
+    const stacks = Math.min(3, shred);
+    return {
+      kind: 'shred',
+      stacks,
+      shatterReady: stacks >= 3,
+      colorHex: stacks >= 3 ? 0xff2818 : (stacks === 2 ? 0xff6220 : 0xffa632),
+      pulseHz: stacks >= 3 ? 12.0 : 7.2,
+      spin: stacks >= 3 ? -2.2 : -1.25,
+      radiusMul: stacks >= 3 ? 1.24 : 1.14,
+    };
+  }
+  if ((e.suppressed || 0) > 0) {
+    return {
+      kind: 'suppressed',
+      stacks: 1,
+      shatterReady: false,
+      colorHex: 0xffa038,
+      pulseHz: 6.2,
+      spin: 0.72,
+      radiusMul: 1.08,
+    };
+  }
+  return null;
+}
+
 // V251: 战地废料改装（Scrap Lv1/Lv2 锻金八角光环）与英雄/教义高压超频防御塔（双层逆旋高压电弧环）3D 参数解算
 export function computeUpgradeAuraSpec(e) {
   if (!e || e.dead) return null;
@@ -2020,6 +2050,7 @@ export class Renderer {
           if (rec.armorArc) rec.armorArc.visible = false;
           if (rec.crippleRing) rec.crippleRing.visible = false;
           if (rec.upgradeAura) rec.upgradeAura.visible = false;
+          if (rec.debuffRing) rec.debuffRing.visible = false;
           if (rec.stealthRing) rec.stealthRing.visible = false;
           if (rec.targetLock) rec.targetLock.visible = false;
           if (rec.airShadow) rec.airShadow.visible = false;
@@ -2174,6 +2205,7 @@ export class Renderer {
         if (rec.armorArc) rec.armorArc.visible = false;
         if (rec.crippleRing) rec.crippleRing.visible = false;
         if (rec.upgradeAura) rec.upgradeAura.visible = false;
+        if (rec.debuffRing) rec.debuffRing.visible = false;
         if (rec.stealthRing) rec.stealthRing.visible = false;
         if (rec.targetLock) rec.targetLock.visible = false;
         if (rec.airShadow) rec.airShadow.visible = false;
@@ -3169,6 +3201,59 @@ export class Renderer {
       } else if (rec.upgradeAura) {
         rec.upgradeAura.visible = false;
       }
+      // V256 熔甲破防（Armor Shred ×1–3 熔裂碎弧）与步兵火力压制（Suppressed 压制环，共享几何体零显存泄漏）
+      const debuff = computeDebuffVisualSpec(e);
+      if (debuff) {
+        if (!rec.debuffRing) {
+          const dGeos = this._getDebuffRingGeos();
+          const dg = new THREE.Group();
+          const mat = new THREE.MeshBasicMaterial({
+            color: debuff.colorHex, transparent: true, opacity: 0.78,
+            side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+          });
+          const arcs = [];
+          for (let k = 0; k < 3; k++) {
+            const am = new THREE.Mesh(dGeos.arc, mat);
+            am.rotation.x = -Math.PI / 2;
+            am.rotation.z = (k * Math.PI * 2) / 3;
+            am.renderOrder = 7;
+            dg.add(am);
+            arcs.push(am);
+          }
+          const core = new THREE.Mesh(dGeos.inner, mat);
+          core.rotation.x = -Math.PI / 2;
+          core.renderOrder = 7;
+          dg.add(core);
+          dg.userData = { mat, arcs, core };
+          rec.debuffRing = dg;
+          this.scene.add(dg);
+        }
+        const du = rec.debuffRing.userData;
+        const rad = rec.r * debuff.radiusMul;
+        const pulse = 0.5 + 0.5 * Math.sin(this.animTime * debuff.pulseHz + e.id);
+        rec.debuffRing.visible = true;
+        rec.debuffRing.position.set(e.x, groundY + 0.068, e.y);
+        rec.debuffRing.rotation.y = this.animTime * debuff.spin + e.id;
+        rec.debuffRing.scale.setScalar(rad * (0.97 + pulse * 0.06));
+        du.mat.color.setHex(debuff.colorHex);
+        du.mat.opacity = (debuff.shatterReady ? 0.62 : 0.48) + pulse * 0.36;
+        for (let k = 0; k < du.arcs.length; k++) {
+          du.arcs[k].visible = debuff.kind === 'shred' ? (k < debuff.stacks) : (k < 2);
+        }
+        du.core.visible = debuff.shatterReady;
+        if (debuff.shatterReady && dt > 0 && (rec.shatterEmberT = (rec.shatterEmberT ?? 0.16) - dt) <= 0) {
+          rec.shatterEmberT = 0.15;
+          const ea = Math.random() * Math.PI * 2;
+          this.particles?.spawn?.({
+            layer: 'spark',
+            x: e.x + Math.cos(ea) * rad * 0.65, y: groundY + 0.32 + Math.random() * 0.4, z: e.y + Math.sin(ea) * rad * 0.65,
+            vx: Math.cos(ea) * 0.9, vy: 1.4 + Math.random() * 1.1, vz: Math.sin(ea) * 0.9,
+            life: 0.32, size: 0.13, sizeEnd: 0.02, col0: 0xffe490, col1: 0xff2818, alpha: 0.96,
+          });
+        }
+      } else if (rec.debuffRing) {
+        rec.debuffRing.visible = false;
+      }
       // M5 空降演出：伞兵/补给增援自高空张伞缓降，落地收伞
       if (e.kind === 'unit' && e.drop > 0) {
         const k = e.drop / (e.maxDrop || 32);
@@ -4011,6 +4096,10 @@ export class Renderer {
     if (rec.upgradeAura) {
       this.scene.remove(rec.upgradeAura);
       this.disposeModel(rec.upgradeAura);
+    }
+    if (rec.debuffRing) {
+      this.scene.remove(rec.debuffRing);
+      this.disposeModel(rec.debuffRing);
     }
     if (rec.stealthRing) {
       this.scene.remove(rec.stealthRing);
@@ -7125,6 +7214,17 @@ export class Renderer {
   }
 
   // V216: 超级武器基地 3D 实景充能光柱与反向自转电容环（严守战争迷雾，零泄漏共享几何体池）
+  _getDebuffRingGeos() {
+    if (!this._debuffRingGeos) {
+      const arc = new THREE.RingGeometry(0.88, 1.04, 8, 1, 0, Math.PI * 0.46);
+      const inner = new THREE.RingGeometry(0.66, 0.74, 16);
+      arc.userData.shared = true;
+      inner.userData.shared = true;
+      this._debuffRingGeos = { arc, inner };
+    }
+    return this._debuffRingGeos;
+  }
+
   _getUpgradeAuraGeos() {
     if (!this._upgradeAuraGeos) {
       const outer = new THREE.RingGeometry(0.86, 1.0, 8);
