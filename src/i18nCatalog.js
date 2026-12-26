@@ -802,6 +802,11 @@ export function translateZhToEn(text) {
   if (text === 'ℹ 当前无空闲作战部队待命') return 'ℹ No idle combat reserves available';
   const mForceFire = text.match(/^💣 (\d+) 支火力单位开始强制炮击目标坐标（按 S 停止）$/);
   if (mForceFire) return `💣 ${mForceFire[1]} unit(s) bombarding target ground (press [S] to stop)`;
+  const mBulkSell = text.match(/^💰 已批量回收 (\d+) 座建筑（\+\$(\d+)）$/);
+  if (mBulkSell) return `💰 Sold ${mBulkSell[1]} structure(s) (+$${mBulkSell[2]})`;
+  if (text === '⚠ 确定变卖最后一座建造厂？2.5s 内再按一次变卖键确认（或按 D 打包为 MCV）') {
+    return '⚠ Confirm selling your LAST Construction Yard? Press [X] again within 2.5s (or [D] to repack into MCV)';
+  }
   const mLowPwrHog = text.match(/^电力不足！缺口 (\d+)（需求(\d+)\/供应(\d+)），耗电大头：(.+?)（-(\d+)）——补电厂恢复$/);
   if (mLowPwrHog) return `⚠ Low Power -${mLowPwrHog[1]} (${mLowPwrHog[2]}/${mLowPwrHog[3]}) · Top drain: ${enItemByZh(mLowPwrHog[4])} (-${mLowPwrHog[5]}) — build Power Plant!`;
   const mLowPwr = text.match(/^电力不足！缺口 (\d+)（需求(\d+)\/供应(\d+)）——补电厂恢复$/);

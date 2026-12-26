@@ -1400,9 +1400,35 @@ export class Input {
           case 'tabVehicles': document.querySelector('.tab[data-tab="vehicles"]')?.click(); this.updateCursorState(); return;
           case 'tabTech': document.querySelector('.tab[data-tab="tech"]')?.click(); this.updateCursorState(); return;
           case 'sell': {
-            const b = this.selectedBuildings()[0];
-            if (b) { w.issueCommand(w.localSide, { type: 'sell', id: b.id }); this.game.selection.delete(b.id); }
-            else if (ids.length) { w.issueCommand(w.localSide, { type: 'scatter', ids }); }
+            const selBlds = this.selectedBuildings().filter(b => !BUILDINGS[b.type]?.neutral);
+            if (selBlds.length === 1) {
+              const b = selBlds[0];
+              const isLastYard = b.type === 'yard' && w.buildingsOf(w.localSide).filter(x => x.type === 'yard').length <= 1;
+              if (isLastYard) {
+                const now = performance.now();
+                if (this._yardSellConfirmId !== b.id || now - (this._yardSellConfirmT || 0) >= 2500) {
+                  this._yardSellConfirmId = b.id;
+                  this._yardSellConfirmT = now;
+                  w.messages.push({ side: w.localSide, text: '⚠ 确定变卖最后一座建造厂？2.5s 内再按一次变卖键确认（或按 D 打包为 MCV）', ttl: 95 });
+                  this.sound?.play?.({ type: 'error' });
+                  this.updateCursorState();
+                  return;
+                }
+                this._yardSellConfirmId = null;
+              }
+              w.issueCommand(w.localSide, { type: 'sell', id: b.id });
+              this.game.selection.delete(b.id);
+            } else if (selBlds.length > 1) {
+              const bulk = selBlds.filter(b => b.type !== 'yard');
+              if (bulk.length) {
+                w.issueCommand(w.localSide, { type: 'sell', ids: bulk.map(b => b.id) });
+                for (const b of bulk) this.game.selection.delete(b.id);
+              } else {
+                const b = selBlds[0];
+                w.issueCommand(w.localSide, { type: 'sell', id: b.id });
+                this.game.selection.delete(b.id);
+              }
+            } else if (ids.length) { w.issueCommand(w.localSide, { type: 'scatter', ids }); }
             this.updateCursorState();
             return;
           }

@@ -462,7 +462,7 @@ export class World {
       case 'toggleLoop': return this.cmdToggleLoop(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
       case 'togglePower': return this.cmdTogglePower(side, cmd.ids || (cmd.id != null ? [cmd.id] : []));
       case 'shedPower': return this.cmdShedPower(side);
-      case 'sell': return this.cmdSell(side, cmd.id);
+      case 'sell': return cmd.ids ? this.cmdSellMany(side, cmd.ids) : this.cmdSell(side, cmd.id);
       case 'repairBuilding': return this.cmdRepairBuilding(side, cmd.id);
       case 'repairAll': return this.cmdRepairAll(side);
       case 'superstrike': return this.cmdSuper(side, cmd.x, cmd.y);
@@ -1560,6 +1560,39 @@ export class World {
       this.events.push({ type: 'sell', x: b.x, y: b.y }); // 建筑液压折叠回收 + 回款声
     }
     this.killEntity(b);
+    return true;
+  }
+
+  // V129 批量变卖选中建筑（混合选区自动保护建造厂防误卖，合计返现并汇总提示）
+  cmdSellMany(side, ids) {
+    const raw = [];
+    const seen = new Set();
+    for (const id of ids || []) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const b = this.entities.get(id);
+      if (!b || b.kind !== 'building' || b.side !== side || b.dead || BUILDINGS[b.type]?.neutral) continue;
+      raw.push(b);
+    }
+    if (!raw.length) return false;
+    const targets = raw.length > 1 ? raw.filter(b => b.type !== 'yard') : raw;
+    if (!targets.length) return false;
+    if (targets.length === 1) return this.cmdSell(side, targets[0].id);
+    let total = 0;
+    const anchor = targets[0];
+    for (const b of targets) {
+      const refund = Math.floor(BUILDINGS[b.type].cost / 2);
+      this.credits[side] += refund;
+      total += refund;
+      if (side === this.humanSide) {
+        this.fx.push({ type: 'text', text: `+$${refund}`, color: '#ffd866', x: b.x, y: b.y - 0.9, ttl: 80, max: 80 });
+      }
+      this.killEntity(b);
+    }
+    if (side === this.humanSide) {
+      this.events.push({ type: 'sell', x: anchor.x, y: anchor.y });
+      this.messages.push({ side, text: `💰 已批量回收 ${targets.length} 座建筑（+$${total}）`, ttl: 100 });
+    }
     return true;
   }
 
