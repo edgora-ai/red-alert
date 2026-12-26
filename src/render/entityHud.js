@@ -9,6 +9,7 @@ import { SIDE_COLORS } from './models.js';
 import { getEliteHaloTexture } from './weaponVfx.js';
 import { syncRiftBar } from './riftScene.js';
 import { unitInCraterCover } from '../sim/terrainOps.js';
+import { cargoUsed } from '../sim/garrison.js';
 
 // V85+V139 3D 生产建筑头顶实时产线进度计算（己方/友军/全图观战与回放可见，支持 [V] 分阵营视野过滤，零 DOM 依赖）
 export function computeBuildingProdHud(world, e) {
@@ -43,7 +44,16 @@ export function computeHarvesterCargoFrac(world, e) {
   return Math.max(0, Math.min(1, (e.load || 0) / cap));
 }
 
-// V135 3D 实体头顶状态微章计算（覆盖 Boss P2 / 超频 / 断电⚡OFF / 废料 / 破甲 / 压制 / 掩体 / 跨幕老兵 / 悬赏，纯函数零 DOM 依赖）
+// V151 3D 两栖气垫登陆艇载员比例（严守战争迷雾：仅己方/友军/观战回放可见，纯函数零 DOM 依赖）
+export function computeTransportCargoFrac(world, e) {
+  if (!e || e.dead || e.kind !== 'unit') return null;
+  const cap = UNITS[e.type]?.transportCap || 0;
+  if (cap <= 0) return null;
+  if (world && !world.observing && !world.replaying && !world.allied(world.localSide, e.side)) return null;
+  return Math.max(0, Math.min(1, cargoUsed(e) / cap));
+}
+
+// V135+V151 3D 实体头顶状态微章计算（覆盖 Boss P2 / 超频 / 断电⚡OFF / 堡垒驻军🏰 / 气垫艇载员🚤 / 停火 / 废料 / 破甲 / 压制 / 掩体 / 跨幕老兵 / 悬赏，纯函数零 DOM 依赖）
 export function computeEntityStatusChips(world, e, en = false) {
   if (!e || e.dead) return [];
   const chips = [];
@@ -53,6 +63,13 @@ export function computeEntityStatusChips(world, e, en = false) {
     }
     if (e.poweredOff && (!world || world.observing || world.replaying || world.allied(world.localSide, e.side))) {
       chips.push({ text: en ? '⚡OFF' : '⚡断电', bg: 'rgba(72,42,8,0.92)', bd: '#ffbe4d', fg: '#ffe696' });
+    }
+    if (e.type === 'bunker_civ' && (e.garrison?.length || 0) > 0) {
+      const cap = BUILDINGS.bunker_civ?.garrisonCap || 4;
+      const hostile = !!(world && !world.observing && !world.replaying && world.hostile(world.localSide, e.side));
+      chips.push(hostile
+        ? { text: `🏰 ${e.garrison.length}/${cap}`, bg: 'rgba(116,22,22,0.92)', bd: '#ff6e5a', fg: '#ffe0d4' }
+        : { text: `🏰 ${e.garrison.length}/${cap}`, bg: 'rgba(12,56,48,0.92)', bd: '#57f2c4', fg: '#d6fff2' });
     }
     return chips;
   }
@@ -65,7 +82,12 @@ export function computeEntityStatusChips(world, e, en = false) {
   const scrapLv = e.scrapLevel || 0;
   const wanted = !!(world && world.hostile(world.localSide, e.side) && ((e.level || 0) >= 2 || e.isBoss));
   const holdFire = !!(e.holdFire && (!world || world.observing || world.replaying || world.allied(world.localSide, e.side)));
+  const transCap = UNITS[e.type]?.transportCap || 0;
+  const transUsed = (transCap > 0 && (e.cargo?.length || 0) > 0 && (!world || world.observing || world.replaying || world.allied(world.localSide, e.side)))
+    ? cargoUsed(e)
+    : 0;
   if (isPhase2) chips.push({ text: '☠ P2', bg: 'rgba(130,18,22,0.92)', bd: '#ff5244', fg: '#ffe38c' });
+  if (transUsed > 0) chips.push({ text: `🚤 ${transUsed}/${transCap}`, bg: 'rgba(10,48,74,0.92)', bd: '#58e2ff', fg: '#d8f9ff' });
   if (holdFire) chips.push({ text: en ? '🔇HOLD' : '🔇停火', bg: 'rgba(38,24,62,0.92)', bd: '#b89cff', fg: '#ebe0ff' });
   if (scrapLv > 0) chips.push({ text: `⚙×${scrapLv}`, bg: 'rgba(68,46,12,0.92)', bd: '#ffcb52', fg: '#fff1b8' });
   if (shredN > 0) chips.push({ text: `🔥×${shredN}`, bg: shredN >= 3 ? 'rgba(124,26,10,0.92)' : 'rgba(84,38,10,0.90)', bd: shredN >= 3 ? '#ff5228' : '#ffaa38', fg: '#ffe694' });
@@ -78,7 +100,10 @@ export function computeEntityStatusChips(world, e, en = false) {
 
 export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
   const hasShield = (e.maxShield || 0) > 0;
-  const cargoFrac = computeHarvesterCargoFrac(w, e);
+  const oreFrac = computeHarvesterCargoFrac(w, e);
+  const transFrac = oreFrac === null ? computeTransportCargoFrac(w, e) : null;
+  const cargoFrac = oreFrac !== null ? oreFrac : transFrac;
+  const isTransportBar = transFrac !== null;
   const hasCargoBar = cargoFrac !== null && !hasShield;
   const inCover = unitInCraterCover(w, e);
   const holdFireChip = e.kind === 'unit' && !!e.holdFire && (w.observing || w.replaying || w.allied(w.localSide, e.side));
@@ -146,9 +171,12 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
         }
         if (hasCargoBar) {
           const cargoTop = hpTop + bh + 1;
-          c.fillStyle = '#241808'; c.fillRect(2, cargoTop, bw, cargoH);
+          c.fillStyle = isTransportBar ? '#091f2e' : '#241808';
+          c.fillRect(2, cargoTop, bw, cargoH);
           if (cargoLive > 0) {
-            c.fillStyle = cargoFrac >= 0.85 ? '#ffe778' : '#ffbd3a';
+            c.fillStyle = isTransportBar
+              ? (cargoFrac >= 0.99 ? '#9ef8ff' : '#4ce4ff')
+              : (cargoFrac >= 0.85 ? '#ffe778' : '#ffbd3a');
             c.fillRect(2, cargoTop, cargoLive, cargoH);
             c.fillStyle = 'rgba(255,255,255,0.52)';
             c.fillRect(2, cargoTop, cargoLive, 1.5);
@@ -235,9 +263,11 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
     if (rec.vetRing) rec.vetRing.visible = false;
   }
 
-  // V48+V52+V135 3D 头顶实时战术状态微章（Boss 二阶段 / 破甲 / 压制 / 跨幕老兵 / 废料改装 / 王牌悬赏 / 炮塔超频 / 建筑手动断电 ⚡OFF）
+  // V48+V52+V135+V151 3D 头顶实时战术状态微章（Boss 二阶段 / 堡垒驻军🏰 / 气垫艇载员🚤 / 破甲 / 压制 / 跨幕老兵 / 废料改装 / 王牌悬赏 / 炮塔超频 / 建筑手动断电 ⚡OFF）
   const bldPoweredOff = e.kind === 'building' && !!e.poweredOff && (w.observing || w.replaying || w.allied(w.localSide, e.side));
-  if (e.kind === 'unit' || (e.kind === 'building' && ((e.overcharged || 0) > 0 || bldPoweredOff))) {
+  const bunkerGarCount = e.kind === 'building' && e.type === 'bunker_civ' ? (e.garrison?.length || 0) : 0;
+  const transUsedCount = isTransportBar && (e.cargo?.length || 0) > 0 ? cargoUsed(e) : 0;
+  if (e.kind === 'unit' || (e.kind === 'building' && ((e.overcharged || 0) > 0 || bldPoweredOff || bunkerGarCount > 0))) {
     const isPhase2 = (e.bossPhase || 0) >= 2;
     const shredN = e.shred || 0;
     const isSup = (e.suppressed || 0) > 0;
@@ -245,8 +275,8 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
     const scrapLv = e.scrapLevel || 0;
     const overChg = e.kind === 'building' && (e.overcharged || 0) > 0;
     const wanted = e.kind === 'unit' && w.hostile(w.localSide, e.side) && ((e.level || 0) >= 2 || e.isBoss);
-    const statusSig = (isPhase2 || shredN > 0 || isSup || inCover || carryTour > 0 || scrapLv > 0 || overChg || bldPoweredOff || holdFireChip || wanted)
-      ? `${isPhase2 ? 1 : 0}|${shredN}|${isSup ? 1 : 0}|${inCover ? 1 : 0}|${carryTour}|${scrapLv}|${overChg ? 1 : 0}|${bldPoweredOff ? 1 : 0}|${holdFireChip ? 1 : 0}|${wanted ? 1 : 0}|${getLang()}`
+    const statusSig = (isPhase2 || shredN > 0 || isSup || inCover || carryTour > 0 || scrapLv > 0 || overChg || bldPoweredOff || bunkerGarCount > 0 || transUsedCount > 0 || holdFireChip || wanted)
+      ? `${isPhase2 ? 1 : 0}|${shredN}|${isSup ? 1 : 0}|${inCover ? 1 : 0}|${carryTour}|${scrapLv}|${overChg ? 1 : 0}|${bldPoweredOff ? 1 : 0}|${bunkerGarCount}:${e.side}|${transUsedCount}|${holdFireChip ? 1 : 0}|${wanted ? 1 : 0}|${getLang()}`
       : '';
     if (statusSig && typeof document !== 'undefined') {
       if (!rec.statusBadge) {
