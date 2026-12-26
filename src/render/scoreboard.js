@@ -68,10 +68,48 @@ export function formatSeatStatusLine(world, side, en = false) {
     const hasFactory = blds.some(b => b.type === 'factory' && !b.dead);
     const tier = (hasSuper || (hasRadar && hasNpower)) ? 'T3' : (hasRadar || hasFactory) ? 'T2' : 'T1';
     const combatN = units.filter(u => !u.dead && u.type !== 'harvester' && u.type !== 'mcv').length;
+    const harvN = units.filter(u => !u.dead && u.type === 'harvester').length;
     const swReady = hasSuper && !world.noSuperweapons && (world.superCd?.[side] ?? 0) <= 0;
-    intel = ` · ${tier} · ⚔${combatN}${swReady ? (en ? ' · ⚡SW' : ' · ⚡超武') : ''}`;
+    intel = ` · ${tier} · ⚔${combatN} · ⛏${harvN}${swReady ? (en ? ' · ⚡SW' : ' · ⚡超武') : ''}`;
   }
   return `${relation}${pTag}${out ? (en ? ' · OUT' : ' · 出局') : ''}${intel}${score} · ${en ? 'Kills' : '击毁'} ${stats.kills}`;
+}
+
+// V271: 战况面板底部防穿雾战区掌控与战损效能摘要（我方/友军采矿车、已占战略地标、王牌数与实时战损交换比，绝不泄露迷雾内敌方数据）
+export function computeTheaterControlSummary(world, en = false) {
+  if (!world) return { harvs: 0, landmarks: 0, aces: 0, tradePct: null, line: '' };
+  const me = world.localSide;
+  const fullObs = !!(world.spectating || world.replaying);
+  let harvs = 0, landmarks = 0, aces = 0;
+  let kVal = 0, lVal = 0;
+  for (const e of world.entities?.values?.() || []) {
+    if (e.dead) continue;
+    const mine = fullObs ? true : !!(world.allied?.(me, e.side));
+    if (!mine) continue;
+    if (e.kind === 'unit') {
+      if (e.type === 'harvester') harvs++;
+      if ((e.level || 0) >= 2) aces++;
+    } else if (e.kind === 'building' && (e.type === 'derrick' || e.type === 'uplink' || e.type === 'hospital') && e.side !== 'neutral') {
+      landmarks++;
+    }
+  }
+  for (const s of world.sideIds || Object.keys(world.sides || {})) {
+    if (!fullObs && !world.allied?.(me, s)) continue;
+    const st = world.stats?.[s];
+    if (st) {
+      kVal += st.killsValue || 0;
+      lVal += st.lostValue || 0;
+    }
+  }
+  const totalVal = kVal + lVal;
+  const tradePct = totalVal > 0 ? Math.round((kVal * 100) / totalVal) : null;
+  const parts = [
+    en ? `⛏ Harvs ${harvs}` : `⛏ 矿车 ${harvs}`,
+    en ? `🛢 Landmarks ${landmarks}` : `🛢 地标 ${landmarks}`,
+    en ? `★ Aces ${aces}` : `★ 王牌 ${aces}`,
+  ];
+  if (tradePct != null) parts.push(en ? `⚖ Trade ${tradePct}%` : `⚖ 战损比 ${tradePct}%`);
+  return { harvs, landmarks, aces, tradePct, line: parts.join(' · ') };
 }
 
 export class Scoreboard {
@@ -82,7 +120,9 @@ export class Scoreboard {
     this.toggle = document.getElementById('scoreBtn');
     const en = isEn();
     this.board.innerHTML = '<header></header>' + world.seats.map(seat =>
-      `<div class="roster-item"><button data-side="${seat.side}" style="--paint:${PAINTS[seat.color].color}"><strong>${escapeHtml(seatName(seat, world))}</strong><span>${en ? `T${seat.team}` : `${seat.team} 队`}</span><small></small></button><button class="ally-aid-btn" data-aid="${seat.side}" hidden title="${en ? 'Send $500 war funds to this teammate' : '划拨 $500 应急军费援助该队友'}">+$500</button></div>`).join('');
+      `<div class="roster-item"><button data-side="${seat.side}" style="--paint:${PAINTS[seat.color].color}"><strong>${escapeHtml(seatName(seat, world))}</strong><span>${en ? `T${seat.team}` : `${seat.team} 队`}</span><small></small></button><button class="ally-aid-btn" data-aid="${seat.side}" hidden title="${en ? 'Send $500 war funds to this teammate' : '划拨 $500 应急军费援助该队友'}">+$500</button></div>`).join('')
+      + '<footer class="roster-theater" style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(120,210,255,.16);font-size:11px;color:#9cc7e6;text-align:center"></footer>';
+    this.footer = this.board.querySelector('.roster-theater');
     this.rows = [...this.board.querySelectorAll('button[data-side]')];
     this.aidBtns = [...this.board.querySelectorAll('button[data-aid]')].filter(b => b.dataset?.aid);
     for (const row of this.rows) row.onclick = () => input.focusSeat(row.dataset.side);
@@ -160,6 +200,9 @@ export class Scoreboard {
           aidBtn.title = en ? 'Send $500 war funds to this teammate' : '向该盟友划拨 $500 应急军费';
         }
       }
+    }
+    if (this.footer) {
+      setText(this.footer, computeTheaterControlSummary(world, en).line);
     }
   }
 }
