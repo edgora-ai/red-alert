@@ -178,6 +178,7 @@ export function serializeMatch(match, camera = null) {
     prodSpeedMul: w.prodSpeedMul || 1,
     mutatorDmgMul: w.mutatorDmgMul || 1,
     noSuperweapons: !!w.noSuperweapons,
+    noFog: !!w.noFog,
     overdrivePhase: !!w.overdrivePhase,
     wrecks: clonePlain(w.wrecks || []),
     nextWreckId: w._nextWreckId || 1,
@@ -329,6 +330,7 @@ export function deserializeMatch(snap) {
   if (typeof snap.prodSpeedMul === 'number') w.prodSpeedMul = snap.prodSpeedMul;
   if (typeof snap.mutatorDmgMul === 'number') w.mutatorDmgMul = snap.mutatorDmgMul;
   w.noSuperweapons = !!snap.noSuperweapons;
+  w.noFog = !!snap.noFog;
   w.overdrivePhase = !!snap.overdrivePhase;
   if (Array.isArray(snap.wrecks)) w.wrecks = clonePlain(snap.wrecks);
   if (snap.nextWreckId) w._nextWreckId = snap.nextWreckId;

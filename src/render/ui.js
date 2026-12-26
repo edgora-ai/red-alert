@@ -2195,7 +2195,13 @@ export class UI {
     }
     if (this.el.fpsBadge && this.showFps && this.renderer) {
       const qLbl = dict().qualityBtns[this.renderer.qualityTier] || this.renderer.quality?.label || 'HIGH';
-      this.el.fpsBadge.textContent = `${this.renderer.fps ?? 60} FPS · ${qLbl}`;
+      const entN = w.entities?.size || 0;
+      const mem = this.renderer.renderer?.info?.memory;
+      const geoPart = mem ? ` · ${mem.geometries}G` : '';
+      this.el.fpsBadge.textContent = `${this.renderer.fps ?? 60} FPS · ${qLbl} · ${entN}E${geoPart}`;
+      this.el.fpsBadge.title = isEn()
+        ? `Live Performance Telemetry: ${this.renderer.fps ?? 60} FPS · ${entN} active entities${mem ? ` · ${mem.geometries} WebGL geometries / ${mem.textures} textures` : ''}`
+        : `实时性能遥测：${this.renderer.fps ?? 60} FPS · ${entN} 个战场实体${mem ? ` · ${mem.geometries} 几何体 / ${mem.textures} 纹理` : ''}`;
     }
     this.el.kills.textContent = `${w.stats[me].kills}/${w.stats[me].lost}`;
     const p = w.power[me];

@@ -22,7 +22,7 @@ export function computeSideVisionGrid(world, viewSide, out = null) {
     grid.fill(2);
     return grid;
   }
-  const hasFullReveal = Object.entries(world.mapReveal || {}).some(([s, t]) => t > 0 && world.allied(viewSide, s));
+  const hasFullReveal = !!world.noFog || Object.entries(world.mapReveal || {}).some(([s, t]) => t > 0 && world.allied(viewSide, s));
   if (hasFullReveal) {
     grid.fill(2);
     return grid;
@@ -65,7 +65,7 @@ export function visibleToPlayer(world, entity) {
     return grid[tile] >= 2;
   }
   const me = world.localSide;
-  if (world.spectating || world.replaying || world.allied(me, entity.side)) return true;
+  if (world.noFog || world.spectating || world.replaying || world.allied(me, entity.side)) return true;
   const tile = world.idx(Math.floor(entity.x), Math.floor(entity.y));
   return world.fog[tile] >= (entity.kind === 'building' ? 1 : 2);
 }
@@ -73,7 +73,7 @@ export function visibleToPlayer(world, entity) {
 export function updateVisibility(world) {
   const { fog, visionMask, w: width, h: height } = world;
   const me = world.localSide;
-  if (world.spectating) {
+  if (world.spectating || world.noFog) {
     if (!world.fullVision) {
       fog.fill(2);
       world.fogVersion++;

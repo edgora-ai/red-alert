@@ -41,6 +41,14 @@ export const SKIRMISH_MUTATORS = [
     descZh: '开局全员启动资金翻倍，直奔中后期重装对抗',
     descEn: 'Double starting credits for every commander',
   },
+  {
+    id: 'no_fog',
+    icon: '👁',
+    nameZh: '全图透视',
+    nameEn: 'Reveal Map',
+    descZh: '移除战争迷雾，全场透明博弈与战术推演',
+    descEn: 'Remove Fog of War for open-map tactics & sandbox testing',
+  },
 ];
 
 export const MUTATOR_MAP = Object.fromEntries(SKIRMISH_MUTATORS.map(m => [m.id, m]));
@@ -69,6 +77,7 @@ export function applySkirmishMutators(world, ids) {
   world.prodSpeedMul = world.prodSpeedMul || 1;
   world.mutatorDmgMul = world.mutatorDmgMul || 1;
   world.noSuperweapons = !!world.noSuperweapons;
+  world.noFog = !!world.noFog;
   if (!active.length) return active;
 
   for (const id of active) {
@@ -88,6 +97,12 @@ export function applySkirmishMutators(world, ids) {
     } else if (id === 'double_funds') {
       for (const side of world.sideIds) {
         world.credits[side] = Math.round((world.credits[side] || 0) * 2);
+      }
+    } else if (id === 'no_fog') {
+      world.noFog = true;
+      if (world.fog) {
+        world.fog.fill(2);
+        world.fogVersion = (world.fogVersion || 0) + 1;
       }
     }
   }
