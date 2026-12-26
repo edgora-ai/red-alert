@@ -405,7 +405,7 @@ export function computeUpgradeAuraSpec(e) {
       sparkCol1: lv >= 2 ? 0xff8c1a : 0xd47818,
       elevated: lv >= 2,
       spin: lv >= 2 ? 1.55 : 0.95,
-      radiusMul: lv >= 2 ? 1.12 : 1.04,
+      radiusMul: lv >= 2 ? 1.38 : 1.28,
     };
   }
   return null;
