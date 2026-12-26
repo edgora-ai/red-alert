@@ -2472,8 +2472,14 @@ export class World {
     if (t.side === 'neutral' || t.hp < t.maxHp * 0.5) {
       const wasNeutral = t.side === 'neutral';
       const prevSide = t.side;
+      // V196: 占领敌方驻军堡垒前先强制驱离原敌军驻员，并重置建筑断电/暂挂私密态
+      if (!wasNeutral && t.garrison?.length) {
+        evacuateGarrison(this, prevSide, t, true);
+      }
       this.discardProduction(t);
       t.side = u.side;
+      t.poweredOff = false;
+      t.prodPaused = false;
       if (!wasNeutral) applyCaptureSabotageBonus(this, u.side, prevSide, t);
       t.rally = this.defaultRally(t);
       t.repairSelf = false;

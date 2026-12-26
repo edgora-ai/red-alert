@@ -20,11 +20,26 @@ export function canUnitGarrison(u, b) {
   return (b.garrison?.length || 0) < cap;
 }
 
+const IDENTITY_FIELDS = [
+  'customPersona', 'carriedVeteran', 'missionsServed', 'memories', 'bondPartner',
+  'miracleMedal', 'scrapLevel', 'holdFire', 'hijacked', 'stolenPrototype', 'ironCurtain', 'overclock',
+];
+
+function copyIdentity(from, to) {
+  for (const k of IDENTITY_FIELDS) {
+    if (from[k] !== undefined) {
+      to[k] = Array.isArray(from[k]) ? [...from[k]]
+        : (from[k] && typeof from[k] === 'object') ? { ...from[k] }
+        : from[k];
+    }
+  }
+}
+
 export function enterGarrison(world, u, b) {
   if (!canUnitGarrison(u, b)) return false;
   b.garrison ??= [];
   const wasNeutral = b.side === 'neutral';
-  b.garrison.push({
+  const snap = {
     id: u.id,
     type: u.type,
     side: u.side,
@@ -38,7 +53,9 @@ export function enterGarrison(world, u, b) {
     kills: u.kills || 0,
     cooldown: 0,
     skillCd: u.skillCd || 0,
-  });
+  };
+  copyIdentity(u, snap);
+  b.garrison.push(snap);
   u.dead = true;
   world.entities.delete(u.id);
   if (wasNeutral) {
@@ -78,7 +95,7 @@ function findExitSpots(world, cx, cy, count, maxRadius = 4) {
 
 function restoreUnit(world, snap, x, y, hpMul = 1) {
   const u = world.addUnit(snap.side, snap.type, x, y);
-  // 尽量保持老兵等级、经验、冷却与生命值连续性
+  // 尽量保持老兵等级、经验、身份履历、废料改装、停火姿态、冷却与生命值连续性
   u.hp = Math.max(1, Math.min(snap.maxHp, snap.hp * hpMul));
   u.maxHp = snap.maxHp;
   u.level = snap.level || 0;
@@ -89,6 +106,7 @@ function restoreUnit(world, snap, x, y, hpMul = 1) {
   u.skillCd = snap.skillCd || 0;
   if (snap.load) u.load = snap.load;
   if (snap.maxShield) { u.maxShield = snap.maxShield; u.shield = Math.min(snap.maxShield, (snap.shield || 0) * hpMul); }
+  copyIdentity(snap, u);
   return u;
 }
 
@@ -148,7 +166,7 @@ export function clearGarrisonOccupants(world, b, count, src, kind = 'flame') {
     const victim = b.garrison.pop();
     if (src?.side && world.stats?.[src.side]) {
       world.stats[src.side].kills++;
-      world.stats[src.side].killValue = (world.stats[src.side].killValue || 0) + (UNITS[victim.type]?.cost || 150);
+      world.stats[src.side].killsValue = (world.stats[src.side].killsValue || 0) + (UNITS[victim.type]?.cost || 150);
     }
     if (owner && world.stats?.[owner]) world.stats[owner].lost++;
   }
@@ -193,7 +211,7 @@ export function embarkUnit(world, u, t) {
   if (!canUnitEmbark(u, t)) return false;
   t.cargo ??= [];
   const weight = transportWeight(u.type);
-  t.cargo.push({
+  const snap = {
     id: u.id,
     type: u.type,
     side: u.side,
@@ -210,7 +228,9 @@ export function embarkUnit(world, u, t) {
     maxShield: u.maxShield || 0,
     skillCd: u.skillCd || 0,
     weight,
-  });
+  };
+  copyIdentity(u, snap);
+  t.cargo.push(snap);
   u.dead = true;
   world.entities.delete(u.id);
   world.fx.push({ type: 'pulse', side: t.side, x: t.x, y: t.y, r: 1.15, ttl: 10, max: 10 });
@@ -423,6 +443,8 @@ export function updateGarrisonFire(world, b, fireFn) {
       kind: 'unit',
       type: g.type,
       side: b.side,
+      hp: g.hp,
+      maxHp: g.maxHp,
       x: clamp(b.x + Math.cos(portAng) * 0.92, 0.5, world.w - 0.5),
       y: clamp(b.y + Math.sin(portAng) * 0.92, 0.5, world.h - 0.5),
       dir,
@@ -430,10 +452,26 @@ export function updateGarrisonFire(world, b, fireFn) {
       dmgMul: g.dmgMul || 1,
       level: g.level || 0,
       xp: g.xp || 0,
+      kills: g.kills || 0,
       dead: false,
       _garrisonedIn: b.id,
     };
+    const prevProjLen = world.projectiles.length;
     fireFn(world, proxy, w, best);
+    // V196: 同步回写堡垒驻军直击经验/等级/击杀，并将弹道来源绑定到堡垒实体以防击杀归属丢失
+    g.xp = proxy.xp || 0;
+    g.level = proxy.level || 0;
+    g.dmgMul = proxy.dmgMul || 1;
+    g.maxHp = proxy.maxHp || g.maxHp;
+    g.hp = Math.min(g.maxHp, proxy.hp ?? g.hp);
+    g.kills = proxy.kills || 0;
+    for (let pi = prevProjLen; pi < world.projectiles.length; pi++) {
+      const p = world.projectiles[pi];
+      if (p.srcId === g.id) {
+        p.srcId = b.id;
+        p.garrisonUnitId = g.id;
+      }
+    }
     g.cooldown = Math.max(6, Math.round(w.cooldown * cdMul));
   }
 }
