@@ -1690,8 +1690,8 @@ export class Renderer {
         const paint = w.paint(e.side);
         const model = e.kind === 'unit' ? this.unitBatches.create(e.type, paint) : { group: optimizeStaticMeshes(buildBuildingModel(e.type, paint)) };
         const { group } = model;
-        const unitTop = { falcon: 1.23, ghost: 1.6, reaper: 1.95, titan: 2.38, kirov: 1.25, apoc: 1.08, prism: 0.92, gunship: 1.2, carrier: 1.2, vanguard: 1.54, volkov: 1.58, flamer: 1.05, hovercraft: 1.22 }[e.type] ?? 0.65;
-        const unitRad = { falcon: 1.54, titan: 0.95, apoc: 1.05, kirov: 1.68, carrier: 1.88, gunship: 1.05, prism: 0.72, mlrs: 0.72, longsword: 0.72, vanguard: 0.74, volkov: 0.78, flamer: 0.56, hovercraft: 0.98 }[e.type] ?? 0.58;
+        const unitTop = { falcon: 1.23, ghost: 1.6, reaper: 1.95, titan: 2.38, kirov: 1.25, apoc: 1.08, prism: 0.92, gunship: 1.2, carrier: 1.2, vanguard: 1.54, volkov: 1.58, flamer: 1.05, hovercraft: 1.22, tesla_trooper: 1.18, terror_drone: 0.62 }[e.type] ?? 0.65;
+        const unitRad = { falcon: 1.54, titan: 0.95, apoc: 1.05, kirov: 1.68, carrier: 1.88, gunship: 1.05, prism: 0.72, mlrs: 0.72, longsword: 0.72, vanguard: 0.74, volkov: 0.78, flamer: 0.56, hovercraft: 0.98, tesla_trooper: 0.62, terror_drone: 0.56 }[e.type] ?? 0.58;
         rec = {
           ...model, kind: e.kind, side: e.side, paint,
           topY: e.kind === 'building' ? (TOP_Y[e.type] ?? 1) : unitTop,
@@ -1941,10 +1941,15 @@ export class Renderer {
         const sr = rec._slopeR ?? slopeRoll;
         const susp = rec._suspPitch || 0;
         const tRoll = rec._turnRoll || 0;
+        // V92 重伤重甲车体机械倾斜与下沉（≤38% 耐久清晰可见底盘侧倾，修好后平滑复原）
+        const critHeavy = UNITS[e.type]?.armor === 'heavy' && e.maxHp > 0 && (e.hp / e.maxHp) <= 0.38;
+        const dmgRatio = critHeavy ? Math.min(1, 1 - (e.hp / e.maxHp) / 0.38) : 0;
+        const dmgRoll = critHeavy ? ((e.id % 2 ? 1 : -1) * (0.045 + dmgRatio * 0.065)) : 0;
+        const dmgPitch = critHeavy ? (0.025 + dmgRatio * 0.035) : 0;
         if (moving) {
           const t = this.animTime;
-          rec.group.rotation.z = sp + susp + Math.sin(t * 9 + e.id) * 0.020 + kick * 0.085;
-          rec.group.rotation.x = sr + tRoll + Math.cos(t * 7.3 + e.id * 2) * 0.014;
+          rec.group.rotation.z = sp + susp + dmgPitch + Math.sin(t * 9 + e.id) * 0.020 + kick * 0.085;
+          rec.group.rotation.x = sr + tRoll + dmgRoll + Math.cos(t * 7.3 + e.id * 2) * 0.014;
           if (dt > 0 && TRACKED.has(e.type)) {
             if (rec.lastTrackX === undefined) { rec.lastTrackX = e.x; rec.lastTrackY = e.y; rec.lastTrackDir = e.dir; }
             else if (Math.hypot(e.x - rec.lastTrackX, e.y - rec.lastTrackY) >= 0.48) {
@@ -1971,8 +1976,8 @@ export class Renderer {
         } else {
           // 停机怠速引擎轻微律动 + 保持真实地形坡度贴合
           const rumble = Math.sin(this.animTime * 24 + e.id * 1.7) * 0.004;
-          rec.group.rotation.z = sp + susp + kick * 0.085 + rumble;
-          rec.group.rotation.x = sr + tRoll * 0.4 + rumble * 0.5;
+          rec.group.rotation.z = sp + susp + dmgPitch + kick * 0.085 + rumble;
+          rec.group.rotation.x = sr + tRoll * 0.4 + dmgRoll + rumble * 0.5;
         }
       }
       // PR #27 泰坦重型机甲大步压地脚印与震尘

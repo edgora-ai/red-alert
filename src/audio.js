@@ -18,7 +18,7 @@ export const WEAPON_SOUND_KEYS = [
   'beam', 'pods', 'laserT', 'samW', 'railW', 'mlrsW',
   'reaperW', 'sniperW', 'titanW', 'teslaW', 'prismW', 'mirageW',
   'kirovW', 'apocW', 'ray', 'plasmaW', 'droneW', 'vanguardW', 'volkovW',
-  'flameW', 'hoverMg',
+  'flameW', 'hoverMg', 'teslaInfW', 'droneClaw',
 ];
 
 // PR #18 三套动态原声主题（盟军精密电子进行曲 / 红军重工业铁幕进行曲 / 终极 Boss 决战超频曲）
@@ -1537,9 +1537,22 @@ export class Sound {
         } else {
           this.tone({ freq: 88, dur: 0.20, type: 'sawtooth', gain: 0.30, slideTo: 860, out, lp: 2900 });
           this.noise({ dur: 0.055, type: 'highpass', freq: 3600, gain: 0.62, out, delay: 0.14 });
-          this.noise({ dur: 0.18, type: 'bandpass', freq: 2100 + Math.random() * 650, gain: 0.44, out, delay: 0.16 });
           this.thump(68, 0.28, 0.84, out, 0.15);
         }
+        break;
+      case 'teslaInfW': // V89 红军磁暴步兵便携电弧
+        if (sampled('wpn_tesla', { gain: 0.84, rate: 1.18, transientBoost: 0.22 })) {
+          this.thump(84, 0.20, 0.38, out);
+        } else {
+          this.tone({ freq: 112, dur: 0.18, type: 'sawtooth', gain: 0.28, slideTo: 880, out, lp: 2900 });
+          this.noise({ dur: 0.05, type: 'highpass', freq: 3600, gain: 0.56, out, delay: 0.12 });
+          this.thump(88, 0.22, 0.72, out, 0.12);
+        }
+        break;
+      case 'droneClaw': // V89 恐怖自爆蜘蛛金属破甲钻爪撕咬
+        this.noise({ dur: 0.09, type: 'bandpass', freq: 2400, freqEnd: 900, gain: 0.52, out });
+        this.tone({ freq: 520, slideTo: 180, dur: 0.11, type: 'sawtooth', gain: 0.24, out, lp: 2600 });
+        this.thump(130, 0.09, 0.36, out);
         break;
       case 'flameW': // 高压喷火器：实录喷火器轰鸣
         if (sampled('wpn_flame', { gain: 0.92 })) {

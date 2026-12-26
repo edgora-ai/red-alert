@@ -27,10 +27,11 @@ export function computeSideVisionGrid(world, viewSide, out = null) {
     grid.fill(2);
     return grid;
   }
+  const blizzardPenalty = (world.blizzardTicks || 0) > 0 ? 2 : 0;
   for (const entity of world.entities.values()) {
     if (entity.dead || !world.allied(viewSide, entity.side)) continue;
     const column = Math.floor(entity.x), row = Math.floor(entity.y);
-    const radius = (entity.sight || 5) + (entityOnHighGround(world, entity) ? TERRAIN_RULES.highGround.sightBonus : 0);
+    const radius = Math.max(3, (entity.sight || 5) + (entityOnHighGround(world, entity) ? TERRAIN_RULES.highGround.sightBonus : 0) - blizzardPenalty);
     for (const { offset, span } of rowsFor(radius)) {
       const line = row + offset;
       if (line < 0 || line >= height) continue;
@@ -86,10 +87,11 @@ export function updateVisibility(world) {
   if (hasFullReveal) {
     visionMask.fill(2);
   }
+  const blizzardPenalty = (world.blizzardTicks || 0) > 0 ? 2 : 0;
   for (const entity of world.entities.values()) {
     if (entity.dead || !world.allied(me, entity.side)) continue;
     const column = Math.floor(entity.x), row = Math.floor(entity.y);
-    const radius = (entity.sight || 5) + (entityOnHighGround(world, entity) ? TERRAIN_RULES.highGround.sightBonus : 0);
+    const radius = Math.max(3, (entity.sight || 5) + (entityOnHighGround(world, entity) ? TERRAIN_RULES.highGround.sightBonus : 0) - blizzardPenalty);
     for (const { offset, span } of rowsFor(radius)) {
       const line = row + offset;
       if (line < 0 || line >= height) continue;

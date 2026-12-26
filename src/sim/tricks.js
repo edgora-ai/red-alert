@@ -268,16 +268,18 @@ export function updateTurretOvercharge(world) {
   const chargers = [];
   for (const e of world.entities.values()) {
     if (e.dead || e.kind !== 'unit' || e.stun > 0) continue;
-    if (e.type === 'volkov' || e.type === 'vanguard') chargers.push(e);
+    if (e.type === 'volkov' || e.type === 'vanguard' || e.type === 'tesla_trooper') chargers.push(e);
   }
   if (!chargers.length) return;
 
   for (const b of world.entities.values()) {
     if (b.dead || b.kind !== 'building') continue;
     if (b.type !== 'tesla' && b.type !== 'laser') continue;
-    const matchHero = b.type === 'tesla' ? 'volkov' : 'vanguard';
     for (const hero of chargers) {
-      if (hero.type !== matchHero || !world.allied(hero.side, b.side)) continue;
+      const okType = b.type === 'tesla'
+        ? (hero.type === 'volkov' || hero.type === 'tesla_trooper')
+        : hero.type === 'vanguard';
+      if (!okType || !world.allied(hero.side, b.side)) continue;
       if (dist(hero.x, hero.y, b.x, b.y) <= TRICK_RULES.overchargeRadius) {
         const was = (b.overcharged || 0) > 0;
         b.overcharged = 14;

@@ -540,7 +540,9 @@ export class Commander {
         if (hasRadar) {
           cycle = this.personality.id === 'tech'
             ? [...cycle, 'mlrs', 'mlrs', 'apoc']
-            : [...cycle, 'mlrs', 'mlrs'];
+            : this.personality.id === 'guerrilla' && !this.blue
+              ? [...cycle, 'terror_drone', 'terror_drone', 'mlrs']
+              : (!this.blue ? [...cycle, 'terror_drone', 'mlrs', 'mlrs'] : [...cycle, 'mlrs', 'mlrs']);
         }
         if (hasRadar && hasNPower) {
           if (this.diff.incomeMul > 1.2 || (!isEasy && this.personality.id === 'iron')) cycle = [...cycle, 'apoc', 'kirov', 'apoc'];
@@ -618,8 +620,9 @@ export class Commander {
       let infItem = this.armyCounter % 5 === 0 ? 'rocket' : 'rifle';
       if (foeGarrisoned && myFlamers < 2) infItem = 'flamer';
       else if (docId === 'scorched_nuke' && myFlamers < 3 && this.decisionN % 4 === 0) infItem = 'flamer';
-      else if (docId === 'shadow_raider' && hasRadar && mySnipers < 3 && this.decisionN % 5 === 0) infItem = 'sniper';
-      else if (!isEasy && hasRadar && (foeGarrisoned || this.personality.id === 'tech') && mySnipers < 2 && this.decisionN % 8 === 0) infItem = 'sniper';
+      else if (docId === 'shadow_raider' && hasRadar && mySnipers < 3 && this.decisionN % 5 === 0) infItem = this.blue ? 'sniper' : 'tesla_trooper';
+      else if (!this.blue && !isEasy && factory && this.decisionN % 4 === 0 && myUnits.filter(u => u.type === 'tesla_trooper').length < 4) infItem = 'tesla_trooper';
+      else if (!isEasy && hasRadar && (foeGarrisoned || this.personality.id === 'tech') && mySnipers < 2 && this.decisionN % 8 === 0) infItem = this.blue ? 'sniper' : 'tesla_trooper';
       else if (!isEasy && this.personality.id === 'guerrilla' && myFlamers < 2 && this.decisionN % 6 === 0) infItem = 'flamer';
       w.issueCommand(s, { type: 'produce', item: infItem });
     }

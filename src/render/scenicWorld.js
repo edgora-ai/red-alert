@@ -349,7 +349,8 @@ export class ScenicWorld {
       else if (this.weather === 'snow') fogCol.lerp(new THREE.Color(0x889eb2), 0.48);
       else if (this.weather === 'mist') fogCol.lerp(new THREE.Color(0x9ab8c8), 0.38);
       r.scene.fog.color.copy(fogCol);
-      r.scene.fog.density = biome.fogDensity * tp.fogMul * wp.fogMul;
+      this._baseFogDensity = biome.fogDensity * tp.fogMul * wp.fogMul;
+      r.scene.fog.density = this._baseFogDensity * ((w.blizzardTicks || 0) > 0 ? 1.38 : 1);
     }
     if (r.skyMat) {
       r.skyMat.uniforms.uZenith.value.set(...(tp.skyZenith ?? biome.skyZenith));
@@ -1032,19 +1033,34 @@ export class ScenicWorld {
         }
       }
     }
+    const inBlizzard = (this.world?.blizzardTicks || 0) > 0;
+    if (this.r.scene?.fog && this._baseFogDensity) {
+      const targetFog = this._baseFogDensity * (inBlizzard ? 1.38 : 1);
+      this.r.scene.fog.density += (targetFog - this.r.scene.fog.density) * Math.min(1, dt * 2.5);
+    }
     if (dt > 0 && (this.weatherFxT -= dt) <= 0) {
-      this.weatherFxT = this.weather === 'snow' ? 0.045 : this.weather === 'rain' ? 0.06 : 0.18;
+      this.weatherFxT = inBlizzard ? 0.022 : this.weather === 'snow' ? 0.045 : this.weather === 'rain' ? 0.06 : 0.18;
       const sx = cam.x + (Math.random() - 0.5) * 26;
       const sz = cam.y + (Math.random() - 0.5) * 26;
       if (isSeen(sx, sz)) {
         const sgy = heightAt(sx, sz);
-        if (this.weather === 'snow') {
+        if (this.weather === 'snow' || inBlizzard) {
           this.r.particles?.spawn?.({
             layer: 'spark', x: sx, y: sgy + 7.5 + Math.random() * 4, z: sz,
-            vx: wind.x * 0.85 + (Math.random() - 0.5) * 0.5, vy: -1.55 - Math.random() * 0.65, vz: wind.z * 0.85 + (Math.random() - 0.5) * 0.5,
-            life: 3.6 + Math.random() * 1.4, size: 0.095, sizeEnd: 0.075,
-            col0: 0xffffff, col1: 0xd8f0ff, alpha: 0.88,
+            vx: wind.x * (inBlizzard ? 2.4 : 0.85) + (Math.random() - 0.5) * (inBlizzard ? 1.2 : 0.5),
+            vy: (inBlizzard ? -2.65 : -1.55) - Math.random() * 0.65,
+            vz: wind.z * (inBlizzard ? 2.4 : 0.85) + (Math.random() - 0.5) * (inBlizzard ? 1.2 : 0.5),
+            life: inBlizzard ? 2.4 + Math.random() * 0.9 : 3.6 + Math.random() * 1.4,
+            size: inBlizzard ? 0.125 : 0.095, sizeEnd: 0.075,
+            col0: 0xffffff, col1: 0xd8f0ff, alpha: inBlizzard ? 0.95 : 0.88,
           });
+          if (inBlizzard) {
+            this.r.particles?.spawn?.({
+              layer: 'smoke', x: sx, y: sgy + 0.35, z: sz,
+              vx: wind.x * 2.6, vy: 0.18, vz: wind.z * 2.6,
+              life: 1.5, size: 1.1, sizeEnd: 2.3, col0: 0xeaf6ff, col1: 0xc2dced, alpha: 0.16,
+            });
+          }
         } else if (this.weather === 'rain') {
           this.r.particles?.spawn?.({
             layer: 'spark', x: sx, y: sgy + 0.08, z: sz,

@@ -62,6 +62,7 @@ export const I18N = {
     replayCodePlaceholder: '粘贴 FW1:... 战局录像分享码',
     watchReplayBtn: '🎬 观看本局回放',
     copyReplayBtn: '📋 复制录像码',
+    exportPosterBtn: '📸 导出战报图',
     rpActionBtn: '⚔ 跳至激战',
     rpCopyBtn: '📋 分享码',
     rpExitBtn: '退出回放',
@@ -102,6 +103,9 @@ export const I18N = {
     diffs: { easy: '简单', normal: '普通', hard: '困难' },
     startDeploy: '开始行动',
     startSpectate: '开始观战',
+    prologueSpotTag: '⚡ 新兵推荐',
+    prologueSpotTitle: '3 分钟序章《破晓突围》',
+    prologueSpotGo: '立即体验 →',
     startAct: act => `出击 · ${act}`,
     resumeLabel: '↻ 继续上次战局',
     preloadLoading: (d, tot) => `加载战场 PBR 贴图 ${d}/${tot}`,
@@ -243,6 +247,7 @@ export const I18N = {
     replayCodePlaceholder: 'Paste FW1:... replay share code',
     watchReplayBtn: '🎬 WATCH REPLAY',
     copyReplayBtn: '📋 COPY CODE',
+    exportPosterBtn: '📸 EXPORT PNG',
     rpActionBtn: '⚔ ACTION',
     rpCopyBtn: '📋 SHARE',
     rpExitBtn: 'EXIT',
@@ -293,6 +298,9 @@ export const I18N = {
     diffs: { easy: 'EASY', normal: 'NORMAL', hard: 'HARD' },
     startDeploy: 'DEPLOY NOW',
     startSpectate: 'SPECTATE',
+    prologueSpotTag: '⚡ NEW COMMANDER',
+    prologueSpotTitle: '3-Min Prologue "First Contact"',
+    prologueSpotGo: 'PLAY NOW →',
     startAct: act => `LAUNCH · ${act}`,
     resumeLabel: '↻ RESUME SAVED MATCH',
     preloadLoading: (d, tot) => `LOADING PBR ASSETS ${d}/${tot}`,
@@ -405,8 +413,8 @@ export function isEn(lang = currentLang) {
   return normalizeLang(lang) === 'en';
 }
 
-export function locItemName(id, fallback = '') {
-  if (!isEn()) return fallback || id;
+export function locItemName(id, fallback = '', en = isEn()) {
+  if (!en) return fallback || id;
   return EN_ITEMS[id] || fallback || id;
 }
 
@@ -433,8 +441,8 @@ export function locModule(id, mod) {
   return en ? { ...mod, name: en.name, tag: en.tag, desc: en.desc } : mod;
 }
 
-export function locModeName(modeKey, fallback = '') {
-  if (!isEn()) return fallback;
+export function locModeName(modeKey, fallback = '', en = isEn()) {
+  if (!en) return fallback;
   return EN_MODES[modeKey] || fallback;
 }
 
@@ -460,13 +468,13 @@ export function locBossLine(unitType, fallback) {
   return EN_BOSS_LINES[unitType] || fallback;
 }
 
-export function locRankLabel(zhLabel) {
-  if (!isEn()) return zhLabel;
+export function locRankLabel(zhLabel, en = isEn()) {
+  if (!en) return zhLabel;
   return EN_RANKS[zhLabel] || zhLabel;
 }
 
-export function locText(zhText) {
-  if (!isEn()) return zhText;
+export function locText(zhText, en = isEn()) {
+  if (!en) return zhText;
   return translateZhToEn(zhText);
 }
 
@@ -690,6 +698,10 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   if (rcInp) rcInp.placeholder = d.replayCodePlaceholder;
   setText(doc.getElementById('watchReplayBtn'), d.watchReplayBtn);
   setText(doc.getElementById('copyReplayBtn'), d.copyReplayBtn);
+  setText(doc.getElementById('exportPosterBtn'), d.exportPosterBtn);
+  setText(doc.getElementById('prologueSpotTag'), d.prologueSpotTag);
+  setText(doc.getElementById('prologueSpotTitle'), d.prologueSpotTitle);
+  setText(doc.getElementById('prologueSpotGo'), d.prologueSpotGo);
   setText(doc.getElementById('rpActionBtn'), d.rpActionBtn);
   setText(doc.getElementById('rpCopyBtn'), d.rpCopyBtn);
   setText(doc.getElementById('rpExitBtn'), d.rpExitBtn);

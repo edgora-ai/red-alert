@@ -14,6 +14,7 @@ import {
   buildCadBarracks, buildCadFactory, buildCadRadar, buildCadRepair,
   buildCadTesla, buildCadOutpost, buildCadDerrick, buildCadUplink, buildCadBridgeHut, buildCadLaser, buildCadSam, buildCadRailgun,
   buildCadVanguard, buildCadVolkov, buildCadBunkerCiv, buildCadFlamer, buildCadHovercraft, buildCadFuelDepot, buildCadHospital,
+  buildCadTeslaTrooper, buildCadTerrorDrone,
 } from './equipmentModels.js';
 import { metalPanel, concrete, camo, hazard, planks, armorPbr } from './textures.js';
 import { getLoadedModel } from './assetLoader.js';
@@ -944,7 +945,7 @@ export function makeWreck(heavy) {
 
 // ================= 入口 =================
 
-const UNIT_BUILDERS = { falcon, cheetah, tyrant, hunter, mlrs, longsword, aurora, reaper, harvester, mcv, ghost, titan, kirov, apoc, prism, mirage, carrier, gunship, vanguard: buildCadVanguard, volkov: buildCadVolkov, flamer: buildCadFlamer, hovercraft: buildCadHovercraft };
+const UNIT_BUILDERS = { falcon, cheetah, tyrant, hunter, mlrs, longsword, aurora, reaper, harvester, mcv, ghost, titan, kirov, apoc, prism, mirage, carrier, gunship, vanguard: buildCadVanguard, volkov: buildCadVolkov, flamer: buildCadFlamer, hovercraft: buildCadHovercraft, tesla_trooper: buildCadTeslaTrooper, terror_drone: buildCadTerrorDrone };
 
 // 飞行单位悬停高度
 const FLY_Y = { ghost: 1.05, reaper: 1.45, kirov: 2.2, gunship: 1.6, carrier: 2.8 };

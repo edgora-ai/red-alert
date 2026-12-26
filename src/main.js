@@ -24,6 +24,7 @@ import { OnboardingCoach } from './render/onboarding.js';
 import { Minimap } from './render/minimap.js';
 import { Input } from './render/input.js';
 import { UI, describeMode } from './render/ui.js';
+import { exportBattlePosterPng } from './render/scoreboard.js';
 import { showDeployment } from './render/deployment.js';
 import { waitTerrainAssets } from './render/terrain.js';
 import { preloadModels } from './render/assetLoader.js';
@@ -642,6 +643,7 @@ for (const selector of ['.diff-btn[data-diff]', '.faction-btn[data-faction]', '.
         b.setAttribute('aria-pressed', b === btn);
       }
       updateRules();
+      syncPrologueSpotlight();
     };
   }
 }
@@ -748,6 +750,17 @@ function renderDailyCard() {
   }
   if (mulEl) mulEl.textContent = `×${daily.scoreMul}`;
   if (goEl) goEl.textContent = d.dailyLaunch;
+  syncPrologueSpotlight();
+}
+function syncPrologueSpotlight() {
+  const spot = document.getElementById('prologueSpotlight');
+  const startEl = document.getElementById('start');
+  if (!spot) return;
+  const c = loadCareer();
+  const isCamp = document.querySelector('.mode-btn.active')?.dataset.mode === 'campaign';
+  const show = (c.matches || 0) === 0 && !isCamp;
+  spot.hidden = !show;
+  startEl?.classList.toggle('is-rookie', show);
 }
 function renderCareerDialog() {
   const c = loadCareer();
@@ -841,6 +854,7 @@ function renderCareerDialog() {
 function syncCareerBadge() {
   const c = loadCareer();
   if (careerBadge) careerBadge.textContent = dict().careerLabel(c.medals.length, CAREER_MEDALS.length, c.wins, c.merit);
+  syncPrologueSpotlight();
 }
 game.onCareerUpdated = () => {
   syncCareerBadge();
@@ -860,6 +874,17 @@ document.getElementById('resetTalentsBtn')?.addEventListener('click', () => {
     syncCareerBadge();
   }
 });
+const prologueSpotBtn = document.getElementById('prologueSpotlight');
+if (prologueSpotBtn) {
+  prologueSpotBtn.onclick = e => {
+    try {
+      if (e.isTrusted) sound?.unlock?.();
+      document.querySelector('.mode-btn[data-mode="campaign"]')?.click();
+      document.querySelector('.mission-btn[data-mission="first_contact"]')?.click();
+      startGame();
+    } catch (err) { showFatal(err.message); console.error(err); }
+  };
+}
 const dailyBtn = document.getElementById('dailyBtn');
 if (dailyBtn) {
   renderDailyCard();
@@ -1042,6 +1067,18 @@ document.getElementById('importReplayBtn')?.addEventListener('click', () => {
 });
 document.getElementById('watchReplayBtn')?.addEventListener('click', () => { if (lastFinishedReplay) startReplay(lastFinishedReplay); });
 document.getElementById('copyReplayBtn')?.addEventListener('click', () => { if (lastFinishedReplay) copyReplayShareCode(lastFinishedReplay); });
+document.getElementById('exportPosterBtn')?.addEventListener('click', () => {
+  if (!world) return;
+  const replayCode = lastFinishedReplay ? encodeReplayCode(lastFinishedReplay) : '';
+  exportBattlePosterPng(world, { en: isEn(), replayCode });
+  sound?.play?.({ type: 'select', heavy: true });
+  const btn = document.getElementById('exportPosterBtn');
+  if (btn) {
+    const prev = btn.textContent;
+    btn.textContent = isEn() ? '✓ PNG EXPORTED' : '✓ 已导出战报 PNG';
+    setTimeout(() => { btn.textContent = isEn() ? dict('en').exportPosterBtn : dict('zh').exportPosterBtn || prev; }, 2200);
+  }
+});
 if (rpPlayBtn) rpPlayBtn.onclick = () => { game.paused = !game.paused; syncReplayBar(); };
 if (rpSpeedBtn) rpSpeedBtn.onclick = () => { replaySpeedIdx = (replaySpeedIdx + 1) % REPLAY_SPEEDS.length; syncReplayBar(); };
 if (rpScrub) {

@@ -177,9 +177,10 @@ export class World {
       bornTick: this.tickCount, kills: 0, // 个人服役履历（零随机数消耗，供战地呼号与故事展现）
     };
     if (def.harvester) u.order = { type: 'harvest' };
-    if (type === 'titan') {
-      u.shield = UNIT_SKILLS.titan.maxShield;
-      u.maxShield = UNIT_SKILLS.titan.maxShield;
+    const initShield = UNIT_SKILLS[type]?.maxShield || 0;
+    if (initShield > 0) {
+      u.shield = initShield;
+      u.maxShield = initShield;
       u.lastHitTick = -999;
     }
     this.entities.set(u.id, u);
@@ -1485,6 +1486,8 @@ export class World {
       const victims = [];
       forEachInRadius(this, u.x, u.y, 1.0, v => {
         if (v.dead || v.kind !== 'unit' || !UNITS[v.type]?.inf || !this.hostile(u.side, v.side)) return;
+        // V89 动力重甲步兵（磁暴步兵 / 沃尔科夫等 uncrushable 或 heavy 护甲步兵）免疫坦克碾压！
+        if (UNITS[v.type]?.uncrushable || UNITS[v.type]?.armor === 'heavy') return;
         if (dist(u.x, u.y, v.x, v.y) < 0.68) victims.push(v);
       });
       for (const v of victims) {

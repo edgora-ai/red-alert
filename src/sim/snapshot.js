@@ -167,6 +167,7 @@ export function serializeMatch(match, camera = null) {
     wildfires: clonePlain(w.wildfires || []),
     burnedTrees: [...(w.burnedTrees || [])],
     weather: w.weather || 'clear',
+    blizzardTicks: w.blizzardTicks || 0,
     smokeClouds: clonePlain(w.smokeClouds || []),
     stolenVet: w.stolenVet ? clonePlain(w.stolenVet) : null,
     powerSabotage: w.powerSabotage ? clonePlain(w.powerSabotage) : null,
@@ -294,6 +295,7 @@ export function deserializeMatch(snap) {
     }
   }
   if (snap.weather) w.weather = snap.weather;
+  if (typeof snap.blizzardTicks === 'number') w.blizzardTicks = snap.blizzardTicks;
   if (Array.isArray(snap.smokeClouds)) w.smokeClouds = clonePlain(snap.smokeClouds);
   if (snap.stolenVet) w.stolenVet = clonePlain(snap.stolenVet);
   if (snap.powerSabotage) w.powerSabotage = clonePlain(snap.powerSabotage);

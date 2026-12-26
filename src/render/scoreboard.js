@@ -1,6 +1,6 @@
 import { DIFFS, TICK_RATE, UNITS } from '../config.js';
 import { PAINTS } from '../sim/roster.js';
-import { isEn, locDiffName, locItemName, locRankLabel, locText } from '../i18n.js';
+import { dict, isEn, locDiffName, locItemName, locModeName, locRankLabel, locText } from '../i18n.js';
 import { pickMatchMvp, formatChronicleClock } from '../sim/chronicle.js';
 import { buildEndingEpilogue, summarizeCampaignDossier } from '../sim/campaignCarry.js';
 import { AI_PERSONALITIES } from '../sim/ai.js';
@@ -126,11 +126,11 @@ export class Scoreboard {
   }
 }
 
-export function computeMatchRank(world) {
+export function computeMatchRank(world, en = isEn()) {
   const focusSide = world.humanSide || world.winner || world.localSide;
   const stats = world.stats[focusSide] || { kills: 0, lost: 0, killsValue: 0, mined: 0 };
   const won = !world.humanSide ? world.winner !== 'draw' : world.winner === world.teamOf(world.humanSide);
-  const wrap = (grade, label, tone) => ({ grade, label: locRankLabel(label), tone });
+  const wrap = (grade, label, tone) => ({ grade, label: locRankLabel(label, en), tone });
   if (world.winner === 'draw') return wrap('B', '势均力敌', 'info');
   if (world.mode?.survival && world.survivalState) {
     const cleared = world.survivalState.wavesCleared || 0;
@@ -162,34 +162,101 @@ export function debriefCrestSvg(state = 'win') {
   return '<svg viewBox="0 0 64 64"><path fill="none" stroke="currentColor" stroke-width="2" d="M16 49C10 41 9 28 15 18M48 49c6-8 7-21 1-31"/><polygon fill="currentColor" points="32,9 37.5,23.5 53,24.5 41,34.5 45,49.5 32,40.8 19,49.5 23,34.5 11,24.5 26.5,23.5"/></svg>';
 }
 
-// PR #34 战后商业级 SVG 现役军力 & 战果演变曲线图（双队半透明面积 + 虚线击毁估值）
-export function buildTimelineChartHtml(world, myTeam, rivalTeam, en = isEn()) {
+export const TIMELINE_METRICS = ['army', 'mined', 'kills'];
+
+// V90: 纯函数提取多维度战况时间轴曲线与转折点遥测（军力 / 经济 / 击毁价值）
+export function buildTimelineSeries(world, myTeamId, rivalTeamId, metric = 'army') {
+  const key = TIMELINE_METRICS.includes(metric) ? metric : 'army';
+  const raw = world?.timeline;
+  if (!Array.isArray(raw) || raw.length === 0 || myTeamId == null || rivalTeamId == null) return null;
+  const samples = raw.length >= 2 ? raw : [{ t: 0, teams: raw[0].teams }, { t: Math.max(1, raw[0].t || 10), teams: raw[0].teams }];
+  const maxT = Math.max(1, samples[samples.length - 1].t);
+  let maxVal = key === 'army' ? 1200 : 800;
+  let myPeak = 0, rivalPeak = 0;
+  const points = samples.map(s => {
+    const a = s.teams?.[myTeamId] || {};
+    const b = s.teams?.[rivalTeamId] || {};
+    const myVal = a[key] || 0;
+    const rivalVal = b[key] || 0;
+    const myKills = a.kills || 0;
+    const rivalKills = b.kills || 0;
+    if (myVal > myPeak) myPeak = myVal;
+    if (rivalVal > rivalPeak) rivalPeak = rivalVal;
+    maxVal = Math.max(maxVal, myVal, rivalVal, key === 'army' ? myKills : 0, key === 'army' ? rivalKills : 0);
+    return { t: s.t, myVal, rivalVal, myKills, rivalKills };
+  });
+  // 转折点：找出我方与对手差值斜率突变最大或最大领先优势点（用于曲线标注高光菱形）
+  let turningPoint = null;
+  if (points.length >= 3) {
+    let bestScore = -1;
+    for (let i = 1; i < points.length; i++) {
+      const prevGap = points[i - 1].myVal - points[i - 1].rivalVal;
+      const curGap = points[i].myVal - points[i].rivalVal;
+      const swing = Math.abs(curGap - prevGap);
+      const crossed = (prevGap <= 0 && curGap > 0) || (prevGap >= 0 && curGap < 0);
+      const score = swing * (crossed ? 1.55 : 1) + Math.abs(curGap) * 0.15;
+      if (score > bestScore && (points[i].myVal > 0 || points[i].rivalVal > 0)) {
+        bestScore = score;
+        turningPoint = { t: points[i].t, val: points[i].myVal >= points[i].rivalVal ? points[i].myVal : points[i].rivalVal, favorMy: curGap >= 0 };
+      }
+    }
+  }
+  return { metric: key, points, maxT, maxVal, myPeak, rivalPeak, turningPoint };
+}
+
+// PR #34 + V90 战后商业级多维度交互 SVG 曲线图（支持军力 / 采矿经济 / 击毁价值即时切换 + 转折点菱形标注）
+export function buildTimelineChartHtml(world, myTeam, rivalTeam, en = isEn(), metric = 'army') {
   const samples = world?.timeline;
   if (!myTeam || !rivalTeam || !Array.isArray(samples) || samples.length < 2) return '';
-  const W = 760, H = 86, padL = 44, padR = 12, padT = 8, padB = 18;
+  const series = buildTimelineSeries(world, myTeam.team, rivalTeam.team, metric);
+  if (!series) return '';
+  const { metric: key, points, maxT, maxVal, myPeak, rivalPeak, turningPoint } = series;
+  const W = 760, H = 94, padL = 46, padR = 14, padT = 10, padB = 18;
   const plotW = W - padL - padR, plotH = H - padT - padB;
-  const maxT = Math.max(1, samples[samples.length - 1].t);
-  let maxVal = 1200;
-  for (const s of samples) {
-    const a = s.teams?.[myTeam.team];
-    const b = s.teams?.[rivalTeam.team];
-    maxVal = Math.max(maxVal, a?.army || 0, b?.army || 0, a?.kills || 0, b?.kills || 0);
-  }
   const toX = t => +(padL + (t / maxT) * plotW).toFixed(1);
   const toY = v => +(padT + plotH - (v / maxVal) * plotH).toFixed(1);
-  const poly = (teamId, key) => samples.map(s => `${toX(s.t)},${toY(s.teams?.[teamId]?.[key] || 0)}`).join(' ');
-  const area = (teamId, key) => `${toX(samples[0].t)},${padT + plotH} ${poly(teamId, key)} ${toX(samples[samples.length - 1].t)},${padT + plotH}`;
-  const fmtK = v => (v >= 1000 ? `$${(v / 1000).toFixed(1)}k` : `$${v}`);
+  const poly = field => points.map(p => `${toX(p.t)},${toY(p[field])}`).join(' ');
+  const area = field => `${toX(points[0].t)},${padT + plotH} ${poly(field)} ${toX(points[points.length - 1].t)},${padT + plotH}`;
+  const fmtK = v => (v >= 1000 ? `$${(v / 1000).toFixed(1)}k` : `$${Math.round(v)}`);
   const fmtClk = sec => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
   const midT = Math.round(maxT / 2);
 
-  return `<div class="debrief-chart">
+  const kicker = key === 'mined'
+    ? (en ? '⛏ ECONOMY & ORE HARVEST TIMELINE' : '⛏ 战局采矿经济演变曲线')
+    : key === 'kills'
+      ? (en ? '💥 CUMULATIVE KILL VALUE TIMELINE' : '💥 累计击毁价值演变曲线')
+      : (en ? '📈 BATTLE POWER & KILL VALUE TIMELINE' : '📈 现役军力与击毁价值演变曲线');
+
+  const tabsHtml = `<div class="dc-tabs" role="tablist" aria-label="${en ? 'Timeline metric' : '曲线维度'}">${
+    [
+      ['army', en ? 'ARMY' : '军力'],
+      ['mined', en ? 'ECON' : '经济'],
+      ['kills', en ? 'KILLS' : '击毁'],
+    ].map(([id, label]) => `<button type="button" class="dc-tab${key === id ? ' active' : ''}" data-metric="${id}" role="tab" aria-selected="${key === id}">${label}</button>`).join('')
+  }</div>`;
+
+  const tpMarker = turningPoint
+    ? (() => {
+      const tx = toX(turningPoint.t), ty = toY(turningPoint.val);
+      const col = turningPoint.favorMy ? myTeam.color : rivalTeam.color;
+      const anchor = tx > W - 95 ? 'end' : tx < padL + 55 ? 'start' : 'middle';
+      return `<g class="dc-tp">
+        <line x1="${tx}" y1="${padT}" x2="${tx}" y2="${padT + plotH}" stroke="${col}" stroke-opacity="0.32" stroke-dasharray="2 2"/>
+        <circle cx="${tx}" cy="${ty}" r="3.6" fill="#071220" stroke="${col}" stroke-width="2"/>
+        <text x="${tx}" y="${Math.max(padT + 9, ty - 6)}" text-anchor="${anchor}" class="dc-tp-lbl" fill="${col}">◆ ${fmtClk(turningPoint.t)}</text>
+      </g>`;
+    })()
+    : '';
+
+  return `<div class="debrief-chart" data-metric="${key}">
     <div class="dc-chart-head">
-      <span class="dc-kicker">${en ? '📈 BATTLE POWER & KILL VALUE TIMELINE' : '📈 现役军力与击毁价值演变曲线'}</span>
+      <span class="dc-kicker">${kicker}</span>
+      ${tabsHtml}
       <div class="dc-legend">
-        <span><i style="background:${myTeam.color}"></i>${en ? `Team ${myTeam.team} Army` : `${myTeam.team} 队军力`}</span>
-        <span><i style="background:${rivalTeam.color}"></i>${en ? `Team ${rivalTeam.team} Army` : `${rivalTeam.team} 队军力`}</span>
-        <span class="dc-dash"><i></i>${en ? 'Dashed: Kill Value' : '虚线：累计击毁价值'}</span>
+        <span><i style="background:${myTeam.color}"></i>${en ? `T${myTeam.team}` : `${myTeam.team} 队`}</span>
+        <span><i style="background:${rivalTeam.color}"></i>${en ? `T${rivalTeam.team}` : `${rivalTeam.team} 队`}</span>
+        ${key === 'army' ? `<span class="dc-dash"><i></i>${en ? 'Dashed: Kills' : '虚线:击毁'}</span>` : ''}
+        <span class="dc-peak">${en ? 'Peak' : '峰值'} ${fmtK(myPeak)} / ${fmtK(rivalPeak)}</span>
       </div>
     </div>
     <svg viewBox="0 0 ${W} ${H}" class="dc-svg" role="img" aria-label="${en ? 'Battle timeline chart' : '战况演变曲线'}">
@@ -202,14 +269,265 @@ export function buildTimelineChartHtml(world, myTeam, rivalTeam, en = isEn()) {
       <text x="${padL}" y="${H - 4}" text-anchor="start" class="dc-ax">00:00</text>
       <text x="${toX(midT)}" y="${H - 4}" text-anchor="middle" class="dc-ax">${fmtClk(midT)}</text>
       <text x="${W - padR}" y="${H - 4}" text-anchor="end" class="dc-ax">${fmtClk(maxT)}</text>
-      <polygon points="${area(rivalTeam.team, 'army')}" fill="${rivalTeam.color}" fill-opacity="0.11"/>
-      <polygon points="${area(myTeam.team, 'army')}" fill="${myTeam.color}" fill-opacity="0.14"/>
-      <polyline points="${poly(rivalTeam.team, 'kills')}" fill="none" stroke="${rivalTeam.color}" stroke-width="1.4" stroke-dasharray="4 3" stroke-opacity="0.72"/>
-      <polyline points="${poly(myTeam.team, 'kills')}" fill="none" stroke="${myTeam.color}" stroke-width="1.4" stroke-dasharray="4 3" stroke-opacity="0.82"/>
-      <polyline points="${poly(rivalTeam.team, 'army')}" fill="none" stroke="${rivalTeam.color}" stroke-width="2.2" stroke-linejoin="round"/>
-      <polyline points="${poly(myTeam.team, 'army')}" fill="none" stroke="${myTeam.color}" stroke-width="2.4" stroke-linejoin="round"/>
+      <polygon points="${area('rivalVal')}" fill="${rivalTeam.color}" fill-opacity="0.11"/>
+      <polygon points="${area('myVal')}" fill="${myTeam.color}" fill-opacity="0.15"/>
+      ${key === 'army' ? `<polyline points="${poly('rivalKills')}" fill="none" stroke="${rivalTeam.color}" stroke-width="1.4" stroke-dasharray="4 3" stroke-opacity="0.72"/>
+      <polyline points="${poly('myKills')}" fill="none" stroke="${myTeam.color}" stroke-width="1.4" stroke-dasharray="4 3" stroke-opacity="0.82"/>` : ''}
+      <polyline points="${poly('rivalVal')}" fill="none" stroke="${rivalTeam.color}" stroke-width="2.2" stroke-linejoin="round"/>
+      <polyline points="${poly('myVal')}" fill="none" stroke="${myTeam.color}" stroke-width="2.4" stroke-linejoin="round"/>
+      ${tpMarker}
     </svg>
   </div>`;
+}
+
+// V90: 纯函数构造可分享战报海报数据载荷（1200×630 PNG 渲染 + Node 单元测试零中文泄漏校验）
+export function buildPosterPayload(world, { en = isEn(), replayCode = '' } = {}) {
+  const focusSide = world.humanSide || world.seats?.[0]?.side || world.localSide || 'player';
+  const focusSeat = world.sides?.[focusSide] || world.seats?.[0];
+  const ps = world.stats?.[focusSide] || { kills: 0, lost: 0, killsValue: 0, mined: 0, built: 0 };
+  const won = !world.humanSide ? world.winner !== 'draw' : world.winner === world.teamOf(world.humanSide);
+  const state = world.winner === 'draw' ? 'draw' : (!world.humanSide || won ? 'win' : 'lose');
+  const rank = computeMatchRank(world, en);
+  const d = dict(en ? 'en' : 'zh');
+  const mapKey = world.mapType || world.mapKey || 'standard';
+  const mapLabel = d.maps?.[mapKey] || mapKey || (en ? 'Skirmish' : '战区');
+  const modeLabel = world.mode?.key ? locModeName(world.mode.key, world.mode.name, en) : locText(world.mode?.name || (en ? 'Skirmish' : '经典歼灭'), en);
+  const reason = locText(world.winReason || (en ? 'Operation Complete' : '战役结算'), en);
+  const title = state === 'draw'
+    ? (en ? 'TACTICAL STALEMATE' : '战局平手 · 势均力敌')
+    : state === 'win'
+      ? (en ? 'OPERATION VICTORY' : '战役凯旋 · 制霸战区')
+      : (en ? 'OPERATION DEFEAT' : '战线告急 · 战略撤退');
+
+  const teamTotals = new Map();
+  for (const seat of world.seats || []) {
+    const st = world.stats?.[seat.side] || { kills: 0, killsValue: 0, mined: 0, built: 0 };
+    const cur = teamTotals.get(seat.team) || { team: seat.team, color: PAINTS[seat.color]?.color || '#45b7ff', kills: 0, killsValue: 0, mined: 0, built: 0 };
+    cur.kills += st.kills; cur.killsValue += st.killsValue; cur.mined += st.mined; cur.built += st.built;
+    teamTotals.set(seat.team, cur);
+  }
+  const myTeam = teamTotals.get(focusSeat?.team) || [...teamTotals.values()][0] || { team: 'A', color: '#45b7ff' };
+  const rivalTeam = [...teamTotals.values()].filter(t => t.team !== myTeam.team).sort((a, b) => b.killsValue - a.killsValue)[0] || { team: 'B', color: '#ff6054' };
+  const kdText = ps.lost > 0 ? (ps.kills / ps.lost).toFixed(2) : `${ps.kills}.0`;
+  const mvpRaw = pickMatchMvp(world);
+  const mvp = mvpRaw ? {
+    name: mvpRaw.persona ? (en ? mvpRaw.persona.en : mvpRaw.persona.zh) : (en ? (mvpRaw.nameEn || mvpRaw.callsignEn || 'Veteran') : (mvpRaw.nameZh || mvpRaw.callsignZh || '战地老兵')),
+    unit: mvpRaw.type ? locItemName(mvpRaw.type, UNITS[mvpRaw.type]?.name || mvpRaw.type, en) : (en ? 'Ace Unit' : '王牌单位'),
+    kills: mvpRaw.kills || 0,
+    kia: !!mvpRaw.kia,
+  } : null;
+
+  return {
+    en,
+    state,
+    title,
+    subtitle: `${mapLabel} · ${modeLabel} · ${reason}`,
+    duration: clock(world.tickCount || 0),
+    rank,
+    kpis: [
+      { label: en ? 'DURATION' : '作战时长', value: clock(world.tickCount || 0), sub: mapLabel },
+      { label: en ? 'KILLS / LOSSES' : '击毁 / 战损', value: `${ps.kills} / ${ps.lost}`, sub: `K/D ${kdText}` },
+      { label: en ? 'DESTROYED VALUE' : '总击毁价值', value: `$${(ps.killsValue || 0).toLocaleString()}`, sub: en ? 'Combat Output' : '火力压制估值' },
+      { label: en ? 'ORE HARVESTED' : '累计采矿军费', value: `$${(ps.mined || 0).toLocaleString()}`, sub: en ? `${ps.built || 0} Built` : `建造 ${ps.built || 0} 项` },
+    ],
+    myTeam,
+    rivalTeam,
+    armySeries: buildTimelineSeries(world, myTeam.team, rivalTeam.team, 'army'),
+    econSeries: buildTimelineSeries(world, myTeam.team, rivalTeam.team, 'mined'),
+    mvp,
+    replayTag: replayCode ? `${replayCode.slice(0, 26)}…` : '',
+    footer: en ? 'FUTURE WAR · RED ALERT — COMMANDER BATTLE REPORT' : '未来战争 · 红色警戒 — 指挥官战地荣誉战报',
+  };
+}
+
+// V90: 一键渲染 1200×630 军工质感战报海报 Canvas
+export function renderBattlePosterCanvas(world, opts = {}) {
+  const payload = buildPosterPayload(world, opts);
+  const canvas = opts.canvas || document.createElement('canvas');
+  canvas.width = 1200;
+  canvas.height = 630;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return { canvas, payload };
+
+  const accent = payload.state === 'win' ? '#ffd866' : payload.state === 'lose' ? '#ff6454' : '#66e0ff';
+  const grad = ctx.createRadialGradient(260, 120, 40, 600, 320, 780);
+  grad.addColorStop(0, '#10263f');
+  grad.addColorStop(0.55, '#081525');
+  grad.addColorStop(1, '#040a12');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1200, 630);
+
+  // 战术坐标网格
+  ctx.strokeStyle = 'rgba(110, 195, 245, 0.06)';
+  ctx.lineWidth = 1;
+  for (let x = 40; x < 1200; x += 48) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 630); ctx.stroke(); }
+  for (let y = 40; y < 630; y += 48) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(1200, y); ctx.stroke(); }
+
+  // 顶部状态亮条 & 外框角标
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, 1200, 5);
+  ctx.strokeStyle = 'rgba(110, 200, 248, 0.28)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(24, 22, 1152, 586);
+
+  // 标题与副标题
+  ctx.fillStyle = accent;
+  ctx.font = '700 14px "Orbitron", "Rajdhani", system-ui, sans-serif';
+  ctx.fillText(payload.en ? 'COMMANDER DEBRIEF DOSSIER' : '指挥官战地结算档案 · FUTURE WAR', 52, 62);
+  ctx.fillStyle = '#f2f9ff';
+  ctx.font = '800 40px "Orbitron", "PingFang SC", system-ui, sans-serif';
+  ctx.fillText(payload.title, 52, 108);
+  ctx.fillStyle = '#9ec4dc';
+  ctx.font = '500 16px "PingFang SC", system-ui, sans-serif';
+  ctx.fillText(payload.subtitle, 52, 138);
+
+  // 右上角 S/A/B/C 战功勋章环
+  const rx = 1086, ry = 94;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(rx, ry, 52, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(8, 22, 38, 0.92)'; ctx.fill();
+  ctx.lineWidth = 3.5; ctx.strokeStyle = accent; ctx.stroke();
+  ctx.fillStyle = accent;
+  ctx.textAlign = 'center';
+  ctx.font = '800 44px "Orbitron", system-ui, sans-serif';
+  ctx.fillText(payload.rank.grade, rx, ry + 10);
+  ctx.fillStyle = '#d9eefc';
+  ctx.font = '600 12px "PingFang SC", system-ui, sans-serif';
+  ctx.fillText(payload.rank.label, rx, ry + 32);
+  ctx.restore();
+
+  // 4 张 KPI 卡片
+  const cardW = 262, cardH = 88, gap = 18, startX = 52, kpiY = 166;
+  payload.kpis.forEach((k, i) => {
+    const cx = startX + i * (cardW + gap);
+    ctx.fillStyle = 'rgba(10, 26, 44, 0.88)';
+    ctx.fillRect(cx, kpiY, cardW, cardH);
+    ctx.strokeStyle = 'rgba(98, 190, 238, 0.30)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cx, kpiY, cardW, cardH);
+    ctx.fillStyle = '#87b2cf';
+    ctx.font = '700 12px system-ui, sans-serif';
+    ctx.fillText(k.label, cx + 14, kpiY + 24);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 28px "Orbitron", system-ui, sans-serif';
+    ctx.fillText(k.value, cx + 14, kpiY + 58);
+    ctx.fillStyle = '#73e8ff';
+    ctx.font = '500 12px "PingFang SC", system-ui, sans-serif';
+    ctx.fillText(k.sub, cx + 14, kpiY + 78);
+  });
+
+  // 左侧主区：双队现役军力 + 经济演变曲线面板
+  const chartX = 52, chartY = 278, chartW = payload.mvp ? 748 : 1096, chartH = 266;
+  ctx.fillStyle = 'rgba(7, 18, 31, 0.90)';
+  ctx.fillRect(chartX, chartY, chartW, chartH);
+  ctx.strokeStyle = 'rgba(98, 190, 238, 0.32)';
+  ctx.strokeRect(chartX, chartY, chartW, chartH);
+  ctx.fillStyle = '#79e7ff';
+  ctx.font = '700 14px system-ui, sans-serif';
+  ctx.fillText(payload.en ? 'BATTLE POWER TIMELINE (SOLID: ARMY · DASHED: KILLS)' : '现役军力与击毁价值演变曲线（实线：军力 · 虚线：累计击毁）', chartX + 16, chartY + 26);
+
+  const series = payload.armySeries;
+  if (series && series.points.length >= 2) {
+    const px = chartX + 58, py = chartY + 46, pw = chartW - 80, ph = chartH - 78;
+    const toX = t => px + (t / series.maxT) * pw;
+    const toY = v => py + ph - (v / series.maxVal) * ph;
+    ctx.strokeStyle = 'rgba(120, 175, 215, 0.16)';
+    for (let g = 0; g <= 2; g++) {
+      const gy = py + (ph * g) / 2;
+      ctx.beginPath(); ctx.moveTo(px, gy); ctx.lineTo(px + pw, gy); ctx.stroke();
+    }
+    const drawCurve = (field, color, fillAlpha, dashed = false) => {
+      if (fillAlpha > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(toX(series.points[0].t), py + ph);
+        for (const pt of series.points) ctx.lineTo(toX(pt.t), toY(pt[field]));
+        ctx.lineTo(toX(series.points[series.points.length - 1].t), py + ph);
+        ctx.closePath();
+        ctx.globalAlpha = fillAlpha;
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.save();
+      ctx.beginPath();
+      if (dashed) ctx.setLineDash([6, 4]);
+      series.points.forEach((pt, idx) => {
+        const x = toX(pt.t), y = toY(pt[field]);
+        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = color;
+      ctx.lineWidth = dashed ? 1.8 : 3;
+      ctx.stroke();
+      ctx.restore();
+    };
+    drawCurve('rivalVal', payload.rivalTeam.color, 0.12);
+    drawCurve('myVal', payload.myTeam.color, 0.16);
+    drawCurve('rivalKills', payload.rivalTeam.color, 0, true);
+    drawCurve('myKills', payload.myTeam.color, 0, true);
+    ctx.fillStyle = '#89b0cb';
+    ctx.font = '12px monospace';
+    ctx.fillText(`$${(series.maxVal / 1000).toFixed(1)}k`, chartX + 10, py + 6);
+    ctx.fillText('$0', chartX + 26, py + ph);
+    ctx.fillText('00:00', px, py + ph + 18);
+    ctx.fillText(payload.duration, px + pw - 36, py + ph + 18);
+  }
+
+  // 右侧：本场英雄榜 MVP 卡片
+  if (payload.mvp) {
+    const mx = 818, my = 278, mw = 330, mh = 266;
+    ctx.fillStyle = 'rgba(12, 27, 46, 0.90)';
+    ctx.fillRect(mx, my, mw, mh);
+    ctx.strokeStyle = 'rgba(255, 212, 102, 0.42)';
+    ctx.strokeRect(mx, my, mw, mh);
+    ctx.fillStyle = '#ffd866';
+    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.fillText(payload.en ? '★ BATTLE MVP · HONOR ROLL' : '★ 本场英雄榜 · 王牌功勋', mx + 18, my + 30);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 26px "PingFang SC", system-ui, sans-serif';
+    ctx.fillText(payload.mvp.name, mx + 18, my + 78);
+    ctx.fillStyle = '#79e7ff';
+    ctx.font = '600 15px "PingFang SC", system-ui, sans-serif';
+    ctx.fillText(payload.mvp.unit, mx + 18, my + 108);
+    ctx.fillStyle = payload.mvp.kia ? '#ff8577' : '#6ff7bc';
+    ctx.font = '700 14px "PingFang SC", system-ui, sans-serif';
+    ctx.fillText(payload.mvp.kia ? (payload.en ? '✦ FALLEN HERO (KIA)' : '✦ 壮烈殉职 · 永垂不朽') : (payload.en ? '★ SURVIVED WITH HONOR' : '★ 荣耀凯旋'), mx + 18, my + 144);
+    ctx.fillStyle = '#d4eaf8';
+    ctx.font = '700 34px "Orbitron", system-ui, sans-serif';
+    ctx.fillText(`${payload.mvp.kills}`, mx + 18, my + 206);
+    ctx.fillStyle = '#89b0cb';
+    ctx.font = '600 13px "PingFang SC", system-ui, sans-serif';
+    ctx.fillText(payload.en ? 'CONFIRMED KILLS' : '确认击毁战果', mx + 18, my + 230);
+  }
+
+  // 页脚签名 + 录像码标识
+  ctx.fillStyle = '#7da5c0';
+  ctx.font = '600 13px system-ui, sans-serif';
+  ctx.fillText(payload.footer, 52, 586);
+  if (payload.replayTag) {
+    ctx.fillStyle = '#6fe8ff';
+    ctx.textAlign = 'right';
+    ctx.font = '600 12px monospace';
+    ctx.fillText(`REPLAY ${payload.replayTag}`, 1148, 586);
+    ctx.textAlign = 'left';
+  }
+  return { canvas, payload };
+}
+
+export function exportBattlePosterPng(world, opts = {}) {
+  const { canvas, payload } = renderBattlePosterCanvas(world, opts);
+  const dataUrl = typeof canvas.toDataURL === 'function' ? canvas.toDataURL('image/png') : '';
+  const safeMap = (world.mapType || world.mapKey || 'match').replace(/[^a-z0-9_-]/gi, '');
+  const filename = `future-war-${safeMap}-${payload.rank.grade}.png`;
+  if (dataUrl && typeof document !== 'undefined' && document.createElement) {
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = filename;
+    document.body?.appendChild?.(a);
+    a.click();
+    a.remove();
+  }
+  return { dataUrl, filename, payload };
 }
 
 // V50 战后「战术操作高光 & 智能复盘教练」（纯函数，全中英双语零中文泄漏）
@@ -258,7 +576,7 @@ export function buildTacticalDebrief(world, side = world?.humanSide || world?.lo
   return { badges, coachTip, won };
 }
 
-export function resultTable(world) {
+export function resultTable(world, metric = 'army') {
   const focusSide = world.humanSide || world.seats[0]?.side || 'player';
   const focusSeat = world.sides[focusSide] || world.seats[0];
   const ps = world.stats[focusSide] || { kills: 0, lost: 0, killsValue: 0, mined: 0, built: 0 };
@@ -338,7 +656,7 @@ export function resultTable(world) {
       <td>${stats.kills} / ${stats.lost}</td><td>$${stats.killsValue}</td><td>$${stats.mined}</td><td>${stats.built}</td>
       <td>${stats.superFired}</td><td>$${stats.spent}</td><td>$${Math.floor(world.credits[seat.side])}</td></tr>`;
   });
-  const chartHtml = buildTimelineChartHtml(world, myTeam, rivalTeam, en);
+  const chartHtml = buildTimelineChartHtml(world, myTeam, rivalTeam, en, metric);
   const tac = buildTacticalDebrief(world, focusSide, en);
   const tacticsHtml = `<div class="debrief-tactics">
     <div class="dt-head">

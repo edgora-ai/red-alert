@@ -119,6 +119,21 @@ export function emitCharacterComms(world, speakerUnit, { tone = 'ally', titleZh,
   return true;
 }
 
+const EN_VICTIM_NAMES = {
+  terror_drone: 'Terror Drone', tesla_trooper: 'Tesla Trooper', bunker_civ: 'Urban Bunker',
+  npower: 'Nuclear Reactor', apoc: 'Apocalypse Tank', titan: 'Aegis Titan',
+  mlrs: 'MLRS Artillery', longsword: 'Longsword MLRS', gunship: 'Valkyrie Gunship',
+  carrier: 'Meteor Carrier', kirov: 'Kirov Airship', aurora: 'Aurora Heavy',
+  prism: 'Prism Tank', mirage: 'Mirage Tank', cheetah: 'Cheetah Tank', tyrant: 'Tyrant Heavy',
+  hunter: 'AA Hunter', hovercraft: 'Hovercraft', harvester: 'Harvester', mcv: 'MCV',
+  yard: 'Construction Yard', refinery: 'Ore Refinery', factory: 'War Factory',
+  barracks: 'Barracks', radar: 'Radar Spire', tesla: 'Tesla Coil', laser: 'Laser Turret',
+  sam: 'SAM Site', super: 'Superweapon',
+};
+function formatEnVictim(type) {
+  return EN_VICTIM_NAMES[type] || String(type || 'unit').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
+
 // 实战击杀后形成「战友羁绊配对」与真实战地记忆（附近并肩作战的友军建立生死战友关系）
 export function onCombatKillBond(world, killer, victim) {
   if (!world || !killer || killer.kind !== 'unit' || killer.dead || !victim) return;
@@ -127,7 +142,7 @@ export function onCombatKillBond(world, killer, victim) {
   if (notableVictim && vDef) {
     recordUnitMemory(world, killer,
       `击毁敌军${vDef.name}`,
-      `Destroyed hostile ${victim.type}`,
+      `Destroyed hostile ${formatEnVictim(victim.type)}`,
     );
   }
   // 尚未结成战友羁绊的单位：与 5.5 格内并肩作战的友军结为生死战友！

@@ -784,6 +784,7 @@ export class UI {
     this.msgTtl = 0;
     this.alertTtl = 0;
     this.overlayShown = false;
+    this.debriefMetric = 'army';
 
     this.el = {
       credits: document.getElementById('credits'),
@@ -812,6 +813,7 @@ export class UI {
       survPerks: document.getElementById('survPerks'),
       watchReplayBtn: document.getElementById('watchReplayBtn'),
       copyReplayBtn: document.getElementById('copyReplayBtn'),
+      exportPosterBtn: document.getElementById('exportPosterBtn'),
       dockUnit: document.getElementById('dockUnit'),
       dockMeta: document.getElementById('dockMeta'),
       dockHpBar: document.getElementById('dockHpBar'),
@@ -1144,9 +1146,22 @@ export class UI {
     // P1-6 再来一局保留全部选单配置：直接用上次选择 startGame，不刷新页面
     document.getElementById('restartBtn').onclick = () => {
       this.overlayShown = false;
+      this.debriefMetric = 'army';
       this.el.overlay.classList.add('hidden');
       window.__restartGame?.();
     };
+    // V90: 战后多维度曲线图交互切换（军力 / 经济 / 击毁）
+    if (this.el.statsGrid) {
+      this.el.statsGrid.onclick = e => {
+        const tab = e.target?.closest?.('.dc-tab[data-metric]');
+        if (!tab || !this.world) return;
+        const m = tab.dataset.metric;
+        if (!m || m === this.debriefMetric) return;
+        this.debriefMetric = m;
+        this.sound?.play?.({ type: 'click' });
+        this.el.statsGrid.innerHTML = resultTable(this.world, this.debriefMetric);
+      };
+    }
 
     // 设置面板
     const gear = document.getElementById('gearBtn');
@@ -1624,12 +1639,17 @@ export class UI {
       if (UNIT_SKILLS.siege.units.includes(item)) tags.push(en ? 'Siege Mode' : '可架设');
       if (item === 'titan') tags.push(en ? 'Shield 250' : '护盾 250', en ? 'Rail Pierce [W]' : '贯穿炮[W]');
       if (item === 'apoc') tags.push(en ? 'Quad-Track' : '四履带', en ? 'Fusion Rush [W]' : '聚变冲锋[W]');
-      if (item === 'carrier') tags.push(en ? '6 Drones' : '6 无人机', en ? 'Swarm [W]' : '蜂群突袭[W]');
+      if (item === 'aurora') tags.push(en ? '2× vs Shield' : '双倍破盾', en ? 'Slow + Shred' : '减速破甲');
+      if (item === 'longsword') tags.push(en ? 'Siege +45% Bldg' : '拆建 +45%', en ? 'Big Crater' : '重坑轰炸');
+      if (item === 'gunship') tags.push(en ? 'Shield 220' : '护盾 220', en ? 'Air & Ground' : '制空压制');
+      if (item === 'carrier') tags.push(en ? 'Shield 450' : '护盾 450', en ? '6 Drones' : '6 无人机', en ? 'Swarm [W]' : '蜂群突袭[W]');
       if (item === 'kirov') tags.push(en ? 'Siege +35%' : '拆建 +35%', en ? 'Carpet [W]' : '毯式轰炸[W]', en ? 'Crash Blast' : '坠毁巨爆');
       if (item === 'vanguard') tags.push(en ? 'Unique Hero' : '唯一英雄', en ? '+15% ROF Aura' : '攻速光环 +15%', en ? 'Prism Nova [W]' : '光棱新星[W]');
       if (item === 'volkov') tags.push(en ? 'Unique Hero' : '唯一英雄', en ? '-15% DMG Aura' : '减伤光环 -15%', en ? 'Tesla Storm [W]' : '磁暴风暴[W]');
       if (item === 'flamer') tags.push(en ? 'Clear Bunker ×2' : '烈焰清楼 ×2', en ? '150% vs Inf' : '步兵克星');
       if (item === 'hovercraft') tags.push(en ? 'Amphibious' : '两栖跨河', en ? 'Carry 6 Slots' : '载员 6 格', en ? 'Unload [D]' : '抢滩卸载[D]');
+      if (item === 'tesla_trooper') tags.push(en ? 'Uncrushable' : '免疫碾压', en ? 'Boosts Tesla' : '充能磁暴塔');
+      if (item === 'terror_drone') tags.push(en ? 'Ultra-Fast' : '极速猎杀', en ? 'Cripple + Shred' : '断履破甲');
       bars.push(statBar(en ? 'HP' : '耐久', def.hp, 1200, def.hp, 'hp'));
       if (w) {
         const dps = Math.round((w.dmg * (w.burst || 1)) * 30 / w.cooldown);
@@ -1645,12 +1665,17 @@ export class UI {
       if (item === 'mirage') notes.push(en ? 'First strike from stealth deals 150% ambush crit' : '隐形状态下首击触发 150% 伏击暴击');
       if (item === 'titan') notes.push(en ? '250 3D energy shield · Active [W] Rail Pierce beam + stun' : '内置 250 3D 能量护盾，主动技[W]「电磁贯穿炮」直线高伤+瘫痪');
       if (item === 'apoc') notes.push(en ? 'Active [W] Fusion Rush: +75% speed, -55% dmg taken, ram blasts' : '主动技[W]「聚变冲锋」加速 75%、减伤 55% 并碾压撞击周身敌军');
-      if (item === 'carrier') notes.push(en ? '6 interceptor drones · Active [W] Swarm Strike laser barrage' : '6 架 3D 拦截无人机护航，主动技[W]「蜂群突袭」瞬间 6 连集中俯冲打击');
+      if (item === 'aurora') notes.push(en ? 'Tactical support tank: 2× damage to energy shields, applies 1.5s slow & instant Armor Shred' : '战术破甲支援坦：对护盾造成 200% 伤害，命中即附带 1.5s 减速与 1 层熔甲破防');
+      if (item === 'longsword') notes.push(en ? 'Bunker & base buster: +45% siege damage to structures and carves wide blast craters' : '超视距拆建专精：对防御塔与建筑伤害 +45%，轰击留下大范围弹坑');
+      if (item === 'gunship') notes.push(en ? '220 energy shield · dual-purpose plasma cannon dominates both air & ground formations' : '配备 220 能量护盾与高射速空地双用等离子炮，全面压制敌方空地集群');
+      if (item === 'carrier') notes.push(en ? '450 energy shield & -28% AA missile resistance · 4-drone salvo + Active [W] Swarm Strike laser barrage' : '配备 450 能量护盾与近防拦截网（防空导弹减伤 28%）、4 连自爆机群与主动技[W]「蜂群突袭」');
       if (item === 'kirov') notes.push(en ? 'Global launch alert · 135% vs buildings · 360 AoE crash blast' : '升空触发全图警报，对建筑伤害 135%，主动技[W]「地狱毯式轰炸 ×5」，坠毁触发 360 范围巨爆');
       if (item === 'vanguard') notes.push(en ? 'Max 1 per commander · Aura: allies within 5.5 tiles gain +15% fire rate · Active [W] Prism Nova (190 AoE dmg + 1.2s stun + 110 ally heal & 4s overclock)' : '每方限编 1 名史诗英雄 · 光环：5.5 格内友军攻速 +15% · 主动技[W]「光棱超载新星」360° 高伤麻痹并急救超频友军');
       if (item === 'volkov') notes.push(en ? 'Max 1 per commander · Aura: allies within 5.5 tiles take -15% damage · Active [W] Tesla Storm (6-target lightning 210 dmg + 1.8s stun + 3s Iron Curtain)' : '每方限编 1 名史诗英雄 · 光环：5.5 格内友军承伤 -15% · 主动技[W]「高压磁暴风暴」6 连高压落雷并获 3s 个人铁幕');
       if (item === 'flamer') notes.push(en ? 'Urban clearing specialist: flame stream ignores cover & clears 2 enemy garrisoned troops per burst' : '城市巷战清楼专家：高压烈焰无视堡垒掩体，每次喷射直接清除 2 名驻军并灼烧步兵群');
       if (item === 'hovercraft') notes.push(en ? 'Amphibious assault transport: glides over rivers & lakes bypassing blown bridges (carries up to 6 slots: inf=1, tank=2; press [D] near shore to land)' : '两栖气垫登陆艇：无视断桥直接横渡水域奇袭敌后（载员 6 格：步兵占 1、载具占 2；右键登艇，靠岸按 D 抢滩卸载）');
+      if (item === 'tesla_trooper') notes.push(en ? 'Heavy power-armored Soviet infantry: immune to tank crush, chains Tesla arcs with micro-stun, and overcharges nearby allied Tesla Coils!' : '红军绝缘重甲步兵：免疫重坦碾压、发射链式磁暴电弧附带麻痹，驻守己方磁暴线圈旁可为其高压超频充能（停电照常开火）！');
+      if (item === 'terror_drone') notes.push(en ? 'Blazing-fast Soviet arachnid flanker: shreds armor & cripples enemy tanks and harvesters in melee!' : '红军极速机械蛛奇袭兵：高移速撕咬敌方坦克与采矿车，命中瞬间断履减速 2s 并叠加熔甲破防！');
       if (def.stealth && item !== 'mirage') notes.push(en ? 'Cloaked while stationary; revealed on firing' : '静止隐形/伪装，开火现形');
       if (def.deploys) notes.push(en ? 'Deploy to unpack into a Construction Yard' : '按 D 就地展开为建造厂');
     } else {
@@ -2090,7 +2115,7 @@ export class UI {
           : `进入下一幕 · ${nm.act}《${nm.name}》 →`;
       }
     }
-    this.el.statsGrid.innerHTML = resultTable(w);
+    this.el.statsGrid.innerHTML = resultTable(w, this.debriefMetric || 'army');
   }
 
   updateSurvival() {
@@ -2778,12 +2803,14 @@ export class UI {
     }).join('');
   }
 
-  // PR #39 左中侧实时可点击战地编年简报栏刷新（签名缓存零抖动）
+  // PR #39 左中侧实时可点击战地编年简报栏刷新（签名缓存零抖动；新手特训卡显示时自动避让防重叠）
   updateBattleTicker() {
     const el = this.el.battleTicker;
     if (!el) return;
     const choiceOpen = !this.world.winner && !this.world.observing && !this.world.replaying && !!this.world.rewards?.pendingChoice;
-    if (choiceOpen) { el.hidden = true; return; }
+    const obEl = typeof document !== 'undefined' ? document.getElementById('onboardCard') : null;
+    const obOpen = !!(obEl && !obEl.hidden);
+    if (choiceOpen || obOpen) { el.hidden = true; return; }
     const rows = collectBattleTicker(this.world, isEn());
     el.hidden = !rows.length;
     if (!rows.length) { this._btSig = ''; return; }

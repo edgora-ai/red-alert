@@ -226,6 +226,8 @@ export class DramaHUD {
       if (e.type === 'eva') {
         this.showEva(e);
       } else if (e.type === 'characterComms') {
+        const onboardEl = typeof document !== 'undefined' ? document.getElementById('onboardCard') : null;
+        const earlyOnboard = !!(onboardEl && !onboardEl.hidden && !world?.campaignState && (world?.tickCount || 0) < 15 * 30);
         this.showEva({
           speaker: e.speaker || 'armor',
           callsign: e.callsignZh,
@@ -235,7 +237,7 @@ export class DramaHUD {
           titleEn: e.titleEn,
           text: e.lineZh,
           textEn: e.lineEn,
-        }, 6.8);
+        }, earlyOnboard ? 3.8 : 6.8);
       } else if (e.type === 'dramaBanner') {
         const enPair = (e.titleEn || e.subEn) ? { titleEn: e.titleEn, subEn: e.subEn } : null;
         this.showBanner(e.level || 'info', e.title, e.sub, e.duration || 4.2, enPair);

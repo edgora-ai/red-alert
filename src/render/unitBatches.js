@@ -8,9 +8,9 @@ const batchTypes = new Set(['rifle', 'rocket', 'engineer', 'cheetah', 'tyrant', 
 function unitModel(type, side, contactTexture) {
   const group = optimizeStaticMeshes(buildUnitModel(type, side));
   if (!UNITS[type].fly) {
-    const size = type === 'falcon' ? 3.5 : type === 'hovercraft' ? 1.95 : UNITS[type].uniqueHero ? .92 : type === 'flamer' ? .64 : UNITS[type].inf ? .46 : (type === 'titan' || type === 'apoc') ? 2.15 : 1.42;
+    const size = type === 'falcon' ? 3.5 : type === 'hovercraft' ? 1.95 : type === 'terror_drone' ? 0.96 : type === 'tesla_trooper' ? 0.68 : UNITS[type].uniqueHero ? .92 : type === 'flamer' ? .64 : UNITS[type].inf ? .46 : (type === 'titan' || type === 'apoc') ? 2.35 : 1.48;
     const contact = new THREE.Mesh(new THREE.PlaneGeometry(size, size * .82),
-      new THREE.MeshBasicMaterial({ map: contactTexture, transparent: true, depthWrite: false }));
+      new THREE.MeshBasicMaterial({ map: contactTexture, transparent: true, opacity: (type === 'titan' || type === 'apoc') ? 0.92 : 0.84, depthWrite: false }));
     contact.rotation.x = -Math.PI / 2;
     contact.position.set(-.06, .032, 0);
     contact.renderOrder = 2;

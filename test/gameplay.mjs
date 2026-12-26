@@ -18,7 +18,7 @@ function base(side = 'player') {
 
 test('开局说明与 AI 共用首波规模、玩法和保护倍率，星核不误报歼灭波次', () => {
   for (const [mode, difficulty, graceMul, time] of [
-    [GAME_MODES.classic, 'hard', 1, '2:00'], [GAME_MODES.classic, 'easy', 1.6, '9:36'],
+    [GAME_MODES.classic, 'hard', 1, '2:00'], [GAME_MODES.classic, 'easy', 1.6, '6:56'],
     [GAME_MODES.blitz, 'normal', 1, '1:45'], [GAME_MODES.standoff, 'hard', 0, '集齐即出发'],
   ]) {
     const world = base();

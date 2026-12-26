@@ -35,8 +35,8 @@ export const WEAPONS = {
   cannon:    { name: '125mm滑膛炮',  dmg: 45,  dtype: 'shell',   range: 5.5, cooldown: 30,  projSpeed: 0.6,  canAir: false, splash: 0.5 },
   hcannon:   { name: '152mm重炮',    dmg: 68,  dtype: 'shell',   range: 5.5, cooldown: 40,  projSpeed: 0.6,  canAir: false, splash: 0.8 },
   aamissile: { name: '弹炮合一系统', dmg: 30,  dtype: 'missile', range: 6.5, cooldown: 24,  projSpeed: 0.45, canAir: true,  splash: 0 },
-  cruise:    { name: '长剑巡航导弹', dmg: 140, dtype: 'missile', range: 11,  minRange: 4, cooldown: 105, projSpeed: 0.3, canAir: false, splash: 1.6 },
-  beam:      { name: '粒子光束',     dmg: 95,  dtype: 'energy',  range: 7,   cooldown: 66,  projSpeed: 0,    canAir: false, splash: 0 },
+  cruise:    { name: '长剑巡航导弹', dmg: 145, dtype: 'missile', range: 11.5, minRange: 4, cooldown: 96, projSpeed: 0.32, canAir: false, splash: 1.9, buildingMul: 1.45 },
+  beam:      { name: '粒子光束',     dmg: 75,  dtype: 'energy',  range: 7.5, cooldown: 48,  projSpeed: 0,    canAir: false, splash: 0, shieldMul: 2.0, cripple: 45, bonusShred: 1 },
   pods:      { name: '机载火箭巢',   dmg: 30,  dtype: 'missile', range: 5,   cooldown: 27,  projSpeed: 0.45, canAir: false, splash: 0.5 },
   laserT:    { name: '激光炮',       dmg: 38,  dtype: 'energy',  range: 6.5, cooldown: 27,  projSpeed: 0,    canAir: false, splash: 0 },
   samW:      { name: '防空导弹',     dmg: 60,  dtype: 'missile', range: 8.5, cooldown: 30,  projSpeed: 0.5,  canAir: true,  airOnly: true, splash: 0 },
@@ -53,14 +53,17 @@ export const WEAPONS = {
   apocW:     { name: '双联反坦克导弹', dmg: 52, dtype: 'missile', range: 6,   cooldown: 55,  projSpeed: 0.55, canAir: true,  splash: 0.35, burst: 2, burstCd: 8 },
   // —— 未来战争：科幻终极单位 ——
   ray:       { name: '弧光', dmg: 38, dtype: 'energy', range: 5, cooldown: 22, projSpeed: 0, canAir: true, splash: 0 },
-  plasmaW:   { name: '等离子重炮',   dmg: 110, dtype: 'energy',  range: 7.5, cooldown: 75,  projSpeed: 0.45, canAir: false, splash: 0.7 },
-  droneW:    { name: '舰载自爆机群', dmg: 60,  dtype: 'missile', range: 9,   cooldown: 150, projSpeed: 0.32, canAir: true,  splash: 0.8, burst: 3, burstCd: 9 },
+  plasmaW:   { name: '等离子重炮',   dmg: 115, dtype: 'energy',  range: 8.0, cooldown: 42,  projSpeed: 0.5,  canAir: true,  splash: 1.0 },
+  droneW:    { name: '舰载自爆机群', dmg: 65,  dtype: 'missile', range: 9.5, cooldown: 72,  projSpeed: 0.36, canAir: true,  splash: 1.0, burst: 4, burstCd: 8 },
   // —— PR #24 阵营史诗特种英雄武器 ——
   vanguardW: { name: '聚焦光棱手炮', dmg: 95,  dtype: 'energy',  range: 7.5, cooldown: 34,  projSpeed: 0,    canAir: true,  splash: 0, chain: 1, chainFall: 0.7, color: '#7ef9ff' },
   volkovW:   { name: '便携重型磁暴炮', dmg: 105, dtype: 'energy', range: 6.5, cooldown: 40, projSpeed: 0,    canAir: true,  splash: 0, chain: 2, chainFall: 0.65, stun: 28, color: '#ff8e4d', jag: true },
   // —— PR #25 城市巷战清楼喷火器 & 两栖气垫登陆艇武器 ——
   flameW:    { name: '高压喷火器',   dmg: 38,  dtype: 'flame',   range: 3.8, cooldown: 22,  projSpeed: 0,    canAir: false, splash: 0.85, clearGarrison: 2, color: '#ff6e1f' },
   hoverMg:   { name: '双联气垫机炮', dmg: 18,  dtype: 'bullet',  range: 5.2, cooldown: 18,  projSpeed: 0,    canAir: true,  splash: 0 },
+  // —— V89 红军中期非对称精锐武器（磁暴步兵便携电弧 / 恐怖蜘蛛破甲钻爪） ——
+  teslaInfW: { name: '便携磁暴枪',   dmg: 52,  dtype: 'energy',  range: 4.8, cooldown: 38,  projSpeed: 0,    canAir: false, splash: 0, chain: 1, chainFall: 0.65, stun: 18, color: '#78d8ff', jag: true },
+  droneClaw: { name: '破甲钻爪',     dmg: 64,  dtype: 'shell',   range: 1.7, cooldown: 24,  projSpeed: 0,    canAir: false, splash: 0, cripple: 60, bonusShred: 1, color: '#ff9642' },
 };
 
 // 单位：speed 瓦片/s，sight 瓦片，buildTime 秒
@@ -75,8 +78,8 @@ export const UNITS = {
   tyrant:   { name: '暴君重型坦克',   cost: 1100, buildTime: 22, hp: 620, armor: 'heavy', speed: 1.8, sight: 6, weapon: 'hcannon', producer: 'factory', side: 'enemy' },
   hunter:   { name: '猎手弹炮合一',   cost: 700,  buildTime: 14, hp: 320, armor: 'light', speed: 2.6, sight: 7, weapon: 'aamissile', producer: 'factory' },
   mlrs:     { name: '雷霆远程火箭炮', cost: 1600, buildTime: 26, hp: 300, armor: 'light', speed: 1.5, sight: 9, weapon: 'mlrsW', producer: 'factory', prereq: ['radar'] },
-  longsword:{ name: '长剑巡航导弹车', cost: 1400, buildTime: 28, hp: 260, armor: 'light', speed: 1.6, sight: 8, weapon: 'cruise', producer: 'factory', prereq: ['radar'], side: 'player' },
-  aurora:   { name: '极光粒子束坦克', cost: 1500, buildTime: 30, hp: 400, armor: 'heavy', speed: 1.9, sight: 7, weapon: 'beam', producer: 'factory', prereq: ['radar'], side: 'player' },
+  longsword:{ name: '长剑巡航导弹车', cost: 1400, buildTime: 26, hp: 280, armor: 'light', speed: 1.65, sight: 8.5, weapon: 'cruise', producer: 'factory', prereq: ['radar'], side: 'player' },
+  aurora:   { name: '极光粒子束坦克', cost: 1350, buildTime: 24, hp: 440, armor: 'heavy', speed: 2.0, sight: 7.5, weapon: 'beam', producer: 'factory', prereq: ['radar'], side: 'player' },
   reaper:   { name: '死神察打无人机', cost: 1800, buildTime: 32, hp: 260, armor: 'air',   speed: 2.8, sight: 9, weapon: 'reaperW', producer: 'factory', prereq: ['radar'], fly: true, side: 'player' },
   ghost:    { name: '幽灵武装无人机', cost: 900,  buildTime: 18, hp: 230, armor: 'air',   speed: 3.2, sight: 8, weapon: 'pods', producer: 'factory', fly: true, prereq: ['radar'], side: 'player' },
   mcv:      { name: '基地车',         cost: 2000, buildTime: 40, hp: 650, armor: 'heavy', speed: 1.5, sight: 5, deploys: 'yard', producer: 'factory' },
@@ -88,14 +91,17 @@ export const UNITS = {
   apoc:     { name: '天启突击坦克',   cost: 2800, buildTime: 40, hp: 1150, armor: 'heavy', speed: 1.1, sight: 6.5, weapon: 'apocW', producer: 'factory', prereq: ['radar', 'npower'], side: 'enemy' },
   // —— 未来战争：科幻终极单位 ——
   falcon:   { name: '白隼指挥机', cost: 0, hp: 880, armor: 'heavy', speed: 3.6, sight: 10, weapon: 'ray' },
-  gunship:  { name: '浮空炮艇「晨曦」', cost: 3800, buildTime: 42, hp: 900, armor: 'air',  speed: 2.2, sight: 8, weapon: 'plasmaW', producer: 'factory', prereq: ['radar', 'npower'], fly: true, side: 'player' },
-  carrier:  { name: '空天航母「陨星」', cost: 6500, buildTime: 60, hp: 3200, armor: 'air', speed: 0.55, sight: 10, weapon: 'droneW', producer: 'factory', prereq: ['radar', 'npower'], fly: true, side: 'enemy' },
+  gunship:  { name: '浮空炮艇「晨曦」', cost: 3800, buildTime: 40, hp: 1150, armor: 'air',  speed: 2.25, sight: 8.5, weapon: 'plasmaW', producer: 'factory', prereq: ['radar', 'npower'], fly: true, side: 'player' },
+  carrier:  { name: '空天航母「陨星」', cost: 6500, buildTime: 56, hp: 3200, armor: 'air', speed: 0.72, sight: 10.5, weapon: 'droneW', producer: 'factory', prereq: ['radar', 'npower'], fly: true, side: 'enemy' },
   // —— PR #24 两大阵营史诗特种英雄（每方限编 1 名，自带战地光环与主动大招 [W]） ——
   vanguard: { name: '光棱指挥官',   cost: 1600, buildTime: 22, hp: 460, armor: 'light', speed: 2.3, sight: 9, weapon: 'vanguardW', producer: 'barracks', prereq: ['radar'], inf: true, side: 'player', uniqueHero: true, auraRadius: 5.5, auraFireRate: 1.15 },
   volkov:   { name: '磁暴突击英雄', cost: 1600, buildTime: 22, hp: 580, armor: 'heavy', speed: 2.0, sight: 8, weapon: 'volkovW',   producer: 'barracks', prereq: ['radar'], inf: true, side: 'enemy',  uniqueHero: true, auraRadius: 5.5, auraArmorMul: 0.85 },
   // —— PR #25 城市巷战清楼专家 & 两栖跨河突击登陆艇 ——
-  flamer:     { name: '烈焰喷火兵',     cost: 400, buildTime: 9,  hp: 165, armor: 'light', speed: 1.55, sight: 6, weapon: 'flameW',  producer: 'barracks', inf: true },
-  hovercraft: { name: '气垫突击登陆艇', cost: 900, buildTime: 14, hp: 460, armor: 'heavy', speed: 2.8,  sight: 7, weapon: 'hoverMg', producer: 'factory', amphibious: true, transportCap: 6 },
+  flamer:        { name: '烈焰喷火兵',     cost: 400, buildTime: 9,  hp: 165, armor: 'light', speed: 1.55, sight: 6, weapon: 'flameW',  producer: 'barracks', inf: true },
+  hovercraft:    { name: '气垫突击登陆艇', cost: 900, buildTime: 14, hp: 460, armor: 'heavy', speed: 2.8,  sight: 7, weapon: 'hoverMg', producer: 'factory', amphibious: true, transportCap: 6 },
+  // —— V89 红军中期非对称精锐（重甲防碾压磁暴步兵 + 极速反装甲恐怖自爆蜘蛛） ——
+  tesla_trooper: { name: '磁暴步兵',       cost: 500, buildTime: 10, hp: 240, armor: 'heavy', speed: 1.5,  sight: 6.5, weapon: 'teslaInfW', producer: 'barracks', prereq: ['factory'], side: 'enemy', inf: true, uncrushable: true },
+  terror_drone:  { name: '恐怖自爆蜘蛛',   cost: 650, buildTime: 11, hp: 195, armor: 'light', speed: 3.4,  sight: 7,   weapon: 'droneClaw', producer: 'factory',  prereq: ['radar'],   side: 'enemy' },
 };
 
 // 建筑：power 正=供电 负=耗电；produces 指可生产的单位/建筑列表
@@ -132,7 +138,7 @@ export const UPGRADES = {
   super:     { name: '轨道打击授权', cost: 2500, buildTime: 45, producer: 'radar', prereq: ['npower'], effect: 'super', desc: '解锁超级武器「轨道动能炮」（V 键 / 侧栏按钮，180s 冷却）' },
   // —— 阵营专属科技（对称克制的打法深度）——
   lens:      { name: '聚焦透镜',   cost: 900,  buildTime: 30, producer: 'radar', prereq: ['npower'], side: 'player', effect: 'wfire', value: 1.25, affects: ['prismW', 'beam', 'mirageW', 'vanguardW'], desc: '光棱/粒子束/幻影/光棱指挥官武器伤害 +25%' },
-  overload:  { name: '磁暴过载',   cost: 900,  buildTime: 30, producer: 'radar', prereq: ['npower'], side: 'enemy', effect: 'wfire', value: 1.25, affects: ['teslaW', 'volkovW'], desc: '磁暴线圈与磁暴突击英雄武器伤害 +25%' },
+  overload:  { name: '磁暴过载',   cost: 900,  buildTime: 30, producer: 'radar', prereq: ['npower'], side: 'enemy', effect: 'wfire', value: 1.25, affects: ['teslaW', 'volkovW', 'teslaInfW'], desc: '磁暴线圈、磁暴步兵与磁暴突击英雄武器伤害 +25%' },
 };
 
 for (const [item, { producer }] of Object.entries({ ...UNITS, ...UPGRADES })) {
@@ -159,7 +165,7 @@ export const VET = { thresholds: [240, 640], dmgPerLevel: 0.15, hpPerLevel: 0.2 
 // AI 难度：trickle = 每 2 秒被动资金（模拟更优运营）；waveCd0 = 首波缓冲，waveGap = 波次间隔（均为 world tick，30/s）
 // 节奏曲线（职业 RTS 标准）：简单 6min 首波/5min 间隔·小波次；普通 3.5min/2.3min；困难 2min/70s 坦克海
 export const DIFFS = {
-  easy:   { name: '简单', trickle: 2,  waveBase: 3, waveStep: 1, maxWave: 6,  incomeMul: 0.7, waveCd0: 10800, waveGap: 9000,
+  easy:   { name: '简单', trickle: 2,  waveBase: 3, waveStep: 1, maxWave: 6,  incomeMul: 0.72, waveCd0: 7800, waveGap: 5400,
     extraWave: { minIdle: 10, gap: 30 * TICK_RATE, advance: 90 * TICK_RATE } },
   normal: { name: '普通', trickle: 6,  waveBase: 5, waveStep: 2, maxWave: 12, incomeMul: 1.0, waveCd0: 6300,  waveGap: 4500,
     extraWave: { minIdle: 20, gap: 60 * TICK_RATE, advance: 40 * TICK_RATE } },
@@ -226,6 +232,8 @@ export const UNIT_SKILLS = {
   siege: { units: ['mlrs', 'longsword'], rangeBonus: 2.5, cdMul: 0.8 },
   mirage: { ambushMul: 1.5 },
   titan: { maxShield: 250, regenDelay: 5 * TICK_RATE, regenRate: 25 },
+  gunship: { maxShield: 220 },
+  carrier: { maxShield: 450, aaDmgMul: 0.72 },
   kirov: { buildingMul: 1.35, crashDmg: 360, crashRadius: 3.5 },
 };
 
