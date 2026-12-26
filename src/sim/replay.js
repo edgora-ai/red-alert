@@ -3,6 +3,7 @@
 
 import { GAME_MODES, TICK_RATE } from '../config.js';
 import { createMatch } from './match.js';
+import { Commander } from './ai.js';
 
 export const REPLAY_VERSION = 1;
 export const REPLAY_PREFIX = 'FW1:';
@@ -71,8 +72,11 @@ export function attachReplayRecorder(match, config = {}) {
       ? (config.doctrine ?? w.subFaction?.player?.id ?? null) : null,
     mutators: !(config.dailyChallenge || w.dailyChallenge)
       ? [...(config.mutators || w.mutators || [])] : [],
+    campaignProfile: (config.campaignProfile || w.campaignProfile)
+      ? clonePlain(config.campaignProfile || w.campaignProfile) : null,
   };
   const commands = [];
+  const takeovers = [];
   const origIssue = w.issueCommand.bind(w);
   let active = true;
 
@@ -87,6 +91,10 @@ export function attachReplayRecorder(match, config = {}) {
   return {
     config: cfg,
     commands,
+    takeovers,
+    recordTakeover(side) {
+      if (active && side) takeovers.push([w.tickCount, side]);
+    },
     stop() { active = false; },
     finalize() {
       const label = w.dailyChallenge
@@ -101,6 +109,7 @@ export function attachReplayRecorder(match, config = {}) {
         recordedAt: Date.now(),
         config: clonePlain(cfg),
         commands: clonePlain(commands),
+        ...(takeovers.length ? { takeovers: clonePlain(takeovers) } : {}),
         endTick,
         meta: {
           label,
@@ -175,6 +184,7 @@ export function createReplayPlayer(replay) {
   const cfg = replay.config;
   const mode = GAME_MODES[cfg.modeKey] || GAME_MODES.classic;
   const cmds = replay.commands || [];
+  const tkvs = replay.takeovers || [];
 
   const buildFresh = () => {
     const match = createMatch({
@@ -191,6 +201,7 @@ export function createReplayPlayer(replay) {
       talents: cfg.talents ? clonePlain(cfg.talents) : null,
       doctrine: cfg.doctrine || null,
       mutators: Array.isArray(cfg.mutators) ? [...cfg.mutators] : [],
+      campaignProfile: cfg.campaignProfile ? clonePlain(cfg.campaignProfile) : null,
     });
     match.world.replaying = true;
     return match;
@@ -198,9 +209,20 @@ export function createReplayPlayer(replay) {
 
   let match = buildFresh();
   let cursor = 0;
+  let tkCursor = 0;
 
   const dispatchDue = () => {
     const t = match.world.tickCount;
+    while (tkCursor < tkvs.length && tkvs[tkCursor][0] <= t) {
+      const [, dropSide] = tkvs[tkCursor++];
+      const seat = match.world.sides[dropSide];
+      if (seat && seat.role === 'human') {
+        seat.role = 'ai';
+        if (!match.commanders.some(c => c.side === dropSide)) {
+          match.commanders.push(new Commander(match.world, dropSide, 'normal', { graceMul: match.world.graceMul ?? 1 }));
+        }
+      }
+    }
     while (cursor < cmds.length && cmds[cursor][0] <= t) {
       const [, side, cmd] = cmds[cursor++];
       match.world.issueCommand(side, cmd);
@@ -231,6 +253,7 @@ export function createReplayPlayer(replay) {
       if (goal < match.world.tickCount) {
         match = buildFresh();
         cursor = 0;
+        tkCursor = 0;
       }
       while (match.world.tickCount < goal && !match.world.winner) {
         dispatchDue();

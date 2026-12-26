@@ -134,6 +134,7 @@ export class LanClient {
       this.ws = null;
       this.room = null;
       this.setState('disconnected');
+      this.handlers.onDisconnect?.();
     };
   }
 
@@ -171,4 +172,5 @@ export class LanClient {
   startMatch(seed = null) { return this.send({ type: 'startMatch', ...(seed ? { seed } : {}) }); }
   sendTurn(payload) { return this.send({ type: 'turn', ...payload }); }
   sendPause(paused) { return this.send({ type: 'pauseToggle', paused: !!paused }); }
+  sendMatchEnd() { return this.send({ type: 'matchEnd' }); }
 }

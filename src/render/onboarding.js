@@ -115,7 +115,7 @@ export class OnboardingCoach {
     const w = this.world;
     // V72: 联机/回放绝不擅自本地改写资金（严守锁步与回放确定性）
     if (w && !w.winner && !w.observing && !w.replaying && !this.game?.isLan && w.humanSide) {
-      w.credits[w.humanSide] += 300;
+      w.issueCommand(w.humanSide, { type: 'onboardBonus', amount: 300 });
       w.events.push({
         type: 'dramaBanner',
         level: 'gold',

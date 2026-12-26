@@ -5697,8 +5697,8 @@ export class Renderer {
     this.scenic?.rebuild(this.world, this.terrainField, this.worldFog?.uniforms, this.terrainEnvUniforms);
   }
 
-  setTimeOfDay(tod) { this.scenic?.setTimeOfDay(tod, true); }
-  setWeather(weather) { this.scenic?.setWeather(weather, true); }
+  setTimeOfDay(tod, pinned = true) { this.scenic?.setTimeOfDay(tod, pinned); }
+  setWeather(weather, pinned = true) { this.scenic?.setWeather(weather, pinned); }
 
   setColorblindMode(enabled) {
     const res = applyColorblindPalette(enabled);

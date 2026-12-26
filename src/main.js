@@ -154,6 +154,10 @@ game.onMatchEnded = () => {
     saveCampaignProfile(archived);
     renderCampaignDossier();
   }
+  if (lockstep) {
+    lanLobby?.client?.sendMatchEnd?.();
+    lanLobby?.resetMatchFlag?.();
+  }
   if (!replayRecorder || world?.replaying) return lastFinishedReplay;
   replayRecorder.stop();
   lastFinishedReplay = replayRecorder.finalize();
@@ -220,9 +224,9 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
     else renderer = new Renderer(canvas, world, camera, game);
     if (renderer) renderer.sound = sound;
     const todParam = params.get('tod') || world.dailyChallenge?.tod || mission?.tod;
-    if (todParam) renderer.setTimeOfDay(todParam);
+    if (todParam) renderer.setTimeOfDay(todParam, !!params.get('tod'));
     const weatherParam = params.get('weather') || world.dailyChallenge?.weather || mission?.weather;
-    if (weatherParam) renderer.setWeather(weatherParam);
+    if (weatherParam) renderer.setWeather(weatherParam, !!params.get('weather'));
   } catch (e) { showFatal(e.message); console.error(e); }
 
   try {
@@ -292,19 +296,22 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   return { ai };
 }
 
-function startLanMatch({ config, localSide, roomCode }) {
+function startLanMatch({ config = {}, seed, seats, localSide, roomCode }) {
   lockstep?.destroy?.();
   lockstep = null;
   replayPlayer = null;
   lastFinishedReplay = null;
+  activeDailyChallenge = null;
   lanRoomCode = roomCode || '';
+  const resolvedSeed = seed ?? config.seed;
+  const resolvedSeats = seats ?? config.seats;
   const modeKey = config.modeKey || 'classic';
   const mode = GAME_MODES[modeKey] ?? GAME_MODES.classic;
   const builtMatch = createMatch({
-    seed: config.seed,
+    seed: resolvedSeed,
     map: config.map || 'standard',
     mode,
-    seats: config.seats,
+    seats: resolvedSeats,
     fund: config.fund ?? 5000,
     graceMul: config.graceMul ?? 1,
     limit: config.limit ?? 'auto',
@@ -312,12 +319,13 @@ function startLanMatch({ config, localSide, roomCode }) {
     localSide,
   });
   // 先挂录像再挂锁步：锁步执行各席权威指令时自动入录，完局可回放整局联机大战！
-  replayRecorder = attachReplayRecorder(builtMatch, { ...config, modeKey, allowMultiHuman: true });
+  replayRecorder = attachReplayRecorder(builtMatch, { ...config, seed: resolvedSeed, seats: resolvedSeats, modeKey, allowMultiHuman: true });
   lockstep = createLockstepController({
     match: builtMatch,
     localSide,
     sendTurn: payload => lanLobby?.client?.sendTurn(payload),
     onTakeover: (side, seat) => {
+      replayRecorder?.recordTakeover?.(side);
       builtMatch.world.messages.push({
         side: builtMatch.world.localSide,
         text: isEn()
@@ -388,7 +396,7 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
 
   const campaignProfile = (mission && !dailyChallenge && !isHeadless && !isDemo) ? loadCampaignProfile() : null;
   const docParam = params.get('doctrine');
-  const activeDoc = (!dailyChallenge && (!isHeadless || docParam) && !isDemo) ? (docParam || selectedDoctrine) : null;
+  const activeDoc = (!dailyChallenge && !mode.campaign && (!isHeadless || docParam) && !isDemo) ? (docParam || selectedDoctrine) : null;
   const builtMatch = restored?.match ?? createMatch({
     seed, map: mapKey, mode, fund, graceMul, seats, limit: limitVal, mission: mission?.id,
     dailyChallenge: dailyChallenge || null,
@@ -402,6 +410,7 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
       seed, map: mapKey, modeKey, fund, graceMul, limit: limitVal, mission: mission?.id,
       dailyChallenge: dailyChallenge || null,
       talents: appliedTalents,
+      campaignProfile,
       doctrine: activeDoc,
       mutators: selectedMutators,
     })
@@ -1158,6 +1167,10 @@ function syncReplayBar() {
 function startReplay(replay) {
   const player = createReplayPlayer(replay);
   if (!player) return false;
+  lockstep?.destroy?.();
+  lockstep = null;
+  lanRoomCode = null;
+  lanLobby?.resetMatchFlag?.();
   replayRecorder = null;
   replayPlayer = player;
   replaySpeedIdx = 1;
@@ -1286,6 +1299,18 @@ lanLobby = setupLanLobby({
   onChatInGame: msg => {
     if (world) {
       world.messages.push({ side: world.localSide, text: `💬 ${msg.from}: ${msg.text}`, ttl: 180 });
+    }
+  },
+  onDisconnect: () => {
+    if (lockstep && world && !world.winner) {
+      updateLanHudBadge(document.getElementById('lanHudBadge'), {
+        active: true, rttMs: null, waiting: false, syncOk: false, roomCode: lanRoomCode,
+      });
+      world.messages.push({
+        side: world.localSide,
+        text: isEn() ? '⚠ LAN connection lost — match paused waiting for host' : '⚠ 局域网连接已断开！当前对局已中断同步，请返回大厅重连',
+        ttl: 360,
+      });
     }
   },
 });
@@ -1581,9 +1606,11 @@ function boot() {
   document.addEventListener('visibilitychange', () => {
     if (lockstep) return;
     if (document.visibilityState === 'hidden') {
-      if (game.hitStop > 0 && !lockstep && !replayPlayer) {
-        game.hitStop = Math.max(0, game.hitStop - dt);
-      } else if (game.started && !game.paused) { game.paused = true; autoPaused = true; }
+      if (game.started && !game.paused) {
+        game.hitStop = 0;
+        game.paused = true;
+        autoPaused = true;
+      }
     } else if (autoPaused) {
       game.paused = false;
       autoPaused = false;

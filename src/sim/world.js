@@ -445,6 +445,12 @@ export class World {
       case 'surge': return triggerSurge(this, side);
       case 'pickChoice': return pickTacticalChoice(this, side, cmd.id);
       case 'nextWave': return side === this.humanSide && this._survival ? this._survival.callNextWaveEarly() : false;
+      case 'onboardBonus': {
+        if (this._onboardBonusClaimed || (side !== this.humanSide && !this.isHumanSeat(side))) return false;
+        this._onboardBonusClaimed = true;
+        this.credits[side] = (this.credits[side] || 0) + (Number(cmd.amount) || 300);
+        return true;
+      }
       case 'blink': case 'field': case 'nova': return castRiftSkill(this, side, cmd);
     }
   }
@@ -1798,6 +1804,8 @@ export class World {
       // 玩法模式占领奖金 + 战略油井首次占领启动奖金 (+$500)
       const bonus = (wasNeutral ? (this.mode?.captureBonus || 0) : 0) + (wasNeutral ? (bDef.captureBonus || 0) : 0);
       if (bonus) this.credits[u.side] += bonus;
+      // 确定性锁步：对全部真人席无条件充能战术狂热（显式传 u.side，不依赖客户端本地 humanSide）
+      addSurge(this, 22, t.x, t.y, u.side);
       if (u.side === this.humanSide) {
         const fxTxt = t.type === 'derrick' && bonus ? `🛢 油井启用 +$${bonus}`
           : t.type === 'uplink' ? '🛰 卫星站上线!'
@@ -1813,7 +1821,6 @@ export class World {
               : `${wasNeutral ? '已占领中立' : '已占领敌方'}${label}！`;
         this.messages.push({ side: u.side, text: msgTxt, ttl: 165 });
         this.events.push({ type: 'capture' });
-        addSurge(this, 22, t.x, t.y);
         if (t.type === 'derrick' || t.type === 'uplink' || t.type === 'hospital') {
           const enLabel = t.type === 'derrick' ? 'Oil Derrick' : t.type === 'uplink' ? 'Tech Uplink' : 'Field Hospital';
           recordChronicle(this, 'capture', {

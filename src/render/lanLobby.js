@@ -42,7 +42,7 @@ export function updateLanHudBadge(el, { active, rttMs, waiting, syncOk, roomCode
   }
 }
 
-export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync, onChatInGame } = {}) {
+export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync, onChatInGame, onDisconnect } = {}) {
   const dialog = document.getElementById('lanDialog');
   const dot = document.getElementById('lanConnDot');
   const statusEl = document.getElementById('lanConnStatus');
@@ -285,6 +285,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
     onTurn: pkt => onTurn?.(pkt),
     onSyncStatus: info => onSyncStatus?.(info),
     onPauseSync: info => onPauseSync?.(info),
+    onDisconnect: () => { if (inMatch) onDisconnect?.(); },
     onError: err => setMsg(`⚠ ${err}`),
   });
 

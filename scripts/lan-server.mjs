@@ -484,6 +484,17 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
       return;
     }
 
+    if (msg.type === 'matchEnd' && room.status === 'playing') {
+      room.status = 'lobby';
+      room.match = null;
+      for (const s of room.seats) {
+        if (s.kind === 'human' && s.clientId !== room.hostId) s.ready = false;
+      }
+      broadcastRoom(room, { type: 'roomState', room: serializeRoom(room) });
+      broadcastRoomList();
+      return;
+    }
+
     // 以下仅大厅阶段允许修改房间与席位
     if (room.status !== 'lobby') return;
     const isHost = room.hostId === client.id;
