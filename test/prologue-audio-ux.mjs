@@ -131,7 +131,7 @@ test('精简指挥坞折叠开关与序章英文零中文残留', () => {
   assert.ok(html.includes('id="dockProToggle"'), '指挥坞应包含高阶微操折叠开关');
   assert.ok(html.includes('id="dockProLabel"'), '折叠开关应含多语言标签');
   assert.ok(html.includes('data-mission="first_contact"'), '战役选择器应包含序章《破晓突围》');
-  assert.equal((html.match(/class="dock-pro"/g) || []).length, 4, '应将 4 个高阶微操按钮收入折叠组');
+  assert.equal((html.match(/class="dock-pro"/g) || []).length, 5, '应将 5 个高阶微操按钮收入折叠组');
 
   setLang('en');
   try {

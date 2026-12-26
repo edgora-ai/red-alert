@@ -842,6 +842,16 @@ for (const btn of document.querySelectorAll('.mut-btn[data-mut]')) {
 }
 const seedInputEl = document.getElementById('seedInput');
 if (seedInputEl && seedParam > 0) seedInputEl.value = String(seedParam);
+const rollSeedBtn = document.getElementById('rollSeedBtn');
+if (rollSeedBtn) {
+  rollSeedBtn.onclick = () => {
+    const prev = parseInt(seedInputEl?.value || '0', 10) || 0;
+    let rolled = 100000 + Math.floor(Math.random() * 899999);
+    if (rolled === prev) rolled = ((rolled + 7919) % 899999) + 100000;
+    if (seedInputEl) seedInputEl.value = String(rolled);
+    sound?.play?.({ type: 'select' });
+  };
+}
 const copySeedBtn = document.getElementById('copySeedBtn');
 if (copySeedBtn) {
   copySeedBtn.onclick = async () => {

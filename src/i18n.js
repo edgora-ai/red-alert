@@ -96,6 +96,7 @@ export const I18N = {
     mutatorsLabel: '战局规则',
     seedLabel: '战局种子',
     seedPlaceholder: '随机种子',
+    rollSeedBtn: '🎲 随机',
     copySeedBtn: '🔗 复制战局链接',
     mutatorOpts: {
       rich_ore: ['⛏ 富矿×1.5', '全图矿车采矿收益 ×1.50，节奏全面提速'],
@@ -315,6 +316,7 @@ export const I18N = {
     mutatorsLabel: 'MUTATORS',
     seedLabel: 'MAP SEED',
     seedPlaceholder: 'Random Seed',
+    rollSeedBtn: '🎲 ROLL',
     copySeedBtn: '🔗 COPY SEED LINK',
     mutatorOpts: {
       rich_ore: ['⛏ Rich Ore ×1.5', 'All ore harvest yield ×1.50 for faster economy'],
@@ -683,6 +685,11 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   }
   const seedInp = doc.getElementById('seedInput');
   if (seedInp && d.seedPlaceholder) seedInp.placeholder = d.seedPlaceholder;
+  const rollSeedEl = doc.getElementById('rollSeedBtn');
+  if (rollSeedEl) {
+    setText(rollSeedEl, d.rollSeedBtn);
+    rollSeedEl.title = isEn() ? 'Roll a fresh 6-digit deterministic map seed' : '随机生成新的 6 位战局种子';
+  }
   setText(doc.getElementById('copySeedBtn'), d.copySeedBtn);
 
   // Showcase switcher tabs & drag hint
@@ -908,7 +915,7 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setTitle('rpPlayBtn', '播放 / 暂停', 'Play / Pause');
   setTitle('rpSpeedBtn', '切换回放倍速', 'Cycle Replay Speed');
   setTitle('rpTakeoverBtn', '从当前时间点直接接管实战指挥，改写战局结局！', 'Take live command from this exact replay timestamp and rewrite the battle!');
-  setTitle('dockProToggle', '展开 / 收起高阶微操按钮（倒车 / 烟幕 / 散兵 / 巡逻 · 快捷键始终可用）', 'Expand / Collapse Pro Micro Buttons (Reverse / Smoke / Scatter / Patrol)');
+  setTitle('dockProToggle', '展开 / 收起高阶微操按钮（倒车 / 烟幕 / 散兵 / 炮击 / 巡逻 · 快捷键始终可用）', 'Expand / Collapse Pro Micro Buttons (Reverse / Smoke / Scatter / Bombard / Patrol)');
   setTitle('unitSkillBtn', '终极单位主动大招 (W)', 'Hero / Flagship Active Ultimate (W)');
   setTitle('powerBtn0', '指挥官支援技能 1 (F2)', 'Commander Support Power 1 (F2)');
   setTitle('powerBtn1', '指挥官支援技能 2 (F3)', 'Commander Support Power 2 (F3)');
@@ -924,6 +931,7 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
     reverse: ['倒车移动：装甲倒退保持厚重前甲迎敌，免疫 1.45× 侧背暴击 (U)', 'Reverse-Move: Keep front armor facing threat, avoid 1.45× flank crit (U)'],
     smoke: ['战术烟雾弹：展开 6.5s 遮蔽烟幕，隐蔽装甲、打断追踪导弹并减伤 25% (Z)', 'Tactical Smoke: 6.5s screen hides armor, breaks homing missiles & -25% dmg (Z)'],
     scatter: ['经典红警一键散兵：瞬间向四周散开躲避核弹/炮击/重坦碾压 (X)', 'Smart Scatter: Spread out to dodge AoE strikes & heavy crush (X)'],
+    forceFire: ['强制炮击地面：无视视野盲炸烟雾/隐身伏兵/敌方雷场/森林 (Alt+G)', 'Force-Fire Ground: Shell fog/smoke to flush stealth, sweep mines & ignite forests (Alt+G)'],
     retreatRepair: ['一键伤撤：筛选选中残血单位倒车护前甲退回最近修理厂/医院/工程师 (Alt+R)', 'Emergency Retreat: Reverse damaged units to nearest Depot/Hospital/Engineer (Alt+R)'],
     context: ['上下文指令：火炮架设、建筑维修/变卖、基地车展开、卸载/撤离或返回基地', 'Context Command: Siege / Repair / Sell / Deploy MCV / Unload / Home'],
   };

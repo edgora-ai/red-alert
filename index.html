@@ -131,6 +131,7 @@ window.addEventListener('error', () => {
           <span data-i18n="seedLabel">战局种子</span>
           <div class="seed-share-row">
             <input id="seedInput" type="number" min="1" max="999999" placeholder="随机种子" aria-label="战局地图种子">
+            <button id="rollSeedBtn" type="button" class="diff-btn seed-roll-btn" title="随机生成新的 6 位战局种子">🎲 随机</button>
             <button id="copySeedBtn" type="button" class="diff-btn seed-copy-btn">🔗 复制战局链接</button>
           </div>
         </div>
@@ -579,6 +580,10 @@ window.addEventListener('error', () => {
           <button data-cmd="scatter" class="dock-pro" title="经典红警一键散兵：瞬间向四周散开躲避核弹/炮击/重坦碾压 (X)">
             <svg viewBox="0 0 24 24"><path d="M4 4l5 5m11-5-5 5M4 20l5-5m11 5-5-5M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/></svg>
             <span id="dockScatterLabel">散兵<kbd>X</kbd></span>
+          </button>
+          <button data-cmd="forceFire" class="dock-pro" title="强制炮击地面：盲炸烟雾/隐身伏兵/雷场/森林 (Alt+G)">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4v3m0 10v3M4 12h3m10 0h3"/><path d="M9 9l6 6m0-6-6 6"/></svg>
+            <span id="dockForceFireLabel">炮击<kbd>Alt+G</kbd></span>
           </button>
           <button data-cmd="retreatRepair" title="一键伤撤：筛选选中残血单位倒车护前甲退回最近修理厂/医院/工程师 (Alt+R)">
             <svg viewBox="0 0 24 24"><path d="M12 4v6m-3-3h6M5 17l4-4 4 4m-4-4v7m10-7a4 4 0 0 0-4-4"/></svg>
