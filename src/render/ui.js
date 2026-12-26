@@ -415,11 +415,22 @@ export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
   if (e.carriedVeteran) tags.push({ text: en ? `Tour #${e.missionsServed || 2} Vet` : `跨幕王牌·第${e.missionsServed || 2}战` });
   if (e.bossPhase >= 2) tags.push({ text: en ? '☠ Phase 2' : '☠ 二阶段', warn: true });
   if (e.telegraph) tags.push({ text: en ? '⚡ Charging!' : '⚡ 蓄力可打断', warn: true });
-  if ((e.shred || 0) > 0) tags.push({ text: en ? `🔥 Shred +${e.shred * 10}%` : `🔥 破甲 ×${e.shred}`, warn: true });
+  if ((e.shred || 0) >= 3) {
+    tags.push({ text: en ? '🔥 Shred ×3 (+30% · Shatter Ready!)' : '🔥 熔甲 ×3（+30% · 可引爆破甲!）', warn: true });
+  } else if ((e.shred || 0) > 0) {
+    tags.push({ text: en ? `🔥 Shred +${e.shred * 10}%` : `🔥 破甲 ×${e.shred}`, warn: true });
+  }
+  if ((e.cripple || 0) > 0) {
+    const cSec = Math.ceil(e.cripple / TICK_RATE);
+    tags.push({ text: en ? `⚙ Crippled ${cSec}s` : `⚙ 断履减速 ${cSec}s`, warn: true });
+  }
   if ((e.suppressed || 0) > 0) tags.push({ text: en ? '⚠ Pinned' : '⚠ 火力压制', warn: true });
+  if (e.kind === 'building' && e.repairSelf && showInternal) {
+    tags.push({ text: en ? '🔧 Repairing' : '🔧 抢修中' });
+  }
   if (e.kind === 'building' && e.poweredOff && showInternal) {
     tags.push({ text: en ? '⏻ Powered Off' : '⏻ 已断电待机', warn: true });
-  } else if (e.kind === 'building' && e.weapon && world.power?.[e.side]?.low && !(e.stun > 0)) {
+  } else if (e.kind === 'building' && e.weapon && world.power?.[e.side]?.low && !(e.overcharged > 0) && !(e.stun > 0)) {
     tags.push({ text: en ? 'Low Power' : '低电停机', warn: true });
   }
   if (e.repeatLoop && showInternal) tags.push({ text: en ? '∞ Loop' : '∞ 循环造兵' });
@@ -1810,14 +1821,22 @@ export function formatDockMultiStatus(world, sel, en = false) {
   }
   const units = sel.filter(e => e.kind === 'unit');
   const combat = units.filter(u => u.weapon).length;
+  const aaCount = sel.filter(e => !e.dead && e.weapon && WEAPONS[e.weapon]?.canAir).length;
   const wounded = units.filter(u => u.hp <= u.maxHp * 0.5).length;
+  const aaSuffix = combat > 0
+    ? (aaCount > 0
+      ? (en ? ` · AA ${aaCount}` : ` · 防空 ${aaCount}`)
+      : (combat >= 3 ? (en ? ' · No AA' : ' · 无防空') : ''))
+    : '';
   const meta = wounded > 0
-    ? (en ? `Combat ${combat} · Hurt ${wounded} · ${hpPct}%` : `作战 ${combat} · 残血 ${wounded} · ${hpPct}%`)
-    : (en ? `Combat ${combat} · Avg HP ${hpPct}%` : `作战单位 ${combat} · 整体耐久 ${hpPct}%`);
+    ? (en ? `Combat ${combat}${aaSuffix} · Hurt ${wounded} · ${hpPct}%` : `作战 ${combat}${aaSuffix} · 残血 ${wounded} · ${hpPct}%`)
+    : (en ? `Combat ${combat}${aaSuffix} · Avg HP ${hpPct}%` : `作战单位 ${combat}${aaSuffix} · 整体耐久 ${hpPct}%`);
   return {
     title: en ? `SQUAD ×${sel.length}` : `战术编队 ×${sel.length}`,
     meta,
     hpPct,
+    aaCount,
+    wounded,
   };
 }
 
