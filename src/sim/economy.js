@@ -1,6 +1,6 @@
 // 采矿经济（矿车状态机）与电力结算
 
-import { T, ECON } from '../config.js';
+import { T, ECON, UNITS } from '../config.js';
 import { nearestOpen } from './pathfind.js';
 
 function deliverCargo(world, truck) {
@@ -150,8 +150,20 @@ export function updateHarvester(world, u) {
   }
 }
 
+// V267 纯确定性矿车避险威胁收集器（排除未破隐潜行单位，绝不穿雾透视隐身伏击）
+function collectVisibleThreats(world, side) {
+  if (!world || !side) return [];
+  const out = [];
+  for (const e of world.entities.values()) {
+    if (e.dead || !e.weapon || !world.hostile?.(side, e.side)) continue;
+    if (e.kind === 'unit' && UNITS[e.type]?.stealth && !(e.cloak > 0)) continue;
+    out.push(e);
+  }
+  return out;
+}
+
 export function findNearestOre(world, x, y, harvesterId = null, side = null, excludeKey = null) {
-  // V66 采矿车分散防扎堆：统计同阵营其他矿车已锁定的矿格并施加软惩罚，自然铺开采矿不互挤
+  // V66 采矿车分散防扎堆 + V267 威胁感知避险选矿（自动规避有敌军装甲/炮塔蹲守的高危矿格，优先开采安全矿脉）
   let claimed = null;
   if (harvesterId != null && side != null) {
     for (const e of world.entities.values()) {
@@ -163,14 +175,27 @@ export function findNearestOre(world, x, y, harvesterId = null, side = null, exc
       }
     }
   }
+  const threats = side != null ? collectVisibleThreats(world, side) : [];
   let best = null, bestScore = Infinity;
   for (let ty = 0; ty < world.h; ty++) {
     for (let tx = 0; tx < world.w; tx++) {
       const i = ty * world.w + tx;
       if (world.tiles[i] !== T.ORE || world.ore[i] <= 0) continue;
       if (excludeKey && `${tx},${ty}` === excludeKey) continue;
-      let score = (tx + 0.5 - x) ** 2 + (ty + 0.5 - y) ** 2;
+      const ox = tx + 0.5, oy = ty + 0.5;
+      let score = (ox - x) ** 2 + (oy - y) ** 2;
       if (claimed?.has(i)) score += 18;
+      if (threats.length) {
+        let danger = 0;
+        for (const f of threats) {
+          const dx = f.x - ox, dy = f.y - oy;
+          if (dx * dx + dy * dy <= 56.25) { // 7.5 格内敌军武装威胁
+            danger += 360;
+            if (danger >= 1080) break;
+          }
+        }
+        score += danger;
+      }
       if (score < bestScore) { bestScore = score; best = { x: tx, y: ty }; }
     }
   }
@@ -178,7 +203,7 @@ export function findNearestOre(world, x, y, harvesterId = null, side = null, exc
 }
 
 export function findRefinery(world, u) {
-  // V66 多精炼厂负载均衡：已排有友军卸货矿车的精炼厂加轻微拥堵权重，扩张双矿厂自动分流
+  // V66 多精炼厂负载均衡 + V267 受袭精炼厂避险分流（前线分矿厂遭敌军围攻或濒毁时自动改道安全主矿厂卸货）
   const queueLoad = new Map();
   for (const e of world.entities.values()) {
     if (e.kind !== 'unit' || e.dead || e.type !== 'harvester' || e.id === u.id || e.side !== u.side) continue;
@@ -186,11 +211,24 @@ export function findRefinery(world, u) {
       queueLoad.set(e.harvest.refId, (queueLoad.get(e.harvest.refId) || 0) + 1);
     }
   }
+  const threats = collectVisibleThreats(world, u.side);
   let best = null, bestScore = Infinity;
   for (const b of world.entities.values()) {
     if (b.kind !== 'building' || b.side !== u.side || b.dead || b.poweredOff) continue;
     if (!world.buildingDef(b).refinery) continue;
-    const score = (b.x - u.x) ** 2 + (b.y - u.y) ** 2 + (queueLoad.get(b.id) || 0) * 12;
+    let score = (b.x - u.x) ** 2 + (b.y - u.y) ** 2 + (queueLoad.get(b.id) || 0) * 12;
+    if (b.hp < b.maxHp * 0.35) score += 140;
+    if (threats.length) {
+      let siege = 0;
+      for (const f of threats) {
+        const dx = f.x - b.x, dy = f.y - b.y;
+        if (dx * dx + dy * dy <= 56.25) {
+          siege += 420;
+          if (siege >= 1260) break;
+        }
+      }
+      score += siege;
+    }
     if (score < bestScore) { bestScore = score; best = b; }
   }
   return best;
