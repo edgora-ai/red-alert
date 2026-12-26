@@ -645,8 +645,8 @@ export function computeHeroAuraAndSkillRings(world, e, hoverSkillBtn = false, sh
       kind: 'aceAura',
       r: ACE_AURA_RULES.radius,
       color: 0xffd866,
-      op: 0.48,
-      fillOp: 0.032,
+      op: 0.68,
+      fillOp: 0.055,
     });
   }
   if (def?.capture && (showSapperRing || (world.mines || []).some(m => world.hostile(e.side, m.side) && isMineVisibleTo(world, m, e.side) && Math.hypot(m.x - e.x, m.y - e.y) <= 10))) {

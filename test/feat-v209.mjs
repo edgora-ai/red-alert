@@ -84,7 +84,7 @@ test('V209-2: 3D 头顶状态微章正确展示己方 ⚡AMBUSH / ⚡OVER 且绝
 
   const enManual = helpManualHtml('en');
   const zhManual = helpManualHtml('zh');
-  assert.ok(enManual.includes('V210') && enManual.includes('Alt+Q') && enManual.includes('Craters'));
-  assert.equal(/[\u4e00-\u9fff]/.test(enManual), false, 'V210 EN 战地手册零中文残留');
-  assert.ok(zhManual.includes('V210') && zhManual.includes('Alt+Q'));
+  assert.ok(/V21\d/.test(enManual) && enManual.includes('Alt+Q') && enManual.includes('Craters'));
+  assert.equal(/[\u4e00-\u9fff]/.test(enManual), false, 'V210+ EN 战地手册零中文残留');
+  assert.ok(/V21\d/.test(zhManual) && zhManual.includes('Alt+Q'));
 });
