@@ -1243,6 +1243,59 @@ export function computeControlGroupSummary(world, groups, selection, localSide =
   return out;
 }
 
+// V184 纯函数：战术狂热爆发 ([T]) 与超级武器 ([V] 天基离子炮 / 战术核导弹) 军工参数悬停卡（零 DOM 依赖）
+export function buildSurgeTooltipHtml(world, hotkey = 'T', en = false) {
+  const rw = world?.rewards;
+  const pct = Math.max(0, Math.min(100, Math.floor(rw?.surge || 0)));
+  const activeLeft = rw ? Math.max(0, (rw.surgeActiveUntil || 0) - (world?.tickCount || 0)) : 0;
+  const activeSec = Math.ceil(activeLeft / TICK_RATE);
+  const ready = activeLeft <= 0 && pct >= 100;
+  const statusCol = activeSec > 0 ? '#ff944d' : ready ? '#6ef4a8' : '#7ec8f0';
+  const statusTxt = activeSec > 0
+    ? (en ? `🔥 SURGE ACTIVE: ${activeSec}s remaining` : `🔥 狂热爆发中：剩余 ${activeSec}s`)
+    : ready
+      ? (en ? `✓ READY · Click or press [${hotkey}] to unleash army surge!` : `✓ 能量已满 · 点击或按 [${hotkey}] 触发全军狂热！`)
+      : (en ? `Charge ${pct}% · Earn kills & captures to fill Surge` : `充能 ${pct}% · 击杀敌军与占领据点加速充能`);
+  return `<div class="tt-head"><span class="tt-name">${en ? '🔥 TACTICAL SURGE' : '🔥 战术狂热爆发'}</span><span class="tt-cost">[${hotkey}]</span></div>`
+    + `<div class="tt-tags"><span>${en ? 'Overclock 10s' : '全军超频 10s'}</span><span>${en ? 'Heal +22%' : '急救 +22%'}</span><span>${en ? '100% Shield' : '满盾恢复'}</span><span>+$400</span></div>`
+    + `<div class="tt-bars"><div class="tt-bar"><span>${en ? 'CHG' : '能量'}</span><i><b class="${ready || activeSec > 0 ? 'dmg' : 'rng'}" style="width:${Math.max(4, activeSec > 0 ? 100 : pct)}%"></b></i><em>${activeSec > 0 ? `${activeSec}s` : `${pct}%`}</em></div></div>`
+    + `<div class="tt-note">${en ? 'Overclocks all combat units for 10s, restores +22% HP & full energy shields, and awards +$400 instant war funds.' : '令全军作战单位超频 10 秒、全员急救 +22% 耐久与满额能量护盾，并立刻入账 +$400 军费。'}</div>`
+    + `<div class="tt-sub" style="color:${statusCol}">${statusTxt}</div>`;
+}
+
+export function buildSuperweaponTooltipHtml(world, hotkey = 'V', en = false) {
+  if (!world) return '';
+  const me = world.localSide;
+  const isNuke = world.sides?.[me]?.faction === 'enemy';
+  const uplink = hasTechUplink(world, me);
+  const baseCd = Math.round((ECON.super.cooldown || 5400) / TICK_RATE);
+  const effCd = uplink ? Math.round(baseCd * 0.8) : baseCd;
+  const cdSec = Math.ceil((world.superCd?.[me] ?? 0) / TICK_RATE);
+  const ready = cdSec <= 0;
+  const mm = String(Math.floor(cdSec / 60)).padStart(2, '0');
+  const ss = String(cdSec % 60).padStart(2, '0');
+  const name = isNuke ? (en ? '☢ TACTICAL NUKE' : '☢ 战术核导弹') : (en ? '⚡ ION CANNON' : '⚡ 天基离子炮');
+  const tags = [
+    `⏱ CD ${effCd}s${uplink ? ' (-20%)' : ''}`,
+    `${en ? 'DMG' : '中心伤'} ${ECON.super.dmg}`,
+    `${en ? 'Radius' : '半径'} ${ECON.super.radius}t`,
+    isNuke
+      ? (en ? `Fallout 12s (${ECON.nukeFallout.dps}/s)` : `辐射 12s (${ECON.nukeFallout.dps}/s)`)
+      : (en ? 'EMP Disable + Shield Wipe' : 'EMP 瘫痪 + 清盾'),
+  ];
+  const note = isNuke
+    ? (en ? 'Launches an ICBM warhead creating a massive shockwave and 12s radioactive fallout zone (4.4t radius).' : '发射战术核弹引爆蘑菇云巨爆，并留下持续 12 秒的 4.4 格高危辐射沾染区。')
+    : (en ? 'Converges 8 orbital laser beams into a precision plasma pillar with heavy armor damage & EMP disruption.' : '汇聚 8 束天顶激光轰击目标区，造成毁灭性能量穿甲与范围 EMP 瘫痪。');
+  const statusCol = ready ? '#6ef4a8' : '#ffbe4d';
+  const statusTxt = ready
+    ? (en ? `✓ READY · Click or press [${hotkey}] then target map/minimap` : `✓ 充能完毕 · 点击或按 [${hotkey}] 在地图/小地图选点发射`)
+    : (en ? `⏳ Charging: ${mm}:${ss} remaining` : `⏳ 充能倒计时：剩余 ${mm}:${ss}`);
+  return `<div class="tt-head"><span class="tt-name">${name}</span><span class="tt-cost">[${hotkey}]</span></div>`
+    + `<div class="tt-tags">${tags.map(t => `<span>${t}</span>`).join('')}</div>`
+    + `<div class="tt-note">${note}</div>`
+    + `<div class="tt-sub" style="color:${statusCol}">${statusTxt}</div>`;
+}
+
 // V183 纯函数：指挥官支援技 (F2/F3/F4) 军工参数悬停卡（含半径/伤害/瘫痪/持续/卫星站 -20% 冷却与实时就绪态，零 DOM 依赖）
 export function buildCmdPowerTooltipHtml(world, rawPower, en = false) {
   if (!rawPower) return '';
@@ -2359,11 +2412,20 @@ export class UI {
     }
 
     if (this.el.surgeBtn) {
+      this.el.surgeBtn.removeAttribute?.('title');
       this.el.surgeBtn.onclick = () => {
         if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
         this.game.userPlay = true;
         this.world.issueCommand(this.world.localSide, { type: 'surge' });
       };
+      this.el.surgeBtn.onmouseenter = ev => {
+        if (!this.el.tooltip) return;
+        this.el.tooltip.innerHTML = buildSurgeTooltipHtml(this.world, keyLabel(this.game.keybinds || DEFAULT_KEYBINDS, 'surge'), isEn());
+        this.el.tooltip.classList.remove('hidden');
+        this.moveTip(ev);
+      };
+      this.el.surgeBtn.onmousemove = ev => this.moveTip(ev);
+      this.el.surgeBtn.onmouseleave = () => this.hideTip();
     }
     if (this.el.nextWaveBtn) {
       this.el.nextWaveBtn.onclick = () => {
@@ -2375,11 +2437,20 @@ export class UI {
 
     // 超级武器按钮（旧缓存页面可能没有该元素：缺失时跳过，不影响其他功能）
     if (this.el.superBtn) {
+      this.el.superBtn.removeAttribute?.('title');
       this.el.superBtn.onclick = () => {
         if ((this.world.superCd[this.world.localSide] ?? 0) > 0) return;
         this.game.userPlay = true;
         this.superCb?.();
       };
+      this.el.superBtn.onmouseenter = ev => {
+        if (!this.el.tooltip) return;
+        this.el.tooltip.innerHTML = buildSuperweaponTooltipHtml(this.world, keyLabel(this.game.keybinds || DEFAULT_KEYBINDS, 'superweapon'), isEn());
+        this.el.tooltip.classList.remove('hidden');
+        this.moveTip(ev);
+      };
+      this.el.superBtn.onmousemove = ev => this.moveTip(ev);
+      this.el.superBtn.onmouseleave = () => this.hideTip();
     }
 
     document.querySelectorAll('.tab').forEach(btn => {
@@ -3277,9 +3348,8 @@ export class UI {
           this.el.superLabel.textContent = isEn() ? (isNuke ? 'Tactical Nuke' : 'Ion Cannon') : (isNuke ? '战术核导弹' : '天基离子炮');
         }
         this.el.superBtn.classList.toggle('is-nuke', isNuke);
-        this.el.superBtn.title = isEn()
-          ? (isNuke ? `Tactical Nuke (${swKey}): Mushroom blast + 12s fallout` : `Ion Cannon (${swKey}): Orbital laser convergence + EMP`)
-          : (isNuke ? `战术核导弹（${swKey}）：3D 核爆蘑菇云 + 12 秒辐射沾染区` : `天基离子炮（${swKey}）：8 束天顶激光汇聚 + 离子巨柱 + EMP 瘫痪`);
+        this.el.superBtn.removeAttribute?.('title');
+        this.el.superBtn.setAttribute?.('aria-label', isEn() ? (isNuke ? `Tactical Nuke (${swKey})` : `Ion Cannon (${swKey})`) : (isNuke ? `战术核导弹 (${swKey})` : `天基离子炮 (${swKey})`));
         this.el.superCd.textContent = cd > 0 ? `${Math.ceil(cd / 30)}s` : (isEn() ? `READY · ${swKey}` : `就绪 · ${swKey}`);
         this.el.superBtn.classList.toggle('ready', cd <= 0);
       }
