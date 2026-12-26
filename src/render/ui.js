@@ -907,6 +907,7 @@ export class UI {
       nextWaveBtn: document.getElementById('nextWaveBtn'),
       survPerks: document.getElementById('survPerks'),
       watchReplayBtn: document.getElementById('watchReplayBtn'),
+      rewindTurnBtn: document.getElementById('rewindTurnBtn'),
       copyReplayBtn: document.getElementById('copyReplayBtn'),
       exportPosterBtn: document.getElementById('exportPosterBtn'),
       dockUnit: document.getElementById('dockUnit'),
@@ -2333,6 +2334,18 @@ export class UI {
         this.el.nextMissionBtn.textContent = en
           ? `NEXT ACT · ${locText(nm.act)} ${locText(nm.name)} →`
           : `进入下一幕 · ${nm.act}《${nm.name}》 →`;
+      }
+    }
+    if (this.el.rewindTurnBtn) {
+      const rw = (!w.observing && !w.replaying && !this.game.isLan) ? this.game.getRewindTurningPointInfo?.() : null;
+      this.el.rewindTurnBtn.hidden = !rw;
+      if (rw) {
+        this.el.rewindTurnBtn.textContent = en
+          ? `⚡ REWIND & RETRY (${rw.clock})`
+          : `⚡ 回到转折点重战 (${rw.clock})`;
+        this.el.rewindTurnBtn.title = en
+          ? 'Jump 10s before the turning point and take command live [R]'
+          : '一键回溯至战局转折点前 10 秒并立即接管实战 [R]';
       }
     }
     this.el.statsGrid.innerHTML = resultTable(w, this.debriefMetric || 'army');

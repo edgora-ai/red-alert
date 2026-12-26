@@ -1000,13 +1000,21 @@
   background: linear-gradient(180deg, rgba(8, 19, 32, 0.82), rgba(7, 17, 29, 0.98) 26%);
   border-top: 1px solid rgba(94, 186, 232, 0.24);
 }
-#nextMissionBtn, #restartBtn, #backBtn, #watchReplayBtn, #copyReplayBtn, #exportPosterBtn {
+#nextMissionBtn, #rewindTurnBtn, #restartBtn, #backBtn, #watchReplayBtn, #copyReplayBtn, #exportPosterBtn {
   font-family: var(--font-display);
   font-weight: 700;
   white-space: nowrap;
   clip-path: var(--chamfer-sm);
   cursor: pointer;
 }
+#rewindTurnBtn {
+  padding: 8px 14px; font-size: 13px; letter-spacing: 0.04em; border: none;
+  color: #16181d;
+  background: linear-gradient(110deg, #ffcb52, #ff7f2a);
+  box-shadow: 0 0 18px rgba(255, 168, 48, 0.34);
+}
+#rewindTurnBtn:hover { filter: brightness(1.12); }
+#rewindTurnBtn[hidden] { display: none; }
 #nextMissionBtn {
   padding: 8px 16px; font-size: 13px; letter-spacing: 0.06em; border: none;
   color: #16181d;

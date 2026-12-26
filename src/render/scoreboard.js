@@ -205,6 +205,44 @@ export function buildTimelineSeries(world, myTeamId, rivalTeamId, metric = 'army
   return { metric: key, points, maxT, maxVal, myPeak, rivalPeak, turningPoint };
 }
 
+// V113: 计算战后「⚡ 回到转折点重战」的精准回溯帧（默认回溯至转折点前 leadSeconds 秒，避免落入终局已分胜负帧）
+export function computeTurningPointRewindTick(world, replay = null, leadSeconds = 10) {
+  const endTick = Math.max(0, Math.round(Number(replay?.endTick ?? world?.tickCount ?? 0)));
+  if (endTick < TICK_RATE) return null;
+  const me = world?.localSide;
+  const myTeamId = world?.teamOf?.(me) ?? world?.sides?.[me]?.team ?? 1;
+  let rivalTeamId = null;
+  if (Array.isArray(world?.teams)) {
+    rivalTeamId = world.teams.find(t => t !== myTeamId) ?? null;
+  }
+  if (rivalTeamId == null && world?.sides) {
+    for (const s of Object.values(world.sides)) {
+      if (s && s.team !== myTeamId) { rivalTeamId = s.team; break; }
+    }
+  }
+  const series = (myTeamId != null && rivalTeamId != null)
+    ? buildTimelineSeries(world, myTeamId, rivalTeamId, 'army')
+    : null;
+  const leadTicks = Math.max(0, Math.round(leadSeconds * TICK_RATE));
+  let rawTick;
+  let source;
+  let turnSec;
+  if (series?.turningPoint && Number.isFinite(series.turningPoint.t)) {
+    turnSec = Math.max(0, Math.round(series.turningPoint.t));
+    rawTick = Math.round(series.turningPoint.t * TICK_RATE) - leadTicks;
+    source = 'turningPoint';
+  } else {
+    rawTick = Math.round(endTick * 0.55) - leadTicks;
+    turnSec = Math.round((endTick * 0.55) / TICK_RATE);
+    source = 'midpoint';
+  }
+  const maxSafeTick = Math.max(0, endTick - Math.min(TICK_RATE * 2, Math.floor(endTick * 0.25)));
+  const tick = Math.max(0, Math.min(maxSafeTick, rawTick));
+  const sec = Math.floor(tick / TICK_RATE);
+  const clockStr = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+  return { tick, sec, clock: clockStr, turnSec, source, endTick };
+}
+
 // PR #34 + V90 战后商业级多维度交互 SVG 曲线图（支持军力 / 采矿经济 / 击毁价值即时切换 + 转折点菱形标注）
 export function buildTimelineChartHtml(world, myTeam, rivalTeam, en = isEn(), metric = 'army') {
   const samples = world?.timeline;

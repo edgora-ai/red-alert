@@ -61,6 +61,7 @@ export const I18N = {
     importReplayBtn: '播放分享码',
     replayCodePlaceholder: '粘贴 FW1:... 战局录像分享码',
     watchReplayBtn: '🎬 观看本局回放',
+    rewindTurnBtn: '⚡ 回到转折点重战',
     copyReplayBtn: '📋 复制录像码',
     exportPosterBtn: '📸 导出战报图',
     rpActionBtn: '⚔ 跳至激战',
@@ -275,6 +276,7 @@ export const I18N = {
     importReplayBtn: 'LOAD CODE',
     replayCodePlaceholder: 'Paste FW1:... replay share code',
     watchReplayBtn: '🎬 WATCH REPLAY',
+    rewindTurnBtn: '⚡ REWIND TURNING POINT',
     copyReplayBtn: '📋 COPY CODE',
     exportPosterBtn: '📸 EXPORT PNG',
     rpActionBtn: '⚔ ACTION',
@@ -779,6 +781,7 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   const rcInp = doc.getElementById('replayCodeInput');
   if (rcInp) rcInp.placeholder = d.replayCodePlaceholder;
   setText(doc.getElementById('watchReplayBtn'), d.watchReplayBtn);
+  setText(doc.getElementById('rewindTurnBtn'), d.rewindTurnBtn);
   setText(doc.getElementById('copyReplayBtn'), d.copyReplayBtn);
   setText(doc.getElementById('exportPosterBtn'), d.exportPosterBtn);
   setText(doc.getElementById('prologueSpotTag'), d.prologueSpotTag);
