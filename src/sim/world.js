@@ -26,6 +26,7 @@ import {
 import { computeFormationSlots } from './formation.js';
 import {
   canUnitGarrison, canUnitEmbark, evacuateGarrison, unloadTransport,
+  isNearLandShore, findNearestShoreTile,
   updateGarrisonAndTransportOrder, updateGarrisonFire,
 } from './garrison.js';
 import {
@@ -466,6 +467,7 @@ export class World {
       case 'toggleHoldFire': return this.cmdToggleHoldFire(side, cmd.ids);
       case 'escort': return this.cmdEscort(side, cmd.ids, cmd.targetId, cmd.queued);
       case 'deploy': return this.cmdDeploy(side, cmd.ids);
+      case 'unloadAt': return this.cmdUnloadAt(side, cmd.ids, cmd.x, cmd.y, !!cmd.queued);
       case 'stop': return this.cmdStop(side, cmd.ids);
       case 'rally': return cmd.clear ? this.cmdClearRally(side, cmd.id) : this.cmdRally(side, cmd.id, cmd.x, cmd.y, !!cmd.attackMove, cmd.followId ?? null, !!cmd.oreRally);
       case 'clearRally': return this.cmdClearRally(side, cmd.id);
@@ -1410,7 +1412,22 @@ export class World {
         continue;
       }
       if (u.kind === 'unit' && u.cargo?.length) {
-        unloadTransport(this, side, u, false);
+        if (isNearLandShore(this, u.x, u.y, 2)) {
+          unloadTransport(this, side, u, false);
+        } else {
+          const shore = findNearestShoreTile(this, u.x, u.y, 24);
+          if (shore) {
+            u.oq = [];
+            u.order = { type: 'unloadAt', x: shore.x, y: shore.y };
+            this.setPath(u, shore.x, shore.y);
+            if (side === this.humanSide) {
+              this.messages.push({ side, text: '🚤 两栖登陆艇正自动驶向最近海岸抢滩卸载！', ttl: 105 });
+              this.events.push({ type: 'move', heavy: true });
+            }
+          } else {
+            unloadTransport(this, side, u, false);
+          }
+        }
         continue;
       }
       // V133 采矿车载矿时按 [D] 立即中断采矿奔赴最近在线精炼厂卸矿变现
@@ -1494,6 +1511,27 @@ export class World {
       u.path = null; u.targetId = null;
       if (u.type === 'harvester') u.order = { type: 'harvest' };
     }
+  }
+
+  // V163 指定海滩坐标自动抢滩卸载（到达近岸即刻自动放下全部载员）
+  cmdUnloadAt(side, ids, x, y, queued = false) {
+    const gx = clamp(x, 1, this.w - 1), gy = clamp(y, 1, this.h - 1);
+    const shore = isNearLandShore(this, gx, gy, 1) ? { x: gx, y: gy } : findNearestShoreTile(this, gx, gy, 16);
+    if (!shore) return false;
+    let any = false;
+    for (const id of ids || []) {
+      const u = this.entities.get(id);
+      if (!u || u.dead || u.kind !== 'unit' || u.side !== side || !u.cargo?.length) continue;
+      if (queued && u.order && u.order.type !== 'idle') {
+        this.queueOrder(u, { type: 'unloadAt', x: shore.x, y: shore.y });
+      } else {
+        u.oq = [];
+        u.order = { type: 'unloadAt', x: shore.x, y: shore.y };
+        this.setPath(u, shore.x, shore.y);
+      }
+      any = true;
+    }
+    return any;
   }
 
   cmdClearRally(side, id) {

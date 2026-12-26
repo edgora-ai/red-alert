@@ -213,6 +213,27 @@ export function isNearLandShore(world, x, y, radius = 2) {
   return false;
 }
 
+// V163 螺旋查找离指定坐标最近的可登陆岸边格（确定性、零随机，供深水按 D 自动抢滩卸载使用）
+export function findNearestShoreTile(world, x, y, maxRadius = 24) {
+  const tx0 = Math.floor(x), ty0 = Math.floor(y);
+  let best = null, bestD2 = Infinity;
+  for (let r = 1; r <= maxRadius; r++) {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+        const nx = tx0 + dx, ny = ty0 + dy;
+        if (!world.inBounds(nx, ny)) continue;
+        if (!world.isBlocked(nx, ny, false)) {
+          const d2 = (nx + 0.5 - x) ** 2 + (ny + 0.5 - y) ** 2;
+          if (d2 < bestD2) { bestD2 = d2; best = { x: nx + 0.5, y: ny + 0.5 }; }
+        }
+      }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
 export function unloadTransport(world, side, t, killed = false) {
   if (!t || t.kind !== 'unit' || !t.cargo?.length) return false;
   if (!killed && side && t.side !== side) return false;
@@ -297,6 +318,26 @@ export function updateGarrisonAndTransportOrder(world, u) {
     if ((!u.path || (u.repathCd = (u.repathCd || 0) - 1) <= 0)) {
       u.repathCd = 15;
       world.setPath(u, t.x, t.y);
+    }
+    return true;
+  }
+  if (o.type === 'unloadAt') {
+    if (!u.cargo?.length) {
+      u.path = null;
+      world.arriveAdvance(u);
+      return true;
+    }
+    const nearGoal = dist(u.x, u.y, o.x, o.y) <= 2.4;
+    const pathDone = !u.path || u.pathi >= u.path.length;
+    if (isNearLandShore(world, u.x, u.y, 2) && (nearGoal || pathDone)) {
+      u.path = null;
+      unloadTransport(world, u.side, u, false);
+      world.arriveAdvance(u);
+      return true;
+    }
+    if (pathDone && (u.repathCd = (u.repathCd || 0) - 1) <= 0) {
+      u.repathCd = 12;
+      world.setPath(u, o.x, o.y);
     }
     return true;
   }

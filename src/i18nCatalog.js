@@ -166,6 +166,7 @@ export const EN_STANCES = {
   forceFire: '💣 Bombarding',
   reverse: '⏪ Reverse',
   hijack: '⚡ Hijacking',
+  unloadAt: '🚤 Beach Landing',
 };
 
 export const EN_ARMOR = { light: 'Light', heavy: 'Heavy', air: 'Air', building: 'Structure' };
@@ -404,6 +405,7 @@ export const EN_TEXT_MAP = {
   '被动光环：周围友军减伤 15% · [W] 高压磁暴风暴': 'Aura: Allies within 5.5 tiles -15% Damage Taken · [W] Tesla Storm',
   '🏰 堡垒已驻防!': '🏰 BUNKER GARRISONED!',
   '请驶近陆地海岸再卸载部队': 'Move closer to land shore before unloading!',
+  '🚤 两栖登陆艇正自动驶向最近海岸抢滩卸载！': '🚤 Hovercraft auto-routing to nearest shore for beach landing!',
   '⚡ 超导破甲!': '⚡ SUPERCONDUCT SHATTER!',
   '💨 战术烟幕!': '💨 TACTICAL SMOKE!',
   '🔥 森林起火！烧穿开辟通路': '🔥 FOREST ABLAZE! CARVING NEW CORRIDOR',
