@@ -30,6 +30,7 @@ export function classifyStrategicRole(e) {
   if (e.type === 'mcv') return 'hq';
   if (e.isBoss || HERO_TYPES.has(e.type)) return 'hero';
   const def = UNITS[e.type];
+  if ((def?.transportCap || 0) > 0) return 'transport';
   if (def?.fly) return 'air';
   if (AA_TYPES.has(e.type)) return 'aa';
   if (ARTY_TYPES.has(e.type)) return 'arty';
@@ -38,7 +39,7 @@ export function classifyStrategicRole(e) {
   return 'heavy';
 }
 
-function drawRoleGlyph(c, role, color, selected, offline = false, flagship = false) {
+function drawRoleGlyph(c, role, color, selected, offline = false, flagship = false, onHold = false, loaded = false) {
   const S = 64, cx = 32, cy = 32;
   c.clearRect(0, 0, S, S);
   // 选中态外发光白金框
@@ -86,6 +87,9 @@ function drawRoleGlyph(c, role, color, selected, offline = false, flagship = fal
     c.closePath();
   } else if (role === 'turret') {
     c.moveTo(cx, 10); c.lineTo(52, 22); c.lineTo(52, 46); c.lineTo(12, 46); c.lineTo(12, 22); c.closePath();
+  } else if (role === 'transport') {
+    // V165 两栖气垫登陆艇 NATO 舰艇船体轮廓（梯形船身）
+    c.moveTo(10, 24); c.lineTo(54, 24); c.lineTo(47, 46); c.lineTo(17, 46); c.closePath();
   } else {
     c.arc(cx, cy, 21, 0, Math.PI * 2);
   }
@@ -144,6 +148,14 @@ function drawRoleGlyph(c, role, color, selected, offline = false, flagship = fal
     c.moveTo(cx, 20); c.lineTo(cx, 40);
     c.moveTo(22, 30); c.lineTo(42, 30);
     c.stroke();
+  } else if (role === 'transport') {
+    // 舰桥竖标 + 载员时点亮青蓝实心货舱块
+    c.fillStyle = loaded ? '#68f2ff' : '#d6f4ff';
+    c.fillRect(cx - 10, 30, 20, 9);
+    if (loaded) {
+      c.fillStyle = '#ffffff';
+      c.fillRect(cx - 5, 32, 10, 5);
+    }
   }
   if (offline) {
     c.strokeStyle = '#ffad38';
@@ -151,6 +163,11 @@ function drawRoleGlyph(c, role, color, selected, offline = false, flagship = fal
     c.beginPath();
     c.moveTo(14, 50); c.lineTo(50, 14);
     c.stroke();
+  } else if (onHold) {
+    // V165 生产暂挂双竖琥珀标记（ON HOLD）
+    c.fillStyle = '#ffd166';
+    c.fillRect(cx - 8, cy - 11, 5, 22);
+    c.fillRect(cx + 3, cy - 11, 5, 22);
   }
   c.restore();
 }
@@ -167,14 +184,14 @@ export class StrategicIconOverlay {
     this.activeCount = 0;
   }
 
-  getTexture(role, color, selected, offline = false, flagship = false) {
-    const key = `${role}|${color}|${selected ? 1 : 0}|${offline ? 1 : 0}|${flagship ? 1 : 0}`;
+  getTexture(role, color, selected, offline = false, flagship = false, onHold = false, loaded = false) {
+    const key = `${role}|${color}|${selected ? 1 : 0}|${offline ? 1 : 0}|${flagship ? 1 : 0}|${onHold ? 1 : 0}|${loaded ? 1 : 0}`;
     const hit = this.texCache.get(key);
     if (hit) return hit;
     if (typeof document === 'undefined') return null;
     const cv = document.createElement('canvas');
     cv.width = cv.height = 64;
-    drawRoleGlyph(cv.getContext('2d'), role, color, selected, offline, flagship);
+    drawRoleGlyph(cv.getContext('2d'), role, color, selected, offline, flagship, onHold, loaded);
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.userData.shared = true;
@@ -219,9 +236,12 @@ export class StrategicIconOverlay {
       const paint = world.paint(e.side);
       const color = SIDE_COLORS[paint] || '#5ceeff';
       const selected = !!(selSet && selSet.has(e.id));
-      const offline = !!(e.kind === 'building' && e.poweredOff && !world.hostile(world.localSide, e.side));
+      const showFriendlyState = !!(world.observing || world.replaying || !world.hostile(world.localSide, e.side));
+      const offline = !!(e.kind === 'building' && e.poweredOff && showFriendlyState);
+      const onHold = !!(e.kind === 'building' && e.prodPaused && !e.poweredOff && showFriendlyState);
+      const loaded = !!(role === 'transport' && (e.cargo?.length || 0) > 0 && showFriendlyState);
       const flagship = e.kind === 'unit' && FLAG_AIR_TYPES.has(e.type);
-      const tex = this.getTexture(role, color, selected, offline, flagship);
+      const tex = this.getTexture(role, color, selected, offline, flagship, onHold, loaded);
       let sp = this.pool[used];
       if (!sp) {
         const mat = new THREE.SpriteMaterial({

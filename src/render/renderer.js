@@ -60,7 +60,7 @@ export { SIDE_COLORS };
 // V59 指令航线坐标与语义配色纯函数（与 syncQueueLines 共享，确保所有微操/劫车/倒车/修桥/驻防指令均有清晰可读航线）
 export function resolveOrderVisualPoint(world, o) {
   if (!o) return null;
-  if (o.type === 'move' || o.type === 'attackmove' || o.type === 'reverse' || o.type === 'forceFire') {
+  if (o.type === 'move' || o.type === 'attackmove' || o.type === 'reverse' || o.type === 'forceFire' || o.type === 'unloadAt') {
     return Number.isFinite(o.x) && Number.isFinite(o.y) ? { x: o.x, y: o.y } : null;
   }
   if (o.type === 'patrol') return { x: o.leg ? o.x2 : o.x1, y: o.leg ? o.y2 : o.y1 };
@@ -84,7 +84,7 @@ export function resolveOrderLineStyle(o) {
   if (ot === 'reverse' || (ot === 'move' && o.reverse)) return 'reverse';
   if (ot === 'fieldRepair') return 'repair';
   if (ot === 'patrol' || ot === 'escort') return 'patrol';
-  if (ot === 'capture' || ot === 'hijack' || ot === 'garrison' || ot === 'embark' || ot === 'repairBridge') return 'special';
+  if (ot === 'capture' || ot === 'hijack' || ot === 'garrison' || ot === 'embark' || ot === 'repairBridge' || ot === 'unloadAt') return 'special';
   return 'move';
 }
 

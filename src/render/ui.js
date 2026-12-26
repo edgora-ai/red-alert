@@ -923,6 +923,26 @@ export function buildEconomyTooltipHtml(world, en = false) {
     + `<div class="tt-sub" style="color:${idleHarvs > 0 || (!world.rift && !harvs.length) ? '#ffbe4d' : '#8ec4e2'}">${warnHarv}</div>`;
 }
 
+// V164 纯函数：计算单位/建筑/科技在当前电力、多产线并行加速（+35%/座，上限170%）与极速军工变异下的实时有效建造秒数
+export function computeEffectiveBuildTimeSec(world, side, item) {
+  const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
+  if (!def || !def.buildTime) return null;
+  const baseSec = def.buildTime;
+  if (!world || !side) return { baseSec, effSec: baseSec, rate: 1, lowPower: false, lines: 1 };
+  const lowPower = !!world.power?.[side]?.low;
+  let rate = lowPower ? 0.5 : 1;
+  const prodType = def.producer ?? (UNITS[item] ? null : 'yard');
+  let lines = 1;
+  if (prodType === 'barracks' || prodType === 'factory') {
+    const cnt = world.buildingsOf(side).filter(b => b.type === prodType && !b.dead && !b.poweredOff).length;
+    lines = Math.max(1, cnt);
+    rate *= Math.min(ECON.prodSpeed.cap, 1 + (lines - 1) * ECON.prodSpeed.bonus);
+  }
+  rate *= (world.prodSpeedMul || 1);
+  const effSec = Math.max(0.5, Math.round((baseSec / Math.max(0.1, rate)) * 10) / 10);
+  return { baseSec, effSec, rate: Math.round(rate * 100) / 100, lowPower, lines };
+}
+
 // 队列项/实体查定义：科技研发项不在 UNITS/BUILDINGS 里，必须兜底 UPGRADES（否则选中信息崩）
 function defOfItem(item) { return UNITS[item] || BUILDINGS[item] || UPGRADES[item]; }
 
@@ -2424,9 +2444,13 @@ export class UI {
     const queueHint = !UPGRADES[item]
       ? `<div class="tt-sub">${en ? 'Shift+Click: Queue ×5 · Right-click: Cancel (Shift ×5)' : 'Shift+左键排产 ×5 · 右键取消（Shift 批量撤 ×5）'}</div>`
       : '';
+    const bt = computeEffectiveBuildTimeSec(this.world, me, item);
+    const timeTag = bt && Math.abs(bt.rate - 1) >= 0.05
+      ? `<span style="color:${bt.rate > 1 ? '#5effb8' : '#ffbe4d'}">⏱ ${bt.effSec}s (${bt.rate > 1 ? `⚡×${bt.rate}` : `⚠ ×${bt.rate}`})</span>`
+      : `<span>⏱ ${def.buildTime}s</span>`;
     this.el.tooltip.innerHTML =
       `<div class="tt-head"><span class="tt-name">${itemName}</span>${costHtml}</div>` +
-      `<div class="tt-tags"><span>⏱ ${def.buildTime}s</span>${tags.map(t => `<span>${t}</span>`).join('')}</div>` +
+      `<div class="tt-tags">${timeTag}${tags.map(t => `<span>${t}</span>`).join('')}</div>` +
       (bars.length ? `<div class="tt-bars">${bars.join('')}</div>` : '') +
       notes.map(n => `<div class="tt-note">${n}</div>`).join('') +
       prereq + queueHint;
