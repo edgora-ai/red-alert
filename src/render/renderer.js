@@ -4,7 +4,7 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { T, TICK_RATE, UNITS, BUILDINGS, UPGRADES, WEAPONS, ECON, POWERS, TERRAIN_RULES, buildTicks } from '../config.js';
 import { getLang } from '../i18n.js';
-import { visibleToPlayer, hasFullVision, isMirageDisguisedTree, isStealthDetectedBySide } from '../sim/visibility.js';
+import { visibleToPlayer, hasFullVision, isMirageDisguisedTree } from '../sim/visibility.js';
 import { effectiveRange } from '../sim/combat.js';
 import { entityOnHighGround } from '../sim/terrainOps.js';
 import { cargoUsed } from '../sim/garrison.js';
@@ -402,15 +402,20 @@ export function computeParachuteDropPose(progress, groundY = 0) {
   };
 }
 
-// V247: 己方/友军潜行单位（幻影坦克/幽灵狙击手）是否已被敌方反隐侦测或卫星扫描识破（绝不泄露敌军潜行态）
+// V247: 己方/友军潜行单位（幻影坦克/幽灵狙击手）是否正遭敌方反隐侦测或卫星扫描识破（绝不泄露敌军潜行态；区分自身安全区开火破隐）
 export function isFriendlyStealthExposed(w, e) {
   if (!w || !e || e.dead || e.kind !== 'unit' || !UNITS[e.type]?.stealth) return false;
-  if ((e.cloak || 0) > 0) return false; // 刚开火主动破隐态无需重复提示「被识破」
   const canSee = !!(w.spectating || w.replaying || (w.allied ? w.allied(w.localSide, e.side) : e.side === w.localSide));
   if (!canSee) return false;
-  for (const sid of (w.sideIds || Object.keys(w.sides || {}))) {
-    if (!w.hostile(e.side, sid)) continue;
-    if (isStealthDetectedBySide(w, e, sid)) return true;
+  // 仅当受到敌方外部反隐源（敌方卫星扫描覆盖 或 敌方单位近距 <= ECON.cloak.near 反隐）时判定为 EXPOSED；
+  // 即使敌方扫描已触发 updateScans 将 e.cloak 置为 18 仍保持告警，而己方在安全区单纯开火破隐不会误报。
+  for (const sc of w.scans || []) {
+    if (w.hostile(e.side, sc.side) && Math.hypot(e.x - sc.x, e.y - sc.y) <= sc.r) return true;
+  }
+  const near = ECON.cloak?.near ?? 2.6;
+  for (const u of w.entities?.values?.() || []) {
+    if (u.dead || !w.hostile(e.side, u.side)) continue;
+    if (Math.hypot(u.x - e.x, u.y - e.y) <= near) return true;
   }
   return false;
 }
@@ -2797,8 +2802,13 @@ export class Renderer {
           const bob = Math.sin(this.animTime * 4.2 + e.id * 1.1) * 0.035;
           rec.stanceIcon.visible = true;
           rec.stanceIcon.scale.set(0.44, 0.44, 1);
-          // 居于血条与状态微章右侧边缘，绝不与 🔇HOLD 芯片或血条堆叠遮挡
-          rec.stanceIcon.position.set(Math.max(0.76, rec.r * 0.94), rec.topY + (barShown ? 0.58 : 0.46) + bob, 0);
+          // 居于屏幕右侧血条外缘（逆旋转消除单位朝向影响，始终与左上翼 EXPOSED 眼对称且绝不与血条/单位身体撞车）
+          const ceR = this.cam3?.matrixWorld?.elements;
+          const offR = Math.max(0.76, rec.r * 0.94);
+          const wxR = (ceR ? ceR[0] : 1) * offR, wzR = (ceR ? ceR[2] : 0) * offR;
+          const ryR = rec.group.rotation.y || 0;
+          const cosR = Math.cos(ryR), sinR = Math.sin(ryR);
+          rec.stanceIcon.position.set(wxR * cosR - wzR * sinR, rec.topY + (barShown ? 0.58 : 0.46) + bob, wxR * sinR + wzR * cosR);
           rec.stanceIcon.material.opacity = stBadge === 'holdFire'
             ? (0.84 + 0.16 * Math.sin(this.animTime * 5.2 + e.id))
             : 0.90;
@@ -2902,8 +2912,10 @@ export class Renderer {
             });
           }
         }
-        // PR #40 友方/观战潜伏光学隐形识别环（3 段弧形青蓝光学波纹，一眼区分伪装树幻影坦克与狙击手隐身态，敌方不可见）
-        const showStealth = cloaked && (w.spectating || w.replaying || w.allied(w.localSide, e.side));
+        // PR #40 + V247 友方/观战潜伏光学隐形识别环（安全隐身=青蓝慢旋；遭敌方卫星扫描或近距反隐识破=猩红急脉冲 + 左上翼雷达告警眼）
+        const canSeeStealth = !!(w.spectating || w.replaying || w.allied(w.localSide, e.side));
+        const exposed = canSeeStealth && isFriendlyStealthExposed(w, e);
+        const showStealth = canSeeStealth && (cloaked || exposed);
         if (showStealth) {
           if (!rec.stealthRing) {
             const sg = new THREE.Group();
@@ -2922,28 +2934,33 @@ export class Renderer {
             rec.stealthRing = sg;
             this.scene.add(sg);
           }
-          const exposed = isFriendlyStealthExposed(w, e);
           rec.stealthRing.visible = true;
           rec.stealthRing.position.set(e.x, groundY + 0.058, e.y);
           rec.stealthRing.rotation.y = this.animTime * (exposed ? 2.25 : 0.85) + e.id;
           rec.stealthRing.userData.mat.color.setHex(exposed ? 0xff4438 : 0x62f4ff);
           rec.stealthRing.userData.mat.opacity = exposed
-            ? (0.58 + 0.36 * (0.5 + 0.5 * Math.sin(this.animTime * 9.0 + e.id)))
+            ? (0.64 + 0.34 * (0.5 + 0.5 * Math.sin(this.animTime * 9.0 + e.id)))
             : (0.36 + 0.22 * (0.5 + 0.5 * Math.sin(this.animTime * 3.4 + e.id)));
           // V247 隐身被敌方反隐识破：左上翼弹出纯矢量猩红雷达告警眼徽章（与右侧姿态徽章完全对称零撞车）
           if (exposed && typeof document !== 'undefined') {
             if (!rec.exposedIcon) {
               const tex = this._getExposedEyeTex();
               const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
-              sp.scale.set(0.46, 0.46, 1);
+              sp.scale.set(0.56, 0.56, 1);
               sp.renderOrder = 24;
               rec.group.add(sp);
               rec.exposedIcon = sp;
             }
             const bob = Math.sin(this.animTime * 7.2 + e.id) * 0.04;
             rec.exposedIcon.visible = true;
-            rec.exposedIcon.position.set(-Math.max(0.72, rec.r * 0.88), rec.topY + 0.56 + bob, 0);
-            rec.exposedIcon.material.opacity = 0.78 + 0.22 * Math.sin(this.animTime * 10.0 + e.id);
+            // 始终锁定于单位血条屏幕左翼（逆旋转抵消载具/步兵自身转向，杜绝随朝向偏移至脚下）
+            const ceL = this.cam3?.matrixWorld?.elements;
+            const offL = -Math.max(0.76, rec.r * 0.94);
+            const wxL = (ceL ? ceL[0] : 1) * offL, wzL = (ceL ? ceL[2] : 0) * offL;
+            const ryL = rec.group.rotation.y || 0;
+            const cosL = Math.cos(ryL), sinL = Math.sin(ryL);
+            rec.exposedIcon.position.set(wxL * cosL - wzL * sinL, rec.topY + 0.58 + bob, wxL * sinL + wzL * cosL);
+            rec.exposedIcon.material.opacity = 0.82 + 0.18 * Math.sin(this.animTime * 10.0 + e.id);
           } else if (rec.exposedIcon) {
             rec.exposedIcon.visible = false;
           }
@@ -5274,50 +5291,75 @@ export class Renderer {
         this.particles.ring(f.x, f.y, 0.4, r, 0xff3b5c, 0.5);
         this.particles.ring(f.x, f.y, 0.15, r * 0.72, 0xff98aa, 0.35);
       } else if (f.type === 'crateDrop') {
-        // V248 战略空投补给箱 3D 战术降落伞缓降着陆演出（共享单位几何体，风摆降落 + 着陆金环尘浪 + 伞衣倾倒淡出）
+        // V248 战略空投补给箱 3D 战术降落伞缓降着陆演出（共享单位几何体，风摆降落 + 地面着陆标靶环 + 着陆金环尘浪 + 伞衣倾倒淡出）
         const cgy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
         if (!f._mesh) {
           const pGeos = this._getParachuteGeos();
-          const g = new THREE.Group();
+          const root = new THREE.Group();
+          const rig = new THREE.Group();
           const canopyMat = new THREE.MeshStandardMaterial({
-            color: 0xd9b34a, emissive: 0x5c3c08, emissiveIntensity: 0.35,
-            roughness: 0.72, metalness: 0.1, transparent: true, opacity: 0.94, side: THREE.DoubleSide,
+            color: 0xf4cc5a, emissive: 0x70490c, emissiveIntensity: 0.44,
+            roughness: 0.62, metalness: 0.08, transparent: true, opacity: 0.96, side: THREE.DoubleSide,
           });
           const canopy = new THREE.Mesh(pGeos.canopy, canopyMat);
           canopy.position.y = 2.05;
           canopy.renderOrder = 10;
-          const cordMat = new THREE.MeshBasicMaterial({ color: 0xf6edd2, transparent: true, opacity: 0.85 });
-          const cords = [];
+          const rimMat = new THREE.MeshStandardMaterial({
+            color: 0x3b4826, roughness: 0.75, metalness: 0.15, transparent: true, opacity: 0.96, side: THREE.DoubleSide,
+          });
+          const rim = new THREE.Mesh(pGeos.rim, rimMat);
+          rim.rotation.x = Math.PI / 2;
+          rim.position.y = 1.9;
+          const cordMat = new THREE.MeshBasicMaterial({ color: 0xfff6dc, transparent: true, opacity: 0.9 });
           for (let k = 0; k < 4; k++) {
             const ang = (k / 4) * Math.PI * 2 + Math.PI / 4;
             const cord = new THREE.Mesh(pGeos.cord, cordMat);
             cord.position.set(Math.cos(ang) * 0.44, 1.28, Math.sin(ang) * 0.44);
             cord.rotation.z = -Math.cos(ang) * 0.38;
             cord.rotation.x = Math.sin(ang) * 0.38;
-            g.add(cord);
-            cords.push(cord);
+            rig.add(cord);
           }
           const crateMat = new THREE.MeshStandardMaterial({
-            color: 0xffc844, emissive: 0x805410, emissiveIntensity: 0.55,
-            roughness: 0.42, metalness: 0.48, transparent: true, opacity: 0.96,
+            color: 0xffd24a, emissive: 0x8a580e, emissiveIntensity: 0.62,
+            roughness: 0.38, metalness: 0.48, transparent: true, opacity: 0.98,
           });
           const box = new THREE.Mesh(pGeos.crate, crateMat);
-          box.position.y = 0.25;
-          g.add(canopy, box);
-          g.userData = { canopy, box, canopyMat, cordMat, crateMat };
-          g.position.set(f.x, cgy + 13.5, f.y);
-          f._mesh = g;
-          this.scene.add(g);
+          box.position.y = 0.26;
+          rig.add(canopy, rim, box);
+          const lzMat = new THREE.MeshBasicMaterial({
+            color: 0xffd858, transparent: true, opacity: 0.72,
+            side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+          });
+          const lzRing = new THREE.Mesh(pGeos.lzRing, lzMat);
+          lzRing.rotation.x = -Math.PI / 2;
+          lzRing.position.y = 0.08;
+          lzRing.renderOrder = 7;
+          root.add(rig, lzRing);
+          root.userData = { rig, canopy, rim, box, lzRing, canopyMat, rimMat, cordMat, crateMat, lzMat };
+          root.position.set(f.x, cgy, f.y);
+          f._mesh = root;
+          this.scene.add(root);
         }
         const pose = computeParachuteDropPose(1 - a, cgy);
         const pu = f._mesh.userData;
-        f._mesh.position.set(f.x, pose.y, f.y);
-        f._mesh.rotation.z = pose.swayZ;
-        f._mesh.rotation.y = (1 - a) * 1.4;
+        f._mesh.position.set(f.x, cgy, f.y);
+        pu.rig.position.y = pose.y - cgy;
+        pu.rig.rotation.z = pose.swayZ;
+        pu.rig.rotation.y = (1 - a) * 1.4;
         pu.canopy.scale.set(1, pose.canopyScaleY, 1);
         pu.canopyMat.opacity = pose.opacity;
-        pu.cordMat.opacity = pose.opacity * 0.88;
+        pu.canopyMat.depthWrite = !pose.landed;
+        pu.rimMat.opacity = pose.opacity;
+        pu.rimMat.depthWrite = !pose.landed;
+        pu.cordMat.opacity = pose.opacity * 0.9;
         pu.box.visible = !pose.landed;
+        pu.lzRing.visible = !pose.landed;
+        if (!pose.landed) {
+          const descentK = Math.min(1, (1 - a) / 0.78);
+          const lzSc = 0.62 + (1 - descentK) * 0.72;
+          pu.lzRing.scale.setScalar(lzSc);
+          pu.lzMat.opacity = 0.56 + 0.28 * Math.sin(this.animTime * 11);
+        }
         if (pose.landed && !f._landed) {
           f._landed = true;
           this.particles.ring(f.x, f.y, 0.2, 2.4, 0xffd554, 0.72);
@@ -6974,13 +7016,17 @@ export class Renderer {
   // V216: 超级武器基地 3D 实景充能光柱与反向自转电容环（严守战争迷雾，零泄漏共享几何体池）
   _getParachuteGeos() {
     if (!this._parachuteGeos) {
-      const canopy = new THREE.SphereGeometry(1.15, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56);
-      const crate = new THREE.BoxGeometry(0.62, 0.48, 0.62);
-      const cord = new THREE.CylinderGeometry(0.018, 0.018, 1.85, 5);
+      const canopy = new THREE.SphereGeometry(1.18, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56);
+      const rim = new THREE.TorusGeometry(1.14, 0.055, 6, 18);
+      const crate = new THREE.BoxGeometry(0.66, 0.52, 0.66);
+      const cord = new THREE.CylinderGeometry(0.022, 0.022, 1.85, 5);
+      const lzRing = new THREE.RingGeometry(0.76, 0.96, 24);
       canopy.userData.shared = true;
+      rim.userData.shared = true;
       crate.userData.shared = true;
       cord.userData.shared = true;
-      this._parachuteGeos = { canopy, crate, cord };
+      lzRing.userData.shared = true;
+      this._parachuteGeos = { canopy, rim, crate, cord, lzRing };
     }
     return this._parachuteGeos;
   }

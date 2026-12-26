@@ -22,13 +22,17 @@ test('V247: Friendly stealth units detect cover-blown EXPOSED state via enemy pr
   assert.equal(isFriendlyStealthExposed(w, sniper), true, 'sniper flagged EXPOSED by close enemy proximity');
   assert.equal(isFriendlyStealthExposed(w, mirage), false, 'distant mirage still safely hidden');
 
-  // Enemy satellite scan sweeps over mirage -> mirage cover blown!
+  // Enemy satellite scan sweeps over mirage -> mirage cover blown even after updateScans sets cloak = 18!
   w.scans.push({ side: 'enemy', x: mirage.x, y: mirage.y, r: 6, ttl: 90 });
   assert.equal(isFriendlyStealthExposed(w, mirage), true, 'mirage flagged EXPOSED by hostile satellite scan');
+  for (let i = 0; i < 6; i++) w.tick();
+  assert.ok((mirage.cloak || 0) > 0, 'real sim updateScans pushes mirage.cloak > 0');
+  assert.equal(isFriendlyStealthExposed(w, mirage), true, 'mirage stays EXPOSED while hostile satellite scan keeps cloak broken');
 
-  // When firing breaks cloak manually (cloak > 0), exposed alert yields to uncloaked state
+  // Clear scan: when firing breaks cloak manually in a safe zone (no scan & no close foe), EXPOSED alert stays quiet
+  w.scans.length = 0;
   mirage.cloak = 45;
-  assert.equal(isFriendlyStealthExposed(w, mirage), false, 'uncloaked firing unit does not duplicate EXPOSED badge');
+  assert.equal(isFriendlyStealthExposed(w, mirage), false, 'self-uncloaked firing unit in safe zone does not falsely trigger EXPOSED badge');
 
   // Enemy stealth unit NEVER triggers friendly exposed badge for the player
   w.addUnit('player', 'cheetah', enemyMirage.x + 1.5, enemyMirage.y);
