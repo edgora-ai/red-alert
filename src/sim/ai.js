@@ -133,6 +133,7 @@ export class Commander {
       w.credits[this.side] += Math.round(this.diff.trickle * this.diff.incomeMul * this.trickleMul);
     }
     this.macro();
+    this.managePowerGrid();
     this.produceArmy();
     if (w.rift) contestRift(w, this.side, this.diff.incomeMul, this.graceMul);
     else aiContestCrate(w, this.side, this.diff);
@@ -616,11 +617,33 @@ export class Commander {
     if (next && !w.issueCommand(s, { type: 'produce', item: next }) && this.bi > biBefore) this.bi = biBefore;
   }
 
+  // V130 智能电网调度（普通/困难 AI）：基地遇袭且低电时主动紧急减载保防御塔，补电富余后自动复电
+  managePowerGrid() {
+    if ((this.diff.incomeMul ?? 1) < 0.8) return;
+    const w = this.world, s = this.side;
+    const pwr = w.power?.[s];
+    if (!pwr) return;
+    const myBlds = w.buildingsOf(s);
+    if (pwr.low) {
+      const hasTurret = myBlds.some(b => b.weapon && !b.poweredOff);
+      if (!hasTurret) return;
+      const base = myBlds.find(b => b.type === 'yard') || myBlds[0];
+      if (!base) return;
+      const threatened = w.opponents(s, 'unit').some(u => Math.hypot(u.x - base.x, u.y - base.y) <= 18);
+      if (threatened) w.issueCommand(s, { type: 'shedPower' });
+      return;
+    }
+    if (pwr.supply - pwr.demand >= 20 && myBlds.some(b => b.poweredOff)) {
+      w.issueCommand(s, { type: 'shedPower' });
+    }
+  }
+
   nextBuilding() {
     const w = this.world, s = this.side;
     const owned = w.buildingsOf(s).map(b => b.type);
     const isEasy = (this.diff.incomeMul ?? 1) < 0.8;
-    const powerMargin = w.power[s] ? w.power[s].supply - w.power[s].demand : 99;
+    const offlineDrain = w.buildingsOf(s).reduce((sum, b) => sum + (b.poweredOff ? -(BUILDINGS[b.type]?.power || 0) : 0), 0);
+    const powerMargin = w.power[s] ? (w.power[s].supply - w.power[s].demand - offlineDrain) : 99;
     if (powerMargin < 30) {
       const canNPower = !isEasy && owned.includes('radar') && w.hasPrereq(s, BUILDINGS.npower)
         && (w.credits[s] >= BUILDINGS.npower.cost || powerMargin <= -60 || owned.filter(x => x === 'power').length >= 4);
