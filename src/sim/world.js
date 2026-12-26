@@ -19,6 +19,7 @@ import { initRift, updateRift, castRiftSkill, rallyRift, onRiftKill, pickRiftMod
 import { initPowers, castPower, castHeroSkill, updatePowersAndCrates } from './powers.js';
 import { initMines, deployMinefield, updateMines, MINE_RULES } from './mines.js';
 import { initRewards, onRewardKill, addSurge, triggerSurge, pickTacticalChoice, tickRewards } from './rewards.js';
+import { castDoctrineProtocol, tickDoctrineProtocols } from './doctrines.js';
 import { onSurvivalKill } from './survival.js';
 import {
   bridgeById, clearHighPlateau, hasTechUplink, placeNeutralStructure, repairBridge, updateBridgeAttack,
@@ -86,6 +87,8 @@ export class World {
     this.rng = mulberry32(seed);
     this.superCd = this.perSide(() => 0);
     this.subFaction = {};                   // V51 战前六大战术师子阵营特化
+    this.doctrineCd = this.perSide(() => 0);     // V208 子阵营专属战地主动协议冷却
+    this.doctrineActive = this.perSide(() => 0); // V208 子阵营协议持续读秒
     this.autoMacro = this.perSide(() => false); // V51 可选智能后勤副官（自动补电/补矿车）
     this.mutators = [];                     // V98 自定义遭遇战变异规则
     this.prodSpeedMul = 1;                  // V98 极速军工倍率
@@ -490,6 +493,7 @@ export class World {
       case 'contest': return rallyRift(this, side);
       case 'pickModule': return pickRiftModule(this, side, cmd.id);
       case 'surge': return triggerSurge(this, side);
+      case 'doctrineProtocol': return castDoctrineProtocol(this, side, cmd.x ?? null, cmd.y ?? null);
       case 'pickChoice': return pickTacticalChoice(this, side, cmd.id);
       case 'nextWave': return side === this.humanSide && this._survival ? this._survival.callNextWaveEarly() : false;
       case 'onboardBonus': {
@@ -2952,6 +2956,7 @@ export class World {
     updateMines(this, splashDamage);
     updatePowersAndCrates(this);
     tickRewards(this);
+    tickDoctrineProtocols(this);
     tickTeamplay(this);
     tickEnvironment(this, applyDamage);
     if (this.tickCount % 15 === 0) {

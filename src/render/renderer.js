@@ -3741,6 +3741,32 @@ export class Renderer {
           });
         }
         this.addShake(0.42);
+      } else if (f.type === 'doctrinePulse' && !f._done) {
+        // V208 六大子阵营专属战地协议 3D 双层冲击光环 + 升空能量微粒 + 闪光灯（严格贴合高地 groundY）
+        f._done = true;
+        const r = f.r || 5.2;
+        const hex = typeof f.color === 'string' ? parseInt(f.color.replace('#', ''), 16) : (f.color || 0x6df6ff);
+        const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+        this.particles.ring(f.x, f.y, 0.35, r, hex, 0.62);
+        this.particles.ring(f.x, f.y, 0.75, r * 1.24, 0xfff0a8, 0.76);
+        const dLight = this.boomLights.find(l => !l.visible);
+        if (dLight) {
+          dLight.color.setHex(hex);
+          dLight.position.set(f.x, gy + 1.8, f.y);
+          dLight.intensity = 30; dLight.distance = 24; dLight.visible = true; dLight.userData.ttl = 0.52;
+        }
+        const motes = this.lowfx ? 14 : 28;
+        for (let i = 0; i < motes; i++) {
+          const ang = (i / motes) * Math.PI * 2;
+          const rad = 0.5 + (i % 4) * (r * 0.22);
+          this.particles.spawn({
+            layer: 'spark',
+            x: f.x + Math.cos(ang) * rad, y: gy + 0.3, z: f.y + Math.sin(ang) * rad,
+            vx: Math.cos(ang) * 1.4, vy: 2.2 + (i % 3) * 0.9, vz: Math.sin(ang) * 1.4,
+            life: 0.65, size: 0.22, sizeEnd: 0.03, col0: 0xffffff, col1: hex, alpha: 0.95,
+          });
+        }
+        this.addShake(0.28);
       } else if (f.type === 'prismNova' && !f._done) {
         // PR #24 光棱指挥官大招「光棱超载新星」360° 聚焦光环 + 辉光冲击波
         f._done = true;

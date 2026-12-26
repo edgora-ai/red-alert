@@ -7,6 +7,7 @@ import { formatMutatorIcons, formatMutatorLabels } from '../sim/mutators.js';
 import { portraitSvg } from './drama.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
+import { getDoctrineProtocol } from '../sim/doctrines.js';
 import { Scoreboard, scoreTeams, resultTable, computeMatchRank, debriefCrestSvg } from './scoreboard.js';
 import { computeCounterAdvisor, evaluateSquadMatchup, computePlacementSynergy } from './tacticalUx.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../sim/campaign.js';
@@ -1360,6 +1361,27 @@ export function buildControlGroupTooltipHtml(world, k, ids, en = false) {
 }
 
 // V184 纯函数：战术狂热爆发 ([T]) 与超级武器 ([V] 天基离子炮 / 战术核导弹) 军工参数悬停卡（零 DOM 依赖）
+// V208 侧栏子阵营专属战地主动协议悬停卡（含实时冷却、卫星站 -20% 减免、持续时间与战地效果，中英零中文残留）
+export function buildDoctrineTooltipHtml(world, side, en = isEn()) {
+  const st = getDoctrineProtocol(world, side);
+  if (!st) return '';
+  const { spec, doctrine, cdTicks, activeTicks, ready } = st;
+  const name = en ? spec.nameEn : spec.nameZh;
+  const docName = en ? doctrine.nameEn : doctrine.nameZh;
+  const desc = en ? spec.descEn : spec.descZh;
+  const uplink = hasTechUplink(world, side);
+  const cdSec = Math.round(spec.cooldown / TICK_RATE);
+  const statusBadge = activeTicks > 0
+    ? `<span class="tt-badge good">${en ? `ACTIVE ${Math.ceil(activeTicks / TICK_RATE)}s` : `生效中 ${Math.ceil(activeTicks / TICK_RATE)}s`}</span>`
+    : ready
+      ? `<span class="tt-badge good">${en ? 'READY · [Alt+Q]' : '就绪 · [Alt+Q]'}</span>`
+      : `<span class="tt-badge warn">${en ? `Cooldown ${Math.ceil(cdTicks / TICK_RATE)}s` : `冷却 ${Math.ceil(cdTicks / TICK_RATE)}s`}</span>`;
+  return `<div class="tt-head"><b>${spec.icon} ${name}</b><span class="tt-cost">[Alt+Q]</span></div>`
+    + `<div class="tt-meta">${en ? 'Doctrine' : '子阵营'} · ${docName} · ${en ? `CD ${cdSec}s` : `冷却 ${cdSec}s`}${uplink ? (en ? ' · 🛰 Uplink -20%' : ' · 🛰 卫星站 -20%') : ''}</div>`
+    + `<div class="tt-badges">${statusBadge}</div>`
+    + `<div class="tt-desc">${desc}</div>`;
+}
+
 export function buildSurgeTooltipHtml(world, hotkey = 'T', en = false) {
   const rw = world?.rewards;
   const pct = Math.max(0, Math.min(100, Math.floor(rw?.surge || 0)));
@@ -1790,6 +1812,11 @@ export class UI {
       powerStates: [document.getElementById('powerState0'), document.getElementById('powerState1'), document.getElementById('powerState2')],
       surgeBtn: document.getElementById('surgeBtn'),
       surgeState: document.getElementById('surgeState'),
+      doctrineWrap: document.getElementById('doctrineWrap'),
+      doctrineBtn: document.getElementById('doctrineBtn'),
+      doctrineIcon: document.getElementById('doctrineIcon'),
+      doctrineLabel: document.getElementById('doctrineLabel'),
+      doctrineCd: document.getElementById('doctrineCd'),
       tacticalPicker: document.getElementById('tacticalPicker'),
       modulePicker: document.getElementById('modulePicker'),
       moduleBadges: document.getElementById('moduleBadges'),
@@ -2594,6 +2621,24 @@ export class UI {
       };
       this.el.surgeBtn.onmousemove = ev => this.moveTip(ev);
       this.el.surgeBtn.onmouseleave = () => this.hideTip();
+    }
+    if (this.el.doctrineBtn) {
+      this.el.doctrineBtn.removeAttribute?.('title');
+      this.el.doctrineBtn.onclick = () => {
+        if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+        this.game.userPlay = true;
+        this.world.issueCommand(this.world.localSide, { type: 'doctrineProtocol' });
+      };
+      this.el.doctrineBtn.onmouseenter = ev => {
+        if (!this.el.tooltip) return;
+        const html = buildDoctrineTooltipHtml(this.world, this.world.localSide, isEn());
+        if (!html) return;
+        this.el.tooltip.innerHTML = html;
+        this.el.tooltip.classList.remove('hidden');
+        this.moveTip(ev);
+      };
+      this.el.doctrineBtn.onmousemove = ev => this.moveTip(ev);
+      this.el.doctrineBtn.onmouseleave = () => this.hideTip();
     }
     if (this.el.nextWaveBtn) {
       this.el.nextWaveBtn.onclick = () => {
@@ -4425,6 +4470,28 @@ export class UI {
       if (this.el.surgeState) {
         this.el.surgeState.textContent = activeLeft > 0 ? `${en ? 'SURGE ' : '狂热 '}${Math.ceil(activeLeft / TICK_RATE)}s`
           : pct >= 100 ? (en ? 'READY!' : '就绪!') : `${pct}%`;
+      }
+    }
+    // V208 侧栏子阵营专属战地主动协议条刷新
+    if (this.el.doctrineWrap && this.el.doctrineBtn) {
+      const docSt = (!w.observing && !w.replaying && !w.rift) ? getDoctrineProtocol(w, me) : null;
+      const wasShown = !this.el.doctrineWrap.hidden;
+      this.el.doctrineWrap.hidden = !docSt;
+      if (!docSt && wasShown) this.hideTip?.();
+      if (docSt) {
+        const { spec, cdTicks, activeTicks, ready } = docSt;
+        const pct = cdTicks <= 0 ? 100 : Math.max(0, Math.min(100, (1 - cdTicks / spec.cooldown) * 100));
+        this.el.doctrineBtn.style.setProperty('--doc-pct', `${activeTicks > 0 ? 100 : pct.toFixed(1)}%`);
+        this.el.doctrineBtn.classList.toggle('is-red', isRed);
+        this.el.doctrineBtn.classList.toggle('ready', ready && activeTicks <= 0 && !this.game.paused);
+        this.el.doctrineBtn.classList.toggle('active', activeTicks > 0);
+        this.el.doctrineBtn.disabled = this.game.paused || !!w.winner || (!ready && activeTicks <= 0);
+        if (this.el.doctrineIcon) this.el.doctrineIcon.textContent = spec.icon;
+        if (this.el.doctrineLabel) this.el.doctrineLabel.textContent = en ? spec.shortEn : spec.shortZh;
+        if (this.el.doctrineCd) {
+          this.el.doctrineCd.textContent = activeTicks > 0 ? `${Math.ceil(activeTicks / TICK_RATE)}s`
+            : ready ? (en ? 'READY!' : '就绪!') : `${Math.ceil(cdTicks / TICK_RATE)}s`;
+        }
       }
     }
     const tp = this.el.tacticalPicker;

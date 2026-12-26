@@ -1362,6 +1362,18 @@ export class Input {
         e.preventDefault?.();
         return;
       }
+      // V208 Alt+Q 一键瞬发子阵营专属战地主动王牌协议（优先定位当前鼠标格或选区前线）
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'q' || e.code === 'KeyQ') && !this.world.observing && !this.world.replaying && !this.world.rift) {
+        const pt = this.game.mouseTile;
+        this.game.userPlay = true;
+        this.world.issueCommand(this.world.localSide, {
+          type: 'doctrineProtocol',
+          x: pt ? pt.x + 0.5 : null,
+          y: pt ? pt.y + 0.5 : null,
+        });
+        e.preventDefault?.();
+        return;
+      }
       if (e.altKey && (k === 'r' || e.code === 'KeyR') && !this.world.observing && !this.world.replaying) {
         const uIds = this.selectedUnits().map(u => u.id);
         if (uIds.length) {

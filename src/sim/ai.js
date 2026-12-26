@@ -4,6 +4,7 @@
 import { T, BUILDINGS, UNITS, UPGRADES, WEAPONS, DAMAGE_MULT, DIFFS, ECON, TERRAIN_RULES, TICK_RATE, firstWaveTicks } from '../config.js';
 import { contestRift } from './rift.js';
 import { aiUsePowers, aiContestCrate, aiUseHeroSkills, canCastPower, castPower } from './powers.js';
+import { aiMaybeCastDoctrineProtocol } from './doctrines.js';
 import { canUseSmoke } from './teamplay.js';
 import { canHijackTarget } from './tricks.js';
 import { isMineDetectedBySide } from './mines.js';
@@ -177,6 +178,7 @@ export class Commander {
     this.fireSuper();
     aiUsePowers(w, this.side, this.diff, this.waveNo, this.decisionN);
     aiUseHeroSkills(w, this.side, this.diff, this.decisionN);
+    aiMaybeCastDoctrineProtocol(w, this.side, this.diff, this.waveNo);
   }
 
   // 敌军指挥官性格电台（严格限频 35s，仅在关键战术动作发生时切入敌方频段）

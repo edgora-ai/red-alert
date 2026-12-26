@@ -446,6 +446,13 @@ function fireOne(world, e, w, target, off = 0) {
       world.fx.push({ type: 'text', text: `🌲 伏击暴击 ×${UNIT_SKILLS.mirage.ambushMul}!`, color: '#ffe066', x: target.x, y: target.y - 0.75, ttl: 64, max: 64 });
       world.events.push({ type: 'shatterCrit', x: target.x, y: target.y });
     }
+  } else if ((e.ambushBoost || 0) > 0) {
+    // V208 幽灵游击营「幽灵烟幕突袭」首击伏击强化 (+35%)
+    dmg *= 1.35;
+    e.ambushBoost = 0;
+    if (e.side === world.humanSide) {
+      world.fx.push({ type: 'text', text: '⚡ 烟幕突袭 ×1.35!', color: '#d4a6ff', x: target.x, y: target.y - 0.75, ttl: 58, max: 58 });
+    }
   }
   // 白隼「弧光」升级为高能双联束标记（渲染层绘双核心 + 星爆）
   if (w.projSpeed <= 0) {

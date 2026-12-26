@@ -966,6 +966,35 @@ export class Sound {
         this.noise({ dur: 0.24 * scale, type: 'bandpass', freq: 520, freqEnd: 180, gain: 0.22 * scale, delay: 0.05, out, pink: true });
         break;
       }
+      case 'doctrineProtocol': {
+        // V208: 六大子阵营专属战地协议声景签名（晶振和弦 / 纳米脉冲 / 战机掠空 / 钢铁号角 / 温压重爆 / 烟幕突袭）
+        const out = S(e.x, e.y);
+        const p = e.protocol || 'prism_overdrive';
+        if (p === 'prism_overdrive') {
+          [523, 659, 784, 1046].forEach((fr, i) => this.tone({ freq: fr, slideTo: fr * 1.06, dur: 0.34, type: 'triangle', gain: 0.20, delay: i * 0.045, out }));
+          this.whoosh(0.32, 1600, 3400, 0.26, out, 0.02);
+        } else if (p === 'nanite_dome') {
+          this.tone({ freq: 260, slideTo: 520, dur: 0.36, type: 'sine', gain: 0.28, out });
+          this.tone({ freq: 390, slideTo: 780, dur: 0.32, type: 'triangle', gain: 0.20, delay: 0.06, out });
+        } else if (p === 'orbital_wing') {
+          this.whoosh(0.45, 2800, 460, 0.42, out, 0);
+          this.tone({ freq: 880, slideTo: 1320, dur: 0.22, type: 'sine', gain: 0.20, delay: 0.08, out });
+        } else if (p === 'steel_curtain') {
+          this.thump(72, 0.48, 0.65, out, 0);
+          this.tone({ freq: 110, slideTo: 146, dur: 0.46, type: 'sawtooth', gain: 0.24, delay: 0.03, out });
+          this.tone({ freq: 220, slideTo: 293, dur: 0.38, type: 'triangle', gain: 0.18, delay: 0.08, out });
+        } else if (p === 'thermobaric') {
+          this.playSample('boom_big', { out, gain: 0.92, rate: 0.92, transientBoost: 0.24 });
+          this.thump(62, 0.56, 0.74, out, 0);
+          this.noise({ dur: 0.44, type: 'lowpass', freq: 1200, freqEnd: 140, gain: 0.52, out, pink: true });
+        } else {
+          this.whoosh(0.34, 1800, 320, 0.36, out, 0);
+          this.noise({ dur: 0.28, type: 'bandpass', freq: 920, freqEnd: 380, gain: 0.32, out, pink: true });
+          this.tone({ freq: 440, slideTo: 660, dur: 0.20, type: 'triangle', gain: 0.18, delay: 0.06, out });
+        }
+        this.eventHeat = Math.min(1.25, this.eventHeat + 0.28);
+        break;
+      }
       case 'flankCrit': {
         const out = S(e.x, e.y);
         // 侧背穿甲暴击：金属脆裂高频 + 穿透重锤低冲 + 清亮橙金暴击谐音

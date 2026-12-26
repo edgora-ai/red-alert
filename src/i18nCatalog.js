@@ -669,9 +669,18 @@ export function translateZhToEn(text) {
       '电磁贯穿炮': 'Rail Pierce', '聚变冲锋': 'Fusion Charge', '蜂群突袭': 'Drone Swarm',
       '地狱毯式轰炸': 'Inferno Carpet Bomb', '光棱超载新星': 'Prism Nova', '光棱新星': 'Prism Nova',
       '高压磁暴风暴': 'Tesla Storm', '磁暴风暴': 'Tesla Storm',
+      '光棱谐振过载': 'Prism Overdrive', '纳米战地抢修罩': 'Nanite Repair Dome',
+      '空天侦察增援': 'Skyborne Wing Drop', '钢铁洪流冲锋': 'Red Steel Rush',
+      '温压燃烧齐射': 'Thermobaric Salvo', '幽灵烟幕突袭': 'Phantom Smoke Raid',
     };
     return map[zhName] || null;
   };
+  const mDocCast = text.match(/^(.+?) 子阵营协议启动：(.+?)！$/);
+  if (mDocCast) return `${mDocCast[1]} Doctrine Protocol activated: ${enPowerOrSkillZh(mDocCast[2]) || mDocCast[2]}!`;
+  const mDocEnemy = text.match(/^⚠ 敌军激活子阵营王牌协议：(.+?)！$/);
+  if (mDocEnemy) return `⚠ Enemy activated Sub-Faction Protocol: ${enPowerOrSkillZh(mDocEnemy[1]) || mDocEnemy[1]}!`;
+  const mDocCd = text.match(/^子阵营协议冷却中（(\d+)s）$/);
+  if (mDocCd) return `Doctrine Protocol on cooldown (${mDocCd[1]}s)`;
   if (text === '暂无可读取的本地战局存档') return 'No local saved match found to load';
   if (text === '基地周围无空位，请手动选址') return 'No open space near base — click map to place manually';
   if (text === '建筑开始挂机维修（$0.5/HP）') return 'Building auto-repair started ($0.5/HP)';

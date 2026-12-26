@@ -627,6 +627,33 @@
   box-shadow: 0 0 18px rgba(255, 76, 48, 0.52), inset 0 0 10px rgba(255, 160, 66, 0.28);
 }
 
+/* V208 侧栏子阵营专属战地主动协议条（紧贴小地图上方，零占用底坞宽、零 720p 溢出） */
+#doctrineWrap { padding: 4px 6px 2px; flex-shrink: 0; }
+#doctrineWrap[hidden] { display: none; }
+#doctrineBtn {
+  position: relative; width: 100%; height: 28px; padding: 0 8px;
+  display: flex; align-items: center; gap: 6px; overflow: hidden;
+  border-radius: 5px; border: 1px solid rgba(109, 246, 255, 0.42);
+  background: linear-gradient(120deg, rgba(14, 34, 52, 0.94), rgba(10, 22, 36, 0.94));
+  color: #dcf7ff; font-size: 11px; font-weight: 700; cursor: pointer;
+  transition: filter .15s, border-color .15s, box-shadow .18s;
+}
+#doctrineBtn::before {
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: var(--doc-pct, 0%);
+  background: linear-gradient(90deg, rgba(89, 233, 255, 0.16), rgba(89, 233, 255, 0.34));
+  pointer-events: none; transition: width .2s linear;
+}
+#doctrineBtn.is-red { border-color: rgba(255, 118, 84, 0.48); background: linear-gradient(120deg, rgba(50, 18, 20, 0.94), rgba(28, 12, 15, 0.94)); color: #ffe2d8; }
+#doctrineBtn.is-red::before { background: linear-gradient(90deg, rgba(255, 96, 68, 0.18), rgba(255, 120, 74, 0.36)); }
+#doctrineBtn.ready { border-color: #7df6ff; box-shadow: 0 0 14px rgba(100, 240, 255, 0.38); }
+#doctrineBtn.is-red.ready { border-color: #ff8e5c; box-shadow: 0 0 14px rgba(255, 112, 72, 0.44); }
+#doctrineBtn.active { border-color: #ffe074; box-shadow: 0 0 16px rgba(255, 214, 92, 0.56); }
+#doctrineBtn:disabled { opacity: 0.62; cursor: default; }
+#doctrineBtn .doc-ico, #doctrineBtn .doc-lbl, #doctrineBtn .doc-cd, #doctrineBtn kbd { position: relative; z-index: 1; }
+#doctrineBtn .doc-lbl { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#doctrineBtn .doc-cd { font-size: 10.5px; color: #ffe074; font-variant-numeric: tabular-nums; }
+#doctrineBtn kbd { font-size: 9px; padding: 1px 4px; border-radius: 3px; background: rgba(0, 0, 0, 0.44); border: 1px solid rgba(255, 255, 255, 0.18); color: #cdeeff; }
+
 /* M5 指挥官支援技能槽（嵌于底部指挥坞右侧） */
 .dock-powers {
   display: flex;
