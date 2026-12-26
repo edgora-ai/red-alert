@@ -1,6 +1,6 @@
 // 小地图：地形预渲染 + 实体点 + 迷雾 + 视口框 + 雷达扫描 + 受击警报 ping，点击/拖动跳转视角
 
-import { T, ECON, POWERS, BUILDINGS, TICK_RATE } from '../config.js';
+import { T, ECON, POWERS, BUILDINGS, UNITS, UPGRADES, TICK_RATE, buildTicks } from '../config.js';
 import { visibleToPlayer, computeSideVisionGrid } from '../sim/visibility.js';
 import { isMineVisibleTo } from '../sim/mines.js';
 import { isEn, locItemName } from '../i18n.js';
@@ -115,15 +115,17 @@ export function collectMinimapHoverBeacons(world, hoverHudIds, maxBeacons = 16) 
   return out;
 }
 
-// V149 纯函数：悬停战术小地图时解析可见战略地标/补给箱/大桥/主力建筑与富矿区标签（严格遵守战争迷雾，零 DOM 依赖）
+// V149+V188 纯函数：悬停战术小地图时解析可见战略地标/产线/英雄旗舰/矿车/大桥与富矿区情报标签（严格遵守战争迷雾与敌方隐私，零 DOM 依赖）
 const LANDMARK_PRIO = {
-  derrick: 1, hospital: 1, uplink: 1, bunker_civ: 2, fuel_depot: 2, bridge_hut: 2,
-  yard: 3, npower: 4, factory: 4, radar: 4, refinery: 5, barracks: 5,
+  derrick: 1, hospital: 1, uplink: 1, bunker_civ: 2, fuel_depot: 2, bridge_hut: 2, outpost: 2,
+  yard: 3, npower: 4, factory: 4, radar: 4, repair: 4,
+  refinery: 5, barracks: 5, power: 6,
+  railgun: 6, prism_tower: 6, tesla: 6, laser: 7, sam: 7,
 };
 export function resolveMinimapHoverLabel(world, wx, wy, en = isEn()) {
   if (!world || !Number.isFinite(wx) || !Number.isFinite(wy)) return null;
   const me = world.localSide;
-  const isObs = !!(world.spectating || world.replaying);
+  const isObs = !!(world.spectating || world.observing || world.replaying);
 
   // 1. 战术补给箱（全图透视）
   for (const c of world.crates || []) {
@@ -132,7 +134,34 @@ export function resolveMinimapHoverLabel(world, wx, wy, en = isEn()) {
     }
   }
 
-  // 2. 战略中立/己方/可见敌方关键建筑（严守 visibleToPlayer 迷雾校验）
+  // 1.5 V188 可见英雄/空中旗舰/Boss 单位高优识别（2.8 格精确悬停，即使飞临我方建筑上空也可立即识别）
+  let bestVip = null;
+  let bestVipD = Infinity;
+  for (const e of world.entities.values()) {
+    if (e.dead || e.kind !== 'unit') continue;
+    if (!e.isBoss && !HERO_BLIPS.has(e.type) && !AIR_FLAGSHIPS.has(e.type)) continue;
+    if (!visibleToPlayer(world, e)) continue;
+    const d = Math.hypot(e.x - wx, e.y - wy);
+    if (d <= 2.8 && d < bestVipD) { bestVipD = d; bestVip = e; }
+  }
+  if (bestVip) {
+    const nm = locItemName(bestVip.type, UNITS[bestVip.type]?.name || bestVip.type, en);
+    const ownerTag = bestVip.side === me
+      ? (en ? 'Friendly' : '我方')
+      : world.allied(me, bestVip.side)
+        ? (en ? 'Allied' : '友军')
+        : (en ? 'Enemy' : '敌方');
+    const hpPct = Math.max(1, Math.round(bestVip.hp * 100 / Math.max(1, bestVip.maxHp)));
+    const icon = bestVip.isBoss ? '☠' : AIR_FLAGSHIPS.has(bestVip.type) ? '✈' : '★';
+    const extra = (bestVip.stun || 0) > 0
+      ? ` · ⚡ EMP ${Math.ceil(bestVip.stun / TICK_RATE)}s`
+      : (bestVip.ironCurtain || 0) > 0
+        ? (en ? ` · 🛡 Iron ${Math.ceil(bestVip.ironCurtain / TICK_RATE)}s` : ` · 🛡 铁幕 ${Math.ceil(bestVip.ironCurtain / TICK_RATE)}s`)
+        : '';
+    return `${icon} ${ownerTag} ${nm} · HP ${hpPct}%${extra}`;
+  }
+
+  // 2. 战略中立/己方/可见敌方关键建筑与防御塔（严守 visibleToPlayer 迷雾校验）
   let best = null;
   let bestScore = Infinity;
   for (const e of world.entities.values()) {
@@ -154,16 +183,64 @@ export function resolveMinimapHoverLabel(world, wx, wy, en = isEn()) {
         : world.allied(me, best.side)
           ? (en ? 'Allied' : '友军')
           : (en ? 'Enemy' : '敌方');
-    if (best.type === 'derrick') return `🛢 ${ownerTag} ${nm} (+$75/5s)`;
-    if (best.type === 'hospital') return `✚ ${ownerTag} ${nm} (+6 HP/s)`;
-    if (best.type === 'uplink') return `🛰 ${ownerTag} ${nm} (-20% CD)`;
+    const showInternal = isObs || best.side === me || world.allied(me, best.side);
+    const dmgSuffix = best.hp < best.maxHp * 0.8 ? ` · HP ${Math.max(1, Math.round(best.hp * 100 / Math.max(1, best.maxHp)))}%` : '';
+    if (best.type === 'derrick') return `🛢 ${ownerTag} ${nm} (+$75/5s)${dmgSuffix}`;
+    if (best.type === 'hospital') return `✚ ${ownerTag} ${nm} (+6 HP/s)${dmgSuffix}`;
+    if (best.type === 'uplink') return `🛰 ${ownerTag} ${nm} (-20% CD)${dmgSuffix}`;
     if (best.type === 'bunker_civ') {
       const occ = best.garrison?.length || 0;
-      return `🏰 ${ownerTag} ${nm}${occ ? ` (${occ}/${BUILDINGS.bunker_civ.garrisonCap})` : ''}`;
+      return `🏰 ${ownerTag} ${nm}${occ ? ` (${occ}/${BUILDINGS.bunker_civ.garrisonCap})` : ''}${dmgSuffix}`;
     }
     if (best.type === 'fuel_depot') return `💥 ${nm}`;
     if (best.type === 'bridge_hut') return `🔧 ${nm}`;
-    return `${best.type === 'yard' ? '🏛' : '🏭'} ${ownerTag} ${nm}`;
+    const bIcon = best.type === 'yard' ? '🏛'
+      : best.type === 'repair' ? '🔧'
+      : best.type === 'radar' ? '📡'
+      : (best.type === 'power' || best.type === 'npower') ? '⚡'
+      : BUILDINGS[best.type]?.defense ? '🗼' : '🏭';
+    let stateSuffix = '';
+    if ((best.stun || 0) > 0) {
+      stateSuffix = ` · ⚡ EMP ${Math.ceil(best.stun / TICK_RATE)}s`;
+    } else if (showInternal && best.poweredOff) {
+      stateSuffix = en ? ' · ⏻ Powered Off' : ' · ⏻ 已断电';
+    } else if (showInternal && best.prodPaused && (best.queue?.length || 0) > 0) {
+      stateSuffix = en ? ' · ⏸ ON HOLD' : ' · ⏸ 暂挂中';
+    } else if (showInternal && (best.queue?.length || 0) > 0) {
+      const q0 = best.queue[0];
+      const qDef = UNITS[q0] || BUILDINGS[q0] || UPGRADES[q0];
+      const qName = locItemName(q0, qDef?.name || q0, en);
+      const pct = Math.max(0, Math.min(99, Math.round(((best.progress || 0) * 100) / Math.max(1, buildTicks(qDef || { buildTime: 10 })))));
+      stateSuffix = ` · ⚙ ${qName} ${pct}%${best.queue.length > 1 ? ` +${best.queue.length - 1}` : ''}`;
+    }
+    return `${bIcon} ${ownerTag} ${nm}${stateSuffix}${dmgSuffix}`;
+  }
+
+  // 2.5 V188 己方/友军/可见矿车实时采矿与载矿率识别
+  let bestHarv = null;
+  let bestHarvD = Infinity;
+  for (const e of world.entities.values()) {
+    if (e.dead || e.kind !== 'unit' || e.type !== 'harvester') continue;
+    if (!visibleToPlayer(world, e)) continue;
+    const d = Math.hypot(e.x - wx, e.y - wy);
+    if (d <= 3.2 && d < bestHarvD) { bestHarvD = d; bestHarv = e; }
+  }
+  if (bestHarv) {
+    const nm = locItemName('harvester', UNITS.harvester.name, en);
+    const ownerTag = bestHarv.side === me
+      ? (en ? 'Friendly' : '我方')
+      : world.allied(me, bestHarv.side)
+        ? (en ? 'Allied' : '友军')
+        : (en ? 'Enemy' : '敌方');
+    const pct = Math.max(0, Math.min(100, Math.round((bestHarv.load || 0) * 100 / Math.max(1, ECON.loadAmount))));
+    const showCargo = isObs || bestHarv.side === me || world.allied(me, bestHarv.side);
+    const cargoTxt = showCargo
+      ? (bestHarv.harvest?.state === 'toRefinery'
+        ? (en ? ` · Returning (${pct}%)` : ` · 回厂卸矿 (${pct}%)`)
+        : (en ? ` · Ore ${pct}%` : ` · 载矿 ${pct}%`))
+      : '';
+    const dmgTxt = bestHarv.hp < bestHarv.maxHp * 0.8 ? ` · HP ${Math.max(1, Math.round(bestHarv.hp * 100 / Math.max(1, bestHarv.maxHp)))}%` : '';
+    return `⛏ ${ownerTag} ${nm}${cargoTxt}${dmgTxt}`;
   }
 
   // 3. 河谷大桥（需已探索）
