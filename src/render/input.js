@@ -593,6 +593,19 @@ export class Input {
       }
     }
 
+    // V119 作战单位右键友军单位（矿车/基地车/英雄/基洛夫/重坦）→ 绑定动态伴随护航与自动护卫！
+    if (target && target.kind === 'unit' && !target.dead && w.allied(me, target.side)) {
+      const escortIds = units.filter(u => u.weapon && u.id !== target.id).map(u => u.id);
+      if (escortIds.length) {
+        w.issueCommand(me, { type: 'escort', ids: escortIds, targetId: target.id, queued });
+        const others = ids.filter(id => !escortIds.includes(id) && id !== target.id);
+        if (others.length) w.issueCommand(me, { type: 'move', ids: others, x: target.x, y: target.y, queued });
+        this.game.markers.push({ x: target.x, y: target.y, type: 'patrol', ttl: 30, max: 30 });
+        this.renderer?.livingActors?.onEntitySpoke?.(units[0], this.renderer.livingContext?.(this.sound));
+        return;
+      }
+    }
+
     if (target && !w.allied(me, target.side)) {
       // V60 混合编队智能破门劫车：若编队含工程师且右键可劫持敌方载具，工程师分流执行劫车；目标已瘫痪/残血时护航火力改为近距待命免误炸猎物！
       const engIds = isHijackableChassis(w, me, target) ? units.filter(u => UNITS[u.type]?.capture).map(u => u.id) : [];

@@ -2592,7 +2592,15 @@ export class UI {
       }
       if (e.type === 'vanguard') html += `<br><span style="color:#7ef9ff">✦ ${en ? 'Command Aura: Allies in 5.5 tiles +15% Attack Speed' : '指挥光环：5.5 格内友军攻速 +15%'}</span>`;
       if (e.type === 'volkov') html += `<br><span style="color:#ff944d">⚡ ${en ? 'Iron Aura: Allies in 5.5 tiles -15% Damage Taken' : '铁幕光环：5.5 格内友军承伤 -15%'}</span>`;
-      if (e.kind === 'unit' && e.order?.type && e.order.type !== 'idle') html += `　${locStance(e.order.type)}`;
+      if (e.kind === 'unit' && e.order?.type && e.order.type !== 'idle') {
+        if (e.order.type === 'escort') {
+          const vip = this.world.entities.get(e.order.targetId);
+          const vName = vip ? locItemName(vip.type, this.world.defOf(vip).name) : (en ? 'Ally' : '友军');
+          html += `　<span style="color:#62f4ff">🛡 ${en ? `Escorting ${vName}` : `护航：${vName}`}</span>`;
+        } else {
+          html += `　${locStance(e.order.type)}`;
+        }
+      }
       if (e.kind === 'unit' && e.oq?.length) html += en ? `　Queue×${e.oq.length} (Shift)` : `　队列×${e.oq.length}（Shift 追加）`;
       if (e.kind === 'unit') {
         const persona = unitPersona(e, this.world);

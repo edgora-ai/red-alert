@@ -432,6 +432,7 @@ export class World {
       case 'evacuate': return this.cmdEvacuate(side, cmd.ids);
       case 'patrol': return this.cmdPatrol(side, cmd.ids, cmd.x, cmd.y, cmd.queued);
       case 'hold': return this.cmdHold(side, cmd.ids, cmd.queued);
+      case 'escort': return this.cmdEscort(side, cmd.ids, cmd.targetId, cmd.queued);
       case 'deploy': return this.cmdDeploy(side, cmd.ids);
       case 'stop': return this.cmdStop(side, cmd.ids);
       case 'rally': return this.cmdRally(side, cmd.id, cmd.x, cmd.y, !!cmd.attackMove, cmd.followId ?? null, !!cmd.oreRally);
@@ -829,6 +830,14 @@ export class World {
     }
     if (nx.type === 'patrol') { u.order = nx; u.targetId = null; this.setPath(u, nx.x2, nx.y2); return true; }
     if (nx.type === 'guard' || nx.type === 'hold') { u.order = nx; u.path = null; u.targetId = null; return true; }
+    if (nx.type === 'escort') {
+      const vip = this.entities.get(nx.targetId);
+      if (!vip || vip.dead || !this.allied(u.side, vip.side)) return this.popQueued(u);
+      u.order = { type: 'escort', targetId: vip.id, x: vip.x, y: vip.y };
+      u.targetId = null;
+      u.repathCd = 0;
+      return true;
+    }
     if (nx.type === 'harvest') {
       if (Number.isFinite(nx.x) && Number.isFinite(nx.y)) {
         const ore = findNearestOre(this, nx.x, nx.y, u.id, u.side);
@@ -870,6 +879,36 @@ export class World {
       u.order = order; u.path = null; u.targetId = null;
     }
     if (side === this.humanSide) this.events.push({ type: 'move', heavy: this.idsHeavy(ids), unitClass: this.idsVoiceClass(ids) });
+  }
+
+  // V119: 动态护航指令（右键友军矿车/MCV/英雄/旗舰 → 贴身伴随护航并在 8.5 格拴绳内自动拦截来敌）
+  cmdEscort(side, ids, targetId, queued = false) {
+    const vip = this.entities.get(targetId);
+    if (!vip || vip.dead || vip.kind !== 'unit' || !this.allied(side, vip.side)) return false;
+    const sentIds = [];
+    for (const id of ids || []) {
+      const u = this.entities.get(id);
+      if (!u || u.kind !== 'unit' || u.side !== side || u.dead || !u.weapon || u.id === vip.id) continue;
+      if (queued && u.order && u.order.type !== 'idle') {
+        this.queueOrder(u, { type: 'escort', targetId: vip.id });
+        sentIds.push(u.id);
+        continue;
+      }
+      if (u.sieged) u.sieged = false;
+      u.oq = [];
+      u.order = { type: 'escort', targetId: vip.id, x: vip.x, y: vip.y };
+      u.targetId = null;
+      u.repathCd = 0;
+      const ang = ((u.id * 2.39996) % (Math.PI * 2));
+      this.setPath(u, clamp(vip.x + Math.cos(ang) * 2.2, 1, this.w - 2), clamp(vip.y + Math.sin(ang) * 2.2, 1, this.h - 2));
+      sentIds.push(u.id);
+    }
+    if (sentIds.length && side === this.humanSide) {
+      this.events.push({ type: 'move', heavy: this.idsHeavy(sentIds), unitClass: this.idsVoiceClass(sentIds) });
+      const vName = UNITS[vip.type]?.name || vip.type;
+      this.messages.push({ side, text: `🛡 ${sentIds.length} 支护航部队已绑定护卫「${vName}」`, ttl: 95 });
+    }
+    return sentIds.length > 0;
   }
 
   cmdAttack(side, ids, targetId, queued = false) {
@@ -1578,6 +1617,32 @@ export class World {
     if (dist(u.x, u.y, ax, ay) > 0.8 && !u.path) this.setPath(u, ax, ay);
   }
 
+  // V119: 动态护航更新 — 紧跟友军目标并在 8.5 格拴绳内拦截敌军，VIP 阵亡后自动转为原地警戒
+  updateEscort(u) {
+    const o = u.order;
+    const vip = this.entities.get(o.targetId);
+    if (!vip || vip.dead || !this.allied(u.side, vip.side)) {
+      u.order = { type: 'guard', x: o.x ?? u.x, y: o.y ?? u.y };
+      return;
+    }
+    o.x = vip.x;
+    o.y = vip.y;
+    const t = u.targetId != null ? this.entities.get(u.targetId) : null;
+    if (t && !t.dead) {
+      if (dist(t.x, t.y, vip.x, vip.y) > 8.5) u.targetId = null;
+      else if (!u.path && (u.repathCd = (u.repathCd || 0) - 1) <= 0) {
+        u.repathCd = 15;
+        this.setPath(u, t.x, t.y);
+      }
+      return;
+    }
+    if (dist(u.x, u.y, vip.x, vip.y) > 3.1 && (u.repathCd = (u.repathCd || 0) - 1) <= 0) {
+      u.repathCd = 12;
+      const ang = ((u.id * 2.39996) % (Math.PI * 2));
+      this.setPath(u, clamp(vip.x + Math.cos(ang) * 2.2, 1, this.w - 2), clamp(vip.y + Math.sin(ang) * 2.2, 1, this.h - 2));
+    }
+  }
+
   // 抵达后推进队列；返回 true 表示还有后续/循环指令
   arriveAdvance(u) {
     if (typeof u.order?.facing === 'number') u.dir = u.order.facing;
@@ -2225,6 +2290,7 @@ export class World {
         // hold/guard 每 tick 都要跑姿态判定：guard 的 8 格拴绳必须在追击路径存在时也生效，
         // 否则目标跑远后 path 挂着，警戒变成无限追击
         else if ((e.order?.type === 'hold' || e.order?.type === 'guard') && e.weapon) this.updateStance(e);
+        else if (e.order?.type === 'escort' && e.weapon) this.updateEscort(e);
         if (e.order?.type === 'attackBridge' && e.weapon) {
           if (e.cooldown > 0) e.cooldown--;
           updateBridgeAttack(this, e, effectiveRange);
