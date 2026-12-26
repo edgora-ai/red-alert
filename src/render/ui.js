@@ -3451,10 +3451,13 @@ export function layoutTopLeftHud(doc) {
     { id: 'evaComms', fallbackH: 108, gap: 8 },
     { id: 'aceSquadBar', fallbackH: 52, gap: 8 },
   ];
-  // V58+V68：计算顶部中央栏（观战/火控/生存波次/剧情横幅/Boss 血条）是否侵入左侧 388px 通道，确保 720p 零重叠
+  // V58+V68+V118：计算顶部中央栏是否侵入左侧 392px 或右侧 #alertStrip 通道，确保 720p 左右零重叠
   let leftBannerFloor = 0;
+  let rightBannerFloor = 12;
   const wrap = doc.getElementById?.('canvasWrap');
   const wrapW = wrap?.clientWidth || 1180;
+  const alertStripEl = doc.getElementById?.('alertStrip');
+  const alertW = (alertStripEl && alertStripEl.offsetWidth > 4) ? alertStripEl.offsetWidth : 240;
   const centerFallbacks = {
     casterBar: { w: 740, top: 10, h: 86 },
     eventPill: { w: 380, top: 10, h: 28 },
@@ -3469,10 +3472,12 @@ export function layoutTopLeftHud(doc) {
     const fb = centerFallbacks[cid];
     const cw = (cel.offsetWidth && cel.offsetWidth > 4) ? cel.offsetWidth : fb.w;
     const leftEdge = (wrapW - cw) * 0.5;
-    if (leftEdge < 392) {
+    const rightEdge = (wrapW + cw) * 0.5;
+    if (leftEdge < 392 || rightEdge > wrapW - alertW - 24) {
       const cTop = parseInt(cel.style?.top, 10) || fb.top;
       const ch = (cel.offsetHeight && cel.offsetHeight > 4) ? cel.offsetHeight : fb.h;
-      leftBannerFloor = Math.max(leftBannerFloor, cTop + ch + 8);
+      if (leftEdge < 392) leftBannerFloor = Math.max(leftBannerFloor, cTop + ch + 8);
+      if (rightEdge > wrapW - alertW - 24) rightBannerFloor = Math.max(rightBannerFloor, cTop + ch + 8);
     }
   }
   let y = 12;
@@ -3485,6 +3490,10 @@ export function layoutTopLeftHud(doc) {
     tops[s.id] = y;
     const h = (el.offsetHeight && el.offsetHeight > 4) ? el.offsetHeight : s.fallbackH;
     y += h + s.gap;
+  }
+  if (alertStripEl && !alertStripEl.hidden && alertStripEl.style) {
+    alertStripEl.style.top = `${rightBannerFloor}px`;
+    tops.alertStrip = rightBannerFloor;
   }
   return tops;
 }
