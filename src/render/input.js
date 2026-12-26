@@ -147,6 +147,28 @@ export class Input {
     return this.renderer.screenToTile(px, py);
   }
 
+  // V217 一键剥离伤兵撤修（优先剥离当前选区残血单位并保留健康主力；若当前选区无伤兵则召回全图残血部队）
+  peelWoundedRetreat(ratio = 0.55) {
+    if (!this.world || this.world.observing || this.world.replaying || this.world.winner) return 0;
+    const selUnits = this.selectedUnits();
+    let wounded = selUnits.filter(u => u.maxHp > 0 && u.hp <= u.maxHp * ratio);
+    const fromSelection = wounded.length > 0;
+    if (!fromSelection) {
+      wounded = this.world.unitsOf(this.world.localSide)
+        .filter(u => !u.dead && u.maxHp > 0 && u.hp <= u.maxHp * ratio);
+    }
+    if (!wounded.length) return 0;
+    const ids = wounded.map(u => u.id);
+    this.game.userPlay = true;
+    this.world.issueCommand(this.world.localSide, { type: 'retreatRepair', ids });
+    if (fromSelection && selUnits.length > ids.length) {
+      for (const id of ids) this.game.selection.delete(id);
+    }
+    this.sound?.play?.({ type: 'select' });
+    this.updateCursorState?.();
+    return ids.length;
+  }
+
   selectedUnits() {
     const me = this.world.localSide;
     return [...this.game.selection]
@@ -1380,6 +1402,12 @@ export class Input {
           this.world.issueCommand(this.world.localSide, { type: 'retreatRepair', ids: uIds });
           this.sound?.play?.({ type: 'select' });
         }
+        e.preventDefault?.();
+        return;
+      }
+      // V217 Alt+W 一键剥离伤兵倒车撤修（混编中仅令残血 ≤55% 单位撤修并剔出选区，保留健康主力无缝继续微操；若未选则全图伤兵撤修）
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'w' || e.code === 'KeyW') && !this.world.observing && !this.world.replaying) {
+        this.peelWoundedRetreat(0.55);
         e.preventDefault?.();
         return;
       }

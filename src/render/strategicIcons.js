@@ -10,6 +10,38 @@ import { SIDE_COLORS } from './models.js';
 export const STRATEGIC_ZOOM_START = 40;
 export const STRATEGIC_ZOOM_FULL = 50;
 const MAX_POOL = 180;
+const MAX_HOTSPOTS = 6;
+
+// V217: 战略高空视角实时战区热点雷达脉冲采集器（空间聚类防重叠，严守战争迷雾零穿雾）
+export function collectStrategicHotspots(world) {
+  if (!world) return [];
+  const raw = [];
+  for (const st of world.strikes || []) {
+    if (st && Number.isFinite(st.x) && Number.isFinite(st.y)) {
+      raw.push({ x: st.x, y: st.y, kind: 'super', color: 0xffb84d, r: 6.2, prio: 3 });
+    }
+  }
+  const fullVis = !!(world.observing || world.replaying);
+  for (const al of world.alerts || []) {
+    if (!al || !Number.isFinite(al.x) || !Number.isFinite(al.y)) continue;
+    if (!fullVis && al.side && !world.allied(world.localSide, al.side)) continue;
+    raw.push({ x: al.x, y: al.y, kind: 'alert', color: 0xff5a48, r: 4.8, prio: 2 });
+  }
+  for (const e of world.entities?.values?.() || []) {
+    if (e.dead || !visibleToPlayer(world, e)) continue;
+    if ((e.flash || 0) > 0 || (e.recoil || 0) > 0) {
+      raw.push({ x: e.x, y: e.y, kind: 'clash', color: 0xff7a44, r: 4.2, prio: 1 });
+    }
+  }
+  raw.sort((a, b) => b.prio - a.prio);
+  const out = [];
+  for (const item of raw) {
+    if (out.length >= MAX_HOTSPOTS) break;
+    if (out.some(o => Math.hypot(o.x - item.x, o.y - item.y) < 8)) continue;
+    out.push(item);
+  }
+  return out;
+}
 
 const HERO_TYPES = new Set(['vanguard', 'volkov', 'titan', 'apoc', 'falcon']);
 const FLAG_AIR_TYPES = new Set(['kirov', 'carrier']);
@@ -180,8 +212,10 @@ export class StrategicIconOverlay {
     this.group.renderOrder = 26;
     if (scene) scene.add(this.group);
     this.pool = [];
+    this.hotspotPool = [];
     this.texCache = new Map();
     this.activeCount = 0;
+    this.hotspotCount = 0;
   }
 
   getTexture(role, color, selected, offline = false, flagship = false, onHold = false, loaded = false) {
@@ -202,7 +236,9 @@ export class StrategicIconOverlay {
   reset() {
     this.group.visible = false;
     this.activeCount = 0;
+    this.hotspotCount = 0;
     for (const sp of this.pool) sp.visible = false;
+    for (const hp of this.hotspotPool) hp.g.visible = false;
   }
 
   clearTextureCache() {
@@ -213,7 +249,7 @@ export class StrategicIconOverlay {
     }
   }
 
-  sync(world, game, camDist, groundAt = null) {
+  sync(world, game, camDist, groundAt = null, animTime = 0) {
     if (!world || !Number.isFinite(camDist) || camDist < STRATEGIC_ZOOM_START) {
       if (this.group.visible) this.reset();
       return 0;
@@ -271,6 +307,54 @@ export class StrategicIconOverlay {
     }
     for (let i = used; i < this.pool.length; i++) this.pool[i].visible = false;
     this.activeCount = used;
+
+    // V217: 战略视角实时战区热点脉冲环（共享几何体零泄漏，一眼定位多线交火与超武威胁区）
+    const hotspots = collectStrategicHotspots(world);
+    if (hotspots.length && !this._hotspotGeos) {
+      const outerGeo = new THREE.RingGeometry(0.86, 1.0, 40);
+      outerGeo.userData.shared = true;
+      const innerGeo = new THREE.RingGeometry(0.40, 0.50, 4);
+      innerGeo.userData.shared = true;
+      this._hotspotGeos = { outerGeo, innerGeo };
+    }
+    for (let i = 0; i < hotspots.length; i++) {
+      const hs = hotspots[i];
+      let slot = this.hotspotPool[i];
+      if (!slot) {
+        const g = new THREE.Group();
+        const outer = new THREE.Mesh(
+          this._hotspotGeos.outerGeo,
+          new THREE.MeshBasicMaterial({ color: hs.color, transparent: true, opacity: 0.72, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        outer.rotation.x = -Math.PI / 2;
+        outer.renderOrder = 24;
+        const inner = new THREE.Mesh(
+          this._hotspotGeos.innerGeo,
+          new THREE.MeshBasicMaterial({ color: hs.color, transparent: true, opacity: 0.84, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+        );
+        inner.rotation.x = -Math.PI / 2;
+        inner.renderOrder = 25;
+        g.add(outer, inner);
+        this.group.add(g);
+        slot = { g, outer, inner };
+        this.hotspotPool.push(slot);
+      }
+      const gy = groundAt ? groundAt(hs.x, hs.y) : 0;
+      const phase = ((animTime * (hs.kind === 'super' ? 1.35 : 0.95) + i * 0.31) % 1);
+      slot.g.visible = true;
+      slot.g.position.set(hs.x, gy + 0.22, hs.y);
+      slot.outer.scale.setScalar(hs.r * (0.45 + phase * 0.85));
+      slot.outer.material.color.setHex(hs.color);
+      slot.outer.material.opacity = alpha * (1 - phase) * 0.82;
+      slot.inner.scale.setScalar(hs.r * 0.58 * (0.92 + 0.12 * Math.sin(animTime * 6 + i)));
+      slot.inner.rotation.z = animTime * (hs.kind === 'super' ? -1.8 : 1.1);
+      slot.inner.material.color.setHex(hs.color);
+      slot.inner.material.opacity = alpha * 0.78;
+    }
+    for (let i = hotspots.length; i < this.hotspotPool.length; i++) {
+      this.hotspotPool[i].g.visible = false;
+    }
+    this.hotspotCount = hotspots.length;
     return used;
   }
 }

@@ -4187,7 +4187,7 @@ export class UI {
     const woundBtn = !bulkBlds && wounded > 0
       ? `<button type="button" class="sel-wounded-btn" data-sel-wounded="1" title="${en ? 'Click: isolate wounded (<50% HP) · Right-click: Retreat wounded · Shift+Click: keep healthy' : '左键单选残血(<50%) · 右键全员撤修 · Shift+左键剔除残血'}">🔧 ${en ? `Wounded ×${wounded}` : `残血 ×${wounded}`}</button>`
         + (woundedUnitIds.length > 0 && !this.world.observing && !this.world.replaying
-          ? `<button type="button" class="sel-wounded-btn" data-retreat-wounded="1" title="${en ? 'Peel & reverse-retreat wounded units to Repair Bay / Hospital while healthy frontline stays selected' : '一键令编队内所有残血单位倒车撤修，同时保留健康主力继续作战'}">↩</button>`
+          ? `<button type="button" class="sel-wounded-btn" data-retreat-wounded="1" title="${en ? 'Peel & reverse-retreat wounded units [Alt+W] to Repair Bay / Hospital while healthy frontline stays selected' : '一键令编队内所有残血单位倒车撤修 [Alt+W]，同时保留健康主力继续作战'}">↩</button>`
           : '')
       : '';
     const holdFireBtn = combatUnits.length > 0 && !this.world.observing && !this.world.replaying

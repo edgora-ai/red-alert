@@ -8441,6 +8441,7 @@ export class Renderer {
       this.game,
       this.viewCam?.dist ?? this.cam.dist,
       (x, z) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, z)) : 0),
+      this.animTime,
     );
     // 场景渲入离屏 HDR 目标，后处理链合成到屏幕（lowfx 时直接上屏）
     const rt = this.postfx.begin();
