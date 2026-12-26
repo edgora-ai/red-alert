@@ -2311,3 +2311,18 @@ body.colorblind-mode #casterBar {
 body.colorblind-mode .grp-pill .grp-hp.low i { background: #ff7b1c; }
 body.colorblind-mode .grp-pill .grp-hp.mid i { background: #ffe047; }
 body.colorblind-mode .grp-pill .grp-hp i { background: #2ea8ff; }
+
+/* V84 科技树前置一键跳转脉冲高亮 + 资金缺口提示 */
+.bbtn.has-jump { cursor: pointer; }
+.bbtn.has-jump:hover { border-color: rgba(255, 206, 86, 0.72); }
+.bbtn.prereq-pulse {
+  border-color: #ffd85e !important;
+  box-shadow: 0 0 0 2px rgba(255, 216, 94, 0.78), 0 0 18px rgba(92, 238, 255, 0.55) !important;
+  animation: prereqPulse 0.55s ease-in-out 3;
+}
+@keyframes prereqPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.045); }
+}
+.tt-cost.low { color: #ff7b6b; }
+.tt-short { font-size: 10px; font-weight: 700; color: #ffae52; }

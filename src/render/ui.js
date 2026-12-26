@@ -27,6 +27,28 @@ import { visibleToPlayer } from '../sim/visibility.js';
 import { EN_ITEMS, EN_POWERS } from '../i18nCatalog.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../keybinds.js';
 
+// V84 科技树前置一键跳转解析器（点击被锁建筑/兵种/科技时，自动定位当前可直接建造的根前置项与所属建造页，纯函数零 DOM 依赖）
+export function resolvePrereqJumpTarget(world, side, item) {
+  if (!world || !side || !item) return null;
+  const buildings = world.buildingsOf(side);
+  const first = world.canProduce(side, item, buildings);
+  if (first.ok || first.insufficientFunds || !first.missing) return null;
+  const tabOf = key => (BUILDINGS[key] ? 'buildings' : UPGRADES[key] ? 'tech' : UNITS[key]?.producer === 'barracks' ? 'infantry' : 'vehicles');
+  let cur = first.missing;
+  for (let depth = 0; depth < 4; depth++) {
+    const st = world.canProduce(side, cur, buildings);
+    if (st.ok || st.insufficientFunds || !st.missing || st.missing === cur) break;
+    cur = st.missing;
+  }
+  const curSt = world.canProduce(side, cur, buildings);
+  return {
+    missing: first.missing,
+    actionItem: cur,
+    tab: tabOf(cur),
+    buildable: !!(curSt.ok || curSt.insufficientFunds),
+  };
+}
+
 // V78 帝国时代 4 / 星际 2 风格单兵实时战力面板计算（含老兵/科技/废料/超频/高地全乘区，零 DOM 依赖）
 export function computeEntityCombatStats(world, e) {
   if (!world || !e) return null;
@@ -1499,8 +1521,30 @@ export class UI {
       btn.insertAdjacentHTML('beforeend',
         `${powBadge}<span class="bname">${itemName}</span><span class="bcost">$${def.cost}</span>` +
         `<span class="bcount" style="display:none"></span><span class="block"></span><span class="bprog"></span>`);
-      // 左键下单（Shift=×5），右键取消一个
-      btn.onclick = (e) => { this.game.userPlay = true; this.world.issueCommand(this.world.localSide, { type: 'produce', item, n: e.shiftKey ? 5 : 1 }); };
+      // 左键下单（Shift=×5；V84 若前置未解锁则自动切至对应建造页并脉冲高亮根前置项！），右键取消一个
+      btn.onclick = (e) => {
+        this.game.userPlay = true;
+        const me = this.world.localSide;
+        const jump = resolvePrereqJumpTarget(this.world, me, item);
+        if (jump && jump.buildable && jump.actionItem !== item) {
+          this.setTab(jump.tab);
+          this.highlightBuildCard(jump.actionItem);
+          const en = isEn();
+          const wantNm = locItemName(item, def.name);
+          const actDef = defOfItem(jump.actionItem);
+          const actNm = locItemName(jump.actionItem, actDef?.name || jump.actionItem);
+          this.world.messages.push({
+            side: me,
+            text: en
+              ? `🔗 To unlock ${wantNm}, build ${actNm} first (highlighted)`
+              : `🔗 解锁「${wantNm}」需先建造「${actNm}」（已为您高亮定位）`,
+            ttl: 115,
+          });
+          this.sound?.play?.({ type: 'select' });
+          return;
+        }
+        this.world.issueCommand(me, { type: 'produce', item, n: e.shiftKey ? 5 : 1 });
+      };
       btn.oncontextmenu = e => { e.preventDefault(); this.game.userPlay = true; this.world.issueCommand(this.world.localSide, { type: 'cancelProduce', item }); };
       // 工具提示
       btn.onmouseenter = e => this.showTip(item, e);
@@ -1509,6 +1553,17 @@ export class UI {
       this.el.grid.appendChild(btn);
       this.buttons.set(item, btn);
     }
+  }
+
+  highlightBuildCard(item) {
+    const btn = this.buttons.get(item);
+    if (!btn) return;
+    btn.classList.remove('prereq-pulse');
+    void btn.offsetWidth;
+    btn.classList.add('prereq-pulse');
+    btn.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    clearTimeout(btn._prereqTimer);
+    btn._prereqTimer = setTimeout(() => btn.classList.remove('prereq-pulse'), 1700);
   }
 
   showTip(item, e) {
@@ -1582,8 +1637,15 @@ export class UI {
       if (def.repair) notes.push(en ? 'Auto-repairs nearby allied vehicles ($0.5/HP)' : '自动维修范围内友方载具（$0.5/HP）');
     }
     const prereq = def.prereq ? `<div class="tt-sub">${en ? 'Requires: ' : '前置：'}${def.prereq.map(key => locItemName(key, defOfItem(key).name)).join(' / ')}</div>` : '';
+    const me = this.world?.localSide;
+    const shortBy = (me && this.world?.credits?.[me] != null && this.world.credits[me] < def.cost)
+      ? Math.ceil(def.cost - this.world.credits[me])
+      : 0;
+    const costHtml = shortBy > 0
+      ? `<span class="tt-cost low">$${def.cost} <small class="tt-short">(${en ? `-$${shortBy}` : `缺 $${shortBy}`})</small></span>`
+      : `<span class="tt-cost">$${def.cost}</span>`;
     this.el.tooltip.innerHTML =
-      `<div class="tt-head"><span class="tt-name">${itemName}</span><span class="tt-cost">$${def.cost}</span></div>` +
+      `<div class="tt-head"><span class="tt-name">${itemName}</span>${costHtml}</div>` +
       `<div class="tt-tags"><span>⏱ ${def.buildTime}s</span>${tags.map(t => `<span>${t}</span>`).join('')}</div>` +
       (bars.length ? `<div class="tt-bars">${bars.join('')}</div>` : '') +
       notes.map(n => `<div class="tt-note">${n}</div>`).join('') +
@@ -2067,6 +2129,7 @@ export class UI {
       const status = world.canProduce(me, item, buildings);
       const locked = !status.ok && !status.insufficientFunds;
       button.classList.toggle('disabled', locked);
+      button.classList.toggle('has-jump', !!(locked && status.missing));
       button.classList.toggle('placing', world.sides[me].placing === item);
       const power = BUILDINGS[item]?.power ?? 0;
       const balance = lowestQueuedPower.get(item) ?? sparePower + power;
