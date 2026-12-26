@@ -1175,7 +1175,7 @@ export class Sound {
         const out = S(e.x, e.y);
         this.tone({ freq: 560, slideTo: 420, dur: 0.08, type: 'triangle', gain: 0.14, out, vary: false });
         this.tone({ freq: 560, slideTo: 420, dur: 0.09, type: 'triangle', gain: 0.14, delay: 0.11, out, vary: false });
-        this.playVoice('retreat_repair');
+        this.playVoice('retreat_repair', { urgent: true });
         break;
       }
       case 'autoMacro': {
