@@ -1389,6 +1389,11 @@ export function computeControlGroupSummary(world, groups, selection, localSide =
       else if (online.some(b => b.prodPaused && (b.queue?.length || 0) > 0)) prodState = 'hold';
       else prodState = 'idle';
     }
+    const armedUnits = alive.filter(e => e.kind === 'unit' && e.weapon);
+    const aaCount = alive.filter(e => e.weapon && WEAPONS[e.weapon]?.canAir).length;
+    const holdFireCnt = armedUnits.filter(e => e.holdFire).length;
+    const scrapCnt = alive.filter(e => e.kind === 'unit' && (e.scrapLevel || 0) > 0).length;
+    const allHoldFire = armedUnits.length > 0 && holdFireCnt === armedUnits.length;
     const lead = alive.find(e => ['titan', 'apoc', 'carrier', 'kirov', 'prism'].includes(e.type)) || alive[0];
     const icon = lead.kind === 'building'
       ? (lead.type === 'yard' ? '🏛' : lead.type === 'radar' ? '📡' : BUILDINGS[lead.type]?.produces ? '🏭' : '🗼')
@@ -1402,6 +1407,10 @@ export function computeControlGroupSummary(world, groups, selection, localSide =
       selMatch,
       underFire,
       prodState,
+      aaCount,
+      holdFireCnt,
+      scrapCnt,
+      allHoldFire,
       icon,
       leadName: locItemName(lead.type, world.defOf(lead)?.name || lead.type),
     });
@@ -1419,6 +1428,7 @@ export function buildControlGroupTooltipHtml(world, k, ids, en = false) {
   const maxHpSum = Math.max(1, alive.reduce((s, e) => s + e.maxHp, 0));
   const hpPct = Math.max(0, Math.min(100, Math.round(hpSum * 100 / maxHpSum)));
   let totalDps = 0, underFire = 0, empCnt = 0, ironCnt = 0, holdCnt = 0, offCnt = 0, woundedCnt = 0, vetCnt = 0;
+  let aaCnt = 0, holdFireCnt = 0, scrapCnt = 0, combatUnitCnt = 0;
   const counts = new Map();
   const activeProds = [];
   for (const e of alive) {
@@ -1430,6 +1440,12 @@ export function buildControlGroupTooltipHtml(world, k, ids, en = false) {
     if ((e.flash || 0) > 0 || ((world.tickCount ?? 0) - (e.lastHitTick ?? -9999)) <= 90) underFire++;
     if ((e.stun || 0) > 0) empCnt++;
     if (e.kind === 'unit' && (e.ironCurtain || 0) > 0) ironCnt++;
+    if (e.kind === 'unit' && e.weapon) {
+      combatUnitCnt++;
+      if (e.holdFire) holdFireCnt++;
+    }
+    if (e.weapon && WEAPONS[e.weapon]?.canAir) aaCnt++;
+    if (e.kind === 'unit' && (e.scrapLevel || 0) > 0) scrapCnt++;
     if (e.kind === 'building' && e.poweredOff) offCnt++;
     else if (e.kind === 'building' && e.prodPaused && (e.queue?.length || 0) > 0) holdCnt++;
     if (e.hp <= e.maxHp * 0.5) woundedCnt++;
@@ -1446,10 +1462,14 @@ export function buildControlGroupTooltipHtml(world, k, ids, en = false) {
   if (underFire > 0) tags.push(en ? `⚠ UNDER FIRE (${underFire})` : `⚠ 受击警报 (${underFire})`);
   if (empCnt > 0) tags.push(en ? `⚡ EMP ${empCnt}` : `⚡ EMP 瘫痪 ${empCnt}`);
   if (ironCnt > 0) tags.push(en ? `🛡 Iron ${ironCnt}` : `🛡 铁幕 ${ironCnt}`);
+  if (holdFireCnt > 0) tags.push(en ? `🔇 Hold-Fire ${holdFireCnt}` : `🔇 静默停火 ${holdFireCnt}`);
   if (holdCnt > 0) tags.push(en ? `⏸ On Hold ${holdCnt}` : `⏸ 产线暂挂 ${holdCnt}`);
   if (offCnt > 0) tags.push(en ? `⏻ Off ${offCnt}` : `⏻ 已断电 ${offCnt}`);
   if (woundedCnt > 0) tags.push(en ? `🔧 Wounded ${woundedCnt}` : `🔧 残血 ${woundedCnt}`);
   if (totalDps > 0) tags.push(`⚔ ${totalDps}/s`);
+  if (combatUnitCnt > 0 && aaCnt > 0) tags.push(en ? `✈ AA ${aaCnt}` : `✈ 防空 ${aaCnt}`);
+  else if (combatUnitCnt >= 3 && aaCnt === 0) tags.push(en ? '⚠ No AA' : '⚠ 无防空');
+  if (scrapCnt > 0) tags.push(en ? `⚙ Scrap ${scrapCnt}` : `⚙ 废料 ${scrapCnt}`);
   if (vetCnt > 0) tags.push(en ? `★ Vet ${vetCnt}` : `★ 老兵 ${vetCnt}`);
 
   const sorted = [...counts.values()].sort((a, b) => b.count - a.count);
@@ -4376,24 +4396,26 @@ export class UI {
       return;
     }
     const en = isEn();
-    const sig = activeEntries.map(g => `${g.k}:${g.count}:${Math.round(g.hpPct / 5)}:${g.selMatch ? 1 : 0}:${g.underFire ? 1 : 0}:${g.prodState || ''}:${g.icon}`).join('|') + `|${en ? 1 : 0}`;
+    const sig = activeEntries.map(g => `${g.k}:${g.count}:${Math.round(g.hpPct / 5)}:${g.selMatch ? 1 : 0}:${g.underFire ? 1 : 0}:${g.allHoldFire ? 1 : 0}:${g.prodState || ''}:${g.icon}`).join('|') + `|${en ? 1 : 0}`;
     if (sig === this.lastGroupKey) return;
     this.lastGroupKey = sig;
     bar.innerHTML = activeEntries.map(g => {
       const hpCls = g.hpPct <= 30 ? ' low' : g.hpPct <= 65 ? ' mid' : '';
       const statusCls = `${g.underFire ? ' under-fire' : ''}${g.prodState ? ` prod-${g.prodState}` : ''}`;
       const fireTag = g.underFire ? (en ? ' · ⚠ UNDER FIRE!' : ' · ⚠ 正在受击！') : '';
+      const holdFireTag = g.allHoldFire ? (en ? ' · 🔇 Hold-Fire' : ' · 🔇 静默停火') : '';
       const prodTag = g.prodState === 'busy' ? (en ? ' · Producing' : ' · 生产中')
         : g.prodState === 'hold' ? (en ? ' · ⏸ On Hold' : ' · ⏸ 暂挂中')
         : g.prodState === 'idle' ? (en ? ' · Idle' : ' · 产线空闲')
         : g.prodState === 'offline' ? (en ? ' · Powered Off' : ' · 已断电') : '';
       const tip = en
-        ? `Group ${g.k}: ${g.leadName} ×${g.count}${prodTag}${fireTag} (Click select · Shift+Click combine · Double-click focus · Right-click clear)`
-        : `第 ${g.k} 编队：${g.leadName} 等 ×${g.count}${prodTag}${fireTag}（单击选中 · Shift+单击合并 · 双击定位 · 右键清除）`;
+        ? `Group ${g.k}: ${g.leadName} ×${g.count}${prodTag}${holdFireTag}${fireTag} (Click select · Shift+Click combine · Double-click focus · Right-click clear)`
+        : `第 ${g.k} 编队：${g.leadName} 等 ×${g.count}${prodTag}${holdFireTag}${fireTag}（单击选中 · Shift+单击合并 · 双击定位 · 右键清除）`;
       const alertEl = g.underFire ? `<span class="grp-alert" aria-hidden="true">⚠</span>` : '';
+      const holdEl = g.allHoldFire && !g.underFire ? `<span class="grp-hold" aria-hidden="true" style="font-size:10px;opacity:.9">🔇</span>` : '';
       const dotEl = g.prodState ? `<i class="grp-dot ${g.prodState}" aria-hidden="true"></i>` : '';
       return `<button type="button" class="grp-pill${g.selMatch ? ' active' : ''}${statusCls}" data-group="${g.k}" aria-label="${tip}">` +
-        `<kbd>${g.k}</kbd><span>${g.icon}</span><span class="grp-cnt">×${g.count}</span>${dotEl}${alertEl}` +
+        `<kbd>${g.k}</kbd><span>${g.icon}</span><span class="grp-cnt">×${g.count}</span>${dotEl}${holdEl}${alertEl}` +
         `<span class="grp-hp${hpCls}"><i style="width:${g.hpPct}%"></i></span></button>`;
     }).join('');
     for (const btn of bar.querySelectorAll('.grp-pill[data-group]')) {
