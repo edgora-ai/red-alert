@@ -15,6 +15,29 @@ import { canTargetLayer } from './combat.js';
 const recentlyHit = (w, u, windowTicks = 45) => (u.flash || 0) > 0
   || (Number.isFinite(u.lastHitTick) && (w.tickCount - u.lastHitTick) <= windowTicks);
 
+// V260 纯函数：普通/困难 AI 熔甲引爆集火筛选器（为射程内精准破甲单位锁定 shred>=2/3 的高价值敌军目标，100% 确定性）
+const SHATTER_FINISHERS = new Set(['prism', 'sniper', 'aurora', 'titan', 'apoc', 'vanguard', 'volkov', 'mirage', 'tyrant']);
+export function pickShatterFocusTarget(world, side, maxRange = 13) {
+  if (!world) return null;
+  const shreddedFoes = world.opponents(side, 'unit')
+    .filter(e => !e.dead && (e.shred || 0) >= 2 && !UNITS[e.type]?.fly)
+    .sort((a, b) => (b.shred - a.shred) || ((UNITS[b.type]?.cost || 0) - (UNITS[a.type]?.cost || 0)) || (a.hp - b.hp) || (a.id - b.id));
+  if (!shreddedFoes.length) return null;
+  const finishers = world.unitsOf(side).filter(u =>
+    !u.dead && u.weapon && SHATTER_FINISHERS.has(u.type)
+    && !u.order?.reverse && u.order?.type !== 'embark' && u.order?.type !== 'garrison');
+  if (!finishers.length) return null;
+  for (const foe of shreddedFoes) {
+    const inRange = finishers
+      .filter(u => Math.hypot(u.x - foe.x, u.y - foe.y) <= Math.min(maxRange, (WEAPONS[u.weapon]?.range || 7) + 3.2)
+        && u.targetId !== foe.id)
+      .sort((a, b) => Math.hypot(a.x - foe.x, a.y - foe.y) - Math.hypot(b.x - foe.x, b.y - foe.y) || (a.id - b.id))
+      .slice(0, 4);
+    if (inRange.length) return { target: foe, attackers: inRange };
+  }
+  return null;
+}
+
 // V253 纯函数：为 AI 战地战斗载具筛选近距可吞噬战地残骸（优先尚未满级 Scrap Lv<2 的空闲地面装甲载具，100% 确定性）
 export function pickCombatScrapWreck(world, side, maxDist = 8.0) {
   if (!world?.wrecks?.length) return null;
@@ -231,6 +254,7 @@ export class Commander {
     this.escortRanged();
     this.defendBase();
     this.scrambleAirDefense();
+    this.focusShreddedTargets();
     this.respondToAllyPing();
     if (w.tickCount >= 90 && !w._rivalAnnounced && !w.campaignState && !w.mode?.survival && !w.replaying && !w.observing && w.humanSide && w.hostile(w.humanSide, this.side)) {
       w._rivalAnnounced = true;
@@ -562,19 +586,21 @@ export class Commander {
     }
   }
 
-  // V49 AI 高价值老兵伤车倒车撤修（普通/困难 AI 建有修理厂时，主动撤回 <32% 血量的老兵/重型载具保命清破甲，绝不撤回 Boss）
+  // V49+V260 AI 高价值老兵伤车倒车撤修（普通/困难 AI 建有修理厂时，Lv2+ 王牌/英雄 <=45% HP 提前保命，普通精锐 <=32% HP 撤修，绝不撤回 Boss）
   retreatDamagedElites() {
     if ((this.diff.incomeMul ?? 1) < 0.9) return;
     if ((this.retreatCd ?? 0) > 0) { this.retreatCd--; return; }
     const w = this.world, s = this.side;
     const hasRepair = w.buildingsOf(s).some(b => b.type === 'repair' && !b.dead);
     if (!hasRepair) return;
-    const critical = w.unitsOf(s).filter(u =>
-      !u.dead && !u.isBoss && u.weapon && !UNITS[u.type]?.inf && !UNITS[u.type]?.fly
-      && !u.order?.reverse
-      && ((u.level || 0) >= 1 || (UNITS[u.type]?.cost || 0) >= 1100)
-      && u.hp <= u.maxHp * 0.32
-      && (recentlyHit(w, u, 45) || (u.shred || 0) >= 2));
+    const isAce = (u) => (u.level || 0) >= 2 || !!UNITS[u.type]?.uniqueHero;
+    const critical = w.unitsOf(s)
+      .filter(u => !u.dead && !u.isBoss && u.weapon && !UNITS[u.type]?.inf && !UNITS[u.type]?.fly
+        && !u.order?.reverse
+        && ((u.level || 0) >= 1 || (UNITS[u.type]?.cost || 0) >= 1100 || !!UNITS[u.type]?.uniqueHero)
+        && u.hp <= u.maxHp * (isAce(u) ? 0.45 : 0.32)
+        && (recentlyHit(w, u, 45) || (u.shred || 0) >= 2))
+      .sort((a, b) => (isAce(a) ? 0 : 1) - (isAce(b) ? 0 : 1) || (a.hp / Math.max(1, a.maxHp)) - (b.hp / Math.max(1, b.maxHp)) || (a.id - b.id));
     if (!critical.length) return;
     const pick = critical[0];
     if (w.issueCommand(s, { type: 'retreatRepair', ids: [pick.id] })) {
@@ -1396,6 +1422,17 @@ export class Commander {
     if (!pick) return;
     if (this.world.issueCommand(this.side, { type: 'move', ids: [pick.unit.id], x: pick.wreck.x, y: pick.wreck.y })) {
       this.scrapScavengeCd = 36;
+    }
+  }
+
+  // V260 普通/困难 AI 熔甲破防引爆集火：遇到满层/多层熔甲敌方重甲时，优先调度射程内精准火力集中点杀触发 Armor Shatter（简单 AI 禁用）
+  focusShreddedTargets() {
+    if ((this.diff.incomeMul ?? 1) < 0.9) return;
+    if ((this.shatterFocusCd ?? 0) > 0) { this.shatterFocusCd -= DECISION_INTERVAL; return; }
+    const plan = pickShatterFocusTarget(this.world, this.side, 13);
+    if (!plan) return;
+    if (this.world.issueCommand(this.side, { type: 'attack', ids: plan.attackers.map(u => u.id), targetId: plan.target.id })) {
+      this.shatterFocusCd = 30;
     }
   }
 }
