@@ -17,7 +17,7 @@ import {
   locModule, locPower, locStance, locSurvivalPerk, locText, locUpgradeDesc,
 } from '../i18n.js';
 import { SURVIVAL_PERK_MAP } from '../sim/survival.js';
-import { entityOnHighGround, unitInCraterCover } from '../sim/terrainOps.js';
+import { entityOnHighGround, unitInCraterCover, hasTechUplink } from '../sim/terrainOps.js';
 import { effectiveRange, effectiveCooldown } from '../sim/combat.js';
 import { TRICK_RULES } from '../sim/tricks.js';
 import { cargoUsed } from '../sim/garrison.js';
@@ -1241,6 +1241,71 @@ export function computeControlGroupSummary(world, groups, selection, localSide =
     });
   }
   return out;
+}
+
+// V183 纯函数：指挥官支援技 (F2/F3/F4) 军工参数悬停卡（含半径/伤害/瘫痪/持续/卫星站 -20% 冷却与实时就绪态，零 DOM 依赖）
+export function buildCmdPowerTooltipHtml(world, rawPower, en = false) {
+  if (!rawPower) return '';
+  const me = world?.localSide;
+  const p = locPower(rawPower, en);
+  const uplink = !!(world && me && hasTechUplink(world, me));
+  const baseCd = Math.round((p.cooldown || 0) / TICK_RATE);
+  const effCd = uplink ? Math.round(baseCd * 0.8) : baseCd;
+  const cdTicks = (world && me) ? (world.powerCd?.[me]?.[p.id] ?? 0) : 0;
+  const cdSec = Math.ceil(cdTicks / TICK_RATE);
+  const tags = [
+    `⏱ CD ${effCd}s${uplink ? ' (-20%)' : ''}`,
+    p.radius ? `${en ? 'Radius' : '半径'} ${p.radius}t` : '',
+    p.dmg ? `${en ? 'DMG' : '火力'} ${p.dmg}${p.bombs ? `×${p.bombs}` : p.shells ? `×${p.shells}` : ''}` : '',
+    p.stun ? `${en ? 'EMP Stun' : '瘫痪'} ${(p.stun / TICK_RATE).toFixed(1)}s` : '',
+    p.duration ? `${en ? 'Duration' : '持续'} ${Math.round(p.duration / TICK_RATE)}s` : '',
+    p.units?.length ? `${en ? 'Drop' : '空降'} ×${p.units.length}` : '',
+  ].filter(Boolean);
+  const readyCol = cdSec <= 0 ? '#6ef4a8' : '#ffbe4d';
+  const statusTxt = cdSec <= 0
+    ? (en ? `✓ READY · Click or press [${p.hotkey}] then target map/minimap` : `✓ 就绪 · 点击或按 [${p.hotkey}] 在地图/小地图选点施放`)
+    : (en ? `⏳ Recharging: ${cdSec}s remaining` : `⏳ 充能中：剩余 ${cdSec}s`);
+  return `<div class="tt-head"><span class="tt-name">${p.name}</span><span class="tt-cost">[${p.hotkey}]</span></div>`
+    + `<div class="tt-tags">${tags.map(t => `<span>${t}</span>`).join('')}</div>`
+    + `<div class="tt-note">${p.desc}</div>`
+    + `<div class="tt-sub" style="color:${readyCol}">${statusTxt}</div>`;
+}
+
+// V183 纯函数：英雄与旗舰主动终极技 ([W]) 军工参数悬停卡（实时反映就绪/冷却/瘫痪/激活态，零 DOM 依赖）
+export function buildHeroSkillTooltipHtml(world, hero, hotkey = 'W', en = false) {
+  if (!hero || !HERO_SKILLS[hero.type]) return '';
+  const raw = HERO_SKILLS[hero.type];
+  const spec = locHeroSkill(hero.type, raw, en);
+  const uName = locItemName(hero.type, UNITS[hero.type]?.name || hero.type, en);
+  const cdTicks = hero.skillCd || 0;
+  const cdSec = Math.ceil(cdTicks / TICK_RATE);
+  const stunSec = (hero.stun || 0) > 0 ? Math.ceil(hero.stun / TICK_RATE) : 0;
+  const activeSec = (hero.juggernaut || 0) > 0 ? Math.ceil(hero.juggernaut / TICK_RATE) : 0;
+  const tags = [
+    uName,
+    `⏱ CD ${Math.round((raw.cooldown || 0) / TICK_RATE)}s`,
+    raw.range ? `${en ? 'Range' : '射程'} ${raw.range}t` : raw.radius ? `${en ? 'Radius' : '半径'} ${raw.radius}t` : '',
+    raw.dmg ? `${en ? 'DMG' : '伤害'} ${raw.dmg}${raw.strikes ? `×${raw.strikes}` : raw.bombs ? `×${raw.bombs}` : ''}` : raw.ramDmg ? `${en ? 'Ram DMG' : '撞击'} ${raw.ramDmg}` : '',
+    raw.stun ? `${en ? 'Stun' : '瘫痪'} ${(raw.stun / TICK_RATE).toFixed(1)}s` : '',
+    raw.heal ? `${en ? 'Heal' : '急救'} +${raw.heal}` : '',
+    raw.duration ? `${en ? 'Duration' : '持续'} ${Math.round(raw.duration / TICK_RATE)}s` : '',
+  ].filter(Boolean);
+  let statusCol = '#6ef4a8';
+  let statusTxt = en ? `✓ READY · Click or press [${hotkey}] to unleash` : `✓ 就绪 · 点击或按 [${hotkey}] 释放终极技`;
+  if (activeSec > 0) {
+    statusCol = '#ff944d';
+    statusTxt = en ? `🔥 ACTIVE: ${activeSec}s remaining` : `🔥 激活中：剩余 ${activeSec}s`;
+  } else if (stunSec > 0) {
+    statusCol = '#68c8ff';
+    statusTxt = en ? `⚡ EMP Stunned (${stunSec}s) — Cannot cast` : `⚡ EMP 瘫痪中（${stunSec}s）· 暂无法施放`;
+  } else if (cdSec > 0) {
+    statusCol = '#ffbe4d';
+    statusTxt = en ? `⏳ Cooldown: ${cdSec}s remaining` : `⏳ 冷却中：剩余 ${cdSec}s`;
+  }
+  return `<div class="tt-head"><span class="tt-name">${spec.name}</span><span class="tt-cost">[${hotkey}]</span></div>`
+    + `<div class="tt-tags">${tags.map(t => `<span>${t}</span>`).join('')}</div>`
+    + `<div class="tt-note">${spec.desc}</div>`
+    + `<div class="tt-sub" style="color:${statusCol}">${statusTxt}</div>`;
 }
 
 // V180 纯函数：筛选编队内需紧急撤退回修的受损己方作战/辅助单位 ID（默认 <=50% 血量，零 DOM 依赖）
@@ -2557,12 +2622,37 @@ export class UI {
         btn.onclick = () => this.triggerDockCommand(cmd);
       }
       this.el.powerBtns.forEach((btn, idx) => {
-        if (btn) btn.onclick = () => { this.game.userPlay = true; this.input.startPowerTarget(idx); this.updateDock(); };
+        if (!btn) return;
+        btn.onclick = () => { this.game.userPlay = true; this.input.startPowerTarget(idx); this.updateDock(); };
+        const showPowerTip = ev => {
+          const me = this.world.localSide;
+          const raw = factionPowers(this.world.sides[me]?.faction)?.[idx];
+          const html = raw ? buildCmdPowerTooltipHtml(this.world, raw, isEn()) : '';
+          if (!html || !this.el.tooltip) return;
+          this.el.tooltip.innerHTML = html;
+          this.el.tooltip.classList.remove('hidden');
+          this.moveTip(ev);
+        };
+        btn.onmouseenter = showPowerTip;
+        btn.onmousemove = ev => this.moveTip(ev);
+        btn.onmouseleave = () => this.hideTip();
       });
       if (this.el.unitSkillBtn) {
         this.el.unitSkillBtn.onclick = () => { this.input.castSelectedHeroSkill(); this.updateDock(); };
-        this.el.unitSkillBtn.onmouseenter = () => { this.game.hoverHeroSkill = true; };
-        this.el.unitSkillBtn.onmouseleave = () => { this.game.hoverHeroSkill = false; };
+        const showHeroTip = ev => {
+          this.game.hoverHeroSkill = true;
+          const me = this.world.localSide;
+          const units = [...this.game.selection].map(id => this.world.entities.get(id)).filter(e => e && !e.dead && e.kind === 'unit' && e.side === me && HERO_SKILLS[e.type]);
+          const hero = units.find(u => !(u.skillCd > 0) && !(u.stun > 0)) || units[0];
+          const html = hero ? buildHeroSkillTooltipHtml(this.world, hero, keyLabel(this.game.keybinds || DEFAULT_KEYBINDS, 'heroSkill'), isEn()) : '';
+          if (!html || !this.el.tooltip) return;
+          this.el.tooltip.innerHTML = html;
+          this.el.tooltip.classList.remove('hidden');
+          this.moveTip(ev);
+        };
+        this.el.unitSkillBtn.onmouseenter = showHeroTip;
+        this.el.unitSkillBtn.onmousemove = ev => this.moveTip(ev);
+        this.el.unitSkillBtn.onmouseleave = () => { this.game.hoverHeroSkill = false; this.hideTip(); };
       }
     }
     this.timer = 5;
@@ -3986,7 +4076,8 @@ export class UI {
         skillBtn.classList.toggle('is-amber', hero.type === 'carrier');
         skillBtn.disabled = this.game.paused || !!w.winner || !ready;
         skillBtn.style.setProperty('--cd', `${pct.toFixed(1)}%`);
-        skillBtn.title = `${spec.name} (${K('heroSkill')}): ${spec.desc}`;
+        skillBtn.removeAttribute?.('title');
+        skillBtn.setAttribute?.('aria-label', `${spec.name} (${K('heroSkill')})`);
         if (this.el.unitSkillName) this.el.unitSkillName.textContent = en ? spec.name : (HERO_SKILLS[hero.type].shortName || spec.name);
         if (this.el.unitSkillState) {
           this.el.unitSkillState.textContent = hero.juggernaut > 0 ? (en ? 'ACTIVE!' : '冲锋中!')
@@ -4011,7 +4102,8 @@ export class UI {
       btn.classList.toggle('on', aiming);
       btn.disabled = this.game.paused || !!w.winner || (!status.ok && !aiming);
       btn.style.setProperty('--cd', `${pct.toFixed(1)}%`);
-      btn.title = `${power.name} (${power.hotkey}): ${power.desc}`;
+      btn.removeAttribute?.('title');
+      btn.setAttribute?.('aria-label', `${power.name} (${power.hotkey})`);
       if (this.el.powerNames?.[idx]) this.el.powerNames[idx].textContent = power.name;
       if (this.el.powerStates?.[idx]) {
         this.el.powerStates[idx].textContent = aiming ? (en ? 'AIM' : '选目标') : cd > 0 ? `${Math.ceil(cd / TICK_RATE)}s` : (en ? 'READY' : '就绪');
