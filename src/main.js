@@ -579,7 +579,7 @@ function renderTechTreePanel(factionOverride = null) {
     };
   });
   techTreePanel.querySelectorAll('.tt-node[data-item]').forEach(btn => {
-    btn.onclick = () => {
+    btn.onclick = ev => {
       const item = btn.dataset.item;
       const tab = btn.dataset.tab;
       const st = btn.dataset.state;
@@ -593,12 +593,17 @@ function renderTechTreePanel(factionOverride = null) {
       if (st === 'ready' || st === 'built') {
         const kind = btn.dataset.kind;
         if (tab) ui?.setTab?.(tab);
+        const batchN = ev?.shiftKey && kind === 'unit' ? 5 : 1;
         if (item !== 'yard' && (st === 'ready' || (st === 'built' && kind === 'building'))) {
           game.userPlay = true;
-          world.issueCommand(activeSide, { type: 'produce', item });
+          world.issueCommand(activeSide, { type: 'produce', item, n: batchN });
         }
         sound?.play?.({ type: 'click' });
-        techTreePanel.classList.add('hidden');
+        if (ev?.shiftKey && kind === 'unit') {
+          renderTechTreePanel(techTreeViewFaction);
+        } else {
+          techTreePanel.classList.add('hidden');
+        }
       }
     };
   });

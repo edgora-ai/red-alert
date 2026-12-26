@@ -1872,7 +1872,11 @@ body.survival-mode #evaComms { top: 132px; }
 .tt-node.exclusive { border-color: rgba(255, 212, 102, 0.48); }
 .tt-n-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 11.5px; }
 .tt-n-top b { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tt-n-top span { font-family: var(--font-mono, monospace); font-size: 10.5px; color: #ffd970; flex: none; }
+.tt-n-top span { font-family: var(--font-mono, monospace); font-size: 10.5px; color: #ffd970; flex: none; display: inline-flex; align-items: center; gap: 4px; }
+.tt-pwr { font-style: normal; font-size: 9px; font-weight: 700; padding: 0 3px; border-radius: 2px; }
+.tt-pwr.pos { color: #6ef4bc; background: rgba(46, 229, 168, 0.14); }
+.tt-pwr.neg { color: #ffbe6b; background: rgba(255, 180, 72, 0.14); }
+.tt-q { font-style: normal; color: #59e9ff; font-weight: 700; }
 .tt-n-role { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 10px; color: #9fc5de; }
 .tt-excl { font-style: normal; font-size: 9px; font-weight: 800; color: #ffd866; padding: 0 4px; border-radius: 2px; background: rgba(255, 212, 102, 0.14); flex: none; }
 .tt-n-st { font-size: 9.5px; font-weight: 700; color: #6ef4bc; }

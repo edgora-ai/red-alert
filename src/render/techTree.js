@@ -94,8 +94,17 @@ function itemMeta(id) {
 export function getFactionTechTree(faction = 'player', world = null, side = null) {
   const f = faction === 'enemy' ? 'enemy' : 'player';
   const sameFaction = !!(world && side && world.sides?.[side]?.faction === f);
-  const ownedBuildings = new Set(sameFaction ? world.buildingsOf(side).map(b => b.type) : []);
+  const myBlds = sameFaction ? world.buildingsOf(side) : [];
+  const myUnits = sameFaction ? world.unitsOf(side) : [];
+  const ownedBuildings = new Set(myBlds.map(b => b.type));
   const ownedUpgrades = sameFaction ? (world.upgrades?.[side]?.owned || new Set()) : new Set();
+  const ownedCounts = new Map();
+  const queuedCounts = new Map();
+  for (const b of myBlds) {
+    ownedCounts.set(b.type, (ownedCounts.get(b.type) || 0) + 1);
+    for (const q of b.queue || []) queuedCounts.set(q, (queuedCounts.get(q) || 0) + 1);
+  }
+  for (const u of myUnits) ownedCounts.set(u.type, (ownedCounts.get(u.type) || 0) + 1);
 
   return TIER_SPEC.map(col => {
     const nodes = [];
@@ -132,6 +141,9 @@ export function getFactionTechTree(faction = 'player', world = null, side = null
         tab,
         tier: col.tier,
         cost: def.cost || 0,
+        powerDelta: kind === 'building' ? (def.power || 0) : 0,
+        ownedCount: sameFaction ? (ownedCounts.get(id) || 0) : 0,
+        queuedCount: sameFaction ? (queuedCounts.get(id) || 0) : 0,
         exclusive: def.side === f,
         prereqs,
         missing,
@@ -159,14 +171,21 @@ export function buildTechTreeHtml({ faction = 'player', world = null, side = nul
     const cards = col.nodes.map(n => {
       const name = en ? n.enName : n.zhName;
       const role = en ? n.roleEn : n.roleZh;
+      const qBadge = n.queuedCount > 0 ? ` <em class="tt-q">⏳+${n.queuedCount}</em>` : '';
+      const ownSuffix = n.ownedCount > 0 ? ` ×${n.ownedCount}` : '';
       const statusTxt = !sameFaction ? ''
-        : n.state === 'built' ? (en ? '✓ ONLINE' : '✓ 已建成')
-        : n.state === 'ready' ? (en ? '● READY' : '● 可生产')
+        : n.state === 'built'
+          ? (n.kind === 'upgrade' ? (en ? '✓ RESEARCHED' : '✓ 已研发') : `${en ? '✓ ONLINE' : '✓ 已建成'}${ownSuffix}${qBadge}`)
+        : n.state === 'ready'
+          ? `${en ? '● READY' : '● 可生产'}${ownSuffix}${qBadge}`
         : (en ? `🔒 ${n.missing.map(r => locItemName(r, BUILDINGS[r]?.name || UPGRADES[r]?.name || r, true)).join('+')}`
               : `🔒 缺 ${n.missing.map(r => BUILDINGS[r]?.name || UPGRADES[r]?.name || r).join('+')}`);
+      const pwrTag = n.powerDelta !== 0
+        ? `<em class="tt-pwr ${n.powerDelta > 0 ? 'pos' : 'neg'}">${n.powerDelta > 0 ? '+' : ''}${n.powerDelta}⚡</em>`
+        : '';
       const excl = n.exclusive ? `<em class="tt-excl">${en ? '★ FACTION' : '★ 专属'}</em>` : '';
       return `<button type="button" class="tt-node state-${n.state}${n.exclusive ? ' exclusive' : ''} kind-${n.kind}" data-item="${n.id}" data-tab="${n.tab}" data-kind="${n.kind}" data-state="${n.state}">
-        <div class="tt-n-top"><b>${name}</b><span>$${n.cost}</span></div>
+        <div class="tt-n-top"><b>${name}</b><span class="tt-n-cost">${pwrTag}$${n.cost}</span></div>
         <div class="tt-n-role">${role}${excl}</div>
         ${statusTxt ? `<div class="tt-n-st">${statusTxt}</div>` : ''}
       </button>`;
@@ -175,8 +194,8 @@ export function buildTechTreeHtml({ faction = 'player', world = null, side = nul
   }).join('');
 
   const tip = sameFaction
-    ? (en ? 'Click any READY node to queue production immediately · Click LOCKED to jump to prerequisite · Press F6 or ESC to close'
-          : '点击「● 可生产」节点直接排产并切页 · 点击「🔒 缺前置」自动跳转前置建筑 · 按 F6 或 ESC 关闭')
+    ? (en ? 'Click READY/ONLINE node to queue · Shift+Click units for ×5 batch (stays open!) · Click LOCKED to jump to prereq · F6/ESC close'
+          : '点击「● 可生产/✓ 已建成」排产 · Shift+点击单位直排 ×5（保持面板开启）· 点击「🔒」跳前置 · F6/ESC 关闭')
     : (en ? 'Inspecting rival faction tech tree · Switch back to your faction to quick-queue production · Press F6 or ESC to close'
           : '正在检视敌对阵营科技树 · 切回己方阵营可直接点击节点排产 · 按 F6 或 ESC 关闭');
 
