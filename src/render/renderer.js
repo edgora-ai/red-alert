@@ -378,6 +378,30 @@ function reticleTexture() {
   return tex;
 }
 
+// V248: 战术补给箱 3D 降落伞空投运动学解算（13.5 格高空缓降风摆 → 着陆扬尘 → 伞衣侧倾收拢淡出）
+export function computeParachuteDropPose(progress, groundY = 0) {
+  const p = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
+  if (p < 0.78) {
+    const k = p / 0.78;
+    const ease = 1 - Math.pow(1 - k, 1.65);
+    return {
+      y: groundY + 0.35 + (1 - ease) * 13.15,
+      swayZ: Math.sin(k * Math.PI * 3.5) * (1 - k * 0.75) * 0.24,
+      canopyScaleY: 1,
+      opacity: 0.94,
+      landed: false,
+    };
+  }
+  const c = Math.min(1, Math.max(0, (p - 0.78) / 0.22));
+  return {
+    y: groundY + 0.35,
+    swayZ: 0.62 * c,
+    canopyScaleY: Math.max(0.22, 1 - c * 0.78),
+    opacity: p >= 0.999 ? 0 : Math.max(0, (1 - c) * 0.92),
+    landed: true,
+  };
+}
+
 // V247: 己方/友军潜行单位（幻影坦克/幽灵狙击手）是否已被敌方反隐侦测或卫星扫描识破（绝不泄露敌军潜行态）
 export function isFriendlyStealthExposed(w, e) {
   if (!w || !e || e.dead || e.kind !== 'unit' || !UNITS[e.type]?.stealth) return false;
@@ -5249,9 +5273,63 @@ export class Renderer {
         const r = f.r || 4.2;
         this.particles.ring(f.x, f.y, 0.4, r, 0xff3b5c, 0.5);
         this.particles.ring(f.x, f.y, 0.15, r * 0.72, 0xff98aa, 0.35);
-      } else if (f.type === 'crateDrop' && !f._done) {
-        f._done = true;
-        this.particles.ring(f.x, f.y, 0.2, 2.2, 0xffd554, 0.72);
+      } else if (f.type === 'crateDrop') {
+        // V248 战略空投补给箱 3D 战术降落伞缓降着陆演出（共享单位几何体，风摆降落 + 着陆金环尘浪 + 伞衣倾倒淡出）
+        const cgy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
+        if (!f._mesh) {
+          const pGeos = this._getParachuteGeos();
+          const g = new THREE.Group();
+          const canopyMat = new THREE.MeshStandardMaterial({
+            color: 0xd9b34a, emissive: 0x5c3c08, emissiveIntensity: 0.35,
+            roughness: 0.72, metalness: 0.1, transparent: true, opacity: 0.94, side: THREE.DoubleSide,
+          });
+          const canopy = new THREE.Mesh(pGeos.canopy, canopyMat);
+          canopy.position.y = 2.05;
+          canopy.renderOrder = 10;
+          const cordMat = new THREE.MeshBasicMaterial({ color: 0xf6edd2, transparent: true, opacity: 0.85 });
+          const cords = [];
+          for (let k = 0; k < 4; k++) {
+            const ang = (k / 4) * Math.PI * 2 + Math.PI / 4;
+            const cord = new THREE.Mesh(pGeos.cord, cordMat);
+            cord.position.set(Math.cos(ang) * 0.44, 1.28, Math.sin(ang) * 0.44);
+            cord.rotation.z = -Math.cos(ang) * 0.38;
+            cord.rotation.x = Math.sin(ang) * 0.38;
+            g.add(cord);
+            cords.push(cord);
+          }
+          const crateMat = new THREE.MeshStandardMaterial({
+            color: 0xffc844, emissive: 0x805410, emissiveIntensity: 0.55,
+            roughness: 0.42, metalness: 0.48, transparent: true, opacity: 0.96,
+          });
+          const box = new THREE.Mesh(pGeos.crate, crateMat);
+          box.position.y = 0.25;
+          g.add(canopy, box);
+          g.userData = { canopy, box, canopyMat, cordMat, crateMat };
+          g.position.set(f.x, cgy + 13.5, f.y);
+          f._mesh = g;
+          this.scene.add(g);
+        }
+        const pose = computeParachuteDropPose(1 - a, cgy);
+        const pu = f._mesh.userData;
+        f._mesh.position.set(f.x, pose.y, f.y);
+        f._mesh.rotation.z = pose.swayZ;
+        f._mesh.rotation.y = (1 - a) * 1.4;
+        pu.canopy.scale.set(1, pose.canopyScaleY, 1);
+        pu.canopyMat.opacity = pose.opacity;
+        pu.cordMat.opacity = pose.opacity * 0.88;
+        pu.box.visible = !pose.landed;
+        if (pose.landed && !f._landed) {
+          f._landed = true;
+          this.particles.ring(f.x, f.y, 0.2, 2.4, 0xffd554, 0.72);
+          for (let k = 0; k < 6; k++) {
+            const ang = (k / 6) * Math.PI * 2;
+            this.particles.spawn({
+              layer: 'smoke', x: f.x + Math.cos(ang) * 0.35, y: cgy + 0.18, z: f.y + Math.sin(ang) * 0.35,
+              vx: Math.cos(ang) * 1.5, vy: 0.38, vz: Math.sin(ang) * 1.5,
+              life: 0.46, size: 0.22, sizeEnd: 0.58, col0: 0xe6d6b0, col1: 0x887c66, alpha: 0.48, drag: 2.4,
+            });
+          }
+        }
       } else if (f.type === 'absorb' && !f._done) {
         f._done = true;
         const col = PAINT_HEX[w.paint(f.side)];
@@ -5389,12 +5467,13 @@ export class Renderer {
           f._done = true;
           const isAce = (f.level || 1) >= 2;
           const col = isAce ? 0xffd24a : 0x62eeff;
+          const pgy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
           this.particles.ring(f.x, f.y, 0.2, isAce ? 2.2 : 1.55, col, 0.48);
           if (isAce) this.particles.ring(f.x, f.y, 0.35, 2.75, 0xfff0b0, 0.34);
           for (let i = 0; i < (isAce ? 18 : 10); i++) {
             const ang = (i / (isAce ? 18 : 10)) * Math.PI * 2;
             this.particles.spawn({
-              layer: 'spark', x: f.x + Math.cos(ang) * 0.45, y: 0.25, z: f.y + Math.sin(ang) * 0.45,
+              layer: 'spark', x: f.x + Math.cos(ang) * 0.45, y: pgy + 0.25, z: f.y + Math.sin(ang) * 0.45,
               vx: Math.cos(ang) * (isAce ? 1.3 : 0.9), vy: 1.9 + Math.random() * 2.2, vz: Math.sin(ang) * (isAce ? 1.3 : 0.9),
               life: 0.58 + Math.random() * 0.26, size: isAce ? 0.16 : 0.13, sizeEnd: 0.02,
               col0: 0xffffff, col1: col, alpha: 0.94,
@@ -5403,7 +5482,6 @@ export class Renderer {
           if (isAce) this.addShake(0.18);
           const ptx = Math.floor(f.x), pty = Math.floor(f.y);
           if (w.spectating || (w.inBounds(ptx, pty) && w.fog[w.idx(ptx, pty)] === 2)) {
-            const pgy = this.terrainField ? Math.max(0, this.terrainField.heightAt(f.x, f.y)) : 0;
             this.floatText?.spawnKind('promote', f.x, pgy + 1.35, f.y, { level: f.level || 1 });
           }
         }
@@ -6894,6 +6972,19 @@ export class Renderer {
   }
 
   // V216: 超级武器基地 3D 实景充能光柱与反向自转电容环（严守战争迷雾，零泄漏共享几何体池）
+  _getParachuteGeos() {
+    if (!this._parachuteGeos) {
+      const canopy = new THREE.SphereGeometry(1.15, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56);
+      const crate = new THREE.BoxGeometry(0.62, 0.48, 0.62);
+      const cord = new THREE.CylinderGeometry(0.018, 0.018, 1.85, 5);
+      canopy.userData.shared = true;
+      crate.userData.shared = true;
+      cord.userData.shared = true;
+      this._parachuteGeos = { canopy, crate, cord };
+    }
+    return this._parachuteGeos;
+  }
+
   _getIronShellGeos() {
     if (!this._ironShellGeos) {
       const dome = new THREE.SphereGeometry(1, 18, 12);
