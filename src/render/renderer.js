@@ -7691,7 +7691,7 @@ export class Renderer {
 
   syncSupportTethers(w) {
     this.supportTetherPool ??= [];
-    const specs = collectSupportTetherSpecs(w);
+    const specs = collectSupportTetherSpecs(w, this.game?.selection);
     const geos = specs.length ? this._getSupportTetherGeos() : null;
     for (let i = 0; i < specs.length; i++) {
       const sp = specs[i];
@@ -7730,25 +7730,38 @@ export class Renderer {
       this._tetherDir.divideScalar(len);
 
       const isPrism = sp.kind === 'prismRelay';
-      const pulse = 0.68 + 0.32 * Math.sin(this.animTime * (isPrism ? 5.2 : 9.4) + i * 1.3);
+      const isEscort = sp.kind === 'escortTether';
+      const pulse = 0.68 + 0.32 * Math.sin(this.animTime * (isPrism ? 5.2 : isEscort ? 4.4 : 9.4) + i * 1.3);
       item.g.visible = true;
       item.beam.position.copy(this._tetherMid);
       item.beam.quaternion.setFromUnitVectors(this._tetherUp, this._tetherDir);
-      item.beam.scale.set(isPrism ? 0.95 : 1.15, len, isPrism ? 0.95 : 1.15);
+      const beamW = isEscort ? (sp.subtle ? 0.55 : 0.78) : (isPrism ? 0.95 : 1.15);
+      item.beam.scale.set(beamW, len, beamW);
       item.beam.material.color.setHex(sp.color);
-      item.beam.material.opacity = (isPrism ? 0.28 : 0.44) * pulse;
+      item.beam.material.opacity = (isEscort ? (sp.subtle ? 0.18 : 0.32) : (isPrism ? 0.28 : 0.44)) * pulse;
 
       item.core.position.copy(this._tetherMid);
       item.core.quaternion.copy(item.beam.quaternion);
-      item.core.scale.set(1, len, 1);
-      item.core.material.opacity = (isPrism ? 0.56 : 0.78) * pulse;
+      item.core.scale.set(isEscort ? 0.65 : 1, len, isEscort ? 0.65 : 1);
+      item.core.material.opacity = (isEscort ? (sp.subtle ? 0.32 : 0.58) : (isPrism ? 0.56 : 0.78)) * pulse;
 
       item.ring.visible = !!sp.targetRing;
       if (sp.targetRing) {
         item.ring.position.set(sp.x1, gy1 + 0.09, sp.y1);
-        item.ring.scale.setScalar(1.0 + 0.16 * pulse);
+        item.ring.scale.setScalar((isEscort ? 1.22 : 1.0) + 0.16 * pulse);
         item.ring.material.color.setHex(sp.color);
-        item.ring.material.opacity = 0.65 * pulse;
+        item.ring.material.opacity = (isEscort ? (sp.subtle ? 0.38 : 0.62) : 0.65) * pulse;
+      }
+      // V258 修理厂焊修与野战医院生物急救上升微粒（严守地形高地 gy1，低频零开销）
+      if ((sp.kind === 'repairTether' || sp.kind === 'healTether') && this.animDt > 0 && Math.random() < this.animDt * 6.5) {
+        const ang = Math.random() * Math.PI * 2;
+        this.particles?.spawn?.({
+          layer: 'spark',
+          x: sp.x1 + Math.cos(ang) * 0.35, y: gy1 + 0.38, z: sp.y1 + Math.sin(ang) * 0.35,
+          vx: (Math.random() - 0.5) * 0.45, vy: 1.1 + Math.random() * 0.75, vz: (Math.random() - 0.5) * 0.45,
+          life: 0.44, size: 0.14, sizeEnd: 0.03,
+          col0: 0xffffff, col1: sp.kind === 'healTether' ? 0x5eff9a : 0x4effe0, alpha: 0.92,
+        });
       }
     }
     for (let i = specs.length; i < this.supportTetherPool.length; i++) {
