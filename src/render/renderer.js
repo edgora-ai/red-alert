@@ -1813,6 +1813,10 @@ export class Renderer {
         line: new THREE.LineBasicMaterial({ color: 0x8cffb8, transparent: true, opacity: 0.9 }),
         ring: new THREE.MeshBasicMaterial({ color: 0x8cffb8, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }),
       },
+      threat: {
+        line: new THREE.LineBasicMaterial({ color: 0xff5a52, transparent: true, opacity: 0.94 }),
+        ring: new THREE.MeshBasicMaterial({ color: 0xff5a52, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }),
+      },
     };
     this._ghostLinks = [];
     for (let i = 0; i < 4; i++) {
@@ -7469,17 +7473,20 @@ export class Renderer {
 
     // Shift 队列航线：选中单位当前指令 + 排队点连线（职业玩家刚需）
     this.syncQueueLines(game, w);
-    // 选中防御塔/修理厂：显示射程/工作半径圈（战术决策刚需）
-    this.syncRangeRings(game, w);
     // V83 选中地面步兵时，在可见弹坑周围亮起英雄连风格翡翠掩体环（已进驻高亮，零纹理分配）
     this.syncPersistentCraters(w);
     this.syncCraterCoverOverlay(game, w);
 
-    // 真 3D 全息放置幽灵 + 防御塔/修理厂射程预览环
+    // 真 3D 全息放置幽灵 + 防御塔/修理厂射程预览环 + V236 敌方防御塔火力威胁高亮警告
+    this._ghostThreatRings = null;
     if (this.ghostRoot && item && game.mouseTile && (!w.rift || w.inBuildRange(w.localSide, item, game.mouseTile.tx, game.mouseTile.ty))) {
       const def = BUILDINGS[item];
       const ok = w.canPlace(w.localSide, item, game.mouseTile.tx, game.mouseTile.ty);
-      const color = ok ? 0x4df7a8 : 0xff5550;
+      const cx = game.mouseTile.tx + def.w / 2, cy = game.mouseTile.ty + def.h / 2;
+      const gGy = this.terrainField ? Math.max(0, this.terrainField.heightAt(cx, cy)) : 0;
+      const syn = computePlacementSynergy(w, w.localSide, item, game.mouseTile.tx, game.mouseTile.ty);
+      const underFire = !!(ok && syn?.hostileTurrets?.length);
+      const color = !ok ? 0xff5550 : underFire ? 0xffa23a : 0x4df7a8;
       const blink = 0.28 + Math.sin(performance.now() / 150) * 0.07;
       this.ensureGhostModel(item);
       this.ghostHoloMat.color.setHex(color);
@@ -7488,24 +7495,25 @@ export class Renderer {
       this.ghostEdge.material.color.setHex(color);
       this.ghostPad.scale.set(def.w, def.h, 1);
       this.ghostEdge.scale.set(def.w, 1, def.h);
-      const cx = game.mouseTile.tx + def.w / 2, cy = game.mouseTile.ty + def.h / 2;
-      const gGy = this.terrainField ? Math.max(0, this.terrainField.heightAt(cx, cy)) : 0;
-      const syn = computePlacementSynergy(w, w.localSide, item, game.mouseTile.tx, game.mouseTile.ty);
       this.ghostRoot.position.set(cx, gGy, cy);
+      if (syn?.hostileTurrets?.length) {
+        this._ghostThreatRings = syn.hostileTurrets;
+      }
       // 放防御塔/修理厂时同步显示射程圈（高地自动按 ×1.15 扩展预览！）
       const baseRange = def.weapon && WEAPONS[def.weapon] ? WEAPONS[def.weapon].range : def.repair ? ECON.repair.radius : 0;
       const range = baseRange > 0 && syn?.highGround ? +(baseRange * TERRAIN_RULES.highGround.rangeMul).toFixed(2) : baseRange;
       if (range > 0) {
         this.ghostRange.visible = true;
         this.ghostRange.scale.setScalar(range);
-        this.ghostRange.material.color.setHex(ok ? (syn?.highGround ? 0x5effd4 : def.repair ? 0x57e8ff : 0x7ee787) : 0xff5550);
+        this.ghostRange.material.color.setHex(ok ? (underFire ? 0xffa23a : syn?.highGround ? 0x5effd4 : def.repair ? 0x57e8ff : 0x7ee787) : 0xff5550);
       } else {
         this.ghostRange.visible = false;
       }
       this.ghostRoot.visible = true;
-      // V115: 渲染 3D 协同预览连线（光棱串联 / 精炼矿脉 / 英雄超频）
+      // V115+V236: 渲染 3D 协同与威胁预警连线（敌塔火力覆盖红线优先 + 光棱串联 / 精炼矿脉 / 英雄超频）
       if (this.ghostLinkGroup && this._ghostLinks) {
         const targets = [];
+        for (const ht of (syn?.hostileTurrets || []).slice(0, 2)) targets.push({ x: ht.x, y: ht.y, style: 'threat', lift: 1.05 });
         for (const p of (syn?.prismLinks || [])) targets.push({ x: p.x, y: p.y, style: 'prism', lift: 1.1 });
         if (syn?.oreLink) targets.push({ x: syn.oreLink.x, y: syn.oreLink.y, style: 'ore', lift: 0.25 });
         for (const o of (syn?.overchargeLinks || [])) targets.push({ x: o.x, y: o.y, style: 'boost', lift: 0.75 });
@@ -7533,6 +7541,8 @@ export class Renderer {
       if (this.ghostRoot) this.ghostRoot.visible = false;
       if (this.ghostLinkGroup) this.ghostLinkGroup.visible = false;
     }
+    // 选中防御塔/修理厂 + V236 落基威胁敌塔射程环：在 ghostRoot 计算后即时同步，零帧延迟
+    this.syncRangeRings(game, w);
   }
 
   // ---------- V59 商业级指令航线 + 分语义色标落点信标（支持全指令类型：移/攻/倒车/劫车/驻防/修桥/焊修/巡逻/队列，变更瞬刷无延迟） ----------
@@ -7779,6 +7789,12 @@ export class Renderer {
       }
     }
     // V154 悬停右侧微操单兵血条格 / 兵种胶囊 / 底部 1–9 编队徽章：在 3D 战场同步投射脉冲金色定位光环
+    if (this._ghostThreatRings?.length) {
+      for (const ht of this._ghostThreatRings.slice(0, 4)) {
+        const hY = this.terrainField ? Math.max(0, this.terrainField.heightAt(ht.x, ht.y)) : 0;
+        specs.push({ x: ht.x, y: ht.y, h: hY, r: ht.range, color: 0xff524a, op: 0.62, fillOp: 0.065 });
+      }
+    }
     if (game.hoverHudIds?.size > 0) {
       const pulse = 0.5 + 0.5 * Math.sin((this.animTime || 0) * 7.5);
       let added = 0;
