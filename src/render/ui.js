@@ -393,10 +393,11 @@ export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
   return { name, relLabel, color, hpPct, hpText, shieldPct, tags: tags.slice(0, 4), note, matchup: matchupChip };
 }
 
-// PR #38 全局超级武器倒计时收集器（经典红警核弹/离子炮全局读秒，支持多席与双语零残留）
-export function collectSuperTimers(world, en = false) {
+// PR #38 全局超级武器倒计时收集器（经典红警核弹/离子炮全局读秒，支持多席与双语零残留；V199 动态同步自定义超武热键）
+export function collectSuperTimers(world, en = false, binds = DEFAULT_KEYBINDS) {
   if (!world || world.winner) return [];
   const me = world.localSide;
+  const swK = keyLabel(binds, 'superweapon');
   const out = [];
   for (const s of world.sideIds || []) {
     if (!world.upgrades?.[s]?.owned?.has('super')) continue;
@@ -415,7 +416,7 @@ export function collectSuperTimers(world, en = false) {
       : (en ? 'Ion Cannon' : '天基离子炮');
     const prefix = hostile ? (en ? 'Enemy ' : '敌方') : (mine ? '' : (en ? 'Allied ' : '友军'));
     const clock = ready
-      ? (mine ? (en ? 'READY [V]' : '就绪 [V]') : (en ? 'READY!' : '已就绪!'))
+      ? (mine ? (en ? `READY [${swK}]` : `就绪 [${swK}]`) : (en ? 'READY!' : '已就绪!'))
       : `${mm}:${ss}`;
     out.push({
       side: s,
@@ -710,14 +711,14 @@ export function collectCasterSummary(world, en = false) {
   };
 }
 
-// PR #42 侧栏全局在产产线数据收集器（跨页实时汇总建造厂/兵营/战车工厂/雷达在产队列，纯函数无 DOM 依赖）
+// PR #42 侧栏全局在产产线数据收集器（跨页实时汇总建造厂/兵营/战车工厂/雷达在产队列，纯函数无 DOM 依赖；V199 动态同步经典/自定义分页键位）
 const PROD_TAB_META = {
-  yard: { tab: 'buildings', order: 0, badge: 'B' },
-  barracks: { tab: 'infantry', order: 1, badge: 'N' },
-  factory: { tab: 'vehicles', order: 2, badge: 'C' },
-  radar: { tab: 'tech', order: 3, badge: 'K' },
+  yard: { tab: 'buildings', order: 0, action: 'tabBuildings' },
+  barracks: { tab: 'infantry', order: 1, action: 'tabInfantry' },
+  factory: { tab: 'vehicles', order: 2, action: 'tabVehicles' },
+  radar: { tab: 'tech', order: 3, action: 'tabTech' },
 };
-export function collectProductionQueues(world, en = false) {
+export function collectProductionQueues(world, en = false, binds = DEFAULT_KEYBINDS) {
   if (!world || world.observing || world.replaying || world.winner) return [];
   const me = world.localSide;
   const placing = world.sides?.[me]?.placing || null;
@@ -741,7 +742,7 @@ export function collectProductionQueues(world, en = false) {
       id: b.id,
       bType: b.type,
       tab: meta.tab,
-      badge: meta.badge,
+      badge: keyLabel(binds, meta.action),
       order: meta.order,
       item,
       name,
@@ -3002,6 +3003,25 @@ export class UI {
     if (heroKbd) heroKbd.textContent = K('heroSkill');
     const surgeKbd = this.el.surgeBtn?.querySelector('kbd');
     if (surgeKbd) surgeKbd.textContent = K('surge');
+    // V199: 同步顶栏与指挥坞按钮原生 title 悬停提示，确保切换经典预设或自定义键位后无硬编码旧键
+    const homeBtn = document.getElementById('homeBtn');
+    if (homeBtn) homeBtn.title = en ? `Center on Base (${K('home')})` : `定位到主基地 (${K('home')})`;
+    const pauseBtn = document.getElementById('pauseBtn');
+    if (pauseBtn) pauseBtn.title = en ? `Pause / Resume (${K('pause')})` : `暂停 / 继续 (${K('pause')})`;
+    const dockTitles = {
+      attackmove: en ? `Attack-Move (${K('attackmove')})` : `攻击移动 (${K('attackmove')})`,
+      patrol: en ? `Patrol / Repair Building (${K('patrol')})` : `巡逻 / 建筑维修 (${K('patrol')})`,
+      hold: en ? `Hold / Guard Stance (${K('hold')})` : `固守 / 警戒 (${K('hold')})`,
+      stop: en ? `Stop & Clear Queue (${K('stop')})` : `停止当前指令 (${K('stop')})`,
+      idle: en ? `Cycle Idle Combat Unit (${K('idle')})` : `定位空闲战斗单位 (${K('idle')})`,
+      scatter: en ? `Smart Scatter (${K('sell')})` : `智能散兵规避 (${K('sell')})`,
+    };
+    for (const [cmd, tip] of Object.entries(dockTitles)) {
+      if (this.dockBtns?.[cmd]) this.dockBtns[cmd].title = tip;
+    }
+    this._swSig = '';
+    this._prodStripSig = '';
+    this._bossSig = '';
   }
 
   triggerDockCommand(cmd) {
@@ -3015,11 +3035,11 @@ export class UI {
       if (this.world.rift) {
         this.input?.riftAction?.('rally');
       } else {
-        const ids = this.input.selectedUnits().map(u => u.id);
-        if (ids.length) {
-          this.input.reverseMode = !this.input.reverseMode;
-          this.input.attackMove = false;
-          this.input.patrolMode = false;
+        const hasArmor = this.input.selectedUnits().some(u => !UNITS[u.type]?.inf && !UNITS[u.type]?.fly);
+        if (hasArmor) {
+          const next = !this.input.reverseMode;
+          this.input.clearAimModes?.();
+          this.input.reverseMode = next;
           this.input.updateCursorState?.();
         }
       }
@@ -3045,10 +3065,9 @@ export class UI {
     if (cmd === 'forceFire') {
       const shooters = this.input.selectedUnits().filter(u => u.weapon && !WEAPONS[u.weapon]?.airOnly);
       if (shooters.length) {
-        this.input.forceFireMode = !this.input.forceFireMode;
-        this.input.attackMove = false;
-        this.input.patrolMode = false;
-        this.input.reverseMode = false;
+        const next = !this.input.forceFireMode;
+        this.input.clearAimModes?.();
+        this.input.forceFireMode = next;
         this.input.updateCursorState?.();
       }
       this.updateDock();
@@ -3070,12 +3089,13 @@ export class UI {
       const occupiedBunker = sel.find(e => e.kind === 'building' && e.side === me && e.garrison?.length > 0);
       const mineEng = sel.find(e => e.kind === 'unit' && e.side === me && UNITS[e.type]?.capture);
       const loadedHarv = sel.find(e => e.kind === 'unit' && e.side === me && e.type === 'harvester' && (e.load || 0) > 0);
+      const offlineBlds = sel.filter(e => e.kind === 'building' && e.side === me && e.poweredOff);
       const heldBlds = sel.filter(e => e.kind === 'building' && e.side === me && e.prodPaused && !e.poweredOff && (e.queue?.length || 0) > 0);
       const loopBld = b && (b.type === 'barracks' || b.type === 'factory') ? b : null;
       const packYard = b && b.type === 'yard' && !this.world.rift ? b : null;
       if (mcv || siegeUnit || loadedTransport || occupiedBunker || mineEng || loadedHarv) this.input.onKey({ key: '', _action: 'deploy' }, true);
       else if (b && b.hp < b.maxHp) this.input.onKey({ key: '', _action: 'patrol' }, true);
-      else if (b && b.poweredOff) this.world.issueCommand(me, { type: 'togglePower', ids: [b.id] });
+      else if (offlineBlds.length) this.world.issueCommand(me, { type: 'togglePower', ids: offlineBlds.map(x => x.id) });
       else if (heldBlds.length) this.world.issueCommand(me, { type: 'toggleHoldProd', ids: heldBlds.map(x => x.id) });
       else if (loopBld || packYard) this.input.onKey({ key: '', _action: 'deploy' }, true);
       else if (b && !BUILDINGS[b.type]?.neutral) this.input.onKey({ key: '', _action: 'sell' }, true);
@@ -3994,16 +4014,20 @@ export class UI {
       }
       if (e.kind === 'building' && e.poweredOff) {
         const drain = -(BUILDINGS[e.type]?.power || 0);
-        html += `<br><span style="color:#ffbe4d">⏻ ${en ? `Powered Off (Saving +${drain}⚡) · Press U to Restore` : `手动断电待机中（节电 +${drain}⚡）· 按 U 恢复供电`}</span>`;
+        const restoreHint = this.world.rift
+          ? (en ? 'Click button below to Restore' : '点击下方按钮恢复供电')
+          : (en ? 'Press U to Restore' : '按 U 恢复供电');
+        html += `<br><span style="color:#ffbe4d">⏻ ${en ? `Powered Off (Saving +${drain}⚡) · ${restoreHint}` : `手动断电待机中（节电 +${drain}⚡）· ${restoreHint}`}</span>`;
       } else if (e.kind === 'building' && e.weapon && (this.world.power[e.side]?.low || e.stun > 0)) {
         html += `<br><span style="color:#ffbe4d">⚡ ${e.stun > 0 ? (en ? 'EMP Disabled — Weapon Offline' : 'EMP 瘫痪中 · 防御火力暂时离线') : (en ? 'Low Power — Defense Turret Offline!' : '电力不足 · 防御炮塔已停机！请速补电厂')}</span>`;
       }
       if (e.kind === 'building' && e.type !== 'yard' && e.side === this.world.localSide && (BUILDINGS[e.type]?.power || 0) < 0) {
         const drain = -BUILDINGS[e.type].power;
+        const uKeyTag = this.world.rift ? '' : ' [U]';
         const pwrLbl = e.poweredOff
-          ? (en ? `Restore Power (+${drain}⚡) [U]` : `恢复供电 [U]`)
-          : (en ? `Power OFF (Save ${drain}⚡) [U]` : `断电节能 (-${drain}⚡) [U]`);
-        html += `<div class="sel-prod-bar"><button type="button" class="sel-pwr-btn${e.poweredOff ? ' off' : ''}" data-pwr-id="${e.id}" title="${en ? 'Toggle selective building power to rescue low-power defenses [U]' : '选择性切断建筑电力以紧急恢复前线防御塔供电 [U]'}">⏻ ${pwrLbl}</button></div>`;
+          ? (en ? `Restore Power (+${drain}⚡)${uKeyTag}` : `恢复供电${uKeyTag}`)
+          : (en ? `Power OFF (Save ${drain}⚡)${uKeyTag}` : `断电节能 (-${drain}⚡)${uKeyTag}`);
+        html += `<div class="sel-prod-bar"><button type="button" class="sel-pwr-btn${e.poweredOff ? ' off' : ''}" data-pwr-id="${e.id}" title="${en ? `Toggle selective building power to rescue low-power defenses${uKeyTag}` : `选择性切断建筑电力以紧急恢复前线防御塔供电${uKeyTag}`}">⏻ ${pwrLbl}</button></div>`;
       }
       if (e.kind === 'building' && e.weapon && e.side === this.world.localSide) {
         const ft = e.focusTargetId != null ? this.world.entities.get(e.focusTargetId) : null;
@@ -4549,14 +4573,15 @@ export class UI {
   updateSuperTimers() {
     const el = this.el.swTimers;
     if (!el) return;
-    const timers = collectSuperTimers(this.world, isEn());
+    const timers = collectSuperTimers(this.world, isEn(), this.game.keybinds || DEFAULT_KEYBINDS);
     el.hidden = !timers.length;
     if (!timers.length) { this._swSig = ''; return; }
     const en = isEn();
+    const swK = keyLabel(this.game.keybinds || DEFAULT_KEYBINDS, 'superweapon');
     const sig = timers.map(t => {
       const nav = resolveSuperTimerTarget(this.world, t.side);
       return `${t.side}:${t.label}:${t.clock}:${t.urgent ? 1 : 0}:${nav ? nav.action : 'none'}`;
-    }).join('|') + `|${en ? 1 : 0}`;
+    }).join('|') + `|${en ? 1 : 0}|${swK}`;
     if (this._swSig === sig) return;
     this._swSig = sig;
     const ION_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M9.4 1 3 9h4.2L6.6 15 13 7H8.8L9.4 1z"/></svg>';
@@ -4566,7 +4591,7 @@ export class UI {
       const clickable = !!nav;
       const cls = `sw-row${t.hostile ? ' hostile' : ''}${t.urgent ? ' urgent' : ''}${t.ready ? ' ready' : ''}${clickable ? ' clickable' : ''}`;
       const tip = nav?.action === 'aim'
-        ? (en ? 'Click to aim & fire Superweapon [V]' : '点击立即瞄准发射超级武器 [V]')
+        ? (en ? `Click to aim & fire Superweapon [${swK}]` : `点击立即瞄准发射超级武器 [${swK}]`)
         : nav?.action === 'focus'
           ? (en ? 'Click to center camera on Superweapon command base' : '点击跳转视角定位该超级武器指挥基地')
           : '';
@@ -4657,10 +4682,10 @@ export class UI {
     if (!el) return;
     if (!this.scoreboard.board.hidden) { el.hidden = true; return; }
     const en = isEn();
-    const rows = collectProductionQueues(this.world, en);
+    const rows = collectProductionQueues(this.world, en, this.game.keybinds || DEFAULT_KEYBINDS);
     el.hidden = !rows.length;
     if (!rows.length) { this._prodStripSig = ''; return; }
-    const sig = `${en}|${this.tab}|` + rows.map(r => `${r.id}:${r.item}:${r.count}:${Math.floor(r.pct / 2)}:${r.etaSec ?? ''}:${r.loop ? 1 : 0}:${r.ready ? 1 : 0}:${r.lowPower ? 1 : 0}:${r.paused ? 1 : 0}:${r.onHold ? 1 : 0}`).join('|');
+    const sig = `${en}|${this.tab}|` + rows.map(r => `${r.id}:${r.badge}:${r.item}:${r.count}:${Math.floor(r.pct / 2)}:${r.etaSec ?? ''}:${r.loop ? 1 : 0}:${r.ready ? 1 : 0}:${r.lowPower ? 1 : 0}:${r.paused ? 1 : 0}:${r.onHold ? 1 : 0}`).join('|');
     if (this._prodStripSig === sig) return;
     this._prodStripSig = sig;
     el.innerHTML = rows.map(r => {
@@ -4832,9 +4857,10 @@ export class UI {
     if (boss.shred >= 3) tags.push(`<span class="bb-tag hot">${en ? '🔥 SHRED ×3 · SHATTER READY' : '🔥 破甲 ×3 · 可爆裂处决'}</span>`);
     else if (boss.shred > 0) tags.push(`<span class="bb-tag warn">${en ? `🔥 SHRED ×${boss.shred}` : `🔥 破甲 ×${boss.shred}`}</span>`);
     if (boss.stunned) tags.push(`<span class="bb-tag emp">${en ? '⚡ EMP STUNNED' : '⚡ EMP 瘫痪'}</span>`);
+    const scatK = keyLabel(this.game.keybinds || DEFAULT_KEYBINDS, 'sell');
     const castHtml = boss.telegraph ? `
       <div class="bb-cast">
-        <div class="bb-cast-track"><i style="width:${boss.telegraph.pct}%"></i><span>⚠ ${esc(boss.telegraph.label)} · ${boss.telegraph.remSec}s · ${en ? '[X] Scatter / EMP Interrupt' : '[X] 智能散兵 / EMP 可打断'}</span></div>
+        <div class="bb-cast-track"><i style="width:${boss.telegraph.pct}%"></i><span>⚠ ${esc(boss.telegraph.label)} · ${boss.telegraph.remSec}s · ${en ? `[${scatK}] Scatter / EMP Interrupt` : `[${scatK}] 智能散兵 / EMP 可打断`}</span></div>
         ${boss.canQuickEmp ? `<button type="button" class="bb-emp" data-boss-emp="1">⚡ ${en ? 'EMP [F3]' : 'EMP 打断 [F3]'}</button>` : ''}
       </div>` : '';
     const portraitKey = boss.unitType === 'vanguard' || boss.unitType === 'titan' ? 'hero_ally' : 'hero_soviet';

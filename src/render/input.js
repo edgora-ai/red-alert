@@ -89,6 +89,12 @@ export class Input {
     canvas.addEventListener('touchcancel', this._onTc = e => this.onTouchEnd(e), { passive: false });
     window.addEventListener('keydown', this._onKeyDn = e => this.onKey(e, true));
     window.addEventListener('keyup', this._onKeyUp = e => this.onKey(e, false));
+    // V199: 切屏/菜单失焦时清空按键与拖拽状态，防止 Alt+E / 方向键卡死镜头旋转平移
+    window.addEventListener('blur', this._onBlur = () => {
+      this.keys.clear();
+      this.panDrag = null;
+      this.rightDrag = null;
+    });
   }
 
   // 开局重开：移除全部监听（否则旧 Input 幽灵命令作用于旧世界）
@@ -108,6 +114,7 @@ export class Input {
     window.removeEventListener('mouseup', this._onUp);
     window.removeEventListener('keydown', this._onKeyDn);
     window.removeEventListener('keyup', this._onKeyUp);
+    if (this._onBlur) window.removeEventListener('blur', this._onBlur);
     this.rightDrag = null;
     this.pingDrag = null;
     this.game.formationDrag = null;
@@ -168,44 +175,59 @@ export class Input {
     return visibleToPlayer(w, building) ? building : null;
   }
 
+  // V199: 统一清空全部瞄准态，杜绝 A/R/U/Alt+G/V/F2–F4 叠加残留污染下一次左键点击
+  clearAimModes() {
+    this.attackMove = false;
+    this.patrolMode = false;
+    this.reverseMode = false;
+    this.forceFireMode = false;
+    this._clearSuperTarget();
+    this.game.blinkTarget = false;
+    this.game.novaTarget = false;
+    this.game.powerTarget = null;
+  }
+
+  // V199: 非 Tab 主动切选时清空旧混编子群池，避免残留 _tabPool 劫持后续选中与 #selinfo
+  clearTabPool() {
+    this._tabPool = null;
+    this._tabTypeIdx = -1;
+  }
+
   setBlink(active) {
-    this.game.blinkTarget = active;
     if (active) {
-      this.game.novaTarget = false;
-      this.game.powerTarget = null;
-      this._clearSuperTarget();
-      this.attackMove = this.patrolMode = false;
+      this.clearAimModes();
+      this.game.blinkTarget = true;
       this.dragStart = null;
       this.game.selectBox = null;
       this.selboxEl.style.display = 'none';
+    } else {
+      this.game.blinkTarget = false;
     }
     this.updateCursorState();
   }
 
   setNova(active) {
-    this.game.novaTarget = active;
     if (active) {
-      this.game.blinkTarget = false;
-      this.game.powerTarget = null;
-      this._clearSuperTarget();
-      this.attackMove = this.patrolMode = false;
+      this.clearAimModes();
+      this.game.novaTarget = true;
       this.dragStart = null;
       this.game.selectBox = null;
       this.selboxEl.style.display = 'none';
+    } else {
+      this.game.novaTarget = false;
     }
     this.updateCursorState();
   }
 
   setPowerTarget(powerId) {
-    this.game.powerTarget = powerId || null;
     if (powerId) {
-      this.game.blinkTarget = false;
-      this.game.novaTarget = false;
-      this._clearSuperTarget();
-      this.attackMove = this.patrolMode = false;
+      this.clearAimModes();
+      this.game.powerTarget = powerId;
       this.dragStart = null;
       this.game.selectBox = null;
       this.selboxEl.style.display = 'none';
+    } else {
+      this.game.powerTarget = null;
     }
     this.updateCursorState();
   }
@@ -394,12 +416,14 @@ export class Input {
       }
       this.dragStart = { x: px, y: py, shift: e.shiftKey };
     } else if (e.button === 2) {
-      if (this.superTarget) { this._clearSuperTarget(); this.updateCursorState(); return; }
       if (this.placingAt(t)) { w.issueCommand(me, { type: 'cancelPlace' }); return; }
-      if (this.attackMove && !e.shiftKey) { this.attackMove = false; this.updateCursorState(); return; }
-      if (this.patrolMode && !e.shiftKey) { this.patrolMode = false; this.updateCursorState(); return; }
-      if (this.reverseMode && !e.shiftKey) { this.reverseMode = false; this.updateCursorState(); return; }
-      if (this.forceFireMode && !e.shiftKey) { this.forceFireMode = false; this.updateCursorState(); return; }
+      const anyAim = this.superTarget || this.attackMove || this.patrolMode || this.reverseMode
+        || this.forceFireMode || this.game.blinkTarget || this.game.novaTarget || this.game.powerTarget;
+      if (anyAim && !e.shiftKey) {
+        this.clearAimModes();
+        this.updateCursorState();
+        return;
+      }
       const units = this.selectedUnits();
       if (!units.length || w.observing || w.replaying) {
         this.rightCommand(t.x, t.y, e.shiftKey);
@@ -427,12 +451,9 @@ export class Input {
       this.sound.play({ type: 'error' });
       return;
     }
-    this.setBlink(false);
-    this.setNova(false);
-    this.setPowerTarget(null);
+    this.clearAimModes();
     this.superTarget = true;
     this.game.superTargeting = true; // 渲染层画落点预览圈
-    this.attackMove = false;
     w.messages.push({ side: me, text: `选择${label}落点（右键取消）`, ttl: 110 });
     this.updateCursorState();
   }
@@ -923,6 +944,7 @@ export class Input {
         ids = turrets.map(b => b.id);
       }
       if (!shift) this.game.selection.clear();
+      this.clearTabPool();
       ids.forEach(id => this.game.selection.add(id));
       if (ids.length) {
         this.sound.play({
@@ -947,6 +969,7 @@ export class Input {
     if (picked && picked.side === me && ctrl && (picked.kind === 'unit' || picked.kind === 'building')) {
       const ids = sameTypeOnScreen(picked);
       if (!shift) this.game.selection.clear();
+      this.clearTabPool();
       ids.forEach(id => this.game.selection.add(id));
       this.game.userPlay = true;
       this.sound.play({
@@ -957,6 +980,7 @@ export class Input {
       return;
     }
     if (!shift) this.game.selection.clear();
+    this.clearTabPool();
     if (picked && picked.side === me) {
       this.game.selection.add(picked.id);
       this.game.userPlay = true;
@@ -1192,6 +1216,7 @@ export class Input {
       return e && !e.dead && e.side === me;
     });
     if (!this.groups[k].length) { delete this.groups[k]; return false; }
+    this.clearTabPool();
     this.game.selection = new Set(this.groups[k]);
     const entities = this.groups[k].map(id => w.entities.get(id)).filter(Boolean);
     const grpUnits = entities.filter(e => e.kind === 'unit');
@@ -1242,7 +1267,7 @@ export class Input {
     if (down) {
       if (e.repeat) return; // 按住不松的 keydown repeat 一律忽略：否则 G 疯狂切换固守/警戒、P 抖动暂停
       this.sound.unlock();
-      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'q', 'e'].includes(k) && !action) {
+      if (!e.altKey && !e.ctrlKey && !e.metaKey && ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'q', 'e'].includes(k) && !action) {
         this.keys.add(k);
         this.renderer?.cancelCameraFocus?.();
         if (k.startsWith('arrow')) e.preventDefault?.();
@@ -1268,6 +1293,7 @@ export class Input {
       if (e.altKey && (k === 'i' || e.code === 'KeyI') && !this.world.observing && !this.world.replaying) {
         const harvs = this.world.unitsOf(this.world.localSide).filter(u => u.type === 'harvester');
         if (harvs.length) {
+          this.clearTabPool();
           this.game.selection = new Set(harvs.map(u => u.id));
           this.game.userPlay = true;
           const nowH = performance.now();
@@ -1297,10 +1323,9 @@ export class Input {
       if (e.altKey && (k === 'g' || e.code === 'KeyG') && !this.world.observing && !this.world.replaying) {
         const groundShooters = this.selectedUnits().filter(u => u.weapon && !WEAPONS[u.weapon]?.airOnly);
         if (groundShooters.length) {
-          this.forceFireMode = !this.forceFireMode;
-          this.attackMove = false;
-          this.patrolMode = false;
-          this.reverseMode = false;
+          const next = !this.forceFireMode;
+          this.clearAimModes();
+          this.forceFireMode = next;
           this.updateCursorState();
         }
         e.preventDefault?.();
@@ -1350,6 +1375,7 @@ export class Input {
         const prods = this.world.buildingsOf(this.world.localSide)
           .filter(b => BUILDINGS[b.type]?.produces?.some(item => !!UNITS[item]));
         if (prods.length) {
+          this.clearTabPool();
           this.game.selection = new Set(prods.map(b => b.id));
           this.game.userPlay = true;
           this.sound?.play?.({ type: 'select', heavy: true });
@@ -1375,7 +1401,7 @@ export class Input {
       }
       const w = this.world;
       const isCamBookmark = e.altKey && (/^[1-4]$/.test(k) || /^Digit[1-4]$/.test(e.code || ''));
-      const obsAllowed = ['pause', 'home'].includes(action) || ['m', 'o', 'v', 'n', '[', ']', '=', '+', '-', '_', 'f1', 'escape', ' '].includes(k) || isCamBookmark;
+      const obsAllowed = ['pause', 'home'].includes(action) || ['m', 'o', 'v', 'n', '[', ']', '=', '+', '-', '_', 'f1', 'f6', 'escape', ' '].includes(k) || isCamBookmark;
       if ((w.observing || w.replaying) && !obsAllowed) return;
       // V137 回放高光上下跳转快捷键 [ / ]
       if (w.replaying && (k === '[' || k === ']')) {
@@ -1419,17 +1445,33 @@ export class Input {
         this.setPowerTarget(null);
         if (k === 'escape') return;
       }
-      if (action) {
+      const noChordMod = !e.ctrlKey && !e.metaKey && !e.altKey;
+      if (action && (noChordMod || e._action)) {
         switch (action) {
           case 'heroSkill':
-            if (w.rift) this.riftAction('field');
-            else this.castSelectedHeroSkill();
+            if (w.rift) {
+              // V199: 星核模式若当前选中了非白隼史诗英雄/旗舰（泰坦/天启/林澈/沃尔科夫等），优先释放其 [W] 大招而非吞入白隼相位力场
+              const hasUnitHero = this.selectedUnits().some(u => u.type !== 'falcon' && HERO_SKILLS[u.type]);
+              if (hasUnitHero) this.castSelectedHeroSkill();
+              else this.riftAction('field');
+            } else this.castSelectedHeroSkill();
             this.updateCursorState();
             return;
           case 'surge': if (!w.observing) w.issueCommand(w.localSide, { type: 'surge' }); this.updateCursorState(); return;
-          case 'attackmove': if (ids.length || this.selectedBuildings().some(b => BUILDINGS[b.type]?.produces)) this.attackMove = true; this.updateCursorState(); return;
+          case 'attackmove':
+            if (ids.length || this.selectedBuildings().some(b => BUILDINGS[b.type]?.produces)) {
+              this.clearAimModes();
+              this.attackMove = true;
+            }
+            this.updateCursorState();
+            return;
           case 'patrol':
-            if (this.selectedUnits().some(u => u.type !== 'harvester')) { this.patrolMode = true; this.attackMove = false; this.updateCursorState(); return; }
+            if (this.selectedUnits().some(u => u.type !== 'harvester')) {
+              this.clearAimModes();
+              this.patrolMode = true;
+              this.updateCursorState();
+              return;
+            }
             {
               const bs = this.selectedBuildings().filter(b => b.hp < b.maxHp || b.repairSelf);
               if (bs.length) {
@@ -1447,6 +1489,7 @@ export class Input {
             if (idle.length) {
               this.idleIdx = ((this.idleIdx ?? -1) + 1) % idle.length;
               const pick = idle[this.idleIdx % idle.length];
+              this.clearTabPool();
               if (e.shiftKey) this.game.selection.add(pick.id);
               else this.game.selection = new Set([pick.id]);
               this.cam.x = pick.x; this.cam.y = pick.y; this.game.userCam = true;
@@ -1535,6 +1578,7 @@ export class Input {
           }
         }
       }
+      if (!noChordMod && !['escape', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f9'].includes(k)) return;
       switch (k) {
         case 'tab':
           if (w.rift) { e.preventDefault?.(); this.riftAction('nova'); }
@@ -1547,10 +1591,13 @@ export class Input {
         case 'u':
           if (w.rift) this.riftAction('rally');
           else if (!w.observing && !w.replaying && ids.length) {
-            this.reverseMode = !this.reverseMode;
-            this.attackMove = false;
-            this.patrolMode = false;
-            this.updateCursorState();
+            const hasArmor = this.selectedUnits().some(u => !UNITS[u.type]?.inf && !UNITS[u.type]?.fly);
+            if (hasArmor) {
+              const next = !this.reverseMode;
+              this.clearAimModes();
+              this.reverseMode = next;
+              this.updateCursorState();
+            }
           } else if (!w.observing && !w.replaying) {
             const bIds = this.selectedBuildings().map(b => b.id);
             if (bIds.length) {
@@ -1567,6 +1614,7 @@ export class Input {
         case 'i': { // 选中空闲采矿车
           const harvs = w.unitsOf(w.localSide).filter(u => u.type === 'harvester' && u.harvest?.state === 'idle' && !u.path);
           if (harvs.length) {
+            this.clearTabPool();
             if (e.shiftKey) harvs.forEach(u => this.game.selection.add(u.id));
             else this.game.selection = new Set(harvs.map(u => u.id));
             this.sound.play({ type: 'select' });
@@ -1607,8 +1655,15 @@ export class Input {
           document.getElementById('helpPanel')?.classList.toggle('hidden');
           e.preventDefault();
           break;
-        case 'f6': { // V95 交互式阵营科技树面板（有待选战术抉择时优先响应 F6 选项 #2）
-          const opts = w.rewards?.pendingChoice?.options;
+        case 'f6': { // V95/V199 交互式阵营科技树面板：若科技树已打开则优先关闭，绝不隔着弹窗静默锁定战术抉择
+          const techEl = typeof document !== 'undefined' ? document.getElementById('techTreePanel') : null;
+          const techOpen = !!(techEl && !techEl.classList.contains('hidden'));
+          if (techOpen) {
+            e.preventDefault?.();
+            this.game.toggleTechTree?.(false);
+            break;
+          }
+          const opts = !w.observing && !w.replaying ? w.rewards?.pendingChoice?.options : null;
           if (opts?.[1]) {
             e.preventDefault?.();
             w.issueCommand(w.localSide, { type: 'pickChoice', id: opts[1].id });
@@ -1616,7 +1671,7 @@ export class Input {
           }
           document.getElementById('helpPanel')?.classList.add('hidden');
           this.game.toggleTechTree?.();
-          e.preventDefault();
+          e.preventDefault?.();
           break;
         }
         case 'f2': case 'f3': case 'f4': {
@@ -1654,10 +1709,8 @@ export class Input {
             break;
           }
           if (!w.observing && w.sides[w.localSide]?.placing) w.issueCommand(w.localSide, { type: 'cancelPlace' });
-          this.attackMove = false;
-          this._clearSuperTarget();
-          this.setPowerTarget(null);
-          this.patrolMode = false;
+          this.clearAimModes();
+          this.updateCursorState();
           this.reverseMode = false;
           this.forceFireMode = false;
           if (typeof document !== 'undefined') document.getElementById('settings')?.classList.add('hidden'); // 顺手收起设置面板
@@ -1749,6 +1802,7 @@ export class Input {
       }
       return false;
     }
+    this.clearTabPool();
     this.game.selection = new Set(picked.map(u => u.id));
     this.game.userPlay = true;
     this.sound?.play?.({
@@ -1822,12 +1876,17 @@ export class Input {
       this._tabPool = pool.map(u => u.id);
       this._tabTypeIdx = -1;
     }
-    const nextIdx = (this._tabTypeIdx ?? -1) + (dir >= 0 ? 1 : -1);
-    if (nextIdx >= types.length || nextIdx < -1) {
+    const curIdx = this._tabTypeIdx ?? -1;
+    let nextIdx;
+    if (dir < 0) {
+      // V199: Shift+Tab 从完整混编 (-1) 反向回绕至末位子群 (types.length - 1)，步过 0 才回到完整混编
+      nextIdx = curIdx === -1 ? (types.length - 1) : (curIdx - 1);
+    } else {
+      nextIdx = curIdx + 1;
+      if (nextIdx >= types.length) nextIdx = -1;
+    }
+    if (nextIdx < 0 || nextIdx >= types.length) {
       // 回到完整混编部队
-      this._tabTypeIdx = -1;
-      this.game.selection = new Set(pool.map(u => u.id));
-    } else if (nextIdx === -1) {
       this._tabTypeIdx = -1;
       this.game.selection = new Set(pool.map(u => u.id));
     } else {
@@ -1867,6 +1926,7 @@ export class Input {
     }
     this._idleProdIdx = ((this._idleProdIdx ?? -1) + 1) % idle.length;
     const pick = idle[this._idleProdIdx];
+    this.clearTabPool();
     this.game.selection = new Set([pick.id]);
     const tab = TAB_OF[pick.type];
     if (tab && typeof document !== 'undefined') {

@@ -87,7 +87,7 @@ export function normalizeKeybinds(raw = null) {
   const pending = [];
   for (const [action, defKey] of Object.entries(DEFAULT_KEYBINDS)) {
     const cand = typeof raw[action] === 'string' ? raw[action].trim().toLowerCase() : '';
-    const valid = VALID_KEY_RE.test(cand) && !/^[0-9]$/.test(cand);
+    const valid = VALID_KEY_RE.test(cand) && !RESERVED_KEYS.has(cand);
     const key = valid ? cand : defKey;
     if (!used.has(key)) {
       out[action] = key;
@@ -110,7 +110,7 @@ export function normalizeKeybinds(raw = null) {
 export function isValidBindKey(key) {
   const k = String(key || '').trim().toLowerCase();
   if (!VALID_KEY_RE.test(k)) return false;
-  if (/^[0-9]$/.test(k)) return false; // 保留给 1-9 编队
+  if (RESERVED_KEYS.has(k)) return false; // 保留给 1-9 编队与硬编码微操/视角键 (Q/E/Z/U/M/I/J/L/Y/O)
   return true;
 }
 

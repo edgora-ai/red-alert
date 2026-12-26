@@ -1374,6 +1374,17 @@ window.addEventListener('keydown', e => {
     listeningAction = null;
     applyKeybinds(rebindAction(game.keybinds, act, e.key));
     sound?.play?.({ type: 'select' });
+  } else if (/^[a-z0-9]$/i.test(e.key || '')) {
+    e.preventDefault();
+    e.stopPropagation();
+    const hint = document.getElementById('keybindHint');
+    if (hint) {
+      const kUp = String(e.key).toUpperCase();
+      hint.textContent = isEn()
+        ? `Key [${kUp}] is reserved for squad/camera/tactical controls — choose another letter.`
+        : `键位 [${kUp}] 为编队/视角/微操保留键，请改按其他字母键。`;
+    }
+    sound?.play?.({ type: 'error' });
   }
 }, true);
 document.getElementById('closeKeybinds')?.addEventListener('click', () => { listeningAction = null; keybindDialog?.close?.(); });
