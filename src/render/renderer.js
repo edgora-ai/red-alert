@@ -7947,15 +7947,15 @@ export class Renderer {
         item.ring.material.color.setHex(sp.color);
         item.ring.material.opacity = (isEscort ? (sp.subtle ? 0.38 : 0.62) : 0.65) * pulse;
       }
-      // V258 修理厂焊修与野战医院生物急救上升微粒（严守地形高地 gy1，低频零开销）
-      if ((sp.kind === 'repairTether' || sp.kind === 'healTether') && this.animDt > 0 && Math.random() < this.animDt * 6.5) {
+      // V258+V273 修理厂焊修、野战医院急救与工程兵占领/劫车/战地焊修上升微粒（严守地形高地 gy1，低频零开销）
+      if ((sp.kind === 'repairTether' || sp.kind === 'healTether' || sp.kind === 'engineerBeam') && this.animDt > 0 && Math.random() < this.animDt * 6.5) {
         const ang = Math.random() * Math.PI * 2;
         this.particles?.spawn?.({
           layer: 'spark',
           x: sp.x1 + Math.cos(ang) * 0.35, y: gy1 + 0.38, z: sp.y1 + Math.sin(ang) * 0.35,
           vx: (Math.random() - 0.5) * 0.45, vy: 1.1 + Math.random() * 0.75, vz: (Math.random() - 0.5) * 0.45,
           life: 0.44, size: 0.14, sizeEnd: 0.03,
-          col0: 0xffffff, col1: sp.kind === 'healTether' ? 0x5eff9a : 0x4effe0, alpha: 0.92,
+          col0: 0xffffff, col1: sp.kind === 'engineerBeam' ? sp.color : (sp.kind === 'healTether' ? 0x5eff9a : 0x4effe0), alpha: 0.92,
         });
       }
     }

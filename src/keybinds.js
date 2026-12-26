@@ -64,8 +64,8 @@ export const KEYBIND_META = [
 // V148 进阶指挥组合键速查表（只读展示于自定义快捷键弹窗底部，中英双语零残留）
 export const PRO_CHORD_SHORTCUTS = [
   { keys: 'Alt+A / Y', zh: '全选作战部队 (+Shift 空闲兵)', en: 'All Combat (+Shift Idle)' },
-  { keys: 'Alt+E', zh: '全选空天作战机群', en: 'Select Air Wing' },
-  { keys: 'Alt+S', zh: '全选火炮/潜行/工兵特种群', en: 'Siege & Specialists' },
+  { keys: 'Alt+E', zh: '全选空天作战机群 (+Shift 仅空闲机群)', en: 'Select Air Wing (+Shift Idle Air)' },
+  { keys: 'Alt+S', zh: '全选特种群 (+Shift 仅远程架设火炮)', en: 'Specialists (+Shift Artillery Only)' },
   { keys: 'Alt+I', zh: '全选采矿车 (+Shift 仅受袭/残血/空闲矿车)', en: 'All Harvesters (+Shift Urgent/Idle)' },
   { keys: 'Alt+G', zh: '强制炮击地面（逼隐/排雷）', en: 'Force-Fire Ground' },
   { keys: 'Alt+H', zh: '静默停火开关（潜行伏击）', en: 'Toggle Hold-Fire' },

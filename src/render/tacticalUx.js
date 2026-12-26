@@ -908,5 +908,27 @@ export function collectSupportTetherSpecs(world, selection = null) {
       subtle: !isSel,
     });
   }
+  // 5) V273 工程兵实时占领/劫车/战地焊修 3D 作业激光束（4.8 格内贴近目标自动投射：焊修翠青 / 占领耀金 / 劫车橙红，严守迷雾绝不泄密）
+  for (const u of world.entities?.values?.() || []) {
+    if (out.length >= MAX_TETHERS) break;
+    if (u.dead || u.kind !== 'unit' || !UNITS[u.type]?.capture || !u.order) continue;
+    const ot = u.order.type;
+    if (ot !== 'capture' && ot !== 'hijack' && ot !== 'fieldRepair') continue;
+    if (!visibleToPlayer(world, u)) continue;
+    const tid = u.order.targetId ?? u.order.id;
+    const tgt = tid != null ? world.entities.get(tid) : null;
+    if (!tgt || tgt.dead || !visibleToPlayer(world, tgt)) continue;
+    const reach = (tgt.kind === 'building' ? Math.max(tgt.w || 2, tgt.h || 2) * 0.55 : 0.8) + 4.2;
+    if (Math.hypot(tgt.x - u.x, tgt.y - u.y) > reach) continue;
+    const color = ot === 'fieldRepair' ? 0x4effc8 : ot === 'hijack' ? 0xff6838 : 0xffd85e;
+    out.push({
+      kind: 'engineerBeam',
+      subKind: ot,
+      x0: u.x, y0: u.y, lift0: 0.42,
+      x1: tgt.x, y1: tgt.y, lift1: tgt.kind === 'building' ? 0.88 : 0.48,
+      color,
+      targetRing: true,
+    });
+  }
   return out;
 }

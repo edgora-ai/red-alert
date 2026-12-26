@@ -2710,6 +2710,24 @@ body.tactical-slow #canvasWrap::after {
 .dt-badge.tone-cyan { border-color: rgba(88, 234, 255, 0.55); background: rgba(12, 54, 74, 0.62); }
 .dt-badge.tone-green { border-color: rgba(88, 240, 166, 0.52); background: rgba(12, 58, 40, 0.55); }
 .dt-tip { margin: 3px 0 0; font-size: 10.5px; line-height: 1.35; color: #bcd8ec; }
+/* V275 战后战略洞察与可执行指挥官建议卡 (.dt-insights) */
+.dt-insights {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 6px; margin-top: 6px;
+}
+.dt-insight {
+  padding: 5px 8px; border-radius: 3px;
+  background: rgba(12, 30, 48, 0.78);
+  border: 1px solid rgba(102, 184, 232, 0.28);
+  border-left: 2.5px solid #5eeeff;
+}
+.dt-insight.tone-gold { border-left-color: #ffd85e; background: rgba(46, 36, 12, 0.44); }
+.dt-insight.tone-green { border-left-color: #5ef5a8; background: rgba(10, 42, 30, 0.48); }
+.dt-insight.tone-cyan { border-left-color: #62eeff; background: rgba(10, 38, 56, 0.52); }
+.dt-insight.tone-warn { border-left-color: #ff9c54; background: rgba(56, 24, 12, 0.48); }
+.dti-head { display: flex; align-items: center; gap: 4px; font-size: 10.5px; color: #e8f7ff; }
+.dti-head strong { font-weight: 800; letter-spacing: 0.02em; }
+.dt-insight p { margin: 2px 0 0; font-size: 9.8px; line-height: 1.32; color: #b5d4e8; }
 
 /* V78 单兵实时战力面板条与混编残血一键筛选按钮 */
 .sel-stats {
