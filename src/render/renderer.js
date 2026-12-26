@@ -2448,9 +2448,9 @@ export class Renderer {
       if (e.kind === 'building' && typeof document !== 'undefined') {
         const prod = computeBuildingProdHud(w, e);
         if (prod) {
-          const { item, pct, ready, lowPower, paused, count, loop } = prod;
+          const { item, pct, ready, lowPower, paused, onHold, count, loop } = prod;
           const qPct = Math.floor(pct / 2) * 2;
-          const sig = `${item}:${qPct}:${count}:${loop ? 1 : 0}:${ready ? 1 : 0}:${lowPower ? 1 : 0}:${paused ? 1 : 0}`;
+          const sig = `${item}:${qPct}:${count}:${loop ? 1 : 0}:${ready ? 1 : 0}:${lowPower ? 1 : 0}:${paused ? 1 : 0}:${onHold ? 1 : 0}:${e.poweredOff ? 1 : 0}`;
           if (!rec.prodBar) {
             const cv = document.createElement('canvas');
             cv.width = 160; cv.height = 30;
@@ -2486,7 +2486,7 @@ export class Renderer {
             c.fillStyle = (paused || lowPower) && !ready ? '#ffe0a8' : '#effaff';
             c.textBaseline = 'top';
             c.textAlign = 'left';
-            const leftTxt = ready ? 'READY' : paused ? `⏻ OFF ${pct}%` : `${lowPower ? '⚡ ' : ''}${loop ? `∞ ${pct}%` : `${pct}%`}`;
+            const leftTxt = ready ? 'READY' : e.poweredOff ? `⏻ OFF ${pct}%` : onHold ? `⏸ HOLD ${pct}%` : paused ? `⏻ OFF ${pct}%` : `${lowPower ? '⚡ ' : ''}${loop ? `∞ ${pct}%` : `${pct}%`}`;
             c.fillText(leftTxt, 8, 3);
             if (count > 1) {
               c.textAlign = 'right';
@@ -6878,8 +6878,8 @@ export class Renderer {
         if (!he || he.dead || !visibleToPlayer(w, he)) continue;
         const hY = this.terrainField ? Math.max(0, this.terrainField.heightAt(he.x, he.y)) : 0;
         const rad = he.kind === 'building'
-          ? Math.max(1.35, Math.max(he.w || 2, he.h || 2) * 0.68)
-          : Math.max(0.88, (he.r || 0.55) * 1.65);
+          ? Math.max(1.45, Math.max(he.w || 2, he.h || 2) * 0.72)
+          : Math.max(1.08, (he.r || 0.55) * 2.0);
         specs.push({ x: he.x, y: he.y, h: hY, r: rad * (0.96 + 0.08 * pulse), color: 0xffe066, op: 0.78 + 0.2 * pulse, fillOp: 0.14 + 0.06 * pulse });
         if (++added >= 16) break;
       }
