@@ -239,6 +239,10 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   Object.assign(game, {
     paused: false, tacticalSlow: false, blinkTarget: false, novaTarget: false, superTargeting: false, powerTarget: null, mouseTile: null, selectBox: null,
     smartIntent: null, alertTtl: 0, vignette: 0, userCam: false, userPlay: false, speedIdx: 1,
+    // V203: 重开/读档/切回放时彻底清空上一局悬停聚光、坐标信标、英雄技能预览与微操拖拽残留
+    hoverId: null, hoverHudIds: null, hoverCoordBeacon: null, hoverHeroSkill: false, aimCursor: false,
+    hitStop: 0, slowMo: 0, formationDrag: null, attackMove: false, forceFire: false,
+    rallyAim: false, beaconAim: false, unloadAim: false, abilityAim: null, unitSkillAim: null,
   });
   document.body?.classList?.remove('tactical-slow');
   sound?.setTacticalSlow?.(false, true);
@@ -370,10 +374,12 @@ function startLanMatch({ config = {}, seed, seats, localSide, roomCode }) {
     localSide,
   });
   // 先挂录像再挂锁步：锁步执行各席权威指令时自动入录，完局可回放整局联机大战！
+  // V203: deferInitialFlush 杜绝 P2P/同帧回环在 lockstep 尚未赋值前就回推 Turn 2 导致永久卡死
   replayRecorder = attachReplayRecorder(builtMatch, { ...config, seed: resolvedSeed, seats: resolvedSeats, modeKey, allowMultiHuman: true });
   lockstep = createLockstepController({
     match: builtMatch,
     localSide,
+    deferInitialFlush: true,
     sendTurn: payload => lanLobby?.client?.sendTurn(payload),
     onTakeover: (side, seat) => {
       replayRecorder?.recordTakeover?.(side);
@@ -386,6 +392,10 @@ function startLanMatch({ config = {}, seed, seats, localSide, roomCode }) {
       });
     },
   });
+  if (pendingLanTurns.length) {
+    for (const pkt of pendingLanTurns.splice(0)) lockstep.deliverTurn(pkt);
+  }
+  lockstep.flushInitial();
   bindWorldSubsystems(builtMatch, { modeKey, isReplay: false, isLan: true, roomCode });
   const me = builtMatch.world.localSide;
   builtMatch.world.messages.push({
@@ -407,8 +417,10 @@ function startLanMatch({ config = {}, seed, seats, localSide, roomCode }) {
 }
 
 function startGame(restored = null, { dailyChallenge = null } = {}) {
+  if (lockstep || game.isLan) lanLobby?.client?.sendMatchEnd?.();
   lockstep?.destroy?.();
   lockstep = null;
+  pendingLanTurns.length = 0;
   lanRoomCode = null;
   lanLobby?.resetMatchFlag?.();
   replayPlayer = null;
@@ -1540,6 +1552,8 @@ function takeOverReplay(preferredSide = null) {
   game.paused = false;
   game.selection = new Set();
   game.userPlay = true;
+  input?.clearTabPool?.();
+  input?.clearAimModes?.();
   replayRecorder = attachReplayRecorder(match, res.replayConfig, {
     seedCommands: res.priorCommands,
     seedTakeovers: res.priorTakeovers,
@@ -1705,9 +1719,13 @@ game.takeOverReplay = takeOverReplay;
 game.getRewindTurningPointInfo = getRewindTurningPointInfo;
 game.rewindToTurningPoint = rewindToTurningPoint;
 
+const pendingLanTurns = [];
 lanLobby = setupLanLobby({
   onMatchStart: payload => { sound?.unlock?.(); startLanMatch(payload); },
-  onTurn: pkt => lockstep?.deliverTurn(pkt),
+  onTurn: pkt => {
+    if (lockstep) lockstep.deliverTurn(pkt);
+    else pendingLanTurns.push(pkt);
+  },
   onSyncStatus: info => {
     if (!info.ok && world) {
       world.messages.push({

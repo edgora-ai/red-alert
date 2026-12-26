@@ -34,14 +34,21 @@ const MICRO_TAG = {
   mirage: 'MRG', aurora: 'AUR', mlrs: 'MLR', longsword: 'LNG', hovercraft: 'HVR',
   terror_drone: 'DRN', titan: 'TIT', apoc: 'APO', ghost: 'GST', reaper: 'RPR', gunship: 'GNS',
   kirov: 'KRV', carrier: 'CAR', harvester: 'HRV', mcv: 'MCV',
+  // V203: 建筑多选微操格缩写
+  yard: 'YRD', power: 'PWR', npower: 'NUK', refinery: 'REF', barracks: 'BRX', factory: 'FAC',
+  radar: 'RAD', repair: 'REP', laser: 'LSR', prism_tower: 'PRM', tesla: 'TSL', sam: 'SAM',
+  rail_tower: 'RLG', turret: 'TRT',
 };
 
-// V109 星际2/红警式多选编队单兵血条微操格（伤兵优先前置 + 支持单击选定/Shift剔除/右键秒撤修，纯函数无 DOM 依赖）
+// V109+V203 星际2/红警式多选编队单兵/建筑血条微操格（伤兵/受损建筑优先前置 + 支持单击选定/Shift剔除/右键秒撤修或挂机修，纯函数无 DOM 依赖）
 export function buildMicroTiles(world, entities, en = false, maxTiles = 16) {
   if (!world || !Array.isArray(entities) || entities.length < 2) return [];
   const units = entities.filter(e => e && !e.dead && e.kind === 'unit');
-  if (units.length < 2) return [];
-  const ranked = [...units].sort((a, b) => {
+  const blds = units.length < 2 ? entities.filter(e => e && !e.dead && e.kind === 'building') : [];
+  const list = units.length >= 2 ? units : blds;
+  const isBldMode = units.length < 2;
+  if (list.length < 2) return [];
+  const ranked = [...list].sort((a, b) => {
     const ra = a.hp / Math.max(1, a.maxHp);
     const rb = b.hp / Math.max(1, b.maxHp);
     const wa = ra < 0.6 ? 0 : 1;
@@ -52,23 +59,28 @@ export function buildMicroTiles(world, entities, en = false, maxTiles = 16) {
     if (la !== lb) return lb - la;
     return a.id - b.id;
   });
-  const maxKills = Math.max(0, ...units.map(u => u.kills || 0));
-  const mvpId = maxKills >= 3 ? (ranked.find(u => (u.kills || 0) === maxKills)?.id ?? null) : null;
+  const maxKills = isBldMode ? 0 : Math.max(0, ...list.map(u => u.kills || 0));
+  const mvpId = !isBldMode && maxKills >= 3 ? (ranked.find(u => (u.kills || 0) === maxKills)?.id ?? null) : null;
   return ranked.slice(0, maxTiles).map(u => {
     const hpPct = Math.max(3, Math.min(100, Math.round((u.hp * 100) / Math.max(1, u.maxHp))));
     const tone = hpPct <= 35 ? 'crit' : hpPct <= 65 ? 'warn' : 'good';
-    const def = world.defOf(u) || UNITS[u.type] || {};
+    const def = world.defOf(u) || (isBldMode ? BUILDINGS[u.type] : UNITS[u.type]) || {};
     const name = locItemName(u.type, def.name || u.type, en);
     const vet = u.level || 0;
     const kills = u.kills || 0;
     const isMvp = u.id === mvpId;
-    const shortTag = MICRO_TAG[u.type] || String(u.type || 'UNT').slice(0, 3).toUpperCase();
-    const title = en
-      ? `${isMvp ? '👑 ' : ''}${name} (${hpPct}% HP${vet ? ` · Lv${vet + 1}` : ''}${kills > 0 ? ` · ${kills}K` : ''}) · Click: select · Shift+Click: drop · Right-click: Retreat & Repair`
-      : `${isMvp ? '👑 ' : ''}${name}（${hpPct}% 耐久${vet ? ` · Lv${vet + 1}` : ''}${kills > 0 ? ` · ${kills}击杀` : ''}）· 左键选中 · Shift+左键剔除 · 右键立即伤撤回修`;
+    const shortTag = MICRO_TAG[u.type] || String(u.type || (isBldMode ? 'BLD' : 'UNT')).slice(0, 3).toUpperCase();
+    const title = isBldMode
+      ? (en
+        ? `${name} (${hpPct}% HP${u.poweredOff ? ' · OFF' : ''}${u.repairSelf ? ' · Repairing' : ''}) · Click: select · Shift+Click: drop · Right-click: Repair`
+        : `${name}（${hpPct}% 耐久${u.poweredOff ? ' · 断电' : ''}${u.repairSelf ? ' · 维修中' : ''}）· 左键选中 · Shift+左键剔除 · 右键挂机维修`)
+      : (en
+        ? `${isMvp ? '👑 ' : ''}${name} (${hpPct}% HP${vet ? ` · Lv${vet + 1}` : ''}${kills > 0 ? ` · ${kills}K` : ''}) · Click: select · Shift+Click: drop · Right-click: Retreat & Repair`
+        : `${isMvp ? '👑 ' : ''}${name}（${hpPct}% 耐久${vet ? ` · Lv${vet + 1}` : ''}${kills > 0 ? ` · ${kills}击杀` : ''}）· 左键选中 · Shift+左键剔除 · 右键立即伤撤回修`);
     return {
       id: u.id,
       type: u.type,
+      kind: u.kind,
       shortTag,
       hpPct,
       tone,

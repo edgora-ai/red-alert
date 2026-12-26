@@ -634,11 +634,12 @@ export class Input {
       }
     }
 
-    // V74 英雄右键友方激光塔/磁暴线圈 → 自动靠拢进入超频充能范围（凌霄→激光塔 / 沃尔科夫→磁暴线圈）
+    // V74+V203 英雄/磁暴步兵右键友方激光塔/光棱塔/磁暴线圈 → 自动靠拢进入超频充能范围（凌霄→激光塔/光棱塔；沃尔科夫/磁暴步兵→磁暴线圈）
     if (target && target.kind === 'building' && w.allied(me, target.side)
-      && (target.type === 'laser' || target.type === 'tesla')) {
-      const matchHero = target.type === 'tesla' ? 'volkov' : 'vanguard';
-      const heroIds = units.filter(u => u.type === matchHero).map(u => u.id);
+      && (target.type === 'laser' || target.type === 'prism_tower' || target.type === 'tesla')) {
+      const heroIds = units.filter(u => target.type === 'tesla'
+        ? (u.type === 'volkov' || u.type === 'tesla_trooper')
+        : u.type === 'vanguard').map(u => u.id);
       if (heroIds.length) {
         w.issueCommand(me, { type: 'move', ids: heroIds, x: target.x, y: target.y, queued });
         const others = ids.filter(id => !heroIds.includes(id));

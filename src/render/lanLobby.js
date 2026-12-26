@@ -327,6 +327,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
     onTurn: pkt => onTurn?.(pkt),
     onSyncStatus: info => onSyncStatus?.(info),
     onPauseSync: info => onPauseSync?.(info),
+    onDisconnect: () => { if (inMatch) onDisconnect?.(); },
   });
 
   p2pHostBtn?.addEventListener('click', async () => {

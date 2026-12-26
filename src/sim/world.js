@@ -383,17 +383,20 @@ export class World {
       this.fx.push({ type: 'fuelBlast', x: e.x, y: e.y, r: blastR, chain, side: killer?.side || null, ttl: 28, max: 28 });
       this.events.push({ type: 'fuelBlast', x: e.x, y: e.y, chain, side: killer?.side || null });
     }
-    // 战报与经验
+    // 战报与经验（V203: 支持指挥官支援技能代理对象 { side, dead: false, id: -1 }，Boss 被 EMP 打断击杀亦正常计入击杀/赏金/成就）
     if (e.kind === 'unit') this.stats[e.side].lost++;
     if (killer && !killer.dead && this.hostile(killer.side, e.side)) {
       this.stats[killer.side].kills++;
       this.stats[killer.side].killsValue += this.defOf(e).cost || 0; // 击毁价值：战果质量维度
       if (killer.side === this.humanSide) this.events.push({ type: 'killConfirm' });
-      killer.kills = (killer.kills || 0) + 1;
-      const def = this.defOf(e);
-      this.addXp(killer, Math.round((def.cost || 300) * 0.3 + (e.maxHp || 100) * 0.35));
+      const realActor = killer.id != null && killer.id >= 0;
+      if (realActor) {
+        killer.kills = (killer.kills || 0) + 1;
+        const def = this.defOf(e);
+        this.addXp(killer, Math.round((def.cost || 300) * 0.3 + (e.maxHp || 100) * 0.35));
+      }
       awardAceBounty(this, e, killer);
-      onCombatKillBond(this, killer, e);
+      if (realActor) onCombatKillBond(this, killer, e);
       if (this.rift) onRiftKill(this, e, killer);
       onRewardKill(this, e, killer);
     }
@@ -492,7 +495,8 @@ export class World {
       case 'onboardBonus': {
         if (this._onboardBonusClaimed || (side !== this.humanSide && !this.isHumanSeat(side))) return false;
         this._onboardBonusClaimed = true;
-        this.credits[side] = (this.credits[side] || 0) + (Number(cmd.amount) || 300);
+        // V203: 固定 $300 新手补给奖金，绝不信任客户端传入的任意金额
+        this.credits[side] = (this.credits[side] || 0) + 300;
         return true;
       }
       case 'blink': case 'field': case 'nova': return castRiftSkill(this, side, cmd);
@@ -502,7 +506,7 @@ export class World {
   missingPrereq(side, def, buildings = this.buildingsOf(side)) {
     return def.prereq?.find(key => UPGRADES[key]
       ? !this.upgrades[side].owned.has(key)
-      : !buildings.some(building => building.type === key));
+      : !buildings.some(building => building.type === key && ((key !== 'radar' && key !== 'npower') || !building.poweredOff)));
   }
 
   hasPrereq(side, def) {
@@ -1849,19 +1853,41 @@ export class World {
     return true;
   }
 
+  // V203: 主动变卖建筑时全额退还已预付的生产/研发队列（战毁仍不退款）
+  refundQueuedProduction(side, building) {
+    if (!building?.queue?.length) return 0;
+    let refunded = 0;
+    if (building.type === 'yard' && this.sides[side]?.placing === building.queue[0]) {
+      this.sides[side].placing = null;
+    }
+    for (const item of building.queue) {
+      const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
+      if (!def?.cost) continue;
+      this.credits[side] += def.cost;
+      if (this.stats[side]) this.stats[side].spent = Math.max(0, (this.stats[side].spent || 0) - def.cost);
+      refunded += def.cost;
+    }
+    building.queue.length = 0;
+    building.progress = 0;
+    return refunded;
+  }
+
   cmdSell(side, id) {
     const b = this.entities.get(id);
     if (!b || b.kind !== 'building' || b.side !== side || BUILDINGS[b.type]?.neutral) return false;
-    this.credits[side] += Math.floor(BUILDINGS[b.type].cost / 2);
+    const baseRefund = Math.floor(BUILDINGS[b.type].cost / 2);
+    const queueRefund = this.refundQueuedProduction(side, b);
+    const totalRefund = baseRefund + queueRefund;
+    this.credits[side] += baseRefund;
     if (side === this.humanSide) {
-      this.fx.push({ type: 'text', text: `+$${Math.floor(BUILDINGS[b.type].cost / 2)}`, color: '#ffd866', x: b.x, y: b.y - 0.9, ttl: 80, max: 80 });
+      this.fx.push({ type: 'text', text: `+$${totalRefund}`, color: '#ffd866', x: b.x, y: b.y - 0.9, ttl: 80, max: 80 });
       this.events.push({ type: 'sell', x: b.x, y: b.y }); // 建筑液压折叠回收 + 回款声
     }
     this.killEntity(b);
     return true;
   }
 
-  // V129 批量变卖选中建筑（混合选区自动保护建造厂防误卖，合计返现并汇总提示）
+  // V129+V203 批量变卖选中建筑（混合选区自动保护建造厂防误卖，合计建筑 50% + 排队全额返现）
   cmdSellMany(side, ids) {
     const raw = [];
     const seen = new Set();
@@ -1879,8 +1905,10 @@ export class World {
     let total = 0;
     const anchor = targets[0];
     for (const b of targets) {
-      const refund = Math.floor(BUILDINGS[b.type].cost / 2);
-      this.credits[side] += refund;
+      const baseRefund = Math.floor(BUILDINGS[b.type].cost / 2);
+      const queueRefund = this.refundQueuedProduction(side, b);
+      const refund = baseRefund + queueRefund;
+      this.credits[side] += baseRefund;
       total += refund;
       if (side === this.humanSide) {
         this.fx.push({ type: 'text', text: `+$${refund}`, color: '#ffd866', x: b.x, y: b.y - 0.9, ttl: 80, max: 80 });
@@ -2854,13 +2882,22 @@ export class World {
         if (e.garrison?.length) updateGarrisonFire(this, e, fire);
         this.updateProduction(e, this.productionLines[e.side]);
         if (e.weapon) updateCombat(this, e);
-        // 挂机维修：按修理厂同价自修（每 tick 10HP/s ÷ 30，钱不够自动停）
-        if (e.repairSelf && e.hp < e.maxHp) {
-          const heal = Math.min(ECON.repair.rate / TICK_RATE, e.maxHp - e.hp, this.credits[e.side] / ECON.repair.costPerHp);
-          if (heal > 0) {
-            e.hp += heal;
-            this.credits[e.side] -= heal * ECON.repair.costPerHp;
-            if (this.tickCount % 8 === 0) this.fx.push({ type: 'repair', side: e.side, x: e.x + (this.rng() - 0.5) * e.w, y: e.y + (this.rng() - 0.5) * e.h, ttl: 6, max: 6 });
+        // 挂机维修：按修理厂同价自修（每 tick 10HP/s ÷ 30，修满自动关闭 repairSelf，杜绝后续暗扣资金）
+        if (e.repairSelf) {
+          if (e.hp >= e.maxHp - 0.001) {
+            e.hp = e.maxHp;
+            e.repairSelf = false;
+          } else {
+            const heal = Math.min(ECON.repair.rate / TICK_RATE, e.maxHp - e.hp, this.credits[e.side] / ECON.repair.costPerHp);
+            if (heal > 0) {
+              e.hp += heal;
+              this.credits[e.side] -= heal * ECON.repair.costPerHp;
+              if (e.hp >= e.maxHp - 0.001) {
+                e.hp = e.maxHp;
+                e.repairSelf = false;
+              }
+              if (this.tickCount % 8 === 0) this.fx.push({ type: 'repair', side: e.side, x: e.x + (this.rng() - 0.5) * e.w, y: e.y + (this.rng() - 0.5) * e.h, ttl: 6, max: 6 });
+            }
           }
         }
       }
@@ -2899,7 +2936,7 @@ export class World {
     if (!this.observing && this.tickCount % 15 === 0) {
       const me = this.localSide;
       const sinceWave = this.tickCount - (this.lastEnemyWaveTick ?? -99999);
-      if (sinceWave < 30 && this.buildingsOf(me).some(b => b.type === 'radar')) {
+      if (sinceWave < 30 && this.buildingsOf(me).some(b => b.type === 'radar' && !b.poweredOff && !(b.stun > 0))) {
         if (this.tickCount - (this.radarAlertTick ?? -9999) > 600) {
           this.radarAlertTick = this.tickCount;
           this.messages.push({ side: me, text: '📡 雷达预警：侦测到敌方部队集结来袭，做好防御！', ttl: 200 });

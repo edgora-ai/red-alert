@@ -97,6 +97,7 @@ export function getFactionTechTree(faction = 'player', world = null, side = null
   const myBlds = sameFaction ? world.buildingsOf(side) : [];
   const myUnits = sameFaction ? world.unitsOf(side) : [];
   const ownedBuildings = new Set(myBlds.map(b => b.type));
+  const onlineBuildings = new Set(myBlds.filter(b => !b.poweredOff).map(b => b.type));
   const ownedUpgrades = sameFaction ? (world.upgrades?.[side]?.owned || new Set()) : new Set();
   const ownedCounts = new Map();
   const queuedCounts = new Map();
@@ -119,14 +120,22 @@ export function getFactionTechTree(faction = 'player', world = null, side = null
 
       let state = 'ready';
       let missing = [];
+      let blockReason = null;
       if (sameFaction) {
-        if (kind === 'building' && ownedBuildings.has(id)) {
+        if (id === 'super' && world.noSuperweapons) {
+          state = 'locked';
+          blockReason = 'noSuperweapons';
+        } else if (kind === 'building' && ownedBuildings.has(id)) {
           state = 'built';
         } else if (kind === 'upgrade' && ownedUpgrades.has(id)) {
           state = 'built';
+        } else if (kind === 'unit' && def.uniqueHero && ((world.hasUnitTypeAnywhere?.(side, id) ?? (ownedCounts.get(id) || 0) > 0) || (queuedCounts.get(id) || 0) > 0)) {
+          state = 'built';
         } else {
           for (const req of prereqs) {
-            const has = BUILDINGS[req] ? ownedBuildings.has(req) : ownedUpgrades.has(req);
+            const has = BUILDINGS[req]
+              ? ((req === 'radar' || req === 'npower') ? onlineBuildings.has(req) : ownedBuildings.has(req))
+              : ownedUpgrades.has(req);
             if (!has) missing.push(req);
           }
           if (kind === 'building' && id !== 'yard' && !ownedBuildings.has('yard')) missing.unshift('yard');
@@ -147,6 +156,7 @@ export function getFactionTechTree(faction = 'player', world = null, side = null
         exclusive: def.side === f,
         prereqs,
         missing,
+        blockReason,
         state,
         zhName: def.name || id,
         enName: locItemName(id, def.name || id, true),
@@ -174,8 +184,10 @@ export function buildTechTreeHtml({ faction = 'player', world = null, side = nul
       const qBadge = n.queuedCount > 0 ? ` <em class="tt-q">⏳+${n.queuedCount}</em>` : '';
       const ownSuffix = n.ownedCount > 0 ? ` ×${n.ownedCount}` : '';
       const statusTxt = !sameFaction ? ''
+        : n.blockReason === 'noSuperweapons'
+          ? (en ? '🚫 DISABLED' : '🚫 已禁用')
         : n.state === 'built'
-          ? (n.kind === 'upgrade' ? (en ? '✓ RESEARCHED' : '✓ 已研发') : `${en ? '✓ ONLINE' : '✓ 已建成'}${ownSuffix}${qBadge}`)
+          ? (n.kind === 'upgrade' ? (en ? '✓ RESEARCHED' : '✓ 已研发') : n.kind === 'unit' ? (en ? '✓ ACTIVE (1/1)' : '✓ 已编成 (1/1)') : `${en ? '✓ ONLINE' : '✓ 已建成'}${ownSuffix}${qBadge}`)
         : n.state === 'ready'
           ? `${en ? '● READY' : '● 可生产'}${ownSuffix}${qBadge}`
         : (en ? `🔒 ${n.missing.map(r => locItemName(r, BUILDINGS[r]?.name || UPGRADES[r]?.name || r, true)).join('+')}`
