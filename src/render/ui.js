@@ -1243,6 +1243,45 @@ export function computeControlGroupSummary(world, groups, selection, localSide =
   return out;
 }
 
+// V177 纯函数：单选详情栏 (#selinfo) 实时状态倒计时徽章集合（统一覆盖单位与建筑 EMP/铁幕/冲锋/超频/暂挂/断电/掩体/破甲/压制）
+export function collectSelectionStatusBadges(world, e, en = false) {
+  if (!world || !e || e.dead) return [];
+  const out = [];
+  if ((e.stun || 0) > 0) {
+    const s = Math.ceil(e.stun / TICK_RATE);
+    out.push({ color: '#68c8ff', text: en ? `⚡ EMP ${s}s` : `⚡ EMP 瘫痪 ${s}s` });
+  }
+  if ((e.ironCurtain || 0) > 0) {
+    const s = Math.ceil(e.ironCurtain / TICK_RATE);
+    out.push({ color: '#ff667e', text: en ? `🛡 Iron Curtain ${s}s (-70%)` : `🛡 铁幕 ${s}s (-70%)` });
+  }
+  if ((e.juggernaut || 0) > 0) {
+    const s = Math.ceil(e.juggernaut / TICK_RATE);
+    out.push({ color: '#ff6a42', text: en ? `🔥 Fusion Rush ${s}s` : `🔥 聚变冲锋 ${s}s` });
+  }
+  if ((e.overclock || 0) > 0) {
+    const s = Math.ceil(e.overclock / TICK_RATE);
+    out.push({ color: '#ffd866', text: en ? `⚡ Overclock ${s}s` : `⚡ 超频 ${s}s` });
+  }
+  if (e.kind === 'building' && e.poweredOff) {
+    out.push({ color: '#ffbe4d', text: en ? '⏻ Powered Off' : '⏻ 已断电' });
+  } else if (e.kind === 'building' && e.prodPaused) {
+    out.push({ color: '#ffd166', text: en ? '⏸ On Hold' : '⏸ 生产暂挂' });
+  }
+  if (entityOnHighGround(world, e)) {
+    out.push({ color: '#7ef7b2', text: en ? '⛰ High Ground (+15% RNG / +12% DMG)' : '⛰ 高地优势 (+15%射程 / +12%伤)' });
+  }
+  if (unitInCraterCover(world, e)) {
+    out.push({ color: '#5effb8', text: en ? '🕳 Crater Cover (-25% DMG / -35% Pin)' : '🕳 弹坑掩体 (-25%伤 / -35%压制)' });
+  }
+  if (e.sieged) out.push({ color: '#ffbe4d', text: en ? '⚙ Sieged' : '⚙ 已架设' });
+  if ((e.overcharged || 0) > 0) out.push({ color: '#6df2ff', text: en ? '⚡ Turret Boost +35%' : '⚡ 高压超频 +35%' });
+  if ((e.scrapLevel || 0) > 0) out.push({ color: '#ffcb52', text: en ? `⚙ Scrap Lv${e.scrapLevel}` : `⚙ 废料改装 Lv${e.scrapLevel}` });
+  if ((e.shred || 0) > 0) out.push({ color: '#ff7b4a', text: en ? `🔥 Shred ×${e.shred}` : `🔥 破甲 ×${e.shred}` });
+  if ((e.suppressed || 0) > 0) out.push({ color: '#ffd166', text: en ? '▼ Suppressed' : '▼ 火力压制' });
+  return out;
+}
+
 // V176 纯函数：计算侧栏建造卡实时余电、排队计数、进度与暂挂/断电态（精准排除手动断电建筑，零 DOM 依赖）
 export function computeBuildGridCardMeta(world, side = world?.localSide) {
   const counts = new Map();
@@ -3278,16 +3317,9 @@ export class UI {
       let html = `<b style="color:${SIDE_COLORS[this.world.paint(e.side)]}">${eName}</b>　HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}`;
       if (e.maxShield > 0) html += `　<span style="color:#6df2ff">🛡 ${Math.ceil(e.shield || 0)}/${e.maxShield}</span>`;
       if ((e.level || 0) > 0) html += `　<span class="vet">★ ${en ? 'Vet' : '老兵'} Lv${e.level + 1}</span>`;
-      if (entityOnHighGround(this.world, e)) html += `　<span style="color:#7ef7b2">⛰ ${en ? 'High Ground (+15% RNG / +12% DMG)' : '高地优势 (+15%射程 / +12%伤)'}</span>`;
-      if (unitInCraterCover(this.world, e)) html += `　<span style="color:#5effb8">🕳 ${en ? 'Crater Cover (-25% DMG / -35% Pin)' : '弹坑掩体 (-25%伤 / -35%压制)'}</span>`;
-      if (e.sieged) html += `　<span style="color:#ffbe4d">⚙ ${en ? 'Sieged' : '已架设'}</span>`;
-      if (e.juggernaut > 0) html += `　<span style="color:#ff6a42">🔥 ${en ? 'Fusion Rush' : '聚变冲锋'}</span>`;
-      if (e.ironCurtain > 0) html += `　<span style="color:#ff667e">🛡 ${en ? 'Iron Curtain' : '铁幕'}</span>`;
-      if (e.overclock > 0) html += `　<span style="color:#ffd866">⚡ ${en ? 'Overclock' : '超频'}</span>`;
-      if ((e.overcharged || 0) > 0) html += `　<span style="color:#6df2ff">⚡ ${en ? 'Turret Boost +35%' : '高压超频 +35%'}</span>`;
-      if ((e.scrapLevel || 0) > 0) html += `　<span style="color:#ffcb52">⚙ ${en ? `Scrap Lv${e.scrapLevel}` : `废料改装 Lv${e.scrapLevel}`}</span>`;
-      if ((e.shred || 0) > 0) html += `　<span style="color:#ff7b4a">🔥 ${en ? `Shred ×${e.shred}` : `破甲 ×${e.shred}`}</span>`;
-      if ((e.suppressed || 0) > 0) html += `　<span style="color:#ffd166">▼ ${en ? 'Suppressed' : '火力压制'}</span>`;
+      for (const b of collectSelectionStatusBadges(this.world, e, en)) {
+        html += `　<span style="color:${b.color}">${b.text}</span>`;
+      }
       const st = computeEntityCombatStats(this.world, e);
       if (st) {
         const armorTxt = locArmor(st.armor);
