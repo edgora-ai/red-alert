@@ -44,6 +44,7 @@ export const EN_ITEMS = {
   sam: 'SAM Battery',
   railgun: 'Railgun Tower',
   repair: 'Repair Bay',
+  prism_tower: 'Prism Tower',
   tesla: 'Tesla Coil',
   outpost: 'Supply Outpost',
   derrick: 'Tech Oil Derrick',
@@ -555,6 +556,8 @@ export function translateZhToEn(text) {
   if (mStealMsg) return `💰 Refinery infiltrated! Stole +$${mStealMsg[1]} directly from enemy war chest!`;
   const mVetBpFx = text.match(/^★ 窃取老兵蓝图 ×(\d+)!$/);
   if (mVetBpFx) return `★ VETERAN BLUEPRINTS ×${mVetBpFx[1]}!`;
+  const mPrismTower = text.match(/^✦ 光棱塔串联 ×(\d+)!$/);
+  if (mPrismTower) return `✦ PRISM RELAY ×${mPrismTower[1]}!`;
   const mPromote = text.match(/^★ (.+) 晋升为 (?:Lv(\d+) 精英王牌|老兵（Lv(\d+)）)！$/);
   if (mPromote) {
     const uMap = {

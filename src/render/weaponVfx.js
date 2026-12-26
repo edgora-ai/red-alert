@@ -39,7 +39,8 @@ export const WEAPON_VFX = {
 
   // 定向能光束（每款武器独立光束结构与色彩签名）
   beam:      { kind: 'beam', beamStyle: 'aurora', colorCore: 0xffffff, colorGlow: 0x3ef0ff, muzzleKind: 'optical' },
-  prismW:    { kind: 'beam', beamStyle: 'prism',  colorCore: 0xffffff, colorGlow: 0xc8ff72, colorAlt: 0x52f2ff, muzzleKind: 'optical' },
+  prismW:      { kind: 'beam', beamStyle: 'prism',  colorCore: 0xffffff, colorGlow: 0xc8ff72, colorAlt: 0x52f2ff, muzzleKind: 'optical' },
+  prismTowerW: { kind: 'beam', beamStyle: 'prism',  colorCore: 0xffffff, colorGlow: 0x8ef8ff, colorAlt: 0x45c8ff, muzzleKind: 'optical' },
   mirageW:   { kind: 'beam', beamStyle: 'mirage', colorCore: 0xfffce0, colorGlow: 0xffb848, muzzleKind: 'optical' },
   laserT:    { kind: 'beam', beamStyle: 'laser',  colorCore: 0xffffff, colorGlow: 0x4ef0ff, muzzleKind: 'optical' },
   teslaW:    { kind: 'beam', beamStyle: 'tesla',  colorCore: 0xffffff, colorGlow: 0x72dcff, muzzleKind: 'optical' },

@@ -119,7 +119,7 @@ export function computeSelectedRangeSpec(world, e) {
   return null;
 }
 
-const TOP_Y = { yard: 1.5, power: 1.2, npower: 1.35, refinery: 1.1, barracks: 1.0, factory: 1.2, radar: 1.4, laser: 1.0, sam: 1.0, railgun: 1.0, repair: 1.0, outpost: 1.4, derrick: 1.85, uplink: 1.55, bridge_hut: 0.95, bunker_civ: 1.65, fuel_depot: 0.92, hospital: 1.55, tesla: 1.1 };
+const TOP_Y = { yard: 1.5, power: 1.2, npower: 1.35, refinery: 1.1, barracks: 1.0, factory: 1.2, radar: 1.4, laser: 1.0, sam: 1.0, railgun: 1.0, repair: 1.0, outpost: 1.4, derrick: 1.85, uplink: 1.55, bridge_hut: 0.95, bunker_civ: 1.65, fuel_depot: 0.92, hospital: 1.55, prism_tower: 1.45, tesla: 1.1 };
 const FLY_Y = { ghost: 1.05, reaper: 1.45, kirov: 2.2, gunship: 1.6, carrier: 2.8 }; // 与 models.js 保持一致
 // 履带/轮式载具行驶时悬挂晃动
 const TRACKED = new Set(['cheetah', 'tyrant', 'hunter', 'mlrs', 'longsword', 'harvester', 'mcv', 'apoc', 'prism', 'mirage']);

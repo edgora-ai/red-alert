@@ -9,7 +9,7 @@ import { canHijackTarget } from './tricks.js';
 
 const BUILD_ORDER = [
   'power', 'refinery', 'barracks', 'factory', 'repair', 'power',
-  'radar', 'laser', 'sam', 'npower', 'railgun', 'tesla', 'power', 'laser',
+  'radar', 'laser', 'sam', 'npower', 'railgun', 'prism_tower', 'tesla', 'power', 'laser',
 ];
 const DECISION_INTERVAL = 15;
 const HEAVY_SMOKE_UNITS = new Set(['cheetah', 'tyrant', 'prism', 'apoc', 'titan', 'mirage', 'aurora']);
@@ -461,7 +461,7 @@ export class Commander {
     while (!this.riftRush && this.bi < BUILD_ORDER.length) {
       const t = BUILD_ORDER[this.bi++];
       if (BUILDINGS[t].side && BUILDINGS[t].side !== w.sides[s].faction) continue;
-      if ((t === 'laser' || t === 'sam' || t === 'railgun' || t === 'tesla') && owned.filter(x => x === t).length >= 2) continue;
+      if ((t === 'laser' || t === 'sam' || t === 'railgun' || t === 'tesla' || t === 'prism_tower') && owned.filter(x => x === t).length >= 2) continue;
       if (t === 'refinery' && owned.includes('refinery')) continue;
       if (t === 'barracks' && owned.includes('barracks')) continue;
       if (t === 'factory' && owned.includes('factory')) continue;
@@ -482,7 +482,7 @@ export class Commander {
     if (w.credits[s] > 4500 && owned.filter(x => x === 'factory').length < 2) return 'factory';
     if (w.credits[s] > 3500 && owned.filter(x => x === 'barracks').length < 2) return 'barracks';
     if (w.credits[s] > 3000 && owned.filter(x => x === 'refinery').length < 2) return 'refinery';
-    const defType = !this.blue && owned.includes('radar') ? 'tesla' : 'laser';
+    const defType = !this.blue && owned.includes('radar') ? 'tesla' : (this.blue && owned.includes('radar') ? 'prism_tower' : 'laser');
     if (this.world.credits[s] > 3000 && owned.filter(x => x === defType).length < 2) return defType;
     return null;
   }
@@ -560,7 +560,7 @@ export class Commander {
         }
         const docId = w.subFaction?.[s]?.id;
         if (docId === 'skyborne' && hasRadar) {
-          cycle = hasNPower ? ['aurora', 'gunship', 'aurora', 'carrier', 'hunter'] : ['aurora', 'aurora', 'hunter', 'cheetah'];
+          cycle = hasNPower ? ['reaper', 'gunship', 'aurora', 'ghost', 'hunter'] : ['ghost', 'reaper', 'hunter', 'cheetah'];
         } else if (docId === 'prism_div' && hasRadar) {
           cycle = hasNPower ? ['prism', 'prism', 'mirage', 'cheetah', 'titan'] : ['prism', 'cheetah', 'mirage', 'hunter'];
         } else if (docId === 'aegis_armor' && hasRadar) {
@@ -570,7 +570,7 @@ export class Commander {
         } else if (docId === 'scorched_nuke' && hasRadar) {
           cycle = hasNPower ? ['mlrs', 'kirov', 'apoc', 'mlrs', 'tyrant'] : ['mlrs', 'mlrs', 'tyrant', 'hunter'];
         } else if (docId === 'shadow_raider' && hasRadar) {
-          cycle = hasNPower ? ['hunter', 'tyrant', 'mlrs', 'kirov', 'hunter'] : ['hunter', 'tyrant', 'hunter', 'mlrs'];
+          cycle = hasNPower ? ['terror_drone', 'tyrant', 'mlrs', 'kirov', 'hunter'] : ['terror_drone', 'tyrant', 'hunter', 'mlrs'];
         }
         item = cycle[this.armyCounter % cycle.length];
         if (this.blue && (!docId || !hasRadar)) item = ({ tyrant: 'cheetah', apoc: 'prism', kirov: 'reaper', carrier: 'gunship' })[item] ?? item;
@@ -749,7 +749,7 @@ export class Commander {
     const foesU = w.opponents(s, 'unit').filter(u => !UNITS[u.type]?.fly);
     const friends = w.unitsOf(s).concat(w.buildingsOf(s));
     const r = ECON.super.radius + 0.6;
-    const bVal = { yard: 1800, npower: 1500, factory: 1350, radar: 1200, refinery: 1100, barracks: 850, railgun: 950, tesla: 950, laser: 700, sam: 650 };
+    const bVal = { yard: 1800, npower: 1500, factory: 1350, radar: 1200, refinery: 1100, barracks: 850, railgun: 950, prism_tower: 980, tesla: 950, laser: 700, sam: 650 };
     const candidates = [...foesB];
     for (let i = 0; i < foesU.length; i += 2) {
       if ((UNITS[foesU[i].type]?.cost || 0) >= 600) candidates.push(foesU[i]);

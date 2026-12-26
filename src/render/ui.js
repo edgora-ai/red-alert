@@ -1666,6 +1666,7 @@ export class UI {
       if (item === 'titan') notes.push(en ? '250 3D energy shield · Active [W] Rail Pierce beam + stun' : '内置 250 3D 能量护盾，主动技[W]「电磁贯穿炮」直线高伤+瘫痪');
       if (item === 'apoc') notes.push(en ? 'Active [W] Fusion Rush: +75% speed, -55% dmg taken, ram blasts' : '主动技[W]「聚变冲锋」加速 75%、减伤 55% 并碾压撞击周身敌军');
       if (item === 'aurora') notes.push(en ? 'Tactical support tank: 2× damage to energy shields, applies 1.5s slow & instant Armor Shred' : '战术破甲支援坦：对护盾造成 200% 伤害，命中即附带 1.5s 减速与 1 层熔甲破防');
+      if (item === 'reaper') notes.push(en ? 'Stand-off strike UAV: fires twin Hellfire salvo (8.5 range, +35% vs structures + Armor Shred)' : '超视距精准察打无人机：发射双联地狱火齐射（8.5 射程、对防御塔与建筑 +35% 伤害并附加破甲）');
       if (item === 'longsword') notes.push(en ? 'Bunker & base buster: +45% siege damage to structures and carves wide blast craters' : '超视距拆建专精：对防御塔与建筑伤害 +45%，轰击留下大范围弹坑');
       if (item === 'gunship') notes.push(en ? '220 energy shield · dual-purpose plasma cannon dominates both air & ground formations' : '配备 220 能量护盾与高射速空地双用等离子炮，全面压制敌方空地集群');
       if (item === 'carrier') notes.push(en ? '450 energy shield & -28% AA missile resistance · 4-drone salvo + Active [W] Swarm Strike laser barrage' : '配备 450 能量护盾与近防拦截网（防空导弹减伤 28%）、4 连自爆机群与主动技[W]「蜂群突袭」');
@@ -1693,6 +1694,7 @@ export class UI {
       }
       if (def.power < 0) notes.push(en ? 'Low power disables defenses and halves build speed' : '缺电时防御塔停机、产速减半');
       if (def.repair) notes.push(en ? 'Auto-repairs nearby allied vehicles ($0.5/HP)' : '自动维修范围内友方载具（$0.5/HP）');
+      if (item === 'prism_tower') notes.push(en ? 'Allied Prism Relay Array: up to 3 nearby allied Prism Towers channel beams into the shooter (+40% DMG per relay, max +120%) + refracts to 2 targets!' : '蓝军串联光棱网：周边最多 3 座在线友方光棱塔自动汇聚增幅光束（每座 +40% 伤害，最高 +120%）并折射弹射 2 个目标！');
     }
     const prereq = def.prereq ? `<div class="tt-sub">${en ? 'Requires: ' : '前置：'}${def.prereq.map(key => locItemName(key, defOfItem(key).name)).join(' / ')}</div>` : '';
     const me = this.world?.localSide;

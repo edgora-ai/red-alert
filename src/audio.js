@@ -16,7 +16,7 @@ const LS_KEY = 'mra-audio-v2';
 export const WEAPON_SOUND_KEYS = [
   'mg', 'rpg', 'cannon', 'hcannon', 'aamissile', 'cruise',
   'beam', 'pods', 'laserT', 'samW', 'railW', 'mlrsW',
-  'reaperW', 'sniperW', 'titanW', 'teslaW', 'prismW', 'mirageW',
+  'reaperW', 'sniperW', 'titanW', 'teslaW', 'prismW', 'prismTowerW', 'mirageW',
   'kirovW', 'apocW', 'ray', 'plasmaW', 'droneW', 'vanguardW', 'volkovW',
   'flameW', 'hoverMg', 'teslaInfW', 'droneClaw',
 ];
@@ -1511,6 +1511,7 @@ export class Sound {
         }
         break;
       case 'prismW': // 光棱折射激光：实录光束 + 水晶双谐振折射
+      case 'prismTowerW': // 光棱防御塔串联死光：高频棱镜谐振 + 聚焦能量轰鸣
         if (sampled('wpn_laser', { gain: 0.88, rate: 1.08 })) {
           this.playSample('foley_crystal', { out, gain: 0.42, rate: 1.25 });
           this.tone({ freq: 2960, slideTo: 1280, dur: 0.18, type: 'sine', gain: 0.09, out });

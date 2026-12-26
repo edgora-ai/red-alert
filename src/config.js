@@ -42,7 +42,7 @@ export const WEAPONS = {
   samW:      { name: '防空导弹',     dmg: 60,  dtype: 'missile', range: 8.5, cooldown: 30,  projSpeed: 0.5,  canAir: true,  airOnly: true, splash: 0 },
   railW:     { name: '电磁轨道炮',   dmg: 130, dtype: 'shell',   range: 8,   cooldown: 60,  projSpeed: 1.2,  canAir: false, splash: 0 },
   mlrsW:     { name: '远程火箭弹',   dmg: 55,  dtype: 'missile', range: 10.5, minRange: 4, cooldown: 150, projSpeed: 0.32, canAir: false, splash: 1.2, burst: 6, burstCd: 5 },
-  reaperW:   { name: '空地导弹',     dmg: 75,  dtype: 'missile', range: 7,   cooldown: 50,  projSpeed: 0.5,  canAir: false, splash: 0.4 },
+  reaperW:   { name: '双联地狱火导弹', dmg: 85, burst: 2, burstDelay: 5, dtype: 'missile', range: 8.5, cooldown: 58, projSpeed: 0.56, canAir: false, splash: 0.7, buildingMul: 1.35, bonusShred: 1 },
   sniperW:   { name: '反器材狙击枪', dmg: 70,  dtype: 'bullet',  range: 8.5, cooldown: 55,  projSpeed: 0,    canAir: false, splash: 0, clearGarrison: 1 },
   titanW:    { name: '双联电磁轨道炮', dmg: 115, dtype: 'shell',   range: 8.5, cooldown: 85,  projSpeed: 1.1,  canAir: false, splash: 0.5, burst: 2, burstCd: 9, homing: true }, // 轮49：末端制导（打移动靶不再全脱靶）
   // —— 超级进化：阵营专属武器（chain=链式跳跃目标数，chainFall=衰减系数，stun=瘫痪 tick）——
@@ -64,6 +64,8 @@ export const WEAPONS = {
   // —— V89 红军中期非对称精锐武器（磁暴步兵便携电弧 / 恐怖蜘蛛破甲钻爪） ——
   teslaInfW: { name: '便携磁暴枪',   dmg: 52,  dtype: 'energy',  range: 4.8, cooldown: 38,  projSpeed: 0,    canAir: false, splash: 0, chain: 1, chainFall: 0.65, stun: 18, color: '#78d8ff', jag: true },
   droneClaw: { name: '破甲钻爪',     dmg: 64,  dtype: 'shell',   range: 1.7, cooldown: 24,  projSpeed: 0,    canAir: false, splash: 0, cripple: 60, bonusShred: 1, color: '#ff9642' },
+  // —— V93 蓝军专属串联光棱防御塔武器 ——
+  prismTowerW: { name: '串联光棱死光', dmg: 76, dtype: 'energy', range: 8.2, cooldown: 52,  projSpeed: 0,    canAir: false, splash: 0, refract: 2, refractRange: 3.4, refractFall: 0.55, color: '#88f8ff' },
 };
 
 // 单位：speed 瓦片/s，sight 瓦片，buildTime 秒
@@ -80,7 +82,7 @@ export const UNITS = {
   mlrs:     { name: '雷霆远程火箭炮', cost: 1600, buildTime: 26, hp: 300, armor: 'light', speed: 1.5, sight: 9, weapon: 'mlrsW', producer: 'factory', prereq: ['radar'] },
   longsword:{ name: '长剑巡航导弹车', cost: 1400, buildTime: 26, hp: 280, armor: 'light', speed: 1.65, sight: 8.5, weapon: 'cruise', producer: 'factory', prereq: ['radar'], side: 'player' },
   aurora:   { name: '极光粒子束坦克', cost: 1350, buildTime: 24, hp: 440, armor: 'heavy', speed: 2.0, sight: 7.5, weapon: 'beam', producer: 'factory', prereq: ['radar'], side: 'player' },
-  reaper:   { name: '死神察打无人机', cost: 1800, buildTime: 32, hp: 260, armor: 'air',   speed: 2.8, sight: 9, weapon: 'reaperW', producer: 'factory', prereq: ['radar'], fly: true, side: 'player' },
+  reaper:   { name: '死神察打无人机', cost: 1800, buildTime: 30, hp: 440, armor: 'air',   speed: 3.0, sight: 10, weapon: 'reaperW', producer: 'factory', prereq: ['radar'], fly: true, side: 'player' },
   ghost:    { name: '幽灵武装无人机', cost: 900,  buildTime: 18, hp: 230, armor: 'air',   speed: 3.2, sight: 8, weapon: 'pods', producer: 'factory', fly: true, prereq: ['radar'], side: 'player' },
   mcv:      { name: '基地车',         cost: 2000, buildTime: 40, hp: 650, armor: 'heavy', speed: 1.5, sight: 5, deploys: 'yard', producer: 'factory' },
   titan:    { name: '泰坦重型机甲',   cost: 3200, buildTime: 45, hp: 950, armor: 'heavy', speed: 1.5, sight: 8, weapon: 'titanW', producer: 'factory', prereq: ['radar', 'npower'] },
@@ -106,7 +108,7 @@ export const UNITS = {
 
 // 建筑：power 正=供电 负=耗电；produces 指可生产的单位/建筑列表
 export const BUILDINGS = {
-  yard:     { name: '建造厂',       cost: 2000, buildTime: 40, w: 3, h: 3, hp: 1200, power: -20, sight: 6, produces: ['power', 'refinery', 'barracks', 'factory', 'radar', 'npower', 'laser', 'sam', 'tesla', 'railgun', 'repair'] },
+  yard:     { name: '建造厂',       cost: 2000, buildTime: 40, w: 3, h: 3, hp: 1200, power: -20, sight: 6, produces: ['power', 'refinery', 'barracks', 'factory', 'radar', 'npower', 'laser', 'sam', 'prism_tower', 'tesla', 'railgun', 'repair'] },
   power:    { name: '燃气电厂',     cost: 600,  buildTime: 12, w: 2, h: 2, hp: 600,  power: 100,  sight: 4 },
   npower:   { name: '核电站',       cost: 1200, buildTime: 24, w: 3, h: 3, hp: 750,  power: 250,  sight: 4, prereq: ['radar'] },
   refinery: { name: '矿石精炼厂',   cost: 1800, buildTime: 30, w: 3, h: 2, hp: 1000, power: -40,  sight: 5, grants: 'harvester', refinery: true },
@@ -117,6 +119,7 @@ export const BUILDINGS = {
   sam:      { name: '防空导弹阵地', cost: 700,  buildTime: 12, w: 1, h: 1, hp: 500,  power: -20,  sight: 9, weapon: 'samW', defense: true },
   railgun:  { name: '电磁轨道炮塔', cost: 1400, buildTime: 24, w: 1, h: 1, hp: 650,  power: -60,  sight: 8, weapon: 'railW', defense: true, prereq: ['radar'] },
   repair:   { name: '无人修理厂',   cost: 900,  buildTime: 16, w: 2, h: 2, hp: 800,  power: -25,  sight: 5, prereq: ['factory'], repair: true },
+  prism_tower: { name: '光棱防御塔', cost: 1100, buildTime: 20, w: 1, h: 1, hp: 700, power: -55, sight: 8.5, weapon: 'prismTowerW', defense: true, prereq: ['radar'], side: 'player' },
   tesla:    { name: '磁暴线圈',     cost: 1100, buildTime: 20, w: 1, h: 1, hp: 700,  power: -60,  sight: 7.5, weapon: 'teslaW', defense: true, prereq: ['radar'], side: 'enemy' },
   outpost:    { name: '中立补给站',   cost: 0,    buildTime: 0,  w: 2, h: 2, hp: 1100, power: 0,    sight: 6,  neutral: true },
   derrick:    { name: '战略油井',     cost: 0,    buildTime: 0,  w: 2, h: 2, hp: 900,  power: 0,    sight: 6,  neutral: true, oilIncome: 75, captureBonus: 500 },
@@ -137,7 +140,7 @@ export const UPGRADES = {
   bunker:    { name: '装甲工事',   cost: 1600, buildTime: 35, producer: 'radar', prereq: ['factory'], effect: 'barmor', value: 1 / 1.3, desc: '建筑承受伤害 -23%' },
   super:     { name: '轨道打击授权', cost: 2500, buildTime: 45, producer: 'radar', prereq: ['npower'], effect: 'super', desc: '解锁超级武器「轨道动能炮」（V 键 / 侧栏按钮，180s 冷却）' },
   // —— 阵营专属科技（对称克制的打法深度）——
-  lens:      { name: '聚焦透镜',   cost: 900,  buildTime: 30, producer: 'radar', prereq: ['npower'], side: 'player', effect: 'wfire', value: 1.25, affects: ['prismW', 'beam', 'mirageW', 'vanguardW'], desc: '光棱/粒子束/幻影/光棱指挥官武器伤害 +25%' },
+  lens:      { name: '聚焦透镜',   cost: 900,  buildTime: 30, producer: 'radar', prereq: ['npower'], side: 'player', effect: 'wfire', value: 1.25, affects: ['prismW', 'prismTowerW', 'beam', 'mirageW', 'vanguardW'], desc: '光棱坦克/光棱塔/粒子束/幻影/光棱指挥官武器伤害 +25%' },
   overload:  { name: '磁暴过载',   cost: 900,  buildTime: 30, producer: 'radar', prereq: ['npower'], side: 'enemy', effect: 'wfire', value: 1.25, affects: ['teslaW', 'volkovW', 'teslaInfW'], desc: '磁暴线圈、磁暴步兵与磁暴突击英雄武器伤害 +25%' },
 };
 
