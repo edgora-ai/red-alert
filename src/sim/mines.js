@@ -18,6 +18,8 @@ export const MINE_RULES = {
   crippleSpeedMul: 0.45,
   detectNear: 2.4,
   detectSpecialist: 4.8,
+  disarmRadius: 2.6,
+  disarmBounty: 50,
 };
 
 function dist(ax, ay, bx, by) {
@@ -31,14 +33,20 @@ export function initMines(world) {
 
 export function isMineVisibleTo(world, mine, viewerSide) {
   if (!mine) return false;
-  if (world.spectating || world.allied(viewerSide, mine.side)) return true;
+  const isObs = !!(world.spectating || world.replaying);
+  const effectiveViewer = isObs && world.observerVision && world.sides?.[world.observerVision]
+    ? world.observerVision
+    : viewerSide;
+  if (isObs && !world.observerVision) return true;
+  if (world.allied(effectiveViewer, mine.side)) return true;
   const tx = Math.floor(mine.x), ty = Math.floor(mine.y);
-  if (!world.inBounds(tx, ty) || world.fog[world.idx(tx, ty)] !== 2) return false;
+  if (!world.inBounds(tx, ty)) return false;
+  if (!isObs && world.fog[world.idx(tx, ty)] !== 2) return false;
   for (const sc of world.scans || []) {
-    if (world.allied(viewerSide, sc.side) && dist(mine.x, mine.y, sc.x, sc.y) <= sc.r) return true;
+    if (world.allied(effectiveViewer, sc.side) && dist(mine.x, mine.y, sc.x, sc.y) <= sc.r) return true;
   }
   for (const u of world.entities.values()) {
-    if (u.dead || u.kind !== 'unit' || !world.allied(viewerSide, u.side)) continue;
+    if (u.dead || u.kind !== 'unit' || !world.allied(effectiveViewer, u.side)) continue;
     const d = dist(u.x, u.y, mine.x, mine.y);
     if (d <= MINE_RULES.detectNear) return true;
     if ((u.type === 'sniper' || u.type === 'engineer') && d <= MINE_RULES.detectSpecialist) return true;
@@ -125,9 +133,29 @@ export function updateMines(world, splashDamageFn) {
       continue;
     }
     if (m.arm > 0) continue;
+    // V141 工程师排雷光环：在 2.6 格安全半径内自动拆除敌方潜伏地雷并返还 $50 拆弹回收金（绝不误踩引爆）
+    let disarmedBy = null;
+    for (const u of world.entities.values()) {
+      if (u.dead || u.kind !== 'unit' || !UNITS[u.type]?.capture || !world.hostile(m.side, u.side)) continue;
+      if (dist(u.x, u.y, m.x, m.y) <= MINE_RULES.disarmRadius) {
+        disarmedBy = u;
+        break;
+      }
+    }
+    if (disarmedBy) {
+      list.splice(i, 1);
+      if (world.credits?.[disarmedBy.side] != null) world.credits[disarmedBy.side] += MINE_RULES.disarmBounty;
+      world.fx.push({ type: 'text', text: `🔧 排雷 +$${MINE_RULES.disarmBounty}`, color: '#5effb8', x: m.x, y: m.y - 0.35, ttl: 55, max: 55, side: disarmedBy.side });
+      world.events.push({ type: 'select', x: m.x, y: m.y });
+      if (disarmedBy.side === world.humanSide && world.tickCount - (world._lastDisarmMsgTick ?? -999) >= 45) {
+        world._lastDisarmMsgTick = world.tickCount;
+        world.messages.push({ side: disarmedBy.side, text: `🔧 工程师安全拆除敌方潜伏地雷（+$${MINE_RULES.disarmBounty} 拆弹回收）`, ttl: 105 });
+      }
+      continue;
+    }
     let triggered = false;
     for (const u of world.entities.values()) {
-      if (u.dead || u.kind !== 'unit' || UNITS[u.type]?.fly || !world.hostile(m.side, u.side)) continue;
+      if (u.dead || u.kind !== 'unit' || UNITS[u.type]?.fly || UNITS[u.type]?.capture || !world.hostile(m.side, u.side)) continue;
       if (dist(u.x, u.y, m.x, m.y) <= MINE_RULES.triggerRadius) {
         triggered = true;
         break;

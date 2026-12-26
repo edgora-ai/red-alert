@@ -417,9 +417,10 @@ export class Minimap {
       }
     }
 
-    // M5 卫星扫描范围（青色脉冲虚线圆）
+    // M5+V139 卫星扫描范围（青色脉冲虚线圆；支持回放全图与 [V] 分阵营视角）
     for (const sc of w.scans ?? []) {
-      if (!w.spectating && !w.allied(w.localSide, sc.side)) continue;
+      const scanPov = obsSide || w.localSide;
+      if (!(w.spectating || w.replaying) ? !w.allied(w.localSide, sc.side) : (obsSide && !w.allied(scanPov, sc.side))) continue;
       ctx.save();
       ctx.beginPath();
       ctx.arc(sc.x * s, sc.y * s, sc.r * s, 0, Math.PI * 2);
@@ -504,7 +505,7 @@ export class Minimap {
 
     // 受击警报 & 团战 4 向信号 ping（按信号种类显色双环扩散）
     for (const a of w.alerts) {
-      if (!w.spectating && !w.allied(w.localSide, a.side)) continue;
+      if (!(w.spectating || w.replaying) ? !w.allied(w.localSide, a.side) : (obsSide && !w.allied(obsSide, a.side))) continue;
       const k = 1 - a.ttl / a.max;
       const pingColor = a.pingKind && PING_KINDS[a.pingKind]?.color;
       ctx.strokeStyle = pingColor

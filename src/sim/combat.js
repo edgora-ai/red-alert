@@ -162,6 +162,12 @@ export function updateCombat(world, e) {
     }
   }
 
+  // V141 静默停火：未下达手动点名(attack)或强制炮击(forceFire)时禁止自动索敌开火，保护幻影/狙击伏击破隐时机
+  if (e.kind === 'unit' && e.holdFire && e.order?.type !== 'attack' && e.order?.type !== 'forceFire') {
+    if (e.targetId != null) e.targetId = null;
+    return;
+  }
+
   if (!target && --e.scanCd <= 0) {
     e.scanCd = 10;
     const o = e.order?.type;
