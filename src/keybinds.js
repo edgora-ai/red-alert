@@ -80,6 +80,7 @@ export const PRO_CHORD_SHORTCUTS = [
   { keys: 'Alt+K', zh: '全选 T3 精锐/英雄打击群 (+Shift 仅旗舰)', en: 'Apex/Hero Strike Force (+Shift Flagships)' },
   { keys: 'Alt+N', zh: '紧急防空拦截群 (+Shift 含防空炮塔)', en: 'Anti-Air Scramble (+Shift +AA Turrets)' },
   { keys: 'Alt+V', zh: '全选工程兵 (+Shift 仅空闲工兵)', en: 'Select Engineers (+Shift Idle Only)' },
+  { keys: 'Alt+J', zh: '全图重伤作战单位急救 (+Shift 一键撤修)', en: 'Global Wounded Combat (+Shift Retreat-Repair)' },
   { keys: ', / Alt+F', zh: '轮询空闲产线 (+Shift+Alt 全产线)', en: 'Idle Producer (+Shift All)' },
   { keys: 'F6 / O', zh: '实时科技树 / 高空战略视角', en: 'Tech Tree / Strategic Zoom' },
   { keys: 'F9 / Shift+F9', zh: '战局快存 / 快速读档', en: 'Quick-Save / Quick-Load' },
