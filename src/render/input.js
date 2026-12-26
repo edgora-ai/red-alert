@@ -27,6 +27,8 @@ export function collectDistinctAlerts(alerts, pred = () => true, mergeDist = 10,
 
 export const DEFENSE_TURRET_TYPES = new Set(['laser', 'prism_tower', 'tesla', 'railgun', 'sam']);
 export const STRATEGIC_LANDMARK_TYPES = new Set(['derrick', 'uplink', 'hospital', 'bridge_hut', 'outpost']);
+export const HERO_FLAGSHIP_TYPES = new Set(['vanguard', 'volkov', 'titan', 'apoc', 'kirov', 'carrier']);
+export const APEX_STRIKE_TYPES = new Set(['vanguard', 'volkov', 'titan', 'apoc', 'kirov', 'carrier', 'prism', 'mirage', 'aurora', 'longsword', 'gunship']);
 
 export class Input {
   constructor(game, canvas, world, camera, sound, renderer) {
@@ -161,6 +163,35 @@ export class Input {
     this.game.markers?.push?.({ x: wx, y: wy, type: 'attack', ttl: 30, max: 30 });
     this.sound?.play?.({ type: 'order' });
     return true;
+  }
+
+  // V241 Alt+K 一键选中全部 T3 高科精锐与英雄打击群（与前排廉价兵分离精控；无 T3 时自动退选 Lv3 王牌；Shift+Alt+K 仅选英雄与决战旗舰，连按聚焦）
+  selectApexStrikeForce(heroesOnly = false, panCamera = false) {
+    const w = this.world;
+    if (!w || w.observing || w.replaying || w.winner) return [];
+    const me = w.localSide;
+    const units = w.unitsOf(me).filter(u => !u.dead).sort((a, b) => a.id - b.id);
+    let picked;
+    if (heroesOnly) {
+      picked = units.filter(u => HERO_FLAGSHIP_TYPES.has(u.type));
+    } else {
+      picked = units.filter(u => APEX_STRIKE_TYPES.has(u.type));
+      if (!picked.length) picked = units.filter(u => (u.level || 0) >= 2 && !!u.weapon);
+    }
+    if (!picked.length) return [];
+    this.clearTabPool?.();
+    this.game.selection = new Set(picked.map(u => u.id));
+    this.game.userPlay = true;
+    const cx = picked.reduce((s, u) => s + u.x, 0) / picked.length;
+    const cy = picked.reduce((s, u) => s + u.y, 0) / picked.length;
+    if (panCamera && this.cam) {
+      this.game.userCam = true;
+      this.cam.x = cx;
+      this.cam.y = cy;
+    }
+    this.game.minimap?.pingFocus?.(cx, cy, '#ffd866');
+    this.sound?.play?.({ type: 'select', heavy: true });
+    return picked;
   }
 
   // V237 Alt+M 选中载兵气垫登陆艇或驻军战术堡垒（默认优先满载两栖登陆艇，无艇时退选驻军堡垒；Shift+Alt+M 全选两者，连按聚焦重心便于一键按 D 抢滩/撤离）
@@ -1610,6 +1641,15 @@ export class Input {
         const dbl = (now - (this._lastCargoKeyT || 0)) < 420;
         this._lastCargoKeyT = now;
         this.selectLoadedTransportsAndBunkers(!!e.shiftKey, dbl || !!e.shiftKey);
+        e.preventDefault?.();
+        return;
+      }
+      // V241 Alt+K 一键选中全部 T3 高科精锐/英雄打击群（Shift+Alt+K 仅选英雄与决战旗舰，连按聚焦重心）
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'k' || e.code === 'KeyK') && !this.world.observing && !this.world.replaying) {
+        const now = performance.now();
+        const dbl = (now - (this._lastApexKeyT || 0)) < 420;
+        this._lastApexKeyT = now;
+        this.selectApexStrikeForce(!!e.shiftKey, dbl || !!e.shiftKey);
         e.preventDefault?.();
         return;
       }

@@ -3152,6 +3152,24 @@ export class Renderer {
         // PR #38 战略油井游梁抽油机：被阵营占领后启动往复抽油动画，中立态静置待命
         ud.pumpArm.rotation.z = e.side !== 'neutral' ? (-0.12 + Math.sin(this.animTime * 2.8 + e.id) * 0.24) : -0.18;
       }
+      // V241 已占领战略油井顶置油气火炬 + 已占领科技卫星站上行青光脉冲微粒（工业活体生命力）
+      if (dt > 0 && e.kind === 'building' && e.side !== 'neutral' && !bldOffline) {
+        if (e.type === 'derrick' && (rec.flareT = (rec.flareT ?? 0) - dt) <= 0) {
+          rec.flareT = 0.24 + Math.random() * 0.14;
+          this.particles?.spawn?.({
+            layer: 'fire', x: e.x + 0.28, y: groundY + 1.88, z: e.y - 0.18,
+            vx: (Math.random() - 0.5) * 0.25, vy: 0.95 + Math.random() * 0.55, vz: (Math.random() - 0.5) * 0.25,
+            life: 0.34, size: 0.16, sizeEnd: 0.30, col0: 0xfff5b0, col1: 0xff6218, alpha: 0.88, drag: 1.5,
+          });
+        } else if (e.type === 'uplink' && (rec.uplinkT = (rec.uplinkT ?? 0) - dt) <= 0) {
+          rec.uplinkT = 0.34 + Math.random() * 0.18;
+          this.particles?.spawn?.({
+            layer: 'spark', x: e.x + (Math.random() - 0.5) * 0.3, y: groundY + 1.56, z: e.y + (Math.random() - 0.5) * 0.3,
+            vx: (Math.random() - 0.5) * 0.18, vy: 2.1 + Math.random() * 0.9, vz: (Math.random() - 0.5) * 0.18,
+            life: 0.48, size: 0.14, sizeEnd: 0.03, col0: 0xffffff, col1: 0x5ef6ff, alpha: 0.92, grav: 0,
+          });
+        }
+      }
       if (ud.bob && (e.type !== 'derrick' || e.side !== 'neutral')) {
         ud.bob.obj.position.y = ud.bob.y + Math.sin(w.tickCount * 0.08) * 0.04;
         ud.bob.obj.rotation.y += dt;
