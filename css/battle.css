@@ -1005,6 +1005,56 @@
 #statsGrid thead th { font-size: 10px; color: #8ab0ca; font-weight: 600; letter-spacing: 0.05em; }
 #statsGrid tbody th { text-align: left; font-weight: 700; }
 
+/* V121 战后科技攀升与建造时序对比条 */
+.debrief-buildlog {
+  margin: 6px 0;
+  padding: 7px 10px;
+  background: rgba(9, 20, 32, 0.82);
+  border: 1px solid rgba(84, 154, 198, 0.24);
+  border-radius: 3px;
+}
+.dbl-kicker {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #7cccf0;
+  margin-bottom: 5px;
+}
+.dbl-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 4px;
+}
+.dbl-side {
+  min-width: 82px;
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding-top: 2px;
+  white-space: nowrap;
+}
+.dbl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.dbl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1.5px 6px;
+  font-size: 10px;
+  color: #cde3f4;
+  background: rgba(18, 36, 54, 0.88);
+  border: 1px solid rgba(94, 160, 204, 0.28);
+  border-radius: 2px;
+}
+.dbl-chip b { color: #82d4ff; font-variant-numeric: tabular-nums; }
+.dbl-chip.major { border-color: rgba(255, 200, 78, 0.56); background: rgba(52, 38, 12, 0.85); color: #ffe7a8; }
+.dbl-chip.major b { color: #ffd464; }
+
 .debrief-actions {
   position: sticky;
   bottom: -14px;

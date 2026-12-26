@@ -152,6 +152,7 @@ export function serializeMatch(match, camera = null) {
     mines: clonePlain(w.mines || []),
     nextMineId: w.nextMineId || 1,
     timeline: clonePlain(w.timeline || []),
+    buildLog: clonePlain(w.buildLog || []),
     projectiles: clonePlain(w.projectiles || []),
     entities: clonePlain([...w.entities.values()]),
     oreSparse,
@@ -237,6 +238,7 @@ export function deserializeMatch(snap) {
   w.mines = clonePlain(snap.mines || []);
   w.nextMineId = snap.nextMineId || 1;
   w.timeline = clonePlain(snap.timeline || []);
+  w.buildLog = clonePlain(snap.buildLog || []);
   w.projectiles = clonePlain(snap.projectiles || []);
 
   // 重建实体表与建筑占位栅格

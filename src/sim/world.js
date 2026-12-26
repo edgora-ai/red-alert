@@ -95,12 +95,21 @@ export class World {
     this.fallouts = [];                     // 红军战术核弹残留辐射区
     this.craters = [];                      // V81 弹坑战术掩体列表（重炮/空袭/超武爆炸留存，供步兵伏入减伤抗压）
     this.timeline = [];                     // PR #34 战后复盘时间轴采样（每 10s 记录各队现役军力/采矿/击毁价值）
+    this.buildLog = [];                     // V121 科技攀升与建造时序里程碑日志（战后双方 Build Order 复盘对比）
     initPowers(this);
     initMines(this);
     initRewards(this);
     initTeamplay(this);
     initEnvironment(this);
     initChronicle(this);
+  }
+
+  // V121: 记录战局科技攀升与核心设施建造里程碑（每阵营每类仅记首次，最多 48 条，100% 确定性）
+  recordBuildMilestone(side, item, kind = 'building') {
+    if (!this.sides?.[side] || this.tickCount <= 0 || this.buildLog.length >= 48) return false;
+    if (this.buildLog.some(m => m.side === side && m.item === item)) return false;
+    this.buildLog.push({ tick: this.tickCount, side, item, kind });
+    return true;
   }
 
   // ---------- 基础查询 ----------
@@ -189,6 +198,9 @@ export class World {
     }
     this.entities.set(u.id, u);
     // 敌方终极单位/Boss 首度登场触发战场红警事件（每局每种单位仅播报一次）
+    if (this.tickCount > 0 && (type === 'kirov' || type === 'apoc' || type === 'carrier' || type === 'titan' || type === 'vanguard' || type === 'volkov')) {
+      this.recordBuildMilestone(side, type, 'unit');
+    }
     if (this.tickCount > 10 && this.hostile(this.humanSide, side)
       && (type === 'kirov' || type === 'apoc' || type === 'carrier' || type === 'titan' || type === 'gunship')) {
       this._bossAlerted ??= new Set();
@@ -213,6 +225,16 @@ export class World {
       for (let dx = 0; dx < def.w; dx++)
         this.bgrid[this.idx(tx + dx, ty + dy)] = b.id;
     if (this.stats[side]) this.stats[side].built++;
+    if (this.tickCount > 0 && this.sides?.[side]) {
+      if (type === 'yard') {
+        if (this.buildingsOf(side).filter(x => x.type === 'yard').length >= 2) this.recordBuildMilestone(side, 'expansion', 'building');
+      } else if (type === 'refinery') {
+        const refs = this.buildingsOf(side).filter(x => x.type === 'refinery').length;
+        if (refs >= 2) this.recordBuildMilestone(side, 'refinery2', 'building');
+      } else if (['barracks', 'factory', 'radar', 'npower', 'prism_tower', 'tesla'].includes(type)) {
+        this.recordBuildMilestone(side, type, 'building');
+      }
+    }
     return b;
   }
 
@@ -1823,6 +1845,7 @@ export class World {
         this.upgrades[b.side][up.effect] = ((Number.isFinite(cur) && cur > 0) ? cur : 1) * up.value;
       }
       this.upgrades[b.side].owned.add(item);
+      if (item === 'super') this.recordBuildMilestone(b.side, 'super', 'upgrade');
       b.queue.shift(); b.progress = 0;
       if (b.side === this.humanSide) {
         this.messages.push({ side: b.side, text: `${up.name} 研发完成：${up.desc}`, ttl: 180 });

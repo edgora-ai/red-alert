@@ -1,4 +1,4 @@
-import { DIFFS, TICK_RATE, UNITS } from '../config.js';
+import { DIFFS, TICK_RATE, UNITS, BUILDINGS, UPGRADES } from '../config.js';
 import { PAINTS } from '../sim/roster.js';
 import { dict, isEn, locDiffName, locItemName, locModeName, locRankLabel, locText } from '../i18n.js';
 import { pickMatchMvp, formatChronicleClock } from '../sim/chronicle.js';
@@ -241,6 +241,36 @@ export function computeTurningPointRewindTick(world, replay = null, leadSeconds 
   const sec = Math.floor(tick / TICK_RATE);
   const clockStr = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
   return { tick, sec, clock: clockStr, turnSec, source, endTick };
+}
+
+// V121: 战后双方科技攀升与建造时序（Build Order）复盘对比条
+export function buildOrderCompareHtml(world, focusSide, rivalSide, en = isEn()) {
+  const log = world?.buildLog;
+  if (!Array.isArray(log) || !log.length || !focusSide) return '';
+  const fmtName = item => {
+    if (item === 'expansion') return en ? 'Expansion Yard' : '分矿基地';
+    if (item === 'refinery2') return en ? '2nd Refinery' : '二矿精炼厂';
+    if (item === 'super') return en ? 'Superweapon' : '超级武器';
+    const def = BUILDINGS[item] || UNITS[item] || UPGRADES[item];
+    return locItemName(item, def?.name || item);
+  };
+  const fmtTime = tick => {
+    const s = Math.max(0, Math.floor((tick || 0) / TICK_RATE));
+    return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  };
+  const renderRow = (side, fallbackLabel) => {
+    if (!side || !world.sides?.[side]) return '';
+    const entries = log.filter(m => m.side === side).slice(0, 8);
+    if (!entries.length) return '';
+    const color = PAINTS[world.sides[side].color]?.color || '#6df2ff';
+    const seat = world.seats?.find(s => s.side === side);
+    const label = seat ? seatName(seat, world) : fallbackLabel;
+    return `<div class="dbl-row"><span class="dbl-side" style="color:${color}">${escapeHtml(label)}</span><div class="dbl-chips">${entries.map(m => `<span class="dbl-chip${m.kind === 'upgrade' || m.kind === 'unit' ? ' major' : ''}"><b>${fmtTime(m.tick)}</b> ${escapeHtml(fmtName(m.item))}</span>`).join('')}</div></div>`;
+  };
+  const myRow = renderRow(focusSide, en ? 'YOU' : '我方');
+  const rivalRow = rivalSide ? renderRow(rivalSide, en ? 'RIVAL' : '对手') : '';
+  if (!myRow && !rivalRow) return '';
+  return `<div class="debrief-buildlog"><div class="dbl-kicker">${en ? '📋 TECH & BUILD-ORDER TIMING' : '📋 科技攀升与建造时序复盘'}</div>${myRow}${rivalRow}</div>`;
 }
 
 // PR #34 + V90 战后商业级多维度交互 SVG 曲线图（支持军力 / 采矿经济 / 击毁价值即时切换 + 转折点菱形标注）
@@ -700,6 +730,8 @@ export function resultTable(world, metric = 'army') {
       <td>${stats.superFired}</td><td>$${stats.spent}</td><td>$${Math.floor(world.credits[seat.side])}</td></tr>`;
   });
   const chartHtml = buildTimelineChartHtml(world, myTeam, rivalTeam, en, metric);
+  const rivalSeat = world.seats.find(s => rivalTeam && s.team === rivalTeam.team) || null;
+  const buildOrderHtml = buildOrderCompareHtml(world, focusSide, rivalSeat?.side || null, en);
   const tac = buildTacticalDebrief(world, focusSide, en);
   const tacticsHtml = `<div class="debrief-tactics">
     <div class="dt-head">
@@ -721,6 +753,6 @@ export function resultTable(world, metric = 'army') {
       ${dos.memorial.length ? `<div class="de-memorial"><span>🕯 ${en ? 'CAMPAIGN MEMORIAL' : '跨幕英灵碑'}</span>${dos.memorial.map(m => `<em>${escapeHtml(m.callsign)} · ${m.kills}K (${escapeHtml(m.missionName)})</em>`).join('')}</div>` : ''}
     </div>`;
   }
-  return `${kpis}${tacticsHtml}${epilogueHtml}${chronicleHtml}${chartHtml}${bars}<table><caption>${reason} · ${clock(world.tickCount)}</caption><thead><tr><th>${en ? 'Seat' : '席位'}</th><th>${en ? 'Team' : '队伍'}</th>${world.rift ? `<th>${en ? 'Pts' : '队分'}</th>` : ''}
+  return `${kpis}${tacticsHtml}${epilogueHtml}${chronicleHtml}${chartHtml}${buildOrderHtml}${bars}<table><caption>${reason} · ${clock(world.tickCount)}</caption><thead><tr><th>${en ? 'Seat' : '席位'}</th><th>${en ? 'Team' : '队伍'}</th>${world.rift ? `<th>${en ? 'Pts' : '队分'}</th>` : ''}
     <th>${en ? 'K / L' : '击毁 / 损失'}</th><th>${en ? 'Value' : '击毁价值'}</th><th>${en ? 'Mined' : '采矿'}</th><th>${en ? 'Built' : '建造'}</th><th>${en ? 'SW' : '超武'}</th><th>${en ? 'Spent' : '军费'}</th><th>${en ? 'Bank' : '余额'}</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
 }
