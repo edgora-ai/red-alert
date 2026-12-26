@@ -34,7 +34,41 @@ function paintLayer(canvas, world, tiles, colors) {
   }
 }
 
-// V125 选中编队小地图作战航线与目标向量收集器（纯函数、零 DOM、严守战争迷雾，上限 24 条保持雷达清晰）
+// V125+V174 选中编队小地图作战航线与 Shift 排队路点/两栖抢滩向量收集器（纯函数、零 DOM、严守战争迷雾，上限 24 条保持雷达清晰）
+function resolveMinimapOrderTarget(world, o) {
+  if (!o) return null;
+  if (o.type === 'attack') {
+    const tgt = o.targetId != null ? world.entities.get(o.targetId) : null;
+    if (!tgt || tgt.dead || !visibleToPlayer(world, tgt)) return null;
+    return { x: tgt.x, y: tgt.y, color: '#ff6248' };
+  }
+  if (o.type === 'escort') {
+    const vip = o.targetId != null ? world.entities.get(o.targetId) : null;
+    if (vip && !vip.dead && visibleToPlayer(world, vip)) return { x: vip.x, y: vip.y, color: '#46f0ff' };
+    if (Number.isFinite(o.x) && Number.isFinite(o.y)) return { x: o.x, y: o.y, color: '#46f0ff' };
+    return null;
+  }
+  if (o.type === 'attackmove') {
+    return (Number.isFinite(o.x) && Number.isFinite(o.y)) ? { x: o.x, y: o.y, color: '#ff7c45' } : null;
+  }
+  if (o.type === 'forceFire') {
+    return (Number.isFinite(o.x) && Number.isFinite(o.y)) ? { x: o.x, y: o.y, color: '#ff9e3b' } : null;
+  }
+  if (o.type === 'patrol') {
+    return (Number.isFinite(o.x) && Number.isFinite(o.y)) ? { x: o.x, y: o.y, color: '#5ce8ff' } : null;
+  }
+  if (o.type === 'unloadAt') {
+    return (Number.isFinite(o.x) && Number.isFinite(o.y)) ? { x: o.x, y: o.y, color: '#ffd166' } : null;
+  }
+  if (['move', 'reverseMove', 'fieldRepair', 'garrison', 'embark', 'capture', 'hijack'].includes(o.type)) {
+    const tgt = o.targetId != null ? world.entities.get(o.targetId) : null;
+    const color = o.type === 'reverseMove' ? '#ffd85e' : '#5ef29e';
+    if (tgt && !tgt.dead && visibleToPlayer(world, tgt)) return { x: tgt.x, y: tgt.y, color };
+    if (Number.isFinite(o.x) && Number.isFinite(o.y)) return { x: o.x, y: o.y, color };
+  }
+  return null;
+}
+
 export function collectMinimapOrderVectors(world, selection, maxLines = 24) {
   if (!world || !selection?.size) return [];
   const me = world.localSide;
@@ -45,42 +79,31 @@ export function collectMinimapOrderVectors(world, selection, maxLines = 24) {
     if (!u || u.dead || u.kind !== 'unit' || !u.order) continue;
     if (!world.spectating && !world.replaying && u.side !== me) continue;
     if (!visibleToPlayer(world, u)) continue;
-    const o = u.order;
-    let tx = null, ty = null, color = '#5ef29e';
-    if (o.type === 'attack') {
-      const tgt = o.targetId != null ? world.entities.get(o.targetId) : null;
-      if (!tgt || tgt.dead || !visibleToPlayer(world, tgt)) continue;
-      tx = tgt.x; ty = tgt.y; color = '#ff6248';
-    } else if (o.type === 'escort') {
-      const vip = o.targetId != null ? world.entities.get(o.targetId) : null;
-      if (vip && !vip.dead && visibleToPlayer(world, vip)) {
-        tx = vip.x; ty = vip.y;
-      } else if (Number.isFinite(o.x) && Number.isFinite(o.y)) {
-        tx = o.x; ty = o.y;
-      } else continue;
-      color = '#46f0ff';
-    } else if (o.type === 'attackmove') {
-      if (!Number.isFinite(o.x) || !Number.isFinite(o.y)) continue;
-      tx = o.x; ty = o.y; color = '#ff7c45';
-    } else if (o.type === 'forceFire') {
-      if (!Number.isFinite(o.x) || !Number.isFinite(o.y)) continue;
-      tx = o.x; ty = o.y; color = '#ff9e3b';
-    } else if (o.type === 'patrol') {
-      if (!Number.isFinite(o.x) || !Number.isFinite(o.y)) continue;
-      tx = o.x; ty = o.y; color = '#5ce8ff';
-    } else if (['move', 'reverseMove', 'fieldRepair', 'garrison', 'embark', 'capture', 'hijack'].includes(o.type)) {
-      const tgt = o.targetId != null ? world.entities.get(o.targetId) : null;
-      if (tgt && !tgt.dead && visibleToPlayer(world, tgt)) {
-        tx = tgt.x; ty = tgt.y;
-      } else if (Number.isFinite(o.x) && Number.isFinite(o.y)) {
-        tx = o.x; ty = o.y;
-      } else continue;
-      color = o.type === 'reverseMove' ? '#ffd85e' : '#5ef29e';
-    } else {
-      continue;
+    const chain = [u.order, ...(u.oq || [])];
+    let px = u.x, py = u.y;
+    for (let idx = 0; idx < chain.length && out.length < maxLines; idx++) {
+      const o = chain[idx];
+      const pt = resolveMinimapOrderTarget(world, o);
+      if (!pt) continue;
+      if (Math.hypot(pt.x - px, pt.y - py) >= 1.2) {
+        out.push({ x0: px, y0: py, x1: pt.x, y1: pt.y, color: pt.color, type: o.type, queued: idx > 0 });
+      }
+      px = pt.x;
+      py = pt.y;
     }
-    if (Math.hypot(tx - u.x, ty - u.y) < 1.2) continue;
-    out.push({ x0: u.x, y0: u.y, x1: tx, y1: ty, color, type: o.type });
+  }
+  return out;
+}
+
+// V174 纯函数：悬停 HUD 编队/王牌/产线/微操格时同步在小地图投射金色雷达信标（严守战争迷雾，零 DOM 依赖）
+export function collectMinimapHoverBeacons(world, hoverHudIds, maxBeacons = 16) {
+  if (!world || !hoverHudIds?.size) return [];
+  const out = [];
+  for (const id of hoverHudIds) {
+    if (out.length >= maxBeacons) break;
+    const e = world.entities.get(id);
+    if (!e || e.dead || !visibleToPlayer(world, e)) continue;
+    out.push({ id: e.id, x: e.x, y: e.y, isBuilding: e.kind === 'building' });
   }
   return out;
 }
@@ -726,6 +749,28 @@ export class Minimap {
         ctx.arc(sx, sy, e.kind === 'building' ? 3.2 : 2.35, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // V174 悬停 HUD 编队/王牌/产线/微操格时，在小地图同步闪烁金色雷达信标环（即使实体在屏外也能瞬间定位）
+    const hoverBeacons = collectMinimapHoverBeacons(w, this.game?.hoverHudIds, 16);
+    if (hoverBeacons.length) {
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 130);
+      ctx.save();
+      for (const b of hoverBeacons) {
+        const bx = b.x * s, by = b.y * s;
+        ctx.strokeStyle = '#ffe066';
+        ctx.lineWidth = 1.6;
+        ctx.globalAlpha = 0.72 + 0.28 * pulse;
+        ctx.beginPath();
+        ctx.arc(bx, by, (b.isBuilding ? 5.2 : 4.2) + pulse * 2.2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#fff5b8';
+        ctx.globalAlpha = 0.95;
+        ctx.beginPath();
+        ctx.arc(bx, by, 2.0, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
     }

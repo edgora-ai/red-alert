@@ -565,7 +565,9 @@ export function collectAceSquad(world, side = world?.localSide, en = false) {
     const shieldPct = u.maxShield > 0 ? Math.max(0, Math.min(100, Math.round(((u.shield || 0) / u.maxShield) * 100))) : null;
     const tag = isCarry ? `★T${u.missionsServed || 2}` : isHero ? (en ? '★HERO' : '★英雄') : (u.level >= 2 ? '★★Lv3' : '★Lv2');
     const heroSkill = HERO_SKILLS[u.type];
-    const skillReady = !!(heroSkill && !(u.skillCd > 0));
+    const stunSec = (u.stun || 0) > 0 ? Math.ceil(u.stun / TICK_RATE) : 0;
+    const ironSec = (u.ironCurtain || 0) > 0 ? Math.ceil(u.ironCurtain / TICK_RATE) : 0;
+    const skillReady = !!(heroSkill && !(u.skillCd > 0) && stunSec === 0);
     return {
       id: u.id,
       name,
@@ -577,6 +579,8 @@ export function collectAceSquad(world, side = world?.localSide, en = false) {
       critical: hpPct <= 45,
       shred: u.shred || 0,
       suppressed: (u.suppressed || 0) > 0,
+      stunSec,
+      ironSec,
       skillReady,
       kills: u.kills || 0,
       x: u.x,
@@ -698,6 +702,9 @@ export function collectProductionQueues(world, en = false) {
     const total = Math.max(1, buildTicks(def));
     const ready = b.type === 'yard' && placing === item && (b.progress || 0) >= total;
     const pct = ready ? 100 : Math.max(0, Math.min(99, Math.round(((b.progress || 0) * 100) / total)));
+    const remFrac = Math.max(0, 1 - (b.progress || 0) / total);
+    const bt = (!ready && !b.poweredOff && !b.prodPaused) ? computeEffectiveBuildTimeSec(world, me, item) : null;
+    const etaSec = bt ? Math.max(1, Math.ceil(bt.effSec * remFrac)) : null;
     const name = en ? (EN_ITEMS[item] || def.name || item) : (def.name || item);
     const headCount = b.queue.filter(q => q === item).length;
     out.push({
@@ -711,6 +718,7 @@ export function collectProductionQueues(world, en = false) {
       count: b.queue.length,
       headCount,
       pct,
+      etaSec,
       loop: !!b.repeatLoop,
       ready,
       lowPower,
@@ -1211,7 +1219,8 @@ export function computeControlGroupSummary(world, groups, selection, localSide =
     if (prods.length) {
       const online = prods.filter(b => !b.poweredOff);
       if (!online.length) prodState = 'offline';
-      else if (online.some(b => (b.queue?.length || 0) > 0 || (b.type === 'yard' && world.sides?.[localSide]?.placing))) prodState = 'busy';
+      else if (online.some(b => (!b.prodPaused && (b.queue?.length || 0) > 0) || (b.type === 'yard' && world.sides?.[localSide]?.placing))) prodState = 'busy';
+      else if (online.some(b => b.prodPaused && (b.queue?.length || 0) > 0)) prodState = 'hold';
       else prodState = 'idle';
     }
     const lead = alive.find(e => ['titan', 'apoc', 'carrier', 'kirov', 'prism'].includes(e.type)) || alive[0];
@@ -1232,6 +1241,34 @@ export function computeControlGroupSummary(world, groups, selection, localSide =
     });
   }
   return out;
+}
+
+// V171 纯函数：底部统一战术指挥坞单选实体的标题与实时遥测摘要（含 [⏸ HOLD] / ⚡ EMP Ns / 🛡 IRON Ns 读秒，零 DOM 依赖）
+export function formatDockSingleStatus(world, e, en = false) {
+  if (!world || !e || e.dead) return { title: '', meta: '' };
+  const def = world.defOf(e);
+  if (!def) return { title: '', meta: '' };
+  const eName = locItemName(e.type, def.name, en);
+  const hgTag = entityOnHighGround(world, e) ? (en ? ' [⛰ HIGH]' : ' [⛰高地]') : '';
+  const loopTag = e.kind === 'building' && e.repeatLoop ? (en ? ' [🔁 LOOP]' : ' [🔁循环]') : '';
+  const pwrOffTag = e.kind === 'building' && e.poweredOff ? (en ? ' [⏻ OFF]' : ' [⏻断电]') : '';
+  const holdTag = e.kind === 'building' && e.prodPaused && !e.poweredOff ? (en ? ' [⏸ HOLD]' : ' [⏸暂挂]') : '';
+  const csTag = e.kind === 'unit' ? ` · ${unitCallsign(e, en)}` : '';
+  const title = `${eName}${csTag}${(e.level || 0) > 0 ? ` ★Lv${e.level + 1}` : ''}${e.sieged ? (en ? ' [SIEGE]' : ' [架设]') : ''}${loopTag}${pwrOffTag}${holdTag}${hgTag}`;
+  const stunSec = (e.stun || 0) > 0 ? Math.ceil(e.stun / TICK_RATE) : 0;
+  const ironSec = e.kind === 'unit' && (e.ironCurtain || 0) > 0 ? Math.ceil(e.ironCurtain / TICK_RATE) : 0;
+  const urgent = [
+    stunSec > 0 ? `⚡ ${en ? `EMP ${stunSec}s` : `EMP瘫痪 ${stunSec}s`}` : '',
+    ironSec > 0 ? `🛡 ${en ? `IRON ${ironSec}s` : `铁幕 ${ironSec}s`}` : '',
+  ].filter(Boolean).join(' · ');
+  const baseMeta = `HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}`
+    + (e.maxShield > 0 ? ` · ${en ? 'SHD' : '护盾'} ${Math.ceil(e.shield || 0)}` : '')
+    + (e.kind === 'unit' && e.weapon ? ` · ${en ? 'DMG' : '火力'} ${WEAPONS[e.weapon]?.dmg ?? 0}` : e.type === 'harvester' ? ` · ${en ? 'ORE' : '载矿'} ${Math.round(e.load || 0)}` : '')
+    + (e.kind === 'unit' && (e.kills || 0) > 0 ? ` · ${en ? 'KILLS' : '战果'} ${e.kills}` : '')
+    + (e.kind === 'building' && e.rally ? ` · ${e.rally.attackMove ? (en ? '⚔ Assault Rally' : '⚔ 攻击集结') : (en ? '⚑ Rally' : '⚑ 集结点')}` : '')
+    + (e.kind === 'building' && e.weapon && world.power?.[e.side]?.low && stunSec === 0 ? ` · ⚡ ${en ? 'LOW POWER' : '低电停机'}` : '');
+  const meta = urgent ? `${urgent} · ${baseMeta}` : baseMeta;
+  return { title, meta };
 }
 
 export class UI {
@@ -1463,6 +1500,16 @@ export class UI {
         this.sound?.play?.({ type: 'click' });
         this._prodStripSig = '';
         this.updateProdStrip();
+      };
+      // V173 悬停侧栏产线监视胶囊：同步点亮对应生产建筑的 3D 金色定位环
+      this.el.prodStrip.onmouseover = e => {
+        const btn = e.target?.closest?.('.ps-pill[data-id]');
+        if (!btn) return;
+        const id = Number(btn.dataset.id);
+        if (Number.isFinite(id)) this.game.hoverHudIds = new Set([id]);
+      };
+      this.el.prodStrip.onmouseleave = () => {
+        if (this.game.hoverHudIds?.size) this.game.hoverHudIds = new Set();
       };
     }
 
@@ -3443,6 +3490,7 @@ export class UI {
       const statusCls = `${g.underFire ? ' under-fire' : ''}${g.prodState ? ` prod-${g.prodState}` : ''}`;
       const fireTag = g.underFire ? (en ? ' · ⚠ UNDER FIRE!' : ' · ⚠ 正在受击！') : '';
       const prodTag = g.prodState === 'busy' ? (en ? ' · Producing' : ' · 生产中')
+        : g.prodState === 'hold' ? (en ? ' · ⏸ On Hold' : ' · ⏸ 暂挂中')
         : g.prodState === 'idle' ? (en ? ' · Idle' : ' · 产线空闲')
         : g.prodState === 'offline' ? (en ? ' · Powered Off' : ' · 已断电') : '';
       const tip = en
@@ -3494,20 +3542,11 @@ export class UI {
     const bld = sel.find(e => e.kind === 'building' && e.side === me);
     const hpFill = this.el.dockHpBar?.firstElementChild;
     if (sel.length === 1) {
-      const e = sel[0], def = w.defOf(e);
-      const eName = locItemName(e.type, def.name);
+      const e = sel[0];
       const pct = Math.max(0, Math.min(100, (e.hp / e.maxHp) * 100));
-      const hgTag = entityOnHighGround(w, e) ? (en ? ' [⛰ HIGH]' : ' [⛰高地]') : '';
-      const loopTag = e.kind === 'building' && e.repeatLoop ? (en ? ' [🔁 LOOP]' : ' [🔁循环]') : '';
-      const pwrOffTag = e.kind === 'building' && e.poweredOff ? (en ? ' [⏻ OFF]' : ' [⏻断电]') : '';
-      const csTag = e.kind === 'unit' ? ` · ${unitCallsign(e, en)}` : '';
-      if (this.el.dockUnit) this.el.dockUnit.textContent = `${eName}${csTag}${(e.level || 0) > 0 ? ` ★Lv${e.level + 1}` : ''}${e.sieged ? (en ? ' [SIEGE]' : ' [架设]') : ''}${loopTag}${pwrOffTag}${hgTag}`;
-      if (this.el.dockMeta) this.el.dockMeta.textContent = `HP ${Math.ceil(e.hp)}/${Math.ceil(e.maxHp)}` +
-        (e.maxShield > 0 ? ` · ${en ? 'SHD' : '护盾'} ${Math.ceil(e.shield || 0)}` : '') +
-        (e.kind === 'unit' && e.weapon ? ` · ${en ? 'DMG' : '火力'} ${WEAPONS[e.weapon]?.dmg ?? 0}` : e.type === 'harvester' ? ` · ${en ? 'ORE' : '载矿'} ${Math.round(e.load || 0)}` : '') +
-        (e.kind === 'unit' && (e.kills || 0) > 0 ? ` · ${en ? 'KILLS' : '战果'} ${e.kills}` : '') +
-        (e.kind === 'building' && e.rally ? ` · ${e.rally.attackMove ? (en ? '⚔ Assault Rally' : '⚔ 攻击集结') : (en ? '⚑ Rally' : '⚑ 集结点')}` : '') +
-        (e.kind === 'building' && e.weapon && (w.power[e.side]?.low || e.stun > 0) ? ` · ⚡ ${e.stun > 0 ? (en ? 'EMP OFFLINE' : 'EMP瘫痪') : (en ? 'LOW POWER' : '低电停机')}` : '');
+      const { title, meta } = formatDockSingleStatus(w, e, en);
+      if (this.el.dockUnit) { this.el.dockUnit.textContent = title; this.el.dockUnit.title = title; }
+      if (this.el.dockMeta) { this.el.dockMeta.textContent = meta; this.el.dockMeta.title = meta; }
       if (hpFill) hpFill.style.width = `${pct}%`;
     } else if (sel.length > 1) {
       const hpSum = sel.reduce((s, e) => s + e.hp, 0), maxSum = sel.reduce((s, e) => s + e.maxHp, 0) || 1;
@@ -3970,7 +4009,7 @@ export class UI {
     const rows = collectProductionQueues(this.world, en);
     el.hidden = !rows.length;
     if (!rows.length) { this._prodStripSig = ''; return; }
-    const sig = `${en}|${this.tab}|` + rows.map(r => `${r.id}:${r.item}:${r.count}:${Math.floor(r.pct / 2)}:${r.loop ? 1 : 0}:${r.ready ? 1 : 0}:${r.lowPower ? 1 : 0}:${r.paused ? 1 : 0}:${r.onHold ? 1 : 0}`).join('|');
+    const sig = `${en}|${this.tab}|` + rows.map(r => `${r.id}:${r.item}:${r.count}:${Math.floor(r.pct / 2)}:${r.etaSec ?? ''}:${r.loop ? 1 : 0}:${r.ready ? 1 : 0}:${r.lowPower ? 1 : 0}:${r.paused ? 1 : 0}:${r.onHold ? 1 : 0}`).join('|');
     if (this._prodStripSig === sig) return;
     this._prodStripSig = sig;
     el.innerHTML = rows.map(r => {
@@ -3980,20 +4019,22 @@ export class UI {
       const countTag = other > 0
         ? (hc > 1 ? `×${hc}+${other}` : `+${other}`)
         : (r.count > 1 ? `×${r.count}` : '');
+      const etaLabel = r.etaSec != null ? `${r.etaSec}s` : `${r.pct}%`;
       const stat = r.ready
         ? (en ? 'READY' : '就绪')
         : r.poweredOff
           ? (en ? '⏻ OFF' : '⏻ 断电')
           : r.onHold
             ? (en ? '⏸ HOLD' : '⏸ 暂挂')
-            : (r.loop ? `∞${countTag || `×${r.count}`}` : (countTag ? `${countTag} ${r.pct}%` : `${r.pct}%`));
+            : (r.loop ? `∞${countTag || `×${r.count}`} ${etaLabel}` : (countTag ? `${countTag} ${etaLabel}` : etaLabel));
+      const etaTip = r.etaSec != null ? ` · ~${r.etaSec}s` : '';
       const tip = r.ready
         ? (en ? `${r.name} ready · Click to focus base & place · Right-click cancel` : `${r.name} 已就绪 · 点击定位基地放置 · 右键取消`)
         : r.poweredOff
           ? (en ? `${r.name} paused (building powered off · click to select & press [U] or [Alt+U] to restore)` : `${r.name} 已暂停（建筑断电待机 · 点击选中后按 U 或 Alt+U 恢复供电）`)
           : r.onHold
             ? (en ? `${r.name} ON HOLD (${r.pct}% preserved) · Click ▶ to resume · Right-click cancel` : `${r.name} 生产暂挂中（保留 ${r.pct}% 进度）· 点 ▶ 恢复 · 右键取消`)
-            : (en ? `${r.name} (${r.pct}%) · Click select · ⏸ Hold · Shift+Click +1 · Right-click cancel (Shift ×5)` : `${r.name}（${r.pct}%）· 左键选中 · ⏸ 暂挂 · Shift+左键加排 · 右键取消（Shift×5）`);
+            : (en ? `${r.name} (${r.pct}%${etaTip}) · Click select · 2× focus · ⏸ Hold · Shift+Click +1 · Right-click cancel` : `${r.name}（${r.pct}%${etaTip}）· 左键选中 · 双击定位 · ⏸ 暂挂 · Shift+左键加排 · 右键取消`);
       const holdChip = (!r.ready && !r.poweredOff)
         ? `<span class="ps-hold-btn${r.onHold ? ' active' : ''}" data-hold-id="${r.id}" title="${r.onHold ? (en ? 'Resume production' : '恢复生产') : (en ? 'Put queue ON HOLD (preserves progress)' : '暂挂生产（保留当前进度）')}">${r.onHold ? '▶' : '⏸'}</span>`
         : '';
@@ -4020,7 +4061,7 @@ export class UI {
     el.classList.toggle('below-eva', evaOpen);
     el.classList.toggle('below-obj', !evaOpen && objOpen);
     el.classList.toggle('below-sw', !evaOpen && swOpen);
-    const selSig = rows.map(r => `${r.id}:${this.game.selection.has(r.id) ? 1 : 0}:${Math.round(r.hpPct / 3)}:${r.critical ? 1 : 0}:${r.shieldPct ?? ''}:${r.shred}:${r.suppressed ? 1 : 0}:${r.skillReady ? 1 : 0}:${r.kills}`).join('|');
+    const selSig = rows.map(r => `${r.id}:${this.game.selection.has(r.id) ? 1 : 0}:${Math.round(r.hpPct / 3)}:${r.critical ? 1 : 0}:${r.shieldPct ?? ''}:${r.shred}:${r.suppressed ? 1 : 0}:${r.stunSec}:${r.ironSec}:${r.skillReady ? 1 : 0}:${r.kills}`).join('|');
     const sig = `${en}|${selSig}`;
     if (this._aceSig === sig) return;
     this._aceSig = sig;
@@ -4029,6 +4070,8 @@ export class UI {
       const selected = this.game.selection.has(r.id);
       const hpCol = r.hpPct > 55 ? '#58e69a' : r.hpPct > 30 ? '#ffd166' : '#ff5a4e';
       const pips = [
+        r.stunSec > 0 ? `<em class="ace-pip emp">⚡${r.stunSec}s</em>` : '',
+        r.ironSec > 0 ? `<em class="ace-pip iron">🛡${r.ironSec}s</em>` : '',
         r.shred > 0 ? `<em class="ace-pip warn">🔥×${r.shred}</em>` : '',
         r.suppressed ? `<em class="ace-pip warn">▼</em>` : '',
         r.skillReady ? `<em class="ace-pip ready">⚡</em>` : '',
@@ -4037,7 +4080,7 @@ export class UI {
         ? `<button type="button" class="ace-retreat" data-retreat-id="${r.id}" title="${en ? 'Emergency Retreat & Repair' : '危急一键倒车撤修'}">🔧</button>`
         : '';
       return `<div class="ace-row${selected ? ' sel' : ''}${r.critical ? ' crit' : ''}">`
-        + `<button type="button" class="ace-card" data-ace-id="${r.id}" title="${esc(r.name)} · ${esc(r.unitLabel)} (${r.hpPct}% HP) · ${en ? 'Click select · 2× focus' : '左键选中 · 再点定位'}">`
+        + `<button type="button" class="ace-card" data-ace-id="${r.id}" title="${esc(r.name)} · ${esc(r.unitLabel)} (${r.hpPct}% HP) · ${en ? 'Click select · 2× focus · Right-click retreat-repair' : '左键选中 · 再点定位 · 右键撤退回修'}">`
         + `<span class="ace-ico">${portraitSvg(r.portrait)}</span>`
         + `<span class="ace-body">`
         + `<span class="ace-top"><b>${esc(r.name)}</b><i>${esc(r.tag)}</i></span>`
@@ -4084,6 +4127,27 @@ export class UI {
         this.updateSelInfo();
         this.updateDock();
         this.updateAceSquadBar();
+      };
+      // V172 悬停王牌卡片同步点亮 3D 战场金色定位环 + 右键王牌卡片直接紧急撤退回修
+      el.onmouseover = e => {
+        const card = e.target?.closest?.('[data-ace-id]');
+        if (!card) return;
+        const id = Number(card.dataset.aceId);
+        if (Number.isFinite(id)) this.game.hoverHudIds = new Set([id]);
+      };
+      el.onmouseleave = () => {
+        if (this.game.hoverHudIds?.size) this.game.hoverHudIds = new Set();
+      };
+      el.oncontextmenu = e => {
+        const card = e.target?.closest?.('[data-ace-id]');
+        if (!card || this.world.winner || this.world.observing || this.world.replaying) return;
+        e.preventDefault();
+        const id = Number(card.dataset.aceId);
+        const u = this.world.entities.get(id);
+        if (!u || u.dead) return;
+        this.game.userPlay = true;
+        this.world.issueCommand(this.world.localSide, { type: 'retreatRepair', ids: [id] });
+        this.sound?.play?.({ type: 'order' });
       };
     }
   }
