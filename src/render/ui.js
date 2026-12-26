@@ -1769,6 +1769,8 @@ export class UI {
       });
       if (this.el.unitSkillBtn) {
         this.el.unitSkillBtn.onclick = () => { this.input.castSelectedHeroSkill(); this.updateDock(); };
+        this.el.unitSkillBtn.onmouseenter = () => { this.game.hoverHeroSkill = true; };
+        this.el.unitSkillBtn.onmouseleave = () => { this.game.hoverHeroSkill = false; };
       }
     }
     this.timer = 5;

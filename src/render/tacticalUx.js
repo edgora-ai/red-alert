@@ -2,7 +2,7 @@
 // 1. resolveSmartIntent：悬停上下文智能战术意图判定（引爆油料/打断蓄力/侧背暴击/电弧焊修/修桥/打捞/进驻/登艇/清楼/破甲集火）
 // 2. computeCounterAdvisor：基于己方真实可见视野的实时动态战术反制建议（严禁迷雾透视！）
 
-import { T, UNITS, BUILDINGS, WEAPONS, DAMAGE_MULT, ECON } from '../config.js';
+import { T, UNITS, BUILDINGS, WEAPONS, DAMAGE_MULT, ECON, HERO_SKILLS } from '../config.js';
 import { bridgeAt } from '../sim/terrainOps.js';
 import { canUnitGarrison, canUnitEmbark } from '../sim/garrison.js';
 import { visibleToPlayer } from '../sim/visibility.js';
@@ -544,6 +544,46 @@ export function computePlacementSynergy(world, side, item, tx, ty) {
     oreLink,
     overchargeLinks,
   };
+}
+
+// V146 选中英雄被动光环、工程师 2.6 格排雷光环与悬停 [W] 旗舰大招射程预览环（纯函数，零 DOM 依赖）
+export function computeHeroAuraAndSkillRings(world, e, hoverSkillBtn = false) {
+  if (!world || !e || e.dead || e.kind !== 'unit' || e.side !== world.localSide) return [];
+  const rings = [];
+  const def = UNITS[e.type];
+  if (def?.auraRadius > 0) {
+    rings.push({
+      kind: 'aura',
+      r: def.auraRadius,
+      color: e.type === 'volkov' ? 0xff8a4c : 0x59e9ff,
+      op: 0.42,
+      fillOp: 0.028,
+    });
+  }
+  if (def?.capture) {
+    rings.push({
+      kind: 'sapper',
+      r: MINE_RULES.disarmRadius,
+      color: 0x4effb4,
+      op: 0.42,
+      fillOp: 0.025,
+    });
+  }
+  const spec = HERO_SKILLS[e.type];
+  if (spec && hoverSkillBtn) {
+    const r = spec.range || spec.radius || (spec.bombs && spec.step ? +(spec.bombs * spec.step).toFixed(2) : (spec.ramRadius || 0));
+    if (r > 0) {
+      const ready = !(e.skillCd > 0) && !(e.stun > 0);
+      rings.push({
+        kind: 'heroSkill',
+        r,
+        color: ready ? 0xffd858 : 0x8eaac4,
+        op: ready ? 0.68 : 0.32,
+        fillOp: ready ? 0.055 : 0.015,
+      });
+    }
+  }
+  return rings;
 }
 
 // V127 悬停实体实时 3D 火力射程 / 维修圈 / 油料爆破圈计算器（严守战争迷雾，纯函数零 DOM 依赖）

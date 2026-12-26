@@ -10,7 +10,7 @@ import { entityOnHighGround } from '../sim/terrainOps.js';
 import { cargoUsed } from '../sim/garrison.js';
 import { isMineVisibleTo } from '../sim/mines.js';
 import { PING_KINDS } from '../sim/teamplay.js';
-import { computePlacementSynergy, computeHoverRangeVisual } from './tacticalUx.js';
+import { computePlacementSynergy, computeHoverRangeVisual, computeHeroAuraAndSkillRings } from './tacticalUx.js';
 import {
   EXHAUST_PROFILE, trackStyleForTile, pickUnitBark, makeArchedBirdWingGeometry,
   StartledFlockSystem, ShellCasingSystem, WaterRippleSystem,
@@ -6846,6 +6846,11 @@ export class Renderer {
         specs.push({ x: e.x, y: e.y, h: groundY, r: range, color: onHigh ? 0x7ef7b2 : e.sieged ? 0xffc94d : 0x5eeeff, op: e.sieged ? 0.42 : 0.28, fillOp: e.sieged ? 0.022 : 0.010 });
         if (wep.minRange > 0) {
           specs.push({ x: e.x, y: e.y, h: groundY, r: wep.minRange, color: 0xff8a4c, op: 0.36, fillOp: 0 });
+        }
+      }
+      if (e.kind === 'unit') {
+        for (const hr of computeHeroAuraAndSkillRings(w, e, !!game.hoverHeroSkill)) {
+          specs.push({ x: e.x, y: e.y, h: groundY, r: hr.r, color: hr.color, op: hr.op, fillOp: hr.fillOp });
         }
       }
       if (specs.length >= 16) break;
