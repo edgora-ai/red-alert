@@ -71,11 +71,16 @@ const game = {
 function showFatal(msg) {
   const tip = document.getElementById('fatalTip');
   if (!tip) return;
+  const en = isEn();
   // WebGL 缺失是环境问题（无头/禁用 GPU），非脚本 bug：文案区分，避免用户误会游戏坏了
   if (/webgl/i.test(msg)) {
-    tip.textContent = '⚠ 当前环境无 GPU 加速：3D 画面不可用，逻辑对局照常运行（换有 GPU 的浏览器即恢复）';
+    tip.textContent = en
+      ? '⚠ GPU acceleration unavailable: 3D renderer disabled while simulation continues (switch to a WebGL-enabled browser).'
+      : '⚠ 当前环境无 GPU 加速：3D 画面不可用，逻辑对局照常运行（换有 GPU 的浏览器即恢复）';
   } else {
-    tip.textContent = `⚠ 脚本异常：${msg}（已拦截，游戏继续运行）`;
+    tip.textContent = en
+      ? `⚠ Runtime error intercepted: ${msg}`
+      : `⚠ 脚本异常：${msg}（已拦截，游戏继续运行）`;
   }
   tip.style.display = 'block';
 }

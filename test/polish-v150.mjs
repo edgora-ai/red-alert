@@ -11,7 +11,7 @@ const CJK_RE = /[\u4e00-\u9fff]/;
 
 test('V150: Battle Poster payload computes & renders Trade-Efficiency % KPI cleanly in EN & ZH', () => {
   const world = new World({ mode: 'classic', mapType: 'river', seed: 15001 });
-  world.winner = 1;
+  world.winner = 'player';
   world.winReason = '敌军主基地摧毁';
   world.tickCount = 30 * 325;
   world.stats.player.kills = 24;
