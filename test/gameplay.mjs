@@ -380,7 +380,8 @@ test('建造厂被摧毁、出售或易主时清除待放置项目，不误伤�
     assert.equal(world.issueCommand('player', { type: 'build', tx: 5, ty: 5 }), false);
     assert.equal(world.issueCommand('player', { type: 'cancelPlace' }), false);
     assert.equal(world.credits.player, balance);
-    assert.equal(world.stats.player.spent, BUILDINGS.power.cost);
+    // V203: 主动变卖退还排队费用（spent 归零），战毁/被占仍不退款
+    assert.equal(world.stats.player.spent, event === 'sell' ? 0 : BUILDINGS.power.cost);
   }
 });
 
