@@ -1375,6 +1375,30 @@ export class Sound {
         this.noise({ dur: 0.09, type: 'bandpass', freq: 1100, freqEnd: 520, gain: 0.12, delay: 0.04, out });
         break;
       }
+      case 'bridgeCollapse': {
+        // V212: 大桥钢桁架折断低吟 + 巨浪冲天水柱拍击
+        const out = S(e.x, e.y);
+        this.playSample('hit_metal', { out, gain: 0.86, rate: 0.68 });
+        this.thump(48, 0.72, 0.94, out, 0);
+        this.tone({ freq: 148, slideTo: 52, dur: 0.68, type: 'sawtooth', gain: 0.22, lp: 520, out, vary: false });
+        this.whoosh(0.82, 260, 1450, 0.42, out, 0.12);
+        this.noise({ dur: 0.65, type: 'bandpass', freq: 720, freqEnd: 280, gain: 0.34, delay: 0.18, out, pink: true });
+        this.eventHeat = Math.min(1.25, this.eventHeat + 0.32);
+        break;
+      }
+      case 'bridgeRepair': {
+        // V212: 工程兵桥梁重建液压锁紧 + 气动焊枪嘶鸣 + 通车确认三和弦
+        const out = S(e.x, e.y);
+        this.playSample('foley_mech', { out, gain: 0.84, rate: 1.04 });
+        this.playSample('foley_metal', { out, gain: 0.72, rate: 1.12, delay: 0.06 });
+        this.noise({ dur: 0.24, type: 'bandpass', freq: 2200, freqEnd: 920, gain: 0.18, delay: 0.05, out });
+        if (e.rebuilt) {
+          this.tone({ freq: 440, dur: 0.09, type: 'triangle', gain: 0.13, delay: 0.10, out, vary: false });
+          this.tone({ freq: 659.25, dur: 0.11, type: 'triangle', gain: 0.14, delay: 0.18, out, vary: false });
+          this.tone({ freq: 880, dur: 0.18, type: 'sine', gain: 0.13, delay: 0.26, out, vary: false });
+        }
+        break;
+      }
       case 'win': this.jingle(true); this.playVoice('victory', { urgent: true }); break;
       case 'lose': this.jingle(false); this.playVoice('defeat', { urgent: true }); break;
     }

@@ -1440,19 +1440,58 @@ export class Renderer {
       this.bridgeVisuals.push({
         br, intact, ruined, ruinedExtra, warnLamps,
         broken: !!br.broken, collapseT: 0, rebuildT: 0, splashStage: 0,
-        fallingDebris: [], bar: null, lastHp: -1,
+        fallingDebris: [], floatingPlanks: [], bar: null, lastHp: -1,
       });
     }
+  }
+
+  _getBridgePlankGeo() {
+    if (!this._bridgePlankGeo) {
+      const geo = new THREE.BoxGeometry(1.45, 0.14, 0.72);
+      geo.userData.shared = true;
+      this._bridgePlankGeo = geo;
+    }
+    return this._bridgePlankGeo;
   }
 
   _clearBridgeDebris(entry) {
     if (!entry.fallingDebris?.length) return;
     for (const d of entry.fallingDebris) {
       this.scene.remove(d.mesh);
-      d.mesh.geometry?.dispose();
+      if (d.mesh.geometry && !d.mesh.geometry.userData?.shared) d.mesh.geometry.dispose();
       d.mesh.material?.dispose();
     }
     entry.fallingDebris.length = 0;
+  }
+
+  _clearBridgePlanks(entry) {
+    if (!entry.floatingPlanks?.length) return;
+    for (const p of entry.floatingPlanks) {
+      this.scene.remove(p.mesh);
+      p.mesh.material?.dispose();
+    }
+    entry.floatingPlanks.length = 0;
+  }
+
+  _spawnBridgeFloatingPlanks(entry) {
+    if (entry.floatingPlanks?.length) return;
+    const br = entry.br;
+    const geo = this._getBridgePlankGeo();
+    const specs = [
+      { ox: -1.05, oz: 45.4, ry: 0.36, rx: 0.11, rz: -0.09, col: 0x545d66, phase: 0.4 },
+      { ox: 0.28, oz: 48.0, ry: -0.48, rx: -0.08, rz: 0.12, col: 0x454e57, phase: 2.1 },
+      { ox: 1.02, oz: 50.5, ry: 0.62, rx: 0.09, rz: 0.08, col: 0x5c646d, phase: 4.3 },
+    ];
+    for (const s of specs) {
+      const mat = new THREE.MeshStandardMaterial({ color: s.col, roughness: 0.86, metalness: 0.24 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(br.x + s.ox, -0.14, s.oz);
+      mesh.rotation.set(s.rx, s.ry, s.rz);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+      entry.floatingPlanks.push({ mesh, phase: s.phase + (br.id || 0) * 1.1, baseRx: s.rx, baseRz: s.rz });
+    }
   }
 
   syncBridges() {
@@ -1465,6 +1504,7 @@ export class Renderer {
         for (const m of entry.intact) m.visible = !entry.broken;
         for (const m of entry.ruined) m.visible = entry.broken;
         this._clearBridgeDebris(entry);
+        if (!entry.broken) this._clearBridgePlanks(entry);
         if (entry.broken && dt > 0) {
           // PR #32 动态断桥坠河演出：生成 6 块破损钢筋混凝土桥面块 + 4 根深钢桁梁段分批翻转坠入河心并激起巨浪
           entry.collapseT = 1.45;
@@ -1529,7 +1569,29 @@ export class Renderer {
         if (elapsed >= entry.splashStage * 0.22 && entry.splashStage < 4) {
           const sz = 44.8 + entry.splashStage * 2.1;
           entry.splashStage++;
+          // V212: 双层河面扩散浪环 + 碧白冲天水柱喷涌
           this.particles?.ring?.(br.x, sz, 0.25, 2.9, 0xbef4ff, 0.52);
+          this.particles?.ring?.(br.x, sz, 0.55, 4.3, 0x62d6ff, 0.68);
+          for (let k = 0; k < 8; k++) {
+            const ang = (k / 8) * Math.PI * 2 + entry.splashStage * 0.4;
+            const spread = 0.22 + Math.random() * 0.65;
+            this.particles?.spawn?.({
+              layer: 'spark',
+              x: br.x + Math.cos(ang) * 0.75,
+              y: 0.12,
+              z: sz + Math.sin(ang) * 0.55,
+              vx: Math.cos(ang) * spread,
+              vy: 4.6 + Math.random() * 2.6,
+              vz: Math.sin(ang) * spread,
+              life: 0.62 + Math.random() * 0.24,
+              size: 0.28,
+              sizeEnd: 0.78,
+              col0: 0xf0fcff,
+              col1: 0x4cc9f0,
+              alpha: 0.84,
+              grav: -10.5,
+            });
+          }
           for (let k = 0; k < 10; k++) {
             const ang = Math.random() * Math.PI * 2;
             const spd = 0.9 + Math.random() * 2.2;
@@ -1558,6 +1620,15 @@ export class Renderer {
         const ease = 1 - Math.pow(1 - k, 3);
         for (const m of entry.intact) {
           if (m.userData._origY !== undefined) m.position.y = m.userData._origY - (1 - ease) * 0.75;
+        }
+      }
+      // V212: 断桥河心半沉浮板随波起伏（直至工程兵修复通车或切换世界时清理）
+      if (entry.broken && entry.collapseT <= 1.0) {
+        if (!entry.floatingPlanks?.length) this._spawnBridgeFloatingPlanks(entry);
+        for (const p of entry.floatingPlanks) {
+          p.mesh.position.y = -0.14 + Math.sin(this.animTime * 2.1 + p.phase) * 0.045;
+          p.mesh.rotation.x = p.baseRx + Math.sin(this.animTime * 1.7 + p.phase) * 0.06;
+          p.mesh.rotation.z = p.baseRz + Math.cos(this.animTime * 1.5 + p.phase * 1.3) * 0.08;
         }
       }
       // 断桥警示红灯呼吸闪烁（路阻警示清晰可读）
@@ -5759,6 +5830,7 @@ export class Renderer {
     this.arena = null;
     for (const entry of this.bridgeVisuals ?? []) {
       this._clearBridgeDebris(entry);
+      this._clearBridgePlanks(entry);
       for (const m of entry.ruinedExtra ?? []) {
         this.scene.remove(m);
         m.geometry?.dispose();
@@ -8223,6 +8295,24 @@ export class Renderer {
     return tex;
   }
 
+  _getCrateGeos() {
+    if (!this._crateGeos) {
+      const tag = (geo) => { geo.userData.shared = true; return geo; };
+      this._crateGeos = {
+        box: tag(new THREE.BoxGeometry(0.58, 0.48, 0.58)),
+        band: tag(new THREE.BoxGeometry(0.62, 0.14, 0.62)),
+        cap: tag(new THREE.BoxGeometry(0.32, 0.08, 0.32)),
+        ring: tag(new THREE.RingGeometry(0.58, 0.72, 24)),
+        beacon: tag(new THREE.CylinderGeometry(0.08, 0.38, 6.4, 14, 1, true)),
+        beaconCore: tag(new THREE.CylinderGeometry(0.022, 0.08, 6.2, 8, 1, true)),
+        ripple: tag(new THREE.RingGeometry(0.88, 1.0, 32)),
+        dome: tag(new THREE.SphereGeometry(0.48, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.55)),
+        cord: tag(new THREE.CylinderGeometry(0.03, 0.30, 0.86, 5, 1, true)),
+      };
+    }
+    return this._crateGeos;
+  }
+
   // ---------- M5 3D 中场补给箱 / 卫星扫描圈 / 星核余烬灼烧区 ----------
   syncCratesAndZones() {
     const w = this.world;
@@ -8230,79 +8320,117 @@ export class Renderer {
     const liveIds = new Set();
     for (const c of w.crates ?? []) {
       liveIds.add(c.id);
+      const jackpot = (c.amount || 0) >= 1000 || c.kind === 'overdrive';
       let g = this.crateMeshes.get(c.id);
       if (!g) {
+        const geos = this._getCrateGeos();
         g = new THREE.Group();
         const box = new THREE.Mesh(
-          new THREE.BoxGeometry(0.58, 0.48, 0.58),
-          new THREE.MeshStandardMaterial({ color: 0x627c94, roughness: 0.35, metalness: 0.55, emissive: 0x3b2c0a, emissiveIntensity: 0.45 }),
+          geos.box,
+          new THREE.MeshStandardMaterial({
+            color: jackpot ? 0x6f4338 : 0x627c94,
+            roughness: 0.32,
+            metalness: 0.6,
+            emissive: jackpot ? 0x7a2b08 : 0x3b2c0a,
+            emissiveIntensity: jackpot ? 0.72 : 0.45,
+          }),
         );
         box.position.y = 0.24;
         box.castShadow = true;
         const band = new THREE.Mesh(
-          new THREE.BoxGeometry(0.62, 0.14, 0.62),
-          new THREE.MeshBasicMaterial({ color: 0xffe066 }),
+          geos.band,
+          new THREE.MeshBasicMaterial({ color: jackpot ? 0xff9e2c : 0xffe066 }),
         );
         band.position.y = 0.26;
         const cap = new THREE.Mesh(
-          new THREE.BoxGeometry(0.32, 0.08, 0.32),
-          new THREE.MeshBasicMaterial({ color: 0xfff0a0 }),
+          geos.cap,
+          new THREE.MeshBasicMaterial({ color: jackpot ? 0xffe49e : 0xfff0a0 }),
         );
         cap.position.y = 0.51;
         const ring = new THREE.Mesh(
-          new THREE.RingGeometry(0.58, 0.72, 24),
-          new THREE.MeshBasicMaterial({ color: 0xffd554, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false }),
+          geos.ring,
+          new THREE.MeshBasicMaterial({ color: jackpot ? 0xff8b2e : 0xffd554, side: THREE.DoubleSide, transparent: true, opacity: 0.88, depthWrite: false }),
         );
         ring.rotation.x = -Math.PI / 2;
         ring.position.y = 0.05;
         ring.renderOrder = 6;
-        // PR #39 补给箱 3D 金色全息空投天柱（顶部柔边羽化自然消隐于夜空）+ 外扩金光雷达波环
+        // PR #39 + V212 补给箱 3D 共享几何体空投天柱（高额 7:00 超频箱升级 1.45× 绯金高塔信标）
         const beamTex = this._getCrateBeamTex();
         const beacon = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.08, 0.38, 6.4, 14, 1, true),
+          geos.beacon,
           new THREE.MeshBasicMaterial({
             ...(beamTex ? { map: beamTex } : {}),
-            color: 0xffd54a, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+            color: jackpot ? 0xff8b2e : 0xffd54a, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
           }),
         );
-        beacon.position.y = 3.25;
+        beacon.position.y = jackpot ? 4.35 : 3.25;
+        if (jackpot) beacon.scale.set(1.45, 1.35, 1.45);
         beacon.renderOrder = 7;
         const beaconCore = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.022, 0.08, 6.2, 8, 1, true),
+          geos.beaconCore,
           new THREE.MeshBasicMaterial({
             ...(beamTex ? { map: beamTex } : {}),
-            color: 0xfff5c0, transparent: true, opacity: 0.56, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+            color: jackpot ? 0xffe8a6 : 0xfff5c0, transparent: true, opacity: 0.56, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
           }),
         );
-        beaconCore.position.y = 3.15;
+        beaconCore.position.y = jackpot ? 4.22 : 3.15;
+        if (jackpot) beaconCore.scale.set(1.45, 1.35, 1.45);
         beaconCore.renderOrder = 7;
         const ripple = new THREE.Mesh(
-          new THREE.RingGeometry(0.88, 1.0, 32),
-          new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.55, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+          geos.ripple,
+          new THREE.MeshBasicMaterial({ color: jackpot ? 0xff9e2c : 0xffe066, transparent: true, opacity: 0.55, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
         );
         ripple.rotation.x = -Math.PI / 2;
         ripple.position.y = 0.06;
         ripple.renderOrder = 6;
         const chute = new THREE.Group();
         const dome = new THREE.Mesh(
-          new THREE.SphereGeometry(0.48, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
-          new THREE.MeshStandardMaterial({ color: 0x6b8294, roughness: 0.86, metalness: 0.05, side: THREE.DoubleSide }),
+          geos.dome,
+          new THREE.MeshStandardMaterial({ color: jackpot ? 0xa1492f : 0x6b8294, roughness: 0.86, metalness: 0.05, side: THREE.DoubleSide }),
         );
         dome.position.y = 1.32;
         const cord = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.03, 0.30, 0.86, 5, 1, true),
+          geos.cord,
           new THREE.MeshBasicMaterial({ color: 0x3b4956, wireframe: true, transparent: true, opacity: 0.68 }),
         );
         cord.position.y = 0.9;
         chute.add(dome, cord);
         g.add(box, band, cap, ring, beacon, beaconCore, ripple, chute);
-        g.userData = { box, band, cap, ring, beacon, beaconCore, ripple, chute };
+        g.userData = { box, band, cap, ring, beacon, beaconCore, ripple, chute, jackpot, wasDropping: (c.drop || 0) > 0 };
         this.crateMeshes.set(c.id, g);
         this.scene.add(g);
       }
       const dropK = c.drop > 0 ? c.drop / (c.maxDrop || 36) : 0;
       const gy = this.terrainField ? Math.max(0, this.terrainField.heightAt(c.x, c.y)) : 0;
       g.position.set(c.x, gy, c.y);
+      if (dropK > 0) {
+        g.userData.wasDropping = true;
+      } else if (g.userData.wasDropping) {
+        g.userData.wasDropping = false;
+        // V212: 空投着陆尘浪与金光冲击环
+        const colRing = jackpot ? 0xff9e2c : 0xffe066;
+        this.particles?.ring?.(c.x, c.y, 0.35, jackpot ? 2.6 : 1.75, colRing, 0.45);
+        for (let k = 0; k < (jackpot ? 14 : 9); k++) {
+          const ang = (k / (jackpot ? 14 : 9)) * Math.PI * 2 + (c.id || 0);
+          const spd = (jackpot ? 2.2 : 1.5) + Math.random() * 1.1;
+          this.particles?.spawn?.({
+            layer: k % 2 === 0 ? 'spark' : 'smoke',
+            x: c.x + Math.cos(ang) * 0.28,
+            y: gy + 0.14,
+            z: c.y + Math.sin(ang) * 0.28,
+            vx: Math.cos(ang) * spd,
+            vy: 0.75 + Math.random() * 1.15,
+            vz: Math.sin(ang) * spd,
+            life: 0.45 + Math.random() * 0.25,
+            size: k % 2 === 0 ? 0.14 : 0.26,
+            sizeEnd: k % 2 === 0 ? 0.03 : 0.72,
+            col0: k % 2 === 0 ? colRing : 0xd8cdb8,
+            col1: k % 2 === 0 ? 0xfff5c0 : 0x7c7465,
+            alpha: 0.78,
+            grav: -3.2,
+          });
+        }
+      }
       const lift = dropK * 7.5 + (dropK === 0 ? 0.06 + Math.sin(this.animTime * 4 + c.id) * 0.05 : 0);
       g.userData.box.position.y = 0.24 + lift;
       g.userData.band.position.y = 0.26 + lift;
@@ -8312,14 +8440,14 @@ export class Renderer {
       g.userData.cap.rotation.y = g.userData.box.rotation.y;
       g.userData.chute.visible = dropK > 0;
       g.userData.chute.position.y = lift;
-      const pulse = 0.95 + Math.sin(this.animTime * 5 + c.id) * 0.14;
+      const pulse = (jackpot ? 1.22 : 0.95) + Math.sin(this.animTime * 5 + c.id) * 0.14;
       g.userData.ring.scale.setScalar(pulse);
       const shimmer = 0.84 + 0.16 * Math.sin(this.animTime * 7 + c.id * 2);
-      g.userData.beacon.material.opacity = (dropK > 0 ? 0.42 : 0.30) * shimmer;
-      g.userData.beaconCore.material.opacity = (dropK > 0 ? 0.66 : 0.50) * shimmer;
+      g.userData.beacon.material.opacity = (dropK > 0 ? (jackpot ? 0.54 : 0.42) : (jackpot ? 0.42 : 0.30)) * shimmer;
+      g.userData.beaconCore.material.opacity = (dropK > 0 ? (jackpot ? 0.78 : 0.66) : (jackpot ? 0.64 : 0.50)) * shimmer;
       const rip = (this.animTime * 0.72 + c.id * 0.37) % 1;
-      g.userData.ripple.scale.setScalar(0.68 + rip * 1.15);
-      g.userData.ripple.material.opacity = (1 - rip) * 0.56;
+      g.userData.ripple.scale.setScalar((jackpot ? 0.92 : 0.68) + rip * (jackpot ? 1.6 : 1.15));
+      g.userData.ripple.material.opacity = (1 - rip) * (jackpot ? 0.68 : 0.56);
     }
     for (const [id, g] of this.crateMeshes) {
       if (liveIds.has(id)) continue;
