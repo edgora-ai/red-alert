@@ -1413,10 +1413,18 @@ export class Input {
           this.sound?.play?.({ type: 'select' });
           break;
         }
-        case 'm':
-          this.sound.setSetting('muted', !this.sound.settings.muted);
-          document.getElementById('muteChk').checked = this.sound.settings.muted;
+        case 'm': {
+          const nextMuted = !this.sound.settings.muted;
+          this.sound.setSetting('muted', nextMuted);
+          const muteChk = typeof document !== 'undefined' ? document.getElementById('muteChk') : null;
+          if (muteChk) muteChk.checked = nextMuted;
+          w.messages.push({
+            side: w.localSide,
+            text: nextMuted ? '🔇 音频已静音（按 M 恢复）' : '🔊 音频已恢复',
+            ttl: 75,
+          });
           break;
+        }
         case '=': case '+': if (!this.game.isLan) this.game.speedIdx = Math.min(this.game.SPEEDS.length - 1, this.game.speedIdx + 1); break;
         case '-': case '_': if (!this.game.isLan) this.game.speedIdx = Math.max(0, this.game.speedIdx - 1); break;
         case 'f1': // P2-10 游戏内帮助面板（进阶操作教学常驻游戏内）

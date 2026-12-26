@@ -638,10 +638,23 @@ if (nextMissionBtn) {
   };
 }
 window.addEventListener('keydown', e => {
-  if (game.started || document.getElementById('rosterDialog').open) return;
-  if (e.key === 'Escape') { manual.classList.add('hidden'); techTreePanel?.classList.add('hidden'); }
-  if (e.key === 'F1') { e.preventDefault(); techTreePanel?.classList.add('hidden'); manual.classList.toggle('hidden'); }
-  if (e.key === 'F6') { e.preventDefault(); toggleTechTree(); }
+  if (game.started || document.querySelector('dialog[open]')) return;
+  if (e.key === 'Escape') { manual.classList.add('hidden'); techTreePanel?.classList.add('hidden'); return; }
+  if (e.key === 'F1') { e.preventDefault(); techTreePanel?.classList.add('hidden'); manual.classList.toggle('hidden'); return; }
+  if (e.key === 'F6') { e.preventDefault(); toggleTechTree(); return; }
+  // V122: 大厅键盘快捷流（1–6 切换 3D 机库旗舰展台 / Enter 立即出击，避开输入框与已展开弹窗）
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (!manual.classList.contains('hidden') || (techTreePanel && !techTreePanel.classList.contains('hidden'))) return;
+  if (/^[1-6]$/.test(e.key || '')) {
+    const btns = document.querySelectorAll('#showcaseBar .sc-btn');
+    const target = btns[Number(e.key) - 1];
+    if (target) { e.preventDefault(); target.click(); }
+  } else if (e.key === 'Enter' && tag !== 'BUTTON' && tag !== 'SUMMARY' && tag !== 'A') {
+    e.preventDefault();
+    document.getElementById('startBtn')?.click();
+  }
 });
 // V114: 战后结算键盘快捷流（Enter 再来一局 / R 回到转折点重战 / Esc 返回部署）
 window.addEventListener('keydown', e => {
