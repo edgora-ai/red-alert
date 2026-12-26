@@ -311,6 +311,15 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
     ui = new UI(game, world, sound, renderer, input);
     if (!drama) drama = new DramaHUD(renderer);
     else { drama.setRenderer(renderer); drama.reset(); }
+    drama.onFocus = (x, y) => {
+      if (!world) return;
+      camera.x = Math.max(2, Math.min(world.w - 2, x));
+      camera.y = Math.max(2, Math.min(world.h - 2, y));
+      game.userCam = true;
+      minimap?.pingFocus?.(x, y, '#ffd866');
+      sound?.play?.({ type: 'cameraFocus', x, y });
+    };
+    drama.onHoverCoord = coord => { game.hoverCoordBeacon = coord; };
     if (renderer) renderer.drama = drama;
     onboarding?.hide();
     onboarding = new OnboardingCoach(game, world, {

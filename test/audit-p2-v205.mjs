@@ -63,5 +63,5 @@ test('V205-2: window.__dbg 在联机锁步/公网生产环境自动隐藏，且�
   assert.ok(GAME_MODES.campaign.desc.includes('六幕') && !GAME_MODES.campaign.desc.includes('三幕'), '中文战役文案同步为六幕');
   assert.ok(I18N.en.modeDescs.campaign.includes('Six-mission') && !I18N.en.modeDescs.campaign.includes('Three-act'),
     '英文战役文案同步为 Six-mission (Prologue + Acts I–V)');
-  assert.ok(helpManualHtml(true).includes('V206') && helpManualHtml(false).includes('V206'), '中英战地手册同步 V206');
+  assert.ok(/V2(0[6-9]|1\d)/.test(helpManualHtml('en')) && /V2(0[6-9]|1\d)/.test(helpManualHtml('zh')), '中英战地手册同步至 V206+');
 });

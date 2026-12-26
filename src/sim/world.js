@@ -9,7 +9,7 @@ import { updateHarvester, updatePower, findNearestOre, findRefinery } from './ec
 import { updateVisibility, isStealthDetectedBySide } from './visibility.js';
 import { resolveSeats, SPAWNS } from './roster.js';
 import { canTargetLayer, effectiveRange, updateCombat, updateProjectiles, splashDamage, fire, applyDamage } from './combat.js';
-import { TACTIC_RULES, updateTacticalStates, retreatDamagedUnits, cleanseRepairDebuffs } from './combatTactics.js';
+import { TACTIC_RULES, ACE_AURA_RULES, isInspiredByAce, updateTacticalStates, retreatDamagedUnits, cleanseRepairDebuffs } from './combatTactics.js';
 import { rebuildSpatialIndex, forEachInRadius } from './spatial.js';
 import {
   isHijackableChassis, cmdHijack, updateHijackOrder, applyCaptureSabotageBonus,
@@ -19,6 +19,7 @@ import { initRift, updateRift, castRiftSkill, rallyRift, onRiftKill, pickRiftMod
 import { initPowers, castPower, castHeroSkill, updatePowersAndCrates } from './powers.js';
 import { initMines, deployMinefield, updateMines, MINE_RULES } from './mines.js';
 import { initRewards, onRewardKill, addSurge, triggerSurge, pickTacticalChoice, tickRewards } from './rewards.js';
+import { castDoctrineProtocol, tickDoctrineProtocols } from './doctrines.js';
 import { onSurvivalKill } from './survival.js';
 import {
   bridgeById, clearHighPlateau, hasTechUplink, placeNeutralStructure, repairBridge, updateBridgeAttack,
@@ -86,6 +87,8 @@ export class World {
     this.rng = mulberry32(seed);
     this.superCd = this.perSide(() => 0);
     this.subFaction = {};                   // V51 战前六大战术师子阵营特化
+    this.doctrineCd = this.perSide(() => 0);     // V208 子阵营专属战地主动协议冷却
+    this.doctrineActive = this.perSide(() => 0); // V208 子阵营协议持续读秒
     this.autoMacro = this.perSide(() => false); // V51 可选智能后勤副官（自动补电/补矿车）
     this.mutators = [];                     // V98 自定义遭遇战变异规则
     this.prodSpeedMul = 1;                  // V98 极速军工倍率
@@ -344,6 +347,20 @@ export class World {
     });
     const isEpic = (e.kind === 'unit' && ['titan', 'apoc', 'kirov', 'carrier', 'prism'].includes(e.type))
       || (e.kind === 'building' && (e.type === 'yard' || e.type === 'npower'));
+    const isHvKill = (e.kind === 'unit' && ((e.level || 0) >= 2 || ['vanguard', 'volkov', 'falcon', 'titan', 'apoc', 'kirov', 'gunship', 'carrier', 'mcv'].includes(e.type)))
+      || (e.kind === 'building' && ['yard', 'factory', 'radar', 'npower'].includes(e.type));
+    if (isHvKill) {
+      this.events.push({
+        type: 'hvKill',
+        kind: e.kind,
+        victimType: e.type,
+        victimSide: e.side,
+        victimLevel: e.level || 0,
+        killerSide: killer?.side || null,
+        x: e.x,
+        y: e.y,
+      });
+    }
     const boomKind = isNuke ? 'nuke' : e.kind === 'building' ? 'building' : fly ? 'air' : heavy ? 'heavyTank' : 'unit';
     this.events.push({ type: 'boom', big: e.kind === 'building' || fly || heavy, epic: isEpic, kind: boomKind, x: e.x, y: e.y });
     if (isEpic) {
@@ -490,6 +507,7 @@ export class World {
       case 'contest': return rallyRift(this, side);
       case 'pickModule': return pickRiftModule(this, side, cmd.id);
       case 'surge': return triggerSurge(this, side);
+      case 'doctrineProtocol': return castDoctrineProtocol(this, side, cmd.x ?? null, cmd.y ?? null);
       case 'pickChoice': return pickTacticalChoice(this, side, cmd.id);
       case 'nextWave': return side === this.humanSide && this._survival ? this._survival.callNextWaveEarly() : false;
       case 'onboardBonus': {
@@ -2236,6 +2254,7 @@ export class World {
       * airSubMul
       * (this.overdrivePhase ? 1.12 : 1)
       * (u.overclock > 0 ? CRATES.overclockSpeedMul : 1)
+      * (isInspiredByAce(this, u) ? ACE_AURA_RULES.speedMul : 1)
       * (u.juggernaut > 0 ? HERO_SKILLS.apoc.speedMul : 1)
       * (u.cripple > 0 ? MINE_RULES.crippleSpeedMul : 1)
       * (u.suppressed > 0 ? TACTIC_RULES.suppressSpeedMul : 1)
@@ -2952,6 +2971,7 @@ export class World {
     updateMines(this, splashDamage);
     updatePowersAndCrates(this);
     tickRewards(this);
+    tickDoctrineProtocols(this);
     tickTeamplay(this);
     tickEnvironment(this, applyDamage);
     if (this.tickCount % 15 === 0) {

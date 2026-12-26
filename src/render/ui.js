@@ -7,6 +7,7 @@ import { formatMutatorIcons, formatMutatorLabels } from '../sim/mutators.js';
 import { portraitSvg } from './drama.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
+import { getDoctrineProtocol } from '../sim/doctrines.js';
 import { Scoreboard, scoreTeams, resultTable, computeMatchRank, debriefCrestSvg } from './scoreboard.js';
 import { computeCounterAdvisor, evaluateSquadMatchup, computePlacementSynergy } from './tacticalUx.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../sim/campaign.js';
@@ -18,8 +19,9 @@ import {
 } from '../i18n.js';
 import { SURVIVAL_PERK_MAP } from '../sim/survival.js';
 import { entityOnHighGround, unitInCraterCover, hasTechUplink } from '../sim/terrainOps.js';
+import { ACE_AURA_RULES, isInspiredByAce } from '../sim/combatTactics.js';
 import { effectiveRange, effectiveCooldown } from '../sim/combat.js';
-import { TRICK_RULES } from '../sim/tricks.js';
+import { TRICK_RULES, computeAceBounty } from '../sim/tricks.js';
 import { cargoUsed } from '../sim/garrison.js';
 import { canUseSmoke } from '../sim/teamplay.js';
 import { unitCallsign, unitServiceRecord } from './livingWorld.js';
@@ -331,8 +333,16 @@ export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
   if ((e.level || 0) > 0) tags.push({ text: `★Lv${e.level + 1}`, warn: true });
   if ((e.scrapLevel || 0) > 0) tags.push({ text: en ? `⚙ Scrap Lv${e.scrapLevel} (+${e.scrapLevel * 10}% DMG)` : `⚙ 废料改装 Lv${e.scrapLevel}（火力+${e.scrapLevel * 10}%）`, warn: true });
   if (e.kind === 'building' && (e.overcharged || 0) > 0) tags.push({ text: en ? '⚡ Overcharged (+35% DMG · +2 RNG)' : '⚡ 英雄超频（+35%火力 · +2射程 · 无视断电）', warn: true });
-  if (e.kind === 'unit' && world.hostile(me, e.side) && ((e.level || 0) >= 2 || e.isBoss)) {
-    tags.push({ text: en ? `💰 Bounty +$${e.isBoss ? 750 : e.level >= 3 ? 500 : 320}` : `💰 猎头悬赏 +$${e.isBoss ? 750 : e.level >= 3 ? 500 : 320}`, warn: true });
+  if (e.kind === 'unit' && world.hostile(me, e.side)) {
+    const bounty = computeAceBounty(e);
+    if (bounty > 0) {
+      tags.push({
+        text: e.isBoss
+          ? (en ? `👑 Boss Bounty +$${bounty}` : `👑 Boss 悬赏 +$${bounty}`)
+          : (en ? `💰 Bounty +$${bounty}` : `💰 猎头悬赏 +$${bounty}`),
+        warn: true,
+      });
+    }
   }
   if (e.carriedVeteran) tags.push({ text: en ? `Tour #${e.missionsServed || 2} Vet` : `跨幕王牌·第${e.missionsServed || 2}战` });
   if (e.bossPhase >= 2) tags.push({ text: en ? '☠ Phase 2' : '☠ 二阶段', warn: true });
@@ -840,6 +850,30 @@ export function buildAimBannerData(world, game, input = null, en = false) {
       hot: hits > 0 && pid !== 'ironcurtain',
       hits,
       hint: en ? 'Left-Click Deploy · Right-Click / Esc Cancel' : '左键释放支援 · 右键 / Esc 取消',
+    };
+  }
+
+  if (game.formationDrag?.slots?.length > 0) {
+    const drag = game.formationDrag;
+    const n = drag.slots.length;
+    const isAttack = drag.mode === 'attackmove';
+    const isArc = !!drag.arc;
+    const title = isAttack && isArc
+      ? (en ? 'FLANK-ARC ATTACK FORMATION' : '包抄弧阵 · 攻击移动')
+      : isArc
+        ? (en ? 'FLANK-ARC FORMATION' : '包抄弧阵展开')
+        : isAttack
+          ? (en ? 'ATTACK-MOVE LINE' : '攻击移动战线')
+          : (en ? 'TACTICAL LINE FORMATION' : '战术横队展开');
+    return {
+      mode: 'formation',
+      icon: isAttack ? '⚔' : isArc ? '⌒' : '➤',
+      tone: isAttack ? 'danger' : isArc ? 'warn' : 'cyan',
+      title,
+      badge: en ? `${n} UNITS` : `${n} 支单位`,
+      hot: isAttack || isArc,
+      hits: n,
+      hint: en ? 'Release Right-Click to Deploy · Ctrl: A-Move · Alt: Flank Arc' : '松开右键部署 · Ctrl 攻移 · Alt 包抄弧阵',
     };
   }
 
@@ -1360,6 +1394,27 @@ export function buildControlGroupTooltipHtml(world, k, ids, en = false) {
 }
 
 // V184 纯函数：战术狂热爆发 ([T]) 与超级武器 ([V] 天基离子炮 / 战术核导弹) 军工参数悬停卡（零 DOM 依赖）
+// V208 侧栏子阵营专属战地主动协议悬停卡（含实时冷却、卫星站 -20% 减免、持续时间与战地效果，中英零中文残留）
+export function buildDoctrineTooltipHtml(world, side, en = isEn()) {
+  const st = getDoctrineProtocol(world, side);
+  if (!st) return '';
+  const { spec, doctrine, cdTicks, activeTicks, ready } = st;
+  const name = en ? spec.nameEn : spec.nameZh;
+  const docName = en ? doctrine.nameEn : doctrine.nameZh;
+  const desc = en ? spec.descEn : spec.descZh;
+  const uplink = hasTechUplink(world, side);
+  const cdSec = Math.round(spec.cooldown / TICK_RATE);
+  const statusBadge = activeTicks > 0
+    ? `<span class="tt-badge good">${en ? `ACTIVE ${Math.ceil(activeTicks / TICK_RATE)}s` : `生效中 ${Math.ceil(activeTicks / TICK_RATE)}s`}</span>`
+    : ready
+      ? `<span class="tt-badge good">${en ? 'READY · [Alt+Q]' : '就绪 · [Alt+Q]'}</span>`
+      : `<span class="tt-badge warn">${en ? `Cooldown ${Math.ceil(cdTicks / TICK_RATE)}s` : `冷却 ${Math.ceil(cdTicks / TICK_RATE)}s`}</span>`;
+  return `<div class="tt-head"><b>${spec.icon} ${name}</b><span class="tt-cost">[Alt+Q]</span></div>`
+    + `<div class="tt-meta">${en ? 'Doctrine' : '子阵营'} · ${docName} · ${en ? `CD ${cdSec}s` : `冷却 ${cdSec}s`}${uplink ? (en ? ' · 🛰 Uplink -20%' : ' · 🛰 卫星站 -20%') : ''}</div>`
+    + `<div class="tt-badges">${statusBadge}</div>`
+    + `<div class="tt-desc">${desc}</div>`;
+}
+
 export function buildSurgeTooltipHtml(world, hotkey = 'T', en = false) {
   const rw = world?.rewards;
   const pct = Math.max(0, Math.min(100, Math.floor(rw?.surge || 0)));
@@ -1571,6 +1626,13 @@ export function collectSelectionStatusBadges(world, e, en = false) {
   if ((e.overclock || 0) > 0) {
     const s = Math.ceil(e.overclock / TICK_RATE);
     out.push({ color: '#ffd866', text: en ? `⚡ Overclock ${s}s` : `⚡ 超频 ${s}s` });
+  }
+  if (e.kind === 'unit' && (hasFullVision(world) || world.allied(world.localSide, e.side))) {
+    if ((e.level || 0) >= 2 && !(e.stun > 0)) {
+      out.push({ color: '#ffd866', text: en ? `★ Ace Aura (${ACE_AURA_RULES.radius}t)` : `★ 王牌指挥光环 (${ACE_AURA_RULES.radius}格)` });
+    } else if (isInspiredByAce(world, e)) {
+      out.push({ color: '#ffe074', text: en ? '★ Ace Inspired (+10% DMG/+8% SPD)' : '★ 王牌鼓舞 (+10%火力/+8%移速)' });
+    }
   }
   if (e.kind === 'building' && e.poweredOff) {
     out.push({ color: '#ffbe4d', text: en ? '⏻ Powered Off' : '⏻ 已断电' });
@@ -1790,6 +1852,11 @@ export class UI {
       powerStates: [document.getElementById('powerState0'), document.getElementById('powerState1'), document.getElementById('powerState2')],
       surgeBtn: document.getElementById('surgeBtn'),
       surgeState: document.getElementById('surgeState'),
+      doctrineWrap: document.getElementById('doctrineWrap'),
+      doctrineBtn: document.getElementById('doctrineBtn'),
+      doctrineIcon: document.getElementById('doctrineIcon'),
+      doctrineLabel: document.getElementById('doctrineLabel'),
+      doctrineCd: document.getElementById('doctrineCd'),
       tacticalPicker: document.getElementById('tacticalPicker'),
       modulePicker: document.getElementById('modulePicker'),
       moduleBadges: document.getElementById('moduleBadges'),
@@ -2594,6 +2661,24 @@ export class UI {
       };
       this.el.surgeBtn.onmousemove = ev => this.moveTip(ev);
       this.el.surgeBtn.onmouseleave = () => this.hideTip();
+    }
+    if (this.el.doctrineBtn) {
+      this.el.doctrineBtn.removeAttribute?.('title');
+      this.el.doctrineBtn.onclick = () => {
+        if (this.game.paused || this.world.winner || this.world.observing || this.world.replaying) return;
+        this.game.userPlay = true;
+        this.world.issueCommand(this.world.localSide, { type: 'doctrineProtocol' });
+      };
+      this.el.doctrineBtn.onmouseenter = ev => {
+        if (!this.el.tooltip) return;
+        const html = buildDoctrineTooltipHtml(this.world, this.world.localSide, isEn());
+        if (!html) return;
+        this.el.tooltip.innerHTML = html;
+        this.el.tooltip.classList.remove('hidden');
+        this.moveTip(ev);
+      };
+      this.el.doctrineBtn.onmousemove = ev => this.moveTip(ev);
+      this.el.doctrineBtn.onmouseleave = () => this.hideTip();
     }
     if (this.el.nextWaveBtn) {
       this.el.nextWaveBtn.onclick = () => {
@@ -4102,7 +4187,7 @@ export class UI {
     const woundBtn = !bulkBlds && wounded > 0
       ? `<button type="button" class="sel-wounded-btn" data-sel-wounded="1" title="${en ? 'Click: isolate wounded (<50% HP) · Right-click: Retreat wounded · Shift+Click: keep healthy' : '左键单选残血(<50%) · 右键全员撤修 · Shift+左键剔除残血'}">🔧 ${en ? `Wounded ×${wounded}` : `残血 ×${wounded}`}</button>`
         + (woundedUnitIds.length > 0 && !this.world.observing && !this.world.replaying
-          ? `<button type="button" class="sel-wounded-btn" data-retreat-wounded="1" title="${en ? 'Peel & reverse-retreat wounded units to Repair Bay / Hospital while healthy frontline stays selected' : '一键令编队内所有残血单位倒车撤修，同时保留健康主力继续作战'}">↩</button>`
+          ? `<button type="button" class="sel-wounded-btn" data-retreat-wounded="1" title="${en ? 'Peel & reverse-retreat wounded units [Alt+W] to Repair Bay / Hospital while healthy frontline stays selected' : '一键令编队内所有残血单位倒车撤修 [Alt+W]，同时保留健康主力继续作战'}">↩</button>`
           : '')
       : '';
     const holdFireBtn = combatUnits.length > 0 && !this.world.observing && !this.world.replaying
@@ -4425,6 +4510,28 @@ export class UI {
       if (this.el.surgeState) {
         this.el.surgeState.textContent = activeLeft > 0 ? `${en ? 'SURGE ' : '狂热 '}${Math.ceil(activeLeft / TICK_RATE)}s`
           : pct >= 100 ? (en ? 'READY!' : '就绪!') : `${pct}%`;
+      }
+    }
+    // V208 侧栏子阵营专属战地主动协议条刷新
+    if (this.el.doctrineWrap && this.el.doctrineBtn) {
+      const docSt = (!w.observing && !w.replaying && !w.rift) ? getDoctrineProtocol(w, me) : null;
+      const wasShown = !this.el.doctrineWrap.hidden;
+      this.el.doctrineWrap.hidden = !docSt;
+      if (!docSt && wasShown) this.hideTip?.();
+      if (docSt) {
+        const { spec, cdTicks, activeTicks, ready } = docSt;
+        const pct = cdTicks <= 0 ? 100 : Math.max(0, Math.min(100, (1 - cdTicks / spec.cooldown) * 100));
+        this.el.doctrineBtn.style.setProperty('--doc-pct', `${activeTicks > 0 ? 100 : pct.toFixed(1)}%`);
+        this.el.doctrineBtn.classList.toggle('is-red', isRed);
+        this.el.doctrineBtn.classList.toggle('ready', ready && activeTicks <= 0 && !this.game.paused);
+        this.el.doctrineBtn.classList.toggle('active', activeTicks > 0);
+        this.el.doctrineBtn.disabled = this.game.paused || !!w.winner || (!ready && activeTicks <= 0);
+        if (this.el.doctrineIcon) this.el.doctrineIcon.textContent = spec.icon;
+        if (this.el.doctrineLabel) this.el.doctrineLabel.textContent = en ? spec.shortEn : spec.shortZh;
+        if (this.el.doctrineCd) {
+          this.el.doctrineCd.textContent = activeTicks > 0 ? `${Math.ceil(activeTicks / TICK_RATE)}s`
+            : ready ? (en ? 'READY!' : '就绪!') : `${Math.ceil(cdTicks / TICK_RATE)}s`;
+        }
       }
     }
     const tp = this.el.tacticalPicker;
@@ -5027,6 +5134,15 @@ export function layoutTopLeftHud(doc) {
     const comboTop = Math.max(62, rightY);
     comboEl.style.top = `${comboTop}px`;
     tops.comboToast = comboTop;
+    const ch = (comboEl.offsetHeight && comboEl.offsetHeight > 4) ? comboEl.offsetHeight : 44;
+    rightY = comboTop + ch + 8;
+  }
+  // V213: 右侧高价值战报微胶囊 (#hvFeed) 严格顺延排在 #alertStrip / #comboToast 下方
+  const hvFeedEl = doc.getElementById?.('hvFeed');
+  if (hvFeedEl && !hvFeedEl.hidden && hvFeedEl.style) {
+    const hvTop = Math.max(12, rightY);
+    hvFeedEl.style.top = `${hvTop}px`;
+    tops.hvFeed = hvTop;
   }
   // V200: 720p 防撞 #2 — #battleTicker 自动避让左侧 #aceSquadBar / #evaComms 底沿
   const tickerEl = doc.getElementById?.('battleTicker');

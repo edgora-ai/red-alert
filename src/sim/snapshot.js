@@ -213,6 +213,8 @@ export function serializeMatch(match, camera = null, uiState = null) {
     surgeRateMul: w.surgeRateMul ? clonePlain(w.surgeRateMul) : null,
     appliedTalents: w.appliedTalents ? clonePlain(w.appliedTalents) : null,
     subFaction: w.subFaction ? clonePlain(w.subFaction) : null,
+    doctrineCd: w.doctrineCd ? clonePlain(w.doctrineCd) : null,
+    doctrineActive: w.doctrineActive ? clonePlain(w.doctrineActive) : null,
     autoMacro: w.autoMacro ? clonePlain(w.autoMacro) : null,
     mutators: Array.isArray(w.mutators) ? [...w.mutators] : [],
     prodSpeedMul: w.prodSpeedMul || 1,
@@ -382,6 +384,8 @@ export function deserializeMatch(snap) {
   if (snap.surgeRateMul) w.surgeRateMul = clonePlain(snap.surgeRateMul);
   if (snap.appliedTalents) w.appliedTalents = clonePlain(snap.appliedTalents);
   if (snap.subFaction) w.subFaction = clonePlain(snap.subFaction);
+  if (snap.doctrineCd) w.doctrineCd = clonePlain(snap.doctrineCd);
+  if (snap.doctrineActive) w.doctrineActive = clonePlain(snap.doctrineActive);
   if (snap.autoMacro) w.autoMacro = clonePlain(snap.autoMacro);
   if (Array.isArray(snap.mutators)) w.mutators = [...snap.mutators];
   if (typeof snap.prodSpeedMul === 'number') w.prodSpeedMul = snap.prodSpeedMul;

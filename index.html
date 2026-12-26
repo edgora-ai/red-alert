@@ -458,6 +458,7 @@ window.addEventListener('error', () => {
         <span><b id="comboLabel">双杀连破</b><small id="comboBounty">+$120</small></span>
       </div>
       <div id="alertStrip" hidden aria-live="polite"></div>
+      <div id="hvFeed" hidden aria-live="polite" aria-label="高价值战报快讯"></div>
       <div id="smartIntent" hidden aria-live="off"></div>
       <div id="slowMoBanner" hidden aria-live="polite">⏱ 0.25× 战术子弹时间（按 ` 退出）</div>
       <div id="eventPill" hidden aria-live="polite"></div>
@@ -475,6 +476,7 @@ window.addEventListener('error', () => {
         <div class="eva-body">
           <div class="eva-meta">
             <span id="evaCallsign">EVA · 战术情报中枢</span>
+            <span id="evaFocusTag" hidden>📍 定位</span>
             <span class="eva-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
           </div>
           <b id="evaTitle"></b>
@@ -653,6 +655,14 @@ window.addEventListener('error', () => {
       </div>
       <div id="prodStrip" hidden aria-label="全局在产产线"></div>
       <div id="buildgrid"></div>
+      <div id="doctrineWrap" hidden>
+        <button id="doctrineBtn" type="button" title="子阵营王牌协议 (Alt+Q)">
+          <span id="doctrineIcon" class="doc-ico">💎</span>
+          <span id="doctrineLabel" class="doc-lbl">光棱过载</span>
+          <span id="doctrineCd" class="doc-cd">40s</span>
+          <kbd>Alt+Q</kbd>
+        </button>
+      </div>
       <div id="superWrap" class="hidden">
         <button id="superBtn" title="阵营超级武器（V）：蓝军天基离子炮 / 红军战术核导弹">
           <span class="sw-icon">◉</span> <span id="superLabel">天基离子炮</span> <span id="superCd">就绪</span>

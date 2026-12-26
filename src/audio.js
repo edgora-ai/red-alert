@@ -958,6 +958,43 @@ export class Sound {
         this.duckBuses(0.45, 0.58, 0.5, 0.55);
         break;
       }
+      case 'craterFormed': {
+        // V207: 重炮/炸弹砸出 3D 弹坑时的低频地表沉震与泥土碎石飞溅回响
+        const out = S(e.x, e.y);
+        const scale = Math.min(1.25, Math.max(0.75, (e.r || 1.6) / 1.8));
+        this.thump(54, 0.28 * scale, 0.34 * scale, out, 0.02);
+        this.noise({ dur: 0.24 * scale, type: 'bandpass', freq: 520, freqEnd: 180, gain: 0.22 * scale, delay: 0.05, out, pink: true });
+        break;
+      }
+      case 'doctrineProtocol': {
+        // V208: 六大子阵营专属战地协议声景签名（晶振和弦 / 纳米脉冲 / 战机掠空 / 钢铁号角 / 温压重爆 / 烟幕突袭）
+        const out = S(e.x, e.y);
+        const p = e.protocol || 'prism_overdrive';
+        if (p === 'prism_overdrive') {
+          [523, 659, 784, 1046].forEach((fr, i) => this.tone({ freq: fr, slideTo: fr * 1.06, dur: 0.34, type: 'triangle', gain: 0.20, delay: i * 0.045, out }));
+          this.whoosh(0.32, 1600, 3400, 0.26, out, 0.02);
+        } else if (p === 'nanite_dome') {
+          this.tone({ freq: 260, slideTo: 520, dur: 0.36, type: 'sine', gain: 0.28, out });
+          this.tone({ freq: 390, slideTo: 780, dur: 0.32, type: 'triangle', gain: 0.20, delay: 0.06, out });
+        } else if (p === 'orbital_wing') {
+          this.whoosh(0.45, 2800, 460, 0.42, out, 0);
+          this.tone({ freq: 880, slideTo: 1320, dur: 0.22, type: 'sine', gain: 0.20, delay: 0.08, out });
+        } else if (p === 'steel_curtain') {
+          this.thump(72, 0.48, 0.65, out, 0);
+          this.tone({ freq: 110, slideTo: 146, dur: 0.46, type: 'sawtooth', gain: 0.24, delay: 0.03, out });
+          this.tone({ freq: 220, slideTo: 293, dur: 0.38, type: 'triangle', gain: 0.18, delay: 0.08, out });
+        } else if (p === 'thermobaric') {
+          this.playSample('boom_big', { out, gain: 0.92, rate: 0.92, transientBoost: 0.24 });
+          this.thump(62, 0.56, 0.74, out, 0);
+          this.noise({ dur: 0.44, type: 'lowpass', freq: 1200, freqEnd: 140, gain: 0.52, out, pink: true });
+        } else {
+          this.whoosh(0.34, 1800, 320, 0.36, out, 0);
+          this.noise({ dur: 0.28, type: 'bandpass', freq: 920, freqEnd: 380, gain: 0.32, out, pink: true });
+          this.tone({ freq: 440, slideTo: 660, dur: 0.20, type: 'triangle', gain: 0.18, delay: 0.06, out });
+        }
+        this.eventHeat = Math.min(1.25, this.eventHeat + 0.28);
+        break;
+      }
       case 'flankCrit': {
         const out = S(e.x, e.y);
         // 侧背穿甲暴击：金属脆裂高频 + 穿透重锤低冲 + 清亮橙金暴击谐音
@@ -1336,6 +1373,38 @@ export class Sound {
         const out = e.x != null ? S(e.x, e.y) : this.sfxBus;
         this.tone({ freq: 240, slideTo: 340, dur: 0.14, type: 'triangle', gain: 0.13, out, vary: false });
         this.noise({ dur: 0.09, type: 'bandpass', freq: 1100, freqEnd: 520, gain: 0.12, delay: 0.04, out });
+        break;
+      }
+      case 'bridgeCollapse': {
+        // V212: 大桥钢桁架折断低吟 + 巨浪冲天水柱拍击
+        const out = S(e.x, e.y);
+        this.playSample('hit_metal', { out, gain: 0.86, rate: 0.68 });
+        this.thump(48, 0.72, 0.94, out, 0);
+        this.tone({ freq: 148, slideTo: 52, dur: 0.68, type: 'sawtooth', gain: 0.22, lp: 520, out, vary: false });
+        this.whoosh(0.82, 260, 1450, 0.42, out, 0.12);
+        this.noise({ dur: 0.65, type: 'bandpass', freq: 720, freqEnd: 280, gain: 0.34, delay: 0.18, out, pink: true });
+        this.eventHeat = Math.min(1.25, this.eventHeat + 0.32);
+        break;
+      }
+      case 'bridgeRepair': {
+        // V212: 工程兵桥梁重建液压锁紧 + 气动焊枪嘶鸣 + 通车确认三和弦
+        const out = S(e.x, e.y);
+        this.playSample('foley_mech', { out, gain: 0.84, rate: 1.04 });
+        this.playSample('foley_metal', { out, gain: 0.72, rate: 1.12, delay: 0.06 });
+        this.noise({ dur: 0.24, type: 'bandpass', freq: 2200, freqEnd: 920, gain: 0.18, delay: 0.05, out });
+        if (e.rebuilt) {
+          this.tone({ freq: 440, dur: 0.09, type: 'triangle', gain: 0.13, delay: 0.10, out, vary: false });
+          this.tone({ freq: 659.25, dur: 0.11, type: 'triangle', gain: 0.14, delay: 0.18, out, vary: false });
+          this.tone({ freq: 880, dur: 0.18, type: 'sine', gain: 0.13, delay: 0.26, out, vary: false });
+        }
+        break;
+      }
+      case 'hvKill': {
+        // V213: 高价值目标击毁微确认音（主力爆炸声由 boom/killConfirm 负责，此处仅追加清脆高音标记）
+        if (e.killerSide && e.killerSide === this.humanSide) {
+          this.tone({ freq: 1174.6, dur: 0.065, type: 'triangle', gain: 0.075, vary: false });
+          this.tone({ freq: 1568.0, dur: 0.095, type: 'sine', gain: 0.07, delay: 0.055, vary: false });
+        }
         break;
       }
       case 'win': this.jingle(true); this.playVoice('victory', { urgent: true }); break;

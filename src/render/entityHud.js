@@ -91,12 +91,17 @@ export function computeEntityStatusChips(world, e, en = false) {
   const scrapLv = e.scrapLevel || 0;
   const wanted = !!(world && world.hostile(world.localSide, e.side) && ((e.level || 0) >= 2 || e.isBoss));
   const holdFire = !!(e.holdFire && (!world || hasFullVision(world) || world.allied(world.localSide, e.side)));
+  const allyVis = !world || hasFullVision(world) || world.allied(world.localSide, e.side);
+  const ambushReady = allyVis && (e.ambushBoost || 0) > 0;
+  const docOverclock = allyVis && !ambushReady && (e.overclock || 0) > 0 && ((world?.doctrineActive?.[e.side] || 0) > 0);
   const transCap = UNITS[e.type]?.transportCap || 0;
-  const transUsed = (transCap > 0 && (e.cargo?.length || 0) > 0 && (!world || hasFullVision(world) || world.allied(world.localSide, e.side)))
+  const transUsed = (transCap > 0 && (e.cargo?.length || 0) > 0 && allyVis)
     ? cargoUsed(e)
     : 0;
   if (stunSec > 0) chips.push({ text: en ? `⚡EMP ${stunSec}s` : `⚡瘫痪 ${stunSec}s`, bg: 'rgba(12,38,84,0.94)', bd: '#68c8ff', fg: '#dcf6ff' });
   if (ironSec > 0) chips.push({ text: en ? `🛡IRON ${ironSec}s` : `🛡铁幕 ${ironSec}s`, bg: 'rgba(78,16,38,0.94)', bd: '#ff6e9c', fg: '#ffe0ec' });
+  if (ambushReady) chips.push({ text: en ? '⚡AMBUSH' : '⚡突袭', bg: 'rgba(54,20,86,0.92)', bd: '#c496ff', fg: '#f0e0ff' });
+  if (docOverclock) chips.push({ text: en ? '⚡OVER' : '⚡超频', bg: 'rgba(12,56,82,0.92)', bd: '#6df6ff', fg: '#dcfcff' });
   if (isPhase2) chips.push({ text: '☠ P2', bg: 'rgba(130,18,22,0.92)', bd: '#ff5244', fg: '#ffe38c' });
   if (transUsed > 0) chips.push({ text: `🚤 ${transUsed}/${transCap}`, bg: 'rgba(10,48,74,0.92)', bd: '#58e2ff', fg: '#d8f9ff' });
   if (holdFire) chips.push({ text: en ? '🔇HOLD' : '🔇停火', bg: 'rgba(38,24,62,0.92)', bd: '#b89cff', fg: '#ebe0ff' });
@@ -289,8 +294,11 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
     const scrapLv = e.scrapLevel || 0;
     const overChg = e.kind === 'building' && (e.overcharged || 0) > 0;
     const wanted = e.kind === 'unit' && w.hostile(w.localSide, e.side) && ((e.level || 0) >= 2 || e.isBoss);
-    const statusSig = (stunSec > 0 || ironSec > 0 || isPhase2 || shredN > 0 || isSup || inCover || carryTour > 0 || scrapLv > 0 || overChg || bldPoweredOff || bldOnHold || bunkerGarCount > 0 || transUsedCount > 0 || holdFireChip || wanted)
-      ? `${stunSec}|${ironSec}|${isPhase2 ? 1 : 0}|${shredN}|${isSup ? 1 : 0}|${inCover ? 1 : 0}|${carryTour}|${scrapLv}|${overChg ? 1 : 0}|${bldPoweredOff ? 1 : 0}|${bldOnHold ? 1 : 0}|${bunkerGarCount}:${e.side}|${transUsedCount}|${holdFireChip ? 1 : 0}|${wanted ? 1 : 0}|${getLang()}`
+    const allyVis = hasFullVision(w) || w.allied(w.localSide, e.side);
+    const ambushReady = e.kind === 'unit' && allyVis && (e.ambushBoost || 0) > 0;
+    const docOverclock = e.kind === 'unit' && allyVis && !ambushReady && (e.overclock || 0) > 0 && ((w.doctrineActive?.[e.side] || 0) > 0);
+    const statusSig = (stunSec > 0 || ironSec > 0 || ambushReady || docOverclock || isPhase2 || shredN > 0 || isSup || inCover || carryTour > 0 || scrapLv > 0 || overChg || bldPoweredOff || bldOnHold || bunkerGarCount > 0 || transUsedCount > 0 || holdFireChip || wanted)
+      ? `${stunSec}|${ironSec}|${ambushReady ? 1 : 0}|${docOverclock ? 1 : 0}|${isPhase2 ? 1 : 0}|${shredN}|${isSup ? 1 : 0}|${inCover ? 1 : 0}|${carryTour}|${scrapLv}|${overChg ? 1 : 0}|${bldPoweredOff ? 1 : 0}|${bldOnHold ? 1 : 0}|${bunkerGarCount}:${e.side}|${transUsedCount}|${holdFireChip ? 1 : 0}|${wanted ? 1 : 0}|${getLang()}`
       : '';
     if (statusSig && typeof document !== 'undefined') {
       if (!rec.statusBadge) {
@@ -352,6 +360,18 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
       rec.statusBadge.visible = false;
     }
 
+    // V209: 子阵营王牌协议激活态单位持续升腾共振能量粒子（贴合高地 groundY）
+    if ((ambushReady || docOverclock) && dt > 0 && (rec.docAuraT = (rec.docAuraT ?? 0.2) - dt) <= 0) {
+      rec.docAuraT = 0.28 + Math.random() * 0.20;
+      const a = Math.random() * Math.PI * 2, rr = (rec.r || 0.5) * 0.65;
+      const col = ambushReady ? 0xc496ff : 0x6df6ff;
+      renderer.particles?.spawn?.({
+        layer: 'spark', x: e.x + Math.cos(a) * rr, y: groundY + 0.28, z: e.y + Math.sin(a) * rr,
+        vx: 0, vy: 1.15 + Math.random() * 0.65, vz: 0,
+        life: 0.42, size: 0.14, sizeEnd: 0.02, col0: 0xffffff, col1: col, alpha: 0.90,
+      });
+    }
+
     // 重甲破甲 ≥ 2 层持续冒出熔甲橙红火星
     if (shredN >= 2 && dt > 0 && (rec.shredSparkT = (rec.shredSparkT ?? 0.14) - dt) <= 0) {
       rec.shredSparkT = shredN >= 3 ? 0.12 : 0.22;
@@ -386,7 +406,58 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
     } else if (rec.bossRing) {
       rec.bossRing.visible = false;
     }
-  } else if (rec.statusBadge) {
-    rec.statusBadge.visible = false;
+
+    // V215: 敌方通缉王牌 / Boss 贴地绯金十字悬赏瞄准环（共享几何体零泄漏，一眼锁定 $500/$750 高价值悬赏目标）
+    if (wanted && !isPhase2) {
+      if (!rec.wantedRing) {
+        if (!renderer._wantedGeos) {
+          const ringGeo = new THREE.RingGeometry(0.96, 1.12, 32);
+          ringGeo.userData.shared = true;
+          const tickGeo = new THREE.PlaneGeometry(0.14, 0.36);
+          tickGeo.userData.shared = true;
+          renderer._wantedGeos = { ringGeo, tickGeo };
+        }
+        const { ringGeo, tickGeo } = renderer._wantedGeos;
+        const wg = new THREE.Group();
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: 0xffb84d, transparent: true, opacity: 0.76, side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending, depthWrite: false,
+        });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.renderOrder = 7;
+        wg.add(ring);
+        const tickMat = new THREE.MeshBasicMaterial({
+          color: 0xff4e3a, transparent: true, opacity: 0.88, side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending, depthWrite: false,
+        });
+        for (let k = 0; k < 4; k++) {
+          const a = (k * Math.PI) / 2;
+          const tick = new THREE.Mesh(tickGeo, tickMat);
+          tick.rotation.x = -Math.PI / 2;
+          tick.rotation.z = -a;
+          tick.position.set(Math.cos(a) * 1.16, 0.008, Math.sin(a) * 1.16);
+          tick.renderOrder = 8;
+          wg.add(tick);
+        }
+        wg.userData = { ringMat, tickMat };
+        rec.wantedRing = wg;
+        renderer.scene.add(wg);
+      }
+      const wp = 0.5 + 0.5 * Math.sin(renderer.animTime * 6.8 + e.id);
+      const wr = Math.max(0.75, (rec.r || 0.6) * 1.18) * (0.96 + 0.08 * wp);
+      rec.wantedRing.visible = true;
+      rec.wantedRing.position.set(e.x, groundY + 0.072, e.y);
+      rec.wantedRing.rotation.y = renderer.animTime * 0.95;
+      rec.wantedRing.scale.setScalar(wr);
+      rec.wantedRing.userData.ringMat.opacity = 0.54 + 0.32 * wp;
+      rec.wantedRing.userData.tickMat.opacity = 0.70 + 0.28 * wp;
+    } else if (rec.wantedRing) {
+      rec.wantedRing.visible = false;
+    }
+  } else {
+    if (rec.statusBadge) rec.statusBadge.visible = false;
+    if (rec.bossRing) rec.bossRing.visible = false;
+    if (rec.wantedRing) rec.wantedRing.visible = false;
   }
 }
