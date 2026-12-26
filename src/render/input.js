@@ -1316,7 +1316,13 @@ export class Input {
         case '=': case '+': if (!this.game.isLan) this.game.speedIdx = Math.min(this.game.SPEEDS.length - 1, this.game.speedIdx + 1); break;
         case '-': case '_': if (!this.game.isLan) this.game.speedIdx = Math.max(0, this.game.speedIdx - 1); break;
         case 'f1': // P2-10 游戏内帮助面板（进阶操作教学常驻游戏内）
+          document.getElementById('techTreePanel')?.classList.add('hidden');
           document.getElementById('helpPanel')?.classList.toggle('hidden');
+          e.preventDefault();
+          break;
+        case 'f6': // V95 交互式阵营科技树面板
+          document.getElementById('helpPanel')?.classList.add('hidden');
+          this.game.toggleTechTree?.();
           e.preventDefault();
           break;
         case 'f2': case 'f3': case 'f4': {
@@ -1344,6 +1350,10 @@ export class Input {
           this.game.onQuickSave?.();
           break;
         case 'escape':
+          if (!document.getElementById('techTreePanel')?.classList.contains('hidden')) {
+            document.getElementById('techTreePanel')?.classList.add('hidden');
+            break;
+          }
           if (!document.getElementById('helpPanel')?.classList.contains('hidden')) {
             document.getElementById('helpPanel')?.classList.add('hidden');
             break;

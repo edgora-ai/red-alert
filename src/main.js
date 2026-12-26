@@ -24,6 +24,7 @@ import { OnboardingCoach } from './render/onboarding.js';
 import { Minimap } from './render/minimap.js';
 import { Input } from './render/input.js';
 import { UI, describeMode } from './render/ui.js';
+import { buildTechTreeHtml } from './render/techTree.js';
 import { exportBattlePosterPng } from './render/scoreboard.js';
 import { showDeployment } from './render/deployment.js';
 import { waitTerrainAssets } from './render/terrain.js';
@@ -467,6 +468,74 @@ const startEl = document.getElementById('start');
 const startBtn = document.getElementById('startBtn');
 const lobby = setupLobby(updateRules);
 const manual = document.getElementById('helpPanel');
+const techTreePanel = document.getElementById('techTreePanel');
+let techTreeViewFaction = null;
+function renderTechTreePanel(factionOverride = null) {
+  if (!techTreePanel) return;
+  const activeSide = world?.localSide || 'player';
+  const myFaction = world?.sides?.[activeSide]?.faction || (document.querySelector('.faction-btn.active')?.dataset.faction || 'player');
+  techTreeViewFaction = factionOverride || techTreeViewFaction || myFaction;
+  techTreePanel.innerHTML = buildTechTreeHtml({
+    faction: techTreeViewFaction,
+    world,
+    side: activeSide,
+    en: isEn(),
+  });
+  document.getElementById('closeTechTree')?.addEventListener('click', () => techTreePanel.classList.add('hidden'));
+  document.getElementById('ttOpenManualBtn')?.addEventListener('click', () => {
+    techTreePanel.classList.add('hidden');
+    manual?.classList.remove('hidden');
+  });
+  techTreePanel.querySelectorAll('.tt-ftab[data-tt-faction]').forEach(btn => {
+    btn.onclick = () => {
+      sound?.play?.({ type: 'click' });
+      renderTechTreePanel(btn.dataset.ttFaction);
+    };
+  });
+  techTreePanel.querySelectorAll('.tt-node[data-item]').forEach(btn => {
+    btn.onclick = () => {
+      const item = btn.dataset.item;
+      const tab = btn.dataset.tab;
+      const st = btn.dataset.state;
+      if (!world || world.observing || world.replaying || world.winner) return;
+      if (world.sides?.[activeSide]?.faction !== techTreeViewFaction) return;
+      if (st === 'locked') {
+        techTreePanel.classList.add('hidden');
+        ui?.focusPrereqFor?.(item);
+        return;
+      }
+      if (st === 'ready' || st === 'built') {
+        if (tab) ui?.setTab?.(tab);
+        if (item !== 'yard' && st === 'ready') {
+          game.userPlay = true;
+          world.issueCommand(activeSide, { type: 'produce', item });
+        }
+        sound?.play?.({ type: 'click' });
+        techTreePanel.classList.add('hidden');
+      }
+    };
+  });
+}
+function toggleTechTree(forceOpen = null) {
+  if (!techTreePanel) return;
+  const open = forceOpen !== null ? forceOpen : techTreePanel.classList.contains('hidden');
+  if (open) {
+    techTreeViewFaction = null;
+    manual?.classList.add('hidden');
+    renderTechTreePanel();
+    techTreePanel.classList.remove('hidden');
+  } else {
+    techTreePanel.classList.add('hidden');
+  }
+}
+game.toggleTechTree = toggleTechTree;
+document.getElementById('techTreeBtn')?.addEventListener('click', () => {
+  sound?.play?.({ type: 'click' });
+  toggleTechTree();
+});
+techTreePanel?.addEventListener('click', e => {
+  if (e.target === techTreePanel) techTreePanel.classList.add('hidden');
+});
 const soundBtn = document.getElementById('soundBtn');
 let closeDeployment = null;
 function syncSoundButton() {
@@ -501,8 +570,9 @@ if (nextMissionBtn) {
 }
 window.addEventListener('keydown', e => {
   if (game.started || document.getElementById('rosterDialog').open) return;
-  if (e.key === 'Escape') manual.classList.add('hidden');
-  if (e.key === 'F1') { e.preventDefault(); manual.classList.toggle('hidden'); }
+  if (e.key === 'Escape') { manual.classList.add('hidden'); techTreePanel?.classList.add('hidden'); }
+  if (e.key === 'F1') { e.preventDefault(); techTreePanel?.classList.add('hidden'); manual.classList.toggle('hidden'); }
+  if (e.key === 'F6') { e.preventDefault(); toggleTechTree(); }
 });
 let showcaseKind = 'falcon';
 let manualShowcase = false;
@@ -911,6 +981,7 @@ function switchLanguage(nextLang = null, audition = false) {
   updateRules();
   ui?.refreshLanguage?.();
   drama?.refreshLanguage?.();
+  if (techTreePanel && !techTreePanel.classList.contains('hidden')) renderTechTreePanel(techTreeViewFaction);
   if (onboarding?.active) onboarding.renderStep();
   const preloadText = document.getElementById('preloadText');
   if (preloadText && document.getElementById('preloadStatus')?.classList.contains('ready')) {

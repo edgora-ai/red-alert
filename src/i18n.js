@@ -151,6 +151,7 @@ export const I18N = {
     brand: '未来战争',
     topScore: '战况',
     topHome: '基地',
+    topTechTree: '科技树',
     tabs: { buildings: '建筑', infantry: '步兵', vehicles: '载具', tech: '科技' },
     setQuality: '画质预设',
     qualityBtns: { high: '高画质', medium: '中画质', low: '流畅' },
@@ -346,6 +347,7 @@ export const I18N = {
     brand: 'FUTURE WAR',
     topScore: 'STATUS',
     topHome: 'BASE',
+    topTechTree: 'TREE',
     tabs: { buildings: 'BUILD', infantry: 'INFANTRY', vehicles: 'ARMOR', tech: 'TECH' },
     setQuality: 'GRAPHICS PRESET',
     qualityBtns: { high: 'HIGH', medium: 'MEDIUM', low: 'FAST' },
@@ -613,6 +615,7 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   // Topbar, Settings, Sidebar tabs, Debrief buttons
   setText(doc.querySelector('#topbar .brand'), d.brand);
   setText(doc.getElementById('homeBtn'), d.topHome);
+  setText(doc.getElementById('techTreeBtn'), d.topTechTree);
   for (const b of doc.querySelectorAll('.q-btn[data-quality]')) setText(b, d.qualityBtns[b.dataset.quality]);
   for (const b of doc.querySelectorAll('.q-btn[data-tod]')) setText(b, d.todBtns[b.dataset.tod]);
   for (const b of doc.querySelectorAll('.q-btn[data-weather]')) setText(b, d.weatherBtns[b.dataset.weather]);

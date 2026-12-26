@@ -1614,6 +1614,30 @@ export class UI {
     btn._prereqTimer = setTimeout(() => btn.classList.remove('prereq-pulse'), 1700);
   }
 
+  // V95: 从交互式科技树点击未解锁节点时复用 V84 根前置跳转与脉冲高亮
+  focusPrereqFor(item) {
+    const me = this.world?.localSide;
+    if (!me) return false;
+    const def = defOfItem(item);
+    const jump = resolvePrereqJumpTarget(this.world, me, item);
+    if (!jump || !jump.buildable) return false;
+    this.setTab(jump.tab);
+    this.highlightBuildCard(jump.actionItem);
+    const en = isEn();
+    const wantNm = locItemName(item, def?.name || item);
+    const actDef = defOfItem(jump.actionItem);
+    const actNm = locItemName(jump.actionItem, actDef?.name || jump.actionItem);
+    this.world.messages.push({
+      side: me,
+      text: en
+        ? `🔗 To unlock ${wantNm}, build ${actNm} first (highlighted)`
+        : `🔗 解锁「${wantNm}」需先建造「${actNm}」（已为您高亮定位）`,
+      ttl: 115,
+    });
+    this.sound?.play?.({ type: 'select' });
+    return true;
+  }
+
   showTip(item, e) {
     const en = isEn();
     const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
