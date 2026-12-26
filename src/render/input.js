@@ -1248,6 +1248,20 @@ export class Input {
           case 'deploy': {
             const allIds = [...ids, ...this.selectedBuildings().map(b => b.id)];
             w.issueCommand(w.localSide, { type: 'deploy', ids: allIds });
+            // V111 基地车展开 / 建造厂打包后自动无缝切选新实体，避免玩家二次框选
+            if (allIds.length) {
+              const idSet = new Set(allIds);
+              for (const ent of w.entities.values()) {
+                if (ent.side !== w.localSide || ent.dead) continue;
+                if ((ent._repackedFrom != null && idSet.has(ent._repackedFrom))
+                  || (ent._unpackedFrom != null && idSet.has(ent._unpackedFrom))) {
+                  this.game.selection.delete(ent._repackedFrom ?? ent._unpackedFrom);
+                  this.game.selection.add(ent.id);
+                  delete ent._repackedFrom;
+                  delete ent._unpackedFrom;
+                }
+              }
+            }
             this.updateCursorState();
             return;
           }

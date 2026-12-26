@@ -1069,6 +1069,49 @@ export class World {
         this.cmdToggleLoop(side, [u.id]);
         continue;
       }
+      // V111 经典红警：建造厂按 [D] 重新打包为机动基地车（MCV），保留血量比例并退还排产/待放费用！
+      if (u.kind === 'building' && u.type === 'yard') {
+        const yards = this.buildingsOf(side).filter(b => b.type === 'yard');
+        if (this.rift && yards.length <= 1) {
+          if (side === this.humanSide) {
+            this.messages.push({ side, text: '星核模式需保留至少一座建造厂用于白隼复活', ttl: 90 });
+            this.events.push({ type: 'error' });
+          }
+          continue;
+        }
+        // 退还建造厂当前生产队列与（若为最后一座建造厂时的）待放置建筑费用
+        for (const qItem of u.queue || []) {
+          this.credits[side] = (this.credits[side] || 0) + (BUILDINGS[qItem]?.cost || 0);
+        }
+        u.queue = [];
+        u.prog = 0;
+        if (yards.length <= 1 && this.sides[side]?.placing) {
+          const pItem = this.sides[side].placing;
+          this.credits[side] = (this.credits[side] || 0) + (BUILDINGS[pItem]?.cost || 0);
+          this.sides[side].placing = null;
+        }
+        for (let dy = 0; dy < u.h; dy++) {
+          for (let dx = 0; dx < u.w; dx++) {
+            const ci = this.idx(u.tx + dx, u.ty + dy);
+            if (this.bgrid[ci] === u.id) this.bgrid[ci] = -1;
+          }
+        }
+        const hpRatio = u.hp / Math.max(1, u.maxHp);
+        const cx = u.x, cy = u.y;
+        const oldId = u.id;
+        this.entities.delete(u.id);
+        const mcv = this.addUnit(side, 'mcv', cx, cy);
+        mcv.hp = Math.max(1, Math.min(mcv.maxHp, Math.round(mcv.maxHp * hpRatio)));
+        mcv._repackedFrom = oldId;
+        this.terrainVersion++;
+        updatePower(this);
+        this.fx.push({ type: 'pulse', side, x: cx, y: cy, r: 1.85, ttl: 16, max: 16 });
+        if (side === this.humanSide) {
+          this.events.push({ type: 'siege', x: cx, y: cy });
+          this.messages.push({ side, text: '🚛 建造厂已打包为机动基地车！可转移至新矿区后按 D 重新展开', ttl: 130 });
+        }
+        continue;
+      }
       if (u.kind === 'unit' && u.cargo?.length) {
         unloadTransport(this, side, u, false);
         continue;
@@ -1120,8 +1163,12 @@ export class World {
         const alt = nearestOpen(this, Math.floor(v.x), Math.floor(v.y), 6);
         if (alt) { v.x = alt.x + 0.5; v.y = alt.y + 0.5; v.path = null; }
       }
+      const hpRatio = u.hp / Math.max(1, u.maxHp);
+      const oldId = u.id;
       this.entities.delete(u.id);
       const nb = this.addBuilding(side, deploys, tx, ty);
+      nb.hp = Math.max(1, Math.min(nb.maxHp, Math.round(nb.maxHp * hpRatio)));
+      nb._unpackedFrom = oldId;
       nb.buildAnim = nb.maxBuildAnim = 24;
       this.fx.push({ type: 'buildUnfold', x: nb.x, y: nb.y, w: nb.w, h: nb.h, side, ttl: 24, max: 24 });
       if (side === this.humanSide) this.events.push({ type: 'place' });
