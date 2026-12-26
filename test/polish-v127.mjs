@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GAME_MODES, WEAPONS, ECON } from '../src/config.js';
+import { GAME_MODES, WEAPONS, ECON, BUILDINGS } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { computeHoverRangeVisual } from '../src/render/tacticalUx.js';
 import { buildHoverCardData } from '../src/render/ui.js';
@@ -43,5 +43,5 @@ test('V127: hover threat & support range rings compute exact effective range and
   const depot = w.addBuilding('neutral', 'fuel_depot', yard.tx + 4, yard.ty - 3);
   const depVis = computeHoverRangeVisual(w, depot);
   assert.equal(depVis.kind, 'blast');
-  assert.equal(depVis.radius, 3.8);
+  assert.equal(depVis.radius, BUILDINGS.fuel_depot.blastRadius);
 });

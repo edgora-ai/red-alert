@@ -116,7 +116,8 @@ test('PR18 自定义快捷键系统：预设无冲突、改键自动对调、数
     const vals = Object.values(preset);
     assert.equal(new Set(vals).size, vals.length, `预设 ${name} 不得存在重复快捷键`);
   }
-  assert.equal(isValidBindKey('q'), true);
+  assert.equal(isValidBindKey('a'), true);
+  assert.equal(isValidBindKey('q'), false, 'V199: 保留给视角旋转的 Q 键禁止改绑覆盖');
   assert.equal(isValidBindKey('1'), false);
   assert.equal(isValidBindKey('9'), false);
   assert.equal(isValidBindKey('Escape'), false);

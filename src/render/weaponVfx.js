@@ -1081,15 +1081,17 @@ export function buildMaterialHitMesh(renderer, f) {
   const alt = (f.alt != null && f.alt > 0.8) ? f.alt : (gy + (f.alt ?? 0.45));
   g.position.set(f.x, alt, f.y);
 
-  // 1) 重甲跳弹：3 条锐利 3D 擦弹光针沿钝角掠射反弹
+  // 1) 重甲跳弹：3 条锐利 3D 擦弹光针沿钝角掠射反弹（V201: 零游离原型材质泄漏）
   if (isRicochet) {
     const back = dir + Math.PI;
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffdf78, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
     for (const [sign, len, lift] of [[1, 1.05, 0.42], [-1, 0.88, 0.32], [0.55, 0.72, 0.56]]) {
       const a = back + sign * 0.82;
       const p0 = new THREE.Vector3(0, 0, 0);
       const p1 = new THREE.Vector3(Math.cos(a) * len, lift, Math.sin(a) * len);
-      const needle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.036, 1, 5, 1, true), mat.clone());
+      const needle = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.012, 0.036, 1, 5, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0xffdf78, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }),
+      );
       needle.userData.baseO = 0.95;
       renderer.stretchBetween(needle, p0, p1);
       g.add(needle);
@@ -1114,13 +1116,15 @@ export function buildMaterialHitMesh(renderer, f) {
     g.add(arc, rim);
   }
 
-  // 3) 建筑混凝土受击：崩飞的浅灰白棱角混凝土石块 + 扬尘冲击波
+  // 3) 建筑混凝土受击：崩飞的浅灰白棱角混凝土石块 + 扬尘冲击波（V201: 零游离原型材质泄漏）
   if (isBuilding) {
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0xb8b2a6, roughness: 0.92, metalness: 0.04, transparent: true, opacity: 0.96 });
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + 0.3;
       const rr = 0.35 + (i % 3) * 0.24;
-      const chunk = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11 + (i % 2) * 0.06, 0), rockMat.clone());
+      const chunk = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.11 + (i % 2) * 0.06, 0),
+        new THREE.MeshStandardMaterial({ color: 0xb8b2a6, roughness: 0.92, metalness: 0.04, transparent: true, opacity: 0.96 }),
+      );
       chunk.position.set(Math.cos(a) * rr, 0.14 + (i % 3) * 0.18, Math.sin(a) * rr);
       chunk.rotation.set(i * 1.1, i * 0.7, i * 0.4);
       chunk.userData.baseO = 0.96;
@@ -1138,9 +1142,11 @@ export function buildMaterialHitMesh(renderer, f) {
     ring.rotation.y = -dir + Math.PI / 2;
     ring.userData.baseO = 0.92;
     ring.userData.expand = true;
-    const starMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
     for (const rotZ of [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4]) {
-      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.06, rotZ === 0 || rotZ === Math.PI / 2 ? 1.25 : 0.85, 4), starMat.clone());
+      const blade = new THREE.Mesh(
+        new THREE.ConeGeometry(0.06, rotZ === 0 || rotZ === Math.PI / 2 ? 1.25 : 0.85, 4),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }),
+      );
       blade.rotation.z = rotZ;
       blade.rotation.y = -dir;
       blade.userData.baseO = 0.95;

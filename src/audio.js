@@ -354,11 +354,12 @@ export class Sound {
     return task;
   }
 
-  radioSquelch(open = true, delay = 0) {
-    if (!this.ctx || !this.voiceBus) return;
+  radioSquelch(open = true, delay = 0, outBus = null) {
+    const dest = outBus || this.voiceBus;
+    if (!this.ctx || !dest) return;
     // 军用无线电按键静噪（优先叠入真实步话机静噪实录，绝不刺耳）
     if (this.playSample('foley_radio', {
-      out: this.voiceBus,
+      out: dest,
       gain: open ? 0.24 : 0.16,
       rate: open ? 1.18 : 0.92,
       delay,
@@ -372,7 +373,7 @@ export class Sound {
       freq: open ? 2650 : 1950,
       gain: open ? 0.085 : 0.065,
       delay,
-      out: this.voiceBus,
+      out: dest,
     });
     this.tone({
       freq: open ? 1580 : 940,
@@ -381,9 +382,24 @@ export class Sound {
       type: 'sine',
       gain: open ? 0.04 : 0.032,
       delay,
-      out: this.voiceBus,
+      out: dest,
       vary: false,
     });
+  }
+
+  // V202: 彻底中止当前播报语音及其预约的尾段静噪节点，避免被打断或静音后半途爆出孤立静电声
+  _stopActiveVoice(stopAt = null) {
+    const av = this.activeVoice;
+    if (!av) return;
+    const when = stopAt != null ? Math.max(stopAt, av.startAt ?? stopAt) : (this.ctx?.currentTime ?? 0);
+    try { av.src?.stop?.(when); } catch { /* 已自然结束 */ }
+    if (av.closeGain) {
+      try {
+        av.closeGain.gain.value = 0;
+        av.closeGain.disconnect?.();
+      } catch { /* ignore */ }
+    }
+    this.activeVoice = null;
   }
 
   playVoiceBuffer(buf, spec) {
@@ -392,7 +408,7 @@ export class Sound {
     const t0 = ctx.currentTime + (spec.radio ? 0.024 : 0.006);
     if (this.activeVoice && this.activeVoice.endAt > ctx.currentTime) {
       if ((spec.priority || 1) < (this.activeVoice.priority || 1)) return false;
-      try { this.activeVoice.src.stop(Math.max(t0, this.activeVoice.startAt ?? t0)); } catch { /* 已自然结束 */ }
+      this._stopActiveVoice(t0);
     }
     if (spec.radio) this.radioSquelch(true, 0);
     const src = ctx.createBufferSource();
@@ -402,9 +418,15 @@ export class Sound {
     src.connect(g).connect(this.voiceBus);
     src.start(t0);
     const dur = Math.max(0.35, Number.isFinite(buf.duration) ? buf.duration : (buf.length / Math.max(1, buf.sampleRate || ctx.sampleRate)));
-    if (spec.radio) this.radioSquelch(false, dur + 0.024);
+    let closeGain = null;
+    if (spec.radio) {
+      closeGain = ctx.createGain();
+      closeGain.gain.value = 1;
+      closeGain.connect(this.voiceBus);
+      this.radioSquelch(false, dur + 0.024, closeGain);
+    }
     this.duckBuses(0.56, 0.78, Math.min(2.6, dur + 0.06), 0.45);
-    this.activeVoice = { src, priority: spec.priority || 1, startAt: t0, endAt: t0 + dur };
+    this.activeVoice = { src, closeGain, priority: spec.priority || 1, startAt: t0, endAt: t0 + dur };
     return true;
   }
 
@@ -466,7 +488,7 @@ export class Sound {
   }
 
   unlock(customCtx = null) {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume?.().catch?.(() => {}); return; }
     const AC = customCtx ? null : (typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext));
     if (!customCtx && !AC) return;
     const ctx = this.ctx = customCtx || new AC();
@@ -556,6 +578,12 @@ export class Sound {
   }
 
   applyVolumes() {
+    // V202: 即使 AudioContext 尚未解锁（静音启动），也先持久化音量/静音设置并立即中止降级 TTS 与活动语音
+    try { localStorage.setItem(LS_KEY, JSON.stringify(this.settings)); } catch { /* 隐私模式 */ }
+    if (this.settings.muted) {
+      try { if (typeof window !== 'undefined') window.speechSynthesis?.cancel?.(); } catch { /* ignore */ }
+      this._stopActiveVoice();
+    }
     if (!this.ctx) return;
     this.master.gain.value = this.settings.muted ? 0 : 1;
     this.sfxBus.gain.value = this.settings.sfx * this.settings.sfx;
@@ -568,7 +596,6 @@ export class Sound {
     this.musicBase = this.settings.music * this.settings.music * 0.9;
     this.musicBus.gain.cancelScheduledValues(this.ctx.currentTime);
     this.musicBus.gain.value = this.musicPaused ? 0 : this.musicBase;
-    try { localStorage.setItem(LS_KEY, JSON.stringify(this.settings)); } catch { /* 隐私模式 */ }
   }
 
   setSetting(k, v) {
@@ -579,15 +606,25 @@ export class Sound {
   duckBuses(musicMul, ambMul, holdSec, recoverSec) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
+    // V202: 合并重叠闪避包络（保留最深压低倍率与最长保持期），防止短促爆炸提早打断长语音闪避
+    const active = t < (this._duckHoldUntil || 0);
+    const effMusicMul = active ? Math.min(musicMul, this._duckMusicMul ?? 1) : musicMul;
+    const effAmbMul = active ? Math.min(ambMul, this._duckAmbMul ?? 1) : ambMul;
+    const effHoldUntil = Math.max(t + holdSec, active ? (this._duckHoldUntil || 0) : 0);
+    const effRecover = active ? Math.max(recoverSec, this._duckRecoverSec || 0.35) : recoverSec;
+    this._duckMusicMul = effMusicMul;
+    this._duckAmbMul = effAmbMul;
+    this._duckHoldUntil = effHoldUntil;
+    this._duckRecoverSec = effRecover;
     if (!this.musicPaused) {
       this.musicBus.gain.cancelScheduledValues(t);
-      this.musicBus.gain.setTargetAtTime(this.musicBase * musicMul, t, 0.02);
-      this.musicBus.gain.setTargetAtTime(this.musicBase, t + holdSec, recoverSec);
+      this.musicBus.gain.setTargetAtTime(this.musicBase * effMusicMul, t, 0.02);
+      this.musicBus.gain.setTargetAtTime(this.musicBase, effHoldUntil, effRecover);
     }
     this.ambienceBus.gain.cancelScheduledValues(t);
-    this.ambienceBus.gain.setTargetAtTime((this.ambienceBase ?? 0.5) * ambMul, t, 0.03);
-    this.ambienceBus.gain.setTargetAtTime(this.ambienceBase ?? 0.5, t + holdSec, recoverSec * 0.8);
-    this._duckUntil = Math.max(this._duckUntil || 0, t + holdSec + recoverSec * 0.8);
+    this.ambienceBus.gain.setTargetAtTime((this.ambienceBase ?? 0.5) * effAmbMul, t, 0.03);
+    this.ambienceBus.gain.setTargetAtTime(this.ambienceBase ?? 0.5, effHoldUntil, effRecover * 0.8);
+    this._duckUntil = Math.max(this._duckUntil || 0, effHoldUntil + effRecover * 0.8);
   }
 
   setSuspended(paused) {
@@ -636,6 +673,7 @@ export class Sound {
       swarm: 220, podLand: 140, eva: 420, bossAlert: 1400, dramaBanner: 420,
       objective: 420, thunder: 650, combo: 260, surgeReady: 800, surge: 800, choiceReady: 600,
       sell: 220, buildStart: 120, repair: 160,
+      powerToggle: 140, prodHold: 100, holdFire: 120, unloadAt: 160,
       weatherShift: 1200, cameraFocus: 800, hijack: 300, scrapUpgrade: 180, aceBounty: 240,
       fuelBlast: 120, mineBlast: 120, flankCrit: 140, crush: 160, overcharge: 450,
       weld: 260, weldPatch: 80, bossTelegraph: 800, shatterCrit: 140, suppressed: 450,
@@ -1256,6 +1294,48 @@ export class Sound {
       case 'suppressed': {
         const out = S(e.x, e.y);
         this.noise({ dur: 0.06, type: 'bandpass', freq: 2200, freqEnd: 900, gain: 0.16, out });
+        break;
+      }
+      case 'powerToggle': {
+        // V202: 专属电网断路器拉闸/复电涡轮拟音（不再借用维修焊枪电弧声）
+        const out = e.x != null ? S(e.x, e.y) : this.sfxBus;
+        if (e.on) {
+          this.noise({ dur: 0.04, type: 'bandpass', freq: 1400, gain: 0.14, out });
+          this.tone({ freq: 120, slideTo: 460, dur: 0.22, type: 'triangle', gain: 0.14, delay: 0.02, out, vary: false });
+          this.tone({ freq: 660, dur: 0.08, type: 'sine', gain: 0.09, delay: 0.16, out, vary: false });
+        } else {
+          this.noise({ dur: 0.06, type: 'lowpass', freq: 920, gain: 0.18, out });
+          this.tone({ freq: 310, slideTo: 82, dur: 0.24, type: 'sawtooth', gain: 0.13, lp: 960, out, vary: false });
+        }
+        break;
+      }
+      case 'prodHold': {
+        // V202: 专属经典红警 ON HOLD 暂停（降调双音）/ 恢复（升调双音）提示音
+        if (e.paused) {
+          this.tone({ freq: 540, dur: 0.06, type: 'triangle', gain: 0.11, vary: false });
+          this.tone({ freq: 360, dur: 0.09, type: 'triangle', gain: 0.11, delay: 0.06, vary: false });
+        } else {
+          this.tone({ freq: 380, dur: 0.06, type: 'triangle', gain: 0.11, vary: false });
+          this.tone({ freq: 620, dur: 0.09, type: 'triangle', gain: 0.11, delay: 0.06, vary: false });
+        }
+        break;
+      }
+      case 'holdFire': {
+        // V202: 静默停火保险锁（低沉扣锁）/ 恢复自由开火（清脆解锁）
+        if (e.on) {
+          this.noise({ dur: 0.025, type: 'bandpass', freq: 1600, gain: 0.10 });
+          this.tone({ freq: 640, slideTo: 420, dur: 0.075, type: 'sine', gain: 0.09, vary: false });
+        } else {
+          this.noise({ dur: 0.025, type: 'highpass', freq: 2400, gain: 0.10 });
+          this.tone({ freq: 480, slideTo: 840, dur: 0.075, type: 'triangle', gain: 0.10, vary: false });
+        }
+        break;
+      }
+      case 'unloadAt': {
+        // V202: 两栖气垫登陆艇指定抢滩坐标确认鸣笛
+        const out = e.x != null ? S(e.x, e.y) : this.sfxBus;
+        this.tone({ freq: 240, slideTo: 340, dur: 0.14, type: 'triangle', gain: 0.13, out, vary: false });
+        this.noise({ dur: 0.09, type: 'bandpass', freq: 1100, freqEnd: 520, gain: 0.12, delay: 0.04, out });
         break;
       }
       case 'win': this.jingle(true); this.playVoice('victory', { urgent: true }); break;

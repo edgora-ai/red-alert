@@ -294,12 +294,14 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
       : '';
     if (statusSig && typeof document !== 'undefined') {
       if (!rec.statusBadge) {
+        // V201: 固定 512×34 画布杜绝 WebGL2 texStorage2D 缩宽时右侧残影重影，且完整容纳 5–6 枚多状态微章不裁切
+        const STATUS_CV_W = 512;
         const cv = document.createElement('canvas');
-        cv.width = 248; cv.height = 34;
+        cv.width = STATUS_CV_W; cv.height = 34;
         const tex = new THREE.CanvasTexture(cv);
         tex.colorSpace = THREE.SRGBColorSpace;
         const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, fog: false }));
-        sp.scale.set(2.18, 0.305, 1);
+        sp.scale.set((STATUS_CV_W / 248) * 2.18, 0.305, 1);
         sp.renderOrder = 22;
         rec.statusBadge = sp;
         rec.statusCv = cv;
@@ -310,12 +312,22 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
         rec.lastStatusSig = statusSig;
         const en = getLang() === 'en';
         const chips = computeEntityStatusChips(w, e, en);
+        const cvW = rec.statusCv.width;
         const c = rec.statusCv.getContext('2d');
-        c.clearRect(0, 0, rec.statusCv.width, 34);
+        c.setTransform?.(1, 0, 0, 1, 0, 0);
+        c.clearRect(0, 0, cvW, 34);
         c.font = '800 17px "PingFang SC", "SF Pro Display", system-ui, sans-serif';
         const widths = chips.map(ch => Math.max(46, Math.ceil(c.measureText?.(ch.text)?.width ?? ch.text.length * 10) + 14));
         const totalW = widths.reduce((s, v) => s + v, 0) + Math.max(0, chips.length - 1) * 5;
-        let cx = Math.max(2, (rec.statusCv.width - totalW) * 0.5);
+        const maxDrawW = cvW - 8;
+        const needFit = totalW > maxDrawW && totalW > 0;
+        if (needFit && c.save) {
+          c.save();
+          c.translate(cvW * 0.5, 0);
+          c.scale(maxDrawW / totalW, 1);
+          c.translate(-totalW * 0.5, 0);
+        }
+        let cx = needFit ? 0 : Math.max(4, (cvW - totalW) * 0.5);
         c.textAlign = 'center';
         c.textBaseline = 'middle';
         chips.forEach((ch, idx) => {
@@ -331,6 +343,7 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
           c.fillText(ch.text, cx + cw * 0.5, cy + chH * 0.5 + 0.5);
           cx += cw + 5;
         });
+        if (needFit && c.restore) c.restore();
         rec.statusTex.needsUpdate = true;
       }
       rec.statusBadge.position.y = rec.topY + (ud.airframe ? 1.55 : (hasShield || hasCargoBar) ? 0.96 : 0.78);

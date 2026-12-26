@@ -143,10 +143,12 @@ export class UnitBatches {
   reset() {
     for (const batch of this.batches.values()) {
       batch.clearInstances();
-      for (const part of batch.parts) part.geometry.dispose();
+      for (const part of batch.parts) {
+        if (part.geometry && !part.geometry.userData?.shared) part.geometry.dispose();
+      }
       for (const material of batch.materials) {
-        if (material.map !== this.contactTexture && !material.map?.userData?.shared) material.map?.dispose();
-        material.dispose();
+        if (material.map && material.map !== this.contactTexture && !material.map.userData?.shared) material.map.dispose();
+        if (!material.userData?.shared) material.dispose();
       }
     }
     this.batches.clear();

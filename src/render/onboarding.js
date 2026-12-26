@@ -182,13 +182,13 @@ export class OnboardingCoach {
     const w = this.world;
     const step = ONBOARD_STEPS[this.index];
     if (!step) return;
-    // V56：战中三选一浮层弹出时自动暂避隐藏新手卡，杜绝底部重叠遮字
+    // V56+V200：战中三选一浮层或星核模组三选一弹出时自动暂避隐藏新手卡，杜绝底部重叠遮字与闪烁
+    const me = this.meSide();
     if (this.card) {
-      const choiceOpen = !!(w.rewards?.pendingChoice && !w.winner && !w.observing && !w.replaying);
+      const choiceOpen = !!((w.rewards?.pendingChoice || w.rift?.pendingModule?.[me]) && !w.winner && !w.observing && !w.replaying);
       this.card.hidden = choiceOpen;
     }
 
-    const me = this.meSide();
     const myStats = w.stats?.[me];
     if (step.id === 'select_move') {
       const hasSel = (this.game?.selection?.size || 0) > 0;

@@ -2,11 +2,11 @@
 // 1. resolveSmartIntent：悬停上下文智能战术意图判定（引爆油料/打断蓄力/侧背暴击/电弧焊修/修桥/打捞/进驻/登艇/清楼/破甲集火）
 // 2. computeCounterAdvisor：基于己方真实可见视野的实时动态战术反制建议（严禁迷雾透视！）
 
-import { T, UNITS, BUILDINGS, WEAPONS, DAMAGE_MULT, ECON, HERO_SKILLS, TICK_RATE } from '../config.js';
+import { T, UNITS, BUILDINGS, WEAPONS, DAMAGE_MULT, ECON, HERO_SKILLS, TICK_RATE, TERRAIN_RULES } from '../config.js';
 import { bridgeAt } from '../sim/terrainOps.js';
 import { canUnitGarrison, canUnitEmbark } from '../sim/garrison.js';
 import { visibleToPlayer } from '../sim/visibility.js';
-import { canHijackTarget, isHijackableChassis, canCombatUnitScrap } from '../sim/tricks.js';
+import { canHijackTarget, isHijackableChassis, canCombatUnitScrap, TRICK_RULES } from '../sim/tricks.js';
 import { effectiveRange } from '../sim/combat.js';
 import { isMineVisibleTo, MINE_RULES } from '../sim/mines.js';
 import { locItemName } from '../i18n.js';
@@ -423,6 +423,13 @@ export function computeCounterAdvisor(world, side, opts = {}) {
   const myUnits = world.unitsOf(side).filter(u => !u.dead);
   const hasType = t => myBuildings.some(b => b.type === t);
   const isSoviet = world.sides[side].faction === 'enemy';
+  // V199: 统一校验建议生产项是否真正解锁前置与产线，杜绝红军 T2 推荐锁定天启或无建造厂时推荐造电厂
+  const canRecommendProduce = item => {
+    if (!item) return false;
+    if (typeof world.canProduce !== 'function') return true;
+    const chk = world.canProduce(side, item, myBuildings);
+    return !!(chk && (chk.ok || chk.insufficientFunds));
+  };
 
   // 只扫描己方当前视野内的敌军（严守战争迷雾公平原则）
   const seenFoes = [];
@@ -432,19 +439,21 @@ export function computeCounterAdvisor(world, side, opts = {}) {
     seenFoes.push(e);
   }
 
-  // 优先级 1：电力不足 → 一键造燃气电厂（或已完工电厂/核电直接放置）
+  // 优先级 1：电力不足 → 一键造燃气电厂（或已完工电厂/核电直接放置；无建造厂且未待放时不误推）
   if (world.power?.[side]?.low) {
     const ready = world.sides[side].placing === 'power' || world.sides[side].placing === 'npower';
-    const cost = BUILDINGS.power?.cost || 600;
-    const yard = myBuildings.find(b => b.type === 'yard') || myBuildings[0];
-    return {
-      id: 'lowPower', tone: 'amber', icon: '⚡',
-      text: en ? 'Low Power' : '电力告急',
-      cta: ready ? (en ? 'Place Power' : '点击放置电厂') : (en ? `+Power $${cost}` : `+造电厂 $${cost}`),
-      action: ready ? { type: 'placeNearBase' } : { type: 'produce', item: 'power' },
-      canAfford: ready || credits >= cost,
-      ...(yard ? { focusPt: { x: yard.x, y: yard.y, color: '#ffd166' } } : {}),
-    };
+    if (ready || canRecommendProduce('power')) {
+      const cost = BUILDINGS.power?.cost || 600;
+      const yard = myBuildings.find(b => b.type === 'yard') || myBuildings[0];
+      return {
+        id: 'lowPower', tone: 'amber', icon: '⚡',
+        text: en ? 'Low Power' : '电力告急',
+        cta: ready ? (en ? 'Place Power' : '点击放置电厂') : (en ? `+Power $${cost}` : `+造电厂 $${cost}`),
+        action: ready ? { type: 'placeNearBase' } : { type: 'produce', item: 'power' },
+        canAfford: ready || credits >= cost,
+        ...(yard ? { focusPt: { x: yard.x, y: yard.y, color: '#ffd166' } } : {}),
+      };
+    }
   }
 
   // 优先级 2：视野内出现敌方空军 / 基洛夫 / 航母且防空薄弱
@@ -452,9 +461,7 @@ export function computeCounterAdvisor(world, side, opts = {}) {
   const myAa = myBuildings.filter(b => b.type === 'sam').length
     + myUnits.filter(u => u.type === 'hunter' || u.type === 'rocket').length;
   if (seenAir.length >= 1 && myAa < Math.max(2, seenAir.length + 1)) {
-    const canSam = hasType('radar') && hasType('yard');
-    const canHunter = hasType('factory');
-    const item = canSam ? 'sam' : canHunter ? 'hunter' : hasType('barracks') ? 'rocket' : null;
+    const item = ['sam', 'hunter', 'rocket'].find(canRecommendProduce) || null;
     if (item) {
       const cost = (BUILDINGS[item] || UNITS[item])?.cost || 0;
       const labelZh = item === 'sam' ? '+防空塔' : item === 'hunter' ? '+防空猎手' : '+导弹兵';
@@ -472,7 +479,7 @@ export function computeCounterAdvisor(world, side, opts = {}) {
 
   // 优先级 3：己方采矿车全灭且有战车工厂 → 一键补矿车
   const harvs = myUnits.filter(u => u.type === 'harvester').length;
-  if (harvs === 0 && hasType('factory') && world.tickCount > 150) {
+  if (harvs === 0 && hasType('factory') && world.tickCount > 150 && canRecommendProduce('harvester')) {
     const cost = UNITS.harvester?.cost || 900;
     const fac = myBuildings.find(b => b.type === 'factory');
     return {
@@ -485,17 +492,28 @@ export function computeCounterAdvisor(world, side, opts = {}) {
     };
   }
 
-  // 优先级 4：视野内出现敌方重甲推进（天启/泰坦/暴君 ≥ 2）且我方反甲不足
+  // 优先级 4：视野内出现敌方重甲推进（天启/泰坦/暴君 ≥ 2）且我方反甲不足（红军 T2 无核电时自动回退恐怖蜘蛛/火箭炮/导弹兵）
   const seenHeavy = seenFoes.filter(u => ['apoc', 'titan', 'tyrant'].includes(u.type));
-  const myAntiArmor = myUnits.filter(u => ['prism', 'titan', 'apoc', 'rocket', 'longsword'].includes(u.type)).length;
+  const myAntiArmor = myUnits.filter(u => ['prism', 'titan', 'apoc', 'rocket', 'longsword', 'terror_drone', 'mlrs'].includes(u.type)).length;
   if (seenHeavy.length >= 2 && myAntiArmor < seenHeavy.length + 1) {
-    const item = hasType('factory') && hasType('radar')
-      ? (isSoviet ? 'apoc' : 'prism')
-      : hasType('barracks') ? 'rocket' : null;
+    const candidates = isSoviet
+      ? ['apoc', 'terror_drone', 'mlrs', 'rocket']
+      : ['prism', 'longsword', 'rocket'];
+    const item = candidates.find(canRecommendProduce) || null;
     if (item) {
       const cost = UNITS[item]?.cost || 0;
-      const labelZh = item === 'prism' ? '+光棱反制' : item === 'apoc' ? '+天启硬刚' : '+反坦导弹兵';
-      const labelEn = item === 'prism' ? '+Prism' : item === 'apoc' ? '+Apoc' : '+Rockets';
+      const labelZh = item === 'prism' ? '+光棱反制'
+        : item === 'apoc' ? '+天启硬刚'
+        : item === 'terror_drone' ? '+自爆蜘蛛'
+        : item === 'mlrs' ? '+雷霆火箭炮'
+        : item === 'longsword' ? '+长剑导弹'
+        : '+反坦导弹兵';
+      const labelEn = item === 'prism' ? '+Prism'
+        : item === 'apoc' ? '+Apoc'
+        : item === 'terror_drone' ? '+Drone'
+        : item === 'mlrs' ? '+MLRS'
+        : item === 'longsword' ? '+Longsword'
+        : '+Rockets';
       return {
         id: 'heavyThreat', tone: 'cyan', icon: '🛡',
         text: en ? `Heavy Armor ×${seenHeavy.length}` : `敌重甲推进 ×${seenHeavy.length}`,
@@ -579,8 +597,9 @@ export function computePlacementSynergy(world, side, item, tx, ty) {
     if (bestX >= 0) oreLink = { x: bestX, y: bestY, d: +bestD.toFixed(1), optimal: bestD <= 7.5 };
   }
 
-  // 5. 英雄 / 磁暴步兵超频充能感应（5.5 格内：沃尔科夫/磁暴步兵→磁暴塔，凌霄→激光/光棱塔）
+  // 5. 英雄 / 磁暴步兵超频充能感应（V200: 严格对齐 TRICK_RULES.overchargeRadius = 3.8 格，杜绝 5.5 格虚报预览）
   const overchargeLinks = [];
+  const overchargeR = TRICK_RULES.overchargeRadius || 3.8;
   if (hasTile && (item === 'tesla' || item === 'laser' || item === 'prism_tower')) {
     for (const e of world.entities.values()) {
       if (e.dead || e.kind !== 'unit' || !world.allied(side, e.side)) continue;
@@ -589,7 +608,7 @@ export function computePlacementSynergy(world, side, item, tx, ty) {
         : (e.type === 'vanguard');
       if (!match) continue;
       const d = Math.hypot(e.x - cx, e.y - cy);
-      if (d <= 5.5) overchargeLinks.push({ id: e.id, x: e.x, y: e.y, type: e.type, d });
+      if (d <= overchargeR) overchargeLinks.push({ id: e.id, x: e.x, y: e.y, type: e.type, d });
     }
   }
 
@@ -681,11 +700,29 @@ export function computeHoverRangeVisual(world, hovered) {
       kind: 'repair',
     };
   }
+  if (hovered.kind === 'building' && hovered.type === 'bunker_civ' && (hovered.garrison?.length || 0) > 0) {
+    let maxRng = 0;
+    for (const g of hovered.garrison) {
+      const gw = UNITS[g.type]?.weapon && WEAPONS[UNITS[g.type].weapon];
+      if (gw && gw.range > maxRng) maxRng = gw.range;
+    }
+    if (maxRng > 0) {
+      return {
+        x: hovered.x,
+        y: hovered.y,
+        radius: +(maxRng + (TERRAIN_RULES.garrison?.rangeBonus || 2.2)).toFixed(2),
+        colorHex: hostile ? 0xff4b42 : 0xffd866,
+        opacity: hostile ? 0.72 : 0.56,
+        offline: false,
+        kind: hostile ? 'hostileWeapon' : 'allyWeapon',
+      };
+    }
+  }
   if (hovered.kind === 'building' && hovered.type === 'hospital') {
     return {
       x: hovered.x,
       y: hovered.y,
-      radius: 6,
+      radius: TERRAIN_RULES.hospital?.nearRadius || 6,
       colorHex: 0x5ef2b2,
       opacity: 0.56,
       offline: false,
@@ -696,7 +733,7 @@ export function computeHoverRangeVisual(world, hovered) {
     return {
       x: hovered.x,
       y: hovered.y,
-      radius: 3.8,
+      radius: BUILDINGS.fuel_depot?.blastRadius || 4.2,
       colorHex: 0xff7b2c,
       opacity: 0.74,
       offline: false,
