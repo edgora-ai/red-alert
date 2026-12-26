@@ -927,7 +927,7 @@ export function helpManualHtml(lang, keys = {}) {
         <div><b>${k('idle', 'F')}</b> Idle Combat · <b>, / Alt+F</b> Cycle Idle Producer · <b>I / Alt+I</b> Harvesters · <b>Y / Alt+A</b> All Army (+Shift Idle)</div><div><b>${k('deploy', 'D')}</b> Deploy / Siege / Mines / <b>Loop Production</b> · <b>${k('sell', 'X')}</b> Scatter / Sell</div>
         <div><b>U</b> Reverse Armor / Bldg Power · <b>Alt+U</b> Shed/Restore Grid · <b>Z</b> Smoke · <b>Alt+R</b> Retreat Damaged</div><div><b>Alt + Left Click</b> 4-Way Team Ping (Allied AI obeys!) · <b>&#96; / Shift+Space</b> 0.25× Tactical Slow-Mo</div>
         <div><b>F2 / F3 / F4</b> Commander Powers · <b>${k('superweapon', 'V')}</b> Superweapon</div><div><b>${k('heroSkill', 'W')}</b> Hero Skill · <b>${k('surge', 'T')}</b> Surge · <b>${k('pause', 'P')}</b> Pause · <b>${k('home', 'H')}</b> Base</div>
-        <div><b>${k('tabBuildings', 'B')}/${k('tabInfantry', 'N')}/${k('tabVehicles', 'C')}/${k('tabTech', 'K')}</b> Build Tabs</div><div><b>Alt+1–4</b> Bookmarks (Shift+Alt+# save) · <b>+/-</b> Speed · <b>F9 / Shift+F9</b> Save/Load · <b>Space</b> Alert</div>
+        <div><b>${k('tabBuildings', 'B')}/${k('tabInfantry', 'N')}/${k('tabVehicles', 'C')}/${k('tabTech', 'K')}</b> Build Tabs</div><div><b>Alt+1–4</b> Camera Bookmarks (Shift+Alt+# save) · <b>+/-</b> Speed · <b>F9 / Shift+F9</b> Save/Load · <b>Space</b> Alert</div>
       </div>
       <div class="help-codex">
         <div class="hc-title">ARMOR &amp; WEAPON COUNTER MATRIX</div>

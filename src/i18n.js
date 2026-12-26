@@ -685,8 +685,11 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   }
   const seedInp = doc.getElementById('seedInput');
   if (seedInp && d.seedPlaceholder) seedInp.placeholder = d.seedPlaceholder;
-  setText(doc.getElementById('rollSeedBtn'), d.rollSeedBtn);
-  setTitle('rollSeedBtn', '随机生成新的 6 位战局种子', 'Roll a fresh 6-digit deterministic map seed');
+  const rollSeedEl = doc.getElementById('rollSeedBtn');
+  if (rollSeedEl) {
+    setText(rollSeedEl, d.rollSeedBtn);
+    rollSeedEl.title = enMode ? 'Roll a fresh 6-digit deterministic map seed' : '随机生成新的 6 位战局种子';
+  }
   setText(doc.getElementById('copySeedBtn'), d.copySeedBtn);
 
   // Showcase switcher tabs & drag hint
