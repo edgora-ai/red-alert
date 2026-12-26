@@ -6039,11 +6039,13 @@ export class Renderer {
         if (o.material?.map && o.material.map !== this.hitGlowTex && !o.material.map?.userData?.shared) o.material.map.dispose();
         if (o.material) mats.add(o.material);
       } else if (o.isMesh || o.isLine) {
-        o.geometry?.dispose();
+        if (o.geometry && !o.geometry.userData?.shared) o.geometry.dispose();
         if (o.material) mats.add(o.material);
       }
     });
-    for (const mat of mats) mat.dispose();
+    for (const mat of mats) {
+      if (!mat.userData?.shared) mat.dispose();
+    }
   }
 
   // 瘫痪单位/磁暴线圈随机小电弧（复用 6 段折线，对象池上限 6 条）
@@ -6069,7 +6071,8 @@ export class Renderer {
   }
 
   stretchBetween(mesh, p1, p2) {
-    const mid = p1.clone().add(p2).multiplyScalar(0.5);
+    const mid = this._stretchMid ??= new THREE.Vector3();
+    mid.addVectors(p1, p2).multiplyScalar(0.5);
     mesh.position.copy(mid);
     mesh.scale.y = p1.distanceTo(p2);
     mesh.lookAt(p2);

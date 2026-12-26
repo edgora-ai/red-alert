@@ -275,10 +275,12 @@ export class P2pClient {
     dc.onclose = () => {
       clearInterval(this.pingTimer);
       this.pingTimer = null;
+      const wasInMatch = this.inMatch;
       if (this.inMatch && this.combiner) {
         this.combiner.markPeerDropped();
       }
       this.setState('disconnected');
+      if (wasInMatch) this.handlers.onDisconnect?.();
     };
   }
 
@@ -311,6 +313,11 @@ export class P2pClient {
     }
     if (msg.type === 'pauseSync') {
       this.handlers.onPauseSync?.({ paused: !!msg.paused, by: msg.by || this.peerName });
+      return;
+    }
+    if (msg.type === 'matchEnd') {
+      this.inMatch = false;
+      this.combiner = null;
     }
   }
 
@@ -377,6 +384,12 @@ export class P2pClient {
     this.sendRaw({ type: 'chat', ...msg });
     this.handlers.onChat?.(msg);
     return true;
+  }
+
+  sendMatchEnd() {
+    this.inMatch = false;
+    this.combiner = null;
+    return this.sendRaw({ type: 'matchEnd' });
   }
 
   disconnect() {

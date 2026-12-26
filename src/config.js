@@ -138,7 +138,7 @@ export const UPGRADES = {
   engine:    { name: '引擎强化',   cost: 1200, buildTime: 25, producer: 'radar', effect: 'speed', value: 1.25, desc: '全军机动 +25%' },
   mining:    { name: '采矿优化',   cost: 1500, buildTime: 30, producer: 'radar', prereq: ['refinery'], effect: 'mine', value: 1.3, desc: '采矿效率 +30%' },
   bunker:    { name: '装甲工事',   cost: 1600, buildTime: 35, producer: 'radar', prereq: ['factory'], effect: 'barmor', value: 1 / 1.3, desc: '建筑承受伤害 -23%' },
-  super:     { name: '轨道打击授权', cost: 2500, buildTime: 45, producer: 'radar', prereq: ['npower'], effect: 'super', desc: '解锁超级武器「轨道动能炮」（V 键 / 侧栏按钮，180s 冷却）' },
+  super:     { name: '轨道打击授权', cost: 2500, buildTime: 45, producer: 'radar', prereq: ['npower'], effect: 'super', desc: '解锁阵营超级武器（蓝军天基离子炮 / 红军战术核导弹，V 键 / 侧栏按钮，180s 冷却）' },
   // —— 阵营专属科技（对称克制的打法深度）——
   lens:      { name: '聚焦透镜',   cost: 900,  buildTime: 30, producer: 'radar', prereq: ['npower'], side: 'player', effect: 'wfire', value: 1.25, affects: ['prismW', 'prismTowerW', 'beam', 'mirageW', 'vanguardW'], desc: '光棱坦克/光棱塔/粒子束/幻影/光棱指挥官武器伤害 +25%' },
   overload:  { name: '磁暴过载',   cost: 900,  buildTime: 30, producer: 'radar', prereq: ['npower'], side: 'enemy', effect: 'wfire', value: 1.25, affects: ['teslaW', 'volkovW', 'teslaInfW'], desc: '磁暴线圈、磁暴步兵与磁暴突击英雄武器伤害 +25%' },
@@ -331,8 +331,8 @@ export const RIFT_MODULES = {
 // 初始资金由「初始资源」选单统一控制）
 export const GAME_MODES = {
   rift:     { name: '星核争夺', desc: '同队地面作战单位独占光圈得分，先到 75 分获胜。多队同在圈内时停止计分。', rift: true },
-  apex:     { name: '机甲决战', desc: '开局轨道空投旗舰机甲编队并解锁阵营超武（蓝军离子炮 / 红军核弹），10 秒开启终极决战！', apex: true, aiWaveMul: 0.65, trickleMul: 1.8, neutralMul: 2 },
-  campaign: { name: '剧情战役', desc: '三幕剧本任务：EVA 实时战术播报、轨道援军空降与战场天象骤变！', campaign: true, aiWaveMul: 0.9, trickleMul: 1.1, neutralMul: 1 },
+  apex:     { name: '机甲决战', desc: '开局轨道空投旗舰机甲编队并解锁阵营超武（蓝军离子炮 / 红军核弹），45 秒开启终极超武决战！', apex: true, aiWaveMul: 0.65, trickleMul: 1.8, neutralMul: 2 },
+  campaign: { name: '剧情战役', desc: '六幕剧本战役（序章 + I–V 幕）：EVA 实时战术播报、轨道援军空降与战场天象骤变！', campaign: true, aiWaveMul: 0.9, trickleMul: 1.1, neutralMul: 1 },
   survival: { name: '无尽生存', desc: '单守基地迎战无限递增波次与 Boss 潮，每波清场触发肉鸽三选一永久强化！', survival: true, aiWaveMul: 1, trickleMul: 0, neutralMul: 1.5 },
   classic:  { name: '经典歼灭', desc: '标准节奏', aiWaveMul: 1, trickleMul: 1, neutralMul: 1 },
   blitz:    { name: '闪电战', desc: '双倍节奏 · 快攻快守', aiWaveMul: 0.5, trickleMul: 2, neutralMul: 1 },

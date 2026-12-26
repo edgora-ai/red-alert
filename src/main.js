@@ -224,6 +224,22 @@ function frameRift() {
   camera.yaw = aspect < .9 ? -.52 : .39;
 }
 
+// V205: 联机锁步对局与公网生产环境自动屏蔽 window.__dbg，防止篡改 world/credits 或窥视战争迷雾；本地研发/单机测试保留调试句柄
+function canExposeDebugHandle() {
+  if (lockstep || game.isLan) return false;
+  if (params.has('debug') || params.has('demo') || params.has('quality') || params.has('seed')) return true;
+  const host = typeof location !== 'undefined' ? (location.hostname || '') : '';
+  return host === '' || host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+}
+
+function syncDebugHandle(payload) {
+  if (!canExposeDebugHandle()) {
+    try { delete window.__dbg; } catch { window.__dbg = undefined; }
+    return;
+  }
+  window.__dbg = payload;
+}
+
 // 开局（支持全新开局、存档快照恢复或确定性录像回放）：构建/接管世界并换绑全部子系统
 function bindWorldSubsystems(targetMatch, { restored = null, mission = null, modeKey = 'classic', isReplay = false, isLan = false, roomCode = null } = {}) {
   match = targetMatch;
@@ -239,6 +255,10 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   Object.assign(game, {
     paused: false, tacticalSlow: false, blinkTarget: false, novaTarget: false, superTargeting: false, powerTarget: null, mouseTile: null, selectBox: null,
     smartIntent: null, alertTtl: 0, vignette: 0, userCam: false, userPlay: false, speedIdx: 1,
+    // V203: 重开/读档/切回放时彻底清空上一局悬停聚光、坐标信标、英雄技能预览与微操拖拽残留
+    hoverId: null, hoverHudIds: null, hoverCoordBeacon: null, hoverHeroSkill: false, aimCursor: false,
+    hitStop: 0, slowMo: 0, formationDrag: null, attackMove: false, forceFire: false,
+    rallyAim: false, beaconAim: false, unloadAim: false, abilityAim: null, unitSkillAim: null,
   });
   document.body?.classList?.remove('tactical-slow');
   sound?.setTacticalSlow?.(false, true);
@@ -311,7 +331,7 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   if (input) input.world = world;
   if (ui) ui.world = world;
   if (sound?.musicPaused) { sound.musicPaused = false; sound.applyVolumes(); }
-  window.__dbg = { world, game, camera, renderer, input, sound, ui, minimap, drama, onboarding, ai, commanders, match, replayPlayer, lockstep, lanLobby };
+  syncDebugHandle({ world, game, camera, renderer, input, sound, ui, minimap, drama, onboarding, ai, commanders, match, replayPlayer, lockstep, lanLobby });
   const mode = GAME_MODES[modeKey] ?? world.mode ?? GAME_MODES.classic;
   if (ui) {
     ui.setDiffBadgeContext({
@@ -370,10 +390,12 @@ function startLanMatch({ config = {}, seed, seats, localSide, roomCode }) {
     localSide,
   });
   // 先挂录像再挂锁步：锁步执行各席权威指令时自动入录，完局可回放整局联机大战！
+  // V203: deferInitialFlush 杜绝 P2P/同帧回环在 lockstep 尚未赋值前就回推 Turn 2 导致永久卡死
   replayRecorder = attachReplayRecorder(builtMatch, { ...config, seed: resolvedSeed, seats: resolvedSeats, modeKey, allowMultiHuman: true });
   lockstep = createLockstepController({
     match: builtMatch,
     localSide,
+    deferInitialFlush: true,
     sendTurn: payload => lanLobby?.client?.sendTurn(payload),
     onTakeover: (side, seat) => {
       replayRecorder?.recordTakeover?.(side);
@@ -386,6 +408,10 @@ function startLanMatch({ config = {}, seed, seats, localSide, roomCode }) {
       });
     },
   });
+  if (pendingLanTurns.length) {
+    for (const pkt of pendingLanTurns.splice(0)) lockstep.deliverTurn(pkt);
+  }
+  lockstep.flushInitial();
   bindWorldSubsystems(builtMatch, { modeKey, isReplay: false, isLan: true, roomCode });
   const me = builtMatch.world.localSide;
   builtMatch.world.messages.push({
@@ -407,8 +433,10 @@ function startLanMatch({ config = {}, seed, seats, localSide, roomCode }) {
 }
 
 function startGame(restored = null, { dailyChallenge = null } = {}) {
+  if (lockstep || game.isLan) lanLobby?.client?.sendMatchEnd?.();
   lockstep?.destroy?.();
   lockstep = null;
+  pendingLanTurns.length = 0;
   lanRoomCode = null;
   lanLobby?.resetMatchFlag?.();
   replayPlayer = null;
@@ -1429,8 +1457,10 @@ function seekReplayTo(targetTick, focusPos = null) {
     if (input) input.world = world;
     if (ui) ui.setWorld ? ui.setWorld(world) : (ui.world = world);
     if (onboarding) onboarding.world = world;
-    window.__dbg.world = world;
-    window.__dbg.match = match;
+    if (window.__dbg) {
+      window.__dbg.world = world;
+      window.__dbg.match = match;
+    }
   }
   if (focusPos && Number.isFinite(focusPos.x) && Number.isFinite(focusPos.y)) {
     camera.x = focusPos.x;
@@ -1540,6 +1570,8 @@ function takeOverReplay(preferredSide = null) {
   game.paused = false;
   game.selection = new Set();
   game.userPlay = true;
+  input?.clearTabPool?.();
+  input?.clearAimModes?.();
   replayRecorder = attachReplayRecorder(match, res.replayConfig, {
     seedCommands: res.priorCommands,
     seedTakeovers: res.priorTakeovers,
@@ -1567,7 +1599,7 @@ function takeOverReplay(preferredSide = null) {
   if (home) { camera.x = home.x; camera.y = home.y; game.userCam = true; }
   drama?.consumeEvents?.(world.events, world);
   sound?.play?.({ type: 'ready', kind: 'building' });
-  window.__dbg = { ...window.__dbg, world, match, replayPlayer: null };
+  syncDebugHandle(window.__dbg ? { ...window.__dbg, world, match, replayPlayer: null } : { world, game, camera, renderer, input, sound, ui, minimap, drama, onboarding, match, replayPlayer: null, lockstep, lanLobby });
   return true;
 }
 
@@ -1594,8 +1626,10 @@ function rewindToTurningPoint() {
     if (input) input.world = world;
     if (ui) ui.setWorld ? ui.setWorld(world) : (ui.world = world);
     if (onboarding) onboarding.world = world;
-    window.__dbg.world = world;
-    window.__dbg.match = match;
+    if (window.__dbg) {
+      window.__dbg.world = world;
+      window.__dbg.match = match;
+    }
   }
   const ok = takeOverReplay(mySide);
   if (ok && world) {
@@ -1705,9 +1739,13 @@ game.takeOverReplay = takeOverReplay;
 game.getRewindTurningPointInfo = getRewindTurningPointInfo;
 game.rewindToTurningPoint = rewindToTurningPoint;
 
+const pendingLanTurns = [];
 lanLobby = setupLanLobby({
   onMatchStart: payload => { sound?.unlock?.(); startLanMatch(payload); },
-  onTurn: pkt => lockstep?.deliverTurn(pkt),
+  onTurn: pkt => {
+    if (lockstep) lockstep.deliverTurn(pkt);
+    else pendingLanTurns.push(pkt);
+  },
   onSyncStatus: info => {
     if (!info.ok && world) {
       world.messages.push({
@@ -2069,5 +2107,5 @@ function boot() {
   });
 }
 
-// 调试句柄（自动化测试/排查用）
-if (!game.started) window.__dbg = { world, game, camera, renderer, input, sound, ui, ai: null, commanders: [], match, lanLobby };
+// 调试句柄（V205: 联机锁步与非本地生产环境自动隐藏）
+if (!game.started) syncDebugHandle({ world, game, camera, renderer, input, sound, ui, ai: null, commanders: [], match, lanLobby });

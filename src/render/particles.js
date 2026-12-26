@@ -225,6 +225,7 @@ class Layer {
   constructor(scene, max, blending, map, renderOrder) {
     this.max = max;
     this.wi = 0; // 满载环形覆写指针
+    this.lastN = 0; // V204: 追踪上一帧活跃粒子数，空闲层跳过无效 GPU VBO 上传
     this.parts = [];
     this.pos = new Float32Array(max * 3);
     this.col = new Float32Array(max * 3);
@@ -339,7 +340,7 @@ export class Particles {
 
   reset() {
     for (const layer of this.layers) {
-      layer.parts.length = layer.wi = 0;
+      layer.parts.length = layer.wi = layer.lastN = 0;
       layer.geo.setDrawRange(0, 0);
     }
     for (const pool of [this.rings, this.decals, this.sprites]) {
@@ -675,11 +676,28 @@ export class Particles {
         n++;
       }
       geo.setDrawRange(0, n);
-      geo.attributes.position.needsUpdate = true;
-      geo.attributes.aColor.needsUpdate = true;
-      geo.attributes.aSize.needsUpdate = true;
-      geo.attributes.aAlpha.needsUpdate = true;
-      geo.attributes.aRot.needsUpdate = true;
+      // V204: 空闲粒子层零 GPU 上传，活跃粒子层仅按活跃段 n * itemSize 上传 VBO，削减百 KB/帧无效带宽
+      if (n > 0) {
+        const attrs = [
+          geo.attributes.position,
+          geo.attributes.aColor,
+          geo.attributes.aSize,
+          geo.attributes.aAlpha,
+          geo.attributes.aRot,
+        ];
+        for (const attr of attrs) {
+          const count = n * attr.itemSize;
+          if (typeof attr.clearUpdateRanges === 'function' && typeof attr.addUpdateRange === 'function') {
+            attr.clearUpdateRanges();
+            attr.addUpdateRange(0, count);
+          } else if (attr.updateRange) {
+            attr.updateRange.offset = 0;
+            attr.updateRange.count = count;
+          }
+          attr.needsUpdate = true;
+        }
+      }
+      layer.lastN = n;
     }
     // 冲击波环（羽化渐变渐隐）
     for (const r of this.rings) {

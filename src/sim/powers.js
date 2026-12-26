@@ -75,6 +75,7 @@ export function castPower(world, side, powerId, x, y) {
       const isTurret = e.kind === 'building' && !!e.weapon;
       if (!isVehicleOrAir && !isTurret) continue;
       e.stun = Math.max(e.stun || 0, power.stun);
+      e._stunAttacker = { side, dead: false, id: -1 };
       if (e.shield > 0) e.shield = 0;
       e.flash = 6;
       hits++;
@@ -259,6 +260,10 @@ function spawnSymmetricCrates(world) {
 export function applyCrateReward(world, picker, crate, forcedRoll = null) {
   const side = picker.side;
   let roll = forcedRoll;
+  if (roll === null && crate?.kind === 'credits' && (crate.amount || 0) > 0) {
+    // V203: 7:00 决战破局空投的定向高额资金箱必中资金奖励，避免被随机骰子吞掉
+    roll = 0;
+  }
   if (roll === null) {
     const r = world.rng();
     if (r < 0.08) roll = 4;       // 8% 经典红警彩蛋：全图卫星透视 18s
@@ -599,7 +604,7 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
         const px = t.x - u.x, py = t.y - u.y;
         const k = Math.max(0, Math.min(1, (px * dx + py * dy) / len2));
         if (Math.hypot(px - k * dx, py - k * dy) > spec.width) continue;
-        if (t.kind === 'unit') t.stun = Math.max(t.stun || 0, spec.stun);
+        if (t.kind === 'unit') { t.stun = Math.max(t.stun || 0, spec.stun); t._stunAttacker = u; }
         applyDamage(world, t, spec.dmg, 'energy', u);
         hits++;
       }
@@ -681,7 +686,7 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
         const d = dist(u.x, u.y, t.x, t.y);
         if (d > spec.radius) continue;
         if (world.hostile(side, t.side)) {
-          if (t.kind === 'unit') t.stun = Math.max(t.stun || 0, spec.stun);
+          if (t.kind === 'unit') { t.stun = Math.max(t.stun || 0, spec.stun); t._stunAttacker = u; }
           applyDamage(world, t, spec.dmg, 'energy', u, { noFlank: true, noCombo: true });
           world.fx.push({
             type: 'beam', side, x1: u.x, y1: u.y, x2: t.x, y2: t.y,
@@ -713,7 +718,7 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
         .slice(0, spec.targets);
       for (const t of foes) {
         if (t.dead) continue;
-        if (t.kind === 'unit') t.stun = Math.max(t.stun || 0, spec.stun);
+        if (t.kind === 'unit') { t.stun = Math.max(t.stun || 0, spec.stun); t._stunAttacker = u; }
         applyDamage(world, t, spec.dmg, 'energy', u, { noFlank: true });
         world.fx.push({
           type: 'beam', side, x1: u.x, y1: u.y, x2: t.x, y2: t.y,

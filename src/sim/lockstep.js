@@ -62,6 +62,7 @@ export function createLockstepController({
   localSide,
   sendTurn,
   onTakeover = null,
+  deferInitialFlush = false,
 }) {
   const world = match.world;
   const origIssue = world.issueCommand.bind(world);
@@ -106,11 +107,12 @@ export function createLockstepController({
     }
   }
 
-  // 开局立即先发第 LOCKSTEP_LEAD 回合空包，提前填满网络流水线
-  flushTurnIfDue(0);
+  // 开局立即先发第 LOCKSTEP_LEAD 回合空包（deferInitialFlush=true 时由调用方在绑定 lockstep 变量后再显式 flushInitial，消除 Turn-2 同步竞态）
+  if (!deferInitialFlush) flushTurnIfDue(0);
 
   return {
     localSide,
+    flushInitial() { flushTurnIfDue(0); },
     get currentTurn() { return Math.floor(world.tickCount / LOCKSTEP_TICKS); },
     get waiting() { return waitingTurn !== null; },
     get waitingTurn() { return waitingTurn; },

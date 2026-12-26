@@ -362,6 +362,40 @@ function addSpiralRibbon(group, p1, p2, turns, radius, tubeR, colorHex, phase, o
   group.add(mesh);
 }
 
+const _unitCylCache = new Map();
+const _unitTorusCache = new Map();
+let _ricochetNeedleGeo = null;
+const _beamZAxis = new THREE.Vector3(0, 0, 1);
+
+function getSharedUnitCylinder(segs = 6) {
+  let g = _unitCylCache.get(segs);
+  if (!g) {
+    g = new THREE.CylinderGeometry(1, 1, 1, segs, 1, true);
+    g.userData.shared = true;
+    _unitCylCache.set(segs, g);
+  }
+  return g;
+}
+
+function getSharedUnitTorus(tubeRatio, rSegs = 6, tSegs = 16) {
+  const key = `${tubeRatio.toFixed(3)}:${rSegs}:${tSegs}`;
+  let g = _unitTorusCache.get(key);
+  if (!g) {
+    g = new THREE.TorusGeometry(1, tubeRatio, rSegs, tSegs);
+    g.userData.shared = true;
+    _unitTorusCache.set(key, g);
+  }
+  return g;
+}
+
+function makeSharedBeamCyl(renderer, p1, p2, radius, segs, mat, baseO) {
+  const m = new THREE.Mesh(getSharedUnitCylinder(segs), mat);
+  m.scale.set(radius, 1, radius);
+  m.userData.baseO = baseO;
+  renderer.stretchBetween(m, p1, p2);
+  return m;
+}
+
 export function buildSignatureBeam(renderer, f, p1, p2, glowTex) {
   const beam = f.type === 'beam';
   const vfx = f.weapon ? getWeaponVfx(f.weapon) : null;
@@ -386,12 +420,8 @@ export function buildSignatureBeam(renderer, f, p1, p2, glowTex) {
       const coreMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.96 * alphaScale, blending: THREE.AdditiveBlending, depthWrite: false });
       const glowMat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.58 * alphaScale, blending: THREE.AdditiveBlending, depthWrite: false });
       for (let i = 0; i < points.length - 1; i++) {
-        const core = new THREE.Mesh(new THREE.CylinderGeometry(rCore, rCore, 1, 5, 1, true), coreMat);
-        core.userData.baseO = 0.96 * alphaScale;
-        renderer.stretchBetween(core, points[i], points[i + 1]);
-        const aura = new THREE.Mesh(new THREE.CylinderGeometry(rGlow, rGlow, 1, 6, 1, true), glowMat);
-        aura.userData.baseO = 0.58 * alphaScale;
-        renderer.stretchBetween(aura, points[i], points[i + 1]);
+        const core = makeSharedBeamCyl(renderer, points[i], points[i + 1], rCore, 5, coreMat, 0.96 * alphaScale);
+        const aura = makeSharedBeamCyl(renderer, points[i], points[i + 1], rGlow, 6, glowMat, 0.58 * alphaScale);
         g.add(core, aura);
       }
     };
@@ -428,18 +458,10 @@ export function buildSignatureBeam(renderer, f, p1, p2, glowTex) {
     stretched = true;
   } else if (style === 'prism') {
     // 光棱色散双螺旋彩虹折射束
-    const core = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.055, 0.055, 1, 6, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }),
-    );
-    core.userData.baseO = 1;
-    renderer.stretchBetween(core, p1, p2);
-    const outer = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.16, 0.16, 1, 6, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0xd4ff84, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false }),
-    );
-    outer.userData.baseO = 0.45;
-    renderer.stretchBetween(outer, p1, p2);
+    const core = makeSharedBeamCyl(renderer, p1, p2, 0.055, 6,
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }), 1);
+    const outer = makeSharedBeamCyl(renderer, p1, p2, 0.16, 6,
+      new THREE.MeshBasicMaterial({ color: 0xd4ff84, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false }), 0.45);
     g.add(core, outer);
     addSpiralRibbon(g, p1, p2, 2.5, 0.14, 0.022, 0xffe46b, 0, 0.86);
     addSpiralRibbon(g, p1, p2, 2.5, 0.14, 0.022, 0x52f4ff, Math.PI, 0.82);
@@ -448,27 +470,19 @@ export function buildSignatureBeam(renderer, f, p1, p2, glowTex) {
     stretched = true;
   } else if (style === 'aurora') {
     // 极光粒子束：白热粒子主轴 + 缠绕电离螺旋管 + 发射口加速环
-    const core = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.068, 0.068, 1, 8, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }),
-    );
-    core.userData.baseO = 1;
-    renderer.stretchBetween(core, p1, p2);
-    const sheath = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.20, 0.20, 1, 8, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0x3ef0ff, transparent: true, opacity: 0.50, blending: THREE.AdditiveBlending, depthWrite: false }),
-    );
-    sheath.userData.baseO = 0.50;
-    renderer.stretchBetween(sheath, p1, p2);
+    const core = makeSharedBeamCyl(renderer, p1, p2, 0.068, 8,
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }), 1);
+    const sheath = makeSharedBeamCyl(renderer, p1, p2, 0.20, 8,
+      new THREE.MeshBasicMaterial({ color: 0x3ef0ff, transparent: true, opacity: 0.50, blending: THREE.AdditiveBlending, depthWrite: false }), 0.50);
     g.add(core, sheath);
     addSpiralRibbon(g, p1, p2, 3.5, 0.18, 0.026, 0x72f8ff, 0.4, 0.85);
     const dir = p2.clone().sub(p1).normalize();
-    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+    const q = new THREE.Quaternion().setFromUnitVectors(_beamZAxis, dir);
+    const ringGeo = getSharedUnitTorus(0.10, 6, 16);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x8efaff, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false });
     for (const k of [0.12, 0.28]) {
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(0.24, 0.024, 6, 16),
-        new THREE.MeshBasicMaterial({ color: 0x8efaff, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false }),
-      );
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.scale.setScalar(0.24);
       ring.position.lerpVectors(p1, p2, k);
       ring.quaternion.copy(q);
       ring.userData.baseO = 0.82;
@@ -478,37 +492,25 @@ export function buildSignatureBeam(renderer, f, p1, p2, glowTex) {
     stretched = true;
   } else if (style === 'mirage') {
     // 幻影超高温热射炮：炽白针芯 + 宽琥珀热浪外鞘 + 炽烈火星迸溅
-    const core = new THREE.Mesh(
-      new THREE.CylinderGeometry(f.twin ? 0.064 : 0.046, f.twin ? 0.064 : 0.046, 1, 6, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0xfffce0, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }),
-    );
-    core.userData.baseO = 1;
-    renderer.stretchBetween(core, p1, p2);
-    const heat = new THREE.Mesh(
-      new THREE.CylinderGeometry(f.twin ? 0.26 : 0.19, f.twin ? 0.26 : 0.19, 1, 8, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0xffa838, transparent: true, opacity: 0.46, blending: THREE.AdditiveBlending, depthWrite: false }),
-    );
-    heat.userData.baseO = 0.46;
-    renderer.stretchBetween(heat, p1, p2);
+    const core = makeSharedBeamCyl(renderer, p1, p2, f.twin ? 0.064 : 0.046, 6,
+      new THREE.MeshBasicMaterial({ color: 0xfffce0, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }), 1);
+    const heat = makeSharedBeamCyl(renderer, p1, p2, f.twin ? 0.26 : 0.19, 8,
+      new THREE.MeshBasicMaterial({ color: 0xffa838, transparent: true, opacity: 0.46, blending: THREE.AdditiveBlending, depthWrite: false }), 0.46);
     g.add(core, heat);
     renderer.particles?.ring?.(f.x2, f.y2, 0.12, f.twin ? 1.35 : 0.9, 0xffcc62, 0.28);
     stretched = true;
   } else if (style === 'sniper') {
     // 幽灵反器材狙击枪：超音速高亮度穿甲流线 + 4 道沿途白色气动音爆冷凝环
-    const core = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.026, 0.026, 1, 6, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0xfff8d4, transparent: true, opacity: 0.96, blending: THREE.AdditiveBlending, depthWrite: false }),
-    );
-    core.userData.baseO = 0.96;
-    renderer.stretchBetween(core, p1, p2);
+    const core = makeSharedBeamCyl(renderer, p1, p2, 0.026, 6,
+      new THREE.MeshBasicMaterial({ color: 0xfff8d4, transparent: true, opacity: 0.96, blending: THREE.AdditiveBlending, depthWrite: false }), 0.96);
     g.add(core);
     const dir = p2.clone().sub(p1).normalize();
-    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+    const q = new THREE.Quaternion().setFromUnitVectors(_beamZAxis, dir);
+    const torusGeo = getSharedUnitTorus(0.095, 5, 14);
+    const torusMat = new THREE.MeshBasicMaterial({ color: 0xeef6ff, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false });
     for (let i = 1; i <= 4; i++) {
-      const r = new THREE.Mesh(
-        new THREE.TorusGeometry(0.11 + i * 0.025, 0.014, 5, 14),
-        new THREE.MeshBasicMaterial({ color: 0xeef6ff, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false }),
-      );
+      const r = new THREE.Mesh(torusGeo, torusMat);
+      r.scale.setScalar(0.11 + i * 0.025);
       r.position.lerpVectors(p1, p2, i * 0.20);
       r.quaternion.copy(q);
       r.userData.baseO = 0.65;
@@ -518,29 +520,22 @@ export function buildSignatureBeam(renderer, f, p1, p2, glowTex) {
   } else {
     // 激光塔 / 弧光双联束 / 常规步枪曳光弹
     const rCore = beam ? (f.twin ? 0.062 : 0.048) : 0.022;
-    const core = new THREE.Mesh(
-      new THREE.CylinderGeometry(rCore, rCore, 1, 6, 1, true),
-      new THREE.MeshBasicMaterial({ color: beam ? 0xffffff : (f.color || 0xffe9a8), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
-    );
-    core.userData.baseO = 1;
-    renderer.stretchBetween(core, p1, p2);
+    const core = makeSharedBeamCyl(renderer, p1, p2, rCore, 6,
+      new THREE.MeshBasicMaterial({ color: beam ? 0xffffff : (f.color || 0xffe9a8), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }), 1);
     g.add(core);
     if (beam) {
       const rGlow = f.twin ? 0.20 : 0.15;
-      const glow = new THREE.Mesh(
-        new THREE.CylinderGeometry(rGlow, rGlow, 1, 6, 1, true),
-        new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: f.twin ? 0.60 : 0.44, blending: THREE.AdditiveBlending, depthWrite: false }),
-      );
-      glow.userData.baseO = f.twin ? 0.60 : 0.44;
-      renderer.stretchBetween(glow, p1, p2);
+      const glow = makeSharedBeamCyl(renderer, p1, p2, rGlow, 6,
+        new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: f.twin ? 0.60 : 0.44, blending: THREE.AdditiveBlending, depthWrite: false }), f.twin ? 0.60 : 0.44);
       g.add(glow);
       if (style === 'laser') {
         const dir = p2.clone().sub(p1).normalize();
-        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+        const q = new THREE.Quaternion().setFromUnitVectors(_beamZAxis, dir);
         const focus = new THREE.Mesh(
-          new THREE.TorusGeometry(0.18, 0.018, 5, 14),
+          getSharedUnitTorus(0.10, 5, 14),
           new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false }),
         );
+        focus.scale.setScalar(0.18);
         focus.position.lerpVectors(p1, p2, 0.08);
         focus.quaternion.copy(q);
         focus.userData.baseO = 0.78;
@@ -986,12 +981,8 @@ export function buildEmpDomeAndTendrils(renderer, x, y, r) {
       const rad = (s / 4) * r * 0.92;
       const a = baseA + (Math.random() - 0.5) * 0.35;
       const next = new THREE.Vector3(Math.cos(a) * rad, 0.16 + Math.random() * 0.22, Math.sin(a) * rad);
-      const c = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1, 5, 1, true), coreMat);
-      c.userData.baseO = 0.92;
-      renderer.stretchBetween(c, prev, next);
-      const au = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 1, 5, 1, true), auraMat);
-      au.userData.baseO = 0.55;
-      renderer.stretchBetween(au, prev, next);
+      const c = makeSharedBeamCyl(renderer, prev, next, 0.022, 5, coreMat, 0.92);
+      const au = makeSharedBeamCyl(renderer, prev, next, 0.068, 5, auraMat, 0.55);
       g.add(c, au);
       prev = next;
     }
@@ -1083,15 +1074,17 @@ export function buildMaterialHitMesh(renderer, f) {
 
   // 1) 重甲跳弹：3 条锐利 3D 擦弹光针沿钝角掠射反弹（V201: 零游离原型材质泄漏）
   if (isRicochet) {
+    if (!_ricochetNeedleGeo) {
+      _ricochetNeedleGeo = new THREE.CylinderGeometry(0.012, 0.036, 1, 5, 1, true);
+      _ricochetNeedleGeo.userData.shared = true;
+    }
     const back = dir + Math.PI;
+    const needleMat = new THREE.MeshBasicMaterial({ color: 0xffdf78, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
     for (const [sign, len, lift] of [[1, 1.05, 0.42], [-1, 0.88, 0.32], [0.55, 0.72, 0.56]]) {
       const a = back + sign * 0.82;
       const p0 = new THREE.Vector3(0, 0, 0);
       const p1 = new THREE.Vector3(Math.cos(a) * len, lift, Math.sin(a) * len);
-      const needle = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.012, 0.036, 1, 5, 1, true),
-        new THREE.MeshBasicMaterial({ color: 0xffdf78, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }),
-      );
+      const needle = new THREE.Mesh(_ricochetNeedleGeo, needleMat);
       needle.userData.baseO = 0.95;
       renderer.stretchBetween(needle, p0, p1);
       g.add(needle);

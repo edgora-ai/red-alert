@@ -474,7 +474,10 @@ function fireOne(world, e, w, target, off = 0) {
         twin: e.type === 'falcon' || isAmbush || vet >= 2,
       });
     }
-    if (w.stun && target.kind === 'unit') target.stun = Math.max(target.stun || 0, w.stun); // V195: 磁暴麻痹取最大值，绝不缩短长 EMP 瘫痪
+    if (w.stun && target.kind === 'unit') {
+      target.stun = Math.max(target.stun || 0, w.stun); // V195: 磁暴麻痹取最大值，绝不缩短长 EMP 瘫痪
+      target._stunAttacker = e;
+    }
     if (w.clearGarrison > 0 && target.kind === 'building' && target.garrison?.length > 0 && world.hostile(e.side, target.side)) {
       clearGarrisonOccupants(world, target, w.clearGarrison, e, isFlame ? 'flame' : 'sniper');
     }
@@ -545,7 +548,10 @@ function chainArcs(world, e, w, first, dmg) {
       color: w.color ?? '#9fd8ff', ttl: 8, max: 8, jag: w.jag,
     });
     const d2 = dmg * Math.pow(w.chainFall ?? 0.6, i + 1);
-    if (w.stun) best.stun = Math.max(best.stun || 0, w.stun); // V195: 链式磁暴取最大值，绝不覆盖长 EMP 瘫痪
+    if (w.stun) {
+      best.stun = Math.max(best.stun || 0, w.stun); // V195: 链式磁暴取最大值，绝不覆盖长 EMP 瘫痪
+      best._stunAttacker = e;
+    }
     applyDamage(world, best, d2, w.dtype, e);
     from = best;
   }
@@ -695,7 +701,10 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
   // PR #22 肉鸽高压电磁过载塔（己方防御塔 +35% 伤害且附带 0.8s EMP 瘫痪）
   if (src?.kind === 'building' && src.side === 'player' && world.survivalMods?.towerEmp) {
     damage *= 1.35;
-    if (target.kind === 'unit' && !target.dead) target.stun = Math.max(target.stun || 0, 24);
+    if (target.kind === 'unit' && !target.dead) {
+      target.stun = Math.max(target.stun || 0, 24);
+      target._stunAttacker = src;
+    }
   }
   // M5 基洛夫与 V88 长剑巡航导弹车建筑克星（对建筑专属破阵倍率）
   const srcWep = src?.weapon ? WEAPONS[src.weapon] : null;
