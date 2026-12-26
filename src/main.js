@@ -8,7 +8,7 @@ import { archiveMissionOutcome, summarizeCampaignDossier } from './sim/campaignC
 import { deserializeMatch, saveSnapshotToStorage, loadSnapshotFromStorage, clearSavedSnapshot } from './sim/snapshot.js';
 import {
   attachReplayRecorder, createReplayPlayer, encodeReplayCode, decodeReplayCode,
-  loadReplayLibrary, saveReplayToLibrary, deleteReplayFromLibrary,
+  loadReplayLibrary, saveReplayToLibrary, deleteReplayFromLibrary, extractReplayHighlights,
 } from './sim/replay.js';
 import { createLockstepController } from './sim/lockstep.js';
 import { getDailyChallenge } from './sim/daily.js';
@@ -1074,6 +1074,7 @@ function switchLanguage(nextLang = null, audition = false) {
   if (careerDialog?.open) renderCareerDialog();
   if (keybindDialog?.open) renderKeybindGrid();
   if (document.getElementById('replayDialog')?.open) renderReplayDialog();
+  if (replayPlayer) renderReplayMarkers(replayPlayer.replay);
   if (document.getElementById('lanDialog')?.open) lanLobby?.refresh?.();
   updateRules();
   ui?.refreshLanguage?.();
@@ -1167,6 +1168,37 @@ async function copyReplayShareCode(replay, feedbackEl = null) {
   return true;
 }
 
+function renderReplayMarkers(replay) {
+  const host = document.getElementById('rpMarkers');
+  if (!host) return;
+  const markers = extractReplayHighlights(replay);
+  const en = isEn();
+  host.innerHTML = markers.map((m, i) =>
+    `<button type="button" class="rp-marker kind-${m.kind}" data-idx="${i}" data-tick="${m.tick}" style="left:${m.pct}%" title="${m.icon} ${en ? m.labelEn : m.labelZh} (${m.clock})"></button>`,
+  ).join('');
+  for (const btn of host.querySelectorAll('.rp-marker[data-tick]')) {
+    btn.onclick = () => {
+      if (!replayPlayer) return;
+      const targetTick = Number(btn.dataset.tick);
+      const prevWorld = replayPlayer.world;
+      replayPlayer.seekToTick(targetTick);
+      if (replayPlayer.world !== prevWorld) {
+        match = replayPlayer.match;
+        world = replayPlayer.world;
+        game.world = world;
+        renderer?.setWorld(world);
+        minimap?.setWorld(world);
+        if (input) input.world = world;
+        if (ui) ui.world = world;
+        window.__dbg.world = world;
+        window.__dbg.match = match;
+      }
+      syncReplayBar();
+      sound?.play?.({ type: 'select' });
+    };
+  }
+}
+
 function syncReplayBar() {
   if (!replayPlayer) return;
   const cur = replayPlayer.world.tickCount;
@@ -1175,6 +1207,8 @@ function syncReplayBar() {
   if (rpClock) rpClock.textContent = `${fmtTickClock(cur)} / ${fmtTickClock(end)}`;
   if (rpPlayBtn) rpPlayBtn.textContent = game.paused ? '▶' : 'Ⅱ';
   if (rpSpeedBtn) rpSpeedBtn.textContent = `${REPLAY_SPEEDS[replaySpeedIdx]}×`;
+  const tkBtn = document.getElementById('rpTakeoverBtn');
+  if (tkBtn) tkBtn.disabled = !!replayPlayer.world.winner;
 }
 
 function startReplay(replay) {
@@ -1193,7 +1227,49 @@ function startReplay(replay) {
   replayDialog?.close?.();
   document.getElementById('overlay')?.classList.add('hidden');
   bindWorldSubsystems(player.match, { mission, modeKey: cfg.modeKey, isReplay: true });
+  renderReplayMarkers(replay);
   syncReplayBar();
+  return true;
+}
+
+function takeOverReplay(preferredSide = null) {
+  if (!replayPlayer || !world || world.winner) return false;
+  const pickedSide = preferredSide || world.observerVision || null;
+  const res = replayPlayer.takeCommand(pickedSide);
+  if (!res) return false;
+  replayPlayer = null;
+  lastFinishedReplay = null;
+  match = res.match;
+  world = res.world;
+  game.world = world;
+  game.paused = false;
+  game.selection = new Set();
+  game.userPlay = true;
+  replayRecorder = attachReplayRecorder(match, res.replayConfig, {
+    seedCommands: res.priorCommands,
+    seedTakeovers: res.priorTakeovers,
+  });
+  const rpBar = document.getElementById('replayBar');
+  if (rpBar) rpBar.hidden = true;
+  document.body.classList.remove('observing');
+  if (renderer) renderer.lastFogTick = -1;
+  minimap?.setWorld?.(world);
+  const modeKey = res.replayConfig?.modeKey || 'classic';
+  const mission = res.replayConfig?.mission ? CAMPAIGN_MISSIONS[res.replayConfig.mission] : null;
+  ui?.setDiffBadgeContext?.({
+    modeKey,
+    isReplay: false,
+    isLan: false,
+    roomCode: null,
+    mission,
+    seatsLabel: describeSeats(world.seats),
+  });
+  ui?.refreshLanguage?.();
+  const home = world.buildingsOf(res.side)[0] || world.unitsOf(res.side)[0];
+  if (home) { camera.x = home.x; camera.y = home.y; game.userCam = true; }
+  drama?.consumeEvents?.(world.events, world);
+  sound?.play?.({ type: 'ready', kind: 'building' });
+  window.__dbg = { ...window.__dbg, world, match, replayPlayer: null };
   return true;
 }
 
@@ -1281,9 +1357,11 @@ document.getElementById('rpActionBtn')?.addEventListener('click', () => {
   const pick = hot[0] || world.unitsOf('enemy')[0] || world.unitsOf('player')[0];
   if (pick) { camera.x = pick.x; camera.y = pick.y; game.userCam = true; }
 });
+document.getElementById('rpTakeoverBtn')?.addEventListener('click', () => { takeOverReplay(); });
 document.getElementById('rpCopyBtn')?.addEventListener('click', () => { if (replayPlayer) copyReplayShareCode(replayPlayer.replay); });
 document.getElementById('rpExitBtn')?.addEventListener('click', () => location.assign(location.pathname));
 game.startReplay = startReplay;
+game.takeOverReplay = takeOverReplay;
 
 lanLobby = setupLanLobby({
   onMatchStart: payload => { sound?.unlock?.(); startLanMatch(payload); },

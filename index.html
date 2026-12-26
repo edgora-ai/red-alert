@@ -506,9 +506,13 @@ window.addEventListener('error', () => {
         <span id="rpBadge" class="rp-live">● REPLAY</span>
         <button id="rpPlayBtn" type="button" title="播放 / 暂停">Ⅱ</button>
         <button id="rpSpeedBtn" type="button" title="切换回放倍速">1×</button>
-        <input id="rpScrub" type="range" min="0" max="1000" value="0" aria-label="回放时间轴">
+        <div class="rp-scrub-wrap">
+          <div id="rpMarkers" class="rp-markers" aria-hidden="true"></div>
+          <input id="rpScrub" type="range" min="0" max="1000" value="0" aria-label="回放时间轴">
+        </div>
         <span id="rpClock" class="rp-clock">00:00 / 00:00</span>
         <button id="rpActionBtn" type="button">⚔ 跳至激战</button>
+        <button id="rpTakeoverBtn" type="button" class="rp-takeover" title="从当前时间点直接接管实战指挥，改写战局结局！">⚡ 接管实战</button>
         <button id="rpCopyBtn" type="button">📋 分享码</button>
         <button id="rpExitBtn" type="button" class="rp-exit">退出回放</button>
       </div>

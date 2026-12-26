@@ -774,6 +774,8 @@ export function translateZhToEn(text) {
   if (mAirSpot) return `⚠ Hostile ${enItemByZh(mAirSpot[1])} detected! Deploy anti-air defenses!`;
   const mRemnant = text.match(/^📍 敌军残部位置已标定（小地图红圈），(.+)！$/);
   if (mRemnant) return `📍 Remaining hostile remnants marked on minimap — finish them off!`;
+  const mTakeover = text.match(/^⚡ 已在 (\d{2}:\d{2}) 接管战局实时指挥权！$/);
+  if (mTakeover) return `⚡ Live command taken over at ${mTakeover[1]} — rewrite the battle!`;
   const mFogTurret = text.match(/^⚠ 目标区域疑似有 (\d+) 座敌方防御塔/);
   if (mFogTurret) return `⚠ Intel: ~${mFogTurret[1]} hostile turrets near target (in Fog)`;
   if (text.includes('我方部队遭到攻击')) return 'Warning: Our forces are under attack!';

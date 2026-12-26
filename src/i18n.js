@@ -64,6 +64,7 @@ export const I18N = {
     copyReplayBtn: '📋 复制录像码',
     exportPosterBtn: '📸 导出战报图',
     rpActionBtn: '⚔ 跳至激战',
+    rpTakeoverBtn: '⚡ 接管实战',
     rpCopyBtn: '📋 分享码',
     rpExitBtn: '退出回放',
     nextWaveBtn: '⚡ 立即召波 +$250',
@@ -265,6 +266,7 @@ export const I18N = {
     copyReplayBtn: '📋 COPY CODE',
     exportPosterBtn: '📸 EXPORT PNG',
     rpActionBtn: '⚔ ACTION',
+    rpTakeoverBtn: '⚡ TAKE COMMAND',
     rpCopyBtn: '📋 SHARE',
     rpExitBtn: 'EXIT',
     nextWaveBtn: '⚡ NEXT WAVE +$250',
@@ -747,6 +749,7 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setText(doc.getElementById('prologueSpotTitle'), d.prologueSpotTitle);
   setText(doc.getElementById('prologueSpotGo'), d.prologueSpotGo);
   setText(doc.getElementById('rpActionBtn'), d.rpActionBtn);
+  setText(doc.getElementById('rpTakeoverBtn'), d.rpTakeoverBtn);
   setText(doc.getElementById('rpCopyBtn'), d.rpCopyBtn);
   setText(doc.getElementById('rpExitBtn'), d.rpExitBtn);
   setText(doc.getElementById('nextWaveBtn'), d.nextWaveBtn);
@@ -853,6 +856,7 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setTitle('quickBuild', '在建造厂附近自动选址，也可以直接点地图手动放置', 'Auto-deploy ready structure near Yard, or click terrain manually');
   setTitle('rpPlayBtn', '播放 / 暂停', 'Play / Pause');
   setTitle('rpSpeedBtn', '切换回放倍速', 'Cycle Replay Speed');
+  setTitle('rpTakeoverBtn', '从当前时间点直接接管实战指挥，改写战局结局！', 'Take live command from this exact replay timestamp and rewrite the battle!');
   setTitle('dockProToggle', '展开 / 收起高阶微操按钮（倒车 / 烟幕 / 散兵 / 巡逻 · 快捷键始终可用）', 'Expand / Collapse Pro Micro Buttons (Reverse / Smoke / Scatter / Patrol)');
   setTitle('unitSkillBtn', '终极单位主动大招 (W)', 'Hero / Flagship Active Ultimate (W)');
   setTitle('powerBtn0', '指挥官支援技能 1 (F2)', 'Commander Support Power 1 (F2)');
