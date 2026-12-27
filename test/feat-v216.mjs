@@ -41,10 +41,10 @@ test('V216: diegetic 3D Superweapon charge spires obey Fog-of-War, trigger withi
 
   // Renderer checks: shared spire geometries, reset hiding, and high-ground groundY on damaged building/tank smoke
   const renSrc = fs.readFileSync('src/render/renderer.js', 'utf8');
-  const esSrc = fs.readFileSync('src/render/entitySync.js', 'utf8');
+  const animSrc = fs.readFileSync('src/render/entityAnimation.js', 'utf8');
   const bfSrc = fs.readFileSync('src/render/battlefieldOverlays.js', 'utf8');
   assert.match(renSrc, /syncSuperChargeSpires\(w\)/);
   assert.match(bfSrc, /getOverlayGeos\(renderer, 'superSpire'\)/);
   assert.match(renSrc, /if \(this\.superSpirePool\) for \(const item of this\.superSpirePool\) item\.g\.visible = false;/);
-  assert.match(esSrc, /y: groundY \+ rec\.topY \* 0\.8/);
+  assert.match(animSrc, /y: groundY \+ rec\.topY \* 0\.8/);
 });

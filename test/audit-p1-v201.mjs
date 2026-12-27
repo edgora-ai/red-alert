@@ -82,6 +82,7 @@ test('V201-3: renderer 子系统惰性实例化 buildDeco、统一 bldOffline �
   const rSrc = fs.readFileSync(new URL('../src/render/renderer.js', import.meta.url), 'utf8');
   const scSrc = fs.readFileSync(new URL('../src/render/worldScenery.js', import.meta.url), 'utf8');
   const esSrc = fs.readFileSync(new URL('../src/render/entitySync.js', import.meta.url), 'utf8');
+  const animSrc = fs.readFileSync(new URL('../src/render/entityAnimation.js', import.meta.url), 'utf8');
   const bfSrc = fs.readFileSync(new URL('../src/render/battlefieldOverlays.js', import.meta.url), 'utf8');
   const hudSrc = fs.readFileSync(new URL('../src/render/entityHud.js', import.meta.url), 'utf8');
   assert.ok(scSrc.includes("inst(() => makeCrate()"), 'buildDeco 须采用惰性工厂函数避免未使用道具分配泄漏');
@@ -91,6 +92,6 @@ test('V201-3: renderer 子系统惰性实例化 buildDeco、统一 bldOffline �
   assert.ok(esSrc.includes('ren.spawnStunArc(e.x, e.y, groundY + 0.25)'), 'EMP 电弧贴合高地 groundY');
   assert.ok(bfSrc.includes('m.position.set(z.x, zGy + 0.06, z.y)'), '扫描/火海/核辐射区圆环贴合高地 groundY');
   assert.ok(rSrc.includes('if (this.hoverRangeRing) this.hoverRangeRing.visible = false;'), 'setWorld 换局必须隐藏残留 hoverRangeRing');
-  assert.ok(esSrc.includes('const invCosPitch = 1.68;'), '3D 头顶 Sprite 垂直堆叠须包含俯视角投影补偿防斜视角重叠');
+  assert.ok(animSrc.includes('const invCosPitch = 1.68;'), '3D 头顶 Sprite 垂直堆叠须包含俯视角投影补偿防斜视角重叠');
   assert.ok(hudSrc.includes('const STATUS_CV_W = 512;'), '多状态 3D 微章固定 512px 宽画布防右侧裁切与 WebGL2 texStorage2D 残影');
 });
