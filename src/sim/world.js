@@ -17,7 +17,7 @@ import {
 } from './tricks.js';
 import { initRift, updateRift, castRiftSkill, rallyRift, onRiftKill, pickRiftModule } from './rift.js';
 import { initPowers, castPower, castHeroSkill, updatePowersAndCrates } from './powers.js';
-import { initMines, deployMinefield, updateMines, MINE_RULES } from './mines.js';
+import { initMines, deployMinefield, updateMines, isMineDetectedBySide, MINE_RULES } from './mines.js';
 import { initRewards, onRewardKill, addSurge, triggerSurge, pickTacticalChoice, tickRewards } from './rewards.js';
 import { castDoctrineProtocol, tickDoctrineProtocols } from './doctrines.js';
 import { onSurvivalKill } from './survival.js';
@@ -2498,7 +2498,8 @@ export class World {
       }
       return;
     }
-    // 待命工程师被动伴随焊修：自动抢修 3.6 格内血量比例最低的受损友军地面载具
+    // 待命工程师被动伴随焊修：优先抢修 3.6 格内血量比例最低的受损友军地面载具；
+    // V283 扩展：无伤车时自动免费焊修 3.2 格内受损友军建筑/炮塔，并主动前往 5.5 格内已侦测敌雷安全排雷（严守迷雾绝不透视未侦测地雷）
     if ((!u.order || u.order.type === 'idle') && !u.path && this.tickCount % 6 === 0) {
       let best = null, bestRatio = 0.999;
       for (const t of this.entities.values()) {
@@ -2517,6 +2518,43 @@ export class World {
         this.fx.push({ type: 'weldArc', x1: u.x, y1: u.y, x2: best.x, y2: best.y, side: u.side, ttl: 6, max: 6 });
         if (this.tickCount % 24 === 0) {
           this.events.push({ type: 'weld', x: best.x, y: best.y, heal: 19, side: u.side });
+        }
+        return;
+      }
+      // V283 Priority 2: 伴随焊修 3.2 格内受损友军建筑/防线炮塔（免费前线维护，星际 SCV/红警经典质感）
+      let bestBld = null, bestBldRatio = 0.999;
+      for (const b of this.entities.values()) {
+        if (b.dead || b.kind !== 'building' || !this.allied(u.side, b.side)) continue;
+        if (b.hp >= b.maxHp - 1) continue;
+        if (this.distToBuilding(u, b) > 3.2) continue;
+        const ratio = b.hp / b.maxHp;
+        if (ratio < bestBldRatio || (ratio === bestBldRatio && bestBld && b.id < bestBld.id)) {
+          bestBldRatio = ratio; bestBld = b;
+        }
+      }
+      if (bestBld) {
+        u.dir = Math.atan2(bestBld.y - u.y, bestBld.x - u.x);
+        const heal = Math.min((18 / TICK_RATE) * 6, bestBld.maxHp - bestBld.hp);
+        bestBld.hp += heal;
+        this.fx.push({ type: 'weldArc', x1: u.x, y1: u.y, x2: bestBld.x, y2: bestBld.y, side: u.side, ttl: 6, max: 6 });
+        if (this.tickCount % 24 === 0) {
+          this.events.push({ type: 'weld', x: bestBld.x, y: bestBld.y, heal: 14, side: u.side });
+        }
+        return;
+      }
+      // V283 Priority 3: 自动扫除 5.5 格内已侦测的敌方潜伏地雷（绝不穿雾偷看未侦测地雷）
+      if (this.mines?.length) {
+        let bestMine = null, bestMineD = 5.55;
+        for (const m of this.mines) {
+          if (m.arm > 0 || !this.hostile(u.side, m.side)) continue;
+          const d = dist(u.x, u.y, m.x, m.y);
+          if (d <= MINE_RULES.disarmRadius || d >= bestMineD) continue;
+          if (!isMineDetectedBySide(this, m, u.side)) continue;
+          bestMineD = d;
+          bestMine = m;
+        }
+        if (bestMine) {
+          this.setPath(u, bestMine.x, bestMine.y);
         }
       }
     }
