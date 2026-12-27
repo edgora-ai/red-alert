@@ -46,6 +46,16 @@ export function createReplayRecorder(world, config = {}, {
       }
       return ok;
     });
+  } else if (typeof world.issueCommand === 'function') {
+    const origIssue = world.issueCommand.bind(world);
+    world.issueCommand = (side, cmd) => {
+      const ok = origIssue(side, cmd);
+      if (active && ok !== false && cmd && shouldRecord(world, side, cmd)) {
+        commands.push([world.tickCount, side, clonePlain(cmd)]);
+      }
+      return ok;
+    };
+    unsub = () => { world.issueCommand = origIssue; };
   }
 
   return {
@@ -72,7 +82,12 @@ export function createReplayRecorder(world, config = {}, {
 /**
  * Deterministic replay playback & random-access seek controller for any SimWorld factory.
  */
-export function createReplayPlayerCore(replay, { createWorld, tickWorld = null } = {}) {
+export function createReplayPlayerCore(replay, {
+  createWorld,
+  tickWorld = null,
+  onReset = null,
+  onBeforeCommands = null,
+} = {}) {
   if (!replay || !replay.config || !Array.isArray(replay.commands) || typeof createWorld !== 'function') {
     return null;
   }
@@ -84,28 +99,38 @@ export function createReplayPlayerCore(replay, { createWorld, tickWorld = null }
   function reset() {
     world = createWorld(clonePlain(replay.config));
     cmdIdx = 0;
+    onReset?.(world);
     return world;
   }
 
   reset();
 
-  function step() {
-    if (!world || world.winner || (world.tickCount >= endTick && cmdIdx >= cmds.length)) return false;
+  function dispatchDue() {
+    onBeforeCommands?.(world);
     while (cmdIdx < cmds.length && cmds[cmdIdx][0] <= world.tickCount) {
       const [, side, cmd] = cmds[cmdIdx++];
       world.issueCommand(side, clonePlain(cmd));
     }
+  }
+
+  function step({ onAfterTick = null } = {}) {
+    if (!world || world.winner || (world.tickCount >= endTick && cmdIdx >= cmds.length)) return false;
+    dispatchDue();
     if (tickWorld) tickWorld(world);
     else world.tick();
+    onAfterTick?.(world);
     return !world.winner && (world.tickCount < endTick || cmdIdx < cmds.length);
   }
 
-  function seekToTick(targetTick) {
-    const goal = Math.max(0, Math.min(endTick, targetTick | 0));
+  function seekToTick(targetTick, { onAfterTick = null } = {}) {
+    const goal = Math.max(0, Math.min(endTick, Math.floor(targetTick)));
     if (!world || goal < world.tickCount) reset();
     let guard = goal - world.tickCount + 4;
-    while (world.tickCount < goal && guard-- > 0) {
-      if (!step()) break;
+    while (world.tickCount < goal && !world.winner && guard-- > 0) {
+      dispatchDue();
+      if (tickWorld) tickWorld(world);
+      else world.tick();
+      onAfterTick?.(world, goal);
     }
     return world;
   }

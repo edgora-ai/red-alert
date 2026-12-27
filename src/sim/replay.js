@@ -2,7 +2,8 @@
 // 基于 seed + 初始配置 + 真人指令流（每局仅 1~6 KB），100% 比特级复现整局战斗，支持任意时间轴跳转、0.5×~8× 倍速与 FW1: 分享码导入导出。
 
 import { GAME_MODES, TICK_RATE } from '../config.js';
-import { encodeBase64Url as toBase64Url, decodeBase64Url as fromBase64Url } from '../engine/replayCore.js';
+import { createReplayRecorder, createReplayPlayerCore, encodeBase64Url as toBase64Url, decodeBase64Url as fromBase64Url } from '../engine/replayCore.js';
+import { createStorageAdapter } from '../platform/storage.js';
 import { createMatch } from './match.js';
 import { Commander } from './ai.js';
 
@@ -56,51 +57,35 @@ export function attachReplayRecorder(match, config = {}, { seedCommands = null, 
     campaignProfile: (config.campaignProfile || w.campaignProfile)
       ? clonePlain(config.campaignProfile || w.campaignProfile) : null,
   };
-  const commands = Array.isArray(seedCommands) ? clonePlain(seedCommands) : [];
   const takeovers = Array.isArray(seedTakeovers) ? clonePlain(seedTakeovers) : [];
   let active = true;
-  let unsubCmd = null;
-
-  if (w.commands?.use) {
-    unsubCmd = w.commands.use((world, side, cmd, next) => {
-      const ok = next();
-      if (active && ok !== false && world.isHumanSeat(side) && cmd) {
-        commands.push([world.tickCount, side, clonePlain(cmd)]);
-      }
-      return ok;
-    });
-  } else {
-    const origIssue = w.issueCommand.bind(w);
-    w.issueCommand = (side, cmd) => {
-      const ok = origIssue(side, cmd);
-      if (active && ok !== false && w.isHumanSeat(side) && cmd) {
-        commands.push([w.tickCount, side, clonePlain(cmd)]);
-      }
-      return ok;
-    };
-  }
+  const coreRec = createReplayRecorder(w, cfg, {
+    shouldRecord: (world, side) => world.isHumanSeat(side),
+    seedCommands,
+  });
 
   return {
     config: cfg,
-    commands,
+    commands: coreRec.commands,
     takeovers,
     recordTakeover(side) {
       if (active && side) takeovers.push([w.tickCount, side]);
     },
-    stop() { active = false; unsubCmd?.(); unsubCmd = null; },
+    stop() { active = false; coreRec.stop(); },
     finalize() {
+      const base = coreRec.finalize();
       const label = w.dailyChallenge
         ? `每日挑战 ${w.dailyChallenge.dateKey}`
         : w.campaignState
           ? `${w.campaignState.act}《${w.campaignState.name}》`
           : (GAME_MODES[modeKey]?.name || '战区对抗');
-      const endTick = Math.max(w.tickCount, commands.length ? commands[commands.length - 1][0] + 1 : 0);
+      const endTick = base.endTick;
       return {
         v: REPLAY_VERSION,
         id: `rp_${cfg.seed}_${Date.now().toString(36)}`,
         recordedAt: Date.now(),
-        config: clonePlain(cfg),
-        commands: clonePlain(commands),
+        config: base.config,
+        commands: base.commands,
         ...(takeovers.length ? { takeovers: clonePlain(takeovers) } : {}),
         endTick,
         meta: {
@@ -114,7 +99,7 @@ export function attachReplayRecorder(match, config = {}, { seedCommands = null, 
           kills: w.stats?.[w.localSide]?.kills || 0,
           lost: w.stats?.[w.localSide]?.lost || 0,
           wave: w.survivalState?.wavesCleared || 0,
-          cmdCount: commands.length,
+          cmdCount: base.commands.length,
         },
       };
     },
@@ -164,32 +149,30 @@ export function decodeReplayCode(code) {
   }
 }
 
-export function loadReplayLibrary(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
-  if (!storage) return [];
-  try {
-    const list = JSON.parse(storage.getItem(REPLAY_STORAGE_KEY) || '[]');
-    return Array.isArray(list) ? list.filter(r => r && r.v === REPLAY_VERSION && r.config && Array.isArray(r.commands)) : [];
-  } catch {
-    return [];
-  }
+export function loadReplayLibrary(storage = undefined) {
+  const store = createStorageAdapter({ backend: storage });
+  if (!store.available) return [];
+  const list = store.getJson(REPLAY_STORAGE_KEY, []);
+  return Array.isArray(list) ? list.filter(r => r && r.v === REPLAY_VERSION && r.config && Array.isArray(r.commands)) : [];
 }
 
-export function saveReplayToLibrary(replay, storage = typeof localStorage !== 'undefined' ? localStorage : null) {
-  if (!replay || replay.v !== REPLAY_VERSION || !storage) return [];
+export function saveReplayToLibrary(replay, storage = undefined) {
+  const store = createStorageAdapter({ backend: storage });
+  if (!replay || replay.v !== REPLAY_VERSION || !store.available) return [];
   const prev = loadReplayLibrary(storage).filter(r => r.id !== replay.id);
   const next = [replay, ...prev].slice(0, MAX_STORED_REPLAYS);
-  try {
-    storage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(next));
-  } catch { /* 配额超限时退避只留 2 条 */
-    try { storage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(next.slice(0, 2))); } catch { /* ignore */ }
+  if (!store.setJson(REPLAY_STORAGE_KEY, next)) {
+    // 配额超限时退避只留 2 条
+    store.setJson(REPLAY_STORAGE_KEY, next.slice(0, 2));
   }
   return next;
 }
 
-export function deleteReplayFromLibrary(id, storage = typeof localStorage !== 'undefined' ? localStorage : null) {
-  if (!storage) return [];
+export function deleteReplayFromLibrary(id, storage = undefined) {
+  const store = createStorageAdapter({ backend: storage });
+  if (!store.available) return [];
   const next = loadReplayLibrary(storage).filter(r => r.id !== id);
-  try { storage.setItem(REPLAY_STORAGE_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+  store.setJson(REPLAY_STORAGE_KEY, next);
   return next;
 }
 
@@ -292,11 +275,10 @@ export function createReplayPlayer(replay) {
     return match;
   };
 
-  let match = buildFresh();
-  let cursor = 0;
+  let match = null;
   let tkCursor = 0;
 
-  const dispatchDue = () => {
+  const dispatchTakeovers = () => {
     const t = match.world.tickCount;
     while (tkCursor < tkvs.length && tkvs[tkCursor][0] <= t) {
       const [, swSide, swRole = 'ai'] = tkvs[tkCursor++];
@@ -314,18 +296,28 @@ export function createReplayPlayer(replay) {
         }
       }
     }
-    while (cursor < cmds.length && cmds[cursor][0] <= t) {
-      const [, side, cmd] = cmds[cursor++];
-      match.world.issueCommand(side, cmd);
-    }
   };
+
+  const core = createReplayPlayerCore(
+    { ...replay, commands: cmds, endTick: Math.max(1, replay.endTick || 1) },
+    {
+      createWorld: () => {
+        match = buildFresh();
+        tkCursor = 0;
+        return match.world;
+      },
+      onBeforeCommands: dispatchTakeovers,
+      tickWorld: () => match.tick(),
+    },
+  );
+  if (!core) return null;
 
   const player = {
     replay,
     get match() { return match; },
     get world() { return match.world; },
-    get endTick() { return Math.max(1, replay.endTick || 1); },
-    get cursor() { return cursor; },
+    get endTick() { return core.endTick; },
+    get cursor() { return core.cursor; },
     isFinished() {
       return !!match.world.winner || match.world.tickCount >= this.endTick;
     },
@@ -334,27 +326,20 @@ export function createReplayPlayer(replay) {
     },
     step() {
       if (this.isFinished()) return false;
-      dispatchDue();
-      match.tick();
+      core.step();
       return true;
     },
     // 支持时间轴任意位置快进/回退跳转（回退时从 0 tick 极速重演至目标帧）
     seekToTick(targetTick) {
-      const goal = Math.max(0, Math.min(this.endTick, Math.floor(targetTick)));
-      if (goal < match.world.tickCount) {
-        match = buildFresh();
-        cursor = 0;
-        tkCursor = 0;
-      }
-      while (match.world.tickCount < goal && !match.world.winner) {
-        dispatchDue();
-        match.tick();
-        // 快进途中静音清理事件与粒子，只保留最后 1 帧表现
-        if (match.world.tickCount < goal - 1) {
-          match.world.events.length = 0;
-          match.world.fx.length = 0;
-        }
-      }
+      core.seekToTick(targetTick, {
+        onAfterTick: (w, goal) => {
+          // 快进途中静音清理事件与粒子，只保留最后 1 帧表现
+          if (w.tickCount < goal - 1) {
+            w.events.length = 0;
+            w.fx.length = 0;
+          }
+        },
+      });
       return match;
     },
     // V107 经典 RTS「录像中途接管实战」(Take Command)：从当前回放帧无缝切回实时操控，保留完整时间线！
@@ -420,7 +405,7 @@ export function createReplayPlayer(replay) {
         world: w,
         side: targetSide,
         replayConfig: takeoverConfig,
-        priorCommands: clonePlain(cmds.slice(0, cursor)),
+        priorCommands: clonePlain(cmds.slice(0, core.cursor)),
         priorTakeovers: nextTakeovers,
       };
     },

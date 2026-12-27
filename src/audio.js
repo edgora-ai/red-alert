@@ -11,6 +11,7 @@ import { VOICE_CLIPS } from './voiceCatalog.js';
 import { SFX_CLIPS, PREWARM_SFX_IDS } from './sfxCatalog.js';
 import { WEAPON_SOUND_KEYS, MUSIC_THEMES, BIOME_REVERB } from './data/audioCatalog.js';
 import { createRedAlertAudioRegistry } from './data/audioEventRules.js';
+import { createStorageAdapter } from './platform/storage.js';
 import * as synth from './audioSynth.js';
 
 export { WEAPON_SOUND_KEYS, MUSIC_THEMES };
@@ -119,8 +120,10 @@ export class Sound {
   constructor() {
     this.ctx = null;
     this.last = {};
+    this.storage = createStorageAdapter();
     this.settings = { sfx: 0.9, music: 0.45, muted: false };
-    try { Object.assign(this.settings, JSON.parse(localStorage.getItem(LS_KEY) || '{}')); } catch { /* 忽略坏档 */ }
+    const saved = this.storage.getJson(LS_KEY, null);
+    if (saved && typeof saved === 'object') Object.assign(this.settings, saved);
     this.heat = 0;        // 平滑后的战斗烈度 0~1（驱动配乐分层与生态退让）
     this.eventHeat = 0;
     this.step = 0;
@@ -527,7 +530,7 @@ export class Sound {
 
   applyVolumes() {
     // V202: 即使 AudioContext 尚未解锁（静音启动），也先持久化音量/静音设置并立即中止降级 TTS 与活动语音
-    try { localStorage.setItem(LS_KEY, JSON.stringify(this.settings)); } catch { /* 隐私模式 */ }
+    this.storage.setJson(LS_KEY, this.settings);
     if (this.settings.muted) {
       try { if (typeof window !== 'undefined') window.speechSynthesis?.cancel?.(); } catch { /* ignore */ }
       this._stopActiveVoice();

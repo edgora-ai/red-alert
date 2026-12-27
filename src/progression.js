@@ -2,6 +2,7 @@
 
 import { COMMANDER_TALENTS, TALENT_MAP, sanitizeTalents, talentUpgradeCost, totalSpentMerit } from './sim/talents.js';
 import { CAMPAIGN_PROFILE_KEY, createEmptyCampaignProfile } from './sim/campaignCarry.js';
+import { createStorageAdapter } from './platform/storage.js';
 
 const STORAGE_KEY = 'fw-career-v1';
 const RANK_ORDER = { S: 4, A: 3, B: 2, C: 1 };
@@ -43,11 +44,12 @@ function defaultCareer() {
 }
 
 export function loadCareer(storage = null) {
-  const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  const store = createStorageAdapter({ backend: storage ?? undefined });
   const base = defaultCareer();
-  if (!store) return base;
+  if (!store.available) return base;
+  const raw = store.getJson(STORAGE_KEY, null);
+  if (!raw || typeof raw !== 'object') return base;
   try {
-    const raw = JSON.parse(store.getItem(STORAGE_KEY) || '{}');
     const dailyRecords = {};
     if (raw.dailyRecords && typeof raw.dailyRecords === 'object') {
       for (const [k, v] of Object.entries(raw.dailyRecords)) {
@@ -132,13 +134,7 @@ export function resetTalents(storage = null) {
 export { COMMANDER_TALENTS };
 
 export function saveCareer(career, storage = null) {
-  const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
-  if (!store) return;
-  try {
-    store.setItem(STORAGE_KEY, JSON.stringify(career));
-  } catch {
-    /* 隐私模式忽略 */
-  }
+  createStorageAdapter({ backend: storage ?? undefined }).setJson(STORAGE_KEY, career);
 }
 
 export function recordMatchResult(world, rank, storage = null) {
@@ -239,36 +235,21 @@ export function recordMatchResult(world, rank, storage = null) {
 
 // V47 战役跨幕王牌连队与指挥官路线档案持久化（严格置于表现/存储边缘，保持 src/sim/ 零 DOM 纯净）
 export function loadCampaignProfile(storage = null) {
-  try {
-    const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
-    if (!store) return createEmptyCampaignProfile();
-    const raw = store.getItem(CAMPAIGN_PROFILE_KEY);
-    if (!raw) return createEmptyCampaignProfile();
-    return { ...createEmptyCampaignProfile(), ...JSON.parse(raw) };
-  } catch {
-    return createEmptyCampaignProfile();
-  }
+  const store = createStorageAdapter({ backend: storage ?? undefined });
+  const parsed = store.getJson(CAMPAIGN_PROFILE_KEY, null);
+  return parsed && typeof parsed === 'object'
+    ? { ...createEmptyCampaignProfile(), ...parsed }
+    : createEmptyCampaignProfile();
 }
 
 export function saveCampaignProfile(profile, storage = null) {
-  try {
-    const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
-    if (!store || !profile) return false;
-    store.setItem(CAMPAIGN_PROFILE_KEY, JSON.stringify(profile));
-    return true;
-  } catch {
-    return false;
-  }
+  if (!profile) return false;
+  return createStorageAdapter({ backend: storage ?? undefined }).setJson(CAMPAIGN_PROFILE_KEY, profile);
 }
 
 export function resetCampaignProfile(storage = null) {
   const empty = createEmptyCampaignProfile();
-  try {
-    const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
-    if (store) store.removeItem?.(CAMPAIGN_PROFILE_KEY);
-  } catch {
-    /* ignore */
-  }
+  createStorageAdapter({ backend: storage ?? undefined }).remove(CAMPAIGN_PROFILE_KEY);
   return empty;
 }
 

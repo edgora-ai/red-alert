@@ -6,6 +6,7 @@ import { applyColorblindPalette } from './models.js';
 import { factionPowers } from '../sim/powers.js';
 import { resultTable } from './scoreboard.js';
 import { getQualityPreset, loadUserSettings, resolveQualityTier, saveUserSettings } from '../platform.js';
+import { createStorageAdapter } from '../platform/storage.js';
 import { isEn } from '../i18n.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../keybinds.js';
 import { resolveSuperTimerTarget, resolveHudHoverSpotlightIds, computeTabSubgroupState, collectCasterSummary, collectWoundedUnitIds } from "./hudSelectors.js";
@@ -1121,7 +1122,8 @@ export function initUiDomBindings(ui) {
   ui.shownCredits = Math.floor(ui.world.credits[ui.world.localSide]);
   ui.minedHist = [{ tick: ui.world.tickCount, mined: ui.world.stats[ui.world.localSide]?.mined || 0 }];
   ui.dockBtns = {};
-  try { ui.proHud = localStorage.getItem('mra-hud-pro') === '1'; } catch { ui.proHud = false; }
+  const hudStore = createStorageAdapter();
+  ui.proHud = hudStore.get('mra-hud-pro', '0') === '1';
   if (ui.el.cmdDock) {
     ui.el.cmdDock.hidden = !!ui.world.rift || !!ui.world.observing;
     ui.el.cmdDock.classList.toggle('pro-open', ui.proHud);
@@ -1129,7 +1131,7 @@ export function initUiDomBindings(ui) {
       ui.el.dockProToggle.setAttribute('aria-expanded', String(ui.proHud));
       ui.el.dockProToggle.onclick = () => {
         ui.proHud = !ui.proHud;
-        try { localStorage.setItem('mra-hud-pro', ui.proHud ? '1' : '0'); } catch { /* 忽略无痕模式 */ }
+        hudStore.set('mra-hud-pro', ui.proHud ? '1' : '0');
         ui.el.cmdDock.classList.toggle('pro-open', ui.proHud);
         ui.el.dockProToggle.setAttribute('aria-expanded', String(ui.proHud));
         ui.syncKeybindLabels();

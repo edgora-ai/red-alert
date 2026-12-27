@@ -23,7 +23,7 @@ import { computeBattleDamageTrailSpec, buildSuperStrikeTelegraphSpec, computeBui
 import { createRendererGeoPool, getOverlayGeos } from './entityIndicators.js';
 import { spawnSuperAftermath as spawnSuperAftermathImpl, syncSuperAftermaths as syncSuperAftermathsImpl, spawnBurningPatch as spawnBurningPatchImpl, syncBurningPatches as syncBurningPatchesImpl, syncSuperChargeSpires as syncSuperChargeSpiresImpl, syncSupportTethers as syncSupportTethersImpl, syncCratesAndZones as syncCratesAndZonesImpl } from './battlefieldOverlays.js';
 import { createRenderPipeline } from "./renderPipeline.js";
-import { createFxRegistry } from "../engine/fxRegistry.js";
+import { createRedAlertFxRegistry } from "./fxRedAlertPack.js";
 import * as scenery from "./worldScenery.js";
 import * as entitySync from "./entitySync.js";
 import * as fxSync from "./fxSync.js";
@@ -56,7 +56,7 @@ export class Renderer {
     this.game = game;
     this.meshMap = new Map(); // id → {group, bar, ring, topY, kind, ...}
     this.geoPool = createRendererGeoPool();
-    this.fxRegistry = createFxRegistry();
+    this.fxRegistry = createRedAlertFxRegistry();
     this.renderPipeline = createRenderPipeline();
     this.boomLights = [];
     this.markerPool = [];
