@@ -25,6 +25,7 @@ import { spawnSuperAftermath as spawnSuperAftermathImpl, syncSuperAftermaths as 
 import { createRenderPipeline } from "./renderPipeline.js";
 import { createRedAlertFxRegistry } from "./fxRedAlertPack.js";
 import { RtsCameraController } from "../engine/render3d/rtsCamera.js";
+import { createDisposableBag } from "../engine/render3d/sceneDisposal.js";
 import * as scenery from "./worldScenery.js";
 import * as entitySync from "./entitySync.js";
 import * as fxSync from "./fxSync.js";
@@ -53,6 +54,7 @@ export class Renderer {
     this.world = world;
     this.cam = camera;      // {x, y(目标点瓦片), dist, yaw}
     this.viewCam = { x: camera.x, y: camera.y, dist: camera.dist, yaw: camera.yaw };
+    this.disposables = createDisposableBag();
     this._snapCam = true;
     this.game = game;
     this.meshMap = new Map(); // id → {group, bar, ring, topY, kind, ...}
@@ -1239,6 +1241,8 @@ export class Renderer {
     this.trackBatch?.dispose();
     this.trackBatch = null;
     this.geoPool?.dispose?.();
+    helpers.disposeRendererAuxiliaryResources(this);
+    this.disposables?.disposeAll?.();
     this.headlightGeo?.dispose?.();
     this.searchlightGeo?.dispose?.();
     for (const texKey of [

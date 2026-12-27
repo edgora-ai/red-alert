@@ -40,6 +40,58 @@ export {
 const LONG_RANGE_UNITS = new Set(['mlrs', 'longsword', 'sniper', 'prism', 'titan', 'carrier', 'aurora', 'gunship']);
 
 // ---------- 标记/幽灵/集结 ----------
+export function disposeRendererAuxiliaryResources(ren) {
+  const disposeObj = (obj) => {
+    if (!obj) return;
+    ren.scene?.remove?.(obj);
+    ren.disposeModel?.(obj);
+  };
+  for (const list of [ren.markerPool, ren.zoneRings, ren.stunArcs, ren.machRings]) {
+    if (!Array.isArray(list)) continue;
+    for (const m of list) disposeObj(m?.mesh || m?.g || m);
+    list.length = 0;
+  }
+  for (const map of [ren.crateMeshes, ren.pingMeshes, ren.smokeMeshes, ren.stumpMeshes, ren.mineMeshes]) {
+    if (!(map instanceof Map)) continue;
+    for (const m of map.values()) disposeObj(m);
+    map.clear();
+  }
+  if (ren.wildfireMeshes instanceof Map) {
+    for (const m of ren.wildfireMeshes.values()) ren._disposeWildfire?.(m);
+    ren.wildfireMeshes.clear();
+  }
+  for (const m of ren.dangerPool || []) {
+    disposeObj(m?.g);
+    if (m?.labelSp) {
+      ren.scene?.remove?.(m.labelSp);
+      m.labelSp.material?.map?.dispose?.();
+      m.labelSp.material?.dispose?.();
+    }
+  }
+  if (ren.dangerPool) ren.dangerPool.length = 0;
+  for (const pool of [ren.rrPool, ren.craterRingPool, ren.craterMeshPool, ren.superSpirePool, ren.superAftermathPool, ren.burningPatchPool, ren.supportTetherPool]) {
+    if (!Array.isArray(pool)) continue;
+    for (const item of pool) disposeObj(item?.g || item?.mesh || item);
+    pool.length = 0;
+  }
+  for (const r of ren.rallyPool || []) { disposeObj(r?.line); disposeObj(r?.beacon); }
+  if (ren.rallyPool) ren.rallyPool.length = 0;
+  for (const objKey of ['formationGroup', 'qGroup', 'powerAimRing', 'superAimRing', 'ghostLinkGroup', 'hoverRing', 'hoverRangeRing']) {
+    if (ren[objKey]) { disposeObj(ren[objKey]); ren[objKey] = null; }
+  }
+  if (ren._qKeepMats instanceof Set) {
+    for (const m of ren._qKeepMats) m?.dispose?.();
+    ren._qKeepMats.clear();
+  }
+  for (const k of [
+    '_airCrashGeo', '_bridgePlankGeo', '_craterTex', '_craterPitGeo', '_craterBermGeo', '_craterEmberGeo',
+    '_wildfireMat', '_emberTex', '_craterRingGeo', '_craterFillGeo', '_rrGeo', '_rrFillGeo', '_qWpGeo', '_qDotGeo',
+  ]) {
+    ren[k]?.dispose?.();
+    ren[k] = null;
+  }
+}
+
 export function syncHelpers(ren) {
   const { game, world: w } = ren;
   const item = !w.observing && !game.blinkTarget && !game.novaTarget && !game.superTargeting && !game.powerTarget && w.sides[w.localSide]?.placing;

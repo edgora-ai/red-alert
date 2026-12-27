@@ -65,3 +65,45 @@ export function disposeObject3D(root, opts = {}) {
     }
   });
 }
+
+/**
+ * Lightweight managed GPU/DOM resource registry for Renderer / Scene subsystems.
+ * Guarantees idempotent, exception-safe teardown of tracked geometries, textures, materials, Object3Ds & callbacks.
+ */
+export function createDisposableBag() {
+  const entries = [];
+  const seen = new Set();
+
+  function track(resource, customDispose = null) {
+    if (!resource) return resource;
+    if (seen.has(resource)) return resource;
+    seen.add(resource);
+    entries.push({ resource, customDispose });
+    return resource;
+  }
+
+  function disposeAll() {
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const { resource, customDispose } = entries[i];
+      try {
+        if (typeof customDispose === 'function') {
+          customDispose(resource);
+        } else if (typeof resource === 'function') {
+          resource();
+        } else if (typeof resource.dispose === 'function') {
+          resource.dispose();
+        } else if (typeof resource.traverse === 'function') {
+          disposeObject3D(resource);
+        }
+      } catch (_) { /* keep draining remaining resources */ }
+    }
+    entries.length = 0;
+    seen.clear();
+  }
+
+  return {
+    track,
+    disposeAll,
+    get size() { return entries.length; },
+  };
+}

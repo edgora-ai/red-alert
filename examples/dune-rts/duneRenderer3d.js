@@ -15,6 +15,7 @@ import {
   fbm,
   smoothstep,
   disposeObject3D,
+  InstancedModelBatcher,
 } from '../../src/engine/render3d/index.js';
 import { createFxRegistry } from '../../src/engine/simCore.js';
 import { DUNE_TILES, DUNE_FACTIONS, DUNE_UNITS, DUNE_CAPABILITIES } from './duneData.js';
@@ -424,11 +425,12 @@ export class DuneRenderer3D {
     this.scene.add(this.fxGroup);
     this._activeFx = new Set();
 
-    // Dynamic entity, indicator, tether & thumper containers
+    // Dynamic entity, L2 multi-part instanced unit batching, indicator, tether & thumper containers
     this.entityGroup = new THREE.Group();
     this.scene.add(this.entityGroup);
     this.entityMeshes = new Map();
     this._templates = new Map();
+    this.unitBatches = new InstancedModelBatcher(this.scene);
 
     this.ringGroup = new THREE.Group();
     this.scene.add(this.ringGroup);
@@ -488,9 +490,10 @@ export class DuneRenderer3D {
     this._lastFogVersion = -1;
     this._lastSpiceVersion = -1;
     this._lastDustTick = -1;
-    // Clear old entity meshes, crater decals & active FX cleanly
+    // Clear old entity meshes, instanced unit batches, crater decals & active FX cleanly
     for (const entry of this.entityMeshes.values()) this.entityGroup.remove(entry.group);
     this.entityMeshes.clear();
+    this.unitBatches?.flush?.();
     for (const fx of this._activeFx) this.fxReg.dispose(this, fx);
     this._activeFx.clear();
     this.craterBatch?.reset?.();
@@ -722,7 +725,8 @@ export class DuneRenderer3D {
       this._lastSpiceVersion = this.world.spiceVersion || 0;
     }
 
-    // 2) Sync visible 3D entity meshes
+    // 2) Sync visible 3D entity meshes (units rendered via L2 InstancedModelBatcher!)
+    this.unitBatches.setCamera(this.cam3);
     const visibleEntities = this._visibleEntities;
     visibleEntities.length = 0;
     const aliveIds = this._aliveIds;
@@ -736,14 +740,28 @@ export class DuneRenderer3D {
         || this.world.fog[this.world.idx(Math.floor(e.x), Math.floor(e.y))] === 2;
       let entry = this.entityMeshes.get(e.id);
       if (!entry) {
-        const group = this._getEntityTemplate(e.kind, e.type, e.side);
-        this.entityGroup.add(group);
-        entry = {
-          group,
-          wingL: group.getObjectByName('wing_L'),
-          wingR: group.getObjectByName('wing_R'),
-          radar: group.getObjectByName('radar_dish'),
-        };
+        if (e.kind === 'unit') {
+          const inst = this.unitBatches.createInstance(
+            `${e.type}:${e.side}`,
+            () => buildDuneModelTemplate('unit', e.type, e.side),
+          );
+          this.entityGroup.add(inst.group);
+          entry = {
+            ...inst,
+            wingL: inst.group.getObjectByName('wing_L'),
+            wingR: inst.group.getObjectByName('wing_R'),
+            radar: null,
+          };
+        } else {
+          const group = this._getEntityTemplate(e.kind, e.type, e.side);
+          this.entityGroup.add(group);
+          entry = {
+            group,
+            wingL: null,
+            wingR: null,
+            radar: group.getObjectByName('radar_dish'),
+          };
+        }
         this.entityMeshes.set(e.id, entry);
       }
       entry.group.visible = vis;
@@ -764,10 +782,12 @@ export class DuneRenderer3D {
         if (tickAdvanced && !isFly && e.path?.length && (this.world.tickCount + e.id) % 10 === 0) {
           this.particles.dust(e.x, e.y);
         }
+        entry.batch?.submit(entry);
       } else if (entry.radar && !paused) {
         entry.radar.rotation.y += safeDt * 1.4;
       }
     }
+    this.unitBatches.flush();
     for (const [id, entry] of this.entityMeshes.entries()) {
       if (!aliveIds.has(id)) {
         this.entityGroup.remove(entry.group);
@@ -923,6 +943,8 @@ export class DuneRenderer3D {
     this.fxReg = null;
     for (const entry of this.entityMeshes.values()) this.entityGroup.remove(entry.group);
     this.entityMeshes.clear();
+    this.unitBatches?.reset?.();
+    this.unitBatches = null;
     for (const tpl of this._templates.values()) {
       disposeObject3D(tpl);
     }
