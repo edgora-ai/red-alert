@@ -7947,16 +7947,30 @@ export class Renderer {
         item.ring.material.color.setHex(sp.color);
         item.ring.material.opacity = (isEscort ? (sp.subtle ? 0.38 : 0.62) : 0.65) * pulse;
       }
-      // V258+V273 修理厂焊修、野战医院急救与工程兵占领/劫车/战地焊修上升微粒（严守地形高地 gy1，低频零开销）
-      if ((sp.kind === 'repairTether' || sp.kind === 'healTether' || sp.kind === 'engineerBeam') && this.animDt > 0 && Math.random() < this.animDt * 6.5) {
-        const ang = Math.random() * Math.PI * 2;
-        this.particles?.spawn?.({
-          layer: 'spark',
-          x: sp.x1 + Math.cos(ang) * 0.35, y: gy1 + 0.38, z: sp.y1 + Math.sin(ang) * 0.35,
-          vx: (Math.random() - 0.5) * 0.45, vy: 1.1 + Math.random() * 0.75, vz: (Math.random() - 0.5) * 0.45,
-          life: 0.44, size: 0.14, sizeEnd: 0.03,
-          col0: 0xffffff, col1: sp.kind === 'engineerBeam' ? sp.color : (sp.kind === 'healTether' ? 0x5eff9a : 0x4effe0), alpha: 0.92,
-        });
+      // V258+V273+V277 修理厂焊修、野战医院急救、工程兵作业与采矿车金晶卸矿微粒（严守地形高地，低频零开销）
+      if ((sp.kind === 'repairTether' || sp.kind === 'healTether' || sp.kind === 'engineerBeam' || sp.kind === 'oreTransfer') && this.animDt > 0 && Math.random() < this.animDt * 6.5) {
+        if (sp.kind === 'oreTransfer') {
+          const frac = 0.25 + Math.random() * 0.55;
+          const px = sp.x0 + (sp.x1 - sp.x0) * frac;
+          const pz = sp.y0 + (sp.y1 - sp.y0) * frac;
+          const py = gy0 + sp.lift0 + ((gy1 + sp.lift1) - (gy0 + sp.lift0)) * frac;
+          this.particles?.spawn?.({
+            layer: 'spark',
+            x: px, y: py, z: pz,
+            vx: (sp.x1 - sp.x0) * 0.65, vy: 0.65 + Math.random() * 0.55, vz: (sp.y1 - sp.y0) * 0.65,
+            life: 0.42, size: 0.16, sizeEnd: 0.04,
+            col0: 0xfff8c8, col1: 0xffb824, alpha: 0.94,
+          });
+        } else {
+          const ang = Math.random() * Math.PI * 2;
+          this.particles?.spawn?.({
+            layer: 'spark',
+            x: sp.x1 + Math.cos(ang) * 0.35, y: gy1 + 0.38, z: sp.y1 + Math.sin(ang) * 0.35,
+            vx: (Math.random() - 0.5) * 0.45, vy: 1.1 + Math.random() * 0.75, vz: (Math.random() - 0.5) * 0.45,
+            life: 0.44, size: 0.14, sizeEnd: 0.03,
+            col0: 0xffffff, col1: sp.kind === 'engineerBeam' ? sp.color : (sp.kind === 'healTether' ? 0x5eff9a : 0x4effe0), alpha: 0.92,
+          });
+        }
       }
     }
     for (let i = specs.length; i < this.supportTetherPool.length; i++) {

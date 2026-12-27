@@ -930,5 +930,29 @@ export function collectSupportTetherSpecs(world, selection = null) {
       targetRing: true,
     });
   }
+  // 6) V277 采矿车向矿石精炼厂卸矿的 3D 金晶输送光束（载矿 > 0 且距己方精炼厂 <= 3.8 格正在卸矿时投射，严守迷雾绝不泄密）
+  for (const u of world.entities?.values?.() || []) {
+    if (out.length >= MAX_TETHERS) break;
+    if (u.dead || u.kind !== 'unit' || u.type !== 'harvester' || !(u.load > 0)) continue;
+    const hs = u.harvest?.state;
+    const isUnloading = hs === 'unload' || hs === 'toRefinery' || u.order?.type === 'returnOre';
+    if (!isUnloading) continue;
+    if (!visibleToPlayer(world, u)) continue;
+    let bestRef = null, bestD = 3.85;
+    for (const b of world.entities?.values?.() || []) {
+      if (b.dead || b.kind !== 'building' || b.type !== 'refinery' || b.side !== u.side) continue;
+      if (!visibleToPlayer(world, b)) continue;
+      const d = Math.hypot(b.x - u.x, b.y - u.y);
+      if (d < bestD) { bestD = d; bestRef = b; }
+    }
+    if (!bestRef) continue;
+    out.push({
+      kind: 'oreTransfer',
+      x0: u.x, y0: u.y, lift0: 0.56,
+      x1: bestRef.x, y1: bestRef.y, lift1: 1.05,
+      color: 0xffd046,
+      targetRing: true,
+    });
+  }
   return out;
 }

@@ -240,9 +240,9 @@ export function collectTacticalAlerts(world, en = false) {
   if (idleHarvs.length > 0) {
     const h = idleHarvs[0];
     alerts.push({
-      kind: 'idleHarv', tone: 'info', id: h.id, x: h.x, y: h.y,
+      kind: 'idleHarv', tone: 'info', id: h.id, ids: idleHarvs.map(x => x.id), x: h.x, y: h.y,
       label: en ? `IDLE HARV ×${idleHarvs.length}` : `闲置矿车 ×${idleHarvs.length}`,
-      sub: en ? 'Click to focus' : '点击选中定位',
+      sub: en ? 'Focus · [⛏ MINE]' : '点击定位 · 一键复采',
     });
   }
 
@@ -2244,6 +2244,16 @@ export class UI {
             if (heldIds.length) {
               this.world.issueCommand(this.world.localSide, { type: 'toggleHoldProd', ids: heldIds });
               this.sound?.play?.({ type: 'click' });
+            }
+          } else if (act === 'resumeMine') {
+            const idleIds = this.world.unitsOf(this.world.localSide)
+              .filter(u => u.type === 'harvester' && !u.dead
+                && (!u.order || u.order.type === 'idle')
+                && (!u.harvest || u.harvest.state === 'idle'))
+              .map(u => u.id);
+            if (idleIds.length) {
+              this.world.issueCommand(this.world.localSide, { type: 'harvest', ids: idleIds });
+              this.sound?.play?.({ type: 'select', heavy: true });
             }
           }
           this._alertSig = '';
@@ -4824,7 +4834,9 @@ export class UI {
           ? `<span class="t-alert-act" data-al-act="escortHarv" data-hid="${a.id}" title="${en ? 'Dispatch nearest 2 idle combat units to escort this Harvester' : '立即派遣最近 2 支空闲战力护航遇袭采矿车'}">${en ? '🛡 ESCORT' : '🛡 护航'}</span>`
           : a.kind === 'prodOnHold'
             ? `<span class="t-alert-act" data-al-act="resumeHold" title="${en ? 'Resume all ON HOLD production queues immediately' : '一键恢复所有暂挂生产线的排队进度'}">${en ? '▶ RESUME' : '▶ 恢复'}</span>`
-            : '';
+            : a.kind === 'idleHarv'
+              ? `<span class="t-alert-act" data-al-act="resumeMine" title="${en ? 'Dispatch all idle Harvesters to nearest safe ore veins without leaving combat' : '不切离前线视角，一键派所有闲置采矿车恢复安全采矿'}">${en ? '⛏ MINE' : '⛏ 采矿'}</span>`
+              : '';
       return `<button type="button" class="t-alert ${a.tone}" data-kind="${a.kind}"${a.id != null ? ` data-id="${a.id}"` : ''}${a.tab ? ` data-tab="${a.tab}"` : ''}${a.x != null ? ` data-x="${a.x.toFixed(1)}" data-y="${a.y.toFixed(1)}"` : ''}><span class="t-alert-ico">${ICONS[a.kind] || ''}</span><b>${a.label}</b><small>${a.sub}</small>${actPill}</button>`;
     }).join('');
   }

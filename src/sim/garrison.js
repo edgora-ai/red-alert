@@ -110,7 +110,9 @@ function restoreUnit(world, snap, x, y, hpMul = 1) {
   return u;
 }
 
-export function evacuateGarrison(world, side, b, collapse = false) {
+export const GARRISON_AUTO_EVAC_HP = 0.16;
+
+export function evacuateGarrison(world, side, b, collapse = false, silent = false) {
   if (!b || b.kind !== 'building' || !b.garrison?.length) return false;
   if (!collapse && side && b.side !== side) return false;
   const crew = b.garrison.splice(0, b.garrison.length);
@@ -128,8 +130,23 @@ export function evacuateGarrison(world, side, b, collapse = false) {
     world.fogVersion++;
   }
   world.fx.push({ type: 'pulse', side: side || crew[0]?.side || 'neutral', x: b.x, y: b.y, r: 1.6, ttl: 14, max: 14 });
-  if (!collapse && side === world.humanSide && deployed.length) {
+  if (!collapse && !silent && side === world.humanSide && deployed.length) {
     world.messages.push({ side, text: `🏰 ${deployed.length} 名驻守步兵已撤出堡垒`, ttl: 90 });
+    world.events.push({ type: 'move', heavy: false, unitClass: 'inf' });
+  }
+  return deployed;
+}
+
+// V278 堡垒危损自动紧急撤离（耐久 <= 16% 时抢在坍塌前全员满血保命撤出，100% 确定性）
+export function checkGarrisonAutoEvacuate(world, b) {
+  if (!b || b.dead || b.kind !== 'building' || !b.garrison?.length || b.side === 'neutral' || b.noAutoEvac) return null;
+  if (!b.maxHp || b.hp <= 0 || (b.hp / b.maxHp) > GARRISON_AUTO_EVAC_HP) return null;
+  const owner = b.side;
+  const deployed = evacuateGarrison(world, owner, b, false, true);
+  if (!deployed || !deployed.length) return null;
+  if (owner === world.humanSide) {
+    world.fx.push({ type: 'text', text: '🚨 堡垒危急·紧急撤离!', color: '#ffae42', x: b.x, y: b.y - 2.1, ttl: 70, max: 70 });
+    world.messages.push({ side: owner, text: `🚨 堡垒危损，${deployed.length} 名驻守步兵已自动紧急撤离保命！`, ttl: 120 });
     world.events.push({ type: 'move', heavy: false, unitClass: 'inf' });
   }
   return deployed;
@@ -415,6 +432,7 @@ export function updateGarrisonAndTransportOrder(world, u) {
 // 堡垒内驻军射击孔自动索敌开火（独立享受 +2.2 射程、-15% 装填与各兵种原生武器特效）
 export function updateGarrisonFire(world, b, fireFn) {
   if (!b || b.dead || !b.garrison?.length || b.side === 'neutral') return;
+  if (checkGarrisonAutoEvacuate(world, b)) return;
   const rangeBonus = BUILDINGS[b.type]?.garrisonRangeBonus ?? TERRAIN_RULES.garrison.rangeBonus;
   const cdMul = TERRAIN_RULES.garrison.cdMul;
   const n = b.garrison.length;
