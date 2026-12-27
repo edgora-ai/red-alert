@@ -1109,9 +1109,11 @@ export class Renderer {
       delete this.game._pausedBeforeGlLoss;
     }
     // Rebuild GPU-only PMREM environment render targets invalidated by WebGL context loss
-    if (this._envCache) {
-      for (const rt of Object.values(this._envCache)) rt?.dispose?.();
-      this._envCache = {};
+    if (this._envCache instanceof Map) {
+      for (const rt of this._envCache.values()) rt?.dispose?.();
+      this._envCache.clear();
+    } else {
+      this._envCache = new Map();
     }
     if (this.scene) this.scene.environment = null;
     this._envTod = null;
@@ -1132,10 +1134,31 @@ export class Renderer {
       if (this._onContextLost) dom.removeEventListener('webglcontextlost', this._onContextLost);
       if (this._onContextRestored) dom.removeEventListener('webglcontextrestored', this._onContextRestored);
     }
-    if (this._envCache) {
-      for (const rt of Object.values(this._envCache)) rt?.dispose?.();
-      this._envCache = {};
+    if (this._envCache instanceof Map) {
+      for (const rt of this._envCache.values()) rt?.dispose?.();
+      this._envCache.clear();
+    } else {
+      this._envCache = new Map();
     }
+    if (this.meshMap?.size) {
+      for (const [id, rec] of [...this.meshMap.entries()]) {
+        this.livingActors?.unbindEntity?.(id);
+        this.disposeEntity?.(rec);
+      }
+      this.meshMap.clear();
+    }
+    if (this.meshedFx?.size) {
+      for (const f of [...this.meshedFx]) {
+        this.disposeFxMesh?.(f);
+        f._mesh = null;
+      }
+      this.meshedFx.clear();
+    }
+    this.unitBatches?.reset?.();
+    this.particles?.dispose?.();
+    this.particles = null;
+    this.postfx?.dispose?.();
+    this.postfx = null;
     this.scorchBatch?.dispose();
     this.scorchBatch = null;
     this.moltenBatch?.dispose();
@@ -1143,12 +1166,23 @@ export class Renderer {
     this.trackBatch?.dispose();
     this.trackBatch = null;
     this.geoPool?.dispose?.();
+    this.headlightGeo?.dispose?.();
+    this.searchlightGeo?.dispose?.();
+    for (const texKey of ['contactTex', 'scorchTex', 'moltenTex', 'trackTex', 'headlightTex', 'radarSweepTex', 'reticleTex', 'hitGlowTex']) {
+      this[texKey]?.dispose?.();
+      this[texKey] = null;
+    }
+    if (this._livingIconTexCache instanceof Map) {
+      for (const tex of this._livingIconTexCache.values()) tex?.dispose?.();
+      this._livingIconTexCache.clear();
+    }
     if (this.iconR) {
       try { this.iconR.forceContextLoss?.(); this.iconR.dispose?.(); } catch (_) { /* noop */ }
       this.iconR = null;
       this.iconScene = null;
       this.iconCam = null;
     }
+    try { this.renderer?.dispose?.(); } catch (_) { /* noop */ }
   }
 
   // ---------- 主渲染 ----------

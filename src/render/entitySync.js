@@ -1210,20 +1210,30 @@ export function syncEntities(ren) {
 
 // PR #46 异步 GLB 资产加载完成后，热替换已上屏的程序化占位实体并刷新对应建造卡片 3D 肖像
 export function upgradeLoadedGlbEntities(ren) {
-  if (!ren.world || !ren.meshMap) return;
+  if (!ren.world || !ren.meshMap) return 0;
   let upgraded = 0;
+  let batchedUpgraded = false;
   for (const [id, rec] of [...ren.meshMap.entries()]) {
     const e = ren.world.entities.get(id);
     if (!e || rec.group?.userData?.glbAsset) continue;
     const cat = e.kind === 'unit' ? 'units' : 'buildings';
     if (!hasLoadedModel(cat, e.type)) continue;
+    if (rec.batch) batchedUpgraded = true;
+    ren.livingActors?.unbindEntity(id);
     ren.disposeEntity(rec);
     ren.meshMap.delete(id);
     upgraded++;
   }
-  if (upgraded > 0) {
-    // Reset UnitBatches so batched unit types recreate templates with newly loaded GLB meshes
-    ren.unitBatches?.reset?.();
+  if (batchedUpgraded && ren.unitBatches) {
+    // Only reset UnitBatches when an actually batched unit type received a GLB;
+    // also evict remaining batched records so they re-bind cleanly on the next frame instead of turning invisible.
+    for (const [id, rec] of [...ren.meshMap.entries()]) {
+      if (!rec.batch) continue;
+      ren.livingActors?.unbindEntity(id);
+      ren.disposeEntity(rec);
+      ren.meshMap.delete(id);
+    }
+    ren.unitBatches.reset();
   }
   if (ren.iconCache?.size) {
     for (const key of [...ren.iconCache.keys()]) {
