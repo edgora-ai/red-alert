@@ -129,10 +129,7 @@ const minimapCore = createMinimapCore({
   worldW: world.w,
   worldH: world.h,
   onPan: (wx, wy) => {
-    renderer3d.camCtrl.setTarget(
-      Math.max(4, Math.min(world.w - 4, wx)),
-      Math.max(4, Math.min(world.h - 4, wy)),
-    );
+    renderer3d.camCtrl.setTarget(wx, wy, { minX: 4, maxX: world.w - 4, minY: 4, maxY: world.h - 4 });
   },
   onCommand: (wx, wy, mods) => {
     if (!selection.size || replayPlayer) return false;
@@ -443,28 +440,29 @@ const onKeyDown = e => {
   keysDown.add(k);
   if (!replayPlayer) {
     // L2 Control Groups: Ctrl+5..9 assign, Shift+5..9 append, 5..9 recall (double-tap centers camera!)
-    if (/^[5-9]$/.test(k)) {
+    const digit = /^[5-9]$/.test(k) ? k : (/^Digit([5-9])$/.test(e.code || '') ? e.code.slice(5) : '');
+    if (digit) {
       const isAlive = id => {
         const ent = world.entities.get(id);
         return !!(ent && !ent.dead && ent.side === 'atreides');
       };
       if (e.ctrlKey || e.metaKey) {
-        controlGroups.bind(k, selection, { steal: !!e.altKey, isAlive });
+        controlGroups.bind(digit, selection, { steal: !!e.altKey, isAlive });
         e.preventDefault();
         return;
       }
       if (e.shiftKey) {
-        controlGroups.bind(k, selection, { append: true, isAlive });
+        controlGroups.bind(digit, selection, { append: true, isAlive });
         e.preventDefault();
         return;
       }
-      const { ids, doubleTap } = controlGroups.recall(k, { isAlive, nowMs: performance.now() });
+      const { ids, doubleTap } = controlGroups.recall(digit, { isAlive, nowMs: performance.now() });
       if (ids.length) {
         selection.clear();
         for (const id of ids) selection.add(id);
         if (doubleTap) {
           const c = computeCentroid(ids.map(id => world.entities.get(id)).filter(Boolean));
-          if (c) renderer3d.camCtrl.setTarget(c.x, c.y);
+          if (c) renderer3d.camCtrl.setTarget(c.x, c.y, { minX: 4, maxX: world.w - 4, minY: 4, maxY: world.h - 4 });
         }
       }
       return;

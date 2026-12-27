@@ -104,6 +104,10 @@ export class Minimap {
 
   get dragging() { return this.core.dragging; }
   set dragging(v) { this.core.dragging = v; }
+  get terrainVersion() { return this.core.terrainVersion; }
+  set terrainVersion(v) { this.core.terrainVersion = v; }
+  get fogVersion() { return this.core.fogVersion; }
+  set fogVersion(v) { this.core.fogVersion = v; }
 
   // 开局重开：移除监听（旧页签地图的幽灵跳转/命令）
   destroy() {
@@ -144,12 +148,10 @@ export class Minimap {
     }
     const { ctx, world: w, scale: s } = this;
     this.core.syncTerrain(w.tiles, getBiome(w.mapType).mini, w.terrainVersion);
-    this.terrainVersion = this.core.terrainVersion;
     const fullVis = hasFullVision(w);
     const obsSide = (w.spectating || w.replaying) && w.observerVision && w.sides?.[w.observerVision] ? w.observerVision : null;
     const fogKey = fullVis ? 'full' : (obsSide ? `${obsSide}:${w.tickCount >> 3}` : String(w.fogVersion));
     this.core.syncFog(obsSide ? getObserverVisionGrid(w, obsSide) : w.fog, fogKey, { fullReveal: fullVis });
-    this.fogVersion = this.core.fogVersion;
     this.core.drawTerrain(ctx);
 
     // V223: 经典红警磷光扇形雷达扫描波束（在线雷达站启用 38° 翠青余辉扇扫 + 同心距环；低电/断电显示琥珀红干扰条与离线微标）
@@ -365,7 +367,7 @@ export class Minimap {
     }
 
     // 迷雾（上帝视角录像/观战/noFog 时不覆盖本地阵营暗幕）
-    if (!fullVis) ctx.drawImage(this.fogLayer, 0, 0);
+    this.core.drawFog(ctx, { fullReveal: fullVis });
 
     // PR #36 高优先级空中旗舰定向翼标与传奇英雄/巨像菱标（浮于迷雾之上，一眼锁定战略核心）
     for (const e of flagships) {

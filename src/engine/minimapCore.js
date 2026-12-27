@@ -49,13 +49,17 @@ export function paintTileRunLayer(canvas, worldW, worldH, tiles, colorTableOrFn)
 
 /** Projects a client pointer coordinate onto clamped world tile coordinates. */
 export function projectClientToWorld(rect, clientX, clientY, worldW, worldH) {
-  const rw = rect && rect.width > 0 ? rect.width : 1;
-  const rh = rect && rect.height > 0 ? rect.height : 1;
-  const left = rect?.left ?? 0;
-  const top = rect?.top ?? 0;
-  const nx = Math.max(0, Math.min(1, (clientX - left) / rw));
-  const ny = Math.max(0, Math.min(1, (clientY - top) / rh));
-  return { x: nx * worldW, y: ny * worldH };
+  const rw = rect && Number.isFinite(rect.width) && rect.width > 0 ? rect.width : 1;
+  const rh = rect && Number.isFinite(rect.height) && rect.height > 0 ? rect.height : 1;
+  const left = Number.isFinite(rect?.left) ? rect.left : 0;
+  const top = Number.isFinite(rect?.top) ? rect.top : 0;
+  const cx = Number.isFinite(clientX) ? clientX : left;
+  const cy = Number.isFinite(clientY) ? clientY : top;
+  const wSafe = Number.isFinite(worldW) && worldW > 0 ? worldW : 1;
+  const hSafe = Number.isFinite(worldH) && worldH > 0 ? worldH : 1;
+  const nx = Math.max(0, Math.min(1, (cx - left) / rw));
+  const ny = Math.max(0, Math.min(1, (cy - top) / rh));
+  return { x: nx * wSafe, y: ny * hSafe };
 }
 
 /** Draws a projected 3D camera frustum polygon on the minimap. */
@@ -114,6 +118,12 @@ export function drawMinimapBlips(ctx, blips, scaleX, scaleY = scaleX) {
     ctx.fillStyle = b.color || '#ffffff';
     if (b.shape === 'rect') {
       ctx.fillRect(px - r, py - r, r * 2, r * 2);
+      if (b.stroke) {
+        ctx.strokeStyle = b.stroke;
+        ctx.lineWidth = b.lineWidth ?? 1;
+        ctx.strokeRect(px - r, py - r, r * 2, r * 2);
+      }
+      continue;
     } else if (b.shape === 'diamond') {
       ctx.beginPath();
       ctx.moveTo(px, py - r);
@@ -157,17 +167,27 @@ export function createMinimapCore({
   onHover = null,
   onLeave = null,
 } = {}) {
-  let w = Math.max(1, worldW);
-  let h = Math.max(1, worldH);
+  let w = Number.isFinite(worldW) && worldW > 0 ? worldW : 1;
+  let h = Number.isFinite(worldH) && worldH > 0 ? worldH : 1;
   let dragging = false;
   let terrainVersion = -1;
   let fogVersion = -1;
   let destroyed = false;
 
-  const width = canvas?.width || 180;
-  const height = canvas?.height || 180;
+  const width = canvas?.width > 0 ? canvas.width : 180;
+  const height = canvas?.height > 0 ? canvas.height : 180;
   const terrain = makeOffscreenCanvas(width, height);
   const fogLayer = makeOffscreenCanvas(width, height);
+
+  const syncLayerSize = (layer) => {
+    if (!layer || !canvas || !(canvas.width > 0 && canvas.height > 0)) return false;
+    if (layer.width !== canvas.width || layer.height !== canvas.height) {
+      layer.width = canvas.width;
+      layer.height = canvas.height;
+      return true;
+    }
+    return false;
+  };
 
   const toWorld = (clientX, clientY) => {
     const rect = canvas?.getBoundingClientRect?.() || { left: 0, top: 0, width, height };
@@ -233,22 +253,24 @@ export function createMinimapCore({
     set fogVersion(v) { fogVersion = v; },
 
     setWorldSize(nextW, nextH) {
-      w = Math.max(1, nextW || 1);
-      h = Math.max(1, nextH || 1);
+      w = Number.isFinite(nextW) && nextW > 0 ? nextW : 1;
+      h = Number.isFinite(nextH) && nextH > 0 ? nextH : 1;
       dragging = false;
       terrainVersion = -1;
       fogVersion = -1;
     },
 
     syncTerrain(tiles, colorTableOrFn, version) {
-      if (version !== undefined && version === terrainVersion) return false;
+      const resized = syncLayerSize(terrain);
+      if (!resized && version !== undefined && version === terrainVersion) return false;
       if (terrain) paintTileRunLayer(terrain, w, h, tiles, colorTableOrFn);
       terrainVersion = version;
       return true;
     },
 
     syncFog(fogGrid, versionKey, { fullReveal = false, colors = fogColors } = {}) {
-      if (versionKey !== undefined && versionKey === fogVersion) return false;
+      const resized = syncLayerSize(fogLayer);
+      if (!resized && versionKey !== undefined && versionKey === fogVersion) return false;
       if (!fullReveal && fogLayer && fogGrid) {
         paintTileRunLayer(fogLayer, w, h, fogGrid, colors);
       }

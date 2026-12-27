@@ -101,6 +101,14 @@ export class RtsCameraController {
     this.target.yaw = (this.target.yaw || 0) + deltaRad;
   }
 
+  setTarget(wx, wy, bounds = null) {
+    if (!Number.isFinite(wx) || !Number.isFinite(wy)) return;
+    this.cancelFocus();
+    this.target.x = wx;
+    this.target.y = wy;
+    this.clampTarget(bounds);
+  }
+
   clampTarget(bounds = null) {
     if (!bounds) return;
     const minX = bounds.minX ?? 0;

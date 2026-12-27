@@ -83,8 +83,10 @@ export function createDisposableBag() {
   }
 
   function disposeAll() {
-    for (let i = entries.length - 1; i >= 0; i--) {
-      const { resource, customDispose } = entries[i];
+    const snapshot = entries.splice(0);
+    seen.clear();
+    for (let i = snapshot.length - 1; i >= 0; i--) {
+      const { resource, customDispose } = snapshot[i];
       try {
         if (typeof customDispose === 'function') {
           customDispose(resource);
@@ -97,8 +99,6 @@ export function createDisposableBag() {
         }
       } catch (_) { /* keep draining remaining resources */ }
     }
-    entries.length = 0;
-    seen.clear();
   }
 
   return {

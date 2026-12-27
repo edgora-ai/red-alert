@@ -1029,35 +1029,65 @@ test('ARCH-11: Behavioral Lifecycle, Teardown, Determinism & Regression Suite (r
   assert.deepEqual(bagOrder, ['C', 'B', 'A'], 'createDisposableBag must dispose LIFO, deduplicated, and isolate errors');
   assert.equal(bag.size, 0);
 
-  // 15b) disposeRendererAuxiliaryResources cleans cached shared geos, _qKeepMats & dynamic pools
-  let auxAirDisp = 0, auxKeepDisp = 0, auxMarkerDisp = 0;
+  // 15b) disposeRendererAuxiliaryResources cleans machRings, stunArcs, _ghostLinkMats & shared geos exactly once (zero double-dispose)
+  let auxAirDisp = 0, auxKeepDisp = 0, auxMarkerDisp = 0, auxMachGeoDisp = 0, auxMachMatDisp = 0, auxStunGeoDisp = 0, auxRrGeoDisp = 0, auxGhostMatDisp = 0;
   const auxScene = new THREE.Scene();
   const auxGeo = new THREE.BoxGeometry(1, 1, 1);
   auxGeo.dispose = () => { auxAirDisp++; };
   const auxKeepMat = new THREE.MeshBasicMaterial();
+  auxKeepMat.userData.shared = true;
   auxKeepMat.dispose = () => { auxKeepDisp++; };
+  const auxRrGeo = new THREE.RingGeometry(0.99, 1.0, 8);
+  auxRrGeo.userData.shared = true;
+  auxRrGeo.dispose = () => { auxRrGeoDisp++; };
+  const auxRrMeshA = new THREE.Mesh(auxRrGeo, new THREE.MeshBasicMaterial());
+  const auxRrMeshB = new THREE.Mesh(auxRrGeo, new THREE.MeshBasicMaterial());
   const auxMarker = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
   auxMarker.geometry.dispose = () => { auxMarkerDisp++; };
-  auxScene.add(auxMarker);
+  const auxMachGeo = new THREE.TorusGeometry(1, 0.05, 4, 8);
+  auxMachGeo.dispose = () => { auxMachGeoDisp++; };
+  const auxMachMat = new THREE.MeshBasicMaterial();
+  auxMachMat.dispose = () => { auxMachMatDisp++; };
+  const auxMachMesh = new THREE.Mesh(auxMachGeo, auxMachMat);
+  const auxStunGeo = new THREE.BufferGeometry();
+  auxStunGeo.dispose = () => { auxStunGeoDisp++; };
+  const auxStunLine = new THREE.Line(auxStunGeo, new THREE.LineBasicMaterial());
+  const auxGhostMat = new THREE.LineBasicMaterial();
+  auxGhostMat.userData.shared = true;
+  auxGhostMat.dispose = () => { auxGhostMatDisp++; };
+  auxScene.add(auxMarker, auxMachMesh, auxStunLine, auxRrMeshA, auxRrMeshB);
   const auxRen = {
     scene: auxScene,
     disposeModel(obj) { disposeObject3D(obj); },
     _airCrashGeo: auxGeo,
+    _rrGeo: auxRrGeo,
+    rrPool: [{ g: auxRrMeshA }, { g: auxRrMeshB }],
     _qKeepMats: new Set([auxKeepMat]),
+    _ghostLinkMats: { prism: { line: auxGhostMat, ring: null } },
     markerPool: [auxMarker],
+    machRings: { pool: [{ mesh: auxMachMesh, mat: auxMachMat }], geo: auxMachGeo, cursor: 0 },
+    stunArcs: [{ line: auxStunLine, ttl: 0.2 }],
   };
   disposeRendererAuxiliaryResources(auxRen);
   assert.equal(auxAirDisp, 1);
   assert.equal(auxKeepDisp, 1);
   assert.equal(auxMarkerDisp, 1);
+  assert.equal(auxMachGeoDisp, 1, 'machRings shared TorusGeometry must be disposed exactly once');
+  assert.equal(auxMachMatDisp, 1, 'machRings pooled material must be disposed');
+  assert.equal(auxStunGeoDisp, 1, 'stunArcs THREE.Line geometry must be disposed');
+  assert.equal(auxRrGeoDisp, 1, 'shared _rrGeo must be disposed exactly once (zero multi-dispose)');
+  assert.equal(auxGhostMatDisp, 1, '_ghostLinkMats materials must be disposed');
+  assert.equal(auxScene.children.length, 0, 'all auxiliary meshes/lines must be removed from scene');
   assert.equal(auxRen._airCrashGeo, null);
+  assert.equal(auxRen.machRings, null);
   assert.equal(auxRen.markerPool.length, 0);
 
-  // 15c) minimapCore deterministic run-length painting, projection, viewport quad, pings & blips
-  let mmFills = 0;
+  // 15c) minimapCore deterministic run-length painting, projection, NaN guard, rect strokeRect, viewport quad, pings & blips
+  let mmFills = 0, mmStrokeRects = 0, mmStrokes = 0;
   const mockMmCtx = {
     clearRect() {},
     fillRect() { mmFills++; },
+    strokeRect() { mmStrokeRects++; },
     drawImage() {},
     save() {},
     restore() {},
@@ -1067,21 +1097,34 @@ test('ARCH-11: Behavioral Lifecycle, Teardown, Determinism & Regression Suite (r
     arc() {},
     closePath() {},
     fill() {},
-    stroke() {},
+    stroke() { mmStrokes++; },
   };
   const mockMmCanvas = { width: 100, height: 100, getContext: () => mockMmCtx };
   assert.equal(paintTileRunLayer(mockMmCanvas, 4, 4, new Uint8Array([1, 1, 0, 0, 2, 2, 2, 2, 0, 0, 0, 0, 1, 0, 1, 0]), { 1: '#111', 2: '#222' }), true);
   assert.equal(mmFills, 4, 'paintTileRunLayer must batch contiguous horizontal tile runs');
   const wp = projectClientToWorld({ left: 10, top: 20, width: 100, height: 100 }, 60, 70, 64, 64);
   assert.deepEqual(wp, { x: 32, y: 32 });
+  const wpNan = projectClientToWorld({ left: 0, top: 0, width: 100, height: 100 }, NaN, Infinity, 64, 64);
+  assert.equal(Number.isFinite(wpNan.x) && Number.isFinite(wpNan.y), true, 'projectClientToWorld must guard NaN/Infinity');
   drawViewportQuad(mockMmCtx, [{ x: 1, y: 1 }, { x: 10, y: 1 }, { x: 10, y: 10 }, { x: 1, y: 10 }], 2, 2);
-  drawMinimapBlips(mockMmCtx, [{ x: 4, y: 5, r: 2, color: '#38bdf8', shape: 'diamond' }], 2, 2);
+  const strokesBeforeRect = mmStrokes;
+  drawMinimapBlips(mockMmCtx, [
+    { x: 4, y: 5, r: 2, color: '#38bdf8', shape: 'diamond' },
+    { x: 8, y: 8, r: 3, color: '#38bdf8', shape: 'rect', stroke: '#ffffff' },
+  ], 2, 2);
+  assert.equal(mmStrokeRects, 1, 'drawMinimapBlips rect with stroke must call strokeRect (not re-stroke prior path)');
+  assert.equal(mmStrokes, strokesBeforeRect, 'rect stroke must not invoke ctx.stroke() on stale path');
   const remPings = drawFocusPings(mockMmCtx, [{ x: 2, y: 2, t0: 100 }, { x: 4, y: 4, t0: 900 }], 2, 2, 1000, { durationMs: 780 });
   assert.equal(remPings.length, 1, 'drawFocusPings must prune expired pings deterministically');
-  const mmCore = createMinimapCore({ canvas: null, worldW: 48, worldH: 48 });
+  const mmCore = createMinimapCore({ canvas: null, worldW: NaN, worldH: NaN });
+  assert.equal(mmCore.worldW, 1, 'createMinimapCore must guard NaN worldW');
   mmCore.setWorldSize(64, 64);
   assert.equal(mmCore.worldW, 64);
   mmCore.destroy();
+  // RtsCameraController.setTarget P0 regression guard
+  const camCtrlG = new RtsCameraController(new THREE.PerspectiveCamera(45, 1.6, 0.1, 200), { x: 10, y: 10, dist: 24, yaw: 0 });
+  camCtrlG.setTarget(99, -5, { minX: 4, maxX: 44, minY: 4, maxY: 26 });
+  assert.deepEqual({ x: camCtrlG.target.x, y: camCtrlG.target.y }, { x: 44, y: 4 }, 'RtsCameraController.setTarget must set and clamp target cleanly');
 
   // 15d) rtsSelectionInput control groups (bind/append/steal/reinforce/double-tap), picking, marquee & camera pan
   const cg = createControlGroupManager({ doubleTapMs: 350 });
@@ -1117,6 +1160,8 @@ test('ARCH-11: Behavioral Lifecycle, Teardown, Determinism & Regression Suite (r
   const qWorld = createSkirmish(20261001, 'standard', GAME_MODES.classic);
   const qUnit = qWorld.unitsOf('player')[0];
   assert.equal(qWorld.queries.isEntityVisible(qUnit), true);
+  qWorld.noFog = true;
+  assert.equal(qWorld.queries.isTileVisible(-5, -5), false, 'world.queries.isTileVisible must reject out-of-bounds even under noFog');
   assert.equal(qWorld.queries.getUnitDef(qUnit)?.name, CATALOG_UNITS[qUnit.type].name);
   assert.equal(typeof qWorld.queries.getPaintHex('player'), 'number');
 });

@@ -23,9 +23,7 @@ export function createSimQueries(world) {
       return getObserverVisionGrid(world, side);
     },
     isTileVisible(tx, ty) {
-      if (hasFullVision(world)) return true;
-      if (!world.inBounds(tx, ty)) return false;
-      return world.fog[world.idx(tx, ty)] === 2;
+      return world.fogAt(world.localSide, tx, ty) === 2;
     },
     isMineVisible(mine, side = world.localSide) {
       return isMineVisibleTo(world, mine, side);
