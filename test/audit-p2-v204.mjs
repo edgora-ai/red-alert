@@ -62,8 +62,8 @@ test('V204-1: buildSignatureBeam / buildEmpDomeAndTendrils / ricochet 复用 use
   assert.ok(n1 && n1.geometry === n2.geometry && n1.geometry.userData?.shared === true, '跳弹针复用 shared 几何体');
 
   // disposeFxMesh 严禁销毁 shared 几何体
-  const rSrc = fs.readFileSync(new URL('../src/render/renderer.js', import.meta.url), 'utf8');
-  assert.ok(rSrc.includes('if (o.geometry && !o.geometry.userData?.shared) o.geometry.dispose();'),
+  const fxSrc = fs.readFileSync(new URL('../src/render/fxSync.js', import.meta.url), 'utf8');
+  assert.ok(fxSrc.includes('if (o.geometry && !o.geometry.userData?.shared) o.geometry.dispose();'),
     'disposeFxMesh 必须保护 userData.shared 共享几何体');
 });
 

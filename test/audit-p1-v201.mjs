@@ -78,17 +78,19 @@ test('V201-2: UnitBatches.reset() 尊重 userData.shared 不误毁缓存 GLB，�
     'buildMaterialHitMesh 不得遗留未挂载的原型材质');
 });
 
-test('V201-3: renderer.js 惰性实例化 buildDeco、统一 bldOffline 门控、高地 groundY 与 3D 头顶 Sprite 垂直光标防重叠', () => {
+test('V201-3: renderer 子系统惰性实例化 buildDeco、统一 bldOffline 门控、高地 groundY 与 3D 头顶 Sprite 垂直光标防重叠', () => {
   const rSrc = fs.readFileSync(new URL('../src/render/renderer.js', import.meta.url), 'utf8');
+  const scSrc = fs.readFileSync(new URL('../src/render/worldScenery.js', import.meta.url), 'utf8');
+  const esSrc = fs.readFileSync(new URL('../src/render/entitySync.js', import.meta.url), 'utf8');
   const bfSrc = fs.readFileSync(new URL('../src/render/battlefieldOverlays.js', import.meta.url), 'utf8');
   const hudSrc = fs.readFileSync(new URL('../src/render/entityHud.js', import.meta.url), 'utf8');
-  assert.ok(rSrc.includes("inst(() => makeCrate()"), 'buildDeco 须采用惰性工厂函数避免未使用道具分配泄漏');
-  assert.ok(rSrc.includes("inst(() => makeMineDerrick()"), 'biome 专属地标须惰性构造');
-  assert.ok(rSrc.includes('const bldOffline = e.kind === \'building\' && (!!e.poweredOff'), '统一 bldOffline 包含 poweredOff');
-  assert.ok(rSrc.includes('!bldOffline && !e.prodPaused'), '产线光晕与车间火花门控 poweredOff 与 prodPaused');
-  assert.ok(rSrc.includes('this.spawnStunArc(e.x, e.y, groundY + 0.25)'), 'EMP 电弧贴合高地 groundY');
+  assert.ok(scSrc.includes("inst(() => makeCrate()"), 'buildDeco 须采用惰性工厂函数避免未使用道具分配泄漏');
+  assert.ok(scSrc.includes("inst(() => makeMineDerrick()"), 'biome 专属地标须惰性构造');
+  assert.ok(esSrc.includes('const bldOffline = e.kind === \'building\' && (!!e.poweredOff'), '统一 bldOffline 包含 poweredOff');
+  assert.ok(esSrc.includes('!bldOffline && !e.prodPaused'), '产线光晕与车间火花门控 poweredOff 与 prodPaused');
+  assert.ok(esSrc.includes('r.spawnStunArc(e.x, e.y, groundY + 0.25)'), 'EMP 电弧贴合高地 groundY');
   assert.ok(bfSrc.includes('m.position.set(z.x, zGy + 0.06, z.y)'), '扫描/火海/核辐射区圆环贴合高地 groundY');
   assert.ok(rSrc.includes('if (this.hoverRangeRing) this.hoverRangeRing.visible = false;'), 'setWorld 换局必须隐藏残留 hoverRangeRing');
-  assert.ok(rSrc.includes('const invCosPitch = 1.68;'), '3D 头顶 Sprite 垂直堆叠须包含俯视角投影补偿防斜视角重叠');
+  assert.ok(esSrc.includes('const invCosPitch = 1.68;'), '3D 头顶 Sprite 垂直堆叠须包含俯视角投影补偿防斜视角重叠');
   assert.ok(hudSrc.includes('const STATUS_CV_W = 512;'), '多状态 3D 微章固定 512px 宽画布防右侧裁切与 WebGL2 texStorage2D 残影');
 });

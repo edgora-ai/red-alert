@@ -112,6 +112,14 @@ export const hasRole = (e, role, kindHint) => RED_ALERT_CAPABILITIES.hasRole(e, 
 export const hasAnyRole = (e, roles, kindHint) => RED_ALERT_CAPABILITIES.hasAnyRole(e, roles, kindHint);
 export const getTrait = (e, key, fallback, kindHint) => RED_ALERT_CAPABILITIES.getTrait(e, key, fallback, kindHint);
 
+export const BUILDING_TOP_Y = Object.fromEntries(
+  Object.entries(BUILDING_VISUAL_TRAITS).map(([k, v]) => [k, v.topY]),
+);
+export const UNIT_FLY_Y = Object.fromEntries(
+  Object.entries(UNIT_VISUAL_TRAITS).filter(([, v]) => v.flyY).map(([k, v]) => [k, v.flyY]),
+);
+export const TRACKED_UNIT_TYPES = new Set(RED_ALERT_CAPABILITIES.typesWithRole('tracked', 'unit'));
+
 export const isHarvester = (e) => hasRole(e, 'harvester', 'unit');
 export const isCommandHub = (e) => hasRole(e, 'command_hub', 'building');
 export const isDeployer = (e) => hasRole(e, 'deployer', 'unit');
