@@ -7,6 +7,7 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { buildUnitModel, makeWreck } from './models.js';
+import { optimizeStaticMeshes } from '../engine/render3d/meshOptimizer.js';
 import { isHeroSharedTexture } from './heroModels.js';
 import { canCombatUnitScrap } from '../sim/tricks.js';
 import { spawnCookoffJet } from './weaponVfx.js';
@@ -106,6 +107,9 @@ export class WreckManager {
           wreckModel.userData.turret.rotation.z += 0.16;
           wreckModel.userData.turret.position.x += 0.08;
         }
+        // 炭化残骸为纯静态尸骸：清空动画挂点引用并合并为单网格（~20 Draw Calls -> 1 Draw Call）
+        wreckModel.traverse(n => { if (n.userData && Object.keys(n.userData).length) n.userData = {}; });
+        optimizeStaticMeshes(wreckModel, { dynamicNamePattern: null, shouldSkip: () => false });
         g.add(wreckModel);
         const emberMat = new THREE.MeshBasicMaterial({ color: 0xff621e, transparent: true, opacity: 0.85 });
         for (const [ex, ey, ez, sx, sz] of [[0.06, 0.28, 0.02, 0.14, 0.08], [-0.14, 0.24, -0.06, 0.10, 0.06]]) {
@@ -156,6 +160,12 @@ export class WreckManager {
   reset() {
     for (const m of this.meshes.values()) disposeGroupClean(this.scene, m);
     this.meshes.clear();
+  }
+
+  dispose() {
+    this.reset();
+    this._bracketTex?.dispose?.();
+    this._bracketTex = null;
   }
 }
 

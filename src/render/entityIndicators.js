@@ -134,7 +134,12 @@ export function evaluateFrameIndicators(renderer, w) {
     for (const e of w.entities.values()) {
       if (!e || e.dead) continue;
       if (!visibleToPlayer(w, e)) continue;
-      if (e.kind === 'unit' && batches && !batches.inView(e)) continue;
+      if (batches) {
+        const inView = e.kind === 'unit'
+          ? batches.inView(e)
+          : (batches.inFrustumSphere ? batches.inFrustumSphere(e.x, 1, e.y, Math.max(e.w || 2, e.h || 2) * 1.5 + 5) : true);
+        if (!inView) continue;
+      }
       visible.push(e);
     }
   }

@@ -2,10 +2,34 @@
 // Acyclic leaf module imported & re-exported by weaponVfx.js.
 
 import * as THREE from '../../vendor/three.module.min.js';
+import { mergeGeometries } from '../../vendor/three-addons/BufferGeometryUtils.js';
 
 const _unitCylCache = new Map();
 let _ricochetNeedleGeo = null;
+let _critRingGeo = null;
+let _critStarGeo = null;
+let _critBladeLongGeo = null;
+let _critBladeShortGeo = null;
+let _compArcGeo = null;
+let _compRimGeo = null;
+let _concreteChunkGeo = null;
 let _eliteHaloTex = null;
+const _debrisColor = new THREE.Color();
+
+function getSharedCritStarGeo() {
+  if (_critStarGeo) return _critStarGeo;
+  const parts = [];
+  for (const rotZ of [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4]) {
+    const g = new THREE.ConeGeometry(0.06, rotZ === 0 || rotZ === Math.PI / 2 ? 1.25 : 0.85, 4);
+    g.rotateZ(rotZ);
+    parts.push(g.index ? g.toNonIndexed() : g);
+    if (g.index) g.dispose();
+  }
+  _critStarGeo = mergeGeometries(parts, false);
+  for (const p of parts) p.dispose();
+  _critStarGeo.userData.shared = true;
+  return _critStarGeo;
+}
 
 export function getSharedUnitCylinder(segs = 6) {
   let g = _unitCylCache.get(segs);
@@ -48,36 +72,74 @@ export function spawnCookoffJet(particles, x, z, baseY = null) {
   }
 }
 
-// ================= 6. 3D 物理反弹焦黑钢片与建筑碎石系统（64 槽零分配复用池） =================
+// ================= 6. 3D 物理反弹焦黑钢片与建筑碎石系统（GPU InstancedMesh：64 槽仅占 ≤3 次 Draw Call） =================
 export class DebrisSystem {
   constructor(scene, count = 64) {
     this.scene = scene;
     this.items = [];
     this.cursor = 0;
     this.groundAt = null;
-    // 锐利细长焦黑金属装甲薄片与碎石（彻底消除大块橙色塑料多面体观感）
+    this._disposed = false;
+    // 锐利细长焦黑金属装甲薄片与碎石（3 种几何体各自 1 个 InstancedMesh，彻底消除 64 材质/41 Draw Calls）
     const geos = [
       new THREE.BoxGeometry(0.16, 0.022, 0.085),
       new THREE.BoxGeometry(0.11, 0.032, 0.065),
       new THREE.DodecahedronGeometry(0.055, 0),
     ];
     this.geos = geos;
-    for (let i = 0; i < count; i++) {
+    this.batchMats = [];
+    this.batches = [];
+    for (let gi = 0; gi < geos.length; gi++) {
       const mat = new THREE.MeshStandardMaterial({
-        color: i % 3 === 0 ? 0x262b32 : 0x16191e,
-        roughness: 0.82, metalness: 0.58,
-        emissive: 0xc8360a, emissiveIntensity: 0,
-        transparent: true, opacity: 1,
+        color: 0xffffff,
+        roughness: 0.80, metalness: 0.54,
+        emissive: 0x3a1004, emissiveIntensity: 0.18,
       });
-      const mesh = new THREE.Mesh(geos[i % geos.length], mat);
-      mesh.castShadow = true;
+      const inst = new THREE.InstancedMesh(geos[gi], mat, Math.ceil(count / geos.length) + 2);
+      inst.castShadow = true;
+      inst.count = 0;
+      inst.visible = false;
+      inst.frustumCulled = false;
+      inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      scene.add(inst);
+      this.batchMats.push(mat);
+      this.batches.push(inst);
+    }
+    for (let i = 0; i < count; i++) {
+      const mesh = new THREE.Object3D();
       mesh.visible = false;
-      scene.add(mesh);
+      const mat = { opacity: 1, emissiveIntensity: 0 };
       this.items.push({
-        mesh, mat, active: false,
+        mesh, mat, batchIdx: i % geos.length, baseTone: i % 3 === 0 ? 0.18 : 0.10, active: false,
         vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, rz: 0,
         life: 0, max: 1, hot: 0, bounced: false, smokeT: 0,
       });
+    }
+  }
+
+  _sync() {
+    const counts = [0, 0, 0];
+    for (const it of this.items) {
+      if (!it.active || !it.mesh.visible) continue;
+      const bi = it.batchIdx;
+      const inst = this.batches[bi];
+      const slot = counts[bi]++;
+      it.mesh.updateMatrix();
+      inst.setMatrixAt(slot, it.mesh.matrix);
+      const glow = Math.min(1, it.mat.emissiveIntensity || 0);
+      const fade = Math.min(1, it.mat.opacity || 1);
+      const base = it.baseTone * fade;
+      _debrisColor.setRGB(base + glow * 0.78, base + glow * 0.22, base + glow * 0.05);
+      inst.setColorAt(slot, _debrisColor);
+    }
+    for (let bi = 0; bi < this.batches.length; bi++) {
+      const inst = this.batches[bi];
+      inst.count = counts[bi];
+      inst.visible = counts[bi] > 0;
+      if (counts[bi] > 0) {
+        inst.instanceMatrix.needsUpdate = true;
+        if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      }
     }
   }
 
@@ -86,6 +148,7 @@ export class DebrisSystem {
   }
 
   burst(x, y, z, count = 6, power = 1, hot = true) {
+    if (this._disposed || !this.items.length) return;
     for (let i = 0; i < count; i++) {
       const it = this.items[this.cursor++ % this.items.length];
       const a = Math.random() * Math.PI * 2;
@@ -103,17 +166,21 @@ export class DebrisSystem {
       // 克制余烬发红：仅少数弹片微弱余红，其余呈真实焦黑钢片
       it.hot = hot && i % 3 === 0 ? 0.52 : 0.05;
       it.mesh.position.set(x + (Math.random() - 0.5) * 0.35, y, z + (Math.random() - 0.5) * 0.35);
-      it.mesh.scale.setScalar((0.65 + Math.random() * 0.65) * Math.min(1.2, power));
+      it.baseScale = (0.65 + Math.random() * 0.65) * Math.min(1.2, power);
+      it.mesh.scale.setScalar(it.baseScale);
       it.mat.opacity = 1;
       it.mat.emissiveIntensity = it.hot;
       it.mesh.visible = true;
     }
+    this._sync();
   }
 
   update(dt, particles) {
     if (dt <= 0) return;
+    let dirty = false;
     for (const it of this.items) {
       if (!it.active) continue;
+      dirty = true;
       it.life -= dt;
       if (it.life <= 0) {
         it.active = false;
@@ -158,7 +225,9 @@ export class DebrisSystem {
       const k = it.life / it.max;
       it.mat.emissiveIntensity = it.hot * k * k;
       it.mat.opacity = Math.min(1, k * 3.2);
+      if (it.mat.opacity < 1) it.mesh.scale.setScalar((it.baseScale || 1) * Math.max(0.15, it.mat.opacity));
     }
+    if (dirty) this._sync();
   }
 
   reset() {
@@ -166,15 +235,26 @@ export class DebrisSystem {
       it.active = false;
       it.mesh.visible = false;
     }
+    for (const inst of this.batches) {
+      inst.count = 0;
+      inst.visible = false;
+    }
     this.cursor = 0;
   }
 
   dispose() {
-    for (const it of this.items) {
-      this.scene.remove(it.mesh);
-      it.mat.dispose();
+    if (this._disposed) return;
+    this._disposed = true;
+    this.reset();
+    for (const inst of this.batches) {
+      this.scene?.remove?.(inst);
+      inst.dispose?.();
     }
-    for (const geo of this.geos) geo.dispose();
+    for (const mat of this.batchMats) mat.dispose?.();
+    for (const geo of this.geos) geo.dispose?.();
+    this.batches.length = 0;
+    this.batchMats.length = 0;
+    this.geos.length = 0;
     this.items.length = 0;
   }
 }
@@ -354,16 +434,24 @@ export function buildMaterialHitMesh(renderer, f) {
     }
   }
 
-  // 2) 复合装甲偏导：迎弹方向的弧形钢蓝反应甲能量偏导盾片
+  // 2) 复合装甲偏导：迎弹方向的弧形钢蓝反应甲能量偏导盾片（共享几何体零重复分配）
   if (isComp) {
+    if (!_compArcGeo) {
+      _compArcGeo = new THREE.SphereGeometry(0.72, 16, 10, -0.85, 1.7, 0.55, 1.25);
+      _compArcGeo.userData.shared = true;
+    }
+    if (!_compRimGeo) {
+      _compRimGeo = new THREE.TorusGeometry(0.56, 0.028, 6, 18, Math.PI * 0.9);
+      _compRimGeo.userData.shared = true;
+    }
     const arc = new THREE.Mesh(
-      new THREE.SphereGeometry(0.72, 16, 10, -0.85, 1.7, 0.55, 1.25),
+      _compArcGeo,
       new THREE.MeshBasicMaterial({ color: 0x45ccff, transparent: true, opacity: 0.58, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
     );
     arc.rotation.y = -(dir + Math.PI) + Math.PI / 2;
     arc.userData.baseO = 0.58;
     const rim = new THREE.Mesh(
-      new THREE.TorusGeometry(0.56, 0.028, 6, 18, Math.PI * 0.9),
+      _compRimGeo,
       new THREE.MeshBasicMaterial({ color: 0xd8f8ff, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false }),
     );
     rim.rotation.y = -(dir + Math.PI) + Math.PI / 2;
@@ -372,15 +460,18 @@ export function buildMaterialHitMesh(renderer, f) {
     g.add(arc, rim);
   }
 
-  // 3) 建筑混凝土受击：崩飞的浅灰白棱角混凝土石块 + 扬尘冲击波（V201: 零游离原型材质泄漏）
+  // 3) 建筑混凝土受击：崩飞的浅灰白棱角混凝土石块（共享几何体 + 共享材质）
   if (isBuilding) {
+    if (!_concreteChunkGeo) {
+      _concreteChunkGeo = new THREE.DodecahedronGeometry(0.13, 0);
+      _concreteChunkGeo.userData.shared = true;
+    }
+    const chunkMat = new THREE.MeshStandardMaterial({ color: 0xb8b2a6, roughness: 0.92, metalness: 0.04, transparent: true, opacity: 0.96 });
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + 0.3;
       const rr = 0.35 + (i % 3) * 0.24;
-      const chunk = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(0.11 + (i % 2) * 0.06, 0),
-        new THREE.MeshStandardMaterial({ color: 0xb8b2a6, roughness: 0.92, metalness: 0.04, transparent: true, opacity: 0.96 }),
-      );
+      const chunk = new THREE.Mesh(_concreteChunkGeo, chunkMat);
+      chunk.scale.setScalar(0.85 + (i % 2) * 0.35);
       chunk.position.set(Math.cos(a) * rr, 0.14 + (i % 3) * 0.18, Math.sin(a) * rr);
       chunk.rotation.set(i * 1.1, i * 0.7, i * 0.4);
       chunk.userData.baseO = 0.96;
@@ -389,26 +480,43 @@ export function buildMaterialHitMesh(renderer, f) {
     }
   }
 
-  // 4) 克制破甲 / Lv3 暴击：白金四向星芒穿甲十字 + 倾斜高压冲击微环
+  // 4) 克制破甲 / Lv3 暴击：白金四向星芒穿甲十字 + 倾斜高压冲击微环（全部共享几何体零分配；大团战自动合批为单星芒网格）
   if (isCrit) {
+    if (!_critRingGeo) {
+      _critRingGeo = new THREE.TorusGeometry(0.52, 0.036, 8, 22);
+      _critRingGeo.userData.shared = true;
+    }
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.52, 0.036, 8, 22),
+      _critRingGeo,
       new THREE.MeshBasicMaterial({ color: 0xffe478, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false }),
     );
     ring.rotation.y = -dir + Math.PI / 2;
     ring.userData.baseO = 0.92;
     ring.userData.expand = true;
-    for (const rotZ of [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4]) {
-      const blade = new THREE.Mesh(
-        new THREE.ConeGeometry(0.06, rotZ === 0 || rotZ === Math.PI / 2 ? 1.25 : 0.85, 4),
-        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }),
-      );
-      blade.rotation.z = rotZ;
-      blade.rotation.y = -dir;
-      blade.userData.baseO = 0.95;
-      g.add(blade);
+    const starMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+    if ((renderer?.meshedFx?.size ?? 0) >= 14) {
+      const star = new THREE.Mesh(getSharedCritStarGeo(), starMat);
+      star.rotation.y = -dir;
+      star.userData.baseO = 0.95;
+      g.add(star, ring);
+    } else {
+      if (!_critBladeLongGeo) {
+        _critBladeLongGeo = new THREE.ConeGeometry(0.06, 1.25, 4);
+        _critBladeLongGeo.userData.shared = true;
+      }
+      if (!_critBladeShortGeo) {
+        _critBladeShortGeo = new THREE.ConeGeometry(0.06, 0.85, 4);
+        _critBladeShortGeo.userData.shared = true;
+      }
+      for (const rotZ of [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4]) {
+        const blade = new THREE.Mesh(rotZ === 0 || rotZ === Math.PI / 2 ? _critBladeLongGeo : _critBladeShortGeo, starMat);
+        blade.rotation.z = rotZ;
+        blade.rotation.y = -dir;
+        blade.userData.baseO = 0.95;
+        g.add(blade);
+      }
+      g.add(ring);
     }
-    g.add(ring);
   }
 
   g.traverse(o => { o.renderOrder = 9; });

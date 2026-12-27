@@ -405,9 +405,12 @@ export function buildSignatureBeam(renderer, f, p1, p2, glowTex) {
   const col = new THREE.Color(f.color || vfx?.colorGlow || 0x57ecff);
   const g = new THREE.Group();
   let stretched = false;
+  // 大团战同屏多光束自适应 LOD：常规中小规模保留 100% 满配双螺旋/聚焦环/双端光晕，
+  // 当同屏已有 >=14 组活跃光束/命中特效时自动精简冗余子层，守住团战 Draw Calls 预算线！
+  const crowdLod = (renderer?.meshedFx?.size ?? 0) >= 14;
 
   if (style === 'tesla') {
-    const N = 8;
+    const N = crowdLod ? 5 : 8;
     const pts = [];
     for (let i = 0; i <= N; i++) {
       const k = i / N;
@@ -428,8 +431,8 @@ export function buildSignatureBeam(renderer, f, p1, p2, glowTex) {
       }
     };
     addTubeBolt(pts, 0.036, 0.12, f.color || 0x72dcff, 1.0);
-    // 磁暴过载科技或 Lv3 精英：追加第 3 条高能紫白过载分叉电弧！
-    const forkIndices = (f.techBoost === 'overload' || (f.vet || 0) >= 2) ? [2, 4, 6] : [2, 5];
+    // 磁暴过载科技或 Lv3 精英：追加第 3 条高能紫白过载分叉电弧（团战高负载时略过装饰分支保帧率）
+    const forkIndices = crowdLod ? [] : ((f.techBoost === 'overload' || (f.vet || 0) >= 2) ? [2, 4, 6] : [2, 5]);
     for (const idx of forkIndices) {
       const start = pts[idx];
       const bPts = [start.clone()];
@@ -445,7 +448,7 @@ export function buildSignatureBeam(renderer, f, p1, p2, glowTex) {
       const forkCol = idx === 4 ? 0xd088ff : (f.color || 0x72dcff);
       addTubeBolt(bPts, 0.020, 0.068, forkCol, 0.86);
     }
-    for (const k of [0.25, 0.5, 0.75]) {
+    for (const k of (crowdLod ? [0.5] : [0.25, 0.5, 0.75])) {
       const mp = pts[Math.round(k * N)];
       const spark = new THREE.Sprite(new THREE.SpriteMaterial({
         map: glowTex, color: col, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false,
@@ -465,8 +468,10 @@ export function buildSignatureBeam(renderer, f, p1, p2, glowTex) {
     const outer = makeSharedBeamCyl(renderer, p1, p2, 0.16, 6,
       new THREE.MeshBasicMaterial({ color: 0xd4ff84, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false }), 0.45);
     g.add(core, outer);
-    addSpiralRibbon(g, p1, p2, 2.5, 0.14, 0.022, 0xffe46b, 0, 0.86);
-    addSpiralRibbon(g, p1, p2, 2.5, 0.14, 0.022, 0x52f4ff, Math.PI, 0.82);
+    if (!crowdLod) {
+      addSpiralRibbon(g, p1, p2, 2.5, 0.14, 0.022, 0xffe46b, 0, 0.86);
+      addSpiralRibbon(g, p1, p2, 2.5, 0.14, 0.022, 0x52f4ff, Math.PI, 0.82);
+    }
     // 命中点棱晶爆散微环
     renderer.particles?.ring?.(f.x2, f.y2, 0.12, 0.95, 0xd8ff88, 0.24);
     stretched = true;
@@ -477,18 +482,20 @@ export function buildSignatureBeam(renderer, f, p1, p2, glowTex) {
     const sheath = makeSharedBeamCyl(renderer, p1, p2, 0.20, 8,
       new THREE.MeshBasicMaterial({ color: 0x3ef0ff, transparent: true, opacity: 0.50, blending: THREE.AdditiveBlending, depthWrite: false }), 0.50);
     g.add(core, sheath);
-    addSpiralRibbon(g, p1, p2, 3.5, 0.18, 0.026, 0x72f8ff, 0.4, 0.85);
-    const dir = p2.clone().sub(p1).normalize();
-    const q = new THREE.Quaternion().setFromUnitVectors(_beamZAxis, dir);
-    const ringGeo = getSharedUnitTorus(0.10, 6, 16);
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0x8efaff, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false });
-    for (const k of [0.12, 0.28]) {
-      const ring = new THREE.Mesh(ringGeo, ringMat);
-      ring.scale.setScalar(0.24);
-      ring.position.lerpVectors(p1, p2, k);
-      ring.quaternion.copy(q);
-      ring.userData.baseO = 0.82;
-      g.add(ring);
+    if (!crowdLod) {
+      addSpiralRibbon(g, p1, p2, 3.5, 0.18, 0.026, 0x72f8ff, 0.4, 0.85);
+      const dir = p2.clone().sub(p1).normalize();
+      const q = new THREE.Quaternion().setFromUnitVectors(_beamZAxis, dir);
+      const ringGeo = getSharedUnitTorus(0.10, 6, 16);
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0x8efaff, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false });
+      for (const k of [0.12, 0.28]) {
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.scale.setScalar(0.24);
+        ring.position.lerpVectors(p1, p2, k);
+        ring.quaternion.copy(q);
+        ring.userData.baseO = 0.82;
+        g.add(ring);
+      }
     }
     renderer.particles?.ring?.(f.x2, f.y2, 0.15, 1.1, 0x4ef0ff, 0.26);
     stretched = true;
@@ -548,13 +555,13 @@ export function buildSignatureBeam(renderer, f, p1, p2, glowTex) {
   }
 
   // Lv3 精英王牌或「聚焦透镜」科技加成：追加金色/紫青高能谐振螺旋丝带，光束威慑力肉眼飙升！
-  if (beam && style !== 'tesla' && ((f.vet || 0) >= 2 || f.techBoost === 'lens')) {
+  if (!crowdLod && beam && style !== 'tesla' && ((f.vet || 0) >= 2 || f.techBoost === 'lens')) {
     const evoCol = (f.vet || 0) >= 2 ? 0xffd84a : 0xd488ff;
     addSpiralRibbon(g, p1, p2, 3.0, 0.22, 0.026, evoCol, 1.1, 0.88);
   }
 
-  // 发射端与命中端爆闪辉光精灵
-  if (beam) {
+  // 发射端与命中端爆闪辉光精灵（大团战高频曳光弹略过精灵以省下数十个 Sprite Draw Calls）
+  if (beam && !crowdLod) {
     const srcGlow = new THREE.Sprite(new THREE.SpriteMaterial({
       map: glowTex, color: col, transparent: true, opacity: 0.68, blending: THREE.AdditiveBlending, depthWrite: false,
     }));
@@ -563,13 +570,15 @@ export function buildSignatureBeam(renderer, f, p1, p2, glowTex) {
     srcGlow.userData.baseO = 0.68;
     g.add(srcGlow);
   }
-  const hitGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: glowTex, color: col, transparent: true, opacity: 0.84, blending: THREE.AdditiveBlending, depthWrite: false,
-  }));
-  hitGlow.position.copy(p2);
-  hitGlow.scale.setScalar(beam ? (style === 'tesla' || style === 'prism' ? 0.96 : 0.76) : 0.46);
-  hitGlow.userData.baseO = 0.84;
-  g.add(hitGlow);
+  if (beam || !crowdLod) {
+    const hitGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, color: col, transparent: true, opacity: 0.84, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    hitGlow.position.copy(p2);
+    hitGlow.scale.setScalar(beam ? (style === 'tesla' || style === 'prism' ? 0.96 : 0.76) : 0.46);
+    hitGlow.userData.baseO = 0.84;
+    g.add(hitGlow);
+  }
   g.traverse(o => { o.renderOrder = 7; });
   f._noStretch = stretched;
   renderer.particles?.impact?.(f.x2, f.y2, col.getHex(), beam);

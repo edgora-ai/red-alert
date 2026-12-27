@@ -38,21 +38,26 @@ function eqPalette(side) {
   };
 }
 
-// ---------- 材质工厂（带真实焊接装甲/铸钢/混凝土/履带/百叶漫反射+法线+粗糙度） ----------
+function liftTintHex(hex, mul = 1.16) {
+  const r = Math.min(255, Math.round(((hex >> 16) & 255) * mul));
+  const g = Math.min(255, Math.round(((hex >> 8) & 255) * mul));
+  const b = Math.min(255, Math.round((hex & 255) * mul));
+  return (r << 16) | (g << 8) | b;
+}
+
+// ---------- 材质工厂（共享中性灰度焊接装甲/铸钢 PBR + 顶点色/材质色染色，压降 80% 纹理内存与 Draw Call） ----------
 function makeMats(side) {
   const p = eqPalette(side);
-  const hullTex = hullPlatePbr(p.paint, p.trim, { rx: 1.0, ry: 1.0 });
-  const deepTex = hullPlatePbr(p.deep, p.trim, { rx: 1.1, ry: 1.1 });
-  const trimTex = hullPlatePbr(p.trim, 0xdce6f0, { rx: 1.1, ry: 1.1 });
-  const steelTex = industrialSteelPbr(p.steel, { rx: 1.2, ry: 1.2 });
-  const steelDarkTex = industrialSteelPbr(p.steelDark, { rx: 1.3, ry: 1.3 });
+  // 全阵营共享 1 套中性灰白焊接装甲 PBR 与 1 套中性铸钢 PBR：既保留 512px 铆钉/焊缝/法线/粗糙度，又允许 L2 meshOptimizer 按顶点色合批成单 Draw Call
+  const hullTex = hullPlatePbr(0xd8dfe6, 0xf2f6fa, { rx: 1.05, ry: 1.05 });
+  const steelTex = industrialSteelPbr(0xdce2e8, { rx: 1.25, ry: 1.25 });
   const concTex = concreteBunkerPbr(0x888d8d, { rx: 1.2, ry: 1.2 });
   const treadTex = treadPbr();
   const ventTex = slatVentPbr();
   const wear = armorPbr();
 
   const textured = (hex, tex, o = {}) => new THREE.MeshStandardMaterial({
-    color: tex?.map ? 0xffffff : hex,
+    color: tex?.map ? (o.preColored ? 0xffffff : liftTintHex(hex, o.tintLift ?? 1.16)) : hex,
     map: tex?.map ?? null,
     normalMap: tex?.normalMap ?? wear?.normalMap ?? null,
     normalScale: new THREE.Vector2(o.ns ?? 0.65, o.ns ?? 0.65),
@@ -79,19 +84,21 @@ function makeMats(side) {
 
   return {
     p,
+    hullTex,
+    steelTex,
     paint: textured(p.paint, hullTex, { rough: 0.74, metal: 0.34, ns: 0.78 }),
-    deep: textured(p.deep, deepTex, { rough: 0.78, metal: 0.36, ns: 0.72 }),
-    trim: textured(p.trim, trimTex, { rough: 0.66, metal: 0.42, ns: 0.62 }),
-    steel: textured(p.steel, steelTex, { rough: 0.52, metal: 0.66, ns: 0.75 }),
-    steelDark: textured(p.steelDark, steelDarkTex, { rough: 0.58, metal: 0.62, ns: 0.72 }),
-    conc: textured(0x888d8d, concTex, { rough: 0.88, metal: 0.12, ns: 0.85, env: 0.65 }),
-    tread: textured(DARK, treadTex, { rough: 0.84, metal: 0.28, ns: 0.95, env: 0.65 }),
-    vent: textured(0x1b222a, ventTex, { rough: 0.68, metal: 0.48, ns: 0.95 }),
+    deep: textured(p.deep, hullTex, { rough: 0.78, metal: 0.36, ns: 0.72 }),
+    trim: textured(p.trim, hullTex, { rough: 0.66, metal: 0.42, ns: 0.62 }),
+    steel: textured(p.steel, hullTex, { rough: 0.52, metal: 0.66, ns: 0.75 }),
+    steelDark: textured(p.steelDark, hullTex, { rough: 0.58, metal: 0.62, ns: 0.72 }),
+    conc: textured(0x888d8d, concTex, { rough: 0.88, metal: 0.12, ns: 0.85, env: 0.65, preColored: true }),
+    tread: textured(DARK, treadTex, { rough: 0.84, metal: 0.28, ns: 0.95, env: 0.65, preColored: true }),
+    vent: textured(0x1b222a, ventTex, { rough: 0.68, metal: 0.48, ns: 0.95, preColored: true }),
     gun: plain(GUNMETAL, { rough: 0.36, metal: 0.82, env: 1.1 }),
-    dark: plain(DARK, { rough: 0.80, metal: 0.24, noWear: true }),
-    chrome: plain(CHROME, { rough: 0.24, metal: 0.88, noWear: true, env: 1.2 }),
+    dark: plain(DARK, { rough: 0.80, metal: 0.24 }),
+    chrome: plain(CHROME, { rough: 0.24, metal: 0.88, env: 1.2 }),
     copper: plain(COPPER, { rough: 0.32, metal: 0.84, env: 1.1 }),
-    crane: textured(CRANE_YEL, hullPlatePbr(CRANE_YEL, 0x26282a, { rx: 1.2, ry: 1.2 }), { rough: 0.66, metal: 0.36, ns: 0.7 }),
+    crane: textured(CRANE_YEL, hullTex, { rough: 0.66, metal: 0.36, ns: 0.7 }),
     glass: plain(p.glass, { rough: 0.14, metal: 0.85, em: p.accentHex, emi: 0.25, noWear: true, env: 1.3 }),
     // 克制式战术微光（绝不使用宽大塑料霓虹灯条，只做细小光学瞄具/信号灯）
     glow: plain(p.accentHex, { em: p.accentHex, emi: 1.35, rough: 0.22, metal: 0.15, noWear: true }),
@@ -647,7 +654,7 @@ export function buildCadGhost(side) {
 
 export function buildCadReaper(side) {
   const M = makeMats(side);
-  const mBody = M.textured(0x748394, hullPlatePbr(0x748394, 0xb6c4d2, { rx: 1.4, ry: 1.4 }), { rough: 0.56, metal: 0.46 });
+  const mBody = M.textured(0x748394, M.hullTex, { rough: 0.56, metal: 0.46 });
   const g = new THREE.Group();
   const fuse = [[0.005, -0.36], [0.054, -0.22], [0.072, 0.0], [0.066, 0.22], [0.044, 0.34], [0.005, 0.40]];
   g.add(lathePart(fuse, mBody, { seg: 16, rz: -Math.PI / 2 }));
@@ -1016,7 +1023,7 @@ export function buildCadRadar(side, slab) {
 export function buildCadTesla(side, slab) {
   const M = makeMats(side);
   const g = slab(1, 1, side);
-  const mInsul = M.textured(0x7c4134, industrialSteelPbr(0x7c4134, { rx: 1.4, ry: 1.4 }), { rough: 0.46, metal: 0.34 });
+  const mInsul = M.textured(0x7c4134, M.steelTex, { rough: 0.46, metal: 0.34 });
   const mOrb = M.plain(0x88e8ff, { em: 0x58d2ff, emi: 2.3, noWear: true });
 
   g.add(sculptPlan(octPts(0.46, 0.46, 0.16), 0.24, M.deep, { y: 0.08, topScale: 0.80, bevel: 0.018 }));

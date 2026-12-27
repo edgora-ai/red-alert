@@ -136,6 +136,7 @@ let _deckTex = null;
 let _hazardTex = null;
 
 function registerShared(tex) {
+  if (tex) tex.userData = { ...(tex.userData || {}), shared: true };
   SHARED_TEXTURES.add(tex);
   return tex;
 }

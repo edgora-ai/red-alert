@@ -21,3 +21,4 @@ export {
 } from './terrainHeightfield.js';
 export { disposeObject3D, createDisposableBag } from './sceneDisposal.js';
 export { InstancedModelBatch, InstancedModelBatcher } from './instancedBatcher.js';
+export { InstancedHealthBarBatch } from './healthBarBatch.js';

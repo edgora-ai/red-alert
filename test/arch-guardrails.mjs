@@ -42,6 +42,16 @@ import {
 } from '../src/engine/render3d/terrainHeightfield.js';
 import { disposeObject3D, createDisposableBag } from '../src/engine/render3d/sceneDisposal.js';
 import { InstancedModelBatch, InstancedModelBatcher } from '../src/engine/render3d/instancedBatcher.js';
+import { InstancedHealthBarBatch } from '../src/engine/render3d/healthBarBatch.js';
+import { optimizeStaticMeshes } from '../src/engine/render3d/meshOptimizer.js';
+import { buildUnitModel, buildBuildingModel } from '../src/render/models.js';
+import { UnitBatches } from '../src/render/unitBatches.js';
+import { DebrisSystem } from '../src/render/combatImpactVfx.js';
+import { ShellCasingSystem, WaterRippleSystem } from '../src/render/livingWorld.js';
+import { WreckManager } from '../src/render/destructionSystem.js';
+import { flushHeadlightBatch, disposeHeadlightBatch } from '../src/render/entityLifecycle.js';
+import { syncEntityHud } from '../src/render/entityHud.js';
+import { makeTree2 } from '../src/render/models.js';
 import {
   paintTileRunLayer,
   projectClientToWorld,
@@ -604,7 +614,7 @@ test('ARCH-10: Pure L0 Platform (src/platform/), L0/L1 Net (src/net/), L2 3D Too
 
   // 3) Pure L2 3D Render Toolkit
   const r3dFiles = walkJs(ENGINE_RENDER3D_DIR, { recursive: true });
-  assert.ok(r3dFiles.length >= 11, `expected >=11 pure L2 render3d modules, found ${r3dFiles.length}`);
+  assert.ok(r3dFiles.length >= 12, `expected >=12 pure L2 render3d modules, found ${r3dFiles.length}`);
   for (const full of r3dFiles) {
     const src = fs.readFileSync(full, 'utf8');
     for (const imp of extractImports(src)) {
@@ -1208,4 +1218,167 @@ test('ARCH-11: Behavioral Lifecycle, Teardown, Determinism & Regression Suite (r
   assert.equal(qWorld.queries.isTileVisible(-5, -5), false, 'world.queries.isTileVisible must reject out-of-bounds even under noFog');
   assert.equal(qWorld.queries.getUnitDef(qUnit)?.name, CATALOG_UNITS[qUnit.type].name);
   assert.equal(typeof qWorld.queries.getPaintHex('player'), 'number');
+});
+
+test('ARCH-12: Commercial GPU Draw-Call Budget, Vertex-Color Coalescing & Instanced Rendering Regression Guard', () => {
+  // 1) L2 optimizeStaticMeshes vertex-color coalescing slashes unit & building sub-mesh counts
+  const countMeshes = root => { let n = 0; root.traverse(o => { if (o.isMesh) n++; }); return n; };
+  const cheetah = optimizeStaticMeshes(buildUnitModel('cheetah', 'player'));
+  const factory = optimizeStaticMeshes(buildBuildingModel('factory', 'player'));
+  assert.ok(countMeshes(cheetah) <= 14, `cheetah post-coalesce meshes must be <= 14, got ${countMeshes(cheetah)}`);
+  assert.ok(countMeshes(factory) <= 9, `factory post-coalesce meshes must be <= 9, got ${countMeshes(factory)}`);
+
+  // 2) UnitBatches batches ALL 17 unit archetypes including prism, aurora, engineer, terror_drone, mcv & protects kirov shared texture
+  const batchScene = new THREE.Scene();
+  const prevDoc = globalThis.document;
+  const stubCtx = new Proxy({
+    createLinearGradient: () => ({ addColorStop() {} }),
+    createRadialGradient: () => ({ addColorStop() {} }),
+    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+  }, { get: (t, k) => t[k] ?? (() => {}) });
+  globalThis.document = { createElement: () => ({ width: 256, height: 256, getContext: () => stubCtx }) };
+  let kirovTexDisposed = 0;
+  try {
+    const ub = new UnitBatches(batchScene, null);
+    for (const t of [
+      'rifle', 'rocket', 'engineer', 'flamer', 'tesla_trooper', 'terror_drone',
+      'cheetah', 'tyrant', 'hunter', 'prism', 'aurora', 'mlrs', 'longsword',
+      'hovercraft', 'mcv', 'kirov', 'gunship',
+    ]) {
+      const rec = ub.create(t, 'player');
+      assert.ok(rec.batch, `UnitBatches must batch high-volume unit type "${t}"`);
+      if (t === 'kirov') {
+        for (const tex of rec.batch.textures) {
+          tex.addEventListener('dispose', () => { kirovTexDisposed++; });
+        }
+      }
+    }
+    // P1-6 regression guard: InstancedModelBatch preserves rootUserData.glbAsset even after clearing template.userData
+    const glbTpl = new THREE.Group();
+    glbTpl.userData.glbAsset = true;
+    glbTpl.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial()));
+    const glbBatch = new InstancedModelBatch(batchScene, glbTpl);
+    assert.equal(glbBatch.rootUserData.glbAsset, true, 'InstancedModelBatch must preserve rootUserData.glbAsset');
+    glbBatch.dispose();
+    ub.reset();
+    assert.equal(kirovTexDisposed, 0, 'P1-1: UnitBatches.reset() must NEVER dispose heroModels shared kirovHullTexture');
+
+    // P0-1 regression guard: bidirectional InstancedBar <-> Sprite transitions (Boss Phase 2 shield gain & observer POV toggle)
+    const hudScene = new THREE.Scene();
+    const hudBatch = new InstancedHealthBarBatch(hudScene);
+    const hudRen = { healthBarBatch: hudBatch, animTime: 1.0, cam: { dist: 24 }, vh: 720 };
+    const fakeW = { rift: false, localSide: 'player', spectating: false, replaying: false, allied: (a, b) => a === b, hostile: (a, b) => a !== b, entities: new Map() };
+    const bossRec = { group: new THREE.Group(), topY: 1.2, r: 1.0, paint: 'enemy', bar: null, lastHp: -1, lastLevel: -1 };
+    const bossEnt = { id: 901, kind: 'unit', type: 'apoc', side: 'enemy', hp: 500, maxHp: 1000, maxShield: 0, shield: 0 };
+    syncEntityHud(hudRen, bossRec, bossEnt, fakeW, false, 0.016, 0, {});
+    assert.equal(bossRec.bar?.isInstancedBar, true, 'Unshielded boss starts on InstancedHealthBarBatch');
+    bossEnt.maxShield = 300;
+    bossEnt.shield = 300;
+    syncEntityHud(hudRen, bossRec, bossEnt, fakeW, false, 0.016, 0, {});
+    assert.equal(bossRec.bar?.isSprite, true, 'P0-1: Boss Phase 2 shield gain must transition cleanly to Sprite without crashing');
+    assert.ok(bossRec.barCv && bossRec.barTex);
+    bossEnt.maxShield = 0;
+    bossEnt.shield = 0;
+    const prevSprite = bossRec.bar;
+    syncEntityHud(hudRen, bossRec, bossEnt, fakeW, false, 0.016, 0, {});
+    assert.equal(bossRec.bar?.isInstancedBar, true, 'P0-1: Transition back to InstancedBar succeeds');
+    assert.equal(bossRec.group.children.includes(prevSprite), false, 'P0-1: Old Sprite must be removed from rec.group (zero ghost sprite leak)');
+    hudBatch.dispose();
+  } finally {
+    globalThis.document = prevDoc;
+  }
+
+  // 3) GPU-instanced combat & world VFX systems stay O(1) Draw Calls + idempotent dispose()
+  const fxScene = new THREE.Scene();
+  const debris = new DebrisSystem(fxScene, 64);
+  debris.burst(10, 1, 10, 64, 1.0, true);
+  debris.update(0.05, null);
+  assert.equal(debris.batches.length, 3, 'DebrisSystem must render 64 slots through <=3 InstancedMeshes');
+  assert.equal(fxScene.children.filter(c => c.isInstancedMesh).length, 3, 'DebrisSystem adds only 3 InstancedMeshes to scene');
+  debris.dispose();
+  debris.dispose(); // idempotent
+  debris.burst(10, 1, 10, 4, 1.0, false); // safe no-op after dispose
+
+  const casingScene = new THREE.Scene();
+  const casings = new ShellCasingSystem(casingScene, 48);
+  for (let i = 0; i < 20; i++) casings.eject(10 + i * 0.2, 0, 10, 0, 1.25);
+  assert.equal(casingScene.children.length, 1, 'ShellCasingSystem must use 1 InstancedMesh');
+  assert.equal(casings.inst.count, 20);
+  casings.dispose();
+  casings.dispose();
+
+  const rippleScene = new THREE.Scene();
+  const ripples = new WaterRippleSystem(rippleScene, 40);
+  for (let i = 0; i < 15; i++) ripples.spawn(20 + i, 20, 0.3, 1.2, 1.0, 0.25);
+  assert.equal(rippleScene.children.length, 1, 'WaterRippleSystem must use 1 InstancedMesh');
+  assert.equal(ripples.inst.count, 15);
+  assert.ok(ripples.geo.attributes.aAlpha, 'P1-2: WaterRippleSystem must use per-instance aAlpha (no black fade under NormalBlending)');
+  ripples.dispose();
+  ripples.dispose();
+
+  const partScene = new THREE.Scene();
+  const parts = new Particles(partScene, 0.5);
+  for (let i = 0; i < 12; i++) {
+    parts.scorch(10 + i, 10, 0.8);
+    parts.ring(10 + i, 10, 0.2, 1.4, 0xffaa44, 0.4);
+  }
+  assert.equal(parts.decalInst.count, 12, 'Particles decals must batch in 1 InstancedMesh');
+  assert.ok(parts.decalGeo.attributes.aAlpha, 'P2-4: Particles decals must support smooth per-instance aAlpha fade');
+  assert.equal(parts.ringInst.count, 12, 'Particles shockwave rings must batch in 1 InstancedMesh');
+  parts.dispose();
+
+  // 4) L2 InstancedHealthBarBatch renders 100 damaged unit bars in 1 single Mesh with linear RGB + colorspace_fragment
+  const hbScene = new THREE.Scene();
+  const hb = new InstancedHealthBarBatch(hbScene, { initialCapacity: 32 });
+  assert.ok(hb.mat.fragmentShader.includes('#include <colorspace_fragment>'), 'P1-3: InstancedHealthBarBatch must include <colorspace_fragment> for PostFX HDR parity');
+  for (let i = 0; i < 100; i++) {
+    hb.submit({ x: i, y: 1.5, z: i, w: 1.0, h: 0.14, hp: 0.6, chip: 0.8, color: '#4da3ff', segs: 4 });
+  }
+  hb.flush();
+  assert.equal(hbScene.children.length, 1, 'InstancedHealthBarBatch must use 1 single Draw Call for 100 bars');
+  assert.equal(hb.count, 100);
+  assert.equal(hb.geo.instanceCount, 100);
+  hb.reset();
+  assert.equal(hb.count, 0);
+  assert.equal(hb.mesh.visible, false);
+  hb.dispose();
+  hb.dispose();
+
+  // 5) Tracked vehicle headlights batch into 1 single InstancedMesh & makeTree2 protects wooden branch
+  const t2 = makeTree2('standard');
+  const branchNode = t2.children.find(c => c.name === 'anim_branch');
+  assert.ok(branchNode, 'P1-5: makeTree2 must tag wooden branch as anim_branch so wind does not detach it');
+  const hlScene = new THREE.Scene();
+  const hlGeo = new THREE.PlaneGeometry(1.9, 1.1);
+  const hlTex = new THREE.Texture();
+  const fakeHlRen = { scene: hlScene, headlightGeo: hlGeo, headlightTex: hlTex, _headlightAlpha: 0.3 };
+  const hlRecs = Array.from({ length: 24 }, (_, i) => {
+    const g = new THREE.Group();
+    g.position.set(i * 2, 0, 10);
+    return { group: g, headlight: { lead: 1.24, colorHex: 0xd8f4ff, visible: true } };
+  });
+  flushHeadlightBatch(fakeHlRen, hlRecs);
+  assert.equal(hlScene.children.length, 1, 'All tracked vehicle headlights must render in 1 single InstancedMesh');
+  assert.equal(fakeHlRen.headlightBatch.count, 24);
+  disposeHeadlightBatch(fakeHlRen);
+  hlGeo.dispose();
+  hlTex.dispose();
+
+  // 6) WreckManager collapses charred tank wrecks via optimizeStaticMeshes (<=5 meshes) & disposes _bracketTex cleanly
+  const wScene = new THREE.Scene();
+  const wm = new WreckManager(wScene);
+  const fakeW = {
+    wrecks: [{ id: 1, x: 12, y: 12, unitType: 'cheetah', side: 'enemy' }],
+    entities: new Map(),
+    fog: new Uint8Array(96 * 96).fill(2),
+    idx: (x, y) => y * 96 + x,
+    spectating: true,
+  };
+  wm.sync({ world: fakeW, selection: new Set(), groundAt: () => 0, animTime: 1, animDt: 0, particles: null, spawnScorch: null });
+  const wreckGroup = wm.meshes.get(1);
+  assert.ok(wreckGroup, 'WreckManager creates wreck group');
+  assert.ok(countMeshes(wreckGroup) <= 5, `Charred tank wreck must coalesce to <=5 meshes (1 hull + embers + bracket), got ${countMeshes(wreckGroup)}`);
+  wm.dispose();
+  assert.equal(wm._bracketTex, null, 'P2-1: WreckManager.dispose() must dispose and null _bracketTex');
 });

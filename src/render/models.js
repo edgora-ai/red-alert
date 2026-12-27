@@ -286,6 +286,7 @@ export function makeTree2(mapType = 'standard') {
   const g = new THREE.Group();
   g.add(cyl(0.028, 0.062, 0.32, pal.trunk, 0, 0.15, 0, { seg: 7, rough: 0.95, metal: 0.0, noWear: true }));
   const branch = cyl(0.016, 0.028, 0.20, pal.trunk, 0.05, 0.28, 0.02, { seg: 6, rz: -0.52, rough: 0.95, metal: 0.0, noWear: true });
+  branch.name = 'anim_branch';
   g.add(branch);
   const lobes = [
     [0.17, pal.broad[0], 0, 0.40, 0, [1.18, 0.78, 1.1]],

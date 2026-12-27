@@ -77,6 +77,7 @@ export class InstancedModelBatch {
     this.materials = new Set();
     this.geometries = new Set();
     this.textures = new Set();
+    this.rootUserData = { ...(template.userData || {}) };
     this._disposed = false;
     template.traverse(node => {
       const index = this.indices.size;

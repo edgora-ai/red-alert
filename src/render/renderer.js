@@ -26,6 +26,7 @@ import { createRenderPipeline } from "./renderPipeline.js";
 import { createRedAlertFxRegistry } from "./fxRedAlertPack.js";
 import { RtsCameraController } from "../engine/render3d/rtsCamera.js";
 import { createDisposableBag } from "../engine/render3d/sceneDisposal.js";
+import { InstancedHealthBarBatch } from "../engine/render3d/healthBarBatch.js";
 import * as scenery from "./worldScenery.js";
 import * as entitySync from "./entitySync.js";
 import * as fxSync from "./fxSync.js";
@@ -118,6 +119,7 @@ export class Renderer {
 
     this.scene = new THREE.Scene();
     this.unitBatches = new UnitBatches(this.scene, this.contactTex);
+    this.healthBarBatch = new InstancedHealthBarBatch(this.scene);
     this.scene.background = new THREE.Color(0x0d1117);
     this.scene.fog = new THREE.FogExp2(0x93a8bc, 0.0042);
 
@@ -665,6 +667,8 @@ export class Renderer {
     for (const rec of this.meshMap.values()) this.disposeEntity(rec);
     this.meshMap.clear();
     this.unitBatches.reset();
+    this.healthBarBatch?.reset();
+    entitySync.disposeHeadlightBatch(this, { keepMaterial: true });
     for (const ring of this.markerPool) {
       this.scene.remove(ring);
       this.disposeModel(ring);
@@ -1227,11 +1231,14 @@ export class Renderer {
     this.scenic?.dispose?.();
     this.scenic = null;
     this.unitBatches?.reset?.();
+    this.healthBarBatch?.dispose?.();
+    this.healthBarBatch = null;
+    entitySync.disposeHeadlightBatch(this);
     this.debris?.dispose?.();
     this.flock?.reset?.();
-    this.casings?.reset?.();
-    this.waterRipples?.reset?.();
-    this.wrecksMgr?.reset?.();
+    this.casings?.dispose?.();
+    this.waterRipples?.dispose?.();
+    this.wrecksMgr?.dispose?.();
     this.constructRigs?.reset?.();
     this.floatText?.reset?.();
     this.strategicIcons?.reset?.();
