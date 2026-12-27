@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
+import { setLang, locText } from '../src/i18n.js';
 
 test('V295: Idle Engineer autonomously restores nearby destroyed bridge unless hostile armor guards the hut', () => {
   const { world: w } = createMatch({ seed: 29501, map: 'river', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });
@@ -35,4 +36,17 @@ test('V295: Idle Engineer autonomously restores nearby destroyed bridge unless h
   for (let i = 0; i < 150 && br.broken; i++) w.tick();
   assert.equal(br.broken, false, 'Idle Engineer autonomously restored destroyed bridge');
   assert.equal(br.hp, br.maxHp, 'Restored bridge is at full HP');
+
+  // Verify all bridge repair/collapse messages translate cleanly with zero EN CJK
+  setLang('en');
+  try {
+    const s1 = locText('🔧 工程兵已修复河谷大桥，战略通路重新开放！');
+    const s2 = locText('🔧 工程兵已将河谷大桥耐久修复至 100%');
+    const s3 = locText('💥 河谷大桥已炸毁！渡河通道切断，派工程兵前往桥头维修小屋即可修复');
+    const s4 = locText('💥 河谷大桥崩塌！3 个过桥单位坠河全灭！（派工程兵点桥头维修小屋可重建）');
+    assert.ok(s1.includes('rebuilt') && s2.includes('100%') && s3.includes('Bridge Repair Hut') && s4.includes('3 crossing'));
+    assert.equal(/[\u4e00-\u9fff]/.test(s1 + s2 + s3 + s4), false, 'EN bridge messages must have zero CJK');
+  } finally {
+    setLang('zh');
+  }
 });
