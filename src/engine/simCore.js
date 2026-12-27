@@ -86,6 +86,13 @@ export {
   createMinimapCore,
 } from './minimapCore.js';
 export {
+  createControlGroupManager,
+  pickEntityAtPoint,
+  selectEntitiesInMarquee,
+  computeCentroid,
+  computeCameraPanWorldDelta,
+} from './rtsSelectionInput.js';
+export {
   ENGINE_CONTRACTS,
   validateContract,
   assertContract,

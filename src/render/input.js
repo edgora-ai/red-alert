@@ -14,6 +14,7 @@ import { isEn } from '../i18n.js';
 import { isHarvester, isCommandHub, isEngineer, isVehicleProducer, isRefinery, canOverchargeTarget } from '../data/entityTraits.js';
 import * as sel from "./selectionShortcuts.js";
 import { onKey as routeHotkey } from "./hotkeyRouter.js";
+import { createControlGroupManager, computeCameraPanWorldDelta } from "../engine/rtsSelectionInput.js";
 
 export {
   collectDistinctAlerts,
@@ -36,6 +37,7 @@ export class Input {
     this.reverseMode = false;
     this.forceFireMode = false;
     this.groups = {};
+    this.groupMgr = createControlGroupManager({ groups: this.groups, doubleTapMs: 350 });
     this.camBookmarks = {};
     if (game) game.camBookmarks = this.camBookmarks;
     this.dragStart = null;
@@ -61,11 +63,15 @@ export class Input {
     });
     window.addEventListener('mousemove', this._onPanMove = e => {
       if (this.panDrag) {
-        const dx = (e.clientX - this.panDrag.x) / Math.max(1, this.renderer.vw) * this.cam.dist * 1.1;
-        const dy = (e.clientY - this.panDrag.y) / Math.max(1, this.renderer.vw) * this.cam.dist * 1.1;
-        const fx = -Math.sin(this.cam.yaw), fy = -Math.cos(this.cam.yaw);
-        const rx = -fy, ry = fx;
-        this.clampCam(this.panDrag.cx - (rx * dx + fx * dy), this.panDrag.cy - (ry * dx + fy * dy));
+        const delta = computeCameraPanWorldDelta(
+          e.clientX - this.panDrag.x,
+          e.clientY - this.panDrag.y,
+          this.cam.yaw,
+          this.cam.dist,
+          this.renderer.vw,
+          1.1,
+        );
+        this.clampCam(this.panDrag.cx + delta.dx, this.panDrag.cy + delta.dy);
         this.renderer?.snapCamera?.();
       }
     });

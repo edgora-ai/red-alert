@@ -22,6 +22,10 @@ import {
   renderStructuredManualHtml,
   bindManualTabs,
   createMinimapCore,
+  createControlGroupManager,
+  pickEntityAtPoint,
+  selectEntitiesInMarquee,
+  computeCentroid,
 } from '../../src/engine/simCore.js';
 import {
   DUNE_TILES,
@@ -106,6 +110,7 @@ let thumperMode = false;
 let lockstepStatus = '2P LOCKSTEP: READY';
 let busUnsubs = [];
 const selection = new Set();
+const controlGroups = createControlGroupManager({ doubleTapMs: 360 });
 const keysDown = new Set();
 let dragScreen = null;
 let middlePan = null;
@@ -344,13 +349,10 @@ canvas.addEventListener('mousedown', ev => {
     }
     dragScreen = { x0: sx, y0: sy, x1: sx, y1: sy, tileStart: pt };
   } else if (ev.button === 2 && selection.size > 0 && !replayPlayer) {
-    let target = null;
-    for (const e of world.entities.values()) {
-      if (!e.dead && world.hostile('atreides', e.side) && Math.hypot(e.x - pt.x, e.y - pt.y) <= 1.6) {
-        target = e;
-        break;
-      }
-    }
+    const target = pickEntityAtPoint(world.entities.values(), pt.x, pt.y, {
+      radius: 1.6,
+      filter: e => world.hostile('atreides', e.side),
+    });
     if (target) {
       world.issueCommand('atreides', { type: 'attack', ids: [...selection], targetId: target.id });
     } else {
@@ -381,26 +383,20 @@ const onMouseUp = ev => {
   if (!ev.shiftKey) selection.clear();
   if (dx < 8 && dy < 8) {
     const pt = renderer3d.screenToTile(ev.clientX, ev.clientY);
-    let pick = null, bestD = 1.6;
-    for (const e of world.entities.values()) {
-      if (e.dead || e.kind !== 'unit' || e.side !== 'atreides') continue;
-      const d = Math.hypot(e.x - pt.x, e.y - pt.y);
-      if (d < bestD) { bestD = d; pick = e; }
-    }
+    const pick = pickEntityAtPoint(world.entities.values(), pt.x, pt.y, {
+      radius: 1.6,
+      filter: e => e.kind === 'unit' && e.side === 'atreides',
+    });
     if (pick) selection.add(pick.id);
   } else {
-    const x0 = Math.min(dragScreen.x0, dragScreen.x1);
-    const x1 = Math.max(dragScreen.x0, dragScreen.x1);
-    const y0 = Math.min(dragScreen.y0, dragScreen.y1);
-    const y1 = Math.max(dragScreen.y0, dragScreen.y1);
     const rect = canvas.getBoundingClientRect();
-    for (const e of world.entities.values()) {
-      if (e.dead || e.kind !== 'unit' || e.side !== 'atreides') continue;
-      const scr = renderer3d.camCtrl.worldToScreen(e.x, renderer3d.groundAt(e.x, e.y) + 0.4, e.y, rect.width, rect.height);
-      if (scr.visible && scr.x >= x0 && scr.x <= x1 && scr.y >= y0 && scr.y <= y1) {
-        selection.add(e.id);
-      }
-    }
+    const picked = selectEntitiesInMarquee(
+      world.entities.values(),
+      dragScreen,
+      e => renderer3d.camCtrl.worldToScreen(e.x, renderer3d.groundAt(e.x, e.y) + 0.4, e.y, rect.width, rect.height),
+      { filter: e => e.kind === 'unit' && e.side === 'atreides' },
+    );
+    for (const id of picked) selection.add(id);
   }
   dragScreen = null;
 };
@@ -446,6 +442,33 @@ const onKeyDown = e => {
   const k = e.key.toLowerCase();
   keysDown.add(k);
   if (!replayPlayer) {
+    // L2 Control Groups: Ctrl+5..9 assign, Shift+5..9 append, 5..9 recall (double-tap centers camera!)
+    if (/^[5-9]$/.test(k)) {
+      const isAlive = id => {
+        const ent = world.entities.get(id);
+        return !!(ent && !ent.dead && ent.side === 'atreides');
+      };
+      if (e.ctrlKey || e.metaKey) {
+        controlGroups.bind(k, selection, { steal: !!e.altKey, isAlive });
+        e.preventDefault();
+        return;
+      }
+      if (e.shiftKey) {
+        controlGroups.bind(k, selection, { append: true, isAlive });
+        e.preventDefault();
+        return;
+      }
+      const { ids, doubleTap } = controlGroups.recall(k, { isAlive, nowMs: performance.now() });
+      if (ids.length) {
+        selection.clear();
+        for (const id of ids) selection.add(id);
+        if (doubleTap) {
+          const c = computeCentroid(ids.map(id => world.entities.get(id)).filter(Boolean));
+          if (c) renderer3d.camCtrl.setTarget(c.x, c.y);
+        }
+      }
+      return;
+    }
     if (k === '1') world.issueCommand('atreides', { type: 'train', unitType: 'spice_crawler' });
     else if (k === '2') world.issueCommand('atreides', { type: 'train', unitType: 'sand_trooper' });
     else if (k === '3') world.issueCommand('atreides', { type: 'train', unitType: 'sonic_tank' });
