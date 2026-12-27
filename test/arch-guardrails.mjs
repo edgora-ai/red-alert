@@ -11,6 +11,7 @@ import { createSkirmish } from '../src/sim/world.js';
 import { GAME_MODES } from '../src/config.js';
 import { assertContract, ENGINE_CONTRACTS } from '../src/engine/contracts.js';
 import { createRenderPipeline, RENDER_PHASES } from '../src/render/renderPipeline.js';
+import { createRedAlertFxRegistry } from '../src/render/fxRedAlertPack.js';
 import { createUiHudPanels } from '../src/render/hudPanels.js';
 import { createRedAlertAudioRegistry } from '../src/data/audioEventRules.js';
 import { Renderer } from '../src/render/renderer.js';
@@ -21,6 +22,8 @@ import { createFixedStepAccumulator, createReplayRecorder, createReplayPlayerCor
 import { createDuneMatch } from '../examples/dune-rts/duneSim.js';
 
 const ENGINE_DIR = 'src/engine';
+const ENGINE_RENDER3D_DIR = 'src/engine/render3d';
+const PLATFORM_DIR = 'src/platform';
 const SIM_DIR = 'src/sim';
 const DATA_DIR = 'src/data';
 const RENDER_DIR = 'src/render';
@@ -68,6 +71,7 @@ test('ARCH-2: Strict orchestrator & universal 2,000-LOC modularity ceiling acros
     'src/main.js': 1000,               // shrunk from 2,115 -> 910 (-57.0%)
     'src/render/renderer.js': 1450,    // shrunk from 10,683 -> ~1,278 (-88.0%)
     'src/render/entitySync.js': 1450,  // shrunk from 1,940 -> 1,349 (-30.5%)
+    'src/render/fxSync.js': 450,       // shrunk from 1,334 -> ~385 (-71.1% via L2 FxRegistry)
     'src/render/ui.js': 700,           // shrunk from 5,591 -> ~637 (-88.6%)
     'src/sim/worldCore.js': 1100,      // shrunk from 3,504 -> ~966 (-72.4%)
     'src/sim/world.js': 40,            // pure facade barrel re-exporting World + mapGen
@@ -145,14 +149,14 @@ test('ARCH-5: All live combat kill-streak COMBO_TIERS labels & 3D floating texts
   }
 });
 
-test('ARCH-6: 4-Layer Dependency DAG — sim/net never import render/audio/i18n; data never imports renderer/ui/audio', () => {
+test('ARCH-6: 5-Layer Dependency DAG — sim/net never import render/audio/i18n; net never imports game modules; data never imports renderer/ui/audio', () => {
   const layerRules = [
     { dir: SIM_DIR, forbid: [/\/render\//, /audio(Synth)?\.js/, /i18n(Catalog)?\.js/] },
-    { dir: NET_DIR, forbid: [/\/render\//, /audio(Synth)?\.js/] },
+    { dir: NET_DIR, forbid: [/\/render\//, /audio(Synth)?\.js/, /i18n(Catalog)?\.js/, /config\.js/, /\/sim\//, /\/data\//] },
     { dir: DATA_DIR, forbid: [/renderer\.js/, /ui\.js/, /audio(Synth)?\.js/] },
   ];
   for (const { dir, forbid } of layerRules) {
-    for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.js'))) {
+    for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.js') || f.endsWith('.mjs'))) {
       const full = path.join(dir, file);
       const src = fs.readFileSync(full, 'utf8');
       const imps = [...src.matchAll(/from\s+['"]([^'"]+)['"]/g)].map(m => m[1]);
@@ -177,10 +181,15 @@ test('ARCH-7: Formal System Interface Contracts — World, Renderer, UI, Input &
   assert.ok(world.pipeline && world.pipeline.phases().length === 6, 'World exposes 6-phase L2 SystemPipeline');
   assert.ok(world.bus && typeof world.bus.on === 'function', 'World exposes L2 EventBus');
 
-  // 2) Render pipeline + RenderHost prototype methods (including destroy)
+  // 2) Render pipeline + L2 FxRegistry Red Alert pack + RenderHost prototype methods (including destroy)
   const renderPipe = createRenderPipeline();
   assert.deepEqual(renderPipe.phases(), [...RENDER_PHASES]);
   assert.ok(renderPipe.listSystems().length >= 10, 'Render pipeline registers >=10 ordered subsystems');
+  const fxReg = createRedAlertFxRegistry();
+  assert.ok(fxReg.listTypes().length >= 30, `Red Alert FxRegistry pack should register >=30 core FX types, got ${fxReg.listTypes().length}`);
+  const replaySrc = fs.readFileSync('src/sim/replay.js', 'utf8');
+  assert.ok(replaySrc.includes('createReplayRecorder') && replaySrc.includes('createReplayPlayerCore'),
+    'src/sim/replay.js must delegate directly to L1 createReplayRecorder & createReplayPlayerCore');
   for (const m of ENGINE_CONTRACTS.RenderHost.methods) {
     assert.equal(typeof Renderer.prototype[m], 'function', `Renderer.prototype missing RenderHost method "${m}"`);
   }
@@ -316,4 +325,67 @@ test('ARCH-9: Playable 2nd RTS (examples/dune-rts/) has ZERO Red Alert imports &
   assert.equal(player.world.tickCount, live.tickCount, 'Replay reached exact tick');
   assert.equal(player.world.stateHash(), liveHash, 'Dune L1 replay reproduces 100% bit-exact world hash');
   assert.equal(player.world.wormBreaches, live.wormBreaches, 'Dune L1 replay reproduces exact Sandworm breach count');
+});
+
+test('ARCH-10: Pure L0 Platform (src/platform/), L0/L1 Net (src/net/), L2 3D Toolkit (src/engine/render3d/) & Single-Gateway Storage Law', () => {
+  const impRe = /(?:import|export)\s+(?:[^'"]*\s+from\s+)?['"]([^'"]+)['"]/g;
+
+  // 1) Pure L0 Platform Layer: >=3 files, zero Red Alert literals, only sibling ./ imports
+  const platFiles = fs.readdirSync(PLATFORM_DIR).filter(f => f.endsWith('.js'));
+  assert.ok(platFiles.length >= 3, `expected >=3 pure L0 platform modules, found ${platFiles.length}`);
+  for (const file of platFiles) {
+    const full = path.join(PLATFORM_DIR, file);
+    const src = fs.readFileSync(full, 'utf8');
+    for (const m of src.matchAll(impRe)) {
+      assert.equal(m[1].startsWith('./'), true, `L0 ${full} must only import ./ siblings, found "${m[1]}"`);
+    }
+    for (const id of FORBIDDEN_GAME_LITERALS) {
+      assert.equal(new RegExp(`['"\`]${id}['"\`]`, 'i').test(src), false, `L0 ${full} leaks Red Alert literal "${id}"`);
+    }
+  }
+
+  // 2) Pure L0/L1 Net Transport Layer: >=2 files (.js/.mjs), zero Red Alert literals
+  const netFiles = fs.readdirSync(NET_DIR).filter(f => f.endsWith('.js') || f.endsWith('.mjs'));
+  assert.ok(netFiles.length >= 2, `expected >=2 pure net transport modules, found ${netFiles.length}`);
+  for (const file of netFiles) {
+    const full = path.join(NET_DIR, file);
+    const src = fs.readFileSync(full, 'utf8');
+    for (const id of FORBIDDEN_GAME_LITERALS) {
+      assert.equal(new RegExp(`['"\`]${id}['"\`]`, 'i').test(src), false, `Net ${full} leaks Red Alert literal "${id}"`);
+    }
+  }
+
+  // 3) Pure L2 3D Render Toolkit: >=5 files, zero Red Alert literals, only ./ or vendor/three* imports
+  const r3dFiles = fs.readdirSync(ENGINE_RENDER3D_DIR).filter(f => f.endsWith('.js'));
+  assert.ok(r3dFiles.length >= 5, `expected >=5 pure L2 render3d modules, found ${r3dFiles.length}`);
+  for (const file of r3dFiles) {
+    const full = path.join(ENGINE_RENDER3D_DIR, file);
+    const src = fs.readFileSync(full, 'utf8');
+    for (const m of src.matchAll(impRe)) {
+      const ok = m[1].startsWith('./') || m[1].includes('vendor/three');
+      assert.equal(ok, true, `L2 render3d ${full} illegally imports "${m[1]}"`);
+    }
+    for (const id of FORBIDDEN_GAME_LITERALS) {
+      assert.equal(new RegExp(`['"\`]${id}['"\`]`, 'i').test(src), false, `L2 render3d ${full} leaks Red Alert literal "${id}"`);
+    }
+  }
+
+  // 4) Single-Gateway Storage Law: ZERO raw localStorage code references anywhere in src/ outside src/platform/storage.js
+  const rawStorageLeaks = [];
+  function walkStorage(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walkStorage(full);
+      else if (entry.name.endsWith('.js')) {
+        const norm = path.normalize(full);
+        if (norm === path.normalize('src/platform/storage.js')) continue;
+        const stripped = fs.readFileSync(full, 'utf8')
+          .replace(/\/\*[\s\S]*?\*\//g, '')
+          .replace(/\/\/.*$/gm, '');
+        if (/\blocalStorage\b/.test(stripped)) rawStorageLeaks.push(norm);
+      }
+    }
+  }
+  walkStorage('src');
+  assert.deepEqual(rawStorageLeaks, [], `Bypassed L0 storage adapter (raw localStorage found in): ${rawStorageLeaks.join(', ')}`);
 });
