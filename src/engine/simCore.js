@@ -68,6 +68,14 @@ export {
   createAudioEventRegistry,
 } from './audioRegistry.js';
 export {
+  makeSoftClipCurve,
+  makeWhiteNoiseBuffer,
+  makePinkNoiseBuffer,
+  makeAcousticIR,
+  computeSpatialMix,
+  createAudioBusGraph,
+} from './audioMixer.js';
+export {
   ENGINE_CONTRACTS,
   validateContract,
   assertContract,

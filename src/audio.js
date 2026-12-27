@@ -12,6 +12,10 @@ import { SFX_CLIPS, PREWARM_SFX_IDS } from './sfxCatalog.js';
 import { WEAPON_SOUND_KEYS, MUSIC_THEMES, BIOME_REVERB } from './data/audioCatalog.js';
 import { createRedAlertAudioRegistry } from './data/audioEventRules.js';
 import { createStorageAdapter } from './platform/storage.js';
+import {
+  computeSpatialMix as computeCoreSpatialMix,
+  createAudioBusGraph,
+} from './engine/audioMixer.js';
 import * as synth from './audioSynth.js';
 
 export { WEAPON_SOUND_KEYS, MUSIC_THEMES };
@@ -29,91 +33,9 @@ const VALID_FOLEY_KINDS = new Set([
   'crewSalute', 'unitChatter', 'unitBounce',
 ]);
 
-function makeSoftClipCurve(amount = 1.22) {
-  const n = 256;
-  const curve = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const x = (i * 2) / (n - 1) - 1;
-    curve[i] = Math.tanh(x * amount) / Math.tanh(amount);
-  }
-  return curve;
-}
-
-function makeAcousticIR(ctx, seconds = 2.0) {
-  // V54 物理声学立体声脉冲响应（离散早期反射拍 + 随时间递增的空气高频阻尼低通，告别刺耳白噪铁皮混响！）
-  const sr = ctx.sampleRate || 44100;
-  const len = Math.max(64, Math.floor(sr * seconds));
-  const ir = ctx.createBuffer(2, len, sr);
-  const earlyTaps = [
-    [0.011, 0.72, 0.35], [0.017, 0.32, 0.68], [0.024, 0.56, 0.44],
-    [0.031, 0.40, 0.52], [0.039, 0.48, 0.30], [0.047, 0.28, 0.42],
-  ];
-  for (let ch = 0; ch < 2; ch++) {
-    const d = ir.getChannelData(ch);
-    let lp = 0;
-    for (let i = 0; i < len; i++) {
-      const k = i / len;
-      const white = Math.random() * 2 - 1;
-      // 随时间推移低通截止频率自然降低（模拟户外山谷/城市空气高频吸收）
-      const alpha = Math.max(0.035, 0.42 * Math.pow(1 - k, 1.8));
-      lp += alpha * (white - lp);
-      const decay = Math.pow(1 - k, 2.85);
-      d[i] = lp * decay * 0.58;
-    }
-    for (const [sec, gL, gR] of earlyTaps) {
-      const idx = Math.floor(sec * sr);
-      if (idx > 0 && idx < len) d[idx] += (ch === 0 ? gL : gR) * 0.42;
-    }
-  }
-  return ir;
-}
-
-function makePinkNoise(ctx, seconds = 2.5) {
-  const len = Math.floor(ctx.sampleRate * seconds);
-  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-  const out = buf.getChannelData(0);
-  // Paul Kellet 粉红噪声滤波器：比白噪声温暖饱满，适合风声、雨幕、瀑布与地底滚雷
-  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-  for (let i = 0; i < len; i++) {
-    const white = Math.random() * 2 - 1;
-    b0 = 0.99886 * b0 + white * 0.0555179;
-    b1 = 0.99332 * b1 + white * 0.0750759;
-    b2 = 0.96900 * b2 + white * 0.1538520;
-    b3 = 0.86650 * b3 + white * 0.3104856;
-    b4 = 0.55000 * b4 + white * 0.5329522;
-    b5 = -0.7616 * b5 - white * 0.0168980;
-    out[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11));
-    b6 = white * 0.115926;
-  }
-  return buf;
-}
-
-// V77 英雄连/最高指挥官风格 3D 空间+相机海拔动态混音纯函数（近景清脆干声、高空战略视角空气吸声+宽广战区混响）
+// V77 英雄连/最高指挥官风格 3D 空间+相机海拔动态混音纯函数（委托 L2 src/engine/audioMixer.js，注入红警地貌混响系数）
 export function computeSpatialMix(x, y, cam, mapType = 'standard') {
-  let vol = 1, pan = 0, cutoff = 19000, reverbSend = 0.35;
-  const biomeSend = BIOME_REVERB[mapType] ?? 0.48;
-  if (cam && typeof x === 'number' && typeof y === 'number') {
-    const dx = x - cam.x, dy = y - cam.y;
-    const camDist = Number.isFinite(cam.dist) ? cam.dist : 22;
-    const altRatio = Math.max(0, Math.min(1, (camDist - 24) / 42)); // 0 (近景) .. 1 (高空战略视角 dist>=66)
-    const camAlt = altRatio * 18;
-    const dHoriz = Math.hypot(dx, dy);
-    const d3d = Math.hypot(dHoriz, camAlt);
-    const yaw = cam.yaw || 0;
-    // 与 input.js 屏幕右向一致：rx = cos(yaw), ry = -sin(yaw)
-    const right = dx * Math.cos(yaw) - dy * Math.sin(yaw);
-    vol = Math.max(0.11, 1 - d3d / 58) * (1 - altRatio * 0.22);
-    const panSpan = 22 + altRatio * 18;
-    pan = Math.max(-0.86, Math.min(0.86, right / panSpan));
-    const horizMuffle = Math.max(0.18, 1 - dHoriz / 68);
-    const altMuffle = 1 - altRatio * 0.62;
-    cutoff = Math.round(500 + 18500 * horizMuffle * altMuffle);
-    const distRatio = Math.min(1, d3d / 44);
-    reverbSend = biomeSend * vol * (0.78 + distRatio * 0.52 + altRatio * 0.45);
-  } else {
-    reverbSend = biomeSend * 0.78;
-  }
-  return { vol, pan, cutoff, reverbSend };
+  return computeCoreSpatialMix(x, y, cam, { biomeSend: BIOME_REVERB[mapType] ?? 0.48 });
 }
 
 export class Sound {
@@ -444,82 +366,26 @@ export class Sound {
     if (!customCtx && !AC) return;
     const ctx = this.ctx = customCtx || new AC();
 
-    // 母带链：sfxBus(软削波增厚) / ambienceBus / musicBus / verbOut → master → 动态压缩器 → 输出
-    this.master = ctx.createGain();
-    this.comp = ctx.createDynamicsCompressor();
-    this.comp.threshold.value = -13;
-    this.comp.knee.value = 18;
-    this.comp.ratio.value = 4.5;
-    this.comp.attack.value = 0.003;
-    this.master.connect(this.comp).connect(ctx.destination);
-
-    this.sfxBus = ctx.createGain();
-    let sfxOut = this.sfxBus;
-    if (ctx.createWaveShaper) {
-      this.warmth = ctx.createWaveShaper();
-      this.warmth.curve = makeSoftClipCurve(1.18);
-      this.warmth.oversample = '2x';
-      sfxOut.connect(this.warmth);
-      sfxOut = this.warmth;
-    }
-    if (ctx.createBiquadFilter) {
-      this.sfxFilter = ctx.createBiquadFilter();
-      this.sfxFilter.type = 'lowpass';
-      this.sfxFilter.frequency.value = this.tacticalSlow ? 2400 : 22000;
-      this.sfxFilter.Q.value = 0.65;
-      sfxOut.connect(this.sfxFilter).connect(this.master);
-    } else {
-      this.sfxFilter = null;
-      sfxOut.connect(this.master);
-    }
-
-    this.ambienceBus = ctx.createGain();
-    this.ambienceBus.connect(this.master);
-
-    this.musicBus = ctx.createGain();
-    if (ctx.createBiquadFilter) {
-      this.musicFilter = ctx.createBiquadFilter();
-      this.musicFilter.type = 'lowpass';
-      this.musicFilter.frequency.value = this.tacticalSlow ? 680 : 22000;
-      this.musicFilter.Q.value = 0.7;
-      this.musicBus.connect(this.musicFilter).connect(this.master);
-    } else {
-      this.musicFilter = null;
-      this.musicBus.connect(this.master);
-    }
-
-    // 独立离线语音总线（绕过 sfx 软削波保持咬字清晰，接入主总线动态压限器）
-    this.voiceBus = ctx.createGain();
-    this.voiceBus.connect(this.master);
-
-    // V54 物理声学立体声卷积混响（离散早期反射 + 高频空气吸收阻尼，温暖宏阔无金属味）
-    const ir = makeAcousticIR(ctx, 2.0);
-    this.verb = ctx.createConvolver();
-    this.verb.buffer = ir;
-    this.verbIn = ctx.createGain();
-    this.verbIn.gain.value = 0.40;
-    this.verbTone = ctx.createBiquadFilter();
-    this.verbTone.type = 'lowpass';
-    this.verbTone.frequency.value = 3800;
-    this.verbIn.connect(this.verb).connect(this.verbTone).connect(this.master);
-
-    // 共享白噪声与粉红噪声缓冲
-    const len = Math.max(64, Math.floor(ctx.sampleRate * 2));
-    this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = this.noiseBuf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    this.pinkBuf = makePinkNoise(ctx, 2.5);
-
-    // 琶音延迟总线
-    this.delay = ctx.createDelay(1);
-    this.delay.delayTime.value = 60 / this.bpm / 2;
-    this.delayFb = ctx.createGain();
-    this.delayFb.gain.value = 0.3;
-    const delayTone = ctx.createBiquadFilter();
-    delayTone.type = 'lowpass';
-    delayTone.frequency.value = 2200;
-    this.delay.connect(this.delayFb).connect(this.delay);
-    this.delay.connect(delayTone).connect(this.musicBus);
+    // 委托 L2 src/engine/audioMixer.js 构建商业级 4 总线母带链与立体声卷积混响
+    this.mixer = createAudioBusGraph(ctx, { tacticalSlow: this.tacticalSlow, bpm: this.bpm, irSeconds: 2.0 });
+    Object.assign(this, {
+      master: this.mixer.master,
+      comp: this.mixer.comp,
+      sfxBus: this.mixer.sfxBus,
+      warmth: this.mixer.warmth,
+      sfxFilter: this.mixer.sfxFilter,
+      ambienceBus: this.mixer.ambienceBus,
+      musicBus: this.mixer.musicBus,
+      musicFilter: this.mixer.musicFilter,
+      voiceBus: this.mixer.voiceBus,
+      verb: this.mixer.verb,
+      verbIn: this.mixer.verbIn,
+      verbTone: this.mixer.verbTone,
+      noiseBuf: this.mixer.noiseBuf,
+      pinkBuf: this.mixer.pinkBuf,
+      delay: this.mixer.delay,
+      delayFb: this.mixer.delayFb,
+    });
 
     this.startAmbience();
     this.applyVolumes();
@@ -587,29 +453,11 @@ export class Sound {
     }
   }
 
-  // ---------- 真 3D 空间化（随相机 yaw 偏航修正左右声像 + 海拔空气吸声 + 生态混响） ----------
+  // ---------- 真 3D 空间化（委托 L2 audioMixer.createSpatialOutput） ----------
   spatial(x, y, cam) {
-    const ctx = this.ctx;
-    const g = ctx.createGain();
-    const mix = computeSpatialMix(x, y, cam, this.sceneState.mapType);
-    g.gain.value = mix.vol;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = mix.cutoff;
-    lp.Q.value = 0.45;
-    g.connect(lp);
-    if (ctx.createStereoPanner) {
-      const p = ctx.createStereoPanner();
-      p.pan.value = mix.pan;
-      lp.connect(p).connect(this.sfxBus);
-    } else {
-      lp.connect(this.sfxBus);
-    }
-    const send = ctx.createGain();
-    // 远处与高空战区交火相对干声更湿润，自然拉出纵深感
-    send.gain.value = mix.reverbSend;
-    lp.connect(send).connect(this.verbIn);
-    return g;
+    return this.mixer.createSpatialOutput(x, y, cam, {
+      biomeSend: BIOME_REVERB[this.sceneState.mapType] ?? 0.48,
+    });
   }
 
   drain(events, cam = null) {
