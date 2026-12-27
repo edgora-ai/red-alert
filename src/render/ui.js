@@ -221,6 +221,20 @@ export function collectTacticalAlerts(world, en = false) {
     });
   }
 
+  // 1.75) V281 己方超级武器充能完毕就绪告警（一键点击直接进入天基离子炮 / 战术核弹瞄准发射模式，绝不错过决战窗口）
+  if (!world.rift && !world.noSuperweapons && world.upgrades?.[me]?.owned?.has('super') && (world.superCd?.[me] ?? 0) <= 0) {
+    const isNuke = world.sides?.[me]?.faction === 'enemy';
+    alerts.push({
+      kind: 'superReady',
+      tone: 'ok',
+      isNuke,
+      label: en
+        ? (isNuke ? '☢ NUKE READY' : '⚡ ION CANNON READY')
+        : (isNuke ? '☢ 战术核弹就绪' : '⚡ 离子炮就绪'),
+      sub: en ? 'Click to arm & fire' : '点击立即瞄准发射',
+    });
+  }
+
   // 2) 基地电力不足 → 橙警，一键切至建筑页提醒补电厂；V123 可紧急减载时附带一键 ⚡ 减载按钮 [Alt+U]
   if (world.power?.[me]?.low) {
     const canShed = world.buildingsOf(me).some(b => !b.dead && !b.poweredOff && b.type !== 'yard' && !b.weapon && (BUILDINGS[b.type]?.power || 0) < 0);
@@ -2255,6 +2269,10 @@ export class UI {
               this.world.issueCommand(this.world.localSide, { type: 'harvest', ids: idleIds });
               this.sound?.play?.({ type: 'select', heavy: true });
             }
+          } else if (act === 'armSuper') {
+            if ((this.world.superCd?.[this.world.localSide] ?? 0) <= 0) {
+              this.superCb?.();
+            }
           }
           this._alertSig = '';
           this._prodStripSig = '';
@@ -2287,6 +2305,10 @@ export class UI {
             this.sound?.play?.({ type: 'select', heavy: true });
             this.updateSelInfo();
             this.updateDock();
+          }
+        } else if (kind === 'superReady') {
+          if ((this.world.superCd?.[this.world.localSide] ?? 0) <= 0) {
+            this.superCb?.();
           }
         } else if (kind === 'lowPower') {
           this.setTab('buildings');
@@ -4820,6 +4842,7 @@ export class UI {
     const ICONS = {
       airThreat: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.5 14.5 13H1.5L8 1.5zm-.8 4v3.8h1.6V5.5H7.2zm0 4.8v1.6h1.6v-1.6H7.2z"/></svg>',
       harvDanger: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.5 14.5 8 8 14.5 1.5 8 8 1.5zm-.8 3.2v4.1h1.6V4.7H7.2zm0 5.1v1.6h1.6V9.8H7.2z"/></svg>',
+      superReady: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.2a6.8 6.8 0 1 0 0 13.6A6.8 6.8 0 0 0 8 1.2zm0 2a4.8 4.8 0 1 1 0 9.6 4.8 4.8 0 0 1 0-9.6zm0 2.3L5.6 8.6h2L6.8 11l3.6-3.3h-2L9.2 5.5z"/></svg>',
       lowPower: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M9.4 1 3 9h4.2L6.6 15 13 7H8.8L9.4 1z"/></svg>',
       idleHarv: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 2 13.5 8 8 14 2.5 8 8 2zm0 3.2L5.2 8 8 10.8 10.8 8 8 5.2z"/></svg>',
       supplyCrate: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2.5 4.2 8 1.5l5.5 2.7v7.6L8 14.5l-5.5-2.7V4.2zm1.5.9v5.6L7.3 12.4V6.8L4 5.1zm8 0L8.7 6.8v5.6l3.3-1.7V5.1z"/></svg>',
@@ -4836,7 +4859,9 @@ export class UI {
             ? `<span class="t-alert-act" data-al-act="resumeHold" title="${en ? 'Resume all ON HOLD production queues immediately' : '一键恢复所有暂挂生产线的排队进度'}">${en ? '▶ RESUME' : '▶ 恢复'}</span>`
             : a.kind === 'idleHarv'
               ? `<span class="t-alert-act" data-al-act="resumeMine" title="${en ? 'Dispatch all idle Harvesters to nearest safe ore veins without leaving combat' : '不切离前线视角，一键派所有闲置采矿车恢复安全采矿'}">${en ? '⛏ MINE' : '⛏ 采矿'}</span>`
-              : '';
+              : a.kind === 'superReady'
+                ? `<span class="t-alert-act" data-al-act="armSuper" title="${en ? 'Enter Superweapon targeting mode immediately' : '立即进入超级武器瞄准发射模式'}">${a.isNuke ? (en ? '☢ ARM' : '☢ 瞄准') : (en ? '⚡ ARM' : '⚡ 瞄准')}</span>`
+                : '';
       return `<button type="button" class="t-alert ${a.tone}" data-kind="${a.kind}"${a.id != null ? ` data-id="${a.id}"` : ''}${a.tab ? ` data-tab="${a.tab}"` : ''}${a.x != null ? ` data-x="${a.x.toFixed(1)}" data-y="${a.y.toFixed(1)}"` : ''}><span class="t-alert-ico">${ICONS[a.kind] || ''}</span><b>${a.label}</b><small>${a.sub}</small>${actPill}</button>`;
     }).join('');
   }
