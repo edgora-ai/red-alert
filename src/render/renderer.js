@@ -494,6 +494,30 @@ export function computeOverclockAuraSpec(w, e) {
   };
 }
 
+// V290: 易爆油罐/燃料库（explosiveTrap）实时 3D 伏击引爆圈与危损引信预警圈（严守迷雾：仅统计玩家可见敌军，杜绝穿雾探测）
+export function computeFuelDepotHazardSpec(w, e) {
+  if (!w || !e || e.dead || e.kind !== 'building') return null;
+  const def = BUILDINGS[e.type];
+  if (!def?.explosiveTrap) return null;
+  if (!visibleToPlayer(w, e)) return null;
+  const blastR = def.blastRadius || 4.2;
+  let foesInBlast = 0;
+  for (const u of w.entities?.values?.() || []) {
+    if (u.dead || u.kind !== 'unit' || UNITS[u.type]?.fly) continue;
+    if (!w.hostile?.(w.localSide, u.side)) continue;
+    if (!visibleToPlayer(w, u)) continue;
+    if (Math.hypot(u.x - e.x, u.y - e.y) <= blastR) foesInBlast++;
+  }
+  const critical = (e._chainFuse || 0) > 0 || (e.maxHp > 0 && e.hp <= e.maxHp * 0.55);
+  if (critical) {
+    return { kind: 'critical', colorHex: 0xff4622, innerHex: 0xffb84d, radius: blastR, pulseHz: 14.0, foesInBlast };
+  }
+  if (foesInBlast > 0) {
+    return { kind: 'ambush', colorHex: 0xffa624, innerHex: 0xffe066, radius: blastR, pulseHz: 6.8, foesInBlast };
+  }
+  return null;
+}
+
 // V256: 战斗破甲易伤（Armor Shred ×1-3 熔裂碎弧，满 3 层猩红爆闪提示可引爆破甲）与步兵火力压制（Suppressed 琥珀压制弧）3D 参数解算
 export function computeDebuffVisualSpec(e) {
   if (!e || e.dead || e.kind !== 'unit') return null;
@@ -2169,6 +2193,7 @@ export class Renderer {
           if (rec.debuffRing) rec.debuffRing.visible = false;
           if (rec.powerWarnBeacon) rec.powerWarnBeacon.visible = false;
           if (rec.repairScanHalo) rec.repairScanHalo.visible = false;
+          if (rec.fuelHazardRing) rec.fuelHazardRing.visible = false;
           if (rec.overclockAura) rec.overclockAura.visible = false;
           if (rec.stealthRing) rec.stealthRing.visible = false;
           if (rec.targetLock) rec.targetLock.visible = false;
@@ -3507,6 +3532,43 @@ export class Renderer {
         } else if (rec.repairScanHalo) {
           rec.repairScanHalo.visible = false;
         }
+        // V290 易爆油罐（fuel_depot）伏击触发圈 / 危损引信爆心圈（共享几何体零显存泄漏）
+        const fhSpec = computeFuelDepotHazardSpec(w, e);
+        if (fhSpec) {
+          if (!rec.fuelHazardRing) {
+            const fGeos = this._getFuelHazardGeos();
+            const fg = new THREE.Group();
+            const rimMat = new THREE.MeshBasicMaterial({
+              color: fhSpec.colorHex, transparent: true, opacity: 0.72,
+              side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+            });
+            const rim = new THREE.Mesh(fGeos.rim, rimMat);
+            rim.rotation.x = -Math.PI / 2;
+            rim.renderOrder = 10;
+            const fillMat = new THREE.MeshBasicMaterial({
+              color: fhSpec.innerHex, transparent: true, opacity: 0.14,
+              side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+            });
+            const fill = new THREE.Mesh(fGeos.fill, fillMat);
+            fill.rotation.x = -Math.PI / 2;
+            fill.renderOrder = 9;
+            fg.add(fill, rim);
+            fg.userData = { rim, fill, rimMat, fillMat };
+            rec.fuelHazardRing = fg;
+            this.scene.add(fg);
+          }
+          const fu = rec.fuelHazardRing.userData;
+          const pulse = 0.5 + 0.5 * Math.sin(this.animTime * fhSpec.pulseHz + e.id);
+          rec.fuelHazardRing.visible = true;
+          rec.fuelHazardRing.position.set(e.x, groundY + 0.065, e.y);
+          rec.fuelHazardRing.scale.setScalar(fhSpec.radius * (0.97 + pulse * 0.04));
+          fu.rimMat.color.setHex(fhSpec.colorHex);
+          fu.rimMat.opacity = (fhSpec.kind === 'critical' ? 0.58 : 0.42) + pulse * 0.36;
+          fu.fillMat.color.setHex(fhSpec.innerHex);
+          fu.fillMat.opacity = (fhSpec.kind === 'critical' ? 0.14 : 0.08) + pulse * 0.10;
+        } else if (rec.fuelHazardRing) {
+          rec.fuelHazardRing.visible = false;
+        }
       }
       // M5 空降演出：伞兵/补给增援自高空张伞缓降，落地收伞
       if (e.kind === 'unit' && e.drop > 0) {
@@ -4408,6 +4470,10 @@ export class Renderer {
     if (rec.repairScanHalo) {
       this.scene.remove(rec.repairScanHalo);
       this.disposeModel(rec.repairScanHalo);
+    }
+    if (rec.fuelHazardRing) {
+      this.scene.remove(rec.fuelHazardRing);
+      this.disposeModel(rec.fuelHazardRing);
     }
     if (rec.overclockAura) {
       this.scene.remove(rec.overclockAura);
@@ -7557,6 +7623,17 @@ export class Renderer {
       this._overclockAuraGeos = { hex, arc };
     }
     return this._overclockAuraGeos;
+  }
+
+  _getFuelHazardGeos() {
+    if (!this._fuelHazardGeos) {
+      const rim = new THREE.RingGeometry(0.93, 1.0, 36);
+      const fill = new THREE.CircleGeometry(0.93, 36);
+      rim.userData.shared = true;
+      fill.userData.shared = true;
+      this._fuelHazardGeos = { rim, fill };
+    }
+    return this._fuelHazardGeos;
   }
 
   _getDebuffRingGeos() {
