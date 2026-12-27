@@ -1,5 +1,5 @@
 // Automated Architecture Guardrail Suite (Enforces 4-Layer Commercial RTS Engine Boundaries)
-// Prevents regression back into god-file accretion or Red Alert leakage into L1/L2 `src/engine/`.
+// Prevents regression back into god-file accretion, layer DAG violations, or Red Alert leakage into L1/L2 `src/engine/`.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,9 +7,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { COMBO_TIERS } from '../src/sim/rewards.js';
 import { translateZhToEn } from '../src/i18nCatalog.js';
+import { createSkirmish } from '../src/sim/world.js';
+import { GAME_MODES } from '../src/config.js';
+import { assertContract, ENGINE_CONTRACTS } from '../src/engine/contracts.js';
+import { createRenderPipeline, RENDER_PHASES } from '../src/render/renderPipeline.js';
+import { createUiHudPanels } from '../src/render/hudPanels.js';
+import { Renderer } from '../src/render/renderer.js';
+import { UI } from '../src/render/ui.js';
+import { Input } from '../src/render/input.js';
 
 const ENGINE_DIR = 'src/engine';
 const SIM_DIR = 'src/sim';
+const DATA_DIR = 'src/data';
+const RENDER_DIR = 'src/render';
+const NET_DIR = 'src/net';
 
 // Red Alert game-specific entity/faction identifiers strictly forbidden inside game-agnostic `src/engine/`
 const FORBIDDEN_GAME_LITERALS = [
@@ -21,27 +32,25 @@ const FORBIDDEN_GAME_LITERALS = [
 
 const ENTITY_HARDCODE_RE = /\.type\s*[!=]==?\s*['"](harvester|yard|refinery|barracks|factory|radar|engineer|mcv|bunker_civ|derrick|uplink|hospital|bridge_hut|fuel_depot|laser|prism_tower|tesla|vanguard|volkov|tesla_trooper|terror_drone|flamer|hovercraft|kirov|carrier|gunship|titan|apoc|sniper|mirage|mlrs|longsword|repair|npower|power|sam|railgun|falcon|outpost)['"]/gi;
 
-test('ARCH-1: L1/L2 src/engine/ has ZERO Red Alert entity literals & ZERO upward imports into data/config/i18n', () => {
+test('ARCH-1: L1/L2 src/engine/ has ZERO Red Alert entity literals & ZERO upward imports into data/config/i18n/render', () => {
   const engineFiles = fs.readdirSync(ENGINE_DIR).filter(f => f.endsWith('.js'));
-  assert.ok(engineFiles.length >= 6, `expected >=6 core engine modules, found ${engineFiles.length}`);
+  assert.ok(engineFiles.length >= 12, `expected >=12 core engine modules, found ${engineFiles.length}`);
 
   for (const file of engineFiles) {
     const full = path.join(ENGINE_DIR, file);
     const src = fs.readFileSync(full, 'utf8');
 
-    // Dependency DAG: L1/L2 engine MUST NEVER import L3/L4 game data, config, i18n, or UI
     const badImports = [
       /from\s+['"][^'"]*\/data\//,
       /from\s+['"][^'"]*config\.js['"]/,
       /from\s+['"][^'"]*i18n(Catalog)?\.js['"]/,
-      /from\s+['"][^'"]*render\/ui\.js['"]/,
-      /from\s+['"][^'"]*render\/renderer\.js['"]/,
+      /from\s+['"][^'"]*\/render\//,
+      /from\s+['"][^'"]*audio(Synth)?\.js['"]/,
     ];
     for (const re of badImports) {
       assert.equal(re.test(src), false, `${full} violates downward DAG rule (${re})`);
     }
 
-    // Zero Red Alert entity string literals inside game-agnostic engine files
     for (const id of FORBIDDEN_GAME_LITERALS) {
       const litRe = new RegExp(`['"\`]${id}['"\`]`, 'i');
       assert.equal(litRe.test(src), false, `${full} contains forbidden Red Alert literal "${id}"`);
@@ -49,29 +58,40 @@ test('ARCH-1: L1/L2 src/engine/ has ZERO Red Alert entity literals & ZERO upward
   }
 });
 
-test('ARCH-2: Monolith line-count ratchet ceilings prevent god-file re-inflation', () => {
-  const ceilings = {
-    'src/render/renderer.js': 8600,   // shrunk from 10,683 -> 8,494
-    'src/render/ui.js': 3800,         // shrunk from 5,591 -> 3,683
-    'src/render/tacticalUx.js': 860,  // shrunk from 958 -> 824
-    'src/sim/world.js': 3600,
+test('ARCH-2: Strict orchestrator & global modularity line-count ceilings ban monolith re-inflation', () => {
+  const orchestratorCeilings = {
+    'src/render/renderer.js': 1400,    // shrunk from 10,683 -> 1,249 (-88.3%)
+    'src/render/ui.js': 700,           // shrunk from 5,591 -> 577 (-89.7%)
+    'src/sim/world.js': 1100,          // shrunk from 3,504 -> 947 (-73.0%)
+    'src/audio.js': 1700,              // shrunk from 2,545 -> 1,564 (-38.5%)
+    'src/render/input.js': 1350,       // shrunk from 2,479 -> 1,241 (-50.0%)
+    'src/render/tacticalUx.js': 860,   // shrunk from 958 -> 824 (-14.0%)
     'src/sim/ai.js': 1520,
-    'src/render/input.js': 2520,
   };
-  for (const [file, maxLines] of Object.entries(ceilings)) {
+  for (const [file, maxLines] of Object.entries(orchestratorCeilings)) {
     const lines = fs.readFileSync(file, 'utf8').split('\n').length;
-    assert.ok(lines <= maxLines, `${file} exceeded monolith ceiling: ${lines} > ${maxLines}`);
+    assert.ok(lines <= maxLines, `${file} exceeded orchestrator ceiling: ${lines} > ${maxLines}`);
+  }
+
+  // Global modularity law: NO module under engine/data/sim/render/net may exceed 2,000 lines
+  const GLOBAL_MODULE_MAX = 2000;
+  for (const dir of [ENGINE_DIR, DATA_DIR, SIM_DIR, RENDER_DIR, NET_DIR]) {
+    for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.js'))) {
+      const full = path.join(dir, file);
+      const lines = fs.readFileSync(full, 'utf8').split('\n').length;
+      assert.ok(lines <= GLOBAL_MODULE_MAX, `${full} exceeded global 2,000-LOC modularity ceiling (${lines})`);
+    }
   }
 });
 
 test('ARCH-3: Hardcoded entity .type === ratchet ceilings enforce capability-driven design', () => {
   const hardcodeCeilings = {
-    'src/sim/world.js': 10,          // reduced from 48+ to 8
-    'src/sim/ai.js': 18,             // reduced from 50+ to 15
-    'src/render/input.js': 3,        // reduced from 24+ to 1
-    'src/render/tacticalUx.js': 14,  // reduced from 25+ to 11
-    'src/render/ui.js': 45,          // reduced from 65+ to 42
-    'src/render/renderer.js': 75,    // reduced from 90+ to 71
+    'src/sim/world.js': 2,           // reduced from 48+ -> 0
+    'src/sim/ai.js': 18,             // reduced from 50+ -> 15
+    'src/render/input.js': 2,        // reduced from 24+ -> 0
+    'src/render/tacticalUx.js': 14,  // reduced from 25+ -> 11
+    'src/render/ui.js': 3,           // reduced from 65+ -> 1
+    'src/render/renderer.js': 2,     // reduced from 90+ -> 0
   };
   for (const [file, maxCount] of Object.entries(hardcodeCeilings)) {
     const src = fs.readFileSync(file, 'utf8');
@@ -104,5 +124,54 @@ test('ARCH-5: All live combat kill-streak COMBO_TIERS labels & 3D floating texts
     assert.equal(/[\u4e00-\u9fff]/.test(en), false, `COMBO_TIERS label "${tier.label}" leaked CJK in EN: "${en}"`);
     const floatEn = translateZhToEn(`${tier.label} ×${tier.min}  +$${tier.bounty}`);
     assert.equal(/[\u4e00-\u9fff]/.test(floatEn), false, `COMBO_TIERS 3D float leaked CJK in EN: "${floatEn}"`);
+  }
+});
+
+test('ARCH-6: 4-Layer Dependency DAG — sim/net never import render/audio/i18n; data never imports renderer/ui/audio', () => {
+  const layerRules = [
+    { dir: SIM_DIR, forbid: [/\/render\//, /audio(Synth)?\.js/, /i18n(Catalog)?\.js/] },
+    { dir: NET_DIR, forbid: [/\/render\//, /audio(Synth)?\.js/] },
+    { dir: DATA_DIR, forbid: [/renderer\.js/, /ui\.js/, /audio(Synth)?\.js/] },
+  ];
+  for (const { dir, forbid } of layerRules) {
+    for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.js'))) {
+      const full = path.join(dir, file);
+      const src = fs.readFileSync(full, 'utf8');
+      const imps = [...src.matchAll(/from\s+['"]([^'"]+)['"]/g)].map(m => m[1]);
+      for (const imp of imps) {
+        for (const re of forbid) {
+          assert.equal(re.test(imp), false, `DAG violation: ${full} imports "${imp}" (forbidden by ${re})`);
+        }
+      }
+    }
+  }
+});
+
+test('ARCH-7: Formal System Interface Contracts — World, Renderer, UI & Input satisfy L2 engine contracts & pipelines', () => {
+  // 1) SimWorld instance contract + CommandRegistry + SystemPipeline + EventBus
+  const world = createSkirmish(20260801, 'standard', GAME_MODES.classic);
+  assert.equal(assertContract(world, 'SimWorld'), true);
+  assert.ok(world.commands && world.commands.listTypes().length >= 50, 'World exposes L2 CommandRegistry with >=50 commands');
+  assert.ok(world.pipeline && world.pipeline.phases().length === 6, 'World exposes 6-phase L2 SystemPipeline');
+  assert.ok(world.bus && typeof world.bus.on === 'function', 'World exposes L2 EventBus');
+
+  // 2) Render pipeline + RenderHost prototype methods
+  const renderPipe = createRenderPipeline();
+  assert.deepEqual(renderPipe.phases(), [...RENDER_PHASES]);
+  assert.ok(renderPipe.listSystems().length >= 10, 'Render pipeline registers >=10 ordered subsystems');
+  for (const m of ENGINE_CONTRACTS.RenderHost.methods) {
+    assert.equal(typeof Renderer.prototype[m], 'function', `Renderer.prototype missing RenderHost method "${m}"`);
+  }
+
+  // 3) HUD Panel Registry + HudHost prototype methods
+  const hudPanels = createUiHudPanels();
+  assert.ok(hudPanels.listPanels().length >= 5, 'UI registers >=5 ordered L2 HUD panel controllers');
+  for (const m of ENGINE_CONTRACTS.HudHost.methods) {
+    assert.equal(typeof UI.prototype[m], 'function', `UI.prototype missing HudHost method "${m}"`);
+  }
+
+  // 4) InputHost prototype methods
+  for (const m of ENGINE_CONTRACTS.InputHost.methods) {
+    assert.equal(typeof Input.prototype[m], 'function', `Input.prototype missing InputHost method "${m}"`);
   }
 });
