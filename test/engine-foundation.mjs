@@ -4,6 +4,15 @@
 
 import assert from 'node:assert/strict';
 import {
+  rebuildSpatialIndex,
+  indexEntity,
+  forEachInRadius,
+  findPath,
+  nearestOpen,
+  computeVisionGrid,
+  computeWorldHash,
+  createLockstepCore,
+  LOCKSTEP_TICKS,
   createCapabilityRegistry,
   createIndicatorRegistry,
   createTetherRegistry,
@@ -199,10 +208,19 @@ assert.equal(duneWorld.thumpers.length, 1);
 assert.deepEqual(cmdLog, ['atreides:deploy_thumper']);
 const rUnknown = duneWorld.issueCommand('atreides', { type: 'nonexistent' });
 assert.equal(rUnknown.handled, false);
+assert.deepEqual(cmdLog, ['atreides:deploy_thumper', 'atreides:nonexistent'], 'middleware observes unknown commands too');
+const prepOrder = [];
+const unsubOuter = duneCmds.use((w, side, cmd, next) => { prepOrder.push('outer'); return next(); }, { prepend: true });
+const unsubInner = duneCmds.use((w, side, cmd, next) => { prepOrder.push('inner'); return next(); });
+duneWorld.issueCommand('atreides', { type: 'call_carryall', unitId: 9 });
+assert.deepEqual(prepOrder, ['outer', 'inner'], 'prepend:true executes outermost before existing middlewares');
+unsubOuter();
+unsubInner();
 unsubMw();
+const logCountBefore = cmdLog.length;
 duneWorld.issueCommand('harkonnen', { type: 'call_carryall', unitId: 1 });
-assert.equal(cmdLog.length, 1, 'unsubscribed middleware no longer fires');
-assert.equal(duneWorld.carryalls.length, 1);
+assert.equal(cmdLog.length, logCountBefore, 'unsubscribed middleware no longer fires');
+assert.equal(duneWorld.carryalls.length, 2);
 
 // 8) SystemPipeline (phased ordering, toggle, deterministic injected clock profiling)
 const trace = [];
@@ -263,4 +281,147 @@ const badRes = validateContract({ entities: [] }, 'SimWorld');
 assert.equal(badRes.ok, false);
 assert.ok(badRes.missingMethods.includes('tick'));
 
-console.log('engine-foundation: ALL PASS (L1/L2 engine + 5 system interfaces validated on independent Sci-Fi RTS schema)');
+// 12) Real L1 Execution Proof on Independent Sci-Fi/Dune RTS (ZERO Red Alert imports!)
+function createDuneSimWorld() {
+  const W = 16, H = 16;
+  const rock = new Set(['7,4', '7,5', '7,6', '7,7', '7,8', '7,9', '7,10']); // vertical desert ridge
+  const entities = new Map();
+  const commands = createCommandRegistry({
+    move_crawler(w, side, cmd) {
+      const u = w.entities.get(cmd.id);
+      if (!u || u.dead || u.side !== side) return false;
+      u.x = cmd.x; u.y = cmd.y;
+      return true;
+    },
+  });
+  const w = {
+    w: W,
+    h: H,
+    tickCount: 0,
+    nextId: 1,
+    sideIds: ['atreides', 'harkonnen'],
+    sides: { atreides: { teamSide: 'atreides' }, harkonnen: { teamSide: 'harkonnen' } },
+    credits: { atreides: 1000, harkonnen: 1000 },
+    eliminated: new Set(),
+    superCd: { atreides: 0, harkonnen: 0 },
+    entities,
+    commands,
+    inBounds: (tx, ty) => tx >= 0 && ty >= 0 && tx < W && ty < H,
+    idx: (tx, ty) => ty * W + tx,
+    isBlocked: (tx, ty) => tx < 0 || ty < 0 || tx >= W || ty >= H || rock.has(`${tx},${ty}`),
+    allied: (a, b) => a === b,
+    hostile: (a, b) => a !== b,
+    teamOf: s => s,
+    defOf: () => ({}),
+    addUnit(side, type, x, y, sight = 4) {
+      const u = { id: this.nextId++, side, kind: 'unit', type, x, y, hp: 100, sight, dead: false };
+      this.entities.set(u.id, u);
+      indexEntity(this, u, duneSpatialHooks);
+      return u;
+    },
+    addBuilding() {},
+    killEntity(e) { e.dead = true; this.entities.delete(e.id); },
+    issueCommand(side, cmd) { return this.commands.dispatch(this, side, cmd).result; },
+    tick() {
+      this.tickCount++;
+      rebuildSpatialIndex(this, duneSpatialHooks);
+      this.credits.atreides += 5;
+      this.credits.harkonnen += 5;
+    },
+  };
+  return w;
+}
+
+const duneSpatialHooks = {
+  init(sp) { sp.crawlers = []; },
+  reset(sp) { sp.crawlers.length = 0; },
+  classify(e, sp) { if (e.type === 'spice_crawler') sp.crawlers.push(e); },
+};
+
+// 12a) L1 Spatial Hash + custom game hooks + mid-tick indexEntity
+const dw = createDuneSimWorld();
+const c1 = dw.addUnit('atreides', 'spice_crawler', 3.5, 6.5, 4);
+const o1 = dw.addUnit('atreides', 'ornithopter', 4.5, 6.5, 6);
+const h1 = dw.addUnit('harkonnen', 'sonic_tank', 13.5, 13.5, 4);
+dw.tick();
+assert.equal(dw._spatial.crawlers.length, 1, 'L1 spatial hook indexed Dune spice_crawler');
+const nearIds = [];
+forEachInRadius(dw, 3.5, 6.5, 3, e => nearIds.push(e.id));
+assert.ok(nearIds.includes(c1.id) && nearIds.includes(o1.id), 'L1 forEachInRadius finds nearby Dune units');
+assert.equal(nearIds.includes(h1.id), false, 'L1 forEachInRadius excludes distant Harkonnen unit');
+// Mid-tick spawn via indexEntity must be immediately discoverable in same tick
+const c2 = dw.addUnit('atreides', 'spice_crawler', 4.0, 7.0, 4);
+const midTickNear = [];
+forEachInRadius(dw, 3.5, 6.5, 3, e => midTickNear.push(e.id));
+assert.ok(midTickNear.includes(c2.id), 'L1 indexEntity inserts mid-tick spawns into active spatial bucket');
+
+// 12b) L1 A* Pathfinding & nearestOpen around Dune desert rock ridge
+const openTile = nearestOpen(dw, 7, 7, 4);
+assert.ok(openTile && !dw.isBlocked(openTile.x, openTile.y), 'L1 nearestOpen snaps off blocked ridge tile');
+const dunePath = findPath(dw, 5, 7, 10, 7);
+assert.ok(Array.isArray(dunePath) && dunePath.length >= 2, `L1 findPath routes around the desert ridge (len=${dunePath?.length})`);
+assert.ok(dunePath.some(p => p.y < 4 || p.y > 10), 'L1 path actually detours north or south around the ridge');
+const lastPt = dunePath[dunePath.length - 1];
+assert.equal(Math.floor(lastPt.x), 10, 'L1 path arrives at destination x');
+assert.equal(Math.floor(lastPt.y), 7, 'L1 path arrives at destination y');
+for (const step of dunePath) {
+  assert.equal(dw.isBlocked(Math.floor(step.x), Math.floor(step.y)), false, 'L1 path never steps through rock ridge');
+}
+
+// 12c) L1 Fog-of-War Visibility Grid on Dune map
+const vis = computeVisionGrid(dw, 'atreides');
+assert.equal(vis[dw.idx(4, 6)], 2, 'Tile under Atreides ornithopter is visible (2)');
+assert.equal(vis[dw.idx(14, 14)], 0, 'Distant Harkonnen corner remains shrouded (0)');
+
+// 12d) L1 Deterministic World Checksum & 2-Peer Lockstep Turn Sync
+const peerA = createDuneSimWorld();
+const peerB = createDuneSimWorld();
+peerA.addUnit('atreides', 'spice_crawler', 2.5, 2.5);
+peerB.addUnit('atreides', 'spice_crawler', 2.5, 2.5);
+peerA.addUnit('harkonnen', 'sonic_tank', 12.5, 12.5);
+peerB.addUnit('harkonnen', 'sonic_tank', 12.5, 12.5);
+
+const inboxA = new Map();
+const inboxB = new Map();
+const lockA = createLockstepCore(peerA, {
+  localSide: 'atreides',
+  sendTurn: pkt => inboxA.set(pkt.turn, pkt),
+});
+const lockB = createLockstepCore(peerB, {
+  localSide: 'harkonnen',
+  sendTurn: pkt => inboxB.set(pkt.turn, pkt),
+});
+
+// Issue deterministic local commands on both peers; lockstep buffers them for Turn 2
+peerA.issueCommand('atreides', { type: 'move_crawler', id: 1, x: 5.5, y: 5.5 });
+peerB.issueCommand('harkonnen', { type: 'move_crawler', id: 2, x: 10.5, y: 10.5 });
+
+for (let t = 0; t < LOCKSTEP_TICKS * 5; t++) {
+  for (const [turn, pA] of inboxA.entries()) {
+    const pB = inboxB.get(turn);
+    if (!pB) continue;
+    const merged = {
+      turn,
+      commands: [
+        ...pA.commands.map(cmd => ['atreides', cmd]),
+        ...pB.commands.map(cmd => ['harkonnen', cmd]),
+      ],
+    };
+    lockA.deliverTurn(merged);
+    lockB.deliverTurn(merged);
+    inboxA.delete(turn);
+    inboxB.delete(turn);
+  }
+  lockA.stepTick();
+  lockB.stepTick();
+}
+assert.equal(peerA.entities.get(1).x, 5.5, 'Peer A executed Atreides lockstep command');
+assert.equal(peerB.entities.get(1).x, 5.5, 'Peer B executed Atreides lockstep command');
+assert.equal(peerA.entities.get(2).x, 10.5, 'Peer A executed Harkonnen lockstep command');
+assert.equal(computeWorldHash(peerA), computeWorldHash(peerB), 'L1 computeWorldHash matches bit-exact across both Dune peers');
+peerB.credits.harkonnen += 1;
+assert.notEqual(computeWorldHash(peerA), computeWorldHash(peerB), 'L1 computeWorldHash detects single-credit state divergence');
+lockA.destroy();
+lockB.destroy();
+
+console.log('engine-foundation: ALL PASS (L1 spatial/pathfind/visibility/lockstep + L2 engine + 5 contracts validated on independent Dune RTS)');

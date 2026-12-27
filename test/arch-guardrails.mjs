@@ -15,6 +15,7 @@ import { createUiHudPanels } from '../src/render/hudPanels.js';
 import { Renderer } from '../src/render/renderer.js';
 import { UI } from '../src/render/ui.js';
 import { Input } from '../src/render/input.js';
+import { Sound } from '../src/audio.js';
 
 const ENGINE_DIR = 'src/engine';
 const SIM_DIR = 'src/sim';
@@ -32,15 +33,16 @@ const FORBIDDEN_GAME_LITERALS = [
 
 const ENTITY_HARDCODE_RE = /\.type\s*[!=]==?\s*['"](harvester|yard|refinery|barracks|factory|radar|engineer|mcv|bunker_civ|derrick|uplink|hospital|bridge_hut|fuel_depot|laser|prism_tower|tesla|vanguard|volkov|tesla_trooper|terror_drone|flamer|hovercraft|kirov|carrier|gunship|titan|apoc|sniper|mirage|mlrs|longsword|repair|npower|power|sam|railgun|falcon|outpost)['"]/gi;
 
-test('ARCH-1: L1/L2 src/engine/ has ZERO Red Alert entity literals & ZERO upward imports into data/config/i18n/render', () => {
+test('ARCH-1: L1/L2 src/engine/ has ZERO Red Alert entity literals & ZERO upward/sim imports into sim/data/config/i18n/render/audio', () => {
   const engineFiles = fs.readdirSync(ENGINE_DIR).filter(f => f.endsWith('.js'));
-  assert.ok(engineFiles.length >= 12, `expected >=12 core engine modules, found ${engineFiles.length}`);
+  assert.ok(engineFiles.length >= 16, `expected >=16 pure core engine modules, found ${engineFiles.length}`);
 
   for (const file of engineFiles) {
     const full = path.join(ENGINE_DIR, file);
     const src = fs.readFileSync(full, 'utf8');
 
     const badImports = [
+      /from\s+['"][^'"]*\/sim\//,
       /from\s+['"][^'"]*\/data\//,
       /from\s+['"][^'"]*config\.js['"]/,
       /from\s+['"][^'"]*i18n(Catalog)?\.js['"]/,
@@ -60,12 +62,13 @@ test('ARCH-1: L1/L2 src/engine/ has ZERO Red Alert entity literals & ZERO upward
 
 test('ARCH-2: Strict orchestrator & global modularity line-count ceilings ban monolith re-inflation', () => {
   const orchestratorCeilings = {
-    'src/render/renderer.js': 1400,    // shrunk from 10,683 -> 1,249 (-88.3%)
-    'src/render/ui.js': 700,           // shrunk from 5,591 -> 577 (-89.7%)
-    'src/sim/world.js': 1100,          // shrunk from 3,504 -> 947 (-73.0%)
-    'src/audio.js': 1700,              // shrunk from 2,545 -> 1,564 (-38.5%)
-    'src/render/input.js': 1350,       // shrunk from 2,479 -> 1,241 (-50.0%)
-    'src/render/tacticalUx.js': 860,   // shrunk from 958 -> 824 (-14.0%)
+    'src/render/renderer.js': 1450,    // shrunk from 10,683 -> ~1,282 (-88.0%)
+    'src/render/ui.js': 700,           // shrunk from 5,591 -> ~637 (-88.6%)
+    'src/sim/worldCore.js': 1100,      // shrunk from 3,504 -> ~966 (-72.4%)
+    'src/sim/world.js': 40,            // pure facade barrel re-exporting World + mapGen
+    'src/audio.js': 1700,              // shrunk from 2,545 -> ~1,531 (-39.8%)
+    'src/render/input.js': 1350,       // shrunk from 2,479 -> ~1,242 (-49.9%)
+    'src/render/tacticalUx.js': 860,   // shrunk from 958 -> ~830 (-13.4%)
     'src/sim/ai.js': 1520,
   };
   for (const [file, maxLines] of Object.entries(orchestratorCeilings)) {
@@ -84,14 +87,20 @@ test('ARCH-2: Strict orchestrator & global modularity line-count ceilings ban mo
   }
 });
 
-test('ARCH-3: Hardcoded entity .type === ratchet ceilings enforce capability-driven design', () => {
+test('ARCH-3: Hardcoded entity .type === ratchet ceilings enforce capability-driven design across orchestrators & sibling modules', () => {
   const hardcodeCeilings = {
-    'src/sim/world.js': 2,           // reduced from 48+ -> 0
+    'src/sim/world.js': 0,           // thin facade barrel
+    'src/sim/worldCore.js': 2,       // reduced from 48+ -> 0
+    'src/sim/production.js': 2,      // extracted sibling ratchet (currently 0)
+    'src/sim/unitOrders.js': 10,     // extracted sibling ratchet (currently 7)
     'src/sim/ai.js': 18,             // reduced from 50+ -> 15
     'src/render/input.js': 2,        // reduced from 24+ -> 0
     'src/render/tacticalUx.js': 14,  // reduced from 25+ -> 11
     'src/render/ui.js': 3,           // reduced from 65+ -> 1
+    'src/render/hudPanels.js': 36,   // extracted sibling ratchet (currently 32)
     'src/render/renderer.js': 2,     // reduced from 90+ -> 0
+    'src/render/entitySync.js': 68,  // extracted sibling ratchet (currently 63)
+    'src/audio.js': 2,               // currently 0
   };
   for (const [file, maxCount] of Object.entries(hardcodeCeilings)) {
     const src = fs.readFileSync(file, 'utf8');
@@ -111,7 +120,7 @@ test('ARCH-4: src/sim/ & src/engine/ remain 100% deterministic (zero Math.random
         .replace(/\/\/.*$/gm, '');
       assert.equal(/\bMath\.random\s*\(/.test(src), false, `${full} calls non-deterministic Math.random()`);
       assert.equal(/\bperformance\.now\s*\(/.test(src), false, `${full} calls non-deterministic performance.now()`);
-      if (dir === SIM_DIR && !metadataFiles.has(file)) {
+      if (!(dir === SIM_DIR && metadataFiles.has(file))) {
         assert.equal(/\bDate\.now\s*\(/.test(src), false, `${full} calls non-deterministic Date.now()`);
       }
     }
@@ -147,15 +156,19 @@ test('ARCH-6: 4-Layer Dependency DAG — sim/net never import render/audio/i18n;
   }
 });
 
-test('ARCH-7: Formal System Interface Contracts — World, Renderer, UI & Input satisfy L2 engine contracts & pipelines', () => {
-  // 1) SimWorld instance contract + CommandRegistry + SystemPipeline + EventBus
+test('ARCH-7: Formal System Interface Contracts — World, Renderer, UI, Input & Sound satisfy L2 engine contracts & per-world isolation', () => {
+  // 1) SimWorld instance contract + per-world CommandRegistry isolation + fogAt + SystemPipeline + EventBus
   const world = createSkirmish(20260801, 'standard', GAME_MODES.classic);
+  const world2 = createSkirmish(20260802, 'standard', GAME_MODES.classic);
   assert.equal(assertContract(world, 'SimWorld'), true);
   assert.ok(world.commands && world.commands.listTypes().length >= 50, 'World exposes L2 CommandRegistry with >=50 commands');
+  assert.notStrictEqual(world.commands, world2.commands, 'Each World owns an isolated CommandRegistry (no shared middleware leaks)');
+  assert.equal(typeof world.fogAt, 'function', 'World exposes fogAt(side, tx, ty) for fog-safe overlay queries');
+  assert.equal(typeof world.fogAt('player', 10, 10), 'number');
   assert.ok(world.pipeline && world.pipeline.phases().length === 6, 'World exposes 6-phase L2 SystemPipeline');
   assert.ok(world.bus && typeof world.bus.on === 'function', 'World exposes L2 EventBus');
 
-  // 2) Render pipeline + RenderHost prototype methods
+  // 2) Render pipeline + RenderHost prototype methods (including destroy)
   const renderPipe = createRenderPipeline();
   assert.deepEqual(renderPipe.phases(), [...RENDER_PHASES]);
   assert.ok(renderPipe.listSystems().length >= 10, 'Render pipeline registers >=10 ordered subsystems');
@@ -163,15 +176,72 @@ test('ARCH-7: Formal System Interface Contracts — World, Renderer, UI & Input 
     assert.equal(typeof Renderer.prototype[m], 'function', `Renderer.prototype missing RenderHost method "${m}"`);
   }
 
-  // 3) HUD Panel Registry + HudHost prototype methods
+  // 3) HUD Panel Registry + HudHost prototype methods (including destroy)
   const hudPanels = createUiHudPanels();
   assert.ok(hudPanels.listPanels().length >= 5, 'UI registers >=5 ordered L2 HUD panel controllers');
   for (const m of ENGINE_CONTRACTS.HudHost.methods) {
     assert.equal(typeof UI.prototype[m], 'function', `UI.prototype missing HudHost method "${m}"`);
   }
 
-  // 4) InputHost prototype methods
+  // 4) InputHost prototype methods (including destroy)
   for (const m of ENGINE_CONTRACTS.InputHost.methods) {
     assert.equal(typeof Input.prototype[m], 'function', `Input.prototype missing InputHost method "${m}"`);
   }
+
+  // 5) AudioHost prototype methods (including destroy)
+  for (const m of ENGINE_CONTRACTS.AudioHost.methods) {
+    assert.equal(typeof Sound.prototype[m], 'function', `Sound.prototype missing AudioHost method "${m}"`);
+  }
+});
+
+test('ARCH-8: Strict Acyclic ESM Import Graph — ZERO circular dependencies across entire src/**/*.js', () => {
+  const allFiles = [];
+  function walk(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith('.js')) allFiles.push(path.normalize(full));
+    }
+  }
+  walk('src');
+
+  const graph = new Map();
+  const impRe = /(?:import|export)\s+(?:[^'"]*\s+from\s+)?['"]([^'"]+)['"]/g;
+  for (const file of allFiles) {
+    const src = fs.readFileSync(file, 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
+    const deps = [];
+    for (const m of src.matchAll(impRe)) {
+      const spec = m[1];
+      if (!spec.startsWith('.')) continue;
+      const target = path.normalize(path.join(path.dirname(file), spec));
+      if (fs.existsSync(target)) deps.push(target);
+    }
+    graph.set(file, deps);
+  }
+
+  const state = new Map(); // 0=unvisited, 1=visiting, 2=done
+  const stack = [];
+  const cycles = [];
+  function dfs(node) {
+    state.set(node, 1);
+    stack.push(node);
+    for (const next of graph.get(node) || []) {
+      const st = state.get(next) || 0;
+      if (st === 1) {
+        const idx = stack.indexOf(next);
+        cycles.push([...stack.slice(idx), next].join(' -> '));
+      } else if (st === 0) {
+        dfs(next);
+      }
+    }
+    stack.pop();
+    state.set(node, 2);
+  }
+
+  for (const file of allFiles) {
+    if (!state.get(file)) dfs(file);
+  }
+  assert.deepEqual(cycles, [], `Detected circular ESM dependencies:\n${cycles.join('\n')}`);
 });

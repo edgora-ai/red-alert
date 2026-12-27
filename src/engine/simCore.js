@@ -2,7 +2,7 @@
 // ZERO imports from `src/sim/`, `src/data/`, `src/config.js`, or `src/render/`.
 // Safe for any independent RTS title to import cleanly without pulling any Red Alert modules.
 
-export { rebuildSpatialIndex, forEachInRadius } from './spatial.js';
+export { rebuildSpatialIndex, indexEntity, forEachInRadius } from './spatial.js';
 export { findPath, nearestOpen } from './pathfind.js';
 export { sightRowsFor, computeVisionGrid } from './visibility.js';
 export {

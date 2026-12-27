@@ -24,6 +24,7 @@ export const ENGINE_CONTRACTS = Object.freeze({
       'syncEntities',
       'syncFx',
       'disposeEntity',
+      'destroy',
     ],
     properties: ['world'],
   }),
@@ -46,6 +47,16 @@ export const ENGINE_CONTRACTS = Object.freeze({
       'destroy',
     ],
     properties: ['world'],
+  }),
+  AudioHost: Object.freeze({
+    methods: [
+      'play',
+      'playVoice',
+      'playFoley',
+      'setTacticalSlow',
+      'destroy',
+    ],
+    properties: [],
   }),
 });
 
