@@ -1,5 +1,6 @@
-// 零服务器浏览器直连 WebRTC P2P 锁步联机引擎（零外部依赖，支持 ?p2p= 一键邀请链接与 1v1 / 2v2 人机混编）
-// 协议与 LanClient / createLockstepController 100% 对齐：开局同源 seed + seats，局内确定性锁步回合交换与 32 位校验和核验。
+// L0/L1 Pure Multiplayer Transport — Serverless WebRTC P2P Lockstep Client
+// Zero game-specific or i18n imports; configurable protocol prefixes, channel label, side IDs,
+// seat builder & optional `handlers.isEn` for localized UI errors.
 
 const STUN_CONFIG = {
   iceServers: [
@@ -7,6 +8,10 @@ const STUN_CONFIG = {
     { urls: 'stun:stun1.l.google.com:19302' },
   ],
 };
+
+const VALID_PREFIX_RE = /^[A-Z0-9]{2,8}$/;
+const DEFAULT_OFFER_PREFIX = 'FWP1';
+const DEFAULT_ANSWER_PREFIX = 'FWA1';
 
 function bytesToBase64Url(bytes) {
   let bin = '';
@@ -27,8 +32,11 @@ function base64UrlToBytes(str) {
   return new Uint8Array(Buffer.from(b64, 'base64'));
 }
 
-export function encodeP2pSignal(prefix, payload) {
-  if (prefix !== 'FWP1' && prefix !== 'FWA1') throw new Error('无效信令前缀');
+export function encodeP2pSignal(prefix, payload, { allowedPrefixes = null } = {}) {
+  const ok = Array.isArray(allowedPrefixes)
+    ? allowedPrefixes.includes(prefix)
+    : VALID_PREFIX_RE.test(String(prefix || ''));
+  if (!ok) throw new Error(`Invalid P2P signaling prefix: ${prefix}`);
   const json = JSON.stringify(payload);
   const bytes = new TextEncoder().encode(json);
   return `${prefix}:${bytesToBase64Url(bytes)}`;
@@ -37,64 +45,76 @@ export function encodeP2pSignal(prefix, payload) {
 export function extractP2pTokenFromUrl(input) {
   const raw = String(input || '').trim();
   if (!raw) return '';
-  if (raw.startsWith('FWP1:') || raw.startsWith('FWA1:')) return raw.replace(/\s+/g, '');
+  if (/^[A-Z0-9]{2,8}:[A-Za-z0-9_-]+$/.test(raw.replace(/\s+/g, ''))) {
+    return raw.replace(/\s+/g, '');
+  }
   try {
     const u = new URL(raw, 'http://local.invalid');
     const p = u.searchParams.get('p2p');
     if (p) return p.trim();
   } catch { /* ignore */ }
-  const m = raw.match(/(FW[PA]1:[A-Za-z0-9_-]+)/);
+  const m = raw.match(/([A-Z0-9]{2,8}:[A-Za-z0-9_-]+)/);
   return m ? m[1] : raw;
 }
 
-export function decodeP2pSignal(rawInput) {
+export function decodeP2pSignal(rawInput, { allowedPrefixes = [DEFAULT_OFFER_PREFIX, DEFAULT_ANSWER_PREFIX] } = {}) {
   const token = extractP2pTokenFromUrl(rawInput);
   const idx = token.indexOf(':');
-  if (idx <= 0) throw new Error('无效的 P2P 邀请码 / 应答码格式');
+  if (idx <= 0) throw new Error('Invalid P2P invite / answer token format');
   const prefix = token.slice(0, idx);
-  if (prefix !== 'FWP1' && prefix !== 'FWA1') throw new Error(`不支持的 P2P 信令版本：${prefix}`);
+  const valid = Array.isArray(allowedPrefixes)
+    ? allowedPrefixes.includes(prefix)
+    : VALID_PREFIX_RE.test(prefix);
+  if (!valid) throw new Error(`Unsupported P2P signaling version: ${prefix}`);
   const body = token.slice(idx + 1).trim();
   const json = new TextDecoder().decode(base64UrlToBytes(body));
   const payload = JSON.parse(json);
   if (!payload || typeof payload !== 'object' || typeof payload.sdp !== 'string') {
-    throw new Error('P2P 信令内容损坏');
+    throw new Error('Corrupted P2P signaling payload');
   }
   return { prefix, payload };
 }
 
-export function buildP2pInviteUrl(offerToken, baseHref = (typeof location !== 'undefined' ? `${location.origin}${location.pathname}` : 'https://future-war.local/')) {
+export function buildP2pInviteUrl(offerToken, baseHref = (typeof location !== 'undefined' ? `${location.origin}${location.pathname}` : 'https://rts.local/')) {
   const cleanBase = String(baseHref).split('?')[0].split('#')[0];
   return `${cleanBase}?p2p=${encodeURIComponent(offerToken)}`;
 }
 
-export function buildP2pSeats(preset = 'coop2v2', hostName = '房主', guestName = '盟友') {
-  const h = String(hostName || '房主').slice(0, 18);
-  const g = String(guestName || '盟友').slice(0, 18);
+/**
+ * Default 2-player / 4-player P2P seat preset builder.
+ * Games with custom faction IDs pass their own `seatBuilder` into `new P2pClient(handlers, { seatBuilder })`.
+ */
+export function buildP2pSeats(preset = 'coop2v2', hostName = 'Host', guestName = 'Guest', {
+  primaryFaction = 'player',
+  secondaryFaction = 'enemy',
+} = {}) {
+  const h = String(hostName || 'Host').slice(0, 18);
+  const g = String(guestName || 'Guest').slice(0, 18);
   if (preset === 'duel') {
     return [
-      { role: 'human', difficulty: 'normal', faction: 'player', team: 1, color: 'player', spawn: 0, name: h },
-      { role: 'human', difficulty: 'normal', faction: 'enemy', team: 2, color: 'enemy', spawn: 0, name: g },
+      { role: 'human', difficulty: 'normal', faction: primaryFaction, team: 1, color: primaryFaction, spawn: 0, name: h },
+      { role: 'human', difficulty: 'normal', faction: secondaryFaction, team: 2, color: secondaryFaction, spawn: 0, name: g },
     ];
   }
   if (preset === 'skirmish4') {
     return [
-      { role: 'human', difficulty: 'normal', faction: 'player', team: 1, color: 'player', spawn: 0, name: h },
-      { role: 'human', difficulty: 'normal', faction: 'enemy', team: 2, color: 'enemy', spawn: 0, name: g },
-      { role: 'ai', difficulty: 'normal', faction: 'player', team: 3, color: 'green', spawn: 0 },
-      { role: 'ai', difficulty: 'normal', faction: 'enemy', team: 4, color: 'gold', spawn: 0 },
+      { role: 'human', difficulty: 'normal', faction: primaryFaction, team: 1, color: primaryFaction, spawn: 0, name: h },
+      { role: 'human', difficulty: 'normal', faction: secondaryFaction, team: 2, color: secondaryFaction, spawn: 0, name: g },
+      { role: 'ai', difficulty: 'normal', faction: primaryFaction, team: 3, color: 'green', spawn: 0 },
+      { role: 'ai', difficulty: 'normal', faction: secondaryFaction, team: 4, color: 'gold', spawn: 0 },
     ];
   }
-  // 默认 coop2v2：2 真人联手 vs 2 名 AI 指挥官
   return [
-    { role: 'human', difficulty: 'normal', faction: 'player', team: 1, color: 'player', spawn: 0, name: h },
-    { role: 'human', difficulty: 'normal', faction: 'player', team: 1, color: 'green', spawn: 0, name: g },
-    { role: 'ai', difficulty: 'normal', faction: 'enemy', team: 2, color: 'enemy', spawn: 0 },
-    { role: 'ai', difficulty: 'hard', faction: 'enemy', team: 2, color: 'orange', spawn: 0 },
+    { role: 'human', difficulty: 'normal', faction: primaryFaction, team: 1, color: primaryFaction, spawn: 0, name: h },
+    { role: 'human', difficulty: 'normal', faction: primaryFaction, team: 1, color: 'green', spawn: 0, name: g },
+    { role: 'ai', difficulty: 'normal', faction: secondaryFaction, team: 2, color: secondaryFaction, spawn: 0 },
+    { role: 'ai', difficulty: 'hard', faction: secondaryFaction, team: 2, color: 'orange', spawn: 0 },
   ];
 }
 
-// 确定性双端锁步回合配对器（纯逻辑，可在 Node 离线验证双端完全一致）
-export function createP2pTurnCombiner({ localSide, peerSide, onTurn, onSyncStatus } = {}) {
+// Deterministic two-peer lockstep turn combiner: always emits commands in canonical side order
+// so Host and Guest produce 100% identical turn packets independent of which side is local.
+export function createP2pTurnCombiner({ localSide, peerSide, sideOrder = null, onTurn, onSyncStatus } = {}) {
   const localTurns = new Map();
   const peerTurns = new Map();
   const localHashes = new Map();
@@ -102,6 +122,21 @@ export function createP2pTurnCombiner({ localSide, peerSide, onTurn, onSyncStatu
   let peerDropped = false;
   let takeoverEmitted = false;
   let maxDelivered = -1;
+
+  const orderIndex = side => {
+    if (Array.isArray(sideOrder) && sideOrder.length) {
+      const idx = sideOrder.indexOf(side);
+      if (idx >= 0) return idx;
+    }
+    return null;
+  };
+
+  function compareSide(a, b) {
+    const ia = orderIndex(a);
+    const ib = orderIndex(b);
+    if (ia !== null && ib !== null) return ia - ib;
+    return String(a).localeCompare(String(b));
+  }
 
   function checkHash(tick) {
     if (!localHashes.has(tick) || !peerHashes.has(tick)) return;
@@ -119,10 +154,10 @@ export function createP2pTurnCombiner({ localSide, peerSide, onTurn, onSyncStatu
     const pc = peerTurns.get(turn) || [];
     localTurns.delete(turn);
     peerTurns.delete(turn);
-    const commands = [
-      ...lc.map(cmd => [localSide, cmd]),
-      ...pc.map(cmd => [peerSide, cmd]),
-    ];
+    const localFirst = compareSide(localSide, peerSide) <= 0;
+    const commands = localFirst
+      ? [...lc.map(cmd => [localSide, cmd]), ...pc.map(cmd => [peerSide, cmd])]
+      : [...pc.map(cmd => [peerSide, cmd]), ...lc.map(cmd => [localSide, cmd])];
     const takeovers = (peerDropped && !takeoverEmitted) ? [peerSide] : [];
     if (takeovers.length) takeoverEmitted = true;
     maxDelivered = turn;
@@ -172,17 +207,38 @@ function waitIceGathering(pc, timeoutMs = 2600) {
 }
 
 export class P2pClient {
-  constructor(handlers = {}, { createPeerConnection = null } = {}) {
+  constructor(handlers = {}, {
+    createPeerConnection = null,
+    offerPrefix = DEFAULT_OFFER_PREFIX,
+    answerPrefix = DEFAULT_ANSWER_PREFIX,
+    channelLabel = 'rts-lockstep',
+    hostSide = 'player',
+    guestSide = 'enemy',
+    defaultConfig = null,
+    seatBuilder = buildP2pSeats,
+    defaultHostName = 'Host',
+    defaultGuestName = 'Guest',
+  } = {}) {
     this.handlers = handlers;
     this.createPeerConnection = createPeerConnection
       || (cfg => (typeof RTCPeerConnection !== 'undefined' ? new RTCPeerConnection(cfg) : null));
+    this.offerPrefix = offerPrefix;
+    this.answerPrefix = answerPrefix;
+    this.channelLabel = channelLabel;
+    this.hostSide = hostSide;
+    this.guestSide = guestSide;
+    this.seatBuilder = seatBuilder;
+    this.defaultHostName = defaultHostName;
+    this.defaultGuestName = defaultGuestName;
     this.pc = null;
     this.dc = null;
     this.state = 'disconnected'; // disconnected | hosting | joining | connected
     this.role = null; // host | guest
-    this.name = '指挥官';
-    this.peerName = '盟友';
-    this.config = { preset: 'coop2v2', map: 'urban', modeKey: 'classic', fund: 5000, limit: 'auto' };
+    this.name = defaultHostName;
+    this.peerName = defaultGuestName;
+    this.config = defaultConfig
+      ? { ...defaultConfig }
+      : { preset: 'coop2v2', map: 'standard', modeKey: 'classic', fund: 5000, limit: 'auto' };
     this.rttMs = null;
     this.syncOk = true;
     this.pingTimer = null;
@@ -190,46 +246,59 @@ export class P2pClient {
     this.inMatch = false;
   }
 
+  _msg(enText, zhText) {
+    const en = this.handlers.isEn ? this.handlers.isEn() : true;
+    return en ? enText : zhText;
+  }
+
   setState(next) {
     this.state = next;
     this.handlers.onState?.(next, this);
   }
 
-  async createHostOffer({ name = '指挥官', preset = 'coop2v2', map = 'urban', modeKey = 'classic', fund = 5000, limit = 'auto' } = {}) {
+  async createHostOffer(opts = {}) {
     this.disconnect();
     const pc = this.createPeerConnection(STUN_CONFIG);
-    if (!pc) throw new Error('当前浏览器不支持 WebRTC P2P 直连');
+    if (!pc) throw new Error(this._msg('WebRTC P2P is not supported in this browser', '当前浏览器不支持 WebRTC P2P 直连'));
     this.pc = pc;
     this.role = 'host';
-    this.name = String(name || '指挥官').slice(0, 18);
-    this.config = { preset, map, modeKey, fund, limit };
+    const { name, ...cfgRest } = opts;
+    this.name = String(name || this.defaultHostName).slice(0, 18);
+    this.config = { ...this.config, ...cfgRest };
     this.setState('hosting');
 
-    const dc = pc.createDataChannel('future-war-lockstep', { ordered: true });
+    const dc = pc.createDataChannel(this.channelLabel, { ordered: true });
     this.bindDataChannel(dc);
 
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     await waitIceGathering(pc);
 
-    const token = encodeP2pSignal('FWP1', {
+    const token = encodeP2pSignal(this.offerPrefix, {
       sdp: pc.localDescription.sdp,
       hostName: this.name,
       config: this.config,
-    });
+    }, { allowedPrefixes: [this.offerPrefix] });
     return { token, url: buildP2pInviteUrl(token) };
   }
 
-  async acceptOfferCreateAnswer(offerInput, guestName = '盟友') {
+  async acceptOfferCreateAnswer(offerInput, guestName = this.defaultGuestName) {
     this.disconnect();
-    const { prefix, payload } = decodeP2pSignal(offerInput);
-    if (prefix !== 'FWP1') throw new Error('请粘贴房主生成的 P2P 邀请码（以 FWP1: 开头）');
+    const { prefix, payload } = decodeP2pSignal(offerInput, {
+      allowedPrefixes: [this.offerPrefix, this.answerPrefix],
+    });
+    if (prefix !== this.offerPrefix) {
+      throw new Error(this._msg(
+        `Paste the host P2P invite token (starting with ${this.offerPrefix}:)`,
+        `请粘贴房主生成的 P2P 邀请码（以 ${this.offerPrefix}: 开头）`,
+      ));
+    }
     const pc = this.createPeerConnection(STUN_CONFIG);
-    if (!pc) throw new Error('当前浏览器不支持 WebRTC P2P 直连');
+    if (!pc) throw new Error(this._msg('WebRTC P2P is not supported in this browser', '当前浏览器不支持 WebRTC P2P 直连'));
     this.pc = pc;
     this.role = 'guest';
-    this.name = String(guestName || '盟友').slice(0, 18);
-    this.peerName = String(payload.hostName || '房主').slice(0, 18);
+    this.name = String(guestName || this.defaultGuestName).slice(0, 18);
+    this.peerName = String(payload.hostName || this.defaultHostName).slice(0, 18);
     if (payload.config) this.config = { ...this.config, ...payload.config };
     this.setState('joining');
 
@@ -240,18 +309,27 @@ export class P2pClient {
     await pc.setLocalDescription(answer);
     await waitIceGathering(pc);
 
-    const answerToken = encodeP2pSignal('FWA1', {
+    const answerToken = encodeP2pSignal(this.answerPrefix, {
       sdp: pc.localDescription.sdp,
       guestName: this.name,
-    });
+    }, { allowedPrefixes: [this.answerPrefix] });
     return { answerToken, hostName: this.peerName, config: this.config };
   }
 
   async applyGuestAnswer(answerInput) {
-    if (!this.pc || this.role !== 'host') throw new Error('请先生成房主邀请码');
-    const { prefix, payload } = decodeP2pSignal(answerInput);
-    if (prefix !== 'FWA1') throw new Error('请粘贴好友返回的应答码（以 FWA1: 开头）');
-    this.peerName = String(payload.guestName || '盟友').slice(0, 18);
+    if (!this.pc || this.role !== 'host') {
+      throw new Error(this._msg('Create a host invite first', '请先生成房主邀请码'));
+    }
+    const { prefix, payload } = decodeP2pSignal(answerInput, {
+      allowedPrefixes: [this.offerPrefix, this.answerPrefix],
+    });
+    if (prefix !== this.answerPrefix) {
+      throw new Error(this._msg(
+        `Paste the peer answer token (starting with ${this.answerPrefix}:)`,
+        `请粘贴好友返回的应答码（以 ${this.answerPrefix}: 开头）`,
+      ));
+    }
+    this.peerName = String(payload.guestName || this.defaultGuestName).slice(0, 18);
     await this.pc.setRemoteDescription({ type: 'answer', sdp: payload.sdp });
     return { guestName: this.peerName };
   }
@@ -322,13 +400,16 @@ export class P2pClient {
   }
 
   beginLocalMatch(packet) {
-    const localSide = this.role === 'host' ? 'player' : 'enemy';
-    const peerSide = this.role === 'host' ? 'enemy' : 'player';
+    const hSide = packet.hostSide || this.hostSide;
+    const gSide = packet.guestSide || this.guestSide;
+    const localSide = this.role === 'host' ? hSide : gSide;
+    const peerSide = this.role === 'host' ? gSide : hSide;
     this.syncOk = true;
     this.inMatch = true;
     this.combiner = createP2pTurnCombiner({
       localSide,
       peerSide,
+      sideOrder: [hSide, gSide],
       onTurn: pkt => this.handlers.onTurn?.(pkt),
       onSyncStatus: info => {
         this.syncOk = !!info.ok;
@@ -346,11 +427,13 @@ export class P2pClient {
 
   startMatch(seed = ((Date.now() ^ 0x5f3759df) >>> 0) % 900000 + 100000) {
     if (this.role !== 'host' || this.dc?.readyState !== 'open') return false;
-    const seats = buildP2pSeats(this.config.preset, this.name, this.peerName);
+    const seats = this.seatBuilder(this.config.preset, this.name, this.peerName);
     const packet = {
       type: 'matchStart',
       roomCode: 'P2P',
       seed,
+      hostSide: this.hostSide,
+      guestSide: this.guestSide,
       config: { ...this.config },
       seats,
     };
@@ -368,39 +451,38 @@ export class P2pClient {
   }
 
   sendTurn(payload) {
-    this.combiner?.submitLocal(payload);
-    return this.sendRaw({ type: 'turn', ...payload });
-  }
-
-  sendPause(paused) {
-    const info = { paused: !!paused, by: this.name };
-    this.sendRaw({ type: 'pauseSync', ...info });
-    this.handlers.onPauseSync?.(info);
-    return true;
+    if (!this.combiner) return;
+    this.sendRaw({ type: 'turn', ...payload });
+    this.combiner.submitLocal(payload);
   }
 
   sendChat(text) {
-    const msg = { from: this.name, text: String(text || '').slice(0, 140) };
-    this.sendRaw({ type: 'chat', ...msg });
-    this.handlers.onChat?.(msg);
-    return true;
+    const clean = String(text || '').trim().slice(0, 120);
+    if (!clean) return;
+    this.sendRaw({ type: 'chat', from: this.name, text: clean });
+    this.handlers.onChat?.({ from: this.name, text: clean });
+  }
+
+  sendPause(paused) {
+    this.sendRaw({ type: 'pauseSync', paused: !!paused, by: this.name });
   }
 
   sendMatchEnd() {
     this.inMatch = false;
     this.combiner = null;
-    return this.sendRaw({ type: 'matchEnd' });
+    this.sendRaw({ type: 'matchEnd' });
   }
 
   disconnect() {
     clearInterval(this.pingTimer);
     this.pingTimer = null;
-    this.inMatch = false;
-    this.combiner = null;
     try { this.dc?.close?.(); } catch { /* ignore */ }
     try { this.pc?.close?.(); } catch { /* ignore */ }
     this.dc = null;
     this.pc = null;
+    this.combiner = null;
+    this.inMatch = false;
+    this.role = null;
     this.rttMs = null;
     this.setState('disconnected');
   }

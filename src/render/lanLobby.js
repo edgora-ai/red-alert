@@ -311,6 +311,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   }
 
   const p2p = new P2pClient({
+    isEn,
     onState: st => renderP2pState(st),
     onPeerInfo: () => renderP2pState(p2p.state),
     onConnected: () => {
@@ -330,6 +331,9 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
     onSyncStatus: info => onSyncStatus?.(info),
     onPauseSync: info => onPauseSync?.(info),
     onDisconnect: () => { if (inMatch) onDisconnect?.(); },
+  }, {
+    channelLabel: 'future-war-lockstep',
+    defaultConfig: { preset: 'coop2v2', map: 'urban', modeKey: 'classic', fund: 5000, limit: 'auto' },
   });
 
   p2pHostBtn?.addEventListener('click', async () => {
