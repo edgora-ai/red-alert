@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { enterGarrison, embarkUnit } from '../src/sim/garrison.js';
-import { buildPassengerChips } from '../src/render/ui.js';
+import { buildPassengerChips } from '../src/ui/ui.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

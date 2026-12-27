@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { collectTacticalAlerts } from '../src/render/ui.js';
+import { collectTacticalAlerts } from '../src/ui/ui.js';
 
 test('V298: collectTacticalAlerts surfaces protocolReady for charged Sub-Faction Field Protocol and clears once cast, with zero EN CJK', () => {
   const { world: w } = createMatch({ seed: 29801, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false), doctrine: 'prism_div' });

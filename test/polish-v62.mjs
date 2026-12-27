@@ -6,7 +6,7 @@ import { createMatch } from '../src/sim/match.js';
 import { serializeMatch, deserializeMatch } from '../src/sim/snapshot.js';
 import { attachReplayRecorder, encodeReplayCode, decodeReplayCode, createReplayPlayer } from '../src/sim/replay.js';
 import { applyCommanderTalents } from '../src/sim/talents.js';
-import { translateZhToEn } from '../src/i18nCatalog.js';
+import { translateZhToEn } from '../src/i18n/i18nCatalog.js';
 
 test('V62-1 局内快存/读档快照 100% 完整保留 V40–V52 全部战术状态（子阵营/副官/残骸/烟幕/偷星/断电/全图透视/林火）', () => {
   const m = createMatch({ seed: 6201, map: 'standard', mode: GAME_MODES.classic, doctrine: 'prism_div' });

@@ -5,8 +5,8 @@ import path from 'node:path';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { translateZhToEn } from '../src/i18nCatalog.js';
-import { buildPosterPayload } from '../src/render/scoreboard.js';
+import { translateZhToEn } from '../src/i18n/i18nCatalog.js';
+import { buildPosterPayload } from '../src/ui/scoreboard.js';
 
 test('V299: Permanent 100% src/sim static EN translation invariant & V300 Battle Poster strategic insights payload', () => {
   // 1) Permanent invariant: EVERY static Chinese message/banner text/title/sub in src/sim/ must translate cleanly to EN with 0 CJK

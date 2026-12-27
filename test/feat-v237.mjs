@@ -4,8 +4,8 @@ import { GAME_MODES, ECON } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
 import { computeHarvesterOreFillState } from '../src/render/renderer.js';
-import { Input } from '../src/render/input.js';
-import { PRO_CHORD_SHORTCUTS } from '../src/keybinds.js';
+import { Input } from '../src/input/input.js';
+import { PRO_CHORD_SHORTCUTS } from '../src/input/keybinds.js';
 
 test('V237: Harvester 3D ore bed fill scales proportionally from empty to full with rich >=85% shimmer', () => {
   const cap = ECON.loadAmount;

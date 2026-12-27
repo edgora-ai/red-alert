@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from '../vendor/three.module.min.js';
 import { Renderer } from '../src/render/renderer.js';
-import { Particles } from '../src/render/particles.js';
+import { Particles } from '../src/engine/render3d/particles.js';
 import { UnitBatches } from '../src/render/unitBatches.js';
 import {
   buildUnitModel, buildBuildingModel,

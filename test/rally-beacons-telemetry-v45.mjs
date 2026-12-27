@@ -9,7 +9,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { GAME_MODES } from '../src/config.js';
 import { Renderer } from '../src/render/renderer.js';
-import { buildPowerTooltipHtml, buildEconomyTooltipHtml } from '../src/render/ui.js';
+import { buildPowerTooltipHtml, buildEconomyTooltipHtml } from '../src/ui/ui.js';
 
 test('syncMarkers 贴合高地地形高程并支持四色语义标记 (move/attack/patrol/special)', () => {
   const scene = new THREE.Scene();

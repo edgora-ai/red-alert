@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 test('V272: Field Manual EN & ZH document V269-V272 smart MCV deploy, burning airframes & theater KPI with zero EN CJK', () => {
   const en = helpManualHtml('en');

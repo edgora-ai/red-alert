@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
-import { Input } from '../src/render/input.js';
-import { PRO_CHORD_SHORTCUTS } from '../src/keybinds.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { Input } from '../src/input/input.js';
+import { PRO_CHORD_SHORTCUTS } from '../src/input/keybinds.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 const CJK_RE = /[\u4e00-\u9fff]/;
 

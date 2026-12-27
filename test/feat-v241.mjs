@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { Input, APEX_STRIKE_TYPES, HERO_FLAGSHIP_TYPES } from '../src/render/input.js';
-import { PRO_CHORD_SHORTCUTS } from '../src/keybinds.js';
+import { Input, APEX_STRIKE_TYPES, HERO_FLAGSHIP_TYPES } from '../src/input/input.js';
+import { PRO_CHORD_SHORTCUTS } from '../src/input/keybinds.js';
 
 test('V241: Alt+K selects Tier-3 Apex/Hero Strike Force cleanly excluding chaff & Shift+Alt+K isolates Heroes/Flagships', () => {
   for (const t of ['vanguard', 'volkov', 'titan', 'apoc', 'kirov', 'carrier']) {

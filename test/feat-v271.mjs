@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { formatSeatStatusLine, computeTheaterControlSummary } from '../src/render/scoreboard.js';
+import { formatSeatStatusLine, computeTheaterControlSummary } from '../src/ui/scoreboard.js';
 
 test('V271: STATUS roster reports harvester counts for allies only & computes fog-safe theater control KPIs with zero EN CJK', () => {
   const { world: w } = createMatch({ seed: 27101, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

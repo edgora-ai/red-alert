@@ -10,9 +10,9 @@ import { createMatch } from '../src/sim/match.js';
 import { castPower, factionPowers } from '../src/sim/powers.js';
 import { serializeMatch, deserializeMatch } from '../src/sim/snapshot.js';
 import { GAME_MODES, POWERS, T } from '../src/config.js';
-import { buildTimelineChartHtml, resultTable } from '../src/render/scoreboard.js';
-import { EN_POWERS } from '../src/i18nCatalog.js';
-import { Sound } from '../src/audio.js';
+import { buildTimelineChartHtml, resultTable } from '../src/ui/scoreboard.js';
+import { EN_POWERS } from '../src/i18n/i18nCatalog.js';
+import { Sound } from '../src/audio/audio.js';
 
 function makeAudioMock() {
   const created = { osc: 0, noise: 0 };

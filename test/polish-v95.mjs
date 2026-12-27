@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
-import { getFactionTechTree, buildTechTreeHtml } from '../src/render/techTree.js';
-import { dict } from '../src/i18n.js';
+import { getFactionTechTree, buildTechTreeHtml } from '../src/ui/techTree.js';
+import { dict } from '../src/i18n/i18n.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

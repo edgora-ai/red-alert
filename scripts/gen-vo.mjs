@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
-import { VOICE_CLIPS, VOICE_LANGS } from '../src/voiceCatalog.js';
+import { VOICE_CLIPS, VOICE_LANGS } from '../src/audio/voiceCatalog.js';
 
 const execFileAsync = promisify(execFile);
 

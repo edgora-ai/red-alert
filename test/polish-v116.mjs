@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { Input } from '../src/render/input.js';
+import { Input } from '../src/input/input.js';
 
 function makeMockInput(w) {
   const game = { selection: new Set(), selectBox: null, userPlay: false };

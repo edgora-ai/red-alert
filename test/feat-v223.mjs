@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { evaluateMinimapRadarState } from '../src/render/minimap.js';
+import { evaluateMinimapRadarState } from '../src/ui/minimap.js';
 
 test('V223: evaluateMinimapRadarState distinguishes none/online/low_power/offline/spectator and minimap draws phosphor wedge & prism links', () => {
   const { world: w } = createMatch({ seed: 22301, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });
@@ -30,7 +30,7 @@ test('V223: evaluateMinimapRadarState distinguishes none/online/low_power/offlin
   // Spectator -> 'spectator'
   assert.equal(evaluateMinimapRadarState({ observing: true }).status, 'spectator');
 
-  const src = fs.readFileSync('src/render/minimap.js', 'utf8');
+  const src = fs.readFileSync('src/ui/minimap.js', 'utf8');
   assert.match(src, /sweepSpan = 0\.66/, '38-degree phosphor radar wedge sweep');
   assert.match(src, /prismNodes/, 'minimap renders fog-safe linked prism tower grid');
   assert.match(src, /RADAR OFF/, 'EN offline badge present with zero CJK');

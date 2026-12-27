@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Renderer } from '../src/render/renderer.js';
-import { I18N, applyDomLanguage } from '../src/i18n.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { I18N, applyDomLanguage } from '../src/i18n/i18n.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 const HAS_CJK = /[\u4e00-\u9fff]/;
 

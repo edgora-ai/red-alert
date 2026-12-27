@@ -5,8 +5,8 @@ import { createSkirmish } from '../src/sim/world.js';
 import { GAME_MODES, WEAPONS, TERRAIN_RULES } from '../src/config.js';
 import { enterGarrison } from '../src/sim/garrison.js';
 import { computeSelectedRangeSpec } from '../src/render/renderer.js';
-import { Input } from '../src/render/input.js';
-import { translateZhToEn } from '../src/i18nCatalog.js';
+import { Input } from '../src/input/input.js';
+import { translateZhToEn } from '../src/i18n/i18nCatalog.js';
 
 test('V60-1 城市战术堡垒驻军快照正确计算真实射程环（狙击手进驻应显 10.5+2.2=12.7 而非假 6.7）', () => {
   const w = createSkirmish(6001, 'urban', GAME_MODES.classic);

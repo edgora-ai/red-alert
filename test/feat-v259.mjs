@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { collectMinimapNeutralLandmarks, resolveMinimapHoverLabel } from '../src/render/minimap.js';
+import { collectMinimapNeutralLandmarks, resolveMinimapHoverLabel } from '../src/ui/minimap.js';
 
 test('V259: Minimap highlights explored neutral strategic landmarks & reports damaged bridge HP % + smoke hover intel', () => {
   const { world: w } = createMatch({ seed: 25901, map: 'river', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

@@ -3,7 +3,7 @@
 
 import { BUILDINGS, TICK_RATE } from '../config.js';
 import { getDoctrineProtocol } from './doctrineProtocols.js';
-import { EN_ITEMS } from '../i18nCatalog.js';
+import { EN_ITEMS } from '../i18n/i18nCatalog.js';
 import { createAlertRegistry } from '../engine/alertRegistry.js';
 import {
   isHarvester,

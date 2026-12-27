@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
-import { Input } from '../src/render/input.js';
+import { Input } from '../src/input/input.js';
 import { deployMinefield, MINE_RULES } from '../src/sim/mines.js';
 import { T } from '../src/config.js';
 

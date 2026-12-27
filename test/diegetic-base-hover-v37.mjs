@@ -12,7 +12,7 @@ import { updateHarvester } from '../src/sim/economy.js';
 import { GAME_MODES } from '../src/config.js';
 import { Renderer } from '../src/render/renderer.js';
 import { UnitBatches } from '../src/render/unitBatches.js';
-import { buildHoverCardData } from '../src/render/ui.js';
+import { buildHoverCardData } from '../src/ui/ui.js';
 
 test('修理厂焊修 FX 携带来源坐标 (x1,y1) 与精炼厂卸矿触发 oreDeposit 熔金涌动及 3D 网格创建', () => {
   const w = createSkirmish(3701, 'plains', GAME_MODES.classic);

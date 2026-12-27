@@ -8,7 +8,7 @@ import { visibleToPlayer, isMirageDisguisedTree } from '../sim/visibility.js';
 import { EXHAUST_PROFILE, trackStyleForTile, pickUnitBark } from './livingWorld.js';
 import { animateFalcon } from './falcon.js';
 import { PAINT_HEX } from '../sim/roster.js';
-import { isEn } from '../i18n.js';
+import { isEn } from '../i18n/i18n.js';
 import { computeBattleDamageTrailSpec, resolveUnitStanceBadge, DOWNWASH_AIRCRAFT, computeAircraftDownwashSpec } from '../data/indicatorSpecs.js';
 import { ensureGeoPool, evaluateFrameIndicators, hideEntityOverlays, syncEntityGroundIndicators } from './entityIndicators.js';
 import { syncEntityEquipmentAndParticles, syncEntitySelectionAndStack } from './entityAnimation.js';

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LOBBY_PREFS_KEY, sanitizeLobbyPrefs, loadLobbyPrefs, saveLobbyPrefs } from '../src/lobbyPrefs.js';
+import { LOBBY_PREFS_KEY, sanitizeLobbyPrefs, loadLobbyPrefs, saveLobbyPrefs } from '../src/app/lobbyPrefs.js';
 
 function createMemStorage() {
   const m = new Map();

@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { resolveSmartIntent } from '../src/render/tacticalUx.js';
+import { resolveSmartIntent } from '../src/ui/tacticalUx.js';
 import { resolveOrderVisualPoint, resolveOrderLineStyle } from '../src/render/renderer.js';
-import { setLang, locText, locStance } from '../src/i18n.js';
+import { setLang, locText, locStance } from '../src/i18n/i18n.js';
 
 const HAS_CJK = /[\u4e00-\u9fff]/;
 

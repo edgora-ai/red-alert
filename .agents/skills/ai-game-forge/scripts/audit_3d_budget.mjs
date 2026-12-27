@@ -77,7 +77,7 @@ export async function auditProjectModels(repoRoot = process.cwd(), opts = {}) {
     const models = await import(pathToFileURL(path.join(repoRoot, 'src/render/models.js')).href);
     let optimizer = null;
     try {
-      const optMod = await import(pathToFileURL(path.join(repoRoot, 'src/render/meshOptimizer.js')).href);
+      const optMod = await import(pathToFileURL(path.join(repoRoot, 'src/engine/render3d/meshOptimizer.js')).href);
       optimizer = optMod.optimizeStaticMeshes;
     } catch { /* optional */ }
 

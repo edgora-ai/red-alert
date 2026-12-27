@@ -5,15 +5,15 @@ import { createSkirmish } from '../src/sim/world.js';
 import { visibleToPlayer } from '../src/sim/visibility.js';
 import { updateCombat } from '../src/sim/combat.js';
 import { computeWorldHash } from '../src/sim/lockstep.js';
-import { buildHoverCardData } from '../src/render/ui.js';
+import { buildHoverCardData } from '../src/ui/ui.js';
 import {
   computeEntityStatusChips, computeBuildingProdHud,
   computeHarvesterCargoFrac, computeTransportCargoFrac,
 } from '../src/render/entityHud.js';
-import { classifyMinimapBuildingGlyph, resolveMinimapHoverLabel } from '../src/render/minimap.js';
-import { computeHoverRangeVisual } from '../src/render/tacticalUx.js';
-import { resultTable } from '../src/render/scoreboard.js';
-import { importCommanderProfile, exportCommanderProfile } from '../src/progression.js';
+import { classifyMinimapBuildingGlyph, resolveMinimapHoverLabel } from '../src/ui/minimap.js';
+import { computeHoverRangeVisual } from '../src/ui/tacticalUx.js';
+import { resultTable } from '../src/ui/scoreboard.js';
+import { importCommanderProfile, exportCommanderProfile } from '../src/app/progression.js';
 import { GAME_MODES } from '../src/config.js';
 
 test('V206-1: 跨层战争迷雾与隐形隐私矩阵（Sim / 3D HUD / 小地图 / 悬停侦察卡 / 射程预览全层零泄密）', () => {
@@ -93,7 +93,7 @@ test('V206-2: 不可信外部输入与 XSS 模糊测试矩阵（Scoreboard / Pro
   assert.equal(importCommanderProfile('', fakeStorage).ok, false, '空档案码安全拒绝');
 
   // 静态防回归校验：lanLobby / app 弹窗危险渲染口均使用转义函数
-  const lanSrc = fs.readFileSync(new URL('../src/render/lanLobby.js', import.meta.url), 'utf8');
+  const lanSrc = fs.readFileSync(new URL('../src/ui/lanLobby.js', import.meta.url), 'utf8');
   const careerSrc = fs.readFileSync(new URL('../src/app/careerAndKeybinds.js', import.meta.url), 'utf8');
   assert.ok(lanSrc.includes('escapeHtml as esc') && !lanSrc.includes('innerHTML = `${'), 'lanLobby 使用统一转义');
   assert.ok(careerSrc.includes('escapeHtml(v.callsign)'), 'career/dossier 弹窗使用共享 escapeHtml 转义');

@@ -11,7 +11,7 @@ import { createSkirmish } from '../src/sim/world.js';
 import { GAME_MODES, VET } from '../src/config.js';
 import { Renderer } from '../src/render/renderer.js';
 import { UnitBatches } from '../src/render/unitBatches.js';
-import { unitVetProgress, buildHoverCardData, collectCasterSummary } from '../src/render/ui.js';
+import { unitVetProgress, buildHoverCardData, collectCasterSummary } from '../src/ui/ui.js';
 
 test('Renderer 友方潜伏光学识别环 (stealthRing)：伪装态显形、开火现形隐藏、敌方绝不泄露、阵亡回收', () => {
   const w = createSkirmish(4001, 'plains', GAME_MODES.classic);

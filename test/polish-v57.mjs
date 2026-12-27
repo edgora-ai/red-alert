@@ -6,9 +6,9 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setLang } from '../src/i18n.js';
-import { translateZhToEn } from '../src/i18nCatalog.js';
-import { UI, layoutTopCenterHud } from '../src/render/ui.js';
+import { setLang } from '../src/i18n/i18n.js';
+import { translateZhToEn } from '../src/i18n/i18nCatalog.js';
+import { UI, layoutTopCenterHud } from '../src/ui/ui.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { GAME_MODES } from '../src/config.js';
 

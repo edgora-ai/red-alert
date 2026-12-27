@@ -1,8 +1,8 @@
 // L4 App Shell — Interactive Faction Tech Tree Modal & Tooltip Controller
 
-import { buildItemTooltipHtml, computeTooltipPosition } from '../render/ui.js';
-import { buildTechTreeHtml } from '../render/techTree.js';
-import { isEn } from '../i18n.js';
+import { buildItemTooltipHtml, computeTooltipPosition } from '../ui/ui.js';
+import { buildTechTreeHtml } from '../ui/techTree.js';
+import { isEn } from '../i18n/i18n.js';
 
 export function createTechTreeController(app) {
   const { game } = app;

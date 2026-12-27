@@ -4,8 +4,8 @@ import { createMatch } from '../src/sim/match.js';
 import { GAME_MODES } from '../src/config.js';
 import { SURVIVAL_PERKS, applySurvivalPerk } from '../src/sim/survival.js';
 import { getDailyChallenge } from '../src/sim/daily.js';
-import { setLang, locText, locSurvivalPerk } from '../src/i18n.js';
-import { layoutTopCenterHud, layoutTopLeftHud } from '../src/render/ui.js';
+import { setLang, locText, locSurvivalPerk } from '../src/i18n/i18n.js';
+import { layoutTopCenterHud, layoutTopLeftHud } from '../src/ui/ui.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

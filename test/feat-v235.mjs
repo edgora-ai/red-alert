@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { collectMinimapBridgeStates } from '../src/render/minimap.js';
+import { collectMinimapBridgeStates } from '../src/ui/minimap.js';
 
 test('V235: collectMinimapBridgeStates classifies intact / damaged / broken bridges and obeys Fog-of-War', () => {
   const { world: w } = createMatch({ seed: 23501, map: 'river', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

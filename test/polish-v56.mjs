@@ -8,12 +8,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import { setLang } from '../src/i18n.js';
-import { translateZhToEn } from '../src/i18nCatalog.js';
+import { setLang } from '../src/i18n/i18n.js';
+import { translateZhToEn } from '../src/i18n/i18nCatalog.js';
 import { BUILDINGS } from '../src/config.js';
-import { layoutTopLeftHud, layoutTopCenterHud } from '../src/render/ui.js';
-import { DramaHUD } from '../src/render/drama.js';
-import { OnboardingCoach } from '../src/render/onboarding.js';
+import { layoutTopLeftHud, layoutTopCenterHud } from '../src/ui/ui.js';
+import { DramaHUD } from '../src/ui/drama.js';
+import { OnboardingCoach } from '../src/ui/onboarding.js';
 import { createSkirmish } from '../src/sim/world.js';
 
 function makeBox(id, offsetHeight, hidden = false) {

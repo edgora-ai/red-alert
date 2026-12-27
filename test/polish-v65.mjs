@@ -4,7 +4,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { createMatch } from '../src/sim/match.js';
 import { GAME_MODES } from '../src/config.js';
 import { ScenicWorld, TIME_PRESETS } from '../src/render/scenicWorld.js';
-import { Particles } from '../src/render/particles.js';
+import { Particles } from '../src/engine/render3d/particles.js';
 import { unitCallsign } from '../src/render/livingWorld.js';
 
 test('V65: Night lighting readability, biome-authentic motes & dust palette, highland weather elevation, replay wildlife visibility, and Falcon callsign', () => {

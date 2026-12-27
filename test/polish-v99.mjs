@@ -2,9 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
-import { Input } from '../src/render/input.js';
-import { collectAceSquad } from '../src/render/ui.js';
-import { buildPosterPayload } from '../src/render/scoreboard.js';
+import { Input } from '../src/input/input.js';
+import { collectAceSquad } from '../src/ui/ui.js';
+import { buildPosterPayload } from '../src/ui/scoreboard.js';
 
 const CJK_RE = /[\u4e00-\u9fff]/;
 

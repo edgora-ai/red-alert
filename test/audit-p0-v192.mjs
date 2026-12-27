@@ -8,8 +8,8 @@ import { visibleToPlayer, hasFullVision, isStealthDetectedBySide, isMirageDisgui
 import { Renderer } from '../src/render/renderer.js';
 import { UnitBatches } from '../src/render/unitBatches.js';
 import { computeBuildingProdHud, computeEntityStatusChips } from '../src/render/entityHud.js';
-import { buildHoverCardData, resolveSuperTimerTarget } from '../src/render/ui.js';
-import { classifyMinimapBuildingGlyph } from '../src/render/minimap.js';
+import { buildHoverCardData, resolveSuperTimerTarget } from '../src/ui/ui.js';
+import { classifyMinimapBuildingGlyph } from '../src/ui/minimap.js';
 
 test('V192-1: 敌方潜伏狙击手与幻影坦克在未反隐时对 visibleToPlayer/HoverCard/cmdAttack/canEngage 全面隐身，仅近身或扫描显形', () => {
   const w = createSkirmish(19201, 'plains', GAME_MODES.classic);

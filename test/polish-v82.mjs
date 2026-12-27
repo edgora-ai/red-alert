@@ -1,11 +1,11 @@
 // V82 回归测试：无障碍 Okabe-Ito 高对比色盲友好模式（设置持久化 + SIDE_COLORS 原地刷新 + 图标缓存清理 + 手册中英全量同步零 CJK）
 
 import assert from 'node:assert/strict';
-import { loadUserSettings, saveUserSettings } from '../src/platform.js';
+import { loadUserSettings, saveUserSettings } from '../src/app/platformSettings.js';
 import { SIDE_COLORS, COLORBLIND_SIDE_COLORS, applyColorblindPalette, isColorblindMode } from '../src/render/models.js';
 import { StrategicIconOverlay } from '../src/render/strategicIcons.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
-import { dict } from '../src/i18n.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
+import { dict } from '../src/i18n/i18n.js';
 
 let passed = 0;
 function test(name, fn) {

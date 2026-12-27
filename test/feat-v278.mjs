@@ -4,7 +4,7 @@ import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
 import { enterGarrison, GARRISON_AUTO_EVAC_HP } from '../src/sim/garrison.js';
-import { setLang, locText } from '../src/i18n.js';
+import { setLang, locText } from '../src/i18n/i18n.js';
 
 test('V278: Garrisoned Urban Bunker auto-evacuates veteran infantry at 100% HP when <= 16% structural integrity, with zero EN CJK', () => {
   const { world: w } = createMatch({ seed: 27801, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

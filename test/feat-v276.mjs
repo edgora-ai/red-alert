@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 test('V276: Field Manual EN & ZH document V273-V276 Engineer beams, Shift+Alt+E/S macros & Debrief Insights with zero EN CJK', () => {
   const en = helpManualHtml('en');

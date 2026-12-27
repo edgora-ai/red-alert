@@ -12,25 +12,25 @@ import { attachReplayRecorder, saveReplayToLibrary } from './sim/replay.js';
 import { createLockstepController } from './sim/lockstep.js';
 import { totalTalentPoints } from './sim/talents.js';
 import { formatMutatorLabels } from './sim/mutators.js';
-import { loadCareer, loadCampaignProfile, saveCampaignProfile } from './progression.js';
+import { loadCareer, loadCampaignProfile, saveCampaignProfile } from './app/progression.js';
 import { presetSeats } from './sim/roster.js';
 import { visibleToPlayer, hasFullVision } from './sim/visibility.js';
-import { describeSeats } from './render/lobby.js';
-import { setupLanLobby, updateLanHudBadge } from './render/lanLobby.js';
+import { describeSeats } from './ui/lobby.js';
+import { setupLanLobby, updateLanHudBadge } from './ui/lanLobby.js';
 import { Renderer } from './render/renderer.js';
-import { DramaHUD } from './render/drama.js';
-import { OnboardingCoach } from './render/onboarding.js';
-import { Minimap } from './render/minimap.js';
-import { Input } from './render/input.js';
-import { UI } from './render/ui.js';
-import { showDeployment } from './render/deployment.js';
+import { DramaHUD } from './ui/drama.js';
+import { OnboardingCoach } from './ui/onboarding.js';
+import { Minimap } from './ui/minimap.js';
+import { Input } from './input/input.js';
+import { UI } from './ui/ui.js';
+import { showDeployment } from './ui/deployment.js';
 import { waitTerrainAssets } from './render/terrain.js';
 import { preloadModels } from './render/assetLoader.js';
-import { getQualityPreset, resolveQualityTier, loadUserSettings, saveUserSettings } from './platform.js';
-import { applyDomLanguage, dict, getLang, isEn, locText, refreshHelpManual, setLang } from './i18n.js';
-import { loadKeybinds } from './keybinds.js';
-import { saveLobbyPrefs } from './lobbyPrefs.js';
-import { Sound } from './audio.js';
+import { getQualityPreset, resolveQualityTier, loadUserSettings, saveUserSettings } from './app/platformSettings.js';
+import { applyDomLanguage, dict, getLang, isEn, locText, refreshHelpManual, setLang } from './i18n/i18n.js';
+import { loadKeybinds } from './input/keybinds.js';
+import { saveLobbyPrefs } from './app/lobbyPrefs.js';
+import { Sound } from './audio/audio.js';
 import { createSaveController } from './app/saveController.js';
 import { createTechTreeController } from './app/techTreeModal.js';
 import { createCareerController, createKeybindsController } from './app/careerAndKeybinds.js';
@@ -529,7 +529,7 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
     }
   } catch { /* 编组失败不挡开局 */ }
   if (isDemo) {
-    import('./demo.js').then(m => {
+    import('./app/demo.js').then(m => {
       app.stopDemo?.();
       app.stopDemo = m.startDemo({ world, game, camera, ai });
     }).catch(e => showFatal(e.message));

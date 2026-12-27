@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { GAME_MODES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { collectWoundedUnitIds } from '../src/render/ui.js';
+import { collectWoundedUnitIds } from '../src/ui/ui.js';
 
 test('V180: collectWoundedUnitIds 精准筛选 <=50% 血量己方单位，排除健康单位、敌军与建筑', () => {
   const w = createSkirmish(18001, 'plains', GAME_MODES.classic);
@@ -20,7 +20,7 @@ test('V180: collectWoundedUnitIds 精准筛选 <=50% 血量己方单位，排除
   assert.deepEqual(ids, [tHurt.id]);
 
   // 确认 hudPanels / hudBindings 接线了 data-retreat-wounded 与建筑微操格右键 repairBuilding
-  const panelSrc = fs.readFileSync('src/render/hudPanels.js', 'utf8');
-  const bindSrc = fs.readFileSync('src/render/hudBindings.js', 'utf8');
+  const panelSrc = fs.readFileSync('src/ui/hudPanels.js', 'utf8');
+  const bindSrc = fs.readFileSync('src/ui/hudBindings.js', 'utf8');
   assert.ok(panelSrc.includes('data-retreat-wounded="1"') && bindSrc.includes("ent.kind === 'building'") && bindSrc.includes("type: 'repairBuilding'"));
 });

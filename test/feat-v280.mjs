@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 test('V280: Field Manual EN & ZH document V277-V280 Ore-Transfer Beams, Auto-Evac Bunkers & 1-click Auto-Mine with zero EN CJK', () => {
   const en = helpManualHtml('en');

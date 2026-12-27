@@ -6,7 +6,7 @@ import { T } from '../config.js';
 import { getBiome, hash2, applyWorldFog } from './terrain.js';
 import { makeDeer, makeSwan, makeCrew, makeSnowPine, makeWillow } from './models.js';
 import { visibleToPlayer } from '../sim/visibility.js';
-import { isEn } from '../i18n.js';
+import { isEn } from '../i18n/i18n.js';
 import { WildlifeActor, BaseCrewActor } from './livingActors.js';
 
 export const TIME_PRESETS = {

@@ -13,8 +13,8 @@ import {
 } from '../src/sim/doctrines.js';
 import { rebuildSpatialIndex, forEachInRadius } from '../src/sim/spatial.js';
 import { findPrismSupporters } from '../src/sim/teamplay.js';
-import { Sound } from '../src/audio.js';
-import { VOICE_CLIPS, VOICE_CLIP_IDS } from '../src/voiceCatalog.js';
+import { Sound } from '../src/audio/audio.js';
+import { VOICE_CLIPS, VOICE_CLIP_IDS } from '../src/audio/voiceCatalog.js';
 import { TICK_RATE, UNITS, GAME_MODES } from '../src/config.js';
 import { presetSeats } from '../src/sim/roster.js';
 import { auditProjectModels } from '../.agents/skills/ai-game-forge/scripts/audit_3d_budget.mjs';

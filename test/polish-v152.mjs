@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
 import { computeWorldHash } from '../src/sim/lockstep.js';
 import { computeBuildingProdHud, computeEntityStatusChips } from '../src/render/entityHud.js';
-import { collectProductionQueues } from '../src/render/ui.js';
-import { locText } from '../src/i18n.js';
+import { collectProductionQueues } from '../src/ui/ui.js';
+import { locText } from '../src/i18n/i18n.js';
 
 test('V152: Classic ON HOLD freezes Construction Yard / Factory progress without canceling or powering off', () => {
   const { world } = createMatch({ mode: 'classic', map: 'standard', seed: 15201 });

@@ -4,8 +4,8 @@ import { T, GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { ENV_RULES, tickEnvironment } from '../src/sim/environment.js';
 import { serializeMatch, deserializeMatch } from '../src/sim/snapshot.js';
-import { classifyUnitVoice } from '../src/voiceCatalog.js';
-import { helpManualHtml, translateZhToEn } from '../src/i18nCatalog.js';
+import { classifyUnitVoice } from '../src/audio/voiceCatalog.js';
+import { helpManualHtml, translateZhToEn } from '../src/i18n/i18nCatalog.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { GAME_MODES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { UI } from '../src/render/ui.js';
+import { UI } from '../src/ui/ui.js';
 
 function makeClassList(initial = []) {
   const set = new Set(initial);

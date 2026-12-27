@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { formatHvFeedEntry } from '../src/render/drama.js';
-import { buildAimBannerData, layoutTopLeftHud } from '../src/render/ui.js';
+import { formatHvFeedEntry } from '../src/ui/drama.js';
+import { buildAimBannerData, layoutTopLeftHud } from '../src/ui/ui.js';
 
 test('V213: high-value kill-feed (hvKill/bridge/hijack/protocol) respects Fog-of-War & EN i18n, and formation drag exposes live Flank-Arc banner', () => {
   const { world: w } = createMatch({ seed: 21301, map: 'river', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

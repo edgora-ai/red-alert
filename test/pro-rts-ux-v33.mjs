@@ -9,7 +9,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { BUILDINGS, GAME_MODES, T, TERRAIN_RULES } from '../src/config.js';
 import { computeSelectedRangeSpec, Renderer } from '../src/render/renderer.js';
-import { Input } from '../src/render/input.js';
+import { Input } from '../src/input/input.js';
 
 test('computeSelectedRangeSpec 精确覆盖油料堆爆破圈、驻防堡垒、野战医院、火炮架设与最小射程盲区', () => {
   const w = createSkirmish(3301, 'plains', GAME_MODES.classic);

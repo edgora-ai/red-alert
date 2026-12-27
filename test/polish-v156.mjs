@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
-import { computeTabSubgroupState } from '../src/render/ui.js';
+import { computeTabSubgroupState } from '../src/ui/ui.js';
 
 test('V156: computeTabSubgroupState returns null for full pool & exposes prioritized subgroups when Tab subset active', () => {
   const { world } = createMatch({ mode: 'classic', map: 'standard', seed: 15601 });

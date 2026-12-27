@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 // 1. ProdStrip right-click passes buildingId for exact-building cancel
 {
-  const bindSrc = fs.readFileSync(new URL('../src/render/hudBindings.js', import.meta.url), 'utf8');
-  const panelSrc = fs.readFileSync(new URL('../src/render/hudPanels.js', import.meta.url), 'utf8');
+  const bindSrc = fs.readFileSync(new URL('../src/ui/hudBindings.js', import.meta.url), 'utf8');
+  const panelSrc = fs.readFileSync(new URL('../src/ui/hudPanels.js', import.meta.url), 'utf8');
   assert.match(bindSrc, /btn\.dataset\.id\s*\?\s*Number\(btn\.dataset\.id\)\s*:\s*null/, 'prodStrip right-click extracts exact buildingId');
   assert.match(panelSrc, /data-holdfire-ids="\$\{combatUnits\.map/, 'multi-selection squad header includes Hold-Fire toggle button');
 }

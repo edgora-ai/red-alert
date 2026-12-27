@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
 import { applySubFactionDoctrine, castDoctrineProtocol } from '../src/sim/doctrines.js';
-import { DramaHUD } from '../src/render/drama.js';
+import { DramaHUD } from '../src/ui/drama.js';
 import { computeEntityStatusChips } from '../src/render/entityHud.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
-import { setLang } from '../src/i18n.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
+import { setLang } from '../src/i18n/i18n.js';
 
 function makeFakeEl() {
   return {

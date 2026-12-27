@@ -4,10 +4,10 @@ import { createSkirmish } from '../src/sim/world.js';
 import { GAME_MODES } from '../src/config.js';
 import { applyDamage } from '../src/sim/combat.js';
 import { TACTIC_RULES } from '../src/sim/combatTactics.js';
-import { collectActiveBoss } from '../src/render/ui.js';
-import { buildTacticalDebrief, resultTable } from '../src/render/scoreboard.js';
+import { collectActiveBoss } from '../src/ui/ui.js';
+import { buildTacticalDebrief, resultTable } from '../src/ui/scoreboard.js';
 import { createEmptyCampaignProfile, summarizeCampaignDossier } from '../src/sim/campaignCarry.js';
-import { setLang } from '../src/i18n.js';
+import { setLang } from '../src/i18n/i18n.js';
 
 const CJK_RE = /[\u4e00-\u9fff]/;
 

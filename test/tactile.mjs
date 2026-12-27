@@ -6,7 +6,7 @@ import { T, WEAPONS } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { applyDamage, splashDamage } from '../src/sim/combat.js';
 import { computeWorldHash } from '../src/sim/lockstep.js';
-import { locText, setLang } from '../src/i18n.js';
+import { locText, setLang } from '../src/i18n/i18n.js';
 
 function clearArena(w, cx = 48, cy = 48, r = 7) {
   for (let y = cy - r; y <= cy + r; y++) {

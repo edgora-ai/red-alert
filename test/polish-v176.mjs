@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { computeBuildGridCardMeta } from '../src/render/ui.js';
+import { computeBuildGridCardMeta } from '../src/ui/ui.js';
 
 test('V176: 手动断电高耗电建筑后，侧栏余电 sparePower 同步恢复，不再误报 Low Pwr 虚警', () => {
   const w = createSkirmish(17601, 'plains', GAME_MODES.classic);

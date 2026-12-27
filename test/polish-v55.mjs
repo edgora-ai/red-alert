@@ -9,8 +9,8 @@ import test from 'node:test';
 import { createSkirmish } from '../src/sim/world.js';
 import { DIFFS, BUILDINGS, UNITS } from '../src/config.js';
 import { FloatingTextSystem } from '../src/render/floatingText.js';
-import { collectProductionQueues } from '../src/render/ui.js';
-import { computeCounterAdvisor } from '../src/render/tacticalUx.js';
+import { collectProductionQueues } from '../src/ui/ui.js';
+import { computeCounterAdvisor } from '../src/ui/tacticalUx.js';
 
 test('V55-1 智能副官低电时强插电厂至建筑队列最前、自动落基核电，并在矿车全灭时优先抢补矿车', () => {
   const w = createSkirmish(5501, 'river');

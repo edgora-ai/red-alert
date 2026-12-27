@@ -4,8 +4,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import { createLanServer } from '../scripts/lan-server.mjs';
 import { UPGRADES, GAME_MODES } from '../src/config.js';
-import { I18N } from '../src/i18n.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { I18N } from '../src/i18n/i18n.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 function rawGet(port, rawPath) {
   return new Promise((resolve, reject) => {

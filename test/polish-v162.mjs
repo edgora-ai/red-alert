@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
-import { buildMicroTiles, buildEconomyTooltipHtml } from '../src/render/ui.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { buildMicroTiles, buildEconomyTooltipHtml } from '../src/ui/ui.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 const CJK_RE = /[\u4e00-\u9fff]/;
 

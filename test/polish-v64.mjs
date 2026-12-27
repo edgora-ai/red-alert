@@ -4,7 +4,7 @@ import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
 import { GAME_MODES, TICK_RATE } from '../src/config.js';
 import { Commander } from '../src/sim/ai.js';
-import { translateZhToEn } from '../src/i18nCatalog.js';
+import { translateZhToEn } from '../src/i18n/i18nCatalog.js';
 
 test('V64: Commander.tick() in 1v1 and 4v4 reliably triggers AI hero skills and commander powers (modulo bug fixed)', () => {
   // 1v1 slot=2 (previously tickCount % 45 === 18 could NEVER fire on 15-tick Commander cadence)

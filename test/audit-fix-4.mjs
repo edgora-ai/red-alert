@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
-import { Sound } from '../src/audio.js';
+import { Sound } from '../src/audio/audio.js';
 import { BuildingActor, CombatUnitActor } from '../src/render/livingActors.js';
 
 describe('Audit Wave 4: Audio Drain Unit Fix, Bus Ducking & Fog-of-War Closure', () => {

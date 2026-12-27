@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { GAME_MODES, UNITS, buildTicks } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { collectProductionQueues } from '../src/render/ui.js';
+import { collectProductionQueues } from '../src/ui/ui.js';
 
 test('V173: collectProductionQueues 精确输出实时有效剩余造时 etaSec（单厂/双厂加速/低电/半进度/暂挂置空）', () => {
   const w = createSkirmish(17301, 'plains', GAME_MODES.classic);
@@ -37,6 +37,6 @@ test('V173: collectProductionQueues 精确输出实时有效剩余造时 etaSec�
 });
 
 test('V173: #prodStrip 接线悬停 3D hoverHudIds 金色建筑定位环', () => {
-  const src = fs.readFileSync('src/render/hudBindings.js', 'utf8');
+  const src = fs.readFileSync('src/ui/hudBindings.js', 'utf8');
   assert.ok(src.includes('ui.el.prodStrip.onmouseover') && src.includes('ui.game.hoverHudIds = new Set([id])'));
 });

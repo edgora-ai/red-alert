@@ -5,9 +5,9 @@ import { T, WEAPONS, GAME_MODES, TICK_RATE } from '../src/config.js';
 import { fire } from '../src/sim/combat.js';
 import { ENV_RULES, igniteForestAround, onWorldLightning } from '../src/sim/environment.js';
 import { unitPersona, checkMiracleSurvivor, pickMatchMvp, onCombatKillBond } from '../src/sim/chronicle.js';
-import { resultTable } from '../src/render/scoreboard.js';
-import { setLang } from '../src/i18n.js';
-import { translateZhToEn } from '../src/i18nCatalog.js';
+import { resultTable } from '../src/ui/scoreboard.js';
+import { setLang } from '../src/i18n/i18n.js';
+import { translateZhToEn } from '../src/i18n/i18nCatalog.js';
 
 test('动态森林山火：喷火引燃树林、晴天蔓延并烧穿开辟装甲通道、雷雨自动灭火', () => {
   const m = createMatch({ seed: 2801, map: 'plains', mode: GAME_MODES.classic });

@@ -2,8 +2,8 @@
 
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
-import { evaluateSquadMatchup, resolveSmartIntent } from '../src/render/tacticalUx.js';
-import { buildHoverCardData } from '../src/render/ui.js';
+import { evaluateSquadMatchup, resolveSmartIntent } from '../src/ui/tacticalUx.js';
+import { buildHoverCardData } from '../src/ui/ui.js';
 
 let passed = 0;
 function test(name, fn) {

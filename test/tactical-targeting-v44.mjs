@@ -10,8 +10,8 @@ import * as THREE from '../vendor/three.module.min.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { GAME_MODES, ECON, POWERS } from '../src/config.js';
 import { Renderer } from '../src/render/renderer.js';
-import { buildAimBannerData } from '../src/render/ui.js';
-import { Minimap } from '../src/render/minimap.js';
+import { buildAimBannerData } from '../src/ui/ui.js';
+import { Minimap } from '../src/ui/minimap.js';
 
 function makeCanvasStub() {
   const calls = [];

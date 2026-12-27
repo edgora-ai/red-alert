@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { GAME_MODES, TICK_RATE } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { collectAceSquad } from '../src/render/ui.js';
+import { collectAceSquad } from '../src/ui/ui.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 
@@ -27,8 +27,8 @@ test('V172: collectAceSquad 精确暴露 stunSec / ironSec，且瘫痪时抑制�
 });
 
 test('V172: #aceSquadBar 完整接线悬停 3D hoverHudIds 与右键撤退回修', () => {
-  const panelSrc = fs.readFileSync('src/render/hudPanels.js', 'utf8');
-  const bindSrc = fs.readFileSync('src/render/hudBindings.js', 'utf8');
+  const panelSrc = fs.readFileSync('src/ui/hudPanels.js', 'utf8');
+  const bindSrc = fs.readFileSync('src/ui/hudBindings.js', 'utf8');
   assert.ok(panelSrc.includes('ace-pip emp') && panelSrc.includes('ace-pip iron'), 'EMP & Iron pips wired in Ace Bar');
   assert.ok(panelSrc.includes("card.dataset.aceId") && panelSrc.includes("type: 'retreatRepair'"), 'Right-click retreat-repair wired');
   const cssSrc = fs.readFileSync('css/battle.css', 'utf8');

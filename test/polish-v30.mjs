@@ -4,11 +4,11 @@ import * as THREE from '../vendor/three.module.min.js';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../src/sim/campaign.js';
-import { CAREER_MEDALS, recordMatchResult, loadCareer } from '../src/progression.js';
-import { I18N, setLang } from '../src/i18n.js';
+import { CAREER_MEDALS, recordMatchResult, loadCareer } from '../src/app/progression.js';
+import { I18N, setLang } from '../src/i18n/i18n.js';
 import { WreckManager, updateTurretPopFx, ConstructionRigSystem } from '../src/render/destructionSystem.js';
 import { makeUrbanRuinB, makeBurnedCar } from '../src/render/models.js';
-import { Sound } from '../src/audio.js';
+import { Sound } from '../src/audio/audio.js';
 
 function memStorage() {
   const m = new Map();

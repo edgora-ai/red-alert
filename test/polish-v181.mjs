@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES, TICK_RATE } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { resolveSmartIntent } from '../src/render/tacticalUx.js';
+import { resolveSmartIntent } from '../src/ui/tacticalUx.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

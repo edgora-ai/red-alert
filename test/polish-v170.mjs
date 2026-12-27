@@ -3,10 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES, TICK_RATE } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { buildPowerTooltipHtml, collectTacticalAlerts, buildHoverCardData, buildItemTooltipHtml } from '../src/render/ui.js';
+import { buildPowerTooltipHtml, collectTacticalAlerts, buildHoverCardData, buildItemTooltipHtml } from '../src/ui/ui.js';
 import { computeEntityStatusChips } from '../src/render/entityHud.js';
-import { buildTechTreeHtml } from '../src/render/techTree.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { buildTechTreeHtml } from '../src/ui/techTree.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
 import { computeBuildingProdHud } from '../src/render/entityHud.js';
-import { collectTacticalAlerts } from '../src/render/ui.js';
+import { collectTacticalAlerts } from '../src/ui/ui.js';
 import { BUILDINGS, buildTicks } from '../src/config.js';
 
 let passed = 0;

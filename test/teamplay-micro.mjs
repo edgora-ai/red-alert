@@ -5,8 +5,8 @@ import { presetSeats } from '../src/sim/roster.js';
 import { GAME_MODES, WEAPONS } from '../src/config.js';
 import { applyDamage, fire, updateCombat } from '../src/sim/combat.js';
 import { COMBO_RULES, SMOKE_RULES, isInSmoke } from '../src/sim/teamplay.js';
-import { translateZhToEn } from '../src/i18nCatalog.js';
-import { Input } from '../src/render/input.js';
+import { translateZhToEn } from '../src/i18n/i18nCatalog.js';
+import { Input } from '../src/input/input.js';
 
 test('团战 4 向信号与 AI 队友实时响应合流 + 盟友 $500 军费应急援助校验', () => {
   const seats = presetSeats(4, true, 'normal', false);

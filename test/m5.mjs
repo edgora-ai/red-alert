@@ -282,7 +282,7 @@ test('M5 确定性校验：同种子对局经补给箱与指挥官技能演化�
 
 test('M5 大厅阵营直选：切换红/蓝军自动互换 1v1 对手与涂装且通过席位校验', async () => {
   const { resolveSeats } = await import('../src/sim/roster.js');
-  const { setupLobby } = await import('../src/render/lobby.js');
+  const { setupLobby } = await import('../src/ui/lobby.js');
   const noop = () => {};
   const fakeEl = () => ({ value: '', checked: false, innerHTML: '', textContent: '', disabled: false, showModal: noop, close: noop, querySelectorAll: () => [], querySelector: () => ({ focus: noop }) });
   const prevDoc = globalThis.document;

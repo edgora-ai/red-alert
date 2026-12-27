@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GAME_MODES, TICK_RATE } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { collectCasterSummary } from '../src/render/ui.js';
+import { collectCasterSummary } from '../src/ui/ui.js';
 
 test('V291: collectCasterSummary surfaces live Superweapon readiness, Strategic Landmarks & Lv2+ Aces per team with zero EN CJK', () => {
   const { world: w } = createMatch({ seed: 29101, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

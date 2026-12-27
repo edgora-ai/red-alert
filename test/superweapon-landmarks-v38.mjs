@@ -9,11 +9,11 @@ import fs from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { GAME_MODES, TICK_RATE } from '../src/config.js';
-import { collectSuperTimers } from '../src/render/ui.js';
+import { collectSuperTimers } from '../src/ui/ui.js';
 import { buildBuildingModel } from '../src/render/models.js';
 import { Renderer } from '../src/render/renderer.js';
 import { UnitBatches } from '../src/render/unitBatches.js';
-import { Minimap } from '../src/render/minimap.js';
+import { Minimap } from '../src/ui/minimap.js';
 
 test('collectSuperTimers 经典红警敌我超武全局倒计时排序、双语零中文残留与 #swTimers DOM 唯一性', () => {
   const w = createSkirmish(3801, 'plains', GAME_MODES.classic);

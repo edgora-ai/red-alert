@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { setLang, locText, locArmor } from '../src/i18n.js';
+import { setLang, locText, locArmor } from '../src/i18n/i18n.js';
 
 test('V112: defense turret manual focus-fire overrides auto-target and prioritizes locked enemy', () => {
   const w = createSkirmish(11201, 'plains', GAME_MODES.classic);

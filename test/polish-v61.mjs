@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import { Sound } from '../src/audio.js';
+import { Sound } from '../src/audio/audio.js';
 import { createRedAlertAudioRegistry } from '../src/data/audioEventRules.js';
 
 function makeMockAudioCtx() {

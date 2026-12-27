@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
-import { locText } from '../src/i18n.js';
+import { locText } from '../src/i18n/i18n.js';
 import { computeWorldHash } from '../src/sim/lockstep.js';
 
 // 1. All 19 previously leaked static & dynamic in-battle messages translate cleanly with ZERO EN CJK

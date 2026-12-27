@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
-import { locText } from '../src/i18n.js';
-import { resolveSmartIntent } from '../src/render/tacticalUx.js';
+import { locText } from '../src/i18n/i18n.js';
+import { resolveSmartIntent } from '../src/ui/tacticalUx.js';
 import { deployMinefield } from '../src/sim/mines.js';
 import { T } from '../src/config.js';
 

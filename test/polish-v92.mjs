@@ -7,7 +7,7 @@ import { ENV_RULES, tickEnvironment } from '../src/sim/environment.js';
 import { computeSideVisionGrid, updateVisibility } from '../src/sim/visibility.js';
 import { serializeMatch, deserializeMatch } from '../src/sim/snapshot.js';
 import { UnitBatches } from '../src/render/unitBatches.js';
-import { helpManualHtml, translateZhToEn } from '../src/i18nCatalog.js';
+import { helpManualHtml, translateZhToEn } from '../src/i18n/i18nCatalog.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
-import { locText } from '../src/i18n.js';
+import { locText } from '../src/i18n/i18n.js';
 
 test('V159: prioritizeQueue promotes waiting unit to next slot without losing active build progress', () => {
   const { world } = createMatch({ mode: 'classic', map: 'standard', seed: 15901 });

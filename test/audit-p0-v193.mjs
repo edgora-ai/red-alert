@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { attachReplayRecorder, createReplayPlayer, encodeReplayCode, decodeReplayCode } from '../src/sim/replay.js';
-import { importCommanderProfile, PROFILE_BACKUP_PREFIX } from '../src/progression.js';
-import { escapeHtml } from '../src/render/html.js';
+import { importCommanderProfile, PROFILE_BACKUP_PREFIX } from '../src/app/progression.js';
+import { escapeHtml } from '../src/ui/html.js';
 
 test('V193-1: main.js 彻底清除未声明变量 modeSel 与原始 querySelector URL 拼接漏洞', () => {
   const src = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');

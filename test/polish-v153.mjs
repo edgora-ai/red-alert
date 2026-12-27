@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
-import { resolveSuperTimerTarget } from '../src/render/ui.js';
+import { resolveSuperTimerTarget } from '../src/ui/ui.js';
 
 test('V153: resolveSuperTimerTarget aims own ready Superweapon & focuses recharging/scouted bases with strict fog safety', () => {
   const { world } = createMatch({ mode: 'classic', map: 'standard', seed: 15301 });

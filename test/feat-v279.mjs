@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { collectTacticalAlerts } from '../src/render/ui.js';
-import { Input } from '../src/render/input.js';
-import { PRO_CHORD_SHORTCUTS } from '../src/keybinds.js';
+import { collectTacticalAlerts } from '../src/ui/ui.js';
+import { Input } from '../src/input/input.js';
+import { PRO_CHORD_SHORTCUTS } from '../src/input/keybinds.js';
 
 test('V279: Idle Harvester alert carries ids for 1-click Auto-Mine & Shift+Alt+B selects all ConYards + MCVs simultaneously', () => {
   const { world: w } = createMatch({ seed: 27901, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

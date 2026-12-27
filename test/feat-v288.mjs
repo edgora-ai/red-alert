@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 test('V288: Field Manual EN & ZH document V285-V288 Incoming Strike EVADE, 3D Surge Overdrive Auras & Surge-Ready pill with zero EN CJK', () => {
   const en = helpManualHtml('en');

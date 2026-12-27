@@ -1041,8 +1041,8 @@ check('阵营门：玩家无法生产空天航母、AI 无法生产浮空炮艇'
   // 30.13 P1-6/P2-10 静态链路守卫：免刷新重开 + F1 手册接线不被误删
   const { readFileSync } = await import('node:fs');
   const mainJs = readFileSync('src/main.js', 'utf8');
-  const uiBindingsJs = readFileSync('src/render/hudBindings.js', 'utf8');
-  const hotkeyJs = readFileSync('src/render/hotkeyRouter.js', 'utf8');
+  const uiBindingsJs = readFileSync('src/ui/hudBindings.js', 'utf8');
+  const hotkeyJs = readFileSync('src/input/hotkeyRouter.js', 'utf8');
   const html = readFileSync('index.html', 'utf8');
   check('P1-6再来一局保留配置（免刷新重开链路）', mainJs.includes('__restartGame') && uiBindingsJs.includes('__restartGame'));
   check('P2-10游戏内帮助面板（F1手册接线）', html.includes('helpPanel') && hotkeyJs.includes('helpPanel'));
@@ -1284,9 +1284,9 @@ check('阵营门：玩家无法生产空天航母、AI 无法生产浮空炮艇'
 // —— 阶段39：真机渲染回归（无 GL 降级链 + surround 不受光） ——
 {
   const { readFileSync } = await import('node:fs');
-  const uiJs = readFileSync('src/render/ui.js', 'utf8');
-  const inputJs = readFileSync('src/render/input.js', 'utf8');
-  const minimapJs = readFileSync('src/render/minimap.js', 'utf8');
+  const uiJs = readFileSync('src/ui/ui.js', 'utf8');
+  const inputJs = readFileSync('src/input/input.js', 'utf8');
+  const minimapJs = readFileSync('src/ui/minimap.js', 'utf8');
   const rendererJs = readFileSync('src/render/renderer.js', 'utf8');
   const terrainJs = readFileSync('src/render/terrain.js', 'utf8');
   // 真机 P0：Renderer 构造失败（null）时 UI/Input/Minimap 不得裸调 renderer 方法
@@ -1304,13 +1304,13 @@ check('阵营门：玩家无法生产空天航母、AI 无法生产浮空炮艇'
 // —— 阶段40：触控最小可用链路（点选/框选/长按命令/双指缩放） ——
 {
   const { readFileSync } = await import('node:fs');
-  const inputJs40 = readFileSync('src/render/input.js', 'utf8');
+  const inputJs40 = readFileSync('src/input/input.js', 'utf8');
   const css40 = readFileSync('css/style.css', 'utf8');
   check('触控事件接线（start/move/end/cancel）',
     inputJs40.includes("addEventListener('touchstart'") && inputJs40.includes("addEventListener('touchmove'")
     && inputJs40.includes("addEventListener('touchend'") && inputJs40.includes("addEventListener('touchcancel'"));
   check('触控长按=右键命令（500ms）', inputJs40.includes('500') && inputJs40.includes('this.rightCommand(t.x, t.y, false)'));
-  const { Input } = await import('../src/render/input.js');
+  const { Input } = await import('../src/input/input.js');
   const { Renderer } = await import('../src/render/renderer.js');
   const { PerspectiveCamera, Raycaster, Object3D } = await import('../vendor/three.module.min.js');
   const cam = { x: 48, y: 48, dist: 24, yaw: 0.45 };

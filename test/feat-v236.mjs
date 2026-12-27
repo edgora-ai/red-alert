@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { computePlacementSynergy } from '../src/render/tacticalUx.js';
-import { buildAimBannerData } from '../src/render/ui.js';
+import { computePlacementSynergy } from '../src/ui/tacticalUx.js';
+import { buildAimBannerData } from '../src/ui/ui.js';
 
 test('V236: Building placement warns when inside visible enemy ground turret range (fog-safe & excludes air-only SAM)', () => {
   const { world: w } = createMatch({ seed: 23601, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

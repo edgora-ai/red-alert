@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.min.js';
 import { COMBO_TIERS } from '../src/sim/rewards.js';
-import { translateZhToEn } from '../src/i18nCatalog.js';
+import { translateZhToEn } from '../src/i18n/i18nCatalog.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { createMatch } from '../src/sim/match.js';
 import { createLockstepController } from '../src/sim/lockstep.js';
@@ -15,14 +15,14 @@ import { GAME_MODES } from '../src/config.js';
 import { assertContract, ENGINE_CONTRACTS } from '../src/engine/contracts.js';
 import { createRenderPipeline, RENDER_PHASES } from '../src/render/renderPipeline.js';
 import { createRedAlertFxRegistry } from '../src/render/fxRedAlertPack.js';
-import { createUiHudPanels } from '../src/render/hudPanels.js';
+import { createUiHudPanels } from '../src/ui/hudPanels.js';
 import { createRedAlertAudioRegistry } from '../src/data/audioEventRules.js';
 import { Renderer } from '../src/render/renderer.js';
 import { upgradeLoadedGlbEntities, flashEntity, disposeEntity } from '../src/render/entitySync.js';
-import { UI } from '../src/render/ui.js';
-import { Input } from '../src/render/input.js';
-import { Sound } from '../src/audio.js';
-import { startAmbience, step16 } from '../src/audioSynth.js';
+import { UI } from '../src/ui/ui.js';
+import { Input } from '../src/input/input.js';
+import { Sound } from '../src/audio/audio.js';
+import { startAmbience, step16 } from '../src/audio/audioSynth.js';
 import { applyTeamPaint } from '../src/render/assetLoader.js';
 import { resolveRedAlertFogGrid } from '../src/render/terrain.js';
 import { isEntityVisible, pickGroupVoiceClass } from '../src/data/entityTraits.js';
@@ -172,23 +172,23 @@ test('ARCH-2: Strict orchestrator & universal 2,000-LOC modularity ceiling acros
     'src/render/fxSync.js': 450,
     'src/render/fxPowersAndSupers.js': 600,
     'src/render/fxHeroAndSupport.js': 760,
-    'src/render/ui.js': 700,
+    'src/ui/ui.js': 700,
     'src/sim/worldCore.js': 1100,
     'src/sim/world.js': 40,
     'src/sim/unitOrders.js': 900,
     'src/sim/unitMotion.js': 520,
     'src/sim/lockstep.js': 90,
-    'src/audio.js': 1100,
-    'src/render/input.js': 1350,
-    'src/render/tacticalUx.js': 860,
+    'src/audio/audio.js': 1100,
+    'src/input/input.js': 1350,
+    'src/ui/tacticalUx.js': 860,
     'src/sim/ai.js': 860,
-    'src/render/hudBindings.js': 980,
-    'src/render/hudPanels.js': 750,
+    'src/ui/hudBindings.js': 980,
+    'src/ui/hudPanels.js': 750,
     'src/config.js': 60,
     'src/render/tacticalHelpers.js': 860,
     'src/render/weaponVfx.js': 900,
     'src/render/worldScenery.js': 960,
-    'src/render/minimap.js': 980,
+    'src/ui/minimap.js': 980,
     'src/render/terrain.js': 920,
   };
   for (const [file, maxLines] of Object.entries(orchestratorCeilings)) {
@@ -213,16 +213,16 @@ test('ARCH-3: Hardcoded entity .type === ratchet ceilings enforce capability-dri
     'src/sim/ai.js': 6,
     'src/sim/aiTactics.js': 9,
     'src/sim/aiTacticalScorers.js': 6,
-    'src/render/input.js': 2,
-    'src/render/tacticalUx.js': 14,
-    'src/render/ui.js': 3,
-    'src/render/hudPanels.js': 24,
-    'src/render/hudDockPanels.js': 12,
-    'src/render/hudTelemetryPanels.js': 0,
+    'src/input/input.js': 2,
+    'src/ui/tacticalUx.js': 14,
+    'src/ui/ui.js': 3,
+    'src/ui/hudPanels.js': 24,
+    'src/ui/hudDockPanels.js': 12,
+    'src/ui/hudTelemetryPanels.js': 0,
     'src/render/renderer.js': 2,
     'src/render/entitySync.js': 48,
     'src/render/entityLifecycle.js': 24,
-    'src/audio.js': 2,
+    'src/audio/audio.js': 2,
   };
   for (const [file, maxCount] of Object.entries(hardcodeCeilings)) {
     const src = fs.readFileSync(file, 'utf8');
@@ -325,11 +325,11 @@ test('ARCH-7: Formal System Interface Contracts & Authentic Red Alert L1/L2 Migr
     /\bInstancedModelBatcher\b/.test(duneRenderSrc),
     'examples/dune-rts/duneRenderer3d.js must render units via L2 InstancedModelBatcher (dual-game proof)',
   );
-  const minimapImports = extractImports(fs.readFileSync('src/render/minimap.js', 'utf8'));
+  const minimapImports = extractImports(fs.readFileSync('src/ui/minimap.js', 'utf8'));
   assert.ok(minimapImports.some(i => i.endsWith('engine/minimapCore.js')), 'src/render/minimap.js must delegate to L2 minimapCore.js');
-  const inputImports = extractImports(fs.readFileSync('src/render/input.js', 'utf8'));
+  const inputImports = extractImports(fs.readFileSync('src/input/input.js', 'utf8'));
   assert.ok(inputImports.some(i => i.endsWith('engine/rtsSelectionInput.js')), 'src/render/input.js must delegate to L2 rtsSelectionInput.js');
-  const selImports = extractImports(fs.readFileSync('src/render/selectionShortcuts.js', 'utf8'));
+  const selImports = extractImports(fs.readFileSync('src/input/selectionShortcuts.js', 'utf8'));
   assert.ok(selImports.some(i => i.endsWith('engine/rtsSelectionInput.js')), 'src/render/selectionShortcuts.js must delegate control groups to L2 rtsSelectionInput.js');
   const duneClientSrc = fs.readFileSync('examples/dune-rts/duneClient.js', 'utf8');
   assert.ok(
@@ -339,7 +339,7 @@ test('ARCH-7: Formal System Interface Contracts & Authentic Red Alert L1/L2 Migr
     && /\bselectEntitiesInMarquee\b/.test(duneClientSrc),
     'examples/dune-rts/duneClient.js must reuse L2 minimapCore & rtsSelectionInput',
   );
-  const audioImports = extractImports(fs.readFileSync('src/audio.js', 'utf8'));
+  const audioImports = extractImports(fs.readFileSync('src/audio/audio.js', 'utf8'));
   assert.ok(audioImports.some(i => i.endsWith('engine/audioMixer.js')), 'src/audio.js must delegate bus graph & spatial DSP to L2 audioMixer.js');
 
   for (const m of ENGINE_CONTRACTS.RenderHost.methods) {
@@ -867,7 +867,7 @@ test('ARCH-11: Behavioral Lifecycle, Teardown, Determinism & Regression Suite (r
   // Regression guard against live ReferenceErrors in L4 app/lobby code
   const ckSrc = stripComments(fs.readFileSync('src/app/careerAndKeybinds.js', 'utf8'));
   assert.equal(/\besc\s*\(/.test(ckSrc), false, 'careerAndKeybinds.js must use escapeHtml(), never undefined esc()');
-  const lanSrc = stripComments(fs.readFileSync('src/render/lanLobby.js', 'utf8'));
+  const lanSrc = stripComments(fs.readFileSync('src/ui/lanLobby.js', 'utf8'));
   assert.equal(/\bsetStatus\s*\(/.test(lanSrc), false, 'lanLobby.js must use setMsg(), never undefined setStatus()');
 
   // 12) Phase D L3/L4 boundary unification: shared observer vision grid cache + L3 entityTraits visibility/voice

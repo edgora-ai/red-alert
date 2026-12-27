@@ -7,7 +7,7 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { T, UNITS } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
-import { isEn } from '../i18n.js';
+import { isEn } from '../i18n/i18n.js';
 
 const CELL_SIZE = 8;
 const _tmpDummy = new THREE.Object3D();

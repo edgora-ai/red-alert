@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
 import { GAME_MODES } from '../src/config.js';
-import { UI, computeEntityCombatStats } from '../src/render/ui.js';
-import { setLang } from '../src/i18n.js';
+import { UI, computeEntityCombatStats } from '../src/ui/ui.js';
+import { setLang } from '../src/i18n/i18n.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

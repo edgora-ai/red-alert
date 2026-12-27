@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { collectAceSquad } from '../src/render/ui.js';
+import { collectAceSquad } from '../src/ui/ui.js';
 
 test('V293: collectAceSquad exposes localized skillName & skillReady for 1-click Ace Bar Hero Ult quick-cast with zero EN CJK', () => {
   const { world: w } = createMatch({ seed: 29301, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

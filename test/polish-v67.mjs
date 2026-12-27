@@ -5,7 +5,7 @@ import { createMatch } from '../src/sim/match.js';
 import { GAME_MODES, TICK_RATE } from '../src/config.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../src/sim/campaign.js';
 import { createEmptyCampaignProfile, archiveMissionOutcome } from '../src/sim/campaignCarry.js';
-import { setLang, locText, locSurvivalPerk } from '../src/i18n.js';
+import { setLang, locText, locSurvivalPerk } from '../src/i18n/i18n.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

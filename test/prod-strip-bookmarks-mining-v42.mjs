@@ -11,9 +11,9 @@ import { createSkirmish } from '../src/sim/world.js';
 import { GAME_MODES, BUILDINGS, buildTicks } from '../src/config.js';
 import { Renderer } from '../src/render/renderer.js';
 import { UnitBatches } from '../src/render/unitBatches.js';
-import { collectProductionQueues } from '../src/render/ui.js';
-import { Input } from '../src/render/input.js';
-import { translateZhToEn, helpManualHtml } from '../src/i18nCatalog.js';
+import { collectProductionQueues } from '../src/ui/ui.js';
+import { Input } from '../src/input/input.js';
+import { translateZhToEn, helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 test('collectProductionQueues 跨页汇总四产线（含就绪/循环/进度）、双语零中文且 #prodStrip DOM 唯一', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');

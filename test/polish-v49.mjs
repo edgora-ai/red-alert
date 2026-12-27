@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { createSkirmish } from '../src/sim/world.js';
 import { Commander } from '../src/sim/ai.js';
 import { GAME_MODES } from '../src/config.js';
-import { collectAceSquad } from '../src/render/ui.js';
-import { Minimap } from '../src/render/minimap.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { collectAceSquad } from '../src/ui/ui.js';
+import { Minimap } from '../src/ui/minimap.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 const CJK_RE = /[\u4e00-\u9fff]/;
 

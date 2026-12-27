@@ -7,8 +7,8 @@ import { findPrismTowerSupporters } from '../src/sim/teamplay.js';
 import { updateTurretOvercharge } from '../src/sim/tricks.js';
 import { buildBuildingModel } from '../src/render/models.js';
 import { WEAPON_VFX } from '../src/render/weaponVfx.js';
-import { WEAPON_SOUND_KEYS } from '../src/audio.js';
-import { EN_ITEMS, translateZhToEn } from '../src/i18nCatalog.js';
+import { WEAPON_SOUND_KEYS } from '../src/audio/audio.js';
+import { EN_ITEMS, translateZhToEn } from '../src/i18n/i18nCatalog.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

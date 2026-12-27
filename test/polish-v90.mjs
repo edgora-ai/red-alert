@@ -10,8 +10,8 @@ import {
   buildPosterPayload,
   renderBattlePosterCanvas,
   resultTable,
-} from '../src/render/scoreboard.js';
-import { setLang, getLang, dict } from '../src/i18n.js';
+} from '../src/ui/scoreboard.js';
+import { setLang, getLang, dict } from '../src/i18n/i18n.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

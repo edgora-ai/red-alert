@@ -3,11 +3,11 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { TICK_RATE, WEAPONS } from '../config.js';
-import { getLang, isEn } from '../i18n.js';
+import { getLang, isEn } from '../i18n/i18n.js';
 import { visibleToPlayer, hasFullVision } from '../sim/visibility.js';
 import { isMineVisibleTo } from '../sim/mines.js';
 import { PING_KINDS } from '../sim/teamplay.js';
-import { collectVisibleCraterCovers } from './tacticalUx.js';
+import { collectVisibleCraterCovers } from '../ui/tacticalUx.js';
 import { PAINT_HEX } from '../sim/roster.js';
 import { buildSuperStrikeTelegraphSpec } from '../data/indicatorSpecs.js';
 

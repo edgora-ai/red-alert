@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 test('V292: Field Manual EN & ZH document V289-V292 AI Eco Evasion, Fuel Depot Ambush Rings & Esports Caster Telemetry with zero EN CJK', () => {
   const en = helpManualHtml('en');

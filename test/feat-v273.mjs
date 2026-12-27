@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { collectSupportTetherSpecs } from '../src/render/tacticalUx.js';
+import { collectSupportTetherSpecs } from '../src/ui/tacticalUx.js';
 
 test('V273: collectSupportTetherSpecs emits color-coded 3D engineer operation beams for capture, hijack & fieldRepair', () => {
   const { world: w } = createMatch({ seed: 27301, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

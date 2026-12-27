@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { computeControlGroupSummary, buildControlGroupTooltipHtml } from '../src/render/ui.js';
+import { computeControlGroupSummary, buildControlGroupTooltipHtml } from '../src/ui/ui.js';
 
 test('V266: Control-Group summary & hover tooltips surface AA/No-AA, Hold-Fire ambush & Scrap Refit counts with zero EN CJK', () => {
   const { world: w } = createMatch({ seed: 26601, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

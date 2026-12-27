@@ -6,7 +6,7 @@ import { presetSeats } from '../src/sim/roster.js';
 import { P2pClient } from '../src/net/p2pClient.js';
 import { serializeMatch, deserializeMatch } from '../src/sim/snapshot.js';
 import { attachReplayRecorder, createReplayPlayer } from '../src/sim/replay.js';
-import { recordMatchResult, computeMatchMerit, loadCareer } from '../src/progression.js';
+import { recordMatchResult, computeMatchMerit, loadCareer } from '../src/app/progression.js';
 import { createEmptyCampaignProfile } from '../src/sim/campaignCarry.js';
 import { addSurge } from '../src/sim/rewards.js';
 import { pickRiftModule } from '../src/sim/rift.js';

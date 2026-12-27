@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Sound, WEAPON_SOUND_KEYS } from '../src/audio.js';
+import { Sound, WEAPON_SOUND_KEYS } from '../src/audio/audio.js';
 import { GAME_MODES, WEAPONS } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { applyDamage } from '../src/sim/combat.js';

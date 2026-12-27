@@ -4,8 +4,8 @@ import { BUILDINGS, DIFFS, ECON, GAME_MODES, T, TICK_RATE, UNITS, UPGRADES, buil
 import { Commander } from '../src/sim/ai.js';
 import { updateHarvester } from '../src/sim/economy.js';
 import { World } from '../src/sim/world.js';
-import { UI, describeMode } from '../src/render/ui.js';
-import { Input } from '../src/render/input.js';
+import { UI, describeMode } from '../src/ui/ui.js';
+import { Input } from '../src/input/input.js';
 
 function base(side = 'player') {
   const world = new World();

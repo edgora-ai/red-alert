@@ -9,8 +9,8 @@ import { castPower, applyCrateReward } from '../src/sim/powers.js';
 import { updateTacticalStates, TACTIC_RULES } from '../src/sim/combatTactics.js';
 import { applyDamage } from '../src/sim/combat.js';
 import { P2pClient } from '../src/net/p2pClient.js';
-import { buildMicroTiles } from '../src/render/ui.js';
-import { getFactionTechTree } from '../src/render/techTree.js';
+import { buildMicroTiles } from '../src/ui/ui.js';
+import { getFactionTechTree } from '../src/ui/techTree.js';
 import { BUILDINGS, UNITS, GAME_MODES } from '../src/config.js';
 
 test('V203-1: 主动变卖建筑退还已预付排队队列，战毁仍不退款；断电雷达失去前置科技', () => {
@@ -135,7 +135,7 @@ test('V203-3: 锁步 deferInitialFlush 消除 Turn-2 同步竞态，P2P 支持 s
   const mainSrc = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   assert.ok(mainSrc.includes('hoverHudIds: null, hoverCoordBeacon: null, hoverHeroSkill: false, aimCursor: false'));
   assert.ok(mainSrc.includes('deferInitialFlush: true') && mainSrc.includes('pendingLanTurns'));
-  const inputSrc = fs.readFileSync(new URL('../src/render/input.js', import.meta.url), 'utf8');
+  const inputSrc = fs.readFileSync(new URL('../src/input/input.js', import.meta.url), 'utf8');
   assert.ok(inputSrc.includes('canOverchargeTarget'), 'input.js delegates overcharge check to capability layer');
   assert.equal(canOverchargeTarget({ kind: 'unit', type: 'vanguard' }, { kind: 'building', type: 'prism_tower' }), true);
   assert.equal(canOverchargeTarget({ kind: 'unit', type: 'tesla_trooper' }, { kind: 'building', type: 'tesla' }), true);

@@ -5,8 +5,8 @@ import path from 'node:path';
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/three-addons/GLTFLoader.js';
 import { buildUnitModel, buildBuildingModel } from '../src/render/models.js';
-import { optimizeStaticMeshes } from '../src/render/meshOptimizer.js';
-import { PostFX } from '../src/render/postfx.js';
+import { optimizeStaticMeshes } from '../src/engine/render3d/meshOptimizer.js';
+import { PostFX } from '../src/engine/render3d/postfx.js';
 import {
   registerLoadedModel, getLoadedModel, hasLoadedModel, clearAssetCache,
 } from '../src/render/assetLoader.js';

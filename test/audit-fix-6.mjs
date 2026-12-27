@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { GAME_MODES, UPGRADES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { KEYBIND_PRESETS, RESERVED_KEYS, normalizeKeybinds } from '../src/keybinds.js';
-import { UI, layoutTopCenterHud } from '../src/render/ui.js';
-import { Input } from '../src/render/input.js';
-import { OnboardingCoach } from '../src/render/onboarding.js';
-import { QUALITY_PRESETS } from '../src/platform.js';
-import { setLang, locText } from '../src/i18n.js';
+import { KEYBIND_PRESETS, RESERVED_KEYS, normalizeKeybinds } from '../src/input/keybinds.js';
+import { UI, layoutTopCenterHud } from '../src/ui/ui.js';
+import { Input } from '../src/input/input.js';
+import { OnboardingCoach } from '../src/ui/onboarding.js';
+import { QUALITY_PRESETS } from '../src/app/platformSettings.js';
+import { setLang, locText } from '../src/i18n/i18n.js';
 
 const HAS_CJK = /[\u4e00-\u9fff]/;
 
@@ -23,9 +23,9 @@ test('Wave 6: KEYBIND_PRESETS.classic has zero overlap with RESERVED_KEYS & norm
 });
 
 test('Wave 6: UI constructor binds this.camera, Boss EMP issues power:"emp", dock smoke/reverse avoid synthetic keys & alertBanner stacks cleanly', () => {
-  const uiSrc = fs.readFileSync(new URL('../src/render/ui.js', import.meta.url), 'utf8');
-  const bindSrc = fs.readFileSync(new URL('../src/render/hudBindings.js', import.meta.url), 'utf8');
-  const panelSrc = fs.readFileSync(new URL('../src/render/hudPanels.js', import.meta.url), 'utf8');
+  const uiSrc = fs.readFileSync(new URL('../src/ui/ui.js', import.meta.url), 'utf8');
+  const bindSrc = fs.readFileSync(new URL('../src/ui/hudBindings.js', import.meta.url), 'utf8');
+  const panelSrc = fs.readFileSync(new URL('../src/ui/hudPanels.js', import.meta.url), 'utf8');
   assert.ok(uiSrc.includes('this.camera = input?.cam ?? renderer?.cam ?? null;'), 'UI constructor binds this.camera');
   assert.ok(panelSrc.includes("power: 'emp'"), 'Boss bar quick EMP uses command field power: "emp"');
   assert.ok(!panelSrc.includes("powerId: 'emp'") && !bindSrc.includes("powerId: 'emp'"), 'broken powerId: "emp" removed');

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { setLang } from '../src/i18n.js';
-import { buildDebriefInsights, buildDebriefInsightsHtml, resultTable } from '../src/render/scoreboard.js';
+import { setLang } from '../src/i18n/i18n.js';
+import { buildDebriefInsights, buildDebriefInsightsHtml, resultTable } from '../src/ui/scoreboard.js';
 
 test('V275: buildDebriefInsights surfaces commendations, coaching hotkeys, HTML strip, and zero EN CJK', () => {
   const { world: w } = createMatch({ seed: 27501, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
 import { GAME_MODES } from '../src/config.js';
 import { visibleToPlayer, computeSideVisionGrid } from '../src/sim/visibility.js';
-import { Input } from '../src/render/input.js';
-import { UI } from '../src/render/ui.js';
-import { setLang } from '../src/i18n.js';
+import { Input } from '../src/input/input.js';
+import { UI } from '../src/ui/ui.js';
+import { setLang } from '../src/i18n/i18n.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

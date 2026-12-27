@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { GAME_MODES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { resolveMinimapCoordBeacon } from '../src/render/minimap.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { resolveMinimapCoordBeacon } from '../src/ui/minimap.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 
@@ -16,7 +16,7 @@ test('V178: resolveMinimapCoordBeacon 精确校验地图边界坐标并在 #batt
   assert.equal(resolveMinimapCoordBeacon(w, { x: w.w + 5, y: 10 }), null);
   assert.equal(resolveMinimapCoordBeacon(w, null), null);
 
-  const bindSrc = fs.readFileSync('src/render/hudBindings.js', 'utf8');
+  const bindSrc = fs.readFileSync('src/ui/hudBindings.js', 'utf8');
   assert.ok(bindSrc.includes('ui.el.battleTicker.onmouseover') && bindSrc.includes('ui.el.swTimers.onmouseover') && bindSrc.includes('ui.el.alertStrip.onmouseover'));
 });
 

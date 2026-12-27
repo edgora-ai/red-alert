@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 test('V264: Field Manual EN & ZH document V255-V264 ten-round tactical upgrades with zero EN CJK leaks', () => {
   const en = helpManualHtml('en');

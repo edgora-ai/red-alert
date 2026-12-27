@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES, UNITS, POWERS, HERO_SKILLS } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { Sound } from '../src/audio.js';
-import { setLang, locText } from '../src/i18n.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { Sound } from '../src/audio/audio.js';
+import { setLang, locText } from '../src/i18n/i18n.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

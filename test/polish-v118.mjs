@@ -7,8 +7,8 @@ import { SKIRMISH_MUTATORS, parseMutatorsParam, formatMutatorLabels } from '../s
 import { visibleToPlayer, updateVisibility } from '../src/sim/visibility.js';
 import { serializeMatch, deserializeMatch } from '../src/sim/snapshot.js';
 import { attachReplayRecorder, createReplayPlayer } from '../src/sim/replay.js';
-import { I18N } from '../src/i18n.js';
-import { helpManualHtml, translateZhToEn } from '../src/i18nCatalog.js';
+import { I18N } from '../src/i18n/i18n.js';
+import { helpManualHtml, translateZhToEn } from '../src/i18n/i18nCatalog.js';
 
 const HAS_CJK = /[\u4e00-\u9fff]/;
 

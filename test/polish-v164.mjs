@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
-import { computeEffectiveBuildTimeSec } from '../src/render/ui.js';
+import { computeEffectiveBuildTimeSec } from '../src/ui/ui.js';
 
 test('V164: computeEffectiveBuildTimeSec reflects multi-factory boost, low-power slowdown & Turbo Build mutator', () => {
   const { world } = createMatch({ mode: 'classic', map: 'standard', seed: 16401 });

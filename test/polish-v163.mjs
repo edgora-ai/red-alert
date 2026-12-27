@@ -4,7 +4,7 @@ import { T } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { embarkUnit, isNearLandShore, findNearestShoreTile } from '../src/sim/garrison.js';
 import { resolveOrderVisualPoint, resolveOrderLineStyle } from '../src/render/renderer.js';
-import { locText } from '../src/i18n.js';
+import { locText } from '../src/i18n/i18n.js';
 
 test('V163: Hovercraft in deep water auto-routes to nearest shore and auto-unloads embarked squad on arrival', () => {
   const { world } = createMatch({ mode: 'classic', map: 'river', seed: 16301 });

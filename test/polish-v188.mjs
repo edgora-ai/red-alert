@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES, ECON, TICK_RATE } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { resolveMinimapHoverLabel } from '../src/render/minimap.js';
+import { resolveMinimapHoverLabel } from '../src/ui/minimap.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

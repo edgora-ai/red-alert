@@ -5,14 +5,14 @@ import test from 'node:test';
 import { UNITS, BUILDINGS, UPGRADES, POWERS, HERO_SKILLS, RIFT_MODULES, GAME_MODES } from '../src/config.js';
 import { CAMPAIGN_MISSIONS } from '../src/sim/campaign.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { EN_ITEMS, EN_UPGRADE_DESC, EN_POWERS, EN_HERO_SKILLS, EN_MODULES, EN_MODES, helpManualHtml } from '../src/i18nCatalog.js';
-import { setLang, locItemName, locText, locPower, locHeroSkill, locModule } from '../src/i18n.js';
-import { computeMatchRank, resultTable } from '../src/render/scoreboard.js';
+import { EN_ITEMS, EN_UPGRADE_DESC, EN_POWERS, EN_HERO_SKILLS, EN_MODULES, EN_MODES, helpManualHtml } from '../src/i18n/i18nCatalog.js';
+import { setLang, locItemName, locText, locPower, locHeroSkill, locModule } from '../src/i18n/i18n.js';
+import { computeMatchRank, resultTable } from '../src/ui/scoreboard.js';
 import {
   DEFAULT_KEYBINDS, KEYBIND_PRESETS, KEYBIND_META,
   normalizeKeybinds, rebindAction, resolveKeyAction, isValidBindKey, loadKeybinds, saveKeybinds,
-} from '../src/keybinds.js';
-import { Sound, MUSIC_THEMES } from '../src/audio.js';
+} from '../src/input/keybinds.js';
+import { Sound, MUSIC_THEMES } from '../src/audio/audio.js';
 
 const HAS_CJK = /[\u4e00-\u9fff]/;
 

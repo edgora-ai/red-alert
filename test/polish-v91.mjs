@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { MAP_TYPES } from '../src/config.js';
-import { renderTacticalMapPreview } from '../src/render/deployment.js';
-import { dict } from '../src/i18n.js';
+import { renderTacticalMapPreview } from '../src/ui/deployment.js';
+import { dict } from '../src/i18n/i18n.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 
