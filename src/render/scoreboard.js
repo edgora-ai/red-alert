@@ -615,7 +615,7 @@ export function renderBattlePosterCanvas(world, opts = {}) {
   });
 
   // 左侧主区：双队现役军力 + 经济演变曲线面板
-  const chartX = 52, chartY = 278, chartW = payload.mvp ? 748 : 1096, chartH = 266;
+  const chartX = 52, chartY = 276, chartW = payload.mvp ? 748 : 1096, chartH = 256;
   ctx.fillStyle = 'rgba(7, 18, 31, 0.90)';
   ctx.fillRect(chartX, chartY, chartW, chartH);
   ctx.strokeStyle = 'rgba(98, 190, 238, 0.32)';
@@ -673,7 +673,7 @@ export function renderBattlePosterCanvas(world, opts = {}) {
 
   // 右侧：本场英雄榜 MVP 卡片
   if (payload.mvp) {
-    const mx = 818, my = 278, mw = 330, mh = 266;
+    const mx = 818, my = 276, mw = 330, mh = 256;
     ctx.fillStyle = 'rgba(12, 27, 46, 0.90)';
     ctx.fillRect(mx, my, mw, mh);
     ctx.strokeStyle = 'rgba(255, 212, 102, 0.42)';
@@ -701,17 +701,17 @@ export function renderBattlePosterCanvas(world, opts = {}) {
   // V299 战略洞察徽章条 + 页脚签名 + 活跃变异规则 + 录像码标识
   if (Array.isArray(payload.insights) && payload.insights.length) {
     let ix = 52;
-    const iy = 554;
+    const iy = 558;
     const toneCols = { gold: '#ffd85e', green: '#5ef5a8', cyan: '#62eeff', warn: '#ff9c54' };
     ctx.font = '700 12px "PingFang SC", system-ui, sans-serif';
     for (const ins of payload.insights.slice(0, 3)) {
       const txt = `${ins.icon} ${ins.title}`;
       const bw = Math.min(340, Math.ceil((ctx.measureText?.(txt)?.width || txt.length * 8) + 20));
       ctx.fillStyle = 'rgba(10, 26, 44, 0.88)';
-      ctx.fillRect(ix, iy - 13, bw, 20);
+      ctx.fillRect(ix, iy - 14, bw, 22);
       ctx.strokeStyle = toneCols[ins.tone] || '#62eeff';
       ctx.lineWidth = 1.2;
-      ctx.strokeRect(ix, iy - 13, bw, 20);
+      ctx.strokeRect(ix, iy - 14, bw, 22);
       ctx.fillStyle = toneCols[ins.tone] || '#e8f7ff';
       ctx.fillText(txt, ix + 10, iy + 1);
       ix += bw + 12;
@@ -721,12 +721,12 @@ export function renderBattlePosterCanvas(world, opts = {}) {
   ctx.fillStyle = '#7da5c0';
   ctx.font = '600 13px system-ui, sans-serif';
   const footLine = payload.mutatorsLine ? `${payload.footer}  ·  🧪 ${payload.mutatorsLine}` : payload.footer;
-  ctx.fillText(footLine, 52, 590);
+  ctx.fillText(footLine, 52, 593);
   if (payload.replayTag) {
     ctx.fillStyle = '#6fe8ff';
     ctx.textAlign = 'right';
     ctx.font = '600 12px monospace';
-    ctx.fillText(`REPLAY ${payload.replayTag}`, 1148, 590);
+    ctx.fillText(`REPLAY ${payload.replayTag}`, 1148, 593);
     ctx.textAlign = 'left';
   }
   return { canvas, payload };
