@@ -152,7 +152,7 @@ export function createAudioBusGraph(ctx, {
   bpm = 98,
   irSeconds = 2.0,
 } = {}) {
-  const nyquistSafe = Math.min(22000, Math.floor((ctx?.sampleRate || 44100) * 0.45));
+  const nyquistSafe = Math.min(22000, Math.floor((ctx?.sampleRate || 44100) * 0.499));
   const master = ctx.createGain();
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -13;

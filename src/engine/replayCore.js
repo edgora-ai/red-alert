@@ -41,8 +41,7 @@ export function createReplayRecorder(world, config = {}, {
   if (world.commands?.use) {
     unsub = world.commands.use((w, side, cmd, next) => {
       const ok = next();
-      const known = !w.commands?.has || (cmd && w.commands.has(cmd.type));
-      if (active && ok !== false && known && cmd && shouldRecord(w, side, cmd)) {
+      if (active && ok !== false && cmd && shouldRecord(w, side, cmd)) {
         commands.push([w.tickCount, side, clonePlain(cmd)]);
       }
       return ok;

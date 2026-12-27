@@ -88,7 +88,8 @@ export class Renderer {
     this.lastT = performance.now();
     this.trauma = 0;
     this.impactPunch = 0;
-    this.cancelCameraFocus();
+    this.cancelCameraFocus?.();
+    this._camFocus = null;
     if (this.camCtrl) {
       this.camCtrl.trauma = 0;
       this.camCtrl.impactPunch = 0;
@@ -616,7 +617,8 @@ export class Renderer {
     if (this.secondaryBooms) this.secondaryBooms.length = 0;
     this.trauma = 0;
     this.impactPunch = 0;
-    this.cancelCameraFocus();
+    this.cancelCameraFocus?.();
+    this._camFocus = null;
     if (this.camCtrl) {
       this.camCtrl.trauma = 0;
       this.camCtrl.impactPunch = 0;
@@ -1129,7 +1131,8 @@ export class Renderer {
       if (this._onContextLost) dom.removeEventListener('webglcontextlost', this._onContextLost);
       if (this._onContextRestored) dom.removeEventListener('webglcontextrestored', this._onContextRestored);
     }
-    this.cancelCameraFocus();
+    this.cancelCameraFocus?.();
+    this._camFocus = null;
     if (this._envCache instanceof Map) {
       for (const rt of this._envCache.values()) rt?.dispose?.();
       this._envCache.clear();

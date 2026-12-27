@@ -35,8 +35,12 @@ import { DuneRenderer3D } from './duneRenderer3d.js';
 // L0 Platform Adapter: cross-runtime storage + device quality tier
 const storage = createStorageAdapter({ namespace: 'dune-rts' });
 const platformInfo = detectPlatform();
-const qualityTier = resolveQualityTier('auto', platformInfo);
+const qualityTier = resolveQualityTier({ platform: platformInfo });
 const career = storage.getJson('career', { bestSpice: 0, totalBreaches: 0 });
+
+function escHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
 
 const canvas = document.getElementById('duneCanvas');
 const overlay = document.getElementById('duneOverlay');
@@ -64,6 +68,11 @@ const audioHost = {
         ? audioGraph.createSpatialOutput(ev.x, ev.y, renderer3d.camCtrl.view, { biomeSend: 0.56 })
         : audioGraph.sfxBus;
       o.connect(g).connect(dest);
+      o.onended = () => {
+        try { o.disconnect(); } catch { /* ignore */ }
+        try { g.disconnect(); } catch { /* ignore */ }
+        dest.disposeChain?.();
+      };
       o.start();
       o.stop(actx.currentTime + dur);
     } catch { /* headless/muted */ }
@@ -106,12 +115,14 @@ function attachWorldBus(w) {
   busUnsubs = [
     w.bus.on('worm:breach', ({ x, y, radius }) => {
       renderer3d.onWormBreach(x, y, radius);
-      career.totalBreaches = (career.totalBreaches || 0) + 1;
-      storage.setJson('career', career);
+      if (!replayPlayer) {
+        career.totalBreaches = (career.totalBreaches || 0) + 1;
+        storage.setJson('career', career);
+      }
     }),
     w.bus.on('spice:deposited', ({ side, x, y }) => {
       if (typeof x === 'number' && typeof y === 'number') renderer3d.onSpiceDeposited(x, y);
-      if (side === w.localSide && w.stats[side].harvested > (career.bestSpice || 0)) {
+      if (!replayPlayer && side === w.localSide && w.stats[side].harvested > (career.bestSpice || 0)) {
         career.bestSpice = w.stats[side].harvested;
         storage.setJson('career', career);
       }
@@ -162,7 +173,11 @@ const hudPanels = createHudPanelRegistry([
     update(ctx) {
       if (!ctx.alertEl) return;
       const active = alerts.evaluate(ctx.world);
-      ctx.alertEl.innerHTML = active.map(a => `<span class="alert-pill tone-${a.tone}">${a.icon} ${a.text}</span>`).join('');
+      const html = active.map(a => `<span class="alert-pill tone-${escHtml(a.tone)}">${escHtml(a.icon)} ${escHtml(a.text)}</span>`).join('');
+      if (ctx.alertEl._lastHtml !== html) {
+        ctx.alertEl._lastHtml = html;
+        ctx.alertEl.innerHTML = html;
+      }
     },
   },
   {
@@ -204,14 +219,14 @@ export function runDuneLockstepProof(ticks = 120) {
     peerSide: 'harkonnen',
     sideOrder: ['atreides', 'harkonnen'],
     onTurn: pkt => hostLs.deliverTurn(pkt),
-    onSyncStatus: st => { if (st.status === 'desync') desyncs++; },
+    onSyncStatus: st => { if (!st?.ok) desyncs++; },
   });
   const guestComb = createP2pTurnCombiner({
     localSide: 'harkonnen',
     peerSide: 'atreides',
     sideOrder: ['atreides', 'harkonnen'],
     onTurn: pkt => guestLs.deliverTurn(pkt),
-    onSyncStatus: st => { if (st.status === 'desync') desyncs++; },
+    onSyncStatus: st => { if (!st?.ok) desyncs++; },
   });
 
   hostLs = createLockstepCore(hostWorld, {
@@ -265,11 +280,11 @@ canvas.addEventListener('mousedown', ev => {
     if (thumperMode) {
       thumperMode = false;
       document.getElementById('btnThumper')?.classList.remove('active');
-      world.issueCommand('atreides', { type: 'deploy_thumper', x: pt.x, y: pt.y });
+      if (!replayPlayer) world.issueCommand('atreides', { type: 'deploy_thumper', x: pt.x, y: pt.y });
       return;
     }
     dragScreen = { x0: sx, y0: sy, x1: sx, y1: sy, tileStart: pt };
-  } else if (ev.button === 2 && selection.size > 0) {
+  } else if (ev.button === 2 && selection.size > 0 && !replayPlayer) {
     let target = null;
     for (const e of world.entities.values()) {
       if (!e.dead && world.hostile('atreides', e.side) && Math.hypot(e.x - pt.x, e.y - pt.y) <= 1.6) {
@@ -333,12 +348,13 @@ window.addEventListener('mouseup', ev => {
 function bindAction(id, fn) {
   document.getElementById(id)?.addEventListener('click', () => { unlockAudio(); fn(); });
 }
-bindAction('btnCrawler', () => world.issueCommand('atreides', { type: 'train', unitType: 'spice_crawler' }));
-bindAction('btnTrooper', () => world.issueCommand('atreides', { type: 'train', unitType: 'sand_trooper' }));
-bindAction('btnSonic', () => world.issueCommand('atreides', { type: 'train', unitType: 'sonic_tank' }));
-bindAction('btnThopter', () => world.issueCommand('atreides', { type: 'train', unitType: 'ornithopter' }));
-bindAction('btnRecall', () => world.issueCommand('atreides', { type: 'recall_crawlers' }));
+bindAction('btnCrawler', () => { if (!replayPlayer) world.issueCommand('atreides', { type: 'train', unitType: 'spice_crawler' }); });
+bindAction('btnTrooper', () => { if (!replayPlayer) world.issueCommand('atreides', { type: 'train', unitType: 'sand_trooper' }); });
+bindAction('btnSonic', () => { if (!replayPlayer) world.issueCommand('atreides', { type: 'train', unitType: 'sonic_tank' }); });
+bindAction('btnThopter', () => { if (!replayPlayer) world.issueCommand('atreides', { type: 'train', unitType: 'ornithopter' }); });
+bindAction('btnRecall', () => { if (!replayPlayer) world.issueCommand('atreides', { type: 'recall_crawlers' }); });
 bindAction('btnThumper', () => {
+  if (replayPlayer) return;
   thumperMode = !thumperMode;
   document.getElementById('btnThumper')?.classList.toggle('active', thumperMode);
 });
@@ -355,6 +371,7 @@ bindAction('btnReplay', () => {
   world = replayPlayer.world;
   renderer3d.setWorld(world);
   attachWorldBus(world);
+  stepper.reset();
   selection.clear();
   paused = false;
 });
@@ -363,23 +380,31 @@ bindAction('btnLockstep', () => {
   hudPanels.updateAll(hudCtx, 0);
 });
 
-window.addEventListener('keydown', e => {
+const onKeyDown = e => {
   const k = e.key.toLowerCase();
   keysDown.add(k);
-  if (k === '1') world.issueCommand('atreides', { type: 'train', unitType: 'spice_crawler' });
-  else if (k === '2') world.issueCommand('atreides', { type: 'train', unitType: 'sand_trooper' });
-  else if (k === '3') world.issueCommand('atreides', { type: 'train', unitType: 'sonic_tank' });
-  else if (k === '4') world.issueCommand('atreides', { type: 'train', unitType: 'ornithopter' });
-  else if (k === 'r') world.issueCommand('atreides', { type: 'recall_crawlers' });
-  else if (k === 't') { thumperMode = !thumperMode; document.getElementById('btnThumper')?.classList.toggle('active', thumperMode); }
-  else if (k === 'p') paused = !paused;
+  if (!replayPlayer) {
+    if (k === '1') world.issueCommand('atreides', { type: 'train', unitType: 'spice_crawler' });
+    else if (k === '2') world.issueCommand('atreides', { type: 'train', unitType: 'sand_trooper' });
+    else if (k === '3') world.issueCommand('atreides', { type: 'train', unitType: 'sonic_tank' });
+    else if (k === '4') world.issueCommand('atreides', { type: 'train', unitType: 'ornithopter' });
+    else if (k === 'r') world.issueCommand('atreides', { type: 'recall_crawlers' });
+    else if (k === 't') { thumperMode = !thumperMode; document.getElementById('btnThumper')?.classList.toggle('active', thumperMode); }
+  }
+  if (k === 'p') paused = !paused;
   else if (k === 'f') {
     revealFog = !revealFog;
     renderer3d.revealFog = revealFog;
     storage.setJson('prefs', { revealFog });
   }
-});
-window.addEventListener('keyup', e => keysDown.delete(e.key.toLowerCase()));
+};
+const onKeyUp = e => keysDown.delete(e.key.toLowerCase());
+const onBlur = () => { keysDown.clear(); middlePan = null; dragScreen = null; };
+const onResize = () => renderer3d?.resize?.();
+window.addEventListener('keydown', onKeyDown);
+window.addEventListener('keyup', onKeyUp);
+window.addEventListener('blur', onBlur);
+window.addEventListener('resize', onResize);
 
 function updateCameraKeys(dt) {
   const panPx = 420 * dt;
@@ -393,7 +418,7 @@ function updateCameraKeys(dt) {
 }
 
 function renderWorld(dt = 0.016, forceHud = false) {
-  renderer3d.render(dt, { selection, dragBox: dragScreen });
+  renderer3d.render(dt, { selection, dragBox: dragScreen, paused });
   hudPanels.updateAll(hudCtx, forceHud ? 0 : frameTick++);
 }
 
@@ -428,9 +453,17 @@ function loop(now) {
 requestAnimationFrame(loop);
 
 window.addEventListener('beforeunload', () => {
+  window.removeEventListener('keydown', onKeyDown);
+  window.removeEventListener('keyup', onKeyUp);
+  window.removeEventListener('blur', onBlur);
+  window.removeEventListener('resize', onResize);
   for (const off of busUnsubs) off();
   hudPanels.disposeAll(hudCtx);
   renderer3d?.dispose?.();
+  audioGraph?.dispose?.();
+  audioGraph = null;
+  try { actx?.close?.(); } catch { /* ignore */ }
+  actx = null;
 });
 
 window.__dune = {

@@ -22,15 +22,19 @@ import { upgradeLoadedGlbEntities } from '../src/render/entitySync.js';
 import { UI } from '../src/render/ui.js';
 import { Input } from '../src/render/input.js';
 import { Sound } from '../src/audio.js';
-import { startAmbience } from '../src/audioSynth.js';
+import { startAmbience, step16 } from '../src/audioSynth.js';
+import { applyTeamPaint } from '../src/render/assetLoader.js';
+import { resolveRedAlertFogGrid } from '../src/render/terrain.js';
 import { PostFX } from '../src/engine/render3d/postfx.js';
 import { Particles } from '../src/engine/render3d/particles.js';
 import { RtsCameraController } from '../src/engine/render3d/rtsCamera.js';
 import { GltfAssetCache } from '../src/engine/render3d/gltfAssetCache.js';
-import { createWorldFog, updateWorldFog, disposeWorldFog } from '../src/engine/render3d/worldFogShader.js';
+import { createWorldFog, updateWorldFog, applyWorldFog, disposeWorldFog } from '../src/engine/render3d/worldFogShader.js';
 import { createP2pTurnCombiner } from '../src/net/p2pClient.js';
 import {
   computeWorldHash,
+  findPath,
+  createEventBus,
   createFixedStepAccumulator,
   createLockstepCore,
   createReplayRecorder,
@@ -378,20 +382,21 @@ test('ARCH-9: Playable 2nd 3D RTS (examples/dune-rts/) exercises full 5-layer st
   const hostWorld = createDuneMatch({ seed: 55101, aiSides: [], localSide: 'atreides' });
   const guestWorld = createDuneMatch({ seed: 55101, aiSides: [], localSide: 'harkonnen' });
   let desyncs = 0;
+  let syncChecks = 0;
   let hostLs = null, guestLs = null;
   const hostComb = createP2pTurnCombiner({
     localSide: 'atreides',
     peerSide: 'harkonnen',
     sideOrder: ['atreides', 'harkonnen'],
     onTurn: pkt => hostLs.deliverTurn(pkt),
-    onSyncStatus: st => { if (st.status === 'desync') desyncs++; },
+    onSyncStatus: st => { syncChecks++; if (!st?.ok) desyncs++; },
   });
   const guestComb = createP2pTurnCombiner({
     localSide: 'harkonnen',
     peerSide: 'atreides',
     sideOrder: ['atreides', 'harkonnen'],
     onTurn: pkt => guestLs.deliverTurn(pkt),
-    onSyncStatus: st => { if (st.status === 'desync') desyncs++; },
+    onSyncStatus: st => { if (!st?.ok) desyncs++; },
   });
   hostLs = createLockstepCore(hostWorld, {
     localSide: 'atreides',
@@ -415,8 +420,28 @@ test('ARCH-9: Playable 2nd 3D RTS (examples/dune-rts/) exercises full 5-layer st
   }
   assert.equal(hostWorld.tickCount, 150);
   assert.equal(guestWorld.tickCount, 150);
+  assert.ok(syncChecks >= 4, `Expected >=4 live lockstep checksum comparisons over 150 ticks, got ${syncChecks}`);
   assert.equal(desyncs, 0, '2-peer Dune Lockstep must produce zero checksum desyncs');
   assert.equal(hostWorld.stateHash(), guestWorld.stateHash(), '2-peer Dune Lockstep Host & Guest must remain 100% bit-exact');
+
+  // Verify DuneWorld.stateHash() covers seismic, thumper & spice state (zero blind hash gaps)
+  const hBase = hostWorld.stateHash();
+  hostWorld.seismic += 12;
+  assert.notEqual(hostWorld.stateHash(), hBase, 'DuneWorld.stateHash() must detect seismic changes');
+  hostWorld.seismic -= 12;
+  const spiceIdx = hostWorld.spice.findIndex(v => v > 0);
+  hostWorld.spice[spiceIdx] -= 10;
+  assert.notEqual(hostWorld.stateHash(), hBase, 'DuneWorld.stateHash() must detect spice tile depletion');
+
+  // Verify L1 pathfind.js converges to Dune building perimeter without full-map A* flood (was 10,086 checks!)
+  let blockedChecks = 0;
+  const origIsBlocked = guestWorld.isBlocked.bind(guestWorld);
+  guestWorld.isBlocked = (x, y, a) => { blockedChecks++; return origIsBlocked(x, y, a); };
+  const crawler = [...guestWorld.entities.values()].find(e => e.side === 'atreides' && e.type === 'spice_crawler');
+  const citadel = [...guestWorld.entities.values()].find(e => e.side === 'atreides' && e.type === 'sietch_citadel');
+  const p = findPath(guestWorld, crawler.x, crawler.y, citadel.x, citadel.y, false);
+  assert.ok(Array.isArray(p) && p.length > 0, 'Crawler must find a path to Citadel perimeter');
+  assert.ok(blockedChecks < 250, `findPath to building without distToBuilding must NOT flood full map (used ${blockedChecks} checks)`);
   hostLs.destroy();
   guestLs.destroy();
 });
@@ -459,17 +484,24 @@ test('ARCH-10: Pure L0 Platform (src/platform/), L0/L1 Net (src/net/), L2 3D Too
     }
   }
 
-  // 4) Single-Gateway Storage Law: ZERO raw localStorage code references anywhere in src/ outside src/platform/storage.js
+  // 4) Single-Gateway Platform Laws: ZERO raw localStorage outside src/platform/storage.js
+  //    AND ZERO raw navigator.clipboard outside src/platform/runtime.js
   const rawStorageLeaks = [];
+  const rawClipboardLeaks = [];
   for (const full of walkJs('src', { recursive: true })) {
-    if (full === path.normalize('src/platform/storage.js')) continue;
     const stripped = stripComments(fs.readFileSync(full, 'utf8'));
-    if (/\blocalStorage\b/.test(stripped)) rawStorageLeaks.push(full);
+    if (full !== path.normalize('src/platform/storage.js') && /\blocalStorage\b/.test(stripped)) {
+      rawStorageLeaks.push(full);
+    }
+    if (full !== path.normalize('src/platform/runtime.js') && /\bnavigator\.clipboard\b/.test(stripped)) {
+      rawClipboardLeaks.push(full);
+    }
   }
   assert.deepEqual(rawStorageLeaks, [], `Bypassed L0 storage adapter (raw localStorage found in): ${rawStorageLeaks.join(', ')}`);
+  assert.deepEqual(rawClipboardLeaks, [], `Bypassed L0 copyToClipboard (raw navigator.clipboard found in): ${rawClipboardLeaks.join(', ')}`);
 });
 
-test('ARCH-11: Behavioral Lifecycle, Teardown, Determinism & Regression Suite (real runtime execution, zero shallow mocks)', () => {
+test('ARCH-11: Behavioral Lifecycle, Teardown, Determinism & Regression Suite (real runtime execution, zero shallow mocks)', async () => {
   // 1) lockstep.destroy() cleanly unsubscribes L2 CommandRegistry middleware (no zombie lockstep leak)
   const match = createMatch({ seed: 7771, map: 'standard', mode: GAME_MODES.classic });
   const sent = [];
@@ -501,15 +533,28 @@ test('ARCH-11: Behavioral Lifecycle, Teardown, Determinism & Regression Suite (r
   guestComb.receivePeer({ turn: 2, commands: [{ type: 'train', unitType: 'sand_trooper' }] });
   assert.deepEqual(hostPkt.commands, guestPkt.commands, 'Host & Guest P2P turn packets must have identical command ordering');
 
-  // 4) Renderer._envCache remains a Map and disposes PMREM targets on context restore & destroy()
-  let envDisposed = 0;
+  // 4) Renderer._envCache remains a Map, destroy() disposes worldFog/sky/cloud/scenic/terrainLayers, & resize() rejects 0 dimensions
+  let envDisposed = 0, fogTexDisposed = 0, skyDisposed = 0, cloudDisposed = 0, scenicDisposed = 0, layerGeoDisposed = 0;
   const mockRen = {
     contextLost: true,
     lowfx: true,
+    cv: { clientWidth: 0, clientHeight: 0, removeEventListener() {} },
+    cam3: { aspect: 1.5, updateProjectionMatrix() {} },
+    renderer: { setSize() { throw new Error('resize(0,0) must early return'); }, dispose() {} },
     _envCache: new Map([['day', { dispose() { envDisposed++; } }]]),
-    scene: { environment: {} },
+    worldFog: { tex: { dispose() { fogTexDisposed++; } }, uniforms: { uFogMap: { value: {} } } },
+    sky: { geometry: { dispose() { skyDisposed++; } } },
+    skyMat: { dispose() { skyDisposed++; } },
+    cloudMesh: { geometry: { dispose() { cloudDisposed++; } } },
+    cloudMat: { map: { dispose() { cloudDisposed++; } }, dispose() { cloudDisposed++; } },
+    scenic: { dispose() { scenicDisposed++; } },
+    terrainLayers: [{ traverse(fn) { fn({ geometry: { userData: {}, dispose() { layerGeoDisposed++; } }, material: null }); } }],
+    scene: { environment: {}, remove() {} },
     game: { _pausedBeforeGlLoss: false, paused: true },
+    cancelCameraFocus() {},
   };
+  Renderer.prototype.resize.call(mockRen); // must early-return without touching aspect or renderer.setSize
+  assert.equal(mockRen.cam3.aspect, 1.5, 'resize() with 0 canvas size must not poison cam3.aspect with NaN');
   Renderer.prototype.handleContextRestored.call(mockRen);
   assert.equal(envDisposed, 1, 'handleContextRestored must dispose Map PMREM entries');
   assert.equal(mockRen._envCache instanceof Map, true, '_envCache must remain a Map (never overwritten with {})');
@@ -517,6 +562,11 @@ test('ARCH-11: Behavioral Lifecycle, Teardown, Determinism & Regression Suite (r
   Renderer.prototype.destroy.call(mockRen);
   assert.equal(envDisposed, 2, 'Renderer.destroy() must dispose all Map PMREM entries');
   assert.equal(mockRen._envCache.size, 0);
+  assert.equal(fogTexDisposed, 1, 'Renderer.destroy() must dispose worldFog texture');
+  assert.equal(skyDisposed, 2, 'Renderer.destroy() must dispose sky geometry & material');
+  assert.equal(cloudDisposed, 3, 'Renderer.destroy() must dispose cloud geometry, texture & material');
+  assert.equal(scenicDisposed, 1, 'Renderer.destroy() must dispose scenic world');
+  assert.equal(layerGeoDisposed, 1, 'Renderer.destroy() must dispose terrainLayers');
 
   // 5) upgradeLoadedGlbEntities does NOT wipe unitBatches when only non-batched entities upgrade, and unbinds livingActors
   let batchResets = 0;
@@ -550,50 +600,85 @@ test('ARCH-11: Behavioral Lifecycle, Teardown, Determinism & Regression Suite (r
   assert.equal(pfx.rtScene, null);
   assert.equal(pfx.quad, null);
 
-  // 7) Sound.destroy() stops all 6 looping ambience nodes and closes AudioContext
-  let stoppedSources = 0, closedCtx = 0;
+  // 7) Sound.destroy() stops all 6 ambience nodes, disposes mixer, clears arpOut & survives clean re-unlock() -> step16()
+  let stoppedSources = 0, closedCtx = 0, mixerDisposed = 0;
+  const mkParam = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {} });
   const mkNode = () => ({
     loop: false,
     buffer: null,
-    playbackRate: { value: 1 },
-    frequency: { value: 0 },
-    Q: { value: 0 },
-    gain: { value: 0 },
+    playbackRate: mkParam(),
+    frequency: mkParam(),
+    detune: mkParam(),
+    Q: mkParam(),
+    gain: mkParam(),
+    delayTime: mkParam(),
+    threshold: mkParam(),
+    knee: mkParam(),
+    ratio: mkParam(),
+    attack: mkParam(),
+    pan: mkParam(),
     connect(next) { return next; },
     start() {},
     stop() { stoppedSources++; },
     disconnect() {},
   });
-  const mockSnd = {
-    ctx: {
-      createBufferSource: mkNode,
-      createOscillator: mkNode,
-      createBiquadFilter: mkNode,
-      createGain: mkNode,
-      close() { closedCtx++; },
+  const makeFakeAudioCtx = () => ({
+    sampleRate: 16000,
+    currentTime: 1,
+    destination: { connect() {} },
+    createBuffer: (ch, len) => {
+      const chans = Array.from({ length: ch }, () => new Float32Array(len));
+      return { getChannelData: i => chans[i] };
     },
-    pinkBuf: {},
-    noiseBuf: {},
-    ambienceBus: mkNode(),
-    _stopActiveVoice() {},
-    _activeSfx: 5,
-  };
-  startAmbience(mockSnd);
-  assert.equal(mockSnd.ambience.sources.length, 6);
-  Sound.prototype.destroy.call(mockSnd);
+    createBufferSource: mkNode,
+    createOscillator: mkNode,
+    createBiquadFilter: mkNode,
+    createGain: mkNode,
+    createDynamicsCompressor: mkNode,
+    createWaveShaper: () => ({ curve: null, oversample: 'none', connect(n) { return n; }, disconnect() {} }),
+    createConvolver: () => ({ buffer: null, connect(n) { return n; }, disconnect() {} }),
+    createDelay: mkNode,
+    createStereoPanner: mkNode,
+    close() { closedCtx++; },
+  });
+  const snd = new Sound();
+  snd.heat = 0.8;
+  snd.unlock(makeFakeAudioCtx());
+  const origMixerDispose = snd.mixer.dispose;
+  snd.mixer.dispose = () => { mixerDisposed++; origMixerDispose(); };
+  step16(snd, 0, 1.0);
+  assert.ok(snd.arpOut, 'step16 should initialize arpOut');
+  assert.equal(snd.ambience.sources.length, 6);
+  stoppedSources = 0;
+  snd.destroy();
   assert.equal(stoppedSources, 6, 'Sound.destroy() must stop all 6 looping ambience sources/LFO');
-  assert.equal(mockSnd.ambience, null);
+  assert.equal(mixerDisposed, 1, 'Sound.destroy() must dispose L2 audioMixer graph');
+  assert.equal(snd.ambience, null);
+  assert.equal(snd.mixer, null);
+  assert.equal(snd.arpOut, null, 'Sound.destroy() must clear arpOut so re-unlock does not reuse closed context');
   assert.equal(closedCtx, 1, 'Sound.destroy() must close AudioContext');
-  assert.equal(mockSnd.ctx, null);
+  assert.equal(snd.ctx, null);
+  assert.equal(snd.spatial(10, 10, { x: 10, y: 10, dist: 20, yaw: 0 }), null, 'spatial() after destroy() must return null safely');
+  // Re-unlock on a fresh AudioContext and step music cleanly
+  snd.unlock(makeFakeAudioCtx());
+  step16(snd, 1, 1.2);
+  assert.ok(snd.arpOut && snd.mixer, 'Re-unlock after destroy() must cleanly rebuild mixer and arpOut');
+  snd.destroy();
 
-  // 8) Phase B L2 RtsCameraController: damped pan/zoom/shortest-angle yaw, trauma, FOV punch & ground raycast
+  // 8) Phase B L2 RtsCameraController: damped pan/zoom/shortest-angle yaw, omitted-yaw safety, behind-camera guard & focus cancel
   const cam3 = new THREE.PerspectiveCamera(45, 16 / 9, 0.5, 200);
-  const camCtrl = new RtsCameraController(cam3, { x: 20, y: 20, dist: 24, yaw: 0 }, { baseFov: 45 });
+  const camCtrl = new RtsCameraController(cam3, { x: 20, y: 20, dist: 24 }, { baseFov: 45 }); // intentionally omit yaw
   camCtrl.snap();
-  camCtrl.update(0);
+  const initPose = camCtrl.update(0);
+  assert.ok(Number.isFinite(initPose.px) && Number.isFinite(initPose.pz), 'omitted target.yaw must not produce NaN camera position');
   const centerHit = camCtrl.screenToWorld(640, 360, 1280, 720, { groundY: 0 });
-  assert.ok(Math.abs(centerHit.x - 20) < 0.1 && Math.abs(centerHit.y - 20) < 0.1,
+  assert.ok(centerHit.hit && Math.abs(centerHit.x - 20) < 0.1 && Math.abs(centerHit.y - 20) < 0.1,
     `screenToWorld center should hit camera target (20,20), got (${centerHit.x.toFixed(2)}, ${centerHit.y.toFixed(2)})`);
+  const skyRay = camCtrl.screenToWorld(640, -5000, 1280, 720, { groundY: 0 });
+  assert.equal(skyRay.hit, false, 'screenToWorld above horizon must flag hit:false instead of returning behind-camera point');
+  camCtrl.focusTarget(50, 50, 2.0);
+  camCtrl.panByScreenDelta(20, 10);
+  assert.equal(camCtrl._focus, null, 'panByScreenDelta() must cancel active focusTarget()');
   camCtrl.zoomBy(6);
   camCtrl.orbitBy(Math.PI * 2 + 0.25);
   camCtrl.triggerImpactPunch(1.0);
@@ -603,61 +688,97 @@ test('ARCH-11: Behavioral Lifecycle, Teardown, Determinism & Regression Suite (r
   assert.ok(camCtrl.view.yaw > 0 && camCtrl.view.yaw < 0.3, 'orbitBy across 2pi must take shortest angular path');
   assert.ok(cam3.fov < 45, 'triggerImpactPunch must temporarily tighten camera FOV');
 
-  // 9) Phase B L2 GltfAssetCache: grounding (min.y === 0) + pluggable extractRig & styleModel hooks
-  const cache = new GltfAssetCache();
-  const rawModel = new THREE.Group();
-  const boxMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1), new THREE.MeshStandardMaterial());
-  boxMesh.position.y = 3.5; // elevated well above y=0 before grounding
-  boxMesh.name = 'turret_head';
-  rawModel.add(boxMesh);
-  cache.register('units', 'demo', rawModel, { targetSize: 2, yOffset: 0 });
-  let styled = 0;
-  const inst = cache.get('units', 'demo', 'blue', {
+  // 9) Phase B L2 GltfAssetCache: shared texture protection, real scale grounding, preload dedup & GPU dispose()
+  let loadCalls = 0;
+  let texDisposed = 0;
+  const fakeLoader = {
+    async loadAsync() {
+      loadCalls++;
+      const g = new THREE.Group();
+      const sharedTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+      sharedTex.dispose = () => { texDisposed++; };
+      const mat = new THREE.MeshStandardMaterial({ name: 'team_hull', map: sharedTex });
+      const m = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1), mat);
+      m.position.y = 3.5;
+      m.name = 'turret_head';
+      g.add(m);
+      return { scene: g };
+    },
+  };
+  const cache = new GltfAssetCache({ loader: fakeLoader, styleModel: applyTeamPaint });
+  cache._manifest = { version: 1, models: { units: { demo: { url: 'demo.glb', scale: 2 } }, buildings: {}, props: {} } };
+  await Promise.all([cache.preload(), cache.preload()]);
+  await cache.preload();
+  assert.equal(loadCalls, 1, 'GltfAssetCache.preload() must deduplicate concurrent & repeated loads');
+  const inst = cache.get('units', 'demo', 'player', {
     extractRig: (root, group) => { group.userData.turret = root.getObjectByName('turret_head'); },
-    styleModel: () => { styled++; },
   });
   const groundedBox = new THREE.Box3().setFromObject(inst);
   assert.ok(Math.abs(groundedBox.min.y) < 1e-3, `GltfAssetCache must ground model min.y to 0, got ${groundedBox.min.y}`);
+  assert.ok(Math.abs((groundedBox.max.y - groundedBox.min.y) - 4) < 1e-3, 'GltfAssetCache must apply spec.scale=2');
   assert.ok(inst.userData?.turret, 'GltfAssetCache must invoke custom extractRig');
-  assert.equal(styled, 1, 'GltfAssetCache must invoke custom styleModel');
+  const clonedMesh = inst.getObjectByName('turret_head');
+  assert.equal(clonedMesh.material.userData?.shared, false, 'Cloned team-painted material must be instance-owned (shared=false)');
+  assert.equal(clonedMesh.material.map?.userData?.shared, true, 'Shared template texture must stay marked shared=true so instance disposal never corrupts GPU texture');
+  cache.dispose();
+  assert.equal(texDisposed, 1, 'GltfAssetCache.dispose() must free template GPU textures');
 
-  // 10) Phase B L2 worldFogShader: headless DataTexture fallback, smooth updates & disposal
+  // 10) Phase B L2 worldFogShader + Red Alert resolveRedAlertFogGrid: noFog honored, distinct shader keys & disposal
   const fogWorld = { w: 8, h: 8, fog: new Uint8Array(64).fill(2), fogVersion: 1, noFog: false };
   fogWorld.fog[0] = 0;
   const worldFog = createWorldFog(fogWorld, { scale: 2 });
   assert.ok(worldFog.tex && worldFog.img.data.length === 16 * 16 * 4);
   assert.ok(worldFog.img.data[0] < 255 && worldFog.img.data[worldFog.img.data.length - 4] === 255);
   fogWorld.noFog = true;
+  assert.equal(resolveRedAlertFogGrid(fogWorld).fullReveal, true, 'Red Alert resolveRedAlertFogGrid must honor world.noFog');
   fogWorld.fogVersion = 2;
   updateWorldFog(worldFog, fogWorld);
-  assert.equal(worldFog.img.data[0], 255, 'noFog must reveal entire fog texture');
+  assert.equal(worldFog.img.data[0], 255, 'noFog must reveal R channel');
+  assert.equal(worldFog.img.data[1], 255, 'noFog must also reveal G (explored) channel');
+  const matA = applyWorldFog(new THREE.MeshStandardMaterial(), worldFog.uniforms, { terrain: true, darkShade: [0.01, 0.02, 0.03] });
+  const matB = applyWorldFog(new THREE.MeshStandardMaterial(), worldFog.uniforms, { terrain: true, darkShade: [0.20, 0.10, 0.05] });
+  assert.notEqual(matA.customProgramCacheKey(), matB.customProgramCacheKey(), 'applyWorldFog cache keys must distinguish darkShade/frontierColor');
   disposeWorldFog(worldFog);
   assert.equal(worldFog.tex, null, 'disposeWorldFog must null and release GPU texture');
+  assert.equal(worldFog.uniforms.uFogMap.value, null, 'disposeWorldFog must clear uFogMap uniform');
 
-  // 11) Phase B L2 audioMixer: deterministic seeded IR, camera-relative spatial pan & 4-bus graph
-  const fakeAudioCtx = {
-    sampleRate: 8000,
-    destination: { connect() {} },
-    createBuffer: (ch, len) => {
-      const chans = Array.from({ length: ch }, () => new Float32Array(len));
-      return { getChannelData: i => chans[i] };
-    },
-    createGain: () => ({ gain: { value: 1 }, connect(n) { return n; } }),
-    createDynamicsCompressor: () => ({ threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 1 }, attack: { value: 0 }, connect(n) { return n; } }),
-    createWaveShaper: () => ({ curve: null, oversample: 'none', connect(n) { return n; } }),
-    createBiquadFilter: () => ({ type: 'lowpass', frequency: { value: 0 }, Q: { value: 0 }, connect(n) { return n; } }),
-    createConvolver: () => ({ buffer: null, connect(n) { return n; } }),
-    createDelay: () => ({ delayTime: { value: 0 }, connect(n) { return n; } }),
-    createStereoPanner: () => ({ pan: { value: 0 }, connect(n) { return n; } }),
-  };
+  // 11) Phase B L2 audioMixer + EventBus error isolation + live ReferenceError regression guard
+  const fakeAudioCtx = makeFakeAudioCtx();
   const irA = makeAcousticIR(fakeAudioCtx, 0.25, 12345);
   const irB = makeAcousticIR(fakeAudioCtx, 0.25, 12345);
   assert.deepEqual(irA.getChannelData(0), irB.getChannelData(0), 'makeAcousticIR must be 100% deterministic for equal seeds');
   const mixRight = computeSpatialMix(32, 20, { x: 20, y: 20, dist: 24, yaw: 0 });
   const mixLeft = computeSpatialMix(8, 20, { x: 20, y: 20, dist: 24, yaw: 0 });
+  const mixNaN = computeSpatialMix(NaN, 20, { x: 20, y: 20, dist: 24, yaw: 0 }, { maxFreq: 7200 });
   assert.ok(mixRight.pan > 0 && mixLeft.pan < 0, 'computeSpatialMix pan sign must match camera right axis');
+  assert.ok(Number.isFinite(mixNaN.vol) && Number.isFinite(mixNaN.pan) && mixNaN.cutoff <= 7200, 'computeSpatialMix must guard NaN and Nyquist');
   const graph = createAudioBusGraph(fakeAudioCtx, { irSeconds: 0.2 });
   assert.ok(graph.sfxBus && graph.musicBus && graph.voiceBus && graph.ambienceBus && graph.verb);
   const spatialNode = graph.createSpatialOutput(28, 20, { x: 20, y: 20, dist: 24, yaw: 0 });
-  assert.ok(spatialNode && spatialNode.gain.value > 0);
+  assert.ok(spatialNode && typeof spatialNode.disposeChain === 'function');
+  spatialNode.disposeChain();
+  graph.dispose();
+  assert.equal(graph.verb.buffer, null, 'audioGraph.dispose() must release convolver IR buffer');
+
+  // EventBus observer error isolation + once() off() removal
+  const errs = [];
+  let secondRan = 0;
+  const bus = createEventBus({ onError: e => errs.push(e.message) });
+  bus.on('boom', () => { throw new Error('bad-view'); });
+  bus.on('boom', () => { secondRan++; });
+  bus.emit('boom');
+  assert.equal(errs.length, 1);
+  assert.equal(secondRan, 1, 'Throwing observer must not abort subsequent listeners or simulation tick');
+  let onceRan = 0;
+  const onceFn = () => { onceRan++; };
+  bus.once('ping', onceFn);
+  bus.off('ping', onceFn);
+  bus.emit('ping');
+  assert.equal(onceRan, 0, 'EventBus.off(topic, fn) must remove listeners registered via once()');
+
+  // Regression guard against live ReferenceErrors in L4 app/lobby code
+  const ckSrc = stripComments(fs.readFileSync('src/app/careerAndKeybinds.js', 'utf8'));
+  assert.equal(/\besc\s*\(/.test(ckSrc), false, 'careerAndKeybinds.js must use escapeHtml(), never undefined esc()');
+  const lanSrc = stripComments(fs.readFileSync('src/render/lanLobby.js', 'utf8'));
+  assert.equal(/\bsetStatus\s*\(/.test(lanSrc), false, 'lanLobby.js must use setMsg(), never undefined setStatus()');
 });

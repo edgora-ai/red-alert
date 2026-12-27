@@ -177,7 +177,7 @@ function createDune3dFxRegistry() {
   const wormSegGeo = new THREE.TorusGeometry(0.95, 0.32, 8, 18);
   wormSegGeo.rotateX(Math.PI * 0.5);
 
-  return createFxRegistry({
+  const reg = createFxRegistry({
     shot: {
       init(ren, fx) {
         const mat = new THREE.MeshBasicMaterial({
@@ -272,13 +272,13 @@ function createDune3dFxRegistry() {
         ren.fxGroup.add(g);
         fx._mesh = g;
       },
-      update(_ren, fx) {
+      update(_ren, fx, { dt = 0.016, paused = false } = {}) {
         const g = fx._mesh;
         if (!g) return;
         const k = 1 - fx.ttl / fx.max;
         const emerge = Math.sin(Math.min(1, k) * Math.PI);
         g.scale.set(0.85 + emerge * 0.45, 0.25 + emerge * 1.35, 0.85 + emerge * 0.45);
-        g.rotation.y += 0.12;
+        if (!paused && dt > 0) g.rotation.y += dt * 3.6;
         if (g.userData.vortex) {
           g.userData.vortex.scale.setScalar((fx.r || 2.8) * (0.65 + k * 0.6));
           g.userData.mawMat.opacity = Math.max(0, (1 - k) * 0.92);
@@ -294,6 +294,12 @@ function createDune3dFxRegistry() {
       },
     },
   });
+  reg.disposeGeos = () => {
+    shotGeo.dispose();
+    ringGeo.dispose();
+    wormSegGeo.dispose();
+  };
+  return reg;
 }
 
 export class DuneRenderer3D {
@@ -311,7 +317,18 @@ export class DuneRenderer3D {
     this.revealFog = false;
     this.time = 0;
     this._lastFogVersion = -1;
+    this._lastSpiceVersion = -1;
+    this._lastDustTick = -1;
     this._lastRevealFog = null;
+    this._tmpP1 = new THREE.Vector3();
+    this._tmpP2 = new THREE.Vector3();
+    this._tmpM = new THREE.Matrix4();
+    this._tmpQ = new THREE.Quaternion();
+    this._tmpS = new THREE.Vector3();
+    this._tmpUp = new THREE.Vector3(0, 1, 0);
+    this._aliveIds = new Set();
+    this._liveFx = new Set();
+    this._visibleEntities = [];
 
     const width = canvas.clientWidth || 1080;
     const height = canvas.clientHeight || 560;
@@ -394,7 +411,7 @@ export class DuneRenderer3D {
     this.particles.setCamera(this.cam3);
     this.particles.setTerrainHeightFn((x, z) => this.groundAt(x, z));
     this.particles.setDustPalette(0xd49b54, 0x6b451c, 0.34);
-    this.particles.setViewScale(height, 44);
+    this.particles.setViewScale(height * this.renderer.getPixelRatio(), 44);
 
     // L2 3D FxRegistry
     this.fxReg = createDune3dFxRegistry();
@@ -445,15 +462,41 @@ export class DuneRenderer3D {
     return desertHeightAt(this.world, x, z);
   }
 
+  resize() {
+    const w = this.canvas?.clientWidth || 0;
+    const h = this.canvas?.clientHeight || 0;
+    if (!(w > 0 && h > 0)) return;
+    if (w === this.width && h === this.height) return;
+    this.width = w;
+    this.height = h;
+    this.renderer.setSize(w, h, false);
+    if (this.overlay) {
+      this.overlay.width = w;
+      this.overlay.height = h;
+    }
+    this.camCtrl.setAspect(w, h);
+    this.particles.setViewScale(h * this.renderer.getPixelRatio(), this.cam3.fov);
+  }
+
   setWorld(world) {
     this.world = world;
     this._lastFogVersion = -1;
-    // Clear old entity meshes & active FX cleanly
+    this._lastSpiceVersion = -1;
+    this._lastDustTick = -1;
+    // Clear old entity meshes, crater decals & active FX cleanly
     for (const entry of this.entityMeshes.values()) this.entityGroup.remove(entry.group);
     this.entityMeshes.clear();
     for (const fx of this._activeFx) this.fxReg.dispose(this, fx);
     this._activeFx.clear();
+    this.craterBatch?.reset?.();
     this.particles.reset();
+    if (this.terrainMesh) {
+      this.scene.remove(this.terrainMesh);
+      this.terrainMesh.geometry.dispose();
+      this.terrainMesh.material.dispose();
+      this.terrainMesh = null;
+    }
+    this._buildTerrain(world);
     this._rebuildSpiceCrystals(world);
     updateWorldFog(this.worldFog, world);
   }
@@ -528,6 +571,7 @@ export class DuneRenderer3D {
     applyWorldFog(mat, this.worldFog.uniforms, { terrain: false });
     this.spiceMesh = new THREE.InstancedMesh(geo, mat, Math.max(1, this._spiceCoords.length));
     this.spiceMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.spiceMesh.visible = this._spiceCoords.length > 0;
     this.scene.add(this.spiceMesh);
     this._syncSpiceCrystals();
   }
@@ -545,11 +589,11 @@ export class DuneRenderer3D {
 
   _syncSpiceCrystals() {
     if (!this.spiceMesh || !this._spiceCoords.length) return;
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const s = new THREE.Vector3();
-    const p = new THREE.Vector3();
-    const up = new THREE.Vector3(0, 1, 0);
+    const m = this._tmpM;
+    const q = this._tmpQ;
+    const s = this._tmpS;
+    const p = this._tmpP1;
+    const up = this._tmpUp;
     for (let i = 0; i < this._spiceCoords.length; i++) {
       const c = this._spiceCoords[i];
       const amt = this.world.spice[c.idx] || 0;
@@ -655,9 +699,10 @@ export class DuneRenderer3D {
     return m;
   }
 
-  render(dt, { selection, dragBox = null } = {}) {
+  render(dt, { selection, dragBox = null, paused = false } = {}) {
     const safeDt = Math.min(0.05, Math.max(0, dt || 0));
-    this.time += safeDt;
+    const animDt = paused ? 0 : safeDt;
+    this.time += animDt;
 
     // 1) Update L2 RtsCameraController & GPU worldFogShader
     this.camCtrl.update(safeDt, { timeSec: this.time });
@@ -666,12 +711,19 @@ export class DuneRenderer3D {
       updateWorldFog(this.worldFog, this.world);
       this._lastFogVersion = this.world.fogVersion;
       this._lastRevealFog = this.revealFog;
+    }
+    if (this._lastSpiceVersion !== (this.world.spiceVersion || 0)) {
       this._syncSpiceCrystals();
+      this._lastSpiceVersion = this.world.spiceVersion || 0;
     }
 
     // 2) Sync visible 3D entity meshes
-    const visibleEntities = [];
-    const aliveIds = new Set();
+    const visibleEntities = this._visibleEntities;
+    visibleEntities.length = 0;
+    const aliveIds = this._aliveIds;
+    aliveIds.clear();
+    const tickAdvanced = !paused && this.world.tickCount !== this._lastDustTick;
+    if (tickAdvanced) this._lastDustTick = this.world.tickCount;
     for (const e of this.world.entities.values()) {
       if (e.dead) continue;
       aliveIds.add(e.id);
@@ -704,10 +756,10 @@ export class DuneRenderer3D {
           entry.wingL.rotation.x = flap;
           entry.wingR.rotation.x = -flap;
         }
-        if (!isFly && e.path?.length && (this.world.tickCount + e.id) % 10 === 0) {
+        if (tickAdvanced && !isFly && e.path?.length && (this.world.tickCount + e.id) % 10 === 0) {
           this.particles.dust(e.x, e.y);
         }
-      } else if (entry.radar) {
+      } else if (entry.radar && !paused) {
         entry.radar.rotation.y += safeDt * 1.4;
       }
     }
@@ -766,11 +818,12 @@ export class DuneRenderer3D {
 
     // 5) L2 Tether Beams (Spice transfer links) in 3D
     const links = this.tethers.collect(this.world);
+    const p1 = this._tmpP1, p2 = this._tmpP2;
     for (let i = 0; i < links.length; i++) {
       const link = links[i];
       const m = this._acquireTether(i);
-      const p1 = new THREE.Vector3(link.x1, this.groundAt(link.x1, link.y1) + 0.65, link.y1);
-      const p2 = new THREE.Vector3(link.x2, this.groundAt(link.x2, link.y2) + 0.95, link.y2);
+      p1.set(link.x1, this.groundAt(link.x1, link.y1) + 0.65, link.y1);
+      p2.set(link.x2, this.groundAt(link.x2, link.y2) + 0.95, link.y2);
       m.position.copy(p1).lerp(p2, 0.5);
       m.scale.set(1, 1, Math.max(0.2, p1.distanceTo(p2)));
       m.lookAt(p2);
@@ -779,7 +832,9 @@ export class DuneRenderer3D {
     for (let i = links.length; i < this._tetherPool.length; i++) this._tetherPool[i].visible = false;
 
     // 6) L2 3D FxRegistry dispatch & lifecycle cleanup
-    const liveFx = new Set(this.world.fx);
+    const liveFx = this._liveFx;
+    liveFx.clear();
+    for (const fx of this.world.fx) liveFx.add(fx);
     for (const old of this._activeFx) {
       if (!liveFx.has(old)) {
         this.fxReg.dispose(this, old);
@@ -788,11 +843,14 @@ export class DuneRenderer3D {
     }
     for (const fx of this.world.fx) {
       this._activeFx.add(fx);
-      this.fxReg.dispatch(this, fx);
+      this.fxReg.dispatch(this, fx, { dt: safeDt, paused });
     }
 
-    // 7) L2 Particles & WebGL draw
-    this.particles.update(safeDt);
+    // 7) L2 Particles, GroundDecalBatch aging & WebGL draw
+    if (!paused) {
+      this.particles.update(safeDt);
+      this.craterBatch?.updateAging?.(safeDt, 35, 60);
+    }
     this.renderer.render(this.scene, this.cam3);
 
     // 8) Screen-space HP bars & drag-select marquee via L2 RtsCameraController.worldToScreen
@@ -831,7 +889,10 @@ export class DuneRenderer3D {
         ctx.font = 'bold 10px ui-monospace, monospace';
         ctx.textAlign = 'center';
         ctx.fillStyle = DUNE_FACTIONS[e.side]?.color || '#e2e8f0';
-        ctx.fillText(DUNE_CAPABILITIES.hasRole(e, 'command_hub') ? 'CITADEL' : 'FOUNDRY', scr.x, scr.y - 10);
+        const bLabel = DUNE_CAPABILITIES.hasRole(e, 'command_hub')
+          ? 'CITADEL'
+          : (e.type === 'spice_silo' ? 'SILO' : 'FOUNDRY');
+        ctx.fillText(bLabel, scr.x, scr.y - 10);
       }
     }
 
@@ -851,6 +912,41 @@ export class DuneRenderer3D {
   dispose() {
     for (const fx of this._activeFx) this.fxReg.dispose(this, fx);
     this._activeFx.clear();
+    this.fxReg?.disposeGeos?.();
+    for (const entry of this.entityMeshes.values()) this.entityGroup.remove(entry.group);
+    this.entityMeshes.clear();
+    const tplGeos = new Set();
+    const tplMats = new Set();
+    for (const tpl of this._templates.values()) {
+      tpl.traverse(n => {
+        if (!n.isMesh) return;
+        if (n.geometry) tplGeos.add(n.geometry);
+        const list = Array.isArray(n.material) ? n.material : (n.material ? [n.material] : []);
+        for (const m of list) tplMats.add(m);
+      });
+    }
+    for (const g of tplGeos) g.dispose?.();
+    for (const m of tplMats) m.dispose?.();
+    this._templates.clear();
+    for (const m of this._ringPool) {
+      this.ringGroup.remove(m);
+      m.material?.dispose?.();
+    }
+    this._ringPool.length = 0;
+    for (const m of this._tetherPool) {
+      this.tetherGroup.remove(m);
+      m.material?.dispose?.();
+    }
+    this._tetherPool.length = 0;
+    if (this.thumperMesh) {
+      this.scene.remove(this.thumperMesh);
+      this.thumperMesh.traverse(n => {
+        if (!n.isMesh) return;
+        if (n.geometry && n.geometry !== this._ringGeo) n.geometry.dispose?.();
+        n.material?.dispose?.();
+      });
+      this.thumperMesh = null;
+    }
     disposeWorldFog(this.worldFog);
     this.craterBatch?.dispose?.();
     this.craterTex?.dispose?.();
@@ -859,11 +955,14 @@ export class DuneRenderer3D {
       this.scene.remove(this.terrainMesh);
       this.terrainMesh.geometry.dispose();
       this.terrainMesh.material.dispose();
+      this.terrainMesh = null;
     }
     if (this.spiceMesh) {
       this.scene.remove(this.spiceMesh);
       this.spiceMesh.geometry.dispose();
       this.spiceMesh.material.dispose();
+      this.spiceMesh.dispose?.();
+      this.spiceMesh = null;
     }
     this._ringGeo?.dispose?.();
     this._tetherGeo?.dispose?.();

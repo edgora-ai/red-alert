@@ -208,6 +208,7 @@ function createDunePipeline() {
             w.spice[w.idx(tx, ty)] -= take;
             u.load = (u.load || 0) + take;
             if (w.spice[w.idx(tx, ty)] <= 0) w.tiles[w.idx(tx, ty)] = DUNE_TILES.SAND;
+            w.spiceVersion++;
           } else if (!u.path?.length) {
             const nearest = w.findNearestSpice(u.x, u.y);
             if (nearest) {
@@ -376,6 +377,7 @@ function createDunePipeline() {
           const hasHub = [...w.entities.values()].some(e => !e.dead && e.kind === 'building'
             && e.side === side && DUNE_CAPABILITIES.hasRole(e, 'command_hub'));
           if (!hasHub && !w.winner) {
+            w.eliminated.add(side);
             w.winner = w.sideIds.find(s => s !== side) || null;
             w.bus.emit('match:won', { winner: w.winner, tick: w.tickCount });
           }
@@ -399,6 +401,7 @@ export class DuneWorld {
     this.bgrid = new Int32Array(this.w * this.h).fill(-1);
     this.fog = new Uint8Array(this.w * this.h);
     this.fogVersion = 0;
+    this.spiceVersion = 0;
     this.entities = new Map();
     this.fx = [];
     this.audioEvents = [];
@@ -591,7 +594,35 @@ export class DuneWorld {
   }
 
   stateHash() {
-    return computeWorldHash(this);
+    return computeWorldHash(this, {
+      hashWorldExtra: (w, { mixInt, mixStr }) => {
+        mixInt(Math.round((w.seismic || 0) * 1000));
+        mixInt(w.wormBreaches | 0);
+        if (w.thumper) {
+          mixStr(w.thumper.side || '');
+          mixInt(Math.round(w.thumper.x * 100));
+          mixInt(Math.round(w.thumper.y * 100));
+          mixInt(w.thumper.ttl | 0);
+        } else {
+          mixInt(-1);
+        }
+        if (w.wormTarget) {
+          mixInt(Math.round(w.wormTarget.x * 100));
+          mixInt(Math.round(w.wormTarget.y * 100));
+        } else {
+          mixInt(-1);
+        }
+        for (let i = 0; i < w.spice.length; i++) {
+          if (w.spice[i]) { mixInt(i); mixInt(w.spice[i]); }
+        }
+      },
+      hashEntityExtra: (e, { mixInt, mixStr }) => {
+        mixInt(e.load | 0);
+        mixInt(e.cooldown | 0);
+        mixStr(e.order?.type || '');
+        mixInt(e.targetId ?? -1);
+      },
+    });
   }
 }
 
