@@ -276,7 +276,7 @@ class Layer {
     this.geo?.dispose?.();
     this.mat?.dispose?.();
     this.map?.dispose?.();
-    this.list.length = 0;
+    this.parts.length = 0;
   }
 }
 
