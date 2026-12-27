@@ -77,6 +77,15 @@ export {
   createAudioBusGraph,
 } from './audioMixer.js';
 export {
+  DEFAULT_MINIMAP_FOG_COLORS,
+  paintTileRunLayer,
+  projectClientToWorld,
+  drawViewportQuad,
+  drawFocusPings,
+  drawMinimapBlips,
+  createMinimapCore,
+} from './minimapCore.js';
+export {
   ENGINE_CONTRACTS,
   validateContract,
   assertContract,

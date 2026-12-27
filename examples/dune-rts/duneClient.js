@@ -21,8 +21,10 @@ import {
   createAudioBusGraph,
   renderStructuredManualHtml,
   bindManualTabs,
+  createMinimapCore,
 } from '../../src/engine/simCore.js';
 import {
+  DUNE_TILES,
   createDuneIndicatorRegistry,
   createDuneTetherRegistry,
   createDuneAlertRegistry,
@@ -44,6 +46,13 @@ function escHtml(s) {
 
 const canvas = document.getElementById('duneCanvas');
 const overlay = document.getElementById('duneOverlay');
+const minimapCanvas = document.getElementById('duneMinimap');
+const minimapCtx = minimapCanvas?.getContext?.('2d') || null;
+const DUNE_MINIMAP_COLORS = {
+  [DUNE_TILES.SAND]: '#a87d44',
+  [DUNE_TILES.ROCK]: '#4b5563',
+  [DUNE_TILES.SPICE]: '#d97706',
+};
 
 const indicators = createDuneIndicatorRegistry();
 const tethers = createDuneTetherRegistry();
@@ -108,6 +117,56 @@ renderer3d = new DuneRenderer3D(canvas, overlay, world, {
   tethers,
 });
 renderer3d.revealFog = revealFog;
+
+// L2 Interactive 2D Tactical Minimap (`createMinimapCore` — shared verbatim with Red Alert!)
+const minimapCore = createMinimapCore({
+  canvas: minimapCanvas,
+  worldW: world.w,
+  worldH: world.h,
+  onPan: (wx, wy) => {
+    renderer3d.camCtrl.setTarget(
+      Math.max(4, Math.min(world.w - 4, wx)),
+      Math.max(4, Math.min(world.h - 4, wy)),
+    );
+  },
+  onCommand: (wx, wy, mods) => {
+    if (!selection.size || replayPlayer) return false;
+    world.issueCommand('atreides', { type: 'move', ids: [...selection], x: wx, y: wy, attackMove: mods.shift });
+    return true;
+  },
+});
+
+function renderDuneMinimap() {
+  if (!minimapCtx || !minimapCanvas) return;
+  minimapCore.syncTerrain(world.tiles, DUNE_MINIMAP_COLORS, world.spiceVersion || 0);
+  minimapCore.syncFog(world.fog, revealFog ? 'full' : String(world.fogVersion), { fullReveal: revealFog });
+  minimapCore.drawTerrain(minimapCtx);
+  minimapCore.drawFog(minimapCtx, { fullReveal: revealFog });
+  const blips = [];
+  for (const e of world.entities.values()) {
+    if (e.dead) continue;
+    const vis = revealFog || e.side === 'atreides' || world.fog[world.idx(Math.floor(e.x), Math.floor(e.y))] === 2;
+    if (!vis) continue;
+    blips.push({
+      x: e.x,
+      y: e.y,
+      r: e.kind === 'building' ? 3.2 : 2.1,
+      color: e.side === 'atreides' ? '#38bdf8' : '#f87171',
+      shape: e.kind === 'building' ? 'rect' : 'circle',
+      stroke: selection.has(e.id) ? '#ffffff' : null,
+    });
+  }
+  if (world.thumper) {
+    blips.push({ x: world.thumper.x, y: world.thumper.y, r: 3.0, color: '#fbbf24', shape: 'diamond' });
+  }
+  minimapCore.drawBlips(minimapCtx, blips);
+  const w3 = renderer3d.width || canvas.clientWidth || 1;
+  const h3 = renderer3d.height || canvas.clientHeight || 1;
+  const corners = [[0, 0], [w3, 0], [w3, h3], [0, h3]].map(([px, py]) =>
+    renderer3d.camCtrl.screenToWorld(px, py, w3, h3, { groundY: 0.15 }),
+  );
+  minimapCore.drawViewport(minimapCtx, corners, { strokeStyle: 'rgba(254, 243, 199, 0.88)', lineWidth: 1.2 });
+}
 
 // Wire REAL live L2 EventBus subscribers (cleanly unsubscribed on replay/world switch)
 function attachWorldBus(w) {
@@ -372,6 +431,7 @@ bindAction('btnReplay', () => {
   replayPlayer = createReplayPlayerCore(rp, { createWorld: cfg => createDuneMatch(cfg) });
   world = replayPlayer.world;
   renderer3d.setWorld(world);
+  minimapCore.setWorldSize(world.w, world.h);
   attachWorldBus(world);
   stepper.reset();
   selection.clear();
@@ -421,6 +481,7 @@ function updateCameraKeys(dt) {
 
 function renderWorld(dt = 0.016, forceHud = false) {
   renderer3d.render(dt, { selection, dragBox: dragScreen, paused });
+  renderDuneMinimap();
   hudPanels.updateAll(hudCtx, forceHud ? 0 : frameTick++);
 }
 
@@ -465,6 +526,7 @@ window.addEventListener('beforeunload', () => {
   window.removeEventListener('blur', onBlur);
   window.removeEventListener('resize', onResize);
   for (const off of busUnsubs) off();
+  minimapCore.destroy();
   hudPanels.disposeAll(hudCtx);
   renderer3d?.dispose?.();
   audioGraph?.dispose?.();

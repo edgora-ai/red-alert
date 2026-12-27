@@ -9,6 +9,12 @@ import { SIDE_COLORS } from './models.js';
 import { PING_KINDS } from '../sim/teamplay.js';
 import { getBiome } from './biomePalettes.js';
 import {
+  DEFAULT_MINIMAP_FOG_COLORS,
+  createMinimapCore,
+  drawFocusPings,
+  drawViewportQuad,
+} from '../engine/minimapCore.js';
+import {
   AIR_FLAGSHIPS,
   HERO_BLIPS,
   evaluateMinimapRadarState,
@@ -43,27 +49,7 @@ export {
 };
 
 // 未探索区保留 58% 半透深蓝暗幕，地图山河轮廓在战术小地图上依然可读
-const FOG_COLORS = ['rgba(6,13,22,0.58)', 'rgba(6,13,22,0.28)', null];
-
-function paintLayer(canvas, world, tiles, colors) {
-  const context = canvas.getContext('2d');
-  const scale = canvas.width / world.w;
-  context.clearRect(0, 0, canvas.width, canvas.height);
-  for (let row = 0; row < world.h; row++) {
-    const start = row * world.w;
-    let left = 0;
-    while (left < world.w) {
-      const tile = tiles[start + left];
-      let right = left + 1;
-      while (right < world.w && tiles[start + right] === tile) right++;
-      if (colors[tile]) {
-        context.fillStyle = colors[tile];
-        context.fillRect(left * scale, row * scale, (right - left) * scale, scale);
-      }
-      left = right;
-    }
-  }
-}
+const FOG_COLORS = DEFAULT_MINIMAP_FOG_COLORS;
 
 export class Minimap {
   constructor(canvas, world, camera, game = null) {
@@ -71,75 +57,57 @@ export class Minimap {
     this.ctx = canvas.getContext('2d');
     this.cam = camera;
     this.game = game;
-    this.terrain = document.createElement('canvas');
-    this.fogLayer = document.createElement('canvas');
-    for (const layer of [this.terrain, this.fogLayer]) {
-      layer.width = canvas.width;
-      layer.height = canvas.height;
-    }
-    this.setWorld(world);
-    const toWorld = (e) => {
-      const r = canvas.getBoundingClientRect();
-      return { x: (e.clientX - r.left) / r.width * this.world.w, y: (e.clientY - r.top) / r.height * this.world.h };
-    };
-    const jump = (e) => {
-      const p = toWorld(e);
-      this.cam.x = p.x;
-      this.cam.y = p.y;
+    const jumpTo = (wx, wy) => {
+      this.cam.x = wx;
+      this.cam.y = wy;
       this.game?.renderer?.cancelCameraFocus?.();
       if (this.game) this.game.userCam = true; // 小地图跳转 = 用户接管相机
     };
-    canvas.addEventListener('contextmenu', this._ctx = e => e.preventDefault());
-    canvas.addEventListener('mousedown', this._onMd = e => {
-      const p = toWorld(e);
-      if (e.button === 2) {
-        // 右键小地图 = 直接下命令（移动/攻击/集结），Shift=排队，Ctrl=匀速协同，V221 Alt+右键=快捷攻移
-        if (this.cmdCb) this.cmdCb(p.x, p.y, e.shiftKey, !!(e.ctrlKey || e.metaKey), !!e.altKey);
-        else jump(e);
-        return;
-      }
-      if (e.button !== 0) return;
-      // V79 职业 RTS 小地图左键战术动作：攻移/巡逻/超武/指挥官技瞄准或 Alt+点击打标直接生效，不抢镜头！
-      if (this.leftActionCb && this.leftActionCb(p.x, p.y, {
-        shift: !!e.shiftKey,
-        alt: !!e.altKey,
-        ctrl: !!(e.ctrlKey || e.metaKey),
-      })) {
-        return;
-      }
-      jump(e); this.dragging = true;
-    });
-    canvas.addEventListener('mousemove', this._onMv = e => {
-      if (this.dragging) { jump(e); return; }
-      const p = toWorld(e);
-      if (this.game && (this.game.superTargeting || this.game.powerTarget)) {
-        this.game.mouseTile = { tx: Math.floor(p.x), ty: Math.floor(p.y) };
-      }
-      const tipEl = typeof document !== 'undefined' ? document.getElementById?.('minimapTip') : null;
-      if (tipEl) {
-        const lbl = resolveMinimapHoverLabel(this.world, p.x, p.y, isEn());
-        if (lbl) {
-          tipEl.textContent = lbl;
-          tipEl.hidden = false;
-        } else {
-          tipEl.hidden = true;
+    this.core = createMinimapCore({
+      canvas,
+      worldW: world?.w || 1,
+      worldH: world?.h || 1,
+      fogColors: FOG_COLORS,
+      onPan: jumpTo,
+      onCommand: (wx, wy, mods) => {
+        if (this.cmdCb) {
+          this.cmdCb(wx, wy, mods.shift, mods.ctrl, mods.alt);
+          return true;
         }
-      }
+        return false;
+      },
+      onLeftAction: (wx, wy, mods) => !!(this.leftActionCb && this.leftActionCb(wx, wy, mods)),
+      onHover: (wx, wy) => {
+        if (this.game && (this.game.superTargeting || this.game.powerTarget)) {
+          this.game.mouseTile = { tx: Math.floor(wx), ty: Math.floor(wy) };
+        }
+        const tipEl = typeof document !== 'undefined' ? document.getElementById?.('minimapTip') : null;
+        if (tipEl) {
+          const lbl = resolveMinimapHoverLabel(this.world, wx, wy, isEn());
+          if (lbl) {
+            tipEl.textContent = lbl;
+            tipEl.hidden = false;
+          } else {
+            tipEl.hidden = true;
+          }
+        }
+      },
+      onLeave: () => {
+        const tipEl = typeof document !== 'undefined' ? document.getElementById?.('minimapTip') : null;
+        if (tipEl) tipEl.hidden = true;
+      },
     });
-    canvas.addEventListener('mouseleave', this._onMl = () => {
-      const tipEl = typeof document !== 'undefined' ? document.getElementById?.('minimapTip') : null;
-      if (tipEl) tipEl.hidden = true;
-    });
-    window.addEventListener('mouseup', this._onMup = () => { this.dragging = false; });
+    this.terrain = this.core.terrain;
+    this.fogLayer = this.core.fogLayer;
+    this.setWorld(world);
   }
+
+  get dragging() { return this.core.dragging; }
+  set dragging(v) { this.core.dragging = v; }
 
   // 开局重开：移除监听（旧页签地图的幽灵跳转/命令）
   destroy() {
-    this.cv.removeEventListener('contextmenu', this._ctx);
-    this.cv.removeEventListener('mousedown', this._onMd);
-    this.cv.removeEventListener('mousemove', this._onMv);
-    this.cv.removeEventListener('mouseleave', this._onMl);
-    window.removeEventListener('mouseup', this._onMup);
+    this.core.destroy();
     const tipEl = typeof document !== 'undefined' ? document.getElementById?.('minimapTip') : null;
     if (tipEl) tipEl.hidden = true;
   }
@@ -151,9 +119,9 @@ export class Minimap {
   // 开局重开换绑新世界（地形预渲染重建）
   setWorld(world) {
     this.world = world;
-    this.scale = this.cv.width / world.w;
+    this.core.setWorldSize(world.w, world.h);
+    this.scale = this.core.scaleX;
     this.frame = 0;
-    this.dragging = false;
     this.focusPings = [];
     this.terrainVersion = this.fogVersion = -1;
   }
@@ -175,21 +143,14 @@ export class Minimap {
       this.cv.classList.toggle('aiming', !!(this.game?.superTargeting || this.game?.powerTarget || this.game?.aimCursor));
     }
     const { ctx, world: w, scale: s } = this;
-    if (this.terrainVersion !== w.terrainVersion) {
-      paintLayer(this.terrain, w, w.tiles, getBiome(w.mapType).mini);
-      this.terrainVersion = w.terrainVersion;
-    }
+    this.core.syncTerrain(w.tiles, getBiome(w.mapType).mini, w.terrainVersion);
+    this.terrainVersion = this.core.terrainVersion;
     const fullVis = hasFullVision(w);
     const obsSide = (w.spectating || w.replaying) && w.observerVision && w.sides?.[w.observerVision] ? w.observerVision : null;
     const fogKey = fullVis ? 'full' : (obsSide ? `${obsSide}:${w.tickCount >> 3}` : String(w.fogVersion));
-    if (this.fogVersion !== fogKey) {
-      if (!fullVis) {
-        const fogTiles = obsSide ? getObserverVisionGrid(w, obsSide) : w.fog;
-        paintLayer(this.fogLayer, w, fogTiles, FOG_COLORS);
-      }
-      this.fogVersion = fogKey;
-    }
-    ctx.drawImage(this.terrain, 0, 0);
+    this.core.syncFog(obsSide ? getObserverVisionGrid(w, obsSide) : w.fog, fogKey, { fullReveal: fullVis });
+    this.fogVersion = this.core.fogVersion;
+    this.core.drawTerrain(ctx);
 
     // V223: 经典红警磷光扇形雷达扫描波束（在线雷达站启用 38° 翠青余辉扇扫 + 同心距环；低电/断电显示琥珀红干扰条与离线微标）
     const radarState = evaluateMinimapRadarState(w);
@@ -965,38 +926,15 @@ export class Minimap {
     // V125 镜头跳转定位光环（[Space] / [H] / Alt+1..4 / 双击编队）
     if (this.focusPings?.length) {
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-      this.focusPings = this.focusPings.filter(p => now - p.t0 < 780);
-      if (this.focusPings.length) {
-        ctx.save();
-        for (const p of this.focusPings) {
-          const k = Math.max(0, Math.min(1, (now - p.t0) / 780));
-          const px = p.x * s, py = p.y * s;
-          ctx.strokeStyle = p.color || '#66f2ff';
-          ctx.globalAlpha = (1 - k) * 0.92;
-          ctx.lineWidth = 1.8 - k * 0.8;
-          ctx.beginPath();
-          ctx.arc(px, py, 3 + k * 14, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.arc(px, py, 1.5 + k * 7, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
+      this.focusPings = drawFocusPings(ctx, this.focusPings, s, s, now);
     }
 
     // 视口范围：屏幕四角反投影到地面，画四边形（支持旋转视角）
-    // 真机兜底：渲染器缺失时跳过视口框（小地图地形/实体/警报照常画）
     if (renderer) {
       if (!(renderer.vw > 0 && renderer.vh > 0)) return;
       const pts = [[0, 0], [renderer.vw, 0], [renderer.vw, renderer.vh], [0, renderer.vh]]
         .map(([px, py]) => renderer.screenToTile(px, py));
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      pts.forEach((p, i) => (i ? ctx.lineTo(p.x * s, p.y * s) : ctx.moveTo(p.x * s, p.y * s)));
-      ctx.closePath();
-      ctx.stroke();
+      drawViewportQuad(ctx, pts, s, s);
     }
   }
 }
