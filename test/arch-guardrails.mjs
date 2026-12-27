@@ -31,6 +31,15 @@ import { Particles } from '../src/engine/render3d/particles.js';
 import { RtsCameraController } from '../src/engine/render3d/rtsCamera.js';
 import { GltfAssetCache } from '../src/engine/render3d/gltfAssetCache.js';
 import { createWorldFog, updateWorldFog, applyWorldFog, disposeWorldFog } from '../src/engine/render3d/worldFogShader.js';
+import {
+  hash2,
+  fbm,
+  tileNoise,
+  blurScalarField,
+  sampleBilinearField,
+  sampleHeightGrid,
+  buildNormalTextureFromHeight,
+} from '../src/engine/render3d/terrainHeightfield.js';
 import { createP2pTurnCombiner } from '../src/net/p2pClient.js';
 import {
   computeWorldHash,
@@ -103,7 +112,7 @@ function extractImports(src) {
 
 test('ARCH-1: L1/L2 src/engine/ (recursive) has ZERO Red Alert entity literals & ZERO upward imports into game/app/net layers', () => {
   const engineFiles = walkJs(ENGINE_DIR, { recursive: true });
-  assert.ok(engineFiles.length >= 30, `expected >=30 pure core engine + render3d modules, found ${engineFiles.length}`);
+  assert.ok(engineFiles.length >= 31, `expected >=31 pure core engine + render3d modules, found ${engineFiles.length}`);
 
   const badImports = [
     /\/sim\//,
@@ -147,6 +156,10 @@ test('ARCH-2: Strict orchestrator & universal 2,000-LOC modularity ceiling acros
     'src/render/tacticalUx.js': 860,
     'src/sim/ai.js': 860,
     'src/render/hudBindings.js': 980,
+    'src/render/hudPanels.js': 750,
+    'src/render/tacticalHelpers.js': 820,
+    'src/render/weaponVfx.js': 900,
+    'src/render/worldScenery.js': 960,
     'src/render/minimap.js': 1050,
     'src/render/terrain.js': 920,
   };
@@ -174,7 +187,9 @@ test('ARCH-3: Hardcoded entity .type === ratchet ceilings enforce capability-dri
     'src/render/input.js': 2,
     'src/render/tacticalUx.js': 14,
     'src/render/ui.js': 3,
-    'src/render/hudPanels.js': 36,
+    'src/render/hudPanels.js': 24,
+    'src/render/hudDockPanels.js': 12,
+    'src/render/hudTelemetryPanels.js': 0,
     'src/render/renderer.js': 2,
     'src/render/entitySync.js': 68,
     'src/audio.js': 2,
@@ -259,6 +274,10 @@ test('ARCH-7: Formal System Interface Contracts & Authentic Red Alert L1/L2 Migr
   assert.ok(loaderImports.some(i => i.endsWith('engine/render3d/gltfAssetCache.js')), 'src/render/assetLoader.js must delegate GLB caching to L2 gltfAssetCache.js');
   const terrainImports = extractImports(fs.readFileSync('src/render/terrain.js', 'utf8'));
   assert.ok(terrainImports.some(i => i.endsWith('engine/render3d/worldFogShader.js')), 'src/render/terrain.js must delegate FoW shader to L2 worldFogShader.js');
+  const terrainFieldImports = extractImports(fs.readFileSync('src/render/terrainField.js', 'utf8'));
+  assert.ok(terrainFieldImports.some(i => i.endsWith('engine/render3d/terrainHeightfield.js')), 'src/render/terrainField.js must delegate terrain math/normal synthesis to L2 terrainHeightfield.js');
+  const biomeImports = extractImports(fs.readFileSync('src/render/biomePalettes.js', 'utf8'));
+  assert.ok(biomeImports.some(i => i.endsWith('engine/render3d/terrainHeightfield.js')), 'src/render/biomePalettes.js must delegate noise math to L2 terrainHeightfield.js');
   const audioImports = extractImports(fs.readFileSync('src/audio.js', 'utf8'));
   assert.ok(audioImports.some(i => i.endsWith('engine/audioMixer.js')), 'src/audio.js must delegate bus graph & spatial DSP to L2 audioMixer.js');
 
@@ -480,7 +499,7 @@ test('ARCH-10: Pure L0 Platform (src/platform/), L0/L1 Net (src/net/), L2 3D Too
 
   // 3) Pure L2 3D Render Toolkit
   const r3dFiles = walkJs(ENGINE_RENDER3D_DIR, { recursive: true });
-  assert.ok(r3dFiles.length >= 8, `expected >=8 pure L2 render3d modules, found ${r3dFiles.length}`);
+  assert.ok(r3dFiles.length >= 9, `expected >=9 pure L2 render3d modules, found ${r3dFiles.length}`);
   for (const full of r3dFiles) {
     const src = fs.readFileSync(full, 'utf8');
     for (const imp of extractImports(src)) {
@@ -803,4 +822,22 @@ test('ARCH-11: Behavioral Lifecycle, Teardown, Determinism & Regression Suite (r
   assert.equal(isEntityVisible(obsW, null), false, 'L3 isEntityVisible must guard null safely');
   assert.equal(pickGroupVoiceClass([{ type: 'cheetah' }, { type: 'titan' }]), 'titan', 'L3 pickGroupVoiceClass prioritizes highest-rank unit voice');
   assert.equal(pickGroupVoiceClass([{ type: 'rifle' }, { type: 'vanguard' }]), 'prism', 'L3 pickGroupVoiceClass classifies vanguard as prism');
+
+  // 13) Phase E L2 terrainHeightfield determinism, field smoothing, bilinear height grid & headless normal texture
+  assert.equal(hash2(17, 29, 7), hash2(17, 29, 7), 'hash2 must be 100% deterministic');
+  assert.equal(fbm(3.4, 7.2, 11), fbm(3.4, 7.2, 11), 'fbm must be 100% deterministic');
+  assert.ok(Math.abs(tileNoise(0.0, 0.25, 8, 5) - tileNoise(1.0, 0.25, 8, 5)) < 1e-6, 'tileNoise must wrap seamlessly across U=0/1');
+  const rawField = new Float32Array(16);
+  rawField[5] = 1;
+  const blurred = blurScalarField(rawField, 4, 4, 1);
+  assert.ok(blurred[5] > 0.2 && blurred[5] < 1.0 && blurred[6] > 0, 'blurScalarField must diffuse impulse smoothly');
+  assert.ok(Number.isFinite(sampleBilinearField(blurred, 4, 4, 1.5, 1.5)), 'sampleBilinearField returns finite float');
+  const hGrid = new Float32Array(25);
+  hGrid[12] = 2.0;
+  assert.ok(sampleHeightGrid(hGrid, 5, 5, 0.5, 2, 2, 1.0, 1.0) > 1.9, 'sampleHeightGrid interpolates peak cleanly');
+  const normBuf = new Float32Array(16 * 16).fill(0.5);
+  normBuf[8 * 16 + 8] = 1.0;
+  const normTex = buildNormalTextureFromHeight(THREE, normBuf, 16, 2.5);
+  assert.ok(normTex && normTex.image && normTex.image.width === 16, 'buildNormalTextureFromHeight works headlessly');
+  normTex.dispose();
 });
