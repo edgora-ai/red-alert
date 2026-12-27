@@ -232,9 +232,9 @@ function renderWorld() {
   // 5) Buildings & Units
   for (const e of visibleEntities) {
     const col = DUNE_FACTIONS[e.side]?.color || '#cbd5e1';
-    const specList = indFrame.specsByEntity.get(e.id);
-    if (specList) {
-      for (const { spec } of specList) {
+    const specMap = indFrame.specsByEntity.get(e.id);
+    if (specMap) {
+      for (const spec of Object.values(specMap)) {
         ctx.strokeStyle = spec.color;
         ctx.lineWidth = 2;
         ctx.beginPath();
