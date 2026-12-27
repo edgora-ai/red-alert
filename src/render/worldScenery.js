@@ -10,6 +10,7 @@ import { makeTree, makeTree2, makeGrassTuft, makeReeds, makeBush, makePebbles, m
 import { RiftScene } from './riftScene.js';
 import { hash2 } from './biomePalettes.js';
 import { applyWorldFog } from '../engine/render3d/worldFogShader.js';
+import { optimizeStaticMeshes } from '../engine/render3d/meshOptimizer.js';
 export {
   buildBridges,
   _getBridgePlankGeo,
@@ -62,13 +63,40 @@ export function buildDeco(ren) {
   const inst = (modelOrFn, list, fogOpts = null, trackKeys = false) => {
     if (!list.length) return;
     const model = typeof modelOrFn === 'function' ? modelOrFn() : modelOrFn;
+    // 保留树干与木质分枝独立（skipFirst=true 时不随风摆动），对其余树冠与静态装饰网格做 L2 顶点色合批
+    if (fogOpts?.skipFirst) {
+      let tagged = false;
+      model.traverse(m => {
+        if (!tagged && m.isMesh) {
+          m.name = m.name ? `${m.name}_anim_trunk` : 'anim_trunk';
+          tagged = true;
+        }
+      });
+    }
+    optimizeStaticMeshes(model);
     const meshes = [];
     model.traverse(m => { if (m.isMesh) meshes.push(m); });
+    if (fogOpts?.skipFirst && meshes.length > 1) {
+      const trunkIdx = meshes.findIndex(m => m.name?.includes('anim_trunk'));
+      if (trunkIdx > 0) {
+        const [trunk] = meshes.splice(trunkIdx, 1);
+        meshes.unshift(trunk);
+      }
+    }
     const created = [];
     const locals = [];
     for (let mi = 0; mi < meshes.length; mi++) {
       const src = meshes[mi];
-      const opts = fogOpts && (fogOpts.skipFirst ? mi > 0 : true) ? fogOpts.opts : undefined;
+      const isStaticWood = fogOpts?.skipFirst && (mi === 0 || src.name?.includes('anim_trunk') || src.name?.includes('anim_branch'));
+      let opts = fogOpts && !isStaticWood ? fogOpts.opts : undefined;
+      if (opts?.wind && src.geometry) {
+        // 合并网格将部件位置烘焙进顶点的 position.y：按实际几何底界自动校准 windBase，确保芦苇/灌木/树冠稳固扎根零漂移
+        if (!src.geometry.boundingBox) src.geometry.computeBoundingBox();
+        const minY = src.geometry.boundingBox?.min?.y;
+        if (Number.isFinite(minY)) {
+          opts = { ...opts, windBase: Math.max(opts.windBase ?? 0, minY) };
+        }
+      }
       if (ren.worldFog) applyWorldFog(src.material, ren.worldFog.uniforms, opts);
       const im = new THREE.InstancedMesh(src.geometry, src.material, list.length);
       im.castShadow = true;

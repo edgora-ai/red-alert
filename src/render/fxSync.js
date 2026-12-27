@@ -131,6 +131,7 @@ export function syncFx(ren) {
     } else if (handlePowerAndSuperFx(ren, w, f, a, frozen)) {
       // handled by fxPowersAndSupers subsystem
     }
+    if (f._mesh && f.ttl > 0) ren.meshedFx.add(f);
   }
   // 清理已结束的特效
   for (let i = w.fx.length - 1; i >= 0; i--) {

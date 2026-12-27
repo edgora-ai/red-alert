@@ -15,6 +15,7 @@ import { syncEntityEquipmentAndParticles, syncEntitySelectionAndStack } from './
 import { UNIT_FLY_Y as FLY_Y, TRACKED_UNIT_TYPES as TRACKED } from "../data/entityTraits.js";
 import {
   createEntityRecord,
+  flushHeadlightBatch,
   syncBuildingProdBar,
   syncEntityStealthOverlay,
   syncEntityFocusTargetLock,
@@ -22,6 +23,7 @@ import {
 } from './entityLifecycle.js';
 export {
   upgradeLoadedGlbEntities,
+  disposeHeadlightBatch,
   disposeModel,
   createBuildFx,
   disposeBuildFx,
@@ -53,6 +55,7 @@ export function syncEntities(ren) {
       if (sdef?.inf && !sdef.capture) selHasGarrisonInf = true;
     }
   }
+  const headlightRecs = [];
   for (const e of w.entities.values()) {
     let rec = ren.meshMap.get(e.id);
     if (rec && rec.side !== e.side) {
@@ -61,11 +64,16 @@ export function syncEntities(ren) {
       rec = null;
     }
     const mirageDecoy = isMirageDisguisedTree(w, e);
-    if ((!visibleToPlayer(w, e) && !mirageDecoy) || (e.kind === 'unit' && !ren.unitBatches.inView(e))) {
+    const inView = e.kind === 'unit'
+      ? ren.unitBatches.inView(e)
+      : ren.unitBatches.inFrustumSphere(e.x, 1, e.y, Math.max(e.w || 2, e.h || 2) * 1.5 + 5);
+    if ((!visibleToPlayer(w, e) && !mirageDecoy) || !inView) {
       if (rec) {
         rec.group.visible = false;
         hideEntityOverlays(rec);
         if (rec.buildFx?.group) rec.buildFx.group.visible = false;
+        const rig = ren.constructRigs?.rigs?.get?.(e.id);
+        if (rig?.group) rig.group.visible = false;
         if (rec.statusBadge) rec.statusBadge.visible = false;
         rec.health = rec.hitTime = rec.shownChip = undefined;
       }
@@ -871,9 +879,27 @@ export function syncEntities(ren) {
     // 委托 entityAnimation 子系统：空降/护盾/无人机/炮塔/工业烟气/战损火烟 + 选中环/英雄光环/驻军点/头顶垂直堆叠
     syncEntityEquipmentAndParticles(ren, w, e, rec, ud, dt, groundY, gy, bldOffline, onWater, entitySpecs);
     syncEntitySelectionAndStack(ren, w, e, rec, ud, dt, groundY, now, selHasGarrisonInf);
+    if (rec.bar?.isInstancedBar && rec.bar.visible && ren.healthBarBatch) {
+      const sx = rec.group.scale?.x || 1;
+      const sy = rec.group.scale?.y || 1;
+      ren.healthBarBatch.submit({
+        x: rec.group.position.x,
+        y: rec.group.position.y + rec.bar.position.y * sy,
+        z: rec.group.position.z,
+        w: rec.bar.scale.x * sx,
+        h: rec.bar.scale.y * sy,
+        hp: rec.bar.hp,
+        chip: rec.bar.chip,
+        color: rec.bar.colorHex,
+        segs: rec.bar.segs,
+      });
+    }
+    if (rec.headlight && rec.headlight.visible !== false) headlightRecs.push(rec);
     rec.batch?.submit(rec);
   }
   ren.unitBatches.flush();
+  flushHeadlightBatch(ren, headlightRecs);
+  ren.healthBarBatch?.flush();
 
   // 移除死亡实体（连带释放血条纹理/选中环资源，防长局泄漏）
   for (const [id, rec] of ren.meshMap) {

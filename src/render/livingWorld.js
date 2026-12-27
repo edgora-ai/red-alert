@@ -4,6 +4,7 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { T } from '../config.js';
 import { unitCallsign, unitServiceRecord, pickUnitBark } from '../data/unitIdentity.js';
+import { applyInstanceAlphaHook } from '../engine/render3d/decalBatch.js';
 
 // 1. 单位战术呼号、个人战场履历与情境微语已抽离至纯 L3 `src/data/unitIdentity.js`（零 Three.js 依赖），此处保留再导出以兼容既有调用方
 export { unitCallsign, unitServiceRecord, pickUnitBark };
@@ -198,25 +199,53 @@ export class StartledFlockSystem {
   }
 }
 
-// ================== 5. 3D 抛射黄铜弹壳池（重坦/猎手开炮炮塔侧甩出闪亮弹壳并落地回弹） ==================
+// ================== 5. 3D 抛射黄铜弹壳池（GPU InstancedMesh：48 槽共用 1 次 Draw Call + 1 共享材质） ==================
+
+const _casingColor = new THREE.Color();
 
 export class ShellCasingSystem {
   constructor(scene, maxCasings = 48) {
     this.scene = scene;
     this.pool = [];
-    const geo = new THREE.CylinderGeometry(0.022, 0.026, 0.13, 6);
-    geo.rotateZ(Math.PI / 2);
+    this.geo = new THREE.CylinderGeometry(0.022, 0.026, 0.13, 6);
+    this.geo.rotateZ(Math.PI / 2);
+    this.mat = new THREE.MeshStandardMaterial({
+      color: 0xffffff, metalness: 0.88, roughness: 0.24, emissive: 0x6b3a08, emissiveIntensity: 0.45,
+    });
+    this.inst = new THREE.InstancedMesh(this.geo, this.mat, maxCasings);
+    this.inst.count = 0;
+    this.inst.visible = false;
+    this.inst.frustumCulled = false;
+    this.inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    scene.add(this.inst);
     for (let i = 0; i < maxCasings; i++) {
-      const mat = new THREE.MeshStandardMaterial({
-        color: 0xf2c952, metalness: 0.88, roughness: 0.24, emissive: 0x6b3a08, emissiveIntensity: 0.45,
-        transparent: true, opacity: 1,
-      });
-      const m = new THREE.Mesh(geo, mat);
+      const m = new THREE.Object3D();
       m.visible = false;
-      scene.add(m);
+      m.material = { opacity: 1 };
       this.pool.push({ m, life: 0, maxLife: 1, vx: 0, vy: 0, vz: 0, groundY: 0, bounced: false, spinX: 0, spinZ: 0 });
     }
     this.cursor = 0;
+    this._disposed = false;
+  }
+
+  _sync() {
+    if (this._disposed || !this.inst) return;
+    let n = 0;
+    for (const c of this.pool) {
+      if (!c.m.visible || c.life <= 0) continue;
+      c.m.updateMatrix();
+      this.inst.setMatrixAt(n, c.m.matrix);
+      const fade = c.life < 0.7 ? Math.max(0.15, c.life / 0.7) : 1;
+      _casingColor.setRGB(0.95 * fade, 0.79 * fade, 0.32 * fade);
+      this.inst.setColorAt(n, _casingColor);
+      n++;
+    }
+    this.inst.count = n;
+    this.inst.visible = n > 0;
+    if (n > 0) {
+      this.inst.instanceMatrix.needsUpdate = true;
+      if (this.inst.instanceColor) this.inst.instanceColor.needsUpdate = true;
+    }
   }
 
   eject(x, y, z, dir, scale = 1) {
@@ -226,6 +255,7 @@ export class ShellCasingSystem {
     const sideAng = dir + Math.PI * 0.5 + (Math.random() - 0.5) * 0.45;
     const spd = 1.45 + Math.random() * 0.95;
     c.m.position.set(x, y + 0.58, z);
+    c.baseScale = scale;
     c.m.scale.setScalar(scale);
     c.groundY = y + 0.03;
     c.vx = Math.cos(sideAng) * spd;
@@ -238,12 +268,15 @@ export class ShellCasingSystem {
     c.life = c.maxLife;
     c.m.material.opacity = 1;
     c.m.visible = true;
+    this._sync();
   }
 
   update(dt) {
     if (!(dt > 0)) return;
+    let dirty = false;
     for (const c of this.pool) {
       if (c.life <= 0) continue;
+      dirty = true;
       c.life -= dt;
       if (c.life <= 0) { c.m.visible = false; continue; }
       if (c.m.position.y > c.groundY || c.vy > 0) {
@@ -265,12 +298,30 @@ export class ShellCasingSystem {
           }
         }
       }
-      if (c.life < 0.7) c.m.material.opacity = Math.max(0, c.life / 0.7);
+      if (c.life < 0.7) {
+        c.m.material.opacity = Math.max(0, c.life / 0.7);
+        c.m.scale.setScalar((c.baseScale || 1) * Math.max(0.15, c.m.material.opacity));
+      }
     }
+    if (dirty) this._sync();
   }
 
   reset() {
     for (const c of this.pool) { c.life = 0; c.m.visible = false; }
+    if (this.inst) { this.inst.count = 0; this.inst.visible = false; }
+  }
+
+  dispose() {
+    if (this._disposed) return;
+    this._disposed = true;
+    this.reset();
+    this.scene?.remove?.(this.inst);
+    this.inst?.dispose?.();
+    this.geo?.dispose?.();
+    this.mat?.dispose?.();
+    this.inst = null;
+    this.geo = null;
+    this.mat = null;
   }
 }
 
@@ -307,23 +358,53 @@ export class WaterRippleSystem {
     this.scene = scene;
     this.pool = [];
     this.tex = makeSoftRippleTexture();
-    const geo = new THREE.PlaneGeometry(1.75, 1.75);
-    geo.rotateX(-Math.PI / 2);
+    this.geo = new THREE.PlaneGeometry(1.75, 1.75);
+    this.geo.rotateX(-Math.PI / 2);
+    this.alphaArr = new Float32Array(maxRipples);
+    this.alphaAttr = new THREE.InstancedBufferAttribute(this.alphaArr, 1).setUsage(THREE.DynamicDrawUsage);
+    this.geo.setAttribute('aAlpha', this.alphaAttr);
+    this.mat = new THREE.MeshBasicMaterial({
+      map: this.tex, color: 0xcfe6f0, transparent: true, opacity: 1,
+      depthWrite: false,
+    });
+    applyInstanceAlphaHook(this.mat);
+    this.inst = new THREE.InstancedMesh(this.geo, this.mat, maxRipples);
+    this.inst.renderOrder = 3;
+    this.inst.count = 0;
+    this.inst.visible = false;
+    this.inst.frustumCulled = false;
+    this.inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    scene.add(this.inst);
     for (let i = 0; i < maxRipples; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        map: this.tex, color: 0xcfe6f0, transparent: true, opacity: 0.24,
-        depthWrite: false,
-      });
-      const m = new THREE.Mesh(geo, mat);
-      m.renderOrder = 3;
+      const m = new THREE.Object3D();
       m.visible = false;
-      scene.add(m);
+      m.material = { opacity: 0.24 };
       this.pool.push({ m, life: 0, maxLife: 1, r0: 0.24, r1: 1.25, baseO: 0.28 });
     }
     this.cursor = 0;
+    this._disposed = false;
+  }
+
+  _sync() {
+    if (this._disposed || !this.inst) return;
+    let n = 0;
+    for (const r of this.pool) {
+      if (!r.m.visible || r.life <= 0) continue;
+      r.m.updateMatrix();
+      this.inst.setMatrixAt(n, r.m.matrix);
+      this.alphaArr[n] = Math.max(0, Math.min(1, r.m.material.opacity || 0));
+      n++;
+    }
+    this.inst.count = n;
+    this.inst.visible = n > 0;
+    if (n > 0) {
+      this.inst.instanceMatrix.needsUpdate = true;
+      this.alphaAttr.needsUpdate = true;
+    }
   }
 
   spawn(x, z, r0 = 0.24, r1 = 1.25, life = 1.55, opacity = 0.28) {
+    if (this._disposed) return;
     const r = this.pool[this.cursor];
     this.cursor = (this.cursor + 1) % this.pool.length;
     r.m.position.set(x, -0.195, z);
@@ -332,12 +413,15 @@ export class WaterRippleSystem {
     r.m.scale.setScalar(r0);
     r.m.material.opacity = r.baseO;
     r.m.visible = true;
+    this._sync();
   }
 
   update(dt) {
-    if (!(dt > 0)) return;
+    if (this._disposed || !(dt > 0)) return;
+    let dirty = false;
     for (const r of this.pool) {
       if (r.life <= 0) continue;
+      dirty = true;
       r.life -= dt;
       if (r.life <= 0) { r.m.visible = false; continue; }
       const p = 1 - r.life / r.maxLife;
@@ -345,9 +429,26 @@ export class WaterRippleSystem {
       r.m.scale.setScalar(r.r0 + (r.r1 - r.r0) * ease);
       r.m.material.opacity = r.baseO * Math.sin(Math.min(1, p * 3.5) * Math.PI * 0.5) * (1 - p) * (1 - p);
     }
+    if (dirty) this._sync();
   }
 
   reset() {
     for (const r of this.pool) { r.life = 0; r.m.visible = false; }
+    if (this.inst) { this.inst.count = 0; this.inst.visible = false; }
+  }
+
+  dispose() {
+    if (this._disposed) return;
+    this._disposed = true;
+    this.reset();
+    this.scene?.remove?.(this.inst);
+    this.inst?.dispose?.();
+    this.geo?.dispose?.();
+    this.mat?.dispose?.();
+    this.tex?.dispose?.();
+    this.inst = null;
+    this.geo = null;
+    this.mat = null;
+    this.tex = null;
   }
 }

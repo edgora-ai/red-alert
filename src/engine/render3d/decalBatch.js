@@ -12,7 +12,7 @@ const _up = new THREE.Vector3(0, 1, 0);
 const _col = new THREE.Color();
 const _hiddenMat = new THREE.Matrix4().makeScale(0, 0, 0);
 
-function applyStandaloneInstanceAlpha(material) {
+export function applyInstanceAlphaHook(material) {
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aAlpha;\nvarying float vInstanceAlpha;')
@@ -23,6 +23,8 @@ function applyStandaloneInstanceAlpha(material) {
   };
   material.customProgramCacheKey = () => 'decal-instance-alpha-only';
 }
+
+const applyStandaloneInstanceAlpha = applyInstanceAlphaHook;
 
 export class GroundDecalBatch {
   constructor(scene, {

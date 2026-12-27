@@ -8,6 +8,7 @@ import { makeDeer, makeSwan, makeCrew, makeSnowPine, makeWillow } from './models
 import { visibleToPlayer } from '../sim/visibility.js';
 import { isEn } from '../i18n/i18n.js';
 import { WildlifeActor, BaseCrewActor } from './livingActors.js';
+import { optimizeStaticMeshes } from '../engine/render3d/meshOptimizer.js';
 
 export const TIME_PRESETS = {
   dawn: {
@@ -410,6 +411,7 @@ export class ScenicWorld {
     // 更新所有已存在载具的车灯亮度（暮色/夜战/雷雨自动加亮探照灯！）
     const hlAlpha = Math.min(0.68, tp.headlightAlpha + (this.weather === 'rain' ? 0.14 : 0));
     r._headlightAlpha = hlAlpha;
+    if (r._headlightBatchMat) r._headlightBatchMat.opacity = hlAlpha;
     for (const rec of r.meshMap?.values() ?? []) {
       if (rec.headlight?.material) rec.headlight.material.opacity = hlAlpha;
     }
@@ -504,9 +506,11 @@ export class ScenicWorld {
         snowSide.scale.set(1.15, 0.35, 0.62);
         snowSide.position.set(1.18, 2.36, -1.08);
         g.add(snowPeak, snowSide);
-        // 崖顶积雪寒松清晰矗立于雪峰两侧 + 瀑畔垂柳拂水（V201: 全部绑定世界战争迷雾着色器）
+        // 崖顶积雪寒松清晰矗立于雪峰两侧 + 瀑畔垂柳拂水（先 L2 顶点色合批再绑定世界战争迷雾着色器）
         const fogTree = tree => {
-          if (!this.fogUniforms || !tree) return tree;
+          if (!tree) return tree;
+          optimizeStaticMeshes(tree);
+          if (!this.fogUniforms) return tree;
           tree.traverse(m => {
             if (!m.isMesh) return;
             const mats = Array.isArray(m.material) ? m.material : (m.material ? [m.material] : []);
@@ -551,6 +555,7 @@ export class ScenicWorld {
       pool.renderOrder = 3;
 
       g.add(sheetMain, sheetVeil, pool);
+      optimizeStaticMeshes(g);
       this.group.add(g);
       this.waterfalls.push({ g, x: s.x, z: s.z + 1.05, fallMat, poolMat });
     }
@@ -782,7 +787,7 @@ export class ScenicWorld {
           for (let m = 0; m < 3; m++) {
             const dx = tx + 0.5 + (m - 1) * 1.1, dz = ty + 0.5 + (m % 2) * 0.9;
             if (!w.inBounds(Math.floor(dx), Math.floor(dz)) || w.tileAt(Math.floor(dx), Math.floor(dz)) !== T.GRASS) continue;
-            const mesh = makeDeer(m === 0);
+            const mesh = optimizeStaticMeshes(makeDeer(m === 0));
             const sc = m === 0 ? 1.15 : 0.95;
             mesh.scale.setScalar(sc);
             mesh.position.set(dx, heightAt(dx, dz), dz);
@@ -815,7 +820,7 @@ export class ScenicWorld {
     for (let i = 0; i < waterPools.length; i++) {
       const [wx, wz] = waterPools[i];
       if (!w.inBounds(Math.floor(wx), Math.floor(wz)) || w.tileAt(Math.floor(wx), Math.floor(wz)) !== T.WATER) continue;
-      const mesh = makeSwan();
+      const mesh = optimizeStaticMeshes(makeSwan());
       mesh.scale.setScalar(1.22);
       mesh.position.set(wx, -0.205, wz);
       this.group.add(mesh);
@@ -829,7 +834,7 @@ export class ScenicWorld {
       if (!w.inBounds(Math.floor(x1), Math.floor(z1))) return;
       const t0 = w.tileAt(Math.floor(x1), Math.floor(z1));
       if (t0 !== T.GRASS && t0 !== T.HIGH) return;
-      const mesh = makeCrew(role);
+      const mesh = optimizeStaticMeshes(makeCrew(role));
       mesh.scale.setScalar(1.38);
       mesh.position.set(x1, heightAt(x1, z1), z1);
       this.group.add(mesh);

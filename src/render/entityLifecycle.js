@@ -15,6 +15,52 @@ import { BUILDING_TOP_Y as TOP_Y, UNIT_FLY_Y as FLY_Y, TRACKED_UNIT_TYPES as TRA
 import { disposeObject3D } from '../engine/render3d/sceneDisposal.js';
 import { cloneInstanceMaterial } from '../engine/render3d/gltfAssetCache.js';
 
+const _hlLocal = new THREE.Matrix4(), _hlWorld = new THREE.Matrix4(), _hlTrans = new THREE.Matrix4();
+const _hlRotX = new THREE.Matrix4().makeRotationX(-Math.PI / 2), _hlColor = new THREE.Color();
+
+function ensureHeadlightBatchMat(ren) {
+  if (!ren._headlightBatchMat && ren.headlightTex) {
+    ren._headlightBatchMat = new THREE.MeshBasicMaterial({
+      map: ren.headlightTex, color: 0xffffff, transparent: true,
+      opacity: ren._headlightAlpha ?? 0.24, blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+  }
+  return ren._headlightBatchMat || null;
+}
+
+export function flushHeadlightBatch(ren, records) {
+  const count = records ? records.length : 0;
+  if (!count || !ren.headlightGeo || !ren.headlightTex) {
+    if (ren.headlightBatch) { ren.headlightBatch.count = 0; ren.headlightBatch.visible = false; }
+    return;
+  }
+  const mat = ensureHeadlightBatchMat(ren);
+  if (!mat) return;
+  if (ren._headlightAlpha != null) mat.opacity = ren._headlightAlpha;
+  if (!ren.headlightBatch || count > (ren.headlightBatch.instanceMatrix?.count ?? 0)) {
+    if (ren.headlightBatch) { ren.scene.remove(ren.headlightBatch); ren.headlightBatch.dispose(); }
+    const inst = new THREE.InstancedMesh(ren.headlightGeo, mat, Math.max(16, THREE.MathUtils.ceilPowerOfTwo(count)));
+    inst.renderOrder = 4; inst.frustumCulled = false; inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    ren.scene.add(inst);
+    ren.headlightBatch = inst;
+  }
+  const inst = ren.headlightBatch;
+  for (let i = 0; i < count; i++) {
+    const rec = records[i], hl = rec.headlight;
+    rec.group.updateMatrixWorld();
+    _hlLocal.multiplyMatrices(_hlTrans.makeTranslation(hl.lead, 0.042, 0), _hlRotX);
+    inst.setMatrixAt(i, _hlWorld.multiplyMatrices(rec.group.matrixWorld, _hlLocal));
+    inst.setColorAt(i, _hlColor.setHex(hl.colorHex));
+  }
+  inst.count = count; inst.visible = true; inst.instanceMatrix.needsUpdate = true;
+  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+}
+
+export function disposeHeadlightBatch(ren, { keepMaterial = false } = {}) {
+  if (ren.headlightBatch) { ren.scene?.remove?.(ren.headlightBatch); ren.headlightBatch.dispose?.(); ren.headlightBatch = null; }
+  if (!keepMaterial && ren._headlightBatchMat) { ren._headlightBatchMat.dispose?.(); ren._headlightBatchMat = null; }
+}
+
 export function createEntityRecord(ren, w, e, now) {
   const paint = w.paint(e.side);
   const model = e.kind === 'unit' ? ren.unitBatches.create(e.type, paint) : { group: optimizeStaticMeshes(buildBuildingModel(e.type, paint)) };
@@ -33,23 +79,17 @@ export function createEntityRecord(ren, w, e, now) {
   ren.scene.add(group);
   ren.meshMap.set(e.id, rec);
   ren.livingActors?.bindEntity(e, rec);
-  // 重型地面载具战术前车灯投影束（增强行军与推进立体氛围，隐身幻影自动关闭）
+  // 重型地面载具战术前车灯投影束（GPU InstancedMesh 合批：全图全部履带载具共用 1 次 Draw Call + 1 共享材质）
   if (e.kind === 'unit' && TRACKED.has(e.type) && e.type !== 'mirage' && ren.headlightTex && ren.headlightGeo) {
     const isFoe = w.sides[e.side]?.faction === 'enemy';
-    const beam = new THREE.Mesh(
-      ren.headlightGeo,
-      new THREE.MeshBasicMaterial({
-        map: ren.headlightTex,
-        color: e.type === 'harvester' ? 0xffe49c : isFoe ? 0xffb078 : 0xd8f4ff,
-        transparent: true, opacity: ren._headlightAlpha ?? 0.24, blending: THREE.AdditiveBlending, depthWrite: false,
-      }),
-    );
-    beam.rotation.x = -Math.PI / 2;
     const lead = (e.type === 'apoc' || e.type === 'mcv' || e.type === 'harvester') ? 1.52 : 1.24;
-    beam.position.set(lead, 0.042, 0);
-    beam.renderOrder = 4;
-    group.add(beam);
-    rec.headlight = beam;
+    const colorHex = e.type === 'harvester' ? 0xffe49c : isFoe ? 0xffb078 : 0xd8f4ff;
+    rec.headlight = {
+      lead,
+      colorHex,
+      material: ensureHeadlightBatchMat(ren),
+      visible: true,
+    };
   }
   // 雷达站顶部全息扫描光锥（径向羽化+距离刻度微弧，缓慢旋转横扫，强化军事基地科技感）
   if (e.kind === 'building' && e.type === 'radar' && group.userData?.spin?.obj) {
@@ -379,7 +419,7 @@ export function upgradeLoadedGlbEntities(ren) {
   }
   if (!batchedUpgraded && ren.unitBatches?.batches?.size) {
     for (const [key, batch] of ren.unitBatches.batches) {
-      if (batch?.template?.userData?.glbAsset) continue;
+      if (batch?.rootUserData?.glbAsset || batch?.template?.userData?.glbAsset) continue;
       const type = key.split(':')[1];
       if (type && hasLoadedModel('units', type)) {
         batchedUpgraded = true;

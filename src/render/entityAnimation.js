@@ -196,7 +196,7 @@ export function syncEntityEquipmentAndParticles(ren, w, e, rec, ud, dt, groundY,
     rec.ctrlRing.scale.setScalar(0.98 + p * 0.045);
   }
   if (ud.prism) ud.prism.rotation.y += dt * 2;
-  if (e.cooldown !== undefined) {
+  if (e.cooldown !== undefined && !rec.batch) {
     const glowMesh = ud.prism || ud.orb;
     if (glowMesh) {
       const base = (glowMesh.userData.baseI ??= glowMesh.material.emissiveIntensity);

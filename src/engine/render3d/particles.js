@@ -2,6 +2,7 @@
 // + 序列帧火球、冲击波环与焦土贴花对象池。所有纹理由 Canvas 程序生成，离线可用。
 
 import * as THREE from '../../../vendor/three.module.min.js';
+import { applyInstanceAlphaHook } from './decalBatch.js';
 
 function fallbackTex() {
   const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
@@ -280,6 +281,8 @@ class Layer {
   }
 }
 
+const _ringInstColor = new THREE.Color();
+
 export class Particles {
   // budget：粒子总预算系数（?lowfx 弱机降档），环境粒子（尘/烟迹/烟囱）按比例抽稀
   constructor(scene, budget = 1) {
@@ -290,35 +293,51 @@ export class Particles {
     this.sparks = new Layer(scene, Math.max(260, Math.round(1400 * budget)), THREE.AdditiveBlending, sparkStarTex(), 9);
     this.smoke = new Layer(scene, Math.max(200, Math.round(1250 * budget)), THREE.NormalBlending, smokeCloudTex(), 7);
     this.layers = [this.add, this.sparks, this.smoke];
+    // GPU InstancedMesh 焦土贴花池（40 槽共用 1 次 Draw Call + 逐实例平滑透明度衰减）
     this.decalTex = scorchTex();
     this.decalGeo = new THREE.CircleGeometry(1, 22);
+    this.decalAlphaArr = new Float32Array(40);
+    this.decalAlphaAttr = new THREE.InstancedBufferAttribute(this.decalAlphaArr, 1).setUsage(THREE.DynamicDrawUsage);
+    this.decalGeo.setAttribute('aAlpha', this.decalAlphaAttr);
+    this.decalMat = new THREE.MeshBasicMaterial({ map: this.decalTex, transparent: true, depthWrite: false, opacity: 1 });
+    applyInstanceAlphaHook(this.decalMat);
+    this.decalInst = new THREE.InstancedMesh(this.decalGeo, this.decalMat, 40);
+    this.decalInst.renderOrder = 2;
+    this.decalInst.count = 0;
+    this.decalInst.visible = false;
+    this.decalInst.frustumCulled = false;
+    this.decalInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    scene.add(this.decalInst);
     this.decals = [];
     this.decalI = 0;
     for (let i = 0; i < 40; i++) {
-      const m = new THREE.Mesh(
-        this.decalGeo,
-        new THREE.MeshBasicMaterial({ map: this.decalTex, transparent: true, depthWrite: false, opacity: 0 }),
-      );
+      const m = new THREE.Object3D();
       m.rotation.x = -Math.PI / 2;
-      m.renderOrder = 2;
       m.position.y = 0.015 + (i % 10) * 0.001;
       m.visible = false;
-      scene.add(m);
-      this.decals.push({ m, ttl: 0, max: 1 });
+      m.material = { opacity: 0 };
+      this.decals.push({ m, ttl: 0, max: 1, baseR: 1 });
     }
+    // GPU InstancedMesh 冲击波环池（20 槽共用 1 次 Draw Call + 1 材质，加法混合下 RGB 乘以 alpha 数学等价）
     this.ringTex = shockwaveTex();
     this.ringGeo = new THREE.PlaneGeometry(2, 2);
+    this.ringMat = new THREE.MeshBasicMaterial({
+      map: this.ringTex, color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, opacity: 1,
+    });
+    this.ringInst = new THREE.InstancedMesh(this.ringGeo, this.ringMat, 20);
+    this.ringInst.renderOrder = 9;
+    this.ringInst.count = 0;
+    this.ringInst.visible = false;
+    this.ringInst.frustumCulled = false;
+    this.ringInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    scene.add(this.ringInst);
     this.rings = [];
     this.ringI = 0;
     for (let i = 0; i < 20; i++) {
-      const m = new THREE.Mesh(
-        this.ringGeo,
-        new THREE.MeshBasicMaterial({ map: this.ringTex, color: 0xffc890, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, opacity: 0 }),
-      );
+      const m = new THREE.Object3D();
       m.rotation.x = -Math.PI / 2;
-      m.renderOrder = 9;
       m.visible = false;
-      scene.add(m);
+      m.material = { color: new THREE.Color(0xffc890), opacity: 0 };
       this.rings.push({ m, ttl: 0, max: 1, r0: 0.3, r1: 2 });
     }
     // 爆炸序列帧精灵池（图集 UV 按帧切换，广告牌朝向相机）
@@ -374,7 +393,48 @@ export class Particles {
     for (const pool of [this.rings, this.decals, this.sprites]) {
       for (const entry of pool) entry.m.visible = false;
     }
+    if (this.ringInst) { this.ringInst.count = 0; this.ringInst.visible = false; }
+    if (this.decalInst) { this.decalInst.count = 0; this.decalInst.visible = false; }
     this.ringI = this.decalI = this.spriteI = 0;
+  }
+
+  _syncRingsInst() {
+    if (!this.ringInst) return;
+    let n = 0;
+    for (const r of this.rings) {
+      if (!r.m.visible) continue;
+      r.m.updateMatrix();
+      this.ringInst.setMatrixAt(n, r.m.matrix);
+      const a = Math.max(0, r.m.material.opacity ?? 0.72);
+      const c = r.m.material.color;
+      _ringInstColor.setRGB(c.r * a, c.g * a, c.b * a);
+      this.ringInst.setColorAt(n, _ringInstColor);
+      n++;
+    }
+    this.ringInst.count = n;
+    this.ringInst.visible = n > 0;
+    if (n > 0) {
+      this.ringInst.instanceMatrix.needsUpdate = true;
+      if (this.ringInst.instanceColor) this.ringInst.instanceColor.needsUpdate = true;
+    }
+  }
+
+  _syncDecalsInst() {
+    if (!this.decalInst) return;
+    let n = 0;
+    for (const d of this.decals) {
+      if (!d.m.visible) continue;
+      d.m.updateMatrix();
+      this.decalInst.setMatrixAt(n, d.m.matrix);
+      this.decalAlphaArr[n] = Math.max(0, d.m.material.opacity ?? 0.85);
+      n++;
+    }
+    this.decalInst.count = n;
+    this.decalInst.visible = n > 0;
+    if (n > 0) {
+      this.decalInst.instanceMatrix.needsUpdate = true;
+      this.decalAlphaAttr.needsUpdate = true;
+    }
   }
 
   setCamera(cam3) { this.cam = cam3; }
@@ -422,21 +482,26 @@ export class Particles {
   ring(x, z, r0, r1, color, life = 0.45) {
     const r = this.rings[this.ringI++ % this.rings.length];
     r.m.position.set(x, this.groundY(x, z) + 0.065, z);
+    r.m.scale.setScalar(r0);
     r.m.material.color.setHex(color);
+    r.m.material.opacity = 0.72;
     r.r0 = r0; r.r1 = r1;
     r.ttl = r.max = life;
     r.m.visible = true;
+    this._syncRingsInst();
   }
 
   scorch(x, z, r) {
     const d = this.decals[this.decalI++ % this.decals.length];
     const baseOff = d.baseY ?? (d.baseY = d.m.position.y);
     d.m.position.set(x, this.groundY(x, z) + baseOff, z);
+    d.baseR = r;
     d.m.scale.setScalar(r);
     d.m.rotation.z = Math.random() * Math.PI * 2;
     d.m.material.opacity = 0.85;
     d.ttl = d.max = 40 + Math.random() * 15;
     d.m.visible = true;
+    this._syncDecalsInst();
   }
 
   // ---------- 商业级 5 层复合战斗预设 ----------
@@ -728,39 +793,53 @@ export class Particles {
       }
       layer.lastN = n;
     }
-    // 冲击波环（羽化渐变渐隐）
+    // 冲击波环（羽化渐变渐隐，同步 GPU InstancedMesh）
+    let ringsDirty = false;
     for (const r of this.rings) {
       if (!r.m.visible) continue;
+      ringsDirty = true;
       if ((r.ttl -= dt) <= 0) { r.m.visible = false; continue; }
       const k = 1 - r.ttl / r.max;
       r.m.scale.setScalar(r.r0 + (r.r1 - r.r0) * k);
       r.m.material.opacity = (1 - k) * (1 - k * 0.45) * 0.72;
     }
-    // 焦土贴花
+    if (ringsDirty) this._syncRingsInst();
+    // 焦土贴花（逐实例透明度平滑淡出）
+    let decalsDirty = false;
     for (const d of this.decals) {
       if (!d.m.visible) continue;
-      if ((d.ttl -= dt) <= 0) { d.m.visible = false; continue; }
-      if (d.ttl < 8) d.m.material.opacity = 0.85 * d.ttl / 8;
+      if ((d.ttl -= dt) <= 0) { d.m.visible = false; decalsDirty = true; continue; }
+      if (d.ttl < 8) {
+        d.m.material.opacity = 0.85 * (d.ttl / 8);
+        decalsDirty = true;
+      }
     }
+    if (decalsDirty) this._syncDecalsInst();
   }
 
   dispose() {
     for (const layer of this.layers || []) layer?.dispose?.();
     this.layers = [];
     this.add = this.sparks = this.smoke = null;
-    for (const d of this.decals || []) {
-      this.scene?.remove?.(d.m);
-      d.m?.material?.dispose?.();
+    if (this.decalInst) {
+      this.scene?.remove?.(this.decalInst);
+      this.decalInst.dispose?.();
+      this.decalInst = null;
     }
+    this.decalMat?.dispose?.();
+    this.decalMat = null;
     this.decals = [];
     this.decalGeo?.dispose?.();
     this.decalGeo = null;
     this.decalTex?.dispose?.();
     this.decalTex = null;
-    for (const r of this.rings || []) {
-      this.scene?.remove?.(r.m);
-      r.m?.material?.dispose?.();
+    if (this.ringInst) {
+      this.scene?.remove?.(this.ringInst);
+      this.ringInst.dispose?.();
+      this.ringInst = null;
     }
+    this.ringMat?.dispose?.();
+    this.ringMat = null;
     this.rings = [];
     this.ringGeo?.dispose?.();
     this.ringGeo = null;

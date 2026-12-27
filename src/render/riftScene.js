@@ -176,7 +176,7 @@ export function syncRiftBar(rec, e, selected, time, zoom, enemy) {
     rec.health = 1;
     return;
   }
-  if (!rec.bar) {
+  if (!rec.bar || rec.bar.isInstancedBar) {
     const cv = document.createElement('canvas');
     cv.width = pilot ? 132 : 64; cv.height = pilot ? 14 : 10;
     const tex = new THREE.CanvasTexture(cv);

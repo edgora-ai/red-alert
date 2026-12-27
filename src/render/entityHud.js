@@ -12,6 +12,33 @@ import { unitInCraterCover } from '../sim/terrainOps.js';
 import { cargoUsed } from '../sim/garrison.js';
 import { hasFullVision } from '../sim/visibility.js';
 
+const _sharedChevTex = new Map();
+function getSharedChevTexture(lvl) {
+  const key = Math.min(3, Math.max(1, lvl | 0));
+  if (_sharedChevTex.has(key)) return _sharedChevTex.get(key);
+  if (typeof document === 'undefined') return null;
+  const cv = document.createElement('canvas');
+  cv.width = 30; cv.height = 16;
+  const c = cv.getContext('2d');
+  c.fillStyle = 'rgba(8,10,12,0.66)';
+  c.fillRect(1, 1, 28, 14);
+  c.strokeStyle = '#ffc94d';
+  c.lineWidth = 2;
+  for (let i = 0; i < key; i++) {
+    const cx = 8 + i * 7;
+    c.beginPath();
+    c.moveTo(cx - 3, 10);
+    c.lineTo(cx, 5);
+    c.lineTo(cx + 3, 10);
+    c.stroke();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.shared = true;
+  _sharedChevTex.set(key, tex);
+  return tex;
+}
+
 // V85+V139 3D 生产建筑头顶实时产线进度计算（己方/友军/全图观战与回放可见，支持 [V] 分阵营视野过滤，零 DOM 依赖）
 export function computeBuildingProdHud(world, e) {
   if (!world || !e || e.dead || e.kind !== 'building' || !e.queue?.length) return null;
@@ -133,10 +160,50 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
     const zoom = Math.min(1.8, Math.max(1, (renderer.viewCam?.dist ?? renderer.cam.dist) * 26 / renderer.vh));
     syncRiftBar(rec, e, sel, renderer.animTime, zoom, !w.observing && w.hostile(w.localSide, e.side));
   } else if (e.hp < e.maxHp - 0.5 || sel || showShield || showCargo || hasTacticalStatus) {
-    if (typeof document !== 'undefined') {
-      const heavyBar = e.kind === 'building' || e.maxHp >= 550;
-      const dualBar = hasShield || hasCargoBar;
+    const heavyBar = e.kind === 'building' || e.maxHp >= 550;
+    const dualBar = hasShield || hasCargoBar;
+    const useInstancedBar = !!renderer.healthBarBatch && !dualBar && !ud.airframe;
+    if (useInstancedBar) {
+      const hp = Math.max(0, e.hp / e.maxHp);
+      if (rec.health !== undefined && hp < rec.health) {
+        rec.chip = Math.max(rec.health, rec.shownChip ?? hp);
+        rec.hitTime = renderer.animTime;
+      }
+      rec.health = hp;
+      const elapsed = renderer.animTime - (rec.hitTime ?? -1);
+      rec.shownChip = elapsed < 0.52 ? hp + Math.max(0, (rec.chip ?? hp) - hp) * Math.min(1, (0.52 - elapsed) / 0.38) : hp;
+      const barW = e.kind === 'building' ? Math.min(2.4, Math.max(1.25, (e.w || 2) * 0.62)) : (heavyBar ? 1.24 : 0.96);
+      const barH = e.kind === 'building' ? 0.17 : 0.135;
+      if (rec.bar && !rec.bar.isInstancedBar) {
+        rec.group.remove(rec.bar);
+        rec.bar.material?.dispose?.();
+        rec.barTex?.dispose?.();
+        rec.barCv = null;
+        rec.barTex = null;
+        rec.bar = null;
+      }
       if (!rec.bar) {
+        rec.bar = {
+          isInstancedBar: true,
+          visible: true,
+          position: { x: 0, y: rec.topY + 0.32, z: 0 },
+          scale: { x: barW, y: barH },
+          hp,
+          chip: rec.shownChip,
+          colorHex: '#4da3ff',
+          segs: heavyBar ? (e.kind === 'building' ? 5 : 4) : 1,
+        };
+      }
+      rec.bar.visible = true;
+      rec.bar.position.y = rec.topY + 0.32;
+      rec.bar.scale.x = barW;
+      rec.bar.scale.y = barH;
+      rec.bar.hp = hp;
+      rec.bar.chip = rec.shownChip;
+      rec.bar.colorHex = hp > 0.32 ? SIDE_COLORS[rec.paint] : hp > 0.18 ? '#ffbe4d' : '#ff5a52';
+      rec.bar.segs = heavyBar ? (e.kind === 'building' ? 5 : 4) : 1;
+    } else if (typeof document !== 'undefined') {
+      if (!rec.bar || rec.bar.isInstancedBar) {
         const cv = document.createElement('canvas');
         cv.width = heavyBar ? 96 : 64;
         cv.height = dualBar ? 18 : heavyBar ? 12 : 10;
@@ -148,13 +215,13 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
         else sp.scale.set(heavyBar ? 1.24 : 0.96, dualBar ? 0.23 : 0.135, 1);
         sp.renderOrder = 20;
         rec.bar = sp; rec.barCv = cv; rec.barTex = tex;
-        rec.health = 1;
+        rec.lastHp = rec.lastChip = rec.lastSh = rec.lastCargo = -1;
         rec.group.add(sp);
       }
       const hp = Math.max(0, e.hp / e.maxHp);
       const sh = hasShield ? Math.max(0, (e.shield || 0) / e.maxShield) : 0;
-      if (hp < (rec.health ?? 1)) {
-        rec.chip = Math.max(rec.health ?? 1, rec.shownChip ?? hp);
+      if (rec.health !== undefined && hp < rec.health) {
+        rec.chip = Math.max(rec.health, rec.shownChip ?? hp);
         rec.hitTime = renderer.animTime;
       }
       rec.health = hp;
@@ -216,31 +283,16 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
     if (typeof document !== 'undefined') {
       if (rec.lastLevel !== lvl) {
         rec.lastLevel = lvl;
-        if (!rec.chev) {
-          const cv = document.createElement('canvas');
-          cv.width = 30; cv.height = 16;
-          rec.chevCv = cv;
-          rec.chevTex = new THREE.CanvasTexture(cv);
-          rec.chev = new THREE.Sprite(new THREE.SpriteMaterial({ map: rec.chevTex, depthTest: false }));
+        const chevTex = getSharedChevTexture(lvl);
+        if (!rec.chev && chevTex) {
+          rec.chev = new THREE.Sprite(new THREE.SpriteMaterial({ map: chevTex, depthTest: false }));
           rec.chev.scale.set(0.42, 0.22, 1);
           rec.chev.renderOrder = 20;
           rec.group.add(rec.chev);
+        } else if (rec.chev && chevTex && rec.chev.material) {
+          rec.chev.material.map = chevTex;
+          rec.chev.material.needsUpdate = true;
         }
-        const c = rec.chevCv.getContext('2d');
-        c.clearRect(0, 0, 30, 16);
-        c.fillStyle = 'rgba(8,10,12,0.66)';
-        c.fillRect(1, 1, 28, 14);
-        c.strokeStyle = '#ffc94d';
-        c.lineWidth = 2;
-        for (let i = 0; i < Math.min(3, lvl); i++) {
-          const cx = 8 + i * 7;
-          c.beginPath();
-          c.moveTo(cx - 3, 10);
-          c.lineTo(cx, 5);
-          c.lineTo(cx + 3, 10);
-          c.stroke();
-        }
-        rec.chevTex.needsUpdate = true;
       }
       rec.chev.position.y = rec.topY + (ud.airframe ? 1.9 : w.rift ? 0.73 : 0.52);
       rec.chev.visible = true;
