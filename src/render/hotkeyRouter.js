@@ -119,8 +119,8 @@ export function onKey(inp, e, down) {
       inp.game.userPlay = true;
       inp.world.issueCommand(inp.world.localSide, {
         type: 'doctrineProtocol',
-        x: pt ? pt.x + 0.5 : null,
-        y: pt ? pt.y + 0.5 : null,
+        x: pt ? (pt.tx ?? pt.x) + 0.5 : null,
+        y: pt ? (pt.ty ?? pt.y) + 0.5 : null,
       });
       e.preventDefault?.();
       return;
@@ -357,10 +357,10 @@ export function onKey(inp, e, down) {
           inp.updateCursorState();
           return;
         }
-        case 'tabBuildings': document.querySelector('.tab[data-tab="buildings"]')?.click(); inp.updateCursorState(); return;
-        case 'tabInfantry': document.querySelector('.tab[data-tab="infantry"]')?.click(); inp.updateCursorState(); return;
-        case 'tabVehicles': document.querySelector('.tab[data-tab="vehicles"]')?.click(); inp.updateCursorState(); return;
-        case 'tabTech': document.querySelector('.tab[data-tab="tech"]')?.click(); inp.updateCursorState(); return;
+        case 'tabBuildings': if (typeof document !== 'undefined') document.querySelector('.tab[data-tab="buildings"]')?.click(); inp.updateCursorState(); return;
+        case 'tabInfantry': if (typeof document !== 'undefined') document.querySelector('.tab[data-tab="infantry"]')?.click(); inp.updateCursorState(); return;
+        case 'tabVehicles': if (typeof document !== 'undefined') document.querySelector('.tab[data-tab="vehicles"]')?.click(); inp.updateCursorState(); return;
+        case 'tabTech': if (typeof document !== 'undefined') document.querySelector('.tab[data-tab="tech"]')?.click(); inp.updateCursorState(); return;
         case 'sell': {
           const selBlds = inp.selectedBuildings().filter(b => !BUILDINGS[b.type]?.neutral);
           if (selBlds.length === 1) {
@@ -488,8 +488,8 @@ export function onKey(inp, e, down) {
       case '-': case '_': if (!inp.game.isLan) inp.game.speedIdx = Math.max(0, inp.game.speedIdx - 1); break;
       case 'f1': // P2-10 游戏内帮助面板（进阶操作教学常驻游戏内）
         inp.game.toggleTechTree?.(false);
-        document.getElementById('helpPanel')?.classList.toggle('hidden');
-        e.preventDefault();
+        if (typeof document !== 'undefined') document.getElementById('helpPanel')?.classList.toggle('hidden');
+        e.preventDefault?.();
         break;
       case 'f6': { // V95/V199 交互式阵营科技树面板：若科技树已打开则优先关闭，绝不隔着弹窗静默锁定战术抉择
         const techEl = typeof document !== 'undefined' ? document.getElementById('techTreePanel') : null;
@@ -505,7 +505,7 @@ export function onKey(inp, e, down) {
           w.issueCommand(w.localSide, { type: 'pickChoice', id: opts[1].id });
           break;
         }
-        document.getElementById('helpPanel')?.classList.add('hidden');
+        if (typeof document !== 'undefined') document.getElementById('helpPanel')?.classList.add('hidden');
         inp.game.toggleTechTree?.();
         e.preventDefault?.();
         break;
@@ -541,7 +541,7 @@ export function onKey(inp, e, down) {
           break;
         }
         if (typeof document !== 'undefined' && !document.getElementById('helpPanel')?.classList.contains('hidden')) {
-          document.getElementById('helpPanel')?.classList.add('hidden');
+          if (typeof document !== 'undefined') document.getElementById('helpPanel')?.classList.add('hidden');
           break;
         }
         if (!w.observing && w.sides[w.localSide]?.placing) w.issueCommand(w.localSide, { type: 'cancelPlace' });

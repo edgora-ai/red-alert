@@ -42,7 +42,7 @@ export function selectWoundedCombatUnits(inp, autoRetreat = false, panCamera = t
         || (a.id - b.id);
     });
   if (!wounded.length) {
-    inp.game.ui?.toast?.(isEn() ? 'No critical wounded combat units (<55% HP)' : '全军无重伤作战单位（<55% HP）');
+    w.messages.push({ side: me, text: '全军无重伤作战单位（<55% HP）', ttl: 100 });
     return [];
   }
   inp.clearTabPool?.();
@@ -57,9 +57,7 @@ export function selectWoundedCombatUnits(inp, autoRetreat = false, panCamera = t
   inp.game.minimap?.pingFocus?.(lead.x, lead.y, '#5effb8');
   if (autoRetreat) {
     w.issueCommand(me, { type: 'retreatRepair', ids: wounded.map(u => u.id) });
-    inp.game.ui?.toast?.(isEn()
-      ? `Emergency Retreat-Repair ordered for ${wounded.length} wounded unit${wounded.length > 1 ? 's' : ''}`
-      : `已命令全图 ${wounded.length} 支重伤单位立即撤修`);
+    w.messages.push({ side: me, text: `已命令全图 ${wounded.length} 支重伤单位立即撤修`, ttl: 110 });
   }
   inp.sound?.play?.({ type: 'select', heavy: true });
   return wounded;
@@ -88,7 +86,7 @@ export function selectHarvesters(inp, urgentOnly = false, panCamera = false) {
         return pa - pb || (a.hp / Math.max(1, a.maxHp)) - (b.hp / Math.max(1, b.maxHp)) || (a.id - b.id);
       });
     if (!urgent.length) {
-      inp.game.ui?.toast?.(isEn() ? 'All Harvesters safe & actively mining' : '全部采矿车状态安全且正常作业中');
+      w.messages.push({ side: me, text: '全部采矿车状态安全且正常作业中', ttl: 100 });
       return [];
     }
     picked = urgent;

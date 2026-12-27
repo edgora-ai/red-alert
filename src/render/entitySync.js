@@ -294,7 +294,7 @@ export function syncEntities(ren) {
     // 行走动画：机甲/步兵腿部摆动（hip/knee 关节）
     if (ud.legs && e.kind === 'unit') {
       const moving = !!e.path;
-      rec.walk = (rec.walk ?? Math.random() * 6) + (moving ? ren.frameDt * (e.type === 'titan' ? 5.2 : 11) : 0);
+      rec.walk = (rec.walk ?? Math.random() * 6) + (moving ? dt * (e.type === 'titan' ? 5.2 : 11) : 0);
       const ease = Math.min(1, dt * 10);
       ud.legs.forEach((leg, i) => {
         const ph = rec.walk + i * Math.PI;
@@ -804,7 +804,7 @@ export function syncEntities(ren) {
       // V231 重型悬停/旋翼飞行器 3D 地面旋翼下洗尘环与水面径向喷雾浪环（池化粒子+水波纹零分配）
       if (dt > 0 && DOWNWASH_AIRCRAFT[e.type] && (rec.downwashT = (rec.downwashT ?? 0) - dt) <= 0) {
         const overWater = w.tileAt(Math.floor(e.x), Math.floor(e.y)) === T.WATER;
-        const dw = computeAircraftDownwashSpec(e.type, overWater, w.mapId);
+        const dw = computeAircraftDownwashSpec(e.type, overWater, w.mapType);
         if (dw) {
           rec.downwashT = dw.interval;
           if (dw.ripple) {

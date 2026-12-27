@@ -276,7 +276,7 @@ export function updateSelInfo(ui) {
       const retBtn = e.type === 'harvester' && (e.load || 0) > 0
         ? `<button type="button" class="sel-loop-btn on" data-return-id="${e.id}" title="${en ? 'Return immediately to nearest online Refinery to deposit ore [D]' : '立即中断采矿返回最近精炼厂卸矿变现 [D]'}">🚛 ${en ? `Return $${Math.round(e.load)}` : `卸矿 $${Math.round(e.load)}`} [${keyLabel(binds, 'deploy')}]</button>`
         : '';
-      const guardBtn = `<button type="button" class="sel-loop-btn${idleGuards > 0 ? ' on' : ''}" data-escort-vip="${e.id}"${idleGuards === 0 ? ' disabled' : ''} title="${en ? 'Assign up to 2 nearest idle combat units to dynamically escort ui unit' : '立即派遣最近 2 支空闲作战单位绑定贴身护航'}">🛡 ${en ? `Call Escort (${Math.min(2, idleGuards)})` : `呼叫护航 (${Math.min(2, idleGuards)})`}</button>`;
+      const guardBtn = `<button type="button" class="sel-loop-btn${idleGuards > 0 ? ' on' : ''}" data-escort-vip="${e.id}"${idleGuards === 0 ? ' disabled' : ''} title="${en ? 'Assign up to 2 nearest idle combat units to dynamically escort this unit' : '立即派遣最近 2 支空闲作战单位绑定贴身护航'}">🛡 ${en ? `Call Escort (${Math.min(2, idleGuards)})` : `呼叫护航 (${Math.min(2, idleGuards)})`}</button>`;
       html += `<div class="sel-prod-bar">${retBtn}${guardBtn}</div>`;
     }
     if (e.kind === 'unit' && e.weapon && e.side === ui.world.localSide && !ui.world.observing && !ui.world.replaying) {
@@ -332,7 +332,7 @@ export function updateSelInfo(ui) {
         const unloadBtn = used > 0
           ? `<button type="button" class="sel-loop-btn on" data-deploy-id="${e.id}" title="${en ? 'Unload embarked troops onto nearby shore [D]' : '立即向近岸卸载全部载员 [D]'}">🚤 ${en ? `Unload (${e.cargo?.length || 0}) [${dk}]` : `抢滩卸载 (${e.cargo?.length || 0}) [${dk}]`}</button>`
           : '';
-        const guardBtn = `<button type="button" class="sel-loop-btn${idleGuards > 0 ? ' on' : ''}" data-escort-vip="${e.id}"${idleGuards === 0 ? ' disabled' : ''} title="${en ? 'Assign up to 2 nearest idle combat units to escort ui transport' : '立即派遣最近 2 支空闲作战单位护航登陆艇'}">🛡 ${en ? `Call Escort (${Math.min(2, idleGuards)})` : `呼叫护航 (${Math.min(2, idleGuards)})`}</button>`;
+        const guardBtn = `<button type="button" class="sel-loop-btn${idleGuards > 0 ? ' on' : ''}" data-escort-vip="${e.id}"${idleGuards === 0 ? ' disabled' : ''} title="${en ? 'Assign up to 2 nearest idle combat units to escort this transport' : '立即派遣最近 2 支空闲作战单位护航登陆艇'}">🛡 ${en ? `Call Escort (${Math.min(2, idleGuards)})` : `呼叫护航 (${Math.min(2, idleGuards)})`}</button>`;
         html += `<div class="sel-prod-bar">${unloadBtn}${guardBtn}</div>`;
       }
     }
@@ -531,9 +531,10 @@ export function updateGroupBar(ui) {
     btn.onclick = ev => {
       ui.game.userPlay = true;
       if (ev?.shiftKey && ui.input.groups?.[k]?.length) {
+        const cw = ui.world;
         for (const id of ui.input.groups[k]) {
-          const e = w.entities.get(id);
-          if (e && !e.dead && e.side === w.localSide) ui.game.selection.add(id);
+          const e = cw.entities.get(id);
+          if (e && !e.dead && e.side === cw.localSide) ui.game.selection.add(id);
         }
         ui.input.sound?.play?.({ type: 'select' });
         ui.input.updateCursorState?.();
@@ -933,7 +934,7 @@ export function updateAlertStrip(ui) {
     const actPill = a.kind === 'lowPower' && a.canShed
       ? `<span class="t-alert-act" data-al-act="shedPower" title="${en ? 'Emergency load-shed non-defense buildings to restore turrets [Alt+U]' : '紧急关停非防御耗电建筑，立即恢复前线防御塔电力 [Alt+U]'}">${en ? '⚡ SHED' : '⚡ 减载'}</span>`
       : a.kind === 'harvDanger' && a.id != null
-        ? `<span class="t-alert-act" data-al-act="escortHarv" data-hid="${a.id}" title="${en ? 'Dispatch nearest 2 idle combat units to escort ui Harvester' : '立即派遣最近 2 支空闲战力护航遇袭采矿车'}">${en ? '🛡 ESCORT' : '🛡 护航'}</span>`
+        ? `<span class="t-alert-act" data-al-act="escortHarv" data-hid="${a.id}" title="${en ? 'Dispatch nearest 2 idle combat units to escort this Harvester' : '立即派遣最近 2 支空闲战力护航遇袭采矿车'}">${en ? '🛡 ESCORT' : '🛡 护航'}</span>`
         : a.kind === 'prodOnHold'
           ? `<span class="t-alert-act" data-al-act="resumeHold" title="${en ? 'Resume all ON HOLD production queues immediately' : '一键恢复所有暂挂生产线的排队进度'}">${en ? '▶ RESUME' : '▶ 恢复'}</span>`
           : a.kind === 'idleHarv'
@@ -1154,8 +1155,9 @@ export function updateAceSquadBar(ui) {
   const rows = collectAceSquad(ui.world, ui.world.localSide, en);
   el.hidden = !rows.length;
   if (!rows.length) { ui._aceSig = ''; return; }
-  const evaEl = document.getElementById('evaComms');
-  const objEl = document.getElementById('campaignObj');
+  const doc = typeof document !== 'undefined' ? document : null;
+  const evaEl = doc?.getElementById('evaComms');
+  const objEl = doc?.getElementById('campaignObj');
   const swEl = ui.el.swTimers;
   const evaOpen = !!(evaEl && !evaEl.hidden);
   const objOpen = !!(objEl && !objEl.hidden);
@@ -1279,7 +1281,8 @@ export function updateAceSquadBar(ui) {
 export function updateBossBar(ui) {
   const el = ui.el.bossBar;
   if (!el) return;
-  const dramaOpen = !!(document.getElementById('dramaBanner') && !document.getElementById('dramaBanner').hidden);
+  const dramaEl = typeof document !== 'undefined' ? document.getElementById('dramaBanner') : null;
+  const dramaOpen = !!(dramaEl && !dramaEl.hidden);
   const aimOpen = !!(ui.el.aimBanner && !ui.el.aimBanner.hidden);
   const casterOpen = !!(ui.el.casterBar && !ui.el.casterBar.hidden);
   if (dramaOpen || aimOpen || casterOpen) { el.hidden = true; return; }

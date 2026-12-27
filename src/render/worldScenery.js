@@ -1307,7 +1307,7 @@ export function syncWildfiresAndWrecks(ren) {
     const lctx = ren.livingContext();
     if (w.winner && !ren._livingWinCelebrated) {
       ren._livingWinCelebrated = true;
-      if (w.winner === w.localSide) ren.livingActors.dispatchEvent({ type: 'victory', global: true }, lctx);
+      if (w.winner === w.teamOf(w.localSide)) ren.livingActors.dispatchEvent({ type: 'victory', global: true }, lctx);
     }
     // 重甲/矿车行进时每隔 ~0.4s 向邻近树木/矿晶发送地面震颤脉冲
     if ((ren._unitPassT = (ren._unitPassT || 0) - ren.animDt) <= 0) {

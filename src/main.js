@@ -1723,20 +1723,7 @@ if (rpScrub) {
     scrubbingReplay = false;
     if (!replayPlayer) return;
     const targetTick = Math.round((Number(rpScrub.value) / 1000) * replayPlayer.endTick);
-    const prevWorld = replayPlayer.world;
-    replayPlayer.seekToTick(targetTick);
-    if (replayPlayer.world !== prevWorld) {
-      match = replayPlayer.match;
-      world = replayPlayer.world;
-      game.world = world;
-      renderer?.setWorld(world);
-      minimap?.setWorld(world);
-      if (input) input.world = world;
-      if (ui) ui.world = world;
-      window.__dbg.world = world;
-      window.__dbg.match = match;
-    }
-    syncReplayBar();
+    seekReplayTo(targetTick);
   };
 }
 document.getElementById('rpActionBtn')?.addEventListener('click', () => {

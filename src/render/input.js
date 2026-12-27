@@ -212,7 +212,7 @@ export class Input {
       this.game.blinkTarget = true;
       this.dragStart = null;
       this.game.selectBox = null;
-      this.selboxEl.style.display = 'none';
+      if (this.selboxEl) this.selboxEl.style.display = 'none';
     } else {
       this.game.blinkTarget = false;
     }
@@ -225,7 +225,7 @@ export class Input {
       this.game.novaTarget = true;
       this.dragStart = null;
       this.game.selectBox = null;
-      this.selboxEl.style.display = 'none';
+      if (this.selboxEl) this.selboxEl.style.display = 'none';
     } else {
       this.game.novaTarget = false;
     }
@@ -238,7 +238,7 @@ export class Input {
       this.game.powerTarget = powerId;
       this.dragStart = null;
       this.game.selectBox = null;
-      this.selboxEl.style.display = 'none';
+      if (this.selboxEl) this.selboxEl.style.display = 'none';
     } else {
       this.game.powerTarget = null;
     }
@@ -939,7 +939,7 @@ export class Input {
     const box = this.game.selectBox;
     this.game.selectBox = null;
     this.dragStart = null;
-    if (this.selboxEl) this.selboxEl.style.display = 'none';
+    if (this.selboxEl) if (this.selboxEl) this.selboxEl.style.display = 'none';
 
     if (box) { // 框选玩家单位（屏幕四角反投影到地面）
       const a = this.s2t(Math.min(box.x0, box.x1), Math.min(box.y0, box.y1));
@@ -1046,7 +1046,7 @@ export class Input {
     this.touchTap = this.dragStart = this.pinch = null;
     this.game.selectBox = this.game.mouseTile = null;
     this.mouse.inside = false;
-    this.selboxEl.style.display = 'none';
+    if (this.selboxEl) this.selboxEl.style.display = 'none';
     if (this.game.blinkTarget) this.setBlink(false);
     if (this.game.novaTarget) this.setNova(false);
     if (this.game.powerTarget) this.setPowerTarget(null);

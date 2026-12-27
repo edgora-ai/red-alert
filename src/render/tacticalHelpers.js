@@ -364,8 +364,8 @@ export function syncHelpers(ren) {
   ren.syncSmokeClouds();
   ren.syncDangerTelegraphs();
   ren.syncSuperChargeSpires(w);
-  ren.syncSuperAftermaths(w, ren.frameDt || 0);
-  ren.syncBurningPatches(w, ren.frameDt || 0);
+  ren.syncSuperAftermaths(w, ren.animDt || 0);
+  ren.syncBurningPatches(w, ren.animDt || 0);
   ren.syncSupportTethers(w);
   ren.syncWildfiresAndWrecks();
   ren.syncOreDepletion();

@@ -12,7 +12,7 @@ import { resolveSuperTimerTarget, resolveHudHoverSpotlightIds, computeTabSubgrou
 import { buildPowerTooltipHtml, buildEconomyTooltipHtml, buildControlGroupTooltipHtml, buildDoctrineTooltipHtml, buildSurgeTooltipHtml, buildSuperweaponTooltipHtml, buildCmdPowerTooltipHtml, buildHeroSkillTooltipHtml } from "./hudTooltips.js";
 
 export function initUiDomBindings(ui) {
-  const { game, world, sound, renderer, input } = ui;
+  const { game, sound, renderer } = ui;
   if (ui.el.powerWrap) {
     // PR #45 顶栏电力条悬停实时军工电网遥测卡片（发电/耗电/产速/炮塔在线状态一目了然）
     ui.el.powerWrap.removeAttribute?.('title');
@@ -983,7 +983,7 @@ export function initUiDomBindings(ui) {
   if (loadGameBtn) {
     loadGameBtn.onclick = () => {
       if (!game.onQuickLoad?.()) {
-        world.messages.push({ side: world.localSide, text: '暂无可读取的本地战局存档', ttl: 90 });
+        ui.world.messages.push({ side: ui.world.localSide, text: '暂无可读取的本地战局存档', ttl: 90 });
         sound.play({ type: 'error' });
       }
       ui.el.settings.classList.add('hidden');
@@ -1101,29 +1101,29 @@ export function initUiDomBindings(ui) {
   ui.el.settings.classList.add('hidden');
   ui.el.tooltip.classList.add('hidden');
   const hud = document.getElementById('riftHUD');
-  hud.hidden = !world.rift;
-  document.getElementById('riftHelp').hidden = !world.rift;
+  hud.hidden = !ui.world.rift;
+  document.getElementById('riftHelp').hidden = !ui.world.rift;
   const pause = document.getElementById('pauseBtn');
-  pause.onclick = () => input.onKey({ key: 'p', _action: 'pause' }, true);
+  pause.onclick = () => ui.input?.onKey({ key: 'p', _action: 'pause' }, true);
   ui.el.pause = pause;
-  document.getElementById('homeBtn').onclick = () => input.onKey({ key: 'h', _action: 'home' }, true);
+  document.getElementById('homeBtn').onclick = () => ui.input?.onKey({ key: 'h', _action: 'home' }, true);
   ui.actions = {};
   for (const button of hud.querySelectorAll('button')) {
     const action = button.dataset.action;
     if (!action) continue;
     ui.actions[action] = button;
-    button.onclick = () => input.riftAction(action);
+    button.onclick = () => ui.input?.riftAction(action);
   }
   for (const el of hud.querySelectorAll('[id]')) ui.el[el.id] = el;
   ui.el.killFeed?.classList.add('hidden');
   ui.lastModuleOfferKey = '';
   ui.lastModuleBadgesKey = '';
-  ui.shownCredits = Math.floor(world.credits[world.localSide]);
-  ui.minedHist = [{ tick: world.tickCount, mined: world.stats[world.localSide]?.mined || 0 }];
+  ui.shownCredits = Math.floor(ui.world.credits[ui.world.localSide]);
+  ui.minedHist = [{ tick: ui.world.tickCount, mined: ui.world.stats[ui.world.localSide]?.mined || 0 }];
   ui.dockBtns = {};
   try { ui.proHud = localStorage.getItem('mra-hud-pro') === '1'; } catch { ui.proHud = false; }
   if (ui.el.cmdDock) {
-    ui.el.cmdDock.hidden = !!world.rift || !!world.observing;
+    ui.el.cmdDock.hidden = !!ui.world.rift || !!ui.world.observing;
     ui.el.cmdDock.classList.toggle('pro-open', ui.proHud);
     if (ui.el.dockProToggle) {
       ui.el.dockProToggle.setAttribute('aria-expanded', String(ui.proHud));

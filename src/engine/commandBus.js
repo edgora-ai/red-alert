@@ -58,13 +58,15 @@ export class CommandRegistry {
 
   /**
    * Attach a deterministic middleware `(world, side, cmd, next) => any`.
+   * Pass `{ prepend: true }` to place an outermost interceptor (e.g. lockstep transport).
    * Returns an unsubscribe function.
    */
-  use(middleware) {
+  use(middleware, opts = null) {
     if (typeof middleware !== 'function') {
       throw new Error('CommandRegistry.use requires a middleware function');
     }
-    this._middlewares.push(middleware);
+    if (opts && opts.prepend) this._middlewares.unshift(middleware);
+    else this._middlewares.push(middleware);
     return () => {
       const idx = this._middlewares.indexOf(middleware);
       if (idx >= 0) this._middlewares.splice(idx, 1);
@@ -77,8 +79,7 @@ export class CommandRegistry {
    */
   dispatch(world, side, cmd) {
     if (!cmd || !cmd.type) return { handled: false, result: undefined };
-    const handler = this._handlers.get(cmd.type);
-    if (!handler) return { handled: false, result: undefined };
+    const handler = this._handlers.get(cmd.type) || null;
 
     let idx = 0;
     const mws = this._middlewares;
@@ -87,10 +88,10 @@ export class CommandRegistry {
         const mw = mws[idx++];
         return mw(world, side, cmd, next);
       }
-      return handler(world, side, cmd);
+      return handler ? handler(world, side, cmd) : undefined;
     };
     const result = next();
-    return { handled: true, result };
+    return { handled: !!handler, result };
   }
 }
 

@@ -4,6 +4,7 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { UNITS } from '../config.js';
+import { visibleToPlayer } from '../sim/visibility.js';
 import { SharedIndicatorGeoPool } from '../engine/indicatorSystem.js';
 import {
   RED_ALERT_INDICATOR_REGISTRY,
@@ -126,7 +127,19 @@ export function getOverlayGeos(poolOrRenderer, key) {
 
 export function evaluateFrameIndicators(renderer, w) {
   const cam = renderer.cam || {};
-  return RED_ALERT_INDICATOR_REGISTRY.evaluateFrame(w, w.entities?.values?.() || [], {
+  const visible = renderer._indVisibleScratch || (renderer._indVisibleScratch = []);
+  visible.length = 0;
+  const batches = renderer.unitBatches;
+  if (w?.entities) {
+    for (const e of w.entities.values()) {
+      if (!e || e.dead) continue;
+      if (!visibleToPlayer(w, e)) continue;
+      if (e.kind === 'unit' && batches && !batches.inView(e)) continue;
+      visible.push(e);
+    }
+  }
+  const reg = renderer._indicatorRegistry || RED_ALERT_INDICATOR_REGISTRY;
+  return reg.evaluateFrame(w, visible, {
     selection: renderer.game?.selection || null,
     focusX: cam.x ?? 0,
     focusY: cam.y ?? 0,

@@ -6,7 +6,7 @@ import {
 } from "../config.js";
 import { mulberry32, dist, clamp } from "./util.js";
 import { nearestOpen } from "./pathfind.js";
-import { updateVisibility } from "./visibility.js";
+import { updateVisibility, hasFullVision, computeSideVisionGrid } from "./visibility.js";
 import { resolveSeats } from "./roster.js";
 import { canTargetLayer, splashDamage, fire, applyDamage } from "./combat.js";
 import { TACTIC_RULES, ACE_AURA_RULES, isInspiredByAce, cleanseRepairDebuffs } from "./combatTactics.js";
@@ -38,7 +38,7 @@ import {
   isCrashHazardUnit,
 } from "../data/entityTraits.js";
 import { createEventBus } from "../engine/eventBus.js";
-import { RED_ALERT_COMMANDS } from "./commandHandlers.js";
+import { createRedAlertCommands } from "./commandHandlers.js";
 import { createWorldTickPipeline } from "./worldPipeline.js";
 import * as prod from "./production.js";
 import * as orders from "./unitOrders.js";
@@ -115,7 +115,7 @@ export class World {
     initTeamplay(this);
     initEnvironment(this);
     initChronicle(this);
-    this.commands = RED_ALERT_COMMANDS;
+    this.commands = createRedAlertCommands();
     this.pipeline = createWorldTickPipeline();
     this.bus = createEventBus({ maxHistory: 64 });
   }
@@ -149,6 +149,26 @@ export class World {
   idx(tx, ty) { return ty * this.w + tx; }
   inBounds(tx, ty) { return tx >= 0 && ty >= 0 && tx < this.w && ty < this.h; }
   tileAt(tx, ty) { return this.inBounds(tx, ty) ? this.tiles[this.idx(tx, ty)] : T.ROCK; }
+  fogAt(side, tx, ty) {
+    if (!this.inBounds(tx, ty)) return 0;
+    if (hasFullVision(this)) return 2;
+    const pov = side || this.localSide;
+    if ((this.spectating || this.replaying) && this.observerVision && this.sides?.[this.observerVision]) {
+      if (this._obsFogTick !== this.tickCount || this._obsFogSide !== this.observerVision || !this._obsFogGrid) {
+        this._obsFogGrid = computeSideVisionGrid(this, this.observerVision, this._obsFogGrid || null);
+        this._obsFogTick = this.tickCount;
+        this._obsFogSide = this.observerVision;
+      }
+      return this._obsFogGrid[this.idx(tx, ty)];
+    }
+    if (!pov || pov === this.localSide) return this.fog[this.idx(tx, ty)];
+    if (this._sideFogTick !== this.tickCount || this._sideFogSide !== pov || !this._sideFogGrid) {
+      this._sideFogGrid = computeSideVisionGrid(this, pov, this._sideFogGrid || null);
+      this._sideFogTick = this.tickCount;
+      this._sideFogSide = pov;
+    }
+    return this._sideFogGrid[this.idx(tx, ty)];
+  }
   isBlocked(tx, ty, amphibious = false) {
     if (!this.inBounds(tx, ty)) return true;
     const i = this.idx(tx, ty);

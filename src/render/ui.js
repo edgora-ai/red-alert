@@ -163,11 +163,31 @@ export class UI {
   setWorld(nextWorld) {
     this.world = nextWorld;
     this.scoreboard?.setWorld?.(nextWorld);
+    this.overlayShown = false;
+    this.el.overlay?.classList?.add('hidden');
+    this.shownCredits = Math.floor(nextWorld?.credits?.[nextWorld?.localSide] ?? 0);
     this.minedHist = [];
+    this.timer = 5;
     this._selSingleHtml = '';
     this._selMultiSig = '';
+    this._selIdleSig = '';
     this._alertSig = '';
     this._advSig = '';
+    this._prodStripSig = '';
+    this._swSig = '';
+    this._bossSig = '';
+    this._bossData = null;
+    this._aceSig = '';
+    this._hoverSig = '';
+    this._btSig = '';
+    this._eventPillSig = '';
+    this._casterSig = '';
+    this._aimSig = '';
+    this._lastSurvIntelKey = '';
+    this.lastSurvPerksKey = '';
+    this.lastModuleOfferKey = '';
+    this.lastModuleBadgesKey = '';
+    this.lastChoiceKey = '';
     this.lastGroupKey = '';
   }
 
@@ -423,6 +443,7 @@ export class UI {
   updateBossBar() { return panels.updateBossBar(this); }
   updateAimBanner() { return panels.updateAimBanner(this); }
   layoutHudStacks() {
+    if (typeof document === 'undefined') return;
     layoutTopLeftHud(document);
     layoutTopCenterHud(document);
   }

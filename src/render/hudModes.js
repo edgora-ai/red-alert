@@ -143,7 +143,7 @@ export function updateRift(ui) {
             `<b>${mod.name}</b><small>${mod.desc}</small>`;
           card.onclick = () => {
             ui.game.userPlay = true;
-            w.issueCommand(me, { type: 'pickModule', id });
+            ui.world.issueCommand(ui.world.localSide, { type: 'pickModule', id });
             ui.updateRift();
           };
           cards.appendChild(card);
