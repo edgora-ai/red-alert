@@ -12,6 +12,8 @@ import {
   updateWorldFog,
   applyWorldFog,
   disposeWorldFog,
+  fbm,
+  smoothstep,
 } from '../../src/engine/render3d/index.js';
 import { createFxRegistry } from '../../src/engine/simCore.js';
 import { DUNE_TILES, DUNE_FACTIONS, DUNE_UNITS, DUNE_CAPABILITIES } from './duneData.js';
@@ -51,9 +53,10 @@ function desertHeightAt(world, x, z) {
   const tx = Math.max(0, Math.min(world.w - 1, Math.floor(x)));
   const ty = Math.max(0, Math.min(world.h - 1, Math.floor(z)));
   const t = world.tileAt(tx, ty);
-  const dune = 0.14 * Math.sin(x * 0.26 + z * 0.17) + 0.09 * Math.cos(z * 0.33 - x * 0.14);
+  const noiseRipple = (fbm(x * 0.14, z * 0.14, 17) - 0.5) * 0.24;
+  const dune = 0.11 * Math.sin(x * 0.24 + z * 0.16) + noiseRipple;
   if (t === DUNE_TILES.ROCK) {
-    return world._isRockShelf(tx, ty) ? 0.36 : 1.95 + Math.max(0, dune * 1.4);
+    return world._isRockShelf(tx, ty) ? 0.36 : 1.92 + smoothstep(0.0, 0.25, Math.max(0, dune + 0.12)) * 0.42;
   }
   if (t === DUNE_TILES.SPICE) {
     return 0.12 + dune * 0.45;

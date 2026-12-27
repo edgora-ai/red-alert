@@ -7,3 +7,15 @@ export { Particles } from './particles.js';
 export { RtsCameraController } from './rtsCamera.js';
 export { GltfAssetCache, normalizeGlbScene, markSharedTemplate, cloneInstanceMaterial, disposeTemplate } from './gltfAssetCache.js';
 export { createWorldFog, updateWorldFog, applyWorldFog, disposeWorldFog } from './worldFogShader.js';
+export {
+  hash2,
+  vnoise,
+  fbm,
+  tileNoise,
+  clamp01,
+  smoothstep,
+  blurScalarField,
+  sampleBilinearField,
+  sampleHeightGrid,
+  buildNormalTextureFromHeight,
+} from './terrainHeightfield.js';
