@@ -149,6 +149,7 @@ export class RtsCameraController {
         this.cam3.fov = this.baseFov;
         this.cam3.updateProjectionMatrix();
       }
+      this.cam3.updateMatrixWorld?.();
     }
 
     return { x, y, dist, yaw, px, py, pz };

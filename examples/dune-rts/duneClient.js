@@ -1,43 +1,69 @@
-// Dune: Spice Frontier — Playable Browser Client powered 100% by pure L1/L2 `src/engine/simCore.js`
-// Demonstrates FixedStepLoop, FxRegistry, AudioEventRegistry, IndicatorRegistry, TetherRegistry, AlertRegistry, ReplayCore & ManualRenderer.
+// Dune: Spice Frontier — Full 5-Layer 3D Playable RTS Client (ZERO Red Alert Imports)
+// Exercises ALL 5 layers end-to-end:
+//   L0 Platform (`src/platform/`): StorageAdapter + Platform/Quality detection
+//   L0/L1 Net (`src/net/p2pClient.js` + `createLockstepCore`): 2-peer deterministic lockstep proof
+//   L1/L2 Engine Core (`src/engine/simCore.js`): FixedStepLoop, EventBus subscribers, HudPanelRegistry,
+//       AudioEventRegistry + AudioBusGraph (spatial WebAudio), IndicatorRegistry, TetherRegistry, AlertRegistry, ReplayCore, ManualRenderer
+//   L2 3D Toolkit (`src/engine/render3d/`): RtsCameraController, worldFogShader, GroundDecalBatch, Particles, optimizeStaticMeshes
 
+import {
+  createStorageAdapter,
+  detectPlatform,
+  resolveQualityTier,
+} from '../../src/platform/index.js';
+import { createP2pTurnCombiner } from '../../src/net/p2pClient.js';
 import {
   createFixedStepAccumulator,
   createReplayRecorder,
   createReplayPlayerCore,
+  createLockstepCore,
+  createHudPanelRegistry,
+  createAudioBusGraph,
   renderStructuredManualHtml,
   bindManualTabs,
 } from '../../src/engine/simCore.js';
 import {
-  DUNE_TILES, DUNE_FACTIONS, DUNE_UNITS, DUNE_BUILDINGS, DUNE_CAPABILITIES,
-  createDuneIndicatorRegistry, createDuneTetherRegistry, createDuneAlertRegistry,
-  createDuneFxRegistry, createDuneAudioRegistry, DUNE_MANUAL_SCHEMA,
+  createDuneIndicatorRegistry,
+  createDuneTetherRegistry,
+  createDuneAlertRegistry,
+  createDuneAudioRegistry,
+  DUNE_MANUAL_SCHEMA,
 } from './duneData.js';
 import { createDuneMatch, DUNE_TICK_RATE } from './duneSim.js';
+import { DuneRenderer3D } from './duneRenderer3d.js';
+
+// L0 Platform Adapter: cross-runtime storage + device quality tier
+const storage = createStorageAdapter({ namespace: 'dune-rts' });
+const platformInfo = detectPlatform();
+const qualityTier = resolveQualityTier('auto', platformInfo);
+const career = storage.getJson('career', { bestSpice: 0, totalBreaches: 0 });
 
 const canvas = document.getElementById('duneCanvas');
-const ctx = canvas.getContext('2d');
-const TILE_PX = 24;
+const overlay = document.getElementById('duneOverlay');
 
 const indicators = createDuneIndicatorRegistry();
 const tethers = createDuneTetherRegistry();
 const alerts = createDuneAlertRegistry();
-const fxReg = createDuneFxRegistry();
 const audioReg = createDuneAudioRegistry();
 
-// Minimal WebAudio synth host satisfying L2 AudioEventRegistry
+// L2 Commercial 4-Bus Spatial WebAudio Graph (`src/engine/audioMixer.js`)
 let actx = null;
+let audioGraph = null;
+let renderer3d = null;
 const audioHost = {
-  beep(freq, dur, type = 'triangle', gain = 0.08) {
+  beep(freq, dur, type = 'triangle', gain = 0.08, ev = null) {
     try {
-      if (!actx) return;
+      if (!actx || !audioGraph) return;
       const o = actx.createOscillator();
       const g = actx.createGain();
       o.type = type;
       o.frequency.setValueAtTime(freq, actx.currentTime);
       g.gain.setValueAtTime(gain, actx.currentTime);
       g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
-      o.connect(g).connect(actx.destination);
+      const dest = (ev && typeof ev.x === 'number' && renderer3d)
+        ? audioGraph.createSpatialOutput(ev.x, ev.y, renderer3d.camCtrl.view, { biomeSend: 0.56 })
+        : audioGraph.sfxBus;
+      o.connect(g).connect(dest);
       o.start();
       o.stop(actx.currentTime + dur);
     } catch { /* headless/muted */ }
@@ -45,7 +71,10 @@ const audioHost = {
 };
 function unlockAudio() {
   if (!actx && typeof AudioContext !== 'undefined') {
-    try { actx = new AudioContext(); } catch { /* ignore */ }
+    try {
+      actx = new AudioContext();
+      audioGraph = createAudioBusGraph(actx, { bpm: 92, irSeconds: 1.8 });
+    } catch { /* ignore */ }
   }
   if (actx?.state === 'suspended') actx.resume().catch(() => {});
 }
@@ -54,14 +83,107 @@ let world = createDuneMatch({ seed: 10191 });
 let recorder = createReplayRecorder(world, { seed: 10191 }, { shouldRecord: (_w, side) => side === 'atreides' });
 let replayPlayer = null;
 let paused = false;
-let revealFog = false;
+let revealFog = storage.getJson('prefs', { revealFog: false }).revealFog === true;
 let thumperMode = false;
+let lockstepStatus = '2P LOCKSTEP: READY';
+let busUnsubs = [];
 const selection = new Set();
-let dragStart = null;
-let dragCur = null;
+const keysDown = new Set();
+let dragScreen = null;
+let middlePan = null;
+let frameTick = 0;
 
-canvas.width = world.w * TILE_PX;
-canvas.height = world.h * TILE_PX;
+renderer3d = new DuneRenderer3D(canvas, overlay, world, {
+  qualityTier,
+  indicators,
+  tethers,
+});
+renderer3d.revealFog = revealFog;
+
+// Wire REAL live L2 EventBus subscribers (cleanly unsubscribed on replay/world switch)
+function attachWorldBus(w) {
+  for (const off of busUnsubs) off();
+  busUnsubs = [
+    w.bus.on('worm:breach', ({ x, y, radius }) => {
+      renderer3d.onWormBreach(x, y, radius);
+      career.totalBreaches = (career.totalBreaches || 0) + 1;
+      storage.setJson('career', career);
+    }),
+    w.bus.on('spice:deposited', ({ side, x, y }) => {
+      if (typeof x === 'number' && typeof y === 'number') renderer3d.onSpiceDeposited(x, y);
+      if (side === w.localSide && w.stats[side].harvested > (career.bestSpice || 0)) {
+        career.bestSpice = w.stats[side].harvested;
+        storage.setJson('career', career);
+      }
+    }),
+    w.bus.on('unit:killed', ({ x, y, kind }) => {
+      if (typeof x === 'number' && typeof y === 'number') {
+        renderer3d.onEntityKilled(x, y, kind === 'building');
+      }
+    }),
+  ];
+}
+attachWorldBus(world);
+
+// L2 Modular HudPanelRegistry: 4 ordered cadence-controlled HUD panels
+const hudPanels = createHudPanelRegistry([
+  {
+    id: 'telemetry',
+    order: 10,
+    cadence: 1,
+    mount(ctx) {
+      ctx.spiceEl = document.getElementById('hudSpice');
+      ctx.seisEl = document.getElementById('hudSeismic');
+      ctx.hashEl = document.getElementById('hudHash');
+      ctx.lsEl = document.getElementById('hudLockstep');
+    },
+    update(ctx) {
+      const w = ctx.world;
+      if (ctx.spiceEl) ctx.spiceEl.textContent = `$${w.credits.atreides} SPICE`;
+      if (ctx.seisEl) ctx.seisEl.textContent = `SEISMIC ${Math.round(w.seismic)}% · BREACHES ${w.wormBreaches}`;
+      if (ctx.hashEl) ctx.hashEl.textContent = `${ctx.isReplay ? 'REPLAY ' : ''}T:${w.tickCount} · HASH:${w.stateHash()}`;
+      if (ctx.lsEl) ctx.lsEl.textContent = ctx.lockstepStatus;
+    },
+  },
+  {
+    id: 'career',
+    order: 20,
+    cadence: 5,
+    mount(ctx) { ctx.careerEl = document.getElementById('hudCareer'); },
+    update(ctx) {
+      if (ctx.careerEl) ctx.careerEl.textContent = `BEST $${ctx.career.bestSpice} · TIER ${ctx.qualityTier.toUpperCase()}`;
+    },
+  },
+  {
+    id: 'alerts',
+    order: 30,
+    cadence: 2,
+    mount(ctx) { ctx.alertEl = document.getElementById('hudAlerts'); },
+    update(ctx) {
+      if (!ctx.alertEl) return;
+      const active = alerts.evaluate(ctx.world);
+      ctx.alertEl.innerHTML = active.map(a => `<span class="alert-pill tone-${a.tone}">${a.icon} ${a.text}</span>`).join('');
+    },
+  },
+  {
+    id: 'camera',
+    order: 40,
+    cadence: 3,
+    mount(ctx) { ctx.camEl = document.getElementById('hudCamera'); },
+    update(ctx) {
+      const v = renderer3d.camCtrl.view;
+      if (ctx.camEl) ctx.camEl.textContent = `3D CAM (${v.x.toFixed(1)}, ${v.y.toFixed(1)}) D:${v.dist.toFixed(0)} · Q:${ctx.qualityTier}`;
+    },
+  },
+]);
+const hudCtx = {
+  get world() { return world; },
+  get isReplay() { return !!replayPlayer; },
+  get lockstepStatus() { return lockstepStatus; },
+  career,
+  qualityTier,
+};
+hudPanels.mountAll(hudCtx);
 
 const manualEl = document.getElementById('duneManual');
 if (manualEl) {
@@ -69,18 +191,76 @@ if (manualEl) {
   bindManualTabs(manualEl);
 }
 
-function toTile(ev) {
-  const rect = canvas.getBoundingClientRect();
-  return {
-    x: ((ev.clientX - rect.left) / rect.width) * world.w,
-    y: ((ev.clientY - rect.top) / rect.height) * world.h,
-  };
+// Built-in 2-Peer Deterministic Lockstep Proof (`createLockstepCore` + `createP2pTurnCombiner`)
+export function runDuneLockstepProof(ticks = 120) {
+  const hostWorld = createDuneMatch({ seed: 55101, aiSides: [], localSide: 'atreides' });
+  const guestWorld = createDuneMatch({ seed: 55101, aiSides: [], localSide: 'harkonnen' });
+  let desyncs = 0;
+
+  let hostLs = null;
+  let guestLs = null;
+  const hostComb = createP2pTurnCombiner({
+    localSide: 'atreides',
+    peerSide: 'harkonnen',
+    sideOrder: ['atreides', 'harkonnen'],
+    onTurn: pkt => hostLs.deliverTurn(pkt),
+    onSyncStatus: st => { if (st.status === 'desync') desyncs++; },
+  });
+  const guestComb = createP2pTurnCombiner({
+    localSide: 'harkonnen',
+    peerSide: 'atreides',
+    sideOrder: ['atreides', 'harkonnen'],
+    onTurn: pkt => guestLs.deliverTurn(pkt),
+    onSyncStatus: st => { if (st.status === 'desync') desyncs++; },
+  });
+
+  hostLs = createLockstepCore(hostWorld, {
+    localSide: 'atreides',
+    deferInitialFlush: true,
+    sendTurn: p => { hostComb.submitLocal(p); guestComb.receivePeer(p); },
+  });
+  guestLs = createLockstepCore(guestWorld, {
+    localSide: 'harkonnen',
+    deferInitialFlush: true,
+    sendTurn: p => { guestComb.submitLocal(p); hostComb.receivePeer(p); },
+  });
+  hostLs.flushInitial();
+  guestLs.flushInitial();
+
+  for (let t = 0; t < ticks; t++) {
+    if (t === 6) hostWorld.issueCommand('atreides', { type: 'train', unitType: 'sand_trooper' });
+    if (t === 12) guestWorld.issueCommand('harkonnen', { type: 'train', unitType: 'raider_buggy' });
+    if (t === 30) hostWorld.issueCommand('atreides', { type: 'deploy_thumper', x: 24, y: 15 });
+    if (t === 45) guestWorld.issueCommand('harkonnen', { type: 'recall_crawlers' });
+    hostLs.stepTick();
+    guestLs.stepTick();
+  }
+  const hostHash = hostWorld.stateHash();
+  const guestHash = guestWorld.stateHash();
+  hostLs.destroy();
+  guestLs.destroy();
+  const ok = hostHash === guestHash && desyncs === 0 && hostWorld.tickCount === ticks;
+  lockstepStatus = ok ? `2P SYNC OK · ${hostHash}` : `2P DESYNC (${hostHash}/${guestHash})`;
+  return { ok, ticks: hostWorld.tickCount, hostHash, guestHash, desyncs };
 }
 
+// Mouse & 3D Camera / Selection Interactions
 canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('wheel', ev => {
+  ev.preventDefault();
+  renderer3d.camCtrl.zoomBy(ev.deltaY * 0.02);
+}, { passive: false });
+
 canvas.addEventListener('mousedown', ev => {
   unlockAudio();
-  const pt = toTile(ev);
+  const rect = canvas.getBoundingClientRect();
+  const sx = ev.clientX - rect.left;
+  const sy = ev.clientY - rect.top;
+  if (ev.button === 1) {
+    middlePan = { x: ev.clientX, y: ev.clientY };
+    return;
+  }
+  const pt = renderer3d.screenToTile(ev.clientX, ev.clientY);
   if (ev.button === 0) {
     if (thumperMode) {
       thumperMode = false;
@@ -88,12 +268,11 @@ canvas.addEventListener('mousedown', ev => {
       world.issueCommand('atreides', { type: 'deploy_thumper', x: pt.x, y: pt.y });
       return;
     }
-    dragStart = pt;
-    dragCur = pt;
+    dragScreen = { x0: sx, y0: sy, x1: sx, y1: sy, tileStart: pt };
   } else if (ev.button === 2 && selection.size > 0) {
     let target = null;
     for (const e of world.entities.values()) {
-      if (!e.dead && world.hostile('atreides', e.side) && Math.hypot(e.x - pt.x, e.y - pt.y) <= 1.2) {
+      if (!e.dead && world.hostile('atreides', e.side) && Math.hypot(e.x - pt.x, e.y - pt.y) <= 1.6) {
         target = e;
         break;
       }
@@ -106,35 +285,49 @@ canvas.addEventListener('mousedown', ev => {
   }
 });
 
-canvas.addEventListener('mousemove', ev => {
-  if (dragStart) dragCur = toTile(ev);
+window.addEventListener('mousemove', ev => {
+  if (middlePan) {
+    renderer3d.camCtrl.panByScreenDelta(ev.clientX - middlePan.x, ev.clientY - middlePan.y, 0.045, { minX: 4, maxX: world.w - 4, minY: 4, maxY: world.h - 4 });
+    middlePan = { x: ev.clientX, y: ev.clientY };
+    return;
+  }
+  if (dragScreen) {
+    const rect = canvas.getBoundingClientRect();
+    dragScreen.x1 = ev.clientX - rect.left;
+    dragScreen.y1 = ev.clientY - rect.top;
+  }
 });
 
-canvas.addEventListener('mouseup', ev => {
-  if (ev.button !== 0 || !dragStart) return;
-  const end = toTile(ev);
-  const dx = Math.abs(end.x - dragStart.x);
-  const dy = Math.abs(end.y - dragStart.y);
+window.addEventListener('mouseup', ev => {
+  if (ev.button === 1) { middlePan = null; return; }
+  if (ev.button !== 0 || !dragScreen) return;
+  const dx = Math.abs(dragScreen.x1 - dragScreen.x0);
+  const dy = Math.abs(dragScreen.y1 - dragScreen.y0);
   if (!ev.shiftKey) selection.clear();
-  if (dx < 0.45 && dy < 0.45) {
-    let pick = null, bestD = 1.0;
+  if (dx < 8 && dy < 8) {
+    const pt = renderer3d.screenToTile(ev.clientX, ev.clientY);
+    let pick = null, bestD = 1.6;
     for (const e of world.entities.values()) {
       if (e.dead || e.kind !== 'unit' || e.side !== 'atreides') continue;
-      const d = Math.hypot(e.x - end.x, e.y - end.y);
+      const d = Math.hypot(e.x - pt.x, e.y - pt.y);
       if (d < bestD) { bestD = d; pick = e; }
     }
     if (pick) selection.add(pick.id);
   } else {
-    const x0 = Math.min(dragStart.x, end.x), x1 = Math.max(dragStart.x, end.x);
-    const y0 = Math.min(dragStart.y, end.y), y1 = Math.max(dragStart.y, end.y);
+    const x0 = Math.min(dragScreen.x0, dragScreen.x1);
+    const x1 = Math.max(dragScreen.x0, dragScreen.x1);
+    const y0 = Math.min(dragScreen.y0, dragScreen.y1);
+    const y1 = Math.max(dragScreen.y0, dragScreen.y1);
+    const rect = canvas.getBoundingClientRect();
     for (const e of world.entities.values()) {
-      if (!e.dead && e.kind === 'unit' && e.side === 'atreides' && e.x >= x0 && e.x <= x1 && e.y >= y0 && e.y <= y1) {
+      if (e.dead || e.kind !== 'unit' || e.side !== 'atreides') continue;
+      const scr = renderer3d.camCtrl.worldToScreen(e.x, renderer3d.groundAt(e.x, e.y) + 0.4, e.y, rect.width, rect.height);
+      if (scr.visible && scr.x >= x0 && scr.x <= x1 && scr.y >= y0 && scr.y <= y1) {
         selection.add(e.id);
       }
     }
   }
-  dragStart = null;
-  dragCur = null;
+  dragScreen = null;
 });
 
 function bindAction(id, fn) {
@@ -149,19 +342,30 @@ bindAction('btnThumper', () => {
   thumperMode = !thumperMode;
   document.getElementById('btnThumper')?.classList.toggle('active', thumperMode);
 });
-bindAction('btnFog', () => { revealFog = !revealFog; });
+bindAction('btnFog', () => {
+  revealFog = !revealFog;
+  renderer3d.revealFog = revealFog;
+  storage.setJson('prefs', { revealFog });
+});
 bindAction('btnPause', () => { paused = !paused; });
 bindAction('btnReplay', () => {
   recorder.stop();
-  const rp = recorder.finalize({ title: 'Dune Replay' });
+  const rp = recorder.finalize({ title: 'Dune 3D Replay' });
   replayPlayer = createReplayPlayerCore(rp, { createWorld: cfg => createDuneMatch(cfg) });
   world = replayPlayer.world;
+  renderer3d.setWorld(world);
+  attachWorldBus(world);
   selection.clear();
   paused = false;
+});
+bindAction('btnLockstep', () => {
+  runDuneLockstepProof(120);
+  hudPanels.updateAll(hudCtx, 0);
 });
 
 window.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
+  keysDown.add(k);
   if (k === '1') world.issueCommand('atreides', { type: 'train', unitType: 'spice_crawler' });
   else if (k === '2') world.issueCommand('atreides', { type: 'train', unitType: 'sand_trooper' });
   else if (k === '3') world.issueCommand('atreides', { type: 'train', unitType: 'sonic_tank' });
@@ -169,166 +373,37 @@ window.addEventListener('keydown', e => {
   else if (k === 'r') world.issueCommand('atreides', { type: 'recall_crawlers' });
   else if (k === 't') { thumperMode = !thumperMode; document.getElementById('btnThumper')?.classList.toggle('active', thumperMode); }
   else if (k === 'p') paused = !paused;
-  else if (k === 'f') revealFog = !revealFog;
+  else if (k === 'f') {
+    revealFog = !revealFog;
+    renderer3d.revealFog = revealFog;
+    storage.setJson('prefs', { revealFog });
+  }
 });
+window.addEventListener('keyup', e => keysDown.delete(e.key.toLowerCase()));
 
-function renderWorld() {
-  // 1) Desert terrain & spice dunes
-  for (let y = 0; y < world.h; y++) {
-    for (let x = 0; x < world.w; x++) {
-      const i = world.idx(x, y);
-      const vis = revealFog ? 2 : world.fog[i];
-      const t = world.tiles[i];
-      if (vis === 0) {
-        ctx.fillStyle = '#090b12';
-      } else {
-        const shelf = world._isRockShelf(x, y);
-        if (t === DUNE_TILES.ROCK) ctx.fillStyle = shelf ? '#47505c' : '#262b33';
-        else if (t === DUNE_TILES.SPICE) ctx.fillStyle = '#b45309';
-        else ctx.fillStyle = ((x + y) & 1) ? '#926c3b' : '#8a6436';
-      }
-      ctx.fillRect(x * TILE_PX, y * TILE_PX, TILE_PX, TILE_PX);
-      if (vis === 1) {
-        ctx.fillStyle = 'rgba(7, 10, 18, 0.56)';
-        ctx.fillRect(x * TILE_PX, y * TILE_PX, TILE_PX, TILE_PX);
-      } else if (vis === 2 && t === DUNE_TILES.SPICE) {
-        ctx.fillStyle = 'rgba(251, 191, 36, 0.45)';
-        ctx.fillRect(x * TILE_PX + 5, y * TILE_PX + 5, TILE_PX - 10, TILE_PX - 10);
-      }
-    }
-  }
+function updateCameraKeys(dt) {
+  const panPx = 420 * dt;
+  const bounds = { minX: 4, maxX: world.w - 4, minY: 4, maxY: world.h - 4 };
+  if (keysDown.has('w') || keysDown.has('arrowup')) renderer3d.camCtrl.panByScreenDelta(0, panPx, 0.045, bounds);
+  if (keysDown.has('s') || keysDown.has('arrowdown')) renderer3d.camCtrl.panByScreenDelta(0, -panPx, 0.045, bounds);
+  if (keysDown.has('a') || keysDown.has('arrowleft')) renderer3d.camCtrl.panByScreenDelta(panPx, 0, 0.045, bounds);
+  if (keysDown.has('d') || keysDown.has('arrowright')) renderer3d.camCtrl.panByScreenDelta(-panPx, 0, 0.045, bounds);
+  if (keysDown.has('q')) renderer3d.camCtrl.orbitBy(-1.4 * dt);
+  if (keysDown.has('e')) renderer3d.camCtrl.orbitBy(1.4 * dt);
+}
 
-  // 2) L2 Tether beams (spice transfer links)
-  for (const link of tethers.collect(world)) {
-    ctx.strokeStyle = link.color;
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(link.x1 * TILE_PX, link.y1 * TILE_PX);
-    ctx.lineTo(link.x2 * TILE_PX, link.y2 * TILE_PX);
-    ctx.stroke();
-  }
-
-  // 3) Thumper decoy beacon
-  if (world.thumper) {
-    const tx = world.thumper.x * TILE_PX, ty = world.thumper.y * TILE_PX;
-    ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(tx, ty, 12 + Math.sin(world.tickCount * 0.25) * 4, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = '#fde68a';
-    ctx.fillRect(tx - 4, ty - 4, 8, 8);
-  }
-
-  // 4) L2 Budgeted Ground Indicators
-  const visibleEntities = [];
-  for (const e of world.entities.values()) {
-    if (e.dead) continue;
-    const vis = revealFog || e.side === world.localSide || world.fog[world.idx(Math.floor(e.x), Math.floor(e.y))] === 2;
-    if (vis) visibleEntities.push(e);
-  }
-  const indFrame = indicators.evaluateFrame(world, visibleEntities, { selection, focusX: world.w * 0.5, focusY: world.h * 0.5 });
-
-  // 5) Buildings & Units
-  for (const e of visibleEntities) {
-    const col = DUNE_FACTIONS[e.side]?.color || '#cbd5e1';
-    const specMap = indFrame.specsByEntity.get(e.id);
-    if (specMap) {
-      for (const spec of Object.values(specMap)) {
-        ctx.strokeStyle = spec.color;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(e.x * TILE_PX, e.y * TILE_PX, spec.radius * TILE_PX, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-    }
-    if (e.kind === 'building') {
-      const bx = e.tx * TILE_PX + 2, by = e.ty * TILE_PX + 2;
-      const bw = e.w * TILE_PX - 4, bh = e.h * TILE_PX - 4;
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(bx, by, bw, bh);
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(bx, by, bw, bh);
-      ctx.fillStyle = col;
-      ctx.font = 'bold 10px monospace';
-      ctx.fillText(DUNE_CAPABILITIES.hasRole(e, 'command_hub') ? 'CITADEL' : 'FOUNDRY', bx + 5, by + bh * 0.5 + 3);
-    } else {
-      const ux = e.x * TILE_PX, uy = e.y * TILE_PX;
-      const r = (DUNE_UNITS[e.type]?.radius || 0.45) * TILE_PX;
-      if (selection.has(e.id)) {
-        ctx.strokeStyle = '#67e8f9';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(ux, uy, r + 5, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      if (DUNE_UNITS[e.type]?.fly) {
-        ctx.moveTo(ux + Math.cos(e.dir) * (r + 3), uy + Math.sin(e.dir) * (r + 3));
-        ctx.lineTo(ux + Math.cos(e.dir + 2.4) * r, uy + Math.sin(e.dir + 2.4) * r);
-        ctx.lineTo(ux + Math.cos(e.dir - 2.4) * r, uy + Math.sin(e.dir - 2.4) * r);
-        ctx.closePath();
-      } else if (DUNE_CAPABILITIES.hasRole(e, 'gatherer')) {
-        ctx.rect(ux - r, uy - r * 0.75, r * 2, r * 1.5);
-      } else {
-        ctx.arc(ux, uy, r, 0, Math.PI * 2);
-      }
-      ctx.fill();
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    }
-    // HP bar
-    const hpPct = Math.max(0, e.hp / e.maxHp);
-    const barW = e.kind === 'building' ? e.w * TILE_PX - 8 : 22;
-    const bx = e.x * TILE_PX - barW * 0.5;
-    const by = e.y * TILE_PX - (e.kind === 'building' ? e.h * TILE_PX * 0.5 + 6 : 16);
-    ctx.fillStyle = 'rgba(0,0,0,0.65)';
-    ctx.fillRect(bx, by, barW, 4);
-    ctx.fillStyle = hpPct > 0.5 ? '#22c55e' : hpPct > 0.25 ? '#f59e0b' : '#ef4444';
-    ctx.fillRect(bx, by, barW * hpPct, 4);
-  }
-
-  // 6) L2 FxRegistry rendering (pure ctx handoff, never mutates sim FX objects)
-  for (const fx of world.fx) {
-    fxReg.dispatch(ctx, fx, { tilePx: TILE_PX });
-  }
-
-  // 7) Drag selection rectangle
-  if (dragStart && dragCur) {
-    ctx.strokeStyle = '#67e8f9';
-    ctx.fillStyle = 'rgba(103, 232, 249, 0.14)';
-    ctx.lineWidth = 1.5;
-    const rx = Math.min(dragStart.x, dragCur.x) * TILE_PX;
-    const ry = Math.min(dragStart.y, dragCur.y) * TILE_PX;
-    const rw = Math.abs(dragCur.x - dragStart.x) * TILE_PX;
-    const rh = Math.abs(dragCur.y - dragStart.y) * TILE_PX;
-    ctx.fillRect(rx, ry, rw, rh);
-    ctx.strokeRect(rx, ry, rw, rh);
-  }
-
-  // 8) HUD telemetry & L2 TacticalAlertRegistry pills
-  const spiceEl = document.getElementById('hudSpice');
-  const seisEl = document.getElementById('hudSeismic');
-  const hashEl = document.getElementById('hudHash');
-  const alertEl = document.getElementById('hudAlerts');
-  if (spiceEl) spiceEl.textContent = `$${world.credits.atreides} SPICE`;
-  if (seisEl) seisEl.textContent = `SEISMIC ${Math.round(world.seismic)}% · BREACHES ${world.wormBreaches}`;
-  if (hashEl) hashEl.textContent = `${replayPlayer ? 'REPLAY ' : ''}T:${world.tickCount} · HASH:${world.stateHash()}`;
-  if (alertEl) {
-    const active = alerts.evaluate(world);
-    alertEl.innerHTML = active.map(a => `<span class="alert-pill tone-${a.tone}">${a.icon} ${a.text}</span>`).join('');
-  }
+function renderWorld(dt = 0.016, forceHud = false) {
+  renderer3d.render(dt, { selection, dragBox: dragScreen });
+  hudPanels.updateAll(hudCtx, forceHud ? 0 : frameTick++);
 }
 
 const stepper = createFixedStepAccumulator({ tickRate: DUNE_TICK_RATE, maxSubSteps: 6 });
 let lastTs = performance.now();
 function loop(now) {
   requestAnimationFrame(loop);
-  const dt = (now - lastTs) / 1000;
+  const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
   lastTs = now;
+  updateCameraKeys(dt);
   stepper.advance(dt, {
     paused,
     speed: 1,
@@ -348,15 +423,30 @@ function loop(now) {
   for (const id of selection) {
     if (!world.entities.has(id)) selection.delete(id);
   }
-  renderWorld();
+  renderWorld(dt);
 }
 requestAnimationFrame(loop);
 
+window.addEventListener('beforeunload', () => {
+  for (const off of busUnsubs) off();
+  hudPanels.disposeAll(hudCtx);
+  renderer3d?.dispose?.();
+});
+
 window.__dune = {
   get world() { return world; },
-  setRevealFog: v => { revealFog = !!v; },
+  get renderer3d() { return renderer3d; },
+  get hudPanels() { return hudPanels; },
+  get storage() { return storage; },
+  get qualityTier() { return qualityTier; },
+  setRevealFog: v => { revealFog = !!v; renderer3d.revealFog = revealFog; },
   setPaused: v => { paused = !!v; },
   selection,
-  renderWorld,
+  renderWorld: (dt = 0.016) => renderWorld(dt, true),
+  runLockstepProof: ticks => {
+    const res = runDuneLockstepProof(ticks);
+    hudPanels.updateAll(hudCtx, 0);
+    return res;
+  },
   triggerReplay: () => document.getElementById('btnReplay')?.click(),
 };

@@ -14,6 +14,7 @@ import { createRedAlertAudioRegistry } from './data/audioEventRules.js';
 import { createStorageAdapter } from './platform/storage.js';
 import {
   computeSpatialMix as computeCoreSpatialMix,
+  createSpatialOutputNode,
   createAudioBusGraph,
 } from './engine/audioMixer.js';
 import * as synth from './audioSynth.js';
@@ -453,11 +454,11 @@ export class Sound {
     }
   }
 
-  // ---------- 真 3D 空间化（委托 L2 audioMixer.createSpatialOutput） ----------
+  // ---------- 真 3D 空间化（委托 L2 audioMixer.createSpatialOutput / createSpatialOutputNode） ----------
   spatial(x, y, cam) {
-    return this.mixer.createSpatialOutput(x, y, cam, {
-      biomeSend: BIOME_REVERB[this.sceneState.mapType] ?? 0.48,
-    });
+    const biomeSend = BIOME_REVERB[this.sceneState.mapType] ?? 0.48;
+    if (this.mixer) return this.mixer.createSpatialOutput(x, y, cam, { biomeSend });
+    return createSpatialOutputNode(this.ctx, this.sfxBus, this.verbIn, x, y, cam, { biomeSend });
   }
 
   drain(events, cam = null) {

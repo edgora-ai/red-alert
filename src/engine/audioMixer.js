@@ -104,6 +104,33 @@ export function computeSpatialMix(x, y, cam, { biomeSend = 0.48 } = {}) {
 }
 
 /**
+ * Create a single 3D spatialized audio output node feeding `sfxBus` + optional `verbIn` reverb send.
+ */
+export function createSpatialOutputNode(ctx, sfxBus, verbIn, x, y, cam, { biomeSend = 0.48 } = {}) {
+  const g = ctx.createGain();
+  const mix = computeSpatialMix(x, y, cam, { biomeSend });
+  g.gain.value = mix.vol;
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = mix.cutoff;
+  lp.Q.value = 0.45;
+  g.connect(lp);
+  if (ctx.createStereoPanner) {
+    const p = ctx.createStereoPanner();
+    p.pan.value = mix.pan;
+    lp.connect(p).connect(sfxBus);
+  } else {
+    lp.connect(sfxBus);
+  }
+  if (verbIn) {
+    const send = ctx.createGain();
+    send.gain.value = mix.reverbSend;
+    lp.connect(send).connect(verbIn);
+  }
+  return g;
+}
+
+/**
  * Build a complete 4-bus commercial RTS WebAudio mastering graph:
  * SFX (soft-clip + lowpass) / Ambience / Music (lowpass + delay) / Voice + Convolution Reverb → Master Compressor.
  */
@@ -188,25 +215,7 @@ export function createAudioBusGraph(ctx, {
     verb, verbIn, verbTone, noiseBuf, pinkBuf,
     delay, delayFb, delayTone,
     createSpatialOutput(x, y, cam, { biomeSend = 0.48 } = {}) {
-      const g = ctx.createGain();
-      const mix = computeSpatialMix(x, y, cam, { biomeSend });
-      g.gain.value = mix.vol;
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = mix.cutoff;
-      lp.Q.value = 0.45;
-      g.connect(lp);
-      if (ctx.createStereoPanner) {
-        const p = ctx.createStereoPanner();
-        p.pan.value = mix.pan;
-        lp.connect(p).connect(sfxBus);
-      } else {
-        lp.connect(sfxBus);
-      }
-      const send = ctx.createGain();
-      send.gain.value = mix.reverbSend;
-      lp.connect(send).connect(verbIn);
-      return g;
+      return createSpatialOutputNode(ctx, sfxBus, verbIn, x, y, cam, { biomeSend });
     },
   };
 }

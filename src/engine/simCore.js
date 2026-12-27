@@ -73,6 +73,7 @@ export {
   makePinkNoiseBuffer,
   makeAcousticIR,
   computeSpatialMix,
+  createSpatialOutputNode,
   createAudioBusGraph,
 } from './audioMixer.js';
 export {
