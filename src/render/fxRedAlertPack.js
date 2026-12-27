@@ -5,6 +5,7 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { T } from '../config.js';
 import { createFxRegistry } from '../engine/fxRegistry.js';
+import { hasFullVision } from '../sim/visibility.js';
 import { makeWreck } from './models.js';
 import {
   buildSignatureBeam,
@@ -19,7 +20,7 @@ import { locText } from '../i18n.js';
 
 function tileSeen(w, x, y) {
   const tx = Math.floor(x), ty = Math.floor(y);
-  return w.spectating || (w.inBounds(tx, ty) && w.fog[w.idx(tx, ty)] === 2);
+  return hasFullVision(w) || (w.inBounds(tx, ty) && w.fog[w.idx(tx, ty)] === 2);
 }
 
 function groundY(ren, x, y, floor = 0) {
@@ -414,9 +415,9 @@ export const RED_ALERT_FX_HANDLERS = {
         ren.floatText?.spawnKind('weld', f.x2, gy2 + 1.2, f.y2, { patch: !!f.burst, heal: f.burst ? '+35%' : '+24' }, { force: !!f.burst });
       }
     },
-    update(_ren, f, { alpha: a }) {
+    update(_ren, f, { alpha: a, frozen }) {
       if (f._mats) for (const m of f._mats) m.opacity = a;
-      if (f._flash) f._flash.scale.setScalar(0.75 + Math.random() * 0.55);
+      if (f._flash && !frozen) f._flash.scale.setScalar(0.75 + Math.random() * 0.55);
     },
   },
 
@@ -802,7 +803,7 @@ export const RED_ALERT_FX_HANDLERS = {
   oreDeposit: {
     update(ren, f, { world: w, alpha: a }) {
       const otx = Math.floor(f.x), oty = Math.floor(f.y);
-      const oreSeen = w.spectating || (f.side && w.allied(w.localSide, f.side))
+      const oreSeen = hasFullVision(w) || (f.side && w.allied(w.localSide, f.side))
         || (w.inBounds(otx, oty) && w.fog[w.idx(otx, oty)] === 2);
       if (!oreSeen) {
         if (f._mesh) f._mesh.visible = false;
@@ -944,7 +945,7 @@ export const RED_ALERT_FX_HANDLERS = {
   text: {
     update(ren, f, { world: w }) {
       const ttx = Math.floor(f.x), tty = Math.floor(f.y);
-      const textSeen = w.spectating || w.replaying || (f.side && w.allied(w.localSide, f.side))
+      const textSeen = hasFullVision(w) || (f.side && w.allied(w.localSide, f.side))
         || (w.inBounds(ttx, tty) && w.fog[w.idx(ttx, tty)] === 2);
       if (!textSeen) {
         if (f._mesh) f._mesh.visible = false;
@@ -1025,6 +1026,20 @@ export const RED_ALERT_FX_HANDLERS = {
           light.visible = true;
           light.userData.ttl = 0.09;
         }
+      }
+    },
+  },
+
+  treeBurned: {
+    init(ren, f) {
+      const gy = groundY(ren, f.x, f.y);
+      for (let i = 0; i < 6; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        ren.particles?.spawn?.({
+          layer: 'smoke', x: f.x + Math.cos(ang) * 0.3, y: gy + 0.35, z: f.y + Math.sin(ang) * 0.3,
+          vx: Math.cos(ang) * 0.45, vy: 0.75 + Math.random() * 0.65, vz: Math.sin(ang) * 0.45,
+          life: 0.9 + Math.random() * 0.4, size: 0.24, sizeEnd: 0.78, col0: 0x3b2c22, col1: 0x171412, alpha: 0.48,
+        });
       }
     },
   },

@@ -139,6 +139,8 @@ export function syncFx(ren) {
       if (f._mesh) {
         ren.disposeFxMesh(f);
         f._mesh = null;
+      } else {
+        ren.fxRegistry?.dispose(ren, f);
       }
       ren.meshedFx.delete(f);
       w.fx.splice(i, 1);
@@ -281,7 +283,7 @@ export function syncAmbient(ren) {
   const w = ren.world;
   const cx = ren.viewCam.x, cz = ren.viewCam.y;
   const span = Math.min(20, Math.max(10, (ren.viewCam.dist ?? 24) * 0.62));
-  const isSeen = (tx, ty) => w.inBounds(tx, ty) && (w.spectating || w.fog[w.idx(tx, ty)] === 2);
+  const isSeen = (tx, ty) => w.inBounds(tx, ty) && (hasFullVision(w) || w.fog[w.idx(tx, ty)] === 2);
 
   // 1) 随风飘浮的阳光尘粒 / 玄武峡谷余烬火星
   const ax = cx + (Math.random() - 0.5) * span * 2;

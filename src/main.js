@@ -168,6 +168,7 @@ game.onMatchEnded = () => {
 function bindWorldSubsystems(targetMatch, { restored = null, mission = null, modeKey = 'classic', isReplay = false, isLan = false, roomCode = null } = {}) {
   app.match = targetMatch;
   app.world = targetMatch.world;
+  app.stepper?.reset?.();
   const world = app.world;
   app.lastAutoSaveTick = world.tickCount;
   const { commanders } = targetMatch;
@@ -688,6 +689,7 @@ boot();
 function boot() {
   let last = performance.now();
   const stepper = createFixedStepAccumulator({ tickRate: TICK_RATE, maxSubSteps: 12, maxFrameDt: 0.25 });
+  app.stepper = stepper;
   let lastFrame = last;
   let autoPaused = false;
   const vigEl = document.getElementById('vignette');
@@ -724,7 +726,7 @@ function boot() {
             subStepCap: 6,
             onTick: () => {
               const st = lockstep.stepTick();
-              return st.advanced ? true : (st.waiting ? false : false);
+              return !!st.advanced;
             },
           });
           updateLanHudBadge(lanBadgeEl, {
@@ -770,9 +772,11 @@ function boot() {
         }
       }
 
-      if (sound && world) {
-        sound.setSuspended(game.paused || document.visibilityState === 'hidden');
-        if (world.winner) sound.musicPaused = true;
+      if (world) {
+        if (sound) {
+          sound.setSuspended(game.paused || document.visibilityState === 'hidden');
+          if (world.winner) sound.musicPaused = true;
+        }
         drama?.consumeEvents(world.events, world);
         drama?.update(dt);
         const fullVis = hasFullVision(world);
@@ -806,29 +810,31 @@ function boot() {
           visibleEvents.push({ type: 'thunder', ...renderer.scenic.pendingThunder });
           renderer.scenic.pendingThunder = null;
         }
-        const me = world.localSide;
-        let hasBossFoe = false;
-        for (const e of world.entities.values()) {
-          if (!e.dead && e.kind === 'unit' && world.hostile(me, e.side) && BOSS_MUSIC_TYPES.has(e.type)
-            && (world.observing || world.replaying || visibleToPlayer(world, e))) {
-            hasBossFoe = true;
-            break;
+        if (sound) {
+          const me = world.localSide;
+          let hasBossFoe = false;
+          for (const e of world.entities.values()) {
+            if (!e.dead && e.kind === 'unit' && world.hostile(me, e.side) && BOSS_MUSIC_TYPES.has(e.type)
+              && (world.observing || world.replaying || visibleToPlayer(world, e))) {
+              hasBossFoe = true;
+              break;
+            }
           }
+          const riftClimax = !!(world.rift && Math.max(...Object.values(world.rift.score || { a: 0 })) >= world.rift.goal * 0.6);
+          const survBoss = !!(world.mode?.survival && world.survivalState?.isBoss && world.survivalState?.phase === 'active');
+          const musicTheme = (world.mode?.apex || world.campaignState?.missionId === 'orbital_endgame' || world.campaignState?.missionId === 'arctic_citadel' || world.strikeAlarm || hasBossFoe || riftClimax || survBoss)
+            ? 'boss'
+            : (world.sides[me].faction === 'enemy' ? 'soviet' : 'allied');
+          sound.drain(visibleEvents, camera);
+          sound.update(dt, {
+            mapType: world.mapType,
+            tod: renderer?.scenic?.tod || 'day',
+            weather: renderer?.scenic?.weather || 'clear',
+            cam: camera,
+            waterfalls: renderer?.scenic?.waterfalls,
+            musicTheme,
+          });
         }
-        const riftClimax = !!(world.rift && Math.max(...Object.values(world.rift.score || { a: 0 })) >= world.rift.goal * 0.6);
-        const survBoss = !!(world.mode?.survival && world.survivalState?.isBoss && world.survivalState?.phase === 'active');
-        const musicTheme = (world.mode?.apex || world.campaignState?.missionId === 'orbital_endgame' || world.campaignState?.missionId === 'arctic_citadel' || world.strikeAlarm || hasBossFoe || riftClimax || survBoss)
-          ? 'boss'
-          : (world.sides[me].faction === 'enemy' ? 'soviet' : 'allied');
-        sound.drain(visibleEvents, camera);
-        sound.update(dt, {
-          mapType: world.mapType,
-          tod: renderer?.scenic?.tod || 'day',
-          weather: renderer?.scenic?.weather || 'clear',
-          cam: camera,
-          waterfalls: renderer?.scenic?.waterfalls,
-          musicTheme,
-        });
         for (const e of world.events) {
           if (e.unitId != null && e.followId != null) input?.autoAssignReinforcement?.(e.unitId, e.followId);
           if (e.type === 'streak') ui?.showStreak(e.label, e.sub, e.tier);

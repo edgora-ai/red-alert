@@ -3,6 +3,7 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { T } from '../config.js';
+import { hasFullVision } from '../sim/visibility.js';
 import { updateTurretPopFx } from './destructionSystem.js';
 import { buildEmpDomeAndTendrils } from './weaponVfx.js';
 import { PAINT_HEX } from '../sim/roster.js';
@@ -1221,7 +1222,8 @@ export function handlePowerAndSuperFx(ren, w, f, a, frozen) {
     }
   } else if (f.type === 'pulse' && !f._done) {
     f._done = true;
-    if (w.allied(w.localSide, f.side) || w.fog[w.idx(Math.floor(f.x), Math.floor(f.y))] === 2) {
+    const ptx = Math.floor(f.x), pty = Math.floor(f.y);
+    if (hasFullVision(w) || w.allied(w.localSide, f.side) || (w.inBounds(ptx, pty) && w.fog[w.idx(ptx, pty)] === 2)) {
       const color = PAINT_HEX[w.paint(f.side)];
       ren.particles.ring(f.x, f.y, .1, f.r, color, .38);
       ren.particles.ring(f.x, f.y, .3, f.r, color, .65);
