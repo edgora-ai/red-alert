@@ -164,25 +164,35 @@ export function createP2pTurnCombiner({ localSide, peerSide, sideOrder = null, o
     onTurn?.({ turn, commands, takeovers });
   }
 
+  function pruneHashes(map) {
+    if (map.size <= 64) return;
+    const keys = [...map.keys()].sort((a, b) => a - b);
+    for (let i = 0; i < keys.length - 32; i++) map.delete(keys[i]);
+  }
+
   return {
     submitLocal({ turn, commands = [], checksum = null }) {
       localTurns.set(turn, Array.isArray(commands) ? commands : []);
-      if (checksum && typeof checksum.tick === 'number' && checksum.hash) {
+      if (!peerDropped && checksum && typeof checksum.tick === 'number' && checksum.hash) {
         localHashes.set(checksum.tick, checksum.hash);
         checkHash(checksum.tick);
+        pruneHashes(localHashes);
       }
       tryEmit(turn);
     },
     receivePeer({ turn, commands = [], checksum = null }) {
       peerTurns.set(turn, Array.isArray(commands) ? commands : []);
-      if (checksum && typeof checksum.tick === 'number' && checksum.hash) {
+      if (!peerDropped && checksum && typeof checksum.tick === 'number' && checksum.hash) {
         peerHashes.set(checksum.tick, checksum.hash);
         checkHash(checksum.tick);
+        pruneHashes(peerHashes);
       }
       tryEmit(turn);
     },
     markPeerDropped() {
       peerDropped = true;
+      localHashes.clear();
+      peerHashes.clear();
       const pending = [...localTurns.keys()].sort((a, b) => a - b);
       for (const t of pending) tryEmit(t);
     },
@@ -268,11 +278,13 @@ export class P2pClient {
     this.setState('hosting');
 
     const dc = pc.createDataChannel(this.channelLabel, { ordered: true });
+    this._bindPeerConnection(pc);
     this.bindDataChannel(dc);
 
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     await waitIceGathering(pc);
+    if (this.pc !== pc) throw new Error('P2P session cancelled');
 
     const token = encodeP2pSignal(this.offerPrefix, {
       sdp: pc.localDescription.sdp,
@@ -302,12 +314,17 @@ export class P2pClient {
     if (payload.config) this.config = { ...this.config, ...payload.config };
     this.setState('joining');
 
-    pc.ondatachannel = ev => this.bindDataChannel(ev.channel);
+    this._bindPeerConnection(pc);
+    pc.ondatachannel = ev => {
+      if (this.pc !== pc) return;
+      this.bindDataChannel(ev.channel);
+    };
 
     await pc.setRemoteDescription({ type: 'offer', sdp: payload.sdp });
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
     await waitIceGathering(pc);
+    if (this.pc !== pc) throw new Error('P2P session cancelled');
 
     const answerToken = encodeP2pSignal(this.answerPrefix, {
       sdp: pc.localDescription.sdp,
@@ -334,9 +351,32 @@ export class P2pClient {
     return { guestName: this.peerName };
   }
 
+  _bindPeerConnection(pc) {
+    pc.onconnectionstatechange = () => {
+      if (this.pc !== pc) return;
+      const st = pc.connectionState;
+      if (st === 'failed' || st === 'closed') {
+        this._handleLinkClosed();
+      }
+    };
+  }
+
+  _handleLinkClosed() {
+    clearInterval(this.pingTimer);
+    this.pingTimer = null;
+    const wasInMatch = this.inMatch;
+    if (this.inMatch && this.combiner) {
+      this.combiner.markPeerDropped();
+    }
+    this.inMatch = false;
+    this.setState('disconnected');
+    if (wasInMatch) this.handlers.onDisconnect?.();
+  }
+
   bindDataChannel(dc) {
     this.dc = dc;
     dc.onopen = () => {
+      if (this.dc !== dc) return;
       this.setState('connected');
       this.sendRaw({ type: 'hello', name: this.name });
       clearInterval(this.pingTimer);
@@ -346,19 +386,18 @@ export class P2pClient {
       this.handlers.onConnected?.(this);
     };
     dc.onmessage = ev => {
+      if (this.dc !== dc) return;
       let msg;
       try { msg = JSON.parse(String(ev.data)); } catch { return; }
       this.handleMessage(msg);
     };
+    dc.onerror = () => {
+      if (this.dc !== dc) return;
+      if (dc.readyState === 'closed') this._handleLinkClosed();
+    };
     dc.onclose = () => {
-      clearInterval(this.pingTimer);
-      this.pingTimer = null;
-      const wasInMatch = this.inMatch;
-      if (this.inMatch && this.combiner) {
-        this.combiner.markPeerDropped();
-      }
-      this.setState('disconnected');
-      if (wasInMatch) this.handlers.onDisconnect?.();
+      if (this.dc !== dc) return;
+      this._handleLinkClosed();
     };
   }
 
@@ -476,14 +515,22 @@ export class P2pClient {
   disconnect() {
     clearInterval(this.pingTimer);
     this.pingTimer = null;
-    try { this.dc?.close?.(); } catch { /* ignore */ }
-    try { this.pc?.close?.(); } catch { /* ignore */ }
+    const oldDc = this.dc;
+    const oldPc = this.pc;
     this.dc = null;
     this.pc = null;
     this.combiner = null;
     this.inMatch = false;
     this.role = null;
     this.rttMs = null;
+    if (oldDc) {
+      oldDc.onopen = oldDc.onmessage = oldDc.onerror = oldDc.onclose = null;
+      try { oldDc.close?.(); } catch { /* ignore */ }
+    }
+    if (oldPc) {
+      oldPc.ondatachannel = oldPc.onconnectionstatechange = null;
+      try { oldPc.close?.(); } catch { /* ignore */ }
+    }
     this.setState('disconnected');
   }
 }

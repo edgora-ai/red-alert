@@ -291,11 +291,12 @@ export class Particles {
     this.smoke = new Layer(scene, Math.max(200, Math.round(1250 * budget)), THREE.NormalBlending, smokeCloudTex(), 7);
     this.layers = [this.add, this.sparks, this.smoke];
     this.decalTex = scorchTex();
+    this.decalGeo = new THREE.CircleGeometry(1, 22);
     this.decals = [];
     this.decalI = 0;
     for (let i = 0; i < 40; i++) {
       const m = new THREE.Mesh(
-        new THREE.CircleGeometry(1, 22),
+        this.decalGeo,
         new THREE.MeshBasicMaterial({ map: this.decalTex, transparent: true, depthWrite: false, opacity: 0 }),
       );
       m.rotation.x = -Math.PI / 2;
@@ -306,11 +307,12 @@ export class Particles {
       this.decals.push({ m, ttl: 0, max: 1 });
     }
     this.ringTex = shockwaveTex();
+    this.ringGeo = new THREE.PlaneGeometry(2, 2);
     this.rings = [];
     this.ringI = 0;
     for (let i = 0; i < 20; i++) {
       const m = new THREE.Mesh(
-        new THREE.PlaneGeometry(2, 2),
+        this.ringGeo,
         new THREE.MeshBasicMaterial({ map: this.ringTex, color: 0xffc890, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, opacity: 0 }),
       );
       m.rotation.x = -Math.PI / 2;
@@ -676,7 +678,8 @@ export class Particles {
           parts.pop();
           continue;
         }
-        p.vx -= p.vx * p.drag * dt; p.vz -= p.vz * p.drag * dt; p.vy -= p.vy * p.drag * dt;
+        const damp = Math.max(0, 1 - p.drag * dt);
+        p.vx *= damp; p.vz *= damp; p.vy *= damp;
         p.vy += p.grav * dt;
         p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
         p.rot += p.spin * dt;
@@ -744,20 +747,23 @@ export class Particles {
   dispose() {
     for (const layer of this.layers || []) layer?.dispose?.();
     this.layers = [];
+    this.add = this.sparks = this.smoke = null;
     for (const d of this.decals || []) {
       this.scene?.remove?.(d.m);
-      d.m?.geometry?.dispose?.();
       d.m?.material?.dispose?.();
     }
     this.decals = [];
+    this.decalGeo?.dispose?.();
+    this.decalGeo = null;
     this.decalTex?.dispose?.();
     this.decalTex = null;
     for (const r of this.rings || []) {
       this.scene?.remove?.(r.m);
-      r.m?.geometry?.dispose?.();
       r.m?.material?.dispose?.();
     }
     this.rings = [];
+    this.ringGeo?.dispose?.();
+    this.ringGeo = null;
     this.ringTex?.dispose?.();
     this.ringTex = null;
     for (const s of this.sprites || []) {

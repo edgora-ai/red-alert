@@ -5,5 +5,5 @@ export { optimizeStaticMeshes, DEFAULT_DYNAMIC_NODE_PATTERN } from './meshOptimi
 export { PostFX } from './postfx.js';
 export { Particles } from './particles.js';
 export { RtsCameraController } from './rtsCamera.js';
-export { GltfAssetCache, normalizeGlbScene, markSharedTemplate } from './gltfAssetCache.js';
+export { GltfAssetCache, normalizeGlbScene, markSharedTemplate, cloneInstanceMaterial, disposeTemplate } from './gltfAssetCache.js';
 export { createWorldFog, updateWorldFog, applyWorldFog, disposeWorldFog } from './worldFogShader.js';

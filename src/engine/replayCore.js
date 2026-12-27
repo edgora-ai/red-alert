@@ -2,7 +2,7 @@
 // Zero game-specific imports or wall-clock calls; works with any L2 `CommandRegistry`-enabled world.
 
 function clonePlain(v) {
-  return JSON.parse(JSON.stringify(v));
+  return v == null ? v : JSON.parse(JSON.stringify(v));
 }
 
 export function encodeBase64Url(str) {

@@ -606,8 +606,8 @@ export function getTerrainPbrTextures() {
   return _pbrCache;
 }
 
-// ---------- 世界坐标战争迷雾系统（委托 L2 src/engine/render3d/worldFogShader.js，注入红警观战视角解析） ----------
-function resolveRedAlertFogGrid(world) {
+// ---------- 世界坐标战争迷雾系统（委托 L2 src/engine/render3d/worldFogShader.js，注入红警观战视角与 noFog 解析） ----------
+export function resolveRedAlertFogGrid(world) {
   const obsSide = (world.spectating || world.replaying) && world.observerVision && world.sides?.[world.observerVision]
     ? world.observerVision
     : null;
@@ -616,7 +616,7 @@ function resolveRedAlertFogGrid(world) {
       ? world._obsGrid
       : (world._obsGrid = computeSideVisionGrid(world, obsSide, world._obsGrid), world._obsGridTick = world.tickCount, world._obsGridSide = obsSide, world._obsGrid))
     : world.fog;
-  return { grid, fullReveal: !!(world.replaying && !obsSide) };
+  return { grid, fullReveal: !!(world.noFog || ((world.replaying || world.spectating) && !obsSide)) };
 }
 
 export function createWorldFog(world) {

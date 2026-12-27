@@ -8,6 +8,8 @@ export class EventBus {
     this._maxHistory = Math.max(0, opts.maxHistory ?? 64);
     this._history = [];
     this._seq = 0;
+    this._isolateErrors = opts.isolateErrors !== false;
+    this._onError = typeof opts.onError === 'function' ? opts.onError : null;
   }
 
   on(topic, handler) {
@@ -31,14 +33,34 @@ export class EventBus {
       this.off(topic, wrapper);
       handler(payload, meta);
     };
+    wrapper._originalHandler = handler;
     return this.on(topic, wrapper);
   }
 
   off(topic, handler) {
     const set = this._listeners.get(topic);
     if (!set) return;
-    set.delete(handler);
+    if (!set.delete(handler)) {
+      for (const fn of set) {
+        if (fn._originalHandler === handler) {
+          set.delete(fn);
+          break;
+        }
+      }
+    }
     if (set.size === 0) this._listeners.delete(topic);
+  }
+
+  _invoke(fn, payload, meta) {
+    if (!this._isolateErrors) {
+      fn(payload, meta);
+      return;
+    }
+    try {
+      fn(payload, meta);
+    } catch (err) {
+      this._onError?.(err, meta);
+    }
   }
 
   emit(topic, payload = null) {
@@ -55,7 +77,7 @@ export class EventBus {
     const exact = this._listeners.get(topic);
     if (exact && exact.size) {
       for (const fn of [...exact]) {
-        fn(payload, meta);
+        this._invoke(fn, payload, meta);
         delivered++;
       }
     }
@@ -63,7 +85,7 @@ export class EventBus {
       const wild = this._listeners.get('*');
       if (wild && wild.size) {
         for (const fn of [...wild]) {
-          fn(payload, meta);
+          this._invoke(fn, payload, meta);
           delivered++;
         }
       }

@@ -288,12 +288,8 @@ export class UI {
     if (this.dockBtns) {
       for (const btn of Object.values(this.dockBtns)) if (btn) btn.onclick = null;
     }
-    if (typeof document !== 'undefined') {
-      for (const id of ['homeBtn', 'saveGameBtn', 'loadGameBtn', 'reopenOnboardBtn', 'keybindsBtn', 'colorblindChk']) {
-        const el = document.getElementById(id);
-        if (el) el.onclick = el.onchange = null;
-      }
-    }
+    this._disposeDomBindings?.();
+    this._disposeDomBindings = null;
     this.world = null;
     this.input = null;
     this.renderer = null;

@@ -7,27 +7,29 @@ import { mergeGeometries } from '../../../vendor/three-addons/BufferGeometryUtil
 
 export const DEFAULT_DYNAMIC_NODE_PATTERN = /turret|barrel|muzzle|shield|strobe|spin|rotor|prop|leg|knee|hip|wing|arm|pump|dish|beacon|anim/i;
 
-function collectProtected(value, out) {
-  if (!value) return;
+function collectProtected(value, out, visited = new WeakSet()) {
+  if (!value || typeof value !== 'object') return;
+  if (visited.has(value)) return;
+  visited.add(value);
   if (value.isObject3D) { out.add(value); return; }
   if (Array.isArray(value)) {
-    for (const item of value) collectProtected(item, out);
+    for (const item of value) collectProtected(item, out, visited);
     return;
   }
-  if (typeof value === 'object') {
-    for (const v of Object.values(value)) collectProtected(v, out);
-  }
+  for (const v of Object.values(value)) collectProtected(v, out, visited);
 }
 
 function normalizeWorldToParent(mesh, invParent) {
   if (!mesh.geometry?.attributes?.position) return null;
+  const rel = new THREE.Matrix4().multiplyMatrices(invParent, mesh.matrixWorld);
+  // Skip mirrored (negative-determinant) meshes so triangle winding never flips inside-out under FrontSide culling
+  if (rel.determinant() < 0) return null;
   let geo = mesh.geometry.clone();
   if (geo.index) {
     const nonIdx = geo.toNonIndexed();
     geo.dispose();
     geo = nonIdx;
   }
-  const rel = new THREE.Matrix4().multiplyMatrices(invParent, mesh.matrixWorld);
   geo.applyMatrix4(rel);
   if (!geo.attributes.normal) geo.computeVertexNormals();
   return geo;
@@ -98,6 +100,7 @@ export function optimizeStaticMeshes(root, {
 
     const walk = (parent) => {
       for (const child of parent.children) {
+        if (child.visible === false) continue;
         if (protectedNodes.has(child)) continue;
         if (child.isMesh) {
           if (!child.geometry || !child.material || Array.isArray(child.material)) continue;
@@ -137,11 +140,19 @@ export function optimizeStaticMeshes(root, {
       const combined = new THREE.Mesh(merged, proto.material);
       combined.castShadow = proto.castShadow;
       combined.receiveShadow = proto.receiveShadow;
+      const removedGeos = new Set();
       for (const old of list) {
         old.parent?.remove(old);
-        if (!old.geometry?.userData?.shared) old.geometry?.dispose?.();
+        if (old.geometry && !old.geometry.userData?.shared) removedGeos.add(old.geometry);
       }
       scope.add(combined);
+      if (removedGeos.size) {
+        const stillReferenced = new Set();
+        root.traverse(n => { if (n.isMesh && n.geometry) stillReferenced.add(n.geometry); });
+        for (const g of removedGeos) {
+          if (!stillReferenced.has(g)) g.dispose?.();
+        }
+      }
     }
 
     // Prune now-empty static sub-groups

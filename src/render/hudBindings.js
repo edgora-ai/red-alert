@@ -1176,6 +1176,25 @@ export function initUiDomBindings(ui) {
       ui.el.unitSkillBtn.onmouseleave = () => { ui.game.hoverHeroSkill = false; ui.hideTip(); };
     }
   }
+
+  // Return clean teardown disposer covering all direct DOM handlers bound above (prevents stale UI closures)
+  ui._disposeDomBindings = () => {
+    const clearNode = n => {
+      if (!n) return;
+      n.onclick = n.oncontextmenu = n.onmouseenter = n.onmousemove = n.onmouseleave = n.onchange = n.oninput = null;
+    };
+    if (typeof document !== 'undefined') {
+      document.querySelectorAll('.tab, .q-btn[data-quality], .q-btn[data-tod], .q-btn[data-weather]').forEach(clearNode);
+      for (const id of [
+        'restartBtn', 'gearBtn', 'sfxVol', 'musVol', 'muteChk', 'voiceChk',
+        'setLangBtn', 'edgeScrollChk', 'camSpeedRng', 'saveGameBtn', 'loadGameBtn',
+        'reopenOnboardBtn', 'keybindsBtn', 'colorblindChk', 'pauseBtn', 'homeBtn',
+      ]) {
+        clearNode(document.getElementById(id));
+      }
+    }
+  };
+  return ui._disposeDomBindings;
 }
 
 export function syncKeybindLabels(ui) {

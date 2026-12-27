@@ -19,6 +19,10 @@ export class RtsCameraController {
   } = {}) {
     this.cam3 = threeCamera;
     this.target = targetState || { x: 0, y: 0, dist: 24, yaw: 0 };
+    if (!Number.isFinite(this.target.x)) this.target.x = 0;
+    if (!Number.isFinite(this.target.y)) this.target.y = 0;
+    if (!Number.isFinite(this.target.dist)) this.target.dist = 24;
+    if (!Number.isFinite(this.target.yaw)) this.target.yaw = 0;
     this.view = { x: this.target.x, y: this.target.y, dist: this.target.dist, yaw: this.target.yaw };
     this.baseFov = baseFov;
     this.horizRatio = horizRatio;
@@ -40,16 +44,23 @@ export class RtsCameraController {
     this._proj = new THREE.Vector3();
   }
 
-  snap(targetOverride = null) {
+  snap(targetOverride = null, { syncCamera = false } = {}) {
     if (targetOverride) this.target = targetOverride;
     this.view = {
-      x: this.target.x,
-      y: this.target.y,
-      dist: this.target.dist,
-      yaw: this.target.yaw,
+      x: Number.isFinite(this.target.x) ? this.target.x : 0,
+      y: Number.isFinite(this.target.y) ? this.target.y : 0,
+      dist: Number.isFinite(this.target.dist) ? this.target.dist : 24,
+      yaw: Number.isFinite(this.target.yaw) ? this.target.yaw : 0,
     };
     this._needsSnap = false;
+    if (syncCamera && this.cam3) this.update(0);
     return this.view;
+  }
+
+  setAspect(vw, vh) {
+    if (!this.cam3 || !(vw > 0 && vh > 0)) return;
+    this.cam3.aspect = vw / vh;
+    this.cam3.updateProjectionMatrix();
   }
 
   addShake(amount, enabled = true) {
@@ -71,6 +82,7 @@ export class RtsCameraController {
   }
 
   panByScreenDelta(dxPx, dyPx, speed = 0.045, bounds = null) {
+    this.cancelFocus();
     const yaw = this.target.yaw || 0;
     const scale = (this.target.dist / 24) * speed;
     const rx = Math.cos(yaw), ry = -Math.sin(yaw);
@@ -141,8 +153,9 @@ export class RtsCameraController {
       }
 
       if ((this.impactPunch || 0) > 0.002) {
-        const effDt = safeDt || 0.016;
-        this.impactPunch = Math.max(0, this.impactPunch * Math.exp(-effDt * this.punchDecay) - effDt * this.punchLinearDecay);
+        if (safeDt > 0) {
+          this.impactPunch = Math.max(0, this.impactPunch * Math.exp(-safeDt * this.punchDecay) - safeDt * this.punchLinearDecay);
+        }
         this.cam3.fov = this.baseFov - this.impactPunch * this.punchFovDelta;
         this.cam3.updateProjectionMatrix();
       } else if (this.cam3.fov !== this.baseFov) {
@@ -155,15 +168,16 @@ export class RtsCameraController {
     return { x, y, dist, yaw, px, py, pz };
   }
 
-  screenToWorld(px, py, vw, vh, { groundY = 0, camera = this.cam3 } = {}) {
-    if (!camera || !vw || !vh) return { x: 0, y: 0 };
+  screenToWorld(px, py, vw, vh, { groundY = 0, camera = this.cam3, allowNull = false } = {}) {
+    if (!camera || !(vw > 0 && vh > 0)) return allowNull ? null : { x: this.view?.x || 0, y: this.view?.y || 0, hit: false };
     this._ndc.set((px / vw) * 2 - 1, -(py / vh) * 2 + 1);
     this._ray.setFromCamera(this._ndc, camera);
     const o = this._ray.ray.origin;
     const d = this._ray.ray.direction;
-    if (Math.abs(d.y) < 1e-6) return { x: 0, y: 0 };
+    if (Math.abs(d.y) < 1e-6) return allowNull ? null : { x: this.view?.x || 0, y: this.view?.y || 0, hit: false };
     const t = (groundY - o.y) / d.y;
-    return { x: o.x + d.x * t, y: o.z + d.z * t };
+    if (t < 0) return allowNull ? null : { x: this.view?.x || 0, y: this.view?.y || 0, hit: false };
+    return { x: o.x + d.x * t, y: o.z + d.z * t, hit: true };
   }
 
   worldToScreen(wx, wy, wz, vw, vh, camera = this.cam3) {

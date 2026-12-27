@@ -277,6 +277,15 @@ export class ScenicWorld {
     this.lightningLight = null;
   }
 
+  dispose() {
+    this.disposeGroup();
+    if (this.group) this.scene?.remove?.(this.group);
+    this.world = null;
+    this.field = null;
+    this.fogUniforms = null;
+    this.envUniforms = null;
+  }
+
   rebuild(world, field, fogUniforms, envUniforms) {
     this.disposeGroup();
     this.world = world;

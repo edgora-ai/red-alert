@@ -233,6 +233,9 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
     if (app.minimap) app.minimap.setWorld(world);
     else app.minimap = new Minimap(document.getElementById('minimap'), world, camera, game);
     game.minimap = app.minimap;
+    game.renderer = app.renderer;
+    app.stopDemo?.();
+    app.stopDemo = null;
     app.input?.destroy();
     app.ui?.destroy();
     app.input = new Input(game, canvas, world, camera, app.sound, app.renderer);
@@ -243,13 +246,14 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
       if (!app.world) return;
       camera.x = Math.max(2, Math.min(app.world.w - 2, x));
       camera.y = Math.max(2, Math.min(app.world.h - 2, y));
+      app.renderer?.cancelCameraFocus?.();
       game.userCam = true;
       app.minimap?.pingFocus?.(x, y, '#ffd866');
       app.sound?.play?.({ type: 'cameraFocus', x, y });
     };
     app.drama.onHoverCoord = coord => { game.hoverCoordBeacon = coord; };
     if (app.renderer) app.renderer.drama = app.drama;
-    app.onboarding?.hide();
+    app.onboarding?.destroy?.();
     app.onboarding = new OnboardingCoach(game, world, {
       force: !isReplay && params.has('onboard'),
       enabled: !isReplay && ((!isHeadless && !isDemo && !restored) || params.has('onboard')),
@@ -525,7 +529,10 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
     }
   } catch { /* 编组失败不挡开局 */ }
   if (isDemo) {
-    import('./demo.js').then(m => m.startDemo({ world, game, camera, ai })).catch(e => showFatal(e.message));
+    import('./demo.js').then(m => {
+      app.stopDemo?.();
+      app.stopDemo = m.startDemo({ world, game, camera, ai });
+    }).catch(e => showFatal(e.message));
   }
 }
 

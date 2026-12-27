@@ -249,6 +249,18 @@ export class DramaHUD {
     this.renderer = renderer;
   }
 
+  destroy() {
+    this.reset();
+    if (this.commsEl) {
+      this.commsEl.onclick = null;
+      this.commsEl.onmouseenter = null;
+      this.commsEl.onmouseleave = null;
+    }
+    this.onFocus = null;
+    this.onHoverCoord = null;
+    this.renderer = null;
+  }
+
   reset() {
     this.commsTtl = 0;
     this.bannerTtl = 0;

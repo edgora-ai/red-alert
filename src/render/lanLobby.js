@@ -6,6 +6,7 @@ import { createStorageAdapter } from '../platform/storage.js';
 import { copyToClipboard } from '../platform/runtime.js';
 import { PAINTS } from '../sim/roster.js';
 import { isEn } from '../i18n.js';
+import { escapeHtml as esc } from './html.js';
 
 const PAINT_KEYS = Object.keys(PAINTS);
 const MAP_NAMES = {
@@ -22,10 +23,6 @@ const MODE_NAMES = {
   fast: ['极速交锋', 'Blitz'],
   rift: ['星核争夺', 'Star Rift'],
 };
-
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
 
 export function updateLanHudBadge(el, { active, rttMs, waiting, syncOk, roomCode }) {
   if (!el) return;
@@ -356,7 +353,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   });
   p2pCopyLinkBtn?.addEventListener('click', async () => {
     if (!lastP2pInviteUrl) return;
-    try { await navigator.clipboard?.writeText?.(lastP2pInviteUrl); } catch { /* ignore */ }
+    await copyToClipboard(lastP2pInviteUrl);
     setMsg(isEn() ? '✓ Copied shareable ?p2p= invite URL!' : '✓ 已复制免服务器 ?p2p= 邀请链接，直接发给好友即可打开！');
   });
   p2pJoinBtn?.addEventListener('click', async () => {
@@ -376,7 +373,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   p2pCopyAnswerBtn?.addEventListener('click', async () => {
     const val = p2pAnswerOut?.value.trim();
     if (!val) return;
-    try { await navigator.clipboard?.writeText?.(val); } catch { /* ignore */ }
+    await copyToClipboard(val);
     setMsg(isEn() ? '✓ Copied FWA1 answer code!' : '✓ 已复制 FWA1 应答码，请粘贴发给房主完成握手！');
   });
   p2pConnectAnswerBtn?.addEventListener('click', async () => {
@@ -519,9 +516,9 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
             const curHost = typeof location !== 'undefined' ? location.host : '';
             if (curHost && parsed.host !== curHost) {
               allowAuto = false;
-              setStatus(isEn()
-                ? `External LAN server (${parsed.host}) requested — review URL and click Connect to join [${pendingJoinCode}]`
-                : `链接指向外部服务器（${parsed.host}），请确认地址安全后手动点击「连接」加入房间 [${pendingJoinCode}]`, true);
+              setMsg(isEn()
+                ? `⚠ External LAN server (${parsed.host}) requested — review URL and click Connect to join [${pendingJoinCode}]`
+                : `⚠ 链接指向外部服务器（${parsed.host}），请确认地址安全后手动点击「连接」加入房间 [${pendingJoinCode}]`);
             }
           }
         } catch {

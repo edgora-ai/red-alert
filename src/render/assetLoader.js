@@ -2,7 +2,7 @@
 // Wraps pure L2 `GltfAssetCache` with Red Alert's TeamMask PBR palette & military rig bindings.
 
 import * as THREE from '../../vendor/three.module.min.js';
-import { GltfAssetCache, normalizeGlbScene } from '../engine/render3d/gltfAssetCache.js';
+import { GltfAssetCache, normalizeGlbScene, cloneInstanceMaterial } from '../engine/render3d/gltfAssetCache.js';
 import { PAINT_HEX } from '../sim/roster.js';
 import { armorPbr } from './textures.js';
 
@@ -21,12 +21,11 @@ export function applyTeamPaint(root, paintKey) {
   const accentCol = new THREE.Color(accentHex);
   const wear = typeof document !== 'undefined' ? armorPbr() : null;
 
-  root.traverse(node => {
-    if (!node.isMesh || !node.material) return;
-    const matName = (node.material.name || '').toLowerCase();
+  const styleOne = (orig) => {
+    if (!orig) return orig;
+    const matName = (orig.name || '').toLowerCase();
     if (matName.includes('team') || matName.includes('paint')) {
-      const m = node.material.clone();
-      m.userData = { ...(m.userData || {}), shared: false };
+      const m = cloneInstanceMaterial(orig);
       m.color.copy(col);
       if (wear) {
         m.normalMap = wear.normalMap;
@@ -34,23 +33,31 @@ export function applyTeamPaint(root, paintKey) {
         m.roughnessMap = wear.roughnessMap;
       }
       m.envMapIntensity = 1.05;
-      node.material = m;
-    } else if (matName.includes('emissive') || matName.includes('accent')) {
-      const m = node.material.clone();
-      m.userData = { ...(m.userData || {}), shared: false };
+      return m;
+    }
+    if (matName.includes('emissive') || matName.includes('accent')) {
+      const m = cloneInstanceMaterial(orig);
       m.color.copy(accentCol).lerp(new THREE.Color(0xffffff), 0.35);
       m.emissive?.copy(accentCol);
       m.emissiveIntensity = 2.15;
-      node.material = m;
-    } else if (wear && (matName.includes('steel') || matName.includes('gold') || matName.includes('armor'))) {
-      const m = node.material.clone();
-      m.userData = { ...(m.userData || {}), shared: false };
+      return m;
+    }
+    if (wear && (matName.includes('steel') || matName.includes('gold') || matName.includes('armor'))) {
+      const m = cloneInstanceMaterial(orig);
       m.normalMap = wear.normalMap;
       m.normalScale = new THREE.Vector2(0.24, 0.24);
       m.roughnessMap = wear.roughnessMap;
       m.envMapIntensity = matName.includes('gold') ? 1.25 : 0.98;
-      node.material = m;
+      return m;
     }
+    return orig;
+  };
+
+  root.traverse(node => {
+    if (!node.isMesh || !node.material) return;
+    node.material = Array.isArray(node.material)
+      ? node.material.map(styleOne)
+      : styleOne(node.material);
     node.castShadow = true;
     node.receiveShadow = true;
   });
@@ -98,6 +105,7 @@ export function loadManifest() { return redAlertAssetCache.loadManifest(); }
 export function preloadModels(onProgress = null) { return redAlertAssetCache.preload(onProgress); }
 export function getLoadedModel(category, type, paintKey) { return redAlertAssetCache.get(category, type, paintKey); }
 export function registerLoadedModel(category, type, scene, spec = {}) { redAlertAssetCache.register(category, type, scene, spec); }
+export function clearModelCache() { redAlertAssetCache.clear(); }
 export function hasLoadedModel(category, type) { return redAlertAssetCache.has(category, type); }
 export function getLoadedModelIds() { return redAlertAssetCache.listIds(); }
 export function clearAssetCache() { redAlertAssetCache.clear(); }

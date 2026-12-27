@@ -16,6 +16,7 @@ import { DEFAULT_KEYBINDS, keyLabel } from '../keybinds.js';
 import { collectTacticalAlerts } from "../data/alertRules.js";
 import { buildMicroTiles, computeEntityCombatStats, buildHoverCardData, collectSuperTimers, resolveSuperTimerTarget, computeTabSubgroupState, collectActiveBoss, collectAceSquad, collectBattleTicker, unitVetProgress, collectCasterSummary, collectProductionQueues, buildAimBannerData, collectTheaterEventPill, buildBuildingQueueChips, computeControlGroupSummary, collectWoundedUnitIds, collectMultiBuildingActions, collectSelectionStatusBadges, computeBuildGridCardMeta, buildPassengerChips, formatDockMultiStatus, formatDockSingleStatus } from "./hudSelectors.js";
 import { defOfItem } from "./hudTooltips.js";
+import { escapeHtml as esc } from "./html.js";
 
 import { createHudPanelRegistry } from "../engine/hudController.js";
 
@@ -1169,7 +1170,6 @@ export function updateAceSquadBar(ui) {
   const sig = `${en}|${selSig}`;
   if (ui._aceSig === sig) return;
   ui._aceSig = sig;
-  const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   el.innerHTML = rows.map(r => {
     const selected = ui.game.selection.has(r.id);
     const hpCol = r.hpPct > 55 ? '#58e69a' : r.hpPct > 30 ? '#ffd166' : '#ff5a4e';
@@ -1299,7 +1299,6 @@ export function updateBossBar(ui) {
   const sig = `${en}|${boss.id}|${boss.phase}|${boss.hp}|${boss.shield}|${boss.shred}|${boss.stunned ? 1 : 0}|${tgSig}`;
   if (ui._bossSig === sig) return;
   ui._bossSig = sig;
-  const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const phaseTag = boss.phase >= 2
     ? (en ? '☠ PHASE II · OVERDRIVE' : '☠ 二阶段 · 过载狂暴')
     : (en ? 'PHASE I' : '阶段 I');

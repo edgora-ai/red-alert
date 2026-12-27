@@ -53,6 +53,7 @@ export class Input {
         if (!this.renderer) return;
         e.preventDefault();
         this.panDrag = { x: e.clientX, y: e.clientY, cx: this.cam.x, cy: this.cam.y };
+        this.renderer?.cancelCameraFocus?.();
         this.game.userCam = true;
         return;
       }
@@ -1111,6 +1112,7 @@ export class Input {
       this.cam.dist = Math.min(70, Math.max(10, dist0 * d0 / Math.max(1, d)));
       const k = this.cam.dist / dist0;
       this.clampCam(anchor.x - (point.x - cx) * k, anchor.y - (point.y - cy) * k);
+      this.renderer?.cancelCameraFocus?.();
       this.renderer?.snapCamera?.();
       this.game.userCam = true;
       return;
@@ -1147,6 +1149,7 @@ export class Input {
 
   onWheel(e) {
     e.preventDefault();
+    this.renderer?.cancelCameraFocus?.();
     this.game.userCam = true;
     const oldDist = this.cam.dist;
     const newDist = Math.min(70, Math.max(10, oldDist * (e.deltaY > 0 ? 1.12 : 0.9)));
@@ -1167,6 +1170,7 @@ export class Input {
     const target = buildings.find(building => isCommandHub(building)) ?? buildings[0] ?? world.unitsOf(side)[0];
     if (!target) return;
     this.cam.x = target.x; this.cam.y = target.y;
+    this.renderer?.cancelCameraFocus?.();
     this.game.userCam = true;
     this.game.minimap?.pingFocus?.(target.x, target.y, '#66f2ff');
   }
@@ -1232,6 +1236,7 @@ export class Input {
       if (this.mouse.y > this.renderer.vh - m) { mx -= fx; my -= fy; }
     }
     if (mx || my) {
+      this.renderer?.cancelCameraFocus?.();
       this.game.userCam = true; // 用户接管相机（演示模式停止自动跟随）
       const len = Math.hypot(mx, my) || 1;
       this.clampCam(this.cam.x + (mx / len) * speed, this.cam.y + (my / len) * speed);

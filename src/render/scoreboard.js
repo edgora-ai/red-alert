@@ -6,14 +6,11 @@ import { buildEndingEpilogue, summarizeCampaignDossier } from '../sim/campaignCa
 import { AI_PERSONALITIES } from '../sim/ai.js';
 import { formatMutatorIcons, formatMutatorLabels } from '../sim/mutators.js';
 import { portraitSvg } from './drama.js';
+import { escapeHtml } from './html.js';
 
 function clock(ticks) {
   const seconds = Math.ceil(ticks / TICK_RATE);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 }
 
 function seatName(seat, world = null) {

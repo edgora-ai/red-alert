@@ -47,10 +47,37 @@ export function createWorldFog(world, { scale = 2, resolveFogGrid = null } = {})
   return state;
 }
 
-export function updateWorldFog(fog, world, { resolveFogGrid = fog.resolveFogGrid } = {}) {
+export function updateWorldFog(fog, world, { resolveFogGrid = fog?.resolveFogGrid } = {}) {
+  if (!fog || !fog.tex || !world) return;
   const w = world.w;
   const h = world.h;
-  const { tmpA, tmpB, img, ctx, fw, fh, scale } = fog;
+  const scale = fog.scale || 2;
+  const expectedFw = w * scale;
+  const expectedFh = h * scale;
+  if (fog.fw !== expectedFw || fog.fh !== expectedFh || fog.tmpA.length !== w * h) {
+    fog.tmpA = new Float32Array(w * h);
+    fog.tmpB = new Float32Array(w * h);
+    fog.fw = expectedFw;
+    fog.fh = expectedFh;
+    fog.tex.dispose?.();
+    if (fog.cv && fog.ctx) {
+      fog.cv.width = expectedFw;
+      fog.cv.height = expectedFh;
+      fog.img = fog.ctx.createImageData(expectedFw, expectedFh);
+      fog.tex = new THREE.CanvasTexture(fog.cv);
+    } else {
+      fog.img = { data: new Uint8Array(expectedFw * expectedFh * 4) };
+      fog.tex = new THREE.DataTexture(fog.img.data, expectedFw, expectedFh);
+    }
+    fog.tex.flipY = false;
+    fog.tex.minFilter = THREE.LinearFilter;
+    fog.tex.magFilter = THREE.LinearFilter;
+    fog.tex.wrapS = fog.tex.wrapT = THREE.ClampToEdgeWrapping;
+    fog.tex.generateMipmaps = false;
+    fog.uniforms.uFogMap.value = fog.tex;
+    fog.uniforms.uFogWorldSize.value.set(w, h);
+  }
+  const { tmpA, tmpB, img, ctx, fw, fh } = fog;
   const resolved = typeof resolveFogGrid === 'function'
     ? resolveFogGrid(world)
     : { grid: world.fog, fullReveal: !!world.noFog };
@@ -97,7 +124,7 @@ export function updateWorldFog(fog, world, { resolveFogGrid = fog.resolveFogGrid
       const v01 = tmpA[y1 * w + x0];
       const v11 = tmpA[y1 * w + x1];
       const smoothVis = v00 + (v10 - v00) * tx + (v01 - v00) * ty + (v00 - v10 - v01 + v11) * tx * ty;
-      const raw = srcFog ? srcFog[ty0 * w + Math.max(0, Math.min(w - 1, Math.floor((px + 0.5) / scale)))] : 2;
+      const raw = fullReveal ? 2 : (srcFog ? srcFog[ty0 * w + Math.max(0, Math.min(w - 1, Math.floor((px + 0.5) / scale)))] : 2);
       const idx = (py * fw + px) * 4;
       data[idx] = Math.round(clamp01(smoothVis) * 255);
       data[idx + 1] = raw >= 1 ? 255 : 0;
@@ -114,6 +141,7 @@ export function disposeWorldFog(fog) {
   if (!fog) return;
   fog.tex?.dispose?.();
   fog.tex = null;
+  if (fog.uniforms?.uFogMap) fog.uniforms.uFogMap.value = null;
 }
 
 /**
@@ -129,10 +157,16 @@ export function applyWorldFog(material, fogUniforms, options = {}) {
     darkShade = [0.009, 0.017, 0.030],
     frontierColor = [0.025, 0.095, 0.14],
   } = options;
-  material.onBeforeCompile = (shader) => {
+  const prevCompile = material.onBeforeCompile;
+  const darkVec = new THREE.Vector3(darkShade[0], darkShade[1], darkShade[2]);
+  const frontierVec = new THREE.Vector3(frontierColor[0], frontierColor[1], frontierColor[2]);
+  material.onBeforeCompile = (shader, renderer) => {
+    if (typeof prevCompile === 'function') prevCompile.call(material, shader, renderer);
     shader.uniforms.uFogMap = fogUniforms.uFogMap;
     shader.uniforms.uFogWorldSize = fogUniforms.uFogWorldSize;
     shader.uniforms.uFogTime = fogUniforms.uFogTime;
+    shader.uniforms.uFogDarkShade = { value: darkVec };
+    shader.uniforms.uFogFrontierColor = { value: frontierVec };
 
     let vShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
@@ -166,7 +200,8 @@ export function applyWorldFog(material, fogUniforms, options = {}) {
       .replace('#include <common>', `#include <common>
         uniform sampler2D uFogMap;
         uniform vec2 uFogWorldSize;
-        uniform float uFogTime;
+        uniform vec3 uFogDarkShade;
+        uniform vec3 uFogFrontierColor;
         ${instanceAlpha ? 'varying float vInstanceAlpha;' : ''}
         varying vec3 vFowWorldPos;`)
       .replace('#include <tonemapping_fragment>', `
@@ -181,13 +216,13 @@ export function applyWorldFog(material, fogUniforms, options = {}) {
         float effVis = mix(fowVis, 0.22, outFade);
         float explored = smoothstep(0.06, 0.44, effVis);
         float live = smoothstep(0.56, 0.90, effVis);
-        vec3 darkShade = vec3(${darkShade[0].toFixed(3)}, ${darkShade[1].toFixed(3)}, ${darkShade[2].toFixed(3)});
+        vec3 darkShade = uFogDarkShade;
         float shadeMul = mix(${hideUnexplored ? '0.06' : '0.13'}, mix(0.46, 1.0, live), explored);
         vec3 coolTint = mix(vec3(0.72, 0.84, 1.02), vec3(1.0), live);
         gl_FragColor.rgb = mix(darkShade, gl_FragColor.rgb * coolTint, shadeMul);
         ${terrain ? `
         float frontier = smoothstep(0.54, 0.72, fowVis) * (1.0 - smoothstep(0.72, 0.90, fowVis)) * (1.0 - outFade);
-        gl_FragColor.rgb += vec3(${frontierColor[0].toFixed(3)}, ${frontierColor[1].toFixed(3)}, ${frontierColor[2].toFixed(3)}) * frontier * 0.32;
+        gl_FragColor.rgb += uFogFrontierColor * frontier * 0.32;
         float gridLine = max(
           1.0 - smoothstep(0.0, 0.024, abs(fract(vFowWorldPos.x * 0.125) - 0.5) * 2.0),
           1.0 - smoothstep(0.0, 0.024, abs(fract(vFowWorldPos.z * 0.125) - 0.5) * 2.0)
@@ -198,6 +233,9 @@ export function applyWorldFog(material, fogUniforms, options = {}) {
         ` : ''}
         #include <tonemapping_fragment>`);
   };
-  material.customProgramCacheKey = () => `world-fog-${terrain ? 't' : 'o'}-${hideUnexplored ? 'h' : 's'}-w${wind}-${windBase}-ia${instanceAlpha ? 1 : 0}`;
+  const dKey = darkShade.map(n => n.toFixed(3)).join(',');
+  const fKey = frontierColor.map(n => n.toFixed(3)).join(',');
+  material.customProgramCacheKey = () => `world-fog-${terrain ? 't' : 'o'}-${hideUnexplored ? 'h' : 's'}-w${wind}-${windBase}-ia${instanceAlpha ? 1 : 0}-d${dKey}-f${fKey}`;
+  material.needsUpdate = true;
   return material;
 }

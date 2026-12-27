@@ -50,10 +50,9 @@ export function computeWorldHash(world, {
   }
   if (hashWorldExtra) hashWorldExtra(world, hasher);
 
-  const ents = [...world.entities.values()].sort((a, b) => a.id - b.id);
+  const ents = [...world.entities.values()].filter(e => !e.dead).sort((a, b) => a.id - b.id);
   mixInt(ents.length);
   for (const e of ents) {
-    if (e.dead) continue;
     mixInt(e.id);
     mixStr(e.side);
     mixStr(e.type);
@@ -77,7 +76,7 @@ export function createLockstepCore(world, {
   sendTurn = null,
   onTakeover = null,
   onTick = null,
-  hashWorld = computeWorldHash,
+  hashWorld = w => (typeof w?.stateHash === 'function' ? w.stateHash() : computeWorldHash(w)),
   deferInitialFlush = false,
 } = {}) {
   const sideIds = world.sideIds || Object.keys(world.sides || {});
@@ -90,6 +89,7 @@ export function createLockstepCore(world, {
   let lastExecutedTurn = -1;
   let lastHash = null;
   let lastHashTick = -1;
+  let lastSentHashTick = -1;
   let waitingTurn = null;
   const turns = new Map();
 
@@ -121,9 +121,10 @@ export function createLockstepCore(world, {
     while (nextSendTurn <= target) {
       const cmds = pendingOutgoing.length ? pendingOutgoing : [];
       if (pendingOutgoing.length) pendingOutgoing = [];
-      const hashPayload = (nextSendTurn % HASH_INTERVAL_TURNS === 0 && lastHash)
+      const hashPayload = (lastHash && lastHashTick > lastSentHashTick)
         ? { tick: lastHashTick, hash: lastHash }
         : null;
+      if (hashPayload) lastSentHashTick = lastHashTick;
       sendTurn?.({ turn: nextSendTurn, commands: cmds, checksum: hashPayload });
       lastSubmittedTurn = nextSendTurn;
       nextSendTurn++;

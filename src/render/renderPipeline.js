@@ -109,10 +109,12 @@ export function createRenderPipeline() {
         }
         const obsSide = (r.world.spectating || r.world.replaying) ? (r.world.observerVision || null) : null;
         const obsChanged = obsSide !== (r._lastObsVision ?? null);
+        const noFogChanged = !!r.world.noFog !== !!r._lastNoFog;
         const obsRefresh = !!obsSide && (r.world.tickCount !== (r._lastObsFogTick ?? -1)) && (r.world.tickCount % 6 === 0);
-        if (r.world.fogVersion !== r.lastFogTick || obsChanged || obsRefresh) {
+        if (r.world.fogVersion !== r.lastFogTick || obsChanged || noFogChanged || obsRefresh) {
           r.lastFogTick = r.world.fogVersion;
           r._lastObsVision = obsSide;
+          r._lastNoFog = !!r.world.noFog;
           r._lastObsFogTick = r.world.tickCount;
           r.updateFogTexture();
         }

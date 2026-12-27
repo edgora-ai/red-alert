@@ -15,7 +15,7 @@ import { isHeroSharedTexture } from './heroModels.js';
 import { PostFX } from './postfx.js';
 import { Particles } from './particles.js';
 import { StrategicIconOverlay } from './strategicIcons.js';
-import { getBiome, createTerrainField, createWorldFog, updateWorldFog, buildTerrainSystem, buildWaterSurface, waitTerrainAssets } from './terrain.js';
+import { getBiome, createTerrainField, createWorldFog, updateWorldFog, disposeWorldFog, buildTerrainSystem, buildWaterSurface, waitTerrainAssets } from './terrain.js';
 import { preloadModels } from './assetLoader.js';
 import { getQualityPreset, resolveQualityTier } from '../platform.js';
 import { contactTexture, scorchTexture, moltenTexture, trackTexture, headlightTexture, radarSweepTexture, reticleTexture, createOfflineBoltTexture, createRepairWrenchTexture, createStanceBadgeTexture, createExposedEyeTexture } from '../engine/proceduralTextures.js';
@@ -86,7 +86,14 @@ export class Renderer {
     ]);
     this.lastFogTick = -1;
     this.lastT = performance.now();
-    this.trauma = 0;        // 相机震动能量
+    this.trauma = 0;
+    this.impactPunch = 0;
+    this.cancelCameraFocus?.();
+    this._camFocus = null;
+    if (this.camCtrl) {
+      this.camCtrl.trauma = 0;
+      this.camCtrl.impactPunch = 0;
+    }        // 相机震动能量
     this.trailMap = new Map(); // 弹道对象 → 上一帧位置（烟迹用）
 
     // M6 高/中/低三档画质与性能自适应（?lowfx / ?quality= 优先，其次用户存档与硬件自动分级）
@@ -113,7 +120,6 @@ export class Renderer {
     this.scene.fog = new THREE.FogExp2(0x93a8bc, 0.0042);
 
     this.cam3 = new THREE.PerspectiveCamera(45, 1, 0.1, 400);
-    this.ray = new THREE.Raycaster();
 
     // 灯光：天空半球 + 斜阳主光（投影）+ 相机侧柔补光 + 冷色逆光轮廓灯（拉出战车/建筑倒角金属高光）
     this.hemi = new THREE.HemisphereLight(0xbcd3ea, 0x3a4531, 0.92);
@@ -610,6 +616,13 @@ export class Renderer {
     if (this.machRings) for (const s of this.machRings.pool) s.mesh.visible = false;
     if (this.secondaryBooms) this.secondaryBooms.length = 0;
     this.trauma = 0;
+    this.impactPunch = 0;
+    this.cancelCameraFocus?.();
+    this._camFocus = null;
+    if (this.camCtrl) {
+      this.camCtrl.trauma = 0;
+      this.camCtrl.impactPunch = 0;
+    }
     for (const l of this.boomLights) { l.visible = false; l.intensity = 0; }
     for (const a of this.stunArcs ?? []) { a.line.visible = false; a.ttl = 0; }
     for (const layer of this.terrainLayers) {
@@ -756,7 +769,7 @@ export class Renderer {
       this.ghostRoot.visible = false;
       this.ensureGhostModel(null);
     }
-    this.worldFog?.tex?.dispose();
+    disposeWorldFog(this.worldFog);
     this.worldFog = null;
     this.terrainSplat?.tex?.dispose();
     this.terrainSplat = null;
@@ -1113,11 +1126,13 @@ export class Renderer {
   }
 
   destroy() {
-    const dom = this.renderer?.domElement;
+    const dom = this.cv || this.renderer?.domElement;
     if (dom) {
       if (this._onContextLost) dom.removeEventListener('webglcontextlost', this._onContextLost);
       if (this._onContextRestored) dom.removeEventListener('webglcontextrestored', this._onContextRestored);
     }
+    this.cancelCameraFocus?.();
+    this._camFocus = null;
     if (this._envCache instanceof Map) {
       for (const rt of this._envCache.values()) rt?.dispose?.();
       this._envCache.clear();
@@ -1138,7 +1153,81 @@ export class Renderer {
       }
       this.meshedFx.clear();
     }
+    if (this.terrainLayers?.length) {
+      for (const layer of this.terrainLayers) {
+        this.scene?.remove?.(layer);
+        layer.traverse?.(m => {
+          if (m.isInstancedMesh) m.dispose?.();
+          if (m.geometry && !m.geometry.userData?.shared) m.geometry.dispose?.();
+          const mats = Array.isArray(m.material) ? m.material : (m.material ? [m.material] : []);
+          for (const mat of mats) {
+            if (!mat) continue;
+            if (mat.map && !mat.map.userData?.shared) mat.map.dispose?.();
+            if (!mat.userData?.shared) mat.dispose?.();
+          }
+        });
+      }
+      this.terrainLayers.length = 0;
+    }
+    for (const entry of this.bridgeVisuals ?? []) {
+      this._clearBridgeDebris?.(entry);
+      this._clearBridgePlanks?.(entry);
+      for (const m of entry.ruinedExtra ?? []) {
+        this.scene?.remove?.(m);
+        m.geometry?.dispose?.();
+        if (m.material && m.material !== this.waterMat) m.material.dispose?.();
+      }
+      if (entry.bar) {
+        this.scene?.remove?.(entry.bar);
+        entry.bar.material?.map?.dispose?.();
+        entry.bar.material?.dispose?.();
+      }
+    }
+    if (this.bridgeVisuals) this.bridgeVisuals.length = 0;
+    if (this.sky) {
+      this.scene?.remove?.(this.sky);
+      this.sky.geometry?.dispose?.();
+      this.skyMat?.dispose?.();
+      this.sky = this.skyMat = null;
+    }
+    if (this.cloudMesh) {
+      this.scene?.remove?.(this.cloudMesh);
+      this.cloudMesh.geometry?.dispose?.();
+      this.cloudMat?.map?.dispose?.();
+      this.cloudMat?.dispose?.();
+      this.cloudMesh = this.cloudMat = null;
+    }
+    if (this.ghostRoot) {
+      this.ensureGhostModel?.(null);
+      this.scene?.remove?.(this.ghostRoot);
+      this.ghostRoot = null;
+    }
+    if (this.buildZonePlane) {
+      this.scene?.remove?.(this.buildZonePlane);
+      this.buildZonePlane.geometry?.dispose?.();
+      this.buildZonePlane.material?.dispose?.();
+      this.buildZoneTex?.dispose?.();
+      this.buildZonePlane = this.buildZoneTex = this.buildZoneCv = null;
+    }
+    if (this.worldFog) {
+      disposeWorldFog(this.worldFog);
+      this.worldFog = null;
+    }
+    if (this.terrainSplat) {
+      this.terrainSplat.tex?.dispose?.();
+      this.terrainSplat = null;
+    }
+    this.scenic?.dispose?.();
+    this.scenic = null;
     this.unitBatches?.reset?.();
+    this.debris?.reset?.();
+    this.flock?.reset?.();
+    this.casings?.reset?.();
+    this.waterRipples?.reset?.();
+    this.wrecksMgr?.reset?.();
+    this.constructRigs?.reset?.();
+    this.floatText?.reset?.();
+    this.strategicIcons?.reset?.();
     this.particles?.dispose?.();
     this.particles = null;
     this.postfx?.dispose?.();
@@ -1152,9 +1241,17 @@ export class Renderer {
     this.geoPool?.dispose?.();
     this.headlightGeo?.dispose?.();
     this.searchlightGeo?.dispose?.();
-    for (const texKey of ['contactTex', 'scorchTex', 'moltenTex', 'trackTex', 'headlightTex', 'radarSweepTex', 'reticleTex', 'hitGlowTex']) {
+    for (const texKey of [
+      'contactTex', 'scorchTex', 'moltenTex', 'trackTex', 'headlightTex',
+      'radarSweepTex', 'reticleTex', 'hitGlowTex',
+      '_offlineBoltTex', '_repairWrenchTex', '_exposedEyeTex', '_crateBeamTex',
+    ]) {
       this[texKey]?.dispose?.();
       this[texKey] = null;
+    }
+    if (this._stanceBadgeTexCache instanceof Map) {
+      for (const tex of this._stanceBadgeTexCache.values()) tex?.dispose?.();
+      this._stanceBadgeTexCache.clear();
     }
     if (this._livingIconTexCache instanceof Map) {
       for (const tex of this._livingIconTexCache.values()) tex?.dispose?.();
@@ -1285,7 +1382,9 @@ export class Renderer {
   }
 
   resize() {
-    const w = this.cv.clientWidth, h = this.cv.clientHeight;
+    const w = this.cv?.clientWidth || 0;
+    const h = this.cv?.clientHeight || 0;
+    if (!(w > 0 && h > 0)) return;
     this.vw = w; this.vh = h;
     this.renderer.setSize(w, h, false);
     this.cam3.aspect = w / h;

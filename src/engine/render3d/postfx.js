@@ -135,7 +135,8 @@ export class PostFX {
   constructor(threeRenderer, lowfx = false, msaa = 4) {
     this.r = threeRenderer;
     this.enabled = !lowfx;
-    this.msaa = msaa;
+    const maxS = threeRenderer?.capabilities?.maxSamples || 0;
+    this.msaa = threeRenderer?.capabilities?.isWebGL2 ? Math.max(0, Math.min(msaa, maxS || msaa)) : 0;
     this.initialized = false;
     this.lastW = 2;
     this.lastH = 2;
@@ -170,7 +171,11 @@ export class PostFX {
       resolution: { value: new THREE.Vector2(1, 1) },
     });
 
-    this.halfFloat = this.r.capabilities.isWebGL2;
+    const ext = this.r?.extensions;
+    const supportsFloatColor = !ext || typeof ext.has !== 'function'
+      || ext.has('EXT_color_buffer_float')
+      || ext.has('EXT_color_buffer_half_float');
+    this.halfFloat = !!(this.r.capabilities.isWebGL2 && supportsFloatColor);
     this.blurDirH = new THREE.Vector2();
     this.blurDirV = new THREE.Vector2();
     this.createTargets(this.lastW, this.lastH);
@@ -210,13 +215,21 @@ export class PostFX {
   }
 
   setQuality(enabled, msaa = 4) {
-    const wantSamples = this.r.capabilities.isWebGL2 ? msaa : 0;
+    const maxS = this.r?.capabilities?.maxSamples || 0;
+    const wantSamples = this.r.capabilities.isWebGL2 ? Math.max(0, Math.min(msaa, maxS || msaa)) : 0;
     const changed = this.enabled !== enabled || this.msaa !== wantSamples;
     this.enabled = enabled;
     this.msaa = wantSamples;
     if (!enabled) {
       for (const t of [this.rtScene, this.rtA, this.rtB, this.rtC, this.rtD]) t?.dispose();
       this.rtScene = this.rtA = this.rtB = this.rtC = this.rtD = null;
+      if (this.brightMat) this.brightMat.uniforms.tex.value = null;
+      if (this.blurMat) this.blurMat.uniforms.tex.value = null;
+      if (this.compMat) {
+        this.compMat.uniforms.scene.value = null;
+        this.compMat.uniforms.bloom.value = null;
+        this.compMat.uniforms.bloomWide.value = null;
+      }
       return;
     }
     this.ensurePipeline();
@@ -230,7 +243,8 @@ export class PostFX {
     for (const t of [this.rtScene, this.rtA, this.rtB, this.rtC, this.rtD]) t?.dispose();
     const type = this.halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
     const opts = { type, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true };
-    const samples = this.r.capabilities.isWebGL2 ? this.msaa : 0;
+    const maxS = this.r?.capabilities?.maxSamples || 0;
+    const samples = this.r.capabilities.isWebGL2 ? Math.max(0, Math.min(this.msaa, maxS || this.msaa)) : 0;
     this.rtScene = new THREE.WebGLRenderTarget(this.lastW, this.lastH, { ...opts, samples });
     // Tier 1: 半分辨率紧致 Bloom
     this.bw = Math.max(1, this.lastW >> 1);

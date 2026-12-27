@@ -6,6 +6,7 @@ export class FxRegistry {
   constructor(handlers = {}) {
     this._handlers = new Map();
     this._middlewares = [];
+    this._inited = new WeakSet();
     this.registerMany(handlers);
   }
 
@@ -64,8 +65,8 @@ export class FxRegistry {
     const spec = this._handlers.get(fx.type);
     if (!spec) return false;
     const invoke = () => {
-      if (!fx._fxRegInited) {
-        fx._fxRegInited = true;
+      if (!this._inited.has(fx)) {
+        this._inited.add(fx);
         spec.init?.(ren, fx, ctx);
       }
       spec.update?.(ren, fx, ctx);
@@ -88,6 +89,7 @@ export class FxRegistry {
    */
   dispose(ren, fx, fallback = null) {
     if (!fx) return false;
+    this._inited.delete(fx);
     const spec = this._handlers.get(fx.type);
     if (spec?.dispose) {
       spec.dispose(ren, fx);

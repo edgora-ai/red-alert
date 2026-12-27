@@ -471,6 +471,7 @@ export class Minimap {
       const p = toWorld(e);
       this.cam.x = p.x;
       this.cam.y = p.y;
+      this.game?.renderer?.cancelCameraFocus?.();
       if (this.game) this.game.userCam = true; // 小地图跳转 = 用户接管相机
     };
     canvas.addEventListener('contextmenu', this._ctx = e => e.preventDefault());
@@ -563,12 +564,15 @@ export class Minimap {
       paintLayer(this.terrain, w, w.tiles, getBiome(w.mapType).mini);
       this.terrainVersion = w.terrainVersion;
     }
+    const fullVis = hasFullVision(w);
     const obsSide = (w.spectating || w.replaying) && w.observerVision && w.sides?.[w.observerVision] ? w.observerVision : null;
-    const fogKey = obsSide ? `${obsSide}:${w.tickCount >> 3}` : String(w.fogVersion);
+    const fogKey = fullVis ? 'full' : (obsSide ? `${obsSide}:${w.tickCount >> 3}` : String(w.fogVersion));
     if (this.fogVersion !== fogKey) {
-      const fogTiles = obsSide ? computeSideVisionGrid(w, obsSide, w._obsGrid) : w.fog;
-      if (obsSide) { w._obsGrid = fogTiles; w._obsGridTick = w.tickCount; w._obsGridSide = obsSide; }
-      paintLayer(this.fogLayer, w, fogTiles, FOG_COLORS);
+      if (!fullVis) {
+        const fogTiles = obsSide ? computeSideVisionGrid(w, obsSide, w._obsGrid) : w.fog;
+        if (obsSide) { w._obsGrid = fogTiles; w._obsGridTick = w.tickCount; w._obsGridSide = obsSide; }
+        paintLayer(this.fogLayer, w, fogTiles, FOG_COLORS);
+      }
       this.fogVersion = fogKey;
     }
     ctx.drawImage(this.terrain, 0, 0);
@@ -785,8 +789,8 @@ export class Minimap {
       }
     }
 
-    // 迷雾
-    ctx.drawImage(this.fogLayer, 0, 0);
+    // 迷雾（上帝视角录像/观战/noFog 时不覆盖本地阵营暗幕）
+    if (!fullVis) ctx.drawImage(this.fogLayer, 0, 0);
 
     // PR #36 高优先级空中旗舰定向翼标与传奇英雄/巨像菱标（浮于迷雾之上，一眼锁定战略核心）
     for (const e of flagships) {
@@ -1370,6 +1374,7 @@ export class Minimap {
     // 视口范围：屏幕四角反投影到地面，画四边形（支持旋转视角）
     // 真机兜底：渲染器缺失时跳过视口框（小地图地形/实体/警报照常画）
     if (renderer) {
+      if (!(renderer.vw > 0 && renderer.vh > 0)) return;
       const pts = [[0, 0], [renderer.vw, 0], [renderer.vw, renderer.vh], [0, renderer.vh]]
         .map(([px, py]) => renderer.screenToTile(px, py));
       ctx.strokeStyle = 'rgba(255,255,255,0.85)';

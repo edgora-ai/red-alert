@@ -95,7 +95,7 @@ test('V206-2: 不可信外部输入与 XSS 模糊测试矩阵（Scoreboard / Pro
   // 静态防回归校验：lanLobby / app 弹窗危险渲染口均使用转义函数
   const lanSrc = fs.readFileSync(new URL('../src/render/lanLobby.js', import.meta.url), 'utf8');
   const careerSrc = fs.readFileSync(new URL('../src/app/careerAndKeybinds.js', import.meta.url), 'utf8');
-  assert.ok(lanSrc.includes('function esc(') && !lanSrc.includes('innerHTML = `${'), 'lanLobby 使用统一转义');
+  assert.ok(lanSrc.includes('escapeHtml as esc') && !lanSrc.includes('innerHTML = `${'), 'lanLobby 使用统一转义');
   assert.ok(careerSrc.includes('escapeHtml(v.callsign)'), 'career/dossier 弹窗使用共享 escapeHtml 转义');
 });
 
