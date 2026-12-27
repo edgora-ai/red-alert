@@ -808,7 +808,7 @@ export class Sound {
 
   static MELODY = synth.MELODY;
 
-  // ---------- 程序化合成武器/爆炸/UI/自适应配乐子系统委托（src/audioSynth.js） ----------
+  // ---------- 程序化合成武器/爆炸/UI/自适应配乐子系统委托（src/audio/audioSynth.js） ----------
   bankShot(kind, out, vet = 0, techBoost = null) { return synth.bankShot(this, kind, out, vet, techBoost); }
   bankHitMat(e, out) { return synth.bankHitMat(this, e, out); }
   shieldHit(out) { return synth.shieldHit(this, out); }

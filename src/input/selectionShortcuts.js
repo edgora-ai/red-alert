@@ -3,9 +3,8 @@
 
 import { T, UNITS, BUILDINGS, WEAPONS, HERO_SKILLS, UNIT_SKILLS } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
-import { pickGroupVoiceClass } from '../audio/voiceCatalog.js';
 import { isEn } from '../i18n/i18n.js';
-import { RED_ALERT_CAPABILITIES, isHarvester, isCommandHub, isDeployer, isEngineer, isGarrisonBunker, isTransportUnit, isGarrisonClearer } from '../data/entityTraits.js';
+import { RED_ALERT_CAPABILITIES, isHarvester, isCommandHub, isDeployer, isEngineer, isGarrisonBunker, isTransportUnit, isGarrisonClearer, pickGroupVoiceClass } from '../data/entityTraits.js';
 import { createControlGroupManager, computeCentroid } from '../engine/rtsSelectionInput.js';
 
 export function collectDistinctAlerts(alerts, pred = () => true, mergeDist = 10, maxSpots = 5) {

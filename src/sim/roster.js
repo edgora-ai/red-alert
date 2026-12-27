@@ -1,13 +1,7 @@
 import { DIFFS } from '../config.js';
+import { PAINTS, PAINT_HEX } from '../data/sidePalette.js';
 
-export const PAINTS = {
-  player: { name: '蓝', color: '#4da3ff' }, enemy: { name: '红', color: '#ff5545' },
-  green: { name: '绿', color: '#5ce489' }, violet: { name: '紫', color: '#b995ff' },
-  gold: { name: '黄', color: '#ffe34a' }, cyan: { name: '青', color: '#28e3ea' },
-  pink: { name: '粉', color: '#ff82ca' }, orange: { name: '橙', color: '#ff9c3d' },
-};
-
-export const PAINT_HEX = Object.fromEntries(Object.entries(PAINTS).map(([key, paint]) => [key, parseInt(paint.color.slice(1), 16)]));
+export { PAINTS, PAINT_HEX };
 
 export const SPAWNS = [
   { name: '西南', tx: 8, ty: 79 }, { name: '东北', tx: 85, ty: 14 },

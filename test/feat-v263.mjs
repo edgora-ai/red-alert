@@ -8,7 +8,7 @@ import { presetSeats } from '../src/sim/roster.js';
 import { applyDamage } from '../src/sim/combat.js';
 import { createRedAlertAudioRegistry } from '../src/data/audioEventRules.js';
 
-test('V263: 100% of src/sim/ world.events types are handled in src/audio.js, and armorShatter / harvDistress emit cleanly', () => {
+test('V263: 100% of src/sim/ world.events types are handled in AudioEventRegistry / src/audio/audio.js, and armorShatter / harvDistress emit cleanly', () => {
   const simDir = path.resolve('src/sim');
   const simEvents = new Set();
   for (const f of fs.readdirSync(simDir).filter(x => x.endsWith('.js'))) {

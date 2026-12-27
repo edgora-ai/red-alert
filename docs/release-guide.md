@@ -1,6 +1,6 @@
 # Web 发布与后续 Steam 桌面端封装指南
 
-本项目核心仿真层（`src/sim/`）与渲染层零桌面端耦合，所有存储、全屏与画质策略均通过 [src/platform.js](../src/platform.js) 隔离。同一份静态产物 `dist/` 可直接发布 Web，并在后续阶段无缝封装为 Steam 桌面端。
+本项目核心仿真层（`src/sim/`）与渲染层零桌面端耦合，所有存储、全屏与画质策略均通过 L0 平台层 [src/platform/](../src/platform/) 与应用设置桥接 [src/app/platformSettings.js](../src/app/platformSettings.js) 隔离。同一份静态产物 `dist/` 可直接发布 Web，并在后续阶段无缝封装为 Steam 桌面端。
 
 ## 1. Web 生产构建与本地验收
 
@@ -38,5 +38,5 @@ URL 覆盖参数：`?quality=high|medium|low` 或 `?lowfx`（等同 `low`）。
 当需要上架 Steam（Windows / macOS / Linux）时，无需重写任何游戏逻辑，仅在独立 `desktop/` 目录初始化 Tauri v2 壳：
 
 1. 将 Tauri 配置中的 `build.frontendDist` 指向 `../dist`，`build.beforeBuildCommand` 设为 `npm run build`。
-2. 默认窗口配置为 `fullscreen: false`、`width: 1440`、`height: 900`、`resizable: true`，游戏内全屏按钮（[src/platform.js](../src/platform.js)）已预留桌面桥接检测（`detectPlatform()` 自动识别 Tauri / Electron）。
-3. Steamworks SDK（成就、云存档、Deck 键位）通过 Rust 侧 Tauri Command 暴露到 `window.__TAURI__`，由 `src/platform.js` 统一对接即可，不污染 Web 逻辑。
+2. 默认窗口配置为 `fullscreen: false`、`width: 1440`、`height: 900`、`resizable: true`，游戏内全屏按钮（[src/platform/runtime.js](../src/platform/runtime.js) / [src/app/platformSettings.js](../src/app/platformSettings.js)）已预留桌面桥接检测（`detectPlatform()` 自动识别 Tauri / Electron）。
+3. Steamworks SDK（成就、云存档、Deck 键位）通过 Rust 侧 Tauri Command 暴露到 `window.__TAURI__`，由 `src/platform/` 统一对接即可，不污染 Web 逻辑。

@@ -167,7 +167,7 @@ await (await import('./test/benchmark.mjs')).measureRendering()
   - **序列帧爆炸**：Canvas 程序生成 10 帧火球翻滚图集 + 枪口焰序列帧 + 火花/浓烟粒子 + 冲击波环 + 焦土贴花；超级武器天顶充能光柱 + 落点警示环（_renderOrder 高于战争迷雾，全图可见）+ 载具燃烧残骸
   - 程序化地形贴图（双线性 value noise 草地/矿脉晶簇/水岸沙边）、着色器动态水面、渐变天空穹顶
   - 战场道具：弹药箱/油桶/沙袋掩体点缀；爆炸驱动的相机震动、受击闪白、脉冲选中环、老兵金袖标、狙击手迷彩半透明
-- 音频为纯 WebAudio 现场合成（`src/audio.js`，无音频文件）：
+- 音频为 WebAudio 混音与程序化合成 + CC0 实录音效/离线语音母带（`src/audio/audio.js`，底层由 L2 `src/engine/audioMixer.js` 驱动）：
   - **电影级分层音色**：瞬态裂纹 + 主体轰鸣 + 次低音 + 余烬滚雷 + 碎裂噼啪，经生成式脉冲响应卷积混响；超级武器专属充能爬升音与史诗落点爆响
   - 空间化：声像 + 距离衰减 + 距离低通（越远越闷）+ 每次开火随机音高/响度抖动；大爆炸自动闪避压低音乐
   - 自适应配乐：鼓/贝斯/琶音/失谐弦垫随战场烈度分层，A 小调军事合成循环
@@ -176,11 +176,20 @@ await (await import('./test/benchmark.mjs')).measureRendering()
 ## 结构
 
 ```
-src/config.js     全部平衡数据（改数值调平衡都在这里）
-src/sim/          纯逻辑：世界/寻路/经济/战斗/AI（不依赖 DOM）
-src/render/       渲染器/后处理/粒子/蒙皮纹理/3D 模型库/输入/建造栏 UI/小地图
-src/audio.js      WebAudio 合成音效引擎 + 自适应配乐
-src/demo.js       演示模式（可选加载）
+src/platform/     L0 平台层：统一存储网关 / 硬件画质分级 / 全屏与剪贴板（零红警耦合）
+src/net/          L0/L1 联机传输层：LAN WebSocket 与 WebRTC P2P 锁步回合同步
+src/engine/       L1/L2 可复用 RTS 引擎底座与 render3d/ 3D 工具箱（支撑红警与独立沙丘 3D RTS）
+src/data/         L3 声明式游戏数据目录（单位/建筑/模式/色板/呼号/生态/能力特征/事件与告警规则）
+src/config.js     L3 兼容总览入口（统一导出 src/data/ 各领域目录）
+src/sim/          L4 纯逻辑确定性仿真：世界/寻路/经济/战斗/AI（零 DOM / 零 Three.js）
+src/render/       L4 3D WebGL 渲染层：场景/地形/模型库/单位同步/武器与超武 VFX
+src/ui/           L4 纯 DOM / 2D Canvas 界面层：HUD/建造栏/大厅/科技树/小地图（零 Three.js）
+src/input/        L4 键鼠触控输入/编队快捷键/热键路由与自定义键位
+src/audio/        L4 WebAudio 混音器/合成器/音效与语音目录
+src/i18n/         L4 中英双语词典与运行时本地化
+src/app/          L4 应用壳层控制器（大厅/存读档/回放/生涯与键位/演示模式/平台设置）
+src/main.js       应用组合根入口
+examples/dune-rts 独立 3D 沙丘 RTS 引擎跨游戏复用验证样板
 vendor/           three.js r160（本地化）
-test/smoke.mjs    无头冒烟测试
+test/             664 项单测、11 项架构护栏（arch-guardrails.mjs）与多场景 E2E
 ```

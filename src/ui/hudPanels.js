@@ -2,11 +2,11 @@
 // Modular subsystem operating on the HudHost contract.
 
 import { UNITS, BUILDINGS, UPGRADES, UNIT_SKILLS, HERO_SKILLS, TICK_RATE } from '../config.js';
-import { SIDE_COLORS } from '../render/renderer.js';
+import { SIDE_COLORS } from '../data/sidePalette.js';
 import { portraitSvg } from './drama.js';
 import { isEn, locArmor, locHeroSkill, locItemName, locStance } from '../i18n/i18n.js';
 import { cargoUsed } from '../sim/garrison.js';
-import { unitServiceRecord } from '../render/livingWorld.js';
+import { unitServiceRecord } from '../data/unitIdentity.js';
 import { unitPersona } from '../sim/chronicle.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../input/keybinds.js';
 import {

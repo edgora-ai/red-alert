@@ -2,9 +2,8 @@
 // Modular subsystem operating on the InputHost contract.
 
 import { T, UNITS, BUILDINGS, WEAPONS, HERO_SKILLS } from '../config.js';
-import { classifyUnitVoice } from '../audio/voiceCatalog.js';
 import { DEFAULT_KEYBINDS, resolveKeyAction } from './keybinds.js';
-import { isHarvester, isCommandHub } from '../data/entityTraits.js';
+import { isHarvester, isCommandHub, classifyUnitVoice } from '../data/entityTraits.js';
 import { collectDistinctAlerts } from "./selectionShortcuts.js";
 
 export function onKey(inp, e, down) {

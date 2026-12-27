@@ -5,9 +5,9 @@ import { ECON, POWERS } from '../config.js';
 import { visibleToPlayer, getObserverVisionGrid, hasFullVision } from '../sim/visibility.js';
 import { isMineVisibleTo } from '../sim/mines.js';
 import { isEn } from '../i18n/i18n.js';
-import { SIDE_COLORS } from '../render/models.js';
+import { SIDE_COLORS } from '../data/sidePalette.js';
 import { PING_KINDS } from '../sim/teamplay.js';
-import { getBiome } from '../render/biomePalettes.js';
+import { getBiome } from '../data/biomePalettes.js';
 import {
   DEFAULT_MINIMAP_FOG_COLORS,
   createMinimapCore,

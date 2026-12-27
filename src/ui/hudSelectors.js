@@ -5,7 +5,7 @@ import {
   UNITS, BUILDINGS, UPGRADES, WEAPONS, DAMAGE_MULT, ECON, VET, POWERS,
   buildTicks, DIFFS, UNIT_SKILLS, HERO_SKILLS, TICK_RATE, firstWaveTicks,
 } from '../config.js';
-import { SIDE_COLORS } from '../render/renderer.js';
+import { SIDE_COLORS } from '../data/sidePalette.js';
 import { canCastPower } from '../sim/powers.js';
 import { evaluateSquadMatchup, computePlacementSynergy } from './tacticalUx.js';
 import { isEn, locHeroSkill, locItemName } from '../i18n/i18n.js';
@@ -13,7 +13,7 @@ import { entityOnHighGround, unitInCraterCover } from '../sim/terrainOps.js';
 import { ACE_AURA_RULES, isInspiredByAce } from '../sim/combatTactics.js';
 import { effectiveRange, effectiveCooldown } from '../sim/combat.js';
 import { TRICK_RULES, computeAceBounty } from '../sim/tricks.js';
-import { unitCallsign } from '../render/livingWorld.js';
+import { unitCallsign } from '../data/unitIdentity.js';
 import { unitPersona } from '../sim/chronicle.js';
 import { visibleToPlayer, hasFullVision } from '../sim/visibility.js';
 import { EN_ITEMS, EN_POWERS } from '../i18n/i18nCatalog.js';

@@ -2,7 +2,7 @@
 // Modular subsystem operating on the HudHost contract.
 
 import { BUILDINGS, RIFT, RIFT_MODULES, TICK_RATE } from '../config.js';
-import { SIDE_COLORS } from '../render/renderer.js';
+import { SIDE_COLORS } from '../data/sidePalette.js';
 import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
 import { scoreTeams, resultTable, computeMatchRank, debriefCrestSvg } from './scoreboard.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../sim/campaign.js';

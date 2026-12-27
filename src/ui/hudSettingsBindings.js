@@ -2,7 +2,7 @@
 // Acyclic sibling module for hudBindings.js. Returns a clean DOM disposer closure.
 
 import { DIFFS, HERO_SKILLS } from '../config.js';
-import { applyColorblindPalette } from '../render/models.js';
+import { applyColorblindPalette } from '../data/sidePalette.js';
 import { factionPowers } from '../sim/powers.js';
 import { getQualityPreset, loadUserSettings, resolveQualityTier, saveUserSettings } from '../app/platformSettings.js';
 import { createStorageAdapter } from '../platform/storage.js';
