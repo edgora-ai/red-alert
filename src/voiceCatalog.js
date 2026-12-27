@@ -214,34 +214,4 @@ export const VOICE_CLIPS = {
 };
 
 export const VOICE_CLIP_IDS = Object.keys(VOICE_CLIPS);
-
-// 将游戏内单位映射到 7 类辨识度极高的无线电声线组（优先级：泰坦 > 重装天启/基洛夫 > 空中/白隼 > 光棱/幻影 > 工程兵 > 步兵 > 常规装甲）
-const CLASS_RANK = { titan: 7, heavy: 6, air: 5, prism: 4, tank: 3, eng: 2, inf: 1 };
-
-export function classifyUnitVoice(unitType, unitDef = null) {
-  if (!unitType) return 'tank';
-  if (unitType === 'titan') return 'titan';
-  if (unitType === 'apoc' || unitType === 'kirov' || unitType === 'tyrant' || unitType === 'mcv' || unitType === 'volkov' || unitType === 'hovercraft') return 'heavy';
-  if (unitType === 'falcon' || unitType === 'gunship' || unitType === 'reaper' || unitType === 'carrier' || unitDef?.fly) return 'air';
-  if (unitType === 'prism' || unitType === 'mirage' || unitType === 'tesla' || unitType === 'vanguard' || unitType === 'aurora' || unitType === 'tesla_trooper' || unitType === 'terror_drone') return 'prism';
-  if (unitType === 'engineer' || unitDef?.capture) return 'eng';
-  if (unitDef?.inf || unitType === 'rifle' || unitType === 'rocket' || unitType === 'aa' || unitType === 'sniper' || unitType === 'flamer') return 'inf';
-  return 'tank';
-}
-
-// 混合编队选主声线：优先由编队里的王牌/旗舰（泰坦/天启/空中/光棱）领衔应答
-export function pickGroupVoiceClass(units, getDef = null) {
-  if (!units?.length) return null;
-  let best = null;
-  let bestScore = -1;
-  for (const u of units) {
-    if (!u || u.kind === 'building') continue;
-    const cls = classifyUnitVoice(u.type, getDef ? getDef(u) : null);
-    const score = (CLASS_RANK[cls] || 0) + (u.level || 0) * 0.25;
-    if (score > bestScore) {
-      bestScore = score;
-      best = cls;
-    }
-  }
-  return best;
-}
+export { classifyUnitVoice, pickGroupVoiceClass } from './data/entityTraits.js';

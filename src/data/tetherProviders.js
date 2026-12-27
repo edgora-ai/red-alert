@@ -12,15 +12,8 @@ import {
   isDeployer,
   isRefinery,
   isEngineer,
+  isEntityVisible,
 } from './entityTraits.js';
-
-function isEntityVisible(world, e) {
-  if (!e || e.dead) return false;
-  if (typeof world?.isEntityVisible === 'function') return world.isEntityVisible(e);
-  if (world?.noFog || world?.spectating || world?.replaying || world?.allied?.(world.localSide, e.side)) return true;
-  if (!world?.fog || !world?.idx) return true;
-  return world.fog[world.idx(Math.floor(e.x), Math.floor(e.y))] >= (e.kind === 'building' ? 1 : 2);
-}
 
 export const RED_ALERT_TETHER_REGISTRY = createTetherRegistry({ maxTethers: 24 })
   // 1) Prism Tower relay conduits

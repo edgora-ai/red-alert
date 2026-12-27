@@ -3,7 +3,7 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { T } from '../config.js';
-import { computeSideVisionGrid } from '../sim/visibility.js';
+import { getObserverVisionGrid } from '../sim/visibility.js';
 import {
   createWorldFog as createCoreWorldFog,
   updateWorldFog as updateCoreWorldFog,
@@ -611,11 +611,7 @@ export function resolveRedAlertFogGrid(world) {
   const obsSide = (world.spectating || world.replaying) && world.observerVision && world.sides?.[world.observerVision]
     ? world.observerVision
     : null;
-  const grid = obsSide
-    ? (world._obsGridTick === world.tickCount && world._obsGridSide === obsSide && world._obsGrid
-      ? world._obsGrid
-      : (world._obsGrid = computeSideVisionGrid(world, obsSide, world._obsGrid), world._obsGridTick = world.tickCount, world._obsGridSide = obsSide, world._obsGrid))
-    : world.fog;
+  const grid = obsSide ? getObserverVisionGrid(world, obsSide) : world.fog;
   return { grid, fullReveal: !!(world.noFog || ((world.replaying || world.spectating) && !obsSide)) };
 }
 

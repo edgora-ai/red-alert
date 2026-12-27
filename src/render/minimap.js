@@ -1,7 +1,7 @@
 // 小地图：地形预渲染 + 实体点 + 迷雾 + 视口框 + 雷达扫描 + 受击警报 ping，点击/拖动跳转视角
 
 import { T, ECON, POWERS, BUILDINGS, UNITS, UPGRADES, TICK_RATE, buildTicks } from '../config.js';
-import { visibleToPlayer, computeSideVisionGrid, hasFullVision } from '../sim/visibility.js';
+import { visibleToPlayer, getObserverVisionGrid, hasFullVision } from '../sim/visibility.js';
 import { collectSuperChargeSpireSpecs } from './tacticalUx.js';
 import { isMineVisibleTo } from '../sim/mines.js';
 import { isEn, locItemName } from '../i18n.js';
@@ -569,8 +569,7 @@ export class Minimap {
     const fogKey = fullVis ? 'full' : (obsSide ? `${obsSide}:${w.tickCount >> 3}` : String(w.fogVersion));
     if (this.fogVersion !== fogKey) {
       if (!fullVis) {
-        const fogTiles = obsSide ? computeSideVisionGrid(w, obsSide, w._obsGrid) : w.fog;
-        if (obsSide) { w._obsGrid = fogTiles; w._obsGridTick = w.tickCount; w._obsGridSide = obsSide; }
+        const fogTiles = obsSide ? getObserverVisionGrid(w, obsSide) : w.fog;
         paintLayer(this.fogLayer, w, fogTiles, FOG_COLORS);
       }
       this.fogVersion = fogKey;
