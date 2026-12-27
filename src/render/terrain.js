@@ -4,6 +4,14 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { T } from '../config.js';
 import { computeSideVisionGrid } from '../sim/visibility.js';
+import {
+  createWorldFog as createCoreWorldFog,
+  updateWorldFog as updateCoreWorldFog,
+  applyWorldFog,
+  disposeWorldFog,
+} from '../engine/render3d/worldFogShader.js';
+
+export { applyWorldFog, disposeWorldFog };
 
 // ---------- 真实扫描 CC0 PBR 地表贴图异步加载（本地离线，加载完成后热切换，零首帧阻塞） ----------
 let _scannedCache = null;
@@ -598,172 +606,25 @@ export function getTerrainPbrTextures() {
   return _pbrCache;
 }
 
-// ---------- 世界坐标战争迷雾系统（384×384 柔边纹理 + 全着色器统一采样，根治 3D 装饰穿迷雾） ----------
-export function createWorldFog(world) {
-  const scale = 2; // 192×192 配合双线性滤波 + 3×3 柔和核，边缘平滑无锯齿且更新 <1ms
-  const fw = world.w * scale, fh = world.h * scale;
-  const cv = document.createElement('canvas');
-  cv.width = fw; cv.height = fh;
-  const ctx = cv.getContext('2d');
-  const img = ctx.createImageData(fw, fh);
-  // 预分配平滑缓冲
-  const tmpA = new Float32Array(world.w * world.h);
-  const tmpB = new Float32Array(world.w * world.h);
-  const tex = new THREE.CanvasTexture(cv);
-  tex.flipY = false; // Canvas y=0 对应世界 z=0，必须关闭默认垂直翻转
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.generateMipmaps = false;
-
-  const uniforms = {
-    uFogMap: { value: tex },
-    uFogWorldSize: { value: new THREE.Vector2(world.w, world.h) },
-    uFogTime: { value: 0 },
-  };
-  const state = { cv, ctx, img, tmpA, tmpB, scale, fw, fh, tex, uniforms, lastVersion: -1 };
-  updateWorldFog(state, world);
-  return state;
-}
-
-export function updateWorldFog(fog, world) {
-  const w = world.w, h = world.h;
-  const { tmpA, tmpB, img, ctx, fw, fh, scale } = fog;
-  // 把离散 0 / 1 / 2 转为连续可见度：0 -> 0.0（未探索）, 1 -> 0.5（已探索）, 2 -> 1.0（实时可见）
-  // V80：观战/回放支持按 observerVision 实时切换指定阵营真实视野（零改写仿真 fog）
+// ---------- 世界坐标战争迷雾系统（委托 L2 src/engine/render3d/worldFogShader.js，注入红警观战视角解析） ----------
+function resolveRedAlertFogGrid(world) {
   const obsSide = (world.spectating || world.replaying) && world.observerVision && world.sides?.[world.observerVision]
     ? world.observerVision
     : null;
-  const srcFog = obsSide
+  const grid = obsSide
     ? (world._obsGridTick === world.tickCount && world._obsGridSide === obsSide && world._obsGrid
       ? world._obsGrid
       : (world._obsGrid = computeSideVisionGrid(world, obsSide, world._obsGrid), world._obsGridTick = world.tickCount, world._obsGridSide = obsSide, world._obsGrid))
     : world.fog;
-  for (let i = 0; i < w * h; i++) tmpA[i] = (world.replaying && !obsSide) ? 1.0 : srcFog[i] * 0.5;
-
-  // 1 遍 3×3 高斯柔化，消除硬方块锯齿同时保留准确视野边界
-  for (let y = 0; y < h; y++) {
-    const row = y * w;
-    for (let x = 0; x < w; x++) {
-      const l = x > 0 ? x - 1 : 0, r = x + 1 < w ? x + 1 : w - 1;
-      tmpB[row + x] = tmpA[row + l] * 0.22 + tmpA[row + x] * 0.56 + tmpA[row + r] * 0.22;
-    }
-  }
-  for (let y = 0; y < h; y++) {
-    const u = (y > 0 ? y - 1 : 0) * w, m = y * w, d = (y + 1 < h ? y + 1 : h - 1) * w;
-    for (let x = 0; x < w; x++) {
-      tmpA[m + x] = tmpB[u + x] * 0.22 + tmpB[m + x] * 0.56 + tmpB[d + x] * 0.22;
-    }
-  }
-
-  // 双线性升采样写入 192×192 纹理（R=柔化可见度 0..1，G=原始已探索标记，B=原始实时可见标记）
-  const data = img.data;
-  for (let py = 0; py < fh; py++) {
-    const fy = (py + 0.5) / scale - 0.5;
-    const y0 = Math.max(0, Math.min(h - 1, Math.floor(fy)));
-    const y1 = Math.min(h - 1, y0 + 1);
-    const ty = Math.max(0, Math.min(1, fy - y0));
-    const ty0 = Math.max(0, Math.min(h - 1, Math.floor((py + 0.5) / scale)));
-    for (let px = 0; px < fw; px++) {
-      const fx = (px + 0.5) / scale - 0.5;
-      const x0 = Math.max(0, Math.min(w - 1, Math.floor(fx)));
-      const x1 = Math.min(w - 1, x0 + 1);
-      const tx = Math.max(0, Math.min(1, fx - x0));
-      const v00 = tmpA[y0 * w + x0], v10 = tmpA[y0 * w + x1];
-      const v01 = tmpA[y1 * w + x0], v11 = tmpA[y1 * w + x1];
-      const smoothVis = v00 + (v10 - v00) * tx + (v01 - v00) * ty + (v00 - v10 - v01 + v11) * tx * ty;
-      const raw = srcFog[ty0 * w + Math.max(0, Math.min(w - 1, Math.floor((px + 0.5) / scale)))];
-      const idx = (py * fw + px) * 4;
-      data[idx] = Math.round(clamp01(smoothVis) * 255);
-      data[idx + 1] = raw >= 1 ? 255 : 0;
-      data[idx + 2] = raw >= 2 ? 255 : 0;
-      data[idx + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  fog.tex.needsUpdate = true;
-  fog.lastVersion = world.fogVersion;
+  return { grid, fullReveal: !!(world.replaying && !obsSide) };
 }
 
-// 给任意 MeshStandardMaterial / MeshBasicMaterial 注入世界坐标迷雾遮蔽（彻底杜绝 3D 岩石/矿石/树木穿迷雾发光）
-// 可选 wind > 0 开启 GPU 微风摇曳动画（仅植被冠层/草簇使用，与 animTime 同步且暂停即冻结）
-export function applyWorldFog(material, fogUniforms, options = {}) {
-  const { terrain = false, hideUnexplored = true, wind = 0, windBase = -0.10, instanceAlpha = false } = options;
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uFogMap = fogUniforms.uFogMap;
-    shader.uniforms.uFogWorldSize = fogUniforms.uFogWorldSize;
-    shader.uniforms.uFogTime = fogUniforms.uFogTime;
+export function createWorldFog(world) {
+  return createCoreWorldFog(world, { scale: 2, resolveFogGrid: resolveRedAlertFogGrid });
+}
 
-    let vShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>
-        ${wind > 0 ? 'uniform float uFogTime;' : ''}
-        ${instanceAlpha ? 'attribute float aAlpha;\nvarying float vInstanceAlpha;' : ''}
-        varying vec3 vFowWorldPos;`);
-    if (wind > 0) {
-      vShader = vShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        #ifdef USE_INSTANCING
-          vec2 windPhase = instanceMatrix[3].xz;
-        #else
-          vec2 windPhase = modelMatrix[3].xz;
-        #endif
-        float swayMask = smoothstep(${windBase.toFixed(3)}, ${(windBase + 0.24).toFixed(3)}, position.y);
-        float gust = sin(uFogTime * 1.9 + windPhase.x * 0.43 + windPhase.y * 0.37)
-          + 0.42 * sin(uFogTime * 3.4 + windPhase.x * 0.89 - windPhase.y * 0.57);
-        transformed.x += gust * ${wind.toFixed(4)} * swayMask;
-        transformed.z += cos(uFogTime * 1.55 + windPhase.x * 0.31 + windPhase.y * 0.51) * ${(wind * 0.65).toFixed(4)} * swayMask;`);
-    }
-    shader.vertexShader = vShader
-      .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
-        ${instanceAlpha ? 'vInstanceAlpha = aAlpha;' : ''}
-        vec4 fowWp = vec4(transformed, 1.0);
-        #ifdef USE_INSTANCING
-          fowWp = instanceMatrix * fowWp;
-        #endif
-        fowWp = modelMatrix * fowWp;
-        vFowWorldPos = fowWp.xyz;`);
-
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>
-        uniform sampler2D uFogMap;
-        uniform vec2 uFogWorldSize;
-        uniform float uFogTime;
-        ${instanceAlpha ? 'varying float vInstanceAlpha;' : ''}
-        varying vec3 vFowWorldPos;`)
-      .replace('#include <tonemapping_fragment>', `
-        ${instanceAlpha ? 'if (vInstanceAlpha <= 0.004) discard;\ngl_FragColor.a *= vInstanceAlpha;' : ''}
-        vec2 fowUv = clamp(vFowWorldPos.xz / uFogWorldSize, vec2(0.002), vec2(0.998));
-        float fowVis = texture2D(uFogMap, fowUv).r;
-        // 地图外裙边强制按远处暗区处理，融合天际雾
-        float outDist = max(
-          max(-vFowWorldPos.x, vFowWorldPos.x - uFogWorldSize.x),
-          max(-vFowWorldPos.z, vFowWorldPos.z - uFogWorldSize.y)
-        );
-        float outFade = smoothstep(0.0, 10.0, outDist);
-        float effVis = mix(fowVis, 0.22, outFade);
-        // 0.0 未探索 -> 深邃战术暗蓝（物理线性值，避免经伽马提亮后发灰）；0.5 已探索 -> 冷灰可读；1.0 可见 -> 完整光照
-        float explored = smoothstep(0.06, 0.44, effVis);
-        float live = smoothstep(0.56, 0.90, effVis);
-        vec3 darkShade = vec3(0.009, 0.017, 0.030);
-        float shadeMul = mix(${hideUnexplored ? '0.06' : '0.13'}, mix(0.46, 1.0, live), explored);
-        vec3 coolTint = mix(vec3(0.72, 0.84, 1.02), vec3(1.0), live);
-        gl_FragColor.rgb = mix(darkShade, gl_FragColor.rgb * coolTint, shadeMul);
-        ${terrain ? `
-        // 实时视野前沿极淡战术微光 + 地图战术边界细线
-        float frontier = smoothstep(0.54, 0.72, fowVis) * (1.0 - smoothstep(0.72, 0.90, fowVis)) * (1.0 - outFade);
-        gl_FragColor.rgb += vec3(0.025, 0.095, 0.14) * frontier * 0.32;
-        // 未探索区极淡地形战术等高格，避免死黑一片同时不泄露矿点/建筑
-        float gridLine = max(
-          1.0 - smoothstep(0.0, 0.024, abs(fract(vFowWorldPos.x * 0.125) - 0.5) * 2.0),
-          1.0 - smoothstep(0.0, 0.024, abs(fract(vFowWorldPos.z * 0.125) - 0.5) * 2.0)
-        );
-        gl_FragColor.rgb += vec3(0.008, 0.020, 0.034) * gridLine * (1.0 - explored) * (1.0 - outFade) * 0.55;
-        float borderBand = (1.0 - smoothstep(0.0, 0.22, abs(outDist - 0.08))) * step(-0.25, outDist);
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.06, 0.14, 0.21), borderBand * 0.38);
-        ` : ''}
-        #include <tonemapping_fragment>`);
-  };
-  material.customProgramCacheKey = () => `world-fog-${terrain ? 't' : 'o'}-${hideUnexplored ? 'h' : 's'}-w${wind}-${windBase}-ia${instanceAlpha ? 1 : 0}`;
-  return material;
+export function updateWorldFog(fog, world) {
+  return updateCoreWorldFog(fog, world, { resolveFogGrid: resolveRedAlertFogGrid });
 }
 
 // ---------- 256×256 地表 Splat 权重图（R=土路/岸沙, G=岩石/林下, B=工业混凝土地基, A=矿区焦土） ----------
