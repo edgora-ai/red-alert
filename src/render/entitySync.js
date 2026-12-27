@@ -18,6 +18,7 @@ import { computeBattleDamageTrailSpec, isFriendlyStealthExposed, resolveUnitStan
 import { ensureGeoPool, evaluateFrameIndicators, hideEntityOverlays, disposeEntityOverlays, syncEntityGroundIndicators } from './entityIndicators.js';
 import { syncEntityEquipmentAndParticles, syncEntitySelectionAndStack } from './entityAnimation.js';
 import { BUILDING_TOP_Y as TOP_Y, UNIT_FLY_Y as FLY_Y, TRACKED_UNIT_TYPES as TRACKED } from "../data/entityTraits.js";
+import { disposeObject3D } from '../engine/render3d/sceneDisposal.js';
 
 export function syncEntities(ren) {
   const w = ren.world;
@@ -1247,28 +1248,18 @@ export function upgradeLoadedGlbEntities(ren) {
 }
 
 export function disposeModel(ren, model, sharedMaterials = null) {
-  model.traverse(m => {
-    if (!m.isMesh && !m.isSprite && !m.isLine && !m.isLineSegments) return;
-    const mats = Array.isArray(m.material) ? m.material : (m.material ? [m.material] : []);
-    if (m.isMesh && sharedMaterials) {
-      for (const mat of mats) {
-        if (mat && !sharedMaterials.has(mat) && !mat.userData?.shared) mat.dispose();
-      }
-      return;
-    }
-    if (!m.isSprite && m.geometry && m.geometry !== ren.headlightGeo && m.geometry !== ren.searchlightGeo && !m.geometry.userData?.shared) {
-      m.geometry.dispose();
-    }
-    for (const mat of mats) {
-      if (!mat) continue;
-      if (mat.map && mat.map !== ren.contactTex && mat.map !== ren.reticleTex
-        && mat.map !== ren.scorchTex && mat.map !== ren.moltenTex && mat.map !== ren.trackTex
-        && mat.map !== ren.headlightTex && mat.map !== ren.radarSweepTex
-        && mat.map !== ren.hitGlowTex && !mat.map.userData?.shared && !isHeroSharedTexture(mat.map)) {
-        mat.map.dispose();
-      }
-      if (!mat.userData?.shared) mat.dispose();
-    }
+  const sharedGeos = new Set();
+  if (ren.headlightGeo) sharedGeos.add(ren.headlightGeo);
+  if (ren.searchlightGeo) sharedGeos.add(ren.searchlightGeo);
+  const sharedTexs = new Set();
+  for (const t of [ren.contactTex, ren.reticleTex, ren.scorchTex, ren.moltenTex, ren.trackTex, ren.headlightTex, ren.radarSweepTex, ren.hitGlowTex]) {
+    if (t) sharedTexs.add(t);
+  }
+  disposeObject3D(model, {
+    sharedMaterials,
+    sharedGeometries: sharedGeos,
+    sharedTextures: sharedTexs,
+    isSharedTexture: isHeroSharedTexture,
   });
 }
 

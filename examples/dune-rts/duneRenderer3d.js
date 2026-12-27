@@ -14,6 +14,7 @@ import {
   disposeWorldFog,
   fbm,
   smoothstep,
+  disposeObject3D,
 } from '../../src/engine/render3d/index.js';
 import { createFxRegistry } from '../../src/engine/simCore.js';
 import { DUNE_TILES, DUNE_FACTIONS, DUNE_UNITS, DUNE_CAPABILITIES } from './duneData.js';
@@ -918,18 +919,9 @@ export class DuneRenderer3D {
     this.fxReg?.disposeGeos?.();
     for (const entry of this.entityMeshes.values()) this.entityGroup.remove(entry.group);
     this.entityMeshes.clear();
-    const tplGeos = new Set();
-    const tplMats = new Set();
     for (const tpl of this._templates.values()) {
-      tpl.traverse(n => {
-        if (!n.isMesh) return;
-        if (n.geometry) tplGeos.add(n.geometry);
-        const list = Array.isArray(n.material) ? n.material : (n.material ? [n.material] : []);
-        for (const m of list) tplMats.add(m);
-      });
+      disposeObject3D(tpl);
     }
-    for (const g of tplGeos) g.dispose?.();
-    for (const m of tplMats) m.dispose?.();
     this._templates.clear();
     for (const m of this._ringPool) {
       this.ringGroup.remove(m);
@@ -943,11 +935,7 @@ export class DuneRenderer3D {
     this._tetherPool.length = 0;
     if (this.thumperMesh) {
       this.scene.remove(this.thumperMesh);
-      this.thumperMesh.traverse(n => {
-        if (!n.isMesh) return;
-        if (n.geometry && n.geometry !== this._ringGeo) n.geometry.dispose?.();
-        n.material?.dispose?.();
-      });
+      disposeObject3D(this.thumperMesh, { sharedGeometries: this._ringGeo ? new Set([this._ringGeo]) : null });
       this.thumperMesh = null;
     }
     disposeWorldFog(this.worldFog);
