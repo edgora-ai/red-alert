@@ -24,6 +24,8 @@ import {
   createSystemPipeline,
   createEventBus,
   createHudPanelRegistry,
+  createFxRegistry,
+  createAudioEventRegistry,
   validateContract,
   assertContract,
 } from '../src/engine/simCore.js';
@@ -424,4 +426,47 @@ assert.notEqual(computeWorldHash(peerA), computeWorldHash(peerB), 'L1 computeWor
 lockA.destroy();
 lockB.destroy();
 
-console.log('engine-foundation: ALL PASS (L1 spatial/pathfind/visibility/lockstep + L2 engine + 5 contracts validated on independent Dune RTS)');
+// 13) Declarative L2 FxRegistry & AudioEventRegistry on Independent Dune RTS
+const fxEvents = [];
+const duneFx = createFxRegistry({
+  sandworm_breach: {
+    init: (_ren, fx) => { fx.rings = 1; fxEvents.push(`init:${fx.id}`); },
+    update: (_ren, fx, ctx) => { fx.rings += ctx.alpha > 0.5 ? 1 : 0; fxEvents.push(`upd:${fx.id}`); },
+    dispose: (_ren, fx) => { fx.disposed = true; fxEvents.push(`disp:${fx.id}`); },
+  },
+});
+const unsubFogGate = duneFx.use((_ren, fx, ctx, next) => (ctx.hidden ? false : next()));
+const wormFx = { id: 'w1', type: 'sandworm_breach' };
+assert.equal(duneFx.dispatch({}, wormFx, { hidden: true, alpha: 1 }), false, 'FxRegistry middleware gates hidden fog FX');
+assert.equal(fxEvents.length, 0);
+assert.equal(duneFx.dispatch({}, wormFx, { hidden: false, alpha: 0.9 }), true);
+assert.equal(duneFx.dispatch({}, wormFx, { hidden: false, alpha: 0.4 }), true);
+assert.deepEqual(fxEvents, ['init:w1', 'upd:w1', 'upd:w1'], 'FxRegistry init runs once and update runs per frame');
+duneFx.dispose({}, wormFx);
+assert.equal(wormFx.disposed, true, 'FxRegistry dispose hook cleans up FX resources');
+unsubFogGate();
+
+const audioLog = [];
+const duneAudio = createAudioEventRegistry({
+  wormsign: (host, ev, spatial) => {
+    const out = spatial(ev.x, ev.y);
+    host.rumble(out, ev.intensity);
+  },
+  spice_deposit: (host, ev) => host.chime(ev.amount),
+});
+const unsubAudioMw = duneAudio.use((host, ev, spatial, cam, next) => {
+  audioLog.push(`mw:${ev.type}`);
+  return next();
+});
+const fakeAudioHost = {
+  rumble: (out, v) => audioLog.push(`rumble:${out}:${v}`),
+  chime: amt => audioLog.push(`chime:${amt}`),
+};
+const aRes = duneAudio.dispatch(fakeAudioHost, { type: 'wormsign', x: 12, y: 8, intensity: 0.9 }, (x, y) => `${x},${y}`);
+assert.equal(aRes.handled, true);
+assert.equal(duneAudio.dispatch(fakeAudioHost, { type: 'unknown_fx' }, () => '').handled, false);
+unsubAudioMw();
+duneAudio.dispatch(fakeAudioHost, { type: 'spice_deposit', amount: 700 }, () => '');
+assert.deepEqual(audioLog, ['mw:wormsign', 'rumble:12,8:0.9', 'mw:unknown_fx', 'chime:700']);
+
+console.log('engine-foundation: ALL PASS (L1 spatial/pathfind/visibility/lockstep + L2 Fx/Audio/Command/Pipeline/HUD/Contracts validated on independent Dune RTS)');

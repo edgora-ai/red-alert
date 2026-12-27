@@ -12,6 +12,7 @@ import { GAME_MODES } from '../src/config.js';
 import { assertContract, ENGINE_CONTRACTS } from '../src/engine/contracts.js';
 import { createRenderPipeline, RENDER_PHASES } from '../src/render/renderPipeline.js';
 import { createUiHudPanels } from '../src/render/hudPanels.js';
+import { createRedAlertAudioRegistry } from '../src/data/audioEventRules.js';
 import { Renderer } from '../src/render/renderer.js';
 import { UI } from '../src/render/ui.js';
 import { Input } from '../src/render/input.js';
@@ -35,7 +36,7 @@ const ENTITY_HARDCODE_RE = /\.type\s*[!=]==?\s*['"](harvester|yard|refinery|barr
 
 test('ARCH-1: L1/L2 src/engine/ has ZERO Red Alert entity literals & ZERO upward/sim imports into sim/data/config/i18n/render/audio', () => {
   const engineFiles = fs.readdirSync(ENGINE_DIR).filter(f => f.endsWith('.js'));
-  assert.ok(engineFiles.length >= 16, `expected >=16 pure core engine modules, found ${engineFiles.length}`);
+  assert.ok(engineFiles.length >= 18, `expected >=18 pure core engine modules, found ${engineFiles.length}`);
 
   for (const file of engineFiles) {
     const full = path.join(ENGINE_DIR, file);
@@ -60,13 +61,14 @@ test('ARCH-1: L1/L2 src/engine/ has ZERO Red Alert entity literals & ZERO upward
   }
 });
 
-test('ARCH-2: Strict orchestrator & global modularity line-count ceilings ban monolith re-inflation', () => {
+test('ARCH-2: Strict orchestrator & universal 2,000-LOC modularity ceiling across 100% of src/**/*.js', () => {
   const orchestratorCeilings = {
-    'src/render/renderer.js': 1450,    // shrunk from 10,683 -> ~1,282 (-88.0%)
+    'src/main.js': 1000,               // shrunk from 2,115 -> 910 (-57.0%)
+    'src/render/renderer.js': 1450,    // shrunk from 10,683 -> ~1,278 (-88.0%)
     'src/render/ui.js': 700,           // shrunk from 5,591 -> ~637 (-88.6%)
     'src/sim/worldCore.js': 1100,      // shrunk from 3,504 -> ~966 (-72.4%)
     'src/sim/world.js': 40,            // pure facade barrel re-exporting World + mapGen
-    'src/audio.js': 1700,              // shrunk from 2,545 -> ~1,531 (-39.8%)
+    'src/audio.js': 1100,              // shrunk from 2,545 -> 971 (-61.8%)
     'src/render/input.js': 1350,       // shrunk from 2,479 -> ~1,242 (-49.9%)
     'src/render/tacticalUx.js': 860,   // shrunk from 958 -> ~830 (-13.4%)
     'src/sim/ai.js': 1520,
@@ -76,15 +78,19 @@ test('ARCH-2: Strict orchestrator & global modularity line-count ceilings ban mo
     assert.ok(lines <= maxLines, `${file} exceeded orchestrator ceiling: ${lines} > ${maxLines}`);
   }
 
-  // Global modularity law: NO module under engine/data/sim/render/net may exceed 2,000 lines
+  // Universal modularity law: NO module ANYWHERE under src/**/*.js may exceed 2,000 lines
   const GLOBAL_MODULE_MAX = 2000;
-  for (const dir of [ENGINE_DIR, DATA_DIR, SIM_DIR, RENDER_DIR, NET_DIR]) {
-    for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.js'))) {
-      const full = path.join(dir, file);
-      const lines = fs.readFileSync(full, 'utf8').split('\n').length;
-      assert.ok(lines <= GLOBAL_MODULE_MAX, `${full} exceeded global 2,000-LOC modularity ceiling (${lines})`);
+  function walkSrc(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walkSrc(full);
+      else if (entry.name.endsWith('.js')) {
+        const lines = fs.readFileSync(full, 'utf8').split('\n').length;
+        assert.ok(lines <= GLOBAL_MODULE_MAX, `${full} exceeded universal 2,000-LOC modularity ceiling (${lines})`);
+      }
     }
   }
+  walkSrc('src');
 });
 
 test('ARCH-3: Hardcoded entity .type === ratchet ceilings enforce capability-driven design across orchestrators & sibling modules', () => {
@@ -188,10 +194,12 @@ test('ARCH-7: Formal System Interface Contracts — World, Renderer, UI, Input &
     assert.equal(typeof Input.prototype[m], 'function', `Input.prototype missing InputHost method "${m}"`);
   }
 
-  // 5) AudioHost prototype methods (including destroy)
+  // 5) AudioHost prototype methods (including destroy) + L2 AudioEventRegistry pack
   for (const m of ENGINE_CONTRACTS.AudioHost.methods) {
     assert.equal(typeof Sound.prototype[m], 'function', `Sound.prototype missing AudioHost method "${m}"`);
   }
+  const audioReg = createRedAlertAudioRegistry();
+  assert.ok(audioReg.listTypes().length >= 55, `AudioEventRegistry should expose >=55 Red Alert events, got ${audioReg.listTypes().length}`);
 });
 
 test('ARCH-8: Strict Acyclic ESM Import Graph — ZERO circular dependencies across entire src/**/*.js', () => {

@@ -5,16 +5,16 @@ This repository follows a strict **4-Layer Commercial RTS Architecture (Definiti
 ## Layer Map & Dependency DAG
 
 ```text
-L4  Game-Specific App & Subsystems         src/render/*, src/sim/*, src/audio*.js, src/main.js
+L4  Game-Specific App & Subsystems         src/main.js, src/app/*, src/render/*, src/sim/*, src/audio*.js
        │ depends on (downward only)
        ▼
 L3  Game Data & Declarative Registries     src/data/*, src/config.js, src/i18nCatalog.js, assets/*
        │ plugs into
        ▼
 L2  Reusable RTS Framework & Interfaces    src/engine/capabilities.js, commandBus.js, systemPipeline.js,
-                                           eventBus.js, hudController.js, contracts.js,
-                                           indicatorSystem.js, tetherSystem.js, alertRegistry.js,
-                                           manualRenderer.js, proceduralTextures.js
+                                           eventBus.js, hudController.js, fxRegistry.js, audioRegistry.js,
+                                           contracts.js, indicatorSystem.js, tetherSystem.js,
+                                           alertRegistry.js, manualRenderer.js, proceduralTextures.js
        │ depends on
        ▼
 L1  Pure Deterministic Engine Core         src/engine/spatial.js, pathfind.js, visibility.js,
@@ -34,6 +34,8 @@ L1  Pure Deterministic Engine Core         src/engine/spatial.js, pathfind.js, v
 | `src/engine/systemPipeline.js` | `SystemPipeline` | Ordered, phase-grouped, toggleable & profilable system execution (Sim + Render) |
 | `src/engine/eventBus.js` | `EventBus` | Synchronous deterministic pub/sub + wildcard + bounded ring-buffer telemetry |
 | `src/engine/hudController.js` | `HudPanelRegistry` | Cadence-controlled HUD panel lifecycle (`mount`, `update`, `refreshLanguage`, `dispose`) |
+| `src/engine/fxRegistry.js` | `FxRegistry`, `createFxRegistry` | Declarative 3D VFX lifecycle registry (`init`, `update`, `dispose`) + middleware |
+| `src/engine/audioRegistry.js` | `AudioEventRegistry`, `createAudioEventRegistry` | Declarative audio event routing + composable middleware on `AudioHost` |
 | `src/engine/contracts.js` | `ENGINE_CONTRACTS`, `assertContract` | Formal structural contracts (`SimWorld`, `RenderHost`, `HudHost`, `InputHost`, `AudioHost`) |
 | `src/engine/indicatorSystem.js` | `TacticalIndicatorRegistry`, `SharedIndicatorGeoPool`, `applyVisualBudget` | 3D indicator rules, zero-leak geometry pooling & per-frame visual density budgeting |
 | `src/engine/tetherSystem.js` | `TetherBeamRegistry` | Priority-sorted 3D support/relay beam provider registry |
@@ -60,18 +62,19 @@ L1  Pure Deterministic Engine Core         src/engine/spatial.js, pathfind.js, v
 - **`worldScenery.js`**: Biome props (`buildDeco`), bridges (`buildBridges`/`syncBridges`), craters, ore depletion & wildfires.
 - **`entitySync.js`**: 3D entity mesh lifecycle, GLB hot-upgrade, animations, build VFX & damage flash.
 - **`entityIndicators.js`** & **`battlefieldOverlays.js`**: L2 `SharedIndicatorGeoPool` + `applyVisualBudget` ground indicators, tethers, superweapon aftermaths & burning patches.
-- **`fxSync.js`** & **`fxPowersAndSupers.js`**: Projectiles, combat hit/beam/explosion VFX, superweapon shaders, air crashes, scorch decals & vehicle tracks.
+- **`fxSync.js`**, **`fxPowersAndSupers.js`** & **`decalBatch.js`**: Projectiles, L2 `FxRegistry` plug-in dispatch, superweapon shaders, air crashes, and 3-draw-call GPU `InstancedMesh` ground decals (`scorchBatch`, `moltenBatch`, `trackBatch` — -99% decal draw calls).
 - **`tacticalHelpers.js`**: Order/queue lines, formation previews, range rings, crater cover, team pings, smoke clouds, danger telegraphs & mines.
 
-### HUD, Input & Audio
+### App Shell, HUD, Input & Audio
+- **`main.js` (~910 LOC)** + **`src/app/{lobbyShell,saveController,replayController,careerAndKeybinds,techTreeModal}.js`**: Thin composition root & fixed-step frame pump orchestrating 5 acyclic L4 app-shell controllers.
 - **`ui.js` (~637 LOC)** + **`hudBindings.js`** + **`hudPanels.js`** (`HudPanelRegistry`) + **`hudModes.js`** + **`hudMeta.js`** + **`hudSelectors.js`** + **`hudTooltips.js`**: Clean acyclic separation of DOM bindings, mode overlays, shared meta helpers, pure selectors, HTML tooltips & L2 panel controllers with full `UI.destroy()` teardown.
 - **`input.js` (~1,242 LOC)** + **`selectionShortcuts.js`** + **`hotkeyRouter.js`**: Pointer/touch/minimap/camera controller separated from tactical selection macros & keyboard routing.
-- **`audio.js` (~1,531 LOC)** + **`audioSynth.js`** + **`src/data/audioCatalog.js`**: Acyclic WebAudio mixer with 36-voice SFX polyphony cap, spatial panner, sample/voice bus, full `Sound.destroy()`, procedural weapon/UI synthesis banks & adaptive music sequencer.
+- **`audio.js` (~971 LOC)** + **`audioSynth.js`** + **`src/data/{audioCatalog,audioEventRules}.js`**: Acyclic WebAudio mixer powered by L2 `AudioEventRegistry` + L3 declarative event pack, 36-voice SFX polyphony cap, spatial panner, sample/voice bus & full `Sound.destroy()`.
 
 ## Non-Negotiable Architecture Laws (Enforced by `test/arch-guardrails.mjs`)
 
-1. **`ARCH-1` Pure L1/L2 Engine Purity**: `src/engine/` (`>= 16` modules) has ZERO Red Alert entity literals and ZERO imports into `src/sim/`, `src/data/`, `config.js`, `i18n*`, `src/render/`, or `src/audio*`.
-2. **`ARCH-2` Global & Orchestrator Size Ceilings**: Strict line ceilings on orchestrators (`renderer.js <= 1450`, `ui.js <= 700`, `worldCore.js <= 1100`, `world.js <= 40`, `input.js <= 1350`, `audio.js <= 1700`) AND a permanent **2,000-LOC global ceiling** across every module in `src/engine/`, `src/data/`, `src/sim/`, `src/render/`, and `src/net/`.
+1. **`ARCH-1` Pure L1/L2 Engine Purity**: `src/engine/` (`>= 18` modules) has ZERO Red Alert entity literals and ZERO imports into `src/sim/`, `src/data/`, `config.js`, `i18n*`, `src/render/`, or `src/audio*`.
+2. **`ARCH-2` Universal 2,000-LOC Modularity Law**: Strict line ceilings on every orchestrator (`main.js <= 1000`, `renderer.js <= 1450`, `ui.js <= 700`, `worldCore.js <= 1100`, `world.js <= 40`, `input.js <= 1350`, `audio.js <= 1100`) AND a permanent **2,000-LOC universal ceiling across 100% of `src/**/*.js`** with zero exceptions.
 3. **`ARCH-3` Capability-Driven Ratchets**: Strict `.type ===` ceilings on BOTH orchestrators (`worldCore.js`, `renderer.js`, `input.js`, `audio.js`, `production.js` at `0`; `ui.js` at `1`) AND extracted sibling modules (`unitOrders.js`, `hudPanels.js`, `entitySync.js`, `ai.js`, `tacticalUx.js`).
 4. **`ARCH-4` Simulation & Engine Determinism**: Zero `Math.random()`, `performance.now()`, or `Date.now()` across `src/sim/` & `src/engine/` (`Date.now()` permitted only for save metadata in `src/sim/replay.js` / `snapshot.js`).
 5. **`ARCH-5` Live Combat EN i18n Purity**: All `COMBO_TIERS` banners and 3D floating combat streaks translate cleanly to English with zero CJK leaks.
