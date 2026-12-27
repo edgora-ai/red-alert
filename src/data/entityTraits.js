@@ -148,6 +148,47 @@ export const isTrackedVehicle = (e) => hasRole(e, 'tracked', 'unit');
 export const isSearchlightTurret = (e) => hasRole(e, 'searchlight_turret', 'building');
 export const isRelayTurret = (e) => hasRole(e, 'relay_turret', 'building');
 export const isCoilTurret = (e) => hasRole(e, 'coil_turret', 'building');
+
+// Shared visibility check for L3 declarative rule packs (alertRules, indicatorSpecs, tetherProviders)
+export function isEntityVisible(world, e) {
+  if (!e || e.dead) return false;
+  if (typeof world?.isEntityVisible === 'function') return world.isEntityVisible(e);
+  if (world?.noFog || world?.spectating || world?.replaying || world?.allied?.(world.localSide, e.side)) return true;
+  if (!world?.fog || !world?.idx) return true;
+  const tx = Math.floor(e.x), ty = Math.floor(e.y);
+  if (world.inBounds && !world.inBounds(tx, ty)) return false;
+  return world.fog[world.idx(tx, ty)] >= (e.kind === 'building' ? 1 : 2);
+}
+
+// Declarative unit radio voice classification (lives in L3 data so L4 sim never imports audio/voiceCatalog.js)
+const VOICE_CLASS_RANK = { titan: 7, heavy: 6, air: 5, prism: 4, tank: 3, eng: 2, inf: 1 };
+
+export function classifyUnitVoice(unitType, unitDef = null) {
+  if (!unitType) return 'tank';
+  if (unitType === 'titan') return 'titan';
+  if (unitType === 'apoc' || unitType === 'kirov' || unitType === 'tyrant' || unitType === 'mcv' || unitType === 'volkov' || unitType === 'hovercraft') return 'heavy';
+  if (unitType === 'falcon' || unitType === 'gunship' || unitType === 'reaper' || unitType === 'carrier' || unitDef?.fly) return 'air';
+  if (unitType === 'prism' || unitType === 'mirage' || unitType === 'tesla' || unitType === 'vanguard' || unitType === 'aurora' || unitType === 'tesla_trooper' || unitType === 'terror_drone') return 'prism';
+  if (unitType === 'engineer' || unitDef?.capture) return 'eng';
+  if (unitDef?.inf || unitType === 'rifle' || unitType === 'rocket' || unitType === 'aa' || unitType === 'sniper' || unitType === 'flamer') return 'inf';
+  return 'tank';
+}
+
+export function pickGroupVoiceClass(units, getDef = null) {
+  if (!units?.length) return null;
+  let best = null;
+  let bestScore = -1;
+  for (const u of units) {
+    if (!u || u.kind === 'building') continue;
+    const cls = classifyUnitVoice(u.type, getDef ? getDef(u) : null);
+    const score = (VOICE_CLASS_RANK[cls] || 0) + (u.level || 0) * 0.25;
+    if (score > bestScore) {
+      bestScore = score;
+      best = cls;
+    }
+  }
+  return best;
+}
 export const isRiftHero = (e) => hasRole(e, 'rift_hero', 'unit');
 export const isHeroUltUnit = (e) => hasRole(e, 'hero_ult', 'unit');
 export const isCrashHazardUnit = (e) => hasRole(e, 'crash_hazard', 'unit');

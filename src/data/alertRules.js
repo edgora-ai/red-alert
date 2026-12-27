@@ -11,15 +11,8 @@ import {
   isInfantryProducer,
   isVehicleProducer,
   isHeavyAir,
+  isEntityVisible,
 } from './entityTraits.js';
-
-function isEntityVisible(world, e) {
-  if (!e || e.dead) return false;
-  if (typeof world?.isEntityVisible === 'function') return world.isEntityVisible(e);
-  if (world?.noFog || world?.spectating || world?.replaying || world?.allied?.(world.localSide, e.side)) return true;
-  if (!world?.fog || !world?.idx) return true;
-  return world.fog[world.idx(Math.floor(e.x), Math.floor(e.y))] >= (e.kind === 'building' ? 1 : 2);
-}
 
 const strikeRem = st => Math.max(0, st?.t ?? st?.delay ?? st?.ttl ?? 0);
 

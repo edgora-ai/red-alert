@@ -6,7 +6,7 @@ import {
 } from "../config.js";
 import { mulberry32, dist, clamp } from "./util.js";
 import { nearestOpen } from "./pathfind.js";
-import { updateVisibility, hasFullVision, computeSideVisionGrid, visibleToPlayer } from "./visibility.js";
+import { updateVisibility, hasFullVision, getObserverVisionGrid, visibleToPlayer } from "./visibility.js";
 import { resolveSeats } from "./roster.js";
 import { canTargetLayer, splashDamage, fire, applyDamage } from "./combat.js";
 import { TACTIC_RULES, ACE_AURA_RULES, isInspiredByAce, cleanseRepairDebuffs } from "./combatTactics.js";
@@ -22,7 +22,6 @@ import { evacuateGarrison, unloadTransport } from "./garrison.js";
 import { initTeamplay } from "./teamplay.js";
 import { initEnvironment, spawnSalvageWreck, igniteForestAround } from "./environment.js";
 import { initChronicle, recordChronicle, onUnitPromoted, onComradeFallen, onCombatKillBond } from "./chronicle.js";
-import { pickGroupVoiceClass } from "../voiceCatalog.js";
 import {
   isHarvester,
   isCommandHub,
@@ -36,6 +35,7 @@ import {
   isIncomeLandmark,
   isRiftHero,
   isCrashHazardUnit,
+  pickGroupVoiceClass,
 } from "../data/entityTraits.js";
 import { createEventBus } from "../engine/eventBus.js";
 import { createRedAlertCommands } from "./commandHandlers.js";
@@ -142,25 +142,18 @@ export class World {
   idx(tx, ty) { return ty * this.w + tx; }
   inBounds(tx, ty) { return tx >= 0 && ty >= 0 && tx < this.w && ty < this.h; }
   tileAt(tx, ty) { return this.inBounds(tx, ty) ? this.tiles[this.idx(tx, ty)] : T.ROCK; }
+  getObserverVisionGrid(side) {
+    return getObserverVisionGrid(this, side);
+  }
   fogAt(side, tx, ty) {
     if (!this.inBounds(tx, ty)) return 0;
     if (hasFullVision(this)) return 2;
     const pov = side || this.localSide;
     if ((this.spectating || this.replaying) && this.observerVision && this.sides?.[this.observerVision]) {
-      if (this._obsFogTick !== this.tickCount || this._obsFogSide !== this.observerVision || !this._obsFogGrid) {
-        this._obsFogGrid = computeSideVisionGrid(this, this.observerVision, this._obsFogGrid || null);
-        this._obsFogTick = this.tickCount;
-        this._obsFogSide = this.observerVision;
-      }
-      return this._obsFogGrid[this.idx(tx, ty)];
+      return getObserverVisionGrid(this, this.observerVision)[this.idx(tx, ty)];
     }
     if (!pov || pov === this.localSide) return this.fog[this.idx(tx, ty)];
-    if (this._sideFogTick !== this.tickCount || this._sideFogSide !== pov || !this._sideFogGrid) {
-      this._sideFogGrid = computeSideVisionGrid(this, pov, this._sideFogGrid || null);
-      this._sideFogTick = this.tickCount;
-      this._sideFogSide = pov;
-    }
-    return this._sideFogGrid[this.idx(tx, ty)];
+    return getObserverVisionGrid(this, pov)[this.idx(tx, ty)];
   }
   isEntityVisible(entity) {
     return visibleToPlayer(this, entity);

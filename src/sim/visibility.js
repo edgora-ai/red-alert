@@ -50,6 +50,17 @@ export function isStealthDetected(world, entity, viewerSide = world?.localSide) 
   return isStealthDetectedBySide(world, entity, vs);
 }
 
+// Single per-tick cached side vision grid shared by world.fogAt(), visibleToPlayer(), terrain.js & minimap.js
+export function getObserverVisionGrid(world, side) {
+  if (world._obsGridTick === world.tickCount && world._obsGridSide === side && world._obsGrid) {
+    return world._obsGrid;
+  }
+  world._obsGrid = computeSideVisionGrid(world, side, world._obsGrid || null);
+  world._obsGridTick = world.tickCount;
+  world._obsGridSide = side;
+  return world._obsGrid;
+}
+
 // V192: 敌方未识破幻影坦克 3D 伪装树特例（仅在玩家实时视野内绘制无血条、不可点选、无任何 HUD 的普通伪装松树）
 export function isMirageDisguisedTree(world, entity) {
   if (!world || !entity || entity.dead || entity.kind !== 'unit' || entity.type !== 'mirage') return false;
@@ -58,11 +69,7 @@ export function isMirageDisguisedTree(world, entity) {
   const tx = Math.floor(entity.x), ty = Math.floor(entity.y);
   if (!world.inBounds(tx, ty)) return false;
   if ((world.spectating || world.replaying) && world.observerVision && world.sides?.[world.observerVision]) {
-    const vs = world.observerVision;
-    const grid = (world._obsGridTick === world.tickCount && world._obsGridSide === vs && world._obsGrid)
-      ? world._obsGrid
-      : (world._obsGrid = computeSideVisionGrid(world, vs, world._obsGrid), world._obsGridTick = world.tickCount, world._obsGridSide = vs, world._obsGrid);
-    return grid[world.idx(tx, ty)] >= 2;
+    return getObserverVisionGrid(world, world.observerVision)[world.idx(tx, ty)] >= 2;
   }
   return world.fog[world.idx(tx, ty)] >= 2;
 }
@@ -74,9 +81,7 @@ export function visibleToPlayer(world, entity) {
     const vs = world.observerVision;
     if (world.allied(vs, entity.side)) return true;
     if (!isStealthDetectedBySide(world, entity, vs)) return false;
-    const grid = (world._obsGridTick === world.tickCount && world._obsGridSide === vs && world._obsGrid)
-      ? world._obsGrid
-      : (world._obsGrid = computeSideVisionGrid(world, vs, world._obsGrid), world._obsGridTick = world.tickCount, world._obsGridSide = vs, world._obsGrid);
+    const grid = getObserverVisionGrid(world, vs);
     const tile = world.idx(Math.floor(entity.x), Math.floor(entity.y));
     return grid[tile] >= 2;
   }

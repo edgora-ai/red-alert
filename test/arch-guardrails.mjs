@@ -25,6 +25,7 @@ import { Sound } from '../src/audio.js';
 import { startAmbience, step16 } from '../src/audioSynth.js';
 import { applyTeamPaint } from '../src/render/assetLoader.js';
 import { resolveRedAlertFogGrid } from '../src/render/terrain.js';
+import { isEntityVisible, pickGroupVoiceClass } from '../src/data/entityTraits.js';
 import { PostFX } from '../src/engine/render3d/postfx.js';
 import { Particles } from '../src/engine/render3d/particles.js';
 import { RtsCameraController } from '../src/engine/render3d/rtsCamera.js';
@@ -144,7 +145,10 @@ test('ARCH-2: Strict orchestrator & universal 2,000-LOC modularity ceiling acros
     'src/audio.js': 1100,
     'src/render/input.js': 1350,
     'src/render/tacticalUx.js': 860,
-    'src/sim/ai.js': 1520,
+    'src/sim/ai.js': 860,
+    'src/render/hudBindings.js': 980,
+    'src/render/minimap.js': 1050,
+    'src/render/terrain.js': 920,
   };
   for (const [file, maxLines] of Object.entries(orchestratorCeilings)) {
     const lines = fs.readFileSync(file, 'utf8').split('\n').length;
@@ -164,7 +168,9 @@ test('ARCH-3: Hardcoded entity .type === ratchet ceilings enforce capability-dri
     'src/sim/worldCore.js': 2,
     'src/sim/production.js': 2,
     'src/sim/unitOrders.js': 10,
-    'src/sim/ai.js': 18,
+    'src/sim/ai.js': 6,
+    'src/sim/aiTactics.js': 9,
+    'src/sim/aiTacticalScorers.js': 6,
     'src/render/input.js': 2,
     'src/render/tacticalUx.js': 14,
     'src/render/ui.js': 3,
@@ -206,7 +212,7 @@ test('ARCH-5: All live combat kill-streak COMBO_TIERS labels & 3D floating texts
 
 test('ARCH-6: Strict 5-Layer Dependency DAG — sim/net never import render/audio/i18n; data never imports sim/render/audio', () => {
   const layerRules = [
-    { dir: SIM_DIR, forbid: [/\/render\//, /audio(Synth)?\.js/, /i18n(Catalog)?\.js/] },
+    { dir: SIM_DIR, forbid: [/\/render\//, /audio(Synth)?\.js/, /(voice|sfx)Catalog\.js/, /i18n(Catalog)?\.js/] },
     { dir: NET_DIR, forbid: [/\/render\//, /audio(Synth)?\.js/, /i18n(Catalog)?\.js/, /config\.js/, /\/sim\//, /\/data\//] },
     { dir: DATA_DIR, forbid: [/\/sim\//, /\/render\//, /renderer\.js/, /ui\.js/, /audio(Synth)?\.js/] },
   ];
@@ -230,6 +236,8 @@ test('ARCH-7: Formal System Interface Contracts & Authentic Red Alert L1/L2 Migr
   assert.notStrictEqual(world.commands, world2.commands, 'Each World owns an isolated CommandRegistry (no shared middleware leaks)');
   assert.equal(typeof world.fogAt, 'function', 'World exposes fogAt(side, tx, ty)');
   assert.equal(typeof world.isEntityVisible, 'function', 'World exposes isEntityVisible(entity)');
+  assert.equal(typeof world.getObserverVisionGrid, 'function', 'World exposes unified getObserverVisionGrid(side)');
+  assert.ok(world.getObserverVisionGrid('player') instanceof Uint8Array, 'getObserverVisionGrid returns Uint8Array');
   assert.equal(typeof world.fogAt('player', 10, 10), 'number');
   assert.ok(world.pipeline && world.pipeline.phases().length === 6, 'World exposes 6-phase L2 SystemPipeline');
   assert.ok(world.bus && typeof world.bus.on === 'function', 'World exposes L2 EventBus');
@@ -781,4 +789,18 @@ test('ARCH-11: Behavioral Lifecycle, Teardown, Determinism & Regression Suite (r
   assert.equal(/\besc\s*\(/.test(ckSrc), false, 'careerAndKeybinds.js must use escapeHtml(), never undefined esc()');
   const lanSrc = stripComments(fs.readFileSync('src/render/lanLobby.js', 'utf8'));
   assert.equal(/\bsetStatus\s*\(/.test(lanSrc), false, 'lanLobby.js must use setMsg(), never undefined setStatus()');
+
+  // 12) Phase D L3/L4 boundary unification: shared observer vision grid cache + L3 entityTraits visibility/voice
+  const obsW = createSkirmish(20260901, 'standard', GAME_MODES.classic);
+  const gridA = obsW.getObserverVisionGrid('player');
+  const gridB = obsW.getObserverVisionGrid('player');
+  assert.strictEqual(gridA, gridB, 'getObserverVisionGrid must return cached Uint8Array within the same tick');
+  obsW.tick();
+  const gridAfter = obsW.getObserverVisionGrid('player');
+  assert.ok(gridAfter instanceof Uint8Array && gridAfter.length === obsW.w * obsW.h);
+  const playerUnit = obsW.unitsOf('player')[0];
+  assert.equal(isEntityVisible(obsW, playerUnit), true, 'L3 isEntityVisible must see own player unit');
+  assert.equal(isEntityVisible(obsW, null), false, 'L3 isEntityVisible must guard null safely');
+  assert.equal(pickGroupVoiceClass([{ type: 'cheetah' }, { type: 'titan' }]), 'titan', 'L3 pickGroupVoiceClass prioritizes highest-rank unit voice');
+  assert.equal(pickGroupVoiceClass([{ type: 'rifle' }, { type: 'vanguard' }]), 'prism', 'L3 pickGroupVoiceClass classifies vanguard as prism');
 });
