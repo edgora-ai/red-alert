@@ -478,6 +478,22 @@ export function computeBuildingRepairHaloSpec(w, e) {
   };
 }
 
+// V286: 战术狂热（Tactical Surge 金焰六角超频环）与子阵营协议/补给超频（电青六角超频环）3D 地面光环解算
+export function computeOverclockAuraSpec(w, e) {
+  if (!w || !e || e.dead || e.kind !== 'unit' || !((e.overclock || 0) > 0)) return null;
+  const slot = w.rewardsBySide?.[e.side] ?? (e.side === w.localSide ? w.rewards : null);
+  const surgeUntil = slot?.surgeActiveUntil || 0;
+  const isSurge = surgeUntil > (w.tickCount || 0);
+  const rad = UNITS[e.type]?.inf ? 0.54 : (UNITS[e.type]?.fly ? 0.92 : 0.84);
+  return {
+    kind: isSurge ? 'surge' : 'overclock',
+    colorHex: isSurge ? 0xffae34 : 0x42f0ff,
+    arcHex: isSurge ? 0xffe478 : 0xb8fbff,
+    radius: rad,
+    spinSpeed: isSurge ? 3.4 : 2.5,
+  };
+}
+
 // V256: 战斗破甲易伤（Armor Shred ×1-3 熔裂碎弧，满 3 层猩红爆闪提示可引爆破甲）与步兵火力压制（Suppressed 琥珀压制弧）3D 参数解算
 export function computeDebuffVisualSpec(e) {
   if (!e || e.dead || e.kind !== 'unit') return null;
@@ -2153,6 +2169,7 @@ export class Renderer {
           if (rec.debuffRing) rec.debuffRing.visible = false;
           if (rec.powerWarnBeacon) rec.powerWarnBeacon.visible = false;
           if (rec.repairScanHalo) rec.repairScanHalo.visible = false;
+          if (rec.overclockAura) rec.overclockAura.visible = false;
           if (rec.stealthRing) rec.stealthRing.visible = false;
           if (rec.targetLock) rec.targetLock.visible = false;
           if (rec.airShadow) rec.airShadow.visible = false;
@@ -3670,7 +3687,53 @@ export class Renderer {
       } else if (rec.siegeRing) {
         rec.siegeRing.visible = false;
       }
-      // M5+V244 超频金焰微粒（严格贴合高地 groundY 海拔）
+      // M5+V244+V286 超频金焰微粒 + 3D 战术狂热/协议超频六角能量环（严格贴合高地 groundY 海拔，零显存泄漏）
+      if (e.kind === 'unit') {
+        const ocSpec = computeOverclockAuraSpec(w, e);
+        if (ocSpec) {
+          if (!rec.overclockAura) {
+            const oGeos = this._getOverclockAuraGeos();
+            const og = new THREE.Group();
+            const hexMat = new THREE.MeshBasicMaterial({
+              color: ocSpec.colorHex, transparent: true, opacity: 0.62,
+              side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+            });
+            const hex = new THREE.Mesh(oGeos.hex, hexMat);
+            hex.rotation.x = -Math.PI / 2;
+            hex.renderOrder = 11;
+            const arcMat = new THREE.MeshBasicMaterial({
+              color: ocSpec.arcHex, transparent: true, opacity: 0.78,
+              side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+            });
+            const arc1 = new THREE.Mesh(oGeos.arc, arcMat);
+            arc1.rotation.x = -Math.PI / 2;
+            arc1.renderOrder = 12;
+            const arc2 = new THREE.Mesh(oGeos.arc, arcMat);
+            arc2.rotation.x = -Math.PI / 2;
+            arc2.rotation.z = Math.PI;
+            arc2.renderOrder = 12;
+            og.add(hex, arc1, arc2);
+            og.userData = { hex, arc1, arc2, hexMat, arcMat };
+            rec.overclockAura = og;
+            this.scene.add(og);
+          }
+          const ou = rec.overclockAura.userData;
+          const pulse = 0.5 + 0.5 * Math.sin(this.animTime * 8.0 + e.id);
+          const liftY = UNITS[e.type]?.fly ? Math.max(0.08, (e.alt || 1.2) * 0.14) : 0.075;
+          rec.overclockAura.visible = true;
+          rec.overclockAura.position.set(e.x, groundY + liftY, e.y);
+          rec.overclockAura.scale.setScalar(ocSpec.radius * (0.96 + pulse * 0.08));
+          ou.hex.rotation.z = this.animTime * 0.9;
+          ou.arc1.rotation.z = -this.animTime * ocSpec.spinSpeed;
+          ou.arc2.rotation.z = -this.animTime * ocSpec.spinSpeed + Math.PI;
+          ou.hexMat.color.setHex(ocSpec.colorHex);
+          ou.hexMat.opacity = 0.42 + pulse * 0.28;
+          ou.arcMat.color.setHex(ocSpec.arcHex);
+          ou.arcMat.opacity = 0.55 + pulse * 0.35;
+        } else if (rec.overclockAura) {
+          rec.overclockAura.visible = false;
+        }
+      }
       if (e.kind === 'unit' && e.overclock > 0 && (rec.ocT = (rec.ocT ?? 0) - dt) <= 0) {
         rec.ocT = 0.14;
         this.particles.spawn({
@@ -4345,6 +4408,10 @@ export class Renderer {
     if (rec.repairScanHalo) {
       this.scene.remove(rec.repairScanHalo);
       this.disposeModel(rec.repairScanHalo);
+    }
+    if (rec.overclockAura) {
+      this.scene.remove(rec.overclockAura);
+      this.disposeModel(rec.overclockAura);
     }
     if (rec.stealthRing) {
       this.scene.remove(rec.stealthRing);
@@ -7479,6 +7546,17 @@ export class Renderer {
       this._repairScanGeos = { baseRing, scanBand };
     }
     return this._repairScanGeos;
+  }
+
+  _getOverclockAuraGeos() {
+    if (!this._overclockAuraGeos) {
+      const hex = new THREE.RingGeometry(0.76, 0.92, 6);
+      const arc = new THREE.RingGeometry(0.96, 1.08, 12, 1, 0, Math.PI * 0.42);
+      hex.userData.shared = true;
+      arc.userData.shared = true;
+      this._overclockAuraGeos = { hex, arc };
+    }
+    return this._overclockAuraGeos;
   }
 
   _getDebuffRingGeos() {
