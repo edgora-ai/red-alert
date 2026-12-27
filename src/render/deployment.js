@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { T, GAME_MODES } from '../config.js';
 import { createSkirmish } from '../sim/world.js';
-import { getBiome } from '../render/terrain.js';
-import { falcon, animateFalcon } from '../render/falcon.js';
-import { buildUnitModel } from '../render/models.js';
-import { buildHeroTitan, buildHeroApoc, buildHeroKirov, buildHeroCarrier, isHeroSharedTexture } from '../render/heroModels.js';
+import { getBiome } from './terrain.js';
+import { falcon, animateFalcon } from './falcon.js';
+import { buildUnitModel } from './models.js';
+import { buildHeroTitan, buildHeroApoc, buildHeroKirov, buildHeroCarrier, isHeroSharedTexture } from './heroModels.js';
 
 const MAP_PREVIEW_CACHE = new Map();
 

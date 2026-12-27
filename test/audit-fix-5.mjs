@@ -184,7 +184,7 @@ test('Wave 5: ParticleSystem O(1) swap-and-pop removes expired particles cleanly
 
   // 源码静态守卫：无 addCrater 死调用、ensureGhostModel/disposeHangarModel 守护 shared、getLivingIconTexture LRU 上限
   const rendererSrc = fs.readFileSync(new URL('../src/render/renderer.js', import.meta.url), 'utf8');
-  const deploySrc = fs.readFileSync(new URL('../src/ui/deployment.js', import.meta.url), 'utf8');
+  const deploySrc = fs.readFileSync(new URL('../src/render/deployment.js', import.meta.url), 'utf8');
   assert.ok(!rendererSrc.includes('this.addCrater?.('), 'dead addCrater calls replaced by spawnScorch');
   assert.ok(rendererSrc.includes('MAX_LIVING_ICON_TEX'), 'living icon texture cache has bounded LRU eviction');
   assert.ok(rendererSrc.includes('!m.geometry.userData?.shared'), 'ensureGhostModel guards shared geometry');

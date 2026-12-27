@@ -23,7 +23,7 @@ import { OnboardingCoach } from './ui/onboarding.js';
 import { Minimap } from './ui/minimap.js';
 import { Input } from './input/input.js';
 import { UI } from './ui/ui.js';
-import { showDeployment } from './ui/deployment.js';
+import { showDeployment } from './render/deployment.js';
 import { waitTerrainAssets } from './render/terrain.js';
 import { preloadModels } from './render/assetLoader.js';
 import { getQualityPreset, resolveQualityTier, loadUserSettings, saveUserSettings } from './app/platformSettings.js';

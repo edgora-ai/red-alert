@@ -5,13 +5,15 @@ This repository follows a strict **5-Layer Commercial RTS Architecture (Definiti
 ## Layer Map & Dependency DAG
 
 ```text
-L4  Game-Specific App & Subsystems         src/main.js, src/app/*, src/render/*, src/sim/*, src/audio*.js
+L4  Game-Specific App & Domain Subsystems  src/main.js, src/app/*, src/sim/*, src/render/* (pure 3D WebGL),
+                                           src/ui/* (pure DOM/2D HUD & Minimap — 0 Three.js),
+                                           src/input/*, src/audio/*, src/i18n/*
        │ depends on (downward only)
        ▼
 L3  Game Data & Declarative Registries     src/data/{gameConstants,unitCatalog,buildingCatalog,modeCatalog,
                                            entityTraits,indicatorSpecs,tetherProviders,alertRules,
                                            audioCatalog,audioEventRules}.js, src/config.js (thin barrel),
-                                           src/i18nCatalog.js, assets/*
+                                           assets/*
        │ plugs into
        ▼
 L2  Reusable Framework & 3D Toolkit        src/engine/{capabilities,commandBus,systemPipeline,eventBus,
@@ -77,22 +79,25 @@ L0  Platform & Network Transport Layer     src/platform/{storage,runtime,index}.
 - **`ai.js` (~785 LOC)** + **`aiTacticalScorers.js` (~186 LOC)** + **`aiTactics.js` (~585 LOC)**: Modular deterministic Commander AI splitting pure tactical scorers/personalities and micro routines cleanly from macro/production/wave orchestration.
 - **`combat.js`, `combatTactics.js`, `economy.js`, `garrison.js`, `powers.js`, `doctrines.js`, `rewards.js`, `mines.js`, `terrainOps.js`, `teamplay.js`, `environment.js`, `chronicle.js`, `tricks.js`, `rift.js`, `riftState.js`, `survival.js`, `campaign.js`**: Domain-isolated gameplay systems (0 circular imports).
 
-### 3D Rendering (`src/render/`)
-- **`renderer.js` (~1,180 LOC)**: `RenderHost` WebGL scene, lighting/biome, L2 `RtsCameraController` delegation, context recovery & L2 `renderPipeline`.
+### 3D Rendering (`src/render/` — Pure WebGL/Three.js, Zero DOM HUD/Input)
+- **`renderer.js` (~1,406 LOC)** & **`deployment.js`**: `RenderHost` WebGL scene, lighting/biome, L2 `RtsCameraController` & `createDisposableBag` delegation, context recovery, 3D orbital deployment preview & L2 `renderPipeline`.
 - **`assetLoader.js`** & **`terrain.js` (~861 LOC)** + **`biomePalettes.js`** + **`terrainField.js`**: Thin Red Alert adapters delegating GLB grounding/caching to L2 `GltfAssetCache`, world-space Fog-of-War shaders to L2 `worldFogShader.js`, and deterministic noise/field-blur/heightfield-sampling/normal-map synthesis to L2 `terrainHeightfield.js`.
-- **`minimap.js` (~940 LOC)** + **`minimapCollectors.js` (~425 LOC)**: 2D tactical minimap adapter delegating offscreen caching, pointer/drag routing, viewport quad & focus pings to L2 `src/engine/minimapCore.js`, cleanly separated from headless radar/intel/hover collectors.
 - **`renderPipeline.js`**: 5-phase L2 `SystemPipeline` (`camera` → `world_sync` → `overlays` → `post_sync` → `present`).
-- **`worldScenery.js` (~900 LOC)** + **`bridgeScenery.js` (~447 LOC)**: Biome props (`buildDeco`), persistent craters, ore depletion & wildfires separated cleanly from destructible/rebuildable river bridges.
+- **`worldScenery.js` (~898 LOC)** + **`bridgeScenery.js` (~447 LOC)**: Biome props (`buildDeco`), persistent craters, ore depletion & wildfires separated cleanly from destructible/rebuildable river bridges.
 - **`entitySync.js` (~886 LOC)** + **`entityLifecycle.js` (~517 LOC)** + **`unitBatches.js` (~46 LOC)** + **`entityAnimation.js` (~595 LOC)**: Acyclic 3D entity frame sync separated from entity creation/status-overlays/GLB-upgrade/flash/disposal (`entityLifecycle.js`, backed by L2 `disposeObject3D` & `cloneInstanceMaterial`) and thin `UnitBatches` adapter (extending L2 `InstancedModelBatcher`).
 - **`entityIndicators.js`** & **`battlefieldOverlays.js`**: L2 `SharedIndicatorGeoPool` + `applyVisualBudget` ground indicators, tethers, superweapon aftermaths & burning patches.
-- **`fxSync.js` (~385 LOC)**, **`fxRedAlertPack.js`** (31 core FX types on L2 `FxRegistry`), **`weaponVfx.js` (~838 LOC)** + **`combatImpactVfx.js` (~536 LOC)**, **`fxPowersAndSupers.js` (~540 LOC)** + **`fxHeroAndSupport.js` (~700 LOC)** & **`decalBatch.js`** (thin facade over L2 `src/engine/render3d/decalBatch.js`): Projectiles, signature beams, declarative L2 `FxRegistry` plug-in dispatch, 3D debris/EMP/material-hit VFX, superweapon/air-crash shaders split cleanly from hero skills & support powers, and 3-draw-call GPU `InstancedMesh` ground decals (`scorchBatch`, `moltenBatch`, `trackBatch` — -99% decal draw calls).
-- **`tacticalHelpers.js` (~746 LOC)** + **`orderPreviewHelpers.js` (~341 LOC)** + **`battlefieldZoneHelpers.js` (~395 LOC)**: Helpers orchestrator, queue lines & range rings cleanly split from build-zone/markers/formation previews and crater/ping/smoke/telegraph/mine zone overlays.
+- **`fxSync.js` (~385 LOC)**, **`fxRedAlertPack.js`** (31 core FX types on L2 `FxRegistry`), **`weaponVfx.js` (~838 LOC)** + **`combatImpactVfx.js` (~536 LOC)**, **`fxPowersAndSupers.js` (~540 LOC)** + **`fxHeroAndSupport.js` (~700 LOC)**: Direct consumers of L2 `src/engine/render3d/{decalBatch,meshOptimizer,particles,postfx}.js` (zero legacy 2-line shims).
+- **`tacticalHelpers.js` (~835 LOC)** + **`orderPreviewHelpers.js` (~341 LOC)** + **`battlefieldZoneHelpers.js` (~400 LOC)**: Helpers orchestrator, `disposeRendererAuxiliaryResources`, queue lines & range rings cleanly split from build-zone/markers/formation previews and crater/ping/smoke/telegraph/mine zone overlays.
 
-### App Shell, HUD, Input & Audio
-- **`main.js` (~910 LOC)** + **`src/app/{lobbyShell,saveController,replayController,careerAndKeybinds,techTreeModal}.js`**: Thin composition root & fixed-step frame pump orchestrating 5 acyclic L4 app-shell controllers.
-- **`ui.js` (~637 LOC)** + **`hudBindings.js` (~929 LOC)** + **`hudSettingsBindings.js`** + **`hudDockActions.js`** + **`hudPanels.js` (~675 LOC)** (`HudPanelRegistry`) + **`hudDockPanels.js`** + **`hudTelemetryPanels.js`** + **`hudModes.js`** + **`hudMeta.js`** + **`hudSelectors.js`** + **`hudTooltips.js`**: Clean acyclic separation of DOM bindings, settings/dock listeners, keybind/layout helpers, dock/group updaters, theater telemetry strips, mode overlays, shared meta helpers, pure selectors, HTML tooltips & L2 panel controllers with full `UI.destroy()` teardown.
-- **`input.js` (~1,242 LOC)** + **`selectionShortcuts.js`** + **`hotkeyRouter.js`**: Pointer/touch/minimap/camera controller separated from tactical selection macros & keyboard routing.
-- **`audio.js` (~831 LOC)** + **`audioSynth.js`** + **`src/data/{audioCatalog,audioEventRules}.js`**: Acyclic WebAudio mixer powered by L2 `createAudioBusGraph` + `computeSpatialMix` + `AudioEventRegistry` + L3 declarative event pack, 36-voice SFX polyphony cap, sample/voice bus & full `Sound.destroy()`.
+### UI & Minimap (`src/ui/` — Pure DOM & 2D Canvas, ZERO Three.js Imports)
+- **`ui.js` (~637 LOC)** + **`hudBindings.js` (~929 LOC)** + **`hudSettingsBindings.js`** + **`hudDockActions.js`** + **`hudPanels.js` (~675 LOC)** (`HudPanelRegistry`) + **`hudDockPanels.js`** + **`hudTelemetryPanels.js`** + **`hudModes.js`** + **`hudMeta.js`** + **`hudSelectors.js`** + **`hudTooltips.js`** + **`drama.js`**, **`scoreboard.js`**, **`tacticalUx.js`**, **`lobby.js`**, **`lanLobby.js`**, **`onboarding.js`**, **`techTree.js`**, **`html.js`**: Clean acyclic separation of DOM HUD, menus, modals & L2 panel controllers with full `UI.destroy()` teardown.
+- **`minimap.js` (~940 LOC)** + **`minimapCollectors.js` (~425 LOC)**: 2D tactical minimap adapter delegating offscreen caching, pointer/drag routing, viewport quad & focus pings to L2 `src/engine/minimapCore.js`, cleanly separated from headless radar/intel/hover collectors.
+
+### App Shell (`src/app/`), Input (`src/input/`), Audio (`src/audio/`) & i18n (`src/i18n/`)
+- **`src/main.js` (~919 LOC)** + **`src/app/{lobbyShell,saveController,replayController,careerAndKeybinds,techTreeModal,demo,lobbyPrefs,progression,platformSettings}.js`**: Composition root & 9 acyclic app-shell controllers (root `src/` contains ONLY `main.js` & `config.js`).
+- **`src/input/{input,selectionShortcuts,hotkeyRouter,keybinds}.js`**: Pointer/touch/camera controller, tactical selection macros, keyboard routing & customizable keybinds backed by L2 `src/engine/rtsSelectionInput.js`.
+- **`src/audio/{audio,audioSynth,sfxCatalog,voiceCatalog}.js`** + **`src/data/{audioCatalog,audioEventRules}.js`**: Acyclic WebAudio mixer powered by L2 `createAudioBusGraph` + `computeSpatialMix` + `AudioEventRegistry` + L3 declarative event pack (zero imports from `render/`, `ui/`, `input/`, `i18n/`, `app/`).
+- **`src/i18n/{i18n,i18nCatalog}.js`**: Bilingual ZH/EN runtime translator & dictionary (zero imports from `sim/`, `render/`, `ui/`, `input/`, `audio/`, `app/`).
 
 ## Non-Negotiable Architecture Laws (Enforced by `test/arch-guardrails.mjs`)
 
@@ -101,7 +106,7 @@ L0  Platform & Network Transport Layer     src/platform/{storage,runtime,index}.
 3. **`ARCH-3` Capability-Driven Ratchets**: Strict `.type ===` ceilings on BOTH orchestrators (`worldCore.js`, `renderer.js`, `input.js`, `audio.js`, `production.js` at `0`; `ui.js` at `1`) AND extracted sibling modules (`unitOrders.js`, `unitMotion.js == 0`, `hudPanels.js <= 24`, `hudDockPanels.js <= 12`, `hudTelemetryPanels.js == 0`, `entitySync.js <= 48`, `entityLifecycle.js <= 24`, `ai.js <= 6`, `aiTactics.js <= 9`, `aiTacticalScorers.js <= 6`, `tacticalUx.js`).
 4. **`ARCH-4` Simulation & Engine Determinism**: Zero `Math.random()`, `performance.now()`, or `Date.now()` across `src/sim/` & `src/engine/` (`Date.now()` permitted only for save metadata in `src/sim/replay.js` / `snapshot.js`).
 5. **`ARCH-5` Live Combat EN i18n Purity**: All `COMBO_TIERS` banners and 3D floating combat streaks translate cleanly to English with zero CJK leaks.
-6. **`ARCH-6` 5-Layer Dependency DAG**: `src/sim/` never imports `src/render/`, `audio*`, `voiceCatalog.js`, `sfxCatalog.js`, or `i18n*`; `src/net/` never imports `src/render/`, `audio*`, `i18n*`, `config.js`, `src/sim/`, or `src/data/`; `src/data/` never imports `renderer.js`, `ui.js`, or `audio*`.
+6. **`ARCH-6` 5-Layer & L4 Domain Directory DAG**: `src/sim/` & `src/net/` never import `render/`, `ui/`, `input/`, `audio/`, `i18n/`, or `app/`; `src/data/` never imports `sim/`, `render/`, `ui/`, `input/`, `audio/`, `app/`, or DOM `i18n.js`; `src/ui/` never imports `vendor/three` or `src/audio/`; `src/render/` never imports `src/input/` or `src/audio/`; `src/audio/` & `src/i18n/` stay isolated; and root `src/` contains ONLY `main.js` and `config.js`.
 7. **`ARCH-7` System Interface Contracts & Real Red Alert Migration**: Runtime verification that `World`, `Renderer`, `UI`, `Input`, and `Sound` satisfy `ENGINE_CONTRACTS` (including `destroy()`), maintain per-world isolated `CommandRegistry` instances, genuinely register Red Alert's 31 FX types on L2 `FxRegistry` + 55+ events on L2 `AudioEventRegistry`, and delegate `replay.js` → `replayCore.js`, `lockstep.js` → `lockstepCore.js`, `renderer.js` → `rtsCamera.js`, `assetLoader.js` → `gltfAssetCache.js`, `terrain.js` → `worldFogShader.js`, `terrainField.js`/`biomePalettes.js` → `terrainHeightfield.js`, `unitBatches.js` → `instancedBatcher.js`, `entityLifecycle.js` & Dune RTS → `sceneDisposal.js`, and `audio.js` → `audioMixer.js`.
 8. **`ARCH-8` Strictly Acyclic ESM Import Graph**: Recursive static DFS verifier asserting **0 circular ESM dependencies** across every file under `src/**/*.js`.
 9. **`ARCH-9` Full 5-Layer Cross-Game 3D Isolation, Replay & 2-Peer Lockstep Proof**: Verifies the playable second 3D RTS (`examples/dune-rts/`) has **ZERO Red Alert imports**, exercises L0 `src/platform/`, L0/L1 `src/net/p2pClient.js`, L1 `createLockstepCore`, L2 `src/engine/render3d/`, live `EventBus` subscribers & `HudPanelRegistry`, and runs deterministic Spice harvesting, Shai-Hulud Sandworm breaches, bit-exact L1 replay, and 2-peer `atreides`/`harkonnen` lockstep sync parity.

@@ -141,8 +141,12 @@ test('ARCH-1: L1/L2 src/engine/ (recursive) has ZERO Red Alert entity literals &
     /\/app\//,
     /\/net\//,
     /\/render\//,
+    /\/ui\//,
+    /\/input\//,
+    /\/audio\//,
+    /\/i18n\//,
     /main\.js/,
-    /platform\.js/,
+    /platformSettings\.js/,
     /config\.js/,
     /i18n(Catalog)?\.js/,
     /audio(Synth)?\.js/,
@@ -255,11 +259,15 @@ test('ARCH-5: All live combat kill-streak COMBO_TIERS labels & 3D floating texts
   }
 });
 
-test('ARCH-6: Strict 5-Layer Dependency DAG — sim/net never import render/audio/i18n; data never imports sim/render/audio', () => {
+test('ARCH-6: Strict 5-Layer & L4 Domain Directory DAG — zero root sprawl, pure UI (no Three.js), isolated sim/net/data/audio/i18n', () => {
   const layerRules = [
-    { dir: SIM_DIR, forbid: [/\/render\//, /audio(Synth)?\.js/, /(voice|sfx)Catalog\.js/, /i18n(Catalog)?\.js/] },
-    { dir: NET_DIR, forbid: [/\/render\//, /audio(Synth)?\.js/, /i18n(Catalog)?\.js/, /config\.js/, /\/sim\//, /\/data\//] },
-    { dir: DATA_DIR, forbid: [/\/sim\//, /\/render\//, /renderer\.js/, /ui\.js/, /audio(Synth)?\.js/] },
+    { dir: SIM_DIR, forbid: [/\/render\//, /\/ui\//, /\/input\//, /\/audio\//, /\/i18n\//, /\/app\//, /audio(Synth)?\.js/, /(voice|sfx)Catalog\.js/, /i18n(Catalog)?\.js/] },
+    { dir: NET_DIR, forbid: [/\/render\//, /\/ui\//, /\/input\//, /\/audio\//, /\/i18n\//, /\/app\//, /audio(Synth)?\.js/, /i18n(Catalog)?\.js/, /config\.js/, /\/sim\//, /\/data\//] },
+    { dir: DATA_DIR, forbid: [/\/sim\//, /\/render\//, /\/ui\//, /\/input\//, /\/audio\//, /\/app\//, /\/i18n\/i18n\.js/, /renderer\.js/, /ui\.js/, /audio(Synth)?\.js/] },
+    { dir: 'src/ui', forbid: [/vendor\/three/, /\/audio\//] },
+    { dir: 'src/render', forbid: [/\/input\//, /\/audio\//] },
+    { dir: 'src/audio', forbid: [/\/render\//, /\/ui\//, /\/input\//, /\/i18n\//, /\/app\//] },
+    { dir: 'src/i18n', forbid: [/\/sim\//, /\/render\//, /\/ui\//, /\/input\//, /\/audio\//, /\/app\//] },
   ];
   for (const { dir, forbid } of layerRules) {
     for (const full of walkJs(dir, { recursive: true })) {
@@ -271,6 +279,12 @@ test('ARCH-6: Strict 5-Layer Dependency DAG — sim/net never import render/audi
       }
     }
   }
+  // Enforce zero unbucketed root files under src/: only main.js and config.js
+  const rootFiles = fs.readdirSync('src', { withFileTypes: true })
+    .filter(e => e.isFile() && (e.name.endsWith('.js') || e.name.endsWith('.mjs')))
+    .map(e => e.name)
+    .sort();
+  assert.deepEqual(rootFiles, ['config.js', 'main.js'], `Root src/ must contain only main.js & config.js (found: ${rootFiles.join(', ')})`);
 });
 
 test('ARCH-7: Formal System Interface Contracts & Authentic Red Alert L1/L2 Migration Wiring', () => {
