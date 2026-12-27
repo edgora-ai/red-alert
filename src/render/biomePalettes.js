@@ -2,6 +2,7 @@
 // Extracted from `src/render/terrain.js` as a pure leaf module shared by terrain, scenicWorld & minimap.
 
 import { T } from '../config.js';
+export { hash2, vnoise, fbm, clamp01, smoothstep } from '../engine/render3d/terrainHeightfield.js';
 
 // 六张地图独立美术生态主题（地表/水体色板均使用物理线性空间 RGB，避免 ACES/sRGB 编码后发白发灰）
 export const BIOMES = {
@@ -202,33 +203,4 @@ export const BIOMES = {
 
 export function getBiome(mapType) {
   return BIOMES[mapType] || BIOMES.standard;
-}
-
-// 确定性哈希与平滑噪声
-export function hash2(x, y, k = 0) {
-  let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(k | 0, 1442695041)) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-export function vnoise(x, y, k = 0) {
-  const x0 = Math.floor(x), y0 = Math.floor(y);
-  const fx = x - x0, fy = y - y0;
-  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-  const a = hash2(x0, y0, k), b = hash2(x0 + 1, y0, k);
-  const c = hash2(x0, y0 + 1, k), d = hash2(x0 + 1, y0 + 1, k);
-  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
-}
-
-export function fbm(x, y, k = 0) {
-  return vnoise(x, y, k) * 0.55 + vnoise(x * 2.03, y * 2.03, k + 17) * 0.30 + vnoise(x * 4.1, y * 4.1, k + 37) * 0.15;
-}
-
-export function clamp01(v) {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
-
-export function smoothstep(e0, e1, x) {
-  const t = clamp01((x - e0) / (e1 - e0));
-  return t * t * (3 - 2 * t);
 }

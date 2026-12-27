@@ -3,7 +3,17 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { T } from '../config.js';
-import { hash2, fbm, clamp01, smoothstep } from './biomePalettes.js';
+import {
+  hash2,
+  fbm,
+  tileNoise,
+  clamp01,
+  smoothstep,
+  blurScalarField,
+  sampleBilinearField,
+  sampleHeightGrid,
+  buildNormalTextureFromHeight,
+} from '../engine/render3d/terrainHeightfield.js';
 
 // ---------- 3D 高度场（只影响视觉高度，保持可通行格 y≈0，零寻路/碰撞回归） ----------
 export function createTerrainField(world) {
@@ -59,43 +69,14 @@ export function createTerrainField(world) {
     }
   }
 
-  // 可分离高斯模糊平滑场（消除方块阶梯感，形成圆润自然河岸与山麓）
-  const blur = (src, passes = 2) => {
-    let a = src.slice(), b = new Float32Array(w * h);
-    for (let pass = 0; pass < passes; pass++) {
-      for (let ty = 0; ty < h; ty++) {
-        const row = ty * w;
-        for (let tx = 0; tx < w; tx++) {
-          const l = Math.max(0, tx - 1), r = Math.min(w - 1, tx + 1);
-          b[row + tx] = a[row + l] * 0.25 + a[row + tx] * 0.5 + a[row + r] * 0.25;
-        }
-      }
-      for (let ty = 0; ty < h; ty++) {
-        const u = Math.max(0, ty - 1) * w, m = ty * w, d = Math.min(h - 1, ty + 1) * w;
-        for (let tx = 0; tx < w; tx++) {
-          a[m + tx] = b[u + tx] * 0.25 + b[m + tx] * 0.5 + b[d + tx] * 0.25;
-        }
-      }
-    }
-    return a;
-  };
+  // Delegated to L2 src/engine/render3d/terrainHeightfield.js (separable Gaussian blur + bilinear sampler)
+  const sWater = blurScalarField(waterF, w, h, 1);
+  const sRock = blurScalarField(rockF, w, h, 1);
+  const sTree = blurScalarField(treeF, w, h, 1);
+  const sOre = blurScalarField(oreF, w, h, 1);
+  const sHigh = blurScalarField(highF, w, h, 1);
 
-  const sWater = blur(waterF, 1);
-  const sRock = blur(rockF, 1);
-  const sTree = blur(treeF, 1);
-  const sOre = blur(oreF, 1);
-  const sHigh = blur(highF, 1);
-
-  const sampleField = (arr, x, y) => {
-    const cx = Math.max(0, Math.min(w - 1.001, x - 0.5));
-    const cy = Math.max(0, Math.min(h - 1.001, y - 0.5));
-    const x0 = Math.floor(cx), y0 = Math.floor(cy);
-    const x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1);
-    const fx = cx - x0, fy = cy - y0;
-    const i00 = arr[y0 * w + x0], i10 = arr[y0 * w + x1];
-    const i01 = arr[y1 * w + x0], i11 = arr[y1 * w + x1];
-    return i00 + (i10 - i00) * fx + (i01 - i00) * fy + (i00 - i10 - i01 + i11) * fx * fy;
-  };
+  const sampleField = (arr, x, y) => sampleBilinearField(arr, w, h, x, y);
 
   // 计算半格顶点的可通行权重：确保所有可通行/可建造格中心严格 y=0，不穿模不悬空；
   // 而在山体/水域边缘产生自然有机过渡（消除方块锯齿）。
@@ -184,14 +165,7 @@ export function createTerrainField(world) {
     const outX = x < 0 ? -x : x > w ? x - w : 0;
     const outY = y < 0 ? -y : y > h ? y - h : 0;
     const outD = Math.hypot(outX, outY);
-    const cx = Math.max(0, Math.min(w, x));
-    const cy = Math.max(0, Math.min(h, y));
-    const fx = cx / step, fy = cy / step;
-    const x0 = Math.min(gw - 2, Math.floor(fx)), y0 = Math.min(gh - 2, Math.floor(fy));
-    const tx = fx - x0, ty = fy - y0;
-    const h00 = heights[y0 * gw + x0], h10 = heights[y0 * gw + x0 + 1];
-    const h01 = heights[(y0 + 1) * gw + x0], h11 = heights[(y0 + 1) * gw + x0 + 1];
-    let base = h00 + (h10 - h00) * tx + (h01 - h00) * ty + (h00 - h10 - h01 + h11) * tx * ty;
+    let base = sampleHeightGrid(heights, gw, gh, step, w, h, x, y);
     if (outD > 0) {
       // 河谷左右边界保留水路延伸；其余边界外围自然过渡为起伏山地丘陵
       const isRiverEdge = world.mapType === 'river' && y >= 43 && y <= 53 && outX > 0;
@@ -219,47 +193,6 @@ function makeSeamlessNoiseTex(size, drawFn) {
   const ctx = cv.getContext('2d');
   drawFn(ctx, size);
   return cv;
-}
-
-// 从高度图生成切线空间法线贴图（RGB）与粗糙度通道，赋予地表真实光照微凹凸
-function buildNormalFromHeight(heightBuf, size, strength = 2.6) {
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = size;
-  const ctx = cv.getContext('2d');
-  const img = ctx.createImageData(size, size);
-  const d = img.data;
-  const at = (x, y) => heightBuf[((y + size) % size) * size + ((x + size) % size)];
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const dx = (at(x + 1, y) - at(x - 1, y)) * strength;
-      const dy = (at(x, y + 1) - at(x, y - 1)) * strength;
-      const nx = -dx, ny = -dy, nz = 1;
-      const inv = 1 / Math.hypot(nx, ny, nz);
-      const i = (y * size + x) * 4;
-      d[i] = Math.round((nx * inv * 0.5 + 0.5) * 255);
-      d[i + 1] = Math.round((ny * inv * 0.5 + 0.5) * 255);
-      d[i + 2] = Math.round((nz * inv * 0.5 + 0.5) * 255);
-      d[i + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(cv);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 4;
-  return tex;
-}
-
-// 周期性 value noise（保证四方连续无缝平铺）
-function tileNoise(u, v, period, seed) {
-  const x = u * period, y = v * period;
-  const x0 = Math.floor(x), y0 = Math.floor(y);
-  const fx = x - x0, fy = y - y0;
-  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-  const wx0 = ((x0 % period) + period) % period, wx1 = (wx0 + 1) % period;
-  const wy0 = ((y0 % period) + period) % period, wy1 = (wy0 + 1) % period;
-  const a = hash2(wx0, wy0, seed), b = hash2(wx1, wy0, seed);
-  const c = hash2(wx0, wy1, seed), d = hash2(wx1, wy1, seed);
-  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
 }
 
 export function getTerrainPbrTextures() {
@@ -308,8 +241,8 @@ export function getTerrainPbrTextures() {
   detailTex.wrapS = detailTex.wrapT = THREE.RepeatWrapping;
   detailTex.anisotropy = 4;
 
-  const groundNormal = buildNormalFromHeight(detailH, S, 2.2);
-  const rockNormal = buildNormalFromHeight(rockH, S, 3.6);
+  const groundNormal = buildNormalTextureFromHeight(THREE, detailH, S, 2.2);
+  const rockNormal = buildNormalTextureFromHeight(THREE, rockH, S, 3.6);
 
   _pbrCache = { detailTex, groundNormal, rockNormal };
   return _pbrCache;
