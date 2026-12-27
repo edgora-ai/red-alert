@@ -37,11 +37,11 @@ test('V215: computeAceBounty awards $500 for Lv3 Elite Ace & $750 for Boss, sync
   assert.equal(paid, 500);
   assert.equal(w.credits.player, before + 500);
 
-  // 4) 3D wantedRing uses shared geometries and is disposed/hidden cleanly in renderer & entityHud
+  // 4) 3D wantedRing uses shared geometries and is disposed/hidden cleanly in entityIndicators & entityHud
   const hudSrc = fs.readFileSync('src/render/entityHud.js', 'utf8');
-  const renSrc = fs.readFileSync('src/render/renderer.js', 'utf8');
+  const indSrc = fs.readFileSync('src/render/entityIndicators.js', 'utf8');
   assert.match(hudSrc, /rec\.wantedRing/);
   assert.match(hudSrc, /_wantedGeos/);
-  assert.match(renSrc, /if \(rec\.wantedRing\) rec\.wantedRing\.visible = false;/);
-  assert.match(renSrc, /this\.disposeModel\(rec\.wantedRing\)/);
+  assert.match(indSrc, /'wantedRing'/);
+  assert.match(indSrc, /disposeEntityOverlays/);
 });
