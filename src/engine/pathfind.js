@@ -62,6 +62,16 @@ const DIRS = [
   [1, 1, 1.4142], [1, -1, 1.4142], [-1, 1, 1.4142], [-1, -1, 1.4142],
 ];
 
+function defaultDistToBuilding(pt, b) {
+  const x0 = b.tx ?? Math.floor(b.x);
+  const y0 = b.ty ?? Math.floor(b.y);
+  const x1 = x0 + (b.w || 1);
+  const y1 = y0 + (b.h || 1);
+  const dx = pt.x < x0 ? x0 - pt.x : (pt.x > x1 ? pt.x - x1 : 0);
+  const dy = pt.y < y0 ? y0 - pt.y : (pt.y > y1 ? pt.y - y1 : 0);
+  return Math.hypot(dx, dy);
+}
+
 export function findPath(world, startX, startY, tx, ty, fly, maxExpand = Infinity, buildingReach = Math.SQRT1_2, amphibious = false) {
   let sx = Math.floor(startX), sy = Math.floor(startY);
   tx = Math.floor(tx); ty = Math.floor(ty);
@@ -89,8 +99,11 @@ export function findPath(world, startX, startY, tx, ty, fly, maxExpand = Infinit
 
   const W = world.w, H = world.h;
   const start = sy * W + sx;
-  const remaining = building && world.distToBuilding
-    ? (column, row) => Math.max(0, world.distToBuilding({ x: column + 0.5, y: row + 0.5 }, building) - buildingReach)
+  const bDistFn = world.distToBuilding
+    ? (pt, b) => world.distToBuilding(pt, b)
+    : defaultDistToBuilding;
+  const remaining = building
+    ? (column, row) => Math.max(0, bDistFn({ x: column + 0.5, y: row + 0.5 }, building) - buildingReach)
     : (column, row) => Math.hypot(tx - column, ty - row);
   const initialDistance = remaining(sx, sy);
   if (building && initialDistance === 0) {

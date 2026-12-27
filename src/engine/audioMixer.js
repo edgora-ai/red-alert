@@ -77,9 +77,10 @@ export function makeAcousticIR(ctx, seconds = 2.0, seed = 350377) {
 /**
  * Pure 3D camera-aware spatial attenuation, stereo pan, air-absorption lowpass & reverb send solver.
  */
-export function computeSpatialMix(x, y, cam, { biomeSend = 0.48 } = {}) {
-  let vol = 1, pan = 0, cutoff = 19000, reverbSend = 0.35;
-  if (cam && typeof x === 'number' && typeof y === 'number') {
+export function computeSpatialMix(x, y, cam, { biomeSend = 0.48, maxFreq = 19000 } = {}) {
+  const safeMaxFreq = Number.isFinite(maxFreq) ? Math.max(800, maxFreq) : 19000;
+  let vol = 1, pan = 0, cutoff = safeMaxFreq, reverbSend = 0.35;
+  if (cam && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(cam.x) && Number.isFinite(cam.y)) {
     const dx = x - cam.x;
     const dy = y - cam.y;
     const camDist = Number.isFinite(cam.dist) ? cam.dist : 22;
@@ -87,14 +88,14 @@ export function computeSpatialMix(x, y, cam, { biomeSend = 0.48 } = {}) {
     const camAlt = altRatio * 18;
     const dHoriz = Math.hypot(dx, dy);
     const d3d = Math.hypot(dHoriz, camAlt);
-    const yaw = cam.yaw || 0;
+    const yaw = Number.isFinite(cam.yaw) ? cam.yaw : 0;
     const right = dx * Math.cos(yaw) - dy * Math.sin(yaw);
     vol = Math.max(0.11, 1 - d3d / 58) * (1 - altRatio * 0.22);
     const panSpan = 22 + altRatio * 18;
     pan = Math.max(-0.86, Math.min(0.86, right / panSpan));
     const horizMuffle = Math.max(0.18, 1 - dHoriz / 68);
     const altMuffle = 1 - altRatio * 0.62;
-    cutoff = Math.round(500 + 18500 * horizMuffle * altMuffle);
+    cutoff = Math.min(safeMaxFreq, Math.round(500 + 18500 * horizMuffle * altMuffle));
     const distRatio = Math.min(1, d3d / 44);
     reverbSend = biomeSend * vol * (0.78 + distRatio * 0.52 + altRatio * 0.45);
   } else {
@@ -105,28 +106,38 @@ export function computeSpatialMix(x, y, cam, { biomeSend = 0.48 } = {}) {
 
 /**
  * Create a single 3D spatialized audio output node feeding `sfxBus` + optional `verbIn` reverb send.
+ * Exposes `node.disposeChain()` to disconnect all downstream filter/panner/reverb-send nodes on voice end.
  */
 export function createSpatialOutputNode(ctx, sfxBus, verbIn, x, y, cam, { biomeSend = 0.48 } = {}) {
+  const maxFreq = Math.min(19000, Math.floor((ctx?.sampleRate || 44100) * 0.45));
   const g = ctx.createGain();
-  const mix = computeSpatialMix(x, y, cam, { biomeSend });
+  const mix = computeSpatialMix(x, y, cam, { biomeSend, maxFreq });
   g.gain.value = mix.vol;
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
   lp.frequency.value = mix.cutoff;
   lp.Q.value = 0.45;
   g.connect(lp);
+  let panner = null;
   if (ctx.createStereoPanner) {
-    const p = ctx.createStereoPanner();
-    p.pan.value = mix.pan;
-    lp.connect(p).connect(sfxBus);
+    panner = ctx.createStereoPanner();
+    panner.pan.value = mix.pan;
+    lp.connect(panner).connect(sfxBus);
   } else {
     lp.connect(sfxBus);
   }
+  let send = null;
   if (verbIn) {
-    const send = ctx.createGain();
+    send = ctx.createGain();
     send.gain.value = mix.reverbSend;
     lp.connect(send).connect(verbIn);
   }
+  g.disposeChain = () => {
+    try { g.disconnect?.(); } catch { /* ignore */ }
+    try { lp.disconnect?.(); } catch { /* ignore */ }
+    try { panner?.disconnect?.(); } catch { /* ignore */ }
+    try { send?.disconnect?.(); } catch { /* ignore */ }
+  };
   return g;
 }
 
@@ -136,9 +147,12 @@ export function createSpatialOutputNode(ctx, sfxBus, verbIn, x, y, cam, { biomeS
  */
 export function createAudioBusGraph(ctx, {
   tacticalSlow = false,
+  slowSfxFreq = 2400,
+  slowMusicFreq = 880,
   bpm = 98,
   irSeconds = 2.0,
 } = {}) {
+  const nyquistSafe = Math.min(22000, Math.floor((ctx?.sampleRate || 44100) * 0.45));
   const master = ctx.createGain();
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -13;
@@ -161,7 +175,7 @@ export function createAudioBusGraph(ctx, {
   if (ctx.createBiquadFilter) {
     sfxFilter = ctx.createBiquadFilter();
     sfxFilter.type = 'lowpass';
-    sfxFilter.frequency.value = tacticalSlow ? 2400 : 22000;
+    sfxFilter.frequency.value = Math.min(nyquistSafe, tacticalSlow ? slowSfxFreq : 22000);
     sfxFilter.Q.value = 0.65;
     sfxOut.connect(sfxFilter).connect(master);
   } else {
@@ -176,7 +190,7 @@ export function createAudioBusGraph(ctx, {
   if (ctx.createBiquadFilter) {
     musicFilter = ctx.createBiquadFilter();
     musicFilter.type = 'lowpass';
-    musicFilter.frequency.value = tacticalSlow ? 680 : 22000;
+    musicFilter.frequency.value = Math.min(nyquistSafe, tacticalSlow ? slowMusicFreq : 22000);
     musicFilter.Q.value = 0.7;
     musicBus.connect(musicFilter).connect(master);
   } else {
@@ -193,21 +207,29 @@ export function createAudioBusGraph(ctx, {
   verbIn.gain.value = 0.40;
   const verbTone = ctx.createBiquadFilter();
   verbTone.type = 'lowpass';
-  verbTone.frequency.value = 3800;
+  verbTone.frequency.value = Math.min(nyquistSafe, 3800);
   verbIn.connect(verb).connect(verbTone).connect(master);
 
   const noiseBuf = makeWhiteNoiseBuffer(ctx, 2.0);
   const pinkBuf = makePinkNoiseBuffer(ctx, 2.5);
 
-  const delay = ctx.createDelay(1);
-  delay.delayTime.value = 60 / bpm / 2;
+  const safeBpm = Math.max(30, Number(bpm) || 98);
+  const delaySec = 60 / safeBpm / 2;
+  const delay = ctx.createDelay(Math.max(1, delaySec + 0.1));
+  delay.delayTime.value = delaySec;
   const delayFb = ctx.createGain();
   delayFb.gain.value = 0.3;
   const delayTone = ctx.createBiquadFilter();
   delayTone.type = 'lowpass';
-  delayTone.frequency.value = 2200;
+  delayTone.frequency.value = Math.min(nyquistSafe, 2200);
   delay.connect(delayFb).connect(delay);
   delay.connect(delayTone).connect(musicBus);
+
+  const allNodes = [
+    master, comp, sfxBus, warmth, sfxFilter,
+    ambienceBus, musicBus, musicFilter, voiceBus,
+    verb, verbIn, verbTone, delay, delayFb, delayTone,
+  ];
 
   return {
     master, comp, sfxBus, warmth, sfxFilter,
@@ -216,6 +238,13 @@ export function createAudioBusGraph(ctx, {
     delay, delayFb, delayTone,
     createSpatialOutput(x, y, cam, { biomeSend = 0.48 } = {}) {
       return createSpatialOutputNode(ctx, sfxBus, verbIn, x, y, cam, { biomeSend });
+    },
+    dispose() {
+      try { delayFb.gain.value = 0; } catch { /* ignore */ }
+      for (const n of allNodes) {
+        try { n?.disconnect?.(); } catch { /* ignore */ }
+      }
+      try { verb.buffer = null; } catch { /* ignore */ }
     },
   };
 }

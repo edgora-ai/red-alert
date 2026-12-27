@@ -2,7 +2,7 @@
 // Zero game-specific imports or wall-clock calls; works with any L2 `CommandRegistry`-enabled world.
 
 function clonePlain(v) {
-  return JSON.parse(JSON.stringify(v));
+  return v == null ? v : JSON.parse(JSON.stringify(v));
 }
 
 export function encodeBase64Url(str) {
@@ -41,7 +41,8 @@ export function createReplayRecorder(world, config = {}, {
   if (world.commands?.use) {
     unsub = world.commands.use((w, side, cmd, next) => {
       const ok = next();
-      if (active && ok !== false && cmd && shouldRecord(w, side, cmd)) {
+      const known = !w.commands?.has || (cmd && w.commands.has(cmd.type));
+      if (active && ok !== false && known && cmd && shouldRecord(w, side, cmd)) {
         commands.push([w.tickCount, side, clonePlain(cmd)]);
       }
       return ok;

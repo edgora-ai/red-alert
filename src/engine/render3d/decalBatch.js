@@ -92,7 +92,7 @@ export class GroundDecalBatch {
     slot.active = true;
     slot.baseAlpha = alpha;
     slot.ttl = ttl;
-    slot.maxTtl = maxTtl;
+    slot.maxTtl = maxTtl || ttl;
     slot.age = 0;
 
     _pos.set(x, y, z);
@@ -105,8 +105,8 @@ export class GroundDecalBatch {
     this.alphaAttr.array[idx] = alpha;
     this.alphaAttr.needsUpdate = true;
 
-    if (this.useColor && tintHex != null) {
-      this.mesh.setColorAt(idx, _col.setHex(tintHex));
+    if (this.useColor) {
+      this.mesh.setColorAt(idx, _col.setHex(tintHex ?? 0xffffff));
       if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     }
     this.mesh.visible = true;
@@ -173,13 +173,34 @@ export class GroundDecalBatch {
     }
   }
 
+  reset() {
+    if (!this.mesh) return;
+    for (let i = 0; i < this.capacity; i++) {
+      this.slots[i].active = false;
+      this.slots[i].ttl = 0;
+      this.slots[i].age = 0;
+      this.mesh.setMatrixAt(i, _hiddenMat);
+      this.alphaAttr.array[i] = 0;
+      if (this.useColor) this.mesh.setColorAt(i, _col.setHex(0xffffff));
+    }
+    this.activeCount = 0;
+    this.cursor = 0;
+    this.mesh.visible = false;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.alphaAttr.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
   dispose() {
     if (this.mesh) {
       this.scene?.remove(this.mesh);
       this.mesh.dispose?.();
+      this.mesh = null;
     }
     this.geometry?.dispose?.();
+    this.geometry = null;
     this.material?.dispose?.();
+    this.material = null;
     this.activeCount = 0;
     this.cursor = 0;
   }
