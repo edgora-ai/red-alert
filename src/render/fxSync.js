@@ -1156,7 +1156,7 @@ export function spawnScorch(ren, x, y, radius = 1.2, hot = true) {
       height: 1,
       opacity: 0.84,
       renderOrder: 2,
-      fogUniforms: ren.worldFog?.uniforms || null,
+      applyMaterialHook: ren.worldFog ? mat => applyWorldFog(mat, ren.worldFog.uniforms, { instanceAlpha: true }) : null,
     });
   }
   const rot = Math.random() * Math.PI * 2;
@@ -1175,7 +1175,7 @@ export function spawnScorch(ren, x, y, radius = 1.2, hot = true) {
         opacity: 1.0,
         blending: THREE.AdditiveBlending,
         renderOrder: 3,
-        fogUniforms: ren.worldFog?.uniforms || null,
+        applyMaterialHook: ren.worldFog ? mat => applyWorldFog(mat, ren.worldFog.uniforms, { instanceAlpha: true }) : null,
       });
     }
     ren.moltenBatch.stamp({
@@ -1200,7 +1200,7 @@ export function stampTrack(ren, x, y, dir, scale = 0.85, opts = null) {
       height: 0.78,
       opacity: 1.0,
       renderOrder: 1,
-      fogUniforms: ren.worldFog?.uniforms || null,
+      applyMaterialHook: ren.worldFog ? mat => applyWorldFog(mat, ren.worldFog.uniforms, { instanceAlpha: true }) : null,
       useColor: true,
     });
   }
