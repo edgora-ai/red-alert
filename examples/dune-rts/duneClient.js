@@ -21,8 +21,14 @@ import {
   createAudioBusGraph,
   renderStructuredManualHtml,
   bindManualTabs,
+  createMinimapCore,
+  createControlGroupManager,
+  pickEntityAtPoint,
+  selectEntitiesInMarquee,
+  computeCentroid,
 } from '../../src/engine/simCore.js';
 import {
+  DUNE_TILES,
   createDuneIndicatorRegistry,
   createDuneTetherRegistry,
   createDuneAlertRegistry,
@@ -44,6 +50,13 @@ function escHtml(s) {
 
 const canvas = document.getElementById('duneCanvas');
 const overlay = document.getElementById('duneOverlay');
+const minimapCanvas = document.getElementById('duneMinimap');
+const minimapCtx = minimapCanvas?.getContext?.('2d') || null;
+const DUNE_MINIMAP_COLORS = {
+  [DUNE_TILES.SAND]: '#a87d44',
+  [DUNE_TILES.ROCK]: '#4b5563',
+  [DUNE_TILES.SPICE]: '#d97706',
+};
 
 const indicators = createDuneIndicatorRegistry();
 const tethers = createDuneTetherRegistry();
@@ -97,6 +110,7 @@ let thumperMode = false;
 let lockstepStatus = '2P LOCKSTEP: READY';
 let busUnsubs = [];
 const selection = new Set();
+const controlGroups = createControlGroupManager({ doubleTapMs: 360 });
 const keysDown = new Set();
 let dragScreen = null;
 let middlePan = null;
@@ -108,6 +122,53 @@ renderer3d = new DuneRenderer3D(canvas, overlay, world, {
   tethers,
 });
 renderer3d.revealFog = revealFog;
+
+// L2 Interactive 2D Tactical Minimap (`createMinimapCore` — shared verbatim with Red Alert!)
+const minimapCore = createMinimapCore({
+  canvas: minimapCanvas,
+  worldW: world.w,
+  worldH: world.h,
+  onPan: (wx, wy) => {
+    renderer3d.camCtrl.setTarget(wx, wy, { minX: 4, maxX: world.w - 4, minY: 4, maxY: world.h - 4 });
+  },
+  onCommand: (wx, wy, mods) => {
+    if (!selection.size || replayPlayer) return false;
+    world.issueCommand('atreides', { type: 'move', ids: [...selection], x: wx, y: wy, attackMove: mods.shift });
+    return true;
+  },
+});
+
+function renderDuneMinimap() {
+  if (!minimapCtx || !minimapCanvas) return;
+  minimapCore.syncTerrain(world.tiles, DUNE_MINIMAP_COLORS, world.spiceVersion || 0);
+  minimapCore.syncFog(world.fog, revealFog ? 'full' : String(world.fogVersion), { fullReveal: revealFog });
+  minimapCore.drawTerrain(minimapCtx);
+  minimapCore.drawFog(minimapCtx, { fullReveal: revealFog });
+  const blips = [];
+  for (const e of world.entities.values()) {
+    if (e.dead) continue;
+    const vis = revealFog || e.side === 'atreides' || world.fog[world.idx(Math.floor(e.x), Math.floor(e.y))] === 2;
+    if (!vis) continue;
+    blips.push({
+      x: e.x,
+      y: e.y,
+      r: e.kind === 'building' ? 3.2 : 2.1,
+      color: e.side === 'atreides' ? '#38bdf8' : '#f87171',
+      shape: e.kind === 'building' ? 'rect' : 'circle',
+      stroke: selection.has(e.id) ? '#ffffff' : null,
+    });
+  }
+  if (world.thumper) {
+    blips.push({ x: world.thumper.x, y: world.thumper.y, r: 3.0, color: '#fbbf24', shape: 'diamond' });
+  }
+  minimapCore.drawBlips(minimapCtx, blips);
+  const w3 = renderer3d.width || canvas.clientWidth || 1;
+  const h3 = renderer3d.height || canvas.clientHeight || 1;
+  const corners = [[0, 0], [w3, 0], [w3, h3], [0, h3]].map(([px, py]) =>
+    renderer3d.camCtrl.screenToWorld(px, py, w3, h3, { groundY: 0.15 }),
+  );
+  minimapCore.drawViewport(minimapCtx, corners, { strokeStyle: 'rgba(254, 243, 199, 0.88)', lineWidth: 1.2 });
+}
 
 // Wire REAL live L2 EventBus subscribers (cleanly unsubscribed on replay/world switch)
 function attachWorldBus(w) {
@@ -285,13 +346,10 @@ canvas.addEventListener('mousedown', ev => {
     }
     dragScreen = { x0: sx, y0: sy, x1: sx, y1: sy, tileStart: pt };
   } else if (ev.button === 2 && selection.size > 0 && !replayPlayer) {
-    let target = null;
-    for (const e of world.entities.values()) {
-      if (!e.dead && world.hostile('atreides', e.side) && Math.hypot(e.x - pt.x, e.y - pt.y) <= 1.6) {
-        target = e;
-        break;
-      }
-    }
+    const target = pickEntityAtPoint(world.entities.values(), pt.x, pt.y, {
+      radius: 1.6,
+      filter: e => world.hostile('atreides', e.side),
+    });
     if (target) {
       world.issueCommand('atreides', { type: 'attack', ids: [...selection], targetId: target.id });
     } else {
@@ -322,26 +380,20 @@ const onMouseUp = ev => {
   if (!ev.shiftKey) selection.clear();
   if (dx < 8 && dy < 8) {
     const pt = renderer3d.screenToTile(ev.clientX, ev.clientY);
-    let pick = null, bestD = 1.6;
-    for (const e of world.entities.values()) {
-      if (e.dead || e.kind !== 'unit' || e.side !== 'atreides') continue;
-      const d = Math.hypot(e.x - pt.x, e.y - pt.y);
-      if (d < bestD) { bestD = d; pick = e; }
-    }
+    const pick = pickEntityAtPoint(world.entities.values(), pt.x, pt.y, {
+      radius: 1.6,
+      filter: e => e.kind === 'unit' && e.side === 'atreides',
+    });
     if (pick) selection.add(pick.id);
   } else {
-    const x0 = Math.min(dragScreen.x0, dragScreen.x1);
-    const x1 = Math.max(dragScreen.x0, dragScreen.x1);
-    const y0 = Math.min(dragScreen.y0, dragScreen.y1);
-    const y1 = Math.max(dragScreen.y0, dragScreen.y1);
     const rect = canvas.getBoundingClientRect();
-    for (const e of world.entities.values()) {
-      if (e.dead || e.kind !== 'unit' || e.side !== 'atreides') continue;
-      const scr = renderer3d.camCtrl.worldToScreen(e.x, renderer3d.groundAt(e.x, e.y) + 0.4, e.y, rect.width, rect.height);
-      if (scr.visible && scr.x >= x0 && scr.x <= x1 && scr.y >= y0 && scr.y <= y1) {
-        selection.add(e.id);
-      }
-    }
+    const picked = selectEntitiesInMarquee(
+      world.entities.values(),
+      dragScreen,
+      e => renderer3d.camCtrl.worldToScreen(e.x, renderer3d.groundAt(e.x, e.y) + 0.4, e.y, rect.width, rect.height),
+      { filter: e => e.kind === 'unit' && e.side === 'atreides' },
+    );
+    for (const id of picked) selection.add(id);
   }
   dragScreen = null;
 };
@@ -372,6 +424,7 @@ bindAction('btnReplay', () => {
   replayPlayer = createReplayPlayerCore(rp, { createWorld: cfg => createDuneMatch(cfg) });
   world = replayPlayer.world;
   renderer3d.setWorld(world);
+  minimapCore.setWorldSize(world.w, world.h);
   attachWorldBus(world);
   stepper.reset();
   selection.clear();
@@ -386,6 +439,34 @@ const onKeyDown = e => {
   const k = e.key.toLowerCase();
   keysDown.add(k);
   if (!replayPlayer) {
+    // L2 Control Groups: Ctrl+5..9 assign, Shift+5..9 append, 5..9 recall (double-tap centers camera!)
+    const digit = /^[5-9]$/.test(k) ? k : (/^Digit([5-9])$/.test(e.code || '') ? e.code.slice(5) : '');
+    if (digit) {
+      const isAlive = id => {
+        const ent = world.entities.get(id);
+        return !!(ent && !ent.dead && ent.side === 'atreides');
+      };
+      if (e.ctrlKey || e.metaKey) {
+        controlGroups.bind(digit, selection, { steal: !!e.altKey, isAlive });
+        e.preventDefault();
+        return;
+      }
+      if (e.shiftKey) {
+        controlGroups.bind(digit, selection, { append: true, isAlive });
+        e.preventDefault();
+        return;
+      }
+      const { ids, doubleTap } = controlGroups.recall(digit, { isAlive, nowMs: performance.now() });
+      if (ids.length) {
+        selection.clear();
+        for (const id of ids) selection.add(id);
+        if (doubleTap) {
+          const c = computeCentroid(ids.map(id => world.entities.get(id)).filter(Boolean));
+          if (c) renderer3d.camCtrl.setTarget(c.x, c.y, { minX: 4, maxX: world.w - 4, minY: 4, maxY: world.h - 4 });
+        }
+      }
+      return;
+    }
     if (k === '1') world.issueCommand('atreides', { type: 'train', unitType: 'spice_crawler' });
     else if (k === '2') world.issueCommand('atreides', { type: 'train', unitType: 'sand_trooper' });
     else if (k === '3') world.issueCommand('atreides', { type: 'train', unitType: 'sonic_tank' });
@@ -421,6 +502,7 @@ function updateCameraKeys(dt) {
 
 function renderWorld(dt = 0.016, forceHud = false) {
   renderer3d.render(dt, { selection, dragBox: dragScreen, paused });
+  renderDuneMinimap();
   hudPanels.updateAll(hudCtx, forceHud ? 0 : frameTick++);
 }
 
@@ -465,6 +547,7 @@ window.addEventListener('beforeunload', () => {
   window.removeEventListener('blur', onBlur);
   window.removeEventListener('resize', onResize);
   for (const off of busUnsubs) off();
+  minimapCore.destroy();
   hudPanels.disposeAll(hudCtx);
   renderer3d?.dispose?.();
   audioGraph?.dispose?.();

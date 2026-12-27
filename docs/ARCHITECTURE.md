@@ -8,13 +8,16 @@ This repository follows a strict **5-Layer Commercial RTS Architecture (Definiti
 L4  Game-Specific App & Subsystems         src/main.js, src/app/*, src/render/*, src/sim/*, src/audio*.js
        │ depends on (downward only)
        ▼
-L3  Game Data & Declarative Registries     src/data/*, src/config.js, src/i18nCatalog.js, assets/*
+L3  Game Data & Declarative Registries     src/data/{gameConstants,unitCatalog,buildingCatalog,modeCatalog,
+                                           entityTraits,indicatorSpecs,tetherProviders,alertRules,
+                                           audioCatalog,audioEventRules}.js, src/config.js (thin barrel),
+                                           src/i18nCatalog.js, assets/*
        │ plugs into
        ▼
 L2  Reusable Framework & 3D Toolkit        src/engine/{capabilities,commandBus,systemPipeline,eventBus,
                                            hudController,fxRegistry,audioRegistry,audioMixer,contracts,
                                            indicatorSystem,tetherSystem,alertRegistry,manualRenderer,
-                                           proceduralTextures}.js,
+                                           minimapCore,rtsSelectionInput,proceduralTextures}.js,
                                            src/engine/render3d/{decalBatch,meshOptimizer,postfx,particles,
                                            rtsCamera,gltfAssetCache,worldFogShader,terrainHeightfield,
                                            sceneDisposal,instancedBatcher,index}.js
@@ -56,13 +59,15 @@ L0  Platform & Network Transport Layer     src/platform/{storage,runtime,index}.
 | `src/engine/tetherSystem.js` | `TetherBeamRegistry` | Priority-sorted 3D support/relay beam provider registry |
 | `src/engine/alertRegistry.js` | `TacticalAlertRegistry` | Priority-sorted, deduplicated HUD tactical alert rules |
 | `src/engine/proceduralTextures.js` | Texture factories | Headless-safe procedural 2D canvas decals & shared tactical badge textures |
+| `src/engine/minimapCore.js` | `paintTileRunLayer`, `projectClientToWorld`, `drawViewportQuad`, `drawFocusPings`, `drawMinimapBlips`, `createMinimapCore` | Pure L2 2D tactical minimap engine (run-length offscreen terrain/fog caching, pointer/drag/command routing, frustum viewport & focus pings — shared by Red Alert & Dune RTS) |
+| `src/engine/rtsSelectionInput.js` | `createControlGroupManager`, `pickEntityAtPoint`, `selectEntitiesInMarquee`, `computeCentroid`, `computeCameraPanWorldDelta` | Pure L2 deterministic RTS control-group (`1..9` assign/append/steal/reinforce/double-tap), picking, marquee selection & yaw-aligned camera pan primitives |
 | `src/engine/manualRenderer.js` | `renderStructuredManualHtml`, `bindManualTabs` | Data-driven multi-tab Field Manual renderer |
 | `src/engine/simCore.js` | Unified L1/L2 barrel | Zero-Red-Alert entrypoint for building any independent RTS title on top of the engine |
 
 ## Modular L4 Subsystem Map (All Modules < 2,000 LOC)
 
 ### Simulation (`src/sim/`)
-- **`worldCore.js` (~966 LOC)** + **`world.js` (11 LOC facade)**: `SimWorld` state container, entity lifecycle (`addUnit`/`addBuilding`/`killEntity`), diplomacy, `fogAt()`, unified `getObserverVisionGrid()`, and per-world `commands`/`pipeline`/`bus` (zero `voiceCatalog`/`sfxCatalog` imports; unit voice grouping lives in L3 `src/data/entityTraits.js`). Separating `worldCore.js` from `mapGen.js` guarantees a strict acyclic ESM graph.
+- **`worldCore.js` (~963 LOC)** + **`simQueries.js` (~60 LOC)** + **`world.js` (11 LOC facade)**: `SimWorld` state container, formal read-only `world.queries` gateway, entity lifecycle (`addUnit`/`addBuilding`/`killEntity`), diplomacy, `fogAt()`, unified `getObserverVisionGrid()`, and per-world `commands`/`pipeline`/`bus` (zero `voiceCatalog`/`sfxCatalog` imports; unit voice grouping lives in L3 `src/data/entityTraits.js`). Separating `worldCore.js` from `mapGen.js` guarantees a strict acyclic ESM graph.
 - **`commandHandlers.js`**: Factory `createRedAlertCommands()` registering all 52 simulation commands per-world on L2 `CommandRegistry` (zero shared singleton middleware leaks).
 - **`worldPipeline.js`**: 6-phase deterministic L2 `SystemPipeline` (`pre` → `entities` → `monitors` → `combat_world` → `support` → `post`).
 - **`production.js`**: Tech prereqs, load-balanced queues, building placement, power-shedding, repair-all & selling.
@@ -75,7 +80,7 @@ L0  Platform & Network Transport Layer     src/platform/{storage,runtime,index}.
 ### 3D Rendering (`src/render/`)
 - **`renderer.js` (~1,180 LOC)**: `RenderHost` WebGL scene, lighting/biome, L2 `RtsCameraController` delegation, context recovery & L2 `renderPipeline`.
 - **`assetLoader.js`** & **`terrain.js` (~861 LOC)** + **`biomePalettes.js`** + **`terrainField.js`**: Thin Red Alert adapters delegating GLB grounding/caching to L2 `GltfAssetCache`, world-space Fog-of-War shaders to L2 `worldFogShader.js`, and deterministic noise/field-blur/heightfield-sampling/normal-map synthesis to L2 `terrainHeightfield.js`.
-- **`minimap.js` (~1,003 LOC)** + **`minimapCollectors.js` (~425 LOC)**: 2D tactical minimap canvas renderer separated from headless radar/intel/hover collectors.
+- **`minimap.js` (~940 LOC)** + **`minimapCollectors.js` (~425 LOC)**: 2D tactical minimap adapter delegating offscreen caching, pointer/drag routing, viewport quad & focus pings to L2 `src/engine/minimapCore.js`, cleanly separated from headless radar/intel/hover collectors.
 - **`renderPipeline.js`**: 5-phase L2 `SystemPipeline` (`camera` → `world_sync` → `overlays` → `post_sync` → `present`).
 - **`worldScenery.js` (~900 LOC)** + **`bridgeScenery.js` (~447 LOC)**: Biome props (`buildDeco`), persistent craters, ore depletion & wildfires separated cleanly from destructible/rebuildable river bridges.
 - **`entitySync.js` (~886 LOC)** + **`entityLifecycle.js` (~517 LOC)** + **`unitBatches.js` (~46 LOC)** + **`entityAnimation.js` (~595 LOC)**: Acyclic 3D entity frame sync separated from entity creation/status-overlays/GLB-upgrade/flash/disposal (`entityLifecycle.js`, backed by L2 `disposeObject3D` & `cloneInstanceMaterial`) and thin `UnitBatches` adapter (extending L2 `InstancedModelBatcher`).
@@ -91,8 +96,8 @@ L0  Platform & Network Transport Layer     src/platform/{storage,runtime,index}.
 
 ## Non-Negotiable Architecture Laws (Enforced by `test/arch-guardrails.mjs`)
 
-1. **`ARCH-1` Pure L1/L2 Engine Purity**: `src/engine/` (`>= 33` modules across headless core + `render3d/`) has ZERO Red Alert entity literals and ZERO imports into `src/sim/`, `src/data/`, `config.js`, `i18n*`, `src/render/`, or `src/audio*`.
-2. **`ARCH-2` Universal 2,000-LOC Modularity Law**: Strict line ceilings on every orchestrator (`main.js <= 1000`, `renderer.js <= 1450`, `entitySync.js <= 940`, `entityLifecycle.js <= 580`, `unitBatches.js <= 80`, `fxSync.js <= 450`, `fxPowersAndSupers.js <= 600`, `fxHeroAndSupport.js <= 760`, `ui.js <= 700`, `hudBindings.js <= 980`, `hudPanels.js <= 750`, `tacticalHelpers.js <= 820`, `weaponVfx.js <= 900`, `worldScenery.js <= 960`, `minimap.js <= 1050`, `terrain.js <= 920`, `worldCore.js <= 1100`, `world.js <= 40`, `unitOrders.js <= 900`, `unitMotion.js <= 520`, `ai.js <= 860`, `input.js <= 1350`, `audio.js <= 1100`) AND a permanent **2,000-LOC universal ceiling across 100% of `src/**/*.js`** with zero exceptions.
+1. **`ARCH-1` Pure L1/L2 Engine Purity**: `src/engine/` (`>= 35` modules across headless core + `render3d/`) has ZERO Red Alert entity literals and ZERO imports into `src/sim/`, `src/data/`, `config.js`, `i18n*`, `src/render/`, or `src/audio*`.
+2. **`ARCH-2` Universal 2,000-LOC Modularity Law**: Strict line ceilings on every orchestrator (`main.js <= 1000`, `config.js <= 60`, `renderer.js <= 1450`, `entitySync.js <= 940`, `entityLifecycle.js <= 580`, `unitBatches.js <= 80`, `fxSync.js <= 450`, `fxPowersAndSupers.js <= 600`, `fxHeroAndSupport.js <= 760`, `ui.js <= 700`, `hudBindings.js <= 980`, `hudPanels.js <= 750`, `tacticalHelpers.js <= 860`, `weaponVfx.js <= 900`, `worldScenery.js <= 960`, `minimap.js <= 980`, `terrain.js <= 920`, `worldCore.js <= 1100`, `world.js <= 40`, `unitOrders.js <= 900`, `unitMotion.js <= 520`, `ai.js <= 860`, `input.js <= 1350`, `audio.js <= 1100`) AND a permanent **2,000-LOC universal ceiling across 100% of `src/**/*.js`** with zero exceptions.
 3. **`ARCH-3` Capability-Driven Ratchets**: Strict `.type ===` ceilings on BOTH orchestrators (`worldCore.js`, `renderer.js`, `input.js`, `audio.js`, `production.js` at `0`; `ui.js` at `1`) AND extracted sibling modules (`unitOrders.js`, `unitMotion.js == 0`, `hudPanels.js <= 24`, `hudDockPanels.js <= 12`, `hudTelemetryPanels.js == 0`, `entitySync.js <= 48`, `entityLifecycle.js <= 24`, `ai.js <= 6`, `aiTactics.js <= 9`, `aiTacticalScorers.js <= 6`, `tacticalUx.js`).
 4. **`ARCH-4` Simulation & Engine Determinism**: Zero `Math.random()`, `performance.now()`, or `Date.now()` across `src/sim/` & `src/engine/` (`Date.now()` permitted only for save metadata in `src/sim/replay.js` / `snapshot.js`).
 5. **`ARCH-5` Live Combat EN i18n Purity**: All `COMBO_TIERS` banners and 3D floating combat streaks translate cleanly to English with zero CJK leaks.

@@ -25,6 +25,7 @@ import { spawnSuperAftermath as spawnSuperAftermathImpl, syncSuperAftermaths as 
 import { createRenderPipeline } from "./renderPipeline.js";
 import { createRedAlertFxRegistry } from "./fxRedAlertPack.js";
 import { RtsCameraController } from "../engine/render3d/rtsCamera.js";
+import { createDisposableBag } from "../engine/render3d/sceneDisposal.js";
 import * as scenery from "./worldScenery.js";
 import * as entitySync from "./entitySync.js";
 import * as fxSync from "./fxSync.js";
@@ -53,6 +54,7 @@ export class Renderer {
     this.world = world;
     this.cam = camera;      // {x, y(目标点瓦片), dist, yaw}
     this.viewCam = { x: camera.x, y: camera.y, dist: camera.dist, yaw: camera.yaw };
+    this.disposables = createDisposableBag();
     this._snapCam = true;
     this.game = game;
     this.meshMap = new Map(); // id → {group, bar, ring, topY, kind, ...}
@@ -517,6 +519,7 @@ export class Renderer {
     this.ghostLinkGroup.visible = false;
     this.ghostLinkGroup.frustumCulled = false;
     this._ghostLinkRingGeo = new THREE.RingGeometry(0.32, 0.48, 22);
+    this._ghostLinkRingGeo.userData.shared = true;
     this._ghostLinkMats = {
       prism: {
         line: new THREE.LineBasicMaterial({ color: 0x62f7ff, transparent: true, opacity: 0.92 }),
@@ -535,6 +538,10 @@ export class Renderer {
         ring: new THREE.MeshBasicMaterial({ color: 0xff5a52, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }),
       },
     };
+    for (const pair of Object.values(this._ghostLinkMats)) {
+      pair.line.userData.shared = true;
+      pair.ring.userData.shared = true;
+    }
     this._ghostLinks = [];
     for (let i = 0; i < 4; i++) {
       const geo = new THREE.BufferGeometry();
@@ -1220,7 +1227,7 @@ export class Renderer {
     this.scenic?.dispose?.();
     this.scenic = null;
     this.unitBatches?.reset?.();
-    this.debris?.reset?.();
+    this.debris?.dispose?.();
     this.flock?.reset?.();
     this.casings?.reset?.();
     this.waterRipples?.reset?.();
@@ -1238,7 +1245,9 @@ export class Renderer {
     this.moltenBatch = null;
     this.trackBatch?.dispose();
     this.trackBatch = null;
+    helpers.disposeRendererAuxiliaryResources(this);
     this.geoPool?.dispose?.();
+    this.disposables?.disposeAll?.();
     this.headlightGeo?.dispose?.();
     this.searchlightGeo?.dispose?.();
     for (const texKey of [

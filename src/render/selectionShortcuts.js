@@ -6,6 +6,7 @@ import { visibleToPlayer } from '../sim/visibility.js';
 import { pickGroupVoiceClass } from '../voiceCatalog.js';
 import { isEn } from '../i18n.js';
 import { RED_ALERT_CAPABILITIES, isHarvester, isCommandHub, isDeployer, isEngineer, isGarrisonBunker, isTransportUnit, isGarrisonClearer } from '../data/entityTraits.js';
+import { createControlGroupManager, computeCentroid } from '../engine/rtsSelectionInput.js';
 
 export function collectDistinctAlerts(alerts, pred = () => true, mergeDist = 10, maxSpots = 5) {
   const spots = [];
@@ -390,35 +391,27 @@ export function peelWoundedRetreat(inp, ratio = 0.55) {
 }
 
 
+function getGroupMgr(inp) {
+  if (!inp.groupMgr || inp.groupMgr.groups !== inp.groups) {
+    inp.groups = inp.groups || {};
+    inp.groupMgr = createControlGroupManager({ groups: inp.groups, doubleTapMs: 350 });
+  }
+  return inp.groupMgr;
+}
+
 export function bindControlGroup(inp, digit, { append = false, steal = false } = {}) {
   const w = inp.world, me = w.localSide;
   const uIds = inp.selectedUnits().map(u => u.id);
   const bIds = uIds.length ? [] : inp.selectedBuildings().map(b => b.id);
   const pickIds = uIds.length ? uIds : bIds;
-  if (!pickIds.length) {
-    if (!append) delete inp.groups[digit];
-    return false;
-  }
-  if (steal) {
-    const stolen = new Set(pickIds);
-    for (const k of Object.keys(inp.groups)) {
-      if (k === digit || !inp.groups[k]?.length) continue;
-      const left = inp.groups[k].filter(id => !stolen.has(id));
-      if (left.length) inp.groups[k] = left;
-      else delete inp.groups[k];
-    }
-  }
-  if (append) {
-    const prev = (inp.groups[digit] || []).filter(id => {
-      const e = w.entities.get(id);
-      return e && !e.dead && e.side === me;
-    });
-    const merged = [...new Set([...prev, ...pickIds])];
-    inp.groups[digit] = merged;
-    inp.game.selection = new Set(merged);
-  } else {
-    inp.groups[digit] = [...pickIds];
-  }
+  const mgr = getGroupMgr(inp);
+  const isAlive = id => {
+    const e = w.entities.get(id);
+    return !!(e && !e.dead && e.side === me);
+  };
+  const { ids } = mgr.bind(digit, pickIds, { append, steal, isAlive });
+  if (!pickIds.length) return false;
+  if (append) inp.game.selection = new Set(ids);
   inp.sound?.play?.({ type: 'select', heavy: bIds.length > 0 });
   if (steal) {
     w.messages.push({ side: me, text: `✦ 已夺取编入第 ${digit} 编队（已从原编队剥离）`, ttl: 95 });
@@ -431,27 +424,22 @@ export function autoAssignReinforcement(inp, unitId, followId) {
   if (unitId == null || followId == null) return false;
   const u = inp.world?.entities.get(unitId);
   if (!u || u.dead || u.side !== inp.world.localSide) return false;
-  let joined = false;
-  for (const k of Object.keys(inp.groups)) {
-    const arr = inp.groups[k];
-    if (!arr?.length || !arr.includes(followId) || arr.includes(unitId)) continue;
-    arr.push(unitId);
-    joined = true;
-  }
-  return joined;
+  return getGroupMgr(inp).assignFollower(unitId, followId);
 }
 
 export function selectControlGroup(inp, k, forceFocus = false) {
   const w = inp.world, me = w.localSide;
-  if (!inp.groups[k]?.length) return false;
-  inp.groups[k] = inp.groups[k].filter(id => {
+  const mgr = getGroupMgr(inp);
+  const isAlive = id => {
     const e = w.entities.get(id);
-    return e && !e.dead && e.side === me;
-  });
-  if (!inp.groups[k].length) { delete inp.groups[k]; return false; }
+    return !!(e && !e.dead && e.side === me);
+  };
+  const now2 = performance.now();
+  const { ids, doubleTap } = mgr.recall(k, { isAlive, nowMs: now2, forceFocus });
+  if (!ids.length) return false;
   inp.clearTabPool();
-  inp.game.selection = new Set(inp.groups[k]);
-  const entities = inp.groups[k].map(id => w.entities.get(id)).filter(Boolean);
+  inp.game.selection = new Set(ids);
+  const entities = ids.map(id => w.entities.get(id)).filter(Boolean);
   const grpUnits = entities.filter(e => e.kind === 'unit');
   const grpBlds = entities.filter(e => e.kind === 'building');
   inp.sound?.play?.({
@@ -468,12 +456,11 @@ export function selectControlGroup(inp, k, forceFocus = false) {
       : leadType === 'yard' ? 'buildings' : null;
     if (tab) document.querySelector(`.tab[data-tab="${tab}"]`)?.click();
   }
-  const now2 = performance.now();
-  if (forceFocus || (inp.lastGroup === k && now2 - inp.lastGroupT < 350)) {
-    const sel2 = [...inp.game.selection].map(id => w.entities.get(id)).filter(Boolean);
-    if (sel2.length) {
-      inp.cam.x = sel2.reduce((s, u) => s + u.x, 0) / sel2.length;
-      inp.cam.y = sel2.reduce((s, u) => s + u.y, 0) / sel2.length;
+  if (doubleTap) {
+    const c = computeCentroid(entities);
+    if (c) {
+      inp.cam.x = c.x;
+      inp.cam.y = c.y;
       inp.game.userCam = true;
       inp.game.minimap?.pingFocus?.(inp.cam.x, inp.cam.y, '#66f2ff');
     }

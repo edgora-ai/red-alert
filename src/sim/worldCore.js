@@ -42,6 +42,7 @@ import { createRedAlertCommands } from "./commandHandlers.js";
 import { createWorldTickPipeline } from "./worldPipeline.js";
 import * as prod from "./production.js";
 import * as orders from "./unitOrders.js";
+import { createSimQueries } from "./simQueries.js";
 
 export class World {
   constructor(seed = 12345, seats, opts = {}) {
@@ -111,6 +112,7 @@ export class World {
     this.commands = createRedAlertCommands();
     this.pipeline = createWorldTickPipeline();
     this.bus = createEventBus({ maxHistory: 64 });
+    this.queries = createSimQueries(this);
   }
 
   // V121: 记录战局科技攀升与核心设施建造里程碑（每阵营每类仅记首次，最多 48 条，100% 确定性）

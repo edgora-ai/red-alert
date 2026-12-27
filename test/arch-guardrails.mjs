@@ -40,8 +40,27 @@ import {
   sampleHeightGrid,
   buildNormalTextureFromHeight,
 } from '../src/engine/render3d/terrainHeightfield.js';
-import { disposeObject3D } from '../src/engine/render3d/sceneDisposal.js';
+import { disposeObject3D, createDisposableBag } from '../src/engine/render3d/sceneDisposal.js';
 import { InstancedModelBatch, InstancedModelBatcher } from '../src/engine/render3d/instancedBatcher.js';
+import {
+  paintTileRunLayer,
+  projectClientToWorld,
+  drawViewportQuad,
+  drawFocusPings,
+  drawMinimapBlips,
+  createMinimapCore,
+} from '../src/engine/minimapCore.js';
+import {
+  createControlGroupManager,
+  pickEntityAtPoint,
+  selectEntitiesInMarquee,
+  computeCentroid,
+  computeCameraPanWorldDelta,
+} from '../src/engine/rtsSelectionInput.js';
+import { disposeRendererAuxiliaryResources } from '../src/render/tacticalHelpers.js';
+import { UNITS as CATALOG_UNITS } from '../src/data/unitCatalog.js';
+import { BUILDINGS as CATALOG_BUILDINGS } from '../src/data/buildingCatalog.js';
+import { GAME_MODES as CATALOG_MODES } from '../src/data/modeCatalog.js';
 import { createP2pTurnCombiner } from '../src/net/p2pClient.js';
 import {
   computeWorldHash,
@@ -114,7 +133,7 @@ function extractImports(src) {
 
 test('ARCH-1: L1/L2 src/engine/ (recursive) has ZERO Red Alert entity literals & ZERO upward imports into game/app/net layers', () => {
   const engineFiles = walkJs(ENGINE_DIR, { recursive: true });
-  assert.ok(engineFiles.length >= 33, `expected >=33 pure core engine + render3d modules, found ${engineFiles.length}`);
+  assert.ok(engineFiles.length >= 35, `expected >=35 pure core engine + render3d modules, found ${engineFiles.length}`);
 
   const badImports = [
     /\/sim\//,
@@ -165,10 +184,11 @@ test('ARCH-2: Strict orchestrator & universal 2,000-LOC modularity ceiling acros
     'src/sim/ai.js': 860,
     'src/render/hudBindings.js': 980,
     'src/render/hudPanels.js': 750,
-    'src/render/tacticalHelpers.js': 820,
+    'src/config.js': 60,
+    'src/render/tacticalHelpers.js': 860,
     'src/render/weaponVfx.js': 900,
     'src/render/worldScenery.js': 960,
-    'src/render/minimap.js': 1050,
+    'src/render/minimap.js': 980,
     'src/render/terrain.js': 920,
   };
   for (const [file, maxLines] of Object.entries(orchestratorCeilings)) {
@@ -266,6 +286,7 @@ test('ARCH-7: Formal System Interface Contracts & Authentic Red Alert L1/L2 Migr
   assert.equal(typeof world.fogAt('player', 10, 10), 'number');
   assert.ok(world.pipeline && world.pipeline.phases().length === 6, 'World exposes 6-phase L2 SystemPipeline');
   assert.ok(world.bus && typeof world.bus.on === 'function', 'World exposes L2 EventBus');
+  assert.ok(world.queries && typeof world.queries.isEntityVisible === 'function' && typeof world.queries.isTileVisible === 'function', 'World exposes read-only world.queries facade');
 
   const renderPipe = createRenderPipeline();
   assert.deepEqual(renderPipe.phases(), [...RENDER_PHASES]);
@@ -299,6 +320,24 @@ test('ARCH-7: Formal System Interface Contracts & Authentic Red Alert L1/L2 Migr
     duneRenderImports.some(i => i.endsWith('engine/render3d/index.js') || i.endsWith('engine/render3d/sceneDisposal.js'))
     && /\bdisposeObject3D\s*\(/.test(duneRenderSrc),
     'examples/dune-rts/duneRenderer3d.js must delegate 3D disposal to L2 disposeObject3D',
+  );
+  assert.ok(
+    /\bInstancedModelBatcher\b/.test(duneRenderSrc),
+    'examples/dune-rts/duneRenderer3d.js must render units via L2 InstancedModelBatcher (dual-game proof)',
+  );
+  const minimapImports = extractImports(fs.readFileSync('src/render/minimap.js', 'utf8'));
+  assert.ok(minimapImports.some(i => i.endsWith('engine/minimapCore.js')), 'src/render/minimap.js must delegate to L2 minimapCore.js');
+  const inputImports = extractImports(fs.readFileSync('src/render/input.js', 'utf8'));
+  assert.ok(inputImports.some(i => i.endsWith('engine/rtsSelectionInput.js')), 'src/render/input.js must delegate to L2 rtsSelectionInput.js');
+  const selImports = extractImports(fs.readFileSync('src/render/selectionShortcuts.js', 'utf8'));
+  assert.ok(selImports.some(i => i.endsWith('engine/rtsSelectionInput.js')), 'src/render/selectionShortcuts.js must delegate control groups to L2 rtsSelectionInput.js');
+  const duneClientSrc = fs.readFileSync('examples/dune-rts/duneClient.js', 'utf8');
+  assert.ok(
+    /\bcreateMinimapCore\b/.test(duneClientSrc)
+    && /\bcreateControlGroupManager\b/.test(duneClientSrc)
+    && /\bpickEntityAtPoint\b/.test(duneClientSrc)
+    && /\bselectEntitiesInMarquee\b/.test(duneClientSrc),
+    'examples/dune-rts/duneClient.js must reuse L2 minimapCore & rtsSelectionInput',
   );
   const audioImports = extractImports(fs.readFileSync('src/audio.js', 'utf8'));
   assert.ok(audioImports.some(i => i.endsWith('engine/audioMixer.js')), 'src/audio.js must delegate bus graph & spatial DSP to L2 audioMixer.js');
@@ -972,4 +1011,157 @@ test('ARCH-11: Behavioral Lifecycle, Teardown, Determinism & Regression Suite (r
   assert.equal(chuteMatDisp, 1, 'disposeEntity must dispose per-entity chute material');
   assert.equal(glbMatDisp, 0, 'disposeEntity must NEVER dispose shared GLB template material');
   fBatcher.reset();
+
+  // 15) Phase G L2 createDisposableBag + disposeRendererAuxiliaryResources + minimapCore + rtsSelectionInput + L3 catalog split + world.queries
+  // 15a) createDisposableBag LIFO, dedupe, exception isolation & idempotence
+  const bagOrder = [];
+  const bag = createDisposableBag();
+  const rA = { dispose() { bagOrder.push('A'); } };
+  const rB = { dispose() { bagOrder.push('B'); throw new Error('expected-err'); } };
+  const rC = () => bagOrder.push('C');
+  bag.track(rA);
+  bag.track(rA); // deduped
+  bag.track(rB);
+  bag.track(rC);
+  assert.equal(bag.size, 3);
+  bag.disposeAll();
+  bag.disposeAll(); // idempotent
+  assert.deepEqual(bagOrder, ['C', 'B', 'A'], 'createDisposableBag must dispose LIFO, deduplicated, and isolate errors');
+  assert.equal(bag.size, 0);
+
+  // 15b) disposeRendererAuxiliaryResources cleans machRings, stunArcs, _ghostLinkMats & shared geos exactly once (zero double-dispose)
+  let auxAirDisp = 0, auxKeepDisp = 0, auxMarkerDisp = 0, auxMachGeoDisp = 0, auxMachMatDisp = 0, auxStunGeoDisp = 0, auxRrGeoDisp = 0, auxGhostMatDisp = 0;
+  const auxScene = new THREE.Scene();
+  const auxGeo = new THREE.BoxGeometry(1, 1, 1);
+  auxGeo.dispose = () => { auxAirDisp++; };
+  const auxKeepMat = new THREE.MeshBasicMaterial();
+  auxKeepMat.userData.shared = true;
+  auxKeepMat.dispose = () => { auxKeepDisp++; };
+  const auxRrGeo = new THREE.RingGeometry(0.99, 1.0, 8);
+  auxRrGeo.userData.shared = true;
+  auxRrGeo.dispose = () => { auxRrGeoDisp++; };
+  const auxRrMeshA = new THREE.Mesh(auxRrGeo, new THREE.MeshBasicMaterial());
+  const auxRrMeshB = new THREE.Mesh(auxRrGeo, new THREE.MeshBasicMaterial());
+  const auxMarker = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+  auxMarker.geometry.dispose = () => { auxMarkerDisp++; };
+  const auxMachGeo = new THREE.TorusGeometry(1, 0.05, 4, 8);
+  auxMachGeo.dispose = () => { auxMachGeoDisp++; };
+  const auxMachMat = new THREE.MeshBasicMaterial();
+  auxMachMat.dispose = () => { auxMachMatDisp++; };
+  const auxMachMesh = new THREE.Mesh(auxMachGeo, auxMachMat);
+  const auxStunGeo = new THREE.BufferGeometry();
+  auxStunGeo.dispose = () => { auxStunGeoDisp++; };
+  const auxStunLine = new THREE.Line(auxStunGeo, new THREE.LineBasicMaterial());
+  const auxGhostMat = new THREE.LineBasicMaterial();
+  auxGhostMat.userData.shared = true;
+  auxGhostMat.dispose = () => { auxGhostMatDisp++; };
+  auxScene.add(auxMarker, auxMachMesh, auxStunLine, auxRrMeshA, auxRrMeshB);
+  const auxRen = {
+    scene: auxScene,
+    disposeModel(obj) { disposeObject3D(obj); },
+    _airCrashGeo: auxGeo,
+    _rrGeo: auxRrGeo,
+    rrPool: [{ g: auxRrMeshA }, { g: auxRrMeshB }],
+    _qKeepMats: new Set([auxKeepMat]),
+    _ghostLinkMats: { prism: { line: auxGhostMat, ring: null } },
+    markerPool: [auxMarker],
+    machRings: { pool: [{ mesh: auxMachMesh, mat: auxMachMat }], geo: auxMachGeo, cursor: 0 },
+    stunArcs: [{ line: auxStunLine, ttl: 0.2 }],
+  };
+  disposeRendererAuxiliaryResources(auxRen);
+  assert.equal(auxAirDisp, 1);
+  assert.equal(auxKeepDisp, 1);
+  assert.equal(auxMarkerDisp, 1);
+  assert.equal(auxMachGeoDisp, 1, 'machRings shared TorusGeometry must be disposed exactly once');
+  assert.equal(auxMachMatDisp, 1, 'machRings pooled material must be disposed');
+  assert.equal(auxStunGeoDisp, 1, 'stunArcs THREE.Line geometry must be disposed');
+  assert.equal(auxRrGeoDisp, 1, 'shared _rrGeo must be disposed exactly once (zero multi-dispose)');
+  assert.equal(auxGhostMatDisp, 1, '_ghostLinkMats materials must be disposed');
+  assert.equal(auxScene.children.length, 0, 'all auxiliary meshes/lines must be removed from scene');
+  assert.equal(auxRen._airCrashGeo, null);
+  assert.equal(auxRen.machRings, null);
+  assert.equal(auxRen.markerPool.length, 0);
+
+  // 15c) minimapCore deterministic run-length painting, projection, NaN guard, rect strokeRect, viewport quad, pings & blips
+  let mmFills = 0, mmStrokeRects = 0, mmStrokes = 0;
+  const mockMmCtx = {
+    clearRect() {},
+    fillRect() { mmFills++; },
+    strokeRect() { mmStrokeRects++; },
+    drawImage() {},
+    save() {},
+    restore() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    closePath() {},
+    fill() {},
+    stroke() { mmStrokes++; },
+  };
+  const mockMmCanvas = { width: 100, height: 100, getContext: () => mockMmCtx };
+  assert.equal(paintTileRunLayer(mockMmCanvas, 4, 4, new Uint8Array([1, 1, 0, 0, 2, 2, 2, 2, 0, 0, 0, 0, 1, 0, 1, 0]), { 1: '#111', 2: '#222' }), true);
+  assert.equal(mmFills, 4, 'paintTileRunLayer must batch contiguous horizontal tile runs');
+  const wp = projectClientToWorld({ left: 10, top: 20, width: 100, height: 100 }, 60, 70, 64, 64);
+  assert.deepEqual(wp, { x: 32, y: 32 });
+  const wpNan = projectClientToWorld({ left: 0, top: 0, width: 100, height: 100 }, NaN, Infinity, 64, 64);
+  assert.equal(Number.isFinite(wpNan.x) && Number.isFinite(wpNan.y), true, 'projectClientToWorld must guard NaN/Infinity');
+  drawViewportQuad(mockMmCtx, [{ x: 1, y: 1 }, { x: 10, y: 1 }, { x: 10, y: 10 }, { x: 1, y: 10 }], 2, 2);
+  const strokesBeforeRect = mmStrokes;
+  drawMinimapBlips(mockMmCtx, [
+    { x: 4, y: 5, r: 2, color: '#38bdf8', shape: 'diamond' },
+    { x: 8, y: 8, r: 3, color: '#38bdf8', shape: 'rect', stroke: '#ffffff' },
+  ], 2, 2);
+  assert.equal(mmStrokeRects, 1, 'drawMinimapBlips rect with stroke must call strokeRect (not re-stroke prior path)');
+  assert.equal(mmStrokes, strokesBeforeRect, 'rect stroke must not invoke ctx.stroke() on stale path');
+  const remPings = drawFocusPings(mockMmCtx, [{ x: 2, y: 2, t0: 100 }, { x: 4, y: 4, t0: 900 }], 2, 2, 1000, { durationMs: 780 });
+  assert.equal(remPings.length, 1, 'drawFocusPings must prune expired pings deterministically');
+  const mmCore = createMinimapCore({ canvas: null, worldW: NaN, worldH: NaN });
+  assert.equal(mmCore.worldW, 1, 'createMinimapCore must guard NaN worldW');
+  mmCore.setWorldSize(64, 64);
+  assert.equal(mmCore.worldW, 64);
+  mmCore.destroy();
+  // RtsCameraController.setTarget P0 regression guard
+  const camCtrlG = new RtsCameraController(new THREE.PerspectiveCamera(45, 1.6, 0.1, 200), { x: 10, y: 10, dist: 24, yaw: 0 });
+  camCtrlG.setTarget(99, -5, { minX: 4, maxX: 44, minY: 4, maxY: 26 });
+  assert.deepEqual({ x: camCtrlG.target.x, y: camCtrlG.target.y }, { x: 44, y: 4 }, 'RtsCameraController.setTarget must set and clamp target cleanly');
+
+  // 15d) rtsSelectionInput control groups (bind/append/steal/reinforce/double-tap), picking, marquee & camera pan
+  const cg = createControlGroupManager({ doubleTapMs: 350 });
+  cg.bind('1', [10, 11]);
+  cg.bind('2', [11, 12], { steal: true });
+  assert.deepEqual(cg.groups['1'], [10], 'steal must remove stolen unit IDs from previous groups');
+  assert.deepEqual(cg.groups['2'], [11, 12]);
+  cg.bind('1', [13], { append: true, isAlive: id => id !== 999 });
+  assert.deepEqual(cg.groups['1'], [10, 13]);
+  assert.equal(cg.assignFollower(14, 13), true, 'assignFollower must enroll reinforcement into leader control group');
+  assert.deepEqual(cg.groups['1'], [10, 13, 14]);
+  const r1 = cg.recall('1', { isAlive: id => id !== 13, nowMs: 1000 });
+  assert.deepEqual(r1, { ids: [10, 14], doubleTap: false });
+  const r2 = cg.recall('1', { isAlive: () => true, nowMs: 1200 });
+  assert.deepEqual(r2, { ids: [10, 14], doubleTap: true }, 'second recall within doubleTapMs must trigger doubleTap');
+  const sampleEnts = [
+    { id: 1, x: 10, y: 10, dead: false },
+    { id: 2, x: 10.4, y: 10.1, dead: false },
+    { id: 3, x: 50, y: 50, dead: false },
+  ];
+  assert.equal(pickEntityAtPoint(sampleEnts, 10.35, 10.1, { radius: 1.5 })?.id, 2);
+  assert.deepEqual(
+    selectEntitiesInMarquee(sampleEnts, { x0: 0, y0: 0, x1: 20, y1: 20 }, e => ({ x: e.x, y: e.y, visible: true })),
+    [1, 2],
+  );
+  assert.deepEqual(computeCentroid([{ x: 2, y: 4 }, { x: 6, y: 8 }]), { x: 4, y: 6 });
+  const panD = computeCameraPanWorldDelta(100, 0, 0, 20, 1000, 1.0);
+  assert.ok(Number.isFinite(panD.dx) && Number.isFinite(panD.dy) && Math.abs(panD.dx) > 1);
+
+  // 15e) L3 domain catalogs parity & world.queries read-only gateway
+  assert.ok(CATALOG_UNITS.cheetah && CATALOG_BUILDINGS.yard && CATALOG_MODES.classic);
+  assert.ok(CATALOG_BUILDINGS.factory.produces.includes('cheetah'), 'L3 buildingCatalog must wire unit producers identically to config.js');
+  const qWorld = createSkirmish(20261001, 'standard', GAME_MODES.classic);
+  const qUnit = qWorld.unitsOf('player')[0];
+  assert.equal(qWorld.queries.isEntityVisible(qUnit), true);
+  qWorld.noFog = true;
+  assert.equal(qWorld.queries.isTileVisible(-5, -5), false, 'world.queries.isTileVisible must reject out-of-bounds even under noFog');
+  assert.equal(qWorld.queries.getUnitDef(qUnit)?.name, CATALOG_UNITS[qUnit.type].name);
+  assert.equal(typeof qWorld.queries.getPaintHex('player'), 'number');
 });

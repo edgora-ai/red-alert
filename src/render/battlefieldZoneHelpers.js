@@ -21,8 +21,14 @@ export function syncCraterCoverOverlay(ren, game, w) {
     return;
   }
   ren.craterRingPool ??= [];
-  ren._craterRingGeo ??= new THREE.RingGeometry(0.86, 1.0, 28);
-  ren._craterFillGeo ??= new THREE.CircleGeometry(0.86, 24);
+  if (!ren._craterRingGeo) {
+    ren._craterRingGeo = new THREE.RingGeometry(0.86, 1.0, 28);
+    ren._craterRingGeo.userData.shared = true;
+  }
+  if (!ren._craterFillGeo) {
+    ren._craterFillGeo = new THREE.CircleGeometry(0.86, 24);
+    ren._craterFillGeo.userData.shared = true;
+  }
   const pulse = 0.5 + 0.5 * Math.sin(ren.animTime * 4.2);
   for (let i = 0; i < covers.length; i++) {
     let item = ren.craterRingPool[i];

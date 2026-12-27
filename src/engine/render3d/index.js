@@ -19,5 +19,5 @@ export {
   sampleHeightGrid,
   buildNormalTextureFromHeight,
 } from './terrainHeightfield.js';
-export { disposeObject3D } from './sceneDisposal.js';
+export { disposeObject3D, createDisposableBag } from './sceneDisposal.js';
 export { InstancedModelBatch, InstancedModelBatcher } from './instancedBatcher.js';

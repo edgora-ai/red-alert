@@ -77,6 +77,22 @@ export {
   createAudioBusGraph,
 } from './audioMixer.js';
 export {
+  DEFAULT_MINIMAP_FOG_COLORS,
+  paintTileRunLayer,
+  projectClientToWorld,
+  drawViewportQuad,
+  drawFocusPings,
+  drawMinimapBlips,
+  createMinimapCore,
+} from './minimapCore.js';
+export {
+  createControlGroupManager,
+  pickEntityAtPoint,
+  selectEntitiesInMarquee,
+  computeCentroid,
+  computeCameraPanWorldDelta,
+} from './rtsSelectionInput.js';
+export {
   ENGINE_CONTRACTS,
   validateContract,
   assertContract,
