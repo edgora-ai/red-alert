@@ -178,6 +178,34 @@ export function collectTacticalAlerts(world, en = false) {
   const me = world.localSide;
   const alerts = [];
 
+  // 0) V285 敌方天基离子炮 / 战术核弹来袭最高优先级红警（含倒计时、爆心受困友军计数与一键 💨 疏散按钮）
+  const hostileStrikes = (world.strikes || [])
+    .filter(st => st && (st.ttl || 0) > 0 && world.hostile(me, st.side))
+    .sort((a, b) => (a.ttl || 0) - (b.ttl || 0));
+  if (hostileStrikes.length > 0) {
+    const st = hostileStrikes[0];
+    const isIon = st.kind === 'ion';
+    const sec = Math.max(0.1, (st.ttl || 0) / TICK_RATE).toFixed(1);
+    const blastR = st.r || (isIon ? 4.2 : 5.2);
+    const atRiskUnits = world.unitsOf(me).filter(u => !u.dead && Math.hypot(u.x - st.x, u.y - st.y) <= blastR + 1.2);
+    alerts.push({
+      kind: 'incomingStrike',
+      tone: 'danger',
+      isIon,
+      x: st.x,
+      y: st.y,
+      r: blastR,
+      atRisk: atRiskUnits.length,
+      ids: atRiskUnits.map(u => u.id),
+      label: en
+        ? (isIon ? `⚡ ION INBOUND ${sec}s` : `☢ NUKE INBOUND ${sec}s`)
+        : (isIon ? `⚡ 离子炮来袭 ${sec}s` : `☢ 核弹来袭 ${sec}s`),
+      sub: atRiskUnits.length > 0
+        ? (en ? `${atRiskUnits.length} unit(s) in blast!` : `${atRiskUnits.length} 支友军位于爆心！`)
+        : (en ? 'Click to focus ground zero' : '点击定位落点'),
+    });
+  }
+
   // 1) 敌方高危空中旗舰（基洛夫 / 空天航母）进入视野 → 最高优先级红警，一键定位拦截
   let foeAir = null;
   for (const u of world.entities.values()) {
@@ -2273,6 +2301,30 @@ export class UI {
             if ((this.world.superCd?.[this.world.localSide] ?? 0) <= 0) {
               this.superCb?.();
             }
+          } else if (act === 'evadeStrike') {
+            const sx = Number(actEl.dataset.sx), sy = Number(actEl.dataset.sy), sr = Number(actEl.dataset.sr) || 5.0;
+            if (Number.isFinite(sx) && Number.isFinite(sy)) {
+              const me = this.world.localSide;
+              const atRisk = this.world.unitsOf(me).filter(u => !u.dead && Math.hypot(u.x - sx, u.y - sy) <= sr + 1.2);
+              const safeDist = sr + 3.4;
+              for (const u of atRisk) {
+                const dx = u.x - sx, dy = u.y - sy;
+                const d = Math.hypot(dx, dy);
+                const ang = d > 0.05 ? Math.atan2(dy, dx) : ((u.id % 8) * Math.PI * 0.25);
+                const tx = Math.max(1.5, Math.min(this.world.w - 1.5, sx + Math.cos(ang) * safeDist));
+                const ty = Math.max(1.5, Math.min(this.world.h - 1.5, sy + Math.sin(ang) * safeDist));
+                this.world.issueCommand(me, { type: 'move', ids: [u.id], x: tx, y: ty });
+              }
+              if (atRisk.length) {
+                this.game.selection = new Set(atRisk.map(u => u.id));
+              }
+              this.camera.x = sx;
+              this.camera.y = sy;
+              this.game.userCam = true;
+              this.game.minimap?.pingFocus?.(sx, sy, '#ff453a');
+              this.sound?.play?.({ type: 'select', heavy: true });
+              this.updateDock();
+            }
           }
           this._alertSig = '';
           this._prodStripSig = '';
@@ -2287,7 +2339,7 @@ export class UI {
         if (!btn || this.world.observing || this.world.winner || this.world.replaying) return;
         const kind = btn.dataset.kind;
         this.game.userPlay = true;
-        if (kind === 'airThreat' || kind === 'supplyCrate') {
+        if (kind === 'airThreat' || kind === 'supplyCrate' || kind === 'incomingStrike') {
           this.camera.x = Number(btn.dataset.x);
           this.camera.y = Number(btn.dataset.y);
           this.game.userCam = true;
@@ -4840,6 +4892,7 @@ export class UI {
     this._alertSig = sig;
     const en = isEn();
     const ICONS = {
+      incomingStrike: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="8" r="2.2" fill="currentColor"/><path stroke="currentColor" stroke-width="1.5" d="M8 0.5v2.5M8 13v2.5M0.5 8H3M13 8h2.5"/></svg>',
       airThreat: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.5 14.5 13H1.5L8 1.5zm-.8 4v3.8h1.6V5.5H7.2zm0 4.8v1.6h1.6v-1.6H7.2z"/></svg>',
       harvDanger: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.5 14.5 8 8 14.5 1.5 8 8 1.5zm-.8 3.2v4.1h1.6V4.7H7.2zm0 5.1v1.6h1.6V9.8H7.2z"/></svg>',
       superReady: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.2a6.8 6.8 0 1 0 0 13.6A6.8 6.8 0 0 0 8 1.2zm0 2a4.8 4.8 0 1 1 0 9.6 4.8 4.8 0 0 1 0-9.6zm0 2.3L5.6 8.6h2L6.8 11l3.6-3.3h-2L9.2 5.5z"/></svg>',
@@ -4861,7 +4914,9 @@ export class UI {
               ? `<span class="t-alert-act" data-al-act="resumeMine" title="${en ? 'Dispatch all idle Harvesters to nearest safe ore veins without leaving combat' : '不切离前线视角，一键派所有闲置采矿车恢复安全采矿'}">${en ? '⛏ MINE' : '⛏ 采矿'}</span>`
               : a.kind === 'superReady'
                 ? `<span class="t-alert-act" data-al-act="armSuper" title="${en ? 'Enter Superweapon targeting mode immediately' : '立即进入超级武器瞄准发射模式'}">${a.isNuke ? (en ? '☢ ARM' : '☢ 瞄准') : (en ? '⚡ ARM' : '⚡ 瞄准')}</span>`
-                : '';
+                : a.kind === 'incomingStrike' && a.atRisk > 0
+                  ? `<span class="t-alert-act" data-al-act="evadeStrike" data-sx="${a.x.toFixed(1)}" data-sy="${a.y.toFixed(1)}" data-sr="${a.r.toFixed(1)}" title="${en ? 'Radially scatter all friendly units out of superweapon blast zone immediately' : '立即将爆心半径内全部友军向外径向紧急疏散'}">${en ? '💨 EVADE' : '💨 疏散'}</span>`
+                  : '';
       return `<button type="button" class="t-alert ${a.tone}" data-kind="${a.kind}"${a.id != null ? ` data-id="${a.id}"` : ''}${a.tab ? ` data-tab="${a.tab}"` : ''}${a.x != null ? ` data-x="${a.x.toFixed(1)}" data-y="${a.y.toFixed(1)}"` : ''}><span class="t-alert-ico">${ICONS[a.kind] || ''}</span><b>${a.label}</b><small>${a.sub}</small>${actPill}</button>`;
     }).join('');
   }
