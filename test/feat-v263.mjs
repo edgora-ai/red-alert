@@ -6,6 +6,7 @@ import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
 import { applyDamage } from '../src/sim/combat.js';
+import { createRedAlertAudioRegistry } from '../src/data/audioEventRules.js';
 
 test('V263: 100% of src/sim/ world.events types are handled in src/audio.js, and armorShatter / harvDistress emit cleanly', () => {
   const simDir = path.resolve('src/sim');
@@ -14,11 +15,10 @@ test('V263: 100% of src/sim/ world.events types are handled in src/audio.js, and
     const txt = fs.readFileSync(path.join(simDir, f), 'utf8');
     for (const m of txt.matchAll(/events\.push\(\s*\{\s*type:\s*'([^']+)'/g)) simEvents.add(m[1]);
   }
-  const audioTxt = fs.readFileSync(path.resolve('src/audio.js'), 'utf8');
-  const audioCases = new Set([...audioTxt.matchAll(/case\s*'([^']+)'/g)].map(m => m[1]));
-  const missing = [...simEvents].filter(e => !audioCases.has(e));
-  assert.deepEqual(missing, [], `every sim event must have an audio.js case (missing: ${missing.join(', ')})`);
-  assert.ok(audioCases.has('armorShatter') && audioCases.has('harvDistress'));
+  const reg = createRedAlertAudioRegistry();
+  const missing = [...simEvents].filter(e => !reg.has(e));
+  assert.deepEqual(missing, [], `every sim event must be registered in AudioEventRegistry (missing: ${missing.join(', ')})`);
+  assert.ok(reg.has('armorShatter') && reg.has('harvDistress'));
 
   // Verify live sim emission of armorShatter & rate-limited harvDistress
   const { world: w } = createMatch({ seed: 26301, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

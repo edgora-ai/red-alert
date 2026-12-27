@@ -52,6 +52,14 @@ export {
   createHudPanelRegistry,
 } from './hudController.js';
 export {
+  FxRegistry,
+  createFxRegistry,
+} from './fxRegistry.js';
+export {
+  AudioEventRegistry,
+  createAudioEventRegistry,
+} from './audioRegistry.js';
+export {
   ENGINE_CONTRACTS,
   validateContract,
   assertContract,

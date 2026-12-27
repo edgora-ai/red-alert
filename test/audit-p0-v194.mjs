@@ -21,8 +21,8 @@ test('V194-1: retreatDamagedUnits 不再产生抢占语音冷却的同帧 move �
   assert.equal(w.events.some(ev => ev.type === 'move'), false, 'No competing same-tick move event suppresses retreat_repair voice');
   assert.equal(w.events.some(ev => ev.type === 'retreatRepair'), true, 'retreatRepair event emitted cleanly');
 
-  const audioSrc = fs.readFileSync(new URL('../src/audio.js', import.meta.url), 'utf8');
-  assert.ok(audioSrc.includes("this.playVoice('retreat_repair', { urgent: true })"), 'retreat_repair voice plays urgently on Alt+R');
+  const audioRulesSrc = fs.readFileSync(new URL('../src/data/audioEventRules.js', import.meta.url), 'utf8');
+  assert.ok(audioRulesSrc.includes("playVoice('retreat_repair', { urgent: true })"), 'retreat_repair voice plays urgently on Alt+R');
 });
 
 test('V194-2: battle.css 修复 #dockTitle -> #dockUnit 并约束 1280×720 顶栏 #advisorPill 与展开底坞', () => {

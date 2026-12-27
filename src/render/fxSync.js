@@ -125,7 +125,9 @@ export function syncFx(ren) {
         }
       }
     }
-    if (handlePowerAndSuperFx(ren, w, f, a, frozen)) {
+    if (ren.fxRegistry?.dispatch(ren, f, { world: w, alpha: a, frozen })) {
+      // handled by declarative L2 FxRegistry plugin
+    } else if (handlePowerAndSuperFx(ren, w, f, a, frozen)) {
       // handled by fxPowersAndSupers subsystem
     } else if (f.type === 'hitMat') {
       if (!f._done) {
@@ -1287,6 +1289,7 @@ export function syncAmbient(ren) {
 
 // 特效 mesh 统一回收：飘字纹理独享需释放；递归遍历嵌套组（蘑菇云/离子炮/弹头）；Sprite 不销毁内置几何体
 export function disposeFxMesh(ren, f) {
+  if (ren.fxRegistry?.dispose(ren, f)) return;
   const m = f._mesh;
   if (!m) return;
   ren.scene.remove(m);
