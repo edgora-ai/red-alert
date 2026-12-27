@@ -4,7 +4,6 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { WEAPONS } from '../config.js';
 import {
-  getSharedUnitCylinder,
   makeSharedBeamCyl,
   spawnCookoffJet,
   DebrisSystem,

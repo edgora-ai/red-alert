@@ -8,7 +8,7 @@ import { FoliageActor, OreCrystalActor, PropActor } from './livingActors.js';
 import { buildUrbanRoadOverlay } from './destructionSystem.js';
 import { makeTree, makeTree2, makeGrassTuft, makeReeds, makeBush, makePebbles, makeShoreBoulder, makeDriftwood, makeBarrier, makeLightPost, makeRock, makeOre, makeCrate, makeBarrel, makeSandbags, makeMineDerrick, makeCanyonPylon, makeHedgehog, makeRuinedWall, makeUrbanRuinB, makeBurnedCar, makeSnowPine, makeWillow, makeWildflowers, makeLilyPad } from './models.js';
 import { RiftScene } from './riftScene.js';
-import { getBiome, hash2 } from './biomePalettes.js';
+import { hash2 } from './biomePalettes.js';
 import { applyWorldFog } from '../engine/render3d/worldFogShader.js';
 export {
   buildBridges,

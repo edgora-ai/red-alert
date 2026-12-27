@@ -300,7 +300,7 @@ canvas.addEventListener('mousedown', ev => {
   }
 });
 
-window.addEventListener('mousemove', ev => {
+const onMouseMove = ev => {
   if (middlePan) {
     renderer3d.camCtrl.panByScreenDelta(ev.clientX - middlePan.x, ev.clientY - middlePan.y, 0.045, { minX: 4, maxX: world.w - 4, minY: 4, maxY: world.h - 4 });
     middlePan = { x: ev.clientX, y: ev.clientY };
@@ -311,9 +311,10 @@ window.addEventListener('mousemove', ev => {
     dragScreen.x1 = ev.clientX - rect.left;
     dragScreen.y1 = ev.clientY - rect.top;
   }
-});
+};
+window.addEventListener('mousemove', onMouseMove);
 
-window.addEventListener('mouseup', ev => {
+const onMouseUp = ev => {
   if (ev.button === 1) { middlePan = null; return; }
   if (ev.button !== 0 || !dragScreen) return;
   const dx = Math.abs(dragScreen.x1 - dragScreen.x0);
@@ -343,7 +344,8 @@ window.addEventListener('mouseup', ev => {
     }
   }
   dragScreen = null;
-});
+};
+window.addEventListener('mouseup', onMouseUp);
 
 function bindAction(id, fn) {
   document.getElementById(id)?.addEventListener('click', () => { unlockAudio(); fn(); });
@@ -424,8 +426,9 @@ function renderWorld(dt = 0.016, forceHud = false) {
 
 const stepper = createFixedStepAccumulator({ tickRate: DUNE_TICK_RATE, maxSubSteps: 6 });
 let lastTs = performance.now();
+let rafId = 0;
 function loop(now) {
-  requestAnimationFrame(loop);
+  rafId = requestAnimationFrame(loop);
   const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
   lastTs = now;
   updateCameraKeys(dt);
@@ -450,9 +453,13 @@ function loop(now) {
   }
   renderWorld(dt);
 }
-requestAnimationFrame(loop);
+rafId = requestAnimationFrame(loop);
 
 window.addEventListener('beforeunload', () => {
+  if (rafId) cancelAnimationFrame(rafId);
+  rafId = 0;
+  window.removeEventListener('mousemove', onMouseMove);
+  window.removeEventListener('mouseup', onMouseUp);
   window.removeEventListener('keydown', onKeyDown);
   window.removeEventListener('keyup', onKeyUp);
   window.removeEventListener('blur', onBlur);

@@ -1,7 +1,7 @@
 // Red Alert L4 Tactical HUD Panels & L2 HudPanelRegistry Assembly
 // Modular subsystem operating on the HudHost contract.
 
-import { UNITS, BUILDINGS, UPGRADES, WEAPONS, UNIT_SKILLS, HERO_SKILLS, TICK_RATE } from '../config.js';
+import { UNITS, BUILDINGS, UPGRADES, UNIT_SKILLS, HERO_SKILLS, TICK_RATE } from '../config.js';
 import { SIDE_COLORS } from './renderer.js';
 import { portraitSvg } from './drama.js';
 import { isEn, locArmor, locHeroSkill, locItemName, locStance } from '../i18n.js';

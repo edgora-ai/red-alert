@@ -77,11 +77,14 @@ export function blurScalarField(src, w, h, passes = 2) {
 
 /** Bilinear sampler over a tile-centered scalar field of size w*h. */
 export function sampleBilinearField(arr, w, h, x, y) {
-  const cx = Math.max(0, Math.min(w - 1.001, x - 0.5));
-  const cy = Math.max(0, Math.min(h - 1.001, y - 0.5));
+  if (!arr || !(w >= 1) || !(h >= 1)) return 0;
+  const sx = Number.isFinite(x) ? x : 0;
+  const sy = Number.isFinite(y) ? y : 0;
+  const cx = Math.max(0, Math.min(Math.max(0, w - 1.001), sx - 0.5));
+  const cy = Math.max(0, Math.min(Math.max(0, h - 1.001), sy - 0.5));
   const x0 = Math.floor(cx), y0 = Math.floor(cy);
   const x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1);
-  const fx = cx - x0, fy = cy - y0;
+  const fx = clamp01(cx - x0), fy = clamp01(cy - y0);
   const i00 = arr[y0 * w + x0], i10 = arr[y0 * w + x1];
   const i01 = arr[y1 * w + x0], i11 = arr[y1 * w + x1];
   return i00 + (i10 - i00) * fx + (i01 - i00) * fy + (i00 - i10 - i01 + i11) * fx * fy;
@@ -89,19 +92,27 @@ export function sampleBilinearField(arr, w, h, x, y) {
 
 /** Bilinear height sampler over a sub-tile heightfield Float32Array (gw x gh at spacing `step`). */
 export function sampleHeightGrid(heights, gw, gh, step, w, h, x, y) {
-  const cx = Math.max(0, Math.min(w, x));
-  const cy = Math.max(0, Math.min(h, y));
+  if (!heights || !(gw >= 1) || !(gh >= 1) || !(step > 0)) return 0;
+  const sx = Number.isFinite(x) ? x : 0;
+  const sy = Number.isFinite(y) ? y : 0;
+  const maxX = Math.min(Number.isFinite(w) ? w : (gw - 1) * step, (gw - 1) * step);
+  const maxY = Math.min(Number.isFinite(h) ? h : (gh - 1) * step, (gh - 1) * step);
+  const cx = Math.max(0, Math.min(maxX, sx));
+  const cy = Math.max(0, Math.min(maxY, sy));
   const fx = cx / step, fy = cy / step;
-  const x0 = Math.min(gw - 2, Math.floor(fx)), y0 = Math.min(gh - 2, Math.floor(fy));
-  const tx = fx - x0, ty = fy - y0;
-  const h00 = heights[y0 * gw + x0], h10 = heights[y0 * gw + x0 + 1];
-  const h01 = heights[(y0 + 1) * gw + x0], h11 = heights[(y0 + 1) * gw + x0 + 1];
+  const x0 = Math.max(0, Math.min(gw - 1, Math.floor(fx)));
+  const y0 = Math.max(0, Math.min(gh - 1, Math.floor(fy)));
+  const x1 = Math.min(gw - 1, x0 + 1);
+  const y1 = Math.min(gh - 1, y0 + 1);
+  const tx = clamp01(fx - x0), ty = clamp01(fy - y0);
+  const h00 = heights[y0 * gw + x0], h10 = heights[y0 * gw + x1];
+  const h01 = heights[y1 * gw + x0], h11 = heights[y1 * gw + x1];
   return h00 + (h10 - h00) * tx + (h01 - h00) * ty + (h00 - h10 - h01 + h11) * tx * ty;
 }
 
 /**
  * Generates a tileable tangent-space Normal Texture from a square height Float32Array.
- * Safe in headless Node environments (falls back to THREE.DataTexture when `document` is absent).
+ * Safe in headless Node environments (falls back to THREE.DataTexture when `document` or 2D canvas context is absent).
  */
 export function buildNormalTextureFromHeight(THREE, heightBuf, size, strength = 2.6, anisotropy = 4) {
   const rgba = new Uint8Array(size * size * 4);
@@ -119,15 +130,15 @@ export function buildNormalTextureFromHeight(THREE, heightBuf, size, strength = 
       rgba[i + 3] = 255;
     }
   }
-  if (typeof document === 'undefined') {
+  const cv = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+  if (cv) cv.width = cv.height = size;
+  const ctx = cv?.getContext?.('2d') || null;
+  if (!ctx) {
     const tex = new THREE.DataTexture(rgba, size, size, THREE.RGBAFormat);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.needsUpdate = true;
     return tex;
   }
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = size;
-  const ctx = cv.getContext('2d');
   const img = ctx.createImageData(size, size);
   img.data.set(rgba);
   ctx.putImageData(img, 0, 0);

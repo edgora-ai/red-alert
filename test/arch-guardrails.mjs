@@ -18,7 +18,7 @@ import { createRedAlertFxRegistry } from '../src/render/fxRedAlertPack.js';
 import { createUiHudPanels } from '../src/render/hudPanels.js';
 import { createRedAlertAudioRegistry } from '../src/data/audioEventRules.js';
 import { Renderer } from '../src/render/renderer.js';
-import { upgradeLoadedGlbEntities } from '../src/render/entitySync.js';
+import { upgradeLoadedGlbEntities, flashEntity, disposeEntity } from '../src/render/entitySync.js';
 import { UI } from '../src/render/ui.js';
 import { Input } from '../src/render/input.js';
 import { Sound } from '../src/audio.js';
@@ -40,6 +40,8 @@ import {
   sampleHeightGrid,
   buildNormalTextureFromHeight,
 } from '../src/engine/render3d/terrainHeightfield.js';
+import { disposeObject3D } from '../src/engine/render3d/sceneDisposal.js';
+import { InstancedModelBatch, InstancedModelBatcher } from '../src/engine/render3d/instancedBatcher.js';
 import { createP2pTurnCombiner } from '../src/net/p2pClient.js';
 import {
   computeWorldHash,
@@ -112,7 +114,7 @@ function extractImports(src) {
 
 test('ARCH-1: L1/L2 src/engine/ (recursive) has ZERO Red Alert entity literals & ZERO upward imports into game/app/net layers', () => {
   const engineFiles = walkJs(ENGINE_DIR, { recursive: true });
-  assert.ok(engineFiles.length >= 31, `expected >=31 pure core engine + render3d modules, found ${engineFiles.length}`);
+  assert.ok(engineFiles.length >= 33, `expected >=33 pure core engine + render3d modules, found ${engineFiles.length}`);
 
   const badImports = [
     /\/sim\//,
@@ -145,11 +147,17 @@ test('ARCH-2: Strict orchestrator & universal 2,000-LOC modularity ceiling acros
   const orchestratorCeilings = {
     'src/main.js': 1000,
     'src/render/renderer.js': 1450,
-    'src/render/entitySync.js': 1450,
+    'src/render/entitySync.js': 940,
+    'src/render/entityLifecycle.js': 580,
+    'src/render/unitBatches.js': 80,
     'src/render/fxSync.js': 450,
+    'src/render/fxPowersAndSupers.js': 600,
+    'src/render/fxHeroAndSupport.js': 760,
     'src/render/ui.js': 700,
     'src/sim/worldCore.js': 1100,
     'src/sim/world.js': 40,
+    'src/sim/unitOrders.js': 900,
+    'src/sim/unitMotion.js': 520,
     'src/sim/lockstep.js': 90,
     'src/audio.js': 1100,
     'src/render/input.js': 1350,
@@ -181,6 +189,7 @@ test('ARCH-3: Hardcoded entity .type === ratchet ceilings enforce capability-dri
     'src/sim/worldCore.js': 2,
     'src/sim/production.js': 2,
     'src/sim/unitOrders.js': 10,
+    'src/sim/unitMotion.js': 0,
     'src/sim/ai.js': 6,
     'src/sim/aiTactics.js': 9,
     'src/sim/aiTacticalScorers.js': 6,
@@ -191,7 +200,8 @@ test('ARCH-3: Hardcoded entity .type === ratchet ceilings enforce capability-dri
     'src/render/hudDockPanels.js': 12,
     'src/render/hudTelemetryPanels.js': 0,
     'src/render/renderer.js': 2,
-    'src/render/entitySync.js': 68,
+    'src/render/entitySync.js': 48,
+    'src/render/entityLifecycle.js': 24,
     'src/audio.js': 2,
   };
   for (const [file, maxCount] of Object.entries(hardcodeCeilings)) {
@@ -278,6 +288,18 @@ test('ARCH-7: Formal System Interface Contracts & Authentic Red Alert L1/L2 Migr
   assert.ok(terrainFieldImports.some(i => i.endsWith('engine/render3d/terrainHeightfield.js')), 'src/render/terrainField.js must delegate terrain math/normal synthesis to L2 terrainHeightfield.js');
   const biomeImports = extractImports(fs.readFileSync('src/render/biomePalettes.js', 'utf8'));
   assert.ok(biomeImports.some(i => i.endsWith('engine/render3d/terrainHeightfield.js')), 'src/render/biomePalettes.js must delegate noise math to L2 terrainHeightfield.js');
+  const batchImports = extractImports(fs.readFileSync('src/render/unitBatches.js', 'utf8'));
+  assert.ok(batchImports.some(i => i.endsWith('engine/render3d/instancedBatcher.js')), 'src/render/unitBatches.js must delegate instanced batching to L2 instancedBatcher.js');
+  const lifecycleImports = extractImports(fs.readFileSync('src/render/entityLifecycle.js', 'utf8'));
+  assert.ok(lifecycleImports.some(i => i.endsWith('engine/render3d/sceneDisposal.js')), 'src/render/entityLifecycle.js must delegate 3D disposal to L2 sceneDisposal.js');
+  assert.ok(lifecycleImports.some(i => i.endsWith('engine/render3d/gltfAssetCache.js')), 'src/render/entityLifecycle.js must use L2 cloneInstanceMaterial for safe hit-flash cloning');
+  const duneRenderSrc = fs.readFileSync('examples/dune-rts/duneRenderer3d.js', 'utf8');
+  const duneRenderImports = extractImports(duneRenderSrc);
+  assert.ok(
+    duneRenderImports.some(i => i.endsWith('engine/render3d/index.js') || i.endsWith('engine/render3d/sceneDisposal.js'))
+    && /\bdisposeObject3D\s*\(/.test(duneRenderSrc),
+    'examples/dune-rts/duneRenderer3d.js must delegate 3D disposal to L2 disposeObject3D',
+  );
   const audioImports = extractImports(fs.readFileSync('src/audio.js', 'utf8'));
   assert.ok(audioImports.some(i => i.endsWith('engine/audioMixer.js')), 'src/audio.js must delegate bus graph & spatial DSP to L2 audioMixer.js');
 
@@ -499,7 +521,7 @@ test('ARCH-10: Pure L0 Platform (src/platform/), L0/L1 Net (src/net/), L2 3D Too
 
   // 3) Pure L2 3D Render Toolkit
   const r3dFiles = walkJs(ENGINE_RENDER3D_DIR, { recursive: true });
-  assert.ok(r3dFiles.length >= 9, `expected >=9 pure L2 render3d modules, found ${r3dFiles.length}`);
+  assert.ok(r3dFiles.length >= 11, `expected >=11 pure L2 render3d modules, found ${r3dFiles.length}`);
   for (const full of r3dFiles) {
     const src = fs.readFileSync(full, 'utf8');
     for (const imp of extractImports(src)) {
@@ -840,4 +862,114 @@ test('ARCH-11: Behavioral Lifecycle, Teardown, Determinism & Regression Suite (r
   const normTex = buildNormalTextureFromHeight(THREE, normBuf, 16, 2.5);
   assert.ok(normTex && normTex.image && normTex.image.width === 16, 'buildNormalTextureFromHeight works headlessly');
   normTex.dispose();
+  // Edge cases: NaN coords, 1-wide grids, and overspecified w must clamp cleanly without NaN or extrapolation
+  assert.equal(Number.isFinite(sampleBilinearField(blurred, 4, 4, NaN, NaN)), true, 'sampleBilinearField guards NaN');
+  assert.equal(Number.isFinite(sampleHeightGrid(hGrid, 5, 5, 0.5, 2, 2, NaN, Infinity)), true, 'sampleHeightGrid guards NaN/Infinity');
+  assert.equal(sampleHeightGrid(new Float32Array([7.5]), 1, 1, 1, 1, 1, 0.5, 0.5), 7.5, 'sampleHeightGrid supports 1x1 grids without NaN');
+  assert.equal(sampleHeightGrid(new Float32Array([0, 10, 0, 10]), 2, 2, 1, 10, 10, 8, 0), 10, 'sampleHeightGrid clamps to grid extent without extrapolating');
+
+  // 14) Phase F L2 sceneDisposal + InstancedModelBatcher + flashEntity behavioral regression guards
+  // 14a) disposeObject3D preserves shared-material maps, disposes non-shared child meshes & calls InstancedMesh.dispose()
+  let sharedMatMapDisposed = 0, ownedChildGeoDisposed = 0, instBufDisposed = 0, pointsGeoDisposed = 0;
+  const shMap = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  shMap.dispose = () => { sharedMatMapDisposed++; };
+  const shMat = new THREE.MeshBasicMaterial({ map: shMap });
+  shMat.userData.shared = true;
+  const ownGeo = new THREE.BoxGeometry(1, 1, 1);
+  ownGeo.dispose = () => { ownedChildGeoDisposed++; };
+  const ownMat = new THREE.MeshBasicMaterial();
+  const rootObj = new THREE.Group();
+  rootObj.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), shMat));
+  rootObj.add(new THREE.Mesh(ownGeo, ownMat));
+  const instM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), shMat, 2);
+  const origInstDisp = instM.dispose.bind(instM);
+  instM.dispose = () => { instBufDisposed++; origInstDisp(); };
+  rootObj.add(instM);
+  const ptsGeo = new THREE.BufferGeometry();
+  ptsGeo.dispose = () => { pointsGeoDisposed++; };
+  rootObj.add(new THREE.Points(ptsGeo, new THREE.PointsMaterial()));
+  disposeObject3D(rootObj, { sharedMaterials: new Set([shMat]) });
+  assert.equal(sharedMatMapDisposed, 0, 'disposeObject3D must NEVER dispose diffuse map of a shared material');
+  assert.equal(ownedChildGeoDisposed, 1, 'disposeObject3D must still dispose non-shared child mesh geometry when sharedMaterials is passed');
+  assert.equal(instBufDisposed, 1, 'disposeObject3D must call InstancedMesh.dispose()');
+  assert.equal(pointsGeoDisposed, 1, 'disposeObject3D must dispose THREE.Points geometry');
+
+  // 14b) InstancedModelBatcher: multi-material arrays, empty templates, idempotent dispose & bindParts prototype preservation
+  const bScene = new THREE.Scene();
+  const batcher = new InstancedModelBatcher(bScene);
+  let mm1Disp = 0, mm2Disp = 0, mmMapDisp = 0;
+  const mmTex = new THREE.DataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1);
+  mmTex.dispose = () => { mmMapDisp++; };
+  const mm1 = new THREE.MeshStandardMaterial({ map: mmTex });
+  mm1.dispose = () => { mm1Disp++; };
+  const mm2 = new THREE.MeshStandardMaterial();
+  mm2.dispose = () => { mm2Disp++; };
+  const extNode = new THREE.Object3D();
+  const mmRec = batcher.createInstance('multi', () => {
+    const g = new THREE.Group();
+    const box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), [mm1, mm2]);
+    g.add(box);
+    g.userData = { part: box, ext: extNode, offset: new THREE.Vector3(1, 2, 3) };
+    return g;
+  });
+  assert.ok(mmRec.batch.materials.has(mm1) && mmRec.batch.materials.has(mm2), 'InstancedModelBatch must flatten Material[]');
+  assert.strictEqual(mmRec.group.userData.ext, extNode, 'bindParts must preserve external Object3D references');
+  assert.ok(mmRec.group.userData.offset instanceof THREE.Vector3, 'bindParts must preserve Three.js class instances');
+  disposeObject3D(mmRec.group, { sharedMaterials: mmRec.batch.materials, sharedGeometries: mmRec.batch.geometries, sharedTextures: mmRec.batch.textures });
+  assert.equal(mm1Disp + mm2Disp + mmMapDisp, 0, 'Disposing one batched instance must not destroy live multi-material batch resources');
+  // Empty-mesh template safety
+  const emptyRec = batcher.createInstance('empty', () => new THREE.Group());
+  emptyRec.batch.submit(emptyRec);
+  batcher.flush();
+  // Idempotent teardown (no Array.prototype.map.dispose crash, no double-dispose)
+  mmRec.batch.dispose();
+  mmRec.batch.dispose();
+  batcher.reset();
+  assert.equal(mm1Disp, 1, 'Multi-material batch dispose must dispose m1 exactly once');
+  assert.equal(mm2Disp, 1, 'Multi-material batch dispose must dispose m2 exactly once');
+  assert.equal(mmMapDisp, 1, 'Multi-material batch dispose must dispose map exactly once');
+
+  // 14c) flashEntity + disposeEntity: GLB shared-material clone gets shared=false, non-batch chute is not orphaned
+  const fScene = new THREE.Scene();
+  const fBatcher = new InstancedModelBatcher(fScene);
+  let glbMatDisp = 0, chuteMatDisp = 0;
+  const glbMat = new THREE.MeshStandardMaterial({ color: 0x336699 });
+  glbMat.userData.shared = true;
+  glbMat.dispose = () => { glbMatDisp++; };
+  const fRec = fBatcher.createInstance('glbUnit', () => {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), glbMat));
+    return g;
+  });
+  const chuteMat = new THREE.MeshStandardMaterial({ color: 0xffffff });
+  chuteMat.dispose = () => { chuteMatDisp++; };
+  const chuteMesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 6, 4), chuteMat);
+  fRec.group.add(chuteMesh);
+  fRec.chute = chuteMesh;
+  fScene.add(fRec.group);
+  const flashRen = {
+    scene: fScene,
+    disposeBuildFx() {},
+    disposeModel(model, shared) {
+      const isB = shared && !(shared instanceof Set);
+      disposeObject3D(model, {
+        sharedMaterials: isB ? shared.materials : shared,
+        sharedGeometries: isB ? shared.geometries : null,
+        sharedTextures: isB ? shared.textures : null,
+      });
+    },
+  };
+  flashEntity(flashRen, fRec, 0.9, 'player');
+  const hullMesh = fRec.meshes[0];
+  assert.notStrictEqual(hullMesh.material, glbMat, 'flashEntity must clone batch/shared material');
+  assert.equal(hullMesh.material.userData?.shared, false, 'flashEntity clone must have userData.shared=false so it is freed on death');
+  assert.strictEqual(chuteMesh.material, chuteMat, 'flashEntity must NOT orphan non-batch per-entity chute material');
+  let hullCloneDisp = 0;
+  const origHullCloneDisp = hullMesh.material.dispose.bind(hullMesh.material);
+  hullMesh.material.dispose = () => { hullCloneDisp++; origHullCloneDisp(); };
+  disposeEntity(flashRen, fRec);
+  assert.equal(hullCloneDisp, 1, 'disposeEntity must dispose flashed clone material on death');
+  assert.equal(chuteMatDisp, 1, 'disposeEntity must dispose per-entity chute material');
+  assert.equal(glbMatDisp, 0, 'disposeEntity must NEVER dispose shared GLB template material');
+  fBatcher.reset();
 });
