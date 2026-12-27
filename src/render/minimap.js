@@ -1,7 +1,7 @@
 // 小地图：地形预渲染 + 实体点 + 迷雾 + 视口框 + 雷达扫描 + 受击警报 ping，点击/拖动跳转视角
 // 纯数据收集器与悬停情报解析已抽离至 `./minimapCollectors.js`（并在此完整再导出，保持零破坏兼容）。
 
-import { POWERS, UNITS } from '../config.js';
+import { ECON, POWERS, UNITS } from '../config.js';
 import { visibleToPlayer, getObserverVisionGrid, hasFullVision } from '../sim/visibility.js';
 import { isMineVisibleTo } from '../sim/mines.js';
 import { isEn } from '../i18n.js';
