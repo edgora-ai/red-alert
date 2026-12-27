@@ -6,7 +6,7 @@ import {
 } from "../config.js";
 import { mulberry32, dist, clamp } from "./util.js";
 import { nearestOpen } from "./pathfind.js";
-import { updateVisibility, hasFullVision, computeSideVisionGrid } from "./visibility.js";
+import { updateVisibility, hasFullVision, computeSideVisionGrid, visibleToPlayer } from "./visibility.js";
 import { resolveSeats } from "./roster.js";
 import { canTargetLayer, splashDamage, fire, applyDamage } from "./combat.js";
 import { TACTIC_RULES, ACE_AURA_RULES, isInspiredByAce, cleanseRepairDebuffs } from "./combatTactics.js";
@@ -161,6 +161,9 @@ export class World {
       this._sideFogSide = pov;
     }
     return this._sideFogGrid[this.idx(tx, ty)];
+  }
+  isEntityVisible(entity) {
+    return visibleToPlayer(this, entity);
   }
   isBlocked(tx, ty, amphibious = false) {
     if (!this.inBounds(tx, ty)) return true;

@@ -291,10 +291,9 @@ function renderWorld() {
     ctx.fillRect(bx, by, barW * hpPct, 4);
   }
 
-  // 6) L2 FxRegistry rendering
+  // 6) L2 FxRegistry rendering (pure ctx handoff, never mutates sim FX objects)
   for (const fx of world.fx) {
-    fx.tilePx = TILE_PX;
-    fxReg.dispatch(ctx, fx, {});
+    fxReg.dispatch(ctx, fx, { tilePx: TILE_PX });
   }
 
   // 7) Drag selection rectangle

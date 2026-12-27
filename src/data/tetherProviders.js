@@ -3,7 +3,6 @@
 
 import { UNITS, ECON, TERRAIN_RULES } from '../config.js';
 import { forEachInRadius } from '../engine/spatial.js';
-import { visibleToPlayer } from '../sim/visibility.js';
 import { createTetherRegistry } from '../engine/tetherSystem.js';
 import {
   isRelayTurret,
@@ -15,6 +14,14 @@ import {
   isEngineer,
 } from './entityTraits.js';
 
+function isEntityVisible(world, e) {
+  if (!e || e.dead) return false;
+  if (typeof world?.isEntityVisible === 'function') return world.isEntityVisible(e);
+  if (world?.noFog || world?.spectating || world?.replaying || world?.allied?.(world.localSide, e.side)) return true;
+  if (!world?.fog || !world?.idx) return true;
+  return world.fog[world.idx(Math.floor(e.x), Math.floor(e.y))] >= (e.kind === 'building' ? 1 : 2);
+}
+
 export const RED_ALERT_TETHER_REGISTRY = createTetherRegistry({ maxTethers: 24 })
   // 1) Prism Tower relay conduits
   .registerProvider({
@@ -24,7 +31,7 @@ export const RED_ALERT_TETHER_REGISTRY = createTetherRegistry({ maxTethers: 24 }
       const out = [];
       const relays = [];
       for (const b of world.entities?.values?.() || []) {
-        if (b.dead || b.kind !== 'building' || !isRelayTurret(b) || !visibleToPlayer(world, b)) continue;
+        if (b.dead || b.kind !== 'building' || !isRelayTurret(b) || !isEntityVisible(world, b)) continue;
         const online = !b.poweredOff && !(b.stun > 0) && (!world.power?.[b.side]?.low || (b.overcharged || 0) > 0);
         if (online) relays.push(b);
       }
@@ -58,13 +65,13 @@ export const RED_ALERT_TETHER_REGISTRY = createTetherRegistry({ maxTethers: 24 }
       const repR = ECON.repair?.radius || 3.2;
       for (const bay of world.entities?.values?.() || []) {
         if (out.length >= remaining) break;
-        if (bay.dead || bay.kind !== 'building' || !isRepairBay(bay) || !visibleToPlayer(world, bay)) continue;
+        if (bay.dead || bay.kind !== 'building' || !isRepairBay(bay) || !isEntityVisible(world, bay)) continue;
         const online = !bay.poweredOff && !(bay.stun > 0) && (!world.power?.[bay.side]?.low || (bay.overcharged || 0) > 0);
         if (!online) continue;
         const cands = [];
         forEachInRadius(world, bay.x, bay.y, repR + 1.0, u => {
           if (u.dead || u.kind !== 'unit' || !world.allied(bay.side, u.side)) return;
-          if (!visibleToPlayer(world, u)) return;
+          if (!isEntityVisible(world, u)) return;
           const def = UNITS[u.type];
           if (!def || def.inf || def.fly || u.hp >= u.maxHp - 0.5) return;
           const d = Math.hypot(u.x - bay.x, u.y - bay.y);
@@ -94,11 +101,11 @@ export const RED_ALERT_TETHER_REGISTRY = createTetherRegistry({ maxTethers: 24 }
       const hospR = TERRAIN_RULES.hospital?.nearRadius || 6;
       for (const h of world.entities?.values?.() || []) {
         if (out.length >= remaining) break;
-        if (h.dead || h.kind !== 'building' || !isFieldHospital(h) || h.side === 'neutral' || !visibleToPlayer(world, h)) continue;
+        if (h.dead || h.kind !== 'building' || !isFieldHospital(h) || h.side === 'neutral' || !isEntityVisible(world, h)) continue;
         const cands = [];
         forEachInRadius(world, h.x, h.y, hospR + 1.0, u => {
           if (u.dead || u.kind !== 'unit' || !world.allied(h.side, u.side)) return;
-          if (!visibleToPlayer(world, u)) return;
+          if (!isEntityVisible(world, u)) return;
           if (!UNITS[u.type]?.inf || u.hp >= u.maxHp - 0.5) return;
           const d = Math.hypot(u.x - h.x, u.y - h.y);
           if (d <= hospR) cands.push({ u, d });
@@ -129,9 +136,9 @@ export const RED_ALERT_TETHER_REGISTRY = createTetherRegistry({ maxTethers: 24 }
         if (out.length >= remaining) break;
         if (u.dead || u.kind !== 'unit' || u.order?.type !== 'escort' || u.order.targetId == null) continue;
         if (!world.spectating && !world.replaying && !world.allied?.(world.localSide, u.side)) continue;
-        if (!visibleToPlayer(world, u)) continue;
+        if (!isEntityVisible(world, u)) continue;
         const vip = world.entities.get(u.order.targetId);
-        if (!vip || vip.dead || !visibleToPlayer(world, vip)) continue;
+        if (!vip || vip.dead || !isEntityVisible(world, vip)) continue;
         const d = Math.hypot(vip.x - u.x, vip.y - u.y);
         if (d > 16) continue;
         const isSel = !!(selection?.has?.(u.id) || selection?.has?.(vip.id));
@@ -160,10 +167,10 @@ export const RED_ALERT_TETHER_REGISTRY = createTetherRegistry({ maxTethers: 24 }
         if (u.dead || u.kind !== 'unit' || !isEngineer(u) || !u.order) continue;
         const ot = u.order.type;
         if (ot !== 'capture' && ot !== 'hijack' && ot !== 'fieldRepair') continue;
-        if (!visibleToPlayer(world, u)) continue;
+        if (!isEntityVisible(world, u)) continue;
         const tid = u.order.targetId ?? u.order.id;
         const tgt = tid != null ? world.entities.get(tid) : null;
-        if (!tgt || tgt.dead || !visibleToPlayer(world, tgt)) continue;
+        if (!tgt || tgt.dead || !isEntityVisible(world, tgt)) continue;
         const reach = (tgt.kind === 'building' ? Math.max(tgt.w || 2, tgt.h || 2) * 0.55 : 0.8) + 4.2;
         if (Math.hypot(tgt.x - u.x, tgt.y - u.y) > reach) continue;
         const color = ot === 'fieldRepair' ? 0x4effc8 : ot === 'hijack' ? 0xff6838 : 0xffd85e;
@@ -191,11 +198,11 @@ export const RED_ALERT_TETHER_REGISTRY = createTetherRegistry({ maxTethers: 24 }
         const hs = u.harvest?.state;
         const isUnloading = hs === 'unload' || hs === 'toRefinery' || u.order?.type === 'returnOre';
         if (!isUnloading) continue;
-        if (!visibleToPlayer(world, u)) continue;
+        if (!isEntityVisible(world, u)) continue;
         let bestRef = null, bestD = 3.85;
         forEachInRadius(world, u.x, u.y, 4.5, b => {
           if (b.dead || b.kind !== 'building' || !isRefinery(b) || b.side !== u.side) return;
-          if (!visibleToPlayer(world, b)) return;
+          if (!isEntityVisible(world, b)) return;
           const d = Math.hypot(b.x - u.x, b.y - u.y);
           if (d < bestD) { bestD = d; bestRef = b; }
         });

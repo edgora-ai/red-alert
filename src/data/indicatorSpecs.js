@@ -3,7 +3,6 @@
 
 import { UNITS, BUILDINGS, WEAPONS, ECON, HERO_SKILLS, TICK_RATE, TERRAIN_RULES } from '../config.js';
 import { forEachInRadius } from '../engine/spatial.js';
-import { visibleToPlayer } from '../sim/visibility.js';
 import { createIndicatorRegistry } from '../engine/indicatorSystem.js';
 import {
   isCommandHub,
@@ -14,6 +13,14 @@ import {
   isRelayTurret,
   RED_ALERT_CAPABILITIES,
 } from './entityTraits.js';
+
+function isEntityVisible(world, e) {
+  if (!e || e.dead) return false;
+  if (typeof world?.isEntityVisible === 'function') return world.isEntityVisible(e);
+  if (world?.noFog || world?.spectating || world?.replaying || world?.allied?.(world.localSide, e.side)) return true;
+  if (!world?.fog || !world?.idx) return true;
+  return world.fog[world.idx(Math.floor(e.x), Math.floor(e.y))] >= (e.kind === 'building' ? 1 : 2);
+}
 
 export function computeBattleDamageTrailSpec(e) {
   if (!e || e.dead || !(e.maxHp > 0)) return null;
@@ -130,13 +137,13 @@ export function computeFuelDepotHazardSpec(w, e) {
   if (!w || !e || e.dead || e.kind !== 'building') return null;
   if (!isExplosiveTrap(e)) return null;
   const def = BUILDINGS[e.type];
-  if (!visibleToPlayer(w, e)) return null;
+  if (!isEntityVisible(w, e)) return null;
   const blastR = def.blastRadius || 4.2;
   let foesInBlast = 0;
   forEachInRadius(w, e.x, e.y, blastR + 0.5, u => {
     if (u.dead || u.kind !== 'unit' || UNITS[u.type]?.fly) return;
     if (!w.hostile?.(w.localSide, u.side)) return;
-    if (!visibleToPlayer(w, u)) return;
+    if (!isEntityVisible(w, u)) return;
     if (Math.hypot(u.x - e.x, u.y - e.y) <= blastR) foesInBlast++;
   });
   const critical = (e._chainFuse || 0) > 0 || (e.maxHp > 0 && e.hp <= e.maxHp * 0.55);
@@ -168,7 +175,7 @@ export function computeHeroUltReadySpec(w, e) {
 export function computeGarrisonFortressSpec(w, e) {
   if (!w || !e || e.dead || e.kind !== 'building' || !isGarrisonBunker(e)) return null;
   if (e.side === 'neutral' || !(e.garrison?.length > 0)) return null;
-  if (!visibleToPlayer(w, e)) return null;
+  if (!isEntityVisible(w, e)) return null;
   const def = BUILDINGS[e.type];
   let maxRng = 5.5;
   for (const g of e.garrison) {

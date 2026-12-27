@@ -124,10 +124,14 @@ export function decodeReplayCode(code) {
     const m = parsed.meta && typeof parsed.meta === 'object' ? parsed.meta : {};
     const fallbackId = `rp_${Math.abs(Math.floor(parsed.config.seed))}_${Math.max(1, Math.floor(Number(parsed.endTick) || 1))}`;
     const cleanId = safeStr(parsed.id || fallbackId, 48).replace(/[^a-zA-Z0-9_-]/g, '_') || fallbackId;
+    const recAt = Number.isFinite(Number(parsed.recordedAt))
+      ? Number(parsed.recordedAt)
+      : (Number.isFinite(Number(parsed.createdAt)) ? Number(parsed.createdAt) : 0);
     return {
       v: REPLAY_VERSION,
       id: cleanId,
-      createdAt: Number.isFinite(Number(parsed.createdAt)) ? Number(parsed.createdAt) : 0,
+      recordedAt: recAt,
+      createdAt: recAt,
       endTick: Math.max(1, Math.floor(Number(parsed.endTick) || 1)),
       config: parsed.config,
       commands: parsed.commands.filter(c => Array.isArray(c) && typeof c[0] === 'number' && typeof c[1] === 'string' && c[2] && typeof c[2] === 'object'),
@@ -136,8 +140,12 @@ export function decodeReplayCode(code) {
         : [],
       meta: {
         label: safeStr(m.label || '战区对抗', 64) || '战区对抗',
+        modeKey: safeStr(m.modeKey || parsed.config.modeKey || 'classic', 24),
+        map: safeStr(m.map || parsed.config.map || 'standard', 24),
+        dailyDate: m.dailyDate ? safeStr(m.dailyDate, 24) : null,
         clock: /^\d{1,3}:\d{2}$/.test(String(m.clock || '')) ? String(m.clock) : '00:00',
         winner: typeof m.winner === 'string' ? safeStr(m.winner, 24) : null,
+        winReason: safeStr(m.winReason || '', 64),
         kills: Math.max(0, Math.floor(Number(m.kills) || 0)),
         lost: Math.max(0, Math.floor(Number(m.lost) || 0)),
         wave: Math.max(0, Math.floor(Number(m.wave) || 0)),
@@ -251,8 +259,8 @@ export function createReplayPlayer(replay) {
   if (!replay || replay.v !== REPLAY_VERSION || !replay.config) return null;
   const cfg = replay.config;
   const mode = GAME_MODES[cfg.modeKey] || GAME_MODES.classic;
-  const cmds = replay.commands || [];
-  const tkvs = replay.takeovers || [];
+  const cmds = clonePlain(replay.commands || []).sort((a, b) => a[0] - b[0]);
+  const tkvs = clonePlain(replay.takeovers || []).sort((a, b) => a[0] - b[0]);
 
   const buildFresh = () => {
     const match = createMatch({
@@ -299,7 +307,7 @@ export function createReplayPlayer(replay) {
   };
 
   const core = createReplayPlayerCore(
-    { ...replay, commands: cmds, endTick: Math.max(1, replay.endTick || 1) },
+    { ...replay, commands: cmds, endTick: replay.endTick || 0 },
     {
       createWorld: () => {
         match = buildFresh();
@@ -326,8 +334,7 @@ export function createReplayPlayer(replay) {
     },
     step() {
       if (this.isFinished()) return false;
-      core.step();
-      return true;
+      return core.step();
     },
     // 支持时间轴任意位置快进/回退跳转（回退时从 0 tick 极速重演至目标帧）
     seekToTick(targetTick) {
@@ -405,7 +412,7 @@ export function createReplayPlayer(replay) {
         world: w,
         side: targetSide,
         replayConfig: takeoverConfig,
-        priorCommands: clonePlain(cmds.slice(0, core.cursor)),
+        priorCommands: clonePlain(core.commands.slice(0, core.cursor)),
         priorTakeovers: nextTakeovers,
       };
     },

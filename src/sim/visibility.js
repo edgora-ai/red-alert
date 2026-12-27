@@ -1,5 +1,5 @@
 import { ECON, TERRAIN_RULES, UNITS } from '../config.js';
-import { sightRowsFor as rowsFor, computeVisionGrid } from '../engine/visibility.js';
+import { computeVisionGrid } from '../engine/visibility.js';
 import { entityOnHighGround } from './terrainOps.js';
 
 // V80 观战/录像按阵营纯只读视野判定（绝不改写 world.fog，100% 保持 FW1 回放确定性）
@@ -88,7 +88,7 @@ export function visibleToPlayer(world, entity) {
 }
 
 export function updateVisibility(world) {
-  const { fog, visionMask, w: width, h: height } = world;
+  const { fog, visionMask } = world;
   const me = world.localSide;
   if (world.spectating || world.noFog) {
     if (!world.fullVision) {
@@ -98,35 +98,7 @@ export function updateVisibility(world) {
     }
     return;
   }
-  visionMask.fill(0);
-  // V52 传说补给箱「全图卫星透视」临时揭开整张战区战争迷雾
-  const hasFullReveal = Object.entries(world.mapReveal || {}).some(([s, t]) => t > 0 && world.allied(me, s));
-  if (hasFullReveal) {
-    visionMask.fill(2);
-  }
-  const blizzardPenalty = (world.blizzardTicks || 0) > 0 ? 2 : 0;
-  for (const entity of world.entities.values()) {
-    if (entity.dead || !world.allied(me, entity.side)) continue;
-    const column = Math.floor(entity.x), row = Math.floor(entity.y);
-    const radius = Math.max(3, (entity.sight || 5) + (entityOnHighGround(world, entity) ? TERRAIN_RULES.highGround.sightBonus : 0) - blizzardPenalty);
-    for (const { offset, span } of rowsFor(radius)) {
-      const line = row + offset;
-      if (line < 0 || line >= height) continue;
-      const start = line * width;
-      visionMask.fill(2, start + Math.max(0, column - span), start + Math.min(width, column + span + 1));
-    }
-  }
-  // M5 卫星扫描临时视野：与友军视野共同写入 visionMask（自然驱动迷雾纹理与小地图）
-  for (const scan of world.scans ?? []) {
-    if (!world.allied(me, scan.side)) continue;
-    const column = Math.floor(scan.x), row = Math.floor(scan.y);
-    for (const { offset, span } of rowsFor(scan.r)) {
-      const line = row + offset;
-      if (line < 0 || line >= height) continue;
-      const start = line * width;
-      visionMask.fill(2, start + Math.max(0, column - span), start + Math.min(width, column + span + 1));
-    }
-  }
+  computeSideVisionGrid(world, me, visionMask);
   let changed = false;
   for (let tile = 0; tile < fog.length; tile++) {
     const next = visionMask[tile] || (fog[tile] ? 1 : 0);

@@ -1,6 +1,6 @@
 // L2 Reusable RTS Engine Core — Structured Tabbed Field Manual Renderer
-// Replaces monolithic 25KB wall-of-text help pages with clean, scannable interactive tabs.
-// Zero game-specific entity names.
+// Replaces monolithic wall-of-text help pages with clean, scannable interactive tabs.
+// Zero game-specific entity names; uses standard `hidden` & `aria-selected` plus `.active` classes.
 
 function escHtml(s) {
   return String(s ?? '')
@@ -17,7 +17,7 @@ function escHtml(s) {
 export function renderStructuredManualHtml(manual) {
   if (!manual || !Array.isArray(manual.tabs) || !manual.tabs.length) return '';
   const nav = manual.tabs.map((tab, i) =>
-    `<button type="button" class="help-tab-btn${i === 0 ? ' active' : ''}" data-help-tab="${escHtml(tab.id)}">${escHtml(tab.label)}</button>`
+    `<button type="button" class="help-tab-btn${i === 0 ? ' active' : ''}" role="tab" aria-selected="${i === 0 ? 'true' : 'false'}" data-help-tab="${escHtml(tab.id)}">${escHtml(tab.label)}</button>`
   ).join('');
 
   const panes = manual.tabs.map((tab, i) => {
@@ -28,7 +28,7 @@ export function renderStructuredManualHtml(manual) {
       }).join('');
       return `<div class="help-sec"><h4>${escHtml(g.heading)}</h4><ul>${rows}</ul></div>`;
     }).join('');
-    return `<div class="help-tab-pane${i === 0 ? ' active' : ''}" data-help-pane="${escHtml(tab.id)}">${groupsHtml}</div>`;
+    return `<div class="help-tab-pane${i === 0 ? ' active' : ''}" role="tabpanel" data-help-pane="${escHtml(tab.id)}"${i === 0 ? '' : ' hidden'}>${groupsHtml}</div>`;
   }).join('');
 
   const header = manual.title
@@ -40,20 +40,34 @@ export function renderStructuredManualHtml(manual) {
 
 /**
  * Attach delegated click handling for `.help-tab-btn` inside a container element.
+ * Returns an `unbind()` cleanup function.
  */
 export function bindManualTabs(container) {
-  if (!container || container._manualTabsBound) return;
-  container._manualTabsBound = true;
-  container.addEventListener('click', ev => {
+  if (!container) return () => {};
+  if (container._manualTabsUnbind) return container._manualTabsUnbind;
+  const onClick = ev => {
     const btn = ev.target?.closest?.('.help-tab-btn');
     if (!btn || !container.contains(btn)) return;
     const id = btn.dataset.helpTab;
     if (!id) return;
     for (const b of container.querySelectorAll('.help-tab-btn')) {
-      b.classList.toggle('active', b.dataset.helpTab === id);
+      const active = b.dataset.helpTab === id;
+      b.classList.toggle('active', active);
+      b.setAttribute?.('aria-selected', active ? 'true' : 'false');
     }
     for (const p of container.querySelectorAll('.help-tab-pane')) {
-      p.classList.toggle('active', p.dataset.helpPane === id);
+      const active = p.dataset.helpPane === id;
+      p.classList.toggle('active', active);
+      p.hidden = !active;
     }
-  });
+  };
+  container.addEventListener('click', onClick);
+  const unbind = () => {
+    container.removeEventListener('click', onClick);
+    delete container._manualTabsUnbind;
+    delete container._manualTabsBound;
+  };
+  container._manualTabsBound = true;
+  container._manualTabsUnbind = unbind;
+  return unbind;
 }
