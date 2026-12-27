@@ -310,4 +310,21 @@ export class PostFX {
     this.compMat.uniforms.time.value = timeSec;
     this.pass(this.compMat, null);
   }
+
+  dispose() {
+    for (const t of [this.rtScene, this.rtA, this.rtB, this.rtC, this.rtD]) t?.dispose?.();
+    this.rtScene = this.rtA = this.rtB = this.rtC = this.rtD = null;
+    if (this.quad) {
+      this.quadScene?.remove?.(this.quad);
+      this.quad.geometry?.dispose?.();
+      this.quad = null;
+    }
+    this.brightMat?.dispose?.();
+    this.blurMat?.dispose?.();
+    this.compMat?.dispose?.();
+    this.brightMat = this.blurMat = this.compMat = null;
+    this.quadScene = this.quadCam = null;
+    this.initialized = false;
+    this.enabled = false;
+  }
 }

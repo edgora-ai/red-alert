@@ -119,7 +119,7 @@ export function createReplayPlayerCore(replay, {
     if (tickWorld) tickWorld(world);
     else world.tick();
     onAfterTick?.(world);
-    return !world.winner && (world.tickCount < endTick || cmdIdx < cmds.length);
+    return true;
   }
 
   function seekToTick(targetTick, { onAfterTick = null } = {}) {
@@ -138,6 +138,7 @@ export function createReplayPlayerCore(replay, {
   return {
     replay,
     endTick,
+    get commands() { return cmds; },
     get world() { return world; },
     get cursor() { return cmdIdx; },
     reset,

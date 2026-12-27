@@ -837,6 +837,14 @@ export function startAmbience(snd) {
     rainDropGain: rainDrop.gain,
     waterBodyGain: waterBody.gain,
     waterFoamGain: waterFoam.gain,
+    sources: [wind.src, lfo, rainBody.src, rainDrop.src, waterBody.src, waterFoam.src],
+    nodes: [
+      wind.filter, wind.gain, lfoG,
+      rainBody.filter, rainBody.gain,
+      rainDrop.filter, rainDrop.gain,
+      waterBody.filter, waterBody.gain,
+      waterFoam.filter, waterFoam.gain,
+    ],
   };
 }
 

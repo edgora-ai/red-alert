@@ -1,39 +1,68 @@
 // L1 Reusable RTS Engine Core — Deterministic World State Checksum & Lockstep Turn Buffer
-// Zero game-specific AI/entity imports; games inject optional `onDisconnectTakeover` callback.
+// Zero game-specific literals, faction names, or AI imports; games inject optional hash/takeover hooks.
 
 export const LOCKSTEP_TICKS = 3;
 export const LOCKSTEP_LEAD = 2;
 export const HASH_INTERVAL_TURNS = 10;
 
-function fnvMix(h, v) {
-  h ^= (v | 0);
-  return Math.imul(h, 0x01000193) >>> 0;
+export function createFnvHasher(seed = 0x811c9dc5) {
+  let h = seed >>> 0;
+  const mixInt = n => {
+    const x = n | 0;
+    h ^= x & 0xff; h = Math.imul(h, 0x01000193);
+    h ^= (x >>> 8) & 0xff; h = Math.imul(h, 0x01000193);
+    h ^= (x >>> 16) & 0xff; h = Math.imul(h, 0x01000193);
+    h ^= (x >>> 24) & 0xff; h = Math.imul(h, 0x01000193);
+  };
+  const mixStr = s => {
+    const str = String(s ?? '');
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i) & 0xff;
+      h = Math.imul(h, 0x01000193);
+    }
+    h ^= 0xff;
+    h = Math.imul(h, 0x01000193);
+  };
+  const digest = () => (h >>> 0).toString(16).toUpperCase().padStart(8, '0');
+  return { mixInt, mixStr, digest };
 }
 
 /**
  * Deterministic 32-bit FNV-1a checksum across core simulation state.
+ * Works for arbitrary faction/side identifiers and supports game-specific extension hooks.
  */
-export function computeWorldHash(world) {
-  let h = 0x811c9dc5;
-  h = fnvMix(h, world.tickCount | 0);
-  h = fnvMix(h, world.nextId | 0);
+export function computeWorldHash(world, {
+  hashSideExtra = null,
+  hashWorldExtra = null,
+  hashEntityExtra = null,
+} = {}) {
+  const hasher = createFnvHasher();
+  const { mixInt, mixStr } = hasher;
+
+  mixInt(world.tickCount | 0);
+  mixStr(world.winner || '');
   const sides = world.sideIds || Object.keys(world.sides || {});
   for (const side of sides) {
-    h = fnvMix(h, Math.round((world.credits?.[side] || 0) * 10));
-    h = fnvMix(h, world.eliminated?.has?.(side) ? 1 : 0);
-    h = fnvMix(h, world.superCd?.[side] | 0);
+    mixStr(side);
+    mixInt(Math.round((world.credits?.[side] || 0) * 100));
+    mixInt(world.eliminated?.has?.(side) ? 1 : 0);
+    if (hashSideExtra) hashSideExtra(world, side, hasher);
   }
+  if (hashWorldExtra) hashWorldExtra(world, hasher);
+
   const ents = [...world.entities.values()].sort((a, b) => a.id - b.id);
-  h = fnvMix(h, ents.length);
+  mixInt(ents.length);
   for (const e of ents) {
     if (e.dead) continue;
-    h = fnvMix(h, e.id);
-    h = fnvMix(h, Math.round(e.x * 16));
-    h = fnvMix(h, Math.round(e.y * 16));
-    h = fnvMix(h, Math.round(e.hp * 4));
-    h = fnvMix(h, e.side === 'player' ? 1 : e.side === 'enemy' ? 2 : 3);
+    mixInt(e.id);
+    mixStr(e.side);
+    mixStr(e.type);
+    mixInt(Math.round(e.x * 1000));
+    mixInt(Math.round(e.y * 1000));
+    mixInt(Math.round(e.hp * 100));
+    if (hashEntityExtra) hashEntityExtra(e, hasher);
   }
-  return h.toString(16).padStart(8, '0').toUpperCase();
+  return hasher.digest();
 }
 
 function clonePlain(v) {
@@ -48,10 +77,12 @@ export function createLockstepCore(world, {
   sendTurn = null,
   onTakeover = null,
   onTick = null,
+  hashWorld = computeWorldHash,
   deferInitialFlush = false,
 } = {}) {
   const sideIds = world.sideIds || Object.keys(world.sides || {});
   const sideOrder = new Map(sideIds.map((s, i) => [s, i]));
+  const origIssue = typeof world.issueCommand === 'function' ? world.issueCommand.bind(world) : null;
   let pendingOutgoing = [];
   let applyingTurn = false;
   let nextSendTurn = LOCKSTEP_LEAD;
@@ -67,6 +98,7 @@ export function createLockstepCore(world, {
   }
 
   let unsub = null;
+  let patchedIssue = false;
   if (world.commands?.use) {
     unsub = world.commands.use((w, side, cmd, next) => {
       if (applyingTurn || side !== localSide) return next();
@@ -74,6 +106,14 @@ export function createLockstepCore(world, {
       pendingOutgoing.push(clonePlain(cmd));
       return true;
     }, { prepend: true });
+  } else if (origIssue) {
+    patchedIssue = true;
+    world.issueCommand = (side, cmd) => {
+      if (applyingTurn || side !== localSide) return origIssue(side, cmd);
+      if (world.winner || world.observing || !cmd) return false;
+      pendingOutgoing.push(clonePlain(cmd));
+      return true;
+    };
   }
 
   function flushTurnIfDue(currentTurn) {
@@ -94,7 +134,6 @@ export function createLockstepCore(world, {
 
   return {
     localSide,
-    destroy() { unsub?.(); unsub = null; },
     flushInitial() { flushTurnIfDue(0); },
     get currentTurn() { return Math.floor(world.tickCount / LOCKSTEP_TICKS); },
     get waiting() { return waitingTurn !== null; },
@@ -137,7 +176,8 @@ export function createLockstepCore(world, {
         applyingTurn = true;
         try {
           for (const [side, cmd] of ordered) {
-            world.issueCommand(side, cmd);
+            if (unsub || !patchedIssue) world.issueCommand(side, cmd);
+            else origIssue(side, cmd);
           }
         } finally {
           applyingTurn = false;
@@ -149,11 +189,22 @@ export function createLockstepCore(world, {
 
       const nextTurn = Math.floor(world.tickCount / LOCKSTEP_TICKS);
       if (world.tickCount % (LOCKSTEP_TICKS * HASH_INTERVAL_TURNS) === 0) {
-        lastHash = computeWorldHash(world);
+        lastHash = hashWorld(world);
         lastHashTick = world.tickCount;
       }
-      flushTurnIfDue(nextTurn);
       return { advanced: true, waiting: false, turn: nextTurn, hash: lastHash };
+    },
+
+    destroy() {
+      unsub?.();
+      unsub = null;
+      if (patchedIssue && origIssue) {
+        world.issueCommand = origIssue;
+        patchedIssue = false;
+      }
+      turns.clear();
+      pendingOutgoing = [];
+      waitingTurn = null;
     },
   };
 }

@@ -920,10 +920,19 @@ export class Sound {
 
   destroy() {
     this._stopActiveVoice();
-    for (const node of [this.windSrc, this.rainSrc, this.waterSrc, this.blizzardSrc, this.bedSrc, this.windLfo]) {
-      try { node?.stop?.(); node?.disconnect?.(); } catch (_) { /* ignore */ }
+    if (this.ambience) {
+      for (const src of this.ambience.sources || []) {
+        try { src?.stop?.(); src?.disconnect?.(); } catch (_) { /* ignore */ }
+      }
+      for (const node of this.ambience.nodes || []) {
+        try { node?.disconnect?.(); } catch (_) { /* ignore */ }
+      }
+      this.ambience = null;
     }
-    this.windSrc = this.rainSrc = this.waterSrc = this.blizzardSrc = this.bedSrc = this.windLfo = null;
+    if (this.ctx) {
+      try { this.ctx.close?.(); } catch (_) { /* ignore */ }
+      this.ctx = null;
+    }
     this._activeSfx = 0;
   }
 

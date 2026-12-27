@@ -2,8 +2,7 @@
 // Plugs all 12 Red Alert HUD alerts into L2 `src/engine/alertRegistry.js` using capability traits.
 
 import { BUILDINGS, TICK_RATE } from '../config.js';
-import { visibleToPlayer } from '../sim/visibility.js';
-import { getDoctrineProtocol } from '../sim/doctrines.js';
+import { getDoctrineProtocol } from './doctrineProtocols.js';
 import { EN_ITEMS } from '../i18nCatalog.js';
 import { createAlertRegistry } from '../engine/alertRegistry.js';
 import {
@@ -13,6 +12,14 @@ import {
   isVehicleProducer,
   isHeavyAir,
 } from './entityTraits.js';
+
+function isEntityVisible(world, e) {
+  if (!e || e.dead) return false;
+  if (typeof world?.isEntityVisible === 'function') return world.isEntityVisible(e);
+  if (world?.noFog || world?.spectating || world?.replaying || world?.allied?.(world.localSide, e.side)) return true;
+  if (!world?.fog || !world?.idx) return true;
+  return world.fog[world.idx(Math.floor(e.x), Math.floor(e.y))] >= (e.kind === 'building' ? 1 : 2);
+}
 
 const strikeRem = st => Math.max(0, st?.t ?? st?.delay ?? st?.ttl ?? 0);
 
@@ -59,7 +66,7 @@ export const RED_ALERT_ALERT_REGISTRY = createAlertRegistry({ maxSlots: 3 })
       for (const u of world.entities.values()) {
         if (u.dead || u.kind !== 'unit' || !world.hostile(me, u.side)) continue;
         if (!isHeavyAir(u) || u.type === 'gunship') continue;
-        if (!visibleToPlayer(world, u)) continue;
+        if (!isEntityVisible(world, u)) continue;
         const isCarrier = u.type === 'carrier';
         return {
           kind: 'airThreat',

@@ -10,6 +10,7 @@ import {
   exportCommanderProfile, importCommanderProfile,
 } from '../progression.js';
 import { escapeHtml } from '../render/html.js';
+import { copyToClipboard } from '../platform/runtime.js';
 import { portraitSvg } from '../render/drama.js';
 import { dict, getLang, isEn, refreshHelpManual } from '../i18n.js';
 import {
@@ -34,13 +35,12 @@ export function createCareerController(app) {
     }
     if (!el) return;
     el.className = `campaign-dossier tone-${summary.tone}`;
-    const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     const rosterHtml = summary.veterans.length
       ? `<div class="cd-roster">${summary.veterans.map(v => `
         <div class="cd-vet">
           <span class="cd-vet-ico">${portraitSvg(v.portrait)}</span>
           <div class="cd-vet-info">
-            <strong>${esc(v.callsign)}</strong>
+            <strong>${escapeHtml(v.callsign)}</strong>
             <small>Lv${v.level} · ${en ? `${v.kills} Kills · Tour #${v.tours}` : `${v.kills} 击杀 · 第${v.tours}次出征`}</small>
           </div>
         </div>`).join('')}</div>`
@@ -242,7 +242,7 @@ export function createCareerController(app) {
     const inp = document.getElementById('profileCodeInput');
     const msg = document.getElementById('profileBackupMsg');
     if (inp) { inp.value = code; inp.select?.(); }
-    try { await navigator.clipboard?.writeText?.(code); } catch { /* ignore */ }
+    await copyToClipboard(code);
     if (msg) msg.textContent = isEn() ? `✓ Backup code copied (${code.length} chars) — save it safely!` : `✓ 档案备份码已复制（${code.length} 字符），请妥善保存！`;
     app.sound?.play?.({ type: 'select' });
   });

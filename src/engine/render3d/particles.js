@@ -3,10 +3,25 @@
 
 import * as THREE from '../../../vendor/three.module.min.js';
 
-function circleTex(soft = 0.5) {
+function fallbackTex() {
+  const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeCanvas(w, h) {
+  if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const x = c.getContext('2d');
+  c.width = w;
+  c.height = h;
+  const x = c.getContext?.('2d');
+  return x ? { c, x } : null;
+}
+
+function circleTex(soft = 0.5) {
+  const ctx = makeCanvas(64, 64);
+  if (!ctx) return fallbackTex();
+  const { c, x } = ctx;
   const g = x.createRadialGradient(32, 32, 0, 32, 32, 26);
   g.addColorStop(0, 'rgba(255,255,255,1)');
   g.addColorStop(soft, 'rgba(255,255,255,0.62)');
@@ -21,9 +36,9 @@ function circleTex(soft = 0.5) {
 // 有机翻滚烟团贴图：多瓣交叠体积云廓 + 顶部受光微亮 / 底部自阴影，告别塑料圆点烟雾
 function smokeCloudTex() {
   const S = 128;
-  const c = document.createElement('canvas');
-  c.width = c.height = S;
-  const x = c.getContext('2d');
+  const ctx = makeCanvas(S, S);
+  if (!ctx) return fallbackTex();
+  const { c, x } = ctx;
   const lobes = [
     [64, 62, 34, 0.72, 245],
     [48, 56, 26, 0.58, 255],
@@ -61,9 +76,9 @@ function smokeCloudTex() {
 // 锐利星芒火花贴图：炽热白芯 + 十字衍射星芒 + 菱形外晕（跳弹/电弧/矿石反光/爆炸弹片专属）
 function sparkStarTex() {
   const S = 64;
-  const c = document.createElement('canvas');
-  c.width = c.height = S;
-  const x = c.getContext('2d');
+  const ctx = makeCanvas(S, S);
+  if (!ctx) return fallbackTex();
+  const { c, x } = ctx;
   x.translate(32, 32);
   // 紧致辉光核
   const halo = x.createRadialGradient(0, 0, 0, 0, 0, 22);
@@ -95,9 +110,9 @@ function sparkStarTex() {
 // 柔边羽化冲击波环贴图：锐利高亮前沿 + 向内渐隐气流尾迹 + 微弱放射能量纹（彻底告别硬边几何甜甜圈）
 function shockwaveTex() {
   const S = 128;
-  const c = document.createElement('canvas');
-  c.width = c.height = S;
-  const x = c.getContext('2d');
+  const ctx = makeCanvas(S, S);
+  if (!ctx) return fallbackTex();
+  const { c, x } = ctx;
   const g = x.createRadialGradient(64, 64, 28, 64, 64, 62);
   g.addColorStop(0, 'rgba(255,255,255,0)');
   g.addColorStop(0.45, 'rgba(255,255,255,0.06)');
@@ -124,9 +139,9 @@ function shockwaveTex() {
 }
 
 function scorchTex() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const x = c.getContext('2d');
+  const ctx = makeCanvas(128, 128);
+  if (!ctx) return fallbackTex();
+  const { c, x } = ctx;
   const g = x.createRadialGradient(64, 64, 6, 64, 64, 60);
   g.addColorStop(0, 'rgba(6,5,4,0.90)');
   g.addColorStop(0.45, 'rgba(12,9,6,0.62)');
@@ -148,9 +163,9 @@ function scorchTex() {
 // 程序生成爆炸序列帧图集：10 帧电影级火球翻滚（刺目白核 → 炽橙湍流 → 深红暗烟消散）
 function explosionAtlas() {
   const FR = 10, S = 160;
-  const cv = document.createElement('canvas');
-  cv.width = S * FR; cv.height = S;
-  const c = cv.getContext('2d');
+  const ctx = makeCanvas(S * FR, S);
+  if (!ctx) return fallbackTex();
+  const { c: cv, x: c } = ctx;
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let f = 0; f < FR; f++) {
@@ -248,16 +263,27 @@ class Layer {
       },
       transparent: true, depthWrite: false, blending,
     });
+    this.scene = scene;
+    this.map = map;
     this.points = new THREE.Points(geo, this.mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = renderOrder;
     scene.add(this.points);
+  }
+
+  dispose() {
+    this.scene?.remove?.(this.points);
+    this.geo?.dispose?.();
+    this.mat?.dispose?.();
+    this.map?.dispose?.();
+    this.parts.length = 0;
   }
 }
 
 export class Particles {
   // budget：粒子总预算系数（?lowfx 弱机降档），环境粒子（尘/烟迹/烟囱）按比例抽稀
   constructor(scene, budget = 1) {
+    this.scene = scene;
     this.budget = budget;
     this.dyn = 1; // 运行时动态降档系数（帧率自适应，setBudgetFactor 驱动）
     this.add = new Layer(scene, Math.max(400, Math.round(2200 * budget)), THREE.AdditiveBlending, circleTex(0.35), 8);
@@ -713,5 +739,35 @@ export class Particles {
       if ((d.ttl -= dt) <= 0) { d.m.visible = false; continue; }
       if (d.ttl < 8) d.m.material.opacity = 0.85 * d.ttl / 8;
     }
+  }
+
+  dispose() {
+    for (const layer of this.layers || []) layer?.dispose?.();
+    this.layers = [];
+    for (const d of this.decals || []) {
+      this.scene?.remove?.(d.m);
+      d.m?.geometry?.dispose?.();
+      d.m?.material?.dispose?.();
+    }
+    this.decals = [];
+    this.decalTex?.dispose?.();
+    this.decalTex = null;
+    for (const r of this.rings || []) {
+      this.scene?.remove?.(r.m);
+      r.m?.geometry?.dispose?.();
+      r.m?.material?.dispose?.();
+    }
+    this.rings = [];
+    this.ringTex?.dispose?.();
+    this.ringTex = null;
+    for (const s of this.sprites || []) {
+      this.scene?.remove?.(s.m);
+      s.m?.material?.dispose?.();
+    }
+    this.sprites = [];
+    for (const geo of this.frames || []) geo?.dispose?.();
+    this.frames = [];
+    this.atlas?.dispose?.();
+    this.atlas = null;
   }
 }

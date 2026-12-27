@@ -32,7 +32,7 @@ L0  Platform & Network Transport Layer     src/platform/{storage,runtime,index}.
 | `src/platform/storage.js` | `createStorageAdapter` | L0 single-gateway KV persistence adapter (Web / Tauri / Electron / Headless; zero raw `localStorage` elsewhere) |
 | `src/platform/runtime.js` | `QUALITY_PRESETS`, `detectPlatform`, `resolveQualityTier`, `createSettingsStore`, `toggleFullscreen`, `copyToClipboard` | L0 runtime hardware tiering, settings store, fullscreen & clipboard helpers |
 | `src/net/{lanClient,p2pClient}.js` | `LanClient`, `P2pClient` | Pure L0/L1 WebSocket & WebRTC lockstep multiplayer transport (0 Red Alert / i18n imports) |
-| `src/engine/render3d/{decalBatch,meshOptimizer,postfx,particles}.js` | `GroundDecalBatch`, `optimizeModel`, `PostFX`, `Particles` | Pure L2 Three.js 3D rendering toolkit (GPU instanced decals, geometry merge, bloom/shockwave post-FX, 3-layer particle pools) |
+| `src/engine/render3d/{decalBatch,meshOptimizer,postfx,particles}.js` | `GroundDecalBatch`, `optimizeStaticMeshes`, `PostFX`, `Particles` | Pure L2 Three.js 3D rendering toolkit (GPU instanced decals, geometry merge, bloom/shockwave post-FX, 3-layer particle pools + full `dispose()`) |
 | `src/engine/prng.js` | `mulberry32`, `dist`, `dist2`, `clamp`, `lerp`, `angleDiff` | Pure seeded deterministic PRNG & vector math |
 | `src/engine/gameLoop.js` | `createFixedStepAccumulator` | Pure fixed-timestep simulation accumulator decoupled from render frame rate |
 | `src/engine/replayCore.js` | `createReplayRecorder`, `createReplayPlayerCore`, `encodeBase64Url` | Pure deterministic command replay recorder, player & random-access seek |

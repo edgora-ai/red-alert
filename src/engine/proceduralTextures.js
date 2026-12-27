@@ -83,7 +83,6 @@ export function moltenTexture() {
 }
 
 export function bridgeDeckTexture() {
- if (typeof document === 'undefined') return null;
   if (typeof document === 'undefined') return null;
   const cv = document.createElement('canvas');
   cv.width = 256; cv.height = 512;

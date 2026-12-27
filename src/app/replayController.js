@@ -1,6 +1,7 @@
 // L4 App Shell — Deterministic Replay Playback, Highlight Scrubbing, Rewind Takeover & Battle Poster Export
 
 import { TICK_RATE } from '../config.js';
+import { copyToClipboard } from '../platform/runtime.js';
 import { CAMPAIGN_MISSIONS } from '../sim/campaign.js';
 import {
   attachReplayRecorder, createReplayPlayer, encodeReplayCode, decodeReplayCode,
@@ -46,9 +47,15 @@ export function createReplayController(app) {
       game.world = app.world;
       app.renderer?.setWorld(app.world);
       app.minimap?.setWorld(app.world);
-      if (app.input) app.input.world = app.world;
+      if (app.input) {
+        app.input.world = app.world;
+        app.input.clearTabPool?.();
+      }
       if (app.ui) app.ui.setWorld ? app.ui.setWorld(app.world) : (app.ui.world = app.world);
       if (app.onboarding) app.onboarding.world = app.world;
+      app.drama?.reset?.();
+      game.selection.clear();
+      app.stepper?.reset?.();
       if (window.__dbg) {
         window.__dbg.world = app.world;
         window.__dbg.match = app.match;
@@ -84,7 +91,7 @@ export function createReplayController(app) {
   async function copyReplayShareCode(replay, feedbackEl = null) {
     const code = encodeReplayCode(replay);
     if (!code) return false;
-    try { await navigator.clipboard?.writeText?.(code); } catch { /* 无剪贴板权限兜底 */ }
+    await copyToClipboard(code);
     const msg = isEn() ? `✓ Copied replay code (${code.length} chars)` : `✓ 已复制录像分享码（${code.length} 字符）`;
     if (feedbackEl) feedbackEl.textContent = msg;
     if (app.world) app.world.messages.push({ side: 'player', text: msg, ttl: 150 });

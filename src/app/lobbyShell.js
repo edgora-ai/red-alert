@@ -8,6 +8,7 @@ import { parseMutatorsParam, formatMutatorIcons, buildSeedShareQuery } from '../
 import { setupLobby, describeSeats } from '../render/lobby.js';
 import { describeMode } from '../render/ui.js';
 import { toggleFullscreen } from '../platform.js';
+import { copyToClipboard } from '../platform/runtime.js';
 import { dict, getLang, isEn } from '../i18n.js';
 import { loadLobbyPrefs } from '../lobbyPrefs.js';
 
@@ -201,8 +202,8 @@ export function createLobbyShell(app) {
       }
     }
     const computers = lobby.seats.filter(seat => seat.role === 'ai');
-    const mixed = computers.some(seat => seat.difficulty !== computers[0].difficulty);
-    const difficulty = computers[0].difficulty;
+    const mixed = computers.length > 1 && computers.some(seat => seat.difficulty !== computers[0].difficulty);
+    const difficulty = computers[0]?.difficulty || 'normal';
     const humanSeat = lobby.seats.find(seat => seat.role === 'human') ?? lobby.seats[0];
     const faction = humanSeat?.faction === 'enemy' ? 'enemy' : 'player';
     startEl.classList.toggle('faction-enemy', faction === 'enemy');
@@ -315,7 +316,7 @@ export function createLobbyShell(app) {
         seed: chosenSeed, mutators: mutCur, doctrine: selectedDoctrine, faction: facCur,
       });
       const url = `${location.origin}${location.pathname}${query}`;
-      try { await navigator.clipboard?.writeText?.(url); } catch { /* ignore */ }
+      await copyToClipboard(url);
       copySeedBtn.textContent = isEn() ? `✓ COPIED (#${chosenSeed})` : `✓ 已复制 (#${chosenSeed})`;
       app.sound?.play?.({ type: 'select' });
       setTimeout(() => { copySeedBtn.textContent = dict().copySeedBtn; }, 2200);

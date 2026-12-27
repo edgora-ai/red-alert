@@ -365,9 +365,10 @@ function createDunePipeline() {
           if (--w.fx[i].ttl <= 0) w.fx.splice(i, 1);
         }
         if (w.tickCount % 3 === 0) {
-          w.fog = computeVisionGrid(w, w.localSide, {
-            prevFog: w.fog,
-            getSight: e => e.sight || 6,
+          computeVisionGrid(w, w.localSide, {
+            out: w.fog,
+            preserveExplored: true,
+            sightRadiusFn: (_world, e) => e.sight || 6,
           });
         }
         for (const side of w.sideIds) {
@@ -408,7 +409,6 @@ export class DuneWorld {
     this.localSide = localSide;
     this.credits = { atreides: 450, harkonnen: 450 };
     this.eliminated = new Set();
-    this.superCd = { atreides: 0, harkonnen: 0 };
     this.stats = {
       atreides: { kills: 0, lost: 0, harvested: 0 },
       harkonnen: { kills: 0, lost: 0, harvested: 0 },
@@ -503,7 +503,11 @@ export class DuneWorld {
     for (const u of this.entities.values()) {
       if (u.kind === 'unit' && DUNE_CAPABILITIES.hasRole(u, 'gatherer')) u.order = { type: 'harvest' };
     }
-    this.fog = computeVisionGrid(this, this.localSide, { getSight: e => e.sight || 6 });
+    computeVisionGrid(this, this.localSide, {
+      out: this.fog,
+      preserveExplored: true,
+      sightRadiusFn: (_world, e) => e.sight || 6,
+    });
   }
 
   findNearestSpice(x, y) {

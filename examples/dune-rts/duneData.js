@@ -186,37 +186,37 @@ export function createDuneAlertRegistry() {
 export function createDuneFxRegistry() {
   return createFxRegistry({
     shot: {
-      update: (ctx, fx) => {
+      update: (ctx, fx, { tilePx = 22 } = {}) => {
         ctx.save();
         ctx.strokeStyle = fx.color || '#38bdf8';
         ctx.lineWidth = fx.width || 2;
         ctx.globalAlpha = Math.max(0, fx.ttl / fx.max);
         ctx.beginPath();
-        ctx.moveTo(fx.x1 * fx.tilePx, fx.y1 * fx.tilePx);
-        ctx.lineTo(fx.x2 * fx.tilePx, fx.y2 * fx.tilePx);
+        ctx.moveTo(fx.x1 * tilePx, fx.y1 * tilePx);
+        ctx.lineTo(fx.x2 * tilePx, fx.y2 * tilePx);
         ctx.stroke();
         ctx.restore();
       },
     },
     sonicRing: {
-      update: (ctx, fx) => {
+      update: (ctx, fx, { tilePx = 22 } = {}) => {
         const k = 1 - fx.ttl / fx.max;
         ctx.save();
         ctx.strokeStyle = fx.color || '#38bdf8';
         ctx.lineWidth = 3 * (1 - k * 0.6);
         ctx.globalAlpha = Math.max(0, (fx.ttl / fx.max) * 0.9);
         ctx.beginPath();
-        ctx.arc(fx.x * fx.tilePx, fx.y * fx.tilePx, (0.4 + k * (fx.r || 2.0)) * fx.tilePx, 0, Math.PI * 2);
+        ctx.arc(fx.x * tilePx, fx.y * tilePx, (0.4 + k * (fx.r || 2.0)) * tilePx, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       },
     },
     wormBreach: {
-      update: (ctx, fx) => {
+      update: (ctx, fx, { tilePx = 22 } = {}) => {
         const k = 1 - fx.ttl / fx.max;
-        const cx = fx.x * fx.tilePx;
-        const cy = fx.y * fx.tilePx;
-        const maxR = (fx.r || 3.2) * fx.tilePx;
+        const cx = fx.x * tilePx;
+        const cy = fx.y * tilePx;
+        const maxR = (fx.r || 3.2) * tilePx;
         ctx.save();
         ctx.globalAlpha = Math.max(0, fx.ttl / fx.max);
         const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, maxR * (0.4 + k * 0.7));
