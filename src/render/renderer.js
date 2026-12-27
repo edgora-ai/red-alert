@@ -71,12 +71,9 @@ export class Renderer {
     this.headlightGeo = new THREE.PlaneGeometry(1.95, 1.15);
     this.searchlightGeo = new THREE.PlaneGeometry(3.4, 1.55);
     this.reticleTex = reticleTexture();
-    this.scorchPool = [];
-    this.scorchCursor = 0;
-    this.moltenPool = [];
-    this.moltenCursor = 0;
-    this.trackPool = [];
-    this.trackCursor = 0;
+    this.scorchBatch = null;
+    this.moltenBatch = null;
+    this.trackBatch = null;
     this.ambientT = 0;
     this.iconCache = new Map();
     this.assetsReady = Promise.all([
@@ -746,20 +743,13 @@ export class Renderer {
       this._livingIconTexCache.clear();
     }
     this._livingWinCelebrated = false;
-    // 回收弹坑/熔岩/履带池，避免换局后着色器仍采样旧局已释放的 uFogMap
-    for (const pool of [this.scorchPool, this.moltenPool, this.trackPool]) {
-      if (!pool) continue;
-      for (const m of pool) {
-        if (!m) continue;
-        this.scene.remove(m);
-        m.geometry?.dispose();
-        m.material?.dispose();
-      }
-      pool.length = 0;
-    }
-    this.scorchCursor = 0;
-    this.moltenCursor = 0;
-    this.trackCursor = 0;
+    // 回收 GPU InstancedMesh 弹坑/熔岩/履带合批，避免换局后着色器仍采样旧局已释放的 uFogMap
+    this.scorchBatch?.dispose();
+    this.scorchBatch = null;
+    this.moltenBatch?.dispose();
+    this.moltenBatch = null;
+    this.trackBatch?.dispose();
+    this.trackBatch = null;
     this.ambientT = 0;
     if (this.ghostRoot) {
       this.ghostRoot.visible = false;
@@ -1146,6 +1136,12 @@ export class Renderer {
       for (const rt of Object.values(this._envCache)) rt?.dispose?.();
       this._envCache = {};
     }
+    this.scorchBatch?.dispose();
+    this.scorchBatch = null;
+    this.moltenBatch?.dispose();
+    this.moltenBatch = null;
+    this.trackBatch?.dispose();
+    this.trackBatch = null;
     this.geoPool?.dispose?.();
     if (this.iconR) {
       try { this.iconR.forceContextLoss?.(); this.iconR.dispose?.(); } catch (_) { /* noop */ }

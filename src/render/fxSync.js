@@ -10,6 +10,7 @@ import { getWeaponVfx, createProjectilePool, updateProjectileVisual, buildSignat
 import { PAINT_HEX } from '../sim/roster.js';
 import { locText } from '../i18n.js';
 import { applyWorldFog } from './terrain.js';
+import { GroundDecalBatch } from './decalBatch.js';
 import { handlePowerAndSuperFx } from "./fxPowersAndSupers.js";
 
 export function ensureHitGlowTex(ren) {
@@ -1113,13 +1114,9 @@ export function syncFx(ren) {
   for (const a of ren.stunArcs ?? []) {
     if (a.ttl > 0 && !frozen && (a.ttl -= ren.frameDt) <= 0) a.line.visible = false;
   }
-  // 冷却熔岩弹坑贴花平滑降温（白热 → 橙红 → 熄灭；暂停时冻结）
-  for (const m of ren.moltenPool ?? []) {
-    if (!m || !m.visible) continue;
-    if (!frozen) m.userData.ttl -= ren.frameDt;
-    if (m.userData.ttl <= 0) { m.visible = false; continue; }
-    const k = m.userData.ttl / m.userData.max;
-    m.material.opacity = Math.min(0.95, Math.pow(k, 1.35) * 0.96);
+  // 冷却熔岩弹坑贴花平滑降温（白热 → 橙红 → 熄灭；暂停时冻结；GPU InstancedMesh 1 draw call）
+  if (!frozen && ren.moltenBatch) {
+    ren.moltenBatch.updateCooling(ren.frameDt ?? 0.016);
   }
   // PR #11：3D 物理反弹弹片 + 空中马赫电磁环 + 建筑延迟连环殉爆
   if (!frozen) {
@@ -1149,81 +1146,76 @@ export function syncFx(ren) {
 // 换绑新世界（开局重开所选地图）：重建地形层、清空实体网格与弹道/拖尾状态
 
 export function spawnScorch(ren, x, y, radius = 1.2, hot = true) {
-  if (!ren.scorchTex || !ren.scorchPool) return;
+  if (!ren.scorchTex) return;
   const baseY = ren.terrainField ? ren.terrainField.heightAt(x, y) : 0;
-  let m = ren.scorchPool[ren.scorchCursor];
-  if (!m) {
-    const mat = new THREE.MeshBasicMaterial({
-      map: ren.scorchTex, transparent: true, opacity: 0.84, depthWrite: false,
+  if (!ren.scorchBatch) {
+    ren.scorchBatch = new GroundDecalBatch(ren.scene, {
+      capacity: 44,
+      map: ren.scorchTex,
+      width: 1,
+      height: 1,
+      opacity: 0.84,
+      renderOrder: 2,
+      fogUniforms: ren.worldFog?.uniforms || null,
     });
-    if (ren.worldFog) applyWorldFog(mat, ren.worldFog.uniforms);
-    m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
-    m.rotation.x = -Math.PI / 2;
-    m.renderOrder = 2;
-    ren.scene.add(m);
-    ren.scorchPool[ren.scorchCursor] = m;
   }
   const rot = Math.random() * Math.PI * 2;
-  ren.scorchCursor = (ren.scorchCursor + 1) % 44;
-  m.position.set(x, baseY + 0.024, y);
-  m.rotation.z = rot;
-  m.scale.setScalar(radius);
-  m.visible = true;
+  ren.scorchBatch.stamp({
+    x, y: baseY + 0.024, z: y,
+    rotY: rot, sx: radius, sz: radius, alpha: 1.0,
+  });
 
-  if (hot && ren.moltenTex && ren.moltenPool) {
-    let glow = ren.moltenPool[ren.moltenCursor];
-    if (!glow) {
-      const gMat = new THREE.MeshBasicMaterial({
-        map: ren.moltenTex, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false,
+  if (hot && ren.moltenTex) {
+    if (!ren.moltenBatch) {
+      ren.moltenBatch = new GroundDecalBatch(ren.scene, {
+        capacity: 24,
+        map: ren.moltenTex,
+        width: 1,
+        height: 1,
+        opacity: 1.0,
+        blending: THREE.AdditiveBlending,
+        renderOrder: 3,
+        fogUniforms: ren.worldFog?.uniforms || null,
       });
-      if (ren.worldFog) applyWorldFog(gMat, ren.worldFog.uniforms);
-      glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), gMat);
-      glow.rotation.x = -Math.PI / 2;
-      glow.renderOrder = 3;
-      ren.scene.add(glow);
-      ren.moltenPool[ren.moltenCursor] = glow;
     }
-    ren.moltenCursor = (ren.moltenCursor + 1) % 24;
-    glow.position.set(x, baseY + 0.032, y);
-    glow.rotation.z = rot;
-    glow.scale.setScalar(radius * 0.78);
-    glow.userData.max = 4.2;
-    glow.userData.ttl = 4.2;
-    glow.material.opacity = 0.95;
-    glow.visible = true;
+    ren.moltenBatch.stamp({
+      x, y: baseY + 0.032, z: y,
+      rotY: rot, sx: radius * 0.78, sz: radius * 0.78,
+      alpha: 0.95, ttl: 4.2, maxTtl: 4.2,
+    });
   }
 }
 
-// PR #27 地形自适应持久装甲车辙 / 机甲脚印 / 战损漏油渍（环形池 240 枚 + 45 秒自然风化淡出）
+// PR #27 地形自适应持久装甲车辙 / 机甲脚印 / 战损漏油渍（GPU InstancedMesh 环形池 240 枚 = 仅 1 draw call + 45 秒自然风化淡出）
 export function stampTrack(ren, x, y, dir, scale = 0.85, opts = null) {
-  if (!ren.trackTex || !ren.trackPool) return;
+  if (!ren.trackTex) return;
   const baseY = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(x, y)) : 0;
   const tile = ren.world?.tileAt(Math.floor(x), Math.floor(y)) ?? T.GRASS;
   const st = trackStyleForTile(tile, ren.world?.mapType, ren.scenic?.weather);
-  let m = ren.trackPool[ren.trackCursor];
-  if (!m) {
-    const mat = new THREE.MeshBasicMaterial({
-      map: ren.trackTex, color: st.tint, transparent: true, opacity: st.opacity, depthWrite: false,
+  if (!ren.trackBatch) {
+    ren.trackBatch = new GroundDecalBatch(ren.scene, {
+      capacity: 240,
+      map: ren.trackTex,
+      width: 0.96,
+      height: 0.78,
+      opacity: 1.0,
+      renderOrder: 1,
+      fogUniforms: ren.worldFog?.uniforms || null,
+      useColor: true,
     });
-    if (ren.worldFog) applyWorldFog(mat, ren.worldFog.uniforms);
-    m = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.78), mat);
-    m.rotation.x = -Math.PI / 2;
-    m.renderOrder = 1;
-    ren.scene.add(m);
-    ren.trackPool[ren.trackCursor] = m;
   }
-  ren.trackCursor = (ren.trackCursor + 1) % 240;
   const isOil = !!opts?.oil;
   const isMech = !!opts?.mech;
-  m.material.color.setHex(isOil ? 0x101318 : isMech ? 0x1e1a16 : st.tint);
+  const tintHex = isOil ? 0x101318 : isMech ? 0x1e1a16 : st.tint;
   const baseOp = isOil ? 0.68 : opts?.sharp ? Math.min(0.84, st.opacity + 0.16) : st.opacity;
-  m.material.opacity = baseOp;
-  m.userData.baseOp = baseOp;
-  m.userData.age = 0;
-  m.position.set(x, baseY + 0.018, y);
-  m.rotation.z = -dir;
-  m.scale.set(isMech ? scale * 0.82 : scale, isOil ? scale * 0.72 : scale, 1);
-  m.visible = true;
+  ren.trackBatch.stamp({
+    x, y: baseY + 0.018, z: y,
+    rotY: -dir,
+    sx: isMech ? scale * 0.82 : scale,
+    sz: isOil ? scale * 0.72 : scale,
+    alpha: baseOp,
+    tintHex,
+  });
 }
 
 // 生态动态环境微粒：阳光微尘/峡谷火星 + 矿晶偶发闪光 + 河谷晨雾轻缕（严守战争迷雾，零透视）

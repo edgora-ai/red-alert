@@ -86,16 +86,7 @@ export function createRenderPipeline() {
         );
         r.casings?.update(r.animDt);
         r.waterRipples?.update(r.animDt);
-        if (r.animDt > 0 && r.trackPool?.length) {
-          for (const tm of r.trackPool) {
-            if (!tm || !tm.visible) continue;
-            tm.userData.age = (tm.userData.age || 0) + r.animDt;
-            if (tm.userData.age > 45) tm.visible = false;
-            else if (tm.userData.age > 28) {
-              tm.material.opacity = (tm.userData.baseOp ?? 0.6) * Math.max(0.12, 1 - (tm.userData.age - 28) / 19);
-            }
-          }
-        }
+        r.trackBatch?.updateAging(r.animDt);
         r.particles.update(r.animDt);
       },
     },

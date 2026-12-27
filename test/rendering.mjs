@@ -401,31 +401,36 @@ test('PR7 三批次粒子反弹物理、冷却熔岩弹坑、履带压痕与氛�
     assert.equal(parts.decals.filter(d => d.m.visible).length, 0, '水面爆炸不应留下焦土');
     assert.equal(parts.rings.filter(r => r.m.visible).length, 2, '水面爆炸应激起双层扩散涟漪');
 
-    // 2) 冷却熔岩弹坑、装甲履带压痕及换局 GPU 回收
+    // 2) GPU InstancedMesh 冷却熔岩弹坑、装甲履带压痕合批及换局 GPU 回收
     const renderer = fixture();
     renderer.scorchTex = new THREE.Texture();
     renderer.moltenTex = new THREE.Texture();
     renderer.trackTex = new THREE.Texture();
-    renderer.scorchPool = [];
-    renderer.moltenPool = [];
-    renderer.trackPool = [];
-    renderer.scorchCursor = renderer.moltenCursor = renderer.trackCursor = 0;
+    renderer.scorchBatch = null;
+    renderer.moltenBatch = null;
+    renderer.trackBatch = null;
     renderer.spawnScorch(15, 15, 1.8, true);
     renderer.stampTrack(14, 15, 0.5, 1.0);
-    assert.equal(renderer.scorchPool.length, 1);
-    assert.equal(renderer.moltenPool.length, 1);
-    assert.equal(renderer.trackPool.length, 1);
-    const molten = renderer.moltenPool[0];
-    const ttl0 = molten.userData.ttl;
+    assert.equal(renderer.scorchBatch.activeCount, 1);
+    assert.equal(renderer.moltenBatch.activeCount, 1);
+    assert.equal(renderer.trackBatch.activeCount, 1);
+    assert.equal(renderer.scorchBatch.mesh.isInstancedMesh, true, '焦土弹坑走 GPU InstancedMesh 单次合批');
+    assert.equal(renderer.moltenBatch.mesh.isInstancedMesh, true, '灼热核心走 GPU InstancedMesh 单次合批');
+    assert.equal(renderer.trackBatch.mesh.isInstancedMesh, true, '履带压痕走 GPU InstancedMesh 单次合批');
+    // 批量压印 30 道履带仍保持仅 1 个 InstancedMesh（零新增 draw call）
+    for (let i = 0; i < 30; i++) renderer.stampTrack(14 + i * 0.2, 15, 0.5, 1.0);
+    assert.equal(renderer.trackBatch.activeCount, 31);
+    const moltenSlot = renderer.moltenBatch.slots[0];
+    const ttl0 = moltenSlot.ttl;
     renderer.meshedFx = new Set();
     renderer.boomLights = [];
     renderer.game.paused = true;
     renderer.syncFx();
-    assert.equal(molten.userData.ttl, ttl0, '暂停时熔岩弹坑冷却应完全冻结');
+    assert.equal(moltenSlot.ttl, ttl0, '暂停时熔岩弹坑冷却应完全冻结');
     renderer.game.paused = false;
     renderer.frameDt = 0.5;
     renderer.syncFx();
-    assert.ok(molten.userData.ttl < ttl0, '恢复运行后熔岩弹坑应平滑降温');
+    assert.ok(moltenSlot.ttl < ttl0, '恢复运行后熔岩弹坑应平滑降温');
 
     // 3) 氛围粒子严守战争迷雾：全黑未探索地图绝不泄漏粒子
     renderer.particles = parts;
@@ -438,19 +443,19 @@ test('PR7 三批次粒子反弹物理、冷却熔岩弹坑、履带压痕与氛�
     for (let i = 0; i < 10; i++) { renderer.ambientT = 0; renderer.syncAmbient(); }
     assert.equal(parts.add.parts.length + parts.sparks.parts.length + parts.smoke.parts.length, 0, '未探索迷雾区绝不能生成环境氛围粒子');
 
-    // 换局清理三个贴花池（释放几何体与材质但不破坏共享纹理）
+    // 换局清理三个 InstancedMesh 合批（释放几何体与材质但不破坏共享纹理）
     let disposed = 0;
-    molten.geometry.addEventListener('dispose', () => disposed++);
-    molten.material.addEventListener('dispose', () => disposed++);
+    renderer.moltenBatch.geometry.addEventListener('dispose', () => disposed++);
+    renderer.moltenBatch.material.addEventListener('dispose', () => disposed++);
     Object.assign(renderer, {
       terrainLayers: [], trailMap: new Map(),
       buildGround() {}, buildWater() {}, buildDeco() {}, buildFogPlane() {},
     });
     renderer.setWorld(new World());
     assert.equal(disposed, 2);
-    assert.equal(renderer.scorchPool.length, 0);
-    assert.equal(renderer.moltenPool.length, 0);
-    assert.equal(renderer.trackPool.length, 0);
+    assert.equal(renderer.scorchBatch, null);
+    assert.equal(renderer.moltenBatch, null);
+    assert.equal(renderer.trackBatch, null);
   } finally {
     globalThis.document = prevDoc;
   }
