@@ -3,6 +3,7 @@
 // Robustness: start button wired first; frame/subsystem errors stay visible and never freeze silently.
 
 import { TICK_RATE, GAME_MODES } from './config.js';
+import { createFixedStepAccumulator } from './engine/gameLoop.js';
 import { createMatch } from './sim/match.js';
 import { CAMPAIGN_MISSIONS } from './sim/campaign.js';
 import { archiveMissionOutcome } from './sim/campaignCarry.js';
@@ -686,7 +687,7 @@ boot();
 
 function boot() {
   let last = performance.now();
-  let acc = 0;
+  const stepper = createFixedStepAccumulator({ tickRate: TICK_RATE, maxSubSteps: 12, maxFrameDt: 0.25 });
   let lastFrame = last;
   let autoPaused = false;
   const vigEl = document.getElementById('vignette');
@@ -710,28 +711,22 @@ function boot() {
         game.hitStop = Math.max(0, game.hitStop - dt);
       } else if (game.started && !game.paused) {
         if (replayPlayer) {
-          acc += dt * app.replay.getSpeed();
-          const step = 1 / TICK_RATE;
-          let n = 0;
-          while (acc >= step && n++ < 24) {
-            if (!replayPlayer.step()) { game.paused = true; acc = 0; break; }
-            acc -= step;
-          }
-          if (acc > step * 24) acc = 0;
+          const res = stepper.advance(dt, {
+            speed: app.replay.getSpeed(),
+            subStepCap: 24,
+            onTick: () => replayPlayer.step(),
+          });
+          if (res.halted) game.paused = true;
           app.replay.syncReplayBar();
         } else if (lockstep) {
-          acc += dt;
-          const step = 1 / TICK_RATE;
-          let n = 0;
-          while (acc >= step && n++ < 6) {
-            const st = lockstep.stepTick();
-            if (!st.advanced) {
-              if (st.waiting) acc = 0;
-              break;
-            }
-            acc -= step;
-          }
-          if (acc > step * 6) acc = 0;
+          stepper.advance(dt, {
+            speed: 1,
+            subStepCap: 6,
+            onTick: () => {
+              const st = lockstep.stepTick();
+              return st.advanced ? true : (st.waiting ? false : false);
+            },
+          });
           updateLanHudBadge(lanBadgeEl, {
             active: true,
             rttMs: app.lanLobby?.client?.rttMs,
@@ -745,11 +740,11 @@ function boot() {
             game.slowMo = Math.max(0, game.slowMo - dt);
             slowMul = 0.42 + 0.58 * (1 - game.slowMo / 0.58);
           }
-          acc += dt * game.SPEEDS[game.speedIdx] * slowMul;
-          const step = 1 / TICK_RATE;
-          let n = 0;
-          while (acc >= step && n++ < 12) { match.tick(); acc -= step; }
-          if (acc > step * 12) acc = 0;
+          stepper.advance(dt, {
+            speed: game.SPEEDS[game.speedIdx] * slowMul,
+            subStepCap: 12,
+            onTick: () => { match.tick(); },
+          });
         }
       }
 

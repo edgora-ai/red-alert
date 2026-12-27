@@ -2,6 +2,7 @@
 // 基于 seed + 初始配置 + 真人指令流（每局仅 1~6 KB），100% 比特级复现整局战斗，支持任意时间轴跳转、0.5×~8× 倍速与 FW1: 分享码导入导出。
 
 import { GAME_MODES, TICK_RATE } from '../config.js';
+import { encodeBase64Url as toBase64Url, decodeBase64Url as fromBase64Url } from '../engine/replayCore.js';
 import { createMatch } from './match.js';
 import { Commander } from './ai.js';
 
@@ -19,28 +20,6 @@ function resolveModeKey(mode) {
     if (v === mode || v.name === mode?.name) return k;
   }
   return 'classic';
-}
-
-function toBase64Url(str) {
-  if (typeof Buffer !== 'undefined') {
-    return Buffer.from(str, 'utf8').toString('base64url');
-  }
-  const bytes = new TextEncoder().encode(str);
-  let bin = '';
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-function fromBase64Url(code) {
-  if (typeof Buffer !== 'undefined') {
-    return Buffer.from(code, 'base64url').toString('utf8');
-  }
-  let b64 = code.replace(/-/g, '+').replace(/_/g, '/');
-  while (b64.length % 4) b64 += '=';
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return new TextDecoder().decode(bytes);
 }
 
 function formatClock(ticks) {
