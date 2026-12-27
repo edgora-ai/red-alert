@@ -5,37 +5,14 @@ import { T, MAP_W, MAP_H, UNITS, BUILDINGS, ECON, TICK_RATE, RIFT, GAME_MODES, C
 import { nearestOpen } from "./pathfind.js";
 import { SPAWNS } from "./roster.js";
 import { initRift } from "./rift.js";
-import { clearHighPlateau, placeNeutralStructure } from "./terrainOps.js";
+import { clearHighPlateau, placeNeutralStructure, findNearestDeployFootprint } from "./terrainOps.js";
 import { isCommandHub } from "../data/entityTraits.js";
-import { World } from "./world.js";
+import { World } from "./worldCore.js";
+
+export { findNearestDeployFootprint };
 
 // ---------- 遭遇战地图生成 ----------
 // mapType：standard 标准 / river 河流对峙 / maze 绿洲迷宫 / plains 开放平原（见 config.MAP_TYPES）
-// V269 纯确定性 MCV 展开脚印就近贴合器（偏移 0..maxOffset 格按曼哈顿距离就近寻找合法 3×3 建造厂地基，避免贴树/贴岸一格失败）
-export function findNearestDeployFootprint(world, baseTx, baseTy, w, h, maxOffset = 2) {
-  if (!world) return null;
-  let best = null;
-  let bestDist = Infinity;
-  for (let dy = -maxOffset; dy <= maxOffset; dy++) {
-    for (let dx = -maxOffset; dx <= maxOffset; dx++) {
-      const tx = baseTx + dx, ty = baseTy + dy;
-      let ok = true;
-      for (let oy = 0; oy < h && ok; oy++) {
-        for (let ox = 0; ox < w && ok; ox++) {
-          if (world.isBlocked(tx + ox, ty + oy)) ok = false;
-        }
-      }
-      if (!ok) continue;
-      const d = dx * dx + dy * dy;
-      if (d < bestDist || (d === bestDist && best && (ty < best.ty || (ty === best.ty && tx < best.tx)))) {
-        bestDist = d;
-        best = { tx, ty };
-      }
-    }
-  }
-  return best;
-}
-
 export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAME_MODES.classic, seats, opts = {}) {
   const w = new World(seed, seats, opts);
   w.mode = mode;

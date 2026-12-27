@@ -3,8 +3,12 @@
 
 import { HERO_SKILLS, TICK_RATE, UNITS } from '../config.js';
 import { nearestOpen } from './pathfind.js';
-import { applySurvivalPerk } from './survival.js';
 import { recordDoctrineChoice } from './campaignCarry.js';
+
+const customChoiceHandlers = [];
+export function registerChoiceHandler(predicate, handler) {
+  customChoiceHandlers.push({ predicate, handler });
+}
 
 export const COMBO_WINDOW = 9 * TICK_RATE; // 9 秒连杀窗口
 export const SURGE_MAX = 100;
@@ -223,8 +227,9 @@ export function pickTacticalChoice(world, side, choiceId) {
   const anchor = frontlineAnchor(world, side);
   const isLocal = side === world.humanSide;
 
-  if (choiceId.startsWith('perk_')) {
-    applySurvivalPerk(world, side, choiceId);
+  const custom = customChoiceHandlers.find(h => h.predicate(choiceId));
+  if (custom) {
+    custom.handler(world, side, choiceId);
   } else if (choiceId === 'guardian_shield') {
     dropVeteranUnit(world, side, 'prism', anchor.x - 1.6, anchor.y + 1.2, 260);
     dropVeteranUnit(world, side, 'engineer', anchor.x + 1.6, anchor.y + 1.2, 120);

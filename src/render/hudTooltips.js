@@ -10,8 +10,8 @@ import { isEn, locArmor, locHeroSkill, locItemName, locPower, locUpgradeDesc } f
 import { EN_ITEMS } from '../i18nCatalog.js';
 import { isHarvester, isRefinery, isOilDerrick } from '../data/entityTraits.js';
 import { computeEntityCombatStats } from './hudSelectors.js';
-
-export function defOfItem(item) { return UNITS[item] || BUILDINGS[item] || UPGRADES[item]; }
+import { defOfItem, computeEffectiveBuildTimeSec } from './hudMeta.js';
+export { defOfItem, computeEffectiveBuildTimeSec };
 
 export const TABS = { buildings: 'yard', infantry: 'barracks', vehicles: 'factory', tech: 'radar' };
 export function playerProducts(producer, faction = 'player') {
@@ -125,25 +125,6 @@ export function buildEconomyTooltipHtml(world, en = false) {
     + `<div class="tt-note">${en ? 'Total Harvested: ' : '本局累计采矿：'}<b>$${mined.toLocaleString()}</b> · ${en ? 'Active Lines: ' : '运转产线：'}<b>${activeQueues}</b>${pausedTag}</div>`
     + (derricks > 0 ? `<div class="tt-note" style="color:#ffd866">${en ? `Oil Derrick Passive Income: +$${derricks * 75} / 5s` : `战略油井被动产出：+$${derricks * 75} / 5s`}</div>` : '')
     + `<div class="tt-sub" style="color:${idleHarvs > 0 || (!world.rift && !harvs.length) ? '#ffbe4d' : '#8ec4e2'}">${warnHarv}</div>`;
-}
-
-export function computeEffectiveBuildTimeSec(world, side, item) {
-  const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
-  if (!def || !def.buildTime) return null;
-  const baseSec = def.buildTime;
-  if (!world || !side) return { baseSec, effSec: baseSec, rate: 1, lowPower: false, lines: 1 };
-  const lowPower = !!world.power?.[side]?.low;
-  let rate = lowPower ? 0.5 : 1;
-  const prodType = def.producer ?? (UNITS[item] ? null : 'yard');
-  let lines = 1;
-  if (prodType === 'barracks' || prodType === 'factory') {
-    const cnt = world.buildingsOf(side).filter(b => b.type === prodType && !b.dead && !b.poweredOff).length;
-    lines = Math.max(1, cnt);
-    rate *= Math.min(ECON.prodSpeed.cap, 1 + (lines - 1) * ECON.prodSpeed.bonus);
-  }
-  rate *= (world.prodSpeedMul || 1);
-  const effSec = Math.max(0.5, Math.round((baseSec / Math.max(0.1, rate)) * 10) / 10);
-  return { baseSec, effSec, rate: Math.round(rate * 100) / 100, lowPower, lines };
 }
 
 export function computeTooltipPosition(clientX, clientY, tipW = 244, tipH = 160, vw = 1280, vh = 720, anchorTop = null) {

@@ -23,7 +23,7 @@ import {
   isPowerPlant, isGarrisonBunker, isEngineer, isTransportUnit, isGarrisonClearer,
   isOilDerrick, isTechUplink, isFieldHospital, isHeroUltUnit,
 } from '../data/entityTraits.js';
-import { computeEffectiveBuildTimeSec, defOfItem } from './hudTooltips.js';
+import { computeEffectiveBuildTimeSec, defOfItem } from './hudMeta.js';
 
 const MICRO_TAG = {
   rifle: 'RIF', rocket: 'RKT', engineer: 'ENG', sniper: 'SNP', flamer: 'FLM', tesla_trooper: 'TSL',

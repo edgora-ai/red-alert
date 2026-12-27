@@ -4,6 +4,7 @@
 import * as THREE from '../../vendor/three.module.min.js';
 
 export function contactTexture() {
+  if (typeof document === 'undefined') return null;
   const cv = document.createElement('canvas');
   cv.width = cv.height = 64;
   const c = cv.getContext('2d'), g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -13,6 +14,7 @@ export function contactTexture() {
 }
 
 export function scorchTexture() {
+  if (typeof document === 'undefined') return null;
   const cv = document.createElement('canvas');
   cv.width = cv.height = 128;
   const c = cv.getContext('2d');
@@ -45,6 +47,7 @@ export function scorchTexture() {
 }
 
 export function moltenTexture() {
+  if (typeof document === 'undefined') return null;
   const cv = document.createElement('canvas');
   cv.width = cv.height = 128;
   const c = cv.getContext('2d');
@@ -80,6 +83,7 @@ export function moltenTexture() {
 }
 
 export function bridgeDeckTexture() {
+ if (typeof document === 'undefined') return null;
   if (typeof document === 'undefined') return null;
   const cv = document.createElement('canvas');
   cv.width = 256; cv.height = 512;
@@ -125,6 +129,7 @@ export function bridgeDeckTexture() {
 }
 
 export function trackTexture() {
+  if (typeof document === 'undefined') return null;
   const cv = document.createElement('canvas');
   cv.width = cv.height = 64;
   const c = cv.getContext('2d');
@@ -150,6 +155,7 @@ export function trackTexture() {
 }
 
 export function headlightTexture() {
+  if (typeof document === 'undefined') return null;
   const cv = document.createElement('canvas');
   cv.width = 128; cv.height = 64;
   const c = cv.getContext('2d');
@@ -182,6 +188,7 @@ export function headlightTexture() {
 }
 
 export function radarSweepTexture() {
+  if (typeof document === 'undefined') return null;
   const S = 128;
   const cv = document.createElement('canvas');
   cv.width = cv.height = S;
@@ -204,6 +211,7 @@ export function radarSweepTexture() {
 }
 
 export function reticleTexture() {
+  if (typeof document === 'undefined') return null;
   const cv = document.createElement('canvas');
   cv.width = cv.height = 128;
   const c = cv.getContext('2d');
@@ -236,6 +244,7 @@ export function reticleTexture() {
 }
 
 export function createOfflineBoltTexture() {
+  if (typeof document === 'undefined') return null;
   const cv = document.createElement('canvas');
   cv.width = cv.height = 64;
   const c = cv.getContext('2d');
@@ -263,6 +272,7 @@ export function createOfflineBoltTexture() {
 }
 
 export function createRepairWrenchTexture() {
+  if (typeof document === 'undefined') return null;
   const cv = document.createElement('canvas');
   cv.width = cv.height = 64;
   const c = cv.getContext('2d');
@@ -303,6 +313,7 @@ export function createRepairWrenchTexture() {
 }
 
 export function createStanceBadgeTexture(kind) {
+  if (typeof document === 'undefined') return null;
   const cv = document.createElement('canvas');
   cv.width = cv.height = 64;
   const c = cv.getContext('2d');
@@ -365,6 +376,7 @@ export function createStanceBadgeTexture(kind) {
 }
 
 export function createExposedEyeTexture() {
+  if (typeof document === 'undefined') return null;
   const cv = document.createElement('canvas');
   cv.width = cv.height = 64;
   const c = cv.getContext('2d');

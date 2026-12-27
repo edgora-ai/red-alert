@@ -12,7 +12,7 @@ import { forEachInRadius } from "./spatial.js";
 import { isHijackableChassis, cmdHijack, applyCaptureSabotageBonus } from "./tricks.js";
 import { deployMinefield, isMineDetectedBySide, MINE_RULES } from "./mines.js";
 import { addSurge } from "./rewards.js";
-import { bridgeById, hasTechUplink, repairBridge } from "./terrainOps.js";
+import { bridgeById, hasTechUplink, repairBridge, findNearestDeployFootprint } from "./terrainOps.js";
 import { computeFormationSlots } from "./formation.js";
 import {
   canUnitGarrison, canUnitEmbark, evacuateGarrison, evacuateGarrisonOne,
@@ -32,7 +32,6 @@ import {
   isTechUplink,
   isOilDerrick,
 } from "../data/entityTraits.js";
-import { findNearestDeployFootprint } from "./mapGen.js";
 
 // 重型履带/机甲载具：行进中可直接碾压敌方步兵
 const CRUSH_UNITS = new Set(["cheetah", "tyrant", "apoc", "titan", "harvester"]);
@@ -1217,6 +1216,7 @@ export function updateCapture(world, u) {
     }
     world.discardProduction(t);
     t.side = u.side;
+    if (isTechUplink(t) && world._spatial) world._spatial.uplinkDirty = true;
     t.poweredOff = false;
     t.prodPaused = false;
     if (!wasNeutral) applyCaptureSabotageBonus(world, u.side, prevSide, t);

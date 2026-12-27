@@ -1,32 +1,17 @@
-// L1/L2 Reusable RTS Engine Core — Unified Barrel
-// Exposes deterministic simulation primitives + game-agnostic framework registries & contracts.
-// Zero game-specific entity names.
+// L1/L2 Reusable RTS Engine Core — Pure Game-Agnostic Barrel
+// ZERO imports from `src/sim/`, `src/data/`, `src/config.js`, or `src/render/`.
+// Safe for any independent RTS title to import cleanly without pulling any Red Alert modules.
 
-export { rebuildSpatialIndex, forEachInRadius } from '../sim/spatial.js';
-export { findPath, nearestOpen } from '../sim/pathfind.js';
+export { rebuildSpatialIndex, forEachInRadius } from './spatial.js';
+export { findPath, nearestOpen } from './pathfind.js';
+export { sightRowsFor, computeVisionGrid } from './visibility.js';
 export {
   LOCKSTEP_TICKS,
   LOCKSTEP_LEAD,
   HASH_INTERVAL_TURNS,
   computeWorldHash,
-  createLockstepController,
-} from '../sim/lockstep.js';
-export {
-  computeSideVisionGrid,
-  hasFullVision,
-  isStealthDetectedBySide,
-  isStealthDetected,
-  visibleToPlayer,
-  updateVisibility,
-} from '../sim/visibility.js';
-export {
-  REPLAY_VERSION,
-  REPLAY_PREFIX,
-  attachReplayRecorder,
-  encodeReplayCode,
-  decodeReplayCode,
-  createReplayPlayer,
-} from '../sim/replay.js';
+  createLockstepCore,
+} from './lockstepCore.js';
 export {
   CapabilityRegistry,
   createCapabilityRegistry,

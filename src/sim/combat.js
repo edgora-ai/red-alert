@@ -2,7 +2,7 @@
 
 import { BUILDINGS, UNITS, WEAPONS, DAMAGE_MULT, ECON, RIFT, CRATES, POWERS, UNIT_SKILLS, HERO_SKILLS, TERRAIN_RULES } from '../config.js';
 import { dist } from './util.js';
-import { addNovaCharge, hasRiftModule } from './rift.js';
+import { addNovaCharge, hasRiftModule } from './riftState.js';
 import { PAINTS } from './roster.js';
 import { entityOnHighGround, damageBridgesInRadius, CRATER_RULES, stampCrater, unitInCraterCover } from './terrainOps.js';
 import { clearGarrisonOccupants } from './garrison.js';

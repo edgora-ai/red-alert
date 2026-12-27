@@ -9,84 +9,17 @@
 
 import { VOICE_CLIPS } from './voiceCatalog.js';
 import { SFX_CLIPS, PREWARM_SFX_IDS } from './sfxCatalog.js';
+import { WEAPON_SOUND_KEYS, MUSIC_THEMES, BIOME_REVERB } from './data/audioCatalog.js';
 import * as synth from './audioSynth.js';
 
+export { WEAPON_SOUND_KEYS, MUSIC_THEMES };
+
 const LS_KEY = 'mra-audio-v2';
-
-// 显式登记全部 27 种武器音色键，供单测确保零遗漏
-export const WEAPON_SOUND_KEYS = [
-  'mg', 'rpg', 'cannon', 'hcannon', 'aamissile', 'cruise',
-  'beam', 'pods', 'laserT', 'samW', 'railW', 'mlrsW',
-  'reaperW', 'sniperW', 'titanW', 'teslaW', 'prismW', 'prismTowerW', 'mirageW',
-  'kirovW', 'apocW', 'ray', 'plasmaW', 'droneW', 'vanguardW', 'volkovW',
-  'flameW', 'hoverMg', 'teslaInfW', 'droneClaw',
-];
-
-// PR #18 三套动态原声主题（盟军精密电子进行曲 / 红军重工业铁幕进行曲 / 终极 Boss 决战超频曲）
-export const MUSIC_THEMES = {
-  allied: {
-    id: 'allied',
-    baseBpm: 98,
-    boostBpm: 20,
-    roots: [55.0, 43.65, 65.41, 49.0], // Am - F - C - G
-    minorBars: [true, false, false, false],
-    perc: 'electro',
-    bassLp: 420,
-    leadType: 'triangle',
-    melody: [
-      0, -1, -1, 2, 3, -1, 2, -1, 0, -1, -1, -1, -1, -1, 4, -1,
-      3, -1, -1, 2, 3, -1, 5, -1, 4, -1, 3, -1, 2, -1, -1, -1,
-      0, -1, -1, 2, 3, -1, 2, -1, 5, -1, -1, 4, 3, -1, 2, -1,
-      1, -1, 2, -1, 3, -1, -1, -1, 2, -1, 1, -1, 0, -1, -1, -1,
-    ],
-  },
-  soviet: {
-    id: 'soviet',
-    baseBpm: 92,
-    boostBpm: 18,
-    roots: [41.20, 43.65, 49.0, 43.65], // E1 - F1 - G1 - F1（弗里吉亚铁幕进行曲）
-    minorBars: [true, false, false, true],
-    perc: 'industrial',
-    bassLp: 310,
-    leadType: 'sawtooth',
-    melody: [
-      0, -1, 0, -1, 1, -1, 4, -1, 5, -1, 4, -1, 1, -1, 0, -1,
-      0, -1, 0, -1, 7, -1, 5, -1, 4, -1, 1, -1, 0, -1, -1, -1,
-      5, -1, 4, -1, 1, -1, 0, -1, 7, -1, 8, -1, 7, -1, 5, -1,
-      4, -1, 1, -1, 0, -1, -1, 1, 0, -1, -1, -1, -1, -1, -1, -1,
-    ],
-  },
-  boss: {
-    id: 'boss',
-    baseBpm: 114,
-    boostBpm: 20,
-    roots: [36.71, 46.25, 49.0, 55.0], // Dm - Bb - Gm - A（高燃终局决战）
-    minorBars: [true, false, true, false],
-    perc: 'overdrive',
-    bassLp: 520,
-    leadType: 'sawtooth',
-    melody: [
-      0, -1, 3, -1, 7, -1, 5, -1, 3, -1, 7, -1, 10, -1, 7, -1,
-      12, -1, 10, -1, 7, -1, 8, -1, 7, -1, 5, -1, 3, -1, -1, -1,
-      0, 3, 7, -1, 10, -1, 12, -1, 15, -1, 12, -1, 10, -1, 7, -1,
-      8, -1, 7, -1, 5, -1, 4, -1, 7, -1, 4, -1, 0, -1, -1, -1,
-    ],
-  },
-};
 
 const PREWARM_VOICE_IDS = [
   'building_ready', 'unit_ready', 'veh_ready', 'under_attack',
   'inf_sel', 'inf_move', 'tank_sel', 'tank_move', 'heavy_sel', 'titan_sel',
 ];
-
-const BIOME_REVERB = {
-  standard: 0.48,
-  river: 0.56,
-  maze: 0.78,
-  plains: 0.34,
-  urban: 0.66,
-  arctic: 0.72,
-};
 
 function makeSoftClipCurve(amount = 1.22) {
   const n = 256;

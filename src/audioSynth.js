@@ -1,6 +1,6 @@
 // Red Alert L4 Procedural Audio Synthesis Banks, UI Foley & Adaptive Music Sequencer
 // Modular subsystem operating on the Sound WebAudio mixer host.
-import { MUSIC_THEMES } from "./audio.js";
+import { MUSIC_THEMES } from "./data/audioCatalog.js";
 
 // ---------- 全 27 种武器实录分层混音库（CC0 真实枪炮采样 + 瞬态/次声低频增厚 + 老兵/科技进化谐波） ----------
 export function bankShot(snd, kind, out, vet = 0, techBoost = null) {

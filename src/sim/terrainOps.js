@@ -63,10 +63,39 @@ export function unitInCraterCover(world, entity) {
 
 export function hasTechUplink(world, side) {
   if (!world || !side || side === 'neutral') return false;
+  const sp = world._spatial;
+  if (sp && sp.tick === world.tickCount && sp.uplinkSides && !sp.uplinkDirty) {
+    return sp.uplinkSides.has(side);
+  }
   for (const e of world.entities.values()) {
-    if (!e.dead && e.kind === 'building' && e.type === 'uplink' && e.side === side) return true;
+    if (!e.dead && e.kind === 'building' && e.type === 'uplink' && e.side === side && !e.poweredOff && !(e.stun > 0)) return true;
   }
   return false;
+}
+
+// V269 纯确定性 MCV 展开脚印就近贴合器（偏移 0..maxOffset 格按曼哈顿距离就近寻找合法 3×3 建造厂地基，避免贴树/贴岸一格失败）
+export function findNearestDeployFootprint(world, baseTx, baseTy, w, h, maxOffset = 2) {
+  if (!world) return null;
+  let best = null;
+  let bestDist = Infinity;
+  for (let dy = -maxOffset; dy <= maxOffset; dy++) {
+    for (let dx = -maxOffset; dx <= maxOffset; dx++) {
+      const tx = baseTx + dx, ty = baseTy + dy;
+      let ok = true;
+      for (let oy = 0; oy < h && ok; oy++) {
+        for (let ox = 0; ox < w && ok; ox++) {
+          if (world.isBlocked(tx + ox, ty + oy)) ok = false;
+        }
+      }
+      if (!ok) continue;
+      const d = dx * dx + dy * dy;
+      if (d < bestDist || (d === bestDist && best && (ty < best.ty || (ty === best.ty && tx < best.tx)))) {
+        bestDist = d;
+        best = { tx, ty };
+      }
+    }
+  }
+  return best;
 }
 
 export function bridgeById(world, id) {

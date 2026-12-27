@@ -2,6 +2,8 @@ import { RIFT, RIFT_MODULES, T, TICK_RATE, UNITS } from '../config.js';
 import { applyDamage } from './combat.js';
 import { nearestOpen } from './pathfind.js';
 import { PAINTS } from './roster.js';
+import { hasRiftModule, addNovaCharge } from './riftState.js';
+export { hasRiftModule, addNovaCharge };
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const orbDistance = RIFT.orb.offset * Math.SQRT2;
@@ -115,10 +117,6 @@ function pulse(w, u, radius, damage, end = u, stun = 0) {
   return hits;
 }
 
-export function hasRiftModule(w, side, id) {
-  return !!w.rift?.modules?.[side]?.includes(id);
-}
-
 export function pickRiftModule(w, side, id) {
   const r = w.rift;
   if (!r || w.winner || !RIFT_MODULES.pool[id]) return false;
@@ -199,19 +197,6 @@ function releaseField(w, u, anchor) {
 
 export function anchorBlocked(w, anchor) {
   return w.isBlocked(Math.floor(anchor.x), Math.floor(anchor.y));
-}
-
-export function addNovaCharge(w, side, amount) {
-  if (!w.rift || !amount || w.winner) return;
-  const c = w.rift.charge;
-  if (c[side] === undefined) return;
-  const mul = hasRiftModule(w, side, 'overcharge') ? 1.25 : 1;
-  const wasReady = c[side] >= RIFT.nova.maxCharge;
-  c[side] = Math.min(RIFT.nova.maxCharge, c[side] + amount * mul);
-  if (!wasReady && c[side] >= RIFT.nova.maxCharge && side === w.humanSide) {
-    w.messages.push({ side, text: '✦ 终极技「星穹裂变」充能完毕！按 Tab 选点释放', ttl: 160 });
-    w.events.push({ type: 'novaReady' });
-  }
 }
 
 export function novaPoint(w, u, x, y) {
