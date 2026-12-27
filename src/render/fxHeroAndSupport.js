@@ -235,7 +235,6 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
       g.traverse(o => { o.renderOrder = 10; });
       f._mesh = g;
       ren.scene.add(g);
-      ren.meshedFx.add(f);
     }
     for (const c of f._mesh.children) if (c.material) c.material.opacity = (c.userData.baseO ?? 1) * a;
   } else if (f.type === 'superconduct' && !f._done) {

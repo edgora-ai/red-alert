@@ -2,26 +2,26 @@
 // Orchestrates L2 CommandRegistry, SystemPipeline, and EventBus across modular sim subsystems.
 
 import {
-  T, PASSABLE, MAP_W, MAP_H, UNITS, BUILDINGS, UPGRADES, WEAPONS, ECON, VET, TICK_RATE, RIFT, UNIT_SKILLS, HERO_SKILLS, TERRAIN_RULES,
+  T, PASSABLE, MAP_W, MAP_H, UNITS, BUILDINGS, WEAPONS, ECON, VET, TICK_RATE, RIFT, UNIT_SKILLS, TERRAIN_RULES,
 } from "../config.js";
 import { mulberry32, dist, clamp } from "./util.js";
 import { nearestOpen } from "./pathfind.js";
 import { updateVisibility, hasFullVision, getObserverVisionGrid, visibleToPlayer } from "./visibility.js";
 import { resolveSeats } from "./roster.js";
-import { canTargetLayer, splashDamage, fire, applyDamage } from "./combat.js";
-import { TACTIC_RULES, ACE_AURA_RULES, isInspiredByAce, cleanseRepairDebuffs } from "./combatTactics.js";
+import { canTargetLayer, splashDamage } from "./combat.js";
+import { cleanseRepairDebuffs } from "./combatTactics.js";
 import { forEachInRadius, indexEntity } from "./spatial.js";
 import { awardAceBounty } from "./tricks.js";
 import { onRiftKill } from "./rift.js";
 import { initPowers } from "./powers.js";
 import { initMines } from "./mines.js";
-import { initRewards, onRewardKill, addSurge } from "./rewards.js";
+import { initRewards, onRewardKill } from "./rewards.js";
 import { onSurvivalKill } from "./survival.js";
 import { hasTechUplink } from "./terrainOps.js";
 import { evacuateGarrison, unloadTransport } from "./garrison.js";
 import { initTeamplay } from "./teamplay.js";
 import { initEnvironment, spawnSalvageWreck, igniteForestAround } from "./environment.js";
-import { initChronicle, recordChronicle, onUnitPromoted, onComradeFallen, onCombatKillBond } from "./chronicle.js";
+import { initChronicle, onUnitPromoted, onComradeFallen, onCombatKillBond } from "./chronicle.js";
 import {
   isHarvester,
   isCommandHub,

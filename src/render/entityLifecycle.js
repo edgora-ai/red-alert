@@ -13,6 +13,7 @@ import { isFriendlyStealthExposed, SEARCHLIGHT_TURRET_TYPES, resolveSearchlightC
 import { disposeEntityOverlays } from './entityIndicators.js';
 import { BUILDING_TOP_Y as TOP_Y, UNIT_FLY_Y as FLY_Y, TRACKED_UNIT_TYPES as TRACKED } from '../data/entityTraits.js';
 import { disposeObject3D } from '../engine/render3d/sceneDisposal.js';
+import { cloneInstanceMaterial } from '../engine/render3d/gltfAssetCache.js';
 
 export function createEntityRecord(ren, w, e, now) {
   const paint = w.paint(e.side);
@@ -376,6 +377,16 @@ export function upgradeLoadedGlbEntities(ren) {
     ren.meshMap.delete(id);
     upgraded++;
   }
+  if (!batchedUpgraded && ren.unitBatches?.batches?.size) {
+    for (const [key, batch] of ren.unitBatches.batches) {
+      if (batch?.template?.userData?.glbAsset) continue;
+      const type = key.split(':')[1];
+      if (type && hasLoadedModel('units', type)) {
+        batchedUpgraded = true;
+        break;
+      }
+    }
+  }
   if (batchedUpgraded && ren.unitBatches) {
     for (const [id, rec] of [...ren.meshMap.entries()]) {
       if (!rec.batch) continue;
@@ -396,13 +407,21 @@ export function upgradeLoadedGlbEntities(ren) {
   return upgraded;
 }
 
-export function disposeModel(ren, model, sharedMaterials = null) {
+export function disposeModel(ren, model, sharedMaterialsOrBatch = null) {
+  const isBatch = sharedMaterialsOrBatch && !(sharedMaterialsOrBatch instanceof Set) && typeof sharedMaterialsOrBatch === 'object';
+  const sharedMaterials = isBatch ? (sharedMaterialsOrBatch.materials ?? null) : sharedMaterialsOrBatch;
   const sharedGeos = new Set();
   if (ren.headlightGeo) sharedGeos.add(ren.headlightGeo);
   if (ren.searchlightGeo) sharedGeos.add(ren.searchlightGeo);
+  if (isBatch && sharedMaterialsOrBatch.geometries) {
+    for (const g of sharedMaterialsOrBatch.geometries) if (g) sharedGeos.add(g);
+  }
   const sharedTexs = new Set();
   for (const t of [ren.contactTex, ren.reticleTex, ren.scorchTex, ren.moltenTex, ren.trackTex, ren.headlightTex, ren.radarSweepTex, ren.hitGlowTex]) {
     if (t) sharedTexs.add(t);
+  }
+  if (isBatch && sharedMaterialsOrBatch.textures) {
+    for (const t of sharedMaterialsOrBatch.textures) if (t) sharedTexs.add(t);
   }
   disposeObject3D(model, {
     sharedMaterials,
@@ -472,7 +491,7 @@ export function disposeEntity(ren, rec) {
     rec.orePileMat = null;
   }
   ren.scene.remove(rec.group);
-  ren.disposeModel(rec.group, rec.batch?.materials);
+  ren.disposeModel(rec.group, rec.batch ?? null);
   disposeEntityOverlays(ren, rec);
 }
 
@@ -481,7 +500,8 @@ export function flashEntity(ren, rec, intensity, side) {
   rec.group.traverse(m => {
     if (!m.isMesh || !m.material || !m.material.emissive) return;
     if (m.userData._emi === undefined) {
-      if (rec.batch) m.material = m.material.clone();
+      const isSharedMat = Boolean(rec.batch?.materials?.has(m.material) || m.material.userData?.shared);
+      if (isSharedMat) m.material = cloneInstanceMaterial(m.material);
       m.userData._emi = m.material.emissive.getHex();
       m.userData._emiI = m.material.emissiveIntensity ?? 1;
     }

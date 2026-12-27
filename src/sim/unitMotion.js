@@ -443,15 +443,15 @@ export function updateCapture(world, u) {
       world.fx.push({ type: 'text', text: fxTxt, color: isTechUplink(t) ? '#6df2ff' : '#7ee787', x: t.x, y: t.y - 1, ttl: 95, max: 95 });
       const msgTxt = isOilDerrick(t)
         ? `🛢 已占领${label}！${bonus ? `获启采奖金 +$${bonus}，` : ''}持续产出 +$${TERRAIN_RULES.derrick.income}/5s`
-        : t.type === 'uplink'
+        : isTechUplink(t)
           ? `🛰 已占领${label}！解锁 13 格雷达视野、指挥官冷却 -20%、全军移速 +10%！`
-          : t.type === 'hospital'
+          : isFieldHospital(t)
             ? `✚ 已占领${label}！全军步兵持续自愈 +${TERRAIN_RULES.hospital.globalHeal} HP/s（院区 ${TERRAIN_RULES.hospital.nearRadius} 格内三倍速 +${TERRAIN_RULES.hospital.nearHeal} HP/s）！`
             : `${wasNeutral ? '已占领中立' : '已占领敌方'}${label}！`;
       world.messages.push({ side: u.side, text: msgTxt, ttl: 165 });
       world.events.push({ type: 'capture' });
-      if (t.type === 'derrick' || t.type === 'uplink' || t.type === 'hospital') {
-        const enLabel = t.type === 'derrick' ? 'Oil Derrick' : t.type === 'uplink' ? 'Tech Uplink' : 'Field Hospital';
+      if (isOilDerrick(t) || isTechUplink(t) || isFieldHospital(t)) {
+        const enLabel = isOilDerrick(t) ? 'Oil Derrick' : isTechUplink(t) ? 'Tech Uplink' : 'Field Hospital';
         recordChronicle(world, 'capture', {
           zh: `成功占领${label}${bonus ? `（启采奖金 +$${bonus}）` : ''}！`,
           en: `Captured strategic ${enLabel}${bonus ? ` (+$${bonus} bonus)` : ''}!`,

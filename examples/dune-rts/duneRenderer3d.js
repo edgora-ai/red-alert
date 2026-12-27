@@ -67,96 +67,97 @@ function desertHeightAt(world, x, z) {
 
 function buildDuneModelTemplate(kind, type, side) {
   const pal = SIDE_HEX[side] || SIDE_HEX.atreides;
-  const hullMat = new THREE.MeshStandardMaterial({ color: pal.dark, roughness: 0.58, metalness: 0.42 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: pal.main, roughness: 0.38, metalness: 0.55 });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.65 });
-  const glowMat = new THREE.MeshStandardMaterial({
+  let _hullMat = null, _trimMat = null, _steelMat = null, _glowMat = null;
+  const hullMat = () => (_hullMat ??= new THREE.MeshStandardMaterial({ color: pal.dark, roughness: 0.58, metalness: 0.42 }));
+  const trimMat = () => (_trimMat ??= new THREE.MeshStandardMaterial({ color: pal.main, roughness: 0.38, metalness: 0.55 }));
+  const steelMat = () => (_steelMat ??= new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.65 }));
+  const glowMat = () => (_glowMat ??= new THREE.MeshStandardMaterial({
     color: pal.accent,
     emissive: pal.accent,
     emissiveIntensity: 0.9,
     roughness: 0.25,
     metalness: 0.2,
-  });
+  }));
 
   const root = new THREE.Group();
   if (kind === 'building') {
     if (type === 'sietch_citadel') {
-      const base = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.65, 2.65), steelMat);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.65, 2.65), steelMat());
       base.position.y = 0.325;
-      const keep = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.25, 0.95, 6), hullMat);
+      const keep = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.25, 0.95, 6), hullMat());
       keep.position.y = 1.05;
-      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.62, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), trimMat);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.62, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), trimMat());
       dome.position.y = 1.48;
-      const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.55, 8), glowMat);
+      const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.55, 8), glowMat());
       beacon.position.set(0, 1.92, 0);
-      const dish = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.22), trimMat);
+      const dish = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.22), trimMat());
       dish.name = 'radar_dish';
       dish.position.set(0, 2.22, 0);
       root.add(base, keep, dome, beacon, dish);
     } else {
-      const base = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.55, 1.82), steelMat);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.55, 1.82), steelMat());
       base.position.y = 0.275;
-      const bay = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.68, 1.15), hullMat);
+      const bay = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.68, 1.15), hullMat());
       bay.position.set(0, 0.85, -0.1);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.14, 1.2), trimMat);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.14, 1.2), trimMat());
       roof.position.set(0, 1.22, -0.1);
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.18, 0.16), glowMat);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.18, 0.16), glowMat());
       strip.position.set(0, 0.72, 0.52);
       root.add(base, bay, roof, strip);
     }
   } else if (type === 'spice_crawler') {
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.36, 0.72), hullMat);
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.36, 0.72), hullMat());
     chassis.position.y = 0.28;
-    const tracksL = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.22, 0.16), steelMat);
+    const tracksL = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.22, 0.16), steelMat());
     tracksL.position.set(0, 0.14, 0.38);
     const tracksR = tracksL.clone();
     tracksR.position.z = -0.38;
-    const hopper = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.32, 0.54), glowMat);
+    const hopper = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.32, 0.54), glowMat());
     hopper.position.set(-0.14, 0.56, 0);
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.26, 0.44), trimMat);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.26, 0.44), trimMat());
     cab.position.set(0.36, 0.52, 0);
     root.add(chassis, tracksL, tracksR, hopper, cab);
   } else if (type === 'sonic_tank') {
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.30, 0.68), hullMat);
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.30, 0.68), hullMat());
     hull.position.y = 0.24;
-    const treadsL = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.20, 0.16), steelMat);
+    const treadsL = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.20, 0.16), steelMat());
     treadsL.position.set(0, 0.12, 0.36);
     const treadsR = treadsL.clone();
     treadsR.position.z = -0.36;
-    const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.24, 8), trimMat);
+    const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.24, 8), trimMat());
     turret.position.set(-0.05, 0.48, 0);
-    const dish = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.26, 10, 1, true), glowMat);
+    const dish = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.26, 10, 1, true), glowMat());
     dish.rotation.z = Math.PI * 0.5;
     dish.position.set(0.36, 0.52, 0);
     root.add(hull, treadsL, treadsR, turret, dish);
   } else if (type === 'ornithopter') {
-    const body = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.05, 7), trimMat);
+    const body = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.05, 7), trimMat());
     body.rotation.z = -Math.PI * 0.5;
     body.position.y = 0.22;
-    const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.19, 8, 6), glowMat);
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.19, 8, 6), glowMat());
     canopy.position.set(0.24, 0.28, 0);
-    const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.03, 0.95), steelMat);
+    const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.03, 0.95), steelMat());
     wingL.name = 'wing_L';
     wingL.position.set(0.05, 0.28, 0.52);
-    const wingR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.03, 0.95), steelMat);
+    const wingR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.03, 0.95), steelMat());
     wingR.name = 'wing_R';
     wingR.position.set(0.05, 0.28, -0.52);
     root.add(body, canopy, wingL, wingR);
   } else if (type === 'raider_buggy') {
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.22, 0.48), hullMat);
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.22, 0.48), hullMat());
     hull.position.y = 0.22;
-    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.34), trimMat);
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.34), trimMat());
     nose.position.set(0.24, 0.34, 0);
-    const gun = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.48, 6), glowMat);
+    const gun = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.48, 6), glowMat());
     gun.rotation.z = -Math.PI * 0.5;
     gun.position.set(0.45, 0.34, 0);
     root.add(hull, nose, gun);
   } else {
     // Sand Trooper squad (pair of armored infantry)
     for (const off of [-0.18, 0.18]) {
-      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.36, 7), trimMat);
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.36, 7), trimMat());
       torso.position.set(0, 0.22, off);
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.09, 7, 6), glowMat);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.09, 7, 6), glowMat());
       head.position.set(0.02, 0.46, off);
       root.add(torso, head);
     }
@@ -914,9 +915,12 @@ export class DuneRenderer3D {
   }
 
   dispose() {
-    for (const fx of this._activeFx) this.fxReg.dispose(this, fx);
+    if (this._disposed) return;
+    this._disposed = true;
+    for (const fx of this._activeFx) this.fxReg?.dispose?.(this, fx);
     this._activeFx.clear();
     this.fxReg?.disposeGeos?.();
+    this.fxReg = null;
     for (const entry of this.entityMeshes.values()) this.entityGroup.remove(entry.group);
     this.entityMeshes.clear();
     for (const tpl of this._templates.values()) {
@@ -939,9 +943,13 @@ export class DuneRenderer3D {
       this.thumperMesh = null;
     }
     disposeWorldFog(this.worldFog);
+    this.worldFog = null;
     this.craterBatch?.dispose?.();
+    this.craterBatch = null;
     this.craterTex?.dispose?.();
+    this.craterTex = null;
     this.particles?.dispose?.();
+    this.particles = null;
     if (this.terrainMesh) {
       this.scene.remove(this.terrainMesh);
       this.terrainMesh.geometry.dispose();
@@ -956,7 +964,10 @@ export class DuneRenderer3D {
       this.spiceMesh = null;
     }
     this._ringGeo?.dispose?.();
+    this._ringGeo = null;
     this._tetherGeo?.dispose?.();
+    this._tetherGeo = null;
     this.renderer?.dispose?.();
+    this.renderer = null;
   }
 }

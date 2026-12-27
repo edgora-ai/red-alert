@@ -149,14 +149,14 @@ export class PostFX {
     this.initialized = true;
     this.quadCam = new THREE.Camera();
     this.quadScene = new THREE.Scene();
-    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
-    this.quadScene.add(this.quad);
-    this.quad.frustumCulled = false;
 
     const mk = (frag, uniforms = {}) => new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: frag, depthTest: false, depthWrite: false, uniforms,
     });
     this.brightMat = mk(BRIGHT_FRAG, { tex: { value: null }, threshold: { value: 0.84 } });
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.brightMat);
+    this.quadScene.add(this.quad);
+    this.quad.frustumCulled = false;
     this.blurMat = mk(BLUR_FRAG, { tex: { value: null }, dir: { value: new THREE.Vector2() } });
     this.compMat = mk(COMPOSITE_FRAG, {
       scene: { value: null },

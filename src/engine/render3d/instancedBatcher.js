@@ -1,39 +1,68 @@
 // L2 Reusable Multi-Part Hierarchical InstancedMesh Batcher — Pure Three.js (Zero Red Alert Imports)
 // Preserves per-entity animated sub-node transforms (turrets, legs, rotors), supports per-entity flash unbatching,
-// power-of-two capacity growth, frustum sphere culling, and shared-resource-safe GPU teardown.
+// multi-material meshes, power-of-two capacity growth, frustum sphere culling, and idempotent shared-resource-safe GPU teardown.
 
 import * as THREE from '../../../vendor/three.module.min.js';
 
-function bindParts(value, indices, nodes) {
-  if (value?.isObject3D) return nodes[indices.get(value)];
-  if (Array.isArray(value)) return value.map(entry => bindParts(entry, indices, nodes));
+function bindParts(value, indices, nodes, seen = new WeakMap()) {
+  if (value?.isObject3D) return indices.has(value) ? nodes[indices.get(value)] : value;
   if (!value || typeof value !== 'object') return value;
+  if (Array.isArray(value)) {
+    if (seen.has(value)) return seen.get(value);
+    const out = [];
+    seen.set(value, out);
+    for (let i = 0; i < value.length; i++) out[i] = bindParts(value[i], indices, nodes, seen);
+    return out;
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return value;
+  if (seen.has(value)) return seen.get(value);
   const data = {};
-  for (const [key, entry] of Object.entries(value)) data[key] = bindParts(entry, indices, nodes);
+  seen.set(value, data);
+  for (const [key, entry] of Object.entries(value)) {
+    data[key] = bindParts(entry, indices, nodes, seen);
+  }
   return data;
 }
 
-function disposeBatchEntry(batch, sharedTextures = null) {
-  if (!batch) return;
+function iterMaterials(raw) {
+  if (!raw) return [];
+  return Array.isArray(raw) ? raw : [raw];
+}
+
+function disposeBatchEntry(batch, sharedTextures = null, tracking = null) {
+  if (!batch || batch._disposed) return;
+  batch._disposed = true;
   if (typeof batch.clearInstances === 'function') batch.clearInstances();
-  const disposedGeos = new Set();
-  const disposedMaps = new Set();
+  const disposedGeos = tracking?.geos ?? new Set();
+  const disposedMats = tracking?.mats ?? new Set();
+  const disposedMaps = tracking?.maps ?? new Set();
   for (const part of batch.parts || []) {
     const geo = part?.geometry;
     if (geo && !disposedGeos.has(geo) && !geo.userData?.shared) {
       disposedGeos.add(geo);
-      geo.dispose();
+      geo.dispose?.();
     }
   }
-  for (const material of batch.materials || []) {
-    if (!material) continue;
-    const map = material.map;
-    if (map && !disposedMaps.has(map) && !(sharedTextures && sharedTextures.has(map)) && !map.userData?.shared) {
-      disposedMaps.add(map);
-      map.dispose();
+  for (const entry of batch.materials || []) {
+    for (const material of iterMaterials(entry)) {
+      if (!material || disposedMats.has(material) || material.userData?.shared) continue;
+      disposedMats.add(material);
+      const map = material.map;
+      if (map && !disposedMaps.has(map) && !(sharedTextures && sharedTextures.has(map)) && !map.userData?.shared) {
+        disposedMaps.add(map);
+        map.dispose?.();
+      }
+      material.dispose?.();
     }
-    if (!material.userData?.shared) material.dispose();
   }
+  if (Array.isArray(batch.pending)) batch.pending.length = 0;
+  if (Array.isArray(batch.parts)) batch.parts.length = 0;
+  if (Array.isArray(batch.bindings)) batch.bindings.length = 0;
+  batch.materials?.clear?.();
+  batch.geometries?.clear?.();
+  batch.textures?.clear?.();
+  batch.indices?.clear?.();
 }
 
 export class InstancedModelBatch {
@@ -45,16 +74,27 @@ export class InstancedModelBatch {
     this.parts = [];
     this.instances = [];
     this.pending = [];
+    this.materials = new Set();
+    this.geometries = new Set();
+    this.textures = new Set();
+    this._disposed = false;
     template.traverse(node => {
       const index = this.indices.size;
       this.indices.set(node, index);
-      if (node.isMesh) this.parts.push(node);
+      if (node.isMesh) {
+        this.parts.push(node);
+        if (node.geometry) this.geometries.add(node.geometry);
+        for (const mat of iterMaterials(node.material)) {
+          if (!mat) continue;
+          this.materials.add(mat);
+          if (mat.map) this.textures.add(mat.map);
+        }
+      }
       if (Object.keys(node.userData).length) {
         this.bindings.push([index, node.userData]);
         node.userData = {};
       }
     });
-    this.materials = new Set(this.parts.map(part => part.material));
   }
 
   create() {
@@ -71,6 +111,7 @@ export class InstancedModelBatch {
   }
 
   submit(record) {
+    if (!record?.meshes?.length) return;
     if (record.meshes[0].visible !== !!record.flashed) {
       for (const mesh of record.meshes) mesh.visible = !!record.flashed;
     }
@@ -86,6 +127,10 @@ export class InstancedModelBatch {
   }
 
   flush() {
+    if (!this.parts.length) {
+      this.pending.length = 0;
+      return;
+    }
     const count = this.pending.length;
     if (count > (this.instances[0]?.instanceMatrix.count ?? 0)) {
       this.clearInstances();
@@ -116,8 +161,8 @@ export class InstancedModelBatch {
     this.pending.length = 0;
   }
 
-  dispose({ sharedTextures = null } = {}) {
-    disposeBatchEntry(this, sharedTextures);
+  dispose({ sharedTextures = null, tracking = null } = {}) {
+    disposeBatchEntry(this, sharedTextures, tracking);
   }
 }
 
@@ -159,11 +204,12 @@ export class InstancedModelBatcher {
   }
 
   reset() {
+    const tracking = { geos: new Set(), mats: new Set(), maps: new Set() };
     for (const batch of this.batches.values()) {
       if (typeof batch.dispose === 'function') {
-        batch.dispose({ sharedTextures: this.sharedTextures });
+        batch.dispose({ sharedTextures: this.sharedTextures, tracking });
       } else {
-        disposeBatchEntry(batch, this.sharedTextures);
+        disposeBatchEntry(batch, this.sharedTextures, tracking);
       }
     }
     this.batches.clear();
