@@ -79,16 +79,27 @@ export function attachReplayRecorder(match, config = {}, { seedCommands = null, 
   };
   const commands = Array.isArray(seedCommands) ? clonePlain(seedCommands) : [];
   const takeovers = Array.isArray(seedTakeovers) ? clonePlain(seedTakeovers) : [];
-  const origIssue = w.issueCommand.bind(w);
   let active = true;
+  let unsubCmd = null;
 
-  w.issueCommand = (side, cmd) => {
-    const ok = origIssue(side, cmd);
-    if (active && ok !== false && w.isHumanSeat(side) && cmd) {
-      commands.push([w.tickCount, side, clonePlain(cmd)]);
-    }
-    return ok;
-  };
+  if (w.commands?.use) {
+    unsubCmd = w.commands.use((world, side, cmd, next) => {
+      const ok = next();
+      if (active && ok !== false && world.isHumanSeat(side) && cmd) {
+        commands.push([world.tickCount, side, clonePlain(cmd)]);
+      }
+      return ok;
+    });
+  } else {
+    const origIssue = w.issueCommand.bind(w);
+    w.issueCommand = (side, cmd) => {
+      const ok = origIssue(side, cmd);
+      if (active && ok !== false && w.isHumanSeat(side) && cmd) {
+        commands.push([w.tickCount, side, clonePlain(cmd)]);
+      }
+      return ok;
+    };
+  }
 
   return {
     config: cfg,
@@ -97,7 +108,7 @@ export function attachReplayRecorder(match, config = {}, { seedCommands = null, 
     recordTakeover(side) {
       if (active && side) takeovers.push([w.tickCount, side]);
     },
-    stop() { active = false; },
+    stop() { active = false; unsubCmd?.(); unsubCmd = null; },
     finalize() {
       const label = w.dailyChallenge
         ? `每日挑战 ${w.dailyChallenge.dateKey}`

@@ -295,6 +295,7 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
     if (renderer) renderer.setWorld(world);
     else renderer = new Renderer(canvas, world, camera, game);
     if (renderer) renderer.sound = sound;
+    if (sound) sound.humanSide = world.localSide;
     const todParam = params.get('tod') || world.dailyChallenge?.tod || mission?.tod;
     if (todParam) renderer.setTimeOfDay(todParam, !!params.get('tod'));
     const weatherParam = params.get('weather') || world.dailyChallenge?.weather || mission?.weather;
@@ -1595,6 +1596,7 @@ function takeOverReplay(preferredSide = null) {
   if (rpBar) rpBar.hidden = true;
   document.body.classList.remove('observing');
   if (renderer) renderer.lastFogTick = -1;
+  if (sound) sound.humanSide = world.localSide;
   minimap?.setWorld?.(world);
   ui?.setWorld?.(world);
   if (onboarding) onboarding.world = world;
@@ -1723,20 +1725,7 @@ if (rpScrub) {
     scrubbingReplay = false;
     if (!replayPlayer) return;
     const targetTick = Math.round((Number(rpScrub.value) / 1000) * replayPlayer.endTick);
-    const prevWorld = replayPlayer.world;
-    replayPlayer.seekToTick(targetTick);
-    if (replayPlayer.world !== prevWorld) {
-      match = replayPlayer.match;
-      world = replayPlayer.world;
-      game.world = world;
-      renderer?.setWorld(world);
-      minimap?.setWorld(world);
-      if (input) input.world = world;
-      if (ui) ui.world = world;
-      window.__dbg.world = world;
-      window.__dbg.match = match;
-    }
-    syncReplayBar();
+    seekReplayTo(targetTick);
   };
 }
 document.getElementById('rpActionBtn')?.addEventListener('click', () => {

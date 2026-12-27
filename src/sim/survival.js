@@ -3,7 +3,7 @@
 
 import { BUILDINGS, T, TICK_RATE, UNITS } from '../config.js';
 import { nearestOpen } from './pathfind.js';
-import { addSurge, offerTacticalChoice } from './rewards.js';
+import { addSurge, offerTacticalChoice, registerChoiceHandler } from './rewards.js';
 import { hasDailyMutator } from './daily.js';
 
 export const SURVIVAL_PERKS = [
@@ -219,7 +219,7 @@ export function onSurvivalKill(world, victim, killer) {
   }
 }
 
-// 供 rewards.js pickTacticalChoice 调用：执行肉鸽词条强化
+// 供 rewards.js pickTacticalChoice 经注册钩子调用：执行肉鸽词条强化（打破 rewards <-> survival 循环依赖）
 export function applySurvivalPerk(world, side, perkId) {
   const perk = SURVIVAL_PERK_MAP[perkId];
   if (!perk) return false;
@@ -633,3 +633,5 @@ export class SurvivalDirector {
 function worldAddXpSafe(w, u, xp) {
   if (w.addXp) w.addXp(u, xp);
 }
+
+registerChoiceHandler(id => id.startsWith('perk_'), applySurvivalPerk);

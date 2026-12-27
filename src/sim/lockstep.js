@@ -84,15 +84,25 @@ export function createLockstepController({
     turns.set(t, { turn: t, commands: [], takeovers: [] });
   }
 
-  // 拦截本机真人操作：推入下一发送回合的指令包；AI 机器人和权威回合回放直接放行
-  world.issueCommand = (side, cmd) => {
-    if (applyingTurn || side !== localSide) {
-      return origIssue(side, cmd);
-    }
-    if (world.winner || world.observing || !cmd) return false;
-    pendingOutgoing.push(clonePlain(cmd));
-    return true;
-  };
+  // 拦截本机真人操作：优先挂载 L2 CommandRegistry 中间件，推入下一发送回合的指令包；AI 机器人和权威回合回放直接放行
+  let unsubLockstep = null;
+  if (world.commands?.use) {
+    unsubLockstep = world.commands.use((w, side, cmd, next) => {
+      if (applyingTurn || side !== localSide) return next();
+      if (w.winner || w.observing || !cmd) return false;
+      pendingOutgoing.push(clonePlain(cmd));
+      return true;
+    }, { prepend: true });
+  } else {
+    world.issueCommand = (side, cmd) => {
+      if (applyingTurn || side !== localSide) {
+        return origIssue(side, cmd);
+      }
+      if (world.winner || world.observing || !cmd) return false;
+      pendingOutgoing.push(clonePlain(cmd));
+      return true;
+    };
+  }
 
   function flushTurnIfDue(currentTurn) {
     const target = currentTurn + LOCKSTEP_LEAD;
@@ -113,6 +123,7 @@ export function createLockstepController({
 
   return {
     localSide,
+    destroy() { unsubLockstep?.(); unsubLockstep = null; },
     flushInitial() { flushTurnIfDue(0); },
     get currentTurn() { return Math.floor(world.tickCount / LOCKSTEP_TICKS); },
     get waiting() { return waitingTurn !== null; },
@@ -165,7 +176,8 @@ export function createLockstepController({
         applyingTurn = true;
         try {
           for (const [side, cmd] of ordered) {
-            origIssue(side, cmd);
+            if (unsubLockstep) world.issueCommand(side, cmd);
+            else origIssue(side, cmd);
           }
         } finally {
           applyingTurn = false;

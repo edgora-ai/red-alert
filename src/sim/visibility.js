@@ -1,55 +1,16 @@
 import { ECON, TERRAIN_RULES, UNITS } from '../config.js';
+import { sightRowsFor as rowsFor, computeVisionGrid } from '../engine/visibility.js';
 import { entityOnHighGround } from './terrainOps.js';
-
-const sightRows = new Map();
-
-function rowsFor(radius) {
-  if (sightRows.has(radius)) return sightRows.get(radius);
-  const rows = [];
-  for (let offset = -Math.floor(radius); offset <= radius; offset++) {
-    rows.push({ offset, span: Math.floor(Math.sqrt(radius * radius - offset * offset)) });
-  }
-  sightRows.set(radius, rows);
-  return rows;
-}
 
 // V80 观战/录像按阵营纯只读视野判定（绝不改写 world.fog，100% 保持 FW1 回放确定性）
 export function computeSideVisionGrid(world, viewSide, out = null) {
-  const { w: width, h: height } = world;
-  const grid = out && out.length === width * height ? out : new Uint8Array(width * height);
-  grid.fill(0);
-  if (!viewSide || !world.sides?.[viewSide]) {
-    grid.fill(2);
-    return grid;
-  }
   const hasFullReveal = !!world.noFog || Object.entries(world.mapReveal || {}).some(([s, t]) => t > 0 && world.allied(viewSide, s));
-  if (hasFullReveal) {
-    grid.fill(2);
-    return grid;
-  }
   const blizzardPenalty = (world.blizzardTicks || 0) > 0 ? 2 : 0;
-  for (const entity of world.entities.values()) {
-    if (entity.dead || !world.allied(viewSide, entity.side)) continue;
-    const column = Math.floor(entity.x), row = Math.floor(entity.y);
-    const radius = Math.max(3, (entity.sight || 5) + (entityOnHighGround(world, entity) ? TERRAIN_RULES.highGround.sightBonus : 0) - blizzardPenalty);
-    for (const { offset, span } of rowsFor(radius)) {
-      const line = row + offset;
-      if (line < 0 || line >= height) continue;
-      const start = line * width;
-      grid.fill(2, start + Math.max(0, column - span), start + Math.min(width, column + span + 1));
-    }
-  }
-  for (const scan of world.scans ?? []) {
-    if (!world.allied(viewSide, scan.side)) continue;
-    const column = Math.floor(scan.x), row = Math.floor(scan.y);
-    for (const { offset, span } of rowsFor(scan.r)) {
-      const line = row + offset;
-      if (line < 0 || line >= height) continue;
-      const start = line * width;
-      grid.fill(2, start + Math.max(0, column - span), start + Math.min(width, column + span + 1));
-    }
-  }
-  return grid;
+  return computeVisionGrid(world, viewSide, {
+    out,
+    fullReveal: hasFullReveal,
+    sightRadiusFn: (w, entity) => Math.max(3, (entity.sight || 5) + (entityOnHighGround(w, entity) ? TERRAIN_RULES.highGround.sightBonus : 0) - blizzardPenalty),
+  });
 }
 
 // V192: 客户端全图上帝视野判定（严格区分观战/回放与 2v2/4v4 阵亡队友 observing && !spectating，杜绝阵亡队友穿雾报点）

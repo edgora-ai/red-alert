@@ -327,9 +327,12 @@ export const EN_TEXT_MAP = {
     'Dawn is here! A Lv3 Ace Titan has dropped into the theater — issue the final command and end this war!',
   '🔥 战术狂热激活！全军超频冲锋': '🔥 TACTICAL SURGE! ALL FORCES OVERCLOCKED',
   '双杀连破': 'DOUBLE KILL',
+  '三连突破': 'TRIPLE BREAKTHROUGH',
   '三杀破阵': 'TRIPLE BREAK',
+  '势不可挡': 'UNSTOPPABLE',
   '四杀主宰': 'QUAD DOMINANCE',
   '钢铁洪流': 'STEEL TIDE',
+  '战神降临': 'GODLIKE',
   '无双战神': 'UNSTOPPABLE',
   '毁天灭地': 'APOCALYPTIC',
   '缺少生产建筑': 'Missing Producer',
@@ -691,6 +694,8 @@ export function translateZhToEn(text) {
   if (mDocCast) return `${mDocCast[1]} Doctrine Protocol activated: ${enPowerOrSkillZh(mDocCast[2]) || mDocCast[2]}!`;
   const mDocFloat = text.match(/^(💎|🛡|✈|⚙|☢|⚡)\s*(光棱谐振过载|纳米战地抢修罩|空天侦察增援|钢铁洪流冲锋|温压燃烧齐射|幽灵烟幕突袭)[!！]?$/);
   if (mDocFloat) return `${mDocFloat[1]} ${enPowerOrSkillZh(mDocFloat[2]) || mDocFloat[2]}!`;
+  const mComboFloat = text.match(/^(战神降临|钢铁洪流|势不可挡|三连突破|双杀连破)\s*×(\d+)\s+\+\$(\d+)$/);
+  if (mComboFloat) return `${EN_TEXT_MAP[mComboFloat[1]] || mComboFloat[1]} ×${mComboFloat[2]} +$${mComboFloat[3]}`;
   if (text === '⚡ 烟幕突袭 ×1.35!') return '⚡ Smoke Ambush ×1.35!';
   const mDocEnemy = text.match(/^⚠ 敌军激活子阵营王牌协议：(.+?)！$/);
   if (mDocEnemy) return `⚠ Enemy activated Sub-Faction Protocol: ${enPowerOrSkillZh(mDocEnemy[1]) || mDocEnemy[1]}!`;

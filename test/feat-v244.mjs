@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeIronCurtainVisualSpec, Renderer } from '../src/render/renderer.js';
+import { getOverlayGeos } from '../src/render/entityIndicators.js';
 
 test('V244: Iron Curtain & Juggernaut 3D energy shell specs distinguish classic crimson Iron Curtain vs fiery Juggernaut & share unit geometries', () => {
   assert.equal(computeIronCurtainVisualSpec(null), null);
@@ -21,12 +22,12 @@ test('V244: Iron Curtain & Juggernaut 3D energy shell specs distinguish classic 
 
   // Verify shared geometry flags prevent per-unit WebGL geometry leaks
   const mockR = Object.create(Renderer.prototype);
-  const iGeos = mockR._getIronShellGeos();
-  const sGeos = mockR._getSiegePadGeos();
+  const iGeos = getOverlayGeos(mockR, 'ironShell');
+  const sGeos = getOverlayGeos(mockR, 'siegePad');
   assert.equal(iGeos.dome.userData.shared, true);
   assert.equal(iGeos.ring.userData.shared, true);
   assert.equal(sGeos.ring.userData.shared, true);
   assert.equal(sGeos.tick.userData.shared, true);
-  assert.equal(mockR._getIronShellGeos(), iGeos, 'shared iron shell geometries cached');
-  assert.equal(mockR._getSiegePadGeos(), sGeos, 'shared siege pad geometries cached');
+  assert.equal(getOverlayGeos(mockR, 'ironShell'), iGeos, 'shared iron shell geometries cached');
+  assert.equal(getOverlayGeos(mockR, 'siegePad'), sGeos, 'shared siege pad geometries cached');
 });

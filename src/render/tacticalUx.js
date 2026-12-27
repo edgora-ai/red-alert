@@ -11,6 +11,22 @@ import { effectiveRange } from '../sim/combat.js';
 import { isMineVisibleTo, MINE_RULES } from '../sim/mines.js';
 import { ACE_AURA_RULES } from '../sim/combatTactics.js';
 import { locItemName } from '../i18n.js';
+import {
+  isHarvester,
+  isGarrisonClearer,
+  isRiftHero,
+  canOverchargeTarget,
+  isRefinery,
+  isPowerPlant,
+  isUnitProducer,
+  isRepairBay,
+  isGarrisonBunker,
+  isFieldHospital,
+  isExplosiveTrap,
+  isTechCenter,
+  isCommandHub,
+} from '../data/entityTraits.js';
+import { RED_ALERT_TETHER_REGISTRY } from '../data/tetherProviders.js';
 
 // V86 选中部队对悬停敌军的实时克制/跳弹/防空倍率评估（纯函数，支持双语零中文泄漏）
 export function evaluateSquadMatchup(world, selectedUnits, target, opts = {}) {
@@ -86,7 +102,7 @@ export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = 
   const me = world.localSide;
   const hasWeapon = selectedUnits.some(u => u.weapon);
   const hasEng = selectedUnits.some(u => UNITS[u.type]?.capture);
-  const hasClearer = selectedUnits.some(u => u.type === 'flamer' || u.type === 'sniper');
+  const hasClearer = selectedUnits.some(u => isGarrisonClearer(u));
 
   // 1. 油料弹药堆点射引爆
   if (picked && picked.kind === 'building' && BUILDINGS[picked.type]?.explosiveTrap && hasWeapon) {
@@ -138,7 +154,7 @@ export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = 
       };
     }
     if (def?.armor === 'heavy' && !def.fly) {
-      const armed = selectedUnits.filter(u => u.weapon && u.type !== 'falcon');
+      const armed = selectedUnits.filter(u => u.weapon && !isRiftHero(u));
       if (armed.length) {
         const cx = armed.reduce((s, u) => s + u.x, 0) / armed.length;
         const cy = armed.reduce((s, u) => s + u.y, 0) / armed.length;
@@ -221,11 +237,9 @@ export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = 
     };
   }
 
-  // 6.5 英雄/磁暴步兵高压超频充能防御塔（沃尔科夫/磁暴步兵 → 磁暴线圈 / 凌霄 → 激光塔）
+  // 6.5 英雄/磁暴步兵高压超频充能防御塔（声明式能力判定）
   if (picked && picked.kind === 'building' && world.allied(me, picked.side)) {
-    const canBoostTesla = picked.type === 'tesla' && selectedUnits.some(u => u.type === 'volkov' || u.type === 'tesla_trooper');
-    const canBoostLaser = (picked.type === 'laser' || picked.type === 'prism_tower') && selectedUnits.some(u => u.type === 'vanguard');
-    if (canBoostTesla || canBoostLaser) {
+    if (selectedUnits.some(u => canOverchargeTarget(u, picked))) {
       return {
         kind: 'overcharge', cursor: 'special', tone: 'cyan', icon: '⚡',
         label: en ? 'Overcharge Turret (+35% DMG)' : '英雄高压超频充能 (+35% 火力)',
@@ -238,11 +252,11 @@ export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = 
   if (picked && picked.kind === 'building' && !world.allied(me, picked.side) && hasEng
     && !BUILDINGS[picked.type]?.indestructible && !BUILDINGS[picked.type]?.explosiveTrap) {
     const isHostile = picked.side !== 'neutral';
-    const sub = isHostile && picked.type === 'refinery'
+    const sub = isHostile && isRefinery(picked)
       ? (en ? 'Steals 25% enemy treasury (+$400–$1500)' : '占领并窃取敌库 25% 军费（$400–$1500）')
-      : isHostile && (picked.type === 'power' || picked.type === 'npower')
+      : isHostile && isPowerPlant(picked)
         ? (en ? 'Triggers 8s enemy base blackout!' : '占领并令敌全基地短路断电 8 秒!')
-        : isHostile && (picked.type === 'barracks' || picked.type === 'factory')
+        : isHostile && isUnitProducer(picked)
           ? (en ? 'Steals Veteran Blueprints (next 3 units Lv1)' : '窃取老兵蓝图：下 3 个单位天生 Lv1 晋升!')
           : (en ? 'Engineer seizes instant control' : '工程师潜入即刻接管增益');
     return {
@@ -264,8 +278,8 @@ export function resolveSmartIntent(world, selectedUnits, picked, wx, wy, opts = 
   }
 
   // 7.5 V133 采矿车悬停己方在线精炼厂 → 立即返厂卸矿变现
-  if (picked && picked.kind === 'building' && picked.side === me && !picked.poweredOff && BUILDINGS[picked.type]?.refinery) {
-    const loadedHarvs = selectedUnits.filter(u => u.type === 'harvester' && (u.load || 0) > 0);
+  if (picked && picked.kind === 'building' && picked.side === me && !picked.poweredOff && isRefinery(picked)) {
+    const loadedHarvs = selectedUnits.filter(u => isHarvester(u) && (u.load || 0) > 0);
     if (loadedHarvs.length) {
       const amt = Math.round(loadedHarvs.reduce((s, u) => s + (u.load || 0), 0));
       return {
@@ -543,7 +557,7 @@ export function computeCounterAdvisor(world, side, opts = {}) {
   return null;
 }
 
-// V115: 建筑落基前实时战术协同遥测（电网盈亏预测 / 光棱塔串联预览 / 精炼厂矿脉距离 / 高地射程加成 / 英雄超频感应）
+// V115: 建筑落基前实时战术协同遥测（矿脉 37×37 格扫描按坐标+地形版本记忆化，迷雾与电网实时精确计算）
 export function computePlacementSynergy(world, side, item, tx, ty) {
   const def = BUILDINGS[item];
   if (!world || !def) return null;
@@ -582,20 +596,26 @@ export function computePlacementSynergy(world, side, item, tx, ty) {
     if (prismLinks.length > 3) prismLinks.length = 3;
   }
 
-  // 4. 精炼厂距最近矿脉测距（18 格内扫描，≤ 7.5 格为黄金矿位）
+  // 4. 精炼厂距最近矿脉测距（18 格内扫描，≤ 7.5 格为黄金矿位；结果按坐标+地形版本记忆化避免 60fps 重扫 1,369 格）
   let oreLink = null;
   if (hasTile && def.refinery && typeof world.tileAt === 'function') {
-    let bestD = Infinity, bestX = -1, bestY = -1;
-    const x0 = Math.max(0, Math.floor(cx) - 18), x1 = Math.min((world.w || 96) - 1, Math.floor(cx) + 18);
-    const y0 = Math.max(0, Math.floor(cy) - 18), y1 = Math.min((world.h || 96) - 1, Math.floor(cy) + 18);
-    for (let oy = y0; oy <= y1; oy++) {
-      for (let ox = x0; ox <= x1; ox++) {
-        if (world.tileAt(ox, oy) !== T.ORE) continue;
-        const d = Math.hypot(ox + 0.5 - cx, oy + 0.5 - cy);
-        if (d < bestD) { bestD = d; bestX = ox + 0.5; bestY = oy + 0.5; }
+    const oreKey = `${tx}|${ty}|${def.w}|${def.h}|${world.terrainVersion || 0}|${(world.tickCount || 0) >> 4}`;
+    if (world._oreLinkCache && world._oreLinkCache.key === oreKey) {
+      oreLink = world._oreLinkCache.val;
+    } else {
+      let bestD = Infinity, bestX = -1, bestY = -1;
+      const x0 = Math.max(0, Math.floor(cx) - 18), x1 = Math.min((world.w || 96) - 1, Math.floor(cx) + 18);
+      const y0 = Math.max(0, Math.floor(cy) - 18), y1 = Math.min((world.h || 96) - 1, Math.floor(cy) + 18);
+      for (let oy = y0; oy <= y1; oy++) {
+        for (let ox = x0; ox <= x1; ox++) {
+          if (world.tileAt(ox, oy) !== T.ORE) continue;
+          const d = Math.hypot(ox + 0.5 - cx, oy + 0.5 - cy);
+          if (d < bestD) { bestD = d; bestX = ox + 0.5; bestY = oy + 0.5; }
+        }
       }
+      if (bestX >= 0) oreLink = { x: bestX, y: bestY, d: +bestD.toFixed(1), optimal: bestD <= 7.5 };
+      world._oreLinkCache = { key: oreKey, val: oreLink };
     }
-    if (bestX >= 0) oreLink = { x: bestX, y: bestY, d: +bestD.toFixed(1), optimal: bestD <= 7.5 };
   }
 
   // 5. 英雄 / 磁暴步兵超频充能感应（V200: 严格对齐 TRICK_RULES.overchargeRadius = 3.8 格，杜绝 5.5 格虚报预览）
@@ -716,7 +736,7 @@ export function computeHoverRangeVisual(world, hovered) {
       kind: hostile ? (offline ? 'hostileOffline' : 'hostileWeapon') : 'allyWeapon',
     };
   }
-  if (hovered.kind === 'building' && hovered.type === 'repair') {
+  if (hovered.kind === 'building' && isRepairBay(hovered)) {
     const off = !!hovered.poweredOff;
     return {
       x: hovered.x,
@@ -728,7 +748,7 @@ export function computeHoverRangeVisual(world, hovered) {
       kind: 'repair',
     };
   }
-  if (hovered.kind === 'building' && hovered.type === 'bunker_civ' && (hovered.garrison?.length || 0) > 0) {
+  if (hovered.kind === 'building' && isGarrisonBunker(hovered) && (hovered.garrison?.length || 0) > 0) {
     let maxRng = 0;
     for (const g of hovered.garrison) {
       const gw = UNITS[g.type]?.weapon && WEAPONS[UNITS[g.type].weapon];
@@ -746,7 +766,7 @@ export function computeHoverRangeVisual(world, hovered) {
       };
     }
   }
-  if (hovered.kind === 'building' && hovered.type === 'hospital') {
+  if (hovered.kind === 'building' && isFieldHospital(hovered)) {
     return {
       x: hovered.x,
       y: hovered.y,
@@ -757,11 +777,11 @@ export function computeHoverRangeVisual(world, hovered) {
       kind: 'hospital',
     };
   }
-  if (hovered.kind === 'building' && hovered.type === 'fuel_depot') {
+  if (hovered.kind === 'building' && isExplosiveTrap(hovered)) {
     return {
       x: hovered.x,
       y: hovered.y,
-      radius: BUILDINGS.fuel_depot?.blastRadius || 4.2,
+      radius: BUILDINGS[hovered.type]?.blastRadius || 4.2,
       colorHex: 0xff7b2c,
       opacity: 0.74,
       offline: false,
@@ -784,9 +804,9 @@ export function collectSuperChargeSpireSpecs(world) {
     let anchor = null;
     for (const b of blds) {
       if (b.dead || !visibleToPlayer(world, b)) continue;
-      if (b.type === 'radar' && !b.poweredOff) { anchor = b; break; }
-      if (b.type === 'radar' && (!anchor || anchor.type !== 'radar')) anchor = b;
-      else if (b.type === 'yard' && !anchor) anchor = b;
+      if (isTechCenter(b) && !b.poweredOff) { anchor = b; break; }
+      if (isTechCenter(b) && (!anchor || !isTechCenter(anchor))) anchor = b;
+      else if (isCommandHub(b) && !anchor) anchor = b;
     }
     if (!anchor) continue;
     out.push({
@@ -794,7 +814,7 @@ export function collectSuperChargeSpireSpecs(world) {
       id: anchor.id,
       x: anchor.x,
       y: anchor.y,
-      topY: anchor.type === 'yard' ? 2.4 : 2.1,
+      topY: isCommandHub(anchor) ? 2.4 : 2.1,
       isNuke: world.sides[side]?.faction === 'enemy',
       ready: cd <= 0,
       chargePct: Math.max(0, Math.min(1, 1 - cd / warnTicks)),
@@ -803,156 +823,7 @@ export function collectSuperChargeSpireSpecs(world) {
   return out;
 }
 
-// V220+V258: 3D 实时基地能源、急救与护航联结光束网采集器（光棱塔串联光导 / 修理厂焊修激光 / 野战医院急救光束 / 友军 VIP 护航联结线，严守战争迷雾）
+// 3D 实时基地能源、急救、护航、工程兵作业与采矿光束网采集器（已迁移至 L2 TetherBeamRegistry + L3 tetherProviders）
 export function collectSupportTetherSpecs(world, selection = null) {
-  if (!world) return [];
-  const out = [];
-  const MAX_TETHERS = 24;
-  const prismTowers = [];
-  const repairBays = [];
-  const hospitals = [];
-  for (const b of world.entities?.values?.() || []) {
-    if (b.dead || b.kind !== 'building' || !visibleToPlayer(world, b)) continue;
-    const online = !b.poweredOff && !(b.stun > 0) && (!world.power?.[b.side]?.low || (b.overcharged || 0) > 0);
-    if (b.type === 'prism_tower' && online) prismTowers.push(b);
-    else if (b.type === 'repair' && online) repairBays.push(b);
-    else if (b.type === 'hospital' && b.side !== 'neutral') hospitals.push(b);
-  }
-  // 1) 光棱防御塔串联增幅光导（严格对齐 findPrismTowerSupporters 7.8 + prismLinkBonusRange 半径）
-  for (let i = 0; i < prismTowers.length && out.length < MAX_TETHERS; i++) {
-    const a = prismTowers[i];
-    const maxR = 7.8 + (world.subFaction?.[a.side]?.prismLinkBonusRange || 0);
-    for (let j = i + 1; j < prismTowers.length && out.length < MAX_TETHERS; j++) {
-      const b = prismTowers[j];
-      if (!world.allied(a.side, b.side)) continue;
-      if (Math.hypot(a.x - b.x, a.y - b.y) <= maxR) {
-        const boosted = (a.overcharged || 0) > 0 || (b.overcharged || 0) > 0;
-        out.push({
-          kind: 'prismRelay',
-          x0: a.x, y0: a.y, lift0: 1.50,
-          x1: b.x, y1: b.y, lift1: 1.50,
-          color: boosted ? 0xffe27a : 0x5ef6ff,
-          targetRing: false,
-        });
-      }
-    }
-  }
-  // 2) 战车修理厂焊修激光束（覆盖 ECON.repair.radius 内受损地面载具）
-  const repR = ECON.repair?.radius || 3.2;
-  for (const bay of repairBays) {
-    if (out.length >= MAX_TETHERS) break;
-    const cands = [];
-    for (const u of world.entities.values()) {
-      if (u.dead || u.kind !== 'unit' || !world.allied(bay.side, u.side)) continue;
-      if (!visibleToPlayer(world, u)) continue;
-      const def = UNITS[u.type];
-      if (!def || def.inf || def.fly || u.hp >= u.maxHp - 0.5) continue;
-      const d = Math.hypot(u.x - bay.x, u.y - bay.y);
-      if (d <= repR) cands.push({ u, d });
-    }
-    cands.sort((x, y) => x.d - y.d);
-    for (const { u } of cands.slice(0, 2)) {
-      if (out.length >= MAX_TETHERS) break;
-      out.push({
-        kind: 'repairTether',
-        x0: bay.x, y0: bay.y, lift0: 1.05,
-        x1: u.x, y1: u.y, lift1: 0.45,
-        color: 0x4effc8,
-        targetRing: true,
-      });
-    }
-  }
-  // 3) 野战医院步兵急救生物光束（覆盖 TERRAIN_RULES.hospital.nearRadius 内伤兵）
-  const hospR = TERRAIN_RULES.hospital?.nearRadius || 6;
-  for (const h of hospitals) {
-    if (out.length >= MAX_TETHERS) break;
-    const cands = [];
-    for (const u of world.entities.values()) {
-      if (u.dead || u.kind !== 'unit' || !world.allied(h.side, u.side)) continue;
-      if (!visibleToPlayer(world, u)) continue;
-      if (!UNITS[u.type]?.inf || u.hp >= u.maxHp - 0.5) continue;
-      const d = Math.hypot(u.x - h.x, u.y - h.y);
-      if (d <= hospR) cands.push({ u, d });
-    }
-    cands.sort((x, y) => x.d - y.d);
-    for (const { u } of cands.slice(0, 3)) {
-      if (out.length >= MAX_TETHERS) break;
-      out.push({
-        kind: 'healTether',
-        x0: h.x, y0: h.y, lift0: 1.38,
-        x1: u.x, y1: u.y, lift1: 0.40,
-        color: 0x68ff9e,
-        targetRing: true,
-      });
-    }
-  }
-  // 4) V258 友军护航联结光束（选中护航/被护航单位，或 14 格内护航采矿车/基地车时显示清爽天青护航连线，绝不泄露敌军护航）
-  for (const u of world.entities?.values?.() || []) {
-    if (out.length >= MAX_TETHERS) break;
-    if (u.dead || u.kind !== 'unit' || u.order?.type !== 'escort' || u.order.targetId == null) continue;
-    if (!world.spectating && !world.replaying && !world.allied?.(world.localSide, u.side)) continue;
-    if (!visibleToPlayer(world, u)) continue;
-    const vip = world.entities.get(u.order.targetId);
-    if (!vip || vip.dead || !visibleToPlayer(world, vip)) continue;
-    const d = Math.hypot(vip.x - u.x, vip.y - u.y);
-    if (d > 16) continue;
-    const isSel = !!(selection?.has?.(u.id) || selection?.has?.(vip.id));
-    const isEcoVip = vip.type === 'harvester' || vip.type === 'mcv';
-    if (!isSel && !(isEcoVip && d <= 12)) continue;
-    out.push({
-      kind: 'escortTether',
-      x0: u.x, y0: u.y, lift0: 0.44,
-      x1: vip.x, y1: vip.y, lift1: 0.52,
-      color: 0x38e8ff,
-      targetRing: true,
-      subtle: !isSel,
-    });
-  }
-  // 5) V273 工程兵实时占领/劫车/战地焊修 3D 作业激光束（4.8 格内贴近目标自动投射：焊修翠青 / 占领耀金 / 劫车橙红，严守迷雾绝不泄密）
-  for (const u of world.entities?.values?.() || []) {
-    if (out.length >= MAX_TETHERS) break;
-    if (u.dead || u.kind !== 'unit' || !UNITS[u.type]?.capture || !u.order) continue;
-    const ot = u.order.type;
-    if (ot !== 'capture' && ot !== 'hijack' && ot !== 'fieldRepair') continue;
-    if (!visibleToPlayer(world, u)) continue;
-    const tid = u.order.targetId ?? u.order.id;
-    const tgt = tid != null ? world.entities.get(tid) : null;
-    if (!tgt || tgt.dead || !visibleToPlayer(world, tgt)) continue;
-    const reach = (tgt.kind === 'building' ? Math.max(tgt.w || 2, tgt.h || 2) * 0.55 : 0.8) + 4.2;
-    if (Math.hypot(tgt.x - u.x, tgt.y - u.y) > reach) continue;
-    const color = ot === 'fieldRepair' ? 0x4effc8 : ot === 'hijack' ? 0xff6838 : 0xffd85e;
-    out.push({
-      kind: 'engineerBeam',
-      subKind: ot,
-      x0: u.x, y0: u.y, lift0: 0.42,
-      x1: tgt.x, y1: tgt.y, lift1: tgt.kind === 'building' ? 0.88 : 0.48,
-      color,
-      targetRing: true,
-    });
-  }
-  // 6) V277 采矿车向矿石精炼厂卸矿的 3D 金晶输送光束（载矿 > 0 且距己方精炼厂 <= 3.8 格正在卸矿时投射，严守迷雾绝不泄密）
-  for (const u of world.entities?.values?.() || []) {
-    if (out.length >= MAX_TETHERS) break;
-    if (u.dead || u.kind !== 'unit' || u.type !== 'harvester' || !(u.load > 0)) continue;
-    const hs = u.harvest?.state;
-    const isUnloading = hs === 'unload' || hs === 'toRefinery' || u.order?.type === 'returnOre';
-    if (!isUnloading) continue;
-    if (!visibleToPlayer(world, u)) continue;
-    let bestRef = null, bestD = 3.85;
-    for (const b of world.entities?.values?.() || []) {
-      if (b.dead || b.kind !== 'building' || b.type !== 'refinery' || b.side !== u.side) continue;
-      if (!visibleToPlayer(world, b)) continue;
-      const d = Math.hypot(b.x - u.x, b.y - u.y);
-      if (d < bestD) { bestD = d; bestRef = b; }
-    }
-    if (!bestRef) continue;
-    out.push({
-      kind: 'oreTransfer',
-      x0: u.x, y0: u.y, lift0: 0.56,
-      x1: bestRef.x, y1: bestRef.y, lift1: 1.05,
-      color: 0xffd046,
-      targetRing: true,
-    });
-  }
-  return out;
+  return RED_ALERT_TETHER_REGISTRY.collect(world, { selection });
 }

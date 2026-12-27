@@ -1,6 +1,7 @@
-// 输入：框选、命令下发、相机控制（平移/旋转/缩放）、快捷键、编队
+// Red Alert L4 Input Controller — Pointer, Drag Box, Formation Drag, Touch, Minimap & Camera
+// Delegates tactical selection shortcuts to selectionShortcuts.js and keyboard routing to hotkeyRouter.js.
 
-import { T, UNITS, BUILDINGS, WEAPONS, RIFT, POWERS, HERO_SKILLS, UNIT_SKILLS, TICK_RATE } from '../config.js';
+import { T, UNITS, BUILDINGS, WEAPONS, RIFT, HERO_SKILLS, TICK_RATE } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
 import { bridgeAt } from '../sim/terrainOps.js';
@@ -8,27 +9,19 @@ import { computeFormationSlots } from '../sim/formation.js';
 import { canUnitGarrison, canUnitEmbark } from '../sim/garrison.js';
 import { isHijackableChassis, canHijackTarget } from '../sim/tricks.js';
 import { classifyUnitVoice, pickGroupVoiceClass } from '../voiceCatalog.js';
-import { DEFAULT_KEYBINDS, resolveKeyAction } from '../keybinds.js';
 import { resolveSmartIntent } from './tacticalUx.js';
 import { isEn } from '../i18n.js';
+import { isHarvester, isCommandHub, isEngineer, isVehicleProducer, isRefinery, canOverchargeTarget } from '../data/entityTraits.js';
+import * as sel from "./selectionShortcuts.js";
+import { onKey as routeHotkey } from "./hotkeyRouter.js";
 
-// V121: 空间聚类去重警报热点（最新优先，合并 10 格内同一战区重复告警，最多保留 5 个独立热点供空格快速巡检）
-export function collectDistinctAlerts(alerts, pred = () => true, mergeDist = 10, maxSpots = 5) {
-  const spots = [];
-  if (!Array.isArray(alerts)) return spots;
-  for (let i = alerts.length - 1; i >= 0 && spots.length < maxSpots; i--) {
-    const a = alerts[i];
-    if (!a || !pred(a)) continue;
-    if (spots.some(s => Math.hypot(s.x - a.x, s.y - a.y) <= mergeDist)) continue;
-    spots.push(a);
-  }
-  return spots;
-}
-
-export const DEFENSE_TURRET_TYPES = new Set(['laser', 'prism_tower', 'tesla', 'railgun', 'sam']);
-export const STRATEGIC_LANDMARK_TYPES = new Set(['derrick', 'uplink', 'hospital', 'bridge_hut', 'outpost']);
-export const HERO_FLAGSHIP_TYPES = new Set(['vanguard', 'volkov', 'titan', 'apoc', 'kirov', 'carrier']);
-export const APEX_STRIKE_TYPES = new Set(['vanguard', 'volkov', 'titan', 'apoc', 'kirov', 'carrier', 'prism', 'mirage', 'aurora', 'longsword', 'gunship']);
+export {
+  collectDistinctAlerts,
+  DEFENSE_TURRET_TYPES,
+  STRATEGIC_LANDMARK_TYPES,
+  HERO_FLAGSHIP_TYPES,
+  APEX_STRIKE_TYPES,
+} from "./selectionShortcuts.js";
 
 export class Input {
   constructor(game, canvas, world, camera, sound, renderer) {
@@ -156,7 +149,7 @@ export class Input {
   minimapQuickAttackMove(wx, wy, queued = false, matchSpeed = false) {
     const w = this.world;
     if (!w || w.observing || w.replaying || w.winner) return false;
-    const combatUnits = this.selectedUnits().filter(u => u.type !== 'harvester');
+    const combatUnits = this.selectedUnits().filter(u => !isHarvester(u));
     if (!combatUnits.length) return false;
     const ids = combatUnits.map(u => u.id);
     w.issueCommand(w.localSide, { type: 'attackmove', ids, x: wx, y: wy, queued: !!queued, matchSpeed: !!matchSpeed });
@@ -166,369 +159,6 @@ export class Input {
   }
 
   // V257 Alt+J / Shift+Alt+J 全图重伤作战单位急救宏操（跨战线秒选全图 <55% HP 伤兵，优先王牌/英雄与最低血线锁镜；Shift+Alt+J 一键全军伤兵倒车撤修）
-  selectWoundedCombatUnits(autoRetreat = false, panCamera = true) {
-    const w = this.world;
-    if (!w || w.observing || w.replaying || w.winner) return [];
-    const me = w.localSide;
-    const wounded = w.unitsOf(me)
-      .filter(u => !u.dead && u.type !== 'harvester' && u.type !== 'mcv' && u.hp < u.maxHp * 0.55)
-      .sort((a, b) => {
-        const va = (UNITS[a.type]?.uniqueHero || (a.level || 0) >= 2) ? 0 : 1;
-        const vb = (UNITS[b.type]?.uniqueHero || (b.level || 0) >= 2) ? 0 : 1;
-        return va - vb
-          || (a.hp / Math.max(1, a.maxHp)) - (b.hp / Math.max(1, b.maxHp))
-          || (UNITS[b.type]?.cost || 0) - (UNITS[a.type]?.cost || 0)
-          || (a.id - b.id);
-      });
-    if (!wounded.length) {
-      this.game.ui?.toast?.(isEn() ? 'No critical wounded combat units (<55% HP)' : '全军无重伤作战单位（<55% HP）');
-      return [];
-    }
-    this.clearTabPool?.();
-    this.game.selection = new Set(wounded.map(u => u.id));
-    this.game.userPlay = true;
-    const lead = wounded[0];
-    if (panCamera && this.cam) {
-      this.cam.x = lead.x;
-      this.cam.y = lead.y;
-      this.game.userCam = true;
-    }
-    this.game.minimap?.pingFocus?.(lead.x, lead.y, '#5effb8');
-    if (autoRetreat) {
-      w.issueCommand(me, { type: 'retreatRepair', ids: wounded.map(u => u.id) });
-      this.game.ui?.toast?.(isEn()
-        ? `Emergency Retreat-Repair ordered for ${wounded.length} wounded unit${wounded.length > 1 ? 's' : ''}`
-        : `已命令全图 ${wounded.length} 支重伤单位立即撤修`);
-    }
-    this.sound?.play?.({ type: 'select', heavy: true });
-    return wounded;
-  }
-
-  // V253 Alt+I / Shift+Alt+I 采矿车经济应急宏操（Alt+I 全选矿车、连按居中；Shift+Alt+I 精准锁定受袭/残血/空闲矿车并立刻跳转最危急矿车急救经济）
-  selectHarvesters(urgentOnly = false, panCamera = false) {
-    const w = this.world;
-    if (!w || w.observing || w.replaying || w.winner) return [];
-    const me = w.localSide;
-    const all = w.unitsOf(me)
-      .filter(u => !u.dead && u.type === 'harvester')
-      .sort((a, b) => a.id - b.id);
-    if (!all.length) return [];
-    const isHit = (h) => (h.flash || 0) > 0 || (Number.isFinite(h.lastHitTick) && (w.tickCount - h.lastHitTick) <= 80);
-    const isIdle = (h) => !h.path && (!h.order || h.order.type === 'idle')
-      && h.harvest?.state !== 'loading' && h.harvest?.state !== 'toRefinery' && h.harvest?.state !== 'toOre';
-    let picked = all;
-    let hasUnderFire = false;
-    if (urgentOnly) {
-      const urgent = all
-        .filter(h => isHit(h) || h.hp < h.maxHp * 0.85 || isIdle(h))
-        .sort((a, b) => {
-          const pa = isHit(a) ? 0 : (a.hp < a.maxHp * 0.85 ? 1 : 2);
-          const pb = isHit(b) ? 0 : (b.hp < b.maxHp * 0.85 ? 1 : 2);
-          return pa - pb || (a.hp / Math.max(1, a.maxHp)) - (b.hp / Math.max(1, b.maxHp)) || (a.id - b.id);
-        });
-      if (!urgent.length) {
-        this.game.ui?.toast?.(isEn() ? 'All Harvesters safe & actively mining' : '全部采矿车状态安全且正常作业中');
-        return [];
-      }
-      picked = urgent;
-      hasUnderFire = isHit(picked[0]);
-    }
-    this.clearTabPool?.();
-    this.game.selection = new Set(picked.map(u => u.id));
-    this.game.userPlay = true;
-    const lead = picked[0];
-    if ((panCamera || urgentOnly) && this.cam) {
-      this.cam.x = lead.x;
-      this.cam.y = lead.y;
-      this.game.userCam = true;
-    }
-    if (panCamera || urgentOnly) {
-      this.game.minimap?.pingFocus?.(lead.x, lead.y, hasUnderFire ? '#ff5a48' : '#ffd85e');
-    }
-    this.sound?.play?.({ type: 'select', heavy: true });
-    return picked;
-  }
-
-  // V249 Alt+V 工程兵军团专选宏操（全选全部己方工程兵，与主力炮火彻底分离；Shift+Alt+V 优先仅选空闲工程兵避免打断占楼/修桥；连按聚焦重心并点亮全队 2.6 格排雷光环）
-  selectEngineers(idleOnly = false, panCamera = false) {
-    const w = this.world;
-    if (!w || w.observing || w.replaying || w.winner) return [];
-    const me = w.localSide;
-    const all = w.unitsOf(me)
-      .filter(u => !u.dead && !!UNITS[u.type]?.capture)
-      .sort((a, b) => a.id - b.id);
-    if (!all.length) return [];
-    let picked = all;
-    if (idleOnly) {
-      const idle = all.filter(u => (!u.order || u.order.type === 'idle') && !u.path);
-      picked = idle.length ? idle : all;
-    }
-    this.clearTabPool?.();
-    this.game.selection = new Set(picked.map(u => u.id));
-    this.game.userPlay = true;
-    const cx = picked.reduce((s, u) => s + u.x, 0) / picked.length;
-    const cy = picked.reduce((s, u) => s + u.y, 0) / picked.length;
-    if (panCamera && this.cam) {
-      this.game.userCam = true;
-      this.cam.x = cx;
-      this.cam.y = cy;
-    }
-    this.game.minimap?.pingFocus?.(cx, cy, '#4effb4');
-    this.sound?.play?.({ type: 'select', heavy: false });
-    return picked;
-  }
-
-  // V243 Alt+N 紧急防空升空/集火宏操（全选全部可对空机动战力；Shift+Alt+N 连同在线防空炮塔 SAM/激光塔一并选中以右键齐射集火；连按聚焦来袭敌方空中旗舰或防空重心）
-  selectAntiAirForce(includeTurrets = false, panCamera = false) {
-    const w = this.world;
-    if (!w || w.observing || w.replaying || w.winner) return [];
-    const me = w.localSide;
-    const mobileAA = w.unitsOf(me)
-      .filter(u => !u.dead && u.weapon && WEAPONS[u.weapon]?.canAir)
-      .sort((a, b) => a.id - b.id);
-    const lowPwr = !!w.power[me]?.low;
-    const turretAA = w.buildingsOf(me)
-      .filter(b => !b.dead && b.weapon && WEAPONS[b.weapon]?.canAir && !b.poweredOff && !(b.stun > 0) && (!lowPwr || b.overcharged > 0))
-      .sort((a, b) => a.id - b.id);
-    const picked = includeTurrets ? [...mobileAA, ...turretAA] : (mobileAA.length ? mobileAA : turretAA);
-    if (!picked.length) return [];
-    this.clearTabPool?.();
-    this.game.selection = new Set(picked.map(e => e.id));
-    this.game.userPlay = true;
-    // 若场上存在可见敌方空中威胁（优先基洛夫/空天航母 > 炮艇 > 无人机），连按直接切镜锁定敌机并亮红警信标！
-    const airRank = (t) => (t === 'kirov' || t === 'carrier' ? 0 : t === 'gunship' ? 1 : 2);
-    const airThreats = [];
-    for (const e of w.entities.values()) {
-      if (e.dead || e.kind !== 'unit' || !UNITS[e.type]?.fly || !w.hostile(me, e.side)) continue;
-      if (!visibleToPlayer(w, e)) continue;
-      airThreats.push(e);
-    }
-    airThreats.sort((a, b) => airRank(a.type) - airRank(b.type) || (a.id - b.id));
-    const focusX = airThreats.length ? airThreats[0].x : (picked.reduce((s, e) => s + e.x, 0) / picked.length);
-    const focusY = airThreats.length ? airThreats[0].y : (picked.reduce((s, e) => s + e.y, 0) / picked.length);
-    if (panCamera && this.cam) {
-      this.game.userCam = true;
-      this.cam.x = focusX;
-      this.cam.y = focusY;
-    }
-    this.game.minimap?.pingFocus?.(focusX, focusY, airThreats.length ? '#ff5a52' : '#62f2ff');
-    this.sound?.play?.({ type: 'select', heavy: true });
-    return picked;
-  }
-
-  // V241 Alt+K 一键选中全部 T3 高科精锐与英雄打击群（与前排廉价兵分离精控；无 T3 时自动退选 Lv3 王牌；Shift+Alt+K 仅选英雄与决战旗舰，连按聚焦）
-  selectApexStrikeForce(heroesOnly = false, panCamera = false) {
-    const w = this.world;
-    if (!w || w.observing || w.replaying || w.winner) return [];
-    const me = w.localSide;
-    const units = w.unitsOf(me).filter(u => !u.dead).sort((a, b) => a.id - b.id);
-    let picked;
-    if (heroesOnly) {
-      picked = units.filter(u => HERO_FLAGSHIP_TYPES.has(u.type));
-    } else {
-      picked = units.filter(u => APEX_STRIKE_TYPES.has(u.type));
-      if (!picked.length) picked = units.filter(u => (u.level || 0) >= 2 && !!u.weapon);
-    }
-    if (!picked.length) return [];
-    this.clearTabPool?.();
-    this.game.selection = new Set(picked.map(u => u.id));
-    this.game.userPlay = true;
-    const cx = picked.reduce((s, u) => s + u.x, 0) / picked.length;
-    const cy = picked.reduce((s, u) => s + u.y, 0) / picked.length;
-    if (panCamera && this.cam) {
-      this.game.userCam = true;
-      this.cam.x = cx;
-      this.cam.y = cy;
-    }
-    this.game.minimap?.pingFocus?.(cx, cy, '#ffd866');
-    this.sound?.play?.({ type: 'select', heavy: true });
-    return picked;
-  }
-
-  // V237 Alt+M 选中载兵气垫登陆艇或驻军战术堡垒（默认优先满载两栖登陆艇，无艇时退选驻军堡垒；Shift+Alt+M 全选两者，连按聚焦重心便于一键按 D 抢滩/撤离）
-  selectLoadedTransportsAndBunkers(includeAll = false, panCamera = false) {
-    const w = this.world;
-    if (!w || w.observing || w.replaying || w.winner) return [];
-    const me = w.localSide;
-    const transports = w.unitsOf(me)
-      .filter(u => !u.dead && (UNITS[u.type]?.transportCap || 0) > 0 && (u.cargo?.length || 0) > 0)
-      .sort((a, b) => a.id - b.id);
-    const bunkers = w.buildingsOf(me)
-      .filter(b => !b.dead && (BUILDINGS[b.type]?.garrisonCap || 0) > 0 && (b.garrison?.length || 0) > 0)
-      .sort((a, b) => a.id - b.id);
-    const picked = includeAll ? [...transports, ...bunkers] : (transports.length ? transports : bunkers);
-    if (!picked.length) return [];
-    this.clearTabPool?.();
-    this.game.selection = new Set(picked.map(e => e.id));
-    this.game.userPlay = true;
-    const cx = picked.reduce((s, e) => s + e.x, 0) / picked.length;
-    const cy = picked.reduce((s, e) => s + e.y, 0) / picked.length;
-    if (panCamera && this.cam) {
-      this.game.userCam = true;
-      this.cam.x = cx;
-      this.cam.y = cy;
-    }
-    this.game.minimap?.pingFocus?.(cx, cy, '#57e8ff');
-    this.sound?.play?.({ type: 'select', heavy: true });
-    return picked;
-  }
-
-  // V233 Alt+L 战略地标巡检宏操（油井/科技卫星站/野战医院/桥梁维修屋/前沿补给站）：优先定位未占领的中立或敌控可见地标，Shift+Alt+L 仅筛选未占领地标
-  cycleStrategicLandmarks(uncapturedOnly = false) {
-    const w = this.world;
-    if (!w || w.winner) return null;
-    const me = w.localSide;
-    const list = [];
-    for (const e of w.entities.values()) {
-      if (!e || e.dead || e.kind !== 'building' || !STRATEGIC_LANDMARK_TYPES.has(e.type)) continue;
-      if (!visibleToPlayer(w, e)) continue;
-      if (uncapturedOnly && e.side !== 'neutral' && !w.hostile(me, e.side)) continue;
-      list.push(e);
-    }
-    if (!list.length) return null;
-    const rank = (b) => (b.side === 'neutral' ? 0 : w.hostile(me, b.side) ? 1 : 2);
-    list.sort((a, b) => rank(a) - rank(b) || (a.id - b.id));
-    const curIdx = list.findIndex(b => b.id === this._lastLandmarkId);
-    const target = list[(curIdx + 1) % list.length];
-    this._lastLandmarkId = target.id;
-    if (this.cam) {
-      this.game.userCam = true;
-      this.cam.x = target.x;
-      this.cam.y = target.y;
-    }
-    const pingColor = target.side === 'neutral' ? '#ffe066' : w.hostile(me, target.side) ? '#ff6b52' : '#58f7b2';
-    this.game.minimap?.pingFocus?.(target.x, target.y, pingColor);
-    this.sound?.play?.({ type: 'select', heavy: false });
-    return target;
-  }
-
-  // V229 Alt+T 全选防线炮塔（默认优选在线塔点亮全防线 3D 覆盖圈并支持右键集火；Shift+Alt+T 筛选受损或断电/瘫痪塔）
-  selectDefenseTurrets(issuesOnly = false, panCamera = false) {
-    const w = this.world;
-    if (!w || w.observing || w.replaying || w.winner) return [];
-    const me = w.localSide;
-    const all = w.buildingsOf(me)
-      .filter(b => !b.dead && DEFENSE_TURRET_TYPES.has(b.type))
-      .sort((a, b) => a.id - b.id);
-    if (!all.length) return [];
-    const lowPwr = !!w.power[me]?.low;
-    const isOffline = (b) => !!b.poweredOff || (lowPwr && !(b.overcharged > 0)) || (b.stun || 0) > 0;
-    const isDamaged = (b) => b.maxHp > 0 && b.hp < b.maxHp - 0.5;
-    let picked;
-    if (issuesOnly) {
-      picked = all.filter(b => isDamaged(b) || isOffline(b));
-      if (!picked.length) return [];
-    } else {
-      const online = all.filter(b => !isOffline(b));
-      picked = online.length ? online : all;
-    }
-    this.clearTabPool?.();
-    this.game.selection = new Set(picked.map(b => b.id));
-    this.game.userPlay = true;
-    const cx = picked.reduce((s, b) => s + b.x, 0) / picked.length;
-    const cy = picked.reduce((s, b) => s + b.y, 0) / picked.length;
-    if (panCamera && this.cam) {
-      this.game.userCam = true;
-      this.cam.x = cx;
-      this.cam.y = cy;
-    }
-    this.game.minimap?.pingFocus?.(cx, cy, issuesOnly ? '#ffaa3b' : '#5ce8ff');
-    this.sound?.play?.({ type: 'select', heavy: true });
-    return picked;
-  }
-
-  // V225+V279 Alt+B 多基地建造厂 / MCV 轮询快切（Shift+Alt+B 全选所有己方建造厂与 MCV 便于统一检查/打包/维护）
-  cycleBaseYards(panCamera = true, selectAll = false) {
-    const w = this.world;
-    if (!w || w.observing || w.replaying || w.winner) return null;
-    const me = w.localSide;
-    const yards = w.buildingsOf(me).filter(b => !b.dead && b.type === 'yard').sort((a, b) => a.id - b.id);
-    const mcvs = w.unitsOf(me).filter(u => !u.dead && u.type === 'mcv').sort((a, b) => a.id - b.id);
-    const all = [...yards, ...mcvs];
-    if (!all.length) return null;
-    this.clearTabPool?.();
-    let target;
-    if (selectAll) {
-      this.game.selection = new Set(all.map(x => x.id));
-      target = all[0];
-      w.messages.push({
-        side: me,
-        text: isEn()
-          ? `🏗 Selected all ${all.length} base hub(s) (${yards.length} Yard · ${mcvs.length} MCV)`
-          : `🏗 已全选全部 ${all.length} 座基地核心（${yards.length} 建造厂 · ${mcvs.length} 基地车）`,
-        ttl: 85,
-      });
-    } else {
-      const curSingle = this.game.selection.size === 1 ? [...this.game.selection][0] : null;
-      const curIdx = all.findIndex(x => x.id === curSingle);
-      target = all[(curIdx + 1) % all.length];
-      this.game.selection = new Set([target.id]);
-    }
-    this.game.userPlay = true;
-    if (typeof document !== 'undefined') {
-      document.querySelector('.tab[data-tab="buildings"]')?.click();
-    }
-    if (panCamera && this.cam) {
-      this.game.userCam = true;
-      this.cam.x = target.x;
-      this.cam.y = target.y;
-    }
-    this.game.minimap?.pingFocus?.(target.x, target.y, '#66f2ff');
-    this.sound?.play?.({ type: 'select', heavy: true });
-    return selectAll ? all : target;
-  }
-
-  // V221 Alt+C 按伤势严重度轮询受损建筑并跳转镜头（Shift+Alt+C 或对已选建筑再按立即开启自修）
-  cycleDamagedBuilding(autoRepair = false) {
-    const w = this.world;
-    if (!w || w.observing || w.replaying || w.winner) return null;
-    const damaged = w.buildingsOf(w.localSide)
-      .filter(b => !b.dead && b.maxHp > 0 && b.hp < b.maxHp - 0.5 && b.type !== 'bunker_civ')
-      .sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || (a.id - b.id));
-    if (!damaged.length) return null;
-    const curSingle = this.game.selection.size === 1 ? [...this.game.selection][0] : null;
-    const curIdx = damaged.findIndex(b => b.id === curSingle);
-    let target;
-    if (curIdx >= 0 && !damaged[curIdx].repairSelf && (autoRepair || damaged.length === 1)) {
-      target = damaged[curIdx];
-      w.issueCommand(w.localSide, { type: 'repairBuilding', id: target.id });
-    } else {
-      target = damaged[(curIdx + 1) % damaged.length];
-      this.clearTabPool?.();
-      this.game.selection = new Set([target.id]);
-      if (autoRepair && !target.repairSelf) {
-        w.issueCommand(w.localSide, { type: 'repairBuilding', id: target.id });
-      }
-    }
-    this.game.userPlay = true;
-    this.game.userCam = true;
-    if (this.cam) { this.cam.x = target.x; this.cam.y = target.y; }
-    this.game.minimap?.pingFocus?.(target.x, target.y, '#ffaa3b');
-    this.sound?.play?.({ type: 'select', heavy: true });
-    return target;
-  }
-
-  // V217 一键剥离伤兵撤修（优先剥离当前选区残血单位并保留健康主力；若当前选区无伤兵则召回全图残血部队）
-  peelWoundedRetreat(ratio = 0.55) {
-    if (!this.world || this.world.observing || this.world.replaying || this.world.winner) return 0;
-    const selUnits = this.selectedUnits();
-    let wounded = selUnits.filter(u => u.maxHp > 0 && u.hp <= u.maxHp * ratio);
-    const fromSelection = wounded.length > 0;
-    if (!fromSelection) {
-      wounded = this.world.unitsOf(this.world.localSide)
-        .filter(u => !u.dead && u.maxHp > 0 && u.hp <= u.maxHp * ratio);
-    }
-    if (!wounded.length) return 0;
-    const ids = wounded.map(u => u.id);
-    this.game.userPlay = true;
-    this.world.issueCommand(this.world.localSide, { type: 'retreatRepair', ids });
-    if (fromSelection && selUnits.length > ids.length) {
-      for (const id of ids) this.game.selection.delete(id);
-    }
-    this.sound?.play?.({ type: 'select' });
-    this.updateCursorState?.();
-    return ids.length;
-  }
 
   selectedUnits() {
     const me = this.world.localSide;
@@ -582,7 +212,7 @@ export class Input {
       this.game.blinkTarget = true;
       this.dragStart = null;
       this.game.selectBox = null;
-      this.selboxEl.style.display = 'none';
+      if (this.selboxEl) this.selboxEl.style.display = 'none';
     } else {
       this.game.blinkTarget = false;
     }
@@ -595,7 +225,7 @@ export class Input {
       this.game.novaTarget = true;
       this.dragStart = null;
       this.game.selectBox = null;
-      this.selboxEl.style.display = 'none';
+      if (this.selboxEl) this.selboxEl.style.display = 'none';
     } else {
       this.game.novaTarget = false;
     }
@@ -608,7 +238,7 @@ export class Input {
       this.game.powerTarget = powerId;
       this.dragStart = null;
       this.game.selectBox = null;
-      this.selboxEl.style.display = 'none';
+      if (this.selboxEl) this.selboxEl.style.display = 'none';
     } else {
       this.game.powerTarget = null;
     }
@@ -769,7 +399,7 @@ export class Input {
       }
       // R 巡逻模式：左键定第二点（Shift=排队追加）
       if (this.patrolMode) {
-        const ids = this.selectedUnits().filter(u => u.type !== 'harvester').map(u => u.id);
+        const ids = this.selectedUnits().filter(u => !isHarvester(u)).map(u => u.id);
         if (ids.length) {
           w.issueCommand(me, { type: 'patrol', ids, x: t.x, y: t.y, queued: e.shiftKey });
           this.game.markers.push({ x: t.x, y: t.y, type: 'patrol', ttl: 30, max: 30 });
@@ -958,7 +588,7 @@ export class Input {
             y: followUnit ? followUnit.y : wy,
             attackMove: isAssault,
             followId: followUnit ? followUnit.id : null,
-            oreRally: isOreRally && b.type === 'factory',
+            oreRally: isOreRally && isVehicleProducer(b),
           });
           set++;
         }
@@ -975,8 +605,8 @@ export class Input {
     const target = this.pickAt(wx, wy);
 
     // 巡逻模式：右键定第二点
-    if (this.patrolMode && units.some(u => u.type !== 'harvester')) {
-      const cids = units.filter(u => u.type !== 'harvester').map(u => u.id);
+    if (this.patrolMode && units.some(u => !isHarvester(u))) {
+      const cids = units.filter(u => !isHarvester(u)).map(u => u.id);
       w.issueCommand(me, { type: 'patrol', ids: cids, x: wx, y: wy, queued });
       this.game.markers.push({ x: wx, y: wy, type: 'patrol', ttl: 30, max: 30 });
       if (!queued) { this.patrolMode = false; this.updateCursorState(); }
@@ -1018,11 +648,8 @@ export class Input {
     }
 
     // V74+V203 英雄/磁暴步兵右键友方激光塔/光棱塔/磁暴线圈 → 自动靠拢进入超频充能范围（凌霄→激光塔/光棱塔；沃尔科夫/磁暴步兵→磁暴线圈）
-    if (target && target.kind === 'building' && w.allied(me, target.side)
-      && (target.type === 'laser' || target.type === 'prism_tower' || target.type === 'tesla')) {
-      const heroIds = units.filter(u => target.type === 'tesla'
-        ? (u.type === 'volkov' || u.type === 'tesla_trooper')
-        : u.type === 'vanguard').map(u => u.id);
+    if (target && target.kind === 'building' && w.allied(me, target.side)) {
+      const heroIds = units.filter(u => canOverchargeTarget(u, target)).map(u => u.id);
       if (heroIds.length) {
         w.issueCommand(me, { type: 'move', ids: heroIds, x: target.x, y: target.y, queued });
         const others = ids.filter(id => !heroIds.includes(id));
@@ -1034,8 +661,8 @@ export class Input {
     }
 
     // V133 矿车右键己方在线精炼厂 → 立即返厂卸矿变现（无视 50% 载矿阈值）
-    if (target && target.kind === 'building' && !target.dead && target.side === me && !target.poweredOff && BUILDINGS[target.type]?.refinery) {
-      const loadedHarvs = units.filter(u => u.type === 'harvester' && (u.load || 0) > 0).map(u => u.id);
+    if (target && target.kind === 'building' && !target.dead && target.side === me && !target.poweredOff && isRefinery(target)) {
+      const loadedHarvs = units.filter(u => isHarvester(u) && (u.load || 0) > 0).map(u => u.id);
       if (loadedHarvs.length) {
         w.issueCommand(me, { type: 'returnOre', ids: loadedHarvs, refineryId: target.id });
         const others = ids.filter(id => !loadedHarvs.includes(id));
@@ -1119,10 +746,10 @@ export class Input {
     // 2) 选中工程师右键断桥 → 自动奔赴最近桥头「桥梁维修小屋」重建通车
     const br = bridgeAt(w, wx, wy, 0.5);
     if (br && br.destructible) {
-      const engIds = units.filter(u => u.type === 'engineer').map(u => u.id);
+      const engIds = units.filter(u => isEngineer(u)).map(u => u.id);
       if (br.broken && engIds.length && br.hutIds?.length) {
         const huts = br.hutIds.map(id => w.entities.get(id)).filter(h => h && !h.dead);
-        const lead = units.find(u => u.type === 'engineer');
+        const lead = units.find(u => isEngineer(u));
         const bestHut = huts.sort((a, b) => Math.hypot(a.x - lead.x, a.y - lead.y) - Math.hypot(b.x - lead.x, b.y - lead.y))[0];
         if (bestHut) {
           w.issueCommand(me, { type: 'capture', ids: engIds, targetId: bestHut.id, queued });
@@ -1138,9 +765,9 @@ export class Input {
       }
     }
     const tile = w.tileAt(Math.floor(wx), Math.floor(wy));
-    if (tile === T.ORE && units.some(u => u.type === 'harvester')) {
+    if (tile === T.ORE && units.some(u => isHarvester(u))) {
       // 点到矿区：矿车去采矿并记住分矿坐标，其余选中单位移动到同一点（经典红警行为）
-      const harvIds = units.filter(u => u.type === 'harvester').map(u => u.id);
+      const harvIds = units.filter(u => isHarvester(u)).map(u => u.id);
       const otherIds = ids.filter(id => !harvIds.includes(id));
       w.issueCommand(me, { type: 'harvest', ids: harvIds, x: wx, y: wy, queued });
       if (otherIds.length) w.issueCommand(me, { type: 'move', ids: otherIds, x: wx, y: wy, queued });
@@ -1201,7 +828,7 @@ export class Input {
       if (units.length && (dragDist >= 1.6 || pxDist >= 22)) {
         const mode = (e.ctrlKey || e.metaKey || this.rightDrag.mode === 'attackmove') ? 'attackmove' : 'move';
         const arc = !!(e.altKey || this.rightDrag.arc);
-        const filtered = mode === 'attackmove' ? units.filter(u => u.type !== 'harvester') : units;
+        const filtered = mode === 'attackmove' ? units.filter(u => !isHarvester(u)) : units;
         const plan = computeFormationSlots(filtered, this.rightDrag.x0, this.rightDrag.y0, t.x, t.y, this.world, { arc });
         this.game.formationDrag = {
           x0: this.rightDrag.x0, y0: this.rightDrag.y0,
@@ -1312,7 +939,7 @@ export class Input {
     const box = this.game.selectBox;
     this.game.selectBox = null;
     this.dragStart = null;
-    if (this.selboxEl) this.selboxEl.style.display = 'none';
+    if (this.selboxEl) if (this.selboxEl) this.selboxEl.style.display = 'none';
 
     if (box) { // 框选玩家单位（屏幕四角反投影到地面）
       const a = this.s2t(Math.min(box.x0, box.x1), Math.min(box.y0, box.y1));
@@ -1419,7 +1046,7 @@ export class Input {
     this.touchTap = this.dragStart = this.pinch = null;
     this.game.selectBox = this.game.mouseTile = null;
     this.mouse.inside = false;
-    this.selboxEl.style.display = 'none';
+    if (this.selboxEl) this.selboxEl.style.display = 'none';
     if (this.game.blinkTarget) this.setBlink(false);
     if (this.game.novaTarget) this.setNova(false);
     if (this.game.powerTarget) this.setPowerTarget(null);
@@ -1537,7 +1164,7 @@ export class Input {
     const world = this.world;
     if (!world.spectating && !world.allied(world.localSide, side)) return;
     const buildings = world.buildingsOf(side);
-    const target = buildings.find(building => building.type === 'yard') ?? buildings[0] ?? world.unitsOf(side)[0];
+    const target = buildings.find(building => isCommandHub(building)) ?? buildings[0] ?? world.unitsOf(side)[0];
     if (!target) return;
     this.cam.x = target.x; this.cam.y = target.y;
     this.game.userCam = true;
@@ -1546,880 +1173,27 @@ export class Input {
 
   // V73 职业 RTS 编队绑定：有单位优先编单位，纯选建筑（兵营/战车工厂/基地/雷达）亦可绑入 1..9 热键！
   // steal=true（Ctrl+Shift+1..9）：SC2 风格「夺取编队」，将所选单位从其它编队自动剥离再归入目标编队
-  bindControlGroup(digit, { append = false, steal = false } = {}) {
-    const w = this.world, me = w.localSide;
-    const uIds = this.selectedUnits().map(u => u.id);
-    const bIds = uIds.length ? [] : this.selectedBuildings().map(b => b.id);
-    const pickIds = uIds.length ? uIds : bIds;
-    if (!pickIds.length) {
-      if (!append) delete this.groups[digit];
-      return false;
-    }
-    if (steal) {
-      const stolen = new Set(pickIds);
-      for (const k of Object.keys(this.groups)) {
-        if (k === digit || !this.groups[k]?.length) continue;
-        const left = this.groups[k].filter(id => !stolen.has(id));
-        if (left.length) this.groups[k] = left;
-        else delete this.groups[k];
-      }
-    }
-    if (append) {
-      const prev = (this.groups[digit] || []).filter(id => {
-        const e = w.entities.get(id);
-        return e && !e.dead && e.side === me;
-      });
-      const merged = [...new Set([...prev, ...pickIds])];
-      this.groups[digit] = merged;
-      this.game.selection = new Set(merged);
-    } else {
-      this.groups[digit] = [...pickIds];
-    }
-    this.sound?.play?.({ type: 'select', heavy: bIds.length > 0 });
-    if (steal) {
-      w.messages.push({ side: me, text: `✦ 已夺取编入第 ${digit} 编队（已从原编队剥离）`, ttl: 95 });
-    }
-    return true;
-  }
 
-  // V74 BAR 风格增援自动归队：当产线集结点跟随某编队内前线单位时，新出厂增援自动并入对应数字编队
-  autoAssignReinforcement(unitId, followId) {
-    if (unitId == null || followId == null) return false;
-    const u = this.world?.entities.get(unitId);
-    if (!u || u.dead || u.side !== this.world.localSide) return false;
-    let joined = false;
-    for (const k of Object.keys(this.groups)) {
-      const arr = this.groups[k];
-      if (!arr?.length || !arr.includes(followId) || arr.includes(unitId)) continue;
-      arr.push(unitId);
-      joined = true;
-    }
-    return joined;
-  }
+  // ---------- 编队 / 战术选兵 / 快捷键路由委托（selectionShortcuts / hotkeyRouter） ----------
+  selectWoundedCombatUnits(autoRetreat = false, panCamera = true) { return sel.selectWoundedCombatUnits(this, autoRetreat, panCamera); }
+  selectHarvesters(urgentOnly = false, panCamera = false) { return sel.selectHarvesters(this, urgentOnly, panCamera); }
+  selectEngineers(idleOnly = false, panCamera = false) { return sel.selectEngineers(this, idleOnly, panCamera); }
+  selectAntiAirForce(includeTurrets = false, panCamera = false) { return sel.selectAntiAirForce(this, includeTurrets, panCamera); }
+  selectApexStrikeForce(heroesOnly = false, panCamera = false) { return sel.selectApexStrikeForce(this, heroesOnly, panCamera); }
+  selectLoadedTransportsAndBunkers(includeAll = false, panCamera = false) { return sel.selectLoadedTransportsAndBunkers(this, includeAll, panCamera); }
+  cycleStrategicLandmarks(uncapturedOnly = false) { return sel.cycleStrategicLandmarks(this, uncapturedOnly); }
+  selectDefenseTurrets(issuesOnly = false, panCamera = false) { return sel.selectDefenseTurrets(this, issuesOnly, panCamera); }
+  cycleBaseYards(panCamera = true, selectAll = false) { return sel.cycleBaseYards(this, panCamera, selectAll); }
+  cycleDamagedBuilding(autoRepair = false) { return sel.cycleDamagedBuilding(this, autoRepair); }
+  peelWoundedRetreat(ratio = 0.55) { return sel.peelWoundedRetreat(this, ratio); }
+  bindControlGroup(digit, opts = {}) { return sel.bindControlGroup(this, digit, opts); }
+  autoAssignReinforcement(unitId, followId) { return sel.autoAssignReinforcement(this, unitId, followId); }
+  selectControlGroup(k, forceFocus = false) { return sel.selectControlGroup(this, k, forceFocus); }
+  onKey(e, down) { return routeHotkey(this, e, down); }
+  selectArmyUnits(opts = {}) { return sel.selectArmyUnits(this, opts); }
+  cycleSubgroup(dir = 1) { return sel.cycleSubgroup(this, dir); }
+  cycleIdleProducer(panCamera = false) { return sel.cycleIdleProducer(this, panCamera); }
 
-  selectControlGroup(k, forceFocus = false) {
-    const w = this.world, me = w.localSide;
-    if (!this.groups[k]?.length) return false;
-    this.groups[k] = this.groups[k].filter(id => {
-      const e = w.entities.get(id);
-      return e && !e.dead && e.side === me;
-    });
-    if (!this.groups[k].length) { delete this.groups[k]; return false; }
-    this.clearTabPool();
-    this.game.selection = new Set(this.groups[k]);
-    const entities = this.groups[k].map(id => w.entities.get(id)).filter(Boolean);
-    const grpUnits = entities.filter(e => e.kind === 'unit');
-    const grpBlds = entities.filter(e => e.kind === 'building');
-    this.sound?.play?.({
-      type: 'select',
-      heavy: grpBlds.length > 0 || grpUnits.some(u => !w.unitDef(u)?.inf),
-      unitClass: grpUnits.length ? pickGroupVoiceClass(grpUnits, u => w.unitDef(u)) : undefined,
-    });
-    // 纯建筑生产热键：自动切到对应建造页签（4=兵营→步兵，5=车厂→载具，6=基地→建筑，7=雷达→科技）
-    if (!grpUnits.length && grpBlds.length && typeof document !== 'undefined') {
-      const leadType = grpBlds[0].type;
-      const tab = leadType === 'barracks' ? 'infantry'
-        : leadType === 'factory' ? 'vehicles'
-        : leadType === 'radar' ? 'tech'
-        : leadType === 'yard' ? 'buildings' : null;
-      if (tab) document.querySelector(`.tab[data-tab="${tab}"]`)?.click();
-    }
-    const now2 = performance.now();
-    if (forceFocus || (this.lastGroup === k && now2 - this.lastGroupT < 350)) {
-      const sel2 = [...this.game.selection].map(id => w.entities.get(id)).filter(Boolean);
-      if (sel2.length) {
-        this.cam.x = sel2.reduce((s, u) => s + u.x, 0) / sel2.length;
-        this.cam.y = sel2.reduce((s, u) => s + u.y, 0) / sel2.length;
-        this.game.userCam = true;
-        this.game.minimap?.pingFocus?.(this.cam.x, this.cam.y, '#66f2ff');
-      }
-    }
-    this.lastGroup = k;
-    this.lastGroupT = now2;
-    this.updateCursorState();
-    return true;
-  }
-
-  onKey(e, down) {
-    if (typeof document !== 'undefined' && document.getElementById('keybindDialog')?.open && !e._action) return;
-    const k = (e.key || '').toLowerCase();
-    // 弹窗打开期间屏蔽战场热键（仅放行 Escape / F1 / F6，以及 keyup 释放防卡键）
-    if (down && !e._action && typeof document !== 'undefined') {
-      const modalOpen = ['techTreePanel', 'helpPanel', 'overlay'].some(id => {
-        const el = document.getElementById(id);
-        return !!(el && typeof el.classList?.contains === 'function' && !el.classList.contains('hidden'));
-      });
-      if (modalOpen && !['escape', 'f1', 'f6'].includes(k)) return;
-    }
-    const binds = this.game.keybinds || DEFAULT_KEYBINDS;
-    const action = e._action || resolveKeyAction(binds, k);
-    if (down) {
-      if (e.repeat) return; // 按住不松的 keydown repeat 一律忽略：否则 G 疯狂切换固守/警戒、P 抖动暂停
-      this.sound.unlock();
-      if (!e.altKey && !e.ctrlKey && !e.metaKey && ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'q', 'e'].includes(k) && !action) {
-        this.keys.add(k);
-        this.renderer?.cancelCameraFocus?.();
-        if (k.startsWith('arrow')) e.preventDefault?.();
-      }
-      // V145+V274 Alt+E 全选全部空天作战机群（+Shift 仅选空闲待命机群，避免打断正在轰炸的前线空军）
-      if (e.altKey && (k === 'e' || e.code === 'KeyE') && !this.world.observing && !this.world.replaying) {
-        this.selectArmyUnits({ airOnly: true, idleOnly: !!e.shiftKey });
-        e.preventDefault?.();
-        return;
-      }
-      // V148+V274 Alt+S 全选火炮/潜行/工兵特种部队（+Shift 专选可架设远程火炮 mlrs/longsword，无缝衔接 [D] 集体架炮）
-      if (e.altKey && (k === 's' || e.code === 'KeyS') && !this.world.observing && !this.world.replaying) {
-        this.selectArmyUnits({ siegeOnly: true, artilleryOnly: !!e.shiftKey });
-        e.preventDefault?.();
-        return;
-      }
-      // V126 Alt+A / Shift+Alt+A 全选全部作战部队 / 全部空闲后备战力；Alt+I 全选全部采矿车
-      if (e.altKey && (k === 'a' || e.code === 'KeyA') && !this.world.observing && !this.world.replaying) {
-        this.selectArmyUnits({ idleOnly: !!e.shiftKey });
-        e.preventDefault?.();
-        return;
-      }
-      if (e.altKey && (k === 'i' || e.code === 'KeyI') && !this.world.observing && !this.world.replaying) {
-        const nowH = performance.now();
-        const dblH = nowH - (this._lastHarvKeyT || 0) < 420;
-        this._lastHarvKeyT = nowH;
-        this.selectHarvesters(!!e.shiftKey, dblH || !!e.shiftKey);
-        e.preventDefault?.();
-        return;
-      }
-      // V257 Alt+J / Shift+Alt+J 全图重伤作战单位急救宏操（+Shift 一键全军伤兵紧急撤修）
-      if (e.altKey && (k === 'j' || e.code === 'KeyJ') && !this.world.observing && !this.world.replaying) {
-        this.selectWoundedCombatUnits(!!e.shiftKey, true);
-        e.preventDefault?.();
-        return;
-      }
-      // V141 Alt+H 静默停火开关（潜行幻影/狙击手伏击控隐，仅响应手动右键点名与强制炮击）
-      if (e.altKey && (k === 'h' || e.code === 'KeyH') && !this.world.observing && !this.world.replaying) {
-        const uIds = this.selectedUnits().filter(u => u.weapon).map(u => u.id);
-        if (uIds.length) {
-          this.game.userPlay = true;
-          this.world.issueCommand(this.world.localSide, { type: 'toggleHoldFire', ids: uIds });
-          this.sound?.play?.({ type: 'click' });
-        }
-        e.preventDefault?.();
-        return;
-      }
-      // V128 Alt+G 强制炮击地面模式（经典红警盲炸树林/烟雾/雷场/桥梁）
-      if (e.altKey && (k === 'g' || e.code === 'KeyG') && !this.world.observing && !this.world.replaying) {
-        const groundShooters = this.selectedUnits().filter(u => u.weapon && !WEAPONS[u.weapon]?.airOnly);
-        if (groundShooters.length) {
-          const next = !this.forceFireMode;
-          this.clearAimModes();
-          this.forceFireMode = next;
-          this.updateCursorState();
-        }
-        e.preventDefault?.();
-        return;
-      }
-      // V123 Alt+U 紧急电网减载 / 自动恢复待机建筑（低电瞬间保防御塔，富余自动复电）
-      if (e.altKey && (k === 'u' || e.code === 'KeyU') && !this.world.observing && !this.world.replaying) {
-        this.game.userPlay = true;
-        this.world.issueCommand(this.world.localSide, { type: 'shedPower' });
-        e.preventDefault?.();
-        return;
-      }
-      // V158 Alt+P 经典红警键盘暂挂 / 恢复生产（优先作用于选中产线，未选产线时自动切控当前在产/暂挂产线，前线微操零切屏）
-      if (e.altKey && (k === 'p' || e.code === 'KeyP') && !this.world.observing && !this.world.replaying) {
-        const me = this.world.localSide;
-        let targets = this.selectedBuildings().filter(b => BUILDINGS[b.type]?.produces?.length);
-        if (!targets.length) {
-          targets = this.world.buildingsOf(me).filter(b =>
-            BUILDINGS[b.type]?.produces?.length && !b.poweredOff && ((b.queue?.length || 0) > 0 || b.prodPaused));
-        }
-        if (targets.length) {
-          this.game.userPlay = true;
-          this.world.issueCommand(me, { type: 'toggleHoldProd', ids: targets.map(b => b.id) });
-          this.sound?.play?.({ type: 'click' });
-        }
-        e.preventDefault?.();
-        return;
-      }
-      // V117 Alt+Shift+R 全基地受损建筑一键同步抢修；V47 Alt+R 一键残血倒车撤修（不干扰 R 巡逻键位）
-      if (e.altKey && e.shiftKey && (k === 'r' || e.code === 'KeyR') && !this.world.observing && !this.world.replaying) {
-        this.game.userPlay = true;
-        this.world.issueCommand(this.world.localSide, { type: 'repairAll' });
-        e.preventDefault?.();
-        return;
-      }
-      // V208 Alt+Q 一键瞬发子阵营专属战地主动王牌协议（优先定位当前鼠标格或选区前线）
-      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'q' || e.code === 'KeyQ') && !this.world.observing && !this.world.replaying && !this.world.rift) {
-        const pt = this.game.mouseTile;
-        this.game.userPlay = true;
-        this.world.issueCommand(this.world.localSide, {
-          type: 'doctrineProtocol',
-          x: pt ? pt.x + 0.5 : null,
-          y: pt ? pt.y + 0.5 : null,
-        });
-        e.preventDefault?.();
-        return;
-      }
-      if (e.altKey && (k === 'r' || e.code === 'KeyR') && !this.world.observing && !this.world.replaying) {
-        const uIds = this.selectedUnits().map(u => u.id);
-        if (uIds.length) {
-          this.world.issueCommand(this.world.localSide, { type: 'retreatRepair', ids: uIds });
-          this.sound?.play?.({ type: 'select' });
-        }
-        e.preventDefault?.();
-        return;
-      }
-      // V217 Alt+W 一键剥离伤兵倒车撤修（混编中仅令残血 ≤55% 单位撤修并剔出选区，保留健康主力无缝继续微操；若未选则全图伤兵撤修）
-      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'w' || e.code === 'KeyW') && !this.world.observing && !this.world.replaying) {
-        this.peelWoundedRetreat(0.55);
-        e.preventDefault?.();
-        return;
-      }
-      // V221 Alt+C 按耐久从低到高轮询定位受损建筑（Shift+Alt+C 或连按自动开启该建筑自修）
-      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'c' || e.code === 'KeyC') && !this.world.observing && !this.world.replaying) {
-        this.cycleDamagedBuilding(!!e.shiftKey);
-        e.preventDefault?.();
-        return;
-      }
-      // V225+V279 Alt+B 多基地宏操：轮询全部己方建造厂与 MCV（Shift+Alt+B 全选所有基地核心）
-      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'b' || e.code === 'KeyB') && !this.world.observing && !this.world.replaying) {
-        this.cycleBaseYards(true, !!e.shiftKey);
-        e.preventDefault?.();
-        return;
-      }
-      // V229 Alt+T 防线炮塔集群宏操：全选在线防线塔点亮全部 3D 射程圈（连按跳转防线重心，Shift+Alt+T 筛选受损/离线塔）
-      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 't' || e.code === 'KeyT') && !this.world.observing && !this.world.replaying) {
-        const now = performance.now();
-        const dbl = (now - (this._lastTurretKeyT || 0)) < 420;
-        this._lastTurretKeyT = now;
-        this.selectDefenseTurrets(!!e.shiftKey, dbl || !!e.shiftKey);
-        e.preventDefault?.();
-        return;
-      }
-      // V233 Alt+L 战略地标巡检（中立油井/科技卫星站/野战医院/桥梁维修屋优先，Shift+Alt+L 专看未占领地标；支持观战/回放）
-      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'l' || e.code === 'KeyL')) {
-        this.cycleStrategicLandmarks(!!e.shiftKey);
-        e.preventDefault?.();
-        return;
-      }
-      // V237 Alt+M 一键选中载兵登陆艇 / 驻军堡垒（连按聚焦，Shift+Alt+M 全选登陆艇+驻军堡垒，配合 D 瞬时抢滩/撤离）
-      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'm' || e.code === 'KeyM') && !this.world.observing && !this.world.replaying) {
-        const now = performance.now();
-        const dbl = (now - (this._lastCargoKeyT || 0)) < 420;
-        this._lastCargoKeyT = now;
-        this.selectLoadedTransportsAndBunkers(!!e.shiftKey, dbl || !!e.shiftKey);
-        e.preventDefault?.();
-        return;
-      }
-      // V241 Alt+K 一键选中全部 T3 高科精锐/英雄打击群（Shift+Alt+K 仅选英雄与决战旗舰，连按聚焦重心）
-      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'k' || e.code === 'KeyK') && !this.world.observing && !this.world.replaying) {
-        const now = performance.now();
-        const dbl = (now - (this._lastApexKeyT || 0)) < 420;
-        this._lastApexKeyT = now;
-        this.selectApexStrikeForce(!!e.shiftKey, dbl || !!e.shiftKey);
-        e.preventDefault?.();
-        return;
-      }
-      // V243 Alt+N 紧急防空升空宏操：全选可对空机动部队（Shift+Alt+N 连同在线 SAM/激光塔一并选中可右键联合集火，连按聚焦可见敌机）
-      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'n' || e.code === 'KeyN') && !this.world.observing && !this.world.replaying) {
-        const now = performance.now();
-        const dbl = (now - (this._lastAaKeyT || 0)) < 420;
-        this._lastAaKeyT = now;
-        this.selectAntiAirForce(!!e.shiftKey, dbl || !!e.shiftKey);
-        e.preventDefault?.();
-        return;
-      }
-      // V249 Alt+V 工程兵专选宏操（Shift+Alt+V 优先仅选空闲工程兵，连按聚焦重心，自动点亮 2.6 格排雷光环）
-      if (e.altKey && !e.ctrlKey && !e.metaKey && (k === 'v' || e.code === 'KeyV') && !this.world.observing && !this.world.replaying) {
-        const now = performance.now();
-        const dbl = (now - (this._lastEngKeyT || 0)) < 420;
-        this._lastEngKeyT = now;
-        this.selectEngineers(!!e.shiftKey, dbl || !!e.shiftKey);
-        e.preventDefault?.();
-        return;
-      }
-      // V117 Shift+Alt+F 一键全选所有己方造兵产线（兵营/战车工厂，统一右键改集结点）；V99 Alt+F 或逗号 [,] 轮询空闲产线
-      if (e.altKey && e.shiftKey && (k === 'f' || e.code === 'KeyF') && !this.world.observing && !this.world.replaying) {
-        const prods = this.world.buildingsOf(this.world.localSide)
-          .filter(b => BUILDINGS[b.type]?.produces?.some(item => !!UNITS[item]));
-        if (prods.length) {
-          this.clearTabPool();
-          this.game.selection = new Set(prods.map(b => b.id));
-          this.game.userPlay = true;
-          this.sound?.play?.({ type: 'select', heavy: true });
-        }
-        e.preventDefault?.();
-        return;
-      }
-      // V99 Alt+F 或逗号 [,] 职业微操：轮询选中空闲生产建筑并自动切换建造页（连按两次或 Shift+, 同步跳镜头）
-      if (((e.altKey && (k === 'f' || e.code === 'KeyF')) || (!e.ctrlKey && !e.metaKey && !e.altKey && (k === ',' || e.code === 'Comma')))
-        && !this.world.observing && !this.world.replaying) {
-        const now = performance.now();
-        const dbl = (now - (this._lastIdleProdKeyT || 0)) < 420;
-        this._lastIdleProdKeyT = now;
-        this.cycleIdleProducer(!!e.shiftKey || dbl);
-        e.preventDefault?.();
-        return;
-      }
-      // V47 反引号 ` 或 Shift+Space 切换 0.25x 战术子弹时间指挥模式（单人/战役/遭遇战生效）
-      if ((k === '`' || e.code === 'Backquote' || (k === ' ' && e.shiftKey)) && !this.world.observing && !this.world.replaying) {
-        this.game.onToggleSlowMo?.();
-        e.preventDefault?.();
-        return;
-      }
-      const w = this.world;
-      const isCamBookmark = e.altKey && (/^[1-4]$/.test(k) || /^Digit[1-4]$/.test(e.code || ''));
-      const obsAllowed = ['pause', 'home'].includes(action) || ['m', 'o', 'v', 'n', '[', ']', '=', '+', '-', '_', 'f1', 'f6', 'escape', ' '].includes(k) || isCamBookmark;
-      if ((w.observing || w.replaying) && !obsAllowed) return;
-      // V137 回放高光上下跳转快捷键 [ / ]
-      if (w.replaying && (k === '[' || k === ']')) {
-        this.game.onReplayJumpHighlight?.(k === ']' ? 1 : -1);
-        e.preventDefault?.();
-        return;
-      }
-      // V80 观战/回放模式专属快捷键 V（切换阵营视野）与 N（跳转战地交火热点），不与正常对局 V/N 键位冲突
-      if ((w.spectating || w.replaying) && (k === 'v' || k === 'n')) {
-        if (k === 'v') {
-          const sides = [null, ...w.sideIds.slice(0, 2)];
-          const idx = sides.indexOf(w.observerVision || null);
-          w.observerVision = sides[(idx + 1) % sides.length];
-          this.sound?.play?.({ type: 'select' });
-        } else {
-          const spots = [];
-          for (const st of w.strikes || []) spots.push({ x: st.x, y: st.y, pri: 3 });
-          for (const u of w.entities.values()) {
-            if (!u.dead && u.kind === 'unit' && (u.telegraph || u.targetId != null)) {
-              spots.push({ x: u.x, y: u.y, pri: u.telegraph ? 2 : 1 });
-            }
-          }
-          for (const a of w.alerts || []) spots.push({ x: a.x, y: a.y, pri: 2 });
-          if (spots.length) {
-            spots.sort((a, b) => b.pri - a.pri);
-            this._hotspotIdx = ((this._hotspotIdx ?? -1) + 1) % spots.length;
-            const pick = spots[this._hotspotIdx];
-            this.cam.x = pick.x; this.cam.y = pick.y;
-            this.game.userCam = true;
-            this.sound?.play?.({ type: 'select' });
-          }
-        }
-        e.preventDefault?.();
-        return;
-      }
-      const ids = this.selectedUnits().map(u => u.id);
-      if ((this.game.blinkTarget || this.game.novaTarget || this.game.powerTarget)
-        && (['attackmove', 'patrol', 'home', 'pause'].includes(action) || k === 'escape')) {
-        this.setBlink(false);
-        this.setNova(false);
-        this.setPowerTarget(null);
-        if (k === 'escape') return;
-      }
-      const noChordMod = !e.ctrlKey && !e.metaKey && !e.altKey;
-      if (action && (noChordMod || e._action)) {
-        switch (action) {
-          case 'heroSkill':
-            if (w.rift) {
-              // V199: 星核模式若当前选中了非白隼史诗英雄/旗舰（泰坦/天启/林澈/沃尔科夫等），优先释放其 [W] 大招而非吞入白隼相位力场
-              const hasUnitHero = this.selectedUnits().some(u => u.type !== 'falcon' && HERO_SKILLS[u.type]);
-              if (hasUnitHero) this.castSelectedHeroSkill();
-              else this.riftAction('field');
-            } else this.castSelectedHeroSkill();
-            this.updateCursorState();
-            return;
-          case 'surge': if (!w.observing) w.issueCommand(w.localSide, { type: 'surge' }); this.updateCursorState(); return;
-          case 'attackmove':
-            if (ids.length || this.selectedBuildings().some(b => BUILDINGS[b.type]?.produces)) {
-              this.clearAimModes();
-              this.attackMove = true;
-            }
-            this.updateCursorState();
-            return;
-          case 'patrol':
-            if (this.selectedUnits().some(u => u.type !== 'harvester')) {
-              this.clearAimModes();
-              this.patrolMode = true;
-              this.updateCursorState();
-              return;
-            }
-            {
-              const bs = this.selectedBuildings().filter(b => b.hp < b.maxHp || b.repairSelf);
-              if (bs.length) {
-                const turningOn = bs.some(b => !b.repairSelf);
-                for (const b of bs) w.issueCommand(w.localSide, { type: 'repairBuilding', id: b.id });
-                w.messages.push({ side: w.localSide, text: turningOn ? '建筑开始挂机维修（$0.5/HP）' : '已停止维修', ttl: 90 });
-                this.game.userPlay = true;
-              }
-            }
-            this.updateCursorState();
-            return;
-          case 'hold': if (ids.length) w.issueCommand(w.localSide, { type: 'hold', ids }); this.updateCursorState(); return;
-          case 'idle': {
-            const idle = w.unitsOf(w.localSide).filter(u => u.weapon && (!u.order || u.order.type === 'idle') && (!u.oq || !u.oq.length));
-            if (idle.length) {
-              this.idleIdx = ((this.idleIdx ?? -1) + 1) % idle.length;
-              const pick = idle[this.idleIdx % idle.length];
-              this.clearTabPool();
-              if (e.shiftKey) this.game.selection.add(pick.id);
-              else this.game.selection = new Set([pick.id]);
-              this.cam.x = pick.x; this.cam.y = pick.y; this.game.userCam = true;
-              this.sound.play({
-                type: 'select',
-                heavy: !w.unitDef(pick)?.inf,
-                unitClass: classifyUnitVoice(pick.type, w.unitDef(pick)),
-              });
-            }
-            this.updateCursorState();
-            return;
-          }
-          case 'superweapon': this.startSuperTarget(); this.updateCursorState(); return;
-          case 'stop': w.issueCommand(w.localSide, { type: 'stop', ids: [...ids, ...this.selectedBuildings().map(b => b.id)] }); this.updateCursorState(); return;
-          case 'deploy': {
-            const allIds = [...ids, ...this.selectedBuildings().map(b => b.id)];
-            w.issueCommand(w.localSide, { type: 'deploy', ids: allIds });
-            // V111 基地车展开 / 建造厂打包后自动无缝切选新实体，避免玩家二次框选
-            if (allIds.length) {
-              const idSet = new Set(allIds);
-              for (const ent of w.entities.values()) {
-                if (ent.side !== w.localSide || ent.dead) continue;
-                if ((ent._repackedFrom != null && idSet.has(ent._repackedFrom))
-                  || (ent._unpackedFrom != null && idSet.has(ent._unpackedFrom))) {
-                  this.game.selection.delete(ent._repackedFrom ?? ent._unpackedFrom);
-                  this.game.selection.add(ent.id);
-                  delete ent._repackedFrom;
-                  delete ent._unpackedFrom;
-                }
-              }
-            }
-            this.updateCursorState();
-            return;
-          }
-          case 'tabBuildings': document.querySelector('.tab[data-tab="buildings"]')?.click(); this.updateCursorState(); return;
-          case 'tabInfantry': document.querySelector('.tab[data-tab="infantry"]')?.click(); this.updateCursorState(); return;
-          case 'tabVehicles': document.querySelector('.tab[data-tab="vehicles"]')?.click(); this.updateCursorState(); return;
-          case 'tabTech': document.querySelector('.tab[data-tab="tech"]')?.click(); this.updateCursorState(); return;
-          case 'sell': {
-            const selBlds = this.selectedBuildings().filter(b => !BUILDINGS[b.type]?.neutral);
-            if (selBlds.length === 1) {
-              const b = selBlds[0];
-              const isLastYard = b.type === 'yard' && w.buildingsOf(w.localSide).filter(x => x.type === 'yard').length <= 1;
-              if (isLastYard) {
-                const now = performance.now();
-                if (this._yardSellConfirmId !== b.id || now - (this._yardSellConfirmT || 0) >= 2500) {
-                  this._yardSellConfirmId = b.id;
-                  this._yardSellConfirmT = now;
-                  w.messages.push({ side: w.localSide, text: '⚠ 确定变卖最后一座建造厂？2.5s 内再按一次变卖键确认（或按 D 打包为 MCV）', ttl: 95 });
-                  this.sound?.play?.({ type: 'error' });
-                  this.updateCursorState();
-                  return;
-                }
-                this._yardSellConfirmId = null;
-              }
-              w.issueCommand(w.localSide, { type: 'sell', id: b.id });
-              this.game.selection.delete(b.id);
-            } else if (selBlds.length > 1) {
-              const bulk = selBlds.filter(b => b.type !== 'yard');
-              if (bulk.length) {
-                w.issueCommand(w.localSide, { type: 'sell', ids: bulk.map(b => b.id) });
-                for (const b of bulk) this.game.selection.delete(b.id);
-              } else {
-                const b = selBlds[0];
-                w.issueCommand(w.localSide, { type: 'sell', id: b.id });
-                this.game.selection.delete(b.id);
-              }
-            } else if (ids.length) { w.issueCommand(w.localSide, { type: 'scatter', ids }); }
-            this.updateCursorState();
-            return;
-          }
-          case 'pause':
-            if (this.game.onTogglePause) this.game.onTogglePause();
-            else this.game.paused = !this.game.paused;
-            this.updateCursorState();
-            return;
-          case 'home': {
-            if (w.observing) {
-              const living = w.sideIds.filter(side => !w.eliminated.has(side) && (w.spectating || w.allied(w.localSide, side)));
-              if (!living.length) break;
-              this.baseIndex = ((this.baseIndex ?? -1) + 1) % living.length;
-              this.focusSeat(living[this.baseIndex]);
-            } else this.focusSeat(w.localSide);
-            this.updateCursorState();
-            return;
-          }
-        }
-      }
-      const isDigitKey = /^[1-9]$/.test(k) || /^Digit[1-9]$/.test(e.code || '');
-      if (!noChordMod && !isDigitKey && !['escape', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f9'].includes(k)) return;
-      switch (k) {
-        case 'tab':
-          if (w.rift) { e.preventDefault?.(); this.riftAction('nova'); }
-          else if (!w.observing && !w.replaying) { e.preventDefault?.(); this.cycleSubgroup(e.shiftKey ? -1 : 1); }
-          break;
-        case 'z':
-          if (w.rift) this.riftAction('blink');
-          else if (!w.observing && !w.replaying && ids.length) w.issueCommand(w.localSide, { type: 'smoke', ids });
-          break;
-        case 'u':
-          if (w.rift) this.riftAction('rally');
-          else if (!w.observing && !w.replaying && ids.length) {
-            const hasArmor = this.selectedUnits().some(u => !UNITS[u.type]?.inf && !UNITS[u.type]?.fly);
-            if (hasArmor) {
-              const next = !this.reverseMode;
-              this.clearAimModes();
-              this.reverseMode = next;
-              this.updateCursorState();
-            }
-          } else if (!w.observing && !w.replaying) {
-            const bIds = this.selectedBuildings().map(b => b.id);
-            if (bIds.length) {
-              this.game.userPlay = true;
-              w.issueCommand(w.localSide, { type: 'togglePower', ids: bIds });
-            }
-          }
-          break;
-        case 'j': this.riftAction('pilot'); break;
-        case 'l':
-          if (w.rift) this.riftAction('placeNearBase');
-          else if (!w.observing && !w.replaying && w.sides[w.localSide]?.placing) w.issueCommand(w.localSide, { type: 'placeNearBase' });
-          break;
-        case 'i': { // 选中空闲采矿车
-          const harvs = w.unitsOf(w.localSide).filter(u => u.type === 'harvester' && u.harvest?.state === 'idle' && !u.path);
-          if (harvs.length) {
-            this.clearTabPool();
-            if (e.shiftKey) harvs.forEach(u => this.game.selection.add(u.id));
-            else this.game.selection = new Set(harvs.map(u => u.id));
-            this.sound.play({ type: 'select' });
-          }
-          break;
-        }
-        case 'y': { // V126 Y 全选全部作战单位 / Shift+Y 仅选空闲待命战力（不拉走巡逻/护航/驻防部队；双击聚焦主力）
-          this.selectArmyUnits({ idleOnly: !!e.shiftKey });
-          break;
-        }
-        case 'o': { // V76 最高指挥官风格：O 键一键切换「战术近景 ↔ 高空战略全图图标视角」
-          this.game.userCam = true;
-          if (this.cam.dist >= 44) {
-            this.cam.dist = this._savedCamDist || 22;
-          } else {
-            this._savedCamDist = this.cam.dist;
-            this.cam.dist = 56;
-          }
-          this.sound?.play?.({ type: 'select' });
-          break;
-        }
-        case 'm': {
-          this.sound.unlock();
-          const nextMuted = !this.sound.settings.muted;
-          this.sound.setSetting('muted', nextMuted);
-          const muteChk = typeof document !== 'undefined' ? document.getElementById('muteChk') : null;
-          if (muteChk) muteChk.checked = nextMuted;
-          this.game.syncSoundButton?.();
-          w.messages.push({
-            side: w.localSide,
-            text: nextMuted ? '🔇 音频已静音（按 M 恢复）' : '🔊 音频已恢复',
-            ttl: 75,
-          });
-          break;
-        }
-        case '=': case '+': if (!this.game.isLan) this.game.speedIdx = Math.min(this.game.SPEEDS.length - 1, this.game.speedIdx + 1); break;
-        case '-': case '_': if (!this.game.isLan) this.game.speedIdx = Math.max(0, this.game.speedIdx - 1); break;
-        case 'f1': // P2-10 游戏内帮助面板（进阶操作教学常驻游戏内）
-          this.game.toggleTechTree?.(false);
-          document.getElementById('helpPanel')?.classList.toggle('hidden');
-          e.preventDefault();
-          break;
-        case 'f6': { // V95/V199 交互式阵营科技树面板：若科技树已打开则优先关闭，绝不隔着弹窗静默锁定战术抉择
-          const techEl = typeof document !== 'undefined' ? document.getElementById('techTreePanel') : null;
-          const techOpen = !!(techEl && !techEl.classList.contains('hidden'));
-          if (techOpen) {
-            e.preventDefault?.();
-            this.game.toggleTechTree?.(false);
-            break;
-          }
-          const opts = !w.observing && !w.replaying ? w.rewards?.pendingChoice?.options : null;
-          if (opts?.[1]) {
-            e.preventDefault?.();
-            w.issueCommand(w.localSide, { type: 'pickChoice', id: opts[1].id });
-            break;
-          }
-          document.getElementById('helpPanel')?.classList.add('hidden');
-          this.game.toggleTechTree?.();
-          e.preventDefault?.();
-          break;
-        }
-        case 'f2': case 'f3': case 'f4': {
-          e.preventDefault?.();
-          const idx = Number(k.slice(1)) - 2;
-          if (w.rift) {
-            const pending = w.rift.pendingModule?.[w.localSide];
-            if (pending?.choices?.[idx]) w.issueCommand(w.localSide, { type: 'pickModule', id: pending.choices[idx] });
-          } else if (idx < 3) {
-            this.startPowerTarget(idx);
-          }
-          break;
-        }
-        case 'f5': case 'f7': {
-          const opts = w.rewards?.pendingChoice?.options;
-          const idx = Number(k.slice(1)) - 5;
-          if (opts?.[idx]) {
-            e.preventDefault?.();
-            w.issueCommand(w.localSide, { type: 'pickChoice', id: opts[idx].id });
-          }
-          break;
-        }
-        case 'f9':
-          e.preventDefault?.();
-          if (e.shiftKey) this.game.onQuickLoad?.();
-          else this.game.onQuickSave?.();
-          break;
-        case 'escape':
-          if (typeof document !== 'undefined' && !document.getElementById('techTreePanel')?.classList.contains('hidden')) {
-            this.game.toggleTechTree?.(false);
-            break;
-          }
-          if (typeof document !== 'undefined' && !document.getElementById('helpPanel')?.classList.contains('hidden')) {
-            document.getElementById('helpPanel')?.classList.add('hidden');
-            break;
-          }
-          if (!w.observing && w.sides[w.localSide]?.placing) w.issueCommand(w.localSide, { type: 'cancelPlace' });
-          this.clearAimModes();
-          this.updateCursorState();
-          this.reverseMode = false;
-          this.forceFireMode = false;
-          if (typeof document !== 'undefined') document.getElementById('settings')?.classList.add('hidden'); // 顺手收起设置面板
-          break;
-        case ' ': { // V121+V193 空格：回放模式直接暂停/继续，实战模式智能空间去重巡检多线警报环
-          if (w.replaying && !e.shiftKey) {
-            this.game.paused = !this.game.paused;
-            const rpBtn = typeof document !== 'undefined' ? document.getElementById('rpPlayBtn') : null;
-            if (rpBtn) rpBtn.textContent = this.game.paused ? '▶' : '⏸';
-            e.preventDefault();
-            break;
-          }
-          const spots = collectDistinctAlerts(w.alerts, alert => w.spectating || w.allied(w.localSide, alert.side), 10, 5);
-          if (spots.length) {
-            const now = performance.now();
-            const burst = (now - (this._lastAlertSpaceT || 0)) < 2200;
-            this._lastAlertSpaceT = now;
-            this.alertCycle = burst ? ((this.alertCycle ?? 0) + 1) % spots.length : 0;
-            const a = spots[this.alertCycle];
-            this.cam.x = a.x; this.cam.y = a.y;
-            this.game.userCam = true;
-            this.game.minimap?.pingFocus?.(a.x, a.y, '#ff6e52');
-          }
-          e.preventDefault();
-          break;
-        }
-        default: {
-          // 兼容真实键盘 Shift/Alt+1..9（e.key 为 '!'/'@'/'¡'... 而 e.code 恒为 'Digit1'..'Digit9'）
-          const digit = /^[1-9]$/.test(k) ? k : (/^Digit([1-9])$/.test(e.code || '') ? e.code.slice(5) : '');
-          if (digit) {
-            if (e.altKey && ['1', '2', '3', '4'].includes(digit)) {
-              // PR #42 职业 RTS 镜头位置书签（Shift/Ctrl+Alt+1..4 保存当前视角，Alt+1..4 瞬移回访，含观战/回放模式）
-              if (e.shiftKey || e.ctrlKey || e.metaKey) {
-                this.camBookmarks[digit] = { x: this.cam.x, y: this.cam.y };
-                if (this.game) this.game.camBookmarks = this.camBookmarks;
-                w.messages.push({ side: w.localSide, text: `📍 已保存镜头书签 #${digit}（按 Alt+${digit} 瞬移）`, ttl: 120 });
-                this.sound?.play?.({ type: 'select' });
-              } else if (this.camBookmarks[digit]) {
-                const bm = this.camBookmarks[digit];
-                this.cam.x = bm.x;
-                this.cam.y = bm.y;
-                this.game.userCam = true;
-                this.game.minimap?.pingFocus?.(bm.x, bm.y, '#ffd85e');
-                this.sound?.play?.({ type: 'select' });
-              } else {
-                w.messages.push({ side: w.localSide, text: `📍 镜头书签 #${digit} 未设（Shift+Alt+${digit} 保存当前视角）`, ttl: 110 });
-              }
-              e.preventDefault?.();
-            } else if (e.ctrlKey || e.metaKey) {
-              // V73: Ctrl+1..9 编队（支持建筑与部队）；Ctrl+Shift+1..9 夺取编队（从原编队剥离再归入新队）
-              this.bindControlGroup(digit, { append: false, steal: !!e.shiftKey });
-              e.preventDefault?.();
-            } else if (e.shiftKey) {
-              // PR #39+V73 职业 RTS Shift+1..9：将当前选中增援部队或生产建筑无损追加合并进编队
-              this.bindControlGroup(digit, { append: true, steal: false });
-              e.preventDefault?.();
-            } else {
-              this.selectControlGroup(digit, false);
-            }
-          }
-        }
-      }
-      this.updateCursorState();
-      // 命令类按键 = 玩家接管（演示模式停止自动化）
-      if (['a', 'r', 'g', 'f', 'i', 's', 'd', 'x', 't', 'y', 'v', 'w'].includes(k) || /^[1-9]$/.test(k)) this.game.userPlay = true;
-    } else {
-      this.keys.delete(k);
-    }
-  }
-
-  // V126+V145+V148+V274 全军 / 空闲兵 / 空天机群(+Shift 空闲机群) / 火炮特种(+Shift 专选火炮)一键集结
-  selectArmyUnits({ idleOnly = false, airOnly = false, siegeOnly = false, artilleryOnly = false } = {}) {
-    const w = this.world, me = w.localSide;
-    const SPECIALIST_TYPES = new Set(['mlrs', 'longsword', 'sniper', 'mirage', 'engineer']);
-    const ARTILLERY_TYPES = new Set(['mlrs', 'longsword']);
-    const picked = w.unitsOf(me).filter(u => {
-      if (artilleryOnly) return ARTILLERY_TYPES.has(u.type);
-      if (siegeOnly) return SPECIALIST_TYPES.has(u.type);
-      if (!u.weapon) return false;
-      if (airOnly && !UNITS[u.type]?.fly) return false;
-      if (!idleOnly) return true;
-      return (!u.order || u.order.type === 'idle') && !(u.oq?.length);
-    });
-    if (!picked.length) {
-      if (artilleryOnly) {
-        w.messages.push({ side: me, text: isEn() ? 'ℹ No siege artillery (MLRS / Longsword) deployed' : 'ℹ 当前暂无远程架设火炮（雷霆/长剑）', ttl: 75 });
-      } else if (siegeOnly) {
-        w.messages.push({ side: me, text: isEn() ? 'ℹ No siege artillery or specialists deployed' : 'ℹ 当前暂无远程火炮或特种部队', ttl: 75 });
-      } else if (airOnly) {
-        w.messages.push({ side: me, text: isEn() ? (idleOnly ? 'ℹ No idle air wing units standing by' : 'ℹ No air wing units deployed') : (idleOnly ? 'ℹ 当前无空闲待命空天机群' : 'ℹ 当前暂无空天作战单位'), ttl: 75 });
-      } else if (idleOnly) {
-        w.messages.push({ side: me, text: isEn() ? 'ℹ No idle combat units standing by' : 'ℹ 当前无空闲作战部队待命', ttl: 75 });
-      }
-      return false;
-    }
-    this.clearTabPool();
-    this.game.selection = new Set(picked.map(u => u.id));
-    this.game.userPlay = true;
-    this.sound?.play?.({
-      type: 'select',
-      heavy: picked.some(u => !w.unitDef(u)?.inf),
-      unitClass: pickGroupVoiceClass(picked, u => w.unitDef(u)),
-    });
-    const now = performance.now();
-    const key = artilleryOnly ? 'artillery' : (siegeOnly ? 'siege' : (airOnly ? (idleOnly ? 'airIdle' : 'air') : (idleOnly ? 'idle' : 'all')));
-    if (this._lastArmyKey === key && now - (this._lastArmyKeyT || 0) < 420) {
-      const cx = picked.reduce((s, u) => s + u.x, 0) / picked.length;
-      const cy = picked.reduce((s, u) => s + u.y, 0) / picked.length;
-      this.cam.x = cx; this.cam.y = cy;
-      this.game.userCam = true;
-      this.game.minimap?.pingFocus?.(cx, cy, (siegeOnly || artilleryOnly) ? '#ffd858' : airOnly ? '#70f4ff' : '#66f2ff');
-    } else if (isEn()) {
-      w.messages.push({
-        side: me,
-        text: artilleryOnly
-          ? `🎯 Selected ${picked.length} siege artillery unit(s) — press [D] to Siege`
-          : siegeOnly
-            ? `🎯 Selected ${picked.length} siege/specialist unit(s) (double-press to focus)`
-            : airOnly
-              ? `✈ Selected ${picked.length} ${idleOnly ? 'idle ' : ''}air wing unit(s) (double-press to focus)`
-              : idleOnly
-                ? `⚔ Selected ${picked.length} idle combat unit(s)`
-                : `⚔ Selected all ${picked.length} combat units (double-press to focus)`,
-        ttl: 85,
-      });
-    } else {
-      w.messages.push({
-        side: me,
-        text: artilleryOnly
-          ? `🎯 已专选 ${picked.length} 辆远程架设火炮 — 按 [D] 一键架设`
-          : siegeOnly
-            ? `🎯 已全选 ${picked.length} 支火炮与特种单位（再按聚焦定位）`
-            : airOnly
-              ? `✈ 已全选 ${picked.length} 架${idleOnly ? '空闲' : ''}空天作战机群（再按聚焦机群）`
-              : idleOnly
-                ? `⚔ 已全选 ${picked.length} 支空闲待命作战单位`
-                : `⚔ 已全选全部 ${picked.length} 支作战单位（再按聚焦主力）`,
-        ttl: 85,
-      });
-    }
-    this._lastArmyKey = key;
-    this._lastArmyKeyT = now;
-    this.updateCursorState();
-    return true;
-  }
-
-  // PR #33 职业 RTS Tab 混编兵种循环切换（按战术优先级：英雄 > 旗舰 > 架设火炮 > 工程/特种 > 主战装甲 > 步兵；循环末尾自动还原整编！）
-  cycleSubgroup(dir = 1) {
-    const w = this.world;
-    const me = w.localSide;
-    const cur = this.selectedUnits();
-    if (!cur.length) return false;
-    const livePool = (this._tabPool || [])
-      .map(id => w.entities.get(id))
-      .filter(u => u && !u.dead && u.kind === 'unit' && u.side === me);
-    const poolIds = new Set(livePool.map(u => u.id));
-    const curInPool = livePool.length > 0 && cur.every(u => poolIds.has(u.id));
-    const pool = curInPool ? livePool : cur;
-    const priority = u => {
-      if (UNITS[u.type]?.uniqueHero) return 0;
-      if (HERO_SKILLS[u.type]) return 1;
-      if (UNIT_SKILLS.siege.units.includes(u.type)) return 2;
-      if (u.type === 'engineer' || u.type === 'hovercraft' || u.type === 'sniper' || u.type === 'flamer') return 3;
-      if (!UNITS[u.type]?.inf) return 4;
-      return 5;
-    };
-    const types = [...new Set(pool.map(u => u.type))]
-      .sort((a, b) => priority({ type: a }) - priority({ type: b }) || a.localeCompare(b));
-    if (types.length < 2) return false;
-    if (!curInPool) {
-      this._tabPool = pool.map(u => u.id);
-      this._tabTypeIdx = -1;
-    }
-    const curIdx = this._tabTypeIdx ?? -1;
-    let nextIdx;
-    if (dir < 0) {
-      // V199: Shift+Tab 从完整混编 (-1) 反向回绕至末位子群 (types.length - 1)，步过 0 才回到完整混编
-      nextIdx = curIdx === -1 ? (types.length - 1) : (curIdx - 1);
-    } else {
-      nextIdx = curIdx + 1;
-      if (nextIdx >= types.length) nextIdx = -1;
-    }
-    if (nextIdx < 0 || nextIdx >= types.length) {
-      // 回到完整混编部队
-      this._tabTypeIdx = -1;
-      this.game.selection = new Set(pool.map(u => u.id));
-    } else {
-      this._tabTypeIdx = nextIdx;
-      const pickedType = types[nextIdx];
-      this.game.selection = new Set(pool.filter(u => u.type === pickedType).map(u => u.id));
-    }
-    const selNow = this.selectedUnits();
-    if (selNow.length) {
-      this.sound.play({
-        type: 'select',
-        heavy: selNow.some(u => !w.unitDef(u)?.inf),
-        unitClass: pickGroupVoiceClass(selNow, u => w.unitDef(u)),
-      });
-    }
-    this.updateCursorState();
-    return true;
-  }
-
-  // V99 职业微操宏快捷键 [,] / [Alt+F]：不打断前线视野轮询空闲产线并切至对应建造页（连按两次或 Shift+, 跳镜定位）
-  cycleIdleProducer(panCamera = false) {
-    const w = this.world;
-    if (!w || w.winner || w.observing || w.replaying) return null;
-    const me = w.localSide;
-    const PRIO = { factory: 0, barracks: 1, yard: 2, radar: 3 };
-    const TAB_OF = { factory: 'vehicles', barracks: 'infantry', yard: 'buildings', radar: 'tech' };
-    const idle = w.buildingsOf(me)
-      .filter(b => !b.dead && !b.poweredOff && Object.hasOwn(PRIO, b.type) && !(b.queue?.length > 0) && !(b.type === 'yard' && w.sides[me]?.placing))
-      .sort((a, b) => PRIO[a.type] - PRIO[b.type] || a.id - b.id);
-    if (!idle.length) {
-      w.messages.push({
-        side: me,
-        text: isEn() ? '✓ All production facilities active — macro on point!' : '✓ 全部产线满负荷运转中！',
-        ttl: 90,
-      });
-      return null;
-    }
-    this._idleProdIdx = ((this._idleProdIdx ?? -1) + 1) % idle.length;
-    const pick = idle[this._idleProdIdx];
-    this.clearTabPool();
-    this.game.selection = new Set([pick.id]);
-    const tab = TAB_OF[pick.type];
-    if (tab && typeof document !== 'undefined') {
-      document.querySelector(`.tab[data-tab="${tab}"]`)?.click();
-    }
-    if (panCamera) {
-      this.cam.x = pick.x;
-      this.cam.y = pick.y;
-      this.game.userCam = true;
-    }
-    this.sound?.play?.({ type: 'select', heavy: true });
-    this.updateCursorState();
-    return pick;
-  }
-
-  // 光标状态：攻击移动/巡逻/指向敌人时用红色攻击光标；超武/技能瞄准用十字光标
   updateCursorState() {
     const armed = this.selectedUnits().some(u => u.weapon);
     const intentCur = this.game.smartIntent?.cursor;
@@ -2464,3 +1238,4 @@ export class Input {
     }
   }
 }
+

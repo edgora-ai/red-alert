@@ -42,7 +42,8 @@ test('V220: collectSupportTetherSpecs builds fog-safe 3D Prism Tower relay links
   assert.equal(visiblePrismLinks.length, 1, 'enemy Prism Tower relay in black fog does not leak');
 
   const renSrc = fs.readFileSync('src/render/renderer.js', 'utf8');
+  const bfSrc = fs.readFileSync('src/render/battlefieldOverlays.js', 'utf8');
   assert.match(renSrc, /syncSupportTethers\(w\)/);
-  assert.match(renSrc, /_getSupportTetherGeos\(\)/);
+  assert.match(bfSrc, /getOverlayGeos\(renderer, 'supportTether'\)/);
   assert.match(renSrc, /if \(this\.supportTetherPool\) for \(const item of this\.supportTetherPool\) item\.g\.visible = false;/);
 });

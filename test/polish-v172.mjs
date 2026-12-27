@@ -27,9 +27,10 @@ test('V172: collectAceSquad 精确暴露 stunSec / ironSec，且瘫痪时抑制�
 });
 
 test('V172: #aceSquadBar 完整接线悬停 3D hoverHudIds 与右键撤退回修', () => {
-  const uiSrc = fs.readFileSync('src/render/ui.js', 'utf8');
-  assert.ok(uiSrc.includes('ace-pip emp') && uiSrc.includes('ace-pip iron'), 'EMP & Iron pips wired in Ace Bar');
-  assert.ok(uiSrc.includes("card.dataset.aceId") && uiSrc.includes("type: 'retreatRepair'"), 'Right-click retreat-repair wired');
+  const panelSrc = fs.readFileSync('src/render/hudPanels.js', 'utf8');
+  const bindSrc = fs.readFileSync('src/render/hudBindings.js', 'utf8');
+  assert.ok(panelSrc.includes('ace-pip emp') && panelSrc.includes('ace-pip iron'), 'EMP & Iron pips wired in Ace Bar');
+  assert.ok(panelSrc.includes("card.dataset.aceId") && panelSrc.includes("type: 'retreatRepair'"), 'Right-click retreat-repair wired');
   const cssSrc = fs.readFileSync('css/battle.css', 'utf8');
   assert.ok(cssSrc.includes('.ace-pip.emp') && cssSrc.includes('.ace-pip.iron'), 'Ace EMP & Iron pip styles present');
 });
