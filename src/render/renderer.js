@@ -462,6 +462,22 @@ export function computeBuildingPowerAlertSpec(w, e) {
   return null;
 }
 
+// V282: 建筑激活自修（repairSelf）3D 翡翠全息扫描环与基座光环参数解算（严守迷雾隐私：仅己方/友军/观战可见，杜绝敌军自修状态泄密）
+export function computeBuildingRepairHaloSpec(w, e) {
+  if (!w || !e || e.dead || e.kind !== 'building' || !e.repairSelf) return null;
+  if (!(e.maxHp > 0) || e.hp >= e.maxHp - 0.1) return null;
+  const canSeeInternal = !!(w.spectating || w.replaying || (w.allied ? w.allied(w.localSide, e.side) : e.side === w.localSide));
+  if (!canSeeInternal) return null;
+  const footprint = Math.max(e.w || BUILDINGS[e.type]?.w || 2, e.h || BUILDINGS[e.type]?.h || 2);
+  return {
+    colorHex: 0x3cf8b8,
+    scanHex: 0x9cffea,
+    radius: +(footprint * 0.56 + 0.32).toFixed(2),
+    progress: Math.max(0, Math.min(1, e.hp / e.maxHp)),
+    sweepHz: 0.55,
+  };
+}
+
 // V256: 战斗破甲易伤（Armor Shred ×1-3 熔裂碎弧，满 3 层猩红爆闪提示可引爆破甲）与步兵火力压制（Suppressed 琥珀压制弧）3D 参数解算
 export function computeDebuffVisualSpec(e) {
   if (!e || e.dead || e.kind !== 'unit') return null;
@@ -2136,6 +2152,7 @@ export class Renderer {
           if (rec.upgradeAura) rec.upgradeAura.visible = false;
           if (rec.debuffRing) rec.debuffRing.visible = false;
           if (rec.powerWarnBeacon) rec.powerWarnBeacon.visible = false;
+          if (rec.repairScanHalo) rec.repairScanHalo.visible = false;
           if (rec.stealthRing) rec.stealthRing.visible = false;
           if (rec.targetLock) rec.targetLock.visible = false;
           if (rec.airShadow) rec.airShadow.visible = false;
@@ -3433,6 +3450,46 @@ export class Renderer {
         } else if (rec.powerWarnBeacon) {
           rec.powerWarnBeacon.visible = false;
         }
+        // V282 建筑自修 3D 翡翠基座光环 + 上升全息扫描光带（共享几何体零显存泄漏）
+        const repSpec = computeBuildingRepairHaloSpec(w, e);
+        if (repSpec) {
+          if (!rec.repairScanHalo) {
+            const rGeos = this._getRepairScanGeos();
+            const rg = new THREE.Group();
+            const baseMat = new THREE.MeshBasicMaterial({
+              color: repSpec.colorHex, transparent: true, opacity: 0.58,
+              side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+            });
+            const base = new THREE.Mesh(rGeos.baseRing, baseMat);
+            base.rotation.x = -Math.PI / 2;
+            base.renderOrder = 12;
+            const scanMat = new THREE.MeshBasicMaterial({
+              color: repSpec.scanHex, transparent: true, opacity: 0.55,
+              side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+            });
+            const scan = new THREE.Mesh(rGeos.scanBand, scanMat);
+            scan.renderOrder = 14;
+            rg.add(base, scan);
+            rg.userData = { base, scan, baseMat, scanMat };
+            rec.repairScanHalo = rg;
+            this.scene.add(rg);
+          }
+          const ru = rec.repairScanHalo.userData;
+          const phase = (this.animTime * repSpec.sweepHz + (e.id % 7) * 0.14) % 1;
+          const sweepY = 0.14 + phase * (rec.topY + 0.16);
+          const edgeFade = Math.sin(phase * Math.PI);
+          const pulse = 0.5 + 0.5 * Math.sin(this.animTime * 5.2 + e.id);
+          rec.repairScanHalo.visible = true;
+          rec.repairScanHalo.position.set(e.x, groundY + 0.08, e.y);
+          ru.base.scale.setScalar(repSpec.radius * (0.98 + pulse * 0.04));
+          ru.base.rotation.z = this.animTime * 0.7;
+          ru.baseMat.opacity = 0.44 + pulse * 0.28;
+          ru.scan.position.y = sweepY;
+          ru.scan.scale.set(repSpec.radius * 0.94, 1.0, repSpec.radius * 0.94);
+          ru.scanMat.opacity = 0.20 + edgeFade * 0.58;
+        } else if (rec.repairScanHalo) {
+          rec.repairScanHalo.visible = false;
+        }
       }
       // M5 空降演出：伞兵/补给增援自高空张伞缓降，落地收伞
       if (e.kind === 'unit' && e.drop > 0) {
@@ -4284,6 +4341,10 @@ export class Renderer {
     if (rec.powerWarnBeacon) {
       this.scene.remove(rec.powerWarnBeacon);
       this.disposeModel(rec.powerWarnBeacon);
+    }
+    if (rec.repairScanHalo) {
+      this.scene.remove(rec.repairScanHalo);
+      this.disposeModel(rec.repairScanHalo);
     }
     if (rec.stealthRing) {
       this.scene.remove(rec.stealthRing);
@@ -7407,6 +7468,17 @@ export class Renderer {
       this._powerWarnGeos = { diamond, halo };
     }
     return this._powerWarnGeos;
+  }
+
+  _getRepairScanGeos() {
+    if (!this._repairScanGeos) {
+      const baseRing = new THREE.RingGeometry(0.86, 1.0, 28);
+      const scanBand = new THREE.CylinderGeometry(0.96, 0.96, 0.16, 28, 1, true);
+      baseRing.userData.shared = true;
+      scanBand.userData.shared = true;
+      this._repairScanGeos = { baseRing, scanBand };
+    }
+    return this._repairScanGeos;
   }
 
   _getDebuffRingGeos() {
