@@ -179,13 +179,14 @@ export function collectTacticalAlerts(world, en = false) {
   const alerts = [];
 
   // 0) V285 敌方天基离子炮 / 战术核弹来袭最高优先级红警（含倒计时、爆心受困友军计数与一键 💨 疏散按钮）
+  const strikeRem = st => Math.max(0, st?.t ?? st?.delay ?? st?.ttl ?? 0);
   const hostileStrikes = (world.strikes || [])
-    .filter(st => st && (st.ttl || 0) > 0 && world.hostile(me, st.side))
-    .sort((a, b) => (a.ttl || 0) - (b.ttl || 0));
+    .filter(st => st && strikeRem(st) > 0 && world.hostile(me, st.side))
+    .sort((a, b) => strikeRem(a) - strikeRem(b));
   if (hostileStrikes.length > 0) {
     const st = hostileStrikes[0];
     const isIon = st.kind === 'ion';
-    const sec = Math.max(0.1, (st.ttl || 0) / TICK_RATE).toFixed(1);
+    const sec = Math.max(0.1, strikeRem(st) / TICK_RATE).toFixed(1);
     const blastR = st.r || (isIon ? 4.2 : 5.2);
     const atRiskUnits = world.unitsOf(me).filter(u => !u.dead && Math.hypot(u.x - st.x, u.y - st.y) <= blastR + 1.2);
     alerts.push({
