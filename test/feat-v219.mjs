@@ -30,7 +30,7 @@ test('V219: shot-down aircraft emit deterministic spiraling airCrash FX (with he
   assert.equal(w.fx.some(f => f.type === 'airCrash'), false);
 
   const esSrc = fs.readFileSync('src/render/entitySync.js', 'utf8');
-  const fxSrc = fs.readFileSync('src/render/fxSync.js', 'utf8');
+  const fxSrc = fs.readFileSync('src/render/fxPowersAndSupers.js', 'utf8');
   assert.match(esSrc, /rec\._airBank/);
   assert.match(fxSrc, /else if \(f\.type === 'airCrash'\)/);
   assert.match(fxSrc, /_airCrashGeo/);

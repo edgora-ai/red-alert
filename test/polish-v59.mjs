@@ -38,7 +38,7 @@ test('V59-1 resolveOrderVisualPoint 与 resolveOrderLineStyle 完整覆盖倒车
 });
 
 test('V59-2 核爆蘑菇云改用 FrontSide 纯 3D 坐标无缝采样 + 离子炮菲涅尔穹顶 + entityHud 观战标志修正', () => {
-  const fxSrc = fs.readFileSync(new URL('../src/render/fxSync.js', import.meta.url), 'utf8');
+  const fxSrc = fs.readFileSync(new URL('../src/render/fxPowersAndSupers.js', import.meta.url), 'utf8');
   const hud = fs.readFileSync(new URL('../src/render/entityHud.js', import.meta.url), 'utf8');
   assert.ok(fxSrc.includes('V59 电影级无缝 3D 体积湍流核爆蘑菇云 Shader'), 'nukeHit 应升级为 V59 无缝 FrontSide 着色器');
   assert.ok(fxSrc.includes('V59 菲涅尔等离子能量穹顶 Shader'), 'ionHit 穹顶应升级为 V59 菲涅尔柔边着色器');
