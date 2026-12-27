@@ -754,6 +754,7 @@ export function collectAceSquad(world, side = world?.localSide, en = false) {
     const stunSec = (u.stun || 0) > 0 ? Math.ceil(u.stun / TICK_RATE) : 0;
     const ironSec = (u.ironCurtain || 0) > 0 ? Math.ceil(u.ironCurtain / TICK_RATE) : 0;
     const skillReady = !!(heroSkill && !(u.skillCd > 0) && stunSec === 0);
+    const skillName = heroSkill ? (locHeroSkill(u.type, heroSkill, en)?.name || heroSkill.name) : '';
     return {
       id: u.id,
       name,
@@ -768,6 +769,7 @@ export function collectAceSquad(world, side = world?.localSide, en = false) {
       stunSec,
       ironSec,
       skillReady,
+      skillName,
       kills: u.kills || 0,
       x: u.x,
       y: u.y,
@@ -5186,6 +5188,9 @@ export class UI {
         r.suppressed ? `<em class="ace-pip warn">▼</em>` : '',
         r.skillReady ? `<em class="ace-pip ready">⚡</em>` : '',
       ].filter(Boolean).join('');
+      const ultBtn = r.skillReady
+        ? `<button type="button" class="ace-ult" data-ult-id="${r.id}" title="${en ? `Quick-Cast ${esc(r.skillName || 'Hero Ultimate')}` : `一键释放「${esc(r.skillName || '英雄大招')}」`}">⚡</button>`
+        : '';
       const retreatBtn = r.critical
         ? `<button type="button" class="ace-retreat" data-retreat-id="${r.id}" title="${en ? 'Emergency Retreat & Repair' : '危急一键倒车撤修'}">🔧</button>`
         : '';
@@ -5197,12 +5202,30 @@ export class UI {
         + `<span class="ace-sub"><span>${esc(r.unitLabel)}${r.kills > 0 ? ` · ${r.kills}K` : ''}</span><span class="ace-pips">${pips}</span></span>`
         + `<span class="ace-bars"><span class="ace-hp"><b style="width:${r.hpPct}%;background:${hpCol}"></b></span>`
         + (r.shieldPct != null ? `<span class="ace-shd"><b style="width:${r.shieldPct}%"></b></span>` : '')
-        + `</span></span></button>${retreatBtn}</div>`;
+        + `</span></span></button>${ultBtn}${retreatBtn}</div>`;
     }).join('');
     if (!this._aceBound) {
       this._aceBound = true;
       el.onclick = e => {
         if (this.world.winner || this.world.observing || this.world.replaying) return;
+        const ultBtn = e.target?.closest?.('[data-ult-id]');
+        if (ultBtn) {
+          e.stopPropagation();
+          const uid = Number(ultBtn.dataset.ultId);
+          const u = this.world.entities.get(uid);
+          if (u && !u.dead) {
+            this.game.userPlay = true;
+            this.game.selection = new Set([uid]);
+            const ok = this.world.issueCommand(this.world.localSide, { type: 'unitSkill', ids: [uid] });
+            this.sound?.play?.({ type: ok ? 'select' : 'error', heavy: true });
+            this.renderer?.focusTarget?.(u.x, u.y, 1.0);
+            this._aceSig = '';
+            this.updateAceSquadBar();
+            this.updateSelInfo();
+            this.updateDock();
+          }
+          return;
+        }
         const retBtn = e.target?.closest?.('[data-retreat-id]');
         if (retBtn) {
           e.stopPropagation();

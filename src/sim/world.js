@@ -2555,6 +2555,31 @@ export class World {
         }
         if (bestMine) {
           this.setPath(u, bestMine.x, bestMine.y);
+          return;
+        }
+      }
+      // V295 Priority 4: 河谷/断桥自动抢修（7.5 格内有断桥或受损 <85% 桥梁维修屋且无敌军近身把守时，待命工程师自动前往重建）
+      if (this.bridges?.length) {
+        let bestHut = null, bestHutD = 7.55;
+        for (const b of this.entities.values()) {
+          if (b.dead || b.kind !== 'building' || !BUILDINGS[b.type]?.bridgeHut) continue;
+          const br = bridgeById(this, b.bridgeId);
+          if (!br || !br.destructible || (!br.broken && br.hp >= br.maxHp * 0.85)) continue;
+          const d = dist(u.x, u.y, b.x, b.y);
+          if (d >= bestHutD) continue;
+          let guarded = false;
+          for (const foe of this.entities.values()) {
+            if (foe.dead || foe.kind !== 'unit' || !foe.weapon || !this.hostile(u.side, foe.side)) continue;
+            if (dist(foe.x, foe.y, b.x, b.y) <= 4.5) { guarded = true; break; }
+          }
+          if (guarded) continue;
+          bestHutD = d;
+          bestHut = b;
+        }
+        if (bestHut) {
+          u.repathCd = 0;
+          u.order = { type: 'capture', targetId: bestHut.id };
+          this.setPath(u, bestHut.x, bestHut.y);
         }
       }
     }

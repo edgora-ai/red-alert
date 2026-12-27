@@ -2308,6 +2308,18 @@ button.sel-rally-tag:hover { border-color: #ff7e70; background: rgba(88, 24, 24,
   transition: transform .12s, background .14s;
 }
 .ace-retreat:hover { transform: scale(1.06); background: rgba(196, 46, 36, 0.96); }
+/* V293 左侧王牌栏英雄大招一键释放钮 (.ace-ult) */
+.ace-ult {
+  flex: 0 0 28px;
+  display: grid; place-items: center;
+  background: linear-gradient(180deg, rgba(24, 114, 152, 0.94), rgba(14, 58, 92, 0.96));
+  border: 1px solid rgba(98, 242, 255, 0.78);
+  border-radius: 4px;
+  color: #ffe878; font-size: 13px; cursor: pointer;
+  box-shadow: 0 0 12px rgba(72, 232, 255, 0.36);
+  transition: transform .12s, background .14s, box-shadow .14s;
+}
+.ace-ult:hover { transform: scale(1.07); background: rgba(34, 148, 190, 0.98); box-shadow: 0 0 16px rgba(255, 224, 102, 0.52); }
 
 /* PR #39 左中侧实时可点击战地编年简报栏（近 14s 关键事件自动浮现与淡出，点击直跳坐标） */
 #battleTicker {

@@ -2,7 +2,7 @@
 // 地形/水面/迷雾由 terrain.js 驱动（纯程序化 PBR 贴图，零外部 CDN 依赖），实体为真实 3D 网格
 
 import * as THREE from '../../vendor/three.module.min.js';
-import { T, TICK_RATE, UNITS, BUILDINGS, UPGRADES, WEAPONS, ECON, POWERS, TERRAIN_RULES, buildTicks } from '../config.js';
+import { T, TICK_RATE, UNITS, BUILDINGS, UPGRADES, WEAPONS, ECON, POWERS, HERO_SKILLS, TERRAIN_RULES, buildTicks } from '../config.js';
 import { getLang } from '../i18n.js';
 import { visibleToPlayer, hasFullVision, isMirageDisguisedTree } from '../sim/visibility.js';
 import { effectiveRange } from '../sim/combat.js';
@@ -516,6 +516,23 @@ export function computeFuelDepotHazardSpec(w, e) {
     return { kind: 'ambush', colorHex: 0xffa624, innerHex: 0xffe066, radius: blastR, pulseHz: 6.8, foesInBlast };
   }
   return null;
+}
+
+// V294: 英雄/旗舰大招充能就绪（HERO_SKILLS & skillCd<=0 & 非瘫痪）3D 皇家双菱纹章光环（严守迷雾隐私：不泄露敌方大招 CD）
+export function computeHeroUltReadySpec(w, e) {
+  if (!w || !e || e.dead || e.kind !== 'unit') return null;
+  const spec = HERO_SKILLS[e.type];
+  if (!spec || (e.skillCd || 0) > 0 || (e.stun || 0) > 0) return null;
+  const canSeeInternal = !!(w.spectating || w.replaying || (w.allied ? w.allied(w.localSide, e.side) : e.side === w.localSide));
+  if (!canSeeInternal) return null;
+  const isEnemyFac = w.sides?.[e.side]?.faction === 'enemy';
+  const radius = UNITS[e.type]?.fly ? 1.42 : (e.type === 'titan' || e.type === 'apoc' ? 1.24 : 0.96);
+  return {
+    colorHex: isEnemyFac ? 0xff743c : 0x56f4ff,
+    starHex: 0xffe46b,
+    radius,
+    skillId: spec.id || e.type,
+  };
 }
 
 // V256: 战斗破甲易伤（Armor Shred ×1-3 熔裂碎弧，满 3 层猩红爆闪提示可引爆破甲）与步兵火力压制（Suppressed 琥珀压制弧）3D 参数解算
@@ -2195,6 +2212,7 @@ export class Renderer {
           if (rec.repairScanHalo) rec.repairScanHalo.visible = false;
           if (rec.fuelHazardRing) rec.fuelHazardRing.visible = false;
           if (rec.overclockAura) rec.overclockAura.visible = false;
+          if (rec.heroUltCrest) rec.heroUltCrest.visible = false;
           if (rec.stealthRing) rec.stealthRing.visible = false;
           if (rec.targetLock) rec.targetLock.visible = false;
           if (rec.airShadow) rec.airShadow.visible = false;
@@ -3795,6 +3813,47 @@ export class Renderer {
         } else if (rec.overclockAura) {
           rec.overclockAura.visible = false;
         }
+        // V294 英雄/旗舰大招充能就绪 3D 皇家双菱纹章光环（共享几何体零显存泄漏）
+        const huSpec = computeHeroUltReadySpec(w, e);
+        if (huSpec) {
+          if (!rec.heroUltCrest) {
+            const hGeos = this._getHeroUltGeos();
+            const hg = new THREE.Group();
+            const outMat = new THREE.MeshBasicMaterial({
+              color: huSpec.colorHex, transparent: true, opacity: 0.70,
+              side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+            });
+            const outer = new THREE.Mesh(hGeos.outer, outMat);
+            outer.rotation.x = -Math.PI / 2;
+            outer.renderOrder = 11;
+            const inMat = new THREE.MeshBasicMaterial({
+              color: huSpec.starHex, transparent: true, opacity: 0.80,
+              side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+            });
+            const inner = new THREE.Mesh(hGeos.inner, inMat);
+            inner.rotation.x = -Math.PI / 2;
+            inner.rotation.z = Math.PI / 4;
+            inner.renderOrder = 12;
+            hg.add(outer, inner);
+            hg.userData = { outer, inner, outMat, inMat };
+            rec.heroUltCrest = hg;
+            this.scene.add(hg);
+          }
+          const hu = rec.heroUltCrest.userData;
+          const pulse = 0.5 + 0.5 * Math.sin(this.animTime * 4.8 + e.id);
+          const liftY = UNITS[e.type]?.fly ? Math.max(0.08, (e.alt || 1.2) * 0.14) : 0.068;
+          rec.heroUltCrest.visible = true;
+          rec.heroUltCrest.position.set(e.x, groundY + liftY, e.y);
+          rec.heroUltCrest.scale.setScalar(huSpec.radius * (0.97 + pulse * 0.06));
+          hu.outer.rotation.z = this.animTime * 0.85;
+          hu.inner.rotation.z = -this.animTime * 1.15 + Math.PI / 4;
+          hu.outMat.color.setHex(huSpec.colorHex);
+          hu.outMat.opacity = 0.44 + pulse * 0.30;
+          hu.inMat.color.setHex(huSpec.starHex);
+          hu.inMat.opacity = 0.54 + pulse * 0.34;
+        } else if (rec.heroUltCrest) {
+          rec.heroUltCrest.visible = false;
+        }
       }
       if (e.kind === 'unit' && e.overclock > 0 && (rec.ocT = (rec.ocT ?? 0) - dt) <= 0) {
         rec.ocT = 0.14;
@@ -4478,6 +4537,10 @@ export class Renderer {
     if (rec.overclockAura) {
       this.scene.remove(rec.overclockAura);
       this.disposeModel(rec.overclockAura);
+    }
+    if (rec.heroUltCrest) {
+      this.scene.remove(rec.heroUltCrest);
+      this.disposeModel(rec.heroUltCrest);
     }
     if (rec.stealthRing) {
       this.scene.remove(rec.stealthRing);
@@ -7634,6 +7697,17 @@ export class Renderer {
       this._fuelHazardGeos = { rim, fill };
     }
     return this._fuelHazardGeos;
+  }
+
+  _getHeroUltGeos() {
+    if (!this._heroUltGeos) {
+      const outer = new THREE.RingGeometry(0.86, 1.0, 4);
+      const inner = new THREE.RingGeometry(0.68, 0.78, 4);
+      outer.userData.shared = true;
+      inner.userData.shared = true;
+      this._heroUltGeos = { outer, inner };
+    }
+    return this._heroUltGeos;
   }
 
   _getDebuffRingGeos() {
