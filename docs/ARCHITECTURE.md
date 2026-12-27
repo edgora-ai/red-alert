@@ -17,7 +17,8 @@ L2  Reusable RTS Framework & Interfaces    src/engine/capabilities.js, commandBu
                                            alertRegistry.js, manualRenderer.js, proceduralTextures.js
        │ depends on
        ▼
-L1  Pure Deterministic Engine Core         src/engine/spatial.js, pathfind.js, visibility.js,
+L1  Pure Deterministic Engine Core         src/engine/prng.js, gameLoop.js, replayCore.js,
+                                           spatial.js, pathfind.js, visibility.js,
                                            lockstepCore.js, simCore.js (0 Red Alert imports)
 ```
 
@@ -25,6 +26,9 @@ L1  Pure Deterministic Engine Core         src/engine/spatial.js, pathfind.js, v
 
 | Engine Module | Exported Interface | Responsibility |
 |---|---|---|
+| `src/engine/prng.js` | `mulberry32`, `dist`, `dist2`, `clamp`, `lerp`, `angleDiff` | Pure seeded deterministic PRNG & vector math |
+| `src/engine/gameLoop.js` | `createFixedStepAccumulator` | Pure fixed-timestep simulation accumulator decoupled from render frame rate |
+| `src/engine/replayCore.js` | `createReplayRecorder`, `createReplayPlayerCore`, `encodeBase64Url` | Pure deterministic command replay recorder, player & random-access seek |
 | `src/engine/spatial.js` | `rebuildSpatialIndex`, `indexEntity`, `forEachInRadius` | Pure 8×8 deterministic spatial hash grid with pluggable per-tick tag hooks |
 | `src/engine/pathfind.js` | `findPath`, `nearestOpen` | Pure 8-way A* pathfinding & open-tile snapping |
 | `src/engine/visibility.js` | `sightRowsFor`, `computeVisionGrid` | Pure cached circular line-of-sight Fog-of-War grid solver |
@@ -60,7 +64,7 @@ L1  Pure Deterministic Engine Core         src/engine/spatial.js, pathfind.js, v
 - **`renderer.js` (1,249 LOC)**: `RenderHost` WebGL scene, lighting/biome, camera controller, context recovery & L2 `renderPipeline`.
 - **`renderPipeline.js`**: 5-phase L2 `SystemPipeline` (`camera` → `world_sync` → `overlays` → `post_sync` → `present`).
 - **`worldScenery.js`**: Biome props (`buildDeco`), bridges (`buildBridges`/`syncBridges`), craters, ore depletion & wildfires.
-- **`entitySync.js`**: 3D entity mesh lifecycle, GLB hot-upgrade, animations, build VFX & damage flash.
+- **`entitySync.js` (~1,349 LOC)** & **`entityAnimation.js` (~595 LOC)**: 3D entity mesh lifecycle, GLB hot-upgrade, build VFX, equipment animations, battle smoke, selection rings & overhead stack layout.
 - **`entityIndicators.js`** & **`battlefieldOverlays.js`**: L2 `SharedIndicatorGeoPool` + `applyVisualBudget` ground indicators, tethers, superweapon aftermaths & burning patches.
 - **`fxSync.js`**, **`fxPowersAndSupers.js`** & **`decalBatch.js`**: Projectiles, L2 `FxRegistry` plug-in dispatch, superweapon shaders, air crashes, and 3-draw-call GPU `InstancedMesh` ground decals (`scorchBatch`, `moltenBatch`, `trackBatch` — -99% decal draw calls).
 - **`tacticalHelpers.js`**: Order/queue lines, formation previews, range rings, crater cover, team pings, smoke clouds, danger telegraphs & mines.
@@ -73,18 +77,19 @@ L1  Pure Deterministic Engine Core         src/engine/spatial.js, pathfind.js, v
 
 ## Non-Negotiable Architecture Laws (Enforced by `test/arch-guardrails.mjs`)
 
-1. **`ARCH-1` Pure L1/L2 Engine Purity**: `src/engine/` (`>= 18` modules) has ZERO Red Alert entity literals and ZERO imports into `src/sim/`, `src/data/`, `config.js`, `i18n*`, `src/render/`, or `src/audio*`.
-2. **`ARCH-2` Universal 2,000-LOC Modularity Law**: Strict line ceilings on every orchestrator (`main.js <= 1000`, `renderer.js <= 1450`, `ui.js <= 700`, `worldCore.js <= 1100`, `world.js <= 40`, `input.js <= 1350`, `audio.js <= 1100`) AND a permanent **2,000-LOC universal ceiling across 100% of `src/**/*.js`** with zero exceptions.
+1. **`ARCH-1` Pure L1/L2 Engine Purity**: `src/engine/` (`>= 21` modules) has ZERO Red Alert entity literals and ZERO imports into `src/sim/`, `src/data/`, `config.js`, `i18n*`, `src/render/`, or `src/audio*`.
+2. **`ARCH-2` Universal 2,000-LOC Modularity Law**: Strict line ceilings on every orchestrator (`main.js <= 1000`, `renderer.js <= 1450`, `entitySync.js <= 1450`, `ui.js <= 700`, `worldCore.js <= 1100`, `world.js <= 40`, `input.js <= 1350`, `audio.js <= 1100`) AND a permanent **2,000-LOC universal ceiling across 100% of `src/**/*.js`** with zero exceptions.
 3. **`ARCH-3` Capability-Driven Ratchets**: Strict `.type ===` ceilings on BOTH orchestrators (`worldCore.js`, `renderer.js`, `input.js`, `audio.js`, `production.js` at `0`; `ui.js` at `1`) AND extracted sibling modules (`unitOrders.js`, `hudPanels.js`, `entitySync.js`, `ai.js`, `tacticalUx.js`).
 4. **`ARCH-4` Simulation & Engine Determinism**: Zero `Math.random()`, `performance.now()`, or `Date.now()` across `src/sim/` & `src/engine/` (`Date.now()` permitted only for save metadata in `src/sim/replay.js` / `snapshot.js`).
 5. **`ARCH-5` Live Combat EN i18n Purity**: All `COMBO_TIERS` banners and 3D floating combat streaks translate cleanly to English with zero CJK leaks.
 6. **`ARCH-6` 4-Layer Dependency DAG**: `src/sim/` & `src/net/` never import `src/render/` or `audio*`; `src/sim/` never imports `i18n*`; `src/data/` never imports `renderer.js`, `ui.js`, or `audio*`.
 7. **`ARCH-7` System Interface Contracts & Teardown**: Runtime verification that `World`, `Renderer`, `UI`, `Input`, and `Sound` satisfy `ENGINE_CONTRACTS` (including `destroy()`), expose `world.fogAt`, and maintain per-world isolated `CommandRegistry` instances.
 8. **`ARCH-8` Strictly Acyclic ESM Import Graph**: Recursive static DFS verifier asserting **0 circular ESM dependencies** across every file under `src/**/*.js`.
+9. **`ARCH-9` Cross-Game Isolation & Bit-Exact Replay Proof**: Verifies the playable second RTS (`examples/dune-rts/`) has **ZERO Red Alert imports** and runs live deterministic Spice harvesting, Shai-Hulud Sandworm breaches, and bit-exact L1 replay parity strictly on `src/engine/simCore.js`.
 
 ## Reusing the Engine for a New RTS Title
 
-Verified directly by `test/engine-foundation.mjs` (an independent Sci-Fi/Dune RTS executing L1 spatial hash, A* pathfinding, Fog-of-War visibility, FNV-1a checksum & 2-peer lockstep + L2 capabilities, commands, pipelines, events, indicators, tethers, alerts, HUD panels & manuals on `src/engine/simCore.js` with zero Red Alert imports):
+Proven both headlessly (`test/engine-foundation.mjs` & `ARCH-9`) AND as a **playable browser RTS (`examples/dune-rts/index.html` — *Dune: Spice Frontier*)** running strictly on `src/engine/simCore.js` with zero Red Alert imports:
 1. Import `src/engine/simCore.js` untouched.
 2. Author a game-specific `src/data/` pack registering capabilities, commands, tick/render pipelines, 3D indicators, tether beams, HUD alerts, HUD panels, and tabbed manual content.
 3. Supply new 3D models, audio clips, and map generators under `assets/` and `src/sim/mapGen.js`.

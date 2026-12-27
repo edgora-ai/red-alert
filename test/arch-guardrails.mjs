@@ -17,6 +17,8 @@ import { Renderer } from '../src/render/renderer.js';
 import { UI } from '../src/render/ui.js';
 import { Input } from '../src/render/input.js';
 import { Sound } from '../src/audio.js';
+import { createFixedStepAccumulator, createReplayRecorder, createReplayPlayerCore } from '../src/engine/simCore.js';
+import { createDuneMatch } from '../examples/dune-rts/duneSim.js';
 
 const ENGINE_DIR = 'src/engine';
 const SIM_DIR = 'src/sim';
@@ -36,7 +38,7 @@ const ENTITY_HARDCODE_RE = /\.type\s*[!=]==?\s*['"](harvester|yard|refinery|barr
 
 test('ARCH-1: L1/L2 src/engine/ has ZERO Red Alert entity literals & ZERO upward/sim imports into sim/data/config/i18n/render/audio', () => {
   const engineFiles = fs.readdirSync(ENGINE_DIR).filter(f => f.endsWith('.js'));
-  assert.ok(engineFiles.length >= 18, `expected >=18 pure core engine modules, found ${engineFiles.length}`);
+  assert.ok(engineFiles.length >= 21, `expected >=21 pure core engine modules, found ${engineFiles.length}`);
 
   for (const file of engineFiles) {
     const full = path.join(ENGINE_DIR, file);
@@ -65,6 +67,7 @@ test('ARCH-2: Strict orchestrator & universal 2,000-LOC modularity ceiling acros
   const orchestratorCeilings = {
     'src/main.js': 1000,               // shrunk from 2,115 -> 910 (-57.0%)
     'src/render/renderer.js': 1450,    // shrunk from 10,683 -> ~1,278 (-88.0%)
+    'src/render/entitySync.js': 1450,  // shrunk from 1,940 -> 1,349 (-30.5%)
     'src/render/ui.js': 700,           // shrunk from 5,591 -> ~637 (-88.6%)
     'src/sim/worldCore.js': 1100,      // shrunk from 3,504 -> ~966 (-72.4%)
     'src/sim/world.js': 40,            // pure facade barrel re-exporting World + mapGen
@@ -252,4 +255,65 @@ test('ARCH-8: Strict Acyclic ESM Import Graph — ZERO circular dependencies acr
     if (!state.get(file)) dfs(file);
   }
   assert.deepEqual(cycles, [], `Detected circular ESM dependencies:\n${cycles.join('\n')}`);
+});
+
+test('ARCH-9: Playable 2nd RTS (examples/dune-rts/) has ZERO Red Alert imports & proves bit-exact L1/L2 replay + Sandworm gameplay', () => {
+  const duneDir = 'examples/dune-rts';
+  const duneFiles = fs.readdirSync(duneDir).filter(f => f.endsWith('.js'));
+  assert.ok(duneFiles.length >= 3, 'examples/dune-rts contains data, sim & client modules');
+
+  // 1) Static zero-Red-Alert import proof
+  const impRe = /(?:import|export)\s+(?:[^'"]*\s+from\s+)?['"]([^'"]+)['"]/g;
+  for (const file of duneFiles) {
+    const full = path.join(duneDir, file);
+    const src = fs.readFileSync(full, 'utf8');
+    for (const m of src.matchAll(impRe)) {
+      const spec = m[1];
+      const allowed = spec.startsWith('./') || spec.endsWith('src/engine/simCore.js');
+      assert.equal(allowed, true, `${full} illegally imports "${spec}" (only ./ siblings or src/engine/simCore.js allowed)`);
+    }
+  }
+
+  // 2) Live deterministic match + Thumper -> Sandworm breach + L1 Replay bit-exact hash parity
+  const cfg = { seed: 424242, aiSides: ['harkonnen'], localSide: 'atreides' };
+  const live = createDuneMatch(cfg);
+  const rec = createReplayRecorder(live, cfg, { shouldRecord: (_w, side) => side === 'atreides' });
+  const stepper = createFixedStepAccumulator({ tickRate: 30, maxSubSteps: 12 });
+
+  // Issue deterministic Atreides orders at fixed ticks (train, advance, deploy thumper to trigger Sandworm)
+  const scripted = new Map([
+    [15, { type: 'train', unitType: 'sand_trooper' }],
+    [60, { type: 'deploy_thumper', x: 24, y: 15 }],
+    [90, { type: 'recall_crawlers' }],
+    [150, { type: 'train', unitType: 'ornithopter' }],
+  ]);
+
+  let ticks = 0;
+  // Simulate variable frame delta times (14ms..45ms jitter) through L1 FixedStepAccumulator
+  const dts = [0.016, 0.033, 0.014, 0.045, 0.022];
+  let fi = 0;
+  while (ticks < 420) {
+    stepper.advance(dts[fi++ % dts.length], {
+      onTick: () => {
+        const cmd = scripted.get(live.tickCount);
+        if (cmd) live.issueCommand('atreides', cmd);
+        live.tick();
+        ticks++;
+        return ticks < 420;
+      },
+    });
+  }
+  rec.stop();
+  const replay = rec.finalize({ label: 'Dune Proof' });
+  const liveHash = live.stateHash();
+
+  assert.ok(live.stats.atreides.harvested > 0 || live.credits.atreides !== 450, 'Dune spice economy is active');
+  assert.ok(live.wormBreaches >= 1, `Expected >=1 Shai-Hulud Sandworm breach triggered by Thumper, got ${live.wormBreaches}`);
+
+  // Replay from scratch with L1 createReplayPlayerCore and verify bit-exact stateHash!
+  const player = createReplayPlayerCore(replay, { createWorld: c => createDuneMatch(c) });
+  player.seekToTick(live.tickCount);
+  assert.equal(player.world.tickCount, live.tickCount, 'Replay reached exact tick');
+  assert.equal(player.world.stateHash(), liveHash, 'Dune L1 replay reproduces 100% bit-exact world hash');
+  assert.equal(player.world.wormBreaches, live.wormBreaches, 'Dune L1 replay reproduces exact Sandworm breach count');
 });
