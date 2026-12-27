@@ -24,6 +24,7 @@ import { createRendererGeoPool, getOverlayGeos } from './entityIndicators.js';
 import { spawnSuperAftermath as spawnSuperAftermathImpl, syncSuperAftermaths as syncSuperAftermathsImpl, spawnBurningPatch as spawnBurningPatchImpl, syncBurningPatches as syncBurningPatchesImpl, syncSuperChargeSpires as syncSuperChargeSpiresImpl, syncSupportTethers as syncSupportTethersImpl, syncCratesAndZones as syncCratesAndZonesImpl } from './battlefieldOverlays.js';
 import { createRenderPipeline } from "./renderPipeline.js";
 import { createRedAlertFxRegistry } from "./fxRedAlertPack.js";
+import { RtsCameraController } from "../engine/render3d/rtsCamera.js";
 import * as scenery from "./worldScenery.js";
 import * as entitySync from "./entitySync.js";
 import * as fxSync from "./fxSync.js";
@@ -952,69 +953,57 @@ export class Renderer {
 
   // PR #32 潜伏反装甲地雷 3D 模型同步（深钢蛛式雷盘 + 脉动阵营警示 LED + 友军柔和感应圈，严格遵循潜伏可见性）
 
+  _ensureCamCtrl() {
+    if (!this.camCtrl) {
+      this.camCtrl = new RtsCameraController(this.cam3, this.cam, { baseFov: 45, horizRatio: 0.62, elevRatio: 0.8 });
+    } else {
+      this.camCtrl.cam3 = this.cam3;
+      this.camCtrl.target = this.cam;
+    }
+    return this.camCtrl;
+  }
+
   snapCamera() {
-    this.viewCam = { x: this.cam.x, y: this.cam.y, dist: this.cam.dist, yaw: this.cam.yaw };
+    const ctrl = this._ensureCamCtrl();
+    this.viewCam = ctrl.snap(this.cam);
     this._snapCam = false;
   }
 
   triggerImpactPunch(amount = 0.8) {
-    this.impactPunch = Math.min(1.4, Math.max(this.impactPunch || 0, amount));
+    const ctrl = this._ensureCamCtrl();
+    ctrl.triggerImpactPunch(amount);
+    this.impactPunch = ctrl.impactPunch;
   }
 
   // V47 关键剧情/Boss 二阶段平滑运镜聚焦（玩家手动拖屏立即让位，绝不抢镜头）
   focusTarget(wx, wy, dur = 2.2) {
-    if (!Number.isFinite(wx) || !Number.isFinite(wy)) return;
-    this._camFocus = { x: wx, y: wy, ttl: dur };
+    const ctrl = this._ensureCamCtrl();
+    ctrl.focusTarget(wx, wy, dur);
+    this._camFocus = ctrl._focus;
   }
 
   cancelCameraFocus() {
+    this.camCtrl?.cancelFocus();
     this._camFocus = null;
   }
 
-  // ---------- 相机（指数阻尼平滑移动 + 震屏 + 史诗瞬冲 FOV + 光照与环境时间同步） ----------
+  // ---------- 相机（委托 L2 RtsCameraController：指数阻尼 + 震屏 + FOV 冲击拳 + 光照与环境时间同步） ----------
   updateCamera() {
-    if (this._camFocus && this.frameDt > 0) {
-      this._camFocus.ttl -= this.frameDt;
-      const fk = 1 - Math.exp(-Math.min(0.05, this.frameDt) * 4.8);
-      this.cam.x += (this._camFocus.x - this.cam.x) * fk;
-      this.cam.y += (this._camFocus.y - this.cam.y) * fk;
-      if (this._camFocus.ttl <= 0) this._camFocus = null;
-    }
-    if (!this.viewCam || this._snapCam || !(this.frameDt > 0)) {
-      this.snapCamera();
-    } else {
-      const dt = Math.min(0.05, this.frameDt);
-      const k = 1 - Math.exp(-dt * 18);
-      this.viewCam.x += (this.cam.x - this.viewCam.x) * k;
-      this.viewCam.y += (this.cam.y - this.viewCam.y) * k;
-      this.viewCam.dist += (this.cam.dist - this.viewCam.dist) * k;
-      const dyaw = ((this.cam.yaw - this.viewCam.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
-      this.viewCam.yaw += dyaw * k;
-    }
-    const { x, y, dist, yaw } = this.viewCam;
-    const px = x + Math.sin(yaw) * dist * 0.62;
-    const pz = y + Math.cos(yaw) * dist * 0.62;
-    this.cam3.position.set(px, dist * 0.8, pz);
-    this.cam3.lookAt(x, 0, y);
-    // 震动：衰减的噪声偏移 + 滚转
-    this.trauma = Math.max(0, this.trauma - this.frameDt * 1.7);
-    if (this.trauma > 0) {
-      const sh = this.trauma * this.trauma;
-      const t = performance.now() / 1000;
-      this.cam3.position.x += (Math.sin(t * 61) * 0.6 + Math.sin(t * 47.3) * 0.4) * sh * 0.55;
-      this.cam3.position.z += (Math.sin(t * 53.7 + 2) * 0.6 + Math.sin(t * 39.1) * 0.4) * sh * 0.55;
-      this.cam3.position.y += Math.sin(t * 71.3) * sh * 0.3;
-      this.cam3.rotateZ(Math.sin(t * 44.6) * sh * 0.018);
-    }
-    // PR #32 史诗巨爆/超武/断桥微缩 FOV 冲击拳（0.35s 指数回弹，增添大场面电影张力）
-    if ((this.impactPunch || 0) > 0.002) {
-      this.impactPunch = Math.max(0, this.impactPunch * Math.exp(-(this.frameDt || 0.016) * 5.4) - (this.frameDt || 0.016) * 0.35);
-      this.cam3.fov = 45 - this.impactPunch * 2.4;
-      this.cam3.updateProjectionMatrix();
-    } else if (this.cam3.fov !== 45) {
-      this.cam3.fov = 45;
-      this.cam3.updateProjectionMatrix();
-    }
+    const ctrl = this._ensureCamCtrl();
+    ctrl.target = this.cam;
+    if (this.viewCam) ctrl.view = this.viewCam;
+    ctrl.trauma = this.trauma ?? 0;
+    ctrl.impactPunch = this.impactPunch ?? 0;
+    ctrl._focus = this._camFocus ?? null;
+
+    const pose = ctrl.update(this.frameDt, { snap: !!this._snapCam });
+    this._snapCam = false;
+    this.viewCam = ctrl.view;
+    this.trauma = ctrl.trauma;
+    this.impactPunch = ctrl.impactPunch;
+    this._camFocus = ctrl._focus;
+
+    const { x, y, px, pz } = pose;
     // 电影级斜阳角度（随晨光/晴昼/暮色/夜战实时切换太阳方位，拉出立体阴影）
     const [sx, sy, sz] = this._sunOffset || [25, 23, 14];
     this.sun?.position.set(x + sx, sy, y + sz);
@@ -1035,12 +1024,7 @@ export class Renderer {
   }
 
   screenToTile(px, py, camera = this.cam3) {
-    const ndc = new THREE.Vector2((px / this.vw) * 2 - 1, -(py / this.vh) * 2 + 1);
-    this.ray.setFromCamera(ndc, camera);
-    const o = this.ray.ray.origin, d = this.ray.ray.direction;
-    if (Math.abs(d.y) < 1e-6) return { x: 0, y: 0 };
-    const t = -o.y / d.y;
-    return { x: o.x + d.x * t, y: o.z + d.z * t };
+    return this._ensureCamCtrl().screenToWorld(px, py, this.vw, this.vh, { groundY: 0, camera });
   }
 
   // ---------- 3D 影棚级肖像图标快照（高对比三点布光 + 微倾英雄视角） ----------

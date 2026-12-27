@@ -1,13 +1,11 @@
-// AI Game Forge — Static Sub-Hierarchy Mesh Merger (uses BufferGeometryUtils.mergeGeometries)
-// Safely collapses static multi-part CAD / kitbashed meshes (including static wheel/tread sub-groups)
-// that share the exact same Material into ONE draw-call per material inside each animation root,
-// while strictly preserving every animated/referenced node in userData (turrets, barrels, legs,
-// spin radars, pumpjacks, strobes, shields, ore mounds, mirage trees, etc.).
+// L2 Reusable 3D Render Toolkit — Static Sub-Hierarchy Mesh Merger (BufferGeometryUtils.mergeGeometries)
+// Safely collapses static multi-part meshes sharing the same Material into ONE draw call per material
+// inside each animation root, while preserving every animated/referenced node in userData or name pattern.
 
 import * as THREE from '../../../vendor/three.module.min.js';
 import { mergeGeometries } from '../../../vendor/three-addons/BufferGeometryUtils.js';
 
-const PROTECTED_NAME_RE = /turret|barrel|muzzle|shield|strobe|spin|rotor|prop|leg|knee|hip|wing|arm|pump|radar|dish|drone|ore|tree|tank/i;
+export const DEFAULT_DYNAMIC_NODE_PATTERN = /turret|barrel|muzzle|shield|strobe|spin|rotor|prop|leg|knee|hip|wing|arm|pump|dish|beacon|anim/i;
 
 function collectProtected(value, out) {
   if (!value) return;
@@ -59,14 +57,17 @@ function isStaticGroup(node, protectedNodes) {
   return true;
 }
 
-export function optimizeStaticMeshes(root) {
-  if (!root || !root.isObject3D || root.userData?.glbAsset) return root;
+export function optimizeStaticMeshes(root, {
+  dynamicNamePattern = DEFAULT_DYNAMIC_NODE_PATTERN,
+  shouldSkip = node => !!node.userData?.glbAsset,
+} = {}) {
+  if (!root || !root.isObject3D || shouldSkip(root)) return root;
   const protectedNodes = new Set([root]);
   root.traverse(node => {
     if (node.userData && Object.keys(node.userData).length) {
       collectProtected(node.userData, protectedNodes);
     }
-    if (node.name && PROTECTED_NAME_RE.test(node.name)) {
+    if (node.name && dynamicNamePattern?.test(node.name)) {
       protectedNodes.add(node);
     }
   });

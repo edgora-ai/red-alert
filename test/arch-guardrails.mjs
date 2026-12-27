@@ -25,13 +25,20 @@ import { Sound } from '../src/audio.js';
 import { startAmbience } from '../src/audioSynth.js';
 import { PostFX } from '../src/engine/render3d/postfx.js';
 import { Particles } from '../src/engine/render3d/particles.js';
+import { RtsCameraController } from '../src/engine/render3d/rtsCamera.js';
+import { GltfAssetCache } from '../src/engine/render3d/gltfAssetCache.js';
+import { createWorldFog, updateWorldFog, disposeWorldFog } from '../src/engine/render3d/worldFogShader.js';
 import { createP2pTurnCombiner } from '../src/net/p2pClient.js';
 import {
   computeWorldHash,
   createFixedStepAccumulator,
+  createLockstepCore,
   createReplayRecorder,
   createReplayPlayerCore,
   renderStructuredManualHtml,
+  makeAcousticIR,
+  computeSpatialMix,
+  createAudioBusGraph,
 } from '../src/engine/simCore.js';
 import { createDuneMatch } from '../examples/dune-rts/duneSim.js';
 import { DUNE_MANUAL_SCHEMA } from '../examples/dune-rts/duneData.js';
@@ -91,7 +98,7 @@ function extractImports(src) {
 
 test('ARCH-1: L1/L2 src/engine/ (recursive) has ZERO Red Alert entity literals & ZERO upward imports into game/app/net layers', () => {
   const engineFiles = walkJs(ENGINE_DIR, { recursive: true });
-  assert.ok(engineFiles.length >= 26, `expected >=26 pure core engine + render3d modules, found ${engineFiles.length}`);
+  assert.ok(engineFiles.length >= 30, `expected >=30 pure core engine + render3d modules, found ${engineFiles.length}`);
 
   const badImports = [
     /\/sim\//,
@@ -229,11 +236,19 @@ test('ARCH-7: Formal System Interface Contracts & Authentic Red Alert L1/L2 Migr
   const fxReg = createRedAlertFxRegistry();
   assert.ok(fxReg.listTypes().length >= 31, `Red Alert FxRegistry pack should register >=31 core FX types, got ${fxReg.listTypes().length}`);
 
-  // Verify authentic L1 delegation in replay.js and lockstep.js (no forked bypasses)
+  // Verify authentic L1/L2 delegation across sim, render & audio (no forked bypasses)
   const replayImports = extractImports(fs.readFileSync('src/sim/replay.js', 'utf8'));
   assert.ok(replayImports.some(i => i.endsWith('engine/replayCore.js')), 'src/sim/replay.js must import L1 engine/replayCore.js');
   const lockstepImports = extractImports(fs.readFileSync('src/sim/lockstep.js', 'utf8'));
   assert.ok(lockstepImports.some(i => i.endsWith('engine/lockstepCore.js')), 'src/sim/lockstep.js must import L1 engine/lockstepCore.js');
+  const rendererImports = extractImports(fs.readFileSync('src/render/renderer.js', 'utf8'));
+  assert.ok(rendererImports.some(i => i.endsWith('engine/render3d/rtsCamera.js')), 'src/render/renderer.js must delegate camera to L2 rtsCamera.js');
+  const loaderImports = extractImports(fs.readFileSync('src/render/assetLoader.js', 'utf8'));
+  assert.ok(loaderImports.some(i => i.endsWith('engine/render3d/gltfAssetCache.js')), 'src/render/assetLoader.js must delegate GLB caching to L2 gltfAssetCache.js');
+  const terrainImports = extractImports(fs.readFileSync('src/render/terrain.js', 'utf8'));
+  assert.ok(terrainImports.some(i => i.endsWith('engine/render3d/worldFogShader.js')), 'src/render/terrain.js must delegate FoW shader to L2 worldFogShader.js');
+  const audioImports = extractImports(fs.readFileSync('src/audio.js', 'utf8'));
+  assert.ok(audioImports.some(i => i.endsWith('engine/audioMixer.js')), 'src/audio.js must delegate bus graph & spatial DSP to L2 audioMixer.js');
 
   for (const m of ENGINE_CONTRACTS.RenderHost.methods) {
     assert.equal(typeof Renderer.prototype[m], 'function', `Renderer.prototype missing RenderHost method "${m}"`);
@@ -292,10 +307,10 @@ test('ARCH-8: Strict Acyclic ESM Import Graph — ZERO circular dependencies acr
   assert.deepEqual(cycles, [], `Detected circular ESM dependencies:\n${cycles.join('\n')}`);
 });
 
-test('ARCH-9: Playable 2nd RTS (examples/dune-rts/) has ZERO Red Alert imports, real spice harvest, explored shroud & bit-exact L1 replay', () => {
+test('ARCH-9: Playable 2nd 3D RTS (examples/dune-rts/) exercises full 5-layer stack with ZERO Red Alert imports, bit-exact L1 replay & 2-peer Lockstep', () => {
   const duneDir = 'examples/dune-rts';
   const duneFiles = walkJs(duneDir, { recursive: true });
-  assert.ok(duneFiles.length >= 3, 'examples/dune-rts contains data, sim & client modules');
+  assert.ok(duneFiles.length >= 4, 'examples/dune-rts contains data, sim, 3D renderer & client modules');
 
   for (const full of duneFiles) {
     const src = fs.readFileSync(full, 'utf8');
@@ -303,10 +318,16 @@ test('ARCH-9: Playable 2nd RTS (examples/dune-rts/) has ZERO Red Alert imports, 
       const allowed = spec.startsWith('./')
         || spec.includes('src/engine/')
         || spec.includes('src/platform/')
-        || spec.includes('src/net/');
-      assert.equal(allowed, true, `${full} illegally imports "${spec}" (only ./ siblings or pure engine/platform/net layers allowed)`);
+        || spec.includes('src/net/')
+        || spec.includes('vendor/three');
+      assert.equal(allowed, true, `${full} illegally imports "${spec}" (only ./ siblings, vendor Three.js, or pure engine/platform/net layers allowed)`);
     }
   }
+  const duneClientImports = extractImports(fs.readFileSync('examples/dune-rts/duneClient.js', 'utf8'));
+  assert.ok(duneClientImports.some(i => i.includes('src/platform/')), 'duneClient.js must exercise L0 src/platform/');
+  assert.ok(duneClientImports.some(i => i.includes('src/net/p2pClient.js')), 'duneClient.js must exercise L0/L1 src/net/p2pClient.js');
+  const dune3dImports = extractImports(fs.readFileSync('examples/dune-rts/duneRenderer3d.js', 'utf8'));
+  assert.ok(dune3dImports.some(i => i.includes('src/engine/render3d/')), 'duneRenderer3d.js must exercise L2 src/engine/render3d/');
 
   const cfg = { seed: 424242, aiSides: ['harkonnen'], localSide: 'atreides' };
   const live = createDuneMatch(cfg);
@@ -352,6 +373,52 @@ test('ARCH-9: Playable 2nd RTS (examples/dune-rts/) has ZERO Red Alert imports, 
   assert.equal(player.world.tickCount, live.tickCount, 'Replay reached exact tick');
   assert.equal(player.world.stateHash(), liveHash, 'Dune L1 replay reproduces 100% bit-exact world hash');
   assert.equal(player.world.wormBreaches, live.wormBreaches, 'Dune L1 replay reproduces exact Sandworm breach count');
+
+  // 2-Peer Lockstep + P2P Turn Combiner proof on custom Dune factions (atreides vs harkonnen)
+  const hostWorld = createDuneMatch({ seed: 55101, aiSides: [], localSide: 'atreides' });
+  const guestWorld = createDuneMatch({ seed: 55101, aiSides: [], localSide: 'harkonnen' });
+  let desyncs = 0;
+  let hostLs = null, guestLs = null;
+  const hostComb = createP2pTurnCombiner({
+    localSide: 'atreides',
+    peerSide: 'harkonnen',
+    sideOrder: ['atreides', 'harkonnen'],
+    onTurn: pkt => hostLs.deliverTurn(pkt),
+    onSyncStatus: st => { if (st.status === 'desync') desyncs++; },
+  });
+  const guestComb = createP2pTurnCombiner({
+    localSide: 'harkonnen',
+    peerSide: 'atreides',
+    sideOrder: ['atreides', 'harkonnen'],
+    onTurn: pkt => guestLs.deliverTurn(pkt),
+    onSyncStatus: st => { if (st.status === 'desync') desyncs++; },
+  });
+  hostLs = createLockstepCore(hostWorld, {
+    localSide: 'atreides',
+    deferInitialFlush: true,
+    sendTurn: p => { hostComb.submitLocal(p); guestComb.receivePeer(p); },
+  });
+  guestLs = createLockstepCore(guestWorld, {
+    localSide: 'harkonnen',
+    deferInitialFlush: true,
+    sendTurn: p => { guestComb.submitLocal(p); hostComb.receivePeer(p); },
+  });
+  hostLs.flushInitial();
+  guestLs.flushInitial();
+  for (let t = 0; t < 150; t++) {
+    if (t === 6) hostWorld.issueCommand('atreides', { type: 'train', unitType: 'sand_trooper' });
+    if (t === 12) guestWorld.issueCommand('harkonnen', { type: 'train', unitType: 'raider_buggy' });
+    if (t === 30) hostWorld.issueCommand('atreides', { type: 'deploy_thumper', x: 24, y: 15 });
+    if (t === 45) guestWorld.issueCommand('harkonnen', { type: 'recall_crawlers' });
+    hostLs.stepTick();
+    guestLs.stepTick();
+  }
+  assert.equal(hostWorld.tickCount, 150);
+  assert.equal(guestWorld.tickCount, 150);
+  assert.equal(desyncs, 0, '2-peer Dune Lockstep must produce zero checksum desyncs');
+  assert.equal(hostWorld.stateHash(), guestWorld.stateHash(), '2-peer Dune Lockstep Host & Guest must remain 100% bit-exact');
+  hostLs.destroy();
+  guestLs.destroy();
 });
 
 test('ARCH-10: Pure L0 Platform (src/platform/), L0/L1 Net (src/net/), L2 3D Toolkit (src/engine/render3d/) & Single-Gateway Storage Law', () => {
@@ -380,7 +447,7 @@ test('ARCH-10: Pure L0 Platform (src/platform/), L0/L1 Net (src/net/), L2 3D Too
 
   // 3) Pure L2 3D Render Toolkit
   const r3dFiles = walkJs(ENGINE_RENDER3D_DIR, { recursive: true });
-  assert.ok(r3dFiles.length >= 5, `expected >=5 pure L2 render3d modules, found ${r3dFiles.length}`);
+  assert.ok(r3dFiles.length >= 8, `expected >=8 pure L2 render3d modules, found ${r3dFiles.length}`);
   for (const full of r3dFiles) {
     const src = fs.readFileSync(full, 'utf8');
     for (const imp of extractImports(src)) {
@@ -518,4 +585,79 @@ test('ARCH-11: Behavioral Lifecycle, Teardown, Determinism & Regression Suite (r
   assert.equal(mockSnd.ambience, null);
   assert.equal(closedCtx, 1, 'Sound.destroy() must close AudioContext');
   assert.equal(mockSnd.ctx, null);
+
+  // 8) Phase B L2 RtsCameraController: damped pan/zoom/shortest-angle yaw, trauma, FOV punch & ground raycast
+  const cam3 = new THREE.PerspectiveCamera(45, 16 / 9, 0.5, 200);
+  const camCtrl = new RtsCameraController(cam3, { x: 20, y: 20, dist: 24, yaw: 0 }, { baseFov: 45 });
+  camCtrl.snap();
+  camCtrl.update(0);
+  const centerHit = camCtrl.screenToWorld(640, 360, 1280, 720, { groundY: 0 });
+  assert.ok(Math.abs(centerHit.x - 20) < 0.1 && Math.abs(centerHit.y - 20) < 0.1,
+    `screenToWorld center should hit camera target (20,20), got (${centerHit.x.toFixed(2)}, ${centerHit.y.toFixed(2)})`);
+  camCtrl.zoomBy(6);
+  camCtrl.orbitBy(Math.PI * 2 + 0.25);
+  camCtrl.triggerImpactPunch(1.0);
+  camCtrl.addShake(0.6);
+  camCtrl.update(0.03, { timeSec: 1.5 });
+  assert.ok(camCtrl.view.dist > 24 && camCtrl.view.dist <= 30, 'zoomBy must smoothly interpolate view.dist');
+  assert.ok(camCtrl.view.yaw > 0 && camCtrl.view.yaw < 0.3, 'orbitBy across 2pi must take shortest angular path');
+  assert.ok(cam3.fov < 45, 'triggerImpactPunch must temporarily tighten camera FOV');
+
+  // 9) Phase B L2 GltfAssetCache: grounding (min.y === 0) + pluggable extractRig & styleModel hooks
+  const cache = new GltfAssetCache();
+  const rawModel = new THREE.Group();
+  const boxMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1), new THREE.MeshStandardMaterial());
+  boxMesh.position.y = 3.5; // elevated well above y=0 before grounding
+  boxMesh.name = 'turret_head';
+  rawModel.add(boxMesh);
+  cache.register('units', 'demo', rawModel, { targetSize: 2, yOffset: 0 });
+  let styled = 0;
+  const inst = cache.get('units', 'demo', 'blue', {
+    extractRig: (root, group) => { group.userData.turret = root.getObjectByName('turret_head'); },
+    styleModel: () => { styled++; },
+  });
+  const groundedBox = new THREE.Box3().setFromObject(inst);
+  assert.ok(Math.abs(groundedBox.min.y) < 1e-3, `GltfAssetCache must ground model min.y to 0, got ${groundedBox.min.y}`);
+  assert.ok(inst.userData?.turret, 'GltfAssetCache must invoke custom extractRig');
+  assert.equal(styled, 1, 'GltfAssetCache must invoke custom styleModel');
+
+  // 10) Phase B L2 worldFogShader: headless DataTexture fallback, smooth updates & disposal
+  const fogWorld = { w: 8, h: 8, fog: new Uint8Array(64).fill(2), fogVersion: 1, noFog: false };
+  fogWorld.fog[0] = 0;
+  const worldFog = createWorldFog(fogWorld, { scale: 2 });
+  assert.ok(worldFog.tex && worldFog.img.data.length === 16 * 16 * 4);
+  assert.ok(worldFog.img.data[0] < 255 && worldFog.img.data[worldFog.img.data.length - 4] === 255);
+  fogWorld.noFog = true;
+  fogWorld.fogVersion = 2;
+  updateWorldFog(worldFog, fogWorld);
+  assert.equal(worldFog.img.data[0], 255, 'noFog must reveal entire fog texture');
+  disposeWorldFog(worldFog);
+  assert.equal(worldFog.tex, null, 'disposeWorldFog must null and release GPU texture');
+
+  // 11) Phase B L2 audioMixer: deterministic seeded IR, camera-relative spatial pan & 4-bus graph
+  const fakeAudioCtx = {
+    sampleRate: 8000,
+    destination: { connect() {} },
+    createBuffer: (ch, len) => {
+      const chans = Array.from({ length: ch }, () => new Float32Array(len));
+      return { getChannelData: i => chans[i] };
+    },
+    createGain: () => ({ gain: { value: 1 }, connect(n) { return n; } }),
+    createDynamicsCompressor: () => ({ threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 1 }, attack: { value: 0 }, connect(n) { return n; } }),
+    createWaveShaper: () => ({ curve: null, oversample: 'none', connect(n) { return n; } }),
+    createBiquadFilter: () => ({ type: 'lowpass', frequency: { value: 0 }, Q: { value: 0 }, connect(n) { return n; } }),
+    createConvolver: () => ({ buffer: null, connect(n) { return n; } }),
+    createDelay: () => ({ delayTime: { value: 0 }, connect(n) { return n; } }),
+    createStereoPanner: () => ({ pan: { value: 0 }, connect(n) { return n; } }),
+  };
+  const irA = makeAcousticIR(fakeAudioCtx, 0.25, 12345);
+  const irB = makeAcousticIR(fakeAudioCtx, 0.25, 12345);
+  assert.deepEqual(irA.getChannelData(0), irB.getChannelData(0), 'makeAcousticIR must be 100% deterministic for equal seeds');
+  const mixRight = computeSpatialMix(32, 20, { x: 20, y: 20, dist: 24, yaw: 0 });
+  const mixLeft = computeSpatialMix(8, 20, { x: 20, y: 20, dist: 24, yaw: 0 });
+  assert.ok(mixRight.pan > 0 && mixLeft.pan < 0, 'computeSpatialMix pan sign must match camera right axis');
+  const graph = createAudioBusGraph(fakeAudioCtx, { irSeconds: 0.2 });
+  assert.ok(graph.sfxBus && graph.musicBus && graph.voiceBus && graph.ambienceBus && graph.verb);
+  const spatialNode = graph.createSpatialOutput(28, 20, { x: 20, y: 20, dist: 24, yaw: 0 });
+  assert.ok(spatialNode && spatialNode.gain.value > 0);
 });

@@ -12,9 +12,11 @@ L3  Game Data & Declarative Registries     src/data/*, src/config.js, src/i18nCa
        │ plugs into
        ▼
 L2  Reusable Framework & 3D Toolkit        src/engine/{capabilities,commandBus,systemPipeline,eventBus,
-                                           hudController,fxRegistry,audioRegistry,contracts,indicatorSystem,
-                                           tetherSystem,alertRegistry,manualRenderer,proceduralTextures}.js,
-                                           src/engine/render3d/{decalBatch,meshOptimizer,postfx,particles}.js
+                                           hudController,fxRegistry,audioRegistry,audioMixer,contracts,
+                                           indicatorSystem,tetherSystem,alertRegistry,manualRenderer,
+                                           proceduralTextures}.js,
+                                           src/engine/render3d/{decalBatch,meshOptimizer,postfx,particles,
+                                           rtsCamera,gltfAssetCache,worldFogShader,index}.js
        │ depends on
        ▼
 L1  Pure Deterministic Engine Core         src/engine/{prng,gameLoop,replayCore,spatial,pathfind,
@@ -32,7 +34,8 @@ L0  Platform & Network Transport Layer     src/platform/{storage,runtime,index}.
 | `src/platform/storage.js` | `createStorageAdapter` | L0 single-gateway KV persistence adapter (Web / Tauri / Electron / Headless; zero raw `localStorage` elsewhere) |
 | `src/platform/runtime.js` | `QUALITY_PRESETS`, `detectPlatform`, `resolveQualityTier`, `createSettingsStore`, `toggleFullscreen`, `copyToClipboard` | L0 runtime hardware tiering, settings store, fullscreen & clipboard helpers |
 | `src/net/{lanClient,p2pClient}.js` | `LanClient`, `P2pClient` | Pure L0/L1 WebSocket & WebRTC lockstep multiplayer transport (0 Red Alert / i18n imports) |
-| `src/engine/render3d/{decalBatch,meshOptimizer,postfx,particles}.js` | `GroundDecalBatch`, `optimizeStaticMeshes`, `PostFX`, `Particles` | Pure L2 Three.js 3D rendering toolkit (GPU instanced decals, geometry merge, bloom/shockwave post-FX, 3-layer particle pools + full `dispose()`) |
+| `src/engine/render3d/{decalBatch,meshOptimizer,postfx,particles,rtsCamera,gltfAssetCache,worldFogShader}.js` | `GroundDecalBatch`, `optimizeStaticMeshes`, `PostFX`, `Particles`, `RtsCameraController`, `GltfAssetCache`, `createWorldFog`/`applyWorldFog` | Pure L2 Three.js 3D rendering toolkit (GPU instanced decals, geometry merge, bloom/shockwave post-FX, 3-layer particles, damped RTS orbital camera & ground raycast, GLB grounding/caching, GPU world-space Fog-of-War shader) |
+| `src/engine/audioMixer.js` | `createAudioBusGraph`, `computeSpatialMix`, `makeAcousticIR`, `makeSoftClipCurve`, `makeWhiteNoiseBuffer`, `makePinkNoiseBuffer` | Pure L2 deterministic 4-bus commercial WebAudio mixer (SFX/Ambience/Music/Voice + convolution reverb + 3D spatial pan/air-absorption) |
 | `src/engine/prng.js` | `mulberry32`, `dist`, `dist2`, `clamp`, `lerp`, `angleDiff` | Pure seeded deterministic PRNG & vector math |
 | `src/engine/gameLoop.js` | `createFixedStepAccumulator` | Pure fixed-timestep simulation accumulator decoupled from render frame rate |
 | `src/engine/replayCore.js` | `createReplayRecorder`, `createReplayPlayerCore`, `encodeBase64Url` | Pure deterministic command replay recorder, player & random-access seek |
@@ -68,7 +71,8 @@ L0  Platform & Network Transport Layer     src/platform/{storage,runtime,index}.
 - **`combat.js`, `combatTactics.js`, `economy.js`, `ai.js`, `garrison.js`, `powers.js`, `doctrines.js`, `rewards.js`, `mines.js`, `terrainOps.js`, `teamplay.js`, `environment.js`, `chronicle.js`, `tricks.js`, `rift.js`, `riftState.js`, `survival.js`, `campaign.js`**: Domain-isolated gameplay systems (0 circular imports).
 
 ### 3D Rendering (`src/render/`)
-- **`renderer.js` (1,249 LOC)**: `RenderHost` WebGL scene, lighting/biome, camera controller, context recovery & L2 `renderPipeline`.
+- **`renderer.js` (~1,180 LOC)**: `RenderHost` WebGL scene, lighting/biome, L2 `RtsCameraController` delegation, context recovery & L2 `renderPipeline`.
+- **`assetLoader.js`** & **`terrain.js`**: Thin Red Alert adapters delegating GLB grounding/caching to L2 `GltfAssetCache` and world-space Fog-of-War shaders to L2 `worldFogShader.js`.
 - **`renderPipeline.js`**: 5-phase L2 `SystemPipeline` (`camera` → `world_sync` → `overlays` → `post_sync` → `present`).
 - **`worldScenery.js`**: Biome props (`buildDeco`), bridges (`buildBridges`/`syncBridges`), craters, ore depletion & wildfires.
 - **`entitySync.js` (~1,349 LOC)** & **`entityAnimation.js` (~595 LOC)**: 3D entity mesh lifecycle, GLB hot-upgrade, build VFX, equipment animations, battle smoke, selection rings & overhead stack layout.
@@ -80,24 +84,25 @@ L0  Platform & Network Transport Layer     src/platform/{storage,runtime,index}.
 - **`main.js` (~910 LOC)** + **`src/app/{lobbyShell,saveController,replayController,careerAndKeybinds,techTreeModal}.js`**: Thin composition root & fixed-step frame pump orchestrating 5 acyclic L4 app-shell controllers.
 - **`ui.js` (~637 LOC)** + **`hudBindings.js`** + **`hudPanels.js`** (`HudPanelRegistry`) + **`hudModes.js`** + **`hudMeta.js`** + **`hudSelectors.js`** + **`hudTooltips.js`**: Clean acyclic separation of DOM bindings, mode overlays, shared meta helpers, pure selectors, HTML tooltips & L2 panel controllers with full `UI.destroy()` teardown.
 - **`input.js` (~1,242 LOC)** + **`selectionShortcuts.js`** + **`hotkeyRouter.js`**: Pointer/touch/minimap/camera controller separated from tactical selection macros & keyboard routing.
-- **`audio.js` (~971 LOC)** + **`audioSynth.js`** + **`src/data/{audioCatalog,audioEventRules}.js`**: Acyclic WebAudio mixer powered by L2 `AudioEventRegistry` + L3 declarative event pack, 36-voice SFX polyphony cap, spatial panner, sample/voice bus & full `Sound.destroy()`.
+- **`audio.js` (~831 LOC)** + **`audioSynth.js`** + **`src/data/{audioCatalog,audioEventRules}.js`**: Acyclic WebAudio mixer powered by L2 `createAudioBusGraph` + `computeSpatialMix` + `AudioEventRegistry` + L3 declarative event pack, 36-voice SFX polyphony cap, sample/voice bus & full `Sound.destroy()`.
 
 ## Non-Negotiable Architecture Laws (Enforced by `test/arch-guardrails.mjs`)
 
-1. **`ARCH-1` Pure L1/L2 Engine Purity**: `src/engine/` (`>= 21` modules) has ZERO Red Alert entity literals and ZERO imports into `src/sim/`, `src/data/`, `config.js`, `i18n*`, `src/render/`, or `src/audio*`.
+1. **`ARCH-1` Pure L1/L2 Engine Purity**: `src/engine/` (`>= 30` modules across headless core + `render3d/`) has ZERO Red Alert entity literals and ZERO imports into `src/sim/`, `src/data/`, `config.js`, `i18n*`, `src/render/`, or `src/audio*`.
 2. **`ARCH-2` Universal 2,000-LOC Modularity Law**: Strict line ceilings on every orchestrator (`main.js <= 1000`, `renderer.js <= 1450`, `entitySync.js <= 1450`, `fxSync.js <= 450`, `ui.js <= 700`, `worldCore.js <= 1100`, `world.js <= 40`, `input.js <= 1350`, `audio.js <= 1100`) AND a permanent **2,000-LOC universal ceiling across 100% of `src/**/*.js`** with zero exceptions.
 3. **`ARCH-3` Capability-Driven Ratchets**: Strict `.type ===` ceilings on BOTH orchestrators (`worldCore.js`, `renderer.js`, `input.js`, `audio.js`, `production.js` at `0`; `ui.js` at `1`) AND extracted sibling modules (`unitOrders.js`, `hudPanels.js`, `entitySync.js`, `ai.js`, `tacticalUx.js`).
 4. **`ARCH-4` Simulation & Engine Determinism**: Zero `Math.random()`, `performance.now()`, or `Date.now()` across `src/sim/` & `src/engine/` (`Date.now()` permitted only for save metadata in `src/sim/replay.js` / `snapshot.js`).
 5. **`ARCH-5` Live Combat EN i18n Purity**: All `COMBO_TIERS` banners and 3D floating combat streaks translate cleanly to English with zero CJK leaks.
 6. **`ARCH-6` 5-Layer Dependency DAG**: `src/sim/` never imports `src/render/`, `audio*`, or `i18n*`; `src/net/` never imports `src/render/`, `audio*`, `i18n*`, `config.js`, `src/sim/`, or `src/data/`; `src/data/` never imports `renderer.js`, `ui.js`, or `audio*`.
-7. **`ARCH-7` System Interface Contracts & Real Red Alert Migration**: Runtime verification that `World`, `Renderer`, `UI`, `Input`, and `Sound` satisfy `ENGINE_CONTRACTS` (including `destroy()`), maintain per-world isolated `CommandRegistry` instances, genuinely register Red Alert's 31 FX types on L2 `FxRegistry` + 55+ events on L2 `AudioEventRegistry`, and delegate `src/sim/replay.js` onto L1 `createReplayRecorder` + `createReplayPlayerCore`.
+7. **`ARCH-7` System Interface Contracts & Real Red Alert Migration**: Runtime verification that `World`, `Renderer`, `UI`, `Input`, and `Sound` satisfy `ENGINE_CONTRACTS` (including `destroy()`), maintain per-world isolated `CommandRegistry` instances, genuinely register Red Alert's 31 FX types on L2 `FxRegistry` + 55+ events on L2 `AudioEventRegistry`, and delegate `replay.js` → `replayCore.js`, `lockstep.js` → `lockstepCore.js`, `renderer.js` → `rtsCamera.js`, `assetLoader.js` → `gltfAssetCache.js`, `terrain.js` → `worldFogShader.js`, and `audio.js` → `audioMixer.js`.
 8. **`ARCH-8` Strictly Acyclic ESM Import Graph**: Recursive static DFS verifier asserting **0 circular ESM dependencies** across every file under `src/**/*.js`.
-9. **`ARCH-9` Cross-Game Isolation & Bit-Exact Replay Proof**: Verifies the playable second RTS (`examples/dune-rts/`) has **ZERO Red Alert imports** and runs live deterministic Spice harvesting, Shai-Hulud Sandworm breaches, and bit-exact L1 replay parity strictly on `src/engine/simCore.js`.
-10. **`ARCH-10` Pure L0 Platform, L0/L1 Net, L2 3D Toolkit & Single-Gateway Storage Law**: Verifies `src/platform/`, `src/net/`, and `src/engine/render3d/` have zero Red Alert literals/imports, AND enforces **ZERO raw `localStorage`** calls anywhere in `src/**/*.js` outside `src/platform/storage.js`.
+9. **`ARCH-9` Full 5-Layer Cross-Game 3D Isolation, Replay & 2-Peer Lockstep Proof**: Verifies the playable second 3D RTS (`examples/dune-rts/`) has **ZERO Red Alert imports**, exercises L0 `src/platform/`, L0/L1 `src/net/p2pClient.js`, L1 `createLockstepCore`, L2 `src/engine/render3d/`, live `EventBus` subscribers & `HudPanelRegistry`, and runs deterministic Spice harvesting, Shai-Hulud Sandworm breaches, bit-exact L1 replay, and 2-peer `atreides`/`harkonnen` lockstep sync parity.
+10. **`ARCH-10` Pure L0 Platform, L0/L1 Net, L2 3D Toolkit & Single-Gateway Storage Law**: Verifies `src/platform/`, `src/net/`, and `src/engine/render3d/` (`>= 8` modules) have zero Red Alert literals/imports, AND enforces **ZERO raw `localStorage`** calls anywhere in `src/**/*.js` outside `src/platform/storage.js`.
+11. **`ARCH-11` Behavioral Lifecycle, Teardown, Determinism & L2 Primitive Suite**: Executes real runtime tests (zero shallow mocks) verifying `lockstep.destroy()`, `Renderer` PMREM Map disposal, `Particles.dispose()`, `PostFX.dispose()`, `Sound.destroy()`, `RtsCameraController`, `GltfAssetCache`, `worldFogShader`, and `audioMixer`.
 
 ## Reusing the Engine for a New RTS Title
 
-Proven both headlessly (`test/engine-foundation.mjs` & `ARCH-9`) AND as a **playable browser RTS (`examples/dune-rts/index.html` — *Dune: Spice Frontier*)** running strictly on `src/engine/simCore.js` with zero Red Alert imports:
-1. Import `src/engine/simCore.js` untouched.
+Proven both headlessly (`test/engine-foundation.mjs` & `ARCH-9`) AND as a **playable 3D browser RTS (`examples/dune-rts/index.html` — *Dune: Spice Frontier*)** running on all 5 engine layers (`src/platform/`, `src/net/`, `src/engine/simCore.js`, `src/engine/render3d/`) with zero Red Alert imports:
+1. Import `src/platform/index.js`, `src/engine/simCore.js`, `src/engine/render3d/index.js`, and `src/net/p2pClient.js` untouched.
 2. Author a game-specific `src/data/` pack registering capabilities, commands, tick/render pipelines, 3D indicators, tether beams, HUD alerts, HUD panels, and tabbed manual content.
-3. Supply new 3D models, audio clips, and map generators under `assets/` and `src/sim/mapGen.js`.
+3. Supply new 3D models/terrain, audio clips, and map generators under `assets/` and `src/sim/mapGen.js`.

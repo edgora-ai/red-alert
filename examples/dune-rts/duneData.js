@@ -241,13 +241,13 @@ export function createDuneFxRegistry() {
 
 export function createDuneAudioRegistry() {
   return createAudioEventRegistry({
-    shot: (host, ev) => host.beep(ev.siege ? 160 : 520, ev.siege ? 0.14 : 0.06, ev.siege ? 'sawtooth' : 'triangle', 0.08),
-    spice: host => host.beep(880, 0.11, 'sine', 0.09),
-    wormSign: host => host.beep(72, 0.45, 'sawtooth', 0.14),
-    wormBreach: host => host.beep(48, 0.75, 'sawtooth', 0.22),
-    thumper: host => host.beep(110, 0.16, 'triangle', 0.12),
-    train: host => host.beep(660, 0.09, 'sine', 0.07),
-    order: host => host.beep(760, 0.05, 'triangle', 0.06),
+    shot: (host, ev) => host.beep(ev.siege ? 160 : 520, ev.siege ? 0.14 : 0.06, ev.siege ? 'sawtooth' : 'triangle', 0.08, ev),
+    spice: (host, ev) => host.beep(880, 0.11, 'sine', 0.09, ev),
+    wormSign: (host, ev) => host.beep(72, 0.45, 'sawtooth', 0.14, ev),
+    wormBreach: (host, ev) => host.beep(48, 0.75, 'sawtooth', 0.22, ev),
+    thumper: (host, ev) => host.beep(110, 0.16, 'triangle', 0.12, ev),
+    train: (host, ev) => host.beep(660, 0.09, 'sine', 0.07, ev),
+    order: (host, ev) => host.beep(760, 0.05, 'triangle', 0.06, ev),
   });
 }
 
@@ -263,6 +263,7 @@ export const DUNE_MANUAL_SCHEMA = {
         items: [
           { key: 'LMB / Drag', text: 'Select single unit or box-select squad' },
           { key: 'RMB', text: 'Smart Move / Attack hostile / Harvest Spice field' },
+          { key: 'WASD / Wheel / Q·E', text: '3D Orbital Camera Pan, Zoom & Yaw (L2 RtsCameraController)' },
           { key: '1-4', text: 'Train Crawler ($220), Trooper ($90), Sonic Tank ($320), Ornithopter ($240)' },
         ],
       }],

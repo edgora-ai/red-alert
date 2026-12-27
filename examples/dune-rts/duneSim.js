@@ -92,8 +92,8 @@ function createDuneCommands() {
         || { x: Math.floor(producer.x), y: Math.floor(producer.y) };
       const u = w.addUnit(side, cmd.unitType, spot.x + 0.5, spot.y + 0.5);
       if (DUNE_CAPABILITIES.hasRole(u, 'gatherer')) u.order = { type: 'harvest' };
-      if (side === w.localSide) w.audioEvents.push({ type: 'train' });
-      w.bus.emit('unit:trained', { side, unitType: cmd.unitType, id: u.id });
+      if (side === w.localSide) w.audioEvents.push({ type: 'train', x: u.x, y: u.y });
+      w.bus.emit('unit:trained', { side, unitType: cmd.unitType, id: u.id, x: u.x, y: u.y });
       return true;
     },
 
@@ -123,7 +123,7 @@ function createDuneCommands() {
       w.thumper = { side, x: tx + 0.5, y: ty + 0.5, ttl: 240 };
       w.seismic = Math.min(99, w.seismic + 35);
       w.wormTarget = { x: tx + 0.5, y: ty + 0.5 };
-      w.audioEvents.push({ type: 'thumper' });
+      w.audioEvents.push({ type: 'thumper', x: tx + 0.5, y: ty + 0.5 });
       w.fx.push({ type: 'sonicRing', x: tx + 0.5, y: ty + 0.5, r: 2.2, color: '#fbbf24', ttl: 24, max: 24 });
       return true;
     },
@@ -192,8 +192,8 @@ function createDunePipeline() {
             if (dist(u.x, u.y, drop.x, drop.y) <= 2.9) {
               w.credits[u.side] += u.load;
               w.stats[u.side].harvested += u.load;
-              w.bus.emit('spice:deposited', { side: u.side, amount: u.load });
-              if (u.side === w.localSide) w.audioEvents.push({ type: 'spice' });
+              w.bus.emit('spice:deposited', { side: u.side, amount: u.load, x: drop.x, y: drop.y });
+              if (u.side === w.localSide) w.audioEvents.push({ type: 'spice', x: drop.x, y: drop.y });
               u.load = 0;
               u.path = null;
             } else if (!u.path?.length) {
@@ -283,7 +283,7 @@ function createDunePipeline() {
               u.cooldown = def.cd;
               const col = u.side === 'atreides' ? '#38bdf8' : '#f87171';
               w.fx.push({ type: 'shot', x1: u.x, y1: u.y, x2: tgt.x, y2: tgt.y, color: col, width: def.siege ? 3.5 : 1.8, ttl: 8, max: 8 });
-              w.audioEvents.push({ type: 'shot', siege: !!def.siege });
+              w.audioEvents.push({ type: 'shot', siege: !!def.siege, x: u.x, y: u.y });
               if (def.splash) {
                 w.fx.push({ type: 'sonicRing', x: tgt.x, y: tgt.y, r: def.splash, color: col, ttl: 14, max: 14 });
                 forEachInRadius(w, tgt.x, tgt.y, def.splash + 0.5, e => {
@@ -336,7 +336,7 @@ function createDunePipeline() {
           w.seismic = Math.max(0, w.seismic - 0.14);
         }
         if (prev < 70 && w.seismic >= 70) {
-          w.audioEvents.push({ type: 'wormSign' });
+          w.audioEvents.push({ type: 'wormSign', x: w.wormTarget?.x, y: w.wormTarget?.y });
           w.bus.emit('worm:sign', { target: w.wormTarget, seismic: w.seismic });
         }
         if (w.seismic >= 100 && w.wormTarget) {
@@ -346,7 +346,7 @@ function createDunePipeline() {
           w.thumper = null;
           w.wormBreaches++;
           w.fx.push({ type: 'wormBreach', x, y, r: radius, ttl: 42, max: 42 });
-          w.audioEvents.push({ type: 'wormBreach' });
+          w.audioEvents.push({ type: 'wormBreach', x, y });
           w.bus.emit('worm:breach', { x, y, radius });
           forEachInRadius(w, x, y, radius + 0.5, e => {
             if (e.kind !== 'unit' || DUNE_UNITS[e.type]?.fly) return;
@@ -370,6 +370,7 @@ function createDunePipeline() {
             preserveExplored: true,
             sightRadiusFn: (_world, e) => e.sight || 6,
           });
+          w.fogVersion++;
         }
         for (const side of w.sideIds) {
           const hasHub = [...w.entities.values()].some(e => !e.dead && e.kind === 'building'
@@ -397,6 +398,7 @@ export class DuneWorld {
     this.spice = new Uint16Array(this.w * this.h);
     this.bgrid = new Int32Array(this.w * this.h).fill(-1);
     this.fog = new Uint8Array(this.w * this.h);
+    this.fogVersion = 0;
     this.entities = new Map();
     this.fx = [];
     this.audioEvents = [];
@@ -508,6 +510,7 @@ export class DuneWorld {
       preserveExplored: true,
       sightRadiusFn: (_world, e) => e.sight || 6,
     });
+    this.fogVersion++;
   }
 
   findNearestSpice(x, y) {
@@ -573,7 +576,7 @@ export class DuneWorld {
     if (this.stats[e.side]) this.stats[e.side].lost++;
     if (killer && this.stats[killer.side]) this.stats[killer.side].kills++;
     this.fx.push({ type: 'sonicRing', x: e.x, y: e.y, r: e.kind === 'building' ? 2.4 : 1.1, color: '#f59e0b', ttl: 16, max: 16 });
-    this.bus.emit('unit:killed', { id: e.id, side: e.side, type: e.type, killerSide: killer?.side || null });
+    this.bus.emit('unit:killed', { id: e.id, side: e.side, type: e.type, kind: e.kind, x: e.x, y: e.y, killerSide: killer?.side || null });
   }
 
   issueCommand(side, cmd) {

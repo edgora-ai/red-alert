@@ -1,7 +1,9 @@
-// L2 Reusable 3D Engine Core — Unified Three.js Render Toolkit Barrel
-// Zero game-specific literals or Red Alert imports; shared by any 3D RTS built on this engine.
+// L2 Reusable 3D Render Toolkit Barrel — Pure Three.js Rendering Primitives (Zero Red Alert Imports)
 
 export { GroundDecalBatch } from './decalBatch.js';
-export { optimizeStaticMeshes } from './meshOptimizer.js';
+export { optimizeStaticMeshes, DEFAULT_DYNAMIC_NODE_PATTERN } from './meshOptimizer.js';
 export { PostFX } from './postfx.js';
 export { Particles } from './particles.js';
+export { RtsCameraController } from './rtsCamera.js';
+export { GltfAssetCache, normalizeGlbScene, markSharedTemplate } from './gltfAssetCache.js';
+export { createWorldFog, updateWorldFog, applyWorldFog, disposeWorldFog } from './worldFogShader.js';
