@@ -4,6 +4,8 @@ import {
   EN_ITEMS, EN_UPGRADE_DESC, EN_POWERS, EN_HERO_SKILLS, EN_MODULES, EN_MODES,
   EN_SURVIVAL_PERKS, EN_BOSS_LINES, EN_STANCES, EN_ARMOR, EN_RANKS, translateZhToEn, helpManualHtml,
 } from './i18nCatalog.js';
+import { renderStructuredManualHtml, bindManualTabs } from './engine/manualRenderer.js';
+import { RED_ALERT_MANUAL } from './data/manualData.js';
 
 export const SUPPORTED_LANGS = ['zh', 'en'];
 
@@ -570,7 +572,14 @@ export function refreshHelpManual(lang = currentLang, keys = {}, doc = typeof do
   const card = doc?.querySelector?.('#helpPanel .help-card');
   if (!card) return;
   const riftHidden = doc.getElementById('riftHelp')?.hidden;
-  card.innerHTML = helpManualHtml(normalizeLang(lang), keys);
+  const norm = normalizeLang(lang);
+  const manual = RED_ALERT_MANUAL[norm] || RED_ALERT_MANUAL.zh;
+  const closeLabel = norm === 'en' ? 'Close [Esc / F1]' : '关闭 [Esc / F1]';
+  const riftSec = norm === 'en'
+    ? `<div id="riftHelp" class="help-sec" hidden><h4>Star-Core Rift Mode</h4><ul><li><kbd>Q</kbd> Blink · <kbd>W</kbd> Energy Field · <kbd>R</kbd> Star Nova</li></ul></div>`
+    : `<div id="riftHelp" class="help-sec" hidden><h4>星核争夺模式</h4><ul><li><kbd>Q</kbd> 相位折跃 · <kbd>W</kbd> 护盾力场 · <kbd>R</kbd> 星穹裂变</li></ul></div>`;
+  card.innerHTML = `${renderStructuredManualHtml(manual)}${riftSec}<div class="help-foot"><button id="closeHelp" type="button">${closeLabel}</button></div>`;
+  bindManualTabs(card);
   const closeBtn = doc.getElementById('closeHelp');
   const panel = doc.getElementById('helpPanel');
   if (closeBtn && panel) closeBtn.onclick = () => panel.classList.add('hidden');

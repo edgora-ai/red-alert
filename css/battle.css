@@ -2969,3 +2969,28 @@ body.colorblind-mode .sel-micro-tile.tone-crit .smt-bar i { background: #ff7b1c;
 .db-eff-chip b { color: #7ecae8; font-weight: 600; margin-right: 3px; }
 .db-eff-chip.gold { color: #ffe78a; border-color: rgba(255, 212, 82, 0.45); background: rgba(68, 44, 10, 0.72); }
 .db-eff-chip.gold b { color: #ffd45a; }
+
+/* L2 Structured Tabbed Field Manual (.help-structured) */
+.help-structured { display: flex; flex-direction: column; gap: 10px; }
+.help-manual-head { display: flex; flex-direction: column; gap: 2px; border-bottom: 1px solid rgba(90, 220, 255, 0.25); padding-bottom: 8px; }
+.help-manual-title { font-size: 15px; font-weight: 800; letter-spacing: 0.08em; color: #7ef6ff; }
+.help-manual-sub { font-size: 11px; color: #9cb8cf; }
+.help-tab-bar { display: flex; gap: 6px; flex-wrap: wrap; }
+.help-tab-btn {
+  background: rgba(12, 26, 42, 0.85); color: #a8c4da; border: 1px solid rgba(90, 210, 255, 0.25);
+  border-radius: 5px; padding: 5px 11px; font-size: 12px; font-weight: 700; cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.help-tab-btn:hover { color: #e8f7ff; border-color: rgba(110, 235, 255, 0.6); }
+.help-tab-btn.active { background: rgba(24, 92, 130, 0.72); color: #ffffff; border-color: #5ef6ff; box-shadow: 0 0 10px rgba(94, 246, 255, 0.25); }
+.help-tab-pane { display: none; }
+.help-tab-pane.active { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.help-tab-pane .help-sec { background: rgba(8, 18, 30, 0.62); border: 1px solid rgba(90, 200, 245, 0.16); border-radius: 6px; padding: 10px 12px; }
+.help-tab-pane .help-sec h4 { margin: 0 0 6px; font-size: 12px; color: #ffd866; letter-spacing: 0.04em; }
+.help-tab-pane .help-sec ul { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 5px; font-size: 12px; line-height: 1.45; color: #d8eaf6; }
+.help-foot { margin-top: 10px; display: flex; justify-content: flex-end; }
+.help-foot button {
+  background: rgba(18, 42, 66, 0.9); color: #d8f2ff; border: 1px solid rgba(94, 246, 255, 0.45);
+  border-radius: 5px; padding: 6px 14px; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.help-foot button:hover { background: rgba(30, 96, 134, 0.85); color: #ffffff; border-color: #7ef6ff; }
