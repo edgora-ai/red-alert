@@ -688,7 +688,7 @@ export function updateWorldFog(fog, world) {
 // 给任意 MeshStandardMaterial / MeshBasicMaterial 注入世界坐标迷雾遮蔽（彻底杜绝 3D 岩石/矿石/树木穿迷雾发光）
 // 可选 wind > 0 开启 GPU 微风摇曳动画（仅植被冠层/草簇使用，与 animTime 同步且暂停即冻结）
 export function applyWorldFog(material, fogUniforms, options = {}) {
-  const { terrain = false, hideUnexplored = true, wind = 0, windBase = -0.10 } = options;
+  const { terrain = false, hideUnexplored = true, wind = 0, windBase = -0.10, instanceAlpha = false } = options;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uFogMap = fogUniforms.uFogMap;
     shader.uniforms.uFogWorldSize = fogUniforms.uFogWorldSize;
@@ -697,6 +697,7 @@ export function applyWorldFog(material, fogUniforms, options = {}) {
     let vShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         ${wind > 0 ? 'uniform float uFogTime;' : ''}
+        ${instanceAlpha ? 'attribute float aAlpha;\nvarying float vInstanceAlpha;' : ''}
         varying vec3 vFowWorldPos;`);
     if (wind > 0) {
       vShader = vShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -713,6 +714,7 @@ export function applyWorldFog(material, fogUniforms, options = {}) {
     }
     shader.vertexShader = vShader
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+        ${instanceAlpha ? 'vInstanceAlpha = aAlpha;' : ''}
         vec4 fowWp = vec4(transformed, 1.0);
         #ifdef USE_INSTANCING
           fowWp = instanceMatrix * fowWp;
@@ -725,8 +727,10 @@ export function applyWorldFog(material, fogUniforms, options = {}) {
         uniform sampler2D uFogMap;
         uniform vec2 uFogWorldSize;
         uniform float uFogTime;
+        ${instanceAlpha ? 'varying float vInstanceAlpha;' : ''}
         varying vec3 vFowWorldPos;`)
       .replace('#include <tonemapping_fragment>', `
+        ${instanceAlpha ? 'if (vInstanceAlpha <= 0.004) discard;\ngl_FragColor.a *= vInstanceAlpha;' : ''}
         vec2 fowUv = clamp(vFowWorldPos.xz / uFogWorldSize, vec2(0.002), vec2(0.998));
         float fowVis = texture2D(uFogMap, fowUv).r;
         // 地图外裙边强制按远处暗区处理，融合天际雾
@@ -758,7 +762,7 @@ export function applyWorldFog(material, fogUniforms, options = {}) {
         ` : ''}
         #include <tonemapping_fragment>`);
   };
-  material.customProgramCacheKey = () => `world-fog-${terrain ? 't' : 'o'}-${hideUnexplored ? 'h' : 's'}-w${wind}-${windBase}`;
+  material.customProgramCacheKey = () => `world-fog-${terrain ? 't' : 'o'}-${hideUnexplored ? 'h' : 's'}-w${wind}-${windBase}-ia${instanceAlpha ? 1 : 0}`;
   return material;
 }
 

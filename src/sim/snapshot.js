@@ -1,6 +1,7 @@
 // PR #16 确定性局内快存 / 读档快照系统（纯模拟层，无 DOM 依赖，支持刷新续局与本地战局恢复）
 
 import { GAME_MODES, T, TICK_RATE } from '../config.js';
+import { createStorageAdapter } from '../platform/storage.js';
 import { createMatch } from './match.js';
 import { updatePower } from './economy.js';
 import { AI_PERSONALITIES } from './ai.js';
@@ -492,32 +493,23 @@ function slotStorageKey(slotId = 'quick') {
 }
 
 export function saveSnapshotToSlot(slotId, match, camera = null, storage = null, uiState = null) {
-  const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  const store = createStorageAdapter({ backend: storage ?? undefined });
   const snap = serializeMatch(match, camera, uiState);
-  if (!snap || !store) return snap;
-  try {
-    store.setItem(slotStorageKey(slotId), JSON.stringify(snap));
-  } catch { /* 配额或隐私模式忽略 */ }
+  if (!snap || !store.available) return snap;
+  store.setJson(slotStorageKey(slotId), snap);
   return snap;
 }
 
 export function loadSnapshotFromSlot(slotId = 'quick', storage = null) {
-  const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
-  if (!store) return null;
-  try {
-    const raw = store.getItem(slotStorageKey(slotId));
-    if (!raw) return null;
-    const snap = JSON.parse(raw);
-    if (!snap || snap.v !== SNAPSHOT_VERSION || snap.winner) return null;
-    return snap;
-  } catch {
-    return null;
-  }
+  const store = createStorageAdapter({ backend: storage ?? undefined });
+  if (!store.available) return null;
+  const snap = store.getJson(slotStorageKey(slotId), null);
+  if (!snap || snap.v !== SNAPSHOT_VERSION || snap.winner) return null;
+  return snap;
 }
 
 export function deleteSnapshotSlot(slotId = 'quick', storage = null) {
-  const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
-  try { store?.removeItem(slotStorageKey(slotId)); } catch { /* ignore */ }
+  createStorageAdapter({ backend: storage ?? undefined }).remove(slotStorageKey(slotId));
 }
 
 export function listSnapshotSlots(storage = null) {

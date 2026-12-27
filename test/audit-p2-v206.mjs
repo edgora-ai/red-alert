@@ -92,11 +92,11 @@ test('V206-2: 不可信外部输入与 XSS 模糊测试矩阵（Scoreboard / Pro
   assert.equal(importCommanderProfile('<script>alert(1)</script>', fakeStorage).ok, false, 'XSS 文本作为档案码安全拒绝');
   assert.equal(importCommanderProfile('', fakeStorage).ok, false, '空档案码安全拒绝');
 
-  // 静态防回归校验：lanLobby / main 危险渲染口均使用转义函数
+  // 静态防回归校验：lanLobby / app 弹窗危险渲染口均使用转义函数
   const lanSrc = fs.readFileSync(new URL('../src/render/lanLobby.js', import.meta.url), 'utf8');
-  const mainSrc = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  const careerSrc = fs.readFileSync(new URL('../src/app/careerAndKeybinds.js', import.meta.url), 'utf8');
   assert.ok(lanSrc.includes('function esc(') && !lanSrc.includes('innerHTML = `${'), 'lanLobby 使用统一转义');
-  assert.ok(mainSrc.includes("const esc = s => String(s).replace(/[&<>\"']/g"), 'main.js 生涯/存档/录像弹窗使用 esc 转义');
+  assert.ok(careerSrc.includes("const esc = s => String(s).replace(/[&<>\"']/g"), 'career/dossier 弹窗使用 esc 转义');
 });
 
 test('V206-3: 跨系统确定性长帧回归（极地暴风雪 + 生产 + 自修自动停机 + 战斗双实例哈希 100% 一致）', () => {

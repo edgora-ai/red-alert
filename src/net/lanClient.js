@@ -1,5 +1,5 @@
-// PR #20 浏览器端局域网 WebSocket 客户端（同源自动探测 /ws，支持指定局域网主机 IP 连接、RTT 测速与房间状态同步）
-import { isEn } from '../i18n.js';
+// L0/L1 Pure Multiplayer Transport — Browser LAN WebSocket Client
+// Zero game-specific or i18n imports; supports injected `handlers.isEn` for localized errors.
 
 export function defaultLanWsUrl() {
   if (typeof location === 'undefined' || !location.host) return 'ws://localhost:8080/ws';
@@ -33,7 +33,8 @@ export class LanClient {
     this.url = (url || defaultLanWsUrl()).trim();
     if (name?.trim()) this.name = name.trim().slice(0, 18);
     if (typeof WebSocket === 'undefined') {
-      this.handlers.onError?.('当前环境不支持 WebSocket');
+      const en = this.handlers.isEn ? this.handlers.isEn() : true;
+      this.handlers.onError?.(en ? 'WebSocket is not supported in this environment' : '当前环境不支持 WebSocket');
       return;
     }
     this.setState('connecting');
@@ -42,7 +43,8 @@ export class LanClient {
       ws = new WebSocket(this.url);
     } catch (err) {
       this.setState('disconnected');
-      this.handlers.onError?.(err.message || (isEn() ? 'Cannot connect to LAN host' : '无法连接局域网主机'));
+      const en = this.handlers.isEn ? this.handlers.isEn() : true;
+      this.handlers.onError?.(err.message || (en ? 'Cannot connect to LAN host' : '无法连接局域网主机'));
       return;
     }
     this.ws = ws;
@@ -118,13 +120,15 @@ export class LanClient {
         return;
       }
       if (msg.type === 'error') {
-        this.handlers.onError?.(msg.message || '局域网操作失败');
+        const en = this.handlers.isEn ? this.handlers.isEn() : true;
+        this.handlers.onError?.(msg.message || (en ? 'LAN operation failed' : '局域网操作失败'));
       }
     };
 
     ws.onerror = () => {
       if (this.ws !== ws) return;
-      this.handlers.onError?.(isEn() ? 'Cannot connect to LAN host (run: npm run lan)' : '无法连接局域网主机（请先运行 npm run lan）');
+      const en = this.handlers.isEn ? this.handlers.isEn() : true;
+      this.handlers.onError?.(en ? 'Cannot connect to LAN host (run: npm run lan)' : '无法连接局域网主机（请先运行 npm run lan）');
     };
 
     ws.onclose = () => {

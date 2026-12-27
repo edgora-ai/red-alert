@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import { Sound } from '../src/audio.js';
+import { createRedAlertAudioRegistry } from '../src/data/audioEventRules.js';
 
 function makeMockAudioCtx() {
   const makeParam = (init = 0) => ({
@@ -49,11 +50,9 @@ test('V61-1 全仓库所有 sim/render 事件类型 100% 在 audio.play() 中具
       emitted.add(m[1]);
     }
   }
-  const audioTxt = fs.readFileSync(new URL('../src/audio.js', import.meta.url), 'utf8');
-  const playSection = audioTxt.slice(audioTxt.indexOf('  play(e, cam = null)'), audioTxt.indexOf('  // ---------- V54 活体世界空间拟音'));
-  const handled = new Set([...playSection.matchAll(/case\s+['"]([a-zA-Z0-9_]+)['"]\s*:/g)].map(m => m[1]));
-  const missing = [...emitted].filter(t => !handled.has(t));
-  assert.deepEqual(missing, [], `以下仿真事件缺少 audio.play() 分支: ${missing.join(', ')}`);
+  const reg = createRedAlertAudioRegistry();
+  const missing = [...emitted].filter(t => !reg.has(t));
+  assert.deepEqual(missing, [], `以下仿真事件缺少 L2 AudioEventRegistry 处理分支: ${missing.join(', ')}`);
 });
 
 test('V61-2 0.25× 战术慢动作双总线低通潜航滤波（musicFilter 880Hz + sfxFilter 2400Hz）与战斗采样 0.82× 降调延展（UI 保持清晰）', () => {

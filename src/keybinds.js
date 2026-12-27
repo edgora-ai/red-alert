@@ -1,4 +1,5 @@
 // PR #18 自定义快捷键映射系统（纯数据与逻辑层，无 DOM 依赖，支持标准/经典预设与冲突自动互换）
+import { createStorageAdapter } from './platform/storage.js';
 
 export const DEFAULT_KEYBINDS = {
   attackmove: 'a',
@@ -158,21 +159,15 @@ export function keyLabel(binds, action) {
 
 const KEYBINDS_STORAGE_KEY = 'fw-keybinds-v1';
 
-export function loadKeybinds(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
-  if (!storage) return { ...DEFAULT_KEYBINDS };
-  try {
-    const raw = JSON.parse(storage.getItem(KEYBINDS_STORAGE_KEY) || 'null');
-    return normalizeKeybinds(raw);
-  } catch {
-    return { ...DEFAULT_KEYBINDS };
-  }
+export function loadKeybinds(storage = undefined) {
+  const store = createStorageAdapter({ backend: storage });
+  if (!store.available) return { ...DEFAULT_KEYBINDS };
+  return normalizeKeybinds(store.getJson(KEYBINDS_STORAGE_KEY, null));
 }
 
-export function saveKeybinds(binds, storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+export function saveKeybinds(binds, storage = undefined) {
   const clean = normalizeKeybinds(binds);
-  if (storage) {
-    try { storage.setItem(KEYBINDS_STORAGE_KEY, JSON.stringify(clean)); } catch { /* 隐私模式忽略 */ }
-  }
+  createStorageAdapter({ backend: storage }).setJson(KEYBINDS_STORAGE_KEY, clean);
   return clean;
 }
 

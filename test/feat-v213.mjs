@@ -72,6 +72,6 @@ test('V213: high-value kill-feed (hvKill/bridge/hijack/protocol) respects Fog-of
   assert.ok(tops.hvFeed >= tops.comboToast + 48 + 8, `hvFeed (${tops.hvFeed}) sits strictly below comboToast (${tops.comboToast})`);
 
   // 5) Audio & Renderer wiring checks
-  assert.match(fs.readFileSync('src/audio.js', 'utf8'), /case 'hvKill':/);
+  assert.match(fs.readFileSync('src/data/audioEventRules.js', 'utf8'), /\bhvKill\(/);
   assert.match(fs.readFileSync('src/render/renderer.js', 'utf8'), /formationArcLine/);
 });

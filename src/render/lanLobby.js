@@ -2,6 +2,8 @@
 
 import { LanClient, defaultLanWsUrl } from '../net/lanClient.js';
 import { P2pClient } from '../net/p2pClient.js';
+import { createStorageAdapter } from '../platform/storage.js';
+import { copyToClipboard } from '../platform/runtime.js';
 import { PAINTS } from '../sim/roster.js';
 import { isEn } from '../i18n.js';
 
@@ -114,9 +116,8 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   tabP2p?.addEventListener('click', () => switchTab('p2p'));
   tabWs?.addEventListener('click', () => switchTab('ws'));
 
-  const savedNick = (() => {
-    try { return localStorage.getItem('fw-lan-nick') || ''; } catch { return ''; }
-  })();
+  const lanStore = createStorageAdapter();
+  const savedNick = lanStore.get('fw-lan-nick', '') || '';
   if (nickInp && savedNick) nickInp.value = savedNick;
   if (urlInp) urlInp.value = defaultLanWsUrl();
 
@@ -260,6 +261,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   }
 
   const client = new LanClient({
+    isEn,
     onState: state => {
       renderConn(state);
       if (state === 'disconnected' && !inMatch) {
@@ -397,7 +399,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
 
   function ensureConnected() {
     const nick = nickInp?.value.trim() || defaultNick();
-    try { localStorage.setItem('fw-lan-nick', nick); } catch { /* ignore */ }
+    lanStore.set('fw-lan-nick', nick);
     if (client.state === 'disconnected') {
       client.connect(urlInp?.value.trim() || defaultLanWsUrl(), nick);
     }
@@ -417,7 +419,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   connectBtn?.addEventListener('click', () => {
     setMsg('');
     const nick = nickInp?.value.trim() || defaultNick();
-    try { localStorage.setItem('fw-lan-nick', nick); } catch { /* ignore */ }
+    lanStore.set('fw-lan-nick', nick);
     client.connect(urlInp?.value.trim() || defaultLanWsUrl(), nick);
   });
   refreshBtn?.addEventListener('click', () => client.listRooms());
@@ -425,7 +427,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
     const code = joinCodeInp?.value.trim().toUpperCase();
     if (!code) return;
     const nick = nickInp?.value.trim() || defaultNick();
-    try { localStorage.setItem('fw-lan-nick', nick); } catch { /* ignore */ }
+    lanStore.set('fw-lan-nick', nick);
     if (client.state !== 'connected') {
       pendingJoinCode = code;
       client.connect(urlInp?.value.trim() || defaultLanWsUrl(), nick);
@@ -436,7 +438,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   for (const btn of document.querySelectorAll('.lan-preset[data-lan-preset]')) {
     btn.onclick = () => {
       const nick = nickInp?.value.trim() || defaultNick();
-      try { localStorage.setItem('fw-lan-nick', nick); } catch { /* ignore */ }
+      lanStore.set('fw-lan-nick', nick);
       if (client.state !== 'connected') {
         setMsg(isEn() ? '⚠ Connect to LAN server first (run: npm run lan)' : '⚠ 请先连接局域网主机（在终端运行 npm run lan）');
         return;
@@ -451,7 +453,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
     const customWs = urlInp?.value.trim();
     const wsQuery = customWs && customWs !== defaultLanWsUrl() ? `&ws=${encodeURIComponent(customWs)}` : '';
     const invite = `${base.replace(/\/$/, '')}/?lan=${code}${wsQuery}`;
-    try { await navigator.clipboard?.writeText?.(invite); } catch { /* ignore */ }
+    await copyToClipboard(invite);
     setMsg(isEn() ? `✓ Copied invite link: ${invite}` : `✓ 已复制联机邀请链接：${invite}`);
   });
   leaveBtn?.addEventListener('click', () => client.leaveRoom());

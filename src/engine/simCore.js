@@ -2,6 +2,14 @@
 // ZERO imports from `src/sim/`, `src/data/`, `src/config.js`, or `src/render/`.
 // Safe for any independent RTS title to import cleanly without pulling any Red Alert modules.
 
+export { mulberry32, dist, dist2, clamp, lerp, angleDiff } from './prng.js';
+export { createFixedStepAccumulator } from './gameLoop.js';
+export {
+  encodeBase64Url,
+  decodeBase64Url,
+  createReplayRecorder,
+  createReplayPlayerCore,
+} from './replayCore.js';
 export { rebuildSpatialIndex, indexEntity, forEachInRadius } from './spatial.js';
 export { findPath, nearestOpen } from './pathfind.js';
 export { sightRowsFor, computeVisionGrid } from './visibility.js';
@@ -51,6 +59,14 @@ export {
   HudPanelRegistry,
   createHudPanelRegistry,
 } from './hudController.js';
+export {
+  FxRegistry,
+  createFxRegistry,
+} from './fxRegistry.js';
+export {
+  AudioEventRegistry,
+  createAudioEventRegistry,
+} from './audioRegistry.js';
 export {
   ENGINE_CONTRACTS,
   validateContract,

@@ -27,9 +27,9 @@ test('V212: bridgeCollapse & bridgeRepair emit deterministic audio events and ri
   assert.equal(repEvt.rebuilt, true);
   assert.equal(repEvt.bridgeId, br.id);
 
-  const audioSrc = fs.readFileSync('src/audio.js', 'utf8');
-  assert.match(audioSrc, /case 'bridgeCollapse':/, 'audio.js handles bridgeCollapse');
-  assert.match(audioSrc, /case 'bridgeRepair':/, 'audio.js handles bridgeRepair');
+  const audioRulesSrc = fs.readFileSync('src/data/audioEventRules.js', 'utf8');
+  assert.match(audioRulesSrc, /\bbridgeCollapse\(/, 'audioEventRules handles bridgeCollapse');
+  assert.match(audioRulesSrc, /\bbridgeRepair\(/, 'audioEventRules handles bridgeRepair');
 
   const renSrc = fs.readFileSync('src/render/renderer.js', 'utf8');
   const bfSrc = fs.readFileSync('src/render/battlefieldOverlays.js', 'utf8');

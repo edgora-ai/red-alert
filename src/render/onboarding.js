@@ -1,6 +1,7 @@
 // PR #16 新手 90 秒零门槛互动引导教练（非阻塞式，检测真实玩家操作推进，可随时跳过/重开，支持中英双语）
 
 import { dict, isEn } from '../i18n.js';
+import { createStorageAdapter } from '../platform/storage.js';
 
 const ONBOARD_KEY = 'fw-onboard-v1';
 
@@ -35,22 +36,21 @@ export const ONBOARD_STEPS = [
   },
 ];
 
-export function isOnboardingDone(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
-  try { return storage?.getItem(ONBOARD_KEY) === 'done'; } catch { return false; }
+export function isOnboardingDone(storage = undefined) {
+  return createStorageAdapter({ backend: storage }).get(ONBOARD_KEY, null) === 'done';
 }
 
-export function setOnboardingDone(done = true, storage = typeof localStorage !== 'undefined' ? localStorage : null) {
-  try {
-    if (done) storage?.setItem(ONBOARD_KEY, 'done');
-    else storage?.removeItem(ONBOARD_KEY);
-  } catch { /* 隐私模式忽略 */ }
+export function setOnboardingDone(done = true, storage = undefined) {
+  const store = createStorageAdapter({ backend: storage });
+  if (done) store.set(ONBOARD_KEY, 'done');
+  else store.remove(ONBOARD_KEY);
 }
 
 export class OnboardingCoach {
   constructor(game, world, { force = false, enabled = true, storage = null } = {}) {
     this.game = game;
     this.world = world;
-    this.storage = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+    this.storage = storage ?? undefined;
     this.card = typeof document !== 'undefined' ? document.getElementById('onboardCard') : null;
     this.stepEl = typeof document !== 'undefined' ? document.getElementById('onboardStep') : null;
     this.titleEl = typeof document !== 'undefined' ? document.getElementById('onboardTitle') : null;
