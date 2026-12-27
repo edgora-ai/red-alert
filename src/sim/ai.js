@@ -11,6 +11,27 @@ import { isMineDetectedBySide } from './mines.js';
 import { nearestOpen } from './pathfind.js';
 import { isNearLandShore, canUnitEmbark } from './garrison.js';
 import { canTargetLayer } from './combat.js';
+import {
+  isHarvester,
+  isCommandHub,
+  isDeployer,
+  isEngineer,
+  isEcoVip,
+  isRefinery,
+  isInfantryProducer,
+  isVehicleProducer,
+  isTechCenter,
+  isRepairBay,
+  isVolatilePowerPlant,
+  isGarrisonBunker,
+  isBridgeHut,
+  isCapturableLandmark,
+  isTransportUnit,
+  isGarrisonClearer,
+  isRelayTurret,
+  isCoilTurret,
+  isRiftHero,
+} from '../data/entityTraits.js';
 
 const recentlyHit = (w, u, windowTicks = 45) => (u.flash || 0) > 0
   || (Number.isFinite(u.lastHitTick) && (w.tickCount - u.lastHitTick) <= windowTicks);
@@ -152,18 +173,18 @@ export function pickPriorityAssaultTarget(world, side, origin, diffMul = 1) {
   const targets = world.opponents(side, 'building');
   if (!targets.length) return null;
   if (diffMul < 0.9) {
-    return (world.standardDuel ? targets.find(b => b.type === 'yard') : null)
+    return (world.standardDuel ? targets.find(b => isCommandHub(b)) : null)
       ?? targets.reduce((best, t) => (!best || Math.hypot(origin.x - t.x, origin.y - t.y) < Math.hypot(origin.x - best.x, origin.y - best.y)) ? t : best, null);
   }
-  const prismSet = targets.filter(b => b.type === 'prism_tower' && !b.poweredOff);
+  const prismSet = targets.filter(b => isRelayTurret(b) && !b.poweredOff);
   const BONUS = { npower: 20, repair: 15, hospital: 14, yard: 13, prism_tower: 12, radar: 9, factory: 8, refinery: 7 };
   let best = null, bestScore = -Infinity;
   for (const t of targets) {
-    if (t.type === 'bridge_hut') continue;
+    if (isBridgeHut(t)) continue;
     const d = Math.hypot(origin.x - t.x, origin.y - t.y);
     let bonus = BONUS[t.type] ?? 0;
-    if (t.type === 'outpost' || t.type === 'bunker_civ') bonus -= 180;
-    if (t.type === 'prism_tower' && !t.poweredOff) {
+    if (t.type === 'outpost' || isGarrisonBunker(t)) bonus -= 180;
+    if (isRelayTurret(t) && !t.poweredOff) {
       let links = 0;
       for (const p of prismSet) {
         if (p !== t && p.side === t.side && Math.hypot(p.x - t.x, p.y - t.y) <= 7.8) links++;
@@ -352,7 +373,7 @@ export class Commander {
       if (foeCount < 2) continue;
       if (friends.some(u => Math.hypot(u.x - trap.x, u.y - trap.y) <= 3.6)) continue;
       const shooter = friends
-        .filter(u => u.weapon && !WEAPONS[u.weapon]?.airOnly && u.type !== 'harvester'
+        .filter(u => u.weapon && !WEAPONS[u.weapon]?.airOnly && !isHarvester(u)
           && (!u.order || u.order.type === 'idle' || u.order.type === 'attackmove')
           && Math.hypot(u.x - trap.x, u.y - trap.y) <= 10.5)
         .sort((a, b) => Math.hypot(a.x - trap.x, a.y - trap.y) - Math.hypot(b.x - trap.x, b.y - trap.y))[0];
@@ -367,7 +388,7 @@ export class Commander {
     if ((this.diff.incomeMul ?? 1) < 0.8) return;
     if (this.harassCd > 0) { this.harassCd--; return; }
     const w = this.world, s = this.side;
-    const harvs = w.opponents(s, 'unit').filter(u => u.type === 'harvester');
+    const harvs = w.opponents(s, 'unit').filter(u => isHarvester(u));
     if (!harvs.length) return;
     const raiders = w.unitsOf(s)
       .filter(u => (u.type === 'terror_drone' || u.type === 'hunter') && (!u.order || u.order.type === 'idle'))
@@ -390,7 +411,7 @@ export class Commander {
       castPower(w, s, 'scan', alert.x, alert.y);
     }
     const flushers = w.unitsOf(s)
-      .filter(u => u.weapon && !UNITS[u.type]?.fly && u.type !== 'harvester'
+      .filter(u => u.weapon && !UNITS[u.type]?.fly && !isHarvester(u)
         && (!u.order || u.order.type === 'idle')
         && ['terror_drone', 'hunter', 'flamer', 'cheetah', 'tyrant', 'tesla_trooper'].includes(u.type))
       .sort((a, b) => Math.hypot(a.x - alert.x, a.y - alert.y) - Math.hypot(b.x - alert.x, b.y - alert.y))
@@ -404,7 +425,7 @@ export class Commander {
   escortTeslaCoils() {
     if (this.blue || (this.diff.incomeMul ?? 1) < 0.9 || this.decisionN % 6 !== 0) return;
     const w = this.world, s = this.side;
-    const coils = w.buildingsOf(s).filter(b => b.type === 'tesla');
+    const coils = w.buildingsOf(s).filter(b => isCoilTurret(b));
     if (!coils.length) return;
     const troopers = w.unitsOf(s).filter(u => u.type === 'tesla_trooper');
     if (!troopers.length) return;
@@ -461,12 +482,12 @@ export class Commander {
     if ((this.diff.incomeMul ?? 1) < 0.9 || this.riftRush || this.world.mode?.survival) return;
     if (this.decisionN % 8 !== 0) return;
     const w = this.world, s = this.side;
-    const yards = w.buildingsOf(s).filter(b => b.type === 'yard');
+    const yards = w.buildingsOf(s).filter(b => isCommandHub(b));
     if (yards.length >= 2 || !yards.length) return;
     const mainYard = yards[0];
 
     // 若已有在途 MCV：引导前往目标分矿点并原地展开！
-    const mcv = w.unitsOf(s).find(u => u.type === 'mcv');
+    const mcv = w.unitsOf(s).find(u => isDeployer(u));
     if (mcv) {
       if (!this.expandTarget) this.expandTarget = this.findExpansionSite(mainYard);
       if (!this.expandTarget) return;
@@ -490,7 +511,7 @@ export class Commander {
     }
 
     // 触发扩张条件：主矿周边矿格 < 8 或对局满 3.5 分钟且经济/重工完备
-    const factory = w.buildingsOf(s).find(b => b.type === 'factory');
+    const factory = w.buildingsOf(s).find(b => isVehicleProducer(b));
     if (!factory || factory.queue.length || (w.credits[s] || 0) < 2300) return;
     let homeOre = 0;
     const x0 = Math.max(0, Math.floor(mainYard.x) - 16), x1 = Math.min(w.w - 1, Math.floor(mainYard.x) + 16);
@@ -514,7 +535,7 @@ export class Commander {
     const ping = w.lastTeamPing?.[w.teamOf(s)];
     if (!ping || ping.side === s || ping.id === this._ackedPingId) return;
     if (w.tickCount - ping.tick > 240) return;
-    const squad = w.unitsOf(s).filter(u => u.weapon && u.type !== 'harvester');
+    const squad = w.unitsOf(s).filter(u => u.weapon && !isHarvester(u));
     if (!squad.length) return;
     this._ackedPingId = ping.id;
     const ids = squad.map(u => u.id);
@@ -554,7 +575,7 @@ export class Commander {
     const saveEco = (this.diff.incomeMul ?? 1) >= 0.9;
     for (const th of threats) {
       const doomed = w.unitsOf(s).filter(u => !UNITS[u.type]?.fly
-        && (u.weapon || (saveEco && (u.type === 'harvester' || u.type === 'mcv' || u.type === 'engineer')))
+        && (u.weapon || (saveEco && isEcoVip(u)))
         && Math.hypot(u.x - th.x, u.y - th.y) < th.r);
       if (!doomed.length) continue;
       for (const u of doomed) {
@@ -595,7 +616,7 @@ export class Commander {
     if ((this.diff.incomeMul ?? 1) < 0.9) return;
     if ((this.retreatCd ?? 0) > 0) { this.retreatCd--; return; }
     const w = this.world, s = this.side;
-    const hasRepair = w.buildingsOf(s).some(b => b.type === 'repair' && !b.dead);
+    const hasRepair = w.buildingsOf(s).some(b => isRepairBay(b) && !b.dead);
     if (!hasRepair) return;
     const isAce = (u) => (u.level || 0) >= 2 || !!UNITS[u.type]?.uniqueHero;
     const critical = w.unitsOf(s)
@@ -619,7 +640,7 @@ export class Commander {
     if ((this.harvEvadeCd ?? 0) > 0) this.harvEvadeCd--;
     else {
       const endangered = w.unitsOf(s).find(h =>
-        !h.dead && h.type === 'harvester'
+        !h.dead && isHarvester(h)
         && h.hp <= h.maxHp * 0.58
         && recentlyHit(w, h, 45)
         && !h.order?.reverse
@@ -655,12 +676,12 @@ export class Commander {
       const myBlds = w.buildingsOf(s).filter(b => !b.dead && HIGH_VALUE.has(b.type));
       if (myBlds.length) {
         const saboteurs = w.opponents(s, 'unit').filter(u =>
-          !u.dead && u.type === 'engineer'
+          !u.dead && isEngineer(u)
           && myBlds.some(b => Math.hypot(u.x - b.x, u.y - b.y) <= 11));
         if (saboteurs.length) {
           const eng = saboteurs[0];
           const defenders = w.unitsOf(s)
-            .filter(u => !u.dead && u.weapon && !WEAPONS[u.weapon]?.airOnly && u.type !== 'harvester'
+            .filter(u => !u.dead && u.weapon && !WEAPONS[u.weapon]?.airOnly && !isHarvester(u)
               && !u.order?.reverse
               && Math.hypot(u.x - eng.x, u.y - eng.y) <= 18
               && (u.order?.type !== 'attack' || u.targetId !== eng.id))
@@ -680,7 +701,7 @@ export class Commander {
     if ((this.transportSaveCd ?? 0) > 0) this.transportSaveCd--;
     else {
       const doomed = w.unitsOf(s).find(h => {
-        if (h.dead || h.type !== 'hovercraft' || !(h.cargo?.length > 0)) return false;
+        if (h.dead || !isTransportUnit(h) || !(h.cargo?.length > 0)) return false;
         if (h.hp > h.maxHp * 0.45 || !recentlyHit(w, h, 45)) return false;
         return isNearLandShore(w, h.x, h.y, 2);
       });
@@ -705,7 +726,7 @@ export class Commander {
       u.kind === 'unit' && !u.dead && u.type === 'flamer' && w.hostile(s, u.side));
     if ((this.diff.incomeMul ?? 1) >= 0.85) {
       const ownOccupied = [...w.entities.values()].filter(b =>
-        b.type === 'bunker_civ' && !b.dead && b.side === s && (b.garrison?.length || 0) > 0);
+        isGarrisonBunker(b) && !b.dead && b.side === s && (b.garrison?.length || 0) > 0);
       for (const b of ownOccupied) {
         const nearFlamer = hostileFlamers.find(f => Math.hypot(f.x - b.x, f.y - b.y) <= 5.5);
         const criticalHp = b.hp < b.maxHp * 0.28;
@@ -723,10 +744,10 @@ export class Commander {
 
     // 1) 反制清楼：发现敌方驻军堡垒 → 优先派喷火兵或狙击手集火清楼
     const foeBunkers = [...w.entities.values()].filter(b =>
-      b.type === 'bunker_civ' && !b.dead && w.hostile(s, b.side) && b.garrison?.length > 0);
+      isGarrisonBunker(b) && !b.dead && w.hostile(s, b.side) && b.garrison?.length > 0);
     if (foeBunkers.length) {
       const clearers = myUnits.filter(u =>
-        (u.type === 'flamer' || u.type === 'sniper') && u.order?.type !== 'attack');
+        isGarrisonClearer(u) && u.order?.type !== 'attack');
       if (clearers.length) {
         const tgt = foeBunkers.sort((a, b) => Math.hypot(a.x - base.x, a.y - base.y) - Math.hypot(b.x - base.x, b.y - base.y))[0];
         w.issueCommand(s, { type: 'attack', ids: clearers.slice(0, 3).map(u => u.id), targetId: tgt.id });
@@ -737,7 +758,7 @@ export class Commander {
     const cap = TERRAIN_RULES.garrison.cap;
     const radius = this.personality.garrisonRadius;
     const openBunker = [...w.entities.values()]
-      .filter(b => b.type === 'bunker_civ' && !b.dead
+      .filter(b => isGarrisonBunker(b) && !b.dead
         && (b.side === 'neutral' || w.allied(b.side, s))
         && (b.garrison?.length || 0) < Math.min(cap, 4)
         && b.hp >= b.maxHp * 0.35
@@ -767,7 +788,7 @@ export class Commander {
     const w = this.world, s = this.side;
     const hasWater = w.mapType === 'river' || w.mapType === 'arctic' || (w.bridges || []).some(b => b.broken);
     if (!hasWater) return;
-    const hovers = w.unitsOf(s).filter(u => u.type === 'hovercraft' && !u.dead);
+    const hovers = w.unitsOf(s).filter(u => isTransportUnit(u) && !u.dead);
     if (!hovers.length) { this.amphibState = null; return; }
     const hover = hovers[0];
     const target = this.targetBase();
@@ -804,7 +825,7 @@ export class Commander {
       if (boarders.length) {
         w.issueCommand(s, { type: 'embark', ids: boarders.map(u => u.id), targetId: hover.id });
       } else if (!(hover.cargo?.length) && !hover.path) {
-        const home = w.buildingsOf(s).find(b => b.type === 'yard') || w.buildingsOf(s)[0];
+        const home = w.buildingsOf(s).find(b => isCommandHub(b)) || w.buildingsOf(s)[0];
         if (home && Math.hypot(hover.x - home.x, hover.y - home.y) > 18) {
           w.issueCommand(s, { type: 'move', ids: [hover.id], x: home.x, y: home.y });
         }
@@ -815,7 +836,7 @@ export class Commander {
     // V198: 若渡河途中舱内兵员已清空（如遭遇紧急抢滩保兵），立即解除 crossing 死锁并返航接兵
     if (!hover.cargo?.length) {
       this.amphibState = null;
-      const home = w.buildingsOf(s).find(b => b.type === 'yard') || w.buildingsOf(s)[0];
+      const home = w.buildingsOf(s).find(b => isCommandHub(b)) || w.buildingsOf(s)[0];
       if (home && !hover.path && Math.hypot(hover.x - home.x, hover.y - home.y) > 16) {
         w.issueCommand(s, { type: 'move', ids: [hover.id], x: home.x, y: home.y });
       }
@@ -851,7 +872,7 @@ export class Commander {
       if (!w.issueCommand(s, { type: 'placeNearBase' }) && this.bi > 0) this.bi--;
       return;
     }
-    const yard = w.buildingsOf(s).find(b => b.type === 'yard');
+    const yard = w.buildingsOf(s).find(b => isCommandHub(b));
     if (!yard || yard.queue.length) return;
     const biBefore = this.bi;
     const next = this.nextBuilding();
@@ -868,7 +889,7 @@ export class Commander {
     if (pwr.low) {
       const hasTurret = myBlds.some(b => b.weapon && !b.poweredOff);
       if (!hasTurret) return;
-      const base = myBlds.find(b => b.type === 'yard') || myBlds[0];
+      const base = myBlds.find(b => isCommandHub(b)) || myBlds[0];
       if (!base) return;
       const threatened = w.opponents(s, 'unit').some(u => Math.hypot(u.x - base.x, u.y - base.y) <= 18);
       if (threatened) w.issueCommand(s, { type: 'shedPower' });
@@ -932,7 +953,7 @@ export class Commander {
     const w = this.world, s = this.side;
     const order = item => w.issueCommand(s, { type: 'produce', item });
     if (factory && !factory.queue.length) {
-      if (w.unitsOf(s).filter(u => u.type === 'harvester').length < 2) order('harvester');
+      if (w.unitsOf(s).filter(u => isHarvester(u)).length < 2) order('harvester');
       else if (order(this.armyCounter % 3 === 1 ? 'hunter' : this.blue ? 'cheetah' : 'tyrant')) this.armyCounter++;
     }
     if (!barracks || barracks.queue.length) return;
@@ -945,12 +966,12 @@ export class Commander {
   produceArmy() {
     const w = this.world, s = this.side;
     const buildings = w.buildingsOf(s);
-    const factory = buildings.find(b => b.type === 'factory');
-    const barracks = buildings.find(b => b.type === 'barracks');
+    const factory = buildings.find(b => isVehicleProducer(b));
+    const barracks = buildings.find(b => isInfantryProducer(b));
     const myUnits = w.unitsOf(s);
     if (!w.standardDuel) {
       if (myUnits.filter(unit => unit.weapon).length >= 42) {
-        if (factory && !factory.queue.length && !myUnits.some(unit => unit.type === 'harvester')) {
+        if (factory && !factory.queue.length && !myUnits.some(unit => isHarvester(unit))) {
           w.issueCommand(s, { type: 'produce', item: 'harvester' });
         }
         return;
@@ -961,16 +982,16 @@ export class Commander {
     if (this.savingUlt && (!factory || !UNITS[this.savingUlt] || !w.hasPrereq(s, UNITS[this.savingUlt]))) {
       this.savingUlt = null;
     }
-    const hasRadar = buildings.some(b => b.type === 'radar');
-    const hasNPower = buildings.some(b => b.type === 'npower');
+    const hasRadar = buildings.some(b => isTechCenter(b));
+    const hasNPower = buildings.some(b => isVolatilePowerPlant(b));
     const savingTech = (!hasRadar || !hasNPower) && w.credits[s] < 2500;
     const isEasy = (this.diff.incomeMul ?? 1) < 0.8;
 
     // V198: 补足缺失矿车优先级高于 savingTech / savingUlt，防止矿车被偷后因攒科技或终极单位陷入经济死锁
-    const refs = buildings.filter(b => b.type === 'refinery').length;
-    const queuedHarvs = buildings.filter(b => b.type === 'factory')
+    const refs = buildings.filter(b => isRefinery(b)).length;
+    const queuedHarvs = buildings.filter(b => isVehicleProducer(b))
       .reduce((n, b) => n + (b.queue || []).filter(q => q === 'harvester').length, 0);
-    const harvs = myUnits.filter(u => u.type === 'harvester').length + queuedHarvs;
+    const harvs = myUnits.filter(u => isHarvester(u)).length + queuedHarvs;
     if (factory && refs > 0 && harvs < refs && factory.queue.length < 2) {
       if (w.credits[s] >= UNITS.harvester.cost) {
         w.issueCommand(s, { type: 'produce', item: 'harvester' });
@@ -982,7 +1003,7 @@ export class Commander {
     if (factory && factory.queue.length < 2 && !savingTech) {
       const hasWater = w.mapType === 'river' || w.mapType === 'arctic' || (w.bridges || []).some(b => b.broken);
       const wantHover = !isEasy && hasWater && (this.personality.preferAmphibious || (w.bridges || []).some(b => b.broken) || this.waveNo >= 1)
-        && !myUnits.some(u => u.type === 'hovercraft') && !factory.queue.includes('hovercraft') && w.credits[s] >= 1200;
+        && !myUnits.some(u => isTransportUnit(u)) && !factory.queue.includes('hovercraft') && w.credits[s] >= 1200;
       let item;
       if (wantHover) item = 'hovercraft';
       else {
@@ -1085,7 +1106,7 @@ export class Commander {
 
     const infEvery = isEasy ? 4 : 2;
     if (barracks && barracks.queue.length < 1 && !savingTech && this.decisionN % infEvery === 0) {
-      const foeGarrisoned = [...w.entities.values()].some(b => b.type === 'bunker_civ' && !b.dead && w.hostile(s, b.side) && b.garrison?.length);
+      const foeGarrisoned = [...w.entities.values()].some(b => isGarrisonBunker(b) && !b.dead && w.hostile(s, b.side) && b.garrison?.length);
       const myFlamers = myUnits.filter(u => u.type === 'flamer').length;
       const mySnipers = myUnits.filter(u => u.type === 'sniper').length;
       const docId = w.subFaction?.[s]?.id;
@@ -1116,11 +1137,11 @@ export class Commander {
   neutralOutposts() {
     return [...this.world.entities.values()].filter(entity => {
       if (entity.dead || entity.kind !== 'building') return false;
-      if (entity.type === 'bridge_hut') {
+      if (isBridgeHut(entity)) {
         const br = this.world.bridges?.[entity.bridgeId];
         return !!(br && br.destructible && br.broken);
       }
-      if (entity.type !== 'outpost' && entity.type !== 'derrick' && entity.type !== 'uplink' && entity.type !== 'hospital') return false;
+      if (!isCapturableLandmark(entity)) return false;
       return !this.world.allied(entity.side, this.side) && (entity.side === 'neutral' || entity.hp < entity.maxHp / 2);
     });
   }
@@ -1223,7 +1244,7 @@ export class Commander {
   pickSuperTarget() {
     const w = this.world, s = this.side;
     if ((this.diff.incomeMul ?? 1) < 0.8) return this.targetBase();
-    const foesB = w.opponents(s, 'building').filter(b => b.type !== 'bunker_civ' && b.type !== 'bridge_hut');
+    const foesB = w.opponents(s, 'building').filter(b => !isGarrisonBunker(b) && !isBridgeHut(b));
     const foesU = w.opponents(s, 'unit').filter(u => !UNITS[u.type]?.fly);
     const friends = w.unitsOf(s).concat(w.buildingsOf(s));
     const r = ECON.super.radius + 0.6;
@@ -1269,7 +1290,7 @@ export class Commander {
   // 科技研发：按指挥官性格与难度执行专属科研顺序
   research() {
     const w = this.world, s = this.side;
-    const radar = w.buildingsOf(s).find(b => b.type === 'radar');
+    const radar = w.buildingsOf(s).find(b => isTechCenter(b));
     if (!radar || radar.queue.length) return;
     const owned = w.upgrades[s].owned;
     const order = this.diff.incomeMul > 1.2
@@ -1301,7 +1322,7 @@ export class Commander {
         if (w.tickCount - this.lastWaveTick < 900) return;
       } else if (!extraWave || !this.waveNo || this.waveCd <= extraWave.gap || w.tickCount - this.lastWaveTick < extraWave.gap) return;
     }
-    const army = w.unitsOf(s).filter(u => u.weapon && u.type !== 'falcon' && u.type !== 'hovercraft' && !u.path
+    const army = w.unitsOf(s).filter(u => u.weapon && !isRiftHero(u) && !isTransportUnit(u) && !u.path
       && u.order?.type !== 'attackmove' && u.order?.type !== 'attack'
       && u.order?.type !== 'garrison' && u.order?.type !== 'embark'
       && u.order?.type !== 'hold' && u.order?.type !== 'guard');
@@ -1334,7 +1355,7 @@ export class Commander {
     const w = this.world, s = this.side;
     const myBlds = w.buildingsOf(s);
     if (!myBlds.length) return;
-    const keyHubs = myBlds.filter(b => b.type === 'yard' || b.type === 'refinery');
+    const keyHubs = myBlds.filter(b => isCommandHub(b) || isRefinery(b));
     const hubs = keyHubs.length ? keyHubs : [myBlds[0]];
 
     let threat = null;
@@ -1370,9 +1391,9 @@ export class Commander {
     }
     if (!threat) return;
 
-    const coils = myBlds.filter(b => b.type === 'tesla');
+    const coils = myBlds.filter(b => isCoilTurret(b));
     const defenders = w.unitsOf(s).filter(u => {
-      if (!u.weapon || u.type === 'harvester' || u.type === 'hovercraft') return false;
+      if (!u.weapon || isHarvester(u) || isTransportUnit(u)) return false;
       if (u.order?.reverse || u.order?.type === 'garrison' || u.order?.type === 'embark') return false;
       // 保护正在为磁暴线圈超频供电的磁暴步兵不被拉走
       if (u.type === 'tesla_trooper' && coils.some(c => Math.hypot(u.x - c.x, u.y - c.y) <= 3.0)) return false;
@@ -1392,7 +1413,7 @@ export class Commander {
     const w = this.world, s = this.side;
     const myBlds = w.buildingsOf(s);
     if (!myBlds.length) return;
-    const keyHubs = myBlds.filter(b => b.type === 'yard' || b.type === 'refinery' || b.type === 'npower');
+    const keyHubs = myBlds.filter(b => isCommandHub(b) || isRefinery(b) || isVolatilePowerPlant(b));
     const hubs = keyHubs.length ? keyHubs : [myBlds[0]];
     const airFoe = pickPriorityAirThreat(w, s, hubs, 22);
     if (!airFoe) return;
@@ -1407,7 +1428,7 @@ export class Commander {
     }
     const mobileAA = w.unitsOf(s)
       .filter(u => !u.dead && u.weapon && canTargetLayer(WEAPONS[u.weapon], true)
-        && u.type !== 'harvester' && u.type !== 'hovercraft' && !u.order?.reverse
+        && !isHarvester(u) && !isTransportUnit(u) && !u.order?.reverse
         && (u.targetId !== airFoe.id)
         && ((!u.order || u.order.type === 'idle' || u.order.type === 'attackmove') || Math.hypot(u.x - airFoe.x, u.y - airFoe.y) <= 18))
       .sort((a, b) => Math.hypot(a.x - airFoe.x, a.y - airFoe.y) - Math.hypot(b.x - airFoe.x, b.y - airFoe.y) || (a.id - b.id))

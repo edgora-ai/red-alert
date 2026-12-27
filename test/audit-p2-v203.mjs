@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { canOverchargeTarget } from '../src/data/entityTraits.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { createMatch } from '../src/sim/match.js';
 import { createLockstepController } from '../src/sim/lockstep.js';
@@ -135,5 +136,8 @@ test('V203-3: 锁步 deferInitialFlush 消除 Turn-2 同步竞态，P2P 支持 s
   assert.ok(mainSrc.includes('hoverHudIds: null, hoverCoordBeacon: null, hoverHeroSkill: false, aimCursor: false'));
   assert.ok(mainSrc.includes('deferInitialFlush: true') && mainSrc.includes('pendingLanTurns'));
   const inputSrc = fs.readFileSync(new URL('../src/render/input.js', import.meta.url), 'utf8');
-  assert.ok(inputSrc.includes("target.type === 'prism_tower'") && inputSrc.includes("u.type === 'tesla_trooper'"));
+  assert.ok(inputSrc.includes('canOverchargeTarget'), 'input.js delegates overcharge check to capability layer');
+  assert.equal(canOverchargeTarget({ kind: 'unit', type: 'vanguard' }, { kind: 'building', type: 'prism_tower' }), true);
+  assert.equal(canOverchargeTarget({ kind: 'unit', type: 'tesla_trooper' }, { kind: 'building', type: 'tesla' }), true);
+  assert.equal(canOverchargeTarget({ kind: 'unit', type: 'rifle' }, { kind: 'building', type: 'tesla' }), false);
 });

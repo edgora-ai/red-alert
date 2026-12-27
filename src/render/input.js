@@ -11,6 +11,19 @@ import { classifyUnitVoice, pickGroupVoiceClass } from '../voiceCatalog.js';
 import { DEFAULT_KEYBINDS, resolveKeyAction } from '../keybinds.js';
 import { resolveSmartIntent } from './tacticalUx.js';
 import { isEn } from '../i18n.js';
+import {
+  RED_ALERT_CAPABILITIES,
+  isHarvester,
+  isCommandHub,
+  isDeployer,
+  isEngineer,
+  isGarrisonBunker,
+  isVehicleProducer,
+  isRefinery,
+  canOverchargeTarget,
+  isTransportUnit,
+  isGarrisonClearer,
+} from '../data/entityTraits.js';
 
 // V121: 空间聚类去重警报热点（最新优先，合并 10 格内同一战区重复告警，最多保留 5 个独立热点供空格快速巡检）
 export function collectDistinctAlerts(alerts, pred = () => true, mergeDist = 10, maxSpots = 5) {
@@ -25,9 +38,12 @@ export function collectDistinctAlerts(alerts, pred = () => true, mergeDist = 10,
   return spots;
 }
 
-export const DEFENSE_TURRET_TYPES = new Set(['laser', 'prism_tower', 'tesla', 'railgun', 'sam']);
-export const STRATEGIC_LANDMARK_TYPES = new Set(['derrick', 'uplink', 'hospital', 'bridge_hut', 'outpost']);
-export const HERO_FLAGSHIP_TYPES = new Set(['vanguard', 'volkov', 'titan', 'apoc', 'kirov', 'carrier']);
+export const DEFENSE_TURRET_TYPES = new Set(RED_ALERT_CAPABILITIES.typesWithRole('defense_turret', 'building'));
+export const STRATEGIC_LANDMARK_TYPES = new Set([
+  ...RED_ALERT_CAPABILITIES.typesWithRole('capturable_landmark', 'building'),
+  ...RED_ALERT_CAPABILITIES.typesWithRole('bridge_hut', 'building'),
+]);
+export const HERO_FLAGSHIP_TYPES = new Set(RED_ALERT_CAPABILITIES.typesWithRole('hero_ult', 'unit'));
 export const APEX_STRIKE_TYPES = new Set(['vanguard', 'volkov', 'titan', 'apoc', 'kirov', 'carrier', 'prism', 'mirage', 'aurora', 'longsword', 'gunship']);
 
 export class Input {
@@ -156,7 +172,7 @@ export class Input {
   minimapQuickAttackMove(wx, wy, queued = false, matchSpeed = false) {
     const w = this.world;
     if (!w || w.observing || w.replaying || w.winner) return false;
-    const combatUnits = this.selectedUnits().filter(u => u.type !== 'harvester');
+    const combatUnits = this.selectedUnits().filter(u => !isHarvester(u));
     if (!combatUnits.length) return false;
     const ids = combatUnits.map(u => u.id);
     w.issueCommand(w.localSide, { type: 'attackmove', ids, x: wx, y: wy, queued: !!queued, matchSpeed: !!matchSpeed });
@@ -171,7 +187,7 @@ export class Input {
     if (!w || w.observing || w.replaying || w.winner) return [];
     const me = w.localSide;
     const wounded = w.unitsOf(me)
-      .filter(u => !u.dead && u.type !== 'harvester' && u.type !== 'mcv' && u.hp < u.maxHp * 0.55)
+      .filter(u => !u.dead && !isHarvester(u) && !isDeployer(u) && u.hp < u.maxHp * 0.55)
       .sort((a, b) => {
         const va = (UNITS[a.type]?.uniqueHero || (a.level || 0) >= 2) ? 0 : 1;
         const vb = (UNITS[b.type]?.uniqueHero || (b.level || 0) >= 2) ? 0 : 1;
@@ -210,7 +226,7 @@ export class Input {
     if (!w || w.observing || w.replaying || w.winner) return [];
     const me = w.localSide;
     const all = w.unitsOf(me)
-      .filter(u => !u.dead && u.type === 'harvester')
+      .filter(u => !u.dead && isHarvester(u))
       .sort((a, b) => a.id - b.id);
     if (!all.length) return [];
     const isHit = (h) => (h.flash || 0) > 0 || (Number.isFinite(h.lastHitTick) && (w.tickCount - h.lastHitTick) <= 80);
@@ -442,8 +458,8 @@ export class Input {
     const w = this.world;
     if (!w || w.observing || w.replaying || w.winner) return null;
     const me = w.localSide;
-    const yards = w.buildingsOf(me).filter(b => !b.dead && b.type === 'yard').sort((a, b) => a.id - b.id);
-    const mcvs = w.unitsOf(me).filter(u => !u.dead && u.type === 'mcv').sort((a, b) => a.id - b.id);
+    const yards = w.buildingsOf(me).filter(b => !b.dead && isCommandHub(b)).sort((a, b) => a.id - b.id);
+    const mcvs = w.unitsOf(me).filter(u => !u.dead && isDeployer(u)).sort((a, b) => a.id - b.id);
     const all = [...yards, ...mcvs];
     if (!all.length) return null;
     this.clearTabPool?.();
@@ -483,7 +499,7 @@ export class Input {
     const w = this.world;
     if (!w || w.observing || w.replaying || w.winner) return null;
     const damaged = w.buildingsOf(w.localSide)
-      .filter(b => !b.dead && b.maxHp > 0 && b.hp < b.maxHp - 0.5 && b.type !== 'bunker_civ')
+      .filter(b => !b.dead && b.maxHp > 0 && b.hp < b.maxHp - 0.5 && !isGarrisonBunker(b))
       .sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || (a.id - b.id));
     if (!damaged.length) return null;
     const curSingle = this.game.selection.size === 1 ? [...this.game.selection][0] : null;
@@ -769,7 +785,7 @@ export class Input {
       }
       // R 巡逻模式：左键定第二点（Shift=排队追加）
       if (this.patrolMode) {
-        const ids = this.selectedUnits().filter(u => u.type !== 'harvester').map(u => u.id);
+        const ids = this.selectedUnits().filter(u => !isHarvester(u)).map(u => u.id);
         if (ids.length) {
           w.issueCommand(me, { type: 'patrol', ids, x: t.x, y: t.y, queued: e.shiftKey });
           this.game.markers.push({ x: t.x, y: t.y, type: 'patrol', ttl: 30, max: 30 });
@@ -958,7 +974,7 @@ export class Input {
             y: followUnit ? followUnit.y : wy,
             attackMove: isAssault,
             followId: followUnit ? followUnit.id : null,
-            oreRally: isOreRally && b.type === 'factory',
+            oreRally: isOreRally && isVehicleProducer(b),
           });
           set++;
         }
@@ -975,8 +991,8 @@ export class Input {
     const target = this.pickAt(wx, wy);
 
     // 巡逻模式：右键定第二点
-    if (this.patrolMode && units.some(u => u.type !== 'harvester')) {
-      const cids = units.filter(u => u.type !== 'harvester').map(u => u.id);
+    if (this.patrolMode && units.some(u => !isHarvester(u))) {
+      const cids = units.filter(u => !isHarvester(u)).map(u => u.id);
       w.issueCommand(me, { type: 'patrol', ids: cids, x: wx, y: wy, queued });
       this.game.markers.push({ x: wx, y: wy, type: 'patrol', ttl: 30, max: 30 });
       if (!queued) { this.patrolMode = false; this.updateCursorState(); }
@@ -1018,11 +1034,8 @@ export class Input {
     }
 
     // V74+V203 英雄/磁暴步兵右键友方激光塔/光棱塔/磁暴线圈 → 自动靠拢进入超频充能范围（凌霄→激光塔/光棱塔；沃尔科夫/磁暴步兵→磁暴线圈）
-    if (target && target.kind === 'building' && w.allied(me, target.side)
-      && (target.type === 'laser' || target.type === 'prism_tower' || target.type === 'tesla')) {
-      const heroIds = units.filter(u => target.type === 'tesla'
-        ? (u.type === 'volkov' || u.type === 'tesla_trooper')
-        : u.type === 'vanguard').map(u => u.id);
+    if (target && target.kind === 'building' && w.allied(me, target.side)) {
+      const heroIds = units.filter(u => canOverchargeTarget(u, target)).map(u => u.id);
       if (heroIds.length) {
         w.issueCommand(me, { type: 'move', ids: heroIds, x: target.x, y: target.y, queued });
         const others = ids.filter(id => !heroIds.includes(id));
@@ -1034,8 +1047,8 @@ export class Input {
     }
 
     // V133 矿车右键己方在线精炼厂 → 立即返厂卸矿变现（无视 50% 载矿阈值）
-    if (target && target.kind === 'building' && !target.dead && target.side === me && !target.poweredOff && BUILDINGS[target.type]?.refinery) {
-      const loadedHarvs = units.filter(u => u.type === 'harvester' && (u.load || 0) > 0).map(u => u.id);
+    if (target && target.kind === 'building' && !target.dead && target.side === me && !target.poweredOff && isRefinery(target)) {
+      const loadedHarvs = units.filter(u => isHarvester(u) && (u.load || 0) > 0).map(u => u.id);
       if (loadedHarvs.length) {
         w.issueCommand(me, { type: 'returnOre', ids: loadedHarvs, refineryId: target.id });
         const others = ids.filter(id => !loadedHarvs.includes(id));
@@ -1119,10 +1132,10 @@ export class Input {
     // 2) 选中工程师右键断桥 → 自动奔赴最近桥头「桥梁维修小屋」重建通车
     const br = bridgeAt(w, wx, wy, 0.5);
     if (br && br.destructible) {
-      const engIds = units.filter(u => u.type === 'engineer').map(u => u.id);
+      const engIds = units.filter(u => isEngineer(u)).map(u => u.id);
       if (br.broken && engIds.length && br.hutIds?.length) {
         const huts = br.hutIds.map(id => w.entities.get(id)).filter(h => h && !h.dead);
-        const lead = units.find(u => u.type === 'engineer');
+        const lead = units.find(u => isEngineer(u));
         const bestHut = huts.sort((a, b) => Math.hypot(a.x - lead.x, a.y - lead.y) - Math.hypot(b.x - lead.x, b.y - lead.y))[0];
         if (bestHut) {
           w.issueCommand(me, { type: 'capture', ids: engIds, targetId: bestHut.id, queued });
@@ -1138,9 +1151,9 @@ export class Input {
       }
     }
     const tile = w.tileAt(Math.floor(wx), Math.floor(wy));
-    if (tile === T.ORE && units.some(u => u.type === 'harvester')) {
+    if (tile === T.ORE && units.some(u => isHarvester(u))) {
       // 点到矿区：矿车去采矿并记住分矿坐标，其余选中单位移动到同一点（经典红警行为）
-      const harvIds = units.filter(u => u.type === 'harvester').map(u => u.id);
+      const harvIds = units.filter(u => isHarvester(u)).map(u => u.id);
       const otherIds = ids.filter(id => !harvIds.includes(id));
       w.issueCommand(me, { type: 'harvest', ids: harvIds, x: wx, y: wy, queued });
       if (otherIds.length) w.issueCommand(me, { type: 'move', ids: otherIds, x: wx, y: wy, queued });
@@ -1201,7 +1214,7 @@ export class Input {
       if (units.length && (dragDist >= 1.6 || pxDist >= 22)) {
         const mode = (e.ctrlKey || e.metaKey || this.rightDrag.mode === 'attackmove') ? 'attackmove' : 'move';
         const arc = !!(e.altKey || this.rightDrag.arc);
-        const filtered = mode === 'attackmove' ? units.filter(u => u.type !== 'harvester') : units;
+        const filtered = mode === 'attackmove' ? units.filter(u => !isHarvester(u)) : units;
         const plan = computeFormationSlots(filtered, this.rightDrag.x0, this.rightDrag.y0, t.x, t.y, this.world, { arc });
         this.game.formationDrag = {
           x0: this.rightDrag.x0, y0: this.rightDrag.y0,
@@ -1537,7 +1550,7 @@ export class Input {
     const world = this.world;
     if (!world.spectating && !world.allied(world.localSide, side)) return;
     const buildings = world.buildingsOf(side);
-    const target = buildings.find(building => building.type === 'yard') ?? buildings[0] ?? world.unitsOf(side)[0];
+    const target = buildings.find(building => isCommandHub(building)) ?? buildings[0] ?? world.unitsOf(side)[0];
     if (!target) return;
     this.cam.x = target.x; this.cam.y = target.y;
     this.game.userCam = true;
@@ -1932,7 +1945,7 @@ export class Input {
             this.updateCursorState();
             return;
           case 'patrol':
-            if (this.selectedUnits().some(u => u.type !== 'harvester')) {
+            if (this.selectedUnits().some(u => !isHarvester(u))) {
               this.clearAimModes();
               this.patrolMode = true;
               this.updateCursorState();
@@ -1998,7 +2011,7 @@ export class Input {
             const selBlds = this.selectedBuildings().filter(b => !BUILDINGS[b.type]?.neutral);
             if (selBlds.length === 1) {
               const b = selBlds[0];
-              const isLastYard = b.type === 'yard' && w.buildingsOf(w.localSide).filter(x => x.type === 'yard').length <= 1;
+              const isLastYard = isCommandHub(b) && w.buildingsOf(w.localSide).filter(x => isCommandHub(x)).length <= 1;
               if (isLastYard) {
                 const now = performance.now();
                 if (this._yardSellConfirmId !== b.id || now - (this._yardSellConfirmT || 0) >= 2500) {
@@ -2014,7 +2027,7 @@ export class Input {
               w.issueCommand(w.localSide, { type: 'sell', id: b.id });
               this.game.selection.delete(b.id);
             } else if (selBlds.length > 1) {
-              const bulk = selBlds.filter(b => b.type !== 'yard');
+              const bulk = selBlds.filter(b => !isCommandHub(b));
               if (bulk.length) {
                 w.issueCommand(w.localSide, { type: 'sell', ids: bulk.map(b => b.id) });
                 for (const b of bulk) this.game.selection.delete(b.id);
@@ -2079,7 +2092,7 @@ export class Input {
           else if (!w.observing && !w.replaying && w.sides[w.localSide]?.placing) w.issueCommand(w.localSide, { type: 'placeNearBase' });
           break;
         case 'i': { // 选中空闲采矿车
-          const harvs = w.unitsOf(w.localSide).filter(u => u.type === 'harvester' && u.harvest?.state === 'idle' && !u.path);
+          const harvs = w.unitsOf(w.localSide).filter(u => isHarvester(u) && u.harvest?.state === 'idle' && !u.path);
           if (harvs.length) {
             this.clearTabPool();
             if (e.shiftKey) harvs.forEach(u => this.game.selection.add(u.id));
@@ -2342,7 +2355,7 @@ export class Input {
       if (UNITS[u.type]?.uniqueHero) return 0;
       if (HERO_SKILLS[u.type]) return 1;
       if (UNIT_SKILLS.siege.units.includes(u.type)) return 2;
-      if (u.type === 'engineer' || u.type === 'hovercraft' || u.type === 'sniper' || u.type === 'flamer') return 3;
+      if (isEngineer(u) || isTransportUnit(u) || isGarrisonClearer(u)) return 3;
       if (!UNITS[u.type]?.inf) return 4;
       return 5;
     };
@@ -2391,7 +2404,7 @@ export class Input {
     const PRIO = { factory: 0, barracks: 1, yard: 2, radar: 3 };
     const TAB_OF = { factory: 'vehicles', barracks: 'infantry', yard: 'buildings', radar: 'tech' };
     const idle = w.buildingsOf(me)
-      .filter(b => !b.dead && !b.poweredOff && Object.hasOwn(PRIO, b.type) && !(b.queue?.length > 0) && !(b.type === 'yard' && w.sides[me]?.placing))
+      .filter(b => !b.dead && !b.poweredOff && Object.hasOwn(PRIO, b.type) && !(b.queue?.length > 0) && !(isCommandHub(b) && w.sides[me]?.placing))
       .sort((a, b) => PRIO[a.type] - PRIO[b.type] || a.id - b.id);
     if (!idle.length) {
       w.messages.push({

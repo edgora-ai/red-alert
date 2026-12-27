@@ -38,6 +38,23 @@ import {
 import { initEnvironment, tickEnvironment, spawnSalvageWreck, igniteForestAround } from './environment.js';
 import { initChronicle, recordChronicle, onUnitPromoted, onComradeFallen, checkMiracleSurvivor, onCombatKillBond } from './chronicle.js';
 import { pickGroupVoiceClass } from '../voiceCatalog.js';
+import {
+  isHarvester,
+  isCommandHub,
+  isDeployer,
+  isRefinery,
+  isUnitProducer,
+  isVehicleProducer,
+  isTechCenter,
+  isRepairBay,
+  isVolatilePowerPlant,
+  isFieldHospital,
+  isTechUplink,
+  isOilDerrick,
+  isIncomeLandmark,
+  isRiftHero,
+  isCrashHazardUnit,
+} from '../data/entityTraits.js';
 
 // 重型履带/机甲载具：行进中可直接碾压敌方步兵
 const CRUSH_UNITS = new Set(['cheetah', 'tyrant', 'apoc', 'titan', 'harvester']);
@@ -232,9 +249,9 @@ export class World {
     if (this.stats[side]) this.stats[side].built++;
     if (this.tickCount > 0 && this.sides?.[side]) {
       if (type === 'yard') {
-        if (this.buildingsOf(side).filter(x => x.type === 'yard').length >= 2) this.recordBuildMilestone(side, 'expansion', 'building');
+        if (this.buildingsOf(side).filter(x => isCommandHub(x)).length >= 2) this.recordBuildMilestone(side, 'expansion', 'building');
       } else if (type === 'refinery') {
-        const refs = this.buildingsOf(side).filter(x => x.type === 'refinery').length;
+        const refs = this.buildingsOf(side).filter(x => isRefinery(x)).length;
         if (refs >= 2) this.recordBuildMilestone(side, 'refinery2', 'building');
       } else if (['barracks', 'factory', 'radar', 'npower', 'prism_tower', 'tesla'].includes(type)) {
         this.recordBuildMilestone(side, type, 'building');
@@ -246,7 +263,7 @@ export class World {
   // 击杀奖励：来源单位积攒经验并晋升（火力 +15%/级，耐久 +20%/级）
   addXp(u, gain) {
     if (!u || u.dead || u.kind !== 'unit' || !u.weapon) return;
-    if (u.type === 'harvester' || u.type === 'mcv') return;
+    if (isHarvester(u) || isDeployer(u)) return;
     u.xp += Math.round(gain * (this.xpBonusMul?.[u.side] || 1));
     const prevLevel = u.level;
     while (u.level < VET.thresholds.length && u.xp >= VET.thresholds[u.level]) {
@@ -273,7 +290,7 @@ export class World {
   onDamaged(target, src) {
     if (src && this.allied(src.side, target.side)) return;
     target.lastHitTick = this.tickCount;
-    if (target.kind === 'unit' && target.type === 'harvester' && src && !target.dead) {
+    if (target.kind === 'unit' && isHarvester(target) && src && !target.dead) {
       if ((target.fleeCd ?? 0) <= this.tickCount) {
         target.fleeCd = this.tickCount + 60;
         let best = null, bestD = Infinity, fallback = null, fallbackD = Infinity;
@@ -336,7 +353,7 @@ export class World {
     }
     this.entities.delete(e.id);
     const fly = e.kind === 'unit' && UNITS[e.type]?.fly;
-    const isNuke = e.kind === 'building' && e.type === 'npower'; // 核电站殉爆：核爆级特效
+    const isNuke = e.kind === 'building' && isVolatilePowerPlant(e); // 核电站殉爆：核爆级特效
     const heavy = e.kind === 'unit' && !fly && !UNITS[e.type]?.inf
       && ['cheetah', 'tyrant', 'titan', 'apoc', 'prism', 'aurora', 'mlrs', 'longsword'].includes(e.type);
     const r = e.kind === 'building' ? Math.max(e.w, e.h) * (isNuke ? 1.5 : 0.8) : fly ? 1.1 : 0.6;
@@ -346,7 +363,7 @@ export class World {
       bw: e.kind === 'building' ? e.w : 0, bh: e.kind === 'building' ? e.h : 0,
     });
     const isEpic = (e.kind === 'unit' && ['titan', 'apoc', 'kirov', 'carrier', 'prism'].includes(e.type))
-      || (e.kind === 'building' && (e.type === 'yard' || e.type === 'npower'));
+      || (e.kind === 'building' && (isCommandHub(e) || isVolatilePowerPlant(e)));
     const isHvKill = (e.kind === 'unit' && ((e.level || 0) >= 2 || ['vanguard', 'volkov', 'falcon', 'titan', 'apoc', 'kirov', 'gunship', 'carrier', 'mcv'].includes(e.type)))
       || (e.kind === 'building' && ['yard', 'factory', 'radar', 'npower'].includes(e.type));
     if (isHvKill) {
@@ -373,7 +390,7 @@ export class World {
       if (heavy) this.fx.push({ type: 'turretPop', x: e.x, y: e.y, side: e.side, unitType: e.type, ttl: 58, max: 58 });
     }
     onComradeFallen(this, e);
-    if (e.type === 'kirov') {
+    if (isCrashHazardUnit(e)) {
       this.fx.push({ type: 'kirovCrash', x: e.x, y: e.y, r: UNIT_SKILLS.kirov.crashRadius, ttl: 34, max: 34 });
       splashDamage(this, e.x, e.y, { dmg: UNIT_SKILLS.kirov.crashDmg, dtype: 'shell', splash: UNIT_SKILLS.kirov.crashRadius }, { side: e.side, dead: false, id: -1 }, e.side);
     } else if (fly && e.type !== 'drone') {
@@ -635,7 +652,7 @@ export class World {
   }
 
   discardProduction(building) {
-    if (building.type === 'yard' && this.sides[building.side].placing === building.queue[0]) {
+    if (isCommandHub(building) && this.sides[building.side].placing === building.queue[0]) {
       this.sides[building.side].placing = null;
     }
     building.queue.length = 0;
@@ -736,7 +753,7 @@ export class World {
     const item = this.sides[side].placing;
     if (!item || this.winner) return false;
     const buildings = this.buildingsOf(side);
-    const yards = buildings.filter(b => b.type === 'yard');
+    const yards = buildings.filter(b => isCommandHub(b));
     const def = BUILDINGS[item];
     const isRefinery = !!def?.refinery;
     const isDefense = !!def?.defense;
@@ -807,7 +824,7 @@ export class World {
   }
 
   defaultRally(building) {
-    if (this.rift && (building.type === 'barracks' || building.type === 'factory')) {
+    if (this.rift && isUnitProducer(building)) {
       return { ...this.rift.sites[this.rift.index], followRift: true };
     }
     if (!BUILDINGS[building.type].produces) return null;
@@ -892,7 +909,7 @@ export class World {
       for (const id of ids) {
         const u = this.entities.get(id);
         if (!u || u.kind !== 'unit' || u.side !== side || u.dead) continue;
-        if (u.type === 'harvester' && mode === 'attackmove') continue;
+        if (isHarvester(u) && mode === 'attackmove') continue;
         if (u.speed > 0 && u.speed < slowest) slowest = u.speed;
       }
       if (Number.isFinite(slowest)) convoySpeed = slowest;
@@ -900,12 +917,12 @@ export class World {
     ids.forEach((id, i) => {
       const u = this.entities.get(id);
       if (!u || u.kind !== 'unit' || u.side !== side || u.dead) return;
-      if (u.type === 'harvester' && mode === 'attackmove') return; // 采矿车不理会攻击移动，继续干活
+      if (isHarvester(u) && mode === 'attackmove') return; // 采矿车不理会攻击移动，继续干活
       const order = convoySpeed > 0
         ? { type: mode, x: x + offs[i].x, y: y + offs[i].y, convoySpeed }
         : { type: mode, x: x + offs[i].x, y: y + offs[i].y };
       if (queued && u.order && u.order.type !== 'idle') { this.queueOrder(u, order); return; }
-      if (u.type === 'harvester' && mode === 'move') u.harvest = { state: 'idle', timer: 0 }; // 手动打断采矿
+      if (isHarvester(u) && mode === 'move') u.harvest = { state: 'idle', timer: 0 }; // 手动打断采矿
       if (u.sieged) u.sieged = false; // 移动/攻击移动自动收起架设支架，手感丝滑不卡壳
       u.oq = []; // 新指令清空旧队列（Shift 追加走 queued 分支）
       u.order = order;
@@ -922,7 +939,7 @@ export class World {
     for (const id of ids || []) {
       const u = this.entities.get(id);
       if (!u || u.kind !== 'unit' || u.side !== side || u.dead) continue;
-      if (orderType === 'attackmove' && u.type === 'harvester') continue;
+      if (orderType === 'attackmove' && isHarvester(u)) continue;
       units.push(u);
     }
     if (!units.length) return false;
@@ -968,7 +985,7 @@ export class World {
     if (!oq || !oq.length) return false;
     const nx = oq.shift();
     if (nx.type === 'move' || nx.type === 'attackmove') {
-      if (u.type === 'harvester' && nx.type === 'attackmove') return this.popQueued(u);
+      if (isHarvester(u) && nx.type === 'attackmove') return this.popQueued(u);
       u.order = nx; u.targetId = nx.targetId ?? null;
       this.setPath(u, nx.x, nx.y, nx.type === 'move');
       return true;
@@ -1047,7 +1064,7 @@ export class World {
     for (const id of ids) {
       const u = this.entities.get(id);
       if (!u || u.kind !== 'unit' || u.side !== side || u.dead) continue;
-      if (u.type === 'harvester') continue;
+      if (isHarvester(u)) continue;
       const order = { type: 'patrol', x1: u.x, y1: u.y, x2: x, y2: y, leg: 1 };
       if (queued && u.order && u.order.type !== 'idle') { this.queueOrder(u, order); continue; }
       if (u.sieged) u.sieged = false;
@@ -1141,7 +1158,7 @@ export class World {
     let missingRef = false;
     for (const id of ids || []) {
       const u = this.entities.get(id);
-      if (!u || u.dead || u.kind !== 'unit' || u.side !== side || u.type !== 'harvester') continue;
+      if (!u || u.dead || u.kind !== 'unit' || u.side !== side || !isHarvester(u)) continue;
       if (!((u.load || 0) > 0)) continue;
       const ref = validFixed || findRefinery(this, u);
       if (!ref) { missingRef = true; continue; }
@@ -1308,7 +1325,7 @@ export class World {
     const hasPoint = Number.isFinite(x) && Number.isFinite(y);
     for (const id of ids) {
       const u = this.entities.get(id);
-      if (!u || u.type !== 'harvester' || u.side !== side || u.dead) continue;
+      if (!u || !isHarvester(u) || u.side !== side || u.dead) continue;
       if (queued && u.order && u.order.type !== 'idle' && u.order.type !== 'harvest') {
         this.queueOrder(u, hasPoint ? { type: 'harvest', x, y } : { type: 'harvest' });
         continue;
@@ -1452,13 +1469,13 @@ export class World {
         evacuateGarrison(this, side, u, false);
         continue;
       }
-      if (u.kind === 'building' && (u.type === 'barracks' || u.type === 'factory')) {
+      if (u.kind === 'building' && isUnitProducer(u)) {
         this.cmdToggleLoop(side, [u.id]);
         continue;
       }
       // V111 经典红警：建造厂按 [D] 重新打包为机动基地车（MCV），保留血量比例并退还排产/待放费用！
-      if (u.kind === 'building' && u.type === 'yard') {
-        const yards = this.buildingsOf(side).filter(b => b.type === 'yard');
+      if (u.kind === 'building' && isCommandHub(u)) {
+        const yards = this.buildingsOf(side).filter(b => isCommandHub(b));
         if (this.rift && yards.length <= 1) {
           if (side === this.humanSide) {
             this.messages.push({ side, text: '星核模式需保留至少一座建造厂用于白隼复活', ttl: 90 });
@@ -1524,7 +1541,7 @@ export class World {
         continue;
       }
       // V133 采矿车载矿时按 [D] 立即中断采矿奔赴最近在线精炼厂卸矿变现
-      if (u.kind === 'unit' && u.type === 'harvester' && (u.load || 0) > 0) {
+      if (u.kind === 'unit' && isHarvester(u) && (u.load || 0) > 0) {
         this.cmdReturnOre(side, [u.id]);
         continue;
       }
@@ -1599,7 +1616,7 @@ export class World {
       u.oq = []; // 停止=清空队列
       u.order = { type: 'idle' };
       u.path = null; u.targetId = null;
-      if (u.type === 'harvester') u.order = { type: 'harvest' };
+      if (isHarvester(u)) u.order = { type: 'harvest' };
     }
   }
 
@@ -1671,7 +1688,7 @@ export class World {
     for (const id of ids || []) {
       const b = this.entities.get(id);
       if (!b || b.kind !== 'building' || b.side !== side || b.dead) continue;
-      if (b.type !== 'barracks' && b.type !== 'factory') continue;
+      if (!isUnitProducer(b)) continue;
       b.repeatLoop = !b.repeatLoop;
       if (!any) { turnedOn = b.repeatLoop; firstName = BUILDINGS[b.type].name; }
       any = true;
@@ -1695,7 +1712,7 @@ export class World {
     for (const id of ids || []) {
       const b = this.entities.get(id);
       if (!b || b.kind !== 'building' || b.side !== side || b.dead) continue;
-      if (b.type === 'yard' || (BUILDINGS[b.type]?.power || 0) >= 0) continue; // 建造厂与发电设施不可断电待机
+      if (isCommandHub(b) || (BUILDINGS[b.type]?.power || 0) >= 0) continue; // 建造厂与发电设施不可断电待机
       eligible.push(b);
     }
     if (!eligible.length) return false;
@@ -1761,15 +1778,15 @@ export class World {
         return false;
       }
       const shedRank = b => {
-        if (b.type === 'repair') return 0;
-        if ((b.type === 'barracks' || b.type === 'factory') && !(b.queue?.length)) return 1;
-        if (b.type === 'radar') return 2;
-        if (b.type === 'barracks' || b.type === 'factory') return 3;
-        if (b.type === 'refinery') return 9;
+        if (isRepairBay(b)) return 0;
+        if (isUnitProducer(b) && !(b.queue?.length)) return 1;
+        if (isTechCenter(b)) return 2;
+        if (isUnitProducer(b)) return 3;
+        if (isRefinery(b)) return 9;
         return 4;
       };
       const candidates = myBlds
-        .filter(b => !b.poweredOff && b.type !== 'yard' && !b.weapon && (BUILDINGS[b.type]?.power || 0) < 0)
+        .filter(b => !b.poweredOff && !isCommandHub(b) && !b.weapon && (BUILDINGS[b.type]?.power || 0) < 0)
         .sort((a, b) => shedRank(a) - shedRank(b) || a.id - b.id);
       if (!candidates.length) {
         if (side === this.humanSide) {
@@ -1778,16 +1795,16 @@ export class World {
         }
         return false;
       }
-      let activeRefs = myBlds.filter(b => b.type === 'refinery' && !b.poweredOff).length;
+      let activeRefs = myBlds.filter(b => isRefinery(b) && !b.poweredOff).length;
       let saved = 0;
       let count = 0;
       let anchor = null;
       for (const b of candidates) {
         const gain = -(BUILDINGS[b.type]?.power || 0);
         // V198: 唯一精炼厂绝不白白断电拖垮经济——仅当关停它确实能填平缺电恢复防御塔时才允许减载
-        if (b.type === 'refinery' && activeRefs <= 1 && (saved + gain < deficit)) continue;
+        if (isRefinery(b) && activeRefs <= 1 && (saved + gain < deficit)) continue;
         b.poweredOff = true;
-        if (b.type === 'refinery') activeRefs--;
+        if (isRefinery(b)) activeRefs--;
         saved += gain;
         count++;
         if (!anchor) anchor = b;
@@ -1817,10 +1834,10 @@ export class World {
     if (!offline.length) return false;
     const restoreRank = b => {
       if (b.weapon) return 0;
-      if (b.type === 'refinery') return 1;
-      if (b.type === 'factory' || b.type === 'barracks') return 2;
-      if (b.type === 'radar') return 3;
-      if (b.type === 'repair') return 4;
+      if (isRefinery(b)) return 1;
+      if (isUnitProducer(b)) return 2;
+      if (isTechCenter(b)) return 3;
+      if (isRepairBay(b)) return 4;
       return 5;
     };
     offline.sort((a, b) => restoreRank(a) - restoreRank(b) || a.id - b.id);
@@ -1886,7 +1903,7 @@ export class World {
   refundQueuedProduction(side, building) {
     if (!building?.queue?.length) return 0;
     let refunded = 0;
-    if (building.type === 'yard' && this.sides[side]?.placing === building.queue[0]) {
+    if (isCommandHub(building) && this.sides[side]?.placing === building.queue[0]) {
       this.sides[side].placing = null;
     }
     for (const item of building.queue) {
@@ -1928,7 +1945,7 @@ export class World {
       raw.push(b);
     }
     if (!raw.length) return false;
-    const targets = raw.length > 1 ? raw.filter(b => b.type !== 'yard') : raw;
+    const targets = raw.length > 1 ? raw.filter(b => !isCommandHub(b)) : raw;
     if (!targets.length) return false;
     if (targets.length === 1) return this.cmdSell(side, targets[0].id);
     let total = 0;
@@ -2012,7 +2029,7 @@ export class World {
     for (const u of this.entities.values()) {
       if (u.kind !== 'unit' || u.dead || u.hp >= u.maxHp * 0.35) continue;
       const def = UNITS[u.type];
-      if (def.fly || def.inf || !u.weapon || u.type === 'falcon') continue;
+      if (def.fly || def.inf || !u.weapon || isRiftHero(u)) continue;
       if (u.order && (u.order.type === 'attack' || u.order.type === 'attackmove' || u.order.type === 'patrol')) continue;
       if (u.targetId != null) continue;
       if (u.oq?.length) continue; // 有排队指令的不劫持
@@ -2059,7 +2076,7 @@ export class World {
         this.credits[b.side] -= heal * ECON.repair.costPerHp;
         if (this.tickCount % 8 === 0) this.fx.push({ type: 'repair', side: u.side, x: u.x, y: u.y, x1: b.x, y1: b.y, ttl: 9, max: 9 });
         // V269 采矿车在修理厂修满（>=98% HP）自动恢复采矿作业，告别撤修后滞留厂区空转
-        if (u.type === 'harvester' && u.hp >= u.maxHp * 0.98
+        if (isHarvester(u) && u.hp >= u.maxHp * 0.98
           && (!u.order || u.order.type === 'idle' || u.order.reverse || u.order.type === 'move')) {
           u.order = { type: 'harvest' };
           u.harvest = { ...(u.harvest || {}), state: 'idle', scanCd: 0 };
@@ -2073,7 +2090,7 @@ export class World {
   updateHospitals() {
     const hosps = [];
     for (const b of this.entities.values()) {
-      if (b.kind === 'building' && !b.dead && b.type === 'hospital' && this.sides[b.side]) hosps.push(b);
+      if (b.kind === 'building' && !b.dead && isFieldHospital(b) && this.sides[b.side]) hosps.push(b);
     }
     if (!hosps.length) return;
     const rule = TERRAIN_RULES.hospital;
@@ -2105,12 +2122,12 @@ export class World {
     const mul = this.mode?.neutralMul ?? 1;
     for (const b of this.entities.values()) {
       if (b.kind !== 'building' || b.dead || !this.sides[b.side]) continue;
-      if (b.type !== 'outpost' && b.type !== 'derrick') continue;
-      const base = b.type === 'derrick' ? TERRAIN_RULES.derrick.income : ECON.neutral.income;
+      if (!isIncomeLandmark(b)) continue;
+      const base = isOilDerrick(b) ? TERRAIN_RULES.derrick.income : ECON.neutral.income;
       const income = Math.round(base * mul);
       this.credits[b.side] += income;
       if (b.side === this.humanSide) {
-        const tag = b.type === 'derrick' ? `🛢 +$${income}` : `+$${income}`;
+        const tag = isOilDerrick(b) ? `🛢 +$${income}` : `+$${income}`;
         this.fx.push({ type: 'text', text: tag, color: '#ffd866', x: b.x, y: b.y - 0.9, ttl: 80, max: 80 });
         this.events.push({ type: 'deposit', x: b.x, y: b.y });
       }
@@ -2251,7 +2268,7 @@ export class World {
   arriveAdvance(u) {
     if (typeof u.order?.facing === 'number') u.dir = u.order.facing;
     if (this.popQueued(u)) return true;
-    u.order = u.type === 'harvester' ? { type: 'harvest' } : { type: 'idle' };
+    u.order = isHarvester(u) ? { type: 'harvest' } : { type: 'idle' };
     return false;
   }
 
@@ -2334,12 +2351,12 @@ export class World {
           if (this.unitAtTile(tx, ty)) continue; // 不和别的单位叠罗汉
           const u = this.addUnit(side, type, tx + 0.5, ty + 0.5);
           this.stats[side].built++;
-          if (u.type === 'harvester' && building.rally?.oreRally) {
+          if (isHarvester(u) && building.rally?.oreRally) {
             const ox = Math.floor(building.rally.x), oy = Math.floor(building.rally.y);
             u.harvest = { state: 'toOre', oreTx: ox, oreTy: oy, timer: 0, prefX: building.rally.x, prefY: building.rally.y, oreStallN: 0, oreStallX: u.x, oreStallY: u.y };
             u.order = { type: 'harvest' };
             this.setPath(u, building.rally.x, building.rally.y);
-          } else if (building.rally && u.type !== 'harvester' && (!building.rally.followRift || u.weapon)) {
+          } else if (building.rally && !isHarvester(u) && (!building.rally.followRift || u.weapon)) {
             let rx = building.rally.x, ry = building.rally.y;
             if (building.rally.followId != null) {
               const anchor = this.entities.get(building.rally.followId);
@@ -2377,7 +2394,7 @@ export class World {
     if (BUILDINGS[item] && this.sides[b.side].placing && b.progress >= total) return;
     // 多兵营/多战车工厂并行加速：+35%/座（上限 170%），经济扩张的建造深度
     let rate = this.power[b.side]?.low ? 0.5 : 1;
-    if (b.type === 'barracks' || b.type === 'factory') {
+    if (isUnitProducer(b)) {
       const same = lines?.[b.type] ?? this.buildingsOf(b.side).filter(building => building.type === b.type).length;
       rate *= Math.min(ECON.prodSpeed.cap, 1 + (same - 1) * ECON.prodSpeed.bonus);
     }
@@ -2649,12 +2666,12 @@ export class World {
       // 确定性锁步：对全部真人席无条件充能战术狂热（显式传 u.side，不依赖客户端本地 humanSide）
       addSurge(this, 22, t.x, t.y, u.side);
       if (u.side === this.humanSide) {
-        const fxTxt = t.type === 'derrick' && bonus ? `🛢 油井启用 +$${bonus}`
-          : t.type === 'uplink' ? '🛰 卫星站上线!'
-          : t.type === 'hospital' ? '✚ 野战医院上线!'
+        const fxTxt = isOilDerrick(t) && bonus ? `🛢 油井启用 +$${bonus}`
+          : isTechUplink(t) ? '🛰 卫星站上线!'
+          : isFieldHospital(t) ? '✚ 野战医院上线!'
           : wasNeutral ? (bonus ? `占领！+$${bonus}` : '占领！') : '夺占！';
-        this.fx.push({ type: 'text', text: fxTxt, color: t.type === 'uplink' ? '#6df2ff' : '#7ee787', x: t.x, y: t.y - 1, ttl: 95, max: 95 });
-        const msgTxt = t.type === 'derrick'
+        this.fx.push({ type: 'text', text: fxTxt, color: isTechUplink(t) ? '#6df2ff' : '#7ee787', x: t.x, y: t.y - 1, ttl: 95, max: 95 });
+        const msgTxt = isOilDerrick(t)
           ? `🛢 已占领${label}！${bonus ? `获启采奖金 +$${bonus}，` : ''}持续产出 +$${TERRAIN_RULES.derrick.income}/5s`
           : t.type === 'uplink'
             ? `🛰 已占领${label}！解锁 13 格雷达视野、指挥官冷却 -20%、全军移速 +10%！`
@@ -2809,7 +2826,7 @@ export class World {
         continue;
       }
       const blds = this.buildingsOf(side);
-      const yard = blds.find(b => b.type === 'yard');
+      const yard = blds.find(b => isCommandHub(b));
       if (this.power[side]?.low && yard && !this.sides[side].placing) {
         const head = yard.queue[0];
         if (head !== 'power' && head !== 'npower') {
@@ -2841,8 +2858,8 @@ export class World {
           }
         }
       }
-      const factory = blds.find(b => b.type === 'factory' && !b.poweredOff);
-      const harvs = this.unitsOf(side).filter(u => u.type === 'harvester').length;
+      const factory = blds.find(b => isVehicleProducer(b) && !b.poweredOff);
+      const harvs = this.unitsOf(side).filter(u => isHarvester(u)).length;
       if (harvs === 0 && factory && factory.queue[0] !== 'harvester') {
         const headU = factory.queue[0];
         const headUNeed = headU ? (UNITS[headU]?.buildTime || 10) * TICK_RATE : Infinity;
@@ -3009,7 +3026,7 @@ export class World {
       const last = this.lastMineTick?.[s] ?? 0;
       const gap = this.tickCount - last;
       if (gap > 1800 && this.tickCount > 2000) {
-        const harvs = this.unitsOf(s).filter(u => u.type === 'harvester' && !u.dead);
+        const harvs = this.unitsOf(s).filter(u => isHarvester(u) && !u.dead);
         const mining = harvs.filter(u => u.harvest && (u.harvest.state === 'loading' || u.harvest.state === 'toOre' || u.harvest.state === 'toRefinery'));
         if (harvs.length === 0 || mining.length === 0) {
           if (this.tickCount - (this.mineAlertTick ?? -9999) > 1800) {
@@ -3025,7 +3042,7 @@ export class World {
     if (this.tickCount % 150 === 0 && this.tickCount > 2000 && !this.winner) {
       for (const s of this.sideIds) {
         if (!this.isHumanSeat(s) || this.eliminated.has(s)) continue;
-        const harvs44 = this.unitsOf(s).filter(u => u.type === 'harvester' && !u.dead);
+        const harvs44 = this.unitsOf(s).filter(u => isHarvester(u) && !u.dead);
         const last44 = this.lastMineTick?.[s] ?? 0;
         if (harvs44.length === 0 && this.tickCount - last44 > 1800) {
           this.credits[s] += 60;
@@ -3384,7 +3401,7 @@ export function applyEliteStart(world) {
     return u;
   };
   for (const { side, faction } of world.seats) {
-    spawn(side, faction === 'player' ? 'titan' : 'apoc', world.buildingsOf(side).find(building => building.type === 'yard'));
+    spawn(side, faction === 'player' ? 'titan' : 'apoc', world.buildingsOf(side).find(building => isCommandHub(building)));
   }
 }
 
@@ -3423,7 +3440,7 @@ export function applyApexStart(world) {
   };
   for (const { side, faction } of world.seats) {
     world.credits[side] = Math.max(world.credits[side], 10000);
-    const yard = world.buildingsOf(side).find(b => b.type === 'yard');
+    const yard = world.buildingsOf(side).find(b => isCommandHub(b));
     if (!yard) continue;
     for (const btype of ['barracks', 'factory', 'radar', 'npower']) placeNear(side, btype, yard);
     world.upgrades[side].owned.add('super');
