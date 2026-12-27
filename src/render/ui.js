@@ -830,27 +830,44 @@ export function collectCasterSummary(world, en = false) {
     const name = members.length === 1
       ? (isEnemyFac ? (en ? 'RED SOVIET' : '红军重装') : (en ? 'BLUE ALLIED' : '蓝军科技'))
       : (en ? `TEAM ${teamNum}` : `${teamNum} 队联军`);
-    let credits = 0, killsValue = 0, armyValue = 0, harvs = 0;
+    let credits = 0, killsValue = 0, armyValue = 0, harvs = 0, aces = 0, landmarks = 0;
+    let swOwned = false, minSwCd = Infinity;
     const qCounts = new Map();
     for (const s of members) {
       credits += world.credits?.[s] || 0;
       killsValue += world.stats?.[s]?.killsValue || 0;
+      if (!world.noSuperweapons && world.upgrades?.[s]?.owned?.has('super')) {
+        swOwned = true;
+        minSwCd = Math.min(minSwCd, Math.max(0, world.superCd?.[s] ?? 0));
+      }
       for (const u of world.unitsOf(s)) {
         if (u.type === 'harvester') harvs++;
-        else if (u.weapon) armyValue += UNITS[u.type]?.cost || 0;
+        else if (u.weapon) {
+          armyValue += UNITS[u.type]?.cost || 0;
+          if ((u.level || 0) >= 2) aces++;
+        }
       }
       for (const b of world.buildingsOf(s)) {
+        if (b.type === 'derrick' || b.type === 'uplink' || b.type === 'hospital') landmarks++;
         if (!b.queue?.length) continue;
         const item = b.queue[0];
         qCounts.set(item, (qCounts.get(item) || 0) + b.queue.length);
       }
     }
+    const superStatus = swOwned ? {
+      ready: minSwCd <= 0,
+      sec: Math.ceil(minSwCd / TICK_RATE),
+      isNuke: isEnemyFac,
+      label: minSwCd <= 0
+        ? (isEnemyFac ? (en ? '☢ READY' : '☢ 就绪') : (en ? '⚡ READY' : '⚡ 就绪'))
+        : (isEnemyFac ? `☢ ${Math.ceil(minSwCd / TICK_RATE)}s` : `⚡ ${Math.ceil(minSwCd / TICK_RATE)}s`),
+    } : null;
     const queues = [...qCounts.entries()].slice(0, 2).map(([item, n]) => {
       const def = defOfItem(item);
       const nm = en ? (EN_ITEMS[item] || def?.name || item) : (def?.name || item);
       return `${nm}×${n}`;
     });
-    return { team: tm, leadSide: lead, name, color, credits: Math.round(credits), harvs, armyValue: Math.round(armyValue), killsValue: Math.round(killsValue), queues };
+    return { team: tm, leadSide: lead, name, color, credits: Math.round(credits), harvs, aces, landmarks, superStatus, armyValue: Math.round(armyValue), killsValue: Math.round(killsValue), queues };
   });
   const picked = entries.length === 2
     ? entries
@@ -5067,7 +5084,7 @@ export class UI {
     const obsVis = this.world.observerVision || null;
     const leftTech = this.world.upgrades?.[left.leadSide]?.owned?.size || 0;
     const rightTech = this.world.upgrades?.[right.leadSide]?.owned?.size || 0;
-    const sig = `${en}|${obsVis || 'all'}|${modeTag}|${left.credits}:${left.armyValue}:${left.killsValue}:${leftTech}:${left.queues.join(',')}|${right.credits}:${right.armyValue}:${right.killsValue}:${rightTech}:${right.queues.join(',')}`;
+    const sig = `${en}|${obsVis || 'all'}|${modeTag}|${left.credits}:${left.armyValue}:${left.killsValue}:${leftTech}:${left.aces}:${left.landmarks}:${left.superStatus?.label || ''}:${left.queues.join(',')}|${right.credits}:${right.armyValue}:${right.killsValue}:${rightTech}:${right.aces}:${right.landmarks}:${right.superStatus?.label || ''}:${right.queues.join(',')}`;
     if (this._casterSig === sig) return;
     this._casterSig = sig;
     const renderSide = (tm, cls, techN) => {
@@ -5078,7 +5095,10 @@ export class UI {
         ? `<div class="cb-head"><span class="cb-name">${tm.name}</span><span class="cb-funds">$${tm.credits.toLocaleString()}</span></div>`
         : `<div class="cb-head"><span class="cb-funds">$${tm.credits.toLocaleString()}</span><span class="cb-name">${tm.name}</span></div>`;
       const activeVis = obsVis === tm.leadSide ? ' vis-focus' : '';
-      return `<button type="button" class="cb-team ${cls}${activeVis}" data-side="${tm.leadSide}" style="--cb-col:${tm.color}">${head}<div class="cb-stats"><span>${en ? 'ARMY' : '现役'} $${tm.armyValue.toLocaleString()}</span><span>${en ? 'KILLS' : '战果'} $${tm.killsValue.toLocaleString()}</span><span>${en ? 'HARV' : '矿车'} ×${tm.harvs}</span><span>🔬 ${techN}</span></div>${qLine}</button>`;
+      const lmChip = tm.landmarks > 0 ? `<span title="${en ? 'Captured Strategic Landmarks' : '已占战略地标'}">🚩${tm.landmarks}</span>` : '';
+      const aceChip = tm.aces > 0 ? `<span style="color:#ffd85e" title="${en ? 'Lv2+ Veteran Aces' : 'Lv2+ 王牌精锐'}">★${tm.aces}</span>` : '';
+      const swChip = tm.superStatus ? `<span style="color:${tm.superStatus.ready ? '#62f6ff' : '#ffb866'};font-weight:800">${tm.superStatus.label}</span>` : '';
+      return `<button type="button" class="cb-team ${cls}${activeVis}" data-side="${tm.leadSide}" style="--cb-col:${tm.color}">${head}<div class="cb-stats"><span>${en ? 'ARMY' : '现役'} $${tm.armyValue.toLocaleString()}</span><span>${en ? 'KILLS' : '战果'} $${tm.killsValue.toLocaleString()}</span><span>${en ? 'HARV' : '矿车'} ×${tm.harvs}</span><span>🔬 ${techN}</span>${lmChip}${aceChip}${swChip}</div>${qLine}</button>`;
     };
     const visLabel = obsVis === left.leadSide
       ? (en ? '👁 T1 FOG' : '👁 1队视野')

@@ -2349,7 +2349,7 @@ button.sel-rally-tag:hover { border-color: #ff7e70; background: rgba(88, 24, 24,
 /* PR #40 电竞级观战 / 录像回放顶部双边实时战况对比播报条 (#casterBar) */
 #casterBar {
   position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 25;
-  width: min(740px, calc(100% - 360px)); min-width: 480px;
+  width: min(820px, calc(100% - 310px)); min-width: 500px;
   padding: 7px 12px 8px;
   background: linear-gradient(180deg, rgba(8, 18, 30, 0.94), rgba(5, 12, 22, 0.95));
   border: 1px solid rgba(102, 194, 240, 0.42);
@@ -2371,7 +2371,9 @@ button.sel-rally-tag:hover { border-color: #ff7e70; background: rgba(88, 24, 24,
 .cb-head { display: flex; align-items: baseline; gap: 8px; }
 .cb-name { font-family: var(--font-display); font-size: 12px; font-weight: 800; color: var(--cb-col, #58ecff); letter-spacing: 0.04em; }
 .cb-funds { font-family: var(--font-mono, monospace); font-size: 11px; color: #ffe278; font-weight: 700; }
-.cb-stats { display: flex; align-items: center; gap: 8px; font-size: 10px; color: #b5d5ea; font-family: var(--font-mono, monospace); }
+.cb-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; font-size: 10px; color: #b5d5ea; font-family: var(--font-mono, monospace); }
+.cb-team.right .cb-stats { justify-content: flex-end; }
+.cb-stats span { white-space: nowrap; }
 .cb-queue { font-size: 9.8px; color: #7ad8f5; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cb-vs { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 52px; }
 .cb-vs b { font-family: var(--font-display); font-size: 11px; letter-spacing: 0.12em; color: #7ea8c4; }
