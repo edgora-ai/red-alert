@@ -368,7 +368,7 @@ export class Sound {
     const ctx = this.ctx = customCtx || new AC();
 
     // 委托 L2 src/engine/audioMixer.js 构建商业级 4 总线母带链与立体声卷积混响
-    this.mixer = createAudioBusGraph(ctx, { tacticalSlow: this.tacticalSlow, bpm: this.bpm, irSeconds: 2.0 });
+    this.mixer = createAudioBusGraph(ctx, { tacticalSlow: this.tacticalSlow, slowMusicFreq: 880, bpm: this.bpm, irSeconds: 2.0 });
     Object.assign(this, {
       master: this.mixer.master,
       comp: this.mixer.comp,
@@ -456,6 +456,7 @@ export class Sound {
 
   // ---------- 真 3D 空间化（委托 L2 audioMixer.createSpatialOutput / createSpatialOutputNode） ----------
   spatial(x, y, cam) {
+    if (!this.ctx) return null;
     const biomeSend = BIOME_REVERB[this.sceneState.mapType] ?? 0.48;
     if (this.mixer) return this.mixer.createSpatialOutput(x, y, cam, { biomeSend });
     return createSpatialOutputNode(this.ctx, this.sfxBus, this.verbIn, x, y, cam, { biomeSend });
@@ -652,7 +653,12 @@ export class Sound {
     const targetBpm = this.tacticalSlow ? rawBpm * 0.78 : rawBpm;
     if (Math.abs(targetBpm - this.bpm) > 0.2) {
       this.bpm = targetBpm;
-      this.delay.delayTime.setTargetAtTime(60 / this.bpm / 2, this.ctx.currentTime, 1.5);
+      const dtSec = 60 / this.bpm / 2;
+      if (typeof this.delay?.delayTime?.setTargetAtTime === 'function') {
+        this.delay.delayTime.setTargetAtTime(dtSec, this.ctx.currentTime, 1.5);
+      } else if (this.delay?.delayTime) {
+        this.delay.delayTime.value = dtSec;
+      }
     }
     if (this.musicPaused) {
       if (this.musicBus.gain.value > 0.01) {
@@ -777,6 +783,20 @@ export class Sound {
         try { node?.disconnect?.(); } catch (_) { /* ignore */ }
       }
       this.ambience = null;
+    }
+    this.mixer?.dispose?.();
+    this.mixer = null;
+    try { this.arpOut?.disconnect?.(); } catch (_) { /* ignore */ }
+    this.arpOut = null;
+    this.sfxLoading?.clear?.();
+    this.voiceLoading?.clear?.();
+    for (const k of [
+      'master', 'comp', 'sfxBus', 'warmth', 'sfxFilter',
+      'ambienceBus', 'musicBus', 'musicFilter', 'voiceBus',
+      'verb', 'verbIn', 'verbTone', 'noiseBuf', 'pinkBuf',
+      'delay', 'delayFb',
+    ]) {
+      this[k] = null;
     }
     if (this.ctx) {
       try { this.ctx.close?.(); } catch (_) { /* ignore */ }

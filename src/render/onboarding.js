@@ -211,4 +211,12 @@ export class OnboardingCoach {
       if (gotKill || surged) this.complete();
     }
   }
+
+  destroy() {
+    this.hide();
+    if (this.skipBtn) this.skipBtn.onclick = null;
+    if (this.doneBtn) this.doneBtn.onclick = null;
+    this.game = null;
+    this.world = null;
+  }
 }

@@ -49,21 +49,21 @@ export function createCareerController(app) {
       ? `<span>🕯 ${en ? `Fallen ${summary.memorialCount}` : `纪念碑 ${summary.memorialCount}`}</span>`
       : '';
     const memorialWallHtml = summary.memorial?.length
-      ? `<div class="cd-memorial"><span>🕯 ${en ? 'Fallen Honor:' : '英灵铭刻：'}</span>${summary.memorial.map(m => `<em>${esc(m.callsign)} · ${m.kills}K (${esc(m.missionName)})</em>`).join('')}</div>`
+      ? `<div class="cd-memorial"><span>🕯 ${en ? 'Fallen Honor:' : '英灵铭刻：'}</span>${summary.memorial.map(m => `<em>${escapeHtml(m.callsign)} · ${m.kills}K (${escapeHtml(m.missionName)})</em>`).join('')}</div>`
       : '';
     const resetHtml = summary.hasProgress
       ? `<button type="button" class="cd-reset" id="resetCampaignBtn">${en ? 'Reset Run' : '重置档案'}</button>`
       : '';
     el.innerHTML = `
       <div class="cd-head">
-        <span class="cd-doctrine">${esc(summary.badge)}</span>
+        <span class="cd-doctrine">${escapeHtml(summary.badge)}</span>
         <div class="cd-meta">
           <span>${en ? 'Acts' : '进度'} <strong>${summary.completedCount}/${summary.totalActs}</strong></span>
           ${memorialHtml}
           ${resetHtml}
         </div>
       </div>
-      <div class="cd-perk">${esc(summary.perk)}</div>
+      <div class="cd-perk">${escapeHtml(summary.perk)}</div>
       ${rosterHtml}${memorialWallHtml}`;
     const resetBtn = el.querySelector('#resetCampaignBtn');
     if (resetBtn) {

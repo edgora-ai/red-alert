@@ -64,6 +64,7 @@ export function createReplayController(app) {
     if (focusPos && Number.isFinite(focusPos.x) && Number.isFinite(focusPos.y)) {
       camera.x = focusPos.x;
       camera.y = focusPos.y;
+      app.renderer?.cancelCameraFocus?.();
       game.userCam = true;
     }
     syncReplayBar();
