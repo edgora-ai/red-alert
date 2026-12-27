@@ -2,8 +2,9 @@
 // Modular subsystem operating on the RenderHost contract.
 
 import * as THREE from '../../vendor/three.module.min.js';
-import { UNITS, BUILDINGS, WEAPONS, ECON, POWERS } from '../config.js';
+import { UNITS, BUILDINGS, WEAPONS, ECON, POWERS, TERRAIN_RULES } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
+import { effectiveRange } from '../sim/combat.js';
 import { entityOnHighGround } from '../sim/terrainOps.js';
 import { computePlacementSynergy, computeHoverRangeVisual, computeHeroAuraAndSkillRings } from './tacticalUx.js';
 import {
