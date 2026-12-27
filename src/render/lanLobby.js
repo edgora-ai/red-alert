@@ -260,6 +260,7 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   }
 
   const client = new LanClient({
+    isEn,
     onState: state => {
       renderConn(state);
       if (state === 'disconnected' && !inMatch) {

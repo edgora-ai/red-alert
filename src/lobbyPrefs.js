@@ -2,6 +2,7 @@
 import { GAME_MODES, DIFFS, MAP_TYPES } from './config.js';
 import { SKIRMISH_MUTATORS } from './sim/mutators.js';
 import { VALID_PERSONALITIES } from './sim/roster.js';
+import { createStorageAdapter } from './platform/storage.js';
 
 export const LOBBY_PREFS_KEY = 'fw_lobby_prefs_v1';
 
@@ -29,24 +30,13 @@ export function sanitizeLobbyPrefs(raw) {
   return out;
 }
 
-export function loadLobbyPrefs(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
-  if (!storage?.getItem) return {};
-  try {
-    const raw = storage.getItem(LOBBY_PREFS_KEY);
-    if (!raw) return {};
-    return sanitizeLobbyPrefs(JSON.parse(raw));
-  } catch {
-    return {};
-  }
+export function loadLobbyPrefs(storage = undefined) {
+  const store = createStorageAdapter({ backend: storage });
+  return sanitizeLobbyPrefs(store.getJson(LOBBY_PREFS_KEY, null));
 }
 
-export function saveLobbyPrefs(prefs, storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+export function saveLobbyPrefs(prefs, storage = undefined) {
   const clean = sanitizeLobbyPrefs(prefs);
-  if (!storage?.setItem) return clean;
-  try {
-    storage.setItem(LOBBY_PREFS_KEY, JSON.stringify(clean));
-  } catch {
-    /* ignore private-mode quota errors */
-  }
+  createStorageAdapter({ backend: storage }).setJson(LOBBY_PREFS_KEY, clean);
   return clean;
 }
