@@ -551,15 +551,19 @@ export class Commander {
         }
       }
     }
+    const saveEco = (this.diff.incomeMul ?? 1) >= 0.9;
     for (const th of threats) {
-      const doomed = w.unitsOf(s).filter(u => u.weapon && !UNITS[u.type]?.fly
+      const doomed = w.unitsOf(s).filter(u => !UNITS[u.type]?.fly
+        && (u.weapon || (saveEco && (u.type === 'harvester' || u.type === 'mcv' || u.type === 'engineer')))
         && Math.hypot(u.x - th.x, u.y - th.y) < th.r);
       if (!doomed.length) continue;
       for (const u of doomed) {
         let dx = u.x - th.x, dy = u.y - th.y;
         let len = Math.hypot(dx, dy);
         if (len < 0.1) { const a = w.rng() * Math.PI * 2; dx = Math.cos(a); dy = Math.sin(a); len = 1; }
-        w.issueCommand(s, { type: 'move', ids: [u.id], x: u.x + (dx / len) * 6, y: u.y + (dy / len) * 6 });
+        const tx = Math.max(1.5, Math.min(w.w - 1.5, u.x + (dx / len) * 6));
+        const ty = Math.max(1.5, Math.min(w.h - 1.5, u.y + (dy / len) * 6));
+        w.issueCommand(s, { type: 'move', ids: [u.id], x: tx, y: ty });
       }
       this.dodgeCd = 2;
       return;
