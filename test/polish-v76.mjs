@@ -4,7 +4,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { createMatch } from '../src/sim/match.js';
 import { GAME_MODES } from '../src/config.js';
 import { StrategicIconOverlay, classifyStrategicRole, STRATEGIC_ZOOM_START } from '../src/render/strategicIcons.js';
-import { Input } from '../src/render/input.js';
+import { Input } from '../src/input/input.js';
 
 test('V76: StrategicIconOverlay classifies all roles, enforces Fog of War, stays hidden at tactical zoom, and toggles cleanly with O hotkey', () => {
   const { world } = createMatch({ seed: 7601, map: 'standard', mode: GAME_MODES.classic });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatStrikeMinimapEta } from '../src/render/minimap.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { formatStrikeMinimapEta } from '../src/ui/minimap.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 const CJK_RE = /[\u4e00-\u9fff]/;
 

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.min.js';
 import { COMBO_TIERS } from '../src/sim/rewards.js';
-import { translateZhToEn } from '../src/i18nCatalog.js';
+import { translateZhToEn } from '../src/i18n/i18nCatalog.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { createMatch } from '../src/sim/match.js';
 import { createLockstepController } from '../src/sim/lockstep.js';
@@ -15,14 +15,14 @@ import { GAME_MODES } from '../src/config.js';
 import { assertContract, ENGINE_CONTRACTS } from '../src/engine/contracts.js';
 import { createRenderPipeline, RENDER_PHASES } from '../src/render/renderPipeline.js';
 import { createRedAlertFxRegistry } from '../src/render/fxRedAlertPack.js';
-import { createUiHudPanels } from '../src/render/hudPanels.js';
+import { createUiHudPanels } from '../src/ui/hudPanels.js';
 import { createRedAlertAudioRegistry } from '../src/data/audioEventRules.js';
 import { Renderer } from '../src/render/renderer.js';
 import { upgradeLoadedGlbEntities, flashEntity, disposeEntity } from '../src/render/entitySync.js';
-import { UI } from '../src/render/ui.js';
-import { Input } from '../src/render/input.js';
-import { Sound } from '../src/audio.js';
-import { startAmbience, step16 } from '../src/audioSynth.js';
+import { UI } from '../src/ui/ui.js';
+import { Input } from '../src/input/input.js';
+import { Sound } from '../src/audio/audio.js';
+import { startAmbience, step16 } from '../src/audio/audioSynth.js';
 import { applyTeamPaint } from '../src/render/assetLoader.js';
 import { resolveRedAlertFogGrid } from '../src/render/terrain.js';
 import { isEntityVisible, pickGroupVoiceClass } from '../src/data/entityTraits.js';
@@ -141,11 +141,15 @@ test('ARCH-1: L1/L2 src/engine/ (recursive) has ZERO Red Alert entity literals &
     /\/app\//,
     /\/net\//,
     /\/render\//,
-    /main\.js/,
-    /platform\.js/,
-    /config\.js/,
-    /i18n(Catalog)?\.js/,
-    /audio(Synth)?\.js/,
+    /\/ui\//,
+    /\/input\//,
+    /\/audio\//,
+    /\/i18n\//,
+    /(?:^|\/)main\.js$/,
+    /(?:^|\/)platformSettings\.js$/,
+    /(?:^|\/)config\.js$/,
+    /(?:^|\/)i18n(Catalog)?\.js$/,
+    /(?:^|\/)audio(Synth)?\.js$/,
   ];
 
   for (const full of engineFiles) {
@@ -172,23 +176,23 @@ test('ARCH-2: Strict orchestrator & universal 2,000-LOC modularity ceiling acros
     'src/render/fxSync.js': 450,
     'src/render/fxPowersAndSupers.js': 600,
     'src/render/fxHeroAndSupport.js': 760,
-    'src/render/ui.js': 700,
+    'src/ui/ui.js': 700,
     'src/sim/worldCore.js': 1100,
     'src/sim/world.js': 40,
     'src/sim/unitOrders.js': 900,
     'src/sim/unitMotion.js': 520,
     'src/sim/lockstep.js': 90,
-    'src/audio.js': 1100,
-    'src/render/input.js': 1350,
-    'src/render/tacticalUx.js': 860,
+    'src/audio/audio.js': 1100,
+    'src/input/input.js': 1350,
+    'src/ui/tacticalUx.js': 860,
     'src/sim/ai.js': 860,
-    'src/render/hudBindings.js': 980,
-    'src/render/hudPanels.js': 750,
+    'src/ui/hudBindings.js': 980,
+    'src/ui/hudPanels.js': 750,
     'src/config.js': 60,
     'src/render/tacticalHelpers.js': 860,
     'src/render/weaponVfx.js': 900,
     'src/render/worldScenery.js': 960,
-    'src/render/minimap.js': 980,
+    'src/ui/minimap.js': 980,
     'src/render/terrain.js': 920,
   };
   for (const [file, maxLines] of Object.entries(orchestratorCeilings)) {
@@ -206,23 +210,23 @@ test('ARCH-2: Strict orchestrator & universal 2,000-LOC modularity ceiling acros
 test('ARCH-3: Hardcoded entity .type === ratchet ceilings enforce capability-driven design across orchestrators & sibling modules', () => {
   const hardcodeCeilings = {
     'src/sim/world.js': 0,
-    'src/sim/worldCore.js': 2,
-    'src/sim/production.js': 2,
+    'src/sim/worldCore.js': 0,
+    'src/sim/production.js': 0,
     'src/sim/unitOrders.js': 10,
     'src/sim/unitMotion.js': 0,
     'src/sim/ai.js': 6,
     'src/sim/aiTactics.js': 9,
     'src/sim/aiTacticalScorers.js': 6,
-    'src/render/input.js': 2,
-    'src/render/tacticalUx.js': 14,
-    'src/render/ui.js': 3,
-    'src/render/hudPanels.js': 24,
-    'src/render/hudDockPanels.js': 12,
-    'src/render/hudTelemetryPanels.js': 0,
-    'src/render/renderer.js': 2,
+    'src/input/input.js': 0,
+    'src/ui/tacticalUx.js': 14,
+    'src/ui/ui.js': 1,
+    'src/ui/hudPanels.js': 24,
+    'src/ui/hudDockPanels.js': 12,
+    'src/ui/hudTelemetryPanels.js': 0,
+    'src/render/renderer.js': 0,
     'src/render/entitySync.js': 48,
     'src/render/entityLifecycle.js': 24,
-    'src/audio.js': 2,
+    'src/audio/audio.js': 0,
   };
   for (const [file, maxCount] of Object.entries(hardcodeCeilings)) {
     const src = fs.readFileSync(file, 'utf8');
@@ -255,11 +259,17 @@ test('ARCH-5: All live combat kill-streak COMBO_TIERS labels & 3D floating texts
   }
 });
 
-test('ARCH-6: Strict 5-Layer Dependency DAG — sim/net never import render/audio/i18n; data never imports sim/render/audio', () => {
+test('ARCH-6: Strict 5-Layer & L4 Domain Directory DAG — zero root sprawl, transitively Three.js-free UI/Input/App/Sim/Net/Data/Audio/i18n', () => {
   const layerRules = [
-    { dir: SIM_DIR, forbid: [/\/render\//, /audio(Synth)?\.js/, /(voice|sfx)Catalog\.js/, /i18n(Catalog)?\.js/] },
-    { dir: NET_DIR, forbid: [/\/render\//, /audio(Synth)?\.js/, /i18n(Catalog)?\.js/, /config\.js/, /\/sim\//, /\/data\//] },
-    { dir: DATA_DIR, forbid: [/\/sim\//, /\/render\//, /renderer\.js/, /ui\.js/, /audio(Synth)?\.js/] },
+    { dir: SIM_DIR, forbid: [/\/render\//, /\/render3d\//, /vendor\/three/, /\/ui\//, /\/input\//, /\/audio\//, /\/i18n\//, /\/app\//, /(?:^|\/)main\.js$/, /(?:^|\/)audio(Synth)?\.js$/, /(?:^|\/)(voice|sfx)Catalog\.js$/, /(?:^|\/)i18n(Catalog)?\.js$/] },
+    { dir: NET_DIR, forbid: [/\/render\//, /\/render3d\//, /vendor\/three/, /\/ui\//, /\/input\//, /\/audio\//, /\/i18n\//, /\/app\//, /(?:^|\/)main\.js$/, /(?:^|\/)audio(Synth)?\.js$/, /(?:^|\/)i18n(Catalog)?\.js$/, /(?:^|\/)config\.js$/, /\/sim\//, /\/data\//] },
+    { dir: DATA_DIR, forbid: [/\/sim\//, /\/render\//, /\/render3d\//, /vendor\/three/, /\/ui\//, /\/input\//, /\/audio\//, /\/app\//, /\/i18n\/i18n\.js$/, /(?:^|\/)main\.js$/, /(?:^|\/)renderer\.js$/, /(?:^|\/)ui\.js$/, /(?:^|\/)audio(Synth)?\.js$/] },
+    { dir: 'src/ui', forbid: [/\/render\//, /\/render3d\//, /vendor\/three/, /\/audio\//, /(?:^|\/)main\.js$/] },
+    { dir: 'src/input', forbid: [/\/render\//, /\/render3d\//, /vendor\/three/, /\/audio\//, /(?:^|\/)main\.js$/] },
+    { dir: 'src/app', forbid: [/\/render\//, /\/render3d\//, /vendor\/three/, /\/audio\//, /(?:^|\/)main\.js$/] },
+    { dir: 'src/render', forbid: [/\/input\//, /\/audio\//, /(?:^|\/)main\.js$/] },
+    { dir: 'src/audio', forbid: [/\/sim\//, /\/render\//, /\/render3d\//, /vendor\/three/, /\/ui\//, /\/input\//, /\/i18n\//, /\/app\//, /(?:^|\/)main\.js$/] },
+    { dir: 'src/i18n', forbid: [/\/sim\//, /\/render\//, /\/render3d\//, /vendor\/three/, /\/ui\//, /\/input\//, /\/audio\//, /\/app\//, /(?:^|\/)main\.js$/] },
   ];
   for (const { dir, forbid } of layerRules) {
     for (const full of walkJs(dir, { recursive: true })) {
@@ -271,6 +281,39 @@ test('ARCH-6: Strict 5-Layer Dependency DAG — sim/net never import render/audi
       }
     }
   }
+  // Enforce TRANSITIVE Three.js isolation across all non-3D domains (zero indirect vendor/three pull-in)
+  const non3dDirs = [PLATFORM_DIR, NET_DIR, SIM_DIR, DATA_DIR, 'src/ui', 'src/input', 'src/app', 'src/audio', 'src/i18n'];
+  const importCache = new Map();
+  const depsOf = (file) => {
+    if (!importCache.has(file)) {
+      const specs = extractImports(fs.readFileSync(file, 'utf8'));
+      importCache.set(file, specs.filter(s => s.startsWith('.')).map(s => path.normalize(path.join(path.dirname(file), s))));
+    }
+    return importCache.get(file);
+  };
+  for (const dir of non3dDirs) {
+    for (const root of walkJs(dir, { recursive: true })) {
+      const seen = new Set();
+      const stack = [[root, [root]]];
+      while (stack.length) {
+        const [cur, chain] = stack.pop();
+        if (seen.has(cur)) continue;
+        seen.add(cur);
+        for (const dep of depsOf(cur)) {
+          if (dep.includes('vendor/three')) {
+            assert.fail(`Transitive Three.js leak from ${dir}: ${[...chain, dep].join(' -> ')}`);
+          }
+          if (fs.existsSync(dep) && !seen.has(dep)) stack.push([dep, [...chain, dep]]);
+        }
+      }
+    }
+  }
+  // Enforce zero unbucketed root files under src/: only main.js and config.js
+  const rootFiles = fs.readdirSync('src', { withFileTypes: true })
+    .filter(e => e.isFile() && (e.name.endsWith('.js') || e.name.endsWith('.mjs')))
+    .map(e => e.name)
+    .sort();
+  assert.deepEqual(rootFiles, ['config.js', 'main.js'], `Root src/ must contain only main.js & config.js (found: ${rootFiles.join(', ')})`);
 });
 
 test('ARCH-7: Formal System Interface Contracts & Authentic Red Alert L1/L2 Migration Wiring', () => {
@@ -325,12 +368,12 @@ test('ARCH-7: Formal System Interface Contracts & Authentic Red Alert L1/L2 Migr
     /\bInstancedModelBatcher\b/.test(duneRenderSrc),
     'examples/dune-rts/duneRenderer3d.js must render units via L2 InstancedModelBatcher (dual-game proof)',
   );
-  const minimapImports = extractImports(fs.readFileSync('src/render/minimap.js', 'utf8'));
-  assert.ok(minimapImports.some(i => i.endsWith('engine/minimapCore.js')), 'src/render/minimap.js must delegate to L2 minimapCore.js');
-  const inputImports = extractImports(fs.readFileSync('src/render/input.js', 'utf8'));
-  assert.ok(inputImports.some(i => i.endsWith('engine/rtsSelectionInput.js')), 'src/render/input.js must delegate to L2 rtsSelectionInput.js');
-  const selImports = extractImports(fs.readFileSync('src/render/selectionShortcuts.js', 'utf8'));
-  assert.ok(selImports.some(i => i.endsWith('engine/rtsSelectionInput.js')), 'src/render/selectionShortcuts.js must delegate control groups to L2 rtsSelectionInput.js');
+  const minimapImports = extractImports(fs.readFileSync('src/ui/minimap.js', 'utf8'));
+  assert.ok(minimapImports.some(i => i.endsWith('engine/minimapCore.js')), 'src/ui/minimap.js must delegate to L2 minimapCore.js');
+  const inputImports = extractImports(fs.readFileSync('src/input/input.js', 'utf8'));
+  assert.ok(inputImports.some(i => i.endsWith('engine/rtsSelectionInput.js')), 'src/input/input.js must delegate to L2 rtsSelectionInput.js');
+  const selImports = extractImports(fs.readFileSync('src/input/selectionShortcuts.js', 'utf8'));
+  assert.ok(selImports.some(i => i.endsWith('engine/rtsSelectionInput.js')), 'src/input/selectionShortcuts.js must delegate control groups to L2 rtsSelectionInput.js');
   const duneClientSrc = fs.readFileSync('examples/dune-rts/duneClient.js', 'utf8');
   assert.ok(
     /\bcreateMinimapCore\b/.test(duneClientSrc)
@@ -339,8 +382,8 @@ test('ARCH-7: Formal System Interface Contracts & Authentic Red Alert L1/L2 Migr
     && /\bselectEntitiesInMarquee\b/.test(duneClientSrc),
     'examples/dune-rts/duneClient.js must reuse L2 minimapCore & rtsSelectionInput',
   );
-  const audioImports = extractImports(fs.readFileSync('src/audio.js', 'utf8'));
-  assert.ok(audioImports.some(i => i.endsWith('engine/audioMixer.js')), 'src/audio.js must delegate bus graph & spatial DSP to L2 audioMixer.js');
+  const audioImports = extractImports(fs.readFileSync('src/audio/audio.js', 'utf8'));
+  assert.ok(audioImports.some(i => i.endsWith('engine/audioMixer.js')), 'src/audio/audio.js must delegate bus graph & spatial DSP to L2 audioMixer.js');
 
   for (const m of ENGINE_CONTRACTS.RenderHost.methods) {
     assert.equal(typeof Renderer.prototype[m], 'function', `Renderer.prototype missing RenderHost method "${m}"`);
@@ -369,7 +412,8 @@ test('ARCH-8: Strict Acyclic ESM Import Graph — ZERO circular dependencies acr
     for (const spec of extractImports(src)) {
       if (!spec.startsWith('.')) continue;
       const target = path.normalize(path.join(path.dirname(file), spec));
-      if (fs.existsSync(target)) deps.push(target);
+      assert.equal(fs.existsSync(target), true, `Broken relative ESM import in ${file}: "${spec}" -> ${target} does not exist`);
+      deps.push(target);
     }
     graph.set(file, deps);
   }
@@ -867,7 +911,7 @@ test('ARCH-11: Behavioral Lifecycle, Teardown, Determinism & Regression Suite (r
   // Regression guard against live ReferenceErrors in L4 app/lobby code
   const ckSrc = stripComments(fs.readFileSync('src/app/careerAndKeybinds.js', 'utf8'));
   assert.equal(/\besc\s*\(/.test(ckSrc), false, 'careerAndKeybinds.js must use escapeHtml(), never undefined esc()');
-  const lanSrc = stripComments(fs.readFileSync('src/render/lanLobby.js', 'utf8'));
+  const lanSrc = stripComments(fs.readFileSync('src/ui/lanLobby.js', 'utf8'));
   assert.equal(/\bsetStatus\s*\(/.test(lanSrc), false, 'lanLobby.js must use setMsg(), never undefined setStatus()');
 
   // 12) Phase D L3/L4 boundary unification: shared observer vision grid cache + L3 entityTraits visibility/voice

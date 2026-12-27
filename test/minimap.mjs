@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { T } from '../src/config.js';
-import { Minimap } from '../src/render/minimap.js';
+import { Minimap } from '../src/ui/minimap.js';
 import { updateHarvester } from '../src/sim/economy.js';
 import { World } from '../src/sim/world.js';
 

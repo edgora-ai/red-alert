@@ -5,7 +5,7 @@ import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
 import { computeAceBounty, awardAceBounty } from '../src/sim/tricks.js';
-import { buildHoverCardData } from '../src/render/ui.js';
+import { buildHoverCardData } from '../src/ui/ui.js';
 
 test('V215: computeAceBounty awards $500 for Lv3 Elite Ace & $750 for Boss, synced with hoverCard and 3D wantedRing', () => {
   const { world: w } = createMatch({ seed: 21501, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

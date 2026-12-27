@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { TICK_RATE, GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { attachReplayRecorder, createReplayPlayer } from '../src/sim/replay.js';
-import { computeTurningPointRewindTick } from '../src/render/scoreboard.js';
+import { computeTurningPointRewindTick } from '../src/ui/scoreboard.js';
 
 test('V113: computeTurningPointRewindTick rewinds 10s before timeline turning point and clamps safely', () => {
   const mockWorld = {

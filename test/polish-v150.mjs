@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { World } from '../src/sim/world.js';
-import { buildPosterPayload } from '../src/render/scoreboard.js';
-import { locText } from '../src/i18n.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { buildPosterPayload } from '../src/ui/scoreboard.js';
+import { locText } from '../src/i18n/i18n.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 const CJK_RE = /[\u4e00-\u9fff]/;
 

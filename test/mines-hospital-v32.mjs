@@ -14,8 +14,8 @@ import { BUILDINGS, GAME_MODES, T, TICK_RATE } from '../src/config.js';
 import { buildBuildingModel } from '../src/render/models.js';
 import { Renderer } from '../src/render/renderer.js';
 import { formatFloatingCallout } from '../src/render/floatingText.js';
-import { Sound } from '../src/audio.js';
-import { EN_ITEMS } from '../src/i18nCatalog.js';
+import { Sound } from '../src/audio/audio.js';
+import { EN_ITEMS } from '../src/i18n/i18nCatalog.js';
 
 function makeAudioMock() {
   const created = { osc: 0, noise: 0 };

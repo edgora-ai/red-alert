@@ -9,7 +9,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { GAME_MODES, T, ECON } from '../src/config.js';
 import { Renderer } from '../src/render/renderer.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 test('3D 矿晶随开采实时缩减并在枯竭时清零矩阵 (syncOreDepletion)', () => {
   const w = createSkirmish(4101, 'plains', GAME_MODES.classic);

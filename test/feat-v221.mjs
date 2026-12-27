@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { Input } from '../src/render/input.js';
-import { PRO_CHORD_SHORTCUTS } from '../src/keybinds.js';
+import { Input } from '../src/input/input.js';
+import { PRO_CHORD_SHORTCUTS } from '../src/input/keybinds.js';
 
 test('V221: [Alt+C] cycles damaged structures by severity & auto-repairs with Shift, and Minimap Alt+RMB issues quick Attack-Move filtering harvesters', () => {
   const { world: w } = createMatch({ seed: 22101, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

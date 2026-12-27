@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { createMatch } from '../src/sim/match.js';
-import { resolveHudHoverSpotlightIds } from '../src/render/ui.js';
+import { resolveHudHoverSpotlightIds } from '../src/ui/ui.js';
 import { Renderer } from '../src/render/renderer.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 const CJK_RE = /[\u4e00-\u9fff]/;
 

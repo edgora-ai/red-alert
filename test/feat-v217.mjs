@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { Input } from '../src/render/input.js';
+import { Input } from '../src/input/input.js';
 import { collectStrategicHotspots, StrategicIconOverlay } from '../src/render/strategicIcons.js';
-import { PRO_CHORD_SHORTCUTS } from '../src/keybinds.js';
+import { PRO_CHORD_SHORTCUTS } from '../src/input/keybinds.js';
 
 test('V217: [Alt+W] peels wounded units to retreat-repair while keeping healthy squad selected, and Strategic Zoom clusters fog-safe battle hotspots', () => {
   const { world: w } = createMatch({ seed: 21701, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

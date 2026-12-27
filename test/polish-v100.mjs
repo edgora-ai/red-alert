@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
-import { CAREER_MEDALS, recordMatchResult, loadCareer } from '../src/progression.js';
-import { I18N } from '../src/i18n.js';
-import { helpManualHtml, translateZhToEn } from '../src/i18nCatalog.js';
+import { CAREER_MEDALS, recordMatchResult, loadCareer } from '../src/app/progression.js';
+import { I18N } from '../src/i18n/i18n.js';
+import { helpManualHtml, translateZhToEn } from '../src/i18n/i18nCatalog.js';
 
 const CJK_RE = /[\u4e00-\u9fff]/;
 

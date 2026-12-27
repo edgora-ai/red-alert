@@ -4,9 +4,9 @@ import { GAME_MODES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { retreatDamagedUnits } from '../src/sim/combatTactics.js';
 import { updateHarvester } from '../src/sim/economy.js';
-import { collectTacticalAlerts, collectProductionQueues, buildHoverCardData } from '../src/render/ui.js';
+import { collectTacticalAlerts, collectProductionQueues, buildHoverCardData } from '../src/ui/ui.js';
 import { computeBuildingProdHud } from '../src/render/entityHud.js';
-import { setLang, locText } from '../src/i18n.js';
+import { setLang, locText } from '../src/i18n/i18n.js';
 
 const HAS_CJK = /[\u4e00-\u9fff]/;
 

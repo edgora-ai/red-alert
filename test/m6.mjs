@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
   QUALITY_PRESETS, detectPlatform, getQualityPreset, loadUserSettings, resolveQualityTier, saveUserSettings,
-} from '../src/platform.js';
+} from '../src/app/platformSettings.js';
 import { buildDist } from '../scripts/build.mjs';
 import { createDistServer } from '../scripts/preview.mjs';
 

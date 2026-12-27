@@ -16,7 +16,7 @@ import {
   buildPromotePillar,
 } from './weaponVfx.js';
 import { PAINT_HEX } from '../sim/roster.js';
-import { locText } from '../i18n.js';
+import { locText } from '../i18n/i18n.js';
 
 function tileSeen(w, x, y) {
   const tx = Math.floor(x), ty = Math.floor(y);

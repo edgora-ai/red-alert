@@ -7,9 +7,9 @@ import { applyDamage } from '../src/sim/combat.js';
 import { updateTurretOvercharge } from '../src/sim/tricks.js';
 import { buildUnitModel } from '../src/render/models.js';
 import { getWeaponVfx } from '../src/render/weaponVfx.js';
-import { EN_ITEMS } from '../src/i18nCatalog.js';
+import { EN_ITEMS } from '../src/i18n/i18nCatalog.js';
 import { UNITS, WEAPONS, UPGRADES } from '../src/config.js';
-import { WEAPON_SOUND_KEYS } from '../src/audio.js';
+import { WEAPON_SOUND_KEYS } from '../src/audio/audio.js';
 
 let passed = 0;
 function test(name, fn) {

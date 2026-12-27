@@ -15,7 +15,7 @@ import { attachReplayRecorder, createReplayPlayer, decodeReplayCode, encodeRepla
 import { createTerrainField } from '../src/render/terrain.js';
 import { buildBuildingModel } from '../src/render/models.js';
 import { Renderer } from '../src/render/renderer.js';
-import { locItemName, locText, setLang } from '../src/i18n.js';
+import { locItemName, locText, setLang } from '../src/i18n/i18n.js';
 
 test('可破坏跨河大桥：轰炸炸毁、过桥重坦瞬间落水、飞行单位不受影响、工程兵抵达维修小屋重建通车', () => {
   const riftWorld = createSkirmish(2333, 'river', GAME_MODES.rift);

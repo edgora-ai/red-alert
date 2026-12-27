@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { collectMultiBuildingActions } from '../src/render/ui.js';
+import { collectMultiBuildingActions } from '../src/ui/ui.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

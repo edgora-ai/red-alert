@@ -8,7 +8,7 @@ import {
   collectMinimapSmokeClouds,
   collectMinimapWrecks,
   resolveMinimapHoverLabel,
-} from '../src/render/minimap.js';
+} from '../src/ui/minimap.js';
 
 test('V252: Minimap collects fog-safe endangered harvester distress pings, active smoke clouds & visible salvage wrecks', () => {
   const { world: w } = createMatch({ seed: 25201, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

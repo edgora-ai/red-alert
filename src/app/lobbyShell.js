@@ -5,12 +5,12 @@ import { matchMinutes } from '../sim/match.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../sim/campaign.js';
 import { factionDoctrines, getDoctrine, defaultDoctrineForFaction } from '../sim/doctrines.js';
 import { parseMutatorsParam, formatMutatorIcons, buildSeedShareQuery } from '../sim/mutators.js';
-import { setupLobby, describeSeats } from '../render/lobby.js';
-import { describeMode } from '../render/ui.js';
-import { toggleFullscreen } from '../platform.js';
+import { setupLobby, describeSeats } from '../ui/lobby.js';
+import { describeMode } from '../ui/ui.js';
+import { toggleFullscreen } from './platformSettings.js';
 import { copyToClipboard } from '../platform/runtime.js';
-import { dict, getLang, isEn } from '../i18n.js';
-import { loadLobbyPrefs } from '../lobbyPrefs.js';
+import { dict, getLang, isEn } from '../i18n/i18n.js';
+import { loadLobbyPrefs } from './lobbyPrefs.js';
 
 export function createLobbyShell(app) {
   const { game, params, isDemo, isHeadless, seedParam } = app;

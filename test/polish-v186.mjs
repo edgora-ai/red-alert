@@ -3,8 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { computeCounterAdvisor } from '../src/render/tacticalUx.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { computeCounterAdvisor } from '../src/ui/tacticalUx.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BUILDINGS, GAME_MODES, UNITS } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { locText } from '../src/i18n.js';
+import { locText } from '../src/i18n/i18n.js';
 
 const HAS_CJK = /[\u4e00-\u9fff]/;
 

@@ -8,11 +8,11 @@ import { createSkirmish, World } from '../src/sim/world.js';
 import { applyDamage, splashDamage, updateCombat, updateProjectiles } from '../src/sim/combat.js';
 import { updateRift } from '../src/sim/rift.js';
 import { visibleToPlayer } from '../src/sim/visibility.js';
-import { describeSeats, editSeat, setupLobby } from '../src/render/lobby.js';
-import { Scoreboard, scoreTeams, resultTable, computeMatchRank, debriefCrestSvg } from '../src/render/scoreboard.js';
+import { describeSeats, editSeat, setupLobby } from '../src/ui/lobby.js';
+import { Scoreboard, scoreTeams, resultTable, computeMatchRank, debriefCrestSvg } from '../src/ui/scoreboard.js';
 import { RiftScene } from '../src/render/riftScene.js';
-import { Input } from '../src/render/input.js';
-import { UI } from '../src/render/ui.js';
+import { Input } from '../src/input/input.js';
+import { UI } from '../src/ui/ui.js';
 import { buildUnitModel, SIDE_COLORS } from '../src/render/models.js';
 
 function removeSide(world, side) {

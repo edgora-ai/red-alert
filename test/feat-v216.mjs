@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { GAME_MODES, TICK_RATE } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { collectSuperChargeSpireSpecs } from '../src/render/tacticalUx.js';
+import { collectSuperChargeSpireSpecs } from '../src/ui/tacticalUx.js';
 
 test('V216: diegetic 3D Superweapon charge spires obey Fog-of-War, trigger within <=25s or READY, and damaged building smoke obeys groundY', () => {
   const { world: w } = createMatch({ seed: 21601, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

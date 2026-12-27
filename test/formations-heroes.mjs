@@ -10,8 +10,8 @@ import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
 import { buildUnitModel } from '../src/render/models.js';
 import { WEAPON_VFX } from '../src/render/weaponVfx.js';
-import { EN_ITEMS, EN_HERO_SKILLS, translateZhToEn } from '../src/i18nCatalog.js';
-import { Input } from '../src/render/input.js';
+import { EN_ITEMS, EN_HERO_SKILLS, translateZhToEn } from '../src/i18n/i18nCatalog.js';
+import { Input } from '../src/input/input.js';
 
 function flatWorld(seed = 777) {
   const w = createMatch({ seed, map: 'standard', mode: GAME_MODES.classic }).world;

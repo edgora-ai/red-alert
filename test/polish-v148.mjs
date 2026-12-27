@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
-import { Input } from '../src/render/input.js';
-import { PRO_CHORD_SHORTCUTS } from '../src/keybinds.js';
+import { Input } from '../src/input/input.js';
+import { PRO_CHORD_SHORTCUTS } from '../src/input/keybinds.js';
 
 // 1. Alt+S / selectArmyUnits({ siegeOnly: true }) selects Siege Artillery & Specialists exclusively
 {

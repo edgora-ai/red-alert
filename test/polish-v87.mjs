@@ -1,11 +1,11 @@
 // V87 回归测试：V83–V87 全量商业打磨手册同步、双语零 CJK 及跨模块协作一致性检查
 
 import assert from 'node:assert/strict';
-import { helpManualHtml, translateZhToEn } from '../src/i18nCatalog.js';
+import { helpManualHtml, translateZhToEn } from '../src/i18n/i18nCatalog.js';
 import { createMatch } from '../src/sim/match.js';
 import { stampCrater } from '../src/sim/terrainOps.js';
-import { collectVisibleCraterCovers, evaluateSquadMatchup } from '../src/render/tacticalUx.js';
-import { resolvePrereqJumpTarget, collectTacticalAlerts } from '../src/render/ui.js';
+import { collectVisibleCraterCovers, evaluateSquadMatchup } from '../src/ui/tacticalUx.js';
+import { resolvePrereqJumpTarget, collectTacticalAlerts } from '../src/ui/ui.js';
 import { computeBuildingProdHud } from '../src/render/entityHud.js';
 import { T } from '../src/config.js';
 

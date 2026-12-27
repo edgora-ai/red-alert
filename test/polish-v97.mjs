@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { GAME_MODES, TICK_RATE } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { ENV_RULES, tickEnvironment } from '../src/sim/environment.js';
-import { collectTheaterEventPill, layoutTopCenterHud } from '../src/render/ui.js';
+import { collectTheaterEventPill, layoutTopCenterHud } from '../src/ui/ui.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

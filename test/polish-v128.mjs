@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { collectMinimapOrderVectors } from '../src/render/minimap.js';
-import { buildAimBannerData } from '../src/render/ui.js';
-import { setLang, locText } from '../src/i18n.js';
+import { collectMinimapOrderVectors } from '../src/ui/minimap.js';
+import { buildAimBannerData } from '../src/ui/ui.js';
+import { setLang, locText } from '../src/i18n/i18n.js';
 
 const HAS_CJK = /[\u4e00-\u9fff]/;
 

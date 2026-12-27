@@ -2,7 +2,7 @@
 // 18 槽位复用 CanvasTexture Sprite，带圆角描边战术胶囊底板、弹跳缩放、防重叠偏移与同域限频。
 
 import * as THREE from '../../vendor/three.module.min.js';
-import { getLang } from '../i18n.js';
+import { getLang } from '../i18n/i18n.js';
 
 const POOL_SIZE = 18;
 const CW = 320;

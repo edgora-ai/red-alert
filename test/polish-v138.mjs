@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
-import { buildBuildingQueueChips } from '../src/render/ui.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
-import { locText } from '../src/i18n.js';
+import { buildBuildingQueueChips } from '../src/ui/ui.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
+import { locText } from '../src/i18n/i18n.js';
 import { UNITS, buildTicks } from '../src/config.js';
 
 // 1. cmdClearRally & rally { clear: true } clear rally point cleanly + EN translation has zero CJK

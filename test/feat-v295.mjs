@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { setLang, locText } from '../src/i18n.js';
+import { setLang, locText } from '../src/i18n/i18n.js';
 
 test('V295: Idle Engineer autonomously restores nearby destroyed bridge unless hostile armor guards the hut', () => {
   const { world: w } = createMatch({ seed: 29501, map: 'river', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

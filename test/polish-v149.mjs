@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
-import { resolveMinimapHoverLabel } from '../src/render/minimap.js';
+import { resolveMinimapHoverLabel } from '../src/ui/minimap.js';
 
 // 1. Minimap landmark hover tooltip resolves crates, neutral derricks/hospitals/uplinks, bridges & ore while strictly obeying fog!
 {

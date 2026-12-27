@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { buildMicroTiles, detectOffscreenBaseAlert } from '../src/render/ui.js';
+import { buildMicroTiles, detectOffscreenBaseAlert } from '../src/ui/ui.js';
 
 const HAS_CJK = /[\u4e00-\u9fff]/;
 

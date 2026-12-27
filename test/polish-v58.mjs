@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { createSkirmish } from '../src/sim/world.js';
 import { presetSeats } from '../src/sim/roster.js';
 import { GAME_MODES } from '../src/config.js';
-import { collectCasterSummary, layoutTopLeftHud, layoutTopCenterHud } from '../src/render/ui.js';
+import { collectCasterSummary, layoutTopLeftHud, layoutTopCenterHud } from '../src/ui/ui.js';
 
 test('V58-1 4v4 纯电脑观战解说栏输出规范队号（1 队联军 / TEAM 1），不再泄漏内部 player/enemy 字符串', () => {
   const seats = presetSeats(8, true, 'normal', true);

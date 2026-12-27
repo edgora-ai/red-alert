@@ -3,7 +3,7 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { UNITS } from '../config.js';
 import { buildUnitModel } from './models.js';
-import { optimizeStaticMeshes } from './meshOptimizer.js';
+import { optimizeStaticMeshes } from '../engine/render3d/meshOptimizer.js';
 import { InstancedModelBatcher } from '../engine/render3d/instancedBatcher.js';
 
 const batchTypes = new Set(['rifle', 'rocket', 'engineer', 'cheetah', 'tyrant', 'hunter', 'mlrs']);

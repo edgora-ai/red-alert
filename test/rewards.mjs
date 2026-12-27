@@ -4,7 +4,7 @@ import { GAME_MODES, TICK_RATE } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { createMatch } from '../src/sim/match.js';
 import { COMBO_WINDOW, SURGE_MAX, addSurge, offerTacticalChoice } from '../src/sim/rewards.js';
-import { loadCareer, recordMatchResult } from '../src/progression.js';
+import { loadCareer, recordMatchResult } from '../src/app/progression.js';
 
 function memStorage() {
   const map = new Map();

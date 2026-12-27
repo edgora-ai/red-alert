@@ -6,7 +6,7 @@ import { createMatch } from '../src/sim/match.js';
 import { stampCrater } from '../src/sim/terrainOps.js';
 import { serializeMatch, deserializeMatch } from '../src/sim/snapshot.js';
 import { Renderer } from '../src/render/renderer.js';
-import { Sound } from '../src/audio.js';
+import { Sound } from '../src/audio/audio.js';
 import { GAME_MODES } from '../src/config.js';
 
 test('V207-1: stampCrater 确定性记录 createdAt、派发 craterFormed 事件并支持存档快照无损往返', () => {

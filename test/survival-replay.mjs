@@ -17,9 +17,9 @@ import {
   saveReplayToLibrary,
 } from '../src/sim/replay.js';
 import { visibleToPlayer } from '../src/sim/visibility.js';
-import { computeMatchRank } from '../src/render/scoreboard.js';
-import { loadCareer, recordMatchResult } from '../src/progression.js';
-import { dict, locModeName, locSurvivalPerk, locText, setLang } from '../src/i18n.js';
+import { computeMatchRank } from '../src/ui/scoreboard.js';
+import { loadCareer, recordMatchResult } from '../src/app/progression.js';
+import { dict, locModeName, locSurvivalPerk, locText, setLang } from '../src/i18n/i18n.js';
 
 function makeMemStorage() {
   const store = new Map();

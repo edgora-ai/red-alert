@@ -6,8 +6,8 @@ import {
   serializeMatch, deserializeMatch,
   saveSnapshotToStorage, loadSnapshotFromStorage, clearSavedSnapshot,
 } from '../src/sim/snapshot.js';
-import { OnboardingCoach, ONBOARD_STEPS, isOnboardingDone } from '../src/render/onboarding.js';
-import { loadUserSettings, saveUserSettings } from '../src/platform.js';
+import { OnboardingCoach, ONBOARD_STEPS, isOnboardingDone } from '../src/ui/onboarding.js';
+import { loadUserSettings, saveUserSettings } from '../src/app/platformSettings.js';
 
 function memStorage() {
   const m = new Map();

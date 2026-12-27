@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
-import { getFactionTechTree, buildTechTreeHtml } from '../src/render/techTree.js';
+import { getFactionTechTree, buildTechTreeHtml } from '../src/ui/techTree.js';
 
 // 1. TechTree computes live ownedCount, queuedCount & building powerDelta accurately
 {

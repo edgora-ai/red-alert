@@ -1,5 +1,5 @@
 // L3 Red Alert Declarative Audio Event Pack — Plugs into L2 `AudioEventRegistry`
-// Pure data/rule table operating exclusively on the L2 `AudioHost` interface (zero upward imports to `src/audio.js`).
+// Pure data/rule table operating exclusively on the L2 `AudioHost` interface (zero upward imports to `src/audio/audio.js`).
 
 import { createAudioEventRegistry } from '../engine/audioRegistry.js';
 

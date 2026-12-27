@@ -13,8 +13,8 @@ import { updateProjectiles, unitAirAlt } from '../src/sim/combat.js';
 import { GAME_MODES } from '../src/config.js';
 import { WEAPON_VFX, projectileHeight, triggerWeaponImpact } from '../src/render/weaponVfx.js';
 import { Renderer } from '../src/render/renderer.js';
-import { Minimap } from '../src/render/minimap.js';
-import { collectTacticalAlerts } from '../src/render/ui.js';
+import { Minimap } from '../src/ui/minimap.js';
+import { collectTacticalAlerts } from '../src/ui/ui.js';
 
 test('防空导弹真高度爬升 (alt1)、高空近炸破片云 (aaFlak) 与 F4 空袭 3D 地面预警圈 (syncDangerTelegraphs)', () => {
   const w = createSkirmish(3601, 'plains', GAME_MODES.classic);

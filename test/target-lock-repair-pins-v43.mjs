@@ -10,8 +10,8 @@ import { createSkirmish } from '../src/sim/world.js';
 import { GAME_MODES } from '../src/config.js';
 import { Renderer } from '../src/render/renderer.js';
 import { UnitBatches } from '../src/render/unitBatches.js';
-import { Minimap } from '../src/render/minimap.js';
-import { Input } from '../src/render/input.js';
+import { Minimap } from '../src/ui/minimap.js';
+import { Input } from '../src/input/input.js';
 
 function makeCanvasStub() {
   const calls = [];

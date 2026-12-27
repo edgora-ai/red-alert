@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
-import { classifyMinimapBuildingGlyph } from '../src/render/minimap.js';
+import { classifyMinimapBuildingGlyph } from '../src/ui/minimap.js';
 
 test('V160: Minimap distinguishes occupied vs empty Urban Bunkers and ON HOLD vs Powered Off producers with fog safety', () => {
   const { world } = createMatch({ mode: 'classic', map: 'urban', seed: 16001 });

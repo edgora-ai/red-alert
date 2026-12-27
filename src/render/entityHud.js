@@ -4,7 +4,7 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { UNITS, BUILDINGS, UPGRADES, ECON, TICK_RATE, buildTicks } from '../config.js';
-import { getLang } from '../i18n.js';
+import { getLang } from '../i18n/i18n.js';
 import { SIDE_COLORS } from './models.js';
 import { getEliteHaloTexture } from './weaponVfx.js';
 import { syncRiftBar } from './riftScene.js';

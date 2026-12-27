@@ -9,9 +9,9 @@ import {
   createEmptyCampaignProfile, recordDoctrineChoice, archiveMissionOutcome,
   buildVolkovMemoryPlan, buildEndingEpilogue,
 } from '../src/sim/campaignCarry.js';
-import { resolveSmartIntent, computeCounterAdvisor } from '../src/render/tacticalUx.js';
-import { buildHoverCardData } from '../src/render/ui.js';
-import { locSurvivalPerk, setLang } from '../src/i18n.js';
+import { resolveSmartIntent, computeCounterAdvisor } from '../src/ui/tacticalUx.js';
+import { buildHoverCardData } from '../src/ui/ui.js';
+import { locSurvivalPerk, setLang } from '../src/i18n/i18n.js';
 
 const CJK_RE = /[\u4e00-\u9fff]/;
 

@@ -10,8 +10,8 @@ import { scatterUnits } from '../src/sim/teamplay.js';
 import {
   createEmptyCampaignProfile, recordDoctrineChoice, summarizeCampaignDossier,
 } from '../src/sim/campaignCarry.js';
-import { loadCampaignProfile, saveCampaignProfile, resetCampaignProfile } from '../src/progression.js';
-import { Sound } from '../src/audio.js';
+import { loadCampaignProfile, saveCampaignProfile, resetCampaignProfile } from '../src/app/progression.js';
+import { Sound } from '../src/audio/audio.js';
 import { formatFloatingCallout } from '../src/render/floatingText.js';
 
 const CJK_RE = /[\u4e00-\u9fff]/;

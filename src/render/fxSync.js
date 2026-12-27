@@ -8,7 +8,7 @@ import { hasFullVision } from '../sim/visibility.js';
 import { trackStyleForTile } from './livingWorld.js';
 import { getWeaponVfx, createProjectilePool, updateProjectileVisual } from './weaponVfx.js';
 import { applyWorldFog } from './terrain.js';
-import { GroundDecalBatch } from './decalBatch.js';
+import { GroundDecalBatch } from '../engine/render3d/decalBatch.js';
 import { handlePowerAndSuperFx } from './fxPowersAndSupers.js';
 import { createRedAlertFxRegistry } from './fxRedAlertPack.js';
 

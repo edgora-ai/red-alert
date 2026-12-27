@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { GAME_MODES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { retreatDamagedUnits } from '../src/sim/combatTactics.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

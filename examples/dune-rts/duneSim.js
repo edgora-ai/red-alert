@@ -1,5 +1,5 @@
 // Dune: Spice Frontier — Pure Deterministic Simulation built strictly on L1/L2 `src/engine/simCore.js`
-// ZERO imports from `src/sim/`, `src/data/`, `src/config.js`, `src/render/`, or `src/audio.js`.
+// ZERO imports from `src/sim/`, `src/data/`, `src/config.js`, `src/render/`, or `src/audio/`.
 
 import {
   mulberry32,

@@ -6,8 +6,8 @@ import {
   deserializeMatch, loadSnapshotFromStorage,
   saveSnapshotToSlot, loadSnapshotFromSlot, deleteSnapshotSlot, listSnapshotSlots,
 } from '../sim/snapshot.js';
-import { escapeHtml } from '../render/html.js';
-import { isEn, locMapName, locModeName, locText } from '../i18n.js';
+import { escapeHtml } from '../ui/html.js';
+import { isEn, locMapName, locModeName, locText } from '../i18n/i18n.js';
 
 export function createSaveController(app) {
   const { game, camera } = app;

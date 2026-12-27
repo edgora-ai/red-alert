@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { T, GAME_MODES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { computePlacementSynergy } from '../src/render/tacticalUx.js';
-import { buildAimBannerData } from '../src/render/ui.js';
+import { computePlacementSynergy } from '../src/ui/tacticalUx.js';
+import { buildAimBannerData } from '../src/ui/ui.js';
 
 const HAS_CJK = /[\u4e00-\u9fff]/;
 

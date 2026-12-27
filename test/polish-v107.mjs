@@ -6,7 +6,7 @@ import { presetSeats } from '../src/sim/roster.js';
 import {
   attachReplayRecorder, createReplayPlayer, extractReplayHighlights,
 } from '../src/sim/replay.js';
-import { locText } from '../src/i18n.js';
+import { locText } from '../src/i18n/i18n.js';
 
 const HAS_CJK = /[\u4e00-\u9fff]/;
 

@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import { GAME_MODES, BUILDINGS, ECON, TERRAIN_RULES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { TRICK_RULES } from '../src/sim/tricks.js';
-import { computeHoverRangeVisual, computePlacementSynergy } from '../src/render/tacticalUx.js';
-import { UI, buildHoverCardData, layoutTopLeftHud } from '../src/render/ui.js';
-import { OnboardingCoach } from '../src/render/onboarding.js';
+import { computeHoverRangeVisual, computePlacementSynergy } from '../src/ui/tacticalUx.js';
+import { UI, buildHoverCardData, layoutTopLeftHud } from '../src/ui/ui.js';
+import { OnboardingCoach } from '../src/ui/onboarding.js';
 
 test('V200-1: 720p HUD 防撞：#comboToast 排在 #alertStrip 下、#battleTicker 避让 #aceSquadBar、#onboardCard 避让 #groupBar 与星核模组选卡、#hoverCard 避让 #tacticalPicker', () => {
   const mk = (h, extra = {}) => ({ hidden: false, offsetHeight: h, offsetWidth: 240, style: {}, classList: { contains: () => false }, ...extra });
@@ -87,6 +87,6 @@ test('V200-2: 维修半径 (3.2t)、油料爆破半径 (4.2t) 与英雄超频半
   assert.equal(farSyn.overchargeLinks.length, 0, `超出 TRICK_RULES.overchargeRadius (${TRICK_RULES.overchargeRadius}t) 绝不虚报超频`);
 
   // 5) 静态校验 ui.js 已修复 this.minimap?.pingFocus → this.game.minimap?.pingFocus
-  const uiSrc = fs.readFileSync(new URL('../src/render/ui.js', import.meta.url), 'utf8');
+  const uiSrc = fs.readFileSync(new URL('../src/ui/ui.js', import.meta.url), 'utf8');
   assert.ok(!uiSrc.includes('this.minimap?.pingFocus'), 'ui.js 不应存在悬空的 this.minimap?.pingFocus 调用');
 });

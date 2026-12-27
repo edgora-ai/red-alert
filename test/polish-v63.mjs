@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import { Particles } from '../src/render/particles.js';
+import { Particles } from '../src/engine/render3d/particles.js';
 import { DebrisSystem, buildPromotePillar, buildMaterialHitMesh } from '../src/render/weaponVfx.js';
 
 function makeMockScene() {

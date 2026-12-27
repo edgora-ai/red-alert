@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { collectTacticalAlerts } from '../src/render/ui.js';
+import { collectTacticalAlerts } from '../src/ui/ui.js';
 
 test('V287: collectTacticalAlerts surfaces surgeReady at 100% Tactical Surge and clears once triggered, with zero EN CJK', () => {
   const { world: w } = createMatch({ seed: 28701, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

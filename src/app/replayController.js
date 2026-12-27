@@ -8,10 +8,10 @@ import {
   loadReplayLibrary, saveReplayToLibrary, deleteReplayFromLibrary, extractReplayHighlights,
   findAdjacentReplayHighlight,
 } from '../sim/replay.js';
-import { escapeHtml } from '../render/html.js';
-import { describeSeats } from '../render/lobby.js';
-import { exportBattlePosterPng, computeTurningPointRewindTick } from '../render/scoreboard.js';
-import { dict, isEn, locText } from '../i18n.js';
+import { escapeHtml } from '../ui/html.js';
+import { describeSeats } from '../ui/lobby.js';
+import { exportBattlePosterPng, computeTurningPointRewindTick } from '../ui/scoreboard.js';
+import { dict, isEn, locText } from '../i18n/i18n.js';
 
 export const REPLAY_SPEEDS = [0.5, 1, 2, 4, 8];
 

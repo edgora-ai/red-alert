@@ -4,7 +4,7 @@ import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
 import { triggerWeaponMuzzle } from '../src/render/weaponVfx.js';
-import { formatSeatStatusLine } from '../src/render/scoreboard.js';
+import { formatSeatStatusLine } from '../src/ui/scoreboard.js';
 
 test('V224: heavy ground muzzle triggers concussion dust ring respecting groundY, and Battle Roster hides enemy tech/army in Fog-of-War', () => {
   // 1) Heavy ground cannon on hill (gy = 1.5) spawns ground concussion ring + elevated dust

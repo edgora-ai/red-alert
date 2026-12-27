@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { GAME_MODES, TICK_RATE } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { serializeMatch, deserializeMatch } from '../src/sim/snapshot.js';
-import { computeTurningPointRewindTick } from '../src/render/scoreboard.js';
+import { computeTurningPointRewindTick } from '../src/ui/scoreboard.js';
 import { presetSeats } from '../src/sim/roster.js';
 import { issuePing } from '../src/sim/teamplay.js';
 

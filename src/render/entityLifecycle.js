@@ -8,7 +8,7 @@ import { isHeroSharedTexture } from './heroModels.js';
 import { computeBuildingProdHud } from './entityHud.js';
 import { PAINT_HEX } from '../sim/roster.js';
 import { hasLoadedModel } from './assetLoader.js';
-import { optimizeStaticMeshes } from './meshOptimizer.js';
+import { optimizeStaticMeshes } from '../engine/render3d/meshOptimizer.js';
 import { isFriendlyStealthExposed, SEARCHLIGHT_TURRET_TYPES, resolveSearchlightColor } from '../data/indicatorSpecs.js';
 import { disposeEntityOverlays } from './entityIndicators.js';
 import { BUILDING_TOP_Y as TOP_Y, UNIT_FLY_Y as FLY_Y, TRACKED_UNIT_TYPES as TRACKED } from '../data/entityTraits.js';

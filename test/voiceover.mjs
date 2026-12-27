@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { Sound } from '../src/audio.js';
-import { VOICE_CLIPS, VOICE_CLIP_IDS, VOICE_LANGS, classifyUnitVoice, pickGroupVoiceClass } from '../src/voiceCatalog.js';
-import { SFX_CLIP_IDS } from '../src/sfxCatalog.js';
-import { I18N, SUPPORTED_LANGS, dict, getLang, normalizeLang, setLang } from '../src/i18n.js';
+import { Sound } from '../src/audio/audio.js';
+import { VOICE_CLIPS, VOICE_CLIP_IDS, VOICE_LANGS, classifyUnitVoice, pickGroupVoiceClass } from '../src/audio/voiceCatalog.js';
+import { SFX_CLIP_IDS } from '../src/audio/sfxCatalog.js';
+import { I18N, SUPPORTED_LANGS, dict, getLang, normalizeLang, setLang } from '../src/i18n/i18n.js';
 import { GAME_MODES, UNITS } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
 

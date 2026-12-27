@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../src/sim/campaign.js';
-import { Sound } from '../src/audio.js';
-import { setLang, locText } from '../src/i18n.js';
+import { Sound } from '../src/audio/audio.js';
+import { setLang, locText } from '../src/i18n/i18n.js';
 
 function makeMockAudioCtx() {
   let oscCount = 0;

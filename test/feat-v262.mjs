@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { buildHoverCardData, formatDockMultiStatus } from '../src/render/ui.js';
+import { buildHoverCardData, formatDockMultiStatus } from '../src/ui/ui.js';
 
 test('V262: Hover Card exposes Shatter-Ready Shred x3, Track Cripple & Repairing; Dock Multi-Status shows live AA / No-AA telemetry', () => {
   const { world: w } = createMatch({ seed: 26201, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

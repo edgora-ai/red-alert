@@ -4,8 +4,8 @@ import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
 import { resolveUnitStanceBadge } from '../src/render/renderer.js';
-import { Input, STRATEGIC_LANDMARK_TYPES } from '../src/render/input.js';
-import { PRO_CHORD_SHORTCUTS } from '../src/keybinds.js';
+import { Input, STRATEGIC_LANDMARK_TYPES } from '../src/input/input.js';
+import { PRO_CHORD_SHORTCUTS } from '../src/input/keybinds.js';
 
 test('V233: 3D Unit Stance Badges distinguish Hold-Fire vs Hold-Ground while never leaking enemy stance', () => {
   const { world: w } = createMatch({ seed: 23301, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

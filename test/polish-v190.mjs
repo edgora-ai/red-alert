@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { GAME_MODES, T } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { Commander } from '../src/sim/ai.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

@@ -7,7 +7,7 @@ import { createSkirmish } from '../src/sim/world.js';
 import { WreckManager } from '../src/render/destructionSystem.js';
 import { Renderer } from '../src/render/renderer.js';
 import { ScenicWorld } from '../src/render/scenicWorld.js';
-import { Particles } from '../src/render/particles.js';
+import { Particles } from '../src/engine/render3d/particles.js';
 
 test('Wave 5: WreckManager disposes non-shared wreck geometries and replaced materials on reset/removal', () => {
   const scene = new THREE.Scene();

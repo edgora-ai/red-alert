@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
 import { buildSignatureBeam, buildEmpDomeAndTendrils, buildMaterialHitMesh } from '../src/render/weaponVfx.js';
-import { Particles } from '../src/render/particles.js';
+import { Particles } from '../src/engine/render3d/particles.js';
 
 const fakeStretch = {
   stretchBetween(m, p1, p2) {

@@ -1,5 +1,5 @@
 // L3 Red Alert Audio Catalog — Leaf Module Shared by Audio Mixer & Synth Banks
-// Breaks circular dependency between `src/audio.js` and `src/audioSynth.js`.
+// Breaks circular dependency between `src/audio/audio.js` and `src/audio/audioSynth.js`.
 
 export const WEAPON_SOUND_KEYS = [
   'mg', 'rpg', 'cannon', 'hcannon', 'aamissile', 'cruise',

@@ -12,9 +12,9 @@ import { Commander } from '../src/sim/ai.js';
 import { BUILDINGS, T, TICK_RATE, UNITS } from '../src/config.js';
 import { buildBuildingModel } from '../src/render/models.js';
 import { FloatingTextSystem, formatFloatingCallout } from '../src/render/floatingText.js';
-import { Sound } from '../src/audio.js';
-import { EN_ITEMS, EN_STANCES } from '../src/i18nCatalog.js';
-import { locStance, setLang } from '../src/i18n.js';
+import { Sound } from '../src/audio/audio.js';
+import { EN_ITEMS, EN_STANCES } from '../src/i18n/i18nCatalog.js';
+import { locStance, setLang } from '../src/i18n/i18n.js';
 
 function makeAudioMock() {
   const created = { osc: 0, noise: 0 };

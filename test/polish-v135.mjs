@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
 import { ECON } from '../src/config.js';
 import { computeHarvesterCargoFrac, computeEntityStatusChips } from '../src/render/entityHud.js';
-import { Input } from '../src/render/input.js';
+import { Input } from '../src/input/input.js';
 
 // 1. Harvester 3D cargo fraction helper (friendly visible, enemy hidden, clamped 0..1)
 {

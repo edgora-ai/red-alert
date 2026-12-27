@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import { Sound } from '../src/audio.js';
+import { Sound } from '../src/audio/audio.js';
 import { createRedAlertAudioRegistry } from '../src/data/audioEventRules.js';
 
 function makeMockAudioCtx() {
@@ -40,11 +40,11 @@ function makeMockAudioCtx() {
   };
 }
 
-test('V61-1 全仓库所有 sim/render 事件类型 100% 在 audio.play() 中具名处理（零沉默遗漏）', () => {
-  const simFiles = fs.readdirSync(new URL('../src/sim', import.meta.url)).filter(f => f.endsWith('.js')).map(f => `../src/sim/${f}`);
-  const renderFiles = fs.readdirSync(new URL('../src/render', import.meta.url)).filter(f => f.endsWith('.js')).map(f => `../src/render/${f}`);
+test('V61-1 全仓库所有 sim/render/ui/input/app 事件类型 100% 在 audio.play() 中具名处理（零沉默遗漏）', () => {
+  const dirs = ['../src/sim', '../src/render', '../src/ui', '../src/input', '../src/app'];
+  const scanFiles = dirs.flatMap(d => fs.readdirSync(new URL(d, import.meta.url)).filter(f => f.endsWith('.js')).map(f => `${d}/${f}`));
   const emitted = new Set();
-  for (const rel of [...simFiles, ...renderFiles, '../src/main.js']) {
+  for (const rel of [...scanFiles, '../src/main.js']) {
     const txt = fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
     for (const m of txt.matchAll(/events\.push\(\s*\{[^}]*?\btype\s*:\s*['"]([a-zA-Z0-9_]+)['"]/g)) {
       emitted.add(m[1]);

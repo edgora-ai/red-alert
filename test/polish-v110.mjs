@@ -7,8 +7,8 @@ import {
 } from '../src/sim/snapshot.js';
 import {
   PROFILE_BACKUP_PREFIX, exportCommanderProfile, importCommanderProfile, loadCareer, loadCampaignProfile, saveCampaignProfile,
-} from '../src/progression.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+} from '../src/app/progression.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 const HAS_CJK = /[\u4e00-\u9fff]/;
 

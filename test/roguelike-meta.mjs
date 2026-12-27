@@ -16,8 +16,8 @@ import { updatePowersAndCrates } from '../src/sim/powers.js';
 import { addSurge } from '../src/sim/rewards.js';
 import { serializeMatch, deserializeMatch } from '../src/sim/snapshot.js';
 import { attachReplayRecorder, encodeReplayCode, decodeReplayCode, createReplayPlayer } from '../src/sim/replay.js';
-import { loadCareer, saveCareer, recordMatchResult, upgradeTalent, resetTalents } from '../src/progression.js';
-import { setLang, locSurvivalPerk, locText } from '../src/i18n.js';
+import { loadCareer, saveCareer, recordMatchResult, upgradeTalent, resetTalents } from '../src/app/progression.js';
+import { setLang, locSurvivalPerk, locText } from '../src/i18n/i18n.js';
 
 function makeStorage() {
   const m = new Map();

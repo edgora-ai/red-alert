@@ -5,7 +5,7 @@ import { GAME_MODES, MAP_TYPES, T } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../src/sim/campaign.js';
 import { BIOMES } from '../src/render/terrain.js';
-import { setLang, locText } from '../src/i18n.js';
+import { setLang, locText } from '../src/i18n/i18n.js';
 import {
   encodeP2pSignal, decodeP2pSignal, buildP2pInviteUrl, extractP2pTokenFromUrl,
   buildP2pSeats, createP2pTurnCombiner, P2pClient,

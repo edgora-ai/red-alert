@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { Commander } from '../src/sim/ai.js';
-import { buildEfficiencyCompareHtml, resultTable } from '../src/render/scoreboard.js';
-import { setLang } from '../src/i18n.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { buildEfficiencyCompareHtml, resultTable } from '../src/ui/scoreboard.js';
+import { setLang } from '../src/i18n/i18n.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 const HAS_CJK = /[\u4e00-\u9fff]/;
 

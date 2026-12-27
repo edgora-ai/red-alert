@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
 import { deployMinefield, MINE_RULES } from '../src/sim/mines.js';
 import { computeEntityStatusChips } from '../src/render/entityHud.js';
-import { locText } from '../src/i18n.js';
+import { locText } from '../src/i18n/i18n.js';
 import { T } from '../src/config.js';
 
 // 1. Sapper Engineer automatic mine-clearing aura disarms enemy mines safely (+$50 salvage, zero self-detonation)

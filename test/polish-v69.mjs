@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
 import { GAME_MODES } from '../src/config.js';
 import { RiftScene } from '../src/render/riftScene.js';
-import { collectActiveBoss } from '../src/render/ui.js';
-import { setLang, locText } from '../src/i18n.js';
+import { collectActiveBoss } from '../src/ui/ui.js';
+import { setLang, locText } from '../src/i18n/i18n.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

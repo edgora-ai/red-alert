@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { extractReplayHighlights, findAdjacentReplayHighlight } from '../src/sim/replay.js';
 import { createMatch } from '../src/sim/match.js';
 import { saveSnapshotToSlot, listSnapshotSlots } from '../src/sim/snapshot.js';
-import { locMapName } from '../src/i18n.js';
+import { locMapName } from '../src/i18n/i18n.js';
 
 // 1. Replay timeline highlights correctly match actual world command names (superstrike, nova, capture, hijack, forceFire)
 {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { collectTacticalAlerts } from '../src/render/ui.js';
+import { collectTacticalAlerts } from '../src/ui/ui.js';
 
 test('V255: Tactical Alert Strip surfaces priority Harvester-Under-Fire danger & Supply Crate alerts with zero EN CJK leaks', () => {
   const { world: w } = createMatch({ seed: 25501, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

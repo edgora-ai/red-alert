@@ -10,7 +10,7 @@ import {
 import { serializeMatch, deserializeMatch } from '../src/sim/snapshot.js';
 import { attachReplayRecorder, createReplayPlayer, encodeReplayCode, decodeReplayCode } from '../src/sim/replay.js';
 import { fire } from '../src/sim/combat.js';
-import { translateZhToEn } from '../src/i18nCatalog.js';
+import { translateZhToEn } from '../src/i18n/i18nCatalog.js';
 
 describe('V98 Custom Skirmish Mutators & 1-Click Shareable Seed Links', () => {
   it('sanitizes mutators in canonical order and round-trips shareable seed URLs', () => {

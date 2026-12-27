@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
-import { resolveSmartIntent } from '../src/render/tacticalUx.js';
+import { resolveSmartIntent } from '../src/ui/tacticalUx.js';
 
 test('V155: Smart Intent resolves Repair Bay for wounded vehicles & skips powered-off/healthy units', () => {
   const { world } = createMatch({ mode: 'classic', map: 'standard', seed: 15501 });

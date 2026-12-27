@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES, WEAPONS, ECON, BUILDINGS } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { computeHoverRangeVisual } from '../src/render/tacticalUx.js';
-import { buildHoverCardData } from '../src/render/ui.js';
+import { computeHoverRangeVisual } from '../src/ui/tacticalUx.js';
+import { buildHoverCardData } from '../src/ui/ui.js';
 
 test('V127: hover threat & support range rings compute exact effective range and strictly obey Fog of War', () => {
   const w = createSkirmish(12701, 'plains', GAME_MODES.classic);

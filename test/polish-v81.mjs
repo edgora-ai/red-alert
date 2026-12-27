@@ -5,7 +5,7 @@ import { createMatch } from '../src/sim/match.js';
 import { splashDamage, applyDamage } from '../src/sim/combat.js';
 import { CRATER_RULES, stampCrater, unitInCraterCover } from '../src/sim/terrainOps.js';
 import { serializeMatch, deserializeMatch } from '../src/sim/snapshot.js';
-import { computeEntityCombatStats } from '../src/render/ui.js';
+import { computeEntityCombatStats } from '../src/ui/ui.js';
 import { formatFloatingCallout } from '../src/render/floatingText.js';
 import { T, WEAPONS } from '../src/config.js';
 

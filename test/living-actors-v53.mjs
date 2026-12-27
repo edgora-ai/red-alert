@@ -10,8 +10,8 @@ import test from 'node:test';
 import * as THREE from '../vendor/three.module.min.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { T } from '../src/config.js';
-import { Sound } from '../src/audio.js';
-import { setLang } from '../src/i18n.js';
+import { Sound } from '../src/audio/audio.js';
+import { setLang } from '../src/i18n/i18n.js';
 import {
   LivingActor, InstancedActor, FoliageActor, OreCrystalActor, PropActor,
   WildlifeActor, BaseCrewActor, BuildingActor, CombatUnitActor, EnvironmentReactor,

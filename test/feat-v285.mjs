@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GAME_MODES, TICK_RATE } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { collectTacticalAlerts } from '../src/render/ui.js';
+import { collectTacticalAlerts } from '../src/ui/ui.js';
 
 test('V285: collectTacticalAlerts surfaces Priority-0 incomingStrike alert for hostile Nuke/Ion with at-risk count and zero EN CJK', () => {
   const { world: w } = createMatch({ seed: 28501, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

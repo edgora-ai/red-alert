@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
 import { GAME_MODES } from '../src/config.js';
-import { setLang } from '../src/i18n.js';
-import { OnboardingCoach } from '../src/render/onboarding.js';
-import { resultTable } from '../src/render/scoreboard.js';
-import { DramaHUD } from '../src/render/drama.js';
-import { UI } from '../src/render/ui.js';
+import { setLang } from '../src/i18n/i18n.js';
+import { OnboardingCoach } from '../src/ui/onboarding.js';
+import { resultTable } from '../src/ui/scoreboard.js';
+import { DramaHUD } from '../src/ui/drama.js';
+import { UI } from '../src/ui/ui.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

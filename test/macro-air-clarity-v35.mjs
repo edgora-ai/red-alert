@@ -12,7 +12,7 @@ import { createSkirmish } from '../src/sim/world.js';
 import { serializeMatch, deserializeMatch } from '../src/sim/snapshot.js';
 import { pickMatchMvp } from '../src/sim/chronicle.js';
 import { GAME_MODES, UNITS, buildTicks } from '../src/config.js';
-import { translateZhToEn } from '../src/i18nCatalog.js';
+import { translateZhToEn } from '../src/i18n/i18nCatalog.js';
 import { Renderer } from '../src/render/renderer.js';
 import { UnitBatches } from '../src/render/unitBatches.js';
 

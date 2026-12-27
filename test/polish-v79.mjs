@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
 import { GAME_MODES } from '../src/config.js';
-import { Input } from '../src/render/input.js';
-import { Minimap } from '../src/render/minimap.js';
+import { Input } from '../src/input/input.js';
+import { Minimap } from '../src/ui/minimap.js';
 
 function makeInput(world) {
   const game = { selection: new Set(), markers: [], userCam: false, userPlay: false, superTargeting: false, powerTarget: null };

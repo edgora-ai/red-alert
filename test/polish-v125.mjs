@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { collectMinimapOrderVectors } from '../src/render/minimap.js';
+import { collectMinimapOrderVectors } from '../src/ui/minimap.js';
 
 test('V125: minimap order vectors map move/attackmove/escort/attack orders cleanly and obey Fog of War', () => {
   const w = createSkirmish(12501, 'plains', GAME_MODES.classic);

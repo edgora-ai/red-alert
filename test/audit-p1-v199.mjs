@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES, UNITS } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { Input } from '../src/render/input.js';
-import { computeCounterAdvisor } from '../src/render/tacticalUx.js';
-import { collectProductionQueues, collectSuperTimers } from '../src/render/ui.js';
-import { DEFAULT_KEYBINDS, KEYBIND_PRESETS, RESERVED_KEYS, isValidBindKey, normalizeKeybinds, rebindAction } from '../src/keybinds.js';
+import { Input } from '../src/input/input.js';
+import { computeCounterAdvisor } from '../src/ui/tacticalUx.js';
+import { collectProductionQueues, collectSuperTimers } from '../src/ui/ui.js';
+import { DEFAULT_KEYBINDS, KEYBIND_PRESETS, RESERVED_KEYS, isValidBindKey, normalizeKeybinds, rebindAction } from '../src/input/keybinds.js';
 import { presetSeats } from '../src/sim/roster.js';
 
 function makeStubInput(world) {

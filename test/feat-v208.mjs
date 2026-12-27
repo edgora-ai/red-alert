@@ -7,8 +7,8 @@ import {
 } from '../src/sim/doctrines.js';
 import { serializeMatch, deserializeMatch } from '../src/sim/snapshot.js';
 import { computeWorldHash } from '../src/sim/lockstep.js';
-import { locText, setLang } from '../src/i18n.js';
-import { Sound } from '../src/audio.js';
+import { locText, setLang } from '../src/i18n/i18n.js';
+import { Sound } from '../src/audio/audio.js';
 import { TICK_RATE } from '../src/config.js';
 
 test('V208-1: 六大子阵营战地主动王牌协议（蓝3 + 红3）各自生效、冷却与卫星站 -20% 减免精确确定性', () => {

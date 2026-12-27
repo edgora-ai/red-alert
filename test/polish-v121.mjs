@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { GAME_MODES, TICK_RATE } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { serializeMatch, deserializeMatch } from '../src/sim/snapshot.js';
-import { collectDistinctAlerts } from '../src/render/input.js';
-import { buildOrderCompareHtml } from '../src/render/scoreboard.js';
-import { setLang } from '../src/i18n.js';
+import { collectDistinctAlerts } from '../src/input/input.js';
+import { buildOrderCompareHtml } from '../src/ui/scoreboard.js';
+import { setLang } from '../src/i18n/i18n.js';
 
 const HAS_CJK = /[\u4e00-\u9fff]/;
 

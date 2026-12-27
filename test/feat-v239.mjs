@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GAME_MODES, TICK_RATE } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { collectMinimapSuperBeacons } from '../src/render/minimap.js';
+import { collectMinimapSuperBeacons } from '../src/ui/minimap.js';
 
 test('V239: Minimap Superweapon Silo beacons track charging <=25s & READY facilities while obeying Fog-of-War', () => {
   const { world: w } = createMatch({ seed: 23901, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

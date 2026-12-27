@@ -14,9 +14,9 @@ import { canHijackTarget, TRICK_RULES } from '../src/sim/tricks.js';
 import { effectiveRange, effectiveCooldown } from '../src/sim/combat.js';
 import { applyCrateReward } from '../src/sim/powers.js';
 import { spawnSalvageWreck } from '../src/sim/environment.js';
-import { resolveSmartIntent } from '../src/render/tacticalUx.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
-import { Sound } from '../src/audio.js';
+import { resolveSmartIntent } from '../src/ui/tacticalUx.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
+import { Sound } from '../src/audio/audio.js';
 
 test('V52-1 工程师破门劫车：EMP/磁暴瘫痪或残血重甲、敌方采矿车可瞬间策反接管，满血未瘫痪载具不可强劫', () => {
   const w = createSkirmish(5201, 'plains');

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 test('V218: Field Manual EN & ZH document V215-V218 systems with zero EN CJK leaks', () => {
   const en = helpManualHtml('en');

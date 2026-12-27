@@ -8,15 +8,15 @@ import {
   loadCareer, CAREER_MEDALS, upgradeTalent, resetTalents,
   loadCampaignProfile, resetCampaignProfile,
   exportCommanderProfile, importCommanderProfile,
-} from '../progression.js';
-import { escapeHtml } from '../render/html.js';
+} from './progression.js';
+import { escapeHtml } from '../ui/html.js';
 import { copyToClipboard } from '../platform/runtime.js';
-import { portraitSvg } from '../render/drama.js';
-import { dict, getLang, isEn, refreshHelpManual } from '../i18n.js';
+import { portraitSvg } from '../ui/drama.js';
+import { dict, getLang, isEn, refreshHelpManual } from '../i18n/i18n.js';
 import {
   DEFAULT_KEYBINDS, KEYBIND_META, KEYBIND_PRESETS, PRO_CHORD_SHORTCUTS,
   isValidBindKey, rebindAction, saveKeybinds,
-} from '../keybinds.js';
+} from '../input/keybinds.js';
 
 export function createCareerController(app) {
   const { game } = app;

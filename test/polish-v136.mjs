@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
-import { computeControlGroupSummary } from '../src/render/ui.js';
+import { computeControlGroupSummary } from '../src/ui/ui.js';
 import { serializeMatch, deserializeMatch } from '../src/sim/snapshot.js';
 
 // 1. Control group telemetry: underFire pulse + producer busy/idle/offline status

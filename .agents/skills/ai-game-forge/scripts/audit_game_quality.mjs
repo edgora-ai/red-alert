@@ -71,8 +71,8 @@ function checkJuiceCoverage(repoRoot) {
 }
 
 async function checkI18nEnPurity(repoRoot) {
-  const catPath = path.join(repoRoot, 'src/i18nCatalog.js');
-  if (!fs.existsSync(catPath)) return { status: 'SKIP', note: 'no src/i18nCatalog.js', leaks: [] };
+  const catPath = path.join(repoRoot, 'src/i18n/i18nCatalog.js');
+  if (!fs.existsSync(catPath)) return { status: 'SKIP', note: 'no src/i18n/i18nCatalog.js', leaks: [] };
   const mod = await import(pathToFileURL(catPath).href);
   const cjk = /[\u4e00-\u9fff]/;
   const leaks = [];

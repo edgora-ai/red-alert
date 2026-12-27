@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
-import { resolvePrereqJumpTarget } from '../src/render/ui.js';
+import { resolvePrereqJumpTarget } from '../src/ui/ui.js';
 
 let passed = 0;
 function test(name, fn) {

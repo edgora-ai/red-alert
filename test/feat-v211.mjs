@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createSkirmish } from '../src/sim/world.js';
 import { ACE_AURA_RULES, isInspiredByAce } from '../src/sim/combatTactics.js';
 import { fire } from '../src/sim/combat.js';
-import { computeHeroAuraAndSkillRings } from '../src/render/tacticalUx.js';
-import { collectSelectionStatusBadges } from '../src/render/ui.js';
+import { computeHeroAuraAndSkillRings } from '../src/ui/tacticalUx.js';
+import { collectSelectionStatusBadges } from '../src/ui/ui.js';
 import { GAME_MODES, WEAPONS } from '../src/config.js';
 
 test('V211-1: Lv3 精英王牌（level>=2）向 4.5 格内友军提供 +10% 火力与 +8% 移速鼓舞，EMP 瘫痪时暂停光环', () => {

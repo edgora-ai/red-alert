@@ -12,8 +12,8 @@ import { damageBridge } from '../src/sim/terrainOps.js';
 import { findPath } from '../src/sim/pathfind.js';
 import { buildUnitModel, buildBuildingModel } from '../src/render/models.js';
 import { WEAPON_VFX } from '../src/render/weaponVfx.js';
-import { WEAPON_SOUND_KEYS } from '../src/audio.js';
-import { EN_ITEMS, EN_STANCES, translateZhToEn } from '../src/i18nCatalog.js';
+import { WEAPON_SOUND_KEYS } from '../src/audio/audio.js';
+import { EN_ITEMS, EN_STANCES, translateZhToEn } from '../src/i18n/i18nCatalog.js';
 
 function makeWorld(map = 'standard', seed = 2501) {
   const m = createMatch({ seed, map, mode: GAME_MODES.classic });

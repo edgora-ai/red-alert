@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 test('V254: Field Manual EN & ZH document V251-V254 upgrade auras, minimap economy intel & Shift+Alt+I with zero EN CJK leaks', () => {
   const en = helpManualHtml('en');

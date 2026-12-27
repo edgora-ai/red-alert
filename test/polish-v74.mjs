@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
 import { GAME_MODES, T } from '../src/config.js';
-import { Input } from '../src/render/input.js';
-import { setLang, locText } from '../src/i18n.js';
+import { Input } from '../src/input/input.js';
+import { setLang, locText } from '../src/i18n/i18n.js';
 
 function makeInput(world, pickTarget = null) {
   const game = { selection: new Set(), markers: [], userCam: false, userPlay: false };

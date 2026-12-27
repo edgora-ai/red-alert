@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
-import { collectSupportTetherSpecs } from '../src/render/tacticalUx.js';
+import { collectSupportTetherSpecs } from '../src/ui/tacticalUx.js';
 
 test('V220: collectSupportTetherSpecs builds fog-safe 3D Prism Tower relay links, Repair Bay lasers & Field Hospital bio-heal tethers', () => {
   const { world: w } = createMatch({ seed: 22001, map: 'plains', mode: GAME_MODES.classic, seats: presetSeats(2, false, 'normal', false) });

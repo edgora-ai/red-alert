@@ -4,7 +4,7 @@ import { GAME_MODES } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { presetSeats } from '../src/sim/roster.js';
 import { buildSurvivalWaveRoster, summarizeSurvivalWave } from '../src/sim/survival.js';
-import { formatSurvivalWaveIntel } from '../src/render/ui.js';
+import { formatSurvivalWaveIntel } from '../src/ui/ui.js';
 
 test('V227: Endless Survival exposes deterministic next-wave tactical intel & counter advice with zero EN CJK leaks', () => {
   // Wave 5 has stealth (mirage/sniper) + air (reaper) + artillery (mlrs) + 3 flanks

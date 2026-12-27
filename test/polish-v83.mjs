@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
 import { stampCrater } from '../src/sim/terrainOps.js';
-import { resolveSmartIntent, collectVisibleCraterCovers } from '../src/render/tacticalUx.js';
+import { resolveSmartIntent, collectVisibleCraterCovers } from '../src/ui/tacticalUx.js';
 import { T } from '../src/config.js';
 
 let passed = 0;

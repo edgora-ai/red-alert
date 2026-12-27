@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAME_MODES, TICK_RATE } from '../src/config.js';
 import { createSkirmish } from '../src/sim/world.js';
-import { buildSurgeTooltipHtml, buildSuperweaponTooltipHtml } from '../src/render/ui.js';
+import { buildSurgeTooltipHtml, buildSuperweaponTooltipHtml } from '../src/ui/ui.js';
 
 const CJK = /[\u4e00-\u9fff]/;
 

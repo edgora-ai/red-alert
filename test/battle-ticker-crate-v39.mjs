@@ -10,9 +10,9 @@ import * as THREE from '../vendor/three.module.min.js';
 import { createSkirmish } from '../src/sim/world.js';
 import { recordChronicle, onUnitPromoted } from '../src/sim/chronicle.js';
 import { GAME_MODES, TICK_RATE } from '../src/config.js';
-import { collectBattleTicker } from '../src/render/ui.js';
+import { collectBattleTicker } from '../src/ui/ui.js';
 import { Renderer } from '../src/render/renderer.js';
-import { Input } from '../src/render/input.js';
+import { Input } from '../src/input/input.js';
 
 test('recordChronicle 坐标透传、collectBattleTicker 时效过滤与双语 EN 零中文校验及 #battleTicker DOM 完整性', () => {
   const w = createSkirmish(3901, 'plains', GAME_MODES.classic);

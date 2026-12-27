@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 
 test('V284: Field Manual EN & ZH document V281-V284 Superweapon Ready Alert, 3D Self-Repair Scan Halos & Autonomous Engineers with zero EN CJK', () => {
   const en = helpManualHtml('en');

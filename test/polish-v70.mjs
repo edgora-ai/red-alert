@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setLang, applyDomLanguage } from '../src/i18n.js';
-import { describeSeats } from '../src/render/lobby.js';
+import { setLang, applyDomLanguage } from '../src/i18n/i18n.js';
+import { describeSeats } from '../src/ui/lobby.js';
 import { presetSeats } from '../src/sim/roster.js';
 import { LanClient } from '../src/net/lanClient.js';
 

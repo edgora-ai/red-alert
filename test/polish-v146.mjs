@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createMatch } from '../src/sim/match.js';
-import { computeHeroAuraAndSkillRings } from '../src/render/tacticalUx.js';
-import { helpManualHtml } from '../src/i18nCatalog.js';
+import { computeHeroAuraAndSkillRings } from '../src/ui/tacticalUx.js';
+import { helpManualHtml } from '../src/i18n/i18nCatalog.js';
 import { HERO_SKILLS, UNITS } from '../src/config.js';
 import { MINE_RULES } from '../src/sim/mines.js';
 
