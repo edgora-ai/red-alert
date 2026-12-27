@@ -321,6 +321,19 @@ export function collectTacticalAlerts(world, en = false) {
     });
   }
 
+  // 3.85) V298 子阵营王牌战术协议就绪告警（Alt+Q 一键直发，补齐超武 / 战术狂热 / 子阵营协议三联警报）
+  const docProto = !world.rift ? getDoctrineProtocol(world, me) : null;
+  if (docProto?.ready && alerts.length < 3) {
+    const pName = en ? (docProto.spec.shortEn || docProto.spec.nameEn) : (docProto.spec.shortZh || docProto.spec.nameZh);
+    alerts.push({
+      kind: 'protocolReady',
+      tone: 'ok',
+      icon: docProto.spec.icon || '⚡',
+      label: en ? `${docProto.spec.icon || '⚡'} ${pName.toUpperCase()} READY` : `${docProto.spec.icon || '⚡'} ${pName}就绪`,
+      sub: en ? 'Field Protocol · [Alt+Q]' : '子阵营战术协议 · [Alt+Q]',
+    });
+  }
+
   // 4) 待放置建筑就绪（非星核模式）→ 翠绿提示，点击自动在基地旁快建
   const readyItem = !world.rift && world.sides?.[me]?.placing;
   if (readyItem && BUILDINGS[readyItem]) {
@@ -2335,6 +2348,9 @@ export class UI {
           } else if (act === 'triggerSurge') {
             this.world.issueCommand(this.world.localSide, { type: 'surge' });
             this.sound?.play?.({ type: 'select', heavy: true });
+          } else if (act === 'castProtocol') {
+            this.world.issueCommand(this.world.localSide, { type: 'doctrineProtocol' });
+            this.sound?.play?.({ type: 'select', heavy: true });
           } else if (act === 'evadeStrike') {
             const sx = Number(actEl.dataset.sx), sy = Number(actEl.dataset.sy), sr = Number(actEl.dataset.sr) || 5.0;
             if (Number.isFinite(sx) && Number.isFinite(sy)) {
@@ -2398,6 +2414,9 @@ export class UI {
           }
         } else if (kind === 'surgeReady') {
           this.world.issueCommand(this.world.localSide, { type: 'surge' });
+          this.sound?.play?.({ type: 'select', heavy: true });
+        } else if (kind === 'protocolReady') {
+          this.world.issueCommand(this.world.localSide, { type: 'doctrineProtocol' });
           this.sound?.play?.({ type: 'select', heavy: true });
         } else if (kind === 'lowPower') {
           this.setTab('buildings');
@@ -4934,6 +4953,7 @@ export class UI {
       harvDanger: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.5 14.5 8 8 14.5 1.5 8 8 1.5zm-.8 3.2v4.1h1.6V4.7H7.2zm0 5.1v1.6h1.6V9.8H7.2z"/></svg>',
       superReady: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.2a6.8 6.8 0 1 0 0 13.6A6.8 6.8 0 0 0 8 1.2zm0 2a4.8 4.8 0 1 1 0 9.6 4.8 4.8 0 0 1 0-9.6zm0 2.3L5.6 8.6h2L6.8 11l3.6-3.3h-2L9.2 5.5z"/></svg>',
       surgeReady: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M9.4 1.2C6.4 3.4 4.8 6 4.8 8.8c0 2.7 1.8 5 4.4 5.7-1.1-1.3-1.2-2.9-.2-4.2.9 1.2 1.8 2 1.8 3.6 1.7-1.1 2.7-3 2.7-5.2 0-2.8-1.6-5.3-4.1-7.5z"/></svg>',
+      protocolReady: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1 10.6 5.4 15 8l-4.4 2.6L8 15l-2.6-4.4L1 8l4.4-2.6L8 1z"/></svg>',
       lowPower: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M9.4 1 3 9h4.2L6.6 15 13 7H8.8L9.4 1z"/></svg>',
       idleHarv: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 2 13.5 8 8 14 2.5 8 8 2zm0 3.2L5.2 8 8 10.8 10.8 8 8 5.2z"/></svg>',
       supplyCrate: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2.5 4.2 8 1.5l5.5 2.7v7.6L8 14.5l-5.5-2.7V4.2zm1.5.9v5.6L7.3 12.4V6.8L4 5.1zm8 0L8.7 6.8v5.6l3.3-1.7V5.1z"/></svg>',
@@ -4954,7 +4974,9 @@ export class UI {
                 ? `<span class="t-alert-act" data-al-act="armSuper" title="${en ? 'Enter Superweapon targeting mode immediately' : '立即进入超级武器瞄准发射模式'}">${a.isNuke ? (en ? '☢ ARM' : '☢ 瞄准') : (en ? '⚡ ARM' : '⚡ 瞄准')}</span>`
                 : a.kind === 'surgeReady'
                   ? `<span class="t-alert-act" data-al-act="triggerSurge" title="${en ? 'Trigger Tactical Surge army-wide overclock immediately [T]' : '立即触发全军战术狂热超频爆发 [T]'}">${en ? '🔥 SURGE' : '🔥 爆发'}</span>`
-                  : a.kind === 'incomingStrike' && a.atRisk > 0
+                  : a.kind === 'protocolReady'
+                    ? `<span class="t-alert-act" data-al-act="castProtocol" title="${en ? 'Cast Sub-Faction Field Protocol immediately [Alt+Q]' : '立即释放子阵营王牌战术协议 [Alt+Q]'}">${a.icon || '⚡'} ${en ? 'CAST' : '释放'}</span>`
+                    : a.kind === 'incomingStrike' && a.atRisk > 0
                   ? `<span class="t-alert-act" data-al-act="evadeStrike" data-sx="${a.x.toFixed(1)}" data-sy="${a.y.toFixed(1)}" data-sr="${a.r.toFixed(1)}" title="${en ? 'Radially scatter all friendly units out of superweapon blast zone immediately' : '立即将爆心半径内全部友军向外径向紧急疏散'}">${en ? '💨 EVADE' : '💨 疏散'}</span>`
                   : '';
       return `<button type="button" class="t-alert ${a.tone}" data-kind="${a.kind}"${a.id != null ? ` data-id="${a.id}"` : ''}${a.tab ? ` data-tab="${a.tab}"` : ''}${a.x != null ? ` data-x="${a.x.toFixed(1)}" data-y="${a.y.toFixed(1)}"` : ''}><span class="t-alert-ico">${ICONS[a.kind] || ''}</span><b>${a.label}</b><small>${a.sub}</small>${actPill}</button>`;
