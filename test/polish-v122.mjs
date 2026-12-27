@@ -45,9 +45,9 @@ test('V122: in-game [M] mute toggle updates sound setting and pushes localized m
 });
 
 test('V122: Lobby keyboard shortcuts and EN/ZH Field Manual V119-V122 sync pass zero-CJK checks', () => {
-  const mainJs = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-  assert.match(mainJs, /#showcaseBar \.sc-btn/);
-  assert.match(mainJs, /e\.key === 'Enter'/);
+  const lobbyShellJs = fs.readFileSync(new URL('../src/app/lobbyShell.js', import.meta.url), 'utf8');
+  assert.match(lobbyShellJs, /#showcaseBar \.sc-btn/);
+  assert.match(lobbyShellJs, /e\.key === 'Enter'/);
 
   const enManual = helpManualHtml('en');
   const zhManual = helpManualHtml('zh');

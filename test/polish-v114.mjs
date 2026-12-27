@@ -92,8 +92,8 @@ test('V114: EN/ZH i18n for WebGL recovery banner, Debrief keyboard shortcuts, an
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(html, /id="glContextBanner"/);
   assert.match(html, /id="rewindTurnBtn"/);
-  const mainJs = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-  assert.match(mainJs, /key === 'enter'/);
-  assert.match(mainJs, /key === 'r'/);
-  assert.match(mainJs, /key === 'escape'/);
+  const lobbyShellJs = fs.readFileSync(new URL('../src/app/lobbyShell.js', import.meta.url), 'utf8');
+  assert.match(lobbyShellJs, /key === 'enter'/);
+  assert.match(lobbyShellJs, /key === 'r'/);
+  assert.match(lobbyShellJs, /key === 'escape'/);
 });
