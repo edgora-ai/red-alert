@@ -532,8 +532,9 @@ export function buildPosterPayload(world, { en = isEn(), replayCode = '' } = {})
     armySeries: buildTimelineSeries(world, myTeam.team, rivalTeam.team, 'army'),
     econSeries: buildTimelineSeries(world, myTeam.team, rivalTeam.team, 'mined'),
     mvp,
+    insights: buildDebriefInsights(world, focusSide, world.seats.find(s => rivalTeam && s.team === rivalTeam.team)?.side || null, en),
     replayTag: replayCode ? `${replayCode.slice(0, 26)}…` : '',
-    footer: en ? 'FUTURE WAR · RED ALERT — COMMANDER BATTLE REPORT' : '未来战争 · 红色警戒 — 指挥官战地荣誉战报',
+    footer: en ? 'FUTURE WAR · RED ALERT · V300 GOLD — COMMANDER BATTLE REPORT' : '未来战争 · 红色警戒 V300 黄金版 — 指挥官战地荣誉战报',
   };
 }
 
@@ -697,16 +698,35 @@ export function renderBattlePosterCanvas(world, opts = {}) {
     ctx.fillText(payload.en ? 'CONFIRMED KILLS' : '确认击毁战果', mx + 18, my + 230);
   }
 
-  // 页脚签名 + 活跃变异规则 + 录像码标识
+  // V299 战略洞察徽章条 + 页脚签名 + 活跃变异规则 + 录像码标识
+  if (Array.isArray(payload.insights) && payload.insights.length) {
+    let ix = 52;
+    const iy = 554;
+    const toneCols = { gold: '#ffd85e', green: '#5ef5a8', cyan: '#62eeff', warn: '#ff9c54' };
+    ctx.font = '700 12px "PingFang SC", system-ui, sans-serif';
+    for (const ins of payload.insights.slice(0, 3)) {
+      const txt = `${ins.icon} ${ins.title}`;
+      const bw = Math.min(340, Math.ceil((ctx.measureText?.(txt)?.width || txt.length * 8) + 20));
+      ctx.fillStyle = 'rgba(10, 26, 44, 0.88)';
+      ctx.fillRect(ix, iy - 13, bw, 20);
+      ctx.strokeStyle = toneCols[ins.tone] || '#62eeff';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(ix, iy - 13, bw, 20);
+      ctx.fillStyle = toneCols[ins.tone] || '#e8f7ff';
+      ctx.fillText(txt, ix + 10, iy + 1);
+      ix += bw + 12;
+      if (ix > 1060) break;
+    }
+  }
   ctx.fillStyle = '#7da5c0';
   ctx.font = '600 13px system-ui, sans-serif';
   const footLine = payload.mutatorsLine ? `${payload.footer}  ·  🧪 ${payload.mutatorsLine}` : payload.footer;
-  ctx.fillText(footLine, 52, 586);
+  ctx.fillText(footLine, 52, 590);
   if (payload.replayTag) {
     ctx.fillStyle = '#6fe8ff';
     ctx.textAlign = 'right';
     ctx.font = '600 12px monospace';
-    ctx.fillText(`REPLAY ${payload.replayTag}`, 1148, 586);
+    ctx.fillText(`REPLAY ${payload.replayTag}`, 1148, 590);
     ctx.textAlign = 'left';
   }
   return { canvas, payload };
