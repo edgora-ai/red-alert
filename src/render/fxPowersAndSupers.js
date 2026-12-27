@@ -8,31 +8,31 @@ import { buildEmpDomeAndTendrils } from './weaponVfx.js';
 import { PAINT_HEX } from '../sim/roster.js';
 import { computeParachuteDropPose } from '../data/indicatorSpecs.js';
 
-export function handlePowerAndSuperFx(r, w, f, a, frozen) {
+export function handlePowerAndSuperFx(ren, w, f, a, frozen) {
   if (f.type === 'railbeam') {
     // 泰坦终极技「电磁贯穿炮」：超宽青白光束 + 4 道电磁加速环 + 沿线焦土爆闪
     if (!f._done) {
       f._done = true;
-      r.particles.ring(f.x1, f.y1, 0.2, 2.2, 0x57ecff, 0.36);
+      ren.particles.ring(f.x1, f.y1, 0.2, 2.2, 0x57ecff, 0.36);
       for (let i = 1; i <= 6; i++) {
         const k = i / 6;
         const sx = f.x1 + (f.x2 - f.x1) * k, sy = f.y1 + (f.y2 - f.y1) * k;
-        if (i % 2 === 0) r.spawnScorch(sx, sy, 1.35);
+        if (i % 2 === 0) ren.spawnScorch(sx, sy, 1.35);
         for (let j = 0; j < 6; j++) {
           const ang = Math.random() * Math.PI * 2;
-          r.particles.spawn({
+          ren.particles.spawn({
             x: sx, y: 0.72, z: sy,
             vx: Math.cos(ang) * (1.2 + Math.random() * 2.4), vy: 0.8 + Math.random() * 2.2, vz: Math.sin(ang) * (1.2 + Math.random() * 2.4),
             life: 0.42, size: 0.2, sizeEnd: 0.02, col0: 0xffffff, col1: 0x38e8ff, alpha: 0.96, grav: -3.5,
           });
         }
       }
-      const light = r.boomLights.find(l => !l.visible);
+      const light = ren.boomLights.find(l => !l.visible);
       if (light) {
         light.position.set(f.x1, 1.8, f.y1);
         light.intensity = 28; light.distance = 22; light.visible = true; light.userData.ttl = 0.42;
       }
-      r.addShake(0.62);
+      ren.addShake(0.62);
     }
     if (!f._mesh) {
       const g = new THREE.Group();
@@ -55,8 +55,8 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
       scar.rotation.x = -Math.PI / 2;
       scar.rotation.z = -Math.atan2(f.x2 - f.x1, f.y2 - f.y1);
       scar.userData.baseO = 0.72;
-      r.stretchBetween(core, p1, p2);
-      r.stretchBetween(outer, p1, p2);
+      ren.stretchBetween(core, p1, p2);
+      ren.stretchBetween(outer, p1, p2);
       core.userData.baseO = 1; outer.userData.baseO = 0.65;
       g.add(core, outer, scar);
       const dir = p2.clone().sub(p1).normalize();
@@ -73,7 +73,7 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
       }
       g.traverse(o => { o.renderOrder = 9; });
       f._mesh = g;
-      r.scene.add(g);
+      ren.scene.add(g);
     }
     const wScale = 0.25 + a * 0.95;
     f._mesh.children[0].scale.x = f._mesh.children[0].scale.z = wScale;
@@ -83,12 +83,12 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
     // 基洛夫「地狱毯式轰炸」持续燃烧火海残焰环
     if (!f._done) {
       f._done = true;
-      r.spawnScorch(f.x, f.y, 2.3);
-      r.particles.ring(f.x, f.y, 0.25, f.r || 2.1, 0xff5a18, 0.48);
+      ren.spawnScorch(f.x, f.y, 2.3);
+      ren.particles.ring(f.x, f.y, 0.25, f.r || 2.1, 0xff5a18, 0.48);
     }
-    if (r.animDt > 0 && Math.random() < r.animDt * 18) {
+    if (ren.animDt > 0 && Math.random() < ren.animDt * 18) {
       const ang = Math.random() * Math.PI * 2, rr = Math.random() * 1.1;
-      r.particles.spawn({
+      ren.particles.spawn({
         x: f.x + Math.cos(ang) * rr, y: 0.2, z: f.y + Math.sin(ang) * rr,
         vx: (Math.random() - 0.5) * 0.4, vy: 1.5 + Math.random() * 1.4, vz: (Math.random() - 0.5) * 0.4,
         life: 0.45, size: 0.34, sizeEnd: 0.05, col0: 0xffe080, col1: 0xd92808, alpha: 0.88,
@@ -97,51 +97,51 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
   } else if (f.type === 'juggernautStart' && !f._done) {
     f._done = true;
     const r = f.r || 2.8;
-    r.particles.ring(f.x, f.y, 0.25, r, 0xff4c24, 0.46);
-    r.particles.ring(f.x, f.y, 0.5, r * 1.25, 0xffbe42, 0.62);
+    ren.particles.ring(f.x, f.y, 0.25, r, 0xff4c24, 0.46);
+    ren.particles.ring(f.x, f.y, 0.5, r * 1.25, 0xffbe42, 0.62);
     for (let i = 0; i < 28; i++) {
       const ang = (i / 28) * Math.PI * 2;
-      r.particles.spawn({
+      ren.particles.spawn({
         x: f.x + Math.cos(ang) * 0.4, y: 0.4, z: f.y + Math.sin(ang) * 0.4,
         vx: Math.cos(ang) * r * 2.1, vy: 1.4 + Math.random() * 2.2, vz: Math.sin(ang) * r * 2.1,
         life: 0.42, size: 0.22, sizeEnd: 0.03, col0: 0xfff0a0, col1: 0xff3b18, alpha: 0.95, grav: -4.5,
       });
     }
-    r.addShake(0.42);
+    ren.addShake(0.42);
   } else if (f.type === 'doctrinePulse' && !f._done) {
     // V208 六大子阵营专属战地协议 3D 双层冲击光环 + 升空能量微粒 + 闪光灯（严格贴合高地 groundY）
     f._done = true;
     const r = f.r || 5.2;
     const hex = typeof f.color === 'string' ? parseInt(f.color.replace('#', ''), 16) : (f.color || 0x6df6ff);
-    const gy = r.terrainField ? Math.max(0, r.terrainField.heightAt(f.x, f.y)) : 0;
-    r.particles.ring(f.x, f.y, 0.35, r, hex, 0.62);
-    r.particles.ring(f.x, f.y, 0.75, r * 1.24, 0xfff0a8, 0.76);
-    const dLight = r.boomLights.find(l => !l.visible);
+    const gy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
+    ren.particles.ring(f.x, f.y, 0.35, r, hex, 0.62);
+    ren.particles.ring(f.x, f.y, 0.75, r * 1.24, 0xfff0a8, 0.76);
+    const dLight = ren.boomLights.find(l => !l.visible);
     if (dLight) {
       dLight.color.setHex(hex);
       dLight.position.set(f.x, gy + 1.8, f.y);
       dLight.intensity = 30; dLight.distance = 24; dLight.visible = true; dLight.userData.ttl = 0.52;
     }
-    const motes = r.lowfx ? 14 : 28;
+    const motes = ren.lowfx ? 14 : 28;
     for (let i = 0; i < motes; i++) {
       const ang = (i / motes) * Math.PI * 2;
       const rad = 0.5 + (i % 4) * (r * 0.22);
-      r.particles.spawn({
+      ren.particles.spawn({
         layer: 'spark',
         x: f.x + Math.cos(ang) * rad, y: gy + 0.3, z: f.y + Math.sin(ang) * rad,
         vx: Math.cos(ang) * 1.4, vy: 2.2 + (i % 3) * 0.9, vz: Math.sin(ang) * 1.4,
         life: 0.65, size: 0.22, sizeEnd: 0.03, col0: 0xffffff, col1: hex, alpha: 0.95,
       });
     }
-    r.addShake(0.28);
+    ren.addShake(0.28);
   } else if (f.type === 'prismNova' && !f._done) {
     // PR #24 光棱指挥官大招「光棱超载新星」360° 聚焦光环 + 辉光冲击波
     f._done = true;
     const r = f.r || 4.8;
-    const gy = r.terrainField ? Math.max(0, r.terrainField.heightAt(f.x, f.y)) : 0;
-    r.particles.ring(f.x, f.y, 0.35, r, 0x58f7ff, 0.56);
-    r.particles.ring(f.x, f.y, 0.65, r * 1.18, 0xd8ff8a, 0.68);
-    const pLight = r.boomLights.find(l => !l.visible);
+    const gy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
+    ren.particles.ring(f.x, f.y, 0.35, r, 0x58f7ff, 0.56);
+    ren.particles.ring(f.x, f.y, 0.65, r * 1.18, 0xd8ff8a, 0.68);
+    const pLight = ren.boomLights.find(l => !l.visible);
     if (pLight) {
       pLight.color.setHex(0x72f8ff);
       pLight.position.set(f.x, gy + 1.4, f.y);
@@ -149,21 +149,21 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
     }
     for (let i = 0; i < 36; i++) {
       const ang = (i / 36) * Math.PI * 2;
-      r.particles.spawn({
+      ren.particles.spawn({
         layer: 'spark', x: f.x + Math.cos(ang) * 0.45, y: gy + 0.55, z: f.y + Math.sin(ang) * 0.45,
         vx: Math.cos(ang) * r * 2.2, vy: 1.6 + Math.random() * 2.4, vz: Math.sin(ang) * r * 2.2,
         life: 0.48, size: 0.26, sizeEnd: 0.03, col0: 0xffffff, col1: 0x48f2ff, alpha: 0.96, grav: -3.2,
       });
     }
-    r.addShake(f.shake || 0.35);
+    ren.addShake(f.shake || 0.35);
   } else if (f.type === 'teslaStorm' && !f._done) {
     // PR #24 磁暴突击英雄大招「高压磁暴风暴」赤金高压电弧冲击波 + 天降雷火
     f._done = true;
     const r = f.r || 5.2;
-    const gy = r.terrainField ? Math.max(0, r.terrainField.heightAt(f.x, f.y)) : 0;
-    r.particles.ring(f.x, f.y, 0.35, r, 0xff7836, 0.58);
-    r.particles.ring(f.x, f.y, 0.75, r * 1.15, 0xffdf72, 0.68);
-    const tLight = r.boomLights.find(l => !l.visible);
+    const gy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
+    ren.particles.ring(f.x, f.y, 0.35, r, 0xff7836, 0.58);
+    ren.particles.ring(f.x, f.y, 0.75, r * 1.15, 0xffdf72, 0.68);
+    const tLight = ren.boomLights.find(l => !l.visible);
     if (tLight) {
       tLight.color.setHex(0xff8c3a);
       tLight.position.set(f.x, gy + 1.5, f.y);
@@ -172,18 +172,18 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
     for (let i = 0; i < 40; i++) {
       const ang = (i / 40) * Math.PI * 2;
       const sp = r * (1.5 + Math.random() * 1.1);
-      r.particles.spawn({
+      ren.particles.spawn({
         layer: 'spark', x: f.x + Math.cos(ang) * 0.5, y: gy + 0.65, z: f.y + Math.sin(ang) * 0.5,
         vx: Math.cos(ang) * sp, vy: 2.2 + Math.random() * 3.0, vz: Math.sin(ang) * sp,
         life: 0.46, size: 0.25, sizeEnd: 0.03, col0: 0xfff6c0, col1: 0xff5a1f, alpha: 0.98, grav: -5.5,
       });
     }
-    r.addShake(f.shake || 0.4);
+    ren.addShake(f.shake || 0.4);
   } else if (f.type === 'flameJet' && !f._done) {
     // PR #25 烈焰喷火兵加压火焰喷射柱（灼热火球流 + 滚滚黑烟 + 暖色火光照明）
     f._done = true;
-    const gy1 = r.terrainField ? Math.max(0, r.terrainField.heightAt(f.x1, f.y1)) : 0;
-    const gy2 = r.terrainField ? Math.max(0, r.terrainField.heightAt(f.x2, f.y2)) : 0;
+    const gy1 = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x1, f.y1)) : 0;
+    const gy2 = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x2, f.y2)) : 0;
     const dx = f.x2 - f.x1, dy = f.y2 - f.y1;
     const d = Math.max(0.4, Math.hypot(dx, dy));
     const ux = dx / d, uy = dy / d;
@@ -193,7 +193,7 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
       const px = f.x1 + dx * t + (Math.random() - 0.5) * spread;
       const pz = f.y1 + dy * t + (Math.random() - 0.5) * spread;
       const py = gy1 * (1 - t) + gy2 * t + 0.52 + t * 0.22;
-      r.particles.spawn({
+      ren.particles.spawn({
         layer: 'fire', x: px, y: py, z: pz,
         vx: ux * (2.6 + Math.random() * 1.4) + (Math.random() - 0.5) * 0.7,
         vy: 0.65 + Math.random() * 0.9,
@@ -203,13 +203,13 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
       });
     }
     for (let i = 0; i < 6; i++) {
-      r.particles.spawn({
+      ren.particles.spawn({
         layer: 'smoke', x: f.x2 + (Math.random() - 0.5) * 0.8, y: gy2 + 0.5, z: f.y2 + (Math.random() - 0.5) * 0.8,
         vx: (Math.random() - 0.5) * 0.5, vy: 1.1 + Math.random() * 0.8, vz: (Math.random() - 0.5) * 0.5,
         life: 0.62, size: 0.28, sizeEnd: 0.78, col0: 0x45352a, col1: 0x161210, alpha: 0.42,
       });
     }
-    const fLight = r.boomLights.find(l => !l.visible);
+    const fLight = ren.boomLights.find(l => !l.visible);
     if (fLight) {
       fLight.color.setHex(0xff7222);
       fLight.position.set((f.x1 + f.x2) * 0.5, Math.max(gy1, gy2) + 1.0, (f.y1 + f.y2) * 0.5);
@@ -217,14 +217,14 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
     }
     // V240 喷火兵命中陆地留存 5.2s 持续燃烧汽油火斑（水面自动忽略）
     if (w.tileAt(Math.floor(f.x2), Math.floor(f.y2)) !== T.WATER) {
-      r.spawnBurningPatch(f.x2, f.y2, 1.35, 5.2);
+      ren.spawnBurningPatch(f.x2, f.y2, 1.35, 5.2);
     }
   } else if (f.type === 'prismLink') {
     // PR #26 红警经典「光棱充能折射」汇聚能源馈送束
     if (!f._mesh) {
       const g = new THREE.Group();
-      const gy1 = r.terrainField ? Math.max(0, r.terrainField.heightAt(f.x1, f.y1)) : 0;
-      const gy2 = r.terrainField ? Math.max(0, r.terrainField.heightAt(f.x2, f.y2)) : 0;
+      const gy1 = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x1, f.y1)) : 0;
+      const gy2 = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x2, f.y2)) : 0;
       const p1 = new THREE.Vector3(f.x1, gy1 + 0.78, f.y1);
       const p2 = new THREE.Vector3(f.x2, gy2 + 0.78, f.y2);
       const core = new THREE.Mesh(
@@ -235,47 +235,47 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
         new THREE.CylinderGeometry(0.14, 0.14, 1, 6, 1, true),
         new THREE.MeshBasicMaterial({ color: 0x62f8ff, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false }),
       );
-      r.stretchBetween(core, p1, p2);
-      r.stretchBetween(halo, p1, p2);
+      ren.stretchBetween(core, p1, p2);
+      ren.stretchBetween(halo, p1, p2);
       core.userData.baseO = 1; halo.userData.baseO = 0.65;
       g.add(core, halo);
       g.traverse(o => { o.renderOrder = 10; });
       f._mesh = g;
-      r.scene.add(g);
-      r.meshedFx.add(f);
+      ren.scene.add(g);
+      ren.meshedFx.add(f);
     }
     for (const c of f._mesh.children) if (c.material) c.material.opacity = (c.userData.baseO ?? 1) * a;
   } else if (f.type === 'superconduct' && !f._done) {
     // PR #26 元素团战连携「⚡ 超导破甲」青金碎甲冲击波 + 电弧火花
     f._done = true;
     const r = f.r || 2.2;
-    const gy = r.terrainField ? Math.max(0, r.terrainField.heightAt(f.x, f.y)) : 0;
-    r.particles.ring(f.x, f.y, 0.25, r, 0x5cf8ff, 0.42);
-    r.particles.ring(f.x, f.y, 0.45, r * 1.25, 0xffe46b, 0.52);
+    const gy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
+    ren.particles.ring(f.x, f.y, 0.25, r, 0x5cf8ff, 0.42);
+    ren.particles.ring(f.x, f.y, 0.45, r * 1.25, 0xffe46b, 0.52);
     for (let i = 0; i < 24; i++) {
       const ang = (i / 24) * Math.PI * 2;
-      r.particles.spawn({
+      ren.particles.spawn({
         layer: 'spark', x: f.x + Math.cos(ang) * 0.35, y: gy + 0.55, z: f.y + Math.sin(ang) * 0.35,
         vx: Math.cos(ang) * (2.6 + Math.random() * 2.0), vy: 1.8 + Math.random() * 2.2, vz: Math.sin(ang) * (2.6 + Math.random() * 2.0),
         life: 0.38, size: 0.22, sizeEnd: 0.03, col0: 0xffffff, col1: i % 2 ? 0x5cf8ff : 0xffdf6b, alpha: 0.96, grav: -5.0,
       });
     }
-    const sLight = r.boomLights.find(l => !l.visible);
+    const sLight = ren.boomLights.find(l => !l.visible);
     if (sLight) {
       sLight.color.setHex(0x6cf8ff);
       sLight.position.set(f.x, gy + 1.2, f.y);
       sLight.intensity = 22; sLight.distance = 16; sLight.visible = true; sLight.userData.ttl = 0.34;
     }
-    r.addShake(0.24);
+    ren.addShake(0.24);
   } else if (f.type === 'smokePop' && !f._done) {
     // PR #26 装甲战术烟雾弹瞬间爆发滚滚遮蔽烟幕
     f._done = true;
     const r = f.r || 3.4;
-    const gy = r.terrainField ? Math.max(0, r.terrainField.heightAt(f.x, f.y)) : 0;
+    const gy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
     for (let i = 0; i < 22; i++) {
       const ang = (i / 22) * Math.PI * 2;
       const distR = 0.3 + Math.random() * (r * 0.72);
-      r.particles.spawn({
+      ren.particles.spawn({
         layer: 'smoke',
         x: f.x + Math.cos(ang) * distR, y: gy + 0.25 + Math.random() * 0.45, z: f.y + Math.sin(ang) * distR,
         vx: Math.cos(ang) * 0.65, vy: 0.32 + Math.random() * 0.35, vz: Math.sin(ang) * 0.65,
@@ -296,45 +296,45 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
         new THREE.CylinderGeometry(0.16, 0.16, 1, 6, 1, true),
         new THREE.MeshBasicMaterial({ color: colHex, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }),
       );
-      r.stretchBetween(core, p1, p2);
-      r.stretchBetween(glow, p1, p2);
+      ren.stretchBetween(core, p1, p2);
+      ren.stretchBetween(glow, p1, p2);
       core.userData.baseO = 1; glow.userData.baseO = 0.55;
       g.add(core, glow);
       g.traverse(o => { o.renderOrder = 8; });
       f._mesh = g;
-      r.scene.add(g);
-      r.particles.impact(f.x2, f.y2, colHex);
+      ren.scene.add(g);
+      ren.particles.impact(f.x2, f.y2, colHex);
     }
     for (const c of f._mesh.children) c.material.opacity = (c.userData.baseO ?? 1) * a;
   } else if (f.type === 'podLand' && !f._done) {
     f._done = true;
     const r = f.r || 2.2;
-    r.spawnScorch(f.x, f.y, 1.85);
-    r.particles.ring(f.x, f.y, 0.2, r, 0xffa042, 0.45);
-    r.particles.ring(f.x, f.y, 0.4, r * 1.35, 0xfff0c2, 0.34);
+    ren.spawnScorch(f.x, f.y, 1.85);
+    ren.particles.ring(f.x, f.y, 0.2, r, 0xffa042, 0.45);
+    ren.particles.ring(f.x, f.y, 0.4, r * 1.35, 0xfff0c2, 0.34);
     for (let i = 0; i < 24; i++) {
       const ang = (i / 24) * Math.PI * 2;
-      r.particles.spawn({
+      ren.particles.spawn({
         x: f.x + Math.cos(ang) * 0.35, y: 0.25, z: f.y + Math.sin(ang) * 0.35,
         vx: Math.cos(ang) * (2.4 + Math.random() * 1.8), vy: 1.5 + Math.random() * 2.0, vz: Math.sin(ang) * (2.4 + Math.random() * 1.8),
         life: 0.5, size: 0.22, sizeEnd: 0.04, col0: 0xffe49e, col1: 0xd94814, alpha: 0.9, grav: -5.4,
       });
     }
-    const light = r.boomLights.find(l => !l.visible);
+    const light = ren.boomLights.find(l => !l.visible);
     if (light) {
       light.position.set(f.x, 1.2, f.y);
       light.intensity = 18; light.distance = 14; light.visible = true; light.userData.ttl = 0.28;
     }
-    r.addShake(0.42);
+    ren.addShake(0.42);
   } else if (f.type === 'turretPop') {
     updateTurretPopFx(f, a, {
-      scene: r.scene,
-      particles: r.particles,
-      debris: r.debris,
-      groundAt: (gx, gz) => (r.terrainField ? Math.max(0, r.terrainField.heightAt(gx, gz)) : 0),
-      animDt: r.animDt,
-      spawnScorch: (sx, sz, sr, hot) => r.spawnScorch(sx, sz, sr, hot),
-      addShake: amt => r.addShake(amt),
+      scene: ren.scene,
+      particles: ren.particles,
+      debris: ren.debris,
+      groundAt: (gx, gz) => (ren.terrainField ? Math.max(0, ren.terrainField.heightAt(gx, gz)) : 0),
+      animDt: ren.animDt,
+      spawnScorch: (sx, sz, sr, hot) => ren.spawnScorch(sx, sz, sr, hot),
+      addShake: amt => ren.addShake(amt),
     });
   } else if (f.type === 'kirovCrash') {
     // 基洛夫飞艇燃烧翻滚坠地 → 触发二次巨型地爆与灼烧弹坑
@@ -345,19 +345,19 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
       hull.rotation.z = Math.PI / 2;
       g.add(hull);
       f._mesh = g;
-      r.scene.add(g);
+      ren.scene.add(g);
     }
     const k = 1 - a;
     const fall = Math.min(1, k / 0.44);
-    const kGy = r.terrainField ? Math.max(0, r.terrainField.heightAt(f.x, f.y)) : 0;
+    const kGy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
     f._mesh.visible = fall < 1;
     if (fall < 1) {
       f._mesh.position.set(f.x, kGy + 2.2 * (1 - fall * fall), f.y);
       f._mesh.rotation.z = -fall * 0.95;
-      f._mesh.rotation.x += r.animDt * 3.8;
-      if (r.animDt > 0 && (f._fireT = (f._fireT ?? 0) - r.animDt) <= 0) {
+      f._mesh.rotation.x += ren.animDt * 3.8;
+      if (ren.animDt > 0 && (f._fireT = (f._fireT ?? 0) - ren.animDt) <= 0) {
         f._fireT = 0.04;
-        r.particles.spawn({
+        ren.particles.spawn({
           x: f.x + (Math.random() - 0.5) * 0.7, y: f._mesh.position.y, z: f.y + (Math.random() - 0.5) * 0.7,
           vy: 1.4, life: 0.48, size: 0.42, sizeEnd: 0.95, col0: 0xffe490, col1: 0xb82408, alpha: 0.9,
         });
@@ -365,67 +365,67 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
     } else if (!f._crashed) {
       f._crashed = true;
       const r = f.r || 3.5;
-      r.particles.explosion(f.x, f.y, r * 0.85, false);
-      r.spawnScorch(f.x, f.y, 3.6);
-      r.particles.ring(f.x, f.y, 0.3, r, 0xff6a24, 0.52);
-      r.particles.ring(f.x, f.y, 0.5, r * 1.35, 0xffd270, 0.72);
+      ren.particles.explosion(f.x, f.y, r * 0.85, false);
+      ren.spawnScorch(f.x, f.y, 3.6);
+      ren.particles.ring(f.x, f.y, 0.3, r, 0xff6a24, 0.52);
+      ren.particles.ring(f.x, f.y, 0.5, r * 1.35, 0xffd270, 0.72);
       for (let i = 0; i < 34; i++) {
         const ang = Math.random() * Math.PI * 2;
-        r.particles.spawn({
+        ren.particles.spawn({
           x: f.x, y: kGy + 0.4, z: f.y,
           vx: Math.cos(ang) * (2.2 + Math.random() * 4.2), vy: 2.6 + Math.random() * 4.2, vz: Math.sin(ang) * (2.2 + Math.random() * 4.2),
           life: 0.85, size: 0.28, sizeEnd: 0.05, col0: 0xfff0a8, col1: 0xd9260a, alpha: 0.95, grav: -6.5,
         });
       }
-      const light = r.boomLights.find(l => !l.visible);
+      const light = ren.boomLights.find(l => !l.visible);
       if (light) {
         light.position.set(f.x, kGy + 2.4, f.y);
         light.intensity = 34; light.distance = 26; light.visible = true; light.userData.ttl = 0.58;
       }
-      r.addShake(0.88);
-      r.triggerShockwaveAt(f.x, kGy + 0.9, f.y, 1.1, 0.05);
+      ren.addShake(0.88);
+      ren.triggerShockwaveAt(f.x, kGy + 0.9, f.y, 1.1, 0.05);
     }
   } else if (f.type === 'airCrash') {
     // V219: 战机/炮艇/航母击落螺旋着火坠毁演出（坠海溅冲天水柱，坠陆炸焦土弹坑，共享几何体零泄漏）
     if (!f._mesh) {
-      if (!r._airCrashGeo) {
+      if (!ren._airCrashGeo) {
         const geo = new THREE.BoxGeometry(1.15, 0.24, 0.56);
         geo.userData.shared = true;
-        r._airCrashGeo = geo;
+        ren._airCrashGeo = geo;
       }
       const g = new THREE.Group();
       const sc = f.heavy ? 1.55 : 0.92;
       const hull = new THREE.Mesh(
-        r._airCrashGeo,
+        ren._airCrashGeo,
         new THREE.MeshStandardMaterial({ color: 0x2a2422, roughness: 0.82, metalness: 0.42, emissive: 0xff4e16, emissiveIntensity: 1.5 }),
       );
       hull.scale.setScalar(sc);
       g.add(hull);
       g.rotation.y = -(f.dir || 0);
       f._mesh = g;
-      r.scene.add(g);
+      ren.scene.add(g);
     }
     const k = 1 - a;
     const fall = Math.min(1, k / 0.52);
     const drift = f.heavy ? 1.85 : 2.95;
     const cx = f.x + Math.cos(f.dir || 0) * fall * drift;
     const cy = f.y + Math.sin(f.dir || 0) * fall * drift;
-    const cGy = r.terrainField ? Math.max(0, r.terrainField.heightAt(cx, cy)) : 0;
+    const cGy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(cx, cy)) : 0;
     const startAlt = Math.max(1.4, f.alt || 2.2);
     f._mesh.visible = fall < 1;
     if (fall < 1) {
       f._mesh.position.set(cx, cGy + startAlt * (1 - fall * fall), cy);
-      f._mesh.rotation.x += r.animDt * (f.heavy ? 3.2 : 6.4);
+      f._mesh.rotation.x += ren.animDt * (f.heavy ? 3.2 : 6.4);
       f._mesh.rotation.z = -fall * 1.15;
-      if (r.animDt > 0 && (f._fireT = (f._fireT ?? 0) - r.animDt) <= 0) {
+      if (ren.animDt > 0 && (f._fireT = (f._fireT ?? 0) - ren.animDt) <= 0) {
         f._fireT = 0.045;
-        r.particles.spawn({
+        ren.particles.spawn({
           layer: 'smoke', x: cx, y: f._mesh.position.y, z: cy,
           vx: (Math.random() - 0.5) * 0.4, vy: 0.9, vz: (Math.random() - 0.5) * 0.4,
           life: 0.65, size: f.heavy ? 0.36 : 0.24, sizeEnd: f.heavy ? 0.95 : 0.62,
           col0: 0x3b3532, col1: 0x161413, alpha: 0.68,
         });
-        r.particles.spawn({
+        ren.particles.spawn({
           layer: 'spark', x: cx, y: f._mesh.position.y, z: cy,
           vx: (Math.random() - 0.5) * 1.4, vy: 1.1, vz: (Math.random() - 0.5) * 1.4,
           life: 0.34, size: 0.16, sizeEnd: 0.03, col0: 0xffe490, col1: 0xff4c12, alpha: 0.94, grav: -6.5,
@@ -435,22 +435,22 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
       f._crashed = true;
       const onWater = w.inBounds?.(Math.floor(cx), Math.floor(cy)) && w.tileAt(Math.floor(cx), Math.floor(cy)) === T.WATER;
       if (onWater) {
-        r.particles.ring(cx, cy, 0.25, f.heavy ? 3.4 : 2.1, 0xbef4ff, 0.48);
-        r.particles.ring(cx, cy, 0.45, f.heavy ? 4.8 : 3.0, 0x62d6ff, 0.64);
+        ren.particles.ring(cx, cy, 0.25, f.heavy ? 3.4 : 2.1, 0xbef4ff, 0.48);
+        ren.particles.ring(cx, cy, 0.45, f.heavy ? 4.8 : 3.0, 0x62d6ff, 0.64);
         for (let i = 0; i < (f.heavy ? 16 : 10); i++) {
           const ang = (i / (f.heavy ? 16 : 10)) * Math.PI * 2;
-          r.particles.spawn({
+          ren.particles.spawn({
             layer: 'spark', x: cx + Math.cos(ang) * 0.35, y: 0.14, z: cy + Math.sin(ang) * 0.35,
             vx: Math.cos(ang) * 1.2, vy: 3.8 + Math.random() * 2.4, vz: Math.sin(ang) * 1.2,
             life: 0.58, size: 0.26, sizeEnd: 0.68, col0: 0xf2fdff, col1: 0x4cc9f0, alpha: 0.85, grav: -9.8,
           });
         }
       } else {
-        r.particles.explosion(cx, cy, f.heavy ? 1.85 : 1.05, false);
-        r.spawnScorch(cx, cy, f.heavy ? 2.4 : 1.45);
-        r.particles.ring(cx, cy, 0.25, f.heavy ? 2.8 : 1.75, 0xff7a2e, 0.45);
+        ren.particles.explosion(cx, cy, f.heavy ? 1.85 : 1.05, false);
+        ren.spawnScorch(cx, cy, f.heavy ? 2.4 : 1.45);
+        ren.particles.ring(cx, cy, 0.25, f.heavy ? 2.8 : 1.75, 0xff7a2e, 0.45);
       }
-      r.addShake(f.heavy ? 0.55 : 0.26);
+      ren.addShake(f.heavy ? 0.55 : 0.26);
     }
   } else if (f.type === 'ionAim') {
     // 蓝军超武「天基离子炮」：8 束天顶激光螺旋向中心汇聚 + 双层全息锁定环
@@ -480,7 +480,7 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
       g.add(ring, inner);
       g.position.set(f.x, 0, f.y);
       f._mesh = g; f._rays = rays; f._ring = ring; f._inner = inner;
-      r.scene.add(g);
+      ren.scene.add(g);
     }
     const k = 1 - a;
     const rad = Math.max(0.22, (1 - k * k) * 4.8);
@@ -497,28 +497,28 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
     if (!f._done) {
       f._done = true;
       const r = f.r || 4.2;
-      r.spawnScorch(f.x, f.y, 4.0);
-      r.spawnSuperAftermath('ion', f.x, f.y, r);
-      r.particles.ring(f.x, f.y, 0.3, r, 0x57ecff, 0.55);
-      r.particles.ring(f.x, f.y, 0.6, r * 1.45, 0xffffff, 0.42);
-      r.particles.ring(f.x, f.y, 0.4, r * 1.7, 0x2299ff, 0.78);
+      ren.spawnScorch(f.x, f.y, 4.0);
+      ren.spawnSuperAftermath('ion', f.x, f.y, r);
+      ren.particles.ring(f.x, f.y, 0.3, r, 0x57ecff, 0.55);
+      ren.particles.ring(f.x, f.y, 0.6, r * 1.45, 0xffffff, 0.42);
+      ren.particles.ring(f.x, f.y, 0.4, r * 1.7, 0x2299ff, 0.78);
       for (let i = 0; i < 54; i++) {
         const ang = (i / 54) * Math.PI * 2 + Math.random() * 0.1;
         const spd = r * (1.2 + Math.random() * 1.8);
-        r.particles.spawn({
+        ren.particles.spawn({
           x: f.x + Math.cos(ang) * 0.5, y: 0.45 + Math.random() * 0.6, z: f.y + Math.sin(ang) * 0.5,
           vx: Math.cos(ang) * spd, vy: 2.2 + Math.random() * 4.6, vz: Math.sin(ang) * spd,
           life: 0.65 + Math.random() * 0.35, size: 0.28, sizeEnd: 0.03,
           col0: 0xffffff, col1: i % 2 ? 0x38e8ff : 0x2478ff, alpha: 0.98, grav: -4.2,
         });
       }
-      const light = r.boomLights.find(l => !l.visible);
+      const light = ren.boomLights.find(l => !l.visible);
       if (light) {
         light.position.set(f.x, 3.0, f.y);
         light.intensity = 40; light.distance = 34; light.visible = true; light.userData.ttl = 0.75;
       }
-      r.addShake(1.0);
-      r.triggerShockwaveAt(f.x, 1.2, f.y, 1.25, 0.055);
+      ren.addShake(1.0);
+      ren.triggerShockwaveAt(f.x, 1.2, f.y, 1.25, 0.055);
     }
     if (!f._mesh) {
       const g = new THREE.Group();
@@ -595,16 +595,16 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
       f._mesh = g;
       f._ionMat = ionMat;
       f._domeMat = domeMat;
-      r.scene.add(g);
+      ren.scene.add(g);
     }
     const s = 0.35 + a * 0.95;
     f._mesh.children[0].scale.set(s, 1, s);
     f._mesh.children[1].scale.set(s, 1, s);
     f._mesh.children[2].scale.setScalar(1 + (1 - a) * 1.15);
-    f._ionMat.uniforms.uTime.value = r.animTime + (1 - a) * 2.0;
+    f._ionMat.uniforms.uTime.value = ren.animTime + (1 - a) * 2.0;
     f._ionMat.uniforms.uAlpha.value = a * 0.92;
     f._mesh.children[1].material.opacity = a * 0.92;
-    f._domeMat.uniforms.uTime.value = r.animTime + (1 - a) * 2.0;
+    f._domeMat.uniforms.uTime.value = ren.animTime + (1 - a) * 2.0;
     f._domeMat.uniforms.uAlpha.value = a * a * 0.86;
   } else if (f.type === 'nukeAim') {
     // 红军超武「战术核导弹」：真实 3D 红色核弹头自天顶呼啸垂直俯冲 + 红色核警示圈
@@ -646,15 +646,15 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
       g.add(missile, ring, cross);
       g.position.set(f.x, 0, f.y);
       f._mesh = g; f._missile = missile; f._ring = ring; f._cross = cross;
-      r.scene.add(g);
+      ren.scene.add(g);
     }
     const k = 1 - a;
     f._missile.position.y = Math.max(0.8, 34 * (1 - k * k));
     f._ring.scale.setScalar(1 + Math.sin(k * Math.PI * 8) * 0.05);
     f._cross.rotation.z = k * 5;
-    if (r.animDt > 0 && (f._trailT = (f._trailT ?? 0) - r.animDt) <= 0) {
+    if (ren.animDt > 0 && (f._trailT = (f._trailT ?? 0) - ren.animDt) <= 0) {
       f._trailT = 0.035;
-      r.particles.spawn({
+      ren.particles.spawn({
         layer: 'smoke', x: f.x, y: f._missile.position.y + 1.8, z: f.y,
         vy: 1.2, life: 0.65, size: 0.38, sizeEnd: 1.15, col0: 0xffc864, col1: 0x3a322e, alpha: 0.65,
       });
@@ -664,28 +664,28 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
     if (!f._done) {
       f._done = true;
       const r = f.r || 4.8;
-      r.spawnScorch(f.x, f.y, 4.6);
-      r.spawnSuperAftermath('nuke', f.x, f.y, r);
-      r.particles.ring(f.x, f.y, 0.3, r, 0xffffff, 0.45);
-      r.particles.ring(f.x, f.y, 0.5, r * 1.45, 0xff7824, 0.72);
-      r.particles.ring(f.x, f.y, 0.4, r * 1.8, 0x62ff70, 0.92);
+      ren.spawnScorch(f.x, f.y, 4.6);
+      ren.spawnSuperAftermath('nuke', f.x, f.y, r);
+      ren.particles.ring(f.x, f.y, 0.3, r, 0xffffff, 0.45);
+      ren.particles.ring(f.x, f.y, 0.5, r * 1.45, 0xff7824, 0.72);
+      ren.particles.ring(f.x, f.y, 0.4, r * 1.8, 0x62ff70, 0.92);
       for (let i = 0; i < 64; i++) {
         const ang = (i / 64) * Math.PI * 2 + Math.random() * 0.12;
         const spd = r * (1.1 + Math.random() * 1.9);
-        r.particles.spawn({
+        ren.particles.spawn({
           x: f.x + Math.cos(ang) * 0.6, y: 0.5 + Math.random() * 0.8, z: f.y + Math.sin(ang) * 0.6,
           vx: Math.cos(ang) * spd, vy: 2.8 + Math.random() * 5.2, vz: Math.sin(ang) * spd,
           life: 0.9 + Math.random() * 0.55, size: 0.38, sizeEnd: 0.08,
           col0: 0xfff8d0, col1: i % 4 === 0 ? 0x68ff74 : 0xff4214, alpha: 0.96, grav: -4.8,
         });
       }
-      const light = r.boomLights.find(l => !l.visible);
+      const light = ren.boomLights.find(l => !l.visible);
       if (light) {
         light.position.set(f.x, 3.8, f.y);
         light.intensity = 46; light.distance = 38; light.visible = true; light.userData.ttl = 1.05;
       }
-      r.addShake(1.0);
-      r.triggerShockwaveAt(f.x, 1.5, f.y, 1.35, 0.06);
+      ren.addShake(1.0);
+      ren.triggerShockwaveAt(f.x, 1.5, f.y, 1.35, 0.06);
     }
     if (!f._mesh) {
       const g = new THREE.Group();
@@ -836,14 +836,14 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
       g.position.set(f.x, 0.08, f.y);
       f._mesh = g;
       f._nuke = { stem, stemMat, cap, capMat, collar, collarMat, collar2, collar2Mat, baseFlash, baseFlashMat };
-      r.scene.add(g);
+      ren.scene.add(g);
     }
     const k = 1 - a;
     const rise = 1 - Math.pow(1 - Math.min(1, k * 1.45), 2.2);
     const fade = k < 0.62 ? 1 : Math.max(0, (1 - k) / 0.38);
     const h = 1.5 + rise * 6.2;
     const { stem, stemMat, cap, capMat, collar, collarMat, collar2, collar2Mat, baseFlash, baseFlashMat } = f._nuke;
-    const tVal = r.animTime + k * 2.5;
+    const tVal = ren.animTime + k * 2.5;
     stem.scale.set(0.75 + rise * 0.42, h, 0.75 + rise * 0.42);
     stemMat.uniforms.uTime.value = tVal;
     stemMat.uniforms.uProg.value = k;
@@ -864,10 +864,10 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
     baseFlashMat.uniforms.uAlpha.value = Math.max(0, 1 - k * 2.1) * 0.78;
   } else if (f.type === 'shieldHit' && !f._done) {
     f._done = true;
-    r.particles.ring(f.x, f.y, 0.25, f.r || 1.0, 0x57ecff, 0.28);
+    ren.particles.ring(f.x, f.y, 0.25, f.r || 1.0, 0x57ecff, 0.28);
     for (let i = 0; i < 10; i++) {
       const ang = (i / 10) * Math.PI * 2 + Math.random() * 0.3;
-      r.particles.spawn({
+      ren.particles.spawn({
         layer: 'spark', x: f.x + Math.cos(ang) * 0.45, y: 0.85, z: f.y + Math.sin(ang) * 0.45,
         vx: Math.cos(ang) * 2.8, vy: 1.0 + Math.random() * 1.6, vz: Math.sin(ang) * 2.8,
         life: 0.24, size: 0.16, sizeEnd: 0.03, col0: 0xffffff, col1: 0x4ef0ff, alpha: 0.96,
@@ -875,27 +875,27 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
     }
   } else if (f.type === 'scan' && !f._done) {
     f._done = true;
-    r.particles.ring(f.x, f.y, 0.6, f.r || 10, 0x59e9ff, 0.85);
-    r.particles.ring(f.x, f.y, 0.2, (f.r || 10) * 0.55, 0xa8f6ff, 0.55);
+    ren.particles.ring(f.x, f.y, 0.6, f.r || 10, 0x59e9ff, 0.85);
+    ren.particles.ring(f.x, f.y, 0.2, (f.r || 10) * 0.55, 0xa8f6ff, 0.55);
   } else if (f.type === 'emp') {
     const r = f.r || 4.5;
     if (!f._done) {
       f._done = true;
-      r.particles.ring(f.x, f.y, 0.3, r, 0x67f0ff, 0.48);
-      r.particles.ring(f.x, f.y, 0.15, r * 1.18, 0xffffff, 0.36);
+      ren.particles.ring(f.x, f.y, 0.3, r, 0x67f0ff, 0.48);
+      ren.particles.ring(f.x, f.y, 0.15, r * 1.18, 0xffffff, 0.36);
       for (let i = 0; i < 28; i++) {
         const ang = (i / 28) * Math.PI * 2;
-        r.particles.spawn({
+        ren.particles.spawn({
           layer: 'spark', x: f.x + Math.cos(ang) * 0.5, y: 0.4, z: f.y + Math.sin(ang) * 0.5,
           vx: Math.cos(ang) * r * 1.9, vy: 1.0 + Math.random() * 1.8, vz: Math.sin(ang) * r * 1.9,
           life: 0.42, size: 0.20, sizeEnd: 0.02, col0: 0xffffff, col1: 0x45d2ff, alpha: 0.96,
         });
       }
-      r.addShake(0.36);
+      ren.addShake(0.36);
     }
     if (!f._mesh) {
-      f._mesh = buildEmpDomeAndTendrils(r, f.x, f.y, r);
-      r.scene.add(f._mesh);
+      f._mesh = buildEmpDomeAndTendrils(ren, f.x, f.y, r);
+      ren.scene.add(f._mesh);
     }
     const k = 1 - a;
     for (const c of f._mesh.children) {
@@ -977,7 +977,7 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
       f._mesh = g;
       f._jets = formation;
       f._stripMat = railMat;
-      r.scene.add(g);
+      ren.scene.add(g);
     }
     const k = 1 - a; // 0 -> 1
     const dir = f.dir || -0.55;
@@ -987,11 +987,11 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
     const jy = 5.4 + Math.abs(k - 0.5) * 3.8;
     f._jets.position.set(jx, jy, jz);
     if (f._stripMat) f._stripMat.opacity = Math.sin(k * Math.PI) * 0.68;
-    if (r.animDt > 0 && (f._trailT = (f._trailT ?? 0) - r.animDt) <= 0) {
+    if (ren.animDt > 0 && (f._trailT = (f._trailT ?? 0) - ren.animDt) <= 0) {
       f._trailT = 0.035;
       for (const oz of [-0.95, 0.95]) {
         const wx = jx - Math.sin(dir) * oz, wz = jz + Math.cos(dir) * oz;
-        r.particles?.spawn?.({
+        ren.particles?.spawn?.({
           layer: 'smoke', x: wx, y: jy, z: wz,
           vx: 0, vy: -0.05, vz: 0, life: 0.65, size: 0.16, sizeEnd: 0.42,
           col0: 0xdff8ff, col1: 0x82b4cc, alpha: 0.44,
@@ -1002,7 +1002,7 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
     // PR #34 红军 F4 喀秋莎饱和炮击：地面猩红发烟信号弹 + 4.6 格覆盖警示圈 + 高空坠落火雨尾迹
     if (!f._mesh) {
       const g = new THREE.Group();
-      const gy = r.terrainField ? Math.max(0, r.terrainField.heightAt(f.x, f.y)) : 0;
+      const gy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
       const ring = new THREE.Mesh(
         new THREE.RingGeometry((f.r || 4.6) - 0.16, f.r || 4.6, 48),
         new THREE.MeshBasicMaterial({ color: 0xff6238, transparent: true, opacity: 0.68, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
@@ -1013,13 +1013,13 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
       g.add(ring);
       f._mesh = g;
       f._ring = ring;
-      r.scene.add(g);
+      ren.scene.add(g);
     }
-    f._ring.material.opacity = a * (0.55 + 0.25 * Math.sin(r.animTime * 16));
-    if (r.animDt > 0 && (f._flareT = (f._flareT ?? 0) - r.animDt) <= 0) {
+    f._ring.material.opacity = a * (0.55 + 0.25 * Math.sin(ren.animTime * 16));
+    if (ren.animDt > 0 && (f._flareT = (f._flareT ?? 0) - ren.animDt) <= 0) {
       f._flareT = 0.08;
-      const gy = r.terrainField ? Math.max(0, r.terrainField.heightAt(f.x, f.y)) : 0;
-      r.particles?.spawn?.({
+      const gy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
+      ren.particles?.spawn?.({
         layer: 'smoke', x: f.x + (Math.random() - 0.5) * 0.4, y: gy + 0.2, z: f.y + (Math.random() - 0.5) * 0.4,
         vx: 0.3, vy: 1.6, vz: 0.15, life: 0.75, size: 0.24, sizeEnd: 0.85,
         col0: 0xff5a38, col1: 0x421c16, alpha: 0.58,
@@ -1027,10 +1027,10 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
     }
   } else if (f.type === 'paradrop' && !f._done) {
     f._done = true;
-    r.particles.ring(f.x, f.y, 0.3, f.r || 2.6, 0xff9a4d, 0.6);
+    ren.particles.ring(f.x, f.y, 0.3, f.r || 2.6, 0xff9a4d, 0.6);
     for (let i = 0; i < 12; i++) {
       const ang = (i / 12) * Math.PI * 2;
-      r.particles.spawn({
+      ren.particles.spawn({
         layer: 'smoke', x: f.x + Math.cos(ang) * 0.6, y: 0.25, z: f.y + Math.sin(ang) * 0.6,
         vx: Math.cos(ang) * 0.8, vy: 0.9, vz: Math.sin(ang) * 0.8,
         life: 0.7, size: 0.22, sizeEnd: 0.65, col0: 0xffb36b, col1: 0x4a3426, alpha: 0.38, grav: -0.3,
@@ -1039,13 +1039,13 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
   } else if (f.type === 'ironCurtain' && !f._done) {
     f._done = true;
     const r = f.r || 4.2;
-    r.particles.ring(f.x, f.y, 0.4, r, 0xff3b5c, 0.5);
-    r.particles.ring(f.x, f.y, 0.15, r * 0.72, 0xff98aa, 0.35);
+    ren.particles.ring(f.x, f.y, 0.4, r, 0xff3b5c, 0.5);
+    ren.particles.ring(f.x, f.y, 0.15, r * 0.72, 0xff98aa, 0.35);
   } else if (f.type === 'crateDrop') {
     // V248 战略空投补给箱 3D 战术降落伞缓降着陆演出（共享单位几何体，风摆降落 + 地面着陆标靶环 + 着陆金环尘浪 + 伞衣倾倒淡出）
-    const cgy = r.terrainField ? Math.max(0, r.terrainField.heightAt(f.x, f.y)) : 0;
+    const cgy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
     if (!f._mesh) {
-      const pGeos = r._getParachuteGeos();
+      const pGeos = ren._getParachuteGeos();
       const root = new THREE.Group();
       const rig = new THREE.Group();
       const canopyMat = new THREE.MeshStandardMaterial({
@@ -1089,7 +1089,7 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
       root.userData = { rig, canopy, rim, box, lzRing, canopyMat, rimMat, cordMat, crateMat, lzMat };
       root.position.set(f.x, cgy, f.y);
       f._mesh = root;
-      r.scene.add(root);
+      ren.scene.add(root);
     }
     const pose = computeParachuteDropPose(1 - a, cgy);
     const pu = f._mesh.userData;
@@ -1109,14 +1109,14 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
       const descentK = Math.min(1, (1 - a) / 0.78);
       const lzSc = 0.62 + (1 - descentK) * 0.72;
       pu.lzRing.scale.setScalar(lzSc);
-      pu.lzMat.opacity = 0.56 + 0.28 * Math.sin(r.animTime * 11);
+      pu.lzMat.opacity = 0.56 + 0.28 * Math.sin(ren.animTime * 11);
     }
     if (pose.landed && !f._landed) {
       f._landed = true;
-      r.particles.ring(f.x, f.y, 0.2, 2.4, 0xffd554, 0.72);
+      ren.particles.ring(f.x, f.y, 0.2, 2.4, 0xffd554, 0.72);
       for (let k = 0; k < 6; k++) {
         const ang = (k / 6) * Math.PI * 2;
-        r.particles.spawn({
+        ren.particles.spawn({
           layer: 'smoke', x: f.x + Math.cos(ang) * 0.35, y: cgy + 0.18, z: f.y + Math.sin(ang) * 0.35,
           vx: Math.cos(ang) * 1.5, vy: 0.38, vz: Math.sin(ang) * 1.5,
           life: 0.46, size: 0.22, sizeEnd: 0.58, col0: 0xe6d6b0, col1: 0x887c66, alpha: 0.48, drag: 2.4,
@@ -1130,7 +1130,7 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
       const k = i / 4;
       const sx = f.x1 + (f.x2 - f.x1) * k * 0.35, sz = f.y1 + (f.y2 - f.y1) * k * 0.35;
       const dx = f.x2 - sx, dz = f.y2 - sz;
-      r.particles.spawn({
+      ren.particles.spawn({
         x: sx, y: 0.45 + Math.random() * 0.25, z: sz,
         vx: dx * 3.6, vy: 0.35, vz: dz * 3.6,
         life: 0.26, size: 0.16, sizeEnd: 0.04, col0: 0xffffff, col1: col, alpha: 0.9,
@@ -1141,20 +1141,20 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
       f._done = true;
       const col = PAINT_HEX[w.paint(f.side)];
       const accent = w.allied(w.localSide, f.side) ? 0xffd56b : 0xff9a52;
-      r.particles.ring(f.x, f.y, .2, f.r, col, .55);
-      r.particles.ring(f.x, f.y, .55, f.r * 1.18, accent, .78);
-      r.particles.ring(f.x, f.y, .12, f.r * .72, 0xffffff, .35);
+      ren.particles.ring(f.x, f.y, .2, f.r, col, .55);
+      ren.particles.ring(f.x, f.y, .55, f.r * 1.18, accent, .78);
+      ren.particles.ring(f.x, f.y, .12, f.r * .72, 0xffffff, .35);
       for (let i = 0; i < 44; i++) {
         const ang = (i / 44) * Math.PI * 2 + Math.random() * 0.12;
         const spd = f.r * (1.3 + Math.random() * 1.4);
-        r.particles.spawn({
+        ren.particles.spawn({
           x: f.x + Math.cos(ang) * 0.35, y: 0.35 + Math.random() * 0.4, z: f.y + Math.sin(ang) * 0.35,
           vx: Math.cos(ang) * spd, vy: 1.8 + Math.random() * 3.6, vz: Math.sin(ang) * spd,
           life: 0.55 + Math.random() * 0.3, size: 0.24, sizeEnd: 0.02,
           col0: 0xffffff, col1: i % 3 === 0 ? accent : col, alpha: 0.95, grav: -5.2,
         });
       }
-      const light = r.boomLights.find(l => !l.visible);
+      const light = ren.boomLights.find(l => !l.visible);
       if (light) {
         light.position.set(f.x, 2.2, f.y);
         light.intensity = 28;
@@ -1162,8 +1162,8 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
         light.visible = true;
         light.userData.ttl = 0.48;
       }
-      r.addShake(0.68);
-      r.triggerShockwaveAt(f.x, 1.0, f.y, 1.0, 0.045);
+      ren.addShake(0.68);
+      ren.triggerShockwaveAt(f.x, 1.0, f.y, 1.0, 0.045);
     }
     if (!f._mesh) {
       const col = PAINT_HEX[w.paint(f.side)];
@@ -1183,7 +1183,7 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
       g.add(pillar, core);
       g.position.set(f.x, 0.08, f.y);
       f._mesh = g;
-      r.scene.add(g);
+      ren.scene.add(g);
     }
     const fade = a * a;
     f._mesh.scale.set(0.4 + (1 - a) * 0.85, 1, 0.4 + (1 - a) * 0.85);
@@ -1214,7 +1214,7 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
       }
       shape.dispose();
       f._mesh = g;
-      r.scene.add(g);
+      ren.scene.add(g);
     }
     for (const m of f._mesh.children) {
       m.material.opacity = Math.max(0, a * 0.72 * m.userData.phase);
@@ -1223,12 +1223,12 @@ export function handlePowerAndSuperFx(r, w, f, a, frozen) {
     f._done = true;
     if (w.allied(w.localSide, f.side) || w.fog[w.idx(Math.floor(f.x), Math.floor(f.y))] === 2) {
       const color = PAINT_HEX[w.paint(f.side)];
-      r.particles.ring(f.x, f.y, .1, f.r, color, .38);
-      r.particles.ring(f.x, f.y, .3, f.r, color, .65);
-      r.addShake(.23);
+      ren.particles.ring(f.x, f.y, .1, f.r, color, .38);
+      ren.particles.ring(f.x, f.y, .3, f.r, color, .65);
+      ren.addShake(.23);
       for (let i = 0; i < 32; i++) {
         const a = i * Math.PI / 16;
-        r.particles.spawn({ x: f.x, y: .24, z: f.y, vx: Math.cos(a) * f.r * 2, vy: Math.random() * 3, vz: Math.sin(a) * f.r * 2,
+        ren.particles.spawn({ x: f.x, y: .24, z: f.y, vx: Math.cos(a) * f.r * 2, vy: Math.random() * 3, vz: Math.sin(a) * f.r * 2,
           life: .48, size: .21, sizeEnd: .01, col0: 0xffffff, col1: color, alpha: .86, grav: -4 });
       }
     }

@@ -11,14 +11,14 @@ import { RiftScene } from './riftScene.js';
 import { getBiome, hash2, applyWorldFog } from './terrain.js';
 import { bridgeDeckTexture } from '../engine/proceduralTextures.js';
 
-export function buildDeco(r) {
-  const w = r.world;
-  const heightAt = (x, z) => r.terrainField ? r.terrainField.heightAt(x, z) : 0;
+export function buildDeco(ren) {
+  const w = ren.world;
+  const heightAt = (x, z) => ren.terrainField ? ren.terrainField.heightAt(x, z) : 0;
   const trees = [], trees2 = [], rocks = [], urbanTowers = [], ores = [];
-  r.treeLookup = new Map();
-  r._hiddenTrees = new Set();
-  r.oreLookup = [];
-  r._oreSyncTick = -999;
+  ren.treeLookup = new Map();
+  ren._hiddenTrees = new Set();
+  ren.oreLookup = [];
+  ren._oreSyncTick = -999;
   for (let ty = 0; ty < w.h; ty++)
     for (let tx = 0; tx < w.w; tx++) {
       const t = w.tiles[w.idx(tx, ty)];
@@ -61,7 +61,7 @@ export function buildDeco(r) {
     for (let mi = 0; mi < meshes.length; mi++) {
       const src = meshes[mi];
       const opts = fogOpts && (fogOpts.skipFirst ? mi > 0 : true) ? fogOpts.opts : undefined;
-      if (r.worldFog) applyWorldFog(src.material, r.worldFog.uniforms, opts);
+      if (ren.worldFog) applyWorldFog(src.material, ren.worldFog.uniforms, opts);
       const im = new THREE.InstancedMesh(src.geometry, src.material, list.length);
       im.castShadow = true;
       im.receiveShadow = true;
@@ -75,39 +75,39 @@ export function buildDeco(r) {
         // 保留部件在模型内的相对位置
         im.setMatrixAt(i, dummy.matrix.clone().multiply(local));
       });
-      r.scene.add(im);
-      r.terrainLayers.push(im);
+      ren.scene.add(im);
+      ren.terrainLayers.push(im);
       created.push(im);
     }
     if (trackKeys === true) {
       list.forEach((p, i) => {
-        if (p.key) r.treeLookup.set(p.key, { meshes: created, index: i });
-        r.livingActors?.register(new FoliageActor({
+        if (p.key) ren.treeLookup.set(p.key, { meshes: created, index: i });
+        ren.livingActors?.register(new FoliageActor({
           x: p.x, y: p.y ?? 0, z: p.z, sx: p.sx ?? p.s ?? 1, sy: p.sy ?? p.s ?? 1, sz: p.sz ?? p.s ?? 1, ry: p.ry ?? p.r ?? 0,
           meshes: created, locals, index: i, variant: 'tree', tileKey: p.key || null,
         }));
       });
     } else if (trackKeys === 'ore') {
       list.forEach((p, i) => {
-        r.oreLookup.push({
+        ren.oreLookup.push({
           idx: p.idx, maxOre: p.maxOre, meshes: created, locals, index: i,
           x: p.x, y: p.y ?? 0, z: p.z, sx: p.sx, sy: p.sy, sz: p.sz, ry: p.ry ?? 0, lastTier: 4,
         });
-        r.livingActors?.register(new OreCrystalActor({
+        ren.livingActors?.register(new OreCrystalActor({
           x: p.x, y: p.y ?? 0, z: p.z, sx: p.sx ?? 1, sy: p.sy ?? 1, sz: p.sz ?? 1, ry: p.ry ?? 0,
           meshes: created, locals, index: i, tileIdx: p.idx,
         }));
       });
     } else if (trackKeys === 'willow' || trackKeys === 'snowPine' || trackKeys === 'bush' || trackKeys === 'reeds') {
       list.forEach((p, i) => {
-        r.livingActors?.register(new FoliageActor({
+        ren.livingActors?.register(new FoliageActor({
           x: p.x, y: p.y ?? 0, z: p.z, sx: p.sx ?? p.s ?? 1, sy: p.sy ?? p.s ?? 1, sz: p.sz ?? p.s ?? 1, ry: p.ry ?? p.r ?? 0,
           meshes: created, locals, index: i, variant: trackKeys,
         }));
       });
     } else if (trackKeys === 'lamp' || trackKeys === 'barrel' || trackKeys === 'crate' || trackKeys === 'pylon') {
       list.forEach((p, i) => {
-        r.livingActors?.register(new PropActor({
+        ren.livingActors?.register(new PropActor({
           x: p.x, y: p.y ?? 0, z: p.z, sx: p.sx ?? p.s ?? 1, sy: p.sy ?? p.s ?? 1, sz: p.sz ?? p.s ?? 1, ry: p.ry ?? p.r ?? 0,
           meshes: created, locals, index: i, propKind: trackKeys,
         }));
@@ -115,7 +115,7 @@ export function buildDeco(r) {
     }
   };
   const mapType = w.mapType || 'standard';
-  const treeWind = r.lowfx ? null : { skipFirst: true, opts: { wind: 0.024, windBase: -0.16 } };
+  const treeWind = ren.lowfx ? null : { skipFirst: true, opts: { wind: 0.024, windBase: -0.16 } };
   inst(() => makeTree(mapType), trees, treeWind, true);
   inst(() => makeTree2(mapType), trees2, treeWind, true);
   inst(() => makeRock(mapType), rocks);
@@ -326,13 +326,13 @@ export function buildDeco(r) {
     }
     // 战火草原中场点缀数枚冷却后的历史弹坑遗痕（呼应「战火草原」叙事）
     for (const [cx, cz, cr] of [[45.4, 46.2, 2.2], [50.8, 49.6, 2.4], [47.2, 51.4, 1.8], [51.6, 44.8, 1.9]]) {
-      if (freeSpot(cx, cz)) r.spawnScorch(cx, cz, cr, false);
+      if (freeSpot(cx, cz)) ren.spawnScorch(cx, cz, cr, false);
     }
   } else if (mapType === 'urban') {
-    const roadOverlay = buildUrbanRoadOverlay(w, heightAt, r.worldFog?.uniforms);
+    const roadOverlay = buildUrbanRoadOverlay(w, heightAt, ren.worldFog?.uniforms);
     if (roadOverlay) {
-      r.scene.add(roadOverlay);
-      r.terrainLayers.push(roadOverlay);
+      ren.scene.add(roadOverlay);
+      ren.terrainLayers.push(roadOverlay);
     }
     // 废墟都市：沿主干大道密布街灯、断壁残垣、混凝土路障与反坦克拒马
     for (const pos of [26, 36, 43, 53, 60, 70]) {
@@ -349,7 +349,7 @@ export function buildDeco(r) {
       if (freeSpot(rx - 1.1, rz + 0.8)) hedgehogs.push({ x: rx - 1.1, y: heightAt(rx - 1.1, rz + 0.8), z: rz + 0.8, s: 1.08, ry: rot + 0.4 });
     }
     for (const [cx, cz, cr] of [[46.0, 48.2, 2.0], [50.2, 46.8, 1.9], [36.5, 48.0, 1.7], [59.5, 48.0, 1.7]]) {
-      if (freeSpot(cx, cz)) r.spawnScorch(cx, cz, cr, false);
+      if (freeSpot(cx, cz)) ren.spawnScorch(cx, cz, cr, false);
     }
     // 沿废墟都市主干道路肩停放的烧毁民用残车（纯装饰，不阻挡通行）
     for (const [vx, vz, vrot] of [
@@ -379,11 +379,11 @@ export function buildDeco(r) {
   inst(() => makeHedgehog(), hedgehogs);
   inst(() => makeRuinedWall(), ruins);
   inst(() => makeBurnedCar(), burnedCars);
-  inst(() => makeReeds(), reeds, r.lowfx ? null : { skipFirst: false, opts: { wind: 0.055, windBase: -0.20 } }, 'reeds');
-  inst(() => makeBush(mapType), bushes, r.lowfx ? null : { skipFirst: false, opts: { wind: 0.022, windBase: -0.08 } }, 'bush');
+  inst(() => makeReeds(), reeds, ren.lowfx ? null : { skipFirst: false, opts: { wind: 0.055, windBase: -0.20 } }, 'reeds');
+  inst(() => makeBush(mapType), bushes, ren.lowfx ? null : { skipFirst: false, opts: { wind: 0.022, windBase: -0.08 } }, 'bush');
   inst(() => makeSnowPine(), snowPines, treeWind, 'snowPine');
   inst(() => makeWillow(), willows, treeWind, 'willow');
-  inst(() => makeWildflowers(), wildflowers, r.lowfx ? null : { skipFirst: false, opts: { wind: 0.036, windBase: -0.08 } });
+  inst(() => makeWildflowers(), wildflowers, ren.lowfx ? null : { skipFirst: false, opts: { wind: 0.036, windBase: -0.08 } });
   inst(() => makeLilyPad(), lilyPads);
   inst(() => makeShoreBoulder(), shoreBoulders);
   inst(() => makeDriftwood(), driftwood);
@@ -392,7 +392,7 @@ export function buildDeco(r) {
     const pMeshes = [];
     pebModel.traverse(m => { if (m.isMesh) pMeshes.push(m); });
     for (const src of pMeshes) {
-      if (r.worldFog) applyWorldFog(src.material, r.worldFog.uniforms);
+      if (ren.worldFog) applyWorldFog(src.material, ren.worldFog.uniforms);
       const im = new THREE.InstancedMesh(src.geometry, src.material, pebbles.length);
       im.castShadow = false;
       im.receiveShadow = true;
@@ -404,8 +404,8 @@ export function buildDeco(r) {
         const local = new THREE.Matrix4().compose(src.position, src.quaternion, src.scale);
         im.setMatrixAt(i, dummy.matrix.clone().multiply(local));
       });
-      r.scene.add(im);
-      r.terrainLayers.push(im);
+      ren.scene.add(im);
+      ren.terrainLayers.push(im);
     }
   }
   // 3D 植被草簇点缀树缘、岩麓与水岸边缘（单次 InstancedMesh，零 draw-call 负担）
@@ -435,7 +435,7 @@ export function buildDeco(r) {
     const tMeshes = [];
     tuftModel.traverse(m => { if (m.isMesh) tMeshes.push(m); });
     for (const src of tMeshes) {
-      if (r.worldFog) applyWorldFog(src.material, r.worldFog.uniforms, r.lowfx ? undefined : { wind: 0.048, windBase: -0.11 });
+      if (ren.worldFog) applyWorldFog(src.material, ren.worldFog.uniforms, ren.lowfx ? undefined : { wind: 0.048, windBase: -0.11 });
       const im = new THREE.InstancedMesh(src.geometry, src.material, tufts.length);
       im.castShadow = false;
       im.receiveShadow = false;
@@ -447,23 +447,23 @@ export function buildDeco(r) {
         const local = new THREE.Matrix4().compose(src.position, src.quaternion, src.scale);
         im.setMatrixAt(i, dummy.matrix.clone().multiply(local));
       });
-      r.scene.add(im);
-      r.terrainLayers.push(im);
+      ren.scene.add(im);
+      ren.terrainLayers.push(im);
     }
   }
-  if (w.mapType === 'river') r.buildBridges(w);
-  r.arena = w.rift
-    ? new RiftScene(w, r.worldFog?.uniforms, (x, z) => (r.terrainField ? Math.max(0, r.terrainField.heightAt(x, z)) : 0))
+  if (w.mapType === 'river') ren.buildBridges(w);
+  ren.arena = w.rift
+    ? new RiftScene(w, ren.worldFog?.uniforms, (x, z) => (ren.terrainField ? Math.max(0, ren.terrainField.heightAt(x, z)) : 0))
     : null;
-  if (r.arena) {
-    r.scene.add(r.arena.group);
-    r.terrainLayers.push(r.arena.group);
+  if (ren.arena) {
+    ren.scene.add(ren.arena.group);
+    ren.terrainLayers.push(ren.arena.group);
   }
 }
 
 // ---------- 桥梁装饰（河流对峙图：带伸缩缝与车辙的纹理桥面/钢桁立柱/深水桥墩/桥头琥珀航标灯） ----------
-export function buildBridges(r, w) {
-  r.bridgeVisuals = [];
+export function buildBridges(ren, w) {
+  ren.bridgeVisuals = [];
   const deckTex = bridgeDeckTexture();
   const deckMat = new THREE.MeshStandardMaterial({ ...(deckTex ? { map: deckTex } : {}), color: deckTex ? 0xffffff : 0x7a7b76, roughness: 0.84, metalness: 0.14 });
   const railMat = new THREE.MeshStandardMaterial({ color: 0x455360, roughness: 0.44, metalness: 0.56 });
@@ -471,20 +471,20 @@ export function buildBridges(r, w) {
   const beaconMat = new THREE.MeshStandardMaterial({ color: 0xffc864, roughness: 0.2, metalness: 0.2, emissive: 0xff961e, emissiveIntensity: 2.8 });
   const ruinMat = new THREE.MeshStandardMaterial({ color: 0x353c44, roughness: 0.86, metalness: 0.32 });
   const warnMat = new THREE.MeshStandardMaterial({ color: 0xff4c3b, roughness: 0.25, metalness: 0.2, emissive: 0xff2b1e, emissiveIntensity: 3.0 });
-  if (r.worldFog) {
-    for (const m of [deckMat, railMat, pierMat, beaconMat, ruinMat, warnMat]) applyWorldFog(m, r.worldFog.uniforms, { hideUnexplored: false });
+  if (ren.worldFog) {
+    for (const m of [deckMat, railMat, pierMat, beaconMat, ruinMat, warnMat]) applyWorldFog(m, ren.worldFog.uniforms, { hideUnexplored: false });
   }
   for (const br of w.bridges) {
     const { x: cx, width: wdt } = br;
-    const startLen = r.terrainLayers.length;
+    const startLen = ren.terrainLayers.length;
     const piers = new Set();
     const deckY = w.rift ? -0.025 : 0.03;
     const deck = new THREE.Mesh(new THREE.BoxGeometry(wdt, 0.15, 14), deckMat);
     deck.position.set(cx, deckY, 48);
     deck.receiveShadow = true;
     deck.castShadow = true;
-    r.scene.add(deck);
-    r.terrainLayers.push(deck);
+    ren.scene.add(deck);
+    ren.terrainLayers.push(deck);
     for (const s of [-1, 1]) {
       const rx = cx + s * (wdt / 2 - 0.08);
       const segments = w.rift ? [[41, 44.5], [52.5, 55]] : [[41, 55]];
@@ -496,8 +496,8 @@ export function buildBridges(r, w) {
         const railLow = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, end - start), railMat);
         railLow.position.set(rx, 0.14, (end + start) / 2);
         railLow.castShadow = true;
-        r.scene.add(railTop, railLow);
-        r.terrainLayers.push(railTop, railLow);
+        ren.scene.add(railTop, railLow);
+        ren.terrainLayers.push(railTop, railLow);
       }
       // 沿桥钢桁立柱 + 桥头高柱琥珀航标灯
       for (let z = 41.2; z <= 54.9; z += 2.72) {
@@ -506,21 +506,21 @@ export function buildBridges(r, w) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(isEnd ? 0.24 : 0.16, isEnd ? 0.62 : 0.42, isEnd ? 0.24 : 0.16), railMat);
         post.position.set(rx, isEnd ? 0.34 : 0.24, z);
         post.castShadow = true;
-        r.scene.add(post);
-        r.terrainLayers.push(post);
+        ren.scene.add(post);
+        ren.terrainLayers.push(post);
         if (isEnd) {
           const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.14, 8), beaconMat);
           lamp.position.set(rx, 0.70, z);
-          r.scene.add(lamp);
-          r.terrainLayers.push(lamp);
+          ren.scene.add(lamp);
+          ren.terrainLayers.push(lamp);
         }
       }
       for (const z of [43, 48, 53.5]) {
         const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.38, 1.24, 8), pierMat);
         pier.position.set(cx + s * (wdt / 2 - 0.06), -0.38, z);
         pier.castShadow = true;
-        r.scene.add(pier);
-        r.terrainLayers.push(pier);
+        ren.scene.add(pier);
+        ren.terrainLayers.push(pier);
         piers.add(pier);
       }
     }
@@ -534,31 +534,31 @@ export function buildBridges(r, w) {
         const topCord = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 10.9), railMat);
         topCord.position.set(rx, 2.24, 48);
         topCord.castShadow = true;
-        r.scene.add(topCord);
-        r.terrainLayers.push(topCord);
+        ren.scene.add(topCord);
+        ren.terrainLayers.push(topCord);
         // 垂直桁架立柱与两翼斜撑
         for (const tz of trussZ) {
           const col = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.15, 0.16), railMat);
           col.position.set(rx, 1.18, tz);
           col.castShadow = true;
-          r.scene.add(col);
-          r.terrainLayers.push(col);
+          ren.scene.add(col);
+          ren.terrainLayers.push(col);
         }
         for (const [zA, zB, slope] of [[41.2, 42.6, 0.56], [53.4, 54.8, -0.56]]) {
           const brace = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.52, 0.14), railMat);
           brace.position.set(rx, 1.18, (zA + zB) * 0.5);
           brace.rotation.x = slope;
           brace.castShadow = true;
-          r.scene.add(brace);
-          r.terrainLayers.push(brace);
+          ren.scene.add(brace);
+          ren.terrainLayers.push(brace);
         }
         // 中段交叉斜拉钢桁
         for (const [zMid, tilt] of [[44.4, 0.68], [48.0, -0.68], [51.6, 0.68]]) {
           const diag = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.75, 0.09), railMat);
           diag.position.set(rx, 1.18, zMid);
           diag.rotation.x = tilt;
-          r.scene.add(diag);
-          r.terrainLayers.push(diag);
+          ren.scene.add(diag);
+          ren.terrainLayers.push(diag);
         }
       }
       // 顶部门架横梁（使用 CylinderGeometry 避免误触桥面 BoxGeometry.width > 1 检测）
@@ -567,26 +567,26 @@ export function buildBridges(r, w) {
         span.rotation.z = Math.PI / 2;
         span.position.set(cx, 2.24, tz);
         span.castShadow = true;
-        r.scene.add(span);
-        r.terrainLayers.push(span);
+        ren.scene.add(span);
+        ren.terrainLayers.push(span);
       }
     }
-    const intact = r.terrainLayers.slice(startLen).filter(m => !piers.has(m));
+    const intact = ren.terrainLayers.slice(startLen).filter(m => !piers.has(m));
     const ruined = [];
     const ruinedExtra = [];
     if (!w.rift) {
       const pushRuin = (...meshes) => {
         for (const m of meshes) {
           m.visible = !!br.broken;
-          r.scene.add(m);
-          r.terrainLayers.push(m);
+          ren.scene.add(m);
+          ren.terrainLayers.push(m);
           ruined.push(m);
         }
       };
       const pushExtra = (...meshes) => {
         for (const m of meshes) {
           m.visible = !!br.broken;
-          r.scene.add(m);
+          ren.scene.add(m);
           ruined.push(m);
           ruinedExtra.push(m);
         }
@@ -601,7 +601,7 @@ export function buildBridges(r, w) {
         emissiveIntensity: 0.18,
       });
       const foamMat = new THREE.MeshBasicMaterial({ color: 0xbef2ff, transparent: true, opacity: 0.24, depthWrite: false });
-      if (r.worldFog) applyWorldFog(chasmWaterMat, r.worldFog.uniforms, { hideUnexplored: false });
+      if (ren.worldFog) applyWorldFog(chasmWaterMat, ren.worldFog.uniforms, { hideUnexplored: false });
       const chasmWater = new THREE.Mesh(new THREE.PlaneGeometry(wdt + 0.45, 8.6), chasmWaterMat);
       chasmWater.rotation.x = -Math.PI / 2;
       chasmWater.position.set(cx, 0.055, 48);
@@ -646,7 +646,7 @@ export function buildBridges(r, w) {
       m.userData._origY = m.position.y;
     }
     const warnLamps = ruined.filter(m => m.material === warnMat);
-    r.bridgeVisuals.push({
+    ren.bridgeVisuals.push({
       br, intact, ruined, ruinedExtra, warnLamps,
       broken: !!br.broken, collapseT: 0, rebuildT: 0, splashStage: 0,
       fallingDebris: [], floatingPlanks: [], bar: null, lastHp: -1,
@@ -654,38 +654,38 @@ export function buildBridges(r, w) {
   }
 }
 
-export function _getBridgePlankGeo(r) {
-  if (!r._bridgePlankGeo) {
+export function _getBridgePlankGeo(ren) {
+  if (!ren._bridgePlankGeo) {
     const geo = new THREE.BoxGeometry(1.45, 0.14, 0.72);
     geo.userData.shared = true;
-    r._bridgePlankGeo = geo;
+    ren._bridgePlankGeo = geo;
   }
-  return r._bridgePlankGeo;
+  return ren._bridgePlankGeo;
 }
 
-export function _clearBridgeDebris(r, entry) {
+export function _clearBridgeDebris(ren, entry) {
   if (!entry.fallingDebris?.length) return;
   for (const d of entry.fallingDebris) {
-    r.scene.remove(d.mesh);
+    ren.scene.remove(d.mesh);
     if (d.mesh.geometry && !d.mesh.geometry.userData?.shared) d.mesh.geometry.dispose();
     d.mesh.material?.dispose();
   }
   entry.fallingDebris.length = 0;
 }
 
-export function _clearBridgePlanks(r, entry) {
+export function _clearBridgePlanks(ren, entry) {
   if (!entry.floatingPlanks?.length) return;
   for (const p of entry.floatingPlanks) {
-    r.scene.remove(p.mesh);
+    ren.scene.remove(p.mesh);
     p.mesh.material?.dispose();
   }
   entry.floatingPlanks.length = 0;
 }
 
-export function _spawnBridgeFloatingPlanks(r, entry) {
+export function _spawnBridgeFloatingPlanks(ren, entry) {
   if (entry.floatingPlanks?.length) return;
   const br = entry.br;
-  const geo = r._getBridgePlankGeo();
+  const geo = ren._getBridgePlankGeo();
   const specs = [
     { ox: -1.05, oz: 45.4, ry: 0.36, rx: 0.11, rz: -0.09, col: 0x545d66, phase: 0.4 },
     { ox: 0.28, oz: 48.0, ry: -0.48, rx: -0.08, rz: 0.12, col: 0x454e57, phase: 2.1 },
@@ -698,22 +698,22 @@ export function _spawnBridgeFloatingPlanks(r, entry) {
     mesh.rotation.set(s.rx, s.ry, s.rz);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    r.scene.add(mesh);
+    ren.scene.add(mesh);
     entry.floatingPlanks.push({ mesh, phase: s.phase + (br.id || 0) * 1.1, baseRx: s.rx, baseRz: s.rz });
   }
 }
 
-export function syncBridges(r) {
-  if (!r.bridgeVisuals?.length) return;
-  const dt = r.animDt || 0;
-  for (const entry of r.bridgeVisuals) {
+export function syncBridges(ren) {
+  if (!ren.bridgeVisuals?.length) return;
+  const dt = ren.animDt || 0;
+  for (const entry of ren.bridgeVisuals) {
     const br = entry.br;
     if (!!br.broken !== entry.broken) {
       entry.broken = !!br.broken;
       for (const m of entry.intact) m.visible = !entry.broken;
       for (const m of entry.ruined) m.visible = entry.broken;
-      r._clearBridgeDebris(entry);
-      if (!entry.broken) r._clearBridgePlanks(entry);
+      ren._clearBridgeDebris(entry);
+      if (!entry.broken) ren._clearBridgePlanks(entry);
       if (entry.broken && dt > 0) {
         // PR #32 动态断桥坠河演出：生成 6 块破损钢筋混凝土桥面块 + 4 根深钢桁梁段分批翻转坠入河心并激起巨浪
         entry.collapseT = 1.45;
@@ -728,7 +728,7 @@ export function syncBridges(r) {
           const slabM = new THREE.Mesh(new THREE.BoxGeometry(wdt * 0.44, 0.22, 1.32), deckMat.clone());
           slabM.position.set(br.x + side * wdt * 0.21, 0.34, z);
           slabM.castShadow = true;
-          r.scene.add(slabM);
+          ren.scene.add(slabM);
           entry.fallingDebris.push({
             mesh: slabM,
             delay: Math.abs(z - 48) * 0.055,
@@ -744,7 +744,7 @@ export function syncBridges(r) {
           const side = i % 2 === 0 ? -1 : 1;
           const beamM = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 2.2), girderMat.clone());
           beamM.position.set(br.x + side * (wdt * 0.42), 1.45, z);
-          r.scene.add(beamM);
+          ren.scene.add(beamM);
           entry.fallingDebris.push({
             mesh: beamM,
             delay: Math.abs(z - 48) * 0.05 + 0.06,
@@ -764,7 +764,7 @@ export function syncBridges(r) {
         for (let i = 0; i < 18; i++) {
           const rz = 44 + Math.random() * 8;
           const rx = br.x + (Math.random() - 0.5) * (br.width || 5);
-          r.particles?.spawn?.({
+          ren.particles?.spawn?.({
             layer: 'spark', x: rx, y: 0.45, z: rz,
             vx: (Math.random() - 0.5) * 2.2, vy: 1.8 + Math.random() * 2.2, vz: (Math.random() - 0.5) * 2.2,
             life: 0.45, size: 0.14, sizeEnd: 0.02, col0: 0xffffff, col1: 0x5ef6ff, alpha: 0.96, grav: -8.2,
@@ -779,12 +779,12 @@ export function syncBridges(r) {
         const sz = 44.8 + entry.splashStage * 2.1;
         entry.splashStage++;
         // V212: 双层河面扩散浪环 + 碧白冲天水柱喷涌
-        r.particles?.ring?.(br.x, sz, 0.25, 2.9, 0xbef4ff, 0.52);
-        r.particles?.ring?.(br.x, sz, 0.55, 4.3, 0x62d6ff, 0.68);
+        ren.particles?.ring?.(br.x, sz, 0.25, 2.9, 0xbef4ff, 0.52);
+        ren.particles?.ring?.(br.x, sz, 0.55, 4.3, 0x62d6ff, 0.68);
         for (let k = 0; k < 8; k++) {
           const ang = (k / 8) * Math.PI * 2 + entry.splashStage * 0.4;
           const spread = 0.22 + Math.random() * 0.65;
-          r.particles?.spawn?.({
+          ren.particles?.spawn?.({
             layer: 'spark',
             x: br.x + Math.cos(ang) * 0.75,
             y: 0.12,
@@ -804,7 +804,7 @@ export function syncBridges(r) {
         for (let k = 0; k < 10; k++) {
           const ang = Math.random() * Math.PI * 2;
           const spd = 0.9 + Math.random() * 2.2;
-          r.particles?.spawn?.({
+          ren.particles?.spawn?.({
             layer: 'smoke', x: br.x + Math.cos(ang) * 1.1, y: 0.18, z: sz + Math.sin(ang) * 0.7,
             vx: Math.cos(ang) * spd, vy: 2.2 + Math.random() * 2.4, vz: Math.sin(ang) * spd,
             life: 0.75 + Math.random() * 0.35, size: 0.32, sizeEnd: 1.05,
@@ -822,7 +822,7 @@ export function syncBridges(r) {
         d.mesh.rotation.z += d.rz * dt;
         if (d.mesh.position.y < -1.8) d.mesh.visible = false;
       }
-      if (entry.collapseT <= 0) r._clearBridgeDebris(entry);
+      if (entry.collapseT <= 0) ren._clearBridgeDebris(entry);
     } else if (entry.rebuildT > 0 && dt > 0) {
       entry.rebuildT = Math.max(0, entry.rebuildT - dt);
       const k = 1 - entry.rebuildT / 0.85;
@@ -833,16 +833,16 @@ export function syncBridges(r) {
     }
     // V212: 断桥河心半沉浮板随波起伏（直至工程兵修复通车或切换世界时清理）
     if (entry.broken && entry.collapseT <= 1.0) {
-      if (!entry.floatingPlanks?.length) r._spawnBridgeFloatingPlanks(entry);
+      if (!entry.floatingPlanks?.length) ren._spawnBridgeFloatingPlanks(entry);
       for (const p of entry.floatingPlanks) {
-        p.mesh.position.y = -0.14 + Math.sin(r.animTime * 2.1 + p.phase) * 0.045;
-        p.mesh.rotation.x = p.baseRx + Math.sin(r.animTime * 1.7 + p.phase) * 0.06;
-        p.mesh.rotation.z = p.baseRz + Math.cos(r.animTime * 1.5 + p.phase * 1.3) * 0.08;
+        p.mesh.position.y = -0.14 + Math.sin(ren.animTime * 2.1 + p.phase) * 0.045;
+        p.mesh.rotation.x = p.baseRx + Math.sin(ren.animTime * 1.7 + p.phase) * 0.06;
+        p.mesh.rotation.z = p.baseRz + Math.cos(ren.animTime * 1.5 + p.phase * 1.3) * 0.08;
       }
     }
     // 断桥警示红灯呼吸闪烁（路阻警示清晰可读）
     if (entry.broken && entry.warnLamps?.length) {
-      const pulse = 0.65 + 0.35 * Math.sin(r.animTime * 6.5 + br.id * 2.1);
+      const pulse = 0.65 + 0.35 * Math.sin(ren.animTime * 6.5 + br.id * 2.1);
       for (const lamp of entry.warnLamps) lamp.scale.setScalar(0.85 + pulse * 0.35);
     }
     const showBar = br.destructible && !br.broken && br.hp < br.maxHp - 1;
@@ -858,7 +858,7 @@ export function syncBridges(r) {
       sp.scale.set(2.4, 0.26, 1);
       sp.position.set(br.x, 2.75, 48);
       sp.renderOrder = 22;
-      r.scene.add(sp);
+      ren.scene.add(sp);
       entry.bar = sp; entry.barCv = cv; entry.barTex = tex;
     }
     if (entry.bar) {
@@ -881,7 +881,7 @@ export function syncBridges(r) {
         entry.dmgSmokeT = 0.22 + Math.random() * 0.14;
         const sx = br.x + (Math.random() - 0.5) * Math.max(2, (br.width || 5) * 0.72);
         const sz = (br.yStart ?? 44) + 1.2 + Math.random() * Math.max(3, ((br.yEnd ?? 51) - (br.yStart ?? 44)) - 2.4);
-        r.particles?.spawn?.({
+        ren.particles?.spawn?.({
           layer: 'smoke', x: sx, y: 0.42, z: sz,
           vx: (Math.random() - 0.5) * 0.45, vy: 1.05 + Math.random() * 0.65, vz: (Math.random() - 0.5) * 0.45,
           life: 0.95 + Math.random() * 0.35, size: 0.28, sizeEnd: 0.95,
@@ -889,7 +889,7 @@ export function syncBridges(r) {
         });
         if (Math.random() < 0.65) {
           const a = Math.random() * Math.PI * 2;
-          r.particles?.spawn?.({
+          ren.particles?.spawn?.({
             layer: 'spark', x: sx, y: 0.48, z: sz,
             vx: Math.cos(a) * 1.4, vy: 1.8 + Math.random() * 1.4, vz: Math.sin(a) * 1.4,
             life: 0.34, size: 0.12, sizeEnd: 0.02,
@@ -903,8 +903,8 @@ export function syncBridges(r) {
 
 // ---------- 真 3D 全息建筑放置幽灵 + 防御塔/修理厂实时射程环 ----------
 
-export function _getCraterTex(r) {
-  if (r._craterTex) return r._craterTex;
+export function _getCraterTex(ren) {
+  if (ren._craterTex) return ren._craterTex;
   if (typeof document === 'undefined') return null;
   const S = 128;
   const cv = document.createElement('canvas');
@@ -931,22 +931,22 @@ export function _getCraterTex(r) {
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.userData.shared = true;
-  r._craterTex = tex;
+  ren._craterTex = tex;
   return tex;
 }
 
-export function syncPersistentCraters(r, w) {
+export function syncPersistentCraters(ren, w) {
   const list = w?.craters;
   if (!list?.length) {
-    if (r.craterMeshPool) for (const item of r.craterMeshPool) item.g.visible = false;
+    if (ren.craterMeshPool) for (const item of ren.craterMeshPool) item.g.visible = false;
     return;
   }
-  r.craterMeshPool ??= [];
-  if (!r._craterPitGeo) {
-    r._craterPitGeo = new THREE.CircleGeometry(1.08, 22);
-    r._craterPitGeo.userData.shared = true;
+  ren.craterMeshPool ??= [];
+  if (!ren._craterPitGeo) {
+    ren._craterPitGeo = new THREE.CircleGeometry(1.08, 22);
+    ren._craterPitGeo.userData.shared = true;
   }
-  if (!r._craterBermGeo) {
+  if (!ren._craterBermGeo) {
     // 有机不规则碎土弹坑埂：确定性多频谐波扰动半径与高度，告别机械光滑圆环
     const geo = new THREE.TorusGeometry(0.76, 0.14, 6, 28);
     const pos = geo.attributes.position;
@@ -959,16 +959,16 @@ export function syncPersistentCraters(r, w) {
     }
     geo.computeVertexNormals();
     geo.userData.shared = true;
-    r._craterBermGeo = geo;
+    ren._craterBermGeo = geo;
   }
-  if (!r._craterEmberGeo) {
-    r._craterEmberGeo = new THREE.CircleGeometry(0.46, 18);
-    r._craterEmberGeo.userData.shared = true;
+  if (!ren._craterEmberGeo) {
+    ren._craterEmberGeo = new THREE.CircleGeometry(0.46, 18);
+    ren._craterEmberGeo.userData.shared = true;
   }
-  const tex = r._getCraterTex();
+  const tex = ren._getCraterTex();
   const fullVis = hasFullVision(w);
   const tick = w.tickCount || 0;
-  const pulse = 0.65 + 0.35 * Math.sin(r.animTime * 4.8);
+  const pulse = 0.65 + 0.35 * Math.sin(ren.animTime * 4.8);
   let used = 0;
   for (let i = 0; i < list.length; i++) {
     const cr = list[i];
@@ -976,21 +976,21 @@ export function syncPersistentCraters(r, w) {
       const tx = Math.floor(cr.x), ty = Math.floor(cr.y);
       if (!w.inBounds(tx, ty) || w.fog[w.idx(tx, ty)] === 0) continue;
     }
-    let item = r.craterMeshPool[used];
+    let item = ren.craterMeshPool[used];
     if (!item) {
       const g = new THREE.Group();
       const pitMat = new THREE.MeshBasicMaterial({
         ...(tex ? { map: tex } : { color: 0x1c1510 }),
         transparent: true, opacity: 0.90, depthWrite: false,
       });
-      const pit = new THREE.Mesh(r._craterPitGeo, pitMat);
+      const pit = new THREE.Mesh(ren._craterPitGeo, pitMat);
       pit.rotation.x = -Math.PI / 2;
       pit.position.y = 0.024;
       pit.renderOrder = 3;
       const bermMat = new THREE.MeshStandardMaterial({
         color: 0x3f3328, roughness: 0.98, metalness: 0.02,
       });
-      const berm = new THREE.Mesh(r._craterBermGeo, bermMat);
+      const berm = new THREE.Mesh(ren._craterBermGeo, bermMat);
       berm.rotation.x = Math.PI / 2;
       berm.scale.set(1, 1, 0.36);
       berm.position.y = 0.012;
@@ -999,16 +999,16 @@ export function syncPersistentCraters(r, w) {
       const emberMat = new THREE.MeshBasicMaterial({
         color: 0xff6218, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
       });
-      const ember = new THREE.Mesh(r._craterEmberGeo, emberMat);
+      const ember = new THREE.Mesh(ren._craterEmberGeo, emberMat);
       ember.rotation.x = -Math.PI / 2;
       ember.position.y = 0.036;
       ember.renderOrder = 4;
       g.add(pit, berm, ember);
-      r.scene.add(g);
+      ren.scene.add(g);
       item = { g, pit, berm, ember };
-      r.craterMeshPool.push(item);
+      ren.craterMeshPool.push(item);
     }
-    const gy = r.terrainField ? Math.max(0, r.terrainField.heightAt(cr.x, cr.y)) : 0;
+    const gy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(cr.x, cr.y)) : 0;
     const age = Math.max(0, tick - (cr.createdAt ?? -9999));
     const hot = age < 450 ? (1 - age / 450) : 0;
     item.g.visible = true;
@@ -1019,14 +1019,14 @@ export function syncPersistentCraters(r, w) {
     if (item.ember.visible) item.ember.material.opacity = hot * 0.56 * pulse;
     used++;
   }
-  for (let i = used; i < r.craterMeshPool.length; i++) r.craterMeshPool[i].g.visible = false;
+  for (let i = used; i < ren.craterMeshPool.length; i++) ren.craterMeshPool[i].g.visible = false;
 }
 
 // V83 英雄连风格 3D 弹坑掩体战术环（仅选中地面步兵且非高空总览时点亮，严守战争迷雾，零泄漏复用池）
 
-export function _disposeWildfire(r, g) {
+export function _disposeWildfire(ren, g) {
   if (!g) return;
-  r.scene.remove(g);
+  ren.scene.remove(g);
   g.traverse(m => {
     if (!m.isMesh) return;
     m.geometry?.dispose();
@@ -1035,17 +1035,17 @@ export function _disposeWildfire(r, g) {
 }
 
 // PR #41 3D 矿晶开采实时缩减与枯竭移除（按剩余矿量 5 阶动态缩放，采空彻底清场不再残留满晶）
-export function syncOreDepletion(r, force = false) {
-  const w = r.world;
-  if (!r.oreLookup?.length || !w?.ore) return;
-  if (!force && w.tickCount - (r._oreSyncTick ?? -999) < 12 && r._oreTerrainVer === w.terrainVersion) return;
-  r._oreSyncTick = w.tickCount;
-  r._oreTerrainVer = w.terrainVersion;
+export function syncOreDepletion(ren, force = false) {
+  const w = ren.world;
+  if (!ren.oreLookup?.length || !w?.ore) return;
+  if (!force && w.tickCount - (ren._oreSyncTick ?? -999) < 12 && ren._oreTerrainVer === w.terrainVersion) return;
+  ren._oreSyncTick = w.tickCount;
+  ren._oreTerrainVer = w.terrainVersion;
   const SCALE_BY_TIER = [0, 0.42, 0.66, 0.85, 1.0];
-  const dummy = r._oreDummy ??= new THREE.Object3D();
-  const zero = r._oreZero ??= new THREE.Matrix4().makeScale(0, 0, 0);
+  const dummy = ren._oreDummy ??= new THREE.Object3D();
+  const zero = ren._oreZero ??= new THREE.Matrix4().makeScale(0, 0, 0);
   const dirtyMeshes = new Set();
-  for (const rec of r.oreLookup) {
+  for (const rec of ren.oreLookup) {
     const rem = w.tiles[rec.idx] === T.ORE ? (w.ore[rec.idx] || 0) : 0;
     const frac = Math.max(0, Math.min(1, rem / rec.maxOre));
     const tier = rem <= 0 ? 0 : frac <= 0.30 ? 1 : frac <= 0.60 ? 2 : frac <= 0.85 ? 3 : 4;
@@ -1072,19 +1072,19 @@ export function syncOreDepletion(r, force = false) {
 }
 
 // PR #28 深度战场物理环境表现：真实焦黑树桩/倒伏焦木 + 有机尖焰林火与动态火光 + 实车克隆烧焦坦克残骸
-export function syncWildfiresAndWrecks(r) {
-  const w = r.world;
+export function syncWildfiresAndWrecks(ren) {
+  const w = ren.world;
   // V197: 渲染层严禁反向改写模拟层 w.weather，所有天象均由模拟层确定性驱动，确保直播/回放/联机锁步零分叉
-  const groundAt = (x, y) => (r.terrainField ? Math.max(0, r.terrainField.heightAt(x, y)) : 0);
+  const groundAt = (x, y) => (ren.terrainField ? Math.max(0, ren.terrainField.heightAt(x, y)) : 0);
 
   // 1) 已烧毁的林格：抹除原树 InstancedMesh + 生成 3D 焦黑劈裂树桩、倒伏焦木、碳化灰烬与微红余火！
-  r.stumpMeshes ??= new Map();
-  if (w.burnedTrees?.size && r.treeLookup) {
+  ren.stumpMeshes ??= new Map();
+  if (w.burnedTrees?.size && ren.treeLookup) {
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     for (const key of w.burnedTrees) {
-      if (r._hiddenTrees?.has(key)) continue;
-      r._hiddenTrees?.add(key);
-      const rec = r.treeLookup.get(key);
+      if (ren._hiddenTrees?.has(key)) continue;
+      ren._hiddenTrees?.add(key);
+      const rec = ren.treeLookup.get(key);
       if (rec) {
         for (const im of rec.meshes) {
           im.setMatrixAt(rec.index, zero);
@@ -1094,8 +1094,8 @@ export function syncWildfiresAndWrecks(r) {
       const [tx, ty] = key.split(',').map(Number);
       const cx = tx + 0.5, cz = ty + 0.5;
       const gy = groundAt(cx, cz);
-      r.spawnScorch(cx, cz, 1.4, true);
-      if (!r.stumpMeshes.has(key)) {
+      ren.spawnScorch(cx, cz, 1.4, true);
+      if (!ren.stumpMeshes.has(key)) {
         const sg = new THREE.Group();
         const charWood = new THREE.MeshStandardMaterial({ color: 0x1e1916, roughness: 0.96, metalness: 0.08 });
         const ashMat = new THREE.MeshStandardMaterial({ color: 0x2c2724, roughness: 0.98, metalness: 0.04 });
@@ -1124,17 +1124,17 @@ export function syncWildfiresAndWrecks(r) {
           sg.add(coal);
         }
         sg.position.set(cx, gy, cz);
-        r.scene.add(sg);
-        r.stumpMeshes.set(key, sg);
+        ren.scene.add(sg);
+        ren.stumpMeshes.set(key, sg);
       }
     }
   }
 
   // 2) 活跃森林山火：实时 GPU GLSL 湍流跃动火舌着色器（零静态贴片硬边）+ 统一风场偏斜 + 动态暖光照明与浓烟火星
-  r.wildfireMeshes ??= new Map();
-  const wind = r.scenic?.getWind?.(r.animTime) || { x: 0.55, z: 0.16, strength: 0.8 };
-  if (!r._wildfireMat) {
-    r._wildfireMat = new THREE.ShaderMaterial({
+  ren.wildfireMeshes ??= new Map();
+  const wind = ren.scenic?.getWind?.(ren.animTime) || { x: 0.55, z: 0.16, strength: 0.8 };
+  if (!ren._wildfireMat) {
+    ren._wildfireMat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -1198,11 +1198,11 @@ export function syncWildfiresAndWrecks(r) {
           gl_FragColor = vec4(col, alpha);
         }`,
     });
-    r._wildfireMat.userData = { shared: true };
+    ren._wildfireMat.userData = { shared: true };
   }
-  r._wildfireMat.uniforms.uTime.value = r.animTime;
-  r._wildfireMat.uniforms.uWind.value = Math.min(1.2, wind.strength * 0.55);
-  if (!r._emberTex) {
+  ren._wildfireMat.uniforms.uTime.value = ren.animTime;
+  ren._wildfireMat.uniforms.uWind.value = Math.min(1.2, wind.strength * 0.55);
+  if (!ren._emberTex) {
     const cv = document.createElement('canvas');
     cv.width = cv.height = 128;
     const c = cv.getContext('2d');
@@ -1216,7 +1216,7 @@ export function syncWildfiresAndWrecks(r) {
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.userData = { shared: true };
-    r._emberTex = tex;
+    ren._emberTex = tex;
   }
   const liveFires = new Set();
   let fireSumX = 0, fireSumY = 0, fireSumZ = 0, fireCount = 0;
@@ -1224,7 +1224,7 @@ export function syncWildfiresAndWrecks(r) {
     const seen = hasFullVision(w) || (w.inBounds(f.tx, f.ty) && w.fog[w.idx(f.tx, f.ty)] === 2);
     if (!seen) continue;
     liveFires.add(f.key);
-    let g = r.wildfireMeshes.get(f.key);
+    let g = ren.wildfireMeshes.get(f.key);
     const fx = f.tx + 0.5, fz = f.ty + 0.5;
     const gy = groundAt(fx, fz);
     fireSumX += fx; fireSumY += gy; fireSumZ += fz; fireCount++;
@@ -1235,7 +1235,7 @@ export function syncWildfiresAndWrecks(r) {
       const offsets = [[0, 0, 1.30, 1.72, 0], [0.24, -0.18, 0.96, 1.28, 1.05], [-0.22, 0.18, 1.02, 1.38, 2.15]];
       for (let i = 0; i < offsets.length; i++) {
         const [ox, oz, pw, ph, ry] = offsets[i];
-        const pl = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph, 2, 5), r._wildfireMat);
+        const pl = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph, 2, 5), ren._wildfireMat);
         pl.position.set(ox, ph * 0.45, oz);
         pl.rotation.y = ry + ((f.tx * 1.7 + f.ty) % 1);
         pl.renderOrder = 10 + i;
@@ -1244,87 +1244,87 @@ export function syncWildfiresAndWrecks(r) {
       }
       const ember = new THREE.Mesh(
         new THREE.PlaneGeometry(1.65, 1.65),
-        new THREE.MeshBasicMaterial({ map: r._emberTex, transparent: true, opacity: 0.72, depthWrite: false }),
+        new THREE.MeshBasicMaterial({ map: ren._emberTex, transparent: true, opacity: 0.72, depthWrite: false }),
       );
       ember.rotation.x = -Math.PI / 2;
       ember.position.y = 0.05;
       ember.renderOrder = 4;
       g.add(ember);
       g.userData = { planes, ember, fxT: 0 };
-      r.scene.add(g);
-      r.wildfireMeshes.set(f.key, g);
+      ren.scene.add(g);
+      ren.wildfireMeshes.set(f.key, g);
     }
     g.position.set(fx, gy, fz);
-    const phase = r.animTime * 9.5 + f.tx * 2.9 + f.ty * 1.7;
+    const phase = ren.animTime * 9.5 + f.tx * 2.9 + f.ty * 1.7;
     g.userData.ember.scale.setScalar(0.95 + Math.sin(phase * 0.8) * 0.08);
-    if (r.animDt > 0 && (g.userData.fxT -= r.animDt) <= 0) {
+    if (ren.animDt > 0 && (g.userData.fxT -= ren.animDt) <= 0) {
       g.userData.fxT = 0.09 + Math.random() * 0.08;
       // 升腾火星微粒（顺统一风向飘移）
-      r.particles?.spawn?.({
+      ren.particles?.spawn?.({
         layer: 'spark', x: fx + (Math.random() - 0.5) * 0.7, y: gy + 0.55 + Math.random() * 0.5, z: fz + (Math.random() - 0.5) * 0.7,
         vx: wind.x * 1.05 + (Math.random() - 0.5) * 0.45, vy: 1.85 + Math.random() * 1.5, vz: wind.z * 1.05 + (Math.random() - 0.5) * 0.45,
         life: 0.90 + Math.random() * 0.5, size: 0.11, sizeEnd: 0.02, col0: 0xffe48a, col1: 0xff4c12, alpha: 0.96, grav: -0.35,
       });
       // 滚滚深灰暗红森林浓烟（顺统一风场拉出斜向烟带）
-      r.particles?.spawn?.({
+      ren.particles?.spawn?.({
         layer: 'smoke', x: fx + (Math.random() - 0.5) * 0.5, y: gy + 1.05, z: fz + (Math.random() - 0.5) * 0.5,
         vx: wind.x * 1.15 + (Math.random() - 0.5) * 0.25, vy: 1.45 + Math.random() * 0.65, vz: wind.z * 1.15 + (Math.random() - 0.5) * 0.25,
         life: 1.95, size: 0.52, sizeEnd: 1.95, col0: 0x2b2420, col1: 0x141210, alpha: 0.56,
       });
     }
   }
-  for (const [k, m] of r.wildfireMeshes) {
-    if (!liveFires.has(k)) { r.scene.remove(m); r._disposeWildfire(m); r.wildfireMeshes.delete(k); }
+  for (const [k, m] of ren.wildfireMeshes) {
+    if (!liveFires.has(k)) { ren.scene.remove(m); ren._disposeWildfire(m); ren.wildfireMeshes.delete(k); }
   }
   // 动态林火暖光照明（真实照亮四周树干、地表与经过的坦克钢甲）
   if (fireCount > 0) {
-    if (!r.wildfireLight) {
-      r.wildfireLight = new THREE.PointLight(0xff6b22, 12, 14, 1.7);
-      r.scene.add(r.wildfireLight);
+    if (!ren.wildfireLight) {
+      ren.wildfireLight = new THREE.PointLight(0xff6b22, 12, 14, 1.7);
+      ren.scene.add(ren.wildfireLight);
     }
-    r.wildfireLight.visible = true;
-    r.wildfireLight.position.set(fireSumX / fireCount, fireSumY / fireCount + 1.7, fireSumZ / fireCount);
-    r.wildfireLight.intensity = 10.5 + Math.sin(r.animTime * 14) * 2.2 + Math.cos(r.animTime * 23) * 1.3;
-  } else if (r.wildfireLight) {
-    r.wildfireLight.visible = false;
+    ren.wildfireLight.visible = true;
+    ren.wildfireLight.position.set(fireSumX / fireCount, fireSumY / fireCount + 1.7, fireSumZ / fireCount);
+    ren.wildfireLight.intensity = 10.5 + Math.sin(ren.animTime * 14) * 2.2 + Math.cos(ren.animTime * 23) * 1.3;
+  } else if (ren.wildfireLight) {
+    ren.wildfireLight.visible = false;
   }
 
   // 3) 真实烧焦 3D 坦克残骸与建筑脚手架清理（已独立抽离至 destructionSystem.js）
-  r.wrecksMgr?.sync({
+  ren.wrecksMgr?.sync({
     world: w,
-    selection: r.game?.selection,
+    selection: ren.game?.selection,
     groundAt,
-    animTime: r.animTime,
-    animDt: r.animDt,
-    particles: r.particles,
-    spawnScorch: (sx, sz, sr, hot) => r.spawnScorch(sx, sz, sr, hot),
+    animTime: ren.animTime,
+    animDt: ren.animDt,
+    particles: ren.particles,
+    spawnScorch: (sx, sz, sr, hot) => ren.spawnScorch(sx, sz, sr, hot),
   });
-  r.constructRigs?.prune(w.entities);
-  r.syncMines(w, groundAt);
-  r.floatText?.update(r.animDt, r.viewCam?.dist ?? r.cam?.dist ?? 24);
+  ren.constructRigs?.prune(w.entities);
+  ren.syncMines(w, groundAt);
+  ren.floatText?.update(ren.animDt, ren.viewCam?.dist ?? ren.cam?.dist ?? 24);
   // V53 面向对象活体世界总线每帧更新（暂停时冻结，零模拟污染）
-  if (r.livingActors && !r.game?.paused) {
-    const lctx = r.livingContext();
-    if (w.winner && !r._livingWinCelebrated) {
-      r._livingWinCelebrated = true;
-      if (w.winner === w.localSide) r.livingActors.dispatchEvent({ type: 'victory', global: true }, lctx);
+  if (ren.livingActors && !ren.game?.paused) {
+    const lctx = ren.livingContext();
+    if (w.winner && !ren._livingWinCelebrated) {
+      ren._livingWinCelebrated = true;
+      if (w.winner === w.localSide) ren.livingActors.dispatchEvent({ type: 'victory', global: true }, lctx);
     }
     // 重甲/矿车行进时每隔 ~0.4s 向邻近树木/矿晶发送地面震颤脉冲
-    if ((r._unitPassT = (r._unitPassT || 0) - r.animDt) <= 0) {
-      r._unitPassT = 0.42;
+    if ((ren._unitPassT = (ren._unitPassT || 0) - ren.animDt) <= 0) {
+      ren._unitPassT = 0.42;
       for (const u of w.entities.values()) {
         if (u.dead || u.kind !== 'unit' || !u.path) continue;
         if (!hasFullVision(w) && !visibleToPlayer(w, u)) continue;
         const ud = UNITS[u.type];
         if (!ud || ud.fly || ud.inf) continue;
         if (!lctx.isNearCam(u.x, u.y, 26)) continue;
-        r.livingActors.dispatchEvent({
+        ren.livingActors.dispatchEvent({
           type: 'unitPass', x: u.x, z: u.y, radius: 2.3,
           heavy: ud.armor === 'heavy' || u.type === 'harvester', unitType: u.type,
         }, lctx);
       }
     }
-    r.livingActors.update(r.animDt, r.animTime, lctx);
+    ren.livingActors.update(ren.animDt, ren.animTime, lctx);
   }
 }
 

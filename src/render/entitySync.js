@@ -14,22 +14,22 @@ import { PAINT_HEX } from '../sim/roster.js';
 import { isEn } from '../i18n.js';
 import { hasLoadedModel } from './assetLoader.js';
 import { optimizeStaticMeshes } from './meshOptimizer.js';
-import { BUILDING_TOP_Y as TOP_Y, UNIT_FLY_Y as FLY_Y, TRACKED_UNIT_TYPES as TRACKED } from '../data/entityTraits.js';
 import { computeBattleDamageTrailSpec, isFriendlyStealthExposed, computeHarvesterOreFillState, resolveUnitStanceBadge, DOWNWASH_AIRCRAFT, computeAircraftDownwashSpec, SEARCHLIGHT_TURRET_TYPES, resolveSearchlightColor } from '../data/indicatorSpecs.js';
 import { evaluateFrameIndicators, hideEntityOverlays, disposeEntityOverlays, syncEntityGroundIndicators, syncUnitTacticalRings, syncEntityIronCurtain } from './entityIndicators.js';
+import { BUILDING_TOP_Y as TOP_Y, UNIT_FLY_Y as FLY_Y, TRACKED_UNIT_TYPES as TRACKED } from "../data/entityTraits.js";
 
-export function syncEntities(r) {
-  const w = r.world;
+export function syncEntities(ren) {
+  const w = ren.world;
   const now = performance.now();
-  r.unitBatches.setCamera(r.cam3);
+  ren.unitBatches.setCamera(ren.cam3);
   // L2 同屏 3D 战术指示器预算解算（防大军团战“圣诞树效应”，选中单位与致命陷阱必显）
-  const indicatorFrame = evaluateFrameIndicators(r, w);
-  r._lastIndicatorBudget = { active: indicatorFrame.totalActive, approved: indicatorFrame.totalApproved };
+  const indicatorFrame = evaluateFrameIndicators(ren, w);
+  ren._lastIndicatorBudget = { active: indicatorFrame.totalActive, approved: indicatorFrame.totalApproved };
   // PR #43 收集当前选中友军明确集火的敌方目标 ID + V60 检查是否选中可进驻堡垒的步兵（用于空堡垒 0/6 槽位视觉提示）
   const focusTargets = new Set();
   let selHasGarrisonInf = false;
-  if (!w.observing && r.game?.selection?.size) {
-    for (const sid of r.game.selection) {
+  if (!w.observing && ren.game?.selection?.size) {
+    for (const sid of ren.game.selection) {
       const su = w.entities.get(sid);
       if (!su || su.dead || su.side !== w.localSide) continue;
       if (su.kind === 'building') {
@@ -43,14 +43,14 @@ export function syncEntities(r) {
     }
   }
   for (const e of w.entities.values()) {
-    let rec = r.meshMap.get(e.id);
+    let rec = ren.meshMap.get(e.id);
     if (rec && rec.side !== e.side) {
-      r.disposeEntity(rec);
-      r.meshMap.delete(e.id);
+      ren.disposeEntity(rec);
+      ren.meshMap.delete(e.id);
       rec = null;
     }
     const mirageDecoy = isMirageDisguisedTree(w, e);
-    if ((!visibleToPlayer(w, e) && !mirageDecoy) || (e.kind === 'unit' && !r.unitBatches.inView(e))) {
+    if ((!visibleToPlayer(w, e) && !mirageDecoy) || (e.kind === 'unit' && !ren.unitBatches.inView(e))) {
       if (rec) {
         rec.group.visible = false;
         hideEntityOverlays(rec);
@@ -62,7 +62,7 @@ export function syncEntities(r) {
     }
     if (!rec) {
       const paint = w.paint(e.side);
-      const model = e.kind === 'unit' ? r.unitBatches.create(e.type, paint) : { group: optimizeStaticMeshes(buildBuildingModel(e.type, paint)) };
+      const model = e.kind === 'unit' ? ren.unitBatches.create(e.type, paint) : { group: optimizeStaticMeshes(buildBuildingModel(e.type, paint)) };
       const { group } = model;
       const unitTop = { falcon: 1.23, ghost: 1.6, reaper: 1.95, titan: 2.38, kirov: 1.25, apoc: 1.08, prism: 0.92, gunship: 1.2, carrier: 1.2, vanguard: 1.54, volkov: 1.58, flamer: 1.05, hovercraft: 1.22, tesla_trooper: 1.18, terror_drone: 0.62 }[e.type] ?? 0.65;
       const unitRad = { falcon: 1.54, titan: 0.95, apoc: 1.05, kirov: 1.68, carrier: 1.88, gunship: 1.05, prism: 0.72, mlrs: 0.72, longsword: 0.72, vanguard: 0.74, volkov: 0.78, flamer: 0.56, hovercraft: 0.98, tesla_trooper: 0.62, terror_drone: 0.56 }[e.type] ?? 0.58;
@@ -75,18 +75,18 @@ export function syncEntities(r) {
         born: now, dustT: 0, smokeT: 0,
       };
       group.position.set(e.x, rec.baseY, e.y);
-      r.scene.add(group);
-      r.meshMap.set(e.id, rec);
-      r.livingActors?.bindEntity(e, rec);
+      ren.scene.add(group);
+      ren.meshMap.set(e.id, rec);
+      ren.livingActors?.bindEntity(e, rec);
       // 重型地面载具战术前车灯投影束（增强行军与推进立体氛围，隐身幻影自动关闭）
-      if (e.kind === 'unit' && TRACKED.has(e.type) && e.type !== 'mirage' && r.headlightTex && r.headlightGeo) {
+      if (e.kind === 'unit' && TRACKED.has(e.type) && e.type !== 'mirage' && ren.headlightTex && ren.headlightGeo) {
         const isFoe = w.sides[e.side]?.faction === 'enemy';
         const beam = new THREE.Mesh(
-          r.headlightGeo,
+          ren.headlightGeo,
           new THREE.MeshBasicMaterial({
-            map: r.headlightTex,
+            map: ren.headlightTex,
             color: e.type === 'harvester' ? 0xffe49c : isFoe ? 0xffb078 : 0xd8f4ff,
-            transparent: true, opacity: r._headlightAlpha ?? 0.24, blending: THREE.AdditiveBlending, depthWrite: false,
+            transparent: true, opacity: ren._headlightAlpha ?? 0.24, blending: THREE.AdditiveBlending, depthWrite: false,
           }),
         );
         beam.rotation.x = -Math.PI / 2;
@@ -101,7 +101,7 @@ export function syncEntities(r) {
         const sweep = new THREE.Mesh(
           new THREE.CircleGeometry(2.35, 16, -0.34, 0.68),
           new THREE.MeshBasicMaterial({
-            ...(r.radarSweepTex ? { map: r.radarSweepTex } : {}),
+            ...(ren.radarSweepTex ? { map: ren.radarSweepTex } : {}),
             color: PAINT_HEX[paint] ?? 0x4ef0ff,
             transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
           }),
@@ -113,18 +113,18 @@ export function syncEntities(r) {
         rec.radarSweep = sweep;
       }
       // PR #31 + V228 全防御塔（含光棱塔/SAM防空阵地）/城市堡垒夜战与黄昏探照灯扫射光束（接敌自动锁定目标，待机缓慢巡逻扫射）
-      if (e.kind === 'building' && SEARCHLIGHT_TURRET_TYPES.has(e.type) && r.headlightTex && r.searchlightGeo) {
+      if (e.kind === 'building' && SEARCHLIGHT_TURRET_TYPES.has(e.type) && ren.headlightTex && ren.searchlightGeo) {
         const pivot = new THREE.Group();
         pivot.position.set(0, 0.055, 0);
         const slMat = new THREE.MeshBasicMaterial({
-          map: r.headlightTex,
+          map: ren.headlightTex,
           color: resolveSearchlightColor(e.type, e.side, w.sides[e.side]?.faction),
           transparent: true,
           opacity: 0,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         });
-        const cone = new THREE.Mesh(r.searchlightGeo, slMat);
+        const cone = new THREE.Mesh(ren.searchlightGeo, slMat);
         cone.rotation.x = -Math.PI / 2;
         cone.position.set(e.type === 'bunker_civ' ? 2.45 : e.type === 'sam' ? 2.35 : e.type === 'prism_tower' ? 2.25 : 2.1, 0, 0);
         cone.renderOrder = 4;
@@ -135,9 +135,9 @@ export function syncEntities(r) {
         rec.searchlightMat = slMat;
       }
       // PR #31 战车工厂/兵营生产线运转地面呼吸光晕（生产队列运行中可直观识别基地满负荷运转）
-      if (e.kind === 'building' && (e.type === 'factory' || e.type === 'barracks') && r.contactTex) {
+      if (e.kind === 'building' && (e.type === 'factory' || e.type === 'barracks') && ren.contactTex) {
         const pgMat = new THREE.MeshBasicMaterial({
-          map: r.contactTex,
+          map: ren.contactTex,
           color: PAINT_HEX[paint] ?? 0x4ef0ff,
           transparent: true,
           opacity: 0,
@@ -176,18 +176,18 @@ export function syncEntities(r) {
         rec.ctrlRing = ctrlRing;
       }
       if (e.kind === 'building') {
-        r.terrainSplat?.stampBuildingPad?.(e);
+        ren.terrainSplat?.stampBuildingPad?.(e);
         if (w.tickCount > 5 && (e.side === w.humanSide || w.spectating)) {
           rec.buildProg = 0;
           rec.buildSparkT = 0;
-          rec.buildFx = r.createBuildFx(e, rec);
-          r.scene.add(rec.buildFx.group);
-          r.particles?.buildDust?.(e.x, e.y, Math.max(e.w, e.h) * 0.55);
+          rec.buildFx = ren.createBuildFx(e, rec);
+          ren.scene.add(rec.buildFx.group);
+          ren.particles?.buildDust?.(e.x, e.y, Math.max(e.w, e.h) * 0.55);
         }
       }
     }
     if (mirageDecoy) {
-      const gy = r.terrainField ? Math.max(0, r.terrainField.heightAt(e.x, e.y)) : 0;
+      const gy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(e.x, e.y)) : 0;
       const mud = rec.group.userData;
       rec.group.visible = true;
       rec.group.position.set(e.x, gy, e.y);
@@ -214,7 +214,7 @@ export function syncEntities(r) {
     }
     rec.group.visible = true;
     const ud = rec.group.userData;
-    const dt = r.animDt;
+    const dt = ren.animDt;
 
     // 全息脚手架建造动画（取代旧版弹性拉扁，呈现线框投影 + 扫描能环 + 焊接火花）
     let buildOffsetY = 0;
@@ -231,9 +231,9 @@ export function syncEntities(r) {
         rec.buildFx.group.visible = true;
         if (dt > 0 && rec.buildProg < 0.88 && (rec.buildSparkT -= dt) <= 0) {
           rec.buildSparkT = 0.075;
-          const ang = r.animTime * 9 + e.id;
+          const ang = ren.animTime * 9 + e.id;
           const rx = Math.cos(ang) * e.w * 0.46, rz = Math.sin(ang) * e.h * 0.46;
-          r.particles?.spawn?.({
+          ren.particles?.spawn?.({
             x: e.x + rx, y: scanY, z: e.y + rz,
             vx: rx * 1.1, vy: 1.2 + Math.random() * 0.8, vz: rz * 1.1,
             life: 0.24, size: 0.11, sizeEnd: 0.02,
@@ -242,14 +242,14 @@ export function syncEntities(r) {
         }
       }
       if (rec.buildProg >= 1) {
-        r.disposeBuildFx(rec);
+        ren.disposeBuildFx(rec);
         rec.buildProg = undefined;
       }
     }
-    const groundY = r.terrainField ? Math.max(0, r.terrainField.heightAt(e.x, e.y)) : 0;
+    const groundY = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(e.x, e.y)) : 0;
     const onWater = e.kind === 'unit' && UNITS[e.type]?.amphibious && w.tileAt(Math.floor(e.x), Math.floor(e.y)) === T.WATER;
-    const hoverLift = onWater ? (0.09 + Math.sin(r.animTime * 4.8 + e.id) * 0.04) : (e.type === 'hovercraft' ? 0.04 : 0);
-    const gy = FLY_Y[e.type] ? rec.baseY + groundY * 0.4 + Math.sin(r.animTime * 2.1 + e.id) * 0.09 : rec.baseY + groundY + hoverLift + buildOffsetY;
+    const hoverLift = onWater ? (0.09 + Math.sin(ren.animTime * 4.8 + e.id) * 0.04) : (e.type === 'hovercraft' ? 0.04 : 0);
+    const gy = FLY_Y[e.type] ? rec.baseY + groundY * 0.4 + Math.sin(ren.animTime * 2.1 + e.id) * 0.09 : rec.baseY + groundY + hoverLift + buildOffsetY;
     rec.group.position.set(e.x, gy, e.y);
     const isInfUnit = e.kind === 'unit' && !!UNITS[e.type]?.inf;
     if (e.kind === 'unit') {
@@ -257,24 +257,24 @@ export function syncEntities(r) {
       // V48 步兵受火力压制时实体伏低隐蔽（视觉可见贴地蹲伏）；待命步兵缓慢呼吸警戒张望
       if (isInfUnit && e.suppressed > 0) {
         rec.group.rotation.y = -e.dir;
-        rec.group.scale.y = 0.72 + Math.sin(r.animTime * 22 + e.id) * 0.015;
+        rec.group.scale.y = 0.72 + Math.sin(ren.animTime * 22 + e.id) * 0.015;
       } else if (isInfUnit && !e.path && e.targetId == null) {
-        const wCycle = r.animTime * 0.42 + e.id * 1.91;
+        const wCycle = ren.animTime * 0.42 + e.id * 1.91;
         const glance = Math.tanh(Math.sin(wCycle) * 2.1) * 0.24;
         rec.group.rotation.y = -e.dir + glance;
-        rec.group.scale.y = 1 + Math.sin(r.animTime * 2.7 + e.id) * 0.018;
+        rec.group.scale.y = 1 + Math.sin(ren.animTime * 2.7 + e.id) * 0.018;
       } else {
         rec.group.rotation.y = -e.dir;
         if (isInfUnit && rec.group.scale.y !== 1) rec.group.scale.y = 1;
       }
     }
     if (ud.airframe) {
-      animateFalcon(rec.group, r.animTime, !!e.path, !!e.field);
+      animateFalcon(rec.group, ren.animTime, !!e.path, !!e.field);
       if (dt && e.path && (rec.jetTimer = (rec.jetTimer || 0) - dt) <= 0) {
         rec.jetTimer = .044;
         for (const z of [-.47, .47]) {
           const p = ud.airframe.body.localToWorld(new THREE.Vector3(-1.3, .15, z));
-          r.particles.spawn({ x: p.x, y: p.y, z: p.z, life: .28, size: .23, sizeEnd: .04,
+          ren.particles.spawn({ x: p.x, y: p.y, z: p.z, life: .28, size: .23, sizeEnd: .04,
             col0: 0xffffff, col1: PAINT_HEX[rec.paint], alpha: .9 });
         }
       }
@@ -294,7 +294,7 @@ export function syncEntities(r) {
     // 行走动画：机甲/步兵腿部摆动（hip/knee 关节）
     if (ud.legs && e.kind === 'unit') {
       const moving = !!e.path;
-      rec.walk = (rec.walk ?? Math.random() * 6) + (moving ? r.frameDt * (e.type === 'titan' ? 5.2 : 11) : 0);
+      rec.walk = (rec.walk ?? Math.random() * 6) + (moving ? ren.frameDt * (e.type === 'titan' ? 5.2 : 11) : 0);
       const ease = Math.min(1, dt * 10);
       ud.legs.forEach((leg, i) => {
         const ph = rec.walk + i * Math.PI;
@@ -310,12 +310,12 @@ export function syncEntities(r) {
       const moving = !!e.path;
       // 地形坡度采样：坦克爬上高地斜坡时车头自然昂起、下坡时车头下俯，彻底告别平着穿模进斜坡！
       let slopePitch = 0, slopeRoll = 0;
-      if (r.terrainField && !onWater) {
+      if (ren.terrainField && !onWater) {
         const cs = Math.cos(e.dir), sn = Math.sin(e.dir);
-        const hF = Math.max(0, r.terrainField.heightAt(e.x + cs * 0.55, e.y + sn * 0.55));
-        const hB = Math.max(0, r.terrainField.heightAt(e.x - cs * 0.55, e.y - sn * 0.55));
-        const hL = Math.max(0, r.terrainField.heightAt(e.x - sn * 0.45, e.y + cs * 0.45));
-        const hR = Math.max(0, r.terrainField.heightAt(e.x + sn * 0.45, e.y - cs * 0.45));
+        const hF = Math.max(0, ren.terrainField.heightAt(e.x + cs * 0.55, e.y + sn * 0.55));
+        const hB = Math.max(0, ren.terrainField.heightAt(e.x - cs * 0.55, e.y - sn * 0.55));
+        const hL = Math.max(0, ren.terrainField.heightAt(e.x - sn * 0.45, e.y + cs * 0.45));
+        const hR = Math.max(0, ren.terrainField.heightAt(e.x + sn * 0.45, e.y - cs * 0.45));
         slopePitch = Math.max(-0.26, Math.min(0.26, Math.atan2(hF - hB, 1.10) * 0.92));
         slopeRoll = Math.max(-0.22, Math.min(0.22, Math.atan2(hL - hR, 0.90) * 0.85));
       }
@@ -346,7 +346,7 @@ export function syncEntities(r) {
       const dmgRoll = critHeavy ? ((e.id % 2 ? 1 : -1) * (0.045 + dmgRatio * 0.065)) : 0;
       const dmgPitch = critHeavy ? (0.025 + dmgRatio * 0.035) : 0;
       if (moving) {
-        const t = r.animTime;
+        const t = ren.animTime;
         rec.group.rotation.z = sp + susp + dmgPitch + Math.sin(t * 9 + e.id) * 0.020 + kick * 0.085;
         rec.group.rotation.x = sr + tRoll + dmgRoll + Math.cos(t * 7.3 + e.id * 2) * 0.014;
         if (dt > 0 && TRACKED.has(e.type)) {
@@ -356,14 +356,14 @@ export function syncEntities(r) {
             rec.lastTrackX = e.x; rec.lastTrackY = e.y; rec.lastTrackDir = e.dir;
             const wide = e.type === 'apoc' || e.type === 'mcv' || e.type === 'harvester';
             const sharpTurn = dDir > 0.34;
-            r.stampTrack(e.x - Math.cos(e.dir) * 0.28, e.y - Math.sin(e.dir) * 0.28, e.dir, wide ? 1.18 : 0.88, { sharp: sharpTurn });
+            ren.stampTrack(e.x - Math.cos(e.dir) * 0.28, e.y - Math.sin(e.dir) * 0.28, e.dir, wide ? 1.18 : 0.88, { sharp: sharpTurn });
             // 急转抛泥/溅雪碎屑
             if (sharpTurn) {
               const tile = w.tileAt(Math.floor(e.x), Math.floor(e.y));
-              const st = trackStyleForTile(tile, w.mapType, r.scenic?.weather);
+              const st = trackStyleForTile(tile, w.mapType, ren.scenic?.weather);
               for (let k = 0; k < 3; k++) {
                 const sa = e.dir + Math.PI + (Math.random() - 0.5) * 1.1;
-                r.particles?.spawn?.({
+                ren.particles?.spawn?.({
                   layer: 'spark', x: e.x - Math.cos(e.dir) * 0.35, y: groundY + 0.10, z: e.y - Math.sin(e.dir) * 0.35,
                   vx: Math.cos(sa) * (1.2 + Math.random() * 1.2), vy: 1.0 + Math.random() * 0.9, vz: Math.sin(sa) * (1.2 + Math.random() * 1.2),
                   life: 0.32, size: 0.12, sizeEnd: 0.04, col0: st.mudCol, col1: st.tint, alpha: 0.85, grav: -7.2,
@@ -374,7 +374,7 @@ export function syncEntities(r) {
         }
       } else {
         // 停机怠速引擎轻微律动 + 保持真实地形坡度贴合
-        const rumble = Math.sin(r.animTime * 24 + e.id * 1.7) * 0.004;
+        const rumble = Math.sin(ren.animTime * 24 + e.id * 1.7) * 0.004;
         rec.group.rotation.z = sp + susp + dmgPitch + kick * 0.085 + rumble;
         rec.group.rotation.x = sr + tRoll * 0.4 + dmgRoll + rumble * 0.5;
       }
@@ -393,17 +393,17 @@ export function syncEntities(r) {
         const wantPitch = moving ? (heavyAir ? -0.04 : -0.09) : 0.01;
         rec._airPitch = (rec._airPitch || 0) + (wantPitch - (rec._airPitch || 0)) * Math.min(1, dt * 5.0);
       }
-      const sway = Math.sin(r.animTime * (heavyAir ? 1.5 : 2.6) + e.id) * (heavyAir ? 0.018 : 0.032);
+      const sway = Math.sin(ren.animTime * (heavyAir ? 1.5 : 2.6) + e.id) * (heavyAir ? 0.018 : 0.032);
       rec.group.rotation.x = (rec._airBank || 0) + sway;
-      rec.group.rotation.z = (rec._airPitch || 0) + Math.cos(r.animTime * 1.9 + e.id) * 0.014;
+      rec.group.rotation.z = (rec._airPitch || 0) + Math.cos(ren.animTime * 1.9 + e.id) * 0.014;
     }
     // PR #27 泰坦重型机甲大步压地脚印与震尘
     if (e.type === 'titan' && e.path && dt > 0) {
       if (rec.lastStepX === undefined) { rec.lastStepX = e.x; rec.lastStepY = e.y; }
       else if (Math.hypot(e.x - rec.lastStepX, e.y - rec.lastStepY) >= 0.88) {
         rec.lastStepX = e.x; rec.lastStepY = e.y;
-        r.stampTrack(e.x, e.y, e.dir, 0.78, { mech: true });
-        r.particles?.dust?.(e.x, e.y);
+        ren.stampTrack(e.x, e.y, e.dir, 0.78, { mech: true });
+        ren.particles?.dust?.(e.x, e.y);
       }
     }
     // PR #27 活态发动机尾气（怠速微烟 / 冷启动加速浓黑涡轮喷烟 / 离子冷却轻雾 / 战损漏油黑烟）
@@ -419,7 +419,7 @@ export function syncEntities(r) {
       if (justStarted && ex.kind === 'diesel') {
         // 启动瞬间涡轮增压喷出一团浓重柴油黑烟 + 排气管橙红火星
         for (let p = 0; p < 3; p++) {
-          r.particles?.spawn?.({
+          ren.particles?.spawn?.({
             layer: 'smoke',
             x: exX + (Math.random() - 0.5) * 0.16, y: exY, z: exZ + (Math.random() - 0.5) * 0.16,
             vx: -Math.cos(e.dir) * (0.9 + p * 0.35), vy: 0.72 + Math.random() * 0.35, vz: -Math.sin(e.dir) * (0.9 + p * 0.35),
@@ -427,7 +427,7 @@ export function syncEntities(r) {
             col0: 0x3b3835, col1: 0x1a1816, alpha: 0.52,
           });
         }
-        r.particles?.spawn?.({
+        ren.particles?.spawn?.({
           layer: 'spark', x: exX, y: exY, z: exZ,
           vx: -Math.cos(e.dir) * 1.4, vy: 0.9, vz: -Math.sin(e.dir) * 1.4,
           life: 0.22, size: 0.11, sizeEnd: 0.02, col0: 0xffd27a, col1: 0xff5a18, alpha: 0.92,
@@ -438,8 +438,8 @@ export function syncEntities(r) {
         rec.exT = rate + Math.random() * 0.08;
         if (ex.kind === 'diesel') {
           const dark = hpRatio < 0.55 || ex.heavy;
-          const wv = r.scenic?.getWind?.(r.animTime) || { x: 0.45, z: 0.14 };
-          r.particles?.spawn?.({
+          const wv = ren.scenic?.getWind?.(ren.animTime) || { x: 0.45, z: 0.14 };
+          ren.particles?.spawn?.({
             layer: 'smoke',
             x: exX + (Math.random() - 0.5) * 0.12, y: exY, z: exZ + (Math.random() - 0.5) * 0.12,
             vx: -Math.cos(e.dir) * (isMoving ? 0.52 : 0.12) + wv.x * 0.45 + (Math.random() - 0.5) * 0.14,
@@ -453,24 +453,24 @@ export function syncEntities(r) {
           // 战损引擎冒油烟 + 漏油黑渍 + 零星电路火花
           if (hpRatio < 0.55) {
             if (Math.random() < 0.45) {
-              r.particles?.spawn?.({
+              ren.particles?.spawn?.({
                 layer: 'spark', x: exX, y: exY + 0.05, z: exZ,
                 vx: (Math.random() - 0.5) * 1.1, vy: 1.2 + Math.random() * 0.8, vz: (Math.random() - 0.5) * 1.1,
                 life: 0.28, size: 0.10, sizeEnd: 0.02, col0: 0xffe490, col1: 0xff5a18, alpha: 0.92, grav: -5.5,
               });
             }
             if (isMoving && Math.random() < 0.32) {
-              r.stampTrack(exX, exZ, e.dir, 0.52, { oil: true });
+              ren.stampTrack(exX, exZ, e.dir, 0.52, { oil: true });
             }
           }
         } else if (ex.kind === 'ion') {
-          r.particles?.spawn?.({
+          ren.particles?.spawn?.({
             layer: 'add', x: exX, y: exY, z: exZ,
             vx: -Math.cos(e.dir) * 0.25, vy: 0.35 + Math.random() * 0.2, vz: -Math.sin(e.dir) * 0.25,
             life: 0.48, size: 0.12, sizeEnd: 0.28, col0: 0x9efaff, col1: 0x3298d8, alpha: isMoving ? 0.42 : 0.24,
           });
         } else if (ex.kind === 'tesla') {
-          r.particles?.spawn?.({
+          ren.particles?.spawn?.({
             layer: 'spark', x: exX, y: exY, z: exZ,
             vx: (Math.random() - 0.5) * 0.7, vy: 0.65 + Math.random() * 0.5, vz: (Math.random() - 0.5) * 0.7,
             life: 0.26, size: 0.11, sizeEnd: 0.02, col0: 0xffe48a, col1: 0xff6e28, alpha: 0.86,
@@ -489,7 +489,7 @@ export function syncEntities(r) {
         for (const lat of offsets) {
           const px = e.x - Math.cos(e.dir || 0) * (dmgTrail.heavy ? 0.75 : 0.4) + sx * lat;
           const pz = e.y - Math.sin(e.dir || 0) * (dmgTrail.heavy ? 0.75 : 0.4) + sz * lat;
-          r.particles?.spawn?.({
+          ren.particles?.spawn?.({
             layer: 'smoke', x: px, y: gy + airLift, z: pz,
             vx: -Math.cos(e.dir || 0) * 0.95 + (Math.random() - 0.5) * 0.45,
             vy: 0.55 + Math.random() * 0.35,
@@ -498,13 +498,13 @@ export function syncEntities(r) {
             col0: 0x302924, col1: 0x100e0c, alpha: dmgTrail.critical ? 0.84 : 0.62,
           });
           if (Math.random() < dmgTrail.flameChance) {
-            r.particles?.spawn?.({
+            ren.particles?.spawn?.({
               layer: 'add', x: px, y: gy + airLift - 0.08, z: pz,
               vx: -Math.cos(e.dir || 0) * 0.45, vy: 0.68 + Math.random() * 0.45, vz: -Math.sin(e.dir || 0) * 0.45,
               life: 0.42, size: dmgTrail.flameSize, sizeEnd: 0.08,
               col0: 0xfff4a8, col1: 0xff3c0c, alpha: 0.98,
             });
-            r.particles?.spawn?.({
+            ren.particles?.spawn?.({
               layer: 'spark', x: px, y: gy + airLift * 0.6, z: pz,
               vx: (Math.random() - 0.5) * 1.4, vy: -0.7 - Math.random() * 0.9, vz: (Math.random() - 0.5) * 1.4,
               life: 0.54, size: 0.15, sizeEnd: 0.03, col0: 0xffe896, col1: 0xff3c0a, alpha: 0.96, grav: -5.8,
@@ -515,14 +515,14 @@ export function syncEntities(r) {
         const rx = e.x + (Math.random() - 0.5) * (e.w || 2) * 0.46;
         const rz = e.y + (Math.random() - 0.5) * (e.h || 2) * 0.46;
         const ry = groundY + rec.topY + 0.16;
-        r.particles?.spawn?.({
+        ren.particles?.spawn?.({
           layer: 'smoke', x: rx, y: ry + 0.18, z: rz,
           vx: (Math.random() - 0.5) * 0.35, vy: 1.25 + Math.random() * 0.65, vz: (Math.random() - 0.5) * 0.35,
           life: 1.30, size: dmgTrail.smokeSize, sizeEnd: dmgTrail.smokeSize * 2.5,
           col0: 0x2e2620, col1: 0x0e0c0a, alpha: dmgTrail.critical ? 0.80 : 0.58,
         });
         if (Math.random() < dmgTrail.flameChance) {
-          r.particles?.spawn?.({
+          ren.particles?.spawn?.({
             layer: 'add', x: rx, y: ry, z: rz,
             vx: (Math.random() - 0.5) * 0.30, vy: 1.15 + Math.random() * 0.60, vz: (Math.random() - 0.5) * 0.30,
             life: 0.46, size: dmgTrail.flameSize, sizeEnd: 0.08,
@@ -534,12 +534,12 @@ export function syncEntities(r) {
     // PR #27/#33 气垫登陆艇水面扩散涟漪 + 双涵道尾流白沫水花
     if (onWater && dt > 0 && (rec.ripT = (rec.ripT ?? 0) - dt) <= 0) {
       rec.ripT = e.path ? 0.18 : 0.55;
-      r.waterRipples?.spawn?.(e.x, e.y, 0.55, e.path ? 2.35 : 1.55, 1.35, e.path ? 0.54 : 0.30);
+      ren.waterRipples?.spawn?.(e.x, e.y, 0.55, e.path ? 2.35 : 1.55, 1.35, e.path ? 0.54 : 0.30);
       if (e.path && e.type === 'hovercraft') {
         const bx = e.x - Math.cos(e.dir) * 0.72, bz = e.y - Math.sin(e.dir) * 0.72;
         const sx = -Math.sin(e.dir), sz = Math.cos(e.dir);
         for (const sideS of [-0.35, 0.35]) {
-          r.particles?.spawn?.({
+          ren.particles?.spawn?.({
             layer: 'smoke', x: bx + sx * sideS, y: 0.16, z: bz + sz * sideS,
             vx: -Math.cos(e.dir) * 1.4 + sx * sideS * 1.6, vy: 0.65 + Math.random() * 0.5, vz: -Math.sin(e.dir) * 1.4 + sz * sideS * 1.6,
             life: 0.42 + Math.random() * 0.2, size: 0.18, sizeEnd: 0.52,
@@ -554,7 +554,7 @@ export function syncEntities(r) {
         rec.weldT = 0.12;
         for (let k = 0; k < 3; k++) {
           const a = Math.random() * Math.PI * 2;
-          r.particles?.spawn?.({
+          ren.particles?.spawn?.({
             layer: 'spark', x: e.x + (Math.random() - 0.5) * 0.5, y: gy + 0.45, z: e.y + (Math.random() - 0.5) * 0.5,
             vx: Math.cos(a) * (1.2 + Math.random() * 1.4), vy: 1.4 + Math.random() * 1.2, vz: Math.sin(a) * (1.2 + Math.random() * 1.4),
             life: 0.30, size: 0.11, sizeEnd: 0.02, col0: 0xffffff, col1: 0x5cf4ff, alpha: 0.96, grav: -7.5,
@@ -565,20 +565,20 @@ export function syncEntities(r) {
       if (e.kind === 'unit' && e.side === w.localSide && !w.observing) {
         const hpR = e.maxHp > 0 ? e.hp / e.maxHp : 1;
         if (hpR < 0.32) rec._wasLowHp = true;
-        const canBark = (r.animTime - (r._lastBarkT ?? -99)) >= 7.0;
+        const canBark = (ren.animTime - (ren._lastBarkT ?? -99)) >= 7.0;
         if (canBark && hpR < 0.28 && !rec._barkedLow && e.hp > 0) {
           rec._barkedLow = true;
-          r._lastBarkT = r.animTime;
+          ren._lastBarkT = ren.animTime;
           const bk = pickUnitBark('lowHp', e.id, isEn());
           if (bk) w.fx.push({ type: 'text', text: bk.text, color: bk.color, x: e.x, y: e.y - 1.3, ttl: 62, max: 62 });
         } else if (canBark && rec._wasLowHp && hpR >= 0.98 && !rec._barkedRepaired) {
           rec._barkedRepaired = true;
-          r._lastBarkT = r.animTime;
+          ren._lastBarkT = ren.animTime;
           const bk = pickUnitBark('repaired', e.id, isEn());
           if (bk) w.fx.push({ type: 'text', text: bk.text, color: bk.color, x: e.x, y: e.y - 1.3, ttl: 62, max: 62 });
         } else if (canBark && onWater && e.type === 'hovercraft' && !rec._barkedWater) {
           rec._barkedWater = true;
-          r._lastBarkT = r.animTime;
+          ren._lastBarkT = ren.animTime;
           const bk = pickUnitBark('waterSkim', e.id, isEn());
           if (bk) w.fx.push({ type: 'text', text: bk.text, color: bk.color, x: e.x, y: e.y - 1.5, ttl: 62, max: 62 });
         }
@@ -589,13 +589,13 @@ export function syncEntities(r) {
       const unloading = w.unitsOf(e.side).some(u => u.type === 'harvester' && (u.harvest?.state === 'toRefinery' || u.harvest?.state === 'unload') && Math.hypot(u.x - e.x, u.y - e.y) < 3.6);
       if (unloading) {
         rec.smeltT = 0.16;
-        r.particles?.spawn?.({
+        ren.particles?.spawn?.({
           layer: 'smoke', x: e.x - 0.4, y: gy + 1.15, z: e.y - 0.3,
           vx: 0.25, vy: 1.35, vz: 0.15, life: 0.95, size: 0.28, sizeEnd: 0.92, col0: 0xf4f8fc, col1: 0x9cb4c8, alpha: 0.42,
         });
         for (let k = 0; k < 3; k++) {
           const a = Math.random() * Math.PI * 2;
-          r.particles?.spawn?.({
+          ren.particles?.spawn?.({
             layer: 'spark', x: e.x + 0.35, y: gy + 0.65, z: e.y + 0.25,
             vx: Math.cos(a) * 1.4, vy: 1.8 + Math.random() * 1.2, vz: Math.sin(a) * 1.4,
             life: 0.42, size: 0.13, sizeEnd: 0.02, col0: 0xfff4b0, col1: 0xffa624, alpha: 0.95, grav: -6.5,
@@ -668,7 +668,7 @@ export function syncEntities(r) {
           let flare = null;
           if (typeof document !== 'undefined') {
             const fMat = new THREE.SpriteMaterial({
-              map: r.ensureHitGlowTex(), color: 0xffd258, transparent: true, opacity: 0.44,
+              map: ren.ensureHitGlowTex(), color: 0xffd258, transparent: true, opacity: 0.44,
               blending: THREE.AdditiveBlending, depthWrite: false,
             });
             flare = new THREE.Sprite(fMat);
@@ -682,7 +682,7 @@ export function syncEntities(r) {
           rec.mineBeam = mb;
         }
         rec.mineBeam.visible = true;
-        const p = 0.5 + 0.5 * Math.sin(r.animTime * 15 + e.id * 2.1);
+        const p = 0.5 + 0.5 * Math.sin(ren.animTime * 15 + e.id * 2.1);
         const { outer, core, ring, flare } = rec.mineBeam.userData;
         outer.material.opacity = 0.20 + p * 0.13;
         outer.scale.set(0.92 + p * 0.14, 1, 0.92 + p * 0.14);
@@ -699,13 +699,13 @@ export function syncEntities(r) {
           const mx = e.x + Math.cos(e.dir) * 0.88, mz = e.y + Math.sin(e.dir) * 0.88;
           for (let i = 0; i < 3; i++) {
             const a = e.dir + (Math.random() - 0.5) * 1.4;
-            r.particles?.spawn?.({
+            ren.particles?.spawn?.({
               layer: 'spark', x: mx, y: 0.22, z: mz,
               vx: Math.cos(a) * (1.2 + Math.random() * 1.6), vy: 1.4 + Math.random() * 1.4, vz: Math.sin(a) * (1.2 + Math.random() * 1.6),
               life: 0.34, size: 0.14, sizeEnd: 0.03, col0: 0xfff6c0, col1: 0xffb830, alpha: 0.95, grav: -7.5, bounce: true,
             });
           }
-          r.particles?.spawn?.({
+          ren.particles?.spawn?.({
             layer: 'smoke', x: mx, y: 0.16, z: mz,
             vx: (Math.random() - 0.5) * 0.4, vy: 0.45, vz: (Math.random() - 0.5) * 0.4,
             life: 0.55, size: 0.18, sizeEnd: 0.52, col0: 0xc29e4c, col1: 0x5c4a26, alpha: 0.26,
@@ -718,7 +718,7 @@ export function syncEntities(r) {
     // PR #31 战地油料弹药堆易爆红色信标脉动（链式引信触发时急促高频闪烁 + 冒电火）
     if (ud.strobe?.material) {
       const fusing = (e._chainFuse || 0) > 0;
-      const pulse = 0.5 + 0.5 * Math.sin(r.animTime * (fusing ? 28 : 5.2) + e.id * 1.7);
+      const pulse = 0.5 + 0.5 * Math.sin(ren.animTime * (fusing ? 28 : 5.2) + e.id * 1.7);
       ud.strobe.material.emissiveIntensity = fusing ? (2.2 + pulse * 4.5) : (0.75 + pulse * 2.2);
       ud.strobe.scale.setScalar(fusing ? (1.15 + pulse * 0.45) : (0.9 + pulse * 0.22));
     }
@@ -726,18 +726,18 @@ export function syncEntities(r) {
     const bldOffline = e.kind === 'building' && (!!e.poweredOff || (w.power[e.side]?.low && !(e.overcharged > 0)) || (e.stun || 0) > 0);
     // PR #31 + V65 防御塔/城市堡垒夜战、黄昏与雷雨/晨雾探照灯扫射（追踪目标或待机扇形巡逻）
     if (rec.searchlight && rec.searchlightMat) {
-      const tod = r.scenic?.tod || 'day';
-      const weather = r.scenic?.weather || 'clear';
+      const tod = ren.scenic?.tod || 'day';
+      const weather = ren.scenic?.weather || 'clear';
       const todA = tod === 'night' ? 0.42 : tod === 'dusk' ? 0.27 : tod === 'dawn' ? 0.14 : 0;
       const weatherA = weather === 'rain' ? 0.16 : weather === 'mist' ? 0.08 : 0;
       const baseA = Math.min(0.52, todA + weatherA);
       const powered = e.side === 'neutral' || !bldOffline;
       if (baseA > 0 && powered) {
         rec.searchlight.visible = true;
-        rec.searchlightMat.opacity = baseA * (0.92 + Math.sin(r.animTime * 3.1 + e.id) * 0.08);
+        rec.searchlightMat.opacity = baseA * (0.92 + Math.sin(ren.animTime * 3.1 + e.id) * 0.08);
         const desired = e.targetId != null
           ? -e.dir
-          : Math.sin(r.animTime * 0.62 + e.id * 1.37) * 1.25 + (e.id % 4) * 1.57;
+          : Math.sin(ren.animTime * 0.62 + e.id * 1.37) * 1.25 + (e.id % 4) * 1.57;
         const diff = ((desired - rec.searchlight.rotation.y + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
         rec.searchlight.rotation.y += diff * Math.min(1, dt * 6.5 || 0.25);
       } else {
@@ -749,18 +749,18 @@ export function syncEntities(r) {
       const active = (e.queue?.length || 0) > 0 && !bldOffline && !e.prodPaused;
       rec.prodGlow.visible = active;
       if (active) {
-        const p = 0.5 + 0.5 * Math.sin(r.animTime * 4.4 + e.id);
+        const p = 0.5 + 0.5 * Math.sin(ren.animTime * 4.4 + e.id);
         rec.prodGlowMat.opacity = 0.14 + p * 0.16;
         rec.prodGlow.scale.setScalar(0.92 + p * 0.14);
       }
     }
     // PR #35 高空飞行器地面投影阴影 + 垂直高度引导标线（基洛夫/空天航母/无人机真实地面落点一目了然）
     if (e.kind === 'unit' && FLY_Y[e.type]) {
-      if (!rec.airShadow && r.contactTex) {
+      if (!rec.airShadow && ren.contactTex) {
         const ag = new THREE.Group();
         const sh = new THREE.Mesh(
           new THREE.PlaneGeometry(rec.r * 2.1, rec.r * 1.42),
-          new THREE.MeshBasicMaterial({ map: r.contactTex, color: 0x03070e, transparent: true, opacity: 0.68, depthWrite: false }),
+          new THREE.MeshBasicMaterial({ map: ren.contactTex, color: 0x03070e, transparent: true, opacity: 0.68, depthWrite: false }),
         );
         sh.rotation.x = -Math.PI / 2;
         sh.position.y = 0.032;
@@ -789,13 +789,13 @@ export function syncEntities(r) {
         ag.add(sh, footRing, tether);
         ag.userData = { sh, footRing, tether };
         rec.airShadow = ag;
-        r.scene.add(ag);
+        ren.scene.add(ag);
       }
       if (rec.airShadow) {
         rec.airShadow.visible = true;
         rec.airShadow.position.set(e.x, groundY, e.y);
         rec.airShadow.rotation.y = -e.dir;
-        const showTether = r.game?.selection?.has(e.id) || r.game?.hoverId === e.id || e.type === 'kirov' || e.type === 'carrier' || e.type === 'gunship';
+        const showTether = ren.game?.selection?.has(e.id) || ren.game?.hoverId === e.id || e.type === 'kirov' || e.type === 'carrier' || e.type === 'gunship';
         const altGap = Math.max(0.2, gy - groundY - 0.15);
         rec.airShadow.userData.footRing.visible = showTether;
         rec.airShadow.userData.tether.visible = showTether;
@@ -808,14 +808,14 @@ export function syncEntities(r) {
         if (dw) {
           rec.downwashT = dw.interval;
           if (dw.ripple) {
-            r.waterRipples?.spawn?.(e.x, e.y, dw.radius * 0.42, dw.rippleMax, 1.35, dw.rippleAlpha);
+            ren.waterRipples?.spawn?.(e.x, e.y, dw.radius * 0.42, dw.rippleMax, 1.35, dw.rippleAlpha);
           }
-          const baseAng = r.animTime * 2.6 + e.id * 1.13;
+          const baseAng = ren.animTime * 2.6 + e.id * 1.13;
           for (let k = 0; k < dw.puffs; k++) {
             const a = baseAng + (k / dw.puffs) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
             const startR = dw.radius * (0.28 + Math.random() * 0.22);
             const spd = dw.speed * (0.82 + Math.random() * 0.34);
-            r.particles?.spawn?.({
+            ren.particles?.spawn?.({
               layer: 'smoke',
               x: e.x + Math.cos(a) * startR,
               y: (overWater ? 0.14 : groundY + 0.14),
@@ -841,17 +841,17 @@ export function syncEntities(r) {
       const isOffline = !!(e.poweredOff || (e.weapon && (w.power[e.side]?.low || e.stun > 0)));
       if (isOffline && typeof document !== 'undefined') {
         if (!rec.offlineIcon) {
-          const tex = r._getOfflineBoltTex();
+          const tex = ren._getOfflineBoltTex();
           const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
           sp.scale.set(0.68, 0.68, 1);
           sp.renderOrder = 22;
           rec.group.add(sp);
           rec.offlineIcon = sp;
         }
-        const barShown = e.hp < e.maxHp - 0.5 || r.game?.selection?.has(e.id);
+        const barShown = e.hp < e.maxHp - 0.5 || ren.game?.selection?.has(e.id);
         rec.offlineIcon.visible = true;
-        rec.offlineIcon.position.set(0, rec.topY + (barShown ? 0.94 : 0.64) + Math.sin(r.animTime * 6 + e.id) * 0.06, 0);
-        rec.offlineIcon.material.opacity = 0.72 + 0.28 * Math.sin(r.animTime * 9 + e.id);
+        rec.offlineIcon.position.set(0, rec.topY + (barShown ? 0.94 : 0.64) + Math.sin(ren.animTime * 6 + e.id) * 0.06, 0);
+        rec.offlineIcon.material.opacity = 0.72 + 0.28 * Math.sin(ren.animTime * 9 + e.id);
       } else if (rec.offlineIcon) {
         rec.offlineIcon.visible = false;
       }
@@ -863,7 +863,7 @@ export function syncEntities(r) {
       const repairing = !!(e.repairSelf && e.hp < e.maxHp - 0.5 && ((isObsVis && !obsPov) || w.allied(obsPov || w.localSide, e.side)));
       if (repairing && typeof document !== 'undefined') {
         if (!rec.repairIcon) {
-          const tex = r._getRepairWrenchTex();
+          const tex = ren._getRepairWrenchTex();
           const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
           sp.scale.set(0.68, 0.68, 1);
           sp.renderOrder = 23;
@@ -873,19 +873,19 @@ export function syncEntities(r) {
         const offX = rec.offlineIcon?.visible ? 0.56 : 0;
         const prodShown = e.queue?.length > 0 && ((isObsVis && !obsPov) || w.allied(obsPov || w.localSide, e.side));
         const baseH = prodShown ? 1.32 : 0.92;
-        const bob = Math.sin(r.animTime * 5.4 + e.id * 1.3) * 0.06;
-        const sc = 0.66 + 0.06 * Math.sin(r.animTime * 7.2 + e.id);
+        const bob = Math.sin(ren.animTime * 5.4 + e.id * 1.3) * 0.06;
+        const sc = 0.66 + 0.06 * Math.sin(ren.animTime * 7.2 + e.id);
         rec.repairIcon.visible = true;
         rec.repairIcon.position.set(offX, rec.topY + baseH + bob, 0);
         rec.repairIcon.scale.set(sc, sc, 1);
-        rec.repairIcon.material.opacity = 0.84 + 0.16 * Math.sin(r.animTime * 6.5 + e.id);
+        rec.repairIcon.material.opacity = 0.84 + 0.16 * Math.sin(ren.animTime * 6.5 + e.id);
         if (dt > 0 && (rec.repSparkT = (rec.repSparkT ?? 0) - dt) <= 0) {
           rec.repSparkT = 0.22 + Math.random() * 0.16;
           const sx = e.x + (Math.random() - 0.5) * Math.max(0.8, (e.w || 2) * 0.6);
           const sz = e.y + (Math.random() - 0.5) * Math.max(0.8, (e.h || 2) * 0.6);
           for (let i = 0; i < 2; i++) {
             const a = Math.random() * Math.PI * 2;
-            r.particles?.spawn?.({
+            ren.particles?.spawn?.({
               layer: 'spark', x: sx, y: groundY + 0.45 + Math.random() * 0.45, z: sz,
               vx: Math.cos(a) * 1.1, vy: 1.3 + Math.random() * 1.1, vz: Math.sin(a) * 1.1,
               life: 0.30, size: 0.12, sizeEnd: 0.03, col0: 0xd8fff0, col1: 0x5effb8, alpha: 0.92, grav: -6.8, bounce: true,
@@ -900,7 +900,7 @@ export function syncEntities(r) {
     if (e.kind === 'unit' && typeof document !== 'undefined') {
       const stBadge = resolveUnitStanceBadge(e, w);
       if (stBadge) {
-        const tex = r._getStanceBadgeTex(stBadge);
+        const tex = ren._getStanceBadgeTex(stBadge);
         if (!rec.stanceIcon) {
           const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
           sp.scale.set(0.50, 0.50, 1);
@@ -913,19 +913,19 @@ export function syncEntities(r) {
           rec.stanceIcon.material.needsUpdate = true;
           rec.stanceKind = stBadge;
         }
-        const barShown = e.hp < e.maxHp - 0.5 || r.game?.selection?.has(e.id);
-        const bob = Math.sin(r.animTime * 4.2 + e.id * 1.1) * 0.035;
+        const barShown = e.hp < e.maxHp - 0.5 || ren.game?.selection?.has(e.id);
+        const bob = Math.sin(ren.animTime * 4.2 + e.id * 1.1) * 0.035;
         rec.stanceIcon.visible = true;
         rec.stanceIcon.scale.set(0.44, 0.44, 1);
         // 居于屏幕右侧血条外缘（逆旋转消除单位朝向影响，始终与左上翼 EXPOSED 眼对称且绝不与血条/单位身体撞车）
-        const ceR = r.cam3?.matrixWorld?.elements;
+        const ceR = ren.cam3?.matrixWorld?.elements;
         const offR = Math.max(0.76, rec.r * 0.94);
         const wxR = (ceR ? ceR[0] : 1) * offR, wzR = (ceR ? ceR[2] : 0) * offR;
         const ryR = rec.group.rotation.y || 0;
         const cosR = Math.cos(ryR), sinR = Math.sin(ryR);
         rec.stanceIcon.position.set(wxR * cosR - wzR * sinR, rec.topY + (barShown ? 0.58 : 0.46) + bob, wxR * sinR + wzR * cosR);
         rec.stanceIcon.material.opacity = stBadge === 'holdFire'
-          ? (0.84 + 0.16 * Math.sin(r.animTime * 5.2 + e.id))
+          ? (0.84 + 0.16 * Math.sin(ren.animTime * 5.2 + e.id))
           : 0.90;
       } else if (rec.stanceIcon) {
         rec.stanceIcon.visible = false;
@@ -982,7 +982,7 @@ export function syncEntities(r) {
           }
           rec.prodBarTex.needsUpdate = true;
         }
-        const barShown = e.hp < e.maxHp - 0.5 || r.game?.selection?.has(e.id);
+        const barShown = e.hp < e.maxHp - 0.5 || ren.game?.selection?.has(e.id);
         // 战车工厂屋顶含全息载具投影，进度条抬高至投影上方留出纯净间隙
         const baseLift = e.type === 'factory' ? 1.24 : 0.46;
         rec.prodBar.visible = true;
@@ -997,7 +997,7 @@ export function syncEntities(r) {
       const wx = e.x + (Math.random() - 0.5) * e.w * 0.45, wz = e.y + (Math.random() - 0.5) * e.h * 0.45;
       for (let i = 0; i < 3; i++) {
         const a = Math.random() * Math.PI * 2;
-        r.particles?.spawn?.({
+        ren.particles?.spawn?.({
           layer: 'spark', x: wx, y: groundY + 0.42, z: wz,
           vx: Math.cos(a) * (1.2 + Math.random() * 1.6), vy: 1.5 + Math.random() * 1.4, vz: Math.sin(a) * (1.2 + Math.random() * 1.6),
           life: 0.36, size: 0.12, sizeEnd: 0.02, col0: 0xffffff, col1: 0x5ce8ff, alpha: 0.92, grav: -8.5, bounce: true,
@@ -1047,35 +1047,35 @@ export function syncEntities(r) {
           }
           sg.userData.mat = mat;
           rec.stealthRing = sg;
-          r.scene.add(sg);
+          ren.scene.add(sg);
         }
         rec.stealthRing.visible = true;
         rec.stealthRing.position.set(e.x, groundY + 0.058, e.y);
-        rec.stealthRing.rotation.y = r.animTime * (exposed ? 2.25 : 0.85) + e.id;
+        rec.stealthRing.rotation.y = ren.animTime * (exposed ? 2.25 : 0.85) + e.id;
         rec.stealthRing.userData.mat.color.setHex(exposed ? 0xff4438 : 0x62f4ff);
         rec.stealthRing.userData.mat.opacity = exposed
-          ? (0.64 + 0.34 * (0.5 + 0.5 * Math.sin(r.animTime * 9.0 + e.id)))
-          : (0.36 + 0.22 * (0.5 + 0.5 * Math.sin(r.animTime * 3.4 + e.id)));
+          ? (0.64 + 0.34 * (0.5 + 0.5 * Math.sin(ren.animTime * 9.0 + e.id)))
+          : (0.36 + 0.22 * (0.5 + 0.5 * Math.sin(ren.animTime * 3.4 + e.id)));
         // V247 隐身被敌方反隐识破：左上翼弹出纯矢量猩红雷达告警眼徽章（与右侧姿态徽章完全对称零撞车）
         if (exposed && typeof document !== 'undefined') {
           if (!rec.exposedIcon) {
-            const tex = r._getExposedEyeTex();
+            const tex = ren._getExposedEyeTex();
             const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
             sp.scale.set(0.56, 0.56, 1);
             sp.renderOrder = 24;
             rec.group.add(sp);
             rec.exposedIcon = sp;
           }
-          const bob = Math.sin(r.animTime * 7.2 + e.id) * 0.04;
+          const bob = Math.sin(ren.animTime * 7.2 + e.id) * 0.04;
           rec.exposedIcon.visible = true;
           // 始终锁定于单位血条屏幕左翼（逆旋转抵消载具/步兵自身转向，杜绝随朝向偏移至脚下）
-          const ceL = r.cam3?.matrixWorld?.elements;
+          const ceL = ren.cam3?.matrixWorld?.elements;
           const offL = -Math.max(0.76, rec.r * 0.94);
           const wxL = (ceL ? ceL[0] : 1) * offL, wzL = (ceL ? ceL[2] : 0) * offL;
           const ryL = rec.group.rotation.y || 0;
           const cosL = Math.cos(ryL), sinL = Math.sin(ryL);
           rec.exposedIcon.position.set(wxL * cosL - wzL * sinL, rec.topY + 0.58 + bob, wxL * sinL + wzL * cosL);
-          rec.exposedIcon.material.opacity = 0.82 + 0.18 * Math.sin(r.animTime * 10.0 + e.id);
+          rec.exposedIcon.material.opacity = 0.82 + 0.18 * Math.sin(ren.animTime * 10.0 + e.id);
         } else if (rec.exposedIcon) {
           rec.exposedIcon.visible = false;
         }
@@ -1116,13 +1116,13 @@ export function syncEntities(r) {
         }
         tg.userData = { arcMat, tickMat };
         rec.targetLock = tg;
-        r.scene.add(tg);
+        ren.scene.add(tg);
       }
       rec.targetLock.visible = true;
       const lockY = (e.kind === 'unit' && UNITS[e.type]?.fly) ? Math.max(groundY + 0.12, gy - 0.08) : (groundY + 0.072);
       rec.targetLock.position.set(e.x, lockY, e.y);
-      rec.targetLock.rotation.y = -r.animTime * 1.25;
-      const pulse = 0.5 + 0.5 * Math.sin(r.animTime * 8.5);
+      rec.targetLock.rotation.y = -ren.animTime * 1.25;
+      const pulse = 0.5 + 0.5 * Math.sin(ren.animTime * 8.5);
       const lockSc = 0.97 + pulse * 0.075;
       rec.targetLock.scale.set(lockSc, 1, lockSc);
       rec.targetLock.userData.arcMat.opacity = 0.72 + pulse * 0.26;
@@ -1134,7 +1134,7 @@ export function syncEntities(r) {
     if (e.stun > 0) {
       if ((rec.stunT = (rec.stunT ?? 0) - dt) <= 0) {
         rec.stunT = 0.09;
-        r.particles.spawn({
+        ren.particles.spawn({
           x: e.x + (Math.random() - 0.5) * 0.45, y: groundY + 0.35 + Math.random() * 0.6, z: e.y + (Math.random() - 0.5) * 0.45,
           vx: (Math.random() - 0.5) * 1.2, vy: -0.3 - Math.random() * 0.8, vz: (Math.random() - 0.5) * 1.2,
           life: 0.2, size: 0.1, sizeEnd: 0.02, col0: 0x8fd4ff, col1: 0x2a6f9f, alpha: 0.95,
@@ -1142,7 +1142,7 @@ export function syncEntities(r) {
       }
       if ((rec.arcT = (rec.arcT ?? 0) - dt) <= 0) {
         rec.arcT = 0.3 + Math.random() * 0.2;
-        r.spawnStunArc(e.x, e.y, groundY + 0.25);
+        ren.spawnStunArc(e.x, e.y, groundY + 0.25);
       }
     }
     // PR #33 踩雷断履减速状态视觉反馈：受损履带持续冒焦黑变速箱浓烟 + 橙色摩擦火花 + 脚下琥珀减速警戒环
@@ -1155,20 +1155,20 @@ export function syncEntities(r) {
         cr.rotation.x = -Math.PI / 2;
         cr.renderOrder = 6;
         rec.crippleRing = cr;
-        r.scene.add(cr);
+        ren.scene.add(cr);
       }
       rec.crippleRing.visible = true;
       rec.crippleRing.position.set(e.x, groundY + 0.062, e.y);
-      rec.crippleRing.rotation.z = r.animTime * 2.4;
-      rec.crippleRing.material.opacity = 0.45 + 0.35 * Math.sin(r.animTime * 11);
+      rec.crippleRing.rotation.z = ren.animTime * 2.4;
+      rec.crippleRing.material.opacity = 0.45 + 0.35 * Math.sin(ren.animTime * 11);
       if (dt > 0 && (rec.cripT = (rec.cripT ?? 0) - dt) <= 0) {
         rec.cripT = 0.14;
-        r.particles?.spawn?.({
+        ren.particles?.spawn?.({
           layer: 'smoke', x: e.x + (Math.random() - 0.5) * 0.4, y: groundY + 0.22, z: e.y + (Math.random() - 0.5) * 0.4,
           vx: (Math.random() - 0.5) * 0.5, vy: 0.75 + Math.random() * 0.4, vz: (Math.random() - 0.5) * 0.5,
           life: 0.55, size: 0.16, sizeEnd: 0.46, col0: 0x3b3530, col1: 0x1a1816, alpha: 0.52,
         });
-        r.particles?.spawn?.({
+        ren.particles?.spawn?.({
           layer: 'spark', x: e.x + (Math.random() - 0.5) * 0.45, y: groundY + 0.18, z: e.y + (Math.random() - 0.5) * 0.45,
           vx: (Math.random() - 0.5) * 1.8, vy: 1.0 + Math.random() * 1.1, vz: (Math.random() - 0.5) * 1.8,
           life: 0.26, size: 0.11, sizeEnd: 0.02, col0: 0xffe490, col1: 0xff5a18, alpha: 0.95, grav: -8.2,
@@ -1179,7 +1179,7 @@ export function syncEntities(r) {
     }
     // L2 统一驱动 3D 地面光环/建筑指示器（受同屏视觉预算器管辖，零重复几何体分配）
     const entitySpecs = indicatorFrame.specsByEntity.get(e.id) || null;
-    syncEntityGroundIndicators(r, rec, e, dt, groundY, entitySpecs);
+    syncEntityGroundIndicators(ren, rec, e, dt, groundY, entitySpecs);
     // M5 空降演出：伞兵/补给增援自高空张伞缓降，落地收伞
     if (e.kind === 'unit' && e.drop > 0) {
       const k = e.drop / (e.maxDrop || 32);
@@ -1240,7 +1240,7 @@ export function syncEntities(r) {
       rec.podMesh.visible = true;
       if (dt > 0 && (rec.podFireT = (rec.podFireT ?? 0) - dt) <= 0) {
         rec.podFireT = 0.032;
-        r.particles.spawn({
+        ren.particles.spawn({
           x: e.x + (Math.random() - 0.5) * 0.4, y: rec.group.position.y + 0.6, z: e.y + (Math.random() - 0.5) * 0.4,
           vx: (Math.random() - 0.5) * 0.8, vy: 3.2 + Math.random() * 1.5, vz: (Math.random() - 0.5) * 0.8,
           life: 0.34, size: 0.34, sizeEnd: 0.06, col0: 0xfff0b0, col1: 0xff5a18, alpha: 0.92,
@@ -1258,7 +1258,7 @@ export function syncEntities(r) {
         const hitBoost = e.flash > 0 ? Math.min(1, e.flash / 4) : 0;
         const sm = ud.shieldDome.userData?.shaderMat;
         if (sm) {
-          sm.uniforms.uTime.value = r.animTime;
+          sm.uniforms.uTime.value = ren.animTime;
           sm.uniforms.uHit.value = hitBoost;
         }
         ud.shieldDome.scale.setScalar(1 + hitBoost * 0.045);
@@ -1269,14 +1269,14 @@ export function syncEntities(r) {
       const active = (e.juggernaut || 0) > 0;
       ud.overdriveFx.visible = active;
       if (active) {
-        const pulse = 0.88 + Math.sin(r.animTime * 36 + e.id) * 0.26;
+        const pulse = 0.88 + Math.sin(ren.animTime * 36 + e.id) * 0.26;
         ud.overdriveFx.children.forEach((c, i) => {
           if (i < 2) c.scale.set(1, pulse, 1);
-          else c.rotation.z = r.animTime * 4.5;
+          else c.rotation.z = ren.animTime * 4.5;
         });
         if (dt > 0 && (rec.jugT = (rec.jugT ?? 0) - dt) <= 0) {
           rec.jugT = 0.045;
-          r.particles.spawn({
+          ren.particles.spawn({
             x: e.x - Math.cos(e.dir) * 0.85 + (Math.random() - 0.5) * 0.5, y: 0.35, z: e.y - Math.sin(e.dir) * 0.85 + (Math.random() - 0.5) * 0.5,
             vx: -Math.cos(e.dir) * 2.2 + (Math.random() - 0.5) * 0.9, vy: 0.8 + Math.random() * 0.9, vz: -Math.sin(e.dir) * 2.2 + (Math.random() - 0.5) * 0.9,
             life: 0.3, size: 0.22, sizeEnd: 0.03, col0: 0xffe484, col1: 0xff3b18, alpha: 0.95,
@@ -1289,7 +1289,7 @@ export function syncEntities(r) {
       const combat = e.targetId != null;
       const spd = combat ? 2.85 : 1.42;
       for (const d of ud.orbitDrones) {
-        const ang = r.animTime * spd + d.userData.phase;
+        const ang = ren.animTime * spd + d.userData.phase;
         const rad = d.userData.radius * (combat ? 1.16 : 1);
         const ox = Math.cos(ang) * rad;
         const oz = Math.sin(ang) * rad * 0.78;
@@ -1311,7 +1311,7 @@ export function syncEntities(r) {
     // 磁暴线圈常驻电弧跳动（V201: 离线/断电/瘫痪时停弧，且贴合 groundY 高地）
     if (e.kind === 'building' && e.type === 'tesla' && !bldOffline && dt > 0 && (rec.teslaArcT = (rec.teslaArcT ?? 0.6) - dt) <= 0) {
       rec.teslaArcT = 0.85 + Math.random() * 0.85;
-      r.spawnStunArc(e.x, e.y, groundY + 1.04);
+      ren.spawnStunArc(e.x, e.y, groundY + 1.04);
     }
     // 可变形架设载具（火箭炮/长剑导弹车）：4 条液压支腿平滑展开 + 发射架昂起 54°
     if (ud.siegeLegs || ud.launcher) {
@@ -1326,7 +1326,7 @@ export function syncEntities(r) {
       if (ud.launcher) ud.launcher.rotation.z = 0.32 + rec.siegeT * 0.62;
     }
     // L2 统一驱动单位架设锚定环、超频六角环与英雄大招纹章（受同屏预算管辖）
-    syncUnitTacticalRings(r, rec, e, dt, groundY, entitySpecs);
+    syncUnitTacticalRings(ren, rec, e, dt, groundY, entitySpecs);
 
     // 动画部件
     if (ud.rotors) for (const r of ud.rotors) {
@@ -1337,20 +1337,20 @@ export function syncEntities(r) {
     if (rec.radarSweep) rec.radarSweep.visible = !bldOffline;
     if (ud.pumpArm) {
       // PR #38 战略油井游梁抽油机：被阵营占领后启动往复抽油动画，中立态静置待命
-      ud.pumpArm.rotation.z = e.side !== 'neutral' ? (-0.12 + Math.sin(r.animTime * 2.8 + e.id) * 0.24) : -0.18;
+      ud.pumpArm.rotation.z = e.side !== 'neutral' ? (-0.12 + Math.sin(ren.animTime * 2.8 + e.id) * 0.24) : -0.18;
     }
     // V241 已占领战略油井顶置油气火炬 + 已占领科技卫星站上行青光脉冲微粒（工业活体生命力）
     if (dt > 0 && e.kind === 'building' && e.side !== 'neutral' && !bldOffline) {
       if (e.type === 'derrick' && (rec.flareT = (rec.flareT ?? 0) - dt) <= 0) {
         rec.flareT = 0.24 + Math.random() * 0.14;
-        r.particles?.spawn?.({
+        ren.particles?.spawn?.({
           layer: 'fire', x: e.x + 0.28, y: groundY + 1.88, z: e.y - 0.18,
           vx: (Math.random() - 0.5) * 0.25, vy: 0.95 + Math.random() * 0.55, vz: (Math.random() - 0.5) * 0.25,
           life: 0.34, size: 0.16, sizeEnd: 0.30, col0: 0xfff5b0, col1: 0xff6218, alpha: 0.88, drag: 1.5,
         });
       } else if (e.type === 'uplink' && (rec.uplinkT = (rec.uplinkT ?? 0) - dt) <= 0) {
         rec.uplinkT = 0.34 + Math.random() * 0.18;
-        r.particles?.spawn?.({
+        ren.particles?.spawn?.({
           layer: 'spark', x: e.x + (Math.random() - 0.5) * 0.3, y: groundY + 1.56, z: e.y + (Math.random() - 0.5) * 0.3,
           vx: (Math.random() - 0.5) * 0.18, vy: 2.1 + Math.random() * 0.9, vz: (Math.random() - 0.5) * 0.18,
           life: 0.48, size: 0.14, sizeEnd: 0.03, col0: 0xffffff, col1: 0x5ef6ff, alpha: 0.92, grav: 0,
@@ -1363,7 +1363,7 @@ export function syncEntities(r) {
     }
     if (rec.ctrlRing) {
       const isNeut = e.side === 'neutral';
-      const p = 0.5 + 0.5 * Math.sin(r.animTime * (isNeut ? 2.2 : 3.4) + e.id);
+      const p = 0.5 + 0.5 * Math.sin(ren.animTime * (isNeut ? 2.2 : 3.4) + e.id);
       rec.ctrlRing.material.opacity = isNeut ? (0.24 + p * 0.18) : (0.46 + p * 0.26);
       rec.ctrlRing.scale.setScalar(0.98 + p * 0.045);
     }
@@ -1391,12 +1391,12 @@ export function syncEntities(r) {
       const oMat = ud.oreFill.material;
       if (oMat && 'emissiveIntensity' in oMat) {
         oMat.emissiveIntensity = oreSt.rich
-          ? (oreSt.emissive + Math.sin(r.animTime * 6.2 + e.id) * 0.38)
+          ? (oreSt.emissive + Math.sin(ren.animTime * 6.2 + e.id) * 0.38)
           : oreSt.emissive;
       }
       if (dt > 0 && oreSt.rich && (rec.oreGlintT = (rec.oreGlintT ?? 0) - dt) <= 0) {
         rec.oreGlintT = 0.38 + Math.random() * 0.22;
-        r.particles?.spawn?.({
+        ren.particles?.spawn?.({
           layer: 'spark',
           x: e.x + (Math.random() - 0.5) * 0.45,
           y: gy + 0.62,
@@ -1429,7 +1429,7 @@ export function syncEntities(r) {
         wantRel = ((aimWorld - e.dir + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
       } else if (!e.path) {
         // 停靠待命：车长平滑左右警戒扫视并在视野端短暂停顿观察
-        const sc = r.animTime * 0.30 + e.id * 1.73;
+        const sc = ren.animTime * 0.30 + e.id * 1.73;
         const wave = Math.sin(sc) * 0.42 + Math.sin(sc * 0.47 + 1.2) * 0.18;
         wantRel = Math.tanh(wave * 2.1) * 0.42;
       }
@@ -1447,8 +1447,8 @@ export function syncEntities(r) {
     if (e.kind === 'building' && dt > 0 && e.hp > e.maxHp * 0.35 && (e.type === 'power' || e.type === 'npower' || e.type === 'refinery' || e.type === 'factory')) {
       if ((rec.steamT = (rec.steamT ?? Math.random() * 0.65) - dt) <= 0) {
         rec.steamT = (e.type === 'npower' ? 0.34 : 0.52) + Math.random() * 0.28;
-        const wv = r.scenic?.getWind?.(r.animTime) || { x: 0.45, z: 0.14 };
-        r.particles?.spawn?.({
+        const wv = ren.scenic?.getWind?.(ren.animTime) || { x: 0.45, z: 0.14 };
+        ren.particles?.spawn?.({
           layer: 'smoke',
           x: e.x + (e.type === 'refinery' ? -0.45 : 0.35),
           y: groundY + rec.topY * 0.88,
@@ -1477,18 +1477,18 @@ export function syncEntities(r) {
         rec.group.scale.set(1, 1, 1);
         rec._unfolding = false;
       }
-      const bGy = r.terrainField ? Math.max(0, r.terrainField.heightAt(e.x, e.y)) : 0;
-      r.constructRigs?.syncBuilding(e, bGy, {
+      const bGy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(e.x, e.y)) : 0;
+      ren.constructRigs?.syncBuilding(e, bGy, {
         isBlue: w.sides?.[e.side]?.faction !== 'enemy',
-        animDt: r.animDt,
-        particles: r.particles,
+        animDt: ren.animDt,
+        particles: ren.particles,
       });
     }
 
     // 建筑炮塔瞄准 + 待机缓慢警戒巡弋（V201: 离线/断电/瘫痪时静止停摆）
     if (ud.turret && e.kind === 'building' && e.weapon && e.dir !== undefined) {
       const hasTgt = e.targetId != null && w.entities.get(e.targetId) && !w.entities.get(e.targetId).dead;
-      const idleSweep = (hasTgt || bldOffline) ? 0 : Math.tanh(Math.sin(r.animTime * 0.28 + e.id * 2.1) * 1.9) * 0.55;
+      const idleSweep = (hasTgt || bldOffline) ? 0 : Math.tanh(Math.sin(ren.animTime * 0.28 + e.id * 2.1) * 1.9) * 0.55;
       ud.turret.rotation.y = -(e.dir + idleSweep);
     }
 
@@ -1500,7 +1500,7 @@ export function syncEntities(r) {
           const perp = e.dir + Math.PI / 2;
           const wx = e.x - Math.cos(e.dir) * 0.68 + Math.cos(perp) * sideS;
           const wz = e.y - Math.sin(e.dir) * 0.68 + Math.sin(perp) * sideS;
-          r.particles.spawn({
+          ren.particles.spawn({
             layer: 'smoke', x: wx, y: 0.12, z: wz,
             vx: -Math.cos(e.dir) * 0.8 + (Math.random() - 0.5) * 0.5, vy: 0.65 + Math.random() * 0.5, vz: -Math.sin(e.dir) * 0.8 + (Math.random() - 0.5) * 0.5,
             life: 0.42, size: 0.24, sizeEnd: 0.55, col0: 0xe6fbff, col1: 0x62ccf0, alpha: 0.62, grav: -1.8,
@@ -1508,13 +1508,13 @@ export function syncEntities(r) {
         }
       } else {
         rec.dustT = 0.12 + Math.random() * 0.1;
-        r.particles.dust(e.x - Math.cos(e.dir) * 0.4, e.y - Math.sin(e.dir) * 0.4);
+        ren.particles.dust(e.x - Math.cos(e.dir) * 0.4, e.y - Math.sin(e.dir) * 0.4);
       }
     }
     // 飞行单位引擎尾迹（基洛夫浓烟 / 无人机淡痕）
     if (e.kind === 'unit' && UNITS[e.type]?.fly && e.path && (rec.exhaustT = (rec.exhaustT ?? 0) - dt) <= 0) {
       rec.exhaustT = e.type === 'kirov' ? 0.15 : 0.3;
-      r.particles.spawn({
+      ren.particles.spawn({
         layer: 'smoke', x: e.x - Math.cos(e.dir) * 0.5, y: rec.baseY - 0.12, z: e.y - Math.sin(e.dir) * 0.5,
         vx: (Math.random() - 0.5) * 0.3, vy: -0.08, vz: (Math.random() - 0.5) * 0.3,
         life: 0.9, size: 0.13, sizeEnd: e.type === 'kirov' ? 0.7 : 0.38,
@@ -1526,7 +1526,7 @@ export function syncEntities(r) {
       rec.smokeT = 0.28 + Math.random() * 0.2;
       for (const s of ud.smokeStacks) {
         const p = rec.group.localToWorld(new THREE.Vector3(s.x, s.y, s.z));
-        r.particles.chimney(p.x, p.y, p.z);
+        ren.particles.chimney(p.x, p.y, p.z);
       }
     }
     // 建筑战损分级（视觉读血量，不用盯血条；V216: 统一贴合高地 groundY）：66% 细烟 / 45% 浓烟 / 25% 火舌
@@ -1534,7 +1534,7 @@ export function syncEntities(r) {
       rec.dmgSmokeT = 0.2 + Math.random() * 0.2;
       const hpR = e.hp / e.maxHp;
       const heavy = hpR < 0.45;
-      r.particles.spawn({
+      ren.particles.spawn({
         layer: 'smoke', x: e.x + (Math.random() - 0.5) * e.w * 0.6, y: groundY + rec.topY * 0.8, z: e.y + (Math.random() - 0.5) * e.h * 0.6,
         vy: heavy ? 0.85 : 0.55, life: 1.0 + Math.random() * 0.3, size: 0.2, sizeEnd: heavy ? 0.85 : 0.55,
         col0: heavy ? 0x3c3a38 : 0x6f6b66, col1: 0x151312, alpha: heavy ? 0.42 : 0.25, grav: -0.4,
@@ -1543,7 +1543,7 @@ export function syncEntities(r) {
         const sx = e.x + (Math.random() - 0.5) * e.w * 0.5, sz = e.y + (Math.random() - 0.5) * e.h * 0.5;
         for (let i = 0; i < 3; i++) {
           const a = Math.random() * Math.PI * 2;
-          r.particles.spawn({
+          ren.particles.spawn({
             layer: 'spark', x: sx, y: groundY + 0.55, z: sz,
             vx: Math.cos(a) * (1.4 + Math.random() * 2.2), vy: 1.6 + Math.random() * 2.0, vz: Math.sin(a) * (1.4 + Math.random() * 2.2),
             life: 0.36 + Math.random() * 0.2, size: 0.14, sizeEnd: 0.02, col0: 0xfff0b0, col1: 0xff6214, alpha: 0.96, grav: -9.5, bounce: true,
@@ -1551,7 +1551,7 @@ export function syncEntities(r) {
         }
       }
       if (hpR < 0.25) {
-        r.particles.spawn({
+        ren.particles.spawn({
           x: e.x + (Math.random() - 0.5) * e.w * 0.5, y: groundY + 0.35, z: e.y + (Math.random() - 0.5) * e.h * 0.5,
           vx: (Math.random() - 0.5) * 0.3, vy: 1.0 + Math.random() * 0.4, vz: (Math.random() - 0.5) * 0.3,
           life: 0.26 + Math.random() * 0.14, size: 0.15, sizeEnd: 0.34, col0: 0xffa848, col1: 0xff3300, alpha: 0.86, grav: 0.5,
@@ -1563,13 +1563,13 @@ export function syncEntities(r) {
     // 重伤载具拖黑烟与偶发电路打火（战况可读性：残血坦克一路冒烟带火星；V216: 贴合高地 groundY）
     if (e.kind === 'unit' && !UNITS[e.type]?.inf && !UNITS[e.type]?.fly && e.hp < e.maxHp * 0.40 && (rec.unitSmokeT ??= 0) <= 0) {
       rec.unitSmokeT = 0.16 + Math.random() * 0.14;
-      r.particles.spawn({
+      ren.particles.spawn({
         layer: 'smoke', x: e.x, y: groundY + 0.45, z: e.y, vx: (Math.random() - 0.5) * 0.2, vy: 0.72 + Math.random() * 0.4, vz: (Math.random() - 0.5) * 0.2,
         life: 0.85 + Math.random() * 0.4, size: 0.18, sizeEnd: 0.62, col0: 0x3a3733, col1: 0x191715, alpha: 0.42, grav: -0.3,
       });
       if (Math.random() < 0.55) {
         const a = Math.random() * Math.PI * 2;
-        r.particles.spawn({
+        ren.particles.spawn({
           layer: 'spark', x: e.x, y: groundY + 0.42, z: e.y,
           vx: Math.cos(a) * 1.8, vy: 1.8 + Math.random() * 1.4, vz: Math.sin(a) * 1.8,
           life: 0.34, size: 0.12, sizeEnd: 0.02, col0: 0xfff0b0, col1: 0xff5a12, alpha: 0.96, grav: -9.5, bounce: true,
@@ -1578,19 +1578,19 @@ export function syncEntities(r) {
     }
     if (rec.unitSmokeT !== undefined) rec.unitSmokeT -= dt;
 
-    syncEntityIronCurtain(r, rec, e, dt, gy, ud);
+    syncEntityIronCurtain(ren, rec, e, dt, gy, ud);
 
     // 统一商业级 3D 实体头顶 HUD（血条/护盾条、老兵星徽/精英金环、V48 战术状态微章、破甲火星与 Boss 二阶段过载环）
-    const sel = r.game.selection.has(e.id);
-    syncEntityHud(r, rec, e, w, sel, dt, groundY, ud);
+    const sel = ren.game.selection.has(e.id);
+    syncEntityHud(ren, rec, e, w, sel, dt, groundY, ud);
 
     // 选中战术准星环（四段角标 + 缓慢轨道旋转 + 呼吸脉冲）
     if (sel && e.side === w.localSide) {
       if (!rec.ring) {
-        const ring = r.reticleTex
+        const ring = ren.reticleTex
           ? new THREE.Mesh(
               new THREE.PlaneGeometry(2.12, 2.12),
-              new THREE.MeshBasicMaterial({ map: r.reticleTex, color: 0x59e9ff, side: THREE.DoubleSide, transparent: true, depthWrite: false }),
+              new THREE.MeshBasicMaterial({ map: ren.reticleTex, color: 0x59e9ff, side: THREE.DoubleSide, transparent: true, depthWrite: false }),
             )
           : new THREE.Mesh(
               new THREE.RingGeometry(ud.airframe ? .965 : .89, 1, 64),
@@ -1599,12 +1599,12 @@ export function syncEntities(r) {
         ring.rotation.x = -Math.PI / 2;
         ring.renderOrder = 6;
         rec.ring = ring;
-        r.scene.add(ring);
+        ren.scene.add(ring);
       }
       const pulse = 1 + Math.sin(now / 180 + e.id) * 0.04;
       rec.ring.scale.setScalar(rec.r * pulse);
       rec.ring.position.set(e.x, groundY + 0.06, e.y);
-      if (r.reticleTex) rec.ring.rotation.z = r.animTime * 0.45 + e.id;
+      if (ren.reticleTex) rec.ring.rotation.z = ren.animTime * 0.45 + e.id;
       rec.ring.material.opacity = 0.82 + Math.sin(now / 180 + e.id) * 0.16;
       rec.ring.visible = true;
       // PR #31 选中重型装甲地面载具方向性前甲护盾弧（前 130° 青色重甲弧 + 后 105° 橙红引擎弱点提示，直观传达 1.45× 绕后暴击与倒车微操）
@@ -1640,7 +1640,7 @@ export function syncEntities(r) {
           rearArc.renderOrder = 7;
           ag.add(frontArc, nose, rearArc);
           rec.armorArc = ag;
-          r.scene.add(ag);
+          ren.scene.add(ag);
         }
         rec.armorArc.position.set(e.x, groundY + 0.068, e.y);
         rec.armorArc.rotation.y = -e.dir;
@@ -1687,12 +1687,12 @@ export function syncEntities(r) {
         ag.userData.outer = outer;
         ag.userData.inner = inner;
         rec.auraRing = ag;
-        r.scene.add(ag);
+        ren.scene.add(ag);
       }
       rec.auraRing.visible = true;
       rec.auraRing.position.set(e.x, groundY + 0.055, e.y);
-      rec.auraRing.rotation.y = r.animTime * (e.type === 'volkov' ? -0.45 : 0.45);
-      const pulse = 0.5 + 0.5 * Math.sin(r.animTime * 3.8);
+      rec.auraRing.rotation.y = ren.animTime * (e.type === 'volkov' ? -0.45 : 0.45);
+      const pulse = 0.5 + 0.5 * Math.sin(ren.animTime * 3.8);
       rec.auraRing.userData.outer.material.opacity = sel ? (0.28 + pulse * 0.12) : (0.13 + pulse * 0.06);
       rec.auraRing.userData.inner.material.opacity = 0.50 + pulse * 0.24;
     }
@@ -1762,7 +1762,7 @@ export function syncEntities(r) {
       if (offVis || repVis) {
         const iconH = Math.max(offVis ? (rec.offlineIcon.scale?.y || 0.68) : 0, repVis ? (rec.repairIcon.scale?.y || 0.68) : 0);
         const iconCenterY = curY + iconH * 0.5 * invCosPitch;
-        const bob = Math.sin(r.animTime * 6 + e.id) * 0.05;
+        const bob = Math.sin(ren.animTime * 6 + e.id) * 0.05;
         if (offVis && repVis) {
           rec.offlineIcon.position.set(-0.36, iconCenterY + bob, 0);
           rec.repairIcon.position.set(0.36, iconCenterY - bob * 0.5, 0);
@@ -1775,42 +1775,42 @@ export function syncEntities(r) {
     }
     rec.batch?.submit(rec);
   }
-  r.unitBatches.flush();
+  ren.unitBatches.flush();
 
   // 移除死亡实体（连带释放血条纹理/选中环资源，防长局泄漏）
-  for (const [id, rec] of r.meshMap) {
+  for (const [id, rec] of ren.meshMap) {
     if (w.entities.has(id)) continue;
-    r.livingActors?.unbindEntity(id);
-    r.disposeEntity(rec);
-    r.meshMap.delete(id);
+    ren.livingActors?.unbindEntity(id);
+    ren.disposeEntity(rec);
+    ren.meshMap.delete(id);
   }
 }
 
 // PR #46 异步 GLB 资产加载完成后，热替换已上屏的程序化占位实体并刷新对应建造卡片 3D 肖像
-export function upgradeLoadedGlbEntities(r) {
-  if (!r.world || !r.meshMap) return;
+export function upgradeLoadedGlbEntities(ren) {
+  if (!ren.world || !ren.meshMap) return;
   let upgraded = 0;
-  for (const [id, rec] of [...r.meshMap.entries()]) {
-    const e = r.world.entities.get(id);
+  for (const [id, rec] of [...ren.meshMap.entries()]) {
+    const e = ren.world.entities.get(id);
     if (!e || rec.group?.userData?.glbAsset) continue;
     const cat = e.kind === 'unit' ? 'units' : 'buildings';
     if (!hasLoadedModel(cat, e.type)) continue;
-    r.disposeEntity(rec);
-    r.meshMap.delete(id);
+    ren.disposeEntity(rec);
+    ren.meshMap.delete(id);
     upgraded++;
   }
-  if (r.iconCache?.size) {
-    for (const key of [...r.iconCache.keys()]) {
+  if (ren.iconCache?.size) {
+    for (const key of [...ren.iconCache.keys()]) {
       const item = key.split(':')[1];
       if (hasLoadedModel('units', item) || hasLoadedModel('buildings', item)) {
-        r.iconCache.delete(key);
+        ren.iconCache.delete(key);
       }
     }
   }
   return upgraded;
 }
 
-export function disposeModel(r, model, sharedMaterials = null) {
+export function disposeModel(ren, model, sharedMaterials = null) {
   model.traverse(m => {
     if (!m.isMesh && !m.isSprite && !m.isLine && !m.isLineSegments) return;
     const mats = Array.isArray(m.material) ? m.material : (m.material ? [m.material] : []);
@@ -1820,15 +1820,15 @@ export function disposeModel(r, model, sharedMaterials = null) {
       }
       return;
     }
-    if (!m.isSprite && m.geometry && m.geometry !== r.headlightGeo && m.geometry !== r.searchlightGeo && !m.geometry.userData?.shared) {
+    if (!m.isSprite && m.geometry && m.geometry !== ren.headlightGeo && m.geometry !== ren.searchlightGeo && !m.geometry.userData?.shared) {
       m.geometry.dispose();
     }
     for (const mat of mats) {
       if (!mat) continue;
-      if (mat.map && mat.map !== r.contactTex && mat.map !== r.reticleTex
-        && mat.map !== r.scorchTex && mat.map !== r.moltenTex && mat.map !== r.trackTex
-        && mat.map !== r.headlightTex && mat.map !== r.radarSweepTex
-        && mat.map !== r.hitGlowTex && !mat.map.userData?.shared && !isHeroSharedTexture(mat.map)) {
+      if (mat.map && mat.map !== ren.contactTex && mat.map !== ren.reticleTex
+        && mat.map !== ren.scorchTex && mat.map !== ren.moltenTex && mat.map !== ren.trackTex
+        && mat.map !== ren.headlightTex && mat.map !== ren.radarSweepTex
+        && mat.map !== ren.hitGlowTex && !mat.map.userData?.shared && !isHeroSharedTexture(mat.map)) {
         mat.map.dispose();
       }
       if (!mat.userData?.shared) mat.dispose();
@@ -1836,7 +1836,7 @@ export function disposeModel(r, model, sharedMaterials = null) {
   });
 }
 
-export function createBuildFx(r, e, rec) {
+export function createBuildFx(ren, e, rec) {
   const color = PAINT_HEX[rec.paint] ?? 0x47f4ff;
   const h = Math.max(0.8, rec.topY * 1.06);
   const group = new THREE.Group();
@@ -1861,10 +1861,10 @@ export function createBuildFx(r, e, rec) {
   return { group, cage, scan };
 }
 
-export function disposeBuildFx(r, rec) {
+export function disposeBuildFx(ren, rec) {
   if (!rec.buildFx) return;
   const { group, cage, scan } = rec.buildFx;
-  r.scene.remove(group);
+  ren.scene.remove(group);
   cage.geometry.dispose();
   cage.material.dispose();
   scan.geometry.dispose();
@@ -1872,30 +1872,30 @@ export function disposeBuildFx(r, rec) {
   rec.buildFx = null;
 }
 
-export function disposeEntity(r, rec) {
-  r.disposeBuildFx(rec);
+export function disposeEntity(ren, rec) {
+  ren.disposeBuildFx(rec);
   if (rec.mineBeam) {
     rec.group.remove(rec.mineBeam);
-    r.disposeModel(rec.mineBeam);
+    ren.disposeModel(rec.mineBeam);
     rec.mineBeam = null;
   }
   if (rec.chute) {
     rec.group.remove(rec.chute);
-    r.disposeModel(rec.chute);
+    ren.disposeModel(rec.chute);
     rec.chute = null;
   }
   if (rec.podMesh) {
     rec.group.remove(rec.podMesh);
-    r.disposeModel(rec.podMesh);
+    ren.disposeModel(rec.podMesh);
     rec.podMesh = null;
   }
-  r.scene.remove(rec.group);
-  r.disposeModel(rec.group, rec.batch?.materials);
-  disposeEntityOverlays(r, rec);
+  ren.scene.remove(rec.group);
+  ren.disposeModel(rec.group, rec.batch?.materials);
+  disposeEntityOverlays(ren, rec);
 }
 
 
-export function flashEntity(r, rec, intensity, side) {
+export function flashEntity(ren, rec, intensity, side) {
   rec.flashed = intensity > 0;
   rec.group.traverse(m => {
     if (!m.isMesh || !m.material || !m.material.emissive) return;
