@@ -1116,9 +1116,41 @@ export class Renderer {
       this.game.paused = this.game._pausedBeforeGlLoss;
       delete this.game._pausedBeforeGlLoss;
     }
+    // Rebuild GPU-only PMREM environment render targets invalidated by WebGL context loss
+    if (this._envCache) {
+      for (const rt of Object.values(this._envCache)) rt?.dispose?.();
+      this._envCache = {};
+    }
+    if (this.scene) this.scene.environment = null;
+    this._envTod = null;
+    if (!this.lowfx && this.quality?.envMap !== false) {
+      try { this.buildEnvironment(this.scenic?.tod || 'day'); } catch (_) { /* noop */ }
+    }
+    if (this.worldFog?.tex) this.worldFog.tex.needsUpdate = true;
+    if (this.terrainSplat?.tex) this.terrainSplat.tex.needsUpdate = true;
+    if (this.buildZoneTex) this.buildZoneTex.needsUpdate = true;
     if (this.renderer?.shadowMap) this.renderer.shadowMap.needsUpdate = true;
     this.lastFogTick = -1;
     try { this.resize?.(); } catch (_) { /* noop */ }
+  }
+
+  destroy() {
+    const dom = this.renderer?.domElement;
+    if (dom) {
+      if (this._onContextLost) dom.removeEventListener('webglcontextlost', this._onContextLost);
+      if (this._onContextRestored) dom.removeEventListener('webglcontextrestored', this._onContextRestored);
+    }
+    if (this._envCache) {
+      for (const rt of Object.values(this._envCache)) rt?.dispose?.();
+      this._envCache = {};
+    }
+    this.geoPool?.dispose?.();
+    if (this.iconR) {
+      try { this.iconR.forceContextLoss?.(); this.iconR.dispose?.(); } catch (_) { /* noop */ }
+      this.iconR = null;
+      this.iconScene = null;
+      this.iconCam = null;
+    }
   }
 
   // ---------- 主渲染 ----------

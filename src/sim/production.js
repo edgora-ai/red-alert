@@ -178,7 +178,7 @@ export function cmdPrioritizeQueue(world, side, buildingId, index) {
   return true;
 }
 
-export function canPlace(world, side, btype, tx, ty) {
+export function canPlace(world, side, btype, tx, ty, buildings = null) {
   const def = BUILDINGS[btype];
   if (!def) return false;
   for (let dy = 0; dy < def.h; dy++) {
@@ -190,12 +190,13 @@ export function canPlace(world, side, btype, tx, ty) {
       if (world.bgrid[world.idx(x, y)] !== -1) return false;
     }
   }
-  return world.inBuildRange(side, btype, tx, ty);
+  return world.inBuildRange(side, btype, tx, ty, buildings);
 }
 
-export function inBuildRange(world, side, btype, tx, ty) {
+export function inBuildRange(world, side, btype, tx, ty, buildings = null) {
   const def = BUILDINGS[btype];
-  for (const b of world.buildingsOf(side)) {
+  const list = buildings || world.buildingsOf(side);
+  for (const b of list) {
     const gapX = Math.max(0, Math.max(tx - (b.tx + b.w), b.tx - (tx + def.w)));
     const gapY = Math.max(0, Math.max(ty - (b.ty + b.h), b.ty - (ty + def.h)));
     if (Math.max(gapX, gapY) <= ECON.placeMargin) return true;
@@ -255,7 +256,7 @@ export function cmdPlaceNearBase(world, side) {
       for (let dx = -r; dx <= r; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
         const tx = yard.tx + dx, ty = yard.ty + dy;
-        if (!world.canPlace(side, item, tx, ty)) continue;
+        if (!world.canPlace(side, item, tx, ty, buildings)) continue;
         const cx = tx + def.w * 0.5, cy = ty + def.h * 0.5;
         let score = r * 2.2;
         if (oreHint) {
@@ -640,13 +641,23 @@ export function cmdSellMany(world, side, ids) {
 
 // ---------- 生产 ----------
 export function spawnUnitNear(world, side, type, building) {
+  const minX = building.tx - 5, maxX = building.tx + building.w + 5;
+  const minY = building.ty - 5, maxY = building.ty + building.h + 5;
+  const occupied = new Set();
+  for (const u of world.entities.values()) {
+    if (u.kind !== 'unit' || u.dead) continue;
+    const ux = Math.floor(u.x), uy = Math.floor(u.y);
+    if (ux >= minX && ux <= maxX && uy >= minY && uy <= maxY) {
+      occupied.add((uy << 12) | ux);
+    }
+  }
   for (let r = 1; r <= 5; r++) {
     for (let dy = -r; dy < building.h + r; dy++) {
       for (let dx = -r; dx < building.w + r; dx++) {
         if (Math.max(0, -dx, dx - building.w + 1) + Math.max(0, -dy, dy - building.h + 1) > r) continue;
         const tx = building.tx + dx, ty = building.ty + dy;
         if (!world.inBounds(tx, ty) || world.isBlocked(tx, ty)) continue;
-        if (world.unitAtTile(tx, ty)) continue; // 不和别的单位叠罗汉
+        if (occupied.has((ty << 12) | tx)) continue; // 不和别的单位叠罗汉
         const u = world.addUnit(side, type, tx + 0.5, ty + 0.5);
         world.stats[side].built++;
         if (isHarvester(u) && building.rally?.oreRally) {

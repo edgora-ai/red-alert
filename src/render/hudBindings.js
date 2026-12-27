@@ -1318,6 +1318,10 @@ export function triggerDockCommand(ui, cmd) {
 
 
 
+function setStyleIfChanged(el, prop, val) {
+  if (el?.style && el.style[prop] !== val) el.style[prop] = val;
+}
+
 export function layoutTopLeftHud(doc) {
   if (!doc) return {};
   const specs = [
@@ -1327,13 +1331,27 @@ export function layoutTopLeftHud(doc) {
     { id: 'evaComms', fallbackH: 108, gap: 8 },
     { id: 'aceSquadBar', fallbackH: 52, gap: 8 },
   ];
-  // V58+V68+V118：计算顶部中央栏是否侵入左侧 392px 或右侧 #alertStrip 通道，确保 720p 左右零重叠
-  let leftBannerFloor = 0;
-  let rightBannerFloor = 12;
+  // 2-Phase Read -> Write layout: batch ALL DOM geometry reads before ANY style mutation (zero forced reflow cascade)
   const wrap = doc.getElementById?.('canvasWrap');
   const wrapW = wrap?.clientWidth || 1180;
+  const wrapH = wrap?.clientHeight || 674;
   const alertStripEl = doc.getElementById?.('alertStrip');
+  const comboEl = doc.getElementById?.('comboToast');
+  const hvFeedEl = doc.getElementById?.('hvFeed');
+  const tickerEl = doc.getElementById?.('battleTicker');
+  const onboardEl = doc.getElementById?.('onboardCard');
+  const groupBarEl = doc.getElementById?.('groupBar');
+
   const alertW = (alertStripEl && alertStripEl.offsetWidth > 4) ? alertStripEl.offsetWidth : 240;
+  const alertH = (alertStripEl && !alertStripEl.hidden)
+    ? ((alertStripEl.offsetHeight && alertStripEl.offsetHeight > 4) ? alertStripEl.offsetHeight : 44) : 0;
+  const comboH = (comboEl && !comboEl.hidden)
+    ? ((comboEl.offsetHeight && comboEl.offsetHeight > 4) ? comboEl.offsetHeight : 44) : 0;
+  const tickerH = (tickerEl && !tickerEl.hidden)
+    ? ((tickerEl.offsetHeight && tickerEl.offsetHeight > 4) ? tickerEl.offsetHeight : 86) : 0;
+
+  let leftBannerFloor = 0;
+  let rightBannerFloor = 12;
   const centerFallbacks = {
     casterBar: { w: 740, top: 10, h: 86 },
     eventPill: { w: 380, top: 10, h: 28 },
@@ -1356,66 +1374,62 @@ export function layoutTopLeftHud(doc) {
       if (rightEdge > wrapW - alertW - 24) rightBannerFloor = Math.max(rightBannerFloor, cTop + ch + 8);
     }
   }
-  let y = 12;
-  const tops = {};
+
+  // Read all visible left-stack heights before writing any `top`
+  const leftNodes = [];
   for (const s of specs) {
     const el = doc.getElementById?.(s.id);
     if (!el || el.hidden || el.classList?.contains?.('hidden')) continue;
-    if (s.id === 'evaComms' && leftBannerFloor > y) y = leftBannerFloor;
-    if (el.style) el.style.top = `${y}px`;
-    tops[s.id] = y;
     const h = (el.offsetHeight && el.offsetHeight > 4) ? el.offsetHeight : s.fallbackH;
+    leftNodes.push({ s, el, h });
+  }
+
+  // Phase 2: Pure writes (dirty-checked so unchanged frames perform zero DOM mutations)
+  let y = 12;
+  const tops = {};
+  for (const { s, el, h } of leftNodes) {
+    if (s.id === 'evaComms' && leftBannerFloor > y) y = leftBannerFloor;
+    setStyleIfChanged(el, 'top', `${y}px`);
+    tops[s.id] = y;
     y += h + s.gap;
   }
+
   let rightY = rightBannerFloor;
   if (alertStripEl && !alertStripEl.hidden && alertStripEl.style) {
-    alertStripEl.style.top = `${rightY}px`;
+    setStyleIfChanged(alertStripEl, 'top', `${rightY}px`);
     tops.alertStrip = rightY;
-    const ah = (alertStripEl.offsetHeight && alertStripEl.offsetHeight > 4) ? alertStripEl.offsetHeight : 44;
-    rightY += ah + 8;
+    rightY += alertH + 8;
   }
-  // V200: 720p 防撞 #1 — #comboToast 严格顺延排在 #alertStrip 下方
-  const comboEl = doc.getElementById?.('comboToast');
   if (comboEl && !comboEl.hidden && comboEl.style) {
     const comboTop = Math.max(62, rightY);
-    comboEl.style.top = `${comboTop}px`;
+    setStyleIfChanged(comboEl, 'top', `${comboTop}px`);
     tops.comboToast = comboTop;
-    const ch = (comboEl.offsetHeight && comboEl.offsetHeight > 4) ? comboEl.offsetHeight : 44;
-    rightY = comboTop + ch + 8;
+    rightY = comboTop + comboH + 8;
   }
-  // V213: 右侧高价值战报微胶囊 (#hvFeed) 严格顺延排在 #alertStrip / #comboToast 下方
-  const hvFeedEl = doc.getElementById?.('hvFeed');
   if (hvFeedEl && !hvFeedEl.hidden && hvFeedEl.style) {
     const hvTop = Math.max(12, rightY);
-    hvFeedEl.style.top = `${hvTop}px`;
+    setStyleIfChanged(hvFeedEl, 'top', `${hvTop}px`);
     tops.hvFeed = hvTop;
   }
-  // V200: 720p 防撞 #2 — #battleTicker 自动避让左侧 #aceSquadBar / #evaComms 底沿
-  const tickerEl = doc.getElementById?.('battleTicker');
   if (tickerEl && !tickerEl.hidden && tickerEl.style) {
-    const wrapH = wrap?.clientHeight || 674;
-    const tickerH = (tickerEl.offsetHeight && tickerEl.offsetHeight > 4) ? tickerEl.offsetHeight : 86;
     const defaultBottom = 205;
     const minBottom = 88;
     const maxAllowedBottom = wrapH - y - tickerH - 8;
     if (maxAllowedBottom < minBottom) {
-      tickerEl.style.visibility = 'hidden';
-      tickerEl.style.pointerEvents = 'none';
+      setStyleIfChanged(tickerEl, 'visibility', 'hidden');
+      setStyleIfChanged(tickerEl, 'pointerEvents', 'none');
       tops.battleTickerHidden = true;
     } else {
-      tickerEl.style.visibility = '';
-      tickerEl.style.pointerEvents = '';
+      setStyleIfChanged(tickerEl, 'visibility', '');
+      setStyleIfChanged(tickerEl, 'pointerEvents', '');
       const clampedBottom = Math.min(defaultBottom, Math.max(minBottom, Math.floor(maxAllowedBottom)));
-      tickerEl.style.bottom = clampedBottom < defaultBottom ? `${clampedBottom}px` : '';
+      setStyleIfChanged(tickerEl, 'bottom', clampedBottom < defaultBottom ? `${clampedBottom}px` : '');
       tops.battleTickerBottom = clampedBottom;
     }
   }
-  // V200: 720p 防撞 #3 — 底部编队栏 (#groupBar) 显示时抬升新手特训卡 (#onboardCard) 杜绝与 5+ 编队徽章相撞
-  const onboardEl = doc.getElementById?.('onboardCard');
-  const groupBarEl = doc.getElementById?.('groupBar');
   if (onboardEl && !onboardEl.hidden && onboardEl.style) {
     const grpOpen = !!(groupBarEl && !groupBarEl.hidden);
-    onboardEl.style.bottom = grpOpen ? '118px' : '';
+    setStyleIfChanged(onboardEl, 'bottom', grpOpen ? '118px' : '');
     tops.onboardBottom = grpOpen ? 118 : 92;
   }
   return tops;
@@ -1433,6 +1447,7 @@ export function layoutTopCenterHud(doc) {
   const alertEl = doc.getElementById?.('alertBanner');
   const aimEl = doc.getElementById?.('aimBanner');
   const dramaEl = doc.getElementById?.('dramaBanner');
+
   const objOpen = !!(objEl && !objEl.hidden);
   const casterOpen = !!(casterEl && !casterEl.hidden && !casterEl.classList?.contains?.('hidden'));
   const survOpen = !!(survEl && !survEl.hidden);
@@ -1441,61 +1456,70 @@ export function layoutTopCenterHud(doc) {
   const bossOpen = !!(bossEl && !bossEl.hidden);
   const alertOpen = !!(alertEl && !alertEl.hidden && alertEl.style?.display !== 'none' && String(alertEl.textContent || '').trim().length > 0);
   const aimOpen = !!(aimEl && !aimEl.hidden);
+  const dramaOpen = !!(dramaEl && !dramaEl.hidden);
+
+  // Phase 1: Batch ALL offsetHeight reads before any style.top write
+  const hObj = objOpen ? ((objEl.offsetHeight && objEl.offsetHeight > 4) ? objEl.offsetHeight : 54) : 0;
+  const hCaster = casterOpen ? ((casterEl.offsetHeight && casterEl.offsetHeight > 4) ? casterEl.offsetHeight : 86) : 0;
+  const hSurv = survOpen ? ((survEl.offsetHeight && survEl.offsetHeight > 4) ? survEl.offsetHeight : 46) : 0;
+  const hSlow = slowOpen ? ((slowEl.offsetHeight && slowEl.offsetHeight > 4) ? slowEl.offsetHeight : 28) : 0;
+  const hEvent = eventOpen ? ((eventEl.offsetHeight && eventEl.offsetHeight > 4) ? eventEl.offsetHeight : 28) : 0;
+  const hBoss = bossOpen ? ((bossEl.offsetHeight && bossEl.offsetHeight > 4) ? bossEl.offsetHeight : 74) : 0;
+  const hAlert = alertOpen ? ((alertEl.offsetHeight && alertEl.offsetHeight > 4) ? alertEl.offsetHeight : 32) : 0;
+  const hAim = aimOpen ? ((aimEl.offsetHeight && aimEl.offsetHeight > 4) ? aimEl.offsetHeight : 44) : 0;
+
+  // Phase 2: Apply dirty-checked style.top writes
   const tops = {};
   let y = 10;
-  // V57+V58：星核比分牌 (#objective)、观战/回放解说栏 (#casterBar) 与无尽生存波次牌 (#survivalHUD) 占顶中第 1 层，子弹时间/火控瞄准/剧情横幅自动顺延下移绝不撞车！
   if (objOpen) {
-    const h = (objEl.offsetHeight && objEl.offsetHeight > 4) ? objEl.offsetHeight : 54;
     tops.objective = 0;
-    y = h + 6;
+    y = hObj + 6;
   }
   if (casterOpen) {
     const cTop = Math.max(10, y);
-    if (casterEl.style) casterEl.style.top = `${cTop}px`;
+    setStyleIfChanged(casterEl, 'top', `${cTop}px`);
     tops.casterBar = cTop;
-    const h = (casterEl.offsetHeight && casterEl.offsetHeight > 4) ? casterEl.offsetHeight : 86;
-    y = cTop + h + 8;
+    y = cTop + hCaster + 8;
   }
   if (survOpen) {
     const sTop = Math.max(10, y);
-    if (survEl.style) survEl.style.top = `${sTop}px`;
+    setStyleIfChanged(survEl, 'top', `${sTop}px`);
     tops.survivalHUD = sTop;
-    const h = (survEl.offsetHeight && survEl.offsetHeight > 4) ? survEl.offsetHeight : 46;
-    y = sTop + h + 8;
+    y = sTop + hSurv + 8;
   }
   if (slowOpen) {
     const slowTop = Math.max(10, y);
-    if (slowEl.style) slowEl.style.top = `${slowTop}px`;
+    setStyleIfChanged(slowEl, 'top', `${slowTop}px`);
     tops.slowMoBanner = slowTop;
-    y = slowTop + ((slowEl.offsetHeight && slowEl.offsetHeight > 4) ? slowEl.offsetHeight : 28) + 6;
+    y = slowTop + hSlow + 6;
   }
   if (eventOpen) {
     const evTop = Math.max(10, y);
-    if (eventEl.style) eventEl.style.top = `${evTop}px`;
+    setStyleIfChanged(eventEl, 'top', `${evTop}px`);
     tops.eventPill = evTop;
-    y = evTop + ((eventEl.offsetHeight && eventEl.offsetHeight > 4) ? eventEl.offsetHeight : 28) + 6;
+    y = evTop + hEvent + 6;
   }
   if (bossOpen) {
     const bossTop = Math.max(10, y);
-    if (bossEl.style) bossEl.style.top = `${bossTop}px`;
+    setStyleIfChanged(bossEl, 'top', `${bossTop}px`);
     tops.bossBar = bossTop;
-    y = bossTop + ((bossEl.offsetHeight && bossEl.offsetHeight > 4) ? bossEl.offsetHeight : 74) + 6;
+    y = bossTop + hBoss + 6;
   }
   if (alertOpen) {
     const alertTop = Math.max(10, y);
-    if (alertEl.style) alertEl.style.top = `${alertTop}px`;
+    setStyleIfChanged(alertEl, 'top', `${alertTop}px`);
     tops.alertBanner = alertTop;
-    y = alertTop + ((alertEl.offsetHeight && alertEl.offsetHeight > 4) ? alertEl.offsetHeight : 32) + 6;
+    y = alertTop + hAlert + 6;
   }
   if (aimOpen) {
     const aimTop = Math.max(12, y);
-    if (aimEl.style) aimEl.style.top = `${aimTop}px`;
+    setStyleIfChanged(aimEl, 'top', `${aimTop}px`);
     tops.aimBanner = aimTop;
-    y = aimTop + ((aimEl.offsetHeight && aimEl.offsetHeight > 4) ? aimEl.offsetHeight : 44) + 6;
+    y = aimTop + hAim + 6;
   }
-  if (dramaEl && !dramaEl.hidden) {
+  if (dramaOpen) {
     const dTop = Math.max(12, y);
-    if (dramaEl.style) dramaEl.style.top = `${dTop}px`;
+    setStyleIfChanged(dramaEl, 'top', `${dTop}px`);
     tops.dramaBanner = dTop;
   }
   return tops;

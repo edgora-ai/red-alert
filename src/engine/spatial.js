@@ -37,6 +37,18 @@ export function rebuildSpatialIndex(world, hooks = null) {
 }
 
 /**
+ * Insert a newly spawned entity into an already-built current-tick spatial index.
+ */
+export function indexEntity(world, e, hooks = null) {
+  const sp = world._spatial;
+  if (!sp || sp.tick !== world.tickCount || !e || e.dead) return;
+  const cx = Math.max(0, Math.min(sp.cols - 1, Math.floor(e.x) >> CELL_SHIFT));
+  const cy = Math.max(0, Math.min(sp.rows - 1, Math.floor(e.y) >> CELL_SHIFT));
+  sp.buckets[cy * sp.cols + cx].push(e);
+  hooks?.classify?.(e, sp);
+}
+
+/**
  * Deterministic radius bucket query. Falls back safely to full scan if index wasn't built for current tick.
  */
 export function forEachInRadius(world, x, y, r, fn) {

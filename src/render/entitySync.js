@@ -3,6 +3,7 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { T, UNITS, BUILDINGS, WEAPONS, ECON } from '../config.js';
+import { forEachInRadius } from '../sim/spatial.js';
 import { visibleToPlayer, isMirageDisguisedTree } from '../sim/visibility.js';
 import { cargoUsed } from '../sim/garrison.js';
 import { EXHAUST_PROFILE, trackStyleForTile, pickUnitBark } from './livingWorld.js';
@@ -15,7 +16,7 @@ import { isEn } from '../i18n.js';
 import { hasLoadedModel } from './assetLoader.js';
 import { optimizeStaticMeshes } from './meshOptimizer.js';
 import { computeBattleDamageTrailSpec, isFriendlyStealthExposed, computeHarvesterOreFillState, resolveUnitStanceBadge, DOWNWASH_AIRCRAFT, computeAircraftDownwashSpec, SEARCHLIGHT_TURRET_TYPES, resolveSearchlightColor } from '../data/indicatorSpecs.js';
-import { evaluateFrameIndicators, hideEntityOverlays, disposeEntityOverlays, syncEntityGroundIndicators, syncUnitTacticalRings, syncEntityIronCurtain } from './entityIndicators.js';
+import { ensureGeoPool, evaluateFrameIndicators, hideEntityOverlays, disposeEntityOverlays, syncEntityGroundIndicators, syncUnitTacticalRings, syncEntityIronCurtain } from './entityIndicators.js';
 import { BUILDING_TOP_Y as TOP_Y, UNIT_FLY_Y as FLY_Y, TRACKED_UNIT_TYPES as TRACKED } from "../data/entityTraits.js";
 
 export function syncEntities(ren) {
@@ -586,9 +587,15 @@ export function syncEntities(ren) {
       rec.prevHp = e.hp;
     }
     if (e.type === 'refinery' && dt > 0 && (rec.smeltT = (rec.smeltT ?? 0) - dt) <= 0) {
-      const unloading = w.unitsOf(e.side).some(u => u.type === 'harvester' && (u.harvest?.state === 'toRefinery' || u.harvest?.state === 'unload') && Math.hypot(u.x - e.x, u.y - e.y) < 3.6);
+      let unloading = false;
+      forEachInRadius(w, e.x, e.y, 4.0, u => {
+        if (unloading || u.kind !== 'unit' || u.side !== e.side || u.type !== 'harvester') return;
+        if ((u.harvest?.state === 'toRefinery' || u.harvest?.state === 'unload') && Math.hypot(u.x - e.x, u.y - e.y) < 3.6) {
+          unloading = true;
+        }
+      });
+      rec.smeltT = unloading ? 0.16 : 0.35;
       if (unloading) {
-        rec.smeltT = 0.16;
         ren.particles?.spawn?.({
           layer: 'smoke', x: e.x - 0.4, y: gy + 1.15, z: e.y - 0.3,
           vx: 0.25, vy: 1.35, vz: 0.15, life: 0.95, size: 0.28, sizeEnd: 0.92, col0: 0xf4f8fc, col1: 0x9cb4c8, alpha: 0.42,
@@ -603,7 +610,7 @@ export function syncEntities(ren) {
         }
       }
     }
-    // PR #34 采矿车后斗动态金晶满载堆（随载矿量 0→100% 隆起发光，满载返航一眼辨认）+ 修正开采星火触发状态
+    // PR #34 采矿车后斗动态金晶满载堆（共享 geoPool 零泄漏几何 + 随载矿量 0→100% 隆起发光）
     if (e.type === 'harvester') {
       const cap = ECON.loadAmount * (w.upgrades?.[e.side]?.mine || 1);
       const fill = Math.max(0, Math.min(1, (e.load || 0) / Math.max(1, cap)));
@@ -614,11 +621,16 @@ export function syncEntities(ren) {
             color: 0xffc83b, roughness: 0.32, metalness: 0.58,
             emissive: new THREE.Color(0xff9c1a), emissiveIntensity: 0.85,
           });
-          const m1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), oreMat);
+          const oreGeos = ensureGeoPool(ren).getOrCreate('harvOrePile', () => ({
+            main: new THREE.DodecahedronGeometry(0.24, 0),
+            side1: new THREE.OctahedronGeometry(0.16, 0),
+            side2: new THREE.OctahedronGeometry(0.15, 0),
+          }));
+          const m1 = new THREE.Mesh(oreGeos.main, oreMat);
           m1.scale.set(1.35, 0.72, 1.05);
-          const m2 = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), oreMat);
+          const m2 = new THREE.Mesh(oreGeos.side1, oreMat);
           m2.position.set(0.14, 0.06, 0.09);
-          const m3 = new THREE.Mesh(new THREE.OctahedronGeometry(0.15, 0), oreMat);
+          const m3 = new THREE.Mesh(oreGeos.side2, oreMat);
           m3.position.set(-0.15, 0.05, -0.08);
           pg.add(m1, m2, m3);
           pg.position.set(-0.22, 0.46, 0);
@@ -1799,6 +1811,10 @@ export function upgradeLoadedGlbEntities(ren) {
     ren.meshMap.delete(id);
     upgraded++;
   }
+  if (upgraded > 0) {
+    // Reset UnitBatches so batched unit types recreate templates with newly loaded GLB meshes
+    ren.unitBatches?.reset?.();
+  }
   if (ren.iconCache?.size) {
     for (const key of [...ren.iconCache.keys()]) {
       const item = key.split(':')[1];
@@ -1888,6 +1904,12 @@ export function disposeEntity(ren, rec) {
     rec.group.remove(rec.podMesh);
     ren.disposeModel(rec.podMesh);
     rec.podMesh = null;
+  }
+  if (rec.orePile) {
+    rec.group.remove(rec.orePile);
+    rec.orePileMat?.dispose?.();
+    rec.orePile = null;
+    rec.orePileMat = null;
   }
   ren.scene.remove(rec.group);
   ren.disposeModel(rec.group, rec.batch?.materials);

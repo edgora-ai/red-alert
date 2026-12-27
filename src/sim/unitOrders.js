@@ -844,12 +844,25 @@ export function cmdRally(world, side, id, x, y, attackMove = false, followId = n
 }
 
 export function separateUnits(world) {
-  const grid = new Map();
+  let sep = world._sepPool;
+  if (!sep) {
+    sep = { grid: new Map(), cells: [], active: 0 };
+    world._sepPool = sep;
+  } else {
+    sep.grid.clear();
+    for (let i = 0; i < sep.active; i++) sep.cells[i].length = 0;
+    sep.active = 0;
+  }
+  const { grid, cells } = sep;
   for (const u of world.entities.values()) {
     if (u.kind !== 'unit' || u.dead) continue;
     const k = (Math.floor(u.x * 2) * 1000 + Math.floor(u.y * 2));
     let cell = grid.get(k);
-    if (!cell) grid.set(k, (cell = []));
+    if (!cell) {
+      cell = sep.active < cells.length ? cells[sep.active] : (cells[sep.active] = []);
+      sep.active++;
+      grid.set(k, cell);
+    }
     cell.push(u);
   }
   const R = 0.42, R2 = R * R;

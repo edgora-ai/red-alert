@@ -21,6 +21,12 @@ const PREWARM_VOICE_IDS = [
   'inf_sel', 'inf_move', 'tank_sel', 'tank_move', 'heavy_sel', 'titan_sel',
 ];
 
+const VALID_FOLEY_KINDS = new Set([
+  'foliageRustle', 'crystalChime', 'deerCall', 'birdFlutter', 'steamHiss',
+  'metalClank', 'electricBuzz', 'waterSplash', 'crewCheer', 'crewAlert',
+  'crewSalute', 'unitChatter', 'unitBounce',
+]);
+
 function makeSoftClipCurve(amount = 1.22) {
   const n = 256;
   const curve = new Float32Array(n);
@@ -215,7 +221,7 @@ export class Sound {
   }
 
   // V54 商业级实录采样播放器：自动 ±变调防机械重复 + 瞬态塑形包络 + 可选高低通 + 精准延迟调度
-  playSample(id, { out = null, gain = 1, rate = 1, rateSpread = null, delay = 0, lp = null, hp = null, transientBoost = 0 } = {}) {
+  playSample(id, { out = null, gain = 1, rate = 1, rateSpread = null, delay = 0, lp = null, hp = null, transientBoost = 0, priority = false } = {}) {
     const ctx = this.ctx;
     if (!ctx) return false;
     const spec = SFX_CLIPS[id];
@@ -225,9 +231,15 @@ export class Sound {
       this.loadSfx(id).catch(() => {});
       return false;
     }
+    // Global polyphony cap (36 concurrent SFX voices) to prevent audio-thread underruns in 100+ unit battles
+    const isUrgent = priority || spec.cat === 'ui' || out === this.voiceBus;
+    this._activeSfx = this._activeSfx || 0;
+    if (!isUrgent && this._activeSfx >= 36) return true;
     const t0 = ctx.currentTime + Math.max(0, delay);
     const src = ctx.createBufferSource();
     src.buffer = buf;
+    this._activeSfx++;
+    src.onended = () => { this._activeSfx = Math.max(0, (this._activeSfx || 1) - 1); };
     const spread = rateSpread ?? spec.rateSpread ?? 0.05;
     const jitter = spread > 0 ? (1 + (Math.random() * 2 - 1) * spread) : 1;
     const slowScale = (this.tacticalSlow && spec.cat !== 'ui') ? 0.82 : 1.0;
@@ -463,7 +475,7 @@ export class Sound {
     if (ctx.createBiquadFilter) {
       this.musicFilter = ctx.createBiquadFilter();
       this.musicFilter.type = 'lowpass';
-      this.musicFilter.frequency.value = 22000;
+      this.musicFilter.frequency.value = this.tacticalSlow ? 680 : 22000;
       this.musicFilter.Q.value = 0.7;
       this.musicBus.connect(this.musicFilter).connect(this.master);
     } else {
@@ -1358,6 +1370,14 @@ export class Sound {
         }
         break;
       }
+      case 'click':
+        if (!this.playSample('ui_click', { gain: 0.55, rate: 1.06, priority: true })) {
+          this.tone({ freq: 1120, slideTo: 1380, dur: 0.035, type: 'triangle', gain: 0.075, vary: false });
+        }
+        break;
+      case 'order':
+        this.ack(620, 0.06, 0.14, !!e.heavy, true, e.unitClass || null);
+        break;
       case 'win': this.jingle(true); this.playVoice('victory', { urgent: true }); break;
       case 'lose': this.jingle(false); this.playVoice('defeat', { urgent: true }); break;
     }
@@ -1370,7 +1390,11 @@ export class Sound {
     const key = `foley_${kind}`;
     if (now - (this.last[key] || 0) < 0.09) return false;
     this.last[key] = now;
+    if (!VALID_FOLEY_KINDS.has(kind)) return false;
     const g = Math.max(0.15, Math.min(1.2, gain));
+    if (kind === 'unitChatter' && this.voiceBus) {
+      if (this.playSample('foley_radio', { out: this.voiceBus, gain: 0.42 * g, rate: 1.05 })) return true;
+    }
     const out = this.spatial(x, y, cam || this.lastCam);
     switch (kind) {
       case 'foliageRustle':
@@ -1448,6 +1472,15 @@ export class Sound {
       default:
         return false;
     }
+  }
+
+  destroy() {
+    this._stopActiveVoice();
+    for (const node of [this.windSrc, this.rainSrc, this.waterSrc, this.blizzardSrc, this.bedSrc, this.windLfo]) {
+      try { node?.stop?.(); node?.disconnect?.(); } catch (_) { /* ignore */ }
+    }
+    this.windSrc = this.rainSrc = this.waterSrc = this.blizzardSrc = this.bedSrc = this.windLfo = null;
+    this._activeSfx = 0;
   }
 
 

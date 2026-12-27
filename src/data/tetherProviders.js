@@ -2,6 +2,7 @@
 // Plugs Red Alert's 6 beam families into L2 `src/engine/tetherSystem.js` using capability queries.
 
 import { UNITS, ECON, TERRAIN_RULES } from '../config.js';
+import { forEachInRadius } from '../engine/spatial.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { createTetherRegistry } from '../engine/tetherSystem.js';
 import {
@@ -61,14 +62,14 @@ export const RED_ALERT_TETHER_REGISTRY = createTetherRegistry({ maxTethers: 24 }
         const online = !bay.poweredOff && !(bay.stun > 0) && (!world.power?.[bay.side]?.low || (bay.overcharged || 0) > 0);
         if (!online) continue;
         const cands = [];
-        for (const u of world.entities.values()) {
-          if (u.dead || u.kind !== 'unit' || !world.allied(bay.side, u.side)) continue;
-          if (!visibleToPlayer(world, u)) continue;
+        forEachInRadius(world, bay.x, bay.y, repR + 1.0, u => {
+          if (u.dead || u.kind !== 'unit' || !world.allied(bay.side, u.side)) return;
+          if (!visibleToPlayer(world, u)) return;
           const def = UNITS[u.type];
-          if (!def || def.inf || def.fly || u.hp >= u.maxHp - 0.5) continue;
+          if (!def || def.inf || def.fly || u.hp >= u.maxHp - 0.5) return;
           const d = Math.hypot(u.x - bay.x, u.y - bay.y);
           if (d <= repR) cands.push({ u, d });
-        }
+        });
         cands.sort((x, y) => x.d - y.d);
         for (const { u } of cands.slice(0, 2)) {
           if (out.length >= remaining) break;
@@ -95,13 +96,13 @@ export const RED_ALERT_TETHER_REGISTRY = createTetherRegistry({ maxTethers: 24 }
         if (out.length >= remaining) break;
         if (h.dead || h.kind !== 'building' || !isFieldHospital(h) || h.side === 'neutral' || !visibleToPlayer(world, h)) continue;
         const cands = [];
-        for (const u of world.entities.values()) {
-          if (u.dead || u.kind !== 'unit' || !world.allied(h.side, u.side)) continue;
-          if (!visibleToPlayer(world, u)) continue;
-          if (!UNITS[u.type]?.inf || u.hp >= u.maxHp - 0.5) continue;
+        forEachInRadius(world, h.x, h.y, hospR + 1.0, u => {
+          if (u.dead || u.kind !== 'unit' || !world.allied(h.side, u.side)) return;
+          if (!visibleToPlayer(world, u)) return;
+          if (!UNITS[u.type]?.inf || u.hp >= u.maxHp - 0.5) return;
           const d = Math.hypot(u.x - h.x, u.y - h.y);
           if (d <= hospR) cands.push({ u, d });
-        }
+        });
         cands.sort((x, y) => x.d - y.d);
         for (const { u } of cands.slice(0, 3)) {
           if (out.length >= remaining) break;
@@ -192,12 +193,12 @@ export const RED_ALERT_TETHER_REGISTRY = createTetherRegistry({ maxTethers: 24 }
         if (!isUnloading) continue;
         if (!visibleToPlayer(world, u)) continue;
         let bestRef = null, bestD = 3.85;
-        for (const b of world.entities?.values?.() || []) {
-          if (b.dead || b.kind !== 'building' || !isRefinery(b) || b.side !== u.side) continue;
-          if (!visibleToPlayer(world, b)) continue;
+        forEachInRadius(world, u.x, u.y, 4.5, b => {
+          if (b.dead || b.kind !== 'building' || !isRefinery(b) || b.side !== u.side) return;
+          if (!visibleToPlayer(world, b)) return;
           const d = Math.hypot(b.x - u.x, b.y - u.y);
           if (d < bestD) { bestD = d; bestRef = b; }
-        }
+        });
         if (!bestRef) continue;
         out.push({
           kind: 'oreTransfer',

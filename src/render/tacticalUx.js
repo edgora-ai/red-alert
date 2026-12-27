@@ -557,7 +557,7 @@ export function computeCounterAdvisor(world, side, opts = {}) {
   return null;
 }
 
-// V115: 建筑落基前实时战术协同遥测（电网盈亏预测 / 光棱塔串联预览 / 精炼厂矿脉距离 / 高地射程加成 / 英雄超频感应）
+// V115: 建筑落基前实时战术协同遥测（矿脉 37×37 格扫描按坐标+地形版本记忆化，迷雾与电网实时精确计算）
 export function computePlacementSynergy(world, side, item, tx, ty) {
   const def = BUILDINGS[item];
   if (!world || !def) return null;
@@ -596,20 +596,26 @@ export function computePlacementSynergy(world, side, item, tx, ty) {
     if (prismLinks.length > 3) prismLinks.length = 3;
   }
 
-  // 4. 精炼厂距最近矿脉测距（18 格内扫描，≤ 7.5 格为黄金矿位）
+  // 4. 精炼厂距最近矿脉测距（18 格内扫描，≤ 7.5 格为黄金矿位；结果按坐标+地形版本记忆化避免 60fps 重扫 1,369 格）
   let oreLink = null;
   if (hasTile && def.refinery && typeof world.tileAt === 'function') {
-    let bestD = Infinity, bestX = -1, bestY = -1;
-    const x0 = Math.max(0, Math.floor(cx) - 18), x1 = Math.min((world.w || 96) - 1, Math.floor(cx) + 18);
-    const y0 = Math.max(0, Math.floor(cy) - 18), y1 = Math.min((world.h || 96) - 1, Math.floor(cy) + 18);
-    for (let oy = y0; oy <= y1; oy++) {
-      for (let ox = x0; ox <= x1; ox++) {
-        if (world.tileAt(ox, oy) !== T.ORE) continue;
-        const d = Math.hypot(ox + 0.5 - cx, oy + 0.5 - cy);
-        if (d < bestD) { bestD = d; bestX = ox + 0.5; bestY = oy + 0.5; }
+    const oreKey = `${tx}|${ty}|${def.w}|${def.h}|${world.terrainVersion || 0}|${(world.tickCount || 0) >> 4}`;
+    if (world._oreLinkCache && world._oreLinkCache.key === oreKey) {
+      oreLink = world._oreLinkCache.val;
+    } else {
+      let bestD = Infinity, bestX = -1, bestY = -1;
+      const x0 = Math.max(0, Math.floor(cx) - 18), x1 = Math.min((world.w || 96) - 1, Math.floor(cx) + 18);
+      const y0 = Math.max(0, Math.floor(cy) - 18), y1 = Math.min((world.h || 96) - 1, Math.floor(cy) + 18);
+      for (let oy = y0; oy <= y1; oy++) {
+        for (let ox = x0; ox <= x1; ox++) {
+          if (world.tileAt(ox, oy) !== T.ORE) continue;
+          const d = Math.hypot(ox + 0.5 - cx, oy + 0.5 - cy);
+          if (d < bestD) { bestD = d; bestX = ox + 0.5; bestY = oy + 0.5; }
+        }
       }
+      if (bestX >= 0) oreLink = { x: bestX, y: bestY, d: +bestD.toFixed(1), optimal: bestD <= 7.5 };
+      world._oreLinkCache = { key: oreKey, val: oreLink };
     }
-    if (bestX >= 0) oreLink = { x: bestX, y: bestY, d: +bestD.toFixed(1), optimal: bestD <= 7.5 };
   }
 
   // 5. 英雄 / 磁暴步兵超频充能感应（V200: 严格对齐 TRICK_RULES.overchargeRadius = 3.8 格，杜绝 5.5 格虚报预览）

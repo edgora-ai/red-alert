@@ -138,8 +138,10 @@ export class TacticalIndicatorRegistry {
    * Returns `{ specsByEntity: Map<id, Record<ruleId, spec>>, approved: Set<string>, totalActive: number, totalApproved: number }`.
    */
   evaluateFrame(world, entities, ctx = {}) {
-    const candidates = [];
-    const rawByKey = new Map();
+    const candidates = this._candScratch || (this._candScratch = []);
+    candidates.length = 0;
+    const rawByKey = this._rawScratch || (this._rawScratch = new Map());
+    rawByKey.clear();
     const sel = ctx.selection || null;
     const focusX = ctx.focusX ?? 0;
     const focusY = ctx.focusY ?? 0;
@@ -157,8 +159,7 @@ export class TacticalIndicatorRegistry {
         if (!spec) continue;
         const prio = typeof spec.priority === 'number' ? spec.priority : rule.priority;
         const key = `${e.id}:${rule.id}`;
-        rawByKey.set(key, { entityId: e.id, ruleId: rule.id, spec });
-        candidates.push({
+        const entry = {
           entityId: e.id,
           ruleId: rule.id,
           priority: prio,
@@ -166,12 +167,15 @@ export class TacticalIndicatorRegistry {
           selected,
           distSq,
           spec,
-        });
+        };
+        rawByKey.set(key, entry);
+        candidates.push(entry);
       }
     }
 
     const approved = applyVisualBudget(candidates, ctx.budgetOpts || this.budgetOpts);
-    const specsByEntity = new Map();
+    const specsByEntity = this._specsScratch || (this._specsScratch = new Map());
+    specsByEntity.clear();
     for (const key of approved) {
       const entry = rawByKey.get(key);
       if (!entry) continue;

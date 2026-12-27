@@ -148,6 +148,16 @@ export class Scoreboard {
     this.update();
   }
 
+  destroy() {
+    for (const row of this.rows || []) row.onclick = null;
+    for (const btn of this.aidBtns || []) btn.onclick = null;
+    if (this.toggle) this.toggle.onclick = null;
+    this.rows = [];
+    this.aidBtns = [];
+    this.world = null;
+    this.game = null;
+  }
+
   setOpen(open) {
     this.board.hidden = !open;
     this.toggle.setAttribute('aria-expanded', String(open));

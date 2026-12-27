@@ -2,6 +2,7 @@
 // Extracted from monolithic `src/render/renderer.js` and plugged into L2 `src/engine/indicatorSystem.js`.
 
 import { UNITS, BUILDINGS, WEAPONS, ECON, HERO_SKILLS, TICK_RATE, TERRAIN_RULES } from '../config.js';
+import { forEachInRadius } from '../engine/spatial.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { createIndicatorRegistry } from '../engine/indicatorSystem.js';
 import {
@@ -132,12 +133,12 @@ export function computeFuelDepotHazardSpec(w, e) {
   if (!visibleToPlayer(w, e)) return null;
   const blastR = def.blastRadius || 4.2;
   let foesInBlast = 0;
-  for (const u of w.entities?.values?.() || []) {
-    if (u.dead || u.kind !== 'unit' || UNITS[u.type]?.fly) continue;
-    if (!w.hostile?.(w.localSide, u.side)) continue;
-    if (!visibleToPlayer(w, u)) continue;
+  forEachInRadius(w, e.x, e.y, blastR + 0.5, u => {
+    if (u.dead || u.kind !== 'unit' || UNITS[u.type]?.fly) return;
+    if (!w.hostile?.(w.localSide, u.side)) return;
+    if (!visibleToPlayer(w, u)) return;
     if (Math.hypot(u.x - e.x, u.y - e.y) <= blastR) foesInBlast++;
-  }
+  });
   const critical = (e._chainFuse || 0) > 0 || (e.maxHp > 0 && e.hp <= e.maxHp * 0.55);
   if (critical) {
     return { kind: 'critical', colorHex: 0xff4622, innerHex: 0xffb84d, radius: blastR, pulseHz: 14.0, foesInBlast, priority: 98 };
@@ -284,11 +285,12 @@ export function isFriendlyStealthExposed(w, e) {
     if (w.hostile(e.side, sc.side) && Math.hypot(e.x - sc.x, e.y - sc.y) <= sc.r) return true;
   }
   const near = ECON.cloak?.near ?? 2.6;
-  for (const u of w.entities?.values?.() || []) {
-    if (u.dead || !w.hostile(e.side, u.side)) continue;
-    if (Math.hypot(u.x - e.x, u.y - e.y) <= near) return true;
-  }
-  return false;
+  let exposed = false;
+  forEachInRadius(w, e.x, e.y, near + 0.5, u => {
+    if (exposed || u.dead || !w.hostile(e.side, u.side)) return;
+    if (Math.hypot(u.x - e.x, u.y - e.y) <= near) exposed = true;
+  });
+  return exposed;
 }
 
 export function computeIronCurtainVisualSpec(e) {

@@ -10,7 +10,7 @@ import { updateVisibility, hasFullVision, computeSideVisionGrid } from "./visibi
 import { resolveSeats } from "./roster.js";
 import { canTargetLayer, splashDamage, fire, applyDamage } from "./combat.js";
 import { TACTIC_RULES, ACE_AURA_RULES, isInspiredByAce, cleanseRepairDebuffs } from "./combatTactics.js";
-import { forEachInRadius } from "./spatial.js";
+import { forEachInRadius, indexEntity } from "./spatial.js";
 import { awardAceBounty } from "./tricks.js";
 import { onRiftKill } from "./rift.js";
 import { initPowers } from "./powers.js";
@@ -226,6 +226,7 @@ export class World {
       u.lastHitTick = -999;
     }
     this.entities.set(u.id, u);
+    indexEntity(this, u);
     // 敌方终极单位/Boss 首度登场触发战场红警事件（每局每种单位仅播报一次）
     if (this.tickCount > 0 && (type === 'kirov' || type === 'apoc' || type === 'carrier' || type === 'titan' || type === 'vanguard' || type === 'volkov')) {
       this.recordBuildMilestone(side, type, 'unit');
@@ -250,6 +251,8 @@ export class World {
       queue: [], progress: 0, rally: null, cooldown: 0, scanCd: 0, flash: 0,
     };
     this.entities.set(b.id, b);
+    indexEntity(this, b);
+    if (isTechUplink(b) && this._spatial) this._spatial.uplinkDirty = true;
     for (let dy = 0; dy < def.h; dy++)
       for (let dx = 0; dx < def.w; dx++)
         this.bgrid[this.idx(tx + dx, ty + dy)] = b.id;
@@ -350,6 +353,7 @@ export class World {
       this.rift.pilots[e.side] = { respawnAt: this.tickCount + RIFT.respawn };
     }
     if (e.kind === 'building') {
+      if (isTechUplink(e) && this._spatial) this._spatial.uplinkDirty = true;
       if (e.garrison?.length) evacuateGarrison(this, e.side, e, true);
       this.discardProduction(e);
       for (let dy = 0; dy < e.h; dy++)
@@ -499,8 +503,8 @@ export class World {
   discardProduction(building) { return prod.discardProduction(this, building); }
   cmdCancel(side, item, count = 1, buildingId = null) { return prod.cmdCancel(this, side, item, count, buildingId); }
   cmdPrioritizeQueue(side, buildingId, index) { return prod.cmdPrioritizeQueue(this, side, buildingId, index); }
-  canPlace(side, btype, tx, ty) { return prod.canPlace(this, side, btype, tx, ty); }
-  inBuildRange(side, btype, tx, ty) { return prod.inBuildRange(this, side, btype, tx, ty); }
+  canPlace(side, btype, tx, ty, buildings = null) { return prod.canPlace(this, side, btype, tx, ty, buildings); }
+  inBuildRange(side, btype, tx, ty, buildings = null) { return prod.inBuildRange(this, side, btype, tx, ty, buildings); }
   unitsInFootprint(tx, ty, w, h) { return prod.unitsInFootprint(this, tx, ty, w, h); }
   cmdPlaceNearBase(side) { return prod.cmdPlaceNearBase(this, side); }
   defaultRally(building) { return prod.defaultRally(this, building); }
@@ -653,18 +657,19 @@ export class World {
     }
   }
 
-  // 修理厂：范围内友军地面载具持续维修（按耐久扣费，断电待机暂停）
+  // 修理厂：范围内友军地面载具持续维修（经空间哈希 O(1) 邻域检索，按耐久扣费，断电待机暂停）
   updateRepairPads() {
+    const r = ECON.repair.radius;
     for (const b of this.entities.values()) {
       if (b.kind !== 'building' || b.dead || b.poweredOff || !BUILDINGS[b.type].repair) continue;
-      for (const u of this.entities.values()) {
-        if (u.kind !== 'unit' || u.dead || u.side !== b.side || u.hp >= u.maxHp) continue;
+      forEachInRadius(this, b.x, b.y, r + 1.0, u => {
+        if (u.kind !== 'unit' || u.dead || u.side !== b.side || u.hp >= u.maxHp) return;
         const def = UNITS[u.type];
-        if (def.fly || def.inf) continue;
-        if (dist(u.x, u.y, b.x, b.y) > ECON.repair.radius) continue;
+        if (def.fly || def.inf) return;
+        if (dist(u.x, u.y, b.x, b.y) > r) return;
         const repMul = this.subFaction?.[b.side]?.repairMul || 1;
         const heal = Math.min((ECON.repair.rate * repMul) / TICK_RATE, u.maxHp - u.hp, this.credits[b.side] / ECON.repair.costPerHp);
-        if (heal <= 0) continue;
+        if (heal <= 0) return;
         u.hp += heal;
         cleanseRepairDebuffs(u);
         this.credits[b.side] -= heal * ECON.repair.costPerHp;
@@ -676,7 +681,7 @@ export class World {
           u.harvest = { ...(u.harvest || {}), state: 'idle', scanCd: 0 };
           u.path = null;
         }
-      }
+      });
     }
   }
 

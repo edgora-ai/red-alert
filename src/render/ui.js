@@ -259,6 +259,44 @@ export class UI {
 
   destroy() {
     clearTimeout(this.streakTimer);
+    this.streakTimer = null;
+    if (this.buttons) {
+      for (const btn of this.buttons.values()) {
+        if (btn?._prereqTimer) clearTimeout(btn._prereqTimer);
+        if (btn) {
+          btn.onclick = btn.oncontextmenu = btn.onmouseenter = btn.onmousemove = btn.onmouseleave = null;
+        }
+      }
+      this.buttons.clear();
+    }
+    this.panels?.disposeAll?.(this);
+    this.scoreboard?.destroy?.();
+    if (this.el) {
+      const detachNode = n => {
+        if (!n) return;
+        n.onclick = n.oncontextmenu = n.onmouseenter = n.onmousemove = n.onmouseleave = n.onmouseover = n.onmouseout = n.onchange = n.oninput = null;
+      };
+      for (const val of Object.values(this.el)) {
+        if (Array.isArray(val)) val.forEach(detachNode);
+        else detachNode(val);
+      }
+      detachNode(this.el.credits?.parentElement);
+    }
+    if (this.actions) {
+      for (const btn of Object.values(this.actions)) if (btn) btn.onclick = null;
+    }
+    if (this.dockBtns) {
+      for (const btn of Object.values(this.dockBtns)) if (btn) btn.onclick = null;
+    }
+    if (typeof document !== 'undefined') {
+      for (const id of ['homeBtn', 'saveGameBtn', 'loadGameBtn', 'reopenOnboardBtn', 'keybindsBtn', 'colorblindChk']) {
+        const el = document.getElementById(id);
+        if (el) el.onclick = el.onchange = null;
+      }
+    }
+    this.world = null;
+    this.input = null;
+    this.renderer = null;
   }
 
   showStreak(label, sub = '', tier = 2) {

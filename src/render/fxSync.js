@@ -1291,16 +1291,26 @@ export function disposeFxMesh(ren, f) {
   if (!m) return;
   ren.scene.remove(m);
   const mats = new Set();
+  const collectMats = (matOrArr) => {
+    if (!matOrArr) return;
+    if (Array.isArray(matOrArr)) {
+      for (const item of matOrArr) if (item) mats.add(item);
+    } else {
+      mats.add(matOrArr);
+    }
+  };
   m.traverse(o => {
     if (o.isSprite) {
-      if (o.material?.map && o.material.map !== ren.hitGlowTex && !o.material.map?.userData?.shared) o.material.map.dispose();
-      if (o.material) mats.add(o.material);
-    } else if (o.isMesh || o.isLine) {
+      collectMats(o.material);
+    } else if (o.isMesh || o.isLine || o.isLineSegments) {
       if (o.geometry && !o.geometry.userData?.shared) o.geometry.dispose();
-      if (o.material) mats.add(o.material);
+      collectMats(o.material);
     }
   });
   for (const mat of mats) {
+    if (mat.map && mat.map !== ren.hitGlowTex && !mat.map.userData?.shared) {
+      mat.map.dispose();
+    }
     if (!mat.userData?.shared) mat.dispose();
   }
 }

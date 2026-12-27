@@ -78,6 +78,7 @@ export function computeSelectedRangeSpec(world, e) {
 
 
 const LONG_RANGE_UNITS = new Set(['mlrs', 'longsword', 'sniper', 'prism', 'titan', 'carrier', 'aurora', 'gunship']);
+const HEAVY_TELEGRAPH_WEPS = new Set(['cruise', 'kirovW', 'mlrsW']);
 
 export function syncBuildZone(ren, item) {
   const w = ren.world;
@@ -953,6 +954,7 @@ export function syncRangeRings(ren, game, w) {
     }
   }
   const longRange = LONG_RANGE_UNITS;
+  const pureSapper = selList.length > 0 && selList.every(x => x.kind === 'unit' && UNITS[x.type]?.capture);
   for (const e of selList) {
     const groundY = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(e.x, e.y)) : 0;
     const onHigh = entityOnHighGround(w, e);
@@ -980,7 +982,6 @@ export function syncRangeRings(ren, game, w) {
       }
     }
     if (e.kind === 'unit') {
-      const pureSapper = selList.length > 0 && selList.every(x => x.kind === 'unit' && UNITS[x.type]?.capture);
       for (const hr of computeHeroAuraAndSkillRings(w, e, !!game.hoverHeroSkill, pureSapper)) {
         specs.push({ x: e.x, y: e.y, h: groundY, r: hr.r, color: hr.color, op: hr.op, fillOp: hr.fillOp });
       }
@@ -1257,9 +1258,8 @@ export function syncDangerTelegraphs(ren) {
     alerts.push({ x: st.x, y: st.y, r: Math.max(1.4, st.splash || 2.2), frac });
     if (alerts.length >= 16) break;
   }
-  const heavyWep = new Set(['cruise', 'kirovW', 'mlrsW']);
   for (const p of w.projectiles || []) {
-    if (!heavyWep.has(p.weapon)) continue;
+    if (!HEAVY_TELEGRAPH_WEPS.has(p.weapon)) continue;
     if (!w.spectating && !w.hostile(w.localSide, p.side)) continue;
     if (!hasFullVision(w) && !tileSeen(p.x, p.y) && !tileSeen(p.tx, p.ty)) continue;
     const splash = WEAPONS[p.weapon]?.splash || 1.2;

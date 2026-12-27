@@ -3,6 +3,7 @@
 
 import {
   rebuildSpatialIndex as rebuildCoreSpatial,
+  indexEntity as indexCoreEntity,
   forEachInRadius,
 } from '../engine/spatial.js';
 import { isHeroUltUnit, isTechUplink } from '../data/entityTraits.js';
@@ -34,6 +35,10 @@ const RED_ALERT_SPATIAL_HOOKS = {
 
 export function rebuildSpatialIndex(world) {
   return rebuildCoreSpatial(world, RED_ALERT_SPATIAL_HOOKS);
+}
+
+export function indexEntity(world, e) {
+  return indexCoreEntity(world, e, RED_ALERT_SPATIAL_HOOKS);
 }
 
 export { forEachInRadius };

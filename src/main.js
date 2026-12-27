@@ -295,6 +295,7 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
     if (renderer) renderer.setWorld(world);
     else renderer = new Renderer(canvas, world, camera, game);
     if (renderer) renderer.sound = sound;
+    if (sound) sound.humanSide = world.localSide;
     const todParam = params.get('tod') || world.dailyChallenge?.tod || mission?.tod;
     if (todParam) renderer.setTimeOfDay(todParam, !!params.get('tod'));
     const weatherParam = params.get('weather') || world.dailyChallenge?.weather || mission?.weather;
@@ -1595,6 +1596,7 @@ function takeOverReplay(preferredSide = null) {
   if (rpBar) rpBar.hidden = true;
   document.body.classList.remove('observing');
   if (renderer) renderer.lastFogTick = -1;
+  if (sound) sound.humanSide = world.localSide;
   minimap?.setWorld?.(world);
   ui?.setWorld?.(world);
   if (onboarding) onboarding.world = world;
