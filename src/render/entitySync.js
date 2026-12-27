@@ -2,23 +2,32 @@
 // Modular subsystem operating on the RenderHost contract.
 
 import * as THREE from '../../vendor/three.module.min.js';
-import { T, UNITS, BUILDINGS, ECON } from '../config.js';
+import { T, UNITS, ECON } from '../config.js';
 import { forEachInRadius } from '../sim/spatial.js';
 import { visibleToPlayer, isMirageDisguisedTree } from '../sim/visibility.js';
 import { EXHAUST_PROFILE, trackStyleForTile, pickUnitBark } from './livingWorld.js';
-import { buildBuildingModel } from './models.js';
-import { isHeroSharedTexture } from './heroModels.js';
 import { animateFalcon } from './falcon.js';
-import { computeBuildingProdHud } from './entityHud.js';
 import { PAINT_HEX } from '../sim/roster.js';
 import { isEn } from '../i18n.js';
-import { hasLoadedModel } from './assetLoader.js';
-import { optimizeStaticMeshes } from './meshOptimizer.js';
-import { computeBattleDamageTrailSpec, isFriendlyStealthExposed, resolveUnitStanceBadge, DOWNWASH_AIRCRAFT, computeAircraftDownwashSpec, SEARCHLIGHT_TURRET_TYPES, resolveSearchlightColor } from '../data/indicatorSpecs.js';
-import { ensureGeoPool, evaluateFrameIndicators, hideEntityOverlays, disposeEntityOverlays, syncEntityGroundIndicators } from './entityIndicators.js';
+import { computeBattleDamageTrailSpec, resolveUnitStanceBadge, DOWNWASH_AIRCRAFT, computeAircraftDownwashSpec } from '../data/indicatorSpecs.js';
+import { ensureGeoPool, evaluateFrameIndicators, hideEntityOverlays, syncEntityGroundIndicators } from './entityIndicators.js';
 import { syncEntityEquipmentAndParticles, syncEntitySelectionAndStack } from './entityAnimation.js';
-import { BUILDING_TOP_Y as TOP_Y, UNIT_FLY_Y as FLY_Y, TRACKED_UNIT_TYPES as TRACKED } from "../data/entityTraits.js";
-import { disposeObject3D } from '../engine/render3d/sceneDisposal.js';
+import { UNIT_FLY_Y as FLY_Y, TRACKED_UNIT_TYPES as TRACKED } from "../data/entityTraits.js";
+import {
+  createEntityRecord,
+  syncBuildingProdBar,
+  syncEntityStealthOverlay,
+  syncEntityFocusTargetLock,
+  syncEntityCrippleOverlay,
+} from './entityLifecycle.js';
+export {
+  upgradeLoadedGlbEntities,
+  disposeModel,
+  createBuildFx,
+  disposeBuildFx,
+  disposeEntity,
+  flashEntity,
+} from './entityLifecycle.js';
 
 export function syncEntities(ren) {
   const w = ren.world;
@@ -63,130 +72,7 @@ export function syncEntities(ren) {
       continue;
     }
     if (!rec) {
-      const paint = w.paint(e.side);
-      const model = e.kind === 'unit' ? ren.unitBatches.create(e.type, paint) : { group: optimizeStaticMeshes(buildBuildingModel(e.type, paint)) };
-      const { group } = model;
-      const unitTop = { falcon: 1.23, ghost: 1.6, reaper: 1.95, titan: 2.38, kirov: 1.25, apoc: 1.08, prism: 0.92, gunship: 1.2, carrier: 1.2, vanguard: 1.54, volkov: 1.58, flamer: 1.05, hovercraft: 1.22, tesla_trooper: 1.18, terror_drone: 0.62 }[e.type] ?? 0.65;
-      const unitRad = { falcon: 1.54, titan: 0.95, apoc: 1.05, kirov: 1.68, carrier: 1.88, gunship: 1.05, prism: 0.72, mlrs: 0.72, longsword: 0.72, vanguard: 0.74, volkov: 0.78, flamer: 0.56, hovercraft: 0.98, tesla_trooper: 0.62, terror_drone: 0.56 }[e.type] ?? 0.58;
-      rec = {
-        ...model, kind: e.kind, side: e.side, paint,
-        topY: e.kind === 'building' ? (TOP_Y[e.type] ?? 1) : unitTop,
-        bar: null, chev: null, ring: null, lastHp: -1, lastLevel: -1,
-        r: e.kind === 'building' ? Math.max(e.w, e.h) * 0.62 : unitRad,
-        baseY: FLY_Y[e.type] || 0,
-        born: now, dustT: 0, smokeT: 0,
-      };
-      group.position.set(e.x, rec.baseY, e.y);
-      ren.scene.add(group);
-      ren.meshMap.set(e.id, rec);
-      ren.livingActors?.bindEntity(e, rec);
-      // 重型地面载具战术前车灯投影束（增强行军与推进立体氛围，隐身幻影自动关闭）
-      if (e.kind === 'unit' && TRACKED.has(e.type) && e.type !== 'mirage' && ren.headlightTex && ren.headlightGeo) {
-        const isFoe = w.sides[e.side]?.faction === 'enemy';
-        const beam = new THREE.Mesh(
-          ren.headlightGeo,
-          new THREE.MeshBasicMaterial({
-            map: ren.headlightTex,
-            color: e.type === 'harvester' ? 0xffe49c : isFoe ? 0xffb078 : 0xd8f4ff,
-            transparent: true, opacity: ren._headlightAlpha ?? 0.24, blending: THREE.AdditiveBlending, depthWrite: false,
-          }),
-        );
-        beam.rotation.x = -Math.PI / 2;
-        const lead = (e.type === 'apoc' || e.type === 'mcv' || e.type === 'harvester') ? 1.52 : 1.24;
-        beam.position.set(lead, 0.042, 0);
-        beam.renderOrder = 4;
-        group.add(beam);
-        rec.headlight = beam;
-      }
-      // 雷达站顶部全息扫描光锥（径向羽化+距离刻度微弧，缓慢旋转横扫，强化军事基地科技感）
-      if (e.kind === 'building' && e.type === 'radar' && group.userData?.spin?.obj) {
-        const sweep = new THREE.Mesh(
-          new THREE.CircleGeometry(2.35, 16, -0.34, 0.68),
-          new THREE.MeshBasicMaterial({
-            ...(ren.radarSweepTex ? { map: ren.radarSweepTex } : {}),
-            color: PAINT_HEX[paint] ?? 0x4ef0ff,
-            transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-          }),
-        );
-        sweep.rotation.x = -Math.PI / 2 + 0.16;
-        sweep.position.set(0, 0.18, 0);
-        sweep.renderOrder = 6;
-        group.userData.spin.obj.add(sweep);
-        rec.radarSweep = sweep;
-      }
-      // PR #31 + V228 全防御塔（含光棱塔/SAM防空阵地）/城市堡垒夜战与黄昏探照灯扫射光束（接敌自动锁定目标，待机缓慢巡逻扫射）
-      if (e.kind === 'building' && SEARCHLIGHT_TURRET_TYPES.has(e.type) && ren.headlightTex && ren.searchlightGeo) {
-        const pivot = new THREE.Group();
-        pivot.position.set(0, 0.055, 0);
-        const slMat = new THREE.MeshBasicMaterial({
-          map: ren.headlightTex,
-          color: resolveSearchlightColor(e.type, e.side, w.sides[e.side]?.faction),
-          transparent: true,
-          opacity: 0,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        });
-        const cone = new THREE.Mesh(ren.searchlightGeo, slMat);
-        cone.rotation.x = -Math.PI / 2;
-        cone.position.set(e.type === 'bunker_civ' ? 2.45 : e.type === 'sam' ? 2.35 : e.type === 'prism_tower' ? 2.25 : 2.1, 0, 0);
-        cone.renderOrder = 4;
-        pivot.add(cone);
-        pivot.visible = false;
-        group.add(pivot);
-        rec.searchlight = pivot;
-        rec.searchlightMat = slMat;
-      }
-      // PR #31 战车工厂/兵营生产线运转地面呼吸光晕（生产队列运行中可直观识别基地满负荷运转）
-      if (e.kind === 'building' && (e.type === 'factory' || e.type === 'barracks') && ren.contactTex) {
-        const pgMat = new THREE.MeshBasicMaterial({
-          map: ren.contactTex,
-          color: PAINT_HEX[paint] ?? 0x4ef0ff,
-          transparent: true,
-          opacity: 0,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        });
-        const pg = new THREE.Mesh(new THREE.PlaneGeometry(e.w * 0.92, e.h * 0.92), pgMat);
-        pg.rotation.x = -Math.PI / 2;
-        pg.position.set(0, 0.048, e.h * 0.22);
-        pg.renderOrder = 3;
-        pg.visible = false;
-        group.add(pg);
-        rec.prodGlow = pg;
-        rec.prodGlowMat = pgMat;
-      }
-      // PR #38 可占领战略地标（战略油井/科技卫星站/野战医院/补给站/桥梁维修屋）地面阵营控制环
-      if (e.kind === 'building' && (e.type === 'derrick' || e.type === 'uplink' || e.type === 'hospital' || e.type === 'outpost' || e.type === 'bridge_hut')) {
-        const isNeut = e.side === 'neutral';
-        const ringCol = isNeut ? 0xd8c46a : (PAINT_HEX[paint] ?? 0x4ef0ff);
-        const rad = Math.max(e.w, e.h) * 0.78;
-        const ctrlRing = new THREE.Mesh(
-          new THREE.RingGeometry(rad - 0.075, rad, 40),
-          new THREE.MeshBasicMaterial({
-            color: ringCol,
-            transparent: true,
-            opacity: isNeut ? 0.30 : 0.56,
-            side: THREE.DoubleSide,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          }),
-        );
-        ctrlRing.rotation.x = -Math.PI / 2;
-        ctrlRing.position.y = 0.056;
-        ctrlRing.renderOrder = 4;
-        group.add(ctrlRing);
-        rec.ctrlRing = ctrlRing;
-      }
-      if (e.kind === 'building') {
-        ren.terrainSplat?.stampBuildingPad?.(e);
-        if (w.tickCount > 5 && (e.side === w.humanSide || w.spectating)) {
-          rec.buildProg = 0;
-          rec.buildSparkT = 0;
-          rec.buildFx = ren.createBuildFx(e, rec);
-          ren.scene.add(rec.buildFx.group);
-          ren.particles?.buildDust?.(e.x, e.y, Math.max(e.w, e.h) * 0.55);
-        }
-      }
+      rec = createEntityRecord(ren, w, e, now);
     }
     if (mirageDecoy) {
       const gy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(e.x, e.y)) : 0;
@@ -944,66 +830,8 @@ export function syncEntities(ren) {
         rec.stanceIcon.visible = false;
       }
     }
-    // PR #37+V85 生产中己方/友军/观战建筑 3D 顶置全息进度浮条（低电闪橙 ⚡ 减速告警 / 循环 ∞ / 待放置 READY / 队列 ×N）
-    if (e.kind === 'building' && typeof document !== 'undefined') {
-      const prod = computeBuildingProdHud(w, e);
-      if (prod) {
-        const { item, pct, ready, lowPower, paused, onHold, count, loop } = prod;
-        const qPct = Math.floor(pct / 2) * 2;
-        const sig = `${item}:${qPct}:${count}:${loop ? 1 : 0}:${ready ? 1 : 0}:${lowPower ? 1 : 0}:${paused ? 1 : 0}:${onHold ? 1 : 0}:${e.poweredOff ? 1 : 0}`;
-        if (!rec.prodBar) {
-          const cv = document.createElement('canvas');
-          cv.width = 160; cv.height = 30;
-          const tex = new THREE.CanvasTexture(cv);
-          tex.colorSpace = THREE.SRGBColorSpace;
-          const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
-          sp.scale.set(1.54, 0.29, 1);
-          sp.renderOrder = 21;
-          rec.group.add(sp);
-          rec.prodBar = sp;
-          rec.prodBarCv = cv;
-          rec.prodBarTex = tex;
-        }
-        if (rec.prodBarSig !== sig) {
-          rec.prodBarSig = sig;
-          const c = rec.prodBarCv.getContext('2d');
-          c.clearRect(0, 0, 160, 30);
-          const accent = ready ? '#ffd85e' : paused ? '#ff9f43' : lowPower ? '#ff9d3b' : loop ? '#5effb8' : '#58ecff';
-          c.fillStyle = 'rgba(7, 16, 28, 0.88)';
-          c.fillRect(1, 1, 158, 28);
-          c.strokeStyle = accent;
-          c.lineWidth = 2;
-          c.strokeRect(1.5, 1.5, 157, 27);
-          // 进度槽底与填充条
-          c.fillStyle = 'rgba(255, 255, 255, 0.14)';
-          c.fillRect(8, 18, 144, 6);
-          c.fillStyle = accent;
-          c.fillRect(8, 18, Math.round(144 * pct / 100), 6);
-          c.fillStyle = 'rgba(255, 255, 255, 0.48)';
-          c.fillRect(8, 18, Math.round(144 * pct / 100), 2);
-          // 顶部清晰高对比战术读数（断电待机 ⏻ OFF / 低电 ⚡ / 循环 ∞ / 就绪 READY / 进度百分比与队列数）
-          c.font = 'bold 12px monospace';
-          c.fillStyle = (paused || lowPower) && !ready ? '#ffe0a8' : '#effaff';
-          c.textBaseline = 'top';
-          c.textAlign = 'left';
-          const leftTxt = ready ? 'READY' : e.poweredOff ? `⏻ OFF ${pct}%` : onHold ? `⏸ HOLD ${pct}%` : paused ? `⏻ OFF ${pct}%` : `${lowPower ? '⚡ ' : ''}${loop ? `∞ ${pct}%` : `${pct}%`}`;
-          c.fillText(leftTxt, 8, 3);
-          if (count > 1) {
-            c.textAlign = 'right';
-            c.fillStyle = accent;
-            c.fillText(`×${count}`, 152, 3);
-          }
-          rec.prodBarTex.needsUpdate = true;
-        }
-        const barShown = e.hp < e.maxHp - 0.5 || ren.game?.selection?.has(e.id);
-        // 战车工厂屋顶含全息载具投影，进度条抬高至投影上方留出纯净间隙
-        const baseLift = e.type === 'factory' ? 1.24 : 0.46;
-        rec.prodBar.visible = true;
-        rec.prodBar.position.set(0, rec.topY + baseLift + (barShown ? 0.28 : 0), 0);
-      } else if (rec.prodBar) {
-        rec.prodBar.visible = false;
-      }
-    }
+    // PR #37+V85 生产中己方/友军/观战建筑 3D 顶置全息进度浮条
+    syncBuildingProdBar(ren, w, e, rec);
     // 建筑生产车间工业活态火花与排气（V201: 断电/低电/暂挂停火，且贴合 groundY 高地）
     if (e.kind === 'building' && e.queue?.length > 0 && !bldOffline && !e.prodPaused && dt > 0 && (rec.prodFxT = (rec.prodFxT ?? 0.3) - dt) <= 0) {
       rec.prodFxT = 0.28 + Math.random() * 0.24;
@@ -1017,132 +845,9 @@ export function syncEntities(ren) {
         });
       }
     }
-    // 光学迷彩：狙击手半透明；幻影坦克整体变身（静止伪装成一棵树，开火现形）
-    if (e.kind === 'unit' && (e.type === 'sniper' || e.type === 'mirage')) {
-      const cloaked = !(e.cloak > 0);
-      if (cloaked !== rec.cloaked) {
-        rec.cloaked = cloaked;
-        if (e.type === 'mirage' && ud.tankGroup && ud.treeGroup) {
-          ud.treeGroup.visible = cloaked;
-          ud.tankGroup.visible = !cloaked;
-        } else {
-          rec.group.traverse(m => {
-            if (!m.isMesh) return;
-            if (cloaked) {
-              if (m.userData._o === undefined) { m.userData._o = m.material.opacity; m.userData._t = m.material.transparent; }
-              m.material.transparent = true;
-              m.material.opacity = 0.38;
-            } else if (m.userData._o !== undefined) {
-              m.material.opacity = m.userData._o;
-              m.material.transparent = m.userData._t;
-              m.userData._o = undefined;
-            }
-          });
-        }
-      }
-      // PR #40 + V247 友方/观战潜伏光学隐形识别环（安全隐身=青蓝慢旋；遭敌方卫星扫描或近距反隐识破=猩红急脉冲 + 左上翼雷达告警眼）
-      const canSeeStealth = !!(w.spectating || w.replaying || w.allied(w.localSide, e.side));
-      const exposed = canSeeStealth && isFriendlyStealthExposed(w, e);
-      const showStealth = canSeeStealth && (cloaked || exposed);
-      if (showStealth) {
-        if (!rec.stealthRing) {
-          const sg = new THREE.Group();
-          const rad = rec.r * 1.16;
-          const mat = new THREE.MeshBasicMaterial({
-            color: 0x62f4ff, transparent: true, opacity: 0.54,
-            side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
-          });
-          for (let k = 0; k < 3; k++) {
-            const arc = new THREE.Mesh(new THREE.RingGeometry(rad - 0.065, rad, 12, 1, (k * Math.PI * 2) / 3, Math.PI * 0.44), mat);
-            arc.rotation.x = -Math.PI / 2;
-            arc.renderOrder = 6;
-            sg.add(arc);
-          }
-          sg.userData.mat = mat;
-          rec.stealthRing = sg;
-          ren.scene.add(sg);
-        }
-        rec.stealthRing.visible = true;
-        rec.stealthRing.position.set(e.x, groundY + 0.058, e.y);
-        rec.stealthRing.rotation.y = ren.animTime * (exposed ? 2.25 : 0.85) + e.id;
-        rec.stealthRing.userData.mat.color.setHex(exposed ? 0xff4438 : 0x62f4ff);
-        rec.stealthRing.userData.mat.opacity = exposed
-          ? (0.64 + 0.34 * (0.5 + 0.5 * Math.sin(ren.animTime * 9.0 + e.id)))
-          : (0.36 + 0.22 * (0.5 + 0.5 * Math.sin(ren.animTime * 3.4 + e.id)));
-        // V247 隐身被敌方反隐识破：左上翼弹出纯矢量猩红雷达告警眼徽章（与右侧姿态徽章完全对称零撞车）
-        if (exposed && typeof document !== 'undefined') {
-          if (!rec.exposedIcon) {
-            const tex = ren._getExposedEyeTex();
-            const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
-            sp.scale.set(0.56, 0.56, 1);
-            sp.renderOrder = 24;
-            rec.group.add(sp);
-            rec.exposedIcon = sp;
-          }
-          const bob = Math.sin(ren.animTime * 7.2 + e.id) * 0.04;
-          rec.exposedIcon.visible = true;
-          // 始终锁定于单位血条屏幕左翼（逆旋转抵消载具/步兵自身转向，杜绝随朝向偏移至脚下）
-          const ceL = ren.cam3?.matrixWorld?.elements;
-          const offL = -Math.max(0.76, rec.r * 0.94);
-          const wxL = (ceL ? ceL[0] : 1) * offL, wzL = (ceL ? ceL[2] : 0) * offL;
-          const ryL = rec.group.rotation.y || 0;
-          const cosL = Math.cos(ryL), sinL = Math.sin(ryL);
-          rec.exposedIcon.position.set(wxL * cosL - wzL * sinL, rec.topY + 0.58 + bob, wxL * sinL + wzL * cosL);
-          rec.exposedIcon.material.opacity = 0.82 + 0.18 * Math.sin(ren.animTime * 10.0 + e.id);
-        } else if (rec.exposedIcon) {
-          rec.exposedIcon.visible = false;
-        }
-      } else {
-        if (rec.stealthRing) rec.stealthRing.visible = false;
-        if (rec.exposedIcon) rec.exposedIcon.visible = false;
-      }
-    }
-    // PR #43 集火目标 3D 猩红四翼战术锁敌准星框（选中部队右键指定打击目标时立即高亮锁定）
-    const isFocusTarget = focusTargets.has(e.id) && w.hostile(w.localSide, e.side);
-    if (isFocusTarget) {
-      if (!rec.targetLock) {
-        const tg = new THREE.Group();
-        const bigUnit = ['apoc', 'titan', 'kirov', 'carrier', 'mcv'].includes(e.type);
-        const rad = e.kind === 'building'
-          ? Math.max(e.w || 2, e.h || 2) * 0.76
-          : Math.max(rec.r * 1.38, bigUnit ? 1.38 : 0.94);
-        const arcMat = new THREE.MeshBasicMaterial({
-          color: 0xff3f36, transparent: true, opacity: 0.88,
-          side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
-        });
-        const tickMat = new THREE.MeshBasicMaterial({
-          color: 0xffa668, transparent: true, opacity: 0.92,
-          side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
-        });
-        for (let k = 0; k < 4; k++) {
-          const a0 = k * (Math.PI / 2);
-          const arc = new THREE.Mesh(new THREE.RingGeometry(rad - 0.085, rad, 10, 1, a0 + 0.18, Math.PI / 2 - 0.36), arcMat);
-          arc.rotation.x = -Math.PI / 2;
-          arc.renderOrder = 10;
-          tg.add(arc);
-          const tick = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.068), tickMat);
-          tick.rotation.x = -Math.PI / 2;
-          tick.rotation.z = -a0;
-          tick.position.set(Math.cos(a0) * (rad + 0.05), 0.004, Math.sin(a0) * (rad + 0.05));
-          tick.renderOrder = 10;
-          tg.add(tick);
-        }
-        tg.userData = { arcMat, tickMat };
-        rec.targetLock = tg;
-        ren.scene.add(tg);
-      }
-      rec.targetLock.visible = true;
-      const lockY = (e.kind === 'unit' && UNITS[e.type]?.fly) ? Math.max(groundY + 0.12, gy - 0.08) : (groundY + 0.072);
-      rec.targetLock.position.set(e.x, lockY, e.y);
-      rec.targetLock.rotation.y = -ren.animTime * 1.25;
-      const pulse = 0.5 + 0.5 * Math.sin(ren.animTime * 8.5);
-      const lockSc = 0.97 + pulse * 0.075;
-      rec.targetLock.scale.set(lockSc, 1, lockSc);
-      rec.targetLock.userData.arcMat.opacity = 0.72 + pulse * 0.26;
-      rec.targetLock.userData.tickMat.opacity = 0.76 + pulse * 0.24;
-    } else if (rec.targetLock) {
-      rec.targetLock.visible = false;
-    }
+    // 光学迷彩与识破眼 + 集火四翼锁敌准星框
+    syncEntityStealthOverlay(ren, w, e, rec, ud, groundY);
+    syncEntityFocusTargetLock(ren, w, e, rec, focusTargets, groundY, gy);
     // 磁暴/EMP 瘫痪：单位与防御塔僵直冒电火花 + 随机小电弧缠绕（V201: 贴合高地 groundY）
     if (e.stun > 0) {
       if ((rec.stunT = (rec.stunT ?? 0) - dt) <= 0) {
@@ -1158,38 +863,8 @@ export function syncEntities(ren) {
         ren.spawnStunArc(e.x, e.y, groundY + 0.25);
       }
     }
-    // PR #33 踩雷断履减速状态视觉反馈：受损履带持续冒焦黑变速箱浓烟 + 橙色摩擦火花 + 脚下琥珀减速警戒环
-    if (e.kind === 'unit' && e.cripple > 0) {
-      if (!rec.crippleRing) {
-        const cr = new THREE.Mesh(
-          new THREE.RingGeometry(rec.r * 0.92, rec.r * 1.06, 6),
-          new THREE.MeshBasicMaterial({ color: 0xff8c2b, transparent: true, opacity: 0.72, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
-        );
-        cr.rotation.x = -Math.PI / 2;
-        cr.renderOrder = 6;
-        rec.crippleRing = cr;
-        ren.scene.add(cr);
-      }
-      rec.crippleRing.visible = true;
-      rec.crippleRing.position.set(e.x, groundY + 0.062, e.y);
-      rec.crippleRing.rotation.z = ren.animTime * 2.4;
-      rec.crippleRing.material.opacity = 0.45 + 0.35 * Math.sin(ren.animTime * 11);
-      if (dt > 0 && (rec.cripT = (rec.cripT ?? 0) - dt) <= 0) {
-        rec.cripT = 0.14;
-        ren.particles?.spawn?.({
-          layer: 'smoke', x: e.x + (Math.random() - 0.5) * 0.4, y: groundY + 0.22, z: e.y + (Math.random() - 0.5) * 0.4,
-          vx: (Math.random() - 0.5) * 0.5, vy: 0.75 + Math.random() * 0.4, vz: (Math.random() - 0.5) * 0.5,
-          life: 0.55, size: 0.16, sizeEnd: 0.46, col0: 0x3b3530, col1: 0x1a1816, alpha: 0.52,
-        });
-        ren.particles?.spawn?.({
-          layer: 'spark', x: e.x + (Math.random() - 0.5) * 0.45, y: groundY + 0.18, z: e.y + (Math.random() - 0.5) * 0.45,
-          vx: (Math.random() - 0.5) * 1.8, vy: 1.0 + Math.random() * 1.1, vz: (Math.random() - 0.5) * 1.8,
-          life: 0.26, size: 0.11, sizeEnd: 0.02, col0: 0xffe490, col1: 0xff5a18, alpha: 0.95, grav: -8.2,
-        });
-      }
-    } else if (rec.crippleRing) {
-      rec.crippleRing.visible = false;
-    }
+    // PR #33 踩雷断履减速状态视觉反馈
+    syncEntityCrippleOverlay(ren, e, rec, dt, groundY);
     // L2 统一驱动 3D 地面光环/建筑指示器（受同屏视觉预算器管辖，零重复几何体分配）
     const entitySpecs = indicatorFrame.specsByEntity.get(e.id) || null;
     syncEntityGroundIndicators(ren, rec, e, dt, groundY, entitySpecs);
@@ -1208,143 +883,3 @@ export function syncEntities(ren) {
     ren.meshMap.delete(id);
   }
 }
-
-// PR #46 异步 GLB 资产加载完成后，热替换已上屏的程序化占位实体并刷新对应建造卡片 3D 肖像
-export function upgradeLoadedGlbEntities(ren) {
-  if (!ren.world || !ren.meshMap) return 0;
-  let upgraded = 0;
-  let batchedUpgraded = false;
-  for (const [id, rec] of [...ren.meshMap.entries()]) {
-    const e = ren.world.entities.get(id);
-    if (!e || rec.group?.userData?.glbAsset) continue;
-    const cat = e.kind === 'unit' ? 'units' : 'buildings';
-    if (!hasLoadedModel(cat, e.type)) continue;
-    if (rec.batch) batchedUpgraded = true;
-    ren.livingActors?.unbindEntity(id);
-    ren.disposeEntity(rec);
-    ren.meshMap.delete(id);
-    upgraded++;
-  }
-  if (batchedUpgraded && ren.unitBatches) {
-    // Only reset UnitBatches when an actually batched unit type received a GLB;
-    // also evict remaining batched records so they re-bind cleanly on the next frame instead of turning invisible.
-    for (const [id, rec] of [...ren.meshMap.entries()]) {
-      if (!rec.batch) continue;
-      ren.livingActors?.unbindEntity(id);
-      ren.disposeEntity(rec);
-      ren.meshMap.delete(id);
-    }
-    ren.unitBatches.reset();
-  }
-  if (ren.iconCache?.size) {
-    for (const key of [...ren.iconCache.keys()]) {
-      const item = key.split(':')[1];
-      if (hasLoadedModel('units', item) || hasLoadedModel('buildings', item)) {
-        ren.iconCache.delete(key);
-      }
-    }
-  }
-  return upgraded;
-}
-
-export function disposeModel(ren, model, sharedMaterials = null) {
-  const sharedGeos = new Set();
-  if (ren.headlightGeo) sharedGeos.add(ren.headlightGeo);
-  if (ren.searchlightGeo) sharedGeos.add(ren.searchlightGeo);
-  const sharedTexs = new Set();
-  for (const t of [ren.contactTex, ren.reticleTex, ren.scorchTex, ren.moltenTex, ren.trackTex, ren.headlightTex, ren.radarSweepTex, ren.hitGlowTex]) {
-    if (t) sharedTexs.add(t);
-  }
-  disposeObject3D(model, {
-    sharedMaterials,
-    sharedGeometries: sharedGeos,
-    sharedTextures: sharedTexs,
-    isSharedTexture: isHeroSharedTexture,
-  });
-}
-
-export function createBuildFx(ren, e, rec) {
-  const color = PAINT_HEX[rec.paint] ?? 0x47f4ff;
-  const h = Math.max(0.8, rec.topY * 1.06);
-  const group = new THREE.Group();
-  group.position.set(e.x, 0, e.y);
-  const boxGeo = new THREE.BoxGeometry(e.w * 0.96, h, e.h * 0.96);
-  const cageGeo = new THREE.EdgesGeometry(boxGeo);
-  boxGeo.dispose();
-  const cage = new THREE.LineSegments(
-    cageGeo,
-    new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false }),
-  );
-  cage.position.y = h * 0.5;
-  cage.renderOrder = 8;
-  const scan = new THREE.Mesh(
-    new THREE.PlaneGeometry(e.w * 0.98, e.h * 0.98),
-    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.36, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
-  );
-  scan.rotation.x = -Math.PI / 2;
-  scan.position.y = 0.06;
-  scan.renderOrder = 8;
-  group.add(cage, scan);
-  return { group, cage, scan };
-}
-
-export function disposeBuildFx(ren, rec) {
-  if (!rec.buildFx) return;
-  const { group, cage, scan } = rec.buildFx;
-  ren.scene.remove(group);
-  cage.geometry.dispose();
-  cage.material.dispose();
-  scan.geometry.dispose();
-  scan.material.dispose();
-  rec.buildFx = null;
-}
-
-export function disposeEntity(ren, rec) {
-  ren.disposeBuildFx(rec);
-  if (rec.mineBeam) {
-    rec.group.remove(rec.mineBeam);
-    ren.disposeModel(rec.mineBeam);
-    rec.mineBeam = null;
-  }
-  if (rec.chute) {
-    rec.group.remove(rec.chute);
-    ren.disposeModel(rec.chute);
-    rec.chute = null;
-  }
-  if (rec.podMesh) {
-    rec.group.remove(rec.podMesh);
-    ren.disposeModel(rec.podMesh);
-    rec.podMesh = null;
-  }
-  if (rec.orePile) {
-    rec.group.remove(rec.orePile);
-    rec.orePileMat?.dispose?.();
-    rec.orePile = null;
-    rec.orePileMat = null;
-  }
-  ren.scene.remove(rec.group);
-  ren.disposeModel(rec.group, rec.batch?.materials);
-  disposeEntityOverlays(ren, rec);
-}
-
-
-export function flashEntity(ren, rec, intensity, side) {
-  rec.flashed = intensity > 0;
-  rec.group.traverse(m => {
-    if (!m.isMesh || !m.material || !m.material.emissive) return;
-    if (m.userData._emi === undefined) {
-      if (rec.batch) m.material = m.material.clone();
-      m.userData._emi = m.material.emissive.getHex();
-      m.userData._emiI = m.material.emissiveIntensity ?? 1;
-    }
-    if (intensity > 0) {
-      m.material.emissive.setHex(side === 'iron' ? 0xd9183b : side === 'enemy' ? 0xff9877 : 0x8cdbff);
-      m.material.emissiveIntensity = intensity;
-    } else {
-      m.material.emissive.setHex(m.userData._emi);
-      m.material.emissiveIntensity = m.userData._emiI;
-    }
-  });
-}
-
-// ---------- 3D 定向弹体（带炽热火箭尾焰锥/等离子辉光晕，导弹与炮弹层次分明） ----------
