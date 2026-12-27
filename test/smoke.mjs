@@ -1041,11 +1041,11 @@ check('阵营门：玩家无法生产空天航母、AI 无法生产浮空炮艇'
   // 30.13 P1-6/P2-10 静态链路守卫：免刷新重开 + F1 手册接线不被误删
   const { readFileSync } = await import('node:fs');
   const mainJs = readFileSync('src/main.js', 'utf8');
-  const uiJs = readFileSync('src/render/ui.js', 'utf8');
-  const inputJs = readFileSync('src/render/input.js', 'utf8');
+  const uiBindingsJs = readFileSync('src/render/hudBindings.js', 'utf8');
+  const hotkeyJs = readFileSync('src/render/hotkeyRouter.js', 'utf8');
   const html = readFileSync('index.html', 'utf8');
-  check('P1-6再来一局保留配置（免刷新重开链路）', mainJs.includes('__restartGame') && uiJs.includes('__restartGame'));
-  check('P2-10游戏内帮助面板（F1手册接线）', html.includes('helpPanel') && inputJs.includes('helpPanel'));
+  check('P1-6再来一局保留配置（免刷新重开链路）', mainJs.includes('__restartGame') && uiBindingsJs.includes('__restartGame'));
+  check('P2-10游戏内帮助面板（F1手册接线）', html.includes('helpPanel') && hotkeyJs.includes('helpPanel'));
 }
 
 // —— 阶段31：轮43 矩阵扫荡回归（已抵达挂机 / 残部指示 / 歼灭自动索敌） ——

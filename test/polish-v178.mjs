@@ -16,8 +16,8 @@ test('V178: resolveMinimapCoordBeacon 精确校验地图边界坐标并在 #batt
   assert.equal(resolveMinimapCoordBeacon(w, { x: w.w + 5, y: 10 }), null);
   assert.equal(resolveMinimapCoordBeacon(w, null), null);
 
-  const uiSrc = fs.readFileSync('src/render/ui.js', 'utf8');
-  assert.ok(uiSrc.includes('this.el.battleTicker.onmouseover') && uiSrc.includes('this.el.swTimers.onmouseover') && uiSrc.includes('this.el.alertStrip.onmouseover'));
+  const bindSrc = fs.readFileSync('src/render/hudBindings.js', 'utf8');
+  assert.ok(bindSrc.includes('ui.el.battleTicker.onmouseover') && bindSrc.includes('ui.el.swTimers.onmouseover') && bindSrc.includes('ui.el.alertStrip.onmouseover'));
 });
 
 test('V178: Field Manual 同步 V175–V178 全特性且 EN 零中文残留', () => {

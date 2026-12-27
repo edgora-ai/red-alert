@@ -4,9 +4,10 @@ import { helpManualHtml } from '../src/i18nCatalog.js';
 
 // 1. ProdStrip right-click passes buildingId for exact-building cancel
 {
-  const uiSrc = fs.readFileSync(new URL('../src/render/ui.js', import.meta.url), 'utf8');
-  assert.match(uiSrc, /btn\.dataset\.id\s*\?\s*Number\(btn\.dataset\.id\)\s*:\s*null/, 'prodStrip right-click extracts exact buildingId');
-  assert.match(uiSrc, /data-holdfire-ids="\$\{combatUnits\.map/, 'multi-selection squad header includes Hold-Fire toggle button');
+  const bindSrc = fs.readFileSync(new URL('../src/render/hudBindings.js', import.meta.url), 'utf8');
+  const panelSrc = fs.readFileSync(new URL('../src/render/hudPanels.js', import.meta.url), 'utf8');
+  assert.match(bindSrc, /btn\.dataset\.id\s*\?\s*Number\(btn\.dataset\.id\)\s*:\s*null/, 'prodStrip right-click extracts exact buildingId');
+  assert.match(panelSrc, /data-holdfire-ids="\$\{combatUnits\.map/, 'multi-selection squad header includes Hold-Fire toggle button');
 }
 
 // 2. EN/ZH Field Manual synced with V139-V142 & zero CJK leaks in EN

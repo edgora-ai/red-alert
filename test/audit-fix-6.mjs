@@ -24,14 +24,16 @@ test('Wave 6: KEYBIND_PRESETS.classic has zero overlap with RESERVED_KEYS & norm
 
 test('Wave 6: UI constructor binds this.camera, Boss EMP issues power:"emp", dock smoke/reverse avoid synthetic keys & alertBanner stacks cleanly', () => {
   const uiSrc = fs.readFileSync(new URL('../src/render/ui.js', import.meta.url), 'utf8');
+  const bindSrc = fs.readFileSync(new URL('../src/render/hudBindings.js', import.meta.url), 'utf8');
+  const panelSrc = fs.readFileSync(new URL('../src/render/hudPanels.js', import.meta.url), 'utf8');
   assert.ok(uiSrc.includes('this.camera = input?.cam ?? renderer?.cam ?? null;'), 'UI constructor binds this.camera');
-  assert.ok(uiSrc.includes("power: 'emp'"), 'Boss bar quick EMP uses command field power: "emp"');
-  assert.ok(!uiSrc.includes("powerId: 'emp'"), 'broken powerId: "emp" removed');
-  assert.ok(uiSrc.includes("'hero_ally'"), 'Boss bar Allied portrait uses valid hero_ally key');
-  assert.ok(!uiSrc.includes("'hero_allied'"), 'broken hero_allied portrait key removed');
-  assert.ok(uiSrc.includes('this.input?._clearSuperTarget?.()'), 'aimBanner cancel clears input.superTarget');
-  assert.ok(!uiSrc.includes("this.input.onKey({ key: 'u' }, true)"), 'dock reverse no longer dispatches synthetic key u');
-  assert.ok(!uiSrc.includes("this.input.onKey({ key: 'z' }, true)"), 'dock smoke no longer dispatches synthetic key z');
+  assert.ok(panelSrc.includes("power: 'emp'"), 'Boss bar quick EMP uses command field power: "emp"');
+  assert.ok(!panelSrc.includes("powerId: 'emp'") && !bindSrc.includes("powerId: 'emp'"), 'broken powerId: "emp" removed');
+  assert.ok(panelSrc.includes("'hero_ally'"), 'Boss bar Allied portrait uses valid hero_ally key');
+  assert.ok(!panelSrc.includes("'hero_allied'"), 'broken hero_allied portrait key removed');
+  assert.ok(bindSrc.includes('ui.input?._clearSuperTarget?.()'), 'aimBanner cancel clears input.superTarget');
+  assert.ok(!bindSrc.includes("ui.input.onKey({ key: 'u' }, true)"), 'dock reverse no longer dispatches synthetic key u');
+  assert.ok(!bindSrc.includes("ui.input.onKey({ key: 'z' }, true)"), 'dock smoke no longer dispatches synthetic key z');
 
   // layoutTopCenterHud stacks #alertBanner below #bossBar without overlapping
   const mkNode = (h, extra = {}) => ({ hidden: false, offsetHeight: h, style: {}, ...extra });

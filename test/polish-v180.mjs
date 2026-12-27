@@ -19,7 +19,8 @@ test('V180: collectWoundedUnitIds 精准筛选 <=50% 血量己方单位，排除
   const ids = collectWoundedUnitIds(w, new Set([yard.id, tOk.id, tHurt.id, foeHurt.id]), 0.5);
   assert.deepEqual(ids, [tHurt.id]);
 
-  // 确认 ui.js 接线了 data-retreat-wounded 与建筑微操格右键 repairBuilding
-  const src = fs.readFileSync('src/render/ui.js', 'utf8');
-  assert.ok(src.includes('data-retreat-wounded="1"') && src.includes("ent.kind === 'building'") && src.includes("type: 'repairBuilding'"));
+  // 确认 hudPanels / hudBindings 接线了 data-retreat-wounded 与建筑微操格右键 repairBuilding
+  const panelSrc = fs.readFileSync('src/render/hudPanels.js', 'utf8');
+  const bindSrc = fs.readFileSync('src/render/hudBindings.js', 'utf8');
+  assert.ok(panelSrc.includes('data-retreat-wounded="1"') && bindSrc.includes("ent.kind === 'building'") && bindSrc.includes("type: 'repairBuilding'"));
 });

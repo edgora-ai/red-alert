@@ -37,6 +37,6 @@ test('V173: collectProductionQueues 精确输出实时有效剩余造时 etaSec�
 });
 
 test('V173: #prodStrip 接线悬停 3D hoverHudIds 金色建筑定位环', () => {
-  const src = fs.readFileSync('src/render/ui.js', 'utf8');
-  assert.ok(src.includes('this.el.prodStrip.onmouseover') && src.includes('this.game.hoverHudIds = new Set([id])'));
+  const src = fs.readFileSync('src/render/hudBindings.js', 'utf8');
+  assert.ok(src.includes('ui.el.prodStrip.onmouseover') && src.includes('ui.game.hoverHudIds = new Set([id])'));
 });
