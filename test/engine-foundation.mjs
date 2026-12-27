@@ -11,6 +11,12 @@ import {
   SharedIndicatorGeoPool,
   applyVisualBudget,
   renderStructuredManualHtml,
+  createCommandRegistry,
+  createSystemPipeline,
+  createEventBus,
+  createHudPanelRegistry,
+  validateContract,
+  assertContract,
 } from '../src/engine/simCore.js';
 
 // 1) CapabilityRegistry running an unrelated Sci-Fi RTS schema
@@ -153,4 +159,108 @@ assert.ok(manualHtml.includes('data-help-tab="core"'));
 assert.ok(manualHtml.includes('data-help-pane="eco"'));
 assert.ok(manualHtml.includes('<kbd>A</kbd>'));
 
-console.log('engine-foundation: ALL PASS (L1/L2 engine validated on independent Sci-Fi RTS schema)');
+// 7) CommandRegistry + Middleware (deterministic command routing for Dune RTS)
+const cmdLog = [];
+const duneCmds = createCommandRegistry({
+  deploy_thumper: (w, side, cmd) => {
+    w.thumpers.push({ side, x: cmd.x, y: cmd.y });
+    return true;
+  },
+  call_carryall: (w, side, cmd) => {
+    w.carryalls.push({ side, unitId: cmd.unitId });
+    return 'dispatched';
+  },
+});
+const unsubMw = duneCmds.use((w, side, cmd, next) => {
+  cmdLog.push(`${side}:${cmd.type}`);
+  return next();
+});
+const duneWorld = {
+  thumpers: [],
+  carryalls: [],
+  entities: mockEntities,
+  sideIds: ['atreides', 'harkonnen'],
+  sides: { atreides: { teamSide: 'atreides' }, harkonnen: { teamSide: 'harkonnen' } },
+  w: 64,
+  h: 64,
+  tick() {},
+  issueCommand(side, cmd) { return duneCmds.dispatch(this, side, cmd); },
+  addUnit() {},
+  addBuilding() {},
+  killEntity() {},
+  teamOf(s) { return s; },
+  allied(a, b) { return a === b; },
+  hostile(a, b) { return a !== b; },
+  defOf() { return {}; },
+};
+const r1 = duneWorld.issueCommand('atreides', { type: 'deploy_thumper', x: 18, y: 24 });
+assert.equal(r1.handled, true);
+assert.equal(duneWorld.thumpers.length, 1);
+assert.deepEqual(cmdLog, ['atreides:deploy_thumper']);
+const rUnknown = duneWorld.issueCommand('atreides', { type: 'nonexistent' });
+assert.equal(rUnknown.handled, false);
+unsubMw();
+duneWorld.issueCommand('harkonnen', { type: 'call_carryall', unitId: 1 });
+assert.equal(cmdLog.length, 1, 'unsubscribed middleware no longer fires');
+assert.equal(duneWorld.carryalls.length, 1);
+
+// 8) SystemPipeline (phased ordering, toggle, deterministic injected clock profiling)
+const trace = [];
+let fakeClockMs = 0;
+const simPipe = createSystemPipeline({ phases: ['pre', 'sim', 'post'] });
+simPipe.registerMany([
+  { id: 'worm_sensor', phase: 'post', order: 20, run: () => { fakeClockMs += 0.5; trace.push('post:worm'); } },
+  { id: 'spice_harvest', phase: 'sim', order: 10, run: () => { fakeClockMs += 1.2; trace.push('sim:harvest'); } },
+  { id: 'spatial_grid', phase: 'pre', order: 5, run: () => { fakeClockMs += 0.3; trace.push('pre:spatial'); } },
+  { id: 'sandstorm', phase: 'sim', order: 30, run: () => { fakeClockMs += 0.8; trace.push('sim:storm'); } },
+]);
+simPipe.runAll(duneWorld, { clock: () => fakeClockMs });
+assert.deepEqual(trace, ['pre:spatial', 'sim:harvest', 'sim:storm', 'post:worm']);
+const stats = simPipe.getStats();
+assert.equal(stats.spice_harvest.runs, 1);
+assert.ok(Math.abs(stats.spice_harvest.totalMs - 1.2) < 1e-6);
+simPipe.setEnabled('sandstorm', false);
+trace.length = 0;
+simPipe.runAll(duneWorld);
+assert.deepEqual(trace, ['pre:spatial', 'sim:harvest', 'post:worm']);
+
+// 9) EventBus (pub/sub, once, wildcard, bounded history)
+const bus = createEventBus({ maxHistory: 3 });
+const heard = [];
+const offKill = bus.on('unit:killed', p => heard.push(`kill:${p.id}`));
+bus.once('worm:emerged', p => heard.push(`worm:${p.x}`));
+bus.on('*', (_p, meta) => heard.push(`any:${meta.topic}`));
+bus.emit('unit:killed', { id: 1 });
+bus.emit('worm:emerged', { x: 42 });
+bus.emit('worm:emerged', { x: 99 });
+bus.emit('spice:bloom', { x: 10 });
+assert.deepEqual(heard, [
+  'kill:1', 'any:unit:killed',
+  'worm:42', 'any:worm:emerged',
+  'any:worm:emerged',
+  'any:spice:bloom',
+]);
+assert.equal(bus.getHistory().length, 3, 'bounded history keeps latest 3 events');
+offKill();
+assert.equal(bus.listenerCount('unit:killed'), 0);
+
+// 10) HudPanelRegistry (ordered panel lifecycle + cadence throttling)
+const hudLog = [];
+const hudReg = createHudPanelRegistry([
+  { id: 'alerts', order: 20, cadence: 2, update: () => hudLog.push('alerts'), refreshLanguage: () => hudLog.push('lang:alerts') },
+  { id: 'resources', order: 10, cadence: 1, mount: () => hudLog.push('mount:res'), update: () => hudLog.push('res') },
+]);
+hudReg.mountAll({});
+hudReg.updateAll({}, 0);
+hudReg.updateAll({}, 1);
+hudReg.updateAll({}, 2);
+hudReg.refreshAllLanguages({});
+assert.deepEqual(hudLog, ['mount:res', 'res', 'alerts', 'res', 'res', 'alerts', 'lang:alerts']);
+
+// 11) Formal Engine Contracts validation
+assert.equal(assertContract(duneWorld, 'SimWorld'), true);
+const badRes = validateContract({ entities: [] }, 'SimWorld');
+assert.equal(badRes.ok, false);
+assert.ok(badRes.missingMethods.includes('tick'));
+
+console.log('engine-foundation: ALL PASS (L1/L2 engine + 5 system interfaces validated on independent Sci-Fi RTS schema)');

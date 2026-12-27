@@ -1,5 +1,5 @@
 // L1/L2 Reusable RTS Engine Core — Unified Barrel
-// Exposes deterministic simulation primitives + game-agnostic framework registries.
+// Exposes deterministic simulation primitives + game-agnostic framework registries & contracts.
 // Zero game-specific entity names.
 
 export { rebuildSpatialIndex, forEachInRadius } from '../sim/spatial.js';
@@ -50,3 +50,24 @@ export {
   renderStructuredManualHtml,
   bindManualTabs,
 } from './manualRenderer.js';
+export {
+  CommandRegistry,
+  createCommandRegistry,
+} from './commandBus.js';
+export {
+  SystemPipeline,
+  createSystemPipeline,
+} from './systemPipeline.js';
+export {
+  EventBus,
+  createEventBus,
+} from './eventBus.js';
+export {
+  HudPanelRegistry,
+  createHudPanelRegistry,
+} from './hudController.js';
+export {
+  ENGINE_CONTRACTS,
+  validateContract,
+  assertContract,
+} from './contracts.js';
