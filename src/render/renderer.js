@@ -535,6 +535,29 @@ export function computeHeroUltReadySpec(w, e) {
   };
 }
 
+// V297: 驻军城市战术堡垒（bunker_civ）防穿雾 3D 射界警戒圈与堡垒基座菱环（友军电青 / 敌军猩红威胁圈，一眼避开敌军火力堡垒）
+export function computeGarrisonFortressSpec(w, e) {
+  if (!w || !e || e.dead || e.kind !== 'building' || e.type !== 'bunker_civ') return null;
+  if (e.side === 'neutral' || !(e.garrison?.length > 0)) return null;
+  if (!visibleToPlayer(w, e)) return null;
+  let maxRng = 5.5;
+  for (const g of e.garrison) {
+    const r = WEAPONS[g.weapon]?.range || 0;
+    if (r > maxRng) maxRng = r;
+  }
+  const bonus = BUILDINGS.bunker_civ?.garrisonRangeBonus ?? TERRAIN_RULES.garrison?.rangeBonus ?? 2.2;
+  const isHostile = !!(w.hostile?.(w.localSide, e.side) && !w.spectating && !w.replaying);
+  const isRed = isHostile || ((w.spectating || w.replaying) && w.sides?.[e.side]?.faction === 'enemy');
+  return {
+    hostile: isHostile,
+    colorHex: isRed ? 0xff503c : 0x4af2ff,
+    baseHex: isRed ? 0xff9a44 : 0x86f8ff,
+    radius: +(maxRng + bonus).toFixed(2),
+    occupants: e.garrison.length,
+    cap: BUILDINGS.bunker_civ?.garrisonCap || 6,
+  };
+}
+
 // V256: 战斗破甲易伤（Armor Shred ×1-3 熔裂碎弧，满 3 层猩红爆闪提示可引爆破甲）与步兵火力压制（Suppressed 琥珀压制弧）3D 参数解算
 export function computeDebuffVisualSpec(e) {
   if (!e || e.dead || e.kind !== 'unit') return null;
@@ -2211,6 +2234,7 @@ export class Renderer {
           if (rec.powerWarnBeacon) rec.powerWarnBeacon.visible = false;
           if (rec.repairScanHalo) rec.repairScanHalo.visible = false;
           if (rec.fuelHazardRing) rec.fuelHazardRing.visible = false;
+          if (rec.bunkerOverwatch) rec.bunkerOverwatch.visible = false;
           if (rec.overclockAura) rec.overclockAura.visible = false;
           if (rec.heroUltCrest) rec.heroUltCrest.visible = false;
           if (rec.stealthRing) rec.stealthRing.visible = false;
@@ -3587,6 +3611,45 @@ export class Renderer {
         } else if (rec.fuelHazardRing) {
           rec.fuelHazardRing.visible = false;
         }
+        // V297 驻军城市战术堡垒 3D 射界警戒圈与基座堡垒菱环（共享几何体零显存泄漏）
+        const bkSpec = computeGarrisonFortressSpec(w, e);
+        if (bkSpec) {
+          if (!rec.bunkerOverwatch) {
+            const bGeos = this._getBunkerOverwatchGeos();
+            const bg = new THREE.Group();
+            const rimMat = new THREE.MeshBasicMaterial({
+              color: bkSpec.colorHex, transparent: true, opacity: 0.48,
+              side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+            });
+            const rim = new THREE.Mesh(bGeos.rim, rimMat);
+            rim.rotation.x = -Math.PI / 2;
+            rim.renderOrder = 8;
+            const baseMat = new THREE.MeshBasicMaterial({
+              color: bkSpec.baseHex, transparent: true, opacity: 0.72,
+              side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+            });
+            const base = new THREE.Mesh(bGeos.base, baseMat);
+            base.rotation.x = -Math.PI / 2;
+            base.renderOrder = 10;
+            bg.add(rim, base);
+            bg.userData = { rim, base, rimMat, baseMat };
+            rec.bunkerOverwatch = bg;
+            this.scene.add(bg);
+          }
+          const bu = rec.bunkerOverwatch.userData;
+          const pulse = 0.5 + 0.5 * Math.sin(this.animTime * (bkSpec.hostile ? 5.8 : 3.2) + e.id);
+          rec.bunkerOverwatch.visible = true;
+          rec.bunkerOverwatch.position.set(e.x, groundY + 0.06, e.y);
+          bu.rim.scale.setScalar(bkSpec.radius);
+          bu.rimMat.color.setHex(bkSpec.colorHex);
+          bu.rimMat.opacity = (bkSpec.hostile ? 0.34 : 0.22) + pulse * (bkSpec.hostile ? 0.32 : 0.16);
+          bu.base.scale.setScalar(1.75 + pulse * 0.08);
+          bu.base.rotation.z = this.animTime * 0.5;
+          bu.baseMat.color.setHex(bkSpec.baseHex);
+          bu.baseMat.opacity = 0.48 + pulse * 0.30;
+        } else if (rec.bunkerOverwatch) {
+          rec.bunkerOverwatch.visible = false;
+        }
       }
       // M5 空降演出：伞兵/补给增援自高空张伞缓降，落地收伞
       if (e.kind === 'unit' && e.drop > 0) {
@@ -4533,6 +4596,10 @@ export class Renderer {
     if (rec.fuelHazardRing) {
       this.scene.remove(rec.fuelHazardRing);
       this.disposeModel(rec.fuelHazardRing);
+    }
+    if (rec.bunkerOverwatch) {
+      this.scene.remove(rec.bunkerOverwatch);
+      this.disposeModel(rec.bunkerOverwatch);
     }
     if (rec.overclockAura) {
       this.scene.remove(rec.overclockAura);
@@ -7708,6 +7775,17 @@ export class Renderer {
       this._heroUltGeos = { outer, inner };
     }
     return this._heroUltGeos;
+  }
+
+  _getBunkerOverwatchGeos() {
+    if (!this._bunkerOverwatchGeos) {
+      const rim = new THREE.RingGeometry(0.965, 1.0, 48);
+      const base = new THREE.RingGeometry(0.86, 1.0, 4);
+      rim.userData.shared = true;
+      base.userData.shared = true;
+      this._bunkerOverwatchGeos = { rim, base };
+    }
+    return this._bunkerOverwatchGeos;
   }
 
   _getDebuffRingGeos() {
