@@ -105,6 +105,8 @@ export class World {
     this.craters = [];                      // V81 弹坑战术掩体列表（重炮/空袭/超武爆炸留存，供步兵伏入减伤抗压）
     this.timeline = [];                     // PR #34 战后复盘时间轴采样（每 10s 记录各队现役军力/采矿/击毁价值）
     this.buildLog = [];                     // V121 科技攀升与建造时序里程碑日志（战后双方 Build Order 复盘对比）
+    this.combatLog = [];                    // Agent Arena V2 确定性战报事件环形队列（按迷雾严格过滤）
+    this._deadPos = new Map();              // 阵亡目标最后坐标缓存（供 attack 目标刚爆时自动降级 attackmove）
     initPowers(this);
     initMines(this);
     initRewards(this);
@@ -115,6 +117,12 @@ export class World {
     this.pipeline = createWorldTickPipeline();
     this.bus = createEventBus({ maxHistory: 64 });
     this.queries = createSimQueries(this);
+  }
+
+  recordCombatEvent(ev) {
+    if (!ev) return;
+    this.combatLog.push({ tick: this.tickCount, ...ev });
+    if (this.combatLog.length > 48) this.combatLog.splice(0, this.combatLog.length - 48);
   }
 
   // V121: 记录战局科技攀升与核心设施建造里程碑（每阵营每类仅记首次，最多 48 条，100% 确定性）
@@ -207,7 +215,8 @@ export class World {
       if (alt) { x = alt.x + 0.5; y = alt.y + 0.5; }
     }
     const heavyHpMul = (!def.fly && def.armor === 'heavy') ? (this.subFaction?.[side]?.heavyHpMul || 1) : 1;
-    const baseHp = Math.round(def.hp * heavyHpMul);
+    const harvPvpMul = (this.multiHuman && def.harvester) ? 1.35 : 1;
+    const baseHp = Math.round(def.hp * heavyHpMul * harvPvpMul);
     const u = {
       id: this.nextId++, side, kind: 'unit', type, x, y,
       hp: baseHp, maxHp: baseHp, dir: -Math.PI / 2,
@@ -244,10 +253,12 @@ export class World {
 
   addBuilding(side, type, tx, ty) {
     const def = BUILDINGS[type];
+    const pvpHpMul = (this.multiHuman && !def.neutral) ? (def.defense ? 1.55 : 1.45) : 1;
+    const maxHp = Math.round(def.hp * pvpHpMul);
     const b = {
       id: this.nextId++, side, kind: 'building', type, tx, ty, w: def.w, h: def.h,
       x: tx + def.w / 2, y: ty + def.h / 2,
-      hp: def.hp, maxHp: def.hp, sight: def.sight, weapon: def.weapon,
+      hp: maxHp, maxHp, sight: def.sight, weapon: def.weapon,
       queue: [], progress: 0, rally: null, cooldown: 0, scanCd: 0, flash: 0,
     };
     this.entities.set(b.id, b);
@@ -278,8 +289,10 @@ export class World {
     const prevLevel = u.level;
     while (u.level < VET.thresholds.length && u.xp >= VET.thresholds[u.level]) {
       u.level++;
-      u.dmgMul = 1 + u.level * VET.dmgPerLevel;
-      const bonus = u.maxHp * VET.hpPerLevel;
+      u.dmgMul = 1 + u.level * (this.multiHuman ? 0.12 : VET.dmgPerLevel);
+      const bonus = this.multiHuman
+        ? Math.round((UNITS[u.type]?.hp || u.maxHp) * 0.12)
+        : (u.maxHp * VET.hpPerLevel);
       u.maxHp += bonus;
       u.hp += bonus;
       u.flash = 10; // 晋升瞬间模型闪白（渲染层复用受击闪白，更长的窗口）
@@ -444,6 +457,22 @@ export class World {
     }
     // 战报与经验（V203: 支持指挥官支援技能代理对象 { side, dead: false, id: -1 }，Boss 被 EMP 打断击杀亦正常计入击杀/赏金/成就）
     if (e.kind === 'unit') this.stats[e.side].lost++;
+    this._deadPos.set(e.id, { x: e.x, y: e.y, tick: this.tickCount });
+    if (this._deadPos.size > 160) {
+      const oldest = this._deadPos.keys().next().value;
+      if (oldest !== undefined) this._deadPos.delete(oldest);
+    }
+    this.recordCombatEvent({
+      kind: 'kill',
+      killerSide: killer?.side || null,
+      victimSide: e.side,
+      victimKind: e.kind,
+      victimType: e.type,
+      victimId: e.id,
+      x: Math.round(e.x * 10) / 10,
+      y: Math.round(e.y * 10) / 10,
+      cost: this.defOf(e)?.cost || 0,
+    });
     if (killer && !killer.dead && this.hostile(killer.side, e.side)) {
       this.stats[killer.side].kills++;
       this.stats[killer.side].killsValue += this.defOf(e).cost || 0; // 击毁价值：战果质量维度
@@ -506,7 +535,7 @@ export class World {
   canPlace(side, btype, tx, ty, buildings = null) { return prod.canPlace(this, side, btype, tx, ty, buildings); }
   inBuildRange(side, btype, tx, ty, buildings = null) { return prod.inBuildRange(this, side, btype, tx, ty, buildings); }
   unitsInFootprint(tx, ty, w, h) { return prod.unitsInFootprint(this, tx, ty, w, h); }
-  cmdPlaceNearBase(side) { return prod.cmdPlaceNearBase(this, side); }
+  cmdPlaceNearBase(side, zone = 'auto') { return prod.cmdPlaceNearBase(this, side, zone); }
   defaultRally(building) { return prod.defaultRally(this, building); }
   cmdPlace(side, tx, ty) { return prod.cmdPlace(this, side, tx, ty); }
   cmdCancelPlace(side) { return prod.cmdCancelPlace(this, side); }
@@ -515,7 +544,7 @@ export class World {
   cmdToggleHoldProd(side, ids) { return prod.cmdToggleHoldProd(this, side, ids); }
   cmdShedPower(side) { return prod.cmdShedPower(this, side); }
   cmdRepairBuilding(side, id) { return prod.cmdRepairBuilding(this, side, id); }
-  cmdRepairAll(side) { return prod.cmdRepairAll(this, side); }
+  cmdRepairAll(side, forceOn = false) { return prod.cmdRepairAll(this, side, forceOn); }
   refundQueuedProduction(side, building) { return prod.refundQueuedProduction(this, side, building); }
   cmdSell(side, id) { return prod.cmdSell(this, side, id); }
   cmdSellMany(side, ids) { return prod.cmdSellMany(this, side, ids); }
@@ -830,11 +859,19 @@ export class World {
     const alive = new Set(), teams = new Set();
     for (const entity of this.entities.values()) {
       if (entity.dead || !this.sides[entity.side]) continue;
+      if (entity.kind === 'building' && BUILDINGS[entity.type]?.neutral) continue;
       alive.add(entity.side);
       teams.add(this.teamOf(entity.side));
     }
     for (const side of this.sideIds) {
-      if (!alive.has(side)) this.eliminated.add(side);
+      if (!alive.has(side)) {
+        this.eliminated.add(side);
+        for (const b of this.entities.values()) {
+          if (!b.dead && b.kind === 'building' && b.side === side && BUILDINGS[b.type]?.neutral) {
+            b.side = 'neutral';
+          }
+        }
+      }
     }
     const scored = this.teams.find(team => this.rift?.score[team] >= RIFT.goal);
     if (scored || teams.size <= 1) {

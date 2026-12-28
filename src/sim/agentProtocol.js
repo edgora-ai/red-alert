@@ -261,10 +261,11 @@ export function observeWorldForSide(world, side, opts = {}) {
         const progressPct = need > 0 ? Math.min(100, Math.round(((e.progress || 0) / need) * 100)) : 0;
         if (isCommandHub(e) && hubX == null) { hubX = e.x; hubY = e.y; }
         if (isRefinery(e)) refineryCount++;
-        if (def?.super || e.type === 'super') hasSuperBuilding = true;
-        baseSumX += e.x;
-        baseSumY += e.y;
-        baseCount++;
+        if (!def?.neutral) {
+          baseSumX += e.x;
+          baseSumY += e.y;
+          baseCount++;
+        }
         myBuildings.push({
           id: e.id,
           type: e.type,
@@ -281,7 +282,8 @@ export function observeWorldForSide(world, side, opts = {}) {
           progressPct,
           poweredOff: !!e.poweredOff,
           prodPaused: !!e.prodPaused,
-          repairing: !!e.repairing,
+          repairing: !!e.repairSelf,
+          stunSec: e.stun > 0 ? round1(e.stun / TICK_RATE) : undefined,
           rally: e.rally ? { x: round1(e.rally.x), y: round1(e.rally.y) } : null,
         });
       } else if (e.kind === 'unit') {
@@ -301,15 +303,19 @@ export function observeWorldForSide(world, side, opts = {}) {
           maxHp: Math.round(e.maxHp),
           x: round1(e.x),
           y: round1(e.y),
-          order: e.order || 'idle',
+          order: e.order?.type || (typeof e.order === 'string' ? e.order : 'idle'),
           idle: isIdle,
-          targetId: e.target ?? null,
-          vet: e.vet || 0,
+          targetId: e.targetId ?? e.target ?? null,
+          vet: e.level || 0,
           fly: !!def?.fly,
           inf: !!def?.inf,
           harvester: harv,
           load: harv ? Math.round(e.load || 0) : undefined,
           deployed: e.deployed ? true : undefined,
+          shield: e.maxShield > 0 ? Math.round(e.shield || 0) : undefined,
+          ironCurtainSec: e.ironCurtain > 0 ? round1(e.ironCurtain / TICK_RATE) : undefined,
+          stunSec: e.stun > 0 ? round1(e.stun / TICK_RATE) : undefined,
+          overclockSec: e.overclock > 0 ? round1(e.overclock / TICK_RATE) : undefined,
         });
       }
       continue;
@@ -317,6 +323,12 @@ export function observeWorldForSide(world, side, opts = {}) {
 
     if (e.side === 'neutral' && e.kind === 'building') {
       const def = BUILDINGS[e.type];
+      const bonus = e.type === 'derrick' ? '+$500 instant & +$75/5s (capture with engineer)'
+        : e.type === 'uplink' ? '-20% power CD & +10% unit speed (capture with engineer)'
+        : e.type === 'hospital' ? 'Global infantry auto-heal (capture with engineer)'
+        : e.type === 'outpost' ? '+$100/5s passive income (capture with engineer)'
+        : e.type === 'bunker_civ' ? 'Garrison up to 6 infantry (+2.2 range, -35% dmg taken)'
+        : undefined;
       landmarks.push({
         id: e.id,
         type: e.type,
@@ -324,8 +336,9 @@ export function observeWorldForSide(world, side, opts = {}) {
         x: round1(e.x),
         y: round1(e.y),
         owner: 'neutral',
-        capturable: !!def?.capturable,
+        capturable: !!def?.capturable || ['derrick', 'uplink', 'hospital', 'outpost'].includes(e.type),
         garrisonable: !!def?.garrisonCap,
+        bonus,
       });
       continue;
     }
@@ -371,6 +384,9 @@ export function observeWorldForSide(world, side, opts = {}) {
           fly: !!def?.fly,
           inf: !!def?.inf,
           harvester: isHarvester(e),
+          vet: e.level || 0,
+          ironCurtainSec: e.ironCurtain > 0 ? round1(e.ironCurtain / TICK_RATE) : undefined,
+          stunSec: e.stun > 0 ? round1(e.stun / TICK_RATE) : undefined,
         });
       }
     }
@@ -433,11 +449,80 @@ export function observeWorldForSide(world, side, opts = {}) {
       name: p.name,
       ready: chk.ok,
       cdSec: round1(cdTicks / TICK_RATE),
+      missing: chk.missing || null,
+      reason: chk.ok ? null : chk.reason,
       radius: p.radius || 0,
     };
   });
 
+  // Group own units by type with spatial centroid & health summary for fast tactical reads
+  const clusterMap = new Map();
+  for (const u of myUnits) {
+    let c = clusterMap.get(u.type);
+    if (!c) {
+      c = { type: u.type, count: 0, idle: 0, sumX: 0, sumY: 0, sumHpPct: 0, ids: [] };
+      clusterMap.set(u.type, c);
+    }
+    c.count++;
+    if (u.idle) c.idle++;
+    c.sumX += u.x;
+    c.sumY += u.y;
+    c.sumHpPct += u.maxHp > 0 ? (u.hp / u.maxHp) : 1;
+    c.ids.push(u.id);
+  }
+  const myUnitClusters = [...clusterMap.values()].map(c => ({
+    type: c.type,
+    count: c.count,
+    idle: c.idle,
+    avgPos: [round1(c.sumX / c.count), round1(c.sumY / c.count)],
+    avgHpPct: Math.round((c.sumHpPct / c.count) * 100),
+    ids: c.ids,
+  }));
+
+  // Strictly Fog-of-War-filtered recent combat/power events
+  const recentEvents = [];
+  for (const ev of (world.combatLog || []).slice(-24)) {
+    const involvesMe = ev.killerSide === side || ev.victimSide === side || ev.side === side;
+    let visible = useFull || involvesMe;
+    if (!visible && Number.isFinite(ev.x) && Number.isFinite(ev.y)) {
+      const tx = Math.floor(ev.x), ty = Math.floor(ev.y);
+      visible = world.inBounds(tx, ty) && visionGrid[world.idx(tx, ty)] >= 2;
+    }
+    if (!visible) continue;
+    recentEvents.push({
+      timeSec: round1(ev.tick / TICK_RATE),
+      kind: ev.kind,
+      ...(ev.kind === 'kill'
+        ? {
+          killerSide: ev.killerSide,
+          victimSide: ev.victimSide,
+          victimType: ev.victimType,
+          victimKind: ev.victimKind,
+          pos: [ev.x, ev.y],
+        }
+        : {
+          side: ev.side,
+          power: ev.power,
+          pos: [ev.x, ev.y],
+          intercepted: ev.intercepted || undefined,
+        }),
+    });
+  }
+
+  const rw = world.rewardsBySide?.[side];
+  const rewards = rw ? {
+    surgePct: Math.round(rw.surge || 0),
+    surgeReady: (rw.surge || 0) >= 100,
+    pendingChoice: rw.pendingChoice
+      ? {
+        title: rw.pendingChoice.title,
+        options: (rw.pendingChoice.options || []).map(o => ({ id: o.id, name: o.name, desc: o.desc })),
+      }
+      : null,
+  } : undefined;
+
   const superCdTicks = world.superCd?.[side] || 0;
+  hasSuperBuilding = !!world.upgrades?.[side]?.owned?.has('super');
   const pwr = world.power[side] || { supply: 0, demand: 0, low: false };
   const stats = world.stats[side] || {};
 
@@ -516,6 +601,7 @@ export function observeWorldForSide(world, side, opts = {}) {
     },
     myBuildings,
     myUnits,
+    myUnitClusters,
     visibleEnemies: {
       totalVisible: enemyBuildings.length + enemyUnits.length,
       buildings: enemyBuildings.slice(0, maxVisibleEnemies),
@@ -525,6 +611,8 @@ export function observeWorldForSide(world, side, opts = {}) {
     landmarks,
     bridges,
     rift,
+    rewards,
+    recentEvents: recentEvents.slice(-12),
     recentAlerts,
     stats: {
       kills: stats.kills || 0,
@@ -539,10 +627,19 @@ export function resolveAgentUnitIds(world, side, idsOrSelector, opts = {}) {
   const { fraction = 1, limit = null } = opts;
   let picked = [];
   if (Array.isArray(idsOrSelector)) {
-    for (const raw of idsOrSelector) {
-      const id = Number(raw);
-      const e = world.entities.get(id);
-      if (e && !e.dead && e.kind === 'unit' && e.side === side) picked.push(e.id);
+    const allStrings = idsOrSelector.length > 0 && idsOrSelector.every(v => typeof v === 'string');
+    if (allStrings) {
+      const wanted = new Set(idsOrSelector.map(s => String(s).toLowerCase()));
+      for (const e of world.entities.values()) {
+        if (e.dead || e.kind !== 'unit' || e.side !== side) continue;
+        if (wanted.has(e.type)) picked.push(e.id);
+      }
+    } else {
+      for (const raw of idsOrSelector) {
+        const id = Number(raw);
+        const e = world.entities.get(id);
+        if (e && !e.dead && e.kind === 'unit' && e.side === side) picked.push(e.id);
+      }
     }
   } else {
     const sel = String(idsOrSelector || 'combat').toLowerCase();
@@ -672,6 +769,38 @@ export function normalizeAgentAction(world, side, rawAction) {
     else if (rawAction.count != null) cmd.n = Math.max(1, Math.min(5, Math.floor(Number(rawAction.count) || 1)));
   }
 
+  if (mappedType === 'cancelProduce') {
+    const bId = rawAction.buildingId ?? rawAction.id ?? null;
+    if (bId != null) cmd.buildingId = Number(bId);
+    let item = String(rawAction.item || '').trim();
+    if (!item && cmd.buildingId != null) {
+      const b = world.entities.get(cmd.buildingId);
+      if (b && b.side === side && b.queue?.length) item = b.queue[b.queue.length - 1];
+    }
+    if (!item) return { error: 'cancelProduce requires "item" or a "buildingId" with active queue' };
+    cmd.item = item;
+  }
+
+  if (mappedType === 'sell' || mappedType === 'repairBuilding') {
+    if (cmd.id == null && rawAction.buildingId != null) cmd.id = Number(rawAction.buildingId);
+    if (!cmd.ids && !Number.isInteger(Number(cmd.id))) {
+      return { error: `${mappedType} requires integer "id" (or "buildingId")` };
+    }
+    if (cmd.id != null) cmd.id = Number(cmd.id);
+  }
+
+  if (mappedType === 'rally') {
+    if (cmd.id == null && rawAction.buildingId != null) cmd.id = Number(rawAction.buildingId);
+    if (cmd.id == null) {
+      const prodB = world.buildingsOf(side).find(b => BUILDINGS[b.type]?.produces?.length && !isCommandHub(b));
+      if (prodB) cmd.id = prodB.id;
+    }
+    if (!Number.isInteger(Number(cmd.id))) {
+      return { error: 'rally requires integer "id" (or "buildingId") of a barracks/factory and numeric x, y' };
+    }
+    cmd.id = Number(cmd.id);
+  }
+
   if (mappedType === 'build') {
     cmd.tx = Math.floor(Number(rawAction.tx));
     cmd.ty = Math.floor(Number(rawAction.ty));
@@ -720,9 +849,31 @@ export function normalizeAgentAction(world, side, rawAction) {
     }
   }
 
+  if (mappedType === 'repairAll') {
+    cmd.forceOn = rawAction.forceOn !== false;
+  }
+
+  if (mappedType === 'placeNearBase') {
+    if (['auto', 'front', 'back', 'ore', 'spread'].includes(rawAction.zone)) {
+      cmd.zone = rawAction.zone;
+    }
+  }
+
   if (['attack', 'capture', 'hijack', 'fieldRepair', 'garrison', 'embark', 'escort', 'turretFocus'].includes(mappedType)) {
     cmd.targetId = Number(rawAction.targetId ?? rawAction.target);
     if (!Number.isInteger(cmd.targetId)) return { error: `${mappedType} requires integer targetId` };
+    // Graceful fallback: if attack target just died right before command arrived, attack-move to its last position!
+    if (mappedType === 'attack') {
+      const target = world.entities.get(cmd.targetId);
+      if (!target || target.dead) {
+        const deadPos = world._deadPos?.get(cmd.targetId);
+        const fx = Number.isFinite(Number(rawAction.x)) ? Number(rawAction.x) : deadPos?.x;
+        const fy = Number.isFinite(Number(rawAction.y)) ? Number(rawAction.y) : deadPos?.y;
+        if (Number.isFinite(fx) && Number.isFinite(fy)) {
+          return { cmd: { type: 'attackmove', ids: cmd.ids, x: fx, y: fy } };
+        }
+      }
+    }
   }
 
   return { cmd };
@@ -779,11 +930,20 @@ export function executeAgentActions(world, side, actions = []) {
       results.push({ index: i, type: raw?.type || 'unknown', ok: false, reason: norm.error });
       continue;
     }
-    const res = world.issueCommand(side, norm.cmd);
+    let execCmd = norm.cmd;
+    let res = world.issueCommand(side, execCmd);
+    // Graceful fallback: if retreatRepair rejected healthy units, reverse-retreat them toward own base!
+    if (res === false && execCmd.type === 'retreatRepair' && execCmd.ids?.length) {
+      const ownB = world.buildingsOf(side).find(b => isCommandHub(b)) || world.buildingsOf(side)[0];
+      if (ownB) {
+        execCmd = { type: 'reverse', ids: execCmd.ids, x: ownB.x, y: ownB.y };
+        res = world.issueCommand(side, execCmd);
+      }
+    }
     const ok = res !== false;
     if (ok) {
-      appliedCommands.push(norm.cmd);
-      results.push({ index: i, type: norm.cmd.type, ok: true, brief: formatActionBrief(norm.cmd) });
+      appliedCommands.push(execCmd);
+      results.push({ index: i, type: execCmd.type, ok: true, brief: formatActionBrief(execCmd) });
     } else {
       let reason = 'Command rejected by simulation state';
       if (norm.cmd.type === 'produce') {

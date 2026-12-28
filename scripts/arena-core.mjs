@@ -82,9 +82,20 @@ export function decideDemoBotActions(obs, mem = {}) {
     if (b.type === 'factory' && b.queue?.length >= 2) factoryBusy = true;
   }
 
+  // Trigger Tactical Surge & 10/25-kill Tactical Choices when available!
+  if (obs.rewards?.surgeReady) {
+    actions.push({ type: 'surge' });
+    reasons.push('Activating Tactical Surge Overdrive!');
+  }
+  if (obs.rewards?.pendingChoice?.options?.length) {
+    const opt = obs.rewards.pendingChoice.options[0];
+    actions.push({ type: 'pickChoice', id: opt.id });
+    reasons.push(`Claiming reinforcement: ${opt.name}`);
+  }
+
   // 1. Place any completed building right away
   if (obs.pendingPlacement) {
-    actions.push({ type: 'placeNearBase' });
+    actions.push({ type: 'placeNearBase', zone: 'auto' });
     reasons.push(`Deploying ready ${obs.pendingPlacement}`);
   }
 
@@ -406,10 +417,29 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     }
   }
 
+  function computeEffectiveSpeed(room, nowMs) {
+    if (!room.autoPace) return room.speed;
+    const extAgents = room.seatMeta.filter(s => s.controller === 'agent' && s.joined && !s.demoBot);
+    if (!extAgents.length) return room.speed;
+    const w = room.match.world;
+    let anyThinking = false;
+    for (const s of extAgents) {
+      if (w.eliminated?.has(s.side)) continue;
+      const idleMs = nowMs - (s.lastActWallMs || room.startedAtMs || nowMs);
+      // Between 3.5s and 22s since last action => LLM is actively reasoning; ease into gentle 0.15x slow-mo
+      if (idleMs > 3500 && idleMs < 22000) {
+        anyThinking = true;
+        break;
+      }
+    }
+    return anyThinking ? Math.min(room.speed, 0.15) : room.speed;
+  }
+
   function startLoop(room) {
     stopLoop(room);
     if (room.stepMode || room.status !== 'running') return;
     room.lastStepMs = Date.now();
+    room.startedAtMs = room.startedAtMs || room.lastStepMs;
     room.tickAccum = 0;
     room.loopTimer = setInterval(() => {
       if (room.status !== 'running') {
@@ -419,8 +449,10 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       const now = Date.now();
       const dtSec = Math.min(0.25, Math.max(0, (now - room.lastStepMs) / 1000));
       room.lastStepMs = now;
+      const effSpeed = computeEffectiveSpeed(room, now);
+      room.effectiveSpeed = effSpeed;
       if (!room.paused && !room.match.world.winner) {
-        room.tickAccum += dtSec * TICK_RATE * room.speed;
+        room.tickAccum += dtSec * TICK_RATE * effSpeed;
         const n = Math.min(12, Math.floor(room.tickAccum));
         if (n > 0) {
           room.tickAccum -= n;
@@ -516,6 +548,8 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       status: 'waiting',
       paused: false,
       speed,
+      effectiveSpeed: speed,
+      autoPace: opts.autoPace !== false,
       stepMode,
       config: { seed, map, modeKey, fund, limit, seats: simSeats },
       match: builtMatch,
@@ -668,6 +702,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       room.pendingBundleCmds.push(entry);
     }
     seat.lastActionTick = tick;
+    seat.lastActWallMs = Date.now();
     seat.actionCount += exec.appliedCount;
 
     if (thought || exec.summary) {

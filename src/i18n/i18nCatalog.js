@@ -547,6 +547,7 @@ export const EN_TEXT_MAP = {
   '⚡ 电磁脉冲已引爆': '⚡ EMP Blast detonated',
   '⚠ 我方部队遭到敌方电磁脉冲瘫痪！': '⚠ Warning: Allied forces stunned by enemy EMP!',
   '该区域地形受阻，无法空降': 'Drop zone obstructed — cannot paradrop here',
+  '⚠ 敌方基地防空禁区：不可在敌主基地 12 格内直接空降': '⚠ Enemy AA perimeter: cannot paradrop within 12 tiles of hostile Construction Yard',
   '⚠ 侦测到敌方伞兵空降！': '⚠ Warning: Hostile paratroopers dropping!',
   '✈ 双机超音速精导空袭已切入航线！': '✈ Supersonic Airstrike inbound on target corridor!',
   '⚠ 警告：侦测到敌方超音速精导空袭俯冲！': '⚠ Warning: Hostile supersonic airstrike incoming!',

@@ -213,7 +213,7 @@ export function unitsInFootprint(world, tx, ty, w, h) {
   return out;
 }
 
-export function cmdPlaceNearBase(world, side) {
+export function cmdPlaceNearBase(world, side, zone = 'auto') {
   const item = world.sides[side].placing;
   if (!item || world.winner) return false;
   const buildings = world.buildingsOf(side);
@@ -221,6 +221,9 @@ export function cmdPlaceNearBase(world, side) {
   const def = BUILDINGS[item];
   const isRefinery = !!def?.refinery;
   const isDefense = !!def?.defense;
+  const effZone = ['front', 'back', 'ore', 'spread'].includes(zone)
+    ? zone
+    : (isRefinery ? 'ore' : isDefense ? 'front' : 'back');
   // V94: 多基地（自然分矿）时，新精炼厂自动落户矿厂最少且富矿最多的分矿建造厂旁！
   let yard = yards[0] || buildings[0];
   if (isRefinery && yards.length > 1) {
@@ -241,8 +244,8 @@ export function cmdPlaceNearBase(world, side) {
     }
   }
   if (!yard) return false;
-  const oreHint = isRefinery ? findNearestOre(world, yard.x, yard.y) : null;
-  const foe = isDefense ? (world.opponents(side, 'building')[0] || { x: world.w * 0.5, y: world.h * 0.5 }) : null;
+  const oreHint = (effZone === 'ore' || isRefinery) ? findNearestOre(world, yard.x, yard.y) : null;
+  const foe = world.opponents(side, 'building')[0] || { x: world.w - yard.x, y: world.h - yard.y };
   let fdx = 0, fdy = 0;
   if (foe) {
     const len = Math.hypot(foe.x - yard.x, foe.y - yard.y) || 1;
@@ -259,21 +262,29 @@ export function cmdPlaceNearBase(world, side) {
         if (!world.canPlace(side, item, tx, ty, buildings)) continue;
         const cx = tx + def.w * 0.5, cy = ty + def.h * 0.5;
         let score = r * 2.2;
-        if (oreHint) {
+        if (effZone === 'ore' && oreHint) {
           score += Math.hypot(cx - (oreHint.x + 0.5), cy - (oreHint.y + 0.5)) * 3.0;
-        } else if (isDefense && foe) {
-          // 防御塔优先面向敌军方向（前出 4~9 格），绝不躲在建造厂身后
+        } else if (effZone === 'front' && foe) {
+          // 防御塔与前哨面向敌军方向前出，绝不缩在工厂或主基地身后
           const rx = cx - yard.x, ry = cy - yard.y;
           const rLen = Math.hypot(rx, ry) || 1;
           const forward = (rx * fdx + ry * fdy) / rLen; // -1..+1
-          score += (1 - forward) * 14 + Math.abs(r - 6) * 1.4;
-        } else if (item === 'power' || item === 'npower' || item === 'radar') {
-          // 能源/科技建筑略偏向后翼，给前线与兵营/重工留通道
-          if (foe) {
-            const rx = cx - yard.x, ry = cy - yard.y;
-            const rLen = Math.hypot(rx, ry) || 1;
-            score += ((rx * fdx + ry * fdy) / rLen) * 2.0;
-          }
+          score += (1 - forward) * 16 + Math.abs(r - 6) * 1.4;
+        } else if (effZone === 'back' && foe) {
+          // 电厂/重工/雷达/兵营退居后翼受保护区，绝不顶在防御塔前面送死
+          const rx = cx - yard.x, ry = cy - yard.y;
+          const rLen = Math.hypot(rx, ry) || 1;
+          const forward = (rx * fdx + ry * fdy) / rLen;
+          score += (1 + forward) * 8.5;
+        }
+        // 反扎堆 AOE 护盾：防御塔之间、或防御塔与电厂之间尽量拉开 >= 3.8 格，避免一发炮击一锅端
+        for (const other of buildings) {
+          const d = Math.hypot(cx - other.x, cy - other.y);
+          const otherDef = BUILDINGS[other.type];
+          const needSpread = effZone === 'spread' || (isDefense && (otherDef?.defense || (otherDef?.power || 0) > 0))
+            || ((def.power || 0) > 0 && otherDef?.defense);
+          if (needSpread && d < 4.2) score += (4.2 - d) * 11;
+          else if (d < 2.8) score += (2.8 - d) * 3.5;
         }
         // 避开兵营/战车工厂集结点与出兵口，防止 [L] 一键落基把坦克卡死在门前
         for (const ral of rallies) {
@@ -282,7 +293,7 @@ export function cmdPlaceNearBase(world, side) {
         if (score < bestScore) { bestScore = score; best = { tx, ty }; }
       }
     }
-    if (best && r >= (isDefense ? 8 : isRefinery ? 10 : 5)) break;
+    if (best && r >= (effZone === 'front' || effZone === 'spread' ? 9 : effZone === 'ore' ? 10 : 6)) break;
   }
   return best ? world.cmdPlace(side, best.tx, best.ty) : false;
 }
@@ -550,11 +561,12 @@ export function cmdRepairBuilding(world, side, id) {
 }
 
 // V117: 全基地受损建筑一键同步抢修（未全开则全部开启，已全开则统一切关）
-export function cmdRepairAll(world, side) {
+export function cmdRepairAll(world, side, forceOn = false) {
   const damaged = world.buildingsOf(side).filter(b => !b.dead && b.hp < b.maxHp - 0.5);
   if (!damaged.length) return false;
   const needStart = damaged.filter(b => !b.repairSelf);
-  const turnOn = needStart.length > 0;
+  if (forceOn && !needStart.length) return true; // 已全部在抢修中，绝不误关！
+  const turnOn = forceOn ? true : needStart.length > 0;
   for (const b of damaged) b.repairSelf = turnOn;
   const anchor = damaged[0];
   if (side === world.humanSide) {
