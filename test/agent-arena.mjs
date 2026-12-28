@@ -1,0 +1,470 @@
+// Automated Test Suite for Red Alert Agent Arena (Protocol, Fog-of-War, REST API, WebSocket Sync, Streamable HTTP MCP & Stdio MCP)
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import net from 'node:net';
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { GAME_MODES } from '../src/config.js';
+import { createMatch } from '../src/sim/match.js';
+import { computeWorldHash } from '../src/sim/lockstep.js';
+import {
+  getAgentCatalog,
+  observeWorldForSide,
+  executeAgentActions,
+} from '../src/sim/agentProtocol.js';
+import { createAgentArenaServer } from '../scripts/agent-server.mjs';
+import { buildArenaPresetSeats } from '../scripts/arena-core.mjs';
+
+function makeDuelSeats() {
+  return buildArenaPresetSeats('agent_vs_agent').map(s => ({
+    role: s.role, difficulty: s.difficulty, faction: s.faction, team: s.team, color: s.color, spawn: 0,
+  }));
+}
+
+// Minimal RFC 6455 Node test WebSocket client (zero npm deps)
+function connectTestWs(port, path = '/ws/arena') {
+  return new Promise((resolve, reject) => {
+    const sock = net.createConnection({ host: '127.0.0.1', port });
+    const key = crypto.randomBytes(16).toString('base64');
+    let handshakeDone = false;
+    let buf = Buffer.alloc(0);
+    const msgs = [];
+    const waiters = [];
+
+    const flushWaiters = () => {
+      for (let i = waiters.length - 1; i >= 0; i--) {
+        const w = waiters[i];
+        const idx = msgs.findIndex(w.pred);
+        if (idx >= 0) {
+          waiters.splice(i, 1);
+          const [hit] = msgs.splice(idx, 1);
+          clearTimeout(w.timer);
+          w.resolve(hit);
+        }
+      }
+    };
+
+    const sendText = obj => {
+      const payload = Buffer.from(JSON.stringify(obj), 'utf8');
+      const mask = crypto.randomBytes(4);
+      const len = payload.length;
+      let header;
+      if (len < 126) {
+        header = Buffer.from([0x81, 0x80 | len]);
+      } else {
+        header = Buffer.alloc(4);
+        header[0] = 0x81;
+        header[1] = 0x80 | 126;
+        header.writeUInt16BE(len, 2);
+      }
+      const masked = Buffer.from(payload);
+      for (let i = 0; i < masked.length; i++) masked[i] ^= mask[i & 3];
+      sock.write(Buffer.concat([header, mask, masked]));
+    };
+
+    sock.on('connect', () => {
+      sock.write(
+        `GET ${path} HTTP/1.1\r\n`
+        + `Host: 127.0.0.1:${port}\r\n`
+        + `Upgrade: websocket\r\n`
+        + `Connection: Upgrade\r\n`
+        + `Sec-WebSocket-Key: ${key}\r\n`
+        + `Sec-WebSocket-Version: 13\r\n\r\n`,
+      );
+    });
+
+    sock.on('data', chunk => {
+      buf = Buffer.concat([buf, chunk]);
+      if (!handshakeDone) {
+        const end = buf.indexOf('\r\n\r\n');
+        if (end < 0) return;
+        const head = buf.subarray(0, end).toString('utf8');
+        if (!head.includes('101')) return reject(new Error('WS upgrade failed: ' + head));
+        buf = buf.subarray(end + 4);
+        handshakeDone = true;
+        resolve({
+          send: sendText,
+          waitFor(pred, timeoutMs = 4000) {
+            const idx = msgs.findIndex(pred);
+            if (idx >= 0) return Promise.resolve(msgs.splice(idx, 1)[0]);
+            return new Promise((res, rej) => {
+              const timer = setTimeout(() => rej(new Error('WS waitFor timeout')), timeoutMs);
+              waiters.push({ pred, resolve: res, timer });
+            });
+          },
+          close() { sock.destroy(); },
+        });
+      }
+      while (buf.length >= 2) {
+        const opcode = buf[0] & 0x0f;
+        let payloadLen = buf[1] & 0x7f;
+        let offset = 2;
+        if (payloadLen === 126) {
+          if (buf.length < 4) return;
+          payloadLen = buf.readUInt16BE(2);
+          offset = 4;
+        } else if (payloadLen === 127) {
+          if (buf.length < 10) return;
+          payloadLen = Number(buf.readBigUInt64BE(2));
+          offset = 10;
+        }
+        if (buf.length < offset + payloadLen) return;
+        const payload = buf.subarray(offset, offset + payloadLen);
+        buf = buf.subarray(offset + payloadLen);
+        if (opcode === 0x1) {
+          try {
+            msgs.push(JSON.parse(payload.toString('utf8')));
+            flushWaiters();
+          } catch { /* ignore */ }
+        }
+      }
+    });
+    sock.on('error', reject);
+  });
+}
+
+test('ARENA-1: Spectator flag & Fog-of-War purity (zero hidden enemy or stealth leaks)', () => {
+  const seats = makeDuelSeats();
+  const mSpec = createMatch({ seed: 424242, map: 'standard', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const mPlay = createMatch({ seed: 424242, map: 'standard', mode: GAME_MODES.classic, seats, allowMultiHuman: true, localSide: 'player' });
+
+  assert.equal(mSpec.world.spectating, true);
+  assert.equal(mSpec.world.humanSide, null);
+  assert.equal(mSpec.commanders.length, 0);
+  assert.equal(mPlay.world.spectating, false);
+  assert.equal(mPlay.world.humanSide, 'player');
+  assert.equal(computeWorldHash(mSpec.world), computeWorldHash(mPlay.world));
+
+  const w = mSpec.world;
+  const obsFog = observeWorldForSide(w, 'player');
+  assert.equal(obsFog.side, 'player');
+  assert.equal(obsFog.faction, 'allied');
+  assert.equal(obsFog.visibleEnemies.totalVisible, 0, 'Hidden enemies across map must NOT leak through Fog of War');
+  assert.ok(obsFog.myBuildings.length >= 1);
+  assert.ok(obsFog.oreClusters.length >= 1);
+  assert.ok(obsFog.capabilities.buildableBuildings.some(b => b.id === 'power'));
+
+  // Find a tile inside player's live sight radius that is > 3.5 tiles from every player entity (outside cloak.near=2.6)
+  const yard = w.buildingsOf('player')[0];
+  const grid = w.getObserverVisionGrid('player');
+  const ownEntities = [...w.entities.values()].filter(e => !e.dead && e.side === 'player');
+  let stealthPos = null;
+  for (let dy = -8; dy <= 8 && !stealthPos; dy++) {
+    for (let dx = -8; dx <= 8 && !stealthPos; dx++) {
+      const tx = Math.floor(yard.x) + dx;
+      const ty = Math.floor(yard.y) + dy;
+      if (!w.inBounds(tx, ty) || grid[w.idx(tx, ty)] < 2) continue;
+      const cx = tx + 0.5, cy = ty + 0.5;
+      if (ownEntities.every(e => Math.hypot(e.x - cx, e.y - cy) > 3.5)) {
+        stealthPos = { x: cx, y: cy };
+      }
+    }
+  }
+  assert.ok(stealthPos, 'Should find a visible tile outside cloak proximity radius');
+
+  const hiddenStealth = w.addUnit('enemy', 'mirage', stealthPos.x, stealthPos.y);
+  const obsAfterStealth = observeWorldForSide(w, 'player');
+  assert.equal(
+    obsAfterStealth.visibleEnemies.units.some(u => u.id === hiddenStealth.id),
+    false,
+    'Undetected stealth mirage must NOT leak in observation',
+  );
+
+  // Spawn a non-stealth enemy tank at that exact same visible tile -> MUST appear!
+  const spottedTank = w.addUnit('enemy', 'tyrant', stealthPos.x, stealthPos.y);
+  const obsSpotted = observeWorldForSide(w, 'player');
+  assert.equal(
+    obsSpotted.visibleEnemies.units.some(u => u.id === spottedTank.id),
+    true,
+    'Visible enemy tank inside sight radius must appear in observation',
+  );
+
+  // Full vision (spectator mode) reveals entire map
+  const obsFull = observeWorldForSide(w, 'player', { fullVision: true });
+  assert.ok(obsFull.visibleEnemies.buildings.length >= 1);
+  assert.ok(obsFull.visibleEnemies.units.some(u => u.id === hiddenStealth.id));
+
+  const catalog = getAgentCatalog();
+  assert.ok(catalog.units.cheetah && catalog.buildings.power && catalog.actions.length >= 15);
+});
+
+test('ARENA-2: executeAgentActions normalization, error reporting & 100% deterministic hash parity', () => {
+  const seats = makeDuelSeats();
+  const m1 = createMatch({ seed: 777111, map: 'standard', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const m2 = createMatch({ seed: 777111, map: 'standard', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+
+  const exec = executeAgentActions(m1.world, 'player', [
+    { type: 'produce', item: 'power' },
+    { type: 'attack_move', ids: 'combat', x: 50, y: 50 },
+    { type: 'bogus_cmd' },
+  ]);
+  assert.equal(exec.appliedCount, 2);
+  assert.equal(exec.results[0].ok, true);
+  assert.equal(exec.results[1].ok, true);
+  assert.equal(exec.results[2].ok, false);
+  assert.match(exec.results[2].reason, /Unknown command/);
+
+  // Apply the exact canonical primitive commands onto m2 -> bit-identical hash!
+  for (const cmd of exec.appliedCommands) {
+    assert.notEqual(m2.world.issueCommand('player', cmd), false);
+  }
+  for (let i = 0; i < 60; i++) { m1.tick(); m2.tick(); }
+  assert.equal(computeWorldHash(m1.world), computeWorldHash(m2.world));
+});
+
+test('ARENA-3: Full REST API + Demo Bot Battle + WebSocket Live Sync & Bit-Exact Hash Verification', async () => {
+  const srv = createAgentArenaServer({ port: 0, host: '127.0.0.1', silent: true });
+  const { port } = await srv.start();
+  const base = `http://127.0.0.1:${port}`;
+  let ws = null;
+  try {
+    const health = await (await fetch(`${base}/api/arena/health`)).json();
+    assert.equal(health.ok, true);
+
+    const created = await (await fetch(`${base}/api/arena/matches`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        preset: 'agent_vs_agent',
+        map: 'standard',
+        modeKey: 'classic',
+        seed: 551122,
+        stepMode: true,
+        demoBots: true,
+        autoStart: true,
+      }),
+    })).json();
+    assert.ok(created.id);
+    assert.equal(created.seats.length, 2);
+    assert.equal(created.seats[0].demoBot, true);
+    assert.equal(created.seats[1].demoBot, true);
+
+    // Step 420 ticks (14 seconds of match time) so both Demo API Bots construct buildings, train & act
+    const stepped = await (await fetch(`${base}/api/arena/matches/${created.id}/control`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'step', ticks: 420 }),
+    })).json();
+    assert.equal(stepped.tick, 420);
+    assert.ok(stepped.recentThoughts.length >= 4, 'Demo bots must emit tactical thoughts into Mind Feed');
+
+    // Connect a late-joining spectator over real WebSocket and verify deterministic replay matches server hash!
+    ws = await connectTestWs(port);
+    await ws.waitFor(m => m.type === 'arena_welcome');
+    ws.send({ type: 'subscribe', matchId: created.id, side: null });
+    const sync = await ws.waitFor(m => m.type === 'arena_sync');
+    assert.equal(sync.tick, 420);
+    assert.ok(sync.commandLog.length >= 2, 'Demo bots must have issued canonical commands');
+
+    // Replay commandLog on an independent client World
+    const clientMatch = createMatch({
+      seed: sync.config.seed,
+      map: sync.config.map,
+      mode: GAME_MODES[sync.config.modeKey],
+      seats: sync.config.seats,
+      fund: sync.config.fund,
+      limit: sync.config.limit,
+      allowMultiHuman: true,
+      spectate: true,
+    });
+    const byTick = new Map();
+    for (const entry of sync.commandLog) {
+      if (!byTick.has(entry.tick)) byTick.set(entry.tick, []);
+      byTick.get(entry.tick).push(entry);
+    }
+    while (clientMatch.world.tickCount < sync.tick) {
+      for (const c of byTick.get(clientMatch.world.tickCount) || []) {
+        clientMatch.world.issueCommand(c.side, c.cmd);
+      }
+      clientMatch.tick();
+    }
+    for (const c of byTick.get(sync.tick) || []) {
+      clientMatch.world.issueCommand(c.side, c.cmd);
+    }
+    assert.equal(
+      computeWorldHash(clientMatch.world),
+      sync.hash,
+      'Spectator deterministic replay hash must be 100% bit-exact with server',
+    );
+
+    // Send a human command via WebSocket on a human_vs_agent match and verify live bundle sync
+    const hvMatch = await (await fetch(`${base}/api/arena/matches`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset: 'human_vs_agent', seed: 998877, stepMode: true, autoStart: true }),
+    })).json();
+    ws.send({ type: 'subscribe', matchId: hvMatch.id, side: 'player', claimHuman: true, name: 'TestHuman' });
+    await ws.waitFor(m => m.type === 'arena_sync' && m.matchId === hvMatch.id);
+    ws.send({ type: 'arena_cmd', side: 'player', cmd: { type: 'produce', item: 'power' } });
+    const bundle = await ws.waitFor(m => m.type === 'arena_bundle' && m.matchId === hvMatch.id && m.cmds.length > 0);
+    assert.equal(bundle.cmds[0].side, 'player');
+    assert.equal(bundle.cmds[0].cmd.type, 'produce');
+    assert.equal(bundle.cmds[0].cmd.item, 'power');
+  } finally {
+    ws?.close();
+    await srv.close();
+  }
+});
+
+test('ARENA-4: Streamable HTTP MCP (/mcp) end-to-end JSON-RPC 2.0 game loop', async () => {
+  const srv = createAgentArenaServer({ port: 0, host: '127.0.0.1', silent: true });
+  const { port } = await srv.start();
+  const mcpUrl = `http://127.0.0.1:${port}/mcp`;
+
+  const rpc = async (id, method, params = {}) => {
+    const res = await fetch(mcpUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+
+  try {
+    const init = await rpc(1, 'initialize', { protocolVersion: '2024-11-05', clientInfo: { name: 'test-agent' } });
+    assert.equal(init.result.serverInfo.name, 'future-war-red-alert-arena');
+
+    const tools = await rpc(2, 'tools/list');
+    assert.ok(tools.result.tools.length >= 8);
+    assert.ok(tools.result.tools.some(t => t.name === 'arena_observe'));
+    assert.ok(tools.result.tools.some(t => t.name === 'arena_act'));
+
+    const created = await rpc(3, 'tools/call', {
+      name: 'arena_create_match',
+      arguments: { preset: 'agent_vs_ai', seed: 123321, stepMode: true, autoStart: true },
+    });
+    assert.equal(created.result.isError, false);
+    const matchId = created.result.structuredContent.id;
+
+    const joined = await rpc(4, 'tools/call', {
+      name: 'arena_join_seat',
+      arguments: { matchId, side: 'player', agentName: 'Claude-Commander' },
+    });
+    const { side, token } = joined.result.structuredContent;
+    assert.equal(side, 'player');
+    assert.ok(token);
+
+    // Queue Power Plant via MCP tool
+    const act1 = await rpc(5, 'tools/call', {
+      name: 'arena_act',
+      arguments: {
+        matchId,
+        side,
+        token,
+        thought: 'Opening with Power Plant to unlock tech grid',
+        actions: [{ type: 'produce', item: 'power' }],
+      },
+    });
+    assert.equal(act1.result.structuredContent.appliedCount, 1);
+
+    // Advance 360 ticks (12s) until Power Plant finishes building and enters pendingPlacement
+    const obs2 = await rpc(6, 'tools/call', {
+      name: 'arena_wait_or_step',
+      arguments: { matchId, side, ticks: 360 },
+    });
+    assert.equal(obs2.result.structuredContent.pendingPlacement, 'power');
+
+    // Place the completed Power Plant near base via MCP tool
+    const act2 = await rpc(7, 'tools/call', {
+      name: 'arena_act',
+      arguments: {
+        matchId,
+        side,
+        token,
+        thought: 'Deploying Power Plant next to Construction Yard',
+        actions: [{ type: 'placeNearBase' }],
+      },
+    });
+    assert.equal(act2.result.structuredContent.appliedCount, 1);
+
+    const obs3 = await rpc(8, 'tools/call', {
+      name: 'arena_observe',
+      arguments: { matchId, side },
+    });
+    assert.ok(obs3.result.structuredContent.myBuildings.some(b => b.type === 'power'), 'Power Plant should now be placed on map');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('ARENA-5: Stdio MCP server (scripts/mcp-server.mjs) child-process JSON-RPC round-trip', async () => {
+  const child = spawn(process.execPath, ['scripts/mcp-server.mjs'], {
+    env: { ...process.env, ARENA_STANDALONE: '1' },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+
+  const lines = [];
+  let pending = null;
+  let partial = '';
+  child.stdout.on('data', chunk => {
+    partial += chunk.toString('utf8');
+    let nl;
+    while ((nl = partial.indexOf('\n')) >= 0) {
+      const line = partial.slice(0, nl).trim();
+      partial = partial.slice(nl + 1);
+      if (!line) continue;
+      const parsed = JSON.parse(line);
+      if (pending) {
+        const p = pending;
+        pending = null;
+        p.resolve(parsed);
+      } else {
+        lines.push(parsed);
+      }
+    }
+  });
+
+  const sendRpc = obj => new Promise((resolve, reject) => {
+    if (lines.length) return resolve(lines.shift());
+    const timer = setTimeout(() => reject(new Error('Stdio MCP timeout')), 5000);
+    pending = {
+      resolve: val => { clearTimeout(timer); resolve(val); },
+    };
+    child.stdin.write(JSON.stringify(obj) + '\n');
+  });
+
+  try {
+    const init = await sendRpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+    assert.equal(init.result.serverInfo.name, 'future-war-red-alert-arena');
+
+    const list = await sendRpc({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
+    assert.ok(list.result.tools.length >= 8);
+
+    const created = await sendRpc({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: { name: 'arena_create_match', arguments: { preset: 'agent_vs_agent', stepMode: true, seed: 314159 } },
+    });
+    const matchId = created.result.structuredContent.id;
+    assert.ok(matchId);
+
+    const obs = await sendRpc({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: { name: 'arena_observe', arguments: { matchId, side: 'player' } },
+    });
+    assert.equal(obs.result.structuredContent.side, 'player');
+    assert.equal(obs.result.structuredContent.visibleEnemies.totalVisible, 0);
+  } finally {
+    child.stdin.end();
+    child.kill();
+  }
+});
+
+test('ARENA-6: Competitive PvP/Agent 1v1 start fairness (zero free mid-map Soviet Tyrants, balanced starting armor)', () => {
+  const seats = makeDuelSeats();
+  for (const map of ['standard', 'river', 'arctic', 'plains']) {
+    const m = createMatch({ seed: 202609, map, mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+    const blueTanks = m.world.unitsOf('player').filter(u => u.type === 'cheetah');
+    const redTanks = m.world.unitsOf('enemy').filter(u => u.type === 'tyrant');
+    assert.equal(redTanks.length, 2, `${map}: Red must NOT receive free mid-map Tyrants in multiHuman/Agent Arena`);
+    assert.equal(blueTanks.length, 3, `${map}: Blue gets 3 Cheetahs (1260 HP) matching Red 2 Tyrants (1240 HP)`);
+    const blueHp = blueTanks.reduce((s, u) => s + u.hp, 0);
+    const redHp = redTanks.reduce((s, u) => s + u.hp, 0);
+    assert.ok(Math.abs(blueHp - redHp) <= 40, `${map}: Starting armor HP must be balanced (${blueHp} vs ${redHp})`);
+  }
+});

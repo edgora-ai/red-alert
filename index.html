@@ -37,6 +37,7 @@ window.addEventListener('error', () => {
     <canvas id="hangar" aria-hidden="true"></canvas>
     <div class="lobby-tools">
       <button id="careerBadge" type="button" aria-haspopup="dialog" title="查看战区荣誉勋章墙与生涯战绩">★ 勋章 0/16</button>
+      <button id="arenaBtn" type="button" aria-haspopup="dialog" title="Agent 对战与模型观战（支持 MCP 与 REST API，人类可参战或 3D 实时观战）">🤖 Agent 对战</button>
       <button id="lanBtn" type="button" aria-haspopup="dialog" title="多人联机与人机混编对战（支持零服务器 WebRTC P2P 直连与局域网）">🌐 多人联机</button>
       <button id="replayBtn" type="button" aria-haspopup="dialog" title="观看最近战局录像或导入分享码">🎬 录像</button>
       <button id="langBtn" type="button" title="切换界面与语音语言（中 / EN）">中 / EN</button>
@@ -354,6 +355,65 @@ window.addEventListener('error', () => {
     <div id="lanMsg" class="rp-msg" aria-live="polite"></div>
   </dialog>
 
+  <dialog id="arenaDialog" aria-labelledby="arenaTitle">
+    <div class="career-head">
+      <div><span class="career-kicker">AGENT ARENA · MCP &amp; REST API · 3D LIVE SPECTATOR</span><h2 id="arenaTitle">Agent 对战与模型观战</h2></div>
+      <button id="closeArena" type="button" aria-label="关闭 Agent 对战面板">×</button>
+    </div>
+    <div class="lan-conn-bar">
+      <span id="arenaConnDot" class="lan-dot"></span>
+      <span id="arenaConnStatus" class="lan-status">未连接</span>
+      <input id="arenaServerUrl" type="text" placeholder="http://127.0.0.1:8090" aria-label="Agent 对战服务器地址">
+      <button id="arenaConnectBtn" type="button">连接</button>
+    </div>
+    <div id="arenaOfflineHint" class="arena-offline-bar" hidden>
+      <span id="arenaOfflineText">本地启动 Agent 对战服后即可支持外部 MCP / API 模型实时对战与 3D 观战：</span>
+      <code>npm run arena</code>
+      <button id="arenaCopyCmdBtn" type="button">📋 复制命令</button>
+    </div>
+    <div class="lan-mode-tabs" role="tablist">
+      <button id="arenaTabRooms" type="button" class="lan-mode-tab active" role="tab" aria-selected="true">⚔ 房间与快速开局</button>
+      <button id="arenaTabApi" type="button" class="lan-mode-tab" role="tab" aria-selected="false">🔌 MCP / REST API 接入指南</button>
+    </div>
+
+    <div id="arenaRoomsPane">
+      <div class="lan-sec-title" id="arenaPresetTitle">一键开战（人机对抗 / 模型对决 / 2v2 混编）</div>
+      <div class="lan-presets">
+        <button type="button" class="lan-preset arena-preset" data-arena-preset="human_vs_agent"><b>⚔ 人类 vs Agent</b><small>你指挥蓝军对抗外部模型</small></button>
+        <button type="button" class="lan-preset arena-preset" data-arena-preset="agent_vs_agent"><b>👁 模型观战 · Agent vs Agent</b><small>双方 AI 自主博弈 3D 直播</small></button>
+        <button type="button" class="lan-preset arena-preset" data-arena-preset="agent_vs_ai"><b>🤖 Agent vs 内置 AI</b><small>评测外部模型实战水平</small></button>
+        <button type="button" class="lan-preset arena-preset" data-arena-preset="coop_2v2"><b>🛡 2v2 人类 + Agent</b><small>与模型搭档迎战双红军 AI</small></button>
+      </div>
+      <div class="lan-config-row arena-config">
+        <label><span id="arenaMapLbl">地图</span><select id="arenaMapSel"><option value="standard">工业矿区</option><option value="river">晨雾河谷</option><option value="maze">玄武峡谷</option><option value="plains">战火草原</option><option value="urban">废墟都市</option><option value="arctic">雪原要塞</option></select></label>
+        <label><span id="arenaModeLbl">模式</span><select id="arenaModeSel"><option value="classic">经典歼灭</option><option value="apex">机甲决战</option><option value="blitz">闪电突袭</option><option value="rift">星核争夺</option></select></label>
+        <label><span id="arenaSpeedLbl">倍速</span><select id="arenaSpeedSel"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="0.5">0.5×</option></select></label>
+        <label class="arena-chk-wrap"><input id="arenaDemoBotsChk" type="checkbox" checked> 自动挂载示例 API Agent</label>
+      </div>
+      <div class="lan-rooms-head">
+        <span class="lan-sec-title" id="arenaRoomsTitle">当前活跃 Agent 对局</span>
+        <button id="arenaRefreshBtn" type="button">↻ 刷新</button>
+      </div>
+      <div id="arenaMatchesList" class="lan-rooms"></div>
+    </div>
+
+    <div id="arenaApiPane" hidden>
+      <div class="arena-api-block">
+        <div class="arena-api-head"><span id="arenaMcpHttpTitle">① Streamable HTTP MCP 直连（Claude / Cursor / Codex / Antigravity）</span><button id="arenaCopyMcpHttp" type="button">📋 复制</button></div>
+        <pre id="arenaMcpHttpCode"></pre>
+      </div>
+      <div class="arena-api-block">
+        <div class="arena-api-head"><span id="arenaMcpStdioTitle">② Stdio MCP 本地进程（scripts/mcp-server.mjs）</span><button id="arenaCopyMcpStdio" type="button">📋 复制</button></div>
+        <pre id="arenaMcpStdioCode"></pre>
+      </div>
+      <div class="arena-api-block">
+        <div class="arena-api-head"><span id="arenaRestTitle">③ REST API 与外部示例脚本（任意语言 / LLM / RL）</span><button id="arenaCopyRest" type="button">📋 复制</button></div>
+        <pre id="arenaRestApiCode"></pre>
+      </div>
+    </div>
+    <div id="arenaMsg" class="rp-msg" aria-live="polite"></div>
+  </dialog>
+
   <div id="topbar">
     <span class="brand">未来战争</span>
     <div class="res-cluster">
@@ -468,6 +528,21 @@ window.addEventListener('error', () => {
       <div id="aceSquadBar" hidden aria-label="英雄与王牌连队快选栏"></div>
       <div id="battleTicker" hidden aria-live="polite"></div>
       <div id="casterBar" hidden aria-label="观战与回放实时战况对比栏"></div>
+      <div id="arenaHud" hidden aria-label="Agent Arena Live Mind Feed">
+        <div class="arena-hud-head">
+          <b id="arenaHudTitle">AGENT ARENA</b>
+          <span id="arenaHudStatus" class="arena-hud-status">1× · SYNC</span>
+          <div class="arena-hud-btns">
+            <button id="arenaPauseBtn" type="button">Ⅱ</button>
+            <button id="arenaSpeedBtn" type="button">1×</button>
+            <button id="arenaVisionBtn" type="button" hidden>👁 ALL</button>
+            <button id="arenaSpawnBotBtn" type="button" hidden>+ Demo Bot</button>
+            <button id="arenaCollapseBtn" type="button">▾</button>
+          </div>
+        </div>
+        <div id="arenaHudSeats" class="arena-hud-seats"></div>
+        <div id="arenaMindFeed" class="arena-mind-feed" aria-live="polite"></div>
+      </div>
       <div id="dramaBanner" hidden aria-live="assertive">
         <b id="dramaTitle"></b>
         <small id="dramaSub"></small>

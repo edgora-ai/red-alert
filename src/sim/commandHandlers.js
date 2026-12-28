@@ -103,6 +103,14 @@ export function createRedAlertCommands() {
       w.credits[side] = (w.credits[side] || 0) + 300;
       return true;
     },
+    resign: (w, side) => {
+      if (!w.sides?.[side] || w.eliminated?.has(side)) return false;
+      for (const e of w.entities.values()) {
+        if (!e.dead && e.side === side) { e.hp = 0; e.dead = true; }
+      }
+      w.eliminated.add(side);
+      return true;
+    },
   });
 }
 

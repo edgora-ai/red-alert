@@ -17,6 +17,7 @@ import { presetSeats } from './sim/roster.js';
 import { visibleToPlayer, hasFullVision } from './sim/visibility.js';
 import { describeSeats } from './ui/lobby.js';
 import { setupLanLobby, updateLanHudBadge } from './ui/lanLobby.js';
+import { setupArenaLobby } from './ui/arenaLobby.js';
 import { Renderer } from './render/renderer.js';
 import { DramaHUD } from './ui/drama.js';
 import { OnboardingCoach } from './ui/onboarding.js';
@@ -35,6 +36,7 @@ import { createSaveController } from './app/saveController.js';
 import { createTechTreeController } from './app/techTreeModal.js';
 import { createCareerController, createKeybindsController } from './app/careerAndKeybinds.js';
 import { createReplayController } from './app/replayController.js';
+import { createArenaController } from './app/arenaController.js';
 import { createLobbyShell } from './app/lobbyShell.js';
 
 const GLOBAL_SOUND_EVENTS = new Set([
@@ -86,6 +88,7 @@ const app = {
   lastAutoSaveTick: 0,
   replayRecorder: null, lastFinishedReplay: null, replayPlayer: null,
   lockstep: null, lanRoomCode: null, lanLobby: null,
+  arena: null, arenaLobby: null,
   activeDailyChallenge: null,
   closeDeployment: null,
   showFatal, syncDebugHandle, bindWorldSubsystems, startGame, startLanMatch,
@@ -131,7 +134,7 @@ function syncDebugHandle(payload) {
 game.onReopenOnboarding = () => app.onboarding?.start();
 game.onToggleSlowMo = () => {
   const w = app.world;
-  if (!w || w.winner || w.observing || w.replaying || app.lockstep) return false;
+  if (!w || w.winner || w.observing || w.replaying || app.lockstep || app.arena?.active) return false;
   game.tacticalSlow = !game.tacticalSlow;
   document.body?.classList?.toggle('tactical-slow', game.tacticalSlow);
   app.sound?.setTacticalSlow?.(game.tacticalSlow);
@@ -312,6 +315,7 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
 }
 
 function startLanMatch({ config = {}, seed, seats, localSide, roomCode }) {
+  app.arena?.stop?.();
   app.lockstep?.destroy?.();
   app.lockstep = null;
   app.replayPlayer = null;
@@ -376,6 +380,7 @@ function startLanMatch({ config = {}, seed, seats, localSide, roomCode }) {
 }
 
 function startGame(restored = null, { dailyChallenge = null } = {}) {
+  app.arena?.stop?.();
   if (app.lockstep || game.isLan) app.lanLobby?.client?.sendMatchEnd?.();
   app.lockstep?.destroy?.();
   app.lockstep = null;
@@ -549,6 +554,10 @@ app.lobbyShell = createLobbyShell(app);
 app.career = createCareerController(app);
 app.keybinds = createKeybindsController(app);
 app.replay = createReplayController(app);
+app.arena = createArenaController(app);
+app.arenaLobby = setupArenaLobby({
+  onEnterMatch: opts => { app.sound?.unlock?.(); app.arena.joinMatch(opts); },
+});
 app.lobbyShell.hydrateFromPrefsAndUrl();
 
 app.lanLobby = setupLanLobby({
@@ -598,7 +607,16 @@ app.lanLobby = setupLanLobby({
 const lanCodeParam = params.get('lan');
 const lanWsParam = params.get('ws');
 const p2pParam = params.get('p2p');
-if (p2pParam && !isHeadless && !isDemo) {
+const arenaMatchParam = params.get('arena');
+const arenaSeatParam = params.get('seat') || 'spectator';
+const arenaUrlParam = params.get('arenaUrl');
+if (arenaMatchParam && !isHeadless && !isDemo) {
+  setTimeout(() => app.arena?.joinMatch({
+    matchId: arenaMatchParam,
+    seat: arenaSeatParam,
+    ...(arenaUrlParam ? { baseUrl: arenaUrlParam } : {}),
+  }), 120);
+} else if (p2pParam && !isHeadless && !isDemo) {
   setTimeout(() => app.lanLobby?.autoJoinP2p?.(p2pParam), 120);
 } else if (lanCodeParam && !isHeadless && !isDemo) {
   setTimeout(() => app.lanLobby?.autoJoinCode(lanCodeParam, lanWsParam), 120);
@@ -621,6 +639,8 @@ function switchLanguage(nextLang = null, audition = false) {
   if (app.replay.isDialogOpen()) app.replay.renderReplayDialog();
   if (app.replayPlayer) app.replay.renderReplayMarkers(app.replayPlayer.replay);
   if (document.getElementById('lanDialog')?.open) app.lanLobby?.refresh?.();
+  if (document.getElementById('arenaDialog')?.open) app.arenaLobby?.refresh?.();
+  app.arena?.refreshLanguage?.();
   app.lobbyShell.updateRules();
   app.ui?.refreshLanguage?.();
   app.drama?.refreshLanguage?.();
@@ -656,7 +676,7 @@ startBtn.onclick = e => {
 };
 
 if (isHeadless || isDemo) startBtn.click();
-else {
+else if (!arenaMatchParam) {
   try {
     app.closeDeployment = showDeployment();
     const humanSeat = app.lobbyShell.lobby.seats.find(seat => seat.role === 'human') ?? app.lobbyShell.lobby.seats[0];
@@ -721,10 +741,12 @@ function boot() {
 
       const { world, match, renderer, input, ui, sound, minimap, drama, onboarding, replayPlayer, lockstep } = app;
 
-      if (game.hitStop > 0 && !lockstep && !replayPlayer) {
+      if (game.hitStop > 0 && !lockstep && !replayPlayer && !app.arena?.active) {
         game.hitStop = Math.max(0, game.hitStop - dt);
       } else if (game.started && !game.paused) {
-        if (replayPlayer) {
+        if (app.arena?.active) {
+          app.arena.stepFrame(dt);
+        } else if (replayPlayer) {
           const res = stepper.advance(dt, {
             speed: app.replay.getSpeed(),
             subStepCap: 24,
@@ -775,7 +797,7 @@ function boot() {
       ui?.update();
       onboarding?.update();
 
-      if (world && !isHeadless && !isDemo && !world.observing && !world.replaying && !lockstep) {
+      if (world && !isHeadless && !isDemo && !world.observing && !world.replaying && !lockstep && !app.arena?.active) {
         if (world.winner) {
           if (app.lastAutoSaveTick >= 0) { clearSavedSnapshot(); app.lastAutoSaveTick = -1; }
         } else if (world.tickCount - app.lastAutoSaveTick >= 45 * TICK_RATE) {
@@ -897,7 +919,7 @@ function boot() {
   }, 80);
 
   document.addEventListener('visibilitychange', () => {
-    if (app.lockstep) return;
+    if (app.lockstep || app.arena?.active) return;
     if (document.visibilityState === 'hidden') {
       if (game.started && !game.paused) {
         game.hitStop = 0;
