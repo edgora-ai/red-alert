@@ -60,6 +60,9 @@ export class UI {
     this.alertTtl = 0;
     this.overlayShown = false;
     this.debriefMetric = 'army';
+    this._iconPumpId = null;
+    this._iconQueue = [];
+    this._iconWarmQueue = [];
 
     this.el = {
       credits: document.getElementById('credits'),
@@ -161,6 +164,7 @@ export class UI {
   }
 
   setWorld(nextWorld) {
+    this._cancelIconPump?.();
     this.world = nextWorld;
     this.scoreboard?.setWorld?.(nextWorld);
     this.overlayShown = false;
@@ -258,6 +262,7 @@ export class UI {
 
 
   destroy() {
+    this._cancelIconPump?.();
     clearTimeout(this.streakTimer);
     this.streakTimer = null;
     if (this.buttons) {
@@ -319,18 +324,68 @@ export class UI {
   // main 注入：点击超武按钮 → 进入瞄准模式
   bindSuper(cb) { this.superCb = cb; }
 
+  _cancelIconPump() {
+    if (this._iconPumpId != null) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this._iconPumpId);
+      else clearTimeout(this._iconPumpId);
+      this._iconPumpId = null;
+    }
+    this._iconQueue = [];
+    this._iconWarmQueue = [];
+  }
+
+  _scheduleIconPump() {
+    if (this._iconPumpId != null) return;
+    if (!this._iconQueue.length && !this._iconWarmQueue.length) return;
+    const step = () => {
+      this._iconPumpId = null;
+      if (!this.renderer || !this.world) { this._iconQueue = []; this._iconWarmQueue = []; return; }
+      const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      let rendered = 0;
+      while (this._iconQueue.length && (rendered === 0 || ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0) < 5)) {
+        const job = this._iconQueue.shift();
+        try {
+          const url = this.renderer.getItemIcon(job.item);
+          if (job.img && job.img.isConnected !== false) job.img.src = url;
+        } catch { /* fallback placeholder already set */ }
+        rendered++;
+      }
+      if (!this._iconQueue.length && rendered === 0 && this._iconWarmQueue.length) {
+        const item = this._iconWarmQueue.shift();
+        try {
+          if (!this.renderer.getCachedItemIcon?.(item)) this.renderer.getItemIcon(item);
+        } catch { /* noop */ }
+      }
+      if (this._iconQueue.length || this._iconWarmQueue.length) this._scheduleIconPump();
+    };
+    this._iconPumpId = typeof requestAnimationFrame === 'function'
+      ? requestAnimationFrame(step)
+      : setTimeout(step, 16);
+  }
+
   rebuildGrid() {
+    this._cancelIconPump();
     this.el.grid.innerHTML = '';
     this.buttons.clear();
-    for (const item of playerProducts(TABS[this.tab], this.world.sides[this.world.localSide].faction)) {
+    const faction = this.world.sides[this.world.localSide].faction;
+    const asyncIcons = typeof requestAnimationFrame === 'function' && !!this.renderer?.getCachedItemIcon;
+    for (const item of playerProducts(TABS[this.tab], faction)) {
       const def = defOfItem(item);
       const btn = document.createElement('button');
       const isTech = !!UPGRADES[item];
       btn.className = isTech ? 'bbtn is-tech' : 'bbtn';
       const img = document.createElement('img');
-      // 科技项使用专属高对比军工 SVG 徽章；单位/建筑使用影棚级 3D 渲染图标（无 GL 自动降级占位）
+      // 科技项使用专属高对比军工 SVG 徽章；单位/建筑使用影棚级 3D 渲染图标（异步分帧烘焙，杜绝切页卡顿）
       if (TECH_ICONS[item]) {
         img.src = TECH_ICONS[item];
+      } else if (asyncIcons) {
+        const cached = this.renderer.getCachedItemIcon(item);
+        if (cached) {
+          img.src = cached;
+        } else {
+          img.src = UI.placeholderIcon(item);
+          this._iconQueue.push({ item, img });
+        }
       } else {
         try {
           img.src = this.renderer ? this.renderer.getItemIcon(item) : UI.placeholderIcon(item);
@@ -385,6 +440,15 @@ export class UI {
       btn.onmouseleave = () => this.el.tooltip.classList.add('hidden');
       this.el.grid.appendChild(btn);
       this.buttons.set(item, btn);
+    }
+    if (asyncIcons) {
+      for (const tabKey of ['buildings', 'infantry', 'vehicles']) {
+        if (tabKey === this.tab) continue;
+        for (const it of playerProducts(TABS[tabKey], faction)) {
+          if (!TECH_ICONS[it] && !this.renderer.getCachedItemIcon(it)) this._iconWarmQueue.push(it);
+        }
+      }
+      this._scheduleIconPump();
     }
   }
 

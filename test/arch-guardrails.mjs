@@ -1381,4 +1381,42 @@ test('ARCH-12: Commercial GPU Draw-Call Budget, Vertex-Color Coalescing & Instan
   assert.ok(countMeshes(wreckGroup) <= 5, `Charred tank wreck must coalesce to <=5 meshes (1 hull + embers + bracket), got ${countMeshes(wreckGroup)}`);
   wm.dispose();
   assert.equal(wm._bracketTex, null, 'P2-1: WreckManager.dispose() must dispose and null _bracketTex');
+
+  // 7) Real-Time Shader Recompile, Immutable Texture & Combat Clarity Regression Guards
+  for (const rel of [
+    'src/render/renderer.js', 'src/render/fxSync.js', 'src/render/fxRedAlertPack.js',
+    'src/render/fxHeroAndSupport.js', 'src/render/fxPowersAndSupers.js', 'src/render/worldScenery.js',
+  ]) {
+    const src = stripComments(fs.readFileSync(rel, 'utf8'));
+    assert.equal(/boomLights\.find\(\s*l\s*=>\s*!l\.visible\s*\)/.test(src), false, `${rel} must never toggle PointLight.visible (causes NUM_POINT_LIGHTS shader recompile storm)`);
+    assert.equal(/wildfireLight\.visible\s*=/.test(src), false, `${rel} must never toggle wildfireLight.visible (use intensity=0 instead)`);
+  }
+  const renSrc = stripComments(fs.readFileSync('src/render/renderer.js', 'utf8'));
+  assert.ok(renSrc.includes('checkShaderErrors = false'), 'renderer.js must disable synchronous checkShaderErrors to avoid ANGLE/Metal main-thread stalls');
+  const depSrc = stripComments(fs.readFileSync('src/render/deployment.js', 'utf8'));
+  assert.ok(depSrc.includes('checkShaderErrors = false') && /if\s*\(\s*closed\s*\)\s*return/.test(depSrc), 'deployment.js must disable checkShaderErrors and stop hangar rAF permanently on close()');
+  const modelsSrc = stripComments(fs.readFileSync('src/render/models.js', 'utf8'));
+  assert.equal(/t\.clone\(\);\s*c\.needsUpdate\s*=\s*true/.test(modelsSrc), false, 'models.js must never set needsUpdate=true on cloned textures (triggers WebGL2 glTexStorage2D immutable error)');
+  const windMatA = applyWorldFog(new THREE.MeshStandardMaterial(), { uFogMap: { value: null }, uFogWorldSize: { value: new THREE.Vector2(96, 96) }, uFogTime: { value: 0 } }, { wind: 0.08, windBase: -0.15 });
+  const windMatB = applyWorldFog(new THREE.MeshStandardMaterial(), { uFogMap: { value: null }, uFogWorldSize: { value: new THREE.Vector2(96, 96) }, uFogTime: { value: 0 } }, { wind: 0.14, windBase: 0.42 });
+  assert.equal(windMatA.customProgramCacheKey(), windMatB.customProgramCacheKey(), 'worldFogShader must pass wind/windBase via uniforms so all wind foliage shares 1 shader program');
+  const idxHtml = fs.readFileSync('index.html', 'utf8');
+  assert.ok(/class="diff-btn mode-btn mode-featured active"\s+data-mode="classic"/.test(idxHtml), 'index.html must default to classic Red Alert skirmish mode');
+  const aiMatch = createMatch({ seed: 20261228, map: 'standard', mode: GAME_MODES.classic, doctrine: 'prism_div' });
+  let rivalIntroCount = 0;
+  for (let i = 0; i < 120; i++) {
+    aiMatch.tick();
+    rivalIntroCount += aiMatch.world.events.filter(e => e.type === 'characterComms' && e.speaker === 'enemy').length;
+    aiMatch.world.events.length = 0;
+  }
+  assert.equal(rivalIntroCount, 1, `Tick-90 rival intro must fire exactly once (no duplicate enemy generals), got ${rivalIntroCount}`);
+  const gruntW = createSkirmish(20261229, 'standard', GAME_MODES.classic);
+  const g1 = gruntW.addUnit('player', 'rifle', 30, 30);
+  const g2 = gruntW.addUnit('player', 'rifle', 31, 30);
+  g1.bondPartner = { id: g2.id, nameZh: 'test', nameEn: 'test', kia: false };
+  g2.bondPartner = { id: g1.id, nameZh: 'test', nameEn: 'test', kia: false };
+  gruntW.events.length = 0;
+  gruntW.killEntity(g1);
+  assert.equal(g2.bondPartner.kia, true, 'Bonded partner KIA flag must still update');
+  assert.equal(gruntW.events.some(e => e.type === 'characterComms'), false, 'Lv0 grunt death must NOT spam melodramatic comrade-fallen EVA radio popups');
 });

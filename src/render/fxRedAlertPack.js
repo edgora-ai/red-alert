@@ -15,6 +15,7 @@ import {
   buildMaterialHitMesh,
   buildPromotePillar,
 } from './weaponVfx.js';
+import { triggerBoomLight } from './combatImpactVfx.js';
 import { PAINT_HEX } from '../sim/roster.js';
 import { locText } from '../i18n/i18n.js';
 
@@ -242,15 +243,7 @@ export const RED_ALERT_FX_HANDLERS = {
         });
       }
       ren.spawnScorch(f.x, f.y, 1.45, true);
-      const light = ren.boomLights.find(l => !l.visible);
-      if (light) {
-        light.color.setHex(0xff6b18);
-        light.position.set(f.x, gy + 2.1, f.y);
-        light.intensity = f.chain ? 46 : 36;
-        light.distance = 24;
-        light.visible = true;
-        light.userData.ttl = 0.52;
-      }
+      triggerBoomLight(ren, f.x, gy + 2.1, f.y, { color: 0xff6b18, intensity: f.chain ? 46 : 36, distance: 24, ttl: 0.52 });
       ren.addShake(f.chain ? 0.68 : 0.48);
       ren.triggerShockwaveAt(f.x, gy + 0.65, f.y, f.chain ? 1.15 : 0.90, f.chain ? 0.048 : 0.034);
       ren.scenic?.notifyExplosion?.(f.x, f.y, r);
@@ -619,15 +612,12 @@ export const RED_ALERT_FX_HANDLERS = {
           });
         }
       }
-      const light = ren.boomLights.find(l => !l.visible);
-      if (light) {
-        light.color.setHex(f.nuke ? 0x80ff66 : 0xff7824);
-        light.position.set(f.x, Math.max(1.4, alt), f.y);
-        light.intensity = 16 * f.r;
-        light.distance = 12 + f.r * 5;
-        light.visible = true;
-        light.userData.ttl = 0.34;
-      }
+      triggerBoomLight(ren, f.x, Math.max(1.4, alt), f.y, {
+        color: f.nuke ? 0x80ff66 : 0xff7824,
+        intensity: 16 * f.r,
+        distance: 12 + f.r * 5,
+        ttl: 0.34,
+      });
       ren.addShake(f.shake ?? Math.min(0.55, f.r * (f.nuke ? 0.5 : 0.3)));
       if ((f.r || 0) >= 1.8 || f.nuke) {
         ren.triggerShockwaveAt(f.x, Math.max(0.5, alt), f.y, Math.min(1.05, (f.r || 1.8) * 0.36), f.nuke ? 0.05 : 0.026);
@@ -1018,14 +1008,7 @@ export const RED_ALERT_FX_HANDLERS = {
       }
       const near = ren.cam && Math.hypot(f.x - ren.cam.x, f.y - ren.cam.y) < 20;
       if (f.big && near) {
-        const light = ren.boomLights.find(l => !l.visible);
-        if (light) {
-          light.position.set(f.x, my + (f.alt > 0 ? f.alt : 0.6), f.y);
-          light.intensity = 5;
-          light.distance = 6;
-          light.visible = true;
-          light.userData.ttl = 0.09;
-        }
+        triggerBoomLight(ren, f.x, my + (f.alt > 0 ? f.alt : 0.6), f.y, { color: 0xffaa55, intensity: 5, distance: 6, ttl: 0.09 });
       }
     },
   },

@@ -6,6 +6,7 @@ import { T } from '../config.js';
 import { hasFullVision } from '../sim/visibility.js';
 import { updateTurretPopFx } from './destructionSystem.js';
 import { buildEmpDomeAndTendrils } from './weaponVfx.js';
+import { triggerBoomLight } from './combatImpactVfx.js';
 import { PAINT_HEX } from '../sim/roster.js';
 import { computeParachuteDropPose } from '../data/indicatorSpecs.js';
 
@@ -28,11 +29,7 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
           });
         }
       }
-      const light = ren.boomLights.find(l => !l.visible);
-      if (light) {
-        light.position.set(f.x1, 1.8, f.y1);
-        light.intensity = 28; light.distance = 22; light.visible = true; light.userData.ttl = 0.42;
-      }
+      triggerBoomLight(ren, f.x1, 1.8, f.y1, { color: 0x57ecff, intensity: 28, distance: 22, ttl: 0.42 });
       ren.addShake(0.62);
     }
     if (!f._mesh) {
@@ -114,12 +111,7 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
     const gy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
     ren.particles.ring(f.x, f.y, 0.35, r, hex, 0.62);
     ren.particles.ring(f.x, f.y, 0.75, r * 1.24, 0xfff0a8, 0.76);
-    const dLight = ren.boomLights.find(l => !l.visible);
-    if (dLight) {
-      dLight.color.setHex(hex);
-      dLight.position.set(f.x, gy + 1.8, f.y);
-      dLight.intensity = 30; dLight.distance = 24; dLight.visible = true; dLight.userData.ttl = 0.52;
-    }
+    triggerBoomLight(ren, f.x, gy + 1.8, f.y, { color: hex, intensity: 30, distance: 24, ttl: 0.52 });
     const motes = ren.lowfx ? 14 : 28;
     for (let i = 0; i < motes; i++) {
       const ang = (i / motes) * Math.PI * 2;
@@ -138,12 +130,7 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
     const gy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
     ren.particles.ring(f.x, f.y, 0.35, r, 0x58f7ff, 0.56);
     ren.particles.ring(f.x, f.y, 0.65, r * 1.18, 0xd8ff8a, 0.68);
-    const pLight = ren.boomLights.find(l => !l.visible);
-    if (pLight) {
-      pLight.color.setHex(0x72f8ff);
-      pLight.position.set(f.x, gy + 1.4, f.y);
-      pLight.intensity = 28; pLight.distance = 22; pLight.visible = true; pLight.userData.ttl = 0.48;
-    }
+    triggerBoomLight(ren, f.x, gy + 1.4, f.y, { color: 0x72f8ff, intensity: 28, distance: 22, ttl: 0.48 });
     for (let i = 0; i < 36; i++) {
       const ang = (i / 36) * Math.PI * 2;
       ren.particles.spawn({
@@ -159,12 +146,7 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
     const gy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
     ren.particles.ring(f.x, f.y, 0.35, r, 0xff7836, 0.58);
     ren.particles.ring(f.x, f.y, 0.75, r * 1.15, 0xffdf72, 0.68);
-    const tLight = ren.boomLights.find(l => !l.visible);
-    if (tLight) {
-      tLight.color.setHex(0xff8c3a);
-      tLight.position.set(f.x, gy + 1.5, f.y);
-      tLight.intensity = 30; tLight.distance = 24; tLight.visible = true; tLight.userData.ttl = 0.52;
-    }
+    triggerBoomLight(ren, f.x, gy + 1.5, f.y, { color: 0xff8c3a, intensity: 30, distance: 24, ttl: 0.52 });
     for (let i = 0; i < 40; i++) {
       const ang = (i / 40) * Math.PI * 2;
       const sp = r * (1.5 + Math.random() * 1.1);
@@ -204,12 +186,7 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
         life: 0.62, size: 0.28, sizeEnd: 0.78, col0: 0x45352a, col1: 0x161210, alpha: 0.42,
       });
     }
-    const fLight = ren.boomLights.find(l => !l.visible);
-    if (fLight) {
-      fLight.color.setHex(0xff7222);
-      fLight.position.set((f.x1 + f.x2) * 0.5, Math.max(gy1, gy2) + 1.0, (f.y1 + f.y2) * 0.5);
-      fLight.intensity = 18; fLight.distance = 12; fLight.visible = true; fLight.userData.ttl = 0.26;
-    }
+    triggerBoomLight(ren, (f.x1 + f.x2) * 0.5, Math.max(gy1, gy2) + 1.0, (f.y1 + f.y2) * 0.5, { color: 0xff7222, intensity: 18, distance: 12, ttl: 0.26 });
     if (w.tileAt(Math.floor(f.x2), Math.floor(f.y2)) !== T.WATER) {
       ren.spawnBurningPatch(f.x2, f.y2, 1.35, 5.2);
     }
@@ -251,12 +228,7 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
         life: 0.38, size: 0.22, sizeEnd: 0.03, col0: 0xffffff, col1: i % 2 ? 0x5cf8ff : 0xffdf6b, alpha: 0.96, grav: -5.0,
       });
     }
-    const sLight = ren.boomLights.find(l => !l.visible);
-    if (sLight) {
-      sLight.color.setHex(0x6cf8ff);
-      sLight.position.set(f.x, gy + 1.2, f.y);
-      sLight.intensity = 22; sLight.distance = 16; sLight.visible = true; sLight.userData.ttl = 0.34;
-    }
+    triggerBoomLight(ren, f.x, gy + 1.2, f.y, { color: 0x6cf8ff, intensity: 22, distance: 16, ttl: 0.34 });
     ren.addShake(0.24);
   } else if (f.type === 'smokePop' && !f._done) {
     f._done = true;
@@ -310,11 +282,7 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
         life: 0.5, size: 0.22, sizeEnd: 0.04, col0: 0xffe49e, col1: 0xd94814, alpha: 0.9, grav: -5.4,
       });
     }
-    const light = ren.boomLights.find(l => !l.visible);
-    if (light) {
-      light.position.set(f.x, 1.2, f.y);
-      light.intensity = 18; light.distance = 14; light.visible = true; light.userData.ttl = 0.28;
-    }
+    triggerBoomLight(ren, f.x, 1.2, f.y, { color: 0xffaa55, intensity: 18, distance: 14, ttl: 0.28 });
     ren.addShake(0.42);
   } else if (f.type === 'turretPop') {
     updateTurretPopFx(f, a, {
@@ -614,14 +582,7 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
           col0: 0xffffff, col1: i % 3 === 0 ? accent : col, alpha: 0.95, grav: -5.2,
         });
       }
-      const light = ren.boomLights.find(l => !l.visible);
-      if (light) {
-        light.position.set(f.x, 2.2, f.y);
-        light.intensity = 28;
-        light.distance = 22;
-        light.visible = true;
-        light.userData.ttl = 0.48;
-      }
+      triggerBoomLight(ren, f.x, 2.2, f.y, { color: 0xffaa55, intensity: 28, distance: 22, ttl: 0.48 });
       ren.addShake(0.68);
       ren.triggerShockwaveAt(f.x, 1.0, f.y, 1.0, 0.045);
     }

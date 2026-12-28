@@ -157,12 +157,18 @@ export function syncFx(ren) {
       ren.meshedFx.delete(f);
     }
   }
-  // 爆炸灯衰减（秒级；暂停时冻结）
+  // 爆炸灯衰减（秒级；暂停时冻结；保持 visible=true 避免触发 Three.js NUM_POINT_LIGHTS 着色器重编译）
   for (const l of ren.boomLights) {
-    if (!l.visible) continue;
+    if (!l.userData?.active) continue;
     if (frozen) continue;
-    if ((l.userData.ttl -= ren.frameDt) <= 0) { l.visible = false; l.intensity = 0; }
-    else l.intensity *= Math.pow(0.02, ren.frameDt);
+    if ((l.userData.ttl -= ren.frameDt) <= 0) {
+      l.userData.active = false;
+      l.userData.ttl = 0;
+      l.intensity = 0;
+      l.position.set(0, -100, 0);
+    } else {
+      l.intensity *= Math.pow(0.02, ren.frameDt);
+    }
   }
   // 瘫痪电弧池衰减（暂停时冻结）
   for (const a of ren.stunArcs ?? []) {

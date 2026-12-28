@@ -335,8 +335,11 @@ export class DramaHUD {
       text = '',
       textEn = null,
       focus = null,
+      priority = (tone === 'danger' || tone === 'gold') ? 2 : 1,
     } = payload || {};
-    this._lastEva = { speaker, callsign, callsignEn, tone, title, titleEn, text, textEn, focus };
+    // Avoid low-priority flavor chatter clobbering an active mission/critical alert mid-sentence
+    if (this.commsTtl > 2.5 && (this._lastEva?.priority ?? 1) > priority) return;
+    this._lastEva = { speaker, callsign, callsignEn, tone, title, titleEn, text, textEn, focus, priority };
     this._evaFocus = (focus && Number.isFinite(focus.x) && Number.isFinite(focus.y)) ? focus : null;
     const en = isEn();
     if (this.portraitEl) this.portraitEl.innerHTML = PORTRAITS[speaker] || PORTRAITS.eva;

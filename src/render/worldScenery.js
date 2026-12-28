@@ -872,17 +872,15 @@ export function syncWildfiresAndWrecks(ren) {
   for (const [k, m] of ren.wildfireMeshes) {
     if (!liveFires.has(k)) { ren.scene.remove(m); ren._disposeWildfire(m); ren.wildfireMeshes.delete(k); }
   }
-  // 动态林火暖光照明（真实照亮四周树干、地表与经过的坦克钢甲）
-  if (fireCount > 0) {
-    if (!ren.wildfireLight) {
-      ren.wildfireLight = new THREE.PointLight(0xff6b22, 12, 14, 1.7);
-      ren.scene.add(ren.wildfireLight);
+  // 动态林火暖光照明（复用常驻 PointLight，严禁切换 visible 避免触发 Three.js 着色器重编译）
+  if (ren.wildfireLight) {
+    if (fireCount > 0) {
+      ren.wildfireLight.position.set(fireSumX / fireCount, fireSumY / fireCount + 1.7, fireSumZ / fireCount);
+      ren.wildfireLight.intensity = 10.5 + Math.sin(ren.animTime * 14) * 2.2 + Math.cos(ren.animTime * 23) * 1.3;
+    } else if (ren.wildfireLight.intensity > 0) {
+      ren.wildfireLight.intensity = 0;
+      ren.wildfireLight.position.set(0, -100, 0);
     }
-    ren.wildfireLight.visible = true;
-    ren.wildfireLight.position.set(fireSumX / fireCount, fireSumY / fireCount + 1.7, fireSumZ / fireCount);
-    ren.wildfireLight.intensity = 10.5 + Math.sin(ren.animTime * 14) * 2.2 + Math.cos(ren.animTime * 23) * 1.3;
-  } else if (ren.wildfireLight) {
-    ren.wildfireLight.visible = false;
   }
 
   // 3) 真实烧焦 3D 坦克残骸与建筑脚手架清理（已独立抽离至 destructionSystem.js）
