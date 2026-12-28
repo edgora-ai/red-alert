@@ -484,8 +484,13 @@ function fireOne(world, e, w, target, off = 0) {
       });
     }
     if (w.stun && target.kind === 'unit') {
-      target.stun = Math.max(target.stun || 0, w.stun); // V195: 磁暴麻痹取最大值，绝不缩短长 EMP 瘫痪
-      target._stunAttacker = e;
+      // 轻型便携磁暴微晕（<=20t）对同一目标有 2.5s 抗控窗口，杜绝 3 磁暴步兵无限硬控锁死重甲/泰坦
+      const microStun = w.stun <= 20;
+      if (!microStun || world.tickCount >= (target._microStunImmUntil || 0)) {
+        target.stun = Math.max(target.stun || 0, w.stun); // V195: 磁暴麻痹取最大值，绝不缩短长 EMP 瘫痪
+        target._stunAttacker = e;
+        if (microStun) target._microStunImmUntil = world.tickCount + 75;
+      }
     }
     if (w.clearGarrison > 0 && target.kind === 'building' && target.garrison?.length > 0 && world.hostile(e.side, target.side)) {
       clearGarrisonOccupants(world, target, w.clearGarrison, e, isFlame ? 'flame' : 'sniper');
@@ -558,8 +563,12 @@ function chainArcs(world, e, w, first, dmg) {
     });
     const d2 = dmg * Math.pow(w.chainFall ?? 0.6, i + 1);
     if (w.stun) {
-      best.stun = Math.max(best.stun || 0, w.stun); // V195: 链式磁暴取最大值，绝不覆盖长 EMP 瘫痪
-      best._stunAttacker = e;
+      const microStun = w.stun <= 20;
+      if (!microStun || world.tickCount >= (best._microStunImmUntil || 0)) {
+        best.stun = Math.max(best.stun || 0, w.stun); // V195: 链式磁暴取最大值，绝不覆盖长 EMP 瘫痪
+        best._stunAttacker = e;
+        if (microStun) best._microStunImmUntil = world.tickCount + 75;
+      }
     }
     applyDamage(world, best, d2, w.dtype, e);
     from = best;
@@ -679,6 +688,12 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
   const prismMul = src?.side ? (world.subFaction?.[src.side]?.prismFireMul || 1) : 1;
   if (prismMul > 1 && src && (src.weapon === 'prismW' || src.weapon === 'prismTowerW' || src.weapon === 'laserT' || src.weapon === 'vanguardW' || src.weapon === 'beam')) {
     damage *= prismMul;
+  }
+  // 卫星扫描目标标记增伤：处于友军卫星扫描区内的敌军承受 +15% 精确打击伤害
+  if (src?.side && world.scans?.length && world.hostile(src.side, target.side)) {
+    if (world.scans.some(sc => world.allied(sc.side, src.side) && dist(target.x, target.y, sc.x, sc.y) <= sc.r)) {
+      damage *= 1.15;
+    }
   }
   // PR #23 战略高地俯射优势：居高临下打击低地目标获得 +12% 伤害加成
   if (!opts?.noFlank && src && entityOnHighGround(world, src) && !entityOnHighGround(world, target)

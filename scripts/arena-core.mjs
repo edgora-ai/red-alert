@@ -281,6 +281,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       status: match.status,
       paused: match.paused,
       speed: match.speed,
+      effectiveSpeed: match.effectiveSpeed ?? match.speed,
       stepMode: match.stepMode,
       tick: w.tickCount,
       timeSec: Math.round((w.tickCount / TICK_RATE) * 10) / 10,
@@ -356,6 +357,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       status: room.status,
       paused: room.paused,
       speed: room.speed,
+      effectiveSpeed: room.effectiveSpeed ?? room.speed,
       winner: w.winner || null,
       seats: room.seatMeta.map(s => ({
         side: s.side,
@@ -426,13 +428,14 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     for (const s of extAgents) {
       if (w.eliminated?.has(s.side)) continue;
       const idleMs = nowMs - (s.lastActWallMs || room.startedAtMs || nowMs);
-      // Between 3.5s and 22s since last action => LLM is actively reasoning; ease into gentle 0.15x slow-mo
-      if (idleMs > 3500 && idleMs < 22000) {
+      // Between 4.5s and 24s since last action => LLM is actively reasoning; ease smoothly to 0.45x cinematic pace
+      if (idleMs > 4500 && idleMs < 24000) {
         anyThinking = true;
         break;
       }
     }
-    return anyThinking ? Math.min(room.speed, 0.15) : room.speed;
+    const minPace = Number.isFinite(room.minPaceSpeed) ? room.minPaceSpeed : 0.45;
+    return anyThinking ? Math.min(room.speed, minPace) : room.speed;
   }
 
   function startLoop(room) {
@@ -467,7 +470,8 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
         stopLoop(room);
         return;
       }
-      if (w.tickCount - room.lastBroadcastTick >= 3 || room.pendingBundleCmds.length || room.pendingBundleThoughts.length) {
+      const batchTicks = effSpeed <= 1.05 ? 1 : 2;
+      if (w.tickCount - room.lastBroadcastTick >= batchTicks || room.pendingBundleCmds.length || room.pendingBundleThoughts.length) {
         emitBundle(room, false);
       }
     }, 33);
@@ -550,6 +554,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       speed,
       effectiveSpeed: speed,
       autoPace: opts.autoPace !== false,
+      minPaceSpeed: Number.isFinite(Number(opts.minPaceSpeed)) ? Math.max(0.15, Math.min(1, Number(opts.minPaceSpeed))) : 0.45,
       stepMode,
       config: { seed, map, modeKey, fund, limit, seats: simSeats },
       match: builtMatch,
@@ -673,6 +678,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       status: room.status,
       paused: room.paused,
       speed: room.speed,
+      effectiveSpeed: room.effectiveSpeed ?? room.speed,
       stepMode: room.stepMode,
       ...obs,
     };
@@ -809,6 +815,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       status: room.status,
       paused: room.paused,
       speed: room.speed,
+      effectiveSpeed: room.effectiveSpeed ?? room.speed,
       stepMode: room.stepMode,
       config: room.config,
       tick: w.tickCount,
@@ -917,7 +924,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'arena_act',
-    description: 'Execute a batch of tactical commands for your side and optionally publish your short tactical "thought" to the live 3D Spectator Mind Feed.',
+    description: 'Execute a batch of tactical commands for your side and optionally publish your short tactical "thought" to the live 3D Spectator Mind Feed. Command like a human RTS commander: give long-range strategic destinations (15-40 tiles, e.g. ore fields, mid-map choke, enemy base) instead of 3-5 tile micro-hops, set barracks/factory rally points, and use ids:"idle" for newly trained reinforcements so marching columns roll smoothly without interruption.',
     inputSchema: {
       type: 'object',
       required: ['matchId', 'side', 'actions'],

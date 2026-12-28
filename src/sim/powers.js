@@ -82,14 +82,15 @@ export function castPower(world, side, powerId, x, y) {
     world.events.push({ type: 'scan', x: tx, y: ty });
     if (world.allied(world.localSide, side)) world.updateFog();
     if (side === world.humanSide) {
-      world.messages.push({ side, text: '🛰 卫星扫描展开：目标区域视野揭开并反隐形（12s）', ttl: 120 });
+      world.messages.push({ side, text: '🛰 卫星扫描展开：目标区域视野揭开、反隐形且敌军易伤 +15%（12s）', ttl: 120 });
     }
   } else if (powerId === 'emp') {
     let hits = 0;
     for (const e of world.entities.values()) {
       if (e.dead || !world.hostile(side, e.side)) continue;
       if (dist(e.x, e.y, tx, ty) > power.radius) continue;
-      const isVehicleOrAir = e.kind === 'unit' && !UNITS[e.type]?.inf;
+      const eDef = e.kind === 'unit' ? UNITS[e.type] : null;
+      const isVehicleOrAir = e.kind === 'unit' && (!eDef?.inf || eDef?.armor === 'heavy');
       const isTurret = e.kind === 'building' && !!e.weapon;
       if (!isVehicleOrAir && !isTurret) continue;
       e.stun = Math.max(e.stun || 0, power.stun);
@@ -171,7 +172,7 @@ export function castPower(world, side, powerId, x, y) {
     const dx = Math.cos(dir), dy = Math.sin(dir);
     world.airStrikes ??= [];
     for (let i = 0; i < (power.bombs || 4); i++) {
-      const off = (i - 1.5) * 1.7;
+      const off = (i - 1.5) * 1.15;
       const delay = 12 + i * 4;
       world.airStrikes.push({
         kind: 'airstrike',

@@ -425,8 +425,9 @@ export function syncEntitySelectionAndStack(ren, w, e, rec, ud, dt, groundY, now
       ren.scene.add(ring);
     }
     const pulse = 1 + Math.sin(now / 180 + e.id) * 0.04;
+    const rx = rec.group.position.x, rz = rec.group.position.z;
     rec.ring.scale.setScalar(rec.r * pulse);
-    rec.ring.position.set(e.x, groundY + 0.06, e.y);
+    rec.ring.position.set(rx, groundY + 0.06, rz);
     if (ren.reticleTex) rec.ring.rotation.z = ren.animTime * 0.45 + e.id;
     rec.ring.material.opacity = 0.82 + Math.sin(now / 180 + e.id) * 0.16;
     rec.ring.visible = true;
@@ -463,8 +464,8 @@ export function syncEntitySelectionAndStack(ren, w, e, rec, ud, dt, groundY, now
         rec.armorArc = ag;
         ren.scene.add(ag);
       }
-      rec.armorArc.position.set(e.x, groundY + 0.068, e.y);
-      rec.armorArc.rotation.y = -e.dir;
+      rec.armorArc.position.set(rx, groundY + 0.068, rz);
+      rec.armorArc.rotation.y = -(rec.visDir ?? e.dir);
       rec.armorArc.visible = true;
     } else if (rec.armorArc) rec.armorArc.visible = false;
   } else {
@@ -510,7 +511,7 @@ export function syncEntitySelectionAndStack(ren, w, e, rec, ud, dt, groundY, now
       ren.scene.add(ag);
     }
     rec.auraRing.visible = true;
-    rec.auraRing.position.set(e.x, groundY + 0.055, e.y);
+    rec.auraRing.position.set(rec.group.position.x, groundY + 0.055, rec.group.position.z);
     rec.auraRing.rotation.y = ren.animTime * (e.type === 'volkov' ? -0.45 : 0.45);
     const pulse = 0.5 + 0.5 * Math.sin(ren.animTime * 3.8);
     rec.auraRing.userData.outer.material.opacity = sel ? (0.28 + pulse * 0.12) : (0.13 + pulse * 0.06);

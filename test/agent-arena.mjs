@@ -563,3 +563,160 @@ test('ARENA-8: V2.1 Playtest Polish (superweapon unlock detection, neutral landm
   assert.equal(w.winner, 'enemy', 'Eliminated player with only captured neutral hospital must lose immediately');
   assert.equal(hosp.side, 'neutral', 'Captured neutral landmark reverts to neutral on elimination');
 });
+
+test('ARENA-9: Smooth motion pacing (effectiveSpeed streaming, idle accuracy, dest telemetry & anti-stutter redundant move filter)', async () => {
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202701, map: 'standard', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const w = m.world;
+
+  // 1) Long-range attackmove populates dest, flips idle -> false, and redundant near-identical re-order is skipped cleanly
+  const first = executeAgentActions(w, 'player', [{ type: 'attackmove', ids: 'combat', x: 76, y: 24 }]);
+  assert.equal(first.appliedCount, 1);
+  m.tick();
+  const obs1 = observeWorldForSide(w, 'player');
+  const movingCheetah = obs1.myUnits.find(u => u.type === 'cheetah');
+  assert.ok(movingCheetah);
+  assert.equal(movingCheetah.idle, false, 'Marching unit must report idle=false');
+  assert.ok(Array.isArray(movingCheetah.dest) && movingCheetah.dest.length === 2, 'Marching unit exposes dest=[x,y]');
+
+  const pathBefore = w.entities.get(movingCheetah.id).path;
+  const redundant = executeAgentActions(w, 'player', [{ type: 'attackmove', ids: 'combat', x: 77, y: 25 }]);
+  assert.equal(redundant.appliedCount, 0, 'Redundant nearby attackmove must not re-issue cmdMove or stutter path');
+  assert.equal(redundant.results[0].ok, true);
+  assert.equal(redundant.results[0].unchanged, true);
+  assert.equal(w.entities.get(movingCheetah.id).path, pathBefore, 'Existing A* path reference stays intact');
+
+  // Adding a fresh idle tank: only the newly spawned idle tank gets ordered when ids:"combat" is called again!
+  const yard = w.buildingsOf('player').find(b => b.type === 'yard');
+  const freshTank = w.addUnit('player', 'cheetah', yard.x + 2, yard.y + 2);
+  const partial = executeAgentActions(w, 'player', [{ type: 'attackmove', ids: 'combat', x: 76, y: 24 }]);
+  assert.equal(partial.appliedCount, 1);
+  assert.deepEqual(partial.appliedCommands[0].ids, [freshTank.id], 'Only the idle newcomer receives the move order');
+
+  // Holding unit must NOT be reported idle or hijacked by ids:"idle"
+  executeAgentActions(w, 'player', [{ type: 'hold', ids: [freshTank.id] }]);
+  const obsHold = observeWorldForSide(w, 'player');
+  assert.equal(obsHold.myUnits.find(u => u.id === freshTank.id).idle, false, 'Unit in hold stance must not be reported idle');
+
+  // Force redirect overrides anti-stutter filter when explicitly requested
+  const forced = executeAgentActions(w, 'player', [{ type: 'attackmove', ids: [movingCheetah.id], x: 77, y: 25, force: true }]);
+  assert.equal(forced.appliedCount, 1);
+
+  // 2) Server sync & bundle payloads expose effectiveSpeed for smooth browser playback pacing
+  const srv = createAgentArenaServer({ port: 0, host: '127.0.0.1', silent: true });
+  const { port } = await srv.start();
+  const base = `http://127.0.0.1:${port}`;
+  let ws = null;
+  try {
+    const created = await (await fetch(`${base}/api/arena/matches`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset: 'agent_vs_agent', seed: 91234, speed: 2, stepMode: true, autoStart: true }),
+    })).json();
+    assert.equal(created.effectiveSpeed, 2);
+
+    ws = await connectTestWs(port);
+    await ws.waitFor(msg => msg.type === 'arena_welcome');
+    ws.send({ type: 'subscribe', matchId: created.id, side: null });
+    const sync = await ws.waitFor(msg => msg.type === 'arena_sync');
+    assert.equal(sync.effectiveSpeed, 2, 'arena_sync must include effectiveSpeed');
+
+    await fetch(`${base}/api/arena/matches/${created.id}/control`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'step', ticks: 2 }),
+    });
+    const bundle = await ws.waitFor(msg => msg.type === 'arena_bundle' && msg.toTick === 2);
+    assert.equal(bundle.effectiveSpeed, 2, 'arena_bundle must include effectiveSpeed');
+  } finally {
+    ws?.close();
+    await srv.close();
+  }
+});
+
+test('ARENA-10: V2.2 Dual-Faction Balance (Tesla micro-stun immunity, EMP vs Tesla Trooper, Scan +15% mark, center Airstrike, drop_elite vet & 30s super arming)', () => {
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202702, map: 'standard', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const w = m.world;
+
+  // 1) Allied PvP Prism durability boost (while base catalog stays 420)
+  const prism = w.addUnit('player', 'prism', 20, 20);
+  assert.equal(prism.maxHp, Math.round(420 * 1.15), 'PvP Prism Tank receives 1.15x durability');
+
+  // 2) Tesla Trooper micro-stun has 2.5s anti-permastun immunity window
+  const trooper = w.addUnit('enemy', 'tesla_trooper', 48, 48);
+  const titan = w.addUnit('player', 'titan', 51, 48);
+  trooper.targetId = titan.id;
+  trooper.order = { type: 'attack' };
+  for (let i = 0; i < 6; i++) m.tick();
+  assert.ok(titan.stun > 0 && titan.stun <= 12, 'First Tesla Trooper hit applies brief micro-stun');
+  assert.ok(titan._microStunImmUntil > w.tickCount, 'Victim receives anti-permastun immunity window');
+  // Let initial 12t stun expire while immunity (~75t) is still active; second trooper shot must NOT re-stun!
+  const trooper2 = w.addUnit('enemy', 'tesla_trooper', 48, 49);
+  trooper2.targetId = titan.id;
+  trooper2.order = { type: 'attack' };
+  for (let i = 0; i < 20; i++) m.tick();
+  assert.equal(titan.stun || 0, 0, 'Second Tesla Trooper cannot permastun-lock during immunity window');
+
+  // 3) Allied EMP stuns powered-armor Tesla Troopers while sparing light infantry
+  const yard = w.buildingsOf('player')[0];
+  w.addBuilding('player', 'factory', Math.min(w.w - 4, yard.tx + 4), yard.ty);
+  const lightInf = w.addUnit('enemy', 'rifle', 49, 48);
+  w.powerCd.player.emp = 0;
+  assert.equal(w.issueCommand('player', { type: 'power', power: 'emp', x: 48.5, y: 48.5 }), true);
+  assert.ok(trooper.stun > 50, 'Allied EMP must stun heavy powered-armor Tesla Trooper');
+  assert.equal(lightInf.stun || 0, 0, 'Allied EMP spares unarmored light infantry');
+
+  // 4) Allied Scan grants +15% target-lock damage amp on enemies inside scan zone
+  const mScan = createMatch({ seed: 202703, map: 'plains', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const ws2 = mScan.world;
+  const bYard = ws2.buildingsOf('player')[0];
+  ws2.addBuilding('player', 'barracks', Math.min(ws2.w - 4, bYard.tx + 4), bYard.ty);
+  const tPlain = ws2.addUnit('enemy', 'tyrant', 40, 40);
+  const tMarked = ws2.addUnit('enemy', 'tyrant', 60, 60);
+  const c1 = ws2.addUnit('player', 'cheetah', 38, 40);
+  const c2 = ws2.addUnit('player', 'cheetah', 58, 60);
+  ws2.powerCd.player.scan = 0;
+  assert.equal(ws2.issueCommand('player', { type: 'power', power: 'scan', x: 60, y: 60 }), true);
+  c1.targetId = tPlain.id; c2.targetId = tMarked.id;
+  for (let i = 0; i < 18; i++) mScan.tick();
+  const dmgPlain = tPlain.maxHp - tPlain.hp;
+  const dmgMarked = tMarked.maxHp - tMarked.hp;
+  assert.ok(dmgMarked > dmgPlain * 1.1, `Scanned target takes +15% damage (plain=${dmgPlain}, marked=${dmgMarked})`);
+
+  // 5) Allied Airstrike dead-center cluster kills bunched Tesla Troopers at (tx, ty)
+  ws2.addBuilding('player', 'radar', Math.min(ws2.w - 4, bYard.tx + 7), bYard.ty);
+  const bunched = ws2.addUnit('enemy', 'tesla_trooper', 50, 50);
+  ws2.powerCd.player.airstrike = 0;
+  assert.equal(ws2.issueCommand('player', { type: 'power', power: 'airstrike', x: 50, y: 50 }), true);
+  for (let i = 0; i < 45; i++) mScan.tick();
+  assert.equal(bunched.dead, true, 'Dead-center Allied Airstrike must eliminate bunched Tesla Trooper');
+
+  // 6) Soviet drop_elite in multiHuman promotes BOTH Tyrants to Lv1 veteran
+  ws2.rewardsBySide.enemy.pendingChoice = { title: 't', options: [{ id: 'drop_elite', name: 'd', desc: 'd' }] };
+  const beforeIds = new Set(ws2.unitsOf('enemy').map(u => u.id));
+  assert.equal(ws2.issueCommand('enemy', { type: 'pickChoice', id: 'drop_elite' }), true);
+  const dropped = ws2.unitsOf('enemy').filter(u => !beforeIds.has(u.id));
+  assert.equal(dropped.length, 2);
+  assert.ok(dropped.every(u => u.level >= 1), 'Both Soviet drop_elite Tyrants must arrive as Lv1 veterans');
+
+  // 7) Superweapon upgrade completion triggers 30s arming countdown & global recentEvent broadcast
+  const bRadar = ws2.buildingsOf('player').find(b => b.type === 'radar');
+  ws2.superCd.player = 0;
+  bRadar.queue = ['super'];
+  bRadar.progress = 99999;
+  mScan.tick();
+  assert.ok(ws2.superCd.player >= 29 * 30, 'PvP superweapon enters 30s arming countdown on unlock');
+  const enemyObs = observeWorldForSide(ws2, 'enemy');
+  assert.ok(enemyObs.recentEvents.some(ev => ev.kind === 'superArming' && ev.side === 'player'), 'Enemy receives global superweapon arming alert');
+
+  // 8) Ergonomics from 32AX: rally defaults to attackMove:true & cancelProduce honors explicit index
+  const bBks = ws2.buildingsOf('player').find(b => b.type === 'barracks');
+  const rlyRes = executeAgentActions(ws2, 'player', [{ type: 'rally', buildingId: bBks.id, x: 48, y: 48 }]);
+  assert.equal(rlyRes.appliedCount, 1);
+  assert.equal(bBks.rally.attackMove, true, 'Agent rally defaults to attackMove so reinforcements fight raiders on the way');
+  bYard.queue = ['power', 'barracks'];
+  const c0 = executeAgentActions(ws2, 'player', [{ type: 'cancelProduce', buildingId: bYard.id, index: 0 }]);
+  assert.equal(c0.appliedCount, 1);
+  assert.deepEqual(bYard.queue, ['barracks'], 'cancelProduce index:0 cancels head item instead of tail');
+});

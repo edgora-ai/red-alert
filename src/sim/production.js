@@ -1,7 +1,7 @@
 // Red Alert L4 Economy, Production Queue, Building Placement & Power Grid Management
 // Pure modular subsystem operating on the SimWorld contract.
 
-import { T, UNITS, BUILDINGS, UPGRADES, ECON, buildTicks } from "../config.js";
+import { T, TICK_RATE, UNITS, BUILDINGS, UPGRADES, ECON, buildTicks } from "../config.js";
 import { dist } from "./util.js";
 import { nearestOpen } from "./pathfind.js";
 import { updatePower, findNearestOre } from "./economy.js";
@@ -734,7 +734,14 @@ export function updateProduction(world, b, lines) {
       world.upgrades[b.side][up.effect] = ((Number.isFinite(cur) && cur > 0) ? cur : 1) * up.value;
     }
     world.upgrades[b.side].owned.add(item);
-    if (item === 'super') world.recordBuildMilestone(b.side, 'super', 'upgrade');
+    if (item === 'super') {
+      world.recordBuildMilestone(b.side, 'super', 'upgrade');
+      if (world.multiHuman) {
+        // 竞技模式超武研发完成后进入 30s 预热充能预警窗口，给防守方反制雷达/疏散部队的博弈机会
+        world.superCd[b.side] = Math.max(world.superCd[b.side] || 0, 30 * TICK_RATE);
+        world.recordCombatEvent?.({ kind: 'superArming', side: b.side, readyInSec: 30 });
+      }
+    }
     b.queue.shift(); b.progress = 0;
     if (b.side === world.humanSide) {
       world.messages.push({ side: b.side, text: `${up.name} 研发完成：${up.desc}`, ttl: 180 });

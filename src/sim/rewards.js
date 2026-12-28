@@ -265,7 +265,7 @@ export function pickTacticalChoice(world, side, choiceId) {
       : choiceId === 'drop_prism'
         ? [['prism', 260], ['prism', 260]]
         : faction === 'enemy'
-          ? (world.multiHuman ? [['tyrant', 260], ['tyrant', 180]] : [['tyrant', 260], ['apoc', 180]])
+          ? (world.multiHuman ? [['tyrant', 260], ['tyrant', 260]] : [['tyrant', 260], ['apoc', 180]])
           : [['cheetah', 260], ['prism', 260]];
     dropVeteranUnit(world, side, pair[0][0], anchor.x - 1.8, anchor.y + 1.2, pair[0][1]);
     dropVeteranUnit(world, side, pair[1][0], anchor.x + 1.8, anchor.y + 1.2, pair[1][1]);
