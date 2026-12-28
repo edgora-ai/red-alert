@@ -633,3 +633,80 @@ test('ARENA-9: Smooth motion pacing (effectiveSpeed streaming, idle accuracy, de
     await srv.close();
   }
 });
+
+test('ARENA-10: V2.2 Dual-Faction Balance (Tesla micro-stun immunity, EMP vs Tesla Trooper, Scan +15% mark, center Airstrike, drop_elite vet & 30s super arming)', () => {
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202702, map: 'standard', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const w = m.world;
+
+  // 1) Allied PvP Prism durability boost (while base catalog stays 420)
+  const prism = w.addUnit('player', 'prism', 20, 20);
+  assert.equal(prism.maxHp, Math.round(420 * 1.15), 'PvP Prism Tank receives 1.15x durability');
+
+  // 2) Tesla Trooper micro-stun has 2.5s anti-permastun immunity window
+  const trooper = w.addUnit('enemy', 'tesla_trooper', 48, 48);
+  const titan = w.addUnit('player', 'titan', 51, 48);
+  trooper.targetId = titan.id;
+  trooper.order = { type: 'attack' };
+  for (let i = 0; i < 6; i++) m.tick();
+  assert.ok(titan.stun > 0 && titan.stun <= 12, 'First Tesla Trooper hit applies brief micro-stun');
+  assert.ok(titan._microStunImmUntil > w.tickCount, 'Victim receives anti-permastun immunity window');
+  // Let initial 12t stun expire while immunity (~75t) is still active; second trooper shot must NOT re-stun!
+  const trooper2 = w.addUnit('enemy', 'tesla_trooper', 48, 49);
+  trooper2.targetId = titan.id;
+  trooper2.order = { type: 'attack' };
+  for (let i = 0; i < 20; i++) m.tick();
+  assert.equal(titan.stun || 0, 0, 'Second Tesla Trooper cannot permastun-lock during immunity window');
+
+  // 3) Allied EMP stuns powered-armor Tesla Troopers while sparing light infantry
+  const yard = w.buildingsOf('player')[0];
+  w.addBuilding('player', 'factory', Math.min(w.w - 4, yard.tx + 4), yard.ty);
+  const lightInf = w.addUnit('enemy', 'rifle', 49, 48);
+  w.powerCd.player.emp = 0;
+  assert.equal(w.issueCommand('player', { type: 'power', power: 'emp', x: 48.5, y: 48.5 }), true);
+  assert.ok(trooper.stun > 50, 'Allied EMP must stun heavy powered-armor Tesla Trooper');
+  assert.equal(lightInf.stun || 0, 0, 'Allied EMP spares unarmored light infantry');
+
+  // 4) Allied Scan grants +15% target-lock damage amp on enemies inside scan zone
+  const mScan = createMatch({ seed: 202703, map: 'plains', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const ws2 = mScan.world;
+  const bYard = ws2.buildingsOf('player')[0];
+  ws2.addBuilding('player', 'barracks', Math.min(ws2.w - 4, bYard.tx + 4), bYard.ty);
+  const tPlain = ws2.addUnit('enemy', 'tyrant', 40, 40);
+  const tMarked = ws2.addUnit('enemy', 'tyrant', 60, 60);
+  const c1 = ws2.addUnit('player', 'cheetah', 38, 40);
+  const c2 = ws2.addUnit('player', 'cheetah', 58, 60);
+  ws2.powerCd.player.scan = 0;
+  assert.equal(ws2.issueCommand('player', { type: 'power', power: 'scan', x: 60, y: 60 }), true);
+  c1.targetId = tPlain.id; c2.targetId = tMarked.id;
+  for (let i = 0; i < 18; i++) mScan.tick();
+  const dmgPlain = tPlain.maxHp - tPlain.hp;
+  const dmgMarked = tMarked.maxHp - tMarked.hp;
+  assert.ok(dmgMarked > dmgPlain * 1.1, `Scanned target takes +15% damage (plain=${dmgPlain}, marked=${dmgMarked})`);
+
+  // 5) Allied Airstrike dead-center cluster kills bunched Tesla Troopers at (tx, ty)
+  ws2.addBuilding('player', 'radar', Math.min(ws2.w - 4, bYard.tx + 7), bYard.ty);
+  const bunched = ws2.addUnit('enemy', 'tesla_trooper', 50, 50);
+  ws2.powerCd.player.airstrike = 0;
+  assert.equal(ws2.issueCommand('player', { type: 'power', power: 'airstrike', x: 50, y: 50 }), true);
+  for (let i = 0; i < 45; i++) mScan.tick();
+  assert.equal(bunched.dead, true, 'Dead-center Allied Airstrike must eliminate bunched Tesla Trooper');
+
+  // 6) Soviet drop_elite in multiHuman promotes BOTH Tyrants to Lv1 veteran
+  ws2.rewardsBySide.enemy.pendingChoice = { title: 't', options: [{ id: 'drop_elite', name: 'd', desc: 'd' }] };
+  const beforeIds = new Set(ws2.unitsOf('enemy').map(u => u.id));
+  assert.equal(ws2.issueCommand('enemy', { type: 'pickChoice', id: 'drop_elite' }), true);
+  const dropped = ws2.unitsOf('enemy').filter(u => !beforeIds.has(u.id));
+  assert.equal(dropped.length, 2);
+  assert.ok(dropped.every(u => u.level >= 1), 'Both Soviet drop_elite Tyrants must arrive as Lv1 veterans');
+
+  // 7) Superweapon upgrade completion triggers 30s arming countdown & global recentEvent broadcast
+  const bRadar = ws2.buildingsOf('player').find(b => b.type === 'radar');
+  ws2.superCd.player = 0;
+  bRadar.queue = ['super'];
+  bRadar.progress = 99999;
+  mScan.tick();
+  assert.ok(ws2.superCd.player >= 29 * 30, 'PvP superweapon enters 30s arming countdown on unlock');
+  const enemyObs = observeWorldForSide(ws2, 'enemy');
+  assert.ok(enemyObs.recentEvents.some(ev => ev.kind === 'superArming' && ev.side === 'player'), 'Enemy receives global superweapon arming alert');
+});

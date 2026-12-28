@@ -55,7 +55,7 @@ export const POWERS = {
     id: 'scan', side: 'player', name: '卫星扫描', hotkey: 'F2',
     cooldown: 45 * TICK_RATE, startCd: 15 * TICK_RATE,
     radius: 10, duration: 12 * TICK_RATE, color: '#59e9ff',
-    desc: '全图任意点反隐形并揭开 10 格视野（12s）',
+    desc: '全图任意点反隐形、揭开 10 格视野并标记敌军受伤害 +15%（12s）',
   },
   emp: {
     id: 'emp', side: 'player', name: '电磁脉冲', hotkey: 'F3',
@@ -65,8 +65,8 @@ export const POWERS = {
   },
   airstrike: {
     id: 'airstrike', side: 'player', name: '精导空袭', hotkey: 'F4',
-    cooldown: 75 * TICK_RATE, startCd: 45 * TICK_RATE,
-    radius: 3.4, bombs: 4, dmg: 195, splash: 2.4, color: '#4ef6ff',
+    cooldown: 70 * TICK_RATE, startCd: 45 * TICK_RATE,
+    radius: 3.4, bombs: 4, dmg: 240, splash: 2.8, color: '#4ef6ff',
     desc: '呼唤双机超音速战机低空掠袭，沿航向投掷 4 枚精导集束航弹并引燃林火',
   },
   paradrop: {

@@ -544,6 +544,7 @@ export const EN_TEXT_MAP = {
   '⚡ 侧背暴击!': '⚡ FLANK CRIT!',
   '⚡ 超导破甲!': '⚡ SUPERCONDUCT!',
   '🛰 卫星扫描展开：目标区域视野揭开并反隐形（12s）': '🛰 Recon Scan active: target zone revealed & stealth detected (12s)',
+  '🛰 卫星扫描展开：目标区域视野揭开、反隐形且敌军易伤 +15%（12s）': '🛰 Recon Scan active: zone revealed, stealth detected & +15% enemy dmg taken (12s)',
   '⚡ 电磁脉冲已引爆': '⚡ EMP Blast detonated',
   '⚠ 我方部队遭到敌方电磁脉冲瘫痪！': '⚠ Warning: Allied forces stunned by enemy EMP!',
   '该区域地形受阻，无法空降': 'Drop zone obstructed — cannot paradrop here',

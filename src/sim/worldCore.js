@@ -215,8 +215,10 @@ export class World {
       if (alt) { x = alt.x + 0.5; y = alt.y + 0.5; }
     }
     const heavyHpMul = (!def.fly && def.armor === 'heavy') ? (this.subFaction?.[side]?.heavyHpMul || 1) : 1;
-    const harvPvpMul = (this.multiHuman && def.harvester) ? 1.35 : 1;
-    const baseHp = Math.round(def.hp * heavyHpMul * harvPvpMul);
+    const pvpUnitMul = this.multiHuman
+      ? (def.harvester ? 1.35 : (def.side === 'player' && def.armor === 'heavy' && !def.fly && def.prereq?.includes('radar') && def.hp <= 420 ? 1.15 : 1))
+      : 1;
+    const baseHp = Math.round(def.hp * heavyHpMul * pvpUnitMul);
     const u = {
       id: this.nextId++, side, kind: 'unit', type, x, y,
       hp: baseHp, maxHp: baseHp, dir: -Math.PI / 2,

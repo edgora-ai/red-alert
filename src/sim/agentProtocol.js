@@ -48,6 +48,7 @@ export function getAgentCatalog() {
       faction: u.side ? factionLabel(u.side) : 'both',
       cost: u.cost,
       hp: u.hp,
+      armor: u.armor || 'light',
       speed: u.speed,
       sight: u.sight,
       producer: u.producer || 'barracks',
@@ -385,6 +386,7 @@ export function observeWorldForSide(world, side, opts = {}) {
           y: round1(e.y),
           fly: !!def?.fly,
           inf: !!def?.inf,
+          stealth: !!def?.stealth || undefined,
           harvester: isHarvester(e),
           vet: e.level || 0,
           ironCurtainSec: e.ironCurtain > 0 ? round1(e.ironCurtain / TICK_RATE) : undefined,
@@ -481,11 +483,11 @@ export function observeWorldForSide(world, side, opts = {}) {
     ids: c.ids,
   }));
 
-  // Strictly Fog-of-War-filtered recent combat/power events
+  // Strictly Fog-of-War-filtered recent combat/power events (global superweapon arming broadcast is visible to all)
   const recentEvents = [];
   for (const ev of (world.combatLog || []).slice(-24)) {
     const involvesMe = ev.killerSide === side || ev.victimSide === side || ev.side === side;
-    let visible = useFull || involvesMe;
+    let visible = useFull || involvesMe || ev.kind === 'superArming';
     if (!visible && Number.isFinite(ev.x) && Number.isFinite(ev.y)) {
       const tx = Math.floor(ev.x), ty = Math.floor(ev.y);
       visible = world.inBounds(tx, ty) && visionGrid[world.idx(tx, ty)] >= 2;
@@ -502,12 +504,14 @@ export function observeWorldForSide(world, side, opts = {}) {
           victimKind: ev.victimKind,
           pos: [ev.x, ev.y],
         }
-        : {
-          side: ev.side,
-          power: ev.power,
-          pos: [ev.x, ev.y],
-          intercepted: ev.intercepted || undefined,
-        }),
+        : ev.kind === 'superArming'
+          ? { side: ev.side, readyInSec: ev.readyInSec }
+          : {
+            side: ev.side,
+            power: ev.power,
+            pos: [ev.x, ev.y],
+            intercepted: ev.intercepted || undefined,
+          }),
     });
   }
 
@@ -978,6 +982,9 @@ export function executeAgentActions(world, side, actions = []) {
       } else if (norm.cmd.type === 'power') {
         const chk = canCastPower(world, side, norm.cmd.power);
         if (!chk.ok) reason = chk.cd ? `${chk.reason} (${round1(chk.cd / TICK_RATE)}s)` : chk.reason;
+      } else if (norm.cmd.type === 'sell') {
+        const b = world.entities.get(norm.cmd.id);
+        reason = !b || b.dead ? 'Building not found or already destroyed' : (b.side !== side ? 'Building is not owned by your side' : 'Neutral landmarks cannot be sold');
       }
       results.push({ index: i, type: norm.cmd.type, ok: false, reason });
     }
