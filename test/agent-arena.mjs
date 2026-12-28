@@ -709,4 +709,14 @@ test('ARENA-10: V2.2 Dual-Faction Balance (Tesla micro-stun immunity, EMP vs Tes
   assert.ok(ws2.superCd.player >= 29 * 30, 'PvP superweapon enters 30s arming countdown on unlock');
   const enemyObs = observeWorldForSide(ws2, 'enemy');
   assert.ok(enemyObs.recentEvents.some(ev => ev.kind === 'superArming' && ev.side === 'player'), 'Enemy receives global superweapon arming alert');
+
+  // 8) Ergonomics from 32AX: rally defaults to attackMove:true & cancelProduce honors explicit index
+  const bBks = ws2.buildingsOf('player').find(b => b.type === 'barracks');
+  const rlyRes = executeAgentActions(ws2, 'player', [{ type: 'rally', buildingId: bBks.id, x: 48, y: 48 }]);
+  assert.equal(rlyRes.appliedCount, 1);
+  assert.equal(bBks.rally.attackMove, true, 'Agent rally defaults to attackMove so reinforcements fight raiders on the way');
+  bYard.queue = ['power', 'barracks'];
+  const c0 = executeAgentActions(ws2, 'player', [{ type: 'cancelProduce', buildingId: bYard.id, index: 0 }]);
+  assert.equal(c0.appliedCount, 1);
+  assert.deepEqual(bYard.queue, ['barracks'], 'cancelProduce index:0 cancels head item instead of tail');
 });

@@ -780,10 +780,18 @@ export function normalizeAgentAction(world, side, rawAction) {
   if (mappedType === 'cancelProduce') {
     const bId = rawAction.buildingId ?? rawAction.id ?? null;
     if (bId != null) cmd.buildingId = Number(bId);
+    delete cmd.index;
     let item = String(rawAction.item || '').trim();
     if (!item && cmd.buildingId != null) {
       const b = world.entities.get(cmd.buildingId);
-      if (b && b.side === side && b.queue?.length) item = b.queue[b.queue.length - 1];
+      if (b && b.side === side && b.queue?.length) {
+        const hasIdx = rawAction.index !== undefined && rawAction.index !== null;
+        const idx = hasIdx ? Math.floor(Number(rawAction.index)) : (b.queue.length - 1);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= b.queue.length) {
+          return { error: `cancelProduce index ${rawAction.index} out of range (queue length ${b.queue.length})` };
+        }
+        item = b.queue[idx];
+      }
     }
     if (!item) return { error: 'cancelProduce requires "item" or a "buildingId" with active queue' };
     cmd.item = item;
@@ -807,6 +815,7 @@ export function normalizeAgentAction(world, side, rawAction) {
       return { error: 'rally requires integer "id" (or "buildingId") of a barracks/factory and numeric x, y' };
     }
     cmd.id = Number(cmd.id);
+    if (rawAction.attackMove === undefined && !cmd.clear) cmd.attackMove = true;
   }
 
   if (mappedType === 'build') {
