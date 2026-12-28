@@ -49,12 +49,21 @@ function palette(side) {
   };
 }
 
-// 蒙皮纹理单例（懒生成，clone 调整平铺）
+// 蒙皮纹理单例（懒生成，按 (rx,ry) 复用 clone 且不置 needsUpdate，杜绝 WebGL2 glTexStorage2D immutable 告警）
 let _metal, _conc, _camo, _haz, _plk;
+const _texRepeatCache = new WeakMap();
 function tex(t, rx = 1, ry = 1) {
-  const c = t.clone();
-  c.needsUpdate = true;
-  c.repeat.set(rx, ry);
+  if (rx === 1 && ry === 1) return t;
+  let bucket = _texRepeatCache.get(t);
+  if (!bucket) { bucket = new Map(); _texRepeatCache.set(t, bucket); }
+  const key = `${rx}:${ry}`;
+  let c = bucket.get(key);
+  if (!c) {
+    c = t.clone();
+    c.repeat.set(rx, ry);
+    c.userData = { ...(c.userData || {}), shared: true };
+    bucket.set(key, c);
+  }
   return c;
 }
 export function skin(kind) {

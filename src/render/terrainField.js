@@ -240,9 +240,12 @@ export function getTerrainPbrTextures() {
   const detailTex = new THREE.CanvasTexture(detailCv);
   detailTex.wrapS = detailTex.wrapT = THREE.RepeatWrapping;
   detailTex.anisotropy = 4;
+  detailTex.userData = { shared: true };
 
   const groundNormal = buildNormalTextureFromHeight(THREE, detailH, S, 2.2);
   const rockNormal = buildNormalTextureFromHeight(THREE, rockH, S, 3.6);
+  if (groundNormal) groundNormal.userData = { shared: true };
+  if (rockNormal) rockNormal.userData = { shared: true };
 
   _pbrCache = { detailTex, groundNormal, rockNormal };
   return _pbrCache;

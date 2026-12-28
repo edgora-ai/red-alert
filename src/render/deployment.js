@@ -451,6 +451,7 @@ export function showDeployment() {
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: true });
   if (!gl) { landscape(bg); return; }
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, alpha: true, antialias: true });
+  renderer.debug.checkShaderErrors = false;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -533,9 +534,13 @@ export function showDeployment() {
   let activeKind = 'falcon', activeFaction = 'player';
   buildShowcase(activeKind, activeFaction);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let frame, cursor = 0, last = 0;
+  let frame = 0, cursor = 0, last = 0, closed = false;
   const draw = now => {
-    if (!still) frame = requestAnimationFrame(draw);
+    if (closed) return;
+    if (!still) {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(draw);
+    }
     if (now - last < 32 && now) return;
     last = now;
     const t = now / 1000;
@@ -624,11 +629,14 @@ export function showDeployment() {
   window.addEventListener('resize', resize);
   resize();
   const close = () => {
+    if (closed) return;
+    closed = true;
     window.removeEventListener('pointerdown', onDown);
     window.removeEventListener('pointermove', aim);
     window.removeEventListener('pointerup', onUp);
     window.removeEventListener('resize', resize);
     cancelAnimationFrame(frame);
+    frame = 0;
     disposeHangarModel(model);
     disposeHangarModel(turntable);
     atmos.traverse(o => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
@@ -636,14 +644,18 @@ export function showDeployment() {
     renderer.dispose();
   };
   close.setFaction = faction => {
+    if (closed) return;
     activeFaction = faction;
     buildShowcase(activeKind, activeFaction);
+    cancelAnimationFrame(frame);
     draw(0);
   };
   close.setShowcase = (kind, faction = activeFaction) => {
+    if (closed) return;
     activeKind = kind || 'falcon';
     activeFaction = faction;
     buildShowcase(activeKind, activeFaction);
+    cancelAnimationFrame(frame);
     draw(0);
   };
   return close;

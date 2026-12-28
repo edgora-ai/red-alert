@@ -105,7 +105,12 @@ export class Renderer {
     const lowfx = !this.quality.postfx;
     this.lowfx = lowfx;
     this.fps = 60;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.quality.msaa > 0 });
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: !this.quality.postfx && this.quality.msaa > 0,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.debug.checkShaderErrors = false;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.dprCap));
     this.renderer.shadowMap.enabled = this.quality.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -179,12 +184,18 @@ export class Renderer {
     this.scenic.rebuild(this.world, this.terrainField, this.worldFog?.uniforms, this.terrainEnvUniforms);
     this.postfx = new PostFX(this.renderer, !this.quality.postfx, this.quality.msaa);
 
-    for (let i = 0; i < 6; i++) {
+    // Fixed permanently-visible PointLight pool (intensity=0 when idle) so Three.js NUM_POINT_LIGHTS
+    // NEVER changes mid-combat — eliminates hundreds of blocking Metal/WebGL shader recompilations.
+    for (let i = 0; i < 4; i++) {
       const l = new THREE.PointLight(0xffaa55, 0, 14, 1.8);
-      l.visible = false;
+      l.position.set(0, -100, 0);
+      l.userData = { active: false, ttl: 0 };
       this.scene.add(l);
       this.boomLights.push(l);
     }
+    this.wildfireLight = new THREE.PointLight(0xff6b22, 0, 14, 1.7);
+    this.wildfireLight.position.set(0, -100, 0);
+    this.scene.add(this.wildfireLight);
 
     this.resize();
   }
@@ -343,8 +354,8 @@ export class Renderer {
     this.buildEnvironment(tod);
   }
 
-  // PR #46 3D 爆炸点投影到屏幕 UV 触发 GPU 冲击波畸变 + 轻度视觉顿帧（纯表现层，零影响 sim 确定性）
-  triggerShockwaveAt(wx, wy, wz, strength = 0.85, hitStopSec = 0) {
+  // PR #46 3D 爆炸点投影到屏幕 UV 触发 GPU 冲击波畸变（纯表现层，不再冻结动画帧，保持 RTS 丝滑手感）
+  triggerShockwaveAt(wx, wy, wz, strength = 0.85, _hitStopSec = 0) {
     if (this.cam3 && this.postfx?.triggerShockwave) {
       this._projVec ??= new THREE.Vector3();
       this._projVec.set(wx, wy, wz).project(this.cam3);
@@ -353,9 +364,6 @@ export class Renderer {
       if (this._projVec.z < 1.0 && uvX > -0.25 && uvX < 1.25 && uvY > -0.25 && uvY < 1.25) {
         this.postfx.triggerShockwave(uvX, uvY, strength);
       }
-    }
-    if (hitStopSec > 0 && !this.game?.paused) {
-      this.hitStopT = Math.min(0.06, Math.max(this.hitStopT || 0, hitStopSec));
     }
   }
 
@@ -632,7 +640,17 @@ export class Renderer {
       this.camCtrl.trauma = 0;
       this.camCtrl.impactPunch = 0;
     }
-    for (const l of this.boomLights) { l.visible = false; l.intensity = 0; }
+    for (const l of this.boomLights) {
+      l.intensity = 0;
+      l.position.set(0, -100, 0);
+      l.userData ??= {};
+      l.userData.active = false;
+      l.userData.ttl = 0;
+    }
+    if (this.wildfireLight) {
+      this.wildfireLight.intensity = 0;
+      this.wildfireLight.position.set(0, -100, 0);
+    }
     for (const a of this.stunArcs ?? []) { a.line.visible = false; a.ttl = 0; }
     for (const layer of this.terrainLayers) {
       this.scene.remove(layer);
@@ -749,7 +767,10 @@ export class Renderer {
     this.stumpMeshes?.clear();
     for (const m of this.mineMeshes?.values() ?? []) { this.scene.remove(m); this.disposeModel(m); }
     this.mineMeshes?.clear();
-    if (this.wildfireLight) this.wildfireLight.visible = false;
+    if (this.wildfireLight) {
+      this.wildfireLight.intensity = 0;
+      this.wildfireLight.position.set(0, -100, 0);
+    }
     this.wrecksMgr?.reset();
     this.constructRigs?.reset();
     this.floatText?.reset();
@@ -1051,6 +1072,12 @@ export class Renderer {
     return this._ensureCamCtrl().screenToWorld(px, py, this.vw, this.vh, { groundY: 0, camera });
   }
 
+  getCachedItemIcon(item) {
+    const paint = this.world?.paint?.(this.world.localSide);
+    if (!paint) return null;
+    return this.iconCache.get(`${paint}:${item}`) || null;
+  }
+
   // ---------- 3D 影棚级肖像图标快照（高对比三点布光 + 微倾英雄视角） ----------
   getItemIcon(item) {
     const paint = this.world.paint(this.world.localSide);
@@ -1058,6 +1085,7 @@ export class Renderer {
     if (this.iconCache.has(key)) return this.iconCache.get(key);
     if (!this.iconR) {
       this.iconR = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      this.iconR.debug.checkShaderErrors = false;
       this.iconR.setSize(192, 144);
       this.iconR.toneMapping = THREE.ACESFilmicToneMapping;
       this.iconR.toneMappingExposure = 1.32;

@@ -160,6 +160,7 @@ export function applyWorldFog(material, fogUniforms, options = {}) {
   const prevCompile = material.onBeforeCompile;
   const darkVec = new THREE.Vector3(darkShade[0], darkShade[1], darkShade[2]);
   const frontierVec = new THREE.Vector3(frontierColor[0], frontierColor[1], frontierColor[2]);
+  const hasWind = wind > 0;
   material.onBeforeCompile = (shader, renderer) => {
     if (typeof prevCompile === 'function') prevCompile.call(material, shader, renderer);
     shader.uniforms.uFogMap = fogUniforms.uFogMap;
@@ -167,24 +168,28 @@ export function applyWorldFog(material, fogUniforms, options = {}) {
     shader.uniforms.uFogTime = fogUniforms.uFogTime;
     shader.uniforms.uFogDarkShade = { value: darkVec };
     shader.uniforms.uFogFrontierColor = { value: frontierVec };
+    if (hasWind) {
+      shader.uniforms.uWindStrength = { value: wind };
+      shader.uniforms.uWindBase = { value: windBase };
+    }
 
     let vShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
-        ${wind > 0 ? 'uniform float uFogTime;' : ''}
+        ${hasWind ? 'uniform float uFogTime;\nuniform float uWindStrength;\nuniform float uWindBase;' : ''}
         ${instanceAlpha ? 'attribute float aAlpha;\nvarying float vInstanceAlpha;' : ''}
         varying vec3 vFowWorldPos;`);
-    if (wind > 0) {
+    if (hasWind) {
       vShader = vShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
           vec2 windPhase = instanceMatrix[3].xz;
         #else
           vec2 windPhase = modelMatrix[3].xz;
         #endif
-        float swayMask = smoothstep(${windBase.toFixed(3)}, ${(windBase + 0.24).toFixed(3)}, position.y);
+        float swayMask = smoothstep(uWindBase, uWindBase + 0.24, position.y);
         float gust = sin(uFogTime * 1.9 + windPhase.x * 0.43 + windPhase.y * 0.37)
           + 0.42 * sin(uFogTime * 3.4 + windPhase.x * 0.89 - windPhase.y * 0.57);
-        transformed.x += gust * ${wind.toFixed(4)} * swayMask;
-        transformed.z += cos(uFogTime * 1.55 + windPhase.x * 0.31 + windPhase.y * 0.51) * ${(wind * 0.65).toFixed(4)} * swayMask;`);
+        transformed.x += gust * uWindStrength * swayMask;
+        transformed.z += cos(uFogTime * 1.55 + windPhase.x * 0.31 + windPhase.y * 0.51) * (uWindStrength * 0.65) * swayMask;`);
     }
     shader.vertexShader = vShader
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
@@ -235,7 +240,7 @@ export function applyWorldFog(material, fogUniforms, options = {}) {
   };
   const dKey = darkShade.map(n => n.toFixed(3)).join(',');
   const fKey = frontierColor.map(n => n.toFixed(3)).join(',');
-  material.customProgramCacheKey = () => `world-fog-${terrain ? 't' : 'o'}-${hideUnexplored ? 'h' : 's'}-w${wind}-${windBase}-ia${instanceAlpha ? 1 : 0}-d${dKey}-f${fKey}`;
+  material.customProgramCacheKey = () => `world-fog-${terrain ? 't' : 'o'}-${hideUnexplored ? 'h' : 's'}-w${hasWind ? 1 : 0}-ia${instanceAlpha ? 1 : 0}-d${dKey}-f${fKey}`;
   material.needsUpdate = true;
   return material;
 }

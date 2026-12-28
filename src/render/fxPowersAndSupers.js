@@ -4,6 +4,7 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { T } from '../config.js';
 import { handleHeroAndSupportFx } from './fxHeroAndSupport.js';
+import { triggerBoomLight } from './combatImpactVfx.js';
 
 export function handlePowerAndSuperFx(ren, w, f, a, frozen) {
   if (f.type === 'kirovCrash') {
@@ -47,11 +48,7 @@ export function handlePowerAndSuperFx(ren, w, f, a, frozen) {
           life: 0.85, size: 0.28, sizeEnd: 0.05, col0: 0xfff0a8, col1: 0xd9260a, alpha: 0.95, grav: -6.5,
         });
       }
-      const light = ren.boomLights.find(l => !l.visible);
-      if (light) {
-        light.position.set(f.x, kGy + 2.4, f.y);
-        light.intensity = 34; light.distance = 26; light.visible = true; light.userData.ttl = 0.58;
-      }
+      triggerBoomLight(ren, f.x, kGy + 2.4, f.y, { color: 0xff7824, intensity: 34, distance: 26, ttl: 0.58 });
       ren.addShake(0.88);
       ren.triggerShockwaveAt(f.x, kGy + 0.9, f.y, 1.1, 0.05);
     }
@@ -182,11 +179,7 @@ export function handlePowerAndSuperFx(ren, w, f, a, frozen) {
           col0: 0xffffff, col1: i % 2 ? 0x38e8ff : 0x2478ff, alpha: 0.98, grav: -4.2,
         });
       }
-      const light = ren.boomLights.find(l => !l.visible);
-      if (light) {
-        light.position.set(f.x, 3.0, f.y);
-        light.intensity = 40; light.distance = 34; light.visible = true; light.userData.ttl = 0.75;
-      }
+      triggerBoomLight(ren, f.x, 3.0, f.y, { color: 0x38e8ff, intensity: 40, distance: 34, ttl: 0.75 });
       ren.addShake(1.0);
       ren.triggerShockwaveAt(f.x, 1.2, f.y, 1.25, 0.055);
     }
@@ -349,11 +342,7 @@ export function handlePowerAndSuperFx(ren, w, f, a, frozen) {
           col0: 0xfff8d0, col1: i % 4 === 0 ? 0x68ff74 : 0xff4214, alpha: 0.96, grav: -4.8,
         });
       }
-      const light = ren.boomLights.find(l => !l.visible);
-      if (light) {
-        light.position.set(f.x, 3.8, f.y);
-        light.intensity = 46; light.distance = 38; light.visible = true; light.userData.ttl = 1.05;
-      }
+      triggerBoomLight(ren, f.x, 3.8, f.y, { color: 0x80ff66, intensity: 46, distance: 38, ttl: 1.05 });
       ren.addShake(1.0);
       ren.triggerShockwaveAt(f.x, 1.5, f.y, 1.35, 0.06);
     }

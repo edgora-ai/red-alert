@@ -98,10 +98,10 @@ export function recordUnitMemory(world, u, zh, en) {
   if (u.memories.length > 4) u.memories.shift();
 }
 
-// 发送人物实况无线电语音通讯（带专属军事头像、真名呼号与临场台词，冷却防刷屏）
+// 发送人物实况无线电语音通讯（带专属军事头像、真名呼号与临场台词，24s 冷却防刷屏）
 export function emitCharacterComms(world, speakerUnit, { tone = 'ally', titleZh, titleEn, lineZh, lineEn, force = false }) {
   if (!world?.events) return false;
-  if (!force && world.tickCount - (world._lastCommsTick ?? -999) < 8 * TICK_RATE) return false;
+  if (!force && world.tickCount - (world._lastCommsTick ?? -999) < 24 * TICK_RATE) return false;
   world._lastCommsTick = world.tickCount;
   const p = speakerUnit ? unitPersona(speakerUnit, world) : null;
   const portrait = speakerUnit ? personaPortrait(speakerUnit) : 'ally_cmd';
@@ -230,10 +230,14 @@ export function checkMiracleSurvivor(world, u) {
   return false;
 }
 
-// 战友羁绊复仇：老兵、有羁绊战友或高战果单位壮烈阵亡 → 周边 6 格友军爆发 5s 复仇超频 + 幸存战友发来悲壮电台通话
+// 战友羁绊复仇：仅真正的老兵/王牌/英雄阵亡触发编年史与复仇超频（普通新兵阵亡仅更新战友档案，杜绝开局 4 秒随机刷屏）
 export function onComradeFallen(world, victim) {
   if (!victim || victim.kind !== 'unit' || !world?.chronicle) return 0;
-  const isNotable = (victim.level || 0) >= 1 || (victim.kills || 0) >= 2 || UNITS[victim.type]?.uniqueHero || !!victim.bondPartner || !!victim.carriedVeteran;
+  for (const ally of world.entities.values()) {
+    if (!ally.dead && ally.kind === 'unit' && ally.bondPartner?.id === victim.id) ally.bondPartner.kia = true;
+  }
+  const isHeroOrAce = (victim.level || 0) >= 2 || !!UNITS[victim.type]?.uniqueHero || !!victim.carriedVeteran;
+  const isNotable = (victim.level || 0) >= 1 || (victim.kills || 0) >= 2 || isHeroOrAce;
   if (!isNotable) return 0;
 
   const p = unitPersona(victim, world);
@@ -290,12 +294,12 @@ export function onComradeFallen(world, victim) {
         en: `${p.en} fell in battle (${victim.kills || 0} kills), inspiring ${avengers} nearby comrades into a vengeance surge!`,
         x: victim.x, y: victim.y,
       });
-      if (leadAvenger) {
+      if (leadAvenger && isHeroOrAce) {
         emitCharacterComms(world, leadAvenger, {
           tone: 'danger',
-          titleZh: '战友殉职 · 全连誓死复仇',
-          titleEn: 'COMRADE FALLEN · VENGEANCE SURGE',
-          lineZh: `“${p.zh}的车组没能回来……全连引擎超频，压上火线，替他把这道防线碾碎！”`,
+          titleZh: '王牌殉职 · 全连誓死复仇',
+          titleEn: 'ACE FALLEN · VENGEANCE SURGE',
+          lineZh: `“${p.zh}没能回来……全连引擎超频，压上火线，替他把这道防线碾碎！”`,
           lineEn: `"${p.en} didn't make it out... Full engine overdrive—push the line and make them pay!"`,
         });
       }

@@ -219,7 +219,9 @@ export function createLobbyShell(app) {
         orbital_endgame: 'carrier', urban_purge: 'titan', arctic_citadel: 'carrier',
       };
       showcaseKind = activeMission ? (missionCraft[activeMission.id] || 'titan')
-        : (mode.apex || mode.survival) ? (faction === 'enemy' ? 'apoc' : 'titan') : 'falcon';
+        : mode.rift ? 'falcon'
+        : (mode.apex || mode.survival) ? (faction === 'enemy' ? 'apoc' : 'titan')
+        : (faction === 'enemy' ? 'apoc' : 'prism');
     }
     syncShowcaseUI(faction);
     for (const button of document.querySelectorAll('.diff-btn[data-diff]')) {

@@ -675,10 +675,15 @@ else {
     if (preloadText) preloadText.textContent = ready ? dict().preloadReady : dict().preloadLoading(done, total);
     preloadStatus?.classList.toggle('ready', ready);
   };
-  Promise.all([
-    waitTerrainAssets((done, total) => setPreload(done, total, done >= total)),
-    preloadModels(),
-  ]).then(() => setPreload(1, 1, true)).catch(() => setPreload(1, 1, true));
+  // Defer heavy asset preloads slightly after first lobby paint so 3D hangar opens smoothly without freezing
+  const kickPreload = () => {
+    Promise.all([
+      waitTerrainAssets((done, total) => setPreload(done, total, done >= total)),
+      preloadModels(),
+    ]).then(() => setPreload(1, 1, true)).catch(() => setPreload(1, 1, true));
+  };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(kickPreload, { timeout: 350 });
+  else setTimeout(kickPreload, 120);
 
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator
     && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
@@ -852,12 +857,8 @@ function boot() {
           if (((e.type === 'boom' && e.epic) || e.type === 'superHit' || (e.type === 'fuelBlast' && e.chain)) && !lockstep && !replayPlayer) {
             const dCam = Math.hypot((e.x ?? camera.x) - camera.x, (e.y ?? camera.y) - camera.y);
             if (dCam < camera.dist * 1.15) {
-              game.hitStop = Math.max(game.hitStop || 0, e.type === 'superHit' ? 0.07 : 0.055);
-              renderer?.triggerImpactPunch?.(e.type === 'superHit' ? 1.15 : 0.8);
-              if (!isHeadless && (now - (game.lastSlowMoAt || 0)) > 11000) {
-                game.lastSlowMoAt = now;
-                game.slowMo = 0.58;
-              }
+              // Use crisp visual camera impact punch without freezing simulation (hitStop) or dragging into involuntary slow-mo
+              renderer?.triggerImpactPunch?.(e.type === 'superHit' ? 1.15 : 0.75);
             }
           }
           if (e.type === 'superHit' && superFlashEl) {

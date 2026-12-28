@@ -642,3 +642,26 @@ export function getEliteHaloTexture() {
   _eliteHaloTex = t;
   return t;
 }
+
+// Acquire a pooled explosion PointLight WITHOUT toggling `.visible` (toggling PointLight.visible mutates
+// Three.js's `#define NUM_POINT_LIGHTS` shader macro and triggers hundreds of blocking Metal/GLSL recompiles).
+export function triggerBoomLight(ren, x, y, z, { color = null, intensity = 20, distance = 16, ttl = 0.35 } = {}) {
+  const pool = ren?.boomLights;
+  if (!pool?.length) return null;
+  let light = pool.find(l => !l.userData?.active);
+  if (!light) {
+    light = pool[0];
+    for (let i = 1; i < pool.length; i++) {
+      if ((pool[i].intensity || 0) < (light.intensity || 0)) light = pool[i];
+    }
+  }
+  if (!light) return null;
+  if (color != null && light.color?.setHex) light.color.setHex(color);
+  light.position.set(x, y, z);
+  light.intensity = intensity;
+  light.distance = distance;
+  light.userData ??= {};
+  light.userData.active = true;
+  light.userData.ttl = ttl;
+  return light;
+}

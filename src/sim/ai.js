@@ -99,20 +99,21 @@ export class Commander {
     this.decisionN = (this.decisionN ?? 0) + 1;
     const w = this.world;
     if (w.winner || w.eliminated.has(this.side)) return;
-    // V52 宿敌将军开局自报家门呛声电台（第 3 秒，仅非战役且 AI 拥有子阵营将军身份时触发一次）
+    // V52 宿敌将军开局统一电台（第 3 秒，仅播报一次，同步置 _rivalAnnounced 杜绝同帧双将军撞车）
     if (!this.introTauntSent && w.tickCount >= 3 * TICK_RATE && !w.mode?.campaign) {
       this.introTauntSent = true;
       const doc = w.subFaction?.[this.side];
       if (doc && w.humanSide && w.hostile(w.humanSide, this.side) && !w._rivalIntroSent) {
         w._rivalIntroSent = true;
+        w._rivalAnnounced = true;
         w.events.push({
           type: 'characterComms',
           speaker: 'enemy',
           tone: 'danger',
-          callsignZh: `${doc.icon} 敌方宿敌 · ${doc.nameZh}`,
-          callsignEn: `${doc.icon} RIVAL GENERAL · ${doc.nameEn}`,
+          callsignZh: `${doc.icon} ${doc.nameZh} · ${this.personality.zh}`,
+          callsignEn: `${doc.icon} ${doc.nameEn.toUpperCase()} · ${this.personality.en.toUpperCase()}`,
           titleZh: `敌方指挥官确认：${doc.nameZh}（${doc.tagZh}）`,
-          titleEn: `HOSTILE DOCTRINE: ${doc.nameEn.toUpperCase()}`,
+          titleEn: `HOSTILE COMMANDER: ${doc.nameEn.toUpperCase()}`,
           lineZh: doc.tauntZh,
           lineEn: doc.tauntEn,
         });

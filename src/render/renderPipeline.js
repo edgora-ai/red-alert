@@ -101,10 +101,16 @@ export function createRenderPipeline() {
           r.fps = Math.round(fps);
           r.fpsAcc = 0;
           r.fpsN = 0;
-          if (fps < 36 && !r.lowfx && (r.dynLevel ?? 0) < 2) {
+          if (fps < 38 && !r.lowfx && (r.dynLevel ?? 0) < 2) {
             r.dynLevel = (r.dynLevel ?? 0) + 1;
             const factor = r.quality.particleBudget * (r.dynLevel === 1 ? 0.65 : 0.4);
             r.particles.setBudgetFactor(factor);
+            const targetDpr = Math.min(window.devicePixelRatio || 1, r.dynLevel === 1 ? Math.min(r.quality.dprCap, 1.25) : 1);
+            if (r.renderer.getPixelRatio() > targetDpr + 0.05) {
+              r.renderer.setPixelRatio(targetDpr);
+              r.postfx?.setQuality?.(r.quality.postfx, r.dynLevel === 1 ? Math.min(r.quality.msaa, 2) : 0);
+              r.resize();
+            }
           }
         }
         const obsSide = (r.world.spectating || r.world.replaying) ? (r.world.observerVision || null) : null;

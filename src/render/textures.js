@@ -13,6 +13,7 @@ function toTex(cv, rx = 1, ry = 1) {
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(rx, ry);
+  t.userData = { shared: true };
   return t;
 }
 function hash(x, y, k) {

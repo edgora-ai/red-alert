@@ -71,7 +71,7 @@ export class OnboardingCoach {
     if (this.skipBtn) this.skipBtn.onclick = () => this.dismiss();
     if (this.doneBtn) this.doneBtn.onclick = () => this.complete();
 
-    if (enabled && !world?.observing && !world?.replaying && (force || !isOnboardingDone(this.storage))) {
+    if (enabled && !world?.observing && !world?.replaying && (force || (!world?.campaignState && !isOnboardingDone(this.storage)))) {
       this.start();
     } else {
       this.hide();
