@@ -548,6 +548,15 @@ export function observeWorldForSide(world, side, opts = {}) {
     }))
     : undefined;
 
+  const crates = (world.crates || [])
+    .filter(c => c.drop <= 0)
+    .map(c => ({
+      id: c.id,
+      x: round1(c.x),
+      y: round1(c.y),
+      ttlSec: round1((c.ttl || 0) / TICK_RATE),
+    }));
+
   const rift = world.rift
     ? {
       activeSite: world.rift.sites?.[world.rift.index] || null,
@@ -615,6 +624,7 @@ export function observeWorldForSide(world, side, opts = {}) {
     },
     oreClusters: summarizeOreClusters(world, baseX, baseY, maxOreClusters),
     landmarks,
+    crates: crates.length ? crates : undefined,
     bridges,
     rift,
     rewards,

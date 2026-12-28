@@ -296,7 +296,10 @@ export class World {
         ? Math.round((UNITS[u.type]?.hp || u.maxHp) * 0.12)
         : (u.maxHp * VET.hpPerLevel);
       u.maxHp += bonus;
-      u.hp += bonus;
+      // 经典红警晋升瞬间回血红利（Lv1 +25% / Lv2 王牌 +45% + 满护盾），鼓励保住老兵精锐
+      const promoteHeal = Math.round(u.maxHp * (u.level >= 2 ? 0.45 : 0.25));
+      u.hp = Math.min(u.maxHp, u.hp + bonus + promoteHeal);
+      if (u.level >= 2 && u.maxShield > 0) u.shield = u.maxShield;
       u.flash = 10; // 晋升瞬间模型闪白（渲染层复用受击闪白，更长的窗口）
     }
     if (u.level > prevLevel) {

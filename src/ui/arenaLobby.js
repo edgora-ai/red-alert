@@ -5,6 +5,7 @@ import { ArenaClient, defaultArenaHttpUrl } from '../net/arenaClient.js';
 import { copyToClipboard } from '../platform/runtime.js';
 import { createStorageAdapter } from '../platform/storage.js';
 import { PAINTS } from '../sim/roster.js';
+import { SKIRMISH_MUTATORS, formatMutatorIcons } from '../sim/mutators.js';
 import { isEn } from '../i18n/i18n.js';
 import { escapeHtml as esc } from './html.js';
 
@@ -42,6 +43,7 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
   const modeSel = document.getElementById('arenaModeSel');
   const speedSel = document.getElementById('arenaSpeedSel');
   const demoBotsChk = document.getElementById('arenaDemoBotsChk');
+  const mutatorsEl = document.getElementById('arenaMutators');
   const refreshBtn = document.getElementById('arenaRefreshBtn');
   const listEl = document.getElementById('arenaMatchesList');
   const msgEl = document.getElementById('arenaMsg');
@@ -61,6 +63,28 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
   let matches = [];
   let selectedMatchId = null;
   let pollTimer = null;
+  const selectedMutators = new Set();
+
+  function renderMutatorPills() {
+    if (!mutatorsEl) return;
+    const en = isEn();
+    const picks = ['crate_rain', 'hero_brawl', 'sudden_tech', 'fast_build', 'lethal', 'no_fog'];
+    mutatorsEl.innerHTML = picks.map(id => {
+      const m = SKIRMISH_MUTATORS.find(x => x.id === id);
+      if (!m) return '';
+      const on = selectedMutators.has(id);
+      return `<button type="button" class="arena-mut-pill${on ? ' on' : ''}" data-mut="${id}" title="${esc(en ? m.descEn : m.descZh)}">${m.icon} ${esc(en ? m.nameEn : m.nameZh)}</button>`;
+    }).join('');
+    for (const btn of mutatorsEl.querySelectorAll('button[data-mut]')) {
+      btn.onclick = () => {
+        const id = btn.dataset.mut;
+        if (selectedMutators.has(id)) selectedMutators.delete(id);
+        else selectedMutators.add(id);
+        renderMutatorPills();
+      };
+    }
+  }
+  renderMutatorPills();
 
   function setMsg(text, isErr = false) {
     if (!msgEl) return;
@@ -168,9 +192,10 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
       }).join('');
       const humanSeat = (m.seats || []).find(s => s.controller === 'human');
       const hasOpenAgent = (m.seats || []).some(s => s.controller === 'agent' && !s.joined);
+      const mutIcons = m.mutators?.length ? ` ${formatMutatorIcons(m.mutators)}` : '';
       return `<div class="arena-match-card">`
         + `<div class="am-info">`
-        + `<div><b>[${esc(m.id)}] ${modeName} · ${mName}</b> <span class="am-status">${esc(statusLbl)}</span></div>`
+        + `<div><b>[${esc(m.id)}] ${modeName} · ${mName}${esc(mutIcons)}</b> <span class="am-status">${esc(statusLbl)}</span></div>`
         + `<div class="am-seats">${seatChips}</div>`
         + `</div>`
         + `<div class="am-actions">`
@@ -257,6 +282,7 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
         speed: Number(speedSel?.value || '1'),
         demoBots: useDemoBots,
         autoStart: useDemoBots || preset === 'agent_vs_ai',
+        mutators: [...selectedMutators],
       });
       selectedMatchId = created.id;
       await refreshMatches();
@@ -339,6 +365,7 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
     client,
     open: openDialog,
     refresh() {
+      renderMutatorPills();
       renderStatus();
       renderMatches();
       renderApiSnippets();

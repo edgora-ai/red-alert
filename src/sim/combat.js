@@ -28,6 +28,7 @@ export function effectiveCooldown(world, e, w) {
   if (e.sieged) mul *= UNIT_SKILLS.siege.cdMul;
   if (e.suppressed > 0) mul *= TACTIC_RULES.suppressCdMul;
   if (e.overclock > 0) mul *= CRATES.overclockCdMul;
+  if ((e.level || 0) >= 1) mul *= e.level >= 2 ? 0.84 : 0.92; // 经典红警老兵攻速加成（Lv1 +8% / Lv2 王牌 +16%）
   if ((e.scrapLevel || 0) > 0) mul *= 1 / (1 + e.scrapLevel * TRICK_RULES.scrapFireRatePerLvl);
   if (world.rift && e.kind === 'unit') {
     for (const side of world.sideIds) {

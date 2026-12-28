@@ -3123,15 +3123,25 @@ body.observing #arenaHud { top: 118px; }
   background: #102b42; border: 1px solid rgba(94, 190, 235, 0.45); color: #dff6ff; border-radius: 3px;
 }
 .arena-hud-btns button:hover { border-color: #82f8ff; color: #fff; }
+.arena-hud-btns button.on { background: rgba(20, 92, 118, 0.92); border-color: #6ef6ff; color: #ffffff; box-shadow: 0 0 8px rgba(90, 238, 255, 0.35); }
+.arena-mutator-row { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 8px; }
+.arena-mut-pill {
+  padding: 3px 8px; font-size: 11px; font-weight: 700; border-radius: 999px; cursor: pointer;
+  background: rgba(12, 28, 46, 0.85); border: 1px solid rgba(94, 175, 220, 0.34); color: #b9dcf2;
+  transition: border-color .15s, background .15s, color .15s;
+}
+.arena-mut-pill:hover { border-color: #79f2ff; color: #fff; }
+.arena-mut-pill.on { background: rgba(24, 96, 126, 0.92); border-color: #6df6ff; color: #fff; box-shadow: 0 0 8px rgba(96, 238, 255, 0.28); }
 .arena-hud-seats {
   display: flex; flex-wrap: wrap; gap: 5px; padding: 6px 8px;
   border-bottom: 1px solid rgba(84, 145, 185, 0.2);
 }
 .arena-seat-chip {
-  display: flex; align-items: center; gap: 5px; font-size: 11px;
+  display: flex; align-items: center; gap: 5px; font-size: 11px; cursor: pointer;
   padding: 2px 7px; border-radius: 3px; background: rgba(10, 23, 37, 0.9);
-  border: 1px solid rgba(96, 155, 195, 0.28);
+  border: 1px solid rgba(96, 155, 195, 0.28); transition: border-color .15s, background .15s;
 }
+.arena-seat-chip:hover { border-color: #82f6ff; background: rgba(18, 44, 68, 0.95); }
 .arena-seat-chip.mine { border-color: #79f5ff; box-shadow: 0 0 8px rgba(96, 238, 255, 0.25); }
 .arena-seat-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--seat-col, #4da3ff); flex: none; }
 .arena-seat-chip b { color: #f0f8ff; font-weight: 700; }

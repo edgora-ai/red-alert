@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { GAME_MODES, MAP_TYPES, TICK_RATE, ECON } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { computeWorldHash } from '../src/sim/lockstep.js';
+import { sanitizeMutators } from '../src/sim/mutators.js';
 import { PAINTS } from '../src/sim/roster.js';
 import {
   getAgentCatalog,
@@ -192,6 +193,16 @@ export function decideDemoBotActions(obs, mem = {}) {
   };
   const attackTarget = mem.lastEnemyBase || mirrorEnemy;
 
+  // Grab nearby landed tactical supply crates with idle skirmishers
+  const nearCrate = (obs.crates || [])
+    .slice()
+    .sort((a, b) => Math.hypot(a.x - base.x, a.y - base.y) - Math.hypot(b.x - base.x, b.y - base.y))[0];
+  if (nearCrate && idleCount >= 1 && (obs.tick - (mem.lastCrateTick || 0)) >= 90) {
+    mem.lastCrateTick = obs.tick;
+    actions.push({ type: 'attackmove', ids: 'idle', limit: 2, x: nearCrate.x, y: nearCrate.y });
+    reasons.push(`Racing for supply crate @(${Math.round(nearCrate.x)},${Math.round(nearCrate.y)})`);
+  }
+
   // Defend base first if hostile spotted nearby
   const baseThreat = visUnits.find(e => Math.hypot(e.x - base.x, e.y - base.y) < 24);
   if (baseThreat && combatCount > 0) {
@@ -291,6 +302,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       seed: match.config.seed,
       fund: match.config.fund,
       limit: match.config.limit,
+      mutators: match.config.mutators || [],
       seats: match.seatMeta.map(s => ({
         side: s.side,
         slot: s.slot,
@@ -494,6 +506,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     const speed = [0.5, 1, 2, 4].includes(Number(opts.speed)) ? Number(opts.speed) : 1;
     const stepMode = !!opts.stepMode;
     const difficulty = opts.difficulty || 'normal';
+    const mutators = sanitizeMutators(opts.mutators || []);
 
     const rawSeats = Array.isArray(opts.seats) && opts.seats.length >= 2
       ? opts.seats
@@ -519,6 +532,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       limit,
       allowMultiHuman: true,
       spectate: true,
+      mutators,
     });
 
     const id = makeCode(matches);
@@ -556,7 +570,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       autoPace: opts.autoPace !== false,
       minPaceSpeed: Number.isFinite(Number(opts.minPaceSpeed)) ? Math.max(0.15, Math.min(1, Number(opts.minPaceSpeed))) : 0.45,
       stepMode,
-      config: { seed, map, modeKey, fund, limit, seats: simSeats },
+      config: { seed, map, modeKey, fund, limit, seats: simSeats, mutators },
       match: builtMatch,
       seatMeta,
       seatBySide: new Map(seatMeta.map(s => [s.side, s])),
@@ -893,6 +907,7 @@ export const MCP_TOOLS = [
         demoBots: { type: 'boolean', default: false, description: 'Auto-attach demo API bots to agent seats.' },
         autoStart: { type: 'boolean', default: true },
         difficulty: { type: 'string', enum: ['easy', 'normal', 'hard'], default: 'normal' },
+        mutators: { type: 'array', items: { type: 'string' }, description: 'Optional fun mutators: crate_rain, hero_brawl, sudden_tech, fast_build, rich_ore, lethal, double_funds, no_super, no_fog.' },
       },
     },
   },
@@ -991,6 +1006,7 @@ export async function callMcpTool(manager, name, args = {}) {
         demoBots: !!args.demoBots,
         autoStart: args.autoStart !== false,
         difficulty: args.difficulty || 'normal',
+        mutators: args.mutators || [],
       });
       return manager.serializeMatchSummary(room);
     }

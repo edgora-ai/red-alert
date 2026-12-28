@@ -181,7 +181,7 @@ export function syncRiftBar(rec, e, selected, time, zoom, enemy) {
     cv.width = pilot ? 132 : 64; cv.height = pilot ? 14 : 10;
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, fog: false }));
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, fog: false }));
     sp.position.y = rec.topY + (pilot ? 1.42 : .37);
     // Three.js 先按所属 Group 再按物体排序，耐久条必须排在整组光束之后。
     const layer = new THREE.Group();

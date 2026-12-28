@@ -399,7 +399,7 @@ export function syncBridges(ren) {
       const cv = document.createElement('canvas');
       cv.width = 96; cv.height = 12;
       const tex = new THREE.CanvasTexture(cv);
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, fog: false }));
       sp.scale.set(2.4, 0.26, 1);
       sp.position.set(br.x, 2.75, 48);
       sp.renderOrder = 22;

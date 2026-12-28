@@ -380,7 +380,7 @@ export function syncEntityCrippleOverlay(ren, e, rec, dt, groundY) {
       ren.scene.add(cr);
     }
     rec.crippleRing.visible = true;
-    rec.crippleRing.position.set(e.x, groundY + 0.062, e.y);
+    rec.crippleRing.position.set(rec.group.position.x, groundY + 0.062, rec.group.position.z);
     rec.crippleRing.rotation.z = ren.animTime * 2.4;
     rec.crippleRing.material.opacity = 0.45 + 0.35 * Math.sin(ren.animTime * 11);
     if (dt > 0 && (rec.cripT = (rec.cripT ?? 0) - dt) <= 0) {

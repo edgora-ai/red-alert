@@ -18,22 +18,40 @@ function getSharedChevTexture(lvl) {
   if (_sharedChevTex.has(key)) return _sharedChevTex.get(key);
   if (typeof document === 'undefined') return null;
   const cv = document.createElement('canvas');
-  cv.width = 30; cv.height = 16;
+  cv.width = 96; cv.height = 48;
   const c = cv.getContext('2d');
-  c.fillStyle = 'rgba(8,10,12,0.66)';
-  c.fillRect(1, 1, 28, 14);
-  c.strokeStyle = '#ffc94d';
-  c.lineWidth = 2;
+  c.clearRect(0, 0, 96, 48);
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  // High-contrast floating golden chevrons on pure transparent canvas (zero dark box behind insignia)
+  const spacing = key === 1 ? 0 : key === 2 ? 26 : 22;
+  const startX = 48 - ((key - 1) * spacing) * 0.5;
+  const halfW = key === 1 ? 13 : 10.5;
+  const tipY = key >= 2 ? 11 : 13;
+  const baseY = key >= 2 ? 33 : 35;
   for (let i = 0; i < key; i++) {
-    const cx = 8 + i * 7;
+    const cx = startX + i * spacing;
+    // Crisp dark halo stroke for readability on snow/sand/grass without any black rectangle
     c.beginPath();
-    c.moveTo(cx - 3, 10);
-    c.lineTo(cx, 5);
-    c.lineTo(cx + 3, 10);
+    c.moveTo(cx - halfW, baseY);
+    c.lineTo(cx, tipY);
+    c.lineTo(cx + halfW, baseY);
+    c.strokeStyle = 'rgba(8,14,22,0.92)';
+    c.lineWidth = 10;
+    c.stroke();
+    // Radiant gold chevron body
+    c.strokeStyle = key >= 2 ? '#ffe052' : '#ffcb3d';
+    c.lineWidth = 5.5;
+    c.stroke();
+    // Inner specular highlight
+    c.strokeStyle = '#fff9cc';
+    c.lineWidth = 2;
     c.stroke();
   }
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
   tex.userData.shared = true;
   _sharedChevTex.set(key, tex);
   return tex;
@@ -209,7 +227,7 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
         cv.height = dualBar ? 18 : heavyBar ? 12 : 10;
         const tex = new THREE.CanvasTexture(cv);
         tex.colorSpace = THREE.SRGBColorSpace;
-        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, fog: false }));
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, fog: false }));
         if (ud.airframe) sp.scale.set(2.25, 0.21, 1);
         else if (e.kind === 'building') sp.scale.set(Math.min(2.4, Math.max(1.25, (e.w || 2) * 0.62)), 0.17, 1);
         else sp.scale.set(heavyBar ? 1.24 : 0.96, dualBar ? 0.23 : 0.135, 1);
@@ -285,9 +303,9 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
         rec.lastLevel = lvl;
         const chevTex = getSharedChevTexture(lvl);
         if (!rec.chev && chevTex) {
-          rec.chev = new THREE.Sprite(new THREE.SpriteMaterial({ map: chevTex, depthTest: false }));
-          rec.chev.scale.set(0.42, 0.22, 1);
-          rec.chev.renderOrder = 20;
+          rec.chev = new THREE.Sprite(new THREE.SpriteMaterial({ map: chevTex, transparent: true, depthTest: false, depthWrite: false, fog: false }));
+          rec.chev.scale.set(0.56, 0.28, 1);
+          rec.chev.renderOrder = 21;
           rec.group.add(rec.chev);
         } else if (rec.chev && chevTex && rec.chev.material) {
           rec.chev.material.map = chevTex;
@@ -317,6 +335,7 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
       }
       rec.vetRing.visible = true;
       rec.vetRing.position.set(e.x, groundY + 0.055, e.y);
+      if (rec.visX !== undefined) { rec.vetRing.position.x = rec.visX; rec.vetRing.position.z = rec.visY; }
       rec.vetRing.rotation.z = -renderer.animTime * (e.level >= 2 ? 1.15 : 0.72);
       if (e.level >= 2 && dt > 0 && (rec.aceT = (rec.aceT ?? 0.2) - dt) <= 0) {
         rec.aceT = 0.26 + Math.random() * 0.24;
@@ -452,7 +471,7 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
       }
       const bp = 0.65 + 0.35 * Math.sin(renderer.animTime * 9.5);
       rec.bossRing.visible = true;
-      rec.bossRing.position.set(e.x, groundY + 0.068, e.y);
+      rec.bossRing.position.set(rec.group.position.x, groundY + 0.068, rec.group.position.z);
       rec.bossRing.scale.setScalar(0.96 + 0.08 * bp);
       rec.bossRing.material.opacity = 0.52 + 0.36 * bp;
     } else if (rec.bossRing) {
@@ -499,7 +518,7 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
       const wp = 0.5 + 0.5 * Math.sin(renderer.animTime * 6.8 + e.id);
       const wr = Math.max(0.75, (rec.r || 0.6) * 1.18) * (0.96 + 0.08 * wp);
       rec.wantedRing.visible = true;
-      rec.wantedRing.position.set(e.x, groundY + 0.072, e.y);
+      rec.wantedRing.position.set(rec.group.position.x, groundY + 0.072, rec.group.position.z);
       rec.wantedRing.rotation.y = renderer.animTime * 0.95;
       rec.wantedRing.scale.setScalar(wr);
       rec.wantedRing.userData.ringMat.opacity = 0.54 + 0.32 * wp;

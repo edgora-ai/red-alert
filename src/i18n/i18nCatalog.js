@@ -540,6 +540,8 @@ export const EN_TEXT_MAP = {
   '⚠ 敌方白隼启动星穹裂变，注意规避预警圈！': '⚠ Enemy Falcon triggered Star Nova — Evacuate the blast zone!',
   '星核已转移 · 按 U 集结部队': 'Star Rift Relocated — Press [U] to rally forces',
   '本局已启用「禁用超武」变异规则': 'Superweapons disabled by active Skirmish Mutator',
+  '📦 抢获战术铁幕箱：周边友军获得 5 秒铁幕减伤与护盾充能！': '📦 Iron Shield Crate secured: nearby allies gain 5s Iron Curtain & full shield!',
+  '📦 抢获王牌演训箱：周边友军全员获得老兵晋升经验！': '📦 Ace Drill Crate secured: nearby allies receive veteran promotion XP!',
   '敌军全灭': 'Enemy Forces Eliminated',
   '⚡ 侧背暴击!': '⚡ FLANK CRIT!',
   '⚡ 超导破甲!': '⚡ SUPERCONDUCT!',
@@ -623,6 +625,10 @@ export function translateZhToEn(text) {
   if (mIronFx) return `🛡 IRON CURTAIN ×${mIronFx[1]}`;
   const mRailFx = text.match(/^电磁贯穿 ×(\d+)$/);
   if (mRailFx) return `⚡ RAIL BEAM ×${mRailFx[1]}`;
+  const mCrateShield = text.match(/^🛡 铁幕护盾 ×(\d+)$/);
+  if (mCrateShield) return `🛡 IRON SHIELD ×${mCrateShield[1]}`;
+  const mCrateProm = text.match(/^★ 全队晋升 ×(\d+)$/);
+  if (mCrateProm) return `★ SQUAD PROMOTED ×${mCrateProm[1]}`;
   const mChainFx = text.match(/^🔥 连环殉爆 ×(\d+)!$/);
   if (mChainFx) return `🔥 CHAIN BLAST ×${mChainFx[1]}!`;
   const mSurgeFx = text.match(/^🔥 战术狂热 ×(\d+)\s+\+\$(\d+)$/);
