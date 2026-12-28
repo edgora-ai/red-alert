@@ -454,3 +454,17 @@ test('ARENA-5: Stdio MCP server (scripts/mcp-server.mjs) child-process JSON-RPC 
     child.kill();
   }
 });
+
+test('ARENA-6: Competitive PvP/Agent 1v1 start fairness (zero free mid-map Soviet Tyrants, balanced starting armor)', () => {
+  const seats = makeDuelSeats();
+  for (const map of ['standard', 'river', 'arctic', 'plains']) {
+    const m = createMatch({ seed: 202609, map, mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+    const blueTanks = m.world.unitsOf('player').filter(u => u.type === 'cheetah');
+    const redTanks = m.world.unitsOf('enemy').filter(u => u.type === 'tyrant');
+    assert.equal(redTanks.length, 2, `${map}: Red must NOT receive free mid-map Tyrants in multiHuman/Agent Arena`);
+    assert.equal(blueTanks.length, 3, `${map}: Blue gets 3 Cheetahs (1260 HP) matching Red 2 Tyrants (1240 HP)`);
+    const blueHp = blueTanks.reduce((s, u) => s + u.hp, 0);
+    const redHp = redTanks.reduce((s, u) => s + u.hp, 0);
+    assert.ok(Math.abs(blueHp - redHp) <= 40, `${map}: Starting armor HP must be balanced (${blueHp} vs ${redHp})`);
+  }
+});

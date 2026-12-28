@@ -152,7 +152,7 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
       clearRect(w, 36, 55, 3, 3); clearRect(w, 56, 37, 3, 3);
       placeNeutralStructure(w, 'hospital', 37, 56, 4);
       placeNeutralStructure(w, 'hospital', 57, 38, 4);
-      if (w.standardDuel) {
+      if (w.standardDuel && !w.multiHuman) {
         w.addUnit('enemy', 'tyrant', w.bridges[0].x, 42.5);
         w.addUnit('enemy', 'tyrant', w.bridges[1].x, 53.5);
       }
@@ -166,8 +166,8 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
     } else {
       orePatch(w, 36 + mj, 48, 3); orePatch(w, 60 - mj, 48, 3);
     }
-    // 中场护卫（让玩家前期有仗可打）
-    if (w.standardDuel && !mode.rift) {
+    // 中场护卫（仅单人打电脑模式刷新，多人联机 / Agent 对战严禁白送红军免费重坦）
+    if (w.standardDuel && !w.multiHuman && !mode.rift) {
       if (isArctic) {
         w.addUnit('enemy', 'tyrant', 64.5, 43.5);
         w.addUnit('enemy', 'tyrant', 31.5, 52.5);
@@ -363,6 +363,10 @@ function base(w, side, tx, ty) {
   const direction = !w.standardDuel && mirrored ? -1 : 1;
   w.addUnit(side, tankType, tx + 1.5 + 5 * direction, ty + 1.5);
   w.addUnit(side, tankType, tx + 1.5 + 6 * direction, ty + 1.5 + 2 * direction);
+  // 多人联机 / Agent 竞技公平补偿：3 辆猎豹 ($2,400 / 1,260 HP) 对等 2 辆暴君 ($2,200 / 1,240 HP)
+  if (w.multiHuman && w.sides[side].faction === 'player') {
+    w.addUnit(side, tankType, tx + 1.5 + 4 * direction, ty + 1.5 + 2 * direction);
+  }
   w.addUnit(side, 'rifle', tx + 1.5 + 4 * direction, ty + 1.5 + 4 * direction);
   w.addUnit(side, 'rifle', tx + 1.5 + 6 * direction, ty + 1.5 + 4 * direction);
   return yard;

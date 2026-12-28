@@ -53,7 +53,7 @@ export function buildTicks(def) {
 export const POWERS = {
   scan: {
     id: 'scan', side: 'player', name: '卫星扫描', hotkey: 'F2',
-    cooldown: 65 * TICK_RATE, startCd: 15 * TICK_RATE,
+    cooldown: 45 * TICK_RATE, startCd: 15 * TICK_RATE,
     radius: 10, duration: 12 * TICK_RATE, color: '#59e9ff',
     desc: '全图任意点反隐形并揭开 10 格视野（12s）',
   },
@@ -65,13 +65,13 @@ export const POWERS = {
   },
   airstrike: {
     id: 'airstrike', side: 'player', name: '精导空袭', hotkey: 'F4',
-    cooldown: 80 * TICK_RATE, startCd: 50 * TICK_RATE,
-    radius: 3.4, bombs: 4, dmg: 145, splash: 2.3, color: '#4ef6ff',
+    cooldown: 75 * TICK_RATE, startCd: 45 * TICK_RATE,
+    radius: 3.4, bombs: 4, dmg: 195, splash: 2.4, color: '#4ef6ff',
     desc: '呼唤双机超音速战机低空掠袭，沿航向投掷 4 枚精导集束航弹并引燃林火',
   },
   paradrop: {
     id: 'paradrop', side: 'enemy', name: '前沿空降', hotkey: 'F2',
-    cooldown: 75 * TICK_RATE, startCd: 20 * TICK_RATE,
+    cooldown: 90 * TICK_RATE, startCd: 40 * TICK_RATE,
     radius: 2.6, units: ['rifle', 'rifle', 'rifle', 'rifle', 'rocket', 'rocket'], color: '#ff9a4d',
     desc: '向目标区域空降 4 名突击兵与 2 名火箭兵',
   },
@@ -84,7 +84,7 @@ export const POWERS = {
   barrage: {
     id: 'barrage', side: 'enemy', name: '饱和炮击', hotkey: 'F4',
     cooldown: 80 * TICK_RATE, startCd: 50 * TICK_RATE,
-    radius: 4.6, rockets: 8, dmg: 115, splash: 2.0, color: '#ff7b38',
+    radius: 4.6, rockets: 8, dmg: 100, splash: 2.0, color: '#ff7b38',
     desc: '向 4.6 格目标区倾泻 8 发重型喀秋莎高爆燃烧火箭，覆盖压制并引燃林火',
   },
 };

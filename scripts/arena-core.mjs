@@ -301,10 +301,12 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     };
   }
 
-  function recordThought(room, side, thought, actionsSummary = '') {
+  function recordThought(room, side, thought, actionsSummary = '', actionsSummaryZh = '', thoughtZh = '') {
     const cleanThought = String(thought || '').trim().slice(0, 260);
+    const cleanThoughtZh = String(thoughtZh || '').trim().slice(0, 260);
     const cleanSummary = String(actionsSummary || '').trim().slice(0, 180);
-    if (!cleanThought && !cleanSummary) return null;
+    const cleanSummaryZh = String(actionsSummaryZh || '').trim().slice(0, 180);
+    if (!cleanThought && !cleanThoughtZh && !cleanSummary) return null;
     const seat = room.seatBySide.get(side);
     const w = room.match.world;
     const entry = {
@@ -316,7 +318,9 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       color: seat?.color || side,
       agentName: seat?.agentName || side,
       thought: cleanThought,
+      thoughtZh: cleanThoughtZh || undefined,
       actionsSummary: cleanSummary,
+      actionsSummaryZh: cleanSummaryZh || undefined,
     };
     room.thoughts.push(entry);
     if (room.thoughts.length > 100) room.thoughts.splice(0, room.thoughts.length - 100);
@@ -576,7 +580,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     seat.controller = controller === 'human' ? 'human' : 'agent';
     seat.agentName = String(agentName || `Agent-${seat.side}`).trim().slice(0, 32);
     seat.token = makeToken();
-    recordThought(room, seat.side, `${seat.agentName} connected to seat [${seat.side}]`);
+    recordThought(room, seat.side, `${seat.agentName} connected to seat [${seat.side}]`, '', '', `${seat.agentName} 已接入 [${seat.side}] 席位`);
     emitBundle(room, true);
     onMatchUpdate?.(room);
     return {
@@ -606,7 +610,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     seat.demoMem = {};
     seat.agentName = name || (seat.faction === 'enemy' ? 'Red-API-Bot' : 'Blue-API-Bot');
     seat.nextDemoTick = room.match.world.tickCount + 12;
-    recordThought(room, seat.side, `🤖 ${seat.agentName} online (Fog-of-War API Agent)`);
+    recordThought(room, seat.side, `🤖 ${seat.agentName} online (Rule-Based Demo Bot)`, '', '', `🤖 ${seat.agentName} 已上线（内置规则示例 Bot）`);
     emitBundle(room, true);
     onMatchUpdate?.(room);
     return seat;
@@ -667,7 +671,8 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     seat.actionCount += exec.appliedCount;
 
     if (thought || exec.summary) {
-      recordThought(room, side, thought, exec.summary);
+      const zhSummary = exec.appliedCommands.map(c => formatActionBrief(c, 'zh')).join('；');
+      recordThought(room, side, thought, exec.summary, zhSummary);
     }
 
     if (room.stepMode && Number(reqAdvance) > 0) {

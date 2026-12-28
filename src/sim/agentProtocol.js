@@ -728,23 +728,37 @@ export function normalizeAgentAction(world, side, rawAction) {
   return { cmd };
 }
 
-export function formatActionBrief(cmd) {
+export function formatActionBrief(cmd, lang = 'en') {
   if (!cmd) return '';
+  const zh = lang === 'zh';
+  const itemName = id => (zh ? (UNITS[id]?.name || BUILDINGS[id]?.name || UPGRADES[id]?.name || id) : id);
+  const powerName = id => (zh ? (POWERS[id]?.name || id) : id);
   switch (cmd.type) {
-    case 'produce': return `produce ${cmd.item}${cmd.n > 1 ? ` ×${cmd.n}` : ''}`;
-    case 'placeNearBase': return 'place building near base';
-    case 'build': return `place building (${cmd.tx},${cmd.ty})`;
-    case 'attackmove': return `attack-move ${cmd.ids?.length || 0}u → (${Math.round(cmd.x)},${Math.round(cmd.y)})`;
-    case 'move': return `move ${cmd.ids?.length || 0}u → (${Math.round(cmd.x)},${Math.round(cmd.y)})`;
-    case 'attack': return `focus-fire ${cmd.ids?.length || 0}u → #${cmd.targetId}`;
-    case 'power': return `power:${cmd.power} @(${Math.round(cmd.x)},${Math.round(cmd.y)})`;
-    case 'superstrike': return `SUPERSTRIKE @(${Math.round(cmd.x)},${Math.round(cmd.y)})`;
-    case 'retreatRepair': return `retreat ${cmd.ids?.length || 0}u for repair`;
-    case 'capture': return `capture #${cmd.targetId}`;
-    case 'deploy': return `deploy ${cmd.ids?.length || 0}u`;
-    case 'repairAll': return 'repair all buildings';
-    case 'sell': return `sell #${cmd.id}`;
-    case 'setAutoMacro': return `autoMacro=${cmd.enabled ? 'ON' : 'OFF'}`;
+    case 'produce': return zh
+      ? `建造/训练 ${itemName(cmd.item)}${cmd.n > 1 ? ` ×${cmd.n}` : ''}`
+      : `produce ${cmd.item}${cmd.n > 1 ? ` ×${cmd.n}` : ''}`;
+    case 'placeNearBase': return zh ? '在基地旁部署建筑' : 'place building near base';
+    case 'build': return zh ? `部署建筑 (${cmd.tx},${cmd.ty})` : `place building (${cmd.tx},${cmd.ty})`;
+    case 'attackmove': return zh
+      ? `攻击移动 ${cmd.ids?.length || 0} 单位 → (${Math.round(cmd.x)},${Math.round(cmd.y)})`
+      : `attack-move ${cmd.ids?.length || 0}u → (${Math.round(cmd.x)},${Math.round(cmd.y)})`;
+    case 'move': return zh
+      ? `移动 ${cmd.ids?.length || 0} 单位 → (${Math.round(cmd.x)},${Math.round(cmd.y)})`
+      : `move ${cmd.ids?.length || 0}u → (${Math.round(cmd.x)},${Math.round(cmd.y)})`;
+    case 'attack': return zh ? `集火目标 #${cmd.targetId}（${cmd.ids?.length || 0} 单位）` : `focus-fire ${cmd.ids?.length || 0}u → #${cmd.targetId}`;
+    case 'power': return zh
+      ? `释放支援技「${powerName(cmd.power)}」@(${Math.round(cmd.x)},${Math.round(cmd.y)})`
+      : `power:${cmd.power} @(${Math.round(cmd.x)},${Math.round(cmd.y)})`;
+    case 'superstrike': return zh
+      ? `发射超武打击 @(${Math.round(cmd.x)},${Math.round(cmd.y)})`
+      : `SUPERSTRIKE @(${Math.round(cmd.x)},${Math.round(cmd.y)})`;
+    case 'retreatRepair': return zh ? `残血撤退维修（${cmd.ids?.length || 0} 单位）` : `retreat ${cmd.ids?.length || 0}u for repair`;
+    case 'capture': return zh ? `工程师占领 #${cmd.targetId}` : `capture #${cmd.targetId}`;
+    case 'deploy': return zh ? `展开部署（${cmd.ids?.length || 0} 单位）` : `deploy ${cmd.ids?.length || 0}u`;
+    case 'repairAll': return zh ? '全基地建筑抢修' : 'repair all buildings';
+    case 'sell': return zh ? `变卖建筑 #${cmd.id}` : `sell #${cmd.id}`;
+    case 'setAutoMacro': return zh ? `自动后勤=${cmd.enabled ? '开' : '关'}` : `autoMacro=${cmd.enabled ? 'ON' : 'OFF'}`;
+    case 'resign': return zh ? '认输撤退' : 'resign';
     default: return cmd.type;
   }
 }

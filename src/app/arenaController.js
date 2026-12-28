@@ -175,10 +175,12 @@ export function createArenaController(app) {
     const recent = thoughts.slice(-24);
     feedEl.innerHTML = recent.map(t => {
       const hex = PAINTS[t.color]?.color || (t.faction === 'enemy' ? '#ff5545' : '#4da3ff');
-      const acts = t.actionsSummary ? `<div class="af-acts">▸ ${esc(t.actionsSummary)}</div>` : '';
+      const thoughtText = en ? (t.thought || t.thoughtZh || '') : (t.thoughtZh || t.thought || '');
+      const actsText = en ? (t.actionsSummary || '') : (t.actionsSummaryZh || t.actionsSummary || '');
+      const acts = actsText ? `<div class="af-acts">▸ ${esc(actsText)}</div>` : '';
       return `<div class="arena-feed-item" style="--seat-col:${hex}">`
         + `<div class="af-head"><b>${esc(t.agentName || t.side)}</b><span>${fmtClock(t.timeSec)}</span></div>`
-        + (t.thought ? `<div class="af-thought">${esc(t.thought)}</div>` : '')
+        + (thoughtText ? `<div class="af-thought">${esc(thoughtText)}</div>` : '')
         + acts
         + `</div>`;
     }).join('');
