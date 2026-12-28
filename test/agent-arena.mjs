@@ -468,3 +468,98 @@ test('ARENA-6: Competitive PvP/Agent 1v1 start fairness (zero free mid-map Sovie
     assert.ok(Math.abs(blueHp - redHp) <= 40, `${map}: Starting armor HP must be balanced (${blueHp} vs ${redHp})`);
   }
 });
+
+test('ARENA-7: V2 Balance & Protocol (tech-gated powers, paradrop perimeter/SAM, repairAll forceOn, events, dead-target fallback)', () => {
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202699, map: 'standard', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const w = m.world;
+
+  // 1) Competitive durability & gentler linear veterancy
+  const yard = w.buildingsOf('player').find(b => b.type === 'yard');
+  assert.equal(yard.maxHp, Math.round(1200 * 1.45), 'PvP Yard gets 1.45x durability');
+  const redTank = w.unitsOf('enemy').find(u => u.type === 'tyrant');
+  w.addXp(redTank, 999);
+  assert.equal(redTank.level, 2);
+  assert.ok(redTank.maxHp <= 780, `PvP max-level Tyrant HP should stay reasonable (<=780), got ${redTank.maxHp}`);
+
+  // 2) Tech-gated Commander Powers in multiHuman
+  w.powerCd.player.scan = 0;
+  w.powerCd.enemy.paradrop = 0;
+  w.powerCd.enemy.barrage = 0;
+  let obsB = observeWorldForSide(w, 'player');
+  let obsR = observeWorldForSide(w, 'enemy');
+  assert.equal(obsB.capabilities.readyPowers.find(p => p.id === 'scan').missing, 'barracks');
+  assert.equal(obsR.capabilities.readyPowers.find(p => p.id === 'paradrop').missing, 'factory');
+  assert.equal(obsR.capabilities.readyPowers.find(p => p.id === 'barrage').missing, 'radar');
+
+  // 3) Paradrop blocked within 12 tiles of hostile Construction Yard + SAM intercepts 50% outside perimeter
+  const redYard = w.buildingsOf('enemy').find(b => b.type === 'yard');
+  w.addBuilding('enemy', 'factory', Math.max(2, redYard.tx - 4), redYard.ty);
+  assert.equal(w.issueCommand('enemy', { type: 'power', power: 'paradrop', x: yard.x + 2, y: yard.y }), false, 'Paradrop inside 12-tile enemy Yard perimeter must be rejected');
+
+  // Place Blue SAM near mid-map and drop Soviet paradrop within 10 tiles of SAM (outside 12-tile Yard perimeter)
+  const dropX = 48, dropY = 48;
+  w.addBuilding('player', 'sam', 45, 48);
+  const redBefore = w.unitsOf('enemy').length;
+  assert.equal(w.issueCommand('enemy', { type: 'power', power: 'paradrop', x: dropX, y: dropY }), true);
+  assert.equal(w.unitsOf('enemy').length - redBefore, 3, 'Online SAM within 10 tiles intercepts 50% of paradrop');
+
+  // 4) repairAll forceOn: true never toggles repair OFF & obs.myBuildings reflects repairing=true
+  yard.hp = yard.maxHp - 200;
+  executeAgentActions(w, 'player', [{ type: 'repairAll' }]);
+  assert.equal(yard.repairSelf, true);
+  executeAgentActions(w, 'player', [{ type: 'repairAll' }]);
+  assert.equal(yard.repairSelf, true, 'Calling repairAll twice via Agent API must keep repair ON');
+  obsB = observeWorldForSide(w, 'player');
+  assert.equal(obsB.myBuildings.find(b => b.id === yard.id).repairing, true);
+
+  // 5) Dead-target attack gracefully falls back to attackmove instead of failing
+  const doomed = w.addUnit('enemy', 'rifle', 50, 50);
+  w.killEntity(doomed, w.unitsOf('player')[0]);
+  const atkRes = executeAgentActions(w, 'player', [{ type: 'attack', ids: ['cheetah'], targetId: doomed.id }]);
+  assert.equal(atkRes.appliedCount, 1);
+  assert.equal(atkRes.appliedCommands[0].type, 'attackmove');
+
+  // 6) myUnitClusters, recentEvents, landmarks bonus & rewards exposed cleanly
+  obsB = observeWorldForSide(w, 'player');
+  assert.ok(obsB.myUnitClusters.some(c => c.type === 'cheetah' && c.count === 3));
+  assert.ok(obsB.recentEvents.some(ev => ev.kind === 'kill' && ev.victimType === 'rifle'));
+  assert.ok(obsB.landmarks.some(l => l.bonus));
+  assert.equal(typeof obsB.rewards.surgePct, 'number');
+});
+
+test('ARENA-8: V2.1 Playtest Polish (superweapon unlock detection, neutral landmark non-survival, rally/sell/cancel/retreat ergonomics)', () => {
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202700, map: 'standard', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const w = m.world;
+
+  // 1) Superweapon unlock accurately reads world.upgrades[side].owned.has('super')
+  w.upgrades.player.owned.add('super');
+  w.superCd.player = 0;
+  let obs = observeWorldForSide(w, 'player');
+  assert.equal(obs.capabilities.superweapon.hasBuilding, true);
+  assert.equal(obs.capabilities.superweapon.ready, true);
+
+  // 2) Ergonomics: cancelProduce by buildingId, rally without explicit id, retreatRepair on healthy unit
+  const yard = w.buildingsOf('player').find(b => b.type === 'yard');
+  executeAgentActions(w, 'player', [{ type: 'produce', item: 'power' }]);
+  assert.equal(yard.queue[0], 'power');
+  const cancelRes = executeAgentActions(w, 'player', [{ type: 'cancelProduce', buildingId: yard.id }]);
+  assert.equal(cancelRes.appliedCount, 1);
+  assert.equal(yard.queue.length, 0);
+
+  const healthyCheetah = w.unitsOf('player').find(u => u.type === 'cheetah');
+  const retRes = executeAgentActions(w, 'player', [{ type: 'retreatRepair', ids: [healthyCheetah.id] }]);
+  assert.equal(retRes.appliedCount, 1, 'Healthy unit retreatRepair gracefully falls back to reverse toward base');
+
+  // 3) Captured neutral landmark does NOT keep an eliminated side alive
+  const hosp = [...w.entities.values()].find(e => e.side === 'neutral' && e.type === 'hospital');
+  assert.ok(hosp);
+  hosp.side = 'player';
+  for (const e of [...w.entities.values()]) {
+    if (!e.dead && e.side === 'player' && e.id !== hosp.id) w.killEntity(e);
+  }
+  for (let i = 0; i < 30; i++) m.tick();
+  assert.equal(w.winner, 'enemy', 'Eliminated player with only captured neutral hospital must lose immediately');
+  assert.equal(hosp.side, 'neutral', 'Captured neutral landmark reverts to neutral on elimination');
+});

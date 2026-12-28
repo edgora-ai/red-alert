@@ -142,12 +142,14 @@ export function onRewardKill(world, victim, killer) {
 
   const comboTier = COMBO_TIERS.find(t => r.streak.count >= t.min);
   if (comboTier) {
-    world.credits[side] += comboTier.bounty;
-    r.bountyEarned += comboTier.bounty;
+    // 竞技联机 / Agent 对战大幅收敛连杀赏金（×0.25），防止单波团战经济雪崩杀死中后期
+    const payout = world.multiHuman ? Math.round(comboTier.bounty * 0.25) : comboTier.bounty;
+    world.credits[side] += payout;
+    r.bountyEarned += payout;
     if (side === world.humanSide) {
       world.fx.push({
         type: 'text',
-        text: `${comboTier.label} ×${r.streak.count}  +$${comboTier.bounty}`,
+        text: `${comboTier.label} ×${r.streak.count}  +$${payout}`,
         color: comboTier.tier >= 4 ? '#ffbe4d' : '#ffe478',
         x: victim.x, y: victim.y - 0.7, ttl: 68, max: 68,
       });
@@ -155,7 +157,7 @@ export function onRewardKill(world, victim, killer) {
         type: 'combo',
         count: r.streak.count,
         label: comboTier.label,
-        bounty: comboTier.bounty,
+        bounty: payout,
         tier: comboTier.tier,
         x: victim.x, y: victim.y,
       });
@@ -262,7 +264,9 @@ export function pickTacticalChoice(world, side, choiceId) {
       ? [['titan', 260], ['cheetah', 260]]
       : choiceId === 'drop_prism'
         ? [['prism', 260], ['prism', 260]]
-        : faction === 'enemy' ? [['tyrant', 260], ['apoc', 180]] : [['cheetah', 260], ['prism', 260]];
+        : faction === 'enemy'
+          ? (world.multiHuman ? [['tyrant', 260], ['tyrant', 180]] : [['tyrant', 260], ['apoc', 180]])
+          : [['cheetah', 260], ['prism', 260]];
     dropVeteranUnit(world, side, pair[0][0], anchor.x - 1.8, anchor.y + 1.2, pair[0][1]);
     dropVeteranUnit(world, side, pair[1][0], anchor.x + 1.8, anchor.y + 1.2, pair[1][1]);
     if (isLocal) {

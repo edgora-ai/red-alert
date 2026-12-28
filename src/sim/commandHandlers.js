@@ -17,7 +17,7 @@ export function createRedAlertCommands() {
     cancelProduce: (w, side, cmd) => w.cmdCancel(side, cmd.item, cmd.n || 1, cmd.buildingId ?? null),
     prioritizeQueue: (w, side, cmd) => w.cmdPrioritizeQueue(side, cmd.buildingId, cmd.index),
     build: (w, side, cmd) => w.cmdPlace(side, cmd.tx, cmd.ty),
-    placeNearBase: (w, side) => w.cmdPlaceNearBase(side),
+    placeNearBase: (w, side, cmd) => w.cmdPlaceNearBase(side, cmd?.zone || 'auto'),
     cancelPlace: (w, side) => w.cmdCancelPlace(side),
     rally: (w, side, cmd) => (cmd.clear
       ? w.cmdClearRally(side, cmd.id)
@@ -29,7 +29,7 @@ export function createRedAlertCommands() {
     shedPower: (w, side) => w.cmdShedPower(side),
     sell: (w, side, cmd) => (cmd.ids ? w.cmdSellMany(side, cmd.ids) : w.cmdSell(side, cmd.id)),
     repairBuilding: (w, side, cmd) => w.cmdRepairBuilding(side, cmd.id),
-    repairAll: (w, side) => w.cmdRepairAll(side),
+    repairAll: (w, side, cmd) => w.cmdRepairAll(side, !!cmd?.forceOn),
 
     // Unit Movement & Formation
     move: (w, side, cmd) => w.cmdMove(side, cmd.ids, cmd.x, cmd.y, 'move', cmd.queued, undefined, !!cmd.matchSpeed),

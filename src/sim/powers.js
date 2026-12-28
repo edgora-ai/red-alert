@@ -1,6 +1,7 @@
 // M5 指挥官支援技能与中场战术补给箱系统（纯模拟层，全部随机走 world.rng()，确定性可复现）
 
-import { CRATES, ECON, HERO_SKILLS, POWERS, TERRAIN_RULES, TICK_RATE, UNITS, UNIT_SKILLS } from '../config.js';
+import { CRATES, ECON, HERO_SKILLS, POWERS, TERRAIN_RULES, TICK_RATE, UNITS, UNIT_SKILLS, BUILDINGS, WEAPONS } from '../config.js';
+import { isCommandHub } from '../data/entityTraits.js';
 import { clamp, dist } from './util.js';
 import { nearestOpen } from './pathfind.js';
 import { applyDamage, splashDamage } from './combat.js';
@@ -29,11 +30,28 @@ export function initPowers(world) {
   world.nextCrateAt = world.mode?.rift ? Infinity : CRATES.firstAt;
 }
 
+const PVP_POWER_PREREQ = {
+  scan: 'barracks',
+  paradrop: 'factory',
+  emp: 'factory',
+  ironcurtain: 'factory',
+  airstrike: 'radar',
+  barrage: 'radar',
+};
+
 export function canCastPower(world, side, powerId) {
   const power = POWERS[powerId];
   if (!power || world.winner || !world.sides[side] || world.eliminated.has(side)) return { ok: false, reason: '不可用' };
   if (power.side !== world.sides[side].faction) return { ok: false, reason: '阵营限定' };
-  if (!world.buildingsOf(side).length) return { ok: false, reason: '缺少基地建筑' };
+  const blds = world.buildingsOf(side);
+  if (!blds.length) return { ok: false, reason: '缺少基地建筑' };
+  if (world.multiHuman) {
+    const req = PVP_POWER_PREREQ[powerId];
+    if (req && !blds.some(b => b.type === req && !b.poweredOff)) {
+      const reqName = BUILDINGS[req]?.name || req;
+      return { ok: false, reason: `需先建造${reqName}`, missing: req };
+    }
+  }
   const cd = world.powerCd?.[side]?.[powerId] ?? 0;
   if (cd > 0) return { ok: false, reason: '充能中', cd };
   return { ok: true, power };
@@ -90,6 +108,18 @@ export function castPower(world, side, powerId, x, y) {
       world.alerts.push({ x: tx, y: ty, ttl: 90, max: 90, side: world.localSide });
     }
   } else if (powerId === 'paradrop') {
+    if (world.multiHuman) {
+      for (const b of world.entities.values()) {
+        if (b.dead || b.kind !== 'building' || !world.hostile(side, b.side) || !isCommandHub(b)) continue;
+        if (dist(tx, ty, b.x, b.y) < 12) {
+          if (side === world.humanSide) {
+            world.messages.push({ side, text: '⚠ 敌方基地防空禁区：不可在敌主基地 12 格内直接空降', ttl: 95 });
+            world.events.push({ type: 'error' });
+          }
+          return false;
+        }
+      }
+    }
     const base = nearestOpen(world, Math.floor(tx), Math.floor(ty), 5);
     if (!base) {
       if (side === world.humanSide) {
@@ -98,9 +128,21 @@ export function castPower(world, side, powerId, x, y) {
       }
       return false;
     }
+    // 竞技模式下若落点 10 格内有敌方在线防空阵地（SAM），击落一半伞兵！
+    let intercepted = false;
+    if (world.multiHuman) {
+      for (const b of world.entities.values()) {
+        if (b.dead || b.kind !== 'building' || b.poweredOff || !world.hostile(side, b.side)) continue;
+        if (b.weapon && WEAPONS[b.weapon]?.airOnly && dist(base.x + 0.5, base.y + 0.5, b.x, b.y) <= 10) {
+          intercepted = true;
+          break;
+        }
+      }
+    }
+    const dropUnits = intercepted ? power.units.slice(0, Math.ceil(power.units.length / 2)) : power.units;
     const offsets = [[-1, -1], [0, -1], [1, -1], [-1, 1], [0, 1], [1, 1]];
     let spawned = 0;
-    for (let i = 0; i < power.units.length; i++) {
+    for (let i = 0; i < dropUnits.length; i++) {
       const [ox, oy] = offsets[i % offsets.length];
       let sx = clamp(base.x + 0.5 + ox * 0.75, 1, world.w - 1);
       let sy = clamp(base.y + 0.5 + oy * 0.75, 1, world.h - 1);
@@ -108,7 +150,7 @@ export function castPower(world, side, powerId, x, y) {
         const alt = nearestOpen(world, base.x, base.y, 4);
         if (alt) { sx = alt.x + 0.5; sy = alt.y + 0.5; }
       }
-      const u = world.addUnit(side, power.units[i], sx, sy);
+      const u = world.addUnit(side, dropUnits[i], sx, sy);
       u.drop = 32; // 渲染层降落伞空降演出
       u.maxDrop = 32;
       world.stats[side].built++;
@@ -116,6 +158,7 @@ export function castPower(world, side, powerId, x, y) {
     }
     world.fx.push({ type: 'paradrop', side, x: base.x + 0.5, y: base.y + 0.5, r: power.radius, ttl: 36, max: 36 });
     world.events.push({ type: 'paradrop', x: base.x + 0.5, y: base.y + 0.5 });
+    world.recordCombatEvent?.({ kind: 'power', side, power: powerId, x: Math.round((base.x + 0.5) * 10) / 10, y: Math.round((base.y + 0.5) * 10) / 10, spawned, intercepted });
     if (side === world.humanSide) {
       world.fx.push({ type: 'text', text: `前沿空降 ×${spawned}`, color: '#ffad5c', x: base.x + 0.5, y: base.y - 0.5, ttl: 70, max: 70 });
       world.messages.push({ side, text: `🪂 前沿空降已部署 ${spawned} 名步兵！`, ttl: 120 });
@@ -129,7 +172,7 @@ export function castPower(world, side, powerId, x, y) {
     world.airStrikes ??= [];
     for (let i = 0; i < (power.bombs || 4); i++) {
       const off = (i - 1.5) * 1.7;
-      const delay = 18 + i * 5;
+      const delay = 12 + i * 4;
       world.airStrikes.push({
         kind: 'airstrike',
         side,
@@ -193,6 +236,9 @@ export function castPower(world, side, powerId, x, y) {
     }
   }
 
+  if (powerId !== 'paradrop') {
+    world.recordCombatEvent?.({ kind: 'power', side, power: powerId, x: Math.round(tx * 10) / 10, y: Math.round(ty * 10) / 10 });
+  }
   const cdScale = (world.cdMul?.[side] ?? 1) * (hasTechUplink(world, side) ? TERRAIN_RULES.uplink.cdMul : 1);
   world.powerCd[side][powerId] = Math.max(90, Math.round(power.cooldown * cdScale));
   if (world.stats[side]) world.stats[side].powersUsed = (world.stats[side].powersUsed || 0) + 1;

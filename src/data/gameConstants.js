@@ -26,7 +26,7 @@ export const DAMAGE_MULT = {
   shell:   { light: 0.6, heavy: 1.0, building: 1.0, air: 0.0 },
   missile: { light: 0.9, heavy: 0.9, building: 0.9, air: 1.3 },
   energy:  { light: 1.2, heavy: 1.0, building: 0.8, air: 1.0 },
-  flame:   { light: 1.5, heavy: 0.55, building: 1.15, air: 0.0 },
+  flame:   { light: 1.5, heavy: 0.55, building: 0.85, air: 0.0 },
 };
 
 export const ECON = {

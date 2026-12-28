@@ -85,7 +85,9 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
       if (mode.rift) orePatch(w, w.w - 1 - x, w.h - 1 - y, radius);
       else orePatch(w, ex - dx, ey - dy, radius);
     };
-    pair(17, -9, 4);
+    // 竞技多人/Agent 对战主矿离家更近（11 格保底防前期被瞬间切死），保留中场高价值富矿争夺
+    if (w.multiHuman) pair(11, -6, 4);
+    else pair(17, -9, 4);
     if (isPlains) pair(24, -3, 3);
   }
   if (isRiver) {
