@@ -46,6 +46,7 @@ export function createArenaController(app) {
   let syncOk = true;
   let serverPaused = false;
   let serverSpeed = 1;
+  let effectiveSpeed = 1;
   let serverStatus = 'waiting';
   let seatMeta = [];
   let thoughts = [];
@@ -108,11 +109,14 @@ export function createArenaController(app) {
     if (statusEl) {
       const rtt = client?.rttMs != null ? `${client.rttMs}ms` : '--ms';
       const syncTag = syncOk ? 'SYNC' : 'DRIFT';
+      const paceTxt = effectiveSpeed < serverSpeed - 0.05
+        ? `${Number(effectiveSpeed.toFixed(2))}×${en ? ' (AI)' : ' (AI思考)'}`
+        : `${serverSpeed}×`;
       const stTxt = serverStatus === 'ended'
         ? (en ? 'ENDED' : '已结束')
         : serverPaused
           ? (en ? 'PAUSED' : '已暂停')
-          : `${serverSpeed}× · ${rtt} · ${syncTag}`;
+          : `${paceTxt} · ${rtt} · ${syncTag}`;
       statusEl.textContent = stTxt;
       statusEl.classList.toggle('err', !syncOk);
       statusEl.classList.toggle('paused', serverPaused);
@@ -242,6 +246,7 @@ export function createArenaController(app) {
     }
     serverPaused = !!sync.paused;
     serverSpeed = Number(sync.speed) || 1;
+    effectiveSpeed = Number(sync.effectiveSpeed) || serverSpeed;
     serverStatus = sync.status || 'running';
     seatMeta = sync.seats || [];
     thoughts = [...(sync.thoughts || [])].slice(-60);
@@ -298,6 +303,11 @@ export function createArenaController(app) {
     }
     serverPaused = !!bundle.paused;
     if (bundle.speed) serverSpeed = Number(bundle.speed);
+    if (Number.isFinite(Number(bundle.effectiveSpeed)) && Number(bundle.effectiveSpeed) > 0) {
+      effectiveSpeed = Number(bundle.effectiveSpeed);
+    } else if (bundle.speed) {
+      effectiveSpeed = Number(bundle.speed);
+    }
     if (bundle.status) serverStatus = bundle.status;
     if (Array.isArray(bundle.seats)) {
       for (const upd of bundle.seats) {
@@ -326,10 +336,20 @@ export function createArenaController(app) {
     const behind = targetTick - w.tickCount;
 
     if (behind > 0) {
-      // Smoothly pace playback at server speed; catch up rapidly after initial 3D load or tab-switch
-      const catchupBoost = behind > 45 ? 10 : behind > 18 ? 4 : behind > 6 ? 1.8 : 1.05;
+      // Pace smoothly at server's real effectiveSpeed with a 1-2 tick jitter cushion so movement never stalls/freezes
+      const draining = serverPaused || serverStatus === 'ended';
+      const playSpeed = Math.max(0.1, draining ? serverSpeed : (effectiveSpeed || serverSpeed || 1));
+      const cushion = seatSide ? 1 : 2;
+      const paceMul = draining
+        ? 1.2
+        : behind > 45 ? 10
+          : behind > 18 ? 4
+            : behind > cushion + 4 ? 1.65
+              : behind > cushion ? 1.08
+                : behind === cushion ? 1.0
+                  : 0.84;
       const stepCap = behind > 45 ? 60 : 18;
-      tickAccum += dt * TICK_RATE * serverSpeed * catchupBoost;
+      tickAccum += dt * TICK_RATE * playSpeed * paceMul;
       let steps = Math.min(behind, Math.min(stepCap, Math.floor(tickAccum)));
       if (steps > 0) {
         tickAccum -= steps;
@@ -342,7 +362,7 @@ export function createArenaController(app) {
       if (w.tickCount === targetTick) {
         applyCommandsForTick(w, targetTick);
         checkHash(w);
-        tickAccum = 0;
+        tickAccum = Math.min(tickAccum, 0.5);
       }
     } else {
       // Apply any zero-tick-delta commands stamped at current tick (e.g. while paused or waiting)

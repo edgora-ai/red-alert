@@ -75,7 +75,7 @@ export function syncEntities(ren) {
         const rig = ren.constructRigs?.rigs?.get?.(e.id);
         if (rig?.group) rig.group.visible = false;
         if (rec.statusBadge) rec.statusBadge.visible = false;
-        rec.health = rec.hitTime = rec.shownChip = undefined;
+        rec.health = rec.hitTime = rec.shownChip = rec.visX = undefined;
       }
       continue;
     }
@@ -86,6 +86,7 @@ export function syncEntities(ren) {
       const gy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(e.x, e.y)) : 0;
       const mud = rec.group.userData;
       rec.group.visible = true;
+      rec.visX = e.x; rec.visY = e.y; rec.visDir = e.dir;
       rec.group.position.set(e.x, gy, e.y);
       if (mud.treeGroup) mud.treeGroup.visible = true;
       if (mud.tankGroup) mud.tankGroup.visible = false;
@@ -142,25 +143,37 @@ export function syncEntities(ren) {
         rec.buildProg = undefined;
       }
     }
-    const groundY = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(e.x, e.y)) : 0;
+    let vx = e.x, vy = e.y, vDir = e.dir;
+    if (e.kind === 'unit') {
+      if (rec.visX === undefined || dt <= 0 || Math.hypot(e.x - rec.visX, e.y - rec.visY) > 2.4) {
+        rec.visX = e.x; rec.visY = e.y; rec.visDir = e.dir;
+      } else {
+        const kPos = 1 - Math.exp(-dt * 18);
+        rec.visX += (e.x - rec.visX) * kPos;
+        rec.visY += (e.y - rec.visY) * kPos;
+        rec.visDir += Math.atan2(Math.sin(e.dir - rec.visDir), Math.cos(e.dir - rec.visDir)) * (1 - Math.exp(-dt * 16));
+      }
+      vx = rec.visX; vy = rec.visY; vDir = rec.visDir;
+    }
+    const groundY = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(vx, vy)) : 0;
     const onWater = e.kind === 'unit' && UNITS[e.type]?.amphibious && w.tileAt(Math.floor(e.x), Math.floor(e.y)) === T.WATER;
     const hoverLift = onWater ? (0.09 + Math.sin(ren.animTime * 4.8 + e.id) * 0.04) : (e.type === 'hovercraft' ? 0.04 : 0);
     const gy = FLY_Y[e.type] ? rec.baseY + groundY * 0.4 + Math.sin(ren.animTime * 2.1 + e.id) * 0.09 : rec.baseY + groundY + hoverLift + buildOffsetY;
-    rec.group.position.set(e.x, gy, e.y);
+    rec.group.position.set(vx, gy, vy);
     const isInfUnit = e.kind === 'unit' && !!UNITS[e.type]?.inf;
     if (e.kind === 'unit') {
       rec.group.rotation.order = 'YXZ';
       // V48 步兵受火力压制时实体伏低隐蔽（视觉可见贴地蹲伏）；待命步兵缓慢呼吸警戒张望
       if (isInfUnit && e.suppressed > 0) {
-        rec.group.rotation.y = -e.dir;
+        rec.group.rotation.y = -vDir;
         rec.group.scale.y = 0.72 + Math.sin(ren.animTime * 22 + e.id) * 0.015;
       } else if (isInfUnit && !e.path && e.targetId == null) {
         const wCycle = ren.animTime * 0.42 + e.id * 1.91;
         const glance = Math.tanh(Math.sin(wCycle) * 2.1) * 0.24;
-        rec.group.rotation.y = -e.dir + glance;
+        rec.group.rotation.y = -vDir + glance;
         rec.group.scale.y = 1 + Math.sin(ren.animTime * 2.7 + e.id) * 0.018;
       } else {
-        rec.group.rotation.y = -e.dir;
+        rec.group.rotation.y = -vDir;
         if (isInfUnit && rec.group.scale.y !== 1) rec.group.scale.y = 1;
       }
     }
@@ -700,8 +713,8 @@ export function syncEntities(ren) {
       }
       if (rec.airShadow) {
         rec.airShadow.visible = true;
-        rec.airShadow.position.set(e.x, groundY, e.y);
-        rec.airShadow.rotation.y = -e.dir;
+        rec.airShadow.position.set(vx, groundY, vy);
+        rec.airShadow.rotation.y = -vDir;
         const showTether = ren.game?.selection?.has(e.id) || ren.game?.hoverId === e.id || e.type === 'kirov' || e.type === 'carrier' || e.type === 'gunship';
         const altGap = Math.max(0.2, gy - groundY - 0.15);
         rec.airShadow.userData.footRing.visible = showTether;

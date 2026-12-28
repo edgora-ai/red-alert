@@ -135,8 +135,8 @@ export function getAgentCatalog() {
       { type: 'produce', params: '{ item: string, n?: 1..5 }', desc: 'Queue a building, unit, or tech upgrade. Buildings must be placed once ready.' },
       { type: 'placeNearBase', params: '{}', desc: 'Auto-place the ready pending building near your base (smart ore/defense positioning).' },
       { type: 'build', params: '{ tx: number, ty: number }', desc: 'Place the ready pending building at tile coordinates (tx, ty).' },
-      { type: 'attackmove', params: '{ ids: number[] | "combat" | "idle" | "all" | "air" | "ground" | "<unitType>", x: number, y: number, fraction?: number }', desc: 'Attack-move selected units to (x, y), engaging enemies along the way.' },
-      { type: 'move', params: '{ ids: number[] | selector, x: number, y: number }', desc: 'Move selected units to (x, y).' },
+      { type: 'attackmove', params: '{ ids: number[] | "combat" | "idle" | "all" | "air" | "ground" | "<unitType>", x: number, y: number, fraction?: number }', desc: 'Attack-move selected units to a long-range strategic destination (x, y), engaging enemies along the way. Prefer clicking far targets (15-40 tiles) & using ids:"idle" for new reinforcements rather than 3-5 tile hops.' },
+      { type: 'move', params: '{ ids: number[] | selector, x: number, y: number }', desc: 'Move selected units to a destination (x, y). Units already marching to the same area keep their uninterrupted path unless force:true.' },
       { type: 'attack', params: '{ ids: number[] | selector, targetId: number }', desc: 'Focus-fire a specific visible enemy entity ID.' },
       { type: 'retreatRepair', params: '{ ids?: number[] | selector }', desc: 'Reverse-retreat damaged units toward repair bay / hospital / engineer.' },
       { type: 'patrol', params: '{ ids: number[] | selector, x: number, y: number }', desc: 'Patrol between current position and (x, y).' },
@@ -291,7 +291,8 @@ export function observeWorldForSide(world, side, opts = {}) {
         const harv = isHarvester(e);
         if (harv) harvesterCount++;
         byType[e.type] = (byType[e.type] || 0) + 1;
-        const isIdle = !harv && !e.target && !e.path?.length && !e.patrol && e.order !== 'hold';
+        const ordType = e.order?.type || (typeof e.order === 'string' ? e.order : 'idle');
+        const isIdle = !harv && e.targetId == null && !e.target && !e.path?.length && !e.patrol && ordType !== 'hold' && ordType !== 'patrol';
         if (!harv && e.weapon) {
           combatIds.push(e.id);
           if (isIdle) idleCombatIds.push(e.id);
@@ -303,7 +304,8 @@ export function observeWorldForSide(world, side, opts = {}) {
           maxHp: Math.round(e.maxHp),
           x: round1(e.x),
           y: round1(e.y),
-          order: e.order?.type || (typeof e.order === 'string' ? e.order : 'idle'),
+          order: ordType,
+          dest: (Number.isFinite(e.order?.x) && Number.isFinite(e.order?.y)) ? [round1(e.order.x), round1(e.order.y)] : undefined,
           idle: isIdle,
           targetId: e.targetId ?? e.target ?? null,
           vet: e.level || 0,
@@ -652,7 +654,8 @@ export function resolveAgentUnitIds(world, side, idsOrSelector, opts = {}) {
       } else if (sel === 'combat') {
         if (!harv && e.weapon) picked.push(e.id);
       } else if (sel === 'idle') {
-        const isIdle = !harv && e.weapon && !e.target && !e.path?.length && !e.patrol && e.order !== 'hold';
+        const ordType = e.order?.type || (typeof e.order === 'string' ? e.order : 'idle');
+        const isIdle = !harv && e.weapon && e.targetId == null && !e.target && !e.path?.length && !e.patrol && ordType !== 'hold' && ordType !== 'patrol';
         if (isIdle) picked.push(e.id);
       } else if (sel === 'air') {
         if (!harv && def?.fly) picked.push(e.id);
@@ -761,6 +764,7 @@ export function normalizeAgentAction(world, side, rawAction) {
   delete cmd.selector;
   delete cmd.fraction;
   delete cmd.limit;
+  delete cmd.force;
 
   if (mappedType === 'produce') {
     cmd.item = String(rawAction.item || rawAction.unit || rawAction.building || rawAction.upgrade || '').trim();
@@ -847,6 +851,22 @@ export function normalizeAgentAction(world, side, rawAction) {
         return { error: `${mappedType} requires numeric x, y coordinates` };
       }
     }
+    // Anti-stutter: do not reset A* paths or drop target locks for units already marching smoothly toward the same area
+    if ((mappedType === 'move' || mappedType === 'attackmove') && !rawAction.force && Array.isArray(cmd.ids) && cmd.ids.length) {
+      const needOrder = cmd.ids.filter(id => {
+        const u = world.entities.get(id);
+        if (!u || u.dead) return false;
+        const sameOrder = u.order?.type === mappedType
+          && Number.isFinite(u.order.x) && Number.isFinite(u.order.y)
+          && Math.hypot(u.order.x - cmd.x, u.order.y - cmd.y) <= 4.5;
+        const activeMotion = (u.path?.length > 0) || (u.targetId != null);
+        return !(sameOrder && activeMotion);
+      });
+      if (needOrder.length === 0) {
+        return { noop: true, cmd };
+      }
+      cmd.ids = needOrder;
+    }
   }
 
   if (mappedType === 'repairAll') {
@@ -928,6 +948,10 @@ export function executeAgentActions(world, side, actions = []) {
     const norm = normalizeAgentAction(world, side, raw);
     if (norm.error) {
       results.push({ index: i, type: raw?.type || 'unknown', ok: false, reason: norm.error });
+      continue;
+    }
+    if (norm.noop) {
+      results.push({ index: i, type: norm.cmd.type, ok: true, unchanged: true, brief: formatActionBrief(norm.cmd) });
       continue;
     }
     let execCmd = norm.cmd;

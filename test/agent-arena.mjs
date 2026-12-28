@@ -563,3 +563,73 @@ test('ARENA-8: V2.1 Playtest Polish (superweapon unlock detection, neutral landm
   assert.equal(w.winner, 'enemy', 'Eliminated player with only captured neutral hospital must lose immediately');
   assert.equal(hosp.side, 'neutral', 'Captured neutral landmark reverts to neutral on elimination');
 });
+
+test('ARENA-9: Smooth motion pacing (effectiveSpeed streaming, idle accuracy, dest telemetry & anti-stutter redundant move filter)', async () => {
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202701, map: 'standard', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const w = m.world;
+
+  // 1) Long-range attackmove populates dest, flips idle -> false, and redundant near-identical re-order is skipped cleanly
+  const first = executeAgentActions(w, 'player', [{ type: 'attackmove', ids: 'combat', x: 76, y: 24 }]);
+  assert.equal(first.appliedCount, 1);
+  m.tick();
+  const obs1 = observeWorldForSide(w, 'player');
+  const movingCheetah = obs1.myUnits.find(u => u.type === 'cheetah');
+  assert.ok(movingCheetah);
+  assert.equal(movingCheetah.idle, false, 'Marching unit must report idle=false');
+  assert.ok(Array.isArray(movingCheetah.dest) && movingCheetah.dest.length === 2, 'Marching unit exposes dest=[x,y]');
+
+  const pathBefore = w.entities.get(movingCheetah.id).path;
+  const redundant = executeAgentActions(w, 'player', [{ type: 'attackmove', ids: 'combat', x: 77, y: 25 }]);
+  assert.equal(redundant.appliedCount, 0, 'Redundant nearby attackmove must not re-issue cmdMove or stutter path');
+  assert.equal(redundant.results[0].ok, true);
+  assert.equal(redundant.results[0].unchanged, true);
+  assert.equal(w.entities.get(movingCheetah.id).path, pathBefore, 'Existing A* path reference stays intact');
+
+  // Adding a fresh idle tank: only the newly spawned idle tank gets ordered when ids:"combat" is called again!
+  const yard = w.buildingsOf('player').find(b => b.type === 'yard');
+  const freshTank = w.addUnit('player', 'cheetah', yard.x + 2, yard.y + 2);
+  const partial = executeAgentActions(w, 'player', [{ type: 'attackmove', ids: 'combat', x: 76, y: 24 }]);
+  assert.equal(partial.appliedCount, 1);
+  assert.deepEqual(partial.appliedCommands[0].ids, [freshTank.id], 'Only the idle newcomer receives the move order');
+
+  // Holding unit must NOT be reported idle or hijacked by ids:"idle"
+  executeAgentActions(w, 'player', [{ type: 'hold', ids: [freshTank.id] }]);
+  const obsHold = observeWorldForSide(w, 'player');
+  assert.equal(obsHold.myUnits.find(u => u.id === freshTank.id).idle, false, 'Unit in hold stance must not be reported idle');
+
+  // Force redirect overrides anti-stutter filter when explicitly requested
+  const forced = executeAgentActions(w, 'player', [{ type: 'attackmove', ids: [movingCheetah.id], x: 77, y: 25, force: true }]);
+  assert.equal(forced.appliedCount, 1);
+
+  // 2) Server sync & bundle payloads expose effectiveSpeed for smooth browser playback pacing
+  const srv = createAgentArenaServer({ port: 0, host: '127.0.0.1', silent: true });
+  const { port } = await srv.start();
+  const base = `http://127.0.0.1:${port}`;
+  let ws = null;
+  try {
+    const created = await (await fetch(`${base}/api/arena/matches`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset: 'agent_vs_agent', seed: 91234, speed: 2, stepMode: true, autoStart: true }),
+    })).json();
+    assert.equal(created.effectiveSpeed, 2);
+
+    ws = await connectTestWs(port);
+    await ws.waitFor(msg => msg.type === 'arena_welcome');
+    ws.send({ type: 'subscribe', matchId: created.id, side: null });
+    const sync = await ws.waitFor(msg => msg.type === 'arena_sync');
+    assert.equal(sync.effectiveSpeed, 2, 'arena_sync must include effectiveSpeed');
+
+    await fetch(`${base}/api/arena/matches/${created.id}/control`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'step', ticks: 2 }),
+    });
+    const bundle = await ws.waitFor(msg => msg.type === 'arena_bundle' && msg.toTick === 2);
+    assert.equal(bundle.effectiveSpeed, 2, 'arena_bundle must include effectiveSpeed');
+  } finally {
+    ws?.close();
+    await srv.close();
+  }
+});
