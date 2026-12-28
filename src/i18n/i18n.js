@@ -14,6 +14,26 @@ export const I18N = {
     langBtn: '中 / EN',
     langTitle: '切换界面与语音语言（当前：中文）',
     replayBtn: '🎬 录像',
+    arenaBtn: '🤖 Agent 对战',
+    arenaTitle: 'Agent 对战与模型观战',
+    arenaTabRooms: '⚔ 房间与快速开局',
+    arenaTabApi: '🔌 MCP / REST API 接入指南',
+    arenaOfflineText: '本地启动 Agent 对战服后即可支持外部 MCP / API 模型实时对战与 3D 观战：',
+    arenaCopyCmd: '📋 复制命令',
+    arenaPresetTitle: '一键开战（人机对抗 / 模型对决 / 2v2 混编）',
+    arenaPresets: {
+      human_vs_agent: ['⚔ 人类 vs Agent', '你指挥蓝军对抗外部模型'],
+      agent_vs_agent: ['👁 模型观战 · Agent vs Agent', '双方 AI 自主博弈 3D 直播'],
+      agent_vs_ai: ['🤖 Agent vs 内置 AI', '评测外部模型实战水平'],
+      coop_2v2: ['🛡 2v2 人类 + Agent', '与模型搭档迎战双红军 AI'],
+    },
+    arenaModeOpts: { classic: '经典歼灭', apex: '机甲决战', blitz: '闪电突袭', rift: '星核争夺' },
+    arenaDemoBots: '自动挂载示例 API Agent',
+    arenaRoomsTitle: '当前活跃 Agent 对局',
+    arenaMcpHttpTitle: '① Streamable HTTP MCP 直连（Claude / Cursor / Codex / Antigravity）',
+    arenaMcpStdioTitle: '② Stdio MCP 本地进程（scripts/mcp-server.mjs）',
+    arenaRestTitle: '③ REST API 与外部示例脚本（任意语言 / LLM / RL）',
+    arenaCopy: '📋 复制',
     lanBtn: '🌐 多人联机',
     lanTitle: '多人联机与人机对战',
     lanTabP2p: '⚡ 零服务器 P2P 直连（浏览器直玩）',
@@ -234,6 +254,26 @@ export const I18N = {
     langBtn: 'EN / 中',
     langTitle: 'Switch UI & Voice Language (Current: English)',
     replayBtn: '🎬 REPLAYS',
+    arenaBtn: '🤖 AGENT ARENA',
+    arenaTitle: 'AGENT ARENA · MCP & REST API',
+    arenaTabRooms: '⚔ Rooms & Quick Launch',
+    arenaTabApi: '🔌 MCP / REST API Guide',
+    arenaOfflineText: 'Start the local Arena server to connect MCP / API agents and watch live in 3D:',
+    arenaCopyCmd: '📋 Copy Cmd',
+    arenaPresetTitle: 'Quick Launch (Human vs Agent / Model Duel / 2v2 Co-op)',
+    arenaPresets: {
+      human_vs_agent: ['⚔ Human vs Agent', 'Command Blue against an MCP/API Agent'],
+      agent_vs_agent: ['👁 Spectate · Agent vs Agent', 'Watch two AI Agents battle live in 3D'],
+      agent_vs_ai: ['🤖 Agent vs Built-in AI', 'Benchmark an external Agent vs Game AI'],
+      coop_2v2: ['🛡 2v2 Human + Agent', 'Team up with an AI Agent vs 2 Red AIs'],
+    },
+    arenaModeOpts: { classic: 'Classic', apex: 'Apex Mechs', blitz: 'Blitz', rift: 'Star Rift' },
+    arenaDemoBots: 'Auto-attach Demo API Bots',
+    arenaRoomsTitle: 'Active Arena Matches',
+    arenaMcpHttpTitle: '① Streamable HTTP MCP (Claude / Cursor / Codex / Antigravity)',
+    arenaMcpStdioTitle: '② Stdio MCP Local Process (scripts/mcp-server.mjs)',
+    arenaRestTitle: '③ REST API & Standalone Demo Bot (Any Language / LLM / RL)',
+    arenaCopy: '📋 Copy',
     lanBtn: '🌐 MULTIPLAYER',
     lanTitle: 'MULTIPLAYER · P2P & LAN',
     lanTabP2p: '⚡ Serverless WebRTC P2P (Direct Browser)',
@@ -751,6 +791,29 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setText(doc.getElementById('backBtn'), d.backBtn);
   setText(doc.getElementById('nextMissionBtn'), d.nextMissionBtn);
   setText(doc.getElementById('replayBtn'), d.replayBtn);
+  setText(doc.getElementById('arenaBtn'), d.arenaBtn);
+  setText(doc.getElementById('arenaTitle'), d.arenaTitle);
+  setText(doc.getElementById('arenaTabRooms'), d.arenaTabRooms);
+  setText(doc.getElementById('arenaTabApi'), d.arenaTabApi);
+  setText(doc.getElementById('arenaConnectBtn'), d.lanConnect);
+  setText(doc.getElementById('arenaOfflineText'), d.arenaOfflineText);
+  setText(doc.getElementById('arenaCopyCmdBtn'), d.arenaCopyCmd);
+  setText(doc.getElementById('arenaPresetTitle'), d.arenaPresetTitle);
+  setText(doc.getElementById('arenaRoomsTitle'), d.arenaRoomsTitle);
+  setText(doc.getElementById('arenaRefreshBtn'), d.lanRefresh);
+  setText(doc.getElementById('arenaMcpHttpTitle'), d.arenaMcpHttpTitle);
+  setText(doc.getElementById('arenaMcpStdioTitle'), d.arenaMcpStdioTitle);
+  setText(doc.getElementById('arenaRestTitle'), d.arenaRestTitle);
+  setText(doc.getElementById('arenaCopyMcpHttp'), d.arenaCopy);
+  setText(doc.getElementById('arenaCopyMcpStdio'), d.arenaCopy);
+  setText(doc.getElementById('arenaCopyRest'), d.arenaCopy);
+  setLabelKeepInput('arenaDemoBotsChk', d.arenaDemoBots, doc);
+  for (const btn of doc.querySelectorAll('.arena-preset[data-arena-preset]')) {
+    const pair = d.arenaPresets?.[btn.dataset.arenaPreset];
+    if (!pair) continue;
+    setText(btn.querySelector('b'), pair[0]);
+    setText(btn.querySelector('small'), pair[1]);
+  }
   setText(doc.getElementById('lanBtn'), d.lanBtn);
   setText(doc.getElementById('lanTitle'), d.lanTitle);
   setText(doc.getElementById('lanTabP2p'), d.lanTabP2p);
@@ -784,6 +847,8 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setOpts('p2pModeSel', d.p2pModeOpts);
   setOpts('lanMapSel', d.p2pMapOpts);
   setOpts('lanModeSel', d.p2pModeOpts);
+  setOpts('arenaMapSel', d.p2pMapOpts);
+  setOpts('arenaModeSel', d.arenaModeOpts);
   setText(doc.getElementById('lanConnectBtn'), d.lanConnect);
   setText(doc.getElementById('lanNickLabel'), d.lanNick);
   const jcInp = doc.getElementById('lanJoinCode');
@@ -832,6 +897,8 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   const setAria = (id, zh, en) => { const el = doc.getElementById(id); if (el) el.setAttribute('aria-label', enMode ? en : zh); };
   setAria('cancelRoster', '取消配置', 'Cancel roster setup');
   setAria('closeLan', '关闭联机面板', 'Close multiplayer dialog');
+  setAria('closeArena', '关闭 Agent 对战面板', 'Close Agent Arena dialog');
+  setAria('arenaServerUrl', 'Agent 对战服务器地址', 'Agent Arena server URL');
   setAria('lanServerUrl', '局域网主机地址', 'LAN host WebSocket URL');
   setAria('closeCareer', '关闭勋章墙', 'Close commander dossier');
   setAria('closeReplay', '关闭录像库', 'Close replay archive');
@@ -877,6 +944,9 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setText(doc.getElementById('lanModeLbl'), enMode ? 'Mode' : '模式');
   setText(doc.getElementById('lanFundLbl'), enMode ? 'Funds' : '资金');
   setText(doc.getElementById('lanLimitLbl'), enMode ? 'Limit' : '时限');
+  setText(doc.getElementById('arenaMapLbl'), enMode ? 'Map' : '地图');
+  setText(doc.getElementById('arenaModeLbl'), enMode ? 'Mode' : '模式');
+  setText(doc.getElementById('arenaSpeedLbl'), enMode ? 'Speed' : '倍速');
   const p2pStat = doc.getElementById('p2pStatus');
   if (p2pStat && (p2pStat.textContent === '待建立直连' || p2pStat.textContent === 'Idle')) {
     p2pStat.textContent = enMode ? 'Idle' : '待建立直连';
@@ -903,6 +973,7 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   // 全量原生 title 工具提示中英同步（杜绝 EN 模式下悬停按钮弹出中文 tooltip）
   const setTitle = (id, zh, en) => { const el = doc.getElementById(id); if (el) el.title = enMode ? en : zh; };
   setTitle('careerBadge', '查看战区荣誉勋章墙与生涯战绩', 'View Theater Medals & Career Dossier');
+  setTitle('arenaBtn', 'Agent 对战与模型观战（支持 MCP 与 REST API，人类可参战或 3D 实时观战）', 'Agent Arena & Model Spectator (MCP & REST API · Human Play or 3D Live Watch)');
   setTitle('lanBtn', '多人联机与人机混编对战（支持零服务器 WebRTC P2P 直连与局域网）', 'Multiplayer & Mixed Bot Battles (Serverless WebRTC P2P & LAN)');
   setTitle('replayBtn', '观看最近战局录像或导入分享码', 'Watch Recent Replays or Import Share Code');
   setTitle('lobbyFsBtn', '全屏切换', 'Toggle Fullscreen');

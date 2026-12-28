@@ -1,0 +1,347 @@
+// L4 UI — Agent Arena Lobby Modal (Create/Browse Matches, Human Play / 3D Spectate, MCP & REST API Snippets)
+// Zero Three.js imports (strictly conforms to ARCH-6).
+
+import { ArenaClient, defaultArenaHttpUrl } from '../net/arenaClient.js';
+import { copyToClipboard } from '../platform/runtime.js';
+import { createStorageAdapter } from '../platform/storage.js';
+import { PAINTS } from '../sim/roster.js';
+import { isEn } from '../i18n/i18n.js';
+import { escapeHtml as esc } from './html.js';
+
+const MAP_LABELS = {
+  standard: ['工业矿区', 'Industrial Ore'],
+  river: ['晨雾河谷', 'Misty River'],
+  maze: ['玄武峡谷', 'Basalt Canyon'],
+  plains: ['战火草原', 'War Plains'],
+  urban: ['废墟都市', 'Urban Ruins'],
+  arctic: ['雪原要塞', 'Arctic Citadel'],
+};
+
+const MODE_LABELS = {
+  classic: ['经典歼灭', 'Classic'],
+  apex: ['机甲决战', 'Apex Mechs'],
+  blitz: ['闪电突袭', 'Blitz'],
+  rift: ['星核争夺', 'Star Rift'],
+};
+
+export function setupArenaLobby({ onEnterMatch } = {}) {
+  const dialog = document.getElementById('arenaDialog');
+  const openBtn = document.getElementById('arenaBtn');
+  const closeBtn = document.getElementById('closeArena');
+  const dotEl = document.getElementById('arenaConnDot');
+  const statusEl = document.getElementById('arenaConnStatus');
+  const urlInp = document.getElementById('arenaServerUrl');
+  const connectBtn = document.getElementById('arenaConnectBtn');
+  const offlineHintEl = document.getElementById('arenaOfflineHint');
+  const copyCmdBtn = document.getElementById('arenaCopyCmdBtn');
+  const tabRooms = document.getElementById('arenaTabRooms');
+  const tabApi = document.getElementById('arenaTabApi');
+  const roomsPane = document.getElementById('arenaRoomsPane');
+  const apiPane = document.getElementById('arenaApiPane');
+  const mapSel = document.getElementById('arenaMapSel');
+  const modeSel = document.getElementById('arenaModeSel');
+  const speedSel = document.getElementById('arenaSpeedSel');
+  const demoBotsChk = document.getElementById('arenaDemoBotsChk');
+  const refreshBtn = document.getElementById('arenaRefreshBtn');
+  const listEl = document.getElementById('arenaMatchesList');
+  const msgEl = document.getElementById('arenaMsg');
+  const mcpHttpPre = document.getElementById('arenaMcpHttpCode');
+  const mcpStdioPre = document.getElementById('arenaMcpStdioCode');
+  const restApiPre = document.getElementById('arenaRestApiCode');
+  const copyMcpHttpBtn = document.getElementById('arenaCopyMcpHttp');
+  const copyMcpStdioBtn = document.getElementById('arenaCopyMcpStdio');
+  const copyRestBtn = document.getElementById('arenaCopyRest');
+
+  const store = createStorageAdapter();
+  const savedUrl = store.get('fw-arena-url', '') || '';
+  const client = new ArenaClient(savedUrl || defaultArenaHttpUrl(), { isEn });
+  if (urlInp) urlInp.value = client.baseUrl;
+
+  let online = false;
+  let matches = [];
+  let selectedMatchId = null;
+  let pollTimer = null;
+
+  function setMsg(text, isErr = false) {
+    if (!msgEl) return;
+    msgEl.textContent = text || '';
+    msgEl.style.color = isErr ? '#ff8e7a' : '';
+  }
+
+  function switchTab(tab) {
+    const isApi = tab === 'api';
+    if (roomsPane) roomsPane.hidden = isApi;
+    if (apiPane) apiPane.hidden = !isApi;
+    if (tabRooms) { tabRooms.classList.toggle('active', !isApi); tabRooms.setAttribute('aria-selected', String(!isApi)); }
+    if (tabApi) { tabApi.classList.toggle('active', isApi); tabApi.setAttribute('aria-selected', String(isApi)); }
+    renderApiSnippets();
+  }
+  tabRooms?.addEventListener('click', () => switchTab('rooms'));
+  tabApi?.addEventListener('click', () => switchTab('api'));
+
+  function renderStatus() {
+    const en = isEn();
+    if (dotEl) {
+      dotEl.classList.toggle('on', online);
+      dotEl.classList.remove('busy');
+    }
+    if (statusEl) {
+      statusEl.textContent = online
+        ? (en ? 'Arena Server Online' : 'Agent 对战服已就绪')
+        : (en ? 'Server Offline' : '未检测到对战服');
+    }
+    if (offlineHintEl) offlineHintEl.hidden = online;
+  }
+
+  function renderApiSnippets() {
+    const base = client.baseUrl;
+    const mid = selectedMatchId || matches[0]?.id || '<MATCH_ID>';
+    if (mcpHttpPre) {
+      mcpHttpPre.textContent = JSON.stringify({
+        mcpServers: {
+          'red-alert-arena': {
+            type: 'http',
+            url: `${base}/mcp`,
+          },
+        },
+      }, null, 2);
+    }
+    if (mcpStdioPre) {
+      mcpStdioPre.textContent = JSON.stringify({
+        mcpServers: {
+          'red-alert-arena': {
+            command: 'node',
+            args: ['scripts/mcp-server.mjs'],
+            env: { ARENA_URL: base },
+          },
+        },
+      }, null, 2);
+    }
+    if (restApiPre) {
+      restApiPre.textContent = [
+        `# 1) Join an open agent seat`,
+        `curl -s -X POST ${base}/api/arena/matches/${mid}/join \\`,
+        `  -H 'Content-Type: application/json' -d '{"agentName":"My-LLM-Agent"}'`,
+        ``,
+        `# 2) Observe Fog-of-War battlefield state`,
+        `curl -s "${base}/api/arena/matches/${mid}/observe?side=enemy"`,
+        ``,
+        `# 3) Submit tactical thought + actions`,
+        `curl -s -X POST ${base}/api/arena/matches/${mid}/act \\`,
+        `  -H 'Content-Type: application/json' \\`,
+        `  -d '{"side":"enemy","thought":"Opening power plant","actions":[{"type":"produce","item":"power"}]}'`,
+        ``,
+        `# Or run external Demo API Bot CLI:`,
+        `node scripts/agent-bot-demo.mjs ${mid} --url ${base}`,
+      ].join('\n');
+    }
+  }
+
+  function renderMatches() {
+    if (!listEl) return;
+    const en = isEn();
+    if (!online) {
+      listEl.innerHTML = `<div class="rp-empty">${en
+        ? 'Start the Agent Arena server with <code>npm run arena</code>, then click Connect.'
+        : '请先在终端运行 <code>npm run arena</code> 启动 Agent 对战服务，再点击连接。'}</div>`;
+      return;
+    }
+    if (!matches.length) {
+      listEl.innerHTML = `<div class="rp-empty">${en
+        ? 'No Arena matches yet. Pick a mode above to launch Human vs Agent or Agent vs Agent!'
+        : '暂无进行中的 Agent 对局。点击上方任一模式即可一键开战或开启 3D 模型观战！'}</div>`;
+      return;
+    }
+    listEl.innerHTML = matches.map(m => {
+      const mName = esc(MAP_LABELS[m.map]?.[en ? 1 : 0] || m.map);
+      const modeName = esc(MODE_LABELS[m.modeKey]?.[en ? 1 : 0] || m.modeKey);
+      const statusLbl = m.status === 'ended'
+        ? (en ? `Ended (${m.winner || 'draw'})` : `已结束（${m.winner || '平局'}）`)
+        : m.status === 'running'
+          ? (m.paused ? (en ? 'Paused' : '暂停中') : `${m.speed}× · ${m.timeSec}s`)
+          : (en ? 'Waiting' : '等待开战');
+      const seatChips = (m.seats || []).map(s => {
+        const hex = PAINTS[s.color]?.color || '#4da3ff';
+        const icon = s.controller === 'human' ? '👤' : s.controller === 'ai' ? '⚙' : '🤖';
+        const st = s.controller === 'agent' && !s.joined ? (en ? 'open' : '空位') : `${s.units}u`;
+        return `<span class="arena-mini-seat" style="--seat-col:${hex}">${icon} ${esc(s.agentName || s.side)} (${st})</span>`;
+      }).join('');
+      const humanSeat = (m.seats || []).find(s => s.controller === 'human');
+      const hasOpenAgent = (m.seats || []).some(s => s.controller === 'agent' && !s.joined);
+      return `<div class="arena-match-card">`
+        + `<div class="am-info">`
+        + `<div><b>[${esc(m.id)}] ${modeName} · ${mName}</b> <span class="am-status">${esc(statusLbl)}</span></div>`
+        + `<div class="am-seats">${seatChips}</div>`
+        + `</div>`
+        + `<div class="am-actions">`
+        + (humanSeat ? `<button type="button" class="am-play" data-play="${esc(m.id)}" data-seat="${esc(humanSeat.side)}">${en ? '⚔ Play' : '⚔ 参战'}</button>` : '')
+        + `<button type="button" class="am-watch" data-watch="${esc(m.id)}">${en ? '👁 Spectate 3D' : '👁 3D 观战'}</button>`
+        + (hasOpenAgent ? `<button type="button" class="am-bot" data-bot="${esc(m.id)}">${en ? '+ Demo Bot' : '+ 示例Bot'}</button>` : '')
+        + (m.status === 'waiting' ? `<button type="button" class="am-start" data-start="${esc(m.id)}">${en ? '▶ Start' : '▶ 开始'}</button>` : '')
+        + `</div></div>`;
+    }).join('');
+
+    for (const btn of listEl.querySelectorAll('button[data-play]')) {
+      btn.onclick = async () => {
+        const id = btn.dataset.play;
+        const seat = btn.dataset.seat || 'player';
+        try {
+          await client.startMatch(id).catch(() => {});
+          dialog?.close?.();
+          onEnterMatch?.({ matchId: id, seat, baseUrl: client.baseUrl });
+        } catch (err) { setMsg(err.message, true); }
+      };
+    }
+    for (const btn of listEl.querySelectorAll('button[data-watch]')) {
+      btn.onclick = async () => {
+        const id = btn.dataset.watch;
+        try {
+          await client.startMatch(id).catch(() => {});
+          dialog?.close?.();
+          onEnterMatch?.({ matchId: id, seat: 'spectator', baseUrl: client.baseUrl });
+        } catch (err) { setMsg(err.message, true); }
+      };
+    }
+    for (const btn of listEl.querySelectorAll('button[data-bot]')) {
+      btn.onclick = async () => {
+        try {
+          await client.controlMatch(btn.dataset.bot, { action: 'spawnDemoBot' });
+          await refreshMatches();
+          setMsg(isEn() ? 'Demo API Bot joined open seat!' : '示例 API Agent 已接入空位！');
+        } catch (err) { setMsg(err.message, true); }
+      };
+    }
+    for (const btn of listEl.querySelectorAll('button[data-start]')) {
+      btn.onclick = async () => {
+        try {
+          await client.startMatch(btn.dataset.start);
+          await refreshMatches();
+        } catch (err) { setMsg(err.message, true); }
+      };
+    }
+  }
+
+  async function refreshMatches() {
+    if (dotEl && !online) dotEl.classList.add('busy');
+    if (statusEl && !online) statusEl.textContent = isEn() ? 'Connecting…' : '正在连接对战服…';
+    try {
+      await client.health();
+      online = true;
+      matches = await client.listMatches();
+      if (!selectedMatchId && matches[0]) selectedMatchId = matches[0].id;
+    } catch {
+      online = false;
+      matches = [];
+    }
+    renderStatus();
+    renderMatches();
+    renderApiSnippets();
+  }
+
+  async function handleCreatePreset(preset) {
+    const en = isEn();
+    if (!online) {
+      await refreshMatches();
+      if (!online) {
+        setMsg(en ? 'Arena server offline — run `npm run arena` first!' : '未连接到 Agent 对战服，请先运行 `npm run arena`！', true);
+        return;
+      }
+    }
+    const useDemoBots = demoBotsChk ? !!demoBotsChk.checked : true;
+    try {
+      setMsg(en ? 'Creating Arena match…' : '正在创建 Agent 对战房间…');
+      const created = await client.createMatch({
+        preset,
+        map: mapSel?.value || 'standard',
+        modeKey: modeSel?.value || 'classic',
+        speed: Number(speedSel?.value || '1'),
+        demoBots: useDemoBots,
+        autoStart: useDemoBots || preset === 'agent_vs_ai',
+      });
+      selectedMatchId = created.id;
+      await refreshMatches();
+      const humanSeat = created.seats?.find(s => s.controller === 'human');
+      if (useDemoBots) {
+        // Immediate 1-click launch into 3D play or 3D spectator view!
+        dialog?.close?.();
+        onEnterMatch?.({
+          matchId: created.id,
+          seat: humanSeat ? humanSeat.side : 'spectator',
+          baseUrl: client.baseUrl,
+        });
+      } else {
+        setMsg(en
+          ? `Match [${created.id}] ready! Connect your MCP/API Agent to ${client.baseUrl}/mcp (or click Play / Spectate 3D below).`
+          : `房间 [${created.id}] 已创建！让外部 MCP / API Agent 接入 ${client.baseUrl}/mcp，或点击下方「参战 / 3D 观战」！`);
+      }
+    } catch (err) {
+      setMsg(err.message, true);
+    }
+  }
+
+  for (const btn of dialog?.querySelectorAll('.arena-preset[data-arena-preset]') || []) {
+    btn.onclick = () => handleCreatePreset(btn.dataset.arenaPreset);
+  }
+
+  connectBtn?.addEventListener('click', () => {
+    const val = urlInp?.value.trim();
+    if (val) {
+      client.setBaseUrl(val);
+      store.set('fw-arena-url', client.baseUrl);
+    }
+    setMsg('');
+    refreshMatches();
+  });
+
+  refreshBtn?.addEventListener('click', () => refreshMatches());
+
+  copyCmdBtn?.addEventListener('click', async () => {
+    await copyToClipboard('npm run arena');
+    setMsg(isEn() ? 'Copied: npm run arena' : '已复制启动命令：npm run arena');
+  });
+  copyMcpHttpBtn?.addEventListener('click', async () => {
+    if (mcpHttpPre) await copyToClipboard(mcpHttpPre.textContent);
+    setMsg(isEn() ? 'Copied Streamable HTTP MCP config!' : '已复制 HTTP MCP 配置！');
+  });
+  copyMcpStdioBtn?.addEventListener('click', async () => {
+    if (mcpStdioPre) await copyToClipboard(mcpStdioPre.textContent);
+    setMsg(isEn() ? 'Copied Stdio MCP config!' : '已复制 Stdio MCP 配置！');
+  });
+  copyRestBtn?.addEventListener('click', async () => {
+    if (restApiPre) await copyToClipboard(restApiPre.textContent);
+    setMsg(isEn() ? 'Copied REST API examples!' : '已复制 REST API 示例！');
+  });
+
+  function stopPolling() {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function openDialog() {
+    if (!dialog) return;
+    setMsg('');
+    if (!dialog.open) dialog.showModal();
+    refreshMatches();
+    stopPolling();
+    pollTimer = setInterval(() => {
+      if (!dialog.open) { stopPolling(); return; }
+      refreshMatches();
+    }, 3500);
+  }
+
+  openBtn?.addEventListener('click', openDialog);
+  closeBtn?.addEventListener('click', () => { stopPolling(); dialog?.close?.(); });
+  dialog?.addEventListener('close', stopPolling);
+
+  return {
+    client,
+    open: openDialog,
+    refresh() {
+      renderStatus();
+      renderMatches();
+      renderApiSnippets();
+    },
+  };
+}

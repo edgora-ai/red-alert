@@ -1,0 +1,177 @@
+// L0/L1 Pure Transport — Browser Agent Arena REST + WebSocket Client
+// Zero game-specific, simulation, or i18n imports (strictly conforms to ARCH-6).
+
+export function defaultArenaHttpUrl() {
+  if (typeof location === 'undefined' || !location.host) return 'http://127.0.0.1:8090';
+  if (location.port === '8090') return location.origin;
+  return `${location.protocol === 'https:' ? 'https:' : 'http:'}//${location.hostname || '127.0.0.1'}:8090`;
+}
+
+export function httpToWsArenaUrl(httpUrl) {
+  const clean = String(httpUrl || defaultArenaHttpUrl()).trim().replace(/\/+$/, '');
+  if (clean.startsWith('https://')) return `wss://${clean.slice(8)}/ws/arena`;
+  if (clean.startsWith('http://')) return `ws://${clean.slice(7)}/ws/arena`;
+  if (clean.startsWith('ws://') || clean.startsWith('wss://')) {
+    return clean.endsWith('/ws/arena') ? clean : `${clean}/ws/arena`;
+  }
+  return `ws://${clean}/ws/arena`;
+}
+
+export class ArenaClient {
+  constructor(baseUrl = defaultArenaHttpUrl(), handlers = {}) {
+    this.baseUrl = String(baseUrl || defaultArenaHttpUrl()).trim().replace(/\/+$/, '');
+    this.handlers = handlers;
+    this.ws = null;
+    this.wsState = 'disconnected';
+    this.pingTimer = null;
+    this.rttMs = null;
+  }
+
+  setBaseUrl(url) {
+    const clean = String(url || '').trim().replace(/\/+$/, '');
+    if (clean) this.baseUrl = clean;
+  }
+
+  async request(path, opts = {}) {
+    const res = await fetch(`${this.baseUrl}${path}`, {
+      method: opts.method || 'GET',
+      headers: { 'Content-Type': 'application/json' },
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      signal: opts.timeoutMs ? AbortSignal.timeout(opts.timeoutMs) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  async health() {
+    return this.request('/api/arena/health', { timeoutMs: 2500 });
+  }
+
+  async listMatches() {
+    const data = await this.request('/api/arena/matches', { timeoutMs: 3000 });
+    return data.matches || [];
+  }
+
+  async createMatch(opts = {}) {
+    return this.request('/api/arena/matches', { method: 'POST', body: opts, timeoutMs: 5000 });
+  }
+
+  async getMatch(matchId) {
+    return this.request(`/api/arena/matches/${encodeURIComponent(matchId)}`, { timeoutMs: 3000 });
+  }
+
+  async joinSeat(matchId, opts = {}) {
+    return this.request(`/api/arena/matches/${encodeURIComponent(matchId)}/join`, {
+      method: 'POST',
+      body: opts,
+      timeoutMs: 4000,
+    });
+  }
+
+  async startMatch(matchId) {
+    return this.request(`/api/arena/matches/${encodeURIComponent(matchId)}/start`, {
+      method: 'POST',
+      timeoutMs: 4000,
+    });
+  }
+
+  async controlMatch(matchId, payload) {
+    return this.request(`/api/arena/matches/${encodeURIComponent(matchId)}/control`, {
+      method: 'POST',
+      body: payload,
+      timeoutMs: 4000,
+    });
+  }
+
+  subscribeMatch(matchId, { side = null, claimHuman = false, name = 'Human Commander', onSync, onBundle, onError, onClose, onRtt } = {}) {
+    this.disconnectWs();
+    if (typeof WebSocket === 'undefined') {
+      const en = this.handlers.isEn ? this.handlers.isEn() : true;
+      onError?.(en ? 'WebSocket unavailable' : '当前浏览器不支持 WebSocket');
+      return;
+    }
+    const wsUrl = httpToWsArenaUrl(this.baseUrl);
+    this.wsState = 'connecting';
+    let ws;
+    try {
+      ws = new WebSocket(wsUrl);
+    } catch (err) {
+      this.wsState = 'disconnected';
+      onError?.(err.message || 'WebSocket connection failed');
+      return;
+    }
+    this.ws = ws;
+
+    ws.onopen = () => {
+      if (this.ws !== ws) return;
+      this.wsState = 'connected';
+      this.sendWs({ type: 'subscribe', matchId, side, claimHuman: !!claimHuman, name });
+      this.pingTimer = setInterval(() => {
+        if (this.ws?.readyState === 1) this.sendWs({ type: 'ping', t: Date.now() });
+      }, 2500);
+    };
+
+    ws.onmessage = ev => {
+      if (this.ws !== ws) return;
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.type === 'pong') {
+        this.rttMs = Math.max(1, Date.now() - Number(msg.t || Date.now()));
+        onRtt?.(this.rttMs);
+        return;
+      }
+      if (msg.type === 'arena_sync') {
+        onSync?.(msg);
+        return;
+      }
+      if (msg.type === 'arena_bundle') {
+        onBundle?.(msg);
+        return;
+      }
+      if (msg.type === 'arena_error') {
+        onError?.(msg.message || 'Arena error');
+      }
+    };
+
+    ws.onerror = () => {
+      if (this.ws !== ws) return;
+      const en = this.handlers.isEn ? this.handlers.isEn() : true;
+      onError?.(en ? 'Arena WebSocket connection error' : 'Agent 对战服务器连接异常');
+    };
+
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+      this.ws = null;
+      this.wsState = 'disconnected';
+      onClose?.();
+    };
+  }
+
+  sendCommand(side, cmd) {
+    this.sendWs({ type: 'arena_cmd', side, cmd });
+  }
+
+  sendControl(payload) {
+    this.sendWs({ type: 'arena_control', ...payload });
+  }
+
+  sendWs(obj) {
+    if (this.ws && this.ws.readyState === 1) {
+      this.ws.send(JSON.stringify(obj));
+    }
+  }
+
+  disconnectWs() {
+    clearInterval(this.pingTimer);
+    this.pingTimer = null;
+    if (this.ws) {
+      const old = this.ws;
+      this.ws = null;
+      try { old.close(); } catch { /* ignore */ }
+    }
+    this.wsState = 'disconnected';
+  }
+}

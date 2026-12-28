@@ -46,7 +46,7 @@ import { createSimQueries } from "./simQueries.js";
 
 export class World {
   constructor(seed = 12345, seats, opts = {}) {
-    const { allowMultiHuman = false, localSide = null } = opts;
+    const { allowMultiHuman = false, localSide = null, spectate = false } = opts;
     this.nextId = 1; // 索敌初始相位依赖 ID，同种子重开不能受上一局影响。
     this.w = MAP_W; this.h = MAP_H;
     this.tiles = new Uint8Array(MAP_W * MAP_H);
@@ -64,10 +64,12 @@ export class World {
     this.teams = [...new Set(this.seats.map(seat => seat.teamSide))];
     this.multiHuman = allowMultiHuman || this.seats.filter(seat => seat.role === 'human').length > 1;
     const defaultHuman = this.sides.player.role === 'human' ? 'player' : null;
-    this.humanSide = localSide && this.sides[localSide]
-      ? (this.sides[localSide].role === 'human' ? localSide : null)
-      : defaultHuman;
-    this.spectating = !this.humanSide;
+    this.humanSide = spectate
+      ? null
+      : (localSide && this.sides[localSide]
+        ? (this.sides[localSide].role === 'human' ? localSide : null)
+        : defaultHuman);
+    this.spectating = spectate || !this.humanSide;
     this.eliminated = new Set();
     this.standardDuel = this.seats.length === 2 && this.seats[0].role === 'human'
       && this.seats.every(seat => !seat.spawn && seat.faction === seat.side);
