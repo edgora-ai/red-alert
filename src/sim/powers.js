@@ -247,7 +247,8 @@ export function castPower(world, side, powerId, x, y) {
 }
 
 function spawnSymmetricCrates(world) {
-  const slotsNeeded = CRATES.maxActive - world.crates.length;
+  const maxActive = world.crateMaxActive || CRATES.maxActive;
+  const slotsNeeded = maxActive - world.crates.length;
   if (slotsNeeded <= 0) return;
   const cx = world.w / 2, cy = world.h / 2;
   let spot = null;
@@ -315,7 +316,9 @@ export function applyCrateReward(world, picker, crate, forcedRoll = null) {
     const r = world.rng();
     if (r < 0.08) roll = 4;       // 8% 经典红警彩蛋：全图卫星透视 18s
     else if (r < 0.16) roll = 5;  // 8% 经典红警彩蛋：机密敌阵原型机空投（跨阵营绝密装备！）
-    else roll = Math.floor(((r - 0.16) / 0.84) * 4);
+    else if (r < 0.25) roll = 6;  // 9% 战术铁幕护盾箱：周边友军 5s 铁幕 + 满护盾
+    else if (r < 0.34) roll = 7;  // 9% 精英晋升演训箱：周边友军全员 +240 经验晋升
+    else roll = Math.floor(((r - 0.34) / 0.66) * 4);
   }
   let label = '', msg = '';
   if (roll === 0) {
@@ -372,6 +375,29 @@ export function applyCrateReward(world, picker, crate, forcedRoll = null) {
         sub: '截获敌军绝密试验兵器！已归入我方序列，尽情让对手尝尝自家王牌的滋味！',
       });
     }
+  } else if (roll === 6) {
+    let shielded = 0;
+    for (const ally of world.entities.values()) {
+      if (ally.kind !== 'unit' || ally.dead || !world.allied(ally.side, side)) continue;
+      if (UNITS[ally.type]?.fly || dist(ally.x, ally.y, crate.x, crate.y) > 4.5) continue;
+      ally.ironCurtain = Math.max(ally.ironCurtain || 0, 5 * TICK_RATE);
+      if (ally.maxShield > 0) ally.shield = ally.maxShield;
+      ally.flash = 6;
+      shielded++;
+    }
+    world.fx.push({ type: 'ironCurtain', side, x: crate.x, y: crate.y, r: 4.5, ttl: 26, max: 26 });
+    label = `🛡 铁幕护盾 ×${Math.max(1, shielded)}`;
+    msg = '📦 抢获战术铁幕箱：周边友军获得 5 秒铁幕减伤与护盾充能！';
+  } else if (roll === 7) {
+    let promoted = 0;
+    for (const ally of world.entities.values()) {
+      if (ally.kind !== 'unit' || ally.dead || !world.allied(ally.side, side) || !ally.weapon) continue;
+      if (dist(ally.x, ally.y, crate.x, crate.y) > 4.5) continue;
+      world.addXp(ally, 240);
+      promoted++;
+    }
+    label = `★ 全队晋升 ×${Math.max(1, promoted)}`;
+    msg = '📦 抢获王牌演训箱：周边友军全员获得老兵晋升经验！';
   } else {
     for (const ally of world.entities.values()) {
       if (ally.kind !== 'unit' || ally.dead || !world.allied(ally.side, side) || !ally.weapon) continue;
@@ -468,6 +494,14 @@ export function updatePowersAndCrates(world) {
       && world.tickCount - (e.lastHitTick ?? -999) >= UNIT_SKILLS.titan.regenDelay) {
       e.shield = Math.min(e.maxShield, e.shield + regenStep);
     }
+    // 经典红警 Lv2 精英王牌脱战自动缓慢自修（脱战 4s 后每秒恢复 2.5% 最大耐久）
+    if ((e.level || 0) >= 2 && e.hp < e.maxHp && !(e.stun > 0)
+      && world.tickCount - (e.lastHitTick ?? -999) >= 4 * TICK_RATE) {
+      e.hp = Math.min(e.maxHp, e.hp + (e.maxHp * 0.025) / TICK_RATE);
+      if (world.tickCount % 30 === (e.id % 30)) {
+        world.fx.push({ type: 'repair', side: e.side, x: e.x, y: e.y, ttl: 10, max: 10 });
+      }
+    }
   }
 
   // 3.5 红军战术核导弹残留辐射区（每 0.5s 对敌军造成持续辐射灼伤）
@@ -499,8 +533,10 @@ export function updatePowersAndCrates(world) {
   // 4. 非星核模式：对称中场战术补给箱
   if (!world.rift && world.crates) {
     if (world.tickCount >= world.nextCrateAt) {
-      if (world.crates.length < CRATES.maxActive) spawnSymmetricCrates(world);
-      world.nextCrateAt = world.tickCount + CRATES.interval;
+      const maxActive = world.crateMaxActive || CRATES.maxActive;
+      if (world.crates.length < maxActive) spawnSymmetricCrates(world);
+      const interval = Math.max(300, Math.round(CRATES.interval * (world.crateIntervalMul || 1)));
+      world.nextCrateAt = world.tickCount + interval;
     }
     for (let i = world.crates.length - 1; i >= 0; i--) {
       const crate = world.crates[i];

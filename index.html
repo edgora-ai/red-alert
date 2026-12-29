@@ -390,6 +390,7 @@ window.addEventListener('error', () => {
         <label><span id="arenaSpeedLbl">倍速</span><select id="arenaSpeedSel"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="0.5">0.5×</option></select></label>
         <label class="arena-chk-wrap"><input id="arenaDemoBotsChk" type="checkbox" checked> 自动挂载示例 API Agent</label>
       </div>
+      <div id="arenaMutators" class="arena-mutator-row" role="group" aria-label="趣味变异玩法"></div>
       <div class="lan-rooms-head">
         <span class="lan-sec-title" id="arenaRoomsTitle">当前活跃 Agent 对局</span>
         <button id="arenaRefreshBtn" type="button">↻ 刷新</button>
@@ -535,6 +536,7 @@ window.addEventListener('error', () => {
           <div class="arena-hud-btns">
             <button id="arenaPauseBtn" type="button">Ⅱ</button>
             <button id="arenaSpeedBtn" type="button">1×</button>
+            <button id="arenaAutoCamBtn" type="button" hidden>🎬 跟拍</button>
             <button id="arenaVisionBtn" type="button" hidden>👁 ALL</button>
             <button id="arenaSpawnBotBtn" type="button" hidden>+ Demo Bot</button>
             <button id="arenaCollapseBtn" type="button">▾</button>

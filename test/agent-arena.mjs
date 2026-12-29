@@ -720,3 +720,70 @@ test('ARENA-10: V2.2 Dual-Faction Balance (Tesla micro-stun immunity, EMP vs Tes
   assert.equal(c0.appliedCount, 1);
   assert.deepEqual(bYard.queue, ['barracks'], 'cancelProduce index:0 cancels head item instead of tail');
 });
+
+test('ARENA-11: Transparent chevron sprite guard, RA2 veteran perks, new supply crates & fun mutators (crate_rain / hero_brawl / sudden_tech)', async () => {
+  const fs = await import('node:fs');
+  const { applyCrateReward } = await import('../src/sim/powers.js');
+  const { effectiveCooldown } = await import('../src/sim/combat.js');
+  const { WEAPONS } = await import('../src/config.js');
+
+  // 1) Regression guard: ZERO opaque SpriteMaterial black-box bugs on CanvasTexture HUD sprites
+  for (const rel of ['src/render/entityHud.js', 'src/render/entityAnimation.js', 'src/render/bridgeScenery.js', 'src/render/riftScene.js']) {
+    const src = fs.readFileSync(rel, 'utf8');
+    const matches = [...src.matchAll(/new THREE\.SpriteMaterial\(\{([^}]+)\}\)/g)];
+    assert.ok(matches.length >= 1, `${rel} has SpriteMaterial calls`);
+    for (const m of matches) {
+      assert.match(m[1], /transparent:\s*true/, `${rel} SpriteMaterial must set transparent:true to prevent black boxes`);
+    }
+  }
+
+  // 2) RA2 Veteran perks: instant promotion heal + faster fire rate + Lv2 Ace out-of-combat regen
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202801, map: 'plains', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const w = m.world;
+  const tank = w.unitsOf('player').find(u => u.type === 'cheetah');
+  const baseCd = effectiveCooldown(w, tank, WEAPONS[tank.weapon]);
+  tank.hp = Math.round(tank.maxHp * 0.5);
+  const hpBefore = tank.hp;
+  w.addXp(tank, 260);
+  assert.equal(tank.level, 1);
+  assert.ok(tank.hp > hpBefore + 120, 'Lv1 promotion triggers instant field heal bonus');
+  assert.ok(effectiveCooldown(w, tank, WEAPONS[tank.weapon]) < baseCd, 'Lv1 veteran fires faster');
+
+  w.addXp(tank, 500);
+  assert.equal(tank.level, 2);
+  tank.hp = Math.round(tank.maxHp * 0.6);
+  tank.lastHitTick = -999;
+  const hpAce0 = tank.hp;
+  for (let i = 0; i < 60; i++) m.tick();
+  assert.ok(tank.hp > hpAce0 + 15, 'Lv2 Ace regenerates HP passively while out of combat');
+
+  // 3) New crate rolls 6 (Iron Shield) & 7 (Squad Promote) + Agent crate visibility
+  const mate = w.addUnit('player', 'cheetah', tank.x + 1.5, tank.y);
+  applyCrateReward(w, tank, { x: tank.x, y: tank.y }, 6);
+  assert.ok(mate.ironCurtain >= 4 * 30, 'Roll 6 Iron Shield crate grants Iron Curtain to nearby allies');
+  const lvBefore = mate.level;
+  applyCrateReward(w, tank, { x: tank.x, y: tank.y }, 7);
+  assert.ok(mate.level > lvBefore, 'Roll 7 Ace Drill crate promotes nearby squadmates');
+
+  w.crates.push({ id: 99, x: 48, y: 48, drop: 0, maxDrop: 36, ttl: 900, spawnTick: w.tickCount });
+  const obsCrate = observeWorldForSide(w, 'player');
+  assert.ok(obsCrate.crates?.some(c => c.id === 99), 'Landed crates are exposed in Agent observation');
+
+  // 4) Fun mutators (crate_rain + hero_brawl + sudden_tech) work end-to-end in Arena matches
+  const mMut = createMatch({
+    seed: 202802,
+    map: 'standard',
+    mode: GAME_MODES.classic,
+    seats,
+    allowMultiHuman: true,
+    spectate: true,
+    mutators: ['crate_rain', 'hero_brawl', 'sudden_tech'],
+  });
+  const wm = mMut.world;
+  assert.equal(wm.crateMaxActive, 5, 'crate_rain raises active crate cap to 5');
+  assert.ok(wm.unitsOf('player').some(u => u.type === 'vanguard'), 'hero_brawl spawns Allied Vanguard');
+  assert.ok(wm.unitsOf('enemy').some(u => u.type === 'volkov'), 'hero_brawl spawns Soviet Volkov');
+  assert.ok(wm.buildingsOf('player').some(b => b.type === 'radar'), 'sudden_tech pre-builds Radar');
+  assert.ok(wm.credits.player >= 8000, 'sudden_tech grants +$3,000 bonus credits');
+});

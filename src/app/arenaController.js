@@ -27,6 +27,7 @@ export function createArenaController(app) {
   const feedEl = document.getElementById('arenaMindFeed');
   const pauseBtn = document.getElementById('arenaPauseBtn');
   const speedBtn = document.getElementById('arenaSpeedBtn');
+  const autoCamBtn = document.getElementById('arenaAutoCamBtn');
   const visionBtn = document.getElementById('arenaVisionBtn');
   const botBtn = document.getElementById('arenaSpawnBotBtn');
   const collapseBtn = document.getElementById('arenaCollapseBtn');
@@ -52,6 +53,12 @@ export function createArenaController(app) {
   let thoughts = [];
   let collapsed = false;
   let lastSeatRenderTick = -999;
+  let autoCam = false;
+  let autoCamGoal = null;
+  let autoCamHoldSec = 0;
+  let autoCamCooldownSec = 0;
+  let lastAutoCamPos = null;
+  let seatFocusToggle = {};
 
   function enqueueCommand(entry) {
     if (!entry || entry.seq <= lastAppliedSeq) return;
@@ -129,6 +136,18 @@ export function createArenaController(app) {
       speedBtn.textContent = `${serverSpeed}×`;
       speedBtn.title = en ? 'Cycle server simulation speed' : '切换服务器推演倍速';
     }
+    if (autoCamBtn) {
+      autoCamBtn.hidden = !isSpec;
+      if (isSpec) {
+        autoCamBtn.classList.toggle('on', autoCam);
+        autoCamBtn.textContent = autoCam
+          ? (en ? '🎬 Auto-Cam ON' : '🎬 自动跟拍')
+          : (en ? '🎬 Auto-Cam' : '🎬 手动镜头');
+        autoCamBtn.title = en
+          ? 'Broadcast Director camera: smoothly follows live firefights, airstrikes & superweapons'
+          : '赛事直播跟拍镜头：自动平滑追踪激战前线、空袭、空降与超武现场（手动拖屏即暂停）';
+      }
+    }
     if (visionBtn) {
       visionBtn.hidden = !isSpec;
       if (isSpec && app.world) {
@@ -161,10 +180,116 @@ export function createArenaController(app) {
         ? (en ? 'waiting' : '待接入')
         : `$${Math.round(w.credits[s.side] || 0)} · ${w.unitsOf(s.side).length}u`;
       const isMe = seatSide && s.side === seatSide;
-      return `<div class="arena-seat-chip${isMe ? ' mine' : ''}" style="--seat-col:${hex}">`
+      const tip = en ? 'Click to focus camera on army / base' : '点击跳转镜头至该阵营前线/基地';
+      return `<button type="button" class="arena-seat-chip${isMe ? ' mine' : ''}" data-focus-side="${esc(s.side)}" title="${esc(tip)}" style="--seat-col:${hex}">`
         + `<i class="dot"></i><b>${roleIcon} ${esc(s.agentName || s.side)}</b>`
-        + `<small>${esc(stateTag)}</small></div>`;
+        + `<small>${esc(stateTag)}</small></button>`;
     }).join('');
+    for (const btn of seatsEl.querySelectorAll('button[data-focus-side]')) {
+      btn.onclick = () => focusSideCamera(btn.dataset.focusSide);
+    }
+  }
+
+  function focusSideCamera(side) {
+    const w = app.world;
+    const cam = app.camera;
+    if (!w || !cam || !side) return;
+    const preferBase = !!seatFocusToggle[side];
+    seatFocusToggle[side] = !preferBase;
+    const combat = w.unitsOf(side).filter(u => u.weapon && !u.dead);
+    const blds = w.buildingsOf(side);
+    let tx = null, ty = null;
+    if (!preferBase && combat.length) {
+      const engaged = combat.filter(u => u.targetId != null);
+      const pool = engaged.length ? engaged : combat;
+      tx = pool.reduce((s, u) => s + u.x, 0) / pool.length;
+      ty = pool.reduce((s, u) => s + u.y, 0) / pool.length;
+    } else if (blds.length) {
+      const hub = blds.find(b => b.type === 'yard') || blds[0];
+      tx = hub.x; ty = hub.y;
+    } else if (combat.length) {
+      tx = combat[0].x; ty = combat[0].y;
+    }
+    if (Number.isFinite(tx) && Number.isFinite(ty)) {
+      autoCamGoal = { x: Math.max(4, Math.min(w.w - 4, tx)), y: Math.max(4, Math.min(w.h - 4, ty)) };
+      autoCamCooldownSec = autoCam ? 4.5 : 0;
+      if (!autoCam) {
+        cam.x = autoCamGoal.x;
+        cam.y = autoCamGoal.y;
+        autoCamGoal = null;
+      }
+      lastAutoCamPos = { x: cam.x, y: cam.y };
+    }
+  }
+
+  function pickBroadcastHotspot(w) {
+    if (w.airStrikes?.length) {
+      const s = w.airStrikes[0];
+      return { x: s.x, y: s.y, hold: 3.2 };
+    }
+    const recentEv = (w.combatLog || []).slice(-6).reverse().find(ev => (w.tickCount - ev.tick) <= 75 && Number.isFinite(ev.x));
+    if (recentEv && recentEv.kind === 'power') {
+      return { x: recentEv.x, y: recentEv.y, hold: 3.0 };
+    }
+    let best = null, bestScore = 0;
+    const fighters = [];
+    for (const e of w.entities.values()) {
+      if (!e.dead && e.kind === 'unit' && e.weapon && e.targetId != null) fighters.push(e);
+    }
+    for (const f of fighters) {
+      let score = (f.level || 0) * 1.5 + 2;
+      let sx = f.x, sy = f.y, cnt = 1;
+      for (const o of fighters) {
+        if (o === f) continue;
+        if (Math.hypot(o.x - f.x, o.y - f.y) <= 9) {
+          score += o.side !== f.side ? 2.5 : 1;
+          sx += o.x; sy += o.y; cnt++;
+        }
+      }
+      if (score > bestScore) { bestScore = score; best = { x: sx / cnt, y: sy / cnt, hold: 2.8 }; }
+    }
+    if (best) return best;
+    if (recentEv) return { x: recentEv.x, y: recentEv.y, hold: 2.4 };
+    if (w.crates?.length) {
+      const c = w.crates[0];
+      return { x: c.x, y: c.y, hold: 2.2 };
+    }
+    for (const e of w.entities.values()) {
+      if (!e.dead && e.kind === 'unit' && e.weapon && e.path?.length) {
+        return { x: e.x, y: e.y, hold: 2.2 };
+      }
+    }
+    return null;
+  }
+
+  function updateAutoCamera(dt, w) {
+    const cam = app.camera;
+    if (!autoCam || seatSide || !cam || !w) return;
+    if (lastAutoCamPos && Math.hypot(cam.x - lastAutoCamPos.x, cam.y - lastAutoCamPos.y) > 1.35) {
+      autoCamCooldownSec = 8.0;
+      autoCamGoal = null;
+      lastAutoCamPos = { x: cam.x, y: cam.y };
+      return;
+    }
+    if (autoCamCooldownSec > 0) {
+      autoCamCooldownSec = Math.max(0, autoCamCooldownSec - dt);
+      lastAutoCamPos = { x: cam.x, y: cam.y };
+      return;
+    }
+    autoCamHoldSec -= dt;
+    if (!autoCamGoal || autoCamHoldSec <= 0) {
+      const spot = pickBroadcastHotspot(w);
+      if (spot) {
+        autoCamGoal = { x: Math.max(6, Math.min(w.w - 6, spot.x)), y: Math.max(6, Math.min(w.h - 6, spot.y)) };
+        autoCamHoldSec = spot.hold;
+      }
+    }
+    if (autoCamGoal) {
+      const k = 1 - Math.exp(-dt * 2.6);
+      cam.x += (autoCamGoal.x - cam.x) * k;
+      cam.y += (autoCamGoal.y - cam.y) * k;
+    }
+    lastAutoCamPos = { x: cam.x, y: cam.y };
   }
 
   function renderMindFeed() {
@@ -213,6 +338,7 @@ export function createArenaController(app) {
       allowMultiHuman: true,
       localSide: localHumanSide,
       spectate: !localHumanSide,
+      mutators: cfg.mutators || [],
     });
 
     const w = builtMatch.world;
@@ -289,6 +415,11 @@ export function createArenaController(app) {
     }
 
     lastSeatRenderTick = -999;
+    autoCam = !localHumanSide;
+    autoCamGoal = null;
+    autoCamHoldSec = 0;
+    autoCamCooldownSec = 0;
+    lastAutoCamPos = app.camera ? { x: app.camera.x, y: app.camera.y } : null;
     renderHudHeader();
     renderSeatsBar();
     renderMindFeed();
@@ -371,6 +502,8 @@ export function createArenaController(app) {
       tickAccum = 0;
     }
 
+    updateAutoCamera(dt, w);
+
     if (w.tickCount - lastSeatRenderTick >= 15) {
       lastSeatRenderTick = w.tickCount;
       renderSeatsBar();
@@ -439,6 +572,16 @@ export function createArenaController(app) {
       const idx = SPEEDS.indexOf(serverSpeed);
       const next = SPEEDS[(idx + 1) % SPEEDS.length];
       client?.sendControl({ action: 'speed', speed: next });
+    };
+  }
+  if (autoCamBtn) {
+    autoCamBtn.onclick = () => {
+      if (!active || seatSide) return;
+      autoCam = !autoCam;
+      autoCamCooldownSec = 0;
+      autoCamHoldSec = 0;
+      lastAutoCamPos = app.camera ? { x: app.camera.x, y: app.camera.y } : null;
+      renderHudHeader();
     };
   }
   if (visionBtn) {

@@ -1,4 +1,5 @@
 // V98 自定义遭遇战变异规则与一键战局种子分享（纯模拟层，零 DOM / 零随机 / 100% 确定性）
+import { TICK_RATE } from '../config.js';
 
 export const SKIRMISH_MUTATORS = [
   {
@@ -48,6 +49,30 @@ export const SKIRMISH_MUTATORS = [
     nameEn: 'Reveal Map',
     descZh: '移除战争迷雾，全场透明博弈与战术推演',
     descEn: 'Remove Fog of War for open-map tactics & sandbox testing',
+  },
+  {
+    id: 'crate_rain',
+    icon: '📦',
+    nameZh: '补给狂潮',
+    nameEn: 'Crate Rain',
+    descZh: '中场空投补给箱 2.5 倍高频投放（同屏最多 5 箱），抢箱肉搏爽度翻倍',
+    descEn: '2.5× faster tactical crate drops (up to 5 active) — frantic midfield brawls',
+  },
+  {
+    id: 'hero_brawl',
+    icon: '👑',
+    nameZh: '英雄开局',
+    nameEn: 'Hero Vanguard',
+    descZh: '开局各方直接部署阵营传奇特种英雄（光棱指挥官 / 沃尔科夫），首分钟即享英雄大招对抗',
+    descEn: 'Every commander starts with their faction Legendary Hero (Vanguard / Volkov) on the field',
+  },
+  {
+    id: 'sudden_tech',
+    icon: '🚀',
+    nameZh: '全科技快攻',
+    nameEn: 'Tech Rush',
+    descZh: '开局赠 +$3,000 且预建兵营与雷达站，跳过慢热直奔高科重装大决战',
+    descEn: '+$3,000 bonus & pre-built Barracks + Radar — jump straight into high-tech warfare',
   },
 ];
 
@@ -103,6 +128,49 @@ export function applySkirmishMutators(world, ids) {
       if (world.fog) {
         world.fog.fill(2);
         world.fogVersion = (world.fogVersion || 0) + 1;
+      }
+    } else if (id === 'crate_rain') {
+      world.crateIntervalMul = 0.4;
+      world.crateMaxActive = 5;
+      if (Number.isFinite(world.nextCrateAt)) {
+        world.nextCrateAt = Math.min(world.nextCrateAt, 15 * TICK_RATE);
+      }
+    } else if (id === 'hero_brawl') {
+      for (const side of world.sideIds) {
+        const fac = world.sides[side]?.faction === 'enemy' ? 'enemy' : 'player';
+        const heroType = fac === 'enemy' ? 'volkov' : 'vanguard';
+        if (world.unitsOf(side).some(u => u.type === heroType)) continue;
+        const hub = world.buildingsOf(side)[0];
+        if (!hub) continue;
+        const hx = Math.max(2, Math.min(world.w - 2, hub.x + (hub.x < world.w / 2 ? 3.2 : -3.2)));
+        const hy = Math.max(2, Math.min(world.h - 2, hub.y + (hub.y < world.h / 2 ? 3.2 : -3.2)));
+        world.addUnit(side, heroType, hx, hy);
+      }
+    } else if (id === 'sudden_tech') {
+      for (const side of world.sideIds) {
+        world.credits[side] = (world.credits[side] || 0) + 3000;
+        const blds = world.buildingsOf(side);
+        const hub = blds[0];
+        if (!hub) continue;
+        const placeNear = type => {
+          if (world.buildingsOf(side).some(b => b.type === type)) return;
+          for (let r = 3; r <= 7; r++) {
+            for (let dy = -r; dy <= r; dy++) {
+              for (let dx = -r; dx <= r; dx++) {
+                if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+                const tx = hub.tx + dx, ty = hub.ty + dy;
+                if (world.canPlace?.(side, type, tx, ty)) {
+                  world.addBuilding(side, type, tx, ty);
+                  return;
+                }
+              }
+            }
+          }
+        };
+        placeNear('power');
+        placeNear('barracks');
+        placeNear('radar');
+        world.updatePower?.(side);
       }
     }
   }

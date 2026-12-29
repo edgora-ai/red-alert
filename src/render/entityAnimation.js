@@ -528,7 +528,7 @@ export function syncEntitySelectionAndStack(ren, w, e, rec, ud, dt, groundY, now
       cv.width = 96; cv.height = 18;
       const tex = new THREE.CanvasTexture(cv);
       tex.colorSpace = THREE.SRGBColorSpace;
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, fog: false }));
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, fog: false }));
       sp.scale.set(1.55, 0.30, 1);
       sp.position.y = rec.topY + 0.50;
       sp.renderOrder = 21;
