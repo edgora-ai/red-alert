@@ -235,11 +235,24 @@ export function decideDemoBotActions(obs, mem = {}) {
     }
   }
 
+  // Preserve critically damaged Heroes & Flagships (< 35% HP) via tactical retreatRepair!
+  const vipTypes = new Set(['titan', 'apoc', 'gunship', 'vanguard', 'volkov', 'prism', 'kirov', 'carrier']);
+  const lowVips = (obs.myUnits || []).filter(u => vipTypes.has(u.type) && u.hp > 0 && u.hp < u.maxHp * 0.35);
+  if (lowVips.length && (obs.tick - (mem.lastRetreatTick || -999)) >= 75) {
+    mem.lastRetreatTick = obs.tick;
+    actions.push({ type: 'retreatRepair', ids: lowVips.map(u => u.id) });
+    reasons.push(`Pulling back damaged ${lowVips[0].type} (${Math.round(lowVips[0].hp / lowVips[0].maxHp * 100)}% HP) for repair`);
+  }
+
   // Contest active Midfield Drop-Zone Objective if we have a strike group
   if (obs.activeObjective && combatCount >= 3 && (obs.tick - (mem.lastObjTick || 0)) >= 90) {
     mem.lastObjTick = obs.tick;
     actions.push({ type: 'attackmove', ids: 'combat', x: obs.activeObjective.x, y: obs.activeObjective.y });
     reasons.push(`Contesting Drop Zone (${obs.activeObjective.reward}) @(${Math.round(obs.activeObjective.x)},${Math.round(obs.activeObjective.y)})`);
+  } else if (!obs.activeObjective && Number.isFinite(obs.nextObjectiveInSec) && obs.nextObjectiveInSec <= 12 && combatCount >= 3 && (obs.tick - (mem.lastPreObjTick || -999)) >= 180) {
+    mem.lastPreObjTick = obs.tick;
+    actions.push({ type: 'attackmove', ids: 'combat', x: w * 0.5, y: h * 0.5 });
+    reasons.push(`Staging forces midfield for Drop Zone (${Math.ceil(obs.nextObjectiveInSec)}s)`);
   }
 
   // Grab nearby landed tactical supply crates with idle skirmishers

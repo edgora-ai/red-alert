@@ -56,7 +56,7 @@ export const SUB_FACTIONS = {
     id: 'skyborne',
     faction: 'player',
     icon: '✈',
-    showcase: 'falcon',
+    showcase: 'gunship',
     tone: 'cyan',
     nameZh: '空天奇袭团',
     nameEn: 'Skyborne Wing',

@@ -1301,3 +1301,61 @@ test('ARENA-17: Full 13-Mutator Title Screen Parity, Chaos Skirmish Button & Cra
     assert.equal(CJK.test(translateZhToEn(zh)), false, `EN zero CJK for "${zh}"`);
   }
 });
+
+test('ARENA-18: Drop-Zone 10s Pre-Spawn Countdown, Bot VIP Retreat & Midfield Staging, Gunship 3D Showcase & Spectator Hotkeys', async () => {
+  const fs = await import('node:fs');
+  const { decideDemoBotActions } = await import('../scripts/arena-core.mjs');
+  const { collectTheaterEventPill } = await import('../src/ui/hudSelectors.js');
+  const { SUB_FACTIONS } = await import('../src/sim/doctrines.js');
+
+  // 1) obs.nextObjectiveInSec + 10s pre-spawn HUD countdown pill (zero EN CJK)
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202918, map: 'plains', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const w = m.world;
+  const obsStart = observeWorldForSide(w, 'player');
+  assert.equal(obsStart.nextObjectiveInSec, 60, 'obs.nextObjectiveInSec exposes 60s initial Drop-Zone timer');
+  assert.equal(collectTheaterEventPill(w, true), null, 'Pre-spawn pill stays hidden when > 10s away');
+
+  w.tickCount = w.nextObjectiveAt - 7 * 30; // 7s before Drop Zone!
+  const pillEn = collectTheaterEventPill(w, true);
+  const pillZh = collectTheaterEventPill(w, false);
+  assert.equal(pillEn?.kind, 'objective', 'Pre-spawn countdown pill surfaces inside 10s window');
+  assert.equal(pillEn?.title, 'DROP ZONE INBOUND');
+  assert.equal(/[\u4e00-\u9fff]/.test(`${pillEn.title} ${pillEn.effect}`), false, 'Pre-spawn EN pill zero CJK');
+  assert.ok(pillZh?.title.includes('战略空投'));
+
+  // 2) Demo Bot pre-stages midfield when nextObjectiveInSec <= 12 AND retreats critically damaged Flagship (<35% HP)
+  const obsPre = observeWorldForSide(w, 'player');
+  assert.equal(obsPre.nextObjectiveInSec, 7);
+  const stagePlan = decideDemoBotActions({
+    ...obsPre,
+    myArmySummary: { ...obsPre.myArmySummary, totalCombat: 4, idleCombat: 4 },
+  }, {});
+  assert.ok(
+    stagePlan.actions.some(a => a.type === 'attackmove' && Math.abs(a.x - w.w * 0.5) <= 2),
+    'Demo Bot stages combat forces toward midfield when Drop Zone is <= 12s away',
+  );
+
+  const lowGs = w.addUnit('player', 'gunship', 32, 32);
+  lowGs.hp = Math.round(lowGs.maxHp * 0.25);
+  const obsLow = observeWorldForSide(w, 'player');
+  const retreatPlan = decideDemoBotActions(obsLow, {});
+  assert.ok(
+    retreatPlan.actions.some(a => a.type === 'retreatRepair' && a.ids?.includes(lowGs.id)),
+    'Demo Bot pulls back critically damaged Flagship/Hero (< 35% HP) via retreatRepair',
+  );
+
+  // 3) Gunship 3D Title Screen showcase & skyborne doctrine parity
+  const html = fs.readFileSync('index.html', 'utf8');
+  const i18nSrc = fs.readFileSync('src/i18n/i18n.js', 'utf8');
+  const depSrc = fs.readFileSync('src/render/deployment.js', 'utf8');
+  assert.ok(html.includes('data-showcase="gunship"'), 'index.html #showcaseBar includes gunship');
+  assert.ok(depSrc.includes("kind === 'gunship'"), 'deployment.js builds 3D turntable gunship model');
+  assert.ok(i18nSrc.includes("gunship: 'GUNSHIP'") && i18nSrc.includes('DAWN PLASMA GUNSHIP'), 'EN showcase dossier present for gunship');
+  assert.equal(SUB_FACTIONS.skyborne.showcase, 'gunship', 'Skyborne Wing showcases Dawn Gunship on turntable');
+
+  // 4) Arena Controller spectator hotkeys cleanly register & unregister on stop()
+  const acSrc = fs.readFileSync('src/app/arenaController.js', 'utf8');
+  assert.ok(acSrc.includes("addEventListener('keydown', onSpectatorKey)"), 'Spectator hotkeys bound');
+  assert.ok(acSrc.includes("removeEventListener('keydown', onSpectatorKey)"), 'Spectator hotkeys cleaned up on stop()');
+});
