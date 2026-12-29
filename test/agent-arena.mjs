@@ -865,4 +865,9 @@ test('ARENA-12: Dynamic Drop-Zone Objectives, Combined-Arms Synergy, Hero skillR
   const obsHero = observeWorldForSide(wf, 'player');
   const van = obsHero.myUnits.find(u => u.type === 'vanguard');
   assert.equal(van?.skillReady, true, 'Hero unit exposes skillReady=true in Agent observation');
+
+  // 5) Guard minimap.js renders activeObjective using imported SIDE_COLORS (no undefined PAINTS ReferenceError)
+  const mmSrc = fs.readFileSync('src/ui/minimap.js', 'utf8');
+  assert.ok(mmSrc.includes('SIDE_COLORS[w.paint(ob.capturingSide)]'), 'minimap Drop Zone uses SIDE_COLORS');
+  assert.equal(/\bPAINTS\[/.test(mmSrc), false, 'minimap must not reference unimported PAINTS');
 });

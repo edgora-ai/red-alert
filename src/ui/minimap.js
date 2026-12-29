@@ -293,7 +293,7 @@ export class Minimap {
       const ob = w.activeObjective;
       const ox = ob.x * s, oy = ob.y * s;
       const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.009);
-      const col = ob.contested ? '#ff5a45' : ob.capturingSide ? (PAINTS[w.paint(ob.capturingSide)]?.color || '#62f2ff') : '#ffd84d';
+      const col = ob.contested ? '#ff5a45' : ob.capturingSide ? (SIDE_COLORS[w.paint(ob.capturingSide)] || '#62f2ff') : '#ffd84d';
       ctx.save();
       ctx.strokeStyle = col;
       ctx.lineWidth = 1.6;
