@@ -3104,6 +3104,7 @@ body.colorblind-mode .sel-micro-tile.tone-crit .smt-bar i { background: #ff7b1c;
 body.observing #arenaHud { top: 118px; }
 #arenaHud[hidden] { display: none; }
 #arenaHud.collapsed #arenaHudSeats,
+#arenaHud.collapsed #arenaPowerBar,
 #arenaHud.collapsed #arenaMindFeed { display: none; }
 .arena-hud-head {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
@@ -3146,6 +3147,14 @@ body.observing #arenaHud { top: 118px; }
 .arena-seat-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--seat-col, #4da3ff); flex: none; }
 .arena-seat-chip b { color: #f0f8ff; font-weight: 700; }
 .arena-seat-chip small { color: #9fc5de; font-variant-numeric: tabular-nums; }
+.arena-power-bar {
+  padding: 5px 8px 6px; border-bottom: 1px solid rgba(84, 145, 185, 0.2);
+  background: rgba(8, 19, 32, 0.78); font-size: 10.5px; color: #cde6f8;
+}
+.apb-meta { display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+.apb-track { display: flex; height: 6px; border-radius: 999px; overflow: hidden; background: rgba(255, 255, 255, 0.1); gap: 1px; }
+.apb-track i { display: block; height: 100%; transition: width .28s ease; }
+.arena-mvp { margin-top: 5px; font-size: 11px; font-weight: 800; color: #ffe26a; text-align: center; letter-spacing: 0.02em; }
 .arena-mind-feed {
   overflow-y: auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px;
   max-height: 220px; font-size: 11.5px; line-height: 1.4;

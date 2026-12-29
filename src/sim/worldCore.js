@@ -22,6 +22,7 @@ import { evacuateGarrison, unloadTransport } from "./garrison.js";
 import { initTeamplay } from "./teamplay.js";
 import { initEnvironment, spawnSalvageWreck, igniteForestAround } from "./environment.js";
 import { initChronicle, onUnitPromoted, onComradeFallen, onCombatKillBond } from "./chronicle.js";
+import { initObjectives } from "./battleObjectives.js";
 import {
   isHarvester,
   isCommandHub,
@@ -113,6 +114,7 @@ export class World {
     initTeamplay(this);
     initEnvironment(this);
     initChronicle(this);
+    initObjectives(this);
     this.commands = createRedAlertCommands();
     this.pipeline = createWorldTickPipeline();
     this.bus = createEventBus({ maxHistory: 64 });
@@ -616,6 +618,7 @@ export class World {
     x = clamp(x, 1, this.w - 1); y = clamp(y, 1, this.h - 1);
     const kind = isNuke ? 'nuke' : 'ion';
     const cdScale = (this.cdMul?.[side] ?? 1)
+      * (this.superCdMul ?? 1)
       * (this.subFaction?.[side]?.superCdMul ?? 1)
       * (hasTechUplink(this, side) ? TERRAIN_RULES.uplink.cdMul : 1);
     this.superCd[side] = Math.max(150, Math.round(ECON.super.cooldown * cdScale));

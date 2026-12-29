@@ -74,6 +74,14 @@ export const SKIRMISH_MUTATORS = [
     descZh: '开局赠 +$3,000 且预建兵营与雷达站，跳过慢热直奔高科重装大决战',
     descEn: '+$3,000 bonus & pre-built Barracks + Radar — jump straight into high-tech warfare',
   },
+  {
+    id: 'super_frenzy',
+    icon: '☢',
+    nameZh: '超武狂欢',
+    nameEn: 'Superweapon Chaos',
+    descZh: '全员开局解锁离子炮/核弹且冷却缩减至 60s，45 秒后迎来终极轨道对轰！',
+    descEn: 'Ion Cannon & Nuke unlocked at start with 60s cooldown (first strike ready at 45s)',
+  },
 ];
 
 export const MUTATOR_MAP = Object.fromEntries(SKIRMISH_MUTATORS.map(m => [m.id, m]));
@@ -135,6 +143,9 @@ export function applySkirmishMutators(world, ids) {
       if (Number.isFinite(world.nextCrateAt)) {
         world.nextCrateAt = Math.min(world.nextCrateAt, 15 * TICK_RATE);
       }
+      if (Number.isFinite(world.nextObjectiveAt)) {
+        world.nextObjectiveAt = Math.min(world.nextObjectiveAt, 35 * TICK_RATE);
+      }
     } else if (id === 'hero_brawl') {
       for (const side of world.sideIds) {
         const fac = world.sides[side]?.faction === 'enemy' ? 'enemy' : 'player';
@@ -171,6 +182,12 @@ export function applySkirmishMutators(world, ids) {
         placeNear('barracks');
         placeNear('radar');
         world.updatePower?.(side);
+      }
+    } else if (id === 'super_frenzy' && !world.noSuperweapons) {
+      world.superCdMul = 0.35;
+      for (const side of world.sideIds) {
+        world.upgrades[side]?.owned?.add?.('super');
+        world.superCd[side] = Math.min(world.superCd[side] || 45 * TICK_RATE, 45 * TICK_RATE);
       }
     }
   }

@@ -21,6 +21,7 @@ import {
   syncSmokeClouds,
   syncDangerTelegraphs,
   syncMines,
+  syncDropZoneObjective,
 } from './battlefieldZoneHelpers.js';
 
 export {
@@ -35,6 +36,7 @@ export {
   syncSmokeClouds,
   syncDangerTelegraphs,
   syncMines,
+  syncDropZoneObjective,
 };
 
 const LONG_RANGE_UNITS = new Set(['mlrs', 'longsword', 'sniper', 'prism', 'titan', 'carrier', 'aurora', 'gunship']);
@@ -85,7 +87,7 @@ export function disposeRendererAuxiliaryResources(ren) {
   }
   for (const r of ren.rallyPool || []) { disposeObj(r?.line); disposeObj(r?.beacon); }
   if (ren.rallyPool) ren.rallyPool.length = 0;
-  for (const objKey of ['formationGroup', 'qGroup', 'powerAimRing', 'superAimRing', 'ghostLinkGroup', 'hoverRing', 'hoverRangeRing']) {
+  for (const objKey of ['formationGroup', 'qGroup', 'powerAimRing', 'superAimRing', 'ghostLinkGroup', 'hoverRing', 'hoverRangeRing', 'dropZoneGroup']) {
     if (ren[objKey]) { disposeObj(ren[objKey]); ren[objKey] = null; }
   }
   if (ren._ghostLinkMats && typeof ren._ghostLinkMats === 'object') {
@@ -121,6 +123,7 @@ export function syncHelpers(ren) {
   ren.syncTeamPings();
   ren.syncSmokeClouds();
   ren.syncDangerTelegraphs();
+  syncDropZoneObjective(ren);
   ren.syncSuperChargeSpires(w);
   ren.syncSuperAftermaths(w, ren.animDt || 0);
   ren.syncBurningPatches(w, ren.animDt || 0);

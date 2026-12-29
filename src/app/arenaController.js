@@ -3,7 +3,7 @@
 // at 60 FPS, intercepts local human commands cleanly via `world.commands.use()`, and renders
 // the live Agent Mind Feed & Spectator controls (Zero Three.js imports — strictly conforms to ARCH-6).
 
-import { GAME_MODES, TICK_RATE } from '../config.js';
+import { GAME_MODES, TICK_RATE, UNITS } from '../config.js';
 import { createMatch } from '../sim/match.js';
 import { computeWorldHash } from '../sim/lockstep.js';
 import { PAINTS } from '../sim/roster.js';
@@ -24,6 +24,7 @@ export function createArenaController(app) {
   const titleEl = document.getElementById('arenaHudTitle');
   const statusEl = document.getElementById('arenaHudStatus');
   const seatsEl = document.getElementById('arenaHudSeats');
+  const powerBarEl = document.getElementById('arenaPowerBar');
   const feedEl = document.getElementById('arenaMindFeed');
   const pauseBtn = document.getElementById('arenaPauseBtn');
   const speedBtn = document.getElementById('arenaSpeedBtn');
@@ -188,6 +189,44 @@ export function createArenaController(app) {
     for (const btn of seatsEl.querySelectorAll('button[data-focus-side]')) {
       btn.onclick = () => focusSideCamera(btn.dataset.focusSide);
     }
+    renderPowerBalanceBar(w);
+  }
+
+  function renderPowerBalanceBar(w) {
+    if (!powerBarEl || !active || !w || seatMeta.length < 2) return;
+    const en = isEn();
+    const leftSide = seatMeta[0]?.side;
+    const rightSide = seatMeta[1]?.side;
+    if (!leftSide || !rightSide) return;
+    const valOf = side => {
+      let v = (w.credits[side] || 0) * 0.25;
+      for (const u of w.unitsOf(side)) v += (UNITS[u.type]?.cost || 300) * (1 + (u.level || 0) * 0.2);
+      return Math.max(100, v);
+    };
+    const lv = valOf(leftSide), rv = valOf(rightSide);
+    const lPct = Math.max(8, Math.min(92, Math.round((lv / (lv + rv)) * 100)));
+    const rPct = 100 - lPct;
+    const lk = w.stats[leftSide]?.kills || 0, rk = w.stats[rightSide]?.kills || 0;
+    const lCol = PAINTS[seatMeta[0]?.color]?.color || '#4da3ff';
+    const rCol = PAINTS[seatMeta[1]?.color]?.color || '#ff5545';
+    let topAceHtml = '';
+    if (w.winner) {
+      let best = null;
+      for (const e of w.entities.values()) {
+        if (!e.dead && e.kind === 'unit' && (e.kills || 0) > (best?.kills || 0)) best = e;
+      }
+      if (best && best.kills > 0) {
+        const uName = en ? best.type.toUpperCase() : (UNITS[best.type]?.name || best.type);
+        topAceHtml = `<div class="arena-mvp">🏆 ${en ? `MVP: ${best.side.toUpperCase()} ${uName} · ${best.kills} kills` : `MVP 王牌：${best.side === 'player' ? '蓝军' : '红军'} ${uName} · ${best.kills} 杀`}</div>`;
+      }
+    }
+    const objTag = w.activeObjective
+      ? (en ? ` · ✦ ${w.activeObjective.contested ? 'CONTESTED' : 'DROP ZONE'}` : ` · ✦ ${w.activeObjective.contested ? '激战争夺中' : w.activeObjective.rewardZh}`)
+      : '';
+    powerBarEl.hidden = false;
+    powerBarEl.innerHTML = `<div class="apb-meta"><span>${lPct}%</span><span>⚔ ${lk} : ${rk}${esc(objTag)}</span><span>${rPct}%</span></div>`
+      + `<div class="apb-track"><i style="width:${lPct}%;background:${lCol}"></i><i style="width:${rPct}%;background:${rCol}"></i></div>`
+      + topAceHtml;
   }
 
   function focusSideCamera(side) {
@@ -226,6 +265,9 @@ export function createArenaController(app) {
     if (w.airStrikes?.length) {
       const s = w.airStrikes[0];
       return { x: s.x, y: s.y, hold: 3.2 };
+    }
+    if (w.activeObjective && (w.activeObjective.contested || w.activeObjective.progress > 0)) {
+      return { x: w.activeObjective.x, y: w.activeObjective.y, hold: 3.4 };
     }
     const recentEv = (w.combatLog || []).slice(-6).reverse().find(ev => (w.tickCount - ev.tick) <= 75 && Number.isFinite(ev.x));
     if (recentEv && recentEv.kind === 'power') {

@@ -6,6 +6,7 @@
 
 import { UNITS, BUILDINGS, DAMAGE_MULT, TICK_RATE } from '../config.js';
 import { dist } from './util.js';
+import { forEachInRadius } from './spatial.js';
 import { isInSmoke, reverseMoveUnits } from './teamplay.js';
 import { CRATER_RULES, unitInCraterCover } from './terrainOps.js';
 
@@ -39,6 +40,29 @@ export const ACE_AURA_RULES = {
   dmgMul: 1.10,
   speedMul: 1.08,
 };
+
+// 步坦协同光环：地面步兵与地面武装载具 4.0 格内互为掩护（步兵火力 +12%，载具承伤 -10%，空间索引 O(1) 查询）
+export const COMBINED_ARMS_RULES = {
+  radius: 4.0,
+  infDmgMul: 1.12,
+  vehDmgTakenMul: 0.90,
+};
+
+export function hasCombinedArmsSupport(world, unit) {
+  if (!world || !unit || unit.dead || unit.kind !== 'unit' || !unit.weapon) return false;
+  const def = world.unitDef(unit);
+  if (!def || def.fly) return false;
+  const wantInf = !def.inf;
+  let found = false;
+  forEachInRadius(world, unit.x, unit.y, COMBINED_ARMS_RULES.radius, ally => {
+    if (found || ally.dead || ally.kind !== 'unit' || ally.id === unit.id || !ally.weapon) return;
+    if (!world.allied(ally.side, unit.side)) return;
+    const ad = world.unitDef(ally);
+    if (!ad || ad.fly || !!ad.inf !== wantInf) return;
+    if (dist(unit.x, unit.y, ally.x, ally.y) <= COMBINED_ARMS_RULES.radius) found = true;
+  });
+  return found;
+}
 
 export function isInspiredByAce(world, unit) {
   if (!world || !unit || unit.dead || unit.kind !== 'unit') return false;

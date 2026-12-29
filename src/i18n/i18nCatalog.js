@@ -629,6 +629,26 @@ export function translateZhToEn(text) {
   if (mCrateShield) return `🛡 IRON SHIELD ×${mCrateShield[1]}`;
   const mCrateProm = text.match(/^★ 全队晋升 ×(\d+)$/);
   if (mCrateProm) return `★ SQUAD PROMOTED ×${mCrateProm[1]}`;
+  const mObjSpawn = text.match(/^✦ 战略空投热点激活「(.+)」！派地面部队占领中央光圈 8 秒夺取重奖！$/);
+  if (mObjSpawn) {
+    const map = { '战略金库空投': 'War Vault', '轨道精锐空投': 'Orbital Drop', '战区超频信标': 'Sector Overdrive' };
+    return `✦ Drop Zone active (${map[mObjSpawn[1]] || mObjSpawn[1]})! Hold the ring for 8s to claim!`;
+  }
+  const mObjWin = text.match(/^🏆 成功占领战略热点！已获得「(.+)」奖励！$/);
+  if (mObjWin) {
+    const map = { '战略金库空投': 'War Vault', '轨道精锐空投': 'Orbital Drop', '战区超频信标': 'Sector Overdrive' };
+    return `🏆 Drop Zone captured! Claimed ${map[mObjWin[1]] || mObjWin[1]} reward!`;
+  }
+  const mObjLose = text.match(/^⚠ 敌军夺取了中场战略热点「(.+)」！$/);
+  if (mObjLose) {
+    const map = { '战略金库空投': 'War Vault', '轨道精锐空投': 'Orbital Drop', '战区超频信标': 'Sector Overdrive' };
+    return `⚠ Hostiles captured the midfield Drop Zone (${map[mObjLose[1]] || mObjLose[1]})!`;
+  }
+  const mObjFx = text.match(/^✦ 夺取「(.+)」!$/);
+  if (mObjFx) {
+    const map = { '战略金库空投': 'WAR VAULT', '轨道精锐空投': 'ORBITAL DROP', '战区超频信标': 'SECTOR OVERDRIVE' };
+    return `✦ ${map[mObjFx[1]] || mObjFx[1]} CLAIMED!`;
+  }
   const mChainFx = text.match(/^🔥 连环殉爆 ×(\d+)!$/);
   if (mChainFx) return `🔥 CHAIN BLAST ×${mChainFx[1]}!`;
   const mSurgeFx = text.match(/^🔥 战术狂热 ×(\d+)\s+\+\$(\d+)$/);

@@ -288,6 +288,29 @@ export class Minimap {
       ctx.fillRect(fx - 0.6, fy - 0.6, 1.2, 1.2);
     }
 
+    // 动态中场战略空投热点小地图金钻信标（双方均可见以驱动正面争夺）
+    if (w.activeObjective) {
+      const ob = w.activeObjective;
+      const ox = ob.x * s, oy = ob.y * s;
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.009);
+      const col = ob.contested ? '#ff5a45' : ob.capturingSide ? (PAINTS[w.paint(ob.capturingSide)]?.color || '#62f2ff') : '#ffd84d';
+      ctx.save();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(ox, oy, Math.max(4.5, ob.radius * s * (0.9 + pulse * 0.16)), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.moveTo(ox, oy - 3.6);
+      ctx.lineTo(ox + 3.6, oy);
+      ctx.lineTo(ox, oy + 3.6);
+      ctx.lineTo(ox - 3.6, oy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
     // 实体点（建筑带外框，空中旗舰画定向翼标，英雄/泰坦画金边菱标，普通单位实心）
     const flagships = [];
     const bossTelegraphs = [];

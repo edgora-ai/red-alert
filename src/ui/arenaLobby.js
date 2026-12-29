@@ -68,7 +68,7 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
   function renderMutatorPills() {
     if (!mutatorsEl) return;
     const en = isEn();
-    const picks = ['crate_rain', 'hero_brawl', 'sudden_tech', 'fast_build', 'lethal', 'no_fog'];
+    const picks = ['crate_rain', 'hero_brawl', 'sudden_tech', 'super_frenzy', 'fast_build', 'lethal', 'no_fog'];
     mutatorsEl.innerHTML = picks.map(id => {
       const m = SKIRMISH_MUTATORS.find(x => x.id === id);
       if (!m) return '';
