@@ -458,6 +458,8 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
     shader.uniforms.uConcTint = { value: new THREE.Vector3(...(biome.concTint || [1, 1, 1])) };
     shader.uniforms.uLavaGlow = { value: biome.lavaGlow ?? 0.0 };
     shader.uniforms.uArcticIce = { value: world.mapType === 'arctic' ? 1.0 : 0.0 };
+    const mapStyleMap = { standard: 0, river: 1, maze: 2, plains: 3, urban: 4, arctic: 5 };
+    shader.uniforms.uMapStyle = { value: mapStyleMap[world.mapType] ?? 0 };
     shader.uniforms.uSnowLine = envUniforms.uSnowLine;
     shader.uniforms.uSnowCover = envUniforms.uSnowCover;
     shader.uniforms.uRainWet = envUniforms.uRainWet;
@@ -484,7 +486,7 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         uniform float uFogTime;
         uniform vec3 uGrassA, uGrassB, uDirt, uRock, uConcrete, uOreBed;
         uniform vec3 uGrassTint, uDirtTint, uRockTint, uConcTint;
-        uniform float uLavaGlow, uArcticIce, uSnowLine, uSnowCover, uRainWet;
+        uniform float uLavaGlow, uArcticIce, uMapStyle, uSnowLine, uSnowCover, uRainWet;
         varying vec3 vTerrWorldPos;
         varying vec3 vTerrWorldNormal;
 
@@ -517,18 +519,28 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         vec3 rockCol = uRock * mix(0.62, 1.36, detNear.g) * mix(0.84, 1.16, detFar.g);
         vec3 concCol = uConcrete * mix(0.70, 1.24, detNear.b);
 
-        // 真实扫描 CC0 512px PBR 贴图就绪后无缝切换（叠加大尺度冷暖地貌明暗过渡，消除大片草坪平淡感）
         if (uUseScanned > 0.5) {
           vec3 landscapeTint = mix(vec3(0.86, 0.96, 0.98), vec3(1.10, 1.03, 0.90), smoothstep(0.24, 0.78, detFar.r));
-          vec3 sGrass = sampleLayer(uGrassDiff, vTerrWorldPos.xz, 0.23) * uGrassTint * landscapeTint * mix(0.76, 1.22, detFar.r) * 0.88;
+          vec3 rawGrass = sampleLayer(uGrassDiff, vTerrWorldPos.xz, 0.23);
+          float gLum = dot(rawGrass, vec3(0.299, 0.587, 0.114));
+          vec3 sGrass = rawGrass * uGrassTint * landscapeTint * mix(0.76, 1.22, detFar.r) * 0.88;
           vec3 sDirt = sampleLayer(uDirtDiff, vTerrWorldPos.xz, 0.26) * uDirtTint * mix(0.80, 1.18, detFar.r) * 0.92;
           vec3 sRock = sampleLayer(uRockDiff, vTerrWorldPos.xz, 0.19) * uRockTint * mix(0.74, 1.24, detNear.g * 0.55 + detFar.g * 0.45) * 0.90;
-          // 工业混凝土叠加预制板分缝与微磨损，强化军事基地基座质感
           vec3 sConc = texture2D(uConcDiff, vTerrWorldPos.xz * 0.26).rgb * uConcTint * mix(0.74, 1.14, detNear.b) * 0.86;
-          grassCol = sGrass;
-          dirtCol = sDirt;
-          rockCol = sRock;
-          concCol = sConc;
+          if (uMapStyle > 1.5 && uMapStyle < 2.5) { // 玄武峡谷：火山红土+曜石岩
+            sGrass = mix(vec3(0.14, 0.062, 0.036), vec3(0.30, 0.138, 0.072), smoothstep(0.14, 0.74, gLum * 0.75 + detFar.r * 0.35)) * mix(0.82, 1.22, detNear.r);
+            sRock = mix(vec3(0.032, 0.034, 0.048), vec3(0.088, 0.084, 0.110), smoothstep(0.15, 0.82, dot(sRock, vec3(0.333))));
+          } else if (uMapStyle > 2.5 && uMapStyle < 3.5) { // 战火草原：金秋麦浪扫风
+            float windWave = 0.5 + 0.5 * sin(vTerrWorldPos.x * 0.16 + vTerrWorldPos.z * 0.11 + detFar.r * 3.8);
+            sGrass = mix(sGrass, mix(vec3(0.14, 0.14, 0.048), vec3(0.28, 0.22, 0.068), smoothstep(0.18, 0.82, gLum * 0.65 + windWave * 0.45)), 0.68);
+          } else if (uMapStyle > 3.5 && uMapStyle < 4.5) { // 废墟都市：暗灰碎砾废墟
+            sGrass = mix(sGrass, mix(vec3(0.078, 0.086, 0.084), vec3(0.155, 0.156, 0.152), smoothstep(0.15, 0.80, gLum)), 0.62);
+          } else if (uMapStyle > 4.5) { // 雪原要塞：风蚀冰川雪原
+            float drift = 0.5 + 0.5 * sin(vTerrWorldPos.x * 0.28 - vTerrWorldPos.z * 0.16 + detFar.r * 4.2);
+            sGrass = mix(vec3(0.46, 0.58, 0.72), vec3(0.76, 0.84, 0.92), smoothstep(0.12, 0.85, gLum * 0.4 + drift * 0.65)) * mix(0.92, 1.08, detNear.r);
+            sDirt = mix(sDirt, vec3(0.32, 0.42, 0.54) * mix(0.84, 1.16, detNear.g), 0.72);
+          }
+          grassCol = sGrass; dirtCol = sDirt; rockCol = sRock; concCol = sConc;
         }
 
         // 峭壁三平面感垂直岩层条带 + 荒山风化碎石过渡（中海拔荒石 → 高海拔积雪）
@@ -556,6 +568,27 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         // 工业基地混凝土地基风化压暗路缘（带微碎石磨损感）
         float padRim = smoothstep(0.24, 0.38, sp.b + concNoise * 0.6) * (1.0 - smoothstep(0.42, 0.58, sp.b + concNoise * 0.6));
         albedo *= 1.0 - padRim * 0.26;
+
+        // 废墟都市专属：深碳柏油主干道 + 黄双虚线/白路缘/斑马线 + 广场石砖格线
+        if (uMapStyle > 3.5 && uMapStyle < 4.5 && concW > 0.42) {
+          float dxMain = abs(vTerrWorldPos.x - 48.0), dzMain = abs(vTerrWorldPos.z - 48.0);
+          float inPlaza = step(42.2, vTerrWorldPos.x) * step(vTerrWorldPos.x, 53.8) * step(42.2, vTerrWorldPos.z) * step(vTerrWorldPos.z, 53.8);
+          float onMainV = step(dxMain, 2.55) * step(14.0, vTerrWorldPos.z) * step(vTerrWorldPos.z, 82.0) * (1.0 - inPlaza);
+          float onMainH = step(dzMain, 2.55) * step(14.0, vTerrWorldPos.x) * step(vTerrWorldPos.x, 82.0) * (1.0 - inPlaza);
+          float onRingV = (step(abs(vTerrWorldPos.x - 31.0), 1.45) + step(abs(vTerrWorldPos.x - 65.0), 1.45)) * step(24.0, vTerrWorldPos.z) * step(vTerrWorldPos.z, 72.0);
+          float onRingH = (step(abs(vTerrWorldPos.z - 31.0), 1.45) + step(abs(vTerrWorldPos.z - 65.0), 1.45)) * step(24.0, vTerrWorldPos.x) * step(vTerrWorldPos.x, 72.0);
+          if (clamp(onMainV + onMainH + onRingV + onRingH, 0.0, 1.0) > 0.5) {
+            albedo = mix(albedo, vec3(0.068, 0.074, 0.086) * mix(0.84, 1.18, detNear.b), 0.86);
+            float centerLine = onMainV * (1.0 - smoothstep(0.08, 0.16, abs(dxMain - 0.14))) * step(0.42, fract(vTerrWorldPos.z * 0.42))
+              + onMainH * (1.0 - smoothstep(0.08, 0.16, abs(dzMain - 0.14))) * step(0.42, fract(vTerrWorldPos.x * 0.42));
+            float edgeLine = onMainV * (1.0 - smoothstep(0.05, 0.13, abs(dxMain - 2.15))) + onMainH * (1.0 - smoothstep(0.05, 0.13, abs(dzMain - 2.15)));
+            albedo = mix(albedo, vec3(0.62, 0.46, 0.12), clamp(centerLine, 0.0, 1.0) * 0.82);
+            albedo = mix(albedo, vec3(0.56, 0.60, 0.64), clamp(edgeLine * 0.55, 0.0, 1.0));
+          } else if (inPlaza > 0.5) {
+            float tile = max(1.0 - smoothstep(0.0, 0.06, abs(fract(vTerrWorldPos.x * 0.5) - 0.5) * 2.0), 1.0 - smoothstep(0.0, 0.06, abs(fract(vTerrWorldPos.z * 0.5) - 0.5) * 2.0));
+            albedo = mix(albedo * 1.08, albedo * 0.62, tile * 0.65);
+          }
+        }
 
         // 真实三段自然河滩地貌（平地草甸保持翠绿饱满，近水岸坡顺着大尺度河湾曲线有机渐变出暖沙卵石与湿泥水线！）
         float coveShift = sin(vTerrWorldPos.x * 0.24 + detFar.r * 3.2) * 0.065;
@@ -594,12 +627,13 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         float cloudShade = mix(0.82, 1.07, smoothstep(0.30, 0.72, cloudN));
         diffuseColor.rgb *= albedo * ao * cloudShade;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        // 玄武峡谷峭壁深缝地热余烬微光（仅 maze 生态激活，低频呼吸发光，触发轻度 HDR Bloom）
+        // 玄武峡谷峭壁与谷底深缝地热熔岩余烬脉络（仅 maze 生态激活，触发轻度 HDR Bloom，一眼火山峡谷！）
         if (uLavaGlow > 0.5) {
-          float crack = smoothstep(0.68, 0.90, (1.0 - texture2D(uDetail, vTerrWorldPos.xz * 0.24).g) * 1.15);
-          float cliffMask = smoothstep(0.18, 0.50, 1.0 - clamp(vTerrWorldNormal.y, 0.0, 1.0)) * smoothstep(0.15, 0.75, vTerrWorldPos.y);
-          float pulse = 0.76 + 0.24 * sin(uFogTime * 1.8 + vTerrWorldPos.x * 0.5 + vTerrWorldPos.z * 0.4);
-          totalEmissiveRadiance += vec3(1.15, 0.24, 0.04) * crack * cliffMask * pulse * 0.85;
+          float crack = smoothstep(0.64, 0.88, (1.0 - texture2D(uDetail, vTerrWorldPos.xz * 0.24).g) * 1.18);
+          float cliffMask = smoothstep(0.14, 0.46, 1.0 - clamp(vTerrWorldNormal.y, 0.0, 1.0)) * smoothstep(0.12, 0.70, vTerrWorldPos.y);
+          float floorVein = smoothstep(0.76, 0.92, (1.0 - texture2D(uDetail, vTerrWorldPos.xz * 0.09 + vec2(0.17, 0.41)).r)) * (1.0 - smoothstep(0.0, 0.35, vTerrWorldPos.y));
+          float pulse = 0.72 + 0.28 * sin(uFogTime * 1.8 + vTerrWorldPos.x * 0.5 + vTerrWorldPos.z * 0.4);
+          totalEmissiveRadiance += vec3(1.22, 0.26, 0.04) * (crack * cliffMask * 0.95 + crack * floorVein * 0.42) * pulse;
         }`)
       .replace('#include <normal_fragment_maps>', `
         #ifdef USE_NORMALMAP_TANGENTSPACE

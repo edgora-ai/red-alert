@@ -467,20 +467,25 @@ export class Sound {
     if (cam) this.lastCam = cam;
     const now = performance.now();
     const gapTable = {
-      shot: null, boom: 72, hitMat: 68, shieldHit: 85, deposit: 350,
-      move: 140, select: 90, ready: 360, error: 250, underAttack: 1500,
-      promote: 320, superLaunch: 1200, superHit: 900, siren: 550,
-      killConfirm: 1100, lowPower: 2500, railbeam: 220, juggernaut: 260,
-      swarm: 220, podLand: 140, eva: 420, bossAlert: 1400, dramaBanner: 420,
-      objective: 420, thunder: 650, combo: 260, surgeReady: 800, surge: 800, choiceReady: 600,
-      sell: 220, buildStart: 120, repair: 160,
-      powerToggle: 140, prodHold: 100, holdFire: 120, unloadAt: 160,
-      weatherShift: 1200, cameraFocus: 800, hijack: 300, scrapUpgrade: 180, aceBounty: 240,
-      fuelBlast: 120, mineBlast: 120, flankCrit: 140, crush: 160, overcharge: 450,
-      weld: 260, weldPatch: 80, bossTelegraph: 800, shatterCrit: 140, suppressed: 450,
+      shot: null, boom: 105, hitMat: 210, shieldHit: 160, deposit: 1100,
+      move: 180, select: 110, ready: 420, error: 280, underAttack: 1800,
+      promote: 360, superLaunch: 1200, superHit: 900, siren: 650,
+      killConfirm: 1100, lowPower: 2500, railbeam: 260, juggernaut: 280,
+      swarm: 260, podLand: 180, eva: 450, bossAlert: 1400, dramaBanner: 450,
+      objective: 450, thunder: 650, combo: 280, surgeReady: 800, surge: 800, choiceReady: 600,
+      sell: 260, buildStart: 160, repair: 220,
+      powerToggle: 160, prodHold: 120, holdFire: 140, unloadAt: 180,
+      weatherShift: 1200, cameraFocus: 800, hijack: 340, scrapUpgrade: 240, aceBounty: 280,
+      fuelBlast: 160, mineBlast: 160, flankCrit: 260, crush: 240, overcharge: 520,
+      weld: 520, weldPatch: 180, bossTelegraph: 800, shatterCrit: 260, suppressed: 550,
     };
+    const localCullTypes = new Set([
+      'shot', 'hitMat', 'shieldHit', 'weld', 'deposit', 'crush',
+      'flankCrit', 'armorShatter', 'shatterCrit', 'harvDistress', 'place', 'repair',
+    ]);
+    const cullRadius = cam ? (30 + (Number.isFinite(cam.dist) ? cam.dist : 22) * 0.45) : Infinity;
     for (const e of events) {
-      if (e.type === 'shot') this.eventHeat = Math.min(1.25, this.eventHeat + 0.025);
+      if (e.type === 'shot') this.eventHeat = Math.min(1.25, this.eventHeat + 0.02);
       if (e.type === 'boom') this.eventHeat = Math.min(1.25, this.eventHeat + (e.big ? 0.16 : 0.08));
       if (e.type === 'underAttack') this.eventHeat = Math.min(1.25, this.eventHeat + 0.2);
       if (e.type === 'superHit') this.eventHeat = Math.min(1.25, this.eventHeat + 0.55);
@@ -488,14 +493,20 @@ export class Sound {
       if (e.type === 'railbeam' || e.type === 'juggernaut' || e.type === 'swarm') this.eventHeat = Math.min(1.25, this.eventHeat + 0.25);
       if (e.type === 'siren') this.eventHeat = Math.min(1.25, this.eventHeat + 0.15);
 
-      let gap = gapTable[e.type] ?? 60;
-      if (e.type === 'shot') {
-        gap = ['cannon', 'hcannon', 'railW', 'titanW', 'kirovW', 'cruise', 'mlrsW', 'apocW', 'plasmaW'].includes(e.w) ? 45 : 70;
+      // 彻底过滤屏幕外远端四方混战的琐碎金属受击/机枪/焊修/采矿碎响（杜绝镜头外一直“卡卡卡”干扰听感）
+      if (cam && localCullTypes.has(e.type) && Number.isFinite(e.x) && Number.isFinite(e.y)) {
+        if (Math.hypot(e.x - cam.x, e.y - cam.y) > cullRadius) continue;
       }
-      // 分材质受击按材质分桶限频：确保跳弹声不会被同帧混凝土声吞掉；焊修紧急抢修不与常规电弧冲突
+
+      let gap = gapTable[e.type] ?? 75;
+      if (e.type === 'shot') {
+        gap = ['cannon', 'hcannon', 'railW', 'titanW', 'kirovW', 'cruise', 'mlrsW', 'apocW', 'plasmaW'].includes(e.w) ? 95 : 135;
+      }
+      // 分材质受击按材质分桶限频，同时拉长单桶冷却至 240-320ms 杜绝团战每秒叠加十余次刺耳“卡卡”金属声
       const key = e.type === 'hitMat'
         ? `hitMat:${(e.mult ?? 1) <= 0.5 && e.armor === 'heavy' ? 'ric' : e.armor === 'building' ? 'bld' : e.comp ? 'comp' : 'crit'}`
         : (e.type === 'weld' && e.patch) ? 'weldPatch' : e.type;
+      if (e.type === 'hitMat') gap = key === 'hitMat:ric' ? 320 : 240;
       if (e.type === 'weld' && e.patch) gap = gapTable.weldPatch;
       if (now - (this.last[key] ?? -Infinity) < gap) continue;
       this.last[key] = now;
@@ -685,16 +696,21 @@ export class Sound {
   // ---------- V54 活体世界空间拟音（优先真实 CC0 实录 + 真人神经语音 + 真 3D 相机声像，无头自动降级） ----------
   playFoley(kind, { x = 48, y = 48, gain = 1, cam = null } = {}) {
     if (!this.ctx || this.settings.muted || (this.settings.sfx ?? 1) <= 0.04) return false;
+    const activeCam = cam || this.lastCam;
+    if (activeCam && Number.isFinite(activeCam.x) && Number.isFinite(activeCam.y)) {
+      if (Math.hypot(x - activeCam.x, y - activeCam.y) > 26) return false;
+    }
     const now = this.ctx.currentTime;
     const key = `foley_${kind}`;
-    if (now - (this.last[key] || 0) < 0.09) return false;
+    const minCd = (kind === 'metalClank' || kind === 'foliageRustle' || kind === 'crystalChime') ? 1.4 : 0.65;
+    if (now - (this.last[key] || 0) < minCd) return false;
     this.last[key] = now;
     if (!VALID_FOLEY_KINDS.has(kind)) return false;
     const g = Math.max(0.15, Math.min(1.2, gain));
     if (kind === 'unitChatter' && this.voiceBus) {
       if (this.playSample('foley_radio', { out: this.voiceBus, gain: 0.42 * g, rate: 1.05 })) return true;
     }
-    const out = this.spatial(x, y, cam || this.lastCam);
+    const out = this.spatial(x, y, activeCam);
     switch (kind) {
       case 'foliageRustle':
         if (this.playSample('foley_leaf', { out, gain: 0.92 * g })) return true;
@@ -725,9 +741,8 @@ export class Sound {
         this.noise({ dur: 0.28, type: 'highpass', freq: 2600, gain: 0.14 * g, out });
         return true;
       case 'metalClank':
-        if (this.playSample('foley_metal', { out, gain: 0.90 * g })) return true;
-        this.tone({ freq: 420, slideTo: 240, dur: 0.09, type: 'square', gain: 0.09 * g, lp: 1800, out });
-        this.noise({ dur: 0.05, type: 'highpass', freq: 2800, gain: 0.11 * g, out });
+        if (this.playSample('foley_metal', { out, gain: 0.36 * g, lp: 2400 })) return true;
+        this.tone({ freq: 340, slideTo: 210, dur: 0.08, type: 'triangle', gain: 0.055 * g, lp: 1400, out });
         return true;
       case 'electricBuzz':
         if (this.playSample('foley_electric', { out, gain: 0.88 * g })) return true;

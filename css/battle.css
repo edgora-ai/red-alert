@@ -3264,23 +3264,45 @@ body.observing #arenaHud { top: 118px; }
   color: #f0f8ff; pointer-events: auto;
 }
 #arenaLiveCaption[hidden] { display: none; }
-#arenaLiveCaption.is-event {
-  background: linear-gradient(125deg, rgba(72, 46, 10, 0.94), rgba(28, 16, 10, 0.94));
+#arenaLiveCaption.is-event,
+#arenaLiveCaption.is-clash {
+  background: linear-gradient(125deg, rgba(64, 42, 10, 0.94), rgba(20, 18, 12, 0.94));
   border-color: rgba(255, 214, 88, 0.72); border-left-color: #ffd858;
   box-shadow: 0 12px 32px rgba(255, 196, 60, 0.24), 0 8px 24px rgba(0, 0, 0, 0.68);
 }
+#arenaLiveCaption.is-urgent {
+  background: linear-gradient(125deg, rgba(84, 18, 22, 0.95), rgba(26, 12, 16, 0.95));
+  border-color: rgba(255, 118, 92, 0.78); border-left-color: #ff5a3c;
+  box-shadow: 0 12px 34px rgba(255, 76, 48, 0.30), 0 8px 24px rgba(0, 0, 0, 0.72);
+}
 #arenaLiveCaption.is-jump { cursor: pointer; }
 #arenaLiveCaption.is-jump:hover { border-color: #ffffff; }
-.alc-badge {
-  flex: none; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 800;
-  background: rgba(255, 255, 255, 0.10); color: #ffffff;
+.alc-badge,
+.alc-tag {
+  flex: none; padding: 3px 9px; border-radius: 4px; font-size: 12px; font-weight: 800;
+  background: rgba(255, 255, 255, 0.11); color: #ffffff;
   border-left: 2px solid var(--seat-col, #5ceeff); white-space: nowrap;
+}
+.alc-tag {
+  background: linear-gradient(135deg, rgba(255, 196, 56, 0.28), rgba(255, 120, 42, 0.22));
+  border: 1px solid rgba(255, 214, 92, 0.56); color: #ffe998;
+}
+#arenaLiveCaption.is-urgent .alc-tag {
+  background: linear-gradient(135deg, rgba(255, 76, 48, 0.36), rgba(180, 26, 32, 0.30));
+  border-color: rgba(255, 134, 108, 0.68); color: #ffd4cc;
+}
+.alc-cam-sync {
+  flex: none; padding: 2px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 800;
+  background: rgba(34, 176, 220, 0.22); border: 1px solid rgba(94, 232, 255, 0.52);
+  color: #9bf6ff; white-space: nowrap;
 }
 .alc-text {
   font-size: 14.5px; font-weight: 700; line-height: 1.32; color: #f4fbff;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
 }
-#arenaLiveCaption.is-event .alc-text { color: #fff4c2; }
+#arenaLiveCaption.is-event .alc-text,
+#arenaLiveCaption.is-clash .alc-text { color: #fff4c2; }
+#arenaLiveCaption.is-urgent .alc-text { color: #ffe6df; }
 .alc-pin { color: #ffe066; font-weight: 900; }
 .alc-clock { flex: none; font-size: 11px; color: #8ec4e2; font-variant-numeric: tabular-nums; }
 

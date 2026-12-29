@@ -9,6 +9,7 @@ import { computeWorldHash } from '../src/sim/lockstep.js';
 import { sanitizeMutators } from '../src/sim/mutators.js';
 import { factionDoctrines, SUB_FACTIONS } from '../src/sim/doctrines.js';
 import { OBJECTIVE_REWARDS } from '../src/sim/battleObjectives.js';
+import { createBroadcastCasterState, evaluateBroadcastBeats } from '../src/sim/broadcastCaster.js';
 import { PAINTS } from '../src/sim/roster.js';
 import {
   getAgentCatalog,
@@ -477,6 +478,11 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       actionsSummary: cleanSummary,
       actionsSummaryZh: cleanSummaryZh || undefined,
       ...(extra?.kind ? { kind: extra.kind } : {}),
+      ...(extra?.caster ? { caster: true } : {}),
+      ...(extra?.tag ? { tag: extra.tag } : {}),
+      ...(extra?.tagZh ? { tagZh: extra.tagZh } : {}),
+      ...(Number.isFinite(extra?.priority) ? { priority: extra.priority } : {}),
+      ...(Number.isFinite(extra?.holdSec) ? { holdSec: extra.holdSec } : {}),
       ...(Number.isFinite(extra?.x) && Number.isFinite(extra?.y) ? { x: Math.round(extra.x * 10) / 10, y: Math.round(extra.y * 10) / 10 } : {}),
     };
     room.thoughts.push(entry);
@@ -487,103 +493,30 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
 
   function flushBattleHighlights(room) {
     const w = room.match.world;
-    const seen = room._seenCombatEvents;
     const nameOf = side => room.seatBySide.get(side)?.agentName || String(side || '').toUpperCase();
-    for (const ev of w.combatLog || []) {
-      if (!ev || seen.has(ev)) continue;
-      seen.add(ev);
-      if (ev.kind === 'flagshipKill') {
-        const killer = nameOf(ev.killerSide);
-        const victim = nameOf(ev.victimSide);
-        const uEn = String(ev.victimType || 'flagship').toUpperCase();
-        const uZh = UNITS[ev.victimType]?.name || ev.victimType || '旗舰';
-        const bounty = ev.bounty || 400;
-        recordThought(
-          room,
-          ev.killerSide,
-          `🏆 ${killer} destroyed ${victim}'s ${uEn} (+$${bounty} Bounty!)`,
-          '',
-          '',
-          `🏆 ${killer} 击毁 ${victim} 旗舰「${uZh}」（+$${bounty} 屠龙赏金！）`,
-          { kind: 'event', x: ev.x, y: ev.y },
-        );
-      } else if (ev.kind === 'lastStand') {
-        const who = nameOf(ev.side);
-        recordThought(
-          room,
-          ev.side,
-          `🔥 ${who} triggered LAST STAND OVERDRIVE!`,
-          '',
-          '',
-          `🔥 ${who} 主基地濒危触发「绝境背水一战」全面超频！`,
-          { kind: 'event', x: ev.x, y: ev.y },
-        );
-      } else if (ev.kind === 'objective' && ev.state === 'claimed') {
-        const who = nameOf(ev.side);
-        const rw = OBJECTIVE_REWARDS.find(r => r.id === ev.reward);
-        recordThought(
-          room,
-          ev.side,
-          `✦ ${who} captured Drop Zone (${rw?.nameEn || ev.reward})!`,
-          '',
-          '',
-          `✦ ${who} 夺取中场战略热点「${rw?.nameZh || ev.reward}」！`,
-          { kind: 'event', x: ev.x, y: ev.y },
-        );
-      } else if (ev.kind === 'killSpree') {
-        const who = nameOf(ev.side);
-        const uEn = String(ev.unitType || 'unit').toUpperCase();
-        const uZh = UNITS[ev.unitType]?.name || ev.unitType || '王牌';
-        const k = ev.kills || 5;
-        const badge = k >= 10 ? '👑' : '🔥';
-        recordThought(
-          room,
-          ev.side,
-          `${badge} ${who}'s ${uEn} is on a ${k}-KILL ${k >= 10 ? 'UNSTOPPABLE' : 'RAMPAGE'}!`,
-          '',
-          '',
-          `${badge} ${who} 的「${uZh}」达成 ${k} 连斩${k >= 10 ? '封神战神' : '大杀特杀'}！`,
-          { kind: 'event', x: ev.x, y: ev.y },
-        );
-      } else if (ev.kind === 'endgameSweep') {
-        const target = nameOf(ev.targetSide);
-        recordThought(
-          room,
-          ev.targetSide,
-          `📡 Endgame Satellite Sweep locked onto ${target}'s remaining forces!`,
-          '',
-          '',
-          `📡 终局决战雷达锁定 ${target} 残存目标，全图定位防拖延！`,
-          { kind: 'event', x: ev.x, y: ev.y },
-        );
-      } else if (ev.kind === 'superArming') {
-        const who = nameOf(ev.side);
-        const blds = w.buildingsOf(ev.side);
-        const silo = blds.find(b => b.type === 'super') || blds[0];
-        const sec = ev.readyInSec || 30;
-        recordThought(
-          room,
-          ev.side,
-          `☢ ${who} Superweapon armed (${sec}s)!`,
-          '',
-          '',
-          `☢ ${who} 超级武器上线充能，${sec} 秒后就绪！`,
-          { kind: 'event', x: silo?.x, y: silo?.y },
-        );
-      }
-    }
-    for (const side of w.eliminated || []) {
-      if (room._announcedElims.has(side)) continue;
-      room._announcedElims.add(side);
-      const who = nameOf(side);
+    room._casterState ??= createBroadcastCasterState();
+    const beats = evaluateBroadcastBeats(w, room._casterState, {
+      nameOf,
+      latestIntents: room._latestIntents,
+    });
+    for (const beat of beats) {
       recordThought(
         room,
-        side,
-        `💀 ${who} has been ELIMINATED!`,
+        beat.side,
+        beat.thought,
         '',
         '',
-        `💀 ${who} 全军覆没，退出混战！`,
-        { kind: 'event' },
+        beat.thoughtZh,
+        {
+          kind: beat.kind || 'event',
+          caster: !!beat.caster,
+          tag: beat.tag,
+          tagZh: beat.tagZh,
+          priority: beat.priority,
+          holdSec: beat.holdSec,
+          x: beat.x,
+          y: beat.y,
+        },
       );
     }
   }
@@ -859,8 +792,8 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
         ? { gameNo: Number(opts.series.gameNo) || 1, winsByTeam: { 1: 0, 2: 0, ...(opts.series.winsByTeam || {}) } }
         : { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } },
       _seriesCounted: false,
-      _seenCombatEvents: new WeakSet(),
-      _announcedElims: new Set(),
+      _casterState: createBroadcastCasterState(),
+      _latestIntents: new Map(),
       match: builtMatch,
       seatMeta,
       seatBySide: new Map(seatMeta.map(s => [s.side, s])),
@@ -1019,6 +952,11 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
 
     if (thought || thoughtZh || exec.summary) {
       const zhSummary = exec.appliedCommands.map(c => formatActionBrief(c, 'zh')).join('；');
+      const isIdle = /^Holding formation/i.test(thought || '');
+      if (!isIdle && (thought || thoughtZh)) {
+        room._latestIntents ??= new Map();
+        room._latestIntents.set(side, { thought, thoughtZh, tick });
+      }
       recordThought(room, side, thought, exec.summary, zhSummary, thoughtZh);
     }
 

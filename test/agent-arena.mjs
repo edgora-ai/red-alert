@@ -1788,3 +1788,115 @@ test('ARENA-23: Livestream Broadcast Mode, Auto-Next Map Rotation, Endgame Satel
     assert.ok(checked >= 3, `${label} inspected >= 3 physical PBR armor/metal materials`);
   }
 });
+
+test('ARENA-24: Vehicle-Lane Base Placement, Anti-Clack Audio Culling, Distinct 6-Map Biomes & Camera-Synced Pro Broadcast Caster', async () => {
+  const fs = await import('node:fs');
+  const { BIOMES } = await import('../src/data/biomePalettes.js');
+  const { makePinkNoiseBuffer, makeWhiteNoiseBuffer } = await import('../src/engine/audioMixer.js');
+  const { Sound } = await import('../src/audio/audio.js');
+  const { createBroadcastCasterState, evaluateBroadcastBeats } = await import('../src/sim/broadcastCaster.js');
+
+  // 1) Smart Vehicle-Lane Placement on tight urban map keeps driving aisles between War Factory and neighbors
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202924, map: 'urban', mode: GAME_MODES.classic, seats, fund: 15000, allowMultiHuman: true, spectate: true });
+  const w = m.world;
+  for (const bType of ['power', 'barracks', 'refinery', 'factory', 'radar', 'power']) {
+    w.sides.player.placing = bType;
+    assert.equal(w.cmdPlaceNearBase('player'), true, `cmdPlaceNearBase places ${bType} cleanly on urban`);
+  }
+  const pBlds = w.buildingsOf('player');
+  const fac = pBlds.find(b => b.type === 'factory');
+  assert.ok(fac, 'War Factory placed');
+  const touchingFac = pBlds.filter(other => {
+    if (other.id === fac.id) return false;
+    const gx = Math.max(0, Math.max(other.tx - (fac.tx + fac.w), fac.tx - (other.tx + other.w)));
+    const gy = Math.max(0, Math.max(other.ty - (fac.ty + fac.h), fac.ty - (other.ty + other.h)));
+    return Math.max(gx, gy) === 0;
+  });
+  assert.equal(touchingFac.length, 0, `War Factory must preserve >=1-tile vehicle egress lane on urban (found ${touchingFac.length} touching buildings)`);
+
+  // 2) Anti-Clack Audio: seamless loop buffer wrap + off-screen micro-event culling + zero 9200Hz harsh tick
+  const mockCtx = {
+    sampleRate: 44100,
+    currentTime: 10,
+    createBuffer: (_ch, len) => {
+      const data = new Float32Array(len);
+      return { length: len, getChannelData: () => data };
+    },
+  };
+  for (const buf of [makeWhiteNoiseBuffer(mockCtx, 0.5), makePinkNoiseBuffer(mockCtx, 0.5)]) {
+    const arr = buf.getChannelData(0);
+    assert.ok(Math.abs(arr[arr.length - 1] - arr[0]) < 0.08, 'Looping noise buffer ends seamlessly near start sample (zero click seam)');
+  }
+  const snd = new Sound();
+  snd.ctx = mockCtx;
+  const played = [];
+  snd.play = (e) => { played.push(e); };
+  snd.drain([
+    { type: 'hitMat', x: 88, y: 88, armor: 'heavy', mult: 0.4 }, // far off-screen from cam (20,20) -> MUST CULL
+    { type: 'shot', w: 'mg', x: 86, y: 86 },                     // far off-screen -> MUST CULL
+    { type: 'hitMat', x: 24, y: 22, armor: 'heavy', mult: 1.0 }, // near cam -> PLAY
+    { type: 'hitMat', x: 25, y: 22, armor: 'heavy', mult: 1.0 }, // same ms & bucket -> throttled by 240ms gap
+    { type: 'superLaunch', x: 88, y: 88, kind: 'nuke' },         // global epic event -> MUST PLAY even far away
+  ], { x: 20, y: 20, dist: 20 });
+  assert.equal(played.length, 2, 'Off-screen micro clatter culled & rapid hitMat throttled, while near hitMat & global superLaunch play');
+  assert.equal(played[0].type, 'hitMat');
+  assert.equal(played[1].type, 'superLaunch');
+  const synthSrc = fs.readFileSync('src/audio/audioSynth.js', 'utf8');
+  assert.equal(synthSrc.includes('freq: 9200'), false, 'Harsh 9200Hz 16th-note click noise removed from music sequencer');
+
+  // 3) Distinct 6-Map Visual Biome Identity (well-separated color palettes + shader map styles)
+  const mapKeys = ['standard', 'river', 'maze', 'plains', 'urban', 'arctic'];
+  for (let i = 0; i < mapKeys.length; i++) {
+    for (let j = i + 1; j < mapKeys.length; j++) {
+      const a = BIOMES[mapKeys[i]].grassTint;
+      const b = BIOMES[mapKeys[j]].grassTint;
+      const distRgb = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      assert.ok(distRgb >= 0.14, `Biomes ${mapKeys[i]} vs ${mapKeys[j]} must have distinct grassTint separation (got ${distRgb.toFixed(3)})`);
+    }
+  }
+  const terrSrc = fs.readFileSync('src/render/terrain.js', 'utf8');
+  assert.ok(terrSrc.includes('uMapStyle') && terrSrc.includes('inPlaza') && terrSrc.includes('drift'), 'terrain.js renders distinct asphalt/glacier/volcanic/steppe map visuals');
+
+  // 4) Camera-Synced Pro Esports Broadcast Caster (Skirmish, Base Raid, Clutch Reversal, Macro Intent)
+  const CJK = /[\u4e00-\u9fff]/;
+  const casterState = createBroadcastCasterState();
+  const names = { player: 'Blue-Aegis', enemy: 'Red-Iron' };
+  const nameOf = s => names[s] || s;
+
+  // 4a) Midfield Skirmish detection
+  const c1 = w.addUnit('player', 'cheetah', 46, 48);
+  const c2 = w.addUnit('player', 'cheetah', 47, 48);
+  const t1 = w.addUnit('enemy', 'tyrant', 50, 48);
+  const t2 = w.addUnit('enemy', 'tyrant', 51, 48);
+  c1.targetId = t1.id; c2.targetId = t2.id; t1.targetId = c1.id; t2.targetId = c2.id;
+  w.tickCount = 30 * 30;
+  const skBeats = evaluateBroadcastBeats(w, casterState, { nameOf });
+  assert.ok(skBeats.some(b => b.tag === 'SKIRMISH' && Number.isFinite(b.x) && b.holdSec >= 4.5), 'Caster detects midfield Skirmish with exact camera coords');
+  for (const b of skBeats) {
+    assert.equal(CJK.test(b.thought), false, `EN caster beat zero CJK: "${b.thought}"`);
+    assert.ok(b.thoughtZh && b.tagZh, 'ZH caster beat & tag populated');
+  }
+
+  // 4b) Base Raid detection
+  const eYard = w.buildingsOf('enemy').find(b => b.type === 'yard');
+  c1.targetId = c2.targetId = t1.targetId = t2.targetId = null;
+  w.addUnit('player', 'cheetah', eYard.x - 4, eYard.y);
+  w.addUnit('player', 'cheetah', eYard.x - 3, eYard.y + 1);
+  w.tickCount = 60 * 30;
+  const raidBeats = evaluateBroadcastBeats(w, casterState, { nameOf });
+  assert.ok(raidBeats.some(b => b.tag === 'BASE RAID' && Math.hypot(b.x - eYard.x, b.y - eYard.y) < 12), 'Caster detects Base Raid and locks onto defender HQ sector');
+
+  // 4c) Clutch Reversal detection (low-HP Titan wipes 2 attackers)
+  const titan = w.addUnit('player', 'titan', 48, 48);
+  titan.hp = Math.round(titan.maxHp * 0.30);
+  titan.targetId = t1.id;
+  w.stats.player.kills += 2;
+  w.tickCount = 90 * 30;
+  const revBeats = evaluateBroadcastBeats(w, casterState, { nameOf });
+  assert.ok(revBeats.some(b => b.tag === 'CLUTCH REVERSAL' && Math.hypot(b.x - 48, b.y - 48) < 4), 'Caster detects low-HP Clutch Reversal with exact hero coordinates');
+
+  // 4d) Director Camera Sync wiring in arenaController.js
+  const acSrc = fs.readFileSync('src/app/arenaController.js', 'utf8');
+  assert.ok(acSrc.includes('syncDirectorCameraToBeat') && acSrc.includes('alc-cam-sync'), 'arenaController locks Auto-Cam directly onto narrated caster beats');
+});
