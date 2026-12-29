@@ -1627,3 +1627,63 @@ test('ARENA-21: LLM build-item Forgiveness, Vanguard Shield & Aegis Buff, Ace Ki
   assert.ok(tops.swTimers >= 104, `swTimers (${tops.swTimers}) must clear below casterBar (10+86+8=104)`);
   assert.ok(tops.evaComms >= tops.swTimers + 96 + 8, `evaComms (${tops.evaComms}) must stack below swTimers`);
 });
+
+test('ARENA-22: HDR PostFX NaN/Inf Black-Box Guard, Explosion Atlas Clipping, #overlay > #arenaHud Z-Index, REST /wait, CamelCase Aliases & Aegis Balance', async () => {
+  const fs = await import('node:fs');
+  const { POSTFX_SHADERS } = await import('../src/engine/render3d/postfx.js');
+  const { normalizeAgentAction } = await import('../src/sim/agentProtocol.js');
+  const { SUB_FACTIONS, applySubFactionDoctrine } = await import('../src/sim/doctrines.js');
+
+  // 1) HDR PostFX finite sanitizer present across all 3 passes (blocks NaN/Inf Bloom black square)
+  for (const [name, src] of Object.entries(POSTFX_SHADERS)) {
+    assert.ok(src.includes('sanitizeHdr('), `PostFX ${name} shader must sanitize NaN/Inf HDR values`);
+  }
+  const partSrc = fs.readFileSync('src/engine/render3d/particles.js', 'utf8');
+  assert.ok(partSrc.includes("c.globalCompositeOperation = 'destination-in'"), 'explosionAtlas soft-feathers frame edges to eliminate square borders');
+
+  // 2) #overlay z-index strictly > #arenaHud z-index & arenaController hides #arenaHud when #overlay opens
+  const styleCss = fs.readFileSync('css/style.css', 'utf8');
+  const battleCss = fs.readFileSync('css/battle.css', 'utf8');
+  const overlayZ = Number(styleCss.match(/#overlay\s*\{[^}]*z-index:\s*(\d+)/)?.[1] || 0);
+  const arenaZ = Number(battleCss.match(/#arenaHud\s*\{[^}]*z-index:\s*(\d+)/)?.[1] || 0);
+  assert.ok(overlayZ > arenaZ && overlayZ >= 45, `#overlay z-index (${overlayZ}) must strictly exceed #arenaHud (${arenaZ})`);
+  const acSrc = fs.readFileSync('src/app/arenaController.js', 'utf8');
+  assert.ok(acSrc.includes('isDebriefOverlayOpen') && acSrc.includes('arenaDebriefRematch'), 'arenaController hides #arenaHud on debrief & injects Rematch controls');
+
+  // 3) Case-insensitive & camelCase command normalization (attackMove, superStrike, unitSkill, doctrineProtocol, etc.)
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202922, map: 'plains', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const w = m.world;
+  assert.equal(normalizeAgentAction(w, 'player', { type: 'attackMove', ids: 'combat', x: 50, y: 50 }).cmd?.type, 'attackmove');
+  assert.equal(normalizeAgentAction(w, 'player', { type: 'ATTACK_MOVE', ids: 'combat', x: 50, y: 50 }).cmd?.type, 'attackmove');
+  assert.equal(normalizeAgentAction(w, 'player', { type: 'superStrike', x: 50, y: 50 }).cmd?.type, 'superstrike');
+  assert.equal(normalizeAgentAction(w, 'player', { type: 'placenearbase' }).cmd?.type, 'placeNearBase');
+  assert.equal(normalizeAgentAction(w, 'player', { type: 'retreatrepair', ids: 'combat' }).cmd?.type, 'retreatRepair');
+  assert.equal(normalizeAgentAction(w, 'player', { type: 'doctrineprotocol', x: 20, y: 20 }).cmd?.type, 'doctrineProtocol');
+
+  // 4) Aegis Armored early balance parity (-15% armorMul, 2 bonus Cheetahs, EN zero CJK)
+  assert.equal(SUB_FACTIONS.aegis_armor.armorMul, 0.85);
+  assert.equal(SUB_FACTIONS.aegis_armor.bonusUnits.length, 2);
+  assert.equal(/[\u4e00-\u9fff]/.test(SUB_FACTIONS.aegis_armor.perkEn), false);
+  applySubFactionDoctrine(w, 'player', 'aegis_armor');
+  assert.ok(w.unitsOf('player').filter(u => u.type === 'cheetah').length >= 4, 'aegis_armor fields 2 bonus Cheetahs on top of base start');
+
+  // 5) REST POST /api/arena/matches/:id/wait works in stepMode & returns fresh observation
+  const srv = createAgentArenaServer({ port: 0, host: '127.0.0.1', silent: true });
+  const { port } = await srv.start();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const created = await (await fetch(`${base}/api/arena/matches`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset: 'agent_vs_agent', map: 'plains', stepMode: true, demoBots: true, autoStart: true }),
+    })).json();
+    const waited = await (await fetch(`${base}/api/arena/matches/${created.id}/wait`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ side: 'player', ticks: 45 }),
+    })).json();
+    assert.equal(waited.tick, 45, 'REST POST /wait advances stepMode match and returns fresh observation');
+    assert.equal(waited.side, 'player');
+  } finally {
+    await srv.close();
+  }
+});
