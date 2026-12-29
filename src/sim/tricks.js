@@ -12,6 +12,7 @@ import { clamp, dist } from './util.js';
 import { addSurge } from './rewards.js';
 import { unloadTransport, isNearLandShore } from './garrison.js';
 import { recordChronicle, recordUnitMemory } from './chronicle.js';
+import { isHeroUltUnit } from '../data/entityTraits.js';
 
 export const TRICK_RULES = {
   hijackHpRatio: 0.35,
@@ -310,21 +311,41 @@ export function updateTurretOvercharge(world) {
 export function computeAceBounty(victim) {
   if (!victim || victim.kind !== 'unit') return 0;
   if (victim.isBoss) return 750;
-  return (victim.level || 0) >= 2 ? 500 : 0;
+  if ((victim.level || 0) >= 2) return 500;
+  return isHeroUltUnit(victim) ? 400 : 0;
 }
 
 export function awardAceBounty(world, victim, killer) {
   if (!world || !victim || !killer || victim.kind !== 'unit') return 0;
   if (!world.hostile(killer.side, victim.side)) return 0;
   const isBoss = !!victim.isBoss;
+  const isFlagship = !isBoss && isHeroUltUnit(victim);
   const bounty = computeAceBounty(victim);
   if (bounty <= 0) return 0;
   world.credits[killer.side] = (world.credits[killer.side] || 0) + bounty;
   if (world.stats?.[killer.side]) world.stats[killer.side].mined += bounty;
-  addSurge(world, isBoss ? 30 : 18, victim.x, victim.y, killer.side);
+  addSurge(world, isBoss ? 30 : isFlagship ? 24 : 18, victim.x, victim.y, killer.side);
+  if (isFlagship && killer.kind === 'unit' && !killer.dead) {
+    world.addXp?.(killer, 160);
+  }
+  if (isBoss || isFlagship) {
+    world.recordCombatEvent?.({
+      kind: 'flagshipKill',
+      killerSide: killer.side,
+      victimSide: victim.side,
+      victimType: victim.type,
+      bounty,
+      x: Math.round(victim.x * 10) / 10,
+      y: Math.round(victim.y * 10) / 10,
+    });
+  }
 
   if (killer.side === world.humanSide) {
-    const label = isBoss ? `👑 斩首 Boss 赏金 +$${bounty}!` : `💰 猎杀敌方王牌 +$${bounty}!`;
+    const label = isBoss
+      ? `👑 斩首 Boss 赏金 +$${bounty}!`
+      : isFlagship
+        ? `🏆 屠龙赏金 +$${bounty}!`
+        : `💰 猎杀敌方王牌 +$${bounty}!`;
     world.fx.push({ type: 'text', text: label, color: '#ffe066', x: victim.x, y: victim.y - 1.25, ttl: 95, max: 95 });
     world.messages.push({ side: killer.side, text: `${label}（额外充能战术狂热）`, ttl: 150 });
     world.events.push({ type: 'aceBounty', amount: bounty, boss: isBoss, x: victim.x, y: victim.y });

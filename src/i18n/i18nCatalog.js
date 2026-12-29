@@ -662,6 +662,10 @@ export function translateZhToEn(text) {
   }
   const mLastStandFx = text.match(/^🔥 背水一战! \+\$(\d+)$/);
   if (mLastStandFx) return `🔥 LAST STAND! +$${mLastStandFx[1]}`;
+  const mFlagshipBounty = text.match(/^🏆 屠龙赏金 \+\$(\d+)!$/);
+  if (mFlagshipBounty) return `🏆 FLAGSHIP SLAYER +$${mFlagshipBounty[1]}!`;
+  const mFlagshipMsg = text.match(/^🏆 屠龙赏金 \+\$(\d+)!（额外充能战术狂热）$/);
+  if (mFlagshipMsg) return `🏆 Flagship Slayer Bounty +$${mFlagshipMsg[1]}! (+Tactical Surge)`;
   const mLastStandSub = text.match(/^基地濒危激发终极斗志：全军与防御塔 10 秒超频过载 · 急救 \+25% · 紧急军费 \+\$(\d+)$/);
   if (mLastStandSub) return `Yard critical! All units & turrets overcharged 10s · +25% Heal · +$${mLastStandSub[1]} war chest`;
   const mChainFx = text.match(/^🔥 连环殉爆 ×(\d+)!$/);

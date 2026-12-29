@@ -252,6 +252,10 @@ export class World {
         this.events.push({ type: 'bossAlert', unitType: type, side, x, y });
       }
     }
+    if (this.aceMania && u.weapon && !def.harvester && !def.deploys && (u.level || 0) === 0) {
+      const mul = this.xpBonusMul?.[side] || 1;
+      this.addXp(u, Math.ceil(VET.thresholds[0] / mul));
+    }
     return u;
   }
 

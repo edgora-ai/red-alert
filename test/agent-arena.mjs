@@ -1171,3 +1171,79 @@ test('ARENA-15: Last-Stand Overdrive, Storm Front Mutator, Weather/LastStand Tel
     assert.equal(CJK.test(translateZhToEn(zh)), false, `EN translation must contain zero CJK for "${zh}"`);
   }
 });
+
+test('ARENA-16: Ace Mania Mutator, Flagship Slayer Bounty & Telemetry, Engineer Landmark Capture & Rematch Series Scoreboard', async () => {
+  const { createArenaManager, decideDemoBotActions } = await import('../scripts/arena-core.mjs');
+  const { computeAceBounty, awardAceBounty } = await import('../src/sim/tricks.js');
+  const { translateZhToEn } = await import('../src/i18n/i18nCatalog.js');
+
+  // 1) ace_mania mutator starts all combat units at Lv1 Veteran, promotes new builds, and doubles XP gain
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202916, map: 'plains', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true, mutators: ['ace_mania'] });
+  const w = m.world;
+  const startTanks = w.unitsOf('player').filter(u => u.weapon);
+  assert.ok(startTanks.length >= 2 && startTanks.every(u => u.level >= 1), 'ace_mania starts all combat units at >= Lv1 Veteran');
+  assert.equal(w.xpBonusMul.player, 2, 'ace_mania doubles XP gain');
+  const newPrism = w.addUnit('player', 'prism', 22, 22);
+  assert.equal(newPrism.level, 1, 'newly built combat units spawn at Lv1 Veteran under ace_mania');
+  w.addXp(newPrism, 220); // doubled -> +440 XP => total >= 680 => Lv2 Elite Ace!
+  assert.equal(newPrism.level, 2, 'ace_mania 2× XP promotes unit to Lv2 Elite Ace rapidly');
+
+  // 2) Flagship / Hero Slayer Bounty ($400 + +160 XP + flagshipKill combatLog + obs.visibleEnemies bounty)
+  const foeGunship = w.addUnit('enemy', 'gunship', 25, 22);
+  assert.equal(computeAceBounty(foeGunship), 400, 'Apex Flagship carries $400 Flagship Slayer Bounty');
+  const obsEnemy = observeWorldForSide(w, 'player');
+  const gsVis = obsEnemy.visibleEnemies.units.find(u => u.id === foeGunship.id);
+  assert.equal(gsVis?.bounty, 400, 'Visible enemy Flagship exposes bounty=400 in Agent observation');
+
+  const slayer = w.addUnit('player', 'cheetah', 24, 22);
+  const slayerXp0 = slayer.xp;
+  const cred0 = w.credits.player;
+  const paid = awardAceBounty(w, foeGunship, slayer);
+  assert.equal(paid, 400);
+  assert.equal(w.credits.player, cred0 + 400, 'Slaying enemy Flagship pays $400 bounty');
+  assert.ok(slayer.xp > slayerXp0, 'Slaying enemy Flagship awards bonus killer XP');
+  const obsKill = observeWorldForSide(w, 'player');
+  assert.ok(obsKill.recentEvents.some(ev => ev.kind === 'flagshipKill' && ev.victimType === 'gunship'), 'flagshipKill logged in recentEvents');
+
+  // 3) Strategic Demo Bot: trains Engineer for neutral landmarks & captures with idle Engineer
+  const fakeObsEng = {
+    ...obsKill,
+    myBuildings: [
+      { id: 1, type: 'yard', hp: 1500, maxHp: 1500, x: 12, y: 12, queue: [] },
+      { id: 2, type: 'barracks', hp: 800, maxHp: 800, x: 15, y: 12, queue: [] },
+    ],
+    myUnits: [{ id: 99, type: 'engineer', hp: 120, maxHp: 120, x: 16, y: 12, idle: true }],
+    landmarks: [{ id: 500, type: 'derrick', x: 30, y: 30, owner: 'neutral', capturable: true }],
+  };
+  const planCap = decideDemoBotActions(fakeObsEng, {});
+  assert.ok(
+    planCap.actions.some(a => a.type === 'capture' && a.targetId === 500 && a.ids?.includes(99)),
+    'Demo Bot dispatches idle Engineer to capture neutral Oil Derrick',
+  );
+
+  // 4) Arena Rematch Series Scoreboard increments Game No & preserves Team wins across Rematches
+  const mgr = createArenaManager();
+  try {
+    const r1 = mgr.createMatchRoom({
+      preset: 'agent_vs_agent', map: 'standard', modeKey: 'classic', stepMode: true, demoBots: true,
+    });
+    assert.deepEqual(mgr.serializeMatchSummary(r1).series, { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } });
+    // Force Red resign -> Team 1 (Blue) wins Game 1
+    mgr.controlMatch(r1.id, { action: 'resign', side: 'enemy' });
+    const s1 = mgr.serializeMatchSummary(r1);
+    assert.equal(s1.winner, 'player');
+    const r2 = mgr.controlMatch(r1.id, { action: 'rematch', swapFactions: true });
+    assert.equal(r2.series.gameNo, 2, 'Rematch advances series to Game 2');
+    assert.equal(r2.series.winsByTeam[1], 1, 'Rematch preserves Team 1 win from Game 1');
+    assert.equal(r2.series.winsByTeam[2], 0);
+  } finally {
+    mgr.destroyAll();
+  }
+
+  // 5) EN zero-CJK parity check for Flagship Slayer Bounty strings
+  const CJK = /[\u4e00-\u9fff]/;
+  for (const zh of ['🏆 屠龙赏金 +$400!', '🏆 屠龙赏金 +$400!（额外充能战术狂热）']) {
+    assert.equal(CJK.test(translateZhToEn(zh)), false, `EN translation zero CJK for "${zh}"`);
+  }
+});

@@ -56,6 +56,7 @@ export function createArenaController(app) {
   let effectiveSpeed = 1;
   let serverStatus = 'waiting';
   let seatMeta = [];
+  let seriesInfo = null;
   let thoughts = [];
   let collapsed = false;
   let lastSeatRenderTick = -999;
@@ -271,13 +272,30 @@ export function createArenaController(app) {
         topAceHtml = `<div class="arena-mvp">🏆 ${en ? `MVP: ${best.side.toUpperCase()} ${uName} · ${best.kills} kills` : `MVP 王牌：${best.side === 'player' ? '蓝军' : '红军'} ${uName} · ${best.kills} 杀`}</div>`;
       }
     }
-    const objTag = w.activeObjective
-      ? (en ? ` · ✦ ${w.activeObjective.contested ? 'CONTESTED' : 'DROP ZONE'}` : ` · ✦ ${w.activeObjective.contested ? '激战争夺中' : w.activeObjective.rewardZh}`)
+    const objBtnHtml = w.activeObjective
+      ? ` <button type="button" class="apb-obj" title="${esc(en ? 'Jump camera to active Drop Zone' : '点击跳转镜头至战略空投热点')}">✦ ${esc(en ? (w.activeObjective.contested ? 'CONTESTED' : 'DROP ZONE') : (w.activeObjective.contested ? '激战争夺中' : w.activeObjective.rewardZh))}</button>`
+      : '';
+    const ser = seriesInfo;
+    const t1W = ser?.winsByTeam?.[1] || 0;
+    const t2W = ser?.winsByTeam?.[2] || 0;
+    const seriesHtml = ser && (ser.gameNo > 1 || (t1W + t2W) > 0)
+      ? `<div class="arena-series">${en ? `🏆 Series Game ${ser.gameNo} · T1 ${t1W} : ${t2W} T2` : `🏆 系列赛 第 ${ser.gameNo} 局 · 1队 ${t1W} : ${t2W} 2队`}</div>`
       : '';
     powerBarEl.hidden = false;
-    powerBarEl.innerHTML = `<div class="apb-meta"><span>${lPct}%</span><span>⚔ ${lk} : ${rk}${esc(objTag)}</span><span>${rPct}%</span></div>`
+    powerBarEl.innerHTML = seriesHtml
+      + `<div class="apb-meta"><span>${lPct}%</span><span>⚔ ${lk} : ${rk}${objBtnHtml}</span><span>${rPct}%</span></div>`
       + `<div class="apb-track"><i style="width:${lPct}%;background:${lCol}"></i><i style="width:${rPct}%;background:${rCol}"></i></div>`
       + topAceHtml;
+    const objJumpBtn = powerBarEl.querySelector('.apb-obj');
+    if (objJumpBtn && w.activeObjective) {
+      objJumpBtn.onclick = () => {
+        if (app.camera && w.activeObjective) {
+          app.camera.x = w.activeObjective.x;
+          app.camera.y = w.activeObjective.y;
+          autoCamCooldownSec = autoCam ? 4.5 : 0;
+        }
+      };
+    }
   }
 
   function focusSideCamera(side) {
@@ -468,6 +486,7 @@ export function createArenaController(app) {
     effectiveSpeed = Number(sync.effectiveSpeed) || serverSpeed;
     serverStatus = sync.status || 'running';
     seatMeta = sync.seats || [];
+    seriesInfo = sync.series || null;
     thoughts = [...(sync.thoughts || [])].slice(-60);
 
     app.lockstep?.destroy?.();
@@ -533,6 +552,7 @@ export function createArenaController(app) {
       effectiveSpeed = Number(bundle.speed);
     }
     if (bundle.status) serverStatus = bundle.status;
+    if (bundle.series) seriesInfo = bundle.series;
     if (Array.isArray(bundle.seats)) {
       for (const upd of bundle.seats) {
         const existing = seatMeta.find(s => s.side === upd.side);
@@ -651,6 +671,7 @@ export function createArenaController(app) {
     serverHashAtTick.clear();
     thoughts = [];
     seatMeta = [];
+    seriesInfo = null;
     game.isArena = false;
     if (hudEl) hudEl.hidden = true;
   }

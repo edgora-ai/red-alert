@@ -21,6 +21,7 @@ import {
 import { getObserverVisionGrid, isStealthDetectedBySide } from './visibility.js';
 import { factionPowers, canCastPower } from './powers.js';
 import { SUB_FACTIONS, getDoctrineProtocol } from './doctrines.js';
+import { computeAceBounty } from './tricks.js';
 import {
   isCommandHub,
   isHarvester,
@@ -393,6 +394,7 @@ export function observeWorldForSide(world, side, opts = {}) {
           stealth: !!def?.stealth || undefined,
           harvester: isHarvester(e),
           vet: e.level || 0,
+          bounty: computeAceBounty(e) || undefined,
           ironCurtainSec: e.ironCurtain > 0 ? round1(e.ironCurtain / TICK_RATE) : undefined,
           stunSec: e.stun > 0 ? round1(e.stun / TICK_RATE) : undefined,
         });
@@ -491,7 +493,7 @@ export function observeWorldForSide(world, side, opts = {}) {
   const recentEvents = [];
   for (const ev of (world.combatLog || []).slice(-24)) {
     const involvesMe = ev.killerSide === side || ev.victimSide === side || ev.side === side;
-    let visible = useFull || involvesMe || ev.kind === 'superArming' || ev.kind === 'objective' || ev.kind === 'lastStand';
+    let visible = useFull || involvesMe || ev.kind === 'superArming' || ev.kind === 'objective' || ev.kind === 'lastStand' || ev.kind === 'flagshipKill';
     if (!visible && Number.isFinite(ev.x) && Number.isFinite(ev.y)) {
       const tx = Math.floor(ev.x), ty = Math.floor(ev.y);
       visible = world.inBounds(tx, ty) && visionGrid[world.idx(tx, ty)] >= 2;
@@ -514,7 +516,9 @@ export function observeWorldForSide(world, side, opts = {}) {
             ? { state: ev.state, side: ev.side || undefined, reward: ev.reward, pos: [ev.x, ev.y] }
             : ev.kind === 'lastStand'
               ? { side: ev.side, pos: [ev.x, ev.y] }
-              : {
+              : ev.kind === 'flagshipKill'
+                ? { killerSide: ev.killerSide, victimSide: ev.victimSide, victimType: ev.victimType, bounty: ev.bounty, pos: [ev.x, ev.y] }
+                : {
             side: ev.side,
             power: ev.power,
             pos: [ev.x, ev.y],

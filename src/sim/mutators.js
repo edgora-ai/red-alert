@@ -98,6 +98,14 @@ export const SKIRMISH_MUTATORS = [
     descZh: '任意地图每 50 秒交替爆发离子风暴（能量火力 +15% + 雷暴充能）与极地暴风雪（视野 -2 格）！',
     descEn: 'Alternating Ion Storms (+15% energy DMG) & Polar Blizzards (-2 vision) strike any map every 50s!',
   },
+  {
+    id: 'ace_mania',
+    icon: '★',
+    nameZh: '王牌狂潮',
+    nameEn: 'Ace Mania ×2 XP',
+    descZh: '所有战斗单位出厂直晋 ★Lv1 老兵且经验获取 ×2，极速蜕变为脱战自修的金色 ★Lv3 精英王牌！',
+    descEn: 'All combat units spawn at ★Lv1 Veteran with 2× XP gain — rapid Lv3 Ace promotions & auto-repair!',
+  },
 ];
 
 export const MUTATOR_MAP = Object.fromEntries(SKIRMISH_MUTATORS.map(m => [m.id, m]));
@@ -223,6 +231,18 @@ export function applySkirmishMutators(world, ids) {
       }
     } else if (id === 'storm_front') {
       world.stormFront = true;
+    } else if (id === 'ace_mania') {
+      world.aceMania = true;
+      world.xpBonusMul ??= {};
+      for (const side of world.sideIds) {
+        world.xpBonusMul[side] = +((world.xpBonusMul[side] || 1) * 2).toFixed(3);
+      }
+      for (const u of world.entities.values()) {
+        if (!u.dead && u.kind === 'unit' && u.weapon && (u.level || 0) === 0) {
+          const mul = world.xpBonusMul[u.side] || 1;
+          world.addXp(u, Math.ceil(240 / mul));
+        }
+      }
     }
   }
   return active;
