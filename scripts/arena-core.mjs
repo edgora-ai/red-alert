@@ -201,7 +201,7 @@ export function decideDemoBotActions(obs, mem = {}) {
       const nearFoe = allFoes
         .slice()
         .sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0];
-      const maxR = (u.type === 'titan' || u.type === 'carrier') ? 10.5 : (u.type === 'kirov' ? 6.5 : 5.2);
+      const maxR = (u.type === 'titan' || u.type === 'carrier' || u.type === 'gunship') ? 10.0 : (u.type === 'kirov' ? 6.5 : 5.2);
       if (nearFoe && Math.hypot(nearFoe.x - u.x, nearFoe.y - u.y) <= maxR) {
         actions.push({ type: 'unitSkill', ids: [u.id], x: nearFoe.x, y: nearFoe.y });
         reasons.push(`Unleashing ${u.type.toUpperCase()} ultimate!`);

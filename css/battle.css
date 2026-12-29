@@ -3133,6 +3133,19 @@ body.observing #arenaHud { top: 118px; }
 }
 .arena-mut-pill:hover { border-color: #79f2ff; color: #fff; }
 .arena-mut-pill.on { background: rgba(24, 96, 126, 0.92); border-color: #6df6ff; color: #fff; box-shadow: 0 0 8px rgba(96, 238, 255, 0.28); }
+.arena-chaos-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 2px 0 10px; }
+.arena-chaos-btn {
+  padding: 7px 10px; border-radius: 7px; font-size: 12px; font-weight: 800; cursor: pointer;
+  background: linear-gradient(135deg, rgba(18, 66, 98, 0.92), rgba(48, 36, 96, 0.92));
+  border: 1px solid rgba(114, 224, 255, 0.45); color: #e8f8ff; letter-spacing: .2px;
+  transition: transform .12s ease, border-color .15s ease, box-shadow .15s ease;
+}
+.arena-chaos-btn.play {
+  background: linear-gradient(135deg, rgba(102, 68, 18, 0.92), rgba(140, 48, 28, 0.92));
+  border-color: rgba(255, 206, 96, 0.55); color: #fff6dc;
+}
+.arena-chaos-btn:hover { transform: translateY(-1px); border-color: #9bf4ff; box-shadow: 0 4px 12px rgba(80, 220, 255, 0.25); }
+.arena-chaos-btn.play:hover { border-color: #ffe28a; box-shadow: 0 4px 12px rgba(255, 196, 78, 0.28); }
 .arena-hud-seats {
   display: flex; flex-wrap: wrap; gap: 5px; padding: 6px 8px;
   border-bottom: 1px solid rgba(84, 145, 185, 0.2);

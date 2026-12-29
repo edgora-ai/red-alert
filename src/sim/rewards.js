@@ -1,7 +1,7 @@
 // PR #15 玩法正反馈、连杀悬赏、战术狂热爆发（Surge）与战中战术三选一系统
 // 纯模拟层：零 DOM、严格确定性（无 Math.random），支持全模式与战役剧本接入
 
-import { HERO_SKILLS, TICK_RATE, UNITS } from '../config.js';
+import { BUILDINGS, HERO_SKILLS, T, TICK_RATE, UNITS } from '../config.js';
 import { nearestOpen } from './pathfind.js';
 import { recordDoctrineChoice } from './campaignCarry.js';
 
@@ -45,6 +45,52 @@ export const DEFAULT_TACTICAL_CHOICES = [
     tone: 'amber',
   },
 ];
+
+export const CLIMAX_TACTICAL_CHOICES = [
+  {
+    id: 'fortress_drop',
+    tag: '铁壁堡垒',
+    name: '防线空投 + 40% 抢修',
+    desc: '基地前沿落成 2 座阵营防御塔（附应急供电防断电），并抢修全基地建筑 40% 耐久',
+    tone: 'cyan',
+  },
+  {
+    id: 'spec_ops_drop',
+    tag: '特种奇袭',
+    name: '奇袭精锐 + 全图透视',
+    desc: '前线空降 4 名老兵特种奇袭编队（幻影+狙击 / 磁暴+机械蛛），并展开 15 秒全图雷达透视',
+    tone: 'gold',
+  },
+  DEFAULT_TACTICAL_CHOICES[2],
+];
+
+function canDropFootprint(world, def, tx, ty) {
+  for (let dy = 0; dy < def.h; dy++) {
+    for (let dx = 0; dx < def.w; dx++) {
+      const x = tx + dx, y = ty + dy;
+      if (!world.inBounds(x, y)) return false;
+      const idx = world.idx(x, y);
+      if (world.tiles[idx] !== T.GRASS || world.ore[idx] > 0 || world.bgrid[idx] !== -1) return false;
+    }
+  }
+  return world.unitsInFootprint(tx, ty, def.w, def.h).length === 0;
+}
+
+function dropBuildingNear(world, side, type, cx, cy, maxR = 14) {
+  const def = BUILDINGS[type];
+  if (!def) return null;
+  const bx = Math.round(cx - def.w / 2), by = Math.round(cy - def.h / 2);
+  for (let r = 0; r <= maxR; r++) {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const tx = bx + dx, ty = by + dy;
+        if (canDropFootprint(world, def, tx, ty)) return world.addBuilding(side, type, tx, ty);
+      }
+    }
+  }
+  return null;
+}
 
 function frontlineAnchor(world, side) {
   const foes = world.opponents(side);
@@ -178,7 +224,7 @@ export function onRewardKill(world, victim, killer) {
           world,
           ms === 10 ? '✦ 战功卓著 · 空投战术抉择' : '✦ 统帅嘉奖 · 终局突破抉择',
           `已达成 ${ms} 次击毁！从以下三项即时增援中任选其一扭转战局`,
-          null,
+          ms === 25 ? CLIMAX_TACTICAL_CHOICES : null,
           side,
         );
         break;
@@ -299,6 +345,48 @@ export function pickTacticalChoice(world, side, choiceId) {
     if (isLocal) {
       world.fx.push({ type: 'text', text: '冷却 -60% · 三军授勋！', color: '#ffbe4d', x: anchor.x, y: anchor.y - 0.8, ttl: 80, max: 80 });
       world.events.push({ type: 'techDone' });
+    }
+  } else if (choiceId === 'fortress_drop') {
+    const yard = world.buildingsOf(side).find(b => b.type === 'yard') || world.buildingsOf(side)[0];
+    const bx = yard ? yard.x : anchor.x;
+    const by = yard ? yard.y : anchor.y;
+    const t2 = faction === 'enemy' ? 'tesla' : 'railgun';
+    const b1 = dropBuildingNear(world, side, 'laser', bx + 3, by - 3, 14);
+    const b2 = dropBuildingNear(world, side, t2, bx + 5, by + 1, 14);
+    const pwr = world.power?.[side];
+    if (pwr && (pwr.supply - pwr.demand) < 90) {
+      const bp = dropBuildingNear(world, side, 'power', bx - 4, by + 3, 14);
+      if (bp) bp.buildAnim = bp.maxBuildAnim = 24;
+    }
+    for (const b of [b1, b2]) {
+      if (b) {
+        b.buildAnim = b.maxBuildAnim = 24;
+        world.fx.push({ type: 'buildUnfold', x: b.x, y: b.y, w: b.w, h: b.h, side, ttl: 24, max: 24 });
+      }
+    }
+    for (const b of world.buildingsOf(side)) {
+      b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.40);
+    }
+    if (isLocal) {
+      world.events.push({ type: 'place', x: bx, y: by });
+      world.fx.push({ type: 'text', text: '🛡 铁壁防线落成 · 全基地抢修 +40%!', color: '#6df2ff', x: bx, y: by - 0.9, ttl: 85, max: 85 });
+    }
+  } else if (choiceId === 'spec_ops_drop') {
+    const squad = faction === 'enemy'
+      ? [['tesla_trooper', 260], ['tesla_trooper', 260], ['terror_drone', 260], ['terror_drone', 260]]
+      : [['mirage', 260], ['mirage', 260], ['sniper', 260], ['sniper', 260]];
+    const offsets = [[-1.8, -1.2], [1.8, -1.2], [-1.8, 1.4], [1.8, 1.4]];
+    for (let i = 0; i < squad.length; i++) {
+      dropVeteranUnit(world, side, squad[i][0], anchor.x + offsets[i][0], anchor.y + offsets[i][1], squad[i][1]);
+    }
+    const revealDur = 15 * TICK_RATE;
+    if (Array.isArray(world.scans)) {
+      world.scans.push({ side, x: world.w / 2, y: world.h / 2, r: Math.hypot(world.w, world.h), ttl: revealDur, max: revealDur });
+    }
+    if (isLocal) {
+      world.events.push({ type: 'podLand', x: anchor.x, y: anchor.y });
+      world.events.push({ type: 'scan', x: anchor.x, y: anchor.y });
+      world.fx.push({ type: 'text', text: '⚡ 特种奇袭抵达 · 15s 全图透视!', color: '#ffd858', x: anchor.x, y: anchor.y - 0.9, ttl: 85, max: 85 });
     }
   }
 

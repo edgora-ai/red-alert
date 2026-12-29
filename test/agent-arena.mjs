@@ -871,3 +871,95 @@ test('ARENA-12: Dynamic Drop-Zone Objectives, Combined-Arms Synergy, Hero skillR
   assert.ok(mmSrc.includes('SIDE_COLORS[w.paint(ob.capturingSide)]'), 'minimap Drop Zone uses SIDE_COLORS');
   assert.equal(/\bPAINTS\[/.test(mmSrc), false, 'minimap must not reference unimported PAINTS');
 });
+
+test('ARENA-13: Gunship [W] Plasma Broadside ultimate, 25-kill Climax Milestones, Hover/Selection Perks & EN purity', async () => {
+  const { HERO_SKILLS } = await import('../src/config.js');
+  const { isHeroUltUnit } = await import('../src/data/entityTraits.js');
+  const { castHeroSkill } = await import('../src/sim/powers.js');
+  const { CLIMAX_TACTICAL_CHOICES, offerTacticalChoice, pickTacticalChoice } = await import('../src/sim/rewards.js');
+  const { buildHoverCardData, collectSelectionStatusBadges } = await import('../src/ui/hudSelectors.js');
+  const { EN_HERO_SKILLS, EN_SURVIVAL_PERKS, translateZhToEn } = await import('../src/i18n/i18nCatalog.js');
+  const { decideDemoBotActions } = await import('../scripts/arena-core.mjs');
+
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202913, map: 'plains', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const w = m.world;
+
+  // 1) Gunship [W] Plasma Broadside ultimate + Demo Bot + capability integration
+  assert.ok(HERO_SKILLS.gunship && HERO_SKILLS.gunship.id === 'plasmaburst');
+  const gs = w.addUnit('player', 'gunship', 32, 32);
+  assert.equal(isHeroUltUnit(gs), true, 'gunship must automatically register as hero_ult unit');
+  gs.shield = 20;
+  const t1 = w.addUnit('enemy', 'tyrant', 38, 32);
+  const t2 = w.addUnit('enemy', 'tyrant', 39, 33);
+  const hpBefore = t1.hp + t2.hp;
+  const obsPre = observeWorldForSide(w, 'player');
+  const gsObs = obsPre.myUnits.find(u => u.id === gs.id);
+  assert.equal(gsObs?.skillReady, true, 'gunship exposes skillReady=true in Agent observation');
+
+  // Verify Demo Bot automatically queues unitSkill for ready gunship with enemy in range
+  const botPlan = decideDemoBotActions(obsPre, {});
+  assert.ok(
+    botPlan.actions.some(a => a.type === 'unitSkill' && a.ids?.includes(gs.id)),
+    'Demo Bot casts gunship [W] Plasma Broadside when hostiles are in range',
+  );
+
+  // Execute castHeroSkill -> deals AoE plasma damage, restores shield to 100%, sets cooldown
+  const ok = castHeroSkill(w, 'player', [gs.id], t1.x, t1.y);
+  assert.equal(ok, true, 'castHeroSkill succeeds for gunship');
+  assert.ok(gs.skillCd > 0, 'gunship skill enters cooldown');
+  assert.equal(gs.shield, gs.maxShield, 'gunship Plasma Broadside restores deflector shield to 100%');
+  assert.ok((t1.hp + t2.hp) < hpBefore - 200, 'gunship 5-salvo Plasma Broadside deals substantial AoE damage');
+
+  // 2) 25-kill Climax Tactical Choices: fortress_drop & spec_ops_drop
+  const m2 = createMatch({ seed: 202914, map: 'plains', mode: GAME_MODES.classic });
+  const w2 = m2.world;
+  const yard = w2.buildingsOf('player').find(b => b.type === 'yard');
+  yard.hp = yard.maxHp * 0.4;
+  const bldBefore = w2.buildingsOf('player').length;
+  offerTacticalChoice(w2, 'climax', 'sub', CLIMAX_TACTICAL_CHOICES, 'player');
+  assert.equal(pickTacticalChoice(w2, 'player', 'fortress_drop'), true);
+  assert.ok(w2.buildingsOf('player').length >= bldBefore + 2, 'fortress_drop deploys 2 defense turrets near base');
+  assert.ok(yard.hp >= yard.maxHp * 0.78, 'fortress_drop repairs structures by +40%');
+
+  const uBefore = w2.unitsOf('player').length;
+  const scansBefore = w2.scans.length;
+  offerTacticalChoice(w2, 'climax2', 'sub', CLIMAX_TACTICAL_CHOICES, 'player');
+  assert.equal(pickTacticalChoice(w2, 'player', 'spec_ops_drop'), true);
+  assert.equal(w2.unitsOf('player').length, uBefore + 4, 'spec_ops_drop deploys 4 veteran spec-ops units');
+  assert.ok(w2.scans.length > scansBefore, 'spec_ops_drop launches 15s full-map radar reveal');
+
+  // 3) Hover Card & Selection Badges surface Combined-Arms & Ace Auto-Repair (EN zero CJK)
+  const tank = w2.addUnit('player', 'cheetah', 44, 44);
+  const inf = w2.addUnit('player', 'rifle', 45.5, 44);
+  w2.addXp(tank, 700); // promote to Lv2 Ace (VET.thresholds[1] === 640)
+  m2.tick(); // rebuild spatial index
+  const hcEn = buildHoverCardData(w2, tank, true);
+  const badgesEn = collectSelectionStatusBadges(w2, tank, true);
+  const badgesInfEn = collectSelectionStatusBadges(w2, inf, true);
+  assert.ok(hcEn.tags.some(t => t.text.includes('Combined Arms')), 'hover card displays Combined Arms tag');
+  assert.ok(hcEn.tags.some(t => t.text.includes('Ace Auto-Repair')), 'hover card displays Ace Auto-Repair tag');
+  assert.ok(badgesEn.some(b => b.text.includes('Combined Arms (-10% DMG)')), 'vehicle badge shows -10% DMG');
+  assert.ok(badgesInfEn.some(b => b.text.includes('Combined Arms (+12% DMG)')), 'infantry badge shows +12% DMG');
+
+  // 4) EN zero-CJK parity check across all new strings
+  const CJK = /[\u4e00-\u9fff]/;
+  const enChecks = [
+    ...hcEn.tags.map(t => t.text),
+    ...badgesEn.map(b => b.text),
+    ...badgesInfEn.map(b => b.text),
+    EN_HERO_SKILLS.gunship.name,
+    EN_HERO_SKILLS.gunship.desc,
+    EN_SURVIVAL_PERKS.fortress_drop.name,
+    EN_SURVIVAL_PERKS.fortress_drop.desc,
+    EN_SURVIVAL_PERKS.spec_ops_drop.name,
+    EN_SURVIVAL_PERKS.spec_ops_drop.desc,
+    translateZhToEn('⚡ 等离子裂空齐射 ×5！'),
+    translateZhToEn('浮空炮艇 10 格内无敌方目标'),
+    translateZhToEn('🛡 铁壁防线落成 · 全基地抢修 +40%!'),
+    translateZhToEn('⚡ 特种奇袭抵达 · 15s 全图透视!'),
+  ];
+  for (const s of enChecks) {
+    assert.equal(CJK.test(s), false, `EN string must contain zero CJK characters: "${s}"`);
+  }
+});

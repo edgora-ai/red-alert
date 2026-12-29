@@ -44,6 +44,8 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
   const speedSel = document.getElementById('arenaSpeedSel');
   const demoBotsChk = document.getElementById('arenaDemoBotsChk');
   const mutatorsEl = document.getElementById('arenaMutators');
+  const chaosWatchBtn = document.getElementById('arenaChaosWatchBtn');
+  const chaosPlayBtn = document.getElementById('arenaChaosPlayBtn');
   const refreshBtn = document.getElementById('arenaRefreshBtn');
   const listEl = document.getElementById('arenaMatchesList');
   const msgEl = document.getElementById('arenaMsg');
@@ -308,6 +310,26 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
   for (const btn of dialog?.querySelectorAll('.arena-preset[data-arena-preset]') || []) {
     btn.onclick = () => handleCreatePreset(btn.dataset.arenaPreset);
   }
+
+  async function handleSurpriseChaos(preset) {
+    const maps = ['standard', 'river', 'maze', 'plains', 'urban', 'arctic'];
+    const modes = ['classic', 'apex', 'blitz'];
+    const mutPool = ['crate_rain', 'hero_brawl', 'sudden_tech', 'super_frenzy', 'fast_build', 'lethal'];
+    const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+    const rolledMap = pick(maps);
+    const rolledMode = pick(modes);
+    const shuffled = mutPool.slice().sort(() => Math.random() - 0.5);
+    const rolledMuts = shuffled.slice(0, 2 + (Math.random() < 0.45 ? 1 : 0));
+    if (mapSel) mapSel.value = rolledMap;
+    if (modeSel) modeSel.value = rolledMode;
+    selectedMutators.clear();
+    for (const m of rolledMuts) selectedMutators.add(m);
+    renderMutatorPills();
+    if (demoBotsChk) demoBotsChk.checked = true;
+    await handleCreatePreset(preset);
+  }
+  chaosWatchBtn?.addEventListener('click', () => handleSurpriseChaos('agent_vs_agent'));
+  chaosPlayBtn?.addEventListener('click', () => handleSurpriseChaos('human_vs_agent'));
 
   connectBtn?.addEventListener('click', () => {
     const val = urlInp?.value.trim();
