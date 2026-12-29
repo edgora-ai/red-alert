@@ -823,6 +823,18 @@ export function collectTheaterEventPill(world, en = isEn()) {
       x: ob.x, y: ob.y,
     };
   }
+  if (!world.activeObjective && Number.isFinite(world.nextObjectiveAt)) {
+    const rem = world.nextObjectiveAt - world.tickCount;
+    if (rem > 0 && rem <= 10 * TICK_RATE) {
+      const secs = Math.max(1, Math.ceil(rem / TICK_RATE));
+      return {
+        kind: 'objective', icon: '📡',
+        title: en ? 'DROP ZONE INBOUND' : '战略空投即将落地', clock: `${secs}s`,
+        effect: en ? 'Move strike forces toward midfield!' : '中场空投倒计时 · 部队速向中线集结!',
+        x: world.w * 0.5, y: world.h * 0.5,
+      };
+    }
+  }
   return null;
 }
 

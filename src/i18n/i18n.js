@@ -172,13 +172,14 @@ export const I18N = {
     preloadReady: '战场 PBR 资产就绪 · 离线可玩',
     dragHint: '↻ 拖拽 360° 检视',
     statLabels: ['装甲', '火力', '机动', '射程'],
-    showcaseTabs: { falcon: '白隼', prism: '光棱坦克', titan: '泰坦机甲', apoc: '天启重坦', kirov: '基洛夫', carrier: '陨星航母' },
+    showcaseTabs: { falcon: '白隼', prism: '光棱坦克', titan: '泰坦机甲', gunship: '晨曦炮艇', apoc: '天启重坦', kirov: '基洛夫', carrier: '陨星航母' },
     showcase: {
       falcon: f => f === 'enemy'
         ? ['XF–01R  /  CRIMSON FALCON', '赤隼指挥机', '折跃回溯　/　相位力场　/　星穹裂变', [74, 82, 96, 78]]
         : ['XF–01  /  FALCON', '白隼指挥机', '折跃回溯　/　相位力场　/　星穹裂变', [74, 82, 96, 78]],
       prism: () => ['PT–12  /  PRISM LANCE', '光棱折射坦克', '聚焦棱镜折射束　/　建筑高伤克星　/　Lv3 三螺旋激光', [58, 92, 66, 94]],
       titan: () => ['MK–IV  /  AEGIS TITAN', '泰坦重型机甲', '四翼等离子光刃　/　全息前臂盾　/　主动技[W] 电磁贯穿炮', [96, 95, 52, 88]],
+      gunship: () => ['GS–09  /  DAWN GUNSHIP', '浮空炮艇「晨曦」', '220 偏导护盾　/　空地等离子炮　/　主动技[W] 等离子裂空齐射', [82, 92, 86, 84]],
       apoc: () => ['HV–09  /  APOCALYPSE', '天启四履带重坦', '热能激光瞄准　/　180mm 助推双炮　/　主动技[W] 聚变冲锋', [100, 94, 46, 82]],
       kirov: () => ['KZ–77  /  KIROV DREADNOUGHT', '基洛夫重型飞艇', '铁甲鲨鱼嘴　/　磁暴背脊　/　高空地毯式航弹轰炸', [98, 98, 34, 60]],
       carrier: () => ['CVN–X  /  METEOR CARRIER', '空天航母「陨星」', '力场机库峡谷　/　6 隐身光尾无人机　/　主动技[W] 蜂群突袭', [88, 92, 58, 100]],
@@ -434,13 +435,14 @@ export const I18N = {
     preloadReady: 'PBR ASSETS READY · OFFLINE PLAYABLE',
     dragHint: '↻ DRAG 360° INSPECT',
     statLabels: ['ARMOR', 'FIREPOWER', 'MOBILITY', 'RANGE'],
-    showcaseTabs: { falcon: 'FALCON', prism: 'PRISM', titan: 'TITAN', apoc: 'APOCALYPSE', kirov: 'KIROV', carrier: 'CARRIER' },
+    showcaseTabs: { falcon: 'FALCON', prism: 'PRISM', titan: 'TITAN', gunship: 'GUNSHIP', apoc: 'APOCALYPSE', kirov: 'KIROV', carrier: 'CARRIER' },
     showcase: {
       falcon: f => f === 'enemy'
         ? ['XF–01R  /  CRIMSON FALCON', 'CRIMSON FALCON', 'PHASE BLINK  /  AEGIS FIELD  /  STAR NOVA', [74, 82, 96, 78]]
         : ['XF–01  /  FALCON', 'FALCON COMMANDER', 'PHASE BLINK  /  AEGIS FIELD  /  STAR NOVA', [74, 82, 96, 78]],
       prism: () => ['PT–12  /  PRISM LANCE', 'PRISM REFRACTION TANK', 'FOCUSED LENS BEAM  /  SIEGE BREAKER  /  LV3 TRIPLE HELIX', [58, 92, 66, 94]],
       titan: () => ['MK–IV  /  AEGIS TITAN', 'AEGIS TITAN MECH', 'PLASMA BLADES  /  HOLO SHIELD  /  [W] RAIL PIERCE', [96, 95, 52, 88]],
+      gunship: () => ['GS–09  /  DAWN GUNSHIP', 'DAWN PLASMA GUNSHIP', '220 DEFLECTOR SHIELD  /  AIR & GROUND  /  [W] PLASMA BROADSIDE', [82, 92, 86, 84]],
       apoc: () => ['HV–09  /  APOCALYPSE', 'APOCALYPSE QUAD-TANK', 'THERMAL LOCK  /  180MM TWIN CANNON  /  [W] FUSION RUSH', [100, 94, 46, 82]],
       kirov: () => ['KZ–77  /  KIROV DREADNOUGHT', 'KIROV AIRSHIP', 'SHARK HULL  /  TESLA SPINE  /  CARPET BOMBING', [98, 98, 34, 60]],
       carrier: () => ['CVN–X  /  METEOR CARRIER', 'METEOR SKY CARRIER', 'FORCE HANGAR  /  6 STEALTH DRONES  /  [W] SWARM STRIKE', [88, 92, 58, 100]],

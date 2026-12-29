@@ -598,6 +598,10 @@ export function observeWorldForSide(world, side, opts = {}) {
     }
     : undefined;
 
+  const nextObjectiveInSec = !world.activeObjective && Number.isFinite(world.nextObjectiveAt)
+    ? round1(Math.max(0, (world.nextObjectiveAt - world.tickCount) / TICK_RATE))
+    : undefined;
+
   const activeObjective = world.activeObjective
     ? {
       id: world.activeObjective.id,
@@ -685,6 +689,7 @@ export function observeWorldForSide(world, side, opts = {}) {
     crates: crates.length ? crates : undefined,
     wrecks: wrecks.length ? wrecks : undefined,
     activeObjective,
+    nextObjectiveInSec,
     weather: {
       current: world.weather || 'clear',
       blizzardSec: round1((world.blizzardTicks || 0) / TICK_RATE),

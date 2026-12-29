@@ -278,6 +278,14 @@ export function createArenaController(app) {
         const uName = en ? best.type.toUpperCase() : (UNITS[best.type]?.name || best.type);
         topAceHtml = `<div class="arena-mvp">🏆 ${en ? `MVP: ${best.side.toUpperCase()} ${uName} · ${best.kills} kills` : `MVP 王牌：${best.side === 'player' ? '蓝军' : '红军'} ${uName} · ${best.kills} 杀`}</div>`;
       }
+      const lm = Math.round(w.stats[leftSide]?.mined || 0);
+      const rm = Math.round(w.stats[rightSide]?.mined || 0);
+      const lf = w.stats[leftSide]?.flankCrits || 0;
+      const rf = w.stats[rightSide]?.flankCrits || 0;
+      const lsTag = w.lastStandUsed?.size ? (en ? ' · 🔥 Last Stand' : ' · 🔥 背水一战') : '';
+      topAceHtml += `<div class="arena-highlights">${en
+        ? `⛏ Mined $${lm.toLocaleString()} : $${rm.toLocaleString()} · ⚡ Crits ${lf}:${rf}${lsTag}`
+        : `⛏ 采矿 $${lm.toLocaleString()} : $${rm.toLocaleString()} · ⚡ 暴击 ${lf}:${rf}${lsTag}`}</div>`;
     }
     const objBtnHtml = w.activeObjective
       ? ` <button type="button" class="apb-obj" title="${esc(en ? 'Jump camera to active Drop Zone' : '点击跳转镜头至战略空投热点')}">✦ ${esc(en ? (w.activeObjective.contested ? 'CONTESTED' : 'DROP ZONE') : (w.activeObjective.contested ? '激战争夺中' : w.activeObjective.rewardZh))}</button>`
@@ -638,6 +646,28 @@ export function createArenaController(app) {
     }
   }
 
+  function onSpectatorKey(e) {
+    if (!active || seatSide || !app.world) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = e.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+    if (document.querySelector('dialog[open]')) return;
+    if (e.key === '1' && seatMeta[0]?.side) {
+      focusSideCamera(seatMeta[0].side);
+    } else if (e.key === '2' && seatMeta[1]?.side) {
+      focusSideCamera(seatMeta[1].side);
+    } else if (e.key === '3') {
+      const ob = app.world.activeObjective;
+      if (app.camera) {
+        app.camera.x = ob ? ob.x : app.world.w * 0.5;
+        app.camera.y = ob ? ob.y : app.world.h * 0.5;
+        autoCamCooldownSec = autoCam ? 4.5 : 0;
+      }
+    } else if (e.key === 'a' || e.key === 'A') {
+      autoCamBtn?.click();
+    }
+  }
+
   function joinMatch({ matchId: id, seat = 'spectator', baseUrl = defaultArenaHttpUrl(), name = 'Human Commander' }) {
     stop();
     matchId = String(id || '').trim().toUpperCase();
@@ -646,6 +676,9 @@ export function createArenaController(app) {
     lastPlayerName = name;
     rematchBusy = false;
     active = true;
+    if (!seatSide && typeof window !== 'undefined') {
+      window.addEventListener('keydown', onSpectatorKey);
+    }
     syncOk = true;
     collapsed = false;
     client = new ArenaClient(baseUrl, { isEn });
@@ -673,6 +706,7 @@ export function createArenaController(app) {
   }
 
   function stop() {
+    if (typeof window !== 'undefined') window.removeEventListener('keydown', onSpectatorKey);
     active = false;
     unsubCommandMw?.();
     unsubCommandMw = null;

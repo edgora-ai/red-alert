@@ -510,6 +510,10 @@ export function showDeployment() {
       model.scale.setScalar(1.62);
       model.position.set(0.06, 0.22, 0.08);
       turntable.position.set(0.06, 0.22, 0.08);
+    } else if (kind === 'gunship') {
+      model = buildUnitModel('gunship', 'player');
+      model.scale.setScalar(1.22);
+      model.position.set(0, 0.92, 0);
     } else if (kind === 'kirov') {
       model = buildHeroKirov(paint);
       model.scale.setScalar(0.92);
@@ -578,7 +582,7 @@ export function showDeployment() {
       model.rotation.y += ((cursor * .23 + dragYaw + Math.sin(t * .36) * .085) - model.rotation.y) * .06;
     } else {
       // 切换机型时以最具威慑力的前 3/4 英雄视角平缓展示（正对头雕/主炮/胸口反应堆，支持左键 360° 拖拽检视）
-      const baseYaw = { titan: 1.32, apoc: 0.72, prism: 0.86, kirov: 0.58, carrier: 0.48 }[ud.showcaseKind] ?? 0.65;
+      const baseYaw = { titan: 1.32, gunship: 0.62, apoc: 0.72, prism: 0.86, kirov: 0.58, carrier: 0.48 }[ud.showcaseKind] ?? 0.65;
       model.rotation.x = 0.04;
       model.rotation.z = 0;
       model.rotation.y = baseYaw + localT * 0.16 + cursor * 0.6 + dragYaw;

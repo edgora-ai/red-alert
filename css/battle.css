@@ -3185,6 +3185,7 @@ body.observing #arenaHud { top: 118px; }
 .apb-track { display: flex; height: 6px; border-radius: 999px; overflow: hidden; background: rgba(255, 255, 255, 0.1); gap: 1px; }
 .apb-track i { display: block; height: 100%; transition: width .28s ease; }
 .arena-mvp { margin-top: 5px; font-size: 11px; font-weight: 800; color: #ffe26a; text-align: center; letter-spacing: 0.02em; }
+.arena-highlights { margin-top: 2px; font-size: 10px; color: #9fd2ee; text-align: center; font-variant-numeric: tabular-nums; }
 .arena-rematch-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px 8px; border-bottom: 1px solid rgba(110, 210, 255, 0.22); background: rgba(12, 28, 46, 0.78); }
 .arena-rematch-bar[hidden] { display: none; }
 .arena-rematch-btn {
