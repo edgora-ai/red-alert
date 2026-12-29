@@ -3228,6 +3228,75 @@ body.observing #arenaHud { top: 118px; }
 .arena-feed-item.is-jump { cursor: pointer; transition: border-color .14s ease, transform .12s ease; }
 .arena-feed-item.is-jump:hover { border-color: #ffe888; transform: translateX(-1px); }
 .arena-feed-item .af-pin { color: #ffe066; font-weight: 800; margin-left: 4px; }
+
+/* Livestream Broadcast Mode & TV Lower-Third Live AI Commentary Subtitle */
+.arena-seat-chip.is-eliminated { opacity: 0.48; filter: grayscale(0.65); }
+.arena-seat-chip.is-eliminated b { text-decoration: line-through; color: #9cb4c8; }
+.arena-thinking-dot {
+  font-size: 11px; margin-left: 2px;
+  animation: arenaThinkPulse 1.1s ease-in-out infinite;
+}
+@keyframes arenaThinkPulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.92); }
+  50% { opacity: 1; transform: scale(1.12); }
+}
+.arena-autonext-pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 6px;
+  background: rgba(16, 48, 72, 0.92); border: 1px solid rgba(108, 224, 255, 0.52);
+  color: #bdf6ff; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.arena-autonext-cancel {
+  padding: 2px 7px; border-radius: 4px; font-size: 10.5px; font-weight: 700; cursor: pointer;
+  background: rgba(120, 32, 32, 0.85); border: 1px solid rgba(255, 130, 118, 0.55); color: #ffe0dc;
+}
+.arena-autonext-cancel:hover { filter: brightness(1.16); }
+
+#arenaLiveCaption {
+  position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 36;
+  max-width: min(760px, 74vw);
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 16px 8px 12px; border-radius: 6px;
+  background: linear-gradient(125deg, rgba(6, 16, 28, 0.92), rgba(10, 24, 40, 0.90));
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(94, 224, 255, 0.44);
+  border-left: 4px solid var(--seat-col, #5ceeff);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.62);
+  color: #f0f8ff; pointer-events: auto;
+}
+#arenaLiveCaption[hidden] { display: none; }
+#arenaLiveCaption.is-event {
+  background: linear-gradient(125deg, rgba(72, 46, 10, 0.94), rgba(28, 16, 10, 0.94));
+  border-color: rgba(255, 214, 88, 0.72); border-left-color: #ffd858;
+  box-shadow: 0 12px 32px rgba(255, 196, 60, 0.24), 0 8px 24px rgba(0, 0, 0, 0.68);
+}
+#arenaLiveCaption.is-jump { cursor: pointer; }
+#arenaLiveCaption.is-jump:hover { border-color: #ffffff; }
+.alc-badge {
+  flex: none; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 800;
+  background: rgba(255, 255, 255, 0.10); color: #ffffff;
+  border-left: 2px solid var(--seat-col, #5ceeff); white-space: nowrap;
+}
+.alc-text {
+  font-size: 14.5px; font-weight: 700; line-height: 1.32; color: #f4fbff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
+}
+#arenaLiveCaption.is-event .alc-text { color: #fff4c2; }
+.alc-pin { color: #ffe066; font-weight: 900; }
+.alc-clock { flex: none; font-size: 11px; color: #8ec4e2; font-variant-numeric: tabular-nums; }
+
+body.arena-broadcast #sidebar,
+body.arena-broadcast #fpsBadge,
+body.arena-broadcast #hvFeed,
+body.arena-broadcast #battleTicker,
+body.arena-broadcast #arenaMindFeed { display: none !important; }
+body.arena-broadcast #arenaHud {
+  top: 10px !important; right: 12px;
+  width: min(336px, 28vw); max-height: none;
+}
+body.arena-broadcast #casterBar {
+  left: 34%;
+  max-width: min(580px, 52vw);
+}
 .arena-feed-item .af-head {
   display: flex; justify-content: space-between; font-size: 10.5px; color: #8ec0dd; margin-bottom: 2px;
 }

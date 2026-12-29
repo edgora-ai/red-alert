@@ -388,7 +388,10 @@ export function decideDemoBotActions(obs, mem = {}) {
   const thought = reasons.length
     ? reasons.slice(0, 3).join(' · ')
     : `Holding formation (${combatCount} combat, $${econ.credits}, ${econ.powerDemand}/${econ.powerSupply}⚡)`;
-  return { thought, actions };
+  const thoughtZh = reasons.length
+    ? ''
+    : `保持阵型待命（作战编队 ${combatCount} · 军费 $${econ.credits} · 电力 ${econ.powerDemand}/${econ.powerSupply}⚡）`;
+  return { thought, thoughtZh, actions };
 }
 
 export function createArenaManager({ onBundle = null, onMatchUpdate = null, baseUrlProvider = null } = {}) {
@@ -542,6 +545,17 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
           `${badge} ${who} 的「${uZh}」达成 ${k} 连斩${k >= 10 ? '封神战神' : '大杀特杀'}！`,
           { kind: 'event', x: ev.x, y: ev.y },
         );
+      } else if (ev.kind === 'endgameSweep') {
+        const target = nameOf(ev.targetSide);
+        recordThought(
+          room,
+          ev.targetSide,
+          `📡 Endgame Satellite Sweep locked onto ${target}'s remaining forces!`,
+          '',
+          '',
+          `📡 终局决战雷达锁定 ${target} 残存目标，全图定位防拖延！`,
+          { kind: 'event', x: ev.x, y: ev.y },
+        );
       } else if (ev.kind === 'superArming') {
         const who = nameOf(ev.side);
         const blds = w.buildingsOf(ev.side);
@@ -574,12 +588,21 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     }
   }
 
+  function isSeatThinking(room, s, nowMs) {
+    if (room.status !== 'running' || room.paused || room.match.world.winner) return false;
+    if (s.controller !== 'agent' || !s.joined || s.demoBot) return false;
+    if (room.match.world.eliminated?.has(s.side)) return false;
+    const idleMs = nowMs - (s.lastActWallMs || room.startedAtMs || nowMs);
+    return idleMs > 3500 && idleMs < 25000;
+  }
+
   function emitBundle(room, force = false) {
     const w = room.match.world;
     const tick = w.tickCount;
     if (!force && tick === room.lastBroadcastTick && !room.pendingBundleCmds.length && !room.pendingBundleThoughts.length) {
       return null;
     }
+    const nowMs = Date.now();
     const bundle = {
       type: 'arena_bundle',
       matchId: room.id,
@@ -600,6 +623,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
         joined: s.joined,
         demoBot: s.demoBot,
         controller: s.controller,
+        thinking: isSeatThinking(room, s, nowMs),
       })),
     };
     room.lastBroadcastTick = tick;
@@ -618,7 +642,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       if (w.tickCount < seat.nextDemoTick) continue;
       seat.nextDemoTick = w.tickCount + interval;
       const obs = observeWorldForSide(w, seat.side);
-      const { thought, actions } = decideDemoBotActions(obs, seat.demoMem);
+      const { thought, thoughtZh, actions } = decideDemoBotActions(obs, seat.demoMem);
       const isIdleChatter = actions.length === 0 && thought.startsWith('Holding formation');
       if (isIdleChatter && seat._lastIdleThoughtTick != null && (w.tickCount - seat._lastIdleThoughtTick) < 300) {
         continue;
@@ -628,6 +652,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
         side: seat.side,
         token: seat.token,
         thought,
+        thoughtZh,
         actions,
         deferBroadcast: true,
       });
@@ -965,7 +990,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     };
   }
 
-  function submitActions(matchId, { side, token = null, actions = [], thought = '', advanceTicks: reqAdvance = 0, deferBroadcast = false } = {}) {
+  function submitActions(matchId, { side, token = null, actions = [], thought = '', thoughtZh = '', advanceTicks: reqAdvance = 0, deferBroadcast = false } = {}) {
     const room = getMatchRoom(matchId);
     if (!room) throw new Error(`Match "${matchId}" not found`);
     const seat = room.seatBySide.get(side);
@@ -992,9 +1017,9 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     seat.lastActWallMs = Date.now();
     seat.actionCount += exec.appliedCount;
 
-    if (thought || exec.summary) {
+    if (thought || thoughtZh || exec.summary) {
       const zhSummary = exec.appliedCommands.map(c => formatActionBrief(c, 'zh')).join('；');
-      recordThought(room, side, thought, exec.summary, zhSummary);
+      recordThought(room, side, thought, exec.summary, zhSummary, thoughtZh);
     }
 
     if (room.stepMode && Number(reqAdvance) > 0) {
@@ -1031,7 +1056,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     return ok;
   }
 
-  function controlMatch(matchId, { action, speed, ticks = 30, side = null, agentName = null, swapFactions = false } = {}) {
+  function controlMatch(matchId, { action, speed, ticks = 30, side = null, agentName = null, swapFactions = false, rotateMap = false } = {}) {
     const room = getMatchRoom(matchId);
     if (!room) throw new Error(`Match "${matchId}" not found`);
     const w = room.match.world;
@@ -1088,9 +1113,14 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
         };
       });
       const hadDemoBots = room.seatMeta.some(s => s.demoBot);
+      const mapOrder = ['plains', 'urban', 'river', 'arctic', 'maze', 'standard'];
+      const curIdx = mapOrder.indexOf(room.config.map);
+      const nextMap = rotateMap
+        ? mapOrder[(curIdx >= 0 ? curIdx + 1 : 0) % mapOrder.length]
+        : room.config.map;
       const nextRoom = createMatchRoom({
         preset: room.preset,
-        map: room.config.map,
+        map: nextMap,
         modeKey: room.config.modeKey,
         fund: room.config.fund,
         limit: room.config.limit,

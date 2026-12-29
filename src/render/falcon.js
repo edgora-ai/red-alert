@@ -53,12 +53,12 @@ export class Shell {
       ? new THREE.MeshBasicMaterial({ vertexColors: true })
       : new THREE.MeshStandardMaterial({
           vertexColors: true,
-          roughness: armor ? 0.82 : 0.36,
-          metalness: 0.48,
+          roughness: armor ? 0.94 : 0.56,
+          metalness: 0.38,
           normalMap: armor?.normalMap ?? null,
-          normalScale: new THREE.Vector2(0.42, 0.42),
+          normalScale: new THREE.Vector2(0.54, 0.54),
           roughnessMap: armor?.roughnessMap ?? null,
-          envMapIntensity: 0.95,
+          envMapIntensity: 0.76,
         }));
     m.castShadow = !lit;
     m.receiveShadow = !lit;
@@ -66,13 +66,13 @@ export class Shell {
   }
 }
 
-const steel = 0x8095a7, ink = 0x101b2c, carbon = 0x293950, amber = 0xff9725;
+const steel = 0x627382, ink = 0x101824, carbon = 0x222c3a, amber = 0xd98020;
 
 export function falcon(side) {
   const g = new THREE.Group();
   const blue = side === 'player';
-  const ivory = blue ? 0xe4edf2 : side === 'enemy' ? 0xd53124 : PAINT_HEX[side];
-  const paint = blue ? 0x1677ee : side === 'enemy' ? 0x4b1a25 : ink;
+  const ivory = blue ? 0xc2ccd4 : side === 'enemy' ? 0x992b24 : PAINT_HEX[side];
+  const paint = blue ? 0x234c78 : side === 'enemy' ? 0x451a20 : ink;
   const light = new THREE.Color(blue ? 0x29eaff : side === 'enemy' ? 0xff461a : PAINT_HEX[side]).multiplyScalar(3);
   const hull = new Shell(), lights = new Shell();
   hull.panel(carbon, [[-1.06, .08, 0, .12, .17], [-.44, .12, 0, .25, .37], [.2, .09, 0, .29, .35], [1.04, .04, 0, .07, .1]]);

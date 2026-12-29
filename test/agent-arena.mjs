@@ -1687,3 +1687,104 @@ test('ARENA-22: HDR PostFX NaN/Inf Black-Box Guard, Explosion Atlas Clipping, #o
     await srv.close();
   }
 });
+
+test('ARENA-23: Livestream Broadcast Mode, Auto-Next Map Rotation, Endgame Satellite Sweep, Thinking Indicator & Realistic Military PBR Guard', async () => {
+  const fs = await import('node:fs');
+  const { createArenaManager } = await import('../scripts/arena-core.mjs');
+  const { buildCadTank, buildCadVanguard } = await import('../src/render/equipmentModels.js');
+  const { buildHeroApoc, buildHeroGunship, buildHeroTitan } = await import('../src/render/heroModels.js');
+
+  // 1) Broadcast UI & URL parameter wiring
+  const html = fs.readFileSync('index.html', 'utf8');
+  for (const id of ['arenaBroadcastBtn', 'arenaAutoNextBtn', 'arenaObsCopyBtn', 'arenaLiveCaption']) {
+    assert.ok(html.includes(`id="${id}"`), `index.html exposes livestream element #${id}`);
+  }
+  const mainSrc = fs.readFileSync('src/main.js', 'utf8');
+  assert.ok(mainSrc.includes("get('broadcast')") && mainSrc.includes("get('autonext')"), 'src/main.js parses broadcast & autonext OBS URL params');
+  const battleCss = fs.readFileSync('css/battle.css', 'utf8');
+  assert.ok(battleCss.includes('body.arena-broadcast') && battleCss.includes('#arenaLiveCaption'), 'battle.css defines clean Broadcast Mode & lower-third caption styles');
+
+  // 2) Auto-Next Map Rotation, Seat Thinking Pulse & Anti-Stalemate Endgame Satellite Sweep
+  let capturedBundle = null;
+  const mgr = createArenaManager({ onBundle: (_room, b) => { capturedBundle = b; } });
+  try {
+    const r1 = mgr.createMatchRoom({
+      preset: 'ffa_4p',
+      map: 'plains',
+      modeKey: 'classic',
+      seed: 202923,
+      stepMode: true,
+      demoBots: false,
+    });
+    // Seat thinking flag present in emitted bundles (submitActions triggers emitBundle)
+    mgr.advanceTicks(r1, 5);
+    mgr.submitActions(r1.id, { side: 'player', thought: 'Opening scout', actions: [] });
+    assert.ok(Array.isArray(capturedBundle?.seats) && capturedBundle.seats.length === 4, 'bundle includes 4 FFA seats');
+    assert.equal(typeof capturedBundle.seats[0].thinking, 'boolean', 'bundle seat reports boolean thinking pulse');
+
+    // Rotate map on rematch
+    const r2 = mgr.controlMatch(r1.id, { action: 'rematch', rotateMap: true });
+    assert.notEqual(r2.map, 'plains', `rotateMap advances map from plains -> ${r2.map}`);
+    assert.equal(r2.map, 'urban', 'rotateMap follows deterministic stream map cycle (plains -> urban)');
+    const r3 = mgr.controlMatch(r2.id, { action: 'rematch', rotateMap: true });
+    assert.equal(r3.map, 'river', 'rotateMap advances urban -> river');
+
+    // Anti-stalemate Endgame Satellite Sweep after 90s when a side loses Yard & MCV (<=2 buildings)
+    const rw = r1.match.world;
+    for (const e of [...rw.entities.values()]) {
+      if (e.side === 'enemy' && (e.type === 'yard' || e.type === 'mcv' || e.kind === 'building')) {
+        rw.killEntity(e);
+      }
+    }
+    // Keep 1 lone surviving enemy unit hiding in a corner
+    const hider = rw.addUnit('enemy', 'rifle', 68, 68);
+    assert.ok(!hider.dead);
+    rw.tickCount = 90 * 30 - 1;
+    mgr.advanceTicks(r1, 2);
+    assert.ok(rw._endgameSwept?.has('enemy'), 'tickEndgameSweep triggers satellite sweep for homeless side after 90s');
+    assert.ok(rw.scans.some(sw => sw.side === 'player' && sw.ttl >= 290), 'Satellite sweep reveals homeless survivor to remaining hostiles');
+    const sweepCard = r1.thoughts.find(t => t.kind === 'event' && t.thought.includes('Endgame Satellite Sweep'));
+    assert.ok(sweepCard, 'Endgame sweep emits Play-by-Play Event Card');
+    assert.equal(/[\u4e00-\u9fff]/.test(sweepCard.thought), false, `EN endgameSweep card zero CJK: "${sweepCard.thought}"`);
+    assert.ok(sweepCard.thoughtZh.includes('终局决战雷达'), 'ZH endgameSweep card localized');
+  } finally {
+    mgr.destroyAll();
+  }
+
+  // 3) Realistic Military PBR Material Guard (zero glossy plastic double-roughness or glowing painted armor)
+  const heroSrc = fs.readFileSync('src/render/heroModels.js', 'utf8');
+  assert.ok(heroSrc.includes("import { hullPlatePbr } from './militaryTextures.js'"), 'heroModels.js uses 512px hullPlatePbr military welded armor');
+  assert.equal(/rim:\s*P\.paint/.test(heroSrc), false, 'heroModels.js must NOT apply fake emissive rim glow to painted steel armor');
+  const texSrc = fs.readFileSync('src/render/textures.js', 'utf8');
+  assert.ok(texSrc.includes('let rough = 0.78'), 'armorPbr base roughness calibrated to matte CARC 0.78');
+
+  for (const [label, grp] of [
+    ['cheetah', buildCadTank('player', false)],
+    ['tyrant', buildCadTank('enemy', true)],
+    ['vanguard', buildCadVanguard('player')],
+    ['apoc', buildHeroApoc('enemy')],
+    ['gunship', buildHeroGunship('player')],
+    ['titan', buildHeroTitan('player')],
+  ]) {
+    let checked = 0;
+    grp.traverse(obj => {
+      const m = obj.material;
+      if (!obj.isMesh || !m || !m.isMeshStandardMaterial) return;
+      const isEmissiveOptic = m.emissive && m.emissive.getHex() !== 0;
+      const isCockpitGlass = m.roughness <= 0.18 && m.metalness >= 0.80 && m.color.r < 0.28 && m.color.g < 0.28 && m.color.b < 0.35;
+      if (isEmissiveOptic || isCockpitGlass) return; // optical lenses / reactor cores / dark cockpit glass can be shiny
+      if (m.metalness <= 0.45) {
+        // Painted armor / matte dark parts must NOT be glossy plastic (roughness >= 0.75)
+        assert.ok(m.roughness >= 0.75, `${label} painted/matte material roughness (${m.roughness}) must be >= 0.75 (anti-plastic guard)`);
+        assert.ok((m.envMapIntensity ?? 1) <= 0.85, `${label} painted armor envMapIntensity (${m.envMapIntensity}) must stay <= 0.85`);
+        checked++;
+      } else {
+        // Bare steel / gunmetal / chrome parts should remain satin/brushed (>= 0.30), never blinding 1.6+ plastic mirror
+        assert.ok(m.roughness >= 0.30, `${label} metal material roughness (${m.roughness}) must be >= 0.30`);
+        assert.ok((m.envMapIntensity ?? 1) <= 1.25, `${label} metal envMapIntensity (${m.envMapIntensity}) must stay <= 1.25`);
+        checked++;
+      }
+    });
+    assert.ok(checked >= 3, `${label} inspected >= 3 physical PBR armor/metal materials`);
+  }
+});

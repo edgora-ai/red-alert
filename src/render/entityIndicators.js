@@ -599,7 +599,7 @@ export function syncUnitTacticalRings(renderer, rec, e, dt, groundY, specs) {
 export function syncEntityIronCurtain(renderer, rec, e, dt, gy, ud) {
   const ironSpec = computeIronCurtainVisualSpec(e);
   if (ironSpec) {
-    renderer.flashEntity(rec, 0.52 + Math.sin(renderer.animTime * 12) * 0.14, 'iron');
+    renderer.flashEntity(rec, 0.26 + Math.sin(renderer.animTime * 10) * 0.08, 'iron');
     if (!rec.ironShell) {
       const iGeos = getOverlayGeos(renderer, 'ironShell');
       const ig = new THREE.Group();
@@ -667,7 +667,7 @@ export function syncEntityIronCurtain(renderer, rec, e, dt, gy, ud) {
     if (rec.ironShell) rec.ironShell.visible = false;
     if (e.flash > 0) {
       const hit = Math.min(1, e.flash / 4);
-      renderer.flashEntity(rec, hit * (ud.airframe ? 0.24 : 0.38), rec.paint);
+      renderer.flashEntity(rec, hit * (ud.airframe ? 0.14 : 0.18), rec.paint);
     } else if (rec.flashed) {
       renderer.flashEntity(rec, 0);
     }

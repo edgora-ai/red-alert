@@ -546,7 +546,7 @@ export function flashEntity(ren, rec, intensity, side) {
       m.userData._emiI = m.material.emissiveIntensity ?? 1;
     }
     if (intensity > 0) {
-      m.material.emissive.setHex(side === 'iron' ? 0xd9183b : side === 'enemy' ? 0xff9877 : 0x8cdbff);
+      m.material.emissive.setHex(side === 'iron' ? 0x7c0e22 : side === 'enemy' ? 0x9e3e24 : 0x2d6496);
       m.material.emissiveIntensity = intensity;
     } else {
       m.material.emissive.setHex(m.userData._emi);

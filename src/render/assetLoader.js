@@ -12,10 +12,19 @@ const GLB_TEAM_ACCENT = {
   neutral: 0xffcc48,
 };
 
+// 真实军工哑光涂装（与 equipmentModels / heroModels 保持一致，避免 GLB 载具出现亮蓝/亮白塑料玩具感）
+const GLB_MILITARY_PAINT = {
+  player: 0x24496e,
+  enemy: 0x7e2721,
+  neutral: 0x8f7c4a,
+};
+
 // TeamMask 涂装注入 + 军工拉丝微磨损 PBR 表面细节增强（按材质名自动映射八席阵营与中立涂装）
 export function applyTeamPaint(root, paintKey) {
   const isNeutral = paintKey === 'neutral';
-  const hex = isNeutral ? 0xd8c46a : (PAINT_HEX[paintKey] ?? 0x3b8eea);
+  const hex = isNeutral
+    ? 0x8f7c4a
+    : (GLB_MILITARY_PAINT[paintKey] ?? PAINT_HEX[paintKey] ?? 0x24496e);
   const accentHex = GLB_TEAM_ACCENT[paintKey] ?? hex;
   const col = new THREE.Color(hex);
   const accentCol = new THREE.Color(accentHex);
@@ -29,25 +38,39 @@ export function applyTeamPaint(root, paintKey) {
       m.color.copy(col);
       if (wear) {
         m.normalMap = wear.normalMap;
-        m.normalScale = new THREE.Vector2(0.28, 0.28);
+        m.normalScale = new THREE.Vector2(0.68, 0.68);
         m.roughnessMap = wear.roughnessMap;
       }
-      m.envMapIntensity = 1.05;
+      m.roughness = 0.98;
+      m.metalness = 0.26;
+      m.envMapIntensity = 0.66;
       return m;
     }
     if (matName.includes('emissive') || matName.includes('accent')) {
       const m = cloneInstanceMaterial(orig);
-      m.color.copy(accentCol).lerp(new THREE.Color(0xffffff), 0.35);
+      m.color.copy(accentCol).lerp(new THREE.Color(0xffffff), 0.25);
       m.emissive?.copy(accentCol);
-      m.emissiveIntensity = 2.15;
+      m.emissiveIntensity = 1.45;
       return m;
     }
-    if (wear && (matName.includes('steel') || matName.includes('gold') || matName.includes('armor'))) {
+    if (orig.isMeshStandardMaterial) {
       const m = cloneInstanceMaterial(orig);
-      m.normalMap = wear.normalMap;
-      m.normalScale = new THREE.Vector2(0.24, 0.24);
-      m.roughnessMap = wear.roughnessMap;
-      m.envMapIntensity = matName.includes('gold') ? 1.25 : 0.98;
+      if (wear && !m.normalMap) {
+        m.normalMap = wear.normalMap;
+        m.normalScale = new THREE.Vector2(0.56, 0.56);
+      }
+      if (wear && !m.roughnessMap) {
+        m.roughnessMap = wear.roughnessMap;
+      }
+      const isGold = matName.includes('gold');
+      const isSteel = matName.includes('steel') || matName.includes('armor') || matName.includes('metal') || matName.includes('gun');
+      // 压暗 GLB 原始偏白的塑料底色（如 prism.glb 白色车壳），对齐重型军工喷砂钛灰质感
+      if (!isGold && m.color && (m.color.r + m.color.g + m.color.b) > 1.85) {
+        m.color.multiplyScalar(0.58);
+      }
+      m.roughness = isGold ? 0.52 : (isSteel ? 0.78 : 0.92);
+      m.metalness = isGold ? 0.84 : (isSteel ? 0.72 : Math.min(m.metalness ?? 0.32, 0.36));
+      m.envMapIntensity = isGold ? 1.08 : (isSteel ? 0.86 : 0.68);
       return m;
     }
     return orig;

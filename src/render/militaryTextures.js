@@ -79,69 +79,74 @@ export function hullPlatePbr(baseHex, trimHex = 0xaec2d4, { rx = 1.35, ry = 1.35
   const base = rgbOf(baseHex);
   const trim = rgbOf(trimHex);
 
-  // 基础军工涂层底色 + 中性高度 + 哑光漆粗糙度
+  // 基础军工涂层底色 + 中性高度 + 哑光 CARC 装甲烤漆粗糙度（~0.82，根除塑料光滑感）
   a.fillStyle = shiftRgb(base, 0);
   a.fillRect(0, 0, S, S);
   h.fillStyle = 'rgb(132,132,132)';
   h.fillRect(0, 0, S, S);
-  r.fillStyle = 'rgb(176,176,176)'; // ~0.69 哑光 CARC 军用装甲漆
+  r.fillStyle = 'rgb(208,208,208)'; // ~0.82 哑光 CARC 军用装甲漆
   r.fillRect(0, 0, S, S);
 
-  // 非对称焊接装甲板块（打破规整网格，呈现真实军工厂焊装质感）
+  // 非对称焊接装甲板块（打破规整网格，呈现真实军工厂焊装质感与自然氧化色阶差）
   const panels = [
-    [0, 0, 260, 172, -10],
-    [260, 0, 252, 172, 8],
-    [0, 172, 168, 176, 6],
-    [168, 172, 344, 176, -6],
-    [0, 348, 316, 164, 10],
-    [316, 348, 196, 164, -12],
+    [0, 0, 260, 172, -16],
+    [260, 0, 252, 172, 12],
+    [0, 172, 168, 176, 10],
+    [168, 172, 344, 176, -12],
+    [0, 348, 316, 164, 14],
+    [316, 348, 196, 164, -18],
   ];
 
   for (let pi = 0; pi < panels.length; pi++) {
     const [px, py, pw, ph, dv] = panels[pi];
     // 面板内部渐变（模拟厚重装甲受光微曲 + 边缘自然 AO 压暗）
     const grad = a.createLinearGradient(px, py, px, py + ph);
-    grad.addColorStop(0, shiftRgb(base, dv + 9));
+    grad.addColorStop(0, shiftRgb(base, dv + 12));
     grad.addColorStop(0.55, shiftRgb(base, dv));
-    grad.addColorStop(1, shiftRgb(base, dv - 11));
+    grad.addColorStop(1, shiftRgb(base, dv - 16));
     a.fillStyle = grad;
     a.fillRect(px + 2, py + 2, pw - 4, ph - 4);
 
-    // 面板粗糙度微差（相邻钢板氧化程度不同）
-    const rv = 166 + (pi % 3) * 14;
+    // 面板粗糙度微差（相邻钢板氧化哑光程度 0.78~0.88）
+    const rv = 198 + (pi % 3) * 14;
     r.fillStyle = `rgb(${rv},${rv},${rv})`;
     r.fillRect(px + 3, py + 3, pw - 6, ph - 6);
 
-    // 深色凹陷焊缝 + 接缝内油污暗带
-    a.strokeStyle = 'rgba(8,12,18,0.72)';
-    a.lineWidth = 4;
+    // 深色凹陷焊缝 + 接缝内油污暗带（在 RTS 视角清晰区分每块焊接钢板）
+    a.strokeStyle = 'rgba(6,9,14,0.84)';
+    a.lineWidth = 5;
     a.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
-    h.strokeStyle = 'rgb(34,34,34)';
-    h.lineWidth = 5;
+    a.strokeStyle = 'rgba(10,12,16,0.34)';
+    a.lineWidth = 11;
+    a.strokeRect(px + 4, py + 4, pw - 8, ph - 8);
+    h.strokeStyle = 'rgb(22,22,22)';
+    h.lineWidth = 6;
     h.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
-    r.strokeStyle = 'rgb(235,235,235)';
-    r.lineWidth = 6;
+    r.strokeStyle = 'rgb(242,242,242)';
+    r.lineWidth = 7;
     r.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
 
-    // 面板边缘金属掉漆/擦伤亮边（Edge Wear — 商业级 PBR 质感的灵魂！）
-    a.strokeStyle = `rgba(${Math.min(245, trim[0] + 35)},${Math.min(245, trim[1] + 35)},${Math.min(245, trim[2] + 35)},0.34)`;
-    a.lineWidth = 2;
-    a.strokeRect(px + 5, py + 5, pw - 10, ph - 10);
-    // 掉漆边缘低粗糙度（金属露铁微闪）
-    r.strokeStyle = 'rgb(88,88,88)';
-    r.lineWidth = 2.5;
-    r.strokeRect(px + 5, py + 5, pw - 10, ph - 10);
+    // 面板边缘金属掉漆/擦伤露铁亮边（Edge Wear — 哑光漆面唯有磨损边沿泛金属冷光！）
+    a.strokeStyle = `rgba(${Math.min(248, trim[0] + 40)},${Math.min(248, trim[1] + 40)},${Math.min(248, trim[2] + 40)},0.46)`;
+    a.lineWidth = 2.4;
+    a.strokeRect(px + 6, py + 6, pw - 12, ph - 12);
+    // 掉漆边缘低粗糙度（~0.28 露铁微闪）
+    r.strokeStyle = 'rgb(72,72,72)';
+    r.lineWidth = 3;
+    r.strokeRect(px + 6, py + 6, pw - 12, ph - 12);
 
     // 沿板边密集军用六角螺栓/铆钉列
-    const step = 36;
+    const step = 34;
     for (let x = px + 18; x < px + pw - 14; x += step) {
-      for (const y of [py + 13, py + ph - 13]) {
-        a.fillStyle = 'rgba(10,14,20,0.68)';
-        a.beginPath(); a.arc(x + 1, y + 1, 3.4, 0, Math.PI * 2); a.fill();
-        a.fillStyle = `rgba(${Math.min(240, base[0] + 48)},${Math.min(240, base[1] + 48)},${Math.min(240, base[2] + 48)},0.75)`;
-        a.beginPath(); a.arc(x, y, 2.3, 0, Math.PI * 2); a.fill();
-        h.fillStyle = 'rgb(225,225,225)';
-        h.beginPath(); h.arc(x, y, 2.8, 0, Math.PI * 2); h.fill();
+      for (const y of [py + 14, py + ph - 14]) {
+        a.fillStyle = 'rgba(8,10,14,0.78)';
+        a.beginPath(); a.arc(x + 1.2, y + 1.2, 3.8, 0, Math.PI * 2); a.fill();
+        a.fillStyle = `rgba(${Math.min(245, base[0] + 56)},${Math.min(245, base[1] + 56)},${Math.min(245, base[2] + 56)},0.82)`;
+        a.beginPath(); a.arc(x, y, 2.5, 0, Math.PI * 2); a.fill();
+        h.fillStyle = 'rgb(236,236,236)';
+        h.beginPath(); h.arc(x, y, 3.1, 0, Math.PI * 2); h.fill();
+        r.fillStyle = 'rgb(84,84,84)';
+        r.beginPath(); r.arc(x, y, 2.6, 0, Math.PI * 2); r.fill();
       }
     }
   }
@@ -186,23 +191,23 @@ export function hullPlatePbr(baseHex, trimHex = 0xaec2d4, { rx = 1.35, ry = 1.35
       r.restore();
     }
   }
-  // 纵向油污与战地泥尘流挂
-  for (let i = 0; i < 18; i++) {
-    const x = hash(i, 9, 13) * S, y = hash(i, 10, 13) * S * 0.7;
-    const len = 36 + hash(i, 11, 13) * 90;
-    const w = 4 + hash(i, 12, 13) * 12;
+  // 纵向油污、硝烟与战地泥尘流挂
+  for (let i = 0; i < 26; i++) {
+    const x = hash(i, 9, 13) * S, y = hash(i, 10, 13) * S * 0.72;
+    const len = 38 + hash(i, 11, 13) * 96;
+    const w = 4 + hash(i, 12, 13) * 14;
     const g = a.createLinearGradient(0, y, 0, y + len);
-    g.addColorStop(0, 'rgba(18,16,14,0.30)');
-    g.addColorStop(1, 'rgba(18,16,14,0)');
+    g.addColorStop(0, i % 3 === 0 ? 'rgba(36,28,20,0.34)' : 'rgba(14,13,12,0.38)');
+    g.addColorStop(1, 'rgba(16,14,12,0)');
     a.fillStyle = g;
     a.fillRect(x, y, w, len);
   }
-  // 细微金属颗粒噪点（彻底消除塑料光滑感）
+  // 细微轧制钢板颗粒噪点（彻底消除塑料光滑感）
   const img = a.getImageData(0, 0, S, S);
   const d = img.data;
   for (let i = 0; i < d.length; i += 4) {
     const px = (i >> 2) % S, py = (i >> 2) >> 9;
-    const n = (hash(px, py, 29) - 0.5) * 14;
+    const n = (hash(px, py, 29) - 0.5) * 18;
     d[i] = Math.max(0, Math.min(255, d[i] + n));
     d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + n));
     d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + n));
@@ -211,7 +216,7 @@ export function hullPlatePbr(baseHex, trimHex = 0xaec2d4, { rx = 1.35, ry = 1.35
 
   const out = {
     map: wrapTex(aCv, { srgb: true, rx, ry }),
-    normalMap: normalFromHeight(hCv, 2.8, rx, ry),
+    normalMap: normalFromHeight(hCv, 3.4, rx, ry),
     roughnessMap: wrapTex(rCv, { srgb: false, rx, ry }),
   };
   CACHE.set(key, out);
@@ -234,7 +239,7 @@ export function industrialSteelPbr(baseHex = 0x3b4856, { rx = 1.5, ry = 1.5 } = 
   a.fillRect(0, 0, S, S);
   h.fillStyle = 'rgb(124,124,124)';
   h.fillRect(0, 0, S, S);
-  r.fillStyle = 'rgb(138,138,138)';
+  r.fillStyle = 'rgb(168,168,168)'; // ~0.66 工业锻钢/喷砂钢面
   r.fillRect(0, 0, S, S);
 
   // 横向铸钢加强肋与螺栓带
@@ -274,7 +279,7 @@ export function industrialSteelPbr(baseHex = 0x3b4856, { rx = 1.5, ry = 1.5 } = 
 
   const out = {
     map: wrapTex(aCv, { srgb: true, rx, ry }),
-    normalMap: normalFromHeight(hCv, 2.4, rx, ry),
+    normalMap: normalFromHeight(hCv, 3.0, rx, ry),
     roughnessMap: wrapTex(rCv, { srgb: false, rx, ry }),
   };
   CACHE.set(key, out);
