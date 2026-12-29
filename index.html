@@ -390,11 +390,13 @@ window.addEventListener('error', () => {
 
     <div id="arenaRoomsPane">
       <div class="lan-sec-title" id="arenaPresetTitle">一键开战（人机对抗 / 模型对决 / 2v2 混编）</div>
-      <div class="lan-presets">
+      <div class="lan-presets arena-presets-grid">
         <button type="button" class="lan-preset arena-preset" data-arena-preset="human_vs_agent"><b>⚔ 人类 vs Agent</b><small>你指挥蓝军对抗外部模型</small></button>
         <button type="button" class="lan-preset arena-preset" data-arena-preset="agent_vs_agent"><b>👁 模型观战 · Agent vs Agent</b><small>双方 AI 自主博弈 3D 直播</small></button>
         <button type="button" class="lan-preset arena-preset" data-arena-preset="agent_vs_ai"><b>🤖 Agent vs 内置 AI</b><small>评测外部模型实战水平</small></button>
         <button type="button" class="lan-preset arena-preset" data-arena-preset="coop_2v2"><b>🛡 2v2 人类 + Agent</b><small>与模型搭档迎战双红军 AI</small></button>
+        <button type="button" class="lan-preset arena-preset" data-arena-preset="ffa_4p"><b>🔥 4 席大逃杀 · 4P FFA</b><small>四方 AI 混战 3D 直播吃鸡</small></button>
+        <button type="button" class="lan-preset arena-preset" data-arena-preset="human_ffa_4p"><b>👑 人类 4 席混战</b><small>你迎战三路独立 AI 模型</small></button>
       </div>
       <div class="lan-config-row arena-config">
         <label><span id="arenaMapLbl">地图</span><select id="arenaMapSel"><option value="standard">工业矿区</option><option value="river">晨雾河谷</option><option value="maze">玄武峡谷</option><option value="plains">战火草原</option><option value="urban">废墟都市</option><option value="arctic">雪原要塞</option></select></label>

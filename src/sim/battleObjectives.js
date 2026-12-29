@@ -3,7 +3,7 @@
 // Spawns periodic high-stakes midfield Drop Zones that both humans, AI & Agents can contest
 // for War Vault funds, Orbital Veteran Reinforcements, or Army-Wide Sector Overdrive.
 
-import { TICK_RATE, UNITS } from '../config.js';
+import { HERO_SKILLS, TICK_RATE, UNITS } from '../config.js';
 import { dist } from './util.js';
 import { nearestOpen } from './pathfind.js';
 import { addSurge } from './rewards.js';
@@ -22,6 +22,7 @@ export const OBJECTIVE_REWARDS = [
   { id: 'orbital',   nameZh: '轨道精锐空投', nameEn: 'Orbital Veteran Drop (×2)' },
   { id: 'overdrive', nameZh: '战区超频信标', nameEn: 'Sector Overdrive (15s Army Boost)' },
   { id: 'prototype', nameZh: '截获敌方试验旗舰', nameEn: 'Classified Cross-Faction Prototype' },
+  { id: 'supercharge', nameZh: '轨道超武充能信标', nameEn: 'Orbital Recharge (-35s Super & Ult Reset)' },
 ];
 
 export function initObjectives(world) {
@@ -128,6 +129,23 @@ export function grantObjectiveReward(world, side, obj) {
       world.addXp(u, 260);
       world.stats[side].built++;
       world.fx.push({ type: 'podLand', x: u.x, y: u.y, r: 2.8, ttl: 26, max: 26 });
+    }
+    addSurge(world, 25, obj.x, obj.y, side);
+  } else if (obj.reward === 'supercharge') {
+    for (const u of world.unitsOf(side)) {
+      if (!u.dead && HERO_SKILLS[u.type]) u.skillCd = 0;
+    }
+    const cds = world.powerCd?.[side];
+    if (cds) for (const k of Object.keys(cds)) cds[k] = Math.floor(cds[k] * 0.5);
+    if (world.doctrineCd?.[side] > 0) world.doctrineCd[side] = Math.floor(world.doctrineCd[side] * 0.5);
+    if (world.upgrades?.[side]?.owned?.has('super') && (world.superCd?.[side] || 0) > 0) {
+      world.superCd[side] = Math.max(0, world.superCd[side] - 35 * TICK_RATE);
+    } else {
+      world.credits[side] = (world.credits[side] || 0) + 600;
+    }
+    if (Array.isArray(world.scans)) {
+      const dur = 12 * TICK_RATE;
+      world.scans.push({ side, x: world.w / 2, y: world.h / 2, r: Math.hypot(world.w, world.h), ttl: dur, max: dur });
     }
     addSurge(world, 25, obj.x, obj.y, side);
   } else {

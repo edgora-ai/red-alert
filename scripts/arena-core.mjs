@@ -54,6 +54,22 @@ export function buildArenaPresetSeats(preset = 'agent_vs_agent', difficulty = 'n
       { controller: 'ai', role: 'ai', faction: 'enemy', team: 2, color: PAINT_KEYS[7], difficulty: diff, spawn: 0, agentName: `Red AI #2 (${diff})` },
     ];
   }
+  if (preset === 'ffa_4p') {
+    return [
+      { controller: 'agent', role: 'human', faction: 'player', team: 1, color: PAINT_KEYS[0], difficulty: diff, spawn: 0, agentName: 'Blue Agent…' },
+      { controller: 'agent', role: 'human', faction: 'enemy',  team: 2, color: PAINT_KEYS[1], difficulty: diff, spawn: 0, agentName: 'Red Agent…' },
+      { controller: 'agent', role: 'human', faction: 'player', team: 3, color: PAINT_KEYS[2], difficulty: diff, spawn: 0, agentName: 'Gold Agent…' },
+      { controller: 'agent', role: 'human', faction: 'enemy',  team: 4, color: PAINT_KEYS[3], difficulty: diff, spawn: 0, agentName: 'Jade Agent…' },
+    ];
+  }
+  if (preset === 'human_ffa_4p') {
+    return [
+      { controller: 'human', role: 'human', faction: 'player', team: 1, color: PAINT_KEYS[0], difficulty: diff, spawn: 0, agentName: 'Human Commander' },
+      { controller: 'agent', role: 'human', faction: 'enemy',  team: 2, color: PAINT_KEYS[1], difficulty: diff, spawn: 0, agentName: 'Red Agent…' },
+      { controller: 'agent', role: 'human', faction: 'player', team: 3, color: PAINT_KEYS[2], difficulty: diff, spawn: 0, agentName: 'Gold Agent…' },
+      { controller: 'agent', role: 'human', faction: 'enemy',  team: 4, color: PAINT_KEYS[3], difficulty: diff, spawn: 0, agentName: 'Jade Agent…' },
+    ];
+  }
   // Default: 'agent_vs_agent'
   return [
     { controller: 'agent', role: 'human', faction: 'player', team: 1, color: PAINT_KEYS[0], difficulty: diff, spawn: 0, agentName: 'Blue Agent…' },
@@ -593,7 +609,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
   }
 
   function createMatchRoom(opts = {}) {
-    const preset = ['human_vs_agent', 'agent_vs_agent', 'agent_vs_ai', 'coop_2v2'].includes(opts.preset)
+    const preset = ['human_vs_agent', 'agent_vs_agent', 'agent_vs_ai', 'coop_2v2', 'ffa_4p', 'human_ffa_4p'].includes(opts.preset)
       ? opts.preset
       : 'agent_vs_agent';
     const map = Object.hasOwn(MAP_TYPES, opts.map) ? opts.map : 'standard';
@@ -712,10 +728,12 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     matches.set(id, room);
 
     if (opts.demoBots) {
+      const tagByColor = { player: 'Blue', enemy: 'Red', green: 'Green', gold: 'Gold', emerald: 'Jade', violet: 'Violet', cyan: 'Cyan', coral: 'Coral', crimson: 'Crimson' };
       let botNum = 1;
       for (const s of room.seatMeta) {
         if (s.controller === 'agent') {
-          attachDemoBot(id, s.side, s.faction === 'enemy' ? `Demo-Red-${botNum++}` : `Demo-Blue-${botNum++}`);
+          const colTag = tagByColor[s.color] || (s.faction === 'enemy' ? 'Red' : 'Blue');
+          attachDemoBot(id, s.side, `Demo-${colTag}-${botNum++}`);
         }
       }
     }
@@ -1058,11 +1076,11 @@ export const MCP_TOOLS = [
   },
   {
     name: 'arena_create_match',
-    description: 'Create a new Red Alert Agent Arena match. Supports human_vs_agent, agent_vs_agent, agent_vs_ai, or coop_2v2. Set stepMode=true for turn-based LLM/RL stepping, or demoBots=true to populate empty agent seats with built-in demo API bots.',
+    description: 'Create a new Red Alert Agent Arena match. Supports human_vs_agent, agent_vs_agent, agent_vs_ai, coop_2v2, ffa_4p (4-way Battle Royale), or human_ffa_4p. Set stepMode=true for turn-based LLM/RL stepping, or demoBots=true to populate empty agent seats with built-in demo API bots.',
     inputSchema: {
       type: 'object',
       properties: {
-        preset: { type: 'string', enum: ['agent_vs_agent', 'human_vs_agent', 'agent_vs_ai', 'coop_2v2'], default: 'agent_vs_agent' },
+        preset: { type: 'string', enum: ['agent_vs_agent', 'human_vs_agent', 'agent_vs_ai', 'coop_2v2', 'ffa_4p', 'human_ffa_4p'], default: 'agent_vs_agent' },
         map: { type: 'string', enum: ['standard', 'river', 'maze', 'plains', 'urban', 'arctic'], default: 'standard' },
         modeKey: { type: 'string', enum: ['classic', 'apex', 'blitz', 'fast', 'rift', 'standoff', 'neutral'], default: 'classic' },
         seed: { type: 'integer', description: 'Deterministic map seed (optional).' },

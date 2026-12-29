@@ -1359,3 +1359,85 @@ test('ARENA-18: Drop-Zone 10s Pre-Spawn Countdown, Bot VIP Retreat & Midfield St
   assert.ok(acSrc.includes("addEventListener('keydown', onSpectatorKey)"), 'Spectator hotkeys bound');
   assert.ok(acSrc.includes("removeEventListener('keydown', onSpectatorKey)"), 'Spectator hotkeys cleaned up on stop()');
 });
+
+test('ARENA-19: Classic RA2 Sell Survivors, 5th Orbital Recharge Drop Zone & 4-Way Agent Battle Royale (ffa_4p / human_ffa_4p)', async () => {
+  const { createArenaManager } = await import('../scripts/arena-core.mjs');
+  const { spawnDropZoneObjective } = await import('../src/sim/battleObjectives.js');
+  const { translateZhToEn } = await import('../src/i18n/i18nCatalog.js');
+  const { applySubFactionDoctrine } = await import('../src/sim/doctrines.js');
+
+  // 1) Classic RA2 Building-Sell Survival Squads
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202919, map: 'plains', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const w = m.world;
+  const pwr = w.addBuilding('player', 'power', 20, 20);
+  const fac = w.addBuilding('player', 'factory', 26, 20);
+  const ref = w.buildingsOf('player').find(b => b.type === 'refinery');
+  const r0 = w.unitsOf('player').filter(u => u.type === 'rifle').length;
+  const rk0 = w.unitsOf('player').filter(u => u.type === 'rocket').length;
+  const eng0 = w.unitsOf('player').filter(u => u.type === 'engineer').length;
+
+  assert.equal(w.cmdSell('player', pwr.id), true);
+  assert.equal(w.unitsOf('player').filter(u => u.type === 'rifle').length, r0 + 1, 'Selling Power Plant spawns 1 survivor Rifleman');
+
+  assert.equal(w.cmdSell('player', fac.id), true);
+  assert.equal(w.unitsOf('player').filter(u => u.type === 'rifle').length, r0 + 2, 'Selling War Factory spawns 1 Rifleman');
+  assert.equal(w.unitsOf('player').filter(u => u.type === 'rocket').length, rk0 + 1, 'Selling War Factory spawns 1 Rocket Trooper');
+
+  assert.equal(w.cmdSell('player', ref.id), true);
+  assert.equal(w.unitsOf('player').filter(u => u.type === 'engineer').length, eng0 + 1, 'Selling Refinery spawns 1 Engineer survivor');
+  assert.equal(w.unitsOf('player').filter(u => u.type === 'rifle').length, r0 + 3, 'Selling Refinery also spawns 1 Rifleman survivor');
+
+  // 2) 5th Drop-Zone Reward: supercharge (Orbital Recharge: Hero Ult reset + Power/Protocol -50% + Super -35s + 12s Map Reveal)
+  applySubFactionDoctrine(w, 'player', 'prism_div');
+  const gs = w.addUnit('player', 'gunship', 40, 40);
+  gs.skillCd = 600;
+  w.powerCd.player.scan = 400;
+  w.doctrineCd.player = 600;
+  w.upgrades.player.owned.add('super');
+  w.superCd.player = 50 * 30;
+  const scans0 = w.scans.length;
+  const ob = spawnDropZoneObjective(w, 'supercharge');
+  assert.equal(ob.reward, 'supercharge');
+  const capper = w.addUnit('player', 'cheetah', ob.x, ob.y);
+  capper.holdFire = true;
+  for (const e of [...w.entities.values()]) { if (e.kind === 'unit' && e.side === 'enemy') w.killEntity(e); }
+  for (let i = 0; i < 250; i++) m.tick();
+  assert.equal(w.activeObjective, null);
+  assert.equal(gs.skillCd, 0, 'supercharge Drop Zone resets Hero/Flagship [W] Ultimates');
+  assert.ok(w.superCd.player <= 15 * 30, 'supercharge Drop Zone slashes Superweapon CD by 35s');
+  assert.ok(w.scans.length > scans0, 'supercharge Drop Zone deploys 12s full-map reveal');
+  const CJK = /[\u4e00-\u9fff]/;
+  assert.equal(CJK.test(translateZhToEn('✦ 夺取「轨道超武充能信标」!')), false, 'EN supercharge FX zero CJK');
+
+  // 3) 4-Way Agent Battle Royale (ffa_4p) & Human 4P FFA (human_ffa_4p) with 4 distinct teams, Demo Bots & deterministic sync
+  const mgr = createArenaManager();
+  try {
+    const ffa = mgr.createMatchRoom({
+      preset: 'ffa_4p', map: 'plains', modeKey: 'classic', seed: 444444, stepMode: true, demoBots: true, doctrines: 'random',
+    });
+    const sum = mgr.serializeMatchSummary(ffa);
+    assert.equal(sum.seats.length, 4, 'ffa_4p creates 4 independent seats');
+    assert.deepEqual(sum.seats.map(s => s.team), [1, 2, 3, 4], 'ffa_4p places all 4 seats on distinct opposing teams');
+    assert.equal(sum.seats.every(s => s.demoBot && s.doctrine), true, 'ffa_4p equips all 4 seats with Demo Bots & Sub-Faction Generals');
+
+    const sync = mgr.buildSyncPayload(ffa.id);
+    const clientMatch = createMatch({
+      seed: sync.config.seed, map: sync.config.map, mode: GAME_MODES[sync.config.modeKey],
+      seats: sync.config.seats, fund: sync.config.fund, limit: sync.config.limit,
+      allowMultiHuman: true, spectate: true, mutators: sync.config.mutators,
+    });
+    assert.equal(computeWorldHash(clientMatch.world), sync.hash, '4P FFA client sync hash is bit-exact');
+
+    // Step 45 ticks so all 4 Demo Bots act cleanly in 4-way FFA
+    mgr.advanceTicks(ffa, 45);
+    assert.ok(mgr.serializeMatchSummary(ffa).tick === 45);
+
+    const hffa = mgr.createMatchRoom({ preset: 'human_ffa_4p', map: 'plains', stepMode: true, demoBots: true });
+    const hSum = mgr.serializeMatchSummary(hffa);
+    assert.equal(hSum.seats[0].controller, 'human', 'human_ffa_4p assigns Seat 1 to Human Commander');
+    assert.equal(hSum.seats.slice(1).every(s => s.controller === 'agent' && s.demoBot), true, 'human_ffa_4p populates 3 rival Demo Bot Agents');
+  } finally {
+    mgr.destroyAll();
+  }
+});

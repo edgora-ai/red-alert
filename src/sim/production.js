@@ -601,10 +601,27 @@ export function refundQueuedProduction(world, side, building) {
   return refunded;
 }
 
+function spawnSellSurvivors(world, side, b, def) {
+  if (!world || world.rift || world.winner || !world.sides?.[side] || world.eliminated?.has(side)) return 0;
+  const types = (isCommandHub(b) || isRefinery(b))
+    ? ['engineer', 'rifle']
+    : (def.cost >= 1500 ? ['rifle', 'rocket'] : (def.cost >= 600 ? ['rifle'] : []));
+  if (!types.length) return 0;
+  let spawned = 0;
+  for (let i = 0; i < types.length; i++) {
+    const ox = i === 0 ? -0.45 : 0.45;
+    const spot = nearestOpen(world, Math.floor(b.x + ox), Math.floor(b.y), 3) || { x: Math.floor(b.x), y: Math.floor(b.y) };
+    const u = world.addUnit(side, types[i], spot.x + 0.5, spot.y + 0.5);
+    if (u) spawned++;
+  }
+  return spawned;
+}
+
 export function cmdSell(world, side, id) {
   const b = world.entities.get(id);
   if (!b || b.kind !== 'building' || b.side !== side || BUILDINGS[b.type]?.neutral) return false;
-  const baseRefund = Math.floor(BUILDINGS[b.type].cost / 2);
+  const def = BUILDINGS[b.type];
+  const baseRefund = Math.floor(def.cost / 2);
   const queueRefund = world.refundQueuedProduction(side, b);
   const totalRefund = baseRefund + queueRefund;
   world.credits[side] += baseRefund;
@@ -613,6 +630,7 @@ export function cmdSell(world, side, id) {
     world.events.push({ type: 'sell', x: b.x, y: b.y }); // 建筑液压折叠回收 + 回款声
   }
   world.killEntity(b);
+  spawnSellSurvivors(world, side, b, def);
   return true;
 }
 
@@ -643,6 +661,7 @@ export function cmdSellMany(world, side, ids) {
       world.fx.push({ type: 'text', text: `+$${refund}`, color: '#ffd866', x: b.x, y: b.y - 0.9, ttl: 80, max: 80 });
     }
     world.killEntity(b);
+    spawnSellSurvivors(world, side, b, BUILDINGS[b.type]);
   }
   if (side === world.humanSide) {
     world.events.push({ type: 'sell', x: anchor.x, y: anchor.y });
