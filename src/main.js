@@ -610,10 +610,14 @@ const p2pParam = params.get('p2p');
 const arenaMatchParam = params.get('arena');
 const arenaSeatParam = params.get('seat') || 'spectator';
 const arenaUrlParam = params.get('arenaUrl');
+const arenaBroadcastParam = params.get('broadcast') === '1' || params.get('broadcast') === 'true';
+const arenaAutoNextParam = params.get('autonext') === '1' || params.get('autonext') === 'true';
 if (arenaMatchParam && !isHeadless && !isDemo) {
   setTimeout(() => app.arena?.joinMatch({
     matchId: arenaMatchParam,
     seat: arenaSeatParam,
+    broadcast: arenaBroadcastParam,
+    autoNext: arenaAutoNextParam,
     ...(arenaUrlParam ? { baseUrl: arenaUrlParam } : {}),
   }), 120);
 } else if (p2pParam && !isHeadless && !isDemo) {

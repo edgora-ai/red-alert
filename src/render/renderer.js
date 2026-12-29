@@ -130,15 +130,15 @@ export class Renderer {
 
     this.cam3 = new THREE.PerspectiveCamera(45, 1, 0.1, 400);
 
-    // 灯光：天空半球 + 斜阳主光（投影）+ 相机侧柔补光 + 冷色逆光轮廓灯（拉出战车/建筑倒角金属高光）
-    this.hemi = new THREE.HemisphereLight(0xbcd3ea, 0x3a4531, 0.92);
+    // 灯光：天空半球 + 斜阳主光（投影）+ 相机侧柔补光 + 克制冷钢逆光轮廓灯（拉出战车/建筑倒角金属棱线，同时保留背光面重钢阴影对比）
+    this.hemi = new THREE.HemisphereLight(0xb8cee3, 0x35322a, 0.80);
     this.scene.add(this.hemi);
-    this.scene.add(new THREE.AmbientLight(0x46525e, 0.24));
-    this.fill = new THREE.DirectionalLight(0xbfd4e8, 0.38);
+    this.scene.add(new THREE.AmbientLight(0x3a434e, 0.15));
+    this.fill = new THREE.DirectionalLight(0xbcd0e2, 0.34);
     this.scene.add(this.fill);
-    this.rim = new THREE.DirectionalLight(0x7cc8ff, 0.72);
+    this.rim = new THREE.DirectionalLight(0xa4c0d8, 0.46);
     this.scene.add(this.rim);
-    this.sun = new THREE.DirectionalLight(0xfff0d8, 2.45);
+    this.sun = new THREE.DirectionalLight(0xfff0d8, 2.55);
     this.sun.castShadow = this.quality.shadows;
     this.sun.shadow.mapSize.set(this.quality.shadowSize, this.quality.shadowSize);
     this.sun.shadow.camera.left = this.sun.shadow.camera.bottom = -34;
@@ -268,8 +268,8 @@ export class Renderer {
     }
     if (this.rim) {
       const map = this.world?.mapType || 'standard';
-      this.rim.color.setHex(map === 'maze' ? 0x9fa8ff : map === 'river' ? 0x8de2ff : map === 'arctic' ? 0xc2ebff : map === 'urban' ? 0xffc694 : 0x7ac6ff);
-      this.rim.intensity = (map === 'maze' || map === 'arctic') ? 0.86 : 0.72;
+      this.rim.color.setHex(map === 'maze' ? 0xa5aedb : map === 'river' ? 0x9acae0 : map === 'arctic' ? 0xc6e2f5 : map === 'urban' ? 0xefc094 : 0xa4c0d8);
+      this.rim.intensity = (map === 'maze' || map === 'arctic') ? 0.56 : 0.46;
     }
   }
 
@@ -1088,16 +1088,16 @@ export class Renderer {
       this.iconR.debug.checkShaderErrors = false;
       this.iconR.setSize(192, 144);
       this.iconR.toneMapping = THREE.ACESFilmicToneMapping;
-      this.iconR.toneMappingExposure = 1.32;
+      this.iconR.toneMappingExposure = 1.16;
       this.iconScene = new THREE.Scene();
-      this.iconScene.add(new THREE.HemisphereLight(0xd2ebff, 0x243444, 1.48));
-      const keyLight = new THREE.DirectionalLight(0xfff4de, 3.2);
+      this.iconScene.add(new THREE.HemisphereLight(0xc2d8ec, 0x2a2d28, 1.15));
+      const keyLight = new THREE.DirectionalLight(0xfff2dc, 2.85);
       keyLight.position.set(2.4, 3.8, 2.0);
       this.iconScene.add(keyLight);
-      const rim = new THREE.DirectionalLight(0x5eeeff, 2.3);
+      const rim = new THREE.DirectionalLight(0x9ac6e4, 1.05);
       rim.position.set(-2.6, 1.8, -2.4);
       this.iconScene.add(rim);
-      const fill = new THREE.DirectionalLight(0xffb46a, 0.88);
+      const fill = new THREE.DirectionalLight(0xdfba92, 0.58);
       fill.position.set(-1.6, 0.8, 2.6);
       this.iconScene.add(fill);
       this.iconCam = new THREE.PerspectiveCamera(34, 192 / 144, 0.1, 50);

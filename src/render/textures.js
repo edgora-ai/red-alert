@@ -223,7 +223,7 @@ export function armorPbr() {
   normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
   normalMap.anisotropy = 4;
 
-  // 2) 粗糙度与边缘磨损贴图（板缝污垢更粗糙 0.85，面板斜边磨损更光滑 0.24，产生真实金属反光跳动）
+  // 2) 物理校准军工粗糙度与边缘磨损贴图（哑光 CARC 装甲漆 0.78，板缝积灰 0.92，面板磨边露铁 0.28，消除塑料反光）
   const [rCv, rCtx] = canvas2d(S);
   const rImg = rCtx.createImageData(S, S);
   const rd = rImg.data;
@@ -231,11 +231,11 @@ export function armorPbr() {
     for (let x = 0; x < S; x++) {
       const h = height[y * S + x];
       const gx = x % 64, gy = y % 64;
-      let rough = 0.44 + (hash(x >> 3, y >> 3, 29) - 0.5) * 0.16 + (hash(x, y, 41) - 0.5) * 0.08;
-      if (gx < 3 || gy < 3) rough = 0.84; // 缝隙积灰哑光
-      else if (gx === 3 || gy === 3 || gx === 62 || gy === 62) rough = 0.24; // 面板边缘金属掉漆高光
-      else if (h > 0.65) rough = 0.28; // 铆钉顶高光
-      const v = Math.round(Math.max(0.15, Math.min(0.95, rough)) * 255);
+      let rough = 0.78 + (hash(x >> 3, y >> 3, 29) - 0.5) * 0.14 + (hash(x, y, 41) - 0.5) * 0.08;
+      if (gx < 3 || gy < 3) rough = 0.92; // 缝隙积灰哑光
+      else if (gx === 3 || gy === 3 || gx === 62 || gy === 62) rough = 0.28; // 面板边缘金属掉漆高光
+      else if (h > 0.65) rough = 0.34; // 铆钉顶磨亮微闪
+      const v = Math.round(Math.max(0.20, Math.min(0.96, rough)) * 255);
       const i = (y * S + x) * 4;
       rd[i] = rd[i + 1] = rd[i + 2] = v;
       rd[i + 3] = 255;
@@ -248,7 +248,7 @@ export function armorPbr() {
   roughnessMap.userData = { shared: true };
   normalMap.userData = { shared: true };
 
-  // 3) 商业级复合装甲漫反射贴图（板缝深邃环境光遮蔽 + 异色分块漆面微差 + 拉丝金属颗粒 + 边缘掉漆高光，中性灰底可乘任意阵营漆色）
+  // 3) 商业级复合装甲漫反射贴图（深邃板缝 AO + 异色分块漆面微差 + 拉丝金属颗粒 + 边缘掉漆高光，中性灰底可乘任意阵营漆色）
   const [aCv, aCtx] = canvas2d(S);
   const aImg = aCtx.createImageData(S, S);
   const ad = aImg.data;
@@ -256,23 +256,23 @@ export function armorPbr() {
     for (let x = 0; x < S; x++) {
       const gx = x % 64, gy = y % 64;
       const cellId = ((x >> 6) * 7 + (y >> 6) * 13) & 3;
-      const panelShift = (cellId - 1.5) * 0.032; // 相邻装甲分块自然漆面微差
-      const brush = (hash(x >> 2, y, 17) - 0.5) * 0.045 + (hash(x, y, 23) - 0.5) * 0.028;
-      let shade = 0.94 + panelShift + brush;
+      const panelShift = (cellId - 1.5) * 0.048; // 相邻装甲分块自然漆面与氧化微差
+      const brush = (hash(x >> 2, y, 17) - 0.5) * 0.06 + (hash(x, y, 23) - 0.5) * 0.036;
+      let shade = 0.90 + panelShift + brush;
       // 凹缝深暗 AO + 缝缘细微金属磨亮掉漆
-      if (gx < 2 || gy < 2) shade *= 0.42;
-      else if (gx === 2 || gy === 2) shade *= 0.72;
-      else if (gx === 3 || gy === 3 || gx === 62 || gy === 62) shade = Math.min(1.0, shade + 0.12);
-      if (x % 128 === 32 && y % 64 > 6 && y % 64 < 58) shade *= 0.62;
+      if (gx < 2 || gy < 2) shade *= 0.34;
+      else if (gx === 2 || gy === 2) shade *= 0.64;
+      else if (gx === 3 || gy === 3 || gx === 62 || gy === 62) shade = Math.min(1.0, shade + 0.14);
+      if (x % 128 === 32 && y % 64 > 6 && y % 64 < 58) shade *= 0.56;
       // 沉头铆钉暗环 + 中心亮顶
       for (const rx of [9, 55]) {
         for (const ry of [9, 32, 55]) {
           const d = Math.hypot(gx - rx, gy - ry);
-          if (d < 1.8) shade = Math.min(1.0, shade + 0.09);
-          else if (d < 3.2) shade *= 0.74;
+          if (d < 1.8) shade = Math.min(1.0, shade + 0.11);
+          else if (d < 3.2) shade *= 0.68;
         }
       }
-      const v = Math.round(Math.max(0.22, Math.min(1.0, shade)) * 255);
+      const v = Math.round(Math.max(0.18, Math.min(1.0, shade)) * 255);
       const i = (y * S + x) * 4;
       ad[i] = ad[i + 1] = ad[i + 2] = v;
       ad[i + 3] = 255;

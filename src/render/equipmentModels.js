@@ -12,73 +12,76 @@ import {
 } from './militaryTextures.js';
 import { PAINT_HEX } from '../sim/roster.js';
 
-const DARK = 0x1a1f26;
-const GUNMETAL = 0x2c3540;
-const CHROME = 0xbecad6;
-const COPPER = 0xc97f3b;
-const CRANE_YEL = 0xc9922c;
+const DARK = 0x171b21;
+const GUNMETAL = 0x20262e;
+const CHROME = 0x8e9ba6;
+const COPPER = 0xa86832;
+const CRANE_YEL = 0xb5822a;
 
 function eqPalette(side) {
   const isP = side === 'player', isE = side === 'enemy';
-  const paintHex = isP ? 0x255a96 : isE ? 0xa32b24 : (PAINT_HEX[side] ?? 0x9c864e);
+  // 真实军工低饱和哑光涂装（海军岩板钢蓝 / 苏式氧化铁锈红），告别玩具亮色
+  const paintHex = isP ? 0x24496e : isE ? 0x7e2721 : (PAINT_HEX[side] ?? 0x8f7c4a);
   const accentHex = isP ? 0x48dcff : isE ? 0xff5a2c : (PAINT_HEX[side] ?? 0xffcc5c);
-  const deepHex = isP ? 0x233345 : isE ? 0x3e1f20 : new THREE.Color(paintHex).multiplyScalar(0.36).getHex();
-  const trimHex = isP ? 0x9eb0c0 : isE ? 0xc29368 : 0xbdb396;
+  const deepHex = isP ? 0x1c2b3b : isE ? 0x341a1b : new THREE.Color(paintHex).multiplyScalar(0.36).getHex();
+  const trimHex = isP ? 0x8c9aa8 : isE ? 0xa68362 : 0xa39a82;
   return {
     paint: paintHex,
     deep: deepHex,
     trim: trimHex,
-    steel: 0x4a5765,
-    steelDark: 0x2d3640,
-    carbon: 0x1a212a,
-    glass: isP ? 0x123952 : isE ? 0x3f1b18 : 0x20303d,
+    steel: 0x424e5b,
+    steelDark: 0x252d36,
+    carbon: 0x171d24,
+    glass: isP ? 0x103147 : isE ? 0x361715 : 0x1c2a36,
     accentHex,
-    amberHex: 0xf59e2d,
-    redHex: 0xe63c28,
+    amberHex: 0xeb9428,
+    redHex: 0xd93826,
   };
 }
 
-function liftTintHex(hex, mul = 1.16) {
+function liftTintHex(hex, mul = 1.0) {
+  if (mul === 1) return hex;
   const r = Math.min(255, Math.round(((hex >> 16) & 255) * mul));
   const g = Math.min(255, Math.round(((hex >> 8) & 255) * mul));
   const b = Math.min(255, Math.round((hex & 255) * mul));
   return (r << 16) | (g << 8) | b;
 }
 
-// ---------- 材质工厂（共享中性灰度焊接装甲/铸钢 PBR + 顶点色/材质色染色，压降 80% 纹理内存与 Draw Call） ----------
+// ---------- 材质工厂（共享中性灰度焊接装甲/铸钢 PBR + 物理校准哑光漆/锻造枪钢，彻底根除塑料玩具质感） ----------
 function makeMats(side) {
   const p = eqPalette(side);
   // 全阵营共享 1 套中性灰白焊接装甲 PBR 与 1 套中性铸钢 PBR：既保留 512px 铆钉/焊缝/法线/粗糙度，又允许 L2 meshOptimizer 按顶点色合批成单 Draw Call
-  const hullTex = hullPlatePbr(0xd8dfe6, 0xf2f6fa, { rx: 1.05, ry: 1.05 });
-  const steelTex = industrialSteelPbr(0xdce2e8, { rx: 1.25, ry: 1.25 });
-  const concTex = concreteBunkerPbr(0x888d8d, { rx: 1.2, ry: 1.2 });
+  const hullTex = hullPlatePbr(0xc8d0d8, 0xe8eef4, { rx: 1.05, ry: 1.05 });
+  const steelTex = industrialSteelPbr(0xc8d0d8, { rx: 1.25, ry: 1.25 });
+  const concTex = concreteBunkerPbr(0x828786, { rx: 1.2, ry: 1.2 });
   const treadTex = treadPbr();
   const ventTex = slatVentPbr();
   const wear = armorPbr();
 
+  // Three.js 最终粗糙度 = roughness * roughnessMap.g；绑定已校准的 roughnessMap(~0.82) 时，材质 roughness 保持 ~0.95-1.0，杜绝双重相乘变光滑塑料！
   const textured = (hex, tex, o = {}) => new THREE.MeshStandardMaterial({
-    color: tex?.map ? (o.preColored ? 0xffffff : liftTintHex(hex, o.tintLift ?? 1.16)) : hex,
+    color: tex?.map ? (o.preColored ? 0xffffff : liftTintHex(hex, o.tintLift ?? 1.0)) : hex,
     map: tex?.map ?? null,
     normalMap: tex?.normalMap ?? wear?.normalMap ?? null,
-    normalScale: new THREE.Vector2(o.ns ?? 0.65, o.ns ?? 0.65),
+    normalScale: new THREE.Vector2(o.ns ?? 0.85, o.ns ?? 0.85),
     roughnessMap: tex?.roughnessMap ?? wear?.roughnessMap ?? null,
-    roughness: o.rough ?? 0.72,
-    metalness: o.metal ?? 0.36,
-    envMapIntensity: o.env ?? 0.85,
+    roughness: o.rough ?? 0.96,
+    metalness: o.metal ?? 0.24,
+    envMapIntensity: o.env ?? 0.68,
   });
 
   const plain = (hex, o = {}) => new THREE.MeshStandardMaterial({
     color: hex,
     normalMap: o.noWear ? null : (wear?.normalMap ?? null),
-    normalScale: new THREE.Vector2(0.22, 0.22),
+    normalScale: new THREE.Vector2(o.ns ?? 0.36, o.ns ?? 0.36),
     roughnessMap: o.noWear ? null : (wear?.roughnessMap ?? null),
-    roughness: o.rough ?? 0.50,
-    metalness: o.metal ?? 0.55,
+    roughness: o.rough ?? (o.noWear ? 0.56 : 0.78),
+    metalness: o.metal ?? 0.58,
     emissive: o.em ?? 0x000000,
     emissiveIntensity: o.emi ?? 1,
     transparent: o.alpha !== undefined,
     opacity: o.alpha ?? 1,
-    envMapIntensity: o.env ?? 0.95,
+    envMapIntensity: o.env ?? 0.85,
     side: o.side ?? THREE.FrontSide,
   });
 
@@ -86,25 +89,28 @@ function makeMats(side) {
     p,
     hullTex,
     steelTex,
-    paint: textured(p.paint, hullTex, { rough: 0.74, metal: 0.34, ns: 0.78 }),
-    deep: textured(p.deep, hullTex, { rough: 0.78, metal: 0.36, ns: 0.72 }),
-    trim: textured(p.trim, hullTex, { rough: 0.66, metal: 0.42, ns: 0.62 }),
-    steel: textured(p.steel, hullTex, { rough: 0.52, metal: 0.66, ns: 0.75 }),
-    steelDark: textured(p.steelDark, hullTex, { rough: 0.58, metal: 0.62, ns: 0.72 }),
-    conc: textured(0x888d8d, concTex, { rough: 0.88, metal: 0.12, ns: 0.85, env: 0.65, preColored: true }),
-    tread: textured(DARK, treadTex, { rough: 0.84, metal: 0.28, ns: 0.95, env: 0.65, preColored: true }),
-    vent: textured(0x1b222a, ventTex, { rough: 0.68, metal: 0.48, ns: 0.95, preColored: true }),
-    gun: plain(GUNMETAL, { rough: 0.36, metal: 0.82, env: 1.1 }),
-    dark: plain(DARK, { rough: 0.80, metal: 0.24 }),
-    chrome: plain(CHROME, { rough: 0.24, metal: 0.88, env: 1.2 }),
-    copper: plain(COPPER, { rough: 0.32, metal: 0.84, env: 1.1 }),
-    crane: textured(CRANE_YEL, hullTex, { rough: 0.66, metal: 0.36, ns: 0.7 }),
-    glass: plain(p.glass, { rough: 0.14, metal: 0.85, em: p.accentHex, emi: 0.25, noWear: true, env: 1.3 }),
+    // 哑光 CARC 军工烤漆（金属度 0.22-0.28 + 有效粗糙度 ~0.80，仅磨损边沿 0.28 泛钢光）
+    paint: textured(p.paint, hullTex, { rough: 0.98, metal: 0.24, ns: 0.92, env: 0.65 }),
+    deep: textured(p.deep, hullTex, { rough: 1.0, metal: 0.28, ns: 0.86, env: 0.62 }),
+    trim: textured(p.trim, hullTex, { rough: 0.92, metal: 0.38, ns: 0.78, env: 0.74 }),
+    // 重型喷砂铸钢与暗钢骨架（高金属度 + 缎面粗糙度 ~0.62，与哑光漆面形成强质感对比）
+    steel: textured(p.steel, hullTex, { rough: 0.76, metal: 0.76, ns: 0.88, env: 0.95 }),
+    steelDark: textured(p.steelDark, hullTex, { rough: 0.82, metal: 0.72, ns: 0.86, env: 0.88 }),
+    conc: textured(0x828786, concTex, { rough: 0.98, metal: 0.08, ns: 0.92, env: 0.50, preColored: true }),
+    tread: textured(DARK, treadTex, { rough: 0.94, metal: 0.22, ns: 1.0, env: 0.52, preColored: true }),
+    vent: textured(0x1b222a, ventTex, { rough: 0.86, metal: 0.45, ns: 1.0, env: 0.65, preColored: true }),
+    // 磷化锻造枪钢炮管（有效粗糙度 0.62*0.78=0.48，真实重炮冷钢质感）
+    gun: plain(GUNMETAL, { rough: 0.62, metal: 0.86, env: 1.05, ns: 0.42 }),
+    dark: plain(DARK, { rough: 0.96, metal: 0.16, env: 0.52 }),
+    chrome: plain(CHROME, { rough: 0.44, metal: 0.88, env: 1.08 }),
+    copper: plain(COPPER, { rough: 0.54, metal: 0.84, env: 1.02 }),
+    crane: textured(CRANE_YEL, hullTex, { rough: 0.92, metal: 0.24, ns: 0.84, env: 0.66 }),
+    glass: plain(p.glass, { rough: 0.16, metal: 0.82, em: p.accentHex, emi: 0.18, noWear: true, env: 1.15 }),
     // 克制式战术微光（绝不使用宽大塑料霓虹灯条，只做细小光学瞄具/信号灯）
-    glow: plain(p.accentHex, { em: p.accentHex, emi: 1.35, rough: 0.22, metal: 0.15, noWear: true }),
-    energy: plain(p.accentHex, { em: p.accentHex, emi: 2.0, rough: 0.18, metal: 0.1, noWear: true }),
-    amber: plain(p.amberHex, { em: p.amberHex, emi: 1.45, rough: 0.22, metal: 0.15, noWear: true }),
-    red: plain(p.redHex, { em: p.redHex, emi: 1.35, rough: 0.22, metal: 0.15, noWear: true }),
+    glow: plain(p.accentHex, { em: p.accentHex, emi: 1.15, rough: 0.24, metal: 0.15, noWear: true }),
+    energy: plain(p.accentHex, { em: p.accentHex, emi: 1.55, rough: 0.20, metal: 0.10, noWear: true }),
+    amber: plain(p.amberHex, { em: p.amberHex, emi: 1.25, rough: 0.24, metal: 0.15, noWear: true }),
+    red: plain(p.redHex, { em: p.redHex, emi: 1.15, rough: 0.24, metal: 0.15, noWear: true }),
     plain,
     textured,
   };
@@ -1341,47 +1347,51 @@ export function buildCadVanguard(side) {
   g.add(cyl(0.075, 0.075, 0.05, M.steelDark, 0.20, 0.76, 0, { seg: 12, rz: Math.PI / 2 }));
   g.add(sph(0.062, M.energy, 0.22, 0.76, 0, { seg: 10, noShadow: true }));
 
-  // 双肩重型光棱电容肩甲与折射棱镜翼片
+  // 双肩重型装甲电容肩甲 + 紧凑折射棱镜细片（金属护壳为主，避免大块塑料发光块）
   for (const s of [-1, 1]) {
     g.add(sculptPlan(octPts(0.12, 0.12, 0.04), 0.16, M.paint, { y: 0.78, topScale: 0.86, bevel: 0.01, x: -0.02, z: s * 0.28 }));
-    g.add(box(0.05, 0.26, 0.04, M.chrome, -0.08, 0.96, s * 0.28));
-    g.add(box(0.07, 0.18, 0.05, M.glow, -0.08, 1.02, s * 0.30));
+    g.add(box(0.055, 0.24, 0.045, M.gun, -0.08, 0.95, s * 0.28));
+    g.add(box(0.035, 0.14, 0.025, M.glow, -0.08, 1.00, s * 0.305));
   }
 
-  // 战术头盔 + 青色全息护目镜 + 指挥双天线
-  g.add(sph(0.125, M.trim, 0.02, 1.01, 0, { seg: 12 }));
-  g.add(box(0.14, 0.065, 0.19, M.energy, 0.095, 1.01, 0));
-  g.add(cyl(0.012, 0.016, 0.22, M.chrome, -0.04, 1.15, -0.09, { seg: 6 }));
-  g.add(cyl(0.010, 0.014, 0.16, M.chrome, -0.04, 1.12, 0.09, { seg: 6 }));
+  // 战术防弹头盔 + 窄缝光学护目镜 + 指挥双天线
+  g.add(sph(0.125, M.steelDark, 0.02, 1.01, 0, { seg: 12 }));
+  g.add(box(0.14, 0.042, 0.17, M.glass, 0.095, 1.01, 0));
+  g.add(box(0.145, 0.018, 0.15, M.glow, 0.10, 1.01, 0, { noShadow: true }));
+  g.add(cyl(0.012, 0.016, 0.22, M.gun, -0.04, 1.15, -0.09, { seg: 6 }));
+  g.add(cyl(0.010, 0.014, 0.16, M.gun, -0.04, 1.12, 0.09, { seg: 6 }));
 
-  // 背部紧凑型聚能背包 + 悬浮旋转指挥光环
-  g.add(box(0.16, 0.32, 0.28, M.deep, -0.20, 0.76, 0));
-  g.add(cyl(0.045, 0.045, 0.24, M.glow, -0.27, 0.76, -0.08, { seg: 8 }));
-  g.add(cyl(0.045, 0.045, 0.24, M.glow, -0.27, 0.76, 0.08, { seg: 8 }));
+  // 背部紧凑型重钢聚能背包 + 悬浮旋转指挥细环
+  g.add(box(0.16, 0.32, 0.28, M.steelDark, -0.20, 0.76, 0));
+  g.add(cyl(0.042, 0.042, 0.24, M.gun, -0.27, 0.76, -0.08, { seg: 8 }));
+  g.add(cyl(0.042, 0.042, 0.24, M.gun, -0.27, 0.76, 0.08, { seg: 8 }));
+  g.add(cyl(0.046, 0.046, 0.032, M.glow, -0.27, 0.84, -0.08, { seg: 8, noShadow: true }));
+  g.add(cyl(0.046, 0.046, 0.032, M.glow, -0.27, 0.84, 0.08, { seg: 8, noShadow: true }));
   const halo = new THREE.Group();
   halo.position.set(-0.08, 1.18, 0);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.018, 6, 18), M.energy);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.012, 6, 18), M.energy);
   ring.rotation.x = Math.PI / 2;
   halo.add(ring);
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2;
-    halo.add(sph(0.032, M.glow, Math.cos(a) * 0.17, 0, Math.sin(a) * 0.17, { seg: 6, noShadow: true }));
+    halo.add(sph(0.024, M.glow, Math.cos(a) * 0.16, 0, Math.sin(a) * 0.16, { seg: 6, noShadow: true }));
   }
   g.add(halo);
   g.userData.spin = { obj: halo, speed: 2.1 };
 
-  // 右手聚焦光棱长枪（沿 +x 指向目标）+ 左手战术偏导能量盾
-  g.add(box(0.32, 0.08, 0.09, M.steel, 0.22, 0.72, 0.26));
-  g.add(cyl(0.036, 0.044, 0.56, M.chrome, 0.52, 0.74, 0.26, { seg: 10, rz: Math.PI / 2 }));
+  // 右手聚焦光棱长枪（深色磷化枪钢机匣与枪管 + 细环光棱聚焦箍）
+  g.add(box(0.32, 0.08, 0.09, M.steelDark, 0.22, 0.72, 0.26));
+  g.add(cyl(0.034, 0.042, 0.56, M.gun, 0.52, 0.74, 0.26, { seg: 10, rz: Math.PI / 2 }));
   for (const fx of [0.36, 0.54, 0.70]) {
-    g.add(cyl(0.056, 0.056, 0.03, M.energy, fx, 0.74, 0.26, { seg: 10, rz: Math.PI / 2, noShadow: true }));
+    g.add(cyl(0.048, 0.048, 0.022, M.energy, fx, 0.74, 0.26, { seg: 10, rz: Math.PI / 2, noShadow: true }));
   }
-  g.add(sph(0.052, M.energy, 0.82, 0.74, 0.26, { seg: 8, noShadow: true }));
+  g.add(sph(0.038, M.energy, 0.82, 0.74, 0.26, { seg: 8, noShadow: true }));
 
-  // 左臂六边形偏导盾牌
-  g.add(box(0.24, 0.075, 0.08, M.steel, 0.16, 0.72, -0.26));
-  g.add(cyl(0.19, 0.19, 0.035, M.paint, 0.28, 0.74, -0.34, { seg: 6, rx: Math.PI / 2 }));
-  g.add(cyl(0.13, 0.13, 0.045, M.glow, 0.28, 0.74, -0.35, { seg: 6, rx: Math.PI / 2, noShadow: true }));
+  // 左臂六边形复合装甲偏导盾（重钢盾框 + 紧凑中心能量发射核心）
+  g.add(box(0.24, 0.075, 0.08, M.steelDark, 0.16, 0.72, -0.26));
+  g.add(cyl(0.19, 0.19, 0.038, M.steelDark, 0.28, 0.74, -0.34, { seg: 6, rx: Math.PI / 2 }));
+  g.add(cyl(0.14, 0.14, 0.042, M.paint, 0.28, 0.74, -0.345, { seg: 6, rx: Math.PI / 2 }));
+  g.add(cyl(0.055, 0.055, 0.048, M.glow, 0.28, 0.74, -0.352, { seg: 6, rx: Math.PI / 2, noShadow: true }));
 
   return g;
 }

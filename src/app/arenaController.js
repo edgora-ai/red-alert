@@ -9,6 +9,7 @@ import { computeWorldHash } from '../sim/lockstep.js';
 import { PAINTS } from '../sim/roster.js';
 import { SUB_FACTIONS } from '../sim/doctrines.js';
 import { ArenaClient, defaultArenaHttpUrl } from '../net/arenaClient.js';
+import { copyToClipboard } from '../platform/runtime.js';
 import { escapeHtml as esc } from '../ui/html.js';
 import { isEn } from '../i18n/i18n.js';
 
@@ -32,8 +33,12 @@ export function createArenaController(app) {
   const speedBtn = document.getElementById('arenaSpeedBtn');
   const autoCamBtn = document.getElementById('arenaAutoCamBtn');
   const visionBtn = document.getElementById('arenaVisionBtn');
+  const broadcastBtn = document.getElementById('arenaBroadcastBtn');
+  const autoNextBtn = document.getElementById('arenaAutoNextBtn');
+  const obsCopyBtn = document.getElementById('arenaObsCopyBtn');
   const botBtn = document.getElementById('arenaSpawnBotBtn');
   const collapseBtn = document.getElementById('arenaCollapseBtn');
+  const captionEl = document.getElementById('arenaLiveCaption');
 
   let client = null;
   let active = false;
@@ -66,6 +71,13 @@ export function createArenaController(app) {
   let autoCamCooldownSec = 0;
   let lastAutoCamPos = null;
   let seatFocusToggle = {};
+  let broadcastMode = false;
+  let autoNext = false;
+  let autoNextTimer = null;
+  let autoNextRemainSec = 0;
+  let captionEntry = null;
+  let captionTtlSec = 0;
+  let obsCopyFlashT = 0;
 
   function enqueueCommand(entry) {
     if (!entry || entry.seq <= lastAppliedSeq) return;
@@ -124,6 +136,87 @@ export function createArenaController(app) {
     }
   }
 
+  function stopAutoNextCountdown() {
+    if (autoNextTimer) {
+      clearInterval(autoNextTimer);
+      autoNextTimer = null;
+    }
+    autoNextRemainSec = 0;
+  }
+
+  function startAutoNextCountdown() {
+    if (!autoNext || seatSide || rematchBusy || autoNextTimer) return;
+    autoNextRemainSec = 15;
+    syncDebriefRematchBar(true);
+    autoNextTimer = setInterval(() => {
+      if (!active || !autoNext || rematchBusy) {
+        stopAutoNextCountdown();
+        return;
+      }
+      autoNextRemainSec--;
+      if (autoNextRemainSec <= 0) {
+        stopAutoNextCountdown();
+        triggerRematch(false, { rotateMap: true });
+      } else {
+        syncDebriefRematchBar(true);
+      }
+    }, 1000);
+  }
+
+  function setBroadcastMode(on) {
+    broadcastMode = !!on && !seatSide;
+    if (typeof document !== 'undefined') {
+      document.body?.classList?.toggle('arena-broadcast', active && broadcastMode);
+      if (typeof window !== 'undefined' && typeof Event === 'function') {
+        window.dispatchEvent(new Event('resize'));
+      }
+    }
+  }
+
+  function showLiveCaption(entry) {
+    if (!captionEl || !active || seatSide || !entry || isDebriefOverlayOpen()) return;
+    // 防止低优先级待命汇报覆盖刚出现的精彩战局事件或外部大模型战术解说
+    const isIdle = entry.kind !== 'event' && /^Holding formation/i.test(entry.thought || '');
+    if (isIdle && captionEntry && captionTtlSec > 1.5 && !/^Holding formation/i.test(captionEntry.thought || '')) return;
+    captionEntry = entry;
+    captionTtlSec = entry.kind === 'event' ? 9.0 : 7.5;
+    renderLiveCaption();
+  }
+
+  function renderLiveCaption() {
+    if (!captionEl) return;
+    if (!active || seatSide || !captionEntry || captionTtlSec <= 0 || isDebriefOverlayOpen()) {
+      captionEl.hidden = true;
+      return;
+    }
+    const en = isEn();
+    const t = captionEntry;
+    const isEv = t.kind === 'event';
+    const hex = PAINTS[t.color]?.color || (t.faction === 'enemy' ? '#ff5545' : '#4da3ff');
+    const txt = en ? (t.thought || t.thoughtZh || t.actionsSummary || '') : (t.thoughtZh || t.thought || t.actionsSummaryZh || t.actionsSummary || '');
+    if (!txt) { captionEl.hidden = true; return; }
+    const hasPos = Number.isFinite(t.x) && Number.isFinite(t.y);
+    captionEl.hidden = false;
+    captionEl.className = `arena-live-caption${isEv ? ' is-event' : ''}${hasPos ? ' is-jump' : ''}`;
+    captionEl.style.setProperty('--seat-col', hex);
+    const pin = hasPos ? ' <span class="alc-pin">⌖</span>' : '';
+    captionEl.innerHTML = `<span class="alc-badge">${esc(t.agentName || t.side)}</span>`
+      + `<span class="alc-text">${esc(txt)}${pin}</span>`
+      + `<span class="alc-clock">${fmtClock(t.timeSec)}</span>`;
+    captionEl.onclick = hasPos ? () => {
+      const w = app.world;
+      if (app.camera && w) {
+        const cx = Math.max(4, Math.min(w.w - 4, t.x));
+        const cy = Math.max(4, Math.min(w.h - 4, t.y));
+        app.camera.x = cx;
+        app.camera.y = cy;
+        autoCamGoal = null;
+        autoCamCooldownSec = autoCam ? 5.5 : 0;
+        lastAutoCamPos = { x: cx, y: cy };
+      }
+    } : null;
+  }
+
   function syncDebriefRematchBar(show) {
     if (typeof document === 'undefined') return;
     const actions = document.querySelector('#overlay .debrief-actions');
@@ -141,14 +234,27 @@ export function createArenaController(app) {
       wrap = document.createElement('span');
       wrap.id = 'arenaDebriefRematch';
       wrap.style.display = 'inline-flex';
+      wrap.style.alignItems = 'center';
       wrap.style.gap = '8px';
       actions.prepend(wrap);
     }
     const en = isEn();
-    wrap.innerHTML = `<button type="button" class="arena-rematch-btn" data-rematch="same"${rematchBusy ? ' disabled' : ''}>${en ? '🔄 Instant Rematch' : '🔄 原配置再来一局'}</button>`
+    const autoPill = autoNext && autoNextRemainSec > 0
+      ? `<span class="arena-autonext-pill">${en ? `📺 Next map in ${autoNextRemainSec}s` : `📺 ${autoNextRemainSec}s 后自动换图开战`} <button type="button" class="arena-autonext-cancel">${en ? 'Cancel' : '取消'}</button></span>`
+      : '';
+    wrap.innerHTML = autoPill
+      + `<button type="button" class="arena-rematch-btn" data-rematch="same"${rematchBusy ? ' disabled' : ''}>${en ? '🔄 Instant Rematch' : '🔄 原配置再来一局'}</button>`
       + `<button type="button" class="arena-rematch-btn swap" data-rematch="swap"${rematchBusy ? ' disabled' : ''}>${en ? '🔀 Swap Sides' : '🔀 互换阵营再战'}</button>`;
     for (const btn of wrap.querySelectorAll('button[data-rematch]')) {
       btn.onclick = () => triggerRematch(btn.dataset.rematch === 'swap');
+    }
+    const cancelBtn = wrap.querySelector('.arena-autonext-cancel');
+    if (cancelBtn) {
+      cancelBtn.onclick = () => {
+        autoNext = false;
+        stopAutoNextCountdown();
+        syncDebriefRematchBar(true);
+      };
     }
   }
 
@@ -158,10 +264,13 @@ export function createArenaController(app) {
     hudEl.hidden = !active || overlayOpen;
     if (!active) {
       clearDebriefRematchBar();
+      renderLiveCaption();
       return;
     }
     if (overlayOpen) {
+      if (autoNext && !autoNextTimer && !rematchBusy) startAutoNextCountdown();
       syncDebriefRematchBar(true);
+      renderLiveCaption();
       return;
     }
     syncDebriefRematchBar(false);
@@ -216,7 +325,55 @@ export function createArenaController(app) {
           : (en ? '👁 ALL' : '👁 全图');
       }
     }
-    if (botBtn) {
+    if (broadcastBtn) {
+      broadcastBtn.hidden = !isSpec;
+      if (isSpec) {
+        broadcastBtn.classList.toggle('on', broadcastMode);
+        broadcastBtn.textContent = en ? (broadcastMode ? '📺 LIVE ON' : '📺 Stream') : (broadcastMode ? '📺 直播态' : '📺 直播');
+        broadcastBtn.title = en ? 'Clean Broadcast Stream Mode [B] (OBS-ready)' : '纯净直播模式 [B]（隐藏杂项面板，突出底栏解说字幕与3D战场）';
+      }
+    }
+    if (autoNextBtn) {
+      autoNextBtn.hidden = !isSpec;
+      if (isSpec) {
+        autoNextBtn.classList.toggle('on', autoNext);
+        autoNextBtn.textContent = en ? (autoNext ? '♾ 24/7 ON' : '♾ 24/7') : (autoNext ? '♾ 连播中' : '♾ 连播');
+        autoNextBtn.title = en ? '24/7 Auto-Next: auto-rotates maps 15s after match ends' : '24/7 无人值守连播：赛后 15 秒自动轮换地图开启下一局';
+      }
+    }
+    if (obsCopyBtn) {
+      obsCopyBtn.hidden = !isSpec;
+      if (isSpec) {
+        obsCopyBtn.textContent = obsCopyFlashT > 0 ? (en ? '✔ OBS URL' : '✔ 已复制') : '🔗 OBS';
+        obsCopyBtn.title = en ? 'Copy ready-to-paste OBS Browser Source URL (?broadcast=1&autonext=1)' : '一键复制 OBS 浏览器源直播链接（自动开启纯净直播态 + 24/7 连播）';
+      }
+    }
+    if (broadcastBtn) {
+    broadcastBtn.onclick = () => {
+      if (!active || seatSide) return;
+      setBroadcastMode(!broadcastMode);
+      renderHudHeader();
+    };
+  }
+  if (autoNextBtn) {
+    autoNextBtn.onclick = () => {
+      if (!active || seatSide) return;
+      autoNext = !autoNext;
+      if (!autoNext) stopAutoNextCountdown();
+      renderHudHeader();
+    };
+  }
+  if (obsCopyBtn) {
+    obsCopyBtn.onclick = async () => {
+      if (!active || !matchId) return;
+      const origin = typeof window !== 'undefined' ? window.location.origin : lastBaseUrl;
+      const obsUrl = `${origin}/?arena=${matchId}&seat=spectator&broadcast=1&autonext=1&quality=high`;
+      await copyToClipboard(obsUrl);
+      obsCopyFlashT = 2.0;
+      renderHudHeader();
+    };
+  }
+  if (botBtn) {
       const hasOpenAgent = seatMeta.some(s => s.controller === 'agent' && !s.joined);
       botBtn.hidden = !hasOpenAgent;
       botBtn.textContent = en ? '+ Demo Bot' : '+ 挂示例Bot';
@@ -242,12 +399,13 @@ export function createArenaController(app) {
     }
   }
 
-  async function triggerRematch(swapFactions = false) {
+  async function triggerRematch(swapFactions = false, { rotateMap = false } = {}) {
     if (!active || !client || !matchId || rematchBusy) return;
+    stopAutoNextCountdown();
     rematchBusy = true;
     renderRematchBar();
     try {
-      const next = await client.controlMatch(matchId, { action: 'rematch', swapFactions });
+      const next = await client.controlMatch(matchId, { action: 'rematch', swapFactions, rotateMap });
       if (next?.id) {
         const nextSeat = seatSide
           ? (next.seats?.find(s => s.controller === 'human')?.side || seatSide)
@@ -256,13 +414,22 @@ export function createArenaController(app) {
           const url = new URL(window.location.href);
           url.searchParams.set('arena', next.id);
           url.searchParams.set('seat', nextSeat);
+          if (broadcastMode) url.searchParams.set('broadcast', '1');
+          if (autoNext) url.searchParams.set('autonext', '1');
           window.history?.replaceState?.(null, '', url.toString());
         } catch { /* ignore */ }
         rematchBusy = false;
         const ov = typeof document !== 'undefined' ? document.getElementById('overlay') : null;
         if (ov) ov.classList.add('hidden');
         clearDebriefRematchBar();
-        joinMatch({ matchId: next.id, seat: nextSeat, baseUrl: lastBaseUrl, name: lastPlayerName });
+        joinMatch({
+          matchId: next.id,
+          seat: nextSeat,
+          baseUrl: lastBaseUrl,
+          name: lastPlayerName,
+          broadcast: broadcastMode,
+          autoNext,
+        });
         return;
       }
     } catch (err) {
@@ -278,26 +445,51 @@ export function createArenaController(app) {
     if (!seatsEl || !active || !app.world) return;
     const w = app.world;
     const en = isEn();
+    const multiSeat = seatMeta.length > 2;
+    const rankBySide = new Map();
+    if (multiSeat) {
+      const aliveRanked = seatMeta
+        .filter(s => !w.eliminated?.has(s.side))
+        .map(s => {
+          let army = 0;
+          for (const u of w.unitsOf(s.side)) army += (UNITS[u.type]?.cost || 300);
+          return { side: s.side, score: army + (w.credits[s.side] || 0) * 0.25 + (w.stats[s.side]?.killsValue || 0) * 0.5 };
+        })
+        .sort((a, b) => b.score - a.score);
+      aliveRanked.forEach((r, idx) => rankBySide.set(r.side, idx + 1));
+    }
+    const medals = ['', '🥇', '🥈', '🥉'];
     seatsEl.innerHTML = seatMeta.map(s => {
       const hex = PAINTS[s.color]?.color || '#4da3ff';
+      const elim = !!w.eliminated?.has(s.side);
       const roleIcon = s.controller === 'human' ? '👤' : s.controller === 'ai' ? '⚙' : '🤖';
-      const stateTag = s.controller === 'agent' && !s.joined
-        ? (en ? 'waiting' : '待接入')
-        : `$${Math.round(w.credits[s.side] || 0)} · ${w.unitsOf(s.side).length}u`;
+      const kills = w.stats[s.side]?.kills || 0;
+      const rk = rankBySide.get(s.side);
+      const rkTag = elim ? '💀 ' : (rk && medals[rk] ? `${medals[rk]} ` : '');
+      const stateTag = elim
+        ? (en ? `OUT · ⚔${kills}` : `出局 · ⚔${kills}`)
+        : s.controller === 'agent' && !s.joined
+          ? (en ? 'waiting' : '待接入')
+          : `$${Math.round(w.credits[s.side] || 0)} · ${w.unitsOf(s.side).length}u · ⚔${kills}`;
       const isMe = seatSide && s.side === seatSide;
       const docId = s.doctrine || w.subFaction?.[s.side]?.id;
       const docSpec = docId ? SUB_FACTIONS[docId] : null;
       const docTag = docSpec ? ` ${docSpec.icon}${en ? docSpec.nameEn : docSpec.nameZh}` : '';
       const flags = [];
-      if (w.upgrades?.[s.side]?.owned?.has('super') && !w.noSuperweapons && (w.superCd?.[s.side] || 0) <= 0) {
-        flags.push(s.faction === 'enemy' ? '☢' : '⚡');
+      if (!elim) {
+        if (w.upgrades?.[s.side]?.owned?.has('super') && !w.noSuperweapons && (w.superCd?.[s.side] || 0) <= 0) {
+          flags.push(s.faction === 'enemy' ? '☢' : '⚡');
+        }
+        if (docId && (w.doctrineCd?.[s.side] || 0) <= 0) flags.push('✦');
+        if ((w.rewardsBySide?.[s.side]?.surge || 0) >= 100) flags.push('🔥');
       }
-      if (docId && (w.doctrineCd?.[s.side] || 0) <= 0) flags.push('✦');
-      if ((w.rewardsBySide?.[s.side]?.surge || 0) >= 100) flags.push('🔥');
+      const thinkHtml = !elim && s.thinking
+        ? ` <span class="arena-thinking-dot" title="${esc(en ? 'LLM deliberating…' : '大模型思考中…')}">💭</span>`
+        : '';
       const flagHtml = flags.length ? ` <span class="arena-seat-flags">${flags.join('')}</span>` : '';
       const tip = en ? 'Click to focus camera on army / base' : '点击跳转镜头至该阵营前线/基地';
-      return `<button type="button" class="arena-seat-chip${isMe ? ' mine' : ''}" data-focus-side="${esc(s.side)}" title="${esc(tip)}" style="--seat-col:${hex}">`
-        + `<i class="dot"></i><b>${roleIcon} ${esc(s.agentName || s.side)}${esc(docTag)}</b>`
+      return `<button type="button" class="arena-seat-chip${isMe ? ' mine' : ''}${elim ? ' is-eliminated' : ''}" data-focus-side="${esc(s.side)}" title="${esc(tip)}" style="--seat-col:${hex}">`
+        + `<i class="dot"></i><b>${rkTag}${roleIcon} ${esc(s.agentName || s.side)}${esc(docTag)}</b>${thinkHtml}`
         + `<small>${esc(stateTag)}${flagHtml}</small></button>`;
     }).join('');
     for (const btn of seatsEl.querySelectorAll('button[data-focus-side]')) {
@@ -656,8 +848,10 @@ export function createArenaController(app) {
     autoCamCooldownSec = 0;
     lastAutoCamPos = app.camera ? { x: app.camera.x, y: app.camera.y } : null;
     renderHudHeader();
+    setBroadcastMode(broadcastMode);
     renderSeatsBar();
     renderMindFeed();
+    if (thoughts.length) showLiveCaption(thoughts[thoughts.length - 1]);
   }
 
   function handleBundle(bundle) {
@@ -685,14 +879,19 @@ export function createArenaController(app) {
     if (Array.isArray(bundle.thoughts) && bundle.thoughts.length) {
       const seenSeq = new Set(thoughts.map(t => t.seq));
       let added = false;
+      let latest = null;
       for (const th of bundle.thoughts) {
         if (!seenSeq.has(th.seq)) {
           thoughts.push(th);
           added = true;
+          if (!latest || th.kind === 'event' || latest.kind !== 'event') latest = th;
         }
       }
       if (thoughts.length > 80) thoughts.splice(0, thoughts.length - 80);
-      if (added) renderMindFeed();
+      if (added) {
+        renderMindFeed();
+        if (latest) showLiveCaption(latest);
+      }
     }
     renderHudHeader();
   }
@@ -740,6 +939,15 @@ export function createArenaController(app) {
 
     updateAutoCamera(dt, w);
 
+    if (captionTtlSec > 0) {
+      captionTtlSec = Math.max(0, captionTtlSec - dt);
+      if (captionTtlSec <= 0) renderLiveCaption();
+    }
+    if (obsCopyFlashT > 0) {
+      obsCopyFlashT = Math.max(0, obsCopyFlashT - dt);
+      if (obsCopyFlashT <= 0) renderHudHeader();
+    }
+
     if (hudEl && !hudEl.hidden && isDebriefOverlayOpen()) {
       renderHudHeader();
     } else if (w.tickCount - lastSeatRenderTick >= 15) {
@@ -772,10 +980,12 @@ export function createArenaController(app) {
       }
     } else if (e.key === 'a' || e.key === 'A') {
       autoCamBtn?.click();
+    } else if (e.key === 'b' || e.key === 'B') {
+      broadcastBtn?.click();
     }
   }
 
-  function joinMatch({ matchId: id, seat = 'spectator', baseUrl = defaultArenaHttpUrl(), name = 'Human Commander' }) {
+  function joinMatch({ matchId: id, seat = 'spectator', baseUrl = defaultArenaHttpUrl(), name = 'Human Commander', broadcast = false, autoNext: wantAutoNext = false }) {
     stop();
     matchId = String(id || '').trim().toUpperCase();
     seatSide = (seat && seat !== 'spectator') ? seat : null;
@@ -783,6 +993,8 @@ export function createArenaController(app) {
     lastPlayerName = name;
     rematchBusy = false;
     active = true;
+    autoNext = !!wantAutoNext && !seatSide;
+    setBroadcastMode(!!broadcast && !seatSide);
     if (!seatSide && typeof window !== 'undefined') {
       window.addEventListener('keydown', onSpectatorKey);
     }
@@ -814,7 +1026,13 @@ export function createArenaController(app) {
 
   function stop() {
     if (typeof window !== 'undefined') window.removeEventListener('keydown', onSpectatorKey);
+    stopAutoNextCountdown();
     active = false;
+    setBroadcastMode(false);
+    autoNext = false;
+    captionEntry = null;
+    captionTtlSec = 0;
+    if (captionEl) captionEl.hidden = true;
     unsubCommandMw?.();
     unsubCommandMw = null;
     client?.disconnectWs();
@@ -864,6 +1082,31 @@ export function createArenaController(app) {
       const curIdx = sides.indexOf(app.world.observerVision ?? null);
       app.world.observerVision = sides[(curIdx + 1) % sides.length];
       app.world.fogVersion++;
+      renderHudHeader();
+    };
+  }
+  if (broadcastBtn) {
+    broadcastBtn.onclick = () => {
+      if (!active || seatSide) return;
+      setBroadcastMode(!broadcastMode);
+      renderHudHeader();
+    };
+  }
+  if (autoNextBtn) {
+    autoNextBtn.onclick = () => {
+      if (!active || seatSide) return;
+      autoNext = !autoNext;
+      if (!autoNext) stopAutoNextCountdown();
+      renderHudHeader();
+    };
+  }
+  if (obsCopyBtn) {
+    obsCopyBtn.onclick = async () => {
+      if (!active || !matchId) return;
+      const origin = typeof window !== 'undefined' ? window.location.origin : lastBaseUrl;
+      const obsUrl = `${origin}/?arena=${matchId}&seat=spectator&broadcast=1&autonext=1&quality=high`;
+      await copyToClipboard(obsUrl);
+      obsCopyFlashT = 2.0;
       renderHudHeader();
     };
   }

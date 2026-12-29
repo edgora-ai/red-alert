@@ -6,51 +6,57 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { armorPbr } from './textures.js';
+import { hullPlatePbr } from './militaryTextures.js';
 import { PAINT_HEX } from '../sim/roster.js';
 
-const DARK = 0x151a22;
-const GUNMETAL = 0x26303c;
-const CHROME = 0xc6d6e6;
-const COPPER = 0xd4883e;
+const DARK = 0x171b21;
+const GUNMETAL = 0x202730;
+const CHROME = 0x92a0ac;
+const COPPER = 0xad6b32;
 
 function heroPalette(side) {
   const isP = side === 'player', isE = side === 'enemy';
   const accentHex = isP ? 0x4ae8ff : isE ? 0xff4e26 : (PAINT_HEX[side] ?? 0xffd268);
   return {
-    // 成熟写实军工科幻涂装（海军钴钢蓝 / 氧化铁红 / 钛陶瓷白 / 枪钢深碳），告别饱和玩具积木色
-    paint: isP ? 0x26598a : isE ? 0x9e251e : (PAINT_HEX[side] ?? 0xa68e4c),
-    paintDark: isP ? 0x152e4a : isE ? 0x521513 : 0x4f4225,
-    trim: isP ? 0xcad7e4 : isE ? 0xd6a670 : 0xd8ceb0,
-    deep: isP ? 0x1c2f44 : isE ? 0x3b1819 : 0x35404b,
-    steel: 0x4e5f72,
-    carbon: 0x161e28,
-    ink: 0x0d131c,
-    glass: isP ? 0x0e334a : 0x3a1612,
+    // 真实重型军工哑光涂装（海军岩板钢蓝 / 苏式氧化铁红 / 哑光钛灰 / 磷化枪钢），彻底消除塑料玩具感
+    paint: isP ? 0x244a72 : isE ? 0x82251e : (PAINT_HEX[side] ?? 0x917e46),
+    paintDark: isP ? 0x16293d : isE ? 0x421716 : 0x443921,
+    trim: isP ? 0x9aa9b8 : isE ? 0xb38d67 : 0xb3aa90,
+    deep: isP ? 0x1a2a3b : isE ? 0x331718 : 0x2f3842,
+    steel: 0x435160,
+    carbon: 0x161c24,
+    ink: 0x0e131b,
+    glass: isP ? 0x0e2f44 : 0x361512,
     accentHex,
-    amberHex: 0xffaa38,
-    redHex: 0xd93422,
-    goldHex: 0xdcb14e,
+    amberHex: 0xf29f32,
+    redHex: 0xd43524,
+    goldHex: 0xb89342,
   };
 }
 
 function pbr(color, o = {}) {
-  const useWear = !o.em && !o.map && !o.noWear && (o.metal ?? 0.45) >= 0.25 && (o.metal ?? 0.45) <= 0.88;
-  const armor = useWear ? armorPbr() : null;
-  const emissive = o.em ?? o.rim ?? 0x000000;
-  const emissiveIntensity = o.em ? (o.emi ?? 1) : (o.rim ? (o.rimi ?? 0.1) : 1);
+  const metal = o.metal ?? 0.34;
+  const useWear = !o.em && !o.map && !o.noWear && metal >= 0.18 && metal <= 0.88;
+  // 旗舰/英雄装甲直接复写 512px 军工焊接装甲板 PBR（深焊缝/铆钉/掉漆磨边/油渍流挂），与全军装备共用共享纹理缓存
+  const hull = useWear && !o.plainWear ? hullPlatePbr(0xc8d0d8, 0xe8eef4, { rx: 1.15, ry: 1.15 }) : null;
+  const armor = useWear && !hull ? armorPbr() : null;
+  // 严禁给涂装装甲挂假自发光（rim）——保留真实定向光/背光面立体明暗与沉重钢铁重量感
+  const emissive = o.em ?? 0x000000;
+  const emissiveIntensity = o.em ? (o.emi ?? 1) : 1;
+  const hasRoughMap = Boolean(hull?.roughnessMap || armor?.roughnessMap);
   return new THREE.MeshStandardMaterial({
     color: o.map ? 0xffffff : color,
-    map: o.map ?? armor?.albedoMap ?? null,
-    normalMap: armor?.normalMap ?? null,
-    normalScale: new THREE.Vector2(o.ns ?? 0.48, o.ns ?? 0.48),
-    roughnessMap: armor?.roughnessMap ?? null,
-    roughness: o.rough ?? (armor ? 0.50 : 0.36),
-    metalness: o.metal ?? (armor ? 0.58 : 0.48),
+    map: o.map ?? hull?.map ?? armor?.albedoMap ?? null,
+    normalMap: hull?.normalMap ?? armor?.normalMap ?? null,
+    normalScale: new THREE.Vector2(o.ns ?? (hull ? 0.86 : 0.44), o.ns ?? (hull ? 0.86 : 0.44)),
+    roughnessMap: hull?.roughnessMap ?? armor?.roughnessMap ?? null,
+    roughness: o.rough ?? (hasRoughMap ? 0.96 : 0.62),
+    metalness: metal,
     emissive,
     emissiveIntensity,
     transparent: o.alpha !== undefined,
     opacity: o.alpha ?? 1,
-    envMapIntensity: o.env ?? 1.45,
+    envMapIntensity: o.env ?? (metal > 0.72 ? 1.04 : 0.68),
     side: o.side ?? THREE.FrontSide,
   });
 }
@@ -284,7 +290,7 @@ function createHexShieldMaterial(colorHex = 0x38ecff) {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
     blending: THREE.AdditiveBlending,
     uniforms: {
       uTime: { value: 0 },
@@ -333,11 +339,11 @@ function createHexShieldMaterial(colorHex = 0x38ecff) {
         float theta = acos(clamp(dir.y, -1.0, 1.0));
         float hex = hexEdge(vec2(phi * 1.5, theta * 1.5));
         float scan = smoothstep(0.94, 1.0, sin(dir.y * 15.0 - uTime * 3.8) * 0.5 + 0.5);
-        float rim = fresnel * 0.72 + hex * (0.015 + fresnel * 0.62) + scan * (0.02 + fresnel * 0.28);
-        float hitBoost = uHit * (0.36 + hex * 0.72);
-        float alpha = clamp(rim * 0.56 + hitBoost, 0.0, 0.72);
-        vec3 col = mix(uColor, vec3(0.76, 0.98, 1.0), clamp(fresnel * 0.55 + scan * 0.35 + uHit * 0.6, 0.0, 1.0));
-        gl_FragColor = vec4(col * (1.02 + uHit * 0.95), alpha);
+        float rim = fresnel * 0.62 + hex * (0.012 + fresnel * 0.56) + scan * (0.018 + fresnel * 0.24);
+        float hitBoost = uHit * (0.07 + fresnel * 0.36 + hex * 0.22);
+        float alpha = clamp(rim * 0.44 + hitBoost, 0.0, 0.56);
+        vec3 col = mix(uColor, vec3(0.72, 0.96, 1.0), clamp(fresnel * 0.48 + scan * 0.28 + uHit * 0.35, 0.0, 1.0));
+        gl_FragColor = vec4(col * (0.88 + uHit * 0.32), alpha);
       }
     `,
   });
@@ -348,20 +354,20 @@ export function buildHeroTitan(side) {
   const P = heroPalette(side);
   const g = new THREE.Group();
 
-  const mPaint = pbr(P.paint, { rough: 0.36, metal: 0.64, rim: P.paint, rimi: 0.14 });
-  const mPaintD = pbr(P.paintDark, { rough: 0.44, metal: 0.68, rim: P.paintDark, rimi: 0.08 });
-  const mTrim = pbr(P.trim, { rough: 0.3, metal: 0.58 });
-  const mGold = pbr(P.goldHex, { rough: 0.24, metal: 0.88, noWear: true, env: 1.6 });
-  const mSteel = pbr(P.steel, { rough: 0.4, metal: 0.78 });
-  const mFrame = pbr(GUNMETAL, { rough: 0.48, metal: 0.8, noWear: true });
-  const mDark = pbr(DARK, { rough: 0.58, metal: 0.68, noWear: true });
-  const mChrome = pbr(CHROME, { rough: 0.18, metal: 0.94, noWear: true, env: 1.7 });
-  const mCopper = pbr(COPPER, { rough: 0.28, metal: 0.86, noWear: true });
+  const mPaint = pbr(P.paint, { rough: 0.98, metal: 0.26, env: 0.68 });
+  const mPaintD = pbr(P.paintDark, { rough: 1.0, metal: 0.30, env: 0.64 });
+  const mTrim = pbr(P.trim, { rough: 0.90, metal: 0.40, env: 0.76 });
+  const mGold = pbr(P.goldHex, { rough: 0.38, metal: 0.86, noWear: true, env: 1.15 });
+  const mSteel = pbr(P.steel, { rough: 0.74, metal: 0.78, env: 0.96 });
+  const mFrame = pbr(GUNMETAL, { rough: 0.66, metal: 0.84, plainWear: true, env: 1.02 });
+  const mDark = pbr(DARK, { rough: 0.86, metal: 0.24, noWear: true, env: 0.54 });
+  const mChrome = pbr(CHROME, { rough: 0.34, metal: 0.90, noWear: true, env: 1.15 });
+  const mCopper = pbr(COPPER, { rough: 0.44, metal: 0.84, noWear: true, env: 1.04 });
   const mGlow = glowMat(P.accentHex);
   const mGlowSoft = glowMat(P.accentHex, 0.32, true, THREE.DoubleSide);
   const mThruster = glowMat(P.accentHex, 0.88, true);
   const mAmber = glowMat(P.amberHex);
-  const mRed = pbr(0xd63226, { rough: 0.32, metal: 0.44, noWear: true });
+  const mRed = pbr(0xa82a20, { rough: 0.78, metal: 0.24, noWear: true, env: 0.64 });
 
   // 修长英雄比例机械双足（微外八战斗站姿，高机动反关节 + 脚踝散热喷口）
   const legs = [];
@@ -562,20 +568,20 @@ export function buildHeroApoc(side) {
   const P = heroPalette(side);
   const g = new THREE.Group();
 
-  const mPaint = pbr(P.paint, { rough: 0.4, metal: 0.58, rim: P.paint, rimi: 0.14 });
-  const mPaintD = pbr(P.paintDark, { rough: 0.48, metal: 0.64, rim: P.paintDark, rimi: 0.08 });
-  const mTrim = pbr(P.trim, { rough: 0.34, metal: 0.55 });
-  const mSteel = pbr(P.steel, { rough: 0.42, metal: 0.76 });
-  const mFrame = pbr(GUNMETAL, { rough: 0.5, metal: 0.78, noWear: true });
-  const mDark = pbr(DARK, { rough: 0.7, metal: 0.48, noWear: true });
-  const mChrome = pbr(CHROME, { rough: 0.2, metal: 0.92, noWear: true });
-  const mCopper = pbr(COPPER, { rough: 0.28, metal: 0.86, noWear: true });
+  const mPaint = pbr(P.paint, { rough: 0.98, metal: 0.26, env: 0.66 });
+  const mPaintD = pbr(P.paintDark, { rough: 1.0, metal: 0.30, env: 0.62 });
+  const mTrim = pbr(P.trim, { rough: 0.90, metal: 0.40, env: 0.74 });
+  const mSteel = pbr(P.steel, { rough: 0.74, metal: 0.78, env: 0.96 });
+  const mFrame = pbr(GUNMETAL, { rough: 0.66, metal: 0.84, plainWear: true, env: 1.02 });
+  const mDark = pbr(DARK, { rough: 0.88, metal: 0.22, noWear: true, env: 0.52 });
+  const mChrome = pbr(CHROME, { rough: 0.36, metal: 0.88, noWear: true, env: 1.12 });
+  const mCopper = pbr(COPPER, { rough: 0.44, metal: 0.84, noWear: true, env: 1.04 });
   const mGlow = glowMat(P.accentHex);
   const mMolten = glowMat(0xff6b20);
   const mHeadlamp = glowMat(0xffe6a0);
   const mRedGlow = glowMat(P.redHex);
-  const mRed = pbr(0xd63226, { rough: 0.34, metal: 0.44, noWear: true });
-  const mHaz = pbr(0xffffff, { map: sharedHazardTexture(), rough: 0.52, metal: 0.2, noWear: true });
+  const mRed = pbr(0xa82a20, { rough: 0.78, metal: 0.24, noWear: true, env: 0.64 });
+  const mHaz = pbr(0xffffff, { map: sharedHazardTexture(), rough: 0.82, metal: 0.16, noWear: true, env: 0.58 });
 
   // 倒角斜甲主车体 + 首上 6 块独立螺栓 ERA 装甲 + 侧面炽热熔融反应堆散热格栅！
   g.add(bevelPlate([[-0.78, 0.14], [0.54, 0.14], [0.84, 0.28], [0.52, 0.48], [-0.68, 0.48], [-0.84, 0.32]], 0.74, mPaintD, { x: 0, y: 0, z: 0 }));
@@ -689,19 +695,19 @@ export function buildHeroKirov(side) {
   const P = heroPalette(side);
   const g = new THREE.Group();
 
-  const mPaint = pbr(P.paint, { rough: 0.38, metal: 0.54, rim: P.paint, rimi: 0.14 });
-  const mPaintD = pbr(P.paintDark, { rough: 0.46, metal: 0.6, rim: P.paintDark, rimi: 0.08 });
-  const mTrim = pbr(P.trim, { rough: 0.34, metal: 0.56 });
-  const mSteel = pbr(P.steel, { rough: 0.38, metal: 0.78 });
-  const mFrame = pbr(GUNMETAL, { rough: 0.46, metal: 0.8, noWear: true });
-  const mDark = pbr(DARK, { rough: 0.58, metal: 0.62, noWear: true });
-  const mCopper = pbr(COPPER, { rough: 0.28, metal: 0.88, noWear: true });
+  const mPaint = pbr(P.paint, { rough: 0.98, metal: 0.26, env: 0.66 });
+  const mPaintD = pbr(P.paintDark, { rough: 1.0, metal: 0.30, env: 0.62 });
+  const mTrim = pbr(P.trim, { rough: 0.90, metal: 0.40, env: 0.74 });
+  const mSteel = pbr(P.steel, { rough: 0.74, metal: 0.78, env: 0.96 });
+  const mFrame = pbr(GUNMETAL, { rough: 0.66, metal: 0.84, plainWear: true, env: 1.02 });
+  const mDark = pbr(DARK, { rough: 0.86, metal: 0.24, noWear: true, env: 0.54 });
+  const mCopper = pbr(COPPER, { rough: 0.44, metal: 0.84, noWear: true, env: 1.04 });
   const mAmber = glowMat(P.amberHex);
   const mHot = glowMat(0xff451e);
   const mPropBlur = glowMat(0x202630, 0.25);
   const mJetFlame = glowMat(0xff5a22, 0.78, true);
-  const mRed = pbr(0xd63226, { rough: 0.32, metal: 0.46, noWear: true });
-  const mHull = pbr(0xffffff, { map: kirovHullTexture(), rough: 0.44, metal: 0.46, noWear: true });
+  const mRed = pbr(0xa82a20, { rough: 0.78, metal: 0.24, noWear: true, env: 0.64 });
+  const mHull = pbr(0xffffff, { map: kirovHullTexture(), rough: 0.78, metal: 0.30, noWear: true, env: 0.70 });
 
   // 22 段丝滑曲面气囊（兼顾近赏光滑轮廓与 8k 旗舰三角预算）
   const kirovR = x => Math.sin(Math.pow(Math.max(0.001, Math.min(0.999, (x + 1.88) / 3.76)), 0.82) * Math.PI) * 0.72;
@@ -785,14 +791,14 @@ export function buildHeroCarrier(side) {
   const P = heroPalette(side);
   const g = new THREE.Group();
 
-  const mPaint = pbr(P.paint, { rough: 0.38, metal: 0.58, rim: P.paint, rimi: 0.14 });
-  const mPaintD = pbr(P.paintDark, { rough: 0.46, metal: 0.64, rim: P.paintDark, rimi: 0.08 });
-  const mTrim = pbr(P.trim, { rough: 0.32, metal: 0.56 });
-  const mSteel = pbr(P.steel, { rough: 0.4, metal: 0.76 });
-  const mFrame = pbr(GUNMETAL, { rough: 0.48, metal: 0.78, noWear: true });
-  const mDark = pbr(DARK, { rough: 0.6, metal: 0.58, noWear: true });
-  const mDeck = pbr(0xffffff, { map: carrierDeckTexture(), rough: 0.54, metal: 0.38, noWear: true });
-  const mGlass = pbr(P.glass, { rough: 0.12, metal: 0.88, noWear: true, env: 1.7 });
+  const mPaint = pbr(P.paint, { rough: 0.98, metal: 0.26, env: 0.68 });
+  const mPaintD = pbr(P.paintDark, { rough: 1.0, metal: 0.30, env: 0.64 });
+  const mTrim = pbr(P.trim, { rough: 0.90, metal: 0.40, env: 0.76 });
+  const mSteel = pbr(P.steel, { rough: 0.74, metal: 0.78, env: 0.96 });
+  const mFrame = pbr(GUNMETAL, { rough: 0.66, metal: 0.84, plainWear: true, env: 1.02 });
+  const mDark = pbr(DARK, { rough: 0.86, metal: 0.24, noWear: true, env: 0.54 });
+  const mDeck = pbr(0xffffff, { map: carrierDeckTexture(), rough: 0.84, metal: 0.22, noWear: true, env: 0.64 });
+  const mGlass = pbr(P.glass, { rough: 0.14, metal: 0.86, noWear: true, env: 1.25 });
   const mGlow = glowMat(P.accentHex);
   const mGlowSoft = glowMat(P.accentHex, 0.38, true, THREE.DoubleSide);
   const mIon = glowMat(P.accentHex, 0.86, true);
@@ -906,12 +912,12 @@ export function buildHeroGunship(side) {
   const P = heroPalette(side);
   const g = new THREE.Group();
 
-  const mPaint = pbr(P.paint, { rough: 0.36, metal: 0.58, rim: P.paint, rimi: 0.14 });
-  const mPaintD = pbr(P.paintDark, { rough: 0.44, metal: 0.64, rim: P.paintDark, rimi: 0.08 });
-  const mTrim = pbr(P.trim, { rough: 0.3, metal: 0.56 });
-  const mSteel = pbr(P.steel, { rough: 0.4, metal: 0.76 });
-  const mFrame = pbr(GUNMETAL, { rough: 0.48, metal: 0.76, noWear: true });
-  const mGlass = pbr(P.glass, { rough: 0.1, metal: 0.9, noWear: true, env: 1.7 });
+  const mPaint = pbr(P.paint, { rough: 0.96, metal: 0.28, env: 0.70 });
+  const mPaintD = pbr(P.paintDark, { rough: 1.0, metal: 0.32, env: 0.64 });
+  const mTrim = pbr(P.trim, { rough: 0.88, metal: 0.42, env: 0.76 });
+  const mSteel = pbr(P.steel, { rough: 0.74, metal: 0.78, env: 0.96 });
+  const mFrame = pbr(GUNMETAL, { rough: 0.66, metal: 0.84, plainWear: true, env: 1.02 });
+  const mGlass = pbr(P.glass, { rough: 0.14, metal: 0.86, noWear: true, env: 1.25 });
   const mGlow = glowMat(P.accentHex);
   const mFanGlow = glowMat(P.accentHex, 0.84, true);
 
@@ -947,12 +953,12 @@ export function buildHeroPrism(side) {
   const P = heroPalette(side);
   const g = new THREE.Group();
 
-  const mPaint = pbr(P.paint, { rough: 0.38, metal: 0.58, rim: P.paint, rimi: 0.14 });
-  const mPaintD = pbr(P.paintDark, { rough: 0.46, metal: 0.64, rim: P.paintDark, rimi: 0.08 });
-  const mTrim = pbr(P.trim, { rough: 0.32, metal: 0.56 });
-  const mSteel = pbr(P.steel, { rough: 0.4, metal: 0.76 });
-  const mFrame = pbr(GUNMETAL, { rough: 0.5, metal: 0.76, noWear: true });
-  const mDark = pbr(DARK, { rough: 0.66, metal: 0.48, noWear: true });
+  const mPaint = pbr(P.paint, { rough: 0.98, metal: 0.26, env: 0.68 });
+  const mPaintD = pbr(P.paintDark, { rough: 1.0, metal: 0.30, env: 0.64 });
+  const mTrim = pbr(P.trim, { rough: 0.90, metal: 0.40, env: 0.76 });
+  const mSteel = pbr(P.steel, { rough: 0.74, metal: 0.78, env: 0.96 });
+  const mFrame = pbr(GUNMETAL, { rough: 0.66, metal: 0.84, plainWear: true, env: 1.02 });
+  const mDark = pbr(DARK, { rough: 0.88, metal: 0.22, noWear: true, env: 0.52 });
 
   g.add(bevelPlate([[-0.56, 0.14], [0.46, 0.14], [0.62, 0.24], [0.42, 0.36], [-0.52, 0.36]], 0.56, mPaintD, { x: 0, y: 0, z: 0 }));
   for (const s of [-1, 1]) {
@@ -992,17 +998,17 @@ export function buildHeroArtillery(side, isLongsword = false) {
   const P = heroPalette(side);
   const g = new THREE.Group();
 
-  const mPaint = pbr(P.paint, { rough: 0.4, metal: 0.56, rim: P.paint, rimi: 0.14 });
-  const mPaintD = pbr(P.paintDark, { rough: 0.46, metal: 0.62, rim: P.paintDark, rimi: 0.08 });
-  const mTrim = pbr(P.trim, { rough: 0.34, metal: 0.54 });
-  const mSteel = pbr(P.steel, { rough: 0.42, metal: 0.74 });
-  const mFrame = pbr(GUNMETAL, { rough: 0.52, metal: 0.76, noWear: true });
-  const mDark = pbr(DARK, { rough: 0.7, metal: 0.38, noWear: true });
-  const mChrome = pbr(CHROME, { rough: 0.2, metal: 0.92, noWear: true });
-  const mGlass = pbr(P.glass, { rough: 0.12, metal: 0.88, noWear: true, env: 1.5 });
-  const mRed = pbr(0xd63226, { rough: 0.32, metal: 0.42, noWear: true });
+  const mPaint = pbr(P.paint, { rough: 0.98, metal: 0.26, env: 0.66 });
+  const mPaintD = pbr(P.paintDark, { rough: 1.0, metal: 0.30, env: 0.62 });
+  const mTrim = pbr(P.trim, { rough: 0.90, metal: 0.40, env: 0.74 });
+  const mSteel = pbr(P.steel, { rough: 0.74, metal: 0.78, env: 0.96 });
+  const mFrame = pbr(GUNMETAL, { rough: 0.66, metal: 0.84, plainWear: true, env: 1.02 });
+  const mDark = pbr(DARK, { rough: 0.88, metal: 0.20, noWear: true, env: 0.50 });
+  const mChrome = pbr(CHROME, { rough: 0.36, metal: 0.88, noWear: true, env: 1.12 });
+  const mGlass = pbr(P.glass, { rough: 0.14, metal: 0.86, noWear: true, env: 1.20 });
+  const mRed = pbr(0xa82a20, { rough: 0.78, metal: 0.24, noWear: true, env: 0.64 });
   const mGlow = glowMat(P.accentHex);
-  const mPad = pbr(0xe8a832, { rough: 0.45, metal: 0.4 });
+  const mPad = pbr(0xbd882c, { rough: 0.88, metal: 0.26, env: 0.65 });
 
   g.add(bevelBox(1.18, 0.14, 0.52, mFrame, -0.02, 0.18, 0));
   g.add(bevelPlate([[0.18, 0.22], [0.56, 0.22], [0.64, 0.32], [0.52, 0.48], [0.18, 0.48]], 0.48, mPaint, { x: 0, y: 0, z: 0 }));

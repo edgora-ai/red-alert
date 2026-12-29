@@ -168,8 +168,42 @@ export function grantObjectiveReward(world, side, obj) {
   }
 }
 
+export function tickEndgameSweep(world) {
+  if (!world || world.winner || world.rift || world.mode?.campaign || world.mode?.survival) return;
+  if (world.tickCount < 90 * TICK_RATE || world.tickCount % (15 * TICK_RATE) !== 0) return;
+  const activeSides = (world.sideIds || []).filter(s => !world.eliminated?.has(s));
+  if (activeSides.length < 2) return;
+  world._endgameSwept ??= new Set();
+  for (const targetSide of activeSides) {
+    const blds = world.buildingsOf(targetSide);
+    const units = world.unitsOf(targetSide);
+    if (blds.length > 2) continue;
+    if (blds.some(b => b.type === 'yard') || units.some(u => u.type === 'mcv')) continue;
+    const targets = blds.length ? blds : units.slice(0, 3);
+    if (!targets.length) continue;
+    const dur = 10 * TICK_RATE;
+    for (const hunter of activeSides) {
+      if (!world.hostile(hunter, targetSide)) continue;
+      for (const t of targets) {
+        world.scans?.push({ side: hunter, x: t.x, y: t.y, r: 9, ttl: dur, max: dur });
+      }
+    }
+    if (!world._endgameSwept.has(targetSide)) {
+      world._endgameSwept.add(targetSide);
+      const focus = targets[0];
+      world.recordCombatEvent?.({
+        kind: 'endgameSweep',
+        targetSide,
+        x: Math.round(focus.x * 10) / 10,
+        y: Math.round(focus.y * 10) / 10,
+      });
+    }
+  }
+}
+
 export function tickObjectives(world) {
   if (!world || world.winner || world.rift || world.mode?.campaign || world.mode?.survival) return;
+  tickEndgameSweep(world);
   if (!world.activeObjective) {
     if (world.tickCount >= (world.nextObjectiveAt ?? Infinity)) {
       spawnDropZoneObjective(world);
