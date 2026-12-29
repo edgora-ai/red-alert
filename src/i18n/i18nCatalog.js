@@ -403,6 +403,10 @@ export const EN_TEXT_MAP = {
   '冷却 -60% · 三军授勋！': 'CD -60% · ARMY PROMOTED!',
   '🛡 铁壁防线落成 · 全基地抢修 +40%!': '🛡 FORTRESS LINE DEPLOYED · BASE REPAIRED +40%!',
   '⚡ 特种奇袭抵达 · 15s 全图透视!': '⚡ SPEC-OPS ARRIVED · 15s FULL MAP REVEAL!',
+  '🔥 绝境背水一战！全军死守反击': '🔥 LAST STAND OVERDRIVE! ALL HANDS DEFEND!',
+  '⚠ 敌方主基地濒危触发「绝境背水一战」：敌军部队与防御塔 10 秒全面超频死守！': '⚠ Enemy Yard critical — hostile forces triggered 10s LAST STAND OVERDRIVE!',
+  '⚡ 极端天象 · 离子风暴降临！能量武器 +15%，空中航速 -20%（12s）！': '⚡ STORM FRONT · Ion Storm active! Energy +15% DMG, Air -20% Speed (12s)!',
+  '❄ 极端天象 · 极地暴风雪来袭！全军视野 -2 格（12s）！': '❄ STORM FRONT · Polar Blizzard active! All vision -2 tiles (12s)!',
   '🛡 仁帅护盾 · 光棱与焊修组就位!': '🛡 GUARDIAN AEGIS · PRISM & REPAIR READY!',
   '⚔ 铁腕强攻 · 泰坦狂热空降!': '⚔ IRON ASSAULT · TITAN SURGE DROP!',
   '✦ 史诗英雄降临 · 光棱指挥官': '✦ FACTION HERO DEPLOYED · PRISM COMMANDER',
@@ -656,6 +660,10 @@ export function translateZhToEn(text) {
     const map = { '战略金库空投': 'War Vault', '轨道精锐空投': 'Orbital Drop', '战区超频信标': 'Sector Overdrive', '截获敌方试验旗舰': 'Classified Prototype' };
     return `⚠ Hostiles captured the midfield Drop Zone (${map[mObjLose[1]] || mObjLose[1]})!`;
   }
+  const mLastStandFx = text.match(/^🔥 背水一战! \+\$(\d+)$/);
+  if (mLastStandFx) return `🔥 LAST STAND! +$${mLastStandFx[1]}`;
+  const mLastStandSub = text.match(/^基地濒危激发终极斗志：全军与防御塔 10 秒超频过载 · 急救 \+25% · 紧急军费 \+\$(\d+)$/);
+  if (mLastStandSub) return `Yard critical! All units & turrets overcharged 10s · +25% Heal · +$${mLastStandSub[1]} war chest`;
   const mChainFx = text.match(/^🔥 连环殉爆 ×(\d+)!$/);
   if (mChainFx) return `🔥 CHAIN BLAST ×${mChainFx[1]}!`;
   const mSurgeFx = text.match(/^🔥 战术狂热 ×(\d+)\s+\+\$(\d+)$/);

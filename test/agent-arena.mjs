@@ -1060,3 +1060,114 @@ test('ARENA-14: Sub-Faction Doctrines & Protocols in Arena, Prototype Drop Zone,
     mgr.destroyAll();
   }
 });
+
+test('ARENA-15: Last-Stand Overdrive, Storm Front Mutator, Weather/LastStand Telemetry, Smart Demo Bot Choices & 1-Click Rematch/Swap', async () => {
+  const { createArenaManager, decideDemoBotActions } = await import('../scripts/arena-core.mjs');
+  const { applyDamage } = await import('../src/sim/combat.js');
+  const { translateZhToEn } = await import('../src/i18n/i18nCatalog.js');
+  const { CLIMAX_TACTICAL_CHOICES } = await import('../src/sim/rewards.js');
+
+  // 1) Last-Stand Overdrive triggers once when Yard drops <= 35% HP from hostile fire
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202915, map: 'plains', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true, mutators: ['storm_front'] });
+  const w = m.world;
+  const yard = w.buildingsOf('player').find(b => b.type === 'yard');
+  const turret = w.addBuilding('player', 'laser', Math.max(2, yard.tx + 4), yard.ty);
+  const allyTank = w.unitsOf('player').find(u => u.weapon);
+  allyTank.hp = allyTank.maxHp * 0.5;
+  const foe = w.addUnit('enemy', 'apoc', yard.x + 3, yard.y);
+  const credBefore = w.credits.player;
+
+  const obsPre = observeWorldForSide(w, 'player');
+  assert.equal(obsPre.lastStandAvailable, true, 'obs.lastStandAvailable starts true');
+  assert.equal(obsPre.weather.current, 'clear');
+
+  // Drop Yard to 30% HP via hostile damage -> triggers Last-Stand Overdrive!
+  yard.hp = yard.maxHp * 0.36;
+  applyDamage(w, yard, yard.maxHp * 0.08, 'shell', foe, { noFlank: true });
+  assert.equal(w.lastStandUsed?.has('player'), true, 'Last-Stand triggers when Yard drops <= 35% HP');
+  assert.ok(w.credits.player >= credBefore + 500, 'Last-Stand awards emergency war chest');
+  assert.ok((allyTank.overclock || 0) >= 290, 'Last-Stand overclocks combat units for 10s');
+  assert.ok(allyTank.hp > allyTank.maxHp * 0.65, 'Last-Stand field-heals combat units +25%');
+  if (turret) assert.ok((turret.overcharged || 0) >= 290, 'Last-Stand overcharges defense turrets for 10s');
+
+  // Must NOT trigger a second time
+  const credAfter1 = w.credits.player;
+  applyDamage(w, yard, 20, 'shell', foe, { noFlank: true });
+  assert.equal(w.credits.player, credAfter1, 'Last-Stand triggers strictly once per commander');
+  const obsPost = observeWorldForSide(w, 'player');
+  assert.equal(obsPost.lastStandAvailable, false);
+  assert.ok(obsPost.recentEvents.some(ev => ev.kind === 'lastStand' && ev.side === 'player'), 'lastStand recorded in recentEvents');
+
+  // 2) Storm Front mutator fires alternating Ion Storm (50s) & Blizzard (100s) on non-arctic/non-maze map (plains)
+  w.tickCount = 50 * 30 - 1;
+  m.tick();
+  assert.ok(w.ionStormTicks > 0 && w.weather === 'rain', 'storm_front launches Ion Storm at 50s on plains');
+  const obsIon = observeWorldForSide(w, 'player');
+  assert.ok(obsIon.weather.ionStormSec > 0, 'obs.weather reports live ionStormSec');
+
+  w.tickCount = 100 * 30 - 1;
+  m.tick();
+  assert.ok(w.blizzardTicks > 0 && w.weather === 'snow', 'storm_front alternates to Polar Blizzard at 100s on plains');
+  const obsBliz = observeWorldForSide(w, 'player');
+  assert.ok(obsBliz.weather.blizzardSec > 0, 'obs.weather reports live blizzardSec');
+
+  // 3) Smart Demo Bot choice selection picks fortress_drop when Yard is damaged, else spec_ops_drop
+  const fakeObsLow = {
+    ...obsPost,
+    myBuildings: [{ id: yard.id, type: 'yard', hp: 400, maxHp: 1500, x: yard.x, y: yard.y }],
+    rewards: { surgePct: 0, surgeReady: false, pendingChoice: { title: 'climax', options: CLIMAX_TACTICAL_CHOICES } },
+  };
+  const planLow = decideDemoBotActions(fakeObsLow, {});
+  assert.equal(planLow.actions.find(a => a.type === 'pickChoice')?.id, 'fortress_drop', 'Demo Bot chooses fortress_drop when Yard < 75% HP');
+
+  const fakeObsHealthy = {
+    ...obsPost,
+    myBuildings: [{ id: yard.id, type: 'yard', hp: 1500, maxHp: 1500, x: yard.x, y: yard.y }],
+    rewards: { surgePct: 0, surgeReady: false, pendingChoice: { title: 'climax', options: CLIMAX_TACTICAL_CHOICES } },
+  };
+  const planHealthy = decideDemoBotActions(fakeObsHealthy, {});
+  assert.equal(planHealthy.actions.find(a => a.type === 'pickChoice')?.id, 'spec_ops_drop', 'Demo Bot chooses spec_ops_drop when Yard is healthy');
+
+  // 4) 1-Click Arena Rematch & Swap Sides preserves mutators/doctrines/demoBots and swaps factions cleanly
+  const mgr = createArenaManager();
+  try {
+    const r1 = mgr.createMatchRoom({
+      preset: 'agent_vs_agent',
+      map: 'river',
+      modeKey: 'apex',
+      speed: 2,
+      stepMode: true,
+      demoBots: true,
+      doctrines: 'random',
+      mutators: ['storm_front', 'proto_war'],
+    });
+    const same = mgr.controlMatch(r1.id, { action: 'rematch', swapFactions: false });
+    assert.notEqual(same.id, r1.id, 'Rematch creates a fresh match room');
+    assert.equal(same.map, 'river');
+    assert.equal(same.modeKey, 'apex');
+    assert.deepEqual(same.mutators, ['proto_war', 'storm_front']);
+    assert.equal(same.seats[0].faction, 'player');
+    assert.equal(same.seats[0].demoBot, true, 'Rematch re-attaches Demo Bots');
+    assert.ok(same.seats[0].doctrine, 'Rematch keeps Sub-Faction Generals active');
+
+    const swapped = mgr.controlMatch(r1.id, { action: 'rematch', swapFactions: true });
+    assert.equal(swapped.seats[0].faction, 'enemy', 'Swap-Sides rematch flips Seat 1 from Allied to Soviet');
+    assert.equal(swapped.seats[1].faction, 'player', 'Swap-Sides rematch flips Seat 2 from Soviet to Allied');
+  } finally {
+    mgr.destroyAll();
+  }
+
+  // 5) EN zero-CJK check on all new Last-Stand & Storm Front strings
+  const CJK = /[\u4e00-\u9fff]/;
+  for (const zh of [
+    '🔥 绝境背水一战！全军死守反击',
+    '🔥 背水一战! +$500',
+    '基地濒危激发终极斗志：全军与防御塔 10 秒超频过载 · 急救 +25% · 紧急军费 +$500',
+    '⚠ 敌方主基地濒危触发「绝境背水一战」：敌军部队与防御塔 10 秒全面超频死守！',
+    '⚡ 极端天象 · 离子风暴降临！能量武器 +15%，空中航速 -20%（12s）！',
+    '❄ 极端天象 · 极地暴风雪来袭！全军视野 -2 格（12s）！',
+  ]) {
+    assert.equal(CJK.test(translateZhToEn(zh)), false, `EN translation must contain zero CJK for "${zh}"`);
+  }
+});

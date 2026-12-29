@@ -90,7 +90,13 @@ export function decideDemoBotActions(obs, mem = {}) {
     reasons.push('Activating Tactical Surge Overdrive!');
   }
   if (obs.rewards?.pendingChoice?.options?.length) {
-    const opt = obs.rewards.pendingChoice.options[0];
+    const opts = obs.rewards.pendingChoice.options;
+    const yard = (obs.myBuildings || []).find(b => b.type === 'yard');
+    const yardLow = yard && yard.hp < yard.maxHp * 0.75;
+    const prefOrder = yardLow
+      ? ['fortress_drop', 'surge_ammo', 'drop_elite', 'spec_ops_drop', 'tech_rush']
+      : ['spec_ops_drop', 'drop_elite', 'surge_ammo', 'fortress_drop', 'tech_rush'];
+    const opt = prefOrder.map(id => opts.find(o => o.id === id)).find(Boolean) || opts[0];
     actions.push({ type: 'pickChoice', id: opt.id });
     reasons.push(`Claiming reinforcement: ${opt.name}`);
   }
@@ -826,7 +832,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     return ok;
   }
 
-  function controlMatch(matchId, { action, speed, ticks = 30, side = null, agentName = null } = {}) {
+  function controlMatch(matchId, { action, speed, ticks = 30, side = null, agentName = null, swapFactions = false } = {}) {
     const room = getMatchRoom(matchId);
     if (!room) throw new Error(`Match "${matchId}" not found`);
     const w = room.match.world;
@@ -862,6 +868,43 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     if (action === 'spawnDemoBot') {
       attachDemoBot(matchId, side, agentName);
       return serializeMatchSummary(room);
+    }
+    if (action === 'rematch') {
+      const hadDoctrines = room.seatMeta.some(s => !!s.doctrine);
+      const nextSeats = room.seatMeta.map(s => {
+        const nextFac = swapFactions ? (s.faction === 'enemy' ? 'player' : 'enemy') : s.faction;
+        const nextCol = swapFactions && (s.color === 'player' || s.color === 'enemy')
+          ? (s.color === 'player' ? 'enemy' : 'player')
+          : s.color;
+        return {
+          role: s.role,
+          controller: s.controller,
+          difficulty: room.config.seats?.find((_, i) => room.seatMeta[i]?.side === s.side)?.difficulty || 'normal',
+          faction: nextFac,
+          team: s.team,
+          color: nextCol,
+          agentName: s.demoBot ? undefined : s.agentName,
+        };
+      });
+      const hadDemoBots = room.seatMeta.some(s => s.demoBot);
+      const nextRoom = createMatchRoom({
+        preset: room.preset,
+        map: room.config.map,
+        modeKey: room.config.modeKey,
+        fund: room.config.fund,
+        limit: room.config.limit,
+        speed: room.speed,
+        stepMode: room.stepMode,
+        autoPace: room.autoPace,
+        minPaceSpeed: room.minPaceSpeed,
+        mutators: room.config.mutators || [],
+        doctrines: hadDoctrines ? 'random' : null,
+        seats: nextSeats,
+        demoBots: hadDemoBots,
+        autoStart: !room.stepMode,
+        title: room.title,
+      });
+      return serializeMatchSummary(nextRoom);
     }
     if (action === 'resign' && side && w.sides[side]) {
       submitRawCommand(matchId, side, { type: 'resign' });
@@ -970,7 +1013,7 @@ export const MCP_TOOLS = [
         demoBots: { type: 'boolean', default: false, description: 'Auto-attach demo API bots to agent seats.' },
         autoStart: { type: 'boolean', default: true },
         difficulty: { type: 'string', enum: ['easy', 'normal', 'hard'], default: 'normal' },
-        mutators: { type: 'array', items: { type: 'string' }, description: 'Optional fun mutators: crate_rain, hero_brawl, sudden_tech, super_frenzy, proto_war, fast_build, rich_ore, lethal, double_funds, no_super, no_fog.' },
+        mutators: { type: 'array', items: { type: 'string' }, description: 'Optional fun mutators: crate_rain, hero_brawl, sudden_tech, super_frenzy, proto_war, storm_front, fast_build, rich_ore, lethal, double_funds, no_super, no_fog.' },
         doctrines: { description: 'Optional sub-faction generals: "random" or map e.g. {"player":"prism_div","enemy":"iron_tide"}.' },
       },
     },

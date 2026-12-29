@@ -26,6 +26,7 @@ export function createArenaController(app) {
   const statusEl = document.getElementById('arenaHudStatus');
   const seatsEl = document.getElementById('arenaHudSeats');
   const powerBarEl = document.getElementById('arenaPowerBar');
+  const rematchBarEl = document.getElementById('arenaRematchBar');
   const feedEl = document.getElementById('arenaMindFeed');
   const pauseBtn = document.getElementById('arenaPauseBtn');
   const speedBtn = document.getElementById('arenaSpeedBtn');
@@ -38,6 +39,9 @@ export function createArenaController(app) {
   let active = false;
   let matchId = null;
   let seatSide = null; // null => spectator, 'player'/'enemy'/... => human seat
+  let lastBaseUrl = defaultArenaHttpUrl();
+  let lastPlayerName = 'Human Commander';
+  let rematchBusy = false;
   let builtMatch = null;
   let unsubCommandMw = null;
   let applyingFromServer = false;
@@ -169,6 +173,49 @@ export function createArenaController(app) {
       collapseBtn.title = en ? (collapsed ? 'Expand Mind Feed' : 'Collapse Mind Feed') : (collapsed ? '展开思考流' : '收起思考流');
     }
     hudEl.classList.toggle('collapsed', collapsed);
+    renderRematchBar();
+  }
+
+  function renderRematchBar() {
+    if (!rematchBarEl) return;
+    const ended = active && (serverStatus === 'ended' || !!app.world?.winner);
+    rematchBarEl.hidden = !ended;
+    if (!ended) return;
+    const en = isEn();
+    rematchBarEl.innerHTML = `<button type="button" class="arena-rematch-btn" data-rematch="same"${rematchBusy ? ' disabled' : ''}>${en ? '🔄 Instant Rematch' : '🔄 原配置再来一局'}</button>`
+      + `<button type="button" class="arena-rematch-btn swap" data-rematch="swap"${rematchBusy ? ' disabled' : ''}>${en ? '🔀 Swap Sides' : '🔀 互换阵营再战'}</button>`;
+    for (const btn of rematchBarEl.querySelectorAll('button[data-rematch]')) {
+      btn.onclick = () => triggerRematch(btn.dataset.rematch === 'swap');
+    }
+  }
+
+  async function triggerRematch(swapFactions = false) {
+    if (!active || !client || !matchId || rematchBusy) return;
+    rematchBusy = true;
+    renderRematchBar();
+    try {
+      const next = await client.controlMatch(matchId, { action: 'rematch', swapFactions });
+      if (next?.id) {
+        const nextSeat = seatSide
+          ? (next.seats?.find(s => s.controller === 'human')?.side || seatSide)
+          : 'spectator';
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.set('arena', next.id);
+          url.searchParams.set('seat', nextSeat);
+          window.history?.replaceState?.(null, '', url.toString());
+        } catch { /* ignore */ }
+        rematchBusy = false;
+        joinMatch({ matchId: next.id, seat: nextSeat, baseUrl: lastBaseUrl, name: lastPlayerName });
+        return;
+      }
+    } catch (err) {
+      if (app.world) {
+        app.world.messages.push({ side: app.world.localSide, text: `⚠ Rematch failed: ${err.message}`, ttl: 180 });
+      }
+    }
+    rematchBusy = false;
+    renderRematchBar();
   }
 
   function renderSeatsBar() {
@@ -561,6 +608,9 @@ export function createArenaController(app) {
     stop();
     matchId = String(id || '').trim().toUpperCase();
     seatSide = (seat && seat !== 'spectator') ? seat : null;
+    lastBaseUrl = baseUrl;
+    lastPlayerName = name;
+    rematchBusy = false;
     active = true;
     syncOk = true;
     collapsed = false;

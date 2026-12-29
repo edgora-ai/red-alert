@@ -128,54 +128,74 @@ export function tickEnvironment(world, applyDamageFn) {
   const isMist = world.weather === 'mist';
 
   // 0) V92 雪原要塞动态极地暴风雪周期（每 75s 突袭 15s，全军视野缩减 -2 格，纯确定性）
-  if (world.mapType === 'arctic') {
-    if (world.tickCount > 0 && world.tickCount % ENV_RULES.blizzardCycle === 0) {
-      world.blizzardTicks = ENV_RULES.blizzardDuration;
-      world.weather = 'snow';
-      world.events.push({ type: 'weatherShift', weather: 'snow' });
-      if (world.humanSide) {
-        world.messages.push({
-          side: world.humanSide,
-          text: '❄ 极地暴风雪袭来！全军视野缩减 -2 格（15s），正是潜行突袭良机！',
-          ttl: 180,
-        });
-      }
-      if (!world._blizzardLogged) {
-        world._blizzardLogged = true;
-        recordChronicle(world, 'blizzard', {
-          zh: '极地暴风雪席卷雪原要塞，能见度骤降，战场进入盲区伏击时刻！',
-          en: 'An Arctic Blizzard swept across the citadel, slashing visibility and opening a stealth ambush window!',
-        });
-      }
-    } else if ((world.blizzardTicks || 0) > 0) {
-      world.blizzardTicks--;
+  if (world.mapType === 'arctic' && world.tickCount > 0 && world.tickCount % ENV_RULES.blizzardCycle === 0) {
+    world.blizzardTicks = ENV_RULES.blizzardDuration;
+    world.weather = 'snow';
+    world.events.push({ type: 'weatherShift', weather: 'snow' });
+    if (world.humanSide) {
+      world.messages.push({
+        side: world.humanSide,
+        text: '❄ 极地暴风雪袭来！全军视野缩减 -2 格（15s），正是潜行突袭良机！',
+        ttl: 180,
+      });
+    }
+    if (!world._blizzardLogged) {
+      world._blizzardLogged = true;
+      recordChronicle(world, 'blizzard', {
+        zh: '极地暴风雪席卷雪原要塞，能见度骤降，战场进入盲区伏击时刻！',
+        en: 'An Arctic Blizzard swept across the citadel, slashing visibility and opening a stealth ambush window!',
+      });
+    }
+  } else if ((world.blizzardTicks || 0) > 0) {
+    world.blizzardTicks--;
+    if (world.blizzardTicks === 0 && world.stormFront && world.weather === 'snow') {
+      world.weather = 'clear';
     }
   }
 
   // 0.2) V96 玄武峡谷离子风暴（每 70s 持续 12s：能量武器 +15% 伤害，空军移速 -20%）
-  if (world.mapType === 'maze') {
-    if (world.tickCount > 0 && world.tickCount % ENV_RULES.ionStormCycle === 0) {
-      world.ionStormTicks = ENV_RULES.ionStormDuration;
+  if (world.mapType === 'maze' && world.tickCount > 0 && world.tickCount % ENV_RULES.ionStormCycle === 0) {
+    world.ionStormTicks = ENV_RULES.ionStormDuration;
+    world.weather = 'rain';
+    world.events.push({ type: 'weatherShift', weather: 'rain', lightning: true });
+    if (world.humanSide) {
+      world.messages.push({
+        side: world.humanSide,
+        text: '⚡ 峡谷离子风暴爆发！能量武器火力 +15%，空中航速 -20%（12s）！',
+        ttl: 180,
+      });
+    }
+    if (!world._ionStormLogged) {
+      world._ionStormLogged = true;
+      recordChronicle(world, 'ionStorm', {
+        zh: '玄武峡谷爆发高能离子风暴，光棱与磁暴武器全面增幅！',
+        en: 'A Basalt Canyon Ion Storm surged, supercharging all energy weapons while disrupting aircraft!',
+      });
+    }
+  } else if ((world.ionStormTicks || 0) > 0) {
+    world.ionStormTicks--;
+    if (world.ionStormTicks === 0 && world.weather === 'rain') {
+      world.weather = 'clear';
+    }
+  }
+
+  // 0.22) 极端天象变异（storm_front）：任意地图每 50s 交替爆发高能离子风暴与极地暴风雪
+  const stormCycle = 50 * TICK_RATE;
+  if (world.stormFront && world.tickCount > 0 && world.tickCount % stormCycle === 0) {
+    const phase = Math.floor(world.tickCount / stormCycle);
+    if (phase % 2 === 1) {
+      world.ionStormTicks = Math.max(world.ionStormTicks || 0, ENV_RULES.ionStormDuration);
       world.weather = 'rain';
       world.events.push({ type: 'weatherShift', weather: 'rain', lightning: true });
       if (world.humanSide) {
-        world.messages.push({
-          side: world.humanSide,
-          text: '⚡ 峡谷离子风暴爆发！能量武器火力 +15%，空中航速 -20%（12s）！',
-          ttl: 180,
-        });
+        world.messages.push({ side: world.humanSide, text: '⚡ 极端天象 · 离子风暴降临！能量武器 +15%，空中航速 -20%（12s）！', ttl: 180 });
       }
-      if (!world._ionStormLogged) {
-        world._ionStormLogged = true;
-        recordChronicle(world, 'ionStorm', {
-          zh: '玄武峡谷爆发高能离子风暴，光棱与磁暴武器全面增幅！',
-          en: 'A Basalt Canyon Ion Storm surged, supercharging all energy weapons while disrupting aircraft!',
-        });
-      }
-    } else if ((world.ionStormTicks || 0) > 0) {
-      world.ionStormTicks--;
-      if (world.ionStormTicks === 0 && world.weather === 'rain') {
-        world.weather = 'clear';
+    } else {
+      world.blizzardTicks = Math.max(world.blizzardTicks || 0, ENV_RULES.ionStormDuration);
+      world.weather = 'snow';
+      world.events.push({ type: 'weatherShift', weather: 'snow' });
+      if (world.humanSide) {
+        world.messages.push({ side: world.humanSide, text: '❄ 极端天象 · 极地暴风雪来袭！全军视野 -2 格（12s）！', ttl: 180 });
       }
     }
   }

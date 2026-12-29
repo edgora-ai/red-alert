@@ -90,6 +90,14 @@ export const SKIRMISH_MUTATORS = [
     descZh: '开局各方缴获 1 台敌阵营试验旗舰（天启/基洛夫 或 泰坦/晨曦炮艇），跨阵营混编激战！',
     descEn: 'Every commander starts with a stolen cross-faction flagship prototype for wild mixed-tech battles!',
   },
+  {
+    id: 'storm_front',
+    icon: '🌪',
+    nameZh: '极端天象',
+    nameEn: 'Storm Front',
+    descZh: '任意地图每 50 秒交替爆发离子风暴（能量火力 +15% + 雷暴充能）与极地暴风雪（视野 -2 格）！',
+    descEn: 'Alternating Ion Storms (+15% energy DMG) & Polar Blizzards (-2 vision) strike any map every 50s!',
+  },
 ];
 
 export const MUTATOR_MAP = Object.fromEntries(SKIRMISH_MUTATORS.map(m => [m.id, m]));
@@ -213,6 +221,8 @@ export function applySkirmishMutators(world, ids) {
       if (Number.isFinite(world.nextObjectiveAt)) {
         world.nextObjectiveAt = Math.min(world.nextObjectiveAt, 40 * TICK_RATE);
       }
+    } else if (id === 'storm_front') {
+      world.stormFront = true;
     }
   }
   return active;
