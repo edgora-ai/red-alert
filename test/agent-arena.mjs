@@ -1552,3 +1552,78 @@ test('ARENA-20: Esports Play-by-Play Event Cards, 4P FFA Caster Bar Top-2 Leader
     assert.ok(matches.length >= 2, `src/i18n/i18n.js must localize showdown "${id}" in both ZH & EN`);
   }
 });
+
+test('ARENA-21: LLM build-item Forgiveness, Vanguard Shield & Aegis Buff, Ace Kill-Spree Cards & #swTimers/#casterBar Zero-Overlap', async () => {
+  const { createArenaManager } = await import('../scripts/arena-core.mjs');
+  const { normalizeAgentAction } = await import('../src/sim/agentProtocol.js');
+  const { applySubFactionDoctrine, castDoctrineProtocol } = await import('../src/sim/doctrines.js');
+  const { translateZhToEn } = await import('../src/i18n/i18nCatalog.js');
+  const { layoutTopLeftHud } = await import('../src/ui/hudDockActions.js');
+
+  const CJK = /[\u4e00-\u9fff]/;
+
+  // 1) LLM zero-friction build/construct normalization (fixes {type:'build', item:'power'} trap!)
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202921, map: 'plains', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const w = m.world;
+  assert.deepEqual(normalizeAgentAction(w, 'player', { type: 'build', item: 'power' }).cmd, { type: 'produce', item: 'power' });
+  assert.deepEqual(normalizeAgentAction(w, 'player', { type: 'build', building: 'barracks' }).cmd, { type: 'produce', item: 'barracks', building: 'barracks' });
+  assert.deepEqual(normalizeAgentAction(w, 'player', { type: 'construct', unit: 'cheetah', n: 2 }).cmd, { type: 'produce', item: 'cheetah', unit: 'cheetah', n: 2 });
+  assert.deepEqual(normalizeAgentAction(w, 'player', { type: 'build' }).cmd, { type: 'placeNearBase' });
+
+  // 2) Allied Hero Vanguard 120 Prism Shield + Aegis Armored Nanite Dome combat counter-buff
+  applySubFactionDoctrine(w, 'player', 'aegis_armor');
+  const van = w.addUnit('player', 'vanguard', 25, 25);
+  assert.equal(van.maxShield, 120, 'Vanguard starts with 120 Prism Deflector Shield');
+  assert.equal(van.shield, 120);
+  van.hp = 200;
+  van.shield = 10;
+  w.doctrineCd.player = 0;
+  assert.equal(castDoctrineProtocol(w, 'player', van.x, van.y), true);
+  assert.equal(van.shield, 120, 'Nanite Repair Dome refills Vanguard shield');
+  assert.ok(van.hp >= 400, 'Nanite Repair Dome heals +220 HP');
+  assert.ok((van.overclock || 0) >= 100, 'Nanite Repair Dome grants 3.5s Aegis Overclock');
+  assert.ok((van.ironCurtain || 0) >= 70, 'Nanite Repair Dome grants 2.5s Fortified Shield');
+
+  // 3) 5-Kill & 10-Kill Ace Rampage Spree (combatLog + obs.recentEvents + Arena Mind Feed golden event card + EN purity)
+  const mgr = createArenaManager();
+  try {
+    const room = mgr.createMatchRoom({ preset: 'agent_vs_agent', map: 'plains', modeKey: 'classic', seed: 55521, stepMode: true, demoBots: true });
+    const rw = room.match.world;
+    const ace = rw.addUnit('player', 'vanguard', 36, 36);
+    ace.kills = 4;
+    const f5 = rw.addUnit('enemy', 'rifle', 37, 36);
+    rw.killEntity(f5, ace);
+    ace.kills = 9;
+    const f10 = rw.addUnit('enemy', 'rifle', 37, 36);
+    rw.killEntity(f10, ace);
+    mgr.advanceTicks(room, 1);
+
+    const obs = observeWorldForSide(rw, 'player');
+    assert.ok(obs.recentEvents.some(ev => ev.kind === 'killSpree' && ev.kills === 5), 'obs.recentEvents includes 5-kill spree');
+    assert.ok(obs.recentEvents.some(ev => ev.kind === 'killSpree' && ev.kills === 10), 'obs.recentEvents includes 10-kill spree');
+    const spreeCards = room.thoughts.filter(t => t.kind === 'event' && t.thought.includes('KILL'));
+    assert.equal(spreeCards.length, 2, 'Both 5-kill and 10-kill rampages emit Play-by-Play Event Cards');
+    for (const c of spreeCards) {
+      assert.ok(Number.isFinite(c.x) && Number.isFinite(c.y), 'Kill-spree card carries click-to-jump coordinates');
+      assert.equal(CJK.test(c.thought), false, `EN kill-spree card zero CJK: "${c.thought}"`);
+      assert.ok(c.thoughtZh.includes('连斩'), 'ZH kill-spree card localized');
+    }
+    assert.equal(CJK.test(translateZhToEn('🔥 5连斩狂暴!')), false);
+    assert.equal(CJK.test(translateZhToEn('👑 10连斩战神!')), false);
+  } finally {
+    mgr.destroyAll();
+  }
+
+  // 4) layoutTopLeftHud clears #swTimers cleanly below #casterBar when top-center overlaps top-left
+  const makeBox = (wPx, hPx, hidden = false) => ({ hidden, offsetWidth: wPx, offsetHeight: hPx, style: {} });
+  const nodes = {
+    canvasWrap: { clientWidth: 1020, clientHeight: 720 },
+    casterBar: makeBox(740, 86, false), // leftEdge = (1020-740)/2 = 140 < 224!
+    swTimers: makeBox(190, 96, false),
+    evaComms: makeBox(280, 108, false),
+  };
+  const tops = layoutTopLeftHud({ getElementById: id => nodes[id] || null });
+  assert.ok(tops.swTimers >= 104, `swTimers (${tops.swTimers}) must clear below casterBar (10+86+8=104)`);
+  assert.ok(tops.evaComms >= tops.swTimers + 96 + 8, `evaComms (${tops.evaComms}) must stack below swTimers`);
+});

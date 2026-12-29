@@ -494,6 +494,20 @@ export class World {
         killer.kills = (killer.kills || 0) + 1;
         const def = this.defOf(e);
         this.addXp(killer, Math.round((def.cost || 300) * 0.3 + (e.maxHp || 100) * 0.35));
+        if (killer.kind === 'unit' && (killer.kills === 5 || killer.kills === 10)) {
+          this.recordCombatEvent({
+            kind: 'killSpree',
+            side: killer.side,
+            unitType: killer.type,
+            kills: killer.kills,
+            x: Math.round(killer.x * 10) / 10,
+            y: Math.round(killer.y * 10) / 10,
+          });
+          if (killer.side === this.humanSide || this.observing) {
+            const label = killer.kills >= 10 ? '👑 10连斩战神!' : '🔥 5连斩狂暴!';
+            this.fx.push({ type: 'text', text: label, color: killer.kills >= 10 ? '#ffe066' : '#ff944d', x: killer.x, y: killer.y - 1.35, ttl: 95, max: 95 });
+          }
+        }
       }
       awardAceBounty(this, e, killer);
       if (realActor) onCombatKillBond(this, killer, e);

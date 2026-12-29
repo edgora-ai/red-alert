@@ -376,7 +376,7 @@ export function createArenaController(app) {
     }
     const dramaEv = (w.combatLog || []).slice(-8).reverse().find(
       ev => (w.tickCount - ev.tick) <= 90 && Number.isFinite(ev.x)
-        && (ev.kind === 'lastStand' || ev.kind === 'flagshipKill'),
+        && (ev.kind === 'lastStand' || ev.kind === 'flagshipKill' || ev.kind === 'killSpree'),
     );
     if (dramaEv) {
       return { x: dramaEv.x, y: dramaEv.y, hold: 3.6 };

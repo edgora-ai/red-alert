@@ -493,7 +493,7 @@ export function observeWorldForSide(world, side, opts = {}) {
   const recentEvents = [];
   for (const ev of (world.combatLog || []).slice(-24)) {
     const involvesMe = ev.killerSide === side || ev.victimSide === side || ev.side === side;
-    let visible = useFull || involvesMe || ev.kind === 'superArming' || ev.kind === 'objective' || ev.kind === 'lastStand' || ev.kind === 'flagshipKill';
+    let visible = useFull || involvesMe || ev.kind === 'superArming' || ev.kind === 'objective' || ev.kind === 'lastStand' || ev.kind === 'flagshipKill' || ev.kind === 'killSpree';
     if (!visible && Number.isFinite(ev.x) && Number.isFinite(ev.y)) {
       const tx = Math.floor(ev.x), ty = Math.floor(ev.y);
       visible = world.inBounds(tx, ty) && visionGrid[world.idx(tx, ty)] >= 2;
@@ -518,7 +518,9 @@ export function observeWorldForSide(world, side, opts = {}) {
               ? { side: ev.side, pos: [ev.x, ev.y] }
               : ev.kind === 'flagshipKill'
                 ? { killerSide: ev.killerSide, victimSide: ev.victimSide, victimType: ev.victimType, bounty: ev.bounty, pos: [ev.x, ev.y] }
-                : {
+                : ev.kind === 'killSpree'
+                  ? { side: ev.side, unitType: ev.unitType, kills: ev.kills, pos: [ev.x, ev.y] }
+                  : {
             side: ev.side,
             power: ev.power,
             pos: [ev.x, ev.y],
@@ -768,6 +770,10 @@ export function resolveAgentUnitIds(world, side, idsOrSelector, opts = {}) {
 
 const TYPE_ALIASES = {
   train: 'produce',
+  construct: 'produce',
+  create: 'produce',
+  make: 'produce',
+  queue: 'produce',
   build_unit: 'produce',
   build_structure: 'produce',
   research: 'produce',
@@ -836,10 +842,16 @@ export function normalizeAgentAction(world, side, rawAction) {
   }
   const rawType = String(rawAction.type || rawAction.cmd || '').trim();
   if (!rawType) return { error: 'Missing action.type' };
-  const mappedType = TYPE_ALIASES[rawType] || rawType;
+  let mappedType = TYPE_ALIASES[rawType] || rawType;
 
-  if (mappedType === 'build' && (!Number.isFinite(Number(rawAction.tx)) || !Number.isFinite(Number(rawAction.ty)))) {
-    return { cmd: { type: 'placeNearBase' } };
+  const hasProduceTarget = Boolean(rawAction.item || rawAction.unit || rawAction.building || rawAction.upgrade);
+  const hasPlaceCoords = Number.isFinite(Number(rawAction.tx)) && Number.isFinite(Number(rawAction.ty));
+  if (mappedType === 'build' && !hasPlaceCoords) {
+    if (hasProduceTarget) {
+      mappedType = 'produce';
+    } else {
+      return { cmd: { type: 'placeNearBase' } };
+    }
   }
 
   if (!world.commands.has(mappedType)) {

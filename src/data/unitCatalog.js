@@ -75,6 +75,7 @@ export const UNIT_SKILLS = {
   siege: { units: ['mlrs', 'longsword'], rangeBonus: 2.5, cdMul: 0.8 },
   mirage: { ambushMul: 1.5 },
   titan: { maxShield: 250, regenDelay: 5 * TICK_RATE, regenRate: 25 },
+  vanguard: { maxShield: 120 },
   gunship: { maxShield: 220 },
   carrier: { maxShield: 450, aaDmgMul: 0.72 },
   kirov: { buildingMul: 1.35, crashDmg: 360, crashRadius: 3.5 },

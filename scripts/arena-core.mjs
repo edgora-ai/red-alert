@@ -527,6 +527,21 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
           `✦ ${who} 夺取中场战略热点「${rw?.nameZh || ev.reward}」！`,
           { kind: 'event', x: ev.x, y: ev.y },
         );
+      } else if (ev.kind === 'killSpree') {
+        const who = nameOf(ev.side);
+        const uEn = String(ev.unitType || 'unit').toUpperCase();
+        const uZh = UNITS[ev.unitType]?.name || ev.unitType || '王牌';
+        const k = ev.kills || 5;
+        const badge = k >= 10 ? '👑' : '🔥';
+        recordThought(
+          room,
+          ev.side,
+          `${badge} ${who}'s ${uEn} is on a ${k}-KILL ${k >= 10 ? 'UNSTOPPABLE' : 'RAMPAGE'}!`,
+          '',
+          '',
+          `${badge} ${who} 的「${uZh}」达成 ${k} 连斩${k >= 10 ? '封神战神' : '大杀特杀'}！`,
+          { kind: 'event', x: ev.x, y: ev.y },
+        );
       } else if (ev.kind === 'superArming') {
         const who = nameOf(ev.side);
         const blds = w.buildingsOf(ev.side);
