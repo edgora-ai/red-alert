@@ -787,3 +787,87 @@ test('ARENA-11: Transparent chevron sprite guard, RA2 veteran perks, new supply 
   assert.ok(wm.buildingsOf('player').some(b => b.type === 'radar'), 'sudden_tech pre-builds Radar');
   assert.ok(wm.credits.player >= 8000, 'sudden_tech grants +$3,000 bonus credits');
 });
+
+test('ARENA-12: Dynamic Drop-Zone Objectives, Combined-Arms Synergy, Hero skillReady & super_frenzy mutator', async () => {
+  const fs = await import('node:fs');
+  const { spawnDropZoneObjective } = await import('../src/sim/battleObjectives.js');
+  const { hasCombinedArmsSupport } = await import('../src/sim/combatTactics.js');
+  const { applyDamage } = await import('../src/sim/combat.js');
+
+  // 1) Guard battlefieldZoneHelpers SpriteMaterial has transparent:true
+  const bzSrc = fs.readFileSync('src/render/battlefieldZoneHelpers.js', 'utf8');
+  for (const m of bzSrc.matchAll(/new THREE\.SpriteMaterial\(\{([^}]+)\}\)/g)) {
+    assert.match(m[1], /transparent:\s*true/, 'battlefieldZoneHelpers SpriteMaterial must set transparent:true');
+  }
+
+  // 2) Dynamic Drop-Zone spawn, contested pause, capture & Vault reward + Agent observation
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202901, map: 'plains', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const w = m.world;
+  const obj = spawnDropZoneObjective(w, 'vault');
+  assert.ok(obj && w.activeObjective);
+  const obsSpawn = observeWorldForSide(w, 'player');
+  assert.equal(obsSpawn.activeObjective.reward, 'vault');
+
+  // Both sides inside -> contested pauses progress
+  const bTank = w.addUnit('player', 'cheetah', obj.x - 1, obj.y);
+  const rTank = w.addUnit('enemy', 'tyrant', obj.x + 1, obj.y);
+  bTank.holdFire = true; rTank.holdFire = true;
+  for (let i = 0; i < 15; i++) m.tick();
+  assert.equal(w.activeObjective.contested, true, 'Both teams inside ring must contest Drop Zone');
+  assert.equal(w.activeObjective.progress, 0, 'Contested Drop Zone pauses capture progress');
+
+  // Remove enemy -> Blue captures in 8s and claims +$1,200 Vault
+  w.killEntity(rTank);
+  const credBefore = w.credits.player;
+  for (let i = 0; i < 250; i++) m.tick();
+  assert.equal(w.activeObjective, null, 'Drop Zone clears once captured');
+  assert.ok(w.credits.player >= credBefore + 1200, 'Vault Drop Zone awards +$1,200 credits');
+
+  // Orbital & Overdrive reward paths
+  const objOrb = spawnDropZoneObjective(w, 'orbital');
+  const unitsBefore = w.unitsOf('player').length;
+  bTank.x = objOrb.x; bTank.y = objOrb.y;
+  for (let i = 0; i < 250; i++) m.tick();
+  assert.ok(w.unitsOf('player').length >= unitsBefore + 2, 'Orbital Drop Zone spawns 2 veteran reinforcements');
+
+  // 3) Combined-Arms Synergy (infantry + vehicle within 4 tiles -> inf +12% dmg, veh -10% dmg taken)
+  const mCa = createMatch({ seed: 202902, map: 'plains', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const wca = mCa.world;
+  const soloTank = wca.addUnit('player', 'cheetah', 30, 30);
+  const pairTank = wca.addUnit('player', 'cheetah', 50, 50);
+  const pairInf = wca.addUnit('player', 'rifle', 51.5, 50);
+  const shooter = wca.addUnit('enemy', 'tyrant', 50, 54);
+  mCa.tick(); // rebuild spatial index
+  assert.equal(hasCombinedArmsSupport(wca, soloTank), false);
+  assert.equal(hasCombinedArmsSupport(wca, pairTank), true);
+  assert.equal(hasCombinedArmsSupport(wca, pairInf), true);
+  const soloHp0 = soloTank.hp, pairHp0 = pairTank.hp;
+  applyDamage(wca, soloTank, 100, 'shell', shooter);
+  applyDamage(wca, pairTank, 100, 'shell', shooter);
+  const soloTaken = soloHp0 - soloTank.hp;
+  const pairTaken = pairHp0 - pairTank.hp;
+  assert.ok(pairTaken < soloTaken * 0.95, `Combined-arms vehicle takes -10% dmg (solo=${soloTaken}, paired=${pairTaken})`);
+
+  // 4) super_frenzy + hero_brawl mutators expose skillReady & 60s superweapon cadence
+  const mFrenzy = createMatch({
+    seed: 202903,
+    map: 'standard',
+    mode: GAME_MODES.classic,
+    seats,
+    allowMultiHuman: true,
+    spectate: true,
+    mutators: ['super_frenzy', 'hero_brawl'],
+  });
+  const wf = mFrenzy.world;
+  assert.equal(wf.upgrades.player.owned.has('super'), true, 'super_frenzy unlocks superweapon at tick 0');
+  assert.ok(wf.superCd.player <= 45 * 30, 'super_frenzy arms first strike within 45s');
+  const obsHero = observeWorldForSide(wf, 'player');
+  const van = obsHero.myUnits.find(u => u.type === 'vanguard');
+  assert.equal(van?.skillReady, true, 'Hero unit exposes skillReady=true in Agent observation');
+
+  // 5) Guard minimap.js renders activeObjective using imported SIDE_COLORS (no undefined PAINTS ReferenceError)
+  const mmSrc = fs.readFileSync('src/ui/minimap.js', 'utf8');
+  assert.ok(mmSrc.includes('SIDE_COLORS[w.paint(ob.capturingSide)]'), 'minimap Drop Zone uses SIDE_COLORS');
+  assert.equal(/\bPAINTS\[/.test(mmSrc), false, 'minimap must not reference unimported PAINTS');
+});

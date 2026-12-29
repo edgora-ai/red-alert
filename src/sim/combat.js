@@ -8,7 +8,7 @@ import { entityOnHighGround, damageBridgesInRadius, CRATER_RULES, stampCrater, u
 import { clearGarrisonOccupants } from './garrison.js';
 import { COMBO_RULES, SMOKE_RULES, isInSmoke, findPrismSupporters, findPrismTowerSupporters } from './teamplay.js';
 import { igniteForestAround } from './environment.js';
-import { TACTIC_RULES, ACE_AURA_RULES, isInspiredByAce, scoreTargetPriority, applyCombatStatuses, tryArmorShatter } from './combatTactics.js';
+import { TACTIC_RULES, ACE_AURA_RULES, COMBINED_ARMS_RULES, hasCombinedArmsSupport, isInspiredByAce, scoreTargetPriority, applyCombatStatuses, tryArmorShatter } from './combatTactics.js';
 import { forEachInRadius } from './spatial.js';
 import { TRICK_RULES } from './tricks.js';
 import { isStealthDetectedBySide } from './visibility.js';
@@ -694,6 +694,15 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
   if (src?.side && world.scans?.length && world.hostile(src.side, target.side)) {
     if (world.scans.some(sc => world.allied(sc.side, src.side) && dist(target.x, target.y, sc.x, sc.y) <= sc.r)) {
       damage *= 1.15;
+    }
+  }
+  // 步坦协同实战收益：步兵得装甲掩护 +12% 火力，地面载具得步兵伴随护卫 -10% 承伤
+  if (!opts?.noFlank && !world.rift) {
+    if (src?.kind === 'unit' && world.unitDef(src)?.inf && hasCombinedArmsSupport(world, src)) {
+      damage *= COMBINED_ARMS_RULES.infDmgMul;
+    }
+    if (target.kind === 'unit' && !world.unitDef(target)?.inf && !world.unitDef(target)?.fly && hasCombinedArmsSupport(world, target)) {
+      damage *= COMBINED_ARMS_RULES.vehDmgTakenMul;
     }
   }
   // PR #23 战略高地俯射优势：居高临下打击低地目标获得 +12% 伤害加成

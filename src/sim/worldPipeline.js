@@ -18,6 +18,7 @@ import { updateBridgeAttack } from './terrainOps.js';
 import { updateGarrisonAndTransportOrder, updateGarrisonFire } from './garrison.js';
 import { tickTeamplay } from './teamplay.js';
 import { tickEnvironment } from './environment.js';
+import { tickObjectives } from './battleObjectives.js';
 import { checkMiracleSurvivor } from './chronicle.js';
 import { isHarvester } from '../data/entityTraits.js';
 
@@ -215,6 +216,7 @@ export function createWorldTickPipeline() {
         tickDoctrineProtocols(w);
         tickTeamplay(w);
         tickEnvironment(w, applyDamage);
+        tickObjectives(w);
         if (w.tickCount % 15 === 0) {
           for (const e of w.entities.values()) {
             if (e.kind === 'unit' && !e.dead) checkMiracleSurvivor(w, e);

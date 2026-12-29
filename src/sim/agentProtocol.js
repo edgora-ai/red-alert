@@ -10,6 +10,7 @@ import {
   TICK_RATE,
   ECON,
   UNITS,
+  HERO_SKILLS,
   BUILDINGS,
   UPGRADES,
   POWERS,
@@ -319,6 +320,8 @@ export function observeWorldForSide(world, side, opts = {}) {
           ironCurtainSec: e.ironCurtain > 0 ? round1(e.ironCurtain / TICK_RATE) : undefined,
           stunSec: e.stun > 0 ? round1(e.stun / TICK_RATE) : undefined,
           overclockSec: e.overclock > 0 ? round1(e.overclock / TICK_RATE) : undefined,
+          skillReady: HERO_SKILLS[e.type] ? ((e.skillCd || 0) <= 0) : undefined,
+          skillCdSec: HERO_SKILLS[e.type] && (e.skillCd || 0) > 0 ? round1(e.skillCd / TICK_RATE) : undefined,
         });
       }
       continue;
@@ -487,7 +490,7 @@ export function observeWorldForSide(world, side, opts = {}) {
   const recentEvents = [];
   for (const ev of (world.combatLog || []).slice(-24)) {
     const involvesMe = ev.killerSide === side || ev.victimSide === side || ev.side === side;
-    let visible = useFull || involvesMe || ev.kind === 'superArming';
+    let visible = useFull || involvesMe || ev.kind === 'superArming' || ev.kind === 'objective';
     if (!visible && Number.isFinite(ev.x) && Number.isFinite(ev.y)) {
       const tx = Math.floor(ev.x), ty = Math.floor(ev.y);
       visible = world.inBounds(tx, ty) && visionGrid[world.idx(tx, ty)] >= 2;
@@ -506,7 +509,9 @@ export function observeWorldForSide(world, side, opts = {}) {
         }
         : ev.kind === 'superArming'
           ? { side: ev.side, readyInSec: ev.readyInSec }
-          : {
+          : ev.kind === 'objective'
+            ? { state: ev.state, side: ev.side || undefined, reward: ev.reward, pos: [ev.x, ev.y] }
+            : {
             side: ev.side,
             power: ev.power,
             pos: [ev.x, ev.y],
@@ -556,6 +561,21 @@ export function observeWorldForSide(world, side, opts = {}) {
       y: round1(c.y),
       ttlSec: round1((c.ttl || 0) / TICK_RATE),
     }));
+
+  const activeObjective = world.activeObjective
+    ? {
+      id: world.activeObjective.id,
+      x: round1(world.activeObjective.x),
+      y: round1(world.activeObjective.y),
+      radius: world.activeObjective.radius,
+      reward: world.activeObjective.reward,
+      rewardName: world.activeObjective.rewardEn,
+      progressPct: Math.round((world.activeObjective.progress / Math.max(1, world.activeObjective.goal)) * 100),
+      capturingSide: world.activeObjective.capturingSide,
+      contested: !!world.activeObjective.contested,
+      ttlSec: round1((world.activeObjective.ttl || 0) / TICK_RATE),
+    }
+    : undefined;
 
   const rift = world.rift
     ? {
@@ -625,6 +645,7 @@ export function observeWorldForSide(world, side, opts = {}) {
     oreClusters: summarizeOreClusters(world, baseX, baseY, maxOreClusters),
     landmarks,
     crates: crates.length ? crates : undefined,
+    activeObjective,
     bridges,
     rift,
     rewards,

@@ -399,3 +399,109 @@ export function syncMines(ren, w, groundAt) {
     }
   }
 }
+
+// 3D 动态战略空投热点光圈（含实时占领进度条、争夺闪红与双语透明悬浮标牌，严格遵守资源释放）
+export function syncDropZoneObjective(ren) {
+  const w = ren.world;
+  const obj = w?.activeObjective;
+  if (!obj) {
+    if (ren.dropZoneGroup) ren.dropZoneGroup.visible = false;
+    return;
+  }
+  if (!ren.dropZoneGroup) {
+    const g = new THREE.Group();
+    const outer = new THREE.Mesh(
+      new THREE.RingGeometry(0.92, 1.0, 48),
+      new THREE.MeshBasicMaterial({ color: 0xffd24d, side: THREE.DoubleSide, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    outer.rotation.x = -Math.PI / 2;
+    outer.position.y = 0.08;
+    outer.renderOrder = 8;
+    const fill = new THREE.Mesh(
+      new THREE.CircleGeometry(0.92, 40),
+      new THREE.MeshBasicMaterial({ color: 0xffd24d, side: THREE.DoubleSide, transparent: true, opacity: 0.10, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    fill.rotation.x = -Math.PI / 2;
+    fill.position.y = 0.06;
+    fill.renderOrder = 6;
+    const prog = new THREE.Mesh(
+      new THREE.RingGeometry(0.08, 0.90, 40),
+      new THREE.MeshBasicMaterial({ color: 0x62f2ff, side: THREE.DoubleSide, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    prog.rotation.x = -Math.PI / 2;
+    prog.position.y = 0.072;
+    prog.renderOrder = 7;
+    const spire = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.22, 4.6, 12, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xffe066, side: THREE.DoubleSide, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    spire.position.y = 2.3;
+    spire.renderOrder = 10;
+    let labelSp = null, labelCv = null, labelTex = null;
+    if (typeof document !== 'undefined') {
+      labelCv = document.createElement('canvas');
+      labelCv.width = 320; labelCv.height = 56;
+      labelTex = new THREE.CanvasTexture(labelCv);
+      labelTex.colorSpace = THREE.SRGBColorSpace;
+      labelSp = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex, transparent: true, depthTest: false, depthWrite: false, fog: false }));
+      labelSp.scale.set(4.8, 0.84, 1);
+      labelSp.position.y = 3.85;
+      labelSp.renderOrder = 24;
+      g.add(labelSp);
+    }
+    g.add(fill, prog, outer, spire);
+    g.userData = { outer, fill, prog, spire, labelSp, labelCv, labelTex, lastSig: '' };
+    ren.dropZoneGroup = g;
+    ren.scene.add(g);
+  }
+  const g = ren.dropZoneGroup;
+  const ud = g.userData;
+  const gy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(obj.x, obj.y)) : 0;
+  const pulse = 0.5 + 0.5 * Math.sin(ren.animTime * (obj.contested ? 11 : 4.2));
+  const pct = Math.max(0, Math.min(100, Math.round((obj.progress / Math.max(1, obj.goal)) * 100)));
+  const col = obj.contested
+    ? 0xff5a45
+    : obj.capturingSide
+      ? (PAINT_HEX[w.paint(obj.capturingSide)] ?? 0x62f2ff)
+      : 0xffd24d;
+  g.visible = true;
+  g.position.set(obj.x, gy, obj.y);
+  ud.outer.scale.setScalar(obj.radius * (0.985 + pulse * 0.03));
+  ud.outer.material.color.setHex(col);
+  ud.outer.material.opacity = 0.65 + pulse * 0.30;
+  ud.fill.scale.setScalar(obj.radius);
+  ud.fill.material.color.setHex(col);
+  ud.fill.material.opacity = obj.contested ? (0.14 + pulse * 0.08) : (0.08 + pulse * 0.04);
+  ud.prog.visible = pct > 0;
+  ud.prog.scale.setScalar(Math.max(0.05, obj.radius * (pct / 100)));
+  ud.prog.material.color.setHex(col);
+  ud.spire.material.color.setHex(col);
+  ud.spire.material.opacity = 0.24 + pulse * 0.22;
+  ud.spire.rotation.y = ren.animTime * 1.4;
+
+  if (ud.labelCv && ud.labelTex) {
+    const en = isEn();
+    const sec = Math.max(0, Math.ceil((obj.ttl || 0) / TICK_RATE));
+    const title = en ? (obj.reward === 'vault' ? 'WAR VAULT' : obj.reward === 'orbital' ? 'ORBITAL DROP' : 'OVERDRIVE') : obj.rewardZh;
+    const state = obj.contested ? (en ? 'CONTESTED!' : '激战争夺!') : pct > 0 ? `${pct}%` : `${sec}s`;
+    const sig = `${title}|${state}|${col}|${en ? 1 : 0}`;
+    if (ud.lastSig !== sig) {
+      ud.lastSig = sig;
+      const c = ud.labelCv.getContext('2d');
+      c.clearRect(0, 0, 320, 56);
+      c.fillStyle = 'rgba(8,18,30,0.88)';
+      c.beginPath();
+      c.roundRect ? c.roundRect(10, 6, 300, 44, 10) : c.rect(10, 6, 300, 44);
+      c.fill();
+      c.lineWidth = 2.5;
+      c.strokeStyle = `#${col.toString(16).padStart(6, '0')}`;
+      c.stroke();
+      c.font = '800 18px "PingFang SC", "SF Pro Display", system-ui, sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = '#fff5cc';
+      c.fillText(`✦ ${title} · ${state}`, 160, 28);
+      ud.labelTex.needsUpdate = true;
+    }
+  }
+}

@@ -193,6 +193,30 @@ export function decideDemoBotActions(obs, mem = {}) {
   };
   const attackTarget = mem.lastEnemyBase || mirrorEnemy;
 
+  // Unleash ready Hero / Flagship [W] Ultimates when hostiles are in range!
+  const allFoes = [...visUnits, ...visBuildings];
+  if (allFoes.length) {
+    for (const u of obs.myUnits || []) {
+      if (!u.skillReady) continue;
+      const nearFoe = allFoes
+        .slice()
+        .sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0];
+      const maxR = (u.type === 'titan' || u.type === 'carrier') ? 10.5 : (u.type === 'kirov' ? 6.5 : 5.2);
+      if (nearFoe && Math.hypot(nearFoe.x - u.x, nearFoe.y - u.y) <= maxR) {
+        actions.push({ type: 'unitSkill', ids: [u.id], x: nearFoe.x, y: nearFoe.y });
+        reasons.push(`Unleashing ${u.type.toUpperCase()} ultimate!`);
+        break;
+      }
+    }
+  }
+
+  // Contest active Midfield Drop-Zone Objective if we have a strike group
+  if (obs.activeObjective && combatCount >= 3 && (obs.tick - (mem.lastObjTick || 0)) >= 90) {
+    mem.lastObjTick = obs.tick;
+    actions.push({ type: 'attackmove', ids: 'combat', x: obs.activeObjective.x, y: obs.activeObjective.y });
+    reasons.push(`Contesting Drop Zone (${obs.activeObjective.reward}) @(${Math.round(obs.activeObjective.x)},${Math.round(obs.activeObjective.y)})`);
+  }
+
   // Grab nearby landed tactical supply crates with idle skirmishers
   const nearCrate = (obs.crates || [])
     .slice()
@@ -907,7 +931,7 @@ export const MCP_TOOLS = [
         demoBots: { type: 'boolean', default: false, description: 'Auto-attach demo API bots to agent seats.' },
         autoStart: { type: 'boolean', default: true },
         difficulty: { type: 'string', enum: ['easy', 'normal', 'hard'], default: 'normal' },
-        mutators: { type: 'array', items: { type: 'string' }, description: 'Optional fun mutators: crate_rain, hero_brawl, sudden_tech, fast_build, rich_ore, lethal, double_funds, no_super, no_fog.' },
+        mutators: { type: 'array', items: { type: 'string' }, description: 'Optional fun mutators: crate_rain, hero_brawl, sudden_tech, super_frenzy, fast_build, rich_ore, lethal, double_funds, no_super, no_fog.' },
       },
     },
   },
