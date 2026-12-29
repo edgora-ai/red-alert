@@ -187,8 +187,8 @@ export function applySkirmishMutators(world, ids) {
         const blds = world.buildingsOf(side);
         const hub = blds[0];
         if (!hub) continue;
-        const placeNear = type => {
-          if (world.buildingsOf(side).some(b => b.type === type)) return;
+        const placeNear = (type, allowDuplicate = false) => {
+          if (!allowDuplicate && world.buildingsOf(side).some(b => b.type === type)) return;
           for (let r = 3; r <= 7; r++) {
             for (let dy = -r; dy <= r; dy++) {
               for (let dx = -r; dx <= r; dx++) {
@@ -202,7 +202,8 @@ export function applySkirmishMutators(world, ids) {
             }
           }
         };
-        placeNear('power');
+        placeNear('power', true);
+        placeNear('power', true);
         placeNear('barracks');
         placeNear('radar');
         world.updatePower?.(side);

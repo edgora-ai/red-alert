@@ -1247,3 +1247,57 @@ test('ARENA-16: Ace Mania Mutator, Flagship Slayer Bounty & Telemetry, Engineer 
     assert.equal(CJK.test(translateZhToEn(zh)), false, `EN translation zero CJK for "${zh}"`);
   }
 });
+
+test('ARENA-17: Full 13-Mutator Title Screen Parity, Chaos Skirmish Button & Crate Roll 8 (Orbital Overcharge)', async () => {
+  const fs = await import('node:fs');
+  const { SKIRMISH_MUTATORS } = await import('../src/sim/mutators.js');
+  const { applyCrateReward } = await import('../src/sim/powers.js');
+  const { translateZhToEn } = await import('../src/i18n/i18nCatalog.js');
+  const { applySubFactionDoctrine } = await import('../src/sim/doctrines.js');
+
+  // 1) All 13 mutators exist in index.html #mutatorRow & both ZH/EN i18n.js mutatorOpts
+  const html = fs.readFileSync('index.html', 'utf8');
+  const i18nSrc = fs.readFileSync('src/i18n/i18n.js', 'utf8');
+  assert.ok(SKIRMISH_MUTATORS.length >= 13, `Expected >= 13 mutators, got ${SKIRMISH_MUTATORS.length}`);
+  for (const m of SKIRMISH_MUTATORS) {
+    assert.ok(html.includes(`data-mut="${m.id}"`), `index.html #mutatorRow missing mutator "${m.id}"`);
+    const matches = i18nSrc.match(new RegExp(`\\b${m.id}:\\s*\\[`, 'g')) || [];
+    assert.ok(matches.length >= 2, `src/i18n/i18n.js mutatorOpts must define both ZH & EN for "${m.id}"`);
+  }
+  assert.ok(html.includes('id="chaosSkirmishBtn"'), 'index.html exposes 1-click #chaosSkirmishBtn');
+  assert.ok(i18nSrc.includes('chaosSkirmishTitle') && i18nSrc.includes('CHAOS SKIRMISH'), 'EN/ZH localization present for Chaos Skirmish button');
+
+  // 2) Supply Crate Roll 8 (Orbital Overcharge) resets Hero [W] CD, halves Power/Superweapon/Protocol CDs & boosts Surge
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202917, map: 'plains', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const w = m.world;
+  applySubFactionDoctrine(w, 'player', 'prism_div');
+  const gs = w.addUnit('player', 'gunship', 30, 30);
+  const picker = w.addUnit('player', 'cheetah', 32, 30);
+  gs.skillCd = 600;
+  w.powerCd.player.scan = 400;
+  w.superCd.player = 1000;
+  w.doctrineCd.player = 600;
+  const surge0 = w.rewardsBySide.player.surge;
+
+  const rolled = applyCrateReward(w, picker, { x: 32, y: 30 }, 8);
+  assert.equal(rolled, 8);
+  assert.equal(gs.skillCd, 0, 'Crate Roll 8 resets Hero/Flagship [W] Ultimate cooldown to 0');
+  assert.equal(w.powerCd.player.scan, 200, 'Crate Roll 8 halves Commander Power cooldown');
+  assert.equal(w.superCd.player, 500, 'Crate Roll 8 halves Superweapon cooldown');
+  assert.equal(w.doctrineCd.player, 300, 'Crate Roll 8 halves Sub-Faction Protocol cooldown');
+  assert.ok(w.rewardsBySide.player.surge >= surge0 + 50, 'Crate Roll 8 surges Tactical Overdrive meter (+35 + 18 crate)');
+
+  // 3) sudden_tech mutator guarantees positive power surplus at tick 0 (zero instant blackout!)
+  const mSudden = createMatch({ seed: 202918, map: 'maze', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true, mutators: ['sudden_tech'] });
+  assert.equal(mSudden.world.power.player.low, false, 'sudden_tech must start with positive power surplus (no tick-0 blackout)');
+
+  // 4) EN zero-CJK check on Crate Roll 8 strings
+  const CJK = /[\u4e00-\u9fff]/;
+  for (const zh of [
+    '⚡ 轨道充能 · 冷却 -50%!',
+    '📦 抢获轨道充能核心：全部英雄大招立刻刷新，支援/超武/子阵营协议冷却减半！',
+  ]) {
+    assert.equal(CJK.test(translateZhToEn(zh)), false, `EN zero CJK for "${zh}"`);
+  }
+});

@@ -314,10 +314,11 @@ export function applyCrateReward(world, picker, crate, forcedRoll = null) {
   }
   if (roll === null) {
     const r = world.rng();
-    if (r < 0.08) roll = 4;       // 8% 经典红警彩蛋：全图卫星透视 18s
-    else if (r < 0.16) roll = 5;  // 8% 经典红警彩蛋：机密敌阵原型机空投（跨阵营绝密装备！）
-    else if (r < 0.25) roll = 6;  // 9% 战术铁幕护盾箱：周边友军 5s 铁幕 + 满护盾
-    else if (r < 0.34) roll = 7;  // 9% 精英晋升演训箱：周边友军全员 +240 经验晋升
+    if (r < 0.07) roll = 4;       // 7% 经典红警彩蛋：全图卫星透视 18s
+    else if (r < 0.14) roll = 5;  // 7% 经典红警彩蛋：机密敌阵原型机空投（跨阵营绝密装备！）
+    else if (r < 0.21) roll = 6;  // 7% 战术铁幕护盾箱：周边友军 5s 铁幕 + 满护盾
+    else if (r < 0.27) roll = 7;  // 6% 精英晋升演训箱：周边友军全员 +240 经验晋升
+    else if (r < 0.34) roll = 8;  // 7% 轨道充能箱：刷新全部英雄大招 + 支援/超武/协议冷却 -50% + 狂热 +35%
     else roll = Math.floor(((r - 0.34) / 0.66) * 4);
   }
   let label = '', msg = '';
@@ -398,6 +399,18 @@ export function applyCrateReward(world, picker, crate, forcedRoll = null) {
     }
     label = `★ 全队晋升 ×${Math.max(1, promoted)}`;
     msg = '📦 抢获王牌演训箱：周边友军全员获得老兵晋升经验！';
+  } else if (roll === 8) {
+    for (const u of world.unitsOf(side)) {
+      if (!u.dead && HERO_SKILLS[u.type]) u.skillCd = 0;
+    }
+    const cds = world.powerCd?.[side];
+    if (cds) for (const k of Object.keys(cds)) cds[k] = Math.floor(cds[k] * 0.5);
+    if (world.superCd?.[side] > 0) world.superCd[side] = Math.floor(world.superCd[side] * 0.5);
+    if (world.doctrineCd?.[side] > 0) world.doctrineCd[side] = Math.floor(world.doctrineCd[side] * 0.5);
+    addSurge(world, 35, crate.x, crate.y, side);
+    world.fx.push({ type: 'pulse', side, x: crate.x, y: crate.y, r: 3.6, ttl: 24, max: 24 });
+    label = '⚡ 轨道充能 · 冷却 -50%!';
+    msg = '📦 抢获轨道充能核心：全部英雄大招立刻刷新，支援/超武/子阵营协议冷却减半！';
   } else {
     for (const ally of world.entities.values()) {
       if (ally.kind !== 'unit' || ally.dead || !world.allied(ally.side, side) || !ally.weapon) continue;
