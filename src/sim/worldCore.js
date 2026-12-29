@@ -15,7 +15,7 @@ import { awardAceBounty } from "./tricks.js";
 import { onRiftKill } from "./rift.js";
 import { initPowers } from "./powers.js";
 import { initMines } from "./mines.js";
-import { initRewards, onRewardKill } from "./rewards.js";
+import { initRewards, onRewardKill, maybeTriggerLastStand } from "./rewards.js";
 import { onSurvivalKill } from "./survival.js";
 import { hasTechUplink } from "./terrainOps.js";
 import { evacuateGarrison, unloadTransport } from "./garrison.js";
@@ -252,6 +252,10 @@ export class World {
         this.events.push({ type: 'bossAlert', unitType: type, side, x, y });
       }
     }
+    if (this.aceMania && u.weapon && !def.harvester && !def.deploys && (u.level || 0) === 0) {
+      const mul = this.xpBonusMul?.[side] || 1;
+      this.addXp(u, Math.ceil(VET.thresholds[0] / mul));
+    }
     return u;
   }
 
@@ -320,6 +324,7 @@ export class World {
   onDamaged(target, src) {
     if (src && this.allied(src.side, target.side)) return;
     target.lastHitTick = this.tickCount;
+    if (target.hp > 0) maybeTriggerLastStand(this, target, src);
     if (target.kind === 'unit' && isHarvester(target) && src && !target.dead) {
       if ((target.fleeCd ?? 0) <= this.tickCount) {
         target.fleeCd = this.tickCount + 60;

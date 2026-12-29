@@ -90,7 +90,13 @@ export function decideDemoBotActions(obs, mem = {}) {
     reasons.push('Activating Tactical Surge Overdrive!');
   }
   if (obs.rewards?.pendingChoice?.options?.length) {
-    const opt = obs.rewards.pendingChoice.options[0];
+    const opts = obs.rewards.pendingChoice.options;
+    const yard = (obs.myBuildings || []).find(b => b.type === 'yard');
+    const yardLow = yard && yard.hp < yard.maxHp * 0.75;
+    const prefOrder = yardLow
+      ? ['fortress_drop', 'surge_ammo', 'drop_elite', 'spec_ops_drop', 'tech_rush']
+      : ['spec_ops_drop', 'drop_elite', 'surge_ammo', 'fortress_drop', 'tech_rush'];
+    const opt = prefOrder.map(id => opts.find(o => o.id === id)).find(Boolean) || opts[0];
     actions.push({ type: 'pickChoice', id: opt.id });
     reasons.push(`Claiming reinforcement: ${opt.name}`);
   }
@@ -166,6 +172,24 @@ export function decideDemoBotActions(obs, mem = {}) {
       actions.push({ type: 'produce', item: pick, n });
       reasons.push(`Producing ${n}× ${pick}`);
     }
+  }
+
+  // Strategic Neutral Landmarks: train 1 Engineer early to capture Oil Derricks / Tech Uplinks / Hospitals!
+  const neutralCapturable = (obs.landmarks || [])
+    .filter(l => l.owner === 'neutral' && l.capturable && ['derrick', 'uplink', 'hospital', 'outpost'].includes(l.type))
+    .sort((a, b) => Math.hypot(a.x - base.x, a.y - base.y) - Math.hypot(b.x - base.x, b.y - base.y));
+  const myEngineers = (obs.myUnits || []).filter(u => u.type === 'engineer');
+  if (neutralCapturable.length && myEngineers.length) {
+    const idleEng = myEngineers.find(e => e.idle);
+    if (idleEng) {
+      const lm = neutralCapturable[0];
+      actions.push({ type: 'capture', ids: [idleEng.id], targetId: lm.id });
+      reasons.push(`Sending Engineer to capture ${lm.type} @(${Math.round(lm.x)},${Math.round(lm.y)})`);
+    }
+  } else if (neutralCapturable.length && !myEngineers.length && !barracksBusy && (bCounts.barracks || 0) >= 1 && econ.credits >= 500 && canTrain('engineer') && (obs.tick - (mem.lastEngTick || -999)) >= 300) {
+    mem.lastEngTick = obs.tick;
+    actions.push({ type: 'produce', item: 'engineer', n: 1 });
+    reasons.push(`Training Engineer for ${neutralCapturable[0].type} capture`);
   }
 
   if (!barracksBusy && (obs.myArmySummary?.totalCombat || 0) < 22) {
@@ -249,9 +273,12 @@ export function decideDemoBotActions(obs, mem = {}) {
     reasons.push(`Contesting Star Rift @(${Math.round(obs.rift.activeSite.x)},${Math.round(obs.rift.activeSite.y)}) with ${combatCount} units`);
   } else if (combatCount >= 5 && (idleCount >= 3 || (obs.tick - (mem.lastPushTick || 0)) >= 180)) {
     mem.lastPushTick = obs.tick;
-    const focus = visBuildings[0] || visUnits[0] || attackTarget;
+    const highBountyFoe = visUnits.find(u => (u.bounty || 0) >= 400);
+    const focus = highBountyFoe || visBuildings[0] || visUnits[0] || attackTarget;
     actions.push({ type: 'attackmove', ids: 'combat', x: focus.x, y: focus.y });
-    reasons.push(`Launching ${combatCount}-unit assault on (${Math.round(focus.x)},${Math.round(focus.y)})`);
+    reasons.push(highBountyFoe
+      ? `Hunting $${highBountyFoe.bounty} bounty ${highBountyFoe.type} with ${combatCount} units`
+      : `Launching ${combatCount}-unit assault on (${Math.round(focus.x)},${Math.round(focus.y)})`);
   } else if (idleCount >= 1 && !mem.lastEnemyBase && (obs.tick - (mem.lastScoutTick || 0)) >= 150) {
     mem.lastScoutTick = obs.tick;
     const waypoints = [
@@ -348,6 +375,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       fund: match.config.fund,
       limit: match.config.limit,
       mutators: match.config.mutators || [],
+      series: match.series || { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } },
       seats: match.seatMeta.map(s => ({
         side: s.side,
         slot: s.slot,
@@ -417,6 +445,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       speed: room.speed,
       effectiveSpeed: room.effectiveSpeed ?? room.speed,
       winner: w.winner || null,
+      series: room.series || { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } },
       seats: room.seatMeta.map(s => ({
         side: s.side,
         agentName: s.agentName,
@@ -452,18 +481,31 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     }
   }
 
+  function recordSeriesWinIfEnded(room) {
+    const w = room.match.world;
+    if (!w.winner || room._seriesCounted) return;
+    room._seriesCounted = true;
+    const winSeat = room.seatMeta.find(s => s.side === w.winner)
+      || room.seatMeta.find(s => w.sides?.[s.side]?.teamSide === w.winner);
+    const teamKey = winSeat?.team ?? (w.winner === 'player' ? 1 : 2);
+    room.series ??= { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } };
+    room.series.winsByTeam[teamKey] = (room.series.winsByTeam[teamKey] || 0) + 1;
+  }
+
   function advanceTicks(room, count = 1) {
     const w = room.match.world;
     const steps = Math.max(0, Math.min(600, Math.floor(count)));
     for (let i = 0; i < steps; i++) {
       if (w.winner) {
         room.status = 'ended';
+        recordSeriesWinIfEnded(room);
         break;
       }
       runDemoBotsIfDue(room);
       room.match.tick();
       if (w.winner) {
         room.status = 'ended';
+        recordSeriesWinIfEnded(room);
         break;
       }
     }
@@ -523,6 +565,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       const w = room.match.world;
       if (w.winner && room.status !== 'ended') {
         room.status = 'ended';
+        recordSeriesWinIfEnded(room);
         emitBundle(room, true);
         onMatchUpdate?.(room);
         stopLoop(room);
@@ -633,6 +676,10 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       minPaceSpeed: Number.isFinite(Number(opts.minPaceSpeed)) ? Math.max(0.15, Math.min(1, Number(opts.minPaceSpeed))) : 0.45,
       stepMode,
       config: { seed, map, modeKey, fund, limit, seats: simSeats, mutators },
+      series: opts.series
+        ? { gameNo: Number(opts.series.gameNo) || 1, winsByTeam: { 1: 0, 2: 0, ...(opts.series.winsByTeam || {}) } }
+        : { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } },
+      _seriesCounted: false,
       match: builtMatch,
       seatMeta,
       seatBySide: new Map(seatMeta.map(s => [s.side, s])),
@@ -826,7 +873,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     return ok;
   }
 
-  function controlMatch(matchId, { action, speed, ticks = 30, side = null, agentName = null } = {}) {
+  function controlMatch(matchId, { action, speed, ticks = 30, side = null, agentName = null, swapFactions = false } = {}) {
     const room = getMatchRoom(matchId);
     if (!room) throw new Error(`Match "${matchId}" not found`);
     const w = room.match.world;
@@ -863,10 +910,51 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       attachDemoBot(matchId, side, agentName);
       return serializeMatchSummary(room);
     }
+    if (action === 'rematch') {
+      recordSeriesWinIfEnded(room);
+      const prevSeries = room.series || { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } };
+      const hadDoctrines = room.seatMeta.some(s => !!s.doctrine);
+      const nextSeats = room.seatMeta.map(s => {
+        const nextFac = swapFactions ? (s.faction === 'enemy' ? 'player' : 'enemy') : s.faction;
+        const nextCol = swapFactions && (s.color === 'player' || s.color === 'enemy')
+          ? (s.color === 'player' ? 'enemy' : 'player')
+          : s.color;
+        return {
+          role: s.role,
+          controller: s.controller,
+          difficulty: room.config.seats?.find((_, i) => room.seatMeta[i]?.side === s.side)?.difficulty || 'normal',
+          faction: nextFac,
+          team: s.team,
+          color: nextCol,
+          agentName: s.demoBot ? undefined : s.agentName,
+        };
+      });
+      const hadDemoBots = room.seatMeta.some(s => s.demoBot);
+      const nextRoom = createMatchRoom({
+        preset: room.preset,
+        map: room.config.map,
+        modeKey: room.config.modeKey,
+        fund: room.config.fund,
+        limit: room.config.limit,
+        speed: room.speed,
+        stepMode: room.stepMode,
+        autoPace: room.autoPace,
+        minPaceSpeed: room.minPaceSpeed,
+        mutators: room.config.mutators || [],
+        doctrines: hadDoctrines ? 'random' : null,
+        series: { gameNo: prevSeries.gameNo + 1, winsByTeam: { ...prevSeries.winsByTeam } },
+        seats: nextSeats,
+        demoBots: hadDemoBots,
+        autoStart: !room.stepMode,
+        title: room.title,
+      });
+      return serializeMatchSummary(nextRoom);
+    }
     if (action === 'resign' && side && w.sides[side]) {
       submitRawCommand(matchId, side, { type: 'resign' });
       recordThought(room, side, '🏳 Resigned from match');
       advanceTicks(room, 1);
+      recordSeriesWinIfEnded(room);
       emitBundle(room, true);
       onMatchUpdate?.(room);
       return serializeMatchSummary(room);
@@ -897,6 +985,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       tick: w.tickCount,
       hash: computeWorldHash(w),
       winner: w.winner || null,
+      series: room.series || { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } },
       seats: room.seatMeta.map(s => ({
         side: s.side,
         slot: s.slot,
@@ -970,7 +1059,7 @@ export const MCP_TOOLS = [
         demoBots: { type: 'boolean', default: false, description: 'Auto-attach demo API bots to agent seats.' },
         autoStart: { type: 'boolean', default: true },
         difficulty: { type: 'string', enum: ['easy', 'normal', 'hard'], default: 'normal' },
-        mutators: { type: 'array', items: { type: 'string' }, description: 'Optional fun mutators: crate_rain, hero_brawl, sudden_tech, super_frenzy, proto_war, fast_build, rich_ore, lethal, double_funds, no_super, no_fog.' },
+        mutators: { type: 'array', items: { type: 'string' }, description: 'Optional fun mutators: crate_rain, hero_brawl, sudden_tech, super_frenzy, proto_war, storm_front, ace_mania, fast_build, rich_ore, lethal, double_funds, no_super, no_fog.' },
         doctrines: { description: 'Optional sub-faction generals: "random" or map e.g. {"player":"prism_div","enemy":"iron_tide"}.' },
       },
     },
@@ -1037,16 +1126,17 @@ export const MCP_TOOLS = [
   },
   {
     name: 'arena_control',
-    description: 'Control an Arena match: start, pause, resume, set speed (0.5/1/2/4), spawn a Demo API Bot into an empty seat, or resign a seat.',
+    description: 'Control an Arena match: start, pause, resume, set speed (0.5/1/2/4), spawn a Demo API Bot, rematch (with optional swapFactions), or resign a seat.',
     inputSchema: {
       type: 'object',
       required: ['matchId', 'action'],
       properties: {
         matchId: { type: 'string' },
-        action: { type: 'string', enum: ['start', 'pause', 'resume', 'speed', 'spawnDemoBot', 'resign'] },
+        action: { type: 'string', enum: ['start', 'pause', 'resume', 'speed', 'spawnDemoBot', 'rematch', 'resign'] },
         speed: { type: 'number', enum: [0.5, 1, 2, 4] },
         side: { type: 'string' },
         agentName: { type: 'string' },
+        swapFactions: { type: 'boolean', description: 'For rematch: swap Blue/Red factions.' },
       },
     },
   },

@@ -21,6 +21,7 @@ import {
 import { getObserverVisionGrid, isStealthDetectedBySide } from './visibility.js';
 import { factionPowers, canCastPower } from './powers.js';
 import { SUB_FACTIONS, getDoctrineProtocol } from './doctrines.js';
+import { computeAceBounty } from './tricks.js';
 import {
   isCommandHub,
   isHarvester,
@@ -393,6 +394,7 @@ export function observeWorldForSide(world, side, opts = {}) {
           stealth: !!def?.stealth || undefined,
           harvester: isHarvester(e),
           vet: e.level || 0,
+          bounty: computeAceBounty(e) || undefined,
           ironCurtainSec: e.ironCurtain > 0 ? round1(e.ironCurtain / TICK_RATE) : undefined,
           stunSec: e.stun > 0 ? round1(e.stun / TICK_RATE) : undefined,
         });
@@ -491,7 +493,7 @@ export function observeWorldForSide(world, side, opts = {}) {
   const recentEvents = [];
   for (const ev of (world.combatLog || []).slice(-24)) {
     const involvesMe = ev.killerSide === side || ev.victimSide === side || ev.side === side;
-    let visible = useFull || involvesMe || ev.kind === 'superArming' || ev.kind === 'objective';
+    let visible = useFull || involvesMe || ev.kind === 'superArming' || ev.kind === 'objective' || ev.kind === 'lastStand' || ev.kind === 'flagshipKill';
     if (!visible && Number.isFinite(ev.x) && Number.isFinite(ev.y)) {
       const tx = Math.floor(ev.x), ty = Math.floor(ev.y);
       visible = world.inBounds(tx, ty) && visionGrid[world.idx(tx, ty)] >= 2;
@@ -512,7 +514,11 @@ export function observeWorldForSide(world, side, opts = {}) {
           ? { side: ev.side, readyInSec: ev.readyInSec }
           : ev.kind === 'objective'
             ? { state: ev.state, side: ev.side || undefined, reward: ev.reward, pos: [ev.x, ev.y] }
-            : {
+            : ev.kind === 'lastStand'
+              ? { side: ev.side, pos: [ev.x, ev.y] }
+              : ev.kind === 'flagshipKill'
+                ? { killerSide: ev.killerSide, victimSide: ev.victimSide, victimType: ev.victimType, bounty: ev.bounty, pos: [ev.x, ev.y] }
+                : {
             side: ev.side,
             power: ev.power,
             pos: [ev.x, ev.y],
@@ -679,6 +685,12 @@ export function observeWorldForSide(world, side, opts = {}) {
     crates: crates.length ? crates : undefined,
     wrecks: wrecks.length ? wrecks : undefined,
     activeObjective,
+    weather: {
+      current: world.weather || 'clear',
+      blizzardSec: round1((world.blizzardTicks || 0) / TICK_RATE),
+      ionStormSec: round1((world.ionStormTicks || 0) / TICK_RATE),
+    },
+    lastStandAvailable: !world.lastStandUsed?.has(side),
     bridges,
     rift,
     rewards,
@@ -1008,6 +1020,12 @@ export function formatActionBrief(cmd, lang = 'en') {
     case 'doctrineProtocol': return zh
       ? '启动子阵营王牌协议'
       : 'DOCTRINE PROTOCOL';
+    case 'surge': return zh
+      ? '🔥 激活战术狂热爆发'
+      : '🔥 TACTICAL SURGE!';
+    case 'pickChoice': return zh
+      ? `✦ 选取战区抉择（${cmd.id}）`
+      : `✦ PICK CHOICE (${cmd.id})`;
     case 'retreatRepair': return zh ? `残血撤退维修（${cmd.ids?.length || 0} 单位）` : `retreat ${cmd.ids?.length || 0}u for repair`;
     case 'capture': return zh ? `工程师占领 #${cmd.targetId}` : `capture #${cmd.targetId}`;
     case 'deploy': return zh ? `展开部署（${cmd.ids?.length || 0} 单位）` : `deploy ${cmd.ids?.length || 0}u`;

@@ -1060,3 +1060,190 @@ test('ARENA-14: Sub-Faction Doctrines & Protocols in Arena, Prototype Drop Zone,
     mgr.destroyAll();
   }
 });
+
+test('ARENA-15: Last-Stand Overdrive, Storm Front Mutator, Weather/LastStand Telemetry, Smart Demo Bot Choices & 1-Click Rematch/Swap', async () => {
+  const { createArenaManager, decideDemoBotActions } = await import('../scripts/arena-core.mjs');
+  const { applyDamage } = await import('../src/sim/combat.js');
+  const { translateZhToEn } = await import('../src/i18n/i18nCatalog.js');
+  const { CLIMAX_TACTICAL_CHOICES } = await import('../src/sim/rewards.js');
+
+  // 1) Last-Stand Overdrive triggers once when Yard drops <= 35% HP from hostile fire
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202915, map: 'plains', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true, mutators: ['storm_front'] });
+  const w = m.world;
+  const yard = w.buildingsOf('player').find(b => b.type === 'yard');
+  const turret = w.addBuilding('player', 'laser', Math.max(2, yard.tx + 4), yard.ty);
+  const allyTank = w.unitsOf('player').find(u => u.weapon);
+  allyTank.hp = allyTank.maxHp * 0.5;
+  const foe = w.addUnit('enemy', 'apoc', yard.x + 3, yard.y);
+  const credBefore = w.credits.player;
+
+  const obsPre = observeWorldForSide(w, 'player');
+  assert.equal(obsPre.lastStandAvailable, true, 'obs.lastStandAvailable starts true');
+  assert.equal(obsPre.weather.current, 'clear');
+
+  // Drop Yard to 30% HP via hostile damage -> triggers Last-Stand Overdrive!
+  yard.hp = yard.maxHp * 0.36;
+  applyDamage(w, yard, yard.maxHp * 0.08, 'shell', foe, { noFlank: true });
+  assert.equal(w.lastStandUsed?.has('player'), true, 'Last-Stand triggers when Yard drops <= 35% HP');
+  assert.ok(w.credits.player >= credBefore + 500, 'Last-Stand awards emergency war chest');
+  assert.ok((allyTank.overclock || 0) >= 290, 'Last-Stand overclocks combat units for 10s');
+  assert.ok(allyTank.hp > allyTank.maxHp * 0.65, 'Last-Stand field-heals combat units +25%');
+  if (turret) assert.ok((turret.overcharged || 0) >= 290, 'Last-Stand overcharges defense turrets for 10s');
+
+  // Must NOT trigger a second time
+  const credAfter1 = w.credits.player;
+  applyDamage(w, yard, 20, 'shell', foe, { noFlank: true });
+  assert.equal(w.credits.player, credAfter1, 'Last-Stand triggers strictly once per commander');
+  const obsPost = observeWorldForSide(w, 'player');
+  assert.equal(obsPost.lastStandAvailable, false);
+  assert.ok(obsPost.recentEvents.some(ev => ev.kind === 'lastStand' && ev.side === 'player'), 'lastStand recorded in recentEvents');
+
+  // 2) Storm Front mutator fires alternating Ion Storm (50s) & Blizzard (100s) on non-arctic/non-maze map (plains)
+  w.tickCount = 50 * 30 - 1;
+  m.tick();
+  assert.ok(w.ionStormTicks > 0 && w.weather === 'rain', 'storm_front launches Ion Storm at 50s on plains');
+  const obsIon = observeWorldForSide(w, 'player');
+  assert.ok(obsIon.weather.ionStormSec > 0, 'obs.weather reports live ionStormSec');
+
+  w.tickCount = 100 * 30 - 1;
+  m.tick();
+  assert.ok(w.blizzardTicks > 0 && w.weather === 'snow', 'storm_front alternates to Polar Blizzard at 100s on plains');
+  const obsBliz = observeWorldForSide(w, 'player');
+  assert.ok(obsBliz.weather.blizzardSec > 0, 'obs.weather reports live blizzardSec');
+
+  // 3) Smart Demo Bot choice selection picks fortress_drop when Yard is damaged, else spec_ops_drop
+  const fakeObsLow = {
+    ...obsPost,
+    myBuildings: [{ id: yard.id, type: 'yard', hp: 400, maxHp: 1500, x: yard.x, y: yard.y }],
+    rewards: { surgePct: 0, surgeReady: false, pendingChoice: { title: 'climax', options: CLIMAX_TACTICAL_CHOICES } },
+  };
+  const planLow = decideDemoBotActions(fakeObsLow, {});
+  assert.equal(planLow.actions.find(a => a.type === 'pickChoice')?.id, 'fortress_drop', 'Demo Bot chooses fortress_drop when Yard < 75% HP');
+
+  const fakeObsHealthy = {
+    ...obsPost,
+    myBuildings: [{ id: yard.id, type: 'yard', hp: 1500, maxHp: 1500, x: yard.x, y: yard.y }],
+    rewards: { surgePct: 0, surgeReady: false, pendingChoice: { title: 'climax', options: CLIMAX_TACTICAL_CHOICES } },
+  };
+  const planHealthy = decideDemoBotActions(fakeObsHealthy, {});
+  assert.equal(planHealthy.actions.find(a => a.type === 'pickChoice')?.id, 'spec_ops_drop', 'Demo Bot chooses spec_ops_drop when Yard is healthy');
+
+  // 4) 1-Click Arena Rematch & Swap Sides preserves mutators/doctrines/demoBots and swaps factions cleanly
+  const mgr = createArenaManager();
+  try {
+    const r1 = mgr.createMatchRoom({
+      preset: 'agent_vs_agent',
+      map: 'river',
+      modeKey: 'apex',
+      speed: 2,
+      stepMode: true,
+      demoBots: true,
+      doctrines: 'random',
+      mutators: ['storm_front', 'proto_war'],
+    });
+    const same = mgr.controlMatch(r1.id, { action: 'rematch', swapFactions: false });
+    assert.notEqual(same.id, r1.id, 'Rematch creates a fresh match room');
+    assert.equal(same.map, 'river');
+    assert.equal(same.modeKey, 'apex');
+    assert.deepEqual(same.mutators, ['proto_war', 'storm_front']);
+    assert.equal(same.seats[0].faction, 'player');
+    assert.equal(same.seats[0].demoBot, true, 'Rematch re-attaches Demo Bots');
+    assert.ok(same.seats[0].doctrine, 'Rematch keeps Sub-Faction Generals active');
+
+    const swapped = mgr.controlMatch(r1.id, { action: 'rematch', swapFactions: true });
+    assert.equal(swapped.seats[0].faction, 'enemy', 'Swap-Sides rematch flips Seat 1 from Allied to Soviet');
+    assert.equal(swapped.seats[1].faction, 'player', 'Swap-Sides rematch flips Seat 2 from Soviet to Allied');
+  } finally {
+    mgr.destroyAll();
+  }
+
+  // 5) EN zero-CJK check on all new Last-Stand & Storm Front strings
+  const CJK = /[\u4e00-\u9fff]/;
+  for (const zh of [
+    '🔥 绝境背水一战！全军死守反击',
+    '🔥 背水一战! +$500',
+    '基地濒危激发终极斗志：全军与防御塔 10 秒超频过载 · 急救 +25% · 紧急军费 +$500',
+    '⚠ 敌方主基地濒危触发「绝境背水一战」：敌军部队与防御塔 10 秒全面超频死守！',
+    '⚡ 极端天象 · 离子风暴降临！能量武器 +15%，空中航速 -20%（12s）！',
+    '❄ 极端天象 · 极地暴风雪来袭！全军视野 -2 格（12s）！',
+  ]) {
+    assert.equal(CJK.test(translateZhToEn(zh)), false, `EN translation must contain zero CJK for "${zh}"`);
+  }
+});
+
+test('ARENA-16: Ace Mania Mutator, Flagship Slayer Bounty & Telemetry, Engineer Landmark Capture & Rematch Series Scoreboard', async () => {
+  const { createArenaManager, decideDemoBotActions } = await import('../scripts/arena-core.mjs');
+  const { computeAceBounty, awardAceBounty } = await import('../src/sim/tricks.js');
+  const { translateZhToEn } = await import('../src/i18n/i18nCatalog.js');
+
+  // 1) ace_mania mutator starts all combat units at Lv1 Veteran, promotes new builds, and doubles XP gain
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202916, map: 'plains', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true, mutators: ['ace_mania'] });
+  const w = m.world;
+  const startTanks = w.unitsOf('player').filter(u => u.weapon);
+  assert.ok(startTanks.length >= 2 && startTanks.every(u => u.level >= 1), 'ace_mania starts all combat units at >= Lv1 Veteran');
+  assert.equal(w.xpBonusMul.player, 2, 'ace_mania doubles XP gain');
+  const newPrism = w.addUnit('player', 'prism', 22, 22);
+  assert.equal(newPrism.level, 1, 'newly built combat units spawn at Lv1 Veteran under ace_mania');
+  w.addXp(newPrism, 220); // doubled -> +440 XP => total >= 680 => Lv2 Elite Ace!
+  assert.equal(newPrism.level, 2, 'ace_mania 2× XP promotes unit to Lv2 Elite Ace rapidly');
+
+  // 2) Flagship / Hero Slayer Bounty ($400 + +160 XP + flagshipKill combatLog + obs.visibleEnemies bounty)
+  const foeGunship = w.addUnit('enemy', 'gunship', 25, 22);
+  assert.equal(computeAceBounty(foeGunship), 400, 'Apex Flagship carries $400 Flagship Slayer Bounty');
+  const obsEnemy = observeWorldForSide(w, 'player');
+  const gsVis = obsEnemy.visibleEnemies.units.find(u => u.id === foeGunship.id);
+  assert.equal(gsVis?.bounty, 400, 'Visible enemy Flagship exposes bounty=400 in Agent observation');
+
+  const slayer = w.addUnit('player', 'cheetah', 24, 22);
+  const slayerXp0 = slayer.xp;
+  const cred0 = w.credits.player;
+  const paid = awardAceBounty(w, foeGunship, slayer);
+  assert.equal(paid, 400);
+  assert.equal(w.credits.player, cred0 + 400, 'Slaying enemy Flagship pays $400 bounty');
+  assert.ok(slayer.xp > slayerXp0, 'Slaying enemy Flagship awards bonus killer XP');
+  const obsKill = observeWorldForSide(w, 'player');
+  assert.ok(obsKill.recentEvents.some(ev => ev.kind === 'flagshipKill' && ev.victimType === 'gunship'), 'flagshipKill logged in recentEvents');
+
+  // 3) Strategic Demo Bot: trains Engineer for neutral landmarks & captures with idle Engineer
+  const fakeObsEng = {
+    ...obsKill,
+    myBuildings: [
+      { id: 1, type: 'yard', hp: 1500, maxHp: 1500, x: 12, y: 12, queue: [] },
+      { id: 2, type: 'barracks', hp: 800, maxHp: 800, x: 15, y: 12, queue: [] },
+    ],
+    myUnits: [{ id: 99, type: 'engineer', hp: 120, maxHp: 120, x: 16, y: 12, idle: true }],
+    landmarks: [{ id: 500, type: 'derrick', x: 30, y: 30, owner: 'neutral', capturable: true }],
+  };
+  const planCap = decideDemoBotActions(fakeObsEng, {});
+  assert.ok(
+    planCap.actions.some(a => a.type === 'capture' && a.targetId === 500 && a.ids?.includes(99)),
+    'Demo Bot dispatches idle Engineer to capture neutral Oil Derrick',
+  );
+
+  // 4) Arena Rematch Series Scoreboard increments Game No & preserves Team wins across Rematches
+  const mgr = createArenaManager();
+  try {
+    const r1 = mgr.createMatchRoom({
+      preset: 'agent_vs_agent', map: 'standard', modeKey: 'classic', stepMode: true, demoBots: true,
+    });
+    assert.deepEqual(mgr.serializeMatchSummary(r1).series, { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } });
+    // Force Red resign -> Team 1 (Blue) wins Game 1
+    mgr.controlMatch(r1.id, { action: 'resign', side: 'enemy' });
+    const s1 = mgr.serializeMatchSummary(r1);
+    assert.equal(s1.winner, 'player');
+    const r2 = mgr.controlMatch(r1.id, { action: 'rematch', swapFactions: true });
+    assert.equal(r2.series.gameNo, 2, 'Rematch advances series to Game 2');
+    assert.equal(r2.series.winsByTeam[1], 1, 'Rematch preserves Team 1 win from Game 1');
+    assert.equal(r2.series.winsByTeam[2], 0);
+  } finally {
+    mgr.destroyAll();
+  }
+
+  // 5) EN zero-CJK parity check for Flagship Slayer Bounty strings
+  const CJK = /[\u4e00-\u9fff]/;
+  for (const zh of ['🏆 屠龙赏金 +$400!', '🏆 屠龙赏金 +$400!（额外充能战术狂热）']) {
+    assert.equal(CJK.test(translateZhToEn(zh)), false, `EN translation zero CJK for "${zh}"`);
+  }
+});

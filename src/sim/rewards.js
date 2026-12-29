@@ -4,6 +4,8 @@
 import { BUILDINGS, HERO_SKILLS, T, TICK_RATE, UNITS } from '../config.js';
 import { nearestOpen } from './pathfind.js';
 import { recordDoctrineChoice } from './campaignCarry.js';
+import { isCommandHub } from '../data/entityTraits.js';
+import { recordChronicle } from './chronicle.js';
 
 const customChoiceHandlers = [];
 export function registerChoiceHandler(predicate, handler) {
@@ -408,6 +410,58 @@ export function pickTacticalChoice(world, side, choiceId) {
   r.choicesMade++;
   r.pendingChoice = null;
   if (isLocal) world.messages.push({ side, text: `✦ 战术抉择已执行：${opt.name}！`, ttl: 150 });
+  return true;
+}
+
+export function maybeTriggerLastStand(world, target, attacker) {
+  if (!world || world.winner || world.rift || world.mode?.campaign || world.mode?.survival) return false;
+  if (!target || target.dead || target.kind !== 'building' || !isCommandHub(target)) return false;
+  if (target.hp <= 0 || target.hp > target.maxHp * 0.35) return false;
+  if (!attacker || !world.hostile(target.side, attacker.side)) return false;
+  const side = target.side;
+  world.lastStandUsed ??= new Set();
+  if (world.lastStandUsed.has(side)) return false;
+  world.lastStandUsed.add(side);
+
+  const cash = world.multiHuman ? 500 : 800;
+  world.credits[side] = (world.credits[side] || 0) + cash;
+  const dur = 10 * TICK_RATE;
+  let buffed = 0;
+  for (const u of world.unitsOf(side)) {
+    if (u.dead || !u.weapon) continue;
+    u.overclock = Math.max(u.overclock || 0, dur);
+    u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.25);
+    if (u.maxShield > 0) u.shield = u.maxShield;
+    buffed++;
+  }
+  for (const b of world.buildingsOf(side)) {
+    if (b.dead || !b.weapon) continue;
+    b.overcharged = Math.max(b.overcharged || 0, dur);
+  }
+  world.fx.push({ type: 'pulse', side, x: target.x, y: target.y, r: 5.5, ttl: 30, max: 30 });
+  world.events.push({ type: 'surge', x: target.x, y: target.y, count: buffed });
+  world.recordCombatEvent?.({ kind: 'lastStand', side, x: Math.round(target.x * 10) / 10, y: Math.round(target.y * 10) / 10 });
+  recordChronicle(world, 'lastStand', {
+    zh: `${side === 'player' ? '蓝军' : '红军'}主基地濒危，触发「绝境背水一战」全军超频死守！`,
+    en: `${side === 'player' ? 'Allied' : 'Soviet'} Construction Yard critical — LAST STAND OVERDRIVE activated!`,
+    x: target.x,
+    y: target.y,
+  });
+  if (side === world.humanSide) {
+    world.fx.push({ type: 'text', text: `🔥 背水一战! +$${cash}`, color: '#ff8a42', x: target.x, y: target.y - 1.1, ttl: 90, max: 90 });
+    world.events.push({
+      type: 'dramaBanner',
+      level: 'gold',
+      title: '🔥 绝境背水一战！全军死守反击',
+      sub: `基地濒危激发终极斗志：全军与防御塔 10 秒超频过载 · 急救 +25% · 紧急军费 +$${cash}`,
+    });
+  } else if (!world.observing && world.hostile(world.localSide, side)) {
+    world.messages.push({
+      side: world.localSide,
+      text: '⚠ 敌方主基地濒危触发「绝境背水一战」：敌军部队与防御塔 10 秒全面超频死守！',
+      ttl: 180,
+    });
+  }
   return true;
 }
 

@@ -109,6 +109,7 @@ export function createRedAlertCommands() {
         if (!e.dead && e.side === side) { e.hp = 0; e.dead = true; }
       }
       w.eliminated.add(side);
+      w.checkWinner?.();
       return true;
     },
   });

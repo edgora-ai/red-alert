@@ -26,6 +26,7 @@ export function createArenaController(app) {
   const statusEl = document.getElementById('arenaHudStatus');
   const seatsEl = document.getElementById('arenaHudSeats');
   const powerBarEl = document.getElementById('arenaPowerBar');
+  const rematchBarEl = document.getElementById('arenaRematchBar');
   const feedEl = document.getElementById('arenaMindFeed');
   const pauseBtn = document.getElementById('arenaPauseBtn');
   const speedBtn = document.getElementById('arenaSpeedBtn');
@@ -38,6 +39,9 @@ export function createArenaController(app) {
   let active = false;
   let matchId = null;
   let seatSide = null; // null => spectator, 'player'/'enemy'/... => human seat
+  let lastBaseUrl = defaultArenaHttpUrl();
+  let lastPlayerName = 'Human Commander';
+  let rematchBusy = false;
   let builtMatch = null;
   let unsubCommandMw = null;
   let applyingFromServer = false;
@@ -52,6 +56,7 @@ export function createArenaController(app) {
   let effectiveSpeed = 1;
   let serverStatus = 'waiting';
   let seatMeta = [];
+  let seriesInfo = null;
   let thoughts = [];
   let collapsed = false;
   let lastSeatRenderTick = -999;
@@ -169,6 +174,49 @@ export function createArenaController(app) {
       collapseBtn.title = en ? (collapsed ? 'Expand Mind Feed' : 'Collapse Mind Feed') : (collapsed ? '展开思考流' : '收起思考流');
     }
     hudEl.classList.toggle('collapsed', collapsed);
+    renderRematchBar();
+  }
+
+  function renderRematchBar() {
+    if (!rematchBarEl) return;
+    const ended = active && (serverStatus === 'ended' || !!app.world?.winner);
+    rematchBarEl.hidden = !ended;
+    if (!ended) return;
+    const en = isEn();
+    rematchBarEl.innerHTML = `<button type="button" class="arena-rematch-btn" data-rematch="same"${rematchBusy ? ' disabled' : ''}>${en ? '🔄 Instant Rematch' : '🔄 原配置再来一局'}</button>`
+      + `<button type="button" class="arena-rematch-btn swap" data-rematch="swap"${rematchBusy ? ' disabled' : ''}>${en ? '🔀 Swap Sides' : '🔀 互换阵营再战'}</button>`;
+    for (const btn of rematchBarEl.querySelectorAll('button[data-rematch]')) {
+      btn.onclick = () => triggerRematch(btn.dataset.rematch === 'swap');
+    }
+  }
+
+  async function triggerRematch(swapFactions = false) {
+    if (!active || !client || !matchId || rematchBusy) return;
+    rematchBusy = true;
+    renderRematchBar();
+    try {
+      const next = await client.controlMatch(matchId, { action: 'rematch', swapFactions });
+      if (next?.id) {
+        const nextSeat = seatSide
+          ? (next.seats?.find(s => s.controller === 'human')?.side || seatSide)
+          : 'spectator';
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.set('arena', next.id);
+          url.searchParams.set('seat', nextSeat);
+          window.history?.replaceState?.(null, '', url.toString());
+        } catch { /* ignore */ }
+        rematchBusy = false;
+        joinMatch({ matchId: next.id, seat: nextSeat, baseUrl: lastBaseUrl, name: lastPlayerName });
+        return;
+      }
+    } catch (err) {
+      if (app.world) {
+        app.world.messages.push({ side: app.world.localSide, text: `⚠ Rematch failed: ${err.message}`, ttl: 180 });
+      }
+    }
+    rematchBusy = false;
+    renderRematchBar();
   }
 
   function renderSeatsBar() {
@@ -224,13 +272,30 @@ export function createArenaController(app) {
         topAceHtml = `<div class="arena-mvp">🏆 ${en ? `MVP: ${best.side.toUpperCase()} ${uName} · ${best.kills} kills` : `MVP 王牌：${best.side === 'player' ? '蓝军' : '红军'} ${uName} · ${best.kills} 杀`}</div>`;
       }
     }
-    const objTag = w.activeObjective
-      ? (en ? ` · ✦ ${w.activeObjective.contested ? 'CONTESTED' : 'DROP ZONE'}` : ` · ✦ ${w.activeObjective.contested ? '激战争夺中' : w.activeObjective.rewardZh}`)
+    const objBtnHtml = w.activeObjective
+      ? ` <button type="button" class="apb-obj" title="${esc(en ? 'Jump camera to active Drop Zone' : '点击跳转镜头至战略空投热点')}">✦ ${esc(en ? (w.activeObjective.contested ? 'CONTESTED' : 'DROP ZONE') : (w.activeObjective.contested ? '激战争夺中' : w.activeObjective.rewardZh))}</button>`
+      : '';
+    const ser = seriesInfo;
+    const t1W = ser?.winsByTeam?.[1] || 0;
+    const t2W = ser?.winsByTeam?.[2] || 0;
+    const seriesHtml = ser && (ser.gameNo > 1 || (t1W + t2W) > 0)
+      ? `<div class="arena-series">${en ? `🏆 Series Game ${ser.gameNo} · T1 ${t1W} : ${t2W} T2` : `🏆 系列赛 第 ${ser.gameNo} 局 · 1队 ${t1W} : ${t2W} 2队`}</div>`
       : '';
     powerBarEl.hidden = false;
-    powerBarEl.innerHTML = `<div class="apb-meta"><span>${lPct}%</span><span>⚔ ${lk} : ${rk}${esc(objTag)}</span><span>${rPct}%</span></div>`
+    powerBarEl.innerHTML = seriesHtml
+      + `<div class="apb-meta"><span>${lPct}%</span><span>⚔ ${lk} : ${rk}${objBtnHtml}</span><span>${rPct}%</span></div>`
       + `<div class="apb-track"><i style="width:${lPct}%;background:${lCol}"></i><i style="width:${rPct}%;background:${rCol}"></i></div>`
       + topAceHtml;
+    const objJumpBtn = powerBarEl.querySelector('.apb-obj');
+    if (objJumpBtn && w.activeObjective) {
+      objJumpBtn.onclick = () => {
+        if (app.camera && w.activeObjective) {
+          app.camera.x = w.activeObjective.x;
+          app.camera.y = w.activeObjective.y;
+          autoCamCooldownSec = autoCam ? 4.5 : 0;
+        }
+      };
+    }
   }
 
   function focusSideCamera(side) {
@@ -421,6 +486,7 @@ export function createArenaController(app) {
     effectiveSpeed = Number(sync.effectiveSpeed) || serverSpeed;
     serverStatus = sync.status || 'running';
     seatMeta = sync.seats || [];
+    seriesInfo = sync.series || null;
     thoughts = [...(sync.thoughts || [])].slice(-60);
 
     app.lockstep?.destroy?.();
@@ -486,6 +552,7 @@ export function createArenaController(app) {
       effectiveSpeed = Number(bundle.speed);
     }
     if (bundle.status) serverStatus = bundle.status;
+    if (bundle.series) seriesInfo = bundle.series;
     if (Array.isArray(bundle.seats)) {
       for (const upd of bundle.seats) {
         const existing = seatMeta.find(s => s.side === upd.side);
@@ -561,6 +628,9 @@ export function createArenaController(app) {
     stop();
     matchId = String(id || '').trim().toUpperCase();
     seatSide = (seat && seat !== 'spectator') ? seat : null;
+    lastBaseUrl = baseUrl;
+    lastPlayerName = name;
+    rematchBusy = false;
     active = true;
     syncOk = true;
     collapsed = false;
@@ -601,6 +671,7 @@ export function createArenaController(app) {
     serverHashAtTick.clear();
     thoughts = [];
     seatMeta = [];
+    seriesInfo = null;
     game.isArena = false;
     if (hudEl) hudEl.hidden = true;
   }
