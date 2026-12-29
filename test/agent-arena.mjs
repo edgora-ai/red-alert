@@ -871,3 +871,192 @@ test('ARENA-12: Dynamic Drop-Zone Objectives, Combined-Arms Synergy, Hero skillR
   assert.ok(mmSrc.includes('SIDE_COLORS[w.paint(ob.capturingSide)]'), 'minimap Drop Zone uses SIDE_COLORS');
   assert.equal(/\bPAINTS\[/.test(mmSrc), false, 'minimap must not reference unimported PAINTS');
 });
+
+test('ARENA-13: Gunship [W] Plasma Broadside ultimate, 25-kill Climax Milestones, Hover/Selection Perks & EN purity', async () => {
+  const { HERO_SKILLS } = await import('../src/config.js');
+  const { isHeroUltUnit } = await import('../src/data/entityTraits.js');
+  const { castHeroSkill } = await import('../src/sim/powers.js');
+  const { CLIMAX_TACTICAL_CHOICES, offerTacticalChoice, pickTacticalChoice } = await import('../src/sim/rewards.js');
+  const { buildHoverCardData, collectSelectionStatusBadges } = await import('../src/ui/hudSelectors.js');
+  const { EN_HERO_SKILLS, EN_SURVIVAL_PERKS, translateZhToEn } = await import('../src/i18n/i18nCatalog.js');
+  const { decideDemoBotActions } = await import('../scripts/arena-core.mjs');
+
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202913, map: 'plains', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const w = m.world;
+
+  // 1) Gunship [W] Plasma Broadside ultimate + Demo Bot + capability integration
+  assert.ok(HERO_SKILLS.gunship && HERO_SKILLS.gunship.id === 'plasmaburst');
+  const gs = w.addUnit('player', 'gunship', 32, 32);
+  assert.equal(isHeroUltUnit(gs), true, 'gunship must automatically register as hero_ult unit');
+  gs.shield = 20;
+  const t1 = w.addUnit('enemy', 'tyrant', 38, 32);
+  const t2 = w.addUnit('enemy', 'tyrant', 39, 33);
+  const hpBefore = t1.hp + t2.hp;
+  const obsPre = observeWorldForSide(w, 'player');
+  const gsObs = obsPre.myUnits.find(u => u.id === gs.id);
+  assert.equal(gsObs?.skillReady, true, 'gunship exposes skillReady=true in Agent observation');
+
+  // Verify Demo Bot automatically queues unitSkill for ready gunship with enemy in range
+  const botPlan = decideDemoBotActions(obsPre, {});
+  assert.ok(
+    botPlan.actions.some(a => a.type === 'unitSkill' && a.ids?.includes(gs.id)),
+    'Demo Bot casts gunship [W] Plasma Broadside when hostiles are in range',
+  );
+
+  // Execute castHeroSkill -> deals AoE plasma damage, restores shield to 100%, sets cooldown
+  const ok = castHeroSkill(w, 'player', [gs.id], t1.x, t1.y);
+  assert.equal(ok, true, 'castHeroSkill succeeds for gunship');
+  assert.ok(gs.skillCd > 0, 'gunship skill enters cooldown');
+  assert.equal(gs.shield, gs.maxShield, 'gunship Plasma Broadside restores deflector shield to 100%');
+  assert.ok((t1.hp + t2.hp) < hpBefore - 200, 'gunship 5-salvo Plasma Broadside deals substantial AoE damage');
+
+  // 2) 25-kill Climax Tactical Choices: fortress_drop & spec_ops_drop
+  const m2 = createMatch({ seed: 202914, map: 'plains', mode: GAME_MODES.classic });
+  const w2 = m2.world;
+  const yard = w2.buildingsOf('player').find(b => b.type === 'yard');
+  yard.hp = yard.maxHp * 0.4;
+  const bldBefore = w2.buildingsOf('player').length;
+  offerTacticalChoice(w2, 'climax', 'sub', CLIMAX_TACTICAL_CHOICES, 'player');
+  assert.equal(pickTacticalChoice(w2, 'player', 'fortress_drop'), true);
+  assert.ok(w2.buildingsOf('player').length >= bldBefore + 2, 'fortress_drop deploys 2 defense turrets near base');
+  assert.ok(yard.hp >= yard.maxHp * 0.78, 'fortress_drop repairs structures by +40%');
+
+  const uBefore = w2.unitsOf('player').length;
+  const scansBefore = w2.scans.length;
+  offerTacticalChoice(w2, 'climax2', 'sub', CLIMAX_TACTICAL_CHOICES, 'player');
+  assert.equal(pickTacticalChoice(w2, 'player', 'spec_ops_drop'), true);
+  assert.equal(w2.unitsOf('player').length, uBefore + 4, 'spec_ops_drop deploys 4 veteran spec-ops units');
+  assert.ok(w2.scans.length > scansBefore, 'spec_ops_drop launches 15s full-map radar reveal');
+
+  // 3) Hover Card & Selection Badges surface Combined-Arms & Ace Auto-Repair (EN zero CJK)
+  const tank = w2.addUnit('player', 'cheetah', 44, 44);
+  const inf = w2.addUnit('player', 'rifle', 45.5, 44);
+  w2.addXp(tank, 700); // promote to Lv2 Ace (VET.thresholds[1] === 640)
+  m2.tick(); // rebuild spatial index
+  const hcEn = buildHoverCardData(w2, tank, true);
+  const badgesEn = collectSelectionStatusBadges(w2, tank, true);
+  const badgesInfEn = collectSelectionStatusBadges(w2, inf, true);
+  assert.ok(hcEn.tags.some(t => t.text.includes('Combined Arms')), 'hover card displays Combined Arms tag');
+  assert.ok(hcEn.tags.some(t => t.text.includes('Ace Auto-Repair')), 'hover card displays Ace Auto-Repair tag');
+  assert.ok(badgesEn.some(b => b.text.includes('Combined Arms (-10% DMG)')), 'vehicle badge shows -10% DMG');
+  assert.ok(badgesInfEn.some(b => b.text.includes('Combined Arms (+12% DMG)')), 'infantry badge shows +12% DMG');
+
+  // 4) EN zero-CJK parity check across all new strings
+  const CJK = /[\u4e00-\u9fff]/;
+  const enChecks = [
+    ...hcEn.tags.map(t => t.text),
+    ...badgesEn.map(b => b.text),
+    ...badgesInfEn.map(b => b.text),
+    EN_HERO_SKILLS.gunship.name,
+    EN_HERO_SKILLS.gunship.desc,
+    EN_SURVIVAL_PERKS.fortress_drop.name,
+    EN_SURVIVAL_PERKS.fortress_drop.desc,
+    EN_SURVIVAL_PERKS.spec_ops_drop.name,
+    EN_SURVIVAL_PERKS.spec_ops_drop.desc,
+    translateZhToEn('⚡ 等离子裂空齐射 ×5！'),
+    translateZhToEn('浮空炮艇 10 格内无敌方目标'),
+    translateZhToEn('🛡 铁壁防线落成 · 全基地抢修 +40%!'),
+    translateZhToEn('⚡ 特种奇袭抵达 · 15s 全图透视!'),
+  ];
+  for (const s of enChecks) {
+    assert.equal(CJK.test(s), false, `EN string must contain zero CJK characters: "${s}"`);
+  }
+});
+
+test('ARENA-14: Sub-Faction Doctrines & Protocols in Arena, Prototype Drop Zone, proto_war Mutator, Wrecks & Drop-Zone HUD Pill', async () => {
+  const { createArenaManager, decideDemoBotActions } = await import('../scripts/arena-core.mjs');
+  const { spawnDropZoneObjective } = await import('../src/sim/battleObjectives.js');
+  const { spawnSalvageWreck } = await import('../src/sim/environment.js');
+  const { collectTheaterEventPill } = await import('../src/ui/hudSelectors.js');
+  const { translateZhToEn } = await import('../src/i18n/i18nCatalog.js');
+  const { SUB_FACTIONS } = await import('../src/sim/doctrines.js');
+
+  // 1) Arena room with random sub-faction doctrines + proto_war mutator + 100% deterministic client sync parity
+  const mgr = createArenaManager();
+  try {
+    const room = mgr.createMatchRoom({
+      preset: 'agent_vs_agent',
+      map: 'plains',
+      modeKey: 'classic',
+      seed: 202914,
+      stepMode: true,
+      doctrines: 'random',
+      mutators: ['proto_war'],
+    });
+    const sync = mgr.buildSyncPayload(room.id);
+    assert.ok(sync.seats[0].doctrine && SUB_FACTIONS[sync.seats[0].doctrine], 'Blue seat receives valid Allied sub-faction doctrine');
+    assert.ok(sync.seats[1].doctrine && SUB_FACTIONS[sync.seats[1].doctrine], 'Red seat receives valid Soviet sub-faction doctrine');
+
+    // Verify client reconstructing from sync.config gets bit-exact same world hash!
+    const clientMatch = createMatch({
+      seed: sync.config.seed,
+      map: sync.config.map,
+      mode: GAME_MODES[sync.config.modeKey],
+      seats: sync.config.seats,
+      fund: sync.config.fund,
+      limit: sync.config.limit,
+      allowMultiHuman: true,
+      spectate: true,
+      mutators: sync.config.mutators,
+    });
+    assert.equal(computeWorldHash(clientMatch.world), sync.hash, 'Doctrine + proto_war Arena client sync hash must be bit-exact');
+
+    // Verify proto_war spawns cross-faction prototype for each commander
+    const blueProto = clientMatch.world.unitsOf('player').find(u => u.type === 'apoc' || u.type === 'kirov');
+    const redProto = clientMatch.world.unitsOf('enemy').find(u => u.type === 'titan' || u.type === 'gunship');
+    assert.ok(blueProto, 'proto_war grants Allies a stolen Soviet flagship prototype');
+    assert.ok(redProto, 'proto_war grants Soviets a stolen Allied flagship prototype');
+
+    // Verify obs exposes subfaction, doctrineProtocol capability, and executes doctrineProtocol via executeAgentActions
+    const obs0 = mgr.observe(room.id, 'player');
+    assert.equal(obs0.subfaction, sync.seats[0].doctrine);
+    assert.ok(obs0.capabilities.doctrineProtocol && obs0.capabilities.doctrineProtocol.subfaction === sync.seats[0].doctrine, 'doctrineProtocol exposed in capabilities');
+
+    // Ready protocol, spawn enemy near Blue units, and verify Demo Bot queues doctrineProtocol
+    const w = clientMatch.world;
+    w.doctrineCd.player = 0;
+    const bRef = w.unitsOf('player')[0];
+    w.addUnit('enemy', 'tyrant', bRef.x + 5, bRef.y);
+    const obsCombat = observeWorldForSide(w, 'player');
+    assert.equal(obsCombat.capabilities.doctrineProtocol.ready, true, 'doctrineProtocol reports ready=true once cooldown expires');
+    const botAct = decideDemoBotActions(obsCombat, {});
+    assert.ok(
+      botAct.actions.some(a => a.type === 'doctrineProtocol'),
+      'Demo Bot activates ready Sub-Faction Doctrine Field Protocol when engaged',
+    );
+    const execRes = executeAgentActions(w, 'player', [{ type: 'protocol', x: bRef.x, y: bRef.y }]);
+    assert.equal(execRes.appliedCount, 1, 'protocol alias executes doctrineProtocol cleanly');
+    assert.ok((w.doctrineCd.player || 0) > 0, 'doctrineProtocol enters cooldown after activation');
+
+    // 2) Salvageable Wrecks surfaced in Agent observation (Fog-of-War filtered)
+    const wkTank = w.addUnit('enemy', 'tyrant', bRef.x + 2, bRef.y + 1);
+    spawnSalvageWreck(w, wkTank);
+    const obsWreck = observeWorldForSide(w, 'player');
+    assert.ok(obsWreck.wrecks?.length >= 1 && obsWreck.wrecks[0].value >= 160, 'Visible battlefield wrecks exposed in obs.wrecks');
+
+    // 3) 4th Drop-Zone Reward: Classified Cross-Faction Prototype + Live Drop-Zone HUD Pill (zero EN CJK)
+    const ob = spawnDropZoneObjective(w, 'prototype');
+    assert.equal(ob.reward, 'prototype');
+    const pillEn = collectTheaterEventPill(w, true);
+    const pillZh = collectTheaterEventPill(w, false);
+    assert.equal(pillEn?.kind, 'objective', 'collectTheaterEventPill returns live objective pill');
+    assert.ok(Number.isFinite(pillEn?.x) && Number.isFinite(pillEn?.y), 'objective pill carries click-to-jump coords');
+    const CJK = /[\u4e00-\u9fff]/;
+    assert.equal(CJK.test(`${pillEn.title} ${pillEn.effect}`), false, 'EN Drop-Zone HUD pill has zero CJK');
+    assert.ok(pillZh?.title.includes('热点'));
+
+    // Capture prototype drop zone -> Blue gets Veteran Soviet Apocalypse!
+    w.entities.forEach(e => { if (e.kind === 'unit' && e.side === 'enemy') w.killEntity(e); });
+    const capper = w.addUnit('player', 'cheetah', ob.x, ob.y);
+    capper.holdFire = true;
+    const apocsBefore = w.unitsOf('player').filter(u => u.type === 'apoc').length;
+    for (let i = 0; i < 250; i++) clientMatch.tick();
+    assert.equal(w.activeObjective, null, 'Prototype Drop Zone completes after 8s');
+    const apocsAfter = w.unitsOf('player').filter(u => u.type === 'apoc').length;
+    assert.equal(apocsAfter, apocsBefore + 1, 'Capturing Prototype Drop Zone grants Allies a Veteran Apocalypse');
+    assert.equal(CJK.test(translateZhToEn('✦ 夺取「截获敌方试验旗舰」!')), false, 'Prototype FX EN zero CJK');
+  } finally {
+    mgr.destroyAll();
+  }
+});

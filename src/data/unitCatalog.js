@@ -97,6 +97,11 @@ export const HERO_SKILLS = {
     cooldown: 26 * TICK_RATE, range: 10.5, strikes: 6, dmg: 95,
     desc: '释放 6 架舰载拦截机齐射俯冲，对 10.5 格内敌军发动高能激光风暴',
   },
+  gunship: {
+    id: 'plasmaburst', name: '等离子裂空齐射', shortName: '等离子齐射', hotkey: 'W',
+    cooldown: 26 * TICK_RATE, range: 10.0, salvos: 5, dmg: 115, radius: 2.2, shieldRestore: true,
+    desc: '向目标扇区倾泻 5 发高能等离子光束齐射（10 格射程 · 2.2 格溅射），并瞬间回满 220 偏导护盾',
+  },
   kirov: {
     id: 'carpet', name: '地狱毯式轰炸', hotkey: 'W',
     cooldown: 26 * TICK_RATE, bombs: 5, step: 1.55, dmg: 145, radius: 2.6,

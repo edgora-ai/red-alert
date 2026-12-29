@@ -82,6 +82,14 @@ export const SKIRMISH_MUTATORS = [
     descZh: '全员开局解锁离子炮/核弹且冷却缩减至 60s，45 秒后迎来终极轨道对轰！',
     descEn: 'Ion Cannon & Nuke unlocked at start with 60s cooldown (first strike ready at 45s)',
   },
+  {
+    id: 'proto_war',
+    icon: '🛸',
+    nameZh: '原型机乱战',
+    nameEn: 'Prototype War',
+    descZh: '开局各方缴获 1 台敌阵营试验旗舰（天启/基洛夫 或 泰坦/晨曦炮艇），跨阵营混编激战！',
+    descEn: 'Every commander starts with a stolen cross-faction flagship prototype for wild mixed-tech battles!',
+  },
 ];
 
 export const MUTATOR_MAP = Object.fromEntries(SKIRMISH_MUTATORS.map(m => [m.id, m]));
@@ -188,6 +196,22 @@ export function applySkirmishMutators(world, ids) {
       for (const side of world.sideIds) {
         world.upgrades[side]?.owned?.add?.('super');
         world.superCd[side] = Math.min(world.superCd[side] || 45 * TICK_RATE, 45 * TICK_RATE);
+      }
+    } else if (id === 'proto_war') {
+      for (const side of world.sideIds) {
+        const fac = world.sides[side]?.faction === 'enemy' ? 'enemy' : 'player';
+        const protoType = fac === 'enemy'
+          ? (world.rng() < 0.5 ? 'titan' : 'gunship')
+          : (world.rng() < 0.5 ? 'apoc' : 'kirov');
+        const hub = world.buildingsOf(side)[0];
+        if (!hub) continue;
+        const px = Math.max(3, Math.min(world.w - 3, hub.x + (hub.x < world.w / 2 ? 4.2 : -4.2)));
+        const py = Math.max(3, Math.min(world.h - 3, hub.y + (hub.y < world.h / 2 ? 2.4 : -2.4)));
+        const u = world.addUnit(side, protoType, px, py);
+        if (u) world.addXp(u, 140);
+      }
+      if (Number.isFinite(world.nextObjectiveAt)) {
+        world.nextObjectiveAt = Math.min(world.nextObjectiveAt, 40 * TICK_RATE);
       }
     }
   }

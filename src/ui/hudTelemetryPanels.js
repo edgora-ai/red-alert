@@ -219,11 +219,24 @@ export function updateEventPill(ui) {
     return;
   }
   el.hidden = false;
-  const sig = `${data.kind}:${data.clock}:${isEn() ? 'e' : 'z'}`;
+  const en = isEn();
+  const sig = `${data.kind}:${data.clock}:${data.effect}:${en ? 'e' : 'z'}`;
   if (ui._eventPillSig === sig) return;
   ui._eventPillSig = sig;
   el.className = `ev-pill tone-${data.kind}`;
   el.innerHTML = `<span class="ev-ico">${data.icon}</span><b>${data.title}</b><span class="ev-clk">${data.clock}</span><small>${data.effect}</small>`;
+  if (Number.isFinite(data.x) && Number.isFinite(data.y)) {
+    el.title = en ? 'Click to jump camera to active Drop Zone' : '点击立即跳转镜头至战略空投热点';
+    el.onclick = () => {
+      if (ui.game?.camera) {
+        ui.game.camera.x = data.x;
+        ui.game.camera.y = data.y;
+      }
+    };
+  } else {
+    el.title = '';
+    el.onclick = null;
+  }
 }
 
 // PR #39 左中侧实时可点击战地编年简报栏刷新（签名缓存零抖动；新手特训卡显示时自动避让防重叠）

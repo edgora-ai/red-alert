@@ -88,6 +88,7 @@ export const EN_HERO_SKILLS = {
   titan: { name: 'Rail Pierce', desc: 'Fire an 11.5-tile piercing electromagnetic beam dealing 320 dmg + 1.5s stun' },
   apoc: { name: 'Fusion Rush', desc: 'For 5s: +75% speed, -55% dmg taken, and fiery ram blasts around tank' },
   carrier: { name: 'Swarm Strike', desc: 'Launch 6 interceptor drones for concentrated high-energy laser dives' },
+  gunship: { name: 'Plasma Broadside', desc: 'Unleash 5 high-energy plasma AoE salvos (10-tile range) and restore full 220 deflector shield' },
   kirov: { name: 'Carpet Bomb', desc: 'Drop 5 heavy incendiary bombs along flight vector' },
   vanguard: { name: 'Prism Nova', desc: '360° prism burst (190 AoE dmg + 1.2s stun) that heals allies (+110 HP) & grants 4s overclock' },
   volkov: { name: 'Tesla Storm', desc: 'Chain lightning barrage hitting up to 6 foes (210 dmg + 1.8s stun) & granting 3s self Iron Curtain' },
@@ -140,6 +141,8 @@ export const EN_SURVIVAL_PERKS = {
   drop_titan: { tag: 'TITAN FIST', name: 'Veteran Titan Vanguard', desc: 'Orbital-drop 1 veteran Titan Mech and 1 veteran Cheetah II' },
   surge_ammo: { tag: 'OVERCLOCK', name: 'Army Overclock + $1,000', desc: '14s army speed/fire overdrive + 35% field heal + $1,000 war funds' },
   tech_rush: { tag: 'TECH SURGE', name: 'Cooldown -60% · Citations', desc: 'Cut all power & superweapon cooldowns by 60% and promote 3 elite units' },
+  fortress_drop: { tag: 'FORTRESS', name: 'Defense Drop + 40% Repair', desc: 'Deploy 2 faction defense turrets near base (with emergency power if needed) and repair all structures +40%' },
+  spec_ops_drop: { tag: 'SPEC-OPS', name: 'Ambush Squad + 15s Map Reveal', desc: 'Drop 4 veteran spec-ops units (Mirage+Sniper / Tesla+Drone) and reveal the entire battlefield for 15s' },
 };
 
 export const EN_BOSS_LINES = {
@@ -393,10 +396,13 @@ export const EN_TEXT_MAP = {
   '电磁贯穿炮！': 'RAIL BEAM!',
   '聚变冲锋！': 'FUSION RUSH!',
   '蜂群突袭 ×6！': 'SWARM STRIKE ×6!',
+  '⚡ 等离子裂空齐射 ×5！': '⚡ PLASMA BROADSIDE ×5!',
   '地狱毯式轰炸 ×5！': 'CARPET BOMB ×5!',
   '轨道精锐抵达！': 'ORBITAL ELITES DEPLOYED!',
   '全军超频急救 +$1,000': 'ARMY OVERCLOCK HEAL +$1,000',
   '冷却 -60% · 三军授勋！': 'CD -60% · ARMY PROMOTED!',
+  '🛡 铁壁防线落成 · 全基地抢修 +40%!': '🛡 FORTRESS LINE DEPLOYED · BASE REPAIRED +40%!',
+  '⚡ 特种奇袭抵达 · 15s 全图透视!': '⚡ SPEC-OPS ARRIVED · 15s FULL MAP REVEAL!',
   '🛡 仁帅护盾 · 光棱与焊修组就位!': '🛡 GUARDIAN AEGIS · PRISM & REPAIR READY!',
   '⚔ 铁腕强攻 · 泰坦狂热空降!': '⚔ IRON ASSAULT · TITAN SURGE DROP!',
   '✦ 史诗英雄降临 · 光棱指挥官': '✦ FACTION HERO DEPLOYED · PRISM COMMANDER',
@@ -558,6 +564,7 @@ export const EN_TEXT_MAP = {
   '⚠ 警告：敌方喀秋莎饱和炮击来袭！立即散开！': '⚠ Warning: Hostile Katyusha barrage incoming — SCATTER!',
   '🛡 战术铁幕已展开（范围内无友方载具）': '🛡 Tactical Iron Curtain deployed (no allied vehicles in radius)',
   '空天航母 10.5 格内无敌方目标': 'No hostile targets within 10.5 tiles of Meteor Carrier',
+  '浮空炮艇 10 格内无敌方目标': 'No hostile targets within 10 tiles of Dawn Gunship',
   '前方地形受阻，无法布设地雷': 'Terrain obstructed — cannot deploy anti-armor mines here',
   '建筑生产中…就绪后点击地图放置（可按右键取消）': 'Structure building… click terrain to place when ready (right-click cancel)',
   '没有待放置的建筑：先在建造栏下单': 'No structure ready to place — queue one in the build bar first',
@@ -631,23 +638,23 @@ export function translateZhToEn(text) {
   if (mCrateProm) return `★ SQUAD PROMOTED ×${mCrateProm[1]}`;
   const mObjSpawn = text.match(/^✦ 战略空投热点激活「(.+)」！派地面部队占领中央光圈 8 秒夺取重奖！$/);
   if (mObjSpawn) {
-    const map = { '战略金库空投': 'War Vault', '轨道精锐空投': 'Orbital Drop', '战区超频信标': 'Sector Overdrive' };
+    const map = { '战略金库空投': 'War Vault', '轨道精锐空投': 'Orbital Drop', '战区超频信标': 'Sector Overdrive', '截获敌方试验旗舰': 'Classified Prototype' };
     return `✦ Drop Zone active (${map[mObjSpawn[1]] || mObjSpawn[1]})! Hold the ring for 8s to claim!`;
   }
   const mObjWin = text.match(/^🏆 成功占领战略热点！已获得「(.+)」奖励！$/);
   if (mObjWin) {
-    const map = { '战略金库空投': 'War Vault', '轨道精锐空投': 'Orbital Drop', '战区超频信标': 'Sector Overdrive' };
+    const map = { '战略金库空投': 'War Vault', '轨道精锐空投': 'Orbital Drop', '战区超频信标': 'Sector Overdrive', '截获敌方试验旗舰': 'Classified Prototype' };
     return `🏆 Drop Zone captured! Claimed ${map[mObjWin[1]] || mObjWin[1]} reward!`;
-  }
-  const mObjLose = text.match(/^⚠ 敌军夺取了中场战略热点「(.+)」！$/);
-  if (mObjLose) {
-    const map = { '战略金库空投': 'War Vault', '轨道精锐空投': 'Orbital Drop', '战区超频信标': 'Sector Overdrive' };
-    return `⚠ Hostiles captured the midfield Drop Zone (${map[mObjLose[1]] || mObjLose[1]})!`;
   }
   const mObjFx = text.match(/^✦ 夺取「(.+)」!$/);
   if (mObjFx) {
-    const map = { '战略金库空投': 'WAR VAULT', '轨道精锐空投': 'ORBITAL DROP', '战区超频信标': 'SECTOR OVERDRIVE' };
+    const map = { '战略金库空投': 'WAR VAULT', '轨道精锐空投': 'ORBITAL DROP', '战区超频信标': 'SECTOR OVERDRIVE', '截获敌方试验旗舰': 'CLASSIFIED PROTOTYPE' };
     return `✦ ${map[mObjFx[1]] || mObjFx[1]} CLAIMED!`;
+  }
+  const mObjLose = text.match(/^⚠ 敌军夺取了中场战略热点「(.+)」！$/);
+  if (mObjLose) {
+    const map = { '战略金库空投': 'War Vault', '轨道精锐空投': 'Orbital Drop', '战区超频信标': 'Sector Overdrive', '截获敌方试验旗舰': 'Classified Prototype' };
+    return `⚠ Hostiles captured the midfield Drop Zone (${map[mObjLose[1]] || mObjLose[1]})!`;
   }
   const mChainFx = text.match(/^🔥 连环殉爆 ×(\d+)!$/);
   if (mChainFx) return `🔥 CHAIN BLAST ×${mChainFx[1]}!`;

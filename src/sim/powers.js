@@ -738,6 +738,72 @@ export function castHeroSkill(world, side, ids = [], tx = null, ty = null) {
         world.fx.push({ type: 'text', text: '蜂群突袭 ×6！', color: '#ffaa54', x: u.x, y: u.y - 0.9, ttl: 65, max: 65 });
       }
       castAny = true;
+    } else if (u.type === 'gunship') {
+      const allFoes = world.opponents(side, 'unit')
+        .concat(world.opponents(side, 'building'))
+        .filter(t => dist(u.x, u.y, t.x, t.y) <= spec.range + 1.5);
+      let cx = null, cy = null;
+      if (typeof tx === 'number' && typeof ty === 'number') {
+        const d = dist(u.x, u.y, tx, ty);
+        if (d <= spec.range) {
+          cx = tx; cy = ty;
+        } else {
+          const ang = Math.atan2(ty - u.y, tx - u.x);
+          cx = clamp(u.x + Math.cos(ang) * spec.range, 1, world.w - 1);
+          cy = clamp(u.y + Math.sin(ang) * spec.range, 1, world.h - 1);
+        }
+      } else {
+        const lock = u.targetId != null ? world.entities.get(u.targetId) : null;
+        if (lock && !lock.dead && world.hostile(side, lock.side) && dist(u.x, u.y, lock.x, lock.y) <= spec.range + 1.5) {
+          cx = lock.x; cy = lock.y;
+        } else if (allFoes.length) {
+          allFoes.sort((a, b) => dist(u.x, u.y, a.x, a.y) - dist(u.x, u.y, b.x, b.y));
+          cx = allFoes[0].x; cy = allFoes[0].y;
+        }
+      }
+      if (cx == null || cy == null) {
+        if (side === world.humanSide) {
+          world.messages.push({ side, text: '浮空炮艇 10 格内无敌方目标', ttl: 70 });
+          world.events.push({ type: 'error' });
+        }
+        continue;
+      }
+      const dir = Math.atan2(cy - u.y, cx - u.x);
+      u.dir = dir;
+      const nearbyFoes = allFoes
+        .filter(f => dist(cx, cy, f.x, f.y) <= 3.8)
+        .sort((a, b) => dist(cx, cy, a.x, a.y) - dist(cx, cy, b.x, b.y));
+      for (let i = 0; i < spec.salvos; i++) {
+        let bx, by;
+        if (nearbyFoes[i] && !nearbyFoes[i].dead) {
+          bx = nearbyFoes[i].x;
+          by = nearbyFoes[i].y;
+        } else {
+          const ang = dir + (i - 2) * 1.15;
+          const rad = i === 0 ? 0 : 1.45;
+          bx = clamp(cx + Math.cos(ang) * rad, 1, world.w - 1);
+          by = clamp(cy + Math.sin(ang) * rad, 1, world.h - 1);
+        }
+        splashDamage(world, bx, by, { dmg: spec.dmg, dtype: 'energy', splash: spec.radius }, u, side);
+        world.fx.push({
+          type: 'beam', side,
+          x1: u.x + Math.cos(dir + (i - 2) * 0.28) * 0.9,
+          y1: u.y + Math.sin(dir + (i - 2) * 0.28) * 0.9,
+          x2: bx, y2: by, alt1: 2.35, alt2: 0.45,
+          color: '#58ecff', ttl: 18, max: 18, twin: true,
+        });
+        world.fx.push({ type: 'boom', x: bx, y: by, r: 1.45, ttl: 16, max: 16, shake: i === 0 ? 0.35 : 0.1 });
+      }
+      if (spec.shieldRestore && u.maxShield > 0) {
+        u.shield = u.maxShield;
+        world.fx.push({ type: 'pulse', side, x: u.x, y: u.y, r: 2.4, ttl: 18, max: 18 });
+      }
+      u.skillCd = heroSkillCd(u, spec);
+      world.events.push({ type: 'railbeam', x: u.x, y: u.y });
+      if (side === world.humanSide) {
+        world.fx.push({ type: 'text', text: '⚡ 等离子裂空齐射 ×5！', color: '#58ecff', x: u.x, y: u.y - 0.9, ttl: 68, max: 68 });
+      }
+      castAny = true;
     } else if (u.type === 'kirov') {
       let dir = u.dir;
       if (typeof tx === 'number' && typeof ty === 'number' && Math.hypot(tx - u.x, ty - u.y) > 0.2) {
@@ -848,6 +914,11 @@ export function aiUseHeroSkills(world, side, diff, decisionN = null) {
     } else if (u.type === 'carrier') {
       if (foes.filter(f => dist(u.x, u.y, f.x, f.y) <= HERO_SKILLS.carrier.range).length >= 2) {
         castHeroSkill(world, side, [u.id]);
+      }
+    } else if (u.type === 'gunship') {
+      const nearFoes = foes.filter(f => dist(u.x, u.y, f.x, f.y) <= HERO_SKILLS.gunship.range);
+      if (nearFoes.length >= 2 || (nearFoes.length >= 1 && u.maxShield > 0 && (u.shield || 0) < u.maxShield * 0.45)) {
+        castHeroSkill(world, side, [u.id], nearFoes[0].x, nearFoes[0].y);
       }
     } else if (u.type === 'kirov') {
       const target = foes.find(f => dist(u.x, u.y, f.x, f.y) <= 6);

@@ -10,7 +10,7 @@ import { canCastPower } from '../sim/powers.js';
 import { evaluateSquadMatchup, computePlacementSynergy } from './tacticalUx.js';
 import { isEn, locHeroSkill, locItemName } from '../i18n/i18n.js';
 import { entityOnHighGround, unitInCraterCover } from '../sim/terrainOps.js';
-import { ACE_AURA_RULES, isInspiredByAce } from '../sim/combatTactics.js';
+import { ACE_AURA_RULES, isInspiredByAce, hasCombinedArmsSupport } from '../sim/combatTactics.js';
 import { effectiveRange, effectiveCooldown } from '../sim/combat.js';
 import { TRICK_RULES, computeAceBounty } from '../sim/tricks.js';
 import { unitCallsign } from '../data/unitIdentity.js';
@@ -215,6 +215,13 @@ export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
     }
   }
   if ((e.level || 0) > 0) tags.push({ text: `★Lv${e.level + 1}`, warn: true });
+  if (e.kind === 'unit' && (e.level || 0) >= 2 && showInternal) {
+    tags.push({ text: en ? '✚ Ace Auto-Repair' : '✚ 王牌脱战自修' });
+  }
+  if (e.kind === 'unit' && showInternal && hasCombinedArmsSupport(world, e)) {
+    const isInf = def?.armor === 'light';
+    tags.push({ text: isInf ? (en ? '⚔ Combined Arms +12% DMG' : '⚔ 步坦协同 +12% 火力') : (en ? '⚔ Combined Arms -10% DMG' : '⚔ 步坦协同 -10% 承伤') });
+  }
   if ((e.scrapLevel || 0) > 0) tags.push({ text: en ? `⚙ Scrap Lv${e.scrapLevel} (+${e.scrapLevel * 10}% DMG)` : `⚙ 废料改装 Lv${e.scrapLevel}（火力+${e.scrapLevel * 10}%）`, warn: true });
   if (e.kind === 'building' && (e.overcharged || 0) > 0) tags.push({ text: en ? '⚡ Overcharged (+35% DMG · +2 RNG)' : '⚡ 英雄超频（+35%火力 · +2射程 · 无视断电）', warn: true });
   if (e.kind === 'unit' && world.hostile(me, e.side)) {
@@ -305,7 +312,7 @@ export function buildHoverCardData(world, e, en = false, selectedUnits = null) {
 
   const matchup = selectedUnits?.length ? evaluateSquadMatchup(world, selectedUnits, e, { en }) : null;
   const matchupChip = matchup && matchup.kind !== 'even' ? matchup : null;
-  return { name, relLabel, color, hpPct, hpText, shieldPct, tags: tags.slice(0, 4), note, matchup: matchupChip };
+  return { name, relLabel, color, hpPct, hpText, shieldPct, tags: tags.slice(0, 6), note, matchup: matchupChip };
 }
 
 export function collectSuperTimers(world, en = false, binds = DEFAULT_KEYBINDS) {
@@ -799,6 +806,23 @@ export function collectTheaterEventPill(world, en = isEn()) {
       effect: en ? 'Energy +15% DMG · Air -20% Spd' : '能量火力 +15% · 空中航速 -20%',
     };
   }
+  if (world.activeObjective) {
+    const ob = world.activeObjective;
+    const secs = Math.max(1, Math.ceil((ob.ttl || 0) / TICK_RATE));
+    const pct = Math.round((ob.progress / Math.max(1, ob.goal)) * 100);
+    const rwName = en ? ob.rewardEn : ob.rewardZh;
+    const status = ob.contested
+      ? (en ? '⚔ CONTESTED!' : '⚔ 激战争夺中!')
+      : pct > 0
+        ? `${pct}% · ${rwName}`
+        : rwName;
+    return {
+      kind: 'objective', icon: '✦',
+      title: en ? 'DROP ZONE' : '战略空投热点', clock: `${secs}s`,
+      effect: status,
+      x: ob.x, y: ob.y,
+    };
+  }
   return null;
 }
 
@@ -944,6 +968,18 @@ export function collectSelectionStatusBadges(world, e, en = false) {
       out.push({ color: '#ffd866', text: en ? `★ Ace Aura (${ACE_AURA_RULES.radius}t)` : `★ 王牌指挥光环 (${ACE_AURA_RULES.radius}格)` });
     } else if (isInspiredByAce(world, e)) {
       out.push({ color: '#ffe074', text: en ? '★ Ace Inspired (+10% DMG/+8% SPD)' : '★ 王牌鼓舞 (+10%火力/+8%移速)' });
+    }
+    if ((e.level || 0) >= 2) {
+      out.push({ color: '#78f5ad', text: en ? '✚ Ace Auto-Repair' : '✚ 王牌脱战自修' });
+    }
+    if (hasCombinedArmsSupport(world, e)) {
+      const isInf = UNITS[e.type]?.armor === 'light';
+      out.push({
+        color: '#63f2c8',
+        text: isInf
+          ? (en ? '⚔ Combined Arms (+12% DMG)' : '⚔ 步坦协同 (+12%火力)')
+          : (en ? '⚔ Combined Arms (-10% DMG)' : '⚔ 步坦协同 (-10%承伤)'),
+      });
     }
   }
   if (e.kind === 'building' && e.poweredOff) out.push({ color: '#ffbe4d', text: en ? '⏻ Powered Off' : '⏻ 已断电' });

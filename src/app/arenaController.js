@@ -7,6 +7,7 @@ import { GAME_MODES, TICK_RATE, UNITS } from '../config.js';
 import { createMatch } from '../sim/match.js';
 import { computeWorldHash } from '../sim/lockstep.js';
 import { PAINTS } from '../sim/roster.js';
+import { SUB_FACTIONS } from '../sim/doctrines.js';
 import { ArenaClient, defaultArenaHttpUrl } from '../net/arenaClient.js';
 import { escapeHtml as esc } from '../ui/html.js';
 import { isEn } from '../i18n/i18n.js';
@@ -181,9 +182,12 @@ export function createArenaController(app) {
         ? (en ? 'waiting' : '待接入')
         : `$${Math.round(w.credits[s.side] || 0)} · ${w.unitsOf(s.side).length}u`;
       const isMe = seatSide && s.side === seatSide;
+      const docId = s.doctrine || w.subFaction?.[s.side]?.id;
+      const docSpec = docId ? SUB_FACTIONS[docId] : null;
+      const docTag = docSpec ? ` ${docSpec.icon}${en ? docSpec.nameEn : docSpec.nameZh}` : '';
       const tip = en ? 'Click to focus camera on army / base' : '点击跳转镜头至该阵营前线/基地';
       return `<button type="button" class="arena-seat-chip${isMe ? ' mine' : ''}" data-focus-side="${esc(s.side)}" title="${esc(tip)}" style="--seat-col:${hex}">`
-        + `<i class="dot"></i><b>${roleIcon} ${esc(s.agentName || s.side)}</b>`
+        + `<i class="dot"></i><b>${roleIcon} ${esc(s.agentName || s.side)}${esc(docTag)}</b>`
         + `<small>${esc(stateTag)}</small></button>`;
     }).join('');
     for (const btn of seatsEl.querySelectorAll('button[data-focus-side]')) {

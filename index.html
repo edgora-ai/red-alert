@@ -389,8 +389,13 @@ window.addEventListener('error', () => {
         <label><span id="arenaModeLbl">模式</span><select id="arenaModeSel"><option value="classic">经典歼灭</option><option value="apex">机甲决战</option><option value="blitz">闪电突袭</option><option value="rift">星核争夺</option></select></label>
         <label><span id="arenaSpeedLbl">倍速</span><select id="arenaSpeedSel"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="0.5">0.5×</option></select></label>
         <label class="arena-chk-wrap"><input id="arenaDemoBotsChk" type="checkbox" checked> 自动挂载示例 API Agent</label>
+        <label class="arena-chk-wrap"><input id="arenaDoctrinesChk" type="checkbox"> 启用子阵营将军</label>
       </div>
       <div id="arenaMutators" class="arena-mutator-row" role="group" aria-label="趣味变异玩法"></div>
+      <div class="arena-chaos-row">
+        <button id="arenaChaosWatchBtn" type="button" class="arena-chaos-btn">🎲 随机盲盒 · 3D 观战乱斗</button>
+        <button id="arenaChaosPlayBtn" type="button" class="arena-chaos-btn play">🎲 随机盲盒 · 亲自参战</button>
+      </div>
       <div class="lan-rooms-head">
         <span class="lan-sec-title" id="arenaRoomsTitle">当前活跃 Agent 对局</span>
         <button id="arenaRefreshBtn" type="button">↻ 刷新</button>

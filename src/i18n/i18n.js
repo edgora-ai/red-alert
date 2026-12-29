@@ -29,6 +29,9 @@ export const I18N = {
     },
     arenaModeOpts: { classic: '经典歼灭', apex: '机甲决战', blitz: '闪电突袭', rift: '星核争夺' },
     arenaDemoBots: '自动挂载示例 API Agent',
+    arenaDoctrines: '启用子阵营将军',
+    arenaChaosWatch: '🎲 随机盲盒 · 3D 观战乱斗',
+    arenaChaosPlay: '🎲 随机盲盒 · 亲自参战',
     arenaRoomsTitle: '当前活跃 Agent 对局',
     arenaMcpHttpTitle: '① Streamable HTTP MCP 直连（Claude / Cursor / Codex / Antigravity）',
     arenaMcpStdioTitle: '② Stdio MCP 本地进程（scripts/mcp-server.mjs）',
@@ -269,6 +272,9 @@ export const I18N = {
     },
     arenaModeOpts: { classic: 'Classic', apex: 'Apex Mechs', blitz: 'Blitz', rift: 'Star Rift' },
     arenaDemoBots: 'Auto-attach Demo API Bots',
+    arenaDoctrines: 'Enable Sub-Faction Generals',
+    arenaChaosWatch: '🎲 Surprise Chaos · 3D Spectate',
+    arenaChaosPlay: '🎲 Surprise Chaos · Play Live',
     arenaRoomsTitle: 'Active Arena Matches',
     arenaMcpHttpTitle: '① Streamable HTTP MCP (Claude / Cursor / Codex / Antigravity)',
     arenaMcpStdioTitle: '② Stdio MCP Local Process (scripts/mcp-server.mjs)',
@@ -808,6 +814,9 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setText(doc.getElementById('arenaCopyMcpStdio'), d.arenaCopy);
   setText(doc.getElementById('arenaCopyRest'), d.arenaCopy);
   setLabelKeepInput('arenaDemoBotsChk', d.arenaDemoBots, doc);
+  setLabelKeepInput('arenaDoctrinesChk', d.arenaDoctrines, doc);
+  setText(doc.getElementById('arenaChaosWatchBtn'), d.arenaChaosWatch);
+  setText(doc.getElementById('arenaChaosPlayBtn'), d.arenaChaosPlay);
   for (const btn of doc.querySelectorAll('.arena-preset[data-arena-preset]')) {
     const pair = d.arenaPresets?.[btn.dataset.arenaPreset];
     if (!pair) continue;
