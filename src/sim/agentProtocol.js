@@ -806,6 +806,21 @@ const TYPE_ALIASES = {
   unload_at: 'unloadAt',
 };
 
+const TYPE_ALIASES_LOWER = Object.fromEntries(
+  Object.entries(TYPE_ALIASES).map(([k, v]) => [k.toLowerCase(), v]),
+);
+
+const CANONICAL_COMMANDS_LOWER = Object.fromEntries(
+  [
+    'produce', 'cancelProduce', 'build', 'placeNearBase', 'cancelPlace', 'sell', 'repairBuilding',
+    'repairAll', 'rally', 'move', 'attackmove', 'reverse', 'retreatRepair', 'patrol', 'hold',
+    'toggleHoldFire', 'escort', 'stop', 'scatter', 'attack', 'forceFire', 'turretFocus',
+    'attackBridge', 'harvest', 'returnOre', 'capture', 'hijack', 'fieldRepair', 'garrison',
+    'embark', 'evacuate', 'deploy', 'unloadAt', 'smoke', 'unitSkill', 'doctrineProtocol',
+    'power', 'superstrike', 'surge', 'pickChoice', 'setAutoMacro', 'resign',
+  ].map(name => [name.toLowerCase(), name]),
+);
+
 const UNIT_IDS_COMMANDS = new Set([
   'move',
   'attackmove',
@@ -842,7 +857,11 @@ export function normalizeAgentAction(world, side, rawAction) {
   }
   const rawType = String(rawAction.type || rawAction.cmd || '').trim();
   if (!rawType) return { error: 'Missing action.type' };
-  let mappedType = TYPE_ALIASES[rawType] || rawType;
+  const lowerType = rawType.toLowerCase();
+  let mappedType = TYPE_ALIASES[rawType]
+    || TYPE_ALIASES_LOWER[lowerType]
+    || (world.commands.has(rawType) ? rawType : CANONICAL_COMMANDS_LOWER[lowerType])
+    || rawType;
 
   const hasProduceTarget = Boolean(rawAction.item || rawAction.unit || rawAction.building || rawAction.upgrade);
   const hasPlaceCoords = Number.isFinite(Number(rawAction.tx)) && Number.isFinite(Number(rawAction.ty));

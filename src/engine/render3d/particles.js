@@ -172,14 +172,22 @@ function explosionAtlas() {
   for (let f = 0; f < FR; f++) {
     const k = f / (FR - 1);
     const cx = f * S + S / 2, cy = S / 2;
-    const R = S * (0.18 + 0.31 * Math.sin(Math.min(1, k * 1.25) * Math.PI * 0.6));
-    // 外缘深红翻涌火团
+    const R = S * (0.16 + 0.20 * Math.sin(Math.min(1, k * 1.25) * Math.PI * 0.6));
+    const canClip = !!(c.save && c.rect && c.clip && c.restore);
+    if (canClip) {
+      c.save();
+      c.beginPath();
+      c.rect(f * S, 0, S, S);
+      c.clip();
+    }
+    // 外缘深红翻涌火团（严格约束在单帧安全半径内，零方形裁切硬边与跨帧渗色）
     for (let i = 0; i < 34; i++) {
       const a = rnd() * Math.PI * 2;
-      const rr = Math.pow(rnd(), 0.52) * R * (0.42 + k * 0.92);
-      const br = R * (0.22 + rnd() * 0.30) * (1 - k * 0.28);
+      const br = R * (0.20 + rnd() * 0.26) * (1 - k * 0.24);
+      const maxRr = Math.max(2, S * 0.44 - br);
+      const rr = Math.min(maxRr, Math.pow(rnd(), 0.58) * R * (0.36 + k * 0.64));
       const x = cx + Math.cos(a) * rr;
-      const y = cy + Math.sin(a) * rr * (1 - k * 0.26);
+      const y = cy + Math.sin(a) * rr * (1 - k * 0.22);
       const hue = 48 - k * 44 - rnd() * 14;
       const light = 0.86 - k * 0.58 + rnd() * 0.09;
       const g = c.createRadialGradient(x, y, 0, x, y, Math.max(2, br));
@@ -199,6 +207,17 @@ function explosionAtlas() {
       c.fillStyle = g;
       c.beginPath(); c.arc(cx, cy, R * 0.62, 0, 7); c.fill();
     }
+    // 单帧边缘柔羽化罩：确保接近帧边界处 alpha 平滑归零，彻底消除爆炸方框边
+    const prevComp = c.globalCompositeOperation;
+    c.globalCompositeOperation = 'destination-in';
+    const mask = c.createRadialGradient(cx, cy, S * 0.24, cx, cy, S * 0.48);
+    mask.addColorStop(0, 'rgba(255,255,255,1)');
+    mask.addColorStop(0.74, 'rgba(255,255,255,0.82)');
+    mask.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = mask;
+    c.fillRect?.(f * S, 0, S, S);
+    if (canClip) c.restore();
+    else c.globalCompositeOperation = prevComp || 'source-over';
   }
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;

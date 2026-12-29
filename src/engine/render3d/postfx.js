@@ -14,15 +14,22 @@ const BRIGHT_FRAG = /* glsl */`
 uniform sampler2D tex;
 uniform float threshold;
 varying vec2 vUv;
+vec3 sanitizeHdr(vec3 v, float cap) {
+  return vec3(
+    (v.r >= 0.0 && v.r <= cap) ? v.r : (v.r > cap ? cap : 0.0),
+    (v.g >= 0.0 && v.g <= cap) ? v.g : (v.g > cap ? cap : 0.0),
+    (v.b >= 0.0 && v.b <= cap) ? v.b : (v.b > cap ? cap : 0.0)
+  );
+}
 void main() {
-  vec3 c = texture2D(tex, vUv).rgb;
+  vec3 c = sanitizeHdr(texture2D(tex, vUv).rgb, 16.0);
   float l = max(max(c.r, c.g), c.b) * 0.40 + dot(c, vec3(0.2126, 0.7152, 0.0722)) * 0.60;
   // 平滑软膝亮度提取 + 高光能量柔限幅：避免火球叠加成死白棉团，保留熔岩橙金与能量青蓝的饱和色相
   float knee = 0.24;
   float soft = clamp(l - threshold + knee, 0.0, 2.0 * knee);
   soft = (soft * soft) / (4.0 * knee + 0.0001);
   float contrib = max(soft, l - threshold) / max(l, 0.0001);
-  vec3 outC = c * contrib;
+  vec3 outC = sanitizeHdr(c * contrib, 4.0);
   float maxC = max(max(outC.r, outC.g), outC.b);
   if (maxC > 2.2) outC *= (2.2 / maxC);
   gl_FragColor = vec4(outC, 1.0);
@@ -32,11 +39,18 @@ const BLUR_FRAG = /* glsl */`
 uniform sampler2D tex;
 uniform vec2 dir; // (1/w, 0) 或 (0, 1/h)
 varying vec2 vUv;
+vec3 sanitizeHdr(vec3 v, float cap) {
+  return vec3(
+    (v.r >= 0.0 && v.r <= cap) ? v.r : (v.r > cap ? cap : 0.0),
+    (v.g >= 0.0 && v.g <= cap) ? v.g : (v.g > cap ? cap : 0.0),
+    (v.b >= 0.0 && v.b <= cap) ? v.b : (v.b > cap ? cap : 0.0)
+  );
+}
 void main() {
-  vec3 sum = texture2D(tex, vUv).rgb * 0.227027;
-  sum += (texture2D(tex, vUv + dir * 1.3846).rgb + texture2D(tex, vUv - dir * 1.3846).rgb) * 0.3162162;
-  sum += (texture2D(tex, vUv + dir * 3.2308).rgb + texture2D(tex, vUv - dir * 3.2308).rgb) * 0.0702703;
-  gl_FragColor = vec4(sum, 1.0);
+  vec3 sum = sanitizeHdr(texture2D(tex, vUv).rgb, 4.0) * 0.227027;
+  sum += (sanitizeHdr(texture2D(tex, vUv + dir * 1.3846).rgb, 4.0) + sanitizeHdr(texture2D(tex, vUv - dir * 1.3846).rgb, 4.0)) * 0.3162162;
+  sum += (sanitizeHdr(texture2D(tex, vUv + dir * 3.2308).rgb, 4.0) + sanitizeHdr(texture2D(tex, vUv - dir * 3.2308).rgb, 4.0)) * 0.0702703;
+  gl_FragColor = vec4(sanitizeHdr(sum, 4.0), 1.0);
 }`;
 
 const COMPOSITE_FRAG = /* glsl */`
@@ -52,26 +66,35 @@ uniform float time;
 uniform vec2 resolution;
 varying vec2 vUv;
 
+vec3 sanitizeHdr(vec3 v, float cap) {
+  return vec3(
+    (v.r >= 0.0 && v.r <= cap) ? v.r : (v.r > cap ? cap : 0.0),
+    (v.g >= 0.0 && v.g <= cap) ? v.g : (v.g > cap ? cap : 0.0),
+    (v.b >= 0.0 && v.b <= cap) ? v.b : (v.b > cap ? cap : 0.0)
+  );
+}
+
 // Narkowicz ACES 近似（线性空间）
 vec3 aces(vec3 x) {
-  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+  vec3 s = sanitizeHdr(x, 32.0);
+  return clamp((s * (2.51 * s + 0.03)) / (s * (2.43 * s + 0.59) + 0.14), 0.0, 1.0);
 }
 
 // AMD FidelityFX CAS 5-Tap 对比度自适应微锐化：让装甲倒角、炮管接缝、履带、岩石纹理锐利立现且绝无黑边振铃
 vec3 sampleCAS(vec2 uv, vec2 px) {
-  vec3 e = texture2D(scene, uv).rgb;
+  vec3 e = sanitizeHdr(texture2D(scene, uv).rgb, 16.0);
   if (casSharpness <= 0.001) return e;
-  vec3 b = texture2D(scene, uv + vec2(0.0, -px.y)).rgb;
-  vec3 d = texture2D(scene, uv + vec2(-px.x, 0.0)).rgb;
-  vec3 f = texture2D(scene, uv + vec2(px.x, 0.0)).rgb;
-  vec3 h = texture2D(scene, uv + vec2(0.0, px.y)).rgb;
+  vec3 b = sanitizeHdr(texture2D(scene, uv + vec2(0.0, -px.y)).rgb, 16.0);
+  vec3 d = sanitizeHdr(texture2D(scene, uv + vec2(-px.x, 0.0)).rgb, 16.0);
+  vec3 f = sanitizeHdr(texture2D(scene, uv + vec2(px.x, 0.0)).rgb, 16.0);
+  vec3 h = sanitizeHdr(texture2D(scene, uv + vec2(0.0, px.y)).rgb, 16.0);
   vec3 mn = min(min(min(b, d), min(f, h)), e);
   vec3 mx = max(max(max(b, d), max(f, h)), e);
   vec3 amp = clamp(min(mn, max(vec3(0.0), 2.0 - mx)) / max(mx, vec3(0.0005)), 0.0, 1.0);
-  amp = sqrt(amp);
+  amp = sqrt(max(vec3(0.0), amp));
   vec3 w = -amp * (0.145 * casSharpness);
-  vec3 sharp = ((b + d + f + h) * w + e) / (1.0 + 4.0 * w);
-  return max(vec3(0.0), sharp);
+  vec3 sharp = ((b + d + f + h) * w + e) / max(vec3(0.1), 1.0 + 4.0 * w);
+  return sanitizeHdr(sharp, 16.0);
 }
 
 void main() {
@@ -90,7 +113,7 @@ void main() {
     float band = 0.036 + shockProg * 0.034;
     float wave = exp(-pow((dist - radius) / band, 2.0));
     float fade = (1.0 - shockProg) * (1.0 - shockProg * 0.30);
-    shockRing = wave * fade * shockAmp;
+    shockRing = max(0.0, wave * fade * shockAmp);
     shockDir = dist > 0.0005 ? normalize(deltaA) / vec2(aspect, 1.0) : vec2(0.0);
     uv = clamp(uv - shockDir * shockRing * 0.028, vec2(0.001), vec2(0.999));
   }
@@ -98,17 +121,17 @@ void main() {
   vec3 c = sampleCAS(uv, px);
   if (shockRing > 0.012) {
     float ca = shockRing * 0.0078;
-    float rC = texture2D(scene, clamp(uv + shockDir * ca, vec2(0.001), vec2(0.999))).r;
-    float bC = texture2D(scene, clamp(uv - shockDir * ca, vec2(0.001), vec2(0.999))).b;
+    float rC = sanitizeHdr(texture2D(scene, clamp(uv + shockDir * ca, vec2(0.001), vec2(0.999))).rgb, 16.0).r;
+    float bC = sanitizeHdr(texture2D(scene, clamp(uv - shockDir * ca, vec2(0.001), vec2(0.999))).rgb, 16.0).b;
     c = vec3(mix(c.r, rC, 0.85), c.g, mix(c.b, bC, 0.85));
     // 冲击波压缩波前锐利炽暖气浪折光
-    c += vec3(0.42, 0.24, 0.12) * pow(shockRing, 1.25) * 0.42;
+    c += vec3(0.42, 0.24, 0.12) * pow(max(shockRing, 0.0), 1.25) * 0.42;
   }
 
-  // 双尺度电影级多级 Bloom：半分辨率紧致核心辉光 + 1/4 分辨率宽域大气光晕
-  vec3 tightB = texture2D(bloom, uv).rgb;
-  vec3 wideB = texture2D(bloomWide, uv).rgb;
-  c += (tightB * 0.58 + wideB * 0.56) * bloomStrength;
+  // 双尺度电影级多级 Bloom：半分辨率紧致核心辉光 + 1/4 分辨率宽域大气光晕（严格防 NaN/Inf 污染）
+  vec3 tightB = sanitizeHdr(texture2D(bloom, uv).rgb, 4.0);
+  vec3 wideB = sanitizeHdr(texture2D(bloomWide, uv).rgb, 4.0);
+  c = sanitizeHdr(c + (tightB * 0.58 + wideB * 0.56) * bloomStrength, 32.0);
 
   // 晕影：边缘轻压暗聚拢视线，不闷暗
   vec2 p = vUv - 0.5;
@@ -120,7 +143,7 @@ void main() {
   c = mix(c, c * vec3(0.86, 0.95, 1.12), (1.0 - smoothstep(0.0, 0.42, lum)) * 0.34);
   c = mix(c, c * vec3(1.09, 1.00, 0.90), smoothstep(0.34, 0.90, lum) * 0.24);
 
-  c = pow(aces(c * 1.04), vec3(1.0 / 2.2));
+  c = pow(max(aces(c * 1.04), vec3(0.0)), vec3(1.0 / 2.2));
   // 电影微 S 曲线对比度 + 中间调饱和度提纯：去灰发通透，金属/火焰/水光质感瞬间跳出
   c = clamp(mix(c, c * c * (3.0 - 2.0 * c), 0.18), 0.0, 1.0);
   float gLum = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -128,8 +151,10 @@ void main() {
 
   // 在伽马空间叠加细腻胶片微粒，避免暗部战争迷雾放大噪点
   float g = fract(sin(dot(vUv * resolution + mod(time, 10.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-  gl_FragColor = vec4(c + g * 0.0068, 1.0);
+  gl_FragColor = vec4(clamp(c + g * 0.0068, 0.0, 1.0), 1.0);
 }`;
+
+export const POSTFX_SHADERS = { bright: BRIGHT_FRAG, blur: BLUR_FRAG, composite: COMPOSITE_FRAG };
 
 export class PostFX {
   constructor(threeRenderer, lowfx = false, msaa = 4) {

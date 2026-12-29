@@ -344,6 +344,24 @@ export function createAgentArenaServer({ port = 8090, host = '0.0.0.0', rootDir 
             return sendJson(res, 200, manager.submitActions(matchId, body));
           }
 
+          if (sub === 'wait' && req.method === 'POST') {
+            const body = await readJsonBody(req);
+            const room = manager.getMatchRoom(matchId);
+            if (!room) return sendJson(res, 404, { error: `Match "${matchId}" not found` });
+            const side = body.side || url.searchParams.get('side') || 'player';
+            if (room.stepMode) {
+              const ticks = Math.max(1, Math.min(600, Math.floor(Number(body.ticks) || 60)));
+              manager.controlMatch(matchId, { action: 'step', ticks });
+            } else {
+              const ms = Math.max(150, Math.min(10000, Math.round((Number(body.seconds) || 2) * 1000)));
+              const deadline = Date.now() + ms;
+              while (Date.now() < deadline && !room.match.world.winner && room.status !== 'ended') {
+                await new Promise(r => setTimeout(r, Math.min(120, Math.max(10, deadline - Date.now()))));
+              }
+            }
+            return sendJson(res, 200, manager.observe(matchId, { side }));
+          }
+
           if (sub === 'log' && req.method === 'GET') {
             const sync = manager.buildSyncPayload(matchId);
             if (!sync) return sendJson(res, 404, { error: `Match "${matchId}" not found` });

@@ -109,10 +109,62 @@ export function createArenaController(app) {
     }
   }
 
+  function isDebriefOverlayOpen() {
+    const ov = typeof document !== 'undefined' ? document.getElementById('overlay') : null;
+    return !!(ov && !ov.classList.contains('hidden'));
+  }
+
+  function clearDebriefRematchBar() {
+    if (typeof document === 'undefined') return;
+    document.getElementById('arenaDebriefRematch')?.remove();
+    const rb = document.getElementById('restartBtn');
+    if (rb && rb.dataset.arenaHid) {
+      rb.hidden = false;
+      delete rb.dataset.arenaHid;
+    }
+  }
+
+  function syncDebriefRematchBar(show) {
+    if (typeof document === 'undefined') return;
+    const actions = document.querySelector('#overlay .debrief-actions');
+    if (!actions || !show) {
+      clearDebriefRematchBar();
+      return;
+    }
+    const rb = document.getElementById('restartBtn');
+    if (rb && !rb.hidden) {
+      rb.hidden = true;
+      rb.dataset.arenaHid = '1';
+    }
+    let wrap = document.getElementById('arenaDebriefRematch');
+    if (!wrap) {
+      wrap = document.createElement('span');
+      wrap.id = 'arenaDebriefRematch';
+      wrap.style.display = 'inline-flex';
+      wrap.style.gap = '8px';
+      actions.prepend(wrap);
+    }
+    const en = isEn();
+    wrap.innerHTML = `<button type="button" class="arena-rematch-btn" data-rematch="same"${rematchBusy ? ' disabled' : ''}>${en ? '🔄 Instant Rematch' : '🔄 原配置再来一局'}</button>`
+      + `<button type="button" class="arena-rematch-btn swap" data-rematch="swap"${rematchBusy ? ' disabled' : ''}>${en ? '🔀 Swap Sides' : '🔀 互换阵营再战'}</button>`;
+    for (const btn of wrap.querySelectorAll('button[data-rematch]')) {
+      btn.onclick = () => triggerRematch(btn.dataset.rematch === 'swap');
+    }
+  }
+
   function renderHudHeader() {
     if (!hudEl) return;
-    hudEl.hidden = !active;
-    if (!active) return;
+    const overlayOpen = active && isDebriefOverlayOpen();
+    hudEl.hidden = !active || overlayOpen;
+    if (!active) {
+      clearDebriefRematchBar();
+      return;
+    }
+    if (overlayOpen) {
+      syncDebriefRematchBar(true);
+      return;
+    }
+    syncDebriefRematchBar(false);
     const en = isEn();
     const isSpec = !seatSide;
     if (titleEl) {
@@ -207,6 +259,9 @@ export function createArenaController(app) {
           window.history?.replaceState?.(null, '', url.toString());
         } catch { /* ignore */ }
         rematchBusy = false;
+        const ov = typeof document !== 'undefined' ? document.getElementById('overlay') : null;
+        if (ov) ov.classList.add('hidden');
+        clearDebriefRematchBar();
         joinMatch({ matchId: next.id, seat: nextSeat, baseUrl: lastBaseUrl, name: lastPlayerName });
         return;
       }
@@ -685,7 +740,9 @@ export function createArenaController(app) {
 
     updateAutoCamera(dt, w);
 
-    if (w.tickCount - lastSeatRenderTick >= 15) {
+    if (hudEl && !hudEl.hidden && isDebriefOverlayOpen()) {
+      renderHudHeader();
+    } else if (w.tickCount - lastSeatRenderTick >= 15) {
       lastSeatRenderTick = w.tickCount;
       renderSeatsBar();
       renderHudHeader();
@@ -771,6 +828,7 @@ export function createArenaController(app) {
     seatMeta = [];
     seriesInfo = null;
     game.isArena = false;
+    clearDebriefRematchBar();
     if (hudEl) hudEl.hidden = true;
   }
 
