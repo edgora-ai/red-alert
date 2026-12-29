@@ -178,6 +178,7 @@ export function layoutTopLeftHud(doc) {
     ? ((tickerEl.offsetHeight && tickerEl.offsetHeight > 4) ? tickerEl.offsetHeight : 86) : 0;
 
   let leftBannerFloor = 0;
+  let swBannerFloor = 0;
   let rightBannerFloor = 12;
   const centerFallbacks = {
     casterBar: { w: 740, top: 10, h: 86 },
@@ -198,6 +199,7 @@ export function layoutTopLeftHud(doc) {
       const cTop = parseInt(cel.style?.top, 10) || fb.top;
       const ch = (cel.offsetHeight && cel.offsetHeight > 4) ? cel.offsetHeight : fb.h;
       if (leftEdge < 392) leftBannerFloor = Math.max(leftBannerFloor, cTop + ch + 8);
+      if (leftEdge < 224) swBannerFloor = Math.max(swBannerFloor, cTop + ch + 8);
       if (rightEdge > wrapW - alertW - 24) rightBannerFloor = Math.max(rightBannerFloor, cTop + ch + 8);
     }
   }
@@ -215,6 +217,7 @@ export function layoutTopLeftHud(doc) {
   let y = 12;
   const tops = {};
   for (const { s, el, h } of leftNodes) {
+    if (s.id === 'swTimers' && swBannerFloor > y) y = swBannerFloor;
     if (s.id === 'evaComms' && leftBannerFloor > y) y = leftBannerFloor;
     setStyleIfChanged(el, 'top', `${y}px`);
     tops[s.id] = y;

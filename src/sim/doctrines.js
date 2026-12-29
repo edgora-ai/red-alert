@@ -295,6 +295,10 @@ export function castDoctrineProtocol(world, side, tx = null, ty = null) {
       e.shredT = 0;
       e.suppressed = 0;
       e.suppressionMeter = 0;
+      if (e.kind === 'unit') {
+        e.overclock = Math.max(e.overclock || 0, Math.round(3.5 * TICK_RATE));
+        e.ironCurtain = Math.max(e.ironCurtain || 0, Math.round(2.5 * TICK_RATE));
+      }
       world.fx.push({ type: 'repair', side, x: e.x, y: e.y, ttl: 12, max: 12 });
     }
   } else if (spec.id === 'orbital_wing') {

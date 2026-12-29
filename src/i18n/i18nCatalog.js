@@ -664,6 +664,8 @@ export function translateZhToEn(text) {
   }
   const mLastStandFx = text.match(/^🔥 背水一战! \+\$(\d+)$/);
   if (mLastStandFx) return `🔥 LAST STAND! +$${mLastStandFx[1]}`;
+  if (text === '🔥 5连斩狂暴!') return '🔥 5-KILL RAMPAGE!';
+  if (text === '👑 10连斩战神!') return '👑 10-KILL UNSTOPPABLE!';
   const mFlagshipBounty = text.match(/^🏆 屠龙赏金 \+\$(\d+)!$/);
   if (mFlagshipBounty) return `🏆 FLAGSHIP SLAYER +$${mFlagshipBounty[1]}!`;
   const mFlagshipMsg = text.match(/^🏆 屠龙赏金 \+\$(\d+)!（额外充能战术狂热）$/);
