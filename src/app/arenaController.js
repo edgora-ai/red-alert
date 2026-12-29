@@ -461,15 +461,37 @@ export function createArenaController(app) {
     const recent = thoughts.slice(-24);
     feedEl.innerHTML = recent.map(t => {
       const hex = PAINTS[t.color]?.color || (t.faction === 'enemy' ? '#ff5545' : '#4da3ff');
+      const isEv = t.kind === 'event';
+      const hasPos = Number.isFinite(t.x) && Number.isFinite(t.y);
       const thoughtText = en ? (t.thought || t.thoughtZh || '') : (t.thoughtZh || t.thought || '');
       const actsText = en ? (t.actionsSummary || '') : (t.actionsSummaryZh || t.actionsSummary || '');
       const acts = actsText ? `<div class="af-acts">▸ ${esc(actsText)}</div>` : '';
-      return `<div class="arena-feed-item" style="--seat-col:${hex}">`
-        + `<div class="af-head"><b>${esc(t.agentName || t.side)}</b><span>${fmtClock(t.timeSec)}</span></div>`
+      const pin = isEv && hasPos ? `<span class="af-pin">⌖</span>` : '';
+      const jumpAttrs = isEv && hasPos
+        ? ` data-jump-x="${t.x}" data-jump-y="${t.y}" title="${esc(en ? 'Click to jump camera to highlight' : '点击跳转镜头至战局高光现场')}"`
+        : '';
+      return `<div class="arena-feed-item${isEv ? ' is-event' : ''}${isEv && hasPos ? ' is-jump' : ''}" style="--seat-col:${hex}"${jumpAttrs}>`
+        + `<div class="af-head"><b>${esc(t.agentName || t.side)}</b><span>${fmtClock(t.timeSec)}${pin}</span></div>`
         + (thoughtText ? `<div class="af-thought">${esc(thoughtText)}</div>` : '')
         + acts
         + `</div>`;
     }).join('');
+    for (const card of feedEl.querySelectorAll('.arena-feed-item[data-jump-x]')) {
+      card.onclick = () => {
+        const jx = Number(card.dataset.jumpX);
+        const jy = Number(card.dataset.jumpY);
+        const w = app.world;
+        if (app.camera && w && Number.isFinite(jx) && Number.isFinite(jy)) {
+          const cx = Math.max(4, Math.min(w.w - 4, jx));
+          const cy = Math.max(4, Math.min(w.h - 4, jy));
+          app.camera.x = cx;
+          app.camera.y = cy;
+          autoCamGoal = null;
+          autoCamCooldownSec = autoCam ? 5.5 : 0;
+          lastAutoCamPos = { x: cx, y: cy };
+        }
+      };
+    }
     feedEl.scrollTop = feedEl.scrollHeight;
   }
 

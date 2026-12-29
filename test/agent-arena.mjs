@@ -1441,3 +1441,114 @@ test('ARENA-19: Classic RA2 Sell Survivors, 5th Orbital Recharge Drop Zone & 4-W
     mgr.destroyAll();
   }
 });
+
+test('ARENA-20: Esports Play-by-Play Event Cards, 4P FFA Caster Bar Top-2 Leaders, Multi-Corner Bot AI, Kill-Streak Ace Bounty & Curated Showdowns', async () => {
+  const fs = await import('node:fs');
+  const { createArenaManager, decideDemoBotActions } = await import('../scripts/arena-core.mjs');
+  const { collectCasterSummary } = await import('../src/ui/hudSelectors.js');
+  const { computeAceBounty, awardAceBounty } = await import('../src/sim/tricks.js');
+  const { spawnDropZoneObjective } = await import('../src/sim/battleObjectives.js');
+  const { maybeTriggerLastStand } = await import('../src/sim/rewards.js');
+
+  const CJK = /[\u4e00-\u9fff]/;
+
+  // 1) Escalating Kill-Streak Ace Bounty (preserves Lv2=500, Flagship=400, Boss=750, rookie=0, scales >=5 kills up to +400)
+  assert.equal(computeAceBounty({ kind: 'unit', type: 'cheetah', level: 0, kills: 0 }), 0);
+  assert.equal(computeAceBounty({ kind: 'unit', type: 'cheetah', level: 2, kills: 0 }), 500);
+  assert.equal(computeAceBounty({ kind: 'unit', type: 'cheetah', level: 2, kills: 5 }), 600);
+  assert.equal(computeAceBounty({ kind: 'unit', type: 'cheetah', level: 2, kills: 8 }), 700);
+  assert.equal(computeAceBounty({ kind: 'unit', type: 'cheetah', level: 2, kills: 15 }), 900);
+  assert.equal(computeAceBounty({ kind: 'unit', type: 'gunship', level: 0, kills: 0 }), 400);
+  assert.equal(computeAceBounty({ kind: 'unit', type: 'gunship', level: 0, kills: 8 }), 600);
+  assert.equal(computeAceBounty({ kind: 'unit', type: 'apoc', isBoss: true, level: 2, kills: 20 }), 750);
+
+  // 2) Play-by-Play Esports Event Cards flushed into room.thoughts (flagshipKill, lastStand, objective claimed, elimination)
+  const mgr = createArenaManager();
+  try {
+    const ffa = mgr.createMatchRoom({
+      preset: 'ffa_4p', map: 'plains', modeKey: 'classic', seed: 444420, stepMode: true, demoBots: true, doctrines: 'random',
+    });
+    const w = ffa.match.world;
+    const s1 = ffa.seatMeta[0].side;
+    const s2 = ffa.seatMeta[1].side;
+    const s3 = ffa.seatMeta[2].side;
+    const s4 = ffa.seatMeta[3].side;
+
+    // Trigger Flagship Kill event
+    const killer = w.addUnit(s1, 'cheetah', 30, 30);
+    const victim = w.addUnit(s2, 'gunship', 31, 30);
+    awardAceBounty(w, victim, killer);
+
+    // Trigger Last-Stand Overdrive event
+    const s2Yard = w.buildingsOf(s2).find(b => b.type === 'yard');
+    s2Yard.hp = Math.round(s2Yard.maxHp * 0.25);
+    maybeTriggerLastStand(w, s2Yard, killer);
+
+    // Trigger Drop-Zone Claimed event
+    const ob = spawnDropZoneObjective(w, 'supercharge');
+    for (const e of [...w.entities.values()]) {
+      if (e.kind === 'unit' && e.side !== s3 && Math.hypot(e.x - ob.x, e.y - ob.y) <= ob.radius + 4) w.killEntity(e);
+    }
+    const cap = w.addUnit(s3, 'cheetah', ob.x, ob.y);
+    cap.holdFire = true;
+    ob.capturingSide = s3;
+    ob.progress = ob.goal - 1;
+
+    // Trigger Elimination of Seat 4
+    w.eliminated.add(s4);
+
+    mgr.advanceTicks(ffa, 2);
+
+    const events = ffa.thoughts.filter(t => t.kind === 'event');
+    assert.ok(events.some(e => e.thought.includes('destroyed') && Number.isFinite(e.x)), 'Flagship kill card emitted with coords');
+    assert.ok(events.some(e => e.thought.includes('LAST STAND') && Number.isFinite(e.x)), 'Last Stand card emitted with coords');
+    assert.ok(events.some(e => e.thought.includes('captured Drop Zone') && Number.isFinite(e.x)), 'Drop Zone capture card emitted with coords');
+    assert.ok(events.some(e => e.thought.includes('ELIMINATED')), 'Elimination card emitted');
+    for (const ev of events) {
+      assert.equal(CJK.test(ev.thought), false, `EN Play-by-Play event must contain zero CJK: "${ev.thought}"`);
+      assert.ok(ev.thoughtZh && ev.thoughtZh.length > 4, 'ZH Play-by-Play event populated');
+    }
+
+    // 3) 4P FFA Caster Bar ranks Top-2 surviving leaders (even when Team 3 & Team 1 outrank Team 2, and excludes eliminated Team 4!)
+    w.credits[s3] = 25000;
+    w.addUnit(s3, 'titan', 40, 40);
+    w.addUnit(s3, 'titan', 41, 40);
+    w.credits[s4] = 99999; // eliminated seat MUST be excluded when >= 2 teams are alive!
+    const casterEn = collectCasterSummary(w, true);
+    const casterZh = collectCasterSummary(w, false);
+    assert.ok(casterEn && casterZh, 'collectCasterSummary succeeds on 4P FFA');
+    assert.equal(casterEn.left.leadSide, s3, 'Top surviving Team 3 leads 4P FFA Caster Bar');
+    assert.notEqual(casterEn.left.leadSide, s4, 'Eliminated Team 4 excluded from Top-2 living leaders');
+    assert.notEqual(casterEn.right.leadSide, s4, 'Eliminated Team 4 excluded from runner-up slot');
+    assert.equal(casterEn.modeTag, '3/4P FFA TOP 2', 'EN modeTag shows living count & TOP 2');
+    assert.equal(CJK.test(`${casterEn.modeTag} ${casterEn.left.name} ${casterEn.right.name}`), false, 'EN 4P FFA Caster Bar zero CJK');
+    assert.ok(casterZh.modeTag.includes('3/4方混战前二'), 'ZH modeTag shows living count & 前二');
+
+    // 4) Multi-Corner Demo Bot AI rotates across rival corners when pushing blind in 4P FFA
+    const obsMulti = observeWorldForSide(w, s1);
+    const mem = { cornerIdx: 0 };
+    const p1 = decideDemoBotActions({
+      ...obsMulti,
+      enemies: [s2, s3, s4],
+      visibleEnemies: { buildings: [], units: [] },
+      myArmySummary: { ...obsMulti.myArmySummary, totalCombat: 6, idleCombat: 6 },
+      activeObjective: undefined,
+      crates: [],
+      wrecks: [],
+    }, mem);
+    const atk1 = p1.actions.find(a => a.type === 'attackmove' && a.ids === 'combat');
+    assert.ok(atk1, '4P FFA bot issues combat assault');
+    assert.equal(mem.cornerIdx, 1, '4P FFA bot advances cornerIdx for next opposing corner');
+  } finally {
+    mgr.destroyAll();
+  }
+
+  // 5) 3 Curated Arcade Showdowns present in index.html & both ZH/EN i18n.js
+  const html = fs.readFileSync('index.html', 'utf8');
+  const i18nSrc = fs.readFileSync('src/i18n/i18n.js', 'utf8');
+  for (const id of ['royale_heroes', 'doomsday_storm', 'ace_prototypes']) {
+    assert.ok(html.includes(`data-showdown="${id}"`), `index.html missing showdown button "${id}"`);
+    const matches = i18nSrc.match(new RegExp(`\\b${id}:`, 'g')) || [];
+    assert.ok(matches.length >= 2, `src/i18n/i18n.js must localize showdown "${id}" in both ZH & EN`);
+  }
+});

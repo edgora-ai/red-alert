@@ -542,14 +542,18 @@ export function collectCasterSummary(world, en = false) {
   if (!world || !(world.spectating || world.replaying) || world.rift || world.winner) return null;
   const teams = world.teams || [];
   if (teams.length < 2) return null;
+  const multiTeam = teams.length > 2;
   const entries = teams.map(tm => {
     const members = (world.sideIds || []).filter(s => world.teamOf(s) === tm);
     const lead = members[0];
     const color = SIDE_COLORS[world.paint(lead)] || '#58ecff';
     const isEnemyFac = world.sides?.[lead]?.faction === 'enemy';
     const teamNum = world.sides?.[lead]?.team ?? tm;
+    const alive = members.some(s => !world.eliminated?.has(s));
     const name = members.length === 1
-      ? (isEnemyFac ? (en ? 'RED SOVIET' : '红军重装') : (en ? 'BLUE ALLIED' : '蓝军科技'))
+      ? (multiTeam
+        ? (en ? `TEAM ${teamNum} · ${isEnemyFac ? 'SOV' : 'ALL'}` : `${teamNum}队 · ${isEnemyFac ? '红军' : '蓝军'}`)
+        : (isEnemyFac ? (en ? 'RED SOVIET' : '红军重装') : (en ? 'BLUE ALLIED' : '蓝军科技')))
       : (en ? `TEAM ${teamNum}` : `${teamNum} 队联军`);
     let credits = 0, killsValue = 0, armyValue = 0, harvs = 0, aces = 0, landmarks = 0;
     let swOwned = false, minSwCd = Infinity;
@@ -588,16 +592,24 @@ export function collectCasterSummary(world, en = false) {
       const nm = en ? (EN_ITEMS[item] || def?.name || item) : (def?.name || item);
       return `${nm}×${n}`;
     });
-    return { team: tm, leadSide: lead, name, color, credits: Math.round(credits), harvs, aces, landmarks, superStatus, armyValue: Math.round(armyValue), killsValue: Math.round(killsValue), queues };
+    return { team: tm, leadSide: lead, alive, name, color, credits: Math.round(credits), harvs, aces, landmarks, superStatus, armyValue: Math.round(armyValue), killsValue: Math.round(killsValue), queues };
   });
+  const aliveEntries = entries.filter(e => e.alive);
+  const rankPool = multiTeam ? (aliveEntries.length >= 2 ? aliveEntries : entries) : entries;
+  const scoreOf = e => e.armyValue + e.credits * 0.25 + e.killsValue * 0.5;
   const picked = entries.length === 2
     ? entries
-    : entries.sort((a, b) => (b.armyValue + b.killsValue * 0.5) - (a.armyValue + a.killsValue * 0.5)).slice(0, 2);
+    : rankPool.slice().sort((a, b) => scoreOf(b) - scoreOf(a)).slice(0, 2);
   const [left, right] = picked;
   const rawShare = Math.round(((left.armyValue + 200) * 100) / Math.max(1, left.armyValue + right.armyValue + 400));
   const leftShare = Math.max(12, Math.min(88, rawShare));
+  const modeTag = world.replaying
+    ? (en ? 'REPLAY' : '录像回放')
+    : multiTeam
+      ? (en ? `${aliveEntries.length}/${entries.length}P FFA TOP 2` : `${aliveEntries.length}/${entries.length}方混战前二`)
+      : (en ? 'LIVE SPEC' : '赛事观战');
   return {
-    modeTag: world.replaying ? (en ? 'REPLAY' : '录像回放') : (en ? 'LIVE SPEC' : '赛事观战'),
+    modeTag,
     left, right, leftShare,
   };
 }

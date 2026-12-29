@@ -311,8 +311,11 @@ export function updateTurretOvercharge(world) {
 export function computeAceBounty(victim) {
   if (!victim || victim.kind !== 'unit') return 0;
   if (victim.isBoss) return 750;
-  if ((victim.level || 0) >= 2) return 500;
-  return isHeroUltUnit(victim) ? 400 : 0;
+  const base = (victim.level || 0) >= 2 ? 500 : (isHeroUltUnit(victim) ? 400 : 0);
+  if (base <= 0) return 0;
+  const kills = victim.kills || 0;
+  const streakBonus = kills >= 5 ? Math.min(400, Math.floor((kills - 2) / 3) * 100) : 0;
+  return base + streakBonus;
 }
 
 export function awardAceBounty(world, victim, killer) {
