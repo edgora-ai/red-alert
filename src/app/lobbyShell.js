@@ -324,6 +324,30 @@ export function createLobbyShell(app) {
       setTimeout(() => { copySeedBtn.textContent = dict().copySeedBtn; }, 2200);
     };
   }
+  const chaosSkirmishBtn = document.getElementById('chaosSkirmishBtn');
+  if (chaosSkirmishBtn) {
+    chaosSkirmishBtn.onclick = () => {
+      const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+      const maps = ['standard', 'river', 'maze', 'plains', 'urban', 'arctic'];
+      const modes = ['classic', 'apex', 'blitz'];
+      const mutPool = ['crate_rain', 'hero_brawl', 'sudden_tech', 'super_frenzy', 'proto_war', 'storm_front', 'ace_mania', 'fast_build', 'lethal'];
+      const rivals = ['iron', 'guerrilla', 'tech', 'air'];
+      document.querySelector(`.mode-btn[data-mode="${pick(modes)}"]`)?.click();
+      document.querySelector(`.map-btn[data-map="${pick(maps)}"]`)?.click();
+      document.querySelector(`.rival-btn[data-rival="${pick(rivals)}"]`)?.click();
+      const shuffled = mutPool.slice().sort(() => Math.random() - 0.5);
+      const chosen = new Set(shuffled.slice(0, 2 + (Math.random() < 0.5 ? 1 : 0)));
+      for (const b of document.querySelectorAll('.mut-btn[data-mut]')) {
+        const on = chosen.has(b.dataset.mut);
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+      }
+      if (seedInputEl) seedInputEl.value = String(100000 + Math.floor(Math.random() * 899999));
+      updateRules();
+      app.sound?.play?.({ type: 'select' });
+      document.getElementById('startBtn')?.click();
+    };
+  }
 
   function hydrateFromPrefsAndUrl() {
     const savedPrefs = (!isDemo && !params.has('ff') && !isHeadless) ? loadLobbyPrefs() : {};

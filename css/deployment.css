@@ -187,8 +187,19 @@ html[lang="en"] #showcaseBar .sc-btn { padding: 5px 9px; font-size: 11px; letter
 .extras .seed-copy-btn:hover { border-color: #7ef6ff; color: #ffffff; }
 #start.is-campaign .mut-grid,
 #start.is-campaign .seed-share-row,
+#start.is-campaign #chaosSkirmishBtn,
 #start.is-campaign [data-i18n="mutatorsLabel"],
 #start.is-campaign [data-i18n="seedLabel"] { display: none; }
+.chaos-skirmish-btn {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 12px; border-radius: 4px; cursor: pointer;
+  background: linear-gradient(125deg, rgba(22, 62, 102, 0.90), rgba(66, 36, 108, 0.88));
+  border: 1px solid rgba(124, 224, 255, 0.45); color: #eef8ff;
+  transition: border-color .15s ease, filter .15s ease, transform .12s ease;
+}
+.chaos-skirmish-btn span { font-size: 12px; font-weight: 800; letter-spacing: .04em; color: #ffe58a; }
+.chaos-skirmish-btn small { font-size: 10.5px; color: #b8ddf4; }
+.chaos-skirmish-btn:hover { border-color: #9bf4ff; filter: brightness(1.12); transform: translateY(-1px); }
 #startBtn {
   width: 100%; height: clamp(46px, 6.4vh, 64px); font-size: clamp(19px, 2.5vh, 26px); letter-spacing: .32em;
   font-weight: 900; color: #171b21; border: none; cursor: pointer; text-indent: .32em; overflow: hidden;

@@ -130,7 +130,16 @@ export const I18N = {
       no_super: ['🚫 禁超武', '禁用天基离子炮与战术核弹，纯粹装甲博弈'],
       double_funds: ['💰 双倍资金', '开局全员启动资金翻倍，直奔中后期重装对抗'],
       no_fog: ['👁 全图透视', '移除战争迷雾，全场透明博弈与战术推演'],
+      crate_rain: ['📦 补给狂潮', '中场空投补给箱 2.5 倍高频投放（同屏最多 5 箱），抢箱肉搏爽度翻倍'],
+      hero_brawl: ['👑 英雄开局', '开局各方直接部署阵营传奇特种英雄（光棱指挥官 / 沃尔科夫），首分钟即享英雄大招对抗'],
+      sudden_tech: ['🚀 全科技快攻', '开局赠 +$3,000 且预建兵营与雷达站，跳过慢热直奔高科重装大决战'],
+      super_frenzy: ['☢ 超武狂欢', '全员开局解锁离子炮/核弹且冷却缩减至 60s，45 秒后迎来终极轨道对轰！'],
+      proto_war: ['🛸 原型机乱战', '开局各方缴获 1 台敌阵营试验旗舰（天启/基洛夫 或 泰坦/晨曦炮艇），跨阵营混编激战！'],
+      storm_front: ['🌪 极端天象', '任意地图每 50 秒交替爆发离子风暴（能量火力 +15% + 雷暴充能）与极地暴风雪（视野 -2 格）！'],
+      ace_mania: ['★ 王牌狂潮', '所有战斗单位出厂直晋 ★Lv1 老兵且经验获取 ×2，极速蜕变为脱战自修的金色 ★Lv3 精英王牌！'],
     },
+    chaosSkirmishTitle: '🎲 盲盒乱斗',
+    chaosSkirmishSub: '随机地图 + 趣味变异一键开战',
     modes: {
       classic: ['经典遭遇战', '基地对抗'],
       rift: ['星核争夺', '占点竞技'],
@@ -373,7 +382,16 @@ export const I18N = {
       no_super: ['🚫 No Superweapons', 'Disable Ion Cannon & Nuke — pure tactical combat'],
       double_funds: ['💰 2× Funds', 'Double starting credits for every commander'],
       no_fog: ['👁 Reveal Map', 'Remove Fog of War for open-map tactics & sandbox testing'],
+      crate_rain: ['📦 Crate Rain', '2.5× faster tactical crate drops (up to 5 active) — frantic midfield brawls'],
+      hero_brawl: ['👑 Hero Vanguard', 'Every commander starts with their faction Legendary Hero (Vanguard / Volkov) on the field'],
+      sudden_tech: ['🚀 Tech Rush', '+$3,000 bonus & pre-built Barracks + Radar — jump straight into high-tech warfare'],
+      super_frenzy: ['☢ Superweapon Chaos', 'Ion Cannon & Nuke unlocked at start with 60s cooldown (first strike ready at 45s)'],
+      proto_war: ['🛸 Prototype War', 'Every commander starts with a stolen cross-faction flagship prototype for wild mixed-tech battles!'],
+      storm_front: ['🌪 Storm Front', 'Alternating Ion Storms (+15% energy DMG) & Polar Blizzards (-2 vision) strike any map every 50s!'],
+      ace_mania: ['★ Ace Mania ×2 XP', 'All combat units spawn at ★Lv1 Veteran with 2× XP gain — rapid Lv3 Ace promotions & auto-repair!'],
     },
+    chaosSkirmishTitle: '🎲 CHAOS SKIRMISH',
+    chaosSkirmishSub: 'Random Map + Fun Mutators 1-Click Launch',
     modes: {
       classic: ['CLASSIC RTS', 'BASE WARFARE'],
       rift: ['STAR RIFT', 'DOMINATION'],
@@ -752,6 +770,8 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
     rollSeedEl.title = isEn() ? 'Roll a fresh 6-digit deterministic map seed' : '随机生成新的 6 位战局种子';
   }
   setText(doc.getElementById('copySeedBtn'), d.copySeedBtn);
+  setText(doc.getElementById('chaosSkirmishTitle'), d.chaosSkirmishTitle);
+  setText(doc.getElementById('chaosSkirmishSub'), d.chaosSkirmishSub);
 
   // Showcase switcher tabs & drag hint
   for (const btn of doc.querySelectorAll('.sc-btn[data-showcase]')) {

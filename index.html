@@ -128,6 +128,13 @@ window.addEventListener('error', () => {
             <button type="button" class="diff-btn mut-btn" data-mut="no_super" aria-pressed="false" title="禁用天基离子炮与战术核弹，纯粹装甲博弈">🚫 禁超武</button>
             <button type="button" class="diff-btn mut-btn" data-mut="double_funds" aria-pressed="false" title="开局全员启动资金翻倍，直奔中后期重装对抗">💰 双倍资金</button>
             <button type="button" class="diff-btn mut-btn" data-mut="no_fog" aria-pressed="false" title="移除战争迷雾，全场透明博弈与战术推演">👁 全图透视</button>
+            <button type="button" class="diff-btn mut-btn" data-mut="crate_rain" aria-pressed="false" title="中场空投补给箱 2.5 倍高频投放（同屏最多 5 箱），抢箱肉搏爽度翻倍">📦 补给狂潮</button>
+            <button type="button" class="diff-btn mut-btn" data-mut="hero_brawl" aria-pressed="false" title="开局各方直接部署阵营传奇特种英雄（光棱指挥官 / 沃尔科夫），首分钟即享英雄大招对抗">👑 英雄开局</button>
+            <button type="button" class="diff-btn mut-btn" data-mut="sudden_tech" aria-pressed="false" title="开局赠 +$3,000 且预建兵营与雷达站，跳过慢热直奔高科重装大决战">🚀 全科技快攻</button>
+            <button type="button" class="diff-btn mut-btn" data-mut="super_frenzy" aria-pressed="false" title="全员开局解锁离子炮/核弹且冷却缩减至 60s，45 秒后迎来终极轨道对轰！">☢ 超武狂欢</button>
+            <button type="button" class="diff-btn mut-btn" data-mut="proto_war" aria-pressed="false" title="开局各方缴获 1 台敌阵营试验旗舰（天启/基洛夫 或 泰坦/晨曦炮艇），跨阵营混编激战！">🛸 原型机乱战</button>
+            <button type="button" class="diff-btn mut-btn" data-mut="storm_front" aria-pressed="false" title="任意地图每 50 秒交替爆发离子风暴（能量火力 +15% + 雷暴充能）与极地暴风雪（视野 -2 格）！">🌪 极端天象</button>
+            <button type="button" class="diff-btn mut-btn" data-mut="ace_mania" aria-pressed="false" title="所有战斗单位出厂直晋 ★Lv1 老兵且经验获取 ×2，极速蜕变为脱战自修的金色 ★Lv3 精英王牌！">★ 王牌狂潮</button>
           </div>
           <span data-i18n="seedLabel">战局种子</span>
           <div class="seed-share-row">
@@ -151,6 +158,10 @@ window.addEventListener('error', () => {
           <strong id="dailyMul">×1.30</strong>
           <span id="dailyGo">立即挑战 →</span>
         </div>
+      </button>
+      <button id="chaosSkirmishBtn" type="button" class="chaos-skirmish-btn" title="一键随机抽取战场地图、宿敌流派与 2~3 项趣味变异规则，立即投入高燃混战">
+        <span id="chaosSkirmishTitle">🎲 盲盒乱斗</span>
+        <small id="chaosSkirmishSub">随机地图 + 趣味变异一键开战</small>
       </button>
       <button id="resumeBtn" type="button" hidden><span id="resumeLabel">↻ 继续上次战局</span><small id="resumeMeta"></small></button>
       <button id="startBtn"><span id="startLabel">开始行动</span><svg viewBox="0 0 40 24" aria-hidden="true"><path d="m1 1 8 11-8 11h7l8-11L8 1zm11 0 8 11-8 11h7l8-11-8-11zm11 0 8 11-8 11h7l8-11-8-11z"/></svg></button>

@@ -3,7 +3,7 @@
 // at 60 FPS, intercepts local human commands cleanly via `world.commands.use()`, and renders
 // the live Agent Mind Feed & Spectator controls (Zero Three.js imports — strictly conforms to ARCH-6).
 
-import { GAME_MODES, TICK_RATE, UNITS } from '../config.js';
+import { GAME_MODES, TICK_RATE, UNITS, HERO_SKILLS } from '../config.js';
 import { createMatch } from '../sim/match.js';
 import { computeWorldHash } from '../sim/lockstep.js';
 import { PAINTS } from '../sim/roster.js';
@@ -233,10 +233,17 @@ export function createArenaController(app) {
       const docId = s.doctrine || w.subFaction?.[s.side]?.id;
       const docSpec = docId ? SUB_FACTIONS[docId] : null;
       const docTag = docSpec ? ` ${docSpec.icon}${en ? docSpec.nameEn : docSpec.nameZh}` : '';
+      const flags = [];
+      if (w.upgrades?.[s.side]?.owned?.has('super') && !w.noSuperweapons && (w.superCd?.[s.side] || 0) <= 0) {
+        flags.push(s.faction === 'enemy' ? '☢' : '⚡');
+      }
+      if (docId && (w.doctrineCd?.[s.side] || 0) <= 0) flags.push('✦');
+      if ((w.rewardsBySide?.[s.side]?.surge || 0) >= 100) flags.push('🔥');
+      const flagHtml = flags.length ? ` <span class="arena-seat-flags">${flags.join('')}</span>` : '';
       const tip = en ? 'Click to focus camera on army / base' : '点击跳转镜头至该阵营前线/基地';
       return `<button type="button" class="arena-seat-chip${isMe ? ' mine' : ''}" data-focus-side="${esc(s.side)}" title="${esc(tip)}" style="--seat-col:${hex}">`
         + `<i class="dot"></i><b>${roleIcon} ${esc(s.agentName || s.side)}${esc(docTag)}</b>`
-        + `<small>${esc(stateTag)}</small></button>`;
+        + `<small>${esc(stateTag)}${flagHtml}</small></button>`;
     }).join('');
     for (const btn of seatsEl.querySelectorAll('button[data-focus-side]')) {
       btn.onclick = () => focusSideCamera(btn.dataset.focusSide);
@@ -335,6 +342,13 @@ export function createArenaController(app) {
       const s = w.airStrikes[0];
       return { x: s.x, y: s.y, hold: 3.2 };
     }
+    const dramaEv = (w.combatLog || []).slice(-8).reverse().find(
+      ev => (w.tickCount - ev.tick) <= 90 && Number.isFinite(ev.x)
+        && (ev.kind === 'lastStand' || ev.kind === 'flagshipKill'),
+    );
+    if (dramaEv) {
+      return { x: dramaEv.x, y: dramaEv.y, hold: 3.6 };
+    }
     if (w.activeObjective && (w.activeObjective.contested || w.activeObjective.progress > 0)) {
       return { x: w.activeObjective.x, y: w.activeObjective.y, hold: 3.4 };
     }
@@ -348,7 +362,7 @@ export function createArenaController(app) {
       if (!e.dead && e.kind === 'unit' && e.weapon && e.targetId != null) fighters.push(e);
     }
     for (const f of fighters) {
-      let score = (f.level || 0) * 1.5 + 2;
+      let score = (f.level || 0) * 1.5 + (HERO_SKILLS[f.type] ? 3.5 : 0) + 2;
       let sx = f.x, sy = f.y, cnt = 1;
       for (const o of fighters) {
         if (o === f) continue;

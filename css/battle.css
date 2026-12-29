@@ -3169,6 +3169,7 @@ body.observing #arenaHud { top: 118px; }
 .arena-seat-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--seat-col, #4da3ff); flex: none; }
 .arena-seat-chip b { color: #f0f8ff; font-weight: 700; }
 .arena-seat-chip small { color: #9fc5de; font-variant-numeric: tabular-nums; }
+.arena-seat-flags { margin-left: 3px; color: #ffe066; text-shadow: 0 0 6px rgba(255, 210, 70, 0.55); }
 .arena-power-bar {
   padding: 5px 8px 6px; border-bottom: 1px solid rgba(84, 145, 185, 0.2);
   background: rgba(8, 19, 32, 0.78); font-size: 10.5px; color: #cde6f8;

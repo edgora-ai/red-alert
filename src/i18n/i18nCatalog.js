@@ -552,6 +552,8 @@ export const EN_TEXT_MAP = {
   '本局已启用「禁用超武」变异规则': 'Superweapons disabled by active Skirmish Mutator',
   '📦 抢获战术铁幕箱：周边友军获得 5 秒铁幕减伤与护盾充能！': '📦 Iron Shield Crate secured: nearby allies gain 5s Iron Curtain & full shield!',
   '📦 抢获王牌演训箱：周边友军全员获得老兵晋升经验！': '📦 Ace Drill Crate secured: nearby allies receive veteran promotion XP!',
+  '⚡ 轨道充能 · 冷却 -50%!': '⚡ ORBITAL OVERCHARGE · CD -50%!',
+  '📦 抢获轨道充能核心：全部英雄大招立刻刷新，支援/超武/子阵营协议冷却减半！': '📦 Orbital Overcharge Crate secured: all Hero Ultimates reset & Power/Superweapon/Protocol cooldowns halved!',
   '敌军全灭': 'Enemy Forces Eliminated',
   '⚡ 侧背暴击!': '⚡ FLANK CRIT!',
   '⚡ 超导破甲!': '⚡ SUPERCONDUCT!',
