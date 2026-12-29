@@ -806,6 +806,23 @@ export function collectTheaterEventPill(world, en = isEn()) {
       effect: en ? 'Energy +15% DMG · Air -20% Spd' : '能量火力 +15% · 空中航速 -20%',
     };
   }
+  if (world.activeObjective) {
+    const ob = world.activeObjective;
+    const secs = Math.max(1, Math.ceil((ob.ttl || 0) / TICK_RATE));
+    const pct = Math.round((ob.progress / Math.max(1, ob.goal)) * 100);
+    const rwName = en ? ob.rewardEn : ob.rewardZh;
+    const status = ob.contested
+      ? (en ? '⚔ CONTESTED!' : '⚔ 激战争夺中!')
+      : pct > 0
+        ? `${pct}% · ${rwName}`
+        : rwName;
+    return {
+      kind: 'objective', icon: '✦',
+      title: en ? 'DROP ZONE' : '战略空投热点', clock: `${secs}s`,
+      effect: status,
+      x: ob.x, y: ob.y,
+    };
+  }
   return null;
 }
 

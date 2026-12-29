@@ -963,3 +963,100 @@ test('ARENA-13: Gunship [W] Plasma Broadside ultimate, 25-kill Climax Milestones
     assert.equal(CJK.test(s), false, `EN string must contain zero CJK characters: "${s}"`);
   }
 });
+
+test('ARENA-14: Sub-Faction Doctrines & Protocols in Arena, Prototype Drop Zone, proto_war Mutator, Wrecks & Drop-Zone HUD Pill', async () => {
+  const { createArenaManager, decideDemoBotActions } = await import('../scripts/arena-core.mjs');
+  const { spawnDropZoneObjective } = await import('../src/sim/battleObjectives.js');
+  const { spawnSalvageWreck } = await import('../src/sim/environment.js');
+  const { collectTheaterEventPill } = await import('../src/ui/hudSelectors.js');
+  const { translateZhToEn } = await import('../src/i18n/i18nCatalog.js');
+  const { SUB_FACTIONS } = await import('../src/sim/doctrines.js');
+
+  // 1) Arena room with random sub-faction doctrines + proto_war mutator + 100% deterministic client sync parity
+  const mgr = createArenaManager();
+  try {
+    const room = mgr.createMatchRoom({
+      preset: 'agent_vs_agent',
+      map: 'plains',
+      modeKey: 'classic',
+      seed: 202914,
+      stepMode: true,
+      doctrines: 'random',
+      mutators: ['proto_war'],
+    });
+    const sync = mgr.buildSyncPayload(room.id);
+    assert.ok(sync.seats[0].doctrine && SUB_FACTIONS[sync.seats[0].doctrine], 'Blue seat receives valid Allied sub-faction doctrine');
+    assert.ok(sync.seats[1].doctrine && SUB_FACTIONS[sync.seats[1].doctrine], 'Red seat receives valid Soviet sub-faction doctrine');
+
+    // Verify client reconstructing from sync.config gets bit-exact same world hash!
+    const clientMatch = createMatch({
+      seed: sync.config.seed,
+      map: sync.config.map,
+      mode: GAME_MODES[sync.config.modeKey],
+      seats: sync.config.seats,
+      fund: sync.config.fund,
+      limit: sync.config.limit,
+      allowMultiHuman: true,
+      spectate: true,
+      mutators: sync.config.mutators,
+    });
+    assert.equal(computeWorldHash(clientMatch.world), sync.hash, 'Doctrine + proto_war Arena client sync hash must be bit-exact');
+
+    // Verify proto_war spawns cross-faction prototype for each commander
+    const blueProto = clientMatch.world.unitsOf('player').find(u => u.type === 'apoc' || u.type === 'kirov');
+    const redProto = clientMatch.world.unitsOf('enemy').find(u => u.type === 'titan' || u.type === 'gunship');
+    assert.ok(blueProto, 'proto_war grants Allies a stolen Soviet flagship prototype');
+    assert.ok(redProto, 'proto_war grants Soviets a stolen Allied flagship prototype');
+
+    // Verify obs exposes subfaction, doctrineProtocol capability, and executes doctrineProtocol via executeAgentActions
+    const obs0 = mgr.observe(room.id, 'player');
+    assert.equal(obs0.subfaction, sync.seats[0].doctrine);
+    assert.ok(obs0.capabilities.doctrineProtocol && obs0.capabilities.doctrineProtocol.subfaction === sync.seats[0].doctrine, 'doctrineProtocol exposed in capabilities');
+
+    // Ready protocol, spawn enemy near Blue units, and verify Demo Bot queues doctrineProtocol
+    const w = clientMatch.world;
+    w.doctrineCd.player = 0;
+    const bRef = w.unitsOf('player')[0];
+    w.addUnit('enemy', 'tyrant', bRef.x + 5, bRef.y);
+    const obsCombat = observeWorldForSide(w, 'player');
+    assert.equal(obsCombat.capabilities.doctrineProtocol.ready, true, 'doctrineProtocol reports ready=true once cooldown expires');
+    const botAct = decideDemoBotActions(obsCombat, {});
+    assert.ok(
+      botAct.actions.some(a => a.type === 'doctrineProtocol'),
+      'Demo Bot activates ready Sub-Faction Doctrine Field Protocol when engaged',
+    );
+    const execRes = executeAgentActions(w, 'player', [{ type: 'protocol', x: bRef.x, y: bRef.y }]);
+    assert.equal(execRes.appliedCount, 1, 'protocol alias executes doctrineProtocol cleanly');
+    assert.ok((w.doctrineCd.player || 0) > 0, 'doctrineProtocol enters cooldown after activation');
+
+    // 2) Salvageable Wrecks surfaced in Agent observation (Fog-of-War filtered)
+    const wkTank = w.addUnit('enemy', 'tyrant', bRef.x + 2, bRef.y + 1);
+    spawnSalvageWreck(w, wkTank);
+    const obsWreck = observeWorldForSide(w, 'player');
+    assert.ok(obsWreck.wrecks?.length >= 1 && obsWreck.wrecks[0].value >= 160, 'Visible battlefield wrecks exposed in obs.wrecks');
+
+    // 3) 4th Drop-Zone Reward: Classified Cross-Faction Prototype + Live Drop-Zone HUD Pill (zero EN CJK)
+    const ob = spawnDropZoneObjective(w, 'prototype');
+    assert.equal(ob.reward, 'prototype');
+    const pillEn = collectTheaterEventPill(w, true);
+    const pillZh = collectTheaterEventPill(w, false);
+    assert.equal(pillEn?.kind, 'objective', 'collectTheaterEventPill returns live objective pill');
+    assert.ok(Number.isFinite(pillEn?.x) && Number.isFinite(pillEn?.y), 'objective pill carries click-to-jump coords');
+    const CJK = /[\u4e00-\u9fff]/;
+    assert.equal(CJK.test(`${pillEn.title} ${pillEn.effect}`), false, 'EN Drop-Zone HUD pill has zero CJK');
+    assert.ok(pillZh?.title.includes('热点'));
+
+    // Capture prototype drop zone -> Blue gets Veteran Soviet Apocalypse!
+    w.entities.forEach(e => { if (e.kind === 'unit' && e.side === 'enemy') w.killEntity(e); });
+    const capper = w.addUnit('player', 'cheetah', ob.x, ob.y);
+    capper.holdFire = true;
+    const apocsBefore = w.unitsOf('player').filter(u => u.type === 'apoc').length;
+    for (let i = 0; i < 250; i++) clientMatch.tick();
+    assert.equal(w.activeObjective, null, 'Prototype Drop Zone completes after 8s');
+    const apocsAfter = w.unitsOf('player').filter(u => u.type === 'apoc').length;
+    assert.equal(apocsAfter, apocsBefore + 1, 'Capturing Prototype Drop Zone grants Allies a Veteran Apocalypse');
+    assert.equal(CJK.test(translateZhToEn('✦ 夺取「截获敌方试验旗舰」!')), false, 'Prototype FX EN zero CJK');
+  } finally {
+    mgr.destroyAll();
+  }
+});

@@ -21,6 +21,7 @@ export const OBJECTIVE_REWARDS = [
   { id: 'vault',     nameZh: '战略金库空投', nameEn: 'War Vault (+$1,200 & -25% CD)' },
   { id: 'orbital',   nameZh: '轨道精锐空投', nameEn: 'Orbital Veteran Drop (×2)' },
   { id: 'overdrive', nameZh: '战区超频信标', nameEn: 'Sector Overdrive (15s Army Boost)' },
+  { id: 'prototype', nameZh: '截获敌方试验旗舰', nameEn: 'Classified Cross-Faction Prototype' },
 ];
 
 export function initObjectives(world) {
@@ -117,6 +118,18 @@ export function grantObjectiveReward(world, side, obj) {
       }
     });
     addSurge(world, 20, obj.x, obj.y, side);
+  } else if (obj.reward === 'prototype') {
+    const protoType = faction === 'enemy' ? 'gunship' : 'apoc';
+    const alt = nearestOpen(world, Math.floor(obj.x), Math.floor(obj.y), 5)
+      || { x: Math.floor(obj.x), y: Math.floor(obj.y) };
+    const u = world.addUnit(side, protoType, alt.x + 0.5, alt.y + 0.5);
+    if (u) {
+      u.dropPod = u.maxDropPod = 26;
+      world.addXp(u, 260);
+      world.stats[side].built++;
+      world.fx.push({ type: 'podLand', x: u.x, y: u.y, r: 2.8, ttl: 26, max: 26 });
+    }
+    addSurge(world, 25, obj.x, obj.y, side);
   } else {
     for (const u of world.unitsOf(side)) {
       if (!u.weapon || u.dead) continue;

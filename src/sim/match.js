@@ -33,6 +33,15 @@ export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic,
   if (!dailyChallenge && !mode.campaign && mutators?.length) {
     applySkirmishMutators(world, mutators);
   }
+  // 按席位显式指定的子阵营战术师（兼容 Agent Arena / 多人自定义房，每日挑战与剧情战役禁用）
+  if (!dailyChallenge && !mode.campaign && Array.isArray(seats)) {
+    for (let i = 0; i < world.seats.length; i++) {
+      const reqDoc = seats[i]?.doctrine;
+      if (reqDoc && !world.subFaction?.[world.seats[i].side]) {
+        applySubFactionDoctrine(world, world.seats[i].side, reqDoc);
+      }
+    }
+  }
   const campaign = mode.campaign ? new CampaignDirector(world, mission || 'bridge_hold', campaignProfile) : null;
   const survival = mode.survival ? new SurvivalDirector(world) : null;
   if (survival) world._survival = survival;

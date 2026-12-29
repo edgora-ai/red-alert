@@ -7,6 +7,7 @@ import { GAME_MODES, MAP_TYPES, TICK_RATE, ECON } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { computeWorldHash } from '../src/sim/lockstep.js';
 import { sanitizeMutators } from '../src/sim/mutators.js';
+import { factionDoctrines, SUB_FACTIONS } from '../src/sim/doctrines.js';
 import { PAINTS } from '../src/sim/roster.js';
 import {
   getAgentCatalog,
@@ -227,6 +228,16 @@ export function decideDemoBotActions(obs, mem = {}) {
     reasons.push(`Racing for supply crate @(${Math.round(nearCrate.x)},${Math.round(nearCrate.y)})`);
   }
 
+  // Scoop nearby salvageable battlefield wrecks for scrap upgrades & war funds
+  const nearWreck = (obs.wrecks || [])
+    .filter(wk => Math.hypot(wk.x - base.x, wk.y - base.y) <= 22)
+    .sort((a, b) => b.value - a.value)[0];
+  if (nearWreck && idleCount >= 1 && (obs.tick - (mem.lastWreckTick || 0)) >= 120) {
+    mem.lastWreckTick = obs.tick;
+    actions.push({ type: 'attackmove', ids: 'idle', limit: 1, x: nearWreck.x, y: nearWreck.y });
+    reasons.push(`Salvaging ${nearWreck.unitType} wreck (+$${nearWreck.value})`);
+  }
+
   // Defend base first if hostile spotted nearby
   const baseThreat = visUnits.find(e => Math.hypot(e.x - base.x, e.y - base.y) < 24);
   if (baseThreat && combatCount > 0) {
@@ -275,6 +286,16 @@ export function decideDemoBotActions(obs, mem = {}) {
       reasons.push(`Casting ${p.id} on enemy ${t.type}`);
       break;
     }
+  }
+
+  // Sub-Faction Doctrine Field Protocol when engaged in combat
+  if (obs.capabilities?.doctrineProtocol?.ready && allFoes.length && combatCount >= 3) {
+    const dp = obs.capabilities.doctrineProtocol;
+    const tgt = dp.id === 'thermobaric'
+      ? (visUnits[0] || visBuildings[0])
+      : ((obs.myUnits || []).find(u => !u.harvester && !u.fly) || base);
+    actions.push({ type: 'doctrineProtocol', x: tgt.x, y: tgt.y });
+    reasons.push(`Activating ${dp.name} protocol!`);
   }
 
   // Superweapon strike
@@ -336,6 +357,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
         team: s.team,
         color: s.color,
         agentName: s.agentName,
+        doctrine: s.doctrine || null,
         joined: s.joined,
         demoBot: s.demoBot,
         actionCount: s.actionCount,
@@ -536,15 +558,30 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       ? opts.seats
       : buildArenaPresetSeats(preset, difficulty);
 
-    const simSeats = rawSeats.map((s, idx) => ({
-      role: s.role === 'ai' ? 'ai' : 'human',
-      difficulty: ['easy', 'normal', 'hard'].includes(s.difficulty) ? s.difficulty : difficulty,
-      faction: s.faction === 'enemy' ? 'enemy' : 'player',
-      team: Number.isInteger(s.team) ? s.team : (idx % 2) + 1,
-      color: Object.hasOwn(PAINTS, s.color) ? s.color : PAINT_KEYS[idx % PAINT_KEYS.length],
-      spawn: Number.isInteger(s.spawn) ? s.spawn : 0,
-      personality: s.personality || 'auto',
-    }));
+    const simSeats = rawSeats.map((s, idx) => {
+      const fac = s.faction === 'enemy' ? 'enemy' : 'player';
+      let doctrine = s.doctrine && SUB_FACTIONS[s.doctrine]?.faction === fac ? s.doctrine : null;
+      if (!doctrine && opts.doctrines) {
+        if (opts.doctrines === 'random' || opts.doctrines === true) {
+          const pool = factionDoctrines(fac);
+          doctrine = pool[Math.abs(seed + idx * 17) % pool.length]?.id || null;
+        } else if (typeof opts.doctrines === 'object') {
+          const key = s.side || (idx === 0 ? 'player' : idx === 1 ? 'enemy' : `p${idx + 1}`);
+          const req = opts.doctrines[key] || opts.doctrines[fac];
+          if (req && SUB_FACTIONS[req]?.faction === fac) doctrine = req;
+        }
+      }
+      return {
+        role: s.role === 'ai' ? 'ai' : 'human',
+        difficulty: ['easy', 'normal', 'hard'].includes(s.difficulty) ? s.difficulty : difficulty,
+        faction: fac,
+        team: Number.isInteger(s.team) ? s.team : (idx % 2) + 1,
+        color: Object.hasOwn(PAINTS, s.color) ? s.color : PAINT_KEYS[idx % PAINT_KEYS.length],
+        spawn: Number.isInteger(s.spawn) ? s.spawn : 0,
+        personality: s.personality || 'auto',
+        ...(doctrine ? { doctrine } : {}),
+      };
+    });
 
     const builtMatch = createMatch({
       seed,
@@ -571,6 +608,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
         faction: ws.faction,
         team: ws.team,
         color: ws.color,
+        doctrine: simSeats[idx]?.doctrine || null,
         agentName: src.agentName || (controller === 'ai' ? `Built-in AI (${ws.difficulty})` : controller === 'human' ? 'Human Commander' : `Agent (${ws.side})`),
         token: makeToken(),
         joined: controller !== 'agent',
@@ -868,6 +906,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
         team: s.team,
         color: s.color,
         agentName: s.agentName,
+        doctrine: s.doctrine || null,
         joined: s.joined,
         demoBot: s.demoBot,
       })),
@@ -931,7 +970,8 @@ export const MCP_TOOLS = [
         demoBots: { type: 'boolean', default: false, description: 'Auto-attach demo API bots to agent seats.' },
         autoStart: { type: 'boolean', default: true },
         difficulty: { type: 'string', enum: ['easy', 'normal', 'hard'], default: 'normal' },
-        mutators: { type: 'array', items: { type: 'string' }, description: 'Optional fun mutators: crate_rain, hero_brawl, sudden_tech, super_frenzy, fast_build, rich_ore, lethal, double_funds, no_super, no_fog.' },
+        mutators: { type: 'array', items: { type: 'string' }, description: 'Optional fun mutators: crate_rain, hero_brawl, sudden_tech, super_frenzy, proto_war, fast_build, rich_ore, lethal, double_funds, no_super, no_fog.' },
+        doctrines: { description: 'Optional sub-faction generals: "random" or map e.g. {"player":"prism_div","enemy":"iron_tide"}.' },
       },
     },
   },
@@ -1031,6 +1071,7 @@ export async function callMcpTool(manager, name, args = {}) {
         autoStart: args.autoStart !== false,
         difficulty: args.difficulty || 'normal',
         mutators: args.mutators || [],
+        doctrines: args.doctrines || null,
       });
       return manager.serializeMatchSummary(room);
     }

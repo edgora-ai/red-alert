@@ -20,6 +20,7 @@ import {
 } from '../config.js';
 import { getObserverVisionGrid, isStealthDetectedBySide } from './visibility.js';
 import { factionPowers, canCastPower } from './powers.js';
+import { SUB_FACTIONS, getDoctrineProtocol } from './doctrines.js';
 import {
   isCommandHub,
   isHarvester,
@@ -562,6 +563,35 @@ export function observeWorldForSide(world, side, opts = {}) {
       ttlSec: round1((c.ttl || 0) / TICK_RATE),
     }));
 
+  const wrecks = (world.wrecks || [])
+    .filter(wk => {
+      if (useFull) return true;
+      const tx = Math.floor(wk.x), ty = Math.floor(wk.y);
+      return world.inBounds(tx, ty) && visionGrid[world.idx(tx, ty)] >= 2;
+    })
+    .map(wk => ({
+      id: wk.id,
+      x: round1(wk.x),
+      y: round1(wk.y),
+      value: wk.value,
+      unitType: wk.unitType,
+      ttlSec: round1((wk.ttl || 0) / TICK_RATE),
+    }));
+
+  const docId = world.subFaction?.[side]?.id || null;
+  const docSt = docId ? getDoctrineProtocol(world, side) : null;
+  const doctrineProtocol = docId && docSt?.spec
+    ? {
+      subfaction: docId,
+      subfactionName: SUB_FACTIONS[docId]?.nameEn || docId,
+      id: docSt.spec.id,
+      name: docSt.spec.nameEn || docSt.spec.id,
+      ready: !world.winner && (docSt.cdTicks || 0) <= 0,
+      cdSec: round1((docSt.cdTicks || 0) / TICK_RATE),
+      activeSec: round1((docSt.activeTicks || 0) / TICK_RATE),
+    }
+    : undefined;
+
   const activeObjective = world.activeObjective
     ? {
       id: world.activeObjective.id,
@@ -597,6 +627,7 @@ export function observeWorldForSide(world, side, opts = {}) {
     side,
     faction: factionLabel(faction),
     rawFaction: faction,
+    subfaction: docId || undefined,
     teamSide: seat.teamSide,
     allies: world.sideIds.filter(s => s !== side && world.allied(side, s)),
     enemies: world.sideIds.filter(s => world.hostile(side, s)),
@@ -628,6 +659,7 @@ export function observeWorldForSide(world, side, opts = {}) {
       buildableUpgrades,
       blockedNext: blockedNext.slice(0, 12),
       readyPowers,
+      doctrineProtocol,
       superweapon: {
         hasBuilding: hasSuperBuilding,
         ready: hasSuperBuilding && !world.noSuperweapons && superCdTicks <= 0,
@@ -645,6 +677,7 @@ export function observeWorldForSide(world, side, opts = {}) {
     oreClusters: summarizeOreClusters(world, baseX, baseY, maxOreClusters),
     landmarks,
     crates: crates.length ? crates : undefined,
+    wrecks: wrecks.length ? wrecks : undefined,
     activeObjective,
     bridges,
     rift,
@@ -742,6 +775,8 @@ const TYPE_ALIASES = {
   unit_skill: 'unitSkill',
   hero_skill: 'unitSkill',
   doctrine: 'doctrineProtocol',
+  protocol: 'doctrineProtocol',
+  field_protocol: 'doctrineProtocol',
   auto_macro: 'setAutoMacro',
   return_ore: 'returnOre',
   field_repair: 'fieldRepair',
@@ -967,6 +1002,12 @@ export function formatActionBrief(cmd, lang = 'en') {
     case 'superstrike': return zh
       ? `发射超武打击 @(${Math.round(cmd.x)},${Math.round(cmd.y)})`
       : `SUPERSTRIKE @(${Math.round(cmd.x)},${Math.round(cmd.y)})`;
+    case 'unitSkill': return zh
+      ? `释放旗舰/英雄大招（${cmd.ids?.length || 1} 单位）`
+      : `HERO ULT (${cmd.ids?.length || 1}u)`;
+    case 'doctrineProtocol': return zh
+      ? '启动子阵营王牌协议'
+      : 'DOCTRINE PROTOCOL';
     case 'retreatRepair': return zh ? `残血撤退维修（${cmd.ids?.length || 0} 单位）` : `retreat ${cmd.ids?.length || 0}u for repair`;
     case 'capture': return zh ? `工程师占领 #${cmd.targetId}` : `capture #${cmd.targetId}`;
     case 'deploy': return zh ? `展开部署（${cmd.ids?.length || 0} 单位）` : `deploy ${cmd.ids?.length || 0}u`;

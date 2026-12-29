@@ -43,6 +43,7 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
   const modeSel = document.getElementById('arenaModeSel');
   const speedSel = document.getElementById('arenaSpeedSel');
   const demoBotsChk = document.getElementById('arenaDemoBotsChk');
+  const doctrinesChk = document.getElementById('arenaDoctrinesChk');
   const mutatorsEl = document.getElementById('arenaMutators');
   const chaosWatchBtn = document.getElementById('arenaChaosWatchBtn');
   const chaosPlayBtn = document.getElementById('arenaChaosPlayBtn');
@@ -70,7 +71,7 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
   function renderMutatorPills() {
     if (!mutatorsEl) return;
     const en = isEn();
-    const picks = ['crate_rain', 'hero_brawl', 'sudden_tech', 'super_frenzy', 'fast_build', 'lethal', 'no_fog'];
+    const picks = ['crate_rain', 'hero_brawl', 'sudden_tech', 'super_frenzy', 'proto_war', 'fast_build', 'lethal', 'no_fog'];
     mutatorsEl.innerHTML = picks.map(id => {
       const m = SKIRMISH_MUTATORS.find(x => x.id === id);
       if (!m) return '';
@@ -285,6 +286,7 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
         demoBots: useDemoBots,
         autoStart: useDemoBots || preset === 'agent_vs_ai',
         mutators: [...selectedMutators],
+        doctrines: doctrinesChk?.checked ? 'random' : null,
       });
       selectedMatchId = created.id;
       await refreshMatches();
@@ -314,7 +316,7 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
   async function handleSurpriseChaos(preset) {
     const maps = ['standard', 'river', 'maze', 'plains', 'urban', 'arctic'];
     const modes = ['classic', 'apex', 'blitz'];
-    const mutPool = ['crate_rain', 'hero_brawl', 'sudden_tech', 'super_frenzy', 'fast_build', 'lethal'];
+    const mutPool = ['crate_rain', 'hero_brawl', 'sudden_tech', 'super_frenzy', 'proto_war', 'fast_build', 'lethal'];
     const pick = arr => arr[Math.floor(Math.random() * arr.length)];
     const rolledMap = pick(maps);
     const rolledMode = pick(modes);
@@ -326,6 +328,7 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
     for (const m of rolledMuts) selectedMutators.add(m);
     renderMutatorPills();
     if (demoBotsChk) demoBotsChk.checked = true;
+    if (doctrinesChk) doctrinesChk.checked = true;
     await handleCreatePreset(preset);
   }
   chaosWatchBtn?.addEventListener('click', () => handleSurpriseChaos('agent_vs_agent'));
