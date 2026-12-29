@@ -254,20 +254,42 @@ export function createArenaController(app) {
   function renderPowerBalanceBar(w) {
     if (!powerBarEl || !active || !w || seatMeta.length < 2) return;
     const en = isEn();
-    const leftSide = seatMeta[0]?.side;
-    const rightSide = seatMeta[1]?.side;
-    if (!leftSide || !rightSide) return;
     const valOf = side => {
       let v = (w.credits[side] || 0) * 0.25;
       for (const u of w.unitsOf(side)) v += (UNITS[u.type]?.cost || 300) * (1 + (u.level || 0) * 0.2);
       return Math.max(100, v);
     };
-    const lv = valOf(leftSide), rv = valOf(rightSide);
-    const lPct = Math.max(8, Math.min(92, Math.round((lv / (lv + rv)) * 100)));
-    const rPct = 100 - lPct;
-    const lk = w.stats[leftSide]?.kills || 0, rk = w.stats[rightSide]?.kills || 0;
-    const lCol = PAINTS[seatMeta[0]?.color]?.color || '#4da3ff';
-    const rCol = PAINTS[seatMeta[1]?.color]?.color || '#ff5545';
+    const multiSeat = seatMeta.length > 2;
+    const leftSide = seatMeta[0]?.side;
+    const rightSide = seatMeta[1]?.side;
+    if (!leftSide || !rightSide) return;
+    let trackHtml = '';
+    let metaLeft = '', metaMid = '', metaRight = '';
+    if (multiSeat) {
+      const vals = seatMeta.map(s => ({ s, v: w.eliminated?.has(s.side) ? 0 : valOf(s.side) }));
+      const sum = Math.max(1, vals.reduce((a, x) => a + x.v, 0));
+      trackHtml = vals.map(({ s, v }) => {
+        const pct = v > 0 ? Math.max(4, Math.round((v / sum) * 100)) : 0;
+        const col = PAINTS[s.color]?.color || '#4da3ff';
+        return pct > 0 ? `<i style="width:${pct}%;background:${col}"></i>` : '';
+      }).join('');
+      const aliveN = seatMeta.filter(s => !w.eliminated?.has(s.side)).length;
+      const totKills = seatMeta.reduce((acc, s) => acc + (w.stats[s.side]?.kills || 0), 0);
+      metaLeft = en ? `${aliveN}/${seatMeta.length} ALIVE` : `${aliveN}/${seatMeta.length} 存活`;
+      metaMid = `⚔ ${totKills}`;
+      metaRight = en ? '4P ROYALE' : '多方混战';
+    } else {
+      const lv = valOf(leftSide), rv = valOf(rightSide);
+      const lPct = Math.max(8, Math.min(92, Math.round((lv / (lv + rv)) * 100)));
+      const rPct = 100 - lPct;
+      const lk = w.stats[leftSide]?.kills || 0, rk = w.stats[rightSide]?.kills || 0;
+      const lCol = PAINTS[seatMeta[0]?.color]?.color || '#4da3ff';
+      const rCol = PAINTS[seatMeta[1]?.color]?.color || '#ff5545';
+      trackHtml = `<i style="width:${lPct}%;background:${lCol}"></i><i style="width:${rPct}%;background:${rCol}"></i>`;
+      metaLeft = `${lPct}%`;
+      metaMid = `⚔ ${lk} : ${rk}`;
+      metaRight = `${rPct}%`;
+    }
     let topAceHtml = '';
     if (w.winner) {
       let best = null;
@@ -276,16 +298,18 @@ export function createArenaController(app) {
       }
       if (best && best.kills > 0) {
         const uName = en ? best.type.toUpperCase() : (UNITS[best.type]?.name || best.type);
-        topAceHtml = `<div class="arena-mvp">🏆 ${en ? `MVP: ${best.side.toUpperCase()} ${uName} · ${best.kills} kills` : `MVP 王牌：${best.side === 'player' ? '蓝军' : '红军'} ${uName} · ${best.kills} 杀`}</div>`;
+        topAceHtml = `<div class="arena-mvp">🏆 ${en ? `MVP: ${best.side.toUpperCase()} ${uName} · ${best.kills} kills` : `MVP 王牌：${best.side === 'player' ? '蓝军' : best.side === 'enemy' ? '红军' : best.side.toUpperCase()} ${uName} · ${best.kills} 杀`}</div>`;
       }
       const lm = Math.round(w.stats[leftSide]?.mined || 0);
       const rm = Math.round(w.stats[rightSide]?.mined || 0);
       const lf = w.stats[leftSide]?.flankCrits || 0;
       const rf = w.stats[rightSide]?.flankCrits || 0;
       const lsTag = w.lastStandUsed?.size ? (en ? ' · 🔥 Last Stand' : ' · 🔥 背水一战') : '';
-      topAceHtml += `<div class="arena-highlights">${en
-        ? `⛏ Mined $${lm.toLocaleString()} : $${rm.toLocaleString()} · ⚡ Crits ${lf}:${rf}${lsTag}`
-        : `⛏ 采矿 $${lm.toLocaleString()} : $${rm.toLocaleString()} · ⚡ 暴击 ${lf}:${rf}${lsTag}`}</div>`;
+      if (!multiSeat) {
+        topAceHtml += `<div class="arena-highlights">${en
+          ? `⛏ Mined $${lm.toLocaleString()} : $${rm.toLocaleString()} · ⚡ Crits ${lf}:${rf}${lsTag}`
+          : `⛏ 采矿 $${lm.toLocaleString()} : $${rm.toLocaleString()} · ⚡ 暴击 ${lf}:${rf}${lsTag}`}</div>`;
+      }
     }
     const objBtnHtml = w.activeObjective
       ? ` <button type="button" class="apb-obj" title="${esc(en ? 'Jump camera to active Drop Zone' : '点击跳转镜头至战略空投热点')}">✦ ${esc(en ? (w.activeObjective.contested ? 'CONTESTED' : 'DROP ZONE') : (w.activeObjective.contested ? '激战争夺中' : w.activeObjective.rewardZh))}</button>`
@@ -293,13 +317,13 @@ export function createArenaController(app) {
     const ser = seriesInfo;
     const t1W = ser?.winsByTeam?.[1] || 0;
     const t2W = ser?.winsByTeam?.[2] || 0;
-    const seriesHtml = ser && (ser.gameNo > 1 || (t1W + t2W) > 0)
+    const seriesHtml = !multiSeat && ser && (ser.gameNo > 1 || (t1W + t2W) > 0)
       ? `<div class="arena-series">${en ? `🏆 Series Game ${ser.gameNo} · T1 ${t1W} : ${t2W} T2` : `🏆 系列赛 第 ${ser.gameNo} 局 · 1队 ${t1W} : ${t2W} 2队`}</div>`
       : '';
     powerBarEl.hidden = false;
     powerBarEl.innerHTML = seriesHtml
-      + `<div class="apb-meta"><span>${lPct}%</span><span>⚔ ${lk} : ${rk}${objBtnHtml}</span><span>${rPct}%</span></div>`
-      + `<div class="apb-track"><i style="width:${lPct}%;background:${lCol}"></i><i style="width:${rPct}%;background:${rCol}"></i></div>`
+      + `<div class="apb-meta"><span>${metaLeft}</span><span>${metaMid}${objBtnHtml}</span><span>${metaRight}</span></div>`
+      + `<div class="apb-track">${trackHtml}</div>`
       + topAceHtml;
     const objJumpBtn = powerBarEl.querySelector('.apb-obj');
     if (objJumpBtn && w.activeObjective) {
@@ -437,15 +461,37 @@ export function createArenaController(app) {
     const recent = thoughts.slice(-24);
     feedEl.innerHTML = recent.map(t => {
       const hex = PAINTS[t.color]?.color || (t.faction === 'enemy' ? '#ff5545' : '#4da3ff');
+      const isEv = t.kind === 'event';
+      const hasPos = Number.isFinite(t.x) && Number.isFinite(t.y);
       const thoughtText = en ? (t.thought || t.thoughtZh || '') : (t.thoughtZh || t.thought || '');
       const actsText = en ? (t.actionsSummary || '') : (t.actionsSummaryZh || t.actionsSummary || '');
       const acts = actsText ? `<div class="af-acts">▸ ${esc(actsText)}</div>` : '';
-      return `<div class="arena-feed-item" style="--seat-col:${hex}">`
-        + `<div class="af-head"><b>${esc(t.agentName || t.side)}</b><span>${fmtClock(t.timeSec)}</span></div>`
+      const pin = isEv && hasPos ? `<span class="af-pin">⌖</span>` : '';
+      const jumpAttrs = isEv && hasPos
+        ? ` data-jump-x="${t.x}" data-jump-y="${t.y}" title="${esc(en ? 'Click to jump camera to highlight' : '点击跳转镜头至战局高光现场')}"`
+        : '';
+      return `<div class="arena-feed-item${isEv ? ' is-event' : ''}${isEv && hasPos ? ' is-jump' : ''}" style="--seat-col:${hex}"${jumpAttrs}>`
+        + `<div class="af-head"><b>${esc(t.agentName || t.side)}</b><span>${fmtClock(t.timeSec)}${pin}</span></div>`
         + (thoughtText ? `<div class="af-thought">${esc(thoughtText)}</div>` : '')
         + acts
         + `</div>`;
     }).join('');
+    for (const card of feedEl.querySelectorAll('.arena-feed-item[data-jump-x]')) {
+      card.onclick = () => {
+        const jx = Number(card.dataset.jumpX);
+        const jy = Number(card.dataset.jumpY);
+        const w = app.world;
+        if (app.camera && w && Number.isFinite(jx) && Number.isFinite(jy)) {
+          const cx = Math.max(4, Math.min(w.w - 4, jx));
+          const cy = Math.max(4, Math.min(w.h - 4, jy));
+          app.camera.x = cx;
+          app.camera.y = cy;
+          autoCamGoal = null;
+          autoCamCooldownSec = autoCam ? 5.5 : 0;
+          lastAutoCamPos = { x: cx, y: cy };
+        }
+      };
+    }
     feedEl.scrollTop = feedEl.scrollHeight;
   }
 
@@ -656,7 +702,11 @@ export function createArenaController(app) {
       focusSideCamera(seatMeta[0].side);
     } else if (e.key === '2' && seatMeta[1]?.side) {
       focusSideCamera(seatMeta[1].side);
-    } else if (e.key === '3') {
+    } else if (e.key === '3' && seatMeta.length > 2 && seatMeta[2]?.side) {
+      focusSideCamera(seatMeta[2].side);
+    } else if (e.key === '4' && seatMeta.length > 3 && seatMeta[3]?.side) {
+      focusSideCamera(seatMeta[3].side);
+    } else if (e.key === '0' || (e.key === '3' && seatMeta.length <= 2)) {
       const ob = app.world.activeObjective;
       if (app.camera) {
         app.camera.x = ob ? ob.x : app.world.w * 0.5;

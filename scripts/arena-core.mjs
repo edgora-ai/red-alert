@@ -3,11 +3,12 @@
 // or standalone headless stdio MCP server (`mcp-server.mjs`).
 
 import crypto from 'node:crypto';
-import { GAME_MODES, MAP_TYPES, TICK_RATE, ECON } from '../src/config.js';
+import { GAME_MODES, MAP_TYPES, TICK_RATE, ECON, UNITS } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { computeWorldHash } from '../src/sim/lockstep.js';
 import { sanitizeMutators } from '../src/sim/mutators.js';
 import { factionDoctrines, SUB_FACTIONS } from '../src/sim/doctrines.js';
+import { OBJECTIVE_REWARDS } from '../src/sim/battleObjectives.js';
 import { PAINTS } from '../src/sim/roster.js';
 import {
   getAgentCatalog,
@@ -52,6 +53,22 @@ export function buildArenaPresetSeats(preset = 'agent_vs_agent', difficulty = 'n
       { controller: 'agent', role: 'human', faction: 'player', team: 1, color: PAINT_KEYS[5], difficulty: diff, spawn: 0, agentName: 'Ally Agent…' },
       { controller: 'ai', role: 'ai', faction: 'enemy', team: 2, color: PAINT_KEYS[1], difficulty: diff, spawn: 0, agentName: `Red AI #1 (${diff})` },
       { controller: 'ai', role: 'ai', faction: 'enemy', team: 2, color: PAINT_KEYS[7], difficulty: diff, spawn: 0, agentName: `Red AI #2 (${diff})` },
+    ];
+  }
+  if (preset === 'ffa_4p') {
+    return [
+      { controller: 'agent', role: 'human', faction: 'player', team: 1, color: PAINT_KEYS[0], difficulty: diff, spawn: 0, agentName: 'Blue Agent…' },
+      { controller: 'agent', role: 'human', faction: 'enemy',  team: 2, color: PAINT_KEYS[1], difficulty: diff, spawn: 0, agentName: 'Red Agent…' },
+      { controller: 'agent', role: 'human', faction: 'player', team: 3, color: PAINT_KEYS[2], difficulty: diff, spawn: 0, agentName: 'Gold Agent…' },
+      { controller: 'agent', role: 'human', faction: 'enemy',  team: 4, color: PAINT_KEYS[3], difficulty: diff, spawn: 0, agentName: 'Jade Agent…' },
+    ];
+  }
+  if (preset === 'human_ffa_4p') {
+    return [
+      { controller: 'human', role: 'human', faction: 'player', team: 1, color: PAINT_KEYS[0], difficulty: diff, spawn: 0, agentName: 'Human Commander' },
+      { controller: 'agent', role: 'human', faction: 'enemy',  team: 2, color: PAINT_KEYS[1], difficulty: diff, spawn: 0, agentName: 'Red Agent…' },
+      { controller: 'agent', role: 'human', faction: 'player', team: 3, color: PAINT_KEYS[2], difficulty: diff, spawn: 0, agentName: 'Gold Agent…' },
+      { controller: 'agent', role: 'human', faction: 'enemy',  team: 4, color: PAINT_KEYS[3], difficulty: diff, spawn: 0, agentName: 'Jade Agent…' },
     ];
   }
   // Default: 'agent_vs_agent'
@@ -203,20 +220,41 @@ export function decideDemoBotActions(obs, mem = {}) {
   }
 
   // 5. Tactical combat, defense, scouting & commander powers
-  const visBuildings = obs.visibleEnemies?.buildings || [];
-  const visUnits = obs.visibleEnemies?.units || [];
+  const visBuildings = (obs.visibleEnemies?.buildings || [])
+    .slice()
+    .sort((a, b) => Math.hypot(a.x - base.x, a.y - base.y) - Math.hypot(b.x - base.x, b.y - base.y));
+  const visUnits = (obs.visibleEnemies?.units || [])
+    .slice()
+    .sort((a, b) => Math.hypot(a.x - base.x, a.y - base.y) - Math.hypot(b.x - base.x, b.y - base.y));
   const combatCount = obs.myArmySummary?.totalCombat || 0;
   const idleCount = obs.myArmySummary?.idleCombat || 0;
 
   // Remember spotted enemy base position across ticks (fair memory of previously seen intel)
   if (visBuildings.length) {
     mem.lastEnemyBase = { x: visBuildings[0].x, y: visBuildings[0].y };
+  } else if (mem.lastEnemyBase) {
+    const arrivedEmpty = (obs.myUnits || []).some(
+      u => !u.harvester && Math.hypot(u.x - mem.lastEnemyBase.x, u.y - mem.lastEnemyBase.y) <= 10,
+    );
+    if (arrivedEmpty) {
+      mem.lastEnemyBase = null;
+      mem.cornerIdx = ((mem.cornerIdx || 0) + 1) % 3;
+    }
   }
   const mirrorEnemy = {
     x: Math.max(8, Math.min(w - 8, w - base.x)),
     y: Math.max(8, Math.min(h - 8, h - base.y)),
   };
-  const attackTarget = mem.lastEnemyBase || mirrorEnemy;
+  const rivalCorners = [
+    mirrorEnemy,
+    { x: mirrorEnemy.x, y: Math.max(8, Math.min(h - 8, base.y)) },
+    { x: Math.max(8, Math.min(w - 8, base.x)), y: mirrorEnemy.y },
+  ];
+  const isMultiEnemy = (obs.enemies?.length || 0) >= 2;
+  const defaultCorner = isMultiEnemy
+    ? rivalCorners[(mem.cornerIdx || 0) % rivalCorners.length]
+    : mirrorEnemy;
+  const attackTarget = mem.lastEnemyBase || defaultCorner;
 
   // Unleash ready Hero / Flagship [W] Ultimates when hostiles are in range!
   const allFoes = [...visUnits, ...visBuildings];
@@ -288,6 +326,9 @@ export function decideDemoBotActions(obs, mem = {}) {
     mem.lastPushTick = obs.tick;
     const highBountyFoe = visUnits.find(u => (u.bounty || 0) >= 400);
     const focus = highBountyFoe || visBuildings[0] || visUnits[0] || attackTarget;
+    if (isMultiEnemy && !mem.lastEnemyBase && !visBuildings.length && !visUnits.length) {
+      mem.cornerIdx = ((mem.cornerIdx || 0) + 1) % rivalCorners.length;
+    }
     actions.push({ type: 'attackmove', ids: 'combat', x: focus.x, y: focus.y });
     reasons.push(highBountyFoe
       ? `Hunting $${highBountyFoe.bounty} bounty ${highBountyFoe.type} with ${combatCount} units`
@@ -412,7 +453,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     };
   }
 
-  function recordThought(room, side, thought, actionsSummary = '', actionsSummaryZh = '', thoughtZh = '') {
+  function recordThought(room, side, thought, actionsSummary = '', actionsSummaryZh = '', thoughtZh = '', extra = null) {
     const cleanThought = String(thought || '').trim().slice(0, 260);
     const cleanThoughtZh = String(thoughtZh || '').trim().slice(0, 260);
     const cleanSummary = String(actionsSummary || '').trim().slice(0, 180);
@@ -432,11 +473,90 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       thoughtZh: cleanThoughtZh || undefined,
       actionsSummary: cleanSummary,
       actionsSummaryZh: cleanSummaryZh || undefined,
+      ...(extra?.kind ? { kind: extra.kind } : {}),
+      ...(Number.isFinite(extra?.x) && Number.isFinite(extra?.y) ? { x: Math.round(extra.x * 10) / 10, y: Math.round(extra.y * 10) / 10 } : {}),
     };
     room.thoughts.push(entry);
     if (room.thoughts.length > 100) room.thoughts.splice(0, room.thoughts.length - 100);
     room.pendingBundleThoughts.push(entry);
     return entry;
+  }
+
+  function flushBattleHighlights(room) {
+    const w = room.match.world;
+    const seen = room._seenCombatEvents;
+    const nameOf = side => room.seatBySide.get(side)?.agentName || String(side || '').toUpperCase();
+    for (const ev of w.combatLog || []) {
+      if (!ev || seen.has(ev)) continue;
+      seen.add(ev);
+      if (ev.kind === 'flagshipKill') {
+        const killer = nameOf(ev.killerSide);
+        const victim = nameOf(ev.victimSide);
+        const uEn = String(ev.victimType || 'flagship').toUpperCase();
+        const uZh = UNITS[ev.victimType]?.name || ev.victimType || '旗舰';
+        const bounty = ev.bounty || 400;
+        recordThought(
+          room,
+          ev.killerSide,
+          `🏆 ${killer} destroyed ${victim}'s ${uEn} (+$${bounty} Bounty!)`,
+          '',
+          '',
+          `🏆 ${killer} 击毁 ${victim} 旗舰「${uZh}」（+$${bounty} 屠龙赏金！）`,
+          { kind: 'event', x: ev.x, y: ev.y },
+        );
+      } else if (ev.kind === 'lastStand') {
+        const who = nameOf(ev.side);
+        recordThought(
+          room,
+          ev.side,
+          `🔥 ${who} triggered LAST STAND OVERDRIVE!`,
+          '',
+          '',
+          `🔥 ${who} 主基地濒危触发「绝境背水一战」全面超频！`,
+          { kind: 'event', x: ev.x, y: ev.y },
+        );
+      } else if (ev.kind === 'objective' && ev.state === 'claimed') {
+        const who = nameOf(ev.side);
+        const rw = OBJECTIVE_REWARDS.find(r => r.id === ev.reward);
+        recordThought(
+          room,
+          ev.side,
+          `✦ ${who} captured Drop Zone (${rw?.nameEn || ev.reward})!`,
+          '',
+          '',
+          `✦ ${who} 夺取中场战略热点「${rw?.nameZh || ev.reward}」！`,
+          { kind: 'event', x: ev.x, y: ev.y },
+        );
+      } else if (ev.kind === 'superArming') {
+        const who = nameOf(ev.side);
+        const blds = w.buildingsOf(ev.side);
+        const silo = blds.find(b => b.type === 'super') || blds[0];
+        const sec = ev.readyInSec || 30;
+        recordThought(
+          room,
+          ev.side,
+          `☢ ${who} Superweapon armed (${sec}s)!`,
+          '',
+          '',
+          `☢ ${who} 超级武器上线充能，${sec} 秒后就绪！`,
+          { kind: 'event', x: silo?.x, y: silo?.y },
+        );
+      }
+    }
+    for (const side of w.eliminated || []) {
+      if (room._announcedElims.has(side)) continue;
+      room._announcedElims.add(side);
+      const who = nameOf(side);
+      recordThought(
+        room,
+        side,
+        `💀 ${who} has been ELIMINATED!`,
+        '',
+        '',
+        `💀 ${who} 全军覆没，退出混战！`,
+        { kind: 'event' },
+      );
+    }
   }
 
   function emitBundle(room, force = false) {
@@ -484,6 +604,11 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       seat.nextDemoTick = w.tickCount + interval;
       const obs = observeWorldForSide(w, seat.side);
       const { thought, actions } = decideDemoBotActions(obs, seat.demoMem);
+      const isIdleChatter = actions.length === 0 && thought.startsWith('Holding formation');
+      if (isIdleChatter && seat._lastIdleThoughtTick != null && (w.tickCount - seat._lastIdleThoughtTick) < 300) {
+        continue;
+      }
+      if (isIdleChatter) seat._lastIdleThoughtTick = w.tickCount;
       submitActions(room.id, {
         side: seat.side,
         token: seat.token,
@@ -522,6 +647,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
         break;
       }
     }
+    flushBattleHighlights(room);
     return w.tickCount;
   }
 
@@ -593,7 +719,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
   }
 
   function createMatchRoom(opts = {}) {
-    const preset = ['human_vs_agent', 'agent_vs_agent', 'agent_vs_ai', 'coop_2v2'].includes(opts.preset)
+    const preset = ['human_vs_agent', 'agent_vs_agent', 'agent_vs_ai', 'coop_2v2', 'ffa_4p', 'human_ffa_4p'].includes(opts.preset)
       ? opts.preset
       : 'agent_vs_agent';
     const map = Object.hasOwn(MAP_TYPES, opts.map) ? opts.map : 'standard';
@@ -693,6 +819,8 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
         ? { gameNo: Number(opts.series.gameNo) || 1, winsByTeam: { 1: 0, 2: 0, ...(opts.series.winsByTeam || {}) } }
         : { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } },
       _seriesCounted: false,
+      _seenCombatEvents: new WeakSet(),
+      _announcedElims: new Set(),
       match: builtMatch,
       seatMeta,
       seatBySide: new Map(seatMeta.map(s => [s.side, s])),
@@ -712,10 +840,12 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     matches.set(id, room);
 
     if (opts.demoBots) {
+      const tagByColor = { player: 'Blue', enemy: 'Red', green: 'Green', gold: 'Gold', emerald: 'Jade', violet: 'Violet', cyan: 'Cyan', coral: 'Coral', crimson: 'Crimson' };
       let botNum = 1;
       for (const s of room.seatMeta) {
         if (s.controller === 'agent') {
-          attachDemoBot(id, s.side, s.faction === 'enemy' ? `Demo-Red-${botNum++}` : `Demo-Blue-${botNum++}`);
+          const colTag = tagByColor[s.color] || (s.faction === 'enemy' ? 'Red' : 'Blue');
+          attachDemoBot(id, s.side, `Demo-${colTag}-${botNum++}`);
         }
       }
     }
@@ -1058,11 +1188,11 @@ export const MCP_TOOLS = [
   },
   {
     name: 'arena_create_match',
-    description: 'Create a new Red Alert Agent Arena match. Supports human_vs_agent, agent_vs_agent, agent_vs_ai, or coop_2v2. Set stepMode=true for turn-based LLM/RL stepping, or demoBots=true to populate empty agent seats with built-in demo API bots.',
+    description: 'Create a new Red Alert Agent Arena match. Supports human_vs_agent, agent_vs_agent, agent_vs_ai, coop_2v2, ffa_4p (4-way Battle Royale), or human_ffa_4p. Set stepMode=true for turn-based LLM/RL stepping, or demoBots=true to populate empty agent seats with built-in demo API bots.',
     inputSchema: {
       type: 'object',
       properties: {
-        preset: { type: 'string', enum: ['agent_vs_agent', 'human_vs_agent', 'agent_vs_ai', 'coop_2v2'], default: 'agent_vs_agent' },
+        preset: { type: 'string', enum: ['agent_vs_agent', 'human_vs_agent', 'agent_vs_ai', 'coop_2v2', 'ffa_4p', 'human_ffa_4p'], default: 'agent_vs_agent' },
         map: { type: 'string', enum: ['standard', 'river', 'maze', 'plains', 'urban', 'arctic'], default: 'standard' },
         modeKey: { type: 'string', enum: ['classic', 'apex', 'blitz', 'fast', 'rift', 'standoff', 'neutral'], default: 'classic' },
         seed: { type: 'integer', description: 'Deterministic map seed (optional).' },

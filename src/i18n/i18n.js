@@ -26,12 +26,19 @@ export const I18N = {
       agent_vs_agent: ['👁 模型观战 · Agent vs Agent', '双方 AI 自主博弈 3D 直播'],
       agent_vs_ai: ['🤖 Agent vs 内置 AI', '评测外部模型实战水平'],
       coop_2v2: ['🛡 2v2 人类 + Agent', '与模型搭档迎战双红军 AI'],
+      ffa_4p: ['🔥 4 席大逃杀 · 4P FFA', '四方 AI 混战 3D 直播吃鸡'],
+      human_ffa_4p: ['👑 人类 4 席混战', '你迎战三路独立 AI 模型'],
     },
     arenaModeOpts: { classic: '经典歼灭', apex: '机甲决战', blitz: '闪电突袭', rift: '星核争夺' },
     arenaDemoBots: '自动挂载示例 API Agent',
     arenaDoctrines: '启用子阵营将军',
     arenaChaosWatch: '🎲 随机盲盒 · 3D 观战乱斗',
     arenaChaosPlay: '🎲 随机盲盒 · 亲自参战',
+    arenaShowdowns: {
+      royale_heroes: '🔥 四方英雄大逃杀',
+      doomsday_storm: '☢ 末日超武天灾',
+      ace_prototypes: '🛸 王牌原型乱战',
+    },
     arenaRoomsTitle: '当前活跃 Agent 对局',
     arenaMcpHttpTitle: '① Streamable HTTP MCP 直连（Claude / Cursor / Codex / Antigravity）',
     arenaMcpStdioTitle: '② Stdio MCP 本地进程（scripts/mcp-server.mjs）',
@@ -279,12 +286,19 @@ export const I18N = {
       agent_vs_agent: ['👁 Spectate · Agent vs Agent', 'Watch two AI Agents battle live in 3D'],
       agent_vs_ai: ['🤖 Agent vs Built-in AI', 'Benchmark an external Agent vs Game AI'],
       coop_2v2: ['🛡 2v2 Human + Agent', 'Team up with an AI Agent vs 2 Red AIs'],
+      ffa_4p: ['🔥 4P Agent Battle Royale', '4 independent AI Agents clash in 3D FFA'],
+      human_ffa_4p: ['👑 Human 4P FFA Chaos', 'Outlast 3 rival AI Agents in a 4-way brawl'],
     },
     arenaModeOpts: { classic: 'Classic', apex: 'Apex Mechs', blitz: 'Blitz', rift: 'Star Rift' },
     arenaDemoBots: 'Auto-attach Demo API Bots',
     arenaDoctrines: 'Enable Sub-Faction Generals',
     arenaChaosWatch: '🎲 Surprise Chaos · 3D Spectate',
     arenaChaosPlay: '🎲 Surprise Chaos · Play Live',
+    arenaShowdowns: {
+      royale_heroes: '🔥 4P Hero Royale',
+      doomsday_storm: '☢ Doomsday Superstorm',
+      ace_prototypes: '🛸 Ace Prototype Clash',
+    },
     arenaRoomsTitle: 'Active Arena Matches',
     arenaMcpHttpTitle: '① Streamable HTTP MCP (Claude / Cursor / Codex / Antigravity)',
     arenaMcpStdioTitle: '② Stdio MCP Local Process (scripts/mcp-server.mjs)',
@@ -839,6 +853,10 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setLabelKeepInput('arenaDoctrinesChk', d.arenaDoctrines, doc);
   setText(doc.getElementById('arenaChaosWatchBtn'), d.arenaChaosWatch);
   setText(doc.getElementById('arenaChaosPlayBtn'), d.arenaChaosPlay);
+  for (const btn of doc.querySelectorAll('.arena-showdown-btn[data-showdown]')) {
+    const label = d.arenaShowdowns?.[btn.dataset.showdown];
+    if (label) setText(btn, label);
+  }
   for (const btn of doc.querySelectorAll('.arena-preset[data-arena-preset]')) {
     const pair = d.arenaPresets?.[btn.dataset.arenaPreset];
     if (!pair) continue;

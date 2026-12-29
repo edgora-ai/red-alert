@@ -334,6 +334,44 @@ export function setupArenaLobby({ onEnterMatch } = {}) {
   chaosWatchBtn?.addEventListener('click', () => handleSurpriseChaos('agent_vs_agent'));
   chaosPlayBtn?.addEventListener('click', () => handleSurpriseChaos('human_vs_agent'));
 
+  const CURATED_SHOWDOWNS = {
+    royale_heroes: {
+      preset: 'ffa_4p',
+      map: 'plains',
+      modeKey: 'classic',
+      mutators: ['hero_brawl', 'ace_mania', 'crate_rain'],
+      doctrines: true,
+    },
+    doomsday_storm: {
+      preset: 'agent_vs_agent',
+      map: 'urban',
+      modeKey: 'apex',
+      mutators: ['super_frenzy', 'storm_front', 'sudden_tech'],
+      doctrines: true,
+    },
+    ace_prototypes: {
+      preset: 'agent_vs_agent',
+      map: 'arctic',
+      modeKey: 'classic',
+      mutators: ['proto_war', 'ace_mania', 'crate_rain'],
+      doctrines: true,
+    },
+  };
+  for (const btn of dialog?.querySelectorAll('.arena-showdown-btn[data-showdown]') || []) {
+    btn.onclick = async () => {
+      const cfg = CURATED_SHOWDOWNS[btn.dataset.showdown];
+      if (!cfg) return;
+      if (mapSel) mapSel.value = cfg.map;
+      if (modeSel) modeSel.value = cfg.modeKey;
+      selectedMutators.clear();
+      for (const m of cfg.mutators) selectedMutators.add(m);
+      renderMutatorPills();
+      if (demoBotsChk) demoBotsChk.checked = true;
+      if (doctrinesChk) doctrinesChk.checked = !!cfg.doctrines;
+      await handleCreatePreset(cfg.preset);
+    };
+  }
+
   connectBtn?.addEventListener('click', () => {
     const val = urlInp?.value.trim();
     if (val) {

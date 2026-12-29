@@ -1359,3 +1359,196 @@ test('ARENA-18: Drop-Zone 10s Pre-Spawn Countdown, Bot VIP Retreat & Midfield St
   assert.ok(acSrc.includes("addEventListener('keydown', onSpectatorKey)"), 'Spectator hotkeys bound');
   assert.ok(acSrc.includes("removeEventListener('keydown', onSpectatorKey)"), 'Spectator hotkeys cleaned up on stop()');
 });
+
+test('ARENA-19: Classic RA2 Sell Survivors, 5th Orbital Recharge Drop Zone & 4-Way Agent Battle Royale (ffa_4p / human_ffa_4p)', async () => {
+  const { createArenaManager } = await import('../scripts/arena-core.mjs');
+  const { spawnDropZoneObjective } = await import('../src/sim/battleObjectives.js');
+  const { translateZhToEn } = await import('../src/i18n/i18nCatalog.js');
+  const { applySubFactionDoctrine } = await import('../src/sim/doctrines.js');
+
+  // 1) Classic RA2 Building-Sell Survival Squads
+  const seats = makeDuelSeats();
+  const m = createMatch({ seed: 202919, map: 'plains', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
+  const w = m.world;
+  const pwr = w.addBuilding('player', 'power', 20, 20);
+  const fac = w.addBuilding('player', 'factory', 26, 20);
+  const ref = w.buildingsOf('player').find(b => b.type === 'refinery');
+  const r0 = w.unitsOf('player').filter(u => u.type === 'rifle').length;
+  const rk0 = w.unitsOf('player').filter(u => u.type === 'rocket').length;
+  const eng0 = w.unitsOf('player').filter(u => u.type === 'engineer').length;
+
+  assert.equal(w.cmdSell('player', pwr.id), true);
+  assert.equal(w.unitsOf('player').filter(u => u.type === 'rifle').length, r0 + 1, 'Selling Power Plant spawns 1 survivor Rifleman');
+
+  assert.equal(w.cmdSell('player', fac.id), true);
+  assert.equal(w.unitsOf('player').filter(u => u.type === 'rifle').length, r0 + 2, 'Selling War Factory spawns 1 Rifleman');
+  assert.equal(w.unitsOf('player').filter(u => u.type === 'rocket').length, rk0 + 1, 'Selling War Factory spawns 1 Rocket Trooper');
+
+  assert.equal(w.cmdSell('player', ref.id), true);
+  assert.equal(w.unitsOf('player').filter(u => u.type === 'engineer').length, eng0 + 1, 'Selling Refinery spawns 1 Engineer survivor');
+  assert.equal(w.unitsOf('player').filter(u => u.type === 'rifle').length, r0 + 3, 'Selling Refinery also spawns 1 Rifleman survivor');
+
+  // 2) 5th Drop-Zone Reward: supercharge (Orbital Recharge: Hero Ult reset + Power/Protocol -50% + Super -35s + 12s Map Reveal)
+  applySubFactionDoctrine(w, 'player', 'prism_div');
+  const gs = w.addUnit('player', 'gunship', 40, 40);
+  gs.skillCd = 600;
+  w.powerCd.player.scan = 400;
+  w.doctrineCd.player = 600;
+  w.upgrades.player.owned.add('super');
+  w.superCd.player = 50 * 30;
+  const scans0 = w.scans.length;
+  const ob = spawnDropZoneObjective(w, 'supercharge');
+  assert.equal(ob.reward, 'supercharge');
+  const capper = w.addUnit('player', 'cheetah', ob.x, ob.y);
+  capper.holdFire = true;
+  for (const e of [...w.entities.values()]) { if (e.kind === 'unit' && e.side === 'enemy') w.killEntity(e); }
+  for (let i = 0; i < 250; i++) m.tick();
+  assert.equal(w.activeObjective, null);
+  assert.equal(gs.skillCd, 0, 'supercharge Drop Zone resets Hero/Flagship [W] Ultimates');
+  assert.ok(w.superCd.player <= 15 * 30, 'supercharge Drop Zone slashes Superweapon CD by 35s');
+  assert.ok(w.scans.length > scans0, 'supercharge Drop Zone deploys 12s full-map reveal');
+  const CJK = /[\u4e00-\u9fff]/;
+  assert.equal(CJK.test(translateZhToEn('✦ 夺取「轨道超武充能信标」!')), false, 'EN supercharge FX zero CJK');
+
+  // 3) 4-Way Agent Battle Royale (ffa_4p) & Human 4P FFA (human_ffa_4p) with 4 distinct teams, Demo Bots & deterministic sync
+  const mgr = createArenaManager();
+  try {
+    const ffa = mgr.createMatchRoom({
+      preset: 'ffa_4p', map: 'plains', modeKey: 'classic', seed: 444444, stepMode: true, demoBots: true, doctrines: 'random',
+    });
+    const sum = mgr.serializeMatchSummary(ffa);
+    assert.equal(sum.seats.length, 4, 'ffa_4p creates 4 independent seats');
+    assert.deepEqual(sum.seats.map(s => s.team), [1, 2, 3, 4], 'ffa_4p places all 4 seats on distinct opposing teams');
+    assert.equal(sum.seats.every(s => s.demoBot && s.doctrine), true, 'ffa_4p equips all 4 seats with Demo Bots & Sub-Faction Generals');
+
+    const sync = mgr.buildSyncPayload(ffa.id);
+    const clientMatch = createMatch({
+      seed: sync.config.seed, map: sync.config.map, mode: GAME_MODES[sync.config.modeKey],
+      seats: sync.config.seats, fund: sync.config.fund, limit: sync.config.limit,
+      allowMultiHuman: true, spectate: true, mutators: sync.config.mutators,
+    });
+    assert.equal(computeWorldHash(clientMatch.world), sync.hash, '4P FFA client sync hash is bit-exact');
+
+    // Step 45 ticks so all 4 Demo Bots act cleanly in 4-way FFA
+    mgr.advanceTicks(ffa, 45);
+    assert.ok(mgr.serializeMatchSummary(ffa).tick === 45);
+
+    const hffa = mgr.createMatchRoom({ preset: 'human_ffa_4p', map: 'plains', stepMode: true, demoBots: true });
+    const hSum = mgr.serializeMatchSummary(hffa);
+    assert.equal(hSum.seats[0].controller, 'human', 'human_ffa_4p assigns Seat 1 to Human Commander');
+    assert.equal(hSum.seats.slice(1).every(s => s.controller === 'agent' && s.demoBot), true, 'human_ffa_4p populates 3 rival Demo Bot Agents');
+  } finally {
+    mgr.destroyAll();
+  }
+});
+
+test('ARENA-20: Esports Play-by-Play Event Cards, 4P FFA Caster Bar Top-2 Leaders, Multi-Corner Bot AI, Kill-Streak Ace Bounty & Curated Showdowns', async () => {
+  const fs = await import('node:fs');
+  const { createArenaManager, decideDemoBotActions } = await import('../scripts/arena-core.mjs');
+  const { collectCasterSummary } = await import('../src/ui/hudSelectors.js');
+  const { computeAceBounty, awardAceBounty } = await import('../src/sim/tricks.js');
+  const { spawnDropZoneObjective } = await import('../src/sim/battleObjectives.js');
+  const { maybeTriggerLastStand } = await import('../src/sim/rewards.js');
+
+  const CJK = /[\u4e00-\u9fff]/;
+
+  // 1) Escalating Kill-Streak Ace Bounty (preserves Lv2=500, Flagship=400, Boss=750, rookie=0, scales >=5 kills up to +400)
+  assert.equal(computeAceBounty({ kind: 'unit', type: 'cheetah', level: 0, kills: 0 }), 0);
+  assert.equal(computeAceBounty({ kind: 'unit', type: 'cheetah', level: 2, kills: 0 }), 500);
+  assert.equal(computeAceBounty({ kind: 'unit', type: 'cheetah', level: 2, kills: 5 }), 600);
+  assert.equal(computeAceBounty({ kind: 'unit', type: 'cheetah', level: 2, kills: 8 }), 700);
+  assert.equal(computeAceBounty({ kind: 'unit', type: 'cheetah', level: 2, kills: 15 }), 900);
+  assert.equal(computeAceBounty({ kind: 'unit', type: 'gunship', level: 0, kills: 0 }), 400);
+  assert.equal(computeAceBounty({ kind: 'unit', type: 'gunship', level: 0, kills: 8 }), 600);
+  assert.equal(computeAceBounty({ kind: 'unit', type: 'apoc', isBoss: true, level: 2, kills: 20 }), 750);
+
+  // 2) Play-by-Play Esports Event Cards flushed into room.thoughts (flagshipKill, lastStand, objective claimed, elimination)
+  const mgr = createArenaManager();
+  try {
+    const ffa = mgr.createMatchRoom({
+      preset: 'ffa_4p', map: 'plains', modeKey: 'classic', seed: 444420, stepMode: true, demoBots: true, doctrines: 'random',
+    });
+    const w = ffa.match.world;
+    const s1 = ffa.seatMeta[0].side;
+    const s2 = ffa.seatMeta[1].side;
+    const s3 = ffa.seatMeta[2].side;
+    const s4 = ffa.seatMeta[3].side;
+
+    // Trigger Flagship Kill event
+    const killer = w.addUnit(s1, 'cheetah', 30, 30);
+    const victim = w.addUnit(s2, 'gunship', 31, 30);
+    awardAceBounty(w, victim, killer);
+
+    // Trigger Last-Stand Overdrive event
+    const s2Yard = w.buildingsOf(s2).find(b => b.type === 'yard');
+    s2Yard.hp = Math.round(s2Yard.maxHp * 0.25);
+    maybeTriggerLastStand(w, s2Yard, killer);
+
+    // Trigger Drop-Zone Claimed event
+    const ob = spawnDropZoneObjective(w, 'supercharge');
+    for (const e of [...w.entities.values()]) {
+      if (e.kind === 'unit' && e.side !== s3 && Math.hypot(e.x - ob.x, e.y - ob.y) <= ob.radius + 4) w.killEntity(e);
+    }
+    const cap = w.addUnit(s3, 'cheetah', ob.x, ob.y);
+    cap.holdFire = true;
+    ob.capturingSide = s3;
+    ob.progress = ob.goal - 1;
+
+    // Trigger Elimination of Seat 4
+    w.eliminated.add(s4);
+
+    mgr.advanceTicks(ffa, 2);
+
+    const events = ffa.thoughts.filter(t => t.kind === 'event');
+    assert.ok(events.some(e => e.thought.includes('destroyed') && Number.isFinite(e.x)), 'Flagship kill card emitted with coords');
+    assert.ok(events.some(e => e.thought.includes('LAST STAND') && Number.isFinite(e.x)), 'Last Stand card emitted with coords');
+    assert.ok(events.some(e => e.thought.includes('captured Drop Zone') && Number.isFinite(e.x)), 'Drop Zone capture card emitted with coords');
+    assert.ok(events.some(e => e.thought.includes('ELIMINATED')), 'Elimination card emitted');
+    for (const ev of events) {
+      assert.equal(CJK.test(ev.thought), false, `EN Play-by-Play event must contain zero CJK: "${ev.thought}"`);
+      assert.ok(ev.thoughtZh && ev.thoughtZh.length > 4, 'ZH Play-by-Play event populated');
+    }
+
+    // 3) 4P FFA Caster Bar ranks Top-2 surviving leaders (even when Team 3 & Team 1 outrank Team 2, and excludes eliminated Team 4!)
+    w.credits[s3] = 25000;
+    w.addUnit(s3, 'titan', 40, 40);
+    w.addUnit(s3, 'titan', 41, 40);
+    w.credits[s4] = 99999; // eliminated seat MUST be excluded when >= 2 teams are alive!
+    const casterEn = collectCasterSummary(w, true);
+    const casterZh = collectCasterSummary(w, false);
+    assert.ok(casterEn && casterZh, 'collectCasterSummary succeeds on 4P FFA');
+    assert.equal(casterEn.left.leadSide, s3, 'Top surviving Team 3 leads 4P FFA Caster Bar');
+    assert.notEqual(casterEn.left.leadSide, s4, 'Eliminated Team 4 excluded from Top-2 living leaders');
+    assert.notEqual(casterEn.right.leadSide, s4, 'Eliminated Team 4 excluded from runner-up slot');
+    assert.equal(casterEn.modeTag, '3/4P FFA TOP 2', 'EN modeTag shows living count & TOP 2');
+    assert.equal(CJK.test(`${casterEn.modeTag} ${casterEn.left.name} ${casterEn.right.name}`), false, 'EN 4P FFA Caster Bar zero CJK');
+    assert.ok(casterZh.modeTag.includes('3/4方混战前二'), 'ZH modeTag shows living count & 前二');
+
+    // 4) Multi-Corner Demo Bot AI rotates across rival corners when pushing blind in 4P FFA
+    const obsMulti = observeWorldForSide(w, s1);
+    const mem = { cornerIdx: 0 };
+    const p1 = decideDemoBotActions({
+      ...obsMulti,
+      enemies: [s2, s3, s4],
+      visibleEnemies: { buildings: [], units: [] },
+      myArmySummary: { ...obsMulti.myArmySummary, totalCombat: 6, idleCombat: 6 },
+      activeObjective: undefined,
+      crates: [],
+      wrecks: [],
+    }, mem);
+    const atk1 = p1.actions.find(a => a.type === 'attackmove' && a.ids === 'combat');
+    assert.ok(atk1, '4P FFA bot issues combat assault');
+    assert.equal(mem.cornerIdx, 1, '4P FFA bot advances cornerIdx for next opposing corner');
+  } finally {
+    mgr.destroyAll();
+  }
+
+  // 5) 3 Curated Arcade Showdowns present in index.html & both ZH/EN i18n.js
+  const html = fs.readFileSync('index.html', 'utf8');
+  const i18nSrc = fs.readFileSync('src/i18n/i18n.js', 'utf8');
+  for (const id of ['royale_heroes', 'doomsday_storm', 'ace_prototypes']) {
+    assert.ok(html.includes(`data-showdown="${id}"`), `index.html missing showdown button "${id}"`);
+    const matches = i18nSrc.match(new RegExp(`\\b${id}:`, 'g')) || [];
+    assert.ok(matches.length >= 2, `src/i18n/i18n.js must localize showdown "${id}" in both ZH & EN`);
+  }
+});
