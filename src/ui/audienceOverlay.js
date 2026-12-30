@@ -330,8 +330,8 @@ export function createAudienceOverlay({ onSendEvent, onAnchorSpeak, onFetchViewe
       + `<button type="button" data-act="cheer">⚡ ${en ? 'Cheer Energy' : '应援充能'}</button>`
       + `<button type="button" data-act="openPoll">🗳 ${en ? 'Start 15s Vote' : '发起15s投票'}</button>`
       + `<button type="button" data-act="taunt">💬 ${en ? 'AI Trash Talk' : '触发AI嘴炮'}</button>`
-      + `<button type="button" data-act="anchorLead">🎙 ${en ? 'Lead Caster Voice' : '热血主播开麦'}</button>`
-      + `<button type="button" data-act="anchorCohost">🎧 ${en ? 'Co-Host Read Chat' : '毒舌搭档念弹幕'}</button>`
+      + `<button type="button" data-act="anchorLead">🎙 ${en ? 'Solo Hype Call' : '单口热血播报'}</button>`
+      + `<button type="button" data-act="anchorCohost">🎙🎧 ${en ? 'Duo Banter Test' : '双人接梗互怼'}</button>`
       + `</div>`
       + `<div id="audConsoleStatus" class="acd-status">${esc(statusMsg || (en ? 'Ready — preferences persist across matches' : '就绪 · 每位关注者的阵营/本命兵种/整活偏好跨局持久化记忆'))}</div>`
       + `<div class="acd-subhead">${en ? 'PERSISTENT FOLLOWER PROFILES' : '已记住的关注者喜好档案（跨局持久化）'}</div>`
@@ -383,24 +383,34 @@ export function createAudienceOverlay({ onSendEvent, onAnchorSpeak, onFetchViewe
           onAnchorSpeak({
             speaker: 'lead',
             mood: 'hype',
-            tagZh: '🔥 主播实况',
-            tagEn: '🔥 LIVE ANCHOR',
-            textZh: `家人们把镜头拉近！双方装甲集群已经在中场剑拔弩张，这一波团战谁先掉链子谁就回家！`,
-            textEn: 'Zoom in folks! Both armored columns are clashing midfield — one blunder ends it all!',
+            tagZh: '🔥 单口热血',
+            tagEn: '🔥 HYPE CALL',
+            textZh: '哎哟！中路装甲集群已经正面撞上了，这波谁退谁输！',
+            textEn: 'Whoa! Armored columns slamming midfield — nobody blinks!',
             priority: 3,
-          }).then(() => setStatus(curEn ? '🎙 Lead Caster speaking!' : '🎙 热血主播已开麦播报！')).catch(() => {});
+          }).then(() => setStatus(curEn ? '🎙 Lead Caster speaking!' : '🎙 热血主播已开麦！')).catch(() => {});
           return;
         }
         if (act === 'anchorCohost' && onAnchorSpeak) {
           onAnchorSpeak({
-            speaker: 'cohost',
-            mood: 'vip',
-            tagZh: '🎧 弹幕点名',
-            tagEn: '🎧 CHAT SHOUTOUT',
-            textZh: `感谢老铁 ${user} 来到直播间！小艾已经记住你的喜好啦，扣 1 2 3 投票随时搅翻这局！`,
-            textEn: `Shoutout to @${user} in chat! Your preferences are locked in — type 1, 2 or 3 to flip the match!`,
+            tagZh: '🎙 双人接梗',
+            tagEn: '🎙 DUO BANTER',
             priority: 3,
-          }).then(() => setStatus(curEn ? '🎧 Co-Host shouted out chat!' : '🎧 毒舌小艾已点名念弹幕！')).catch(() => {});
+            lines: [
+              {
+                speaker: 'lead',
+                mood: 'hype',
+                textZh: `哇塞！老铁 ${user} 刚进场，前线就打成一锅粥了！`,
+                textEn: `Whoa! @${user} just showed up and the frontline erupted!`,
+              },
+              {
+                speaker: 'cohost',
+                mood: 'roast',
+                textZh: `可不嘛老铁！咱给 ${user} 安排到位，扣 1 2 3 随时翻盘！`,
+                textEn: `Right?! Locked in @${user}'s taste — drop a 1, 2 or 3 to flip it!`,
+              },
+            ],
+          }).then(() => setStatus(curEn ? '🎙🎧 Duo banter queued!' : '🎙🎧 双人接梗互怼已上麦！')).catch(() => {});
           return;
         }
       };

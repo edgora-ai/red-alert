@@ -1275,10 +1275,11 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
   function speakAnchor(matchId, payload = {}) {
     const room = getMatchRoom(matchId);
     if (!room) throw new Error(`Match "${matchId}" not found`);
-    const entry = emitAnchorLine(room, { ...payload, source: payload.source === 'auto' ? 'auto' : 'llm' }, makeAudienceCtx());
-    if (!entry) return { ok: false, error: 'Anchor text empty or throttled' };
+    const out = emitAnchorLine(room, { ...payload, source: payload.source === 'auto' ? 'auto' : 'llm' }, makeAudienceCtx());
+    if (!out) return { ok: false, error: 'Anchor text empty or throttled' };
     emitBundle(room, true);
-    return { ok: true, entry };
+    if (out.entries) return { ok: true, entry: out.primary, entries: out.entries, exchangeId: out.exchangeId };
+    return { ok: true, entry: out };
   }
 
   function listViewers(opts = {}) {
@@ -1454,7 +1455,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'arena_anchor_speak',
-    description: 'Speak live on the 3D broadcast desk with neural human voice TTS & camera sync! Supports alternating dual hosts (lead / cohost) or commander banter (blue / red), mood prosody (calm/hype/roast/karma/vip/epic), and optional camera focus {x, y}.',
+    description: 'Speak live on the 3D broadcast desk with neural human voice TTS & camera sync! Supports punchy single callouts (12-40 chars) OR atomic 2-beat ping-pong banter (`lines: [{speaker:"lead",...},{speaker:"cohost",...}]`) with zero overlap, mood prosody (calm/hype/roast/karma/vip/epic), and camera focus {x, y}.',
     inputSchema: {
       type: 'object',
       required: ['matchId'],
@@ -1462,8 +1463,13 @@ export const MCP_TOOLS = [
         matchId: { type: 'string' },
         speaker: { type: 'string', enum: ['lead', 'cohost', 'blue', 'red'] },
         mood: { type: 'string', enum: ['calm', 'vip', 'poll', 'roast', 'hype', 'karma', 'epic'] },
-        textZh: { type: 'string', description: 'Spoken Chinese commentary line (max 160 chars).' },
-        textEn: { type: 'string', description: 'Spoken English commentary line (max 160 chars).' },
+        textZh: { type: 'string', description: 'Short punchy Chinese commentary line (14-36 chars ideal).' },
+        textEn: { type: 'string', description: 'Short punchy English commentary line.' },
+        lines: {
+          type: 'array',
+          description: 'Optional atomic 2-beat interactive banter [{speaker:"lead",mood:"hype",textZh:"..."},{speaker:"cohost",mood:"roast",textZh:"..."}] played back-to-back with 175ms handoff.',
+          items: { type: 'object' },
+        },
         tagZh: { type: 'string' },
         tagEn: { type: 'string' },
         focus: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } } },

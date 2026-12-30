@@ -20,7 +20,8 @@ import {
 } from '../src/sim/broadcastCaster.js';
 import { createArenaManager, callMcpTool } from '../scripts/arena-core.mjs';
 import { createAgentArenaServer } from '../scripts/agent-server.mjs';
-import { createArenaTtsService, sanitizeSpeechText } from '../scripts/arena-tts.mjs';
+import { createArenaTtsService, sanitizeSpeechText, ANCHOR_PERSONAS } from '../scripts/arena-tts.mjs';
+import { Sound } from '../src/audio/audio.js';
 
 test('LS-1: Persistent Viewer Memory learns faction, favorite unit, chaos style, loyalty, streaks & grudges across reloads', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ra-viewers-'));
@@ -361,8 +362,18 @@ test('LS-5: 2v2 team-aware Win-Prob, team prediction settlement & losing-team sh
 });
 
 test('LS-6: LLM Live Anchor Studio, Neural TTS cache/API, Broadcast Brief, Auto-Voice mic yield & MCP tools', async () => {
-  // 1) Speech text sanitization & TTS cache deduplication
+  // 1) Speech text sanitization, stable voice cast & TTS cache deduplication
   assert.equal(sanitizeSpeechText('🔥 **@阿伟** 冲呀!\n\t#蓝'), '@阿伟 冲呀! 蓝');
+  assert.equal(ANCHOR_PERSONAS.lead.voiceZh, 'zh-CN-YunjianNeural');
+  assert.equal(ANCHOR_PERSONAS.cohost.voiceZh, 'zh-CN-XiaoxiaoNeural', 'Co-host must use rock-solid XiaoxiaoNeural, never unstable cartoon XiaoyiNeural');
+  const trimmed = sanitizeSpeechText('家人们快看中路！蓝军三台光棱直接融化红军主力！红军刚才还吹无敌呢，这下彻底被打肿脸啦，赶紧回家爆防空吧！', 34);
+  assert.ok(trimmed.length <= 34 && /[！。，]/.test(trimmed.slice(-1)), `Long text trims cleanly at punctuation: ${trimmed}`);
+
+  // Sound.setAnchorDucking suppresses routine military EVA voices while Anchor speaks
+  const snd = new Sound();
+  snd.setAnchorDucking(true);
+  assert.equal(snd.playVoice('unit_ready'), false, 'Routine unit voice must stay silent while Anchor is speaking');
+  snd.setAnchorDucking(false);
   let synthCalls = 0;
   const fakeMp3 = Buffer.from('ID3FAKE_NEURAL_MP3_PAYLOAD_1234567890');
   const tts = createArenaTtsService({
@@ -448,9 +459,30 @@ test('LS-6: LLM Live Anchor Studio, Neural TTS cache/API, Broadcast Brief, Auto-
     })).json();
     assert.equal(autoAttempt.ok, false, 'Auto-voice must yield the mic while live LLM Anchor is active');
 
-    // Next suggested speaker flips to cohost for natural dual-host banter!
+    // Atomic 2-beat ping-pong banter (`lines: [lead, cohost]`) synthesizes in parallel & enforces short brevity + busy timer!
+    const banter = await (await fetch(`${base}/api/arena/matches/${created.id}/anchor`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tagZh: '🔥 接梗互怼',
+        focus: { x: 48, y: 48 },
+        lines: [
+          { speaker: 'lead', mood: 'hype', textZh: '卧槽！阿伟的光棱一炮带走三台暴君！' },
+          { speaker: 'cohost', mood: 'roast', textZh: '笑死！老铁你刚才还说红军稳赢呢，脸疼不？' },
+        ],
+      }),
+    })).json();
+    assert.equal(banter.ok, true);
+    assert.equal(banter.entries.length, 2);
+    assert.ok(banter.exchangeId);
+    assert.equal(banter.entries[0].orderIndex, 0);
+    assert.equal(banter.entries[1].orderIndex, 1);
+    assert.equal(banter.entries[0].exchangeId, banter.entries[1].exchangeId);
+    assert.ok(banter.entries[1].seq > banter.entries[0].seq);
+
+    // Next brief exposes `readyForNextInSec` so LLM Anchor never talks over active playback!
     const brief2 = await (await fetch(`${base}/api/arena/matches/${created.id}/anchor`)).json();
-    assert.equal(brief2.suggestedNextSpeaker, 'cohost');
+    assert.ok(brief2.readyForNextInSec > 0, 'Brief reports remaining audio duration to prevent voice flooding');
 
     // Verify MCP tools work cleanly too
     const mgr = createArenaManager();

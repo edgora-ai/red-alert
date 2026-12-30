@@ -59,6 +59,7 @@ export class Sound {
     this.ambEventT = 2.4;
     this.ambience = null;
     this.voiceEnabled = true;
+    this.anchorDucking = false;
     this.lang = 'zh';
     this.lastVoiceAt = -Infinity;
     this.voiceCache = new Map();
@@ -313,9 +314,16 @@ export class Sound {
     return true;
   }
 
+  setAnchorDucking(active) {
+    this.anchorDucking = !!active;
+    if (this.anchorDucking) this._stopActiveVoice();
+  }
+
   playVoice(id, { urgent = false, fallbackText = null } = {}) {
     if (!this.voiceEnabled || this.settings.muted || this.settings.sfx <= 0.05) return false;
     const spec = VOICE_CLIPS[id];
+    // Never allow routine EVA/unit voices to talk over our live human Esports Anchor!
+    if (this.anchorDucking && (!urgent || (spec?.priority || 1) < 3)) return false;
     if (!spec) {
       if (fallbackText) this.speak(fallbackText, { urgent });
       return false;

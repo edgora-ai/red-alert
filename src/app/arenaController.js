@@ -114,7 +114,10 @@ export function createArenaController(app) {
         lastAutoCamPos = { x: cx, y: cy };
       }
     },
-    onVoiceStateChange: () => renderHudHeader(),
+    onVoiceStateChange: isSpeaking => {
+      app.sound?.setAnchorDucking?.(isSpeaking);
+      renderHudHeader();
+    },
   });
 
   function enqueueCommand(entry) {
@@ -517,13 +520,16 @@ export function createArenaController(app) {
     if (casterVoiceBtn) {
       casterVoiceBtn.hidden = !isSpec;
       if (isSpec) {
-        casterVoiceBtn.classList.toggle('on', anchorStudio.voiceEnabled);
-        casterVoiceBtn.textContent = anchorStudio.voiceEnabled
-          ? (en ? (anchorStudio.speaking ? '🎙 ON AIR' : '🎙 Anchor') : (anchorStudio.speaking ? '🎙 播报中' : '🎙 主播'))
-          : (en ? '🎙 Muted' : '🎙 主播关');
+        const mode = anchorStudio.hostMode;
+        casterVoiceBtn.classList.toggle('on', mode !== 'off');
+        casterVoiceBtn.textContent = mode === 'off'
+          ? (en ? '🎙 Off' : '🎙 主播关')
+          : mode === 'solo'
+            ? (en ? (anchorStudio.speaking ? '🎙 SOLO AIR' : '🎙 Solo') : (anchorStudio.speaking ? '🎙 单口播报' : '🎙 单口'))
+            : (en ? (anchorStudio.speaking ? '🎙 DUO AIR' : '🎙 Duo') : (anchorStudio.speaking ? '🎙 双人播报' : '🎙 双人'));
         casterVoiceBtn.title = en
-          ? 'Toggle Live AI Anchor Human-Voice Commentary [C]'
-          : '开关 AI 大模型主播人声解说 [C]';
+          ? 'Cycle AI Anchor Host Mode: Duo Banter -> Solo Lead -> Off [C]'
+          : '切换 AI 主播人声模式：双人接梗 -> 单口热血 -> 关闭 [C]';
       }
     }
     if (botBtn) {
@@ -1347,7 +1353,7 @@ export function createArenaController(app) {
   if (casterVoiceBtn) {
     casterVoiceBtn.onclick = () => {
       if (!active || seatSide) return;
-      anchorStudio.toggleVoice();
+      anchorStudio.cycleHostMode();
       if (anchorStudio.voiceEnabled && !isAudioRunning()) enableLiveAudio(false);
       renderHudHeader();
     };

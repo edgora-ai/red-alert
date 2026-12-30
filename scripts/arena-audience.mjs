@@ -5,7 +5,7 @@ import { TICK_RATE, UNITS } from '../src/config.js';
 import { pickPollOptions } from '../src/sim/audienceEvents.js';
 import { normalizeViewerId, formatViewerBadge } from '../src/sim/viewerMemory.js';
 import { computeLiveWinProb, buildBroadcastShowRecap, pickCommanderTaunt, describeSector } from '../src/sim/broadcastCaster.js';
-import { ANCHOR_PERSONAS } from './arena-tts.mjs';
+import { ANCHOR_PERSONAS, sanitizeSpeechText } from './arena-tts.mjs';
 
 const POLL_FIRST_TICK = 65 * TICK_RATE;
 const POLL_INTERVAL_TICKS = 90 * TICK_RATE;
@@ -39,6 +39,7 @@ export function createRoomAudienceState(room) {
     activeAnchorLine: null, // currently airing anchor line on Broadcast Desk
     lastLlmAnchorAt: 0,     // wall ms of last external LLM Anchor call (yields auto-voice for 32s)
     lastAutoAnchorAt: 0,    // wall ms of last built-in auto-voice line
+    anchorBusyUntilMs: 0,   // estimated wall ms when queued spoken anchor clips finish airing
     autoSpeakerToggle: 0,
     seenCombatEvents: new WeakSet(),
     settled: false,
@@ -60,106 +61,142 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
   const nowMs = Date.now();
 
   if (source === 'auto') {
-    // Yield the mic whenever a live LLM Anchor spoke within the last 32s (except final victory priority 4)
     if (priority < 4 && (nowMs - (aud.lastLlmAnchorAt || 0)) < 32000) return null;
-    const minGap = priority >= 3 ? 2800 : 5800;
+    if (priority < 4 && nowMs < (aud.anchorBusyUntilMs || 0) - 400) return null;
+    const minGap = priority >= 3 ? 3800 : 6500;
     if ((nowMs - (aud.lastAutoAnchorAt || 0)) < minGap) return null;
     aud.lastAutoAnchorAt = nowMs;
   } else {
     aud.lastLlmAnchorAt = nowMs;
   }
 
-  let speaker = String(payload.speaker || '').trim().toLowerCase();
-  if (!VALID_SPEAKERS.has(speaker)) {
-    speaker = (aud.autoSpeakerToggle++ % 2 === 0) ? 'lead' : 'cohost';
-  }
-  const persona = ANCHOR_PERSONAS[speaker] || ANCHOR_PERSONAS.lead;
-  const mood = VALID_MOODS.has(String(payload.mood || '').toLowerCase())
-    ? String(payload.mood).toLowerCase()
-    : (priority >= 3 ? 'hype' : 'calm');
-
-  const textZh = String(payload.textZh || payload.zh || payload.text || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 160);
-  const textEn = String(payload.textEn || payload.en || (!textZh ? payload.text || '' : '')).replace(/[\r\n]+/g, ' ').trim().slice(0, 160);
-  if (!textZh && !textEn) return null;
+  // Support BOTH atomic 2-beat ping-pong banter (`lines: [{ speaker, mood, textZh }, ...]`) AND single punchy line!
+  const rawBeats = Array.isArray(payload.lines) && payload.lines.length
+    ? payload.lines.slice(0, 2)
+    : [payload];
+  const isExchange = rawBeats.length > 1;
+  const exchangeId = isExchange ? `ex-${room.id}-${aud.seq + 1}` : null;
+  const maxChars = isExchange ? 36 : 46;
 
   const fx = Number.isFinite(Number(payload.focus?.x ?? payload.x)) ? Math.round(Number(payload.focus?.x ?? payload.x) * 10) / 10 : undefined;
   const fy = Number.isFinite(Number(payload.focus?.y ?? payload.y)) ? Math.round(Number(payload.focus?.y ?? payload.y) * 10) / 10 : undefined;
-  const holdSec = Math.max(6.0, Math.min(13.0, ((textZh || textEn).length * 0.21) + 3.2));
 
-  const entry = {
-    id: `anc-${room.id}-${++aud.seq}`,
-    seq: aud.seq,
-    tick: w.tickCount,
-    timeSec: Math.round((w.tickCount / TICK_RATE) * 10) / 10,
-    speaker: persona.id,
-    personaZh: persona.nameZh,
-    personaEn: persona.nameEn,
-    roleZh: persona.roleZh,
-    roleEn: persona.roleEn,
-    accent: persona.accent,
-    icon: persona.icon,
-    mood,
-    tagZh: String(payload.tagZh || (source === 'llm' ? '🎙 AI主播实况' : '🎙 现场解说')).trim().slice(0, 20),
-    tagEn: String(payload.tagEn || (source === 'llm' ? '🎙 LIVE ANCHOR' : '🎙 LIVE CAST')).trim().slice(0, 24),
-    textZh: textZh || textEn,
-    textEn: textEn || textZh,
-    priority,
-    slowMo: !!payload.slowMo,
-    source,
-    ...(fx !== undefined && fy !== undefined ? { x: fx, y: fy } : {}),
-    clipId: null,
-    clipUrl: null,
-    clipReady: false,
-    engine: null,
-    createdAt: nowMs,
-    expiresAtTick: w.tickCount + Math.round(holdSec * TICK_RATE),
-  };
+  const entries = [];
+  for (let i = 0; i < rawBeats.length; i++) {
+    const beat = rawBeats[i] || {};
+    let speaker = String(beat.speaker || (i === 0 ? payload.speaker : '') || '').trim().toLowerCase();
+    if (!VALID_SPEAKERS.has(speaker)) {
+      speaker = i === 0 ? 'lead' : 'cohost';
+    }
+    const persona = ANCHOR_PERSONAS[speaker] || ANCHOR_PERSONAS.lead;
+    const mood = VALID_MOODS.has(String(beat.mood || payload.mood || '').toLowerCase())
+      ? String(beat.mood || payload.mood).toLowerCase()
+      : (priority >= 3 ? 'hype' : 'calm');
 
-  aud.anchorFeed.push(entry);
-  if (aud.anchorFeed.length > 12) aud.anchorFeed.splice(0, aud.anchorFeed.length - 12);
-  aud.activeAnchorLine = entry;
+    const rawZh = String(beat.textZh || beat.zh || beat.text || '').replace(/[\r\n]+/g, ' ').trim();
+    const rawEn = String(beat.textEn || beat.en || (!rawZh ? beat.text || '' : '')).replace(/[\r\n]+/g, ' ').trim();
+    const textZh = sanitizeSpeechText(rawZh, maxChars);
+    const textEn = sanitizeSpeechText(rawEn, 96);
+    if (!textZh && !textEn) continue;
+
+    const estSpeakSec = Math.max(2.1, Math.min(6.0, ((textZh || textEn).length * 0.17) + 0.7));
+    const holdSec = Math.max(4.8, estSpeakSec + 2.4);
+
+    const entry = {
+      id: `anc-${room.id}-${++aud.seq}`,
+      seq: aud.seq,
+      tick: w.tickCount,
+      timeSec: Math.round((w.tickCount / TICK_RATE) * 10) / 10,
+      speaker: persona.id,
+      personaZh: persona.nameZh,
+      personaEn: persona.nameEn,
+      roleZh: persona.roleZh,
+      roleEn: persona.roleEn,
+      accent: persona.accent,
+      icon: persona.icon,
+      mood,
+      tagZh: String(beat.tagZh || payload.tagZh || (isExchange ? '🎙 双人接梗' : source === 'llm' ? '🎙 AI主播实况' : '🎙 现场解说')).trim().slice(0, 20),
+      tagEn: String(beat.tagEn || payload.tagEn || (isExchange ? '🎙 DUO BANTER' : source === 'llm' ? '🎙 LIVE ANCHOR' : '🎙 LIVE CAST')).trim().slice(0, 24),
+      textZh: textZh || textEn,
+      textEn: textEn || textZh,
+      priority,
+      slowMo: i === 0 && !!payload.slowMo,
+      source,
+      exchangeId,
+      orderIndex: i,
+      estSpeakSec,
+      ...(fx !== undefined && fy !== undefined ? { x: fx, y: fy } : {}),
+      clipId: null,
+      clipUrl: null,
+      clipReady: false,
+      engine: null,
+      createdAt: nowMs,
+      expiresAtTick: w.tickCount + Math.round((holdSec + i * 3.5) * TICK_RATE),
+    };
+    entries.push(entry);
+    aud.anchorFeed.push(entry);
+    if (aud.anchorFeed.length > 14) aud.anchorFeed.splice(0, aud.anchorFeed.length - 14);
+  }
+
+  if (!entries.length) return null;
+  aud.activeAnchorLine = entries[0];
+
+  const totalSpeakSec = entries.reduce((sum, e) => sum + (e.estSpeakSec || 2.8), 0) + (entries.length > 1 ? 0.35 : 0);
+  aud.anchorBusyUntilMs = Math.max(nowMs, aud.anchorBusyUntilMs || 0) + Math.round(totalSpeakSec * 1000);
 
   if (source === 'llm' && recordThought) {
-    recordThought(room, speaker === 'red' ? 'enemy' : 'player', entry.textEn, {
+    const first = entries[0];
+    recordThought(room, first.speaker === 'red' ? 'enemy' : 'player', entries.map(e => e.textEn).join(' / '), {
       kind: 'event',
       caster: true,
       anchor: true,
-      tag: entry.tagEn,
-      tagZh: entry.tagZh,
-      thoughtZh: entry.textZh,
+      tag: first.tagEn,
+      tagZh: first.tagZh,
+      thoughtZh: entries.map(e => `${e.speaker === 'cohost' ? '小艾' : '老铁'}：${e.textZh}`).join(' → '),
       priority,
-      holdSec,
-      slowMo: entry.slowMo,
+      holdSec: Math.max(5.5, totalSpeakSec + 1.5),
+      slowMo: first.slowMo,
       ...(fx !== undefined && fy !== undefined ? { x: fx, y: fy } : {}),
     });
   }
 
-  // Kick off async non-blocking neural TTS synthesis; pushes `anchor_voice` WS packet as soon as MP3 is ready!
+  // Synthesize all beats of the exchange in parallel, then dispatch strictly in order (0 -> 1) so banter snaps cleanly!
   if (ttsService && payload.tts !== false) {
-    const speechText = payload.lang === 'en' ? (entry.textEn || entry.textZh) : (entry.textZh || entry.textEn);
-    const speechLang = payload.lang === 'en' || (!/[\u4e00-\u9fff]/.test(speechText)) ? 'en' : 'zh';
-    ttsService.synthesize({ text: speechText, speaker: persona.id, mood, lang: speechLang })
-      .then(res => {
-        if (res?.clipId) {
-          entry.clipId = res.clipId;
-          entry.clipUrl = `/api/arena/tts/${res.clipId}`;
-          entry.engine = res.engine || 'tts';
-        } else {
+    Promise.all(entries.map(entry => {
+      const speechText = payload.lang === 'en' ? (entry.textEn || entry.textZh) : (entry.textZh || entry.textEn);
+      const speechLang = payload.lang === 'en' || (!/[\u4e00-\u9fff]/.test(speechText)) ? 'en' : 'zh';
+      return ttsService.synthesize({ text: speechText, speaker: entry.speaker, mood: entry.mood, lang: speechLang })
+        .then(res => {
+          if (res?.clipId) {
+            entry.clipId = res.clipId;
+            entry.clipUrl = `/api/arena/tts/${res.clipId}`;
+            entry.engine = res.engine || 'tts';
+            if (Number.isFinite(res.durationSec)) entry.estSpeakSec = res.durationSec;
+          } else {
+            entry.engine = 'browser';
+          }
+          entry.clipReady = true;
+          return entry;
+        })
+        .catch(() => {
+          entry.clipReady = true;
           entry.engine = 'browser';
-        }
-        entry.clipReady = true;
-        onAnchorVoice?.(room, entry);
-      })
-      .catch(() => {
-        entry.clipReady = true;
-        entry.engine = 'browser';
-        onAnchorVoice?.(room, entry);
-      });
+          return entry;
+        });
+    })).then(readyEntries => {
+      for (const e of readyEntries) {
+        aud.activeAnchorLine = e;
+        onAnchorVoice?.(room, e);
+      }
+    });
   } else {
-    onAnchorVoice?.(room, entry);
+    for (const e of entries) {
+      e.clipReady = true;
+      onAnchorVoice?.(room, e);
+    }
   }
 
-  return entry;
+  return isExchange ? { primary: entries[0], entries, exchangeId } : entries[0];
 }
 
 export function buildBroadcastBrief(room, viewerStore) {
@@ -289,6 +326,7 @@ export function buildBroadcastBrief(room, viewerStore) {
     },
     recentAnchorLines,
     suggestedNextSpeaker,
+    readyForNextInSec: Math.max(0, Math.round(((aud.anchorBusyUntilMs || 0) - Date.now()) / 100) / 10),
     personas: {
       lead: `${ANCHOR_PERSONAS.lead.nameZh}（${ANCHOR_PERSONAS.lead.roleZh}）`,
       cohost: `${ANCHOR_PERSONAS.cohost.nameZh}（${ANCHOR_PERSONAS.cohost.roleZh}）`,
