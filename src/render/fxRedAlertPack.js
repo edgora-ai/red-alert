@@ -209,7 +209,7 @@ export const RED_ALERT_FX_HANDLERS = {
         });
       }
       ren.spawnScorch(f.x, f.y, 1.05, true);
-      ren.addShake(0.38);
+      ren.addShake(0.38, f.x, f.y);
       if (tileSeen(w, f.x, f.y)) {
         ren.floatText?.spawnKind('mineBlast', f.x, gy + 1.32, f.y, null, { force: true });
       }
@@ -244,7 +244,7 @@ export const RED_ALERT_FX_HANDLERS = {
       }
       ren.spawnScorch(f.x, f.y, 1.45, true);
       triggerBoomLight(ren, f.x, gy + 2.1, f.y, { color: 0xff6b18, intensity: f.chain ? 46 : 36, distance: 24, ttl: 0.52 });
-      ren.addShake(f.chain ? 0.68 : 0.48);
+      ren.addShake(f.chain ? 0.68 : 0.48, f.x, f.y);
       ren.triggerShockwaveAt(f.x, gy + 0.65, f.y, f.chain ? 1.15 : 0.90, f.chain ? 0.048 : 0.034);
       ren.scenic?.notifyExplosion?.(f.x, f.y, r);
       if (tileSeen(w, f.x, f.y)) {
@@ -452,7 +452,7 @@ export const RED_ALERT_FX_HANDLERS = {
           col0: 0xfff4c2, col1: 0xff3b18, alpha: 1, grav: -9.8, bounce: true,
         });
       }
-      ren.addShake(0.16);
+      ren.addShake(0.16, f.x, f.y);
     },
   },
 
@@ -472,7 +472,7 @@ export const RED_ALERT_FX_HANDLERS = {
       if (tileSeen(w, f.x, f.y)) {
         ren.particles.ring(f.x, f.y, 0.25, 2.6, 0x4ef4ff, 0.42);
         ren.floatText?.spawnKind('bossInterrupt', f.x, fGy + 1.65, f.y, null, { force: true });
-        ren.addShake(0.24);
+        ren.addShake(0.24, f.x, f.y);
       }
     },
   },
@@ -483,7 +483,7 @@ export const RED_ALERT_FX_HANDLERS = {
       if (tileSeen(w, f.x, f.y)) {
         ren.particles.ring(f.x, f.y, 0.35, 3.6, 0xff4234, 0.52);
         ren.floatText?.spawnKind('bossPhase', f.x, fGy + 1.8, f.y, null, { force: true });
-        ren.addShake(0.32);
+        ren.addShake(0.32, f.x, f.y);
       }
     },
   },
@@ -520,7 +520,7 @@ export const RED_ALERT_FX_HANDLERS = {
           life: 0.45, size: 0.16, sizeEnd: 0.44, col0: 0x8b6c4a, col1: 0x2a241d, alpha: 0.52,
         });
       }
-      ren.addShake(0.14);
+      ren.addShake(0.14, f.x, f.y);
     },
   },
 
@@ -548,7 +548,7 @@ export const RED_ALERT_FX_HANDLERS = {
       g.position.set(f.x, 0, f.y);
       f._mesh = g; f._shards = shards;
       ren.scene.add(g);
-      ren.addShake(0.68);
+      ren.addShake(0.68, f.x, f.y);
     },
     update(ren, f, { alpha: a }) {
       if (!f._shards) return;
@@ -618,7 +618,7 @@ export const RED_ALERT_FX_HANDLERS = {
         distance: 12 + f.r * 5,
         ttl: 0.34,
       });
-      ren.addShake(f.shake ?? Math.min(0.55, f.r * (f.nuke ? 0.5 : 0.3)));
+      ren.addShake(f.shake ?? Math.min(0.55, f.r * (f.nuke ? 0.5 : 0.3)), f.x, f.y);
       if ((f.r || 0) >= 1.8 || f.nuke) {
         ren.triggerShockwaveAt(f.x, Math.max(0.5, alt), f.y, Math.min(1.05, (f.r || 1.8) * 0.36), f.nuke ? 0.05 : 0.026);
       }

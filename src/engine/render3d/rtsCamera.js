@@ -10,7 +10,7 @@ export class RtsCameraController {
     elevRatio = 0.80,
     damping = 18,
     focusDamping = 4.8,
-    shakeDecay = 1.7,
+    shakeDecay = 2.45,
     punchDecay = 5.4,
     punchLinearDecay = 0.35,
     punchFovDelta = 2.4,

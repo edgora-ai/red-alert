@@ -195,7 +195,7 @@ export function syncFx(ren) {
         if ((sb.delay -= dt) <= 0) {
           ren.particles?.explosion?.(sb.x, sb.y, sb.r, false);
           ren.debris?.burst(sb.x, 0.45, sb.y, 4, 0.9, true);
-          ren.addShake(0.18);
+          ren.addShake(0.18, sb.x, sb.y);
           ren.secondaryBooms.splice(i, 1);
         }
       }

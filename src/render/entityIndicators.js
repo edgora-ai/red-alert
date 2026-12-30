@@ -667,7 +667,8 @@ export function syncEntityIronCurtain(renderer, rec, e, dt, gy, ud) {
     if (rec.ironShell) rec.ironShell.visible = false;
     if (e.flash > 0) {
       const hit = Math.min(1, e.flash / 4);
-      renderer.flashEntity(rec, hit * (ud.airframe ? 0.14 : 0.18), rec.paint);
+      // P0-A: 二次方锐衰减瞬间动能闪白（0.56 峰度兼顾清晰打击感与炮塔细节，避免 Bloom 过曝白块）
+      renderer.flashEntity(rec, hit * hit * (ud.airframe ? 0.44 : 0.56), rec.paint);
     } else if (rec.flashed) {
       renderer.flashEntity(rec, 0);
     }

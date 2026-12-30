@@ -315,7 +315,8 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
       rec.chev.position.y = rec.topY + (ud.airframe ? 1.9 : w.rift ? 0.73 : 0.52);
       rec.chev.visible = true;
     }
-    if (e.level >= 2 || ['titan', 'apoc', 'kirov', 'carrier'].includes(e.type)) {
+    const hideFarVetHalo = (renderer.cam?.dist ?? 22) >= 34 && !sel && renderer.game?.hoverId !== e.id && !e.isBoss;
+    if ((e.level >= 2 || ['titan', 'apoc', 'kirov', 'carrier'].includes(e.type)) && !hideFarVetHalo) {
       if (!rec.vetRing) {
         const haloTex = getEliteHaloTexture();
         const isAce = e.level >= 2;
@@ -324,7 +325,7 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
           haloTex ? new THREE.PlaneGeometry(sz, sz) : new THREE.RingGeometry(rec.r * 0.92, rec.r * 1.05, 32),
           new THREE.MeshBasicMaterial({
             ...(haloTex ? { map: haloTex } : {}),
-            color: isAce ? 0xffdf6b : 0xffbe52, side: THREE.DoubleSide, transparent: true, opacity: isAce ? 0.82 : 0.56,
+            color: isAce ? 0xffdf6b : 0xffbe52, side: THREE.DoubleSide, transparent: true, opacity: isAce ? 0.72 : 0.48,
             blending: THREE.AdditiveBlending, depthWrite: false,
           }),
         );
@@ -346,6 +347,8 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
           life: 0.45, size: 0.13, sizeEnd: 0.02, col0: 0xffffff, col1: 0xffd24a, alpha: 0.92,
         });
       }
+    } else if (rec.vetRing) {
+      rec.vetRing.visible = false;
     }
   } else {
     if (rec.chev) rec.chev.visible = false;
@@ -368,19 +371,20 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
     const allyVis = hasFullVision(w) || w.allied(w.localSide, e.side);
     const ambushReady = e.kind === 'unit' && allyVis && (e.ambushBoost || 0) > 0;
     const docOverclock = e.kind === 'unit' && allyVis && !ambushReady && (e.overclock || 0) > 0 && ((w.doctrineActive?.[e.side] || 0) > 0);
+    const maxBadgeChips = (sel || e.isBoss || e.kind === 'building') ? 3 : 2;
     const statusSig = (stunSec > 0 || ironSec > 0 || ambushReady || docOverclock || isPhase2 || shredN > 0 || isSup || inCover || carryTour > 0 || scrapLv > 0 || overChg || bldPoweredOff || bldOnHold || bunkerGarCount > 0 || transUsedCount > 0 || holdFireChip || wanted)
-      ? `${stunSec}|${ironSec}|${ambushReady ? 1 : 0}|${docOverclock ? 1 : 0}|${isPhase2 ? 1 : 0}|${shredN}|${isSup ? 1 : 0}|${inCover ? 1 : 0}|${carryTour}|${scrapLv}|${overChg ? 1 : 0}|${bldPoweredOff ? 1 : 0}|${bldOnHold ? 1 : 0}|${bunkerGarCount}:${e.side}|${transUsedCount}|${holdFireChip ? 1 : 0}|${wanted ? 1 : 0}|${getLang()}`
+      ? `${maxBadgeChips}|${stunSec}|${ironSec}|${ambushReady ? 1 : 0}|${docOverclock ? 1 : 0}|${isPhase2 ? 1 : 0}|${shredN}|${isSup ? 1 : 0}|${inCover ? 1 : 0}|${carryTour}|${scrapLv}|${overChg ? 1 : 0}|${bldPoweredOff ? 1 : 0}|${bldOnHold ? 1 : 0}|${bunkerGarCount}:${e.side}|${transUsedCount}|${holdFireChip ? 1 : 0}|${wanted ? 1 : 0}|${getLang()}`
       : '';
     if (statusSig && typeof document !== 'undefined') {
       if (!rec.statusBadge) {
-        // V201: 固定 512×34 画布杜绝 WebGL2 texStorage2D 缩宽时右侧残影重影，且完整容纳 5–6 枚多状态微章不裁切
+        // V201 + P0-A: 保留 512×34 高清固定画布杜绝 WebGL2 texStorage2D 残影，但收紧 3D 尺寸并上限 2–3 枚微章（+N 折叠），彻底告别 30v30 巨幅广告牌糊屏
         const STATUS_CV_W = 512;
         const cv = document.createElement('canvas');
         cv.width = STATUS_CV_W; cv.height = 34;
         const tex = new THREE.CanvasTexture(cv);
         tex.colorSpace = THREE.SRGBColorSpace;
         const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, fog: false }));
-        sp.scale.set((STATUS_CV_W / 248) * 2.18, 0.305, 1);
+        sp.scale.set(2.95, 0.255, 1);
         sp.renderOrder = 22;
         rec.statusBadge = sp;
         rec.statusCv = cv;
@@ -390,13 +394,16 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
       if (rec.lastStatusSig !== statusSig) {
         rec.lastStatusSig = statusSig;
         const en = getLang() === 'en';
-        const chips = computeEntityStatusChips(w, e, en);
+        const allChips = computeEntityStatusChips(w, e, en);
+        const chips = allChips.length > maxBadgeChips
+          ? [...allChips.slice(0, maxBadgeChips), { text: `+${allChips.length - maxBadgeChips}`, bg: 'rgba(14,24,36,0.90)', bd: '#89b4cf', fg: '#e2f4ff' }]
+          : allChips;
         const cvW = rec.statusCv.width;
         const c = rec.statusCv.getContext('2d');
         c.setTransform?.(1, 0, 0, 1, 0, 0);
         c.clearRect(0, 0, cvW, 34);
-        c.font = '800 17px "PingFang SC", "SF Pro Display", system-ui, sans-serif';
-        const widths = chips.map(ch => Math.max(46, Math.ceil(c.measureText?.(ch.text)?.width ?? ch.text.length * 10) + 14));
+        c.font = '800 18px "PingFang SC", "SF Pro Display", system-ui, sans-serif';
+        const widths = chips.map(ch => Math.max(44, Math.ceil(c.measureText?.(ch.text)?.width ?? ch.text.length * 10) + 14));
         const totalW = widths.reduce((s, v) => s + v, 0) + Math.max(0, chips.length - 1) * 5;
         const maxDrawW = cvW - 8;
         const needFit = totalW > maxDrawW && totalW > 0;

@@ -546,7 +546,8 @@ export function flashEntity(ren, rec, intensity, side) {
       m.userData._emiI = m.material.emissiveIntensity ?? 1;
     }
     if (intensity > 0) {
-      m.material.emissive.setHex(side === 'iron' ? 0x7c0e22 : side === 'enemy' ? 0x9e3e24 : 0x2d6496);
+      // P0-A: 清脆动能受击金属高光（白天团战清晰可见但不破坏装甲轮廓细节，归零后立即回 GPU 合批）
+      m.material.emissive.setHex(side === 'iron' ? 0xff4264 : side === 'enemy' ? 0xffb478 : 0xa8d8ff);
       m.material.emissiveIntensity = intensity;
     } else {
       m.material.emissive.setHex(m.userData._emi);
