@@ -85,7 +85,7 @@ export class ArenaClient {
     });
   }
 
-  subscribeMatch(matchId, { side = null, claimHuman = false, name = 'Human Commander', onSync, onBundle, onError, onClose, onRtt } = {}) {
+  subscribeMatch(matchId, { side = null, claimHuman = false, name = 'Human Commander', onSync, onBundle, onAnchorVoice, onError, onClose, onRtt } = {}) {
     this.disconnectWs();
     if (typeof WebSocket === 'undefined') {
       const en = this.handlers.isEn ? this.handlers.isEn() : true;
@@ -130,6 +130,10 @@ export class ArenaClient {
         onBundle?.(msg);
         return;
       }
+      if (msg.type === 'anchor_voice') {
+        onAnchorVoice?.(msg);
+        return;
+      }
       if (msg.type === 'arena_error') {
         onError?.(msg.message || 'Arena error');
       }
@@ -161,6 +165,13 @@ export class ArenaClient {
 
   sendAudienceEvent(matchId, payload) {
     return this.request(`/api/arena/matches/${encodeURIComponent(matchId)}/audience`, {
+      method: 'POST',
+      body: payload,
+    });
+  }
+
+  speakAnchor(matchId, payload) {
+    return this.request(`/api/arena/matches/${encodeURIComponent(matchId)}/anchor`, {
       method: 'POST',
       body: payload,
     });

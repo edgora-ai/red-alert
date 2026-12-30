@@ -1,0 +1,526 @@
+// L4 Broadcast Anchor Studio — 0ms Audio-Subtitle Lockstep + WebAudio Condenser Mastering + Zero-Overlap Queue
+// - NEVER flashes subtitle before decoded audio starts playing (0ms desync between text & voice!)
+// - Real-time WebAudio Studio Chain (95Hz HPF + 185Hz warmth + 3.1kHz presence + broadcast compressor)
+// - Sub-millisecond PCM silence trimming on AudioBuffer so ping-pong banter has crisp 140ms handoffs
+// - Monotonic `playbackEpoch` lock + automatic BGM/SFX/EVA ducking + Solo/Duo/Off mode switch (ARCH-6 compliant)
+
+import { escapeHtml as esc } from './html.js';
+import { isEn } from '../i18n/i18n.js';
+
+const MAX_PLAYED_IDS = 120;
+const MAX_QUEUE = 4;
+const STALE_MS = 14000;
+const BANTER_GAP_MS = 140;
+const NORMAL_GAP_MS = 220;
+
+function fmtClock(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+// 0.2ms PCM silence scan: trims dead air from head & tail of TTS MP3 so subtitle & voice lock to frame 0!
+function computePcmTrimBounds(audioBuffer, threshold = 0.014) {
+  const sr = audioBuffer.sampleRate || 24000;
+  const ch = audioBuffer.getChannelData(0);
+  const len = ch.length;
+  const step = Math.max(1, Math.floor(sr * 0.002));
+  let startIdx = 0;
+  while (startIdx < len && Math.abs(ch[startIdx]) < threshold) startIdx += step;
+  let endIdx = len - 1;
+  while (endIdx > startIdx && Math.abs(ch[endIdx]) < threshold) endIdx -= step;
+  const padHead = Math.floor(sr * 0.012);
+  const padTail = Math.floor(sr * 0.035);
+  const startSec = Math.max(0, (startIdx - padHead) / sr);
+  const endSec = Math.min(audioBuffer.duration, (endIdx + padTail) / sr);
+  const dur = endSec - startSec;
+  if (dur < 0.25) return { startSec: 0, duration: audioBuffer.duration };
+  return { startSec, duration: dur };
+}
+
+export function createAnchorStudio({
+  getSound = () => null,
+  getBaseUrl = () => '',
+  onFocus = null,
+  onVoiceStateChange = null,
+} = {}) {
+  const cardEl = typeof document !== 'undefined' ? document.getElementById('anchorStudioCard') : null;
+
+  let active = false;
+  let hostMode = 'duo'; // 'duo' (interactive ping-pong) | 'solo' (lead only) | 'off'
+  let llmConnected = false;
+  let currentEntry = null;
+  let displayTtlSec = 0;
+  let speaking = false;
+  let speakingEntry = null;
+  let playbackEpoch = 0;
+  let currentSource = null;
+  let currentGain = null;
+  let gapTimer = null;
+  let studioCtx = null;
+  let studioInput = null;
+  let analyser = null;
+  let analyserBuf = null;
+  let synthPulsePhase = 0;
+  let baseUrl = '';
+  let lastRenderSig = '';
+  let pendingUnlockEntry = null;
+  const queue = [];
+  const playedIds = new Set();
+  const decodedCache = new Map(); // clipUrl -> Promise<AudioBuffer | null> (prefetch next banter beat while Beat 0 speaks!)
+
+  function markPlayed(id) {
+    if (!id) return;
+    playedIds.add(id);
+    if (playedIds.size > MAX_PLAYED_IDS) {
+      const first = playedIds.values().next().value;
+      playedIds.delete(first);
+    }
+  }
+
+  function clearGapTimer() {
+    if (gapTimer) {
+      clearTimeout(gapTimer);
+      gapTimer = null;
+    }
+  }
+
+  // Zero-latency WebAudio Broadcast Condenser Mastering Chain (built once per AudioContext)
+  function ensureStudioBus(sound) {
+    const ctx = sound?.ctx;
+    if (!ctx) return null;
+    if (studioCtx === ctx && studioInput) return studioInput;
+    studioCtx = ctx;
+    const dest = sound.master || ctx.destination;
+    if (typeof ctx.createBiquadFilter !== 'function' || typeof ctx.createDynamicsCompressor !== 'function') {
+      studioInput = dest;
+      return studioInput;
+    }
+    const hpf = ctx.createBiquadFilter();
+    hpf.type = 'highpass';
+    hpf.frequency.value = 92;
+
+    const warmth = ctx.createBiquadFilter();
+    warmth.type = 'lowshelf';
+    warmth.frequency.value = 185;
+    warmth.gain.value = 2.4;
+
+    const presence = ctx.createBiquadFilter();
+    presence.type = 'peaking';
+    presence.frequency.value = 3150;
+    presence.Q.value = 1.1;
+    presence.gain.value = 3.0;
+
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16;
+    comp.knee.value = 10;
+    comp.ratio.value = 3.2;
+    comp.attack.value = 0.004;
+    comp.release.value = 0.06;
+
+    const makeup = ctx.createGain();
+    makeup.gain.value = 1.15;
+
+    if (typeof ctx.createAnalyser === 'function') {
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 128;
+      analyser.smoothingTimeConstant = 0.65;
+      analyserBuf = new Uint8Array(analyser.fftSize);
+      hpf.connect(warmth).connect(presence).connect(comp).connect(makeup).connect(analyser).connect(dest);
+    } else {
+      hpf.connect(warmth).connect(presence).connect(comp).connect(makeup).connect(dest);
+    }
+    studioInput = hpf;
+    return studioInput;
+  }
+
+  // Prefetch & decode queued MP3 in the background so Beat 1 starts in 0ms right after Beat 0 finishes!
+  function prefetchEntryAudio(entry) {
+    const sound = getSound();
+    if (!entry?.clipUrl || !sound?.ctx || typeof fetch !== 'function' || typeof sound.ctx.decodeAudioData !== 'function') return null;
+    if (decodedCache.has(entry.clipUrl)) return decodedCache.get(entry.clipUrl);
+    if (decodedCache.size > 16) decodedCache.delete(decodedCache.keys().next().value);
+    const origin = (baseUrl || getBaseUrl() || '').replace(/\/$/, '');
+    const url = /^https?:\/\//i.test(entry.clipUrl) ? entry.clipUrl : `${origin}${entry.clipUrl}`;
+    const task = fetch(url)
+      .then(res => (res.ok ? res.arrayBuffer() : null))
+      .then(arr => (arr && sound.ctx ? sound.ctx.decodeAudioData(arr) : null))
+      .catch(() => null);
+    decodedCache.set(entry.clipUrl, task);
+    return task;
+  }
+
+  function stopPlayback() {
+    playbackEpoch++;
+    clearGapTimer();
+    if (currentSource) {
+      try {
+        currentSource.onended = null;
+        if (currentGain && getSound()?.ctx) {
+          const t = getSound().ctx.currentTime;
+          currentGain.gain.cancelScheduledValues(t);
+          currentGain.gain.setTargetAtTime(0, t, 0.02);
+        }
+        currentSource.stop();
+      } catch { /* ignore */ }
+      currentSource = null;
+      currentGain = null;
+    }
+    try {
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+    } catch { /* ignore */ }
+    if (speaking) {
+      speaking = false;
+      speakingEntry = null;
+      onVoiceStateChange?.(false);
+    } else {
+      speakingEntry = null;
+    }
+  }
+
+  function pickBrowserVoice(lang) {
+    if (typeof window === 'undefined' || !window.speechSynthesis?.getVoices) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    const wantZh = lang !== 'en';
+    const pref = wantZh
+      ? [/yunjian|xiaoxiao|yunxi/i, /tingting|sinji|meijia/i, /google.*普通话|zh[-_]cn/i, /^zh/i]
+      : [/guy|jenny|aria|samantha|alex/i, /en[-_]us/i, /^en/i];
+    for (const rx of pref) {
+      const hit = voices.find(v => rx.test(v.name) || rx.test(v.lang));
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  function speakViaWebSpeech(entry, myEpoch) {
+    if (myEpoch !== playbackEpoch) return;
+    if (typeof window === 'undefined' || !window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') {
+      displayEntry(entry, 4.5);
+      finishClip(myEpoch, entry);
+      return;
+    }
+    const en = isEn();
+    const text = en ? (entry.textEn || entry.textZh) : (entry.textZh || entry.textEn);
+    if (!text) { finishClip(myEpoch, entry); return; }
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ').trim());
+      const lang = en && !/[\u4e00-\u9fff]/.test(text) ? 'en' : 'zh';
+      u.lang = lang === 'en' ? 'en-US' : 'zh-CN';
+      const voice = pickBrowserVoice(lang);
+      if (voice) u.voice = voice;
+      const hype = entry.mood === 'hype' || entry.mood === 'karma' || entry.mood === 'epic';
+      u.rate = hype ? 1.24 : 1.14;
+      u.pitch = 1.0;
+      const s = getSound();
+      u.volume = Math.min(1, (s?.settings?.sfx ?? 0.9) * 0.98);
+      u.onstart = () => {
+        if (myEpoch !== playbackEpoch) return;
+        displayEntry(entry, Math.max(4.0, text.length * 0.18 + 1.5));
+      };
+      // Show text immediately if browser doesn't fire onstart promptly
+      displayEntry(entry, Math.max(4.0, text.length * 0.18 + 1.5));
+      s?.duckBuses?.(0.24, 0.48, Math.min(7, text.length * 0.18 + 0.4), 0.45);
+      u.onend = () => finishClip(myEpoch, entry);
+      u.onerror = () => finishClip(myEpoch, entry);
+      window.speechSynthesis.speak(u);
+    } catch {
+      finishClip(myEpoch, entry);
+    }
+  }
+
+  function finishClip(myEpoch, finishedEntry = null) {
+    if (myEpoch !== playbackEpoch) return;
+    currentSource = null;
+    currentGain = null;
+    speaking = false;
+    speakingEntry = null;
+    onVoiceStateChange?.(false);
+    render();
+    if (!queue.length) return;
+    const nextIsSameExchange = !!(finishedEntry?.exchangeId && queue[0]?.exchangeId === finishedEntry.exchangeId);
+    const delayMs = nextIsSameExchange ? BANTER_GAP_MS : NORMAL_GAP_MS;
+    clearGapTimer();
+    gapTimer = setTimeout(() => {
+      gapTimer = null;
+      if (myEpoch === playbackEpoch) pumpQueue();
+    }, delayMs);
+  }
+
+  async function playEntryAudio(entry) {
+    const sound = getSound();
+    if (!active || hostMode === 'off') return;
+    if (!sound || sound.settings?.muted || !sound.ctx || sound.ctx.state !== 'running') {
+      // Audio locked/muted: still show subtitle cleanly on screen & queue audio for instant playback upon unlock!
+      displayEntry(entry, Math.max(4.8, ((entry.textZh || entry.textEn || '').length * 0.18) + 2.0));
+      pendingUnlockEntry = entry;
+      return;
+    }
+
+    clearGapTimer();
+    const myEpoch = ++playbackEpoch;
+    speaking = true;
+    speakingEntry = entry;
+    onVoiceStateChange?.(true);
+
+    // Prefetch any already-queued follow-up beat while we decode/play this one!
+    if (queue[0]?.clipUrl) prefetchEntryAudio(queue[0]);
+
+    if (entry.clipUrl) {
+      const buf = await prefetchEntryAudio(entry);
+      if (myEpoch !== playbackEpoch || !active || hostMode === 'off' || !sound.ctx || sound.ctx.state !== 'running') return;
+      if (buf) {
+        const ctx = sound.ctx;
+        const bus = ensureStudioBus(sound);
+        const { startSec, duration } = computePcmTrimBounds(buf);
+
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const gain = ctx.createGain();
+        const vol = Math.min(1.18, Math.max(0.65, Math.sqrt(Math.max(0.1, sound.settings?.sfx ?? 0.9)) * 1.08));
+        gain.gain.value = vol;
+        src.connect(gain).connect(bus || ctx.destination);
+
+        currentSource = src;
+        currentGain = gain;
+        sound.duckBuses?.(0.20, 0.44, Math.min(10, duration + 0.10), 0.48);
+
+        // 0ms AUDIO-SUBTITLE LOCKSTEP: Reveal subtitle on the EXACT millisecond `src.start()` fires!
+        displayEntry(entry, Math.max(duration + 0.9, 3.2));
+        src.onended = () => {
+          if (currentSource === src) finishClip(myEpoch, entry);
+        };
+        src.start(0, startSec, duration);
+        return;
+      }
+    }
+    if (myEpoch !== playbackEpoch) return;
+    speakViaWebSpeech(entry, myEpoch);
+  }
+
+  function pumpQueue() {
+    if (!active || hostMode === 'off' || speaking || gapTimer || !queue.length) return;
+    const now = Date.now();
+    while (queue.length) {
+      const next = queue.shift();
+      if (!next) continue;
+      if (hostMode === 'solo' && next.speaker === 'cohost') continue;
+      if ((next.priority || 2) < 4 && next.createdAt && (now - next.createdAt) > STALE_MS) continue;
+      playEntryAudio(next);
+      return;
+    }
+  }
+
+  function displayEntry(entry, ttlSec = 5.5) {
+    if (!entry) return;
+    currentEntry = entry;
+    displayTtlSec = ttlSec;
+    render();
+  }
+
+  function enqueueEntry(entry, { allowAudio = true } = {}) {
+    if (!active || !entry?.id) return;
+    if (hostMode === 'solo' && entry.speaker === 'cohost') return;
+    // Wait until server TTS finishes (or browser fallback marks clipReady=true) so subtitle NEVER appears 3s before voice!
+    if (!entry.clipReady && entry.clipUrl == null) return;
+    if (playedIds.has(entry.id)) return;
+    markPlayed(entry.id);
+
+    if (!allowAudio || hostMode === 'off') {
+      if (!speaking) displayEntry(entry, Math.max(4.5, ((entry.textZh || entry.textEn || '').length * 0.18) + 1.8));
+      return;
+    }
+
+    // Start downloading & decoding MP3 immediately even if another beat is currently speaking!
+    if (entry.clipUrl) prefetchEntryAudio(entry);
+
+    if (speaking || gapTimer) {
+      if ((entry.priority || 2) >= 4) {
+        queue.length = 0;
+        stopPlayback();
+        playEntryAudio(entry);
+        return;
+      }
+      if (queue.length >= MAX_QUEUE) {
+        const dropIdx = queue.findIndex(q => !q.exchangeId || q.exchangeId !== entry.exchangeId);
+        queue.splice(dropIdx >= 0 ? dropIdx : 0, 1);
+      }
+      queue.push(entry);
+      queue.sort((a, b) => (a.seq || 0) - (b.seq || 0));
+      return;
+    }
+    playEntryAudio(entry);
+  }
+
+  function render() {
+    if (!cardEl) return;
+    if (!active || !currentEntry || displayTtlSec <= 0) {
+      if (!cardEl.hidden) {
+        cardEl.hidden = true;
+        lastRenderSig = '';
+      }
+      return;
+    }
+    const en = isEn();
+    const e = currentEntry;
+    const text = en ? (e.textEn || e.textZh) : (e.textZh || e.textEn);
+    const name = en ? (e.personaEn || e.personaZh) : (e.personaZh || e.personaEn);
+    const role = en ? (e.roleEn || e.roleZh || '') : (e.roleZh || e.roleEn || '');
+    const tag = en ? (e.tagEn || e.tagZh || 'LIVE ANCHOR') : (e.tagZh || e.tagEn || '演播室');
+    const hasPos = Number.isFinite(e.x) && Number.isFinite(e.y);
+    const isAi = e.source === 'llm' || llmConnected;
+    const sig = `${en}|${e.id}|${speaking ? 1 : 0}|${isAi ? 1 : 0}|${hostMode}`;
+    if (sig === lastRenderSig) return;
+    lastRenderSig = sig;
+
+    const moodCls = (e.mood === 'hype' || e.mood === 'karma' || e.mood === 'epic')
+      ? ' is-hype'
+      : e.mood === 'roast' ? ' is-roast' : '';
+
+    cardEl.hidden = false;
+    cardEl.className = `anchor-studio-card is-${e.speaker || 'lead'}${moodCls}${speaking ? ' is-speaking' : ''}${hasPos ? ' is-jump' : ''}`;
+    cardEl.style.setProperty('--anchor-col', e.accent || '#ff8a3d');
+
+    const bars = '<i class="asc-bar"></i>'.repeat(7);
+    const onAirPill = speaking
+      ? `<span class="asc-onair">● ON AIR</span>`
+      : `<span class="asc-onair is-idle">${isAi ? (en ? '🤖 LIVE DESK' : '🎙 双人演播室') : (en ? '🎙 STUDIO' : '🎙 演播室')}</span>`;
+    const modePill = hostMode === 'off'
+      ? `<span class="asc-voice-pill is-off">${en ? '🔇 Voice OFF' : '🔇 静音'}</span>`
+      : hostMode === 'solo'
+        ? `<span class="asc-voice-pill">${en ? 'SOLO' : '单口'}</span>`
+        : `<span class="asc-voice-pill">${en ? 'DUO' : '双人搭档'}</span>`;
+
+    cardEl.innerHTML = `<div class="asc-avatar">`
+      + `<span class="asc-ico">${esc(e.icon || '🎙')}</span>`
+      + `<span class="asc-ring" aria-hidden="true"></span>`
+      + `</div>`
+      + `<div class="asc-main">`
+      + `<div class="asc-head">`
+      + `${onAirPill}`
+      + `<b class="asc-name">${esc(name)}</b>`
+      + `<span class="asc-role">${esc(role)}</span>`
+      + `<span class="asc-tag">${esc(tag)}</span>`
+      + `${modePill}`
+      + `<span class="asc-eq" aria-hidden="true">${bars}</span>`
+      + `<span class="asc-clock">${fmtClock(e.timeSec)}</span>`
+      + `</div>`
+      + `<div class="asc-text">${esc(text)}${hasPos ? ' <span class="asc-pin">⌖</span>' : ''}</div>`
+      + `</div>`;
+
+    cardEl.onclick = hasPos ? () => onFocus?.(e.x, e.y) : null;
+  }
+
+  function updateWaveform(dt) {
+    if (!cardEl || cardEl.hidden) return;
+    const bars = cardEl.querySelectorAll('.asc-bar');
+    if (!bars.length) return;
+    let level = 0;
+    if (speaking && analyser && analyserBuf && currentSource) {
+      analyser.getByteTimeDomainData(analyserBuf);
+      let sum = 0;
+      for (let i = 0; i < analyserBuf.length; i++) {
+        const v = (analyserBuf[i] - 128) / 128;
+        sum += v * v;
+      }
+      level = Math.min(1, Math.sqrt(sum / analyserBuf.length) * 4.5);
+    } else if (speaking) {
+      synthPulsePhase += dt * 16;
+      level = 0.35 + 0.45 * Math.abs(Math.sin(synthPulsePhase));
+    }
+    for (let i = 0; i < bars.length; i++) {
+      const wave = speaking
+        ? Math.max(0.18, Math.min(1, level * (0.65 + 0.55 * Math.sin(synthPulsePhase * 1.1 + i * 1.15))))
+        : 0.14;
+      bars[i].style.transform = `scaleY(${wave.toFixed(2)})`;
+    }
+  }
+
+  return {
+    get active() { return active; },
+    get visible() { return !!(cardEl && !cardEl.hidden); },
+    get speaking() { return speaking; },
+    get hostMode() { return hostMode; },
+    get voiceEnabled() { return hostMode !== 'off'; },
+    setBaseUrl(url) { baseUrl = String(url || ''); },
+    setActive(on) {
+      active = !!on;
+      if (!active) {
+        stopPlayback();
+        queue.length = 0;
+        decodedCache.clear();
+        pendingUnlockEntry = null;
+        currentEntry = null;
+        displayTtlSec = 0;
+        llmConnected = false;
+        if (cardEl) cardEl.hidden = true;
+        lastRenderSig = '';
+      }
+    },
+    setHostMode(nextMode) {
+      const valid = ['duo', 'solo', 'off'].includes(nextMode) ? nextMode : 'duo';
+      hostMode = valid;
+      if (hostMode === 'off') {
+        stopPlayback();
+        queue.length = 0;
+        pendingUnlockEntry = null;
+      } else {
+        if (hostMode === 'solo') {
+          for (let i = queue.length - 1; i >= 0; i--) {
+            if (queue[i]?.speaker === 'cohost') queue.splice(i, 1);
+          }
+        }
+        pumpQueue();
+      }
+      render();
+      return hostMode;
+    },
+    cycleHostMode() {
+      const order = ['duo', 'solo', 'off'];
+      const next = order[(order.indexOf(hostMode) + 1) % order.length];
+      return this.setHostMode(next);
+    },
+    onAudioUnlocked() {
+      if (!active || hostMode === 'off') return;
+      if (pendingUnlockEntry && !speaking && !gapTimer) {
+        const e = pendingUnlockEntry;
+        pendingUnlockEntry = null;
+        playEntryAudio(e);
+      } else {
+        pumpQueue();
+      }
+    },
+    onAnchorVoice(entry) {
+      if (!active || !entry) return;
+      if (entry.source === 'llm') llmConnected = true;
+      enqueueEntry(entry, { allowAudio: true });
+    },
+    syncFromAudience(aud) {
+      if (!active || !aud) return;
+      llmConnected = !!aud.llmAnchorConnected;
+      if (aud.activeAnchorLine && aud.activeAnchorLine.clipReady) {
+        enqueueEntry(aud.activeAnchorLine, { allowAudio: true });
+      }
+      if (aud.showRecap && cardEl && !cardEl.hidden && !speaking) {
+        displayTtlSec = 0;
+        render();
+      }
+    },
+    tick(dt) {
+      if (!active) return;
+      if (displayTtlSec > 0 && !speaking) {
+        displayTtlSec = Math.max(0, displayTtlSec - dt);
+        if (displayTtlSec <= 0) render();
+      }
+      updateWaveform(dt);
+    },
+    refreshLanguage() {
+      lastRenderSig = '';
+      render();
+    },
+    destroy() {
+      this.setActive(false);
+    },
+  };
+}

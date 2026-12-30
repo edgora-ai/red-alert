@@ -4,7 +4,8 @@
 import { TICK_RATE, UNITS } from '../src/config.js';
 import { pickPollOptions } from '../src/sim/audienceEvents.js';
 import { normalizeViewerId, formatViewerBadge } from '../src/sim/viewerMemory.js';
-import { computeLiveWinProb, buildBroadcastShowRecap, pickCommanderTaunt } from '../src/sim/broadcastCaster.js';
+import { computeLiveWinProb, buildBroadcastShowRecap, pickCommanderTaunt, describeSector } from '../src/sim/broadcastCaster.js';
+import { ANCHOR_PERSONAS, sanitizeSpeechText } from './arena-tts.mjs';
 
 const POLL_FIRST_TICK = 65 * TICK_RATE;
 const POLL_INTERVAL_TICKS = 90 * TICK_RATE;
@@ -34,10 +35,360 @@ export function createRoomAudienceState(room) {
     activeTaunt: null, // { id, side, agentName, color, zh, en, expiresAtTick }
     vipToast: null,    // { id, viewerId, name, badgeZh, badgeEn, zh, en, expiresAtTick }
     recentFeed: [],    // last 14 audience entries
+    anchorFeed: [],    // last 12 spoken anchor commentary entries
+    activeAnchorLine: null, // currently airing anchor line on Broadcast Desk
+    lastLlmAnchorAt: 0,     // wall ms of last external LLM Anchor call (yields auto-voice for 32s)
+    lastAutoAnchorAt: 0,    // wall ms of last built-in auto-voice line
+    anchorBusyUntilMs: 0,   // estimated wall ms when queued spoken anchor clips finish airing
+    autoSpeakerToggle: 0,
     seenCombatEvents: new WeakSet(),
     settled: false,
     showRecap: null,
     seq: 0,
+  };
+}
+
+const VALID_SPEAKERS = new Set(['lead', 'cohost', 'blue', 'red']);
+const VALID_MOODS = new Set(['calm', 'vip', 'poll', 'roast', 'hype', 'karma', 'epic']);
+
+export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchorVoice = null, recordThought = null } = {}) {
+  const aud = room?.audience;
+  const w = room?.match?.world;
+  if (!aud || !w) return null;
+
+  const source = payload.source === 'auto' ? 'auto' : 'llm';
+  const priority = Math.max(1, Math.min(4, Math.round(Number(payload.priority) || (source === 'llm' ? 3 : 2))));
+  const nowMs = Date.now();
+
+  if (source === 'auto') {
+    if (priority < 4 && (nowMs - (aud.lastLlmAnchorAt || 0)) < 65000) return null;
+    if (priority < 4 && nowMs < (aud.anchorBusyUntilMs || 0) - 400) return null;
+    const minGap = priority >= 3 ? 4200 : 7200;
+    if ((nowMs - (aud.lastAutoAnchorAt || 0)) < minGap) return null;
+    aud.lastAutoAnchorAt = nowMs;
+  } else {
+    aud.lastLlmAnchorAt = nowMs;
+  }
+
+  // Support BOTH atomic 2-beat ping-pong banter (`lines: [{ speaker, mood, textZh }, ...]`) AND single punchy line!
+  const rawBeats = Array.isArray(payload.lines) && payload.lines.length
+    ? payload.lines.slice(0, 2)
+    : [payload];
+  const isExchange = rawBeats.length > 1;
+  const exchangeId = isExchange ? `ex-${room.id}-${aud.seq + 1}` : null;
+  const maxChars = isExchange ? 36 : 46;
+
+  const fx = Number.isFinite(Number(payload.focus?.x ?? payload.x)) ? Math.round(Number(payload.focus?.x ?? payload.x) * 10) / 10 : undefined;
+  const fy = Number.isFinite(Number(payload.focus?.y ?? payload.y)) ? Math.round(Number(payload.focus?.y ?? payload.y) * 10) / 10 : undefined;
+
+  const entries = [];
+  for (let i = 0; i < rawBeats.length; i++) {
+    const beat = rawBeats[i] || {};
+    let speaker = String(beat.speaker || (i === 0 ? payload.speaker : '') || '').trim().toLowerCase();
+    if (!VALID_SPEAKERS.has(speaker)) {
+      speaker = i === 0 ? 'lead' : 'cohost';
+    }
+    const persona = ANCHOR_PERSONAS[speaker] || ANCHOR_PERSONAS.lead;
+    const mood = VALID_MOODS.has(String(beat.mood || payload.mood || '').toLowerCase())
+      ? String(beat.mood || payload.mood).toLowerCase()
+      : (priority >= 3 ? 'hype' : 'calm');
+
+    const rawZh = String(beat.textZh || beat.zh || beat.text || '').replace(/[\r\n]+/g, ' ').trim();
+    const rawEn = String(beat.textEn || beat.en || (!rawZh ? beat.text || '' : '')).replace(/[\r\n]+/g, ' ').trim();
+    const textZh = sanitizeSpeechText(rawZh, maxChars);
+    const textEn = sanitizeSpeechText(rawEn, 96);
+    if (!textZh && !textEn) continue;
+
+    const estSpeakSec = Math.max(2.1, Math.min(6.0, ((textZh || textEn).length * 0.17) + 0.7));
+    const holdSec = Math.max(4.8, estSpeakSec + 2.4);
+
+    const entry = {
+      id: `anc-${room.id}-${++aud.seq}`,
+      seq: aud.seq,
+      tick: w.tickCount,
+      timeSec: Math.round((w.tickCount / TICK_RATE) * 10) / 10,
+      speaker: persona.id,
+      personaZh: persona.nameZh,
+      personaEn: persona.nameEn,
+      roleZh: persona.roleZh,
+      roleEn: persona.roleEn,
+      accent: persona.accent,
+      icon: persona.icon,
+      mood,
+      tagZh: String(beat.tagZh || payload.tagZh || (isExchange ? '🎙 双人接梗' : source === 'llm' ? '🎙 AI主播实况' : '🎙 现场解说')).trim().slice(0, 20),
+      tagEn: String(beat.tagEn || payload.tagEn || (isExchange ? '🎙 DUO BANTER' : source === 'llm' ? '🎙 LIVE ANCHOR' : '🎙 LIVE CAST')).trim().slice(0, 24),
+      textZh: textZh || textEn,
+      textEn: textEn || textZh,
+      priority,
+      slowMo: i === 0 && !!payload.slowMo,
+      source,
+      exchangeId,
+      orderIndex: i,
+      estSpeakSec,
+      ...(fx !== undefined && fy !== undefined ? { x: fx, y: fy } : {}),
+      clipId: null,
+      clipUrl: null,
+      clipReady: false,
+      engine: null,
+      createdAt: nowMs,
+      expiresAtTick: w.tickCount + Math.round((holdSec + i * 3.5) * TICK_RATE),
+    };
+    entries.push(entry);
+    aud.anchorFeed.push(entry);
+    if (aud.anchorFeed.length > 14) aud.anchorFeed.splice(0, aud.anchorFeed.length - 14);
+  }
+
+  if (!entries.length) return null;
+
+  const totalSpeakSec = entries.reduce((sum, e) => sum + (e.estSpeakSec || 2.5), 0) + (entries.length > 1 ? 0.25 : 0);
+  aud.anchorBusyUntilMs = Math.max(nowMs, aud.anchorBusyUntilMs || 0) + Math.round((totalSpeakSec + 1.4) * 1000);
+
+  const emitThoughtIfLlm = () => {
+    if (source !== 'llm' || !recordThought) return;
+    const first = entries[0];
+    recordThought(room, first.speaker === 'red' ? 'enemy' : 'player', entries.map(e => e.textEn).join(' / '), {
+      kind: 'event',
+      caster: true,
+      anchor: true,
+      tag: first.tagEn,
+      tagZh: first.tagZh,
+      thoughtZh: entries.map(e => `${e.personaZh}：${e.textZh}`).join(' → '),
+      priority,
+      holdSec: Math.max(5.0, totalSpeakSec + 1.2),
+      slowMo: first.slowMo,
+      ...(fx !== undefined && fy !== undefined ? { x: fx, y: fy } : {}),
+    });
+  };
+
+  // Start synthesizing ALL beats in parallel, but release Beat 0 the MILLISECOND Beat 0 is ready
+  // (never wait for Beat 1 before starting Beat 0, and never flash text before audio is ready!)
+  if (ttsService && payload.tts !== false) {
+    const tasks = entries.map(entry => {
+      const speechText = payload.lang === 'en' ? (entry.textEn || entry.textZh) : (entry.textZh || entry.textEn);
+      const speechLang = payload.lang === 'en' || (!/[\u4e00-\u9fff]/.test(speechText)) ? 'en' : 'zh';
+      return ttsService.synthesize({ text: speechText, speaker: entry.speaker, mood: entry.mood, lang: speechLang })
+        .then(res => {
+          if (res?.clipId) {
+            entry.clipId = res.clipId;
+            entry.clipUrl = `/api/arena/tts/${res.clipId}`;
+            entry.engine = res.engine || 'tts';
+            if (Number.isFinite(res.durationSec)) entry.estSpeakSec = res.durationSec;
+          } else {
+            entry.engine = 'browser';
+          }
+          entry.clipReady = true;
+          return entry;
+        })
+        .catch(() => {
+          entry.clipReady = true;
+          entry.engine = 'browser';
+          return entry;
+        });
+    });
+
+    (async () => {
+      for (let i = 0; i < tasks.length; i++) {
+        const ready = await tasks[i];
+        if (!ready) continue;
+        aud.activeAnchorLine = ready;
+        if (i === 0) emitThoughtIfLlm();
+        onAnchorVoice?.(room, ready);
+      }
+    })();
+  } else {
+    emitThoughtIfLlm();
+    for (const e of entries) {
+      e.clipReady = true;
+      aud.activeAnchorLine = e;
+      onAnchorVoice?.(room, e);
+    }
+  }
+
+  return isExchange ? { primary: entries[0], entries, exchangeId } : entries[0];
+}
+
+export function buildBroadcastBrief(room, viewerStore) {
+  const aud = room?.audience;
+  const w = room?.match?.world;
+  if (!aud || !w) return null;
+
+  const FLAGSHIPS = new Set(['titan', 'apoc', 'kirov', 'carrier', 'gunship', 'vanguard', 'volkov', 'prism']);
+  const AA_TYPES = new Set(['hunter', 'rocket', 'flak']);
+  const AIR_TYPES = new Set(['kirov', 'carrier', 'aurora', 'gunship', 'ghost', 'reaper']);
+  const seats = (room.seatMeta || []).map(s => {
+    const units = w.unitsOf(s.side);
+    const blds = w.buildingsOf(s.side);
+    const combat = units.filter(u => u.weapon && !u.harvester);
+    const unitMix = {};
+    let harvesters = 0, aaCount = 0, airCount = 0;
+    for (const u of units) {
+      if (u.harvester) { harvesters++; continue; }
+      unitMix[u.type] = (unitMix[u.type] || 0) + 1;
+      if (AA_TYPES.has(u.type)) aaCount++;
+      if (AIR_TYPES.has(u.type)) airCount++;
+    }
+    const bldCounts = {};
+    let oilDerricks = 0, samTowers = 0;
+    for (const b of blds) {
+      bldCounts[b.type] = (bldCounts[b.type] || 0) + 1;
+      if (b.type === 'oil') oilDerricks++;
+      if (b.type === 'sam') samTowers++;
+    }
+    const keyUnits = combat
+      .filter(u => FLAGSHIPS.has(u.type) || (u.level || 0) >= 2 || !!u.viewerOwner)
+      .slice(0, 6)
+      .map(u => ({
+        id: u.id,
+        type: u.type,
+        nameZh: UNITS[u.type]?.name || u.type,
+        hpPct: Math.round((u.hp / Math.max(1, u.maxHp)) * 100),
+        level: u.level || 0,
+        kills: u.kills || 0,
+        x: Math.round(u.x),
+        y: Math.round(u.y),
+        ...(u.viewerOwner ? { viewerOwner: u.viewerOwner.name } : {}),
+      }));
+    const pwr = w.power?.[s.side] || { supply: 0, demand: 0, low: false };
+    const superOwned = !!w.upgrades?.[s.side]?.owned?.has('super');
+    const creds = Math.round(w.credits?.[s.side] || 0);
+    return {
+      side: s.side,
+      agentName: s.agentName,
+      faction: s.faction,
+      team: s.team,
+      doctrine: s.doctrine || null,
+      credits: creds,
+      floatingCash: creds >= 5500,
+      harvesters,
+      units: units.length,
+      combatUnits: combat.length,
+      aaCount: aaCount + samTowers,
+      airCount,
+      unitMix,
+      buildings: blds.length,
+      tech: {
+        factory: bldCounts.factory || 0,
+        radar: bldCounts.radar || 0,
+        npower: bldCounts.npower || 0,
+        super: bldCounts.super || 0,
+        oilDerricks,
+      },
+      power: { supply: pwr.supply || 0, demand: pwr.demand || 0, low: !!pwr.low },
+      kills: w.stats?.[s.side]?.kills || 0,
+      lost: w.stats?.[s.side]?.lost || 0,
+      killsValue: Math.round(w.stats?.[s.side]?.killsValue || 0),
+      superReady: superOwned && (w.superCd?.[s.side] || 0) <= 0,
+      superCdSec: superOwned ? Math.max(0, Math.ceil((w.superCd?.[s.side] || 0) / TICK_RATE)) : null,
+      keyUnits,
+    };
+  });
+
+  // Real RTS tactical insights so the Anchor Duo discusses authentic Red Alert strategy instead of hollow filler!
+  const tacticalInsights = [];
+  if (seats.length >= 2) {
+    const [a, b] = seats;
+    if (a.airCount >= 1 && b.aaCount <= 1) tacticalInsights.push(`${a.agentName}已出空军(${a.airCount})，但${b.agentName}几乎零防空(${b.aaCount})`);
+    if (b.airCount >= 1 && a.aaCount <= 1) tacticalInsights.push(`${b.agentName}已出空军(${b.airCount})，但${a.agentName}几乎零防空(${a.aaCount})`);
+    for (const s of seats) {
+      if (s.power.low) tacticalInsights.push(`${s.agentName}断电(${s.power.supply}/${s.power.demand})，防空与产能降速`);
+      if (s.credits >= 6000 && s.combatUnits < 14) tacticalInsights.push(`${s.agentName}手里压了$${s.credits}巨款还没花成兵力`);
+      if (s.harvesters === 0 && !w.winner) tacticalInsights.push(`${s.agentName}矿车全灭，经济命脉断了`);
+      if (s.tech.oilDerricks >= 2) tacticalInsights.push(`${s.agentName}控下${s.tech.oilDerricks}座中立油井吃被动收入`);
+      if (s.superReady) tacticalInsights.push(`${s.agentName}超级武器已经充能就绪，随时砸盘`);
+      else if (s.superCdSec != null && s.superCdSec <= 25) tacticalInsights.push(`${s.agentName}超武还剩${s.superCdSec}秒就绪`);
+    }
+  }
+
+  // Compute live combat hotspots so the LLM Anchor can literally direct the 3D camera with `focus: { x, y }`!
+  const hotspots = [];
+  for (const ev of (w.combatLog || []).slice(-10).reverse()) {
+    if (!Number.isFinite(ev?.x) || !Number.isFinite(ev?.y)) continue;
+    if (hotspots.some(h => Math.hypot(h.x - ev.x, h.y - ev.y) < 10)) continue;
+    const sec = describeSector(w, ev.x, ev.y);
+    hotspots.push({
+      x: Math.round(ev.x),
+      y: Math.round(ev.y),
+      sectorZh: sec.zh,
+      sectorEn: sec.en,
+      kind: ev.kind,
+      detail: `${ev.killerSide || ''} ${ev.victimType || ''} ${ev.killerViewerId ? '(fan drop)' : ''}`.trim(),
+    });
+    if (hotspots.length >= 3) break;
+  }
+
+  const activeFans = [...aud.activeViewers]
+    .map(id => viewerStore.get(id))
+    .filter(Boolean)
+    .sort((a, b) => (b.loyaltyPoints || 0) - (a.loyaltyPoints || 0))
+    .slice(0, 6)
+    .map(p => ({
+      name: p.name,
+      followed: !!p.followed,
+      loyaltyLevel: p.loyaltyLevel,
+      badgeZh: formatViewerBadge(p, false),
+      favoriteFaction: p.favoriteFaction,
+      favoriteUnit: p.favoriteUnit ? (UNITS[p.favoriteUnit]?.name || p.favoriteUnit) : null,
+      chaosStyle: p.chaosStyle,
+      prediction: aud.predictions.get(p.viewerId)?.side || null,
+      predictionStreak: p.predictionStreak || 0,
+      drops: p.totalUnitsSpawned || 0,
+      killsByMyUnits: p.totalKillsByMyUnits || 0,
+    }));
+
+  const recentAnchorLines = aud.anchorFeed.slice(-6).map(a => ({
+    speaker: a.speaker,
+    personaZh: a.personaZh,
+    timeSec: a.timeSec,
+    textZh: a.textZh,
+    source: a.source,
+  }));
+  const lastSpeaker = recentAnchorLines[recentAnchorLines.length - 1]?.speaker;
+  const suggestedNextSpeaker = lastSpeaker === 'lead' ? 'cohost' : 'lead';
+
+  return {
+    match: {
+      id: room.id,
+      title: room.title,
+      map: w.mapType,
+      mode: room.config?.modeKey || 'classic',
+      status: room.status,
+      timeSec: Math.round((w.tickCount / TICK_RATE) * 10) / 10,
+      winner: w.winner || null,
+      winReason: w.winReason || null,
+      suddenDeath: !!w.suddenDeath,
+      weather: w.weather || 'clear',
+      series: room.series || { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } },
+    },
+    winProb: aud.winProb,
+    tacticalInsights,
+    seats,
+    hotspots,
+    recentThoughts: (room.thoughts || []).slice(-6).map(t => ({
+      timeSec: t.timeSec,
+      side: t.side,
+      agentName: t.agentName,
+      tagZh: t.tagZh || null,
+      text: t.thoughtZh || t.thought || '',
+      x: t.x,
+      y: t.y,
+    })),
+    audience: {
+      predictions: computePredictionTally(aud, room),
+      fanEnergy: { ...aud.fanEnergy },
+      activePoll: serializePoll(aud.activePoll, w.tickCount),
+      activeTaunt: aud.activeTaunt ? { side: aud.activeTaunt.side, agentName: aud.activeTaunt.agentName, zh: aud.activeTaunt.zh } : null,
+      roomPulse: viewerStore.getRoomTastePulse([...aud.activeViewers]),
+      activeFans,
+      recentAudienceEvents: aud.recentFeed.slice(-6).map(f => f.zh),
+      showRecap: aud.showRecap || null,
+    },
+    recentAnchorLines,
+    suggestedNextSpeaker,
+    readyForNextInSec: Math.max(0, Math.round(((aud.anchorBusyUntilMs || 0) - Date.now()) / 100) / 10),
+    personas: {
+      lead: `${ANCHOR_PERSONAS.lead.nameZh}（${ANCHOR_PERSONAS.lead.roleZh}）`,
+      cohost: `${ANCHOR_PERSONAS.cohost.nameZh}（${ANCHOR_PERSONAS.cohost.roleZh}）`,
+    },
   };
 }
 
@@ -151,14 +502,16 @@ export function resolveAudiencePoll(room, { submitRawCommand, recordThought }, {
   return { resolved: !!ok, winner, totalVotes };
 }
 
-export function tickRoomAudience(room, { viewerStore, persistSchedule, submitRawCommand, recordThought }) {
+export function tickRoomAudience(room, ctx) {
+  const { viewerStore, persistSchedule, submitRawCommand, recordThought } = ctx;
   const aud = room.audience;
   const w = room.match.world;
   if (!aud || !w) return;
 
-  // 1) Expire temporary UI toasts/taunts
+  // 1) Expire temporary UI toasts/taunts/anchor lines
   if (aud.vipToast && w.tickCount >= aud.vipToast.expiresAtTick) aud.vipToast = null;
   if (aud.activeTaunt && w.tickCount >= aud.activeTaunt.expiresAtTick) aud.activeTaunt = null;
+  if (aud.activeAnchorLine && w.tickCount >= aud.activeAnchorLine.expiresAtTick) aud.activeAnchorLine = null;
 
   // 2) Update live Win Probability every 30 ticks (1 Hz)
   if (w.tickCount - aud.lastWinProbTick >= 30 || w.winner) {
@@ -245,7 +598,8 @@ export function tickRoomAudience(room, { viewerStore, persistSchedule, submitRaw
   }
 }
 
-export function handleAudienceEvent(room, payload = {}, { viewerStore, persistSchedule, submitRawCommand, recordThought }) {
+export function handleAudienceEvent(room, payload = {}, ctx) {
+  const { viewerStore, persistSchedule, submitRawCommand, recordThought } = ctx;
   const aud = room.audience;
   const w = room.match.world;
   if (!aud || !w) throw new Error('Audience subsystem unavailable');
@@ -288,6 +642,18 @@ export function handleAudienceEvent(room, payload = {}, { viewerStore, persistSc
       expiresAtTick: w.tickCount + 7 * TICK_RATE,
     };
     pushAudienceFeed(aud, { kind: 'follow', viewerId, name: res.profile.name, zh: res.greetingZh, en: res.greetingEn, tick: w.tickCount });
+    if (res.isReturningFollower) {
+      emitAnchorLine(room, {
+        speaker: 'cohost',
+        mood: 'vip',
+        tagZh: '💖 老粉回房',
+        tagEn: '💖 VIP RETURN',
+        textZh: res.greetingZh,
+        textEn: res.greetingEn,
+        priority: 2,
+        source: 'auto',
+      }, ctx);
+    }
     persistSchedule?.();
     return { ok: true, type, profile: res.profile, greetingZh: res.greetingZh, greetingEn: res.greetingEn };
   }
@@ -404,6 +770,16 @@ export function handleAudienceEvent(room, payload = {}, { viewerStore, persistSc
     const zh = `🪂 @${p0.name} 空投冠名「${UNITS[resolved.unitType]?.name || resolved.unitType}」支援${resolved.side === 'enemy' ? '红军' : '蓝军'}${prefHint}`;
     const en = `🪂 @${p0.name} dropped signature ${resolved.unitType.toUpperCase()} for ${resolved.side === 'enemy' ? 'Red' : 'Blue'}!`;
     pushAudienceFeed(aud, { kind: 'drop', viewerId, name: p0.name, side: resolved.side, unitType: resolved.unitType, zh, en, tick: w.tickCount });
+    emitAnchorLine(room, {
+      speaker: 'cohost',
+      mood: 'hype',
+      tagZh: '🪂 粉丝冠名空投',
+      tagEn: '🪂 FAN DROP',
+      textZh: `感谢老铁 ${p0.name} 空投冠名${UNITS[resolved.unitType]?.name || resolved.unitType}支援${resolved.side === 'enemy' ? '红军' : '蓝军'}${resolved.usedSavedPreference ? '，老粉最爱安排到位！' : '！'}`,
+      textEn: en,
+      priority: 3,
+      source: 'auto',
+    }, ctx);
     persistSchedule?.();
     return { ok: true, type, resolved, profile: rec.profile };
   }
@@ -490,7 +866,8 @@ function castPollVote(room, poll, { viewerId, name, platform, choice, now }, vie
   return { ok: true, choiceId: opt.id, poll: serializePoll(poll, room.match.world.tickCount) };
 }
 
-export function settleRoomAudienceOnMatchEnd(room, { viewerStore, persistFlush }) {
+export function settleRoomAudienceOnMatchEnd(room, ctx) {
+  const { viewerStore, persistFlush } = ctx;
   const aud = room.audience;
   const w = room.match.world;
   if (!aud || !w?.winner || aud.settled) return aud?.showRecap || null;
@@ -533,6 +910,16 @@ export function settleRoomAudienceOnMatchEnd(room, { viewerStore, persistFlush }
     topFollowers: activeProfiles,
     roomPulse: viewerStore.getRoomTastePulse([...aud.activeViewers]),
   });
+  emitAnchorLine(room, {
+    speaker: 'lead',
+    mood: 'epic',
+    tagZh: '🏆 赛后收官',
+    tagEn: '🏆 MATCH OVER',
+    textZh: `比赛结束！恭喜 ${aud.showRecap.winnerName} 拿下胜利！${aud.showRecap.topPredictor ? `押宝连红王归属老铁 ${aud.showRecap.topPredictor.name}！` : ''}${aud.showRecap.loserName} 赛后还在嘴硬！`,
+    textEn: `Match over! ${aud.showRecap.winnerName} takes the victory!`,
+    priority: 4,
+    source: 'auto',
+  }, ctx);
   persistFlush?.();
   return aud.showRecap;
 }
@@ -590,6 +977,9 @@ export function serializeAudienceState(room, viewerStore) {
     roomPulse: viewerStore.getRoomTastePulse([...aud.activeViewers]),
     activeTaunt: aud.activeTaunt,
     vipToast: aud.vipToast,
+    activeAnchorLine: aud.activeAnchorLine,
+    anchorFeed: aud.anchorFeed.slice(-6),
+    llmAnchorConnected: (Date.now() - (aud.lastLlmAnchorAt || 0)) < 68000,
     recentFeed: aud.recentFeed.slice(-8),
     showRecap: aud.showRecap,
   };

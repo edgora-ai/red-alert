@@ -13,7 +13,7 @@ const PRESET_VIEWERS = [
   { user: '小橘猫', userEn: 'Mochi', platform: 'douyin', tagZh: '混沌乐子人', tagEn: 'Chaos Fan', textZh: '#最爱 泰坦 #整活', textEn: '#fav titan #chaos' },
 ];
 
-export function createAudienceOverlay({ onSendEvent, onFetchViewers, onConsoleToggle, onRematch } = {}) {
+export function createAudienceOverlay({ onSendEvent, onAnchorSpeak, onFetchViewers, onConsoleToggle, onRematch } = {}) {
   const winBarEl = typeof document !== 'undefined' ? document.getElementById('broadcastWinBar') : null;
   const vipEl = typeof document !== 'undefined' ? document.getElementById('audienceVipToast') : null;
   const pollEl = typeof document !== 'undefined' ? document.getElementById('audiencePollCard') : null;
@@ -330,6 +330,8 @@ export function createAudienceOverlay({ onSendEvent, onFetchViewers, onConsoleTo
       + `<button type="button" data-act="cheer">⚡ ${en ? 'Cheer Energy' : '应援充能'}</button>`
       + `<button type="button" data-act="openPoll">🗳 ${en ? 'Start 15s Vote' : '发起15s投票'}</button>`
       + `<button type="button" data-act="taunt">💬 ${en ? 'AI Trash Talk' : '触发AI嘴炮'}</button>`
+      + `<button type="button" data-act="anchorLead">🎙 ${en ? 'Solo Hype Call' : '单口热血播报'}</button>`
+      + `<button type="button" data-act="anchorCohost">🎙🎧 ${en ? 'Duo Banter Test' : '双人接梗互怼'}</button>`
       + `</div>`
       + `<div id="audConsoleStatus" class="acd-status">${esc(statusMsg || (en ? 'Ready — preferences persist across matches' : '就绪 · 每位关注者的阵营/本命兵种/整活偏好跨局持久化记忆'))}</div>`
       + `<div class="acd-subhead">${en ? 'PERSISTENT FOLLOWER PROFILES' : '已记住的关注者喜好档案（跨局持久化）'}</div>`
@@ -377,6 +379,40 @@ export function createAudienceOverlay({ onSendEvent, onFetchViewers, onConsoleTo
         if (act === 'cheer') return fire({ type: 'cheer', user, platform: customPlatform }, curEn ? `⚡ @${user} cheered!` : `⚡ @${user} 应援充能！`);
         if (act === 'openPoll') return fire({ type: 'openPoll', durationSec: 15 }, curEn ? '🗳 15s Audience Poll started!' : '🗳 已开启 15 秒弹幕投票！');
         if (act === 'taunt') return fire({ type: 'taunt', side: 'enemy', zh: '「基洛夫全速压境，蓝军准备投降吧！」', en: '"Kirovs inbound — prepare to surrender!"' }, curEn ? '💬 AI Trash Talk sent (45s Instant Karma active)' : '💬 已发送 AI 公屏嘴炮（45s内掉旗舰将触发打脸）');
+        if (act === 'anchorLead' && onAnchorSpeak) {
+          onAnchorSpeak({
+            speaker: 'lead',
+            mood: 'hype',
+            tagZh: '🎙 老孙点评',
+            tagEn: '🎙 SUN TACTICS',
+            textZh: '你看中路这波阵型，谁先断掉对面矿车谁就能滚起雪球。',
+            textEn: 'Look at mid formation — whoever snipes the harvester snowballs.',
+            priority: 3,
+          }).then(() => setStatus(curEn ? '🎙 Sun speaking!' : '🎙 老孙已开麦点评！')).catch(() => {});
+          return;
+        }
+        if (act === 'anchorCohost' && onAnchorSpeak) {
+          onAnchorSpeak({
+            tagZh: '🎙 老孙×阿岚',
+            tagEn: '🎙 SUN × LAN',
+            priority: 3,
+            lines: [
+              {
+                speaker: 'lead',
+                mood: 'calm',
+                textZh: '这局节奏太快了，我赌三分钟内必有一家先交超武。',
+                textEn: 'Fast pace here — I bet a superweapon drops within three minutes.',
+              },
+              {
+                speaker: 'cohost',
+                mood: 'roast',
+                textZh: `老孙你又立奶旗，${user}在弹幕里都准备截屏打你脸了。`,
+                textEn: `Another jinx bet, Sun — @${user} in chat already has the screenshot ready.`,
+              },
+            ],
+          }).then(() => setStatus(curEn ? '🎙🎧 Sun × Lan banter queued!' : '🎙🎧 老孙×阿岚真接梗已上麦！')).catch(() => {});
+          return;
+        }
       };
     }
 
