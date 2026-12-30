@@ -93,7 +93,16 @@ export function createArenaController(app) {
   let lastAudience = null;
 
   const audienceOverlay = createAudienceOverlay({
+    getBaseUrl: () => lastBaseUrl,
     onSendEvent: payload => (client && matchId ? client.sendAudienceEvent(matchId, payload) : Promise.resolve({ ok: false, error: 'Offline' })),
+    onBridgeIngest: payload => {
+      const origin = (lastBaseUrl || '').replace(/\/$/, '');
+      return fetch(`${origin}/api/arena/bridge/ingest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }).then(r => r.json());
+    },
     onAnchorSpeak: payload => (client && matchId ? client.speakAnchor(matchId, payload) : Promise.resolve({ ok: false, error: 'Offline' })),
     onFetchViewers: () => (client ? client.listViewers('loyalty', 16) : Promise.resolve({ viewers: [] })),
     onConsoleToggle: () => renderHudHeader(),
@@ -1375,9 +1384,9 @@ export function createArenaController(app) {
   }
   if (obsCopyBtn) {
     obsCopyBtn.onclick = async () => {
-      if (!active || !matchId) return;
+      if (!active) return;
       const origin = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : `${lastBaseUrl}/`;
-      const obsUrl = `${origin}?arena=${matchId}&seat=spectator&broadcast=1&autonext=1&quality=high`;
+      const obsUrl = `${origin}?live=1&broadcast=1&autonext=1&quality=high`;
       await copyToClipboard(obsUrl);
       obsCopyFlashT = 2.0;
       renderHudHeader();
@@ -1435,12 +1444,34 @@ export function createArenaController(app) {
     };
   }
 
+  let liveAttachTimer = null;
+  function joinLiveChannel({ baseUrl = defaultArenaHttpUrl(), broadcast = true, autoNext: wantAutoNext = true } = {}) {
+    if (liveAttachTimer) { clearTimeout(liveAttachTimer); liveAttachTimer = null; }
+    const origin = String(baseUrl || defaultArenaHttpUrl()).replace(/\/$/, '');
+    const probe = async () => {
+      try {
+        const res = await fetch(`${origin}/api/arena/live/current`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.matchId) {
+            app.sound?.unlock?.();
+            joinMatch({ matchId: data.matchId, seat: 'spectator', baseUrl: origin, broadcast, autoNext: wantAutoNext });
+            return;
+          }
+        }
+      } catch { /* retry cleanly */ }
+      liveAttachTimer = setTimeout(probe, 2500);
+    };
+    probe();
+  }
+
   return {
     get active() { return active; },
     get matchId() { return matchId; },
     get seatSide() { return seatSide; },
     get syncOk() { return syncOk; },
     joinMatch,
+    joinLiveChannel,
     stepFrame,
     stop,
     syncAudioUi,

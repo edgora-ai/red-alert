@@ -13,7 +13,7 @@ const PRESET_VIEWERS = [
   { user: '小橘猫', userEn: 'Mochi', platform: 'douyin', tagZh: '混沌乐子人', tagEn: 'Chaos Fan', textZh: '#最爱 泰坦 #整活', textEn: '#fav titan #chaos' },
 ];
 
-export function createAudienceOverlay({ onSendEvent, onAnchorSpeak, onFetchViewers, onConsoleToggle, onRematch } = {}) {
+export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBridgeIngest, onAnchorSpeak, onFetchViewers, onConsoleToggle, onRematch } = {}) {
   const winBarEl = typeof document !== 'undefined' ? document.getElementById('broadcastWinBar') : null;
   const vipEl = typeof document !== 'undefined' ? document.getElementById('audienceVipToast') : null;
   const pollEl = typeof document !== 'undefined' ? document.getElementById('audiencePollCard') : null;
@@ -339,6 +339,11 @@ export function createAudienceOverlay({ onSendEvent, onAnchorSpeak, onFetchViewe
       + `<button type="button" data-act="taunt">💬 ${en ? 'AI Trash Talk' : '触发AI嘴炮'}</button>`
       + `<button type="button" data-act="anchorLead">🎙 ${en ? 'Solo Hype Call' : '单口热血播报'}</button>`
       + `<button type="button" data-act="anchorCohost">🎙🎧 ${en ? 'Duo Banter Test' : '双人接梗互怼'}</button>`
+      + `<button type="button" data-act="bridgeDemo">📡 ${en ? 'Simulate Bili/Douyin' : '模拟B站/抖音弹幕'}</button>`
+      + `</div>`
+      + `<div class="acd-bridge-box">`
+      + `<div><b>📺 ${en ? 'Permanent OBS URL' : 'OBS 永久直播源'}</b><code>${esc((typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : `${getBaseUrl()}/`))}?live=1&amp;broadcast=1&amp;autonext=1</code></div>`
+      + `<div><b>📡 ${en ? 'Danmaku Webhook' : 'B站/抖音/Webhook 接入'}</b><code>POST ${esc((getBaseUrl() || (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/$/, ''))}/api/arena/bridge/ingest</code></div>`
       + `</div>`
       + `<div id="audConsoleStatus" class="acd-status">${esc(statusMsg || (en ? 'Ready — preferences persist across matches' : '就绪 · 每位关注者的阵营/本命兵种/整活偏好跨局持久化记忆'))}</div>`
       + `<div class="acd-subhead">${en ? 'PERSISTENT FOLLOWER PROFILES' : '已记住的关注者喜好档案（跨局持久化）'}</div>`
@@ -396,6 +401,20 @@ export function createAudienceOverlay({ onSendEvent, onAnchorSpeak, onFetchViewe
             textEn: 'Look at mid formation — whoever snipes the harvester snowballs.',
             priority: 3,
           }).then(() => setStatus(curEn ? '🎙 Sun speaking!' : '🎙 老孙已开麦点评！')).catch(() => {});
+          return;
+        }
+        if (act === 'bridgeDemo' && onBridgeIngest) {
+          onBridgeIngest({
+            events: [
+              { cmd: 'LIVE_OPEN_PLATFORM_DM', data: { uname: user, uid: `bili-${user}`, msg: '押蓝' } },
+              { platform: 'douyin', event: 'chat', user: `${user}好友`, content: '加油 冲啊！光棱别怂！' },
+            ],
+          }).then(res => {
+            setStatus(res?.ok
+              ? (curEn ? `📡 Ingested ${res.ingested} live platform events!` : `📡 已通过 Webhook 接入 ${res.ingested} 条 B站/抖音 弹幕！`)
+              : `⚠ ${res?.error || 'Bridge error'}`);
+            refreshViewers();
+          }).catch(() => {});
           return;
         }
         if (act === 'anchorCohost' && onAnchorSpeak) {

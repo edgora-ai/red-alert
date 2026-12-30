@@ -679,3 +679,69 @@ test('LS-8: mapId Biome Alias, Objective Heist / Superweapon Launch Director Hoo
     mgr.destroyAll();
   }
 });
+
+test('LS-9: Live Platform Danmaku Bridge (Bilibili/Douyin/Webhook), /live/current Auto-Bind, liveViewerChat & topFans Ticker', async () => {
+  const srv = createAgentArenaServer({
+    port: 0,
+    host: '127.0.0.1',
+    silent: true,
+    viewerStorePath: null,
+    ttsEnabled: false,
+  });
+  const { port } = await srv.start();
+  try {
+    const base = `http://127.0.0.1:${port}`;
+    // 1) Before any match exists, /live/current returns matchId: null cleanly
+    const emptyLive = await (await fetch(`${base}/api/arena/live/current`)).json();
+    assert.equal(emptyLive.ok, true);
+    assert.equal(emptyLive.matchId, null);
+
+    // 2) Create & start a match on Twin Rivers ('river')
+    const created = await (await fetch(`${base}/api/arena/matches`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset: 'agent_vs_agent', mapId: 'river', stepMode: true }),
+    })).json();
+    await fetch(`${base}/api/arena/matches/${created.id}/start`, { method: 'POST' });
+
+    const liveCur = await (await fetch(`${base}/api/arena/live/current`)).json();
+    assert.equal(liveCur.matchId, created.id, '/api/arena/live/current resolves active running match');
+
+    // 3) Ingest mixed Bilibili OpenBLive + Douyin + Gift + Natural Chinese commands WITHOUT specifying matchId!
+    const ingestRes = await (await fetch(`${base}/api/arena/bridge/ingest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        events: [
+          { cmd: 'LIVE_OPEN_PLATFORM_DM', data: { uname: '阿伟', uid: '10086', msg: '押蓝' } },
+          { cmd: 'INTERACT_WORD', data: { uname: '老张', uid: '20001' } },
+          { cmd: 'SEND_GIFT', data: { uname: '阿伟', uid: '10086', gift_name: '光棱空投', price: 1000 } },
+          { platform: 'douyin', event: 'chat', user: '小橘猫', userId: 'dy-77', content: '加油 蓝军冲啊！这波必胜' },
+          { platform: 'douyin', event: 'chat', user: '雪原老炮', userId: 'dy-88', content: '老孙快看中桥要打大团了！' },
+        ],
+      }),
+    })).json();
+
+    assert.equal(ingestRes.ok, true);
+    assert.equal(ingestRes.matchId, created.id);
+    assert.equal(ingestRes.ingested, 5);
+
+    // 4) Verify predictions, fan energy, liveViewerChat (for Anchors!), golden VIP danmaku & topFans ticker!
+    const brief = await (await fetch(`${base}/api/arena/matches/${created.id}/anchor`)).json();
+    assert.equal(brief.audience.predictions.player, 1, 'Bilibili "押蓝" locked Blue prediction');
+    assert.ok(brief.audience.fanEnergy.player > 0, 'Douyin "加油 蓝军冲啊" charged Blue fan energy');
+    assert.ok(brief.audience.liveViewerChat.some(c => c.user === '雪原老炮' && c.text.includes('中桥')), 'Real viewer chat exposed in broadcastBrief for Anchor shoutouts');
+
+    const aud = await (await fetch(`${base}/api/arena/matches/${created.id}/audience`)).json();
+    assert.ok(Array.isArray(aud.topFans) && aud.topFans.length >= 2, 'topFans leaderboard populated for Channel Ticker');
+    assert.ok(aud.director.danmaku.some(b => b.style === 'vip' && b.user === '雪原老炮'), 'Bridge chat spawns golden VIP danmaku bullet');
+
+    const health = await (await fetch(`${base}/api/arena/health`)).json();
+    assert.ok(health.obsLiveUrl.includes('?live=1&broadcast=1&autonext=1'));
+    assert.equal(health.bridge.totalIngested, 5);
+    assert.equal(health.bridge.byPlatform.bili, 3);
+    assert.equal(health.bridge.byPlatform.douyin, 2);
+  } finally {
+    await srv.close();
+  }
+});

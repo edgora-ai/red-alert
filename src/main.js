@@ -616,10 +616,11 @@ const lanCodeParam = params.get('lan');
 const lanWsParam = params.get('ws');
 const p2pParam = params.get('p2p');
 const arenaMatchParam = params.get('arena');
+const arenaLiveParam = params.get('live') === '1' || params.get('live') === 'true';
 const arenaSeatParam = params.get('seat') || 'spectator';
 const arenaUrlParam = params.get('arenaUrl');
-const arenaBroadcastParam = params.get('broadcast') === '1' || params.get('broadcast') === 'true';
-const arenaAutoNextParam = params.get('autonext') === '1' || params.get('autonext') === 'true';
+const arenaBroadcastParam = params.get('broadcast') === '1' || params.get('broadcast') === 'true' || arenaLiveParam;
+const arenaAutoNextParam = params.get('autonext') === '1' || params.get('autonext') === 'true' || arenaLiveParam;
 if (arenaMatchParam && !isHeadless && !isDemo) {
   setTimeout(() => {
     app.sound?.unlock?.();
@@ -631,6 +632,8 @@ if (arenaMatchParam && !isHeadless && !isDemo) {
       ...(arenaUrlParam ? { baseUrl: arenaUrlParam } : {}),
     });
   }, 120);
+} else if (arenaLiveParam && !isHeadless && !isDemo) {
+  setTimeout(() => app.arena?.joinLiveChannel?.({ broadcast: arenaBroadcastParam, autoNext: arenaAutoNextParam, ...(arenaUrlParam ? { baseUrl: arenaUrlParam } : {}) }), 150);
 } else if (p2pParam && !isHeadless && !isDemo) {
   setTimeout(() => app.lanLobby?.autoJoinP2p?.(p2pParam), 120);
 } else if (lanCodeParam && !isHeadless && !isDemo) {

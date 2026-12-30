@@ -36,6 +36,7 @@ export function createRoomAudienceState(room) {
     activeTaunt: null, // { id, side, agentName, color, zh, en, expiresAtTick }
     vipToast: null,    // { id, viewerId, name, badgeZh, badgeEn, zh, en, expiresAtTick }
     recentFeed: [],    // last 14 audience entries
+    liveViewerChat: [], // last 8 real viewer chat messages for on-air Anchor shoutouts
     anchorFeed: [],    // last 12 spoken anchor commentary entries
     activeAnchorLine: null, // currently airing anchor line on Broadcast Desk
     lastLlmAnchorAt: 0,     // wall ms of last external LLM Anchor call (yields auto-voice for 32s)
@@ -413,6 +414,7 @@ export function buildBroadcastBrief(room, viewerStore) {
       activeTaunt: aud.activeTaunt ? { side: aud.activeTaunt.side, agentName: aud.activeTaunt.agentName, zh: aud.activeTaunt.zh } : null,
       roomPulse: viewerStore.getRoomTastePulse([...aud.activeViewers]),
       activeFans,
+      liveViewerChat: (aud.liveViewerChat || []).slice(-6),
       recentAudienceEvents: aud.recentFeed.slice(-6).map(f => f.zh),
       showRecap: aud.showRecap || null,
     },
@@ -726,6 +728,17 @@ export function handleAudienceEvent(room, payload = {}, ctx) {
     } else if (safeText) {
       pushAudienceFeed(aud, { kind: 'chat', viewerId, name: res.profile.name, zh: `@${res.profile.name}: ${safeText.slice(0, 48)}`, en: `@${res.profile.name}: ${safeText.slice(0, 48)}`, tick: w.tickCount });
       pushDanmakuBullet(room, { textZh: safeText.slice(0, 42), textEn: safeText.slice(0, 48), style: 'vip', user: res.profile.name });
+      aud.liveViewerChat ??= [];
+      aud.liveViewerChat.push({
+        seq: aud.seq,
+        user: res.profile.name,
+        platform,
+        text: safeText.slice(0, 48),
+        badgeZh: formatViewerBadge(res.profile, false),
+        favoriteUnit: res.profile.favoriteUnit ? (UNITS[res.profile.favoriteUnit]?.name || res.profile.favoriteUnit) : null,
+        tick: w.tickCount,
+      });
+      if (aud.liveViewerChat.length > 8) aud.liveViewerChat.shift();
     }
     // Natural danmaku shortcuts: "1"/"2"/"3" votes on active poll!
     const trimmed = safeText.trim();
@@ -1026,6 +1039,17 @@ export function serializeAudienceState(room, viewerStore) {
   const aud = room.audience;
   if (!aud) return null;
   const w = room.match.world;
+  const topFans = (viewerStore?.list?.({ sortBy: 'loyalty', limit: 6 }) || [])
+    .slice(0, 3)
+    .map(p => ({
+      name: p.name,
+      followed: !!p.followed,
+      loyaltyLevel: p.loyaltyLevel || 1,
+      predictionStreak: p.predictionStreak || 0,
+      killsByMyUnits: p.totalKillsByMyUnits || 0,
+      badgeZh: formatViewerBadge(p, false),
+      badgeEn: formatViewerBadge(p, true),
+    }));
   return {
     enabled: aud.enabled,
     suddenDeath: !!w.suddenDeath,
@@ -1034,6 +1058,8 @@ export function serializeAudienceState(room, viewerStore) {
     predictions: computePredictionTally(aud, room),
     fanEnergy: { ...aud.fanEnergy },
     roomPulse: viewerStore.getRoomTastePulse([...aud.activeViewers]),
+    topFans,
+    liveViewerChat: (aud.liveViewerChat || []).slice(-4),
     activeTaunt: aud.activeTaunt,
     vipToast: aud.vipToast,
     activeAnchorLine: aud.activeAnchorLine,

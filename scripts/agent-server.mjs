@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { createArenaManager, handleMcpJsonRpc, MCP_TOOLS, MCP_PROTOCOL_VERSION } from './arena-core.mjs';
 import { createPersistentViewerStore } from './arena-viewers-store.mjs';
 import { createArenaTtsService } from './arena-tts.mjs';
+import { createLivePlatformBridge, resolveActiveLiveMatch } from './live-bridge.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WS_MAGIC = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -194,6 +195,7 @@ export function createAgentArenaServer({
   const wsClients = new Set(); // { ws, matchId, side }
   const persistedViewers = createPersistentViewerStore(viewerStorePath);
   const ttsService = createArenaTtsService({ enabled: ttsEnabled, synthFn: ttsSynthFn });
+  const liveBridge = createLivePlatformBridge();
 
   const manager = createArenaManager({
     baseUrlProvider: () => `http://localhost:${boundPort}`,
@@ -322,9 +324,28 @@ export function createAgentArenaServer({
             port: boundPort,
             mcpEndpoint: `http://localhost:${boundPort}/mcp`,
             wsEndpoint: `ws://localhost:${boundPort}/ws/arena`,
+            obsLiveUrl: `http://localhost:${boundPort}/?live=1&broadcast=1&autonext=1`,
+            bridgeEndpoint: `http://localhost:${boundPort}/api/arena/bridge/ingest`,
             activeMatches: manager.listMatches().length,
             tts: ttsService.stats(),
+            bridge: liveBridge.stats(manager),
           });
+        }
+
+        if (pathname === '/api/arena/live/current' && req.method === 'GET') {
+          const cur = resolveActiveLiveMatch(manager);
+          return sendJson(res, 200, {
+            ok: true,
+            matchId: cur?.id || null,
+            match: cur || null,
+            bridge: liveBridge.stats(manager),
+          });
+        }
+
+        if (pathname === '/api/arena/bridge/ingest' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const out = liveBridge.ingest(manager, body);
+          return sendJson(res, out.ok ? 200 : 404, out);
         }
 
         if (pathname === '/api/arena/catalog' && req.method === 'GET') {
