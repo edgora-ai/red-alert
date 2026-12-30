@@ -428,12 +428,12 @@ export function characterRadio(snd, e = {}) {
   const tone = e.tone || 'ally';
   const speaker = e.speaker || 'armor';
   const minGap = tone === 'danger' ? 750 : 1500;
-  if (now - (snd.last.charRadio || 0) < minGap) return false;
+  if (now - (snd.last.charRadio ?? -Infinity) < minGap) return false;
   snd.last.charRadio = now;
   // 开启军用对讲机 PTT 静噪并温和压低音乐/环境底噪
   snd.radioSquelch(true, 0);
   snd.duckBuses(0.76, 0.82, 0.55, 0.45);
-  if (speaker === 'enemy') {
+  if (speaker === 'enemy' || speaker === 'hero_soviet') {
     // 敌军将领加密干扰电台：低沉锯齿调制 + 频段杂音
     snd.tone({ freq: 265, slideTo: 192, dur: 0.14, type: 'sawtooth', gain: 0.11, delay: 0.03, lp: 1350, vary: false });
     snd.tone({ freq: 215, slideTo: 165, dur: 0.16, type: 'sawtooth', gain: 0.10, delay: 0.16, lp: 1200, vary: false });
@@ -893,24 +893,25 @@ export function step16(snd, i, t) {
   const brightMood = snd.sceneState.tod === 'dawn' || snd.sceneState.mapType === 'plains';
   const moodMul = darkMood ? 0.78 : brightMood ? 1.14 : 1.0;
 
-  // 1) 和声弦垫 / 红军低音铜管齐奏 / Boss 宏大管弦重击
-  if (s === 0 && heat > 0.08) {
+  // 1) 和声弦垫 / 红军低音铜管齐奏 / Boss 宏大管弦重击（平静期保持柔和铺底，告别单鼓节拍器）
+  if (s === 0) {
     const open = barInPhrase >= 4;
     const voicing = open
       ? [[2, 0], [2 * third, 6], [3, -6], [4, 5]]
       : [[2, 0], [2 * third, 7], [2.996, -6], [4, 5]];
-    for (const [mul, det] of voicing) {
+    const ambientPad = heat <= 0.08;
+    for (const [mul, det] of (ambientPad ? voicing.slice(0, 3) : voicing)) {
       const osc = ctx.createOscillator();
-      osc.type = 'sawtooth';
+      osc.type = ambientPad ? 'triangle' : 'sawtooth';
       osc.frequency.value = root * mul;
       osc.detune.value = det;
       const f = ctx.createBiquadFilter();
       f.type = 'lowpass';
-      f.frequency.value = ((isSoviet ? 340 : 420) + heat * (isBoss ? 1050 : 900) + (open ? 200 : 0)) * moodMul;
+      f.frequency.value = ((ambientPad ? 290 : isSoviet ? 340 : 420) + heat * (isBoss ? 1050 : 900) + (open ? 200 : 0)) * moodMul;
       const g = ctx.createGain();
-      const g0 = (isBoss ? 0.018 : 0.014) + heat * 0.03;
+      const g0 = ambientPad ? 0.011 : ((isBoss ? 0.018 : 0.014) + heat * 0.03);
       g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(g0, t + (isBoss ? 0.16 : 0.4));
+      g.gain.linearRampToValueAtTime(g0, t + (isBoss ? 0.16 : 0.45));
       g.gain.setValueAtTime(g0, t + spb16 * 14);
       g.gain.linearRampToValueAtTime(0, t + spb16 * 16);
       osc.connect(f).connect(g).connect(snd.musicBus);
@@ -922,16 +923,18 @@ export function step16(snd, i, t) {
     }
   }
 
-  // 2) 贝斯驱动线（红军工业铁蹄八分重音 / 盟军电子律动 / Boss 十六分急促推进）
-  const bassHit = isBoss ? (s % 2 === 0 || (heat > 0.65 && s % 4 === 3))
+  // 2) 贝斯驱动线（平静期保留低沉半音拍托底，交火时按阵营风格切换工业铁蹄/电子律动）
+  const bassHit = heat <= 0.10 ? (s === 0 || s === 8)
+    : isBoss ? (s % 2 === 0 || (heat > 0.65 && s % 4 === 3))
     : isSoviet ? (s === 0 || s === 2 || s === 3 || s === 6 || s === 8 || s === 10 || s === 12 || s === 14)
     : (s % 2 === 0);
-  if (bassHit && heat > 0.10) {
+  if (bassHit) {
     const duck = (s === 0 || s === 8) ? (isSoviet ? 1.15 : 0.65) : 1;
     const bassMul = isSoviet && (s === 3 || s === 14) ? Math.pow(2, 1 / 12) : 1; // 弗里吉亚小二度重音
+    const calmMul = heat <= 0.10 ? 0.55 : 1;
     snd.tone({
-      freq: root * 2 * bassMul, dur: spb16 * (isSoviet ? 0.72 : 0.85), type: 'sawtooth',
-      gain: (0.055 + heat * 0.072) * duck,
+      freq: root * 2 * bassMul, dur: spb16 * (heat <= 0.10 ? 1.6 : isSoviet ? 0.72 : 0.85), type: heat <= 0.10 ? 'triangle' : 'sawtooth',
+      gain: (0.055 + heat * 0.072) * duck * calmMul,
       delay, out: snd.musicBus, lp: (theme.bassLp + heat * 860) * moodMul, vary: false,
     });
   }

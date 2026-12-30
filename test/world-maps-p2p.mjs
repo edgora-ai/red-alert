@@ -45,7 +45,7 @@ test('新地图《废墟都市》与《雪原要塞》地形特征、地堡/高�
 
 test('六幕剧情战役（序章 + I–V 幕）：第 IV 幕《废墟清剿》与第 V 幕《极地决战》完整推进与英文零残留', () => {
   assert.deepEqual(CAMPAIGN_ORDER, [
-    'first_contact', 'bridge_hold', 'obsidian_core', 'orbital_endgame', 'urban_purge', 'arctic_citadel',
+    'first_contact', 'bridge_hold', 'obsidian_core', 'urban_purge', 'orbital_endgame', 'arctic_citadel',
   ]);
 
   // 第 IV 幕：废墟清剿

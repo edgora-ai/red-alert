@@ -20,11 +20,11 @@ const CRANE_YEL = 0xb5822a;
 
 function eqPalette(side) {
   const isP = side === 'player', isE = side === 'enemy';
-  // 真实军工低饱和哑光涂装（海军岩板钢蓝 / 苏式氧化铁锈红），告别玩具亮色
-  const paintHex = isP ? 0x24496e : isE ? 0x7e2721 : (PAINT_HEX[side] ?? 0x8f7c4a);
+  // 真实军工哑光涂装（高辨识度海军钢蓝 / 苏式氧化铁锈红，兼顾暗夜/火山图轮廓对比）
+  const paintHex = isP ? 0x2f608e : isE ? 0x862b23 : (PAINT_HEX[side] ?? 0x8f7c4a);
   const accentHex = isP ? 0x48dcff : isE ? 0xff5a2c : (PAINT_HEX[side] ?? 0xffcc5c);
-  const deepHex = isP ? 0x1c2b3b : isE ? 0x341a1b : new THREE.Color(paintHex).multiplyScalar(0.36).getHex();
-  const trimHex = isP ? 0x8c9aa8 : isE ? 0xa68362 : 0xa39a82;
+  const deepHex = isP ? 0x1e3348 : isE ? 0x381c1c : new THREE.Color(paintHex).multiplyScalar(0.36).getHex();
+  const trimHex = isP ? 0xa2b3c4 : isE ? 0xb48e6c : 0xa39a82;
   return {
     paint: paintHex,
     deep: deepHex,

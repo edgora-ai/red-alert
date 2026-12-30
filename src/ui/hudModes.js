@@ -7,7 +7,9 @@ import { anchorBlocked, pilotNeedsRally, hasRiftModule } from '../sim/rift.js';
 import { scoreTeams, resultTable, computeMatchRank, debriefCrestSvg } from './scoreboard.js';
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../sim/campaign.js';
 import { dict, isEn, locItemName, locModule, locSurvivalPerk, locText } from '../i18n/i18n.js';
-import { SURVIVAL_PERK_MAP, summarizeSurvivalWave } from '../sim/survival.js';
+import { SURVIVAL_PERK_MAP, SURVIVAL_SETS, computeSurvivalSets, summarizeSurvivalWave } from '../sim/survival.js';
+import { loadCareer, upgradeTalent, computeNearMissGoals } from '../app/progression.js';
+import { evaluateDailyParMedal } from '../sim/daily.js';
 import { formatSurvivalWaveIntel } from "./hudSelectors.js";
 
 export function updateRift(ui) {
@@ -200,21 +202,51 @@ export function renderDebriefOverlay(ui, w, outcomeMeta = null) {
     const rank = computeMatchRank(w);
     ui.el.overlayRank.className = `rank-${rank.tone}`;
     ui.el.overlayRank.innerHTML = `<b>${rank.grade}</b><small>${rank.label}</small>`;
-    const { newlyUnlocked = [], meritEarned = 0 } = outcomeMeta || {};
-    if (ui.el.overlayMerit) {
-      ui.el.overlayMerit.hidden = meritEarned <= 0;
-      if (meritEarned > 0) {
-        ui.el.overlayMerit.innerHTML = en
-          ? `<strong>⚡ +${meritEarned} WAR MERIT</strong><small>Upgrade Commander Talents in the Lobby Workshop</small>`
-          : `<strong>⚡ 战局嘉奖 +${meritEarned} 军功点</strong><small>返回大厅点击「天赋·勋章」永久升级指挥官天赋</small>`;
+    const { newlyUnlocked = [], meritEarned = 0, dailyParAwarded = null, dailyStreakBonus = 0 } = outcomeMeta || {};
+    const renderMeritAndQuickTalents = () => {
+      if (!ui.el.overlayMerit) return;
+      const careerNow = loadCareer();
+      const { teasers, affordable } = (!w.observing && !w.replaying)
+        ? computeNearMissGoals(w, careerNow, en)
+        : { teasers: [], affordable: [] };
+      const showMerit = meritEarned > 0 || teasers.length > 0 || affordable.length > 0;
+      ui.el.overlayMerit.hidden = !showMerit;
+      if (!showMerit) return;
+      const bonusParts = [];
+      if (dailyParAwarded) bonusParts.push(`${dailyParAwarded.icon} ${en ? dailyParAwarded.nameEn : dailyParAwarded.nameZh} (+${dailyParAwarded.merit}⚡)`);
+      if (dailyStreakBonus > 0) bonusParts.push(en ? `🔥 Streak +${dailyStreakBonus}⚡` : `🔥 连续打卡 +${dailyStreakBonus}⚡`);
+      const dailyParInfo = w.dailyChallenge && w.survivalState
+        ? evaluateDailyParMedal(w.survivalState.score || 0, w.dailyChallenge.scoreMul || 1)
+        : null;
+      const parBadge = dailyParInfo?.achieved
+        ? `<span class="om-par">${dailyParInfo.achieved.icon} ${en ? dailyParInfo.achieved.nameEn : dailyParInfo.achieved.nameZh}</span>`
+        : '';
+      const headHtml = `<div class="om-top"><strong>⚡ ${en ? (meritEarned > 0 ? `+${meritEarned} WAR MERIT` : 'WAR MERIT') + ` (Bank ${careerNow.merit || 0})` : (meritEarned > 0 ? `战局嘉奖 +${meritEarned} 军功点` : '战局军功') + `（余额 ${careerNow.merit || 0}）`}</strong>${parBadge}${bonusParts.length ? `<small class="om-bonus">${bonusParts.join(' · ')}</small>` : ''}</div>`;
+      const teaserHtml = teasers.length
+        ? `<div class="debrief-teasers">${teasers.map(t => `<span class="dt-teaser tone-${t.tone}">${t.icon} ${t.text}</span>`).join('')}</div>`
+        : '';
+      const quickHtml = affordable.length
+        ? `<div class="debrief-quick-talents"><span class="dqt-lbl">${en ? '⚡ INSTANT UPGRADE' : '⚡ 页内直点天赋'}</span>${affordable.map(t => `<button type="button" class="dqt-btn" data-quick-talent="${t.id}">${t.icon} ${t.name} Lv${t.lv} <b>⚡${t.cost}</b></button>`).join('')}</div>`
+        : '';
+      ui.el.overlayMerit.innerHTML = `${headHtml}${teaserHtml}${quickHtml}`;
+      for (const btn of (ui.el.overlayMerit.querySelectorAll?.('.dqt-btn[data-quick-talent]') || [])) {
+        btn.onclick = () => {
+          const res = upgradeTalent(btn.dataset.quickTalent);
+          if (res.ok) {
+            ui.sound?.play?.({ type: 'techDone', silentVoice: true });
+            ui.game.onCareerUpdated?.();
+            renderMeritAndQuickTalents();
+          }
+        };
       }
-    }
+    };
+    renderMeritAndQuickTalents();
     if (ui.el.overlayMedals) {
       ui.el.overlayMedals.hidden = newlyUnlocked.length === 0;
       if (newlyUnlocked.length) {
         const md = dict().medals;
         ui.el.overlayMedals.innerHTML = `<span class="om-label">${en ? '✦ NEW MEDAL' : '✦ 解锁新勋章'}</span>`
-          + newlyUnlocked.map(m => `<span class="om-pill" title="${md[m.id]?.[1] || m.desc}">${m.icon} ${md[m.id]?.[0] || m.name}</span>`).join('');
+          + newlyUnlocked.map(m => `<span class="om-pill" title="${md[m.id]?.[1] || m.desc}">${m.icon} ${md[m.id]?.[0] || m.name}${m.reward ? ` <b>+${m.reward}⚡</b>` : ''}</span>`).join('');
       }
     }
   }
@@ -274,6 +306,17 @@ export function updateSurvival(ui) {
   if (ui.el.nextWaveBtn) {
     ui.el.nextWaveBtn.hidden = st.phase !== 'prep' || !!w.replaying || !!w.observing;
   }
+  const extractBtn = typeof document !== 'undefined' ? document.getElementById('extractWinBtn') : null;
+  if (extractBtn) {
+    const showExt = !!st.canExtract && !w.replaying && !w.observing;
+    extractBtn.hidden = !showExt;
+    if (showExt) {
+      extractBtn.textContent = en ? `🏆 Extract Win (W${st.wavesCleared})` : `🏆 凯旋撤离 (${st.wavesCleared}波)`;
+      extractBtn.title = en
+        ? 'Bank a full Survival Victory right now, or keep pushing Endless Overdrive!'
+        : '立即以胜利结算本局战功，或继续留在无尽超频冲分！';
+    }
+  }
   if (ui.el.survIntel) {
     const showIntel = st.phase === 'prep';
     ui.el.survIntel.hidden = !showIntel;
@@ -294,17 +337,24 @@ export function updateSurvival(ui) {
   }
   if (ui.el.survPerks) {
     const perks = st.perks || [];
+    const sets = (st.sets || computeSurvivalSets(perks)).filter(s => s.count >= 2);
     ui.el.survPerks.hidden = perks.length === 0;
-    const key = `${en ? 'e' : 'z'}:${perks.join(',')}`;
+    const key = `${en ? 'e' : 'z'}:${perks.join(',')}:${sets.map(s => `${s.id}${s.tier}`).join(',')}`;
     if (key !== ui.lastSurvPerksKey) {
       ui.lastSurvPerksKey = key;
       const counts = {};
       for (const id of perks) counts[id] = (counts[id] || 0) + 1;
-      ui.el.survPerks.innerHTML = Object.entries(counts).map(([id, n]) => {
+      const setHtml = sets.map(s => {
+        const def = SURVIVAL_SETS[s.id];
+        const desc = s.tier >= 2 ? (en ? def.t4En : def.t4Zh) : (en ? def.t2En : def.t2Zh);
+        return `<span class="surv-set-pill tier-${s.tier}" title="${desc}">${def.icon} ${en ? def.nameEn : def.nameZh} ${s.count}/4${s.tier >= 2 ? ' MAX' : ''}</span>`;
+      }).join('');
+      const perkHtml = Object.entries(counts).map(([id, n]) => {
         const base = SURVIVAL_PERK_MAP[id];
         const loc = locSurvivalPerk(base || { id, tag: id, name: id });
         return `<span class="surv-perk-pill${base?.core ? ' is-core' : ''}">${base?.core ? '★' : '✦'} ${loc.name}${n > 1 ? ` ×${n}` : ''}</span>`;
       }).join('');
+      ui.el.survPerks.innerHTML = setHtml + perkHtml;
     }
   }
 }

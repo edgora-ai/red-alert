@@ -24,7 +24,7 @@ export function initUiSettingsAndDockBindings(ui) {
   mute.checked = sound.settings.muted;
   sfx.oninput = () => { sound.unlock?.(); sound.setSetting('sfx', sfx.value / 100); sound.play({ type: 'select' }); }; // 拖动即试听
   mus.oninput = () => { sound.unlock?.(); sound.setSetting('music', mus.value / 100); };
-  mute.onchange = () => { sound.unlock?.(); sound.setSetting('muted', mute.checked); };
+  mute.onchange = () => { sound.unlock?.(); sound.setSetting('muted', mute.checked); game.syncSoundButton?.(); };
 
   // M6/PR16 画质、操作手感、语音播报与局内存档设置
   const userPref = loadUserSettings();

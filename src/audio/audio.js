@@ -328,26 +328,34 @@ export class Sound {
     if (this.activeVoice && this.ctx && this.activeVoice.endAt > this.ctx.currentTime && (spec.priority || 1) < (this.activeVoice.priority || 1)) {
       return false;
     }
-    this.voiceLast[cat] = now;
-    this.voiceLast[`clip:${id}`] = now;
-    this.lastVoiceAt = now;
-
     const lang = this.lang;
+    const stampCooldown = ts => {
+      this.voiceLast[cat] = ts;
+      this.voiceLast[`clip:${id}`] = ts;
+      this.lastVoiceAt = ts;
+    };
     const cached = this.voiceCache.get(`${lang}:${id}`);
     if (cached && this.ctx) {
-      return this.playVoiceBuffer(cached, spec);
+      const played = this.playVoiceBuffer(cached, spec);
+      if (played) stampCooldown(now);
+      return played;
     }
     if (this.ctx && typeof fetch === 'function' && typeof this.ctx.decodeAudioData === 'function') {
       const requestedAt = now;
       this.loadVoice(id, lang).then(buf => {
         if (!buf || !this.voiceEnabled || this.settings.muted) return;
-        if (performance.now() - requestedAt > 450) return; // 避免延迟过长产生滞后播报
-        this.playVoiceBuffer(buf, spec);
+        const doneAt = performance.now();
+        if (doneAt - requestedAt > 850) return; // 避免延迟过长产生滞后播报，且绝不消耗冷却
+        if (!urgent && doneAt - (this.voiceLast[cat] ?? -Infinity) < catGap) return;
+        if (doneAt - (this.voiceLast[`clip:${id}`] ?? -Infinity) < (spec.cooldown || 1600)) return;
+        if (this.playVoiceBuffer(buf, spec)) stampCooldown(doneAt);
       }).catch(() => {});
       return true;
     }
     if (fallbackText || spec[lang]) {
       this.speak(fallbackText || spec[lang], { urgent });
+      this.voiceLast[cat] = now;
+      this.voiceLast[`clip:${id}`] = now;
     }
     return false;
   }

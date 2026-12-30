@@ -138,7 +138,7 @@ export const EN_SURVIVAL_PERKS = {
   iron_barrage: { tag: '⚔ IRON DOCTRINE', name: 'Iron Barrage · Titan Overdrive', desc: 'Drop veteran Titan + 14s army overdrive + superweapon -25s (Next acts: +8% fire & +15% flank crit)' },
   drop_elite: { tag: 'ORBITAL DROP', name: 'Veteran Armor Drop', desc: 'Orbital-drop 2 veteran main battle tanks near the frontline to spearhead the assault' },
   drop_prism: { tag: 'PRISM BREACH', name: 'Twin Veteran Prisms', desc: 'Orbital-drop 2 veteran Prism Tanks to melt heavy armor and defense grids' },
-  drop_titan: { tag: 'TITAN FIST', name: 'Veteran Titan Vanguard', desc: 'Orbital-drop 1 veteran Titan Mech and 1 veteran Cheetah II' },
+  drop_titan: { tag: 'MECH ACES', name: 'Twin Orbital Titans', desc: 'Orbital-drop 2 veteran Titan Mechs directly onto the front line' },
   surge_ammo: { tag: 'OVERCLOCK', name: 'Army Overclock + $1,000', desc: '14s army speed/fire overdrive + 35% field heal + $1,000 war funds' },
   tech_rush: { tag: 'TECH SURGE', name: 'Cooldown -60% · Citations', desc: 'Cut all power & superweapon cooldowns by 60% and promote 3 elite units' },
   fortress_drop: { tag: 'FORTRESS', name: 'Defense Drop + 40% Repair', desc: 'Deploy 2 faction defense turrets near base (with emergency power if needed) and repair all structures +40%' },
@@ -187,6 +187,11 @@ export const EN_RANKS = {
 
 // 三幕战役台词、目标与呼号精准英译表（保持模拟层确定性中文事件，在 UI/Drama 渲染层无损转译）
 export const EN_TEXT_MAP = {
+  '地标霸权': 'Landmark Domination',
+  '🚩 战略地标全控 · 90 秒霸权倒计时启动！': '🚩 ALL LANDMARKS CONTROLLED · 90s DOMINATION COUNTDOWN!',
+  '夺回任意中立战略设施即可打断霸权胜利！': 'Recapture any neutral landmark to stop the domination timer!',
+  '⚠ 地标霸权胜利仅剩 30 秒！': '⚠ LANDMARK DOMINATION IN 30 SECONDS!',
+  '立即派遣工程师夺回任意中立据点！': 'Send an Engineer to contest any landmark immediately!',
   '电力供应已恢复': 'Power restored — defenses back online!',
   '矿车受阻，正在重新规划卸货路线': 'Harvester blocked — rerouting to Refinery.',
   '⚠ 矿车严重受阻，已就近调度并标记检查路线': '⚠ Harvester severely blocked — rerouted to nearest ore.',
@@ -221,19 +226,30 @@ export const EN_TEXT_MAP = {
   '第 V 幕': 'ACT V',
   '晨雾桥头': 'Misty Bridge',
   '黑曜石核灾': 'Obsidian Core',
-  '天基终局': 'Orbital Endgame',
+  '天基终局': 'Orbital Dawn',
+  '天基破晓': 'Orbital Dawn',
   '废墟清剿': 'Urban Purge',
   '极地决战': 'Arctic Citadel',
   '第 I 幕《晨雾桥头》': 'ACT I · MISTY BRIDGE',
   '第 II 幕《黑曜石核灾》': 'ACT II · OBSIDIAN CORE',
-  '第 III 幕《天基终局》': 'ACT III · ORBITAL ENDGAME',
-  '第 IV 幕《废墟清剿》': 'ACT IV · URBAN PURGE',
+  '第 III 幕《天基终局》': 'ACT IV · ORBITAL DAWN',
+  '第 IV 幕《天基破晓》': 'ACT IV · ORBITAL DAWN',
+  '第 III 幕《废墟清剿》': 'ACT III · URBAN PURGE',
+  '第 IV 幕《废墟清剿》': 'ACT III · URBAN PURGE',
   '第 V 幕《极地决战》': 'ACT V · ARCTIC CITADEL',
   '第 I 幕 · 晨雾桥头': 'ACT I · MISTY BRIDGE',
   '第 II 幕 · 黑曜石核灾': 'ACT II · OBSIDIAN CORE',
-  '第 III 幕 · 天基终局': 'ACT III · ORBITAL ENDGAME',
-  '第 IV 幕 · 废墟清剿': 'ACT IV · URBAN PURGE',
+  '第 III 幕 · 天基终局': 'ACT IV · ORBITAL DAWN',
+  '第 IV 幕 · 天基破晓': 'ACT IV · ORBITAL DAWN',
+  '第 III 幕 · 废墟清剿': 'ACT III · URBAN PURGE',
+  '第 IV 幕 · 废墟清剿': 'ACT III · URBAN PURGE',
   '第 V 幕 · 极地决战': 'ACT V · ARCTIC CITADEL',
+  '第 V 幕 终战凯旋 · 和平重临': 'ACT V FINALE · PEACE RESTORED',
+  '沃尔科夫的极地最高要塞已化为焦土！全线停火协议生效，向每一位跨幕归来的战士致敬！':
+    'Volkov\'s Arctic Citadel has fallen! Theater ceasefire is in effect — salute every veteran returning home!',
+  '双桥坍塌 · 两栖工兵驰援！': 'BRIDGES DOWN · AMPHIBIOUS RESCUE!',
+  '河谷桥梁已中断！应急两栖登陆艇与修桥工程师已空投南岸——抢修大桥或直接气垫强渡！':
+    'Valley bridges collapsed! Emergency Hovercraft & Engineer dropped on the south bank — rebuild or cross amphibiously!',
   '陈凛上校 · 城市清剿组': 'COL. CHEN · URBAN OPS',
   '陈凛上校 · 极地联合司令部': 'COL. CHEN · ARCTIC HQ',
   '沃尔科夫元帅 · 暗影游击频道': 'MARSHAL VOLKOV · SHADOW NET',
@@ -435,10 +451,19 @@ export const EN_TEXT_MAP = {
   '3 分钟高燃开局！率光棱指挥官、喷火突击队与工程师直扑前沿地堡与装甲纵队，瞬享清剿、抢修与空降破阵！': '3-minute adrenaline opener! Lead Prism Commander, Flamers & Engineer straight into forward bunkers and armor!',
   '晨雾弥漫的大河要冲，死守双桥抗击沃尔科夫装甲先锋，在雷暴空降增援与战术抉择后渡桥反攻！': 'Misty river chokepoint! Hold twin bridges against Volkov’s vanguard, then counterattack after storm drop-pod reinforcements!',
   '雷暴倾盆的玄武峡谷，随陈凛上校率老兵泰坦与光棱突袭核电站，引爆电网瘫痪磁暴防线！': 'Storm-lashed basalt canyon! Strike enemy Nuclear Reactors with Col. Chen’s veteran Titans & Prisms to blackout Tesla defenses!',
-  '星夜决战平原！迎战沃尔科夫「陨星」航母与基洛夫空天舰队，在超武对轰与破晓总攻中终结战争！': 'Starlit plains finale! Clash with Volkov’s Meteor Carrier & Kirov armada in a superweapon showdown at dawn!',
-  '暴雨暮色中的废墟都市！红军游击军团盘踞十字路口四座钢筋地堡，率喷火兵、狙击手与光棱纵队逐栋清剿！': 'Stormy urban ruins! Red guerrillas hold crossroads bunkers—breach and clear block-by-block with Flamers, Snipers & Prisms!',
-  '风雪呼啸的极地冰湖要塞！沃尔科夫亲率双天启与英雄重甲死守雪原堡垒，率空天舰队与王牌泰坦终结极地战局！': 'Blizzard-swept Arctic fortress! Volkov defends the frozen citadel with twin Apocalypses—end the war with Carrier & Ace Titan!',
-  '光棱指挥官「星穹一号」': 'PRISM VANGUARD "NOVA-1"',
+  '星夜决战平原！迎战沃尔科夫「陨星」航母与基洛夫空天舰队，在超武对轰与破晓总攻中撕碎红军天基封锁线！': 'Starlit plains showdown! Shatter Volkov’s Meteor Carrier & Kirov blockade in a superweapon clash at dawn!',
+  '破晓总攻！携手满级 Lv3 王牌泰坦与天基离子炮踏平红军前敌司令部': 'Dawn assault! Lead your Lv3 Ace Titan and Orbital Ion strikes to crush the Soviet plains HQ.',
+  '击溃红军平原指挥中枢，打通进军极地冰湖要塞的最后通道': 'Destroy the Soviet plains command center to open the final approach to the Arctic Citadel.',
+  '暴雨暮色中的废墟都市！红军游击军团盘踞十字路口三座钢筋地堡，率喷火兵、狙击手与光棱纵队逐栋清剿！': 'Stormy urban ruins! Red guerrillas hold three crossroads bunkers—breach and clear block-by-block with Flamers, Snipers & Prisms!',
+  '风雪呼啸的极地冰湖要塞！沃尔科夫亲率双天启与英雄重甲死守雪原堡垒，率空天舰队与王牌泰坦终结战争！': 'Blizzard-swept Arctic fortress! Volkov defends the frozen citadel with twin Apocalypses—end the war with Carrier & Ace Titan!',
+  '林澈上校「光棱统帅」': 'COL. LIN · PRISM COMMANDER',
+  '光棱指挥官「星穹一号」': 'COL. LIN · PRISM COMMANDER',
+  '黎明来了！满级 Lv3 精英王牌「泰坦」已空降战区，下达最终增援命令，撕碎红军平原封锁线！':
+    'Dawn breaks! An Lv3 Elite Ace Titan has landed — pick your strike command and shatter the Soviet blockade!',
+  '✦ 第 IV 幕高潮 · 破晓路线抉择': '✦ ACT IV CLIMAX · DAWN DOCTRINE',
+  '以精准护城还是全频轨道火力击穿平原封锁线？': 'Breach the plains blockade with surgical precision or total orbital fire?',
+  '🛡 仁帅 · 精准破晓': '🛡 GUARDIAN · PRECISION DAWN',
+  '✦ 第 III 幕高潮 · 都市路线抉择': '✦ ACT III CLIMAX · URBAN DOCTRINE',
   '破晓突击 · 武器全开': 'FIRST CONTACT · WEAPONS HOT',
   '光棱阵列已充能完毕！喷火组跟我压制前方地堡，工程师顺手回收路旁战车残骸！': 'Prism array hot! Flamers on me to clear that bunker—Engineer, salvage that armored wreck!',
   '防线失守': 'DEFENSE BREACHED',
@@ -720,7 +745,8 @@ export function translateZhToEn(text) {
       '猎豹坦克': 'Cheetah II MBT', '猎豹II主战坦克': 'Cheetah II MBT', '防空猎手': 'Hunter AA', '暴君重坦': 'Tyrant Heavy', '极光重坦': 'Aurora Heavy',
       '火箭炮车': 'MLRS Artillery', '长剑导弹车': 'Longsword MLRS', '两栖气垫艇': 'Amphibious Hovercraft',
       '泰坦巨神机甲': 'Aegis Titan', '天启超级重坦': 'Apocalypse Tank', '黑鹰无人机': 'Ghost Drone', '黑鹰炮艇机': 'Sunrise Gunship',
-      '光棱指挥官': 'Prism Commander', '光棱指挥官·凌霄': 'Prism Commander', '先锋机甲·凌霄': 'Prism Commander',
+      '光棱指挥官': 'Col. Lin · Prism Cmdr', '光棱指挥官·林澈': 'Col. Lin · Prism Cmdr', '林澈上校': 'Col. Lin',
+      '光棱指挥官·凌霄': 'Col. Lin · Prism Cmdr', '先锋机甲·凌霄': 'Col. Lin · Prism Cmdr',
       '磁暴突击英雄': 'Tesla Commando', '磁暴突击英雄·沃尔科夫': 'Tesla Commando', '磁暴突击·沃尔科夫': 'Tesla Commando',
       '基洛夫空艇': 'Kirov Airship', '空天航母': 'Meteor Carrier', '陨星空天航母': 'Meteor Carrier',
       '采矿车': 'Harvester', '机动基地车': 'MCV',
@@ -1005,6 +1031,28 @@ export function translateZhToEn(text) {
   if (mSellMany) {
     return `⚠ Confirm selling ${mSellMany[1]} structures (+$${mSellMany[2]})? Press [${mSellMany[3]}] again within 2.5s`;
   }
+  const mExtract = text.match(/^(?:无尽生存 · )?第 (\d+) 波凯旋撤离$/);
+  if (mExtract) return `Wave ${mExtract[1]} Extraction Victory`;
+  const mSurvSet = text.match(/^([^\s]+)\s+(焦土爆破|连锁光棱|机械蜂群|轨道终局)\s+(2\/4 套装激活|4\/4 终极共鸣)!?$/);
+  if (mSurvSet) {
+    const setNames = { '焦土爆破': 'Scorched Pyro', '连锁光棱': 'Prism Chain', '机械蜂群': 'Mech Swarm', '轨道终局': 'Orbital Endgame' };
+    const tierTxt = mSurvSet[3].startsWith('4') ? '4/4 Apex Resonance' : '2/4 Set Active';
+    return `${mSurvSet[1]} ${setNames[mSurvSet[2]]} ${tierTxt}!`;
+  }
+  const mCatchup = text.match(/^✦ 反击模组空投解锁（阶段 (\d+)）：在下方三选一强化白隼扳回局势！$/);
+  if (mCatchup) return `✦ Comeback Module Unlocked (Tier ${mCatchup[1]}): Pick 1 of 3 Falcon upgrades below to turn the tide!`;
+  if (text === '挑选质变流派核心或战术强化，构筑 2/4 件套流派进化！') {
+    return 'Pick a core build card or tactical boost to trigger 2/4-piece Archetype Evolutions!';
+  }
+  if (text === 'Boss 击破！额外获 +1 次词条刷新，挑选流派词条凑齐 2/4 件套！') {
+    return 'Boss defeated! +1 free Perk Reroll awarded — build toward 2/4-piece Archetype sets!';
+  }
+  if (text === '基地全员建制完整撤离，本次防线战功已全额计入档案！') {
+    return 'Command garrison extracted cleanly with full survival merit banked!';
+  }
+  if (text === '现可随时点击顶部「🏆 凯旋撤离」以胜利结算，或继续冲击无尽超频！') {
+    return 'Click "🏆 Extract Win" anytime to bank a Victory, or push Endless Overdrive!';
+  }
   if (text === '敌军主基地摧毁') return 'Enemy HQ Destroyed';
   const mRetOre = text.match(/^🚛 (\d+) 辆矿车立即返厂卸矿（\+\$(\d+)）$/);
   if (mRetOre) return `🚛 ${mRetOre[1]} Harvester(s) returning to deposit ore (+$${mRetOre[2]})`;
@@ -1031,7 +1079,7 @@ export function translateZhToEn(text) {
     const actMap = { '序章': 'PROLOGUE', '第 I 幕': 'ACT I', '第 II 幕': 'ACT II', '第 III 幕': 'ACT III', '第 IV 幕': 'ACT IV', '第 V 幕': 'ACT V' };
     const nameMap = {
       '破晓突围': 'Dawn Breakthrough', '晨雾桥头': 'Misty Bridgehead', '黑曜石核灾': 'Obsidian Core',
-      '天基终局': 'Orbital Endgame', '废墟清剿': 'Urban Purge', '极地决战': 'Arctic Citadel',
+      '天基终局': 'Orbital Dawn', '天基破晓': 'Orbital Dawn', '废墟清剿': 'Urban Purge', '极地决战': 'Arctic Citadel',
     };
     return text.startsWith('🎯')
       ? `🎯 ${actMap[mActIntro[1]] || mActIntro[1]} · ${nameMap[mActIntro[2]] || mActIntro[2]} — Objective Updated`
@@ -1050,7 +1098,7 @@ export function translateZhToEn(text) {
   if (mWinBody) {
     const nameMap = {
       '破晓突围': 'Dawn Breakthrough', '晨雾桥头': 'Misty Bridgehead', '黑曜石核灾': 'Obsidian Core',
-      '天基终局': 'Orbital Endgame', '废墟清剿': 'Urban Purge', '极地决战': 'Arctic Citadel',
+      '天基终局': 'Orbital Dawn', '天基破晓': 'Orbital Dawn', '废墟清剿': 'Urban Purge', '极地决战': 'Arctic Citadel',
     };
     return `Well done, Commander! "${nameMap[mWinBody[1]] || mWinBody[1]}" defense line shattered — prepare for the next operation!`;
   }
@@ -1174,6 +1222,6 @@ export function helpManualHtml(lang, keys = {}) {
       </table>
     </div>
     <div class="help-tips"><b>三核进阶指南</b>：重炮/烈焰/侧背暴击叠加 <b>熔甲破防 ×1–3</b>（最高 +30% 易伤），光棱/狙击/泰坦命中满层触发 <b>破甲爆裂 ×1.18</b>！机枪/烈焰可 <b>火力压制</b> 步兵使其蹲伏减速（英雄与 Lv3 王牌光环可快速鼓舞解除）；遇 Boss 二阶段红圈蓄力按 <b>[X] 智能散兵</b> 径向逃离，或用 EMP 打断并附加破甲×2。战役存活老兵将跨幕继承（左侧王牌栏一键选中/定位/危急撤修），仁帅与铁腕抉择将改写沃尔科夫反制与双线结局！</div>
-    <div class="help-tips"><b>红警灵魂骚套路（V52）</b>：<b>工程师破门劫车</b>（右键 EMP/磁暴瘫痪、残血 ≤35% 敌方载具或敌军矿车直接策反接管并回血 48%）；<b>敌营渗透三连</b>（占敌矿厂窃库 25%、占电厂令敌营断电 8s、占兵营重工窃取 3 次天生 Lv1 老兵蓝图）；<b>战地废料改装</b>（地面战车/机甲碾压回收残骸返现 + 回血 12% + 最高 ⚙×2 火力/射速改装）；<b>英雄高压充能</b>（沃尔科夫站磁暴线圈旁 / 凌霄站激光塔旁触发 +35% 火力、+2 射程且停电照样开火）；中场补给箱 16% 概率爆出 <b>18s 全图透视 / 跨阵营绝密原型机空投</b>，击杀敌方王牌更有 <b>猎头悬赏金币雨</b>！</div>
+    <div class="help-tips"><b>红警灵魂骚套路（V52）</b>：<b>工程师破门劫车</b>（右键 EMP/磁暴瘫痪、残血 ≤35% 敌方载具或敌军矿车直接策反接管并回血 48%）；<b>敌营渗透三连</b>（占敌矿厂窃库 25%、占电厂令敌营断电 8s、占兵营重工窃取 3 次天生 Lv1 老兵蓝图）；<b>战地废料改装</b>（地面战车/机甲碾压回收残骸返现 + 回血 12% + 最高 ⚙×2 火力/射速改装）；<b>英雄高压充能</b>（沃尔科夫站磁暴线圈旁 / 林澈上校站激光塔与光棱塔旁触发 +35% 火力、+2 射程且停电照样开火）；中场补给箱 16% 概率爆出 <b>18s 全图透视 / 跨阵营绝密原型机空投</b>，击杀敌方王牌更有 <b>猎头悬赏金币雨</b>！</div>
     <div class="help-tips"><b>职业级 RTS 操控与 V100 黄金版 · V150 黄金里程碑 → V300 黄金里程碑全系统（V73–V300）</b>：<b>Ctrl+1–9</b> 支持编队生产建筑（按号自动切建造页），<b>Ctrl+Shift+1–9</b> 一键从旧编队夺取重组；按 <b>,</b> 或 <b>Alt+F</b> 不切离前线视角轮询选中空闲兵营/工厂（连按或 <b>Shift+,</b> 跳镜定位）。兵营/战车厂右键友军设 <b>动态跟车增援</b>，右键矿脉设 <b>分矿采矿集结</b>。按住 <b>Ctrl+右键/拖拽</b> 下达 <b>编队齐速推进</b>，在途导弹/炮弹自动防溢出分火。按 <b>O</b> 拉升 <b>战略高空缩放 NATO 图标</b>；按 <b>F6</b>（或点击顶栏 <b>科技树</b>）随时呼出 <b>4 阶交互式阵营科技树蓝图</b> 并直点排产。小地图左键可直接下达攻推/巡逻/支援/超武与 <b>Alt+左键</b> 信号。选中步兵点亮翡翠色 <b>3D 弹坑掩体环</b>，悬停敌军即时显示 <b>强克制 / 重甲跳弹 / 无法对空</b> 实时评估；点击锁定建造项 <b>一键跳转并高亮前置建筑</b>，基地头顶实时显示低电 <b>⚡</b> 降速与 <b>空闲产线</b> 提醒，遭遇战晋升的 Lv2/Lv3 老兵实时入驻左侧 <b>王牌小队快选栏</b>！蓝军实装 <b>光棱防御塔串联增幅网</b>（周边 3 塔汇聚最高 +120% 伤害）、破盾 <b>极光重坦</b>、拆楼 <b>长剑导弹车</b> 与双发地狱火 <b>死神无人机</b>；红军实装免疫碾压 <b>磁暴步兵</b> 与极速反甲 <b>恐怖自爆蜘蛛</b>。6 张战场均具专属动态事件与实时倒计时胶囊：<b>极地暴风雪</b>（视野 -2）、<b>峡谷离子风暴</b>（能量火力 +15% / 空速 -20% + 3D 蓝紫落雷）、<b>矿区富矿井喷</b>、<b>草原战略空投走廊</b>、<b>河谷断桥两栖</b> 与 <b>都市巷战堡垒</b>。大厅高级设置支持 <b>5 项自定义遭遇战变异规则</b> 及 <b>全图透视</b> 与 <b>一键战局种子分享链接</b>，解锁全部 <b>16 枚荣誉勋章</b>；战后支持交互切换 <b>军力 / 经济 / 击毁</b> 曲线并一键导出 <b>1200×630 战报 PNG 海报</b>（含 <b>战损转化 %</b> 效率指标）！回放按 <b>V</b> 切分阵营视野、按 <b>N</b> 跳焦点战区、点击时间轴高光节点并支持 <b>⚡ 接管实战</b> 改写结局！大厅与席位支持自选 <b>4 大宿敌 AI 将军</b>（铁血/游击/科技/空天霸权），编队单兵血条微操格右键残血单位瞬间倒车撤修，⚙ 设置内置 <b>3 槽位战局存档</b>，生涯勋章墙支持 <b>FWP_PROF1</b> 档案代码一键备份恢复，选中建造厂按 <b>[D]</b> 可重新打包为 <b>机动基地车 MCV</b>（转移基地/躲核弹），选中防御炮塔右键敌军可 <b>手动锁定集火目标</b>（按 <b>[S]</b> 取消），战后结算支持按 <b>[R]</b> 一键 <b>⚡ 回到转折点重战</b>（<b>[Enter]</b> 再来一局 · <b>[Esc]</b> 返回部署），建筑选址实时预览 <b>电网盈亏、3D 光棱串联光束、矿脉距离与高地射程</b>；支持框选炮塔集群、<b>Ctrl/双击同类建筑全选</b>、右侧 <b>宏观快选芯片</b>、<b>[Alt+Shift+R]</b> 全基地一键同步维修与 <b>[Shift+Alt+F]</b> 全产线统一集结；作战单位右键友军可 <b>绑定动态护航</b>，选中耗电建筑按 <b>[U]</b> 可 <b>选择性断电节能</b>，低电时按 <b>[Alt+U]</b>（或点击警报条 <b>⚡ 减载</b>）一键 <b>紧急减载保防御塔</b>、富余时自动复电；<b>Shift+右键</b> 支持 <b>×5 批量撤单且保留在产进度</b>，小地图实时投射 <b>选中部队作战航线、断电斜杠、镜头定位光环与防穿雾战略地标悬停提示</b>（补给箱/大桥/油井/基地/矿脉），按 <b>[Y / Alt+A]</b> 全选战力（<b>Shift+Y / Shift+Alt+A</b> 仅选空闲后备军、<b>Alt+I</b> 全选矿车），连按 <b>[空格]</b> 空间去重巡检多线警报，按 <b>[M]</b> 一键静音，悬停任意可见炮塔/单位/油料堆即时显示 <b>3D 射程威慑圈与维修/爆破半径</b>，按 <b>[Alt+G]</b> 开启经典红警 <b>强制炮击地面</b>（盲炸逼隐/排雷/焚林），多选建筑按 <b>[X]</b> 可安全 <b>批量回收</b>（最后一座建造厂双按防误卖），载矿车右键己方矿厂或按 <b>[D]</b> 可 <b>立即返厂卸矿</b>，选中矿车/MCV 支持一键 <b>🛡 呼叫护航</b> 调派就近空闲战力，按 <b>[Shift+F9]</b> 一键 <b>快速读档</b>，高空战略缩放 <b>[O]</b> 全面覆盖光棱/轨炮/空天旗舰与断电斜杠 NATO 图标，3D 战场新增 <b>建筑 ⚡断电 头顶微章与矿车金色载矿副条</b>，底栏编队徽章实时呈现 <b>受击红闪预警与产线忙闲圆点</b>（支持 <b>Shift+点击</b> 合并选中，编队与镜头书签随快存/存档位完整保留），选中产线可直接点击 <b>交互队列芯片撤单</b> 或一键 <b>清除集结点 ✕</b>，回放支持 <b>[ / ]</b> 上下跳转高光节点（含超武/星穹/占领/劫持，全图与 <b>[V]</b> 分阵营视野同步透视雷场/扫描/维修与 3D 产线进度），多兵营/多战车工厂支持 <b>全自动负载均衡并行造兵</b>，工程师靠近敌方潜伏地雷自动 <b>安全排雷 (+$50 拆弹回收)</b>，作战单位支持 <b>[Alt+H] 静默停火</b>（头顶 <b>🔇停火</b> 微章，保护幻影/狙击潜行伏击且仍响应手动右键点名），按 <b>[Alt+E]</b>（或点 <b>✈ 空军</b> 宏芯片）一键全选空天作战机群，按 <b>[Alt+S]</b> 一键圈选 <b>远程攻城炮与特种支援兵团</b>（火箭炮/长剑/狙击/幻影/工程师，全部高阶组合热键已内置 <b>按键设置</b> 速查表），<b>[F6] 科技树</b> 实时呈现已拥有/在产数量、电力增减与 <b>Shift+点击 ×5</b> 批量排产，选中英雄/工程师或悬停 <b>[W] 大招按钮</b> 实时投射 <b>3D 光环、排雷与终极技射程圈</b>，3D 战场直观显示 <b>城市堡垒驻军（🏰）与气垫登陆艇载员（🚤）微章及蔚蓝载量副条</b>，支持经典红警 <b>⏸ 生产暂挂（ON HOLD）</b>（含建造厂在内完整冻结保留进度不断电），右侧新增 <b>🎯 攻城 / ⏸ 暂挂</b> 宏快选芯片且可点击 <b>超级武器倒计时条</b> 一键瞄准或防穿雾定位基地，鼠标悬停 <b>微操血条格 / 兵种胶囊 / 编队徽章</b> 即时点亮 <b>3D 战场金色定位光环</b>，受损载具右键友方 <b>修理厂</b> 或伤兵右键 <b>野战医院</b> 即刻显示智能急救意图并自动进厂/入圈回血，混编部队按 <b>[Tab]</b> 切换子群时右侧浮现 <b>兵种面包屑与一键还原整编条</b>，随时按 <b>[Alt+P]</b> 键盘暂挂/恢复当前产线（双击侧栏产线胶囊直跳镜头，右键产线待产芯片一键 <b>优先插队</b> 不丢进度），小地图专属区分 <b>驻军/空置城市堡垒与暂挂双竖标记</b>，遭遇战大厅自动记忆上次部署偏好，编队微操格以 <b>👑 皇冠</b> 标出队内王牌击杀王，载兵气垫艇在深水按 <b>[D]</b> 自动导航至最近海岸并抢滩卸载，侧栏建造卡实时显示 <b>多产线加速/低电惩罚后的真实有效建造耗时</b>，高空战略视角 <b>[O]</b> 专属覆盖 <b>两栖运输舰与暂挂双竖 NATO 图标</b>，小地图来袭超武准星实时标注 <b>落点倒计时秒数</b>，3D 战场与悬停侦察卡同步显示 <b>⚡EMP 瘫痪与 🛡铁幕护甲读秒微章</b>，右上角警报条新增 <b>⏸ 产线暂挂 · 一键 ▶ 恢复</b>，<b>[F6] 科技树</b> 全节点支持悬停查看 <b>完整军工属性与实时造时</b>，电网悬停卡片精准核算 <b>断电建筑节能量与敌方渗透瘫痪倒计时</b>，编队栏独立区分 <b>暂挂琥珀脉动圆点</b> 且底坞单选直显 <b>[⏸暂挂] / EMP / 铁幕读秒</b>，左侧王牌栏同步 <b>⚡EMP/🛡铁幕微标、右键一键撤修与 3D 悬停定位环</b>，侧栏产线胶囊实时倒计 <b>有效剩余造时 ETA</b>，悬停任意编队/王牌/产线/微操格均在 <b>3D 战场与战术小地图同步点亮金色定位信标</b>（小地图同步绘制 <b>Shift 多段排队航线与两栖抢滩向量</b>），选中城市堡垒或气垫艇可直接点击 <b>单兵载员芯片</b> 选择性单独撤离/卸载，侧栏建造卡精准排除断电建筑余电虚警并标示 <b>⏸ 暂挂 / ⏻ 断电</b> 徽章，单选详情栏实时读秒展示 <b>EMP/铁幕/聚变冲锋/超频</b>，悬停 <b>战报条 / 警报条 / 超武倒计时</b> 无需切镜即可在小地图先亮十字雷达定位靶，多选己方建筑专属提供 <b>批量群控条</b>（暂挂/循环/断电/维修）与微操格右键挂机维修，混编部队支持一键 <b>↩ 剥离伤兵撤修</b> 同时保留健康主力作战，悬停敌方铁幕单位/EMP 瘫痪目标触发专属 <b>减伤转火预警与免费输出意图提示</b>，普通/困难 AI 升级 <b>受袭矿车紧急避险回厂与核心建筑受损自动抢修</b>，悬停底部指挥坞 <b>支援技 [F2–F4] / 英雄大招 [W] / 战术狂热 [T] / 超级武器 [V]</b> 即时展示完整军工参数与卫星站 -20% 冷却悬停卡，底坞精准区分 <b>建筑集群 ×N 与暂挂一键恢复 [Alt+P]</b>，悬停顶栏 <b>战区反制顾问胶囊</b> 同步在小地图与 3D 战场预览威胁靶标及重伤单位定位环，悬停 <b>1–9 编队徽章</b> 即时展开军工编制/总火力/产线战态悬停卡，小地图与 <b>3D 悬停侦察卡</b> 同步呈现防穿雾在产进度、英雄旗舰大招、气垫艇载员、矿车矿载与敌方工程师渗透彩蛋情报，普通/困难 AI 升级 <b>优先拦截渗透工程师与濒毁登陆艇紧急抢滩保兵</b>（并强化缺矿车/缺电破冰防死锁、多基地分矿空地协防与全确定性天象物理），战术烟幕立即打断敌军远距锁定，占楼/劫船彻底清退敌兵并完整继承跨幕老兵履历与驻军经验，全套操控升级为 <b>互斥瞄准态、对称 Shift+Tab 子群循环、保留键改键保护、720p HUD 与 3D 头顶微章零撞车防裁切、瀑布/高地 VFX 严格贴合迷雾与海拔、断电/暂挂/停火/抢滩专属拟音与干净语音闪避静音同步</b>，AI 遭遇喷火兵攻楼或堡垒濒毁会智能弃堡撤离反打，战后复盘新增 <b>科技攀升与建造时序对比</b> 及 <b>战损转化/经济效率对比</b>，并可在 ⚙ 设置开启 <b>色弱友好 / 高对比阵营色</b> 与 <b>实时帧率/实体遥测</b>。<b>V207–V214 视听与战术奇观跃升</b>：重炮/空袭/核爆实时在战场留下 <b>持久 3D 立体炮弹坑与 15s 冷却余烬</b>（直观呈现步兵掩体地形伤痕）；按 <b>[Alt+Q]</b>（或点击侧栏子阵营协议条）一键瞬发 <b>六大子阵营专属战地主动王牌协议</b>（光棱谐振过载/纳米战地抢修罩/空天侦察增援/钢铁洪流冲锋/温压燃烧齐射/幽灵烟幕突袭，AI 将军亦对称施放）；点击带 <b>📍 定位</b> 标记的 EVA 战地通讯窗或右侧 <b>高价值战报微胶囊</b>（旗舰/王牌/劫车/断桥/协议）即可直接平滑切镜并点亮小地图雷达定位环；晋升 <b>Lv3 精英王牌</b> 自动辐射 4.5 格金色 <b>战地指挥光环</b>（周边友军 +10% 火力 / +8% 移速）；跨河大桥爆破激起冲天水柱并漂浮断桥浮板，<b>$1,200 决战超频箱</b> 配备绯金高塔信标与着陆尘浪；右键拖拽阵型按住 <b>Alt</b> 实时投射金色弯月 <b>包抄弧阵预瞄线</b> 与顶部动态展开横幅！<b>V215–V218 悬赏与战区实景抛光</b>：敌方 Lv3 王牌（<b>+$500</b>）与 Boss（<b>+$750</b>）脚下投射旋转绯金 <b>3D 通缉悬赏瞄准环</b>（悬停侦察卡赏金同步）；基地超级武器进入 25 秒充能或就绪时升起实景 <b>3D 离子/核弹双环充能光柱</b>；随时按 <b>[Alt+W]</b> 一键剥离残血（&le;55%）单位倒车撤修并保留健康主力继续操作；高空战略视角 <b>[O]</b> 实时脉动 <b>3D 战区热点雷达脉冲环</b> 标示激战与超武落点！<b>V219–V222 空战物理与基地能源光束网</b>：飞行单位拟真 <b>转弯压坡侧倾与巡航俯仰</b>，击落进入 <b>3D 螺旋着火坠毁轨道</b>（坠河激起冲天水柱，坠陆炸出焦土弹坑）；在线 <b>光棱防御塔</b> 常驻连接 <b>3D 串联光导网络</b>，<b>修理厂与野战医院</b> 向伤兵/伤车实时投射 <b>焊修/生物急救光束</b>；按 <b>[Alt+C]</b> 按伤势严重度轮询受损建筑（<b>[Shift+Alt+C]</b> 即刻自修），小地图 <b>Alt+右键</b> 直接下达快捷攻移！<b>V223–V226 雷达、重炮与宏操抛光</b>：在线雷达站启用经典 <b>38° 磷光余辉扇扫</b>、同心测距环与 <b>光棱串联电网线</b>（低电/断电闪烁 <b>⚡ 雷达低电 / 离线</b> 干扰徽章）；重炮、轨炮与火箭炮地面开火激起 <b>3D 震尘冲击环</b>；<b>战况</b> 面板展示防穿雾友方 <b>科技阶梯 / 军力 / ⚡超武</b> 摘要；普通/困难 AI 升级 <b>优先外科打击核电与光棱节点</b>；按 <b>[Alt+B]</b> 一键轮询全部建造厂与基地车并直切建筑建造页！<b>V227–V230 生存情报、夜战防线与重炮水柱</b>：无尽生存休整期 HUD 新增 <b>下波战术情报微章</b>（<b>☠ Boss / ✈ 空袭 / 👁 潜行 / 🎯 远程 / 几路包抄</b>）及悬停精准兵种反制建议；<b>光棱塔与 SAM 防空阵地</b> 补齐夜战/黄昏/雨雾 <b>3D 炮塔探照灯</b>，重炮/导弹落水激起 <b>高耸 3D 水柱间歇泉与双层浪环</b>；按 <b>[Alt+T]</b> 一键全选在线防线炮塔（同时点亮区分地面/高地/防空青/离线橙的 <b>全防线 3D 覆盖射程圈</b> 并可直接右键统一集火，连按跳转防线重心，<b>[Shift+Alt+T]</b> 秒选受损或离线炮塔抢修）！<b>V231–V234 重型空军下洗流、超武残能场与态势微章</b>：重型飞行器（<b>武装炮艇 / 空天航母 / 基洛夫</b>）悬停或巡航时在地面卷起 <b>生态自适应 3D 旋翼下洗尘环</b>、掠过水面激起径向喷雾浪环；<b>战术核弹与离子炮</b> 落点留下防穿雾 <b>3D 放射性荧光绿余辉场 / 电青离子化残能场</b> 与升腾余烬电弧；己方处于 <b>静默停火 [Alt+H]</b> 或 <b>固守阵地 [G]</b> 的单位头顶呈现纯矢量 <b>3D 战术姿态微章</b>（琥珀禁射准星 / 天青固守盾，告别忘关停火）；按 <b>[Alt+L]</b>（<b>[Shift+Alt+L]</b> 仅看未占领）一键轮询全图可见 <b>战略地标</b>（油井、卫星站、野战医院、桥梁维修屋）！<b>V235–V238 桥梁态势、落基防坑与矿斗载兵</b>：战术小地图新增防穿雾 <b>跨河大桥实时状态</b>（完好通车、<b>&lt;55% 危桥闪橙</b> 伴随桥面 3D 滚烟火星、断桥 <b>红色 ✕ 路阻</b>）；建造落点进入可见敌方对地炮塔射程时，幽灵自动转 <b>警告橙</b> 并同步投射 <b>敌塔红色 3D 火力网与警戒红线</b>（顶栏提示 <b>⚠ 敌塔射程覆盖</b>）；采矿车 <b>3D 黄金矿斗按 0–100% 载矿比例平滑长高</b>（满载泛金光）；按 <b>[Alt+M]</b>（<b>[Shift+Alt+M]</b> 全选）一键框选 <b>满载气垫登陆艇或驻军战术堡垒</b>，无缝衔接 <b>[D]</b> 抢滩/撤离！<b>V239–V242 超武雷达信标、凝固汽油火海与精锐宏操</b>：战术小地图新增防穿雾 <b>超级武器充能/就绪设施脉冲信标</b>（<b>⚡ / ☢</b> 充能进度环与就绪双脉冲告警）；基洛夫温压航弹、巡航导弹与喷火兵命中陆地留存 <b>持续 3D 凝固汽油燃烧火区</b>；已占领 <b>油井与卫星站</b> 实时喷涌油气火炬与上行青光脉冲；按 <b>[Alt+K]</b> 一键框选全部 <b>T3 高科精锐与英雄打击群</b>（与廉价前排兵彻底分离，<b>[Shift+Alt+K]</b> 专选英雄与决战旗舰）！<b>V243–V246 防空紧急升空、3D 铁幕护罩与智能防空 AI</b>：按 <b>[Alt+N]</b> 一键紧急调遣全图可对空机动部队（<b>[Shift+Alt+N]</b> 连同在线 <b>SAM/激光塔</b> 一并选中，连按直接锁镜来袭敌机，且混选部队与防御塔右键敌军同步触发 <b>齐射+炮塔锁火</b>）；<b>铁幕与聚变冲锋</b> 实装经典 <b>3D 暗红黑耀能量罩、旋转晶格与底环</b>，架设火炮配备四角发光 <b>3D 锚定锁标</b>；普通/困难 AI 遭遇基洛夫/空天航母入侵将自动联动 SAM 与防空车紧急拦截，低电耗电大头诊断精准排除已手动断电建筑！<b>V247–V250 里程碑 · 潜行暴露告警、空投伞降与工兵宏操</b>：己方潜行中的 <b>幻影坦克与幽灵狙击手</b> 一旦被敌方近身反隐或卫星扫描识破，脚下隐形环立即转 <b>猩红急闪</b> 并在左上翼弹出纯矢量 <b>3D 猩红雷达侦测眼告警</b>；中场 <b>战术补给箱</b> 新增 <b>3D 降落伞风摆空投着陆演出</b>；按 <b>[Alt+V]</b>（<b>[Shift+Alt+V]</b> 仅选空闲工兵）一键专选 <b>工程兵军团</b>（与前排炮火彻底隔离，自动点亮 2.6 格翡翠排雷环以便抢占油井、修桥与劫车）！<b>V251–V254 废料锻金光环、矿车求救雷达与拾荒 AI</b>：完成战地吞噬改装的 <b>Scrap Lv1/Lv2 战车</b> 配备旋转八角 <b>3D 锻金改装光环</b>，受到英雄/教义高压超频的防御塔亮起双层逆旋 <b>3D 电青高压等离子环</b>；战术小地图新增防穿雾 <b>受袭/残血矿车求救菱标</b>、<b>战术烟幕虚线圈</b> 与实时视野 <b>可打捞残骸金菱标</b>（悬停直读回收金额）；按 <b>[Shift+Alt+I]</b> 秒选受袭、残血或空闲采矿车并自动锁镜急救经济，普通/困难 AI 战车战后也会顺路拾取残骸完成废料改装！<b>V255–V264 十轮战术全面精修</b>：左上角 <b>战术警报条</b> 新增 <b>矿车正遭袭击</b> 红警（内联一键 <b>🛡 护航</b>）与 <b>空投补给箱</b> 机会提示；受 <b>熔甲破防 ×1–3</b> 重甲呈现 <b>3D 熔裂碎弧</b>（满 3 层猩红爆闪提示可引爆破甲）及步兵压制弧，低电/破坏断电/EMP/待机建筑屋顶升起 <b>3D 菱形警示信标</b>；护航战车与 VIP 间亮起 <b>3D 天青护航联结光束</b>、焊修/医院喷涌急救星火；按 <b>[Alt+J]</b> 全局急救全图 &lt;55% HP 重伤作战单位（王牌优先锁镜，<b>[Shift+Alt+J]</b> 全军伤兵一键撤修）；小地图对已探索待占中立地标亮起 <b>抢占呼吸环</b> 并显示 <b>危桥耐久 %</b>；悬停卡片新增 <b>可引爆破甲/断履/抢修</b> 标签，底部指挥坞多选栏实时提示 <b>防空 / 无防空</b> 配置；普通/困难 AI 精准单位主动集火熔甲目标并提前保命 Lv2+ 老兵；新增 <b>破甲爆裂 &amp; 矿车遇袭双响</b> 拟音并锁定 100% 仿真事件音效闭环！<b>V265–V268 轨道倒计时激光、编队情报与避险采矿</b>：来袭 <b>天基离子炮（电青）</b> 与 <b>战术核导弹（猩红）</b> 在落点投射垂直 <b>3D 轨道锁定激光束</b> 与 <b>散兵 [X]</b> 世界空间读秒标牌；<b>1–9 编队栏</b> 为全员静默伏击编队亮起 <b>🔇</b> 徽章，悬停直读 <b>防空/无防空、静默停火与废料改装</b> 编制；<b>采矿车</b> 新增确定性威胁感知选矿与受袭矿厂分流（自动绕开敌军蹲守矿区与围攻分矿厂，且绝不穿雾透视隐身伏击）！<b>V269–V272 智能展开基地车、战机起火与战区 KPI</b>：按 <b>[D]</b> 展开 <b>机动基地车（MCV）</b> 时自动在 1–2 格内绕开边缘碎石/障碍贴合最近合法 3×3 地基，撤退至 <b>修理厂</b> 修满的 <b>采矿车</b> 自动恢复采矿作业；重伤 <b>战机/基洛夫</b>（&lt;50% / &lt;28% HP）在高空拖出双发黑烟、引擎火舌与坠落火星，危损 <b>建筑</b>（&lt;45% HP）楼顶喷涌浓烟烈焰；<b>战况</b> 面板新增友军矿车数与防穿雾 <b>战区掌控 KPI 汇总条</b>（矿车、已占地标、王牌数与实时战损比）！<b>V273–V276 工程作业光束、空炮精筛宏操与战后战略洞察</b>：执行 4.2 格内任务的 <b>工程兵</b> 实时投射防穿雾分色 <b>3D 工程作业光束与焊花</b>（翡翠 <b>战地抢修</b>、鎏金 <b>占领建筑</b>、绯橙 <b>劫持载具</b>）；按 <b>[Shift+Alt+E]</b> 专选 <b>空闲待命空军</b> 避免误撤在途机群，按 <b>[Shift+Alt+S]</b> 专选 <b>远程架设火炮（雷霆/长剑）</b> 配合 <b>[D]</b> 秒架阵地；战后结算新增 <b>战略复盘洞察与可执行热键教练卡</b>，量化复盘战损转化、经济领先、王牌留存与下局提速建议！<b>V277–V280 卸矿金晶光束、危楼自动撤离与一键复采</b>：向精炼厂卸矿的 <b>采矿车</b> 实时投射防穿雾 <b>3D 金晶输送光束与矿晶星火</b>；耐久跌至 <b>&le;16%</b> 的驻军 <b>城市战术堡垒</b> 将在坍塌前触发 <b>自动紧急撤离</b> 满血保住老兵步兵；<b>闲置矿车</b> 警报条新增内联 <b>⛏ 采矿</b> 钮不切视角一键复采，按 <b>[Shift+Alt+B]</b> 一键全选全部建造厂与基地车！<b>V281–V284 超武就绪警报、建筑自修全息扫描环与自主工程兵</b>：充能完毕的 <b>天基离子炮 / 战术核弹</b> 在顶栏弹出高优 <b>超武就绪警报</b> 与一键 <b>⚡ 瞄准 / ☢ 瞄准</b> 钮；开启自修的己方建筑亮起防穿雾 <b>3D 翡翠全息扫描光环与上升扫描带</b>；待命 <b>工程兵</b> 自动免费焊修 3.2 格内受损友军建筑与炮塔，并主动前往 5.5 格内已侦测敌方地雷完成安全排雷（+$50 拆弹回收，严守迷雾绝不作弊）！<b>V285–V288 超武来袭一键疏散、3D 狂热超频光环与狂热就绪条</b>：敌方 <b>离子炮 / 核弹</b> 倒计时触发最高优 <b>超武来袭红警</b>，内联 <b>💨 疏散</b> 钮一键将爆心内全部友军径向撤出杀伤圈；激活 <b>战术狂热</b> 或 <b>超频</b> 时全军亮起旋转 <b>3D 金焰 / 电青六角超频光环</b>，狂热满 100% 时顶栏同步弹出 <b>🔥 爆发</b> 一键激活条！<b>V289–V292 AI 经济避险、油罐 3D 伏击预警圈与赛事播报增强</b>：普通/困难 AI 遭遇超武与空袭时会同步疏散 <b>采矿车、基地车与工程兵</b>；可见 <b>易爆油罐</b> 在敌军步入 4.2 格爆心时亮起防穿雾 <b>3D 琥珀伏击引爆圈</b>，耐久跌破 55% 切换高频 <b>猩红危损引信圈</b>；观战/回放顶栏 <b>赛事播报条</b> 新增双队实时 <b>超武就绪/读秒</b>、<b>战略地标 (🚩)</b> 与 <b>Lv2+ 王牌数 (★)</b>！<b>V293–V296 王牌栏一键放大招、英雄大招 3D 皇家纹章与自主修桥</b>：大招充能就绪的英雄与旗舰在左侧 <b>王牌连队栏</b> 直接亮起一键 <b>⚡ 释放钮</b>，战场脚下同步旋转防泄密 <b>3D 皇家双菱大招纹章光环</b>；待命 <b>工程兵</b> 在 7.5 格内发现断桥或危桥维修屋且无敌军埋伏把守时自动前去抢修重建！<b>V297–V300 黄金里程碑 · 堡垒射界圈、协议警报与 100% 仿真 EN 零残留闭环</b>：驻军 <b>城市战术堡垒</b> 实时投射防穿雾 <b>3D 射界警戒圈</b>（友军电青 / 可见敌军猩红威胁圈，一眼绕开敌方火力点）；冷却完毕的 <b>子阵营王牌战术协议</b> 在顶栏弹出 <b>协议就绪</b> 警报与一键 <b>释放 [Alt+Q]</b> 钮，补齐超武/狂热/协议三联警报；永久锁定 <b>100% 仿真层 EN 零中文残留门禁</b>，且导出的 <b>1200×630 V300 黄金版战报海报</b> 附带实时 <b>战略洞察徽章条</b>！</div>`;
 }

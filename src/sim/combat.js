@@ -41,14 +41,26 @@ export function effectiveCooldown(world, e, w) {
     }
   }
   if (e.kind === 'unit') {
-    // PR #24 蓝军光棱指挥官被动战术光环：5.5 格内友军攻速 +15%
+    // PR #24+P1-B 蓝军光棱指挥官被动战术光环：5.5 格内友军攻速 +15%（O(1) 空间索引查询）
     const vSpec = UNITS.vanguard;
-    for (const ally of world.entities.values()) {
-      if (ally.kind !== 'unit' || ally.dead || ally.type !== 'vanguard') continue;
-      if (!world.allied(ally.side, e.side)) continue;
-      if (dist(e.x, e.y, ally.x, ally.y) <= vSpec.auraRadius) {
-        mul *= 1 / vSpec.auraFireRate;
-        break;
+    const vanguards = (world._spatial?.tick === world.tickCount) ? world._spatial.vanguards : null;
+    if (vanguards) {
+      for (let i = 0; i < vanguards.length; i++) {
+        const ally = vanguards[i];
+        if (ally.dead || !world.allied(ally.side, e.side)) continue;
+        if (dist(e.x, e.y, ally.x, ally.y) <= vSpec.auraRadius) {
+          mul *= 1 / vSpec.auraFireRate;
+          break;
+        }
+      }
+    } else {
+      for (const ally of world.entities.values()) {
+        if (ally.kind !== 'unit' || ally.dead || ally.type !== 'vanguard') continue;
+        if (!world.allied(ally.side, e.side)) continue;
+        if (dist(e.x, e.y, ally.x, ally.y) <= vSpec.auraRadius) {
+          mul *= 1 / vSpec.auraFireRate;
+          break;
+        }
       }
     }
   }
@@ -79,7 +91,8 @@ export function updateCombat(world, e) {
     }
     const t = world.entities.get(e.burst.targetId);
     const trap = t?.kind === 'building' && !!BUILDINGS[t.type]?.explosiveTrap;
-    if (!t || t.dead || (!world.hostile(e.side, t.side) && !trap)) { e.burst = null; }
+    const outOfRange = t && dist(e.x, e.y, t.x, t.y) > effectiveRange(e, w, world) * 1.18 + (t.kind === 'building' ? Math.max(t.w || 1, t.h || 1) * 0.5 : 0);
+    if (!t || t.dead || outOfRange || (!world.hostile(e.side, t.side) && !trap)) { e.burst = null; }
     else if (--e.burst.cd <= 0) {
       e.burst.cd = w.burstCd ?? w.burstDelay ?? 6;
       e.dir = Math.atan2(t.y - e.y, t.x - e.x);
@@ -123,7 +136,7 @@ export function updateCombat(world, e) {
   if (e.targetId != null && (!target || target.dead)) {
     target = null; e.targetId = null;
     if (e.order?.type === 'attack' && e.kind === 'unit') {
-      if (!world.popQueued(e)) { e.order = { type: 'idle' }; }
+      if (!world.popQueued(e)) { e.order = { type: 'idle' }; e.path = null; e._deferredPath = null; }
       else if (e.order?.type === 'move' || e.order?.type === 'attackmove') return;
     }
   }
@@ -131,7 +144,7 @@ export function updateCombat(world, e) {
   if (target && (target.dead || !canEngage(world, e, w, target, chaseOrder ? Infinity : 1.05))) {
     target = null; e.targetId = null;
     if (e.order?.type === 'attack' && e.kind === 'unit') {
-      if (!world.popQueued(e)) { e.order = { type: 'idle' }; }
+      if (!world.popQueued(e)) { e.order = { type: 'idle' }; e.path = null; e._deferredPath = null; }
       else if (e.order?.type === 'move' || e.order?.type === 'attackmove') return; // 切到移动指令：本帧先走路
     }
     // 巡逻/警戒/护航被打断后恢复走路（由 updatePatrol/updateStance/updateEscort 接管）
@@ -153,7 +166,7 @@ export function updateCombat(world, e) {
     if (!ft || ft.dead || (!world.hostile(e.side, ft.side) && !ftTrap) || !canTargetLayer(w, ftAir) || ftDist > effRange + 4.5) {
       e.focusTargetId = null;
     } else if (ftDist <= effRange) {
-      let ftHidden = !!(ftDef?.stealth && !(ft.cloak > 0) && ftDist > ECON.cloak.near);
+      let ftHidden = !!(ftDef?.stealth && !isStealthDetectedBySide(world, ft, e.side));
       if (!ftHidden && ft.kind === 'unit' && !ftAir && ftDist > SMOKE_RULES.visionDist && isInSmoke(world, ft.x, ft.y)) {
         ftHidden = !(world.scans || []).some(sc => world.allied(sc.side, e.side) && dist(ft.x, ft.y, sc.x, sc.y) <= sc.r);
       }
@@ -166,6 +179,11 @@ export function updateCombat(world, e) {
 
   // V141 静默停火：未下达手动点名(attack)或强制炮击(forceFire)时禁止自动索敌开火，保护幻影/狙击伏击破隐时机
   if (e.kind === 'unit' && e.holdFire && e.order?.type !== 'attack' && e.order?.type !== 'forceFire') {
+    if (e.targetId != null) e.targetId = null;
+    return;
+  }
+  // P1-B 纯 move 赶路/撤退时压制隐身单位（防赶路自动开火破隐）与最小射程火炮（防撤退扭头露菊花吃侧背暴击）
+  if (e.kind === 'unit' && e.order?.type === 'move' && (UNITS[e.type]?.stealth || w.minRange > 0)) {
     if (e.targetId != null) e.targetId = null;
     return;
   }
@@ -284,8 +302,8 @@ function acquireTarget(world, e, w, range, leash) {
     const def = world.unitDef(t);
     const isAir = !!def?.fly;
     if (!canTargetLayer(w, isAir)) return;
-    // 光学迷彩：隐形单位只有近身（或现形倒计时中）才能被索敌
-    if (def?.stealth && !(t.cloak > 0) && distance > ECON.cloak.near) return;
+    // 光学迷彩：走全阵营反隐判定（近身 / 卫星扫描 / 雷达 / 防空车 / 磁暴塔 / 光棱塔点亮即可全队集火）
+    if (def?.stealth && !isStealthDetectedBySide(world, t, e.side)) return;
     // PR #26 战术烟雾弹遮蔽：烟雾内地面目标需近身 <= 2.6 格才能锁定（被卫星扫描照射则显形）
     if (t.kind === 'unit' && !isAir && distance > SMOKE_RULES.visionDist && isInSmoke(world, t.x, t.y)) {
       const scanned = (world.scans || []).some(sc => world.allied(sc.side, e.side) && dist(t.x, t.y, sc.x, sc.y) <= sc.r);
@@ -551,7 +569,7 @@ function chainArcs(world, e, w, first, dmg) {
       if (t.dead || hit.has(t.id) || t.kind !== 'unit' || !world.hostile(e.side, t.side)) continue;
       const def = world.unitDef(t);
       if (def?.fly) continue; // 电弧/折射贴地跳跃，不打空中
-      if (def?.stealth && !(t.cloak > 0) && dist(from.x, from.y, t.x, t.y) > ECON.cloak.near) continue;
+      if (def?.stealth && !isStealthDetectedBySide(world, t, e.side)) continue;
       const d = dist(from.x, from.y, t.x, t.y);
       const maxJump = w.chainRange ?? 3.6;
       if (d < maxJump && d < bd) { bd = d; best = t; }
@@ -605,10 +623,12 @@ export function updateProjectiles(world) {  const list = world.projectiles;
       if (p.groundFire && (w.dtype === 'flame' || w.dtype === 'shell' || w.dtype === 'missile')) {
         igniteForestAround(world, p.tx, p.ty, Math.max(1.8, effSplash));
       }
-      // PR #22 焦土铝热燃烧弹流派：重型炮弹/导弹落地点燃 4.5s 烈焰火海
+      // PR #22+P1 焦土铝热燃烧弹流派：重型炮弹/导弹落地点燃 4.5s 烈焰火海（焦土 2 件套范围 +25%）
       if (p.side === 'player' && world.survivalMods?.napalm && (w.dtype === 'shell' || w.dtype === 'missile') && w.dmg >= 40) {
         if ((world.fallouts?.length ?? 0) < 10) {
-          world.fallouts.push({ side: p.side, x: p.tx, y: p.ty, r: 2.1, ttl: 135, max: 135, fire: true, dps: 28 });
+          const napalmR = world.survivalMods.pyroSet >= 1 ? 2.65 : 2.1;
+          const napalmDps = world.survivalMods.pyroSet >= 1 ? 34 : 28;
+          world.fallouts.push({ side: p.side, x: p.tx, y: p.ty, r: napalmR, ttl: 135, max: 135, fire: true, dps: napalmDps });
         }
       }
       const airAlt = (tracking && unitAirAlt(target)) || (p.alt1 > 0.9 ? p.alt1 : 0);
@@ -733,12 +753,28 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
       }
     }
   }
-  // PR #22 肉鸽高压电磁过载塔（己方防御塔 +35% 伤害且附带 0.8s EMP 瘫痪）
+  // PR #22+P1 肉鸽高压电磁过载塔（防御塔 +35% 伤害 + 0.8s EMP 瘫痪，带抗控递减窗口与 Boss 抗性，杜绝无限晕死 Boss）
   if (src?.kind === 'building' && src.side === 'player' && world.survivalMods?.towerEmp) {
     damage *= 1.35;
-    if (target.kind === 'unit' && !target.dead) {
-      target.stun = Math.max(target.stun || 0, 24);
+    if (target.kind === 'unit' && !target.dead && world.tickCount >= (target._empImmuneUntil || 0)) {
+      const isBoss = !!target.isBoss;
+      target.stun = Math.max(target.stun || 0, isBoss ? 12 : 24);
+      target._empImmuneUntil = world.tickCount + (isBoss ? 180 : 90);
       target._stunAttacker = src;
+    }
+  }
+  // P1 局外钢铁堡垒基石：己方防御塔伤害加成
+  if (src?.kind === 'building' && world.turretDmgMul?.[src.side] > 1) {
+    damage *= world.turretDmgMul[src.side];
+  }
+  // P1 无尽生存 4 流派套装协同（焦土 2 件套重炮/火焰 +15%；连锁 4 件套能量命中破甲）
+  if (src?.side === 'player' && world.survivalMods) {
+    if (world.survivalMods.pyroSet >= 1 && (dtype === 'shell' || dtype === 'flame' || dtype === 'missile')) {
+      damage *= 1.15;
+    }
+    if (world.survivalMods.chainSet >= 2 && dtype === 'energy' && target.kind === 'unit' && !target.dead) {
+      target.shred = Math.min(TACTIC_RULES.shredMaxStacks, (target.shred || 0) + 1);
+      target.shredT = Math.max(target.shredT || 0, TACTIC_RULES.shredDuration);
     }
   }
   // M5 基洛夫与 V88 长剑巡航导弹车建筑克星（对建筑专属破阵倍率）
@@ -748,7 +784,8 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
     else if (srcWep?.buildingMul > 1) damage *= srcWep.buildingMul;
   }
   // V88 空天航母「陨星」近防拦截网：对防空导弹伤害减免 28%
-  if (target.kind === 'unit' && target.type === 'carrier' && dtype === 'missile' && UNIT_SKILLS.carrier?.aaDmgMul) {
+  const attackerAir = !!(src && src.kind === 'unit' && UNITS[src.type]?.fly);
+  if (target.kind === 'unit' && target.type === 'carrier' && (dtype === 'missile' || (dtype === 'energy' && attackerAir)) && UNIT_SKILLS.carrier?.aaDmgMul) {
     damage *= UNIT_SKILLS.carrier.aaDmgMul;
   }
   // PR #26 战术烟雾内减伤 -25%（仅远程打击）
@@ -875,10 +912,13 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
     }
   }
   target.hp -= damage;
-  // PR #22 肉鸽战地纳米吸能（造成伤害的 18% 转为己方作战单位耐久，泰坦同步回盾）
-  if (damage > 0 && src?.kind === 'unit' && src.side === 'player' && !src.dead && world.survivalMods?.vampiric) {
-    src.hp = Math.min(src.maxHp, src.hp + damage * 0.18);
-    if (src.maxShield > 0) src.shield = Math.min(src.maxShield, (src.shield || 0) + damage * 0.12);
+  // PR #22+P1 肉鸽战地纳米吸能（18%）+ 焦土 4 件套烈焰回能（+8%）
+  if (damage > 0 && src?.kind === 'unit' && src.side === 'player' && !src.dead && world.survivalMods) {
+    const leech = (world.survivalMods.vampiric ? 0.18 : 0) + (world.survivalMods.pyroSet >= 2 ? 0.08 : 0);
+    if (leech > 0) {
+      src.hp = Math.min(src.maxHp, src.hp + damage * leech);
+      if (src.maxShield > 0) src.shield = Math.min(src.maxShield, (src.shield || 0) + damage * Math.min(0.2, leech * 0.67));
+    }
   }
   target.flash = 4; // 受击闪白（渲染用）
   // PR #12/#13 分材质+分克制打击视觉与听觉反馈（跳弹刮痧 / 混凝土碎石粉尘 / 复合甲偏导 / 克制破甲星爆）

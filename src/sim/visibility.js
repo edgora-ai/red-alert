@@ -23,7 +23,10 @@ export function hasFullVision(world) {
   return false;
 }
 
-// V192: 纯仿真确定性光学反隐判定（与本地 fog / spectating / replaying 无关，供 combat/cmdAttack 及表现层共用）
+const STEALTH_DETECTOR_RADIUS = 6.5;
+const STEALTH_DETECTOR_BUILDINGS = new Set(['radar', 'tesla', 'prism_tower']);
+
+// V192+P1-B: 纯仿真确定性光学反隐判定（己方近身 + 卫星扫描 + 雷达站/防空车/磁暴塔/光棱塔 6.5 格反隐传感）
 export function isStealthDetectedBySide(world, entity, side) {
   if (!world || !entity || entity.dead) return false;
   if (entity.kind !== 'unit' || !UNITS[entity.type]?.stealth) return true;
@@ -35,7 +38,44 @@ export function isStealthDetectedBySide(world, entity, side) {
   const near = ECON.cloak?.near ?? 2.6;
   for (const u of world.entities.values()) {
     if (u.dead || !world.allied(side, u.side)) continue;
-    if (Math.hypot(u.x - entity.x, u.y - entity.y) <= near) return true;
+    const isDetector = (u.kind === 'unit' && u.type === 'hunter')
+      || (u.kind === 'building' && STEALTH_DETECTOR_BUILDINGS.has(u.type) && !u.poweredOff && !(u.stun > 0));
+    const detectR = isDetector ? STEALTH_DETECTOR_RADIUS : near;
+    if (Math.hypot(u.x - entity.x, u.y - entity.y) <= detectR) return true;
+  }
+  return false;
+}
+
+// P1-B: 刷新指定阵营的建筑侦察记忆（一旦进入实时视野 fog>=2 即持久化记录，撤离后仍记住已知建筑坐标）
+export function refreshAiIntel(world, side) {
+  if (!world || !side) return;
+  const grid = getObserverVisionGrid(world, side);
+  const intel = ((world._aiIntel ??= {})[side] ??= new Set());
+  for (const e of world.entities.values()) {
+    if (e.dead || e.kind !== 'building' || !world.hostile(side, e.side)) continue;
+    const tx = Math.floor(e.x), ty = Math.floor(e.y);
+    if (world.inBounds(tx, ty) && grid[world.idx(tx, ty)] >= 2) intel.add(e.id);
+  }
+}
+
+// P1-B: AI 公平视野判定（建筑探索即记住位置 intel/fog>=1，移动单位必须实时视野 fog>=2 且已反隐，杜绝透视作弊）
+export function isEntitySeenBySide(world, side, entity) {
+  if (!world || !entity || entity.dead) return false;
+  if (world.noFog || world.allied(side, entity.side)) return true;
+  if (entity.kind === 'unit' && !isStealthDetectedBySide(world, entity, side)) return false;
+  const grid = getObserverVisionGrid(world, side);
+  const tx = Math.floor(entity.x), ty = Math.floor(entity.y);
+  if (!world.inBounds(tx, ty)) return false;
+  const v = grid[world.idx(tx, ty)];
+  if (v >= 2) {
+    if (entity.kind === 'building') {
+      ((world._aiIntel ??= {})[side] ??= new Set()).add(entity.id);
+    }
+    return true;
+  }
+  if (entity.kind === 'building') {
+    const intel = world._aiIntel?.[side];
+    if (v >= 1 || intel?.has(entity.id)) return true;
   }
   return false;
 }

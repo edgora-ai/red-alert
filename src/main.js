@@ -40,10 +40,10 @@ import { createArenaController } from './app/arenaController.js';
 import { createLobbyShell } from './app/lobbyShell.js';
 
 const GLOBAL_SOUND_EVENTS = new Set([
-  'superLaunch', 'superHit', 'siren', 'underAttack', 'bossAlert', 'bossPhase2',
+  'superLaunch', 'superHit', 'siren', 'underAttack', 'bossAlert', 'bossPhase', 'bossInterrupt', 'kirovAlert',
   'thunder', 'weatherShift', 'eva', 'dramaBanner', 'objective', 'win', 'lose',
 ]);
-const BOSS_MUSIC_TYPES = new Set(['kirov', 'apoc', 'carrier', 'titan']);
+const BOSS_MUSIC_TYPES = new Set(['kirov', 'apoc', 'carrier', 'titan', 'volkov', 'gunship']);
 
 const params = new URLSearchParams(location.search);
 const isDemo = params.has('demo');
@@ -148,7 +148,8 @@ game.onMatchEnded = () => {
   document.body?.classList?.remove('tactical-slow');
   app.sound?.setTacticalSlow?.(false, true);
   const w = app.world;
-  if (w?.mode?.campaign && w.campaignState && !w.replaying && !isHeadless && !isDemo) {
+  if (w?.mode?.campaign && w.campaignState && !w.replaying && !w._campaignArchived && !isHeadless && !isDemo) {
+    w._campaignArchived = true;
     const won = w.winner === w.teamOf(w.humanSide || w.localSide);
     const archived = archiveMissionOutcome(w.campaignProfile || loadCampaignProfile(), w, w.campaignState.missionId, won);
     w.campaignProfile = archived;
@@ -184,6 +185,7 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   Object.assign(game, {
     paused: false, tacticalSlow: false, blinkTarget: false, novaTarget: false, superTargeting: false, powerTarget: null, mouseTile: null, selectBox: null,
     smartIntent: null, alertTtl: 0, vignette: 0, userCam: false, userPlay: false, speedIdx: 1,
+    _musicTheme: null, _musicThemeHold: 0,
     // V203: 重开/读档/切回放时彻底清空上一局悬停聚光、坐标信标、英雄技能预览与微操拖拽残留
     hoverId: null, hoverHudIds: null, hoverCoordBeacon: null, hoverHeroSkill: false, aimCursor: false,
     hitStop: 0, slowMo: 0, formationDrag: null, attackMove: false, forceFire: false,
@@ -293,15 +295,13 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   updateLanHudBadge(document.getElementById('lanHudBadge'), {
     active: !!isLan, rttMs: app.lanLobby?.client?.rttMs, waiting: false, syncOk: true, roomCode,
   });
-  if (mission) {
-    if (restored && world.campaignState) {
-      const cs = world.campaignState;
-      app.drama?.setObjective(cs.act, cs.name, cs.stage, cs.total, cs.objective, cs.bonus?.text, cs.bonus?.done);
-    } else {
-      app.drama?.consumeEvents(world.events, world);
-    }
-  } else if (world.dailyChallenge && !restored) {
-    app.drama?.consumeEvents(world.events, world);
+  if (mission && restored && world.campaignState) {
+    const cs = world.campaignState;
+    app.drama?.setObjective(cs.act, cs.name, cs.stage, cs.total, cs.objective, cs.bonus?.text, cs.bonus?.done);
+  }
+  if (restored) {
+    if (world.tod) app.renderer?.setTimeOfDay?.(world.tod);
+    if (world.weather) app.renderer?.setWeather?.(world.weather);
   }
   app.saves?.renderSaveSlots();
   const rpBar = document.getElementById('replayBar');
@@ -419,8 +419,12 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
     if (chosenFaction === 'enemy') { seats[0].faction = 'enemy'; seats[1].faction = 'player'; }
   }
   const limitVal = (mission || mode.survival) ? 0 : lobby.limit;
-  const careerTalents = dailyChallenge ? null : loadCareer().talents;
+  const careerSnap = dailyChallenge ? null : loadCareer();
+  const careerTalents = careerSnap?.talents || null;
   const appliedTalents = careerTalents && totalTalentPoints(careerTalents) > 0 ? careerTalents : null;
+  const talentMeta = careerSnap && (careerSnap.activeKeystone || careerSnap.meritUnlocks?.length)
+    ? { keystone: careerSnap.activeKeystone, unlocks: careerSnap.meritUnlocks }
+    : null;
   const campaignProfile = (mission && !dailyChallenge && !isHeadless && !isDemo) ? loadCampaignProfile() : null;
   const activeDoc = (!dailyChallenge && !mode.campaign && (!isHeadless || !!params.get('doctrine')) && !isDemo)
     ? app.lobbyShell.getSelectedDoctrine()
@@ -430,6 +434,7 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
     seed, map: mapKey, mode, fund, graceMul, seats, limit: limitVal, mission: mission?.id,
     dailyChallenge: dailyChallenge || null,
     talents: appliedTalents,
+    talentMeta,
     campaignProfile,
     doctrine: activeDoc,
     mutators: selectedMutators,
@@ -439,6 +444,7 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
       seed, map: mapKey, modeKey, fund, graceMul, limit: limitVal, mission: mission?.id,
       dailyChallenge: dailyChallenge || null,
       talents: appliedTalents,
+      talentMeta,
       campaignProfile,
       doctrine: activeDoc,
       mutators: selectedMutators,
@@ -546,6 +552,8 @@ window.__restartGame = () => {
     startGame(null, { dailyChallenge: app.activeDailyChallenge });
   } catch (e) { showFatal(e.message); console.error(e); }
 };
+app.showDeployment = showDeployment;
+app.clearLanPending = () => { pendingLanTurns.length = 0; };
 
 // 装配五大 L4 应用壳层控制器（单向无环依赖）
 app.saves = createSaveController(app);
@@ -788,18 +796,16 @@ function boot() {
         }
       }
 
-      input?.updateCamera(dt);
-
-      if (world) {
+      if (game.started && world) {
+        input?.updateCamera(dt);
         for (const id of game.selection) {
           if (world.observing || world.replaying || world.entities.get(id)?.side !== world.localSide) game.selection.delete(id);
         }
+        renderer?.render();
+        minimap?.update(renderer);
+        ui?.update();
+        onboarding?.update();
       }
-
-      renderer?.render();
-      minimap?.update(renderer);
-      ui?.update();
-      onboarding?.update();
 
       if (world && !isHeadless && !isDemo && !world.observing && !world.replaying && !lockstep && !app.arena?.active) {
         if (world.winner) {
@@ -860,9 +866,23 @@ function boot() {
           }
           const riftClimax = !!(world.rift && Math.max(...Object.values(world.rift.score || { a: 0 })) >= world.rift.goal * 0.6);
           const survBoss = !!(world.mode?.survival && world.survivalState?.isBoss && world.survivalState?.phase === 'active');
-          const musicTheme = (world.mode?.apex || world.campaignState?.missionId === 'orbital_endgame' || world.campaignState?.missionId === 'arctic_citadel' || world.strikeAlarm || hasBossFoe || riftClimax || survBoss)
+          const desiredTheme = (world.mode?.apex || world.campaignState?.missionId === 'orbital_endgame' || world.campaignState?.missionId === 'arctic_citadel' || world.strikeAlarm || hasBossFoe || riftClimax || survBoss)
             ? 'boss'
             : (world.sides[me].faction === 'enemy' ? 'soviet' : 'allied');
+          if (!game._musicTheme || desiredTheme === game._musicTheme) {
+            game._musicTheme = desiredTheme;
+            game._musicThemeHold = 5.0;
+          } else if (desiredTheme === 'boss' && (world.strikeAlarm || hasBossFoe)) {
+            game._musicTheme = 'boss';
+            game._musicThemeHold = 5.0;
+          } else {
+            game._musicThemeHold = (game._musicThemeHold || 0) - dt;
+            if (game._musicThemeHold <= 0) {
+              game._musicTheme = desiredTheme;
+              game._musicThemeHold = 5.0;
+            }
+          }
+          const musicTheme = game._musicTheme;
           sound.drain(visibleEvents, camera);
           sound.update(dt, {
             mapType: world.mapType,

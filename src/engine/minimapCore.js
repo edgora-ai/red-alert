@@ -213,12 +213,29 @@ export function createMinimapCore({
     dragging = true;
   };
   const onMove = e => {
+    if (dragging) return; // window mousemove handles drag panning once without double onPan
     const p = toWorld(e.clientX, e.clientY);
-    if (dragging) {
-      onPan?.(p.x, p.y);
-      return;
-    }
     onHover?.(p.x, p.y, e);
+  };
+  const onWinMove = e => {
+    if (!dragging) return;
+    const p = toWorld(e.clientX, e.clientY);
+    onPan?.(p.x, p.y);
+  };
+  const onTouchStart = e => {
+    if (!e.touches?.length) return;
+    e.preventDefault?.();
+    dragging = true;
+    const t = e.touches[0];
+    const p = toWorld(t.clientX, t.clientY);
+    onPan?.(p.x, p.y);
+  };
+  const onTouchMove = e => {
+    if (!dragging || !e.touches?.length) return;
+    e.preventDefault?.();
+    const t = e.touches[0];
+    const p = toWorld(t.clientX, t.clientY);
+    onPan?.(p.x, p.y);
   };
   const onLeaveEv = () => {
     onLeave?.();
@@ -232,8 +249,13 @@ export function createMinimapCore({
     canvas.addEventListener('mousedown', onDown);
     canvas.addEventListener('mousemove', onMove);
     canvas.addEventListener('mouseleave', onLeaveEv);
+    canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+    canvas.addEventListener('touchend', onUp);
+    canvas.addEventListener('touchcancel', onUp);
   }
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('mousemove', onWinMove);
     window.addEventListener('mouseup', onUp);
   }
 
@@ -305,8 +327,13 @@ export function createMinimapCore({
         canvas.removeEventListener('mousedown', onDown);
         canvas.removeEventListener('mousemove', onMove);
         canvas.removeEventListener('mouseleave', onLeaveEv);
+        canvas.removeEventListener('touchstart', onTouchStart);
+        canvas.removeEventListener('touchmove', onTouchMove);
+        canvas.removeEventListener('touchend', onUp);
+        canvas.removeEventListener('touchcancel', onUp);
       }
       if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('mousemove', onWinMove);
         window.removeEventListener('mouseup', onUp);
       }
     },

@@ -511,7 +511,7 @@ export function showDeployment() {
       model.position.set(0.06, 0.22, 0.08);
       turntable.position.set(0.06, 0.22, 0.08);
     } else if (kind === 'gunship') {
-      model = buildUnitModel('gunship', 'player');
+      model = buildUnitModel('gunship', paint);
       model.scale.setScalar(1.22);
       model.position.set(0, 0.92, 0);
     } else if (kind === 'kirov') {

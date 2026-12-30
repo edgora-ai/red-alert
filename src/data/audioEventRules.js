@@ -11,7 +11,6 @@ export const RED_ALERT_AUDIO_EVENTS = {
   eva(a, e) {
     a.evaComms(e.tone || 'ally');
     if (e.voiceId) a.playVoice(e.voiceId, { urgent: e.tone === 'danger' });
-    else if (e.title) a.speak(e.title, { urgent: e.tone === 'danger' });
   },
   characterComms(a, e) { return a.characterRadio(e); },
   bossAlert(a, e, S) { a.bossAlert(S(e.x, e.y)); a.playVoice('boss_alert', { urgent: true }); },
@@ -194,7 +193,16 @@ export const RED_ALERT_AUDIO_EVENTS = {
   },
   capture(a) { a.fanfare([523, 659, 784, 1046], 0.12, 'sine'); },
   promote(a, e) { a.promote(e.level || 1); if ((e.level || 1) >= 2) a.playVoice('ace_promoted'); },
-  underAttack(a, e, S) { a.klaxon(S(e.x, e.y)); a.playVoice('under_attack', { urgent: true }); },
+  underAttack(a, e, S) {
+    const out = S(e.x, e.y);
+    if (e.isBase) {
+      a.klaxon(out);
+      a.playVoice('under_attack', { urgent: true });
+    } else {
+      a.tone({ freq: 720, slideTo: 540, dur: 0.09, type: 'triangle', gain: 0.14, out, vary: false });
+      a.playVoice('under_attack', { urgent: false });
+    }
+  },
   superLaunch(a, e, S) { a.superCharge(S(e.x, e.y), e.kind); a.playVoice('super_launch', { urgent: true }); },
   superHit(a, e, S) { a.superBoom(S(e.x, e.y), e.kind); },
   railbeam(a, e, S) {

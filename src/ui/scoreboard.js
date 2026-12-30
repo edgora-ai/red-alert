@@ -2,7 +2,7 @@ import { DIFFS, TICK_RATE, UNITS, BUILDINGS, UPGRADES } from '../config.js';
 import { PAINTS } from '../sim/roster.js';
 import { dict, isEn, locDiffName, locItemName, locModeName, locRankLabel, locText } from '../i18n/i18n.js';
 import { pickMatchMvp, formatChronicleClock } from '../sim/chronicle.js';
-import { buildEndingEpilogue, summarizeCampaignDossier } from '../sim/campaignCarry.js';
+import { buildEndingEpilogue, buildActDebrief, summarizeCampaignDossier } from '../sim/campaignCarry.js';
 import { AI_PERSONALITIES } from '../sim/ai.js';
 import { formatMutatorIcons, formatMutatorLabels } from '../sim/mutators.js';
 import { portraitSvg } from './drama.js';
@@ -930,7 +930,7 @@ export function buildDebriefInsightsHtml(world, focusSide, rivalSide, en = isEn(
   return `<div class="dt-insights">${list.map(item => `<div class="dt-insight tone-${item.tone}"><div class="dti-head"><span>${item.icon}</span><strong>${escapeHtml(item.title)}</strong></div><p>${escapeHtml(item.detail)}</p></div>`).join('')}</div>`;
 }
 
-export function resultTable(world, metric = 'army') {
+export function resultTable(world, metric = 'army', { analyticsOpen = false } = {}) {
   const focusSide = world.humanSide || world.seats[0]?.side || 'player';
   const focusSeat = world.sides[focusSide] || world.seats[0];
   const ps = world.stats[focusSide] || { kills: 0, lost: 0, killsValue: 0, mined: 0, built: 0 };
@@ -1027,10 +1027,13 @@ export function resultTable(world, metric = 'army') {
   </div>`;
   let epilogueHtml = '';
   if (world.campaignState && world.campaignProfile && world.winner === world.teamOf(world.humanSide || world.localSide)) {
-    const ep = buildEndingEpilogue(world.campaignProfile, en);
+    const isFinalAct = world.campaignState.missionId === 'arctic_citadel';
+    const ep = isFinalAct
+      ? buildEndingEpilogue(world.campaignProfile, en)
+      : buildActDebrief(world.campaignProfile, world.campaignState.missionId, en);
     const dos = summarizeCampaignDossier(world.campaignProfile, en);
     const vets = (world.campaignProfile.veterans || []).slice(0, 4);
-    epilogueHtml = `<div class="debrief-epilogue doc-${world.campaignProfile.doctrine || 'balanced'}">
+    epilogueHtml = `<div class="debrief-epilogue doc-${world.campaignProfile.doctrine || 'balanced'}${isFinalAct ? ' is-finale' : ' is-interim'}">
       <span class="de-badge">${escapeHtml(ep.badge)}</span>
       <h4>${escapeHtml(ep.title)}</h4>
       <p>${escapeHtml(ep.text)}</p>
@@ -1038,6 +1041,10 @@ export function resultTable(world, metric = 'army') {
       ${dos.memorial.length ? `<div class="de-memorial"><span>🕯 ${en ? 'CAMPAIGN MEMORIAL' : '跨幕英灵碑'}</span>${dos.memorial.map(m => `<em>${escapeHtml(m.callsign)} · ${m.kills}K (${escapeHtml(m.missionName)})</em>`).join('')}</div>` : ''}
     </div>`;
   }
-  return `${kpis}${tacticsHtml}${epilogueHtml}${chronicleHtml}${chartHtml}${buildOrderHtml}${effHtml}${bars}<table><caption>${reason} · ${clock(world.tickCount)}</caption><thead><tr><th>${en ? 'Seat' : '席位'}</th><th>${en ? 'Team' : '队伍'}</th>${world.rift ? `<th>${en ? 'Pts' : '队分'}</th>` : ''}
-    <th>${en ? 'K / L' : '击毁 / 损失'}</th><th>${en ? 'Value' : '击毁价值'}</th><th>${en ? 'Mined' : '采矿'}</th><th>${en ? 'Built' : '建造'}</th><th>${en ? 'SW' : '超武'}</th><th>${en ? 'Spent' : '军费'}</th><th>${en ? 'Bank' : '余额'}</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
+  const analyticsSummary = en
+    ? '📊 Detailed Match Graphs, Build Order & Full Seat Telemetry (Click to Expand)'
+    : '📊 展开详细战局曲线、建造节奏对比与全席位数据报表';
+  const analyticsHtml = `<details class="debrief-analytics"${analyticsOpen ? ' open' : ''}><summary>${analyticsSummary}</summary><div class="debrief-analytics-body">${chartHtml}${buildOrderHtml}${effHtml}${bars}<table><caption>${reason} · ${clock(world.tickCount)}</caption><thead><tr><th>${en ? 'Seat' : '席位'}</th><th>${en ? 'Team' : '队伍'}</th>${world.rift ? `<th>${en ? 'Pts' : '队分'}</th>` : ''}
+    <th>${en ? 'K / L' : '击毁 / 损失'}</th><th>${en ? 'Value' : '击毁价值'}</th><th>${en ? 'Mined' : '采矿'}</th><th>${en ? 'Built' : '建造'}</th><th>${en ? 'SW' : '超武'}</th><th>${en ? 'Spent' : '军费'}</th><th>${en ? 'Bank' : '余额'}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></details>`;
+  return `${kpis}${tacticsHtml}${epilogueHtml}${chronicleHtml}${analyticsHtml}`;
 }

@@ -290,7 +290,7 @@ export function applyEliteStart(world) {
     const yard = world.buildingsOf(side).find(building => isCommandHub(building));
     if (fortified && yard) {
       placeNear(side, 'power', yard);
-      placeNear(side, faction === 'player' ? 'laser' : 'tesla', yard);
+      placeNear(side, faction === 'player' ? 'prism_tower' : 'tesla', yard);
       placeNear(side, 'sam', yard);
     }
     spawn(side, faction === 'player' ? 'titan' : 'apoc', yard);
@@ -339,7 +339,7 @@ export function applyApexStart(world) {
     world.superCd[side] = 45 * TICK_RATE; // 45s 后即可爆发离子炮 / 战术核弹对轰
     const roster = faction === 'player'
       ? ['titan', 'prism', 'aurora', 'reaper', 'gunship', 'mlrs', 'vanguard']
-      : ['apoc', 'kirov', 'carrier', 'mlrs', 'volkov'];
+      : ['apoc', 'kirov', 'carrier', 'tyrant', 'mlrs', 'volkov'];
     roster.forEach((type, idx) => {
       const u = spawnOpen(side, type, yard);
       if (u && !UNITS[type].fly) {

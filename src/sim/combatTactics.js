@@ -345,13 +345,19 @@ export function retreatDamagedUnits(world, side, ids = []) {
   const repairs = friendlyBuildings.filter(b => b.type === 'repair' && !b.poweredOff);
   const hospitals = friendlyBuildings.filter(b => b.type === 'hospital');
   const yards = friendlyBuildings.filter(b => b.type === 'yard');
+  const homeBase = yards[0] || friendlyBuildings[0] || null;
   const engineers = world.unitsOf(side).filter(u => !u.dead && UNITS[u.type]?.capture);
 
   const pickRefuge = (u) => {
     const isInf = !!UNITS[u.type]?.inf;
+    const uHomeDist = homeBase ? dist(u.x, u.y, homeBase.x, homeBase.y) : Infinity;
+    // Do not lure retreating tanks forward toward a frontline engineer deeper in enemy territory
+    const safeEngineers = homeBase
+      ? engineers.filter(eng => dist(eng.x, eng.y, homeBase.x, homeBase.y) <= uHomeDist + 4)
+      : engineers;
     const pools = isInf
       ? [hospitals, yards, friendlyBuildings]
-      : [repairs, engineers, yards, friendlyBuildings];
+      : [repairs, safeEngineers, yards, friendlyBuildings];
     for (const pool of pools) {
       if (!pool.length) continue;
       let best = null, bestD = Infinity;

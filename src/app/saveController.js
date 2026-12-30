@@ -11,7 +11,6 @@ import { isEn, locMapName, locModeName, locText } from '../i18n/i18n.js';
 
 export function createSaveController(app) {
   const { game, camera } = app;
-  const savedSnap = loadSnapshotFromStorage();
   const resumeBtn = document.getElementById('resumeBtn');
 
   function quickSaveMatch(silent = false, slotId = 'quick') {
@@ -97,28 +96,29 @@ export function createSaveController(app) {
   }
 
   function syncResumeMeta() {
+    const snap = loadSnapshotFromStorage();
+    if (resumeBtn) resumeBtn.hidden = !snap;
     const metaEl = document.getElementById('resumeMeta');
-    if (!metaEl || !savedSnap) return;
-    const modeDef = GAME_MODES[savedSnap.modeKey];
+    if (!metaEl || !snap) return;
+    const modeDef = GAME_MODES[snap.modeKey];
     const modeLabel = isEn()
-      ? locModeName(savedSnap.modeKey, modeDef?.name ? locText(modeDef.name) : 'SAVED MATCH')
-      : (savedSnap.meta?.label || modeDef?.name || '未完成战局');
-    metaEl.textContent = `${modeLabel} · ${savedSnap.meta?.clock || '00:00'}`;
+      ? locModeName(snap.modeKey, modeDef?.name ? locText(modeDef.name) : 'SAVED MATCH')
+      : (snap.meta?.label || modeDef?.name || '未完成战局');
+    metaEl.textContent = `${modeLabel} · ${snap.meta?.clock || '00:00'}`;
   }
 
   game.onQuickSave = () => quickSaveMatch(false);
   game.onQuickLoad = () => quickLoadMatch();
   document.getElementById('gearBtn')?.addEventListener('click', () => renderSaveSlots());
 
-  if (resumeBtn && savedSnap) {
-    resumeBtn.hidden = false;
-    syncResumeMeta();
+  if (resumeBtn) {
     resumeBtn.onclick = e => {
       try {
         if (e.isTrusted) app.sound?.unlock?.();
         if (!quickLoadMatch()) app.startGame();
       } catch (err) { app.showFatal(err.message); console.error(err); }
     };
+    syncResumeMeta();
   }
 
   return { quickSaveMatch, quickLoadMatch, renderSaveSlots, syncResumeMeta };

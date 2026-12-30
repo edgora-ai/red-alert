@@ -7,7 +7,12 @@ import { isHarvester, isCommandHub, classifyUnitVoice } from '../data/entityTrai
 import { collectDistinctAlerts } from "./selectionShortcuts.js";
 
 export function onKey(inp, e, down) {
-  if (typeof document !== 'undefined' && document.getElementById('keybindDialog')?.open && !e._action) return;
+  if (!inp.world || (inp.game && inp.game.started === false)) return;
+  if (typeof document !== 'undefined') {
+    if (document.getElementById('keybindDialog')?.open && !e._action) return;
+    const tag = document.activeElement?.tagName;
+    if (!e._action && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return;
+  }
   const k = (e.key || '').toLowerCase();
   // 弹窗打开期间屏蔽战场热键（仅放行 Escape / F1 / F6，以及 keyup 释放防卡键）
   if (down && !e._action && typeof document !== 'undefined') {
@@ -425,7 +430,7 @@ export function onKey(inp, e, down) {
       }
     }
     const isDigitKey = /^[1-9]$/.test(k) || /^Digit[1-9]$/.test(e.code || '');
-    if (!noChordMod && !isDigitKey && !['escape', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f9'].includes(k)) return;
+    if (!noChordMod && !isDigitKey && !['escape', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8', 'f9'].includes(k)) return;
     switch (k) {
       case 'tab':
         if (w.rift) { e.preventDefault?.(); inp.riftAction('nova'); }
@@ -453,7 +458,9 @@ export function onKey(inp, e, down) {
           }
         }
         break;
-      case 'j': inp.riftAction('pilot'); break;
+      case 'j':
+        if (w.rift) inp.riftAction('pilot');
+        break;
       case 'l':
         if (w.rift) inp.riftAction('placeNearBase');
         else if (!w.observing && !w.replaying && w.sides[w.localSide]?.placing) w.issueCommand(w.localSide, { type: 'placeNearBase' });
@@ -504,18 +511,12 @@ export function onKey(inp, e, down) {
         if (typeof document !== 'undefined') document.getElementById('helpPanel')?.classList.toggle('hidden');
         e.preventDefault?.();
         break;
-      case 'f6': { // V95/V199 交互式阵营科技树面板：若科技树已打开则优先关闭，绝不隔着弹窗静默锁定战术抉择
+      case 'f6': { // V95/V199/P1-B F6 专职交互式阵营科技树面板，彻底告别与战术三选一撞车（三选一改用 F5/F7/F8）
         const techEl = typeof document !== 'undefined' ? document.getElementById('techTreePanel') : null;
         const techOpen = !!(techEl && !techEl.classList.contains('hidden'));
         if (techOpen) {
           e.preventDefault?.();
           inp.game.toggleTechTree?.(false);
-          break;
-        }
-        const opts = !w.observing && !w.replaying ? w.rewards?.pendingChoice?.options : null;
-        if (opts?.[1]) {
-          e.preventDefault?.();
-          w.issueCommand(w.localSide, { type: 'pickChoice', id: opts[1].id });
           break;
         }
         if (typeof document !== 'undefined') document.getElementById('helpPanel')?.classList.add('hidden');
@@ -534,9 +535,9 @@ export function onKey(inp, e, down) {
         }
         break;
       }
-      case 'f5': case 'f7': {
-        const opts = w.rewards?.pendingChoice?.options;
-        const idx = Number(k.slice(1)) - 5;
+      case 'f5': case 'f7': case 'f8': {
+        const opts = !w.observing && !w.replaying ? w.rewards?.pendingChoice?.options : null;
+        const idx = k === 'f5' ? 0 : k === 'f7' ? 1 : 2;
         if (opts?.[idx]) {
           e.preventDefault?.();
           w.issueCommand(w.localSide, { type: 'pickChoice', id: opts[idx].id });
@@ -564,26 +565,11 @@ export function onKey(inp, e, down) {
         inp.forceFireMode = false;
         if (typeof document !== 'undefined') document.getElementById('settings')?.classList.add('hidden'); // 顺手收起设置面板
         break;
-      case ' ': { // V121+V193 空格：回放模式直接暂停/继续，实战模式智能空间去重巡检多线警报环
-        if (w.replaying && !e.shiftKey) {
-          inp.game.paused = !inp.game.paused;
-          const rpBtn = typeof document !== 'undefined' ? document.getElementById('rpPlayBtn') : null;
-          if (rpBtn) rpBtn.textContent = inp.game.paused ? '▶' : '⏸';
-          e.preventDefault();
-          break;
-        }
-        const spots = collectDistinctAlerts(w.alerts, alert => w.spectating || w.allied(w.localSide, alert.side), 10, 5);
-        if (spots.length) {
-          const now = performance.now();
-          const burst = (now - (inp._lastAlertSpaceT || 0)) < 2200;
-          inp._lastAlertSpaceT = now;
-          inp.alertCycle = burst ? ((inp.alertCycle ?? 0) + 1) % spots.length : 0;
-          const a = spots[inp.alertCycle];
-          inp.cam.x = a.x; inp.cam.y = a.y;
-          inp.game.userCam = true;
-          inp.game.minimap?.pingFocus?.(a.x, a.y, '#ff6e52');
-        }
-        e.preventDefault();
+      case ' ': { // V121+V193+P1-B 空格：按住+左键拖拽平滑移屏，轻按抬起才触发回放暂停或警报循环跳转
+        inp.keys.add(' ');
+        inp._spacePanned = false;
+        inp._spaceShift = !!e.shiftKey;
+        e.preventDefault?.();
         break;
       }
       default: {
@@ -626,6 +612,34 @@ export function onKey(inp, e, down) {
     // 命令类按键 = 玩家接管（演示模式停止自动化）
     if (['a', 'r', 'g', 'f', 'i', 's', 'd', 'x', 't', 'y', 'v', 'w'].includes(k) || /^[1-9]$/.test(k)) inp.game.userPlay = true;
   } else {
+    if (k === ' ' && inp.keys.has(' ')) {
+      inp.keys.delete(' ');
+      const didPan = !!inp._spacePanned;
+      const wasShift = !!inp._spaceShift;
+      inp._spacePanned = false;
+      inp._spaceShift = false;
+      if (!didPan) {
+        const w = inp.world;
+        if (w.replaying && !wasShift) {
+          inp.game.paused = !inp.game.paused;
+          const rpBtn = typeof document !== 'undefined' ? document.getElementById('rpPlayBtn') : null;
+          if (rpBtn) rpBtn.textContent = inp.game.paused ? '▶' : '⏸';
+        } else {
+          const spots = collectDistinctAlerts(w.alerts, alert => w.spectating || w.allied(w.localSide, alert.side), 10, 5);
+          if (spots.length) {
+            const now = performance.now();
+            const burst = (now - (inp._lastAlertSpaceT || 0)) < 2200;
+            inp._lastAlertSpaceT = now;
+            inp.alertCycle = burst ? ((inp.alertCycle ?? 0) + 1) % spots.length : 0;
+            const a = spots[inp.alertCycle];
+            inp.cam.x = a.x; inp.cam.y = a.y;
+            inp.game.userCam = true;
+            inp.game.minimap?.pingFocus?.(a.x, a.y, '#ff6e52');
+          }
+        }
+      }
+      return;
+    }
     inp.keys.delete(k);
   }
 }

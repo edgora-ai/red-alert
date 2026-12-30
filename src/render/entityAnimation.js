@@ -197,8 +197,9 @@ export function syncEntityEquipmentAndParticles(ren, w, e, rec, ud, dt, groundY,
   }
   if (ud.prism) ud.prism.rotation.y += dt * 2;
   if (e.cooldown !== undefined && !rec.batch) {
-    const glowMesh = ud.prism || ud.orb;
-    if (glowMesh) {
+    const glowObj = ud.prism || ud.orb;
+    const glowMesh = glowObj?.material ? glowObj : glowObj?.children?.find?.(c => c.material && c.material.emissiveIntensity !== undefined);
+    if (glowMesh?.material) {
       const base = (glowMesh.userData.baseI ??= glowMesh.material.emissiveIntensity);
       const wdef = e.weapon ? WEAPONS[e.weapon] : null;
       const justFired = !!wdef && e.cooldown > wdef.cooldown - 6;

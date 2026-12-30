@@ -274,15 +274,16 @@ export function castDoctrineProtocol(world, side, tx = null, ty = null) {
   if (spec.id === 'prism_overdrive') {
     for (const u of myUnits) {
       if (u.dead) continue;
-      if (['prism', 'aurora', 'vanguard', 'titan', 'falcon'].includes(u.type)) {
+      if (['prism', 'mirage', 'aurora', 'vanguard', 'titan', 'falcon'].includes(u.type)) {
         u.overclock = Math.max(u.overclock || 0, spec.duration);
         u.flash = 6;
       }
     }
     for (const b of myBlds) {
       if (b.dead) continue;
-      if (b.type === 'laser' || b.type === 'prism_tower' || b.type === 'rail_tower') {
+      if (b.type === 'laser' || b.type === 'prism_tower' || b.type === 'railgun') {
         b.overcharged = Math.max(b.overcharged || 0, spec.duration);
+        b.overclock = Math.max(b.overclock || 0, spec.duration);
         b.flash = 6;
       }
     }

@@ -12,18 +12,21 @@ const RED_ALERT_SPATIAL_HOOKS = {
   init(sp) {
     sp.officers = [];
     sp.volkovs = [];
+    sp.vanguards = [];
     sp.uplinkSides = new Set();
     sp.uplinkDirty = false;
   },
   reset(sp) {
     sp.officers.length = 0;
     sp.volkovs.length = 0;
+    sp.vanguards.length = 0;
     sp.uplinkSides.clear();
     sp.uplinkDirty = false;
   },
   classify(e, sp) {
     if (e.kind === 'unit') {
       if (e.type === 'volkov') sp.volkovs.push(e);
+      if (e.type === 'vanguard') sp.vanguards.push(e);
       if (isHeroUltUnit(e) || (e.level || 0) >= 2) {
         sp.officers.push(e);
       }

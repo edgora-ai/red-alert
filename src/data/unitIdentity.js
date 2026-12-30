@@ -26,7 +26,7 @@ export const CALLSIGN_POOL = {
   carrier:    { zh: ['陨星', '天穹', '母舰', '星舰'], en: ['METEOR', 'ZENITH', 'CARRIER', 'SOVEREIGN'] },
   gunship:    { zh: ['晨曦', '游隼', '苍鹰', '天刃'], en: ['DAWN', 'PEREGRINE', 'TALON', 'BLADE'] },
   falcon:     { zh: ['白隼', '苍穹', '银翼', '星锋'], en: ['FALCON', 'SKYWARD', 'SILVER', 'VANGUARD'] },
-  vanguard:   { zh: ['光棱统帅', '星穹骑士'], en: ['PRISM-PRIME', 'VANGUARD-1'] },
+  vanguard:   { zh: ['林澈上校', '光棱统帅'], en: ['COL. LIN', 'PRISM-CMDR'] },
   volkov:     { zh: ['磁暴元帅', '铁幕先锋'], en: ['VOLKOV-1', 'TESLA-PRIME'] },
 };
 

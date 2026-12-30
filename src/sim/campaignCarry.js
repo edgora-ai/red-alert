@@ -85,6 +85,11 @@ export function archiveMissionOutcome(profile, world, missionId, won = true) {
   const fallenNames = new Set(fallenCarried.map(f => f.nameZh));
 
   if (won) {
+    // Commit pending moral/doctrine choices strictly on victory so defeats cannot farm doctrine points
+    const pendingChoices = Array.isArray(world._pendingDoctrineChoices) ? world._pendingDoctrineChoices : [];
+    for (const entry of pendingChoices) {
+      recordDoctrineChoice(next, entry.missionId || missionId, entry.choice);
+    }
     if (missionId && !next.completedMissions.includes(missionId)) {
       next.completedMissions = [...next.completedMissions, missionId];
     }
@@ -110,7 +115,7 @@ export function archiveMissionOutcome(profile, world, missionId, won = true) {
     for (const u of candidates) {
       if (kept.length >= 4) break;
       const p = u.customPersona || unitPersona(u, world);
-      if (!p || seen.has(p.zh)) continue;
+      if (!p || seen.has(p.zh) || fallenNames.has(p.zh)) continue;
       seen.add(p.zh);
       kept.push({
         callsignZh: p.zh,
@@ -155,10 +160,14 @@ export function deployCarriedVeterans(world, profile, spawnFn, anchorX, anchorY,
     world.flankBonus = { ...(world.flankBonus || {}), player: (world.flankBonus?.player || 0) + 0.15 };
   }
 
-  // 2) 空投最多 3 名跨幕老兵
-  const roster = (profile.veterans || []).slice(0, 3);
+  const usedNames = (world._usedPersonaNames ??= new Set());
+  for (const fallen of (profile.memorial || [])) {
+    if (fallen?.callsignZh) usedNames.add(fallen.callsignZh);
+  }
+  // 2) 空投全部跨幕老兵连队（最多 4 人，与归档席位严格一致）
+  const roster = (profile.veterans || []).slice(0, 4);
   const deployed = [];
-  const offsets = [[-2.4, -1.6], [2.4, -1.6], [0, -3.0]];
+  const offsets = [[-2.4, -1.6], [2.4, -1.6], [0, -3.0], [0, -1.0]];
   roster.forEach((vet, idx) => {
     const [ox, oy] = offsets[idx] || [0, -2.5];
     const u = spawnFn(world, 'player', vet.type, anchorX + ox, anchorY + oy, true);
@@ -170,11 +179,14 @@ export function deployCarriedVeterans(world, profile, spawnFn, anchorX, anchorY,
       bioEn: vet.bioEn,
       portrait: vet.portrait || 'armor',
     };
+    world._usedPersonaNames?.add?.(vet.callsignZh);
     u.carriedVeteran = true;
     u.missionsServed = vet.missionsServed || 2;
     u.kills = vet.kills || 0;
     u.memories = Array.isArray(vet.memories) ? vet.memories.map(m => ({ ...m })) : [];
-    if (vet.xp > 0) world.addXp(u, vet.xp);
+    u._savedBondNameZh = vet.bondNameZh || null;
+    u._savedBondNameEn = vet.bondNameEn || null;
+    if (vet.xp > 0) world.addXp(u, vet.xp, { silent: true });
     recordUnitMemory(
       world, u,
       `第 ${u.missionsServed} 次随队跨幕空降《${missionName || '新战区'}》`,
@@ -183,11 +195,21 @@ export function deployCarriedVeterans(world, profile, spawnFn, anchorX, anchorY,
     deployed.push(u);
   });
 
-  // 恢复老兵之间的跨幕战友羁绊
+  // 恢复老兵之间保存的跨幕战友羁绊，未匹配者再编组配对
   if (deployed.length >= 2) {
+    for (const a of deployed) {
+      if (a.bondPartner || !a._savedBondNameZh) continue;
+      const savedMate = deployed.find(b => b !== a && b.customPersona?.zh === a._savedBondNameZh);
+      if (savedMate) {
+        a.bondPartner = { id: savedMate.id, nameZh: savedMate.customPersona.zh, nameEn: savedMate.customPersona.en, kia: false };
+        if (!savedMate.bondPartner) {
+          savedMate.bondPartner = { id: a.id, nameZh: a.customPersona.zh, nameEn: a.customPersona.en, kia: false };
+        }
+      }
+    }
     for (let i = 0; i < deployed.length; i++) {
       const a = deployed[i], b = deployed[(i + 1) % deployed.length];
-      if (!a.bondPartner) {
+      if (!a.bondPartner && a.customPersona?.zh !== b.customPersona?.zh) {
         a.bondPartner = { id: b.id, nameZh: b.customPersona.zh, nameEn: b.customPersona.en, kia: false };
       }
     }
@@ -217,13 +239,42 @@ export function deployCarriedVeterans(world, profile, spawnFn, anchorX, anchorY,
   return deployed;
 }
 
-// 反派沃尔科夫跨幕记忆与动态反制（记住玩家上次路线/打法/王牌名字，针对性呛声并调整增援）
+// 反派沃尔科夫跨幕记忆与动态反制（按关卡与玩家历史路线/打法/王牌动态轮换，消除死代码分支）
 export function buildVolkovMemoryPlan(missionId, profile) {
   if (!profile) return null;
   const leadVet = profile.veterans?.[0];
   const style = profile.lastWinStyle;
   const doc = profile.doctrine;
+  const vetTagZh = leadVet ? `连带「${leadVet.callsignZh}」在内，` : '';
+  const vetTagEn = leadVet ? `including "${leadVet.callsignEn}", ` : '';
 
+  if ((style === 'air' || style === 'superweapon') && (missionId === 'orbital_endgame' || missionId === 'arctic_citadel' || !leadVet)) {
+    return {
+      counterUnit: 'hunter',
+      titleZh: '沃尔科夫 · 针对防空部署',
+      titleEn: 'VOLKOV · ANTI-AIR COUNTERMEASURES',
+      lineZh: `以为还能靠空军和轨道打击占便宜？${vetTagZh}我已在全线加派防空猎手与分散重甲！`,
+      lineEn: `Think air raids and orbital tricks will work twice? ${vetTagEn}my AA hunters are waiting across every ridge!`,
+    };
+  }
+  if (doc === 'iron' && (profile.ironPts || 0) > 0 && (missionId === 'obsidian_core' || missionId === 'urban_purge' || !leadVet)) {
+    return {
+      counterUnit: 'apoc',
+      titleZh: '沃尔科夫 · 铁腕对决',
+      titleEn: 'VOLKOV · IRON AGAINST IRON',
+      lineZh: `情报说你上回毫不手软地用焦土和铁拳赢了？${vetTagZh}很好，那就看看谁的钢铁更硬！`,
+      lineEn: `Intel says you crushed the last sector with scorched iron — ${vetTagEn}let us see whose steel breaks first!`,
+    };
+  }
+  if (doc === 'guardian' && (profile.guardianPts || 0) > 0 && (missionId === 'urban_purge' || missionId === 'obsidian_core' || !leadVet)) {
+    return {
+      counterUnit: 'mlrs',
+      titleZh: '沃尔科夫 · 嘲讽仁帅路线',
+      titleEn: 'VOLKOV · MOCKING THE GUARDIAN',
+      lineZh: `还在忙着保桥救人？${vetTagZh}战场容不下仁慈——远程火箭营已就位，看你守不守得住！`,
+      lineEn: `Still trying to save every bridge and civilian? ${vetTagEn}mercy loses wars — rocket batteries, open fire!`,
+    };
+  }
   if (leadVet && (profile.completedMissions?.length || 0) >= 1) {
     return {
       counterUnit: style === 'air' ? 'hunter' : style === 'prism' ? 'apoc' : 'tyrant',
@@ -251,16 +302,52 @@ export function buildVolkovMemoryPlan(missionId, profile) {
       lineEn: 'Still trying to save every bridge and civilian? Mercy loses wars — rocket batteries, open fire!',
     };
   }
-  if (style === 'air' || style === 'superweapon') {
-    return {
-      counterUnit: 'hunter',
-      titleZh: '沃尔科夫 · 针对防空部署',
-      titleEn: 'VOLKOV · ANTI-AIR COUNTERMEASURES',
-      lineZh: '以为还能靠空军和轨道打击占便宜？我已在全线加派防空猎手与分散重甲！',
-      lineEn: 'Think air raids and orbital tricks will work twice? My AA hunters are waiting across every ridge!',
-    };
-  }
   return null;
+}
+
+// 非终局幕（序章至第 IV 幕）战区推进简报：记录路线倾向与老兵连队，不剧透第 V 幕最终结局
+export function buildActDebrief(profile, missionId, isEn = false) {
+  const doc = profile?.doctrine || 'balanced';
+  const vets = profile?.veterans?.length || 0;
+  const mt = MISSION_TITLES[missionId];
+  const mName = mt ? (isEn ? mt[1] : mt[0]) : (isEn ? 'Sector' : '战区');
+  if (doc === 'guardian') {
+    return isEn
+      ? {
+        badge: `🛡 DOCTRINE STANDING · GUARDIAN (${profile?.guardianPts || 0})`,
+        title: `${mName} Secured — Veteran Spearhead Advancing`,
+        text: `Your restraint preserved critical assets and carried ${vets} veteran crews forward (+$800 & +15% XP next act). Volkov is regrouping ahead.`,
+      }
+      : {
+        badge: `🛡 战区路线记录 · 仁帅倾向 (${profile?.guardianPts || 0})`,
+        title: `《${mName}》战区肃清 —— 王牌连队整装北进`,
+        text: `你保全了关键战区设施并带出 ${vets} 名跨幕王牌老兵（下幕开局 +$800 · 经验 +15%）。沃尔科夫残部正退往下一防线。`,
+      };
+  }
+  if (doc === 'iron') {
+    return isEn
+      ? {
+        badge: `⚔ DOCTRINE STANDING · IRON FIST (${profile?.ironPts || 0})`,
+        title: `${mName} Crushed — Iron Spearhead Advancing`,
+        text: `Your relentless push broke the Soviet line with ${vets} elite crews advancing (+8% Firepower & +15% Flank Crit next act).`,
+      }
+      : {
+        badge: `⚔ 战区路线记录 · 铁腕倾向 (${profile?.ironPts || 0})`,
+        title: `《${mName}》防线碾碎 —— 铁拳纵队继续推进`,
+        text: `你以铁血强攻撕开红军防线，${vets} 名精锐王牌将随军转战下幕（下幕火力 +8% · 侧背暴击 +15%）。沃尔科夫已发出复仇通缉。`,
+      };
+  }
+  return isEn
+    ? {
+      badge: '⚖ DOCTRINE STANDING · BALANCED',
+      title: `${mName} Cleared — Next Operation Ready`,
+      text: `${vets} veteran crews survived to reinforce the next theater. Upcoming moral choices will determine your final Arctic Citadel ending.`,
+    }
+    : {
+      badge: '⚖ 战区路线记录 · 均衡统帅',
+      title: `《${mName}》捷报 —— 准备转战下一战区`,
+      text: `本幕共有 ${vets} 名王牌老兵归档待命。后续关卡中的战略抉择将最终决定第 V 幕极地决战的史诗结局。`,
+    };
 }
 
 // 双线史诗结局评语（第 III / V 幕或任意战役收官时按指挥官路线生成）
@@ -312,7 +399,7 @@ const MISSION_TITLES = {
   first_contact: ['破晓突围', 'First Contact'],
   bridge_hold: ['晨雾桥头', 'Misty Bridgehead'],
   obsidian_core: ['黑曜石核灾', 'Obsidian Meltdown'],
-  orbital_endgame: ['天基终局', 'Orbital Endgame'],
+  orbital_endgame: ['天基破晓', 'Orbital Dawn'],
   urban_purge: ['废墟清剿', 'Urban Purge'],
   arctic_citadel: ['极地决战', 'Arctic Citadel'],
 };

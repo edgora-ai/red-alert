@@ -144,12 +144,17 @@ export function pickRiftModule(w, side, id) {
 function checkModuleOffers(w) {
   const r = w.rift;
   const allIds = Object.keys(RIFT_MODULES.pool);
+  const leadScore = Math.max(0, ...Object.values(r.score || {}));
+  const timeGates = RIFT_MODULES.timeThresholds || [65 * TICK_RATE, 140 * TICK_RATE];
   for (const side of w.sideIds) {
     if (w.eliminated.has(side) || r.pendingModule[side]) continue;
     const tier = r.moduleTier[side];
     if (tier >= RIFT_MODULES.thresholds.length) continue;
-    const score = r.score[w.teamOf(side)] || 0;
-    if (score < RIFT_MODULES.thresholds[tier]) continue;
+    const ownScore = r.score[w.teamOf(side)] || 0;
+    const scoreReady = Math.max(ownScore, leadScore) >= RIFT_MODULES.thresholds[tier];
+    const timeReady = w.tickCount >= (timeGates[tier] ?? Infinity);
+    if (!scoreReady && !timeReady) continue;
+    const isCatchup = ownScore < RIFT_MODULES.thresholds[tier] && scoreReady;
     r.moduleTier[side] = tier + 1;
     const pool = allIds.filter(id => !r.modules[side].includes(id));
     // 确定性 Fisher-Yates 洗牌取 3 项
@@ -160,9 +165,12 @@ function checkModuleOffers(w) {
     const choices = pool.slice(0, 3);
     if (!choices.length) continue;
     if (w.isHumanSeat(side)) {
-      r.pendingModule[side] = { tier: r.moduleTier[side], choices };
+      r.pendingModule[side] = { tier: r.moduleTier[side], choices, catchup: isCatchup };
       if (side === w.humanSide) {
-        w.messages.push({ side, text: `✦ 白隼战术模组解锁（阶段 ${r.moduleTier[side]}）：在下方三选一强化`, ttl: 180 });
+        const msg = isCatchup
+          ? `✦ 反击模组空投解锁（阶段 ${r.moduleTier[side]}）：在下方三选一强化白隼扳回局势！`
+          : `✦ 白隼战术模组解锁（阶段 ${r.moduleTier[side]}）：在下方三选一强化`;
+        w.messages.push({ side, text: msg, ttl: 180 });
         w.events.push({ type: 'novaReady' });
       }
     } else {
@@ -318,7 +326,7 @@ export function castRiftSkill(w, side, cmd) {
       u.anchor = null;
       if (echo) releaseField(w, u, a);
     } else {
-      u.anchor = { x: u.x, y: u.y, hp: u.hp, until: now + RIFT.blink.recall };
+      u.anchor = { x: u.x, y: u.y, hp: u.hp, at: now, until: now + RIFT.blink.recall };
       const blinkCd = Math.round(RIFT.blink.cooldown * cdMul);
       if (double) {
         u.blinkCharges = Math.max(0, (u.blinkCharges ?? 2) - 1);
@@ -527,8 +535,10 @@ export function contestRift(w, side, difficulty, graceMul = 1) {
       if (cluster) w.issueCommand(side, { type: 'nova', x: cluster.x, y: cluster.y });
     }
     if (foe && !hero.field && now >= hero.fieldReady && hero.hp < hero.maxHp * 0.9) w.issueCommand(side, { type: 'field' });
-    if (hero.anchor && hero.hp < hero.anchor.hp * 0.55) w.issueCommand(side, { type: 'blink' });
-    else if (difficulty > 1 && !hero.anchor && r.orb && now >= hero.blinkReady && distance(hero, r.orb) < RIFT.blink.range && distance(hero, r.orb) > RIFT.orb.pickupRadius) {
+    const echoHit = hero.anchor && hero.field && foes.some(f => distance(f, hero.anchor) <= RIFT.field.echoRadius);
+    if (hero.anchor && (hero.hp < hero.anchor.hp * 0.62 || (echoHit && now - hero.anchor.at >= 18))) {
+      w.issueCommand(side, { type: 'blink' });
+    } else if (!hero.anchor && r.orb && now >= hero.blinkReady && distance(hero, r.orb) < RIFT.blink.range && distance(hero, r.orb) > RIFT.orb.pickupRadius) {
       w.issueCommand(side, { type: 'blink', x: r.orb.x, y: r.orb.y });
     } else if (!hero.anchor && foe && now >= hero.blinkReady && distance(foe, p) < RIFT.radius && distance(hero, foe) > RIFT.pilotSpacing + .1) {
       const k = RIFT.pilotSpacing / distance(hero, foe);

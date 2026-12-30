@@ -353,6 +353,7 @@ export function createAgentArenaServer({ port = 8090, host = '0.0.0.0', rootDir 
               const ticks = Math.max(1, Math.min(600, Math.floor(Number(body.ticks) || 60)));
               manager.controlMatch(matchId, { action: 'step', ticks });
             } else {
+              if (room.status === 'waiting') manager.startMatchRoom(matchId);
               const ms = Math.max(150, Math.min(10000, Math.round((Number(body.seconds) || 2) * 1000)));
               const deadline = Date.now() + ms;
               while (Date.now() < deadline && !room.match.world.winner && room.status !== 'ended') {

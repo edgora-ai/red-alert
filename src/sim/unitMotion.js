@@ -45,15 +45,18 @@ export function separateUnits(world) {
     }
     cell.push(u);
   }
-  const R = 0.42, R2 = R * R;
+  const R_GROUND = 0.42;
+  const heavyAirTypes = new Set(['kirov', 'carrier', 'gunship']);
   for (const [k, cell] of grid) {
     const cx = Math.floor(k / 1000), cy = k % 1000;
     for (let i = 0; i < cell.length; i++) {
       const a = cell[i];
       const aFly = !!UNITS[a.type]?.fly;
+      const aHeavyAir = aFly && heavyAirTypes.has(a.type);
+      const cellRange = aFly ? 3 : 1;
       // 本格 + 右/下方向邻格（方向去重保证每对只算一次，避免双向重复推挤加倍）
-      for (let gy = 0; gy <= 1; gy++) {
-        for (let gx = -1; gx <= 1; gx++) {
+      for (let gy = 0; gy <= cellRange; gy++) {
+        for (let gx = -cellRange; gx <= cellRange; gx++) {
           if (gy === 0 && gx < 0) continue; // 左/上邻格由对方格子处理
           const nk = (cx + gx) * 1000 + (cy + gy);
           const other = nk === k ? cell : grid.get(nk);
@@ -61,18 +64,21 @@ export function separateUnits(world) {
           for (let j = nk === k ? i + 1 : 0; j < other.length; j++) {
             const b = other[j];
             if (b.id === a.id || !!UNITS[b.type]?.fly !== aFly) continue; // 空地分层
+            const R = aFly ? ((aHeavyAir || heavyAirTypes.has(b.type)) ? 1.15 : 0.78) : R_GROUND;
             const dx = b.x - a.x, dy = b.y - a.y;
             const d2 = dx * dx + dy * dy;
-            if (d2 >= R2) continue;
-            const d = Math.sqrt(d2), push = (R - d) * 0.06;
+            if (d2 >= R * R) continue;
+            const d = Math.sqrt(d2), push = (R - d) * (aFly ? 0.09 : 0.06);
             // 生产集结点可能完全重合；固定初始方向，不消耗对局随机数。
             const px = d ? dx / d * push : push, py = d ? dy / d * push : 0;
-            // 前向阻挡检查：分离不许把单位推进建筑/岩石（否则会卡在 footprint 里）
+            // 前向阻挡检查：分离不许把单位推进建筑/岩石（否则会卡在 footprint 里），空军严守地图边界
             const aAmp = !!UNITS[a.type]?.amphibious;
             const bAmp = !!UNITS[b.type]?.amphibious;
-            const nax = a.x - px, nay = a.y - py;
+            const nax = aFly ? clamp(a.x - px, 1, world.w - 1) : a.x - px;
+            const nay = aFly ? clamp(a.y - py, 1, world.h - 1) : a.y - py;
             if (aFly || !world.isBlocked(Math.floor(nax), Math.floor(nay), aAmp)) { a.x = nax; a.y = nay; }
-            const nbx = b.x + px, nby = b.y + py;
+            const nbx = aFly ? clamp(b.x + px, 1, world.w - 1) : b.x + px;
+            const nby = aFly ? clamp(b.y + py, 1, world.h - 1) : b.y + py;
             if (aFly || !world.isBlocked(Math.floor(nbx), Math.floor(nby), bAmp)) { b.x = nbx; b.y = nby; }
           }
         }
@@ -85,10 +91,12 @@ export function separateUnits(world) {
 export function setPath(world, u, x, y, snap = true) {
   const def = UNITS[u.type];
   const amp = !!def.amphibious;
-  let tx = clamp(Math.floor(x), 0, world.w - 1), ty = clamp(Math.floor(y), 0, world.h - 1);
+  const rawTx = clamp(Math.floor(x), 0, world.w - 1), rawTy = clamp(Math.floor(y), 0, world.h - 1);
+  let tx = rawTx, ty = rawTy;
+  let snappedGoal = false;
   if (!def.fly && snap && world.isBlocked(tx, ty, amp) && !world.buildingAt(tx, ty)) {
     const alt = nearestOpen(world, tx, ty, 4, amp);
-    if (alt) { tx = alt.x; ty = alt.y; }
+    if (alt) { tx = alt.x; ty = alt.y; snappedGoal = (tx !== rawTx || ty !== rawTy); }
   }
   let reach = def.buildingReach;
   if (!world.standardDuel && u.weapon && (u.order?.type === 'attackmove' || u.order?.type === 'attack')) {
@@ -98,11 +106,19 @@ export function setPath(world, u, x, y, snap = true) {
       reach = Math.max(Math.SQRT1_2, WEAPONS[u.weapon].range - halfDiagonal);
     }
   }
-  // V51 确定性每帧寻路预算摊销：前 12 次全图精搜，大波次并发超额时改用 900 步局域精搜防 150ms 卡顿尖峰
-  const maxExpand = (++world._pathOps > 12) ? 900 : Infinity;
-  const path = findPath(world, u.x, u.y, tx, ty, def.fly, maxExpand, reach, amp);
-  u.path = path ?? [];
-  u.pathi = 0;
+  // P0-D: 每帧超过 12 次全图精搜时改入确定性顺延队列（1-3 tick 后完整寻路），并清空旧路防覆盖
+  if (++world._pathOps > 12) {
+    u.path = null; u.pathi = 0;
+    u._deferredPath = { x, y, snap };
+    u.repathCd = Math.max(1, Math.min(6, Math.ceil((world._pathOps - 12) / 10)));
+    return true;
+  }
+  u._deferredPath = null;
+  const path = findPath(world, u.x, u.y, tx, ty, def.fly, Infinity, reach, amp);
+  if (path && path.length > 0) { u.path = path; u.pathi = 0; u._pathFailed = 0; return true; }
+  u.path = path ?? []; u.pathi = 0;
+  // 不可通行目标若已到达最近可达边界（path === []），标记到达避免死循环重寻
+  u._pathFailed = path === null ? (u._pathFailed || 0) + 1 : (snappedGoal && dist(u.x, u.y, x, y) > 2.2 ? 3 : 0);
   return path !== null;
 }
 
@@ -172,12 +188,29 @@ export function arriveAdvance(world, u) {
 }
 
 export function updateMovement(world, u) {
-  if (u.sieged) { u.path = null; return; }
+  if (u.sieged) { u.path = null; u._deferredPath = null; return; }
+  if (u._deferredPath) {
+    if ((u.repathCd = (u.repathCd || 0) - 1) <= 0) {
+      const dp = u._deferredPath;
+      u._deferredPath = null;
+      world.setPath(u, dp.x, dp.y, dp.snap);
+    }
+    if (!u.path) return;
+  }
   if (!u.path) return;
   const wp = u.path[u.pathi];
-  if (!wp) { // 空路径（同格下单）：直接推进队列而非罚站
+  if (!wp) { // 空路径：同格到达才推进队列；远距目标不可达时做确定性退避重试，绝不静默删指令
     u.path = null;
-    if (u.order?.type === 'move' || u.order?.type === 'attackmove') world.arriveAdvance(u);
+    if (u.order?.type === 'move' || u.order?.type === 'attackmove') {
+      const nearGoal = Number.isFinite(u.order.x) && dist(u.x, u.y, u.order.x, u.order.y) <= 2.2;
+      if (nearGoal || (u._pathFailed || 0) >= 3) {
+        u._pathFailed = 0;
+        world.arriveAdvance(u);
+      } else {
+        u._deferredPath = { x: u.order.x, y: u.order.y, snap: true };
+        u.repathCd = 12;
+      }
+    }
     return;
   }
   const isReverse = !!(u.order?.reverse && !UNITS[u.type]?.inf && !UNITS[u.type]?.fly);
@@ -230,10 +263,15 @@ export function updateMovement(world, u) {
   if (reached) {
     if (++u.pathi >= u.path.length) {
       u.path = null;
-      if (u.order?.type === 'move') world.arriveAdvance(u);
-      else if (u.order?.type === 'attackmove') {
-        if (dist(u.x, u.y, u.order.x, u.order.y) <= 1.5) world.arriveAdvance(u);
-        else world.setPath(u, u.order.x, u.order.y); // 被挡停就地重寻
+      if (u.order?.type === 'move' || u.order?.type === 'attackmove') {
+        const nearGoal = !Number.isFinite(u.order.x) || dist(u.x, u.y, u.order.x, u.order.y) <= 2.2;
+        if (nearGoal || (u._pathFailed || 0) >= 3) {
+          u._pathFailed = 0;
+          world.arriveAdvance(u);
+        } else {
+          u._deferredPath = { x: u.order.x, y: u.order.y, snap: true };
+          u.repathCd = 10;
+        }
       }
     }
   }
@@ -399,9 +437,17 @@ export function updateCapture(world, u) {
     }
     return;
   }
+  // 禁止工程师占领民用驻防堡垒（杜绝 neutral 模式进出堡垒无限刷钱/刷狂热漏洞）
+  if (BUILDINGS[t.type]?.garrisonCap > 0 && t.side === 'neutral') {
+    u.order = { type: 'idle' };
+    u.path = null;
+    return;
+  }
   // 中立建筑可直接占领；敌方建筑需先打残（<50%）
   if (t.side === 'neutral' || t.hp < t.maxHp * 0.5) {
     const wasNeutral = t.side === 'neutral';
+    const firstCapture = wasNeutral && !t._captureBonusPaid;
+    if (firstCapture) t._captureBonusPaid = true;
     const prevSide = t.side;
     // V196: 占领敌方驻军堡垒前先强制驱离原敌军驻员，并重置建筑断电/暂挂私密态
     if (!wasNeutral && t.garrison?.length) {
@@ -430,11 +476,11 @@ export function updateCapture(world, u) {
     }
     const bDef = BUILDINGS[t.type];
     const label = bDef.name;
-    // 玩法模式占领奖金 + 战略油井首次占领启动奖金 (+$500)
-    const bonus = (wasNeutral ? (world.mode?.captureBonus || 0) : 0) + (wasNeutral ? (bDef.captureBonus || 0) : 0);
+    // 玩法模式占领奖金 + 战略油井首次占领启动奖金 (+$500) — 每座中立设施每局限领一次，杜绝刷钱
+    const bonus = (firstCapture ? (world.mode?.captureBonus || 0) : 0) + (firstCapture ? (bDef.captureBonus || 0) : 0);
     if (bonus) world.credits[u.side] += bonus;
     // 确定性锁步：对全部真人席无条件充能战术狂热（显式传 u.side，不依赖客户端本地 humanSide）
-    addSurge(world, 22, t.x, t.y, u.side);
+    if (firstCapture || !wasNeutral) addSurge(world, 22, t.x, t.y, u.side);
     if (u.side === world.humanSide) {
       const fxTxt = isOilDerrick(t) && bonus ? `🛢 油井启用 +$${bonus}`
         : isTechUplink(t) ? '🛰 卫星站上线!'

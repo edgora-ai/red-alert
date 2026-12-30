@@ -34,6 +34,7 @@ import {
   isTechUplink,
   isOilDerrick,
   isIncomeLandmark,
+  isCapturableLandmark,
   isRiftHero,
   isCrashHazardUnit,
   pickGroupVoiceClass,
@@ -220,7 +221,9 @@ export class World {
     const pvpUnitMul = this.multiHuman
       ? (def.harvester ? 1.35 : (def.side === 'player' && def.armor === 'heavy' && !def.fly && def.prereq?.includes('radar') && def.hp <= 420 ? 1.15 : 1))
       : 1;
-    const baseHp = Math.round(def.hp * heavyHpMul * pvpUnitMul);
+    const swarmDroneMul = (side === 'player' && this.survivalMods?.swarmSet >= 2 && (type === 'ghost' || type === 'reaper')) ? 1.35 : 1;
+    const dailyHpMul = (side === 'player' && this.playerUnitHpMul && this.playerUnitHpMul !== 1) ? this.playerUnitHpMul : 1;
+    const baseHp = Math.max(30, Math.round(def.hp * heavyHpMul * pvpUnitMul * swarmDroneMul * dailyHpMul));
     const u = {
       id: this.nextId++, side, kind: 'unit', type, x, y,
       hp: baseHp, maxHp: baseHp, dir: -Math.PI / 2,
@@ -262,7 +265,8 @@ export class World {
   addBuilding(side, type, tx, ty) {
     const def = BUILDINGS[type];
     const pvpHpMul = (this.multiHuman && !def.neutral) ? (def.defense ? 1.55 : 1.45) : 1;
-    const maxHp = Math.round(def.hp * pvpHpMul);
+    const chainDefMul = (side === 'player' && def.weapon && this.survivalMods?.chainSet >= 1) ? 1.15 : 1;
+    const maxHp = Math.round(def.hp * pvpHpMul * chainDefMul);
     const b = {
       id: this.nextId++, side, kind: 'building', type, tx, ty, w: def.w, h: def.h,
       x: tx + def.w / 2, y: ty + def.h / 2,
@@ -289,11 +293,12 @@ export class World {
     return b;
   }
 
-  // 击杀奖励：来源单位积攒经验并晋升（火力 +15%/级，耐久 +20%/级）
-  addXp(u, gain) {
+  // 击杀奖励：来源单位积攒经验并晋升（火力 +15%/级，耐久 +20%/级；silent=true 用于跨幕老兵归位避免第0帧刷屏）
+  addXp(u, gain, opts = null) {
     if (!u || u.dead || u.kind !== 'unit' || !u.weapon) return;
     if (isHarvester(u) || isDeployer(u)) return;
-    u.xp += Math.round(gain * (this.xpBonusMul?.[u.side] || 1));
+    const silent = !!opts?.silent;
+    u.xp += silent ? Math.round(gain) : Math.round(gain * (this.xpBonusMul?.[u.side] || 1));
     const prevLevel = u.level;
     while (u.level < VET.thresholds.length && u.xp >= VET.thresholds[u.level]) {
       u.level++;
@@ -306,9 +311,9 @@ export class World {
       const promoteHeal = Math.round(u.maxHp * (u.level >= 2 ? 0.45 : 0.25));
       u.hp = Math.min(u.maxHp, u.hp + bonus + promoteHeal);
       if (u.level >= 2 && u.maxShield > 0) u.shield = u.maxShield;
-      u.flash = 10; // 晋升瞬间模型闪白（渲染层复用受击闪白，更长的窗口）
+      if (!silent) u.flash = 10; // 晋升瞬间模型闪白（渲染层复用受击闪白，更长的窗口）
     }
-    if (u.level > prevLevel) {
+    if (u.level > prevLevel && !silent) {
       this.fx.push({ type: 'promote', x: u.x, y: u.y, level: u.level, side: u.side, ttl: 30, max: 30 });
       this.events.push({ type: 'promote', x: u.x, y: u.y, level: u.level, unitType: u.type, side: u.side });
       if (u.side === this.humanSide) {
@@ -339,19 +344,19 @@ export class World {
             fallbackD = d; fallback = b;
           }
         }
-        best = best || fallback;
-        if (best) {
-          // 逃向精炼厂先卸货再干活：直接进卸货流程（修复前带着满载去采矿，
-          // 下一车卸货 load 叠加到 1400——一车双倍入账的经济漏洞）
-          if ((target.load || 0) > 0) {
-            target.harvest = { state: 'toRefinery', refId: best.id, oreTx: 0, oreTy: 0, timer: 0 };
+        const refuge = best || fallback;
+        if (refuge) {
+          const prevH = target.harvest || {};
+          // 仅向在线精炼厂执行 toRefinery（断电精炼厂仅做安全撤退坐标，绝不卡死在火力下循环重选！）
+          if ((target.load || 0) > 0 && best) {
+            target.harvest = { ...prevH, state: 'toRefinery', refId: best.id, timer: 0 };
             target.order = { type: 'harvest' };
             this.setPath(target, best.x, best.y);
           } else {
             target.oq = [];
-            target.harvest = { state: 'idle', timer: 0 };
-            target.order = { type: 'move', x: best.x, y: best.y };
-            this.setPath(target, best.x, best.y);
+            target.harvest = { ...prevH, state: 'idle', timer: 0 };
+            target.order = { type: 'move', x: refuge.x, y: refuge.y };
+            this.setPath(target, refuge.x, refuge.y);
           }
           target.targetId = null;
         }
@@ -368,7 +373,7 @@ export class World {
     this.lastAlarmTick = this.tickCount;
     const isBase = target.kind === 'building';
     this.messages.push({ side: 'player', text: isBase ? '警告：基地遭到攻击！' : '警告：我方部队遭到攻击！', ttl: 120 });
-    this.events.push({ type: 'underAttack', x: target.x, y: target.y });
+    this.events.push({ type: 'underAttack', isBase, x: target.x, y: target.y });
   }
 
   killEntity(e, killer = null) {
@@ -644,7 +649,7 @@ export class World {
     if (this.stats[side]) this.stats[side].superFired++; // 超武发射次数战报
     this.fx.push({ type: isNuke ? 'nukeAim' : 'ionAim', x, y, ttl: ECON.super.delay, max: ECON.super.delay, side });
     this.strikes.push({ x, y, t: ECON.super.delay, max: ECON.super.delay, side, kind });
-    this.events.push({ type: 'superLaunch', kind, x, y });
+    this.events.push({ type: 'superLaunch', kind, side, x, y });
     if (side === this.humanSide) this.messages.push({ side, text: `${label}已锁定目标！`, ttl: 100 });
     else if (!this.observing && this.hostile(this.localSide, side)) {
       this.messages.push({ side: this.localSide, text: `⚠ 侦测到敌方${label}发射！立即疏散部队！`, ttl: 150 });
@@ -704,12 +709,13 @@ export class World {
         this.messages.push({ side: 'player', text: `🔧 ${def.name}残血，已自动返回修理厂（战斗指令可随时打断）`, ttl: 150 });
       }
     }
-    // 到达修理厂即解除自动标记（修理厂 updateRepairPads 接管回血）
+    // 到达修理厂、被战斗/其它指令打断或已回血则立刻解除自动标记（杜绝 autoRepair 永久卡死锁死自修）
     for (const u of this.entities.values()) {
       if (u.kind !== 'unit' || !u.autoRepair) continue;
-      if (u.order?.type !== 'move' || u.path) continue;
-      u.autoRepair = false;
-      u.order = { type: 'idle' };
+      if (u.order?.type !== 'move' || (!u.path && !u._deferredPath) || u.hp >= u.maxHp * 0.85) {
+        u.autoRepair = false;
+        if (u.order?.type === 'move' && !u.path && !u._deferredPath) u.order = { type: 'idle' };
+      }
     }
   }
 
@@ -900,11 +906,62 @@ export class World {
         }
       }
     }
+    // P1-B: 中立据点争夺模式（neutralMul >= 2）新增「地标霸权」90s 占领胜利倒计时，按实际 tickCount 差值计秒避免 1Hz checkWinner 慢 30 倍！
+    if ((this.mode?.neutralMul || 1) >= 2 && teams.size > 1) {
+      const capLandmarks = [];
+      for (const b of this.entities.values()) {
+        if (b.dead || b.kind !== 'building') continue;
+        if (isCapturableLandmark(b)) capLandmarks.push(b);
+      }
+      if (capLandmarks.length >= 3) {
+        let domTeam = null;
+        let allOwned = true;
+        for (const lm of capLandmarks) {
+          if (lm.side === 'neutral' || !this.sides[lm.side]) { allOwned = false; break; }
+          const t = this.teamOf(lm.side);
+          if (domTeam === null) domTeam = t;
+          else if (domTeam !== t) { allOwned = false; break; }
+        }
+        if (allOwned && domTeam) {
+          const domGoal = 90 * TICK_RATE;
+          if (!this.landmarkDom || this.landmarkDom.team !== domTeam) {
+            this.landmarkDom = { team: domTeam, startTick: this.tickCount, ticks: 0, goal: domGoal, warned30: false };
+            this.events.push({
+              type: 'dramaBanner', level: 'gold',
+              title: '🚩 战略地标全控 · 90 秒霸权倒计时启动！',
+              titleEn: '🚩 ALL LANDMARKS CONTROLLED · 90s DOMINATION COUNTDOWN!',
+              sub: '夺回任意中立战略设施即可打断霸权胜利！',
+              subEn: 'Recapture any neutral landmark to stop the domination timer!',
+            });
+          }
+          const elapsed = Math.max(0, this.tickCount - (this.landmarkDom.startTick ?? this.tickCount));
+          this.landmarkDom.ticks = elapsed;
+          if (!this.landmarkDom.warned30 && elapsed >= 60 * TICK_RATE) {
+            this.landmarkDom.warned30 = true;
+            this.events.push({
+              type: 'dramaBanner', level: 'danger',
+              title: '⚠ 地标霸权胜利仅剩 30 秒！',
+              titleEn: '⚠ LANDMARK DOMINATION IN 30 SECONDS!',
+              sub: '立即派遣工程师夺回任意中立据点！',
+              subEn: 'Send an Engineer to contest any landmark immediately!',
+            });
+          }
+          if (elapsed >= domGoal) {
+            this.winner = domTeam;
+            this.winReason = '地标霸权';
+          }
+        } else {
+          this.landmarkDom = null;
+        }
+      } else {
+        this.landmarkDom = null;
+      }
+    }
     const scored = this.teams.find(team => this.rift?.score[team] >= RIFT.goal);
-    if (scored || teams.size <= 1) {
+    if (!this.winner && (scored || teams.size <= 1)) {
       this.winner = scored ?? teams.values().next().value ?? 'draw';
       this.winReason = scored ? '星核达标' : '歼灭';
-    } else if (this.timeLimit && this.tickCount >= this.timeLimit) {
+    } else if (!this.winner && this.timeLimit && this.tickCount >= this.timeLimit) {
       const compare = (left, right) => (this.rift ? this.rift.score[right] - this.rift.score[left] : 0)
         || this.teamValue(right) - this.teamValue(left);
       const [best, second] = [...teams].sort(compare);

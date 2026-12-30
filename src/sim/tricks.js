@@ -3,7 +3,7 @@
 // 1. 工程师破门劫车（EMP/磁暴瘫痪、残血 ≤35% 重甲或敌方采矿车可直接劫持策反！）
 // 2. 敌营渗透三大红警彩蛋（占敌矿厂窃库 25% / 占电厂令敌营短路断电 8s / 占兵营重工窃取 3 次天生 Lv1 老兵蓝图）
 // 3. GLA 式战地废料吞噬改装（地面战车/机甲碾压回收敌我燃烧残骸：返现 + 回血 12% + 最高 2 层 ⚙×2 武器改装）
-// 4. 英雄高压超频充能防御塔（沃尔科夫充能磁暴线圈 / 凌霄充能激光塔：停电照样开火 + 射程 +2 + 伤害 +35% + 额外电弧）
+// 4. 英雄高压超频充能防御塔（沃尔科夫充能磁暴线圈 / 林澈上校充能激光塔与光棱塔：停电照样开火 + 射程 +2 + 伤害 +35% + 额外电弧）
 // 5. 敌方王牌/Boss 猎头通缉赏金（击杀 Lv2+ 王牌或 Boss 爆金币雨 + 狂热充能）
 // 纯模拟层：零 DOM、零 Math.random、零 Date.now（100% 确定性锁步兼容）。
 
@@ -263,7 +263,7 @@ export function applyScrapSalvage(world, salvager, wreck) {
   return { payout, upgraded, scrapLevel: salvager.scrapLevel || 0 };
 }
 
-// ---------- 4. 英雄高压超频充能防御塔（沃尔科夫 → 磁暴线圈 / 凌霄 → 激光塔） ----------
+// ---------- 4. 英雄高压超频充能防御塔（沃尔科夫 → 磁暴线圈 / 林澈上校 → 激光塔与光棱塔） ----------
 
 export function updateTurretOvercharge(world) {
   // 每帧递减既有超频倒计时
@@ -289,7 +289,7 @@ export function updateTurretOvercharge(world) {
       if (!okType || !world.allied(hero.side, b.side)) continue;
       if (dist(hero.x, hero.y, b.x, b.y) <= TRICK_RULES.overchargeRadius) {
         const was = (b.overcharged || 0) > 0;
-        b.overcharged = 14;
+        b.overcharged = Math.max(b.overcharged || 0, 14);
         world.fx.push({
           type: 'prismLink', side: b.side,
           x1: hero.x, y1: hero.y, x2: b.x, y2: b.y,

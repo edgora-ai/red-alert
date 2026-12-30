@@ -693,10 +693,10 @@ check('天启坦克双联导弹可对空', drone.hp < drone.maxHp, `ghost hp ${M
 {
   const w8 = createSkirmish(8888);
   const ai8 = new Commander(w8, 'enemy', 'normal');
-  const h1 = w8.addUnit('enemy', 'hunter', 40.5, 60.5);
-  const h2 = w8.addUnit('enemy', 'hunter', 41.5, 60.5);
-  h1.order = { type: 'idle' }; h2.order = { type: 'idle' };
   const harv8 = w8.unitsOf('player').find(u => u.type === 'harvester');
+  const h1 = w8.addUnit('enemy', 'hunter', harv8.x + 3.5, harv8.y - 2.5);
+  const h2 = w8.addUnit('enemy', 'hunter', harv8.x + 4.5, harv8.y - 2.5);
+  h1.order = { type: 'idle' }; h2.order = { type: 'idle' };
   ai8.harassCd = 0;
   for (let i = 0; i < 16; i++) ai8.tick();
   check('AI 经济骚扰：双猎手点名玩家矿车', h1.order?.type === 'attack' && h2.order?.type === 'attack'

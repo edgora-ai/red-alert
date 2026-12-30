@@ -93,6 +93,8 @@ export function serializeMatch(match, camera = null, uiState = null) {
     waveSpawnedCount: match.survival.waveSpawnedCount,
     perks: [...(match.survival.perks || [])],
     queuedPerkWaves: [...(match.survival.queuedPerkWaves || [])],
+    rerollsLeft: match.survival.rerollsLeft ?? 2,
+    milestoneReached: match.survival.milestoneReached ?? 0,
   } : null;
 
   const commanders = (match.commanders || []).map(c => ({
@@ -202,6 +204,8 @@ export function serializeMatch(match, camera = null, uiState = null) {
     campaign,
     campaignState: w.campaignState ? clonePlain(w.campaignState) : null,
     campaignProfile: w.campaignProfile ? clonePlain(w.campaignProfile) : null,
+    pendingDoctrineChoices: Array.isArray(w._pendingDoctrineChoices) ? clonePlain(w._pendingDoctrineChoices) : [],
+    tod: w.tod || null,
     xpBonusMul: w.xpBonusMul ? clonePlain(w.xpBonusMul) : null,
     fallenHeroes: clonePlain(w.fallenHeroes || []),
     chronicle: clonePlain(w.chronicle || []),
@@ -213,6 +217,9 @@ export function serializeMatch(match, camera = null, uiState = null) {
     flankBonus: w.flankBonus ? clonePlain(w.flankBonus) : null,
     surgeRateMul: w.surgeRateMul ? clonePlain(w.surgeRateMul) : null,
     appliedTalents: w.appliedTalents ? clonePlain(w.appliedTalents) : null,
+    metaBonuses: w.metaBonuses ? clonePlain(w.metaBonuses) : null,
+    turretDmgMul: w.turretDmgMul ? clonePlain(w.turretDmgMul) : null,
+    playerUnitHpMul: w.playerUnitHpMul || 1,
     subFaction: w.subFaction ? clonePlain(w.subFaction) : null,
     doctrineCd: w.doctrineCd ? clonePlain(w.doctrineCd) : null,
     doctrineActive: w.doctrineActive ? clonePlain(w.doctrineActive) : null,
@@ -223,6 +230,14 @@ export function serializeMatch(match, camera = null, uiState = null) {
     noSuperweapons: !!w.noSuperweapons,
     noFog: !!w.noFog,
     overdrivePhase: !!w.overdrivePhase,
+    stormFront: !!w.stormFront,
+    aceMania: !!w.aceMania,
+    crateIntervalMul: w.crateIntervalMul || 1,
+    crateMaxActive: w.crateMaxActive || 0,
+    superCdMul: w.superCdMul || 1,
+    usedPersonaNames: w._usedPersonaNames ? [...w._usedPersonaNames] : [],
+    landmarkDom: w.landmarkDom ? clonePlain(w.landmarkDom) : null,
+    aiIntel: w._aiIntel ? Object.fromEntries(Object.entries(w._aiIntel).map(([k, s]) => [k, [...s]])) : null,
     wrecks: clonePlain(w.wrecks || []),
     nextWreckId: w._nextWreckId || 1,
     wildfires: clonePlain(w.wildfires || []),
@@ -365,6 +380,10 @@ export function deserializeMatch(snap) {
     w.campaignProfile = clonePlain(snap.campaignProfile);
     if (match.campaign) match.campaign.profile = w.campaignProfile;
   }
+  if (Array.isArray(snap.pendingDoctrineChoices) && snap.pendingDoctrineChoices.length) {
+    w._pendingDoctrineChoices = clonePlain(snap.pendingDoctrineChoices);
+  }
+  if (snap.tod) w.tod = snap.tod;
   w.xpBonusMul = snap.xpBonusMul ? clonePlain(snap.xpBonusMul) : null;
   if (Array.isArray(snap.fallenHeroes)) w.fallenHeroes = clonePlain(snap.fallenHeroes);
   if (Array.isArray(snap.chronicle)) w.chronicle = clonePlain(snap.chronicle);
@@ -376,6 +395,8 @@ export function deserializeMatch(snap) {
     match.survival.waveSpawnedCount = snap.survival.waveSpawnedCount || 0;
     match.survival.perks = [...(snap.survival.perks || [])];
     if (Array.isArray(snap.survival.queuedPerkWaves)) match.survival.queuedPerkWaves = [...snap.survival.queuedPerkWaves];
+    if (typeof snap.survival.rerollsLeft === 'number') match.survival.rerollsLeft = snap.survival.rerollsLeft;
+    if (typeof snap.survival.milestoneReached === 'number') match.survival.milestoneReached = snap.survival.milestoneReached;
   }
   w.survivalState = snap.survivalState ? clonePlain(snap.survivalState) : null;
   if (snap.survivalMods) w.survivalMods = clonePlain(snap.survivalMods);
@@ -384,6 +405,9 @@ export function deserializeMatch(snap) {
   w.flankBonus = snap.flankBonus ? clonePlain(snap.flankBonus) : null;
   if (snap.surgeRateMul) w.surgeRateMul = clonePlain(snap.surgeRateMul);
   if (snap.appliedTalents) w.appliedTalents = clonePlain(snap.appliedTalents);
+  if (snap.metaBonuses) w.metaBonuses = clonePlain(snap.metaBonuses);
+  if (snap.turretDmgMul) w.turretDmgMul = clonePlain(snap.turretDmgMul);
+  if (typeof snap.playerUnitHpMul === 'number' && snap.playerUnitHpMul !== 1) w.playerUnitHpMul = snap.playerUnitHpMul;
   if (snap.subFaction) w.subFaction = clonePlain(snap.subFaction);
   if (snap.doctrineCd) w.doctrineCd = clonePlain(snap.doctrineCd);
   if (snap.doctrineActive) w.doctrineActive = clonePlain(snap.doctrineActive);
@@ -394,6 +418,18 @@ export function deserializeMatch(snap) {
   w.noSuperweapons = !!snap.noSuperweapons;
   w.noFog = !!snap.noFog;
   w.overdrivePhase = !!snap.overdrivePhase;
+  if (snap.stormFront) w.stormFront = true;
+  if (snap.aceMania) w.aceMania = true;
+  if (typeof snap.crateIntervalMul === 'number' && snap.crateIntervalMul !== 1) w.crateIntervalMul = snap.crateIntervalMul;
+  if (typeof snap.crateMaxActive === 'number' && snap.crateMaxActive > 0) w.crateMaxActive = snap.crateMaxActive;
+  if (typeof snap.superCdMul === 'number' && snap.superCdMul !== 1) w.superCdMul = snap.superCdMul;
+  if (Array.isArray(snap.usedPersonaNames) && snap.usedPersonaNames.length) {
+    w._usedPersonaNames = new Set(snap.usedPersonaNames);
+  }
+  if (snap.landmarkDom) w.landmarkDom = clonePlain(snap.landmarkDom);
+  if (snap.aiIntel) {
+    w._aiIntel = Object.fromEntries(Object.entries(snap.aiIntel).map(([k, arr]) => [k, new Set(arr)]));
+  }
   if (Array.isArray(snap.wrecks)) w.wrecks = clonePlain(snap.wrecks);
   if (snap.nextWreckId) w._nextWreckId = snap.nextWreckId;
   if (Array.isArray(snap.wildfires)) w.wildfires = clonePlain(snap.wildfires);

@@ -41,39 +41,46 @@ export function updateHarvester(world, u) {
           h.prefX = h.prefY = undefined;
         }
       }
-      if (!ore) ore = findNearestOre(world, u.x, u.y, u.id, u.side);
+      if (!ore) ore = findNearestOre(world, u.x, u.y, u.id, u.side, h.badOreKey || null);
+      if (!ore && h.badOreKey) { h.badOreKey = null; ore = findNearestOre(world, u.x, u.y, u.id, u.side); }
       if (!ore && u.load > 0) return deliverCargo(world, u);
       if (!ore) { h.scanCd = 15; return; } // 半秒后再找
       h.oreTx = ore.x; h.oreTy = ore.y;
       h.oreStallN = 0; h.oreStallX = u.x; h.oreStallY = u.y;
-      world.setPath(u, ore.x + 0.5, ore.y + 0.5);
+      h.repathCd = 0;
+      if (!world.setPath(u, ore.x + 0.5, ore.y + 0.5)) h.repathCd = 30;
       h.state = 'toOre';
       break;
     }
     case 'toOre': {
       const i = world.idx(h.oreTx, h.oreTy);
       if (world.ore[i] <= 0) { h.state = 'idle'; u.path = null; h.oreStallN = 0; break; } // 矿被抢完，重找
-      if (!u.path) { // 到达或路径受阻
-        if (Math.floor(u.x) === h.oreTx && Math.floor(u.y) === h.oreTy) {
+      if (h.repathCd > 0) h.repathCd--;
+      if (!u.path && !u._deferredPath) { // 到达或路径受阻（带 30t 冷却防 30Hz 全图 A* 死循环！）
+        if (Math.hypot(u.x - (h.oreTx + 0.5), u.y - (h.oreTy + 0.5)) <= 0.85) {
           h.state = 'loading';
           h.timer = ECON.harvestTicks;
           h.oreStallN = 0;
           break;
         }
-        world.setPath(u, h.oreTx + 0.5, h.oreTy + 0.5);
+        if ((h.repathCd || 0) <= 0) {
+          const ok = world.setPath(u, h.oreTx + 0.5, h.oreTy + 0.5);
+          h.repathCd = ok ? 15 : 35;
+        }
       }
-      // V66 toOre 拥堵/死胡同自愈：受阻 6s 自动换矿格，15s 自动脱困并回 idle
+      // V66+P0-D toOre 拥堵/死胡同自愈：受阻 6s 标记不可达矿格并换矿，15s 自动脱困并回 idle
       const movedOre = Math.hypot(u.x - (h.oreStallX ?? u.x), u.y - (h.oreStallY ?? u.y));
       if (h.oreStallX === undefined) { h.oreStallX = u.x; h.oreStallY = u.y; h.oreStallN = 0; }
       else if (movedOre < 0.05) {
         h.oreStallN = (h.oreStallN ?? 0) + 1;
         if (h.oreStallN === 180) {
-          const altOre = findNearestOre(world, u.x, u.y, u.id, u.side, `${h.oreTx},${h.oreTy}`);
+          h.badOreKey = `${h.oreTx},${h.oreTy}`;
+          const altOre = findNearestOre(world, u.x, u.y, u.id, u.side, h.badOreKey);
           if (altOre) {
             h.oreTx = altOre.x; h.oreTy = altOre.y;
-            world.setPath(u, altOre.x + 0.5, altOre.y + 0.5);
+            if (!world.setPath(u, altOre.x + 0.5, altOre.y + 0.5)) h.repathCd = 35;
           } else {
-            world.setPath(u, h.oreTx + 0.5, h.oreTy + 0.5);
+            h.repathCd = 35;
           }
         } else if (h.oreStallN >= 450) {
           const alt = nearestOpen(world, Math.floor(u.x), Math.floor(u.y), 4);
@@ -81,13 +88,14 @@ export function updateHarvester(world, u) {
           u.path = null;
           h.state = 'idle';
           h.oreStallN = 0;
+          h.repathCd = 30;
         }
       } else { h.oreStallN = 0; h.oreStallX = u.x; h.oreStallY = u.y; }
       break;
     }
     case 'loading': {
-      // 被推挤离矿格就重找（修复隔空采矿：位置不校验会贴着矿边远程装货）
-      if (Math.floor(u.x) !== h.oreTx || Math.floor(u.y) !== h.oreTy) { h.state = 'idle'; u.path = null; break; }
+      // P0-D: 0.85 格容差，避免友军擦肩轻挤即打断采矿（同时严禁隔空采矿）
+      if (Math.hypot(u.x - (h.oreTx + 0.5), u.y - (h.oreTy + 0.5)) > 0.85) { h.state = 'idle'; u.path = null; break; }
       const i = world.idx(h.oreTx, h.oreTy);
       const capacity = Math.round(ECON.loadAmount * world.upgrades[u.side].mine);
       const perTick = Math.floor(capacity * h.timer / ECON.harvestTicks)
@@ -108,6 +116,7 @@ export function updateHarvester(world, u) {
     case 'toRefinery': {
       const ref = world.entities.get(h.refId);
       if (!ref || ref.side !== u.side || ref.poweredOff) return deliverCargo(world, u);
+      if (h.repathCd > 0) h.repathCd--;
       // 靠近精炼厂边缘即卸货
       if (world.distToBuilding(u, ref) <= world.unitDef(u).buildingReach) {
         const gain = Math.round(u.load || 0);
@@ -120,9 +129,11 @@ export function updateHarvester(world, u) {
         u.path = null;
         h.state = 'idle';
         h.stallN = 0;
+        h.badOreKey = null;
         if (u.side === world.humanSide) world.events.push({ type: 'deposit', side: u.side, x: ref.x, y: ref.y });
-      } else if (!u.path) {
-        world.setPath(u, ref.x, ref.y); // 被挡停，重新寻路
+      } else if (!u.path && !u._deferredPath && (h.repathCd || 0) <= 0) {
+        const ok = world.setPath(u, ref.x, ref.y); // 被挡停按冷却重寻路，绝不 30Hz 刷爆 A*
+        h.repathCd = ok ? 18 : 35;
       }
       // 物流超时自愈：toRefinery 位移 < ε 达 ~600 tick → 重寻路；
       // 再 600 tick 仍卡死 → 传送最近开放格并告警（绝不永久死锁）

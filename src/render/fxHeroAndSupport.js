@@ -36,7 +36,9 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
     }
     if (!f._mesh) {
       const g = new THREE.Group();
-      const p1 = new THREE.Vector3(f.x1, 1.18, f.y1), p2 = new THREE.Vector3(f.x2, 0.72, f.y2);
+      const gy1 = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x1, f.y1)) : 0;
+      const gy2 = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x2, f.y2)) : 0;
+      const p1 = new THREE.Vector3(f.x1, gy1 + 1.18, f.y1), p2 = new THREE.Vector3(f.x2, gy2 + 0.72, f.y2);
       const core = new THREE.Mesh(
         new THREE.CylinderGeometry(0.14, 0.14, 1, 10, 1, true),
         new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
@@ -45,7 +47,7 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
         new THREE.CylinderGeometry(0.44, 0.44, 1, 12, 1, true),
         new THREE.MeshBasicMaterial({ color: 0x38e8ff, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
       );
-      const gp1 = new THREE.Vector3(f.x1, 0.06, f.y1), gp2 = new THREE.Vector3(f.x2, 0.06, f.y2);
+      const gp1 = new THREE.Vector3(f.x1, Math.max(gy1, gy2) + 0.08, f.y1), gp2 = new THREE.Vector3(f.x2, Math.max(gy1, gy2) + 0.08, f.y2);
       const scar = new THREE.Mesh(
         new THREE.PlaneGeometry(0.75, gp1.distanceTo(gp2)),
         new THREE.MeshBasicMaterial({ color: 0x6ef8ff, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
@@ -86,8 +88,9 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
     }
     if (ren.animDt > 0 && Math.random() < ren.animDt * 18) {
       const ang = Math.random() * Math.PI * 2, rr = Math.random() * 1.1;
+      const cfGy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
       ren.particles.spawn({
-        x: f.x + Math.cos(ang) * rr, y: 0.2, z: f.y + Math.sin(ang) * rr,
+        x: f.x + Math.cos(ang) * rr, y: cfGy + 0.2, z: f.y + Math.sin(ang) * rr,
         vx: (Math.random() - 0.5) * 0.4, vy: 1.5 + Math.random() * 1.4, vz: (Math.random() - 0.5) * 0.4,
         life: 0.45, size: 0.34, sizeEnd: 0.05, col0: 0xffe080, col1: 0xd92808, alpha: 0.88,
       });
@@ -211,10 +214,11 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
     ren.spawnScorch(f.x, f.y, 1.85);
     ren.particles.ring(f.x, f.y, 0.2, r, 0xffa042, 0.45);
     ren.particles.ring(f.x, f.y, 0.4, r * 1.35, 0xfff0c2, 0.34);
+    const podGy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
     for (let i = 0; i < 24; i++) {
       const ang = (i / 24) * Math.PI * 2;
       ren.particles.spawn({
-        x: f.x + Math.cos(ang) * 0.35, y: 0.25, z: f.y + Math.sin(ang) * 0.35,
+        x: f.x + Math.cos(ang) * 0.35, y: podGy + 0.25, z: f.y + Math.sin(ang) * 0.35,
         vx: Math.cos(ang) * (2.4 + Math.random() * 1.8), vy: 1.5 + Math.random() * 2.0, vz: Math.sin(ang) * (2.4 + Math.random() * 1.8),
         life: 0.5, size: 0.22, sizeEnd: 0.04, col0: 0xffe49e, col1: 0xd94814, alpha: 0.9, grav: -5.4,
       });
@@ -233,11 +237,12 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
     });
   } else if (f.type === 'shieldHit' && !f._done) {
     f._done = true;
+    const shGy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
     ren.particles.ring(f.x, f.y, 0.25, f.r || 1.0, 0x57ecff, 0.28);
     for (let i = 0; i < 10; i++) {
       const ang = (i / 10) * Math.PI * 2 + Math.random() * 0.3;
       ren.particles.spawn({
-        layer: 'spark', x: f.x + Math.cos(ang) * 0.45, y: 0.85, z: f.y + Math.sin(ang) * 0.45,
+        layer: 'spark', x: f.x + Math.cos(ang) * 0.45, y: shGy + 0.85, z: f.y + Math.sin(ang) * 0.45,
         vx: Math.cos(ang) * 2.8, vy: 1.0 + Math.random() * 1.6, vz: Math.sin(ang) * 2.8,
         life: 0.24, size: 0.16, sizeEnd: 0.03, col0: 0xffffff, col1: 0x4ef0ff, alpha: 0.96,
       });
@@ -252,10 +257,11 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
       f._done = true;
       ren.particles.ring(f.x, f.y, 0.3, r, 0x67f0ff, 0.48);
       ren.particles.ring(f.x, f.y, 0.15, r * 1.18, 0xffffff, 0.36);
+      const empGy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
       for (let i = 0; i < 28; i++) {
         const ang = (i / 28) * Math.PI * 2;
         ren.particles.spawn({
-          layer: 'spark', x: f.x + Math.cos(ang) * 0.5, y: 0.4, z: f.y + Math.sin(ang) * 0.5,
+          layer: 'spark', x: f.x + Math.cos(ang) * 0.5, y: empGy + 0.4, z: f.y + Math.sin(ang) * 0.5,
           vx: Math.cos(ang) * r * 1.9, vy: 1.0 + Math.random() * 1.8, vz: Math.sin(ang) * r * 1.9,
           life: 0.42, size: 0.20, sizeEnd: 0.02, col0: 0xffffff, col1: 0x45d2ff, alpha: 0.96,
         });

@@ -61,13 +61,13 @@ export const UNITS = {
   apoc:     { name: '天启突击坦克',   cost: 2800, buildTime: 40, hp: 1150, armor: 'heavy', speed: 1.1, sight: 6.5, weapon: 'apocW', producer: 'factory', prereq: ['radar', 'npower'], side: 'enemy' },
   falcon:   { name: '白隼指挥机', cost: 0, hp: 880, armor: 'heavy', speed: 3.6, sight: 10, weapon: 'ray' },
   gunship:  { name: '浮空炮艇「晨曦」', cost: 3800, buildTime: 40, hp: 1150, armor: 'air',  speed: 2.25, sight: 8.5, weapon: 'plasmaW', producer: 'factory', prereq: ['radar', 'npower'], fly: true, side: 'player' },
-  carrier:  { name: '空天航母「陨星」', cost: 6500, buildTime: 56, hp: 3200, armor: 'air', speed: 0.72, sight: 10.5, weapon: 'droneW', producer: 'factory', prereq: ['radar', 'npower'], fly: true, side: 'enemy' },
+  carrier:  { name: '空天航母「陨星」', cost: 5400, buildTime: 52, hp: 3200, armor: 'air', speed: 0.72, sight: 10.5, weapon: 'droneW', producer: 'factory', prereq: ['radar', 'npower'], fly: true, side: 'enemy' },
   vanguard: { name: '光棱指挥官',   cost: 1600, buildTime: 22, hp: 460, armor: 'light', speed: 2.3, sight: 9, weapon: 'vanguardW', producer: 'barracks', prereq: ['radar'], inf: true, side: 'player', uniqueHero: true, auraRadius: 5.5, auraFireRate: 1.15 },
   volkov:   { name: '磁暴突击英雄', cost: 1600, buildTime: 22, hp: 580, armor: 'heavy', speed: 2.0, sight: 8, weapon: 'volkovW',   producer: 'barracks', prereq: ['radar'], inf: true, side: 'enemy',  uniqueHero: true, auraRadius: 5.5, auraArmorMul: 0.85 },
   flamer:        { name: '烈焰喷火兵',     cost: 400, buildTime: 9,  hp: 165, armor: 'light', speed: 1.55, sight: 6, weapon: 'flameW',  producer: 'barracks', inf: true },
   hovercraft:    { name: '气垫突击登陆艇', cost: 900, buildTime: 14, hp: 460, armor: 'heavy', speed: 2.8,  sight: 7, weapon: 'hoverMg', producer: 'factory', amphibious: true, transportCap: 6 },
   tesla_trooper: { name: '磁暴步兵',       cost: 600, buildTime: 11, hp: 210, armor: 'heavy', speed: 1.5,  sight: 6.5, weapon: 'teslaInfW', producer: 'barracks', prereq: ['factory'], side: 'enemy', inf: true, uncrushable: true },
-  terror_drone:  { name: '恐怖自爆蜘蛛',   cost: 650, buildTime: 11, hp: 195, armor: 'light', speed: 3.4,  sight: 7,   weapon: 'droneClaw', producer: 'factory',  prereq: ['radar'],   side: 'enemy' },
+  terror_drone:  { name: '恐怖自爆蜘蛛',   cost: 750, buildTime: 12, hp: 195, armor: 'light', speed: 3.4,  sight: 7,   weapon: 'droneClaw', producer: 'factory',  prereq: ['radar'],   side: 'enemy' },
 };
 
 // M5 高阶兵种机制参数（架设模式 / 伏击暴击 / 偏导护盾 / 建筑克星）

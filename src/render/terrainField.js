@@ -250,3 +250,39 @@ export function getTerrainPbrTextures() {
   _pbrCache = { detailTex, groundNormal, rockNormal };
   return _pbrCache;
 }
+
+// Pack 4 grayscale terrain roughness maps (grass/dirt/rock/concrete) into 1 RGBA CanvasTexture
+// to stay strictly within WebGL2's guaranteed 16 fragment texture image units (MAX_TEXTURE_IMAGE_UNITS).
+export function packRoughnessTextures(roughMap) {
+  if (typeof document === 'undefined' || !roughMap) return null;
+  const imgs = ['grass', 'dirt', 'rock', 'concrete'].map(k => roughMap[k]?.image);
+  if (imgs.some(im => !im || !im.width || !im.height)) return null;
+  const S = Math.min(512, imgs[0].width || 512);
+  const tmp = document.createElement('canvas');
+  tmp.width = tmp.height = S;
+  const tctx = tmp.getContext('2d', { willReadFrequently: true });
+  const channels = imgs.map(im => {
+    tctx.clearRect(0, 0, S, S);
+    tctx.drawImage(im, 0, 0, S, S);
+    return tctx.getImageData(0, 0, S, S).data;
+  });
+  const out = document.createElement('canvas');
+  out.width = out.height = S;
+  const octx = out.getContext('2d');
+  const oimg = octx.createImageData(S, S);
+  const od = oimg.data;
+  for (let i = 0, n = S * S * 4; i < n; i += 4) {
+    od[i] = channels[0][i];
+    od[i + 1] = channels[1][i];
+    od[i + 2] = channels[2][i];
+    od[i + 3] = channels[3][i];
+  }
+  octx.putImageData(oimg, 0, 0);
+  const tex = new THREE.CanvasTexture(out);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  tex.userData = { shared: true };
+  return tex;
+}

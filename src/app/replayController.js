@@ -61,6 +61,12 @@ export function createReplayController(app) {
         window.__dbg.match = app.match;
       }
     }
+    if (app.world?.campaignState) {
+      const cs = app.world.campaignState;
+      app.drama?.setObjective?.(cs.act, cs.name, cs.stage, cs.total, cs.objective, cs.bonus?.text, cs.bonus?.done);
+    }
+    if (app.world?.tod) app.renderer?.setTimeOfDay?.(app.world.tod);
+    if (app.world?.weather) app.renderer?.setWeather?.(app.world.weather);
     if (focusPos && Number.isFinite(focusPos.x) && Number.isFinite(focusPos.y)) {
       camera.x = focusPos.x;
       camera.y = focusPos.y;
@@ -195,6 +201,12 @@ export function createReplayController(app) {
     app.ui?.refreshLanguage?.();
     const home = app.world.buildingsOf(res.side)[0] || app.world.unitsOf(res.side)[0];
     if (home) { camera.x = home.x; camera.y = home.y; game.userCam = true; }
+    if (app.world?.campaignState) {
+      const cs = app.world.campaignState;
+      app.drama?.setObjective?.(cs.act, cs.name, cs.stage, cs.total, cs.objective, cs.bonus?.text, cs.bonus?.done);
+    }
+    if (app.world?.tod) app.renderer?.setTimeOfDay?.(app.world.tod);
+    if (app.world?.weather) app.renderer?.setWeather?.(app.world.weather);
     app.drama?.consumeEvents?.(app.world.events, app.world);
     app.sound?.play?.({ type: 'ready', kind: 'building' });
     app.syncDebugHandle(window.__dbg
@@ -310,7 +322,10 @@ export function createReplayController(app) {
   });
   document.getElementById('rpTakeoverBtn')?.addEventListener('click', () => { takeOverReplay(); });
   document.getElementById('rpCopyBtn')?.addEventListener('click', () => { if (app.replayPlayer) copyReplayShareCode(app.replayPlayer.replay); });
-  document.getElementById('rpExitBtn')?.addEventListener('click', () => location.assign(location.pathname));
+  document.getElementById('rpExitBtn')?.addEventListener('click', () => {
+    if (typeof app.returnToLobby === 'function') app.returnToLobby();
+    else location.assign(location.pathname);
+  });
 
   game.startReplay = startReplay;
   game.takeOverReplay = takeOverReplay;

@@ -58,7 +58,7 @@ test('P0-B.2: Standoff grants generous funds + fortified perimeter turrets + fla
   const st = createMatch({ seed: 4002, map: 'standard', mode: GAME_MODES.standoff, fund: 5000 });
   assert.equal(st.world.credits.player, 7500, 'Standoff adds +$2,500 bonus funds to player');
   assert.equal(st.world.credits.enemy, 7500, 'Standoff adds +$2,500 bonus funds to enemy');
-  assert.ok(st.world.buildingsOf('player').some(b => b.type === 'laser'), 'Standoff fortifies Blue with Laser turret');
+  assert.ok(st.world.buildingsOf('player').some(b => b.type === 'prism_tower'), 'Standoff fortifies Blue with Prism Tower');
   assert.ok(st.world.buildingsOf('enemy').some(b => b.type === 'tesla'), 'Standoff fortifies Red with Tesla Coil');
   assert.ok(st.world.buildingsOf('player').some(b => b.type === 'sam'), 'Standoff fortifies perimeter with SAM');
   assert.ok(st.world.unitsOf('player').some(u => u.type === 'titan'), 'Standoff spawns Blue Titan');
