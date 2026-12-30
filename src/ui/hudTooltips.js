@@ -161,7 +161,7 @@ export function buildItemTooltipHtml(world, item, en = false, factionOverride = 
     if (w?.canAir) tags.push(en ? 'Anti-Air' : '可对空');
     if (def.fly) tags.push(en ? 'Air' : '空中');
     if (def.stealth) tags.push(en ? 'Stealth' : '隐形');
-    if (def.capture) tags.push(en ? 'Capture' : '占领');
+    if (def.capture) tags.push(en ? 'Capture / Hijack' : '占领 / 劫车');
     if (def.harvester) tags.push(en ? 'Harvester' : '采矿');
     if (def.deploys) tags.push(en ? 'Deploys' : '可展开');
     if (UNIT_SKILLS.siege.units.includes(item)) tags.push(en ? 'Siege Mode' : '可架设');
@@ -205,6 +205,9 @@ export function buildItemTooltipHtml(world, item, en = false, factionOverride = 
     if (item === 'hovercraft') notes.push(en ? 'Amphibious assault transport: glides over rivers & lakes bypassing blown bridges (carries up to 6 slots: inf=1, tank=2; press [D] near shore to land)' : '两栖气垫登陆艇：无视断桥直接横渡水域奇袭敌后（载员 6 格：步兵占 1、载具占 2；右键登艇，靠岸按 D 抢滩卸载）');
     if (item === 'tesla_trooper') notes.push(en ? 'Heavy power-armored Soviet infantry: immune to tank crush, chains Tesla arcs with micro-stun, and overcharges nearby allied Tesla Coils!' : '红军绝缘重甲步兵：免疫重坦碾压、发射链式磁暴电弧附带麻痹，驻守己方磁暴线圈旁可为其高压超频充能（停电照常开火）！');
     if (item === 'terror_drone') notes.push(en ? 'Blazing-fast Soviet arachnid flanker: shreds armor & cripples enemy tanks and harvesters in melee!' : '红军极速机械蛛奇袭兵：高移速撕咬敌方坦克与采矿车，命中瞬间断履减速 2s 并叠加熔甲破防！');
+    if (item === 'engineer') notes.push(en
+      ? 'Vehicle Hijack & Sabotage: Right-click EMP-stunned or low-HP (<35%) enemy tanks/harvesters to HIJACK them instantly! Capture neutral/enemy structures, weld allies free, or press [D] to lay 3 Stealth Mines ($200).'
+      : '破门劫车与渗透神技：右键 EMP 瘫痪或残血（<35%）敌方重坦/矿车直接瞬间策反接管！右键占领油井/渗透敌建筑、免费焊修友军载具，按 [D] 布设 3 枚反装甲雷场（$200）。');
     if (def.stealth && item !== 'mirage') notes.push(en ? 'Cloaked while stationary; revealed on firing' : '静止隐形/伪装，开火现形');
     if (def.deploys) notes.push(en ? 'Deploy to unpack into a Construction Yard' : '按 D 就地展开为建造厂');
   } else {

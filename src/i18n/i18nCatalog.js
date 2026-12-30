@@ -993,8 +993,17 @@ export function translateZhToEn(text) {
   if (mForceFire) return `💣 ${mForceFire[1]} unit(s) bombarding target ground (press [S] to stop)`;
   const mBulkSell = text.match(/^💰 已批量回收 (\d+) 座建筑（\+\$(\d+)）$/);
   if (mBulkSell) return `💰 Sold ${mBulkSell[1]} structure(s) (+$${mBulkSell[2]})`;
-  if (text === '⚠ 确定变卖最后一座建造厂？2.5s 内再按一次变卖键确认（或按 D 打包为 MCV）') {
-    return '⚠ Confirm selling your LAST Construction Yard? Press [X] again within 2.5s (or [D] to repack into MCV)';
+  const mLastYard = text.match(/^⚠ 确定变卖最后一座建造厂？2\.5s 内再按(?:一次变卖键| \[(.+?)\])\s*确认（或按 D 打包为 MCV）$/);
+  if (mLastYard) {
+    return `⚠ Confirm selling your LAST Construction Yard? Press [${mLastYard[1] || 'X'}] again within 2.5s (or [D] to repack into MCV)`;
+  }
+  const mSellOne = text.match(/^⚠ 确定变卖「(.+?)」（\+\$(\d+)）？2\.5s 内再按 \[(.+?)\] 确认，防止团战误卖$/);
+  if (mSellOne) {
+    return `⚠ Confirm selling ${enItemByZh(mSellOne[1])} (+$${mSellOne[2]})? Press [${mSellOne[3]}] again within 2.5s`;
+  }
+  const mSellMany = text.match(/^⚠ 确定批量变卖 (\d+) 座建筑（\+\$(\d+)）？2\.5s 内再按 \[(.+?)\] 确认$/);
+  if (mSellMany) {
+    return `⚠ Confirm selling ${mSellMany[1]} structures (+$${mSellMany[2]})? Press [${mSellMany[3]}] again within 2.5s`;
   }
   if (text === '敌军主基地摧毁') return 'Enemy HQ Destroyed';
   const mRetOre = text.match(/^🚛 (\d+) 辆矿车立即返厂卸矿（\+\$(\d+)）$/);

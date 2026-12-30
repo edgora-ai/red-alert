@@ -681,7 +681,7 @@ window.addEventListener('error', () => {
             <svg viewBox="0 0 24 24"><path d="M12 3 15 9l6 1-4.5 4.2L17.6 20 12 17l-5.6 3 1.1-5.8L3 10l6-1z"/></svg>
             <span>闲兵<kbd>F</kbd></span>
           </button>
-          <button data-cmd="reverse" class="dock-pro" title="倒车移动：装甲倒退保持厚重前甲迎敌，免疫 1.45× 侧背暴击 (U)">
+          <button data-cmd="reverse" title="倒车移动：装甲倒退保持厚重前甲迎敌，免疫 1.45× 侧背暴击 (U)">
             <svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h11a4 4 0 0 1 0 8h-3"/></svg>
             <span id="dockRevLabel">倒车<kbd>U</kbd></span>
           </button>
@@ -689,7 +689,7 @@ window.addEventListener('error', () => {
             <svg viewBox="0 0 24 24"><path d="M6 17a4 4 0 0 1 .4-7.9A5 5 0 0 1 16.2 8 3.5 3.5 0 0 1 18 17z"/></svg>
             <span id="dockSmokeLabel">烟幕<kbd>Z</kbd></span>
           </button>
-          <button data-cmd="scatter" class="dock-pro" title="经典红警一键散兵：瞬间向四周散开躲避核弹/炮击/重坦碾压 (X)">
+          <button data-cmd="scatter" title="经典红警一键散兵：瞬间向四周散开躲避核弹/炮击/重坦碾压 (X)">
             <svg viewBox="0 0 24 24"><path d="M4 4l5 5m11-5-5 5M4 20l5-5m11 5-5-5M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/></svg>
             <span id="dockScatterLabel">散兵<kbd>X</kbd></span>
           </button>
@@ -805,9 +805,10 @@ window.addEventListener('error', () => {
         <div><b>A</b> 攻击移动</div><div><b>R</b> 巡逻（部队）/ 维修（建筑）</div>
         <div><b>G</b> 固守 ⇄ 警戒</div><div><b>S</b> 停止（清空队列）</div>
         <div><b>Shift</b> 排队指令 / ×5 生产</div><div><b>1-9</b> 编队（Ctrl+数字保存，双击跳视角）</div>
-        <div><b>F</b> 空闲部队 <b>I</b> 空闲矿车</div><div><b>D</b> 基地车展开 / 远程火炮架设 <b>X</b> 变卖</div>
-        <div><b>F2/F3/F4</b> 指挥官支援技能 <b>V</b> 超级武器</div><div><b>W</b> 泰坦/天启/航母终极技 <b>P</b> 暂停 <b>H</b> 回基地</div>
-        <div><b>B/N/C/K</b> 建造页切换</div><div><b>+/-</b> 变速 <b>中键</b> 拖屏 <b>空格</b> 跳警报</div>
+        <div><b>F</b> 空闲部队 <b>I</b> 空闲矿车 <b>Tab</b> 子编组</div><div><b>D</b> 展开/架设 <b>X</b> 散兵 / 二次确认变卖</div>
+        <div><b>U</b> 倒车护前甲 / 建筑断电 <b>Z</b> 装甲烟幕</div><div><b>O</b> 战略高空 <b>`</b> 0.25× 慢动作 <b>Alt+R</b> 伤撤</div>
+        <div><b>F2/F3/F4</b> 指挥官支援 <b>Alt+Q</b> 子阵营协议 <b>V</b> 超武</div><div><b>W</b> 泰坦/天启/航母/英雄终极技 <b>P</b> 暂停 <b>H</b> 回基地</div>
+        <div><b>B/N/C/K</b> 建造页切换</div><div><b>+/-</b> 变速 <b>方向键/中键</b> 移屏 <b>空格</b> 跳警报</div>
       </div>
       <div class="help-tips">进阶：选择「机甲决战」开局空投旗舰编队并解禁离子炮/战术核弹 · 泰坦[W]电磁贯穿炮 · 天启[W]聚变冲锋 · 陨星航母[W]蜂群突袭 ×6 · 基洛夫坠毁范围巨爆 · 火炮按 D 展开液压支架架设</div>
     </div>

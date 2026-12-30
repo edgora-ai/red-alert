@@ -185,21 +185,23 @@ export function layoutTopLeftHud(doc) {
     eventPill: { w: 380, top: 10, h: 28 },
     aimBanner: { w: 440, top: 12, h: 44 },
     survivalHUD: { w: 320, top: 10, h: 46 },
+    alertBanner: { w: 280, top: 12, h: 32 },
     dramaBanner: { w: 420, top: 64, h: 66 },
     bossBar: { w: 480, top: 56, h: 74 },
   };
   for (const cid of Object.keys(centerFallbacks)) {
     const cel = doc.getElementById?.(cid);
     if (!cel || cel.hidden || cel.classList?.contains?.('hidden')) continue;
+    if (cid === 'alertBanner' && (cel.style?.display === 'none' || !String(cel.textContent || '').trim())) continue;
     const fb = centerFallbacks[cid];
     const cw = (cel.offsetWidth && cel.offsetWidth > 4) ? cel.offsetWidth : fb.w;
     const leftEdge = (wrapW - cw) * 0.5;
     const rightEdge = (wrapW + cw) * 0.5;
-    if (leftEdge < 392 || rightEdge > wrapW - alertW - 24) {
+    if (leftEdge < 400 || rightEdge > wrapW - alertW - 24) {
       const cTop = parseInt(cel.style?.top, 10) || fb.top;
       const ch = (cel.offsetHeight && cel.offsetHeight > 4) ? cel.offsetHeight : fb.h;
-      if (leftEdge < 392) leftBannerFloor = Math.max(leftBannerFloor, cTop + ch + 8);
-      if (leftEdge < 224) swBannerFloor = Math.max(swBannerFloor, cTop + ch + 8);
+      if (leftEdge < 400) leftBannerFloor = Math.max(leftBannerFloor, cTop + ch + 10);
+      if (leftEdge < 224) swBannerFloor = Math.max(swBannerFloor, cTop + ch + 10);
       if (rightEdge > wrapW - alertW - 24) rightBannerFloor = Math.max(rightBannerFloor, cTop + ch + 8);
     }
   }

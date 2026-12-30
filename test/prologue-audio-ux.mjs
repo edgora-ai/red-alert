@@ -131,7 +131,8 @@ test('精简指挥坞折叠开关与序章英文零中文残留', () => {
   assert.ok(html.includes('id="dockProToggle"'), '指挥坞应包含高阶微操折叠开关');
   assert.ok(html.includes('id="dockProLabel"'), '折叠开关应含多语言标签');
   assert.ok(html.includes('data-mission="first_contact"'), '战役选择器应包含序章《破晓突围》');
-  assert.equal((html.match(/class="dock-pro"/g) || []).length, 5, '应将 5 个高阶微操按钮收入折叠组');
+  // P0-C promoted 倒车 [U] & 散兵 [X] to the primary dock while keeping 巡逻/烟雾弹/强攻 in the collapsed pro group (3 buttons)
+  assert.equal((html.match(/class="dock-pro"/g) || []).length, 3, '应将 3 个进阶微操按钮（巡逻/烟雾/强攻）收入折叠组，同时默认露出倒车与散兵');
 
   setLang('en');
   try {

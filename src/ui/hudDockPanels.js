@@ -197,7 +197,7 @@ export function updateDock(ui) {
     b.smoke.disabled = !smokeUnits.length || !ready;
     b.smoke.classList.toggle('active', ready);
     if (ui.el.dockProToggle) {
-      const proActive = !!(ui.input.reverseMode || ui.input.patrolMode || ui.input.forceFireMode);
+      const proActive = !!(ui.input.patrolMode || ui.input.forceFireMode);
       ui.el.dockProToggle.classList.toggle('active', !ui.proHud && proActive);
     }
     if (ui.el.dockSmokeLabel) {
