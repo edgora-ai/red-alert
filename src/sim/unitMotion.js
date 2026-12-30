@@ -45,15 +45,18 @@ export function separateUnits(world) {
     }
     cell.push(u);
   }
-  const R = 0.42, R2 = R * R;
+  const R_GROUND = 0.42;
+  const heavyAirTypes = new Set(['kirov', 'carrier', 'gunship']);
   for (const [k, cell] of grid) {
     const cx = Math.floor(k / 1000), cy = k % 1000;
     for (let i = 0; i < cell.length; i++) {
       const a = cell[i];
       const aFly = !!UNITS[a.type]?.fly;
+      const aHeavyAir = aFly && heavyAirTypes.has(a.type);
+      const cellRange = aHeavyAir ? 2 : 1;
       // 本格 + 右/下方向邻格（方向去重保证每对只算一次，避免双向重复推挤加倍）
-      for (let gy = 0; gy <= 1; gy++) {
-        for (let gx = -1; gx <= 1; gx++) {
+      for (let gy = 0; gy <= cellRange; gy++) {
+        for (let gx = -cellRange; gx <= cellRange; gx++) {
           if (gy === 0 && gx < 0) continue; // 左/上邻格由对方格子处理
           const nk = (cx + gx) * 1000 + (cy + gy);
           const other = nk === k ? cell : grid.get(nk);
@@ -61,18 +64,21 @@ export function separateUnits(world) {
           for (let j = nk === k ? i + 1 : 0; j < other.length; j++) {
             const b = other[j];
             if (b.id === a.id || !!UNITS[b.type]?.fly !== aFly) continue; // 空地分层
+            const R = aFly ? ((aHeavyAir || heavyAirTypes.has(b.type)) ? 1.15 : 0.78) : R_GROUND;
             const dx = b.x - a.x, dy = b.y - a.y;
             const d2 = dx * dx + dy * dy;
-            if (d2 >= R2) continue;
-            const d = Math.sqrt(d2), push = (R - d) * 0.06;
+            if (d2 >= R * R) continue;
+            const d = Math.sqrt(d2), push = (R - d) * (aFly ? 0.09 : 0.06);
             // 生产集结点可能完全重合；固定初始方向，不消耗对局随机数。
             const px = d ? dx / d * push : push, py = d ? dy / d * push : 0;
-            // 前向阻挡检查：分离不许把单位推进建筑/岩石（否则会卡在 footprint 里）
+            // 前向阻挡检查：分离不许把单位推进建筑/岩石（否则会卡在 footprint 里），空军严守地图边界
             const aAmp = !!UNITS[a.type]?.amphibious;
             const bAmp = !!UNITS[b.type]?.amphibious;
-            const nax = a.x - px, nay = a.y - py;
+            const nax = aFly ? clamp(a.x - px, 1, world.w - 1) : a.x - px;
+            const nay = aFly ? clamp(a.y - py, 1, world.h - 1) : a.y - py;
             if (aFly || !world.isBlocked(Math.floor(nax), Math.floor(nay), aAmp)) { a.x = nax; a.y = nay; }
-            const nbx = b.x + px, nby = b.y + py;
+            const nbx = aFly ? clamp(b.x + px, 1, world.w - 1) : b.x + px;
+            const nby = aFly ? clamp(b.y + py, 1, world.h - 1) : b.y + py;
             if (aFly || !world.isBlocked(Math.floor(nbx), Math.floor(nby), bAmp)) { b.x = nbx; b.y = nby; }
           }
         }

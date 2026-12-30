@@ -982,9 +982,21 @@ export function buildHeroPrism(side) {
       [0.52, 0.29 + Math.cos(a) * 0.08, Math.sin(a) * 0.08],
     ], 0.022, mFrame, { tubular: 10 }));
   }
-  const core = place(new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 1), pbr(0xd8ffb8, { em: 0xaaff90, emi: 2.8, rough: 0.08, metal: 0.2 })), 0.24, 0.28, 0, { noShadow: true });
-  const ring1 = place(new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.018, 8, 28), glowMat(0x9bffd0, 0.88, true)), 0.24, 0.28, 0, { noShadow: true });
-  const ring2 = place(new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.014, 8, 24), glowMat(0xd8ff9c, 0.88, true)), 0.24, 0.28, 0, { rx: Math.PI / 2, noShadow: true });
+  const core = new THREE.Group();
+  core.position.set(0.24, 0.28, 0);
+  const innerPlasma = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.095, 0),
+    pbr(0x38eeff, { em: 0x22d8ff, emi: 1.55, rough: 0.14, metal: 0.18, noWear: true }),
+  );
+  const outerGlassMat = new THREE.MeshStandardMaterial({
+    color: 0x8ef6ff, emissive: 0x1a9bc8, emissiveIntensity: 0.45,
+    roughness: 0.08, metalness: 0.16, flatShading: true,
+    transparent: true, opacity: 0.56, envMapIntensity: 1.45,
+  });
+  const outerPrism = new THREE.Mesh(new THREE.OctahedronGeometry(0.162, 1), outerGlassMat);
+  core.add(innerPlasma, outerPrism);
+  const ring1 = place(new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.017, 8, 28), glowMat(0x6ef2ff, 0.85, true)), 0.24, 0.28, 0, { noShadow: true });
+  const ring2 = place(new THREE.Mesh(new THREE.TorusGeometry(0.20, 0.014, 8, 24), glowMat(0xa8f9ff, 0.82, true)), 0.24, 0.28, 0, { rx: Math.PI / 2, noShadow: true });
   tur.add(core, ring1, ring2);
   g.add(tur);
   g.userData.turret = tur;

@@ -9,7 +9,7 @@ import { SIDE_COLORS } from './models.js';
 
 export const STRATEGIC_ZOOM_START = 35;
 export const STRATEGIC_ZOOM_FULL = 45;
-const MAX_POOL = 180;
+const MAX_POOL = 320;
 const MAX_HOTSPOTS = 6;
 
 // V217: 战略高空视角实时战区热点雷达脉冲采集器（空间聚类防重叠，严守战争迷雾零穿雾）
@@ -44,7 +44,7 @@ export function collectStrategicHotspots(world) {
 }
 
 const HERO_TYPES = new Set(['vanguard', 'volkov', 'titan', 'apoc', 'falcon']);
-const FLAG_AIR_TYPES = new Set(['kirov', 'carrier']);
+const FLAG_AIR_TYPES = new Set(['kirov', 'carrier', 'gunship']);
 const ARTY_TYPES = new Set(['mlrs', 'longsword', 'sniper', 'prism']);
 const AA_TYPES = new Set(['hunter', 'sam']);
 const ECON_TYPES = new Set(['harvester', 'engineer']);

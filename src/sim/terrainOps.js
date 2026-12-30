@@ -131,6 +131,7 @@ function setBridgeSpanTiles(world, br, tileType) {
 
 export function collapseBridge(world, br, killer = null) {
   if (!world || !br || br.broken || !br.destructible) return false;
+  if (world.mode?.survival) { br.hp = br.maxHp; return false; } // 生存模式护桥防敌波陆军卡河死锁
   br.hp = 0;
   br.broken = true;
   setBridgeSpanTiles(world, br, T.WATER);
@@ -144,11 +145,11 @@ export function collapseBridge(world, br, killer = null) {
   const y0 = (br.yStart ?? TERRAIN_RULES.bridge.yStart) - 0.35;
   const y1 = (br.yEnd ?? TERRAIN_RULES.bridge.yEnd) + 1.35;
 
-  // 桥面上所有存活地面单位瞬间坠河团灭（红警 2 灵魂名场面）
+  // 桥面上所有存活非两栖地面单位瞬间坠河团灭（气垫登陆艇可浮水豁免落水）
   let drowned = 0;
   for (const u of [...world.entities.values()]) {
     if (u.dead || u.kind !== 'unit') continue;
-    if (UNITS[u.type]?.fly) continue;
+    if (UNITS[u.type]?.fly || UNITS[u.type]?.amphibious) continue;
     if (Math.abs(u.x - br.x) <= half && u.y >= y0 && u.y <= y1) {
       drowned++;
       world.fx.push({ type: 'waterSplash', x: u.x, y: u.y, r: 1.45, ttl: 24, max: 24 });
@@ -182,10 +183,26 @@ export function collapseBridge(world, br, killer = null) {
     });
   }
 
-  // 清空所有路径经过断桥格的地面单位缓存路径，强制立即绕行另一座桥
+  // 清空所有路径（含拉直线段跨越桥面者）经过断桥格的地面单位缓存路径，强制立即绕行另一座桥
+  const segCrossesBridge = (ax, ay, bx, by) => {
+    const minX = br.x - half, maxX = br.x + half;
+    const steps = Math.max(2, Math.ceil(Math.hypot(bx - ax, by - ay) * 2));
+    for (let s = 0; s <= steps; s++) {
+      const f = s / steps;
+      const sx = ax + (bx - ax) * f, sy = ay + (by - ay) * f;
+      if (sx >= minX && sx <= maxX && sy >= y0 && sy <= y1) return true;
+    }
+    return false;
+  };
   for (const u of world.entities.values()) {
-    if (u.dead || u.kind !== 'unit' || UNITS[u.type]?.fly || !u.path?.length) continue;
-    const crosses = u.path.some(wp => Math.abs(wp.x - br.x) <= half && wp.y >= y0 && wp.y <= y1);
+    if (u.dead || u.kind !== 'unit' || UNITS[u.type]?.fly || UNITS[u.type]?.amphibious || !u.path?.length) continue;
+    let crosses = false;
+    let px = u.x, py = u.y;
+    for (let i = u.pathi || 0; i < u.path.length; i++) {
+      const wp = u.path[i];
+      if (segCrossesBridge(px, py, wp.x, wp.y)) { crosses = true; break; }
+      px = wp.x; py = wp.y;
+    }
     if (crosses) {
       u.path = null;
       u.repathCd = 0;

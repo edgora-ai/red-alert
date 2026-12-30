@@ -43,7 +43,7 @@ const ROLE_TAGS = {
   reaper:       ['双发地狱火精准打', 'Twin Hellfire UAV'],
   titan:        ['250 护盾 · 贯穿[W]', 'Shield + Rail [W]'],
   apoc:         ['四履带 · 冲锋[W]', 'Fusion Rush [W]'],
-  gunship:      ['220 护盾空地压制', 'Shield Gunship'],
+  gunship:      ['220 护盾 · 等离子[W]', 'Shield + Broadside [W]'],
   kirov:        ['毯式轰炸 · 坠毁爆', 'Carpet Bomb [W]'],
   carrier:      ['450 护盾 · 蜂群[W]', '6-Drone Swarm [W]'],
   // Tech Upgrades

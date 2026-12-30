@@ -430,7 +430,7 @@ export function onKey(inp, e, down) {
       }
     }
     const isDigitKey = /^[1-9]$/.test(k) || /^Digit[1-9]$/.test(e.code || '');
-    if (!noChordMod && !isDigitKey && !['escape', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f9'].includes(k)) return;
+    if (!noChordMod && !isDigitKey && !['escape', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8', 'f9'].includes(k)) return;
     switch (k) {
       case 'tab':
         if (w.rift) { e.preventDefault?.(); inp.riftAction('nova'); }
@@ -458,7 +458,9 @@ export function onKey(inp, e, down) {
           }
         }
         break;
-      case 'j': inp.riftAction('pilot'); break;
+      case 'j':
+        if (w.rift) inp.riftAction('pilot');
+        break;
       case 'l':
         if (w.rift) inp.riftAction('placeNearBase');
         else if (!w.observing && !w.replaying && w.sides[w.localSide]?.placing) w.issueCommand(w.localSide, { type: 'placeNearBase' });
@@ -509,18 +511,12 @@ export function onKey(inp, e, down) {
         if (typeof document !== 'undefined') document.getElementById('helpPanel')?.classList.toggle('hidden');
         e.preventDefault?.();
         break;
-      case 'f6': { // V95/V199 交互式阵营科技树面板：若科技树已打开则优先关闭，绝不隔着弹窗静默锁定战术抉择
+      case 'f6': { // V95/V199/P1-B F6 专职交互式阵营科技树面板，彻底告别与战术三选一撞车（三选一改用 F5/F7/F8）
         const techEl = typeof document !== 'undefined' ? document.getElementById('techTreePanel') : null;
         const techOpen = !!(techEl && !techEl.classList.contains('hidden'));
         if (techOpen) {
           e.preventDefault?.();
           inp.game.toggleTechTree?.(false);
-          break;
-        }
-        const opts = !w.observing && !w.replaying ? w.rewards?.pendingChoice?.options : null;
-        if (opts?.[1]) {
-          e.preventDefault?.();
-          w.issueCommand(w.localSide, { type: 'pickChoice', id: opts[1].id });
           break;
         }
         if (typeof document !== 'undefined') document.getElementById('helpPanel')?.classList.add('hidden');
@@ -539,9 +535,9 @@ export function onKey(inp, e, down) {
         }
         break;
       }
-      case 'f5': case 'f7': {
-        const opts = w.rewards?.pendingChoice?.options;
-        const idx = Number(k.slice(1)) - 5;
+      case 'f5': case 'f7': case 'f8': {
+        const opts = !w.observing && !w.replaying ? w.rewards?.pendingChoice?.options : null;
+        const idx = k === 'f5' ? 0 : k === 'f7' ? 1 : 2;
         if (opts?.[idx]) {
           e.preventDefault?.();
           w.issueCommand(w.localSide, { type: 'pickChoice', id: opts[idx].id });

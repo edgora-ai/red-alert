@@ -175,11 +175,31 @@ export function buildSurvivalWaveRoster(waveNo) {
   } else if (n === 6) {
     pushN('kirov', 1); pushN('apoc', 2); pushN('tyrant', 3); pushN('hunter', 3);
   } else {
-    pushN('tyrant', Math.min(8, Math.round(2 + scale * 1.1)));
-    pushN('prism', Math.min(5, Math.floor(n / 2)));
-    pushN('mlrs', Math.min(4, Math.floor(n / 3)));
-    pushN('hunter', Math.min(5, 2 + Math.floor(n / 3)));
-    if (n % 2 === 0) pushN('reaper', Math.min(4, Math.floor(n / 2)));
+    // P1-B: Wave 7+ 周期性主题特种波次（铁甲重炮 / 空天舰队 / 暗影奇袭 / 合成总攻），告别重复模板
+    const theme = n % 4;
+    if (theme === 1) { // 铁甲重炮波
+      pushN('tyrant', Math.min(7, Math.round(2 + scale * 0.9)));
+      pushN('mlrs', Math.min(5, 2 + Math.floor(n / 3)));
+      pushN('flamer', Math.min(4, Math.floor(n / 3)));
+      pushN('hunter', Math.min(4, 2 + Math.floor(n / 4)));
+    } else if (theme === 2) { // 空天蜂群波
+      pushN('reaper', Math.min(6, 2 + Math.floor(n / 2)));
+      pushN('ghost', Math.min(5, 2 + Math.floor(n / 3)));
+      pushN('kirov', Math.min(2, Math.floor(n / 4)));
+      pushN('hunter', Math.min(4, 2 + Math.floor(n / 3)));
+      pushN('tyrant', Math.min(5, Math.round(1.5 + scale * 0.6)));
+    } else if (theme === 3) { // 暗影光学奇袭波
+      pushN('mirage', Math.min(5, 2 + Math.floor(n / 3)));
+      pushN('sniper', Math.min(4, 2 + Math.floor(n / 4)));
+      pushN('prism', Math.min(5, 1 + Math.floor(n / 2)));
+      pushN('terror_drone', Math.min(5, 2 + Math.floor(n / 3)));
+    } else { // 合成总攻波
+      pushN('tyrant', Math.min(8, Math.round(2 + scale * 1.1)));
+      pushN('prism', Math.min(5, Math.floor(n / 2)));
+      pushN('mlrs', Math.min(4, Math.floor(n / 3)));
+      pushN('hunter', Math.min(5, 2 + Math.floor(n / 3)));
+      pushN('reaper', Math.min(4, Math.floor(n / 2)));
+    }
     if (isBoss) {
       pushN('apoc', Math.min(3, Math.floor(n / 3)));
       pushN('kirov', Math.min(2, Math.floor(n / 4)));

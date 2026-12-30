@@ -6,6 +6,7 @@ import { canCastPower, castPower } from './powers.js';
 import { canUseSmoke } from './teamplay.js';
 import { nearestOpen } from './pathfind.js';
 import { isNearLandShore, canUnitEmbark } from './garrison.js';
+import { isEntitySeenBySide } from './visibility.js';
 import {
   isHarvester,
   isCommandHub,
@@ -80,12 +81,12 @@ export function tryDetonateFuelTrap(ai) {
   }
 }
 
-// 经济骚扰：抽 2 个空闲恐怖蜘蛛或猎手猎杀敌方矿车（诡诈游击派冷却更短，简单难度关闭新手保护）
+// 经济骚扰：抽 2 个空闲恐怖蜘蛛或猎手猎杀视野内已发现的敌方矿车（严守战争迷雾，绝不穿雾直锁黑雾矿车）
 export function harassEconomy(ai) {
   if ((ai.diff.incomeMul ?? 1) < 0.8) return;
   if (ai.harassCd > 0) { ai.harassCd--; return; }
   const w = ai.world, s = ai.side;
-  const harvs = w.opponents(s, 'unit').filter(u => isHarvester(u));
+  const harvs = w.opponents(s, 'unit').filter(u => isHarvester(u) && isEntitySeenBySide(w, s, u));
   if (!harvs.length) return;
   const raiders = w.unitsOf(s)
     .filter(u => (u.type === 'terror_drone' || u.type === 'hunter') && (!u.order || u.order.type === 'idle'))

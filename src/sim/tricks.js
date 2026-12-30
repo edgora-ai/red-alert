@@ -289,7 +289,7 @@ export function updateTurretOvercharge(world) {
       if (!okType || !world.allied(hero.side, b.side)) continue;
       if (dist(hero.x, hero.y, b.x, b.y) <= TRICK_RULES.overchargeRadius) {
         const was = (b.overcharged || 0) > 0;
-        b.overcharged = 14;
+        b.overcharged = Math.max(b.overcharged || 0, 14);
         world.fx.push({
           type: 'prismLink', side: b.side,
           x1: hero.x, y1: hero.y, x2: b.x, y2: b.y,

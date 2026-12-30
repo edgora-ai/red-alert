@@ -145,7 +145,7 @@ export function createLobbyShell(app) {
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if ((manual && !manual.classList.contains('hidden')) || app.techTree?.isOpen()) return;
-    if (/^[1-6]$/.test(e.key || '')) {
+    if (/^[1-7]$/.test(e.key || '')) {
       const btns = document.querySelectorAll('#showcaseBar .sc-btn');
       const target = btns[Number(e.key) - 1];
       if (target) { e.preventDefault(); target.click(); }

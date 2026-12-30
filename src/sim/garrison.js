@@ -4,6 +4,8 @@
 import { T, UNITS, BUILDINGS, WEAPONS, TERRAIN_RULES } from '../config.js';
 import { clamp, dist } from './util.js';
 import { nearestOpen } from './pathfind.js';
+import { indexEntity } from './spatial.js';
+import { isStealthDetectedBySide } from './visibility.js';
 
 // ================== 1. 城市战术堡垒驻防 ==================
 
@@ -53,6 +55,8 @@ export function enterGarrison(world, u, b) {
     kills: u.kills || 0,
     cooldown: 0,
     skillCd: u.skillCd || 0,
+    shield: u.shield || 0,
+    maxShield: u.maxShield || 0,
   };
   copyIdentity(u, snap);
   b.garrison.push(snap);
@@ -95,6 +99,13 @@ function findExitSpots(world, cx, cy, count, maxRadius = 4) {
 
 function restoreUnit(world, snap, x, y, hpMul = 1) {
   const u = world.addUnit(snap.side, snap.type, x, y);
+  // P1-B: 完整保留原实体 id（1-9 战术编队进出堡垒/登陆艇绝不失联）与护盾余量（禁止进出地堡白嫖满盾）
+  if (snap.id != null && snap.id !== u.id && !world.entities.has(snap.id)) {
+    world.entities.delete(u.id);
+    u.id = snap.id;
+    world.entities.set(u.id, u);
+    indexEntity(world, u);
+  }
   // 尽量保持老兵等级、经验、身份履历、废料改装、停火姿态、冷却与生命值连续性
   u.hp = Math.max(1, Math.min(snap.maxHp, snap.hp * hpMul));
   u.maxHp = snap.maxHp;
@@ -105,7 +116,10 @@ function restoreUnit(world, snap, x, y, hpMul = 1) {
   u.kills = snap.kills || 0;
   u.skillCd = snap.skillCd || 0;
   if (snap.load) u.load = snap.load;
-  if (snap.maxShield) { u.maxShield = snap.maxShield; u.shield = Math.min(snap.maxShield, (snap.shield || 0) * hpMul); }
+  if (snap.maxShield) {
+    u.maxShield = snap.maxShield;
+    u.shield = Math.max(0, Math.min(snap.maxShield, (snap.shield ?? 0) * hpMul));
+  }
   copyIdentity(snap, u);
   return u;
 }
@@ -414,7 +428,7 @@ export function updateGarrisonAndTransportOrder(world, u) {
     }
     const nearGoal = dist(u.x, u.y, o.x, o.y) <= 2.4;
     const pathDone = !u.path || u.pathi >= u.path.length;
-    if (isNearLandShore(world, u.x, u.y, 2) && (nearGoal || pathDone)) {
+    if (isNearLandShore(world, u.x, u.y, 2) && (nearGoal || (pathDone && dist(u.x, u.y, o.x, o.y) <= 4.5))) {
       u.path = null;
       unloadTransport(world, u.side, u, false);
       world.arriveAdvance(u);
@@ -446,7 +460,7 @@ export function updateGarrisonFire(world, b, fireFn) {
     for (const t of world.entities.values()) {
       if (t.dead || !world.hostile(b.side, t.side)) continue;
       if (t.kind === 'unit' && UNITS[t.type]?.fly && !w.canAir) continue;
-      if (t.kind === 'unit' && UNITS[t.type]?.stealth && !(t.cloak > 0)) continue;
+      if (t.kind === 'unit' && UNITS[t.type]?.stealth && !isStealthDetectedBySide(world, t, b.side)) continue;
       const d = dist(b.x, b.y, t.x, t.y);
       if (d > range) continue;
       const score = d + (t.kind === 'building' ? 4 : 0);

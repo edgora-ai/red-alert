@@ -9,6 +9,7 @@ import {
   MAP_H,
   TICK_RATE,
   ECON,
+  RIFT,
   UNITS,
   HERO_SKILLS,
   BUILDINGS,
@@ -27,6 +28,7 @@ import {
   isHarvester,
   isRefinery,
   isEngineer,
+  isCapturableLandmark,
 } from '../data/entityTraits.js';
 
 function round1(v) {
@@ -60,7 +62,7 @@ export function getAgentCatalog() {
       infantry: !!u.inf,
       fly: !!u.fly,
       harvester: !!u.harvester,
-      engineer: !!u.engineer,
+      engineer: !!u.capture,
       stealth: !!u.stealth,
       uniqueHero: !!u.uniqueHero,
       buildSec: round1(buildTicks(u) / TICK_RATE),
@@ -109,7 +111,7 @@ export function getAgentCatalog() {
       name: p.name,
       side: p.side,
       faction: factionLabel(p.side),
-      cooldownSec: round1((p.cd || 0) / TICK_RATE),
+      cooldownSec: round1((p.cooldown || p.cd || 0) / TICK_RATE),
       radius: p.radius || 0,
       desc: p.desc || '',
     };
@@ -159,6 +161,17 @@ export function getAgentCatalog() {
       { type: 'setAutoMacro', params: '{ enabled: boolean }', desc: 'Toggle automatic low-power plant & harvester replacement assistant.' },
       { type: 'surge', params: '{}', desc: 'Trigger Tactical Overdrive surge when full.' },
       { type: 'contest', params: '{}', desc: 'In Star Rift mode, rally army to the active Rift site.' },
+      { type: 'doctrine', params: '{ x?: number, y?: number }', desc: 'Trigger sub-faction active battlefield doctrine protocol.' },
+      { type: 'garrison', params: '{ ids: number[] | selector, targetId: number }', desc: 'Garrison infantry inside an urban tactical bunker.' },
+      { type: 'evacuate', params: '{ id: number }', desc: 'Evacuate all garrisoned infantry from a bunker.' },
+      { type: 'embark', params: '{ ids: number[] | selector, targetId: number }', desc: 'Load ground units into an amphibious hovercraft.' },
+      { type: 'unload', params: '{ id: number, x?: number, y?: number }', desc: 'Unload hovercraft cargo onto nearby land shore.' },
+      { type: 'smoke', params: '{ ids: number[] | selector }', desc: 'Pop defensive smoke screen on armored vehicles.' },
+      { type: 'reverse', params: '{ ids: number[] | selector, x: number, y: number }', desc: 'Reverse armored vehicles keeping front glacis toward enemies.' },
+      { type: 'forceFire', params: '{ ids: number[] | selector, x: number, y: number }', desc: 'Bombard ground coordinates (clears smoke, mines, trees, bridges).' },
+      { type: 'turretFocus', params: '{ id: number, targetId: number }', desc: 'Lock a defense turret onto a specific enemy target.' },
+      { type: 'powerToggle', params: '{ id: number }', desc: 'Toggle building offline/online to manage low-power grids.' },
+      { type: 'pickChoice', params: '{ choiceId: string }', desc: 'Select a pending tactical choice reward.' },
     ],
   };
 }
@@ -351,8 +364,8 @@ export function observeWorldForSide(world, side, opts = {}) {
       continue;
     }
 
-    // Track captured neutral landmarks (oil derrick / tech uplink / field hospital)
-    if (e.kind === 'building' && BUILDINGS[e.type]?.capturable && world.hostile(side, e.side)) {
+    // Track captured neutral landmarks (oil derrick / tech uplink / field hospital / outpost)
+    if (e.kind === 'building' && isCapturableLandmark(e) && world.hostile(side, e.side)) {
       const seen = isEntityVisibleToSide(world, e, side, visionGrid, useFull);
       landmarks.push({
         id: e.id,
@@ -623,8 +636,8 @@ export function observeWorldForSide(world, side, opts = {}) {
     ? {
       activeSite: world.rift.sites?.[world.rift.index] || null,
       scores: { ...(world.rift.score || {}) },
-      goal: world.rift.goal,
-      shiftInSec: round1((world.rift.timer || 0) / TICK_RATE),
+      goal: RIFT.goal,
+      shiftInSec: round1(Math.max(0, ((world.rift.until || 0) - world.tickCount) / TICK_RATE)),
     }
     : undefined;
 
@@ -633,7 +646,7 @@ export function observeWorldForSide(world, side, opts = {}) {
     timeSec: round2(world.tickCount / TICK_RATE),
     map: world.mapType || 'standard',
     mapSize: { w: world.w, h: world.h },
-    mode: world.mode?.id || 'classic',
+    mode: world.modeKey || world.mode?.id || 'classic',
     winner: world.winner || null,
     eliminated: [...(world.eliminated || [])],
     side,

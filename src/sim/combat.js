@@ -41,14 +41,26 @@ export function effectiveCooldown(world, e, w) {
     }
   }
   if (e.kind === 'unit') {
-    // PR #24 蓝军光棱指挥官被动战术光环：5.5 格内友军攻速 +15%
+    // PR #24+P1-B 蓝军光棱指挥官被动战术光环：5.5 格内友军攻速 +15%（O(1) 空间索引查询）
     const vSpec = UNITS.vanguard;
-    for (const ally of world.entities.values()) {
-      if (ally.kind !== 'unit' || ally.dead || ally.type !== 'vanguard') continue;
-      if (!world.allied(ally.side, e.side)) continue;
-      if (dist(e.x, e.y, ally.x, ally.y) <= vSpec.auraRadius) {
-        mul *= 1 / vSpec.auraFireRate;
-        break;
+    const vanguards = world.spatial?.vanguards;
+    if (vanguards) {
+      for (let i = 0; i < vanguards.length; i++) {
+        const ally = vanguards[i];
+        if (ally.dead || !world.allied(ally.side, e.side)) continue;
+        if (dist(e.x, e.y, ally.x, ally.y) <= vSpec.auraRadius) {
+          mul *= 1 / vSpec.auraFireRate;
+          break;
+        }
+      }
+    } else {
+      for (const ally of world.entities.values()) {
+        if (ally.kind !== 'unit' || ally.dead || ally.type !== 'vanguard') continue;
+        if (!world.allied(ally.side, e.side)) continue;
+        if (dist(e.x, e.y, ally.x, ally.y) <= vSpec.auraRadius) {
+          mul *= 1 / vSpec.auraFireRate;
+          break;
+        }
       }
     }
   }
@@ -154,7 +166,7 @@ export function updateCombat(world, e) {
     if (!ft || ft.dead || (!world.hostile(e.side, ft.side) && !ftTrap) || !canTargetLayer(w, ftAir) || ftDist > effRange + 4.5) {
       e.focusTargetId = null;
     } else if (ftDist <= effRange) {
-      let ftHidden = !!(ftDef?.stealth && !(ft.cloak > 0) && ftDist > ECON.cloak.near);
+      let ftHidden = !!(ftDef?.stealth && !isStealthDetectedBySide(world, ft, e.side));
       if (!ftHidden && ft.kind === 'unit' && !ftAir && ftDist > SMOKE_RULES.visionDist && isInSmoke(world, ft.x, ft.y)) {
         ftHidden = !(world.scans || []).some(sc => world.allied(sc.side, e.side) && dist(ft.x, ft.y, sc.x, sc.y) <= sc.r);
       }
@@ -167,6 +179,11 @@ export function updateCombat(world, e) {
 
   // V141 静默停火：未下达手动点名(attack)或强制炮击(forceFire)时禁止自动索敌开火，保护幻影/狙击伏击破隐时机
   if (e.kind === 'unit' && e.holdFire && e.order?.type !== 'attack' && e.order?.type !== 'forceFire') {
+    if (e.targetId != null) e.targetId = null;
+    return;
+  }
+  // P1-B 纯 move 赶路/撤退时压制隐身单位（防赶路自动开火破隐）与最小射程火炮（防撤退扭头露菊花吃侧背暴击）
+  if (e.kind === 'unit' && e.order?.type === 'move' && (UNITS[e.type]?.stealth || w.minRange > 0)) {
     if (e.targetId != null) e.targetId = null;
     return;
   }
@@ -285,8 +302,8 @@ function acquireTarget(world, e, w, range, leash) {
     const def = world.unitDef(t);
     const isAir = !!def?.fly;
     if (!canTargetLayer(w, isAir)) return;
-    // 光学迷彩：隐形单位只有近身（或现形倒计时中）才能被索敌
-    if (def?.stealth && !(t.cloak > 0) && distance > ECON.cloak.near) return;
+    // 光学迷彩：走全阵营反隐判定（近身 / 卫星扫描 / 雷达 / 防空车 / 磁暴塔 / 光棱塔点亮即可全队集火）
+    if (def?.stealth && !isStealthDetectedBySide(world, t, e.side)) return;
     // PR #26 战术烟雾弹遮蔽：烟雾内地面目标需近身 <= 2.6 格才能锁定（被卫星扫描照射则显形）
     if (t.kind === 'unit' && !isAir && distance > SMOKE_RULES.visionDist && isInSmoke(world, t.x, t.y)) {
       const scanned = (world.scans || []).some(sc => world.allied(sc.side, e.side) && dist(t.x, t.y, sc.x, sc.y) <= sc.r);
@@ -552,7 +569,7 @@ function chainArcs(world, e, w, first, dmg) {
       if (t.dead || hit.has(t.id) || t.kind !== 'unit' || !world.hostile(e.side, t.side)) continue;
       const def = world.unitDef(t);
       if (def?.fly) continue; // 电弧/折射贴地跳跃，不打空中
-      if (def?.stealth && !(t.cloak > 0) && dist(from.x, from.y, t.x, t.y) > ECON.cloak.near) continue;
+      if (def?.stealth && !isStealthDetectedBySide(world, t, e.side)) continue;
       const d = dist(from.x, from.y, t.x, t.y);
       const maxJump = w.chainRange ?? 3.6;
       if (d < maxJump && d < bd) { bd = d; best = t; }
@@ -767,7 +784,8 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
     else if (srcWep?.buildingMul > 1) damage *= srcWep.buildingMul;
   }
   // V88 空天航母「陨星」近防拦截网：对防空导弹伤害减免 28%
-  if (target.kind === 'unit' && target.type === 'carrier' && dtype === 'missile' && UNIT_SKILLS.carrier?.aaDmgMul) {
+  const attackerAir = !!(src && src.kind === 'unit' && UNITS[src.type]?.fly);
+  if (target.kind === 'unit' && target.type === 'carrier' && (dtype === 'missile' || (dtype === 'energy' && attackerAir)) && UNIT_SKILLS.carrier?.aaDmgMul) {
     damage *= UNIT_SKILLS.carrier.aaDmgMul;
   }
   // PR #26 战术烟雾内减伤 -25%（仅远程打击）

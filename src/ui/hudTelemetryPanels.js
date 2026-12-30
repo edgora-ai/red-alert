@@ -228,9 +228,11 @@ export function updateEventPill(ui) {
   if (Number.isFinite(data.x) && Number.isFinite(data.y)) {
     el.title = en ? 'Click to jump camera to active Drop Zone' : '点击立即跳转镜头至战略空投热点';
     el.onclick = () => {
-      if (ui.game?.camera) {
-        ui.game.camera.x = data.x;
-        ui.game.camera.y = data.y;
+      if (ui.camera) {
+        ui.camera.x = data.x;
+        ui.camera.y = data.y;
+        if (ui.game) ui.game.userCam = true;
+        ui.game?.minimap?.pingFocus?.(data.x, data.y, '#ffd866');
       }
     };
   } else {

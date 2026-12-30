@@ -1058,14 +1058,15 @@ export class Renderer {
     const { x, y, px, pz } = pose;
     // 电影级斜阳角度（随晨光/晴昼/暮色/夜战实时切换太阳方位，拉出立体阴影）
     const [sx, sy, sz] = this._sunOffset || [25, 23, 14];
-    this.sun?.position.set(x + sx, sy, y + sz);
-    this.sunTarget?.position.set(x, 0, y);
-    // 冷色逆光轮廓灯：雕刻背光侧装甲边缘，增强兵种辨识度与金属立体感
-    this.rim?.position.set(x - sx * 0.9, Math.max(12, sy * 0.68), y - sz * 1.1);
-    // 补光从相机侧打过来，避免背光面死黑
-    this.fill?.position.set(px, 20, pz);
-    // 天空穹顶跟随相机
-    this.sky?.position.copy(this.cam3.position);
+    const shSpan = Math.min(48, Math.max(28, Math.round((this.viewCam?.dist ?? 30) * 1.15)));
+    if (this.sun?.shadow?.camera && Math.abs((this._shadowSpan || 34) - shSpan) >= 2) {
+      this._shadowSpan = shSpan; const sc = this.sun.shadow.camera;
+      sc.left = sc.bottom = -shSpan; sc.right = sc.top = shSpan; sc.updateProjectionMatrix();
+    }
+    const tx = ((this._shadowSpan || 34) * 2) / (this.quality?.shadowSize || 2048);
+    const snapX = Math.round(x / tx) * tx, snapZ = Math.round(y / tx) * tx;
+    this.sun?.position.set(snapX + sx, sy, snapZ + sz); this.sunTarget?.position.set(snapX, 0, snapZ);
+    this.rim?.position.set(x - sx * 0.9, Math.max(12, sy * 0.68), y - sz * 1.1); this.fill?.position.set(px, 20, pz); this.sky?.position.copy(this.cam3.position);
     if (this.worldFog) this.worldFog.uniforms.uFogTime.value = this.animTime ?? 0;
     if (this.waterMat && !this.game.paused) this.waterMat.uniforms.uTime.value += this.frameDt;
     // 云影缓慢漂移（暂停时冻结）

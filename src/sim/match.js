@@ -16,9 +16,17 @@ export function matchMinutes(seats, limit) {
 
 export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic, seats, fund = ECON.startCredits, graceMul = 1, limit = 'auto', mission = null, allowMultiHuman = false, localSide = null, spectate = false, dailyChallenge = null, talents = null, talentMeta = null, campaignProfile = null, doctrine = null, mutators = [] } = {}) {
   const world = createSkirmish(seed, map, mode, seats, { allowMultiHuman, localSide, spectate });
+  world.modeKey = Object.entries(GAME_MODES).find(([, v]) => v === mode)?.[0] || mode?.id || 'classic';
   world.timeLimit = mode.survival ? 0 : matchMinutes(world.seats, limit) * 60 * TICK_RATE;
   world.graceMul = graceMul;
   if (dailyChallenge) world.dailyChallenge = dailyChallenge;
+  // P1-B: 中立据点争夺模式（neutralMul >= 2）每方开局赠送 1 名工程兵，开局即触发地标争夺节奏
+  if ((mode.neutralMul || 1) >= 2) {
+    for (const { side } of world.seats) {
+      const yard = world.buildingsOf(side)[0];
+      if (yard) world.spawnUnitNear(side, 'engineer', yard);
+    }
+  }
   const commanders = [];
   for (const { role, side, difficulty, personality } of world.seats) {
     world.credits[side] = fund;

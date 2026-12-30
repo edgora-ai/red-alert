@@ -3,6 +3,7 @@
 import { CRATES, ECON, HERO_SKILLS, POWERS, TERRAIN_RULES, TICK_RATE, UNITS, UNIT_SKILLS, BUILDINGS, WEAPONS } from '../config.js';
 import { isCommandHub } from '../data/entityTraits.js';
 import { clamp, dist } from './util.js';
+import { isEntitySeenBySide } from './visibility.js';
 import { nearestOpen } from './pathfind.js';
 import { applyDamage, splashDamage } from './combat.js';
 import { igniteForestAround } from './environment.js';
@@ -593,7 +594,7 @@ export function aiUsePowers(world, side, diff, waveNo = 0, decisionN = null) {
       }
     }
     if (canCastPower(world, side, 'airstrike').ok && waveNo >= 1) {
-      const foes = world.opponents(side, 'unit').filter(u => !UNITS[u.type]?.fly);
+      const foes = world.opponents(side, 'unit').filter(u => !UNITS[u.type]?.fly && isEntitySeenBySide(world, side, u));
       let best = null, bestN = 0;
       for (const f of foes) {
         const n = foes.filter(o => dist(f.x, f.y, o.x, o.y) <= POWERS.airstrike.radius).length;
@@ -619,7 +620,7 @@ export function aiUsePowers(world, side, diff, waveNo = 0, decisionN = null) {
       }
     }
     if (canCastPower(world, side, 'barrage').ok && waveNo >= 1) {
-      const foes = world.opponents(side, 'unit').filter(u => !UNITS[u.type]?.fly);
+      const foes = world.opponents(side, 'unit').filter(u => !UNITS[u.type]?.fly && isEntitySeenBySide(world, side, u));
       let best = null, bestN = 0;
       for (const f of foes) {
         const n = foes.filter(o => dist(f.x, f.y, o.x, o.y) <= POWERS.barrage.radius).length;

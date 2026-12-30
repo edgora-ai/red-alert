@@ -258,6 +258,7 @@ export function applyDailyChallengeToWorld(world, challenge) {
   }
   if (hasDailyMutator(world, 'glass_cannon')) {
     up.fire = +(up.fire * 1.35).toFixed(3);
+    world.playerUnitHpMul = +((world.playerUnitHpMul || 1) * 0.8).toFixed(3);
     for (const u of world.unitsOf(side)) {
       u.maxHp = Math.max(40, Math.round(u.maxHp * 0.8));
       u.hp = Math.min(u.hp, u.maxHp);

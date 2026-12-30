@@ -174,6 +174,9 @@ export function decideDemoBotActions(obs, mem = {}) {
       } else if ((bCounts.npower || 0) < 1 && (bCounts.radar || 0) >= 1 && obs.timeSec >= 95 && econ.credits >= 1400 && canBuild('npower')) {
         actions.push({ type: 'produce', item: 'npower' });
         reasons.push('Constructing Nuclear Reactor to unlock T3 flagships & superweapon');
+      } else if ((bCounts.repair || 0) < 1 && (bCounts.factory || 0) >= 1 && obs.timeSec >= 100 && econ.credits >= 1200 && canBuild('repair')) {
+        actions.push({ type: 'produce', item: 'repair' });
+        reasons.push('Building Repair Bay to sustain heavy armor');
       } else if ((bCounts.factory || 0) < 2 && obs.timeSec >= 110 && econ.credits >= 2200 && canBuild('factory')) {
         actions.push({ type: 'produce', item: 'factory' });
         reasons.push('Adding 2nd War Factory for dual-line armor surge');
@@ -203,11 +206,13 @@ export function decideDemoBotActions(obs, mem = {}) {
     actions.push({ type: 'produce', item: 'hunter', n: 1 });
     reasons.push('Enemy air detected — training Hunter AA');
   } else if (!factoryBusy) {
-    const heavyPool = isAllied
+    const heavyPool = (isAllied
       ? ['titan', 'prism', 'gunship', 'reaper', 'cheetah']
-      : ['apoc', 'kirov', 'carrier', 'tyrant'];
-    const pick = heavyPool.find(id => canTrain(id));
-    if (pick) {
+      : ['apoc', 'kirov', 'carrier', 'tyrant']).filter(id => canTrain(id));
+    if (heavyPool.length) {
+      const idx = (mem.heavyIdx || 0) % heavyPool.length;
+      mem.heavyIdx = idx + 1;
+      const pick = heavyPool[idx];
       const n = (pick === 'cheetah' || pick === 'tyrant') && econ.credits >= 1800 ? 2 : 1;
       actions.push({ type: 'produce', item: pick, n });
       reasons.push(`Producing ${n}× ${pick}`);
@@ -233,12 +238,19 @@ export function decideDemoBotActions(obs, mem = {}) {
   }
 
   if (!barracksBusy && (obs.myArmySummary?.totalCombat || 0) < 22) {
-    const infPick = (obs.tick % 90 < 45 && canTrain('rocket'))
-      ? 'rocket'
-      : (canTrain('rifle') ? 'rifle' : null);
-    if (infPick && econ.credits >= 400) {
-      actions.push({ type: 'produce', item: infPick, n: 2 });
-      reasons.push(`Training 2× ${infPick}`);
+    const heroId = isAllied ? 'vanguard' : 'volkov';
+    const hasHero = (obs.myUnits || []).some(u => u.type === heroId);
+    if (!hasHero && econ.credits >= 1800 && canTrain(heroId)) {
+      actions.push({ type: 'produce', item: heroId, n: 1 });
+      reasons.push(`Deploying faction Hero ${heroId.toUpperCase()}`);
+    } else {
+      const infPick = (obs.tick % 90 < 45 && canTrain('rocket'))
+        ? 'rocket'
+        : (canTrain('rifle') ? 'rifle' : null);
+      if (infPick && econ.credits >= 400) {
+        actions.push({ type: 'produce', item: infPick, n: 2 });
+        reasons.push(`Training 2× ${infPick}`);
+      }
     }
   }
 
@@ -296,23 +308,40 @@ export function decideDemoBotActions(obs, mem = {}) {
     }
   }
 
-  // Preserve critically damaged Heroes & Flagships (< 35% HP) via tactical retreatRepair!
+  // Dodge incoming enemy superweapons via immediate scatter!
+  const dangerStrikes = (obs.incomingStrikes || []).filter(st => st.hostile);
+  if (dangerStrikes.length) {
+    const threatenedIds = (obs.myUnits || [])
+      .filter(u => dangerStrikes.some(st => Math.hypot(u.x - st.x, u.y - st.y) <= (st.radius || 4.5) + 2))
+      .map(u => u.id);
+    if (threatenedIds.length) {
+      actions.push({ type: 'scatter', ids: threatenedIds });
+      reasons.push(`Scattering ${threatenedIds.length} units away from incoming superweapon!`);
+    }
+  }
+
+  // Preserve critically damaged VIP Heroes & Flagships (< 35% HP) via tactical retreatRepair, excluding them from same-tick attackmove!
   const vipTypes = new Set(['titan', 'apoc', 'gunship', 'vanguard', 'volkov', 'prism', 'kirov', 'carrier']);
   const lowVips = (obs.myUnits || []).filter(u => vipTypes.has(u.type) && u.hp > 0 && u.hp < u.maxHp * 0.35);
+  const retreatingIds = new Set();
   if (lowVips.length && (obs.tick - (mem.lastRetreatTick || -999)) >= 75) {
     mem.lastRetreatTick = obs.tick;
-    actions.push({ type: 'retreatRepair', ids: lowVips.map(u => u.id) });
+    for (const u of lowVips) retreatingIds.add(u.id);
+    actions.push({ type: 'retreatRepair', ids: [...retreatingIds] });
     reasons.push(`Pulling back damaged ${lowVips[0].type} (${Math.round(lowVips[0].hp / lowVips[0].maxHp * 100)}% HP) for repair`);
   }
+  const activeCombatIds = retreatingIds.size
+    ? (obs.myUnits || []).filter(u => !u.harvester && u.type !== 'engineer' && !retreatingIds.has(u.id)).map(u => u.id)
+    : 'combat';
 
   // Contest active Midfield Drop-Zone Objective if we have a strike group
   if (obs.activeObjective && combatCount >= 3 && (obs.tick - (mem.lastObjTick || 0)) >= 90) {
     mem.lastObjTick = obs.tick;
-    actions.push({ type: 'attackmove', ids: 'combat', x: obs.activeObjective.x, y: obs.activeObjective.y });
+    actions.push({ type: 'attackmove', ids: activeCombatIds, x: obs.activeObjective.x, y: obs.activeObjective.y });
     reasons.push(`Contesting Drop Zone (${obs.activeObjective.reward}) @(${Math.round(obs.activeObjective.x)},${Math.round(obs.activeObjective.y)})`);
   } else if (!obs.activeObjective && Number.isFinite(obs.nextObjectiveInSec) && obs.nextObjectiveInSec <= 12 && combatCount >= 3 && (obs.tick - (mem.lastPreObjTick || -999)) >= 180) {
     mem.lastPreObjTick = obs.tick;
-    actions.push({ type: 'attackmove', ids: 'combat', x: w * 0.5, y: h * 0.5 });
+    actions.push({ type: 'attackmove', ids: activeCombatIds, x: w * 0.5, y: h * 0.5 });
     reasons.push(`Staging forces midfield for Drop Zone (${Math.ceil(obs.nextObjectiveInSec)}s)`);
   }
 
@@ -339,11 +368,11 @@ export function decideDemoBotActions(obs, mem = {}) {
   // Defend base first if hostile spotted nearby
   const baseThreat = visUnits.find(e => Math.hypot(e.x - base.x, e.y - base.y) < 24);
   if (baseThreat && combatCount > 0) {
-    actions.push({ type: 'attackmove', ids: 'combat', x: baseThreat.x, y: baseThreat.y });
+    actions.push({ type: 'attackmove', ids: activeCombatIds, x: baseThreat.x, y: baseThreat.y });
     reasons.push(`Intercepting enemy ${baseThreat.type} near base @(${Math.round(baseThreat.x)},${Math.round(baseThreat.y)})`);
   } else if (obs.rift?.activeSite && combatCount >= 2 && (idleCount >= 2 || (obs.tick - (mem.lastPushTick || 0)) >= 120)) {
     mem.lastPushTick = obs.tick;
-    actions.push({ type: 'attackmove', ids: 'combat', x: obs.rift.activeSite.x, y: obs.rift.activeSite.y });
+    actions.push({ type: 'attackmove', ids: activeCombatIds, x: obs.rift.activeSite.x, y: obs.rift.activeSite.y });
     reasons.push(`Contesting Star Rift @(${Math.round(obs.rift.activeSite.x)},${Math.round(obs.rift.activeSite.y)}) with ${combatCount} units`);
   } else if (combatCount >= 5 && (idleCount >= 3 || (obs.tick - (mem.lastPushTick || 0)) >= 180)) {
     mem.lastPushTick = obs.tick;
@@ -352,7 +381,7 @@ export function decideDemoBotActions(obs, mem = {}) {
     if (isMultiEnemy && !mem.lastEnemyBase && !visBuildings.length && !visUnits.length) {
       mem.cornerIdx = ((mem.cornerIdx || 0) + 1) % rivalCorners.length;
     }
-    actions.push({ type: 'attackmove', ids: 'combat', x: focus.x, y: focus.y });
+    actions.push({ type: 'attackmove', ids: activeCombatIds, x: focus.x, y: focus.y });
     reasons.push(highBountyFoe
       ? `Hunting $${highBountyFoe.bounty} bounty ${highBountyFoe.type} with ${combatCount} units`
       : `Launching ${combatCount}-unit assault on (${Math.round(focus.x)},${Math.round(focus.y)})`);
@@ -961,8 +990,8 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     const seat = room.seatBySide.get(side);
     if (!seat) throw new Error(`Unknown side "${side}"`);
     if (seat.role === 'ai') throw new Error(`Seat "${side}" is controlled by Built-in AI`);
-    if (token && seat.token && token !== seat.token) {
-      throw new Error('Invalid seat token');
+    if (seat.joined && seat.token && !seat.demoBot && token !== seat.token) {
+      throw new Error('Invalid or missing seat token');
     }
 
     const w = room.match.world;
@@ -1349,7 +1378,10 @@ export async function callMcpTool(manager, name, args = {}) {
       } else {
         if (room.status === 'waiting') manager.startMatchRoom(args.matchId);
         const ms = Math.max(100, Math.min(10000, Math.round((Number(args.seconds) || 2) * 1000)));
-        await new Promise(resolve => setTimeout(resolve, ms));
+        const deadline = Date.now() + ms;
+        while (Date.now() < deadline && !room.match.world.winner && room.status !== 'ended') {
+          await new Promise(resolve => setTimeout(resolve, Math.min(120, Math.max(10, deadline - Date.now()))));
+        }
       }
       return manager.observe(args.matchId, { side: args.side });
     }

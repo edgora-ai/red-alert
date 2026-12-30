@@ -155,9 +155,19 @@ export class OnboardingCoach {
         : '选中光棱指挥官按 [W] 释放「光棱新星」，或按 [F2] / 点击底部技能栏释放卫星扫描与支援技能！';
     }
     if (isRift && step.id === 'produce_build') {
+      descTxt = isEnLang
+        ? 'Press [U] to rally your ground army into the active Star Rift (+1 pt/s), while queuing tanks & buildings in the right dock.'
+        : '按 [U] 一键调动地面主力抢占当前星核圈（+1 分/秒），同时在右侧建造栏补电厂/兵营扩军。';
       hintTxt = isEnLang
-        ? 'Keys: B/N/C/K Build Tabs · Shift ×5 Queue · [L] Auto-deploy ready building'
-        : '快捷键：B/N/C/K 切建造页 · Shift 连排 ×5 · 按 L 一键部署就绪建筑';
+        ? 'Keys: [J] Select Falcon · [U] Rally to Rift · [L] Auto-deploy ready building'
+        : '快捷键：[J] 选中白隼指挥机 · [U] 集结抢核 · [L] 一键部署就绪建筑';
+    } else if (isRift && step.id === 'cast_skill') {
+      descTxt = isEnLang
+        ? 'Pilot your Falcon hero: press [Z] for Phase Blink (tap again for Echo Slash!) or [W] to activate Aegis Field and absorb damage.'
+        : '操控「白隼」指挥机：按 [Z] 相位折跃切入（4s 内再按触发回斩！），或按 [W] 开启神盾力场吸伤反爆！';
+      hintTxt = isEnLang
+        ? 'Collect glowing Star Orbs & reach Lv2/Lv4 to draft Falcon modules with [F2/F3/F4]'
+        : '拾取战场星核球并在 65s/140s 触发白隼模块三选一（[F2/F3/F4]）';
     } else if (isRift && step.id === 'surge_finish') {
       descTxt = isEnLang
         ? 'Score eliminations to charge Star Nova to 100%, then press [Tab] to unleash a devastating AoE stun & allied heal!'

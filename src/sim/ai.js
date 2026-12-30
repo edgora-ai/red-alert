@@ -8,6 +8,7 @@ import { aiMaybeCastDoctrineProtocol } from './doctrines.js';
 import { canHijackTarget } from './tricks.js';
 import { isMineDetectedBySide } from './mines.js';
 import { canTargetLayer } from './combat.js';
+import { isEntitySeenBySide } from './visibility.js';
 import {
   isHarvester,
   isCommandHub,
@@ -295,9 +296,14 @@ export class Commander {
   reinforceRift(factory, barracks) {
     const w = this.world, s = this.side;
     const order = item => w.issueCommand(s, { type: 'produce', item });
+    const hasRadar = w.buildingsOf(s).some(b => isTechCenter(b));
     if (factory && !factory.queue.length) {
       if (w.unitsOf(s).filter(u => isHarvester(u)).length < 2) order('harvester');
-      else if (order(this.armyCounter % 3 === 1 ? 'hunter' : this.blue ? 'cheetah' : 'tyrant')) this.armyCounter++;
+      else {
+        const t2Pool = this.blue ? ['prism', 'cheetah', 'hunter'] : ['tyrant', 'mlrs', 'hunter'];
+        const pick = hasRadar ? t2Pool[this.armyCounter % t2Pool.length] : (this.armyCounter % 3 === 1 ? 'hunter' : this.blue ? 'cheetah' : 'tyrant');
+        if (order(pick)) this.armyCounter++;
+      }
     }
     if (!barracks || barracks.queue.length) return;
     const item = this.infantryCounter % 3 === 1 ? 'rifle' : 'rocket';
@@ -592,12 +598,17 @@ export class Commander {
     return pickPriorityAssaultTarget(world, this.side, origin, this.diff.incomeMul ?? 1);
   }
 
-  // V64 超武集群价值寻优：按杀伤半径评估敌方建筑群 + 重甲集群总价值并规避误伤友军（简单难度保持直瞄主基地）
+  // V64+P1-B 超武集群价值寻优：优先瞄准已侦察/视野内的敌方高价值集群（普通难度严守战争迷雾绝不透视，困难难度保留轨道侦察兜底）
   pickSuperTarget() {
     const w = this.world, s = this.side;
     if ((this.diff.incomeMul ?? 1) < 0.8) return this.targetBase();
-    const foesB = w.opponents(s, 'building').filter(b => !isGarrisonBunker(b) && !isBridgeHut(b));
-    const foesU = w.opponents(s, 'unit').filter(u => !UNITS[u.type]?.fly);
+    const allFoesB = w.opponents(s, 'building').filter(b => !isGarrisonBunker(b) && !isBridgeHut(b));
+    const allFoesU = w.opponents(s, 'unit').filter(u => !UNITS[u.type]?.fly);
+    const seenB = allFoesB.filter(b => isEntitySeenBySide(w, s, b));
+    const seenU = allFoesU.filter(u => isEntitySeenBySide(w, s, u));
+    const isHard = (this.diff.incomeMul ?? 1) > 1.1;
+    const foesB = seenB.length ? seenB : (isHard ? allFoesB : []);
+    const foesU = seenU.length ? seenU : (isHard && !seenB.length ? allFoesU : []);
     const friends = w.unitsOf(s).concat(w.buildingsOf(s));
     const r = ECON.super.radius + 0.6;
     const bVal = { yard: 1800, npower: 1500, factory: 1350, radar: 1200, refinery: 1100, barracks: 850, railgun: 950, prism_tower: 980, tesla: 950, laser: 700, sam: 650 };
@@ -639,15 +650,18 @@ export class Commander {
     w.issueCommand(s, { type: 'superstrike', x: t.x + (w.rng() - 0.5) * 1.2, y: t.y + (w.rng() - 0.5) * 1.2 });
   }
 
-  // 科技研发：按指挥官性格与难度执行专属科研顺序
+  // 科技研发：按指挥官性格与难度执行专属科研顺序（P1-B：普通难度同样开放 super 终极超武研发）
   research() {
     const w = this.world, s = this.side;
     const radar = w.buildingsOf(s).find(b => isTechCenter(b));
     if (!radar || radar.queue.length) return;
     const owned = w.upgrades[s].owned;
+    const normalOrder = this.personality.researchOrder.includes('super')
+      ? this.personality.researchOrder
+      : [...this.personality.researchOrder.slice(0, 3), 'super'];
     const order = this.diff.incomeMul > 1.2
       ? [...this.personality.researchOrder, this.blue ? 'lens' : 'overload']
-      : (this.diff.incomeMul < 0.8 ? ['mining', 'ap'] : this.personality.researchOrder.slice(0, 3));
+      : (this.diff.incomeMul < 0.8 ? ['mining', 'ap'] : normalOrder);
     for (const id of order) {
       if (owned.has(id)) continue;
       if (id === 'super' && w.noSuperweapons) continue;

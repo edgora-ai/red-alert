@@ -535,8 +535,10 @@ export function contestRift(w, side, difficulty, graceMul = 1) {
       if (cluster) w.issueCommand(side, { type: 'nova', x: cluster.x, y: cluster.y });
     }
     if (foe && !hero.field && now >= hero.fieldReady && hero.hp < hero.maxHp * 0.9) w.issueCommand(side, { type: 'field' });
-    if (hero.anchor && hero.hp < hero.anchor.hp * 0.55) w.issueCommand(side, { type: 'blink' });
-    else if (difficulty > 1 && !hero.anchor && r.orb && now >= hero.blinkReady && distance(hero, r.orb) < RIFT.blink.range && distance(hero, r.orb) > RIFT.orb.pickupRadius) {
+    const echoHit = hero.anchor && foes.some(f => distance(f, hero.anchor) <= RIFT.blink.radius);
+    if (hero.anchor && (hero.hp < hero.anchor.hp * 0.62 || (echoHit && now - hero.anchor.at >= 18))) {
+      w.issueCommand(side, { type: 'blink' });
+    } else if (!hero.anchor && r.orb && now >= hero.blinkReady && distance(hero, r.orb) < RIFT.blink.range && distance(hero, r.orb) > RIFT.orb.pickupRadius) {
       w.issueCommand(side, { type: 'blink', x: r.orb.x, y: r.orb.y });
     } else if (!hero.anchor && foe && now >= hero.blinkReady && distance(foe, p) < RIFT.radius && distance(hero, foe) > RIFT.pilotSpacing + .1) {
       const k = RIFT.pilotSpacing / distance(hero, foe);

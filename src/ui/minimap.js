@@ -141,7 +141,7 @@ export class Minimap {
   update(renderer) {
     this.frame++;
     const hasFocusPing = (this.focusPings?.length || 0) > 0;
-    const cadence = hasFocusPing ? 2 : (this.world.rift ? 3 : 10);
+    const cadence = this.core.dragging ? 1 : hasFocusPing ? 2 : (this.world.rift ? 3 : 10);
     if (this.frame !== 1 && this.frame % cadence !== 0) return;
     if (this.cv?.classList) {
       this.cv.classList.toggle('aiming', !!(this.game?.superTargeting || this.game?.powerTarget || this.game?.aimCursor));

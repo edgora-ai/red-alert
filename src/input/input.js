@@ -48,12 +48,12 @@ export class Input {
     this.smartIntentEl = document.getElementById('smartIntent');
 
     canvas.addEventListener('contextmenu', this._ctxMenu = e => e.preventDefault());
-    // 中键拖拽平移视角（经典 RTS 右键拖屏的替代，右键已用于命令）
+    // 中键拖拽或 Space+左键拖拽平移视角（适配无中键的 Mac 触控板，右键保持战术命令）
     canvas.addEventListener('mousedown', this._onMd = e => {
-      if (e.button === 1) {
+      if (e.button === 1 || (e.button === 0 && this.keys.has(' '))) {
         if (!this.renderer) return;
         e.preventDefault();
-        this.panDrag = { x: e.clientX, y: e.clientY, cx: this.cam.x, cy: this.cam.y };
+        this.panDrag = { x: e.clientX, y: e.clientY, cx: this.cam.x, cy: this.cam.y, btn: e.button };
         this.renderer?.cancelCameraFocus?.();
         this.game.userCam = true;
         return;
@@ -74,7 +74,9 @@ export class Input {
         this.renderer?.snapCamera?.();
       }
     });
-    window.addEventListener('mouseup', this._onPanUp = e => { if (e.button === 1) this.panDrag = null; });
+    window.addEventListener('mouseup', this._onPanUp = e => {
+      if (this.panDrag && (e.button === this.panDrag.btn || e.button === 1)) this.panDrag = null;
+    });
     // 拖拽跟踪挂 window：拖出画布也能继续/完成框选
     window.addEventListener('mousemove', this._onMove = e => this.onMove(e));
     window.addEventListener('mouseup', this._onUp = e => this.onUp(e));
@@ -1156,9 +1158,16 @@ export class Input {
     e.preventDefault();
     this.renderer?.cancelCameraFocus?.();
     this.game.userCam = true;
+    this.game._lastWheelZoomT = performance.now();
     const oldDist = this.cam.dist;
-    const newDist = Math.min(70, Math.max(10, oldDist * (e.deltaY > 0 ? 1.12 : 0.9)));
-    if (newDist === oldDist) return;
+    // P1-B: 连续指数缩放（兼容 Mac 触控板细粒度 deltaY / 捏合 ctrlKey 及机械滚轮，彻底消除 0.2s 飞极值）
+    const modeMul = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? 120 : 1;
+    const rawDy = (Number(e.deltaY) || 0) * modeMul;
+    const clampedDy = Math.max(-160, Math.min(160, rawDy));
+    const sens = e.ctrlKey ? 0.0042 : 0.0014;
+    const factor = Math.exp(clampedDy * sens);
+    const newDist = Math.min(70, Math.max(10, oldDist * factor));
+    if (Math.abs(newDist - oldDist) < 1e-4) return;
     // 缩放向光标聚拢：本相机全部参数随 dist 线性缩放，光标下地面点 = 视心 + 屏偏移×dist，
     // 视心按 (1 - 新旧比) 朝光标地面点平移即可让光标下的世界点保持不动
     const rect = this.cv.getBoundingClientRect();

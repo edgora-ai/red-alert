@@ -385,7 +385,8 @@ export function updateDock(ui) {
             const setHint = setDef
               ? `<em class="tp-set-chip${nextN === 2 || nextN === 4 ? ' will-trigger' : ''}">${setDef.icon} ${en ? setDef.nameEn : setDef.nameZh} ${nextN}/4${nextN === 2 || nextN === 4 ? ' ★' : ''}</em>`
               : '';
-            return `<button type="button" class="tp-card tone-${opt.tone || 'cyan'}${opt.core ? ' is-core' : ''}" data-choice="${opt.id}"><kbd>F${idx + 5}</kbd><span>${opt.tag}</span><strong>${opt.name}</strong><p>${opt.desc}</p>${setHint}</button>`;
+            const choiceKey = ['F5', 'F7', 'F8'][idx] || `F${idx + 5}`;
+            return `<button type="button" class="tp-card tone-${opt.tone || 'cyan'}${opt.core ? ' is-core' : ''}" data-choice="${opt.id}"><kbd>${choiceKey}</kbd><span>${opt.tag}</span><strong>${opt.name}</strong><p>${opt.desc}</p>${setHint}</button>`;
           }).join('') + '</div>';
         for (const btn of tp.querySelectorAll('.tp-card[data-choice]')) {
           btn.onclick = () => {

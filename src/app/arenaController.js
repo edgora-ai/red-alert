@@ -199,16 +199,20 @@ export function createArenaController(app) {
     if (isIdle) return;
     const isCaster = Boolean(entry.caster || entry.tagZh || entry.kind === 'event');
     const curIsCaster = Boolean(captionEntry && (captionEntry.caster || captionEntry.tagZh || captionEntry.kind === 'event'));
-    // 专业直播音画同步保护：镜头已锁定专业解说词时，禁止外部低优先级散乱思维覆盖字幕！
-    if (!isCaster && curIsCaster && captionTtlSec > 1.5) return;
-    if (isCaster && curIsCaster && captionTtlSec > 1.5) {
+    const speedMul = Math.max(1, Number(serverSpeed) || 1);
+    const minHold = Math.min(3.5, 1.5 * Math.sqrt(speedMul));
+    // 专业直播音画同步保护：镜头已锁定专业解说词时，按播放倍速保护字幕阅读时间，杜绝 2×/4× 速半句被刷掉
+    if (!isCaster && curIsCaster && captionTtlSec > minHold) return;
+    if (isCaster && curIsCaster && captionTtlSec > minHold) {
       const nextPrio = Number(entry.priority) || 2;
       const curPrio = Number(captionEntry.priority) || 2;
+      if (nextPrio <= curPrio && captionTtlSec > (captionEntry._maxTtl || 6.5) - minHold) return;
       if (nextPrio < curPrio) return;
     }
     const camSynced = isCaster ? syncDirectorCameraToBeat(entry) : false;
-    captionEntry = { ...entry, _camSynced: camSynced };
-    captionTtlSec = isCaster ? Math.max(6.8, Number(entry.holdSec || 5.2) + 2.2) : 6.5;
+    const ttl = isCaster ? Math.max(6.8, Number(entry.holdSec || 5.2) + 2.2) : 6.5;
+    captionEntry = { ...entry, _camSynced: camSynced, _maxTtl: ttl };
+    captionTtlSec = ttl;
     renderLiveCaption();
   }
 
@@ -392,32 +396,7 @@ export function createArenaController(app) {
         obsCopyBtn.title = en ? 'Copy ready-to-paste OBS Browser Source URL (?broadcast=1&autonext=1)' : '一键复制 OBS 浏览器源直播链接（自动开启纯净直播态 + 24/7 连播）';
       }
     }
-    if (broadcastBtn) {
-    broadcastBtn.onclick = () => {
-      if (!active || seatSide) return;
-      setBroadcastMode(!broadcastMode);
-      renderHudHeader();
-    };
-  }
-  if (autoNextBtn) {
-    autoNextBtn.onclick = () => {
-      if (!active || seatSide) return;
-      autoNext = !autoNext;
-      if (!autoNext) stopAutoNextCountdown();
-      renderHudHeader();
-    };
-  }
-  if (obsCopyBtn) {
-    obsCopyBtn.onclick = async () => {
-      if (!active || !matchId) return;
-      const origin = typeof window !== 'undefined' ? window.location.origin : lastBaseUrl;
-      const obsUrl = `${origin}/?arena=${matchId}&seat=spectator&broadcast=1&autonext=1&quality=high`;
-      await copyToClipboard(obsUrl);
-      obsCopyFlashT = 2.0;
-      renderHudHeader();
-    };
-  }
-  if (botBtn) {
+    if (botBtn) {
       const hasOpenAgent = seatMeta.some(s => s.controller === 'agent' && !s.joined);
       botBtn.hidden = !hasOpenAgent;
       botBtn.textContent = en ? '+ Demo Bot' : '+ 挂示例Bot';
@@ -713,7 +692,8 @@ export function createArenaController(app) {
   function updateAutoCamera(dt, w) {
     const cam = app.camera;
     if (!autoCam || seatSide || !cam || !w) return;
-    if (lastAutoCamPos && Math.hypot(cam.x - lastAutoCamPos.x, cam.y - lastAutoCamPos.y) > 1.35) {
+    const recentWheelZoom = (typeof performance !== 'undefined' ? performance.now() : 0) - (app.game?._lastWheelZoomT || 0) < 420;
+    if (!recentWheelZoom && lastAutoCamPos && Math.hypot(cam.x - lastAutoCamPos.x, cam.y - lastAutoCamPos.y) > 1.35) {
       autoCamCooldownSec = 8.0;
       autoCamGoal = null;
       autoCamLockedToCaption = false;
@@ -1154,8 +1134,8 @@ export function createArenaController(app) {
   if (obsCopyBtn) {
     obsCopyBtn.onclick = async () => {
       if (!active || !matchId) return;
-      const origin = typeof window !== 'undefined' ? window.location.origin : lastBaseUrl;
-      const obsUrl = `${origin}/?arena=${matchId}&seat=spectator&broadcast=1&autonext=1&quality=high`;
+      const origin = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : `${lastBaseUrl}/`;
+      const obsUrl = `${origin}?arena=${matchId}&seat=spectator&broadcast=1&autonext=1&quality=high`;
       await copyToClipboard(obsUrl);
       obsCopyFlashT = 2.0;
       renderHudHeader();

@@ -3308,18 +3308,31 @@ body.observing #arenaHud { top: 118px; }
 .alc-pin { color: #ffe066; font-weight: 900; }
 .alc-clock { flex: none; font-size: 11px; color: #8ec4e2; font-variant-numeric: tabular-nums; }
 
+body.arena-broadcast #topbar,
 body.arena-broadcast #sidebar,
+body.arena-broadcast #evaComms,
+body.arena-broadcast #dramaBanner,
 body.arena-broadcast #fpsBadge,
 body.arena-broadcast #hvFeed,
 body.arena-broadcast #battleTicker,
-body.arena-broadcast #arenaMindFeed { display: none !important; }
+body.arena-broadcast #arenaMindFeed,
+body.arena-broadcast #arenaHud .arena-seats,
+body.arena-broadcast #arenaHud .arena-tug { display: none !important; }
 body.arena-broadcast #arenaHud {
   top: 10px !important; right: 12px;
-  width: min(336px, 28vw); max-height: none;
+  width: auto; max-width: min(360px, 34vw); max-height: none;
+  padding: 6px 8px; background: rgba(6, 14, 24, 0.72);
 }
 body.arena-broadcast #casterBar {
-  left: 34%;
-  max-width: min(580px, 52vw);
+  left: 50%; transform: translateX(-50%);
+  top: 10px; max-width: min(640px, 60vw);
+}
+@media (max-height: 780px) {
+  #sidebar { gap: 4px; padding: 6px 8px; }
+  #minimap { height: 158px !important; }
+  #buildgrid { gap: 4px; }
+  #buildgrid .card { padding: 4px 5px; }
+  #selinfo { padding: 5px 7px; max-height: 150px; overflow-y: auto; }
 }
 .arena-feed-item .af-head {
   display: flex; justify-content: space-between; font-size: 10.5px; color: #8ec0dd; margin-bottom: 2px;

@@ -196,7 +196,7 @@ export function evaluateBroadcastBeats(world, state, { nameOf, latestIntents = n
     } else if (ev.kind === 'superArming') {
       const who = label(ev.side);
       const blds = world.buildingsOf(ev.side);
-      const silo = blds.find(b => b.type === 'super') || blds[0];
+      const silo = blds.find(b => b.type === 'radar' || b.type === 'npower' || b.type === 'yard') || blds[0];
       const sec = describeSector(world, silo?.x, silo?.y);
       const sSec = ev.readyInSec || 30;
       pushBeat({

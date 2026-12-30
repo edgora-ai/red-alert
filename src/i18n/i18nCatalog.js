@@ -187,6 +187,11 @@ export const EN_RANKS = {
 
 // 三幕战役台词、目标与呼号精准英译表（保持模拟层确定性中文事件，在 UI/Drama 渲染层无损转译）
 export const EN_TEXT_MAP = {
+  '地标霸权': 'Landmark Domination',
+  '🚩 战略地标全控 · 90 秒霸权倒计时启动！': '🚩 ALL LANDMARKS CONTROLLED · 90s DOMINATION COUNTDOWN!',
+  '夺回任意中立战略设施即可打断霸权胜利！': 'Recapture any neutral landmark to stop the domination timer!',
+  '⚠ 地标霸权胜利仅剩 30 秒！': '⚠ LANDMARK DOMINATION IN 30 SECONDS!',
+  '立即派遣工程师夺回任意中立据点！': 'Send an Engineer to contest any landmark immediately!',
   '电力供应已恢复': 'Power restored — defenses back online!',
   '矿车受阻，正在重新规划卸货路线': 'Harvester blocked — rerouting to Refinery.',
   '⚠ 矿车严重受阻，已就近调度并标记检查路线': '⚠ Harvester severely blocked — rerouted to nearest ore.',
