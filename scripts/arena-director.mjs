@@ -38,6 +38,18 @@ const DANMAKU_BANKS = {
     zh: ['超级武器亮了！！', '要砸哪里？！', '快散兵！！核弹警告！', '灭世倒计时！'],
     en: ['SUPERWEAPON ONLINE!!', 'WHERE WILL IT DROP?!', 'SCATTER UNITS!!', 'DOOMSDAY CLOCK!'],
   },
+  super_fired: {
+    zh: ['超武发射了！！快跑！！', '天塌下来了！！', '核爆升空！！太震撼了！', '直接毁天灭地！！', '全场起立！！'],
+    en: ['SUPERWEAPON LAUNCHED!!', 'TAKE COVER!!', 'MASSIVE IMPACT INCOMING!', 'ABSOLUTE DEVASTATION!', 'UNREAL!!'],
+  },
+  objective_spawn: {
+    zh: ['中场空投刷了！！快去抢！', '战略热点激活，要打大团了！', '谁先占到谁起飞！', '焦点转中路！'],
+    en: ['MIDFIELD DROP LIVE!!', 'FIGHT FOR THE OBJECTIVE!', 'HUGE REWARD IN MID!', 'RACE TO THE ZONE!'],
+  },
+  objective_claimed: {
+    zh: ['抢到了！！这波直接起飞！', '截胡成功！！血赚！！', '空投老兵落地了！！', '胜负手出现了！！', '666666 太关键了！'],
+    en: ['OBJECTIVE SECURED!!', 'MASSIVE STEAL!!', 'VETERANS DROPPING IN!', 'GAME-CHANGING PLAY!', '666666 CLUTCH!'],
+  },
   air_gap: {
     zh: ['防空呢防空呢？？', '对面空军已经起飞了！', '家里零防空要出事', '快补防空车啊！'],
     en: ['WHERE IS THE AA?!', 'AIR FORCE INBOUND!', 'ZERO ANTI-AIR AT HOME!', 'BUILD FLAK NOW!'],
@@ -65,6 +77,8 @@ export function createBroadcastDirectorState(room) {
     recentKills: [],       // rolling 8s kill records
     seenCombatEvents: new WeakSet(),
     seenAceIds: new Map(), // unitId -> highest milestone announced (5, 8, 12...)
+    seenSuperFired: new Map(), // side -> count
+    seatTape: [],          // live compact Tale-of-the-Tape stats for Win-Prob Bar
     lastEvalTick: -999,
     lastClashAlertTick: -999,
     lastRaidAlertTick: -999,
@@ -349,10 +363,56 @@ export function tickBroadcastDirector(room) {
     return;
   }
 
-  // 2) Ingest new combat kills with WeakSet (never misses kills in 48-entry ring buffer)
+  // 2) Ingest new combat events with WeakSet (never misses kills/objectives in 48-entry ring buffer)
+  const OBJ_LABEL = {
+    vault: { zh: '战略金库空投', en: 'War Vault' },
+    orbital: { zh: '轨道精锐空投', en: 'Orbital Veteran Drop' },
+    overdrive: { zh: '战区超频信标', en: 'Sector Overdrive' },
+    prototype: { zh: '敌方试验旗舰', en: 'Classified Prototype' },
+    supercharge: { zh: '轨道超武充能', en: 'Orbital Recharge' },
+  };
   for (const ev of w.combatLog || []) {
     if (!ev || dir.seenCombatEvents.has(ev)) continue;
     dir.seenCombatEvents.add(ev);
+
+    // Objective drop-zone spawn & heist captures (often the decisive turning point of the match!)
+    if (ev.kind === 'objective') {
+      const lbl = OBJ_LABEL[ev.reward] || { zh: '战略空投', en: 'Drop Zone' };
+      if (ev.state === 'spawn') {
+        triggerDirectorHighlight(room, {
+          kind: 'objective_spawn',
+          urgency: 4,
+          hypeBoost: 24,
+          titleZh: `✦ 热点激活 · ${lbl.zh}降临中场！`,
+          titleEn: `✦ DROP ZONE · ${lbl.en.toUpperCase()} LIVE!`,
+          subtitleZh: '双方主力全速向中场靠拢，大团一触即发！',
+          subtitleEn: 'Both armies racing to contest midfield!',
+          x: ev.x,
+          y: ev.y,
+          stingerKind: 'clash',
+          danmakuBank: 'objective_spawn',
+          holdSec: 9,
+        });
+      } else if (ev.state === 'claimed') {
+        triggerDirectorHighlight(room, {
+          kind: 'objective_claimed',
+          urgency: 5,
+          hypeBoost: 36,
+          titleZh: `🏆 抢夺成功 · ${seatLabel(room, ev.side)}夺下${lbl.zh}！`,
+          titleEn: `🏆 OBJECTIVE HEIST · ${seatLabelEn(room, ev.side)} CLAIMS ${lbl.en.toUpperCase()}!`,
+          subtitleZh: '关键胜负手落地，战局节奏瞬间改写！',
+          subtitleEn: 'Game-changing reward deployed on the field!',
+          side: ev.side,
+          x: ev.x,
+          y: ev.y,
+          stingerKind: 'ace',
+          danmakuBank: 'objective_claimed',
+          holdSec: 10,
+        });
+      }
+      continue;
+    }
+
     if (ev.kind !== 'kill') continue;
 
     const cost = Number(ev.cost) || 300;
@@ -475,19 +535,21 @@ export function tickBroadcastDirector(room) {
     }
   }
 
-  // Scan alive units & buildings for Ace Spree, Base Siege, Air-vs-No-AA, and Superweapon Clock
+  // Scan alive units & buildings for Ace Spree, Base Siege, Air-vs-No-AA, Superweapon Launch/Clock & Live Tape
   const seats = room.seatMeta || [];
   let topAce = null;
   let siegeInfo = null;
   let superInfo = null;
   const sideStats = new Map();
+  const nextTape = [];
 
   for (const s of seats) {
     const units = w.unitsOf(s.side);
     const blds = w.buildingsOf(s.side);
-    let air = 0, aa = 0, harvesters = 0;
+    let air = 0, aa = 0, harvesters = 0, combatUnits = 0, oilDerricks = 0;
     for (const u of units) {
       if (u.harvester) { harvesters++; continue; }
+      if (u.weapon) combatUnits++;
       if (AIR_TYPES.has(u.type)) air++;
       if (AA_TYPES.has(u.type)) aa++;
       if ((u.kills || 0) >= 5 && (!topAce || u.kills > topAce.kills)) {
@@ -497,7 +559,26 @@ export function tickBroadcastDirector(room) {
     let yard = null;
     for (const b of blds) {
       if (b.type === 'sam') aa++;
+      if (b.type === 'oil') oilDerricks++;
       if (b.type === 'yard') yard = b;
+    }
+    const superFiredNow = w.stats?.[s.side]?.superFired || 0;
+    const prevSuperFired = dir.seenSuperFired.get(s.side) || 0;
+    if (superFiredNow > prevSuperFired) {
+      dir.seenSuperFired.set(s.side, superFiredNow);
+      triggerDirectorHighlight(room, {
+        kind: 'super_fired',
+        urgency: 5,
+        hypeBoost: 45,
+        titleZh: `☢ 灭世打击 · ${seatLabel(room, s.side)}发射超级武器！`,
+        titleEn: `☢ SUPERWEAPON LAUNCHED · ${seatLabelEn(room, s.side)}!`,
+        subtitleZh: '毁灭光柱/核爆降临战场，核心防线面临考验！',
+        subtitleEn: 'Cataclysmic superweapon detonation hitting the field!',
+        side: s.side,
+        stingerKind: 'climax',
+        danmakuBank: 'super_fired',
+        holdSec: 11,
+      });
     }
     const superOwned = !!w.upgrades?.[s.side]?.owned?.has('super');
     const superCdSec = superOwned ? Math.max(0, Math.ceil((w.superCd?.[s.side] || 0) / TICK_RATE)) : null;
@@ -505,8 +586,18 @@ export function tickBroadcastDirector(room) {
       superInfo = { side: s.side, ready: superCdSec <= 0, cdSec: superCdSec };
       targetHype = Math.max(targetHype, superCdSec <= 0 ? 74 : 56);
     }
-    sideStats.set(s.side, { seat: s, units, blds, air, aa, harvesters, yard, credits: Math.round(w.credits?.[s.side] || 0), powerLow: !!w.power?.[s.side]?.low });
+    const creds = Math.round(w.credits?.[s.side] || 0);
+    nextTape.push({
+      side: s.side,
+      credits: creds,
+      combatUnits,
+      harvesters,
+      kills: w.stats?.[s.side]?.kills || 0,
+      oilDerricks,
+    });
+    sideStats.set(s.side, { seat: s, units, blds, air, aa, harvesters, yard, credits: creds, powerLow: !!w.power?.[s.side]?.low });
   }
+  dir.seatTape = nextTape;
 
   // Base siege detection: hostile combat units inside 14 tiles of enemy ConYard
   for (const [side, st] of sideStats.entries()) {
@@ -695,5 +786,6 @@ export function serializeDirectorState(room) {
     lastUrgentEvent: dir.lastUrgentEvent,
     stinger: dir.lastStinger,
     danmaku: dir.danmakuFeed.slice(-14),
+    seatTape: dir.seatTape || [],
   };
 }

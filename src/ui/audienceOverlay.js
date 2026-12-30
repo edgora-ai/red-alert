@@ -84,7 +84,12 @@ export function createAudienceOverlay({ onSendEvent, onAnchorSpeak, onFetchViewe
     const en = isEn();
     const wp = aud.winProb;
     const cbOn = comebackFlashSec > 0 ? 1 : 0;
-    const sig = `${en}|${wp.leftSide}|${wp.rightSide}|${wp.leftPct}|${aud.suddenDeath ? 1 : 0}|${cbOn}|${aud.predictions?.player || 0}:${aud.predictions?.enemy || 0}|${aud.fanEnergy?.[wp.leftSide] || 0}:${aud.fanEnergy?.[wp.rightSide] || 0}|${aud.roomPulse?.followers || 0}:${aud.roomPulse?.chaosRatio ?? 50}`;
+    const tape = Array.isArray(aud.director?.seatTape) ? aud.director.seatTape : [];
+    const lTape = tape.find(t => t.side === wp.leftSide) || null;
+    const rTape = tape.find(t => t.side === wp.rightSide) || null;
+    const fmtCash = (v) => v >= 1000 ? `$${(v / 1000).toFixed(1)}k` : `$${Math.round(v || 0)}`;
+    const tapeSig = `${lTape ? `${Math.round(lTape.credits / 100)}:${lTape.combatUnits}` : ''}|${rTape ? `${Math.round(rTape.credits / 100)}:${rTape.combatUnits}` : ''}`;
+    const sig = `${en}|${wp.leftSide}|${wp.rightSide}|${wp.leftPct}|${aud.suddenDeath ? 1 : 0}|${cbOn}|${aud.predictions?.player || 0}:${aud.predictions?.enemy || 0}|${aud.fanEnergy?.[wp.leftSide] || 0}:${aud.fanEnergy?.[wp.rightSide] || 0}|${aud.roomPulse?.followers || 0}:${aud.roomPulse?.chaosRatio ?? 50}|${tapeSig}`;
     if (sig === sigs.winBar) return;
     sigs.winBar = sig;
 
@@ -94,6 +99,8 @@ export function createAudienceOverlay({ onSendEvent, onAnchorSpeak, onFetchViewe
     const rCol = PAINTS[rSeat?.color]?.color || '#ff5545';
     const lName = lSeat?.agentName || wp.leftSide;
     const rName = rSeat?.agentName || wp.rightSide;
+    const lTapeHtml = lTape ? ` <span class="bwb-tape">${fmtCash(lTape.credits)}·⚔${lTape.combatUnits}</span>` : '';
+    const rTapeHtml = rTape ? `<span class="bwb-tape">⚔${rTape.combatUnits}·${fmtCash(rTape.credits)}</span> ` : '';
     const pred = aud.predictions;
     const predHtml = pred && pred.total > 0
       ? `<span class="bwb-chip">🎯 ${en ? `Bets ${pred.playerPct}%/${pred.enemyPct}% (${pred.total})` : `押宝 ${pred.playerPct}%:${pred.enemyPct}% (${pred.total}人)`}</span>`
@@ -117,9 +124,9 @@ export function createAudienceOverlay({ onSendEvent, onAnchorSpeak, onFetchViewe
     winBarEl.hidden = false;
     winBarEl.classList.toggle('is-comeback', !!cbOn);
     winBarEl.innerHTML = `<div class="bwb-head">`
-      + `<span class="bwb-side" style="color:${lCol}">${esc(lName)} <b>${wp.leftPct}%</b></span>`
+      + `<span class="bwb-side" style="color:${lCol}">${esc(lName)} <b>${wp.leftPct}%</b>${lTapeHtml}</span>`
       + `<span class="bwb-mid">${cbHtml || sdHtml || `<span class="bwb-label">${en ? 'LIVE WIN PROB' : '实时胜率'}</span>`}${predHtml}${fanHtml}${pulseHtml}</span>`
-      + `<span class="bwb-side" style="color:${rCol}"><b>${wp.rightPct}%</b> ${esc(rName)}</span>`
+      + `<span class="bwb-side" style="color:${rCol}">${rTapeHtml}<b>${wp.rightPct}%</b> ${esc(rName)}</span>`
       + `</div>`
       + `<div class="bwb-track"><i style="width:${wp.leftPct}%;background:${lCol}"></i><i style="width:${wp.rightPct}%;background:${rCol}"></i></div>`;
   }

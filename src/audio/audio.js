@@ -60,6 +60,8 @@ export class Sound {
     this.ambience = null;
     this.voiceEnabled = true;
     this.anchorDucking = false;
+    this.broadcastHypeFloor = 0;
+    this.broadcastPhase = 'CALM';
     this.lang = 'zh';
     this.lastVoiceAt = -Infinity;
     this.voiceCache = new Map();
@@ -317,6 +319,27 @@ export class Sound {
   setAnchorDucking(active) {
     this.anchorDucking = !!active;
     if (this.anchorDucking) this._stopActiveVoice();
+  }
+
+  // Adaptive BGM intensity driven by live Broadcast Director hype phase (CALM -> TENSION -> CLASH -> CLIMAX)
+  setBroadcastHype(hypeScore = 0, phase = 'CALM') {
+    const h = Math.max(0, Math.min(1, Number(hypeScore) / 100));
+    this.broadcastPhase = phase || 'CALM';
+    this.broadcastHypeFloor = phase === 'CLIMAX'
+      ? Math.max(0.88, h)
+      : phase === 'CLASH'
+        ? Math.max(0.64, h * 0.85)
+        : phase === 'TENSION'
+          ? Math.max(0.32, h * 0.55)
+          : 0;
+    if (this.musicFilter?.frequency && !this.tacticalSlow && this.ctx) {
+      const targetFreq = phase === 'CLIMAX' ? 6200 : phase === 'CLASH' ? 4600 : phase === 'TENSION' ? 3200 : 2400;
+      if (typeof this.musicFilter.frequency.setTargetAtTime === 'function') {
+        this.musicFilter.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.35);
+      } else {
+        this.musicFilter.frequency.value = targetFreq;
+      }
+    }
   }
 
   playVoice(id, { urgent = false, fallbackText = null } = {}) {
@@ -692,7 +715,7 @@ export class Sound {
       this.updateScene(sceneCtx, dt);
       if (sceneCtx.musicTheme) this.setMusicTheme(sceneCtx.musicTheme);
     }
-    this.eventHeat = Math.max(0, this.eventHeat - dt * 0.28);
+    this.eventHeat = Math.max(this.broadcastHypeFloor || 0, this.eventHeat - dt * 0.28);
     this.heat += (Math.min(1, this.eventHeat) - this.heat) * Math.min(1, dt * 2.2);
     const theme = MUSIC_THEMES[this.musicTheme] || MUSIC_THEMES.allied;
     const rawBpm = theme.baseBpm + Math.max(0, this.heat - 0.35) * theme.boostBpm;

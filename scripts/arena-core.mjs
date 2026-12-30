@@ -816,7 +816,10 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     const preset = ['human_vs_agent', 'agent_vs_agent', 'agent_vs_ai', 'coop_2v2', 'ffa_4p', 'human_ffa_4p'].includes(opts.preset)
       ? opts.preset
       : 'agent_vs_agent';
-    const map = Object.hasOwn(MAP_TYPES, opts.map) ? opts.map : 'standard';
+    const MAP_ALIASES = { snow: 'arctic', ice: 'arctic', city: 'urban', canyon: 'maze', oasis: 'maze', desert: 'plains' };
+    const rawMap = String(opts.map ?? opts.mapId ?? '').trim().toLowerCase();
+    const reqMap = MAP_ALIASES[rawMap] || rawMap;
+    const map = Object.hasOwn(MAP_TYPES, reqMap) ? reqMap : 'standard';
     const resolvedMode = resolveModeKey(opts.modeKey || 'classic');
     const modeKey = (Object.hasOwn(GAME_MODES, resolvedMode) && !GAME_MODES[resolvedMode].campaign && !GAME_MODES[resolvedMode].survival)
       ? resolvedMode

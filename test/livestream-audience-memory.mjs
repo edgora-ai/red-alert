@@ -614,3 +614,68 @@ test('LS-7: Event-Driven Broadcast Director, Hype Score, Spotlight, Danmaku Wave
     await srv.close();
   }
 });
+
+test('LS-8: mapId Biome Alias, Objective Heist / Superweapon Launch Director Hooks, Tale-of-the-Tape, 3D Spotlight & Adaptive BGM', async () => {
+  const mgr = createArenaManager();
+  try {
+    // 1) mapId alias works for all 6 biome maps + friendly aliases (never silently falls back to 'standard')
+    for (const biome of ['arctic', 'urban', 'river', 'maze', 'plains']) {
+      const m = mgr.createMatchRoom({ preset: 'agent_vs_agent', mapId: biome, stepMode: true });
+      assert.equal(m.config.map, biome, `createMatchRoom({ mapId: "${biome}" }) must select "${biome}"`);
+      assert.equal(m.match.world.mapType, biome);
+    }
+    const snowAlias = mgr.createMatchRoom({ preset: 'agent_vs_agent', mapId: 'snow', stepMode: true });
+    assert.equal(snowAlias.config.map, 'arctic', 'Friendly alias mapId:"snow" maps to "arctic"');
+
+    // 2) Objective spawn & claimed heist + Superweapon Launch trigger S-tier Director spotlights & seatTape
+    const room = mgr.createMatchRoom({ preset: 'agent_vs_agent', mapId: 'arctic', stepMode: true });
+    mgr.joinSeat(room.id, { side: 'player', name: '蓝军·雪原极光' });
+    mgr.joinSeat(room.id, { side: 'enemy', name: '红军·北极铁幕' });
+    const w = room.match.world;
+
+    w.recordCombatEvent({ kind: 'objective', state: 'spawn', reward: 'orbital', x: 48, y: 48 });
+    mgr.advanceTicks(room, 32);
+    let aud = mgr.getAudienceState(room.id);
+    assert.equal(aud.director.spotlight?.kind, 'objective_spawn');
+    assert.equal(aud.director.seatTape.length, 2);
+    assert.ok(typeof aud.director.seatTape[0].credits === 'number' && typeof aud.director.seatTape[0].combatUnits === 'number');
+
+    w.recordCombatEvent({ kind: 'objective', state: 'claimed', side: 'enemy', reward: 'orbital', x: 48, y: 48 });
+    mgr.advanceTicks(room, 4);
+    aud = mgr.getAudienceState(room.id);
+    assert.equal(aud.director.spotlight?.kind, 'objective_claimed');
+    assert.ok(aud.director.spotlight.titleZh.includes('红军·北极铁幕'));
+    assert.ok(!/[\u4e00-\u9fff]/.test(aud.director.spotlight.titleEn), 'Objective claimed EN title zero CJK');
+
+    // Superweapon Launch detection
+    w.stats.player.superFired = (w.stats.player.superFired || 0) + 1;
+    mgr.advanceTicks(room, 32);
+    aud = mgr.getAudienceState(room.id);
+    assert.equal(aud.director.spotlight?.kind, 'super_fired');
+    assert.equal(aud.director.directorPhase, 'CLIMAX');
+    assert.ok(aud.director.hypeScore >= 85);
+
+    // 3) Adaptive BGM Hype floor & 3D Spotlight forwarding
+    const snd = new Sound();
+    let spot3d = null;
+    const atmo = createBroadcastAtmosphere({
+      getSound: () => snd,
+      onSpotlight3D: spec => { spot3d = spec; },
+    });
+    atmo.setActive(true);
+    atmo.showMatchIntro({ matchId: room.id, map: 'snow', seatMeta: room.seatMeta, series: room.series });
+    atmo.tick(1.0);
+    atmo.update(aud);
+    assert.ok(snd.broadcastHypeFloor >= 0.85, 'CLIMAX raises BGM broadcastHypeFloor');
+    assert.equal(snd.broadcastPhase, 'CLIMAX');
+    // Spotlight without x/y shouldn't break, and with x/y forwards 3D beacon spec
+    atmo.update({ director: { ...aud.director, spotlight: { x: 48, y: 48, unitId: 99, kind: 'ace_spree', phase: 'CLIMAX', side: 'player' } } });
+    assert.equal(spot3d?.unitId, 99);
+    assert.equal(spot3d?.x, 48);
+    atmo.destroy();
+    assert.equal(snd.broadcastHypeFloor, 0, 'Destroy resets BGM hype floor');
+    assert.equal(spot3d, null, 'Destroy clears 3D spotlight beacon');
+  } finally {
+    mgr.destroyAll();
+  }
+});
