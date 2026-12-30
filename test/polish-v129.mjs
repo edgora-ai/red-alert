@@ -28,13 +28,18 @@ test('V129: bulk sell sells all selected non-yard structures safely & last Const
   const l3 = w.addBuilding('player', 'laser', yard.tx + 4, yard.ty + 4);
   const inp = makeMockInput(w);
 
-  // Mixed selection (Yard + 3 Laser Turrets): pressing [X] sells all 3 lasers and PROTECTS the Yard!
+  // Mixed selection (Yard + 3 Laser Turrets):
+  // P0-C universal double-tap confirm: 1st [X] warns and sells NOTHING; 2nd [X] within 2.5s sells all 3 lasers and PROTECTS the Yard!
   const c0 = w.credits.player;
   inp.game.selection = new Set([yard.id, l1.id, l2.id, l3.id]);
   inp.onKey({ key: 'x', code: 'KeyX', preventDefault() {} }, true);
-  assert.equal(l1.dead, true, 'laser 1 sold');
-  assert.equal(l2.dead, true, 'laser 2 sold');
-  assert.equal(l3.dead, true, 'laser 3 sold');
+  assert.ok(!l1.dead && !l2.dead && !l3.dead && !yard.dead, '1st [X] warns before bulk selling non-yard buildings');
+  assert.ok(w.messages.some(m => m.text.includes('批量变卖 3 座建筑')), '1st [X] shows bulk sell confirmation prompt');
+
+  inp.onKey({ key: 'x', code: 'KeyX', preventDefault() {} }, true);
+  assert.equal(l1.dead, true, 'laser 1 sold on confirmed 2nd [X]');
+  assert.equal(l2.dead, true, 'laser 2 sold on confirmed 2nd [X]');
+  assert.equal(l3.dead, true, 'laser 3 sold on confirmed 2nd [X]');
   assert.ok(!yard.dead, 'Construction Yard protected during mixed bulk sell');
   assert.equal(w.credits.player, c0 + Math.floor(BUILDINGS.laser.cost / 2) * 3, 'full 50% refund for all 3 turrets');
   assert.equal(inp.game.selection.has(yard.id), true);

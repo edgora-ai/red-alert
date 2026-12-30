@@ -15,16 +15,16 @@ export const RED_ALERT_MANUAL = {
             items: [
               { key: 'LMB / Drag', text: 'Select unit, double-click selects all on screen; Shift adds/removes' },
               { key: 'RMB / Shift+RMB', text: 'Context move/attack/repair/capture; Shift queues multi-step waypoints' },
-              { key: 'A / X / G / H', text: 'Attack-Move · Scatter evade · Guard area · Hold position' },
-              { key: 'K / N / F', text: 'Reverse-Move (keeps heavy front armor forward) · Hold-Fire stealth · Siege/Deploy' },
-              { key: '1–9 / Tab', text: 'Control groups (Ctrl+1–9 bind, Alt+1–9 steal) · Tab cycles unit types' },
+              { key: 'A / X / G / S', text: 'Attack-Move · Scatter evade (units) / 2× Confirm Sell (buildings) · Hold/Guard · Stop' },
+              { key: 'U / Alt+H / D / Z', text: 'Reverse-Move (or Power-Off building) · Hold-Fire stealth · Siege/Deploy · Armored Smoke' },
+              { key: '1–9 / Tab', text: 'Control groups (Ctrl+1–9 bind, Alt+1–9 steal) · Tab cycles unit subgroups' },
             ],
           },
           {
             heading: 'Camera & Production',
             items: [
-              { key: 'WASD / Arrows', text: 'Pan camera · Wheel zoom · Middle-drag or Q/E rotate · Space jumps to last alert' },
-              { key: 'B / I / U / R', text: 'Jump to Build / Infantry / Vehicle / Tech tabs · Right-click cancels queue' },
+              { key: 'Arrows / MMB / Edge', text: 'Pan camera · Wheel zoom · Q/E rotate · O Strategic Zoom · ` 0.25× Slow-Mo · Space alert' },
+              { key: 'B / N / C / K', text: 'Jump to Buildings / Infantry / Vehicles / Tech tabs · Right-click cancels queue' },
               { key: 'V / W / T', text: 'Superweapon (Ion / Nuke) · Hero Ultimate · Tactical Surge (100% momentum)' },
               { key: 'F2–F4 / Alt+Q', text: 'Commander Support Powers · Sub-Faction Field Protocol' },
             ],
@@ -113,16 +113,16 @@ export const RED_ALERT_MANUAL = {
             items: [
               { key: '左键 / 框选', text: '单选或框选部队，双击全选同屏同兵种，按住 Shift 增减编队' },
               { key: '右键 / Shift+右键', text: '智能执行移动/攻击/维修/占领/护航；Shift 串联多段路径点' },
-              { key: 'A / X / G / H', text: '攻击移动 · 紧急散兵规避 · 区域警戒 · 固守阵地' },
-              { key: 'K / N / F', text: '倒车撤退（保正面装甲）· 静默停火伏击 · 重炮架设 / 基地车展开' },
+              { key: 'A / X / G / S', text: '攻击移动 · 紧急散兵（部队）/ 2 次确认变卖（建筑）· 固守/警戒 · 停止' },
+              { key: 'U / Alt+H / D / Z', text: '倒车护前甲（或建筑断电）· 静默停火伏击 · 重炮架设/展开 · 装甲烟雾弹' },
               { key: '1–9 / Tab', text: '数字编队（Ctrl 编组，Alt 抽调）· Tab 在多兵种编队间切换子编组' },
             ],
           },
           {
             heading: '镜头、生产与大招',
             items: [
-              { key: 'WASD / 方向键', text: '平移镜头 · 滚轮缩放 · 中键或 Q/E 旋转 · 空格直跳最新告警点' },
-              { key: 'B / I / U / R', text: '快速切换建筑/步兵/战车/科技页签 · 右键建造卡取消队列' },
+              { key: '方向键 / 中键 / 边缘', text: '平移镜头 · 滚轮缩放 · Q/E 旋转 · O 战略高空 · ` 0.25× 慢动作 · 空格跳警报' },
+              { key: 'B / N / C / K', text: '快速切换建筑/步兵/载具/科技页签 · 右键建造卡取消队列' },
               { key: 'V / W / T', text: '阵营超武（离子炮 / 核弹）· 英雄大招 · 战术狂热（满 100% 士气）' },
               { key: 'F2–F4 / Alt+Q', text: '指挥官支援技能 · 子阵营战地协议' },
             ],

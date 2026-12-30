@@ -283,7 +283,7 @@ export class DramaHUD {
     const existing = this._hvItems.find(it => it.key === entry.key && it.ttl > duration - 0.5);
     if (existing) return;
     this._hvItems.unshift({ ...entry, ttl: duration });
-    if (this._hvItems.length > 3) this._hvItems.length = 3;
+    if (this._hvItems.length > 2) this._hvItems.length = 2;
     this._renderHvFeed();
   }
 

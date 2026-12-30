@@ -2,7 +2,7 @@
 // Modular subsystem operating on the InputHost contract.
 
 import { T, UNITS, BUILDINGS, WEAPONS, HERO_SKILLS } from '../config.js';
-import { DEFAULT_KEYBINDS, resolveKeyAction } from './keybinds.js';
+import { DEFAULT_KEYBINDS, resolveKeyAction, keyLabel } from './keybinds.js';
 import { isHarvester, isCommandHub, classifyUnitVoice } from '../data/entityTraits.js';
 import { collectDistinctAlerts } from "./selectionShortcuts.js";
 
@@ -361,35 +361,49 @@ export function onKey(inp, e, down) {
         case 'tabVehicles': if (typeof document !== 'undefined') document.querySelector('.tab[data-tab="vehicles"]')?.click(); inp.updateCursorState(); return;
         case 'tabTech': if (typeof document !== 'undefined') document.querySelector('.tab[data-tab="tech"]')?.click(); inp.updateCursorState(); return;
         case 'sell': {
+          // P0-C: 只要选中了任何移动/战斗单位，按 X 永远优先执行「紧急散兵」，绝不会误卖建筑；
+          // 仅选中建筑按 X 时，对全部建筑启用 2.5s 二次按键确认防误卖（杜绝躲核弹手滑秒卖 $2,000 战车工厂！）
+          if (ids.length) {
+            w.issueCommand(w.localSide, { type: 'scatter', ids });
+            inp.updateCursorState();
+            return;
+          }
           const selBlds = inp.selectedBuildings().filter(b => !BUILDINGS[b.type]?.neutral);
-          if (selBlds.length === 1) {
-            const b = selBlds[0];
-            const isLastYard = isCommandHub(b) && w.buildingsOf(w.localSide).filter(x => isCommandHub(x)).length <= 1;
-            if (isLastYard) {
-              const now = performance.now();
-              if (inp._yardSellConfirmId !== b.id || now - (inp._yardSellConfirmT || 0) >= 2500) {
-                inp._yardSellConfirmId = b.id;
-                inp._yardSellConfirmT = now;
-                w.messages.push({ side: w.localSide, text: '⚠ 确定变卖最后一座建造厂？2.5s 内再按一次变卖键确认（或按 D 打包为 MCV）', ttl: 95 });
-                inp.sound?.play?.({ type: 'error' });
-                inp.updateCursorState();
-                return;
-              }
-              inp._yardSellConfirmId = null;
-            }
-            w.issueCommand(w.localSide, { type: 'sell', id: b.id });
-            inp.game.selection.delete(b.id);
-          } else if (selBlds.length > 1) {
-            const bulk = selBlds.filter(b => !isCommandHub(b));
-            if (bulk.length) {
-              w.issueCommand(w.localSide, { type: 'sell', ids: bulk.map(b => b.id) });
-              for (const b of bulk) inp.game.selection.delete(b.id);
-            } else {
-              const b = selBlds[0];
-              w.issueCommand(w.localSide, { type: 'sell', id: b.id });
-              inp.game.selection.delete(b.id);
-            }
-          } else if (ids.length) { w.issueCommand(w.localSide, { type: 'scatter', ids }); }
+          if (!selBlds.length) { inp.updateCursorState(); return; }
+          const targets = selBlds.length === 1
+            ? selBlds
+            : (selBlds.filter(b => !isCommandHub(b)).length ? selBlds.filter(b => !isCommandHub(b)) : [selBlds[0]]);
+          const confirmKey = targets.map(b => b.id).sort((a, b) => a - b).join(',');
+          const now = performance.now();
+          const sellKeyLbl = keyLabel(binds, 'sell');
+          if (inp._sellConfirmKey !== confirmKey || now - (inp._sellConfirmT || 0) >= 2500) {
+            inp._sellConfirmKey = confirmKey;
+            inp._sellConfirmT = now;
+            inp._yardSellConfirmId = targets.length === 1 ? targets[0].id : null;
+            inp._yardSellConfirmT = now;
+            const refund = targets.reduce((sum, b) => sum + Math.round((BUILDINGS[b.type]?.cost || 0) * 0.5), 0);
+            const first = targets[0];
+            const isLastYard = targets.length === 1 && isCommandHub(first) && w.buildingsOf(w.localSide).filter(x => isCommandHub(x)).length <= 1;
+            const bName = BUILDINGS[first.type]?.name || first.type;
+            const msg = isLastYard
+              ? `⚠ 确定变卖最后一座建造厂？2.5s 内再按 [${sellKeyLbl}] 确认（或按 D 打包为 MCV）`
+              : targets.length === 1
+                ? `⚠ 确定变卖「${bName}」（+$${refund}）？2.5s 内再按 [${sellKeyLbl}] 确认，防止团战误卖`
+                : `⚠ 确定批量变卖 ${targets.length} 座建筑（+$${refund}）？2.5s 内再按 [${sellKeyLbl}] 确认`;
+            w.messages.push({ side: w.localSide, text: msg, ttl: 95 });
+            inp.sound?.play?.({ type: 'error' });
+            inp.updateCursorState();
+            return;
+          }
+          inp._sellConfirmKey = null;
+          inp._yardSellConfirmId = null;
+          if (targets.length === 1) {
+            w.issueCommand(w.localSide, { type: 'sell', id: targets[0].id });
+            inp.game.selection.delete(targets[0].id);
+          } else {
+            w.issueCommand(w.localSide, { type: 'sell', ids: targets.map(b => b.id) });
+            for (const b of targets) inp.game.selection.delete(b.id);
+          }
           inp.updateCursorState();
           return;
         }

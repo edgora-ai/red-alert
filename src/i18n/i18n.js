@@ -260,9 +260,9 @@ export const I18N = {
     onboardSkip: '跳过',
     onboardDone: '完成特训 · 领取 $300',
     onboardSteps: {
-      select_move: ['① 框选并调动部队', '在地图上左键框选或点选己方战斗单位，右键地面下达移动或攻击指令。', '快捷键：A 攻击移动 · Alt+R 残血回修 · ` 键 0.25× 慢动作'],
+      select_move: ['① 移屏、框选与调兵', '用方向键 / 鼠标中键拖动 / 屏幕边缘移动视角；左键框选部队，右键地面移动或攻击敌军。', '提示：按 A 攻击移动 · 滚轮缩放视角 · 空格跳转最新警报'],
       produce_build: ['② 建造设施与扩军', '点击右侧建造栏建造电厂/兵营或生产坦克，建筑就绪后点空地或按 L 部署。', '快捷键：B/N/C/K 切建造页 · Shift ×5 · 顶栏「⚙ 副官」自动补电补矿'],
-      cast_skill: ['③ 释放指挥官技能', '点击底部技能槽或按 F2 / Z / W 释放一次卫星扫描、空降或指挥机技能。', '技能冷却免费循环，团战前先手收益极高'],
+      cast_skill: ['③ 释放指挥官技能', '点击底部技能槽或按 F2 / Z / W 释放一次卫星扫描、空降或英雄大招。', '技能冷却免费循环，团战前先手收益极高'],
       surge_finish: ['④ 击杀连破与战术狂热', '击毁敌军触发连杀悬赏并充能「战术狂热」，满格后按 T 激活全军 10 秒超频爆发！', '特训完成奖励：+$300 战区启动经费'],
     },
     restartBtn: '再来一局',
@@ -530,9 +530,9 @@ export const I18N = {
     onboardSkip: 'SKIP',
     onboardDone: 'COMPLETE DRILL · +$300',
     onboardSteps: {
-      select_move: ['① Select & Move Units', 'Drag-select or click your units on the field, then right-click to move or attack.', 'Hotkeys: [A] Attack-Move · [Alt+R] Retreat · [`] 0.25× Slow-Mo'],
+      select_move: ['① Pan, Select & Command', 'Pan camera with Arrow keys / Middle-drag / Screen edges; drag-select units & right-click to move or attack.', 'Tips: [A] Attack-Move · Scroll to zoom · [Space] jump to alert'],
       produce_build: ['② Construct & Expand', 'Use the right build panel to construct buildings or tanks; click ground or press [L] to place.', 'Hotkeys: [B/N/C/K] Tabs · Shift ×5 · Top [⚙ AUTO] Logistics'],
-      cast_skill: ['③ Cast Tactical Powers', 'Trigger a Commander Power or Hero ability via the bottom dock or [F2 / Z / W].', 'Free cooldown abilities swing early skirmishes'],
+      cast_skill: ['③ Cast Tactical Powers', 'Trigger a Commander Power or Hero Ultimate via the bottom dock or [F2 / Z / W].', 'Free cooldown abilities swing early skirmishes'],
       surge_finish: ['④ Kill Streaks & Surge', 'Destroy enemies for combo bounties and charge Tactical Surge — press [T] at 100%!', 'Completion Bonus: +$300 War Funds'],
     },
     restartBtn: 'REMATCH',
@@ -656,8 +656,8 @@ export function refreshHelpManual(lang = currentLang, keys = {}, doc = typeof do
   const manual = RED_ALERT_MANUAL[norm] || RED_ALERT_MANUAL.zh;
   const closeLabel = norm === 'en' ? 'Close [Esc / F1]' : '关闭 [Esc / F1]';
   const riftSec = norm === 'en'
-    ? `<div id="riftHelp" class="help-sec" hidden><h4>Star-Core Rift Mode</h4><ul><li><kbd>Q</kbd> Blink · <kbd>W</kbd> Energy Field · <kbd>R</kbd> Star Nova</li></ul></div>`
-    : `<div id="riftHelp" class="help-sec" hidden><h4>星核争夺模式</h4><ul><li><kbd>Q</kbd> 相位折跃 · <kbd>W</kbd> 护盾力场 · <kbd>R</kbd> 星穹裂变</li></ul></div>`;
+    ? `<div id="riftHelp" class="help-sec" hidden><h4>Star-Core Rift Mode</h4><ul><li><kbd>Z</kbd> Blink / Recall · <kbd>W</kbd> Energy Field · <kbd>Tab</kbd> Star Nova · <kbd>U</kbd> Rally All · <kbd>J</kbd> Focus Falcon</li></ul></div>`
+    : `<div id="riftHelp" class="help-sec" hidden><h4>星核争夺模式</h4><ul><li><kbd>Z</kbd> 相位折跃/回溯 · <kbd>W</kbd> 护盾力场 · <kbd>Tab</kbd> 星穹裂变 · <kbd>U</kbd> 全军集结 · <kbd>J</kbd> 选中白隼</li></ul></div>`;
   card.innerHTML = `${renderStructuredManualHtml(manual)}${riftSec}<div class="help-foot"><button id="closeHelp" type="button">${closeLabel}</button></div>`;
   bindManualTabs(card);
   const closeBtn = doc.getElementById('closeHelp');

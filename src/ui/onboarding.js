@@ -8,9 +8,9 @@ const ONBOARD_KEY = 'fw-onboard-v1';
 export const ONBOARD_STEPS = [
   {
     id: 'select_move',
-    title: '① 框选并调动部队',
-    desc: '在地图上左键框选或点选己方战斗单位，右键地面下达移动或攻击指令。',
-    hint: '快捷键：A 攻击移动 · Alt+R 残血回修 · ` 键 0.25× 慢动作',
+    title: '① 移屏、框选与调兵',
+    desc: '用方向键 / 鼠标中键拖动 / 屏幕边缘移动视角；左键框选部队，右键地面移动或攻击敌军。',
+    hint: '进阶提示：按 A 攻击移动 · 滚轮缩放视角 · 空格跳转最新交战点',
     target: null,
   },
   {
@@ -71,7 +71,9 @@ export class OnboardingCoach {
     if (this.skipBtn) this.skipBtn.onclick = () => this.dismiss();
     if (this.doneBtn) this.doneBtn.onclick = () => this.complete();
 
-    if (enabled && !world?.observing && !world?.replaying && (force || (!world?.campaignState && !isOnboardingDone(this.storage)))) {
+    // P0-C: 3 分钟新兵序章《破晓突围》是默认推荐入口，首次进入必须开启互动引导（I–V 幕保持纯净剧情）
+    const allowAuto = !world?.campaignState || world.campaignState.missionId === 'first_contact';
+    if (enabled && !world?.observing && !world?.replaying && (force || (allowAuto && !isOnboardingDone(this.storage)))) {
       this.start();
     } else {
       this.hide();
@@ -135,6 +137,7 @@ export class OnboardingCoach {
     const d = dict();
     const loc = d.onboardSteps?.[step.id];
     const isRift = !!this.world?.rift;
+    const isPrologue = this.world?.campaignState?.missionId === 'first_contact';
     const isEnLang = isEn();
     this.clearHighlight();
     if (this.card) this.card.hidden = false;
@@ -142,6 +145,15 @@ export class OnboardingCoach {
     if (this.titleEl) this.titleEl.textContent = loc ? loc[0] : step.title;
     let descTxt = loc ? loc[1] : step.desc;
     let hintTxt = loc ? loc[2] : step.hint;
+    if (isPrologue && step.id === 'produce_build') {
+      hintTxt = isEnLang
+        ? 'Tip: Flamers clear enemy bunkers · Engineers repair/hijack EMP or <35% HP vehicles · [L] auto-places ready buildings'
+        : '实战技巧：喷火兵专清地堡 · 工程师右键瘫痪/残血敌坦可直接劫持 · 就绪建筑按 L 一键部署';
+    } else if (isPrologue && step.id === 'cast_skill') {
+      descTxt = isEnLang
+        ? 'Select your Vanguard hero and press [W] for Prism Nova, or press [F2] / click bottom powers to swing the fight!'
+        : '选中光棱指挥官按 [W] 释放「光棱新星」，或按 [F2] / 点击底部技能栏释放卫星扫描与支援技能！';
+    }
     if (isRift && step.id === 'produce_build') {
       hintTxt = isEnLang
         ? 'Keys: B/N/C/K Build Tabs · Shift ×5 Queue · [L] Auto-deploy ready building'

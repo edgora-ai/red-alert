@@ -542,8 +542,9 @@ export class UI {
   updateAimBanner() { return panels.updateAimBanner(this); }
   layoutHudStacks() {
     if (typeof document === 'undefined') return;
-    layoutTopLeftHud(document);
+    // P0-C: 必须先排顶中队列（casterBar / dramaBanner / bossBar / alertBanner），再排左上队列，杜绝 #evaComms 与 #dramaBanner 同帧叠字
     layoutTopCenterHud(document);
+    layoutTopLeftHud(document);
   }
 
   update() {

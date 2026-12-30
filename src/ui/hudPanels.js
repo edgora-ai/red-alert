@@ -331,7 +331,7 @@ export function updateSelInfo(ui) {
     if (e.type === 'flamer') html += `<br><span style="color:#ff944d">🔥 ${en ? 'Bunker Buster: Flame stream clears 2 enemy garrison troops per hit' : '清楼克星：喷射火焰无视掩体，每次直接清除 2 名敌方驻军'}</span>`;
     if (e.type === 'engineer') {
       const dk = keyLabel(binds, 'deploy');
-      html += `<br><span style="color:#6df2ff">🔧 ${en ? `Field Repair: Right-click wounded vehicle (+24 HP/s free) or building (+35% patch) · Press ${dk} to lay 3 Stealth Mines ($200)` : `战地焊修：右键受损载具免费焊修（+24 HP/s）或建筑 +35% 紧急抢修 · 按 ${dk} 布设 3 枚潜伏反装甲雷场（$200）`}</span>`;
+      html += `<br><span style="color:#6df2ff">🔧 ${en ? `Hijack / Capture / Weld: Right-click EMP-stunned or <35% HP enemy vehicles/harvesters to HIJACK! Weld allies (+24 HP/s free) or [D] lay 3 Stealth Mines ($200)` : `破门劫车 / 占领 / 焊修：右键瘫痪或残血(<35%)敌方载具/矿车瞬间策反劫持！右键友军免费焊修（+24 HP/s）· 按 ${dk} 布雷场（$200）`}</span>`;
     }
     if (e.kind === 'building' && BUILDINGS[e.type].produces) {
       if ((e.type === 'barracks' || e.type === 'factory') && e.side === ui.world.localSide) {
