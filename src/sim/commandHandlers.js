@@ -80,6 +80,8 @@ export function createRedAlertCommands() {
     field: (w, side, cmd) => castRiftSkill(w, side, cmd),
     nova: (w, side, cmd) => castRiftSkill(w, side, cmd),
     nextWave: (w, side) => (side === w.humanSide && w._survival ? w._survival.callNextWaveEarly() : false),
+    rerollChoice: (w, side) => (side === w.humanSide && w._survival ? w._survival.rerollPendingPerks() : false),
+    survivalExtract: (w, side) => (side === w.humanSide && w._survival ? w._survival.extractVictory() : false),
 
     // Assistant & Onboarding
     setAutoMacro: (w, side, cmd) => {

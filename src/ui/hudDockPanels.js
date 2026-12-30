@@ -4,6 +4,7 @@
 import { UNITS, BUILDINGS, WEAPONS, UNIT_SKILLS, HERO_SKILLS, TICK_RATE } from '../config.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
 import { getDoctrineProtocol } from '../sim/doctrines.js';
+import { SURVIVAL_SETS, computeSurvivalSets } from '../sim/survival.js';
 import { isEn, locHeroSkill, locItemName, locPower, locSurvivalPerk, locText } from '../i18n/i18n.js';
 import { canUseSmoke } from '../sim/teamplay.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../input/keybinds.js';
@@ -364,19 +365,41 @@ export function updateDock(ui) {
   if (tp && rw) {
     const pending = !w.winner && !w.observing && !w.replaying ? rw.pendingChoice : null;
     tp.hidden = !pending;
-    const key = pending ? `${en ? 'e' : 'z'}:${pending.title}:${pending.options.map(o => o.id).join(',')}` : '';
+    const isSurvivalChoice = !!(pending && pending.options?.every(o => String(o.id || '').startsWith('perk_')));
+    const rerolls = isSurvivalChoice ? (w.survivalState?.rerollsLeft ?? pending?.rerollsLeft ?? 0) : 0;
+    const key = pending ? `${en ? 'e' : 'z'}:${pending.title}:${rerolls}:${pending.options.map(o => o.id).join(',')}` : '';
     if (key !== ui.lastChoiceKey) {
       ui.lastChoiceKey = key;
       if (pending) {
-        tp.innerHTML = `<div class="tp-head"><b>${locText(pending.title)}</b><small>${locText(pending.subtitle)}</small></div><div class="tp-cards">`
+        const setCounts = isSurvivalChoice
+          ? Object.fromEntries(computeSurvivalSets(w.survivalState?.perks || []).map(s => [s.id, s.count]))
+          : {};
+        const rerollHtml = isSurvivalChoice
+          ? `<button type="button" class="tp-reroll" id="tpRerollBtn"${rerolls <= 0 ? ' disabled' : ''}>🎲 ${en ? `Reroll (${rerolls})` : `刷新词条 (${rerolls})`}</button>`
+          : '';
+        tp.innerHTML = `<div class="tp-head"><div class="tp-head-txt"><b>${locText(pending.title)}</b><small>${locText(pending.subtitle)}</small></div>${rerollHtml}</div><div class="tp-cards">`
           + pending.options.map((rawOpt, idx) => {
             const opt = locSurvivalPerk(rawOpt);
-            return `<button type="button" class="tp-card tone-${opt.tone || 'cyan'}${opt.core ? ' is-core' : ''}" data-choice="${opt.id}"><kbd>F${idx + 5}</kbd><span>${opt.tag}</span><strong>${opt.name}</strong><p>${opt.desc}</p></button>`;
+            const setDef = rawOpt.build && SURVIVAL_SETS[rawOpt.build] ? SURVIVAL_SETS[rawOpt.build] : null;
+            const nextN = setDef ? (setCounts[setDef.id] || 0) + 1 : 0;
+            const setHint = setDef
+              ? `<em class="tp-set-chip${nextN === 2 || nextN === 4 ? ' will-trigger' : ''}">${setDef.icon} ${en ? setDef.nameEn : setDef.nameZh} ${nextN}/4${nextN === 2 || nextN === 4 ? ' ★' : ''}</em>`
+              : '';
+            return `<button type="button" class="tp-card tone-${opt.tone || 'cyan'}${opt.core ? ' is-core' : ''}" data-choice="${opt.id}"><kbd>F${idx + 5}</kbd><span>${opt.tag}</span><strong>${opt.name}</strong><p>${opt.desc}</p>${setHint}</button>`;
           }).join('') + '</div>';
         for (const btn of tp.querySelectorAll('.tp-card[data-choice]')) {
           btn.onclick = () => {
             ui.game.userPlay = true;
             ui.world.issueCommand(ui.world.localSide, { type: 'pickChoice', id: btn.dataset.choice });
+            ui.updateDock();
+          };
+        }
+        const rrBtn = tp.querySelector('#tpRerollBtn');
+        if (rrBtn) {
+          rrBtn.onclick = () => {
+            ui.game.userPlay = true;
+            ui.world.issueCommand(ui.world.localSide, { type: 'rerollChoice' });
+            ui.sound?.play?.({ type: 'select' });
             ui.updateDock();
           };
         }

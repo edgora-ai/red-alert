@@ -2,10 +2,14 @@
 
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../sim/campaign.js';
 import { summarizeCampaignDossier } from '../sim/campaignCarry.js';
-import { getDailyChallenge } from '../sim/daily.js';
-import { TALENT_BRANCHES, COMMANDER_TALENTS, talentUpgradeCost, totalSpentMerit } from '../sim/talents.js';
+import { getDailyChallenge, evaluateDailyParMedal } from '../sim/daily.js';
+import {
+  TALENT_BRANCHES, COMMANDER_TALENTS, COMMANDER_KEYSTONES, MERIT_UNLOCKS,
+  talentUpgradeCost, totalSpentMerit,
+} from '../sim/talents.js';
 import {
   loadCareer, CAREER_MEDALS, upgradeTalent, resetTalents,
+  unlockOrEquipKeystone, purchaseMeritUnlock,
   loadCampaignProfile, resetCampaignProfile,
   exportCommanderProfile, importCommanderProfile,
 } from './progression.js';
@@ -109,13 +113,20 @@ export function createCareerController(app) {
     const mulEl = document.getElementById('dailyMul');
     const goEl = document.getElementById('dailyGo');
     const mapName = d.maps[daily.map] || daily.map;
-    const bestText = best
-      ? (en ? ` · BEST W${best.wave} (${best.score.toLocaleString()})` : ` · 今日最佳 ${best.wave} 波 / ${best.score.toLocaleString()} 分`)
+    const bestPar = best ? evaluateDailyParMedal(best.score, daily.scoreMul).achieved : null;
+    const streakStr = (c.dailyStreak || 0) > 0
+      ? (en ? ` · 🔥 ${c.dailyStreak}d Streak` : ` · 🔥 连续 ${c.dailyStreak} 天`)
       : '';
-    if (titleEl) titleEl.textContent = `${d.dailyBadge} · ${daily.dateKey}${bestText}`;
+    const bestText = best
+      ? (en
+        ? ` · ${bestPar ? `${bestPar.icon} ` : ''}BEST W${best.wave} (${best.score.toLocaleString()})`
+        : ` · ${bestPar ? `${bestPar.icon} ` : ''}今日最佳 ${best.wave} 波 / ${best.score.toLocaleString()} 分`)
+      : '';
+    if (titleEl) titleEl.textContent = `${d.dailyBadge} · ${daily.dateKey}${streakStr}${bestText}`;
     if (mutEl) {
       const mutStr = daily.mutators.map(m => `${m.badge} ${en ? m.enName : m.name}`).join('  +  ');
-      mutEl.textContent = `${mapName} · ${en ? daily.envEnName : daily.envName} · ${mutStr}`;
+      const parStr = (daily.parMedals || []).map(p => `${p.icon}${(p.target / 1000).toFixed(1)}k`).join(' ');
+      mutEl.textContent = `${mapName} · ${en ? daily.envEnName : daily.envName} · ${mutStr}${parStr ? ` · ${parStr}` : ''}`;
     }
     if (mulEl) mulEl.textContent = `×${daily.scoreMul}`;
     if (goEl) goEl.textContent = d.dailyLaunch;
@@ -148,7 +159,7 @@ export function createCareerController(app) {
     }
     const talEl = document.getElementById('careerTalents');
     if (talEl) {
-      talEl.innerHTML = TALENT_BRANCHES.map(branch => {
+      const branchesHtml = TALENT_BRANCHES.map(branch => {
         const nodes = COMMANDER_TALENTS.filter(t => t.branch === branch.id);
         const pts = nodes.reduce((s, t) => s + (c.talents[t.id] || 0), 0);
         const maxPts = nodes.reduce((s, t) => s + t.maxLevel, 0);
@@ -172,9 +183,60 @@ export function createCareerController(app) {
           }).join('') +
           `</div>`;
       }).join('');
+
+      const ownedKs = new Set(c.unlockedKeystones || []);
+      const keystonesHtml = `<div class="ct-keystones"><div class="ct-sub-head">${en ? '⚖ MUTUALLY-EXCLUSIVE KEYSTONES (Pick 1 Active · Real Trade-off)' : '⚖ 互斥统帅基石（同时仅激活 1 项 · 真实收益与代价取舍）'}</div><div class="ct-ks-grid">` +
+        COMMANDER_KEYSTONES.map(k => {
+          const unlocked = ownedKs.has(k.id);
+          const active = c.activeKeystone === k.id;
+          const canBuy = unlocked || (c.merit || 0) >= k.cost;
+          const badge = active ? (en ? 'ACTIVE ✓' : '已装配 ✓')
+            : unlocked ? (en ? 'EQUIP' : '点击装配')
+            : `⚡ ${k.cost}`;
+          return `<button type="button" class="ct-ks-card tone-${k.tone}${active ? ' active' : ''}${unlocked ? ' unlocked' : ''}" data-keystone="${k.id}"${!canBuy ? ' disabled' : ''}>` +
+            `<div class="ct-node-top"><span class="ct-node-name">${k.icon} ${en ? k.enName : k.name}</span><span class="ct-cost${active ? ' max' : canBuy ? '' : ' cant'}">${badge}</span></div>` +
+            `<p class="ct-ks-up">+ ${en ? k.enUpside : k.upside}</p>` +
+            `<p class="ct-ks-down">− ${en ? k.enTradeoff : k.tradeoff}</p>` +
+            `</button>`;
+        }).join('') + `</div></div>`;
+
+      const ownedSinks = new Set(c.meritUnlocks || []);
+      const sinksHtml = `<div class="ct-sinks"><div class="ct-sub-head">${en ? '🎖 PRESTIGE MERIT ARMORY (Long-Term Unlocks & Reroll Chips)' : '🎖 军功军械库（长期消耗口 · 重随芯片与统帅荣誉）'}</div><div class="ct-sink-grid">` +
+        MERIT_UNLOCKS.map(u => {
+          const owned = ownedSinks.has(u.id);
+          const canBuy = !owned && (c.merit || 0) >= u.cost;
+          return `<button type="button" class="ct-sink-card${owned ? ' owned' : ''}${canBuy ? ' affordable' : ''}" data-sink="${u.id}"${!canBuy ? ' disabled' : ''}>` +
+            `<div class="ct-node-top"><span class="ct-node-name">${u.icon} ${en ? u.enName : u.name}</span><span class="ct-cost${owned ? ' max' : canBuy ? '' : ' cant'}">${owned ? (en ? 'OWNED ✓' : '已拥有 ✓') : `⚡ ${u.cost}`}</span></div>` +
+            `<p class="ct-node-desc">${en ? u.enDesc : u.desc}</p>` +
+            `</button>`;
+        }).join('') + `</div></div>`;
+
+      talEl.innerHTML = branchesHtml + keystonesHtml + sinksHtml;
       for (const btn of talEl.querySelectorAll('.ct-node[data-talent]')) {
         btn.onclick = () => {
           const res = upgradeTalent(btn.dataset.talent);
+          if (res.ok) {
+            app.sound?.unlock?.();
+            app.sound?.play?.({ type: 'techDone', silentVoice: true });
+            renderCareerDialog();
+            syncCareerBadge();
+          }
+        };
+      }
+      for (const btn of talEl.querySelectorAll('.ct-ks-card[data-keystone]')) {
+        btn.onclick = () => {
+          const res = unlockOrEquipKeystone(btn.dataset.keystone);
+          if (res.ok) {
+            app.sound?.unlock?.();
+            app.sound?.play?.({ type: res.unlocked ? 'techDone' : 'select', silentVoice: true });
+            renderCareerDialog();
+            syncCareerBadge();
+          }
+        };
+      }
+      for (const btn of talEl.querySelectorAll('.ct-sink-card[data-sink]')) {
+        btn.onclick = () => {
+          const res = purchaseMeritUnlock(btn.dataset.sink);
           if (res.ok) {
             app.sound?.unlock?.();
             app.sound?.play?.({ type: 'techDone', silentVoice: true });
@@ -207,14 +269,19 @@ export function createCareerController(app) {
       gridEl.innerHTML = CAREER_MEDALS.map(m => {
         const on = c.medals.includes(m.id);
         const loc = d.medals[m.id];
-        return `<div class="cm-card${on ? ' unlocked' : ''}"><div class="cm-icon">${on ? m.icon : '🔒'}</div><div class="cm-body"><b>${loc ? loc[0] : m.name}</b><small>${loc ? loc[1] : m.desc}</small></div></div>`;
+        const rew = m.reward ? `<em class="cm-reward">${on ? '✓ ' : ''}+${m.reward}⚡</em>` : '';
+        return `<div class="cm-card${on ? ' unlocked' : ''}"><div class="cm-icon">${on ? m.icon : '🔒'}</div><div class="cm-body"><b>${loc ? loc[0] : m.name} ${rew}</b><small>${loc ? loc[1] : m.desc}</small></div></div>`;
       }).join('');
     }
   }
 
   function syncCareerBadge() {
     const c = loadCareer();
-    if (careerBadge) careerBadge.textContent = dict().careerLabel(c.medals.length, CAREER_MEDALS.length, c.wins, c.merit);
+    if (careerBadge) {
+      const gilded = (c.meritUnlocks || []).includes('sink_ace_skin');
+      careerBadge.classList.toggle('is-gilded', gilded);
+      careerBadge.textContent = (gilded ? '✨ ' : '') + dict().careerLabel(c.medals.length, CAREER_MEDALS.length, c.wins, c.merit);
+    }
     syncPrologueSpotlight();
   }
 

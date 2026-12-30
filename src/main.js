@@ -419,8 +419,12 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
     if (chosenFaction === 'enemy') { seats[0].faction = 'enemy'; seats[1].faction = 'player'; }
   }
   const limitVal = (mission || mode.survival) ? 0 : lobby.limit;
-  const careerTalents = dailyChallenge ? null : loadCareer().talents;
+  const careerSnap = dailyChallenge ? null : loadCareer();
+  const careerTalents = careerSnap?.talents || null;
   const appliedTalents = careerTalents && totalTalentPoints(careerTalents) > 0 ? careerTalents : null;
+  const talentMeta = careerSnap && (careerSnap.activeKeystone || careerSnap.meritUnlocks?.length)
+    ? { keystone: careerSnap.activeKeystone, unlocks: careerSnap.meritUnlocks }
+    : null;
   const campaignProfile = (mission && !dailyChallenge && !isHeadless && !isDemo) ? loadCampaignProfile() : null;
   const activeDoc = (!dailyChallenge && !mode.campaign && (!isHeadless || !!params.get('doctrine')) && !isDemo)
     ? app.lobbyShell.getSelectedDoctrine()
@@ -430,6 +434,7 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
     seed, map: mapKey, mode, fund, graceMul, seats, limit: limitVal, mission: mission?.id,
     dailyChallenge: dailyChallenge || null,
     talents: appliedTalents,
+    talentMeta,
     campaignProfile,
     doctrine: activeDoc,
     mutators: selectedMutators,
@@ -439,6 +444,7 @@ function startGame(restored = null, { dailyChallenge = null } = {}) {
       seed, map: mapKey, modeKey, fund, graceMul, limit: limitVal, mission: mission?.id,
       dailyChallenge: dailyChallenge || null,
       talents: appliedTalents,
+      talentMeta,
       campaignProfile,
       doctrine: activeDoc,
       mutators: selectedMutators,
@@ -546,6 +552,8 @@ window.__restartGame = () => {
     startGame(null, { dailyChallenge: app.activeDailyChallenge });
   } catch (e) { showFatal(e.message); console.error(e); }
 };
+app.showDeployment = showDeployment;
+app.clearLanPending = () => { pendingLanTurns.length = 0; };
 
 // 装配五大 L4 应用壳层控制器（单向无环依赖）
 app.saves = createSaveController(app);

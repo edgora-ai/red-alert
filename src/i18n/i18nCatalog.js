@@ -1005,6 +1005,22 @@ export function translateZhToEn(text) {
   if (mSellMany) {
     return `⚠ Confirm selling ${mSellMany[1]} structures (+$${mSellMany[2]})? Press [${mSellMany[3]}] again within 2.5s`;
   }
+  const mExtract = text.match(/^(?:无尽生存 · )?第 (\d+) 波凯旋撤离$/);
+  if (mExtract) return `Wave ${mExtract[1]} Extraction Victory`;
+  const mCatchup = text.match(/^✦ 反击模组空投解锁（阶段 (\d+)）：在下方三选一强化白隼扳回局势！$/);
+  if (mCatchup) return `✦ Comeback Module Unlocked (Tier ${mCatchup[1]}): Pick 1 of 3 Falcon upgrades below to turn the tide!`;
+  if (text === '挑选质变流派核心或战术强化，构筑 2/4 件套流派进化！') {
+    return 'Pick a core build card or tactical boost to trigger 2/4-piece Archetype Evolutions!';
+  }
+  if (text === 'Boss 击破！额外获 +1 次词条刷新，挑选流派词条凑齐 2/4 件套！') {
+    return 'Boss defeated! +1 free Perk Reroll awarded — build toward 2/4-piece Archetype sets!';
+  }
+  if (text === '基地全员建制完整撤离，本次防线战功已全额计入档案！') {
+    return 'Command garrison extracted cleanly with full survival merit banked!';
+  }
+  if (text === '现可随时点击顶部「🏆 凯旋撤离」以胜利结算，或继续冲击无尽超频！') {
+    return 'Click "🏆 Extract Win" anytime to bank a Victory, or push Endless Overdrive!';
+  }
   if (text === '敌军主基地摧毁') return 'Enemy HQ Destroyed';
   const mRetOre = text.match(/^🚛 (\d+) 辆矿车立即返厂卸矿（\+\$(\d+)）$/);
   if (mRetOre) return `🚛 ${mRetOre[1]} Harvester(s) returning to deposit ore (+$${mRetOre[2]})`;

@@ -5,6 +5,7 @@ import { BUILDINGS, T, TICK_RATE, UNITS } from '../config.js';
 import { nearestOpen } from './pathfind.js';
 import { addSurge, offerTacticalChoice, registerChoiceHandler } from './rewards.js';
 import { hasDailyMutator } from './daily.js';
+import { applyDamage } from './combat.js';
 
 export const SURVIVAL_PERKS = [
   // 8 项经典战术强化（可叠层 / 爆发救急）
@@ -31,6 +32,123 @@ export const SURVIVAL_PERKS = [
 ];
 
 export const SURVIVAL_PERK_MAP = Object.fromEntries(SURVIVAL_PERKS.map(p => [p.id, p]));
+
+// P1 无尽生存 4 大流派 2件套 / 4件套真实进化协同（盘活原先死代码的 build 标签）
+export const SURVIVAL_SETS = {
+  pyro: {
+    id: 'pyro', icon: '🔥', tone: 'amber',
+    nameZh: '焦土爆破', nameEn: 'Scorched Pyro',
+    t2Zh: '重炮/导弹/火焰 +15% · 燃烧与弹片范围 +25%',
+    t2En: 'Heavy/Missile/Flame +15% · Napalm & Shrapnel radius +25%',
+    t4Zh: '炼狱超新星：每 3 杀引爆烈焰火海 + 全军 +8% 吸血',
+    t4En: 'Inferno Nova: Incendiary pool every 3 kills + 8% army leech',
+  },
+  chain: {
+    id: 'chain', icon: '⚡', tone: 'cyan',
+    nameZh: '连锁光棱', nameEn: 'Prism Chain',
+    t2Zh: '能量链式折射 +1 · 防御建筑耐久 +15% 并急救',
+    t2En: '+1 Energy chain bounce · Defenses +15% max HP & repaired',
+    t4Zh: '电容奇点：防御塔火力 +20% · 能量攻击叠加熔甲破防',
+    t4En: 'Capacitor Singularity: Turrets +20% fire · Energy applies Armor Shred',
+  },
+  swarm: {
+    id: 'swarm', icon: '🐝', tone: 'cyan',
+    nameZh: '机械蜂群', nameEn: 'Mech Swarm',
+    t2Zh: '全军机动 +12% · 无人机孵化阈值 3 杀→2 杀',
+    t2En: 'Army speed +12% · Drone hatch threshold 3 -> 2 kills',
+    t4Zh: '蜂巢主宰：每波额外空降老兵战车 + 无人机耐久 +35%',
+    t4En: 'Hive Overmind: +1 Veteran drop per wave · Drones +35% HP',
+  },
+  orbital: {
+    id: 'orbital', icon: '🛰', tone: 'gold',
+    nameZh: '轨道终局', nameEn: 'Orbital Endgame',
+    t2Zh: '技能与超武冷却 -20% · 全军击杀额外 +$15 赏金',
+    t2En: 'Powers & Superweapon CD -20% · +$15 bonus kill bounty',
+    t4Zh: '天基制霸：每清一波追加 +$600 轨道分红与 +20% 狂热充能',
+    t4En: 'Skyfire Supremacy: +$600 orbital dividend & +20% Surge every wave',
+  },
+};
+
+export const SURVIVAL_MILESTONES = [5, 10, 15];
+
+export function computeSurvivalSets(perks = []) {
+  const counts = { pyro: 0, chain: 0, swarm: 0, orbital: 0 };
+  for (const id of perks) {
+    const b = SURVIVAL_PERK_MAP[id]?.build;
+    if (b && counts[b] !== undefined) counts[b]++;
+  }
+  return Object.keys(SURVIVAL_SETS).map(id => ({
+    id,
+    count: counts[id],
+    tier: counts[id] >= 4 ? 2 : counts[id] >= 2 ? 1 : 0,
+  }));
+}
+
+function syncSurvivalSetBonuses(world, side) {
+  const mods = ensureSurvivalMods(world);
+  const sets = computeSurvivalSets(world.survivalState?.perks || []);
+  const yard = world.buildingsOf(side)[0];
+  const ax = yard ? yard.x + 2 : 22, ay = yard ? yard.y - 2 : 74;
+  const up = world.upgrades[side];
+
+  for (const s of sets) {
+    const key = `${s.id}Set`;
+    const prev = mods[key] || 0;
+    if (s.tier <= prev) continue;
+    mods[key] = s.tier;
+    const def = SURVIVAL_SETS[s.id];
+    if (s.id === 'chain') {
+      if (prev < 1 && s.tier >= 1) {
+        mods.prismChain += 1;
+        for (const b of world.buildingsOf(side)) {
+          if (b.weapon) {
+            b.maxHp = Math.round(b.maxHp * 1.15);
+            b.hp = Math.min(b.maxHp, b.hp + Math.round(b.maxHp * 0.35));
+          }
+        }
+      }
+      if (prev < 2 && s.tier >= 2) {
+        world.turretDmgMul = world.turretDmgMul || {};
+        world.turretDmgMul[side] = +((world.turretDmgMul[side] || 1) * 1.2).toFixed(3);
+      }
+    } else if (s.id === 'swarm') {
+      if (prev < 1 && s.tier >= 1 && up) {
+        up.speed = +(up.speed * 1.12).toFixed(3);
+      }
+      if (prev < 2 && s.tier >= 2) {
+        for (const u of world.unitsOf(side)) {
+          if (u.type === 'ghost' || u.type === 'reaper') {
+            u.maxHp = Math.round(u.maxHp * 1.35);
+            u.hp = Math.min(u.maxHp, Math.round(u.hp * 1.35));
+          }
+        }
+      }
+    } else if (s.id === 'orbital') {
+      if (prev < 1 && s.tier >= 1) {
+        world.cdMul = world.cdMul || {};
+        world.cdMul[side] = +((world.cdMul[side] ?? 1) * 0.8).toFixed(3);
+        if (world.superCd?.[side] > 0) world.superCd[side] = Math.floor(world.superCd[side] * 0.8);
+      }
+      if (prev < 2 && s.tier >= 2) {
+        world.credits[side] += 600;
+        addSurge(world, 25, ax, ay, side);
+      }
+    }
+    const pieceLabel = s.tier >= 2 ? '4/4 终极共鸣' : '2/4 套装激活';
+    const pieceLabelEn = s.tier >= 2 ? '4/4 SYNERGY MAX' : '2/4 SET ACTIVE';
+    world.fx.push({ type: 'text', text: `${def.icon} ${def.nameZh} ${pieceLabel}!`, color: '#ffe066', x: ax, y: ay - 1.5, ttl: 95, max: 95 });
+    world.events.push({
+      type: 'dramaBanner',
+      level: 'gold',
+      title: `${def.icon} 流派套装进化 · ${def.nameZh} (${pieceLabel})`,
+      titleEn: `${def.icon} ARCHETYPE EVOLUTION · ${def.nameEn} (${pieceLabelEn})`,
+      sub: s.tier >= 2 ? def.t4Zh : def.t2Zh,
+      subEn: s.tier >= 2 ? def.t4En : def.t2En,
+    });
+  }
+  if (world.survivalState) world.survivalState.sets = sets;
+  return sets;
+}
 
 const PREP_FIRST_TICKS = 15 * TICK_RATE;
 const PREP_BETWEEN_TICKS = 14 * TICK_RATE;
@@ -105,6 +223,11 @@ export function ensureSurvivalMods(world) {
       overclockWave: false,
       bountyHunter: false,
       orbitalBarrage: false,
+      pyroSet: 0,
+      chainSet: 0,
+      swarmSet: 0,
+      orbitalSet: 0,
+      pyroKillCounter: 0,
     };
   }
   return world.survivalMods;
@@ -166,24 +289,35 @@ export function onSurvivalKill(world, victim, killer) {
 
   if (victim.side === pSide || victim.kind !== 'unit') return;
 
-  // 1) 殉爆弹片连锁（防止递归无限连锁：仅当非 shrapnel 来源时引爆）
+  // 1) 殉爆弹片连锁（P1：改走 applyDamage 尊重护甲/护盾/铁幕，并受焦土 2 件套范围与威力加成）
   if (mods.shrapnel && !killer?._isShrapnel) {
-    world.fx.push({ type: 'boom', x: victim.x, y: victim.y, r: 1.45, ttl: 14, max: 14 });
+    const shrapnelR = mods.pyroSet >= 1 ? 3.0 : 2.4;
+    const shrapnelDmg = mods.pyroSet >= 1 ? 55 : 45;
+    world.fx.push({ type: 'boom', x: victim.x, y: victim.y, r: shrapnelR * 0.62, ttl: 14, max: 14 });
     const shrapnelSrc = { side: pSide, kind: 'unit', dead: false, id: -2, _isShrapnel: true };
     for (const t of [...world.entities.values()]) {
       if (t.dead || t.id === victim.id || !world.hostile(pSide, t.side)) continue;
-      if (Math.hypot(t.x - victim.x, t.y - victim.y) <= 2.4) {
-        t.hp -= 45;
-        t.flash = 4;
-        if (t.hp <= 0) world.killEntity(t, shrapnelSrc);
+      if (Math.hypot(t.x - victim.x, t.y - victim.y) <= shrapnelR) {
+        applyDamage(world, t, shrapnelDmg, 'shell', shrapnelSrc, { noFlank: true, noCombo: true });
       }
     }
   }
 
-  // 2) 赏金猎人
-  if (mods.bountyHunter) {
+  // P1 焦土 4 件套「炼狱超新星」：每 3 击杀自动引爆烈焰火海
+  if (mods.pyroSet >= 2) {
+    mods.pyroKillCounter = (mods.pyroKillCounter || 0) + 1;
+    if (mods.pyroKillCounter >= 3) {
+      mods.pyroKillCounter = 0;
+      if ((world.fallouts?.length ?? 0) < 12) {
+        world.fallouts.push({ side: pSide, x: victim.x, y: victim.y, r: 2.3, ttl: 110, max: 110, fire: true, dps: 26 });
+      }
+    }
+  }
+
+  // 2) 赏金猎人 + 轨道 2 件套击杀赏金
+  if (mods.bountyHunter || mods.orbitalSet >= 1) {
     const isBossUnit = ['apoc', 'kirov', 'carrier', 'titan'].includes(victim.type);
-    const cash = isBossUnit ? 400 : 45;
+    const cash = (mods.bountyHunter ? (isBossUnit ? 400 : 45) : 0) + (mods.orbitalSet >= 1 ? 15 : 0);
     world.credits[pSide] += cash;
     if (world.rewardsBySide?.[pSide]) world.rewardsBySide[pSide].bountyEarned += cash;
     if (isBossUnit || world.fx.length < 150) {
@@ -203,16 +337,21 @@ export function onSurvivalKill(world, victim, killer) {
     }
   }
 
-  // 4) 残骸蜂群孵化（每 3 击杀空投 1 架作战无人机）
+  // 4) 残骸蜂群孵化（每 3 击杀 / 蜂群 2 件套每 2 击杀空投 1 架作战无人机）
   if (mods.droneHatch) {
+    const hatchNeed = mods.swarmSet >= 1 ? 2 : 3;
     mods.droneKillCounter = (mods.droneKillCounter || 0) + 1;
-    if (mods.droneKillCounter >= 3) {
+    if (mods.droneKillCounter >= hatchNeed) {
       mods.droneKillCounter = 0;
       const droneType = faction === 'enemy' ? 'reaper' : 'ghost';
       const yard = world.buildingsOf(pSide)[0];
       const sx = yard ? yard.x + 3 : victim.x, sy = yard ? yard.y - 3 : victim.y;
       const d = addUnitNear(world, pSide, droneType, sx, sy);
       if (d) {
+        if (mods.swarmSet >= 2) {
+          d.maxHp = Math.round(d.maxHp * 1.35);
+          d.hp = d.maxHp;
+        }
         world.fx.push({ type: 'podLand', x: d.x, y: d.y, r: 1.4, ttl: 16, max: 16 });
       }
     }
@@ -345,6 +484,7 @@ export function applySurvivalPerk(world, side, perkId) {
 
   if (world.survivalState) {
     world.survivalState.perks = [...(world.survivalState.perks || []), perkId];
+    syncSurvivalSetBonuses(world, side);
   }
   return true;
 }
@@ -359,6 +499,8 @@ export class SurvivalDirector {
     this.waveSpawnedCount = 0;
     this.perks = [];
     this.queuedPerkWaves = [];
+    this.rerollsLeft = 2 + (world.metaBonuses?.extraRerolls || 0);
+    this.milestoneReached = 0;
     ensureSurvivalMods(world);
     this.setup();
   }
@@ -405,6 +547,7 @@ export class SurvivalDirector {
     const hostiles = w.unitsOf('enemy').length;
     const scoreMul = w.dailyChallenge?.scoreMul || 1;
     const rawScore = this.wavesCleared * 1000 + (w.stats.player?.kills || 0) * 35 + Math.floor((w.stats.player?.killsValue || 0) / 10);
+    const perks = this.world.survivalState?.perks || this.perks;
     w.survivalState = {
       wave: this.wave,
       wavesCleared: this.wavesCleared,
@@ -415,9 +558,45 @@ export class SurvivalDirector {
       isBoss: this.wave > 0 && this.wave % 3 === 0,
       nextWaveIntel: summarizeSurvivalWave(this.wave + 1),
       score: Math.round(rawScore * scoreMul),
-      perks: this.world.survivalState?.perks || this.perks,
+      perks,
+      sets: computeSurvivalSets(perks),
+      rerollsLeft: this.rerollsLeft,
+      milestoneReached: this.milestoneReached,
+      canExtract: this.wavesCleared >= 5 && !w.winner,
     };
     this.perks = w.survivalState.perks;
+  }
+
+  rerollPendingPerks() {
+    const w = this.world;
+    const pending = w.rewards?.pendingChoice;
+    if (!pending || w.winner || this.rerollsLeft <= 0) return false;
+    const isSurvivalChoice = pending.options?.every(o => String(o.id || '').startsWith('perk_'));
+    if (!isSurvivalChoice) return false;
+    this.rerollsLeft--;
+    const excludeIds = new Set(pending.options.map(o => o.id));
+    const waveNo = pending.waveNo ?? this.wavesCleared;
+    w.rewards.pendingChoice = null;
+    this.offerWavePerks(waveNo, excludeIds);
+    this.syncState();
+    return true;
+  }
+
+  extractVictory() {
+    const w = this.world;
+    if (w.winner || this.wavesCleared < 5) return false;
+    const myTeam = typeof w.teamOf === 'function' ? w.teamOf('player') : 'player';
+    w.winner = myTeam;
+    w.winReason = `第 ${this.wavesCleared} 波凯旋撤离`;
+    w.events.push({
+      type: 'dramaBanner', level: 'gold',
+      title: `🏆 守过第 ${this.wavesCleared} 波 · 凯旋撤离胜利！`,
+      titleEn: `🏆 WAVE ${this.wavesCleared} CLEARED · EXTRACTION VICTORY!`,
+      sub: '基地全员建制完整撤离，本次防线战功已全额计入档案！',
+      subEn: 'Command garrison extracted cleanly with full survival merit!',
+    });
+    this.syncState();
+    return true;
   }
 
   callNextWaveEarly() {
@@ -486,10 +665,13 @@ export class SurvivalDirector {
       w.issueCommand('enemy', { type: 'attackmove', ids, x: pYard.x, y: pYard.y });
     }
 
-    // PR #22 流派触发 1：轨道常备装甲连（每波自动空投 2 台老兵战车）
-    if (mods.autoReinforce) {
+    // PR #22+P1 流派触发 1：轨道常备装甲连 + 蜂群 4 件套额外老兵空降
+    if (mods.autoReinforce || mods.swarmSet >= 2) {
       const isRed = w.sides.player.faction === 'enemy';
-      const pair = isRed ? ['tyrant', 'mlrs'] : ['cheetah', 'prism'];
+      const pair = mods.autoReinforce
+        ? (isRed ? ['tyrant', 'mlrs'] : ['cheetah', 'prism'])
+        : [];
+      if (mods.swarmSet >= 2) pair.push(isRed ? 'reaper' : 'cheetah');
       pair.forEach((t, k) => {
         const u = addUnitNear(w, 'player', t, pYard.x + 5 + k * 2, pYard.y - 5);
         if (u) {
@@ -501,15 +683,20 @@ export class SurvivalDirector {
       w.events.push({ type: 'podLand', x: pYard.x + 5, y: pYard.y - 5 });
     }
 
-    // PR #22 流派触发 2：轨道轰炸协奏（每波刷出时免费呼叫先手超武轰炸敌军先锋）
+    // PR #22+P1 流派触发 2：轨道轰炸协奏（瞄准敌军前沿推进路径 + 4.0s 预警倒计时，告别刷兵点秒杀堵门）
     if (mods.orbitalBarrage && ids.length) {
       const target = w.entities.get(ids[0]);
       if (target) {
         const isNuke = w.sides.player.faction === 'enemy';
         const kind = isNuke ? 'nuke' : 'ion';
-        w.fx.push({ type: isNuke ? 'nukeAim' : 'ionAim', x: target.x, y: target.y, ttl: 45, max: 45, side: 'player' });
-        w.strikes.push({ x: target.x, y: target.y, t: 45, max: 45, side: 'player', kind });
-        w.events.push({ type: 'superLaunch', kind, x: target.x, y: target.y });
+        const dx = pYard.x - target.x, dy = pYard.y - target.y;
+        const d = Math.hypot(dx, dy) || 1;
+        const lead = Math.min(5.5, d * 0.25);
+        const sx = Math.max(4, Math.min(w.w - 4, target.x + (dx / d) * lead));
+        const sy = Math.max(4, Math.min(w.h - 4, target.y + (dy / d) * lead));
+        w.fx.push({ type: isNuke ? 'nukeAim' : 'ionAim', x: sx, y: sy, ttl: 120, max: 120, side: 'player' });
+        w.strikes.push({ x: sx, y: sy, t: 120, max: 120, side: 'player', kind });
+        w.events.push({ type: 'superLaunch', kind, x: sx, y: sy });
       }
     }
 
@@ -546,7 +733,7 @@ export class SurvivalDirector {
     this.syncState();
   }
 
-  offerWavePerks(waveNo) {
+  offerWavePerks(waveNo, excludeIds = null) {
     const w = this.world;
     // V68 防止提前召波叠加清波覆盖尚未挑选的肉鸽强化卡：若有未选卡则自动排队，选完瞬间弹出下一张
     if (w.rewards?.pendingChoice) {
@@ -554,11 +741,13 @@ export class SurvivalDirector {
       return;
     }
     const owned = new Set(w.survivalState?.perks || this.perks || []);
-    const pool = SURVIVAL_PERKS.filter(p => {
+    const basePool = SURVIVAL_PERKS.filter(p => {
       if (p.id === 'perk_super' && w.upgrades.player.owned.has('super')) return false;
       if (p.unique && owned.has(p.id)) return false;
       return true;
     });
+    const freshPool = excludeIds ? basePool.filter(p => !excludeIds.has(p.id)) : basePool;
+    const pool = freshPool.length >= 3 ? freshPool : basePool;
     const cores = pool.filter(p => p.core);
     const basics = pool.filter(p => !p.core);
     const picked = [];
@@ -577,9 +766,13 @@ export class SurvivalDirector {
     offerTacticalChoice(
       w,
       waveNo === 0 ? '✦ 先手空投 · 开局肉鸽流派抉择' : `✦ 第 ${waveNo} 波清场 · 肉鸽强化三选一`,
-      '挑选质变流派核心或战术强化，构筑清屏化学反应！',
+      '挑选质变流派核心或战术强化，构筑 2/4 件套流派进化！',
       picked,
     );
+    if (w.rewards?.pendingChoice) {
+      w.rewards.pendingChoice.waveNo = waveNo;
+      w.rewards.pendingChoice.rerollsLeft = this.rerollsLeft;
+    }
   }
 
   tick() {
@@ -605,15 +798,31 @@ export class SurvivalDirector {
       const breather = hasDailyMutator(w, 'blitz_horde') ? Math.round(PREP_BETWEEN_TICKS * 0.75) : PREP_BETWEEN_TICKS;
       this.nextWaveTick = w.tickCount + breather;
       const bountyMul = hasDailyMutator(w, 'blitz_horde') ? 1.3 : 1;
-      const bounty = Math.round((350 + this.wave * 120) * bountyMul);
+      const orbitalDividend = (w.survivalMods?.orbitalSet >= 2) ? 600 : 0;
+      const bounty = Math.round((350 + this.wave * 120) * bountyMul) + orbitalDividend;
       w.credits.player += bounty;
       if (w.rewards) w.rewards.bountyEarned += bounty;
-      addSurge(w, 30);
-      w.events.push({
-        type: 'dramaBanner', level: 'gold',
-        title: `✦ 第 ${this.wave} 波击退 · 赏金 +$${bounty}`,
-        sub: '肉鸽强化三选一已就绪！挑选质变词条迎接下一波',
-      });
+      addSurge(w, w.survivalMods?.orbitalSet >= 2 ? 50 : 30);
+      // Boss 波清场奖 1 次免费词条刷新机会
+      if (this.wave % 3 === 0) this.rerollsLeft++;
+      if (SURVIVAL_MILESTONES.includes(this.wave)) {
+        this.milestoneReached = this.wave;
+        w.events.push({
+          type: 'dramaBanner', level: 'gold',
+          title: `🏆 里程碑达成 · 守过第 ${this.wave} 波！赏金 +$${bounty}`,
+          titleEn: `🏆 MILESTONE · WAVE ${this.wave} CLEARED! +$${bounty}`,
+          sub: '现可随时点击顶部「🏆 凯旋撤离」以胜利结算，或继续冲击无尽超频！',
+          subEn: 'Click "🏆 Extract Victory" anytime to bank a Win, or push Endless Overdrive!',
+        });
+      } else {
+        w.events.push({
+          type: 'dramaBanner', level: 'gold',
+          title: `✦ 第 ${this.wave} 波击退 · 赏金 +$${bounty}`,
+          sub: this.wave % 3 === 0
+            ? 'Boss 击破！额外获 +1 次词条刷新，挑选流派词条凑齐 2/4 件套！'
+            : '肉鸽强化三选一已就绪！挑选质变词条迎接下一波',
+        });
+      }
       this.offerWavePerks(this.wave);
       this.syncState();
       return;

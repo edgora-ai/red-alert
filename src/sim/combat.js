@@ -605,10 +605,12 @@ export function updateProjectiles(world) {  const list = world.projectiles;
       if (p.groundFire && (w.dtype === 'flame' || w.dtype === 'shell' || w.dtype === 'missile')) {
         igniteForestAround(world, p.tx, p.ty, Math.max(1.8, effSplash));
       }
-      // PR #22 焦土铝热燃烧弹流派：重型炮弹/导弹落地点燃 4.5s 烈焰火海
+      // PR #22+P1 焦土铝热燃烧弹流派：重型炮弹/导弹落地点燃 4.5s 烈焰火海（焦土 2 件套范围 +25%）
       if (p.side === 'player' && world.survivalMods?.napalm && (w.dtype === 'shell' || w.dtype === 'missile') && w.dmg >= 40) {
         if ((world.fallouts?.length ?? 0) < 10) {
-          world.fallouts.push({ side: p.side, x: p.tx, y: p.ty, r: 2.1, ttl: 135, max: 135, fire: true, dps: 28 });
+          const napalmR = world.survivalMods.pyroSet >= 1 ? 2.65 : 2.1;
+          const napalmDps = world.survivalMods.pyroSet >= 1 ? 34 : 28;
+          world.fallouts.push({ side: p.side, x: p.tx, y: p.ty, r: napalmR, ttl: 135, max: 135, fire: true, dps: napalmDps });
         }
       }
       const airAlt = (tracking && unitAirAlt(target)) || (p.alt1 > 0.9 ? p.alt1 : 0);
@@ -733,12 +735,28 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
       }
     }
   }
-  // PR #22 肉鸽高压电磁过载塔（己方防御塔 +35% 伤害且附带 0.8s EMP 瘫痪）
+  // PR #22+P1 肉鸽高压电磁过载塔（防御塔 +35% 伤害 + 0.8s EMP 瘫痪，带抗控递减窗口与 Boss 抗性，杜绝无限晕死 Boss）
   if (src?.kind === 'building' && src.side === 'player' && world.survivalMods?.towerEmp) {
     damage *= 1.35;
-    if (target.kind === 'unit' && !target.dead) {
-      target.stun = Math.max(target.stun || 0, 24);
+    if (target.kind === 'unit' && !target.dead && world.tickCount >= (target._empImmuneUntil || 0)) {
+      const isBoss = !!target.isBoss;
+      target.stun = Math.max(target.stun || 0, isBoss ? 12 : 24);
+      target._empImmuneUntil = world.tickCount + (isBoss ? 180 : 90);
       target._stunAttacker = src;
+    }
+  }
+  // P1 局外钢铁堡垒基石：己方防御塔伤害加成
+  if (src?.kind === 'building' && world.turretDmgMul?.[src.side] > 1) {
+    damage *= world.turretDmgMul[src.side];
+  }
+  // P1 无尽生存 4 流派套装协同（焦土 2 件套重炮/火焰 +15%；连锁 4 件套能量命中破甲）
+  if (src?.side === 'player' && world.survivalMods) {
+    if (world.survivalMods.pyroSet >= 1 && (dtype === 'shell' || dtype === 'flame' || dtype === 'missile')) {
+      damage *= 1.15;
+    }
+    if (world.survivalMods.chainSet >= 2 && dtype === 'energy' && target.kind === 'unit' && !target.dead) {
+      target.shred = Math.min(TACTIC_RULES.shredMaxStacks, (target.shred || 0) + 1);
+      target.shredT = Math.max(target.shredT || 0, TACTIC_RULES.shredDuration);
     }
   }
   // M5 基洛夫与 V88 长剑巡航导弹车建筑克星（对建筑专属破阵倍率）
@@ -875,10 +893,13 @@ export function applyDamage(world, target, raw, dtype, src = null, opts = null) 
     }
   }
   target.hp -= damage;
-  // PR #22 肉鸽战地纳米吸能（造成伤害的 18% 转为己方作战单位耐久，泰坦同步回盾）
-  if (damage > 0 && src?.kind === 'unit' && src.side === 'player' && !src.dead && world.survivalMods?.vampiric) {
-    src.hp = Math.min(src.maxHp, src.hp + damage * 0.18);
-    if (src.maxShield > 0) src.shield = Math.min(src.maxShield, (src.shield || 0) + damage * 0.12);
+  // PR #22+P1 肉鸽战地纳米吸能（18%）+ 焦土 4 件套烈焰回能（+8%）
+  if (damage > 0 && src?.kind === 'unit' && src.side === 'player' && !src.dead && world.survivalMods) {
+    const leech = (world.survivalMods.vampiric ? 0.18 : 0) + (world.survivalMods.pyroSet >= 2 ? 0.08 : 0);
+    if (leech > 0) {
+      src.hp = Math.min(src.maxHp, src.hp + damage * leech);
+      if (src.maxShield > 0) src.shield = Math.min(src.maxShield, (src.shield || 0) + damage * Math.min(0.2, leech * 0.67));
+    }
   }
   target.flash = 4; // 受击闪白（渲染用）
   // PR #12/#13 分材质+分克制打击视觉与听觉反馈（跳弹刮痧 / 混凝土碎石粉尘 / 复合甲偏导 / 克制破甲星爆）

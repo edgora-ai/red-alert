@@ -4,6 +4,32 @@
 
 import { BUILDINGS, T, TICK_RATE, UNITS } from '../config.js';
 import { nearestOpen } from './pathfind.js';
+import { applySkirmishMutators } from './mutators.js';
+
+export const DAILY_PAR_MEDALS = [
+  { id: 'bronze', icon: '🥉', nameZh: '青铜战区章', nameEn: 'Bronze Par', baseScore: 3000, merit: 30 },
+  { id: 'silver', icon: '🥈', nameZh: '白银战区章', nameEn: 'Silver Par', baseScore: 6500, merit: 60 },
+  { id: 'gold',   icon: '🥇', nameZh: '黄金战区章', nameEn: 'Gold Par',   baseScore: 11000, merit: 100 },
+  { id: 'ace',    icon: '👑', nameZh: '王牌传奇章', nameEn: 'Ace Par',    baseScore: 16500, merit: 160 },
+];
+
+export function evaluateDailyParMedal(score, scoreMul = 1) {
+  const s = Math.max(0, Math.floor(Number(score) || 0));
+  const mul = Math.max(1, Number(scoreMul) || 1);
+  const tiers = DAILY_PAR_MEDALS.map(m => ({ ...m, target: Math.round(m.baseScore * mul / 50) * 50 }));
+  let achieved = null;
+  let next = null;
+  for (const t of tiers) {
+    if (s >= t.target) achieved = t;
+    else if (!next) next = t;
+  }
+  return {
+    achieved,
+    next,
+    remaining: next ? Math.max(0, next.target - s) : 0,
+    tiers,
+  };
+}
 
 export const DAILY_MUTATORS = [
   {
@@ -60,6 +86,67 @@ export const DAILY_MUTATORS = [
     enDesc: 'Enemy wave leaders spawn as Lv2 Veterans · Score ×1.35',
     scoreMul: 1.35,
   },
+  // P1: 纳入 6 条高人气战区变异词缀扩大每日轮换池（6 -> 12 条，告别单调循环）
+  {
+    id: 'fast_build',
+    badge: '⚙',
+    name: '极速军工',
+    enName: 'Turbo Build',
+    desc: '基地建造与部队产速 ×1.60，快节奏防守反击',
+    enDesc: 'Structure & unit production speed ×1.60',
+    scoreMul: 1.08,
+    skirmishMutator: 'fast_build',
+  },
+  {
+    id: 'crate_rain',
+    badge: '📦',
+    name: '补给狂潮',
+    enName: 'Crate Rain',
+    desc: '中场战术补给箱 2.5 倍高频空投，抢箱爆兵翻盘',
+    enDesc: '2.5× faster tactical crate drops across the battlefield',
+    scoreMul: 1.12,
+    skirmishMutator: 'crate_rain',
+  },
+  {
+    id: 'hero_brawl',
+    badge: '👑',
+    name: '传奇领军',
+    enName: 'Hero Vanguard',
+    desc: '开局直接部署阵营传奇英雄（光棱指挥官 / 沃尔科夫）迎战敌潮',
+    enDesc: 'Deploy your faction Legendary Hero right at Wave 0',
+    scoreMul: 1.06,
+    skirmishMutator: 'hero_brawl',
+  },
+  {
+    id: 'proto_war',
+    badge: '🛸',
+    name: '原型混编',
+    enName: 'Prototype War',
+    desc: '开局缴获 1 台敌阵营试验旗舰，跨阵营混编死守！',
+    enDesc: 'Start with a captured cross-faction flagship prototype!',
+    scoreMul: 1.08,
+    skirmishMutator: 'proto_war',
+  },
+  {
+    id: 'storm_front',
+    badge: '🌪',
+    name: '天灾前线',
+    enName: 'Storm Front',
+    desc: '每 50 秒交替爆发离子风暴与极地暴风雪，积分 ×1.22',
+    enDesc: 'Alternating Ion Storms & Polar Blizzards every 50s · Score ×1.22',
+    scoreMul: 1.22,
+    skirmishMutator: 'storm_front',
+  },
+  {
+    id: 'ace_mania',
+    badge: '★',
+    name: '王牌狂潮',
+    enName: 'Ace Mania',
+    desc: '出厂直晋 Lv1 老兵且经验 ×2，极速蜕变金色王牌连队！',
+    enDesc: 'Units deploy as Lv1 Veterans with 2× XP gain!',
+    scoreMul: 1.10,
+    skirmishMutator: 'ace_mania',
+  },
 ];
 
 export const DAILY_MUTATOR_MAP = Object.fromEntries(DAILY_MUTATORS.map(m => [m.id, m]));
@@ -100,6 +187,14 @@ export function getDailyChallenge(dateKey = todayDateKey()) {
   if (idx2 >= idx1) idx2++;
   const mutators = [DAILY_MUTATORS[idx1], DAILY_MUTATORS[idx2]];
   const scoreMul = +(mutators[0].scoreMul * mutators[1].scoreMul).toFixed(2);
+  const parMedals = DAILY_PAR_MEDALS.map(m => ({
+    id: m.id,
+    icon: m.icon,
+    nameZh: m.nameZh,
+    nameEn: m.nameEn,
+    target: Math.round(m.baseScore * scoreMul / 50) * 50,
+    merit: m.merit,
+  }));
   return {
     dateKey,
     seed,
@@ -112,6 +207,7 @@ export function getDailyChallenge(dateKey = todayDateKey()) {
     mutators,
     mutatorIds: mutators.map(m => m.id),
     scoreMul,
+    parMedals,
   };
 }
 
@@ -186,6 +282,13 @@ export function applyDailyChallengeToWorld(world, challenge) {
         world.addXp(u, 260);
       }
     }
+  }
+
+  const sharedSkirmish = (challenge.mutators || [])
+    .map(m => DAILY_MUTATOR_MAP[m.id]?.skirmishMutator)
+    .filter(Boolean);
+  if (sharedSkirmish.length) {
+    applySkirmishMutators(world, sharedSkirmish);
   }
 
   if (challenge.weather) world.weather = challenge.weather;

@@ -930,7 +930,7 @@ export function buildDebriefInsightsHtml(world, focusSide, rivalSide, en = isEn(
   return `<div class="dt-insights">${list.map(item => `<div class="dt-insight tone-${item.tone}"><div class="dti-head"><span>${item.icon}</span><strong>${escapeHtml(item.title)}</strong></div><p>${escapeHtml(item.detail)}</p></div>`).join('')}</div>`;
 }
 
-export function resultTable(world, metric = 'army') {
+export function resultTable(world, metric = 'army', { analyticsOpen = false } = {}) {
   const focusSide = world.humanSide || world.seats[0]?.side || 'player';
   const focusSeat = world.sides[focusSide] || world.seats[0];
   const ps = world.stats[focusSide] || { kills: 0, lost: 0, killsValue: 0, mined: 0, built: 0 };
@@ -1038,6 +1038,10 @@ export function resultTable(world, metric = 'army') {
       ${dos.memorial.length ? `<div class="de-memorial"><span>🕯 ${en ? 'CAMPAIGN MEMORIAL' : '跨幕英灵碑'}</span>${dos.memorial.map(m => `<em>${escapeHtml(m.callsign)} · ${m.kills}K (${escapeHtml(m.missionName)})</em>`).join('')}</div>` : ''}
     </div>`;
   }
-  return `${kpis}${tacticsHtml}${epilogueHtml}${chronicleHtml}${chartHtml}${buildOrderHtml}${effHtml}${bars}<table><caption>${reason} · ${clock(world.tickCount)}</caption><thead><tr><th>${en ? 'Seat' : '席位'}</th><th>${en ? 'Team' : '队伍'}</th>${world.rift ? `<th>${en ? 'Pts' : '队分'}</th>` : ''}
-    <th>${en ? 'K / L' : '击毁 / 损失'}</th><th>${en ? 'Value' : '击毁价值'}</th><th>${en ? 'Mined' : '采矿'}</th><th>${en ? 'Built' : '建造'}</th><th>${en ? 'SW' : '超武'}</th><th>${en ? 'Spent' : '军费'}</th><th>${en ? 'Bank' : '余额'}</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
+  const analyticsSummary = en
+    ? '📊 Detailed Match Graphs, Build Order & Full Seat Telemetry (Click to Expand)'
+    : '📊 展开详细战局曲线、建造节奏对比与全席位数据报表';
+  const analyticsHtml = `<details class="debrief-analytics"${analyticsOpen ? ' open' : ''}><summary>${analyticsSummary}</summary><div class="debrief-analytics-body">${chartHtml}${buildOrderHtml}${effHtml}${bars}<table><caption>${reason} · ${clock(world.tickCount)}</caption><thead><tr><th>${en ? 'Seat' : '席位'}</th><th>${en ? 'Team' : '队伍'}</th>${world.rift ? `<th>${en ? 'Pts' : '队分'}</th>` : ''}
+    <th>${en ? 'K / L' : '击毁 / 损失'}</th><th>${en ? 'Value' : '击毁价值'}</th><th>${en ? 'Mined' : '采矿'}</th><th>${en ? 'Built' : '建造'}</th><th>${en ? 'SW' : '超武'}</th><th>${en ? 'Spent' : '军费'}</th><th>${en ? 'Bank' : '余额'}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></details>`;
+  return `${kpis}${tacticsHtml}${epilogueHtml}${chronicleHtml}${analyticsHtml}`;
 }

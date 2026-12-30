@@ -93,6 +93,8 @@ export function serializeMatch(match, camera = null, uiState = null) {
     waveSpawnedCount: match.survival.waveSpawnedCount,
     perks: [...(match.survival.perks || [])],
     queuedPerkWaves: [...(match.survival.queuedPerkWaves || [])],
+    rerollsLeft: match.survival.rerollsLeft ?? 2,
+    milestoneReached: match.survival.milestoneReached ?? 0,
   } : null;
 
   const commanders = (match.commanders || []).map(c => ({
@@ -376,6 +378,8 @@ export function deserializeMatch(snap) {
     match.survival.waveSpawnedCount = snap.survival.waveSpawnedCount || 0;
     match.survival.perks = [...(snap.survival.perks || [])];
     if (Array.isArray(snap.survival.queuedPerkWaves)) match.survival.queuedPerkWaves = [...snap.survival.queuedPerkWaves];
+    if (typeof snap.survival.rerollsLeft === 'number') match.survival.rerollsLeft = snap.survival.rerollsLeft;
+    if (typeof snap.survival.milestoneReached === 'number') match.survival.milestoneReached = snap.survival.milestoneReached;
   }
   w.survivalState = snap.survivalState ? clonePlain(snap.survivalState) : null;
   if (snap.survivalMods) w.survivalMods = clonePlain(snap.survivalMods);

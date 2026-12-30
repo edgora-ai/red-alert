@@ -1,29 +1,35 @@
 // PR #15 + PR #22 持久化生涯进度、指挥官军功天赋树、每日挑战记录与战区勋章系统（纯数据层，无 DOM 依赖）
 
-import { COMMANDER_TALENTS, TALENT_MAP, sanitizeTalents, talentUpgradeCost, totalSpentMerit } from '../sim/talents.js';
+import {
+  COMMANDER_TALENTS, COMMANDER_KEYSTONES, MERIT_UNLOCKS,
+  TALENT_MAP, KEYSTONE_MAP, MERIT_UNLOCK_MAP,
+  sanitizeTalents, talentUpgradeCost, totalSpentMerit,
+} from '../sim/talents.js';
+import { evaluateDailyParMedal } from '../sim/daily.js';
 import { CAMPAIGN_PROFILE_KEY, createEmptyCampaignProfile } from '../sim/campaignCarry.js';
 import { createStorageAdapter } from '../platform/storage.js';
 
 const STORAGE_KEY = 'fw-career-v1';
 const RANK_ORDER = { S: 4, A: 3, B: 2, C: 1 };
+const PAR_ORDER = { bronze: 1, silver: 2, gold: 3, ace: 4 };
 
 export const CAREER_MEDALS = [
-  { id: 'first_win', icon: '★', name: '首战告捷', desc: '赢得任意一场战斗胜利' },
-  { id: 'ace_rank', icon: '✦', name: '百战王牌', desc: '单局内任意单位晋升至 Lv3 精英王牌' },
-  { id: 'combo_king', icon: '🔥', name: '连杀战神', desc: '单局达成 5 连杀「钢铁洪流」' },
-  { id: 'prologue_clear', icon: '⚡', name: '破晓先锋', desc: '通关序章《破晓突围》' },
-  { id: 'act1_clear', icon: '🌉', name: '桥头堡垒', desc: '通关第 I 幕《晨雾桥头》' },
-  { id: 'act2_clear', icon: '☢', name: '核灾终结者', desc: '通关第 II 幕《黑曜石核灾》' },
-  { id: 'campaign_all', icon: '👑', name: '未来统帅', desc: '通关经典三幕战役（第 I–III 幕）' },
-  { id: 'urban_clear', icon: '🏙', name: '废墟清道夫', desc: '通关第 IV 幕《废墟清剿》' },
-  { id: 'arctic_clear', icon: '❄', name: '极地破冰者', desc: '通关第 V 幕《极地决战》' },
-  { id: 'grand_campaign', icon: '🎖', name: '全战区传奇', desc: '通关全部六幕史诗战役（序章 + I–V 幕）' },
-  { id: 's_legend', icon: '🏆', name: 'S 级传奇', desc: '任意战局斩获 S 级统帅评级' },
-  { id: 'survival_5', icon: '🛡', name: '铁壁守望者', desc: '无尽生存模式成功守过第 5 波' },
-  { id: 'prism_architect', icon: '💎', name: '光棱大师', desc: '建造蓝军光棱防御塔并赢下战局' },
-  { id: 'tesla_master', icon: '⚡', name: '磁暴统帅', desc: '指挥红军或磁暴步兵 / 恐怖蜘蛛赢下战局' },
-  { id: 'storm_commander', icon: '🌪', name: '天象主宰', desc: '在雪原要塞或玄武峡谷动态天象战区赢下遭遇战' },
-  { id: 'sandbox_architect', icon: '🧪', name: '规则造物主', desc: '启用至少 1 项自定义变异规则并赢下遭遇战' },
+  { id: 'first_win', icon: '★', name: '首战告捷', desc: '赢得任意一场战斗胜利', reward: 60 },
+  { id: 'ace_rank', icon: '✦', name: '百战王牌', desc: '单局内任意单位晋升至 Lv3 精英王牌', reward: 80 },
+  { id: 'combo_king', icon: '🔥', name: '连杀战神', desc: '单局达成 5 连杀「钢铁洪流」', reward: 90 },
+  { id: 'prologue_clear', icon: '⚡', name: '破晓先锋', desc: '通关序章《破晓突围》', reward: 80 },
+  { id: 'act1_clear', icon: '🌉', name: '桥头堡垒', desc: '通关第 I 幕《晨雾桥头》', reward: 100 },
+  { id: 'act2_clear', icon: '☢', name: '核灾终结者', desc: '通关第 II 幕《黑曜石核灾》', reward: 120 },
+  { id: 'campaign_all', icon: '👑', name: '未来统帅', desc: '通关经典三幕战役（第 I–III 幕）', reward: 180 },
+  { id: 'urban_clear', icon: '🏙', name: '废墟清道夫', desc: '通关第 IV 幕《废墟清剿》', reward: 120 },
+  { id: 'arctic_clear', icon: '❄', name: '极地破冰者', desc: '通关第 V 幕《极地决战》', reward: 150 },
+  { id: 'grand_campaign', icon: '🎖', name: '全战区传奇', desc: '通关全部六幕史诗战役（序章 + I–V 幕）', reward: 220 },
+  { id: 's_legend', icon: '🏆', name: 'S 级传奇', desc: '任意战局斩获 S 级统帅评级', reward: 120 },
+  { id: 'survival_5', icon: '🛡', name: '铁壁守望者', desc: '无尽生存模式成功守过第 5 波', reward: 120 },
+  { id: 'prism_architect', icon: '💎', name: '光棱大师', desc: '建造蓝军光棱防御塔并赢下战局', reward: 80 },
+  { id: 'tesla_master', icon: '⚡', name: '磁暴统帅', desc: '指挥红军或磁暴步兵 / 恐怖蜘蛛赢下战局', reward: 80 },
+  { id: 'storm_commander', icon: '🌪', name: '天象主宰', desc: '在雪原要塞或玄武峡谷动态天象战区赢下遭遇战', reward: 90 },
+  { id: 'sandbox_architect', icon: '🧪', name: '规则造物主', desc: '启用至少 1 项自定义变异规则并赢下遭遇战', reward: 90 },
 ];
 
 export const MEDAL_MAP = Object.fromEntries(CAREER_MEDALS.map(m => [m.id, m]));
@@ -39,8 +45,20 @@ function defaultCareer() {
     medals: [],
     merit: 0,
     talents: {},
+    unlockedKeystones: [],
+    activeKeystone: null,
+    meritUnlocks: [],
     dailyRecords: {},
+    dailyStreak: 0,
+    lastDailyDate: null,
   };
+}
+
+function dayDiff(dateA, dateB) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateA || '')) || !/^\d{4}-\d{2}-\d{2}$/.test(String(dateB || ''))) return null;
+  const a = Date.parse(`${dateA}T00:00:00Z`), b = Date.parse(`${dateB}T00:00:00Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  return Math.round((b - a) / 86400000);
 }
 
 export function loadCareer(storage = null) {
@@ -59,10 +77,20 @@ export function loadCareer(storage = null) {
             score: Number(v.score) || 0,
             kills: Number(v.kills) || 0,
             at: Number(v.at) || 0,
+            ...(v.medal && PAR_ORDER[v.medal] ? { medal: v.medal } : {}),
           };
         }
       }
     }
+    const unlockedKeystones = Array.isArray(raw.unlockedKeystones)
+      ? [...new Set(raw.unlockedKeystones.filter(id => KEYSTONE_MAP[id]))]
+      : [];
+    const activeKeystone = raw.activeKeystone && unlockedKeystones.includes(raw.activeKeystone)
+      ? raw.activeKeystone
+      : null;
+    const meritUnlocks = Array.isArray(raw.meritUnlocks)
+      ? [...new Set(raw.meritUnlocks.filter(id => MERIT_UNLOCK_MAP[id]))]
+      : [];
     return {
       wins: Number(raw.wins) || 0,
       matches: Number(raw.matches) || 0,
@@ -73,7 +101,12 @@ export function loadCareer(storage = null) {
       medals: Array.isArray(raw.medals) ? raw.medals.filter(id => MEDAL_MAP[id]) : [],
       merit: Math.max(0, Math.floor(Number(raw.merit) || 0)),
       talents: sanitizeTalents(raw.talents),
+      unlockedKeystones,
+      activeKeystone,
+      meritUnlocks,
       dailyRecords,
+      dailyStreak: Math.max(0, Math.floor(Number(raw.dailyStreak) || 0)),
+      lastDailyDate: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.lastDailyDate || '')) ? raw.lastDailyDate : null,
     };
   } catch {
     return base;
@@ -131,7 +164,119 @@ export function resetTalents(storage = null) {
   return { ok: true, refunded, career };
 }
 
-export { COMMANDER_TALENTS };
+export function unlockOrEquipKeystone(id, storage = null) {
+  const career = loadCareer(storage);
+  if (id === null) {
+    career.activeKeystone = null;
+    saveCareer(career, storage);
+    return { ok: true, equipped: null, career };
+  }
+  const def = KEYSTONE_MAP[id];
+  if (!def) return { ok: false, reason: 'invalid', career };
+  const owned = new Set(career.unlockedKeystones || []);
+  if (owned.has(id)) {
+    career.activeKeystone = career.activeKeystone === id ? null : id;
+    saveCareer(career, storage);
+    return { ok: true, equipped: career.activeKeystone, unlocked: false, career };
+  }
+  if ((career.merit || 0) < def.cost) return { ok: false, reason: 'merit', cost: def.cost, career };
+  career.merit -= def.cost;
+  owned.add(id);
+  career.unlockedKeystones = [...owned];
+  career.activeKeystone = id;
+  saveCareer(career, storage);
+  return { ok: true, equipped: id, unlocked: true, cost: def.cost, career };
+}
+
+export function purchaseMeritUnlock(id, storage = null) {
+  const career = loadCareer(storage);
+  const def = MERIT_UNLOCK_MAP[id];
+  if (!def) return { ok: false, reason: 'invalid', career };
+  const owned = new Set(career.meritUnlocks || []);
+  if (owned.has(id)) return { ok: false, reason: 'owned', career };
+  if ((career.merit || 0) < def.cost) return { ok: false, reason: 'merit', cost: def.cost, career };
+  career.merit -= def.cost;
+  owned.add(id);
+  career.meritUnlocks = [...owned];
+  saveCareer(career, storage);
+  return { ok: true, cost: def.cost, career };
+}
+
+export function computeNearMissGoals(world, career, en = false) {
+  const teasers = [];
+  const merit = career?.merit || 0;
+  // 1) 每日挑战奖牌临门一脚
+  if (world?.dailyChallenge && world.survivalState) {
+    const ev = evaluateDailyParMedal(world.survivalState.score || 0, world.dailyChallenge.scoreMul || 1);
+    if (ev.next && ev.remaining > 0) {
+      teasers.push({
+        icon: ev.next.icon,
+        tone: 'gold',
+        text: en
+          ? `${ev.remaining.toLocaleString()} pts shy of ${ev.next.nameEn} (${ev.next.target.toLocaleString()})!`
+          : `距每日「${ev.next.nameZh}」仅差 ${ev.remaining.toLocaleString()} 分（目标 ${ev.next.target.toLocaleString()}）！`,
+      });
+    } else if (ev.achieved?.id === 'ace') {
+      teasers.push({
+        icon: '👑',
+        tone: 'gold',
+        text: en ? 'ACE PAR CLEARED! Daily Challenge perfected!' : '👑 每日挑战王牌满分通关！',
+      });
+    }
+  } else if (world?.mode?.survival && world.survivalState) {
+    // 2) 无尽生存里程碑 / 个人纪录临门一脚
+    const cleared = world.survivalState.wavesCleared || 0;
+    const nextMilestone = [5, 10, 15].find(m => cleared < m);
+    if (nextMilestone && nextMilestone - cleared <= 2) {
+      teasers.push({
+        icon: '🏆',
+        tone: 'gold',
+        text: en
+          ? `Only ${nextMilestone - cleared} wave(s) away from Wave ${nextMilestone} Extraction Victory!`
+          : `距第 ${nextMilestone} 波「凯旋撤离」里程碑仅差 ${nextMilestone - cleared} 波！`,
+      });
+    } else if ((career?.bestSurvivalWave || 0) > 0 && cleared < career.bestSurvivalWave && career.bestSurvivalWave - cleared <= 2) {
+      teasers.push({
+        icon: '🔥',
+        tone: 'cyan',
+        text: en
+          ? `Just ${career.bestSurvivalWave - cleared} wave(s) from beating your Personal Best (Wave ${career.bestSurvivalWave})!`
+          : `距刷新个人最高纪录（第 ${career.bestSurvivalWave} 波）仅差 ${career.bestSurvivalWave - cleared} 波！`,
+      });
+    }
+  }
+  // 3) 指挥官天赋 / 互斥基石临门一脚或可直点提示
+  const nextTalents = [];
+  for (const t of COMMANDER_TALENTS) {
+    const lv = career?.talents?.[t.id] || 0;
+    const cost = talentUpgradeCost(t.id, lv);
+    if (cost != null) nextTalents.push({ id: t.id, name: en ? t.enName : t.name, icon: t.icon, cost, lv: lv + 1 });
+  }
+  nextTalents.sort((a, b) => a.cost - b.cost);
+  const affordable = nextTalents.filter(t => t.cost <= merit);
+  if (affordable.length) {
+    teasers.push({
+      icon: '⚡',
+      tone: 'cyan',
+      text: en
+        ? `${affordable.length} Talent upgrade(s) ready right now — tap below to power up before next match!`
+        : `当前军功可直接升级 ${affordable.length} 项天赋，点下方按钮立即变强再开一局！`,
+    });
+  } else if (nextTalents.length) {
+    const closest = nextTalents[0];
+    const gap = closest.cost - merit;
+    teasers.push({
+      icon: '🎯',
+      tone: 'amber',
+      text: en
+        ? `Only ${gap} Merit away from ${closest.name} Lv${closest.lv}!`
+        : `距解锁「${closest.name} Lv${closest.lv}」仅差 ${gap} 军功点！`,
+    });
+  }
+  return { teasers: teasers.slice(0, 2), affordable: affordable.slice(0, 2) };
+}
+
+export { COMMANDER_TALENTS, COMMANDER_KEYSTONES, MERIT_UNLOCKS };
 
 export function saveCareer(career, storage = null) {
   createStorageAdapter({ backend: storage ?? undefined }).setJson(STORAGE_KEY, career);
@@ -203,6 +348,8 @@ export function recordMatchResult(world, rank, storage = null) {
     }
   }
 
+  let dailyParAwarded = null;
+  let dailyStreakBonus = 0;
   // 无尽生存模式最高波次与本地 Top-5 榜单记录
   if (world.mode?.survival && world.survivalState) {
     const cleared = Number(world.survivalState.wavesCleared) || 0;
@@ -219,18 +366,41 @@ export function recordMatchResult(world, rank, storage = null) {
     if (world.dailyChallenge?.dateKey) {
       const dk = world.dailyChallenge.dateKey;
       const prev = career.dailyRecords[dk];
-      if (!prev || score > prev.score || (score === prev.score && cleared > prev.wave)) {
-        career.dailyRecords[dk] = { wave: cleared, score, kills, at: Date.now() };
+      const par = evaluateDailyParMedal(score, world.dailyChallenge.scoreMul || 1);
+      const bestMedal = par.achieved?.id || null;
+      const prevMedalOrder = prev?.medal ? (PAR_ORDER[prev.medal] || 0) : 0;
+      const nextMedalOrder = bestMedal ? (PAR_ORDER[bestMedal] || 0) : 0;
+      if (nextMedalOrder > prevMedalOrder && par.achieved) {
+        dailyParAwarded = par.achieved;
+      }
+      // 每日连续打卡统计（同日不重复叠，次日 +1，断档重置为 1）
+      if (career.lastDailyDate !== dk) {
+        const diff = dayDiff(career.lastDailyDate, dk);
+        career.dailyStreak = diff === 1 ? (career.dailyStreak || 0) + 1 : 1;
+        career.lastDailyDate = dk;
+        dailyStreakBonus = 25 * Math.min(7, career.dailyStreak);
+      }
+      const keptMedal = nextMedalOrder >= prevMedalOrder ? bestMedal : prev?.medal;
+      if (!prev || score > prev.score || (score === prev.score && cleared > prev.wave) || nextMedalOrder > prevMedalOrder) {
+        career.dailyRecords[dk] = {
+          wave: Math.max(cleared, prev?.wave || 0),
+          score: Math.max(score, prev?.score || 0),
+          kills: Math.max(kills, prev?.kills || 0),
+          at: Date.now(),
+          ...(keptMedal ? { medal: keptMedal } : {}),
+        };
       }
     }
   }
 
-  const meritEarned = computeMatchMerit(world, rank);
+  const medalMerit = newlyUnlocked.reduce((sum, m) => sum + (m.reward || 0), 0);
+  const parMerit = dailyParAwarded?.merit || 0;
+  const meritEarned = computeMatchMerit(world, rank) + medalMerit + parMerit + dailyStreakBonus;
   career.merit = (career.merit || 0) + meritEarned;
 
   career.medals = [...owned];
   saveCareer(career, storage);
-  return { career, newlyUnlocked, meritEarned };
+  return { career, newlyUnlocked, meritEarned, medalMerit, dailyParAwarded, dailyStreakBonus };
 }
 
 // V47 战役跨幕王牌连队与指挥官路线档案持久化（严格置于表现/存储边缘，保持 src/sim/ 零 DOM 纯净）
@@ -325,12 +495,25 @@ export function importCommanderProfile(code, storage = null) {
     for (const [k, v] of Object.entries(rawC.dailyRecords)) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !v || typeof v !== 'object') continue;
       cleanDaily[k] = {
-        won: !!v.won,
-        bestTimeSec: Math.max(0, Math.floor(Number(v.bestTimeSec) || 0)),
+        wave: Math.max(0, Math.floor(Number(v.wave) || 0)),
+        score: Math.max(0, Math.floor(Number(v.score) || 0)),
         kills: Math.max(0, Math.floor(Number(v.kills) || 0)),
+        at: Math.max(0, Math.floor(Number(v.at) || 0)),
+        ...(v.medal && PAR_ORDER[v.medal] ? { medal: v.medal } : {}),
+        ...(v.won !== undefined ? { won: !!v.won } : {}),
+        ...(v.bestTimeSec !== undefined ? { bestTimeSec: Math.max(0, Math.floor(Number(v.bestTimeSec) || 0)) } : {}),
       };
     }
   }
+  const cleanKeystones = Array.isArray(rawC.unlockedKeystones)
+    ? [...new Set(rawC.unlockedKeystones.filter(id => KEYSTONE_MAP[id]))]
+    : [];
+  const cleanActiveKs = rawC.activeKeystone && cleanKeystones.includes(rawC.activeKeystone)
+    ? rawC.activeKeystone
+    : null;
+  const cleanUnlocks = Array.isArray(rawC.meritUnlocks)
+    ? [...new Set(rawC.meritUnlocks.filter(id => MERIT_UNLOCK_MAP[id]))]
+    : [];
   const cleanCareer = {
     wins: Math.max(0, Math.floor(Number(rawC.wins) || 0)),
     matches: Math.max(0, Math.floor(Number(rawC.matches) || 0)),
@@ -341,7 +524,12 @@ export function importCommanderProfile(code, storage = null) {
     medals: Array.isArray(rawC.medals) ? [...new Set(rawC.medals.filter(id => MEDAL_MAP[id]))] : [],
     merit: Math.max(0, Math.floor(Number(rawC.merit) || 0)),
     talents: sanitizeTalents(rawC.talents),
+    unlockedKeystones: cleanKeystones,
+    activeKeystone: cleanActiveKs,
+    meritUnlocks: cleanUnlocks,
     dailyRecords: cleanDaily,
+    dailyStreak: Math.max(0, Math.floor(Number(rawC.dailyStreak) || 0)),
+    lastDailyDate: /^\d{4}-\d{2}-\d{2}$/.test(String(rawC.lastDailyDate || '')) ? rawC.lastDailyDate : null,
   };
   const baseCamp = createEmptyCampaignProfile();
   const rawCamp = parsed.campaign && typeof parsed.campaign === 'object' ? parsed.campaign : {};
@@ -350,11 +538,15 @@ export function importCommanderProfile(code, storage = null) {
       .filter(v => v && typeof v === 'object' && /^[a-z0-9_]{1,24}$/i.test(String(v.type || v.unitType || '')))
       .map(v => {
         const t = String(v.type || v.unitType);
+        const cz = safeStr(v.callsignZh || v.callsign || v.name, 32);
+        const ce = safeStr(v.callsignEn || v.callsign || v.name, 32);
         return {
           type: t,
           ...(v.unitType ? { unitType: t } : {}),
-          name: safeStr(v.name, 32),
-          callsign: safeStr(v.callsign || v.name, 24),
+          name: safeStr(v.name || cz, 32),
+          callsign: safeStr(v.callsign || cz, 24),
+          ...(v.callsignZh ? { callsignZh: cz } : {}),
+          ...(v.callsignEn ? { callsignEn: ce } : {}),
           ...(v.portrait ? { portrait: safeStr(v.portrait, 24) } : {}),
           level: Math.max(0, Math.min(3, Math.floor(Number(v.level) || 0))),
           xp: Math.max(0, Math.floor(Number(v.xp) || 0)),
@@ -367,11 +559,14 @@ export function importCommanderProfile(code, storage = null) {
   const cleanMemorial = Array.isArray(rawCamp.memorial)
     ? rawCamp.memorial.slice(0, 20).filter(m => m && typeof m === 'object').map(m => ({
       type: safeStr(m.type, 24),
-      name: safeStr(m.name, 32),
-      callsign: safeStr(m.callsign || m.name, 24),
+      name: safeStr(m.name || m.callsignZh || m.callsign, 32),
+      callsign: safeStr(m.callsign || m.callsignZh || m.name, 24),
+      ...(m.callsignZh ? { callsignZh: safeStr(m.callsignZh, 32) } : {}),
+      ...(m.callsignEn ? { callsignEn: safeStr(m.callsignEn, 32) } : {}),
       kills: Math.max(0, Math.floor(Number(m.kills) || 0)),
       mission: safeStr(m.mission, 32),
       ...(m.missionName ? { missionName: safeStr(m.missionName, 32) } : {}),
+      ...(m.missionNameEn ? { missionNameEn: safeStr(m.missionNameEn, 32) } : {}),
     }))
     : [];
   const cleanChoices = {};

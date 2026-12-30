@@ -881,6 +881,14 @@ export function initUiDomBindings(ui) {
       ui.world.issueCommand(ui.world.localSide, { type: 'nextWave' });
     };
   }
+  const extractBtn = typeof document !== 'undefined' ? document.getElementById('extractWinBtn') : null;
+  if (extractBtn) {
+    extractBtn.onclick = () => {
+      if (ui.game.paused || ui.world.winner || ui.world.observing || ui.world.replaying) return;
+      ui.game.userPlay = true;
+      ui.world.issueCommand(ui.world.localSide, { type: 'survivalExtract' });
+    };
+  }
 
   // 超级武器按钮（旧缓存页面可能没有该元素：缺失时跳过，不影响其他功能）
   if (ui.el.superBtn) {
@@ -919,7 +927,7 @@ export function initUiDomBindings(ui) {
       if (!m || m === ui.debriefMetric) return;
       ui.debriefMetric = m;
       ui.sound?.play?.({ type: 'click' });
-      ui.el.statsGrid.innerHTML = resultTable(ui.world, ui.debriefMetric);
+      ui.el.statsGrid.innerHTML = resultTable(ui.world, ui.debriefMetric, { analyticsOpen: true });
     };
   }
 

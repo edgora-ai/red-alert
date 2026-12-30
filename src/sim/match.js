@@ -14,7 +14,7 @@ export function matchMinutes(seats, limit) {
   return Number(limit);
 }
 
-export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic, seats, fund = ECON.startCredits, graceMul = 1, limit = 'auto', mission = null, allowMultiHuman = false, localSide = null, spectate = false, dailyChallenge = null, talents = null, campaignProfile = null, doctrine = null, mutators = [] } = {}) {
+export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic, seats, fund = ECON.startCredits, graceMul = 1, limit = 'auto', mission = null, allowMultiHuman = false, localSide = null, spectate = false, dailyChallenge = null, talents = null, talentMeta = null, campaignProfile = null, doctrine = null, mutators = [] } = {}) {
   const world = createSkirmish(seed, map, mode, seats, { allowMultiHuman, localSide, spectate });
   world.timeLimit = mode.survival ? 0 : matchMinutes(world.seats, limit) * 60 * TICK_RATE;
   world.graceMul = graceMul;
@@ -79,9 +79,13 @@ export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic,
         }
       }
     }
-    // 单人战役 / 遭遇战 / 生存模式生效局外指挥官天赋树（联机与每日挑战禁用）
-    if (talents) {
-      const applied = applyCommanderTalents(world, 'player', talents);
+    // 单人战役 / 遭遇战 / 生存模式生效局外指挥官天赋树、互斥基石与军功芯片（联机与每日挑战禁用）
+    if (talents || talentMeta?.keystone || talentMeta?.unlocks?.length) {
+      const applied = applyCommanderTalents(world, 'player', talents || {}, talentMeta || null);
+      if (survival && world.metaBonuses?.extraRerolls) {
+        survival.rerollsLeft = 2 + world.metaBonuses.extraRerolls;
+        survival.syncState();
+      }
       if (applied.tac_perk && survival) {
         survival.offerWavePerks(0);
       }

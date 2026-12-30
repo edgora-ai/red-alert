@@ -27,9 +27,10 @@ export const MAP_TYPES = {
   arctic:   { name: '雪原要塞', desc: '冰湖雪峰 · 高地决战' },
 };
 
-// M5 星核模式白隼局内战术模组三选一（20 分 / 45 分节点触发）
+// M5+P1 星核模式白隼局内战术模组三选一（领先方达 20/45 分或时间轴 65s/140s 双方同步解锁，消除滚雪球）
 export const RIFT_MODULES = {
   thresholds: [20 * TICK_RATE, 45 * TICK_RATE],
+  timeThresholds: [65 * TICK_RATE, 140 * TICK_RATE],
   pool: {
     doubleBlink: { id: 'doubleBlink', name: '双相折跃', tag: '机动', desc: '折跃获得 2 层充能，可连续切入或拉扯' },
     fieldStun:   { id: 'fieldStun',   name: '震荡力场', tag: '控制', desc: '力场释放或回斩命中敌人时附加 1.2s 电磁瘫痪' },

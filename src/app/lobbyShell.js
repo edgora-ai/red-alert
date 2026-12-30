@@ -54,8 +54,61 @@ export function createLobbyShell(app) {
   if (fsBtn) fsBtn.onclick = () => toggleFullscreen();
   const backBtn = document.getElementById('backBtn');
   const leaveBtn = document.getElementById('leaveBtn');
-  if (backBtn) backBtn.onclick = () => location.assign(location.pathname);
-  if (leaveBtn) leaveBtn.onclick = () => location.assign(location.pathname);
+  // P1: 零刷新平滑返回大厅（直接释放活跃对局/录像/联机状态并唤回 3D 机库展台，消除硬刷新卡顿）
+  function returnToLobby() {
+    try {
+      app.arena?.stop?.();
+      if (app.lockstep || game.isLan) app.lanLobby?.client?.sendMatchEnd?.();
+      app.lockstep?.destroy?.();
+      app.lockstep = null;
+      app.clearLanPending?.();
+      app.lanRoomCode = null;
+      app.lanLobby?.resetMatchFlag?.();
+      app.replayPlayer = null;
+      app.replayRecorder = null;
+      app.stopDemo?.();
+      app.stopDemo = null;
+      app.onboarding?.destroy?.();
+      app.onboarding = null;
+      app.drama?.reset?.();
+      app.techTree?.close?.();
+      game.started = false;
+      game.paused = true;
+      game.tacticalSlow = false;
+      game.isLan = false;
+      game.selection.clear();
+      game.markers.length = 0;
+      document.body?.classList?.remove('observing', 'survival-mode', 'tactical-slow');
+      app.sound?.setTacticalSlow?.(false, true);
+      if (app.sound) app.sound.musicPaused = true;
+      for (const id of ['overlay', 'helpPanel', 'settings']) {
+        document.getElementById(id)?.classList?.add('hidden');
+      }
+      for (const id of ['replayBar', 'survivalHUD', 'tacticalPicker', 'modulePicker']) {
+        const el = document.getElementById(id);
+        if (el) el.hidden = true;
+      }
+      if (app.ui) app.ui.overlayShown = false;
+      startEl?.classList?.remove('hidden');
+      app.career?.syncCareerBadge?.();
+      app.career?.renderDailyCard?.();
+      app.career?.renderCampaignDossier?.();
+      updateRules();
+      if (!app.closeDeployment && app.showDeployment) {
+        try {
+          app.closeDeployment = app.showDeployment();
+          const humanSeat = lobby.seats.find(s => s.role === 'human') ?? lobby.seats[0];
+          syncShowcaseUI(humanSeat?.faction === 'enemy' ? 'enemy' : 'player');
+        } catch (e) { console.warn('机库预览恢复失败', e); }
+      }
+    } catch (err) {
+      console.warn('平滑返回大厅异常，回退重载', err);
+      location.assign(location.pathname);
+    }
+  }
+  app.returnToLobby = returnToLobby;
+  if (backBtn) backBtn.onclick = returnToLobby;
+  if (leaveBtn) leaveBtn.onclick = returnToLobby;
 
   const nextMissionBtn = document.getElementById('nextMissionBtn');
   if (nextMissionBtn) {

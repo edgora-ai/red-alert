@@ -144,12 +144,17 @@ export function pickRiftModule(w, side, id) {
 function checkModuleOffers(w) {
   const r = w.rift;
   const allIds = Object.keys(RIFT_MODULES.pool);
+  const leadScore = Math.max(0, ...Object.values(r.score || {}));
+  const timeGates = RIFT_MODULES.timeThresholds || [65 * TICK_RATE, 140 * TICK_RATE];
   for (const side of w.sideIds) {
     if (w.eliminated.has(side) || r.pendingModule[side]) continue;
     const tier = r.moduleTier[side];
     if (tier >= RIFT_MODULES.thresholds.length) continue;
-    const score = r.score[w.teamOf(side)] || 0;
-    if (score < RIFT_MODULES.thresholds[tier]) continue;
+    const ownScore = r.score[w.teamOf(side)] || 0;
+    const scoreReady = Math.max(ownScore, leadScore) >= RIFT_MODULES.thresholds[tier];
+    const timeReady = w.tickCount >= (timeGates[tier] ?? Infinity);
+    if (!scoreReady && !timeReady) continue;
+    const isCatchup = ownScore < RIFT_MODULES.thresholds[tier] && scoreReady;
     r.moduleTier[side] = tier + 1;
     const pool = allIds.filter(id => !r.modules[side].includes(id));
     // 确定性 Fisher-Yates 洗牌取 3 项
@@ -160,9 +165,12 @@ function checkModuleOffers(w) {
     const choices = pool.slice(0, 3);
     if (!choices.length) continue;
     if (w.isHumanSeat(side)) {
-      r.pendingModule[side] = { tier: r.moduleTier[side], choices };
+      r.pendingModule[side] = { tier: r.moduleTier[side], choices, catchup: isCatchup };
       if (side === w.humanSide) {
-        w.messages.push({ side, text: `✦ 白隼战术模组解锁（阶段 ${r.moduleTier[side]}）：在下方三选一强化`, ttl: 180 });
+        const msg = isCatchup
+          ? `✦ 反击模组空投解锁（阶段 ${r.moduleTier[side]}）：在下方三选一强化白隼扳回局势！`
+          : `✦ 白隼战术模组解锁（阶段 ${r.moduleTier[side]}）：在下方三选一强化`;
+        w.messages.push({ side, text: msg, ttl: 180 });
         w.events.push({ type: 'novaReady' });
       }
     } else {
