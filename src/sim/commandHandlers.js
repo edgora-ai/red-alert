@@ -9,6 +9,7 @@ import { castPower, castHeroSkill } from './powers.js';
 import { triggerSurge, pickTacticalChoice } from './rewards.js';
 import { castDoctrineProtocol } from './doctrines.js';
 import { issuePing, transferCredits, deploySmoke, scatterUnits, reverseMoveUnits } from './teamplay.js';
+import { cmdAudienceDrop, cmdAudienceMutator, cmdAudienceSupport, cmdSuddenDeath } from './audienceEvents.js';
 
 export function createRedAlertCommands() {
   return createCommandRegistry({
@@ -82,6 +83,12 @@ export function createRedAlertCommands() {
     nextWave: (w, side) => (side === w.humanSide && w._survival ? w._survival.callNextWaveEarly() : false),
     rerollChoice: (w, side) => (side === w.humanSide && w._survival ? w._survival.rerollPendingPerks() : false),
     survivalExtract: (w, side) => (side === w.humanSide && w._survival ? w._survival.extractVictory() : false),
+
+    // Audience Interactivity & Broadcast Overtime
+    audienceDrop: (w, side, cmd) => cmdAudienceDrop(w, side, cmd),
+    audienceMutator: (w, side, cmd) => cmdAudienceMutator(w, side, cmd),
+    audienceSupport: (w, side, cmd) => cmdAudienceSupport(w, side, cmd),
+    suddenDeath: (w) => cmdSuddenDeath(w),
 
     // Assistant & Onboarding
     setAutoMacro: (w, side, cmd) => {

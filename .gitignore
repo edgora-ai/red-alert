@@ -1,3 +1,4 @@
 .DS_Store
 test/visual/out/
 dist/
+data/arena-viewers.json

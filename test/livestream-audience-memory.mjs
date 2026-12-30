@@ -1,0 +1,360 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { GAME_MODES, TICK_RATE, UNITS } from '../src/config.js';
+import { createMatch } from '../src/sim/match.js';
+import {
+  createViewerMemoryStore,
+  parseDanmakuPreferences,
+  formatViewerBadge,
+  adaptUnitForFaction,
+} from '../src/sim/viewerMemory.js';
+import { createPersistentViewerStore } from '../scripts/arena-viewers-store.mjs';
+import { AUDIENCE_MUTATORS, pickPollOptions } from '../src/sim/audienceEvents.js';
+import {
+  computeLiveWinProb,
+  createBroadcastCasterState,
+  evaluateBroadcastBeats,
+} from '../src/sim/broadcastCaster.js';
+import { createArenaManager } from '../scripts/arena-core.mjs';
+import { createAgentArenaServer } from '../scripts/agent-server.mjs';
+
+test('LS-1: Persistent Viewer Memory learns faction, favorite unit, chaos style, loyalty, streaks & grudges across reloads', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ra-viewers-'));
+  const filePath = path.join(tmpDir, 'viewers.json');
+  try {
+    const pStore = createPersistentViewerStore(filePath);
+    const { store } = pStore;
+
+    // 1) Parse natural Chinese & English danmaku preferences
+    const parsedZh = parseDanmakuPreferences('#蓝 #最爱 光棱 #护航 #称号 棱镜之神');
+    assert.equal(parsedZh.side, 'player');
+    assert.equal(parsedZh.unit, 'prism');
+    assert.equal(parsedZh.style, 'order');
+    assert.equal(parsedZh.customTag, '棱镜之神');
+
+    const parsedEn = parseDanmakuPreferences('#red #fav kirov #chaos');
+    assert.equal(parsedEn.side, 'enemy');
+    assert.equal(parsedEn.unit, 'kirov');
+    assert.equal(parsedEn.style, 'chaos');
+
+    // 2) Follow + learn preferences + loyalty upgrades
+    const f1 = store.recordFollow({ name: '阿伟', platform: 'bili', now: 1000 });
+    assert.equal(f1.isReturningFollower, false);
+    assert.equal(f1.profile.followed, true);
+
+    store.recordPreference({ name: '阿伟', platform: 'bili', text: '#蓝 #最爱 光棱 #护航', now: 2000 });
+    store.recordVote({ name: '阿伟', platform: 'bili', choiceId: 'crate_rain', isChaos: false, now: 3000 });
+    store.recordPrediction({ name: '阿伟', platform: 'bili', side: 'player', now: 3500 });
+
+    const f2 = store.recordFollow({ name: '老张', platform: 'bili', now: 4000 });
+    store.recordPreference({ name: '老张', platform: 'bili', text: '#红 #最爱 基洛夫 #整活', now: 4500 });
+    store.recordVote({ name: '老张', platform: 'bili', choiceId: 'blizzard_surge', isChaos: true, now: 5000 });
+
+    // Boost 阿伟 loyalty to Lv4+ (260+ pts) and test automatic preference-matched drop + Lv1 vet bonus
+    store.recordUnitDrop({ name: '阿伟', platform: 'bili', side: 'player', unitType: 'prism', giftValue: 120, now: 6000 });
+    store.recordUnitDrop({ name: '阿伟', platform: 'bili', side: 'player', unitType: 'prism', giftValue: 120, now: 6500 });
+    const dropPref = store.resolvePreferredDrop('bili:阿伟', {});
+    assert.equal(dropPref.side, 'player');
+    assert.equal(dropPref.unitType, 'prism');
+    assert.equal(dropPref.usedSavedPreference, true);
+    assert.ok(dropPref.loyaltyLevel >= 4, 'High loyalty reaches Lv4+');
+    assert.equal(dropPref.vetBonus, 1, 'Lv4+ loyal follower earns Lv1 Veteran bonus');
+
+    // Cross-faction adaptation
+    assert.equal(adaptUnitForFaction('prism', 'enemy'), 'tyrant');
+    assert.equal(adaptUnitForFaction('kirov', 'player'), 'carrier');
+
+    // Prediction settlement & streaks
+    const settled = store.settlePredictions('player', [
+      { viewerId: 'bili:阿伟', side: 'player' },
+      { viewerId: 'bili:老张', side: 'enemy' },
+    ]);
+    assert.equal(settled.winners.length, 1);
+    assert.equal(settled.topPredictor.name, '阿伟');
+    assert.equal(settled.topPredictor.streak, 1);
+
+    // Viewer-vs-viewer grudge tracking
+    const grudge = store.recordUnitKill({ killerViewerId: 'bili:阿伟', victimViewerId: 'bili:老张', killerUnitKills: 3 });
+    assert.equal(grudge.killerName, '阿伟');
+    assert.equal(grudge.victimName, '老张');
+    assert.equal(grudge.headToHead, '1:0');
+
+    // Match end updates matchesWatched & returning VIP recognition
+    store.recordMatchEnded({ activeViewerIds: ['bili:阿伟', 'bili:老张'], mvpViewerId: 'bili:阿伟' });
+    assert.equal(pStore.flushNow(), true);
+
+    // Reload from disk into fresh persistent store — ALL preferences & streaks survive!
+    const reloaded = createPersistentViewerStore(filePath).store;
+    const pAwei = reloaded.get('bili:阿伟');
+    assert.equal(pAwei.followed, true);
+    assert.equal(pAwei.favoriteFaction, 'player');
+    assert.equal(pAwei.favoriteUnit, 'prism');
+    assert.equal(pAwei.chaosStyle, 'order');
+    assert.equal(pAwei.predictionStreak, 1);
+    assert.equal(pAwei.mvpCount, 1);
+    assert.equal(pAwei.matchesWatched, 1);
+    assert.equal(pAwei.rivals['bili:老张'].kills, 1);
+    const badge = formatViewerBadge(pAwei, false);
+    assert.ok(badge.includes('光棱'), `Badge includes learned favorite unit: ${badge}`);
+
+    const welcomeBack = reloaded.recordFollow({ name: '阿伟', platform: 'bili', now: 9000 });
+    assert.equal(welcomeBack.isReturningFollower, true);
+    assert.ok(welcomeBack.greetingZh.includes('欢迎老粉'));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('LS-2: Deterministic audience commands, anti-grief cooldown/cap, 6 mutators, chaos-biased polls & 8:00 Sudden Death', () => {
+  const m = createMatch({ seed: 9101, map: 'standard', mode: GAME_MODES.classic });
+  const w = m.world;
+
+  // Audience drop spawns named unit with viewerOwner & Lv1 vet bonus, then enforces 10s cooldown
+  const ok1 = w.issueCommand('player', {
+    type: 'audienceDrop',
+    viewerId: 'bili:awei',
+    viewerName: '阿伟',
+    unitType: 'prism',
+    loyaltyLevel: 4,
+    vetBonus: 1,
+  });
+  assert.equal(ok1, true);
+  const dropped = w.unitsOf('player').find(u => u.viewerOwner?.viewerId === 'bili:awei');
+  assert.ok(dropped, 'Viewer-named unit spawned on battlefield');
+  assert.equal(dropped.type, 'prism');
+  assert.ok(dropped.level >= 1, 'Lv4+ loyal follower unit starts at Lv1 Veteran');
+  assert.ok(dropped.customPersona.zh.includes('@阿伟'));
+
+  const okTooSoon = w.issueCommand('player', {
+    type: 'audienceDrop',
+    viewerId: 'bili:awei',
+    viewerName: '阿伟',
+    unitType: 'prism',
+  });
+  assert.equal(okTooSoon, false, 'Anti-grief 10s per-side cooldown blocks spam drops');
+
+  // Chaos-biased room gets 2 chaos options in 1/2/3 poll
+  const chaosPoll = pickPollOptions(w, { chaosRatio: 80 }, 0);
+  assert.equal(chaosPoll.length, 3);
+  assert.ok(chaosPoll.filter(o => o.chaos).length >= 2, 'Chaos-loving audience receives chaos-weighted poll');
+
+  // All 6 mutators execute cleanly without errors
+  for (const mut of AUDIENCE_MUTATORS) {
+    assert.equal(w.issueCommand('player', { type: 'audienceMutator', mutatorId: mut.id }), true, `Mutator ${mut.id} succeeds`);
+  }
+  assert.ok((w.crates?.length || 0) >= 3, 'crate_rain spawns midfield crates');
+
+  // Audience support credits + cooldown
+  const credBefore = w.credits.player;
+  assert.equal(w.issueCommand('player', { type: 'audienceSupport', kind: 'credits' }), true);
+  assert.equal(w.credits.player, credBefore + 650);
+  assert.equal(w.issueCommand('player', { type: 'audienceSupport', kind: 'shield' }), false, 'Support cooldown enforced');
+
+  // Sudden Death overtime lifts fog, halves superCdMul & boosts credits
+  assert.equal(w.issueCommand('player', { type: 'suddenDeath' }), true);
+  assert.equal(w.suddenDeath, true);
+  assert.equal(w.noFog, true);
+  assert.equal(w.superCdMul, 0.5);
+});
+
+test('LS-3: Win-Prob Comeback detector, 45s Instant Karma, full Arena Audience lifecycle & HTTP REST endpoints', async () => {
+  // 1) Win-Prob + Instant Karma unit test
+  const m = createMatch({ seed: 9102, map: 'standard', mode: GAME_MODES.classic });
+  const w = m.world;
+  const wp0 = computeLiveWinProb(w);
+  assert.equal(wp0.leftPct + wp0.rightPct, 100);
+
+  const cState = createBroadcastCasterState();
+  cState.plantedFlags.set('enemy', { tick: 100, agentName: 'RedBot', lineZh: '基洛夫天下无敌！', lineEn: 'Kirovs unstoppable!' });
+  w.tickCount = 200;
+  w.recordCombatEvent({ kind: 'flagshipKill', killerSide: 'player', victimSide: 'enemy', victimType: 'kirov', bounty: 600, x: 48, y: 48 });
+  const beats = evaluateBroadcastBeats(w, cState, { nameOf: s => s });
+  assert.ok(beats.some(b => b.tag === 'INSTANT KARMA' && b.slowMo === true), 'Losing flagship within 45s of trash talk triggers INSTANT KARMA + slowMo');
+
+  // 2) Full ArenaManager audience lifecycle (follow -> pref -> vote -> drop -> cheer -> suddenDeath -> settle recap)
+  const mgr = createArenaManager();
+  const room = mgr.createMatchRoom({ preset: 'agent_vs_agent', map: 'standard', modeKey: 'blitz', seed: 9103, demoBots: true, stepMode: true });
+  mgr.sendAudienceEvent(room.id, { type: 'follow', user: '阿伟', platform: 'bili' });
+  mgr.sendAudienceEvent(room.id, { type: 'chat', user: '阿伟', platform: 'bili', text: '#蓝 #最爱 光棱' });
+  mgr.sendAudienceEvent(room.id, { type: 'predict', user: '阿伟', platform: 'bili', side: 'player' });
+  const dropRes = mgr.sendAudienceEvent(room.id, { type: 'drop', user: '阿伟', platform: 'bili' });
+  assert.equal(dropRes.ok, true);
+  assert.equal(dropRes.resolved.unitType, 'prism', 'Drop automatically honors viewer saved favoriteUnit');
+
+  // Open poll & vote via natural danmaku "1"
+  mgr.sendAudienceEvent(room.id, { type: 'openPoll', durationSec: 10 });
+  const voteRes = mgr.sendAudienceEvent(room.id, { type: 'chat', user: '阿伟', platform: 'bili', text: '1' });
+  assert.equal(voteRes.ok, true);
+  assert.equal(voteRes.poll.totalVotes, 1);
+
+  // Close poll -> injects mutator into match!
+  const closed = mgr.sendAudienceEvent(room.id, { type: 'closePoll' });
+  assert.equal(closed.result.resolved, true);
+
+  // Cheer until fan energy triggers support (5 cheers * 22 >= 100)
+  let supportTriggered = false;
+  for (let i = 0; i < 6; i++) {
+    const ch = mgr.sendAudienceEvent(room.id, { type: 'cheer', user: '阿伟', platform: 'bili', side: 'player' });
+    if (ch.triggered) supportTriggered = true;
+  }
+  assert.equal(supportTriggered, true, 'Fan energy reaching 100% triggers deterministic audienceSupport');
+
+  // Resign enemy -> settles predictions & builds showRecap!
+  mgr.controlMatch(room.id, { action: 'resign', side: 'enemy' });
+  const audEnd = mgr.getAudienceState(room.id);
+  assert.ok(audEnd.showRecap, 'Match end produces Broadcast Show Recap');
+  assert.equal(audEnd.showRecap.topPredictor?.name, '阿伟');
+  assert.equal(audEnd.showRecap.topFollowers.length, 1);
+  mgr.destroyAll();
+
+  // 3) Live ephemeral HTTP REST server check (/api/arena/matches/:id/audience & /api/arena/viewers)
+  const srv = createAgentArenaServer({ port: 0, host: '127.0.0.1', silent: true, viewerStorePath: null });
+  const { port: boundPort } = await srv.start();
+  try {
+    const base = `http://127.0.0.1:${boundPort}`;
+    const cRes = await fetch(`${base}/api/arena/matches`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset: 'agent_vs_agent', stepMode: true, demoBots: true }),
+    });
+    const created = await cRes.json();
+    const aRes = await fetch(`${base}/api/arena/matches/${created.id}/audience`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'chat', user: '老张', platform: 'douyin', text: '#红 #最爱 天启 #整活', followed: true }),
+    });
+    const aJson = await aRes.json();
+    assert.equal(aJson.ok, true);
+    assert.equal(aJson.profile.favoriteUnit, 'apoc');
+
+    const vRes = await fetch(`${base}/api/arena/viewers`);
+    const vJson = await vRes.json();
+    assert.equal(vJson.viewers.length, 1);
+    assert.equal(vJson.viewers[0].name, '老张');
+    assert.equal(vJson.viewers[0].favoriteFaction, 'enemy');
+    assert.equal(vJson.viewers[0].chaosStyle, 'chaos');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('LS-4: Blind-review P0/P1 hardening — prototype safety, cross-platform UID, force strip, post-end lock, WeakSet >50 kills & AI seat drops', () => {
+  // 1) Prototype keys ("constructor", "__proto__", "toString") & cross-platform UID separation
+  const parsedProto = parseDanmakuPreferences('#fav constructor #最爱 __proto__ #最爱 toString');
+  assert.equal(parsedProto.unit, undefined, 'Prototype keys must never resolve as unit aliases');
+
+  const store = createViewerMemoryStore();
+  const b1 = store.ensure({ viewerId: '10086', name: 'A', platform: 'bili', now: 10 });
+  const d1 = store.ensure({ viewerId: '10086', name: 'B', platform: 'douyin', now: 20 });
+  assert.notEqual(b1.viewerId, d1.viewerId, 'Same raw UID on different platforms must not collide');
+  assert.equal(b1.viewerId, 'bili:10086');
+  assert.equal(d1.viewerId, 'douyin:10086');
+
+  // Rival key "__proto__" / "constructor" must not crash or pollute Object.prototype
+  const r1 = store.ensure({ viewerId: 'constructor', name: 'C', platform: 'bili', now: 30 });
+  const r2 = store.ensure({ viewerId: '__proto__', name: 'P', platform: 'bili', now: 40 });
+  const grudge = store.recordUnitKill({ killerViewerId: r1.viewerId, victimViewerId: r2.viewerId, killerUnitKills: 1 });
+  assert.equal(grudge.headToHead, '1:0');
+  assert.equal(({}).kills, undefined, 'Object.prototype must remain clean');
+
+  // 2) Valid weather presets + nextCrateId on mutators
+  const m = createMatch({ seed: 9104, map: 'standard', mode: GAME_MODES.classic });
+  const w = m.world;
+  const crateIdBefore = w.nextCrateId || 1;
+  assert.equal(w.issueCommand('player', { type: 'audienceMutator', mutatorId: 'crate_rain' }), true);
+  assert.ok(w.nextCrateId > crateIdBefore, 'crate_rain advances world.nextCrateId');
+  assert.ok(w.crates.every(c => typeof c.id === 'number' && c.drop > 0));
+  const jackpotCrate = w.crates.find(c => c.jackpot);
+  assert.equal(jackpotCrate?.kind, 'credits', 'Center jackpot crate is a $1200 credits jackpot');
+  assert.equal(jackpotCrate?.amount, 1200);
+  assert.equal(w.issueCommand('player', { type: 'audienceMutator', mutatorId: 'blizzard_surge' }), true);
+  assert.equal(w.weather, 'snow');
+  assert.equal(w.issueCommand('player', { type: 'audienceMutator', mutatorId: 'ion_overcharge' }), true);
+  assert.equal(w.weather, 'rain');
+
+  // 3) Arena audience hardening: Built-in AI seats accept drops/cheers, force:true stripped, fanEnergy preserved on cooldown, post-end rejects
+  const mgr = createArenaManager();
+  try {
+    const created = mgr.createMatchRoom({ preset: 'agent_vs_ai', map: 'standard', modeKey: 'blitz', seed: 9105, stepMode: true });
+    const room = mgr.getMatchRoom(created.id);
+    assert.equal(room.seatBySide.get('enemy').role, 'ai', 'agent_vs_ai enemy seat is Built-in AI');
+    const drop1 = mgr.sendAudienceEvent(room.id, { type: 'drop', user: '阿伟', platform: 'bili', side: 'enemy', unitType: 'apoc' });
+    assert.equal(drop1.ok, true, 'Built-in AI seat must accept audience drop');
+    // Untrusted force:true must NOT bypass anti-grief cooldown!
+    const dropForce = mgr.sendAudienceEvent(room.id, { type: 'drop', user: '老张', platform: 'bili', side: 'enemy', unitType: 'apoc', force: true });
+    assert.equal(dropForce.ok, false, 'Untrusted force:true must be stripped and blocked by cooldown');
+
+    // Invalid side rejected
+    const badSide = mgr.sendAudienceEvent(room.id, { type: 'cheer', user: '阿伟', platform: 'bili', side: 'ghost_side' });
+    assert.equal(badSide.ok, false);
+
+    // Cheer fills fanEnergy -> triggers support on 1st fill -> 2nd fill during 22s cooldown preserves fanEnergy (doesn't wipe to 0)
+    let firstTrig = false;
+    for (let i = 0; i < 6; i++) {
+      const ch = mgr.sendAudienceEvent(room.id, { type: 'cheer', user: '阿伟', platform: 'bili', side: 'enemy' });
+      if (ch.triggered) firstTrig = true;
+    }
+    assert.equal(firstTrig, true);
+    let secondTrig = false;
+    for (let i = 0; i < 6; i++) {
+      const ch = mgr.sendAudienceEvent(room.id, { type: 'cheer', user: '阿伟', platform: 'bili', side: 'enemy' });
+      if (ch.triggered) secondTrig = true;
+    }
+    assert.equal(secondTrig, false, 'Support cooldown prevents immediate 2nd trigger');
+    const stMid = mgr.getAudienceState(room.id);
+    assert.ok(stMid.fanEnergy.enemy >= 100, 'fanEnergy must stay charged (not wiped to 0) while support is on cooldown');
+
+    // >50 combatLog entries (rolling cap 48) still trigger viewer-kill tracking via WeakSet!
+    room.match.world.recordCombatEvent({ kind: 'kill', killerSide: 'player', victimSide: 'enemy', killerViewerId: 'bili:阿伟', victimViewerId: 'bili:老张', x: 40, y: 40 });
+    for (let i = 0; i < 55; i++) {
+      room.match.world.recordCombatEvent({ kind: 'kill', killerSide: 'player', victimSide: 'enemy', x: 42, y: 42 });
+    }
+    room.match.world.recordCombatEvent({ kind: 'kill', killerSide: 'player', victimSide: 'enemy', killerViewerId: 'bili:阿伟', victimViewerId: 'bili:老张', x: 44, y: 44 });
+    mgr.advanceTicks(room, 1);
+    const pAwei = mgr.viewerStore.get('bili:阿伟');
+    assert.ok((pAwei?.totalKillsByMyUnits || 0) >= 1, 'Kills after combatLog wraps past 48 must still be processed via WeakSet');
+
+    // Late audience events after match ends must return ok:false and NOT crash
+    mgr.controlMatch(room.id, { action: 'resign', side: 'enemy' });
+    const lateVote = mgr.sendAudienceEvent(room.id, { type: 'vote', user: '阿伟', platform: 'bili', choice: '1' });
+    assert.equal(lateVote.ok, false, 'Late vote after match end must be cleanly rejected');
+    const lateDrop = mgr.sendAudienceEvent(room.id, { type: 'drop', user: '阿伟', platform: 'bili', side: 'player' });
+    assert.equal(lateDrop.ok, false, 'Late drop after match end must be cleanly rejected');
+  } finally {
+    mgr.destroyAll();
+  }
+});
+
+test('LS-5: 2v2 team-aware Win-Prob, team prediction settlement & losing-team show recap', () => {
+  const mgr = createArenaManager();
+  try {
+    const created = mgr.createMatchRoom({ preset: 'coop_2v2', map: 'standard', modeKey: 'blitz', seed: 9106, stepMode: true });
+    const room = mgr.getMatchRoom(created.id);
+    const wp = computeLiveWinProb(room.match.world);
+    assert.equal(wp.leftPct + wp.rightPct, 100);
+    assert.ok(wp.leftSide && wp.rightSide && room.match.world.teamOf(wp.leftSide) !== room.match.world.teamOf(wp.rightSide), '2v2 win-prob compares opposite teams');
+
+    // Predict on teammate side of Team 1 ('ally' or 'player') — team settlement must reward ALL winning teammates!
+    const team1Sides = room.seatMeta.filter(s => s.team === 1).map(s => s.side);
+    const team2Sides = room.seatMeta.filter(s => s.team === 2).map(s => s.side);
+    assert.equal(team1Sides.length, 2);
+    assert.equal(team2Sides.length, 2);
+
+    mgr.sendAudienceEvent(room.id, { type: 'predict', user: '蓝一粉', platform: 'bili', side: team1Sides[0] });
+    mgr.sendAudienceEvent(room.id, { type: 'predict', user: '蓝二粉', platform: 'bili', side: team1Sides[1] });
+    mgr.sendAudienceEvent(room.id, { type: 'predict', user: '红队粉', platform: 'bili', side: team2Sides[0] });
+
+    // Resign both Team 2 seats -> Team 1 wins!
+    mgr.controlMatch(room.id, { action: 'resign', side: team2Sides[0] });
+    mgr.controlMatch(room.id, { action: 'resign', side: team2Sides[1] });
+    const audEnd = mgr.getAudienceState(room.id);
+    assert.ok(audEnd.showRecap, '2v2 match end builds showRecap');
+    assert.equal(audEnd.showRecap.predictionWinnerCount, 2, 'Both Team 1 seat predictors must win when Team 1 wins');
+    assert.ok(team2Sides.includes(audEnd.showRecap.loserSide), 'Loser interview must pick a seat from the losing team, not a winning teammate');
+  } finally {
+    mgr.destroyAll();
+  }
+});

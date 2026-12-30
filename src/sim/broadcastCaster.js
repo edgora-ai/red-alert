@@ -97,6 +97,175 @@ export function createBroadcastCasterState() {
     recentLossTick: new Map(),   // side -> tick of significant loss
     prevTechBlds: new Map(),     // side -> Set<buildingType>
     intentCursor: 0,
+    winProbHistory: [],          // [{ tick, pct }] for 35s comeback swing detection
+    lastComebackAt: -9999,
+    plantedFlags: new Map(),     // side -> { tick, agentName, lineZh, lineEn } for 45s Instant Karma
+  };
+}
+
+// 实时胜率估算引擎（0..100%，综合军力/经济/矿车/科技/超武/地标/建造厂，纯确定性无随机）
+export function computeLiveWinProb(world, seatMeta = []) {
+  if (!world) return { sides: {}, leftSide: 'player', rightSide: 'enemy', leftPct: 50, rightPct: 50 };
+  const rawList = Array.isArray(seatMeta) && seatMeta.length
+    ? seatMeta.map(s => (typeof s === 'string' ? s : s.side))
+    : (world.sideIds || ['player', 'enemy']);
+  const sides = rawList.filter(Boolean);
+  const raw = {};
+  let sum = 0;
+  for (const s of sides) {
+    if (world.eliminated?.has(s)) { raw[s] = 0; continue; }
+    let army = 0, harv = 0, superReady = 0, yards = 0, landmarks = 0, tech = 0;
+    for (const u of world.unitsOf(s)) {
+      if (u.harvester) harv++;
+      else army += (UNITS[u.type]?.cost || 300) * (1 + (u.level || 0) * 0.25);
+    }
+    for (const b of world.buildingsOf(s)) {
+      if (b.type === 'yard') yards++;
+      else if (TECH_BUILDINGS.has(b.type)) tech += 450;
+      if (BUILDINGS[b.type]?.neutral) landmarks += 650;
+    }
+    if (world.upgrades?.[s]?.owned?.has('super') && !world.noSuperweapons) {
+      superReady = (world.superCd?.[s] || 0) <= 0 ? 1800 : 700;
+    }
+    const score = Math.max(120, army + (world.credits?.[s] || 0) * 0.32 + harv * 520 + yards * 1200 + tech + landmarks + superReady);
+    raw[s] = score;
+    sum += score;
+  }
+  const pctMap = {};
+  if (world.winner && sides.length >= 2) {
+    for (const s of sides) pctMap[s] = (world.teamOf(s) === world.winner || s === world.winner) ? 100 : 0;
+  } else {
+    for (const s of sides) pctMap[s] = sum > 0 ? Math.round((raw[s] / sum) * 100) : Math.round(100 / Math.max(1, sides.length));
+  }
+  // Aggregate by distinct teams when >2 seats share 2 teams (e.g. coop_2v2), or top 2 alive sides in FFA
+  const alive = sides.filter(s => !world.eliminated?.has(s));
+  const teams = [...new Set(sides.map(s => world.teamOf(s)))];
+  let leftSide = alive[0] || sides[0] || 'player';
+  let rightSide = alive[1] || sides[1] || 'enemy';
+  let leftPct = 50, rightPct = 50;
+  if (teams.length === 2) {
+    const tA = teams[0], tB = teams[1];
+    leftSide = sides.find(s => world.teamOf(s) === tA) || leftSide;
+    rightSide = sides.find(s => world.teamOf(s) === tB) || rightSide;
+    const sumA = sides.filter(s => world.teamOf(s) === tA).reduce((a, s) => a + (raw[s] || 0), 0);
+    const sumB = sides.filter(s => world.teamOf(s) === tB).reduce((a, s) => a + (raw[s] || 0), 0);
+    if (world.winner) {
+      leftPct = world.winner === tA ? 100 : 0;
+    } else {
+      leftPct = (sumA + sumB) > 0 ? Math.round((sumA / (sumA + sumB)) * 100) : 50;
+    }
+    rightPct = 100 - leftPct;
+  } else if (alive.length >= 2) {
+    const top2 = [...alive].sort((a, b) => (raw[b] || 0) - (raw[a] || 0));
+    leftSide = top2[0]; rightSide = top2[1];
+    const sA = raw[leftSide] || 0, sB = raw[rightSide] || 0;
+    leftPct = (sA + sB) > 0 ? Math.round((sA / (sA + sB)) * 100) : 50;
+    rightPct = 100 - leftPct;
+  } else {
+    leftPct = Math.max(0, Math.min(100, pctMap[leftSide] ?? 50));
+    rightPct = 100 - leftPct;
+  }
+  return { sides: pctMap, leftSide, rightSide, leftPct, rightPct };
+}
+
+const TAUNT_BANK = {
+  player: {
+    dominate: [
+      { zh: '「光棱校准完毕——红军铁皮请排好队蒸发！」', en: '"Prism lenses locked — line up for vaporization!"' },
+      { zh: '「经济科技双领先，这把已经进入蓝军教学时间。」', en: '"Tech and eco ahead — welcome to the Allied clinic."' },
+      { zh: '「对面主力就这？我已经开始倒数轨道离子炮了。」', en: '"That was your main army? Ion Cannon warming up."' },
+    ],
+    defiant: [
+      { zh: '「别急着开香槟！光棱反击连队已经在绕后路上！」', en: '"Don\'t pop champagne yet — Prism flankers inbound!"' },
+      { zh: '「打掉我一台旗舰？下一秒让你看看什么叫科技代差！」', en: '"One flagship down? Watch what real tech superiority looks like!"' },
+    ],
+  },
+  enemy: {
+    dominate: [
+      { zh: '「基洛夫与天启所到之处，寸草不生！」', en: '"Where Kirovs and Apocs roll, nothing survives!"' },
+      { zh: '「蓝军脆皮坦克在我钢铁洪流面前像纸糊一样！」', en: '"Allied paper tanks crumble before the Iron Tide!"' },
+      { zh: '「战术核弹正在装填，记住你们基地现在的样子！」', en: '"Tactical Nuke arming — take a final photo of your base!"' },
+    ],
+    defiant: [
+      { zh: '「钢铁永不屈服！全厂暴兵，跟他们拼刺刀！」', en: '"Steel never bends! Full factories — charge!"' },
+      { zh: '「笑太早了！红军核弹与铁幕随时翻盘！」', en: '"Laugh while you can — Nuke & Iron Curtain incoming!"' },
+    ],
+  },
+};
+
+export function pickCommanderTaunt(world, side, seat = null, mood = 'dominate') {
+  const fac = seat?.faction === 'enemy' || side === 'enemy' ? 'enemy' : 'player';
+  const pool = TAUNT_BANK[fac]?.[mood] || TAUNT_BANK[fac]?.dominate || [];
+  if (!pool.length) return null;
+  const idx = Math.abs((world?.seed || 1) + (world?.tickCount || 0) + (side === 'enemy' ? 7 : 3)) % pool.length;
+  return pool[idx];
+}
+
+const LOSER_QUOTES = {
+  player: [
+    { zh: '「这次只是光棱折射角算偏了 0.3 度！下把把场子找回来！」', en: '"Off by 0.3 degrees on the prism angle — rematch immediately!"' },
+    { zh: '「对面红军太不讲武德了，下局开局直接双线光棱教做人！」', en: '"Brute force rush — next game I\'m double-flanking with Prisms!"' },
+  ],
+  enemy: [
+    { zh: '「要不是弹幕一直搞事，我天启海早就平推对面了！」', en: '"If chat hadn\'t meddled, my Apoc swarm would\'ve rolled them!"' },
+    { zh: '「铁幕只是暂时冷却！下一局双基洛夫直接压境！」', en: '"Iron Curtain was just on cooldown — double Kirovs next round!"' },
+  ],
+};
+
+export function buildBroadcastShowRecap(world, seatMeta = [], { mvpUnit = null, predResult = null, topFollowers = [], roomPulse = null } = {}) {
+  const winSide = world.sideIds.find(s => world.teamOf(s) === world.winner) || world.winner;
+  const winSeat = seatMeta.find(s => s.side === winSide) || seatMeta[0];
+  const loseSeat = seatMeta.find(s => world.teamOf(s.side) !== world.winner)
+    || seatMeta.find(s => s.side !== winSide)
+    || seatMeta[1]
+    || seatMeta[0];
+  const loseFac = loseSeat?.faction === 'enemy' ? 'enemy' : 'player';
+  const qPool = LOSER_QUOTES[loseFac];
+  const quote = qPool[Math.abs((world.seed || 1) + (world.tickCount || 0)) % qPool.length];
+
+  // Blunder ("战犯时刻"): side with worst kill-value-to-spent efficiency or highest losses
+  let blunderZh = '双方鏖战至最后一刻，几乎零失误！';
+  let blunderEn = 'Razor-close tactical duel with minimal blunders!';
+  if (loseSeat) {
+    const ls = world.stats?.[loseSeat.side] || {};
+    if ((ls.lost || 0) >= 8 && (ls.kills || 0) < ls.lost * 0.6) {
+      blunderZh = `${loseSeat.agentName || loseSeat.side} 战损失控（阵亡 ${ls.lost} 单位仅换 ${ls.kills} 杀），经济滚雪球彻底崩盘`;
+      blunderEn = `${loseSeat.agentName || loseSeat.side} bled ${ls.lost} units for only ${ls.kills} kills — brutal trade collapse`;
+    } else if ((ls.spent || 0) >= 5000 && (ls.killsValue || 0) < ls.spent * 0.45) {
+      blunderZh = `${loseSeat.agentName || loseSeat.side} 豪掷 $${Math.round(ls.spent)} 仅打出 $${Math.round(ls.killsValue || 0)} 战果，投资回报跌破冰点`;
+      blunderEn = `${loseSeat.agentName || loseSeat.side} spent $${Math.round(ls.spent)} for just $${Math.round(ls.killsValue || 0)} value — rough ROI`;
+    }
+  }
+
+  let mvp = null;
+  if (mvpUnit && (mvpUnit.kills || 0) > 0) {
+    mvp = {
+      side: mvpUnit.side,
+      type: mvpUnit.type,
+      nameZh: mvpUnit.customPersona?.zh || UNITS[mvpUnit.type]?.name || mvpUnit.type,
+      nameEn: mvpUnit.customPersona?.en || unitNameEn(mvpUnit.type),
+      kills: mvpUnit.kills,
+      viewerName: mvpUnit.viewerOwner?.name || null,
+      loyaltyLevel: mvpUnit.viewerOwner?.loyaltyLevel || 0,
+    };
+  }
+
+  return {
+    winnerSide: winSide,
+    winnerName: winSeat?.agentName || winSide,
+    loserSide: loseSeat?.side || null,
+    loserName: loseSeat?.agentName || loseSeat?.side || '',
+    winReason: world.winReason || '歼灭',
+    durationSec: Math.round((world.tickCount || 0) / TICK_RATE),
+    mvp,
+    blunderZh,
+    blunderEn,
+    loserQuoteZh: quote.zh,
+    loserQuoteEn: quote.en,
+    topPredictor: predResult?.topPredictor || null,
+    predictionWinnerCount: predResult?.winners?.length || 0,
+    topFollowers,
+    roomPulse,
   };
 }
 
@@ -136,17 +305,68 @@ export function evaluateBroadcastBeats(world, state, { nameOf, latestIntents = n
       const uEn = unitNameEn(ev.victimType || 'flagship');
       const sec = describeSector(world, ev.x, ev.y);
       const bounty = ev.bounty || 400;
+      const flag = state.plantedFlags?.get?.(ev.victimSide);
+      const isKarma = !!(flag && (tick - flag.tick) <= 45 * TICK_RATE);
+      if (isKarma) state.plantedFlags.delete(ev.victimSide);
       pushBeat({
         side: ev.killerSide,
-        tag: 'FLAGSHIP DOWN',
-        tagZh: '旗舰陨落',
+        tag: isKarma ? 'INSTANT KARMA' : 'FLAGSHIP DOWN',
+        tagZh: isKarma ? '🤡 现场打脸' : '旗舰陨落',
         priority: 4,
-        holdSec: 6.2,
+        holdSec: 6.4,
+        slowMo: true,
         x: ev.x,
         y: ev.y,
-        thought: `FLAGSHIP DOWN! ${killer} destroyed ${victim}'s ${uEn} in ${sec.en} (+$${bounty} bounty) — massive firepower swing!`,
-        thoughtZh: `${killer} 在${sec.zh}集火击毁 ${victim} 核心旗舰「${uZh}」，独揽 $${bounty} 屠龙赏金，正面火力天平瞬间倾斜！`,
+        thought: isKarma
+          ? `INSTANT KARMA! ${victim} just talked trash and immediately lost their ${uEn} in ${sec.en} (+$${bounty})!`
+          : `FLAGSHIP DOWN! ${killer} destroyed ${victim}'s ${uEn} in ${sec.en} (+$${bounty} bounty) — massive firepower swing!`,
+        thoughtZh: isKarma
+          ? `🤡 光速打脸！${victim} 刚在公屏放完狠话，核心旗舰「${uZh}」就在${sec.zh}被 ${killer} 当场秒杀（+$${bounty}）！`
+          : `${killer} 在${sec.zh}集火击毁 ${victim} 核心旗舰「${uZh}」，独揽 $${bounty} 屠龙赏金，正面火力天平瞬间倾斜！`,
       });
+    } else if (ev.kind === 'audienceDrop') {
+      const who = label(ev.side);
+      const uZh = unitNameZh(ev.unitType || 'prism');
+      const uEn = unitNameEn(ev.unitType || 'prism');
+      const sec = describeSector(world, ev.x, ev.y);
+      pushBeat({
+        side: ev.side,
+        tag: 'FAN DROP',
+        tagZh: '弹幕冠名空投',
+        priority: 3,
+        holdSec: 5.0,
+        x: ev.x,
+        y: ev.y,
+        thought: `AUDIENCE DROP! Follower @${ev.viewerName} (Lv${ev.loyaltyLevel || 1}) orbital-dropped a signature ${uEn} for ${who} in ${sec.en}!`,
+        thoughtZh: `🪂 弹幕空投！关注者「@${ev.viewerName}」（Lv${ev.loyaltyLevel || 1}）冠名的「${uZh}」空降${sec.zh}驰援 ${who}！`,
+      });
+    } else if (ev.kind === 'suddenDeath') {
+      pushBeat({
+        side: world.sideIds?.[0] || 'player',
+        tag: 'SUDDEN DEATH',
+        tagZh: '⚡ 绝杀加时',
+        priority: 4,
+        holdSec: 6.0,
+        x: ev.x,
+        y: ev.y,
+        thought: '8:00 SUDDEN DEATH OVERTIME! Full map revealed, credits boosted & superweapons charging at 2× speed!',
+        thoughtZh: '⚡ 8 分钟绝杀加时开启！全图迷雾解除、军费暴涨、超武冷却减半，终局大决战一触即发！',
+      });
+    } else if (ev.kind === 'kill' && (ev.killerViewerName || ev.victimViewerName) && ev.cost >= 700) {
+      const sec = describeSector(world, ev.x, ev.y);
+      if (ev.killerViewerName) {
+        pushBeat({
+          side: ev.killerSide || 'player',
+          tag: 'FAN ACE',
+          tagZh: '冠名兵高光',
+          priority: 2,
+          holdSec: 4.5,
+          x: ev.x,
+          y: ev.y,
+          thought: `FAN HIGHLIGHT! @${ev.killerViewerName}'s ${unitNameEn(ev.killerType || 'unit')} destroyed ${unitNameEn(ev.victimType || 'unit')} in ${sec.en} (${ev.killerKills || 1} kills)!`,
+          thoughtZh: `🌟 冠名兵立功！关注者「@${ev.killerViewerName}」的${unitNameZh(ev.killerType || 'unit')}在${sec.zh}斩杀${unitNameZh(ev.victimType || 'unit')}（累计 ${ev.killerKills || 1} 杀）！`,
+        });
+      }
     } else if (ev.kind === 'lastStand') {
       const who = label(ev.side);
       const sec = describeSector(world, ev.x, ev.y);
@@ -262,8 +482,35 @@ export function evaluateBroadcastBeats(world, state, { nameOf, latestIntents = n
     }
   }
 
-  // ---------- 3) 实时统计追踪（反杀 / 抄家偷矿 / 大规模遭遇战 / 战略意图解读） ----------
+  // ---------- 3) 实时统计追踪（惊天翻盘 / 反杀 / 抄家偷矿 / 大规模遭遇战 / 战略意图解读） ----------
   const activeSides = (world.sideIds || []).filter(s => !world.eliminated?.has(s));
+  if (activeSides.length === 2 && !world.winner && tick >= 25 * TICK_RATE) {
+    const wp = computeLiveWinProb(world, activeSides);
+    state.winProbHistory ||= [];
+    if (!state.winProbHistory.length || tick - state.winProbHistory[state.winProbHistory.length - 1].tick >= 30) {
+      state.winProbHistory.push({ tick, pct: wp.leftPct });
+      if (state.winProbHistory.length > 40) state.winProbHistory.shift();
+    }
+    const older = state.winProbHistory.find(h => tick - h.tick <= 35 * TICK_RATE);
+    if (older && Math.abs(wp.leftPct - older.pct) >= 22 && tick - (state.lastComebackAt ?? -9999) >= 45 * TICK_RATE) {
+      state.lastComebackAt = tick;
+      const swingSide = wp.leftPct > older.pct ? wp.leftSide : wp.rightSide;
+      const swingDelta = Math.abs(wp.leftPct - older.pct);
+      const anchor = world.unitsOf(swingSide).find(u => u.weapon) || world.buildingsOf(swingSide)[0];
+      pushBeat({
+        side: swingSide,
+        tag: 'COMEBACK SWING',
+        tagZh: '🔥 惊天翻盘预警',
+        priority: 4,
+        holdSec: 5.8,
+        comeback: true,
+        x: anchor?.x ?? world.w * 0.5,
+        y: anchor?.y ?? world.h * 0.5,
+        thought: `MASSIVE COMEBACK SWING! ${label(swingSide)} surged +${swingDelta}% win probability in under 35s — the tide just flipped!`,
+        thoughtZh: `🔥 惊天翻盘预警！${label(swingSide)} 35 秒内胜率暴涨 +${swingDelta}%，战局天平剧烈反转！`,
+      });
+    }
+  }
   const killsDelta = new Map();
   const lossDelta = new Map();
   for (const s of activeSides) {

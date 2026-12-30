@@ -229,6 +229,7 @@ export function serializeMatch(match, camera = null, uiState = null) {
     mutatorDmgMul: w.mutatorDmgMul || 1,
     noSuperweapons: !!w.noSuperweapons,
     noFog: !!w.noFog,
+    suddenDeath: !!w.suddenDeath,
     overdrivePhase: !!w.overdrivePhase,
     stormFront: !!w.stormFront,
     aceMania: !!w.aceMania,
@@ -417,6 +418,7 @@ export function deserializeMatch(snap) {
   if (typeof snap.mutatorDmgMul === 'number') w.mutatorDmgMul = snap.mutatorDmgMul;
   w.noSuperweapons = !!snap.noSuperweapons;
   w.noFog = !!snap.noFog;
+  w.suddenDeath = !!snap.suddenDeath;
   w.overdrivePhase = !!snap.overdrivePhase;
   if (snap.stormFront) w.stormFront = true;
   if (snap.aceMania) w.aceMania = true;

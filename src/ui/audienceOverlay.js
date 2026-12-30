@@ -1,0 +1,451 @@
+// Red Alert L4 Broadcast Showmanship HUD & Interactive Danmaku / Viewer-Memory Director Console
+// Renders: Live Win-Probability Bar, Returning-VIP Welcome Toast, 1/2/3 Danmaku Vote Card,
+// AI Commander Trash-Talk Bubbles, Post-Match Broadcast Show Recap Card, and Built-In Director Console.
+
+import { PAINTS } from '../sim/roster.js';
+import { formatViewerBadge } from '../sim/viewerMemory.js';
+import { escapeHtml as esc } from './html.js';
+import { isEn } from '../i18n/i18n.js';
+
+const PRESET_VIEWERS = [
+  { user: '阿伟', userEn: 'Awei', platform: 'bili', tagZh: '光棱铁粉', tagEn: 'Prism Fan', textZh: '#蓝 #最爱 光棱 #护航', textEn: '#blue #fav prism #order' },
+  { user: '老张', userEn: 'Zhang', platform: 'bili', tagZh: '红军飞艇控', tagEn: 'Kirov Fan', textZh: '#红 #最爱 基洛夫 #整活', textEn: '#red #fav kirov #chaos' },
+  { user: '小橘猫', userEn: 'Mochi', platform: 'douyin', tagZh: '混沌乐子人', tagEn: 'Chaos Fan', textZh: '#最爱 泰坦 #整活', textEn: '#fav titan #chaos' },
+];
+
+export function createAudienceOverlay({ onSendEvent, onFetchViewers, onConsoleToggle, onRematch } = {}) {
+  const winBarEl = typeof document !== 'undefined' ? document.getElementById('broadcastWinBar') : null;
+  const vipEl = typeof document !== 'undefined' ? document.getElementById('audienceVipToast') : null;
+  const pollEl = typeof document !== 'undefined' ? document.getElementById('audiencePollCard') : null;
+  const tauntEl = typeof document !== 'undefined' ? document.getElementById('audienceTauntBubble') : null;
+  const recapEl = typeof document !== 'undefined' ? document.getElementById('audienceShowRecap') : null;
+  const consoleEl = typeof document !== 'undefined' ? document.getElementById('audienceConsoleDrawer') : null;
+
+  let active = false;
+  let consoleOpen = false;
+  let lastState = null;
+  let lastSeats = [];
+  let comebackFlashSec = 0;
+  let cachedViewers = [];
+  let selectedPresetIdx = 0;
+  let customUser = '';
+  let customPlatform = 'bili';
+  let customText = '';
+  let statusMsg = '';
+  const sigs = { winBar: '', vip: '', poll: '', taunt: '', recap: '' };
+
+  function defaultPresetUser(en) {
+    const p = PRESET_VIEWERS[selectedPresetIdx] || PRESET_VIEWERS[0];
+    return en ? p.userEn : p.user;
+  }
+  function defaultPresetText(en) {
+    const p = PRESET_VIEWERS[selectedPresetIdx] || PRESET_VIEWERS[0];
+    return en ? p.textEn : p.textZh;
+  }
+
+  function setStatus(msg) {
+    statusMsg = msg;
+    const el = consoleEl?.querySelector('#audConsoleStatus');
+    if (el) el.textContent = msg;
+  }
+
+  async function refreshViewers() {
+    if (!onFetchViewers) return;
+    try {
+      const res = await onFetchViewers();
+      if (Array.isArray(res?.viewers)) {
+        cachedViewers = res.viewers;
+        renderViewerList();
+      }
+    } catch { /* ignore */ }
+  }
+
+  async function fire(payload, okHint) {
+    if (!onSendEvent) return;
+    try {
+      const res = await onSendEvent(payload);
+      if (res?.ok === false) {
+        setStatus(`⚠ ${res.error || 'Rejected'}`);
+      } else {
+        setStatus(okHint || '✓ OK');
+        refreshViewers();
+      }
+    } catch (err) {
+      setStatus(`⚠ ${err?.message || 'Error'}`);
+    }
+  }
+
+  function renderWinBar(aud, seatMeta = []) {
+    if (!winBarEl) return;
+    if (!active || !aud?.winProb || seatMeta.length < 2 || aud?.showRecap) {
+      if (!winBarEl.hidden) { winBarEl.hidden = true; sigs.winBar = ''; }
+      return;
+    }
+    const en = isEn();
+    const wp = aud.winProb;
+    const cbOn = comebackFlashSec > 0 ? 1 : 0;
+    const sig = `${en}|${wp.leftSide}|${wp.rightSide}|${wp.leftPct}|${aud.suddenDeath ? 1 : 0}|${cbOn}|${aud.predictions?.player || 0}:${aud.predictions?.enemy || 0}|${aud.fanEnergy?.[wp.leftSide] || 0}:${aud.fanEnergy?.[wp.rightSide] || 0}|${aud.roomPulse?.followers || 0}:${aud.roomPulse?.chaosRatio ?? 50}`;
+    if (sig === sigs.winBar) return;
+    sigs.winBar = sig;
+
+    const lSeat = seatMeta.find(s => s.side === wp.leftSide) || seatMeta[0];
+    const rSeat = seatMeta.find(s => s.side === wp.rightSide) || seatMeta[1];
+    const lCol = PAINTS[lSeat?.color]?.color || '#4da3ff';
+    const rCol = PAINTS[rSeat?.color]?.color || '#ff5545';
+    const lName = lSeat?.agentName || wp.leftSide;
+    const rName = rSeat?.agentName || wp.rightSide;
+    const pred = aud.predictions;
+    const predHtml = pred && pred.total > 0
+      ? `<span class="bwb-chip">🎯 ${en ? `Bets ${pred.playerPct}%/${pred.enemyPct}% (${pred.total})` : `押宝 ${pred.playerPct}%:${pred.enemyPct}% (${pred.total}人)`}</span>`
+      : '';
+    const feL = aud.fanEnergy?.[wp.leftSide] || 0;
+    const feR = aud.fanEnergy?.[wp.rightSide] || 0;
+    const fanHtml = (feL > 0 || feR > 0)
+      ? `<span class="bwb-chip">⚡ ${en ? `Cheer ${feL}/${feR}` : `应援 ${feL}%/${feR}%`}</span>`
+      : '';
+    const sdHtml = aud.suddenDeath
+      ? `<span class="bwb-chip is-danger">${en ? '⚡ SUDDEN DEATH' : '⚡ 绝杀加时'}</span>`
+      : '';
+    const cbHtml = cbOn
+      ? `<span class="bwb-chip is-comeback">${en ? '🔥 COMEBACK!' : '🔥 惊天翻盘'}</span>`
+      : '';
+    const pulse = aud.roomPulse;
+    const pulseHtml = pulse && pulse.totalKnown > 0
+      ? `<span class="bwb-chip is-muted">${en ? `Fans ${pulse.followers} · Chaos ${pulse.chaosRatio}%` : `关注 ${pulse.followers} · 整活 ${pulse.chaosRatio}%`}</span>`
+      : '';
+
+    winBarEl.hidden = false;
+    winBarEl.classList.toggle('is-comeback', !!cbOn);
+    winBarEl.innerHTML = `<div class="bwb-head">`
+      + `<span class="bwb-side" style="color:${lCol}">${esc(lName)} <b>${wp.leftPct}%</b></span>`
+      + `<span class="bwb-mid">${cbHtml || sdHtml || `<span class="bwb-label">${en ? 'LIVE WIN PROB' : '实时胜率'}</span>`}${predHtml}${fanHtml}${pulseHtml}</span>`
+      + `<span class="bwb-side" style="color:${rCol}"><b>${wp.rightPct}%</b> ${esc(rName)}</span>`
+      + `</div>`
+      + `<div class="bwb-track"><i style="width:${wp.leftPct}%;background:${lCol}"></i><i style="width:${wp.rightPct}%;background:${rCol}"></i></div>`;
+  }
+
+  function renderVipToast(aud) {
+    if (!vipEl) return;
+    const t = aud?.vipToast;
+    if (!active || !t || aud?.showRecap) {
+      if (!vipEl.hidden) { vipEl.hidden = true; sigs.vip = ''; }
+      return;
+    }
+    const en = isEn();
+    const sig = `${en}|${t.id}`;
+    if (sig === sigs.vip) return;
+    sigs.vip = sig;
+
+    vipEl.hidden = false;
+    vipEl.innerHTML = `<span class="avt-icon">💖</span>`
+      + `<div class="avt-body">`
+      + `<b>${esc(en ? t.en : t.zh)}</b>`
+      + `<small>${esc(en ? t.badgeEn : t.badgeZh)}</small>`
+      + `</div>`;
+  }
+
+  function renderPollCard(aud) {
+    if (!pollEl) return;
+    const poll = aud?.poll;
+    if (!active || !poll || !poll.options?.length || aud?.showRecap) {
+      if (!pollEl.hidden) { pollEl.hidden = true; sigs.poll = ''; }
+      return;
+    }
+    const en = isEn();
+    const votesSig = poll.options.map(o => `${o.key}:${o.votes || 0}`).join(',');
+    const pulse = aud.roomPulse;
+    const sig = `${en}|${poll.id}|${poll.remainSec}|${votesSig}|${pulse?.blueShare ?? 50}:${pulse?.chaosRatio ?? 50}`;
+    if (sig === sigs.poll) return;
+    sigs.poll = sig;
+
+    const total = Math.max(1, poll.totalVotes || 0);
+    const tasteLine = pulse && pulse.activeCount > 0
+      ? (en ? `Room taste: Blue ${pulse.blueShare}% · Chaos ${pulse.chaosRatio}%` : `直播间偏好：蓝 ${pulse.blueShare}% · 整活度 ${pulse.chaosRatio}%`)
+      : (en ? 'Type 1 / 2 / 3 in chat or click to vote!' : '弹幕扣 1 / 2 / 3 或直接点击投票！');
+
+    pollEl.hidden = false;
+    // Update existing buttons in-place when same poll ID & language to avoid detaching buttons during human clicks!
+    const existingId = pollEl.dataset.pollId;
+    const langTag = en ? 'en' : 'zh';
+    if (existingId === poll.id && pollEl.dataset.pollLang === langTag && pollEl.querySelectorAll('button[data-vote-key]').length === poll.options.length) {
+      const timerEl = pollEl.querySelector('.apc-timer');
+      if (timerEl) timerEl.textContent = `${poll.remainSec}s`;
+      const footEl = pollEl.querySelector('.apc-foot');
+      if (footEl) footEl.textContent = tasteLine;
+      for (const o of poll.options) {
+        const btn = pollEl.querySelector(`button[data-vote-key="${o.key}"]`);
+        if (!btn) continue;
+        const pct = poll.totalVotes > 0 ? Math.round(((o.votes || 0) / total) * 100) : 0;
+        const fill = btn.querySelector('.apc-fill');
+        const pctEl = btn.querySelector('.apc-pct');
+        if (fill) fill.style.width = `${pct}%`;
+        if (pctEl) pctEl.textContent = `${o.votes || 0} (${pct}%)`;
+      }
+      return;
+    }
+
+    pollEl.dataset.pollId = poll.id;
+    pollEl.dataset.pollLang = langTag;
+    pollEl.innerHTML = `<div class="apc-head">`
+      + `<b>🗳 ${en ? 'AUDIENCE TWIST VOTE' : '弹幕战区突变投票'}</b>`
+      + `<span class="apc-timer">${poll.remainSec}s</span>`
+      + `</div>`
+      + `<div class="apc-opts">${poll.options.map(o => {
+        const pct = poll.totalVotes > 0 ? Math.round(((o.votes || 0) / total) * 100) : 0;
+        return `<button type="button" class="apc-opt" data-vote-key="${esc(o.key)}">`
+          + `<i class="apc-fill" style="width:${pct}%"></i>`
+          + `<kbd>${esc(o.key)}</kbd>`
+          + `<span class="apc-label">${esc(o.icon)} ${esc(en ? o.en : o.zh)}</span>`
+          + `<em class="apc-pct">${o.votes || 0} (${pct}%)</em>`
+          + `</button>`;
+      }).join('')}</div>`
+      + `<div class="apc-foot">${esc(tasteLine)}</div>`;
+
+    for (const btn of pollEl.querySelectorAll('button[data-vote-key]')) {
+      btn.onclick = () => {
+        const curEn = isEn();
+        const voter = (customUser || defaultPresetUser(curEn)).trim();
+        fire({
+          type: 'vote',
+          user: voter,
+          platform: customPlatform,
+          choice: btn.dataset.voteKey,
+        }, curEn ? `Voted #${btn.dataset.voteKey}!` : `已投票选项 ${btn.dataset.voteKey}！`);
+      };
+    }
+  }
+
+  function renderTauntBubble(aud, seatMeta = []) {
+    if (!tauntEl) return;
+    const t = aud?.activeTaunt;
+    if (!active || !t || aud?.showRecap) {
+      if (!tauntEl.hidden) { tauntEl.hidden = true; sigs.taunt = ''; }
+      return;
+    }
+    const en = isEn();
+    const isLeft = seatMeta[0]?.side === t.side;
+    const shift = !isLeft && consoleOpen;
+    const sig = `${en}|${t.id}|${isLeft ? 'L' : 'R'}|${shift ? 1 : 0}`;
+    if (sig === sigs.taunt) return;
+    sigs.taunt = sig;
+
+    const hex = PAINTS[t.color]?.color || (t.side === 'enemy' ? '#ff5545' : '#4da3ff');
+    tauntEl.hidden = false;
+    tauntEl.className = `${isLeft ? 'is-left' : 'is-right'}${shift ? ' is-console-open' : ''}`;
+    tauntEl.style.setProperty('--taunt-col', hex);
+    tauntEl.innerHTML = `<div class="atb-head"><b>💬 ${esc(t.agentName)}</b><span>${en ? 'TRASH TALK' : '公屏嘴炮'}</span></div>`
+      + `<div class="atb-text">${esc(en ? t.en : t.zh)}</div>`;
+  }
+
+  function renderShowRecap(aud) {
+    if (!recapEl) return;
+    const r = aud?.showRecap;
+    const show = !!(active && r);
+    if (typeof document !== 'undefined') {
+      document.body?.classList?.toggle('has-show-recap', show);
+    }
+    if (!show) {
+      if (!recapEl.hidden) { recapEl.hidden = true; sigs.recap = ''; }
+      return;
+    }
+    const en = isEn();
+    const sig = `${en}|${r.winnerSide}|${r.durationSec}|${r.mvp?.kills || 0}|${r.predictionWinnerCount || 0}|${r.topFollowers?.length || 0}`;
+    if (sig === sigs.recap) return;
+    sigs.recap = sig;
+
+    const winSafe = esc(r.winnerName || r.winnerSide || '');
+    const mvpHtml = r.mvp
+      ? `<div class="asr-row"><span class="asr-k">🏆 ${en ? 'MATCH MVP' : '本场 MVP'}</span><b>${esc(en ? r.mvp.nameEn : r.mvp.nameZh)} · ${r.mvp.kills}${en ? ' kills' : ' 杀'}${r.mvp.viewerName ? ` (💖 @${esc(r.mvp.viewerName)})` : ''}</b></div>`
+      : '';
+    const predHtml = r.topPredictor
+      ? `<div class="asr-row"><span class="asr-k">🎯 ${en ? 'TOP PREDICTOR' : '押宝连红王'}</span><b>@${esc(r.topPredictor.name)} · ${r.topPredictor.streak}${en ? 'W Streak' : ' 连红'} (${r.predictionWinnerCount}${en ? ' won' : ' 人命中'})</b></div>`
+      : '';
+    const fansHtml = r.topFollowers?.length
+      ? `<div class="asr-fans"><span class="asr-k">💖 ${en ? 'ACTIVE FOLLOWERS & TASTES' : '本场关注者画像'}</span><div class="asr-chips">${r.topFollowers.map(f => `<span class="asr-chip">@${esc(f.name)} · ${esc(en ? f.badgeEn : f.badgeZh)}</span>`).join('')}</div></div>`
+      : '';
+    const actionsHtml = `<div class="asr-actions">`
+      + `<button type="button" class="asr-btn" data-recap-rematch="same">🔄 ${en ? 'Instant Rematch' : '原配置再来一局'}</button>`
+      + `<button type="button" class="asr-btn is-swap" data-recap-rematch="swap">🔀 ${en ? 'Swap Sides' : '互换阵营再战'}</button>`
+      + `</div>`;
+
+    recapEl.hidden = false;
+    recapEl.innerHTML = `<div class="asr-title">📺 ${en ? `SHOW RECAP · ${winSafe} WINS!` : `直播间赛后节目单 · ${winSafe} 获胜！`}</div>`
+      + mvpHtml
+      + `<div class="asr-row"><span class="asr-k">💥 ${en ? 'BLUNDER OF THE MATCH' : '本场战犯时刻'}</span><span>${esc(en ? r.blunderEn : r.blunderZh)}</span></div>`
+      + `<div class="asr-row is-quote"><span class="asr-k">🎙 ${esc(r.loserName)} ${en ? '(LOSER INTERVIEW)' : '（败者嘴硬采访）'}</span><em>${esc(en ? r.loserQuoteEn : r.loserQuoteZh)}</em></div>`
+      + predHtml
+      + fansHtml
+      + actionsHtml;
+
+    for (const btn of recapEl.querySelectorAll('button[data-recap-rematch]')) {
+      btn.onclick = () => onRematch?.(btn.dataset.recapRematch === 'swap');
+    }
+  }
+
+  function renderViewerList() {
+    const listEl = consoleEl?.querySelector('#audViewerMemList');
+    if (!listEl) return;
+    const en = isEn();
+    if (!cachedViewers.length) {
+      listEl.innerHTML = `<div class="acd-empty">${en ? 'No follower profiles yet — click Follow or Drop above!' : '暂无关注者记忆，点上方「关注/模拟弹幕」立即写入持久化画像！'}</div>`;
+      return;
+    }
+    listEl.innerHTML = cachedViewers.slice(0, 8).map(p => {
+      const badge = formatViewerBadge(p, en);
+      const kills = p.totalKillsByMyUnits || 0;
+      const drops = p.totalUnitsSpawned || 0;
+      const folLabel = en ? 'FOLLOW' : '关注';
+      return `<div class="acd-viewer-row">`
+        + `<div><b>@${esc(p.name)}</b>${p.followed ? ` <span class="acd-fol">${folLabel}</span>` : ''}<small>${esc(badge)}</small></div>`
+        + `<span class="acd-stat">${en ? `${drops} drops · ⚔${kills}` : `空投${drops} · ⚔${kills}`}</span>`
+        + `</div>`;
+    }).join('');
+  }
+
+  function renderConsole() {
+    if (!consoleEl) return;
+    if (!active || !consoleOpen) {
+      consoleEl.hidden = true;
+      return;
+    }
+    const en = isEn();
+    const userVal = customUser || defaultPresetUser(en);
+    const textVal = customText || defaultPresetText(en);
+    consoleEl.hidden = false;
+    consoleEl.innerHTML = `<div class="acd-head">`
+      + `<b>🎛 ${en ? 'LIVE AUDIENCE & FOLLOWER MEMORY CONSOLE' : '直播互动 & 关注者喜好记忆演播控台'}</b>`
+      + `<button type="button" id="audConsoleClose">✕</button>`
+      + `</div>`
+      + `<div class="acd-presets">${PRESET_VIEWERS.map((v, i) => `<button type="button" class="acd-preset${i === selectedPresetIdx ? ' active' : ''}" data-preset="${i}">@${esc(en ? v.userEn : v.user)} (${esc(en ? v.tagEn : v.tagZh)})</button>`).join('')}</div>`
+      + `<div class="acd-form">`
+      + `<input id="audUserInp" type="text" value="${esc(userVal)}" placeholder="${en ? 'Viewer Name' : '观众昵称'}" />`
+      + `<input id="audTextInp" type="text" value="${esc(textVal)}" placeholder="${en ? '#blue #fav prism #chaos' : '#蓝 #最爱 光棱 #整活'}" />`
+      + `</div>`
+      + `<div class="acd-actions">`
+      + `<button type="button" data-act="follow">💖 ${en ? 'Follow / Return' : '关注/老粉回归'}</button>`
+      + `<button type="button" data-act="pref">💾 ${en ? 'Send Danmaku' : '发弹幕记喜好'}</button>`
+      + `<button type="button" data-act="drop">🪂 ${en ? 'Drop Fav Unit' : '冠名空投(按喜好)'}</button>`
+      + `<button type="button" data-act="predictBlue">🎯 ${en ? 'Bet Blue' : '押蓝赢'}</button>`
+      + `<button type="button" data-act="predictRed">🎯 ${en ? 'Bet Red' : '押红赢'}</button>`
+      + `<button type="button" data-act="cheer">⚡ ${en ? 'Cheer Energy' : '应援充能'}</button>`
+      + `<button type="button" data-act="openPoll">🗳 ${en ? 'Start 15s Vote' : '发起15s投票'}</button>`
+      + `<button type="button" data-act="taunt">💬 ${en ? 'AI Trash Talk' : '触发AI嘴炮'}</button>`
+      + `</div>`
+      + `<div id="audConsoleStatus" class="acd-status">${esc(statusMsg || (en ? 'Ready — preferences persist across matches' : '就绪 · 每位关注者的阵营/本命兵种/整活偏好跨局持久化记忆'))}</div>`
+      + `<div class="acd-subhead">${en ? 'PERSISTENT FOLLOWER PROFILES' : '已记住的关注者喜好档案（跨局持久化）'}</div>`
+      + `<div id="audViewerMemList" class="acd-viewer-list"></div>`;
+
+    const closeBtn = consoleEl.querySelector('#audConsoleClose');
+    if (closeBtn) {
+      closeBtn.onclick = () => {
+        consoleOpen = false;
+        renderConsole();
+        if (lastState) renderTauntBubble(lastState, lastSeats);
+        onConsoleToggle?.(false);
+      };
+    }
+    const uInp = consoleEl.querySelector('#audUserInp');
+    const tInp = consoleEl.querySelector('#audTextInp');
+    if (uInp) uInp.oninput = () => { customUser = uInp.value; };
+    if (tInp) tInp.oninput = () => { customText = tInp.value; };
+
+    for (const btn of consoleEl.querySelectorAll('button[data-preset]')) {
+      btn.onclick = () => {
+        selectedPresetIdx = Number(btn.dataset.preset) || 0;
+        const p = PRESET_VIEWERS[selectedPresetIdx];
+        if (p) {
+          const curEn = isEn();
+          customUser = curEn ? p.userEn : p.user;
+          customPlatform = p.platform;
+          customText = curEn ? p.textEn : p.textZh;
+        }
+        renderConsole();
+      };
+    }
+
+    for (const btn of consoleEl.querySelectorAll('button[data-act]')) {
+      btn.onclick = () => {
+        const curEn = isEn();
+        const act = btn.dataset.act;
+        const user = (customUser || defaultPresetUser(curEn)).trim();
+        const text = (customText || defaultPresetText(curEn)).trim();
+        if (act === 'follow') return fire({ type: 'follow', user, platform: customPlatform }, curEn ? `💖 @${user} followed / returned` : `💖 @${user} 已关注/回归`);
+        if (act === 'pref') return fire({ type: 'chat', user, platform: customPlatform, text, followed: true }, curEn ? `💾 Saved @${user}'s taste` : `💾 已记录 @${user} 弹幕与喜好`);
+        if (act === 'drop') return fire({ type: 'drop', user, platform: customPlatform }, curEn ? `🪂 Dropped @${user}'s favorite unit!` : `🪂 已按 @${user} 历史喜好空投冠名单位！`);
+        if (act === 'predictBlue') return fire({ type: 'predict', user, platform: customPlatform, side: 'player' }, curEn ? `🎯 @${user} bet Blue` : `🎯 @${user} 押宝蓝军`);
+        if (act === 'predictRed') return fire({ type: 'predict', user, platform: customPlatform, side: 'enemy' }, curEn ? `🎯 @${user} bet Red` : `🎯 @${user} 押宝红军`);
+        if (act === 'cheer') return fire({ type: 'cheer', user, platform: customPlatform }, curEn ? `⚡ @${user} cheered!` : `⚡ @${user} 应援充能！`);
+        if (act === 'openPoll') return fire({ type: 'openPoll', durationSec: 15 }, curEn ? '🗳 15s Audience Poll started!' : '🗳 已开启 15 秒弹幕投票！');
+        if (act === 'taunt') return fire({ type: 'taunt', side: 'enemy', zh: '「基洛夫全速压境，蓝军准备投降吧！」', en: '"Kirovs inbound — prepare to surrender!"' }, curEn ? '💬 AI Trash Talk sent (45s Instant Karma active)' : '💬 已发送 AI 公屏嘴炮（45s内掉旗舰将触发打脸）');
+      };
+    }
+
+    renderViewerList();
+  }
+
+  function update(aud, seatMeta = []) {
+    lastState = aud;
+    lastSeats = seatMeta;
+    renderWinBar(aud, seatMeta);
+    renderVipToast(aud);
+    renderPollCard(aud);
+    renderTauntBubble(aud, seatMeta);
+    renderShowRecap(aud);
+  }
+
+  function tick(dt) {
+    if (comebackFlashSec > 0) {
+      comebackFlashSec = Math.max(0, comebackFlashSec - dt);
+      if (comebackFlashSec <= 0 && winBarEl) {
+        winBarEl.classList.remove('is-comeback');
+        sigs.winBar = '';
+      }
+    }
+  }
+
+  function triggerComebackFlash() {
+    comebackFlashSec = 5.5;
+    sigs.winBar = '';
+  }
+
+  function toggleConsole(force = null) {
+    consoleOpen = force === null ? !consoleOpen : !!force;
+    renderConsole();
+    if (lastState) renderTauntBubble(lastState, lastSeats);
+    if (consoleOpen) refreshViewers();
+    return consoleOpen;
+  }
+
+  function refreshLanguage(seatMeta = lastSeats) {
+    sigs.winBar = sigs.vip = sigs.poll = sigs.taunt = sigs.recap = '';
+    if (pollEl) delete pollEl.dataset.pollId;
+    if (lastState) update(lastState, seatMeta);
+    if (consoleOpen) renderConsole();
+  }
+
+  function setActive(on) {
+    active = !!on;
+    if (!active) {
+      consoleOpen = false;
+      comebackFlashSec = 0;
+      lastState = null;
+      sigs.winBar = sigs.vip = sigs.poll = sigs.taunt = sigs.recap = '';
+      if (typeof document !== 'undefined') document.body?.classList?.remove('has-show-recap');
+      for (const el of [winBarEl, vipEl, pollEl, tauntEl, recapEl, consoleEl]) {
+        if (el) el.hidden = true;
+      }
+    }
+  }
+
+  return {
+    update,
+    tick,
+    triggerComebackFlash,
+    toggleConsole,
+    refreshViewers,
+    refreshLanguage,
+    setActive,
+    get consoleOpen() { return consoleOpen; },
+    get state() { return lastState; },
+  };
+}

@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createArenaManager, handleMcpJsonRpc, MCP_TOOLS, MCP_PROTOCOL_VERSION } from './arena-core.mjs';
+import { createPersistentViewerStore } from './arena-viewers-store.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WS_MAGIC = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -179,12 +180,16 @@ function sendJson(res, status, data) {
   res.end(body);
 }
 
-export function createAgentArenaServer({ port = 8090, host = '0.0.0.0', rootDir = ROOT_DIR, silent = false } = {}) {
+export function createAgentArenaServer({ port = 8090, host = '0.0.0.0', rootDir = ROOT_DIR, silent = false, viewerStorePath = path.join(ROOT_DIR, 'data', 'arena-viewers.json') } = {}) {
   let boundPort = port;
   const wsClients = new Set(); // { ws, matchId, side }
+  const persistedViewers = createPersistentViewerStore(viewerStorePath);
 
   const manager = createArenaManager({
     baseUrlProvider: () => `http://localhost:${boundPort}`,
+    viewerStore: persistedViewers.store,
+    onPersistViewers: () => persistedViewers.scheduleSave(),
+    onFlushViewers: () => persistedViewers.flushNow(),
     onBundle(room, bundle) {
       for (const c of wsClients) {
         if (c.matchId === room.id) c.ws.sendJson(bundle);
@@ -294,6 +299,25 @@ export function createAgentArenaServer({ port = 8090, host = '0.0.0.0', rootDir 
           return sendJson(res, 200, manager.getCatalog());
         }
 
+        if (pathname === '/api/arena/viewers' && req.method === 'GET') {
+          const sortBy = url.searchParams.get('sort') || 'loyalty';
+          const limit = Math.max(1, Math.min(100, Number(url.searchParams.get('limit')) || 30));
+          return sendJson(res, 200, manager.listViewers({ sortBy, limit }));
+        }
+
+        if (pathname === '/api/arena/viewers' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          return sendJson(res, 200, manager.updateViewer(body));
+        }
+
+        const mViewer = pathname.match(/^\/api\/arena\/viewers\/(.+)$/);
+        if (mViewer && req.method === 'GET') {
+          const vid = decodeURIComponent(mViewer[1]);
+          const profile = manager.getViewer(vid);
+          if (!profile) return sendJson(res, 404, { error: `Viewer "${vid}" not found` });
+          return sendJson(res, 200, { profile });
+        }
+
         if (pathname === '/api/arena/matches' && req.method === 'GET') {
           return sendJson(res, 200, { matches: manager.listMatches() });
         }
@@ -361,6 +385,15 @@ export function createAgentArenaServer({ port = 8090, host = '0.0.0.0', rootDir 
               }
             }
             return sendJson(res, 200, manager.observe(matchId, { side }));
+          }
+
+          if (sub === 'audience' && req.method === 'GET') {
+            return sendJson(res, 200, manager.getAudienceState(matchId));
+          }
+
+          if (sub === 'audience' && req.method === 'POST') {
+            const body = await readJsonBody(req);
+            return sendJson(res, 200, manager.sendAudienceEvent(matchId, body));
           }
 
           if (sub === 'log' && req.method === 'GET') {
@@ -433,13 +466,26 @@ export function createAgentArenaServer({ port = 8090, host = '0.0.0.0', rootDir 
           return;
         }
         if (msg.type === 'arena_cmd' && client.matchId && msg.cmd) {
-          const targetSide = msg.side || client.side;
-          if (targetSide) manager.submitRawCommand(client.matchId, targetSide, msg.cmd);
+          const SERVER_ONLY_CMDS = new Set(['audienceDrop', 'audienceMutator', 'audienceSupport', 'suddenDeath']);
+          if (SERVER_ONLY_CMDS.has(msg.cmd.type)) {
+            client.ws.sendJson({ type: 'arena_error', message: `Command "${msg.cmd.type}" is server-managed` });
+            return;
+          }
+          if (client.side) manager.submitRawCommand(client.matchId, client.side, msg.cmd);
           return;
         }
         if (msg.type === 'arena_control' && client.matchId) {
           try {
             manager.controlMatch(client.matchId, msg);
+          } catch (err) {
+            client.ws.sendJson({ type: 'arena_error', message: err.message });
+          }
+          return;
+        }
+        if (msg.type === 'audience_event' && client.matchId) {
+          try {
+            const res = manager.sendAudienceEvent(client.matchId, msg.payload || msg);
+            client.ws.sendJson({ type: 'audience_ack', ...res });
           } catch (err) {
             client.ws.sendJson({ type: 'arena_error', message: err.message });
           }
@@ -482,6 +528,7 @@ export function createAgentArenaServer({ port = 8090, host = '0.0.0.0', rootDir 
       manager.destroyAll();
       for (const c of wsClients) c.ws.close();
       wsClients.clear();
+      server.closeAllConnections?.();
       return new Promise(resolve => server.close(() => resolve()));
     },
   };
@@ -491,6 +538,9 @@ const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve
 if (isMain) {
   const port = Number(process.argv[2] || process.env.PORT || 8090);
   const srv = createAgentArenaServer({ port });
+  const shutdown = () => { srv.close().finally(() => process.exit(0)); };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
   srv.start().catch(err => {
     console.error('Failed to start Agent Arena Server:', err.message);
     process.exit(1);

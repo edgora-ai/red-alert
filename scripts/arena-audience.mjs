@@ -1,0 +1,596 @@
+// Arena Room Audience Interactivity, Live Polls, Predictions, Viewer Memory Sync & Overtime Coordinator
+// Keeps `scripts/arena-core.mjs` clean while driving deterministic audience events & broadcast showmanship.
+
+import { TICK_RATE, UNITS } from '../src/config.js';
+import { pickPollOptions } from '../src/sim/audienceEvents.js';
+import { normalizeViewerId, formatViewerBadge } from '../src/sim/viewerMemory.js';
+import { computeLiveWinProb, buildBroadcastShowRecap, pickCommanderTaunt } from '../src/sim/broadcastCaster.js';
+
+const POLL_FIRST_TICK = 65 * TICK_RATE;
+const POLL_INTERVAL_TICKS = 90 * TICK_RATE;
+const POLL_DURATION_TICKS = 15 * TICK_RATE;
+const POLL_MIN_COOLDOWN_TICKS = 20 * TICK_RATE;
+const PREDICTION_LOCK_TICK = 3 * 60 * TICK_RATE;
+const SUDDEN_DEATH_TICK = 8 * 60 * TICK_RATE;
+const MAX_ROOM_VIEWERS = 500;
+
+export function createRoomAudienceState(room) {
+  const fanEnergy = {};
+  for (const s of room.seatMeta || []) fanEnergy[s.side] = 0;
+  return {
+    enabled: room.audienceEnabled !== false,
+    suddenDeathEnabled: room.suddenDeathEnabled !== false,
+    activeViewers: new Set(),
+    welcomedViewers: new Set(),
+    predictions: new Map(), // viewerId -> { viewerId, name, side }
+    activePoll: null,
+    nextPollTick: POLL_FIRST_TICK,
+    lastPollClosedTick: -99999,
+    pollCount: 0,
+    fanEnergy,
+    winProb: computeLiveWinProb(room.match.world, room.seatMeta),
+    lastWinProbTick: -999,
+    lastTauntTick: -999,
+    activeTaunt: null, // { id, side, agentName, color, zh, en, expiresAtTick }
+    vipToast: null,    // { id, viewerId, name, badgeZh, badgeEn, zh, en, expiresAtTick }
+    recentFeed: [],    // last 14 audience entries
+    seenCombatEvents: new WeakSet(),
+    settled: false,
+    showRecap: null,
+    seq: 0,
+  };
+}
+
+function trackActiveViewer(aud, viewerId) {
+  if (!aud.activeViewers.has(viewerId) && aud.activeViewers.size < MAX_ROOM_VIEWERS) {
+    aud.activeViewers.add(viewerId);
+  }
+}
+
+function pushAudienceFeed(aud, entry) {
+  aud.recentFeed.push({ seq: ++aud.seq, ...entry });
+  if (aud.recentFeed.length > 14) aud.recentFeed.splice(0, aud.recentFeed.length - 14);
+}
+
+function factionBySideMap(room) {
+  const out = {};
+  for (const s of room.seatMeta || []) out[s.side] = s.faction;
+  return out;
+}
+
+function validSide(room, rawSide) {
+  if (!rawSide || typeof rawSide !== 'string') return null;
+  const clean = rawSide.trim();
+  return room.seatBySide.has(clean) ? clean : null;
+}
+
+function maybeWelcomeReturningVip(room, profile, nowTick) {
+  const aud = room.audience;
+  if (!aud || !profile) return null;
+  trackActiveViewer(aud, profile.viewerId);
+  if (aud.welcomedViewers.has(profile.viewerId)) return null;
+  if (aud.welcomedViewers.size < MAX_ROOM_VIEWERS) aud.welcomedViewers.add(profile.viewerId);
+  if (!profile.followed || (profile.matchesWatched || 0) < 1) return null;
+
+  const badgeZh = formatViewerBadge(profile, false);
+  const badgeEn = formatViewerBadge(profile, true);
+  const zh = `欢迎老粉「@${profile.name}」（${badgeZh}）回到直播间！`;
+  const en = `Welcome back VIP @${profile.name} (${badgeEn})!`;
+  aud.vipToast = {
+    id: ++aud.seq,
+    viewerId: profile.viewerId,
+    name: profile.name,
+    loyaltyLevel: profile.loyaltyLevel || 1,
+    badgeZh,
+    badgeEn,
+    zh,
+    en,
+    expiresAtTick: nowTick + 7 * TICK_RATE,
+  };
+  pushAudienceFeed(aud, { kind: 'vip', viewerId: profile.viewerId, name: profile.name, zh, en, tick: nowTick });
+  return aud.vipToast;
+}
+
+export function openAudiencePoll(room, viewerStore, { durationSec = 15, bypassCooldown = false } = {}) {
+  const aud = room.audience;
+  const w = room.match.world;
+  if (!aud || w.winner || aud.activePoll) return aud?.activePoll || null;
+  if (!bypassCooldown && (w.tickCount - aud.lastPollClosedTick) < POLL_MIN_COOLDOWN_TICKS) return null;
+  const pulse = viewerStore.getRoomTastePulse([...aud.activeViewers]);
+  const options = pickPollOptions(w, pulse, aud.pollCount);
+  aud.pollCount += 1;
+  const durTicks = Math.max(5, Math.min(30, Number(durationSec) || 15)) * TICK_RATE;
+  aud.activePoll = {
+    id: `poll-${room.id}-${aud.pollCount}`,
+    index: aud.pollCount,
+    startedTick: w.tickCount,
+    endsTick: w.tickCount + durTicks,
+    options: options.map(o => ({ ...o, votes: 0 })),
+    voters: new Map(),
+    rewardedVoters: new Set(),
+  };
+  aud.nextPollTick = w.tickCount + POLL_INTERVAL_TICKS;
+  pushAudienceFeed(aud, {
+    kind: 'poll_open',
+    zh: `🗳 弹幕投票开启！扣 1/2/3 决定战区突变（${Math.round(durTicks / TICK_RATE)}s）`,
+    en: `🗳 Audience Poll LIVE! Type 1/2/3 to trigger a theater twist (${Math.round(durTicks / TICK_RATE)}s)`,
+    tick: w.tickCount,
+  });
+  return aud.activePoll;
+}
+
+export function resolveAudiencePoll(room, { submitRawCommand, recordThought }, { forceIfEmpty = false } = {}) {
+  const aud = room.audience;
+  const poll = aud?.activePoll;
+  const w = room.match.world;
+  if (!poll || w.winner) return null;
+
+  const totalVotes = poll.options.reduce((s, o) => s + (o.votes || 0), 0);
+  aud.activePoll = null;
+  aud.lastPollClosedTick = w.tickCount;
+  if (totalVotes === 0 && !forceIfEmpty) {
+    return { resolved: false, reason: 'no_votes' };
+  }
+  const ranked = [...poll.options].sort((a, b) => (b.votes || 0) - (a.votes || 0));
+  const winner = ranked[0];
+  const primarySide = room.seatMeta[0]?.side || 'player';
+  const ok = submitRawCommand(room.id, primarySide, { type: 'audienceMutator', mutatorId: winner.id });
+  const zh = `🗳 弹幕投票结果：${winner.icon} ${winner.zh}（${winner.votes} 票）已空降战场！`;
+  const en = `🗳 Poll Winner: ${winner.icon} ${winner.en} (${winner.votes} votes) deployed!`;
+  pushAudienceFeed(aud, { kind: 'poll_win', mutatorId: winner.id, votes: winner.votes, zh, en, tick: w.tickCount });
+  recordThought?.(room, primarySide, en, {
+    kind: 'event',
+    tag: 'AUDIENCE VOTE',
+    tagZh: '弹幕天灾',
+    thoughtZh: zh,
+    priority: 3,
+    holdSec: 5.0,
+    x: w.w * 0.5,
+    y: w.h * 0.5,
+  });
+  return { resolved: !!ok, winner, totalVotes };
+}
+
+export function tickRoomAudience(room, { viewerStore, persistSchedule, submitRawCommand, recordThought }) {
+  const aud = room.audience;
+  const w = room.match.world;
+  if (!aud || !w) return;
+
+  // 1) Expire temporary UI toasts/taunts
+  if (aud.vipToast && w.tickCount >= aud.vipToast.expiresAtTick) aud.vipToast = null;
+  if (aud.activeTaunt && w.tickCount >= aud.activeTaunt.expiresAtTick) aud.activeTaunt = null;
+
+  // 2) Update live Win Probability every 30 ticks (1 Hz)
+  if (w.tickCount - aud.lastWinProbTick >= 30 || w.winner) {
+    aud.lastWinProbTick = w.tickCount;
+    aud.winProb = computeLiveWinProb(w, room.seatMeta);
+  }
+
+  // 3) Process new combatLog kills using WeakSet (never freezes after 48-entry ring buffer cap!)
+  for (const ev of w.combatLog || []) {
+    if (!ev || aud.seenCombatEvents.has(ev)) continue;
+    aud.seenCombatEvents.add(ev);
+    if (ev.kind !== 'kill') continue;
+
+    const isHostileKill = !!(ev.killerSide && ev.victimSide && w.hostile(ev.killerSide, ev.victimSide));
+    if (isHostileKill && (ev.killerViewerId || ev.victimViewerId)) {
+      const grudge = viewerStore.recordUnitKill({
+        killerViewerId: ev.killerViewerId,
+        victimViewerId: ev.victimViewerId,
+        killerUnitKills: ev.killerKills || 1,
+      });
+      persistSchedule?.();
+      if (grudge) {
+        const kUnit = UNITS[ev.killerType]?.name || '冠名部队';
+        const vUnit = UNITS[ev.victimType]?.name || '冠名部队';
+        const zh = `🔥 粉丝恩怨！@${grudge.killerName} 的${kUnit}击毁了 @${grudge.victimName} 的${vUnit}（交手 ${grudge.headToHead}）！`;
+        const en = `🔥 FAN RIVALRY! @${grudge.killerName}'s unit destroyed @${grudge.victimName}'s unit (H2H ${grudge.headToHead})!`;
+        pushAudienceFeed(aud, { kind: 'grudge', zh, en, tick: w.tickCount });
+        recordThought?.(room, ev.killerSide || 'player', en, {
+          kind: 'event',
+          tag: 'FAN RIVALRY',
+          tagZh: '粉丝恩怨',
+          thoughtZh: zh,
+          priority: 2,
+          holdSec: 4.5,
+          x: ev.x,
+          y: ev.y,
+        });
+      }
+    }
+    // Emit juicy Commander Trash-Talk on flagship/hero kill or high-value structure destruction
+    if (!w.winner && isHostileKill && (w.tickCount - aud.lastTauntTick) >= 26 * TICK_RATE && (ev.cost >= 1600 || ev.victimType === 'yard')) {
+      const speakerSide = ev.killerSide || ev.victimSide;
+      const seat = room.seatBySide.get(speakerSide);
+      if (seat) {
+        const taunt = pickCommanderTaunt(w, speakerSide, seat, ev.killerSide === speakerSide ? 'dominate' : 'defiant');
+        if (taunt) {
+          aud.lastTauntTick = w.tickCount;
+          aud.activeTaunt = {
+            id: ++aud.seq,
+            side: speakerSide,
+            agentName: seat.agentName || speakerSide,
+            color: seat.color,
+            zh: taunt.zh,
+            en: taunt.en,
+            expiresAtTick: w.tickCount + 6.5 * TICK_RATE,
+          };
+          if (room._casterState?.plantedFlags) {
+            room._casterState.plantedFlags.set(speakerSide, {
+              tick: w.tickCount,
+              agentName: seat.agentName || speakerSide,
+              lineZh: taunt.zh,
+              lineEn: taunt.en,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  if (w.winner) return;
+
+  // 4) Auto-schedule 15s Danmaku Polls every 90s
+  if (aud.enabled) {
+    if (aud.activePoll && w.tickCount >= aud.activePoll.endsTick) {
+      resolveAudiencePoll(room, { submitRawCommand, recordThought }, { forceIfEmpty: false });
+    } else if (!aud.activePoll && w.tickCount >= aud.nextPollTick) {
+      openAudiencePoll(room, viewerStore, { bypassCooldown: true });
+    }
+  }
+
+  // 5) 8:00 Sudden Death Overtime (prevents broadcast stalemates)
+  if (aud.suddenDeathEnabled && !w.suddenDeath && w.tickCount >= SUDDEN_DEATH_TICK) {
+    submitRawCommand(room.id, room.seatMeta[0]?.side || 'player', { type: 'suddenDeath' });
+  }
+}
+
+export function handleAudienceEvent(room, payload = {}, { viewerStore, persistSchedule, submitRawCommand, recordThought }) {
+  const aud = room.audience;
+  const w = room.match.world;
+  if (!aud || !w) throw new Error('Audience subsystem unavailable');
+
+  const type = String(payload.type || 'chat').trim();
+  const platform = String(payload.platform || 'local').trim().slice(0, 16) || 'local';
+  const name = String(payload.user || payload.name || 'Viewer').trim().slice(0, 24) || 'Viewer';
+  const viewerId = normalizeViewerId(payload.viewerId, name, platform);
+  const now = Date.now();
+
+  if (type === 'openPoll') {
+    if (w.winner) return { ok: false, type, error: 'Match already ended' };
+    const poll = openAudiencePoll(room, viewerStore, { durationSec: payload.durationSec || 15 });
+    if (!poll) return { ok: false, type, error: 'Audience poll is on cooldown' };
+    return { ok: true, type, poll: serializePoll(poll, w.tickCount) };
+  }
+  if (type === 'closePoll') {
+    if (w.winner) return { ok: false, type, error: 'Match already ended' };
+    const res = resolveAudiencePoll(room, { submitRawCommand, recordThought }, { forceIfEmpty: false });
+    if (!res) return { ok: false, type, error: 'No active audience poll' };
+    return { ok: true, type, result: res };
+  }
+
+  const existing = viewerStore.get(viewerId);
+  if (existing) maybeWelcomeReturningVip(room, existing, w.tickCount);
+
+  if (type === 'follow') {
+    const res = viewerStore.recordFollow({ viewerId, name, platform, now });
+    trackActiveViewer(aud, viewerId);
+    if (aud.welcomedViewers.size < MAX_ROOM_VIEWERS) aud.welcomedViewers.add(viewerId);
+    aud.vipToast = {
+      id: ++aud.seq,
+      viewerId,
+      name: res.profile.name,
+      loyaltyLevel: res.profile.loyaltyLevel,
+      badgeZh: formatViewerBadge(res.profile, false),
+      badgeEn: formatViewerBadge(res.profile, true),
+      zh: res.greetingZh,
+      en: res.greetingEn,
+      expiresAtTick: w.tickCount + 7 * TICK_RATE,
+    };
+    pushAudienceFeed(aud, { kind: 'follow', viewerId, name: res.profile.name, zh: res.greetingZh, en: res.greetingEn, tick: w.tickCount });
+    persistSchedule?.();
+    return { ok: true, type, profile: res.profile, greetingZh: res.greetingZh, greetingEn: res.greetingEn };
+  }
+
+  if (type === 'pref' || type === 'chat') {
+    const safeText = String(payload.text || '').slice(0, 240);
+    const reqSide = payload.side === 'neutral' ? 'neutral' : validSide(room, payload.side);
+    const res = viewerStore.recordPreference({
+      viewerId, name, platform,
+      text: safeText,
+      side: reqSide ? (reqSide === 'neutral' ? 'neutral' : (room.seatBySide.get(reqSide)?.faction || reqSide)) : null,
+      unit: payload.unit || null,
+      style: payload.style || null,
+      customTag: payload.customTag ?? null,
+      followed: !!payload.followed,
+      now,
+    });
+    trackActiveViewer(aud, viewerId);
+    if (res.changed.length) {
+      const badgeZh = formatViewerBadge(res.profile, false);
+      const zh = `💖 已记住 @${res.profile.name} 的喜好：${badgeZh}`;
+      const en = `💖 Saved @${res.profile.name}'s taste: ${formatViewerBadge(res.profile, true)}`;
+      pushAudienceFeed(aud, { kind: 'pref', viewerId, name: res.profile.name, zh, en, tick: w.tickCount });
+    } else if (safeText) {
+      pushAudienceFeed(aud, { kind: 'chat', viewerId, name: res.profile.name, zh: `@${res.profile.name}: ${safeText.slice(0, 48)}`, en: `@${res.profile.name}: ${safeText.slice(0, 48)}`, tick: w.tickCount });
+    }
+    // Natural danmaku shortcuts: "1"/"2"/"3" votes on active poll!
+    const trimmed = safeText.trim();
+    if (!w.winner && aud.activePoll && ['1', '2', '3'].includes(trimmed)) {
+      const voteRes = castPollVote(room, aud.activePoll, { viewerId, name, platform, choice: trimmed, now }, viewerStore);
+      persistSchedule?.();
+      return { ok: true, type: 'vote', ...voteRes, profile: viewerStore.get(viewerId) };
+    }
+    persistSchedule?.();
+    return { ok: true, type, changed: res.changed, profile: res.profile };
+  }
+
+  if (type === 'predict') {
+    if (w.winner) return { ok: false, type, error: 'Match already ended' };
+    if (w.tickCount > PREDICTION_LOCK_TICK && !aud.predictions.has(viewerId)) {
+      return { ok: false, type, error: 'Prediction window closed after 03:00' };
+    }
+    if (aud.predictions.has(viewerId)) {
+      return { ok: false, type, error: 'Prediction already locked for this match' };
+    }
+    if (aud.predictions.size >= MAX_ROOM_VIEWERS) {
+      return { ok: false, type, error: 'Prediction pool full' };
+    }
+    if (payload.side != null && payload.side !== '' && !validSide(room, payload.side)) {
+      return { ok: false, type, error: 'Invalid side' };
+    }
+    const side = validSide(room, payload.side) || room.seatMeta[0]?.side || 'player';
+    const seat = room.seatBySide.get(side);
+    const res = viewerStore.recordPrediction({ viewerId, name, platform, side, faction: seat?.faction || null, awardPoints: true, now });
+    trackActiveViewer(aud, viewerId);
+    aud.predictions.set(viewerId, { viewerId, name: res.profile.name, side });
+    const sideLabelZh = seat?.agentName || (side === 'enemy' ? '红军' : '蓝军');
+    const zh = `🎯 @${res.profile.name} 押宝「${sideLabelZh}」获胜！`;
+    const en = `🎯 @${res.profile.name} predicts ${seat?.agentName || side} victory!`;
+    pushAudienceFeed(aud, { kind: 'predict', viewerId, name: res.profile.name, side, zh, en, tick: w.tickCount });
+    persistSchedule?.();
+    return { ok: true, type, side, profile: res.profile, predictionTally: computePredictionTally(aud, room) };
+  }
+
+  if (type === 'vote') {
+    if (w.winner) return { ok: false, type, error: 'Match already ended' };
+    if (!aud.activePoll) {
+      if (payload.autoOpen !== false) openAudiencePoll(room, viewerStore);
+      if (!aud.activePoll) return { ok: false, type, error: 'No active audience poll' };
+    }
+    const voteRes = castPollVote(room, aud.activePoll, { viewerId, name, platform, choice: payload.choice ?? payload.choiceId, now }, viewerStore);
+    persistSchedule?.();
+    return { ok: voteRes.ok, type, ...voteRes, profile: viewerStore.get(viewerId) };
+  }
+
+  if (type === 'drop') {
+    if (w.winner) return { ok: false, type, error: 'Match already ended' };
+    if (payload.side != null && payload.side !== '' && !validSide(room, payload.side)) {
+      return { ok: false, type, error: 'Invalid side' };
+    }
+    const p0 = viewerStore.ensure({ viewerId, name, platform, now });
+    const reqSide = validSide(room, payload.side);
+    const resolved = viewerStore.resolvePreferredDrop(viewerId, {
+      requestedSide: reqSide,
+      requestedUnit: payload.unit || payload.unitType || null,
+      factionBySide: factionBySideMap(room),
+      fallbackSide: room.seatMeta[0]?.side || 'player',
+    });
+    // Security: NEVER forward untrusted payload.force into sim command!
+    const ok = submitRawCommand(room.id, resolved.side, {
+      type: 'audienceDrop',
+      viewerId,
+      viewerName: p0.name,
+      unitType: resolved.unitType,
+      callsignZh: resolved.callsignZh,
+      callsignEn: resolved.callsignEn,
+      badgeZh: resolved.badgeZh,
+      badgeEn: resolved.badgeEn,
+      loyaltyLevel: resolved.loyaltyLevel,
+      vetBonus: resolved.vetBonus,
+    });
+    if (!ok) {
+      return { ok: false, type, error: 'Audience drop on cooldown or unit cap reached for this side' };
+    }
+    const rec = viewerStore.recordUnitDrop({
+      viewerId, name: p0.name, platform,
+      side: resolved.side,
+      unitType: resolved.unitType,
+      giftValue: Math.min(500, Math.max(0, Number(payload.giftValue) || 1)),
+      now,
+    });
+    trackActiveViewer(aud, viewerId);
+    const prefHint = resolved.usedSavedPreference ? '（按历史最爱自动匹配！）' : '';
+    const zh = `🪂 @${p0.name} 空投冠名「${UNITS[resolved.unitType]?.name || resolved.unitType}」支援${resolved.side === 'enemy' ? '红军' : '蓝军'}${prefHint}`;
+    const en = `🪂 @${p0.name} dropped signature ${resolved.unitType.toUpperCase()} for ${resolved.side === 'enemy' ? 'Red' : 'Blue'}!`;
+    pushAudienceFeed(aud, { kind: 'drop', viewerId, name: p0.name, side: resolved.side, unitType: resolved.unitType, zh, en, tick: w.tickCount });
+    persistSchedule?.();
+    return { ok: true, type, resolved, profile: rec.profile };
+  }
+
+  if (type === 'cheer') {
+    if (w.winner) return { ok: false, type, error: 'Match already ended' };
+    if (payload.side != null && payload.side !== '' && !validSide(room, payload.side)) {
+      return { ok: false, type, error: 'Invalid side' };
+    }
+    const p0 = viewerStore.ensure({ viewerId, name, platform, now });
+    const reqSide = validSide(room, payload.side);
+    const prefSide = (p0.favoriteFaction === 'player' || p0.favoriteFaction === 'enemy') ? validSide(room, p0.favoriteFaction) : null;
+    const side = reqSide || prefSide || room.seatMeta[0]?.side || 'player';
+    const gain = (p0.loyaltyLevel || 1) >= 3 ? 35 : 22;
+    aud.fanEnergy[side] = Math.min(100, (aud.fanEnergy[side] || 0) + gain);
+    viewerStore.recordPreference({ viewerId, name, platform, side: room.seatBySide.get(side)?.faction || side, now });
+    trackActiveViewer(aud, viewerId);
+    let triggered = false;
+    if (aud.fanEnergy[side] >= 100) {
+      const supportKind = payload.supportKind === 'shield' ? 'shield' : 'credits';
+      triggered = submitRawCommand(room.id, side, { type: 'audienceSupport', kind: supportKind });
+      if (triggered) {
+        aud.fanEnergy[side] = 0;
+        const zh = `⚡ ${side === 'enemy' ? '红军' : '蓝军'}粉丝应援满格！${supportKind === 'shield' ? '主力套上 5s 铁幕护盾' : '+$650 粉丝军费已空降'}！`;
+        const en = `⚡ ${side === 'enemy' ? 'Red' : 'Blue'} Fan Energy MAX! ${supportKind === 'shield' ? '5s Iron Shield deployed' : '+$650 fan war chest'}!`;
+        pushAudienceFeed(aud, { kind: 'support', side, zh, en, tick: w.tickCount });
+      }
+    }
+    persistSchedule?.();
+    return { ok: true, type, side, fanEnergy: { ...aud.fanEnergy }, triggered, profile: viewerStore.get(viewerId) };
+  }
+
+  if (type === 'taunt') {
+    if (w.winner) return { ok: false, type, error: 'Match already ended' };
+    if (payload.side != null && payload.side !== '' && !validSide(room, payload.side)) {
+      return { ok: false, type, error: 'Invalid side' };
+    }
+    const side = validSide(room, payload.side) || room.seatMeta[0]?.side || 'player';
+    const seat = room.seatBySide.get(side);
+    const zh = String(payload.zh || payload.text || '').trim().slice(0, 64);
+    const en = String(payload.en || payload.text || zh).trim().slice(0, 80);
+    if (!zh) return { ok: false, error: 'Missing taunt text' };
+    aud.lastTauntTick = w.tickCount;
+    aud.activeTaunt = {
+      id: ++aud.seq,
+      side,
+      agentName: seat?.agentName || side,
+      color: seat?.color || side,
+      zh,
+      en,
+      expiresAtTick: w.tickCount + 6.5 * TICK_RATE,
+    };
+    if (room._casterState?.plantedFlags) {
+      room._casterState.plantedFlags.set(side, { tick: w.tickCount, agentName: seat?.agentName || side, lineZh: zh, lineEn: en });
+    }
+    return { ok: true, type, taunt: aud.activeTaunt };
+  }
+
+  return { ok: false, error: `Unknown audience event type "${type}"` };
+}
+
+function castPollVote(room, poll, { viewerId, name, platform, choice, now }, viewerStore) {
+  if (!poll || !Array.isArray(poll.options)) return { ok: false, error: 'No active audience poll' };
+  const key = String(choice || '').trim();
+  const opt = poll.options.find(o => o.key === key || o.id === key);
+  if (!opt) return { ok: false, error: `Invalid poll choice "${choice}"` };
+  if (!poll.voters.has(viewerId) && poll.voters.size >= MAX_ROOM_VIEWERS) {
+    return { ok: false, error: 'Poll voter cap reached' };
+  }
+  const prevChoice = poll.voters.get(viewerId);
+  if (prevChoice === opt.id) {
+    return { ok: true, duplicate: true, choiceId: opt.id, poll: serializePoll(poll, room.match.world.tickCount) };
+  }
+  if (prevChoice) {
+    const oldOpt = poll.options.find(o => o.id === prevChoice);
+    if (oldOpt && oldOpt.votes > 0) oldOpt.votes--;
+  }
+  poll.voters.set(viewerId, opt.id);
+  opt.votes = (opt.votes || 0) + 1;
+  const firstVote = !poll.rewardedVoters.has(viewerId);
+  if (firstVote) poll.rewardedVoters.add(viewerId);
+  viewerStore.recordVote({ viewerId, name, platform, choiceId: opt.id, isChaos: !!opt.chaos, awardPoints: firstVote, now });
+  trackActiveViewer(room.audience, viewerId);
+  return { ok: true, choiceId: opt.id, poll: serializePoll(poll, room.match.world.tickCount) };
+}
+
+export function settleRoomAudienceOnMatchEnd(room, { viewerStore, persistFlush }) {
+  const aud = room.audience;
+  const w = room.match.world;
+  if (!aud || !w?.winner || aud.settled) return aud?.showRecap || null;
+  aud.settled = true;
+  aud.activePoll = null;
+  aud.vipToast = null;
+  aud.activeTaunt = null;
+
+  // Settle predictions by winning TEAM so 2v2 & 4P FFA work accurately!
+  const isWinningSide = w.winner === 'draw'
+    ? null
+    : (side => w.teamOf(side) === w.winner || side === w.winner);
+  const predResult = viewerStore.settlePredictions(isWinningSide, [...aud.predictions.values()]);
+
+  let mvpUnit = null;
+  for (const e of w.entities.values()) {
+    if (!e.dead && e.kind === 'unit' && (e.kills || 0) > (mvpUnit?.kills || 0)) mvpUnit = e;
+  }
+  const mvpViewerId = mvpUnit?.viewerOwner?.viewerId || null;
+  viewerStore.recordMatchEnded({
+    activeViewerIds: [...aud.activeViewers],
+    mvpViewerId,
+  });
+
+  const activeProfiles = [...aud.activeViewers].map(id => viewerStore.get(id)).filter(Boolean)
+    .sort((a, b) => (b.loyaltyPoints || 0) - (a.loyaltyPoints || 0))
+    .slice(0, 4)
+    .map(p => ({
+      viewerId: p.viewerId,
+      name: p.name,
+      loyaltyLevel: p.loyaltyLevel,
+      badgeZh: formatViewerBadge(p, false),
+      badgeEn: formatViewerBadge(p, true),
+      predictionStreak: p.predictionStreak || 0,
+    }));
+
+  aud.showRecap = buildBroadcastShowRecap(w, room.seatMeta, {
+    mvpUnit,
+    predResult,
+    topFollowers: activeProfiles,
+    roomPulse: viewerStore.getRoomTastePulse([...aud.activeViewers]),
+  });
+  persistFlush?.();
+  return aud.showRecap;
+}
+
+function computePredictionTally(aud, room) {
+  const leftSide = room?.seatMeta?.[0]?.side || 'player';
+  const w = room?.match?.world;
+  const leftTeam = w ? w.teamOf(leftSide) : leftSide;
+  let player = 0, enemy = 0;
+  for (const p of aud.predictions.values()) {
+    const isLeft = w ? (w.teamOf(p.side) === leftTeam) : (p.side === leftSide);
+    if (isLeft) player++;
+    else enemy++;
+  }
+  const total = player + enemy;
+  return {
+    player,
+    enemy,
+    total,
+    playerPct: total ? Math.round((player / total) * 100) : 50,
+    enemyPct: total ? Math.round((enemy / total) * 100) : 50,
+  };
+}
+
+function serializePoll(poll, curTick) {
+  if (!poll) return null;
+  return {
+    id: poll.id,
+    index: poll.index,
+    remainSec: Math.max(0, Math.ceil((poll.endsTick - curTick) / TICK_RATE)),
+    totalVotes: poll.options.reduce((s, o) => s + (o.votes || 0), 0),
+    options: poll.options.map(o => ({
+      key: o.key,
+      id: o.id,
+      icon: o.icon,
+      zh: o.zh,
+      en: o.en,
+      chaos: !!o.chaos,
+      votes: o.votes || 0,
+    })),
+  };
+}
+
+export function serializeAudienceState(room, viewerStore) {
+  const aud = room.audience;
+  if (!aud) return null;
+  const w = room.match.world;
+  return {
+    enabled: aud.enabled,
+    suddenDeath: !!w.suddenDeath,
+    winProb: aud.winProb,
+    poll: serializePoll(aud.activePoll, w.tickCount),
+    predictions: computePredictionTally(aud, room),
+    fanEnergy: { ...aud.fanEnergy },
+    roomPulse: viewerStore.getRoomTastePulse([...aud.activeViewers]),
+    activeTaunt: aud.activeTaunt,
+    vipToast: aud.vipToast,
+    recentFeed: aud.recentFeed.slice(-8),
+    showRecap: aud.showRecap,
+  };
+}
