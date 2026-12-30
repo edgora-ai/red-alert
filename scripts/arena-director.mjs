@@ -238,21 +238,28 @@ export function flushDirectorWaiters(room, reason = 'S_TIER_HIGHLIGHT') {
   }
 }
 
-export function waitForDirectorBeat(room, { maxSec = 13, sinceSeq = null } = {}) {
+export function waitForDirectorBeat(room, { maxSec = 7.5, sinceSeq = null, leadSec = 4.2 } = {}) {
   const dir = room?.director;
   const w = room?.match?.world;
   if (!dir || !w) return Promise.resolve({ wakeReason: 'IMMEDIATE', waitedMs: 0 });
-  const cappedMs = Math.max(800, Math.min(18000, Math.round((Number(maxSec) || 13) * 1000)));
+  const cappedMs = Math.max(800, Math.min(16000, Math.round((Number(maxSec) || 7.5) * 1000)));
+  const leadMs = Math.max(1500, Math.min(7000, Math.round((Number(leadSec) || 4.2) * 1000)));
   const startMs = Date.now();
   const baseSeq = Number.isFinite(Number(sinceSeq)) && sinceSeq !== null && sinceSeq !== ''
     ? Number(sinceSeq)
     : dir.urgentSeq;
 
-  // If match already ended or an unseen S-tier highlight happened since the Anchor's last turn, wake immediately!
+  const isPlaybackClearForLead = (nowMs) => {
+    const busyUntil = room.audience?.anchorBusyUntilMs || 0;
+    return (busyUntil - nowMs) <= leadMs;
+  };
+
+  // Match end always wakes immediately
   if (w.winner || room.status === 'ended') {
     return Promise.resolve({ wakeReason: 'MATCH_END', waitedMs: 0 });
   }
-  if (dir.urgentSeq > baseSeq) {
+  // Unseen S-tier highlight wakes immediately ONLY once current speech is within pipeline lead time (prevents 4-6 sentence pileups!)
+  if (dir.urgentSeq > baseSeq && isPlaybackClearForLead(startMs)) {
     return Promise.resolve({ wakeReason: 'S_TIER_HIGHLIGHT', waitedMs: 0 });
   }
 
@@ -271,23 +278,41 @@ export function waitForDirectorBeat(room, { maxSec = 13, sinceSeq = null } = {})
     };
 
     const onWake = (reason) => {
-      const elapsed = Date.now() - startMs;
-      // Let the current spoken beat breathe for at least 2.4s before interrupting unless match ended
-      if (reason !== 'MATCH_END' && elapsed < 2400) return;
-      finish(reason);
+      const now = Date.now();
+      if (reason === 'MATCH_END' || reason === 'ROOM_CLOSED') {
+        finish(reason);
+        return;
+      }
+      // Wait until current exchange is within lead time so new clips NEVER pile up behind unplayed sentences
+      if (isPlaybackClearForLead(now) && (now - startMs) >= 1200) {
+        finish(reason);
+      }
     };
+
+    // Compute smooth calm target wake so dead air stays ~2.5-4.5s (NEVER 20s of silence!)
+    const busyUntil0 = room.audience?.anchorBusyUntilMs || 0;
+    const calmTargetMs = busyUntil0 > startMs
+      ? Math.max(1800, Math.min(cappedMs, (busyUntil0 - startMs) - Math.round(leadMs * 0.45)))
+      : Math.min(cappedMs, 4200);
 
     dir.waiters.add(onWake);
     pollTimer = setInterval(() => {
+      const now = Date.now();
       if (w.winner || room.status === 'ended') {
         finish('MATCH_END');
         return;
       }
-      const elapsed = Date.now() - startMs;
-      if (elapsed >= 2400 && dir.urgentSeq > baseSeq) {
+      // S-tier highlight wakes as soon as current speech approaches its end
+      if (dir.urgentSeq > baseSeq && isPlaybackClearForLead(now)) {
         finish('S_TIER_HIGHLIGHT');
+        return;
       }
-    }, 220);
+      // Smooth calm/tension beat once playback is within target pre-roll window
+      const elapsed = now - startMs;
+      if (elapsed >= calmTargetMs && isPlaybackClearForLead(now)) {
+        finish(dir.directorPhase === 'CLASH' || dir.directorPhase === 'CLIMAX' ? 'CLASH_PULSE' : 'STORYLINE_BEAT');
+      }
+    }, 200);
 
     timeoutTimer = setTimeout(() => {
       finish(dir.directorPhase === 'CLASH' || dir.directorPhase === 'CLIMAX' ? 'CLASH_PULSE' : 'STORYLINE_BEAT');

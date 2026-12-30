@@ -562,6 +562,8 @@ test('LS-7: Event-Driven Broadcast Director, Hype Score, Spotlight, Danmaku Wave
     // 4) Trigger S-tier highlight -> spikes hypeScore to CLIMAX, emits stinger + danmaku wave + wakes anchor long-poll!
     const room = srv.manager.getMatchRoom(created.id);
     const prevSeq = room.director.urgentSeq;
+    // Clear prior speak busy window to verify 0ms wakeup when playback is within pipeline lead time
+    room.audience.anchorBusyUntilMs = Date.now() + 1000;
     triggerDirectorHighlight(room, {
       kind: 'base_siege',
       urgency: 5,
@@ -578,7 +580,7 @@ test('LS-7: Event-Driven Broadcast Director, Hype Score, Spotlight, Danmaku Wave
 
     const t0 = Date.now();
     const wakeBrief = await (await fetch(`${base}/api/arena/matches/${created.id}/anchor?waitSec=6&sinceSeq=${prevSeq}`)).json();
-    assert.ok((Date.now() - t0) < 1500, 'Long-poll wakes immediately when unseen S-tier highlight is present');
+    assert.ok((Date.now() - t0) < 1200, 'Long-poll wakes immediately when unseen S-tier highlight is present and playback is within lead window');
     assert.equal(wakeBrief.wakeReason, 'S_TIER_HIGHLIGHT');
     assert.equal(wakeBrief.director.directorPhase, 'CLIMAX');
     assert.ok(wakeBrief.director.hypeScore >= 85);
@@ -586,6 +588,13 @@ test('LS-7: Event-Driven Broadcast Director, Hype Score, Spotlight, Danmaku Wave
     assert.equal(wakeBrief.director.spotlight?.x, 72);
     assert.ok(wakeBrief.director.stinger?.seq >= 1);
     assert.ok(wakeBrief.directorGuidance.includes('CLIMAX_ALL_OUT'));
+
+    // 4b) Anti-pileup guard: when playback still has 3s+ beyond leadSec, long-poll holds instead of flooding 4-6 sentences!
+    room.audience.anchorBusyUntilMs = Date.now() + 2500;
+    const tHold = Date.now();
+    const heldBrief = await (await fetch(`${base}/api/arena/matches/${created.id}/anchor?waitSec=4&sinceSeq=${prevSeq}&leadSec=1.5`)).json();
+    assert.ok((Date.now() - tHold) >= 850, `Anti-pileup guard must hold until within lead window (waited ${Date.now() - tHold}ms)`);
+    assert.equal(heldBrief.wakeReason, 'S_TIER_HIGHLIGHT');
 
     // EN strings in spotlight & danmaku must contain ZERO CJK characters
     assert.ok(!/[\u4e00-\u9fff]/.test(wakeBrief.director.spotlight.titleEn), 'Spotlight EN title has zero CJK');

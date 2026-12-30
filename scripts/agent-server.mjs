@@ -432,8 +432,9 @@ export function createAgentArenaServer({
             const waitSec = Number(url.searchParams.get('waitSec') || 0);
             const rawSince = url.searchParams.get('sinceSeq');
             const sinceSeq = rawSince !== null && rawSince !== '' ? Number(rawSince) : null;
+            const leadSec = Number(url.searchParams.get('leadSec') || 4.2);
             if (waitSec > 0) {
-              return sendJson(res, 200, await manager.waitForAnchorBeat(matchId, { maxSec: waitSec, sinceSeq }));
+              return sendJson(res, 200, await manager.waitForAnchorBeat(matchId, { maxSec: waitSec, sinceSeq, leadSec }));
             }
             return sendJson(res, 200, manager.getBroadcastBrief(matchId));
           }
@@ -442,8 +443,9 @@ export function createAgentArenaServer({
             const body = await readJsonBody(req);
             const sinceSeq = body.sinceSeq !== undefined && body.sinceSeq !== null && body.sinceSeq !== '' ? Number(body.sinceSeq) : null;
             return sendJson(res, 200, await manager.waitForAnchorBeat(matchId, {
-              maxSec: Number(body.maxSec ?? body.waitSec ?? body.seconds ?? 13),
+              maxSec: Number(body.maxSec ?? body.waitSec ?? body.seconds ?? 7.5),
               sinceSeq,
+              leadSec: Number(body.leadSec || 4.2),
             }));
           }
 

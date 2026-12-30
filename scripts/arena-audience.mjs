@@ -149,7 +149,8 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
   if (!entries.length) return null;
 
   const totalSpeakSec = entries.reduce((sum, e) => sum + (e.estSpeakSec || 2.5), 0) + (entries.length > 1 ? 0.25 : 0);
-  aud.anchorBusyUntilMs = Math.max(nowMs, aud.anchorBusyUntilMs || 0) + Math.round((totalSpeakSec + 1.4) * 1000);
+  const synthLeadSec = (ttsService && payload.tts !== false) ? 2.6 : 0;
+  aud.anchorBusyUntilMs = Math.max(nowMs, aud.anchorBusyUntilMs || 0) + Math.round((totalSpeakSec + synthLeadSec + 0.8) * 1000);
 
   // Crowd reacts with playful danmaku when 老孙/阿岚 drop a jinx/roast or laugh!
   if (source === 'llm' && room.director) {
@@ -203,9 +204,14 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
     });
 
     (async () => {
+      let playbackTailMs = Math.max(Date.now(), aud.anchorBusyUntilMs ? Math.min(aud.anchorBusyUntilMs, Date.now() + 5000) : Date.now());
       for (let i = 0; i < tasks.length; i++) {
         const ready = await tasks[i];
         if (!ready) continue;
+        const tReady = Date.now();
+        const clipMs = Math.round((Math.max(1.2, ready.estSpeakSec || 2.8) + (i === 0 && tasks.length > 1 ? 0.15 : 0.9)) * 1000);
+        playbackTailMs = Math.max(tReady, playbackTailMs) + clipMs;
+        aud.anchorBusyUntilMs = Math.max(aud.anchorBusyUntilMs || 0, playbackTailMs);
         aud.activeAnchorLine = ready;
         if (i === 0) emitThoughtIfLlm();
         onAnchorVoice?.(room, ready);

@@ -8,11 +8,12 @@ import { escapeHtml as esc } from './html.js';
 import { isEn } from '../i18n/i18n.js';
 
 const MAX_PLAYED_IDS = 120;
-const MAX_QUEUE = 4;
-const STALE_MS = 14000;
-const HYPE_BANTER_GAP_MS = 75;
-const BANTER_GAP_MS = 140;
-const NORMAL_GAP_MS = 220;
+const MAX_QUEUE = 3;
+const STALE_MS = 10500;
+const HYPE_BANTER_GAP_MS = 95;
+const BANTER_GAP_MS = 175;
+const INTER_EXCHANGE_HYPE_GAP_MS = 1050;
+const INTER_EXCHANGE_CALM_GAP_MS = 1650;
 
 function fmtClock(sec) {
   const s = Math.max(0, Math.floor(Number(sec) || 0));
@@ -244,9 +245,11 @@ export function createAnchorStudio({
     const next = queue[0];
     const nextIsSameExchange = !!(finishedEntry?.exchangeId && next?.exchangeId === finishedEntry.exchangeId);
     const nextIsHype = next?.mood === 'hype' || next?.mood === 'epic' || next?.mood === 'karma';
+    // Same 2-beat ping-pong: tight natural reply (95-175ms).
+    // Separate exchange: mandatory human radio breath (1.05-1.65s) so two topics NEVER machine-gun into 4-6 run-on sentences!
     const delayMs = nextIsSameExchange
       ? (nextIsHype ? HYPE_BANTER_GAP_MS : BANTER_GAP_MS)
-      : (nextIsHype ? BANTER_GAP_MS : NORMAL_GAP_MS);
+      : (nextIsHype ? INTER_EXCHANGE_HYPE_GAP_MS : INTER_EXCHANGE_CALM_GAP_MS);
     clearGapTimer();
     gapTimer = setTimeout(() => {
       gapTimer = null;
@@ -353,8 +356,20 @@ export function createAnchorStudio({
         playEntryAudio(entry);
         return;
       }
+      const curEx = speakingEntry?.exchangeId || null;
+      const inEx = entry.exchangeId || null;
+      // Anti-pileup fresh-only queue: keep any pending partner beat of the CURRENT airing exchange,
+      // and keep AT MOST ONE pending next exchange (latest-wins!) so sentences NEVER pile up 4-6 deep!
+      if (!curEx || inEx !== curEx) {
+        for (let i = queue.length - 1; i >= 0; i--) {
+          const q = queue[i];
+          const isCurPartner = !!(curEx && q.exchangeId === curEx);
+          const isSameIncoming = !!(inEx && q.exchangeId === inEx);
+          if (!isCurPartner && !isSameIncoming) queue.splice(i, 1);
+        }
+      }
       if (queue.length >= MAX_QUEUE) {
-        const dropIdx = queue.findIndex(q => !q.exchangeId || q.exchangeId !== entry.exchangeId);
+        const dropIdx = queue.findIndex(q => !curEx || q.exchangeId !== curEx);
         queue.splice(dropIdx >= 0 ? dropIdx : 0, 1);
       }
       queue.push(entry);
