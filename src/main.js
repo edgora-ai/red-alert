@@ -621,13 +621,16 @@ const arenaUrlParam = params.get('arenaUrl');
 const arenaBroadcastParam = params.get('broadcast') === '1' || params.get('broadcast') === 'true';
 const arenaAutoNextParam = params.get('autonext') === '1' || params.get('autonext') === 'true';
 if (arenaMatchParam && !isHeadless && !isDemo) {
-  setTimeout(() => app.arena?.joinMatch({
-    matchId: arenaMatchParam,
-    seat: arenaSeatParam,
-    broadcast: arenaBroadcastParam,
-    autoNext: arenaAutoNextParam,
-    ...(arenaUrlParam ? { baseUrl: arenaUrlParam } : {}),
-  }), 120);
+  setTimeout(() => {
+    app.sound?.unlock?.();
+    app.arena?.joinMatch({
+      matchId: arenaMatchParam,
+      seat: arenaSeatParam,
+      broadcast: arenaBroadcastParam,
+      autoNext: arenaAutoNextParam,
+      ...(arenaUrlParam ? { baseUrl: arenaUrlParam } : {}),
+    });
+  }, 120);
 } else if (p2pParam && !isHeadless && !isDemo) {
   setTimeout(() => app.lanLobby?.autoJoinP2p?.(p2pParam), 120);
 } else if (lanCodeParam && !isHeadless && !isDemo) {
@@ -727,6 +730,29 @@ window.addEventListener('resize', () => {
   if (app.world?.rift && !game.userCam) frameRift();
   app.renderer?.resize();
 });
+
+// Global first-gesture WebAudio unlock so direct URL spectate/broadcast links (?arena=...) immediately play audio on first click/key anywhere
+if (typeof window !== 'undefined' && !isHeadless) {
+  const unlockOnGesture = e => {
+    if (e?.target?.closest?.('#arenaSoundBtn, #arenaAudioPrompt')) return;
+    const s = app.sound;
+    if (!s) return;
+    const wasLocked = !s.ctx || s.ctx.state !== 'running';
+    if (wasLocked) {
+      s.unlock?.();
+      if (s.ctx?.state === 'suspended') {
+        s.ctx.resume?.().then(() => app.arena?.syncAudioUi?.()).catch(() => {});
+      }
+      if (s.musicPaused && app.world && !app.world.winner) {
+        s.musicPaused = false;
+        s.applyVolumes?.();
+      }
+      app.arena?.syncAudioUi?.();
+    }
+  };
+  window.addEventListener('pointerdown', unlockOnGesture, { capture: true, passive: true });
+  window.addEventListener('keydown', unlockOnGesture, { capture: true, passive: true });
+}
 
 boot();
 

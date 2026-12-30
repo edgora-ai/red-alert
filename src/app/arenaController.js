@@ -38,6 +38,8 @@ export function createArenaController(app) {
   const autoNextBtn = document.getElementById('arenaAutoNextBtn');
   const obsCopyBtn = document.getElementById('arenaObsCopyBtn');
   const consoleBtn = document.getElementById('arenaConsoleBtn');
+  const soundBtn = document.getElementById('arenaSoundBtn');
+  const audioPromptBtn = document.getElementById('arenaAudioPrompt');
   const botBtn = document.getElementById('arenaSpawnBotBtn');
   const collapseBtn = document.getElementById('arenaCollapseBtn');
   const captionEl = document.getElementById('arenaLiveCaption');
@@ -223,6 +225,11 @@ export function createArenaController(app) {
     }
     const camSynced = isCaster ? syncDirectorCameraToBeat(entry) : false;
     if (entry.comeback) audienceOverlay.triggerComebackFlash();
+    if (isCaster && (Number(entry.priority) || 0) >= 2 && app.sound?.ctx?.state === 'running' && !app.sound.settings?.muted) {
+      if (entry.tag === 'AUDIENCE DROP') app.sound.play?.({ type: 'podLand', x: entry.x, y: entry.y }, app.camera);
+      else if (entry.tag === 'SUDDEN DEATH') app.sound.play?.({ type: 'siren' }, app.camera);
+      else app.sound.play?.({ type: 'dramaBanner', level: entry.priority >= 3 ? 'gold' : 'info' }, app.camera);
+    }
     if (entry.slowMo && !seatSide && !serverPaused) {
       if (highlightSlowMoSec <= 0 && app.camera) highlightRestoreDist = app.camera.dist;
       highlightSlowMoSec = 1.25;
@@ -320,6 +327,68 @@ export function createArenaController(app) {
         stopAutoNextCountdown();
         syncDebriefRematchBar(true);
       };
+    }
+  }
+
+  function isAudioRunning() {
+    const s = app.sound;
+    return !!(s && s.ctx && s.ctx.state === 'running' && !s.settings?.muted);
+  }
+
+  function enableLiveAudio(withChime = true) {
+    const s = app.sound;
+    if (!s) return;
+    if (s.settings?.muted) s.setSetting?.('muted', false);
+    s.unlock?.();
+    if (s.musicPaused && app.world && !app.world.winner) {
+      s.musicPaused = false;
+      s.applyVolumes?.();
+    }
+    const finish = () => {
+      syncAudioUi();
+      if (withChime && s.ctx?.state === 'running' && !s.settings?.muted) {
+        s.play?.({ type: 'select' });
+        s.playVoice?.('building_ready', { urgent: true });
+      }
+    };
+    if (s.ctx?.state === 'suspended' && typeof s.ctx.resume === 'function') {
+      s.ctx.resume().then(finish).catch(() => syncAudioUi());
+    } else {
+      finish();
+    }
+  }
+
+  function syncAudioUi() {
+    const s = app.sound;
+    const en = isEn();
+    const muted = !!s?.settings?.muted;
+    const locked = !s?.ctx || s.ctx.state !== 'running';
+    if (soundBtn) {
+      soundBtn.hidden = !active;
+      if (active) {
+        soundBtn.classList.toggle('is-muted', muted);
+        soundBtn.classList.toggle('is-locked', !muted && locked);
+        soundBtn.classList.toggle('on', !muted && !locked);
+        soundBtn.textContent = muted
+          ? (en ? '🔇 Muted' : '🔇 静音')
+          : locked
+            ? (en ? '🔇 Sound' : '🔇 开声')
+            : (en ? '🔊 Sound' : '🔊 音效');
+        soundBtn.title = muted
+          ? (en ? 'Click to unmute Live Audio [M]' : '当前已静音，点击开启直播音效 [M]')
+          : locked
+            ? (en ? 'Browser blocked autoplay — click to enable Live Audio [M]' : '浏览器拦截自动播放，点击开启战场音效与配乐 [M]')
+            : (en ? 'Live Audio ON — click to mute [M]' : '直播音效已开启，点击静音 [M]');
+      }
+    }
+    if (audioPromptBtn) {
+      const showPrompt = !!(active && !app.isHeadless && !isDebriefOverlayOpen() && (locked || muted));
+      audioPromptBtn.hidden = !showPrompt;
+      if (showPrompt) {
+        audioPromptBtn.textContent = muted
+          ? (en ? '🔇 Audio is muted · Click here to unmute Live Battle Audio' : '🔇 当前处于静音状态 · 点此开启直播战场音效与配乐')
+          : (en ? '🔊 Click anywhere to enable Live Battle Audio & BGM' : '🔊 浏览器默认静音 · 点此或点击画面任意处开启直播音效与配乐');
+      }
     }
   }
 
@@ -430,6 +499,7 @@ export function createArenaController(app) {
       collapseBtn.textContent = collapsed ? '▸' : '▾';
       collapseBtn.title = en ? (collapsed ? 'Expand Mind Feed' : 'Collapse Mind Feed') : (collapsed ? '展开思考流' : '收起思考流');
     }
+    syncAudioUi();
     hudEl.classList.toggle('collapsed', collapsed);
     renderRematchBar();
   }
@@ -1069,6 +1139,8 @@ export function createArenaController(app) {
       broadcastBtn?.click();
     } else if (e.key === 'd' || e.key === 'D') {
       consoleBtn?.click();
+    } else if (e.key === 'm' || e.key === 'M') {
+      soundBtn?.click();
     }
   }
 
@@ -1125,6 +1197,7 @@ export function createArenaController(app) {
     captionEntry = null;
     captionTtlSec = 0;
     if (captionEl) captionEl.hidden = true;
+    if (audioPromptBtn) audioPromptBtn.hidden = true;
     unsubCommandMw?.();
     unsubCommandMw = null;
     client?.disconnectWs();
@@ -1209,6 +1282,23 @@ export function createArenaController(app) {
       renderHudHeader();
     };
   }
+  if (soundBtn) {
+    soundBtn.onclick = () => {
+      if (!active) return;
+      if (isAudioRunning()) {
+        app.sound?.setSetting?.('muted', true);
+        syncAudioUi();
+      } else {
+        enableLiveAudio(true);
+      }
+    };
+  }
+  if (audioPromptBtn) {
+    audioPromptBtn.onclick = () => {
+      if (!active) return;
+      enableLiveAudio(true);
+    };
+  }
   if (botBtn) {
     botBtn.onclick = () => {
       if (!active) return;
@@ -1230,6 +1320,7 @@ export function createArenaController(app) {
     joinMatch,
     stepFrame,
     stop,
+    syncAudioUi,
     refreshLanguage() {
       renderHudHeader();
       renderSeatsBar();
