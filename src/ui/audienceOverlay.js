@@ -13,7 +13,7 @@ const PRESET_VIEWERS = [
   { user: '小橘猫', userEn: 'Mochi', platform: 'douyin', tagZh: '混沌乐子人', tagEn: 'Chaos Fan', textZh: '#最爱 泰坦 #整活', textEn: '#fav titan #chaos' },
 ];
 
-export function createAudienceOverlay({ onSendEvent, onFetchViewers, onConsoleToggle, onRematch } = {}) {
+export function createAudienceOverlay({ onSendEvent, onAnchorSpeak, onFetchViewers, onConsoleToggle, onRematch } = {}) {
   const winBarEl = typeof document !== 'undefined' ? document.getElementById('broadcastWinBar') : null;
   const vipEl = typeof document !== 'undefined' ? document.getElementById('audienceVipToast') : null;
   const pollEl = typeof document !== 'undefined' ? document.getElementById('audiencePollCard') : null;
@@ -330,6 +330,8 @@ export function createAudienceOverlay({ onSendEvent, onFetchViewers, onConsoleTo
       + `<button type="button" data-act="cheer">⚡ ${en ? 'Cheer Energy' : '应援充能'}</button>`
       + `<button type="button" data-act="openPoll">🗳 ${en ? 'Start 15s Vote' : '发起15s投票'}</button>`
       + `<button type="button" data-act="taunt">💬 ${en ? 'AI Trash Talk' : '触发AI嘴炮'}</button>`
+      + `<button type="button" data-act="anchorLead">🎙 ${en ? 'Lead Caster Voice' : '热血主播开麦'}</button>`
+      + `<button type="button" data-act="anchorCohost">🎧 ${en ? 'Co-Host Read Chat' : '毒舌搭档念弹幕'}</button>`
       + `</div>`
       + `<div id="audConsoleStatus" class="acd-status">${esc(statusMsg || (en ? 'Ready — preferences persist across matches' : '就绪 · 每位关注者的阵营/本命兵种/整活偏好跨局持久化记忆'))}</div>`
       + `<div class="acd-subhead">${en ? 'PERSISTENT FOLLOWER PROFILES' : '已记住的关注者喜好档案（跨局持久化）'}</div>`
@@ -377,6 +379,30 @@ export function createAudienceOverlay({ onSendEvent, onFetchViewers, onConsoleTo
         if (act === 'cheer') return fire({ type: 'cheer', user, platform: customPlatform }, curEn ? `⚡ @${user} cheered!` : `⚡ @${user} 应援充能！`);
         if (act === 'openPoll') return fire({ type: 'openPoll', durationSec: 15 }, curEn ? '🗳 15s Audience Poll started!' : '🗳 已开启 15 秒弹幕投票！');
         if (act === 'taunt') return fire({ type: 'taunt', side: 'enemy', zh: '「基洛夫全速压境，蓝军准备投降吧！」', en: '"Kirovs inbound — prepare to surrender!"' }, curEn ? '💬 AI Trash Talk sent (45s Instant Karma active)' : '💬 已发送 AI 公屏嘴炮（45s内掉旗舰将触发打脸）');
+        if (act === 'anchorLead' && onAnchorSpeak) {
+          onAnchorSpeak({
+            speaker: 'lead',
+            mood: 'hype',
+            tagZh: '🔥 主播实况',
+            tagEn: '🔥 LIVE ANCHOR',
+            textZh: `家人们把镜头拉近！双方装甲集群已经在中场剑拔弩张，这一波团战谁先掉链子谁就回家！`,
+            textEn: 'Zoom in folks! Both armored columns are clashing midfield — one blunder ends it all!',
+            priority: 3,
+          }).then(() => setStatus(curEn ? '🎙 Lead Caster speaking!' : '🎙 热血主播已开麦播报！')).catch(() => {});
+          return;
+        }
+        if (act === 'anchorCohost' && onAnchorSpeak) {
+          onAnchorSpeak({
+            speaker: 'cohost',
+            mood: 'vip',
+            tagZh: '🎧 弹幕点名',
+            tagEn: '🎧 CHAT SHOUTOUT',
+            textZh: `感谢老铁 ${user} 来到直播间！小艾已经记住你的喜好啦，扣 1 2 3 投票随时搅翻这局！`,
+            textEn: `Shoutout to @${user} in chat! Your preferences are locked in — type 1, 2 or 3 to flip the match!`,
+            priority: 3,
+          }).then(() => setStatus(curEn ? '🎧 Co-Host shouted out chat!' : '🎧 毒舌小艾已点名念弹幕！')).catch(() => {});
+          return;
+        }
       };
     }
 

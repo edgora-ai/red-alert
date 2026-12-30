@@ -18,8 +18,9 @@ import {
   createBroadcastCasterState,
   evaluateBroadcastBeats,
 } from '../src/sim/broadcastCaster.js';
-import { createArenaManager } from '../scripts/arena-core.mjs';
+import { createArenaManager, callMcpTool } from '../scripts/arena-core.mjs';
 import { createAgentArenaServer } from '../scripts/agent-server.mjs';
+import { createArenaTtsService, sanitizeSpeechText } from '../scripts/arena-tts.mjs';
 
 test('LS-1: Persistent Viewer Memory learns faction, favorite unit, chaos style, loyalty, streaks & grudges across reloads', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ra-viewers-'));
@@ -356,5 +357,116 @@ test('LS-5: 2v2 team-aware Win-Prob, team prediction settlement & losing-team sh
     assert.ok(team2Sides.includes(audEnd.showRecap.loserSide), 'Loser interview must pick a seat from the losing team, not a winning teammate');
   } finally {
     mgr.destroyAll();
+  }
+});
+
+test('LS-6: LLM Live Anchor Studio, Neural TTS cache/API, Broadcast Brief, Auto-Voice mic yield & MCP tools', async () => {
+  // 1) Speech text sanitization & TTS cache deduplication
+  assert.equal(sanitizeSpeechText('🔥 **@阿伟** 冲呀!\n\t#蓝'), '@阿伟 冲呀! 蓝');
+  let synthCalls = 0;
+  const fakeMp3 = Buffer.from('ID3FAKE_NEURAL_MP3_PAYLOAD_1234567890');
+  const tts = createArenaTtsService({
+    enabled: true,
+    synthFn: async () => {
+      synthCalls++;
+      return { buffer: fakeMp3, contentType: 'audio/mpeg', engine: 'mock-neural' };
+    },
+  });
+  const c1 = await tts.synthesize({ text: '欢迎来到红警直播间', speaker: 'lead', mood: 'hype', lang: 'zh' });
+  const c2 = await tts.synthesize({ text: '欢迎来到红警直播间', speaker: 'lead', mood: 'hype', lang: 'zh' });
+  assert.ok(c1?.clipId);
+  assert.equal(c1.clipId, c2.clipId, 'Identical line hits TTS LRU cache');
+  assert.equal(synthCalls, 1);
+  assert.equal(tts.getClip(c1.clipId)?.contentType, 'audio/mpeg');
+
+  // 2) Live HTTP REST endpoints: GET /anchor (Broadcast Brief), POST /anchor (Speak + TTS), GET /tts/:clipId, and MCP tools
+  const srv = createAgentArenaServer({
+    port: 0,
+    host: '127.0.0.1',
+    silent: true,
+    viewerStorePath: null,
+    ttsEnabled: true,
+    ttsSynthFn: async () => ({ buffer: fakeMp3, contentType: 'audio/mpeg', engine: 'edge-tts' }),
+  });
+  const { port } = await srv.start();
+  try {
+    const base = `http://127.0.0.1:${port}`;
+    const created = await (await fetch(`${base}/api/arena/matches`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset: 'agent_vs_agent', stepMode: true, demoBots: true }),
+    })).json();
+
+    await fetch(`${base}/api/arena/matches/${created.id}/audience`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'chat', user: '阿伟', platform: 'bili', text: '#蓝 #最爱 光棱', followed: true }),
+    });
+
+    // GET broadcast brief for LLM Anchor
+    const brief = await (await fetch(`${base}/api/arena/matches/${created.id}/anchor`)).json();
+    assert.equal(brief.match.id, created.id);
+    assert.equal(brief.seats.length, 2);
+    assert.equal(brief.audience.activeFans[0]?.name, '阿伟');
+    assert.equal(brief.suggestedNextSpeaker, 'lead');
+
+    // POST LLM Anchor speech -> synthesizes clip & serves MP3 over /api/arena/tts/:clipId
+    const sp = await (await fetch(`${base}/api/arena/matches/${created.id}/anchor`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        speaker: 'lead',
+        mood: 'hype',
+        textZh: '家人们快看中路，老铁阿伟的光棱坦克正在蓄力！',
+        textEn: 'Look mid folks, @Awei Prism Tank charging!',
+        focus: { x: 48, y: 48 },
+        priority: 3,
+      }),
+    })).json();
+    assert.equal(sp.ok, true);
+    assert.equal(sp.entry.speaker, 'lead');
+    assert.equal(sp.entry.source, 'llm');
+
+    // Wait briefly for async mock synth to complete
+    await new Promise(r => setTimeout(r, 40));
+    const aud = await (await fetch(`${base}/api/arena/matches/${created.id}/audience`)).json();
+    assert.equal(aud.llmAnchorConnected, true);
+    assert.equal(aud.activeAnchorLine?.clipReady, true);
+    assert.ok(aud.activeAnchorLine?.clipUrl?.startsWith('/api/arena/tts/'));
+
+    const audioRes = await fetch(`${base}${aud.activeAnchorLine.clipUrl}`);
+    assert.equal(audioRes.status, 200);
+    assert.equal(audioRes.headers.get('content-type'), 'audio/mpeg');
+    const bytes = Buffer.from(await audioRes.arrayBuffer());
+    assert.equal(bytes.toString(), fakeMp3.toString());
+
+    // Auto-voice yields the mic cleanly while LLM Anchor is active!
+    const autoAttempt = await (await fetch(`${base}/api/arena/matches/${created.id}/anchor`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ speaker: 'cohost', textZh: '自动播报不应抢麦', priority: 2, source: 'auto' }),
+    })).json();
+    assert.equal(autoAttempt.ok, false, 'Auto-voice must yield the mic while live LLM Anchor is active');
+
+    // Next suggested speaker flips to cohost for natural dual-host banter!
+    const brief2 = await (await fetch(`${base}/api/arena/matches/${created.id}/anchor`)).json();
+    assert.equal(brief2.suggestedNextSpeaker, 'cohost');
+
+    // Verify MCP tools work cleanly too
+    const mgr = createArenaManager();
+    try {
+      const m = mgr.createMatchRoom({ preset: 'agent_vs_agent', stepMode: true });
+      const mcpBrief = await callMcpTool(mgr, 'arena_get_broadcast_brief', { matchId: m.id });
+      assert.equal(mcpBrief.match.id, m.id);
+      const mcpSpeak = await callMcpTool(mgr, 'arena_anchor_speak', {
+        matchId: m.id, speaker: 'cohost', mood: 'roast', textZh: '毒舌小艾上线点评！',
+      });
+      assert.equal(mcpSpeak.ok, true);
+      assert.equal(mcpSpeak.entry.speaker, 'cohost');
+    } finally {
+      mgr.destroyAll();
+    }
+  } finally {
+    await srv.close();
   }
 });

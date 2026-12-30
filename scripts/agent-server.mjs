@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createArenaManager, handleMcpJsonRpc, MCP_TOOLS, MCP_PROTOCOL_VERSION } from './arena-core.mjs';
 import { createPersistentViewerStore } from './arena-viewers-store.mjs';
+import { createArenaTtsService } from './arena-tts.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WS_MAGIC = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -180,16 +181,32 @@ function sendJson(res, status, data) {
   res.end(body);
 }
 
-export function createAgentArenaServer({ port = 8090, host = '0.0.0.0', rootDir = ROOT_DIR, silent = false, viewerStorePath = path.join(ROOT_DIR, 'data', 'arena-viewers.json') } = {}) {
+export function createAgentArenaServer({
+  port = 8090,
+  host = '0.0.0.0',
+  rootDir = ROOT_DIR,
+  silent = false,
+  viewerStorePath = path.join(ROOT_DIR, 'data', 'arena-viewers.json'),
+  ttsEnabled = true,
+  ttsSynthFn = null,
+} = {}) {
   let boundPort = port;
   const wsClients = new Set(); // { ws, matchId, side }
   const persistedViewers = createPersistentViewerStore(viewerStorePath);
+  const ttsService = createArenaTtsService({ enabled: ttsEnabled, synthFn: ttsSynthFn });
 
   const manager = createArenaManager({
     baseUrlProvider: () => `http://localhost:${boundPort}`,
     viewerStore: persistedViewers.store,
+    ttsService,
     onPersistViewers: () => persistedViewers.scheduleSave(),
     onFlushViewers: () => persistedViewers.flushNow(),
+    onAnchorVoice(room, entry) {
+      const msg = { type: 'anchor_voice', matchId: room.id, entry };
+      for (const c of wsClients) {
+        if (c.matchId === room.id) c.ws.sendJson(msg);
+      }
+    },
     onBundle(room, bundle) {
       for (const c of wsClients) {
         if (c.matchId === room.id) c.ws.sendJson(bundle);
@@ -284,6 +301,20 @@ export function createAgentArenaServer({ port = 8090, host = '0.0.0.0', rootDir 
     // ---------- REST API (/api/arena/*) ----------
     if (pathname.startsWith('/api/arena/')) {
       try {
+        const mTts = pathname.match(/^\/api\/arena\/tts\/([a-f0-9]+)$/);
+        if (mTts && req.method === 'GET') {
+          const clip = ttsService.getClip(mTts[1]);
+          if (!clip) return sendJson(res, 404, { error: 'TTS clip expired or not found' });
+          res.writeHead(200, {
+            'Content-Type': clip.contentType || 'audio/mpeg',
+            'Content-Length': clip.buffer.length,
+            'Cache-Control': 'private, max-age=120',
+            'Access-Control-Allow-Origin': '*',
+          });
+          res.end(clip.buffer);
+          return;
+        }
+
         if (pathname === '/api/arena/health' && req.method === 'GET') {
           return sendJson(res, 200, {
             ok: true,
@@ -292,6 +323,7 @@ export function createAgentArenaServer({ port = 8090, host = '0.0.0.0', rootDir 
             mcpEndpoint: `http://localhost:${boundPort}/mcp`,
             wsEndpoint: `ws://localhost:${boundPort}/ws/arena`,
             activeMatches: manager.listMatches().length,
+            tts: ttsService.stats(),
           });
         }
 
@@ -363,7 +395,7 @@ export function createAgentArenaServer({ port = 8090, host = '0.0.0.0', rootDir 
             return sendJson(res, 200, manager.observe(matchId, { side, fullVision }));
           }
 
-          if (sub === 'act' && req.method === 'POST') {
+          if ((sub === 'act' || sub === 'actions') && req.method === 'POST') {
             const body = await readJsonBody(req);
             return sendJson(res, 200, manager.submitActions(matchId, body));
           }
@@ -394,6 +426,15 @@ export function createAgentArenaServer({ port = 8090, host = '0.0.0.0', rootDir 
           if (sub === 'audience' && req.method === 'POST') {
             const body = await readJsonBody(req);
             return sendJson(res, 200, manager.sendAudienceEvent(matchId, body));
+          }
+
+          if (sub === 'anchor' && req.method === 'GET') {
+            return sendJson(res, 200, manager.getBroadcastBrief(matchId));
+          }
+
+          if (sub === 'anchor' && req.method === 'POST') {
+            const body = await readJsonBody(req);
+            return sendJson(res, 200, manager.speakAnchor(matchId, body));
           }
 
           if (sub === 'log' && req.method === 'GET') {

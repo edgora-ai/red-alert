@@ -18,6 +18,8 @@ import {
   handleAudienceEvent,
   settleRoomAudienceOnMatchEnd,
   serializeAudienceState,
+  emitAnchorLine,
+  buildBroadcastBrief,
 } from './arena-audience.mjs';
 import {
   getAgentCatalog,
@@ -465,7 +467,7 @@ export function decideDemoBotActions(obs, mem = {}) {
   return { thought, thoughtZh, actions };
 }
 
-export function createArenaManager({ onBundle = null, onMatchUpdate = null, baseUrlProvider = null, viewerStore = null, onPersistViewers = null, onFlushViewers = null } = {}) {
+export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAnchorVoice = null, ttsService = null, baseUrlProvider = null, viewerStore = null, onPersistViewers = null, onFlushViewers = null } = {}) {
   const matches = new Map();
   const activeViewerStore = viewerStore || createViewerMemoryStore();
 
@@ -593,6 +595,26 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
           y: beat.y,
         },
       );
+      // Auto-voice high-impact caster beats when no external LLM Anchor holds the mic!
+      if ((Number(beat.priority) || 0) >= 2 || beat.tag === 'LIVE OPENING') {
+        const mood = beat.tag === 'INSTANT KARMA' ? 'karma'
+          : (beat.comeback || beat.tag === 'CLUTCH REVERSAL' || beat.tag === 'FLAGSHIP DOWN' || beat.tag === 'SUDDEN DEATH') ? 'hype'
+            : beat.tag === 'BASE RAID' ? 'roast'
+              : 'calm';
+        emitAnchorLine(room, {
+          speaker: beat.tag === 'INSTANT KARMA' || beat.tag === 'AUDIENCE DROP' ? 'cohost' : 'lead',
+          mood,
+          tagZh: beat.tagZh || '🎙 现场解说',
+          tagEn: beat.tag || '🎙 LIVE CAST',
+          textZh: beat.thoughtZh || beat.thought,
+          textEn: beat.thought || beat.thoughtZh,
+          priority: Math.max(2, Number(beat.priority) || 2),
+          slowMo: !!beat.slowMo,
+          x: beat.x,
+          y: beat.y,
+          source: 'auto',
+        }, makeAudienceCtx());
+      }
     }
   }
 
@@ -601,6 +623,8 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       viewerStore: activeViewerStore,
       persistSchedule: onPersistViewers,
       persistFlush: onFlushViewers,
+      ttsService,
+      onAnchorVoice,
       submitRawCommand,
       recordThought: (r, side, en, extra) => recordThought(r, side, en, '', '', extra?.thoughtZh || '', { caster: true, ...extra }),
     };
@@ -1242,6 +1266,21 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     return serializeAudienceState(room, activeViewerStore);
   }
 
+  function getBroadcastBrief(matchId) {
+    const room = getMatchRoom(matchId);
+    if (!room) throw new Error(`Match "${matchId}" not found`);
+    return buildBroadcastBrief(room, activeViewerStore);
+  }
+
+  function speakAnchor(matchId, payload = {}) {
+    const room = getMatchRoom(matchId);
+    if (!room) throw new Error(`Match "${matchId}" not found`);
+    const entry = emitAnchorLine(room, { ...payload, source: payload.source === 'auto' ? 'auto' : 'llm' }, makeAudienceCtx());
+    if (!entry) return { ok: false, error: 'Anchor text empty or throttled' };
+    emitBundle(room, true);
+    return { ok: true, entry };
+  }
+
   function listViewers(opts = {}) {
     return {
       viewers: activeViewerStore.list(opts),
@@ -1281,6 +1320,8 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     advanceTicks,
     sendAudienceEvent,
     getAudienceState,
+    getBroadcastBrief,
+    speakAnchor,
     listViewers,
     getViewer,
     updateViewer,
@@ -1402,6 +1443,35 @@ export const MCP_TOOLS = [
       },
     },
   },
+  {
+    name: 'arena_get_broadcast_brief',
+    description: 'Get a complete livestream broadcast show brief for an LLM Anchor / Esports Caster: live win probability, seat stats, combat hotspots with coordinates, AI thoughts, active VIP viewers & their saved preferences, live poll votes, and recent anchor lines.',
+    inputSchema: {
+      type: 'object',
+      required: ['matchId'],
+      properties: { matchId: { type: 'string' } },
+    },
+  },
+  {
+    name: 'arena_anchor_speak',
+    description: 'Speak live on the 3D broadcast desk with neural human voice TTS & camera sync! Supports alternating dual hosts (lead / cohost) or commander banter (blue / red), mood prosody (calm/hype/roast/karma/vip/epic), and optional camera focus {x, y}.',
+    inputSchema: {
+      type: 'object',
+      required: ['matchId'],
+      properties: {
+        matchId: { type: 'string' },
+        speaker: { type: 'string', enum: ['lead', 'cohost', 'blue', 'red'] },
+        mood: { type: 'string', enum: ['calm', 'vip', 'poll', 'roast', 'hype', 'karma', 'epic'] },
+        textZh: { type: 'string', description: 'Spoken Chinese commentary line (max 160 chars).' },
+        textEn: { type: 'string', description: 'Spoken English commentary line (max 160 chars).' },
+        tagZh: { type: 'string' },
+        tagEn: { type: 'string' },
+        focus: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } } },
+        priority: { type: 'number' },
+        slowMo: { type: 'boolean' },
+      },
+    },
+  },
 ];
 
 export async function callMcpTool(manager, name, args = {}) {
@@ -1462,6 +1532,10 @@ export async function callMcpTool(manager, name, args = {}) {
     }
     case 'arena_control':
       return manager.controlMatch(args.matchId, args);
+    case 'arena_get_broadcast_brief':
+      return manager.getBroadcastBrief(args.matchId);
+    case 'arena_anchor_speak':
+      return manager.speakAnchor(args.matchId, args);
     default:
       throw new Error(`Unknown MCP tool "${name}"`);
   }
