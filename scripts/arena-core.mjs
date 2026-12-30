@@ -22,6 +22,12 @@ import {
   buildBroadcastBrief,
 } from './arena-audience.mjs';
 import {
+  createBroadcastDirectorState,
+  tickBroadcastDirector,
+  waitForDirectorBeat,
+  flushDirectorWaiters,
+} from './arena-director.mjs';
+import {
   getAgentCatalog,
   observeWorldForSide,
   executeAgentActions,
@@ -711,6 +717,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     const teamKey = winSeat?.team ?? (w.winner === 'player' ? 1 : 2);
     room.series ??= { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } };
     room.series.winsByTeam[teamKey] = (room.series.winsByTeam[teamKey] || 0) + 1;
+    tickBroadcastDirector(room);
     settleRoomAudienceOnMatchEnd(room, makeAudienceCtx());
   }
 
@@ -727,6 +734,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
       runDemoBotsIfDue(room);
       room.match.tick();
       tickRoomAudience(room, audCtx);
+      tickBroadcastDirector(room);
       if (w.winner) {
         room.status = 'ended';
         recordSeriesWinIfEnded(room);
@@ -926,6 +934,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
       createdAt: Date.now(),
     };
     room.audience = createRoomAudienceState(room);
+    room.director = createBroadcastDirectorState(room);
 
     matches.set(id, room);
 
@@ -956,7 +965,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     return [...matches.values()].map(serializeMatchSummary);
   }
 
-  function joinSeat(matchId, { side = null, agentName = 'External Agent', controller = 'agent' } = {}) {
+  function joinSeat(matchId, { side = null, agentName = null, name = null, controller = 'agent' } = {}) {
     const room = getMatchRoom(matchId);
     if (!room) throw new Error(`Match "${matchId}" not found`);
     let seat = null;
@@ -973,7 +982,9 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     seat.joined = true;
     seat.demoBot = false;
     seat.controller = controller === 'human' ? 'human' : 'agent';
-    seat.agentName = String(agentName || `Agent-${seat.side}`).trim().slice(0, 32);
+    const providedName = String(agentName || name || '').trim();
+    const keepExisting = seat.agentName && !/^Agent \(/i.test(seat.agentName) && seat.agentName !== 'External Agent' ? seat.agentName : '';
+    seat.agentName = (providedName || keepExisting || 'External Agent').slice(0, 32);
     seat.token = makeToken();
     recordThought(room, seat.side, `${seat.agentName} connected to seat [${seat.side}]`, '', '', `${seat.agentName} 已接入 [${seat.side}] 席位`);
     emitBundle(room, true);
@@ -1272,6 +1283,14 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     return buildBroadcastBrief(room, activeViewerStore);
   }
 
+  async function waitForAnchorBeat(matchId, opts = {}) {
+    const room = getMatchRoom(matchId);
+    if (!room) throw new Error(`Match "${matchId}" not found`);
+    const wake = await waitForDirectorBeat(room, opts);
+    const brief = buildBroadcastBrief(room, activeViewerStore);
+    return { ...brief, ...wake };
+  }
+
   function speakAnchor(matchId, payload = {}) {
     const room = getMatchRoom(matchId);
     if (!room) throw new Error(`Match "${matchId}" not found`);
@@ -1300,7 +1319,10 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
   }
 
   function destroyAll() {
-    for (const room of matches.values()) stopLoop(room);
+    for (const room of matches.values()) {
+      stopLoop(room);
+      flushDirectorWaiters(room, 'ROOM_CLOSED');
+    }
     matches.clear();
     onFlushViewers?.();
   }
@@ -1322,6 +1344,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     sendAudienceEvent,
     getAudienceState,
     getBroadcastBrief,
+    waitForAnchorBeat,
     speakAnchor,
     listViewers,
     getViewer,

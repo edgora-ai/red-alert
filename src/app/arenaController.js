@@ -11,6 +11,7 @@ import { SUB_FACTIONS } from '../sim/doctrines.js';
 import { ArenaClient, defaultArenaHttpUrl } from '../net/arenaClient.js';
 import { createAudienceOverlay } from '../ui/audienceOverlay.js';
 import { createAnchorStudio } from '../ui/anchorStudio.js';
+import { createBroadcastAtmosphere } from '../ui/broadcastAtmosphere.js';
 import { copyToClipboard } from '../platform/runtime.js';
 import { escapeHtml as esc } from '../ui/html.js';
 import { isEn } from '../i18n/i18n.js';
@@ -40,6 +41,7 @@ export function createArenaController(app) {
   const obsCopyBtn = document.getElementById('arenaObsCopyBtn');
   const consoleBtn = document.getElementById('arenaConsoleBtn');
   const casterVoiceBtn = document.getElementById('arenaCasterVoiceBtn');
+  const danmakuBtn = document.getElementById('arenaDanmakuBtn');
   const soundBtn = document.getElementById('arenaSoundBtn');
   const audioPromptBtn = document.getElementById('arenaAudioPrompt');
   const botBtn = document.getElementById('arenaSpawnBotBtn');
@@ -98,24 +100,38 @@ export function createArenaController(app) {
     onRematch: swap => triggerRematch(!!swap),
   });
 
+  function focusCameraAt(x, y) {
+    const w = app.world;
+    if (app.camera && w && Number.isFinite(x) && Number.isFinite(y)) {
+      const cx = Math.max(4, Math.min(w.w - 4, x));
+      const cy = Math.max(4, Math.min(w.h - 4, y));
+      app.camera.x = cx;
+      app.camera.y = cy;
+      autoCamGoal = null;
+      autoCamLockedToCaption = false;
+      autoCamCooldownSec = autoCam ? 5.5 : 0;
+      lastAutoCamPos = { x: cx, y: cy };
+    }
+  }
+
+  const broadcastAtmosphere = createBroadcastAtmosphere({
+    getSound: () => app.sound,
+    onFocus: focusCameraAt,
+  });
+
   const anchorStudio = createAnchorStudio({
     getSound: () => app.sound,
     getBaseUrl: () => lastBaseUrl,
-    onFocus: (x, y) => {
-      const w = app.world;
-      if (app.camera && w && Number.isFinite(x) && Number.isFinite(y)) {
-        const cx = Math.max(4, Math.min(w.w - 4, x));
-        const cy = Math.max(4, Math.min(w.h - 4, y));
-        app.camera.x = cx;
-        app.camera.y = cy;
-        autoCamGoal = null;
-        autoCamLockedToCaption = false;
-        autoCamCooldownSec = autoCam ? 5.5 : 0;
-        lastAutoCamPos = { x: cx, y: cy };
+    onFocus: focusCameraAt,
+    onAutoFocus: entry => {
+      if (!active || seatSide || !autoCam || !entry) return;
+      if (Number.isFinite(entry.x) && Number.isFinite(entry.y)) {
+        syncDirectorCameraToBeat({ ...entry, caster: true, holdSec: 6.4 });
       }
     },
     onVoiceStateChange: isSpeaking => {
       app.sound?.setAnchorDucking?.(isSpeaking);
+      broadcastAtmosphere.setAnchorSpeaking(isSpeaking);
       renderHudHeader();
     },
   });
@@ -530,6 +546,16 @@ export function createArenaController(app) {
         casterVoiceBtn.title = en
           ? 'Cycle AI Anchor Host Mode: Duo Banter -> Solo Lead -> Off [C]'
           : '切换 AI 主播人声模式：双人接梗 -> 单口热血 -> 关闭 [C]';
+      }
+    }
+    if (danmakuBtn) {
+      danmakuBtn.hidden = !isSpec;
+      if (isSpec) {
+        danmakuBtn.classList.toggle('on', broadcastAtmosphere.danmakuEnabled);
+        danmakuBtn.textContent = broadcastAtmosphere.danmakuEnabled
+          ? (en ? '💬 Chat' : '💬 弹幕')
+          : (en ? '💬 Off' : '💬 弹幕关');
+        danmakuBtn.title = en ? 'Toggle Floating Broadcast Danmaku Curtain' : '开关直播间实时飘屏弹幕';
       }
     }
     if (botBtn) {
@@ -1024,9 +1050,11 @@ export function createArenaController(app) {
     audienceOverlay.setActive(!localHumanSide);
     anchorStudio.setBaseUrl(lastBaseUrl);
     anchorStudio.setActive(!localHumanSide);
+    broadcastAtmosphere.setActive(!localHumanSide);
     if (lastAudience) {
       audienceOverlay.update(lastAudience, seatMeta);
       anchorStudio.syncFromAudience(lastAudience);
+      broadcastAtmosphere.update(lastAudience);
     }
     if (thoughts.length) showLiveCaption(thoughts[thoughts.length - 1]);
     renderLiveCaption();
@@ -1076,6 +1104,7 @@ export function createArenaController(app) {
       lastAudience = bundle.audience;
       audienceOverlay.update(lastAudience, seatMeta);
       anchorStudio.syncFromAudience(lastAudience);
+      broadcastAtmosphere.update(lastAudience);
       renderLiveCaption();
     }
     renderHudHeader();
@@ -1257,6 +1286,7 @@ export function createArenaController(app) {
     setBroadcastMode(false);
     audienceOverlay.setActive(false);
     anchorStudio.setActive(false);
+    broadcastAtmosphere.setActive(false);
     lastAudience = null;
     if (app.camera && Number.isFinite(highlightRestoreDist)) app.camera.dist = highlightRestoreDist;
     highlightSlowMoSec = 0;
@@ -1358,6 +1388,13 @@ export function createArenaController(app) {
       renderHudHeader();
     };
   }
+  if (danmakuBtn) {
+    danmakuBtn.onclick = () => {
+      if (!active || seatSide) return;
+      broadcastAtmosphere.toggleDanmaku();
+      renderHudHeader();
+    };
+  }
   if (soundBtn) {
     soundBtn.onclick = () => {
       if (!active) return;
@@ -1403,6 +1440,7 @@ export function createArenaController(app) {
       renderMindFeed();
       audienceOverlay.refreshLanguage(seatMeta);
       anchorStudio.refreshLanguage();
+      broadcastAtmosphere.refreshLanguage(lastAudience);
     },
   };
 }

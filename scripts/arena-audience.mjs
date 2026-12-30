@@ -6,6 +6,7 @@ import { pickPollOptions } from '../src/sim/audienceEvents.js';
 import { normalizeViewerId, formatViewerBadge } from '../src/sim/viewerMemory.js';
 import { computeLiveWinProb, buildBroadcastShowRecap, pickCommanderTaunt, describeSector } from '../src/sim/broadcastCaster.js';
 import { ANCHOR_PERSONAS, sanitizeSpeechText, stripCosyVoiceTags } from './arena-tts.mjs';
+import { serializeDirectorState, pushDanmakuBullet, triggerDirectorHighlight, emitDanmakuBurst } from './arena-director.mjs';
 
 const POLL_FIRST_TICK = 65 * TICK_RATE;
 const POLL_INTERVAL_TICKS = 90 * TICK_RATE;
@@ -61,7 +62,8 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
   const nowMs = Date.now();
 
   if (source === 'auto') {
-    if (priority < 4 && (nowMs - (aud.lastLlmAnchorAt || 0)) < 65000) return null;
+    // Yield completely whenever an external LLM Casting Desk is live on air (prevents robotic template interruptions!)
+    if ((nowMs - (aud.lastLlmAnchorAt || 0)) < 75000) return null;
     if (priority < 4 && nowMs < (aud.anchorBusyUntilMs || 0) - 400) return null;
     const minGap = priority >= 3 ? 4200 : 7200;
     if ((nowMs - (aud.lastAutoAnchorAt || 0)) < minGap) return null;
@@ -147,7 +149,16 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
   if (!entries.length) return null;
 
   const totalSpeakSec = entries.reduce((sum, e) => sum + (e.estSpeakSec || 2.5), 0) + (entries.length > 1 ? 0.25 : 0);
-  aud.anchorBusyUntilMs = Math.max(nowMs, aud.anchorBusyUntilMs || 0) + Math.round((totalSpeakSec + 1.4) * 1000);
+  const synthLeadSec = (ttsService && payload.tts !== false) ? 2.6 : 0;
+  aud.anchorBusyUntilMs = Math.max(nowMs, aud.anchorBusyUntilMs || 0) + Math.round((totalSpeakSec + synthLeadSec + 0.8) * 1000);
+
+  // Crowd reacts with playful danmaku when 老孙/阿岚 drop a jinx/roast or laugh!
+  if (source === 'llm' && room.director) {
+    const joinedSpeech = entries.map(e => e._speechZh || e.textZh || '').join(' ');
+    if (entries.some(e => e.mood === 'karma' || e.mood === 'roast') && (/毒奶|立旗|立flag|\[laughter\]/i.test(joinedSpeech))) {
+      emitDanmakuBurst(room, 'jinx', { count: 2, style: 'jinx' });
+    }
+  }
 
   const emitThoughtIfLlm = () => {
     if (source !== 'llm' || !recordThought) return;
@@ -193,9 +204,14 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
     });
 
     (async () => {
+      let playbackTailMs = Math.max(Date.now(), aud.anchorBusyUntilMs ? Math.min(aud.anchorBusyUntilMs, Date.now() + 5000) : Date.now());
       for (let i = 0; i < tasks.length; i++) {
         const ready = await tasks[i];
         if (!ready) continue;
+        const tReady = Date.now();
+        const clipMs = Math.round((Math.max(1.2, ready.estSpeakSec || 2.8) + (i === 0 && tasks.length > 1 ? 0.15 : 0.9)) * 1000);
+        playbackTailMs = Math.max(tReady, playbackTailMs) + clipMs;
+        aud.anchorBusyUntilMs = Math.max(aud.anchorBusyUntilMs || 0, playbackTailMs);
         aud.activeAnchorLine = ready;
         if (i === 0) emitThoughtIfLlm();
         onAnchorVoice?.(room, ready);
@@ -351,6 +367,16 @@ export function buildBroadcastBrief(room, viewerStore) {
   const lastSpeaker = recentAnchorLines[recentAnchorLines.length - 1]?.speaker;
   const suggestedNextSpeaker = lastSpeaker === 'lead' ? 'cohost' : 'lead';
 
+  const director = serializeDirectorState(room);
+  const phase = director?.directorPhase || 'CALM';
+  const directorGuidance = phase === 'CLIMAX'
+    ? 'CLIMAX_ALL_OUT: Use mood="hype" or "epic", ultra-punchy 10-16 Chinese chars per beat, set focus:{x,y} to spotlight, react LIVE to the clash/siege!'
+    : phase === 'CLASH'
+      ? 'CLASH_RAPID_FIRE: Use mood="hype", fast 12-18 chars play-by-play focused on ONE star unit or clash, set focus:{x,y} to spotlight!'
+      : phase === 'TENSION'
+        ? 'TENSION_FORESHADOW: Build suspense BEFORE the clash hits — highlight the single storyline risk (air gap / superweapon / raid), avoid listing stats!'
+        : 'CALM_STORYLINE: Relaxed conversational banter (mood="calm" or "roast"), pick ONE storyline or bold prediction ("毒奶"), never read a building checklist!';
+
   return {
     match: {
       id: room.id,
@@ -365,6 +391,8 @@ export function buildBroadcastBrief(room, viewerStore) {
       weather: w.weather || 'clear',
       series: room.series || { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } },
     },
+    director,
+    directorGuidance,
     winProb: aud.winProb,
     tacticalInsights,
     seats,
@@ -495,6 +523,18 @@ export function resolveAudiencePoll(room, { submitRawCommand, recordThought }, {
   const zh = `🗳 弹幕投票结果：${winner.icon} ${winner.zh}（${winner.votes} 票）已空降战场！`;
   const en = `🗳 Poll Winner: ${winner.icon} ${winner.en} (${winner.votes} votes) deployed!`;
   pushAudienceFeed(aud, { kind: 'poll_win', mutatorId: winner.id, votes: winner.votes, zh, en, tick: w.tickCount });
+  triggerDirectorHighlight(room, {
+    kind: 'poll_win',
+    urgency: 4,
+    hypeBoost: 24,
+    titleZh: `🗳 弹幕天灾 · ${winner.icon} ${winner.zh} 空降！`,
+    titleEn: `🗳 POLL TWIST · ${winner.icon} ${winner.en}!`,
+    subtitleZh: `观众投票（${winner.votes} 票）直接改写战场规则！`,
+    subtitleEn: `Crowd vote (${winner.votes} votes) reshapes the battlefield!`,
+    x: w.w * 0.5,
+    y: w.h * 0.5,
+    stingerKind: 'ace',
+  });
   recordThought?.(room, primarySide, en, {
     kind: 'event',
     tag: 'AUDIENCE VOTE',
@@ -685,6 +725,7 @@ export function handleAudienceEvent(room, payload = {}, ctx) {
       pushAudienceFeed(aud, { kind: 'pref', viewerId, name: res.profile.name, zh, en, tick: w.tickCount });
     } else if (safeText) {
       pushAudienceFeed(aud, { kind: 'chat', viewerId, name: res.profile.name, zh: `@${res.profile.name}: ${safeText.slice(0, 48)}`, en: `@${res.profile.name}: ${safeText.slice(0, 48)}`, tick: w.tickCount });
+      pushDanmakuBullet(room, { textZh: safeText.slice(0, 42), textEn: safeText.slice(0, 48), style: 'vip', user: res.profile.name });
     }
     // Natural danmaku shortcuts: "1"/"2"/"3" votes on active poll!
     const trimmed = safeText.trim();
@@ -776,6 +817,18 @@ export function handleAudienceEvent(room, payload = {}, ctx) {
     const zh = `🪂 @${p0.name} 空投冠名「${UNITS[resolved.unitType]?.name || resolved.unitType}」支援${resolved.side === 'enemy' ? '红军' : '蓝军'}${prefHint}`;
     const en = `🪂 @${p0.name} dropped signature ${resolved.unitType.toUpperCase()} for ${resolved.side === 'enemy' ? 'Red' : 'Blue'}!`;
     pushAudienceFeed(aud, { kind: 'drop', viewerId, name: p0.name, side: resolved.side, unitType: resolved.unitType, zh, en, tick: w.tickCount });
+    pushDanmakuBullet(room, { textZh: `🪂 @${p0.name} 空投 ${UNITS[resolved.unitType]?.name || resolved.unitType}！`, textEn: `🪂 @${p0.name} dropped ${resolved.unitType.toUpperCase()}!`, style: 'vip', user: p0.name });
+    triggerDirectorHighlight(room, {
+      kind: 'fan_drop',
+      urgency: 4,
+      hypeBoost: 22,
+      titleZh: `🪂 粉丝空投 · @${p0.name} 的${UNITS[resolved.unitType]?.name || resolved.unitType}入场！`,
+      titleEn: `🪂 FAN DROP · @${p0.name}'S ${resolved.unitType.toUpperCase()}!`,
+      subtitleZh: `直接驰援${resolved.side === 'enemy' ? '红军' : '蓝军'}前线！`,
+      subtitleEn: `Reinforcing ${resolved.side === 'enemy' ? 'Red' : 'Blue'} immediately!`,
+      side: resolved.side,
+      stingerKind: 'ace',
+    });
     emitAnchorLine(room, {
       speaker: 'cohost',
       mood: 'hype',
@@ -988,5 +1041,6 @@ export function serializeAudienceState(room, viewerStore) {
     llmAnchorConnected: (Date.now() - (aud.lastLlmAnchorAt || 0)) < 68000,
     recentFeed: aud.recentFeed.slice(-8),
     showRecap: aud.showRecap,
+    director: serializeDirectorState(room),
   };
 }

@@ -1,0 +1,329 @@
+// L4 Esports Broadcast Atmosphere Engine — Focus Spotlight, Hype Vignette, Reactive Danmaku & Procedural WebAudio Arena SFX
+// - Pure WebAudio stadium stingers (clash sub-drop, ace/comeback brass chord, climax warning horn) + formant crowd swell
+// - Top-center Hype Meter & single-focus Spotlight pill (click to jump 3D camera straight to the story!)
+// - Zero-overlap floating Danmaku bullet curtain (toggleable; golden highlight for real viewer VIP chat)
+// - Gracefully no-ops in headless/Node environments & respects EN/ZH i18n with zero CJK leaks
+
+import { escapeHtml as esc } from './html.js';
+import { isEn } from '../i18n/i18n.js';
+
+const MAX_SEEN_DANMAKU = 140;
+const DANMAKU_LANES = 4;
+
+export function createBroadcastAtmosphere({
+  getSound = () => null,
+  onFocus = null,
+} = {}) {
+  const spotEl = typeof document !== 'undefined' ? document.getElementById('broadcastSpotlight') : null;
+  const vigEl = typeof document !== 'undefined' ? document.getElementById('broadcastHypeVignette') : null;
+  const dmEl = typeof document !== 'undefined' ? document.getElementById('broadcastDanmakuLayer') : null;
+
+  let active = false;
+  let danmakuEnabled = true;
+  let anchorSpeaking = false;
+  let lastStingerSeq = 0;
+  let lastSpotSig = '';
+  let lastVigTier = '';
+  let laneCursor = 0;
+  let lastCrowdMs = 0;
+  let cachedNoiseCtx = null;
+  let cachedNoiseBuf = null;
+  let crowdBusGain = null;
+  const seenDanmaku = new Set();
+
+  function markSeenDanmaku(id) {
+    seenDanmaku.add(id);
+    if (seenDanmaku.size > MAX_SEEN_DANMAKU) {
+      seenDanmaku.delete(seenDanmaku.values().next().value);
+    }
+  }
+
+  function ensureNoiseBuffer(ctx) {
+    if (cachedNoiseCtx === ctx && cachedNoiseBuf) return cachedNoiseBuf;
+    cachedNoiseCtx = ctx;
+    const len = Math.floor(ctx.sampleRate * 3.0);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    // Warm pink noise approximation for authentic stadium crowd texture
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.997 * b0 + white * 0.029;
+      b1 = 0.985 * b1 + white * 0.032;
+      b2 = 0.950 * b2 + white * 0.048;
+      data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.018) * 1.4));
+    }
+    cachedNoiseBuf = buf;
+    return buf;
+  }
+
+  function canPlayAudio(sound) {
+    return !!(active && sound && !sound.settings?.muted && sound.ctx && sound.ctx.state === 'running');
+  }
+
+  function playCrowdSwell(intensity = 0.7, durSec = 2.6) {
+    const sound = getSound();
+    if (!canPlayAudio(sound)) return;
+    const nowMs = Date.now();
+    if (nowMs - lastCrowdMs < 4800) return;
+    lastCrowdMs = nowMs;
+    const ctx = sound.ctx;
+    if (typeof ctx.createBufferSource !== 'function' || typeof ctx.createBiquadFilter !== 'function') return;
+
+    try {
+      const dest = sound.master || ctx.destination;
+      const t = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = ensureNoiseBuffer(ctx);
+
+      // 3-formant vocal arena crowd filter bank (chest + "OHH" roar + air cheer)
+      const f1 = ctx.createBiquadFilter();
+      f1.type = 'bandpass'; f1.frequency.setValueAtTime(460, t); f1.Q.value = 1.6;
+      const f2 = ctx.createBiquadFilter();
+      f2.type = 'bandpass'; f2.frequency.setValueAtTime(1180, t); f2.frequency.exponentialRampToValueAtTime(1420, t + durSec * 0.45); f2.Q.value = 2.1;
+      const f3 = ctx.createBiquadFilter();
+      f3.type = 'bandpass'; f3.frequency.setValueAtTime(2400, t); f3.Q.value = 1.8;
+
+      const env = ctx.createGain();
+      const sfxVol = Math.max(0.15, Math.min(1, sound.settings?.sfx ?? 0.85));
+      const duckMul = anchorSpeaking ? 0.45 : 1.0;
+      const peak = Math.min(0.24, 0.10 + intensity * 0.11) * sfxVol * duckMul;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(peak, t + 0.42);
+      env.gain.setValueAtTime(peak * 0.88, t + durSec * 0.55);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + durSec);
+
+      crowdBusGain = env;
+      src.connect(f1); src.connect(f2); src.connect(f3);
+      f1.connect(env); f2.connect(env); f3.connect(env);
+      env.connect(dest);
+      src.start(t);
+      src.stop(t + durSec + 0.05);
+    } catch { /* ignore */ }
+  }
+
+  function playStinger(kind = 'clash', intensity = 0.75) {
+    const sound = getSound();
+    if (!canPlayAudio(sound)) return;
+    const ctx = sound.ctx;
+    if (typeof ctx.createOscillator !== 'function' || typeof ctx.createGain !== 'function') return;
+
+    try {
+      const dest = sound.master || ctx.destination;
+      const t = ctx.currentTime;
+      const sfxVol = Math.max(0.15, Math.min(1, sound.settings?.sfx ?? 0.85));
+      const duckMul = anchorSpeaking ? 0.62 : 1.0;
+      const vol = sfxVol * duckMul;
+
+      // 1) Cinematic sub-bass impact boom (gives physical weight to every highlight!)
+      const sub = ctx.createOscillator();
+      const subGain = ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(kind === 'climax' ? 84 : 72, t);
+      sub.frequency.exponentialRampToValueAtTime(30, t + 0.46);
+      subGain.gain.setValueAtTime(0.001, t);
+      subGain.gain.linearRampToValueAtTime(0.24 * vol, t + 0.018);
+      subGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.52);
+      sub.connect(subGain).connect(dest);
+      sub.start(t);
+      sub.stop(t + 0.56);
+
+      if (kind === 'ace' || kind === 'comeback') {
+        // 2a) Bright esports brass chord stab (D4 + A4 + D5)
+        const freqs = kind === 'comeback' ? [293.66, 440, 587.33, 739.99] : [293.66, 440, 587.33];
+        const lpf = ctx.createBiquadFilter();
+        lpf.type = 'lowpass';
+        lpf.frequency.setValueAtTime(2400, t);
+        lpf.frequency.exponentialRampToValueAtTime(680, t + 0.62);
+        const cg = ctx.createGain();
+        cg.gain.setValueAtTime(0.001, t);
+        cg.gain.linearRampToValueAtTime(0.095 * vol, t + 0.025);
+        cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.68);
+        lpf.connect(cg).connect(dest);
+        for (const f of freqs) {
+          const osc = ctx.createOscillator();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(f, t);
+          osc.connect(lpf);
+          osc.start(t);
+          osc.stop(t + 0.72);
+        }
+        playCrowdSwell(Math.min(1, intensity + 0.15), 2.8);
+      } else if (kind === 'climax') {
+        // 2b) Urgent twin-pulse tactical brass horn
+        for (let p = 0; p < 2; p++) {
+          const pt = t + p * 0.18;
+          const osc = ctx.createOscillator();
+          const og = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(p === 0 ? 196 : 233.08, pt);
+          og.gain.setValueAtTime(0.001, pt);
+          og.gain.linearRampToValueAtTime(0.13 * vol, pt + 0.02);
+          og.gain.exponentialRampToValueAtTime(0.0001, pt + 0.16);
+          osc.connect(og).connect(dest);
+          osc.start(pt);
+          osc.stop(pt + 0.18);
+        }
+        playCrowdSwell(Math.min(1, intensity + 0.2), 2.9);
+      } else {
+        // 2c) Crisp clash swell
+        playCrowdSwell(intensity, 2.2);
+      }
+    } catch { /* ignore */ }
+  }
+
+  function renderSpotlight(dir, hideForRecap) {
+    if (!spotEl) return;
+    if (!active || !dir || hideForRecap) {
+      if (!spotEl.hidden) { spotEl.hidden = true; lastSpotSig = ''; }
+      return;
+    }
+    const en = isEn();
+    const sp = dir.spotlight;
+    const st = dir.storyline;
+    const phase = dir.directorPhase || 'CALM';
+    const hype = Math.max(0, Math.min(100, Math.round(Number(dir.hypeScore) || 0)));
+    const title = sp ? (en ? sp.titleEn : sp.titleZh) : st ? (en ? st.titleEn : st.titleZh) : '';
+    const sub = sp ? (en ? sp.subtitleEn : sp.subtitleZh) : st ? (en ? st.subtitleEn : st.subtitleZh) : '';
+    if (!title) {
+      if (!spotEl.hidden) { spotEl.hidden = true; lastSpotSig = ''; }
+      return;
+    }
+    const fx = Number.isFinite(sp?.x) ? sp.x : (Number.isFinite(st?.x) ? st.x : null);
+    const fy = Number.isFinite(sp?.y) ? sp.y : (Number.isFinite(st?.y) ? st.y : null);
+    const hasPos = fx !== null && fy !== null;
+    const phaseZh = phase === 'CLIMAX' ? '高潮' : phase === 'CLASH' ? '激战' : phase === 'TENSION' ? '悬念' : '焦点';
+    const phaseEn = phase === 'CLIMAX' ? 'CLIMAX' : phase === 'CLASH' ? 'CLASH' : phase === 'TENSION' ? 'TENSION' : 'FOCUS';
+    const sig = `${en}|${phase}|${Math.floor(hype / 3)}|${sp?.id || ''}|${title}|${sub}|${hasPos ? 1 : 0}`;
+    if (sig === lastSpotSig) return;
+    lastSpotSig = sig;
+
+    spotEl.hidden = false;
+    spotEl.className = `broadcast-spotlight is-${phase.toLowerCase()}${hasPos ? ' is-jump' : ''}`;
+    spotEl.innerHTML = `<span class="bsp-hype">🔥 <b>${hype}%</b><i>${en ? phaseEn : phaseZh}</i></span>`
+      + `<span class="bsp-body">`
+      + `<b class="bsp-title">${esc(title)}${hasPos ? ' <span class="bsp-pin">⌖</span>' : ''}</b>`
+      + (sub ? `<small class="bsp-sub">${esc(sub)}</small>` : '')
+      + `</span>`
+      + `<span class="bsp-meter" aria-hidden="true"><i style="width:${hype}%"></i></span>`;
+    spotEl.onclick = hasPos ? () => onFocus?.(fx, fy) : null;
+  }
+
+  function renderVignette(dir, hideForRecap) {
+    if (!vigEl) return;
+    if (!active || !dir || hideForRecap) {
+      if (!vigEl.hidden) { vigEl.hidden = true; lastVigTier = ''; }
+      return;
+    }
+    const hype = Number(dir.hypeScore) || 0;
+    const tier = hype >= 82 ? 'climax' : hype >= 62 ? 'clash' : 'off';
+    if (tier === lastVigTier) return;
+    lastVigTier = tier;
+    if (tier === 'off') {
+      vigEl.hidden = true;
+      vigEl.className = '';
+    } else {
+      vigEl.hidden = false;
+      vigEl.className = `is-${tier}`;
+    }
+  }
+
+  function spawnDanmakuBullet(b) {
+    if (!dmEl || !danmakuEnabled || !active || !b?.id || seenDanmaku.has(b.id)) return;
+    markSeenDanmaku(b.id);
+    if (dmEl.childElementCount > 18) return;
+    const en = isEn();
+    const text = en ? (b.textEn || b.textZh) : (b.textZh || b.textEn);
+    if (!text) return;
+
+    const lane = laneCursor % DANMAKU_LANES;
+    laneCursor++;
+    const topPct = 16 + lane * 4.8 + ((b.seq % 3) * 0.6);
+    const durSec = b.style === 'vip' ? 9.5 : b.style === 'hype' ? 7.4 : 8.6;
+
+    const el = document.createElement('div');
+    el.className = `bdm-item is-${b.style || 'normal'}`;
+    el.style.top = `${topPct.toFixed(1)}%`;
+    el.style.animationDuration = `${durSec.toFixed(1)}s`;
+    if (b.style === 'vip' && b.user) {
+      el.innerHTML = `<span class="bdm-user">@${esc(b.user)}</span>${esc(text)}`;
+    } else {
+      el.textContent = text;
+    }
+    el.addEventListener('animationend', () => el.remove(), { once: true });
+    dmEl.appendChild(el);
+    // Safety cleanup in case tab was backgrounded
+    setTimeout(() => { if (el.parentNode) el.remove(); }, Math.round((durSec + 1.5) * 1000));
+  }
+
+  return {
+    get active() { return active; },
+    get danmakuEnabled() { return danmakuEnabled; },
+    setActive(on) {
+      active = !!on;
+      if (!active) {
+        lastSpotSig = '';
+        lastVigTier = '';
+        lastStingerSeq = 0;
+        seenDanmaku.clear();
+        if (spotEl) spotEl.hidden = true;
+        if (vigEl) vigEl.hidden = true;
+        if (dmEl) { dmEl.hidden = true; dmEl.innerHTML = ''; }
+      } else if (dmEl) {
+        dmEl.hidden = !danmakuEnabled;
+      }
+    },
+    setAnchorSpeaking(speaking) {
+      anchorSpeaking = !!speaking;
+      const ctx = getSound()?.ctx;
+      if (crowdBusGain && ctx) {
+        try {
+          crowdBusGain.gain.setTargetAtTime(speaking ? 0.04 : 0.11, ctx.currentTime, 0.12);
+        } catch { /* ignore */ }
+      }
+    },
+    setDanmakuEnabled(on) {
+      danmakuEnabled = !!on;
+      if (dmEl) {
+        dmEl.hidden = !(active && danmakuEnabled);
+        if (!danmakuEnabled) dmEl.innerHTML = '';
+      }
+      return danmakuEnabled;
+    },
+    toggleDanmaku() {
+      return this.setDanmakuEnabled(!danmakuEnabled);
+    },
+    update(aud) {
+      if (!active || !aud) return;
+      const dir = aud.director;
+      const hideForRecap = !!aud.showRecap;
+      renderSpotlight(dir, hideForRecap);
+      renderVignette(dir, hideForRecap);
+      if (dir?.stinger && dir.stinger.seq > lastStingerSeq) {
+        // Skip playing stale historical stingers on initial page load
+        const wasZero = lastStingerSeq === 0;
+        lastStingerSeq = dir.stinger.seq;
+        if (!wasZero && !hideForRecap) {
+          playStinger(dir.stinger.kind, dir.stinger.intensity);
+        }
+      }
+      if (Array.isArray(dir?.danmaku) && !hideForRecap) {
+        const now = Date.now();
+        for (const b of dir.danmaku) {
+          if (b.createdAt && (now - b.createdAt) > 12000) {
+            markSeenDanmaku(b.id);
+            continue;
+          }
+          spawnDanmakuBullet(b);
+        }
+      }
+    },
+    refreshLanguage(aud) {
+      lastSpotSig = '';
+      if (aud) this.update(aud);
+    },
+    destroy() {
+      this.setActive(false);
+    },
+  };
+}

@@ -8,10 +8,12 @@ import { escapeHtml as esc } from './html.js';
 import { isEn } from '../i18n/i18n.js';
 
 const MAX_PLAYED_IDS = 120;
-const MAX_QUEUE = 4;
-const STALE_MS = 14000;
-const BANTER_GAP_MS = 140;
-const NORMAL_GAP_MS = 220;
+const MAX_QUEUE = 3;
+const STALE_MS = 10500;
+const HYPE_BANTER_GAP_MS = 95;
+const BANTER_GAP_MS = 175;
+const INTER_EXCHANGE_HYPE_GAP_MS = 1050;
+const INTER_EXCHANGE_CALM_GAP_MS = 1650;
 
 function fmtClock(sec) {
   const s = Math.max(0, Math.floor(Number(sec) || 0));
@@ -41,6 +43,7 @@ export function createAnchorStudio({
   getSound = () => null,
   getBaseUrl = () => '',
   onFocus = null,
+  onAutoFocus = null,
   onVoiceStateChange = null,
 } = {}) {
   const cardEl = typeof document !== 'undefined' ? document.getElementById('anchorStudioCard') : null;
@@ -239,8 +242,14 @@ export function createAnchorStudio({
     onVoiceStateChange?.(false);
     render();
     if (!queue.length) return;
-    const nextIsSameExchange = !!(finishedEntry?.exchangeId && queue[0]?.exchangeId === finishedEntry.exchangeId);
-    const delayMs = nextIsSameExchange ? BANTER_GAP_MS : NORMAL_GAP_MS;
+    const next = queue[0];
+    const nextIsSameExchange = !!(finishedEntry?.exchangeId && next?.exchangeId === finishedEntry.exchangeId);
+    const nextIsHype = next?.mood === 'hype' || next?.mood === 'epic' || next?.mood === 'karma';
+    // Same 2-beat ping-pong: tight natural reply (95-175ms).
+    // Separate exchange: mandatory human radio breath (1.05-1.65s) so two topics NEVER machine-gun into 4-6 run-on sentences!
+    const delayMs = nextIsSameExchange
+      ? (nextIsHype ? HYPE_BANTER_GAP_MS : BANTER_GAP_MS)
+      : (nextIsHype ? INTER_EXCHANGE_HYPE_GAP_MS : INTER_EXCHANGE_CALM_GAP_MS);
     clearGapTimer();
     gapTimer = setTimeout(() => {
       gapTimer = null;
@@ -278,16 +287,21 @@ export function createAnchorStudio({
         const src = ctx.createBufferSource();
         src.buffer = buf;
         const gain = ctx.createGain();
-        const vol = Math.min(1.18, Math.max(0.65, Math.sqrt(Math.max(0.1, sound.settings?.sfx ?? 0.9)) * 1.08));
+        const isHypeMood = entry.mood === 'hype' || entry.mood === 'epic' || entry.mood === 'karma';
+        const moodLift = isHypeMood ? 1.14 : entry.mood === 'roast' ? 1.04 : 0.96;
+        const vol = Math.min(1.26, Math.max(0.65, Math.sqrt(Math.max(0.1, sound.settings?.sfx ?? 0.9)) * 1.08 * moodLift));
         gain.gain.value = vol;
         src.connect(gain).connect(bus || ctx.destination);
 
         currentSource = src;
         currentGain = gain;
-        sound.duckBuses?.(0.20, 0.44, Math.min(10, duration + 0.10), 0.48);
+        sound.duckBuses?.(isHypeMood ? 0.16 : 0.22, isHypeMood ? 0.38 : 0.44, Math.min(10, duration + 0.10), 0.48);
 
-        // 0ms AUDIO-SUBTITLE LOCKSTEP: Reveal subtitle on the EXACT millisecond `src.start()` fires!
+        // 0ms AUDIO-SUBTITLE + CAMERA LOCKSTEP: Reveal subtitle & focus camera on the EXACT millisecond `src.start()` fires!
         displayEntry(entry, Math.max(duration + 0.9, 3.2));
+        if (isHypeMood && Number.isFinite(entry.x) && Number.isFinite(entry.y)) {
+          onAutoFocus?.(entry);
+        }
         src.onended = () => {
           if (currentSource === src) finishClip(myEpoch, entry);
         };
@@ -342,8 +356,20 @@ export function createAnchorStudio({
         playEntryAudio(entry);
         return;
       }
+      const curEx = speakingEntry?.exchangeId || null;
+      const inEx = entry.exchangeId || null;
+      // Anti-pileup fresh-only queue: keep any pending partner beat of the CURRENT airing exchange,
+      // and keep AT MOST ONE pending next exchange (latest-wins!) so sentences NEVER pile up 4-6 deep!
+      if (!curEx || inEx !== curEx) {
+        for (let i = queue.length - 1; i >= 0; i--) {
+          const q = queue[i];
+          const isCurPartner = !!(curEx && q.exchangeId === curEx);
+          const isSameIncoming = !!(inEx && q.exchangeId === inEx);
+          if (!isCurPartner && !isSameIncoming) queue.splice(i, 1);
+        }
+      }
       if (queue.length >= MAX_QUEUE) {
-        const dropIdx = queue.findIndex(q => !q.exchangeId || q.exchangeId !== entry.exchangeId);
+        const dropIdx = queue.findIndex(q => !curEx || q.exchangeId !== curEx);
         queue.splice(dropIdx >= 0 ? dropIdx : 0, 1);
       }
       queue.push(entry);
