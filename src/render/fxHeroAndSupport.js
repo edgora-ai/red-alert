@@ -7,6 +7,7 @@ import { hasFullVision } from '../sim/visibility.js';
 import { updateTurretPopFx } from './destructionSystem.js';
 import { buildEmpDomeAndTendrils } from './weaponVfx.js';
 import { triggerBoomLight } from './combatImpactVfx.js';
+import { handleHeroUltimateFx } from './fxHeroUltimates.js';
 import { PAINT_HEX } from '../sim/roster.js';
 import { computeParachuteDropPose } from '../data/indicatorSpecs.js';
 
@@ -30,7 +31,8 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
         }
       }
       triggerBoomLight(ren, f.x1, 1.8, f.y1, { color: 0x57ecff, intensity: 28, distance: 22, ttl: 0.42 });
-      ren.addShake(0.62);
+      ren.addShake(0.62, f.x1, f.y1);
+      ren.triggerShockwaveAt(f.x1, 1.1, f.y1, 0.92, 0.036);
     }
     if (!f._mesh) {
       const g = new THREE.Group();
@@ -90,73 +92,8 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
         life: 0.45, size: 0.34, sizeEnd: 0.05, col0: 0xffe080, col1: 0xd92808, alpha: 0.88,
       });
     }
-  } else if (f.type === 'juggernautStart' && !f._done) {
-    f._done = true;
-    const r = f.r || 2.8;
-    ren.particles.ring(f.x, f.y, 0.25, r, 0xff4c24, 0.46);
-    ren.particles.ring(f.x, f.y, 0.5, r * 1.25, 0xffbe42, 0.62);
-    for (let i = 0; i < 28; i++) {
-      const ang = (i / 28) * Math.PI * 2;
-      ren.particles.spawn({
-        x: f.x + Math.cos(ang) * 0.4, y: 0.4, z: f.y + Math.sin(ang) * 0.4,
-        vx: Math.cos(ang) * r * 2.1, vy: 1.4 + Math.random() * 2.2, vz: Math.sin(ang) * r * 2.1,
-        life: 0.42, size: 0.22, sizeEnd: 0.03, col0: 0xfff0a0, col1: 0xff3b18, alpha: 0.95, grav: -4.5,
-      });
-    }
-    ren.addShake(0.42);
-  } else if (f.type === 'doctrinePulse' && !f._done) {
-    f._done = true;
-    const r = f.r || 5.2;
-    const hex = typeof f.color === 'string' ? parseInt(f.color.replace('#', ''), 16) : (f.color || 0x6df6ff);
-    const gy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
-    ren.particles.ring(f.x, f.y, 0.35, r, hex, 0.62);
-    ren.particles.ring(f.x, f.y, 0.75, r * 1.24, 0xfff0a8, 0.76);
-    triggerBoomLight(ren, f.x, gy + 1.8, f.y, { color: hex, intensity: 30, distance: 24, ttl: 0.52 });
-    const motes = ren.lowfx ? 14 : 28;
-    for (let i = 0; i < motes; i++) {
-      const ang = (i / motes) * Math.PI * 2;
-      const rad = 0.5 + (i % 4) * (r * 0.22);
-      ren.particles.spawn({
-        layer: 'spark',
-        x: f.x + Math.cos(ang) * rad, y: gy + 0.3, z: f.y + Math.sin(ang) * rad,
-        vx: Math.cos(ang) * 1.4, vy: 2.2 + (i % 3) * 0.9, vz: Math.sin(ang) * 1.4,
-        life: 0.65, size: 0.22, sizeEnd: 0.03, col0: 0xffffff, col1: hex, alpha: 0.95,
-      });
-    }
-    ren.addShake(0.28);
-  } else if (f.type === 'prismNova' && !f._done) {
-    f._done = true;
-    const r = f.r || 4.8;
-    const gy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
-    ren.particles.ring(f.x, f.y, 0.35, r, 0x58f7ff, 0.56);
-    ren.particles.ring(f.x, f.y, 0.65, r * 1.18, 0xd8ff8a, 0.68);
-    triggerBoomLight(ren, f.x, gy + 1.4, f.y, { color: 0x72f8ff, intensity: 28, distance: 22, ttl: 0.48 });
-    for (let i = 0; i < 36; i++) {
-      const ang = (i / 36) * Math.PI * 2;
-      ren.particles.spawn({
-        layer: 'spark', x: f.x + Math.cos(ang) * 0.45, y: gy + 0.55, z: f.y + Math.sin(ang) * 0.45,
-        vx: Math.cos(ang) * r * 2.2, vy: 1.6 + Math.random() * 2.4, vz: Math.sin(ang) * r * 2.2,
-        life: 0.48, size: 0.26, sizeEnd: 0.03, col0: 0xffffff, col1: 0x48f2ff, alpha: 0.96, grav: -3.2,
-      });
-    }
-    ren.addShake(f.shake || 0.35);
-  } else if (f.type === 'teslaStorm' && !f._done) {
-    f._done = true;
-    const r = f.r || 5.2;
-    const gy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
-    ren.particles.ring(f.x, f.y, 0.35, r, 0xff7836, 0.58);
-    ren.particles.ring(f.x, f.y, 0.75, r * 1.15, 0xffdf72, 0.68);
-    triggerBoomLight(ren, f.x, gy + 1.5, f.y, { color: 0xff8c3a, intensity: 30, distance: 24, ttl: 0.52 });
-    for (let i = 0; i < 40; i++) {
-      const ang = (i / 40) * Math.PI * 2;
-      const sp = r * (1.5 + Math.random() * 1.1);
-      ren.particles.spawn({
-        layer: 'spark', x: f.x + Math.cos(ang) * 0.5, y: gy + 0.65, z: f.y + Math.sin(ang) * 0.5,
-        vx: Math.cos(ang) * sp, vy: 2.2 + Math.random() * 3.0, vz: Math.sin(ang) * sp,
-        life: 0.46, size: 0.25, sizeEnd: 0.03, col0: 0xfff6c0, col1: 0xff5a1f, alpha: 0.98, grav: -5.5,
-      });
-    }
-    ren.addShake(f.shake || 0.4);
+  } else if (handleHeroUltimateFx(ren, w, f, a)) {
+    return true;
   } else if (f.type === 'flameJet' && !f._done) {
     f._done = true;
     const gy1 = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x1, f.y1)) : 0;
@@ -229,7 +166,7 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
       });
     }
     triggerBoomLight(ren, f.x, gy + 1.2, f.y, { color: 0x6cf8ff, intensity: 22, distance: 16, ttl: 0.34 });
-    ren.addShake(0.24);
+    ren.addShake(0.24, f.x, f.y);
   } else if (f.type === 'smokePop' && !f._done) {
     f._done = true;
     const r = f.r || 3.4;
@@ -283,7 +220,7 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
       });
     }
     triggerBoomLight(ren, f.x, 1.2, f.y, { color: 0xffaa55, intensity: 18, distance: 14, ttl: 0.28 });
-    ren.addShake(0.42);
+    ren.addShake(0.42, f.x, f.y);
   } else if (f.type === 'turretPop') {
     updateTurretPopFx(f, a, {
       scene: ren.scene,
@@ -292,7 +229,7 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
       groundAt: (gx, gz) => (ren.terrainField ? Math.max(0, ren.terrainField.heightAt(gx, gz)) : 0),
       animDt: ren.animDt,
       spawnScorch: (sx, sz, sr, hot) => ren.spawnScorch(sx, sz, sr, hot),
-      addShake: amt => ren.addShake(amt),
+      addShake: amt => ren.addShake(amt, f.x, f.y),
     });
   } else if (f.type === 'shieldHit' && !f._done) {
     f._done = true;
@@ -323,7 +260,7 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
           life: 0.42, size: 0.20, sizeEnd: 0.02, col0: 0xffffff, col1: 0x45d2ff, alpha: 0.96,
         });
       }
-      ren.addShake(0.36);
+      ren.addShake(0.36, f.x, f.y);
     }
     if (!f._mesh) {
       f._mesh = buildEmpDomeAndTendrils(ren, f.x, f.y, r);
@@ -583,7 +520,7 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
         });
       }
       triggerBoomLight(ren, f.x, 2.2, f.y, { color: 0xffaa55, intensity: 28, distance: 22, ttl: 0.48 });
-      ren.addShake(0.68);
+      ren.addShake(0.68, f.x, f.y);
       ren.triggerShockwaveAt(f.x, 1.0, f.y, 1.0, 0.045);
     }
     if (!f._mesh) {
@@ -646,7 +583,7 @@ export function handleHeroAndSupportFx(ren, w, f, a, frozen) {
       const color = PAINT_HEX[w.paint(f.side)];
       ren.particles.ring(f.x, f.y, .1, f.r, color, .38);
       ren.particles.ring(f.x, f.y, .3, f.r, color, .65);
-      ren.addShake(.23);
+      ren.addShake(.23, f.x, f.y);
       for (let i = 0; i < 32; i++) {
         const a = i * Math.PI / 16;
         ren.particles.spawn({ x: f.x, y: .24, z: f.y, vx: Math.cos(a) * f.r * 2, vy: Math.random() * 3, vz: Math.sin(a) * f.r * 2,

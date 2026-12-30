@@ -6,6 +6,7 @@ export const DEFAULT_VISUAL_BUDGET = {
   maxGroundIndicators: 28,
   maxAmbientIndicators: 14,
   criticalPriorityFloor: 80,
+  maxSelectedBypass: 8,
 };
 
 /**
@@ -69,26 +70,30 @@ export function applyVisualBudget(candidates, opts = {}) {
   const maxTotal = opts.maxGroundIndicators ?? DEFAULT_VISUAL_BUDGET.maxGroundIndicators;
   const maxAmbient = opts.maxAmbientIndicators ?? DEFAULT_VISUAL_BUDGET.maxAmbientIndicators;
   const criticalFloor = opts.criticalPriorityFloor ?? DEFAULT_VISUAL_BUDGET.criticalPriorityFloor;
+  const maxSelectedBypass = opts.maxSelectedBypass ?? DEFAULT_VISUAL_BUDGET.maxSelectedBypass;
 
   const approved = new Set();
   if (!candidates?.length) return approved;
 
   const sorted = [...candidates].sort((a, b) => {
-    const aCrit = (a.selected ? 1000 : 0) + (a.priority || 0);
-    const bCrit = (b.selected ? 1000 : 0) + (b.priority || 0);
+    const aCrit = ((a.priority || 0) >= criticalFloor ? 2000 : 0) + (a.selected ? 1000 : 0) + (a.priority || 0);
+    const bCrit = ((b.priority || 0) >= criticalFloor ? 2000 : 0) + (b.selected ? 1000 : 0) + (b.priority || 0);
     if (bCrit !== aCrit) return bCrit - aCrit;
     return (a.distSq ?? 0) - (b.distSq ?? 0);
   });
 
   let totalUsed = 0;
   let ambientUsed = 0;
+  let selectedBypassUsed = 0;
 
   for (const c of sorted) {
     const key = `${c.entityId}:${c.ruleId}`;
-    const isMustShow = !!c.selected || (c.priority || 0) >= criticalFloor;
-    if (isMustShow) {
+    const isCritical = (c.priority || 0) >= criticalFloor;
+    const isSmallSelectionBypass = !!c.selected && selectedBypassUsed < maxSelectedBypass;
+    if (isCritical || isSmallSelectionBypass) {
       approved.add(key);
       totalUsed++;
+      if (isSmallSelectionBypass && !isCritical) selectedBypassUsed++;
       continue;
     }
     if (totalUsed >= maxTotal) continue;

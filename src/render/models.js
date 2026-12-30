@@ -33,19 +33,19 @@ for (const [key, color] of Object.entries(PAINT_HEX)) HULL[key] ??= new THREE.Co
 const DARK = 0x22262b;   // 履带/轮胎
 const METAL = 0x3a4048;  // 炮管等深色金属
 
-// 统一次世代哑光军工装甲配色（低饱和岩板海军蓝 / 氧化铁红，杜绝塑料亮色）
+// 统一次世代哑光军工装甲配色（低饱和岩板海军蓝 / 氧化铁红，提升肩甲饰条与光学识别对比度兼顾中距剪影可读性）
 function palette(side) {
   const isP = side === 'player', isE = side === 'enemy';
   return {
-    paint: isP ? 0x244e78 : isE ? 0x872921 : PAINT_HEX[side] ?? 0x99844c,
-    trim: isP ? 0x99abb8 : isE ? 0xb58660 : 0xb5ac90,
+    paint: isP ? 0x29598a : isE ? 0x942e24 : PAINT_HEX[side] ?? 0xa68f52,
+    trim: isP ? 0xb8ccd9 : isE ? 0xd8a274 : 0xc7bd9f,
     deep: HULL[side],
-    steel: 0x455260,
+    steel: 0x4c5b6a,
     carbon: 0x161d24,
     ink: 0x111a26,
-    ivory: 0xaebbc4,
-    light: new THREE.Color(isP ? 0x47f4ff : isE ? 0xff5021 : PAINT_HEX[side] ?? 0xffd268).multiplyScalar(2.0),
-    amber: new THREE.Color(0xff9a38).multiplyScalar(1.8),
+    ivory: 0xbcc9d2,
+    light: new THREE.Color(isP ? 0x52f6ff : isE ? 0xff5a28 : PAINT_HEX[side] ?? 0xffd268).multiplyScalar(2.15),
+    amber: new THREE.Color(0xff9a38).multiplyScalar(1.85),
   };
 }
 

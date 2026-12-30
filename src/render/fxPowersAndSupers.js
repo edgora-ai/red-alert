@@ -49,7 +49,7 @@ export function handlePowerAndSuperFx(ren, w, f, a, frozen) {
         });
       }
       triggerBoomLight(ren, f.x, kGy + 2.4, f.y, { color: 0xff7824, intensity: 34, distance: 26, ttl: 0.58 });
-      ren.addShake(0.88);
+      ren.addShake(0.88, f.x, f.y);
       ren.triggerShockwaveAt(f.x, kGy + 0.9, f.y, 1.1, 0.05);
     }
   } else if (f.type === 'airCrash') {
@@ -117,7 +117,7 @@ export function handlePowerAndSuperFx(ren, w, f, a, frozen) {
         ren.spawnScorch(cx, cy, f.heavy ? 2.4 : 1.45);
         ren.particles.ring(cx, cy, 0.25, f.heavy ? 2.8 : 1.75, 0xff7a2e, 0.45);
       }
-      ren.addShake(f.heavy ? 0.55 : 0.26);
+      ren.addShake(f.heavy ? 0.55 : 0.26, cx, cy);
     }
   } else if (f.type === 'ionAim') {
     // 蓝军超武「天基离子炮」：8 束天顶激光螺旋向中心汇聚 + 双层全息锁定环
@@ -180,7 +180,7 @@ export function handlePowerAndSuperFx(ren, w, f, a, frozen) {
         });
       }
       triggerBoomLight(ren, f.x, 3.0, f.y, { color: 0x38e8ff, intensity: 40, distance: 34, ttl: 0.75 });
-      ren.addShake(1.0);
+      ren.addShake(1.0, f.x, f.y);
       ren.triggerShockwaveAt(f.x, 1.2, f.y, 1.25, 0.055);
     }
     if (!f._mesh) {
@@ -343,8 +343,8 @@ export function handlePowerAndSuperFx(ren, w, f, a, frozen) {
         });
       }
       triggerBoomLight(ren, f.x, 3.8, f.y, { color: 0x80ff66, intensity: 46, distance: 38, ttl: 1.05 });
-      ren.addShake(1.0);
-      ren.triggerShockwaveAt(f.x, 1.5, f.y, 1.35, 0.06);
+      ren.addShake(1.0, f.x, f.y);
+      ren.triggerShockwaveAt(f.x, 1.5, f.y, 1.35, 0.058);
     }
     if (!f._mesh) {
       const g = new THREE.Group();

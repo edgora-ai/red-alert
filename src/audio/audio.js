@@ -287,11 +287,20 @@ export class Sound {
     if (spec.radio) this.radioSquelch(true, 0);
     const src = ctx.createBufferSource();
     src.buffer = buf;
+    // P0-A: 兵种无线电应答加入轻微有机语速/音高微变，杜绝高频点选像同一盘磁带机械复读
+    let pitchRate = 1;
+    if (spec.category === 'unit' && src.playbackRate) {
+      const rates = [1.0, 0.965, 1.035, 0.98];
+      const idx = (this._unitVoiceStep = ((this._unitVoiceStep || 0) + 1) % rates.length);
+      pitchRate = rates[idx];
+      src.playbackRate.value = pitchRate;
+    }
     const g = ctx.createGain();
     g.gain.value = spec.profile === 'heavy' ? 1.08 : spec.radio ? 0.96 : 1.0;
     src.connect(g).connect(this.voiceBus);
     src.start(t0);
-    const dur = Math.max(0.35, Number.isFinite(buf.duration) ? buf.duration : (buf.length / Math.max(1, buf.sampleRate || ctx.sampleRate)));
+    const rawDur = Number.isFinite(buf.duration) ? buf.duration : (buf.length / Math.max(1, buf.sampleRate || ctx.sampleRate));
+    const dur = Math.max(0.35, rawDur / Math.max(0.85, pitchRate));
     let closeGain = null;
     if (spec.radio) {
       closeGain = ctx.createGain();
@@ -499,15 +508,25 @@ export class Sound {
       }
 
       let gap = gapTable[e.type] ?? 75;
+      let key = e.type;
       if (e.type === 'shot') {
-        gap = ['cannon', 'hcannon', 'railW', 'titanW', 'kirovW', 'cruise', 'mlrsW', 'apocW', 'plasmaW'].includes(e.w) ? 95 : 135;
+        const wId = e.w || '';
+        // P0-A: 武器开火按声学层级分桶限频（重炮/主战炮/能量束/导弹/轻武器各占独立桶），彻底修复 30v30 机枪饿死重炮/电磁炮的听感 Bug
+        let bucket = 'light';
+        if (['titanW', 'apocW', 'railW', 'kirovW', 'cruise', 'mlrsW', 'plasmaW', 'artillery'].includes(wId)) bucket = 'heavy';
+        else if (['cannon', 'hcannon', 'flak'].includes(wId)) bucket = 'cannon';
+        else if (['prismW', 'prismTowerW', 'beam', 'mirageW', 'teslaW', 'laserW', 'auroraW', 'falconW'].includes(wId)) bucket = 'energy';
+        else if (['rpg', 'aamissile', 'reaperW', 'droneW', 'samW', 'gunshipW'].includes(wId)) bucket = 'missile';
+        key = `shot:${bucket}`;
+        gap = bucket === 'heavy' ? 85 : bucket === 'cannon' ? 95 : bucket === 'energy' ? 105 : bucket === 'missile' ? 115 : 145;
+      } else if (e.type === 'hitMat') {
+        // 分材质受击按材质分桶限频，同时拉长单桶冷却至 240-320ms 杜绝团战每秒叠加十余次刺耳“卡卡”金属声
+        key = `hitMat:${(e.mult ?? 1) <= 0.5 && e.armor === 'heavy' ? 'ric' : e.armor === 'building' ? 'bld' : e.comp ? 'comp' : 'crit'}`;
+        gap = key === 'hitMat:ric' ? 320 : 240;
+      } else if (e.type === 'weld' && e.patch) {
+        key = 'weldPatch';
+        gap = gapTable.weldPatch;
       }
-      // 分材质受击按材质分桶限频，同时拉长单桶冷却至 240-320ms 杜绝团战每秒叠加十余次刺耳“卡卡”金属声
-      const key = e.type === 'hitMat'
-        ? `hitMat:${(e.mult ?? 1) <= 0.5 && e.armor === 'heavy' ? 'ric' : e.armor === 'building' ? 'bld' : e.comp ? 'comp' : 'crit'}`
-        : (e.type === 'weld' && e.patch) ? 'weldPatch' : e.type;
-      if (e.type === 'hitMat') gap = key === 'hitMat:ric' ? 320 : 240;
-      if (e.type === 'weld' && e.patch) gap = gapTable.weldPatch;
       if (now - (this.last[key] ?? -Infinity) < gap) continue;
       this.last[key] = now;
       this.play(e, cam);

@@ -431,46 +431,64 @@ export function syncEntitySelectionAndStack(ren, w, e, rec, ud, dt, groundY, now
     if (ren.reticleTex) rec.ring.rotation.z = ren.animTime * 0.45 + e.id;
     rec.ring.material.opacity = 0.82 + Math.sin(now / 180 + e.id) * 0.16;
     rec.ring.visible = true;
-    const showArmorArc = e.kind === 'unit' && UNITS[e.type]?.armor === 'heavy' && !UNITS[e.type]?.fly
-      && e.type !== 'harvester' && e.type !== 'mcv';
-    if (showArmorArc) {
-      if (!rec.armorArc) {
-        const ag = new THREE.Group();
-        const rIn = rec.r * 1.08, rOut = rec.r * 1.24;
-        const frontArc = new THREE.Mesh(
-          new THREE.RingGeometry(rIn, rOut, 24, 1, -1.13, 2.26),
-          new THREE.MeshBasicMaterial({ color: 0x5ef6ff, transparent: true, opacity: 0.80, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
-        );
-        frontArc.rotation.x = -Math.PI / 2;
-        frontArc.renderOrder = 7;
-        const noseShape = new THREE.Shape();
-        noseShape.moveTo(rOut + 0.24, 0);
-        noseShape.lineTo(rOut - 0.02, 0.14);
-        noseShape.lineTo(rOut - 0.02, -0.14);
-        noseShape.closePath();
-        const nose = new THREE.Mesh(
-          new THREE.ShapeGeometry(noseShape),
-          new THREE.MeshBasicMaterial({ color: 0x9cfaff, transparent: true, opacity: 0.92, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
-        );
-        nose.rotation.x = -Math.PI / 2;
-        nose.renderOrder = 7;
-        const rearArc = new THREE.Mesh(
-          new THREE.RingGeometry(rIn + 0.01, rOut - 0.02, 18, 1, Math.PI - 0.92, 1.84),
-          new THREE.MeshBasicMaterial({ color: 0xff6b38, transparent: true, opacity: 0.58, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
-        );
-        rearArc.rotation.x = -Math.PI / 2;
-        rearArc.renderOrder = 7;
-        ag.add(frontArc, nose, rearArc);
-        rec.armorArc = ag;
-        ren.scene.add(ag);
-      }
-      rec.armorArc.position.set(rx, groundY + 0.068, rz);
-      rec.armorArc.rotation.y = -(rec.visDir ?? e.dir);
-      rec.armorArc.visible = true;
-    } else if (rec.armorArc) rec.armorArc.visible = false;
-  } else {
-    if (rec.ring) rec.ring.visible = false;
-    if (rec.armorArc) rec.armorArc.visible = false;
+  } else if (rec.ring) {
+    rec.ring.visible = false;
+  }
+
+  // P0-A: 重甲正面/侧背弱点扇区：仅在「小队精操 (<=6 选中)」或「鼠标悬停任意重甲（含可见敌军重坦！）」时显示，
+  // 既根治 30 辆坦克框选地面光圈汤，又把 ×1.45 侧背暴击弱点直接亮在敌方重坦屁股上
+  const isHeavyCombatVeh = e.kind === 'unit' && UNITS[e.type]?.armor === 'heavy' && !UNITS[e.type]?.fly
+    && e.type !== 'harvester' && e.type !== 'mcv';
+  const hoveredArmor = ren.game?.hoverId === e.id;
+  const selSize = ren.game?.selection?.size ?? 1;
+  const showArmorArc = isHeavyCombatVeh && (hoveredArmor || (sel && selSize <= 6));
+  if (showArmorArc) {
+    const rx = rec.group.position.x, rz = rec.group.position.z;
+    const isFoe = w.hostile(w.localSide, e.side);
+    if (!rec.armorArc) {
+      const ag = new THREE.Group();
+      const rIn = rec.r * 1.08, rOut = rec.r * 1.24;
+      const frontMat = new THREE.MeshBasicMaterial({ color: 0x5ef6ff, transparent: true, opacity: 0.80, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+      const frontArc = new THREE.Mesh(
+        new THREE.RingGeometry(rIn, rOut, 24, 1, -1.13, 2.26),
+        frontMat,
+      );
+      frontArc.rotation.x = -Math.PI / 2;
+      frontArc.renderOrder = 7;
+      const noseShape = new THREE.Shape();
+      noseShape.moveTo(rOut + 0.24, 0);
+      noseShape.lineTo(rOut - 0.02, 0.14);
+      noseShape.lineTo(rOut - 0.02, -0.14);
+      noseShape.closePath();
+      const noseMat = new THREE.MeshBasicMaterial({ color: 0x9cfaff, transparent: true, opacity: 0.92, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+      const nose = new THREE.Mesh(new THREE.ShapeGeometry(noseShape), noseMat);
+      nose.rotation.x = -Math.PI / 2;
+      nose.renderOrder = 7;
+      const rearMat = new THREE.MeshBasicMaterial({ color: 0xff6b38, transparent: true, opacity: 0.62, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+      const rearArc = new THREE.Mesh(
+        new THREE.RingGeometry(rIn + 0.01, rOut - 0.02, 18, 1, Math.PI - 0.92, 1.84),
+        rearMat,
+      );
+      rearArc.rotation.x = -Math.PI / 2;
+      rearArc.renderOrder = 7;
+      ag.add(frontArc, nose, rearArc);
+      ag.userData = { frontMat, noseMat, rearMat };
+      rec.armorArc = ag;
+      ren.scene.add(ag);
+    }
+    const au = rec.armorArc.userData;
+    if (au) {
+      au.frontMat.color.setHex(isFoe ? 0xffb85c : 0x5ef6ff);
+      au.frontMat.opacity = isFoe ? 0.56 : 0.78;
+      au.noseMat.color.setHex(isFoe ? 0xffd27a : 0x9cfaff);
+      au.rearMat.color.setHex(isFoe ? 0xff4526 : 0xff6b38);
+      au.rearMat.opacity = isFoe ? (0.76 + 0.18 * Math.sin(ren.animTime * 9)) : 0.56;
+    }
+    rec.armorArc.position.set(rx, groundY + 0.068, rz);
+    rec.armorArc.rotation.y = -(rec.visDir ?? e.dir);
+    rec.armorArc.visible = true;
+  } else if (rec.armorArc) {
+    rec.armorArc.visible = false;
   }
 
   // 阵营史诗特种英雄脚下光环

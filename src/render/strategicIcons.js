@@ -7,8 +7,8 @@ import { UNITS, BUILDINGS } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
 import { SIDE_COLORS } from './models.js';
 
-export const STRATEGIC_ZOOM_START = 40;
-export const STRATEGIC_ZOOM_FULL = 50;
+export const STRATEGIC_ZOOM_START = 35;
+export const STRATEGIC_ZOOM_FULL = 45;
 const MAX_POOL = 180;
 const MAX_HOTSPOTS = 6;
 

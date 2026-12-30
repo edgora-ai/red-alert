@@ -354,16 +354,17 @@ export class Renderer {
     this.buildEnvironment(tod);
   }
 
-  // PR #46 3D 爆炸点投影到屏幕 UV 触发 GPU 冲击波畸变（纯表现层，不再冻结动画帧，保持 RTS 丝滑手感）
-  triggerShockwaveAt(wx, wy, wz, strength = 0.85, _hitStopSec = 0) {
-    if (this.cam3 && this.postfx?.triggerShockwave) {
-      this._projVec ??= new THREE.Vector3();
-      this._projVec.set(wx, wy, wz).project(this.cam3);
-      const uvX = this._projVec.x * 0.5 + 0.5;
-      const uvY = this._projVec.y * 0.5 + 0.5;
-      if (this._projVec.z < 1.0 && uvX > -0.25 && uvX < 1.25 && uvY > -0.25 && uvY < 1.25) {
-        this.postfx.triggerShockwave(uvX, uvY, strength);
-      }
+  // PR #46 + P0-A: 3D 爆炸点投影到屏幕 UV 触发 GPU 冲击波畸变 + 纯渲染层微顿帧/FOV 轻冲击（绝不阻塞模拟层）
+  triggerShockwaveAt(wx, wy, wz, strength = 0.85, hitStopSec = 0) {
+    if (!this.cam3) return;
+    const p = (this._projVec ??= new THREE.Vector3()).set(wx, wy, wz).project(this.cam3);
+    const uvX = p.x * 0.5 + 0.5, uvY = p.y * 0.5 + 0.5;
+    const onScreen = p.z < 1 && uvX > -0.25 && uvX < 1.25 && uvY > -0.25 && uvY < 1.25;
+    if (onScreen && this.postfx?.triggerShockwave) this.postfx.triggerShockwave(uvX, uvY, strength);
+    if (!this.lowfx && onScreen && uvX > 0.05 && uvX < 0.95 && uvY > 0.05 && uvY < 0.95) {
+      if (strength >= 0.75) this.camCtrl?.triggerImpactPunch?.(Math.min(1, strength * 0.62));
+      const now = performance.now();
+      if (hitStopSec >= 0.022 && now - (this._lastHitStopMs ?? -9999) >= 450) { this._lastHitStopMs = now; this.hitStopT = Math.max(this.hitStopT || 0, Math.min(0.058, hitStopSec)); }
     }
   }
 
@@ -841,8 +842,14 @@ export class Renderer {
     mesh.rotateX(Math.PI / 2);
   }
 
-  addShake(a) {
-    if (!this.lowfx) this.trauma = Math.min(1, this.trauma + a);
+  addShake(a, wx = null, wy = null) {
+    if (this.lowfx || !(a > 0)) return;
+    let eff = a;
+    if (Number.isFinite(wx) && Number.isFinite(wy) && this.cam) {
+      const r = Math.hypot(wx - this.cam.x, wy - this.cam.y) / Math.max(14, (this.cam.dist || 22) * 0.95);
+      eff /= 1 + r * r;
+    }
+    if (eff >= 0.035) this.trauma = Math.min(1, this.trauma + eff * (1 - this.trauma * 0.35));
   }
 
   // ---------- PR #41 建造范围全息战术网格（placing 时清晰勾勒 margin-2 可建格网与发光外廓线） ----------
