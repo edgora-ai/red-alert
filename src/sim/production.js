@@ -253,15 +253,39 @@ export function cmdPlaceNearBase(world, side, zone = 'auto') {
     fdy = (foe.y - yard.y) / len;
   }
   const rallies = buildings.filter(b => b.rally).map(b => b.rally);
+  const mapCx = world.w * 0.5, mapCy = world.h * 0.5;
+  // 预计算每个战车工厂/兵营的出兵前廊 + 精炼厂到矿床的矿车通道，严禁摆建筑把战车堵死在基地内侧
+  const exitLanes = [];
+  for (const b of buildings) {
+    const bDef = BUILDINGS[b.type];
+    if (!bDef) continue;
+    if (bDef.produces) {
+      const target = b.rally || { x: mapCx, y: mapCy };
+      const dx = target.x - b.x, dy = target.y - b.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len, uy = dy / len;
+      const baseOff = Math.max(b.w, b.h) * 0.5 + 1.2;
+      exitLanes.push({ x: b.x + ux * baseOff, y: b.y + uy * baseOff, r: 2.8, weight: 46 });
+      exitLanes.push({ x: b.x + ux * (baseOff + 2.2), y: b.y + uy * (baseOff + 2.2), r: 2.4, weight: 28 });
+    }
+    if (bDef.refinery) {
+      const nearOre = findNearestOre(world, b.x, b.y);
+      if (nearOre) {
+        const mx = (b.x + nearOre.x + 0.5) * 0.5, my = (b.y + nearOre.y + 0.5) * 0.5;
+        exitLanes.push({ x: mx, y: my, r: 2.6, weight: 38 });
+      }
+    }
+  }
+  const isLaneCritical = !!(def?.produces || def?.refinery || isCommandHub({ type: item }));
   let best = null, bestScore = Infinity;
-  for (let r = 2; r <= 14; r++) {
+  for (let r = 2; r <= 15; r++) {
     for (let dy = -r; dy <= r; dy++) {
       for (let dx = -r; dx <= r; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
         const tx = yard.tx + dx, ty = yard.ty + dy;
         if (!world.canPlace(side, item, tx, ty, buildings)) continue;
         const cx = tx + def.w * 0.5, cy = ty + def.h * 0.5;
-        let score = r * 2.2;
+        let score = r * 2.1;
         if (effZone === 'ore' && oreHint) {
           score += Math.hypot(cx - (oreHint.x + 0.5), cy - (oreHint.y + 0.5)) * 3.0;
         } else if (effZone === 'front' && foe) {
@@ -277,23 +301,41 @@ export function cmdPlaceNearBase(world, side, zone = 'auto') {
           const forward = (rx * fdx + ry * fdy) / rLen;
           score += (1 + forward) * 8.5;
         }
-        // 反扎堆 AOE 护盾：防御塔之间、或防御塔与电厂之间尽量拉开 >= 3.8 格，避免一发炮击一锅端
+        // 1) 强制基地车行道（>=1 格净空）：禁止与任何已有建筑紧贴成死墙，尤其确保重工/精炼厂/建造厂四周畅通
+        let adjacentBlocked = 0;
         for (const other of buildings) {
-          const d = Math.hypot(cx - other.x, cy - other.y);
           const otherDef = BUILDINGS[other.type];
+          const gapX = Math.max(0, Math.max(other.tx - (tx + def.w), tx - (other.tx + other.w)));
+          const gapY = Math.max(0, Math.max(other.ty - (ty + def.h), ty - (other.ty + other.h)));
+          const edgeGap = Math.max(gapX, gapY);
+          const otherCritical = !!(otherDef?.produces || otherDef?.refinery || isCommandHub(other));
+          if (edgeGap < 1) {
+            adjacentBlocked++;
+            score += (isLaneCritical || otherCritical) ? 34 : 18;
+          } else if (edgeGap < 2 && (isLaneCritical && otherCritical)) {
+            score += 7;
+          }
+          // 反扎堆 AOE 护盾：防御塔之间、或防御塔与电厂之间尽量拉开 >= 4.2 格，避免一发炮击一锅端
+          const d = Math.hypot(cx - other.x, cy - other.y);
           const needSpread = effZone === 'spread' || (isDefense && (otherDef?.defense || (otherDef?.power || 0) > 0))
             || ((def.power || 0) > 0 && otherDef?.defense);
           if (needSpread && d < 4.2) score += (4.2 - d) * 11;
-          else if (d < 2.8) score += (2.8 - d) * 3.5;
+          else if (d < 3.0) score += (3.0 - d) * 4.0;
         }
-        // 避开兵营/战车工厂集结点与出兵口，防止 [L] 一键落基把坦克卡死在门前
+        // 防止陷入三面建筑围堵的死胡同
+        if (adjacentBlocked >= 2) score += 28;
+        // 2) 避开兵营/战车工厂出兵前廊、矿车干道与集结点，彻底杜绝坦克卡在基地内侧
+        for (const lane of exitLanes) {
+          const dl = Math.hypot(cx - lane.x, cy - lane.y);
+          if (dl < lane.r) score += lane.weight * (1 - dl / lane.r) + 12;
+        }
         for (const ral of rallies) {
-          if (Math.hypot(cx - ral.x, cy - ral.y) < 2.4) score += 16;
+          if (Math.hypot(cx - ral.x, cy - ral.y) < 2.6) score += 20;
         }
         if (score < bestScore) { bestScore = score; best = { tx, ty }; }
       }
     }
-    if (best && r >= (effZone === 'front' || effZone === 'spread' ? 9 : effZone === 'ore' ? 10 : 6)) break;
+    if (best && bestScore < 42 && r >= (effZone === 'front' || effZone === 'spread' ? 9 : effZone === 'ore' ? 10 : 7)) break;
   }
   return best ? world.cmdPlace(side, best.tx, best.ty) : false;
 }

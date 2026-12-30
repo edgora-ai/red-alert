@@ -69,6 +69,8 @@ export function createArenaController(app) {
   let autoCamGoal = null;
   let autoCamHoldSec = 0;
   let autoCamCooldownSec = 0;
+  let autoCamLockPriority = 0;
+  let autoCamLockedToCaption = false;
   let lastAutoCamPos = null;
   let seatFocusToggle = {};
   let broadcastMode = false;
@@ -173,13 +175,40 @@ export function createArenaController(app) {
     }
   }
 
+  function syncDirectorCameraToBeat(entry) {
+    const w = app.world;
+    if (!autoCam || seatSide || !w || !app.camera || !entry) return false;
+    if (!Number.isFinite(entry.x) || !Number.isFinite(entry.y)) return false;
+    if (autoCamCooldownSec > 0) return false; // 尊重观众手动拖屏冷却期
+    const prio = Number(entry.priority) || (entry.caster ? 2 : entry.kind === 'event' ? 2 : 0);
+    if (autoCamHoldSec > 0.8 && autoCamLockedToCaption && prio < autoCamLockPriority) return false;
+    autoCamGoal = {
+      x: Math.max(6, Math.min(w.w - 6, entry.x)),
+      y: Math.max(6, Math.min(w.h - 6, entry.y)),
+    };
+    autoCamHoldSec = Number(entry.holdSec) || 5.4;
+    autoCamLockPriority = prio;
+    autoCamLockedToCaption = true;
+    return true;
+  }
+
   function showLiveCaption(entry) {
     if (!captionEl || !active || seatSide || !entry || isDebriefOverlayOpen()) return;
-    // 防止低优先级待命汇报覆盖刚出现的精彩战局事件或外部大模型战术解说
-    const isIdle = entry.kind !== 'event' && /^Holding formation/i.test(entry.thought || '');
-    if (isIdle && captionEntry && captionTtlSec > 1.5 && !/^Holding formation/i.test(captionEntry.thought || '')) return;
-    captionEntry = entry;
-    captionTtlSec = entry.kind === 'event' ? 9.0 : 7.5;
+    const isIdle = entry.kind !== 'event' && !entry.caster && (/^Holding formation/i.test(entry.thought || '') || /^保持阵型待命/.test(entry.thoughtZh || ''));
+    // 绝不在电视直播底栏播报无意义的“保持阵型待命”待机流水账
+    if (isIdle) return;
+    const isCaster = Boolean(entry.caster || entry.tagZh || entry.kind === 'event');
+    const curIsCaster = Boolean(captionEntry && (captionEntry.caster || captionEntry.tagZh || captionEntry.kind === 'event'));
+    // 专业直播音画同步保护：镜头已锁定专业解说词时，禁止外部低优先级散乱思维覆盖字幕！
+    if (!isCaster && curIsCaster && captionTtlSec > 1.5) return;
+    if (isCaster && curIsCaster && captionTtlSec > 1.5) {
+      const nextPrio = Number(entry.priority) || 2;
+      const curPrio = Number(captionEntry.priority) || 2;
+      if (nextPrio < curPrio) return;
+    }
+    const camSynced = isCaster ? syncDirectorCameraToBeat(entry) : false;
+    captionEntry = { ...entry, _camSynced: camSynced };
+    captionTtlSec = isCaster ? Math.max(6.8, Number(entry.holdSec || 5.2) + 2.2) : 6.5;
     renderLiveCaption();
   }
 
@@ -191,17 +220,31 @@ export function createArenaController(app) {
     }
     const en = isEn();
     const t = captionEntry;
-    const isEv = t.kind === 'event';
+    const isEv = t.kind === 'event' || !!t.caster;
     const hex = PAINTS[t.color]?.color || (t.faction === 'enemy' ? '#ff5545' : '#4da3ff');
     const txt = en ? (t.thought || t.thoughtZh || t.actionsSummary || '') : (t.thoughtZh || t.thought || t.actionsSummaryZh || t.actionsSummary || '');
     if (!txt) { captionEl.hidden = true; return; }
     const hasPos = Number.isFinite(t.x) && Number.isFinite(t.y);
+    const tagText = isEv
+      ? (en ? (t.tag || 'LIVE CAST') : (t.tagZh || '赛事解说'))
+      : (en ? 'AI INTENT' : '指挥意图');
+    const styleCls = (t.tag === 'CLUTCH REVERSAL' || t.tag === 'BASE RAID' || t.tag === 'LAST STAND')
+      ? ' is-urgent'
+      : (t.tag === 'SKIRMISH' || t.tag === 'FLAGSHIP DOWN' || t.tag === 'GRAND FINALS')
+        ? ' is-clash'
+        : isEv ? ' is-event' : '';
     captionEl.hidden = false;
-    captionEl.className = `arena-live-caption${isEv ? ' is-event' : ''}${hasPos ? ' is-jump' : ''}`;
+    captionEl.className = `arena-live-caption${styleCls}${hasPos ? ' is-jump' : ''}`;
     captionEl.style.setProperty('--seat-col', hex);
-    const pin = hasPos ? ' <span class="alc-pin">⌖</span>' : '';
-    captionEl.innerHTML = `<span class="alc-badge">${esc(t.agentName || t.side)}</span>`
-      + `<span class="alc-text">${esc(txt)}${pin}</span>`
+    const badgeHtml = isEv
+      ? `<span class="alc-tag">🎙 ${esc(tagText)}</span>`
+      : `<span class="alc-badge">🧠 ${esc(t.agentName || t.side)}</span>`;
+    const syncPill = (t._camSynced && autoCam && hasPos)
+      ? `<span class="alc-cam-sync">${en ? '📍 CAM LOCKED' : '📍 镜头同步'}</span>`
+      : (hasPos ? ' <span class="alc-pin">⌖</span>' : '');
+    captionEl.innerHTML = badgeHtml
+      + `<span class="alc-text">${esc(txt)}</span>`
+      + syncPill
       + `<span class="alc-clock">${fmtClock(t.timeSec)}</span>`;
     captionEl.onclick = hasPos ? () => {
       const w = app.world;
@@ -211,6 +254,7 @@ export function createArenaController(app) {
         app.camera.x = cx;
         app.camera.y = cy;
         autoCamGoal = null;
+        autoCamLockedToCaption = false;
         autoCamCooldownSec = autoCam ? 5.5 : 0;
         lastAutoCamPos = { x: cx, y: cy };
       }
@@ -672,6 +716,8 @@ export function createArenaController(app) {
     if (lastAutoCamPos && Math.hypot(cam.x - lastAutoCamPos.x, cam.y - lastAutoCamPos.y) > 1.35) {
       autoCamCooldownSec = 8.0;
       autoCamGoal = null;
+      autoCamLockedToCaption = false;
+      autoCamLockPriority = 0;
       lastAutoCamPos = { x: cam.x, y: cam.y };
       return;
     }
@@ -682,6 +728,8 @@ export function createArenaController(app) {
     }
     autoCamHoldSec -= dt;
     if (!autoCamGoal || autoCamHoldSec <= 0) {
+      autoCamLockedToCaption = false;
+      autoCamLockPriority = 0;
       const spot = pickBroadcastHotspot(w);
       if (spot) {
         autoCamGoal = { x: Math.max(6, Math.min(w.w - 6, spot.x)), y: Math.max(6, Math.min(w.h - 6, spot.y)) };
@@ -689,7 +737,9 @@ export function createArenaController(app) {
       }
     }
     if (autoCamGoal) {
-      const k = 1 - Math.exp(-dt * 2.6);
+      // 专业解说触发切镜时提速平滑飞镜，保证“解说说到哪、镜头一秒对上哪”
+      const panRate = autoCamLockedToCaption ? 4.4 : 2.6;
+      const k = 1 - Math.exp(-dt * panRate);
       cam.x += (autoCamGoal.x - cam.x) * k;
       cam.y += (autoCamGoal.y - cam.y) * k;
     }
@@ -879,18 +929,19 @@ export function createArenaController(app) {
     if (Array.isArray(bundle.thoughts) && bundle.thoughts.length) {
       const seenSeq = new Set(thoughts.map(t => t.seq));
       let added = false;
-      let latest = null;
+      let bestCaption = null;
+      const captionRank = (t) => (t.caster || t.tagZh ? 10 + (Number(t.priority) || 1) : t.kind === 'event' ? 10 : 1);
       for (const th of bundle.thoughts) {
         if (!seenSeq.has(th.seq)) {
           thoughts.push(th);
           added = true;
-          if (!latest || th.kind === 'event' || latest.kind !== 'event') latest = th;
+          if (!bestCaption || captionRank(th) >= captionRank(bestCaption)) bestCaption = th;
         }
       }
       if (thoughts.length > 80) thoughts.splice(0, thoughts.length - 80);
       if (added) {
         renderMindFeed();
-        if (latest) showLiveCaption(latest);
+        if (bestCaption) showLiveCaption(bestCaption);
       }
     }
     renderHudHeader();

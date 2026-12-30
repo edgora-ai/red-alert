@@ -145,9 +145,9 @@ export const RED_ALERT_AUDIO_EVENTS = {
   repair(a, e, S) { a.repair(e.on !== false, S(e.x, e.y)); },
   weld(a, e, S) {
     const out = S(e.x, e.y);
-    a.noise({ dur: e.patch ? 0.18 : 0.09, type: 'bandpass', freq: 3400 + Math.random() * 900, gain: e.patch ? 0.28 : 0.16, out });
-    a.tone({ freq: e.patch ? 880 : 1240, slideTo: e.patch ? 1320 : 960, dur: e.patch ? 0.14 : 0.06, type: 'sawtooth', gain: e.patch ? 0.10 : 0.055, out, lp: 3200 });
-    if (e.patch) a.tone({ freq: 523, slideTo: 784, dur: 0.16, type: 'triangle', gain: 0.12, delay: 0.05, out });
+    a.noise({ dur: e.patch ? 0.14 : 0.08, type: 'bandpass', freq: 2150 + Math.random() * 450, gain: e.patch ? 0.16 : 0.085, out });
+    a.tone({ freq: e.patch ? 780 : 980, slideTo: e.patch ? 1120 : 820, dur: e.patch ? 0.12 : 0.055, type: 'triangle', gain: e.patch ? 0.075 : 0.04, out, lp: 2200 });
+    if (e.patch) a.tone({ freq: 523, slideTo: 784, dur: 0.14, type: 'sine', gain: 0.08, delay: 0.05, out });
   },
   minePlant(a, e, S) {
     const out = S(e.x, e.y);

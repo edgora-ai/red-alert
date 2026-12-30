@@ -14,13 +14,10 @@ export function bankShot(snd, kind, out, vet = 0, techBoost = null) {
         snd.tone({ freq: 2300, slideTo: 420, dur: .09, gain: .085, delay: .03, out });
       }
       break;
-    case 'mg': // 突击步枪：Warfork 实录机枪 + 枪机高频瞬态
-      if (sampled('wpn_mg', { gain: 0.82, transientBoost: 0.18 })) {
-        snd.noise({ dur: 0.02, type: 'highpass', freq: 3800, gain: 0.16, out });
-      } else {
-        snd.noise({ dur: 0.03, type: 'highpass', freq: 3200, gain: 0.42, out });
-        snd.noise({ dur: 0.048, type: 'bandpass', freq: 1550 + Math.random() * 480, gain: 0.48, out });
-        snd.noise({ dur: 0.032, type: 'bandpass', freq: 1250, gain: 0.30, out, delay: 0.048 });
+    case 'mg': // 突击步枪：温润实录机枪连射（移除尖刺 3.8kHz 高频“咔”声）
+      if (!sampled('wpn_mg', { gain: 0.66, lp: 3400 })) {
+        snd.noise({ dur: 0.042, type: 'bandpass', freq: 1350 + Math.random() * 380, gain: 0.34, out });
+        snd.noise({ dur: 0.030, type: 'bandpass', freq: 1120, gain: 0.22, out, delay: 0.052 });
       }
       break;
     case 'sniperW': // 反器材狙击：实录超音速裂空 + 胸腔膛压
@@ -293,36 +290,36 @@ export function bankHitMat(snd, e, out) {
   const isCrit = (e.mult ?? 1) >= 1.2 || (e.vet || 0) >= 2;
 
   if (isRicochet) {
-    // 重甲跳弹：Warfork 实录装甲跳弹金属嘶啸！
-    if (!snd.playSample(Math.random() < 0.5 ? 'hit_ricochet1' : 'hit_ricochet2', { out, gain: 0.85 })) {
-      snd.tone({ freq: 2950, slideTo: 2150, dur: 0.075, type: 'sine', gain: 0.18, out });
-      snd.tone({ freq: 2200, slideTo: 860, dur: 0.20, type: 'triangle', gain: 0.14, delay: 0.02, out, lp: 4200 });
-      snd.noise({ dur: 0.035, type: 'highpass', freq: 3800, gain: 0.22, out });
+    // 重甲跳弹：柔和低通滤波，避免团战连续高频“卡卡”金属敲击刺耳感
+    if (!snd.playSample(Math.random() < 0.5 ? 'hit_ricochet1' : 'hit_ricochet2', { out, gain: 0.44, lp: 2600 })) {
+      snd.tone({ freq: 1850, slideTo: 920, dur: 0.14, type: 'sine', gain: 0.09, out, lp: 2600 });
+      snd.tone({ freq: 1320, slideTo: 640, dur: 0.16, type: 'triangle', gain: 0.07, delay: 0.02, out, lp: 2400 });
+      snd.noise({ dur: 0.032, type: 'bandpass', freq: 2200, gain: 0.09, out });
     }
   }
   if (e.comp) {
-    // 复合装甲偏导：真实重金属撞击 + 电磁偏导微鸣
-    snd.playSample('hit_metal', { out, gain: 0.72, rate: 1.15 });
-    snd.tone({ freq: 1380, slideTo: 2740, dur: 0.11, type: 'sine', gain: 0.13, out });
+    // 复合装甲偏导：温和低通偏导微鸣
+    snd.playSample('hit_metal', { out, gain: 0.36, rate: 0.96, lp: 2400 });
+    snd.tone({ freq: 1120, slideTo: 1880, dur: 0.09, type: 'sine', gain: 0.065, out, lp: 2400 });
   }
   if (isBuilding) {
-    // 建筑混凝土受击：实录重击碎屑崩裂
-    if (!snd.playSample('hit_debris', { out, gain: 0.86, transientBoost: 0.18 })) {
-      snd.noise({ dur: 0.11, type: 'bandpass', freq: 680, freqEnd: 280, gain: 0.42, out, pink: true });
-      snd.thump(115, 0.14, 0.34, out);
-      for (let i = 0; i < 3; i++) {
-        snd.noise({ dur: 0.055, type: 'bandpass', freq: 1150 + i * 380, gain: 0.18, out, delay: 0.06 + i * 0.055 });
+    // 建筑混凝土受击：低沉碎石闷响
+    if (!snd.playSample('hit_debris', { out, gain: 0.54, lp: 2600 })) {
+      snd.noise({ dur: 0.10, type: 'bandpass', freq: 580, freqEnd: 240, gain: 0.28, out, pink: true });
+      snd.thump(105, 0.12, 0.24, out);
+      for (let i = 0; i < 2; i++) {
+        snd.noise({ dur: 0.05, type: 'bandpass', freq: 880 + i * 260, gain: 0.11, out, delay: 0.05 + i * 0.05 });
       }
     }
   }
   if (isCrit) {
-    // 克制破甲 / Lv3 王牌暴击：实录重甲撕裂 + 次低冲击
-    if (snd.playSample('hit_metal', { out, gain: 0.88, rate: 0.86, transientBoost: 0.22 })) {
-      snd.thump(132, 0.14, 0.36, out);
+    // 克制破甲 / 王牌暴击：厚重次低冲击 + 柔和破甲声（告别连串刺耳金属脆响）
+    if (snd.playSample('hit_metal', { out, gain: 0.48, rate: 0.82, lp: 2400 })) {
+      snd.thump(118, 0.14, 0.28, out);
     } else {
-      snd.thump(140, 0.16, 0.46, out);
-      snd.noise({ dur: 0.065, type: 'bandpass', freq: 2100, gain: 0.34, out });
-      snd.tone({ freq: 1680, slideTo: 1260, dur: 0.09, type: 'triangle', gain: 0.11, delay: 0.015, out });
+      snd.thump(124, 0.15, 0.34, out);
+      snd.noise({ dur: 0.06, type: 'bandpass', freq: 1450, gain: 0.20, out });
+      snd.tone({ freq: 1180, slideTo: 820, dur: 0.08, type: 'triangle', gain: 0.07, delay: 0.015, out, lp: 2400 });
     }
   }
 }
@@ -957,13 +954,10 @@ export function step16(snd, i, t) {
   }
   const snareThresh = isSoviet ? 0.28 : 0.55;
   if (heat > snareThresh && (s === 4 || s === 12)) {
-    const sGain = 0.20 + heat * 0.12;
+    const sGain = 0.18 + heat * 0.11;
     if (!snd.playSample('drum_snare', { out: snd.musicBus, gain: sGain, rate: isSoviet ? 0.94 : 1.04, delay })) {
-      snd.noise({ dur: 0.055, type: 'highpass', freq: isSoviet ? 2600 : 3500, gain: 0.085, delay, out: snd.musicBus });
-      snd.noise({ dur: 0.14, type: 'bandpass', freq: isSoviet ? 1250 : 1800, gain: 0.12 + heat * 0.06, delay, out: snd.musicBus });
-    }
-    if (isSoviet) {
-      snd.playSample('foley_metal', { out: snd.musicBus, gain: 0.10, rate: 1.15, delay });
+      snd.noise({ dur: 0.055, type: 'highpass', freq: isSoviet ? 2600 : 3500, gain: 0.075, delay, out: snd.musicBus });
+      snd.noise({ dur: 0.14, type: 'bandpass', freq: isSoviet ? 1250 : 1800, gain: 0.10 + heat * 0.05, delay, out: snd.musicBus });
     }
   }
   if (heat > 0.52 && barInPhrase === 7 && s >= 12) {
@@ -973,13 +967,14 @@ export function step16(snd, i, t) {
     }
   }
   if (heat > t2 && s === 0 && barInPhrase === 0) {
-    if (!snd.playSample('drum_crash', { out: snd.musicBus, gain: 0.22, delay })) {
-      snd.noise({ dur: 0.8, type: 'highpass', freq: 6000, gain: 0.06, delay, out: snd.musicBus });
+    if (!snd.playSample('drum_crash', { out: snd.musicBus, gain: 0.20, delay })) {
+      snd.noise({ dur: 0.8, type: 'highpass', freq: 6000, gain: 0.05, delay, out: snd.musicBus });
     }
   }
-  if (heat > 0.3 && (s % 4 === 2 || ((heat > t3 || isBoss) && s % 2 === 1))) {
-    if (!snd.playSample('drum_hat', { out: snd.musicBus, gain: 0.16 + heat * 0.10, delay })) {
-      snd.noise({ dur: 0.045, type: 'highpass', freq: 7500, gain: 0.03 + heat * 0.04, delay, out: snd.musicBus });
+  // 温和反拍踩镲律动（去掉高频急促十六分音符“咔咔咔”敲击感）
+  if (heat > 0.36 && s % 4 === 2) {
+    if (!snd.playSample('drum_hat', { out: snd.musicBus, gain: 0.08 + heat * 0.045, lp: 5200, delay })) {
+      snd.noise({ dur: 0.038, type: 'bandpass', freq: 5400, gain: 0.018 + heat * 0.02, delay, out: snd.musicBus });
     }
   }
 
@@ -1023,9 +1018,6 @@ export function step16(snd, i, t) {
         vary: false,
       });
     }
-  }
-  if (heat > 0.68 && s % 2 === 0 && s % 4 !== 0) {
-    snd.noise({ dur: 0.025, type: 'highpass', freq: 9200, gain: 0.022 + (heat - 0.68) * 0.04, delay, out: snd.musicBus });
   }
 }
 

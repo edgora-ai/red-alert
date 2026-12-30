@@ -13,6 +13,17 @@ export function makeSoftClipCurve(amount = 1.25) {
   return curve;
 }
 
+function smoothLoopSeam(out, fadeSamples = 256) {
+  const n = Math.min(fadeSamples, Math.floor(out.length / 4));
+  if (n < 4) return;
+  const anchor = out[0];
+  for (let i = 0; i < n; i++) {
+    const t = (i + 1) / n;
+    const endIdx = out.length - n + i;
+    out[endIdx] = out[endIdx] * (1 - t) + anchor * t;
+  }
+}
+
 export function makeWhiteNoiseBuffer(ctx, seconds = 2.0, seed = 104729) {
   const sr = ctx.sampleRate || 44100;
   const len = Math.max(64, Math.floor(sr * seconds));
@@ -20,6 +31,7 @@ export function makeWhiteNoiseBuffer(ctx, seconds = 2.0, seed = 104729) {
   const out = buf.getChannelData(0);
   const rng = mulberry32(seed);
   for (let i = 0; i < len; i++) out[i] = rng() * 2 - 1;
+  smoothLoopSeam(out);
   return buf;
 }
 
@@ -42,6 +54,7 @@ export function makePinkNoiseBuffer(ctx, seconds = 2.5, seed = 224737) {
     out[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11));
     b6 = white * 0.115926;
   }
+  smoothLoopSeam(out);
   return buf;
 }
 
