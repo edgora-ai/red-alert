@@ -414,10 +414,12 @@ test('LS-6: LLM Live Anchor Studio, Neural TTS cache/API, Broadcast Brief, Auto-
       body: JSON.stringify({ type: 'chat', user: '阿伟', platform: 'bili', text: '#蓝 #最爱 光棱', followed: true }),
     });
 
-    // GET broadcast brief for LLM Anchor
+    // GET broadcast brief for LLM Anchor — includes deep RTS tactical telemetry (unitMix, aaCount, tech, tacticalInsights)!
     const brief = await (await fetch(`${base}/api/arena/matches/${created.id}/anchor`)).json();
     assert.equal(brief.match.id, created.id);
     assert.equal(brief.seats.length, 2);
+    assert.ok(brief.seats[0].unitMix && typeof brief.seats[0].aaCount === 'number' && brief.seats[0].tech);
+    assert.ok(Array.isArray(brief.tacticalInsights));
     assert.equal(brief.audience.activeFans[0]?.name, '阿伟');
     assert.equal(brief.suggestedNextSpeaker, 'lead');
 

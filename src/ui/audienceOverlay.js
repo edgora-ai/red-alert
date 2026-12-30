@@ -383,34 +383,34 @@ export function createAudienceOverlay({ onSendEvent, onAnchorSpeak, onFetchViewe
           onAnchorSpeak({
             speaker: 'lead',
             mood: 'hype',
-            tagZh: '🔥 单口热血',
-            tagEn: '🔥 HYPE CALL',
-            textZh: '哎哟！中路装甲集群已经正面撞上了，这波谁退谁输！',
-            textEn: 'Whoa! Armored columns slamming midfield — nobody blinks!',
+            tagZh: '🎙 老孙点评',
+            tagEn: '🎙 SUN TACTICS',
+            textZh: '你看中路这波阵型，谁先断掉对面矿车谁就能滚起雪球。',
+            textEn: 'Look at mid formation — whoever snipes the harvester snowballs.',
             priority: 3,
-          }).then(() => setStatus(curEn ? '🎙 Lead Caster speaking!' : '🎙 热血主播已开麦！')).catch(() => {});
+          }).then(() => setStatus(curEn ? '🎙 Sun speaking!' : '🎙 老孙已开麦点评！')).catch(() => {});
           return;
         }
         if (act === 'anchorCohost' && onAnchorSpeak) {
           onAnchorSpeak({
-            tagZh: '🎙 双人接梗',
-            tagEn: '🎙 DUO BANTER',
+            tagZh: '🎙 老孙×阿岚',
+            tagEn: '🎙 SUN × LAN',
             priority: 3,
             lines: [
               {
                 speaker: 'lead',
-                mood: 'hype',
-                textZh: `哇塞！老铁 ${user} 刚进场，前线就打成一锅粥了！`,
-                textEn: `Whoa! @${user} just showed up and the frontline erupted!`,
+                mood: 'calm',
+                textZh: '这局节奏太快了，我赌三分钟内必有一家先交超武。',
+                textEn: 'Fast pace here — I bet a superweapon drops within three minutes.',
               },
               {
                 speaker: 'cohost',
                 mood: 'roast',
-                textZh: `可不嘛老铁！咱给 ${user} 安排到位，扣 1 2 3 随时翻盘！`,
-                textEn: `Right?! Locked in @${user}'s taste — drop a 1, 2 or 3 to flip it!`,
+                textZh: `老孙你又立奶旗，${user}在弹幕里都准备截屏打你脸了。`,
+                textEn: `Another jinx bet, Sun — @${user} in chat already has the screenshot ready.`,
               },
             ],
-          }).then(() => setStatus(curEn ? '🎙🎧 Duo banter queued!' : '🎙🎧 双人接梗互怼已上麦！')).catch(() => {});
+          }).then(() => setStatus(curEn ? '🎙🎧 Sun × Lan banter queued!' : '🎙🎧 老孙×阿岚真接梗已上麦！')).catch(() => {});
           return;
         }
       };

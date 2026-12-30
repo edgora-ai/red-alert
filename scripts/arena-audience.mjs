@@ -61,9 +61,9 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
   const nowMs = Date.now();
 
   if (source === 'auto') {
-    if (priority < 4 && (nowMs - (aud.lastLlmAnchorAt || 0)) < 32000) return null;
+    if (priority < 4 && (nowMs - (aud.lastLlmAnchorAt || 0)) < 65000) return null;
     if (priority < 4 && nowMs < (aud.anchorBusyUntilMs || 0) - 400) return null;
-    const minGap = priority >= 3 ? 3800 : 6500;
+    const minGap = priority >= 3 ? 4200 : 7200;
     if ((nowMs - (aud.lastAutoAnchorAt || 0)) < minGap) return null;
     aud.lastAutoAnchorAt = nowMs;
   } else {
@@ -139,12 +139,12 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
   }
 
   if (!entries.length) return null;
-  aud.activeAnchorLine = entries[0];
 
-  const totalSpeakSec = entries.reduce((sum, e) => sum + (e.estSpeakSec || 2.8), 0) + (entries.length > 1 ? 0.35 : 0);
-  aud.anchorBusyUntilMs = Math.max(nowMs, aud.anchorBusyUntilMs || 0) + Math.round(totalSpeakSec * 1000);
+  const totalSpeakSec = entries.reduce((sum, e) => sum + (e.estSpeakSec || 2.5), 0) + (entries.length > 1 ? 0.25 : 0);
+  aud.anchorBusyUntilMs = Math.max(nowMs, aud.anchorBusyUntilMs || 0) + Math.round((totalSpeakSec + 1.4) * 1000);
 
-  if (source === 'llm' && recordThought) {
+  const emitThoughtIfLlm = () => {
+    if (source !== 'llm' || !recordThought) return;
     const first = entries[0];
     recordThought(room, first.speaker === 'red' ? 'enemy' : 'player', entries.map(e => e.textEn).join(' / '), {
       kind: 'event',
@@ -152,17 +152,18 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
       anchor: true,
       tag: first.tagEn,
       tagZh: first.tagZh,
-      thoughtZh: entries.map(e => `${e.speaker === 'cohost' ? '小艾' : '老铁'}：${e.textZh}`).join(' → '),
+      thoughtZh: entries.map(e => `${e.personaZh}：${e.textZh}`).join(' → '),
       priority,
-      holdSec: Math.max(5.5, totalSpeakSec + 1.5),
+      holdSec: Math.max(5.0, totalSpeakSec + 1.2),
       slowMo: first.slowMo,
       ...(fx !== undefined && fy !== undefined ? { x: fx, y: fy } : {}),
     });
-  }
+  };
 
-  // Synthesize all beats of the exchange in parallel, then dispatch strictly in order (0 -> 1) so banter snaps cleanly!
+  // Start synthesizing ALL beats in parallel, but release Beat 0 the MILLISECOND Beat 0 is ready
+  // (never wait for Beat 1 before starting Beat 0, and never flash text before audio is ready!)
   if (ttsService && payload.tts !== false) {
-    Promise.all(entries.map(entry => {
+    const tasks = entries.map(entry => {
       const speechText = payload.lang === 'en' ? (entry.textEn || entry.textZh) : (entry.textZh || entry.textEn);
       const speechLang = payload.lang === 'en' || (!/[\u4e00-\u9fff]/.test(speechText)) ? 'en' : 'zh';
       return ttsService.synthesize({ text: speechText, speaker: entry.speaker, mood: entry.mood, lang: speechLang })
@@ -183,15 +184,22 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
           entry.engine = 'browser';
           return entry;
         });
-    })).then(readyEntries => {
-      for (const e of readyEntries) {
-        aud.activeAnchorLine = e;
-        onAnchorVoice?.(room, e);
-      }
     });
+
+    (async () => {
+      for (let i = 0; i < tasks.length; i++) {
+        const ready = await tasks[i];
+        if (!ready) continue;
+        aud.activeAnchorLine = ready;
+        if (i === 0) emitThoughtIfLlm();
+        onAnchorVoice?.(room, ready);
+      }
+    })();
   } else {
+    emitThoughtIfLlm();
     for (const e of entries) {
       e.clipReady = true;
+      aud.activeAnchorLine = e;
       onAnchorVoice?.(room, e);
     }
   }
@@ -205,9 +213,27 @@ export function buildBroadcastBrief(room, viewerStore) {
   if (!aud || !w) return null;
 
   const FLAGSHIPS = new Set(['titan', 'apoc', 'kirov', 'carrier', 'gunship', 'vanguard', 'volkov', 'prism']);
+  const AA_TYPES = new Set(['hunter', 'rocket', 'flak']);
+  const AIR_TYPES = new Set(['kirov', 'carrier', 'aurora', 'gunship', 'ghost', 'reaper']);
   const seats = (room.seatMeta || []).map(s => {
     const units = w.unitsOf(s.side);
+    const blds = w.buildingsOf(s.side);
     const combat = units.filter(u => u.weapon && !u.harvester);
+    const unitMix = {};
+    let harvesters = 0, aaCount = 0, airCount = 0;
+    for (const u of units) {
+      if (u.harvester) { harvesters++; continue; }
+      unitMix[u.type] = (unitMix[u.type] || 0) + 1;
+      if (AA_TYPES.has(u.type)) aaCount++;
+      if (AIR_TYPES.has(u.type)) airCount++;
+    }
+    const bldCounts = {};
+    let oilDerricks = 0, samTowers = 0;
+    for (const b of blds) {
+      bldCounts[b.type] = (bldCounts[b.type] || 0) + 1;
+      if (b.type === 'oil') oilDerricks++;
+      if (b.type === 'sam') samTowers++;
+    }
     const keyUnits = combat
       .filter(u => FLAGSHIPS.has(u.type) || (u.level || 0) >= 2 || !!u.viewerOwner)
       .slice(0, 6)
@@ -222,17 +248,32 @@ export function buildBroadcastBrief(room, viewerStore) {
         y: Math.round(u.y),
         ...(u.viewerOwner ? { viewerOwner: u.viewerOwner.name } : {}),
       }));
+    const pwr = w.power?.[s.side] || { supply: 0, demand: 0, low: false };
     const superOwned = !!w.upgrades?.[s.side]?.owned?.has('super');
+    const creds = Math.round(w.credits?.[s.side] || 0);
     return {
       side: s.side,
       agentName: s.agentName,
       faction: s.faction,
       team: s.team,
       doctrine: s.doctrine || null,
-      credits: Math.round(w.credits?.[s.side] || 0),
+      credits: creds,
+      floatingCash: creds >= 5500,
+      harvesters,
       units: units.length,
       combatUnits: combat.length,
-      buildings: w.buildingsOf(s.side).length,
+      aaCount: aaCount + samTowers,
+      airCount,
+      unitMix,
+      buildings: blds.length,
+      tech: {
+        factory: bldCounts.factory || 0,
+        radar: bldCounts.radar || 0,
+        npower: bldCounts.npower || 0,
+        super: bldCounts.super || 0,
+        oilDerricks,
+      },
+      power: { supply: pwr.supply || 0, demand: pwr.demand || 0, low: !!pwr.low },
       kills: w.stats?.[s.side]?.kills || 0,
       lost: w.stats?.[s.side]?.lost || 0,
       killsValue: Math.round(w.stats?.[s.side]?.killsValue || 0),
@@ -241,6 +282,22 @@ export function buildBroadcastBrief(room, viewerStore) {
       keyUnits,
     };
   });
+
+  // Real RTS tactical insights so the Anchor Duo discusses authentic Red Alert strategy instead of hollow filler!
+  const tacticalInsights = [];
+  if (seats.length >= 2) {
+    const [a, b] = seats;
+    if (a.airCount >= 1 && b.aaCount <= 1) tacticalInsights.push(`${a.agentName}已出空军(${a.airCount})，但${b.agentName}几乎零防空(${b.aaCount})`);
+    if (b.airCount >= 1 && a.aaCount <= 1) tacticalInsights.push(`${b.agentName}已出空军(${b.airCount})，但${a.agentName}几乎零防空(${a.aaCount})`);
+    for (const s of seats) {
+      if (s.power.low) tacticalInsights.push(`${s.agentName}断电(${s.power.supply}/${s.power.demand})，防空与产能降速`);
+      if (s.credits >= 6000 && s.combatUnits < 14) tacticalInsights.push(`${s.agentName}手里压了$${s.credits}巨款还没花成兵力`);
+      if (s.harvesters === 0 && !w.winner) tacticalInsights.push(`${s.agentName}矿车全灭，经济命脉断了`);
+      if (s.tech.oilDerricks >= 2) tacticalInsights.push(`${s.agentName}控下${s.tech.oilDerricks}座中立油井吃被动收入`);
+      if (s.superReady) tacticalInsights.push(`${s.agentName}超级武器已经充能就绪，随时砸盘`);
+      else if (s.superCdSec != null && s.superCdSec <= 25) tacticalInsights.push(`${s.agentName}超武还剩${s.superCdSec}秒就绪`);
+    }
+  }
 
   // Compute live combat hotspots so the LLM Anchor can literally direct the 3D camera with `focus: { x, y }`!
   const hotspots = [];
@@ -303,6 +360,7 @@ export function buildBroadcastBrief(room, viewerStore) {
       series: room.series || { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } },
     },
     winProb: aud.winProb,
+    tacticalInsights,
     seats,
     hotspots,
     recentThoughts: (room.thoughts || []).slice(-6).map(t => ({
@@ -921,7 +979,7 @@ export function serializeAudienceState(room, viewerStore) {
     vipToast: aud.vipToast,
     activeAnchorLine: aud.activeAnchorLine,
     anchorFeed: aud.anchorFeed.slice(-6),
-    llmAnchorConnected: (Date.now() - (aud.lastLlmAnchorAt || 0)) < 35000,
+    llmAnchorConnected: (Date.now() - (aud.lastLlmAnchorAt || 0)) < 68000,
     recentFeed: aud.recentFeed.slice(-8),
     showRecap: aud.showRecap,
   };
