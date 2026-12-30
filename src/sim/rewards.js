@@ -288,6 +288,27 @@ export function pickTacticalChoice(world, side, choiceId) {
       if (u.maxShield > 0) u.shield = u.maxShield;
       u.shred = 0; u.shredT = 0; u.suppressed = 0;
     }
+    const mId = world.campaignState?.missionId;
+    if (mId === 'bridge_hold' && Array.isArray(world.bridges)) {
+      for (const br of world.bridges) {
+        br.hp = br.maxHp;
+        if (br.collapsed && Array.isArray(br.tiles)) {
+          br.collapsed = false;
+          for (const [bx, by] of br.tiles) world.tiles[world.idx(bx, by)] = T.BRIDGE;
+          world.gridVersion++;
+        }
+        world.fx.push({ type: 'pulse', side, x: br.x, y: br.y, r: 3.4, ttl: 24, max: 24 });
+      }
+    } else if (mId === 'urban_purge') {
+      world.credits[side] += 300;
+      r.bountyEarned += 300;
+      for (const b of world.buildingsOf(side)) {
+        if (b.garrisonCap > 0) b.hp = b.maxHp;
+      }
+    } else if (mId === 'obsidian_core') {
+      world.credits[side] += 300;
+      r.bountyEarned += 300;
+    }
     world.credits[side] += 600;
     r.bountyEarned += 600;
     world.fx.push({ type: 'pulse', side, x: anchor.x, y: anchor.y, r: 3.8, ttl: 20, max: 20 });
@@ -301,6 +322,15 @@ export function pickTacticalChoice(world, side, choiceId) {
     for (const u of world.unitsOf(side)) {
       if (u.weapon) u.overclock = Math.max(u.overclock || 0, 14 * TICK_RATE);
     }
+    const mId = world.campaignState?.missionId;
+    if (mId === 'obsidian_core') {
+      for (const b of world.opponents(side, 'building')) {
+        if (b.weapon) {
+          b.stun = Math.max(b.stun || 0, 5 * TICK_RATE);
+          world.fx.push({ type: 'emp', side, x: b.x, y: b.y, r: 2.6, ttl: 20, max: 20 });
+        }
+      }
+    }
     world.fx.push({ type: 'pulse', side, x: anchor.x, y: anchor.y, r: 4.0, ttl: 20, max: 20 });
     if (isLocal) {
       world.events.push({ type: 'podLand', x: anchor.x, y: anchor.y });
@@ -309,7 +339,7 @@ export function pickTacticalChoice(world, side, choiceId) {
     }
   } else if (choiceId === 'drop_elite' || choiceId === 'drop_prism' || choiceId === 'drop_titan') {
     const pair = choiceId === 'drop_titan'
-      ? [['titan', 260], ['cheetah', 260]]
+      ? [['titan', 260], ['titan', 260]]
       : choiceId === 'drop_prism'
         ? [['prism', 260], ['prism', 260]]
         : faction === 'enemy'
@@ -393,13 +423,18 @@ export function pickTacticalChoice(world, side, choiceId) {
   }
 
   if (opt.doctrine && world.campaignProfile) {
-    recordDoctrineChoice(world.campaignProfile, world.campaignState?.missionId, opt);
-    if (world.campaignState) world.campaignState.doctrine = world.campaignProfile.doctrine;
+    // Queue doctrine choice for victory commit (prevents farming guardianPts/ironPts by repeatedly losing a mission)
+    world._pendingDoctrineChoices ??= [];
+    world._pendingDoctrineChoices.push({ missionId: world.campaignState?.missionId || null, choice: { ...opt } });
+    const gPreview = (world.campaignProfile.guardianPts || 0) + world._pendingDoctrineChoices.filter(c => c.choice.doctrine === 'guardian').length;
+    const iPreview = (world.campaignProfile.ironPts || 0) + world._pendingDoctrineChoices.filter(c => c.choice.doctrine === 'iron').length;
+    const previewDoc = gPreview > iPreview ? 'guardian' : iPreview > gPreview ? 'iron' : 'balanced';
+    if (world.campaignState) world.campaignState.doctrine = previewDoc;
     if (isLocal) {
       world.events.push({
         type: 'doctrineShift',
         doctrine: opt.doctrine,
-        overall: world.campaignProfile.doctrine,
+        overall: previewDoc,
         choiceId: opt.id,
         labelZh: opt.name,
         labelEn: opt.nameEn || opt.id,

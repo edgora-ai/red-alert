@@ -608,7 +608,8 @@ export function updateBossBar(ui) {
   const dramaOpen = !!(dramaEl && !dramaEl.hidden);
   const aimOpen = !!(ui.el.aimBanner && !ui.el.aimBanner.hidden);
   const casterOpen = !!(ui.el.casterBar && !ui.el.casterBar.hidden);
-  if (dramaOpen || aimOpen || casterOpen) { el.hidden = true; return; }
+  // Never hide Boss HP bar + [F3] EMP interrupt button during Phase 2 dramaBanner!
+  if (aimOpen || casterOpen) { el.hidden = true; return; }
   const en = isEn();
   const boss = collectActiveBoss(ui.world, ui.world.localSide, en);
   el.hidden = !boss;
@@ -616,6 +617,7 @@ export function updateBossBar(ui) {
   ui._bossData = boss;
   const slowOpen = !!(ui.el.slowMoBanner && !ui.el.slowMoBanner.hidden);
   el.classList.toggle('below-slow', slowOpen);
+  el.classList.toggle('below-drama', dramaOpen);
   el.classList.toggle('phase-2', boss.phase >= 2);
   el.classList.toggle('casting', !!boss.telegraph);
   const tgSig = boss.telegraph ? `${boss.telegraph.label}:${boss.telegraph.remSec}:${Math.round(boss.telegraph.pct / 4)}:${boss.canQuickEmp ? 1 : 0}` : '';

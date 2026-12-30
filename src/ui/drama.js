@@ -222,6 +222,8 @@ export class DramaHUD {
     this.comboBountyEl = document.getElementById('comboBounty');
     this.hvFeedEl = document.getElementById('hvFeed');
     this._hvItems = [];
+    this._evaQueue = [];
+    this._bannerQueue = [];
     this.commsTtl = 0;
     this.bannerTtl = 0;
     this.comboTtl = 0;
@@ -275,6 +277,8 @@ export class DramaHUD {
     if (this.bonusEl) { this.bonusEl.hidden = true; this.bonusEl.classList.remove('done'); }
     if (this.comboEl) { this.comboEl.hidden = true; this.comboEl.className = ''; }
     this._hvItems = [];
+    this._evaQueue = [];
+    this._bannerQueue = [];
     if (this.hvFeedEl) { this.hvFeedEl.hidden = true; this.hvFeedEl.innerHTML = ''; }
   }
 
@@ -337,12 +341,18 @@ export class DramaHUD {
       focus = null,
       priority = (tone === 'danger' || tone === 'gold') ? 2 : 1,
     } = payload || {};
-    // Avoid low-priority flavor chatter clobbering an active mission/critical alert mid-sentence
-    if (this.commsTtl > 2.5 && (this._lastEva?.priority ?? 1) > priority) return;
+    // Queue lower-priority dialogue behind active critical alerts instead of clobbering or dropping it
+    if (this.commsTtl > 1.8) {
+      const curPri = this._lastEva?.priority ?? 1;
+      if (priority < curPri) {
+        if (priority >= 1 && this._evaQueue.length < 3) this._evaQueue.push({ payload: { ...payload, priority }, duration });
+        return;
+      }
+    }
     this._lastEva = { speaker, callsign, callsignEn, tone, title, titleEn, text, textEn, focus, priority };
     this._evaFocus = (focus && Number.isFinite(focus.x) && Number.isFinite(focus.y)) ? focus : null;
     const en = isEn();
-    if (this.portraitEl) this.portraitEl.innerHTML = PORTRAITS[speaker] || PORTRAITS.eva;
+    if (this.portraitEl) this.portraitEl.innerHTML = PORTRAITS[speaker] || (speaker === 'hero' ? PORTRAITS.hero_ally : PORTRAITS.eva);
     if (this.callsignEl) this.callsignEl.textContent = en ? (callsignEn || locText(callsign)) : callsign;
     if (this.titleEl) this.titleEl.textContent = en ? (titleEn || locText(title)) : title;
     if (this.textEl) this.textEl.textContent = en ? (textEn || locText(text)) : text;
@@ -357,7 +367,13 @@ export class DramaHUD {
 
   showBanner(level, title, sub = '', duration = 4.2, enPair = null) {
     if (!this.bannerEl) return;
-    this._lastBanner = { level, title, sub, titleEn: enPair?.titleEn || null, subEn: enPair?.subEn || null };
+    const pri = (level === 'danger' || level === 'gold') ? 2 : 1;
+    const curPri = this._lastBanner?.pri ?? 1;
+    if (this.bannerTtl > 1.6 && pri < curPri && this._bannerQueue.length < 3) {
+      this._bannerQueue.push({ level, title, sub, duration, enPair });
+      return;
+    }
+    this._lastBanner = { level, title, sub, pri, titleEn: enPair?.titleEn || null, subEn: enPair?.subEn || null };
     const en = isEn();
     if (this.bannerTitleEl) this.bannerTitleEl.textContent = en ? (this._lastBanner.titleEn || locText(title)) : title;
     if (this.bannerSubEl) this.bannerSubEl.textContent = en ? (this._lastBanner.subEn || locText(sub)) : sub;
@@ -551,20 +567,30 @@ export class DramaHUD {
   update(dt) {
     if (this.commsTtl > 0) {
       this.commsTtl -= dt;
-      if (this.commsTtl <= 0 && this.commsEl) {
-        this.commsEl.classList.remove('show', 'can-focus');
-        this.commsEl.hidden = true;
-        if (this._evaFocus) {
-          this._evaFocus = null;
-          this.onHoverCoord?.(null);
+      if (this.commsTtl <= 0) {
+        if (this._evaQueue.length) {
+          const next = this._evaQueue.shift();
+          this.showEva(next.payload, next.duration);
+        } else if (this.commsEl) {
+          this.commsEl.classList.remove('show', 'can-focus');
+          this.commsEl.hidden = true;
+          if (this._evaFocus) {
+            this._evaFocus = null;
+            this.onHoverCoord?.(null);
+          }
         }
       }
     }
     if (this.bannerTtl > 0) {
       this.bannerTtl -= dt;
-      if (this.bannerTtl <= 0 && this.bannerEl) {
-        this.bannerEl.classList.remove('show');
-        this.bannerEl.hidden = true;
+      if (this.bannerTtl <= 0) {
+        if (this._bannerQueue.length) {
+          const next = this._bannerQueue.shift();
+          this.showBanner(next.level, next.title, next.sub, next.duration, next.enPair);
+        } else if (this.bannerEl) {
+          this.bannerEl.classList.remove('show');
+          this.bannerEl.hidden = true;
+        }
       }
     }
     if (this.comboTtl > 0) {

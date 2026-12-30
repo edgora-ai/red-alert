@@ -328,25 +328,30 @@ export class Sound {
     if (this.activeVoice && this.ctx && this.activeVoice.endAt > this.ctx.currentTime && (spec.priority || 1) < (this.activeVoice.priority || 1)) {
       return false;
     }
-    this.voiceLast[cat] = now;
-    this.voiceLast[`clip:${id}`] = now;
-    this.lastVoiceAt = now;
-
     const lang = this.lang;
+    const stampCooldown = ts => {
+      this.voiceLast[cat] = ts;
+      this.voiceLast[`clip:${id}`] = ts;
+      this.lastVoiceAt = ts;
+    };
     const cached = this.voiceCache.get(`${lang}:${id}`);
     if (cached && this.ctx) {
+      stampCooldown(now);
       return this.playVoiceBuffer(cached, spec);
     }
     if (this.ctx && typeof fetch === 'function' && typeof this.ctx.decodeAudioData === 'function') {
       const requestedAt = now;
       this.loadVoice(id, lang).then(buf => {
         if (!buf || !this.voiceEnabled || this.settings.muted) return;
-        if (performance.now() - requestedAt > 450) return; // 避免延迟过长产生滞后播报
+        const doneAt = performance.now();
+        if (doneAt - requestedAt > 850) return; // 避免延迟过长产生滞后播报，且绝不消耗冷却
+        stampCooldown(doneAt);
         this.playVoiceBuffer(buf, spec);
       }).catch(() => {});
       return true;
     }
     if (fallbackText || spec[lang]) {
+      stampCooldown(now);
       this.speak(fallbackText || spec[lang], { urgent });
     }
     return false;

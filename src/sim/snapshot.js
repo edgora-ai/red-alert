@@ -204,6 +204,8 @@ export function serializeMatch(match, camera = null, uiState = null) {
     campaign,
     campaignState: w.campaignState ? clonePlain(w.campaignState) : null,
     campaignProfile: w.campaignProfile ? clonePlain(w.campaignProfile) : null,
+    pendingDoctrineChoices: Array.isArray(w._pendingDoctrineChoices) ? clonePlain(w._pendingDoctrineChoices) : [],
+    tod: w.tod || null,
     xpBonusMul: w.xpBonusMul ? clonePlain(w.xpBonusMul) : null,
     fallenHeroes: clonePlain(w.fallenHeroes || []),
     chronicle: clonePlain(w.chronicle || []),
@@ -370,6 +372,10 @@ export function deserializeMatch(snap) {
     w.campaignProfile = clonePlain(snap.campaignProfile);
     if (match.campaign) match.campaign.profile = w.campaignProfile;
   }
+  if (Array.isArray(snap.pendingDoctrineChoices) && snap.pendingDoctrineChoices.length) {
+    w._pendingDoctrineChoices = clonePlain(snap.pendingDoctrineChoices);
+  }
+  if (snap.tod) w.tod = snap.tod;
   w.xpBonusMul = snap.xpBonusMul ? clonePlain(snap.xpBonusMul) : null;
   if (Array.isArray(snap.fallenHeroes)) w.fallenHeroes = clonePlain(snap.fallenHeroes);
   if (Array.isArray(snap.chronicle)) w.chronicle = clonePlain(snap.chronicle);

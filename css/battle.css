@@ -2629,6 +2629,8 @@ body.tactical-slow #canvasWrap::after {
 }
 #bossBar[hidden] { display: none; }
 #bossBar.below-slow { top: 44px; }
+#bossBar.below-drama { top: 76px; }
+#bossBar.below-slow.below-drama { top: 108px; }
 #bossBar.phase-2 {
   border-color: rgba(255, 132, 64, 0.85);
   border-top-color: #ffd058;

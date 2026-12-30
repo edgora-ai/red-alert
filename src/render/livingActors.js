@@ -7,6 +7,7 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { T, UNITS } from '../config.js';
 import { visibleToPlayer } from '../sim/visibility.js';
+import { unitPersona } from '../sim/chronicle.js';
 import { isEn } from '../i18n/i18n.js';
 
 const CELL_SIZE = 8;
@@ -828,13 +829,19 @@ export class CombatUnitActor extends LivingActor {
         this.emitSound(ctx, 'unitChatter', { force: true, gain: 0.95 });
         ctx?.sound?.playVoice?.(pokeVoiceIdForUnit(e), { urgent: true });
         const unitName = UNITS[e?.type]?.name || (isEn() ? 'Unit' : '单位');
-        const callsign = e?.callsign ? `${e.callsign} · ${unitName}` : unitName;
+        const persona = e ? unitPersona(e, ctx?.world) : null;
+        const callsignZh = persona ? `${persona.zh} · ${unitName}` : unitName;
+        const callsignEn = persona ? `${persona.en}` : `UNIT RADIO · ${(e?.type || 'UNIT').toUpperCase()}`;
         ctx?.drama?.showEva?.({
           speaker: portraitForUnit(e),
-          callsign: isEn() ? `UNIT RADIO · ${(e?.type || 'UNIT').toUpperCase()}` : `单兵电台 · ${callsign}`,
+          callsign: `单兵电台 · ${callsignZh}`,
+          callsignEn: `UNIT RADIO · ${callsignEn}`,
           tone: 'gold',
-          title: isEn() ? 'Channel Active' : '前线加密频道回执',
-          text: isEn() ? en : zh,
+          priority: 0,
+          title: '前线加密频道回执',
+          titleEn: 'Channel Active',
+          text: zh,
+          textEn: en,
         }, 4.4);
       } else {
         // 普通点选：在发声单位头顶弹出轻盈青色喇叭声波微标，一眼知道谁在回话！

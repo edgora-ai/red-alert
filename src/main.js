@@ -148,7 +148,8 @@ game.onMatchEnded = () => {
   document.body?.classList?.remove('tactical-slow');
   app.sound?.setTacticalSlow?.(false, true);
   const w = app.world;
-  if (w?.mode?.campaign && w.campaignState && !w.replaying && !isHeadless && !isDemo) {
+  if (w?.mode?.campaign && w.campaignState && !w.replaying && !w._campaignArchived && !isHeadless && !isDemo) {
+    w._campaignArchived = true;
     const won = w.winner === w.teamOf(w.humanSide || w.localSide);
     const archived = archiveMissionOutcome(w.campaignProfile || loadCampaignProfile(), w, w.campaignState.missionId, won);
     w.campaignProfile = archived;
@@ -296,6 +297,10 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   if (mission && restored && world.campaignState) {
     const cs = world.campaignState;
     app.drama?.setObjective(cs.act, cs.name, cs.stage, cs.total, cs.objective, cs.bonus?.text, cs.bonus?.done);
+  }
+  if (restored) {
+    if (world.tod) app.renderer?.setTimeOfDay?.(world.tod);
+    if (world.weather) app.renderer?.setWeather?.(world.weather);
   }
   app.saves?.renderSaveSlots();
   const rpBar = document.getElementById('replayBar');
@@ -860,9 +865,23 @@ function boot() {
           }
           const riftClimax = !!(world.rift && Math.max(...Object.values(world.rift.score || { a: 0 })) >= world.rift.goal * 0.6);
           const survBoss = !!(world.mode?.survival && world.survivalState?.isBoss && world.survivalState?.phase === 'active');
-          const musicTheme = (world.mode?.apex || world.campaignState?.missionId === 'orbital_endgame' || world.campaignState?.missionId === 'arctic_citadel' || world.strikeAlarm || hasBossFoe || riftClimax || survBoss)
+          const desiredTheme = (world.mode?.apex || world.campaignState?.missionId === 'orbital_endgame' || world.campaignState?.missionId === 'arctic_citadel' || world.strikeAlarm || hasBossFoe || riftClimax || survBoss)
             ? 'boss'
             : (world.sides[me].faction === 'enemy' ? 'soviet' : 'allied');
+          if (!game._musicTheme || desiredTheme === game._musicTheme) {
+            game._musicTheme = desiredTheme;
+            game._musicThemeHold = 5.0;
+          } else if (desiredTheme === 'boss' && (world.strikeAlarm || hasBossFoe)) {
+            game._musicTheme = 'boss';
+            game._musicThemeHold = 5.0;
+          } else {
+            game._musicThemeHold = (game._musicThemeHold || 0) - dt;
+            if (game._musicThemeHold <= 0) {
+              game._musicTheme = desiredTheme;
+              game._musicThemeHold = 5.0;
+            }
+          }
+          const musicTheme = game._musicTheme;
           sound.drain(visibleEvents, camera);
           sound.update(dt, {
             mapType: world.mapType,

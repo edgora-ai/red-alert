@@ -2,7 +2,7 @@ import { DIFFS, TICK_RATE, UNITS, BUILDINGS, UPGRADES } from '../config.js';
 import { PAINTS } from '../sim/roster.js';
 import { dict, isEn, locDiffName, locItemName, locModeName, locRankLabel, locText } from '../i18n/i18n.js';
 import { pickMatchMvp, formatChronicleClock } from '../sim/chronicle.js';
-import { buildEndingEpilogue, summarizeCampaignDossier } from '../sim/campaignCarry.js';
+import { buildEndingEpilogue, buildActDebrief, summarizeCampaignDossier } from '../sim/campaignCarry.js';
 import { AI_PERSONALITIES } from '../sim/ai.js';
 import { formatMutatorIcons, formatMutatorLabels } from '../sim/mutators.js';
 import { portraitSvg } from './drama.js';
@@ -1027,10 +1027,13 @@ export function resultTable(world, metric = 'army', { analyticsOpen = false } = 
   </div>`;
   let epilogueHtml = '';
   if (world.campaignState && world.campaignProfile && world.winner === world.teamOf(world.humanSide || world.localSide)) {
-    const ep = buildEndingEpilogue(world.campaignProfile, en);
+    const isFinalAct = world.campaignState.missionId === 'arctic_citadel';
+    const ep = isFinalAct
+      ? buildEndingEpilogue(world.campaignProfile, en)
+      : buildActDebrief(world.campaignProfile, world.campaignState.missionId, en);
     const dos = summarizeCampaignDossier(world.campaignProfile, en);
     const vets = (world.campaignProfile.veterans || []).slice(0, 4);
-    epilogueHtml = `<div class="debrief-epilogue doc-${world.campaignProfile.doctrine || 'balanced'}">
+    epilogueHtml = `<div class="debrief-epilogue doc-${world.campaignProfile.doctrine || 'balanced'}${isFinalAct ? ' is-finale' : ' is-interim'}">
       <span class="de-badge">${escapeHtml(ep.badge)}</span>
       <h4>${escapeHtml(ep.title)}</h4>
       <p>${escapeHtml(ep.text)}</p>

@@ -21,7 +21,7 @@ export const CAREER_MEDALS = [
   { id: 'act1_clear', icon: '🌉', name: '桥头堡垒', desc: '通关第 I 幕《晨雾桥头》', reward: 100 },
   { id: 'act2_clear', icon: '☢', name: '核灾终结者', desc: '通关第 II 幕《黑曜石核灾》', reward: 120 },
   { id: 'campaign_all', icon: '👑', name: '未来统帅', desc: '通关经典三幕战役（第 I–III 幕）', reward: 180 },
-  { id: 'urban_clear', icon: '🏙', name: '废墟清道夫', desc: '通关第 IV 幕《废墟清剿》', reward: 120 },
+  { id: 'urban_clear', icon: '🏙', name: '废墟清道夫', desc: '通关第 III 幕《废墟清剿》', reward: 120 },
   { id: 'arctic_clear', icon: '❄', name: '极地破冰者', desc: '通关第 V 幕《极地决战》', reward: 150 },
   { id: 'grand_campaign', icon: '🎖', name: '全战区传奇', desc: '通关全部六幕史诗战役（序章 + I–V 幕）', reward: 220 },
   { id: 's_legend', icon: '🏆', name: 'S 级传奇', desc: '任意战局斩获 S 级统帅评级', reward: 120 },

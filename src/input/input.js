@@ -653,7 +653,7 @@ export class Input {
       }
     }
 
-    // V74+V203 英雄/磁暴步兵右键友方激光塔/光棱塔/磁暴线圈 → 自动靠拢进入超频充能范围（凌霄→激光塔/光棱塔；沃尔科夫/磁暴步兵→磁暴线圈）
+    // V74+V203 英雄/磁暴步兵右键友方激光塔/光棱塔/磁暴线圈 → 自动靠拢进入超频充能范围（林澈上校→激光塔/光棱塔；沃尔科夫/磁暴步兵→磁暴线圈）
     if (target && target.kind === 'building' && w.allied(me, target.side)) {
       const heroIds = units.filter(u => canOverchargeTarget(u, target)).map(u => u.id);
       if (heroIds.length) {

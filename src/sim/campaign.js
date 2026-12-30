@@ -3,6 +3,7 @@
 // 驱动多阶段主线、支线悬赏、反派嘲讽/伏兵、高潮三选一战术抉择、Boss 反扑与天象骤变。
 
 import { BUILDINGS, T, TICK_RATE, UNITS } from '../config.js';
+import { CANONICAL_CHARACTERS } from '../data/characters.js';
 import { addSurge, offerTacticalChoice } from './rewards.js';
 import { enterGarrison } from './garrison.js';
 import {
@@ -122,25 +123,25 @@ export const CAMPAIGN_MISSIONS = {
   },
   orbital_endgame: {
     id: 'orbital_endgame',
-    act: '第 III 幕',
-    name: '天基终局',
+    act: '第 IV 幕',
+    name: '天基破晓',
     map: 'plains',
     seed: 8821,
     difficulty: 'hard',
     tod: 'night',
     weather: 'clear',
     fund: 12000,
-    desc: '星夜决战平原！迎战沃尔科夫「陨星」航母与基洛夫空天舰队，在超武对轰与破晓总攻中终结战争！',
+    desc: '星夜决战平原！迎战沃尔科夫「陨星」航母与基洛夫空天舰队，在超武对轰与破晓总攻中撕碎红军天基封锁线！',
     bonusDesc: '支线悬赏：击坠敌方「陨星」航母或基洛夫旗舰（+$2,000 & 离子炮冷却 -25s）',
     stages: [
       '迎战红军空天旗舰舰队，击坠「陨星」航母与基洛夫编队',
-      '破晓总攻！携手满级 Lv3 王牌泰坦与天基离子炮踏平红军堡垒',
-      '彻底摧毁红军总司令部，赢下未来战争最终胜利',
+      '破晓总攻！携手满级 Lv3 王牌泰坦与天基离子炮踏平红军前敌司令部',
+      '击溃红军平原指挥中枢，打通进军极地冰湖要塞的最后通道',
     ],
   },
   urban_purge: {
     id: 'urban_purge',
-    act: '第 IV 幕',
+    act: '第 III 幕',
     name: '废墟清剿',
     map: 'urban',
     seed: 6104,
@@ -148,7 +149,7 @@ export const CAMPAIGN_MISSIONS = {
     tod: 'dusk',
     weather: 'rain',
     fund: 8500,
-    desc: '暴雨暮色中的废墟都市！红军游击军团盘踞十字路口四座钢筋地堡，率喷火兵、狙击手与光棱纵队逐栋清剿！',
+    desc: '暴雨暮色中的废墟都市！红军游击军团盘踞十字路口三座钢筋地堡，率喷火兵、狙击手与光棱纵队逐栋清剿！',
     bonusDesc: '支线悬赏：清除或夺取全部 3 座敌军市区驻防地堡（+$1,600 & 战术狂热 +40%）',
     stages: [
       '率喷火与狙击小队突破市区大道，清除敌军驻防地堡群',
@@ -166,7 +167,7 @@ export const CAMPAIGN_MISSIONS = {
     tod: 'dawn',
     weather: 'snow',
     fund: 13000,
-    desc: '风雪呼啸的极地冰湖要塞！沃尔科夫亲率双天启与英雄重甲死守雪原堡垒，率空天舰队与王牌泰坦终结极地战局！',
+    desc: '风雪呼啸的极地冰湖要塞！沃尔科夫亲率双天启与英雄重甲死守雪原堡垒，率空天舰队与王牌泰坦终结战争！',
     bonusDesc: '支线悬赏：4 分钟内击破敌方重甲英雄沃尔科夫或天启旗舰（+$2,200 & 离子炮冷却 -30s）',
     stages: [
       '抢占雪原高地，击溃沃尔科夫极地近卫天启与英雄小队',
@@ -176,7 +177,7 @@ export const CAMPAIGN_MISSIONS = {
   },
 };
 
-export const CAMPAIGN_ORDER = ['first_contact', 'bridge_hold', 'obsidian_core', 'orbital_endgame', 'urban_purge', 'arctic_citadel'];
+export const CAMPAIGN_ORDER = ['first_contact', 'bridge_hold', 'obsidian_core', 'urban_purge', 'orbital_endgame', 'arctic_citadel'];
 
 function spawnDropUnit(world, side, type, x, y, usePod = false) {
   const u = addUnitNear(world, side, type, x, y);
@@ -290,7 +291,7 @@ export class CampaignDirector {
       const hx = Math.min(w.w - 18, px + 14), hy = Math.max(18, py - 14);
       const strikeIds = [];
       const hero = addUnitNear(w, 'player', 'vanguard', hx, hy);
-      if (hero) { w.addXp(hero, 140); strikeIds.push(hero.id); }
+      if (hero) { w.addXp(hero, 250, { silent: true }); strikeIds.push(hero.id); }
       for (const [t, dx, dy] of [
         ['cheetah', -2.0, 1.4], ['cheetah', 1.8, 1.6],
         ['flamer', -1.2, -1.6], ['flamer', 1.4, -1.5],
@@ -345,8 +346,8 @@ export class CampaignDirector {
         type: 'characterComms',
         speaker: 'hero',
         tone: 'gold',
-        callsignZh: '光棱指挥官「星穹一号」',
-        callsignEn: 'PRISM VANGUARD "NOVA-1"',
+        callsignZh: CANONICAL_CHARACTERS.vanguard.callsignZh,
+        callsignEn: CANONICAL_CHARACTERS.vanguard.callsignEn,
         titleZh: '破晓突击 · 武器全开',
         titleEn: 'FIRST CONTACT · WEAPONS HOT',
         lineZh: '光棱阵列已充能完毕！喷火组跟我压制前方地堡，工程师顺手回收路旁战车残骸！',
@@ -494,7 +495,7 @@ export class CampaignDirector {
       if (vHero) { vHero.isBoss = true; w.addXp(vHero, 260); }
       for (const [uType, dx, dy] of [['apoc', -8, 8], ['apoc', -11, 10], ['kirov', -7, 11], ['tyrant', -12, 8]]) {
         const u = addUnitNear(w, 'enemy', uType, ex + dx, ey + dy);
-        if (u && uType === 'apoc') { u.isBoss = true; w.addXp(u, 220); }
+        if (u && uType === 'apoc') { u.isBoss = true; w.addXp(u, 260, { silent: true }); }
       }
       this.eva('enemy', '沃尔科夫元帅 · 极地最高要塞', 'danger', `${m.act}《${m.name}》`,
         '暴雪就是我的铁幕！欢迎来到极地冰湖要塞——我和双天启近卫队亲自在此等候你们！');
@@ -516,13 +517,14 @@ export class CampaignDirector {
     this.volkovMemoryPlan = buildVolkovMemoryPlan(m.id, this.profile);
     if (this.volkovMemoryPlan && eYard) {
       const counterU = addUnitNear(w, 'enemy', this.volkovMemoryPlan.counterUnit, ex - 6, ey + 6);
-      if (counterU) w.addXp(counterU, 220);
+      if (counterU) w.addXp(counterU, 260, { silent: true });
     }
     // 在沃尔科夫跨幕记忆增援（可能新增 1 台天启）生成完毕后再采样 Boss 基数，杜绝铁腕/光棱路线支线需击杀 2 个 Boss 的 off-by-one 缺陷
     if (m.id === 'arctic_citadel') {
       this.initArcticBosses = w.unitsOf('enemy').filter(u => u.type === 'volkov' || u.type === 'apoc').length;
     }
 
+    if (m.tod) w.tod = m.tod;
     if (m.weather) w.weather = m.weather;
     w.events.push({ type: 'weatherShift', tod: m.tod, weather: m.weather, lightning: m.weather === 'rain' });
     this.banner('info', `${m.act} · ${m.name}`, m.stages[0]);
@@ -535,8 +537,13 @@ export class CampaignDirector {
       if (!this.beats.has('end')) {
         this.beats.add('end');
         if (w.winner === 'player') {
-          this.eva('ally_cmd', '陈凛上校 · 战区捷报', 'gold', `${this.mission.act} 胜利凯旋`,
-            `漂亮，指挥官！《${this.mission.name}》防线已全面攻破，全军士气高涨，准备迎接下一阶段战役！`);
+          if (this.mission.id === 'arctic_citadel') {
+            this.eva('ally_cmd', '陈凛上校 · 战区捷报', 'gold', '第 V 幕 终战凯旋 · 和平重临',
+              '沃尔科夫的极地最高要塞已化为焦土！全线停火协议生效，向每一位跨幕归来的战士致敬！');
+          } else {
+            this.eva('ally_cmd', '陈凛上校 · 战区捷报', 'gold', `${this.mission.act} 胜利凯旋`,
+              `漂亮，指挥官！《${this.mission.name}》防线已全面攻破，全军士气高涨，准备迎接下一阶段战役！`);
+          }
         } else {
           this.eva('enemy', '沃尔科夫元帅 · 胜利宣告', 'danger', '防线失守',
             '这就是你们的全部实力？整顿残部再来挑战我的钢铁军团吧！');
@@ -568,7 +575,7 @@ export class CampaignDirector {
     if (m.id === 'first_contact') {
       const bunker = this.prologueBunkerId != null ? w.entities.get(this.prologueBunkerId) : null;
       const bunkerCleared = this.prologueBunkerId != null && (!bunker || bunker.dead || bunker.side !== 'enemy');
-      const wreckSalvaged = this.initWrecks > 0 && Array.isArray(w.wrecks) && w.wrecks.length < this.initWrecks;
+      const wreckSalvaged = this.initWrecks > 0 && Array.isArray(w.wrecks) && !w.wrecks.some(wr => wr.id === 90001);
       if (!this.bonusDone && (bunkerCleared || wreckSalvaged)) {
         this.completeBonus(800,
           wreckSalvaged ? '战地残骸成功抢修回收！' : '前沿驻防地堡成功拔除！',
@@ -580,10 +587,11 @@ export class CampaignDirector {
         const dx = Math.min(w.w - 14, (pYard?.x ?? 18) + 18);
         const dy = Math.max(14, (pYard?.y ?? 78) - 18);
         const p1 = spawnDropUnit(w, 'player', 'prism', dx - 1.5, dy, true);
-        if (p1) w.addXp(p1, 140);
+        if (p1) w.addXp(p1, 250, { silent: true });
         spawnDropUnit(w, 'player', 'cheetah', dx + 1.8, dy + 0.8, true);
         spawnDropUnit(w, 'player', 'rifle', dx, dy + 2.0, false);
         w.events.push({ type: 'podLand', x: dx, y: dy });
+        w.tod = 'day';
         w.weather = 'clear';
         w.events.push({ type: 'weatherShift', tod: 'day', weather: 'clear', lightning: false });
         this.banner('gold', '破晓轨道增援降临', '老兵光棱坦克与猎豹纵队已空降前线！选择强攻方案直捣敌营！');
@@ -606,6 +614,15 @@ export class CampaignDirector {
       // 支线悬赏：占领中立补给站
       if (!this.bonusDone && w.buildingsOf('player').some(b => b.type === 'outpost')) {
         this.completeBonus(1200, '河谷补给线已掌控', '工程师成功接管河谷前哨！额外军费 $1,200 与 40% 战术狂热已注入全军！');
+      }
+      // 双桥全毁防卡关：空投应急两栖气垫登陆艇 + 工程师修桥支援
+      if (!this.beats.has('bridgeEmergency') && Array.isArray(w.bridges) && w.bridges.length > 0 && w.bridges.every(b => b.collapsed)) {
+        this.beats.add('bridgeEmergency');
+        const bx = w.bridges[0].x;
+        spawnDropUnit(w, 'player', 'hovercraft', bx - 2, 57, false);
+        spawnDropUnit(w, 'player', 'engineer', bx + 2, 57, false);
+        this.eva('ally_cmd', '陈凛上校 · 第一装甲旅', 'gold', '双桥坍塌 · 两栖工兵驰援！',
+          '河谷桥梁已中断！应急两栖登陆艇与修桥工程师已空投南岸——抢修大桥或直接气垫强渡！');
       }
       // 节拍 2：18s 敌方东桥侧翼突击 + 沃尔科夫挑衅
       if (!this.beats.has('flank') && w.tickCount >= 18 * TICK_RATE) {
@@ -630,6 +647,7 @@ export class CampaignDirector {
         spawnDropUnit(w, 'player', 'rifle', bridgeX - 1.2, dropY + 1.8, false);
         spawnDropUnit(w, 'player', 'rocket', bridgeX + 1.2, dropY + 1.8, false);
         w.events.push({ type: 'podLand', x: bridgeX, y: dropY });
+        w.tod = 'dusk';
         w.weather = 'rain';
         w.events.push({ type: 'weatherShift', tod: 'dusk', weather: 'rain', lightning: true });
         this.banner('gold', '盟军援军空降到达', '猎豹 II、光棱坦克与步兵小队已空降河谷桥头！');
@@ -675,6 +693,7 @@ export class CampaignDirector {
         const pYard = w.buildingsOf('player')[0];
         const rx = (pYard?.x ?? 18) + 6, ry = (pYard?.y ?? 78) - 6;
         spawnDropUnit(w, 'player', 'titan', rx, ry, true);
+        w.tod = 'night';
         w.weather = 'rain';
         w.events.push({ type: 'weatherShift', tod: 'night', weather: 'rain', lightning: true });
         this.banner('gold', `敌方核电殉爆 · 军费 +$2,000`, `磁暴电网瘫痪 6 秒（${stunnedCoils} 座防塔离线）！轨道增援泰坦抵达！`);
@@ -730,15 +749,16 @@ export class CampaignDirector {
         const pYard = w.buildingsOf('player')[0];
         const rx = (pYard?.x ?? 18) + 8, ry = (pYard?.y ?? 78) - 8;
         const ace = spawnDropUnit(w, 'player', 'titan', rx, ry, true);
-        if (ace) w.addXp(ace, 680); // 满级 Lv3 王牌泰坦！
+        if (ace) w.addXp(ace, 680, { silent: true }); // 满级 Lv3 王牌泰坦！
         addUnitNear(w, 'player', 'gunship', rx + 2.5, ry - 1.5);
+        w.tod = 'dawn';
         w.weather = 'mist';
         w.events.push({ type: 'weatherShift', tod: 'dawn', weather: 'mist', lightning: false });
         this.banner('gold', '破晓总攻 · Lv3 王牌泰坦空降', '晨光划破夜空，满级王牌泰坦与浮空炮艇加入终局决战！');
         this.eva('ally_cmd', '陈凛上校 · 轨道总指挥部', 'gold', '天基破晓 · 决胜时刻',
-          '黎明来了！满级 Lv3 精英王牌「泰坦」已空降战区，下达最终增援命令，一举终结这场战争！', 'reinf_arrived');
-        offerTacticalChoice(w, '✦ 第 III 幕终局 · 破晓路线抉择', '以精准护城还是全频轨道毁灭终结战争？这将直接定格你的终章结局', [
-          { id: 'guardian_shield', doctrine: 'guardian', tag: '🛡 仁帅 · 精准终战', name: '破晓护盾与光棱抢修组', nameEn: 'Guardian · Precision Dawn', desc: '保全平原城防：空降老兵光棱 + 工程师 + 全军急救 35% + $600（仁帅 +1）', tone: 'cyan' },
+          '黎明来了！满级 Lv3 精英王牌「泰坦」已空降战区，下达最终增援命令，撕碎红军平原封锁线！', 'reinf_arrived');
+        offerTacticalChoice(w, '✦ 第 IV 幕高潮 · 破晓路线抉择', '以精准护城还是全频轨道火力击穿平原封锁线？', [
+          { id: 'guardian_shield', doctrine: 'guardian', tag: '🛡 仁帅 · 精准破晓', name: '破晓护盾与光棱抢修组', nameEn: 'Guardian · Precision Dawn', desc: '保全平原城防：空降老兵光棱 + 工程师 + 全军急救 35% + $600（仁帅 +1）', tone: 'cyan' },
           { id: 'iron_barrage', doctrine: 'iron', tag: '⚔ 铁腕 · 轨道毁灭', name: '天基过载泰坦总攻', nameEn: 'Iron · Orbital Annihilation', desc: '绝不手软：空降老兵泰坦 + 14s 全军狂热 + 超武冷却 -25s（铁腕 +1）', tone: 'amber' },
           { id: 'drop_titan', tag: '机甲王牌', name: '轨道双泰坦空降', nameEn: 'Twin Orbital Titans', desc: '在决战前线空降 2 台老兵泰坦重甲，正面碾碎敌阵', tone: 'gold' },
         ]);
@@ -765,12 +785,13 @@ export class CampaignDirector {
         spawnDropUnit(w, 'player', 'prism', dx + 2.2, dy - 1.2, true);
         spawnDropUnit(w, 'player', 'flamer', dx - 1.6, dy + 1.6, false);
         w.events.push({ type: 'podLand', x: dx, y: dy });
+        w.tod = 'night';
         w.weather = 'rain';
         w.events.push({ type: 'weatherShift', tod: 'night', weather: 'rain', lightning: true });
         this.banner('gold', '市区重装空降抵达', '泰坦机甲与光棱支援队降临都市大道，挑选强攻指令击穿废墟防线！');
         this.eva('enemy', '沃尔科夫元帅 · 暗影游击频道', 'danger', '废墟巷战才刚刚开始！',
           '烧掉几座地堡就以为赢了？火箭炮营，把整条中心大道炸平！');
-        offerTacticalChoice(w, '✦ 第 IV 幕高潮 · 都市路线抉择', '逐栋精准救民（仁帅）还是铁拳夷平巷道（铁腕）？', [
+        offerTacticalChoice(w, '✦ 第 III 幕高潮 · 都市路线抉择', '逐栋精准救民（仁帅）还是铁拳夷平巷道（铁腕）？', [
           { id: 'guardian_shield', doctrine: 'guardian', tag: '🛡 仁帅 · 护民清剿', name: '光棱精准清楼与战地急救', nameEn: 'Guardian · Civilian Shield', desc: '精准拔点不毁街区：空降光棱 + 焊修工程师 + 全军急救 35% + $600（仁帅 +1）', tone: 'cyan' },
           { id: 'iron_barrage', doctrine: 'iron', tag: '⚔ 铁腕 · 焦土平推', name: '泰坦焦土破城总攻', nameEn: 'Iron · Raze the Sector', desc: '重装开道：空降老兵泰坦 + 全军 14s 狂热 + 超武冷却 -25s（铁腕 +1）', tone: 'amber' },
           { id: 'surge_ammo', tag: '巷战强冲', name: '全军超频 + $1,000', nameEn: 'Overclock & $1,000', desc: '全军 14 秒狂热加速 + 35% 急救 + $1,000 军费', tone: 'gold' },
@@ -792,8 +813,9 @@ export class CampaignDirector {
         const pYard = w.buildingsOf('player')[0];
         const rx = (pYard?.x ?? 18) + 8, ry = (pYard?.y ?? 78) - 8;
         const aceCarrier = spawnDropUnit(w, 'player', 'carrier', rx, ry, true);
-        if (aceCarrier) w.addXp(aceCarrier, 680);
+        if (aceCarrier) w.addXp(aceCarrier, 680, { silent: true });
         spawnDropUnit(w, 'player', 'titan', rx + 2.5, ry - 2.0, true);
+        w.tod = 'day';
         w.weather = 'snow';
         w.events.push({ type: 'weatherShift', tod: 'day', weather: 'snow', lightning: false });
         this.banner('gold', '极光破雪 · Lv3 陨星航母降临', '满级王牌「陨星」航母与泰坦增援抵达冰湖！发起终极总攻！');
