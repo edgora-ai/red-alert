@@ -849,6 +849,10 @@ export function startAmbience(snd) {
 export function scheduleMusic(snd) {
   const ctx = snd.ctx;
   if (!ctx) return;
+  if (ctx.state && ctx.state !== 'running') {
+    snd.nextStepT = ctx.currentTime;
+    return;
+  }
   if (snd.settings.muted || snd.settings.music <= 0) {
     snd.nextStepT = ctx.currentTime;
     return;
