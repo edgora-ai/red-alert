@@ -54,12 +54,6 @@ export function createReplayController(app) {
       if (app.ui) app.ui.setWorld ? app.ui.setWorld(app.world) : (app.ui.world = app.world);
       if (app.onboarding) app.onboarding.world = app.world;
       app.drama?.reset?.();
-      if (app.world?.campaignState) {
-        const cs = app.world.campaignState;
-        app.drama?.setObjective?.(cs.act, cs.name, cs.stage, cs.total, cs.objective, cs.bonus?.text, cs.bonus?.done);
-      }
-      if (app.world?.tod) app.renderer?.setTimeOfDay?.(app.world.tod);
-      if (app.world?.weather) app.renderer?.setWeather?.(app.world.weather);
       game.selection.clear();
       app.stepper?.reset?.();
       if (window.__dbg) {
@@ -67,6 +61,12 @@ export function createReplayController(app) {
         window.__dbg.match = app.match;
       }
     }
+    if (app.world?.campaignState) {
+      const cs = app.world.campaignState;
+      app.drama?.setObjective?.(cs.act, cs.name, cs.stage, cs.total, cs.objective, cs.bonus?.text, cs.bonus?.done);
+    }
+    if (app.world?.tod) app.renderer?.setTimeOfDay?.(app.world.tod);
+    if (app.world?.weather) app.renderer?.setWeather?.(app.world.weather);
     if (focusPos && Number.isFinite(focusPos.x) && Number.isFinite(focusPos.y)) {
       camera.x = focusPos.x;
       camera.y = focusPos.y;

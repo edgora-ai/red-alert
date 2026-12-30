@@ -712,9 +712,9 @@ export class World {
     // 到达修理厂、被战斗/其它指令打断或已回血则立刻解除自动标记（杜绝 autoRepair 永久卡死锁死自修）
     for (const u of this.entities.values()) {
       if (u.kind !== 'unit' || !u.autoRepair) continue;
-      if (u.order?.type !== 'move' || !u.path || u.hp >= u.maxHp * 0.85) {
+      if (u.order?.type !== 'move' || (!u.path && !u._deferredPath) || u.hp >= u.maxHp * 0.85) {
         u.autoRepair = false;
-        if (u.order?.type === 'move' && !u.path) u.order = { type: 'idle' };
+        if (u.order?.type === 'move' && !u.path && !u._deferredPath) u.order = { type: 'idle' };
       }
     }
   }
@@ -906,7 +906,7 @@ export class World {
         }
       }
     }
-    // P1-B: 中立据点争夺模式（neutralMul >= 2）新增「地标霸权」90s 占领胜利倒计时，彻底根治 15 分钟僵局！
+    // P1-B: 中立据点争夺模式（neutralMul >= 2）新增「地标霸权」90s 占领胜利倒计时，按实际 tickCount 差值计秒避免 1Hz checkWinner 慢 30 倍！
     if ((this.mode?.neutralMul || 1) >= 2 && teams.size > 1) {
       const capLandmarks = [];
       for (const b of this.entities.values()) {
@@ -925,7 +925,7 @@ export class World {
         if (allOwned && domTeam) {
           const domGoal = 90 * TICK_RATE;
           if (!this.landmarkDom || this.landmarkDom.team !== domTeam) {
-            this.landmarkDom = { team: domTeam, ticks: 0, goal: domGoal };
+            this.landmarkDom = { team: domTeam, startTick: this.tickCount, ticks: 0, goal: domGoal, warned30: false };
             this.events.push({
               type: 'dramaBanner', level: 'gold',
               title: '🚩 战略地标全控 · 90 秒霸权倒计时启动！',
@@ -934,8 +934,10 @@ export class World {
               subEn: 'Recapture any neutral landmark to stop the domination timer!',
             });
           }
-          this.landmarkDom.ticks++;
-          if (this.landmarkDom.ticks === 60 * TICK_RATE) {
+          const elapsed = Math.max(0, this.tickCount - (this.landmarkDom.startTick ?? this.tickCount));
+          this.landmarkDom.ticks = elapsed;
+          if (!this.landmarkDom.warned30 && elapsed >= 60 * TICK_RATE) {
+            this.landmarkDom.warned30 = true;
             this.events.push({
               type: 'dramaBanner', level: 'danger',
               title: '⚠ 地标霸权胜利仅剩 30 秒！',
@@ -944,13 +946,15 @@ export class World {
               subEn: 'Send an Engineer to contest any landmark immediately!',
             });
           }
-          if (this.landmarkDom.ticks >= domGoal) {
+          if (elapsed >= domGoal) {
             this.winner = domTeam;
             this.winReason = '地标霸权';
           }
         } else {
           this.landmarkDom = null;
         }
+      } else {
+        this.landmarkDom = null;
       }
     }
     const scored = this.teams.find(team => this.rift?.score[team] >= RIFT.goal);

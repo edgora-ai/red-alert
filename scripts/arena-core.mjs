@@ -309,37 +309,39 @@ export function decideDemoBotActions(obs, mem = {}) {
   }
 
   // Dodge incoming enemy superweapons via immediate scatter!
+  const excludedIds = new Set();
   const dangerStrikes = (obs.incomingStrikes || []).filter(st => st.hostile);
   if (dangerStrikes.length) {
     const threatenedIds = (obs.myUnits || [])
       .filter(u => dangerStrikes.some(st => Math.hypot(u.x - st.x, u.y - st.y) <= (st.radius || 4.5) + 2))
       .map(u => u.id);
     if (threatenedIds.length) {
+      for (const id of threatenedIds) excludedIds.add(id);
       actions.push({ type: 'scatter', ids: threatenedIds });
       reasons.push(`Scattering ${threatenedIds.length} units away from incoming superweapon!`);
     }
   }
 
-  // Preserve critically damaged VIP Heroes & Flagships (< 35% HP) via tactical retreatRepair, excluding them from same-tick attackmove!
+  // Preserve critically damaged VIP Heroes & Flagships (< 35% HP) via tactical retreatRepair, keeping them excluded across ticks!
   const vipTypes = new Set(['titan', 'apoc', 'gunship', 'vanguard', 'volkov', 'prism', 'kirov', 'carrier']);
   const lowVips = (obs.myUnits || []).filter(u => vipTypes.has(u.type) && u.hp > 0 && u.hp < u.maxHp * 0.35);
-  const retreatingIds = new Set();
+  for (const u of lowVips) excludedIds.add(u.id);
   if (lowVips.length && (obs.tick - (mem.lastRetreatTick || -999)) >= 75) {
     mem.lastRetreatTick = obs.tick;
-    for (const u of lowVips) retreatingIds.add(u.id);
-    actions.push({ type: 'retreatRepair', ids: [...retreatingIds] });
+    actions.push({ type: 'retreatRepair', ids: lowVips.map(u => u.id) });
     reasons.push(`Pulling back damaged ${lowVips[0].type} (${Math.round(lowVips[0].hp / lowVips[0].maxHp * 100)}% HP) for repair`);
   }
-  const activeCombatIds = retreatingIds.size
-    ? (obs.myUnits || []).filter(u => !u.harvester && u.type !== 'engineer' && !retreatingIds.has(u.id)).map(u => u.id)
+  const activeCombatIds = excludedIds.size
+    ? (obs.myUnits || []).filter(u => !u.harvester && u.type !== 'engineer' && !excludedIds.has(u.id)).map(u => u.id)
     : 'combat';
+  const hasActiveCombat = activeCombatIds === 'combat' || activeCombatIds.length > 0;
 
   // Contest active Midfield Drop-Zone Objective if we have a strike group
-  if (obs.activeObjective && combatCount >= 3 && (obs.tick - (mem.lastObjTick || 0)) >= 90) {
+  if (hasActiveCombat && obs.activeObjective && combatCount >= 3 && (obs.tick - (mem.lastObjTick || 0)) >= 90) {
     mem.lastObjTick = obs.tick;
     actions.push({ type: 'attackmove', ids: activeCombatIds, x: obs.activeObjective.x, y: obs.activeObjective.y });
     reasons.push(`Contesting Drop Zone (${obs.activeObjective.reward}) @(${Math.round(obs.activeObjective.x)},${Math.round(obs.activeObjective.y)})`);
-  } else if (!obs.activeObjective && Number.isFinite(obs.nextObjectiveInSec) && obs.nextObjectiveInSec <= 12 && combatCount >= 3 && (obs.tick - (mem.lastPreObjTick || -999)) >= 180) {
+  } else if (hasActiveCombat && !obs.activeObjective && Number.isFinite(obs.nextObjectiveInSec) && obs.nextObjectiveInSec <= 12 && combatCount >= 3 && (obs.tick - (mem.lastPreObjTick || -999)) >= 180) {
     mem.lastPreObjTick = obs.tick;
     actions.push({ type: 'attackmove', ids: activeCombatIds, x: w * 0.5, y: h * 0.5 });
     reasons.push(`Staging forces midfield for Drop Zone (${Math.ceil(obs.nextObjectiveInSec)}s)`);
@@ -367,14 +369,14 @@ export function decideDemoBotActions(obs, mem = {}) {
 
   // Defend base first if hostile spotted nearby
   const baseThreat = visUnits.find(e => Math.hypot(e.x - base.x, e.y - base.y) < 24);
-  if (baseThreat && combatCount > 0) {
+  if (hasActiveCombat && baseThreat && combatCount > 0) {
     actions.push({ type: 'attackmove', ids: activeCombatIds, x: baseThreat.x, y: baseThreat.y });
     reasons.push(`Intercepting enemy ${baseThreat.type} near base @(${Math.round(baseThreat.x)},${Math.round(baseThreat.y)})`);
-  } else if (obs.rift?.activeSite && combatCount >= 2 && (idleCount >= 2 || (obs.tick - (mem.lastPushTick || 0)) >= 120)) {
+  } else if (hasActiveCombat && obs.rift?.activeSite && combatCount >= 2 && (idleCount >= 2 || (obs.tick - (mem.lastPushTick || 0)) >= 120)) {
     mem.lastPushTick = obs.tick;
     actions.push({ type: 'attackmove', ids: activeCombatIds, x: obs.rift.activeSite.x, y: obs.rift.activeSite.y });
     reasons.push(`Contesting Star Rift @(${Math.round(obs.rift.activeSite.x)},${Math.round(obs.rift.activeSite.y)}) with ${combatCount} units`);
-  } else if (combatCount >= 5 && (idleCount >= 3 || (obs.tick - (mem.lastPushTick || 0)) >= 180)) {
+  } else if (hasActiveCombat && combatCount >= 5 && (idleCount >= 3 || (obs.tick - (mem.lastPushTick || 0)) >= 180)) {
     mem.lastPushTick = obs.tick;
     const highBountyFoe = visUnits.find(u => (u.bounty || 0) >= 400);
     const focus = highBountyFoe || visBuildings[0] || visUnits[0] || attackTarget;

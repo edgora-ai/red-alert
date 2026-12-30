@@ -474,10 +474,10 @@ export function updatePowersAndCrates(world) {
   const regenStep = UNIT_SKILLS.titan.regenRate / TICK_RATE;
   for (const e of world.entities.values()) {
     if (e.dead) continue;
+    if (e.overclock > 0) e.overclock--;
     if (e.kind === 'building' && e.stun > 0) e.stun--;
     if (e.kind !== 'unit') continue;
     if (e.ironCurtain > 0) e.ironCurtain--;
-    if (e.overclock > 0) e.overclock--;
     if (e.drop > 0) e.drop--;
     if (e.dropPod > 0) {
       e.dropPod--;
@@ -581,7 +581,7 @@ export function aiUsePowers(world, side, diff, waveNo = 0, decisionN = null) {
   const faction = world.sides[side].faction;
   if (faction === 'player') {
     if (canCastPower(world, side, 'emp').ok && waveNo >= 1) {
-      const foes = world.opponents(side, 'unit').filter(u => !UNITS[u.type]?.inf && !(u.stun > 0));
+      const foes = world.opponents(side, 'unit').filter(u => !UNITS[u.type]?.inf && !(u.stun > 0) && isEntitySeenBySide(world, side, u));
       let best = null, bestScore = 0;
       for (const f of foes) {
         let score = 0;

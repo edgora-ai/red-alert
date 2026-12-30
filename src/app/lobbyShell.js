@@ -86,8 +86,15 @@ export function createLobbyShell(app) {
       game.selection.clear();
       game.markers.length = 0;
       document.body?.classList?.remove('observing', 'survival-mode', 'tactical-slow', 'arena-broadcast');
+      game._musicTheme = null;
+      game._musicThemeHold = 0;
       app.sound?.setTacticalSlow?.(false, true);
-      if (app.sound) app.sound.musicPaused = true;
+      if (app.sound) {
+        app.sound.musicPaused = true;
+        app.sound.applyVolumes?.();
+        app.sound._stopActiveVoice?.();
+        app.sound.setSuspended?.(true);
+      }
       for (const id of ['overlay', 'helpPanel', 'settings', 'superWrap', 'tooltip']) {
         document.getElementById(id)?.classList?.add('hidden');
       }

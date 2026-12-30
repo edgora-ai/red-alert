@@ -8,7 +8,7 @@ import { aiMaybeCastDoctrineProtocol } from './doctrines.js';
 import { canHijackTarget } from './tricks.js';
 import { isMineDetectedBySide } from './mines.js';
 import { canTargetLayer } from './combat.js';
-import { isEntitySeenBySide } from './visibility.js';
+import { isEntitySeenBySide, refreshAiIntel } from './visibility.js';
 import {
   isHarvester,
   isCommandHub,
@@ -151,6 +151,7 @@ export class Commander {
         lineEn: this.personality.introEn,
       });
     }
+    refreshAiIntel(w, this.side);
     this.dodgeSuper();
     this.manageTacticalSmoke();
     this.retreatDamagedElites();
@@ -639,7 +640,7 @@ export class Commander {
         best = c;
       }
     }
-    return best ?? this.targetBase();
+    return best ?? (isHard ? this.targetBase() : null);
   }
 
   fireSuper() {

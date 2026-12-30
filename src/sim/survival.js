@@ -368,10 +368,6 @@ export function onSurvivalKill(world, victim, killer) {
       const sx = yard ? yard.x + 3 : victim.x, sy = yard ? yard.y - 3 : victim.y;
       const d = addUnitNear(world, pSide, droneType, sx, sy);
       if (d) {
-        if (mods.swarmSet >= 2) {
-          d.maxHp = Math.round(d.maxHp * 1.35);
-          d.hp = d.maxHp;
-        }
         world.fx.push({ type: 'podLand', x: d.x, y: d.y, r: 1.4, ttl: 16, max: 16 });
       }
     }

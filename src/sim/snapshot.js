@@ -230,6 +230,14 @@ export function serializeMatch(match, camera = null, uiState = null) {
     noSuperweapons: !!w.noSuperweapons,
     noFog: !!w.noFog,
     overdrivePhase: !!w.overdrivePhase,
+    stormFront: !!w.stormFront,
+    aceMania: !!w.aceMania,
+    crateIntervalMul: w.crateIntervalMul || 1,
+    crateMaxActive: w.crateMaxActive || 0,
+    superCdMul: w.superCdMul || 1,
+    usedPersonaNames: w._usedPersonaNames ? [...w._usedPersonaNames] : [],
+    landmarkDom: w.landmarkDom ? clonePlain(w.landmarkDom) : null,
+    aiIntel: w._aiIntel ? Object.fromEntries(Object.entries(w._aiIntel).map(([k, s]) => [k, [...s]])) : null,
     wrecks: clonePlain(w.wrecks || []),
     nextWreckId: w._nextWreckId || 1,
     wildfires: clonePlain(w.wildfires || []),
@@ -410,6 +418,18 @@ export function deserializeMatch(snap) {
   w.noSuperweapons = !!snap.noSuperweapons;
   w.noFog = !!snap.noFog;
   w.overdrivePhase = !!snap.overdrivePhase;
+  if (snap.stormFront) w.stormFront = true;
+  if (snap.aceMania) w.aceMania = true;
+  if (typeof snap.crateIntervalMul === 'number' && snap.crateIntervalMul !== 1) w.crateIntervalMul = snap.crateIntervalMul;
+  if (typeof snap.crateMaxActive === 'number' && snap.crateMaxActive > 0) w.crateMaxActive = snap.crateMaxActive;
+  if (typeof snap.superCdMul === 'number' && snap.superCdMul !== 1) w.superCdMul = snap.superCdMul;
+  if (Array.isArray(snap.usedPersonaNames) && snap.usedPersonaNames.length) {
+    w._usedPersonaNames = new Set(snap.usedPersonaNames);
+  }
+  if (snap.landmarkDom) w.landmarkDom = clonePlain(snap.landmarkDom);
+  if (snap.aiIntel) {
+    w._aiIntel = Object.fromEntries(Object.entries(snap.aiIntel).map(([k, arr]) => [k, new Set(arr)]));
+  }
   if (Array.isArray(snap.wrecks)) w.wrecks = clonePlain(snap.wrecks);
   if (snap.nextWreckId) w._nextWreckId = snap.nextWreckId;
   if (Array.isArray(snap.wildfires)) w.wildfires = clonePlain(snap.wildfires);

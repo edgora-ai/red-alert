@@ -23,7 +23,7 @@ export function canUnitGarrison(u, b) {
 }
 
 const IDENTITY_FIELDS = [
-  'customPersona', 'carriedVeteran', 'missionsServed', 'memories', 'bondPartner',
+  'customPersona', '_assignedPersona', 'carriedVeteran', 'missionsServed', 'memories', 'bondPartner',
   'miracleMedal', 'scrapLevel', 'holdFire', 'hijacked', 'stolenPrototype', 'ironCurtain', 'overclock',
 ];
 
@@ -100,16 +100,19 @@ function findExitSpots(world, cx, cy, count, maxRadius = 4) {
 function restoreUnit(world, snap, x, y, hpMul = 1) {
   const u = world.addUnit(snap.side, snap.type, x, y);
   // P1-B: 完整保留原实体 id（1-9 战术编队进出堡垒/登陆艇绝不失联）与护盾余量（禁止进出地堡白嫖满盾）
+  // addUnit 已将 u 引用注册进 _spatial，绝不二次 indexEntity（否则退驻当帧承受双倍溅射）
   if (snap.id != null && snap.id !== u.id && !world.entities.has(snap.id)) {
     world.entities.delete(u.id);
     u.id = snap.id;
     world.entities.set(u.id, u);
-    indexEntity(world, u);
   }
   // 尽量保持老兵等级、经验、身份履历、废料改装、停火姿态、冷却与生命值连续性
   u.hp = Math.max(1, Math.min(snap.maxHp, snap.hp * hpMul));
   u.maxHp = snap.maxHp;
   u.level = snap.level || 0;
+  if (u.level >= 2 && world._spatial?.tick === world.tickCount && !world._spatial.officers.includes(u)) {
+    world._spatial.officers.push(u);
+  }
   u.xp = snap.xp || 0;
   u.dmgMul = snap.dmgMul || 1;
   u.bornTick = snap.bornTick ?? world.tickCount;

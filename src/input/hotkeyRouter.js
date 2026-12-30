@@ -565,26 +565,11 @@ export function onKey(inp, e, down) {
         inp.forceFireMode = false;
         if (typeof document !== 'undefined') document.getElementById('settings')?.classList.add('hidden'); // 顺手收起设置面板
         break;
-      case ' ': { // V121+V193 空格：回放模式直接暂停/继续，实战模式智能空间去重巡检多线警报环
-        if (w.replaying && !e.shiftKey) {
-          inp.game.paused = !inp.game.paused;
-          const rpBtn = typeof document !== 'undefined' ? document.getElementById('rpPlayBtn') : null;
-          if (rpBtn) rpBtn.textContent = inp.game.paused ? '▶' : '⏸';
-          e.preventDefault();
-          break;
-        }
-        const spots = collectDistinctAlerts(w.alerts, alert => w.spectating || w.allied(w.localSide, alert.side), 10, 5);
-        if (spots.length) {
-          const now = performance.now();
-          const burst = (now - (inp._lastAlertSpaceT || 0)) < 2200;
-          inp._lastAlertSpaceT = now;
-          inp.alertCycle = burst ? ((inp.alertCycle ?? 0) + 1) % spots.length : 0;
-          const a = spots[inp.alertCycle];
-          inp.cam.x = a.x; inp.cam.y = a.y;
-          inp.game.userCam = true;
-          inp.game.minimap?.pingFocus?.(a.x, a.y, '#ff6e52');
-        }
-        e.preventDefault();
+      case ' ': { // V121+V193+P1-B 空格：按住+左键拖拽平滑移屏，轻按抬起才触发回放暂停或警报循环跳转
+        inp.keys.add(' ');
+        inp._spacePanned = false;
+        inp._spaceShift = !!e.shiftKey;
+        e.preventDefault?.();
         break;
       }
       default: {
@@ -627,6 +612,34 @@ export function onKey(inp, e, down) {
     // 命令类按键 = 玩家接管（演示模式停止自动化）
     if (['a', 'r', 'g', 'f', 'i', 's', 'd', 'x', 't', 'y', 'v', 'w'].includes(k) || /^[1-9]$/.test(k)) inp.game.userPlay = true;
   } else {
+    if (k === ' ' && inp.keys.has(' ')) {
+      inp.keys.delete(' ');
+      const didPan = !!inp._spacePanned;
+      const wasShift = !!inp._spaceShift;
+      inp._spacePanned = false;
+      inp._spaceShift = false;
+      if (!didPan) {
+        const w = inp.world;
+        if (w.replaying && !wasShift) {
+          inp.game.paused = !inp.game.paused;
+          const rpBtn = typeof document !== 'undefined' ? document.getElementById('rpPlayBtn') : null;
+          if (rpBtn) rpBtn.textContent = inp.game.paused ? '▶' : '⏸';
+        } else {
+          const spots = collectDistinctAlerts(w.alerts, alert => w.spectating || w.allied(w.localSide, alert.side), 10, 5);
+          if (spots.length) {
+            const now = performance.now();
+            const burst = (now - (inp._lastAlertSpaceT || 0)) < 2200;
+            inp._lastAlertSpaceT = now;
+            inp.alertCycle = burst ? ((inp.alertCycle ?? 0) + 1) % spots.length : 0;
+            const a = spots[inp.alertCycle];
+            inp.cam.x = a.x; inp.cam.y = a.y;
+            inp.game.userCam = true;
+            inp.game.minimap?.pingFocus?.(a.x, a.y, '#ff6e52');
+          }
+        }
+      }
+      return;
+    }
     inp.keys.delete(k);
   }
 }

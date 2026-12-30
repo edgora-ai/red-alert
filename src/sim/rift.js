@@ -326,7 +326,7 @@ export function castRiftSkill(w, side, cmd) {
       u.anchor = null;
       if (echo) releaseField(w, u, a);
     } else {
-      u.anchor = { x: u.x, y: u.y, hp: u.hp, until: now + RIFT.blink.recall };
+      u.anchor = { x: u.x, y: u.y, hp: u.hp, at: now, until: now + RIFT.blink.recall };
       const blinkCd = Math.round(RIFT.blink.cooldown * cdMul);
       if (double) {
         u.blinkCharges = Math.max(0, (u.blinkCharges ?? 2) - 1);
@@ -535,7 +535,7 @@ export function contestRift(w, side, difficulty, graceMul = 1) {
       if (cluster) w.issueCommand(side, { type: 'nova', x: cluster.x, y: cluster.y });
     }
     if (foe && !hero.field && now >= hero.fieldReady && hero.hp < hero.maxHp * 0.9) w.issueCommand(side, { type: 'field' });
-    const echoHit = hero.anchor && foes.some(f => distance(f, hero.anchor) <= RIFT.blink.radius);
+    const echoHit = hero.anchor && hero.field && foes.some(f => distance(f, hero.anchor) <= RIFT.field.echoRadius);
     if (hero.anchor && (hero.hp < hero.anchor.hp * 0.62 || (echoHit && now - hero.anchor.at >= 18))) {
       w.issueCommand(side, { type: 'blink' });
     } else if (!hero.anchor && r.orb && now >= hero.blinkReady && distance(hero, r.orb) < RIFT.blink.range && distance(hero, r.orb) > RIFT.orb.pickupRadius) {

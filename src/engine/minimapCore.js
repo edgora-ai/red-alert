@@ -213,11 +213,8 @@ export function createMinimapCore({
     dragging = true;
   };
   const onMove = e => {
+    if (dragging) return; // window mousemove handles drag panning once without double onPan
     const p = toWorld(e.clientX, e.clientY);
-    if (dragging) {
-      onPan?.(p.x, p.y);
-      return;
-    }
     onHover?.(p.x, p.y, e);
   };
   const onWinMove = e => {
@@ -255,6 +252,7 @@ export function createMinimapCore({
     canvas.addEventListener('touchstart', onTouchStart, { passive: false });
     canvas.addEventListener('touchmove', onTouchMove, { passive: false });
     canvas.addEventListener('touchend', onUp);
+    canvas.addEventListener('touchcancel', onUp);
   }
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('mousemove', onWinMove);
@@ -332,6 +330,7 @@ export function createMinimapCore({
         canvas.removeEventListener('touchstart', onTouchStart);
         canvas.removeEventListener('touchmove', onTouchMove);
         canvas.removeEventListener('touchend', onUp);
+        canvas.removeEventListener('touchcancel', onUp);
       }
       if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
         window.removeEventListener('mousemove', onWinMove);

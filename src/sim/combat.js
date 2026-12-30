@@ -43,7 +43,7 @@ export function effectiveCooldown(world, e, w) {
   if (e.kind === 'unit') {
     // PR #24+P1-B 蓝军光棱指挥官被动战术光环：5.5 格内友军攻速 +15%（O(1) 空间索引查询）
     const vSpec = UNITS.vanguard;
-    const vanguards = world.spatial?.vanguards;
+    const vanguards = (world._spatial?.tick === world.tickCount) ? world._spatial.vanguards : null;
     if (vanguards) {
       for (let i = 0; i < vanguards.length; i++) {
         const ally = vanguards[i];

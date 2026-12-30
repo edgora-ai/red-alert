@@ -369,8 +369,8 @@ export class DramaHUD {
     if (!this.bannerEl) return;
     const pri = (level === 'danger' || level === 'gold') ? 2 : 1;
     const curPri = this._lastBanner?.pri ?? 1;
-    if (this.bannerTtl > 1.6 && pri < curPri && this._bannerQueue.length < 3) {
-      this._bannerQueue.push({ level, title, sub, duration, enPair });
+    if (this.bannerTtl > 1.6 && pri < curPri) {
+      if (this._bannerQueue.length < 3) this._bannerQueue.push({ level, title, sub, duration, enPair });
       return;
     }
     this._lastBanner = { level, title, sub, pri, titleEn: enPair?.titleEn || null, subEn: enPair?.subEn || null };

@@ -336,8 +336,9 @@ export class Sound {
     };
     const cached = this.voiceCache.get(`${lang}:${id}`);
     if (cached && this.ctx) {
-      stampCooldown(now);
-      return this.playVoiceBuffer(cached, spec);
+      const played = this.playVoiceBuffer(cached, spec);
+      if (played) stampCooldown(now);
+      return played;
     }
     if (this.ctx && typeof fetch === 'function' && typeof this.ctx.decodeAudioData === 'function') {
       const requestedAt = now;
@@ -345,14 +346,16 @@ export class Sound {
         if (!buf || !this.voiceEnabled || this.settings.muted) return;
         const doneAt = performance.now();
         if (doneAt - requestedAt > 850) return; // 避免延迟过长产生滞后播报，且绝不消耗冷却
-        stampCooldown(doneAt);
-        this.playVoiceBuffer(buf, spec);
+        if (!urgent && doneAt - (this.voiceLast[cat] ?? -Infinity) < catGap) return;
+        if (doneAt - (this.voiceLast[`clip:${id}`] ?? -Infinity) < (spec.cooldown || 1600)) return;
+        if (this.playVoiceBuffer(buf, spec)) stampCooldown(doneAt);
       }).catch(() => {});
       return true;
     }
     if (fallbackText || spec[lang]) {
-      stampCooldown(now);
       this.speak(fallbackText || spec[lang], { urgent });
+      this.voiceLast[cat] = now;
+      this.voiceLast[`clip:${id}`] = now;
     }
     return false;
   }

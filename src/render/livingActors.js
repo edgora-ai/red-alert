@@ -831,7 +831,7 @@ export class CombatUnitActor extends LivingActor {
         const unitName = UNITS[e?.type]?.name || (isEn() ? 'Unit' : '单位');
         const persona = e ? unitPersona(e, ctx?.world) : null;
         const callsignZh = persona ? `${persona.zh} · ${unitName}` : unitName;
-        const callsignEn = persona ? `${persona.en}` : `UNIT RADIO · ${(e?.type || 'UNIT').toUpperCase()}`;
+        const callsignEn = persona ? `${persona.en}` : `${(e?.type || 'UNIT').toUpperCase()}`;
         ctx?.drama?.showEva?.({
           speaker: portraitForUnit(e),
           callsign: `单兵电台 · ${callsignZh}`,

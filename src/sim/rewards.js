@@ -3,6 +3,7 @@
 
 import { BUILDINGS, HERO_SKILLS, T, TICK_RATE, UNITS } from '../config.js';
 import { nearestOpen } from './pathfind.js';
+import { repairBridge } from './terrainOps.js';
 import { recordDoctrineChoice } from './campaignCarry.js';
 import { isCommandHub } from '../data/entityTraits.js';
 import { recordChronicle } from './chronicle.js';
@@ -291,13 +292,12 @@ export function pickTacticalChoice(world, side, choiceId) {
     const mId = world.campaignState?.missionId;
     if (mId === 'bridge_hold' && Array.isArray(world.bridges)) {
       for (const br of world.bridges) {
-        br.hp = br.maxHp;
-        if (br.collapsed && Array.isArray(br.tiles)) {
-          br.collapsed = false;
-          for (const [bx, by] of br.tiles) world.tiles[world.idx(bx, by)] = T.BRIDGE;
-          world.gridVersion++;
+        if (br.broken) {
+          repairBridge(world, br, side);
+        } else {
+          br.hp = br.maxHp;
+          world.fx.push({ type: 'pulse', side, x: br.x, y: br.y, r: 3.4, ttl: 24, max: 24 });
         }
-        world.fx.push({ type: 'pulse', side, x: br.x, y: br.y, r: 3.4, ttl: 24, max: 24 });
       }
     } else if (mId === 'urban_purge') {
       world.credits[side] += 300;

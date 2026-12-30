@@ -481,7 +481,7 @@ export class CampaignDirector {
       w.superCd.enemy = 65 * TICK_RATE;
       const arcticIds = [];
       const t = addUnitNear(w, 'player', 'titan', px + 9, py - 9);
-      if (t) { w.addXp(t, 300); arcticIds.push(t.id); }
+      if (t) { w.addXp(t, 300, { silent: true }); arcticIds.push(t.id); }
       for (const [uType, dx, dy] of [['prism', 8, -7], ['prism', 10, -8], ['aurora', 7, -10], ['aurora', 11, -10], ['longsword', 6, -8], ['hovercraft', 12, -12]]) {
         const u = addUnitNear(w, 'player', uType, px + dx, py + dy);
         if (u) arcticIds.push(u.id);
@@ -492,7 +492,7 @@ export class CampaignDirector {
       addBuildingNear(w, 'enemy', 'tesla', ex - 8, ey + 6);
       addBuildingNear(w, 'enemy', 'tesla', ex - 6, ey + 9);
       const vHero = addUnitNear(w, 'enemy', 'volkov', ex - 9, ey + 9);
-      if (vHero) { vHero.isBoss = true; w.addXp(vHero, 260); }
+      if (vHero) { vHero.isBoss = true; w.addXp(vHero, 260, { silent: true }); }
       for (const [uType, dx, dy] of [['apoc', -8, 8], ['apoc', -11, 10], ['kirov', -7, 11], ['tyrant', -12, 8]]) {
         const u = addUnitNear(w, 'enemy', uType, ex + dx, ey + dy);
         if (u && uType === 'apoc') { u.isBoss = true; w.addXp(u, 260, { silent: true }); }
@@ -616,7 +616,7 @@ export class CampaignDirector {
         this.completeBonus(1200, '河谷补给线已掌控', '工程师成功接管河谷前哨！额外军费 $1,200 与 40% 战术狂热已注入全军！');
       }
       // 双桥全毁防卡关：空投应急两栖气垫登陆艇 + 工程师修桥支援
-      if (!this.beats.has('bridgeEmergency') && Array.isArray(w.bridges) && w.bridges.length > 0 && w.bridges.every(b => b.collapsed)) {
+      if (!this.beats.has('bridgeEmergency') && Array.isArray(w.bridges) && w.bridges.length > 0 && w.bridges.every(b => b.broken)) {
         this.beats.add('bridgeEmergency');
         const bx = w.bridges[0].x;
         spawnDropUnit(w, 'player', 'hovercraft', bx - 2, 57, false);

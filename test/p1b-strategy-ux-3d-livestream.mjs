@@ -80,7 +80,11 @@ test('P1-B.2: Bridge collapse spares amphibious hovercraft, garrison preserves e
   for (const b of nw.entities.values()) {
     if (b.kind === 'building' && ['outpost', 'derrick', 'uplink', 'hospital'].includes(b.type)) b.side = 'player';
   }
-  for (let t = 0; t < 90 * TICK_RATE + 5 && !nw.winner; t++) nw.checkWinner();
+  // Real 1Hz checkWinner() cadence (tickCount += 30 per second) must award victory after 90s (not 45m!)
+  for (let sec = 0; sec <= 91 && !nw.winner; sec++) {
+    nw.checkWinner();
+    nw.tickCount += TICK_RATE;
+  }
   assert.equal(nw.winner, 'player', 'Holding all neutral landmarks for 90s awards Landmark Domination victory');
   assert.equal(nw.winReason, '地标霸权');
 });
@@ -144,5 +148,5 @@ test('P1-B.3: Agent Arena protocol truth (5 schema fixes), seat token enforcemen
   const iconSrc = fs.readFileSync(new URL('../src/render/strategicIcons.js', import.meta.url), 'utf8');
   assert.ok(iconSrc.includes('MAX_POOL = 320') && iconSrc.includes("'gunship'"), 'strategicIcons raises MAX_POOL to 320 and flags gunship as flagship air');
   const terrSrc = fs.readFileSync(new URL('../src/render/terrain.js', import.meta.url), 'utf8');
-  assert.ok(terrSrc.includes('_rough.jpg') && terrSrc.includes('uGrassRough'), 'terrain.js loads and samples all 4 PBR roughness maps');
+  assert.ok(terrSrc.includes('_rough.jpg') && terrSrc.includes('uRoughPack'), 'terrain.js loads & RGBA-packs all 4 PBR roughness maps');
 });

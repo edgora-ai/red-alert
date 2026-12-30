@@ -206,13 +206,19 @@ export function layoutTopLeftHud(doc) {
     }
   }
 
-  // Read all visible left-stack heights before writing any `top`
+  // Read all visible left-stack & right-rail heights before writing any `top` (zero forced sync reflow)
   const leftNodes = [];
   for (const s of specs) {
     const el = doc.getElementById?.(s.id);
     if (!el || el.hidden || el.classList?.contains?.('hidden')) continue;
     const h = (el.offsetHeight && el.offsetHeight > 4) ? el.offsetHeight : s.fallbackH;
     leftNodes.push({ s, el, h });
+  }
+  const arenaHudEl = doc.getElementById?.('arenaHud');
+  if (arenaHudEl && !arenaHudEl.hidden && !arenaHudEl.classList?.contains?.('hidden')) {
+    const ahTop = parseInt(arenaHudEl.style?.top, 10) || arenaHudEl.offsetTop || 12;
+    const ahH = (arenaHudEl.offsetHeight && arenaHudEl.offsetHeight > 4) ? arenaHudEl.offsetHeight : 220;
+    rightBannerFloor = Math.max(rightBannerFloor, ahTop + ahH + 10);
   }
 
   // Phase 2: Pure writes (dirty-checked so unchanged frames perform zero DOM mutations)
@@ -224,14 +230,6 @@ export function layoutTopLeftHud(doc) {
     setStyleIfChanged(el, 'top', `${y}px`);
     tops[s.id] = y;
     y += h + s.gap;
-  }
-
-  // P0-D: Agent 对战模式下右上角 #arenaHud 展开时，自动将右上告警条/连杀/高光流顺延至 #arenaHud 下方，杜绝遮挡
-  const arenaHudEl = doc.getElementById?.('arenaHud');
-  if (arenaHudEl && !arenaHudEl.hidden && !arenaHudEl.classList?.contains?.('hidden')) {
-    const ahTop = parseInt(arenaHudEl.style?.top, 10) || arenaHudEl.offsetTop || 12;
-    const ahH = (arenaHudEl.offsetHeight && arenaHudEl.offsetHeight > 4) ? arenaHudEl.offsetHeight : 220;
-    rightBannerFloor = Math.max(rightBannerFloor, ahTop + ahH + 10);
   }
 
   let rightY = rightBannerFloor;

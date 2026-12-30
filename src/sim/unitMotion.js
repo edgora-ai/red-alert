@@ -53,7 +53,7 @@ export function separateUnits(world) {
       const a = cell[i];
       const aFly = !!UNITS[a.type]?.fly;
       const aHeavyAir = aFly && heavyAirTypes.has(a.type);
-      const cellRange = aHeavyAir ? 2 : 1;
+      const cellRange = aFly ? 3 : 1;
       // 本格 + 右/下方向邻格（方向去重保证每对只算一次，避免双向重复推挤加倍）
       for (let gy = 0; gy <= cellRange; gy++) {
         for (let gx = -cellRange; gx <= cellRange; gx++) {
@@ -91,10 +91,12 @@ export function separateUnits(world) {
 export function setPath(world, u, x, y, snap = true) {
   const def = UNITS[u.type];
   const amp = !!def.amphibious;
-  let tx = clamp(Math.floor(x), 0, world.w - 1), ty = clamp(Math.floor(y), 0, world.h - 1);
+  const rawTx = clamp(Math.floor(x), 0, world.w - 1), rawTy = clamp(Math.floor(y), 0, world.h - 1);
+  let tx = rawTx, ty = rawTy;
+  let snappedGoal = false;
   if (!def.fly && snap && world.isBlocked(tx, ty, amp) && !world.buildingAt(tx, ty)) {
     const alt = nearestOpen(world, tx, ty, 4, amp);
-    if (alt) { tx = alt.x; ty = alt.y; }
+    if (alt) { tx = alt.x; ty = alt.y; snappedGoal = (tx !== rawTx || ty !== rawTy); }
   }
   let reach = def.buildingReach;
   if (!world.standardDuel && u.weapon && (u.order?.type === 'attackmove' || u.order?.type === 'attack')) {
@@ -104,23 +106,19 @@ export function setPath(world, u, x, y, snap = true) {
       reach = Math.max(Math.SQRT1_2, WEAPONS[u.weapon].range - halfDiagonal);
     }
   }
-  // P0-D: 每帧超过 12 次全图精搜时改入确定性顺延队列（1-3 tick 后完整寻路），绝不静默截断为 900 步死路！
+  // P0-D: 每帧超过 12 次全图精搜时改入确定性顺延队列（1-3 tick 后完整寻路），并清空旧路防覆盖
   if (++world._pathOps > 12) {
+    u.path = null; u.pathi = 0;
     u._deferredPath = { x, y, snap };
     u.repathCd = Math.max(1, Math.min(6, Math.ceil((world._pathOps - 12) / 10)));
     return true;
   }
   u._deferredPath = null;
   const path = findPath(world, u.x, u.y, tx, ty, def.fly, Infinity, reach, amp);
-  if (path && path.length > 0) {
-    u.path = path;
-    u.pathi = 0;
-    u._pathFailed = 0;
-    return true;
-  }
-  u.path = path ?? [];
-  u.pathi = 0;
-  u._pathFailed = path === null ? (u._pathFailed || 0) + 1 : 0;
+  if (path && path.length > 0) { u.path = path; u.pathi = 0; u._pathFailed = 0; return true; }
+  u.path = path ?? []; u.pathi = 0;
+  // 不可通行目标若已到达最近可达边界（path === []），标记到达避免死循环重寻
+  u._pathFailed = path === null ? (u._pathFailed || 0) + 1 : (snappedGoal && dist(u.x, u.y, x, y) > 2.2 ? 3 : 0);
   return path !== null;
 }
 

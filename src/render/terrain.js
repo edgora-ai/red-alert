@@ -11,7 +11,7 @@ import {
   disposeWorldFog,
 } from '../engine/render3d/worldFogShader.js';
 import { BIOMES, getBiome, hash2, vnoise, fbm, clamp01, smoothstep } from './biomePalettes.js';
-import { createTerrainField, getTerrainPbrTextures } from './terrainField.js';
+import { createTerrainField, getTerrainPbrTextures, packRoughnessTextures } from './terrainField.js';
 
 export { applyWorldFog, disposeWorldFog, BIOMES, getBiome, hash2, vnoise, createTerrainField, getTerrainPbrTextures };
 
@@ -48,7 +48,11 @@ function loadScannedTerrainTextures() {
   }
   state.promise = Promise.all(jobs).then(() => {
     state.ready = keys.every(k => state.diff[k] && state.nor[k]);
-    state.roughReady = keys.every(k => state.rough[k]);
+    if (keys.every(k => state.rough[k])) {
+      state.roughPack = packRoughnessTextures(state.rough);
+      for (const k of keys) { state.rough[k]?.dispose?.(); delete state.rough[k]; }
+    }
+    state.roughReady = !!state.roughPack;
     if (state.ready) {
       for (const fn of _scannedListeners) fn(state);
       _scannedListeners.clear();
@@ -420,10 +424,7 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
     uDirtNor: { value: scanned?.nor.dirt ?? pbr.groundNormal },
     uRockNor: { value: scanned?.nor.rock ?? pbr.rockNormal },
     uConcNor: { value: scanned?.nor.concrete ?? pbr.groundNormal },
-    uGrassRough: { value: scanned?.rough?.grass ?? pbr.detailTex },
-    uDirtRough: { value: scanned?.rough?.dirt ?? pbr.detailTex },
-    uRockRough: { value: scanned?.rough?.rock ?? pbr.detailTex },
-    uConcRough: { value: scanned?.rough?.concrete ?? pbr.detailTex },
+    uRoughPack: { value: scanned?.roughPack ?? pbr.detailTex },
   };
   const envUniforms = {
     uSnowLine: { value: biome.snowLine ?? 1.35 },
@@ -440,11 +441,7 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
       sharedUniforms.uDirtNor.value = s.nor.dirt;
       sharedUniforms.uRockNor.value = s.nor.rock;
       sharedUniforms.uConcNor.value = s.nor.concrete;
-      if (s.roughReady) {
-        sharedUniforms.uGrassRough.value = s.rough.grass; sharedUniforms.uDirtRough.value = s.rough.dirt;
-        sharedUniforms.uRockRough.value = s.rough.rock; sharedUniforms.uConcRough.value = s.rough.concrete;
-        sharedUniforms.uUseRough.value = 1.0;
-      }
+      if (s.roughPack) { sharedUniforms.uRoughPack.value = s.roughPack; sharedUniforms.uUseRough.value = 1.0; }
       sharedUniforms.uUseScanned.value = 1.0;
     });
   }
@@ -453,7 +450,6 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSplat = { value: splat.tex };
     shader.uniforms.uDetail = { value: pbr.detailTex };
-    shader.uniforms.uRockNormal = { value: pbr.rockNormal };
     Object.assign(shader.uniforms, sharedUniforms);
     shader.uniforms.uFogMap = fogUniforms.uFogMap;
     shader.uniforms.uFogWorldSize = fogUniforms.uFogWorldSize;
@@ -489,11 +485,10 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
       .replace('#include <common>', `#include <common>
         uniform sampler2D uSplat;
         uniform sampler2D uDetail;
-        uniform sampler2D uRockNormal;
         uniform float uUseScanned, uUseRough;
         uniform sampler2D uGrassDiff, uDirtDiff, uRockDiff, uConcDiff;
         uniform sampler2D uGrassNor, uDirtNor, uRockNor, uConcNor;
-        uniform sampler2D uGrassRough, uDirtRough, uRockRough, uConcRough;
+        uniform sampler2D uRoughPack;
         uniform sampler2D uFogMap;
         uniform vec2 uFogWorldSize;
         uniform float uFogTime;
@@ -503,11 +498,18 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         varying vec3 vTerrWorldPos;
         varying vec3 vTerrWorldNormal;
 
-        // 双尺度旋转抗平铺采样：近景保留 512px 真实草叶/碎石锐度，远景混入旋转大尺度消除方格重复感
-        vec3 sampleLayer(sampler2D tex, vec2 p, float scale) {
+        // 双尺度旋转抗平铺采样（总片元采样器 <= 15，严守 WebGL2 16 槽位硬限）
+        vec4 sampleLayer4(sampler2D tex, vec2 p, float scale) {
           vec2 uvA = p * scale;
           vec2 uvB = (mat2(0.8, -0.6, 0.6, 0.8) * p) * (scale * 0.41) + vec2(0.37, 0.19);
-          return mix(texture2D(tex, uvA).rgb, texture2D(tex, uvB).rgb, 0.34);
+          return mix(texture2D(tex, uvA), texture2D(tex, uvB), 0.34);
+        }
+        vec3 sampleLayer(sampler2D tex, vec2 p, float scale) { return sampleLayer4(tex, p, scale).rgb; }
+        vec3 sampleNormalLayer(sampler2D tex, vec2 p, float scale) {
+          vec3 nA = texture2D(tex, p * scale).xyz * 2.0 - 1.0;
+          vec3 nB = texture2D(tex, (mat2(0.8, -0.6, 0.6, 0.8) * p) * (scale * 0.41) + vec2(0.37, 0.19)).xyz * 2.0 - 1.0;
+          nB.xy = mat2(0.8, 0.6, -0.6, 0.8) * nB.xy;
+          return normalize(mix(nA, nB, 0.34));
         }`)
       .replace('#include <map_fragment>', `
         vec2 mapUv = clamp(vTerrWorldPos.xz / uFogWorldSize, vec2(0.002), vec2(0.998));
@@ -655,20 +657,15 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
           float rockSlopeN = clamp(nSp.g + (1.0 - clamp(vTerrWorldNormal.y, 0.0, 1.0)) * 2.2 + smoothstep(0.35, 1.2, vTerrWorldPos.y) * 0.6, 0.0, 1.0);
           vec3 mapN;
           if (uUseScanned > 0.5) {
-            vec3 nG = sampleLayer(uGrassNor, vTerrWorldPos.xz, 0.23);
-            vec3 nD = sampleLayer(uDirtNor, vTerrWorldPos.xz, 0.26);
-            vec3 nR = sampleLayer(uRockNor, vTerrWorldPos.xz, 0.19);
-            vec3 nC = sampleLayer(uConcNor, vTerrWorldPos.xz, 0.26);
+            vec3 nG = sampleNormalLayer(uGrassNor, vTerrWorldPos.xz, 0.23);
+            vec3 nD = sampleNormalLayer(uDirtNor, vTerrWorldPos.xz, 0.26);
+            vec3 nR = sampleNormalLayer(uRockNor, vTerrWorldPos.xz, 0.19);
+            vec3 nC = sampleNormalLayer(uConcNor, vTerrWorldPos.xz, 0.26);
             vec3 nMix = mix(nG, nD, clamp(nSp.r, 0.0, 0.94));
             nMix = mix(nMix, nR, rockSlopeN);
-            nMix = mix(nMix, nC, clamp(smoothstep(0.28, 0.64, nSp.b), 0.0, 0.96));
-            mapN = nMix * 2.0 - 1.0;
+            mapN = normalize(mix(nMix, nC, clamp(smoothstep(0.28, 0.64, nSp.b), 0.0, 0.96)));
           } else {
-            mapN = mix(
-              texture2D(normalMap, vNormalMapUv).xyz,
-              texture2D(uRockNormal, vNormalMapUv * 0.65).xyz,
-              rockSlopeN
-            ) * 2.0 - 1.0;
+            mapN = mix(texture2D(normalMap, vNormalMapUv).xyz, texture2D(uRockNor, vNormalMapUv * 0.65).xyz, rockSlopeN) * 2.0 - 1.0;
           }
           mapN.xy *= normalScale;
           normal = normalize(tbn * mapN);
@@ -677,13 +674,12 @@ export function buildTerrainSystem(world, fogUniforms, lowfx = false) {
         vec4 rSp = texture2D(uSplat, clamp(vTerrWorldPos.xz / uFogWorldSize, vec2(0.002), vec2(0.998)));
         float wetR = smoothstep(0.10, -0.22, vTerrWorldPos.y);
         if (uUseRough > 0.5) {
-          float rG = sampleLayer(uGrassRough, vTerrWorldPos.xz, 0.23).g;
-          float rD = sampleLayer(uDirtRough, vTerrWorldPos.xz, 0.26).g;
-          float rR = sampleLayer(uRockRough, vTerrWorldPos.xz, 0.19).g;
-          float rC = sampleLayer(uConcRough, vTerrWorldPos.xz, 0.26).g;
+          float rG = sampleLayer4(uRoughPack, vTerrWorldPos.xz, 0.23).r;
+          float rD = sampleLayer4(uRoughPack, vTerrWorldPos.xz, 0.26).g;
+          float rR = sampleLayer4(uRoughPack, vTerrWorldPos.xz, 0.19).b;
+          float rC = sampleLayer4(uRoughPack, vTerrWorldPos.xz, 0.26).a;
           float rSlope = clamp(rSp.g + (1.0 - clamp(vTerrWorldNormal.y, 0.0, 1.0)) * 1.4, 0.0, 1.0);
-          float rMix = mix(rG, rD, clamp(rSp.r, 0.0, 0.94));
-          rMix = mix(rMix, rR, rSlope);
+          float rMix = mix(mix(rG, rD, clamp(rSp.r, 0.0, 0.94)), rR, rSlope);
           rMix = mix(rMix, rC, clamp(smoothstep(0.28, 0.64, rSp.b), 0.0, 0.96));
           roughnessFactor = clamp(mix(0.42, 0.98, rMix), 0.22, 1.0);
         } else {

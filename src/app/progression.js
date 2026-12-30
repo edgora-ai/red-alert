@@ -323,7 +323,8 @@ export function recordMatchResult(world, rank, storage = null) {
   if (career.missionRanks.first_contact) grant('prologue_clear');
   if (career.missionRanks.bridge_hold) grant('act1_clear');
   if (career.missionRanks.obsidian_core) grant('act2_clear');
-  if (career.missionRanks.bridge_hold && career.missionRanks.obsidian_core && career.missionRanks.orbital_endgame) {
+  if (career.missionRanks.bridge_hold && career.missionRanks.obsidian_core
+    && (career.missionRanks.urban_purge || career.missionRanks.orbital_endgame)) {
     grant('campaign_all');
   }
   if (career.missionRanks.urban_purge) grant('urban_clear');

@@ -4,6 +4,7 @@
 export function defaultArenaHttpUrl() {
   if (typeof location === 'undefined' || !location.host) return 'http://127.0.0.1:8090';
   if (location.port === '8090') return location.origin;
+  if (location.protocol.startsWith('http') && /[?&]arena=/.test(location.search || '')) return location.origin;
   return `${location.protocol === 'https:' ? 'https:' : 'http:'}//${location.hostname || '127.0.0.1'}:8090`;
 }
 

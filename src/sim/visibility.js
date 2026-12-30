@@ -46,7 +46,19 @@ export function isStealthDetectedBySide(world, entity, side) {
   return false;
 }
 
-// P1-B: AI 公平视野判定（建筑探索即记住位置 fog>=1，移动单位必须实时视野 fog>=2 且已反隐，杜绝透视作弊）
+// P1-B: 刷新指定阵营的建筑侦察记忆（一旦进入实时视野 fog>=2 即持久化记录，撤离后仍记住已知建筑坐标）
+export function refreshAiIntel(world, side) {
+  if (!world || !side) return;
+  const grid = getObserverVisionGrid(world, side);
+  const intel = ((world._aiIntel ??= {})[side] ??= new Set());
+  for (const e of world.entities.values()) {
+    if (e.dead || e.kind !== 'building' || !world.hostile(side, e.side)) continue;
+    const tx = Math.floor(e.x), ty = Math.floor(e.y);
+    if (world.inBounds(tx, ty) && grid[world.idx(tx, ty)] >= 2) intel.add(e.id);
+  }
+}
+
+// P1-B: AI 公平视野判定（建筑探索即记住位置 intel/fog>=1，移动单位必须实时视野 fog>=2 且已反隐，杜绝透视作弊）
 export function isEntitySeenBySide(world, side, entity) {
   if (!world || !entity || entity.dead) return false;
   if (world.noFog || world.allied(side, entity.side)) return true;
@@ -55,7 +67,12 @@ export function isEntitySeenBySide(world, side, entity) {
   const tx = Math.floor(entity.x), ty = Math.floor(entity.y);
   if (!world.inBounds(tx, ty)) return false;
   const v = grid[world.idx(tx, ty)];
-  if (v >= 2) return true;
+  if (v >= 2) {
+    if (entity.kind === 'building') {
+      ((world._aiIntel ??= {})[side] ??= new Set()).add(entity.id);
+    }
+    return true;
+  }
   if (entity.kind === 'building') {
     const intel = world._aiIntel?.[side];
     if (v >= 1 || intel?.has(entity.id)) return true;

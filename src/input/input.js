@@ -53,6 +53,7 @@ export class Input {
       if (e.button === 1 || (e.button === 0 && this.keys.has(' '))) {
         if (!this.renderer) return;
         e.preventDefault();
+        if (e.button === 0) this._spacePanned = true;
         this.panDrag = { x: e.clientX, y: e.clientY, cx: this.cam.x, cy: this.cam.y, btn: e.button };
         this.renderer?.cancelCameraFocus?.();
         this.game.userCam = true;
@@ -98,6 +99,7 @@ export class Input {
     // V199: 切屏/菜单失焦时清空按键与拖拽状态，防止 Alt+E / 方向键卡死镜头旋转平移
     window.addEventListener('blur', this._onBlur = () => {
       this.keys.clear();
+      this._spacePanned = false;
       this.panDrag = null;
       this.rightDrag = null;
     });

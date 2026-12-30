@@ -710,6 +710,15 @@ export function observeWorldForSide(world, side, opts = {}) {
       blizzardSec: round1((world.blizzardTicks || 0) / TICK_RATE),
       ionStormSec: round1((world.ionStormTicks || 0) / TICK_RATE),
     },
+    incomingStrikes: (world.strikes || []).map(st => ({
+      side: st.side,
+      hostile: world.hostile(side, st.side),
+      kind: st.kind,
+      x: round1(st.x),
+      y: round1(st.y),
+      radius: ECON.super.radius,
+      etaSec: round1(Math.max(0, (st.t || 0) / TICK_RATE)),
+    })),
     lastStandAvailable: !world.lastStandUsed?.has(side),
     bridges,
     rift,
@@ -817,6 +826,10 @@ const TYPE_ALIASES = {
   return_ore: 'returnOre',
   field_repair: 'fieldRepair',
   unload_at: 'unloadAt',
+  unload: 'unloadAt',
+  powerToggle: 'togglePower',
+  power_toggle: 'togglePower',
+  toggle_power: 'togglePower',
 };
 
 const TYPE_ALIASES_LOWER = Object.fromEntries(
@@ -826,7 +839,7 @@ const TYPE_ALIASES_LOWER = Object.fromEntries(
 const CANONICAL_COMMANDS_LOWER = Object.fromEntries(
   [
     'produce', 'cancelProduce', 'build', 'placeNearBase', 'cancelPlace', 'sell', 'repairBuilding',
-    'repairAll', 'rally', 'move', 'attackmove', 'reverse', 'retreatRepair', 'patrol', 'hold',
+    'repairAll', 'rally', 'togglePower', 'move', 'attackmove', 'reverse', 'retreatRepair', 'patrol', 'hold',
     'toggleHoldFire', 'escort', 'stop', 'scatter', 'attack', 'forceFire', 'turretFocus',
     'attackBridge', 'harvest', 'returnOre', 'capture', 'hijack', 'fieldRepair', 'garrison',
     'embark', 'evacuate', 'deploy', 'unloadAt', 'smoke', 'unitSkill', 'doctrineProtocol',
@@ -847,7 +860,6 @@ const UNIT_IDS_COMMANDS = new Set([
   'scatter',
   'attack',
   'forceFire',
-  'turretFocus',
   'attackBridge',
   'harvest',
   'returnOre',
@@ -856,7 +868,6 @@ const UNIT_IDS_COMMANDS = new Set([
   'fieldRepair',
   'garrison',
   'embark',
-  'evacuate',
   'deploy',
   'unloadAt',
   'smoke',
@@ -884,6 +895,10 @@ export function normalizeAgentAction(world, side, rawAction) {
     } else {
       return { cmd: { type: 'placeNearBase' } };
     }
+  }
+
+  if (mappedType === 'unloadAt' && rawAction.x == null && rawAction.y == null) {
+    mappedType = 'evacuate';
   }
 
   if (!world.commands.has(mappedType)) {
@@ -924,12 +939,31 @@ export function normalizeAgentAction(world, side, rawAction) {
     cmd.item = item;
   }
 
-  if (mappedType === 'sell' || mappedType === 'repairBuilding') {
+  if (mappedType === 'sell' || mappedType === 'repairBuilding' || mappedType === 'togglePower') {
     if (cmd.id == null && rawAction.buildingId != null) cmd.id = Number(rawAction.buildingId);
     if (!cmd.ids && !Number.isInteger(Number(cmd.id))) {
       return { error: `${mappedType} requires integer "id" (or "buildingId")` };
     }
     if (cmd.id != null) cmd.id = Number(cmd.id);
+  }
+
+  if (mappedType === 'pickChoice') {
+    cmd.id = String(rawAction.choiceId ?? rawAction.id ?? '').trim();
+    if (!cmd.id) return { error: 'pickChoice requires "choiceId" (or "id")' };
+  }
+
+  if (mappedType === 'evacuate' || mappedType === 'turretFocus') {
+    const rawList = Array.isArray(rawAction.ids) ? rawAction.ids
+      : (rawAction.id != null ? [rawAction.id] : (rawAction.buildingId != null ? [rawAction.buildingId] : []));
+    const ids = rawList.map(Number).filter(id => {
+      const e = world.entities.get(id);
+      if (!e || e.dead || e.side !== side) return false;
+      return mappedType === 'turretFocus' ? e.kind === 'building' : true;
+    });
+    if (!ids.length) {
+      return { error: `${mappedType} requires valid own ${mappedType === 'turretFocus' ? 'turret building' : 'bunker/transport'} "id" or "ids"` };
+    }
+    cmd.ids = ids;
   }
 
   if (mappedType === 'rally') {
@@ -972,7 +1006,9 @@ export function normalizeAgentAction(world, side, rawAction) {
         : (mappedType === 'retreatRepair' ? 'all' : 'combat');
     const source = rawAction.ids !== undefined
       ? rawAction.ids
-      : (rawAction.selector !== undefined ? rawAction.selector : defaultSel);
+      : (rawAction.id != null
+        ? [Number(rawAction.id)]
+        : (rawAction.selector !== undefined ? rawAction.selector : defaultSel));
     const ids = resolveAgentUnitIds(world, side, source, {
       fraction: rawAction.fraction != null ? Number(rawAction.fraction) : 1,
       limit: rawAction.limit != null ? Number(rawAction.limit) : null,

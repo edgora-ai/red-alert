@@ -1033,6 +1033,12 @@ export function translateZhToEn(text) {
   }
   const mExtract = text.match(/^(?:无尽生存 · )?第 (\d+) 波凯旋撤离$/);
   if (mExtract) return `Wave ${mExtract[1]} Extraction Victory`;
+  const mSurvSet = text.match(/^([^\s]+)\s+(焦土爆破|连锁光棱|机械蜂群|轨道终局)\s+(2\/4 套装激活|4\/4 终极共鸣)!?$/);
+  if (mSurvSet) {
+    const setNames = { '焦土爆破': 'Scorched Pyro', '连锁光棱': 'Prism Chain', '机械蜂群': 'Mech Swarm', '轨道终局': 'Orbital Endgame' };
+    const tierTxt = mSurvSet[3].startsWith('4') ? '4/4 Apex Resonance' : '2/4 Set Active';
+    return `${mSurvSet[1]} ${setNames[mSurvSet[2]]} ${tierTxt}!`;
+  }
   const mCatchup = text.match(/^✦ 反击模组空投解锁（阶段 (\d+)）：在下方三选一强化白隼扳回局势！$/);
   if (mCatchup) return `✦ Comeback Module Unlocked (Tier ${mCatchup[1]}): Pick 1 of 3 Falcon upgrades below to turn the tide!`;
   if (text === '挑选质变流派核心或战术强化，构筑 2/4 件套流派进化！') {

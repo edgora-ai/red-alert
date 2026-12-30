@@ -160,6 +160,10 @@ export function deployCarriedVeterans(world, profile, spawnFn, anchorX, anchorY,
     world.flankBonus = { ...(world.flankBonus || {}), player: (world.flankBonus?.player || 0) + 0.15 };
   }
 
+  const usedNames = (world._usedPersonaNames ??= new Set());
+  for (const fallen of (profile.memorial || [])) {
+    if (fallen?.callsignZh) usedNames.add(fallen.callsignZh);
+  }
   // 2) 空投全部跨幕老兵连队（最多 4 人，与归档席位严格一致）
   const roster = (profile.veterans || []).slice(0, 4);
   const deployed = [];
@@ -395,7 +399,7 @@ const MISSION_TITLES = {
   first_contact: ['破晓突围', 'First Contact'],
   bridge_hold: ['晨雾桥头', 'Misty Bridgehead'],
   obsidian_core: ['黑曜石核灾', 'Obsidian Meltdown'],
-  orbital_endgame: ['天基终局', 'Orbital Endgame'],
+  orbital_endgame: ['天基破晓', 'Orbital Dawn'],
   urban_purge: ['废墟清剿', 'Urban Purge'],
   arctic_citadel: ['极地决战', 'Arctic Citadel'],
 };

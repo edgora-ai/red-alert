@@ -185,6 +185,7 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   Object.assign(game, {
     paused: false, tacticalSlow: false, blinkTarget: false, novaTarget: false, superTargeting: false, powerTarget: null, mouseTile: null, selectBox: null,
     smartIntent: null, alertTtl: 0, vignette: 0, userCam: false, userPlay: false, speedIdx: 1,
+    _musicTheme: null, _musicThemeHold: 0,
     // V203: 重开/读档/切回放时彻底清空上一局悬停聚光、坐标信标、英雄技能预览与微操拖拽残留
     hoverId: null, hoverHudIds: null, hoverCoordBeacon: null, hoverHeroSkill: false, aimCursor: false,
     hitStop: 0, slowMo: 0, formationDrag: null, attackMove: false, forceFire: false,
