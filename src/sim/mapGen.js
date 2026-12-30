@@ -255,7 +255,7 @@ export function createSkirmish(seed = 20260801, mapType = 'standard', mode = GAM
   return w;
 }
 
-// 玩法模式「重装对决」：双方开局获得一台终极单位（玩家泰坦 / 红军天启）
+// 玩法模式「重装对决」：双方开局获得终极重甲（泰坦/天启）+ 额外军费与前沿炮塔设防（兑现图文承诺）
 export function applyEliteStart(world) {
   const spawn = (side, type, yard) => {
     if (!yard) return null;
@@ -267,8 +267,33 @@ export function applyEliteStart(world) {
     }
     return u;
   };
+  const placeNear = (side, type, yard) => {
+    const def = BUILDINGS[type];
+    if (!yard || !def) return null;
+    for (let r = 2; r <= 12; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const tx = yard.tx + dx, ty = yard.ty + dy;
+          if (world.canPlace(side, type, tx, ty) && world.unitsInFootprint(tx, ty, def.w, def.h).length === 0) {
+            return world.addBuilding(side, type, tx, ty);
+          }
+        }
+      }
+    }
+    return null;
+  };
+  const bonusFunds = world.mode?.startFundsBonus || 0;
+  const fortified = !!world.mode?.fortifiedStart;
   for (const { side, faction } of world.seats) {
-    spawn(side, faction === 'player' ? 'titan' : 'apoc', world.buildingsOf(side).find(building => isCommandHub(building)));
+    if (bonusFunds > 0) world.credits[side] = (world.credits[side] || 0) + bonusFunds;
+    const yard = world.buildingsOf(side).find(building => isCommandHub(building));
+    if (fortified && yard) {
+      placeNear(side, 'power', yard);
+      placeNear(side, faction === 'player' ? 'laser' : 'tesla', yard);
+      placeNear(side, 'sam', yard);
+    }
+    spawn(side, faction === 'player' ? 'titan' : 'apoc', yard);
   }
 }
 
@@ -313,7 +338,7 @@ export function applyApexStart(world) {
     world.upgrades[side].owned.add('super');
     world.superCd[side] = 45 * TICK_RATE; // 45s 后即可爆发离子炮 / 战术核弹对轰
     const roster = faction === 'player'
-      ? ['titan', 'prism', 'gunship', 'mlrs', 'vanguard']
+      ? ['titan', 'prism', 'aurora', 'reaper', 'gunship', 'mlrs', 'vanguard']
       : ['apoc', 'kirov', 'carrier', 'mlrs', 'volkov'];
     roster.forEach((type, idx) => {
       const u = spawnOpen(side, type, yard);

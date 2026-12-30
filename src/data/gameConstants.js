@@ -20,11 +20,11 @@ export const TERRAIN_RULES = {
   garrison: { cap: 6, dmgMul: 0.65, rangeBonus: 2.2, cdMul: 0.85 },
 };
 
-// 伤害类型 → 护甲类型 克制倍率
+// 伤害类型 → 护甲类型 克制倍率（P0-B: 恢复导弹对轻甲步兵 0.55× 克制税，防止火箭兵通吃全场）
 export const DAMAGE_MULT = {
   bullet:  { light: 1.0, heavy: 0.4, building: 0.5, air: 0.8 },
   shell:   { light: 0.6, heavy: 1.0, building: 1.0, air: 0.0 },
-  missile: { light: 0.9, heavy: 0.9, building: 0.9, air: 1.3 },
+  missile: { light: 0.55, heavy: 0.95, building: 0.9, air: 1.3 },
   energy:  { light: 1.2, heavy: 1.0, building: 0.8, air: 1.0 },
   flame:   { light: 1.5, heavy: 0.55, building: 0.85, air: 0.0 },
 };

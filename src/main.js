@@ -2,7 +2,7 @@
 // Wires L4 app-shell controllers (`src/app/*`), L4 subsystems (`sim/render/audio`), and fixed-step frame pump.
 // Robustness: start button wired first; frame/subsystem errors stay visible and never freeze silently.
 
-import { TICK_RATE, GAME_MODES } from './config.js';
+import { TICK_RATE, GAME_MODES, resolveModeKey } from './config.js';
 import { createFixedStepAccumulator } from './engine/gameLoop.js';
 import { createMatch } from './sim/match.js';
 import { CAMPAIGN_MISSIONS } from './sim/campaign.js';
@@ -324,7 +324,7 @@ function startLanMatch({ config = {}, seed, seats, localSide, roomCode }) {
   app.lanRoomCode = roomCode || '';
   const resolvedSeed = seed ?? config.seed;
   const resolvedSeats = seats ?? config.seats;
-  const modeKey = config.modeKey || 'classic';
+  const modeKey = resolveModeKey(config.modeKey || 'classic');
   const mode = GAME_MODES[modeKey] ?? GAME_MODES.classic;
   const builtMatch = createMatch({
     seed: resolvedSeed,

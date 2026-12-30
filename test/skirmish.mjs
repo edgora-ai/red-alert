@@ -132,7 +132,7 @@ test('所有地图和模式均支持八席，出生区互不覆盖，地面单�
         }
         continue;
       }
-      if (mode.apex) assert.ok(world.buildingsOf(side).length >= 5);
+      if (mode.apex || mode.fortifiedStart) assert.ok(world.buildingsOf(side).length >= 5);
       else if (mode.campaign) assert.ok(world.buildingsOf(side).length >= 3);
       else assert.equal(world.buildingsOf(side).length, 3);
       assert.equal(units.filter(unit => unit.type === 'harvester').length, 1);

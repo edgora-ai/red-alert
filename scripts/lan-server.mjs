@@ -511,7 +511,7 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
     if (msg.type === 'updateConfig' && isHost && msg.patch) {
       const p = msg.patch;
       if (['standard', 'river', 'maze', 'plains', 'urban', 'arctic'].includes(p.map)) room.config.map = p.map;
-      if (['classic', 'apex', 'fast', 'rift'].includes(p.modeKey)) room.config.modeKey = p.modeKey;
+      if (['classic', 'apex', 'blitz', 'fast', 'rift'].includes(p.modeKey)) room.config.modeKey = p.modeKey === 'fast' ? 'blitz' : p.modeKey;
       if ([3000, 5000, 8000, 10000].includes(Number(p.fund))) room.config.fund = Number(p.fund);
       if ([0.5, 1, 1.6].includes(Number(p.graceMul))) room.config.graceMul = Number(p.graceMul);
       if (p.limit === 'auto' || [0, 10, 20, 30].includes(Number(p.limit))) room.config.limit = p.limit;

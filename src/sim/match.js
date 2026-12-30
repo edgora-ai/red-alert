@@ -22,10 +22,22 @@ export function createMatch({ seed, map = 'standard', mode = GAME_MODES.classic,
   const commanders = [];
   for (const { role, side, difficulty, personality } of world.seats) {
     world.credits[side] = fund;
+    if (mode.miningMul && mode.miningMul !== 1 && world.upgrades?.[side]) {
+      world.upgrades[side].mine = +((world.upgrades[side].mine || 1) * mode.miningMul).toFixed(3);
+    }
     if (role === 'ai' && !mode.survival) {
       const reqPers = personality && personality !== 'auto' ? personality : null;
       commanders.push(new Commander(world, side, difficulty, { graceMul, personality: reqPers }));
     }
+  }
+  // P0-B: 闪电战等模式加速对全席位生效（单人/PvP/LAN/Agent 一视同仁），与局内变异词缀自然叠加
+  if (mode.prodSpeedMul && mode.prodSpeedMul !== 1) {
+    world.prodSpeedMul = +((world.prodSpeedMul || 1) * mode.prodSpeedMul).toFixed(3);
+  }
+  if (mode.eventTempoMul && mode.eventTempoMul !== 1) {
+    world.crateIntervalMul = +((world.crateIntervalMul || 1) * mode.eventTempoMul).toFixed(3);
+    if (Number.isFinite(world.nextCrateAt)) world.nextCrateAt = Math.max(300, Math.round(world.nextCrateAt * mode.eventTempoMul));
+    if (Number.isFinite(world.nextObjectiveAt)) world.nextObjectiveAt = Math.max(600, Math.round(world.nextObjectiveAt * mode.eventTempoMul));
   }
   if (mode.eliteStart) applyEliteStart(world);
   if (mode.apex) applyApexStart(world);
