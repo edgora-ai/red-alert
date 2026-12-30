@@ -145,7 +145,8 @@ export function handlePowerAndSuperFx(ren, w, f, a, frozen) {
       );
       inner.rotation.x = -Math.PI / 2; inner.position.y = 0.11; inner.renderOrder = 7;
       g.add(ring, inner);
-      g.position.set(f.x, 0, f.y);
+      const gyAim = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
+      g.position.set(f.x, gyAim, f.y);
       f._mesh = g; f._rays = rays; f._ring = ring; f._inner = inner;
       ren.scene.add(g);
     }
@@ -254,7 +255,8 @@ export function handlePowerAndSuperFx(ren, w, f, a, frozen) {
       const dome = new THREE.Mesh(new THREE.SphereGeometry(2.85, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.50), domeMat);
       g.add(outer, core, dome);
       g.traverse(o => { o.renderOrder = 9; });
-      g.position.set(f.x, 0.06, f.y);
+      const gyIon = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
+      g.position.set(f.x, gyIon + 0.06, f.y);
       f._mesh = g;
       f._ionMat = ionMat;
       f._domeMat = domeMat;
@@ -307,7 +309,8 @@ export function handlePowerAndSuperFx(ren, w, f, a, frozen) {
       );
       cross.rotation.x = -Math.PI / 2; cross.position.y = 0.11; cross.renderOrder = 7;
       g.add(missile, ring, cross);
-      g.position.set(f.x, 0, f.y);
+      const gyNukeAim = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
+      g.position.set(f.x, gyNukeAim, f.y);
       f._mesh = g; f._missile = missile; f._ring = ring; f._cross = cross;
       ren.scene.add(g);
     }
@@ -492,7 +495,8 @@ export function handlePowerAndSuperFx(ren, w, f, a, frozen) {
       baseFlash.position.y = 0.08;
       g.add(stem, cap, collar, collar2, baseFlash);
       g.traverse(o => { o.renderOrder = 9; });
-      g.position.set(f.x, 0.08, f.y);
+      const gyNuke = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(f.x, f.y)) : 0;
+      g.position.set(f.x, gyNuke + 0.08, f.y);
       f._mesh = g;
       f._nuke = { stem, stemMat, cap, capMat, collar, collarMat, collar2, collar2Mat, baseFlash, baseFlashMat };
       ren.scene.add(g);

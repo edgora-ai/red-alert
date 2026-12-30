@@ -82,6 +82,7 @@ export function cmdMove(world, side, ids, x, y, mode, queued = false, offs = gro
       ? { type: mode, x: x + offs[i].x, y: y + offs[i].y, convoySpeed }
       : { type: mode, x: x + offs[i].x, y: y + offs[i].y };
     if (queued && u.order && u.order.type !== 'idle') { world.queueOrder(u, order); return; }
+    if (mode === 'move') u.burst = null;
     if (isHarvester(u) && mode === 'move') u.harvest = { state: 'idle', timer: 0 }; // 手动打断采矿
     if (u.sieged) u.sieged = false; // 移动/攻击移动自动收起架设支架，手感丝滑不卡壳
     u.oq = []; // 新指令清空旧队列（Shift 追加走 queued 分支）
@@ -370,6 +371,7 @@ export function cmdAttack(world, side, ids, targetId, queued = false) {
   // V192: 未被反隐侦测到的敌方隐形单位不可通过手动右键指令远距点名锁定
   if (t.kind === 'unit' && UNITS[t.type]?.stealth && !isStealthDetectedBySide(world, t, side)) return false;
   const isTrap = t.kind === 'building' && !!BUILDINGS[t.type]?.explosiveTrap;
+  const targetIsAir = t.kind === 'unit' && !!UNITS[t.type]?.fly;
   for (const id of ids) {
     const u = world.entities.get(id);
     if (!u || u.kind !== 'unit' || u.side !== side || u.dead) continue;
@@ -377,7 +379,8 @@ export function cmdAttack(world, side, ids, targetId, queued = false) {
     if (def.capture && t.kind === 'building' && !isTrap) { world.cmdCapture(side, [id], targetId, queued); continue; }
     if (def.capture && isHijackableChassis(world, side, t)) { cmdHijack(world, side, [id], targetId, queued); continue; }
     if (t.side === 'neutral' && !isTrap) continue;
-    if (isTrap && (!u.weapon || WEAPONS[u.weapon]?.airOnly)) continue;
+    if (!u.weapon || !canTargetLayer(WEAPONS[u.weapon], targetIsAir)) continue;
+    if (isTrap && WEAPONS[u.weapon]?.airOnly) continue;
     if (queued && u.order && u.order.type !== 'idle') { world.queueOrder(u, { type: 'attack', targetId }); continue; }
     u.oq = [];
     u.order = { type: 'attack' };
@@ -507,7 +510,8 @@ export function cmdHarvest(world, side, ids, x, y, queued = false) {
 
 export function cmdCapture(world, side, ids, targetId, queued = false) {
   const target = world.entities.get(targetId);
-  if (target?.kind !== 'building' || world.allied(side, target.side) || BUILDINGS[target.type]?.explosiveTrap) return false;
+  if (target?.kind !== 'building' || world.allied(side, target.side) || BUILDINGS[target.type]?.explosiveTrap
+    || (target.side === 'neutral' && BUILDINGS[target.type]?.garrisonCap > 0)) return false;
   for (const id of ids) {
     const u = world.entities.get(id);
     if (!u || u.side !== side || u.dead || !UNITS[u.type]?.capture) continue;
@@ -775,7 +779,7 @@ export function cmdStop(world, side, ids) {
     if (u.kind !== 'unit') continue;
     u.oq = []; // 停止=清空队列
     u.order = { type: 'idle' };
-    u.path = null; u.targetId = null;
+    u.path = null; u._deferredPath = null; u.targetId = null; u.burst = null;
     if (isHarvester(u)) u.order = { type: 'harvest' };
   }
 }

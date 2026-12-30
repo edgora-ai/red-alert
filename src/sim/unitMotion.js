@@ -98,11 +98,23 @@ export function setPath(world, u, x, y, snap = true) {
       reach = Math.max(Math.SQRT1_2, WEAPONS[u.weapon].range - halfDiagonal);
     }
   }
-  // V51 确定性每帧寻路预算摊销：前 12 次全图精搜，大波次并发超额时改用 900 步局域精搜防 150ms 卡顿尖峰
-  const maxExpand = (++world._pathOps > 12) ? 900 : Infinity;
-  const path = findPath(world, u.x, u.y, tx, ty, def.fly, maxExpand, reach, amp);
+  // P0-D: 每帧超过 12 次全图精搜时改入确定性顺延队列（1-3 tick 后完整寻路），绝不静默截断为 900 步死路！
+  if (++world._pathOps > 12) {
+    u._deferredPath = { x, y, snap };
+    u.repathCd = Math.max(1, Math.min(6, Math.ceil((world._pathOps - 12) / 10)));
+    return true;
+  }
+  u._deferredPath = null;
+  const path = findPath(world, u.x, u.y, tx, ty, def.fly, Infinity, reach, amp);
+  if (path && path.length > 0) {
+    u.path = path;
+    u.pathi = 0;
+    u._pathFailed = 0;
+    return true;
+  }
   u.path = path ?? [];
   u.pathi = 0;
+  u._pathFailed = path === null ? (u._pathFailed || 0) + 1 : 0;
   return path !== null;
 }
 
@@ -172,12 +184,29 @@ export function arriveAdvance(world, u) {
 }
 
 export function updateMovement(world, u) {
-  if (u.sieged) { u.path = null; return; }
+  if (u.sieged) { u.path = null; u._deferredPath = null; return; }
+  if (u._deferredPath) {
+    if ((u.repathCd = (u.repathCd || 0) - 1) <= 0) {
+      const dp = u._deferredPath;
+      u._deferredPath = null;
+      world.setPath(u, dp.x, dp.y, dp.snap);
+    }
+    if (!u.path) return;
+  }
   if (!u.path) return;
   const wp = u.path[u.pathi];
-  if (!wp) { // 空路径（同格下单）：直接推进队列而非罚站
+  if (!wp) { // 空路径：同格到达才推进队列；远距目标不可达时做确定性退避重试，绝不静默删指令
     u.path = null;
-    if (u.order?.type === 'move' || u.order?.type === 'attackmove') world.arriveAdvance(u);
+    if (u.order?.type === 'move' || u.order?.type === 'attackmove') {
+      const nearGoal = Number.isFinite(u.order.x) && dist(u.x, u.y, u.order.x, u.order.y) <= 2.2;
+      if (nearGoal || (u._pathFailed || 0) >= 3) {
+        u._pathFailed = 0;
+        world.arriveAdvance(u);
+      } else {
+        u._deferredPath = { x: u.order.x, y: u.order.y, snap: true };
+        u.repathCd = 12;
+      }
+    }
     return;
   }
   const isReverse = !!(u.order?.reverse && !UNITS[u.type]?.inf && !UNITS[u.type]?.fly);
@@ -230,10 +259,15 @@ export function updateMovement(world, u) {
   if (reached) {
     if (++u.pathi >= u.path.length) {
       u.path = null;
-      if (u.order?.type === 'move') world.arriveAdvance(u);
-      else if (u.order?.type === 'attackmove') {
-        if (dist(u.x, u.y, u.order.x, u.order.y) <= 1.5) world.arriveAdvance(u);
-        else world.setPath(u, u.order.x, u.order.y); // 被挡停就地重寻
+      if (u.order?.type === 'move' || u.order?.type === 'attackmove') {
+        const nearGoal = !Number.isFinite(u.order.x) || dist(u.x, u.y, u.order.x, u.order.y) <= 2.2;
+        if (nearGoal || (u._pathFailed || 0) >= 3) {
+          u._pathFailed = 0;
+          world.arriveAdvance(u);
+        } else {
+          u._deferredPath = { x: u.order.x, y: u.order.y, snap: true };
+          u.repathCd = 10;
+        }
       }
     }
   }
@@ -399,9 +433,17 @@ export function updateCapture(world, u) {
     }
     return;
   }
+  // 禁止工程师占领民用驻防堡垒（杜绝 neutral 模式进出堡垒无限刷钱/刷狂热漏洞）
+  if (BUILDINGS[t.type]?.garrisonCap > 0 && t.side === 'neutral') {
+    u.order = { type: 'idle' };
+    u.path = null;
+    return;
+  }
   // 中立建筑可直接占领；敌方建筑需先打残（<50%）
   if (t.side === 'neutral' || t.hp < t.maxHp * 0.5) {
     const wasNeutral = t.side === 'neutral';
+    const firstCapture = wasNeutral && !t._captureBonusPaid;
+    if (firstCapture) t._captureBonusPaid = true;
     const prevSide = t.side;
     // V196: 占领敌方驻军堡垒前先强制驱离原敌军驻员，并重置建筑断电/暂挂私密态
     if (!wasNeutral && t.garrison?.length) {
@@ -430,11 +472,11 @@ export function updateCapture(world, u) {
     }
     const bDef = BUILDINGS[t.type];
     const label = bDef.name;
-    // 玩法模式占领奖金 + 战略油井首次占领启动奖金 (+$500)
-    const bonus = (wasNeutral ? (world.mode?.captureBonus || 0) : 0) + (wasNeutral ? (bDef.captureBonus || 0) : 0);
+    // 玩法模式占领奖金 + 战略油井首次占领启动奖金 (+$500) — 每座中立设施每局限领一次，杜绝刷钱
+    const bonus = (firstCapture ? (world.mode?.captureBonus || 0) : 0) + (firstCapture ? (bDef.captureBonus || 0) : 0);
     if (bonus) world.credits[u.side] += bonus;
     // 确定性锁步：对全部真人席无条件充能战术狂热（显式传 u.side，不依赖客户端本地 humanSide）
-    addSurge(world, 22, t.x, t.y, u.side);
+    if (firstCapture || !wasNeutral) addSurge(world, 22, t.x, t.y, u.side);
     if (u.side === world.humanSide) {
       const fxTxt = isOilDerrick(t) && bonus ? `🛢 油井启用 +$${bonus}`
         : isTechUplink(t) ? '🛰 卫星站上线!'

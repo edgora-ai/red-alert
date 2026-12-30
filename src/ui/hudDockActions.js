@@ -226,6 +226,14 @@ export function layoutTopLeftHud(doc) {
     y += h + s.gap;
   }
 
+  // P0-D: Agent 对战模式下右上角 #arenaHud 展开时，自动将右上告警条/连杀/高光流顺延至 #arenaHud 下方，杜绝遮挡
+  const arenaHudEl = doc.getElementById?.('arenaHud');
+  if (arenaHudEl && !arenaHudEl.hidden && !arenaHudEl.classList?.contains?.('hidden')) {
+    const ahTop = parseInt(arenaHudEl.style?.top, 10) || arenaHudEl.offsetTop || 12;
+    const ahH = (arenaHudEl.offsetHeight && arenaHudEl.offsetHeight > 4) ? arenaHudEl.offsetHeight : 220;
+    rightBannerFloor = Math.max(rightBannerFloor, ahTop + ahH + 10);
+  }
+
   let rightY = rightBannerFloor;
   if (alertStripEl && !alertStripEl.hidden && alertStripEl.style) {
     setStyleIfChanged(alertStripEl, 'top', `${rightY}px`);

@@ -87,8 +87,8 @@ function voiceClassForUnit(unit) {
 function pokeVoiceIdForUnit(unit) {
   if (!unit) return 'tank_poke';
   if (unit.type === 'titan') return 'titan_poke';
-  if (unit.type === 'apoc') return 'apoc_poke';
-  if (unit.type === 'kirov') return 'kirov_poke';
+  if (unit.type === 'apoc' || unit.type === 'volkov') return 'apoc_poke';
+  if (unit.type === 'kirov' || unit.type === 'carrier' || unit.type === 'gunship' || unit.type === 'falcon' || unit.type === 'reaper') return 'kirov_poke';
   if (unit.type === 'prism' || unit.type === 'mirage' || unit.type === 'vanguard') return 'prism_poke';
   if (unit.type === 'engineer') return 'eng_poke';
   const def = UNITS[unit.type];

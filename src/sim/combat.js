@@ -79,7 +79,8 @@ export function updateCombat(world, e) {
     }
     const t = world.entities.get(e.burst.targetId);
     const trap = t?.kind === 'building' && !!BUILDINGS[t.type]?.explosiveTrap;
-    if (!t || t.dead || (!world.hostile(e.side, t.side) && !trap)) { e.burst = null; }
+    const outOfRange = t && dist(e.x, e.y, t.x, t.y) > effectiveRange(e, w, world) * 1.18 + (t.kind === 'building' ? Math.max(t.w || 1, t.h || 1) * 0.5 : 0);
+    if (!t || t.dead || outOfRange || (!world.hostile(e.side, t.side) && !trap)) { e.burst = null; }
     else if (--e.burst.cd <= 0) {
       e.burst.cd = w.burstCd ?? w.burstDelay ?? 6;
       e.dir = Math.atan2(t.y - e.y, t.x - e.x);
@@ -123,7 +124,7 @@ export function updateCombat(world, e) {
   if (e.targetId != null && (!target || target.dead)) {
     target = null; e.targetId = null;
     if (e.order?.type === 'attack' && e.kind === 'unit') {
-      if (!world.popQueued(e)) { e.order = { type: 'idle' }; }
+      if (!world.popQueued(e)) { e.order = { type: 'idle' }; e.path = null; e._deferredPath = null; }
       else if (e.order?.type === 'move' || e.order?.type === 'attackmove') return;
     }
   }
@@ -131,7 +132,7 @@ export function updateCombat(world, e) {
   if (target && (target.dead || !canEngage(world, e, w, target, chaseOrder ? Infinity : 1.05))) {
     target = null; e.targetId = null;
     if (e.order?.type === 'attack' && e.kind === 'unit') {
-      if (!world.popQueued(e)) { e.order = { type: 'idle' }; }
+      if (!world.popQueued(e)) { e.order = { type: 'idle' }; e.path = null; e._deferredPath = null; }
       else if (e.order?.type === 'move' || e.order?.type === 'attackmove') return; // 切到移动指令：本帧先走路
     }
     // 巡逻/警戒/护航被打断后恢复走路（由 updatePatrol/updateStance/updateEscort 接管）

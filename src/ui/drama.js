@@ -538,7 +538,7 @@ export class DramaHUD {
             : (en ? '⚔ DOCTRINE · IRON DOMINANCE' : '⚔ 指挥官路线 · 铁腕强攻确立'),
           en ? `Recorded in campaign dossier: ${e.labelEn}` : `已写入跨幕战役档案：${e.labelZh}（将影响后续增援与终局结局）`, 4.0);
       } else if (e.type === 'superLaunch') {
-        const isEnemy = world && world.hostile(world.humanSide, e.side);
+        const isEnemy = Boolean(e.side && world && world.hostile(world.humanSide, e.side));
         this.showBanner(isEnemy ? 'danger' : 'info',
           isEnemy ? (isEn() ? '⚠ ALERT · ENEMY SUPERWEAPON LAUNCHED!' : '⚠ 最高警报 · 敌方超级武器发射！')
             : (isEn() ? '✦ ORBITAL SUPERWEAPON LOCKED!' : '✦ 我方超级武器轨道锁定！'),

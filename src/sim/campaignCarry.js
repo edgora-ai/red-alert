@@ -174,7 +174,7 @@ export function deployCarriedVeterans(world, profile, spawnFn, anchorX, anchorY,
     u.missionsServed = vet.missionsServed || 2;
     u.kills = vet.kills || 0;
     u.memories = Array.isArray(vet.memories) ? vet.memories.map(m => ({ ...m })) : [];
-    if (vet.xp > 0) world.addXp(u, vet.xp);
+    if (vet.xp > 0) world.addXp(u, vet.xp, { silent: true });
     recordUnitMemory(
       world, u,
       `第 ${u.missionsServed} 次随队跨幕空降《${missionName || '新战区'}》`,

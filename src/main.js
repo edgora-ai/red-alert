@@ -40,10 +40,10 @@ import { createArenaController } from './app/arenaController.js';
 import { createLobbyShell } from './app/lobbyShell.js';
 
 const GLOBAL_SOUND_EVENTS = new Set([
-  'superLaunch', 'superHit', 'siren', 'underAttack', 'bossAlert', 'bossPhase2',
+  'superLaunch', 'superHit', 'siren', 'underAttack', 'bossAlert', 'bossPhase', 'bossInterrupt', 'kirovAlert',
   'thunder', 'weatherShift', 'eva', 'dramaBanner', 'objective', 'win', 'lose',
 ]);
-const BOSS_MUSIC_TYPES = new Set(['kirov', 'apoc', 'carrier', 'titan']);
+const BOSS_MUSIC_TYPES = new Set(['kirov', 'apoc', 'carrier', 'titan', 'volkov', 'gunship']);
 
 const params = new URLSearchParams(location.search);
 const isDemo = params.has('demo');
@@ -293,15 +293,9 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
   updateLanHudBadge(document.getElementById('lanHudBadge'), {
     active: !!isLan, rttMs: app.lanLobby?.client?.rttMs, waiting: false, syncOk: true, roomCode,
   });
-  if (mission) {
-    if (restored && world.campaignState) {
-      const cs = world.campaignState;
-      app.drama?.setObjective(cs.act, cs.name, cs.stage, cs.total, cs.objective, cs.bonus?.text, cs.bonus?.done);
-    } else {
-      app.drama?.consumeEvents(world.events, world);
-    }
-  } else if (world.dailyChallenge && !restored) {
-    app.drama?.consumeEvents(world.events, world);
+  if (mission && restored && world.campaignState) {
+    const cs = world.campaignState;
+    app.drama?.setObjective(cs.act, cs.name, cs.stage, cs.total, cs.objective, cs.bonus?.text, cs.bonus?.done);
   }
   app.saves?.renderSaveSlots();
   const rpBar = document.getElementById('replayBar');

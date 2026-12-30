@@ -698,7 +698,7 @@ export class SurvivalDirector {
         const sy = Math.max(4, Math.min(w.h - 4, target.y + (dy / d) * lead));
         w.fx.push({ type: isNuke ? 'nukeAim' : 'ionAim', x: sx, y: sy, ttl: 120, max: 120, side: 'player' });
         w.strikes.push({ x: sx, y: sy, t: 120, max: 120, side: 'player', kind });
-        w.events.push({ type: 'superLaunch', kind, x: sx, y: sy });
+        w.events.push({ type: 'superLaunch', kind, side: 'player', x: sx, y: sy });
       }
     }
 

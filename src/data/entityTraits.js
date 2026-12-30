@@ -166,9 +166,9 @@ const VOICE_CLASS_RANK = { titan: 7, heavy: 6, air: 5, prism: 4, tank: 3, eng: 2
 export function classifyUnitVoice(unitType, unitDef = null) {
   if (!unitType) return 'tank';
   if (unitType === 'titan') return 'titan';
-  if (unitType === 'apoc' || unitType === 'kirov' || unitType === 'tyrant' || unitType === 'mcv' || unitType === 'volkov' || unitType === 'hovercraft') return 'heavy';
+  if (unitType === 'apoc' || unitType === 'kirov' || unitType === 'tyrant' || unitType === 'mcv' || unitType === 'volkov' || unitType === 'hovercraft' || unitType === 'tesla_trooper' || unitType === 'terror_drone') return 'heavy';
   if (unitType === 'falcon' || unitType === 'gunship' || unitType === 'reaper' || unitType === 'carrier' || unitDef?.fly) return 'air';
-  if (unitType === 'prism' || unitType === 'mirage' || unitType === 'tesla' || unitType === 'vanguard' || unitType === 'aurora' || unitType === 'tesla_trooper' || unitType === 'terror_drone') return 'prism';
+  if (unitType === 'prism' || unitType === 'mirage' || unitType === 'tesla' || unitType === 'vanguard' || unitType === 'aurora') return 'prism';
   if (unitType === 'engineer' || unitDef?.capture) return 'eng';
   if (unitDef?.inf || unitType === 'rifle' || unitType === 'rocket' || unitType === 'aa' || unitType === 'sniper' || unitType === 'flamer') return 'inf';
   return 'tank';

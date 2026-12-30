@@ -292,11 +292,12 @@ export class World {
     return b;
   }
 
-  // 击杀奖励：来源单位积攒经验并晋升（火力 +15%/级，耐久 +20%/级）
-  addXp(u, gain) {
+  // 击杀奖励：来源单位积攒经验并晋升（火力 +15%/级，耐久 +20%/级；silent=true 用于跨幕老兵归位避免第0帧刷屏）
+  addXp(u, gain, opts = null) {
     if (!u || u.dead || u.kind !== 'unit' || !u.weapon) return;
     if (isHarvester(u) || isDeployer(u)) return;
-    u.xp += Math.round(gain * (this.xpBonusMul?.[u.side] || 1));
+    const silent = !!opts?.silent;
+    u.xp += silent ? Math.round(gain) : Math.round(gain * (this.xpBonusMul?.[u.side] || 1));
     const prevLevel = u.level;
     while (u.level < VET.thresholds.length && u.xp >= VET.thresholds[u.level]) {
       u.level++;
@@ -309,9 +310,9 @@ export class World {
       const promoteHeal = Math.round(u.maxHp * (u.level >= 2 ? 0.45 : 0.25));
       u.hp = Math.min(u.maxHp, u.hp + bonus + promoteHeal);
       if (u.level >= 2 && u.maxShield > 0) u.shield = u.maxShield;
-      u.flash = 10; // 晋升瞬间模型闪白（渲染层复用受击闪白，更长的窗口）
+      if (!silent) u.flash = 10; // 晋升瞬间模型闪白（渲染层复用受击闪白，更长的窗口）
     }
-    if (u.level > prevLevel) {
+    if (u.level > prevLevel && !silent) {
       this.fx.push({ type: 'promote', x: u.x, y: u.y, level: u.level, side: u.side, ttl: 30, max: 30 });
       this.events.push({ type: 'promote', x: u.x, y: u.y, level: u.level, unitType: u.type, side: u.side });
       if (u.side === this.humanSide) {
@@ -342,19 +343,19 @@ export class World {
             fallbackD = d; fallback = b;
           }
         }
-        best = best || fallback;
-        if (best) {
-          // 逃向精炼厂先卸货再干活：直接进卸货流程（修复前带着满载去采矿，
-          // 下一车卸货 load 叠加到 1400——一车双倍入账的经济漏洞）
-          if ((target.load || 0) > 0) {
-            target.harvest = { state: 'toRefinery', refId: best.id, oreTx: 0, oreTy: 0, timer: 0 };
+        const refuge = best || fallback;
+        if (refuge) {
+          const prevH = target.harvest || {};
+          // 仅向在线精炼厂执行 toRefinery（断电精炼厂仅做安全撤退坐标，绝不卡死在火力下循环重选！）
+          if ((target.load || 0) > 0 && best) {
+            target.harvest = { ...prevH, state: 'toRefinery', refId: best.id, timer: 0 };
             target.order = { type: 'harvest' };
             this.setPath(target, best.x, best.y);
           } else {
             target.oq = [];
-            target.harvest = { state: 'idle', timer: 0 };
-            target.order = { type: 'move', x: best.x, y: best.y };
-            this.setPath(target, best.x, best.y);
+            target.harvest = { ...prevH, state: 'idle', timer: 0 };
+            target.order = { type: 'move', x: refuge.x, y: refuge.y };
+            this.setPath(target, refuge.x, refuge.y);
           }
           target.targetId = null;
         }
@@ -371,7 +372,7 @@ export class World {
     this.lastAlarmTick = this.tickCount;
     const isBase = target.kind === 'building';
     this.messages.push({ side: 'player', text: isBase ? '警告：基地遭到攻击！' : '警告：我方部队遭到攻击！', ttl: 120 });
-    this.events.push({ type: 'underAttack', x: target.x, y: target.y });
+    this.events.push({ type: 'underAttack', isBase, x: target.x, y: target.y });
   }
 
   killEntity(e, killer = null) {
@@ -647,7 +648,7 @@ export class World {
     if (this.stats[side]) this.stats[side].superFired++; // 超武发射次数战报
     this.fx.push({ type: isNuke ? 'nukeAim' : 'ionAim', x, y, ttl: ECON.super.delay, max: ECON.super.delay, side });
     this.strikes.push({ x, y, t: ECON.super.delay, max: ECON.super.delay, side, kind });
-    this.events.push({ type: 'superLaunch', kind, x, y });
+    this.events.push({ type: 'superLaunch', kind, side, x, y });
     if (side === this.humanSide) this.messages.push({ side, text: `${label}已锁定目标！`, ttl: 100 });
     else if (!this.observing && this.hostile(this.localSide, side)) {
       this.messages.push({ side: this.localSide, text: `⚠ 侦测到敌方${label}发射！立即疏散部队！`, ttl: 150 });

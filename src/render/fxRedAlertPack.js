@@ -31,8 +31,12 @@ function groundY(ren, x, y, floor = 0) {
 const beamOrTracerHandler = {
   init(ren, f) {
     const beam = f.type === 'beam';
-    const p1 = new THREE.Vector3(f.x1, f.alt1 ?? 0.42, f.y1);
-    const p2 = new THREE.Vector3(f.x2, f.alt2 ?? (beam ? 0.5 : 0.35), f.y2);
+    const gy1 = groundY(ren, f.x1, f.y1);
+    const gy2 = groundY(ren, f.x2, f.y2);
+    const y1 = f.alt1 != null ? (f.alt1 > 1.0 ? f.alt1 : gy1 + f.alt1) : gy1 + 0.42;
+    const y2 = f.alt2 != null ? (f.alt2 > 1.0 ? f.alt2 : gy2 + f.alt2) : gy2 + (beam ? 0.5 : 0.35);
+    const p1 = new THREE.Vector3(f.x1, y1, f.y1);
+    const p2 = new THREE.Vector3(f.x2, y2, f.y2);
     f._mesh = buildSignatureBeam(ren, f, p1, p2, ren.ensureHitGlowTex());
     ren.scene.add(f._mesh);
   },
@@ -135,7 +139,8 @@ export const RED_ALERT_FX_HANDLERS = {
       pad.rotation.z = Math.PI / 4;
       pad.position.y = 0.07;
       g.add(frame, pad);
-      g.position.set(f.x, 0, f.y);
+      const bgy = groundY(ren, f.x, f.y);
+      g.position.set(f.x, bgy, f.y);
       f._mesh = g; f._frame = frame; f._pad = pad;
       ren.scene.add(g);
       for (let c = 0; c < 4; c++) {
@@ -145,7 +150,7 @@ export const RED_ALERT_FX_HANDLERS = {
         for (let s = 0; s < 3; s++) {
           const ang = Math.random() * Math.PI * 2;
           ren.particles.spawn({
-            layer: 'spark', x: cx, y: 0.35, z: cz,
+            layer: 'spark', x: cx, y: bgy + 0.35, z: cz,
             vx: Math.cos(ang) * (1.2 + Math.random() * 1.8), vy: 1.5 + Math.random() * 1.8, vz: Math.sin(ang) * (1.2 + Math.random() * 1.8),
             life: 0.36, size: 0.11, sizeEnd: 0.02, col0: 0xffffff, col1: col, alpha: 0.95, grav: -8.5, bounce: true,
           });

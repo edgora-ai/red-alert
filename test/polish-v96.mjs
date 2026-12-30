@@ -66,8 +66,8 @@ test('V96: All-6-map dynamic environmental events (Basalt Ion Storm, Basin Rich 
 });
 
 test('V96: Distinctive voice class routing for new units & Field Manual V93-V96 EN zero-CJK sync', () => {
-  assert.equal(classifyUnitVoice('tesla_trooper'), 'prism', 'Tesla Trooper uses electric/prism voice bank');
-  assert.equal(classifyUnitVoice('terror_drone'), 'prism', 'Terror Drone uses high-tech synthetic/prism voice bank');
+  assert.equal(classifyUnitVoice('tesla_trooper'), 'heavy', 'Soviet Tesla Trooper uses heavy shock voice bank (not Allied prism)');
+  assert.equal(classifyUnitVoice('terror_drone'), 'heavy', 'Soviet Terror Drone uses heavy mechanical voice bank (not Allied prism)');
   assert.equal(classifyUnitVoice('aurora'), 'prism', 'Aurora uses energy/prism voice bank');
   assert.equal(classifyUnitVoice('hovercraft'), 'heavy', 'Hovercraft uses heavy turbine voice bank');
 

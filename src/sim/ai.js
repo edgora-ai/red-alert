@@ -265,13 +265,13 @@ export class Commander {
       const t = BUILD_ORDER[this.bi++];
       if (BUILDINGS[t].side && BUILDINGS[t].side !== w.sides[s].faction) continue;
       if ((t === 'laser' || t === 'sam' || t === 'railgun' || t === 'tesla' || t === 'prism_tower') && owned.filter(x => x === t).length >= 2) continue;
-      if (t === 'refinery' && owned.includes('refinery')) continue;
+      if (t === 'refinery' && owned.filter(x => x === 'refinery').length >= 2) continue;
       if (t === 'barracks' && owned.includes('barracks')) continue;
       if (t === 'factory' && owned.includes('factory')) continue;
       if (t === 'radar' && owned.includes('radar')) continue;
       return t;
     }
-    // V64 核心命脉建筑受损后自动抢建恢复（避免矿厂/重工/雷达被偷掉后 AI 陷入经济或科技死锁）
+    // V64+P0-D 核心命脉建筑受损后自动抢建恢复（含核电站，杜绝炸核电永久冻死 AI 全军产线！）
     if (!owned.includes('refinery')) return 'refinery';
     if (!owned.includes('barracks')) return 'barracks';
     if (!owned.includes('factory')) return 'factory';
@@ -281,6 +281,7 @@ export class Commander {
       && w.opponents(s, 'unit').some(u => UNITS[u.type]?.fly)) {
       return 'sam';
     }
+    if (!isEasy && owned.includes('radar') && !owned.includes('npower')) return 'npower';
     if (isEasy) return owned.filter(x => x === 'laser').length < 2 ? 'laser' : null;
     if (w.credits[s] > 4500 && owned.filter(x => x === 'factory').length < 2) return 'factory';
     if (w.credits[s] > 3500 && owned.filter(x => x === 'barracks').length < 2) return 'barracks';
@@ -326,7 +327,10 @@ export class Commander {
     }
     const hasRadar = buildings.some(b => isTechCenter(b));
     const hasNPower = buildings.some(b => isVolatilePowerPlant(b));
-    const savingTech = (!hasRadar || !hasNPower) && w.credits[s] < 2500;
+    const baseHub = buildings.find(b => isCommandHub(b)) || buildings[0];
+    const baseUnderThreat = !!(baseHub && w.opponents(s, 'unit').some(u => Math.hypot(u.x - baseHub.x, u.y - baseHub.y) <= 22));
+    // P0-D: 仅在基地安全且急需补雷达时短暂攒钱，绝不因缺核电或遇袭永久冻死全军产线
+    const savingTech = !hasRadar && !baseUnderThreat && myUnits.filter(u => u.weapon).length >= 3 && w.credits[s] < 1600;
     const isEasy = (this.diff.incomeMul ?? 1) < 0.8;
 
     // V198: 补足缺失矿车优先级高于 savingTech / savingUlt，防止矿车被偷后因攒科技或终极单位陷入经济死锁
@@ -412,8 +416,14 @@ export class Commander {
         // 避免未建核电时被科技流 apoc/prism 阻塞
         if (!w.hasPrereq(s, UNITS[item])) item = this.blue ? 'cheetah' : 'tyrant';
         if (UNITS[item].cost >= 2400 && w.credits[s] < UNITS[item].cost) {
-          this.savingUlt = item;
-          return;
+          // 基地遇袭、兵力薄弱或单矿厂硬憋超贵航母时改产主力战车防卫，绝不停产等死！
+          const combatN = myUnits.filter(u => u.weapon).length;
+          if (baseUnderThreat || combatN < 4 || (UNITS[item].cost > 3800 && refs < 2)) {
+            item = this.blue ? 'cheetah' : 'tyrant';
+          } else {
+            this.savingUlt = item;
+            return;
+          }
         }
         this.armyCounter++;
         this.savingUlt = null;
