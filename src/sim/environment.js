@@ -148,7 +148,7 @@ export function tickEnvironment(world, applyDamageFn) {
     }
   } else if ((world.blizzardTicks || 0) > 0) {
     world.blizzardTicks--;
-    if (world.blizzardTicks === 0 && world.stormFront && world.weather === 'snow') {
+    if (world.blizzardTicks === 0 && world.weather === 'snow' && world.mapType !== 'arctic') {
       world.weather = 'clear';
     }
   }

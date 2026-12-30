@@ -188,6 +188,8 @@ export const EN_RANKS = {
 // 三幕战役台词、目标与呼号精准英译表（保持模拟层确定性中文事件，在 UI/Drama 渲染层无损转译）
 export const EN_TEXT_MAP = {
   '地标霸权': 'Landmark Domination',
+  '⚡ 8 分钟绝杀加时 · 全图解锁 · 超武冷却减半！': '⚡ 8:00 SUDDEN DEATH · FULL MAP REVEAL · 2× SUPERWEAPON CHARGE!',
+  '迷雾全开、经济暴涨 +$1,200，立刻迎来最终决战！': 'Fog lifted, +$1,200 surge & halved superweapon CD — finish it now!',
   '🚩 战略地标全控 · 90 秒霸权倒计时启动！': '🚩 ALL LANDMARKS CONTROLLED · 90s DOMINATION COUNTDOWN!',
   '夺回任意中立战略设施即可打断霸权胜利！': 'Recapture any neutral landmark to stop the domination timer!',
   '⚠ 地标霸权胜利仅剩 30 秒！': '⚠ LANDMARK DOMINATION IN 30 SECONDS!',
@@ -1039,6 +1041,8 @@ export function translateZhToEn(text) {
     const tierTxt = mSurvSet[3].startsWith('4') ? '4/4 Apex Resonance' : '2/4 Set Active';
     return `${mSurvSet[1]} ${setNames[mSurvSet[2]]} ${tierTxt}!`;
   }
+  const mFanDrop = text.match(/^🪂 @(.+?) · (.+)$/);
+  if (mFanDrop) return `🪂 @${mFanDrop[1]} · ${enItemByZh(mFanDrop[2])}`;
   const mCatchup = text.match(/^✦ 反击模组空投解锁（阶段 (\d+)）：在下方三选一强化白隼扳回局势！$/);
   if (mCatchup) return `✦ Comeback Module Unlocked (Tier ${mCatchup[1]}): Pick 1 of 3 Falcon upgrades below to turn the tide!`;
   if (text === '挑选质变流派核心或战术强化，构筑 2/4 件套流派进化！') {

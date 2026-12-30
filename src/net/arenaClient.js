@@ -159,6 +159,17 @@ export class ArenaClient {
     this.sendWs({ type: 'arena_control', ...payload });
   }
 
+  sendAudienceEvent(matchId, payload) {
+    return this.request(`/api/arena/matches/${encodeURIComponent(matchId)}/audience`, {
+      method: 'POST',
+      body: payload,
+    });
+  }
+
+  listViewers(sortBy = 'loyalty', limit = 24) {
+    return this.request(`/api/arena/viewers?sort=${encodeURIComponent(sortBy)}&limit=${limit}`);
+  }
+
   sendWs(obj) {
     if (this.ws && this.ws.readyState === 1) {
       this.ws.send(JSON.stringify(obj));

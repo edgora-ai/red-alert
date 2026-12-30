@@ -9,6 +9,7 @@ import { computeWorldHash } from '../sim/lockstep.js';
 import { PAINTS } from '../sim/roster.js';
 import { SUB_FACTIONS } from '../sim/doctrines.js';
 import { ArenaClient, defaultArenaHttpUrl } from '../net/arenaClient.js';
+import { createAudienceOverlay } from '../ui/audienceOverlay.js';
 import { copyToClipboard } from '../platform/runtime.js';
 import { escapeHtml as esc } from '../ui/html.js';
 import { isEn } from '../i18n/i18n.js';
@@ -36,6 +37,7 @@ export function createArenaController(app) {
   const broadcastBtn = document.getElementById('arenaBroadcastBtn');
   const autoNextBtn = document.getElementById('arenaAutoNextBtn');
   const obsCopyBtn = document.getElementById('arenaObsCopyBtn');
+  const consoleBtn = document.getElementById('arenaConsoleBtn');
   const botBtn = document.getElementById('arenaSpawnBotBtn');
   const collapseBtn = document.getElementById('arenaCollapseBtn');
   const captionEl = document.getElementById('arenaLiveCaption');
@@ -80,6 +82,16 @@ export function createArenaController(app) {
   let captionEntry = null;
   let captionTtlSec = 0;
   let obsCopyFlashT = 0;
+  let highlightSlowMoSec = 0;
+  let highlightRestoreDist = null;
+  let lastAudience = null;
+
+  const audienceOverlay = createAudienceOverlay({
+    onSendEvent: payload => (client && matchId ? client.sendAudienceEvent(matchId, payload) : Promise.resolve({ ok: false, error: 'Offline' })),
+    onFetchViewers: () => (client ? client.listViewers('loyalty', 16) : Promise.resolve({ viewers: [] })),
+    onConsoleToggle: () => renderHudHeader(),
+    onRematch: swap => triggerRematch(!!swap),
+  });
 
   function enqueueCommand(entry) {
     if (!entry || entry.seq <= lastAppliedSeq) return;
@@ -210,6 +222,11 @@ export function createArenaController(app) {
       if (nextPrio < curPrio) return;
     }
     const camSynced = isCaster ? syncDirectorCameraToBeat(entry) : false;
+    if (entry.comeback) audienceOverlay.triggerComebackFlash();
+    if (entry.slowMo && !seatSide && !serverPaused) {
+      if (highlightSlowMoSec <= 0 && app.camera) highlightRestoreDist = app.camera.dist;
+      highlightSlowMoSec = 1.25;
+    }
     const ttl = isCaster ? Math.max(6.8, Number(entry.holdSec || 5.2) + 2.2) : 6.5;
     captionEntry = { ...entry, _camSynced: camSynced, _maxTtl: ttl };
     captionTtlSec = ttl;
@@ -394,6 +411,14 @@ export function createArenaController(app) {
       if (isSpec) {
         obsCopyBtn.textContent = obsCopyFlashT > 0 ? (en ? '✔ OBS URL' : '✔ 已复制') : '🔗 OBS';
         obsCopyBtn.title = en ? 'Copy ready-to-paste OBS Browser Source URL (?broadcast=1&autonext=1)' : '一键复制 OBS 浏览器源直播链接（自动开启纯净直播态 + 24/7 连播）';
+      }
+    }
+    if (consoleBtn) {
+      consoleBtn.hidden = !isSpec;
+      if (isSpec) {
+        consoleBtn.classList.toggle('on', audienceOverlay.consoleOpen);
+        consoleBtn.textContent = en ? '🎛 Chat' : '🎛 弹幕台';
+        consoleBtn.title = en ? 'Open Live Danmaku & Follower Preference Memory Console [D]' : '打开弹幕互动 & 关注者喜好记忆演播控台 [D]';
       }
     }
     if (botBtn) {
@@ -872,6 +897,8 @@ export function createArenaController(app) {
     }
 
     lastSeatRenderTick = -999;
+    highlightSlowMoSec = 0;
+    highlightRestoreDist = null;
     autoCam = !localHumanSide;
     autoCamGoal = null;
     autoCamHoldSec = 0;
@@ -881,6 +908,9 @@ export function createArenaController(app) {
     setBroadcastMode(broadcastMode);
     renderSeatsBar();
     renderMindFeed();
+    lastAudience = sync.audience || null;
+    audienceOverlay.setActive(!localHumanSide);
+    if (lastAudience) audienceOverlay.update(lastAudience, seatMeta);
     if (thoughts.length) showLiveCaption(thoughts[thoughts.length - 1]);
   }
 
@@ -924,6 +954,10 @@ export function createArenaController(app) {
         if (bestCaption) showLiveCaption(bestCaption);
       }
     }
+    if (bundle.audience) {
+      lastAudience = bundle.audience;
+      audienceOverlay.update(lastAudience, seatMeta);
+    }
     renderHudHeader();
   }
 
@@ -935,17 +969,20 @@ export function createArenaController(app) {
     if (behind > 0) {
       // Pace smoothly at server's real effectiveSpeed with a 1-2 tick jitter cushion so movement never stalls/freezes
       const draining = serverPaused || serverStatus === 'ended';
-      const playSpeed = Math.max(0.1, draining ? serverSpeed : (effectiveSpeed || serverSpeed || 1));
+      const inSlowMo = !seatSide && highlightSlowMoSec > 0 && !draining && behind < 85;
+      const playSpeed = inSlowMo ? 0.35 : Math.max(0.1, draining ? serverSpeed : (effectiveSpeed || serverSpeed || 1));
       const cushion = seatSide ? 1 : 2;
-      const paceMul = draining
-        ? 1.2
-        : behind > 45 ? 10
-          : behind > 18 ? 4
-            : behind > cushion + 4 ? 1.65
-              : behind > cushion ? 1.08
-                : behind === cushion ? 1.0
-                  : 0.84;
-      const stepCap = behind > 45 ? 60 : 18;
+      const paceMul = inSlowMo
+        ? 1.0
+        : draining
+          ? 1.2
+          : behind > 45 ? 10
+            : behind > 18 ? 4
+              : behind > cushion + 4 ? 1.65
+                : behind > cushion ? 1.08
+                  : behind === cushion ? 1.0
+                    : 0.84;
+      const stepCap = inSlowMo ? 2 : (behind > 45 ? 60 : 18);
       tickAccum += dt * TICK_RATE * playSpeed * paceMul;
       let steps = Math.min(behind, Math.min(stepCap, Math.floor(tickAccum)));
       if (steps > 0) {
@@ -953,6 +990,8 @@ export function createArenaController(app) {
         while (steps-- > 0 && w.tickCount < targetTick) {
           applyCommandsForTick(w, w.tickCount);
           builtMatch.tick();
+          // Apply commands stamped at the new tick before hash check so server-side post-tick commands match hash!
+          if (cmdsByTick.has(w.tickCount)) applyCommandsForTick(w, w.tickCount);
           checkHash(w);
         }
       }
@@ -969,6 +1008,21 @@ export function createArenaController(app) {
     }
 
     updateAutoCamera(dt, w);
+    audienceOverlay.tick(dt);
+    const abortSlowMo = serverPaused || serverStatus === 'ended' || isDebriefOverlayOpen();
+    if (abortSlowMo && highlightSlowMoSec > 0) highlightSlowMoSec = 0;
+    if (highlightSlowMoSec > 0) {
+      highlightSlowMoSec = Math.max(0, highlightSlowMoSec - dt);
+      if (app.camera && !seatSide) {
+        app.camera.dist += (15.5 - app.camera.dist) * Math.min(1, dt * 4.5);
+      }
+    } else if (app.camera && !seatSide && Number.isFinite(highlightRestoreDist)) {
+      app.camera.dist += (highlightRestoreDist - app.camera.dist) * Math.min(1, dt * 5.0);
+      if (Math.abs(app.camera.dist - highlightRestoreDist) < 0.08) {
+        app.camera.dist = highlightRestoreDist;
+        highlightRestoreDist = null;
+      }
+    }
 
     if (captionTtlSec > 0) {
       captionTtlSec = Math.max(0, captionTtlSec - dt);
@@ -1013,6 +1067,8 @@ export function createArenaController(app) {
       autoCamBtn?.click();
     } else if (e.key === 'b' || e.key === 'B') {
       broadcastBtn?.click();
+    } else if (e.key === 'd' || e.key === 'D') {
+      consoleBtn?.click();
     }
   }
 
@@ -1060,6 +1116,11 @@ export function createArenaController(app) {
     stopAutoNextCountdown();
     active = false;
     setBroadcastMode(false);
+    audienceOverlay.setActive(false);
+    lastAudience = null;
+    if (app.camera && Number.isFinite(highlightRestoreDist)) app.camera.dist = highlightRestoreDist;
+    highlightSlowMoSec = 0;
+    highlightRestoreDist = null;
     autoNext = false;
     captionEntry = null;
     captionTtlSec = 0;
@@ -1141,6 +1202,13 @@ export function createArenaController(app) {
       renderHudHeader();
     };
   }
+  if (consoleBtn) {
+    consoleBtn.onclick = () => {
+      if (!active || seatSide) return;
+      audienceOverlay.toggleConsole();
+      renderHudHeader();
+    };
+  }
   if (botBtn) {
     botBtn.onclick = () => {
       if (!active) return;
@@ -1166,6 +1234,7 @@ export function createArenaController(app) {
       renderHudHeader();
       renderSeatsBar();
       renderMindFeed();
+      audienceOverlay.refreshLanguage(seatMeta);
     },
   };
 }

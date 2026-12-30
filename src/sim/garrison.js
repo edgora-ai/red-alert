@@ -23,7 +23,7 @@ export function canUnitGarrison(u, b) {
 }
 
 const IDENTITY_FIELDS = [
-  'customPersona', '_assignedPersona', 'carriedVeteran', 'missionsServed', 'memories', 'bondPartner',
+  'customPersona', '_assignedPersona', 'viewerOwner', 'carriedVeteran', 'missionsServed', 'memories', 'bondPartner',
   'miracleMedal', 'scrapLevel', 'holdFire', 'hijacked', 'stolenPrototype', 'ironCurtain', 'overclock',
 ];
 

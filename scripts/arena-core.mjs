@@ -11,6 +11,14 @@ import { factionDoctrines, SUB_FACTIONS } from '../src/sim/doctrines.js';
 import { OBJECTIVE_REWARDS } from '../src/sim/battleObjectives.js';
 import { createBroadcastCasterState, evaluateBroadcastBeats } from '../src/sim/broadcastCaster.js';
 import { PAINTS } from '../src/sim/roster.js';
+import { createViewerMemoryStore } from '../src/sim/viewerMemory.js';
+import {
+  createRoomAudienceState,
+  tickRoomAudience,
+  handleAudienceEvent,
+  settleRoomAudienceOnMatchEnd,
+  serializeAudienceState,
+} from './arena-audience.mjs';
 import {
   getAgentCatalog,
   observeWorldForSide,
@@ -457,8 +465,9 @@ export function decideDemoBotActions(obs, mem = {}) {
   return { thought, thoughtZh, actions };
 }
 
-export function createArenaManager({ onBundle = null, onMatchUpdate = null, baseUrlProvider = null } = {}) {
+export function createArenaManager({ onBundle = null, onMatchUpdate = null, baseUrlProvider = null, viewerStore = null, onPersistViewers = null, onFlushViewers = null } = {}) {
   const matches = new Map();
+  const activeViewerStore = viewerStore || createViewerMemoryStore();
 
   function getBaseUrl() {
     return baseUrlProvider ? baseUrlProvider() : 'http://127.0.0.1:8090';
@@ -541,6 +550,8 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       actionsSummaryZh: cleanSummaryZh || undefined,
       ...(extra?.kind ? { kind: extra.kind } : {}),
       ...(extra?.caster ? { caster: true } : {}),
+      ...(extra?.slowMo ? { slowMo: true } : {}),
+      ...(extra?.comeback ? { comeback: true } : {}),
       ...(extra?.tag ? { tag: extra.tag } : {}),
       ...(extra?.tagZh ? { tagZh: extra.tagZh } : {}),
       ...(Number.isFinite(extra?.priority) ? { priority: extra.priority } : {}),
@@ -576,11 +587,23 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
           tagZh: beat.tagZh,
           priority: beat.priority,
           holdSec: beat.holdSec,
+          slowMo: !!beat.slowMo,
+          comeback: !!beat.comeback,
           x: beat.x,
           y: beat.y,
         },
       );
     }
+  }
+
+  function makeAudienceCtx() {
+    return {
+      viewerStore: activeViewerStore,
+      persistSchedule: onPersistViewers,
+      persistFlush: onFlushViewers,
+      submitRawCommand,
+      recordThought: (r, side, en, extra) => recordThought(r, side, en, '', '', extra?.thoughtZh || '', { caster: true, ...extra }),
+    };
   }
 
   function isSeatThinking(room, s, nowMs) {
@@ -612,6 +635,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       effectiveSpeed: room.effectiveSpeed ?? room.speed,
       winner: w.winner || null,
       series: room.series || { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } },
+      audience: serializeAudienceState(room, activeViewerStore),
       seats: room.seatMeta.map(s => ({
         side: s.side,
         agentName: s.agentName,
@@ -663,11 +687,13 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     const teamKey = winSeat?.team ?? (w.winner === 'player' ? 1 : 2);
     room.series ??= { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } };
     room.series.winsByTeam[teamKey] = (room.series.winsByTeam[teamKey] || 0) + 1;
+    settleRoomAudienceOnMatchEnd(room, makeAudienceCtx());
   }
 
   function advanceTicks(room, count = 1) {
     const w = room.match.world;
     const steps = Math.max(0, Math.min(600, Math.floor(count)));
+    const audCtx = makeAudienceCtx();
     for (let i = 0; i < steps; i++) {
       if (w.winner) {
         room.status = 'ended';
@@ -676,6 +702,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       }
       runDemoBotsIfDue(room);
       room.match.tick();
+      tickRoomAudience(room, audCtx);
       if (w.winner) {
         room.status = 'ended';
         recordSeriesWinIfEnded(room);
@@ -827,7 +854,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
         team: ws.team,
         color: ws.color,
         doctrine: simSeats[idx]?.doctrine || null,
-        agentName: src.agentName || (controller === 'ai' ? `Built-in AI (${ws.difficulty})` : controller === 'human' ? 'Human Commander' : `Agent (${ws.side})`),
+        agentName: String(src.agentName || (controller === 'ai' ? `Built-in AI (${ws.difficulty})` : controller === 'human' ? 'Human Commander' : `Agent (${ws.side})`)).trim().slice(0, 32),
         token: makeToken(),
         joined: controller !== 'agent',
         demoBot: false,
@@ -855,6 +882,8 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
         ? { gameNo: Number(opts.series.gameNo) || 1, winsByTeam: { 1: 0, 2: 0, ...(opts.series.winsByTeam || {}) } }
         : { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } },
       _seriesCounted: false,
+      audienceEnabled: opts.audienceEnabled !== false,
+      suddenDeathEnabled: opts.suddenDeath !== false,
       _casterState: createBroadcastCasterState(),
       _latestIntents: new Map(),
       match: builtMatch,
@@ -872,6 +901,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       tickAccum: 0,
       createdAt: Date.now(),
     };
+    room.audience = createRoomAudienceState(room);
 
     matches.set(id, room);
 
@@ -1037,11 +1067,13 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     };
   }
 
-  function submitRawCommand(matchId, side, cmd) {
+  const SYSTEM_AUDIENCE_CMDS = new Set(['audienceDrop', 'audienceMutator', 'audienceSupport', 'suddenDeath']);
+
+  function submitRawCommand(matchId, side, cmd, { allowSystem = false } = {}) {
     const room = getMatchRoom(matchId);
     if (!room || !cmd?.type) return false;
     const seat = room.seatBySide.get(side);
-    if (!seat || seat.role === 'ai') return false;
+    if (!seat || (seat.role === 'ai' && !allowSystem && !SYSTEM_AUDIENCE_CMDS.has(cmd.type))) return false;
     const w = room.match.world;
     if (w.winner) return false;
     const res = w.issueCommand(side, cmd);
@@ -1134,13 +1166,15 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
         series: { gameNo: prevSeries.gameNo + 1, winsByTeam: { ...prevSeries.winsByTeam } },
         seats: nextSeats,
         demoBots: hadDemoBots,
+        audienceEnabled: room.audienceEnabled,
+        suddenDeath: room.suddenDeathEnabled,
         autoStart: !room.stepMode,
         title: room.title,
       });
       return serializeMatchSummary(nextRoom);
     }
     if (action === 'resign' && side && w.sides[side]) {
-      submitRawCommand(matchId, side, { type: 'resign' });
+      submitRawCommand(matchId, side, { type: 'resign' }, { allowSystem: true });
       recordThought(room, side, '🏳 Resigned from match');
       advanceTicks(room, 1);
       recordSeriesWinIfEnded(room);
@@ -1175,6 +1209,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       hash: computeWorldHash(w),
       winner: w.winner || null,
       series: room.series || { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } },
+      audience: serializeAudienceState(room, activeViewerStore),
       seats: room.seatMeta.map(s => ({
         side: s.side,
         slot: s.slot,
@@ -1193,9 +1228,41 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     };
   }
 
+  function sendAudienceEvent(matchId, payload) {
+    const room = getMatchRoom(matchId);
+    if (!room) throw new Error(`Match "${matchId}" not found`);
+    const res = handleAudienceEvent(room, payload, makeAudienceCtx());
+    emitBundle(room, true);
+    return res;
+  }
+
+  function getAudienceState(matchId) {
+    const room = getMatchRoom(matchId);
+    if (!room) throw new Error(`Match "${matchId}" not found`);
+    return serializeAudienceState(room, activeViewerStore);
+  }
+
+  function listViewers(opts = {}) {
+    return {
+      viewers: activeViewerStore.list(opts),
+      pulse: activeViewerStore.getRoomTastePulse(),
+    };
+  }
+
+  function getViewer(viewerId) {
+    return activeViewerStore.get(viewerId);
+  }
+
+  function updateViewer(payload = {}) {
+    const res = activeViewerStore.recordPreference(payload);
+    onPersistViewers?.();
+    return res;
+  }
+
   function destroyAll() {
     for (const room of matches.values()) stopLoop(room);
     matches.clear();
+    onFlushViewers?.();
   }
 
   return {
@@ -1212,6 +1279,12 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
     controlMatch,
     buildSyncPayload,
     advanceTicks,
+    sendAudienceEvent,
+    getAudienceState,
+    listViewers,
+    getViewer,
+    updateViewer,
+    viewerStore: activeViewerStore,
     destroyAll,
     getCatalog: getAgentCatalog,
   };

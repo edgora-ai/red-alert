@@ -566,6 +566,7 @@ window.addEventListener('error', () => {
             <button id="arenaBroadcastBtn" type="button" hidden>📺 直播</button>
             <button id="arenaAutoNextBtn" type="button" hidden>♾ 连播</button>
             <button id="arenaObsCopyBtn" type="button" hidden>🔗 OBS</button>
+            <button id="arenaConsoleBtn" type="button" hidden>🎛 弹幕台</button>
             <button id="arenaSpawnBotBtn" type="button" hidden>+ Demo Bot</button>
             <button id="arenaCollapseBtn" type="button">▾</button>
           </div>
@@ -575,6 +576,11 @@ window.addEventListener('error', () => {
         <div id="arenaRematchBar" class="arena-rematch-bar" hidden></div>
         <div id="arenaMindFeed" class="arena-mind-feed" aria-live="polite"></div>
       </div>
+      <div id="broadcastWinBar" hidden aria-live="polite"></div>
+      <div id="audienceVipToast" hidden aria-live="polite"></div>
+      <div id="audiencePollCard" hidden aria-live="polite"></div>
+      <div id="audienceTauntBubble" hidden aria-live="polite"></div>
+      <div id="audienceConsoleDrawer" hidden aria-label="Live Audience & Viewer Memory Director Console"></div>
       <div id="arenaLiveCaption" hidden aria-live="polite"></div>
       <div id="dramaBanner" hidden aria-live="assertive">
         <b id="dramaTitle"></b>
@@ -831,6 +837,8 @@ window.addEventListener('error', () => {
   </dialog>
 
   <div id="techTreePanel" class="hidden" role="dialog" aria-label="阵营科技树"></div>
+
+  <div id="audienceShowRecap" hidden aria-live="polite"></div>
 
   <div id="overlay" class="hidden">
     <div class="debrief-card">
