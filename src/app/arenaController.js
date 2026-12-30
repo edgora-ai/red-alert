@@ -91,6 +91,16 @@ export function createArenaController(app) {
   let highlightSlowMoSec = 0;
   let highlightRestoreDist = null;
   let lastAudience = null;
+  let liveMode = false;
+  let liveConfig = null;
+  let liveAttachTimer = null;
+  let livePollCtrl = null;
+  let liveEpoch = 0;
+
+  function clearLiveWatch() {
+    if (liveAttachTimer) { clearTimeout(liveAttachTimer); liveAttachTimer = null; }
+    if (livePollCtrl) { try { livePollCtrl.abort(); } catch { /* ignore */ } livePollCtrl = null; }
+  }
 
   const audienceOverlay = createAudienceOverlay({
     getBaseUrl: () => lastBaseUrl,
@@ -107,6 +117,11 @@ export function createArenaController(app) {
     onFetchViewers: () => (client ? client.listViewers('loyalty', 16) : Promise.resolve({ viewers: [] })),
     onConsoleToggle: () => renderHudHeader(),
     onRematch: swap => triggerRematch(!!swap),
+    onCancelAutoNext: () => {
+      autoNext = false;
+      stopAutoNextCountdown();
+      renderHudHeader();
+    },
   });
 
   function focusCameraAt(x, y) {
@@ -134,9 +149,13 @@ export function createArenaController(app) {
     getBaseUrl: () => lastBaseUrl,
     onFocus: focusCameraAt,
     onAutoFocus: entry => {
-      if (!active || seatSide || !autoCam || !entry) return;
-      if (Number.isFinite(entry.x) && Number.isFinite(entry.y)) {
+      if (!active || seatSide || !entry) return;
+      if (autoCam && Number.isFinite(entry.x) && Number.isFinite(entry.y)) {
         syncDirectorCameraToBeat({ ...entry, caster: true, holdSec: 6.4 });
+      }
+      if (entry.slowMo && !serverPaused) {
+        if (highlightSlowMoSec <= 0 && app.camera) highlightRestoreDist = app.camera.dist;
+        highlightSlowMoSec = 1.25;
       }
     },
     onVoiceStateChange: isSpeaking => {
@@ -209,11 +228,13 @@ export function createArenaController(app) {
       autoNextTimer = null;
     }
     autoNextRemainSec = 0;
+    audienceOverlay.setAutoNext?.(0);
   }
 
   function startAutoNextCountdown() {
     if (!autoNext || seatSide || rematchBusy || autoNextTimer) return;
     autoNextRemainSec = 15;
+    audienceOverlay.setAutoNext?.(autoNextRemainSec);
     syncDebriefRematchBar(true);
     autoNextTimer = setInterval(() => {
       if (!active || !autoNext || rematchBusy) {
@@ -225,6 +246,7 @@ export function createArenaController(app) {
         stopAutoNextCountdown();
         triggerRematch(false, { rotateMap: true });
       } else {
+        audienceOverlay.setAutoNext?.(autoNextRemainSec);
         syncDebriefRematchBar(true);
       }
     }, 1000);
@@ -400,7 +422,9 @@ export function createArenaController(app) {
       anchorStudio.onAudioUnlocked();
       if (withChime && s.ctx?.state === 'running' && !s.settings?.muted) {
         s.play?.({ type: 'select' });
-        s.playVoice?.('building_ready', { urgent: true });
+        if (!broadcastMode || seatSide) {
+          s.playVoice?.('building_ready', { urgent: true });
+        }
       }
     };
     if (s.ctx?.state === 'suspended' && typeof s.ctx.resume === 'function') {
@@ -606,14 +630,16 @@ export function createArenaController(app) {
         const nextSeat = seatSide
           ? (next.seats?.find(s => s.controller === 'human')?.side || seatSide)
           : 'spectator';
-        try {
-          const url = new URL(window.location.href);
-          url.searchParams.set('arena', next.id);
-          url.searchParams.set('seat', nextSeat);
-          if (broadcastMode) url.searchParams.set('broadcast', '1');
-          if (autoNext) url.searchParams.set('autonext', '1');
-          window.history?.replaceState?.(null, '', url.toString());
-        } catch { /* ignore */ }
+        if (!liveMode) {
+          try {
+            const url = new URL(window.location.href);
+            url.searchParams.set('arena', next.id);
+            url.searchParams.set('seat', nextSeat);
+            if (broadcastMode) url.searchParams.set('broadcast', '1');
+            if (autoNext) url.searchParams.set('autonext', '1');
+            window.history?.replaceState?.(null, '', url.toString());
+          } catch { /* ignore */ }
+        }
         rematchBusy = false;
         const ov = typeof document !== 'undefined' ? document.getElementById('overlay') : null;
         if (ov) ov.classList.add('hidden');
@@ -625,6 +651,7 @@ export function createArenaController(app) {
           name: lastPlayerName,
           broadcast: broadcastMode,
           autoNext,
+          keepLive: liveMode,
         });
         return;
       }
@@ -1070,6 +1097,7 @@ export function createArenaController(app) {
       });
     }
     if (lastAudience) {
+      broadcastAtmosphere.syncInitial?.(lastAudience);
       audienceOverlay.update(lastAudience, seatMeta);
       anchorStudio.syncFromAudience(lastAudience);
       broadcastAtmosphere.update(lastAudience);
@@ -1245,8 +1273,8 @@ export function createArenaController(app) {
     }
   }
 
-  function joinMatch({ matchId: id, seat = 'spectator', baseUrl = defaultArenaHttpUrl(), name = 'Human Commander', broadcast = false, autoNext: wantAutoNext = false }) {
-    stop();
+  function joinMatch({ matchId: id, seat = 'spectator', baseUrl = defaultArenaHttpUrl(), name = 'Human Commander', broadcast = false, autoNext: wantAutoNext = false, keepLive = false }) {
+    stop({ keepLive });
     matchId = String(id || '').trim().toUpperCase();
     seatSide = (seat && seat !== 'spectator') ? seat : null;
     lastBaseUrl = baseUrl;
@@ -1270,14 +1298,8 @@ export function createArenaController(app) {
       onAnchorVoice: msg => {
         if (!active || seatSide || !msg?.entry) return;
         const entry = msg.entry;
+        // Audio-Visual Lockstep: camera focus & slowMo now trigger inside anchorStudio.onAutoFocus at exact audio playback start!
         anchorStudio.onAnchorVoice(entry);
-        if (Number.isFinite(entry.x) && Number.isFinite(entry.y)) {
-          syncDirectorCameraToBeat({ ...entry, caster: true, holdSec: 6.2 });
-        }
-        if (entry.slowMo && !serverPaused) {
-          if (highlightSlowMoSec <= 0 && app.camera) highlightRestoreDist = app.camera.dist;
-          highlightSlowMoSec = 1.25;
-        }
         renderLiveCaption();
         renderHudHeader();
       },
@@ -1298,7 +1320,13 @@ export function createArenaController(app) {
     renderHudHeader();
   }
 
-  function stop() {
+  function stop({ keepLive = false } = {}) {
+    if (!keepLive) {
+      liveMode = false;
+      liveConfig = null;
+      liveEpoch++;
+      clearLiveWatch();
+    }
     if (typeof window !== 'undefined') window.removeEventListener('keydown', onSpectatorKey);
     stopAutoNextCountdown();
     active = false;
@@ -1386,7 +1414,13 @@ export function createArenaController(app) {
     obsCopyBtn.onclick = async () => {
       if (!active) return;
       const origin = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : `${lastBaseUrl}/`;
-      const obsUrl = `${origin}?live=1&broadcast=1&autonext=1&quality=high`;
+      const q = new URLSearchParams({ live: '1', broadcast: '1', autonext: '1', quality: 'high' });
+      try {
+        const curParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+        if (curParams?.get('lang')) q.set('lang', curParams.get('lang'));
+        if (curParams?.get('arenaUrl')) q.set('arenaUrl', curParams.get('arenaUrl'));
+      } catch { /* ignore */ }
+      const obsUrl = `${origin}?${q.toString()}`;
       await copyToClipboard(obsUrl);
       obsCopyFlashT = 2.0;
       renderHudHeader();
@@ -1444,23 +1478,53 @@ export function createArenaController(app) {
     };
   }
 
-  let liveAttachTimer = null;
   function joinLiveChannel({ baseUrl = defaultArenaHttpUrl(), broadcast = true, autoNext: wantAutoNext = true } = {}) {
-    if (liveAttachTimer) { clearTimeout(liveAttachTimer); liveAttachTimer = null; }
+    clearLiveWatch();
+    const myEpoch = ++liveEpoch;
     const origin = String(baseUrl || defaultArenaHttpUrl()).replace(/\/$/, '');
+    liveMode = true;
+    liveConfig = { baseUrl: origin, broadcast: !!broadcast, autoNext: !!wantAutoNext };
+
+    const scheduleNext = (ms) => {
+      if (!liveMode || myEpoch !== liveEpoch) return;
+      liveAttachTimer = setTimeout(probe, ms);
+    };
+
     const probe = async () => {
+      if (!liveMode || myEpoch !== liveEpoch) return;
+      liveAttachTimer = null;
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      livePollCtrl = ctrl;
       try {
-        const res = await fetch(`${origin}/api/arena/live/current`);
+        const res = await fetch(`${origin}/api/arena/live/current`, ctrl ? { signal: ctrl.signal } : undefined);
+        if (!liveMode || myEpoch !== liveEpoch) return;
         if (res.ok) {
           const data = await res.json();
-          if (data?.matchId) {
+          const currentEnded = serverStatus === 'ended' || !!app.world?.winner;
+          const needSwitch = !active
+            || !syncOk
+            || (data?.matchId && data.matchId !== matchId && (currentEnded || data.status === 'running' || data.status === 'waiting'));
+          if (data?.matchId && needSwitch && (!active || data.matchId !== matchId || !syncOk)) {
             app.sound?.unlock?.();
-            joinMatch({ matchId: data.matchId, seat: 'spectator', baseUrl: origin, broadcast, autoNext: wantAutoNext });
-            return;
+            const ov = typeof document !== 'undefined' ? document.getElementById('overlay') : null;
+            if (ov) ov.classList.add('hidden');
+            clearDebriefRematchBar();
+            joinMatch({
+              matchId: data.matchId,
+              seat: 'spectator',
+              baseUrl: origin,
+              broadcast: liveConfig.broadcast,
+              autoNext: liveConfig.autoNext,
+              keepLive: true,
+            });
           }
         }
-      } catch { /* retry cleanly */ }
-      liveAttachTimer = setTimeout(probe, 2500);
+      } catch { /* retry cleanly on transient server restart */ }
+      finally {
+        if (livePollCtrl === ctrl) livePollCtrl = null;
+      }
+      const runningHealthy = active && syncOk && serverStatus !== 'ended' && !app.world?.winner;
+      scheduleNext(runningHealthy ? 5000 : 2500);
     };
     probe();
   }

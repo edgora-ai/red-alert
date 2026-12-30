@@ -90,6 +90,11 @@ export function disposeRendererAuxiliaryResources(ren) {
   for (const objKey of ['formationGroup', 'qGroup', 'powerAimRing', 'superAimRing', 'ghostLinkGroup', 'hoverRing', 'hoverRangeRing', 'dropZoneGroup']) {
     if (ren[objKey]) { disposeObj(ren[objKey]); ren[objKey] = null; }
   }
+  if (ren._spotlightRig) {
+    disposeObj(ren._spotlightRig.g);
+    ren._spotlightRig = null;
+  }
+  ren._broadcastSpotlight = null;
   if (ren._ghostLinkMats && typeof ren._ghostLinkMats === 'object') {
     for (const pair of Object.values(ren._ghostLinkMats)) {
       pair?.line?.dispose?.();

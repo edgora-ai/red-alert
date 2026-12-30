@@ -2,12 +2,19 @@
 // Server-only presentation/telemetry layer (NEVER touches deterministic src/sim/ state!).
 // Gives the LLM Casting Desk event-driven sub-second wakeups + ONE clear storyline focus + live stadium hype!
 
-import { TICK_RATE, UNITS } from '../src/config.js';
+import { TICK_RATE, UNITS, WEAPONS } from '../src/config.js';
 import { describeSector } from '../src/sim/broadcastCaster.js';
 
-const AA_TYPES = new Set(['hunter', 'rocket', 'flak']);
-const AIR_TYPES = new Set(['kirov', 'carrier', 'aurora', 'gunship', 'ghost', 'reaper']);
 const HERO_TYPES = new Set(['vanguard', 'volkov', 'titan', 'apoc', 'kirov']);
+
+function isAirUnit(u) {
+  return !!UNITS[u?.type]?.fly;
+}
+
+function isAntiAirUnit(u) {
+  const wKey = UNITS[u?.type]?.weapon;
+  return !!(wKey && WEAPONS[wKey]?.canAir);
+}
 
 const DANMAKU_BANKS = {
   big_clash: {
@@ -117,19 +124,22 @@ function seatLabelEn(room, side) {
   return side === 'enemy' ? 'Red' : 'Blue';
 }
 
-export function pushDanmakuBullet(room, { textZh, textEn, style = 'normal', user = null } = {}) {
+export function pushDanmakuBullet(room, { textZh, textEn, style = 'normal', user = null, userEn = null } = {}) {
   const dir = room?.director;
   if (!dir) return null;
   const zh = String(textZh || textEn || '').trim().slice(0, 42);
   const en = String(textEn || textZh || '').trim().slice(0, 56);
   if (!zh && !en) return null;
+  const uZh = user ? String(user).slice(0, 20) : null;
+  const uEn = userEn ? String(userEn).slice(0, 20) : uZh;
   const bullet = {
     id: `dm-${room.id}-${++dir.danmakuSeq}`,
     seq: dir.danmakuSeq,
     textZh: zh,
     textEn: en,
     style,
-    user: user ? String(user).slice(0, 20) : null,
+    user: uZh,
+    userEn: uEn,
     createdAt: Date.now(),
   };
   dir.danmakuFeed.push(bullet);
@@ -151,6 +161,7 @@ export function emitDanmakuBurst(room, bankKey, { count = 3, style = 'hype', cus
       textEn: customEn || customZh,
       style,
       user: CROWD_NAMES_ZH[idx],
+      userEn: CROWD_NAMES_EN[idx],
     });
   }
   const used = new Set();
@@ -240,7 +251,7 @@ export function triggerDirectorHighlight(room, ev = {}) {
   }
 
   // Wake any waiting event-driven LLM Casting Desk immediately!
-  flushDirectorWaiters(room, 'S_TIER_HIGHLIGHT');
+  flushDirectorWaiters(room, spotlight.kind === 'match_end' ? 'MATCH_END' : 'S_TIER_HIGHLIGHT');
   return spotlight;
 }
 
@@ -252,10 +263,13 @@ export function flushDirectorWaiters(room, reason = 'S_TIER_HIGHLIGHT') {
   }
 }
 
-export function waitForDirectorBeat(room, { maxSec = 7.5, sinceSeq = null, leadSec = 4.2 } = {}) {
+export function waitForDirectorBeat(room, { maxSec = 7.5, sinceSeq = null, leadSec = 4.2, signal = null } = {}) {
   const dir = room?.director;
   const w = room?.match?.world;
-  if (!dir || !w) return Promise.resolve({ wakeReason: 'IMMEDIATE', waitedMs: 0 });
+  if (!dir || !w || room.status === 'deleted') {
+    return Promise.resolve({ wakeReason: room?.status === 'deleted' ? 'ROOM_CLOSED' : 'IMMEDIATE', waitedMs: 0 });
+  }
+  if (signal?.aborted) return Promise.resolve({ wakeReason: 'ABORTED', waitedMs: 0 });
   const cappedMs = Math.max(800, Math.min(16000, Math.round((Number(maxSec) || 7.5) * 1000)));
   const leadMs = Math.max(1500, Math.min(7000, Math.round((Number(leadSec) || 4.2) * 1000)));
   const startMs = Date.now();
@@ -282,12 +296,15 @@ export function waitForDirectorBeat(room, { maxSec = 7.5, sinceSeq = null, leadS
     let pollTimer = null;
     let timeoutTimer = null;
 
+    const onAbort = () => finish('ABORTED');
+
     const finish = (reason) => {
       if (settled) return;
       settled = true;
       dir.waiters.delete(onWake);
       if (pollTimer) clearInterval(pollTimer);
       if (timeoutTimer) clearTimeout(timeoutTimer);
+      signal?.removeEventListener?.('abort', onAbort);
       resolve({ wakeReason: reason, waitedMs: Date.now() - startMs });
     };
 
@@ -298,7 +315,7 @@ export function waitForDirectorBeat(room, { maxSec = 7.5, sinceSeq = null, leadS
         return;
       }
       // Wait until current exchange is within lead time so new clips NEVER pile up behind unplayed sentences
-      if (isPlaybackClearForLead(now) && (now - startMs) >= 1200) {
+      if (isPlaybackClearForLead(now) && (now - startMs) >= 600) {
         finish(reason);
       }
     };
@@ -310,14 +327,19 @@ export function waitForDirectorBeat(room, { maxSec = 7.5, sinceSeq = null, leadS
       : Math.min(cappedMs, 4200);
 
     dir.waiters.add(onWake);
+    signal?.addEventListener?.('abort', onAbort, { once: true });
     pollTimer = setInterval(() => {
       const now = Date.now();
+      if (room.status === 'deleted') {
+        finish('ROOM_CLOSED');
+        return;
+      }
       if (w.winner || room.status === 'ended') {
         finish('MATCH_END');
         return;
       }
       // S-tier highlight wakes as soon as current speech approaches its end
-      if (dir.urgentSeq > baseSeq && isPlaybackClearForLead(now)) {
+      if (dir.urgentSeq > baseSeq && isPlaybackClearForLead(now) && (now - startMs) >= 600) {
         finish('S_TIER_HIGHLIGHT');
         return;
       }
@@ -327,10 +349,12 @@ export function waitForDirectorBeat(room, { maxSec = 7.5, sinceSeq = null, leadS
         finish(dir.directorPhase === 'CLASH' || dir.directorPhase === 'CLIMAX' ? 'CLASH_PULSE' : 'STORYLINE_BEAT');
       }
     }, 200);
+    pollTimer.unref?.();
 
     timeoutTimer = setTimeout(() => {
       finish(dir.directorPhase === 'CLASH' || dir.directorPhase === 'CLIMAX' ? 'CLASH_PULSE' : 'STORYLINE_BEAT');
     }, cappedMs);
+    timeoutTimer.unref?.();
   });
 }
 
@@ -410,6 +434,41 @@ export function tickBroadcastDirector(room) {
           holdSec: 10,
         });
       }
+      continue;
+    }
+
+    if (ev.kind === 'lastStand') {
+      triggerDirectorHighlight(room, {
+        kind: 'comeback',
+        urgency: 5,
+        hypeBoost: 36,
+        titleZh: `🔥 背水一战 · ${seatLabel(room, ev.side)}触发绝境动员！`,
+        titleEn: `🔥 LAST STAND · ${seatLabelEn(room, ev.side)} MOBILIZES!`,
+        subtitleZh: '最后防线拉响反攻号角，全员死战到底！',
+        subtitleEn: 'Emergency reinforcements rallying at the last line!',
+        side: ev.side,
+        x: ev.x,
+        y: ev.y,
+        stingerKind: 'comeback',
+        danmakuBank: 'comeback',
+        holdSec: 9.5,
+      });
+      continue;
+    }
+
+    if (ev.kind === 'suddenDeath') {
+      triggerDirectorHighlight(room, {
+        kind: 'big_clash',
+        urgency: 5,
+        hypeBoost: 40,
+        titleZh: '⚡ 8:00 绝杀时刻 · 全线产能狂飙！',
+        titleEn: '⚡ 8:00 SUDDEN DEATH · PRODUCTION OVERDRIVE!',
+        subtitleZh: '全图战争机器超频运转，决胜大团一触即发！',
+        subtitleEn: 'War factories overcharged — final decisive clash!',
+        stingerKind: 'climax',
+        danmakuBank: 'big_clash',
+        holdSec: 10,
+      });
       continue;
     }
 
@@ -508,11 +567,11 @@ export function tickBroadcastDirector(room) {
   let targetHype = 12 + Math.min(48, recent6s.length * 10 + Math.floor(recentVal / 160));
   if (w.suddenDeath) targetHype = Math.max(targetHype, 58);
 
-  // Check win-prob sudden swing
+  // Check win-prob sudden swing (guard leftSide/rightSide identity so 4P FFA seat swaps never trigger false comebacks)
   const wp = room.audience?.winProb;
   if (wp && Number.isFinite(wp.leftPct)) {
-    if (!dir.lastWinProbSnap) {
-      dir.lastWinProbSnap = { tick, leftPct: wp.leftPct };
+    if (!dir.lastWinProbSnap || dir.lastWinProbSnap.leftSide !== wp.leftSide || dir.lastWinProbSnap.rightSide !== wp.rightSide) {
+      dir.lastWinProbSnap = { tick, leftPct: wp.leftPct, leftSide: wp.leftSide, rightSide: wp.rightSide };
     } else if (tick - dir.lastWinProbSnap.tick >= 20 * TICK_RATE) {
       const delta = wp.leftPct - dir.lastWinProbSnap.leftPct;
       if (Math.abs(delta) >= 16 && (tick - dir.lastComebackTick) >= 35 * TICK_RATE) {
@@ -531,27 +590,28 @@ export function tickBroadcastDirector(room) {
           danmakuBank: 'comeback',
         });
       }
-      dir.lastWinProbSnap = { tick, leftPct: wp.leftPct };
+      dir.lastWinProbSnap = { tick, leftPct: wp.leftPct, leftSide: wp.leftSide, rightSide: wp.rightSide };
     }
   }
 
   // Scan alive units & buildings for Ace Spree, Base Siege, Air-vs-No-AA, Superweapon Launch/Clock & Live Tape
   const seats = room.seatMeta || [];
   let topAce = null;
-  let siegeInfo = null;
+  const sieges = [];
   let superInfo = null;
   const sideStats = new Map();
   const nextTape = [];
 
   for (const s of seats) {
-    const units = w.unitsOf(s.side);
-    const blds = w.buildingsOf(s.side);
+    const eliminated = !!w.eliminated?.has(s.side);
+    const units = eliminated ? [] : w.unitsOf(s.side);
+    const blds = eliminated ? [] : w.buildingsOf(s.side);
     let air = 0, aa = 0, harvesters = 0, combatUnits = 0, oilDerricks = 0;
     for (const u of units) {
       if (u.harvester) { harvesters++; continue; }
       if (u.weapon) combatUnits++;
-      if (AIR_TYPES.has(u.type)) air++;
-      if (AA_TYPES.has(u.type)) aa++;
+      if (isAirUnit(u)) air++;
+      if (isAntiAirUnit(u)) aa++;
       if ((u.kills || 0) >= 5 && (!topAce || u.kills > topAce.kills)) {
         topAce = u;
       }
@@ -559,7 +619,7 @@ export function tickBroadcastDirector(room) {
     let yard = null;
     for (const b of blds) {
       if (b.type === 'sam') aa++;
-      if (b.type === 'oil') oilDerricks++;
+      if (b.type === 'derrick') oilDerricks++;
       if (b.type === 'yard') yard = b;
     }
     const superFiredNow = w.stats?.[s.side]?.superFired || 0;
@@ -580,9 +640,9 @@ export function tickBroadcastDirector(room) {
         holdSec: 11,
       });
     }
-    const superOwned = !!w.upgrades?.[s.side]?.owned?.has('super');
+    const superOwned = !eliminated && !!w.upgrades?.[s.side]?.owned?.has('super');
     const superCdSec = superOwned ? Math.max(0, Math.ceil((w.superCd?.[s.side] || 0) / TICK_RATE)) : null;
-    if (superOwned && superCdSec <= 15) {
+    if (superOwned && superCdSec <= 15 && (!superInfo || superCdSec < superInfo.cdSec)) {
       superInfo = { side: s.side, ready: superCdSec <= 0, cdSec: superCdSec };
       targetHype = Math.max(targetHype, superCdSec <= 0 ? 74 : 56);
     }
@@ -594,20 +654,24 @@ export function tickBroadcastDirector(room) {
       harvesters,
       kills: w.stats?.[s.side]?.kills || 0,
       oilDerricks,
+      eliminated,
     });
-    sideStats.set(s.side, { seat: s, units, blds, air, aa, harvesters, yard, credits: creds, powerLow: !!w.power?.[s.side]?.low });
+    if (!eliminated) {
+      sideStats.set(s.side, { seat: s, units, blds, air, aa, harvesters, yard, credits: creds, powerLow: !!w.power?.[s.side]?.low });
+    }
   }
   dir.seatTape = nextTape;
 
-  // Base siege detection: hostile combat units inside 14 tiles of enemy ConYard
+  // Base siege detection: hostile combat units inside 14.5 tiles of ConYard (or surviving main building fallback)
   for (const [side, st] of sideStats.entries()) {
-    if (!st.yard) continue;
+    const anchor = st.yard || st.blds[0];
+    if (!anchor) continue;
     let attackers = 0, ax = 0, ay = 0, attackerSide = null;
     for (const [otherSide, ost] of sideStats.entries()) {
       if (otherSide === side || !w.hostile(side, otherSide)) continue;
       for (const u of ost.units) {
         if (!u.weapon || u.harvester) continue;
-        if (Math.hypot(u.x - st.yard.x, u.y - st.yard.y) <= 14.5) {
+        if (Math.hypot(u.x - anchor.x, u.y - anchor.y) <= 14.5) {
           attackers++;
           ax += u.x;
           ay += u.y;
@@ -617,9 +681,11 @@ export function tickBroadcastDirector(room) {
     }
     if (attackers >= 3) {
       targetHype = Math.max(targetHype, 84);
-      siegeInfo = { victimSide: side, attackerSide, attackers, x: ax / attackers, y: ay / attackers };
+      sieges.push({ victimSide: side, attackerSide, attackers, x: ax / attackers, y: ay / attackers });
     }
   }
+  const siegeInfo = sieges[0] || null;
+  const isBaseRace = sieges.length >= 2;
 
   // Fire S-tier Ace Spree milestone (5, 9, 14 kills)
   if (topAce) {
@@ -648,17 +714,25 @@ export function tickBroadcastDirector(room) {
     }
   }
 
-  // Fire Base Siege S-tier alert
+  // Fire Base Siege / Simultaneous Base Race S-tier alert
   if (siegeInfo && (tick - dir.lastSiegeAlertTick) >= 24 * TICK_RATE) {
     dir.lastSiegeAlertTick = tick;
     triggerDirectorHighlight(room, {
-      kind: 'base_siege',
+      kind: isBaseRace ? 'base_race' : 'base_siege',
       urgency: 5,
-      hypeBoost: 38,
-      titleZh: `🚨 基地告急 · ${seatLabel(room, siegeInfo.attackerSide)}强拆${seatLabel(room, siegeInfo.victimSide)}老家！`,
-      titleEn: `🚨 BASE SIEGE · ${seatLabelEn(room, siegeInfo.attackerSide)} BREACHING MAIN BASE!`,
-      subtitleZh: `${siegeInfo.attackers} 支敌方主力已压至主基地门前！`,
-      subtitleEn: `${siegeInfo.attackers} enemy combat units hammering the base!`,
+      hypeBoost: isBaseRace ? 44 : 38,
+      titleZh: isBaseRace
+        ? '🚨 双线换家 · 双方主力互拆老家！'
+        : `🚨 基地告急 · ${seatLabel(room, siegeInfo.attackerSide)}强拆${seatLabel(room, siegeInfo.victimSide)}老家！`,
+      titleEn: isBaseRace
+        ? '🚨 BASE RACE · BOTH BASES UNDER SIEGE!'
+        : `🚨 BASE SIEGE · ${seatLabelEn(room, siegeInfo.attackerSide)} BREACHING MAIN BASE!`,
+      subtitleZh: isBaseRace
+        ? '分秒必争拆家竞速，谁先推平对方基地谁赢！'
+        : `${siegeInfo.attackers} 支敌方主力已压至主基地门前！`,
+      subtitleEn: isBaseRace
+        ? 'Neck-and-neck base race — every second counts!'
+        : `${siegeInfo.attackers} enemy combat units hammering the base!`,
       side: siegeInfo.attackerSide,
       x: siegeInfo.x,
       y: siegeInfo.y,
@@ -684,81 +758,103 @@ export function tickBroadcastDirector(room) {
     });
   }
 
-  // Compute coherent background storyline hook (when no S-tier climax spotlight is active)
+  // Compute coherent background storyline hook over ALL alive hostile seats/teams (works in 1v1, coop_2v2 & ffa_4p!)
   let nextStory = null;
-  if (seats.length >= 2) {
-    const a = sideStats.get(seats[0].side);
-    const b = sideStats.get(seats[1].side);
-    if (a && b) {
-      if (a.air >= 1 && b.aa <= 1) {
-        targetHype = Math.max(targetHype, 46);
-        nextStory = {
-          arc: 'AIR_SHOCK',
-          titleZh: `✈ 制空悬念 · ${seatLabel(room, a.seat.side)}已出空军`,
-          titleEn: `✈ AIR SHOCK · ${seatLabelEn(room, a.seat.side)} TAKES THE SKIES`,
-          subtitleZh: `${seatLabel(room, b.seat.side)}几乎零防空，随时可能遭遇空袭破局`,
-          subtitleEn: `${seatLabelEn(room, b.seat.side)} has near-zero AA — air raid looming`,
-        };
-        if ((tick - dir.lastAirGapAlertTick) >= 45 * TICK_RATE) {
-          dir.lastAirGapAlertTick = tick;
-          emitDanmakuBurst(room, 'air_gap', { count: 2, style: 'normal' });
-        }
-      } else if (b.air >= 1 && a.aa <= 1) {
-        targetHype = Math.max(targetHype, 46);
-        nextStory = {
-          arc: 'AIR_SHOCK',
-          titleZh: `✈ 制空悬念 · ${seatLabel(room, b.seat.side)}空军升空`,
-          titleEn: `✈ AIR SHOCK · ${seatLabelEn(room, b.seat.side)} AIRBORNE`,
-          subtitleZh: `${seatLabel(room, a.seat.side)}防空薄弱，矿线随时亮红灯`,
-          subtitleEn: `${seatLabelEn(room, a.seat.side)} AA thin — economy exposed`,
-        };
-      } else if (superInfo) {
-        nextStory = {
-          arc: 'SUPER_CLOCK',
-          titleZh: `☢ 灭世读秒 · ${seatLabel(room, superInfo.side)}超武剩余 ${superInfo.cdSec}s`,
-          titleEn: `☢ DOOMSDAY CLOCK · ${superInfo.cdSec}s LEFT`,
-          subtitleZh: '倒计时结束前必须抢先推平，否则正面难挡',
-          subtitleEn: 'Break the line before the superweapon fires',
-        };
-      } else if (topAce) {
-        const uNameZh = UNITS[topAce.type]?.name || topAce.type;
-        nextStory = {
-          arc: 'ACE_CARRY',
-          titleZh: `⭐ 焦点王牌 · ${seatLabel(room, topAce.side)}${uNameZh}（${topAce.kills} 杀）`,
-          titleEn: `⭐ STAR ACE · ${String(topAce.type).toUpperCase()} (${topAce.kills} KILLS)`,
-          subtitleZh: '全图最热单兵正在滚雪球，对手能否强行集火终结？',
-          subtitleEn: 'Hottest unit on the map — can they shut it down?',
-          x: Math.round(topAce.x),
-          y: Math.round(topAce.y),
-        };
-      } else if (a.harvesters === 0 || b.harvesters === 0) {
-        const broke = a.harvesters === 0 ? a : b;
-        targetHype = Math.max(targetHype, 44);
-        nextStory = {
-          arc: 'HARVESTER_BLEED',
-          titleZh: `⚠ 断粮危机 · ${seatLabel(room, broke.seat.side)}矿车清零`,
-          titleEn: `⚠ ECO COLLAPSE · ${seatLabelEn(room, broke.seat.side)} OUT OF MINERS`,
-          subtitleZh: '经济命脉已断，只能靠手里最后一波兵拼命',
-          subtitleEn: 'Zero harvesters left — all-in survival mode',
-        };
-      } else if (a.credits >= 6000 || b.credits >= 6000) {
-        const rich = a.credits >= b.credits ? a : b;
-        nextStory = {
-          arc: 'MACRO_GAMBIT',
-          titleZh: `💰 巨款悬念 · ${seatLabel(room, rich.seat.side)}手握 $${rich.credits}`,
-          titleEn: `💰 WAR CHEST · ${seatLabelEn(room, rich.seat.side)} BANKING $${rich.credits}`,
-          subtitleZh: '重金蓄力憋大招，还是运营过头要被一波捅穿？',
-          subtitleEn: 'Saving for a mega push or greedily over-banking?',
-        };
-      } else {
-        nextStory = {
-          arc: 'BRIDGE_WAR',
-          titleZh: '🎯 主线博弈 · 争抢中场油井与渡口主动权',
-          titleEn: '🎯 KEY STORYLINE · BATTLE FOR OIL & CENTER CONTROL',
-          subtitleZh: '双方正在积蓄第一波主力，随时爆发正面大团',
-          subtitleEn: 'Both armies massing for the decisive clash',
-        };
+  const aliveList = [...sideStats.values()];
+  if (aliveList.length >= 2) {
+    // Pairwise check across alive hostile sides (never falsely compares 2v2 teammates or eliminated FFA seats)
+    let airShockPair = null;
+    for (const a of aliveList) {
+      if (a.air < 1) continue;
+      for (const b of aliveList) {
+        if (a.seat.side === b.seat.side || !w.hostile(a.seat.side, b.seat.side)) continue;
+        if (b.aa <= 1) { airShockPair = { attacker: a, victim: b }; break; }
       }
+      if (airShockPair) break;
+    }
+    const broke = aliveList.find(st => st.harvesters === 0) || null;
+    const blackout = aliveList.find(st => st.powerLow && st.blds.length >= 3) || null;
+    let richest = null;
+    for (const st of aliveList) {
+      if (st.credits >= 6000 && (!richest || st.credits > richest.credits)) richest = st;
+    }
+
+    if (isBaseRace) {
+      targetHype = Math.max(targetHype, 88);
+      nextStory = {
+        arc: 'BASE_RACE',
+        titleZh: '🚨 双线换家 · 互拆基地分秒必争',
+        titleEn: '🚨 BASE RACE · MUTUAL BASE SIEGE',
+        subtitleZh: '双方主力全在对方家里拆建筑，谁先打爆基地谁获胜',
+        subtitleEn: 'Both armies demolishing main bases — race to the finish',
+      };
+    } else if (airShockPair) {
+      const { attacker, victim } = airShockPair;
+      targetHype = Math.max(targetHype, 46);
+      nextStory = {
+        arc: 'AIR_SHOCK',
+        titleZh: `✈ 制空悬念 · ${seatLabel(room, attacker.seat.side)}已出空军`,
+        titleEn: `✈ AIR SHOCK · ${seatLabelEn(room, attacker.seat.side)} TAKES THE SKIES`,
+        subtitleZh: `${seatLabel(room, victim.seat.side)}防空薄弱，矿线与前排随时告急`,
+        subtitleEn: `${seatLabelEn(room, victim.seat.side)} AA thin — air raid looming`,
+      };
+      if ((tick - dir.lastAirGapAlertTick) >= 45 * TICK_RATE) {
+        dir.lastAirGapAlertTick = tick;
+        emitDanmakuBurst(room, 'air_gap', { count: 2, style: 'normal' });
+      }
+    } else if (superInfo) {
+      nextStory = {
+        arc: 'SUPER_CLOCK',
+        titleZh: `☢ 灭世读秒 · ${seatLabel(room, superInfo.side)}超武剩余 ${superInfo.cdSec}s`,
+        titleEn: `☢ DOOMSDAY CLOCK · ${superInfo.cdSec}s LEFT`,
+        subtitleZh: '倒计时结束前必须抢先推平，否则正面难挡',
+        subtitleEn: 'Break the line before the superweapon fires',
+      };
+    } else if (topAce) {
+      const uNameZh = UNITS[topAce.type]?.name || topAce.type;
+      nextStory = {
+        arc: 'ACE_CARRY',
+        titleZh: `⭐ 焦点王牌 · ${seatLabel(room, topAce.side)}${uNameZh}（${topAce.kills} 杀）`,
+        titleEn: `⭐ STAR ACE · ${String(topAce.type).toUpperCase()} (${topAce.kills} KILLS)`,
+        subtitleZh: '全图最热单兵正在滚雪球，对手能否强行集火终结？',
+        subtitleEn: 'Hottest unit on the map — can they shut it down?',
+        x: Math.round(topAce.x),
+        y: Math.round(topAce.y),
+      };
+    } else if (broke) {
+      targetHype = Math.max(targetHype, 44);
+      nextStory = {
+        arc: 'HARVESTER_BLEED',
+        titleZh: `⚠ 断粮危机 · ${seatLabel(room, broke.seat.side)}矿车清零`,
+        titleEn: `⚠ ECO COLLAPSE · ${seatLabelEn(room, broke.seat.side)} OUT OF MINERS`,
+        subtitleZh: '经济命脉已断，只能靠手里最后一波兵拼命',
+        subtitleEn: 'Zero harvesters left — all-in survival mode',
+      };
+    } else if (blackout) {
+      targetHype = Math.max(targetHype, 40);
+      nextStory = {
+        arc: 'POWER_BLACKOUT',
+        titleZh: `⚡ 电力危机 · ${seatLabel(room, blackout.seat.side)}防线断电`,
+        titleEn: `⚡ POWER BLACKOUT · ${seatLabelEn(room, blackout.seat.side)} LOW POWER`,
+        subtitleZh: '高能防御塔停摆且产能降速，对手正迎来强攻窗口！',
+        subtitleEn: 'Defenses offline & production slowed — prime attack window!',
+      };
+    } else if (richest) {
+      nextStory = {
+        arc: 'MACRO_GAMBIT',
+        titleZh: `💰 巨款悬念 · ${seatLabel(room, richest.seat.side)}手握 $${richest.credits}`,
+        titleEn: `💰 WAR CHEST · ${seatLabelEn(room, richest.seat.side)} BANKING $${richest.credits}`,
+        subtitleZh: '重金蓄力憋大招，还是运营过头要被一波捅穿？',
+        subtitleEn: 'Saving for a mega push or greedily over-banking?',
+      };
+    } else {
+      nextStory = {
+        arc: 'BRIDGE_WAR',
+        titleZh: '🎯 主线博弈 · 争抢中场油井与渡口主动权',
+        titleEn: '🎯 KEY STORYLINE · BATTLE FOR OIL & CENTER CONTROL',
+        subtitleZh: '双方正在积蓄第一波主力，随时爆发正面大团',
+        subtitleEn: 'Both armies massing for the decisive clash',
+      };
     }
   }
   dir.storyline = nextStory;

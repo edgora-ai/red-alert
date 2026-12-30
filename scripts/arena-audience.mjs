@@ -1,7 +1,7 @@
 // Arena Room Audience Interactivity, Live Polls, Predictions, Viewer Memory Sync & Overtime Coordinator
 // Keeps `scripts/arena-core.mjs` clean while driving deterministic audience events & broadcast showmanship.
 
-import { TICK_RATE, UNITS } from '../src/config.js';
+import { TICK_RATE, UNITS, WEAPONS } from '../src/config.js';
 import { pickPollOptions } from '../src/sim/audienceEvents.js';
 import { normalizeViewerId, formatViewerBadge } from '../src/sim/viewerMemory.js';
 import { computeLiveWinProb, buildBroadcastShowRecap, pickCommanderTaunt, describeSector } from '../src/sim/broadcastCaster.js';
@@ -15,6 +15,10 @@ const POLL_MIN_COOLDOWN_TICKS = 20 * TICK_RATE;
 const PREDICTION_LOCK_TICK = 3 * 60 * TICK_RATE;
 const SUDDEN_DEATH_TICK = 8 * 60 * TICK_RATE;
 const MAX_ROOM_VIEWERS = 500;
+const LLM_ANCHOR_LEASE_MS = 65000;
+const VIEWER_CHEER_CD_MS = 12000;
+const VIEWER_CHAT_LOYALTY_CD_MS = 12000;
+const VIEWER_DROP_CD_MS = 30000;
 
 export function createRoomAudienceState(room) {
   const fanEnergy = {};
@@ -39,11 +43,16 @@ export function createRoomAudienceState(room) {
     liveViewerChat: [], // last 8 real viewer chat messages for on-air Anchor shoutouts
     anchorFeed: [],    // last 12 spoken anchor commentary entries
     activeAnchorLine: null, // currently airing anchor line on Broadcast Desk
-    lastLlmAnchorAt: 0,     // wall ms of last external LLM Anchor call (yields auto-voice for 32s)
+    lastLlmAnchorAt: 0,     // wall ms of last external LLM Anchor call (yields auto-voice for LLM_ANCHOR_LEASE_MS)
     lastAutoAnchorAt: 0,    // wall ms of last built-in auto-voice line
     anchorBusyUntilMs: 0,   // estimated wall ms when queued spoken anchor clips finish airing
+    _voiceChain: Promise.resolve(),
     autoSpeakerToggle: 0,
     seenCombatEvents: new WeakSet(),
+    viewerCheerAt: new Map(),
+    viewerChatLoyaltyAt: new Map(),
+    viewerDropAt: new Map(),
+    bestMvpRecord: null,    // preserves fallen ace MVP record even if killed in final siege
     settled: false,
     showRecap: null,
     seq: 0,
@@ -64,7 +73,7 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
 
   if (source === 'auto') {
     // Yield completely whenever an external LLM Casting Desk is live on air (prevents robotic template interruptions!)
-    if ((nowMs - (aud.lastLlmAnchorAt || 0)) < 75000) return null;
+    if ((nowMs - (aud.lastLlmAnchorAt || 0)) < LLM_ANCHOR_LEASE_MS) return null;
     if (priority < 4 && nowMs < (aud.anchorBusyUntilMs || 0) - 400) return null;
     const minGap = priority >= 3 ? 4200 : 7200;
     if ((nowMs - (aud.lastAutoAnchorAt || 0)) < minGap) return null;
@@ -149,9 +158,11 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
 
   if (!entries.length) return null;
 
+  // Capture prior playback tail BEFORE making our own synchronous reservation (prevents +4.7s double-counting!)
+  const prevTailMs = priority >= 4 ? nowMs : Math.max(nowMs, aud.anchorBusyUntilMs || 0);
   const totalSpeakSec = entries.reduce((sum, e) => sum + (e.estSpeakSec || 2.5), 0) + (entries.length > 1 ? 0.25 : 0);
-  const synthLeadSec = (ttsService && payload.tts !== false) ? 2.6 : 0;
-  aud.anchorBusyUntilMs = Math.max(nowMs, aud.anchorBusyUntilMs || 0) + Math.round((totalSpeakSec + synthLeadSec + 0.8) * 1000);
+  const synthLeadSec = (ttsService && payload.tts !== false) ? 2.4 : 0;
+  aud.anchorBusyUntilMs = prevTailMs + Math.round((totalSpeakSec + synthLeadSec + 0.5) * 1000);
 
   // Crowd reacts with playful danmaku when 老孙/阿岚 drop a jinx/roast or laugh!
   if (source === 'llm' && room.director) {
@@ -178,14 +189,14 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
     });
   };
 
-  // Start synthesizing ALL beats in parallel, but release Beat 0 the MILLISECOND Beat 0 is ready
-  // (never wait for Beat 1 before starting Beat 0, and never flash text before audio is ready!)
+  // Start synthesizing ALL beats in parallel, serialize release per room via `_voiceChain` so Beat 0/1 never interleave across exchanges!
   if (ttsService && payload.tts !== false) {
     const tasks = entries.map(entry => {
       const speechText = payload.lang === 'en' ? (entry._speechEn || entry.textEn || entry.textZh) : (entry._speechZh || entry.textZh || entry.textEn);
       const speechLang = payload.lang === 'en' || (!/[\u4e00-\u9fff]/.test(speechText)) ? 'en' : 'zh';
       return ttsService.synthesize({ text: speechText, speaker: entry.speaker, mood: entry.mood, lang: speechLang, instruct: entry._instruct || null })
         .then(res => {
+          if (res?.dropped) return { ...entry, _dropped: true };
           if (res?.clipId) {
             entry.clipId = res.clipId;
             entry.clipUrl = `/api/arena/tts/${res.clipId}`;
@@ -204,20 +215,23 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
         });
     });
 
-    (async () => {
-      let playbackTailMs = Math.max(Date.now(), aud.anchorBusyUntilMs ? Math.min(aud.anchorBusyUntilMs, Date.now() + 5000) : Date.now());
+    aud._voiceChain = (aud._voiceChain || Promise.resolve()).then(async () => {
+      let playbackTailMs = priority >= 4 ? Date.now() : prevTailMs;
       for (let i = 0; i < tasks.length; i++) {
         const ready = await tasks[i];
-        if (!ready) continue;
+        if (!ready || ready._dropped || room.status === 'deleted') continue;
         const tReady = Date.now();
-        const clipMs = Math.round((Math.max(1.2, ready.estSpeakSec || 2.8) + (i === 0 && tasks.length > 1 ? 0.15 : 0.9)) * 1000);
+        if (priority < 4 && (tReady - ready.createdAt) > 9500) continue;
+        const durSec = Math.max(1.2, ready.estSpeakSec || 2.6);
+        const clipMs = Math.round((durSec + (i === 0 && tasks.length > 1 ? 0.14 : 0.7)) * 1000);
         playbackTailMs = Math.max(tReady, playbackTailMs) + clipMs;
-        aud.anchorBusyUntilMs = Math.max(aud.anchorBusyUntilMs || 0, playbackTailMs);
+        aud.anchorBusyUntilMs = playbackTailMs;
+        ready.expiresAtTick = w.tickCount + Math.round((durSec + 3.2) * TICK_RATE);
         aud.activeAnchorLine = ready;
         if (i === 0) emitThoughtIfLlm();
         onAnchorVoice?.(room, ready);
       }
-    })();
+    }).catch(() => { /* never crash server on async voice error */ });
   } else {
     emitThoughtIfLlm();
     for (const e of entries) {
@@ -236,8 +250,6 @@ export function buildBroadcastBrief(room, viewerStore) {
   if (!aud || !w) return null;
 
   const FLAGSHIPS = new Set(['titan', 'apoc', 'kirov', 'carrier', 'gunship', 'vanguard', 'volkov', 'prism']);
-  const AA_TYPES = new Set(['hunter', 'rocket', 'flak']);
-  const AIR_TYPES = new Set(['kirov', 'carrier', 'aurora', 'gunship', 'ghost', 'reaper']);
   const seats = (room.seatMeta || []).map(s => {
     const units = w.unitsOf(s.side);
     const blds = w.buildingsOf(s.side);
@@ -247,14 +259,15 @@ export function buildBroadcastBrief(room, viewerStore) {
     for (const u of units) {
       if (u.harvester) { harvesters++; continue; }
       unitMix[u.type] = (unitMix[u.type] || 0) + 1;
-      if (AA_TYPES.has(u.type)) aaCount++;
-      if (AIR_TYPES.has(u.type)) airCount++;
+      const uDef = UNITS[u.type];
+      if (uDef?.fly) airCount++;
+      if (uDef?.weapon && WEAPONS[uDef.weapon]?.canAir) aaCount++;
     }
     const bldCounts = {};
     let oilDerricks = 0, samTowers = 0;
     for (const b of blds) {
       bldCounts[b.type] = (bldCounts[b.type] || 0) + 1;
-      if (b.type === 'oil') oilDerricks++;
+      if (b.type === 'derrick') oilDerricks++;
       if (b.type === 'sam') samTowers++;
     }
     const keyUnits = combat
@@ -293,7 +306,7 @@ export function buildBroadcastBrief(room, viewerStore) {
         factory: bldCounts.factory || 0,
         radar: bldCounts.radar || 0,
         npower: bldCounts.npower || 0,
-        super: bldCounts.super || 0,
+        super: superOwned ? 1 : 0,
         oilDerricks,
       },
       power: { supply: pwr.supply || 0, demand: pwr.demand || 0, low: !!pwr.low },
@@ -306,13 +319,21 @@ export function buildBroadcastBrief(room, viewerStore) {
     };
   });
 
-  // Real RTS tactical insights so the Anchor Duo discusses authentic Red Alert strategy instead of hollow filler!
+  // Real RTS tactical insights over alive hostile seats/teams (accurate for 1v1, 2v2 & 4P FFA!)
   const tacticalInsights = [];
-  if (seats.length >= 2) {
-    const [a, b] = seats;
-    if (a.airCount >= 1 && b.aaCount <= 1) tacticalInsights.push(`${a.agentName}已出空军(${a.airCount})，但${b.agentName}几乎零防空(${b.aaCount})`);
-    if (b.airCount >= 1 && a.aaCount <= 1) tacticalInsights.push(`${b.agentName}已出空军(${b.airCount})，但${a.agentName}几乎零防空(${a.aaCount})`);
-    for (const s of seats) {
+  const aliveSeats = seats.filter(s => !w.eliminated?.has(s.side));
+  if (aliveSeats.length >= 2) {
+    let airInsightAdded = false;
+    for (let i = 0; i < aliveSeats.length && !airInsightAdded; i++) {
+      for (let j = 0; j < aliveSeats.length && !airInsightAdded; j++) {
+        if (i === j || !w.hostile(aliveSeats[i].side, aliveSeats[j].side)) continue;
+        if (aliveSeats[i].airCount >= 1 && aliveSeats[j].aaCount <= 1) {
+          tacticalInsights.push(`${aliveSeats[i].agentName}已出空军(${aliveSeats[i].airCount})，但${aliveSeats[j].agentName}几乎零防空(${aliveSeats[j].aaCount})`);
+          airInsightAdded = true;
+        }
+      }
+    }
+    for (const s of aliveSeats) {
       if (s.power.low) tacticalInsights.push(`${s.agentName}断电(${s.power.supply}/${s.power.demand})，防空与产能降速`);
       if (s.credits >= 6000 && s.combatUnits < 14) tacticalInsights.push(`${s.agentName}手里压了$${s.credits}巨款还没花成兵力`);
       if (s.harvesters === 0 && !w.winner) tacticalInsights.push(`${s.agentName}矿车全灭，经济命脉断了`);
@@ -356,6 +377,13 @@ export function buildBroadcastBrief(room, viewerStore) {
       predictionStreak: p.predictionStreak || 0,
       drops: p.totalUnitsSpawned || 0,
       killsByMyUnits: p.totalKillsByMyUnits || 0,
+      topRival: (() => {
+        const entries = Object.values(p.rivals || {});
+        if (!entries.length) return null;
+        entries.sort((x, y) => ((y.kills || 0) + (y.deaths || 0)) - ((x.kills || 0) + (x.deaths || 0)));
+        const r = entries[0];
+        return r ? { name: r.name, kills: r.kills || 0, deaths: r.deaths || 0 } : null;
+      })(),
     }));
 
   const recentAnchorLines = aud.anchorFeed.slice(-6).map(a => ({
@@ -573,6 +601,16 @@ export function tickRoomAudience(room, ctx) {
     aud.seenCombatEvents.add(ev);
     if (ev.kind !== 'kill') continue;
 
+    // Track highest-kill unit (including fallen aces so dead fan MVPs still win Match MVP!)
+    if ((ev.killerKills || 0) > (aud.bestMvpRecord?.kills || 0) && ev.killerType) {
+      aud.bestMvpRecord = {
+        type: ev.killerType,
+        side: ev.killerSide,
+        kills: ev.killerKills,
+        viewerOwner: ev.killerViewerId ? { viewerId: ev.killerViewerId, name: viewerStore.get(ev.killerViewerId)?.name || 'VIP' } : null,
+      };
+    }
+
     const isHostileKill = !!(ev.killerSide && ev.victimSide && w.hostile(ev.killerSide, ev.victimSide));
     if (isHostileKill && (ev.killerViewerId || ev.victimViewerId)) {
       const grudge = viewerStore.recordUnitKill({
@@ -587,6 +625,19 @@ export function tickRoomAudience(room, ctx) {
         const zh = `🔥 粉丝恩怨！@${grudge.killerName} 的${kUnit}击毁了 @${grudge.victimName} 的${vUnit}（交手 ${grudge.headToHead}）！`;
         const en = `🔥 FAN RIVALRY! @${grudge.killerName}'s unit destroyed @${grudge.victimName}'s unit (H2H ${grudge.headToHead})!`;
         pushAudienceFeed(aud, { kind: 'grudge', zh, en, tick: w.tickCount });
+        triggerDirectorHighlight(room, {
+          kind: 'fan_grudge',
+          urgency: 4,
+          hypeBoost: 24,
+          titleZh: `🔥 粉丝恩怨 · @${grudge.killerName} 击毁 @${grudge.victimName}！`,
+          titleEn: `🔥 FAN RIVALRY · @${grudge.killerName} VS @${grudge.victimName}!`,
+          subtitleZh: `${kUnit}击毁${vUnit}（历史交手 ${grudge.headToHead}）`,
+          subtitleEn: `Head-to-head rivalry (${grudge.headToHead})`,
+          side: ev.killerSide,
+          x: ev.x,
+          y: ev.y,
+          stingerKind: 'ace',
+        });
         recordThought?.(room, ev.killerSide || 'player', en, {
           kind: 'event',
           tag: 'FAN RIVALRY',
@@ -653,10 +704,16 @@ export function handleAudienceEvent(room, payload = {}, ctx) {
   if (!aud || !w) throw new Error('Audience subsystem unavailable');
 
   const type = String(payload.type || 'chat').trim();
-  const platform = String(payload.platform || 'local').trim().slice(0, 16) || 'local';
-  const name = String(payload.user || payload.name || 'Viewer').trim().slice(0, 24) || 'Viewer';
+  const platform = String(payload.platform || 'local').trim().replace(/[^a-z0-9_-]/gi, '').slice(0, 16) || 'local';
+  const name = String(payload.user || payload.name || 'Viewer').replace(/[\u0000-\u001f\u007f<>"'&]/g, '').trim().slice(0, 24) || 'Viewer';
   const viewerId = normalizeViewerId(payload.viewerId, name, platform);
   const now = Date.now();
+
+  if (type === 'enter') {
+    const existingEnter = viewerStore.get(viewerId);
+    if (existingEnter) maybeWelcomeReturningVip(room, existingEnter, w.tickCount);
+    return { ok: true, type, returningVip: !!(existingEnter?.followed) };
+  }
 
   if (type === 'openPoll') {
     if (w.winner) return { ok: false, type, error: 'Match already ended' };
@@ -707,8 +764,11 @@ export function handleAudienceEvent(room, payload = {}, ctx) {
   }
 
   if (type === 'pref' || type === 'chat') {
-    const safeText = String(payload.text || '').slice(0, 240);
+    const safeText = String(payload.text || '').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 240);
     const reqSide = payload.side === 'neutral' ? 'neutral' : validSide(room, payload.side);
+    const lastChatLoy = aud.viewerChatLoyaltyAt?.get(viewerId) || 0;
+    const allowLoyalty = (now - lastChatLoy) >= VIEWER_CHAT_LOYALTY_CD_MS;
+    if (allowLoyalty) aud.viewerChatLoyaltyAt?.set(viewerId, now);
     const res = viewerStore.recordPreference({
       viewerId, name, platform,
       text: safeText,
@@ -717,6 +777,7 @@ export function handleAudienceEvent(room, payload = {}, ctx) {
       style: payload.style || null,
       customTag: payload.customTag ?? null,
       followed: !!payload.followed,
+      awardPoints: allowLoyalty,
       now,
     });
     trackActiveViewer(aud, viewerId);
@@ -725,8 +786,11 @@ export function handleAudienceEvent(room, payload = {}, ctx) {
       const zh = `💖 已记住 @${res.profile.name} 的喜好：${badgeZh}`;
       const en = `💖 Saved @${res.profile.name}'s taste: ${formatViewerBadge(res.profile, true)}`;
       pushAudienceFeed(aud, { kind: 'pref', viewerId, name: res.profile.name, zh, en, tick: w.tickCount });
-    } else if (safeText) {
-      pushAudienceFeed(aud, { kind: 'chat', viewerId, name: res.profile.name, zh: `@${res.profile.name}: ${safeText.slice(0, 48)}`, en: `@${res.profile.name}: ${safeText.slice(0, 48)}`, tick: w.tickCount });
+    }
+    if (safeText) {
+      if (!res.changed.length) {
+        pushAudienceFeed(aud, { kind: 'chat', viewerId, name: res.profile.name, zh: `@${res.profile.name}: ${safeText.slice(0, 48)}`, en: `@${res.profile.name}: ${safeText.slice(0, 48)}`, tick: w.tickCount });
+      }
       pushDanmakuBullet(room, { textZh: safeText.slice(0, 42), textEn: safeText.slice(0, 48), style: 'vip', user: res.profile.name });
       aud.liveViewerChat ??= [];
       aud.liveViewerChat.push({
@@ -774,6 +838,14 @@ export function handleAudienceEvent(room, payload = {}, ctx) {
     const zh = `🎯 @${res.profile.name} 押宝「${sideLabelZh}」获胜！`;
     const en = `🎯 @${res.profile.name} predicts ${seat?.agentName || side} victory!`;
     pushAudienceFeed(aud, { kind: 'predict', viewerId, name: res.profile.name, side, zh, en, tick: w.tickCount });
+    if ((res.profile.predictionStreak || 0) >= 2) {
+      pushDanmakuBullet(room, {
+        textZh: `🎯 ${res.profile.predictionStreak}连红预言家押「${sideLabelZh}」！`,
+        textEn: `🎯 ${res.profile.predictionStreak}W streak prophet bets ${side === 'enemy' ? 'Red' : 'Blue'}!`,
+        style: 'vip',
+        user: res.profile.name,
+      });
+    }
     persistSchedule?.();
     return { ok: true, type, side, profile: res.profile, predictionTally: computePredictionTally(aud, room) };
   }
@@ -794,6 +866,10 @@ export function handleAudienceEvent(room, payload = {}, ctx) {
     if (payload.side != null && payload.side !== '' && !validSide(room, payload.side)) {
       return { ok: false, type, error: 'Invalid side' };
     }
+    const lastDropAt = aud.viewerDropAt?.get(viewerId) || 0;
+    if (!payload.bypassViewerCooldown && (now - lastDropAt) < VIEWER_DROP_CD_MS) {
+      return { ok: false, type, error: 'Per-viewer drop cooldown active' };
+    }
     const p0 = viewerStore.ensure({ viewerId, name, platform, now });
     const reqSide = validSide(room, payload.side);
     const resolved = viewerStore.resolvePreferredDrop(viewerId, {
@@ -802,12 +878,14 @@ export function handleAudienceEvent(room, payload = {}, ctx) {
       factionBySide: factionBySideMap(room),
       fallbackSide: room.seatMeta[0]?.side || 'player',
     });
+    const giftValue = Math.min(500, Math.max(0, Number(payload.giftValue) || 1));
     // Security: NEVER forward untrusted payload.force into sim command!
     const ok = submitRawCommand(room.id, resolved.side, {
       type: 'audienceDrop',
       viewerId,
       viewerName: p0.name,
       unitType: resolved.unitType,
+      giftValue,
       callsignZh: resolved.callsignZh,
       callsignEn: resolved.callsignEn,
       badgeZh: resolved.badgeZh,
@@ -818,11 +896,12 @@ export function handleAudienceEvent(room, payload = {}, ctx) {
     if (!ok) {
       return { ok: false, type, error: 'Audience drop on cooldown or unit cap reached for this side' };
     }
+    aud.viewerDropAt?.set(viewerId, now);
     const rec = viewerStore.recordUnitDrop({
       viewerId, name: p0.name, platform,
       side: resolved.side,
       unitType: resolved.unitType,
-      giftValue: Math.min(500, Math.max(0, Number(payload.giftValue) || 1)),
+      giftValue,
       now,
     });
     trackActiveViewer(aud, viewerId);
@@ -861,17 +940,39 @@ export function handleAudienceEvent(room, payload = {}, ctx) {
     if (payload.side != null && payload.side !== '' && !validSide(room, payload.side)) {
       return { ok: false, type, error: 'Invalid side' };
     }
+    const lastCheerAt = aud.viewerCheerAt?.get(viewerId) || 0;
+    if ((now - lastCheerAt) < VIEWER_CHEER_CD_MS) {
+      return { ok: false, type, rateLimited: true, error: 'Cheer cooldown active (12s per viewer)' };
+    }
+    aud.viewerCheerAt?.set(viewerId, now);
     const p0 = viewerStore.ensure({ viewerId, name, platform, now });
     const reqSide = validSide(room, payload.side);
     const prefSide = (p0.favoriteFaction === 'player' || p0.favoriteFaction === 'enemy') ? validSide(room, p0.favoriteFaction) : null;
     const side = reqSide || prefSide || room.seatMeta[0]?.side || 'player';
-    const gain = (p0.loyaltyLevel || 1) >= 3 ? 35 : 22;
+    const gain = (p0.loyaltyLevel || 1) >= 3 ? 20 : 14;
     aud.fanEnergy[side] = Math.min(100, (aud.fanEnergy[side] || 0) + gain);
     viewerStore.recordPreference({ viewerId, name, platform, side: room.seatBySide.get(side)?.faction || side, now });
     trackActiveViewer(aud, viewerId);
+    const cheerText = String(payload.text || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 48);
+    if (cheerText) {
+      pushDanmakuBullet(room, { textZh: cheerText, textEn: cheerText, style: 'vip', user: p0.name });
+      aud.liveViewerChat ??= [];
+      aud.liveViewerChat.push({
+        seq: aud.seq,
+        user: p0.name,
+        platform,
+        text: cheerText,
+        badgeZh: formatViewerBadge(p0, false),
+        favoriteUnit: p0.favoriteUnit ? (UNITS[p0.favoriteUnit]?.name || p0.favoriteUnit) : null,
+        tick: w.tickCount,
+      });
+      if (aud.liveViewerChat.length > 8) aud.liveViewerChat.shift();
+    }
     let triggered = false;
     if (aud.fanEnergy[side] >= 100) {
-      const supportKind = payload.supportKind === 'shield' ? 'shield' : 'credits';
+      // Anti-grief: free cheers only grant Iron Shield automatically if the cheered side is trailing (winProb <= 38%)
+      const sideWp = aud.winProb?.sides?.[side] ?? 50;
+      const supportKind = (payload.supportKind === 'shield' && sideWp <= 38) ? 'shield' : 'credits';
       triggered = submitRawCommand(room.id, side, { type: 'audienceSupport', kind: supportKind });
       if (triggered) {
         aud.fanEnergy[side] = 0;
@@ -957,6 +1058,9 @@ export function settleRoomAudienceOnMatchEnd(room, ctx) {
   let mvpUnit = null;
   for (const e of w.entities.values()) {
     if (!e.dead && e.kind === 'unit' && (e.kills || 0) > (mvpUnit?.kills || 0)) mvpUnit = e;
+  }
+  if (aud.bestMvpRecord && aud.bestMvpRecord.kills > (mvpUnit?.kills || 0)) {
+    mvpUnit = aud.bestMvpRecord;
   }
   const mvpViewerId = mvpUnit?.viewerOwner?.viewerId || null;
   viewerStore.recordMatchEnded({
@@ -1064,7 +1168,7 @@ export function serializeAudienceState(room, viewerStore) {
     vipToast: aud.vipToast,
     activeAnchorLine: aud.activeAnchorLine,
     anchorFeed: aud.anchorFeed.slice(-6),
-    llmAnchorConnected: (Date.now() - (aud.lastLlmAnchorAt || 0)) < 68000,
+    llmAnchorConnected: (Date.now() - (aud.lastLlmAnchorAt || 0)) < LLM_ANCHOR_LEASE_MS,
     recentFeed: aud.recentFeed.slice(-8),
     showRecap: aud.showRecap,
     director: serializeDirectorState(room),

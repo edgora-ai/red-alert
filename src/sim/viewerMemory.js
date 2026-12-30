@@ -58,14 +58,25 @@ const CROSS_FACTION_EQUIV = {
   kirov: 'carrier',
 };
 
+function sanitizeLabel(raw, maxLen = 24, fallback = 'Viewer') {
+  const clean = String(raw || '').replace(/[\u0000-\u001f\u007f<>"'&]/g, '').trim().slice(0, maxLen);
+  return clean || fallback;
+}
+
 export function normalizeViewerId(rawId, name = 'Viewer', platform = 'local') {
   const plat = String(platform || 'local').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 16) || 'local';
   const cleanId = String(rawId || '').trim();
-  if (cleanId) {
-    const prefixed = cleanId.includes(':') ? cleanId : `${plat}:${cleanId}`;
-    return prefixed.slice(0, 64);
+  // Reject Bilibili privacy-masked uid "0" so distinct anonymous viewers never collide
+  if (cleanId && cleanId !== '0') {
+    const expectedPrefix = `${plat}:`;
+    if (cleanId.startsWith(expectedPrefix) && cleanId.length > expectedPrefix.length) {
+      return `${plat}:${cleanId.slice(expectedPrefix.length).replace(/:/g, '_')}`.slice(0, 64);
+    }
+    // Always enforce verified platform prefix (blocks cross-platform takeover like web sending "bili:10086")
+    const stripped = cleanId.replace(/:/g, '_');
+    return `${plat}:${stripped}`.slice(0, 64);
   }
-  const cleanName = String(name || 'Viewer').trim().toLowerCase().replace(/\s+/g, '_').slice(0, 40) || 'viewer';
+  const cleanName = sanitizeLabel(name, 40, 'viewer').toLowerCase().replace(/[:\s]+/g, '_') || 'viewer';
   return `${plat}:${cleanName}`;
 }
 
@@ -119,15 +130,15 @@ export function parseDanmakuPreferences(text = '') {
   }
 
   const tagMatch = raw.match(/(?:#称号|#tag)\s*[:：]?\s*([^\r\n#@]{2,14})/i);
-  if (tagMatch) out.customTag = tagMatch[1].trim();
+  if (tagMatch) out.customTag = sanitizeLabel(tagMatch[1], 14, '');
   return out;
 }
 
 function createEmptyProfile(viewerId, name = 'Viewer', platform = 'local', now = 0) {
   return {
     viewerId,
-    name: String(name || 'Viewer').trim().slice(0, 24) || 'Viewer',
-    platform: String(platform || 'local').trim().slice(0, 16) || 'local',
+    name: sanitizeLabel(name, 24, 'Viewer'),
+    platform: String(platform || 'local').trim().replace(/[^a-z0-9_-]/gi, '').slice(0, 16) || 'local',
     followed: false,
     followedAt: 0,
     firstSeenAt: now,
@@ -255,14 +266,25 @@ export function createViewerMemoryStore(initial = null) {
 
   function ensure({ viewerId, name = 'Viewer', platform = 'local', now = 0 } = {}) {
     const id = normalizeViewerId(viewerId, name, platform);
+    const cleanName = sanitizeLabel(name, 24, '');
     let p = profiles.get(id);
+    // Seamlessly migrate legacy name-keyed profile (e.g. `bili:阿伟`) when verified numeric UID (`bili:10086`) arrives
+    if (!p && viewerId && cleanName) {
+      const legacyId = normalizeViewerId(null, cleanName, platform);
+      if (legacyId !== id && profiles.has(legacyId)) {
+        p = profiles.get(legacyId);
+        profiles.delete(legacyId);
+        p.viewerId = id;
+        profiles.set(id, p);
+      }
+    }
     if (!p) {
       evictIfOverCap();
-      p = createEmptyProfile(id, name, platform, now);
+      p = createEmptyProfile(id, cleanName || 'Viewer', platform, now);
       profiles.set(id, p);
     } else {
-      if (name && String(name).trim()) p.name = String(name).trim().slice(0, 24);
-      if (platform) p.platform = String(platform).trim().slice(0, 16);
+      if (cleanName) p.name = cleanName;
+      if (platform) p.platform = String(platform).trim().replace(/[^a-z0-9_-]/gi, '').slice(0, 16) || p.platform;
       p.lastSeenAt = now;
     }
     return p;
@@ -286,7 +308,7 @@ export function createViewerMemoryStore(initial = null) {
     return { profile: { ...p }, isReturningFollower: wasFollowed, greetingZh, greetingEn };
   }
 
-  function recordPreference({ viewerId, name, platform = 'local', text = '', side = null, unit = null, style = null, customTag = null, followed = false, now = 0 } = {}) {
+  function recordPreference({ viewerId, name, platform = 'local', text = '', side = null, unit = null, style = null, customTag = null, followed = false, awardPoints = true, now = 0 } = {}) {
     const p = ensure({ viewerId, name, platform, now });
     if (followed && !p.followed) {
       p.followed = true;
@@ -294,12 +316,12 @@ export function createViewerMemoryStore(initial = null) {
       p.loyaltyPoints += 25;
     }
     p.totalChats += 1;
-    p.loyaltyPoints += 2;
+    if (awardPoints) p.loyaltyPoints += 2;
     const parsed = parseDanmakuPreferences(text);
     const effSide = side || parsed.side || null;
     const effUnit = resolveUnitAlias(unit) || parsed.unit || null;
     const effStyle = style || parsed.style || null;
-    const effTag = (customTag != null ? String(customTag).trim().slice(0, 14) : '') || parsed.customTag || '';
+    const effTag = sanitizeLabel(customTag != null ? customTag : '', 14, '') || parsed.customTag || '';
 
     const changed = [];
     if (effSide && ['player', 'enemy', 'neutral'].includes(effSide)) {

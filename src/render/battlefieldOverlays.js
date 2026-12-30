@@ -672,14 +672,20 @@ export function syncCratesAndZones(renderer) {
   syncBroadcastSpotlightBeacon(renderer, w);
 }
 
+function finiteCoord(v) {
+  return v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+}
+
 // 3D Live Broadcast Director Spotlight Beacon (tracks focal Ace unit OR clash hotspot with pulsing ring + soft sky beam)
 export function setBroadcastSpotlight(renderer, spec) {
   if (!renderer) return;
-  renderer._broadcastSpotlight = spec && (Number.isFinite(Number(spec.x)) || spec.unitId != null)
+  const hasXY = !!(spec && finiteCoord(spec.x) && finiteCoord(spec.y));
+  const hasUnit = !!(spec && spec.unitId !== null && spec.unitId !== undefined);
+  renderer._broadcastSpotlight = (hasXY || hasUnit)
     ? {
-        x: Number.isFinite(Number(spec.x)) ? Number(spec.x) : null,
-        y: Number.isFinite(Number(spec.y)) ? Number(spec.y) : null,
-        unitId: spec.unitId ?? null,
+        x: hasXY ? Number(spec.x) : null,
+        y: hasXY ? Number(spec.y) : null,
+        unitId: hasUnit ? spec.unitId : null,
         kind: spec.kind || 'highlight',
         phase: spec.phase || 'CLASH',
         side: spec.side || null,
@@ -694,17 +700,31 @@ export function syncBroadcastSpotlightBeacon(renderer, w) {
     if (renderer._spotlightRig) renderer._spotlightRig.g.visible = false;
     return;
   }
-  let tx = Number(sp.x), ty = Number(sp.y);
+  let tx = null, ty = null;
   let radius = 3.2;
-  if (sp.unitId != null && w.entities?.get) {
+  if (sp.unitId !== null && sp.unitId !== undefined && w.entities?.get) {
     const u = w.entities.get(sp.unitId);
-    if (u && !u.dead) {
-      tx = u.x;
-      ty = u.y;
-      radius = Math.max(1.45, (u.r || 0.7) * 2.35);
+    if (!u || u.dead) {
+      // Tracked ace died or despawned — hide immediately instead of snapping to (0,0)
+      if (renderer._spotlightRig) renderer._spotlightRig.g.visible = false;
+      return;
     }
+    tx = u.x;
+    ty = u.y;
+    radius = Math.max(1.45, (u.r || 0.7) * 2.35);
+  } else if (finiteCoord(sp.x) && finiteCoord(sp.y)) {
+    tx = Number(sp.x);
+    ty = Number(sp.y);
   }
   if (!Number.isFinite(tx) || !Number.isFinite(ty)) {
+    if (renderer._spotlightRig) renderer._spotlightRig.g.visible = false;
+    return;
+  }
+  // Respect [V] single-side Fog-of-War POV so broadcast beacon never reveals hidden enemy positions
+  const obsVis = !!(w.spectating || w.replaying);
+  const fullVis = hasFullVision(w);
+  const povSide = obsVis && w.observerVision && w.sides?.[w.observerVision] ? w.observerVision : w.localSide;
+  if (!fullVis && povSide && typeof w.fogAt === 'function' && w.fogAt(povSide, Math.floor(tx), Math.floor(ty)) < 1) {
     if (renderer._spotlightRig) renderer._spotlightRig.g.visible = false;
     return;
   }
@@ -713,7 +733,7 @@ export function syncBroadcastSpotlightBeacon(renderer, w) {
     const g = new THREE.Group();
     const outerRing = new THREE.Mesh(
       new THREE.RingGeometry(0.86, 1.0, 40),
-      new THREE.MeshBasicMaterial({ color: 0xffd85e, side: THREE.DoubleSide, transparent: true, opacity: 0.78, depthWrite: false, blending: THREE.AdditiveBlending }),
+      new THREE.MeshBasicMaterial({ color: 0xffd85e, side: THREE.DoubleSide, transparent: true, opacity: 0.78, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }),
     );
     outerRing.rotation.x = -Math.PI / 2;
     outerRing.position.y = 0.09;
@@ -721,10 +741,10 @@ export function syncBroadcastSpotlightBeacon(renderer, w) {
 
     const innerRing = new THREE.Mesh(
       new THREE.RingGeometry(0.56, 0.66, 32),
-      new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }),
     );
     innerRing.rotation.x = -Math.PI / 2;
-    innerRing.position.y = 0.10;
+    innerRing.position.y = 0.14;
     innerRing.renderOrder = 7;
 
     const beamTex = renderer._getCrateBeamTex?.();
@@ -732,7 +752,7 @@ export function syncBroadcastSpotlightBeacon(renderer, w) {
       new THREE.CylinderGeometry(0.32, 0.62, 6.4, 16, 1, true),
       new THREE.MeshBasicMaterial({
         ...(beamTex ? { map: beamTex } : {}),
-        color: 0xffd85e, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending,
+        color: 0xffd85e, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
       }),
     );
     beam.position.y = 3.2;
@@ -744,7 +764,7 @@ export function syncBroadcastSpotlightBeacon(renderer, w) {
     renderer._spotlightRig = rig;
   }
 
-  const gy = renderer.terrainField ? Math.max(0, renderer.terrainField.heightAt(tx, ty)) : 0;
+  const gy = renderer.terrainField ? Math.max(-0.22, renderer.terrainField.heightAt(tx, ty)) : 0;
   const t = renderer.animTime || 0;
   const isClimax = sp.phase === 'CLIMAX' || sp.kind === 'base_siege' || sp.kind === 'super_fired' || sp.kind === 'hero_down';
   const isAce = sp.kind === 'ace_spree' || sp.kind === 'objective_claimed' || sp.kind === 'objective_spawn';

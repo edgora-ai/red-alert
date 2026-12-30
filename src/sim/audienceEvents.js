@@ -70,6 +70,13 @@ export const AUDIENCE_MUTATOR_MAP = Object.fromEntries(AUDIENCE_MUTATORS.map(m =
 const DROP_COOLDOWN_TICKS = 10 * TICK_RATE;
 const MAX_VIEWER_UNITS_PER_SIDE = 8;
 const SUPPORT_COOLDOWN_TICKS = 22 * TICK_RATE;
+const T3_FLAGSHIP_DROPS = new Set(['carrier', 'gunship', 'titan', 'apoc', 'kirov']);
+const FLAGSHIP_UNLOCK_TICK = 180 * TICK_RATE; // 03:00
+
+function cleanDropLabel(raw, maxLen = 40, fallback = '') {
+  const s = String(raw || '').replace(/[\u0000-\u001f\u007f<>"'&]/g, '').trim().slice(0, maxLen);
+  return s || fallback;
+}
 
 export function pickPollOptions(world, roomPulse = null, pollIndex = 0) {
   const chaosRatio = Number.isFinite(roomPulse?.chaosRatio) ? roomPulse.chaosRatio : 50;
@@ -140,22 +147,30 @@ export function cmdAudienceDrop(world, side, cmd = {}) {
   if (!cmd.force && liveOwned >= MAX_VIEWER_UNITS_PER_SIDE) return false;
 
   const faction = world.sides[side].faction || (side === 'enemy' ? 'enemy' : 'player');
-  const unitType = adaptUnitForFaction(cmd.unitType, faction);
+  let unitType = adaptUnitForFaction(cmd.unitType, faction);
+  // Deterministic T3 flagship anti-grief gate: block turn-1 $5,400 Sky Carrier/Kirov drops from free chat or < 03:00
+  if (!cmd.force && T3_FLAGSHIP_DROPS.has(unitType)) {
+    const giftVal = cmd.giftValue == null ? 30 : Number(cmd.giftValue) || 0;
+    const liveFlagships = world.unitsOf(side).filter(x => x.viewerOwner && !x.dead && T3_FLAGSHIP_DROPS.has(x.type)).length;
+    if (world.tickCount < FLAGSHIP_UNLOCK_TICK || giftVal < 25 || liveFlagships >= 1) {
+      unitType = faction === 'enemy' ? 'tyrant' : 'prism';
+    }
+  }
   const spot = findSafeDropSpot(world, side, unitType);
   const u = world.addUnit(side, unitType, spot.x, spot.y);
   if (!u) return false;
 
   state.lastDropTick[side] = world.tickCount;
-  const viewerName = String(cmd.viewerName || 'Viewer').trim().slice(0, 20) || 'Viewer';
+  const viewerName = cleanDropLabel(cmd.viewerName, 20, 'Viewer');
   const viewerId = String(cmd.viewerId || `local:${viewerName}`).slice(0, 64);
   const loyaltyLevel = Math.max(1, Math.min(5, Number(cmd.loyaltyLevel) || 1));
   const uZh = UNITS[unitType]?.name || unitType;
   u.viewerOwner = { viewerId, name: viewerName, loyaltyLevel };
   u.customPersona = {
-    zh: cmd.callsignZh || `@${viewerName} · ${uZh}`,
-    en: cmd.callsignEn || `@${viewerName} · ${unitType.toUpperCase()}`,
-    bioZh: cmd.badgeZh || `直播间关注者冠名空投 (Lv${loyaltyLevel})`,
-    bioEn: cmd.badgeEn || `Audience-sponsored drop (Lv${loyaltyLevel})`,
+    zh: cleanDropLabel(cmd.callsignZh, 36, `@${viewerName} · ${uZh}`),
+    en: cleanDropLabel(cmd.callsignEn, 40, `@${viewerName} · ${unitType.toUpperCase()}`),
+    bioZh: cleanDropLabel(cmd.badgeZh, 48, `直播间关注者冠名空投 (Lv${loyaltyLevel})`),
+    bioEn: cleanDropLabel(cmd.badgeEn, 56, `Audience-sponsored drop (Lv${loyaltyLevel})`),
     portrait: 'armor',
   };
   u.dropPod = 18;
@@ -340,10 +355,11 @@ export function cmdSuddenDeath(world) {
   world.noFog = true;
   world.fogVersion++;
   world.superCdMul = Math.min(world.superCdMul || 1, 0.5);
+  world.prodSpeedMul = Math.max(world.prodSpeedMul || 1, 1.55);
   for (const s of world.sideIds) {
     if (world.eliminated?.has(s)) continue;
     if (world.upgrades?.[s]) {
-      world.upgrades[s].mine = +((world.upgrades[s].mine || 1) * 1.65).toFixed(3);
+      world.upgrades[s].mine = +((world.upgrades[s].mine || 1) * 1.25).toFixed(3);
     }
     world.credits[s] = (world.credits[s] || 0) + 1200;
     if ((world.superCd?.[s] || 0) > 15 * TICK_RATE) {

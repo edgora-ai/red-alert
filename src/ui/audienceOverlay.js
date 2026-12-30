@@ -13,7 +13,12 @@ const PRESET_VIEWERS = [
   { user: '小橘猫', userEn: 'Mochi', platform: 'douyin', tagZh: '混沌乐子人', tagEn: 'Chaos Fan', textZh: '#最爱 泰坦 #整活', textEn: '#fav titan #chaos' },
 ];
 
-export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBridgeIngest, onAnchorSpeak, onFetchViewers, onConsoleToggle, onRematch } = {}) {
+function clampNum(v, lo = 0, hi = 1e9) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.round(n))) : lo;
+}
+
+export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBridgeIngest, onAnchorSpeak, onFetchViewers, onConsoleToggle, onRematch, onCancelAutoNext } = {}) {
   const winBarEl = typeof document !== 'undefined' ? document.getElementById('broadcastWinBar') : null;
   const vipEl = typeof document !== 'undefined' ? document.getElementById('audienceVipToast') : null;
   const pollEl = typeof document !== 'undefined' ? document.getElementById('audiencePollCard') : null;
@@ -32,6 +37,8 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
   let customPlatform = 'bili';
   let customText = '';
   let statusMsg = '';
+  let autoNextRemainSec = 0;
+  let recapDismissed = false;
   const sigs = { winBar: '', vip: '', poll: '', taunt: '', recap: '' };
 
   function defaultPresetUser(en) {
@@ -99,14 +106,16 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
     const rCol = PAINTS[rSeat?.color]?.color || '#ff5545';
     const lName = lSeat?.agentName || wp.leftSide;
     const rName = rSeat?.agentName || wp.rightSide;
-    const lTapeHtml = lTape ? ` <span class="bwb-tape">${fmtCash(lTape.credits)}·⚔${lTape.combatUnits}</span>` : '';
-    const rTapeHtml = rTape ? `<span class="bwb-tape">⚔${rTape.combatUnits}·${fmtCash(rTape.credits)}</span> ` : '';
+    const lPct = clampNum(wp.leftPct, 0, 100);
+    const rPct = clampNum(wp.rightPct, 0, 100);
+    const lTapeHtml = lTape ? ` <span class="bwb-tape">${fmtCash(clampNum(lTape.credits))}·⚔${clampNum(lTape.combatUnits)}</span>` : '';
+    const rTapeHtml = rTape ? `<span class="bwb-tape">⚔${clampNum(rTape.combatUnits)}·${fmtCash(clampNum(rTape.credits))}</span> ` : '';
     const pred = aud.predictions;
-    const predHtml = pred && pred.total > 0
-      ? `<span class="bwb-chip">🎯 ${en ? `Bets ${pred.playerPct}%/${pred.enemyPct}% (${pred.total})` : `押宝 ${pred.playerPct}%:${pred.enemyPct}% (${pred.total}人)`}</span>`
+    const predHtml = pred && clampNum(pred.total) > 0
+      ? `<span class="bwb-chip">🎯 ${en ? `Bets ${clampNum(pred.playerPct, 0, 100)}%/${clampNum(pred.enemyPct, 0, 100)}% (${clampNum(pred.total)})` : `押宝 ${clampNum(pred.playerPct, 0, 100)}%:${clampNum(pred.enemyPct, 0, 100)}% (${clampNum(pred.total)}人)`}</span>`
       : '';
-    const feL = aud.fanEnergy?.[wp.leftSide] || 0;
-    const feR = aud.fanEnergy?.[wp.rightSide] || 0;
+    const feL = clampNum(aud.fanEnergy?.[wp.leftSide], 0, 100);
+    const feR = clampNum(aud.fanEnergy?.[wp.rightSide], 0, 100);
     const fanHtml = (feL > 0 || feR > 0)
       ? `<span class="bwb-chip">⚡ ${en ? `Cheer ${feL}/${feR}` : `应援 ${feL}%/${feR}%`}</span>`
       : '';
@@ -117,18 +126,18 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
       ? `<span class="bwb-chip is-comeback">${en ? '🔥 COMEBACK!' : '🔥 惊天翻盘'}</span>`
       : '';
     const pulse = aud.roomPulse;
-    const pulseHtml = pulse && pulse.totalKnown > 0
-      ? `<span class="bwb-chip is-muted">${en ? `Fans ${pulse.followers} · Chaos ${pulse.chaosRatio}%` : `关注 ${pulse.followers} · 整活 ${pulse.chaosRatio}%`}</span>`
+    const pulseHtml = pulse && clampNum(pulse.totalKnown) > 0
+      ? `<span class="bwb-chip is-muted">${en ? `Fans ${clampNum(pulse.followers)} · Chaos ${clampNum(pulse.chaosRatio, 0, 100)}%` : `关注 ${clampNum(pulse.followers)} · 整活 ${clampNum(pulse.chaosRatio, 0, 100)}%`}</span>`
       : '';
 
     winBarEl.hidden = false;
     winBarEl.classList.toggle('is-comeback', !!cbOn);
     winBarEl.innerHTML = `<div class="bwb-head">`
-      + `<span class="bwb-side" style="color:${lCol}">${esc(lName)} <b>${wp.leftPct}%</b>${lTapeHtml}</span>`
+      + `<span class="bwb-side" style="color:${lCol}">${esc(lName)} <b>${lPct}%</b>${lTapeHtml}</span>`
       + `<span class="bwb-mid">${cbHtml || sdHtml || `<span class="bwb-label">${en ? 'LIVE WIN PROB' : '实时胜率'}</span>`}${predHtml}${fanHtml}${pulseHtml}</span>`
-      + `<span class="bwb-side" style="color:${rCol}">${rTapeHtml}<b>${wp.rightPct}%</b> ${esc(rName)}</span>`
+      + `<span class="bwb-side" style="color:${rCol}">${rTapeHtml}<b>${rPct}%</b> ${esc(rName)}</span>`
       + `</div>`
-      + `<div class="bwb-track"><i style="width:${wp.leftPct}%;background:${lCol}"></i><i style="width:${wp.rightPct}%;background:${rCol}"></i></div>`;
+      + `<div class="bwb-track"><i style="width:${lPct}%;background:${lCol}"></i><i style="width:${rPct}%;background:${rCol}"></i></div>`;
   }
 
   function renderVipToast(aud) {
@@ -174,19 +183,22 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
     // Update existing buttons in-place when same poll ID & language to avoid detaching buttons during human clicks!
     const existingId = pollEl.dataset.pollId;
     const langTag = en ? 'en' : 'zh';
-    if (existingId === poll.id && pollEl.dataset.pollLang === langTag && pollEl.querySelectorAll('button[data-vote-key]').length === poll.options.length) {
+    const existingBtns = [...pollEl.querySelectorAll('button[data-vote-key]')];
+    if (existingId === poll.id && pollEl.dataset.pollLang === langTag && existingBtns.length === poll.options.length) {
       const timerEl = pollEl.querySelector('.apc-timer');
-      if (timerEl) timerEl.textContent = `${poll.remainSec}s`;
+      if (timerEl) timerEl.textContent = `${clampNum(poll.remainSec, 0, 999)}s`;
       const footEl = pollEl.querySelector('.apc-foot');
       if (footEl) footEl.textContent = tasteLine;
       for (const o of poll.options) {
-        const btn = pollEl.querySelector(`button[data-vote-key="${o.key}"]`);
+        const keyStr = String(o.key ?? '');
+        const btn = existingBtns.find(b => b.dataset.voteKey === keyStr);
         if (!btn) continue;
-        const pct = poll.totalVotes > 0 ? Math.round(((o.votes || 0) / total) * 100) : 0;
+        const votes = clampNum(o.votes);
+        const pct = poll.totalVotes > 0 ? clampNum((votes / total) * 100, 0, 100) : 0;
         const fill = btn.querySelector('.apc-fill');
         const pctEl = btn.querySelector('.apc-pct');
         if (fill) fill.style.width = `${pct}%`;
-        if (pctEl) pctEl.textContent = `${o.votes || 0} (${pct}%)`;
+        if (pctEl) pctEl.textContent = `${votes} (${pct}%)`;
       }
       return;
     }
@@ -195,15 +207,16 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
     pollEl.dataset.pollLang = langTag;
     pollEl.innerHTML = `<div class="apc-head">`
       + `<b>🗳 ${en ? 'AUDIENCE TWIST VOTE' : '弹幕战区突变投票'}</b>`
-      + `<span class="apc-timer">${poll.remainSec}s</span>`
+      + `<span class="apc-timer">${clampNum(poll.remainSec, 0, 999)}s</span>`
       + `</div>`
       + `<div class="apc-opts">${poll.options.map(o => {
-        const pct = poll.totalVotes > 0 ? Math.round(((o.votes || 0) / total) * 100) : 0;
+        const votes = clampNum(o.votes);
+        const pct = poll.totalVotes > 0 ? clampNum((votes / total) * 100, 0, 100) : 0;
         return `<button type="button" class="apc-opt" data-vote-key="${esc(o.key)}">`
           + `<i class="apc-fill" style="width:${pct}%"></i>`
           + `<kbd>${esc(o.key)}</kbd>`
           + `<span class="apc-label">${esc(o.icon)} ${esc(en ? o.en : o.zh)}</span>`
-          + `<em class="apc-pct">${o.votes || 0} (${pct}%)</em>`
+          + `<em class="apc-pct">${votes} (${pct}%)</em>`
           + `</button>`;
       }).join('')}</div>`
       + `<div class="apc-foot">${esc(tasteLine)}</div>`;
@@ -247,7 +260,7 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
   function renderShowRecap(aud) {
     if (!recapEl) return;
     const r = aud?.showRecap;
-    const show = !!(active && r);
+    const show = !!(active && r && !recapDismissed);
     if (typeof document !== 'undefined') {
       document.body?.classList?.toggle('has-show-recap', show);
     }
@@ -256,21 +269,26 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
       return;
     }
     const en = isEn();
-    const sig = `${en}|${r.winnerSide}|${r.durationSec}|${r.mvp?.kills || 0}|${r.predictionWinnerCount || 0}|${r.topFollowers?.length || 0}`;
+    const sig = `${en}|${r.winnerSide}|${r.durationSec}|${r.mvp?.kills || 0}|${r.predictionWinnerCount || 0}|${r.topFollowers?.length || 0}|${autoNextRemainSec}`;
     if (sig === sigs.recap) return;
     sigs.recap = sig;
 
     const winSafe = esc(r.winnerName || r.winnerSide || '');
     const mvpHtml = r.mvp
-      ? `<div class="asr-row"><span class="asr-k">🏆 ${en ? 'MATCH MVP' : '本场 MVP'}</span><b>${esc(en ? r.mvp.nameEn : r.mvp.nameZh)} · ${r.mvp.kills}${en ? ' kills' : ' 杀'}${r.mvp.viewerName ? ` (💖 @${esc(r.mvp.viewerName)})` : ''}</b></div>`
+      ? `<div class="asr-row"><span class="asr-k">🏆 ${en ? 'MATCH MVP' : '本场 MVP'}</span><b>${esc(en ? r.mvp.nameEn : r.mvp.nameZh)} · ${clampNum(r.mvp.kills)}${en ? ' kills' : ' 杀'}${r.mvp.viewerName ? ` (💖 @${esc(r.mvp.viewerName)})` : ''}</b></div>`
       : '';
     const predHtml = r.topPredictor
-      ? `<div class="asr-row"><span class="asr-k">🎯 ${en ? 'TOP PREDICTOR' : '押宝连红王'}</span><b>@${esc(r.topPredictor.name)} · ${r.topPredictor.streak}${en ? 'W Streak' : ' 连红'} (${r.predictionWinnerCount}${en ? ' won' : ' 人命中'})</b></div>`
+      ? `<div class="asr-row"><span class="asr-k">🎯 ${en ? 'TOP PREDICTOR' : '押宝连红王'}</span><b>@${esc(r.topPredictor.name)} · ${clampNum(r.topPredictor.streak)}${en ? 'W Streak' : ' 连红'} (${clampNum(r.predictionWinnerCount)}${en ? ' won' : ' 人命中'})</b></div>`
       : '';
     const fansHtml = r.topFollowers?.length
       ? `<div class="asr-fans"><span class="asr-k">💖 ${en ? 'ACTIVE FOLLOWERS & TASTES' : '本场关注者画像'}</span><div class="asr-chips">${r.topFollowers.map(f => `<span class="asr-chip">@${esc(f.name)} · ${esc(en ? f.badgeEn : f.badgeZh)}</span>`).join('')}</div></div>`
       : '';
+    const autoNextHtml = autoNextRemainSec > 0
+      ? `<span class="arena-autonext-pill">⏭ ${en ? `Next match in ${autoNextRemainSec}s` : `${autoNextRemainSec}s 后自动开下一局`}<button type="button" class="arena-autonext-cancel" id="asrCancelAutoNext">${en ? 'Cancel' : '取消'}</button></span>`
+      : '';
     const actionsHtml = `<div class="asr-actions">`
+      + `${autoNextHtml}`
+      + `<button type="button" class="asr-btn is-stats" id="asrShowStats">📊 ${en ? 'Full Stats' : '完整战报'}</button>`
       + `<button type="button" class="asr-btn" data-recap-rematch="same">🔄 ${en ? 'Instant Rematch' : '原配置再来一局'}</button>`
       + `<button type="button" class="asr-btn is-swap" data-recap-rematch="swap">🔀 ${en ? 'Swap Sides' : '互换阵营再战'}</button>`
       + `</div>`;
@@ -284,6 +302,15 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
       + fansHtml
       + actionsHtml;
 
+    const cancelAutoBtn = recapEl.querySelector('#asrCancelAutoNext');
+    if (cancelAutoBtn) cancelAutoBtn.onclick = () => onCancelAutoNext?.();
+    const statsBtn = recapEl.querySelector('#asrShowStats');
+    if (statsBtn) {
+      statsBtn.onclick = () => {
+        recapDismissed = true;
+        renderShowRecap(lastState);
+      };
+    }
     for (const btn of recapEl.querySelectorAll('button[data-recap-rematch]')) {
       btn.onclick = () => onRematch?.(btn.dataset.recapRematch === 'swap');
     }
@@ -405,10 +432,15 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
         }
         if (act === 'bridgeDemo' && onBridgeIngest) {
           onBridgeIngest({
-            events: [
-              { cmd: 'LIVE_OPEN_PLATFORM_DM', data: { uname: user, uid: `bili-${user}`, msg: '押蓝' } },
-              { platform: 'douyin', event: 'chat', user: `${user}好友`, content: '加油 冲啊！光棱别怂！' },
-            ],
+            events: curEn
+              ? [
+                  { cmd: 'LIVE_OPEN_PLATFORM_DM', data: { uname: user, uid: `bili-${user}`, msg: 'bet blue' } },
+                  { platform: 'douyin', event: 'chat', user: `${user}_fan`, content: 'cheer go prism!' },
+                ]
+              : [
+                  { cmd: 'LIVE_OPEN_PLATFORM_DM', data: { uname: user, uid: `bili-${user}`, msg: '押蓝' } },
+                  { platform: 'douyin', event: 'chat', user: `${user}好友`, content: '加油 冲啊！光棱别怂！' },
+                ],
           }).then(res => {
             setStatus(res?.ok
               ? (curEn ? `📡 Ingested ${res.ingested} live platform events!` : `📡 已通过 Webhook 接入 ${res.ingested} 条 B站/抖音 弹幕！`)
@@ -478,9 +510,17 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
     return consoleOpen;
   }
 
+  function setAutoNext(sec = 0) {
+    autoNextRemainSec = Math.max(0, Math.round(Number(sec) || 0));
+    if (lastState?.showRecap) renderShowRecap(lastState);
+  }
+
   function refreshLanguage(seatMeta = lastSeats) {
     sigs.winBar = sigs.vip = sigs.poll = sigs.taunt = sigs.recap = '';
     if (pollEl) delete pollEl.dataset.pollId;
+    // Reset unmodified preset inputs so EN/ZH switch leaves zero stale opposite-language text
+    if (PRESET_VIEWERS.some(p => p.user === customUser || p.userEn === customUser)) customUser = '';
+    if (PRESET_VIEWERS.some(p => p.textZh === customText || p.textEn === customText)) customText = '';
     if (lastState) update(lastState, seatMeta);
     if (consoleOpen) renderConsole();
   }
@@ -490,6 +530,8 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
     if (!active) {
       consoleOpen = false;
       comebackFlashSec = 0;
+      autoNextRemainSec = 0;
+      recapDismissed = false;
       lastState = null;
       sigs.winBar = sigs.vip = sigs.poll = sigs.taunt = sigs.recap = '';
       if (typeof document !== 'undefined') document.body?.classList?.remove('has-show-recap');
@@ -503,6 +545,7 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
     update,
     tick,
     triggerComebackFlash,
+    setAutoNext,
     toggleConsole,
     refreshViewers,
     refreshLanguage,

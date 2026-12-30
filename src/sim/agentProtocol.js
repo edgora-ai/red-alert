@@ -171,6 +171,8 @@ export function getAgentCatalog() {
       { type: 'forceFire', params: '{ ids: number[] | selector, x: number, y: number }', desc: 'Bombard ground coordinates (clears smoke, mines, trees, bridges).' },
       { type: 'turretFocus', params: '{ id: number, targetId: number }', desc: 'Lock a defense turret onto a specific enemy target.' },
       { type: 'powerToggle', params: '{ id: number }', desc: 'Toggle building offline/online to manage low-power grids.' },
+      { type: 'shedPower', params: '{}', desc: 'Automatically power down non-essential buildings to clear low-power penalty.' },
+      { type: 'toggleLoop', params: '{ id?: number, ids?: number[] }', desc: 'Toggle continuous repeat-production loop on barracks/factory/helipad buildings.' },
       { type: 'pickChoice', params: '{ choiceId: string }', desc: 'Select a pending tactical choice reward.' },
     ],
   };
@@ -550,6 +552,7 @@ export function observeWorldForSide(world, side, opts = {}) {
       ? {
         title: rw.pendingChoice.title,
         options: (rw.pendingChoice.options || []).map(o => ({ id: o.id, name: o.name, desc: o.desc })),
+        actionHint: { type: 'pickChoice', choiceId: rw.pendingChoice.options?.[0]?.id || '' },
       }
       : null,
   } : undefined;
@@ -641,6 +644,50 @@ export function observeWorldForSide(world, side, opts = {}) {
     }
     : undefined;
 
+  const advisories = [];
+  const hasConYard = myBuildings.some(b => b.type === 'yard');
+  const hasMcv = (byType.mcv || 0) > 0;
+  const hasFactory = myBuildings.some(b => b.type === 'factory');
+  if (!hasConYard && !hasMcv && !world.winner) {
+    advisories.push({
+      code: 'NO_CONYARD_BUILD_MCV',
+      msg: hasFactory
+        ? 'Construction Yard lost! Produce an "mcv" at War Factory ($2000) and deploy it, or all-in with remaining army.'
+        : 'Construction Yard and War Factory lost — push with remaining combat army!',
+    });
+  }
+  if (seat.placing) {
+    advisories.push({
+      code: 'PENDING_BUILDING_PLACE',
+      msg: `Ready building "${seat.placing}" waiting — send {type:"placeNearBase"} or {type:"build",tx,ty}.`,
+    });
+  }
+  if (rewards?.pendingChoice?.options?.length) {
+    const optIds = rewards.pendingChoice.options.map(o => o.id).join(' | ');
+    advisories.push({
+      code: 'PENDING_REWARD_CHOICE',
+      msg: `Free tactical reward ready! Send {type:"pickChoice", choiceId:"${rewards.pendingChoice.options[0].id}"} (options: ${optIds}).`,
+    });
+  }
+  if (rewards?.surgeReady) {
+    advisories.push({
+      code: 'SURGE_READY',
+      msg: 'Tactical Surge meter is FULL! Send {type:"surge"} right before a big fight for massive fire-rate/speed boost.',
+    });
+  }
+  if (pwr.low) {
+    advisories.push({
+      code: 'LOW_POWER',
+      msg: 'Low Power penalty active — build a power plant or send {type:"shedPower"}.',
+    });
+  }
+  if ((world.credits[side] || 0) >= 3500) {
+    advisories.push({
+      code: 'FLOATING_CASH',
+      msg: `High floating cash ($${Math.round(world.credits[side])}) — queue n:3-5 units, add a second War Factory, or use {type:"toggleLoop"} for non-stop production!`,
+    });
+  }
+
   return {
     tick: world.tickCount,
     timeSec: round2(world.tickCount / TICK_RATE),
@@ -723,6 +770,7 @@ export function observeWorldForSide(world, side, opts = {}) {
     bridges,
     rift,
     rewards,
+    advisories: advisories.length ? advisories : undefined,
     recentEvents: recentEvents.slice(-12),
     recentAlerts,
     stats: {
@@ -830,6 +878,61 @@ const TYPE_ALIASES = {
   powerToggle: 'togglePower',
   power_toggle: 'togglePower',
   toggle_power: 'togglePower',
+  shed_power: 'shedPower',
+  auto_power: 'shedPower',
+  autoPower: 'shedPower',
+  pick_choice: 'pickChoice',
+  chooseReward: 'pickChoice',
+  choose_reward: 'pickChoice',
+  pickReward: 'pickChoice',
+  pick_reward: 'pickChoice',
+  selectReward: 'pickChoice',
+  select_reward: 'pickChoice',
+  reward: 'pickChoice',
+  claimReward: 'pickChoice',
+  claim_reward: 'pickChoice',
+  choose: 'pickChoice',
+  selectChoice: 'pickChoice',
+  select_choice: 'pickChoice',
+  tacticalChoice: 'pickChoice',
+  tactical_choice: 'pickChoice',
+  tacticalSurge: 'surge',
+  tactical_surge: 'surge',
+  activateSurge: 'surge',
+  activate_surge: 'surge',
+  triggerSurge: 'surge',
+  trigger_surge: 'surge',
+  useSurge: 'surge',
+  use_surge: 'surge',
+  overdrive: 'surge',
+  super: 'superstrike',
+  nuke: 'superstrike',
+  ion: 'superstrike',
+  ionCannon: 'superstrike',
+  ion_cannon: 'superstrike',
+  fireSuperweapon: 'superstrike',
+  fire_superweapon: 'superstrike',
+  usePower: 'power',
+  use_power: 'power',
+  supportPower: 'power',
+  support_power: 'power',
+  castDoctrine: 'doctrineProtocol',
+  cast_doctrine: 'doctrineProtocol',
+  useProtocol: 'doctrineProtocol',
+  use_protocol: 'doctrineProtocol',
+  activateProtocol: 'doctrineProtocol',
+  activate_protocol: 'doctrineProtocol',
+  placePending: 'placeNearBase',
+  place_pending: 'placeNearBase',
+  autoPlace: 'placeNearBase',
+  auto_place: 'placeNearBase',
+  deployBuilding: 'placeNearBase',
+  deploy_building: 'placeNearBase',
+  repeat: 'toggleLoop',
+  loop: 'toggleLoop',
+  autoProduce: 'toggleLoop',
+  auto_produce: 'toggleLoop',
+  toggle_loop: 'toggleLoop',
 };
 
 const TYPE_ALIASES_LOWER = Object.fromEntries(
@@ -839,11 +942,11 @@ const TYPE_ALIASES_LOWER = Object.fromEntries(
 const CANONICAL_COMMANDS_LOWER = Object.fromEntries(
   [
     'produce', 'cancelProduce', 'build', 'placeNearBase', 'cancelPlace', 'sell', 'repairBuilding',
-    'repairAll', 'rally', 'togglePower', 'move', 'attackmove', 'reverse', 'retreatRepair', 'patrol', 'hold',
-    'toggleHoldFire', 'escort', 'stop', 'scatter', 'attack', 'forceFire', 'turretFocus',
-    'attackBridge', 'harvest', 'returnOre', 'capture', 'hijack', 'fieldRepair', 'garrison',
-    'embark', 'evacuate', 'deploy', 'unloadAt', 'smoke', 'unitSkill', 'doctrineProtocol',
-    'power', 'superstrike', 'surge', 'pickChoice', 'setAutoMacro', 'resign',
+    'repairAll', 'rally', 'togglePower', 'shedPower', 'toggleLoop', 'move', 'attackmove', 'reverse',
+    'retreatRepair', 'patrol', 'hold', 'toggleHoldFire', 'escort', 'stop', 'scatter', 'attack',
+    'forceFire', 'turretFocus', 'attackBridge', 'harvest', 'returnOre', 'capture', 'hijack',
+    'fieldRepair', 'garrison', 'embark', 'evacuate', 'deploy', 'unloadAt', 'smoke', 'unitSkill',
+    'doctrineProtocol', 'power', 'superstrike', 'surge', 'pickChoice', 'contest', 'setAutoMacro', 'resign',
   ].map(name => [name.toLowerCase(), name]),
 );
 
@@ -888,7 +991,11 @@ export function normalizeAgentAction(world, side, rawAction) {
     || rawType;
 
   const hasProduceTarget = Boolean(rawAction.item || rawAction.unit || rawAction.building || rawAction.upgrade);
-  const hasPlaceCoords = Number.isFinite(Number(rawAction.tx)) && Number.isFinite(Number(rawAction.ty));
+  const rawTx = rawAction.tx ?? rawAction.x;
+  const rawTy = rawAction.ty ?? rawAction.y;
+  const hasPlaceCoords = rawTx !== null && rawTx !== undefined && rawTx !== ''
+    && rawTy !== null && rawTy !== undefined && rawTy !== ''
+    && Number.isFinite(Number(rawTx)) && Number.isFinite(Number(rawTy));
   if (mappedType === 'build' && !hasPlaceCoords) {
     if (hasProduceTarget) {
       mappedType = 'produce';
@@ -913,7 +1020,7 @@ export function normalizeAgentAction(world, side, rawAction) {
   delete cmd.force;
 
   if (mappedType === 'produce') {
-    cmd.item = String(rawAction.item || rawAction.unit || rawAction.building || rawAction.upgrade || '').trim();
+    cmd.item = String(rawAction.item || rawAction.unit || rawAction.building || rawAction.upgrade || '').trim().toLowerCase();
     if (!cmd.item) return { error: 'produce requires "item" (unit/building/upgrade ID)' };
     if (rawAction.n != null) cmd.n = Math.max(1, Math.min(5, Math.floor(Number(rawAction.n) || 1)));
     else if (rawAction.count != null) cmd.n = Math.max(1, Math.min(5, Math.floor(Number(rawAction.count) || 1)));
@@ -948,8 +1055,31 @@ export function normalizeAgentAction(world, side, rawAction) {
   }
 
   if (mappedType === 'pickChoice') {
-    cmd.id = String(rawAction.choiceId ?? rawAction.id ?? '').trim();
-    if (!cmd.id) return { error: 'pickChoice requires "choiceId" (or "id")' };
+    const rawChoice = rawAction.choiceId ?? rawAction.id ?? rawAction.option ?? rawAction.optionId ?? rawAction.reward ?? rawAction.rewardId ?? rawAction.choice ?? '';
+    let choiceId = String(rawChoice).trim();
+    const pendingOpts = world.rewardsBySide?.[side]?.pendingChoice?.options || [];
+    if (pendingOpts.length && /^[0-9]+$/.test(choiceId)) {
+      const idx = Number(choiceId);
+      if (pendingOpts[idx]?.id) choiceId = pendingOpts[idx].id;
+    }
+    cmd.id = choiceId;
+    if (!cmd.id) return { error: 'pickChoice requires "choiceId" (or "id"/"option"/"reward")' };
+  }
+
+  if (mappedType === 'toggleLoop') {
+    const rawList = Array.isArray(rawAction.ids) ? rawAction.ids
+      : (rawAction.id != null ? [rawAction.id] : (rawAction.buildingId != null ? [rawAction.buildingId] : null));
+    if (rawList) {
+      cmd.ids = rawList.map(Number).filter(id => {
+        const e = world.entities.get(id);
+        return !!(e && !e.dead && e.kind === 'building' && e.side === side && BUILDINGS[e.type]?.produces?.length && !isCommandHub(e));
+      });
+    } else {
+      cmd.ids = world.buildingsOf(side)
+        .filter(b => BUILDINGS[b.type]?.produces?.length && !isCommandHub(b))
+        .map(b => b.id);
+    }
+    if (!cmd.ids.length) return { error: 'toggleLoop requires at least one own barracks/factory/helipad building' };
   }
 
   if (mappedType === 'evacuate' || mappedType === 'turretFocus') {
@@ -980,12 +1110,12 @@ export function normalizeAgentAction(world, side, rawAction) {
   }
 
   if (mappedType === 'build') {
-    cmd.tx = Math.floor(Number(rawAction.tx));
-    cmd.ty = Math.floor(Number(rawAction.ty));
+    cmd.tx = Math.floor(Number(rawTx));
+    cmd.ty = Math.floor(Number(rawTy));
   }
 
   if (mappedType === 'power') {
-    cmd.power = String(rawAction.power || rawAction.id || '').trim();
+    cmd.power = String(rawAction.power || rawAction.id || '').trim().toLowerCase();
     if (!cmd.power) return { error: 'power requires "power" ID' };
     cmd.x = Number(rawAction.x);
     cmd.y = Number(rawAction.y);
@@ -1116,6 +1246,10 @@ export function formatActionBrief(cmd, lang = 'en') {
     case 'deploy': return zh ? `展开部署（${cmd.ids?.length || 0} 单位）` : `deploy ${cmd.ids?.length || 0}u`;
     case 'repairAll': return zh ? '全基地建筑抢修' : 'repair all buildings';
     case 'sell': return zh ? `变卖建筑 #${cmd.id}` : `sell #${cmd.id}`;
+    case 'toggleLoop': return zh
+      ? `切换循环量产（${cmd.ids?.length || 1} 建筑）`
+      : `toggle loop (${cmd.ids?.length || 1} bld)`;
+    case 'shedPower': return zh ? '自动断电保供' : 'shed power';
     case 'setAutoMacro': return zh ? `自动后勤=${cmd.enabled ? '开' : '关'}` : `autoMacro=${cmd.enabled ? 'ON' : 'OFF'}`;
     case 'resign': return zh ? '认输撤退' : 'resign';
     default: return cmd.type;
@@ -1169,6 +1303,22 @@ export function executeAgentActions(world, side, actions = []) {
       } else if (norm.cmd.type === 'sell') {
         const b = world.entities.get(norm.cmd.id);
         reason = !b || b.dead ? 'Building not found or already destroyed' : (b.side !== side ? 'Building is not owned by your side' : 'Neutral landmarks cannot be sold');
+      } else if (norm.cmd.type === 'pickChoice') {
+        const pc = world.rewardsBySide?.[side]?.pendingChoice;
+        if (!pc) reason = 'No pending tactical choice available';
+        else reason = `Invalid choiceId "${norm.cmd.id}" — valid options: ${(pc.options || []).map(o => o.id).join(', ')}`;
+      } else if (norm.cmd.type === 'surge') {
+        const rw = world.rewardsBySide?.[side];
+        reason = (rw?.surgeActiveUntil || 0) > world.tickCount
+          ? 'Tactical Surge is already active'
+          : `Tactical Surge not full yet (${Math.round(rw?.surge || 0)}%)`;
+      } else if (norm.cmd.type === 'superstrike') {
+        const owned = !!world.upgrades?.[side]?.owned?.has('super');
+        const cd = world.superCd?.[side] || 0;
+        reason = !owned ? 'Superweapon building not yet constructed' : (cd > 0 ? `Superweapon recharging (${round1(cd / TICK_RATE)}s)` : 'Superweapons disabled');
+      } else if (norm.cmd.type === 'doctrineProtocol') {
+        const docSt = getDoctrineProtocol(world, side);
+        reason = !docSt?.spec ? 'No sub-faction doctrine selected' : `Doctrine protocol on cooldown (${round1((docSt.cdTicks || 0) / TICK_RATE)}s)`;
       }
       results.push({ index: i, type: norm.cmd.type, ok: false, reason });
     }

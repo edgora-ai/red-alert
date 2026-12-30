@@ -20,8 +20,8 @@ function fmtClock(sec) {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
-// 0.2ms PCM silence scan: trims dead air from head & tail of TTS MP3 so subtitle & voice lock to frame 0!
-function computePcmTrimBounds(audioBuffer, threshold = 0.014) {
+// 0.2ms PCM silence scan: trims dead air from head & tail of TTS audio without clipping soft initials (h/s/f/x) or natural breaths
+function computePcmTrimBounds(audioBuffer, threshold = 0.004) {
   const sr = audioBuffer.sampleRate || 24000;
   const ch = audioBuffer.getChannelData(0);
   const len = ch.length;
@@ -55,12 +55,15 @@ export function createAnchorStudio({
   let displayTtlSec = 0;
   let speaking = false;
   let speakingEntry = null;
+  let activeExchangeId = null;
   let playbackEpoch = 0;
   let currentSource = null;
   let currentGain = null;
   let gapTimer = null;
+  let wsWatchdog = null;
   let studioCtx = null;
   let studioInput = null;
+  let studioNodes = [];
   let analyser = null;
   let analyserBuf = null;
   let synthPulsePhase = 0;
@@ -69,7 +72,23 @@ export function createAnchorStudio({
   let pendingUnlockEntry = null;
   const queue = [];
   const playedIds = new Set();
+  const evictedExchangeIds = new Set();
   const decodedCache = new Map(); // clipUrl -> Promise<AudioBuffer | null> (prefetch next banter beat while Beat 0 speaks!)
+
+  function markEvictedExchange(exId) {
+    if (!exId) return;
+    evictedExchangeIds.add(exId);
+    if (evictedExchangeIds.size > 48) {
+      evictedExchangeIds.delete(evictedExchangeIds.values().next().value);
+    }
+  }
+
+  function clearWsWatchdog() {
+    if (wsWatchdog) {
+      clearTimeout(wsWatchdog);
+      wsWatchdog = null;
+    }
+  }
 
   function markPlayed(id) {
     if (!id) return;
@@ -129,11 +148,24 @@ export function createAnchorStudio({
       analyser.smoothingTimeConstant = 0.65;
       analyserBuf = new Uint8Array(analyser.fftSize);
       hpf.connect(warmth).connect(presence).connect(comp).connect(makeup).connect(analyser).connect(dest);
+      studioNodes = [hpf, warmth, presence, comp, makeup, analyser];
     } else {
       hpf.connect(warmth).connect(presence).connect(comp).connect(makeup).connect(dest);
+      studioNodes = [hpf, warmth, presence, comp, makeup];
     }
     studioInput = hpf;
     return studioInput;
+  }
+
+  function disposeStudioBus() {
+    for (const node of studioNodes) {
+      try { node?.disconnect?.(); } catch { /* ignore */ }
+    }
+    studioNodes = [];
+    studioCtx = null;
+    studioInput = null;
+    analyser = null;
+    analyserBuf = null;
   }
 
   // Prefetch & decode queued MP3 in the background so Beat 1 starts in 0ms right after Beat 0 finishes!
@@ -155,18 +187,27 @@ export function createAnchorStudio({
   function stopPlayback() {
     playbackEpoch++;
     clearGapTimer();
+    clearWsWatchdog();
+    activeExchangeId = null;
     if (currentSource) {
-      try {
-        currentSource.onended = null;
-        if (currentGain && getSound()?.ctx) {
-          const t = getSound().ctx.currentTime;
-          currentGain.gain.cancelScheduledValues(t);
-          currentGain.gain.setTargetAtTime(0, t, 0.02);
-        }
-        currentSource.stop();
-      } catch { /* ignore */ }
+      const src = currentSource;
+      const gain = currentGain;
       currentSource = null;
       currentGain = null;
+      try {
+        src.onended = null;
+        const ctx = getSound()?.ctx;
+        if (gain && ctx) {
+          const t = ctx.currentTime;
+          const cur = Math.max(0.0001, gain.gain.value || 0.0001);
+          gain.gain.cancelScheduledValues(t);
+          gain.gain.setValueAtTime(cur, t);
+          gain.gain.linearRampToValueAtTime(0.0001, t + 0.025);
+          src.stop(t + 0.03);
+        } else {
+          src.stop();
+        }
+      } catch { /* ignore */ }
     }
     try {
       if (typeof window !== 'undefined' && window.speechSynthesis) {
@@ -227,6 +268,14 @@ export function createAnchorStudio({
       s?.duckBuses?.(0.24, 0.48, Math.min(7, text.length * 0.18 + 0.4), 0.45);
       u.onend = () => finishClip(myEpoch, entry);
       u.onerror = () => finishClip(myEpoch, entry);
+      clearWsWatchdog();
+      wsWatchdog = setTimeout(() => {
+        wsWatchdog = null;
+        if (myEpoch === playbackEpoch) {
+          try { window.speechSynthesis?.cancel?.(); } catch { /* ignore */ }
+          finishClip(myEpoch, entry);
+        }
+      }, Math.max(4500, Math.min(12000, text.length * 240 + 2500)));
       window.speechSynthesis.speak(u);
     } catch {
       finishClip(myEpoch, entry);
@@ -235,15 +284,20 @@ export function createAnchorStudio({
 
   function finishClip(myEpoch, finishedEntry = null) {
     if (myEpoch !== playbackEpoch) return;
+    clearWsWatchdog();
     currentSource = null;
     currentGain = null;
     speaking = false;
     speakingEntry = null;
     onVoiceStateChange?.(false);
     render();
-    if (!queue.length) return;
+    if (!queue.length) {
+      activeExchangeId = null;
+      return;
+    }
     const next = queue[0];
     const nextIsSameExchange = !!(finishedEntry?.exchangeId && next?.exchangeId === finishedEntry.exchangeId);
+    if (!nextIsSameExchange) activeExchangeId = null;
     const nextIsHype = next?.mood === 'hype' || next?.mood === 'epic' || next?.mood === 'karma';
     // Same 2-beat ping-pong: tight natural reply (95-175ms).
     // Separate exchange: mandatory human radio breath (1.05-1.65s) so two topics NEVER machine-gun into 4-6 run-on sentences!
@@ -260,7 +314,9 @@ export function createAnchorStudio({
   async function playEntryAudio(entry) {
     const sound = getSound();
     if (!active || hostMode === 'off') return;
-    if (!sound || sound.settings?.muted || !sound.ctx || sound.ctx.state !== 'running') {
+    if (hostMode === 'solo' && entry.speaker === 'cohost') return;
+    const sfxLevel = sound?.settings?.sfx ?? 0.9;
+    if (!sound || sound.settings?.muted || sfxLevel <= 0.001 || !sound.ctx || sound.ctx.state !== 'running') {
       // Audio locked/muted: still show subtitle cleanly on screen & queue audio for instant playback upon unlock!
       displayEntry(entry, Math.max(4.8, ((entry.textZh || entry.textEn || '').length * 0.18) + 2.0));
       pendingUnlockEntry = entry;
@@ -271,6 +327,7 @@ export function createAnchorStudio({
     const myEpoch = ++playbackEpoch;
     speaking = true;
     speakingEntry = entry;
+    activeExchangeId = entry.exchangeId || null;
     onVoiceStateChange?.(true);
 
     // Prefetch any already-queued follow-up beat while we decode/play this one!
@@ -278,7 +335,20 @@ export function createAnchorStudio({
 
     if (entry.clipUrl) {
       const buf = await prefetchEntryAudio(entry);
-      if (myEpoch !== playbackEpoch || !active || hostMode === 'off' || !sound.ctx || sound.ctx.state !== 'running') return;
+      if (myEpoch !== playbackEpoch) return;
+      const curSfx = sound.settings?.sfx ?? 0.9;
+      if (!active || hostMode === 'off' || (hostMode === 'solo' && entry.speaker === 'cohost') || sound.settings?.muted || curSfx <= 0.001 || !sound.ctx || sound.ctx.state !== 'running') {
+        speaking = false;
+        speakingEntry = null;
+        activeExchangeId = null;
+        onVoiceStateChange?.(false);
+        if (active && hostMode !== 'off' && !(hostMode === 'solo' && entry.speaker === 'cohost')) {
+          displayEntry(entry, Math.max(4.8, ((entry.textZh || entry.textEn || '').length * 0.18) + 2.0));
+          pendingUnlockEntry = entry;
+        }
+        render();
+        return;
+      }
       if (buf) {
         const ctx = sound.ctx;
         const bus = ensureStudioBus(sound);
@@ -289,8 +359,13 @@ export function createAnchorStudio({
         const gain = ctx.createGain();
         const isHypeMood = entry.mood === 'hype' || entry.mood === 'epic' || entry.mood === 'karma';
         const moodLift = isHypeMood ? 1.14 : entry.mood === 'roast' ? 1.04 : 0.96;
-        const vol = Math.min(1.26, Math.max(0.65, Math.sqrt(Math.max(0.1, sound.settings?.sfx ?? 0.9)) * 1.08 * moodLift));
-        gain.gain.value = vol;
+        const vol = Math.min(1.26, Math.sqrt(Math.max(0, curSfx)) * 1.08 * moodLift);
+        const t0 = ctx.currentTime;
+        const fadeOutStart = t0 + Math.max(0.02, duration - 0.015);
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.linearRampToValueAtTime(Math.max(0.0001, vol), t0 + 0.006);
+        gain.gain.setValueAtTime(Math.max(0.0001, vol), fadeOutStart);
+        gain.gain.linearRampToValueAtTime(0.0001, t0 + duration);
         src.connect(gain).connect(bus || ctx.destination);
 
         currentSource = src;
@@ -299,17 +374,24 @@ export function createAnchorStudio({
 
         // 0ms AUDIO-SUBTITLE + CAMERA LOCKSTEP: Reveal subtitle & focus camera on the EXACT millisecond `src.start()` fires!
         displayEntry(entry, Math.max(duration + 0.9, 3.2));
-        if (isHypeMood && Number.isFinite(entry.x) && Number.isFinite(entry.y)) {
+        if (Number.isFinite(entry.x) && Number.isFinite(entry.y)) {
           onAutoFocus?.(entry);
         }
         src.onended = () => {
           if (currentSource === src) finishClip(myEpoch, entry);
         };
-        src.start(0, startSec, duration);
+        try {
+          src.start(t0, startSec, duration);
+        } catch {
+          finishClip(myEpoch, entry);
+        }
         return;
       }
     }
     if (myEpoch !== playbackEpoch) return;
+    if (Number.isFinite(entry.x) && Number.isFinite(entry.y)) {
+      onAutoFocus?.(entry);
+    }
     speakViaWebSpeech(entry, myEpoch);
   }
 
@@ -335,11 +417,12 @@ export function createAnchorStudio({
 
   function enqueueEntry(entry, { allowAudio = true } = {}) {
     if (!active || !entry?.id) return;
-    if (hostMode === 'solo' && entry.speaker === 'cohost') return;
+    if (entry.exchangeId && evictedExchangeIds.has(entry.exchangeId)) return;
     // Wait until server TTS finishes (or browser fallback marks clipReady=true) so subtitle NEVER appears 3s before voice!
     if (!entry.clipReady && entry.clipUrl == null) return;
     if (playedIds.has(entry.id)) return;
     markPlayed(entry.id);
+    if (hostMode === 'solo' && entry.speaker === 'cohost') return;
 
     if (!allowAudio || hostMode === 'off') {
       if (!speaking) displayEntry(entry, Math.max(4.5, ((entry.textZh || entry.textEn || '').length * 0.18) + 1.8));
@@ -350,27 +433,37 @@ export function createAnchorStudio({
     if (entry.clipUrl) prefetchEntryAudio(entry);
 
     if (speaking || gapTimer) {
-      if ((entry.priority || 2) >= 4) {
+      const curEx = activeExchangeId || speakingEntry?.exchangeId || null;
+      const inEx = entry.exchangeId || null;
+      const isSameActiveExchange = !!(curEx && inEx && curEx === inEx);
+      // Never self-preempt Beat 0 with Beat 1 of the SAME priority-4/5 exchange!
+      if ((entry.priority || 2) >= 4 && !isSameActiveExchange) {
+        if (curEx) markEvictedExchange(curEx);
+        for (const q of queue) if (q.exchangeId && q.exchangeId !== inEx) markEvictedExchange(q.exchangeId);
         queue.length = 0;
         stopPlayback();
         playEntryAudio(entry);
         return;
       }
-      const curEx = speakingEntry?.exchangeId || null;
-      const inEx = entry.exchangeId || null;
       // Anti-pileup fresh-only queue: keep any pending partner beat of the CURRENT airing exchange,
       // and keep AT MOST ONE pending next exchange (latest-wins!) so sentences NEVER pile up 4-6 deep!
-      if (!curEx || inEx !== curEx) {
+      if (!isSameActiveExchange) {
         for (let i = queue.length - 1; i >= 0; i--) {
           const q = queue[i];
           const isCurPartner = !!(curEx && q.exchangeId === curEx);
           const isSameIncoming = !!(inEx && q.exchangeId === inEx);
-          if (!isCurPartner && !isSameIncoming) queue.splice(i, 1);
+          if (!isCurPartner && !isSameIncoming) {
+            if (q.exchangeId) markEvictedExchange(q.exchangeId);
+            queue.splice(i, 1);
+          }
         }
       }
       if (queue.length >= MAX_QUEUE) {
         const dropIdx = queue.findIndex(q => !curEx || q.exchangeId !== curEx);
-        queue.splice(dropIdx >= 0 ? dropIdx : 0, 1);
+        const [evicted] = queue.splice(dropIdx >= 0 ? dropIdx : 0, 1);
+        if (evicted?.exchangeId && evicted.exchangeId !== curEx && evicted.exchangeId !== inEx) {
+          markEvictedExchange(evicted.exchangeId);
+        }
       }
       queue.push(entry);
       queue.sort((a, b) => (a.seq || 0) - (b.seq || 0));
@@ -445,6 +538,7 @@ export function createAnchorStudio({
     const bars = cardEl.querySelectorAll('.asc-bar');
     if (!bars.length) return;
     let level = 0;
+    if (speaking) synthPulsePhase += dt * 14;
     if (speaking && analyser && analyserBuf && currentSource) {
       analyser.getByteTimeDomainData(analyserBuf);
       let sum = 0;
@@ -454,7 +548,6 @@ export function createAnchorStudio({
       }
       level = Math.min(1, Math.sqrt(sum / analyserBuf.length) * 4.5);
     } else if (speaking) {
-      synthPulsePhase += dt * 16;
       level = 0.35 + 0.45 * Math.abs(Math.sin(synthPulsePhase));
     }
     for (let i = 0; i < bars.length; i++) {
@@ -478,6 +571,7 @@ export function createAnchorStudio({
         stopPlayback();
         queue.length = 0;
         decodedCache.clear();
+        evictedExchangeIds.clear();
         pendingUnlockEntry = null;
         currentEntry = null;
         displayTtlSec = 0;
@@ -495,6 +589,8 @@ export function createAnchorStudio({
         pendingUnlockEntry = null;
       } else {
         if (hostMode === 'solo') {
+          if (speaking && speakingEntry?.speaker === 'cohost') stopPlayback();
+          if (pendingUnlockEntry?.speaker === 'cohost') pendingUnlockEntry = null;
           for (let i = queue.length - 1; i >= 0; i--) {
             if (queue[i]?.speaker === 'cohost') queue.splice(i, 1);
           }
@@ -514,10 +610,13 @@ export function createAnchorStudio({
       if (pendingUnlockEntry && !speaking && !gapTimer) {
         const e = pendingUnlockEntry;
         pendingUnlockEntry = null;
-        playEntryAudio(e);
-      } else {
-        pumpQueue();
+        const stale = (e.priority || 2) < 4 && e.createdAt && (Date.now() - e.createdAt) > STALE_MS;
+        if (!stale && !(hostMode === 'solo' && e.speaker === 'cohost')) {
+          playEntryAudio(e);
+          return;
+        }
       }
+      pumpQueue();
     },
     onAnchorVoice(entry) {
       if (!active || !entry) return;
@@ -549,6 +648,7 @@ export function createAnchorStudio({
     },
     destroy() {
       this.setActive(false);
+      disposeStudioBus();
     },
   };
 }

@@ -2,6 +2,7 @@
 // Acyclic sibling module re-exported by hudPanels.js.
 
 import { computeCounterAdvisor } from './tacticalUx.js';
+import { escapeHtml as esc } from './html.js';
 import { isEn } from '../i18n/i18n.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../input/keybinds.js';
 import { collectTacticalAlerts } from '../data/alertRules.js';
@@ -257,9 +258,10 @@ export function updateBattleTicker(ui) {
   ui._btSig = sig;
   el.innerHTML = rows.map(r => {
     const jump = r.x != null && r.y != null;
-    const tag = jump ? `button type="button" data-x="${r.x}" data-y="${r.y}"` : 'div';
+    const rx = Number(r.x) || 0, ry = Number(r.y) || 0;
+    const tag = jump ? `button type="button" data-x="${rx}" data-y="${ry}"` : 'div';
     const close = jump ? 'button' : 'div';
-    return `<${tag} class="bt-row${jump ? ' jump' : ''}" style="--bt-col:${r.color}"><span class="bt-time">${r.clock}</span><span class="bt-text">${r.text}</span>${jump ? '<span class="bt-pin">⌖</span>' : ''}</${close}>`;
+    return `<${tag} class="bt-row${jump ? ' jump' : ''}" style="--bt-col:${esc(r.color)}"><span class="bt-time">${esc(r.clock)}</span><span class="bt-text">${esc(r.text)}</span>${jump ? '<span class="bt-pin">⌖</span>' : ''}</${close}>`;
   }).join('');
 }
 

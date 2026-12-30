@@ -48,8 +48,21 @@ export function createBroadcastAtmosphere({
   let lastAudSnap = null;
   let cachedNoiseCtx = null;
   let cachedNoiseBuf = null;
-  let crowdBusGain = null;
+  let crowdBusCtx = null;
+  let crowdBus = null;
   const seenDanmaku = new Set();
+
+  function ensureCrowdBus(sound) {
+    const ctx = sound?.ctx;
+    if (!ctx || typeof ctx.createGain !== 'function') return null;
+    if (crowdBusCtx === ctx && crowdBus) return crowdBus;
+    if (crowdBus) { try { crowdBus.disconnect(); } catch { /* ignore */ } }
+    crowdBusCtx = ctx;
+    crowdBus = ctx.createGain();
+    crowdBus.gain.value = anchorSpeaking ? 0.42 : 1.0;
+    crowdBus.connect(sound.master || ctx.destination);
+    return crowdBus;
+  }
 
   function markSeenDanmaku(id) {
     seenDanmaku.add(id);
@@ -78,7 +91,7 @@ export function createBroadcastAtmosphere({
   }
 
   function canPlayAudio(sound) {
-    return !!(active && sound && !sound.settings?.muted && sound.ctx && sound.ctx.state === 'running');
+    return !!(active && sound && !sound.settings?.muted && (sound.settings?.sfx ?? 0.85) > 0.001 && sound.ctx && sound.ctx.state === 'running');
   }
 
   function playVipChime() {
@@ -92,7 +105,8 @@ export function createBroadcastAtmosphere({
     try {
       const dest = sound.master || ctx.destination;
       const t = ctx.currentTime;
-      const sfxVol = Math.max(0.12, Math.min(1, sound.settings?.sfx ?? 0.85));
+      const sfxVol = Math.max(0, Math.min(1, sound.settings?.sfx ?? 0.85));
+      if (sfxVol <= 0.001) return;
       const mul = (anchorSpeaking ? 0.38 : 0.72) * sfxVol;
       for (const [idx, freq] of [880, 1318.5].entries()) {
         const osc = ctx.createOscillator();
@@ -153,7 +167,8 @@ export function createBroadcastAtmosphere({
     if (typeof ctx.createBufferSource !== 'function' || typeof ctx.createBiquadFilter !== 'function') return;
 
     try {
-      const dest = sound.master || ctx.destination;
+      const bus = ensureCrowdBus(sound);
+      if (!bus) return;
       const t = ctx.currentTime;
       const src = ctx.createBufferSource();
       src.buffer = ensureNoiseBuffer(ctx);
@@ -167,18 +182,20 @@ export function createBroadcastAtmosphere({
       f3.type = 'bandpass'; f3.frequency.setValueAtTime(2400, t); f3.Q.value = 1.8;
 
       const env = ctx.createGain();
-      const sfxVol = Math.max(0.15, Math.min(1, sound.settings?.sfx ?? 0.85));
-      const duckMul = anchorSpeaking ? 0.45 : 1.0;
-      const peak = Math.min(0.24, 0.10 + intensity * 0.11) * sfxVol * duckMul;
+      const sfxVol = Math.max(0, Math.min(1, sound.settings?.sfx ?? 0.85));
+      if (sfxVol <= 0.001) return;
+      const peak = Math.min(0.24, 0.10 + intensity * 0.11) * sfxVol;
       env.gain.setValueAtTime(0.0001, t);
       env.gain.linearRampToValueAtTime(peak, t + 0.42);
       env.gain.setValueAtTime(peak * 0.88, t + durSec * 0.55);
       env.gain.exponentialRampToValueAtTime(0.0001, t + durSec);
 
-      crowdBusGain = env;
       src.connect(f1); src.connect(f2); src.connect(f3);
       f1.connect(env); f2.connect(env); f3.connect(env);
-      env.connect(dest);
+      env.connect(bus);
+      src.onended = () => {
+        try { src.disconnect(); f1.disconnect(); f2.disconnect(); f3.disconnect(); env.disconnect(); } catch { /* ignore */ }
+      };
       src.start(t);
       src.stop(t + durSec + 0.05);
     } catch { /* ignore */ }
@@ -193,7 +210,8 @@ export function createBroadcastAtmosphere({
     try {
       const dest = sound.master || ctx.destination;
       const t = ctx.currentTime;
-      const sfxVol = Math.max(0.15, Math.min(1, sound.settings?.sfx ?? 0.85));
+      const sfxVol = Math.max(0, Math.min(1, sound.settings?.sfx ?? 0.85));
+      if (sfxVol <= 0.001) return;
       const duckMul = anchorSpeaking ? 0.62 : 1.0;
       const vol = sfxVol * duckMul;
 
@@ -320,15 +338,17 @@ export function createBroadcastAtmosphere({
 
     const lane = laneCursor % DANMAKU_LANES;
     laneCursor++;
-    const topPct = 16 + lane * 4.8 + ((b.seq % 3) * 0.6);
+    // Lanes positioned at 29%..46% viewport height so bullets glide cleanly beneath Win-Prob & Spotlight HUD!
+    const topPct = 29 + lane * 4.5 + ((b.seq % 3) * 0.5);
     const durSec = b.style === 'vip' ? 9.5 : b.style === 'hype' ? 7.4 : 8.6;
 
     const el = document.createElement('div');
     el.className = `bdm-item is-${b.style || 'normal'}`;
     el.style.top = `${topPct.toFixed(1)}%`;
     el.style.animationDuration = `${durSec.toFixed(1)}s`;
-    if (b.style === 'vip' && b.user) {
-      el.innerHTML = `<span class="bdm-user">@${esc(b.user)}</span>${esc(text)}`;
+    const displayUser = en ? (b.userEn || b.user) : b.user;
+    if (b.style === 'vip' && displayUser) {
+      el.innerHTML = `<span class="bdm-user">@${esc(displayUser)}</span>${esc(text)}`;
       playVipChime();
     } else {
       el.textContent = text;
@@ -354,7 +374,7 @@ export function createBroadcastAtmosphere({
         lastTickerSig = '';
         lastAudSnap = null;
         seenDanmaku.clear();
-        getSound()?.setBroadcastHype?.(0, 'CALM');
+        getSound()?.resetBroadcastHype?.();
         onSpotlight3D?.(null);
         if (spotEl) spotEl.hidden = true;
         if (vigEl) vigEl.hidden = true;
@@ -364,6 +384,11 @@ export function createBroadcastAtmosphere({
       } else if (dmEl) {
         dmEl.hidden = !danmakuEnabled;
       }
+    },
+    syncInitial(aud) {
+      // Seed stinger cursor from initial snapshot so late joiners skip stale historical stingers
+      // while fresh matches (seq=0) still fire their very first live stinger (seq=1)!
+      lastStingerSeq = Number(aud?.director?.stinger?.seq) || 0;
     },
     showMatchIntro({ matchId, map, seatMeta = [], series = null } = {}) {
       if (!active || !introEl || seatMeta.length < 2) return;
@@ -380,7 +405,7 @@ export function createBroadcastAtmosphere({
       const rCol = PAINTS[r?.color]?.color || '#ff5545';
       const docName = (d) => {
         const spec = d && SUB_FACTIONS[d];
-        return spec ? (en ? (spec.enName || spec.id) : (spec.name || spec.id)) : '';
+        return spec ? (en ? (spec.nameEn || spec.enName || spec.id) : (spec.nameZh || spec.name || spec.id)) : '';
       };
       const lDoc = docName(l?.doctrine);
       const rDoc = docName(r?.doctrine);
@@ -392,7 +417,7 @@ export function createBroadcastAtmosphere({
       introEl.innerHTML = `<div class="bvi-top">`
         + `<span class="bvi-badge">📺 ${en ? 'LIVE ESPORTS BROADCAST' : '红警电竞直播 · LIVE'}</span>`
         + `<span class="bvi-map">🗺 ${esc(mapLabel)}</span>`
-        + `<span class="bvi-series">GAME ${gameNo} · ${w1}–${w2}</span>`
+        + `<span class="bvi-series">${en ? `GAME ${gameNo}` : `第 ${gameNo} 局`} · ${w1}–${w2}</span>`
         + `</div>`
         + `<div class="bvi-duel">`
         + `<div class="bvi-side is-left" style="--side-col:${lCol}"><b>${esc(l.agentName || l.side)}</b>${lDoc ? `<small>${esc(lDoc)}</small>` : ''}</div>`
@@ -412,9 +437,13 @@ export function createBroadcastAtmosphere({
     setAnchorSpeaking(speaking) {
       anchorSpeaking = !!speaking;
       const ctx = getSound()?.ctx;
-      if (crowdBusGain && ctx) {
+      if (crowdBus && ctx && crowdBusCtx === ctx) {
         try {
-          crowdBusGain.gain.setTargetAtTime(speaking ? 0.04 : 0.11, ctx.currentTime, 0.12);
+          const t = ctx.currentTime;
+          const cur = crowdBus.gain.value;
+          crowdBus.gain.cancelScheduledValues(t);
+          crowdBus.gain.setValueAtTime(cur, t);
+          crowdBus.gain.linearRampToValueAtTime(anchorSpeaking ? 0.42 : 1.0, t + 0.14);
         } catch { /* ignore */ }
       }
     },
@@ -454,10 +483,8 @@ export function createBroadcastAtmosphere({
         onSpotlight3D?.(null);
       }
       if (dir?.stinger && dir.stinger.seq > lastStingerSeq) {
-        // Skip playing stale historical stingers on initial page load
-        const wasZero = lastStingerSeq === 0;
         lastStingerSeq = dir.stinger.seq;
-        if (!wasZero && !hideForRecap) {
+        if (!hideForRecap) {
           playStinger(dir.stinger.kind, dir.stinger.intensity);
         }
       }
@@ -479,6 +506,11 @@ export function createBroadcastAtmosphere({
     },
     destroy() {
       this.setActive(false);
+      if (crowdBus) { try { crowdBus.disconnect(); } catch { /* ignore */ } }
+      crowdBus = null;
+      crowdBusCtx = null;
+      cachedNoiseCtx = null;
+      cachedNoiseBuf = null;
     },
   };
 }
