@@ -117,6 +117,7 @@ export function createArenaController(app) {
   const broadcastAtmosphere = createBroadcastAtmosphere({
     getSound: () => app.sound,
     onFocus: focusCameraAt,
+    onSpotlight3D: spec => app.renderer?.setBroadcastSpotlight?.(spec),
   });
 
   const anchorStudio = createAnchorStudio({
@@ -1051,6 +1052,14 @@ export function createArenaController(app) {
     anchorStudio.setBaseUrl(lastBaseUrl);
     anchorStudio.setActive(!localHumanSide);
     broadcastAtmosphere.setActive(!localHumanSide);
+    if (!localHumanSide && (builtMatch?.world?.tickCount || 0) < 18 * TICK_RATE) {
+      broadcastAtmosphere.showMatchIntro({
+        matchId: sync.matchId,
+        map: sync.config?.map,
+        seatMeta,
+        series: seriesInfo,
+      });
+    }
     if (lastAudience) {
       audienceOverlay.update(lastAudience, seatMeta);
       anchorStudio.syncFromAudience(lastAudience);
@@ -1159,6 +1168,7 @@ export function createArenaController(app) {
     updateAutoCamera(dt, w);
     audienceOverlay.tick(dt);
     anchorStudio.tick(dt);
+    broadcastAtmosphere.tick(dt);
     const abortSlowMo = serverPaused || serverStatus === 'ended' || isDebriefOverlayOpen();
     if (abortSlowMo && highlightSlowMoSec > 0) highlightSlowMoSec = 0;
     if (highlightSlowMoSec > 0) {

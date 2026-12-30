@@ -669,4 +669,101 @@ export function syncCratesAndZones(renderer) {
     m.material.opacity = z.opacity;
   }
   for (let i = zones.length; i < renderer.zoneRings.length; i++) renderer.zoneRings[i].visible = false;
+  syncBroadcastSpotlightBeacon(renderer, w);
+}
+
+// 3D Live Broadcast Director Spotlight Beacon (tracks focal Ace unit OR clash hotspot with pulsing ring + soft sky beam)
+export function setBroadcastSpotlight(renderer, spec) {
+  if (!renderer) return;
+  renderer._broadcastSpotlight = spec && (Number.isFinite(Number(spec.x)) || spec.unitId != null)
+    ? {
+        x: Number.isFinite(Number(spec.x)) ? Number(spec.x) : null,
+        y: Number.isFinite(Number(spec.y)) ? Number(spec.y) : null,
+        unitId: spec.unitId ?? null,
+        kind: spec.kind || 'highlight',
+        phase: spec.phase || 'CLASH',
+        side: spec.side || null,
+      }
+    : null;
+  if (!renderer._broadcastSpotlight && renderer._spotlightRig) renderer._spotlightRig.g.visible = false;
+}
+
+export function syncBroadcastSpotlightBeacon(renderer, w) {
+  const sp = renderer._broadcastSpotlight;
+  if (!sp || !w) {
+    if (renderer._spotlightRig) renderer._spotlightRig.g.visible = false;
+    return;
+  }
+  let tx = Number(sp.x), ty = Number(sp.y);
+  let radius = 3.2;
+  if (sp.unitId != null && w.entities?.get) {
+    const u = w.entities.get(sp.unitId);
+    if (u && !u.dead) {
+      tx = u.x;
+      ty = u.y;
+      radius = Math.max(1.45, (u.r || 0.7) * 2.35);
+    }
+  }
+  if (!Number.isFinite(tx) || !Number.isFinite(ty)) {
+    if (renderer._spotlightRig) renderer._spotlightRig.g.visible = false;
+    return;
+  }
+  let rig = renderer._spotlightRig;
+  if (!rig) {
+    const g = new THREE.Group();
+    const outerRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.86, 1.0, 40),
+      new THREE.MeshBasicMaterial({ color: 0xffd85e, side: THREE.DoubleSide, transparent: true, opacity: 0.78, depthWrite: false, blending: THREE.AdditiveBlending }),
+    );
+    outerRing.rotation.x = -Math.PI / 2;
+    outerRing.position.y = 0.09;
+    outerRing.renderOrder = 7;
+
+    const innerRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.56, 0.66, 32),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }),
+    );
+    innerRing.rotation.x = -Math.PI / 2;
+    innerRing.position.y = 0.10;
+    innerRing.renderOrder = 7;
+
+    const beamTex = renderer._getCrateBeamTex?.();
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.62, 6.4, 16, 1, true),
+      new THREE.MeshBasicMaterial({
+        ...(beamTex ? { map: beamTex } : {}),
+        color: 0xffd85e, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending,
+      }),
+    );
+    beam.position.y = 3.2;
+    beam.renderOrder = 6;
+
+    g.add(outerRing, innerRing, beam);
+    renderer.scene.add(g);
+    rig = { g, outerRing, innerRing, beam };
+    renderer._spotlightRig = rig;
+  }
+
+  const gy = renderer.terrainField ? Math.max(0, renderer.terrainField.heightAt(tx, ty)) : 0;
+  const t = renderer.animTime || 0;
+  const isClimax = sp.phase === 'CLIMAX' || sp.kind === 'base_siege' || sp.kind === 'super_fired' || sp.kind === 'hero_down';
+  const isAce = sp.kind === 'ace_spree' || sp.kind === 'objective_claimed' || sp.kind === 'objective_spawn';
+  const col = isClimax ? 0xff4636 : isAce ? 0xffd85e : 0xff9238;
+  const pulse = 1 + Math.sin(t * (isClimax ? 8.5 : 5.2)) * 0.08;
+
+  rig.g.visible = true;
+  rig.g.position.set(tx, gy, ty);
+  rig.outerRing.scale.setScalar(radius * pulse);
+  rig.outerRing.rotation.z = t * 1.1;
+  rig.outerRing.material.color.setHex(col);
+  rig.outerRing.material.opacity = isClimax ? 0.85 : 0.72;
+
+  rig.innerRing.scale.setScalar(radius * (1.04 - Math.sin(t * 6.0) * 0.06));
+  rig.innerRing.rotation.z = -t * 1.65;
+  rig.innerRing.material.color.setHex(isClimax ? 0xffcf78 : 0xffffff);
+
+  const beamScale = Math.max(0.75, Math.min(2.2, radius * 0.55));
+  rig.beam.scale.set(beamScale, isClimax ? 1.25 : 0.95, beamScale);
+  rig.beam.material.color.setHex(col);
+  rig.beam.material.opacity = (isClimax ? 0.28 : 0.18) * (0.82 + 0.18 * Math.sin(t * 5.0));
 }

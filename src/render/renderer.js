@@ -21,7 +21,7 @@ import { getQualityPreset, resolveQualityTier } from '../app/platformSettings.js
 import { contactTexture, scorchTexture, moltenTexture, trackTexture, headlightTexture, radarSweepTexture, reticleTexture, createOfflineBoltTexture, createRepairWrenchTexture, createStanceBadgeTexture, createExposedEyeTexture } from '../engine/proceduralTextures.js';
 import { computeBattleDamageTrailSpec, buildSuperStrikeTelegraphSpec, computeBuildingPowerAlertSpec, computeBuildingRepairHaloSpec, computeOverclockAuraSpec, computeFuelDepotHazardSpec, computeHeroUltReadySpec, computeGarrisonFortressSpec, computeDebuffVisualSpec, computeUpgradeAuraSpec, computeParachuteDropPose, isFriendlyStealthExposed, computeIronCurtainVisualSpec, createBurningPatchState, computeHarvesterOreFillState, resolveUnitStanceBadge, SUPER_AFTERMATH_CONFIG, createSuperAftermathState, DOWNWASH_AIRCRAFT, computeAircraftDownwashSpec, SEARCHLIGHT_TURRET_TYPES, resolveSearchlightColor } from '../data/indicatorSpecs.js';
 import { createRendererGeoPool, getOverlayGeos } from './entityIndicators.js';
-import { spawnSuperAftermath as spawnSuperAftermathImpl, syncSuperAftermaths as syncSuperAftermathsImpl, spawnBurningPatch as spawnBurningPatchImpl, syncBurningPatches as syncBurningPatchesImpl, syncSuperChargeSpires as syncSuperChargeSpiresImpl, syncSupportTethers as syncSupportTethersImpl, syncCratesAndZones as syncCratesAndZonesImpl } from './battlefieldOverlays.js';
+import { spawnSuperAftermath as spawnSuperAftermathImpl, syncSuperAftermaths as syncSuperAftermathsImpl, spawnBurningPatch as spawnBurningPatchImpl, syncBurningPatches as syncBurningPatchesImpl, syncSuperChargeSpires as syncSuperChargeSpiresImpl, syncSupportTethers as syncSupportTethersImpl, syncCratesAndZones as syncCratesAndZonesImpl, setBroadcastSpotlight as setBroadcastSpotlightImpl } from './battlefieldOverlays.js';
 import { createRenderPipeline } from "./renderPipeline.js";
 import { createRedAlertFxRegistry } from "./fxRedAlertPack.js";
 import { RtsCameraController } from "../engine/render3d/rtsCamera.js";
@@ -783,6 +783,7 @@ export class Renderer {
     if (this.superAftermathPool) for (const item of this.superAftermathPool) item.g.visible = false;
     if (this.burningPatches) this.burningPatches.length = 0;
     if (this.burningPatchPool) for (const item of this.burningPatchPool) item.g.visible = false;
+    setBroadcastSpotlightImpl(this, null);
     if (this.supportTetherPool) for (const item of this.supportTetherPool) item.g.visible = false;
     this.livingActors?.reset();
     if (this._livingIconTexCache) {
@@ -1404,9 +1405,9 @@ export class Renderer {
     return tex;
   }
 
-  // M5 3D 中场补给箱 / 扫描圈 / 燃烧区（委托至 battlefieldOverlays.js）
+  // M5 3D 中场补给箱 / 扫描圈 / 燃烧区 / 直播焦点信标（委托至 battlefieldOverlays.js）
   syncCratesAndZones() { return syncCratesAndZonesImpl(this); }
-
+  setBroadcastSpotlight(spec) { return setBroadcastSpotlightImpl(this, spec); }
   // M6 运行时无刷新切换高/中/低画质档位（立即更新 DPR、阴影、后处理 MSAA、云影与粒子预算）
   setQuality(tier) {
     const q = getQualityPreset(tier);

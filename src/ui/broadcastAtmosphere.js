@@ -6,17 +6,30 @@
 
 import { escapeHtml as esc } from './html.js';
 import { isEn } from '../i18n/i18n.js';
+import { MAP_TYPES } from '../config.js';
+import { PAINTS } from '../sim/roster.js';
+import { SUB_FACTIONS } from '../sim/doctrines.js';
 
 const MAX_SEEN_DANMAKU = 140;
 const DANMAKU_LANES = 4;
+const MAP_EN_NAMES = {
+  standard: 'Standard Skirmish',
+  river: 'Twin Rivers',
+  maze: 'Oasis Maze',
+  plains: 'Open Plains',
+  urban: 'Urban Ruins',
+  arctic: 'Arctic Citadel',
+};
 
 export function createBroadcastAtmosphere({
   getSound = () => null,
   onFocus = null,
+  onSpotlight3D = null,
 } = {}) {
   const spotEl = typeof document !== 'undefined' ? document.getElementById('broadcastSpotlight') : null;
   const vigEl = typeof document !== 'undefined' ? document.getElementById('broadcastHypeVignette') : null;
   const dmEl = typeof document !== 'undefined' ? document.getElementById('broadcastDanmakuLayer') : null;
+  const introEl = typeof document !== 'undefined' ? document.getElementById('broadcastVsIntro') : null;
 
   let active = false;
   let danmakuEnabled = true;
@@ -26,6 +39,8 @@ export function createBroadcastAtmosphere({
   let lastVigTier = '';
   let laneCursor = 0;
   let lastCrowdMs = 0;
+  let introTtlSec = 0;
+  let introMatchSig = '';
   let cachedNoiseCtx = null;
   let cachedNoiseBuf = null;
   let crowdBusGain = null;
@@ -265,13 +280,59 @@ export function createBroadcastAtmosphere({
         lastSpotSig = '';
         lastVigTier = '';
         lastStingerSeq = 0;
+        introTtlSec = 0;
+        introMatchSig = '';
         seenDanmaku.clear();
+        getSound()?.setBroadcastHype?.(0, 'CALM');
+        onSpotlight3D?.(null);
         if (spotEl) spotEl.hidden = true;
         if (vigEl) vigEl.hidden = true;
+        if (introEl) introEl.hidden = true;
         if (dmEl) { dmEl.hidden = true; dmEl.innerHTML = ''; }
       } else if (dmEl) {
         dmEl.hidden = !danmakuEnabled;
       }
+    },
+    showMatchIntro({ matchId, map, seatMeta = [], series = null } = {}) {
+      if (!active || !introEl || seatMeta.length < 2) return;
+      const sig = `${matchId}|${seatMeta.map(s => s.agentName).join(':')}`;
+      if (sig === introMatchSig) return;
+      introMatchSig = sig;
+      introTtlSec = 5.4;
+      const en = isEn();
+      const mapMeta = MAP_TYPES[map] || MAP_TYPES.standard;
+      const mapLabel = en ? (MAP_EN_NAMES[map] || 'Battlefield') : (mapMeta?.name || map || '战区');
+      const l = seatMeta[0];
+      const r = seatMeta[1];
+      const lCol = PAINTS[l?.color]?.color || '#4da3ff';
+      const rCol = PAINTS[r?.color]?.color || '#ff5545';
+      const docName = (d) => {
+        const spec = d && SUB_FACTIONS[d];
+        return spec ? (en ? (spec.enName || spec.id) : (spec.name || spec.id)) : '';
+      };
+      const lDoc = docName(l?.doctrine);
+      const rDoc = docName(r?.doctrine);
+      const gameNo = Number(series?.gameNo) || 1;
+      const w1 = Number(series?.winsByTeam?.[1] || 0);
+      const w2 = Number(series?.winsByTeam?.[2] || 0);
+      introEl.hidden = false;
+      introEl.classList.remove('is-fading');
+      introEl.innerHTML = `<div class="bvi-top">`
+        + `<span class="bvi-badge">📺 ${en ? 'LIVE ESPORTS BROADCAST' : '红警电竞直播 · LIVE'}</span>`
+        + `<span class="bvi-map">🗺 ${esc(mapLabel)}</span>`
+        + `<span class="bvi-series">GAME ${gameNo} · ${w1}–${w2}</span>`
+        + `</div>`
+        + `<div class="bvi-duel">`
+        + `<div class="bvi-side is-left" style="--side-col:${lCol}"><b>${esc(l.agentName || l.side)}</b>${lDoc ? `<small>${esc(lDoc)}</small>` : ''}</div>`
+        + `<span class="bvi-vs">VS</span>`
+        + `<div class="bvi-side is-right" style="--side-col:${rCol}"><b>${esc(r.agentName || r.side)}</b>${rDoc ? `<small>${esc(rDoc)}</small>` : ''}</div>`
+        + `</div>`;
+    },
+    tick(dt) {
+      if (!active || introTtlSec <= 0 || !introEl) return;
+      introTtlSec = Math.max(0, introTtlSec - dt);
+      if (introTtlSec <= 0.7) introEl.classList.add('is-fading');
+      if (introTtlSec <= 0) introEl.hidden = true;
     },
     setAnchorSpeaking(speaking) {
       anchorSpeaking = !!speaking;
@@ -299,6 +360,22 @@ export function createBroadcastAtmosphere({
       const hideForRecap = !!aud.showRecap;
       renderSpotlight(dir, hideForRecap);
       renderVignette(dir, hideForRecap);
+      // Drive adaptive BGM energy + 3D in-world spotlight beacon!
+      if (dir && !hideForRecap) {
+        getSound()?.setBroadcastHype?.(dir.hypeScore || 0, dir.directorPhase || 'CALM');
+        const sp = dir.spotlight;
+        const st = dir.storyline;
+        if (sp && (Number.isFinite(sp.x) || sp.unitId != null)) {
+          onSpotlight3D?.({ x: sp.x, y: sp.y, unitId: sp.unitId ?? null, kind: sp.kind, phase: dir.directorPhase, side: sp.side });
+        } else if (st && Number.isFinite(st.x) && Number.isFinite(st.y) && (dir.hypeScore || 0) >= 38) {
+          onSpotlight3D?.({ x: st.x, y: st.y, unitId: null, kind: 'ace_spree', phase: dir.directorPhase, side: null });
+        } else {
+          onSpotlight3D?.(null);
+        }
+      } else {
+        getSound()?.setBroadcastHype?.(0, 'CALM');
+        onSpotlight3D?.(null);
+      }
       if (dir?.stinger && dir.stinger.seq > lastStingerSeq) {
         // Skip playing stale historical stingers on initial page load
         const wasZero = lastStingerSeq === 0;
