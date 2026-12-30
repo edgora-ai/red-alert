@@ -3,7 +3,7 @@
 // or standalone headless stdio MCP server (`mcp-server.mjs`).
 
 import crypto from 'node:crypto';
-import { GAME_MODES, MAP_TYPES, TICK_RATE, ECON, UNITS } from '../src/config.js';
+import { GAME_MODES, MAP_TYPES, TICK_RATE, ECON, UNITS, resolveModeKey } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import { computeWorldHash } from '../src/sim/lockstep.js';
 import { sanitizeMutators } from '../src/sim/mutators.js';
@@ -133,6 +133,10 @@ export function decideDemoBotActions(obs, mem = {}) {
 
   const canBuild = id => (obs.capabilities?.buildableBuildings || []).some(b => b.id === id);
   const canTrain = id => (obs.capabilities?.buildableUnits || []).some(u => u.id === id);
+  const canUpgrade = id => (obs.capabilities?.buildableUpgrades || []).some(u => u.id === id);
+  const radarBusy = (obs.myBuildings || []).some(b => b.type === 'radar' && b.queue?.length);
+  const visEnemyAir = (obs.visibleEnemies?.units || []).filter(u => UNITS[u.type]?.fly);
+  const myHunters = (obs.myUnits || []).filter(u => u.type === 'hunter').length;
 
   // 3. Macro build order (respects credits, prereqs, and power grid)
   if (!obs.pendingPlacement && !yardBusy) {
@@ -161,29 +165,47 @@ export function decideDemoBotActions(obs, mem = {}) {
     } else {
       const defType = isAllied ? 'laser' : 'tesla';
       const defCount = bCounts[defType] || 0;
-      if (defCount < 2 && obs.timeSec >= 70 && econ.credits >= 1100 && canBuild(defType)) {
+      if (visEnemyAir.length > 0 && (bCounts.sam || 0) < 2 && econ.credits >= 800 && canBuild('sam')) {
+        actions.push({ type: 'produce', item: 'sam' });
+        reasons.push('Enemy air threat spotted — deploying SAM site');
+      } else if (defCount < 2 && obs.timeSec >= 70 && econ.credits >= 1100 && canBuild(defType)) {
         actions.push({ type: 'produce', item: defType });
         reasons.push(`Fortifying base perimeter with ${defType}`);
+      } else if ((bCounts.npower || 0) < 1 && (bCounts.radar || 0) >= 1 && obs.timeSec >= 95 && econ.credits >= 1400 && canBuild('npower')) {
+        actions.push({ type: 'produce', item: 'npower' });
+        reasons.push('Constructing Nuclear Reactor to unlock T3 flagships & superweapon');
       } else if ((bCounts.factory || 0) < 2 && obs.timeSec >= 110 && econ.credits >= 2200 && canBuild('factory')) {
         actions.push({ type: 'produce', item: 'factory' });
         reasons.push('Adding 2nd War Factory for dual-line armor surge');
-      } else if ((bCounts.super || 0) < 1 && obs.timeSec >= 160 && econ.credits >= 3600 && canBuild('super')) {
-        actions.push({ type: 'produce', item: 'super' });
-        reasons.push('Constructing Superweapon');
       }
     }
   }
 
-  // 4. Economy harvester safeguard & continuous mixed-arms production
+  // 3.5 Tech Research & Superweapon Unlock (reads buildableUpgrades — fixes P0-B Demo Bot tech blindness!)
+  if (!radarBusy && (bCounts.radar || 0) >= 1) {
+    const techOrder = obs.timeSec >= 140 && econ.credits >= 3200
+      ? ['super', 'ap', 'composite', isAllied ? 'lens' : 'overload', 'mining']
+      : ['ap', 'mining', 'composite', isAllied ? 'lens' : 'overload', 'super'];
+    const techPick = techOrder.find(id => canUpgrade(id));
+    if (techPick && econ.credits >= (techPick === 'super' ? 3200 : 1200)) {
+      actions.push({ type: 'produce', item: techPick });
+      reasons.push(techPick === 'super' ? 'Unlocking faction Superweapon!' : `Researching ${techPick} tech upgrade`);
+    }
+  }
+
+  // 4. Economy harvester safeguard, AA response & continuous mixed-arms production
   const harvCount = econ.harvesters || 0;
   const targetHarv = Math.min(3, Math.max(1, (bCounts.refinery || 0) + 1));
   if (!factoryBusy && harvCount < targetHarv && canTrain('harvester')) {
     actions.push({ type: 'produce', item: 'harvester', n: 1 });
     reasons.push(`Training Harvester (${harvCount}/${targetHarv})`);
+  } else if (!factoryBusy && visEnemyAir.length > 0 && myHunters < Math.min(4, visEnemyAir.length + 1) && canTrain('hunter')) {
+    actions.push({ type: 'produce', item: 'hunter', n: 1 });
+    reasons.push('Enemy air detected — training Hunter AA');
   } else if (!factoryBusy) {
     const heavyPool = isAllied
-      ? ['titan', 'prism', 'gunship', 'cheetah']
-      : ['apoc', 'kirov', 'gunship', 'tyrant'];
+      ? ['titan', 'prism', 'gunship', 'reaper', 'cheetah']
+      : ['apoc', 'kirov', 'carrier', 'tyrant'];
     const pick = heavyPool.find(id => canTrain(id));
     if (pick) {
       const n = (pick === 'cheetah' || pick === 'tyrant') && econ.credits >= 1800 ? 2 : 1;
@@ -361,6 +383,15 @@ export function decideDemoBotActions(obs, mem = {}) {
       actions.push({ type: 'power', power: 'paradrop', x: dropX, y: dropY });
       reasons.push(`Paradrop reinforcements @(${Math.round(dropX)},${Math.round(dropY)})`);
       break;
+    }
+    if (p.id === 'ironcurtain' && allFoes.length) {
+      const leadArmor = (obs.myUnits || []).find(u => !u.harvester && !u.fly && !UNITS[u.type]?.inf && u.hp < u.maxHp * 0.85)
+        || (obs.myUnits || []).find(u => !u.harvester && !u.fly && !UNITS[u.type]?.inf);
+      if (leadArmor) {
+        actions.push({ type: 'power', power: 'ironcurtain', x: leadArmor.x, y: leadArmor.y });
+        reasons.push(`Casting Iron Curtain on frontline ${leadArmor.type}!`);
+        break;
+      }
     }
     if ((p.id === 'airstrike' || p.id === 'barrage' || p.id === 'emp') && (visBuildings.length || visUnits.length)) {
       const t = visBuildings[0] || visUnits[0];
@@ -696,8 +727,9 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, base
       ? opts.preset
       : 'agent_vs_agent';
     const map = Object.hasOwn(MAP_TYPES, opts.map) ? opts.map : 'standard';
-    const modeKey = (Object.hasOwn(GAME_MODES, opts.modeKey) && !GAME_MODES[opts.modeKey].campaign && !GAME_MODES[opts.modeKey].survival)
-      ? opts.modeKey
+    const resolvedMode = resolveModeKey(opts.modeKey || 'classic');
+    const modeKey = (Object.hasOwn(GAME_MODES, resolvedMode) && !GAME_MODES[resolvedMode].campaign && !GAME_MODES[resolvedMode].survival)
+      ? resolvedMode
       : 'classic';
     const fund = Math.max(2000, Math.min(50000, Math.floor(Number(opts.fund) || ECON.startCredits)));
     const limit = [0, 10, 20, 30].includes(Number(opts.limit)) ? Number(opts.limit) : 20;

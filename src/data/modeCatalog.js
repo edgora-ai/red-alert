@@ -47,7 +47,15 @@ export const GAME_MODES = {
   campaign: { name: '剧情战役', desc: '六幕剧本战役（序章 + I–V 幕）：EVA 实时战术播报、轨道援军空降与战场天象骤变！', campaign: true, aiWaveMul: 0.9, trickleMul: 1.1, neutralMul: 1 },
   survival: { name: '无尽生存', desc: '单守基地迎战无限递增波次与 Boss 潮，每波清场触发肉鸽三选一永久强化！', survival: true, aiWaveMul: 1, trickleMul: 0, neutralMul: 1.5 },
   classic:  { name: '经典歼灭', desc: '标准节奏', aiWaveMul: 1, trickleMul: 1, neutralMul: 1 },
-  blitz:    { name: '闪电战', desc: '双倍节奏 · 快攻快守', aiWaveMul: 0.5, trickleMul: 2, neutralMul: 1 },
-  standoff: { name: '重装对决', desc: '开局泰坦 vs 天启', aiWaveMul: 1.2, trickleMul: 1, neutralMul: 1, eliteStart: true },
+  blitz:    { name: '闪电战', desc: '造兵与建造 ×1.5 · 采矿 ×1.35 · 快攻快守', aiWaveMul: 0.5, trickleMul: 2, neutralMul: 1, prodSpeedMul: 1.5, miningMul: 1.35, eventTempoMul: 0.7 },
+  standoff: { name: '重装对决', desc: '开局 +$2,500 军费 · 基地炮塔设防 · 泰坦 vs 天启', aiWaveMul: 1.2, trickleMul: 1, neutralMul: 1, eliteStart: true, startFundsBonus: 2500, fortifiedStart: true },
   neutral:  { name: '中立争夺', desc: '补给站收入 ×3 · 占领奖金', aiWaveMul: 1, trickleMul: 1, neutralMul: 3, captureBonus: 800 },
 };
+
+export const MODE_KEY_ALIASES = { fast: 'blitz' };
+
+export function resolveModeKey(key, fallback = 'classic') {
+  if (typeof key !== 'string') return fallback;
+  const canonical = MODE_KEY_ALIASES[key] || key;
+  return Object.hasOwn(GAME_MODES, canonical) ? canonical : fallback;
+}

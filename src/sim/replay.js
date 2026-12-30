@@ -119,6 +119,7 @@ export function decodeReplayCode(code) {
     const parsed = JSON.parse(fromBase64Url(trimmed.slice(REPLAY_PREFIX.length)));
     if (!parsed || parsed.v !== REPLAY_VERSION) return null;
     if (!parsed.config || typeof parsed.config.seed !== 'number' || !Number.isFinite(parsed.config.seed) || !Array.isArray(parsed.commands)) return null;
+    if (parsed.config.modeKey === 'fast') parsed.config.modeKey = 'blitz';
     if (!GAME_MODES[parsed.config.modeKey]) return null;
     const safeStr = (v, max = 64) => String(v ?? '').replace(/[<>"'`]/g, '').trim().slice(0, max);
     const m = parsed.meta && typeof parsed.meta === 'object' ? parsed.meta : {};

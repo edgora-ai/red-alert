@@ -70,7 +70,8 @@ export class Commander {
   constructor(world, side = 'enemy', diff = 'normal', opts = {}) {
     this.world = world;
     this.side = side;
-    this.diff = DIFFS[diff] || DIFFS.normal;
+    this.diffKey = DIFFS[diff] ? diff : 'normal';
+    this.diff = DIFFS[this.diffKey];
     this.blue = world.sides[side].faction === 'player';
     this.personality = pickAiPersonality(world, side, opts.personality);
     if (world.sides[side]) world.sides[side].personality = this.personality.id;
@@ -167,7 +168,7 @@ export class Commander {
     this.fireSuper();
     aiUsePowers(w, this.side, this.diff, this.waveNo, this.decisionN);
     aiUseHeroSkills(w, this.side, this.diff, this.decisionN);
-    aiMaybeCastDoctrineProtocol(w, this.side, this.diff, this.waveNo);
+    aiMaybeCastDoctrineProtocol(w, this.side, this.diffKey, this.waveNo);
   }
 
   // 敌军指挥官性格电台（严格限频 35s，仅在关键战术动作发生时切入敌方频段）
@@ -374,7 +375,7 @@ export class Commander {
             cycle = [...cycle, 'apoc'];
           }
         }
-        if (hasRadar && hasNPower && this.diff.incomeMul > 1.2) cycle = [...cycle, 'titan', 'carrier'];
+        if (hasRadar && hasNPower && this.diff.incomeMul > 1.2) cycle = [...cycle, this.blue ? 'titan' : 'apoc', this.blue ? 'gunship' : 'carrier'];
         const docId = w.subFaction?.[s]?.id;
         if (docId === 'skyborne' && hasRadar) {
           cycle = hasNPower ? ['reaper', 'gunship', 'aurora', 'ghost', 'hunter'] : ['ghost', 'reaper', 'hunter', 'cheetah'];

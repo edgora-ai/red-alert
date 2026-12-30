@@ -177,8 +177,8 @@ export function applyCombatStatuses(world, target, raw, dtype, src, isFlankCrit 
     }
   }
 
-  // B. 重甲熔甲破防（具名穿甲重炮 / 侧背暴击 / 烈焰 / 光棱 / 轨炮逐层叠加，最多 3 层 +30% 易伤；若本发刚引爆破甲爆裂则不重复叠加）
-  const isBreachWeapon = !!src && (dtype === 'shell' || dtype === 'flame' || src.weapon === 'prismW' || src.weapon === 'railW');
+  // B. 重甲熔甲破防（具名穿甲重炮 / 天启反坦导弹 / 侧背暴击 / 烈焰 / 光棱 / 轨炮逐层叠加，最多 3 层 +30% 易伤）
+  const isBreachWeapon = !!src && (dtype === 'shell' || dtype === 'flame' || src.weapon === 'prismW' || src.weapon === 'railW' || src.weapon === 'apocW');
   if (!skipShred && def.armor === 'heavy' && (isFlankCrit || (isBreachWeapon && raw >= 45))) {
     const prev = target.shred || 0;
     const add = isFlankCrit ? 2 : 1;

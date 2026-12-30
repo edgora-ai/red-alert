@@ -232,7 +232,7 @@ export function tickObjectives(world) {
       if (obj.progress >= obj.goal) {
         grantObjectiveReward(world, side, obj);
         world.activeObjective = null;
-        world.nextObjectiveAt = world.tickCount + OBJECTIVE_RULES.interval;
+        world.nextObjectiveAt = world.tickCount + Math.max(900, Math.round(OBJECTIVE_RULES.interval * (world.mode?.eventTempoMul ?? 1)));
         return;
       }
     } else if (obj.progress > 0) {
@@ -254,6 +254,6 @@ export function tickObjectives(world) {
   }
   if (obj.ttl <= 0) {
     world.activeObjective = null;
-    world.nextObjectiveAt = world.tickCount + OBJECTIVE_RULES.interval;
+    world.nextObjectiveAt = world.tickCount + Math.max(900, Math.round(OBJECTIVE_RULES.interval * (world.mode?.eventTempoMul ?? 1)));
   }
 }

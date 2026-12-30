@@ -36,4 +36,5 @@ export {
   MAP_TYPES,
   RIFT_MODULES,
   GAME_MODES,
+  resolveModeKey,
 } from './data/modeCatalog.js';

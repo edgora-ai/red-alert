@@ -20,7 +20,8 @@ const MAP_NAMES = {
 const MODE_NAMES = {
   classic: ['经典歼灭', 'Classic'],
   apex: ['机甲决战', 'Apex Mechs'],
-  fast: ['极速交锋', 'Blitz'],
+  blitz: ['闪电战', 'Blitz'],
+  fast: ['闪电战', 'Blitz'],
   rift: ['星核争夺', 'Star Rift'],
 };
 

@@ -406,12 +406,13 @@ function fireOne(world, e, w, target, off = 0) {
   const mutDmgMul = world.mutatorDmgMul || 1;
   const aceAuraMul = (e.kind === 'unit' && isInspiredByAce(world, e)) ? ACE_AURA_RULES.dmgMul : 1;
   let dmg = w.dmg * (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1) * scrapMul * overchargeMul * ionEnergyMul * mutDmgMul * aceAuraMul; // 老兵 + 全军火力 + 武器专属 + 废料改装 + 超频充能 + 离子风暴增幅 + 变异规则 + 王牌光环
-  // PR #26 经典红警「光棱充能折射」：附近最多 3 台友方/队友光棱坦克汇聚光束，每台增伤 +25%（最高 +75%）！
+  // PR #26 + P0-B 经典红警「光棱充能折射」：附近最多 3 台友方光棱汇聚增伤（+25%/台），同步消耗支援台 18t 充能冷却（杜绝零成本无限全速串联）
   if (e.type === 'prism' && e.weapon === 'prismW') {
     const supporters = findPrismSupporters(world, e);
     if (supporters.length > 0) {
       dmg *= 1 + supporters.length * COMBO_RULES.prismLinkBonus;
       for (const sup of supporters) {
+        sup.cooldown = Math.max(sup.cooldown || 0, 18);
         world.fx.push({
           type: 'prismLink', side: e.side,
           x1: sup.x, y1: sup.y, x2: e.x, y2: e.y,
@@ -526,7 +527,7 @@ function fireOne(world, e, w, target, off = 0) {
     world.projectiles.push({
       x: e.x, y: e.y + off, targetId: target.id, tx: target.x, ty: target.y,
       speed: w.projSpeed, weapon: e.weapon, side: e.side, srcId: e.id, vet, techBoost,
-      dmgMul: (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1) * scrapMul * overchargeMul * ionEnergyMul * mutDmgMul,
+      dmgMul: (e.dmgMul || 1) * (ups?.fire || 1) * (ups?.wf?.[e.weapon] || 1) * scrapMul * overchargeMul * ionEnergyMul * mutDmgMul * aceAuraMul,
       // 轮49：homing 与 dtype 解耦（此前只有导弹追踪；泰坦电磁炮弹末端制导，设定自洽，
       // 否则高速炮打移动靶全脱靶，$3200 终极被 $2800 碾压）
       homing: w.homing ?? w.dtype === 'missile',
