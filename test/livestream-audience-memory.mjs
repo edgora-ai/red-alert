@@ -21,6 +21,8 @@ import {
 import { createArenaManager, callMcpTool } from '../scripts/arena-core.mjs';
 import { createAgentArenaServer } from '../scripts/agent-server.mjs';
 import { createArenaTtsService, sanitizeSpeechText, stripCosyVoiceTags, ANCHOR_PERSONAS } from '../scripts/arena-tts.mjs';
+import { triggerDirectorHighlight } from '../scripts/arena-director.mjs';
+import { createBroadcastAtmosphere } from '../src/ui/broadcastAtmosphere.js';
 import { Sound } from '../src/audio/audio.js';
 
 test('LS-1: Persistent Viewer Memory learns faction, favorite unit, chaos style, loyalty, streaks & grudges across reloads', () => {
@@ -502,6 +504,103 @@ test('LS-6: LLM Live Anchor Studio, Neural TTS cache/API, Broadcast Brief, Auto-
     } finally {
       mgr.destroyAll();
     }
+  } finally {
+    await srv.close();
+  }
+});
+
+test('LS-7: Event-Driven Broadcast Director, Hype Score, Spotlight, Danmaku Wave, joinSeat name & Atmosphere HUD', async () => {
+  const srv = createAgentArenaServer({
+    port: 0,
+    host: '127.0.0.1',
+    silent: true,
+    viewerStorePath: null,
+    ttsEnabled: false,
+  });
+  const { port } = await srv.start();
+  try {
+    const base = `http://127.0.0.1:${port}`;
+    const created = await (await fetch(`${base}/api/arena/matches`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset: 'agent_vs_agent', stepMode: true }),
+    })).json();
+
+    // 1) joinSeat honors `name` alias and NEVER clobbers with 'External Agent'
+    const joined = await (await fetch(`${base}/api/arena/matches/${created.id}/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ side: 'player', name: '蓝军·盟军棱镜旅' }),
+    })).json();
+    assert.equal(joined.agentName, '蓝军·盟军棱镜旅');
+
+    // 2) LLM Anchor live on air -> EVEN priority 4 auto-template yields completely!
+    await fetch(`${base}/api/arena/matches/${created.id}/anchor`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ speaker: 'lead', mood: 'calm', textZh: '欢迎来到双河渡口演播室。' }),
+    });
+    const autoP4 = await (await fetch(`${base}/api/arena/matches/${created.id}/anchor`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ speaker: 'lead', mood: 'epic', textZh: '比赛结束模板不应抢话', priority: 4, source: 'auto' }),
+    })).json();
+    assert.equal(autoP4.ok, false, 'Even priority-4 auto template must yield while live LLM anchor is connected');
+
+    // 3) Broadcast Director state present in brief & audience + real viewer chat spawns golden VIP danmaku!
+    await fetch(`${base}/api/arena/matches/${created.id}/audience`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'chat', user: '老粉阿伟', platform: 'bili', text: '蓝军光棱给我冲！！' }),
+    });
+    const brief1 = await (await fetch(`${base}/api/arena/matches/${created.id}/anchor`)).json();
+    assert.ok(brief1.director, 'Brief includes director telemetry');
+    assert.equal(brief1.director.directorPhase, 'CALM');
+    assert.ok(typeof brief1.directorGuidance === 'string' && brief1.directorGuidance.includes('CALM_STORYLINE'));
+    assert.ok(brief1.director.danmaku.some(b => b.style === 'vip' && b.user === '老粉阿伟'));
+
+    // 4) Trigger S-tier highlight -> spikes hypeScore to CLIMAX, emits stinger + danmaku wave + wakes anchor long-poll!
+    const room = srv.manager.getMatchRoom(created.id);
+    const prevSeq = room.director.urgentSeq;
+    triggerDirectorHighlight(room, {
+      kind: 'base_siege',
+      urgency: 5,
+      hypeBoost: 40,
+      titleZh: '🚨 基地告急 · 蓝军强拆红军老家！',
+      titleEn: '🚨 BASE SIEGE · BLUE BREACHING MAIN BASE!',
+      subtitleZh: '6 辆主力坦克压至主基地门前',
+      subtitleEn: '6 heavy tanks hammering the main base',
+      x: 72,
+      y: 72,
+      stingerKind: 'climax',
+      danmakuBank: 'base_siege',
+    });
+
+    const t0 = Date.now();
+    const wakeBrief = await (await fetch(`${base}/api/arena/matches/${created.id}/anchor?waitSec=6&sinceSeq=${prevSeq}`)).json();
+    assert.ok((Date.now() - t0) < 1500, 'Long-poll wakes immediately when unseen S-tier highlight is present');
+    assert.equal(wakeBrief.wakeReason, 'S_TIER_HIGHLIGHT');
+    assert.equal(wakeBrief.director.directorPhase, 'CLIMAX');
+    assert.ok(wakeBrief.director.hypeScore >= 85);
+    assert.equal(wakeBrief.director.spotlight?.kind, 'base_siege');
+    assert.equal(wakeBrief.director.spotlight?.x, 72);
+    assert.ok(wakeBrief.director.stinger?.seq >= 1);
+    assert.ok(wakeBrief.directorGuidance.includes('CLIMAX_ALL_OUT'));
+
+    // EN strings in spotlight & danmaku must contain ZERO CJK characters
+    assert.ok(!/[\u4e00-\u9fff]/.test(wakeBrief.director.spotlight.titleEn), 'Spotlight EN title has zero CJK');
+    assert.ok(!/[\u4e00-\u9fff]/.test(wakeBrief.director.spotlight.subtitleEn), 'Spotlight EN subtitle has zero CJK');
+    for (const dm of wakeBrief.director.danmaku.filter(d => d.style !== 'vip')) {
+      assert.ok(!/[\u4e00-\u9fff]/.test(dm.textEn), `Danmaku EN bullet has zero CJK: ${dm.textEn}`);
+    }
+
+    // 5) Frontend Broadcast Atmosphere controller initializes & updates safely in headless Node
+    const atmo = createBroadcastAtmosphere();
+    atmo.setActive(true);
+    assert.equal(atmo.danmakuEnabled, true);
+    assert.equal(atmo.toggleDanmaku(), false);
+    atmo.update({ director: wakeBrief.director });
+    atmo.destroy();
   } finally {
     await srv.close();
   }

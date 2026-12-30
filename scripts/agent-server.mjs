@@ -429,7 +429,22 @@ export function createAgentArenaServer({
           }
 
           if (sub === 'anchor' && req.method === 'GET') {
+            const waitSec = Number(url.searchParams.get('waitSec') || 0);
+            const rawSince = url.searchParams.get('sinceSeq');
+            const sinceSeq = rawSince !== null && rawSince !== '' ? Number(rawSince) : null;
+            if (waitSec > 0) {
+              return sendJson(res, 200, await manager.waitForAnchorBeat(matchId, { maxSec: waitSec, sinceSeq }));
+            }
             return sendJson(res, 200, manager.getBroadcastBrief(matchId));
+          }
+
+          if (sub === 'anchor-wait' && req.method === 'POST') {
+            const body = await readJsonBody(req);
+            const sinceSeq = body.sinceSeq !== undefined && body.sinceSeq !== null && body.sinceSeq !== '' ? Number(body.sinceSeq) : null;
+            return sendJson(res, 200, await manager.waitForAnchorBeat(matchId, {
+              maxSec: Number(body.maxSec ?? body.waitSec ?? body.seconds ?? 13),
+              sinceSeq,
+            }));
           }
 
           if (sub === 'anchor' && req.method === 'POST') {
