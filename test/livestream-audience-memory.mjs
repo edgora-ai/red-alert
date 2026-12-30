@@ -20,7 +20,7 @@ import {
 } from '../src/sim/broadcastCaster.js';
 import { createArenaManager, callMcpTool } from '../scripts/arena-core.mjs';
 import { createAgentArenaServer } from '../scripts/agent-server.mjs';
-import { createArenaTtsService, sanitizeSpeechText, ANCHOR_PERSONAS } from '../scripts/arena-tts.mjs';
+import { createArenaTtsService, sanitizeSpeechText, stripCosyVoiceTags, ANCHOR_PERSONAS } from '../scripts/arena-tts.mjs';
 import { Sound } from '../src/audio/audio.js';
 
 test('LS-1: Persistent Viewer Memory learns faction, favorite unit, chaos style, loyalty, streaks & grudges across reloads', () => {
@@ -362,8 +362,10 @@ test('LS-5: 2v2 team-aware Win-Prob, team prediction settlement & losing-team sh
 });
 
 test('LS-6: LLM Live Anchor Studio, Neural TTS cache/API, Broadcast Brief, Auto-Voice mic yield & MCP tools', async () => {
-  // 1) Speech text sanitization, stable voice cast & TTS cache deduplication
+  // 1) Speech text sanitization, CosyVoice3 [laughter]/[breath] tag preservation, stable voice cast & TTS cache deduplication
   assert.equal(sanitizeSpeechText('🔥 **@阿伟** 冲呀!\n\t#蓝'), '@阿伟 冲呀! 蓝');
+  assert.equal(sanitizeSpeechText('老孙你这预测[laughter]又奶反了', 64, { preserveCosyTags: true }), '老孙你这预测[laughter]又奶反了');
+  assert.equal(stripCosyVoiceTags('老孙你这预测[laughter]又奶反了'), '老孙你这预测又奶反了');
   assert.equal(ANCHOR_PERSONAS.lead.voiceZh, 'zh-CN-YunjianNeural');
   assert.equal(ANCHOR_PERSONAS.cohost.voiceZh, 'zh-CN-XiaoxiaoNeural', 'Co-host must use rock-solid XiaoxiaoNeural, never unstable cartoon XiaoyiNeural');
   const trimmed = sanitizeSpeechText('家人们快看中路！蓝军三台光棱直接融化红军主力！红军刚才还吹无敌呢，这下彻底被打肿脸啦，赶紧回家爆防空吧！', 34);

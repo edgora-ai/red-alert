@@ -5,7 +5,7 @@ import { TICK_RATE, UNITS } from '../src/config.js';
 import { pickPollOptions } from '../src/sim/audienceEvents.js';
 import { normalizeViewerId, formatViewerBadge } from '../src/sim/viewerMemory.js';
 import { computeLiveWinProb, buildBroadcastShowRecap, pickCommanderTaunt, describeSector } from '../src/sim/broadcastCaster.js';
-import { ANCHOR_PERSONAS, sanitizeSpeechText } from './arena-tts.mjs';
+import { ANCHOR_PERSONAS, sanitizeSpeechText, stripCosyVoiceTags } from './arena-tts.mjs';
 
 const POLL_FIRST_TICK = 65 * TICK_RATE;
 const POLL_INTERVAL_TICKS = 90 * TICK_RATE;
@@ -95,9 +95,12 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
 
     const rawZh = String(beat.textZh || beat.zh || beat.text || '').replace(/[\r\n]+/g, ' ').trim();
     const rawEn = String(beat.textEn || beat.en || (!rawZh ? beat.text || '' : '')).replace(/[\r\n]+/g, ' ').trim();
-    const textZh = sanitizeSpeechText(rawZh, maxChars);
-    const textEn = sanitizeSpeechText(rawEn, 96);
+    const speechZh = sanitizeSpeechText(rawZh, maxChars, { preserveCosyTags: true });
+    const speechEn = sanitizeSpeechText(rawEn, 96, { preserveCosyTags: true });
+    const textZh = stripCosyVoiceTags(speechZh);
+    const textEn = stripCosyVoiceTags(speechEn);
     if (!textZh && !textEn) continue;
+    const instruct = beat.instruct || payload.instruct || null;
 
     const estSpeakSec = Math.max(2.1, Math.min(6.0, ((textZh || textEn).length * 0.17) + 0.7));
     const holdSec = Math.max(4.8, estSpeakSec + 2.4);
@@ -119,6 +122,9 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
       tagEn: String(beat.tagEn || payload.tagEn || (isExchange ? '🎙 DUO BANTER' : source === 'llm' ? '🎙 LIVE ANCHOR' : '🎙 LIVE CAST')).trim().slice(0, 24),
       textZh: textZh || textEn,
       textEn: textEn || textZh,
+      _speechZh: speechZh || speechEn,
+      _speechEn: speechEn || speechZh,
+      _instruct: instruct,
       priority,
       slowMo: i === 0 && !!payload.slowMo,
       source,
@@ -164,9 +170,9 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
   // (never wait for Beat 1 before starting Beat 0, and never flash text before audio is ready!)
   if (ttsService && payload.tts !== false) {
     const tasks = entries.map(entry => {
-      const speechText = payload.lang === 'en' ? (entry.textEn || entry.textZh) : (entry.textZh || entry.textEn);
+      const speechText = payload.lang === 'en' ? (entry._speechEn || entry.textEn || entry.textZh) : (entry._speechZh || entry.textZh || entry.textEn);
       const speechLang = payload.lang === 'en' || (!/[\u4e00-\u9fff]/.test(speechText)) ? 'en' : 'zh';
-      return ttsService.synthesize({ text: speechText, speaker: entry.speaker, mood: entry.mood, lang: speechLang })
+      return ttsService.synthesize({ text: speechText, speaker: entry.speaker, mood: entry.mood, lang: speechLang, instruct: entry._instruct || null })
         .then(res => {
           if (res?.clipId) {
             entry.clipId = res.clipId;

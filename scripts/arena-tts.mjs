@@ -1,11 +1,15 @@
-// Server-Side Fast Neural Broadcast Voice Synthesizer (Microsoft Edge Neural TTS)
-// - Direct cached edge-tts binary (no uvx re-resolve) + MAX_CONCURRENT=4 parallel synthesis
-// - Zero ffmpeg subprocess lag (studio condenser EQ & PCM silence trim run in 0.2ms inside WebAudio!)
-// - Two sharply distinct, rock-solid human broadcast personas (老孙 & 阿岚), zero timbre drift
+// Server-Side Multi-Backend Neural Broadcast Voice Synthesizer
+// Priority Cascade:
+//   1) Fun-CosyVoice3-0.5B GPU HTTP Server (e.g. COSYVOICE_URL=http://192.168.4.12:50000) — real human breathing, [laughter], emotion instruct!
+//   2) Microsoft Edge Neural TTS (direct cached edge-tts binary)
+//   3) macOS `say` + `afconvert` -> browser WebSpeech fallback
+// In-memory LRU ring buffer, strict concurrency cap & zero shell injection via execFile.
 
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -15,7 +19,57 @@ const execFileAsync = promisify(execFile);
 const MAX_CLIPS = 72;
 const MAX_TEXT_LEN = 64;
 const MAX_CONCURRENT = 4;
-const SYNTH_TIMEOUT_MS = 9500;
+const SYNTH_TIMEOUT_MS = 10500;
+const COSYVOICE_TIMEOUT_MS = 20000;
+const DEFAULT_COSYVOICE_URL = 'http://192.168.4.12:50000';
+
+// Direct TCP HTTP/HTTPS helper immune to HTTP_PROXY/ALL_PROXY env vars for LAN GPU servers (e.g. 192.168.4.12:50000)
+function directHttpRequest(urlStr, { method = 'GET', headers = {}, body = null, timeoutMs = 5000 } = {}) {
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try {
+      parsed = new URL(urlStr);
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    const mod = parsed.protocol === 'https:' ? https : http;
+    const payload = body == null ? null : (Buffer.isBuffer(body) ? body : Buffer.from(String(body), 'utf8'));
+    const reqHeaders = { ...headers };
+    if (payload && !reqHeaders['Content-Length'] && !reqHeaders['content-length']) {
+      reqHeaders['Content-Length'] = String(payload.length);
+    }
+    const req = mod.request(
+      {
+        protocol: parsed.protocol,
+        hostname: parsed.hostname,
+        port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
+        path: `${parsed.pathname}${parsed.search}`,
+        method,
+        headers: reqHeaders,
+        timeout: timeoutMs,
+      },
+      res => {
+        const chunks = [];
+        res.on('data', chunk => chunks.push(chunk));
+        res.on('end', () => {
+          resolve({
+            status: res.statusCode || 0,
+            ok: (res.statusCode || 0) >= 200 && (res.statusCode || 0) < 300,
+            headers: res.headers || {},
+            body: Buffer.concat(chunks),
+          });
+        });
+      },
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error(`HTTP timeout after ${timeoutMs}ms`));
+    });
+    req.on('error', reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
 
 export const ANCHOR_PERSONAS = {
   lead: {
@@ -26,7 +80,7 @@ export const ANCHOR_PERSONAS = {
     roleEn: 'Veteran Tactician',
     accent: '#ff8a3d',
     icon: '🎙',
-    voiceZh: 'zh-CN-YunjianNeural',  // Sports / Passion — grounded, lively veteran male voice
+    voiceZh: 'zh-CN-YunjianNeural',
     voiceEn: 'en-US-GuyNeural',
     macVoiceZh: 'Tingting',
     macVoiceEn: 'Alex',
@@ -39,7 +93,7 @@ export const ANCHOR_PERSONAS = {
     roleEn: 'Sharp Analyst',
     accent: '#5ce8ff',
     icon: '🎧',
-    voiceZh: 'zh-CN-XiaoxiaoNeural', // Warm / Natural — crisp, stable female co-host (zero cartoon shift!)
+    voiceZh: 'zh-CN-XiaoxiaoNeural',
     voiceEn: 'en-US-JennyNeural',
     macVoiceZh: 'Tingting',
     macVoiceEn: 'Samantha',
@@ -72,7 +126,6 @@ export const ANCHOR_PERSONAS = {
   },
 };
 
-// Brisk, natural Chinese esports broadcast cadence (faster & livelier — zero sluggish reading!)
 const MOOD_PROSODY = {
   calm:   { rate: '+12%', volume: '+0%',  macRate: 215 },
   vip:    { rate: '+14%', volume: '+4%',  macRate: 220 },
@@ -83,15 +136,37 @@ const MOOD_PROSODY = {
   epic:   { rate: '+19%', volume: '+12%', macRate: 232 },
 };
 
-export function sanitizeSpeechText(raw, maxLen = MAX_TEXT_LEN) {
-  let clean = String(raw || '')
+const COSY_TAGS_RE = /\[(laughter|breath)\]/gi;
+
+export function stripCosyVoiceTags(raw) {
+  return String(raw || '').replace(COSY_TAGS_RE, '').replace(/\s+/g, ' ').trim();
+}
+
+export function sanitizeSpeechText(raw, maxLen = MAX_TEXT_LEN, { preserveCosyTags = false } = {}) {
+  let str = String(raw || '')
     .replace(/[\u0000-\u001f\u007f]/g, ' ')
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ')
-    .replace(/[*_`~#<>|[\]]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (clean.length > maxLen) {
-    const slice = clean.slice(0, maxLen);
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ');
+
+  if (preserveCosyTags) {
+    // Temporarily protect CosyVoice3 native [laughter]/[breath] vocal tags while cleaning stray brackets
+    str = str
+      .replace(/\[laughter\]/gi, '\uE001')
+      .replace(/\[breath\]/gi, '\uE002')
+      .replace(/[*_`~#<>|[\]]+/g, ' ')
+      .replace(/\uE001/g, '[laughter]')
+      .replace(/\uE002/g, '[breath]');
+  } else {
+    str = str
+      .replace(COSY_TAGS_RE, ' ')
+      .replace(/[*_`~#<>|[\]]+/g, ' ');
+  }
+
+  let clean = str.replace(/\s+/g, ' ').trim();
+  const visibleLen = stripCosyVoiceTags(clean).length;
+  if (visibleLen > maxLen) {
+    // Truncate cleanly at sentence punctuation without cutting a [laughter] tag in half
+    const stripped = stripCosyVoiceTags(clean);
+    const slice = stripped.slice(0, maxLen);
     const punct = Math.max(slice.lastIndexOf('！'), slice.lastIndexOf('。'), slice.lastIndexOf('？'), slice.lastIndexOf('，'), slice.lastIndexOf('!'), slice.lastIndexOf('.'));
     clean = (punct >= Math.floor(maxLen * 0.55) ? slice.slice(0, punct + 1) : slice).trim();
   }
@@ -124,7 +199,25 @@ function resolveDirectEdgeBin() {
   return null;
 }
 
+async function synthViaCosyVoice(text, { speaker, mood, lang, instruct }, baseUrl) {
+  const res = await directHttpRequest(`${baseUrl.replace(/\/$/, '')}/tts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, speaker, mood, lang, ...(instruct ? { instruct } : {}) }),
+    timeoutMs: COSYVOICE_TIMEOUT_MS,
+  });
+  if (!res.ok) return null;
+  const buf = res.body;
+  if (!buf || buf.length < 512) return null;
+  const contentType = String(res.headers['content-type'] || 'audio/wav');
+  const hdrDur = Number(res.headers['x-duration-sec']);
+  const durationSec = Number.isFinite(hdrDur) && hdrDur > 0.2 ? hdrDur : Math.max(1.2, buf.length / 48000);
+  return { buffer: buf, contentType, engine: 'cosyvoice3', durationSec };
+}
+
 async function synthViaEdgeTts(text, { voice, rate, volume }, runner) {
+  const cleanText = stripCosyVoiceTags(text);
+  if (!cleanText) return null;
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ra-tts-'));
   const rawPath = path.join(tmpDir, 'clip.mp3');
   try {
@@ -134,13 +227,12 @@ async function synthViaEdgeTts(text, { voice, rate, volume }, runner) {
       '--voice', voice,
       '--rate', rate,
       '--volume', volume,
-      '--text', text,
+      '--text', cleanText,
       '--write-media', rawPath,
     ];
     await execFileAsync(runner.cmd, args, { timeout: SYNTH_TIMEOUT_MS, maxBuffer: 2 * 1024 * 1024 });
     const buf = fs.readFileSync(rawPath);
     if (!buf || buf.length < 256) return null;
-    // Edge TTS outputs 48kbps MP3 (~6000 bytes/sec); trim estimate cleanly
     const estDurationSec = Math.max(1.1, Math.min(8.5, Math.round((buf.length / 6000) * 10) / 10));
     return { buffer: buf, contentType: 'audio/mpeg', engine: 'edge-tts', durationSec: estDurationSec };
   } finally {
@@ -149,12 +241,13 @@ async function synthViaEdgeTts(text, { voice, rate, volume }, runner) {
 }
 
 async function synthViaMacSay(text, { macVoice, macRate }) {
-  if (process.platform !== 'darwin' || !fs.existsSync('/usr/bin/say')) return null;
+  const cleanText = stripCosyVoiceTags(text);
+  if (!cleanText || process.platform !== 'darwin' || !fs.existsSync('/usr/bin/say')) return null;
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ra-say-'));
   const aiffPath = path.join(tmpDir, 'clip.aiff');
   const wavPath = path.join(tmpDir, 'clip.wav');
   try {
-    await execFileAsync('/usr/bin/say', ['-v', macVoice, '-r', String(macRate || 220), '-o', aiffPath, text], { timeout: SYNTH_TIMEOUT_MS });
+    await execFileAsync('/usr/bin/say', ['-v', macVoice, '-r', String(macRate || 220), '-o', aiffPath, cleanText], { timeout: SYNTH_TIMEOUT_MS });
     if (fs.existsSync('/usr/bin/afconvert')) {
       await execFileAsync('/usr/bin/afconvert', ['-f', 'WAVE', '-d', 'LEI16@22050', aiffPath, wavPath], { timeout: SYNTH_TIMEOUT_MS });
       const buf = fs.readFileSync(wavPath);
@@ -164,20 +257,56 @@ async function synthViaMacSay(text, { macVoice, macRate }) {
     }
     const buf = fs.readFileSync(aiffPath);
     if (!buf || buf.length < 256) return null;
-    return { buffer: buf, contentType: 'audio/aiff', engine: 'mac-say', durationSec: Math.max(1.1, text.length * 0.14) };
+    return { buffer: buf, contentType: 'audio/aiff', engine: 'mac-say', durationSec: Math.max(1.1, cleanText.length * 0.14) };
   } finally {
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
   }
 }
 
-export function createArenaTtsService({ enabled = true, synthFn = null } = {}) {
+export function createArenaTtsService({
+  enabled = true,
+  synthFn = null,
+  cosyVoiceUrl = process.env.COSYVOICE_URL !== undefined ? process.env.COSYVOICE_URL : DEFAULT_COSYVOICE_URL,
+} = {}) {
   const clips = new Map();
   const textKeyToId = new Map();
   const queue = [];
   let activeCount = 0;
   const edgeRunner = enabled && !synthFn ? resolveDirectEdgeBin() : null;
+  const cosyUrl = enabled && !synthFn && cosyVoiceUrl && cosyVoiceUrl !== 'off' && cosyVoiceUrl !== 'false'
+    ? String(cosyVoiceUrl).trim().replace(/\/$/, '')
+    : null;
+  let cosyReady = false;
+  let cosyProbedAt = 0;
+  let cosyFailures = 0;
+  let cosySuccesses = 0;
   let edgeSuccesses = 0;
   let edgeConsecutiveFailures = 0;
+
+  async function ensureCosyReady() {
+    if (!cosyUrl) return false;
+    const now = Date.now();
+    if (cosyReady && cosyFailures < 3) return true;
+    // Re-probe at most every 25s if offline so LAN requests never stall when .12 is off!
+    if (now - cosyProbedAt < 25000) return false;
+    cosyProbedAt = now;
+    try {
+      const r = await directHttpRequest(`${cosyUrl}/health`, { timeoutMs: 1200 });
+      if (r.ok) {
+        const j = JSON.parse(r.body.toString('utf8'));
+        if (j?.ok) {
+          cosyReady = true;
+          cosyFailures = 0;
+          return true;
+        }
+      }
+    } catch { /* unreachable — silently fall through to edge-tts */ }
+    cosyReady = false;
+    return false;
+  }
+
+  // Non-blocking startup probe so `/api/arena/health` reports `cosyvoice3` immediately when .12 is online!
+  if (cosyUrl) ensureCosyReady().catch(() => {});
 
   function storeClip(key, result) {
     if (!result?.buffer?.length) return null;
@@ -202,7 +331,7 @@ export function createArenaTtsService({ enabled = true, synthFn = null } = {}) {
       const lang = job.lang === 'en' ? 'en' : 'zh';
       const voice = lang === 'en' ? persona.voiceEn : persona.voiceZh;
       const macVoice = lang === 'en' ? persona.macVoiceEn : persona.macVoiceZh;
-      const key = `${lang}|${persona.id}|${job.mood}|${job.text}`;
+      const key = `${lang}|${persona.id}|${job.mood}|${job.instruct || ''}|${job.text}`;
       const existingId = textKeyToId.get(key);
       if (existingId && clips.has(existingId)) {
         const hit = clips.get(existingId);
@@ -212,9 +341,25 @@ export function createArenaTtsService({ enabled = true, synthFn = null } = {}) {
 
       let result = null;
       if (synthFn) {
-        result = await synthFn({ text: job.text, speaker: persona.id, mood: job.mood, lang, voice, rate: prosody.rate, volume: prosody.volume });
+        result = await synthFn({ text: job.text, speaker: persona.id, mood: job.mood, lang, instruct: job.instruct || null, voice, rate: prosody.rate, volume: prosody.volume });
       } else if (enabled) {
-        if (edgeRunner && edgeConsecutiveFailures < 4) {
+        // 1) Primary: Fun-CosyVoice3-0.5B GPU Server on LAN (e.g. 192.168.4.12:50000)
+        if (cosyUrl && await ensureCosyReady()) {
+          try {
+            result = await synthViaCosyVoice(job.text, { speaker: persona.id, mood: job.mood, lang, instruct: job.instruct || null }, cosyUrl);
+            if (result) {
+              cosySuccesses++;
+              cosyFailures = 0;
+            } else {
+              cosyFailures++;
+            }
+          } catch {
+            cosyFailures++;
+            if (cosyFailures >= 3) cosyReady = false;
+          }
+        }
+        // 2) Secondary: Edge Neural TTS (only if CosyVoice3 wasn't active or failed completely)
+        if (!result && edgeRunner && edgeConsecutiveFailures < 4 && cosySuccesses === 0) {
           for (let attempt = 0; attempt < 2 && !result; attempt++) {
             try {
               result = await synthViaEdgeTts(job.text, { voice, rate: prosody.rate, volume: prosody.volume }, edgeRunner);
@@ -227,7 +372,8 @@ export function createArenaTtsService({ enabled = true, synthFn = null } = {}) {
             }
           }
         }
-        if (!result && edgeSuccesses === 0) {
+        // 3) Tertiary: macOS `say` (only if neither CosyVoice3 nor edge-tts worked)
+        if (!result && cosySuccesses === 0 && edgeSuccesses === 0) {
           try {
             result = await synthViaMacSay(job.text, { macVoice, macRate: prosody.macRate });
           } catch { /* client WebSpeech fallback */ }
@@ -254,15 +400,15 @@ export function createArenaTtsService({ enabled = true, synthFn = null } = {}) {
     }
   }
 
-  function synthesize({ text, speaker = 'lead', mood = 'calm', lang = 'zh' } = {}) {
-    const clean = sanitizeSpeechText(text);
+  function synthesize({ text, speaker = 'lead', mood = 'calm', lang = 'zh', instruct = null } = {}) {
+    const clean = sanitizeSpeechText(text, MAX_TEXT_LEN, { preserveCosyTags: true });
     if (!clean || (!enabled && !synthFn)) return Promise.resolve(null);
     if (queue.length >= 6) {
       const dropped = queue.shift();
       dropped?.resolve(null);
     }
     return new Promise(resolve => {
-      queue.push({ text: clean, speaker, mood, lang, resolve });
+      queue.push({ text: clean, speaker, mood, lang, instruct: instruct ? String(instruct).trim().slice(0, 120) : null, resolve });
       pump();
     });
   }
@@ -274,9 +420,15 @@ export function createArenaTtsService({ enabled = true, synthFn = null } = {}) {
   }
 
   function stats() {
+    const engine = synthFn
+      ? 'custom'
+      : cosyReady
+        ? 'cosyvoice3'
+        : (edgeRunner && edgeConsecutiveFailures < 4 ? 'edge-tts' : (process.platform === 'darwin' ? 'mac-say' : 'browser-fallback'));
     return {
       enabled: !!(enabled || synthFn),
-      engine: synthFn ? 'custom' : (edgeRunner && edgeConsecutiveFailures < 4 ? 'edge-tts' : (process.platform === 'darwin' ? 'mac-say' : 'browser-fallback')),
+      engine,
+      cosyVoiceUrl: cosyReady ? cosyUrl : null,
       webAudioMastered: true,
       cachedClips: clips.size,
       activeJobs: activeCount,

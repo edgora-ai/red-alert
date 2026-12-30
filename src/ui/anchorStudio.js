@@ -390,7 +390,9 @@ export function createAnchorStudio({
       ? `<span class="asc-voice-pill is-off">${en ? '🔇 Voice OFF' : '🔇 静音'}</span>`
       : hostMode === 'solo'
         ? `<span class="asc-voice-pill">${en ? 'SOLO' : '单口'}</span>`
-        : `<span class="asc-voice-pill">${en ? 'DUO' : '双人搭档'}</span>`;
+        : e.engine === 'cosyvoice3'
+          ? `<span class="asc-voice-pill">CosyVoice3</span>`
+          : `<span class="asc-voice-pill">${en ? 'DUO' : '双人搭档'}</span>`;
 
     cardEl.innerHTML = `<div class="asc-avatar">`
       + `<span class="asc-ico">${esc(e.icon || '🎙')}</span>`
