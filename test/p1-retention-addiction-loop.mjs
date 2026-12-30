@@ -258,3 +258,73 @@ test('P1.6: Keystones (mutually exclusive tradeoffs), Merit Sinks, Near-Miss Tea
   assert.ok(html.includes('<details class="debrief-analytics">'), 'Deep debrief analytics wrapped in collapsible accordion');
   assert.ok(html.includes('<table>'), 'Detailed seat table remains intact inside collapsible analytics');
 });
+
+test('P1-B1..B4: Replay preserves talentMeta, prep-only extraction, retroactive set HP & full memorial/veteran import', async () => {
+  const { attachReplayRecorder, createReplayPlayer } = await import('../src/sim/replay.js');
+  const { serializeMatch, deserializeMatch } = await import('../src/sim/snapshot.js');
+  const { BUILDINGS, UNITS } = await import('../src/config.js');
+
+  // B2: Replay & Snapshot preserve talentMeta (ks_skymaster + sink_reroll_1) identically
+  const meta = { keystone: 'ks_skymaster', unlocks: ['sink_reroll_1'] };
+  const m = createMatch({
+    seed: 6199, map: 'standard', mode: GAME_MODES.survival, seats: presetSeats(2, false, 'normal', false),
+    talentMeta: meta,
+  });
+  const rec = attachReplayRecorder(m, { seed: 6199, map: 'standard', modeKey: 'survival', talentMeta: meta });
+  for (let i = 0; i < 30; i++) m.tick();
+  const snap = serializeMatch(m, { x: 20, y: 70, dist: 22, yaw: 0.45 });
+  const restored = deserializeMatch(snap);
+  assert.equal(restored.match.world.metaBonuses?.keystone, 'ks_skymaster', 'Snapshot restores keystone');
+  rec.stop();
+  const rp = createReplayPlayer(rec.finalize());
+  while (rp.world.tickCount < m.world.tickCount) rp.step();
+  assert.equal(rp.world.survivalState.rerollsLeft, m.world.survivalState.rerollsLeft, 'Replay preserves keystone+sink rerolls');
+  assert.equal(rp.world.credits.player, m.world.credits.player, 'Replay preserves keystone credit trade-off');
+
+  // B4: Newly built defense turrets receive Chain 2pc +15% HP & newly hatched drones receive Swarm 4pc +35% HP
+  applySurvivalPerk(m.world, 'player', 'perk_prism_chain');
+  applySurvivalPerk(m.world, 'player', 'perk_tesla_emp');
+  const yard = m.world.buildingsOf('player')[0];
+  const newLaser = m.world.addBuilding('player', 'laser', yard.tx + 6, yard.ty - 4);
+  assert.equal(newLaser.maxHp, Math.round(BUILDINGS.laser.hp * 1.15), 'Newly built turret gets Chain 2pc +15% HP');
+
+  applySurvivalPerk(m.world, 'player', 'perk_drone_hatch');
+  applySurvivalPerk(m.world, 'player', 'perk_auto_reinforce');
+  applySurvivalPerk(m.world, 'player', 'perk_overclock_wave');
+  applySurvivalPerk(m.world, 'player', 'perk_speed');
+  const newDrone = m.world.addUnit('player', 'ghost', yard.x + 3, yard.y - 3);
+  assert.equal(newDrone.maxHp, Math.round(UNITS.ghost.hp * 1.35), 'Newly built drone gets Swarm 4pc +35% HP');
+
+  // B4: extractVictory blocked during active wave, succeeds in prep and emits win event
+  m.survival.wavesCleared = 5;
+  m.survival.phase = 'active';
+  m.survival.syncState();
+  assert.equal(m.world.issueCommand('player', { type: 'survivalExtract' }), false, 'Cannot cheese-extract mid-wave');
+  m.survival.phase = 'prep';
+  m.survival.syncState();
+  m.world.events.length = 0;
+  assert.equal(m.world.issueCommand('player', { type: 'survivalExtract' }), true, 'Extraction works cleanly during prep');
+  assert.ok(m.world.events.some(e => e.type === 'win'), 'Extraction emits win event');
+
+  // B3: importCommanderProfile preserves memorial unitType/missionId & veteran bio/bond/memories
+  const store = makeMemoryStorage();
+  saveCampaignProfile({
+    doctrine: 'guardian', guardianPts: 2, ironPts: 0, completedMissions: ['first_contact'],
+    veterans: [{
+      type: 'cheetah', unitType: 'cheetah', name: '陆沉舟上尉', callsignZh: '陆沉舟上尉', callsignEn: 'Capt. Lu',
+      bioZh: '装甲尖兵', bioEn: 'Armor spearhead', bondNameZh: '林澈', bondNameEn: 'Col. Lin',
+      memories: [{ clock: '01:20', zh: '击毁敌方天启', en: 'Destroyed enemy Apoc' }],
+      level: 2, xp: 300, kills: 7, tours: 2,
+    }],
+    memorial: [{ unitType: 'rifle', type: 'rifle', callsignZh: '顾清寒', callsignEn: 'Sgt. Gu', kills: 5, missionId: 'bridge_hold', missionName: '晨雾桥头' }],
+  }, store);
+  const code = exportCommanderProfile(store);
+  const dst = makeMemoryStorage();
+  assert.equal(importCommanderProfile(code, dst).ok, true);
+  const restoredCamp = loadCampaignProfile(dst);
+  assert.equal(restoredCamp.veterans[0].bioZh, '装甲尖兵');
+  assert.equal(restoredCamp.veterans[0].bondNameZh, '林澈');
+  assert.equal(restoredCamp.veterans[0].memories?.length, 1);
+  assert.equal(restoredCamp.memorial[0].unitType, 'rifle');
+  assert.equal(restoredCamp.memorial[0].missionId, 'bridge_hold');
+});

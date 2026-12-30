@@ -220,7 +220,9 @@ export class World {
     const pvpUnitMul = this.multiHuman
       ? (def.harvester ? 1.35 : (def.side === 'player' && def.armor === 'heavy' && !def.fly && def.prereq?.includes('radar') && def.hp <= 420 ? 1.15 : 1))
       : 1;
-    const baseHp = Math.round(def.hp * heavyHpMul * pvpUnitMul);
+    const swarmDroneMul = (side === 'player' && this.survivalMods?.swarmSet >= 2 && (type === 'ghost' || type === 'reaper')) ? 1.35 : 1;
+    const dailyHpMul = (side === 'player' && this.playerUnitHpMul && this.playerUnitHpMul !== 1) ? this.playerUnitHpMul : 1;
+    const baseHp = Math.max(30, Math.round(def.hp * heavyHpMul * pvpUnitMul * swarmDroneMul * dailyHpMul));
     const u = {
       id: this.nextId++, side, kind: 'unit', type, x, y,
       hp: baseHp, maxHp: baseHp, dir: -Math.PI / 2,
@@ -262,7 +264,8 @@ export class World {
   addBuilding(side, type, tx, ty) {
     const def = BUILDINGS[type];
     const pvpHpMul = (this.multiHuman && !def.neutral) ? (def.defense ? 1.55 : 1.45) : 1;
-    const maxHp = Math.round(def.hp * pvpHpMul);
+    const chainDefMul = (side === 'player' && def.weapon && this.survivalMods?.chainSet >= 1) ? 1.15 : 1;
+    const maxHp = Math.round(def.hp * pvpHpMul * chainDefMul);
     const b = {
       id: this.nextId++, side, kind: 'building', type, tx, ty, w: def.w, h: def.h,
       x: tx + def.w / 2, y: ty + def.h / 2,

@@ -215,6 +215,9 @@ export function serializeMatch(match, camera = null, uiState = null) {
     flankBonus: w.flankBonus ? clonePlain(w.flankBonus) : null,
     surgeRateMul: w.surgeRateMul ? clonePlain(w.surgeRateMul) : null,
     appliedTalents: w.appliedTalents ? clonePlain(w.appliedTalents) : null,
+    metaBonuses: w.metaBonuses ? clonePlain(w.metaBonuses) : null,
+    turretDmgMul: w.turretDmgMul ? clonePlain(w.turretDmgMul) : null,
+    playerUnitHpMul: w.playerUnitHpMul || 1,
     subFaction: w.subFaction ? clonePlain(w.subFaction) : null,
     doctrineCd: w.doctrineCd ? clonePlain(w.doctrineCd) : null,
     doctrineActive: w.doctrineActive ? clonePlain(w.doctrineActive) : null,
@@ -388,6 +391,9 @@ export function deserializeMatch(snap) {
   w.flankBonus = snap.flankBonus ? clonePlain(snap.flankBonus) : null;
   if (snap.surgeRateMul) w.surgeRateMul = clonePlain(snap.surgeRateMul);
   if (snap.appliedTalents) w.appliedTalents = clonePlain(snap.appliedTalents);
+  if (snap.metaBonuses) w.metaBonuses = clonePlain(snap.metaBonuses);
+  if (snap.turretDmgMul) w.turretDmgMul = clonePlain(snap.turretDmgMul);
+  if (typeof snap.playerUnitHpMul === 'number' && snap.playerUnitHpMul !== 1) w.playerUnitHpMul = snap.playerUnitHpMul;
   if (snap.subFaction) w.subFaction = clonePlain(snap.subFaction);
   if (snap.doctrineCd) w.doctrineCd = clonePlain(snap.doctrineCd);
   if (snap.doctrineActive) w.doctrineActive = clonePlain(snap.doctrineActive);

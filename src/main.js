@@ -796,18 +796,16 @@ function boot() {
         }
       }
 
-      input?.updateCamera(dt);
-
-      if (world) {
+      if (game.started && world) {
+        input?.updateCamera(dt);
         for (const id of game.selection) {
           if (world.observing || world.replaying || world.entities.get(id)?.side !== world.localSide) game.selection.delete(id);
         }
+        renderer?.render();
+        minimap?.update(renderer);
+        ui?.update();
+        onboarding?.update();
       }
-
-      renderer?.render();
-      minimap?.update(renderer);
-      ui?.update();
-      onboarding?.update();
 
       if (world && !isHeadless && !isDemo && !world.observing && !world.replaying && !lockstep && !app.arena?.active) {
         if (world.winner) {

@@ -50,6 +50,9 @@ export function attachReplayRecorder(match, config = {}, { seedCommands = null, 
     dailyChallenge: config.dailyChallenge || w.dailyChallenge ? clonePlain(config.dailyChallenge || w.dailyChallenge) : null,
     talents: (config.talents || w.appliedTalents) && !(config.dailyChallenge || w.dailyChallenge)
       ? clonePlain(config.talents || w.appliedTalents) : null,
+    talentMeta: (config.talentMeta || w.metaBonuses) && !(config.dailyChallenge || w.dailyChallenge)
+      ? clonePlain(config.talentMeta || { keystone: w.metaBonuses?.keystone || null, unlocks: w.metaBonuses?.unlocks || [] })
+      : null,
     doctrine: !(config.dailyChallenge || w.dailyChallenge)
       ? (config.doctrine ?? w.subFaction?.player?.id ?? null) : null,
     mutators: !(config.dailyChallenge || w.dailyChallenge)
@@ -276,6 +279,7 @@ export function createReplayPlayer(replay) {
       allowMultiHuman: !!cfg.allowMultiHuman,
       dailyChallenge: cfg.dailyChallenge ? clonePlain(cfg.dailyChallenge) : null,
       talents: cfg.talents ? clonePlain(cfg.talents) : null,
+      talentMeta: cfg.talentMeta ? clonePlain(cfg.talentMeta) : null,
       doctrine: cfg.doctrine || null,
       mutators: Array.isArray(cfg.mutators) ? [...cfg.mutators] : [],
       campaignProfile: cfg.campaignProfile ? clonePlain(cfg.campaignProfile) : null,

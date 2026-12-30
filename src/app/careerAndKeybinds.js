@@ -31,11 +31,20 @@ export function createCareerController(app) {
   function renderCampaignDossier() {
     const el = document.getElementById('campaignDossier');
     const profile = loadCampaignProfile();
+    const curCareer = loadCareer();
     const en = isEn();
     const summary = summarizeCampaignDossier(profile, en);
     const completedSet = new Set(summary.completed);
     for (const btn of document.querySelectorAll('.mission-btn[data-mission]')) {
       btn.classList.toggle('is-cleared', completedSet.has(btn.dataset.mission));
+      const grade = curCareer.missionRanks?.[btn.dataset.mission];
+      let tag = btn.querySelector('.mission-rank');
+      if (grade) {
+        if (!tag) { tag = document.createElement('em'); tag.className = 'mission-rank'; btn.appendChild(tag); }
+        tag.textContent = `★ ${grade}`;
+      } else if (tag) {
+        tag.remove();
+      }
     }
     if (!el) return;
     el.className = `campaign-dossier tone-${summary.tone}`;
@@ -124,9 +133,10 @@ export function createCareerController(app) {
       : '';
     if (titleEl) titleEl.textContent = `${d.dailyBadge} · ${daily.dateKey}${streakStr}${bestText}`;
     if (mutEl) {
-      const mutStr = daily.mutators.map(m => `${m.badge} ${en ? m.enName : m.name}`).join('  +  ');
-      const parStr = (daily.parMedals || []).map(p => `${p.icon}${(p.target / 1000).toFixed(1)}k`).join(' ');
-      mutEl.textContent = `${mapName} · ${en ? daily.envEnName : daily.envName} · ${mutStr}${parStr ? ` · ${parStr}` : ''}`;
+      const mutStr = daily.mutators.map(m => `${m.badge}${en ? m.enName : m.name}`).join('+');
+      const fmtK = n => (n >= 10000 ? `${Math.round(n / 1000)}k` : `${(n / 1000).toFixed(1)}k`);
+      const parStr = (daily.parMedals || []).map(p => `${p.icon}${fmtK(p.target)}`).join(' ');
+      mutEl.textContent = `${mapName} · ${mutStr}${parStr ? ` · ${parStr}` : ''}`;
     }
     if (mulEl) mulEl.textContent = `×${daily.scoreMul}`;
     if (goEl) goEl.textContent = d.dailyLaunch;

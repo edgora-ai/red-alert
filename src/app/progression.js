@@ -286,6 +286,8 @@ export function recordMatchResult(world, rank, storage = null) {
   const career = loadCareer(storage);
   const me = resolveHumanSide(world);
   if (!world || !me) return { career, newlyUnlocked: [], meritEarned: 0 };
+  if (!storage && world._careerRecorded) return { career, newlyUnlocked: [], meritEarned: 0 };
+  if (!storage) world._careerRecorded = true;
 
   const myTeam = typeof world.teamOf === 'function' ? world.teamOf(me) : me;
   const won = world.winner === myTeam;
@@ -548,6 +550,17 @@ export function importCommanderProfile(code, storage = null) {
           ...(v.callsignZh ? { callsignZh: cz } : {}),
           ...(v.callsignEn ? { callsignEn: ce } : {}),
           ...(v.portrait ? { portrait: safeStr(v.portrait, 24) } : {}),
+          ...(v.bioZh ? { bioZh: safeStr(v.bioZh, 120) } : {}),
+          ...(v.bioEn ? { bioEn: safeStr(v.bioEn, 140) } : {}),
+          ...(v.bondNameZh ? { bondNameZh: safeStr(v.bondNameZh, 32) } : {}),
+          ...(v.bondNameEn ? { bondNameEn: safeStr(v.bondNameEn, 32) } : {}),
+          ...(Array.isArray(v.memories) ? {
+            memories: v.memories.slice(0, 6).filter(m => m && typeof m === 'object').map(m => ({
+              clock: safeStr(m.clock, 12),
+              zh: safeStr(m.zh, 96),
+              en: safeStr(m.en, 110),
+            })),
+          } : {}),
           level: Math.max(0, Math.min(3, Math.floor(Number(v.level) || 0))),
           xp: Math.max(0, Math.floor(Number(v.xp) || 0)),
           kills: Math.max(0, Math.floor(Number(v.kills) || 0)),
@@ -557,17 +570,23 @@ export function importCommanderProfile(code, storage = null) {
       })
     : [];
   const cleanMemorial = Array.isArray(rawCamp.memorial)
-    ? rawCamp.memorial.slice(0, 20).filter(m => m && typeof m === 'object').map(m => ({
-      type: safeStr(m.type, 24),
-      name: safeStr(m.name || m.callsignZh || m.callsign, 32),
-      callsign: safeStr(m.callsign || m.callsignZh || m.name, 24),
-      ...(m.callsignZh ? { callsignZh: safeStr(m.callsignZh, 32) } : {}),
-      ...(m.callsignEn ? { callsignEn: safeStr(m.callsignEn, 32) } : {}),
-      kills: Math.max(0, Math.floor(Number(m.kills) || 0)),
-      mission: safeStr(m.mission, 32),
-      ...(m.missionName ? { missionName: safeStr(m.missionName, 32) } : {}),
-      ...(m.missionNameEn ? { missionNameEn: safeStr(m.missionNameEn, 32) } : {}),
-    }))
+    ? rawCamp.memorial.slice(0, 20).filter(m => m && typeof m === 'object').map(m => {
+      const mt = safeStr(m.unitType || m.type, 24);
+      const mid = safeStr(m.missionId || m.mission, 32);
+      return {
+        type: mt,
+        ...(m.unitType || mt ? { unitType: mt } : {}),
+        name: safeStr(m.name || m.callsignZh || m.callsign, 32),
+        callsign: safeStr(m.callsign || m.callsignZh || m.name, 24),
+        ...(m.callsignZh ? { callsignZh: safeStr(m.callsignZh, 32) } : {}),
+        ...(m.callsignEn ? { callsignEn: safeStr(m.callsignEn, 32) } : {}),
+        kills: Math.max(0, Math.floor(Number(m.kills) || 0)),
+        mission: mid,
+        ...(m.missionId || mid ? { missionId: mid } : {}),
+        ...(m.missionName ? { missionName: safeStr(m.missionName, 32) } : {}),
+        ...(m.missionNameEn ? { missionNameEn: safeStr(m.missionNameEn, 32) } : {}),
+      };
+    })
     : [];
   const cleanChoices = {};
   if (rawCamp.choices && typeof rawCamp.choices === 'object') {

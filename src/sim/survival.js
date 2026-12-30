@@ -562,7 +562,7 @@ export class SurvivalDirector {
       sets: computeSurvivalSets(perks),
       rerollsLeft: this.rerollsLeft,
       milestoneReached: this.milestoneReached,
-      canExtract: this.wavesCleared >= 5 && !w.winner,
+      canExtract: this.wavesCleared >= 5 && this.phase === 'prep' && !w.winner,
     };
     this.perks = w.survivalState.perks;
   }
@@ -584,10 +584,12 @@ export class SurvivalDirector {
 
   extractVictory() {
     const w = this.world;
-    if (w.winner || this.wavesCleared < 5) return false;
+    if (w.winner || this.wavesCleared < 5 || this.phase !== 'prep') return false;
     const myTeam = typeof w.teamOf === 'function' ? w.teamOf('player') : 'player';
     w.winner = myTeam;
     w.winReason = `第 ${this.wavesCleared} 波凯旋撤离`;
+    w.recordTimelineSample?.();
+    w.events.push({ type: 'win' });
     w.events.push({
       type: 'dramaBanner', level: 'gold',
       title: `🏆 守过第 ${this.wavesCleared} 波 · 凯旋撤离胜利！`,

@@ -70,29 +70,41 @@ export function createLobbyShell(app) {
       app.stopDemo = null;
       app.onboarding?.destroy?.();
       app.onboarding = null;
+      app.input?.destroy?.();
+      app.input = null;
+      app.ui?.destroy?.();
+      app.ui = null;
       app.drama?.reset?.();
       app.techTree?.close?.();
+      app.match = null;
+      app.world = null;
+      game.world = null;
       game.started = false;
       game.paused = true;
       game.tacticalSlow = false;
       game.isLan = false;
       game.selection.clear();
       game.markers.length = 0;
-      document.body?.classList?.remove('observing', 'survival-mode', 'tactical-slow');
+      document.body?.classList?.remove('observing', 'survival-mode', 'tactical-slow', 'arena-broadcast');
       app.sound?.setTacticalSlow?.(false, true);
       if (app.sound) app.sound.musicPaused = true;
-      for (const id of ['overlay', 'helpPanel', 'settings']) {
+      for (const id of ['overlay', 'helpPanel', 'settings', 'superWrap', 'tooltip']) {
         document.getElementById(id)?.classList?.add('hidden');
       }
-      for (const id of ['replayBar', 'survivalHUD', 'tacticalPicker', 'modulePicker']) {
+      for (const id of [
+        'replayBar', 'survivalHUD', 'tacticalPicker', 'modulePicker', 'cmdDock', 'riftHUD',
+        'swTimers', 'bossBar', 'aceSquadBar', 'battleTicker', 'casterBar', 'alertStrip',
+        'eventPill', 'groupBar', 'hoverCard', 'aimBanner', 'alertBanner', 'advisorPill',
+        'lanHudBadge', 'doctrineWrap', 'battleRoster', 'pingWheel', 'arenaHud', 'arenaLiveCaption',
+      ]) {
         const el = document.getElementById(id);
         if (el) el.hidden = true;
       }
-      if (app.ui) app.ui.overlayShown = false;
       startEl?.classList?.remove('hidden');
       app.career?.syncCareerBadge?.();
       app.career?.renderDailyCard?.();
       app.career?.renderCampaignDossier?.();
+      app.saves?.syncResumeMeta?.();
       updateRules();
       if (!app.closeDeployment && app.showDeployment) {
         try {

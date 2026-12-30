@@ -7,7 +7,12 @@ import { isHarvester, isCommandHub, classifyUnitVoice } from '../data/entityTrai
 import { collectDistinctAlerts } from "./selectionShortcuts.js";
 
 export function onKey(inp, e, down) {
-  if (typeof document !== 'undefined' && document.getElementById('keybindDialog')?.open && !e._action) return;
+  if (!inp.world || (inp.game && inp.game.started === false)) return;
+  if (typeof document !== 'undefined') {
+    if (document.getElementById('keybindDialog')?.open && !e._action) return;
+    const tag = document.activeElement?.tagName;
+    if (!e._action && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return;
+  }
   const k = (e.key || '').toLowerCase();
   // 弹窗打开期间屏蔽战场热键（仅放行 Escape / F1 / F6，以及 keyup 释放防卡键）
   if (down && !e._action && typeof document !== 'undefined') {
