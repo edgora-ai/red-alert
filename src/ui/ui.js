@@ -376,57 +376,50 @@ export class UI {
       btn.className = isTech ? 'bbtn is-tech' : 'bbtn';
       const img = document.createElement('img');
       // 科技项使用专属高对比军工 SVG 徽章；单位/建筑使用影棚级 3D 渲染图标（异步分帧烘焙，杜绝切页卡顿）
-      if (TECH_ICONS[item]) {
-        img.src = TECH_ICONS[item];
-      } else if (asyncIcons) {
+      if (TECH_ICONS[item]) img.src = TECH_ICONS[item];
+      else if (asyncIcons) {
         const cached = this.renderer.getCachedItemIcon(item);
-        if (cached) {
-          img.src = cached;
-        } else {
-          img.src = UI.placeholderIcon(item);
-          this._iconQueue.push({ item, img });
-        }
+        img.src = cached || UI.placeholderIcon(item);
+        if (!cached) this._iconQueue.push({ item, img });
       } else {
-        try {
-          img.src = this.renderer ? this.renderer.getItemIcon(item) : UI.placeholderIcon(item);
-        } catch {
-          img.src = UI.placeholderIcon(item);
-        }
+        try { img.src = this.renderer ? this.renderer.getItemIcon(item) : UI.placeholderIcon(item); }
+        catch { img.src = UI.placeholderIcon(item); }
       }
       const itemName = locItemName(item, def.name);
-      img.width = 66; img.height = 46;
-      img.alt = itemName;
+      img.width = 66; img.height = 46; img.alt = itemName;
       btn.appendChild(img);
       const powBadge = BUILDINGS[item]?.power
         ? `<span class="bpow${BUILDINGS[item].power < 0 ? ' drain' : ''}">${BUILDINGS[item].power > 0 ? `+${BUILDINGS[item].power}` : BUILDINGS[item].power}⚡</span>`
         : '<span class="bpow"></span>';
+      btn.dataset.item = item;
       btn.insertAdjacentHTML('beforeend',
         `${powBadge}<span class="bname">${itemName}</span><span class="bcost">$${def.cost}</span>` +
-        `<span class="bcount" style="display:none"></span><span class="block"></span><span class="bprog"></span>`);
-      // 左键下单（Shift=×5；V84 若前置未解锁则自动切至对应建造页并脉冲高亮根前置项！），右键取消一个
+        `<span class="bcount" style="display:none"></span><span class="bcancel" aria-label="Cancel">−</span><span class="block"></span><span class="bprog"></span>`);
+      // 左键下单（Shift 或移动端 ×5 批量；点移动端 − 撤单；V84 前置未解锁自动高亮根前置）
       btn.onclick = (e) => {
+        if (btn._lpFired) { btn._lpFired = false; return; }
         if (this.world.observing || this.world.replaying || this.world.winner) return;
         this.game.userPlay = true;
         const me = this.world.localSide;
+        const qty = (e.shiftKey || (UNITS[item] && this.mobileBatchQty === 5)) ? 5 : 1;
+        if (e.target?.closest?.('.bcancel')) {
+          e.stopPropagation();
+          return void this.world.issueCommand(me, { type: 'cancelProduce', item, n: qty });
+        }
         const jump = resolvePrereqJumpTarget(this.world, me, item);
         if (jump && jump.buildable && jump.actionItem !== item) {
           this.setTab(jump.tab);
           this.highlightBuildCard(jump.actionItem);
-          const en = isEn();
           const wantNm = locItemName(item, def.name);
-          const actDef = defOfItem(jump.actionItem);
-          const actNm = locItemName(jump.actionItem, actDef?.name || jump.actionItem);
+          const actNm = locItemName(jump.actionItem, defOfItem(jump.actionItem)?.name || jump.actionItem);
           this.world.messages.push({
-            side: me,
-            text: en
-              ? `🔗 To unlock ${wantNm}, build ${actNm} first (highlighted)`
-              : `🔗 解锁「${wantNm}」需先建造「${actNm}」（已为您高亮定位）`,
-            ttl: 115,
+            side: me, ttl: 115,
+            text: isEn() ? `🔗 To unlock ${wantNm}, build ${actNm} first (highlighted)` : `🔗 解锁「${wantNm}」需先建造「${actNm}」（已为您高亮定位）`,
           });
           this.sound?.play?.({ type: 'select' });
           return;
         }
-        this.world.issueCommand(me, { type: 'produce', item, n: e.shiftKey ? 5 : 1 });
+        this.world.issueCommand(me, { type: 'produce', item, n: qty });
       };
       btn.oncontextmenu = e => {
         e.preventDefault();

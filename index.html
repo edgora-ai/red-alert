@@ -763,24 +763,34 @@ window.addEventListener('error', () => {
         </div>
       </div>
       <div id="selbox"></div>
+      <div id="selboxCount" hidden aria-hidden="true"></div>
       <div id="touchHoldRing" hidden aria-hidden="true"></div>
       <div id="touchRipple" hidden aria-hidden="true"></div>
       <div id="mobileModeBanner" hidden aria-live="polite">
         <span id="mobileModeText"></span>
+        <button id="mobileModeAutoBtn" type="button" hidden>⚡ 就近放置</button>
         <button id="mobileModeCancelBtn" type="button">✕ 退出</button>
       </div>
+      <button id="mobileAlertJumpBtn" type="button" hidden title="跳转最新战况警报">⚠ 战况</button>
       <div id="mobileTacBar" hidden aria-label="Mobile Multi-Select Rail">
         <button id="mtScreenBtn" type="button" class="mt-btn" title="选中屏内全部作战部队"><span class="mt-ico">📺</span><span class="mt-lbl">屏内</span><i id="mtScreenCount" class="mt-badge"></i></button>
         <button id="mtArmyBtn" type="button" class="mt-btn" title="选中全图作战部队（双击聚焦主力）"><span class="mt-ico">⚔</span><span class="mt-lbl">全军</span><i id="mtArmyCount" class="mt-badge"></i></button>
         <button id="mtBoxBtn" type="button" class="mt-btn" title="切换框选模式（双击锁定；也可直接长按 0.2s 拖动框选）"><span class="mt-ico">▢</span><span class="mt-lbl">框选</span></button>
         <button id="mtAddBtn" type="button" class="mt-btn" title="开启后连续点选或拉框会累加部队而不清空"><span class="mt-ico">＋</span><span class="mt-lbl">加选</span></button>
+        <div id="mobileGroupsBar" class="mt-groups" aria-label="Quick Control Groups 1-3">
+          <button type="button" class="mg-slot" data-mgrp="1" title="轻点选中 / 双击跳镜 / 长按绑定 1 队"><b>1</b><i></i></button>
+          <button type="button" class="mg-slot" data-mgrp="2" title="轻点选中 / 双击跳镜 / 长按绑定 2 队"><b>2</b><i></i></button>
+          <button type="button" class="mg-slot" data-mgrp="3" title="轻点选中 / 双击跳镜 / 长按绑定 3 队"><b>3</b><i></i></button>
+        </div>
       </div>
       <div id="mobileUnitFilters" hidden aria-label="Selected Unit Type Filter"></div>
       <div id="mobileCmdBar" hidden aria-label="Mobile Contextual Action Bar"></div>
+      <div id="mobileUnitInfoPop" hidden role="dialog" aria-label="Unit Spec Info"></div>
       <div id="mobileFabWrap" hidden aria-label="Mobile Base and Build Controls">
         <button id="mobileFabSuper" type="button" class="mfab-pill mfab-super" hidden>⚡ 超武</button>
         <button id="mobileFabBase" type="button" class="mfab-pill" title="定位主基地">🏠 基地</button>
         <button id="mobileFabBuild" type="button" class="mfab-main" title="展开建造与生产抽屉">
+          <svg class="mfab-prog-svg" viewBox="0 0 76 56" aria-hidden="true"><rect id="mobileFabProgRect" x="2" y="2" width="72" height="52" rx="14" ry="14" pathLength="100" /></svg>
           <span class="mfab-ico">🏗</span>
           <span id="mobileFabBuildLbl">建造</span>
           <i id="mobileFabBadge" class="mfab-badge"></i>
@@ -805,7 +815,10 @@ window.addEventListener('error', () => {
     <div id="sidebar">
       <div id="mobileDrawerHead" hidden>
         <span id="mobileDrawerTitle">🏗 建造与生产</span>
-        <button id="mobileDrawerClose" type="button" aria-label="Close build drawer">✕ 收起</button>
+        <div class="mdh-acts">
+          <button id="mobileBatchToggle" type="button" class="mdh-batch" title="切换单次造兵数量（×1 或 ×5 批量）">×1</button>
+          <button id="mobileDrawerClose" type="button" aria-label="Close build drawer">✕ 收起</button>
+        </div>
       </div>
       <section id="battleRoster" hidden aria-label="战况列表"></section>
       <div id="tabs">

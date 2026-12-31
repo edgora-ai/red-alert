@@ -46,6 +46,7 @@ export class Input {
     this.touchMode = 'pan';       // 触控默认单指滑屏 + 轻点直攻/直移；长按 220ms 拖动即自由拉框，或切 'box' 模式
     this.touchBoxLocked = false;
     this.touchAddMode = false;    // 移动端「+加选」模式：连续点选或多次拉框自动累加部队不清空已选
+    this._touchInertia = null;    // 单指滑屏松手惯性速度 {vx, vy}（tiles/s）
     this.onTouchModeChange = null;
     this.mouse = game.blinkPointer = { x: 0, y: 0, inside: false };
     this.selboxEl = document.getElementById('selbox');
@@ -1233,10 +1234,20 @@ export class Input {
       if (this.mouse.y > this.renderer.vh - m) { mx -= fx; my -= fy; }
     }
     if (mx || my) {
+      this._touchInertia = null;
       this.renderer?.cancelCameraFocus?.();
       this.game.userCam = true; // 用户接管相机（演示模式停止自动跟随）
       const len = Math.hypot(mx, my) || 1;
       this.clampCam(this.cam.x + (mx / len) * speed, this.cam.y + (my / len) * speed);
+    } else if (this._touchInertia && dt > 0) {
+      const clampedDt = Math.min(0.05, dt);
+      this.clampCam(this.cam.x + this._touchInertia.vx * clampedDt, this.cam.y + this._touchInertia.vy * clampedDt);
+      const decay = Math.exp(-8.5 * clampedDt);
+      this._touchInertia.vx *= decay;
+      this._touchInertia.vy *= decay;
+      if (Math.hypot(this._touchInertia.vx, this._touchInertia.vy) < 0.18) {
+        this._touchInertia = null;
+      }
     }
   }
 }
