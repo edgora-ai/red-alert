@@ -20,6 +20,8 @@ import { createArenaTtsService } from './arena-tts.mjs';
 import { createLivePlatformBridge, resolveActiveLiveMatch } from './live-bridge.mjs';
 import { createShowrunner } from './arena-showrunner.mjs';
 import { createBiliLiveConnector } from './bili-live-connector.mjs';
+import { createPersistentAnchorMemoryStore } from './anchor-memory-store.mjs';
+import { createBuiltinAnchorAgent } from './arena-anchor-agent.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WS_MAGIC = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -215,10 +217,13 @@ export function createAgentArenaServer({
   silent = false,
   viewerStorePath = path.join(ROOT_DIR, 'data', 'arena-viewers.json'),
   leaderboardStorePath = path.join(ROOT_DIR, 'data', 'arena-leaderboard.json'),
+  anchorMemoryPath = path.join(ROOT_DIR, 'data', 'arena-anchor-memory.json'),
   ttsEnabled = true,
   ttsSynthFn = null,
   bridgeToken = process.env.ARENA_BRIDGE_TOKEN || null,
   autoChannel = false,
+  builtinAnchorEnabled = process.env.ANCHOR_BUILTIN !== '0',
+  anchorLlmCallFn = null,
 } = {}) {
   let boundPort = port;
   const wsClients = new Set(); // { ws, matchId, side, claimedHumanSide }
@@ -226,6 +231,7 @@ export function createAgentArenaServer({
   const rootAbs = path.resolve(rootDir);
   const persistedViewers = createPersistentViewerStore(viewerStorePath);
   const persistedLeaderboard = createPersistentLeaderboardStore(leaderboardStorePath);
+  const persistedAnchorMemory = createPersistentAnchorMemoryStore(anchorMemoryPath);
   const ttsService = createArenaTtsService({ enabled: ttsEnabled, synthFn: ttsSynthFn });
   const liveBridge = createLivePlatformBridge();
 
@@ -351,6 +357,15 @@ export function createAgentArenaServer({
       if (!silent && st.roomId) console.log(`[bili-live] room=${st.realRoomId || st.roomId} state=${st.state}`);
     },
   });
+  const anchorAgent = createBuiltinAnchorAgent({
+    manager,
+    memoryStore: persistedAnchorMemory.store,
+    onPersistMemory: () => persistedAnchorMemory.scheduleSave(),
+    onFlushMemory: () => persistedAnchorMemory.flushNow(),
+    enabled: builtinAnchorEnabled,
+    llmCallFn: anchorLlmCallFn,
+    onLog: msg => { if (!silent) console.log(msg); },
+  });
 
   const server = http.createServer(async (req, res) => {
     let url;
@@ -445,9 +460,73 @@ export function createAgentArenaServer({
             activeMatches: manager.listMatches().length,
             tts: ttsService.stats(),
             channel: showrunner.status(),
+            anchorAgent: anchorAgent.status(),
+            anchorMemory: (() => {
+              const snap = persistedAnchorMemory.store.getSnapshot();
+              return {
+                episodesCast: snap.episodesCast,
+                jinxPlanted: snap.jinxLedger.totalPlanted,
+                jinxBackfired: snap.jinxLedger.backfired,
+                backfireRatePct: snap.jinxLedger.backfireRatePct,
+                legendaryCount: snap.legendaryMoments.length,
+                commanderNotesCount: snap.commanderNotes.length,
+                fanNotesCount: snap.fanNotes.length,
+              };
+            })(),
             seasonStandings: persistedLeaderboard.store.getStandings(3),
             bridge: { ...liveBridge.stats(manager), bilibili: biliConnector.status() },
           });
+        }
+
+        if (pathname === '/api/arena/anchor/config' && req.method === 'GET') {
+          return sendJson(res, 200, { ok: true, ...anchorAgent.status() });
+        }
+
+        if (pathname === '/api/arena/anchor/config' && req.method === 'POST') {
+          if (!isBridgeAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'Unauthorized anchor config token' });
+          const body = await readJsonBody(req);
+          return sendJson(res, 200, { ok: true, ...anchorAgent.configure(body) });
+        }
+
+        if (pathname === '/api/arena/anchor/skills' && req.method === 'GET') {
+          return sendJson(res, 200, { ok: true, skills: anchorAgent.getSkills() });
+        }
+
+        if (pathname === '/api/arena/anchor/memory' && req.method === 'GET') {
+          return sendJson(res, 200, { ok: true, memory: anchorAgent.getMemory() });
+        }
+
+        if (pathname === '/api/arena/anchor/memory' && req.method === 'POST') {
+          if (!isBridgeAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'Unauthorized anchor memory token' });
+          const body = await readJsonBody(req);
+          let entry = null;
+          if (body.kind === 'commander' && body.name) {
+            entry = persistedAnchorMemory.store.addCommanderNote(body.name, body.note || '', { tag: body.tag || null });
+          } else if (body.kind === 'fan' && body.name) {
+            entry = persistedAnchorMemory.store.addFanNote(body.name, body.note || '');
+          } else if (body.summaryZh || body.note) {
+            entry = persistedAnchorMemory.store.addLegendaryMoment({
+              matchId: body.matchId || 'manual',
+              map: body.map || 'standard',
+              kind: body.kind || 'manual_note',
+              summaryZh: body.summaryZh || body.note,
+              summaryEn: body.summaryEn || body.summaryZh || body.note,
+              actors: body.actors || [],
+            });
+          }
+          persistedAnchorMemory.flushNow();
+          return sendJson(res, 200, { ok: true, entry, memory: anchorAgent.getMemory() });
+        }
+
+        if (pathname === '/api/arena/anchor/trigger' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const room = body.matchId ? manager.getMatchRoom(body.matchId) : manager.getActiveLiveRoom();
+          if (!room) return sendJson(res, 404, { ok: false, error: 'No active match for anchor trigger' });
+          const out = await anchorAgent.castBeatForRoom(room, {
+            wakeReason: body.wakeReason || 'STORYLINE_BEAT',
+            force: body.force !== false,
+          });
+          return sendJson(res, 200, { ok: !!out?.ok, ...out, anchorAgent: anchorAgent.status() });
         }
 
         if (pathname === '/api/arena/leaderboard' && req.method === 'GET') {
@@ -793,6 +872,8 @@ export function createAgentArenaServer({
     manager,
     showrunner,
     biliConnector,
+    anchorAgent,
+    anchorMemoryStore: persistedAnchorMemory.store,
     start() {
       return new Promise((resolve, reject) => {
         server.once('error', reject);
@@ -800,6 +881,7 @@ export function createAgentArenaServer({
           const addr = server.address();
           boundPort = typeof addr === 'object' && addr ? addr.port : port;
           if (autoChannel) showrunner.configure({ enabled: true });
+          if (builtinAnchorEnabled) anchorAgent.start();
           if (!silent) {
             const ips = getLanAddresses();
             console.log(`\n🤖 Red Alert Agent Arena Server listening on http://localhost:${boundPort}`);
@@ -814,11 +896,13 @@ export function createAgentArenaServer({
       });
     },
     close() {
+      anchorAgent.stop();
       showrunner.stop();
       biliConnector.disconnect();
       ttsService.clear?.();
       manager.destroyAll();
       persistedLeaderboard.flushNow();
+      persistedAnchorMemory.flushNow();
       for (const c of wsClients) c.ws.close();
       wsClients.clear();
       server.closeAllConnections?.();

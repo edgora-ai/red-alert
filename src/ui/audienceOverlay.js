@@ -18,7 +18,7 @@ function clampNum(v, lo = 0, hi = 1e9) {
   return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.round(n))) : lo;
 }
 
-export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBridgeIngest, onAnchorSpeak, onFetchViewers, onFetchHealth, onChannelControl, onBiliConnect, onBiliDisconnect, onCopyChapters, onConsoleToggle, onRematch, onCancelAutoNext } = {}) {
+export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBridgeIngest, onAnchorSpeak, onFetchViewers, onFetchHealth, onChannelControl, onBiliConnect, onBiliDisconnect, onAnchorConfig, onAnchorTrigger, onCopyChapters, onConsoleToggle, onRematch, onCancelAutoNext } = {}) {
   const winBarEl = typeof document !== 'undefined' ? document.getElementById('broadcastWinBar') : null;
   const vipEl = typeof document !== 'undefined' ? document.getElementById('audienceVipToast') : null;
   const pollEl = typeof document !== 'undefined' ? document.getElementById('audiencePollCard') : null;
@@ -42,6 +42,12 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
   let channelEnabled = false;
   let biliRoomId = '';
   let biliState = 'disconnected';
+  let anchorBrain = { enabled: true, mode: 'skill-brain', provider: 'openai', baseUrl: '', model: '', hasApiKey: false, totalSkills: 7, enabledSkills: [] };
+  let anchorMemSummary = { episodesCast: 0, jinxBackfired: 0, backfireRatePct: 0, legendaryCount: 0, commanderNotesCount: 0 };
+  let llmUrlInput = '';
+  let llmModelInput = '';
+  let llmKeyInput = '';
+  let llmProviderInput = 'openai';
   const sigs = { winBar: '', vip: '', poll: '', taunt: '', recap: '' };
 
   function defaultPresetUser(en) {
@@ -77,6 +83,13 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
           biliState = h.bridge.bilibili.state || 'disconnected';
           if (h.bridge.bilibili.roomId) biliRoomId = String(h.bridge.bilibili.roomId);
         }
+        if (h?.anchorAgent) {
+          anchorBrain = h.anchorAgent;
+          if (!llmUrlInput && h.anchorAgent.baseUrl) llmUrlInput = h.anchorAgent.baseUrl;
+          if (!llmModelInput && h.anchorAgent.model) llmModelInput = h.anchorAgent.model;
+          if (h.anchorAgent.provider) llmProviderInput = h.anchorAgent.provider;
+        }
+        if (h?.anchorMemory) anchorMemSummary = h.anchorMemory;
         const chBtn = consoleEl?.querySelector('#audChannelToggle');
         if (chBtn) {
           const en = isEn();
@@ -87,6 +100,16 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
         if (bSt) {
           const en = isEn();
           bSt.textContent = biliState === 'connected' ? (en ? 'LIVE' : '已接入') : biliState === 'connecting' ? (en ? 'SYNC…' : '连接中') : (en ? 'OFF' : '未连');
+        }
+        const abMeta = consoleEl?.querySelector('#audAnchorBrainMeta');
+        if (abMeta) {
+          const en = isEn();
+          const modeLabel = anchorBrain.mode === 'llm'
+            ? `LLM · ${anchorBrain.model || anchorBrain.provider}`
+            : (en ? 'Skill+Memory Brain' : '技能+记忆脑');
+          abMeta.textContent = en
+            ? `${modeLabel} · ${anchorBrain.enabledSkills?.length || 7}/${anchorBrain.totalSkills || 7} skills · Jinx ${anchorMemSummary.jinxBackfired} (${anchorMemSummary.backfireRatePct}%) · ${anchorMemSummary.legendaryCount} memories`
+            : `${modeLabel} · ${anchorBrain.enabledSkills?.length || 7}/${anchorBrain.totalSkills || 7} 技能 · 毒奶翻车 ${anchorMemSummary.jinxBackfired}次(${anchorMemSummary.backfireRatePct}%) · ${anchorMemSummary.legendaryCount} 条梗库`;
         }
       } catch { /* ignore */ }
     }
@@ -430,6 +453,20 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
       + `<button type="button" id="audBiliDisconnectBtn">✕</button>`
       + `<span id="audBiliState" class="acd-bili-state">${biliState === 'connected' ? (en ? 'LIVE' : '已接入') : (en ? 'OFF' : '未连')}</span>`
       + `</div>`
+      + `<details class="acd-anchor-box">`
+      + `<summary><b>🧠 ${en ? 'Built-in Anchor Brain (Skills × Memory × LLM)' : '内置主播大脑（7 大解说技能 × 长短期记忆 × LLM）'}</b><small id="audAnchorBrainMeta">${anchorBrain.mode === 'llm' ? `LLM · ${esc(anchorBrain.model || '')}` : (en ? 'Skill+Memory Brain' : '技能+记忆脑')}</small></summary>`
+      + `<div class="acd-anchor-ctl">`
+      + `<button type="button" id="audAnchorTriggerBtn">🎙 ${en ? 'Cast Skill Beat Now' : '立即触发技能+记忆解说'}</button>`
+      + `<button type="button" id="audAnchorToggleBtn" class="${anchorBrain.enabled ? 'is-on' : ''}">${anchorBrain.enabled ? (en ? 'Auto Cast: ON' : '内置解说：开') : (en ? 'Auto Cast: OFF' : '内置解说：关')}</button>`
+      + `</div>`
+      + `<div class="acd-llm-grid">`
+      + `<select id="audLlmProv"><option value="openai"${llmProviderInput === 'openai' ? ' selected' : ''}>OpenAI / DeepSeek / Ollama</option><option value="anthropic"${llmProviderInput === 'anthropic' ? ' selected' : ''}>Anthropic</option><option value="gemini"${llmProviderInput === 'gemini' ? ' selected' : ''}>Gemini</option></select>`
+      + `<input id="audLlmModel" type="text" value="${esc(llmModelInput)}" placeholder="${en ? 'Model (e.g. deepseek-chat)' : '模型名 (如 deepseek-chat / qwen2.5)'}" />`
+      + `<input id="audLlmUrl" type="text" value="${esc(llmUrlInput)}" placeholder="${en ? 'API Base URL (e.g. http://192.168.4.12:11434/v1)' : 'API 地址 (如 https://api.deepseek.com/v1)'}" />`
+      + `<input id="audLlmKey" type="password" value="${esc(llmKeyInput)}" placeholder="${anchorBrain.hasApiKey ? (en ? 'API Key configured (leave blank to keep)' : '已配 Key（留空保持不变）') : (en ? 'API Key (optional for local Ollama)' : 'API Key（本地 Ollama 可留空）')}" />`
+      + `<button type="button" id="audLlmSaveBtn">💾 ${en ? 'Apply LLM Brain' : '启用真 LLM 主播脑'}</button>`
+      + `</div>`
+      + `</details>`
       + `<div class="acd-bridge-box">`
       + `<div><b>📺 ${en ? 'Permanent OBS URL' : 'OBS 永久直播源'}</b><code>${esc((typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : `${getBaseUrl()}/`))}?live=1&amp;broadcast=1&amp;autonext=1</code></div>`
       + `<div><b>📡 ${en ? 'Danmaku Webhook' : 'B站/抖音/Webhook 接入'}</b><code>POST ${esc((getBaseUrl() || (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/$/, ''))}/api/arena/bridge/ingest</code></div>`
@@ -500,6 +537,64 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
           await onBiliDisconnect();
           biliState = 'disconnected';
           setStatus(curEn ? '📡 Disconnected Bilibili collector' : '📡 已断开 B 站弹幕直连');
+          refreshViewers();
+        } catch (err) { setStatus(`⚠ ${err?.message || 'Error'}`); }
+      };
+    }
+    const abTrig = consoleEl.querySelector('#audAnchorTriggerBtn');
+    if (abTrig && onAnchorTrigger) {
+      abTrig.onclick = async () => {
+        const curEn = isEn();
+        try {
+          const res = await onAnchorTrigger();
+          const sk = Array.isArray(res?.skills) ? res.skills.join('+') : 'skill';
+          setStatus(res?.ok
+            ? (curEn ? `🎙 Anchor cast [${sk}] (${res.usedLlm ? 'LLM' : 'Skill+Mem'})!` : `🎙 内置主播已出招 [${sk}]（${res.usedLlm ? '真LLM' : '技能+记忆脑'}）！`)
+            : `⚠ ${res?.error || 'Skipped'}`);
+          refreshViewers();
+        } catch (err) { setStatus(`⚠ ${err?.message || 'Error'}`); }
+      };
+    }
+    const abTog = consoleEl.querySelector('#audAnchorToggleBtn');
+    if (abTog && onAnchorConfig) {
+      abTog.onclick = async () => {
+        const curEn = isEn();
+        try {
+          const res = await onAnchorConfig({ enabled: !anchorBrain.enabled });
+          anchorBrain = res || anchorBrain;
+          setStatus(anchorBrain.enabled ? (curEn ? '🧠 Built-in Anchor ON' : '🧠 内置主播已开启') : (curEn ? '🧠 Built-in Anchor paused' : '🧠 内置主播已暂停'));
+          renderConsole();
+          refreshViewers();
+        } catch (err) { setStatus(`⚠ ${err?.message || 'Error'}`); }
+      };
+    }
+    const provEl = consoleEl.querySelector('#audLlmProv');
+    const modEl = consoleEl.querySelector('#audLlmModel');
+    const urlEl = consoleEl.querySelector('#audLlmUrl');
+    const keyEl = consoleEl.querySelector('#audLlmKey');
+    if (provEl) provEl.onchange = () => { llmProviderInput = provEl.value; };
+    if (modEl) modEl.oninput = () => { llmModelInput = modEl.value; };
+    if (urlEl) urlEl.oninput = () => { llmUrlInput = urlEl.value; };
+    if (keyEl) keyEl.oninput = () => { llmKeyInput = keyEl.value; };
+    const llmSaveBtn = consoleEl.querySelector('#audLlmSaveBtn');
+    if (llmSaveBtn && onAnchorConfig) {
+      llmSaveBtn.onclick = async () => {
+        const curEn = isEn();
+        try {
+          const payload = {
+            enabled: true,
+            provider: llmProviderInput,
+            baseUrl: llmUrlInput.trim(),
+            model: llmModelInput.trim(),
+            ...(llmKeyInput.trim() ? { apiKey: llmKeyInput.trim() } : {}),
+          };
+          const res = await onAnchorConfig(payload);
+          anchorBrain = res || anchorBrain;
+          llmKeyInput = '';
+          setStatus(curEn
+            ? `🧠 Anchor brain updated (${anchorBrain.mode === 'llm' ? anchorBrain.model : 'Skill+Memory'})`
+            : `🧠 内置主播大脑已切换：${anchorBrain.mode === 'llm' ? `真LLM (${anchorBrain.model})` : '技能+记忆脑'}`);
+          renderConsole();
           refreshViewers();
         } catch (err) { setStatus(`⚠ ${err?.message || 'Error'}`); }
       };

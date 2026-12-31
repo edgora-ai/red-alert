@@ -27,6 +27,9 @@ import { createArenaTtsService, sanitizeSpeechText, stripCosyVoiceTags, ANCHOR_P
 import { triggerDirectorHighlight, formatHighlightChapters } from '../scripts/arena-director.mjs';
 import { normalizePlatformEvent, detectSideFromText } from '../scripts/live-bridge.mjs';
 import { BILI_OP, encodeBiliPacket, decodeBiliPackets } from '../scripts/bili-live-connector.mjs';
+import { createPersistentAnchorMemoryStore } from '../scripts/anchor-memory-store.mjs';
+import { ANCHOR_SKILLS, routeAnchorSkills, buildAnchorLlmPrompt } from '../scripts/anchor-skills.mjs';
+import { extractAnchorJson } from '../scripts/arena-anchor-agent.mjs';
 import { createBroadcastAtmosphere } from '../src/ui/broadcastAtmosphere.js';
 import { Sound } from '../src/audio/audio.js';
 import { observeWorldForSide, executeAgentActions } from '../src/sim/agentProtocol.js';
@@ -1040,6 +1043,150 @@ test('LS-11: Persistent Season ELO & Rivalry Dynasty, Auto Highlight Chapters, 2
       assert.equal(health.channel.enabled, true);
       assert.equal(health.bridge.bilibili.state, 'disconnected');
       assert.ok(health.seasonStandings.length >= 2);
+    } finally {
+      await srv.close();
+    }
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+});
+
+test('LS-12: Built-in Anchor Agent, 7 Specialized Casting Skills, Persistent Short/Long-Term Anchor Memory, Jinx Backfire & External Mic Yield', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ra-anchor-mem-'));
+  const memPath = path.join(tmpDir, 'anchor-memory.json');
+  try {
+    // 1) Persistent Anchor Memory: Jinx backfire detection, commander impressions, fan notes & reload
+    const pm1 = createPersistentAnchorMemoryStore(memPath);
+    pm1.store.plantJinx('R01', { side: 'player', claimZh: '蓝军这波稳了', timeSec: 40, winProbAtPlant: 68 });
+    const bf = pm1.store.evaluateJinxOutcomes('R01', {
+      match: { map: 'river', timeSec: 65, winner: null },
+      winProb: { sides: { player: 46, enemy: 54 } },
+      director: { lastUrgentEvent: null, spotlight: null },
+    });
+    assert.ok(bf, 'Sharp 22% win-prob drop triggers live JINX_BACKFIRE');
+    assert.equal(bf.backfiredTotal, 1);
+    assert.equal(bf.backfireRatePct, 100);
+    pm1.store.addCommanderNote('蓝军·光棱统帅', '偏好高科光棱爆发', { tag: '光棱狂魔' });
+    pm1.store.addFanNote('阿伟', '押宝4连红老熟人');
+    pm1.store.addLegendaryMoment({ matchId: 'R01', map: 'river', kind: 'comeback', summaryZh: '双河渡口残血基地惊天反杀', hypeScore: 95 });
+    pm1.flushNow();
+
+    const pm2 = createPersistentAnchorMemoryStore(memPath);
+    const snap = pm2.store.getSnapshot();
+    assert.equal(snap.jinxLedger.backfired, 1);
+    assert.equal(snap.jinxLedger.backfireRatePct, 100);
+    assert.equal(snap.commanderNotes[0].name, '蓝军·光棱统帅');
+    assert.equal(snap.fanNotes[0].name, '阿伟');
+    assert.equal(snap.legendaryMoments[0].summaryZh, '双河渡口残血基地惊天反杀');
+
+    // 2) Skill Router selects exact specialized skills for each game situation + JSON extractor handles fenced LLM replies
+    assert.equal(ANCHOR_SKILLS.length, 7);
+    const mMem = pm2.store.getMatchMemory('R02');
+    const rOpen = routeAnchorSkills({ match: { timeSec: 12 }, director: { directorPhase: 'CALM' }, audience: {}, seats: [] }, mMem, pm2.store);
+    assert.equal(rOpen.skills[0].id, 'rivalry_narrative', 'Opening routes to rivalry_narrative');
+    const rKarma = routeAnchorSkills({ match: { timeSec: 80 }, director: { directorPhase: 'TENSION' }, audience: {}, seats: [] }, mMem, pm2.store, { jinxBackfire: bf });
+    assert.equal(rKarma.skills[0].id, 'karma_callback', 'Live jinx backfire routes to karma_callback');
+    const rClash = routeAnchorSkills({ match: { timeSec: 120 }, director: { directorPhase: 'CLIMAX', lastUrgentEvent: { kind: 'base_siege', x: 18, y: 18 } }, audience: {}, seats: [] }, mMem, pm2.store, { wakeReason: 'S_TIER_HIGHLIGHT' });
+    assert.equal(rClash.skills[0].id, 'play_by_play', 'CLIMAX routes to play_by_play');
+    assert.equal(rClash.slowMo, true);
+    const rEnd = routeAnchorSkills({ match: { timeSec: 210, winner: 'player' }, director: { directorPhase: 'CLIMAX' }, audience: {}, seats: [] }, mMem, pm2.store, { wakeReason: 'MATCH_END' });
+    assert.equal(rEnd.skills[0].id, 'postmatch_show', 'Match end routes to postmatch_show');
+
+    const prompt = buildAnchorLlmPrompt({ brief: { match: { map: 'river', timeSec: 80 }, seats: [{ side: 'player', agentName: '蓝军·光棱统帅' }] }, memoryCtx: pm2.store.buildMemoryContext('R02', { match: { map: 'river' }, seats: [{ agentName: '蓝军·光棱统帅' }] }), routed: rKarma });
+    assert.ok(prompt.systemPrompt.includes('毒奶清算与嘴炮回旋镖'), 'Prompt injects active skill card');
+    assert.ok(prompt.userPrompt.includes('光棱狂魔'), 'Prompt injects persisted commander impression');
+    const parsedFenced = extractAnchorJson('```json\n{"lines":[{"speaker":"lead","mood":"hype","textZh":"打起来了！"}]}\n```');
+    assert.equal(parsedFenced?.lines?.[0]?.textZh, '打起来了！');
+
+    // 3) Full Server Integration: Built-in LLM Anchor, Memory Writeback, API Key Redaction, Fallback & External Mic Yield
+    let failNextLlm = false;
+    let seenPrompts = 0;
+    const srv = createAgentArenaServer({
+      port: 0,
+      host: '127.0.0.1',
+      silent: true,
+      viewerStorePath: null,
+      leaderboardStorePath: null,
+      anchorMemoryPath: memPath,
+      ttsEnabled: false,
+      bridgeToken: 'anchor-secret',
+      builtinAnchorEnabled: false, // manual trigger for deterministic testing
+      anchorLlmCallFn: async ({ systemPrompt, userPrompt }) => {
+        seenPrompts++;
+        assert.ok(systemPrompt.includes('老孙') && userPrompt.includes('anchorMemory'));
+        if (failNextLlm) throw new Error('Simulated LLM timeout');
+        return {
+          tagZh: '🎙 技能实战',
+          tagEn: '🎙 SKILL CAST',
+          focus: { x: 48, y: 48 },
+          jinxFlag: { side: 'player', claimZh: '蓝军三分钟内必推中桥' },
+          memoryNote: '开局双河渡口经典对峙名场面',
+          commanderNote: { name: '蓝军·光棱统帅', tag: '中桥控图王', note: '开局直扑双河渡口' },
+          lines: [
+            { speaker: 'lead', mood: 'calm', textZh: '我赌蓝军三分钟内必拿中桥，这波稳得很！', textEn: 'Blue takes the center bridge in 3 minutes!' },
+            { speaker: 'cohost', mood: 'roast', textZh: '[laughter]老孙你100%翻车率还敢立旗，弹幕快截屏！', textEn: '100% backfire rate and still jinxing, Sun!' },
+          ],
+        };
+      },
+    });
+    const { port } = await srv.start();
+    try {
+      const base = `http://127.0.0.1:${port}`;
+      // Skills endpoint & auth-protected config + API key redaction
+      const skRes = await (await fetch(`${base}/api/arena/anchor/skills`)).json();
+      assert.equal(skRes.skills.length, 7);
+      assert.equal((await fetch(`${base}/api/arena/anchor/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'deepseek-chat' }) })).status, 401);
+      const cfgRes = await (await fetch(`${base}/api/arena/anchor/config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Bridge-Token': 'anchor-secret' },
+        body: JSON.stringify({ provider: 'openai', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', apiKey: 'sk-super-secret-123' }),
+      })).json();
+      assert.equal(cfgRes.ok, true);
+      assert.equal(cfgRes.hasApiKey, true);
+      assert.equal(cfgRes.apiKey, undefined, 'Raw API key is NEVER exposed in REST responses');
+
+      // Create match & trigger built-in Anchor Agent beat (LLM mode)
+      const created = await (await fetch(`${base}/api/arena/matches`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preset: 'agent_vs_agent', map: 'river', stepMode: true }),
+      })).json();
+      const trig1 = await (await fetch(`${base}/api/arena/anchor/trigger`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ matchId: created.id }),
+      })).json();
+      assert.equal(trig1.ok, true);
+      assert.equal(trig1.usedLlm, true);
+      assert.equal(seenPrompts, 1);
+
+      // Verify memory writeback (jinx + legendary moment + commander note)
+      const memRes = await (await fetch(`${base}/api/arena/anchor/memory`)).json();
+      assert.ok(memRes.memory.legendaryMoments.some(m => m.summaryZh.includes('中桥') || m.summaryZh.includes('对峙')));
+      assert.ok(memRes.memory.jinxLedger.totalPlanted >= 2);
+
+      // Simulated LLM error gracefully falls back to Skill+Memory Brain (zero dead air!)
+      failNextLlm = true;
+      const trigFallback = await (await fetch(`${base}/api/arena/anchor/trigger`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ matchId: created.id }),
+      })).json();
+      assert.equal(trigFallback.ok, true, 'LLM timeout falls back seamlessly to Skill+Memory brain');
+      assert.equal(trigFallback.usedLlm, false);
+
+      // External LLM Casting Desk speaks via POST /anchor -> Built-in Anchor Agent immediately yields mic!
+      await fetch(`${base}/api/arena/matches/${created.id}/anchor`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ speaker: 'lead', mood: 'hype', textZh: '外部解说台接管现场！' }),
+      });
+      const yieldRes = await (await fetch(`${base}/api/arena/anchor/trigger`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ matchId: created.id, force: false }),
+      })).json();
+      assert.equal(yieldRes.yielded, true, 'Built-in Anchor Agent yields mic cleanly to external LLM Casting Desk');
     } finally {
       await srv.close();
     }
