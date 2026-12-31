@@ -13,8 +13,8 @@ export const SHOWRUNNER_SCHEDULE = [
     modeKey: 'blitz',
     mutators: [],
     seats: [
-      { side: 'player', name: '蓝军·光棱统帅', doctrine: 'prism_corps' },
-      { side: 'enemy', name: '红军·铁幕重装', doctrine: 'iron_tide' },
+      { side: 'player', faction: 'player', team: 1, color: 'player', name: '蓝军·光棱统帅', doctrine: 'prism_div' },
+      { side: 'enemy', faction: 'enemy', team: 2, color: 'enemy', name: '红军·铁幕重装', doctrine: 'iron_tide' },
     ],
   },
   {
@@ -26,21 +26,21 @@ export const SHOWRUNNER_SCHEDULE = [
     modeKey: 'blitz',
     mutators: ['storm_front'],
     seats: [
-      { side: 'player', name: '蓝军·天穹空骑', doctrine: 'skyborne' },
-      { side: 'enemy', name: '红军·焦土核武', doctrine: 'scorched_earth' },
+      { side: 'player', faction: 'player', team: 1, color: 'player', name: '蓝军·天穹空骑', doctrine: 'skyborne' },
+      { side: 'enemy', faction: 'enemy', team: 2, color: 'enemy', name: '红军·焦土核武', doctrine: 'scorched_nuke' },
     ],
   },
   {
     id: 'urban_bunker_siege',
-    titleZh: '废墟都市 · 神盾铁卫 vs 赤潮人海',
-    titleEn: 'Urban Ruins · Aegis Guard vs Red Swarm',
+    titleZh: '废墟都市 · 神盾铁卫 vs 暗影突袭',
+    titleEn: 'Urban Ruins · Aegis Armor vs Shadow Raider',
     preset: 'agent_vs_agent',
     map: 'urban',
     modeKey: 'blitz',
     mutators: ['crate_rain'],
     seats: [
-      { side: 'player', name: '蓝军·神盾铁卫', doctrine: 'aegis_guard' },
-      { side: 'enemy', name: '红军·赤潮狂兵', doctrine: 'red_swarm' },
+      { side: 'player', faction: 'player', team: 1, color: 'player', name: '蓝军·神盾铁卫', doctrine: 'aegis_armor' },
+      { side: 'enemy', faction: 'enemy', team: 2, color: 'enemy', name: '红军·暗影突袭', doctrine: 'shadow_raider' },
     ],
   },
   {
@@ -52,10 +52,10 @@ export const SHOWRUNNER_SCHEDULE = [
     modeKey: 'blitz',
     mutators: ['ace_mania'],
     seats: [
-      { side: 'player', name: '蓝军·光棱统帅', doctrine: 'prism_corps' },
-      { side: 'enemy', name: '红军·铁幕重装', doctrine: 'iron_tide' },
-      { side: 'ally', name: '绿军·天穹游侠', doctrine: 'skyborne' },
-      { side: 'enemy2', name: '金军·焦土霸主', doctrine: 'scorched_earth' },
+      { side: 'player', faction: 'player', team: 1, color: 'player', name: '蓝军·光棱统帅', doctrine: 'prism_div' },
+      { side: 'enemy', faction: 'enemy', team: 2, color: 'enemy', name: '红军·铁幕重装', doctrine: 'iron_tide' },
+      { side: 'seat3', faction: 'player', team: 3, color: 'green', name: '绿军·天穹游侠', doctrine: 'skyborne' },
+      { side: 'seat4', faction: 'enemy', team: 4, color: 'gold', name: '金军·焦土霸主', doctrine: 'scorched_nuke' },
     ],
   },
   {
@@ -67,8 +67,8 @@ export const SHOWRUNNER_SCHEDULE = [
     modeKey: 'blitz',
     mutators: ['proto_war'],
     seats: [
-      { side: 'player', name: '蓝军·光棱统帅', doctrine: 'prism_corps' },
-      { side: 'enemy', name: '红军·焦土核武', doctrine: 'scorched_earth' },
+      { side: 'player', faction: 'player', team: 1, color: 'player', name: '蓝军·光棱统帅', doctrine: 'prism_div' },
+      { side: 'enemy', faction: 'enemy', team: 2, color: 'enemy', name: '红军·焦土核武', doctrine: 'scorched_nuke' },
     ],
   },
   {
@@ -80,10 +80,10 @@ export const SHOWRUNNER_SCHEDULE = [
     modeKey: 'blitz',
     mutators: [],
     seats: [
-      { side: 'player', name: '蓝军·光棱统帅', doctrine: 'prism_corps' },
-      { side: 'ally', name: '蓝军·神盾铁卫', doctrine: 'aegis_guard' },
-      { side: 'enemy', name: '红军·铁幕重装', doctrine: 'iron_tide' },
-      { side: 'enemy2', name: '红军·赤潮狂兵', doctrine: 'red_swarm' },
+      { side: 'player', faction: 'player', team: 1, color: 'player', name: '蓝军·光棱统帅', doctrine: 'prism_div' },
+      { side: 'enemy', faction: 'enemy', team: 2, color: 'enemy', name: '红军·铁幕重装', doctrine: 'iron_tide' },
+      { side: 'seat3', faction: 'player', team: 1, color: 'cyan', name: '蓝军·神盾铁卫', doctrine: 'aegis_armor' },
+      { side: 'seat4', faction: 'enemy', team: 2, color: 'gold', name: '红军·暗影突袭', doctrine: 'shadow_raider' },
     ],
   },
 ];
@@ -113,11 +113,25 @@ export function createShowrunner({ manager, onLog = () => {} } = {}) {
     const ep = SHOWRUNNER_SCHEDULE[scheduleIndex % SHOWRUNNER_SCHEDULE.length];
     scheduleIndex = (scheduleIndex + 1) % SHOWRUNNER_SCHEDULE.length;
 
+    const explicitSeats = ep.seats.map((sCfg, idx) => ({
+      controller: 'agent',
+      role: 'human',
+      faction: sCfg.faction || (idx % 2 === 1 ? 'enemy' : 'player'),
+      team: Number.isInteger(sCfg.team) ? sCfg.team : (idx % 2) + 1,
+      color: sCfg.color || (idx === 0 ? 'player' : idx === 1 ? 'enemy' : idx === 2 ? 'green' : 'gold'),
+      difficulty: 'normal',
+      spawn: 0,
+      agentName: sCfg.name,
+      ...(sCfg.doctrine ? { doctrine: sCfg.doctrine } : {}),
+    }));
+
     const created = manager.createMatchRoom({
       preset: ep.preset,
+      title: ep.titleZh,
       map: ep.map,
       modeKey: ep.modeKey,
       mutators: [...ep.mutators],
+      seats: explicitSeats,
       speed,
       stepMode: false,
       demoBots: false,
@@ -126,17 +140,10 @@ export function createShowrunner({ manager, onLog = () => {} } = {}) {
     const room = manager.getMatchRoom(created.id);
     if (!room) return null;
 
-    for (const sCfg of ep.seats) {
-      const seat = room.seatBySide.get(sCfg.side);
-      if (!seat) continue;
-      seat.agentName = sCfg.name;
-      if (sCfg.doctrine) {
-        seat.doctrine = sCfg.doctrine;
-        if (room.match?.world?.subFaction) {
-          room.match.world.subFaction[seat.side] = { id: sCfg.doctrine, cdTicks: 0, activeTicks: 0 };
-        }
+    for (const seat of room.seatMeta) {
+      if (seat.controller === 'agent') {
+        manager.attachDemoBot(room.id, seat.side, seat.agentName);
       }
-      manager.attachDemoBot(room.id, seat.side, sCfg.name);
     }
     manager.startMatchRoom(room.id);
 

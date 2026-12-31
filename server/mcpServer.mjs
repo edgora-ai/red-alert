@@ -11,6 +11,7 @@ import { handleMcpJsonRpc } from './arena/arenaMcp.mjs';
 
 const ARENA_URL = (process.env.ARENA_URL || 'http://127.0.0.1:8090').replace(/\/$/, '');
 const FORCE_STANDALONE = process.env.ARENA_STANDALONE === '1' || process.env.ARENA_STANDALONE === 'true';
+const BRIDGE_TOKEN = process.env.ARENA_BRIDGE_TOKEN || '';
 
 let localManager = null;
 function getLocalManager() {
@@ -21,20 +22,38 @@ function getLocalManager() {
 }
 
 async function tryProxyRemote(rpc) {
-  if (FORCE_STANDALONE) return { ok: false };
+  if (FORCE_STANDALONE) return { fallback: true };
   try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (BRIDGE_TOKEN) headers['X-Bridge-Token'] = BRIDGE_TOKEN;
     const res = await fetch(`${ARENA_URL}/mcp`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(rpc),
       signal: AbortSignal.timeout(15000),
     });
-    if (res.status === 202) return { ok: true, reply: null };
-    if (!res.ok) return { ok: false };
-    const reply = await res.json();
-    return { ok: true, reply };
-  } catch {
-    return { ok: false };
+    if (res.status === 202) return { fallback: false, reply: null };
+    let body = null;
+    try { body = await res.json(); } catch { /* non-JSON error */ }
+    if (!res.ok) {
+      return {
+        fallback: false,
+        reply: (body && typeof body === 'object' && body.jsonrpc === '2.0')
+          ? body
+          : { jsonrpc: '2.0', id: rpc?.id ?? null, error: { code: -32000, message: body?.error || `Remote Arena HTTP ${res.status}` } },
+      };
+    }
+    return { fallback: false, reply: body };
+  } catch (err) {
+    // Only fall back to standalone in-process Arena on connection failure (not remote HTTP auth/400 errors)
+    const msg = String(err?.cause?.code || err?.code || err?.message || '');
+    if (/ECONNREFUSED|ENOTFOUND|ECONNRESET|fetch failed|UND_ERR_CONNECT/i.test(msg)) {
+      return { fallback: true };
+    }
+    return {
+      fallback: false,
+      reply: { jsonrpc: '2.0', id: rpc?.id ?? null, error: { code: -32000, message: err?.message || 'Remote Arena proxy failed' } },
+    };
   }
 }
 
@@ -44,8 +63,9 @@ function writeMessage(obj) {
 }
 
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+let lineQueue = Promise.resolve();
 
-rl.on('line', async line => {
+async function processLine(line) {
   const trimmed = line.trim();
   if (!trimmed) return;
   let rpc;
@@ -61,17 +81,23 @@ rl.on('line', async line => {
   }
 
   // Prefer live remote Arena Server so agents appear in the browser 3D viewer;
-  // seamlessly fall back to in-process Arena Manager if no HTTP server is running.
+  // seamlessly fall back to in-process Arena Manager only when no HTTP server is reachable.
   const remote = await tryProxyRemote(rpc);
-  if (remote.ok) {
+  if (!remote.fallback) {
     writeMessage(remote.reply);
     return;
   }
   const reply = await handleMcpJsonRpc(getLocalManager(), rpc);
   writeMessage(reply);
+}
+
+rl.on('line', line => {
+  lineQueue = lineQueue.then(() => processLine(line)).catch(() => {});
 });
 
 rl.on('close', () => {
-  localManager?.destroyAll();
-  process.exit(0);
+  lineQueue.finally(() => {
+    localManager?.destroyAll();
+    process.exit(0);
+  });
 });

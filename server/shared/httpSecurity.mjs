@@ -1,6 +1,7 @@
 // Zero-Dependency HTTP, CORS, Origin-CSRF, Loopback Auth & Outbound SSRF Guardrails
 // Shared by `server/agentServer.mjs` and `server/anchor/anchorAgent.mjs`.
 
+import dns from 'node:dns';
 import net from 'node:net';
 
 export function isLoopbackAddress(rawAddr) {
@@ -130,13 +131,14 @@ function isBlockedSsrfHost(rawHostname, allowedHostsSet) {
   if (net.isIPv6(host)) {
     if (host === '::' || host === '0:0:0:0:0:0:0:0') return `Blocked unspecified IPv6 "${host}"`;
     if (/^fe[89ab][0-9a-f]:/i.test(host)) return `Blocked link-local IPv6 "${host}"`;
+    if (/^f[cd][0-9a-f]{2}:/i.test(host)) return `Blocked unique-local / IMDS IPv6 "${host}"`;
     return null;
   }
 
   return null;
 }
 
-// Validates outbound LLM baseUrl against SSRF metadata/link-local targets while preserving public APIs & LAN Ollama/vLLM.
+// Validates outbound LLM baseUrl against SSRF metadata/link-local/IMDS targets while preserving public APIs & LAN Ollama/vLLM.
 export function validateOutboundLlmUrl(rawUrl, { allowedHosts = process.env.ANCHOR_ALLOWED_HOSTS || '' } = {}) {
   const str = String(rawUrl || '').trim();
   if (!str) return { ok: true, url: '' };
@@ -161,4 +163,42 @@ export function validateOutboundLlmUrl(rawUrl, { allowedHosts = process.env.ANCH
   const blockReason = isBlockedSsrfHost(parsed.hostname, allowSet);
   if (blockReason) return { ok: false, error: blockReason };
   return { ok: true, url: str };
+}
+
+// Async DNS-resolving SSRF check (blocks DNS records pointing to cloud metadata / link-local / IMDS IPv6).
+export async function validateOutboundLlmUrlWithDns(
+  rawUrl,
+  { allowedHosts = process.env.ANCHOR_ALLOWED_HOSTS || '', lookupFn = null } = {},
+) {
+  const syncCheck = validateOutboundLlmUrl(rawUrl, { allowedHosts });
+  if (!syncCheck.ok || !syncCheck.url) return syncCheck;
+  let parsed;
+  try {
+    parsed = new URL(syncCheck.url);
+  } catch {
+    return { ok: false, error: 'Invalid LLM baseUrl format' };
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const allowSet = new Set(
+    String(allowedHosts || '')
+      .split(/[,，\s]+/)
+      .map(s => s.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  if (allowSet.has(host) || net.isIP(host) || host === 'localhost') return syncCheck;
+
+  const resolver = lookupFn || ((h) => dns.promises.lookup(h, { all: true, verbatim: true }));
+  let records;
+  try {
+    records = await resolver(host);
+  } catch {
+    return syncCheck;
+  }
+  for (const rec of Array.isArray(records) ? records : []) {
+    const addr = typeof rec === 'string' ? rec : rec?.address;
+    if (!addr) continue;
+    const reason = isBlockedSsrfHost(addr, allowSet);
+    if (reason) return { ok: false, error: `Resolved IP rejected (${reason})` };
+  }
+  return syncCheck;
 }

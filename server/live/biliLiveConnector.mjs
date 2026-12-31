@@ -43,13 +43,17 @@ export function encodeBiliPacket(op, body = '', protover = 1) {
   return Buffer.concat([header, payload]);
 }
 
-export function decodeBiliPackets(rawInput, depth = 0) {
-  if (depth > 3) return [];
+const MAX_PACKETS_PER_FRAME = 256;
+const MAX_BRIDGE_CHUNK = 25;
+const HEARTBEAT_WATCHDOG_MS = 75000;
+
+export function decodeBiliPackets(rawInput, depth = 0, budget = { bytes: 0, packets: 0 }) {
+  if (depth > 3 || budget.packets >= MAX_PACKETS_PER_FRAME) return [];
   const buf = Buffer.isBuffer(rawInput) ? rawInput : Buffer.from(rawInput);
   const out = [];
   let offset = 0;
 
-  while (offset + HEADER_LEN <= buf.length) {
+  while (offset + HEADER_LEN <= buf.length && budget.packets < MAX_PACKETS_PER_FRAME) {
     const packetLen = buf.readUInt32BE(offset);
     const headerLen = buf.readUInt16BE(offset + 4);
     const protover = buf.readUInt16BE(offset + 6);
@@ -61,11 +65,13 @@ export function decodeBiliPackets(rawInput, depth = 0) {
     offset += packetLen;
 
     if (op === BILI_OP.HEARTBEAT_REPLY) {
+      budget.packets++;
       const popularity = body.length >= 4 ? body.readUInt32BE(0) : 0;
       out.push({ op, protover, popularity });
       continue;
     }
     if (op === BILI_OP.AUTH_REPLY) {
+      budget.packets++;
       try {
         out.push({ op, protover, data: JSON.parse(body.toString('utf8')) });
       } catch {
@@ -74,17 +80,18 @@ export function decodeBiliPackets(rawInput, depth = 0) {
       continue;
     }
     if (op === BILI_OP.MESSAGE) {
-      if (protover === 2) {
+      if (protover === 2 || protover === 3) {
+        const remainingBytes = Math.max(0, MAX_DECOMPRESSED_BYTES - budget.bytes);
+        if (remainingBytes < HEADER_LEN) break;
         try {
-          const inflated = zlib.inflateSync(body, { maxOutputLength: MAX_DECOMPRESSED_BYTES });
-          out.push(...decodeBiliPackets(inflated, depth + 1));
-        } catch { /* ignore malformed compressed packet */ }
-      } else if (protover === 3) {
-        try {
-          const decompressed = zlib.brotliDecompressSync(body, { maxOutputLength: MAX_DECOMPRESSED_BYTES });
-          out.push(...decodeBiliPackets(decompressed, depth + 1));
-        } catch { /* ignore malformed brotli packet */ }
+          const decompressed = protover === 2
+            ? zlib.inflateSync(body, { maxOutputLength: remainingBytes })
+            : zlib.brotliDecompressSync(body, { maxOutputLength: remainingBytes });
+          budget.bytes += decompressed.length;
+          out.push(...decodeBiliPackets(decompressed, depth + 1, budget));
+        } catch { /* ignore malformed or oversized compressed packet */ }
       } else {
+        budget.packets++;
         try {
           const json = JSON.parse(body.toString('utf8'));
           out.push({ op, protover, data: json });
@@ -93,6 +100,24 @@ export function decodeBiliPackets(rawInput, depth = 0) {
     }
   }
   return out;
+}
+
+function parseBiliCookieAuth(cookie = '') {
+  const str = String(cookie || '');
+  const uidMatch = str.match(/(?:^|;\s*)DedeUserID=(\d+)/i);
+  const buvidMatch = str.match(/(?:^|;\s*)buvid3=([^;\s]+)/i);
+  return {
+    uid: uidMatch ? Number(uidMatch[1]) || 0 : 0,
+    buvid: buvidMatch ? buvidMatch[1].trim() : '',
+  };
+}
+
+function biliEventPriority(evt) {
+  const cmd = String(evt?.cmd || '').toUpperCase().split(':')[0];
+  if (cmd === 'SUPER_CHAT_MESSAGE' || cmd === 'GUARD_BUY') return 3;
+  if (cmd === 'SEND_GIFT' || cmd === 'COMBO_SEND') return 2;
+  if (cmd === 'DANMU_MSG') return 1;
+  return 0;
 }
 
 function fetchJson(url, { cookie = '', timeoutMs = 6000 } = {}) {
@@ -210,23 +235,31 @@ export function createBiliLiveConnector({ onEvents = () => {}, onStatus = () => 
       sock.binaryType = 'arraybuffer';
       ws = sock;
 
+      let lastHeartbeatReplyAt = Date.now();
       sock.onopen = () => {
         if (myEpoch !== epoch || ws !== sock) return;
         backoffMs = 3000;
+        lastHeartbeatReplyAt = Date.now();
+        const cookieAuth = parseBiliCookieAuth(targetCookie);
         const authBody = {
-          uid: 0,
+          uid: cookieAuth.uid,
           roomid: realRoomId,
           protover: 3,
           platform: 'web',
           type: 2,
+          ...(cookieAuth.buvid ? { buvid: cookieAuth.buvid } : {}),
           ...(resolved.token ? { key: resolved.token } : {}),
         };
         sock.send(encodeBiliPacket(BILI_OP.AUTH, authBody, 1));
         clearTimers();
         hbTimer = setInterval(() => {
-          if (ws === sock && sock.readyState === 1) {
-            try { sock.send(encodeBiliPacket(BILI_OP.HEARTBEAT, '[object Object]', 1)); } catch { /* ignore */ }
+          if (ws !== sock || sock.readyState !== 1) return;
+          if (Date.now() - lastHeartbeatReplyAt > HEARTBEAT_WATCHDOG_MS) {
+            lastError = 'Bilibili heartbeat reply timeout';
+            try { sock.close(); } catch { /* ignore */ }
+            return;
           }
+          try { sock.send(encodeBiliPacket(BILI_OP.HEARTBEAT, '[object Object]', 1)); } catch { /* ignore */ }
         }, 30000);
         hbTimer.unref?.();
       };
@@ -244,9 +277,19 @@ export function createBiliLiveConnector({ onEvents = () => {}, onStatus = () => 
         const batch = [];
         for (const pkt of packets) {
           if (pkt.op === BILI_OP.AUTH_REPLY) {
+            const authCode = pkt.data?.code ?? 0;
+            if (authCode !== 0) {
+              lastError = `Bilibili auth rejected (code=${authCode})`;
+              state = CONNECT_STATE.ERROR;
+              emitStatus();
+              try { sock.close(); } catch { /* ignore */ }
+              return;
+            }
+            lastHeartbeatReplyAt = Date.now();
             state = CONNECT_STATE.CONNECTED;
             emitStatus();
           } else if (pkt.op === BILI_OP.HEARTBEAT_REPLY) {
+            lastHeartbeatReplyAt = Date.now();
             popularity = pkt.popularity || popularity;
           } else if (pkt.op === BILI_OP.MESSAGE && pkt.data?.cmd) {
             const baseCmd = String(pkt.data.cmd).toUpperCase().split(':')[0];
@@ -254,9 +297,15 @@ export function createBiliLiveConnector({ onEvents = () => {}, onStatus = () => 
           }
         }
         if (batch.length) {
+          if (batch.length > MAX_BRIDGE_CHUNK) {
+            batch.sort((a, b) => biliEventPriority(b) - biliEventPriority(a));
+          }
           receivedEvents += batch.length;
           lastEventAt = Date.now();
-          try { onEvents(batch); } catch { /* ignore */ }
+          for (let i = 0; i < batch.length; i += MAX_BRIDGE_CHUNK) {
+            const slice = batch.slice(i, i + MAX_BRIDGE_CHUNK);
+            try { onEvents(slice); } catch { /* ignore */ }
+          }
         }
       };
 

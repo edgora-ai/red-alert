@@ -503,7 +503,9 @@ export class P2pClient {
   }
 
   sendPause(paused) {
-    this.sendRaw({ type: 'pauseSync', paused: !!paused, by: this.name });
+    const next = !!paused;
+    this.sendRaw({ type: 'pauseSync', paused: next, by: this.name });
+    this.handlers.onPauseSync?.({ paused: next, by: this.name });
   }
 
   sendMatchEnd() {

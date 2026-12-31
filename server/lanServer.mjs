@@ -10,10 +10,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PAINTS, resolveSeats } from '../src/sim/roster.js';
 import { getLanAddresses, attachWebSocket, writeWebSocketHandshake } from './shared/wsFrame.mjs';
+import { isAllowedCorsOrigin } from './shared/httpSecurity.mjs';
+import { LAN_ROOM_STATUS } from './shared/states.mjs';
 export { getLanAddresses };
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PAINT_KEYS = Object.keys(PAINTS);
+const PUBLIC_STATIC_PREFIXES = ['/src/', '/assets/', '/css/', '/vendor/', '/dist/'];
+const PUBLIC_STATIC_FILES = new Set(['/index.html', '/manifest.webmanifest', '/favicon.ico', '/favicon.svg', '/sw.js']);
+const MAX_WS_CLIENTS = 128;
+const MAX_TURN_LOOKAHEAD = 32;
+const MAX_COMMANDS_PER_TURN = 64;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -119,7 +126,7 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
   }
 
   function listRoomSummaries() {
-    return [...rooms.values()].filter(r => r.status === 'lobby').map(summarizeRoom);
+    return [...rooms.values()].filter(r => r.status === LAN_ROOM_STATUS.LOBBY).map(summarizeRoom);
   }
 
   function serializeRoom(room) {
@@ -203,18 +210,36 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
     }
   }
 
+  function releaseSeatAndHost(room, clientId) {
+    for (const s of room.seats) {
+      if (s.clientId === clientId) {
+        s.kind = 'open';
+        s.clientId = null;
+        s.name = '';
+        s.ready = false;
+      }
+    }
+    if (room.hostId === clientId && room.members.size > 0) {
+      room.hostId = [...room.members][0];
+      const newHostSeat = room.seats.find(s => s.clientId === room.hostId);
+      if (newHostSeat) newHostSeat.ready = true;
+    }
+  }
+
   function removeClientFromRoom(client) {
     if (!client.roomCode) return;
     const room = rooms.get(client.roomCode);
     client.roomCode = null;
     if (!room) return;
     room.members.delete(client.id);
+    releaseSeatAndHost(room, client.id);
 
-    if (room.status === 'playing' && room.match) {
+    if (room.status === LAN_ROOM_STATUS.PLAYING && room.match) {
       const m = room.match;
       const side = m.clientToSide.get(client.id);
       if (side && m.activeSides.has(side)) {
         m.activeSides.delete(side);
+        m.endedSides?.delete(side);
         m.pendingTakeovers.push(side);
         broadcastRoom(room, {
           type: 'chat',
@@ -231,24 +256,10 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
       return;
     }
 
-    // 大厅阶段离房：释放席位为 open；若房主离房则顺延房主；若空房则销毁
-    for (const s of room.seats) {
-      if (s.clientId === client.id) {
-        s.kind = 'open';
-        s.clientId = null;
-        s.name = '';
-        s.ready = false;
-      }
-    }
     if (room.members.size === 0) {
       rooms.delete(room.code);
       broadcastRoomList();
       return;
-    }
-    if (room.hostId === client.id) {
-      room.hostId = [...room.members][0];
-      const newHostSeat = room.seats.find(s => s.clientId === room.hostId);
-      if (newHostSeat) newHostSeat.ready = true;
     }
     broadcastRoom(room, { type: 'roomState', room: serializeRoom(room) });
     broadcastRoomList();
@@ -288,7 +299,7 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
       const room = {
         code,
         hostId: client.id,
-        status: 'lobby',
+        status: LAN_ROOM_STATUS.LOBBY,
         members: new Set([client.id]),
         config: { map: 'standard', modeKey: 'classic', fund: 5000, graceMul: 1, limit: 'auto' },
         seats: buildPresetSeats(msg.preset || 'duel', client),
@@ -306,7 +317,7 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
       const code = String(msg.code || '').trim().toUpperCase();
       const room = rooms.get(code);
       if (!room) { client.ws.sendJson({ type: 'error', message: `未找到房间 ${code}` }); return; }
-      if (room.status !== 'lobby') { client.ws.sendJson({ type: 'error', message: `房间 ${code} 已开战` }); return; }
+      if (room.status !== LAN_ROOM_STATUS.LOBBY) { client.ws.sendJson({ type: 'error', message: `房间 ${code} 已开战` }); return; }
       if (typeof msg.name === 'string' && msg.name.trim()) client.name = msg.name.trim().slice(0, 18);
       removeClientFromRoom(client);
 
@@ -354,22 +365,23 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
       return;
     }
 
-    if (msg.type === 'pauseToggle' && room.status === 'playing') {
+    if (msg.type === 'pauseToggle' && room.status === LAN_ROOM_STATUS.PLAYING) {
       broadcastRoom(room, { type: 'pauseSync', paused: !!msg.paused, by: client.name });
       return;
     }
 
-    if (msg.type === 'turn' && room.status === 'playing' && room.match) {
+    if (msg.type === 'turn' && room.status === LAN_ROOM_STATUS.PLAYING && room.match) {
       const m = room.match;
       const side = m.clientToSide.get(client.id);
       if (!side || !m.activeSides.has(side)) return;
       const turn = Number(msg.turn);
-      if (!Number.isInteger(turn) || turn < m.nextBroadcastTurn) return;
+      if (!Number.isInteger(turn) || turn < m.nextBroadcastTurn || turn > m.nextBroadcastTurn + MAX_TURN_LOOKAHEAD) return;
+      const cmds = Array.isArray(msg.commands) ? msg.commands.slice(0, MAX_COMMANDS_PER_TURN) : [];
       let bucket = m.submissions.get(turn);
       if (!bucket) { bucket = new Map(); m.submissions.set(turn, bucket); }
       if (!bucket.has(side)) {
         bucket.set(side, {
-          commands: Array.isArray(msg.commands) ? msg.commands : [],
+          commands: cmds,
           checksum: msg.checksum || null,
         });
         flushLockstepTurns(room);
@@ -377,11 +389,39 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
       return;
     }
 
-    if (msg.type === 'matchEnd' && room.status === 'playing') {
-      room.status = 'lobby';
+    if (msg.type === 'matchEnd' && room.status === LAN_ROOM_STATUS.PLAYING && room.match) {
+      const m = room.match;
+      const side = m.clientToSide.get(client.id);
+      if (!side) return;
+      m.endedSides.add(side);
+      // If other human players are still actively playing, wait until all active humans report matchEnd
+      // (unless this caller explicitly left mid-match via `abort` -> hand their seat to AI without breaking others!)
+      const allEnded = [...m.activeSides].every(s => m.endedSides.has(s));
+      if (!allEnded) {
+        if (msg.earlyLeave && m.activeSides.has(side)) {
+          m.activeSides.delete(side);
+          m.pendingTakeovers.push(side);
+          broadcastRoom(room, {
+            type: 'chat',
+            from: 'SYSTEM',
+            text: `${client.name} 提前退场，AI 机器人接管其部队！`,
+            at: Date.now(),
+          });
+          if (m.activeSides.size > 0) flushLockstepTurns(room);
+        }
+        if ([...m.activeSides].some(s => !m.endedSides.has(s))) return;
+      }
+      room.status = LAN_ROOM_STATUS.LOBBY;
       room.match = null;
       for (const s of room.seats) {
-        if (s.kind === 'human' && s.clientId !== room.hostId) s.ready = false;
+        if (s.kind === 'human' && !room.members.has(s.clientId)) {
+          s.kind = 'open';
+          s.clientId = null;
+          s.name = '';
+          s.ready = false;
+        } else if (s.kind === 'human' && s.clientId !== room.hostId) {
+          s.ready = false;
+        }
       }
       broadcastRoom(room, { type: 'roomState', room: serializeRoom(room) });
       broadcastRoomList();
@@ -389,7 +429,7 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
     }
 
     // 以下仅大厅阶段允许修改房间与席位
-    if (room.status !== 'lobby') return;
+    if (room.status !== LAN_ROOM_STATUS.LOBBY) return;
     const isHost = room.hostId === client.id;
 
     if (msg.type === 'toggleReady') {
@@ -540,11 +580,12 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
         allowMultiHuman: true,
       };
 
-      room.status = 'playing';
+      room.status = LAN_ROOM_STATUS.PLAYING;
       room.match = {
         config: matchConfig,
         clientToSide,
         activeSides,
+        endedSides: new Set(),
         sideOrder,
         nextBroadcastTurn: 2, // 0 和 1 回合为客户端本地预填空回合（LOCKSTEP_LEAD = 2）
         submissions: new Map(),
@@ -571,11 +612,16 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
   function resolveSafeAssetPath(pathname) {
     if (pathname.includes('\0')) return { ok: false, status: 400, msg: 'Bad Request' };
     const relPath = pathname === '/' ? '/index.html' : pathname;
-    const segments = relPath.split('/').filter(Boolean);
+    const normWebPath = path.posix.normalize(relPath);
+    const segments = normWebPath.split('/').filter(Boolean);
     if (segments.some(seg => seg === '.' || seg === '..' || seg.startsWith('.'))) {
       return { ok: false, status: 403, msg: 'Forbidden' };
     }
-    const absPath = path.resolve(resolvedRoot, '.' + relPath);
+    const allowed = PUBLIC_STATIC_FILES.has(normWebPath) || PUBLIC_STATIC_PREFIXES.some(p => normWebPath.startsWith(p));
+    if (!allowed) {
+      return { ok: false, status: 403, msg: 'Forbidden' };
+    }
+    const absPath = path.resolve(resolvedRoot, '.' + normWebPath);
     const rel = path.relative(resolvedRoot, absPath);
     if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
       return { ok: false, status: 403, msg: 'Forbidden' };
@@ -628,29 +674,41 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
       return;
     }
     const { absPath } = safe;
-    fs.stat(absPath, (err, st) => {
-      if (err || !st.isFile()) {
-        res.writeHead(404);
-        res.end('Not Found');
+    fs.realpath(absPath, (rpErr, realPath) => {
+      if (rpErr || (realPath !== resolvedRoot && !realPath.startsWith(resolvedRoot + path.sep))) {
+        res.writeHead(rpErr?.code === 'ENOENT' ? 404 : 403);
+        res.end(rpErr?.code === 'ENOENT' ? 'Not Found' : 'Forbidden');
         return;
       }
-      const ext = path.extname(absPath).toLowerCase();
-      res.writeHead(200, {
-        'Content-Type': MIME[ext] || 'application/octet-stream',
-        'Cache-Control': 'no-cache, no-store, must-revalidate',
-        Pragma: 'no-cache',
-        Expires: '0',
+      fs.stat(realPath, (err, st) => {
+        if (err || !st.isFile()) {
+          res.writeHead(404);
+          res.end('Not Found');
+          return;
+        }
+        const ext = path.extname(realPath).toLowerCase();
+        res.writeHead(200, {
+          'Content-Type': MIME[ext] || 'application/octet-stream',
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          'X-Content-Type-Options': 'nosniff',
+          Pragma: 'no-cache',
+          Expires: '0',
+        });
+        const stream = fs.createReadStream(realPath);
+        stream.on('error', () => {
+          if (!res.headersSent) res.writeHead(500);
+          res.end();
+        });
+        stream.pipe(res);
       });
-      const stream = fs.createReadStream(absPath);
-      stream.on('error', () => {
-        if (!res.headersSent) res.writeHead(500);
-        res.end();
-      });
-      stream.pipe(res);
     });
   });
 
   server.on('upgrade', (req, socket) => {
+    if (clients.size >= MAX_WS_CLIENTS) {
+      socket.destroy();
+      return;
+    }
     let urlObj;
     try {
       urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
@@ -659,6 +717,11 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
       return;
     }
     if (urlObj.pathname !== '/ws') {
+      socket.destroy();
+      return;
+    }
+    if (req.headers.origin && !isAllowedCorsOrigin(req.headers.origin, req.headers.host)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
     }
@@ -671,10 +734,18 @@ export function createLanServer({ port = 8080, host = '0.0.0.0', rootDir = ROOT_
 
     const id = `c${nextClientId++}`;
     const actualPort = server.address()?.port ?? port;
-    const client = { id, name: `指挥官${nextClientId - 1}`, ws: null, roomCode: null };
+    const client = { id, name: `指挥官${nextClientId - 1}`, ws: null, roomCode: null, msgCount: 0, msgWindowAt: Date.now() };
     client.ws = attachWebSocket(
       socket,
-      msg => handleMessage(client, msg, actualPort),
+      msg => {
+        const now = Date.now();
+        if (now - client.msgWindowAt >= 5000) { client.msgCount = 0; client.msgWindowAt = now; }
+        if (++client.msgCount > 240) {
+          client.ws.sendJson({ type: 'error', message: '消息频率过高，请稍候' });
+          return;
+        }
+        handleMessage(client, msg, actualPort);
+      },
       () => {
         removeClientFromRoom(client);
         clients.delete(client.id);

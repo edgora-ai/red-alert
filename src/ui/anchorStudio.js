@@ -178,10 +178,13 @@ export function createAnchorStudio({
     if (decodedCache.size > 16) decodedCache.delete(decodedCache.keys().next().value);
     const origin = (baseUrl || getBaseUrl() || '').replace(/\/$/, '');
     const url = /^https?:\/\//i.test(entry.clipUrl) ? entry.clipUrl : `${origin}${entry.clipUrl}`;
-    const task = fetch(url)
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch { /* ignore */ } }, 6000) : null;
+    const task = fetch(url, ctrl ? { signal: ctrl.signal } : undefined)
       .then(res => (res.ok ? res.arrayBuffer() : null))
       .then(arr => (arr && sound.ctx ? sound.ctx.decodeAudioData(arr) : null))
-      .catch(() => null);
+      .catch(() => null)
+      .finally(() => { if (timer) clearTimeout(timer); });
     decodedCache.set(entry.clipUrl, task);
     return task;
   }
@@ -382,6 +385,14 @@ export function createAnchorStudio({
         src.onended = () => {
           if (currentSource === src) finishClip(myEpoch, entry);
         };
+        clearWsWatchdog();
+        wsWatchdog = setTimeout(() => {
+          wsWatchdog = null;
+          if (myEpoch === playbackEpoch && currentSource === src) {
+            try { src.stop(); } catch { /* ignore */ }
+            finishClip(myEpoch, entry);
+          }
+        }, Math.max(4000, Math.ceil(duration * 1000) + 3000));
         try {
           src.start(t0, startSec, duration);
         } catch {
