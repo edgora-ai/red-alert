@@ -645,7 +645,8 @@ if (arenaLiveParam && !isHeadless && !isDemo) {
 function switchLanguage(nextLang = null, audition = false) {
   const lang = nextLang || (getLang() === 'zh' ? 'en' : 'zh');
   applyDomLanguage(lang);
-  refreshHelpManual(lang, game.keybinds);
+  if (app.mobileShell?.isTouchUi) { if (!document.getElementById('helpPanel')?.classList.contains('hidden')) app.mobileShell.openMobileHelp(); }
+  else refreshHelpManual(lang, game.keybinds);
   saveUserSettings({ lang });
   app.sound?.setLang?.(lang);
   app.career.syncCareerBadge();
@@ -725,7 +726,7 @@ else if (!arenaMatchParam && !arenaLiveParam) {
   if (typeof requestIdleCallback === 'function') requestIdleCallback(kickPreload, { timeout: 350 });
   else setTimeout(kickPreload, 120);
 
-  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && !window.AndroidNative
     && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
@@ -973,19 +974,18 @@ function boot() {
     frame(performance.now());
   }, 80);
 
-  document.addEventListener('visibilitychange', () => {
-    if (app.lockstep || app.arena?.active) return;
-    if (document.visibilityState === 'hidden') {
-      if (game.started && !game.paused) {
-        game.hitStop = 0;
-        game.paused = true;
-        autoPaused = true;
-      }
-    } else if (autoPaused) {
-      game.paused = false;
-      autoPaused = false;
+  const onBgState = hidden => {
+    if (hidden) {
+      app.sound?.setSuspended?.(true);
+      if (!app.lockstep && !app.arena?.active && game.started && !game.paused) { game.hitStop = 0; game.paused = true; game._bgAutoPaused = autoPaused = true; }
+    } else {
+      if (autoPaused && !app.renderer?.contextLost) { game.paused = false; game._bgAutoPaused = autoPaused = false; }
+      if (!game.paused) app.sound?.setSuspended?.(false);
     }
-  });
+  };
+  document.addEventListener('visibilitychange', () => onBgState(document.visibilityState === 'hidden'));
+  window.addEventListener('pagehide', () => onBgState(true));
+  window.__onAndroidLifecycle = st => onBgState(st === 'pause');
 }
 
 if (!game.started) {

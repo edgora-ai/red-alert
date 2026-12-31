@@ -471,7 +471,7 @@ export function selectControlGroup(inp, k, forceFocus = false) {
 }
 
 
-export function selectArmyUnits(inp, { idleOnly = false, airOnly = false, siegeOnly = false, artilleryOnly = false } = {}) {
+export function selectArmyUnits(inp, { idleOnly = false, airOnly = false, siegeOnly = false, artilleryOnly = false, panCamera = false } = {}) {
   const w = inp.world, me = w.localSide;
   const SPECIALIST_TYPES = new Set(['mlrs', 'longsword', 'sniper', 'mirage', 'engineer']);
   const ARTILLERY_TYPES = new Set(['mlrs', 'longsword']);
@@ -505,10 +505,13 @@ export function selectArmyUnits(inp, { idleOnly = false, airOnly = false, siegeO
   });
   const now = performance.now();
   const key = artilleryOnly ? 'artillery' : (siegeOnly ? 'siege' : (airOnly ? (idleOnly ? 'airIdle' : 'air') : (idleOnly ? 'idle' : 'all')));
-  if (inp._lastArmyKey === key && now - (inp._lastArmyKeyT || 0) < 420) {
+  const isDouble = inp._lastArmyKey === key && now - (inp._lastArmyKeyT || 0) < 420;
+  if (panCamera || isDouble) {
     const cx = picked.reduce((s, u) => s + u.x, 0) / picked.length;
     const cy = picked.reduce((s, u) => s + u.y, 0) / picked.length;
     inp.cam.x = cx; inp.cam.y = cy;
+    inp.renderer?.cancelCameraFocus?.();
+    inp.renderer?.snapCamera?.();
     inp.game.userCam = true;
     inp.game.minimap?.pingFocus?.(cx, cy, (siegeOnly || artilleryOnly) ? '#ffd858' : airOnly ? '#70f4ff' : '#66f2ff');
   } else if (isEn()) {

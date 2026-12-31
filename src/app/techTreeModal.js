@@ -68,7 +68,11 @@ export function createTechTreeController(app) {
     document.getElementById('closeTechTree')?.addEventListener('click', close);
     document.getElementById('ttOpenManualBtn')?.addEventListener('click', () => {
       close();
-      manual?.classList.remove('hidden');
+      if (app.mobileShell?.isTouchUi && app.mobileShell.openMobileHelp) {
+        app.mobileShell.openMobileHelp();
+      } else {
+        manual?.classList.remove('hidden');
+      }
     });
     techTreePanel.querySelectorAll('.tt-ftab[data-tt-faction]').forEach(btn => {
       btn.onclick = () => {
@@ -90,6 +94,7 @@ export function createTechTreeController(app) {
         if (w.sides?.[sideNow]?.faction !== techTreeViewFaction) return;
         if (st === 'locked') {
           close();
+          if (app.mobileShell?.isTouchUi) app.mobileShell.setDrawerOpen?.(true);
           app.ui?.focusPrereqFor?.(item);
           return;
         }

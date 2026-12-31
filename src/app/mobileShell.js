@@ -8,10 +8,10 @@
 // - 100% Touch-Native Copy & Message Sanitizer (zero mouse/keyboard jargon on phones)
 // - Native Android Back navigation, wake-lock, safe-area insets & tactile combat haptics
 
-import { BUILDINGS, UNITS, UPGRADES, WEAPONS, HERO_SKILLS, TICK_RATE } from '../config.js';
+import { BUILDINGS, UNITS, UPGRADES, WEAPONS, HERO_SKILLS, UNIT_SKILLS, TICK_RATE, buildTicks } from '../config.js';
 import { detectPlatform, triggerHaptic, setKeepScreenOn } from '../platform/runtime.js';
 import { factionPowers, canCastPower } from '../sim/powers.js';
-import { isHarvester } from '../data/entityTraits.js';
+import { isHarvester, isCommandHub, isEngineer, isTransportUnit, isGarrisonClearer } from '../data/entityTraits.js';
 import { collectDistinctAlerts } from '../input/input.js';
 import { isEn, locArmor, locItemName, locUpgradeDesc } from '../i18n/i18n.js';
 
@@ -22,14 +22,20 @@ export function sanitizeMobilePrompt(text, en = false) {
     s = s
       .replace(/\s*\(B\/N\/C\/K[^)]*\)/gi, '')
       .replace(/\s*\(right-click[^)]*\)/gi, ' (tap Cancel to exit)')
+      .replace(/\s*\(PRESS\s*`[^)]*\)/gi, ' · Tap to Resume')
+      .replace(/\s*\[?(?:Shift\+)?(?:Alt\+)?(?:F[1-9]|Tab|Esc|Space|[A-Z`])\]?\s*(?=\s|$|[·,:])/g, ' ')
       .replace(/right-click/gi, 'tap')
       .replace(/left-click/gi, 'tap')
+      .replace(/press\s*\[?T\]?/gi, 'tap Surge')
+      .replace(/press\s*\[?D\]?/gi, 'tap Deploy')
+      .replace(/press\s*\[?L\]?/gi, 'tap Auto-Place')
       .replace(/press\s*\[?U\]?/gi, 'tap Rally')
       .replace(/press\s*\[?W\]?/gi, 'tap Ult')
       .replace(/press\s*\[?V\]?/gi, 'tap Superweapon')
       .replace(/press\s*\[?Tab\]?/gi, 'tap Nova')
       .replace(/press\s*\[?I\]?/gi, 'tap Base')
-      .replace(/press\s*\[?`\]?/gi, 'tap 0.25×');
+      .replace(/press\s*\[?`\]?/gi, 'tap 0.25×')
+      .replace(/\s{2,}/g, ' ');
   } else {
     s = s
       .replace(/（B\/N\/C\/K[^）]*）/g, '')
@@ -38,11 +44,21 @@ export function sanitizeMobilePrompt(text, en = false) {
       .replace(/（可按右键取消）/g, '（点顶部「取消」退出）')
       .replace(/（V\s*键发射）/g, '（点右下角超武发射）')
       .replace(/（I\s*键定位矿车）/g, '')
-      .replace(/按\s*`?\s*退出/g, '点菜单退出')
+      .replace(/（[PM]\s*继续）/g, '（轻点继续）')
+      .replace(/（按\s*`?\s*退出）/g, ' · 轻点恢复')
+      .replace(/按\s*`?\s*退出/g, '轻点横幅退出')
+      .replace(/按\s*T\s*键?/g, '点右侧「狂热」')
+      .replace(/按\s*L\s*键?/g, '点顶部「自动放」')
+      .replace(/按\s*\[?D\]?\s*键?/g, '点底部「展开/架设」')
       .replace(/按\s*W\s*释放/g, '选中后点底部「大招」释放')
+      .replace(/按\s*\[?W\]?\s*/g, '点底部「大招」')
       .replace(/按\s*U\s*集结进圈/g, '点底部「集结」进圈')
       .replace(/按\s*U\s*集结部队/g, '点底部「集结」部队')
+      .replace(/按\s*U\s*键?/g, '点底部「倒车」')
+      .replace(/按\s*S\s*键?/g, '点底部「停止」')
       .replace(/按\s*Tab\s*选点释放/g, '点底部「裂变」选点释放')
+      .replace(/空格跳转交战区/g, '点右侧「战况」跳转交战区')
+      .replace(/空格/g, '点右侧「战况」')
       .replace(/右键/g, '轻点')
       .replace(/左键/g, '轻点')
       .replace(/鼠标/g, '手指');
@@ -96,20 +112,21 @@ function buildItemInfoHtml(item, w, en) {
   if (def.armor) stats.push(`<span>${en ? 'Armor' : '护甲'} <b>${locArmor(def.armor, en)}</b></span>`);
   if (def.power) stats.push(`<span>${en ? 'Power' : '电力'} <b>${def.power > 0 ? `+${def.power}` : def.power}⚡</b></span>`);
   if (wep) {
-    const dps = Math.round((wep.dmg / Math.max(1, wep.cd || 20)) * TICK_RATE);
+    const burst = wep.burst || 1;
+    const dps = Math.round(((wep.dmg * burst) / Math.max(1, wep.cooldown || 20)) * TICK_RATE);
     stats.push(`<span>${en ? 'DPS / Range' : '火力 / 射程'} <b>${dps} / ${wep.range}</b></span>`);
-    if (wep.antiAir || wep.airOnly) stats.push(`<span>${en ? 'Anti-Air' : '对空'} <b>★ ${en ? 'YES' : '强对空'}</b></span>`);
+    if (wep.canAir || wep.airOnly) stats.push(`<span>${en ? 'Anti-Air' : '对空'} <b>★ ${en ? 'YES' : '强对空'}</b></span>`);
   }
-  if (def.time) stats.push(`<span>${en ? 'Time' : '耗时'} <b>${(def.time / TICK_RATE).toFixed(1)}s</b></span>`);
+  if (def.buildTime) stats.push(`<span>${en ? 'Time' : '耗时'} <b>${def.buildTime.toFixed(1)}s</b></span>`);
   const desc = UPGRADES[item]
     ? locUpgradeDesc(item, def.desc || '', en)
     : (def.fly ? (en ? 'Air unit — bypasses terrain & cliffs' : '空中单位 · 无视地形与悬崖')
       : def.stealth ? (en ? 'Stealth unit — invisible until close or scanned' : '隐形突袭 · 远距隐身伏击')
-      : def.capture ? (en ? 'Captures structures, repairs vehicles & hijacks disabled armor' : '可占领建筑、前线焊修与劫持瘫痪/残血敌坦')
-      : def.harvest ? (en ? 'Auto-mines ore veins and returns to Refinery' : '自动开采矿脉并回精炼厂变现')
+      : def.capture ? (en ? 'Captures structures, repairs vehicles & hijacks disabled armor' : '可占领建筑、前线焊修、排雷与劫持残血敌坦')
+      : def.harvester ? (en ? 'Auto-mines ore veins and returns to Refinery' : '自动开采矿脉并回精炼厂变现')
       : (BUILDINGS[item]?.produces ? (en ? 'Production structure — expands build speed' : '生产设施 · 多座并联加速造兵') : ''));
   const me = w?.localSide;
-  const queued = me ? (w.buildingsOf(me).reduce((s, b) => s + (b.queue || []).filter(q => q.item === item).length, 0)) : 0;
+  const queued = me ? (w.buildingsOf(me).reduce((s, b) => s + (b.queue || []).filter(q => q === item).length, 0)) : 0;
   return `<div class="mui-head"><b>${name}</b><button type="button" data-mui="close">✕</button></div>
     <div class="mui-stats">${stats.join('')}</div>
     ${desc ? `<p class="mui-desc">${desc}</p>` : ''}
@@ -155,7 +172,13 @@ export function createMobileShell(app) {
   const modeAutoBtn = $('mobileModeAutoBtn');
   const modeCancelBtn = $('mobileModeCancelBtn');
   const alertJumpBtn = $('mobileAlertJumpBtn');
+  const powerDockEl = $('mobilePowerDock');
+  const specSpeedBtn = $('mobileSpecSpeedBtn');
   const unitInfoPop = $('mobileUnitInfoPop');
+  const portraitGuard = $('mobilePortraitGuard');
+  const mpgContinueBtn = $('mpgContinueBtn');
+  const settingsHead = $('mobileSettingsHead');
+  const settingsCloseBtn = $('mobileSettingsClose');
   const fabWrapEl = $('mobileFabWrap');
   const fabBuildBtn = $('mobileFabBuild');
   const fabBuildLbl = $('mobileFabBuildLbl');
@@ -181,8 +204,12 @@ export function createMobileShell(app) {
   let lastPlacing = null;
   let lastStarted = false;
   let lastCmdSig = '';
+  let lastPowerSig = '';
   let lastFilterSig = '';
   let batchQty = 1;
+  let sellArmedUntil = 0;
+  let pausedByBackSettings = false;
+  let portraitDismissed = false;
   const lastGrpTap = {};
 
   // Mobile-only DOM setup: float Mini Radar in top-right of #canvasWrap so #sidebar slides away cleanly
@@ -206,9 +233,30 @@ export function createMobileShell(app) {
   }
   if (isTouchUi && drawerHead) drawerHead.hidden = false;
   if (isTouchUi && quickMenuEl) quickMenuEl.hidden = false;
+  if (isTouchUi && settingsHead) settingsHead.hidden = false;
+
+  // Suppress native Android WebView long-press context menus across HUD cards & slots (keep <input> paste working)
+  const onDocContextMenu = e => {
+    if (!e?.target?.closest?.('input, textarea')) e.preventDefault();
+  };
+  const onFirstLandscapeLock = () => {
+    try { window.screen?.orientation?.lock?.('landscape')?.catch?.(() => {}); } catch { /* noop */ }
+  };
+  if (isTouchUi && typeof document !== 'undefined') {
+    document.addEventListener('contextmenu', onDocContextMenu);
+    if (!platform.isNativeAndroid) {
+      document.addEventListener('pointerdown', onFirstLandscapeLock, { once: true, passive: true });
+    }
+  }
+  mpgContinueBtn?.addEventListener('click', () => {
+    portraitDismissed = true;
+    if (portraitGuard) portraitGuard.hidden = true;
+    triggerHaptic('tap');
+  });
 
   function setDrawerOpen(open) {
     drawerOpen = !!open;
+    if (!drawerOpen) app.ui?.scoreboard?.setOpen?.(false);
     if (typeof document !== 'undefined' && document.body) {
       document.body.classList.toggle('mobile-drawer-open', drawerOpen);
     }
@@ -306,17 +354,11 @@ export function createMobileShell(app) {
     unitInfoPop.innerHTML = buildItemInfoHtml(item, w, isEn());
   });
 
-  // Wire slide-over Build Drawer & FABs
+  // Wire slide-over Build Drawer & FABs (never locked out when placing or trapped in #battleRoster!)
   fabBuildBtn?.addEventListener('click', e => {
     e.stopPropagation();
     app.sound?.unlock?.();
-    const w = app.world;
-    const me = w?.localSide;
-    if (w && me && w.sides?.[me]?.placing && !drawerOpen) {
-      app.input?.cycleBaseYards?.(true, false);
-      triggerHaptic('tap');
-      return;
-    }
+    if (!drawerOpen) app.ui?.scoreboard?.setOpen?.(false);
     setDrawerOpen(!drawerOpen);
     triggerHaptic('tap');
   });
@@ -331,9 +373,51 @@ export function createMobileShell(app) {
   fabSuperBtn?.addEventListener('click', e => {
     e.stopPropagation();
     app.sound?.unlock?.();
+    const w = app.world;
+    const me = w?.localSide;
+    if (!w || !me || (w.superCd?.[me] ?? 0) > 0) {
+      app.input?.cycleBaseYards?.(true, false);
+      triggerHaptic('tap');
+      return;
+    }
     setDrawerOpen(false);
     app.input?.startSuperTarget?.();
     triggerHaptic('heavy');
+  });
+
+  // Tap low-power topbar badge to jump straight to Buildings tab (or shed non-essential load if already open)
+  $('powerWrap')?.addEventListener('click', () => {
+    if (!isTouchUi || !app.game?.started || !app.world || app.world.winner || app.world.observing) return;
+    app.ui?.scoreboard?.setOpen?.(false);
+    app.ui?.setTab?.('buildings');
+    setDrawerOpen(true);
+    triggerHaptic('tap');
+  });
+
+  // Tappable slow-mo banner & paused badge on mobile
+  $('slowMoBanner')?.addEventListener('click', e => {
+    if (!isTouchUi) return;
+    e.stopPropagation();
+    $('slowMoBtn')?.click();
+    triggerHaptic('tap');
+  });
+  $('gameState')?.addEventListener('click', e => {
+    if (!isTouchUi || !app.game?.paused) return;
+    e.stopPropagation();
+    $('pauseBtn')?.click();
+    triggerHaptic('tap');
+  });
+
+  // Mobile Spectator / Replay speed toggle (replaces hidden #scoreBtn SPEC pill)
+  specSpeedBtn?.addEventListener('click', e => {
+    e.stopPropagation();
+    if (app.replayPlayer && app.replay?.cycleSpeed) {
+      app.replay.cycleSpeed();
+    } else if (app.game) {
+      app.game.speedIdx = (app.game.speedIdx + 1) % app.game.SPEEDS.length;
+    }
+    triggerHaptic('tap');
+    syncUi();
   });
 
   // Auto-Place Near Base (1-tap commercial placement shortcut!)
@@ -350,12 +434,29 @@ export function createMobileShell(app) {
     syncUi();
   });
 
-  // Hotspot Alert Jump Button (mobile equivalent of Space bar)
+  // Hotspot Alert Jump / Incoming Superweapon EVADE Button (mobile equivalent of Space bar + Evade)
   alertJumpBtn?.addEventListener('click', e => {
     e.stopPropagation();
     const w = app.world;
     if (!w || !app.camera) return;
-    const alerts = collectDistinctAlerts(w.alerts, a => !a.side || a.side === w.localSide);
+    const me = w.localSide;
+    const hostileStrike = (w.strikes || []).find(s => w.hostile(me, s.side) && (s.ttl || 0) > 0);
+    if (hostileStrike) {
+      // One-tap scatter all player units caught inside incoming enemy superweapon blast radius!
+      const endangered = w.unitsOf(me)
+        .filter(u => !u.dead && Math.hypot(u.x - hostileStrike.x, u.y - hostileStrike.y) <= (hostileStrike.radius || 9) + 3)
+        .map(u => u.id);
+      if (endangered.length) w.issueCommand(me, { type: 'scatter', ids: endangered });
+      app.camera.x = hostileStrike.x;
+      app.camera.y = hostileStrike.y;
+      app.renderer?.cancelCameraFocus?.();
+      app.renderer?.snapCamera?.();
+      app.game.userCam = true;
+      app.minimap?.pingFocus?.(hostileStrike.x, hostileStrike.y, '#ff4838');
+      triggerHaptic('warning');
+      return;
+    }
+    const alerts = collectDistinctAlerts(w.alerts, a => !a.side || a.side === me);
     let target = null;
     if (alerts.length) {
       target = alerts[alertCursor % alerts.length];
@@ -373,7 +474,32 @@ export function createMobileShell(app) {
     triggerHaptic('tap');
   });
 
-  // 3-Slot Compact Thumb Control Groups (Long-press bind / Tap select / Double-tap jump!)
+  // Always-accessible Floating Commander Powers / Surge / Doctrine Dock
+  powerDockEl?.addEventListener('click', e => {
+    const btn = e.target?.closest?.('button[data-mpow]');
+    if (!btn) return;
+    e.stopPropagation();
+    const cmd = btn.dataset.mpow;
+    const w = app.world;
+    const input = app.input;
+    if (!w || !input) return;
+    app.sound?.unlock?.();
+    const me = w.localSide;
+    if (cmd.startsWith('power:')) {
+      const idx = parseInt(cmd.slice(6), 10);
+      input.startPowerTarget?.(idx);
+      triggerHaptic('command');
+    } else if (cmd === 'surge') {
+      w.issueCommand(me, { type: 'surge' });
+      triggerHaptic('heavy');
+    } else if (cmd === 'doctrine') {
+      $('doctrineBtn')?.click();
+      triggerHaptic('heavy');
+    }
+    syncUi();
+  });
+
+  // 3-Slot Compact Thumb Control Groups (Pointer events eliminate ghost mousedown + dead-ID pruning!)
   if (groupsBar) {
     for (const btn of groupsBar.querySelectorAll('.mg-slot[data-mgrp]')) {
       const k = btn.dataset.mgrp;
@@ -395,20 +521,21 @@ export function createMobileShell(app) {
         }, 360);
       };
       const onEnd = () => { clearTimeout(holdT); holdT = null; };
-      btn.addEventListener('touchstart', onStart, { passive: true });
-      btn.addEventListener('touchend', onEnd, { passive: true });
-      btn.addEventListener('touchcancel', onEnd, { passive: true });
-      btn.addEventListener('mousedown', onStart);
-      btn.addEventListener('mouseup', onEnd);
-      btn.addEventListener('mouseleave', onEnd);
+      btn.addEventListener('pointerdown', onStart, { passive: true });
+      btn.addEventListener('pointerup', onEnd, { passive: true });
+      btn.addEventListener('pointercancel', onEnd, { passive: true });
+      btn.addEventListener('pointerleave', onEnd, { passive: true });
       btn.addEventListener('click', e => {
         e.stopPropagation();
         if (boundNow) { boundNow = false; return; }
-        if (!app.input) return;
+        if (!app.input || !app.world) return;
         app.sound?.unlock?.();
-        const existing = app.input.groups?.[k];
-        if (!existing?.length && app.game?.selection?.size) {
-          // Empty slot + units selected: 1-tap convenient auto-bind so players discover it instantly!
+        const me = app.world.localSide;
+        const alive = (app.input.groups?.[k] || []).filter(id => {
+          const ent = app.world.entities.get(id);
+          return ent && !ent.dead && ent.side === me;
+        });
+        if (!alive.length && app.game?.selection?.size) {
           app.input.bindControlGroup(k);
           btn.classList.add('just-bound');
           setTimeout(() => btn.classList.remove('just-bound'), 420);
@@ -426,8 +553,28 @@ export function createMobileShell(app) {
     }
   }
 
-  // Wire Settings Quick Menu
-  const closeSettings = () => { const s = $('settings'); if (s) s.classList.add('hidden'); };
+  // Wire Settings Quick Menu, close X & backdrop dismiss
+  const closeSettings = () => {
+    const s = $('settings');
+    if (s) s.classList.add('hidden');
+    if (pausedByBackSettings) {
+      pausedByBackSettings = false;
+      if (app.game && !app.renderer?.contextLost) app.game.paused = false;
+    }
+  };
+  settingsCloseBtn?.addEventListener('click', e => { e.stopPropagation(); closeSettings(); triggerHaptic('tap'); });
+  if (isTouchUi) {
+    $('canvasWrap')?.addEventListener('pointerdown', () => {
+      const s = $('settings');
+      if (s && !s.classList.contains('hidden')) closeSettings();
+    }, { passive: true });
+    $('helpPanel')?.addEventListener('click', e => {
+      if (e.target === $('helpPanel')) {
+        $('helpPanel').classList.add('hidden');
+        $('helpPanel').hidden = true;
+      }
+    });
+  }
   $('mqRosterBtn')?.addEventListener('click', () => { closeSettings(); setDrawerOpen(true); $('scoreBtn')?.click(); triggerHaptic('tap'); });
   $('mqTechBtn')?.addEventListener('click', () => { closeSettings(); $('techTreeBtn')?.click(); triggerHaptic('tap'); });
   $('mqMacroBtn')?.addEventListener('click', () => { $('autoMacroBtn')?.click(); triggerHaptic('tap'); syncUi(); });
@@ -510,7 +657,7 @@ export function createMobileShell(app) {
     syncUi();
   });
 
-  // Contextual bottom command pill handler
+  // Contextual bottom command pill handler (ALL sim commands verified against commandHandlers.js!)
   cmdBarEl?.addEventListener('click', e => {
     const btn = e.target?.closest?.('button[data-mcmd]');
     if (!btn) return;
@@ -521,11 +668,31 @@ export function createMobileShell(app) {
     if (!input || !w) return;
     app.sound?.unlock?.();
     const me = w.localSide;
+    if (cmd !== 'sell') sellArmedUntil = 0;
+
     if (cmd === 'attackmove') {
       if (input.attackMove) input.clearAimModes();
       else { input.clearAimModes(); input.attackMove = true; }
       input.updateCursorState?.();
       triggerHaptic('tap');
+    } else if (cmd === 'patrol') {
+      if (input.patrolMode) input.clearAimModes();
+      else { input.clearAimModes(); input.patrolMode = true; }
+      input.updateCursorState?.();
+      triggerHaptic('tap');
+    } else if (cmd === 'reverse') {
+      if (input.reverseMode) input.clearAimModes();
+      else { input.clearAimModes(); input.reverseMode = true; }
+      input.updateCursorState?.();
+      triggerHaptic('tap');
+    } else if (cmd === 'hold') {
+      const ids = input.selectedUnits().map(u => u.id);
+      if (ids.length) w.issueCommand(me, { type: 'hold', ids });
+      triggerHaptic('tap');
+    } else if (cmd === 'smoke') {
+      const ids = input.selectedUnits().map(u => u.id);
+      if (ids.length) w.issueCommand(me, { type: 'smoke', ids });
+      triggerHaptic('command');
     } else if (cmd === 'idle') {
       input.selectArmyUnits({ idleOnly: true, panCamera: true });
       triggerHaptic('select');
@@ -533,12 +700,15 @@ export function createMobileShell(app) {
       input.castSelectedHeroSkill?.();
       triggerHaptic('heavy');
     } else if (cmd === 'deploy') {
-      const ids = input.selectedUnits().map(u => u.id);
-      if (ids.length) w.issueCommand(me, { type: 'deploy', ids });
+      input.deploySelected?.();
       triggerHaptic('command');
     } else if (cmd === 'retreat') {
+      // Strictly retreat selected damaged units (never hijack active selection!)
       const peeled = input.peelWoundedRetreat?.(0.6);
-      if (!peeled) input.selectWoundedCombatUnits?.(true, false);
+      if (!peeled) {
+        const damagedIds = input.selectedUnits().filter(u => u.hp < u.maxHp - 0.5).map(u => u.id);
+        if (damagedIds.length) w.issueCommand(me, { type: 'retreatRepair', ids: damagedIds });
+      }
       triggerHaptic('command');
     } else if (cmd === 'scatter') {
       const ids = input.selectedUnits().map(u => u.id);
@@ -554,133 +724,239 @@ export function createMobileShell(app) {
       input.setTouchAddMode?.(false);
       triggerHaptic('tap');
     } else if (cmd === 'repair') {
-      for (const b of input.selectedBuildings()) w.issueCommand(me, { type: 'repair', id: b.id });
+      const ids = input.selectedBuildings().map(b => b.id);
+      for (const id of ids) w.issueCommand(me, { type: 'repairBuilding', id });
       triggerHaptic('command');
     } else if (cmd === 'holdprod') {
-      for (const b of input.selectedBuildings()) w.issueCommand(me, { type: 'toggleHold', id: b.id });
+      const ids = input.selectedBuildings().map(b => b.id);
+      if (ids.length) w.issueCommand(me, { type: 'toggleHoldProd', ids });
+      triggerHaptic('tap');
+    } else if (cmd === 'loop') {
+      const ids = input.selectedBuildings().map(b => b.id);
+      if (ids.length) w.issueCommand(me, { type: 'toggleLoop', ids });
+      triggerHaptic('tap');
+    } else if (cmd === 'power') {
+      const ids = input.selectedBuildings().map(b => b.id);
+      if (ids.length) w.issueCommand(me, { type: 'togglePower', ids });
       triggerHaptic('tap');
     } else if (cmd === 'sell') {
-      for (const b of input.selectedBuildings()) w.issueCommand(me, { type: 'sell', id: b.id });
-      triggerHaptic('heavy');
-    } else if (cmd.startsWith('power:')) {
-      const idx = parseInt(cmd.slice(6), 10);
-      input.startPowerTarget?.(idx);
-      triggerHaptic('command');
-    } else if (cmd === 'surge') {
-      w.issueCommand(me, { type: 'activateSurge' });
-      triggerHaptic('heavy');
-    } else if (cmd === 'doctrine') {
-      $('doctrineBtn')?.click();
-      triggerHaptic('heavy');
+      const sellable = input.selectedBuildings().filter(b => !BUILDINGS[b.type]?.neutral);
+      if (!sellable.length) return;
+      const now = performance.now();
+      if (now > sellArmedUntil) {
+        sellArmedUntil = now + 2600;
+        triggerHaptic('warning');
+      } else {
+        sellArmedUntil = 0;
+        // Multi-select yard protection (matches desktop cmdSellMany)
+        const nonYard = sellable.filter(b => !isCommandHub(b));
+        const targets = (sellable.length > 1 && nonYard.length) ? nonYard : sellable;
+        w.issueCommand(me, { type: 'sell', ids: targets.map(b => b.id) });
+        triggerHaptic('heavy');
+      }
     }
     syncUi();
   });
 
-  // Unit-Type Quick Filter Chips handler
+  // Non-Destructive Unit-Type Quick Filter Chips (backed by input._tabPool so All N restores the squad!)
   filtersEl?.addEventListener('click', e => {
     const chip = e.target?.closest?.('button[data-utype]');
     if (!chip) return;
     e.stopPropagation();
     const type = chip.dataset.utype;
     const input = app.input;
-    if (!input || !app.world) return;
-    const selUnits = input.selectedUnits();
-    if (type !== '__all') {
-      const keep = selUnits.filter(u => u.type === type).map(u => u.id);
+    const w = app.world;
+    if (!input || !w) return;
+    const me = w.localSide;
+    const curUnits = input.selectedUnits();
+    if (!input._tabPool?.length && curUnits.length >= 2) {
+      input._tabPool = curUnits.map(u => u.id);
+    }
+    const pool = (input._tabPool?.length ? input._tabPool : curUnits.map(u => u.id))
+      .map(id => w.entities.get(id))
+      .filter(u => u && !u.dead && u.kind === 'unit' && u.side === me);
+    if (!pool.length) return;
+    if (type === '__all') {
+      app.game.selection.clear();
+      for (const u of pool) app.game.selection.add(u.id);
+    } else {
+      const keep = pool.filter(u => u.type === type).map(u => u.id);
       if (keep.length) {
         app.game.selection.clear();
         for (const id of keep) app.game.selection.add(id);
-        input.clearTabPool?.();
       }
     }
     triggerHaptic('select');
     syncUi();
   });
 
-  function renderUnitFilters(selUnits, en, isRift) {
+  const unitChipPrio = type => {
+    if (UNITS[type]?.uniqueHero) return 0;
+    if (HERO_SKILLS[type]) return 1;
+    if (UNIT_SKILLS.siege.units.includes(type)) return 2;
+    if (isEngineer(type) || isTransportUnit(type) || isGarrisonClearer(type)) return 3;
+    if (!UNITS[type]?.inf) return 4;
+    return 5;
+  };
+
+  function renderUnitFilters(w, input, selUnits, en, isRift) {
     if (!filtersEl) return;
-    if (isRift) { filtersEl.hidden = true; lastFilterSig = ''; return; }
+    const me = w.localSide;
+    let poolUnits = selUnits;
+    if (input?._tabPool?.length >= 2) {
+      const livePool = input._tabPool
+        .map(id => w.entities.get(id))
+        .filter(u => u && !u.dead && u.kind === 'unit' && u.side === me);
+      const poolIds = new Set(livePool.map(u => u.id));
+      if (livePool.length >= 2 && selUnits.length > 0 && selUnits.every(u => poolIds.has(u.id))) {
+        poolUnits = livePool;
+      } else if (selUnits.length > 0) {
+        input._tabPool = null;
+      }
+    }
     const counts = new Map();
-    for (const u of selUnits) counts.set(u.type, (counts.get(u.type) || 0) + 1);
-    if (counts.size < 2) {
+    for (const u of poolUnits) counts.set(u.type, (counts.get(u.type) || 0) + 1);
+    if (counts.size < 2 || selUnits.length === 0) {
       filtersEl.hidden = true;
       lastFilterSig = '';
       return;
     }
-    const entries = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
-    const sig = `${en ? 'e' : 'z'}:${selUnits.length}:${entries.map(([t, c]) => `${t}=${c}`).join(',')}`;
+    const selTypes = new Set(selUnits.map(u => u.type));
+    const activeType = selUnits.length < poolUnits.length && selTypes.size === 1 ? [...selTypes][0] : '__all';
+    const entries = [...counts.entries()]
+      .sort((a, b) => unitChipPrio(a[0]) - unitChipPrio(b[0]) || b[1] - a[1])
+      .slice(0, isRift ? 4 : 6);
+    const sig = `${en ? 'e' : 'z'}:${activeType}:${poolUnits.length}:${entries.map(([t, c]) => `${t}=${c}`).join(',')}`;
     filtersEl.hidden = false;
     if (sig === lastFilterSig) return;
     lastFilterSig = sig;
-    const allLbl = en ? `All ${selUnits.length}` : `全部 ${selUnits.length}`;
-    const chips = [`<button type="button" class="muf-chip active" data-utype="__all">${allLbl}</button>`];
+    const allLbl = en ? `All ${poolUnits.length}` : `全部 ${poolUnits.length}`;
+    const chips = [`<button type="button" class="muf-chip${activeType === '__all' ? ' active' : ''}" data-utype="__all">${allLbl}</button>`];
     for (const [type, count] of entries) {
       const def = UNITS[type];
       const name = (locItemName(type, def?.name || type, en) || type).slice(0, en ? 8 : 4);
-      chips.push(`<button type="button" class="muf-chip" data-utype="${type}">${name} <b>${count}</b></button>`);
+      chips.push(`<button type="button" class="muf-chip${activeType === type ? ' active' : ''}" data-utype="${type}">${name} <b>${count}</b></button>`);
     }
     filtersEl.innerHTML = chips.join('');
   }
 
-  function renderContextualCmdBar(w, input, selUnits, selBlds, idleCombatCount, en) {
-    if (!cmdBarEl) return;
-    // Star Rift already owns the bottom #deck — avoid colliding with it!
+  function renderPowerDock(w, me, en) {
+    if (!powerDockEl) return;
     if (w.rift) {
-      cmdBarEl.hidden = true;
-      lastCmdSig = '';
+      powerDockEl.hidden = true;
+      lastPowerSig = '';
       return;
     }
-    const me = w.localSide;
+    const pills = [];
+    const rw = w.rewardsBySide?.[me] || w.rewards;
+    const surgePct = rw?.surge ?? 0;
+    const surgeActive = (rw?.surgeActiveUntil || 0) > w.tickCount;
+    if (surgePct >= 100 && !surgeActive) {
+      pills.push({ id: 'surge', icon: '🔥', lbl: en ? 'SURGE!' : '战术狂热!', cls: 'ready pulse surge' });
+    }
+    const docBtn = $('doctrineBtn');
+    const docWrap = $('doctrineWrap');
+    if (docWrap && !docWrap.hidden && docBtn && docBtn.classList.contains('ready')) {
+      const dLbl = ($('doctrineLabel')?.textContent || (en ? 'Protocol' : '王牌协议')).slice(0, en ? 8 : 4);
+      pills.push({ id: 'doctrine', icon: $('doctrineIcon')?.textContent || '💎', lbl: dLbl, cls: 'ready doctrine' });
+    }
+    const powers = factionPowers(w.sides?.[me]?.faction || 'player') || [];
+    powers.forEach((p, idx) => {
+      const st = canCastPower(w, me, p.id);
+      if (st?.ok) {
+        const shortName = (en ? (p.enName || p.name) : p.name).slice(0, en ? 8 : 4);
+        pills.push({ id: `power:${idx}`, icon: '⚡', lbl: shortName, cls: 'ready' });
+      }
+    });
+    if (!pills.length) {
+      powerDockEl.hidden = true;
+      lastPowerSig = '';
+      return;
+    }
+    const sig = pills.map(p => `${p.id}:${p.lbl}`).join('|');
+    powerDockEl.hidden = false;
+    if (sig === lastPowerSig) return;
+    lastPowerSig = sig;
+    powerDockEl.innerHTML = pills
+      .map(p => `<button type="button" class="mpow-btn ${p.cls}" data-mpow="${p.id}"><span>${p.icon}</span><b>${p.lbl}</b></button>`)
+      .join('');
+  }
+
+  function renderContextualCmdBar(w, input, selUnits, selBlds, idleCombatCount, en) {
+    if (!cmdBarEl) return;
+    const isRift = !!w.rift;
     const buttons = [];
 
     if (selUnits.length > 0) {
+      const hasWeapon = selUnits.some(u => !!u.weapon);
+      const hasArmor = selUnits.some(u => !UNITS[u.type]?.inf && !UNITS[u.type]?.fly);
+      const hasSmoke = selUnits.some(u => UNIT_SKILLS.smoke?.units?.includes(u.type));
       const heroes = selUnits.filter(u => HERO_SKILLS[u.type]);
-      const deployable = selUnits.some(u => u.type === 'mcv' || u.type === 'mlrs' || u.type === 'longsword' || (UNITS[u.type]?.transportCap && (u.cargo?.length || 0) > 0));
-      const hasWounded = selUnits.some(u => u.weapon && u.hp < u.maxHp * 0.6);
+      const deployable = selUnits.some(u =>
+        u.type === 'mcv'
+        || UNIT_SKILLS.siege.units.includes(u.type)
+        || (UNITS[u.type]?.transportCap && (u.cargo?.length || 0) > 0)
+        || isEngineer(u)
+        || (isHarvester(u) && (u.load || 0) > 0)
+      );
+      const deployLbl = selUnits.some(u => isEngineer(u)) && !selUnits.some(u => u.type === 'mcv' || UNIT_SKILLS.siege.units.includes(u.type))
+        ? (en ? 'Mine' : '埋雷')
+        : selUnits.every(u => isHarvester(u))
+          ? (en ? 'Return' : '返矿')
+          : (en ? 'Deploy' : '展开');
+      const hasWounded = selUnits.some(u => u.hp < u.maxHp * 0.65);
+      const isHolding = selUnits.some(u => u.order?.type === 'hold');
 
-      buttons.push({ id: 'attackmove', icon: '🎯', lbl: en ? 'A-Move' : '攻移', cls: input.attackMove ? 'active danger' : '' });
+      if (hasWeapon) {
+        buttons.push({ id: 'attackmove', icon: '🎯', lbl: en ? 'A-Move' : '攻移', cls: input.attackMove ? 'active danger' : '' });
+      }
       if (heroes.length) {
         const minCd = Math.min(...heroes.map(u => u.skillCd || 0));
         const cdStr = minCd > 0 ? `${Math.ceil(minCd / TICK_RATE)}s` : (en ? 'ULT' : '大招');
         buttons.push({ id: 'hero', icon: '⚡', lbl: cdStr, cls: minCd <= 0 ? 'ready' : 'dim' });
       }
       if (deployable) {
-        buttons.push({ id: 'deploy', icon: '⚙', lbl: en ? 'Deploy' : '展开', cls: 'ready' });
+        buttons.push({ id: 'deploy', icon: '⚙', lbl: deployLbl, cls: 'ready' });
       }
-      buttons.push({ id: 'retreat', icon: '🛡', lbl: en ? 'Heal' : '撤修', cls: hasWounded ? 'pulse' : '' });
+      if (hasSmoke) {
+        const cd = Math.min(...selUnits.filter(u => UNIT_SKILLS.smoke?.units?.includes(u.type)).map(u => u.smokeCd || 0));
+        buttons.push({ id: 'smoke', icon: '🌫', lbl: cd > 0 ? `${Math.ceil(cd / TICK_RATE)}s` : (en ? 'Smoke' : '烟幕'), cls: cd <= 0 ? 'ready' : 'dim' });
+      }
+      if (hasWeapon && !isRift) {
+        buttons.push({ id: 'hold', icon: '🛡', lbl: isHolding ? (en ? 'Guard' : '警戒') : (en ? 'Hold' : '固守'), cls: isHolding ? 'active' : '' });
+        buttons.push({ id: 'patrol', icon: '🔄', lbl: en ? 'Patrol' : '巡逻', cls: input.patrolMode ? 'active' : '' });
+      }
+      if (hasArmor && !isRift) {
+        buttons.push({ id: 'reverse', icon: '↩', lbl: en ? 'Rev' : '倒车', cls: input.reverseMode ? 'active' : '' });
+      }
+      if (hasWounded || hasWeapon) {
+        buttons.push({ id: 'retreat', icon: '🩹', lbl: en ? 'Heal' : '撤修', cls: hasWounded ? 'pulse' : '' });
+      }
       buttons.push({ id: 'scatter', icon: '💨', lbl: en ? 'Scatter' : '散兵', cls: '' });
       buttons.push({ id: 'stop', icon: '⏹', lbl: en ? 'Stop' : '停', cls: '' });
       buttons.push({ id: 'clear', icon: '✕', lbl: String(selUnits.length), cls: 'clear' });
     } else if (selBlds.length > 0) {
       const damaged = selBlds.some(b => b.hp < b.maxHp - 0.5);
-      const hasProd = selBlds.some(b => BUILDINGS[b.type]?.produces || b.type === 'yard');
-      buttons.push({ id: 'repair', icon: '🔧', lbl: en ? 'Repair' : '维修', cls: damaged ? 'pulse' : '' });
-      if (hasProd) buttons.push({ id: 'holdprod', icon: '⏸', lbl: en ? 'Hold' : '暂挂', cls: '' });
-      buttons.push({ id: 'sell', icon: '💰', lbl: en ? 'Sell' : '变卖', cls: 'danger' });
+      const hasGarrison = selBlds.some(b => (b.garrison?.length || 0) > 0);
+      const canPackYard = !isRift && selBlds.some(b => isCommandHub(b));
+      const hasProd = selBlds.some(b => (BUILDINGS[b.type]?.produces || isCommandHub(b)) && (b.queue?.length || 0) > 0);
+      const canLoop = selBlds.some(b => b.type === 'barracks' || b.type === 'factory');
+      const canPower = selBlds.some(b => (BUILDINGS[b.type]?.power || 0) < 0);
+      const sellable = selBlds.some(b => !BUILDINGS[b.type]?.neutral);
+      const sellArmed = performance.now() <= sellArmedUntil;
+
+      if (hasGarrison) buttons.push({ id: 'deploy', icon: '🚪', lbl: en ? 'Evac' : '撤兵', cls: 'ready' });
+      if (canPackYard) buttons.push({ id: 'deploy', icon: '🚛', lbl: en ? 'Pack' : '收车', cls: 'ready' });
+      if (!selBlds.every(b => BUILDINGS[b.type]?.neutral)) {
+        buttons.push({ id: 'repair', icon: '🔧', lbl: en ? 'Repair' : '维修', cls: damaged ? 'pulse' : '' });
+      }
+      if (hasProd) buttons.push({ id: 'holdprod', icon: '⏸', lbl: en ? 'Hold' : '暂挂', cls: selBlds.some(b => b.prodPaused) ? 'active' : '' });
+      if (canLoop) buttons.push({ id: 'loop', icon: '🔁', lbl: en ? 'Loop' : '循环', cls: selBlds.some(b => b.loopProd) ? 'active' : '' });
+      if (canPower) buttons.push({ id: 'power', icon: '⚡', lbl: selBlds.some(b => b.poweredOff) ? (en ? 'Power ON' : '通电') : (en ? 'Power' : '断电'), cls: selBlds.some(b => b.poweredOff) ? 'pulse' : '' });
+      if (sellable) buttons.push({ id: 'sell', icon: '💰', lbl: sellArmed ? (en ? 'Confirm!' : '确认变卖!') : (en ? 'Sell' : '变卖'), cls: sellArmed ? 'danger pulse' : 'danger' });
       buttons.push({ id: 'clear', icon: '✕', lbl: en ? 'Done' : '取消', cls: 'clear' });
-    } else {
-      if (idleCombatCount > 0) {
-        buttons.push({ id: 'idle', icon: '⭐', lbl: en ? `Idle ${idleCombatCount}` : `闲兵 ${idleCombatCount}`, cls: 'idle-pill' });
-      }
-      const powers = factionPowers(w.sides?.[me]?.faction || 'player') || [];
-      powers.forEach((p, idx) => {
-        const st = canCastPower(w, me, p.id);
-        if (st?.ok) {
-          const shortName = (en ? (p.enName || p.name) : p.name).slice(0, en ? 7 : 4);
-          buttons.push({ id: `power:${idx}`, icon: '⚡', lbl: shortName, cls: 'ready power-pill' });
-        }
-      });
-      const surgePct = w.rewards?.surgePct?.[me] ?? 0;
-      const surgeActive = (w.rewards?.surgeActiveUntil || 0) > w.tickCount;
-      if (surgePct >= 100 && !surgeActive) {
-        buttons.push({ id: 'surge', icon: '🔥', lbl: en ? 'SURGE!' : '狂热!', cls: 'ready pulse' });
-      }
-      const docBtn = $('doctrineBtn');
-      const docWrap = $('doctrineWrap');
-      if (docWrap && !docWrap.hidden && docBtn && docBtn.classList.contains('ready')) {
-        const dLbl = ($('doctrineLabel')?.textContent || (en ? 'Protocol' : '协议')).slice(0, en ? 8 : 4);
-        buttons.push({ id: 'doctrine', icon: $('doctrineIcon')?.textContent || '💎', lbl: dLbl, cls: 'ready power-pill' });
-      }
+    } else if (!isRift && idleCombatCount > 0) {
+      buttons.push({ id: 'idle', icon: '⭐', lbl: en ? `Idle ${idleCombatCount}` : `闲兵 ${idleCombatCount}`, cls: 'idle-pill' });
     }
 
     if (!buttons.length) {
@@ -723,9 +999,12 @@ export function createMobileShell(app) {
   function computeBestProdProgress(world, me) {
     let best = 0;
     for (const b of world.buildingsOf(me)) {
-      const cur = b.queue?.[0];
-      if (!cur || !cur.total) continue;
-      const pct = Math.max(0, Math.min(100, ((cur.total - cur.rem) / cur.total) * 100));
+      const item = b.queue?.[0];
+      if (!item) continue;
+      const def = UNITS[item] || BUILDINGS[item] || UPGRADES[item];
+      const total = def ? buildTicks(def) : 0;
+      if (!total) continue;
+      const pct = Math.max(0, Math.min(100, ((b.progress || 0) / total) * 100));
       if (pct > best) best = pct;
     }
     return best;
@@ -813,14 +1092,39 @@ export function createMobileShell(app) {
       const on = $('slowMoBtn')?.classList?.contains('active');
       mqSlow.classList.toggle('active', !!on);
     }
+    // Portrait orientation guard (Web/PWA only; native APK locks sensorLandscape)
+    if (portraitGuard) {
+      const isPortrait = !platform.isNativeAndroid && typeof window !== 'undefined' && window.innerHeight > window.innerWidth + 40;
+      portraitGuard.hidden = !(isPortrait && !portraitDismissed);
+      if (!portraitGuard.hidden) {
+        const pt = $('mpgTitle'), pd = $('mpgDesc');
+        if (pt) pt.textContent = en ? 'Rotate to Landscape for Full Command' : '请横屏体验最佳指挥视野';
+        if (pd) pd.textContent = en ? 'Landscape unlocks the 85% widescreen battlefield & dual-thumb RTS controls.' : '旋转手机至横屏即可获得 85% 宽屏战场与完整双拇指微操。';
+        if (mpgContinueBtn) mpgContinueBtn.textContent = en ? 'Continue in Portrait' : '继续竖屏体验';
+      }
+    }
+
     if (drawerTitle) drawerTitle.textContent = en ? '🏗 Build & Train' : '🏗 建造与生产';
     if (drawerCloseBtn) drawerCloseBtn.textContent = en ? '✕ Hide' : '✕ 收起';
+    const setTitle = $('mobileSettingsTitle');
+    if (setTitle) setTitle.textContent = en ? '⚙ Settings' : '⚙ 战术设置';
+
+    // Compact spectator/replay speed pill when watching a match
+    const isWatching = !!(game?.started && world && !world.winner && (world.observing || world.replaying));
+    if (specSpeedBtn) {
+      specSpeedBtn.hidden = !isWatching;
+      if (isWatching) {
+        const spd = app.replayPlayer ? (app.replay?.getSpeed?.() || 1) : (game.SPEEDS?.[game.speedIdx] || 1);
+        specSpeedBtn.textContent = `⏩ ${spd}×`;
+      }
+    }
 
     if (tacBar) tacBar.hidden = !activeMatch;
     if (fabWrapEl) fabWrapEl.hidden = !activeMatch;
     if (minimapWrap) minimapWrap.hidden = !game?.started;
     if (!activeMatch) {
       if (cmdBarEl) cmdBarEl.hidden = true;
+      if (powerDockEl) powerDockEl.hidden = true;
       if (filtersEl) filtersEl.hidden = true;
       if (modeBannerEl) modeBannerEl.hidden = true;
       if (alertJumpBtn) alertJumpBtn.hidden = true;
@@ -849,6 +1153,10 @@ export function createMobileShell(app) {
         bannerTxt = en ? '⚡ Tap map or radar to cast' : '⚡ 轻点战场或小地图施放支援';
       } else if (input?.attackMove) {
         bannerTxt = en ? '🎯 Tap map or radar to A-Move' : '🎯 轻点目标位置发起攻移';
+      } else if (input?.patrolMode) {
+        bannerTxt = en ? '🔄 Tap waypoint to Patrol' : '🔄 轻点目标位置设置巡逻';
+      } else if (input?.reverseMode) {
+        bannerTxt = en ? '↩ Tap behind to Reverse Move' : '↩ 轻点后方位置装甲倒车';
       } else if (input?.touchMode === 'box') {
         bannerTxt = input.touchBoxLocked
           ? (en ? '▢ Box LOCKED · Swipe to select' : '▢ 连续框选已锁定 · 单指拖动圈兵')
@@ -865,25 +1173,32 @@ export function createMobileShell(app) {
       }
     }
 
-    // Hotspot Alert Jump Button (below top-right radar)
+    // Hotspot Alert Jump / Incoming Superweapon EVADE Button (below top-right radar)
     if (alertJumpBtn) {
+      const hostileStrike = (world.strikes || []).find(s => world.hostile(me, s.side) && (s.ttl || 0) > 0);
       const alerts = collectDistinctAlerts(world.alerts, a => !a.side || a.side === me);
       const hasCrate = (world.crates?.length || 0) > 0;
-      const showAlert = alerts.length > 0 || hasCrate;
+      const showAlert = !!hostileStrike || alerts.length > 0 || hasCrate;
       alertJumpBtn.hidden = !showAlert;
       if (showAlert) {
-        alertJumpBtn.classList.toggle('urgent', alerts.length > 0);
-        alertJumpBtn.textContent = alerts.length > 0
-          ? (en ? `⚠ Alert${alerts.length > 1 ? ` ${alerts.length}` : ''}` : `⚠ 战况${alerts.length > 1 ? ` ${alerts.length}` : ''}`)
-          : (en ? '📦 Crate' : '📦 补给箱');
+        alertJumpBtn.classList.toggle('urgent', !!hostileStrike || alerts.length > 0);
+        alertJumpBtn.textContent = hostileStrike
+          ? (en ? '💨 EVADE!' : '💨 紧急疏散!')
+          : alerts.length > 0
+            ? (en ? `⚠ Alert${alerts.length > 1 ? ` ${alerts.length}` : ''}` : `⚠ 战况${alerts.length > 1 ? ` ${alerts.length}` : ''}`)
+            : (en ? '📦 Crate' : '📦 补给箱');
       }
     }
 
     const evaEl = $('evaComms');
     const evaShowing = !!(evaEl && !evaEl.hidden && !evaEl.classList.contains('hidden'));
     const bannerShowing = !!(modeBannerEl && !modeBannerEl.hidden);
+    const modeTopBusy = !!['survivalHUD', 'bossBar', 'campaignObj'].some(id => {
+      const el = $(id);
+      return el && !el.hidden && !el.classList.contains('hidden');
+    }) || !!world.rift;
     if (typeof document !== 'undefined' && document.body) {
-      document.body.classList.toggle('mobile-top-busy', evaShowing || bannerShowing);
+      document.body.classList.toggle('mobile-top-busy', evaShowing || bannerShowing || modeTopBusy);
       document.body.classList.toggle('mobile-banner-active', bannerShowing);
       document.body.classList.toggle('mobile-rift-mode', !!world.rift);
     }
@@ -925,17 +1240,27 @@ export function createMobileShell(app) {
     }
     if (fabBaseBtn) fabBaseBtn.textContent = en ? '🏠 Base' : '🏠 基地';
     if (fabSuperBtn) {
-      const swReady = world.upgrades?.[me]?.owned?.has('super') && (world.superCd?.[me] ?? 0) <= 0;
-      fabSuperBtn.hidden = !swReady;
-      if (swReady) {
+      const swOwned = !!world.upgrades?.[me]?.owned?.has('super');
+      const swCd = world.superCd?.[me] ?? 0;
+      const swReady = swOwned && swCd <= 0;
+      fabSuperBtn.hidden = !swOwned;
+      if (swOwned) {
         const isNuke = world.sides?.[me]?.faction === 'enemy';
-        fabSuperBtn.textContent = isNuke ? (en ? '☢ NUKE!' : '☢ 核弹就绪') : (en ? '⚡ ION!' : '⚡ 离子炮就绪');
+        fabSuperBtn.classList.toggle('recharging', !swReady);
+        if (swReady) {
+          fabSuperBtn.textContent = isNuke ? (en ? '☢ NUKE!' : '☢ 核弹就绪') : (en ? '⚡ ION!' : '⚡ 离子炮就绪');
+        } else {
+          const sec = Math.ceil(swCd / TICK_RATE);
+          const mm = Math.floor(sec / 60), ss = String(sec % 60).padStart(2, '0');
+          fabSuperBtn.textContent = `${isNuke ? '☢' : '⚡'} ${mm}:${ss}`;
+        }
       }
     }
 
     const selUnits = input ? input.selectedUnits() : [];
     const selBlds = input ? input.selectedBuildings() : [];
-    renderUnitFilters(selUnits, en, !!world.rift);
+    renderPowerDock(world, me, en);
+    renderUnitFilters(world, input, selUnits, en, !!world.rift);
     renderContextualCmdBar(world, input, selUnits, selBlds, idleCombatCount, en);
   }
 
@@ -964,11 +1289,15 @@ export function createMobileShell(app) {
     }
     const settings = $('settings');
     if (settings && !settings.classList.contains('hidden')) {
-      settings.classList.add('hidden');
+      closeSettings();
       return true;
     }
     const input = app.input;
     const world = app.world;
+    if (app.game?.started && world?.winner) {
+      app.returnToLobby?.();
+      return true;
+    }
     if (app.game?.started && world && !world.winner) {
       const me = world.localSide;
       if (world.sides?.[me]?.placing) {
@@ -987,7 +1316,10 @@ export function createMobileShell(app) {
       }
       if (settings) {
         settings.classList.remove('hidden');
-        if (!app.lockstep && !app.arena?.active) app.game.paused = true;
+        if (!app.lockstep && !app.arena?.active && !app.game.paused) {
+          app.game.paused = true;
+          pausedByBackSettings = true;
+        }
         return true;
       }
     }
@@ -1017,10 +1349,12 @@ export function createMobileShell(app) {
     isTouchUi,
     syncUi,
     setDrawerOpen,
+    openMobileHelp,
     handleAndroidBack,
     destroy() {
       if (timer) clearInterval(timer);
       if (evaObs) evaObs.disconnect();
+      if (typeof document !== 'undefined') document.removeEventListener('contextmenu', onDocContextMenu);
       if (typeof window !== 'undefined') {
         window.removeEventListener('fw:touchmode', syncUi);
         window.removeEventListener('fw:mobile-item-info', onItemInfoEv);

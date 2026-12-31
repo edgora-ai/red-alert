@@ -243,7 +243,10 @@ export class OnboardingCoach {
     if (this.doneBtn) this.doneBtn.hidden = this.index < ONBOARD_STEPS.length - 1;
     if (step.target && typeof document !== 'undefined') {
       let sel = (isRift && (step.target === '#cmdPowers' || step.target === '#surgeBtn')) ? '#deck' : step.target;
-      if (isTouch && step.target === '#buildgrid') sel = '#mobileFabBuild';
+      if (isTouch) {
+        if (step.target === '#buildgrid') sel = '#mobileFabBuild';
+        else if (step.target === '#cmdPowers' || step.target === '#surgeBtn') sel = '#mobilePowerDock';
+      }
       const el = document.querySelector(sel);
       if (el && !el.hidden) {
         el.classList.add('onboard-pulse');

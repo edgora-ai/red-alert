@@ -631,11 +631,12 @@ export function updateBossBar(ui) {
   if (boss.shred >= 3) tags.push(`<span class="bb-tag hot">${en ? '🔥 SHRED ×3 · SHATTER READY' : '🔥 破甲 ×3 · 可爆裂处决'}</span>`);
   else if (boss.shred > 0) tags.push(`<span class="bb-tag warn">${en ? `🔥 SHRED ×${boss.shred}` : `🔥 破甲 ×${boss.shred}`}</span>`);
   if (boss.stunned) tags.push(`<span class="bb-tag emp">${en ? '⚡ EMP STUNNED' : '⚡ EMP 瘫痪'}</span>`);
+  const isMob = typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile');
   const scatK = keyLabel(ui.game.keybinds || DEFAULT_KEYBINDS, 'sell');
   const castHtml = boss.telegraph ? `
     <div class="bb-cast">
-      <div class="bb-cast-track"><i style="width:${boss.telegraph.pct}%"></i><span>⚠ ${esc(boss.telegraph.label)} · ${boss.telegraph.remSec}s · ${en ? `[${scatK}] Scatter / EMP Interrupt` : `[${scatK}] 智能散兵 / EMP 可打断`}</span></div>
-      ${boss.canQuickEmp ? `<button type="button" class="bb-emp" data-boss-emp="1">⚡ ${en ? 'EMP [F3]' : 'EMP 打断 [F3]'}</button>` : ''}
+      <div class="bb-cast-track"><i style="width:${boss.telegraph.pct}%"></i><span>⚠ ${esc(boss.telegraph.label)} · ${boss.telegraph.remSec}s · ${isMob ? (en ? 'Tap Scatter / EMP' : '点底部散兵 / EMP 打断') : (en ? `[${scatK}] Scatter / EMP Interrupt` : `[${scatK}] 智能散兵 / EMP 可打断`)}</span></div>
+      ${boss.canQuickEmp ? `<button type="button" class="bb-emp" data-boss-emp="1">⚡ ${isMob ? (en ? 'EMP' : 'EMP 打断') : (en ? 'EMP [F3]' : 'EMP 打断 [F3]')}</button>` : ''}
     </div>` : '';
   const portraitKey = boss.unitType === 'vanguard' || boss.unitType === 'titan' ? 'hero_ally' : 'hero_soviet';
   el.innerHTML = `

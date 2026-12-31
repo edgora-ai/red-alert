@@ -11,7 +11,7 @@
 
 import { UNITS, BUILDINGS } from '../config.js';
 import { canUnitGarrison, canUnitEmbark } from '../sim/garrison.js';
-import { isHarvester, isRefinery, canOverchargeTarget, classifyUnitVoice } from '../data/entityTraits.js';
+import { isHarvester, isEngineer, isRefinery, canOverchargeTarget, classifyUnitVoice } from '../data/entityTraits.js';
 import { computeCameraPanWorldDelta } from '../engine/rtsSelectionInput.js';
 import { triggerHaptic } from '../platform/runtime.js';
 import { isEn } from '../i18n/i18n.js';
@@ -60,7 +60,7 @@ function updateSelboxCountPill(inp) {
     inBox = e => e.x >= x0 && e.x <= x1 && e.y >= y0 && e.y <= y1;
   }
   let units = inp.world.unitsOf(me).filter(inBox);
-  const combat = units.filter(u => u.weapon);
+  const combat = units.filter(u => u.weapon || isEngineer(u));
   if (combat.length && combat.length < units.length) units = combat;
   let n = units.length;
   if (!n) n = inp.world.buildingsOf(me).filter(b => b.weapon && inBox(b)).length;
@@ -82,7 +82,7 @@ function spawnTouchRipple(px, py, tone = 'move') {
   void el.offsetWidth;
   el.classList.add('play');
   clearTimeout(el._hideT);
-  el._hideT = setTimeout(() => { el.hidden = true; el.classList.remove('play'); }, 380);
+  el._hideT = setTimeout(() => { el.hidden = true; el.classList.remove('play'); }, 490);
 }
 
 function offsetPlacementFinger(inp, finger) {
@@ -93,7 +93,7 @@ function offsetPlacementFinger(inp, finger) {
   };
 }
 
-export function cancelTouch(inp) {
+export function cancelTouch(inp, { keepAim = false } = {}) {
   clearTimeout(inp.holdBoxTimer);
   clearTimeout(inp.longTimer);
   inp.holdBoxTimer = null;
@@ -104,10 +104,13 @@ export function cancelTouch(inp) {
   inp.game.selectBox = inp.game.mouseTile = null;
   inp.mouse.inside = false;
   if (inp.selboxEl) inp.selboxEl.style.display = 'none';
+  if (inp.smartIntentEl) inp.smartIntentEl.hidden = true;
   updateSelboxCountPill(inp);
-  if (inp.game.blinkTarget) inp.setBlink(false);
-  if (inp.game.novaTarget) inp.setNova(false);
-  if (inp.game.powerTarget) inp.setPowerTarget(null);
+  if (!keepAim) {
+    if (inp.game.blinkTarget) inp.setBlink(false);
+    if (inp.game.novaTarget) inp.setNova(false);
+    if (inp.game.powerTarget) inp.setPowerTarget(null);
+  }
 }
 
 export function pinchPoints(inp, [a, b]) {
@@ -138,31 +141,41 @@ function hasFriendlyInteract(units, target) {
   return false;
 }
 
-function handleSmartTouchTap(inp, px, py) {
+function handleSmartTouchTap(inp, px, py, { selectOnly = false } = {}) {
   const w = inp.world, me = w.localSide;
   const t = inp.s2t(px, py);
-  const picked = inp.pickAt(t.x, t.y, 1.85);
   const selUnits = inp.selectedUnits();
   const selBlds = inp.selectedBuildings();
   const hasSel = selUnits.length > 0 || selBlds.length > 0;
+  const picked = typeof inp.pickAtScreen === 'function'
+    ? inp.pickAtScreen(px, py, { minPx: 28, preferHostile: hasSel && !selectOnly && !inp.touchAddMode })
+    : inp.pickAt(t.x, t.y, 1.85);
+  const now = performance.now();
 
   if (picked && !w.allied(me, picked.side)) {
-    if (hasSel) {
-      inp.rightCommand(picked.x, picked.y, false);
-      spawnTouchRipple(px, py, 'attack');
-      triggerHaptic('command');
+    inp.lastClick = null;
+    if (hasSel && !selectOnly) {
+      const ok = inp.rightCommand(picked.x, picked.y, false, false, picked);
+      if (ok !== false) {
+        spawnTouchRipple(px, py, 'attack');
+        triggerHaptic('command');
+      }
     }
     return;
   }
   if (picked && picked.side === me) {
-    if (!inp.touchAddMode && hasFriendlyInteract(selUnits, picked)) {
-      inp.rightCommand(picked.x, picked.y, false);
-      spawnTouchRipple(px, py, 'special');
-      triggerHaptic('command');
-      return;
+    if (!selectOnly && !inp.touchAddMode && hasFriendlyInteract(selUnits, picked)) {
+      inp.lastClick = null;
+      const ok = inp.rightCommand(picked.x, picked.y, false, false, picked);
+      if (ok !== false) {
+        spawnTouchRipple(px, py, 'special');
+        triggerHaptic('command');
+        return;
+      }
     }
+    let added = true;
     if (inp.touchAddMode) {
-      if (inp.game.selection.has(picked.id)) inp.game.selection.delete(picked.id);
+      if (inp.game.selection.has(picked.id)) { inp.game.selection.delete(picked.id); added = false; }
       else inp.game.selection.add(picked.id);
     } else {
       inp.game.selection.clear();
@@ -178,22 +191,40 @@ function handleSmartTouchTap(inp, px, py) {
       unitClass: picked.kind === 'unit' ? classifyUnitVoice(picked.type, w.unitDef(picked)) : null,
     });
     inp.renderer?.livingActors?.onEntitySelected?.(picked, inp.renderer.livingContext?.(inp.sound));
-    const now = performance.now();
-    if (inp.lastClick && now - inp.lastClick.t < 420 && inp.lastClick.type === picked.type && inp.lastClick.kind === picked.kind) {
+    if (added && inp.lastClick && now - inp.lastClick.t < 420 && inp.lastClick.type === picked.type && inp.lastClick.kind === picked.kind) {
       const list = picked.kind === 'unit' ? w.unitsOf(me) : w.buildingsOf(me);
       for (const x of list) {
         if (x.type === picked.type && inp.onScreen(x)) inp.game.selection.add(x.id);
       }
       inp.lastClick = null;
     } else {
-      inp.lastClick = { t: now, type: picked.type, kind: picked.kind };
+      inp.lastClick = added ? { t: now, type: picked.type, kind: picked.kind, px, py } : null;
     }
     return;
   }
+  // 移动中单位快速双击容差：420ms 内在原位 36px 半径补点自动触发同类全选，避免误发移动
+  if (inp.lastClick && now - inp.lastClick.t < 420 && Math.hypot(px - (inp.lastClick.px ?? -999), py - (inp.lastClick.py ?? -999)) <= 36) {
+    const list = inp.lastClick.kind === 'unit' ? w.unitsOf(me) : w.buildingsOf(me);
+    for (const x of list) {
+      if (x.type === inp.lastClick.type && inp.onScreen(x)) inp.game.selection.add(x.id);
+    }
+    inp.lastClick = null;
+    spawnTouchRipple(px, py, 'select');
+    triggerHaptic('select');
+    return;
+  }
+  inp.lastClick = null;
+  if (selectOnly) return;
   if (hasSel) {
-    inp.rightCommand(t.x, t.y, false);
-    spawnTouchRipple(px, py, inp.attackMove ? 'attack' : 'move');
-    triggerHaptic('tap');
+    const ok = inp.rightCommand(t.x, t.y, false);
+    if (ok !== false) {
+      spawnTouchRipple(px, py, 'move');
+      triggerHaptic('tap');
+    } else if (!selUnits.length) {
+      // 选中电厂/油井等非产兵建筑时轻点空地 → 干净取消选中
+      inp.game.selection.clear();
+      inp.clearTabPool();
+    }
   } else {
     inp.renderer?.pokeWorldAt?.(t.x, t.y, inp.sound);
   }
@@ -204,7 +235,8 @@ export function onTouchStart(inp, e) {
   inp.sound.unlock();
   inp._touchInertia = null; // 轻触立即刹停镜头惯性
   if (e.touches.length >= 2) {
-    cancelTouch(inp);
+    // 保留超武/支援技能/攻移瞄准态，双指缩放找落点绝不误取消技能！
+    cancelTouch(inp, { keepAim: true });
     if (!inp.renderer) return;
     const { x, y, d, angle } = pinchPoints(inp, e.touches);
     inp.pinch = {
@@ -227,7 +259,6 @@ export function onTouchStart(inp, e) {
   let build = null;
   const me = inp.world.localSide;
   if (!targeting && inp.world.sides[me]?.placing) {
-    // 放置建筑时整个画布皆可拖动预览（配合 +48px 手指上方偏移防遮挡！）
     build = inp.world.sides[me].placing;
   }
   const { px, py } = inp.canvasPos(finger);
@@ -243,7 +274,12 @@ export function onTouchStart(inp, e) {
     longFired: false,
   };
   if (mode === 'target') {
-    inp.onMove(build ? offsetPlacementFinger(inp, finger) : finger);
+    if (build) {
+      inp.onMove(offsetPlacementFinger(inp, finger));
+    } else {
+      // 超武/支援/攻移瞄准态允许单指拖动找目标而不误放技能，仅轻点才释放！
+      inp.touchPan = { x, y, cx: inp.cam.x, cy: inp.cam.y, lastX: inp.cam.x, lastY: inp.cam.y, lastT: now, vx: 0, vy: 0, moved: false };
+    }
     return;
   }
   if (mode === 'box') {
@@ -276,9 +312,11 @@ export function onTouchStart(inp, e) {
     if (inp.selboxEl) inp.selboxEl.style.display = 'none';
     updateSelboxCountPill(inp);
     if (units.length) {
-      const picked = inp.pickAt(t.x, t.y, 1.85);
+      const picked = typeof inp.pickAtScreen === 'function'
+        ? inp.pickAtScreen(px, py, { minPx: 28, preferHostile: true })
+        : inp.pickAt(t.x, t.y, 1.85);
       if (picked) {
-        inp.rightCommand(picked.x, picked.y, false);
+        inp.rightCommand(picked.x, picked.y, false, false, picked);
       } else {
         const combatIds = units.filter(u => !isHarvester(u)).map(u => u.id);
         if (combatIds.length) {
@@ -342,6 +380,14 @@ export function onTouchMove(inp, e) {
       inp.pinch.yaw0 = inp.cam.yaw;
     } else if (inp.pinch.rotActive) {
       inp.cam.yaw = inp.pinch.yaw0 - dAng;
+      inp.renderer?.snapCamera?.();
+      // 重置旋转后的相机锚点，避免双指扭转时画面侧漂
+      inp.pinch.anchor = inp.s2t(x, y);
+      inp.pinch.camera = inp.renderer.cam3.clone();
+      inp.pinch.cx = inp.cam.x;
+      inp.pinch.cy = inp.cam.y;
+      inp.pinch.d0 = d;
+      inp.pinch.dist0 = inp.cam.dist;
     }
     inp.renderer?.cancelCameraFocus?.();
     inp.renderer?.snapCamera?.();
@@ -360,7 +406,12 @@ export function onTouchMove(inp, e) {
   if (tap.mode === 'target') {
     clearTimeout(inp.holdBoxTimer);
     clearTimeout(inp.longTimer);
-    inp.onMove(tap.build ? offsetPlacementFinger(inp, finger) : finger);
+    if (tap.build) {
+      inp.onMove(offsetPlacementFinger(inp, finger));
+    } else if (dist > 12 && inp.touchPan && inp.renderer) {
+      tap.moved = true;
+      stepPanWithVelocity(inp, inp.touchPan, finger);
+    }
     return;
   }
   if (dist > 10) {
@@ -379,6 +430,15 @@ export function onTouchMove(inp, e) {
 
 export function onTouchEnd(inp, e) {
   e.preventDefault();
+  // 双指缩放松开其中一根手指 → 平滑交接为单指拖屏，不卡死镜头！
+  if (inp.pinch && e.type !== 'touchcancel' && e.touches?.length === 1) {
+    const rem = e.touches[0];
+    const now = performance.now();
+    inp.pinch = null;
+    inp.touchTap = null;
+    inp.touchPan = { x: rem.clientX, y: rem.clientY, cx: inp.cam.x, cy: inp.cam.y, lastX: inp.cam.x, lastY: inp.cam.y, lastT: now, vx: 0, vy: 0, moved: false };
+    return;
+  }
   const tap = inp.touchTap, finger = e.changedTouches[0];
   const pan = inp.touchPan;
   inp.touchPan = null;
@@ -396,16 +456,17 @@ export function onTouchEnd(inp, e) {
         nextInertia = { vx: pan.vx * cap, vy: pan.vy * cap };
       }
     }
-    cancelTouch(inp);
+    cancelTouch(inp, { keepAim: e.type !== 'touchcancel' });
     if (nextInertia) inp._touchInertia = nextInertia;
     return;
   }
   inp.touchTap = null;
   inp.mouse.inside = false;
   inp.game.mouseTile = null;
+  if (inp.smartIntentEl) inp.smartIntentEl.hidden = true;
   if (tap.longFired) return;
   const { clientX, clientY } = finger;
-  const point = { button: 0, clientX, clientY };
+  const point = { button: 0, clientX, clientY, _touch: true };
   if (tap.mode === 'target') {
     if (typeof document.elementFromPoint === 'function' && document.elementFromPoint(clientX, clientY) !== inp.cv) {
       cancelTouch(inp);
@@ -422,6 +483,15 @@ export function onTouchEnd(inp, e) {
         } else {
           spawnTouchRipple(px, py, 'attack');
           triggerHaptic('warning');
+        }
+      }
+    } else if (tap.moved) {
+      // 瞄准态单指拖动仅滑动地图找目标，离手带惯性，不误放超武/技能
+      if (pan?.moved && (performance.now() - (pan.lastT || 0)) < 110) {
+        const sp = Math.hypot(pan.vx || 0, pan.vy || 0);
+        if (sp > 1.4) {
+          const cap = Math.min(sp, 42) / sp;
+          inp._touchInertia = { vx: pan.vx * cap, vy: pan.vy * cap };
         }
       }
     } else if ((!tap.blink || inp.game.blinkTarget) && (!tap.nova || inp.game.novaTarget)) {
@@ -443,8 +513,15 @@ export function onTouchEnd(inp, e) {
   inp.game.selectBox = null;
   if (inp.selboxEl) inp.selboxEl.style.display = 'none';
   updateSelboxCountPill(inp);
+  // 长按 220..480ms 亮青环后未拖动松手 → 干净放弃，不误发地面移动！
+  if (tap.holdArmed) return;
+  if (tap.mode === 'box') {
+    const { px, py } = inp.canvasPos(point);
+    handleSmartTouchTap(inp, px, py, { selectOnly: true });
+    if (!inp.touchBoxLocked) inp.setTouchMode('pan');
+    return;
+  }
   if (tap.moved) {
-    // 赋予松手平滑阻尼惯性滑行（原生手游丝滑手感）
     if (pan?.moved && (performance.now() - (pan.lastT || 0)) < 110) {
       const sp = Math.hypot(pan.vx || 0, pan.vy || 0);
       if (sp > 1.4) {
