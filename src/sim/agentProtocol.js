@@ -332,7 +332,7 @@ export function observeWorldForSide(world, side, opts = {}) {
           inf: !!def?.inf,
           harvester: harv,
           load: harv ? Math.round(e.load || 0) : undefined,
-          deployed: e.deployed ? true : undefined,
+          deployed: e.sieged ? true : undefined,
           shield: e.maxShield > 0 ? Math.round(e.shield || 0) : undefined,
           ironCurtainSec: e.ironCurtain > 0 ? round1(e.ironCurtain / TICK_RATE) : undefined,
           stunSec: e.stun > 0 ? round1(e.stun / TICK_RATE) : undefined,
@@ -579,7 +579,7 @@ export function observeWorldForSide(world, side, opts = {}) {
     : undefined;
 
   const crates = (world.crates || [])
-    .filter(c => c.drop <= 0)
+    .filter(c => (c.drop || 0) <= 0)
     .map(c => ({
       id: c.id,
       x: round1(c.x),
@@ -939,15 +939,19 @@ const TYPE_ALIASES_LOWER = Object.fromEntries(
   Object.entries(TYPE_ALIASES).map(([k, v]) => [k.toLowerCase(), v]),
 );
 
+const CANONICAL_COMMAND_LIST = [
+  'produce', 'cancelProduce', 'build', 'placeNearBase', 'cancelPlace', 'sell', 'repairBuilding',
+  'repairAll', 'rally', 'togglePower', 'shedPower', 'toggleLoop', 'move', 'attackmove', 'reverse',
+  'retreatRepair', 'patrol', 'hold', 'toggleHoldFire', 'escort', 'stop', 'scatter', 'attack',
+  'forceFire', 'turretFocus', 'attackBridge', 'harvest', 'returnOre', 'capture', 'hijack',
+  'fieldRepair', 'garrison', 'embark', 'evacuate', 'deploy', 'unloadAt', 'smoke', 'unitSkill',
+  'doctrineProtocol', 'power', 'superstrike', 'surge', 'pickChoice', 'contest', 'setAutoMacro', 'resign',
+];
+
+const AGENT_ALLOWED_COMMANDS = new Set(CANONICAL_COMMAND_LIST);
+
 const CANONICAL_COMMANDS_LOWER = Object.fromEntries(
-  [
-    'produce', 'cancelProduce', 'build', 'placeNearBase', 'cancelPlace', 'sell', 'repairBuilding',
-    'repairAll', 'rally', 'togglePower', 'shedPower', 'toggleLoop', 'move', 'attackmove', 'reverse',
-    'retreatRepair', 'patrol', 'hold', 'toggleHoldFire', 'escort', 'stop', 'scatter', 'attack',
-    'forceFire', 'turretFocus', 'attackBridge', 'harvest', 'returnOre', 'capture', 'hijack',
-    'fieldRepair', 'garrison', 'embark', 'evacuate', 'deploy', 'unloadAt', 'smoke', 'unitSkill',
-    'doctrineProtocol', 'power', 'superstrike', 'surge', 'pickChoice', 'contest', 'setAutoMacro', 'resign',
-  ].map(name => [name.toLowerCase(), name]),
+  CANONICAL_COMMAND_LIST.map(name => [name.toLowerCase(), name]),
 );
 
 const UNIT_IDS_COMMANDS = new Set([
@@ -1010,6 +1014,9 @@ export function normalizeAgentAction(world, side, rawAction) {
 
   if (!world.commands.has(mappedType)) {
     return { error: `Unknown command type "${rawType}"` };
+  }
+  if (!AGENT_ALLOWED_COMMANDS.has(mappedType)) {
+    return { error: `Command "${rawType}" is not allowed for agents` };
   }
 
   const cmd = { ...rawAction, type: mappedType };

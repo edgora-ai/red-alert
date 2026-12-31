@@ -192,6 +192,7 @@ export function findNearestOre(world, x, y, harvesterId = null, side = null, exc
     for (let tx = 0; tx < world.w; tx++) {
       const i = ty * world.w + tx;
       if (world.tiles[i] !== T.ORE || world.ore[i] <= 0) continue;
+      if (world.bgrid && world.bgrid[i] !== -1) continue;
       if (excludeKey && `${tx},${ty}` === excludeKey) continue;
       const ox = tx + 0.5, oy = ty + 0.5;
       let score = (ox - x) ** 2 + (oy - y) ** 2;

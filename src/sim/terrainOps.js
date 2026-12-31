@@ -84,7 +84,11 @@ export function findNearestDeployFootprint(world, baseTx, baseTy, w, h, maxOffse
       let ok = true;
       for (let oy = 0; oy < h && ok; oy++) {
         for (let ox = 0; ox < w && ok; ox++) {
-          if (world.isBlocked(tx + ox, ty + oy)) ok = false;
+          const cx = tx + ox, cy = ty + oy;
+          if (world.isBlocked(cx, cy)) { ok = false; break; }
+          const ci = world.idx(cx, cy);
+          const tile = world.tiles[ci];
+          if ((tile !== T.GRASS && tile !== T.HIGH) || (world.ore && world.ore[ci] > 0)) ok = false;
         }
       }
       if (!ok) continue;
@@ -271,6 +275,7 @@ export function repairBridge(world, br, side, engineer = null) {
     });
   }
   if (engineer && !engineer.dead) {
+    engineer.dead = true;
     world.entities.delete(engineer.id);
   }
   return true;

@@ -36,26 +36,27 @@ export const VIEWER_UNIT_ALIASES = {
   '工程': 'engineer', '工程师': 'engineer', engineer: 'engineer',
 };
 
-const ALLIED_DROP_POOL = ['cheetah', 'prism', 'aurora', 'mirage', 'hunter', 'longsword', 'reaper', 'titan', 'carrier', 'gunship', 'sniper', 'flamer'];
-const SOVIET_DROP_POOL = ['cheetah', 'tyrant', 'terror_drone', 'tesla_trooper', 'hunter', 'mlrs', 'ghost', 'apoc', 'kirov', 'flamer'];
+const ALLIED_DROP_POOL = ['cheetah', 'prism', 'aurora', 'mirage', 'hunter', 'longsword', 'reaper', 'ghost', 'titan', 'gunship', 'sniper', 'flamer'];
+const SOVIET_DROP_POOL = ['tyrant', 'terror_drone', 'tesla_trooper', 'hunter', 'mlrs', 'apoc', 'kirov', 'carrier', 'flamer'];
 
 const CROSS_FACTION_EQUIV = {
+  cheetah: 'tyrant',
   prism: 'tyrant',
   aurora: 'tyrant',
   mirage: 'terror_drone',
   longsword: 'mlrs',
-  reaper: 'ghost',
+  reaper: 'terror_drone',
+  ghost: 'terror_drone',
   titan: 'apoc',
-  carrier: 'kirov',
   gunship: 'kirov',
   sniper: 'tesla_trooper',
   tyrant: 'prism',
   terror_drone: 'mirage',
   tesla_trooper: 'sniper',
   mlrs: 'longsword',
-  ghost: 'reaper',
   apoc: 'titan',
-  kirov: 'carrier',
+  kirov: 'gunship',
+  carrier: 'gunship',
 };
 
 function sanitizeLabel(raw, maxLen = 24, fallback = 'Viewer') {

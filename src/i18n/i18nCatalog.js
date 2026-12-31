@@ -631,6 +631,7 @@ export const EN_TEXT_MAP = {
   '🔧 工程师安全拆除敌方潜伏地雷（+$50 拆弹回收）': '🔧 Engineer safely disarmed enemy stealth mine (+$50 salvage)',
   '🔧 排雷 +$50': '🔧 DISARM +$50',
   '星核模式需保留至少一座建造厂用于白隼复活': 'Star Rift mode requires keeping at least one Construction Yard for Falcon respawn',
+  '无尽生存模式需保留至少一座建筑维持防线': 'Endless Survival requires keeping at least one building to hold the line',
   '🎯 防御塔已锁定集火目标': '🎯 Defense turrets locked onto priority target',
   '🔧 已暂停全基地建筑同步维修': '🔧 Paused base-wide structure repairs',
   '🔇 音频已静音（按 M 恢复）': '🔇 Audio muted (press [M] to unmute)',

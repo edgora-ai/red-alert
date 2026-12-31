@@ -146,10 +146,10 @@ export class World {
   isHumanSeat(side) { return this.sides[side]?.role === 'human'; }
   get observing() { return this.spectating || (this.humanSide ? this.eliminated.has(this.humanSide) : true); }
 
-  opponents(side, kind) {
+  opponents(side, kind = null) {
     const result = [];
     for (const entity of this.entities.values()) {
-      if (!entity.dead && entity.kind === kind && this.hostile(side, entity.side)) result.push(entity);
+      if (!entity.dead && (!kind || entity.kind === kind) && this.hostile(side, entity.side)) result.push(entity);
     }
     return result;
   }
@@ -897,19 +897,24 @@ export class World {
     }
     const alive = new Set(), teams = new Set();
     for (const entity of this.entities.values()) {
-      if (entity.dead || !this.sides[entity.side]) continue;
-      if (entity.kind === 'building' && BUILDINGS[entity.type]?.neutral) continue;
+      if (entity.dead) continue;
+      if (entity.kind === 'building' && entity.garrison?.length) {
+        for (const g of entity.garrison) {
+          const gs = g?.side || entity.side;
+          if (gs && this.sides[gs] && !this.eliminated.has(gs)) { alive.add(gs); teams.add(this.teamOf(gs)); }
+        }
+      }
+      if (!this.sides[entity.side] || (entity.kind === 'building' && BUILDINGS[entity.type]?.neutral)) continue;
       alive.add(entity.side);
       teams.add(this.teamOf(entity.side));
     }
     for (const side of this.sideIds) {
-      if (!alive.has(side)) {
-        this.eliminated.add(side);
-        for (const b of this.entities.values()) {
-          if (!b.dead && b.kind === 'building' && b.side === side && BUILDINGS[b.type]?.neutral) {
-            b.side = 'neutral';
-          }
-        }
+      if (alive.has(side)) continue;
+      this.eliminated.add(side);
+      for (const b of this.entities.values()) {
+        if (b.dead || b.kind !== 'building') continue;
+        if (b.garrison?.length) b.garrison = b.garrison.filter(g => (g?.side || b.side) !== side);
+        if (b.side === side && BUILDINGS[b.type]?.neutral) { b.side = 'neutral'; if (this._spatial) this._spatial.uplinkDirty = true; }
       }
     }
     // P1-B: 中立据点争夺模式（neutralMul >= 2）新增「地标霸权」90s 占领胜利倒计时，按实际 tickCount 差值计秒避免 1Hz checkWinner 慢 30 倍！
@@ -1068,7 +1073,7 @@ export class World {
       this.crates.push({
         id: this.nextCrateId++,
         x: open.x + 0.5, y: open.y + 0.5,
-        kind: 'credits', amount: 1200, ttl: 2400, max: 2400,
+        kind: 'credits', amount: 1200, drop: 0, maxDrop: 0, ttl: 2400, max: 2400,
       });
       this.alerts.push({ x: open.x + 0.5, y: open.y + 0.5, ttl: 180, max: 180, side: this.localSide, kind: 'crate' });
     }

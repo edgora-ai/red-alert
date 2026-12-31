@@ -227,13 +227,16 @@ function resolveProtocolAnchor(world, side, tx, ty, preferEnemy = false) {
   }
   if (preferEnemy) {
     const foes = world.opponents(side, 'unit').concat(world.opponents(side, 'building'));
+    const visionGrid = !world.noFog && typeof world.getObserverVisionGrid === 'function'
+      ? world.getObserverVisionGrid(side)
+      : null;
     let best = null;
     let bestScore = -1;
     for (const f of foes) {
       if (f.dead) continue;
-      if (side === world.localSide && !world.noFog) {
+      if (visionGrid) {
         const fx = Math.floor(f.x), fy = Math.floor(f.y);
-        if (!world.inBounds(fx, fy) || world.fog[world.idx(fx, fy)] !== 2) continue;
+        if (!world.inBounds(fx, fy) || visionGrid[world.idx(fx, fy)] !== 2) continue;
       }
       let score = f.kind === 'building' ? 2 : 1.5;
       for (const o of foes) {

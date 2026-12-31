@@ -226,8 +226,11 @@ export function tickObjectives(world) {
     obj.contested = true;
   } else if (teamsPresent.size === 1) {
     obj.contested = false;
-    const { side } = [...teamsPresent.values()][0];
-    if (obj.capturingSide === side) {
+    const [[team, { side }]] = [...teamsPresent.entries()];
+    const curTeam = obj.capturingTeam || (obj.capturingSide ? (world.sides[obj.capturingSide]?.teamSide || obj.capturingSide) : null);
+    if (curTeam === team) {
+      obj.capturingTeam = team;
+      obj.capturingSide = side;
       obj.progress = Math.min(obj.goal, obj.progress + 1);
       if (obj.progress >= obj.goal) {
         grantObjectiveReward(world, side, obj);
@@ -237,15 +240,16 @@ export function tickObjectives(world) {
       }
     } else if (obj.progress > 0) {
       obj.progress = Math.max(0, obj.progress - 2);
-      if (obj.progress === 0) obj.capturingSide = side;
+      if (obj.progress === 0) { obj.capturingTeam = team; obj.capturingSide = side; }
     } else {
+      obj.capturingTeam = team;
       obj.capturingSide = side;
       obj.progress = 1;
     }
   } else {
     obj.contested = false;
     if (obj.progress > 0) obj.progress = Math.max(0, obj.progress - 0.5);
-    if (obj.progress === 0) obj.capturingSide = null;
+    if (obj.progress === 0) { obj.capturingTeam = null; obj.capturingSide = null; }
   }
 
   // Only expire when not actively contested or being captured near completion

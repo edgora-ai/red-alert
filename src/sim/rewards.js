@@ -296,14 +296,15 @@ export function pickTacticalChoice(world, side, choiceId) {
           repairBridge(world, br, side);
         } else {
           br.hp = br.maxHp;
-          world.fx.push({ type: 'pulse', side, x: br.x, y: br.y, r: 3.4, ttl: 24, max: 24 });
+          const by = ((br.yStart ?? 44) + (br.yEnd ?? 51) + 1) * 0.5;
+          world.fx.push({ type: 'pulse', side, x: br.x, y: by, r: 3.4, ttl: 24, max: 24 });
         }
       }
     } else if (mId === 'urban_purge') {
       world.credits[side] += 300;
       r.bountyEarned += 300;
       for (const b of world.buildingsOf(side)) {
-        if (b.garrisonCap > 0) b.hp = b.maxHp;
+        if ((BUILDINGS[b.type]?.garrisonCap || 0) > 0) b.hp = b.maxHp;
       }
     } else if (mId === 'obsidian_core') {
       world.credits[side] += 300;
