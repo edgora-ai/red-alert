@@ -1371,7 +1371,8 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
   function speakAnchor(matchId, payload = {}) {
     const room = getMatchRoom(matchId);
     if (!room) throw new Error(`Match "${matchId}" not found`);
-    const out = emitAnchorLine(room, { ...payload, source: payload.source === 'auto' ? 'auto' : 'llm' }, makeAudienceCtx());
+    const src = payload.source === 'builtin_anchor' ? 'builtin_anchor' : payload.source === 'auto' ? 'auto' : 'llm';
+    const out = emitAnchorLine(room, { ...payload, source: src }, makeAudienceCtx());
     if (!out) return { ok: false, error: 'Anchor text empty or throttled' };
     emitBundle(room, true);
     if (out.entries) return { ok: true, entry: out.primary, entries: out.entries, exchangeId: out.exchangeId };

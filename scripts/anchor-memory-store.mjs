@@ -1,0 +1,532 @@
+// Dedicated Broadcast Anchor Memory Store — Short-Term Working Memory + Long-Term Persistent Episodic Memory
+// Persisted atomically to `data/arena-anchor-memory.json`.
+// Gives our built-in esports commentators (老孙 × 阿岚) a genuine memory of:
+//   - Jinx flags planted live & historical backfire rate ("老孙毒奶账本")
+//   - Legendary past moments & match callbacks ("演播室经典梗库")
+//   - Learned impressions of recurring AI/Human commanders ("指挥官档案笔记")
+//   - Personal shoutout notes & anti-spam cooldowns for VIP viewers ("老粉小本本")
+//   - Anti-repetition phrase ring so commentary stays fresh across matches!
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+const MAX_LEGENDARY_MOMENTS = 20;
+const MAX_RECENT_BACKFIRES = 12;
+const MAX_COMMANDER_NOTES = 48;
+const MAX_FAN_NOTES = 80;
+const MAX_RECENT_PHRASES = 24;
+const MAX_WORKING_ROOMS = 12;
+
+function cleanStr(raw, maxLen = 96) {
+  return String(raw || '')
+    .replace(/[\u0000-\u001f\u007f<>"'&]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function normKey(raw) {
+  return cleanStr(raw, 40).toLowerCase();
+}
+
+function safeDict(obj) {
+  const out = Object.create(null);
+  if (obj && typeof obj === 'object') {
+    for (const [k, v] of Object.entries(obj)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+export function createAnchorMemoryStore(initial = null) {
+  const jinxLedger = {
+    totalPlanted: 0,
+    fulfilled: 0,
+    backfired: 0,
+    recentBackfires: [],
+  };
+  const legendaryMoments = [];
+  let commanderNotes = Object.create(null);
+  let fanNotes = Object.create(null);
+  const recentPhrases = [];
+  let episodesCast = 0;
+
+  // Ephemeral per-match working memory (never persisted directly; distilled on match end)
+  const workingByMatch = new Map();
+
+  function hydrate(data) {
+    if (!data || typeof data !== 'object') return;
+    episodesCast = Math.max(0, Math.round(Number(data.episodesCast) || 0));
+    if (data.jinxLedger && typeof data.jinxLedger === 'object') {
+      jinxLedger.totalPlanted = Math.max(0, Math.round(Number(data.jinxLedger.totalPlanted) || 0));
+      jinxLedger.fulfilled = Math.max(0, Math.round(Number(data.jinxLedger.fulfilled) || 0));
+      jinxLedger.backfired = Math.max(0, Math.round(Number(data.jinxLedger.backfired) || 0));
+      jinxLedger.recentBackfires = Array.isArray(data.jinxLedger.recentBackfires)
+        ? data.jinxLedger.recentBackfires.slice(-MAX_RECENT_BACKFIRES)
+        : [];
+    }
+    legendaryMoments.length = 0;
+    if (Array.isArray(data.legendaryMoments)) {
+      for (const m of data.legendaryMoments.slice(-MAX_LEGENDARY_MOMENTS)) {
+        if (m && m.summaryZh) legendaryMoments.push(m);
+      }
+    }
+    commanderNotes = safeDict(data.commanderNotes);
+    fanNotes = safeDict(data.fanNotes);
+    recentPhrases.length = 0;
+    if (Array.isArray(data.recentPhrases)) {
+      for (const p of data.recentPhrases.slice(-MAX_RECENT_PHRASES)) {
+        if (typeof p === 'string' && p.trim()) recentPhrases.push(p.trim());
+      }
+    }
+  }
+
+  if (initial) hydrate(initial);
+
+  function getMatchMemory(matchId) {
+    const id = String(matchId || '');
+    let mem = workingByMatch.get(id);
+    if (!mem) {
+      if (workingByMatch.size >= MAX_WORKING_ROOMS) {
+        workingByMatch.delete(workingByMatch.keys().next().value);
+      }
+      mem = {
+        matchId: id,
+        activeJinxes: [],          // [{ id, side, claimZh, plantedTick, plantedAtSec, winProbAtPlant, resolved }]
+        coveredTopics: new Map(),  // topicKey -> lastTimeSec
+        storyArcs: [],             // up to 4 active narrative threads
+        spokenHistory: [],         // last 10 lines spoken this match
+        shoutedFans: new Map(),    // fanName -> lastTimeSec
+        lastSkillIds: [],
+        introDone: false,
+        outroDone: false,
+        distilled: false,
+        exchangeCount: 0,
+      };
+      workingByMatch.set(id, mem);
+    }
+    return mem;
+  }
+
+  function backfireRatePct() {
+    const decided = jinxLedger.fulfilled + jinxLedger.backfired;
+    if (!decided) return 0;
+    return Math.round((jinxLedger.backfired / decided) * 100);
+  }
+
+  function plantJinx(matchId, { side, claimZh, timeSec = 0, winProbAtPlant = 50 } = {}) {
+    const cleanClaim = cleanStr(claimZh, 48);
+    if (!side || !cleanClaim) return null;
+    const mem = getMatchMemory(matchId);
+    // Cap at 3 active unresolved jinxes per match
+    const unresolved = mem.activeJinxes.filter(j => !j.resolved);
+    if (unresolved.length >= 3) return null;
+    const jinx = {
+      id: `jx-${matchId}-${++jinxLedger.totalPlanted}`,
+      side: String(side),
+      claimZh: cleanClaim,
+      plantedAtSec: Number(timeSec) || 0,
+      winProbAtPlant: Number.isFinite(Number(winProbAtPlant)) ? Number(winProbAtPlant) : 50,
+      resolved: false,
+      outcome: null,
+    };
+    mem.activeJinxes.push(jinx);
+    return jinx;
+  }
+
+  // Audits active jinxes against live match state: detects dramatic backfire (winProb drop >= 14% or match defeat) or fulfillment!
+  function evaluateJinxOutcomes(matchId, brief, now = Date.now()) {
+    const mem = getMatchMemory(matchId);
+    const timeSec = Number(brief?.match?.timeSec) || 0;
+    const winner = brief?.match?.winner || null;
+    const wpSides = brief?.winProb?.sides || {};
+    const urgentKind = brief?.director?.lastUrgentEvent?.kind || '';
+    const urgentSide = brief?.director?.spotlight?.side || null;
+
+    let backfire = null;
+    for (const j of mem.activeJinxes) {
+      if (j.resolved) continue;
+      const ageSec = timeSec - j.plantedAtSec;
+      const curWp = Number(wpSides[j.side]);
+      const lostMatch = !!(winner && winner !== 'draw' && winner !== j.side);
+      const wonMatch = !!(winner && winner !== 'draw' && winner === j.side);
+      const sharpDrop = ageSec >= 12 && ageSec <= 110 && Number.isFinite(curWp) && (j.winProbAtPlant - curWp) >= 14;
+      const catastrophicHit = ageSec >= 8 && ageSec <= 90 && (urgentKind === 'hero_down' || urgentKind === 'base_siege') && urgentSide && urgentSide !== j.side;
+
+      if (lostMatch || sharpDrop || catastrophicHit) {
+        j.resolved = true;
+        j.outcome = 'backfired';
+        jinxLedger.backfired++;
+        const record = {
+          matchId: String(matchId || ''),
+          map: brief?.match?.map || 'standard',
+          side: j.side,
+          claimZh: j.claimZh,
+          reason: lostMatch ? 'match_loss' : sharpDrop ? `winprob_drop_${Math.round(j.winProbAtPlant - curWp)}pct` : urgentKind,
+          at: now,
+        };
+        jinxLedger.recentBackfires.push(record);
+        if (jinxLedger.recentBackfires.length > MAX_RECENT_BACKFIRES) {
+          jinxLedger.recentBackfires.shift();
+        }
+        backfire = {
+          ...record,
+          backfiredTotal: jinxLedger.backfired,
+          backfireRatePct: backfireRatePct(),
+        };
+      } else if (wonMatch || (ageSec >= 90 && Number.isFinite(curWp) && curWp >= j.winProbAtPlant + 14)) {
+        j.resolved = true;
+        j.outcome = 'fulfilled';
+        jinxLedger.fulfilled++;
+      } else if (ageSec > 130) {
+        j.resolved = true;
+        j.outcome = 'expired';
+      }
+    }
+    return backfire;
+  }
+
+  function addCommanderNote(name, note, { tag = null, now = Date.now() } = {}) {
+    const cleanName = cleanStr(name, 28);
+    const cleanNote = cleanStr(note, 72);
+    const k = normKey(cleanName);
+    if (!k || (!cleanNote && !tag)) return null;
+    const keys = Object.keys(commanderNotes);
+    if (!commanderNotes[k] && keys.length >= MAX_COMMANDER_NOTES) {
+      keys.sort((a, b) => (commanderNotes[a]?.lastSeenAt || 0) - (commanderNotes[b]?.lastSeenAt || 0));
+      delete commanderNotes[keys[0]];
+    }
+    const rec = (commanderNotes[k] ||= {
+      name: cleanName,
+      playstyleTags: [],
+      impressionsZh: [],
+      matchesObserved: 0,
+      lastSeenAt: now,
+    });
+    rec.name = cleanName;
+    rec.lastSeenAt = now;
+    if (tag) {
+      const cleanTag = cleanStr(tag, 18);
+      if (cleanTag && !rec.playstyleTags.includes(cleanTag)) {
+        rec.playstyleTags.push(cleanTag);
+        if (rec.playstyleTags.length > 5) rec.playstyleTags.shift();
+      }
+    }
+    if (cleanNote && !rec.impressionsZh.includes(cleanNote)) {
+      rec.impressionsZh.push(cleanNote);
+      if (rec.impressionsZh.length > 4) rec.impressionsZh.shift();
+    }
+    return rec;
+  }
+
+  function addFanNote(name, note, { now = Date.now() } = {}) {
+    const cleanName = cleanStr(name, 24);
+    const cleanNote = cleanStr(note, 64);
+    const k = normKey(cleanName);
+    if (!k) return null;
+    const keys = Object.keys(fanNotes);
+    if (!fanNotes[k] && keys.length >= MAX_FAN_NOTES) {
+      keys.sort((a, b) => (fanNotes[a]?.lastShoutoutAt || 0) - (fanNotes[b]?.lastShoutoutAt || 0));
+      delete fanNotes[keys[0]];
+    }
+    const rec = (fanNotes[k] ||= {
+      name: cleanName,
+      insideJokes: [],
+      shoutoutCount: 0,
+      lastShoutoutAt: now,
+    });
+    rec.name = cleanName;
+    rec.shoutoutCount = (rec.shoutoutCount || 0) + 1;
+    rec.lastShoutoutAt = now;
+    if (cleanNote && !rec.insideJokes.includes(cleanNote)) {
+      rec.insideJokes.push(cleanNote);
+      if (rec.insideJokes.length > 3) rec.insideJokes.shift();
+    }
+    return rec;
+  }
+
+  function addLegendaryMoment({ matchId, map, kind, summaryZh, summaryEn, actors = [], hypeScore = 80, now = Date.now() } = {}) {
+    const zh = cleanStr(summaryZh, 92);
+    if (!zh) return null;
+    const en = cleanStr(summaryEn || zh, 110);
+    if (legendaryMoments.some(m => m.matchId === matchId && m.kind === kind && m.summaryZh === zh)) return null;
+    const entry = {
+      id: `mem-${matchId || 'x'}-${legendaryMoments.length + 1}-${now % 10000}`,
+      matchId: String(matchId || '').slice(0, 16),
+      map: String(map || 'standard').slice(0, 24),
+      kind: String(kind || 'highlight').slice(0, 24),
+      summaryZh: zh,
+      summaryEn: en,
+      actors: (Array.isArray(actors) ? actors : []).map(a => cleanStr(a, 24)).filter(Boolean).slice(0, 4),
+      hypeScore: Math.max(0, Math.min(100, Math.round(Number(hypeScore) || 80))),
+      at: now,
+    };
+    legendaryMoments.push(entry);
+    if (legendaryMoments.length > MAX_LEGENDARY_MOMENTS) {
+      legendaryMoments.shift();
+    }
+    return entry;
+  }
+
+  function recordExchange(matchId, {
+    lines = [],
+    skillIds = [],
+    topics = [],
+    storyArc = null,
+    jinxFlag = null,
+    memoryNote = null,
+    commanderNote = null,
+    fanShoutouts = [],
+    timeSec = 0,
+    winProbSides = {},
+    map = 'standard',
+    now = Date.now(),
+  } = {}) {
+    const mem = getMatchMemory(matchId);
+    mem.exchangeCount++;
+    mem.lastSkillIds = [...skillIds];
+    for (const t of topics) {
+      if (t) mem.coveredTopics.set(String(t), Number(timeSec) || 0);
+    }
+    if (storyArc) {
+      const cleanArc = cleanStr(storyArc, 44);
+      if (cleanArc && !mem.storyArcs.includes(cleanArc)) {
+        mem.storyArcs.push(cleanArc);
+        if (mem.storyArcs.length > 4) mem.storyArcs.shift();
+      }
+    }
+    for (const ln of lines) {
+      const txt = cleanStr(ln?.textZh || ln?.text || '', 64);
+      if (!txt) continue;
+      mem.spokenHistory.push({ speaker: ln.speaker || 'lead', textZh: txt, timeSec: Number(timeSec) || 0 });
+      if (mem.spokenHistory.length > 10) mem.spokenHistory.shift();
+      // Store short opening stem into cross-match anti-repetition ring
+      const stem = txt.slice(0, 14);
+      if (stem.length >= 4) {
+        const idx = recentPhrases.indexOf(stem);
+        if (idx >= 0) recentPhrases.splice(idx, 1);
+        recentPhrases.push(stem);
+        if (recentPhrases.length > MAX_RECENT_PHRASES) recentPhrases.shift();
+      }
+    }
+    if (jinxFlag?.side && jinxFlag?.claimZh) {
+      plantJinx(matchId, {
+        side: jinxFlag.side,
+        claimZh: jinxFlag.claimZh,
+        timeSec,
+        winProbAtPlant: Number(winProbSides?.[jinxFlag.side] ?? 50),
+      });
+    }
+    if (memoryNote) {
+      addLegendaryMoment({ matchId, map, kind: 'anchor_note', summaryZh: memoryNote, hypeScore: 84, now });
+    }
+    if (commanderNote?.name && (commanderNote.note || commanderNote.tag)) {
+      addCommanderNote(commanderNote.name, commanderNote.note || '', { tag: commanderNote.tag || null, now });
+    }
+    for (const fan of fanShoutouts || []) {
+      if (!fan) continue;
+      const fName = typeof fan === 'string' ? fan : fan.name;
+      const fNote = typeof fan === 'string' ? '' : (fan.note || '');
+      if (!fName) continue;
+      mem.shoutedFans.set(normKey(fName), Number(timeSec) || 0);
+      addFanNote(fName, fNote, { now });
+    }
+  }
+
+  function distillMatchEnd(matchId, brief, now = Date.now()) {
+    const mem = getMatchMemory(matchId);
+    if (mem.distilled) return false;
+    mem.distilled = true;
+    episodesCast++;
+
+    // Final jinx resolution against match winner
+    evaluateJinxOutcomes(matchId, brief, now);
+
+    const map = brief?.match?.map || 'standard';
+    const recap = brief?.audience?.showRecap;
+    const seats = brief?.seats || [];
+
+    // Update commander impressions from observed match habits
+    for (const s of seats) {
+      if (!s?.agentName) continue;
+      const k = normKey(s.agentName);
+      if (commanderNotes[k]) commanderNotes[k].matchesObserved = (commanderNotes[k].matchesObserved || 0) + 1;
+      let tag = null;
+      let note = '';
+      if (s.airCount >= 2) { tag = '空军奇袭手'; note = `${map}局走空军流派压制`; }
+      else if (s.floatingCash) { tag = '重金运营型'; note = `中后期容易浮钱，爆发力看暴兵速度`; }
+      else if (s.kills >= 18) { tag = '正面猛攻派'; note = `单局击杀 ${s.kills}，团战极具侵略性`; }
+      else if (s.tech?.oilDerricks >= 2) { tag = '油井运营大师'; note = `擅长抢占中立油井控图`; }
+      if (tag || note) addCommanderNote(s.agentName, note, { tag, now });
+      else if (!commanderNotes[k]) addCommanderNote(s.agentName, `曾征战 ${map} 战区`, { now });
+    }
+
+    // Preserve genuinely memorable match moments for future callbacks!
+    if (recap?.mvp && (recap.mvp.kills || 0) >= 6) {
+      const fanTag = recap.mvp.viewerName ? `（@${recap.mvp.viewerName} 冠名）` : '';
+      addLegendaryMoment({
+        matchId,
+        map,
+        kind: 'mvp_legend',
+        summaryZh: `${map}战区：${recap.mvp.nameZh}${fanTag}单场狂砍 ${recap.mvp.kills} 杀封神`,
+        summaryEn: `${map}: ${recap.mvp.nameEn} dominated with ${recap.mvp.kills} kills`,
+        actors: [recap.winnerName, recap.mvp.viewerName].filter(Boolean),
+        hypeScore: 92,
+        now,
+      });
+    }
+    const peak = brief?.director?.peakHypeScore || 0;
+    const hl = (brief?.director?.highlightReel || []).find(h => h.kind === 'comeback' || h.kind === 'base_race' || h.kind === 'super_fired');
+    if (hl && peak >= 80) {
+      addLegendaryMoment({
+        matchId,
+        map,
+        kind: hl.kind,
+        summaryZh: `${map}名场面：${hl.titleZh}`,
+        summaryEn: `${map} classic: ${hl.titleEn}`,
+        actors: seats.map(s => s.agentName).slice(0, 2),
+        hypeScore: peak,
+        now,
+      });
+    }
+    return true;
+  }
+
+  function buildMemoryContext(matchId, brief = null) {
+    const mem = getMatchMemory(matchId);
+    const map = brief?.match?.map || 'standard';
+    const seatNames = (brief?.seats || []).map(s => s.agentName).filter(Boolean);
+    const fanNames = [
+      ...(brief?.audience?.liveViewerChat || []).map(c => c.user),
+      ...(brief?.audience?.activeFans || []).map(f => f.name),
+    ].filter(Boolean);
+
+    const relevantCommanders = seatNames
+      .map(n => commanderNotes[normKey(n)])
+      .filter(Boolean)
+      .slice(0, 4);
+
+    const relevantFans = [...new Set(fanNames)]
+      .map(n => fanNotes[normKey(n)])
+      .filter(Boolean)
+      .slice(0, 4);
+
+    const relevantMoments = legendaryMoments
+      .filter(m => m.map === map || m.actors?.some(a => seatNames.includes(a) || fanNames.includes(a)))
+      .slice(-3);
+    const callbacks = relevantMoments.length ? relevantMoments : legendaryMoments.slice(-2);
+
+    return {
+      episodesCast,
+      jinxStats: {
+        totalPlanted: jinxLedger.totalPlanted,
+        fulfilled: jinxLedger.fulfilled,
+        backfired: jinxLedger.backfired,
+        backfireRatePct: backfireRatePct(),
+        lastBackfire: jinxLedger.recentBackfires[jinxLedger.recentBackfires.length - 1] || null,
+      },
+      activeJinxes: mem.activeJinxes.filter(j => !j.resolved),
+      storyArcs: [...mem.storyArcs],
+      spokenThisMatch: mem.spokenHistory.slice(-5),
+      avoidOpeningStems: recentPhrases.slice(-10),
+      commanderNotes: relevantCommanders,
+      fanNotes: relevantFans,
+      legendaryCallbacks: callbacks,
+    };
+  }
+
+  function getSnapshot() {
+    return {
+      episodesCast,
+      jinxLedger: {
+        ...jinxLedger,
+        backfireRatePct: backfireRatePct(),
+      },
+      legendaryMoments: [...legendaryMoments].reverse().slice(0, 12),
+      commanderNotes: Object.values(commanderNotes).sort((a, b) => (b.lastSeenAt || 0) - (a.lastSeenAt || 0)).slice(0, 12),
+      fanNotes: Object.values(fanNotes).sort((a, b) => (b.shoutoutCount || 0) - (a.shoutoutCount || 0)).slice(0, 12),
+      recentPhrasesCount: recentPhrases.length,
+    };
+  }
+
+  function serialize() {
+    return {
+      version: 1,
+      savedAt: Date.now(),
+      episodesCast,
+      jinxLedger: {
+        totalPlanted: jinxLedger.totalPlanted,
+        fulfilled: jinxLedger.fulfilled,
+        backfired: jinxLedger.backfired,
+        recentBackfires: [...jinxLedger.recentBackfires],
+      },
+      legendaryMoments: [...legendaryMoments],
+      commanderNotes: { ...commanderNotes },
+      fanNotes: { ...fanNotes },
+      recentPhrases: [...recentPhrases],
+    };
+  }
+
+  return {
+    getMatchMemory,
+    plantJinx,
+    evaluateJinxOutcomes,
+    addCommanderNote,
+    addFanNote,
+    addLegendaryMoment,
+    recordExchange,
+    distillMatchEnd,
+    buildMemoryContext,
+    getSnapshot,
+    serialize,
+  };
+}
+
+export function createPersistentAnchorMemoryStore(filePath = null) {
+  let initial = null;
+  if (filePath && fs.existsSync(filePath)) {
+    try {
+      initial = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    } catch {
+      initial = null;
+    }
+  }
+  const store = createAnchorMemoryStore(initial);
+  let saveTimer = null;
+
+  function flushNow() {
+    if (!filePath) return false;
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    const tmp = `${filePath}.${process.pid}.tmp`;
+    try {
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(tmp, JSON.stringify(store.serialize(), null, 2), 'utf8');
+      fs.renameSync(tmp, filePath);
+      return true;
+    } catch {
+      try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+      return false;
+    }
+  }
+
+  function scheduleSave() {
+    if (!filePath || saveTimer) return;
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      flushNow();
+    }, 650);
+    saveTimer.unref?.();
+  }
+
+  return {
+    store,
+    filePath,
+    scheduleSave,
+    flushNow,
+  };
+}

@@ -136,6 +136,22 @@ export function createArenaController(app) {
       const origin = (lastBaseUrl || '').replace(/\/$/, '');
       return fetch(`${origin}/api/arena/bridge/bilibili`, { method: 'DELETE' }).then(r => r.json());
     },
+    onAnchorConfig: body => {
+      const origin = (lastBaseUrl || '').replace(/\/$/, '');
+      return fetch(`${origin}/api/arena/anchor/config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then(r => r.json());
+    },
+    onAnchorTrigger: () => {
+      const origin = (lastBaseUrl || '').replace(/\/$/, '');
+      return fetch(`${origin}/api/arena/anchor/trigger`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ matchId }),
+      }).then(r => r.json());
+    },
     onCopyChapters: text => copyToClipboard(text),
     onConsoleToggle: () => renderHudHeader(),
     onRematch: swap => triggerRematch(!!swap),

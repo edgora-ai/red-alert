@@ -43,8 +43,9 @@ export function createRoomAudienceState(room) {
     liveViewerChat: [], // last 8 real viewer chat messages for on-air Anchor shoutouts
     anchorFeed: [],    // last 12 spoken anchor commentary entries
     activeAnchorLine: null, // currently airing anchor line on Broadcast Desk
-    lastLlmAnchorAt: 0,     // wall ms of last external LLM Anchor call (yields auto-voice for LLM_ANCHOR_LEASE_MS)
-    lastAutoAnchorAt: 0,    // wall ms of last built-in auto-voice line
+    lastExternalAnchorAt: 0,// wall ms of last external MCP/REST LLM Anchor call (yields built-in Anchor Agent)
+    lastLlmAnchorAt: 0,     // wall ms of last LLM or built-in Anchor Agent call (yields legacy auto templates)
+    lastAutoAnchorAt: 0,    // wall ms of last built-in legacy auto-voice line
     anchorBusyUntilMs: 0,   // estimated wall ms when queued spoken anchor clips finish airing
     _voiceChain: Promise.resolve(),
     autoSpeakerToggle: 0,
@@ -67,18 +68,27 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
   const w = room?.match?.world;
   if (!aud || !w) return null;
 
-  const source = payload.source === 'auto' ? 'auto' : 'llm';
-  const priority = Math.max(1, Math.min(4, Math.round(Number(payload.priority) || (source === 'llm' ? 3 : 2))));
+  const source = payload.source === 'auto'
+    ? 'auto'
+    : payload.source === 'builtin_anchor'
+      ? 'builtin_anchor'
+      : 'llm';
+  const priority = Math.max(1, Math.min(4, Math.round(Number(payload.priority) || (source === 'auto' ? 2 : 3))));
   const nowMs = Date.now();
 
   if (source === 'auto') {
-    // Yield completely whenever an external LLM Casting Desk is live on air (prevents robotic template interruptions!)
+    // Yield completely whenever an external LLM Casting Desk OR built-in Anchor Agent is live on air!
     if ((nowMs - (aud.lastLlmAnchorAt || 0)) < LLM_ANCHOR_LEASE_MS) return null;
     if (priority < 4 && nowMs < (aud.anchorBusyUntilMs || 0) - 400) return null;
     const minGap = priority >= 3 ? 4200 : 7200;
     if ((nowMs - (aud.lastAutoAnchorAt || 0)) < minGap) return null;
     aud.lastAutoAnchorAt = nowMs;
+  } else if (source === 'builtin_anchor') {
+    // Built-in Anchor Agent yields immediately to any external LLM Casting Desk!
+    if ((nowMs - (aud.lastExternalAnchorAt || 0)) < LLM_ANCHOR_LEASE_MS) return null;
+    aud.lastLlmAnchorAt = nowMs;
   } else {
+    aud.lastExternalAnchorAt = nowMs;
     aud.lastLlmAnchorAt = nowMs;
   }
 
@@ -165,7 +175,7 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
   aud.anchorBusyUntilMs = prevTailMs + Math.round((totalSpeakSec + synthLeadSec + 0.5) * 1000);
 
   // Crowd reacts with playful danmaku when 老孙/阿岚 drop a jinx/roast or laugh!
-  if (source === 'llm' && room.director) {
+  if ((source === 'llm' || source === 'builtin_anchor') && room.director) {
     const joinedSpeech = entries.map(e => e._speechZh || e.textZh || '').join(' ');
     if (entries.some(e => e.mood === 'karma' || e.mood === 'roast') && (/毒奶|立旗|立flag|\[laughter\]/i.test(joinedSpeech))) {
       emitDanmakuBurst(room, 'jinx', { count: 2, style: 'jinx' });
@@ -173,7 +183,7 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
   }
 
   const emitThoughtIfLlm = () => {
-    if (source !== 'llm' || !recordThought) return;
+    if ((source !== 'llm' && source !== 'builtin_anchor') || !recordThought) return;
     const first = entries[0];
     recordThought(room, first.speaker === 'red' ? 'enemy' : 'player', entries.map(e => e.textEn).join(' / '), {
       kind: 'event',

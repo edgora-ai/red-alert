@@ -3,3 +3,4 @@ test/visual/out/
 dist/
 data/arena-viewers.json
 data/arena-leaderboard.json
+data/arena-anchor-memory.json
