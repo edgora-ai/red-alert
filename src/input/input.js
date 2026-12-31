@@ -43,8 +43,9 @@ export class Input {
     this.dragStart = null;
     this.rightDrag = null;
     this.pingDrag = null;
-    this.touchMode = 'pan';       // 触控默认单指滑屏 + 轻点直攻/直移；切换 'box' 后单指拉框选兵并自动回切
+    this.touchMode = 'pan';       // 触控默认单指滑屏 + 轻点直攻/直移；长按 220ms 拖动即自由拉框，或切 'box' 模式
     this.touchBoxLocked = false;
+    this.touchAddMode = false;    // 移动端「+加选」模式：连续点选或多次拉框自动累加部队不清空已选
     this.onTouchModeChange = null;
     this.mouse = game.blinkPointer = { x: 0, y: 0, inside: false };
     this.selboxEl = document.getElementById('selbox');
@@ -226,11 +227,41 @@ export class Input {
     const next = mode === 'box' ? 'box' : 'pan';
     this.touchMode = next;
     this.touchBoxLocked = next === 'box' ? !!lock : false;
-    this.onTouchModeChange?.(this.touchMode, this.touchBoxLocked);
+    this.onTouchModeChange?.(this.touchMode, this.touchBoxLocked, this.touchAddMode);
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('fw:touchmode', { detail: { mode: this.touchMode, locked: this.touchBoxLocked } }));
+      window.dispatchEvent(new CustomEvent('fw:touchmode', { detail: { mode: this.touchMode, locked: this.touchBoxLocked, addMode: this.touchAddMode } }));
     }
     return this.touchMode;
+  }
+
+  setTouchAddMode(on) {
+    this.touchAddMode = !!on;
+    this.onTouchModeChange?.(this.touchMode, this.touchBoxLocked, this.touchAddMode);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('fw:touchmode', { detail: { mode: this.touchMode, locked: this.touchBoxLocked, addMode: this.touchAddMode } }));
+    }
+    return this.touchAddMode;
+  }
+
+  // 移动端 1 键选中当前屏幕内全部可见作战部队（无作战兵时选屏内己方单位）
+  selectScreenCombatUnits({ additive = false } = {}) {
+    const w = this.world;
+    if (!w || w.observing || w.replaying) return 0;
+    const me = w.localSide;
+    const visible = w.unitsOf(me).filter(u => !u.dead && this.onScreen(u));
+    const combat = visible.filter(u => u.weapon && !isHarvester(u));
+    const list = combat.length ? combat : visible;
+    if (!list.length) return 0;
+    if (!additive && !this.touchAddMode) this.game.selection.clear();
+    this.clearTabPool();
+    for (const u of list) this.game.selection.add(u.id);
+    this.game.userPlay = true;
+    this.sound?.play?.({
+      type: 'select',
+      heavy: list.some(u => !w.unitDef(u)?.inf),
+      unitClass: pickGroupVoiceClass(list, u => w.unitDef(u)),
+    });
+    return list.length;
   }
 
   // V199: 统一清空全部瞄准态，杜绝 A/R/U/Alt+G/V/F2–F4 叠加残留污染下一次左键点击

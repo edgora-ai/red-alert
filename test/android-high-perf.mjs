@@ -30,6 +30,7 @@ import {
 import { RtsCameraController } from '../src/engine/render3d/rtsCamera.js';
 import { createMatch } from '../src/sim/match.js';
 import { Input } from '../src/input/input.js';
+import { sanitizeMobilePrompt } from '../src/app/mobileShell.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -291,7 +292,63 @@ test('Android: Touch pan mode pans camera on 1-finger drag and executes instant 
   input.onTouchMove({ preventDefault() {}, touches: [{ clientX: allyPt.x + 40, clientY: allyPt.y + 40 }] });
   input.onTouchEnd({ preventDefault() {}, type: 'touchend', changedTouches: [{ clientX: allyPt.x + 40, clientY: allyPt.y + 40 }] });
   assert.equal(input.touchMode, 'box', 'locked box mode should remain active');
+
+  // F) Additive multi-tap mode accumulates multiple units without clearing prior selection
+  input.setTouchMode('pan');
+  input.setTouchAddMode(true);
+  const ally2 = world.addUnit('player', 'prism', 46, 48);
+  game.selection.clear();
+  const ally2Pt = renderer.worldToScreen(ally2.x, 0.35, ally2.y);
+  input.onTouchStart({ preventDefault() {}, touches: [{ clientX: allyPt.x, clientY: allyPt.y }] });
+  input.onTouchEnd({ preventDefault() {}, type: 'touchend', changedTouches: [{ clientX: allyPt.x, clientY: allyPt.y }] });
+  input.onTouchStart({ preventDefault() {}, touches: [{ clientX: ally2Pt.x, clientY: ally2Pt.y }] });
+  input.onTouchEnd({ preventDefault() {}, type: 'touchend', changedTouches: [{ clientX: ally2Pt.x, clientY: ally2Pt.y }] });
+  assert.equal(game.selection.has(ally.id), true, 'additive mode keeps first tapped unit');
+  assert.equal(game.selection.has(ally2.id), true, 'additive mode adds second tapped unit');
+
+  // G) 1-tap selectScreenCombatUnits selects all visible combat units on screen
+  input.setTouchAddMode(false);
+  game.selection.clear();
+  const selectedScreen = input.selectScreenCombatUnits();
+  assert.ok(selectedScreen >= 2, `expected >=2 on-screen combat units selected, got ${selectedScreen}`);
+  assert.equal(game.selection.has(ally.id), true);
+  assert.equal(game.selection.has(ally2.id), true);
   input.destroy();
+});
+
+// 6a. Hold-220ms-Then-Drag Instant Freehand Box-Select (no mode button needed)
+test('Android: Hold 220ms then drag arms freehand marquee box-select without switching mode', async () => {
+  const { world, renderer, game, input } = createInputHarness(0.45);
+  const u1 = world.addUnit('player', 'cheetah', 48, 48);
+  const u2 = world.addUnit('player', 'prism', 50, 48);
+  const p1 = renderer.worldToScreen(u1.x, 0.35, u1.y);
+  const p2 = renderer.worldToScreen(u2.x, 0.35, u2.y);
+  const x0 = Math.min(p1.x, p2.x) - 30;
+  const y0 = Math.min(p1.y, p2.y) - 30;
+  const x1 = Math.max(p1.x, p2.x) + 30;
+  const y1 = Math.max(p1.y, p2.y) + 30;
+
+  assert.equal(input.touchMode, 'pan');
+  input.onTouchStart({ preventDefault() {}, touches: [{ clientX: x0, clientY: y0 }] });
+  await new Promise(r => setTimeout(r, 260));
+  input.onTouchMove({ preventDefault() {}, touches: [{ clientX: x1, clientY: y1 }] });
+  input.onTouchEnd({ preventDefault() {}, type: 'touchend', changedTouches: [{ clientX: x1, clientY: y1 }] });
+  assert.equal(game.selection.has(u1.id), true, 'hold-then-drag must select u1');
+  assert.equal(game.selection.has(u2.id), true, 'hold-then-drag must select u2');
+  assert.equal(input.touchMode, 'pan', 'touchMode stays pan after freehand hold-box');
+  input.destroy();
+});
+
+// 6b. Touch-Native Prompt Sanitizer (zero mouse/keyboard jargon on mobile)
+test('Android: sanitizeMobilePrompt strips desktop mouse & keyboard hints in ZH and EN', () => {
+  const zh1 = sanitizeMobilePrompt('指挥官：建造发电厂，再建兵营与矿车！（B/N/C/K 切换建造页）', false);
+  assert.ok(!zh1.includes('B/N/C/K'), `expected hotkey hint stripped, got: ${zh1}`);
+  const zh2 = sanitizeMobilePrompt('选择「卫星扫描」目标区域（右键/Esc 取消）', false);
+  assert.ok(!zh2.includes('右键') && !zh2.includes('Esc'), `expected mouse/Esc stripped, got: ${zh2}`);
+  const en1 = sanitizeMobilePrompt('Commander: Build Power & Barracks! (B/N/C/K switch tabs)', true);
+  assert.ok(!en1.includes('B/N/C/K'), `expected EN hotkey stripped, got: ${en1}`);
+  const en2 = sanitizeMobilePrompt('Click terrain to place (right-click cancel)', true);
+  assert.ok(!/right-click/i.test(en2), `expected EN right-click replaced, got: ${en2}`);
 });
 
 // 7. Native Kotlin Android Project Integrity
