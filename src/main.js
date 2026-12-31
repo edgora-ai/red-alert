@@ -890,14 +890,14 @@ function boot() {
         }
         if (sound) {
           const me = world.localSide;
-          let hasBossFoe = false;
-          for (const e of world.entities.values()) {
-            if (!e.dead && e.kind === 'unit' && world.hostile(me, e.side) && BOSS_MUSIC_TYPES.has(e.type)
-              && (world.observing || world.replaying || visibleToPlayer(world, e))) {
-              hasBossFoe = true;
-              break;
+          if (game._bossMusicTick !== (world.tickCount >> 5)) {
+            game._bossMusicTick = world.tickCount >> 5;
+            game._hasBossFoe = false;
+            for (const e of world.entities.values()) {
+              if (!e.dead && e.kind === 'unit' && world.hostile(me, e.side) && BOSS_MUSIC_TYPES.has(e.type) && (world.observing || world.replaying || visibleToPlayer(world, e))) { game._hasBossFoe = true; break; }
             }
           }
+          const hasBossFoe = !!game._hasBossFoe;
           const riftClimax = !!(world.rift && Math.max(...Object.values(world.rift.score || { a: 0 })) >= world.rift.goal * 0.6);
           const survBoss = !!(world.mode?.survival && world.survivalState?.isBoss && world.survivalState?.phase === 'active');
           const desiredTheme = (world.mode?.apex || world.campaignState?.missionId === 'orbital_endgame' || world.campaignState?.missionId === 'arctic_citadel' || world.strikeAlarm || hasBossFoe || riftClimax || survBoss)
@@ -953,15 +953,12 @@ function boot() {
 
       if (game.alertTtl > 0) game.alertTtl -= dt;
       if (game.vignette > 0) game.vignette = Math.max(0, game.vignette - dt * 1.6);
-      if (vigEl) vigEl.style.opacity = game.vignette.toFixed(2);
-      if (alarmEl) {
-        const on = !!world && !!world.strikeAlarm && game.started && !world.winner;
-        alarmEl.style.opacity = on ? (0.38 + 0.24 * Math.sin(now / 85)).toFixed(2) : 0;
-      }
-      if (powerGlowEl) {
-        const low = !!world && !world.observing && !!world.power[world.localSide]?.low && game.started && !world.winner;
-        powerGlowEl.style.opacity = low ? (0.3 + 0.18 * Math.sin(now / 240)).toFixed(2) : 0;
-      }
+      const setOp = (el, k, v) => { if (el && game[k] !== v) el.style.opacity = game[k] = v; };
+      setOp(vigEl, '_opVig', game.vignette > 0.005 ? game.vignette.toFixed(2) : '0');
+      const alarmOn = !!world && !!world.strikeAlarm && game.started && !world.winner;
+      setOp(alarmEl, '_opAlm', alarmOn ? (0.38 + 0.24 * Math.sin(now / 85)).toFixed(2) : '0');
+      const lowPwr = !!world && !world.observing && !!world.power[world.localSide]?.low && game.started && !world.winner;
+      setOp(powerGlowEl, '_opPwr', lowPwr ? (0.3 + 0.18 * Math.sin(now / 240)).toFixed(2) : '0');
     } catch (e) {
       showFatal(e.message);
       console.error(e);
@@ -971,7 +968,7 @@ function boot() {
   frameId = requestAnimationFrame(frame);
 
   setInterval(() => {
-    if (document.visibilityState !== 'visible') return;
+    if (document.visibilityState !== 'visible' || !game.started || game.paused) return;
     if (performance.now() - lastFrame < 400) return;
     cancelAnimationFrame(frameId);
     frame(performance.now());

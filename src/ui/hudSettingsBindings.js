@@ -72,7 +72,11 @@ export function initUiSettingsAndDockBindings(ui) {
   if (loadGameBtn) {
     loadGameBtn.onclick = () => {
       if (!game.onQuickLoad?.()) {
-        ui.world.messages.push({ side: ui.world.localSide, text: '暂无可读取的本地战局存档', ttl: 90 });
+        ui.world.messages.push({
+          side: ui.world.localSide,
+          text: isEn() ? 'No local match save found' : '暂无可读取的本地战局存档',
+          ttl: 90,
+        });
         sound.play({ type: 'error' });
       }
       ui.el.settings.classList.add('hidden');

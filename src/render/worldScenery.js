@@ -814,63 +814,66 @@ export function syncWildfiresAndWrecks(ren) {
     tex.userData = { shared: true };
     ren._emberTex = tex;
   }
-  const liveFires = new Set();
   let fireSumX = 0, fireSumY = 0, fireSumZ = 0, fireCount = 0;
-  for (const f of w.wildfires || []) {
-    const seen = hasFullVision(w) || (w.inBounds(f.tx, f.ty) && w.fog[w.idx(f.tx, f.ty)] === 2);
-    if (!seen) continue;
-    liveFires.add(f.key);
-    let g = ren.wildfireMeshes.get(f.key);
-    const fx = f.tx + 0.5, fz = f.ty + 0.5;
-    const gy = groundAt(fx, fz);
-    fireSumX += fx; fireSumY += gy; fireSumZ += fz; fireCount++;
-    if (!g) {
-      g = new THREE.Group();
-      const planes = [];
-      // 三组错落交叉的 GPU 湍流火舌曲面（自带细分纵向段，随风柔和弯曲，毫无纸片生硬感）
-      const offsets = [[0, 0, 1.30, 1.72, 0], [0.24, -0.18, 0.96, 1.28, 1.05], [-0.22, 0.18, 1.02, 1.38, 2.15]];
-      for (let i = 0; i < offsets.length; i++) {
-        const [ox, oz, pw, ph, ry] = offsets[i];
-        const pl = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph, 2, 5), ren._wildfireMat);
-        pl.position.set(ox, ph * 0.45, oz);
-        pl.rotation.y = ry + ((f.tx * 1.7 + f.ty) % 1);
-        pl.renderOrder = 10 + i;
-        g.add(pl);
-        planes.push(pl);
+  const hasWildfires = (w.wildfires?.length || 0) > 0;
+  if (hasWildfires || ren.wildfireMeshes.size > 0) {
+    const liveFires = hasWildfires ? new Set() : null;
+    for (const f of w.wildfires || []) {
+      const seen = hasFullVision(w) || (w.inBounds(f.tx, f.ty) && w.fog[w.idx(f.tx, f.ty)] === 2);
+      if (!seen) continue;
+      liveFires.add(f.key);
+      let g = ren.wildfireMeshes.get(f.key);
+      const fx = f.tx + 0.5, fz = f.ty + 0.5;
+      const gy = groundAt(fx, fz);
+      fireSumX += fx; fireSumY += gy; fireSumZ += fz; fireCount++;
+      if (!g) {
+        g = new THREE.Group();
+        const planes = [];
+        // 三组错落交叉的 GPU 湍流火舌曲面（自带细分纵向段，随风柔和弯曲，毫无纸片生硬感）
+        const offsets = [[0, 0, 1.30, 1.72, 0], [0.24, -0.18, 0.96, 1.28, 1.05], [-0.22, 0.18, 1.02, 1.38, 2.15]];
+        for (let i = 0; i < offsets.length; i++) {
+          const [ox, oz, pw, ph, ry] = offsets[i];
+          const pl = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph, 2, 5), ren._wildfireMat);
+          pl.position.set(ox, ph * 0.45, oz);
+          pl.rotation.y = ry + ((f.tx * 1.7 + f.ty) % 1);
+          pl.renderOrder = 10 + i;
+          g.add(pl);
+          planes.push(pl);
+        }
+        const ember = new THREE.Mesh(
+          new THREE.PlaneGeometry(1.65, 1.65),
+          new THREE.MeshBasicMaterial({ map: ren._emberTex, transparent: true, opacity: 0.72, depthWrite: false }),
+        );
+        ember.rotation.x = -Math.PI / 2;
+        ember.position.y = 0.05;
+        ember.renderOrder = 4;
+        g.add(ember);
+        g.userData = { planes, ember, fxT: 0 };
+        ren.scene.add(g);
+        ren.wildfireMeshes.set(f.key, g);
       }
-      const ember = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.65, 1.65),
-        new THREE.MeshBasicMaterial({ map: ren._emberTex, transparent: true, opacity: 0.72, depthWrite: false }),
-      );
-      ember.rotation.x = -Math.PI / 2;
-      ember.position.y = 0.05;
-      ember.renderOrder = 4;
-      g.add(ember);
-      g.userData = { planes, ember, fxT: 0 };
-      ren.scene.add(g);
-      ren.wildfireMeshes.set(f.key, g);
+      g.position.set(fx, gy, fz);
+      const phase = ren.animTime * 9.5 + f.tx * 2.9 + f.ty * 1.7;
+      g.userData.ember.scale.setScalar(0.95 + Math.sin(phase * 0.8) * 0.08);
+      if (ren.animDt > 0 && (g.userData.fxT -= ren.animDt) <= 0) {
+        g.userData.fxT = 0.09 + Math.random() * 0.08;
+        // 升腾火星微粒（顺统一风向飘移）
+        ren.particles?.spawn?.({
+          layer: 'spark', x: fx + (Math.random() - 0.5) * 0.7, y: gy + 0.55 + Math.random() * 0.5, z: fz + (Math.random() - 0.5) * 0.7,
+          vx: wind.x * 1.05 + (Math.random() - 0.5) * 0.45, vy: 1.85 + Math.random() * 1.5, vz: wind.z * 1.05 + (Math.random() - 0.5) * 0.45,
+          life: 0.90 + Math.random() * 0.5, size: 0.11, sizeEnd: 0.02, col0: 0xffe48a, col1: 0xff4c12, alpha: 0.96, grav: -0.35,
+        });
+        // 滚滚深灰暗红森林浓烟（顺统一风场拉出斜向烟带）
+        ren.particles?.spawn?.({
+          layer: 'smoke', x: fx + (Math.random() - 0.5) * 0.5, y: gy + 1.05, z: fz + (Math.random() - 0.5) * 0.5,
+          vx: wind.x * 1.15 + (Math.random() - 0.5) * 0.25, vy: 1.45 + Math.random() * 0.65, vz: wind.z * 1.15 + (Math.random() - 0.5) * 0.25,
+          life: 1.95, size: 0.52, sizeEnd: 1.95, col0: 0x2b2420, col1: 0x141210, alpha: 0.56,
+        });
+      }
     }
-    g.position.set(fx, gy, fz);
-    const phase = ren.animTime * 9.5 + f.tx * 2.9 + f.ty * 1.7;
-    g.userData.ember.scale.setScalar(0.95 + Math.sin(phase * 0.8) * 0.08);
-    if (ren.animDt > 0 && (g.userData.fxT -= ren.animDt) <= 0) {
-      g.userData.fxT = 0.09 + Math.random() * 0.08;
-      // 升腾火星微粒（顺统一风向飘移）
-      ren.particles?.spawn?.({
-        layer: 'spark', x: fx + (Math.random() - 0.5) * 0.7, y: gy + 0.55 + Math.random() * 0.5, z: fz + (Math.random() - 0.5) * 0.7,
-        vx: wind.x * 1.05 + (Math.random() - 0.5) * 0.45, vy: 1.85 + Math.random() * 1.5, vz: wind.z * 1.05 + (Math.random() - 0.5) * 0.45,
-        life: 0.90 + Math.random() * 0.5, size: 0.11, sizeEnd: 0.02, col0: 0xffe48a, col1: 0xff4c12, alpha: 0.96, grav: -0.35,
-      });
-      // 滚滚深灰暗红森林浓烟（顺统一风场拉出斜向烟带）
-      ren.particles?.spawn?.({
-        layer: 'smoke', x: fx + (Math.random() - 0.5) * 0.5, y: gy + 1.05, z: fz + (Math.random() - 0.5) * 0.5,
-        vx: wind.x * 1.15 + (Math.random() - 0.5) * 0.25, vy: 1.45 + Math.random() * 0.65, vz: wind.z * 1.15 + (Math.random() - 0.5) * 0.25,
-        life: 1.95, size: 0.52, sizeEnd: 1.95, col0: 0x2b2420, col1: 0x141210, alpha: 0.56,
-      });
+    for (const [k, m] of ren.wildfireMeshes) {
+      if (!liveFires || !liveFires.has(k)) { ren.scene.remove(m); ren._disposeWildfire(m); ren.wildfireMeshes.delete(k); }
     }
-  }
-  for (const [k, m] of ren.wildfireMeshes) {
-    if (!liveFires.has(k)) { ren.scene.remove(m); ren._disposeWildfire(m); ren.wildfireMeshes.delete(k); }
   }
   // 动态林火暖光照明（复用常驻 PointLight，严禁切换 visible 避免触发 Three.js 着色器重编译）
   if (ren.wildfireLight) {
@@ -896,29 +899,36 @@ export function syncWildfiresAndWrecks(ren) {
   ren.constructRigs?.prune(w.entities);
   ren.syncMines(w, groundAt);
   ren.floatText?.update(ren.animDt, ren.viewCam?.dist ?? ren.cam?.dist ?? 24);
-  // V53 面向对象活体世界总线每帧更新（暂停时冻结，零模拟污染）
+  // V53 面向对象活体世界总线更新（移动端复用 _ambientStride 降频步进，保持 1× 动画速率且零模拟污染）
   if (ren.livingActors && !ren.game?.paused) {
-    const lctx = ren.livingContext();
-    if (w.winner && !ren._livingWinCelebrated) {
-      ren._livingWinCelebrated = true;
-      if (w.winner === w.teamOf(w.localSide)) ren.livingActors.dispatchEvent({ type: 'victory', global: true }, lctx);
-    }
-    // 重甲/矿车行进时每隔 ~0.4s 向邻近树木/矿晶发送地面震颤脉冲
-    if ((ren._unitPassT = (ren._unitPassT || 0) - ren.animDt) <= 0) {
-      ren._unitPassT = 0.42;
-      for (const u of w.entities.values()) {
-        if (u.dead || u.kind !== 'unit' || !u.path) continue;
-        if (!hasFullVision(w) && !visibleToPlayer(w, u)) continue;
-        const ud = UNITS[u.type];
-        if (!ud || ud.fly || ud.inf) continue;
-        if (!lctx.isNearCam(u.x, u.y, 26)) continue;
-        ren.livingActors.dispatchEvent({
-          type: 'unitPass', x: u.x, z: u.y, radius: 2.3,
-          heavy: ud.armor === 'heavy' || u.type === 'harvester', unitType: u.type,
-        }, lctx);
+    const stride = ren._mobileOptimized ? Math.max(1, ren._ambientStride || 1) : 1;
+    ren._livingAccDt = (ren._livingAccDt || 0) + (ren.animDt || 0);
+    const seq = (ren._livingSeq = ((ren._livingSeq || 0) + 1) % 60000);
+    if (stride <= 1 || (seq % stride === 0)) {
+      const stepDt = ren._livingAccDt;
+      ren._livingAccDt = 0;
+      const lctx = ren.livingContext();
+      if (w.winner && !ren._livingWinCelebrated) {
+        ren._livingWinCelebrated = true;
+        if (w.winner === w.teamOf(w.localSide)) ren.livingActors.dispatchEvent({ type: 'victory', global: true }, lctx);
       }
+      // 重甲/矿车行进时每隔 ~0.4s 向邻近树木/矿晶发送地面震颤脉冲
+      if ((ren._unitPassT = (ren._unitPassT || 0) - stepDt) <= 0) {
+        ren._unitPassT = 0.42;
+        for (const u of w.entities.values()) {
+          if (u.dead || u.kind !== 'unit' || !u.path) continue;
+          if (!hasFullVision(w) && !visibleToPlayer(w, u)) continue;
+          const ud = UNITS[u.type];
+          if (!ud || ud.fly || ud.inf) continue;
+          if (!lctx.isNearCam(u.x, u.y, 26)) continue;
+          ren.livingActors.dispatchEvent({
+            type: 'unitPass', x: u.x, z: u.y, radius: 2.3,
+            heavy: ud.armor === 'heavy' || u.type === 'harvester', unitType: u.type,
+          }, lctx);
+        }
+      }
+      ren.livingActors.update(stepDt, ren.animTime, lctx);
     }
-    ren.livingActors.update(ren.animDt, ren.animTime, lctx);
   }
 }
 

@@ -2,11 +2,16 @@ package com.futurewar.redalert
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.hardware.display.DisplayManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -14,6 +19,7 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -27,6 +33,7 @@ import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -34,6 +41,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 import org.json.JSONObject
+import java.io.File
 import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
@@ -42,6 +50,7 @@ class MainActivity : AppCompatActivity() {
     private var lastBackPressMs = 0L
     private var lastDisplayRotation = -1
     private var displayListener: DisplayManager.DisplayListener? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
 
     @Volatile private var safeTopDp = 0
     @Volatile private var safeBottomDp = 0
@@ -51,6 +60,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        volumeControlStream = AudioManager.STREAM_MUSIC
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -241,8 +251,30 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun requestGameAudioFocus() {
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        if (audioFocusRequest == null) {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(attrs)
+                .setAcceptsDelayedFocusGain(false)
+                .setWillPauseWhenDucked(false)
+                .build()
+        }
+        audioFocusRequest?.let { runCatching { am.requestAudioFocus(it) } }
+    }
+
+    private fun abandonGameAudioFocus() {
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        audioFocusRequest?.let { runCatching { am.abandonAudioFocusRequest(it) } }
+    }
+
     override fun onResume() {
         super.onResume()
+        requestGameAudioFocus()
         applyImmersiveMode()
         ViewCompat.requestApplyInsets(webView)
         webView.onResume()
@@ -250,6 +282,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        abandonGameAudioFocus()
         webView.evaluateJavascript("try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('pause');}catch(e){}", null)
         webView.onPause()
         super.onPause()
@@ -345,8 +378,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun shareText(title: String?, text: String?) {
-            val body = text?.takeIf { it.isNotBlank() } ?: return
+        fun copyText(text: String?): Boolean {
+            val body = text?.takeIf { it.isNotEmpty() } ?: return false
+            return runCatching {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+                cm.setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name), body))
+                true
+            }.getOrDefault(false)
+        }
+
+        @JavascriptInterface
+        fun shareText(title: String?, text: String?): Boolean {
+            val body = text?.takeIf { it.isNotBlank() } ?: return false
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_SUBJECT, title ?: getString(R.string.app_name))
@@ -357,6 +400,39 @@ class MainActivity : AppCompatActivity() {
                     startActivity(Intent.createChooser(sendIntent, title ?: getString(R.string.app_name)))
                 }
             }
+            return true
+        }
+
+        @JavascriptInterface
+        fun shareImageDataUrl(filename: String?, dataUrl: String?, title: String?): Boolean {
+            val raw = dataUrl?.takeIf { it.startsWith("data:image/") } ?: return false
+            val comma = raw.indexOf(',')
+            if (comma < 0 || comma + 1 >= raw.length) return false
+            return runCatching {
+                val bytes = Base64.decode(raw.substring(comma + 1), Base64.DEFAULT)
+                if (bytes.isEmpty()) return false
+                val dir = File(cacheDir, "posters").apply { mkdirs() }
+                // Clean stale cached posters (>6 files) so cacheDir stays tiny
+                dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(6)?.forEach { it.delete() }
+                val safeName = (filename ?: "future-war-poster.png")
+                    .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                    .let { if (it.endsWith(".png", ignoreCase = true)) it else "$it.png" }
+                val outFile = File(dir, safeName)
+                outFile.writeBytes(bytes)
+                val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", outFile)
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, title ?: getString(R.string.app_name))
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runOnUiThread {
+                    runCatching {
+                        startActivity(Intent.createChooser(sendIntent, title ?: getString(R.string.app_name)))
+                    }
+                }
+                true
+            }.getOrDefault(false)
         }
 
         @JavascriptInterface

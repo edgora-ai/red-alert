@@ -83,7 +83,14 @@ export function createRenderPipeline() {
         if (doAmbient) {
           const ambDt = r.animDt * stride;
           r.syncAmbient();
-          if (!r._mobileOptimized || stride <= 1) r.syncSkyBirds();
+          const showBirds = !r._mobileOptimized || stride <= 1;
+          if (r.skyBirds?.length) {
+            if (r._birdsShown !== showBirds) {
+              r._birdsShown = showBirds;
+              for (const b of r.skyBirds) b.g.visible = showBirds;
+            }
+            if (showBirds) r.syncSkyBirds();
+          }
           r.scenic?.update(ambDt, r.animTime);
           r.flock?.update(
             ambDt,

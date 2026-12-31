@@ -41,11 +41,14 @@ export {
 } from './hudTelemetryPanels.js';
 
 export function createUiHudPanels() {
+  const isMobileHud = () => typeof document !== 'undefined' && !!document.body?.classList?.contains?.('is-mobile');
+  const isDrawerOpen = () => typeof document !== 'undefined' && !!document.body?.classList?.contains?.('mobile-drawer-open');
   return createHudPanelRegistry([
     {
       id: "build_and_prod",
       order: 10,
       update: ui => {
+        if (isMobileHud() && !isDrawerOpen()) return;
         if (ui.scoreboard.board.hidden) {
           ui.updateBuildGrid();
           ui.updateProdStrip();
@@ -64,7 +67,7 @@ export function createUiHudPanels() {
       order: 30,
       update: ui => {
         ui.updateSuperTimers();
-        ui.updateBattleTicker();
+        if (!isMobileHud()) ui.updateBattleTicker();
         ui.updateCasterBar();
         ui.updateEventPill();
       },
@@ -74,7 +77,12 @@ export function createUiHudPanels() {
       order: 40,
       update: ui => {
         const w = ui.world;
+        const mob = isMobileHud();
         if (!w.observing && !w.replaying) {
+          if (mob) {
+            ui.updateBossBar();
+            return;
+          }
           ui.updateSelInfo();
           ui.updateGroupBar();
           ui.updateDock();
@@ -85,6 +93,11 @@ export function createUiHudPanels() {
           ui.updateBossBar();
           ui.updateAimBanner();
         } else {
+          if (mob) {
+            if (ui.el.bossBar) ui.el.bossBar.hidden = true;
+            if (ui.el.slowMoBanner) ui.el.slowMoBanner.hidden = true;
+            return;
+          }
           if (ui.el.cmdDock) ui.el.cmdDock.hidden = true;
           if (ui.el.groupBar) ui.el.groupBar.hidden = true;
           if (ui.el.tacticalPicker) ui.el.tacticalPicker.hidden = true;
@@ -116,6 +129,17 @@ export function createUiHudPanels() {
       order: 50,
       update: ui => {
         ui.updateSlowMoHud();
+        if (isMobileHud()) {
+          // Dirty-gate mobile stack layout to avoid 10-20 Hz offsetHeight forced sync reflow inside rAF
+          const doc = typeof document !== 'undefined' ? document : null;
+          const vis = id => {
+            const el = doc?.getElementById?.(id);
+            return el && !el.hidden && !el.classList?.contains?.('hidden') ? 1 : 0;
+          };
+          const sig = `${vis('casterBar')}${vis('eventPill')}${vis('survivalHUD')}${vis('bossBar')}${vis('dramaBanner')}${vis('alertBanner')}${vis('swTimers')}${vis('evaComms')}${vis('arenaHud')}${window?.innerWidth || 0}x${window?.innerHeight || 0}`;
+          if (sig === ui._mobLayoutSig && ((ui._mobLayoutSeq = (ui._mobLayoutSeq || 0) + 1) % 8 !== 0)) return;
+          ui._mobLayoutSig = sig;
+        }
         ui.layoutHudStacks();
       },
     },

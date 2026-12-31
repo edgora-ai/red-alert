@@ -1,7 +1,7 @@
 // L4 App Shell — Deterministic Replay Playback, Highlight Scrubbing, Rewind Takeover & Battle Poster Export
 
 import { TICK_RATE } from '../config.js';
-import { copyToClipboard } from '../platform/runtime.js';
+import { copyToClipboard, shareNative } from '../platform/runtime.js';
 import { CAMPAIGN_MISSIONS } from '../sim/campaign.js';
 import {
   attachReplayRecorder, createReplayPlayer, encodeReplayCode, decodeReplayCode,
@@ -99,6 +99,9 @@ export function createReplayController(app) {
     const code = encodeReplayCode(replay);
     if (!code) return false;
     await copyToClipboard(code);
+    if (typeof window !== 'undefined' && typeof window.AndroidNative?.shareText === 'function') {
+      await shareNative(isEn() ? 'Future War Replay Code' : '未来战争 录像分享码', code);
+    }
     const msg = isEn() ? `✓ Copied replay code (${code.length} chars)` : `✓ 已复制录像分享码（${code.length} 字符）`;
     if (feedbackEl) feedbackEl.textContent = msg;
     if (app.world) app.world.messages.push({ side: 'player', text: msg, ttl: 150 });
@@ -267,7 +270,22 @@ export function createReplayController(app) {
       const item = list.find(x => x.id === id);
       row.querySelector('[data-act="watch"]').onclick = () => { app.sound?.unlock?.(); startReplay(item); };
       row.querySelector('[data-act="copy"]').onclick = () => copyReplayShareCode(item, replayImportMsg);
-      row.querySelector('[data-act="del"]').onclick = () => { deleteReplayFromLibrary(id); renderReplayDialog(); };
+      const delBtn = row.querySelector('[data-act="del"]');
+      delBtn.onclick = () => {
+        if (document.body?.classList?.contains('is-mobile') && delBtn.dataset.armed !== '1') {
+          delBtn.dataset.armed = '1';
+          delBtn.textContent = en ? 'Sure?' : '确认?';
+          setTimeout(() => {
+            if (delBtn.isConnected && delBtn.dataset.armed === '1') {
+              delete delBtn.dataset.armed;
+              delBtn.textContent = '×';
+            }
+          }, 3000);
+          return;
+        }
+        deleteReplayFromLibrary(id);
+        renderReplayDialog();
+      };
     }
   }
 
@@ -291,12 +309,14 @@ export function createReplayController(app) {
   document.getElementById('exportPosterBtn')?.addEventListener('click', () => {
     if (!app.world) return;
     const replayCode = app.lastFinishedReplay ? encodeReplayCode(app.lastFinishedReplay) : '';
-    exportBattlePosterPng(app.world, { en: isEn(), replayCode });
+    const res = exportBattlePosterPng(app.world, { en: isEn(), replayCode });
     app.sound?.play?.({ type: 'select', heavy: true });
     const btn = document.getElementById('exportPosterBtn');
     if (btn) {
       const prev = btn.textContent;
-      btn.textContent = isEn() ? '✓ PNG EXPORTED' : '✓ 已导出战报 PNG';
+      btn.textContent = res?.shared
+        ? (isEn() ? '✓ SHARE SHEET OPENED' : '✓ 已唤起战报分享')
+        : (isEn() ? '✓ PNG EXPORTED' : '✓ 已导出战报 PNG');
       setTimeout(() => { btn.textContent = isEn() ? dict('en').exportPosterBtn : dict('zh').exportPosterBtn || prev; }, 2200);
     }
   });

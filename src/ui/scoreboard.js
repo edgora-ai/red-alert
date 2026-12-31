@@ -7,6 +7,7 @@ import { AI_PERSONALITIES } from '../sim/ai.js';
 import { formatMutatorIcons, formatMutatorLabels } from '../sim/mutators.js';
 import { portraitSvg } from './drama.js';
 import { escapeHtml } from './html.js';
+import { shareImageNative } from '../platform/runtime.js';
 
 function clock(ticks) {
   const seconds = Math.ceil(ticks / TICK_RATE);
@@ -744,15 +745,19 @@ export function exportBattlePosterPng(world, opts = {}) {
   const dataUrl = typeof canvas.toDataURL === 'function' ? canvas.toDataURL('image/png') : '';
   const safeMap = (world.mapType || world.mapKey || 'match').replace(/[^a-z0-9_-]/gi, '');
   const filename = `future-war-${safeMap}-${payload.rank.grade}.png`;
-  if (dataUrl && typeof document !== 'undefined' && document.createElement) {
-    const a = document.createElement('a');
-    a.href = dataUrl;
-    a.download = filename;
-    document.body?.appendChild?.(a);
-    a.click();
-    a.remove();
+  let shared = false;
+  if (dataUrl) {
+    shared = shareImageNative(filename, dataUrl, payload.title || filename);
+    if (!shared && typeof document !== 'undefined' && document.createElement) {
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = filename;
+      document.body?.appendChild?.(a);
+      a.click();
+      a.remove();
+    }
   }
-  return { dataUrl, filename, payload };
+  return { dataUrl, filename, payload, shared };
 }
 
 // V50 战后「战术操作高光 & 智能复盘教练」（纯函数，全中英双语零中文泄漏）

@@ -191,15 +191,24 @@ export function setKeepScreenOn(on, win = typeof window !== 'undefined' ? window
 export async function shareNative(title, text, win = typeof window !== 'undefined' ? window : null) {
   try {
     if (typeof win?.AndroidNative?.shareText === 'function') {
-      win.AndroidNative.shareText(String(title || ''), String(text || ''));
-      return true;
+      const ok = win.AndroidNative.shareText(String(title || ''), String(text || ''));
+      if (ok !== false) return true;
     }
     if (typeof win?.navigator?.share === 'function') {
       await win.navigator.share({ title: String(title || ''), text: String(text || '') });
       return true;
     }
   } catch { /* ignore */ }
-  return copyToClipboard(text, win?.navigator);
+  return copyToClipboard(text, win?.navigator, win);
+}
+
+export function shareImageNative(filename, dataUrl, title = '', win = typeof window !== 'undefined' ? window : null) {
+  try {
+    if (typeof win?.AndroidNative?.shareImageDataUrl === 'function') {
+      return !!win.AndroidNative.shareImageDataUrl(String(filename || 'poster.png'), String(dataUrl || ''), String(title || ''));
+    }
+  } catch { /* ignore */ }
+  return false;
 }
 
 export function resolveQualityTier({
@@ -261,11 +270,35 @@ export async function toggleFullscreen(doc = typeof document !== 'undefined' ? d
   return isFullscreen(doc);
 }
 
-export async function copyToClipboard(text, nav = typeof navigator !== 'undefined' ? navigator : null) {
+export async function copyToClipboard(
+  text,
+  nav = typeof navigator !== 'undefined' ? navigator : null,
+  win = typeof window !== 'undefined' ? window : null,
+) {
+  const str = String(text ?? '');
+  try {
+    if (typeof win?.AndroidNative?.copyText === 'function') {
+      if (win.AndroidNative.copyText(str)) return true;
+    }
+  } catch { /* ignore */ }
   try {
     if (nav?.clipboard?.writeText) {
-      await nav.clipboard.writeText(String(text));
+      await nav.clipboard.writeText(str);
       return true;
+    }
+  } catch { /* ignore */ }
+  try {
+    const doc = win?.document || (typeof document !== 'undefined' ? document : null);
+    if (doc?.body && typeof doc.createElement === 'function' && typeof doc.execCommand === 'function') {
+      const ta = doc.createElement('textarea');
+      ta.value = str;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
+      doc.body.appendChild(ta);
+      ta.select();
+      const ok = doc.execCommand('copy');
+      ta.remove();
+      if (ok) return true;
     }
   } catch { /* ignore */ }
   return false;

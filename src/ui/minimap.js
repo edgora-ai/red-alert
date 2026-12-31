@@ -58,10 +58,12 @@ export class Minimap {
     this.cam = camera;
     this.game = game;
     const jumpTo = (wx, wy) => {
-      this.cam.x = wx;
-      this.cam.y = wy;
+      this.cam.x = Math.max(0, Math.min(this.world?.w || 96, wx));
+      this.cam.y = Math.max(0, Math.min(this.world?.h || 96, wy));
+      if (this.game?.input) this.game.input._touchInertia = null;
       this.game?.renderer?.cancelCameraFocus?.();
-      if (this.game) this.game.userCam = true; // 小地图跳转 = 用户接管相机
+      this.game?.renderer?.snapCamera?.();
+      if (this.game) this.game.userCam = true;
     };
     this.core = createMinimapCore({
       canvas,
@@ -140,13 +142,16 @@ export class Minimap {
 
   update(renderer) {
     this.frame++;
-    const hasFocusPing = (this.focusPings?.length || 0) > 0;
-    const minCadence = renderer?._minimapHz ? Math.max(1, Math.round(60 / renderer._minimapHz)) : 0;
-    const idleCadence = this.world.rift
-      ? Math.max(3, minCadence)
-      : (renderer?._mobileOptimized ? Math.max(10, minCadence * 2) : 10);
-    const cadence = this.core.dragging ? 1 : hasFocusPing ? Math.max(2, Math.min(4, minCadence || 2)) : idleCadence;
-    if (this.frame !== 1 && this.frame % cadence !== 0) return;
+    if (this.cv?.parentElement?.classList?.contains?.('collapsed') || (this.cv && this.cv.offsetParent === null && typeof document !== 'undefined' && document.body?.contains?.(this.cv))) return;
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const hasPing = (this.focusPings?.length || 0) > 0;
+    if (this.frame !== 1 && !this.core.dragging) {
+      if (renderer?._minimapHz > 0) {
+        const hz = hasPing ? Math.max(renderer._minimapHz, 15) : (this.world.rift ? Math.max(renderer._minimapHz, 12) : renderer._minimapHz);
+        if (this._lastDrawMs && (nowMs - this._lastDrawMs) < (1000 / hz)) return;
+      } else if (this.frame % (hasPing ? 2 : (this.world.rift ? 3 : 10)) !== 0) return;
+    }
+    this._lastDrawMs = nowMs;
     if (this.cv?.classList) {
       this.cv.classList.toggle('aiming', !!(this.game?.superTargeting || this.game?.powerTarget || this.game?.aimCursor));
     }

@@ -8,7 +8,7 @@ import { parseMutatorsParam, formatMutatorIcons, buildSeedShareQuery } from '../
 import { setupLobby, describeSeats } from '../ui/lobby.js';
 import { describeMode } from '../ui/ui.js';
 import { toggleFullscreen } from '../data/platformSettings.js';
-import { copyToClipboard } from '../platform/runtime.js';
+import { copyToClipboard, shareNative } from '../platform/runtime.js';
 import { dict, getLang, isEn } from '../i18n/i18n.js';
 import { loadLobbyPrefs } from './lobbyPrefs.js';
 
@@ -397,6 +397,9 @@ export function createLobbyShell(app) {
       });
       const url = `${location.origin}${location.pathname}${query}`;
       await copyToClipboard(url);
+      if (typeof window !== 'undefined' && typeof window.AndroidNative?.shareText === 'function') {
+        await shareNative(isEn() ? `Future War Seed #${chosenSeed}` : `未来战争 对局种子 #${chosenSeed}`, url);
+      }
       copySeedBtn.textContent = isEn() ? `✓ COPIED (#${chosenSeed})` : `✓ 已复制 (#${chosenSeed})`;
       app.sound?.play?.({ type: 'select' });
       setTimeout(() => { copySeedBtn.textContent = dict().copySeedBtn; }, 2200);

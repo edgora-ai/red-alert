@@ -222,27 +222,51 @@ export function createMinimapCore({
     const p = toWorld(e.clientX, e.clientY);
     onPan?.(p.x, p.y);
   };
+  let activeTouchId = null;
   const onTouchStart = e => {
     if (!e.touches?.length) return;
     e.preventDefault?.();
-    const t = e.touches[0];
+    e.stopPropagation?.();
+    const t = e.changedTouches?.[0] || e.touches[0];
+    activeTouchId = t.identifier ?? null;
     const p = toWorld(t.clientX, t.clientY);
-    if (onLeftAction && onLeftAction(p.x, p.y, { shift: false, alt: false, ctrl: false })) return;
+    if (onLeftAction && onLeftAction(p.x, p.y, { shift: false, alt: false, ctrl: false })) {
+      activeTouchId = null;
+      return;
+    }
     dragging = true;
     onPan?.(p.x, p.y);
   };
   const onTouchMove = e => {
     if (!dragging || !e.touches?.length) return;
     e.preventDefault?.();
-    const t = e.touches[0];
+    e.stopPropagation?.();
+    let t = e.touches[0];
+    if (activeTouchId != null) {
+      for (let i = 0; i < e.touches.length; i++) {
+        if (e.touches[i].identifier === activeTouchId) { t = e.touches[i]; break; }
+      }
+    }
     const p = toWorld(t.clientX, t.clientY);
     onPan?.(p.x, p.y);
+  };
+  const onTouchEnd = e => {
+    e.stopPropagation?.();
+    if (!e.touches?.length) { dragging = false; activeTouchId = null; return; }
+    if (activeTouchId != null) {
+      let stillDown = false;
+      for (let i = 0; i < e.touches.length; i++) {
+        if (e.touches[i].identifier === activeTouchId) { stillDown = true; break; }
+      }
+      if (!stillDown) { dragging = false; activeTouchId = null; }
+    }
   };
   const onLeaveEv = () => {
     onLeave?.();
   };
   const onUp = () => {
     dragging = false;
+    activeTouchId = null;
   };
 
   if (canvas && typeof canvas.addEventListener === 'function') {
@@ -252,8 +276,8 @@ export function createMinimapCore({
     canvas.addEventListener('mouseleave', onLeaveEv);
     canvas.addEventListener('touchstart', onTouchStart, { passive: false });
     canvas.addEventListener('touchmove', onTouchMove, { passive: false });
-    canvas.addEventListener('touchend', onUp);
-    canvas.addEventListener('touchcancel', onUp);
+    canvas.addEventListener('touchend', onTouchEnd);
+    canvas.addEventListener('touchcancel', onTouchEnd);
   }
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('mousemove', onWinMove);
@@ -330,8 +354,8 @@ export function createMinimapCore({
         canvas.removeEventListener('mouseleave', onLeaveEv);
         canvas.removeEventListener('touchstart', onTouchStart);
         canvas.removeEventListener('touchmove', onTouchMove);
-        canvas.removeEventListener('touchend', onUp);
-        canvas.removeEventListener('touchcancel', onUp);
+        canvas.removeEventListener('touchend', onTouchEnd);
+        canvas.removeEventListener('touchcancel', onTouchEnd);
       }
       if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
         window.removeEventListener('mousemove', onWinMove);
