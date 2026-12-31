@@ -103,7 +103,7 @@ export class Renderer {
     // M6 高/中/低三档画质与安卓移动 GPU 自适应
     this.qualityTier = resolveQualityTier();
     this.quality = resolveEffectiveQuality(this.qualityTier);
-    this.lowfx = !this.quality.postfx;
+    this.lowfx = this.quality.id === 'low';
     this.fps = 60;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.quality.postfx && this.quality.msaa > 0, powerPreference: 'high-performance' });
     this.renderer.debug.checkShaderErrors = false;
@@ -154,7 +154,7 @@ export class Renderer {
     this.buildFogPlane();
     this.buildGround();
     this.buildWater();
-    this.buildClouds();
+    if (this.quality.clouds) this.buildClouds();
     this.buildSkyBirds();
     this.livingActors = new LivingWorldRegistry();
     this._livingWinCelebrated = false;
@@ -271,7 +271,7 @@ export class Renderer {
 
   // ---------- 四时段动态 HDR PMREM 环境反射（晨曦玫瑰金/晴昼天青/黄昏熔金/夜战冷月，赋予金属装甲真实天际反射） ----------
   buildEnvironment(tod = 'day') {
-    if (this.lowfx) return null;
+    if (this.quality?.envMap === false) return null;
     this._envCache ??= new Map();
     const key = tod in { dawn: 1, day: 1, dusk: 1, night: 1 } ? tod : 'day';
     if (this._envCache.has(key)) {
@@ -325,8 +325,8 @@ export class Renderer {
         else c.copy(horizon).lerp(ground, Math.min(1, -dir.y * 2.8));
         const sd = Math.max(0, dir.dot(sunDir));
         const rd = Math.max(0, dir.dot(rimDir));
-        c.addScaledVector(sunCol, Math.pow(sd, 22) * 1.15 + Math.pow(sd, 4.5) * 0.22);
-        c.addScaledVector(rimCol, Math.pow(rd, 9) * 0.42);
+        const sW = Math.pow(sd, 22) * 1.15 + Math.pow(sd, 4.5) * 0.22, rW = Math.pow(rd, 9) * 0.42;
+        c.r += sunCol.r * sW + rimCol.r * rW; c.g += sunCol.g * sW + rimCol.g * rW; c.b += sunCol.b * sW + rimCol.b * rW;
         colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
       }
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -345,7 +345,7 @@ export class Renderer {
   }
 
   updateEnvironmentForTod(tod = 'day') {
-    if (this.lowfx || this.quality?.envMap === false) return;
+    if (this.quality?.envMap === false) return;
     if (this._envTod === tod && this.scene.environment) return;
     this.buildEnvironment(tod);
   }
@@ -980,20 +980,20 @@ export class Renderer {
   }
 
   livingContext(soundOverride = null) {
-    const cx = this.viewCam?.x ?? this.cam?.x ?? 48;
-    const cz = this.viewCam?.y ?? this.cam?.y ?? 48;
-    return {
-      world: this.world,
-      particles: this.particles,
-      flock: this.flock,
-      waterRipples: this.waterRipples,
-      sound: soundOverride || this.sound || null,
-      drama: this.drama || null,
-      cam: this.viewCam || this.cam || null,
-      animTime: this.animTime,
-      groundAt: (x, z) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, z)) : 0),
-      isNearCam: (x, z, r = 28) => Math.hypot(x - cx, z - cz) <= r,
-    };
+    let ctx = this._livingCtx;
+    if (!ctx) {
+      ctx = {
+        world: this.world, particles: this.particles, flock: this.flock, waterRipples: this.waterRipples,
+        sound: null, drama: null, cam: null, animTime: 0,
+        groundAt: (x, z) => (this.terrainField ? Math.max(0, this.terrainField.heightAt(x, z)) : 0),
+        isNearCam: (x, z, r = 28) => Math.hypot(x - (this.viewCam?.x ?? this.cam?.x ?? 48), z - (this.viewCam?.y ?? this.cam?.y ?? 48)) <= r,
+      };
+      this._livingCtx = ctx;
+    }
+    ctx.world = this.world; ctx.particles = this.particles; ctx.flock = this.flock; ctx.waterRipples = this.waterRipples;
+    ctx.sound = soundOverride || this.sound || null; ctx.drama = this.drama || null;
+    ctx.cam = this.viewCam || this.cam || null; ctx.animTime = this.animTime;
+    return ctx;
   }
 
   pokeWorldAt(wx, wy, sound = null) {
@@ -1158,7 +1158,7 @@ export class Renderer {
     if (this.sun?.shadow?.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
     if (this.scene) this.scene.environment = null;
     this._envTod = null;
-    if (!this.lowfx && this.quality?.envMap !== false) { try { this.buildEnvironment(this.scenic?.tod || 'day'); } catch (_) {} }
+    if (this.quality?.envMap !== false) { try { this.buildEnvironment(this.scenic?.tod || 'day'); } catch (_) {} }
     if (this.worldFog?.tex) this.worldFog.tex.needsUpdate = true;
     if (this.terrainSplat?.tex) this.terrainSplat.tex.needsUpdate = true;
     if (this.buildZoneTex) this.buildZoneTex.needsUpdate = true;
@@ -1409,7 +1409,7 @@ export class Renderer {
     const q = resolveEffectiveQuality(tier);
     this.qualityTier = q.id;
     this.quality = q;
-    this.lowfx = !q.postfx;
+    this.lowfx = q.id === 'low';
     this.dynLevel = 0;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dprCap));
     this.renderer.shadowMap.enabled = q.shadows;
@@ -1425,6 +1425,7 @@ export class Renderer {
     this.renderer.shadowMap.needsUpdate = true;
     if (q.envMap && !this.scene.environment) this.updateEnvironmentForTod(this.scenic?.tod || 'day');
     if (!q.envMap && this.scene.environment) this.scene.environment = null;
+    if (q.clouds && !this.cloudMesh) this.buildClouds();
     if (this.cloudMesh) this.cloudMesh.visible = q.clouds;
     if (this.particles) { this.particles.budget = q.particleBudget; this.particles.setBudgetFactor(1); }
     this.postfx?.setQuality(q.postfx, q.msaa);

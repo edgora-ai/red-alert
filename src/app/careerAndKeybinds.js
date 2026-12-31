@@ -14,7 +14,7 @@ import {
   exportCommanderProfile, importCommanderProfile,
 } from '../meta/progression.js';
 import { escapeHtml } from '../ui/html.js';
-import { copyToClipboard } from '../platform/runtime.js';
+import { copyToClipboard, shareNative } from '../platform/runtime.js';
 import { portraitSvg } from '../ui/drama.js';
 import { dict, getLang, isEn, refreshHelpManual } from '../i18n/i18n.js';
 import {
@@ -320,6 +320,9 @@ export function createCareerController(app) {
     const msg = document.getElementById('profileBackupMsg');
     if (inp) { inp.value = code; inp.select?.(); }
     await copyToClipboard(code);
+    if (typeof window !== 'undefined' && typeof window.AndroidNative?.shareText === 'function') {
+      await shareNative(isEn() ? 'Future War Commander Backup' : '未来战争 指挥官档案备份', code);
+    }
     if (msg) msg.textContent = isEn() ? `✓ Backup code copied (${code.length} chars) — save it safely!` : `✓ 档案备份码已复制（${code.length} 字符），请妥善保存！`;
     app.sound?.play?.({ type: 'select' });
   });

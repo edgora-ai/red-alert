@@ -34,11 +34,12 @@ export function createSaveController(app) {
     renderSaveSlots();
     if (!silent) {
       const slotTag = slotId === 'quick' ? '' : ` [${slotId.toUpperCase()}]`;
+      const isMob = typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile');
       world.messages.push({
         side: world.localSide,
         text: isEn()
-          ? `💾 Match saved${slotTag} (${snap.meta.clock} · press F9 anytime to quick-save)`
-          : `💾 战局已保存${slotTag}（${snap.meta.label} · ${snap.meta.clock}，按 F9 随时快存）`,
+          ? (isMob ? `💾 Match saved${slotTag} (${snap.meta.clock})` : `💾 Match saved${slotTag} (${snap.meta.clock} · press F9 anytime to quick-save)`)
+          : (isMob ? `💾 战局已保存${slotTag}（${snap.meta.label} · ${snap.meta.clock}）` : `💾 战局已保存${slotTag}（${snap.meta.label} · ${snap.meta.clock}，按 F9 随时快存）`),
         ttl: 160,
       });
       sound?.play?.({ type: 'ready', kind: 'building', silentVoice: true });
@@ -91,7 +92,22 @@ export function createSaveController(app) {
       row.querySelector('[data-act="load"]').onclick = () => {
         if (quickLoadMatch(sid)) document.getElementById('settings')?.classList.add('hidden');
       };
-      row.querySelector('[data-act="del"]').onclick = () => { deleteSnapshotSlot(sid); renderSaveSlots(); };
+      const delBtn = row.querySelector('[data-act="del"]');
+      delBtn.onclick = () => {
+        if (document.body?.classList?.contains('is-mobile') && delBtn.dataset.armed !== '1') {
+          delBtn.dataset.armed = '1';
+          delBtn.textContent = en ? 'Sure?' : '确认?';
+          setTimeout(() => {
+            if (delBtn.isConnected && delBtn.dataset.armed === '1') {
+              delete delBtn.dataset.armed;
+              delBtn.textContent = '×';
+            }
+          }, 3000);
+          return;
+        }
+        deleteSnapshotSlot(sid);
+        renderSaveSlots();
+      };
     }
   }
 

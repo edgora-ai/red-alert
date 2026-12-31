@@ -404,7 +404,7 @@ export function buildUrbanRoadOverlay(world, heightAt, fogUniforms = null) {
 
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = (typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile')) ? 4 : 8;
   const geo = new THREE.PlaneGeometry(world.w, world.h);
   geo.rotateX(-Math.PI / 2);
   const mat = new THREE.MeshBasicMaterial({

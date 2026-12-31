@@ -21,6 +21,8 @@ import {
   resolveEffectiveQuality,
   triggerHaptic,
   setKeepScreenOn,
+  copyToClipboard,
+  shareImageNative,
 } from '../src/platform/runtime.js';
 import {
   applyMobileRenderProfile,
@@ -538,4 +540,73 @@ test('Android: Native Android project files, WebViewAssetLoader, AndroidNative b
   assert.match(kt, /DisplayListener/);
   assert.match(kt, /getDeviceProfile/);
   assert.match(kt, /setKeepScreenOn/);
+  assert.match(kt, /STREAM_MUSIC/);
+  assert.match(kt, /AudioFocusRequest/);
+  assert.match(kt, /fun copyText\(/);
+  assert.match(kt, /fun shareImageDataUrl\(/);
+  assert.match(kt, /FileProvider/);
+  assert.match(manifest, /androidx\.core\.content\.FileProvider/);
+  for (const rel of [
+    'android/app/src/main/res/xml/file_paths.xml',
+    'android/app/src/main/res/values-v28/styles.xml',
+    'android/app/src/main/res/values-v30/styles.xml',
+    'android/app/src/main/res/values-v31/styles.xml',
+    'android/app/src/main/res/values-en/strings.xml',
+  ]) {
+    assert.ok(existsSync(join(ROOT, rel)), `missing Round 4 Android resource: ${rel}`);
+  }
+  const v31 = readFileSync(join(ROOT, 'android/app/src/main/res/values-v31/styles.xml'), 'utf8');
+  assert.match(v31, /windowSplashScreenBackground/);
+});
+
+// 8. Round 4 Regressions: Native Share/Clipboard Bridge, Pause/Deadlock Minimap Aiming, F9 Strip & Medium lowfx Decoupling
+test('Android Round 4: Native clipboard/poster bridge, minimapLeftCommand guards, F9 sanitizer & medium lowfx decoupling', async () => {
+  // Native Android copyText & shareImageDataUrl delegation
+  let copied = '';
+  let sharedPoster = null;
+  const fakeWin = {
+    AndroidNative: {
+      copyText(t) { copied = t; return true; },
+      shareImageDataUrl(name, url, title) { sharedPoster = { name, url, title }; return true; },
+    },
+  };
+  assert.equal(await copyToClipboard('FW1:TESTCODE', null, fakeWin), true);
+  assert.equal(copied, 'FW1:TESTCODE');
+  assert.equal(shareImageNative('poster.png', 'data:image/png;base64,AA==', 'Victory', fakeWin), true);
+  assert.deepEqual(sharedPoster, { name: 'poster.png', url: 'data:image/png;base64,AA==', title: 'Victory' });
+
+  // F9 quick-save hint stripped on mobile
+  const cleanZh = sanitizeMobilePrompt('💾 战局已保存（遭遇战 · 01:20，按 F9 随时快存）', false);
+  assert.ok(!cleanZh.includes('F9'), `expected F9 stripped in ZH, got: ${cleanZh}`);
+  const cleanEn = sanitizeMobilePrompt('💾 Match saved (01:20 · press F9 anytime to quick-save)', true);
+  assert.ok(!cleanEn.includes('F9'), `expected F9 stripped in EN, got: ${cleanEn}`);
+
+  // minimapLeftCommand pause guard + dead-selection attackMove recovery + pingFocus
+  const { game, input } = createInputHarness(0.45);
+  const pings = [];
+  game.minimap = { pingFocus: (x, y, col) => pings.push({ x, y, col }) };
+  game.paused = true;
+  input.attackMove = true;
+  assert.equal(input.minimapLeftCommand(30, 30), false, 'paused game must reject minimap tactical orders');
+
+  game.paused = false;
+  game.selection.clear(); // No live units selected -> attackMove must clear and return false (no pan deadlock!)
+  assert.equal(input.minimapLeftCommand(30, 30), false, 'dead/empty selection must clear attackMove and fall through to pan');
+  assert.equal(input.attackMove, false, 'stale attackMove must be cleared');
+
+  // Active superTargeting fires marker + minimap pingFocus when command succeeds
+  game.superTargeting = true;
+  const origIssue = input.world.issueCommand.bind(input.world);
+  input.world.issueCommand = () => true;
+  assert.equal(input.minimapLeftCommand(42, 44), true);
+  assert.equal(pings.length, 1, 'minimap cast must emit minimap focus ping');
+  assert.equal(game.superTargeting, false, 'successful superstrike clears targeting');
+  input.world.issueCommand = origIssue;
+  input.destroy();
+
+  // Medium quality preset must NOT set lowfx=true in renderer.js (restores PBR envMap, shake & wind on mobile)
+  const renSrc = readFileSync(join(ROOT, 'src/render/renderer.js'), 'utf8');
+  assert.match(renSrc, /this\.lowfx\s*=\s*this\.quality\.id\s*===\s*'low'/);
+  assert.doesNotMatch(renSrc, /this\.lowfx\s*=\s*!this\.quality\.postfx/);
+  assert.doesNotMatch(renSrc, /c\.addScaledVector\(/, 'THREE.Color has no addScaledVector; PMREM buildEnvironment must not silently throw');
 });

@@ -33,6 +33,8 @@ export function sanitizeMobilePrompt(text, en = false) {
   let s = text;
   if (en) {
     s = s
+      .replace(/\s*·\s*press\s+F9[^)]*/gi, '')
+      .replace(/press\s+F9[^)]*/gi, '')
       .replace(/\s*\(B\/N\/C\/K[^)]*\)/gi, '')
       .replace(/\s*\(right-click[^)]*\)/gi, ' (tap Cancel to exit)')
       .replace(/\s*\(PRESS\s*`[^)]*\)/gi, ' · Tap to Resume')
@@ -52,6 +54,8 @@ export function sanitizeMobilePrompt(text, en = false) {
       .replace(/\s{2,}/g, ' ');
   } else {
     s = s
+      .replace(/，按\s*F9\s*随时快存/g, '')
+      .replace(/按\s*F9\s*随时快存/g, '')
       .replace(/（B\/N\/C\/K[^）]*）/g, '')
       .replace(/（右键\/?Esc\s*取消）/g, '（点顶部「取消」退出）')
       .replace(/（右键取消）/g, '（点顶部「取消」退出）')
@@ -206,9 +210,13 @@ export function createMobileShell(app) {
   const drawerScrim = $('mobileDrawerScrim');
   const drawerHead = $('mobileDrawerHead');
   const drawerTitle = $('mobileDrawerTitle');
+  const drawerModeBtn = $('mobileDrawerModeBtn');
   const batchToggleBtn = $('mobileBatchToggle');
   const drawerCloseBtn = $('mobileDrawerClose');
   const quickMenuEl = $('mobileQuickMenu');
+  const mgSlots = groupsBar
+    ? [...groupsBar.querySelectorAll('.mg-slot[data-mgrp]')].map(btn => ({ btn, k: btn.dataset.mgrp, badge: btn.querySelector('i') }))
+    : [];
 
   let drawerOpen = false;
   let minimapCollapsed = false;
@@ -248,6 +256,7 @@ export function createMobileShell(app) {
       e.stopPropagation();
       minimapCollapsed = !minimapCollapsed;
       minimapWrap.classList.toggle('collapsed', minimapCollapsed);
+      document.body?.classList?.toggle('mobile-minimap-collapsed', minimapCollapsed);
       miniToggleBtn.textContent = minimapCollapsed ? '🗺' : '−';
       triggerHaptic('tap');
     });
@@ -276,16 +285,46 @@ export function createMobileShell(app) {
     triggerHaptic('tap');
   });
 
+  // Backdrop-tap-to-close on secondary mobile <dialog> modals
+  if (isTouchUi && typeof document !== 'undefined') {
+    for (const dlgId of ['careerDialog', 'replayDialog', 'lanDialog', 'rosterDialog']) {
+      const dlg = $(dlgId);
+      dlg?.addEventListener('click', e => {
+        if (e.target === dlg) dlg.close?.();
+      });
+    }
+  }
+
   function setDrawerOpen(open) {
     drawerOpen = !!open;
-    if (!drawerOpen) app.ui?.scoreboard?.setOpen?.(false);
+    const isWatch = !!(app.world?.observing || app.world?.replaying);
+    if (!drawerOpen && !isWatch) app.ui?.scoreboard?.setOpen?.(false);
     if (typeof document !== 'undefined' && document.body) {
       document.body.classList.toggle('mobile-drawer-open', drawerOpen);
     }
     if (drawerScrim) drawerScrim.hidden = !drawerOpen;
     if (fabBuildBtn) fabBuildBtn.classList.toggle('open', drawerOpen);
+    if (drawerOpen && !isWatch) {
+      app.ui?.updateBuildGrid?.();
+      app.ui?.updateProdStrip?.();
+    }
     if (!drawerOpen && unitInfoPop) unitInfoPop.hidden = true;
   }
+
+  drawerModeBtn?.addEventListener('click', e => {
+    e.stopPropagation();
+    const sb = app.ui?.scoreboard;
+    if (!sb) return;
+    const nextOpen = !!sb.board?.hidden;
+    sb.setOpen(nextOpen);
+    if (nextOpen) sb.update?.();
+    else {
+      app.ui?.updateBuildGrid?.();
+      app.ui?.updateProdStrip?.();
+    }
+    triggerHaptic('tap');
+    syncUi();
+  });
 
   function setBtnLabel(btn, zh, en) {
     const span = btn?.querySelector?.('.mt-lbl');
@@ -639,7 +678,14 @@ export function createMobileShell(app) {
       }
     });
   }
-  $('mqRosterBtn')?.addEventListener('click', () => { closeSettings(); setDrawerOpen(true); $('scoreBtn')?.click(); triggerHaptic('tap'); });
+  $('mqRosterBtn')?.addEventListener('click', () => {
+    closeSettings();
+    app.ui?.scoreboard?.setOpen?.(true);
+    app.ui?.scoreboard?.update?.();
+    setDrawerOpen(true);
+    triggerHaptic('tap');
+    syncUi();
+  });
   $('mqTechBtn')?.addEventListener('click', () => { closeSettings(); $('techTreeBtn')?.click(); triggerHaptic('tap'); });
   $('mqMacroBtn')?.addEventListener('click', () => { $('autoMacroBtn')?.click(); triggerHaptic('tap'); syncUi(); });
   $('mqSlowBtn')?.addEventListener('click', () => { closeSettings(); $('slowMoBtn')?.click(); triggerHaptic('tap'); syncUi(); });
@@ -1066,10 +1112,9 @@ export function createMobileShell(app) {
   }
 
   function syncThumbGroups(world, input, selection) {
-    if (!groupsBar) return;
+    if (!mgSlots.length) return;
     const groups = input?.groups || {};
-    for (const btn of groupsBar.querySelectorAll('.mg-slot[data-mgrp]')) {
-      const k = btn.dataset.mgrp;
+    for (const { btn, k, badge } of mgSlots) {
       const ids = (groups[k] || []).filter(id => {
         const e = world.entities.get(id);
         return e && !e.dead && e.side === world.localSide;
@@ -1083,8 +1128,10 @@ export function createMobileShell(app) {
       btn.classList.toggle('populated', count > 0);
       btn.classList.toggle('active', allSel);
       btn.classList.toggle('alert', underFire);
-      const badge = btn.querySelector('i');
-      if (badge) badge.textContent = count > 0 ? String(count) : '';
+      if (badge) {
+        const txt = count > 0 ? String(count) : '';
+        if (badge.textContent !== txt) badge.textContent = txt;
+      }
     }
   }
 
@@ -1103,6 +1150,7 @@ export function createMobileShell(app) {
   }
 
   function syncUi() {
+    if (typeof document !== 'undefined' && document.hidden) return;
     const world = app.world;
     const game = app.game;
     const input = app.input;
@@ -1196,13 +1244,39 @@ export function createMobileShell(app) {
       }
     }
 
-    if (drawerTitle) drawerTitle.textContent = en ? '🏗 Build & Train' : '🏗 建造与生产';
-    if (drawerCloseBtn) drawerCloseBtn.textContent = en ? '✕ Hide' : '✕ 收起';
+    // Strip remaining desktop hotkey hints inside Settings / LAN chat on phones
+    const muteLbl = $('muteChk')?.parentElement;
+    if (muteLbl && muteLbl.lastChild?.nodeType === 3) {
+      const wantMute = en ? ' Mute Audio' : ' 静音';
+      if (muteLbl.lastChild.textContent !== wantMute) muteLbl.lastChild.textContent = wantMute;
+    }
+    const lanChatInp = $('lanChatInput');
+    if (lanChatInp && /(Enter|回车)/i.test(lanChatInp.placeholder || '')) {
+      lanChatInp.placeholder = en ? 'Pre-match tactics chat' : '战前战术沟通';
+    }
+
+    const rosterVisible = !!(app.ui?.scoreboard?.board && !app.ui.scoreboard.board.hidden);
+    const isWatching = !!(game?.started && world && !world.winner && (world.observing || world.replaying));
+    if (drawerTitle) {
+      const t = rosterVisible ? (en ? '📊 Battle Status' : '📊 战场战况') : (en ? '🏗 Build & Train' : '🏗 建造与生产');
+      if (drawerTitle.textContent !== t) drawerTitle.textContent = t;
+    }
+    if (drawerModeBtn) {
+      drawerModeBtn.hidden = isWatching;
+      const mt = rosterVisible ? (en ? '🏗 Build' : '🏗 建造') : (en ? '📊 Status' : '📊 战况');
+      if (drawerModeBtn.textContent !== mt) drawerModeBtn.textContent = mt;
+    }
+    if (drawerCloseBtn) {
+      const ct = en ? '✕ Hide' : '✕ 收起';
+      if (drawerCloseBtn.textContent !== ct) drawerCloseBtn.textContent = ct;
+    }
     const setTitle = $('mobileSettingsTitle');
-    if (setTitle) setTitle.textContent = en ? '⚙ Settings' : '⚙ 战术设置';
+    if (setTitle) {
+      const st = en ? '⚙ Settings' : '⚙ 战术设置';
+      if (setTitle.textContent !== st) setTitle.textContent = st;
+    }
 
     // Compact spectator/replay speed pill when watching a match
-    const isWatching = !!(game?.started && world && !world.winner && (world.observing || world.replaying));
     if (specSpeedBtn) {
       specSpeedBtn.hidden = !isWatching;
       if (isWatching) {
@@ -1277,13 +1351,31 @@ export function createMobileShell(app) {
       }
     }
 
-    // Hotspot Alert Jump / Incoming Superweapon EVADE / Harvester SOS Priority Button
-    const myUnits = world.unitsOf(me).filter(u => !u.dead);
-    const harvs = myUnits.filter(u => isHarvester(u));
-    const engs = myUnits.filter(u => isEngineer(u));
+    // Single-pass unit telemetry scan (harvesters, engineers, combat, idle, on-screen)
+    const harvs = [];
+    let engCount = 0;
+    let combatCount = 0;
+    let idleCombatCount = 0;
+    let onScreenCount = 0;
+    for (const u of world.unitsOf(me)) {
+      if (u.dead) continue;
+      if (isHarvester(u)) {
+        harvs.push(u);
+        continue;
+      }
+      if (isEngineer(u)) engCount++;
+      if (u.weapon) {
+        combatCount++;
+        if (!u.order || u.order.type === 'idle') idleCombatCount++;
+        if (input?.onScreen(u)) onScreenCount++;
+      }
+    }
     if (engBtn) {
-      engBtn.hidden = engs.length === 0;
-      if (engs.length) engBtn.textContent = en ? `🔧 Eng ${engs.length}` : `🔧 工兵 ${engs.length}`;
+      engBtn.hidden = engCount === 0;
+      if (engCount) {
+        const et = en ? `🔧 Eng ${engCount}` : `🔧 工兵 ${engCount}`;
+        if (engBtn.textContent !== et) engBtn.textContent = et;
+      }
     }
     if (alertJumpBtn) {
       const hostileStrike = (world.strikes || []).find(s => world.hostile(me, s.side) && (s.t || 0) > 0);
@@ -1327,11 +1419,14 @@ export function createMobileShell(app) {
     }
 
     // Left-thumb 4-button Multi-Select Rail + 3-slot Thumb Control Groups
-    const combatUnits = myUnits.filter(u => u.weapon && !isHarvester(u));
-    const idleCombatCount = combatUnits.filter(u => !u.order || u.order.type === 'idle').length;
-    const onScreenCount = input ? combatUnits.filter(u => input.onScreen(u)).length : 0;
-    if (screenCountEl) screenCountEl.textContent = onScreenCount ? String(onScreenCount) : '';
-    if (armyCountEl) armyCountEl.textContent = combatUnits.length ? String(combatUnits.length) : '';
+    if (screenCountEl) {
+      const sc = onScreenCount ? String(onScreenCount) : '';
+      if (screenCountEl.textContent !== sc) screenCountEl.textContent = sc;
+    }
+    if (armyCountEl) {
+      const ac = combatCount ? String(combatCount) : '';
+      if (armyCountEl.textContent !== ac) armyCountEl.textContent = ac;
+    }
     setBtnLabel(screenBtn, '屏内', 'VIEW');
     setBtnLabel(armyBtn, '全军', 'ARMY');
 

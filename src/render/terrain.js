@@ -36,7 +36,7 @@ function loadScannedTerrainTextures() {
     const load = (url, srgb) => new Promise((resolve) => {
       loader.load(url, (tex) => {
         tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-        tex.anisotropy = 8;
+        tex.anisotropy = (typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile')) ? 4 : 8;
         tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
         bump();
         resolve(tex);

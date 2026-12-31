@@ -201,7 +201,11 @@ run(process.execPath, [join(ROOT, 'scripts', 'build.mjs')], { cwd: ROOT });
 console.log('[android] Step 2/4: Syncing dist/ -> android/app/src/main/assets/www/ ...');
 rmSync(WWW_DIR, { recursive: true, force: true });
 mkdirSync(WWW_DIR, { recursive: true });
-cpSync(DIST, WWW_DIR, { recursive: true });
+const APK_SKIP_FILES = new Set(['sw.js', 'manifest.webmanifest', 'build-info.json']);
+cpSync(DIST, WWW_DIR, {
+  recursive: true,
+  filter: src => !APK_SKIP_FILES.has(src.slice(DIST.length + 1)),
+});
 
 if (syncOnly) {
   console.log(`[android] Sync complete: ${WWW_DIR}`);

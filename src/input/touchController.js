@@ -275,8 +275,9 @@ export function onTouchStart(inp, e) {
   let build = null;
   const me = inp.world.localSide;
   if (!targeting && inp.world.sides[me]?.placing) {
-    // 经典模式全图拖动放建筑；星核模式尊重建造半径（圈外可照常点选/指挥部队）
-    if (!inp.world.rift || inp.placingAt(inp.s2t(px, py))) build = inp.world.sides[me].placing;
+    // 经典模式全图拖动放建筑；星核模式尊重建造半径（同步应用 -48px 手指偏移）
+    const offPos = inp.canvasPos(offsetPlacementFinger(inp, finger));
+    if (!inp.world.rift || inp.placingAt(inp.s2t(offPos.px, offPos.py))) build = inp.world.sides[me].placing;
   }
   const mode = targeting || build ? 'target' : inp.touchMode;
   inp.touchTap = {
@@ -293,7 +294,8 @@ export function onTouchStart(inp, e) {
     if (build) {
       inp.onMove(offsetPlacementFinger(inp, finger));
     } else {
-      // 超武/支援/攻移瞄准态允许单指拖动找目标而不误放技能，仅轻点才释放！
+      // 同步触控瞄准坐标到 mouse，使星核 Blink/Nova 3D 预览光圈即时跟随手指，同时允许单指拖动找目标
+      if (inp.mouse) { inp.mouse.x = px; inp.mouse.y = py; inp.mouse.inside = true; }
       inp.touchPan = { x, y, cx: inp.cam.x, cy: inp.cam.y, lastX: inp.cam.x, lastY: inp.cam.y, lastT: now, vx: 0, vy: 0, moved: false };
     }
     return;
@@ -513,11 +515,22 @@ export function onTouchEnd(inp, e) {
       const stillAiming = !!(inp.game.blinkTarget || inp.game.novaTarget || inp.game.powerTarget || inp.superTarget
         || inp.attackMove || inp.patrolMode || inp.reverseMode || inp.forceFireMode);
       if (stillAiming && (!tap.blink || inp.game.blinkTarget) && (!tap.nova || inp.game.novaTarget)) {
+        const wasBlink = !!inp.game.blinkTarget;
+        const wasNova = !!inp.game.novaTarget;
         const { px, py } = inp.canvasPos(point);
+        if (inp.mouse) { inp.mouse.x = px; inp.mouse.y = py; inp.mouse.inside = true; }
         inp.onDown(point);
         inp.dragStart = null;
-        spawnTouchRipple(px, py, 'attack');
-        triggerHaptic('command');
+        if (inp.mouse) inp.mouse.inside = false;
+        const castBlocked = (wasBlink && inp.game.blinkTarget) || (wasNova && inp.game.novaTarget);
+        if (castBlocked) {
+          triggerHaptic('warning');
+        } else {
+          spawnTouchRipple(px, py, (wasBlink || wasNova) ? 'special' : 'attack');
+          triggerHaptic('command');
+        }
+      } else if (inp.mouse) {
+        inp.mouse.inside = false;
       }
     }
     return;

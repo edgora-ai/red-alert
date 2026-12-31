@@ -3,7 +3,7 @@
 import { LanClient, defaultLanWsUrl } from '../net/lanClient.js';
 import { P2pClient } from '../net/p2pClient.js';
 import { createStorageAdapter } from '../platform/storage.js';
-import { copyToClipboard } from '../platform/runtime.js';
+import { copyToClipboard, shareNative } from '../platform/runtime.js';
 import { PAINTS } from '../sim/roster.js';
 import { isEn } from '../i18n/i18n.js';
 import { escapeHtml as esc } from './html.js';
@@ -355,6 +355,9 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   p2pCopyLinkBtn?.addEventListener('click', async () => {
     if (!lastP2pInviteUrl) return;
     await copyToClipboard(lastP2pInviteUrl);
+    if (typeof window !== 'undefined' && typeof window.AndroidNative?.shareText === 'function') {
+      await shareNative(isEn() ? 'Future War P2P Invite' : '未来战争 P2P 联机邀请', lastP2pInviteUrl);
+    }
     setMsg(isEn() ? '✓ Copied shareable ?p2p= invite URL!' : '✓ 已复制免服务器 ?p2p= 邀请链接，直接发给好友即可打开！');
   });
   p2pJoinBtn?.addEventListener('click', async () => {
@@ -375,6 +378,9 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
     const val = p2pAnswerOut?.value.trim();
     if (!val) return;
     await copyToClipboard(val);
+    if (typeof window !== 'undefined' && typeof window.AndroidNative?.shareText === 'function') {
+      await shareNative(isEn() ? 'Future War P2P Answer' : '未来战争 P2P 应答码', val);
+    }
     setMsg(isEn() ? '✓ Copied FWA1 answer code!' : '✓ 已复制 FWA1 应答码，请粘贴发给房主完成握手！');
   });
   p2pConnectAnswerBtn?.addEventListener('click', async () => {
@@ -410,6 +416,10 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   document.getElementById('lanBtn')?.addEventListener('click', () => {
     inMatch = false;
     setMsg('');
+    // Default mobile/Android players to serverless WebRTC P2P when not in a LAN WS room
+    if (document.body?.classList?.contains('is-mobile') && !client.room && client.state !== 'connected') {
+      switchTab('p2p');
+    }
     renderConn(client.state);
     renderP2pState(p2p.state);
     renderRooms(client.rooms);
@@ -456,6 +466,9 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
     const wsQuery = customWs && customWs !== defaultLanWsUrl() ? `&ws=${encodeURIComponent(customWs)}` : '';
     const invite = `${base.replace(/\/$/, '')}/?lan=${code}${wsQuery}`;
     await copyToClipboard(invite);
+    if (typeof window !== 'undefined' && typeof window.AndroidNative?.shareText === 'function') {
+      await shareNative(isEn() ? `Future War LAN Room ${code}` : `未来战争 局域网房间 ${code}`, invite);
+    }
     setMsg(isEn() ? `✓ Copied invite link: ${invite}` : `✓ 已复制联机邀请链接：${invite}`);
   });
   leaveBtn?.addEventListener('click', () => client.leaveRoom());

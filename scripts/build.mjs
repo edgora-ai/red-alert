@@ -35,7 +35,13 @@ export function buildDist({ root = ROOT, dist = DIST, quiet = false } = {}) {
     if (!existsSync(src)) throw new Error(`缺少必需资源目录: ${dir}`);
     cpSync(src, join(dist, dir), {
       recursive: true,
-      filter: p => !p.endsWith('.DS_Store') && !p.endsWith('kernel.yaml') && !p.endsWith('KERNEL.md') && !p.includes(`${pathSep}tests${pathSep}`) && !p.endsWith(`${pathSep}tests`),
+      filter: p => !p.endsWith('.DS_Store')
+        && !p.endsWith('kernel.yaml')
+        && !p.endsWith('KERNEL.md')
+        && !p.endsWith(`${pathSep}agentProtocol.js`)
+        && !p.endsWith(`${pathSep}CREDITS.md`)
+        && !p.includes(`${pathSep}tests${pathSep}`)
+        && !p.endsWith(`${pathSep}tests`),
     });
   }
 

@@ -125,6 +125,16 @@
 
 #mobileModeBanner[hidden] { display: none !important; }
 
+body.is-mobile.mobile-rift-mode #mobileModeBanner,
+body.is-android.mobile-rift-mode #mobileModeBanner {
+  top: 52px;
+}
+
+body.is-mobile.survival-mode #mobileModeBanner,
+body.is-android.survival-mode #mobileModeBanner {
+  top: 44px;
+}
+
 #mobileModeCancelBtn {
   padding: 3px 9px;
   border-radius: 99px;
@@ -202,20 +212,20 @@
 
 #mobileAlertJumpBtn[hidden] { display: none !important; }
 
-/* 1-Tap Camera Yaw Reset & Zoom Cycle hugging left bezel of top-right radar (100% clear of #survivalHUD on 640px!) */
+/* 1-Tap Camera Yaw Reset & Zoom Cycle cleanly OUTSIDE top-right radar (28x28px hit target, zero canvas overlap!) */
 #mobileCamResetBtn,
 #mobileZoomBtn {
   position: absolute;
-  top: 74px;
-  right: calc(max(6px, var(--sar)) + 88px);
+  top: 72px;
+  right: calc(max(6px, var(--sar)) + 106px);
   z-index: 25;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
-  border: 1px solid rgba(116, 202, 238, 0.52);
+  border: 1px solid rgba(116, 202, 238, 0.56);
   background: rgba(9, 22, 36, 0.92);
   color: #e6f6ff;
-  font-size: 12px;
+  font-size: 13px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -224,24 +234,53 @@
   pointer-events: auto;
 }
 
-#mobileCamResetBtn { top: 44px; border-color: #ffd059; }
+#mobileCamResetBtn { top: 38px; border-color: #ffd059; }
 #mobileCamResetBtn[hidden], #mobileZoomBtn[hidden], #mobileEngBtn[hidden] { display: none !important; }
 
+/* Engineer quick-select chip tucked on right rail below Alert button (never covers Star Rift #deck or #mobileCmdBar!) */
 #mobileEngBtn {
   position: absolute;
-  left: calc(max(6px, var(--sal)) + 60px);
-  bottom: calc(max(8px, var(--sab)) + 4px);
+  top: 140px;
+  right: max(8px, var(--sar));
+  left: auto;
+  bottom: auto;
   z-index: 27;
   padding: 5px 9px;
   border-radius: 99px;
   border: 1px solid rgba(94, 242, 168, 0.58);
-  background: rgba(12, 46, 36, 0.88);
+  background: rgba(12, 46, 36, 0.90);
   color: #d9fff0;
   font-size: 10.5px;
   font-weight: 800;
   cursor: pointer;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
   pointer-events: auto;
+}
+
+/* When top-right Mini Radar collapses, neatly dock satellite buttons beside/below the 🗺 icon */
+body.is-mobile.mobile-minimap-collapsed #mobileZoomBtn,
+body.is-android.mobile-minimap-collapsed #mobileZoomBtn {
+  top: 8px;
+  right: calc(max(6px, var(--sar)) + 42px);
+}
+body.is-mobile.mobile-minimap-collapsed #mobileCamResetBtn,
+body.is-android.mobile-minimap-collapsed #mobileCamResetBtn {
+  top: 8px;
+  right: calc(max(6px, var(--sar)) + 74px);
+}
+body.is-mobile.mobile-minimap-collapsed #mobileAlertJumpBtn,
+body.is-android.mobile-minimap-collapsed #mobileAlertJumpBtn,
+body.is-mobile.mobile-minimap-collapsed #mobileSpecSpeedBtn,
+body.is-android.mobile-minimap-collapsed #mobileSpecSpeedBtn {
+  top: 46px;
+}
+body.is-mobile.mobile-minimap-collapsed #mobileEngBtn,
+body.is-android.mobile-minimap-collapsed #mobileEngBtn {
+  top: 78px;
+}
+body.is-mobile.mobile-minimap-collapsed #arenaHud,
+body.is-android.mobile-minimap-collapsed #arenaHud {
+  top: 48px !important;
 }
 
 /* Always-accessible Floating Commander Powers / Surge / Doctrine Dock (lifts cleanly above #mobileUnitFilters when mixed squad selected!) */
@@ -936,7 +975,17 @@ body.is-android:has(#alertBanner[style*="block"]) #dramaBanner {
 body.is-mobile:has(#tacticalPicker:not([hidden])) #mobileCmdBar,
 body.is-android:has(#tacticalPicker:not([hidden])) #mobileCmdBar,
 body.is-mobile:has(#tacticalPicker:not([hidden])) #mobileUnitFilters,
-body.is-android:has(#tacticalPicker:not([hidden])) #mobileUnitFilters {
+body.is-android:has(#tacticalPicker:not([hidden])) #mobileUnitFilters,
+body.is-mobile:has(#modulePicker:not([hidden])) #mobileCmdBar,
+body.is-android:has(#modulePicker:not([hidden])) #mobileCmdBar,
+body.is-mobile:has(#modulePicker:not([hidden])) #mobileUnitFilters,
+body.is-android:has(#modulePicker:not([hidden])) #mobileUnitFilters,
+body.is-mobile:has(#modulePicker:not([hidden])) #moduleBadges,
+body.is-android:has(#modulePicker:not([hidden])) #moduleBadges,
+body.is-mobile:has(#modulePicker:not([hidden])) #mobileEngBtn,
+body.is-android:has(#modulePicker:not([hidden])) #mobileEngBtn,
+body.is-mobile:has(#mobileCmdBar:not([hidden])) #moduleBadges,
+body.is-android:has(#mobileCmdBar:not([hidden])) #moduleBadges {
   display: none !important;
 }
 
@@ -1011,8 +1060,9 @@ body.is-android.mobile-drawer-open #sidebar {
   gap: 5px;
 }
 
-.mdh-batch {
-  padding: 4px 9px;
+.mdh-batch,
+.mdh-mode {
+  padding: 4px 8px;
   border-radius: 7px;
   border: 1px solid rgba(124, 196, 232, 0.42);
   background: rgba(20, 42, 62, 0.92);
@@ -1020,6 +1070,13 @@ body.is-android.mobile-drawer-open #sidebar {
   font-size: 11px;
   font-weight: 800;
   cursor: pointer;
+}
+
+.mdh-mode[hidden] { display: none !important; }
+
+body.is-mobile #sidebar:has(#battleRoster:not([hidden])) #mobileBatchToggle,
+body.is-android #sidebar:has(#battleRoster:not([hidden])) #mobileBatchToggle {
+  display: none !important;
 }
 
 .mdh-batch.active {
@@ -1148,6 +1205,7 @@ body.is-android #selinfo {
   background: rgba(7, 17, 28, 0.72) !important;
   border: 1px solid rgba(102, 212, 255, 0.34) !important;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  touch-action: none;
 }
 
 #minimapWrap.mobile-minimap-float::before { display: none !important; }
@@ -1157,6 +1215,7 @@ body.is-android #selinfo {
   height: 92px !important;
   border-radius: 7px;
   display: block;
+  touch-action: none;
 }
 
 #minimapWrap.mobile-minimap-float.collapsed #minimap {
@@ -1241,8 +1300,8 @@ body.is-android #onboardCard small {
 
 body.is-mobile.mobile-onboard-bottom #onboardCard,
 body.is-android.mobile-onboard-bottom #onboardCard {
-  top: auto !important;
-  bottom: 56px !important;
+  top: 48px !important;
+  bottom: auto !important;
 }
 
 body.is-mobile.mobile-top-busy #onboardCard,
@@ -1460,14 +1519,45 @@ body.is-android #hangar {
   touch-action: none;
 }
 
-/* Star Rift: keep #deck cleanly centered, hide duplicate #quickBuild, lift #mobileCmdBar above #deck when units selected */
+/* Star Rift: crisp 5-column single-row #deck (zero clip-path cutoff on 640x360), hide duplicate #quickBuild, lift #mobileCmdBar above #deck */
 body.is-mobile.mobile-rift-mode #deck,
 body.is-android.mobile-rift-mode #deck {
   left: 50% !important;
   bottom: max(4px, var(--sab)) !important;
-  max-width: calc(100% - 176px) !important;
-  overflow-x: auto;
-  scrollbar-width: none;
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  width: min(470px, calc(100% - 148px)) !important;
+  max-width: calc(100% - 148px) !important;
+  padding: 3px !important;
+  gap: 3px !important;
+  clip-path: none !important;
+  border-radius: 10px !important;
+  overflow: hidden !important;
+}
+
+body.is-mobile.mobile-rift-mode #deck button,
+body.is-android.mobile-rift-mode #deck button,
+body.is-mobile.mobile-rift-mode #deck [data-action=pilot],
+body.is-android.mobile-rift-mode #deck [data-action=pilot] {
+  min-width: 0 !important;
+  height: 42px !important;
+  padding: 0 3px !important;
+  gap: 3px !important;
+  font-size: 11px !important;
+  justify-content: center;
+}
+
+body.is-mobile.mobile-rift-mode #deck svg,
+body.is-android.mobile-rift-mode #deck svg {
+  width: 16px !important;
+  flex-shrink: 0;
+}
+
+body.is-mobile.mobile-rift-mode #deck button span,
+body.is-android.mobile-rift-mode #deck button span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 body.is-mobile.mobile-rift-mode #quickBuild,
@@ -1477,12 +1567,12 @@ body.is-android.mobile-rift-mode #quickBuild {
 
 body.is-mobile.mobile-rift-mode #mobileCmdBar,
 body.is-android.mobile-rift-mode #mobileCmdBar {
-  bottom: calc(max(6px, var(--sab)) + 54px);
+  bottom: calc(max(6px, var(--sab)) + 52px);
 }
 
 body.is-mobile.mobile-rift-mode #mobileUnitFilters,
 body.is-android.mobile-rift-mode #mobileUnitFilters {
-  bottom: calc(max(6px, var(--sab)) + 100px);
+  bottom: calc(max(6px, var(--sab)) + 106px);
 }
 
 body.is-mobile #riftHUD:has(#modulePicker:not([hidden])),
@@ -1499,15 +1589,43 @@ body.is-android #survivalHUD {
 }
 
 body.is-mobile #tacticalPicker,
-body.is-android #tacticalPicker,
-body.is-mobile #modulePicker,
-body.is-android #modulePicker {
+body.is-android #tacticalPicker {
   bottom: 54px !important;
-  max-width: calc(100% - 154px) !important;
+  max-width: calc(100% - 148px) !important;
   max-height: calc(100% - 62px) !important;
   overflow-x: auto;
   overflow-y: auto;
   z-index: 35 !important;
+}
+
+body.is-mobile #modulePicker,
+body.is-android #modulePicker {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 5px !important;
+  bottom: 56px !important;
+  width: min(470px, calc(100% - 144px)) !important;
+  max-width: calc(100% - 144px) !important;
+  max-height: calc(100% - 76px) !important;
+  padding: 6px !important;
+  overflow-y: auto;
+  z-index: 35 !important;
+}
+
+body.is-mobile #modulePicker .mod-cards,
+body.is-android #modulePicker .mod-cards {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  align-items: stretch !important;
+  gap: 6px !important;
+}
+
+body.is-mobile #modulePicker .mod-card,
+body.is-android #modulePicker .mod-card {
+  min-width: 0 !important;
+  width: auto !important;
+  padding: 6px 6px !important;
 }
 
 /* Replay / Spectator / Agent Arena mobile layouts (zero radar cover, never clip Exit) */
@@ -1603,34 +1721,83 @@ body.is-android .debrief-actions button {
   white-space: nowrap;
 }
 
-body.is-mobile #rosterDialog table thead,
-body.is-android #rosterDialog table thead {
-  display: none;
-}
-
-body.is-mobile #rosterDialog table tbody tr,
-body.is-android #rosterDialog table tbody tr {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px 10px;
-  padding: 8px 10px;
-  margin-bottom: 6px;
-  border-radius: 8px;
-  background: rgba(12, 26, 42, 0.86);
-  border: 1px solid rgba(102, 212, 255, 0.22);
-}
-
-body.is-mobile #rosterDialog table tbody td,
-body.is-android #rosterDialog table tbody td {
-  padding: 2px 0;
-  border: 0;
-  font-size: 11px;
-}
-
+/* Secondary dialogs, Lobby cards & Save Slots 640x360 touch ergonomics */
 body.is-mobile dialog,
 body.is-android dialog {
+  padding: 0 12px 12px !important;
+  clip-path: none !important;
+  border-radius: 12px !important;
   max-height: calc(100dvh - 14px - var(--sat) - var(--sab)) !important;
   max-width: calc(100vw - 16px - var(--sal) - var(--sar)) !important;
   overflow-y: auto !important;
   -webkit-overflow-scrolling: touch;
+}
+
+body.is-mobile dialog .career-head,
+body.is-android dialog .career-head,
+body.is-mobile dialog .roster-head,
+body.is-android dialog .roster-head {
+  background: #091422 !important;
+  padding: 10px 0 8px !important;
+  margin-bottom: 8px !important;
+  border-bottom: 1px solid rgba(102, 212, 255, 0.22);
+}
+
+body.is-mobile #closeCareer,
+body.is-android #closeCareer,
+body.is-mobile #closeReplay,
+body.is-android #closeReplay,
+body.is-mobile #closeLan,
+body.is-android #closeLan,
+body.is-mobile #cancelRoster,
+body.is-android #cancelRoster {
+  min-width: 36px !important;
+  min-height: 36px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+body.is-mobile .ct-ks-grid,
+body.is-android .ct-ks-grid,
+body.is-mobile .career-acts,
+body.is-android .career-acts {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+
+body.is-mobile .p2p-btn-row,
+body.is-android .p2p-btn-row,
+body.is-mobile .lan-conn-bar,
+body.is-android .lan-conn-bar {
+  flex-wrap: wrap !important;
+}
+
+body.is-mobile .save-slot-btns button,
+body.is-android .save-slot-btns button {
+  min-width: 32px !important;
+  height: 30px !important;
+  font-size: 13px !important;
+}
+
+body.is-mobile .diff-row.campaigns,
+body.is-android .diff-row.campaigns {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 5px !important;
+}
+
+body.is-mobile .cd-roster,
+body.is-android .cd-roster {
+  grid-template-columns: 1fr !important;
+}
+
+body.is-mobile #dailyTitle,
+body.is-android #dailyTitle,
+body.is-mobile #dailyMutators,
+body.is-android #dailyMutators {
+  white-space: normal !important;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }

@@ -14,6 +14,7 @@ import { isHarvester, isCommandHub, isEngineer, isVehicleProducer, isRefinery, c
 import * as sel from "./selectionShortcuts.js";
 import { onKey as routeHotkey } from "./hotkeyRouter.js";
 import { createControlGroupManager, computeCameraPanWorldDelta } from "../engine/rtsSelectionInput.js";
+import { triggerHaptic } from '../platform/runtime.js';
 import * as touch from "./touchController.js";
 
 export {
@@ -441,11 +442,11 @@ export class Input {
       if (action === 'nova') {
         if (r.charge[me] >= RIFT.nova.maxCharge) {
           this.setNova(!game.novaTarget);
-          if (game.novaTarget && Math.hypot(u.x - this.cam.x, u.y - this.cam.y) > this.cam.dist * .5) this.riftAction('pilot');
+          if (game.novaTarget && Math.hypot(u.x - this.cam.x, u.y - this.cam.y) > this.cam.dist * .5) { this.cam.x = u.x; this.cam.y = u.y; this.renderer?.cancelCameraFocus?.(); game.userCam = true; }
         } else this.sound.play({ type: 'error' });
       } else if (action === 'blink' && !u.anchor && w.tickCount >= u.blinkReady) {
         this.setBlink(!game.blinkTarget);
-        if (game.blinkTarget && Math.hypot(u.x - this.cam.x, u.y - this.cam.y) > this.cam.dist * .5) this.riftAction('pilot');
+        if (game.blinkTarget && Math.hypot(u.x - this.cam.x, u.y - this.cam.y) > this.cam.dist * .5) { this.cam.x = u.x; this.cam.y = u.y; this.renderer?.cancelCameraFocus?.(); game.userCam = true; }
       } else if (!w.issueCommand(me, { type: action })) {
         this.sound.play({ type: 'error' });
       }
@@ -652,7 +653,7 @@ export class Input {
   // V79 职业 RTS 小地图左键战术命令：支持超武/指挥官支援直打、攻移/巡逻/倒车直下与 Alt+点击团战打标
   minimapLeftCommand(wx, wy, mods = {}) {
     const w = this.world, me = w.localSide;
-    if (w.observing || w.replaying || w.winner) return false;
+    if (this.game.paused || w.observing || w.replaying || w.winner) return false;
     if (mods.alt) {
       const foeNear = [...w.entities.values()].some(e => !e.dead && w.hostile(me, e.side) && Math.hypot(e.x - wx, e.y - wy) < 6);
       w.issueCommand(me, { type: 'ping', kind: foeNear ? 'attack' : 'rally', x: wx, y: wy });
@@ -661,17 +662,27 @@ export class Input {
     }
     if (this.game.superTargeting) {
       this.game.userPlay = true;
-      w.issueCommand(me, { type: 'superstrike', x: wx, y: wy });
-      this._clearSuperTarget();
-      this.updateCursorState();
+      const ok = w.issueCommand(me, { type: 'superstrike', x: wx, y: wy });
+      if (ok !== false) {
+        this.game.markers.push({ x: wx, y: wy, type: 'attack', ttl: 40, max: 40 });
+        this.game.minimap?.pingFocus?.(wx, wy, '#ff6852');
+        triggerHaptic('heavy');
+        this._clearSuperTarget();
+        this.updateCursorState();
+      } else triggerHaptic('warning');
       return true;
     }
     if (this.game.powerTarget) {
       const pid = this.game.powerTarget;
       this.game.userPlay = true;
-      w.issueCommand(me, { type: 'power', power: pid, x: wx, y: wy });
-      this.setPowerTarget(null);
-      this.updateCursorState();
+      const ok = w.issueCommand(me, { type: 'power', power: pid, x: wx, y: wy });
+      if (ok !== false) {
+        this.game.markers.push({ x: wx, y: wy, type: 'attack', ttl: 36, max: 36 });
+        this.game.minimap?.pingFocus?.(wx, wy, '#66f2ff');
+        triggerHaptic('command');
+        this.setPowerTarget(null);
+        this.updateCursorState();
+      } else triggerHaptic('warning');
       return true;
     }
     if (this.reverseMode) {
@@ -680,9 +691,12 @@ export class Input {
         this.game.userPlay = true;
         w.issueCommand(me, { type: 'reverse', ids: uIds, x: wx, y: wy, queued: !!mods.shift });
         this.game.markers.push({ x: wx, y: wy, type: 'move', ttl: 30, max: 30 });
+        this.game.minimap?.pingFocus?.(wx, wy, '#66f2ff');
+        triggerHaptic('command');
         if (!mods.shift) { this.reverseMode = false; this.updateCursorState(); }
         return true;
       }
+      this.reverseMode = false; this.updateCursorState();
     }
     if (this.forceFireMode) {
       const uIds = this.selectedUnits().filter(u => u.weapon && !WEAPONS[u.weapon]?.airOnly).map(u => u.id);
@@ -690,14 +704,19 @@ export class Input {
         this.game.userPlay = true;
         w.issueCommand(me, { type: 'forceFire', ids: uIds, x: wx, y: wy, queued: !!mods.shift });
         this.game.markers.push({ x: wx, y: wy, type: 'attack', ttl: 30, max: 30 });
+        this.game.minimap?.pingFocus?.(wx, wy, '#ff7d52');
+        triggerHaptic('command');
         if (!mods.shift) { this.forceFireMode = false; this.updateCursorState(); }
         return true;
       }
+      this.forceFireMode = false; this.updateCursorState();
     }
     if (this.attackMove || this.patrolMode) {
       this.game.userPlay = true;
-      this.rightCommand(wx, wy, !!mods.shift, !!mods.ctrl);
-      return true;
+      const ok = this.rightCommand(wx, wy, !!mods.shift, !!mods.ctrl);
+      if (ok !== false) { this.game.minimap?.pingFocus?.(wx, wy, '#ff7d52'); triggerHaptic('command'); return true; }
+      this.attackMove = this.patrolMode = false; this.updateCursorState();
+      return false;
     }
     return false;
   }
