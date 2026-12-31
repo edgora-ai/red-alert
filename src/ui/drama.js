@@ -354,8 +354,18 @@ export class DramaHUD {
     const en = isEn();
     if (this.portraitEl) this.portraitEl.innerHTML = PORTRAITS[speaker] || (speaker === 'hero' ? PORTRAITS.hero_ally : PORTRAITS.eva);
     if (this.callsignEl) this.callsignEl.textContent = en ? (callsignEn || locText(callsign)) : callsign;
-    if (this.titleEl) this.titleEl.textContent = en ? (titleEn || locText(title)) : title;
-    if (this.textEl) this.textEl.textContent = en ? (textEn || locText(text)) : text;
+    const cleanMob = s => {
+      if (!s || typeof document === 'undefined' || !document.body?.classList?.contains('is-mobile')) return s;
+      return String(s)
+        .replace(/\s*\[W\]\s*/g, ' ')
+        .replace(/点击/g, '轻点')
+        .replace(/\bClick\b/g, 'Tap')
+        .replace(/\bclick\b/g, 'tap')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+    };
+    if (this.titleEl) this.titleEl.textContent = cleanMob(en ? (titleEn || locText(title)) : title);
+    if (this.textEl) this.textEl.textContent = cleanMob(en ? (textEn || locText(text)) : text);
     if (this.focusTagEl) {
       this.focusTagEl.hidden = !this._evaFocus;
       this.focusTagEl.textContent = en ? '📍 FOCUS' : '📍 定位';
@@ -375,8 +385,18 @@ export class DramaHUD {
     }
     this._lastBanner = { level, title, sub, pri, titleEn: enPair?.titleEn || null, subEn: enPair?.subEn || null };
     const en = isEn();
-    if (this.bannerTitleEl) this.bannerTitleEl.textContent = en ? (this._lastBanner.titleEn || locText(title)) : title;
-    if (this.bannerSubEl) this.bannerSubEl.textContent = en ? (this._lastBanner.subEn || locText(sub)) : sub;
+    const cleanMob = s => {
+      if (!s || typeof document === 'undefined' || !document.body?.classList?.contains('is-mobile')) return s;
+      return String(s)
+        .replace(/\s*\[W\]\s*/g, ' ')
+        .replace(/点击/g, '轻点')
+        .replace(/\bClick\b/g, 'Tap')
+        .replace(/\bclick\b/g, 'tap')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+    };
+    if (this.bannerTitleEl) this.bannerTitleEl.textContent = cleanMob(en ? (this._lastBanner.titleEn || locText(title)) : title);
+    if (this.bannerSubEl) this.bannerSubEl.textContent = cleanMob(en ? (this._lastBanner.subEn || locText(sub)) : sub);
     this.bannerEl.className = `lvl-${level} show`;
     this.bannerEl.hidden = false;
     this.bannerTtl = duration;

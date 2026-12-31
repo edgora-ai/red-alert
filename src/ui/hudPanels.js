@@ -26,7 +26,8 @@ import {
 import { defOfItem } from './hudTooltips.js';
 import { createHudPanelRegistry } from '../engine/hudController.js';
 
-export { updateBuildGrid, updateGroupBar, updateDock } from './hudDockPanels.js';
+import { updateDoctrineProtocol, updateTacticalPicker } from './hudDockPanels.js';
+export { updateBuildGrid, updateGroupBar, updateDock, updateDoctrineProtocol, updateTacticalPicker } from './hudDockPanels.js';
 export {
   updateCounterAdvisor,
   updateSlowMoHud,
@@ -81,6 +82,8 @@ export function createUiHudPanels() {
         if (!w.observing && !w.replaying) {
           if (mob) {
             ui.updateBossBar();
+            updateDoctrineProtocol(ui);
+            updateTacticalPicker(ui);
             return;
           }
           ui.updateSelInfo();
@@ -94,6 +97,8 @@ export function createUiHudPanels() {
           ui.updateAimBanner();
         } else {
           if (mob) {
+            if (ui.el.tacticalPicker) ui.el.tacticalPicker.hidden = true;
+            if (ui.el.doctrineWrap) ui.el.doctrineWrap.hidden = true;
             if (ui.el.bossBar) ui.el.bossBar.hidden = true;
             if (ui.el.slowMoBanner) ui.el.slowMoBanner.hidden = true;
             return;
@@ -136,7 +141,7 @@ export function createUiHudPanels() {
             const el = doc?.getElementById?.(id);
             return el && !el.hidden && !el.classList?.contains?.('hidden') ? 1 : 0;
           };
-          const sig = `${vis('casterBar')}${vis('eventPill')}${vis('survivalHUD')}${vis('bossBar')}${vis('dramaBanner')}${vis('alertBanner')}${vis('swTimers')}${vis('evaComms')}${vis('arenaHud')}${window?.innerWidth || 0}x${window?.innerHeight || 0}`;
+          const sig = `${vis('casterBar')}${vis('eventPill')}${vis('survivalHUD')}${vis('bossBar')}${vis('dramaBanner')}${vis('alertBanner')}${vis('campaignObj')}${vis('campaignBonus')}${vis('swTimers')}${vis('evaComms')}${vis('arenaHud')}${window?.innerWidth || 0}x${window?.innerHeight || 0}`;
           if (sig === ui._mobLayoutSig && ((ui._mobLayoutSeq = (ui._mobLayoutSeq || 0) + 1) % 8 !== 0)) return;
           ui._mobLayoutSig = sig;
         }

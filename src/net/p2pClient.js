@@ -76,7 +76,8 @@ export function decodeP2pSignal(rawInput, { allowedPrefixes = [DEFAULT_OFFER_PRE
 }
 
 export function buildP2pInviteUrl(offerToken, baseHref = (typeof location !== 'undefined' ? `${location.origin}${location.pathname}` : 'https://rts.local/')) {
-  const cleanBase = String(baseHref).split('?')[0].split('#')[0];
+  const rawBase = String(baseHref).includes('appassets.androidplatform.net') ? 'futurewar://play' : String(baseHref);
+  const cleanBase = rawBase.split('?')[0].split('#')[0];
   return `${cleanBase}?p2p=${encodeURIComponent(offerToken)}`;
 }
 

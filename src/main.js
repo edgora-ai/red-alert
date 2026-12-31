@@ -747,7 +747,7 @@ if (typeof window !== 'undefined' && !isHeadless) {
     const wasLocked = !s.ctx || s.ctx.state !== 'running';
     if (wasLocked) {
       s.unlock?.();
-      if (s.ctx?.state === 'suspended') {
+      if (s.ctx && s.ctx.state !== 'running' && s.ctx.state !== 'closed') {
         s._suspendTarget = false;
         s.ctx.resume?.().then(() => app.arena?.syncAudioUi?.()).catch(() => {});
       }
@@ -769,7 +769,7 @@ function boot() {
   const stepper = createFixedStepAccumulator({ tickRate: TICK_RATE, maxSubSteps: 12, maxFrameDt: 0.25 });
   app.stepper = stepper;
   let lastFrame = last;
-  let autoPaused = false;
+  let autoPaused = false, androidBg = false, audioFocusLost = false;
   const vigEl = document.getElementById('vignette');
   const alarmEl = document.getElementById('alarmGlow');
   const powerGlowEl = document.getElementById('lowPowerGlow');
@@ -852,7 +852,7 @@ function boot() {
 
       if (world) {
         if (sound) {
-          sound.setSuspended(game.paused || document.visibilityState === 'hidden');
+          sound.setSuspended(game.paused || document.visibilityState === 'hidden' || androidBg || audioFocusLost);
           if (world.winner) sound.musicPaused = true;
         }
         drama?.consumeEvents(world.events, world);
@@ -975,22 +975,19 @@ function boot() {
   }, 80);
 
   const onBgState = hidden => {
+    androidBg = !!hidden;
     if (hidden) {
       app.sound?.setSuspended?.(true);
       if (!app.lockstep && !app.arena?.active && game.started && !game.paused) { game.hitStop = 0; game.paused = true; game._bgAutoPaused = autoPaused = true; }
     } else {
-      if (autoPaused && !app.renderer?.contextLost) { game.paused = false; game._bgAutoPaused = autoPaused = false; }
-      if (!game.paused) app.sound?.setSuspended?.(false);
+      if ((autoPaused || game._bgAutoPaused) && !app.renderer?.contextLost) { game.paused = false; game._bgAutoPaused = autoPaused = false; }
+      if (!game.paused && !audioFocusLost) app.sound?.setSuspended?.(false);
     }
   };
   document.addEventListener('visibilitychange', () => onBgState(document.visibilityState === 'hidden'));
   window.addEventListener('pagehide', () => onBgState(true));
   window.__onAndroidLifecycle = st => onBgState(st === 'pause');
+  window.__onAndroidAudioFocus = st => { audioFocusLost = st === 'loss'; app.sound?.setExternalDuck?.(st === 'duck'); app.sound?.setSuspended?.(audioFocusLost || androidBg || game.paused || document.visibilityState === 'hidden'); };
 }
 
-if (!game.started) {
-  syncDebugHandle({
-    world: app.world, game, camera, renderer: app.renderer, input: app.input,
-    sound: app.sound, ui: app.ui, ai: null, commanders: [], match: app.match, lanLobby: app.lanLobby,
-  });
-}
+if (!game.started) syncDebugHandle({ world: app.world, game, camera, renderer: app.renderer, input: app.input, sound: app.sound, ui: app.ui, ai: null, commanders: [], match: app.match, lanLobby: app.lanLobby });

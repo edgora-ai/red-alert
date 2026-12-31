@@ -91,7 +91,12 @@ export function createTechTreeController(app) {
         const st = btn.dataset.state;
         if (!w || w.observing || w.replaying || w.winner) return;
         const sideNow = w.localSide || 'player';
-        if (w.sides?.[sideNow]?.faction !== techTreeViewFaction) return;
+        if (w.sides?.[sideNow]?.faction !== techTreeViewFaction) {
+          if (app.mobileShell?.isTouchUi && item && typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('fw:mobile-item-info', { detail: { item, readOnly: true } }));
+          }
+          return;
+        }
         if (st === 'locked') {
           close();
           if (app.mobileShell?.isTouchUi) app.mobileShell.setDrawerOpen?.(true);

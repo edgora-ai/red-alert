@@ -147,18 +147,28 @@ function handleSmartTouchTap(inp, px, py, { selectOnly = false } = {}) {
   const selUnits = inp.selectedUnits();
   const selBlds = inp.selectedBuildings();
   const hasSel = selUnits.length > 0 || selBlds.length > 0;
-  const picked = typeof inp.pickAtScreen === 'function'
-    ? inp.pickAtScreen(px, py, { minPx: 28, preferHostile: hasSel && !selectOnly && !inp.touchAddMode })
-    : inp.pickAt(t.x, t.y, 1.85);
   const now = performance.now();
+  const inDblTapWindow = !!(inp.lastClick && (now - inp.lastClick.t) < 420 && Math.hypot(px - (inp.lastClick.px ?? -999), py - (inp.lastClick.py ?? -999)) <= 36);
+  const picked = typeof inp.pickAtScreen === 'function'
+    ? inp.pickAtScreen(px, py, { minPx: 28, preferHostile: hasSel && !selectOnly && !inp.touchAddMode && !inDblTapWindow })
+    : inp.pickAt(t.x, t.y, 1.85);
 
   if (picked && !w.allied(me, picked.side)) {
     inp.lastClick = null;
+    if (!hasSel) {
+      // 无选中部队时轻点中立地标（油井/医院/堡垒/油库）或可见敌军 -> 弹出紧凑情报卡（3.5s 自动收起）
+      if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('fw:mobile-inspect', { detail: { entityId: picked.id } }));
+      }
+      spawnTouchRipple(px, py, 'select');
+      triggerHaptic('tap');
+      return;
+    }
     if (hasSel && !selectOnly) {
-      // 中立建筑（非易爆油罐）：仅工程兵占领或步兵进驻堡垒时触发特技反馈，否则当空地移动避免假红圈空点
+      // 中立建筑（非易爆油罐）：仅工程兵占领（排除平民地堡）或步兵进驻堡垒时触发特技反馈，否则当空地移动避免假绿圈
       const isNeutralNonTrap = picked.side === 'neutral' && !BUILDINGS[picked.type]?.explosiveTrap;
       if (isNeutralNonTrap) {
-        const canCap = selUnits.some(u => UNITS[u.type]?.capture) && picked.kind === 'building';
+        const canCap = selUnits.some(u => UNITS[u.type]?.capture) && picked.kind === 'building' && !(BUILDINGS[picked.type]?.garrisonCap > 0);
         const canGar = (BUILDINGS[picked.type]?.garrisonCap || 0) > 0 && selUnits.some(u => canUnitGarrison(u, picked));
         if (canCap || canGar) {
           inp.rightCommand(picked.x, picked.y, false, false, picked);
@@ -178,7 +188,7 @@ function handleSmartTouchTap(inp, px, py, { selectOnly = false } = {}) {
     }
     return;
   }
-  if (picked && picked.side === me) {
+  if (picked && w.allied(me, picked.side)) {
     if (!selectOnly && !inp.touchAddMode && hasFriendlyInteract(selUnits, picked)) {
       inp.lastClick = null;
       const ok = inp.rightCommand(picked.x, picked.y, false, false, picked);
@@ -188,10 +198,29 @@ function handleSmartTouchTap(inp, px, py, { selectOnly = false } = {}) {
         return;
       }
     }
+    if (picked.side !== me) {
+      // 2v2 友方盟友单位/建筑（非互动目标）：弹出只读情报卡或下达跟随移动
+      if (hasSel && !selectOnly) {
+        const ok = inp.rightCommand(picked.x, picked.y, false, false, picked);
+        if (ok !== false) { spawnTouchRipple(px, py, 'move'); triggerHaptic('tap'); }
+      } else if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('fw:mobile-inspect', { detail: { entityId: picked.id } }));
+        spawnTouchRipple(px, py, 'select');
+        triggerHaptic('tap');
+      }
+      return;
+    }
+    const isSameTypeDbl = !!(inp.lastClick && now - inp.lastClick.t < 420 && inp.lastClick.type === picked.type && inp.lastClick.kind === picked.kind);
     let added = true;
     if (inp.touchAddMode) {
-      if (inp.game.selection.has(picked.id)) { inp.game.selection.delete(picked.id); added = false; }
-      else inp.game.selection.add(picked.id);
+      if (isSameTypeDbl) {
+        inp.game.selection.add(picked.id);
+      } else if (inp.game.selection.has(picked.id)) {
+        inp.game.selection.delete(picked.id);
+        added = false;
+      } else {
+        inp.game.selection.add(picked.id);
+      }
     } else {
       inp.game.selection.clear();
       inp.game.selection.add(picked.id);
@@ -206,7 +235,7 @@ function handleSmartTouchTap(inp, px, py, { selectOnly = false } = {}) {
       unitClass: picked.kind === 'unit' ? classifyUnitVoice(picked.type, w.unitDef(picked)) : null,
     });
     inp.renderer?.livingActors?.onEntitySelected?.(picked, inp.renderer.livingContext?.(inp.sound));
-    if (added && inp.lastClick && now - inp.lastClick.t < 420 && inp.lastClick.type === picked.type && inp.lastClick.kind === picked.kind) {
+    if (added && isSameTypeDbl) {
       const list = picked.kind === 'unit' ? w.unitsOf(me) : w.buildingsOf(me);
       for (const x of list) {
         if (x.type === picked.type && inp.onScreen(x)) inp.game.selection.add(x.id);
@@ -420,7 +449,7 @@ export function onTouchMove(inp, e) {
   }
   const tap = inp.touchTap;
   if (!tap || tap.longFired) return;
-  const dist = Math.abs(finger.clientX - tap.x) + Math.abs(finger.clientY - tap.y);
+  const dist = Math.hypot(finger.clientX - tap.x, finger.clientY - tap.y);
   if (tap.mode === 'target') {
     clearTimeout(inp.holdBoxTimer);
     clearTimeout(inp.longTimer);
@@ -432,7 +461,7 @@ export function onTouchMove(inp, e) {
     }
     return;
   }
-  if (dist > 10) {
+  if (dist > 12) {
     tap.moved = true;
     clearTimeout(inp.holdBoxTimer);
     clearTimeout(inp.longTimer);

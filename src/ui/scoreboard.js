@@ -796,9 +796,12 @@ export function buildTacticalDebrief(world, side = world?.humanSide || world?.lo
               : '漂亮的胜利！下局试试按 [`] 开启 0.25× 战术子弹时间配合绕后 1.45× 暴击冲刺 S 级传奇评价！');
     }
   } else if (enemyAir) {
-    coachTip = en
-      ? 'Coach Tip: Enemy air power pressured your line — deploy AA Hunters ($700) or SAM sites early when the topbar Advisor flashes.'
-      : '复盘建议：敌方空军造成重创——留意顶栏克制顾问提示，尽早补防空猎手或防空导弹阵地拦截。';
+    const isMob = typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile');
+    coachTip = isMob
+      ? (en ? 'Coach Tip: Enemy air power pressured your line — build AA Hunters ($700) or SAM sites early to shut down gunships and Kirovs.'
+            : '复盘建议：敌方空军造成重创——尽早补防空猎手或防空导弹阵地拦截武装直升机与基洛夫飞艇。')
+      : (en ? 'Coach Tip: Enemy air power pressured your line — deploy AA Hunters ($700) or SAM sites early when the topbar Advisor flashes.'
+            : '复盘建议：敌方空军造成重创——留意顶栏克制顾问提示，尽早补防空猎手或防空导弹阵地拦截。');
   } else if ((st.mined || 0) < 3500) {
     coachTip = en
       ? 'Coach Tip: Economy fell behind — maintain 2 Harvesters and send an Engineer to capture neutral Oil Derricks early.'
@@ -837,6 +840,7 @@ export function buildDebriefInsights(world, focusSide = world?.humanSide || worl
     }
   }
 
+  const isMob = typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile');
   const insights = [];
 
   // 1. 战损转化效率洞察
@@ -856,9 +860,11 @@ export function buildDebriefInsights(world, focusSide = world?.humanSide || worl
       icon: '📉',
       tone: 'warn',
       title: en ? `Trade Deficit (${tradePct}%)` : `战损偏高（${tradePct}%）`,
-      detail: en
-        ? 'Use [Alt+J] Wounded Triage & [Alt+R] Reverse-Retreat Repair to save costly armor before losses snowball.'
-        : '善用 [Alt+J] 全局伤兵筛选与 [Alt+R] 倒车撤修，避免高价重甲白白损耗滚雪球。',
+      detail: isMob
+        ? (en ? 'Tap bottom Heal to pull wounded armor back to Repair Depots before losses snowball.'
+              : '善用底部「撤修」将残血重甲及时拉回修理厂，避免高价单位白白损耗滚雪球。')
+        : (en ? 'Use [Alt+J] Wounded Triage & [Alt+R] Reverse-Retreat Repair to save costly armor before losses snowball.'
+              : '善用 [Alt+J] 全局伤兵筛选与 [Alt+R] 倒车撤修，避免高价重甲白白损耗滚雪球。'),
     });
   }
 
@@ -881,9 +887,11 @@ export function buildDebriefInsights(world, focusSide = world?.humanSide || worl
       icon: '⛏',
       tone: 'warn',
       title: en ? 'Economy Under Pressure' : '矿产经济承压',
-      detail: en
-        ? 'Respond to Harvester SOS with [Shift+Alt+I] & dispatch [Alt+V] Engineers to capture neutral Oil Derricks.'
-        : '矿车遇袭立刻按 [Shift+Alt+I] 急援，并派 [Alt+V] 工程师抢占中立油井建立被动收入。',
+      detail: isMob
+        ? (en ? 'Tap the top-right Harvester SOS alert to escort miners, and tap Eng on the right rail to capture neutral Oil Derricks.'
+              : '矿车遇袭立刻轻点右上「矿车遇袭」急援，并用右侧「工兵」按钮派工程师抢占中立油井建立被动收入。')
+        : (en ? 'Respond to Harvester SOS with [Shift+Alt+I] & dispatch [Alt+V] Engineers to capture neutral Oil Derricks.'
+              : '矿车遇袭立刻按 [Shift+Alt+I] 急援，并派 [Alt+V] 工程师抢占中立油井建立被动收入。'),
     });
   }
 
@@ -918,9 +926,11 @@ export function buildDebriefInsights(world, focusSide = world?.humanSide || worl
         icon: '🎯',
         tone: 'warn',
         title: en ? 'Siege & Air Tempo Drill' : '空炮协同破局演练',
-        detail: en
-          ? 'Combine [Shift+Alt+E] Idle Air sorties with [Shift+Alt+S] Siege Artillery + [D] to crack fortified lines.'
-          : '结合 [Shift+Alt+E] 空闲空军突袭与 [Shift+Alt+S] 远程火炮 + [D] 架设，无伤瓦解敌军重防。',
+        detail: isMob
+          ? (en ? 'Pair Gunship flank raids with Siege Artillery (tap Deploy) to dismantle fortified enemy defenses cleanly.'
+                : '结合空军绕后突袭与远程火炮点底部「架设」，从射程外无伤瓦解敌军重防。')
+          : (en ? 'Combine [Shift+Alt+E] Idle Air sorties with [Shift+Alt+S] Siege Artillery + [D] to crack fortified lines.'
+                : '结合 [Shift+Alt+E] 空闲空军突袭与 [Shift+Alt+S] 远程火炮 + [D] 架设，无伤瓦解敌军重防。'),
       });
     } else {
       insights.push({
@@ -928,9 +938,11 @@ export function buildDebriefInsights(world, focusSide = world?.humanSide || worl
         icon: '⚡',
         tone: 'cyan',
         title: en ? 'Next-Match Command Edge' : '进阶多线指挥提速',
-        detail: en
-          ? 'Chain [Shift+Alt+S] Artillery + [D], [Shift+Alt+E] Idle Air & [`] 0.25× Slow-Mo to push higher S-Ranks.'
-          : '串联 [Shift+Alt+S] 火炮架设、[Shift+Alt+E] 空闲空军与 [`] 0.25× 战术缓速，冲击更高 S 级战功。',
+        detail: isMob
+          ? (en ? 'Combine thumb groups 1/2/3, Siege Deploy & 0.25× Tactical Slow-Mo to push even higher S-Rank scores.'
+                : '串联左侧 1/2/3 拇指编队、火炮架设与 0.25× 战术缓速，冲击更高 S 级战功。')
+          : (en ? 'Chain [Shift+Alt+S] Artillery + [D], [Shift+Alt+E] Idle Air & [`] 0.25× Slow-Mo to push higher S-Ranks.'
+                : '串联 [Shift+Alt+S] 火炮架设、[Shift+Alt+E] 空闲空军与 [`] 0.25× 战术缓速，冲击更高 S 级战功。'),
       });
     }
   }
@@ -938,10 +950,7 @@ export function buildDebriefInsights(world, focusSide = world?.humanSide || worl
 }
 
 export function buildDebriefInsightsHtml(world, focusSide, rivalSide, en = isEn()) {
-  const isMob = typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile');
-  const list = buildDebriefInsights(world, focusSide, rivalSide, en).map(item => (
-    isMob ? { ...item, detail: item.detail.replace(/\[[^\]]+\]\s*/g, '') } : item
-  ));
+  const list = buildDebriefInsights(world, focusSide, rivalSide, en);
   if (!list.length) return '';
   return `<div class="dt-insights">${list.map(item => `<div class="dt-insight tone-${item.tone}"><div class="dti-head"><span>${item.icon}</span><strong>${escapeHtml(item.title)}</strong></div><p>${escapeHtml(item.detail)}</p></div>`).join('')}</div>`;
 }
@@ -1057,8 +1066,9 @@ export function resultTable(world, metric = 'army', { analyticsOpen = false } = 
       ${dos.memorial.length ? `<div class="de-memorial"><span>🕯 ${en ? 'CAMPAIGN MEMORIAL' : '跨幕英灵碑'}</span>${dos.memorial.map(m => `<em>${escapeHtml(m.callsign)} · ${m.kills}K (${escapeHtml(m.missionName)})</em>`).join('')}</div>` : ''}
     </div>`;
   }
+  const isMobDebrief = typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile');
   const analyticsSummary = en
-    ? '📊 Detailed Match Graphs, Build Order & Full Seat Telemetry (Click to Expand)'
+    ? `📊 Detailed Match Graphs, Build Order & Full Seat Telemetry (${isMobDebrief ? 'Tap' : 'Click'} to Expand)`
     : '📊 展开详细战局曲线、建造节奏对比与全席位数据报表';
   const analyticsHtml = `<details class="debrief-analytics"${analyticsOpen ? ' open' : ''}><summary>${analyticsSummary}</summary><div class="debrief-analytics-body">${chartHtml}${buildOrderHtml}${effHtml}${bars}<table><caption>${reason} · ${clock(world.tickCount)}</caption><thead><tr><th>${en ? 'Seat' : '席位'}</th><th>${en ? 'Team' : '队伍'}</th>${world.rift ? `<th>${en ? 'Pts' : '队分'}</th>` : ''}
     <th>${en ? 'K / L' : '击毁 / 损失'}</th><th>${en ? 'Value' : '击毁价值'}</th><th>${en ? 'Mined' : '采矿'}</th><th>${en ? 'Built' : '建造'}</th><th>${en ? 'SW' : '超武'}</th><th>${en ? 'Spent' : '军费'}</th><th>${en ? 'Bank' : '余额'}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></details>`;

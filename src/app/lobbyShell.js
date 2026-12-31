@@ -395,7 +395,8 @@ export function createLobbyShell(app) {
         mode: modeCur, map: mapCur, diff: diffCur, fund: fundCur, grace: graceCur,
         seed: chosenSeed, mutators: mutCur, doctrine: selectedDoctrine, faction: facCur,
       });
-      const url = `${location.origin}${location.pathname}${query}`;
+      const baseHref = location.host === 'appassets.androidplatform.net' ? 'futurewar://play' : `${location.origin}${location.pathname}`;
+      const url = `${baseHref}${query}`;
       await copyToClipboard(url);
       if (typeof window !== 'undefined' && typeof window.AndroidNative?.shareText === 'function') {
         await shareNative(isEn() ? `Future War Seed #${chosenSeed}` : `未来战争 对局种子 #${chosenSeed}`, url);

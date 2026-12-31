@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
-import { dirname, extname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -44,15 +44,28 @@ function getLanIps() {
   return ips.length ? ips : ['127.0.0.1'];
 }
 
-function renderLandingPage() {
-  const hasApk = existsSync(APK_PATH);
-  let sizeMb = '—';
-  let shaShort = '尚未构建（请先运行 npm run android:apk）';
-  if (hasApk) {
-    const buf = readFileSync(APK_PATH);
-    sizeMb = `${(buf.length / (1024 * 1024)).toFixed(2)} MB`;
-    shaShort = createHash('sha256').update(buf).digest('hex').slice(0, 16);
+let cachedApkMeta = null;
+function getApkMeta() {
+  if (!existsSync(APK_PATH)) return null;
+  const st = statSync(APK_PATH);
+  if (cachedApkMeta && cachedApkMeta.mtimeMs === st.mtimeMs && cachedApkMeta.size === st.size) {
+    return cachedApkMeta;
   }
+  const buf = readFileSync(APK_PATH);
+  cachedApkMeta = {
+    mtimeMs: st.mtimeMs,
+    size: st.size,
+    sizeMb: `${(st.size / (1024 * 1024)).toFixed(2)} MB`,
+    shaShort: createHash('sha256').update(buf).digest('hex').slice(0, 16),
+  };
+  return cachedApkMeta;
+}
+
+function renderLandingPage() {
+  const apk = getApkMeta();
+  const hasApk = !!apk;
+  const sizeMb = apk ? apk.sizeMb : '—';
+  const shaShort = apk ? apk.shaShort : '尚未构建（请先运行 npm run android:apk）';
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -105,7 +118,7 @@ function renderLandingPage() {
     </div>
     <ul>
       <li>下载后点击通知栏 <b>FutureWar-Android.apk</b>，按提示允许“安装未知应用”即可。</li>
-      <li>操作提示：<b>单指拖动</b>顺滑移屏，<b>轻点友军</b>选中，<b>轻点敌军/地面</b>秒下进攻/移动，左侧拇指栏一键切 <b>框选 / 全军 / 攻移 / 撤修</b>，<b>双指捏合</b>缩放！</li>
+      <li>操作提示：<b>单指拖动</b>惯性滑屏，<b>轻点友军</b>选中，<b>轻点敌军/地面</b>秒下进攻/移动，左侧拇指栏一键切 <b>屏内 / 全军 / 框选 / 加选</b> 与 <b>1·2·3 编队</b>，底部栏快捷释放 <b>攻移 / 撤修 / 散兵</b>，<b>双指捏合</b>缩放！</li>
     </ul>
   </div>
 </body>
@@ -130,14 +143,21 @@ const server = createServer((req, res) => {
       'Content-Type': 'application/vnd.android.package-archive',
       'Content-Disposition': 'attachment; filename="FutureWar-Android.apk"',
       'Content-Length': String(st.size),
+      'Cache-Control': 'no-store',
     });
+    if (req.method === 'HEAD') { res.end(); return; }
     createReadStream(APK_PATH).pipe(res);
     return;
   }
-  if (url.pathname.startsWith('/play')) {
-    const rel = url.pathname.replace(/^\/play\/?/, '') || 'index.html';
+  if (url.pathname === '/play') {
+    res.writeHead(302, { Location: `/play/${url.search}` });
+    res.end();
+    return;
+  }
+  if (url.pathname.startsWith('/play/')) {
+    const rel = url.pathname.slice('/play/'.length) || 'index.html';
     const target = resolve(DIST_DIR, rel);
-    if (!target.startsWith(DIST_DIR) || !existsSync(target) || statSync(target).isDirectory()) {
+    if ((target !== DIST_DIR && !target.startsWith(DIST_DIR + sep)) || !existsSync(target) || statSync(target).isDirectory()) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Not found');
       return;

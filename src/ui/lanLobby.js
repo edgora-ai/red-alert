@@ -461,10 +461,11 @@ export function setupLanLobby({ onMatchStart, onTurn, onSyncStatus, onPauseSync,
   copyUrlBtn?.addEventListener('click', async () => {
     const code = client.room?.code;
     if (!code) return;
-    const base = client.lanUrls?.[0] || `${location.origin}${location.pathname}`;
+    const fallbackBase = location.host === 'appassets.androidplatform.net' ? 'futurewar://play' : `${location.origin}${location.pathname}`;
+    const base = client.lanUrls?.[0] || fallbackBase;
     const customWs = urlInp?.value.trim();
     const wsQuery = customWs && customWs !== defaultLanWsUrl() ? `&ws=${encodeURIComponent(customWs)}` : '';
-    const invite = `${base.replace(/\/$/, '')}/?lan=${code}${wsQuery}`;
+    const invite = `${base.replace(/\/$/, '')}${base.startsWith('futurewar://') ? '' : '/' }?lan=${code}${wsQuery}`;
     await copyToClipboard(invite);
     if (typeof window !== 'undefined' && typeof window.AndroidNative?.shareText === 'function') {
       await shareNative(isEn() ? `Future War LAN Room ${code}` : `未来战争 局域网房间 ${code}`, invite);
