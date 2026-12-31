@@ -468,6 +468,10 @@ window.addEventListener('error', () => {
     <button id="fsBtn" title="全屏切换">⛶</button>
     <button id="gearBtn" title="画质与音频设置">⚙</button>
     <div id="settings" class="hidden">
+      <div id="mobileSettingsHead" hidden>
+        <span id="mobileSettingsTitle">⚙ 战术设置</span>
+        <button id="mobileSettingsClose" type="button" aria-label="Close settings">✕</button>
+      </div>
       <div id="mobileQuickMenu" hidden aria-label="Mobile Quick Tools">
         <button id="mqRosterBtn" type="button" class="q-btn">📊 战况</button>
         <button id="mqTechBtn" type="button" class="q-btn">🌳 科技树</button>
@@ -772,6 +776,8 @@ window.addEventListener('error', () => {
         <button id="mobileModeCancelBtn" type="button">✕ 退出</button>
       </div>
       <button id="mobileAlertJumpBtn" type="button" hidden title="跳转最新战况警报">⚠ 战况</button>
+      <div id="mobilePowerDock" hidden aria-label="Mobile Commander Powers"></div>
+      <button id="mobileSpecSpeedBtn" type="button" hidden title="切换观战/回放倍速">⏩ 1×</button>
       <div id="mobileTacBar" hidden aria-label="Mobile Multi-Select Rail">
         <button id="mtScreenBtn" type="button" class="mt-btn" title="选中屏内全部作战部队"><span class="mt-ico">📺</span><span class="mt-lbl">屏内</span><i id="mtScreenCount" class="mt-badge"></i></button>
         <button id="mtArmyBtn" type="button" class="mt-btn" title="选中全图作战部队（双击聚焦主力）"><span class="mt-ico">⚔</span><span class="mt-lbl">全军</span><i id="mtArmyCount" class="mt-badge"></i></button>
@@ -847,6 +853,14 @@ window.addEventListener('error', () => {
     </div>
   </div>
 
+  <div id="mobilePortraitGuard" hidden role="dialog" aria-label="Rotate Device">
+    <div class="mpg-card">
+      <div class="mpg-ico">📱↻</div>
+      <strong id="mpgTitle">请横屏体验最佳指挥视野</strong>
+      <p id="mpgDesc">旋转手机至横屏即可获得 85% 宽屏战场与完整双拇指微操。</p>
+      <button id="mpgContinueBtn" type="button">继续竖屏体验</button>
+    </div>
+  </div>
   <div id="tooltip" class="hidden"></div>
 
   <!-- F1 游戏内帮助面板（P2-10：操作教学常驻游戏内，不再只有开始界面一屏文字） -->

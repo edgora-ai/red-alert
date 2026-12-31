@@ -74,6 +74,9 @@ export function createLobbyShell(app) {
       app.input = null;
       app.ui?.destroy?.();
       app.ui = null;
+      app.renderer?.destroy?.();
+      app.renderer = null;
+      game.renderer = null;
       app.drama?.reset?.();
       app.techTree?.close?.();
       app.match = null;

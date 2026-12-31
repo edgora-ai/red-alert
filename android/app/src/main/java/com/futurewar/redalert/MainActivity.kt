@@ -4,15 +4,20 @@ import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -34,6 +39,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private var lastBackPressMs = 0L
+    private var lastDisplayRotation = -1
+    private var displayListener: DisplayManager.DisplayListener? = null
 
     @Volatile private var safeTopDp = 0
     @Volatile private var safeBottomDp = 0
@@ -45,7 +52,10 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes.layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
@@ -56,6 +66,7 @@ class MainActivity : AppCompatActivity() {
             overScrollMode = View.OVER_SCROLL_NEVER
             isHorizontalScrollBarEnabled = false
             isVerticalScrollBarEnabled = false
+            isHapticFeedbackEnabled = false
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
             setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         }
@@ -98,17 +109,18 @@ class MainActivity : AppCompatActivity() {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            databaseEnabled = true
             mediaPlaybackRequiresUserGesture = false
             useWideViewPort = true
             loadWithOverviewMode = true
+            textZoom = 100
+            setSupportZoom(false)
             cacheMode = WebSettings.LOAD_DEFAULT
             allowFileAccess = false
             allowContentAccess = false
             builtInZoomControls = false
             displayZoomControls = false
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            userAgentString = "$userAgentString FutureWarAndroid/1.0"
+            userAgentString = "$userAgentString FutureWarAndroid/1.1"
         }
 
         webView.webChromeClient = WebChromeClient()
@@ -136,6 +148,11 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView, url: String) {
                 super.onPageFinished(view, url)
                 pushSafeInsetsToJs()
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                view.post { runCatching { view.reload() } }
+                return true
             }
         }
 
@@ -182,23 +199,76 @@ class MainActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) applyImmersiveMode()
+        if (hasFocus) {
+            applyImmersiveMode()
+            ViewCompat.requestApplyInsets(webView)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyImmersiveMode()
+        ViewCompat.requestApplyInsets(webView)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        webView.resumeTimers()
+        val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        if (dm != null && displayListener == null) {
+            lastDisplayRotation = currentDisplayRotation()
+            val listener = object : DisplayManager.DisplayListener {
+                override fun onDisplayAdded(displayId: Int) {}
+                override fun onDisplayRemoved(displayId: Int) {}
+                override fun onDisplayChanged(displayId: Int) {
+                    val rot = currentDisplayRotation()
+                    if (rot != lastDisplayRotation) {
+                        lastDisplayRotation = rot
+                        applyImmersiveMode()
+                        ViewCompat.requestApplyInsets(webView)
+                    }
+                }
+            }
+            dm.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+            displayListener = listener
+        }
     }
 
     override fun onResume() {
         super.onResume()
         applyImmersiveMode()
+        ViewCompat.requestApplyInsets(webView)
         webView.onResume()
-        webView.resumeTimers()
+        webView.evaluateJavascript("try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('resume');}catch(e){}", null)
     }
 
     override fun onPause() {
+        webView.evaluateJavascript("try{window.__onAndroidLifecycle&&window.__onAndroidLifecycle('pause');}catch(e){}", null)
         webView.onPause()
-        webView.pauseTimers()
         super.onPause()
     }
 
+    override fun onStop() {
+        val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        displayListener?.let { dm?.unregisterDisplayListener(it) }
+        displayListener = null
+        webView.pauseTimers()
+        super.onStop()
+    }
+
+    private fun currentDisplayRotation(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display?.rotation ?: -1
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay?.rotation ?: -1
+        }
+    }
+
     override fun onDestroy() {
+        val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        displayListener?.let { dm?.unregisterDisplayListener(it) }
+        displayListener = null
         webView.removeJavascriptInterface("AndroidNative")
         webView.destroy()
         super.onDestroy()
@@ -220,10 +290,12 @@ class MainActivity : AppCompatActivity() {
             val vib = getVibrator() ?: return
             if (!vib.hasVibrator()) return
             val effect = when (kind) {
+                "tap", "light" -> VibrationEffect.createOneShot(10L, 85)
                 "select" -> VibrationEffect.createOneShot(18L, 120)
                 "command" -> VibrationEffect.createOneShot(24L, 175)
                 "heavy" -> VibrationEffect.createOneShot(46L, 240)
-                "warning" -> VibrationEffect.createWaveform(longArrayOf(0L, 35L, 55L, 45L), -1)
+                "boom" -> VibrationEffect.createOneShot(56L, 255)
+                "warning", "alert" -> VibrationEffect.createWaveform(longArrayOf(0L, 35L, 55L, 45L), -1)
                 "victory" -> VibrationEffect.createWaveform(longArrayOf(0L, 28L, 45L, 32L, 55L, 65L), -1)
                 else -> VibrationEffect.createOneShot(12L, 90)
             }

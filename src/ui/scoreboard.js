@@ -772,18 +772,23 @@ export function buildTacticalDebrief(world, side = world?.humanSide || world?.lo
   const enemyAir = [...world.entities.values()].some(e => !e.dead && e.kind === 'unit' && world.hostile(side, e.side) && UNITS[e.type]?.fly);
   let coachTip = '';
   if (won) {
+    const isMob = typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile');
     if (microScore >= 6) {
       coachTip = en
         ? 'Masterful combined-arms micro! Your flank crits, armor shatters, and tactical saves dismantled enemy lines.'
         : '顶级多兵种微操！侧背暴击、破甲爆裂与伤撤保兵完美撕碎了敌方防线。';
     } else if (rank.grade === 'S') {
-      coachTip = en
-        ? 'Legendary S-Rank command! Take [`] 0.25× Tactical Slow-Mo + Flank Crits (1.45×) into Brutal Skirmish or Endless Survival next.'
-        : '传奇 S 级指挥表现！下局不妨带入 [`] 0.25× 战术子弹时间与绕后暴击，挑战残酷遭遇战或无尽生存！';
+      coachTip = isMob
+        ? (en ? 'Legendary S-Rank command! Pair 0.25× Tactical Slow-Mo & flank crits into Brutal Skirmish or Endless Survival next.'
+              : '传奇 S 级指挥表现！下局不妨配合 0.25× 战术减速与绕后暴击，挑战残酷遭遇战或无尽生存！')
+        : (en ? 'Legendary S-Rank command! Take [`] 0.25× Tactical Slow-Mo + Flank Crits (1.45×) into Brutal Skirmish or Endless Survival next.'
+              : '传奇 S 级指挥表现！下局不妨带入 [`] 0.25× 战术子弹时间与绕后暴击，挑战残酷遭遇战或无尽生存！');
     } else {
-      coachTip = en
-        ? 'Solid victory! Try [`] 0.25× Tactical Slow-Mo + Flank Crits (1.45×) next match to push for an S-Rank!'
-        : '漂亮的胜利！下局试试按 [`] 开启 0.25× 战术子弹时间配合绕后 1.45× 暴击冲刺 S 级传奇评价！';
+      coachTip = isMob
+        ? (en ? 'Solid victory! Try 0.25× Tactical Slow-Mo + Flank Crits (1.45×) next match to push for an S-Rank!'
+              : '漂亮的胜利！下局试试菜单中的 0.25× 战术减速配合绕后 1.45× 暴击冲刺 S 级传奇评价！')
+        : (en ? 'Solid victory! Try [`] 0.25× Tactical Slow-Mo + Flank Crits (1.45×) next match to push for an S-Rank!'
+              : '漂亮的胜利！下局试试按 [`] 开启 0.25× 战术子弹时间配合绕后 1.45× 暴击冲刺 S 级传奇评价！');
     }
   } else if (enemyAir) {
     coachTip = en
@@ -794,9 +799,12 @@ export function buildTacticalDebrief(world, side = world?.humanSide || world?.lo
       ? 'Coach Tip: Economy fell behind — maintain 2 Harvesters and send an Engineer to capture neutral Oil Derricks early.'
       : '复盘建议：前中期采矿节奏偏慢——保持 2 辆矿车运转，并尽早派工程师占领中立油井建立资金优势。';
   } else {
-    coachTip = en
-      ? 'Coach Tip: Use [`] 0.25× Slow-Mo to issue [Alt+R] Retreat Repair on wounded veterans and [X] Smart Scatter out of Boss red telegraphs.'
-      : '复盘建议：团战关键时刻按 [`] 切入 0.25× 战术子弹时间，配合 [Alt+R] 倒车撤修保老兵与 [X] 散兵躲避 Boss 红圈！';
+    const isMob = typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile');
+    coachTip = isMob
+      ? (en ? 'Coach Tip: Use 0.25× Slow-Mo with bottom Heal & Scatter buttons to save veterans and dodge Boss AoE telegraphs.'
+            : '复盘建议：团战关键时刻开启 0.25× 战术减速，配合底部「撤修」保老兵与「散兵」躲避 Boss 红圈！')
+      : (en ? 'Coach Tip: Use [`] 0.25× Slow-Mo to issue [Alt+R] Retreat Repair on wounded veterans and [X] Smart Scatter out of Boss red telegraphs.'
+            : '复盘建议：团战关键时刻按 [`] 切入 0.25× 战术子弹时间，配合 [Alt+R] 倒车撤修保老兵与 [X] 散兵躲避 Boss 红圈！');
   }
   return { badges, coachTip, won };
 }
@@ -925,7 +933,10 @@ export function buildDebriefInsights(world, focusSide = world?.humanSide || worl
 }
 
 export function buildDebriefInsightsHtml(world, focusSide, rivalSide, en = isEn()) {
-  const list = buildDebriefInsights(world, focusSide, rivalSide, en);
+  const isMob = typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile');
+  const list = buildDebriefInsights(world, focusSide, rivalSide, en).map(item => (
+    isMob ? { ...item, detail: item.detail.replace(/\[[^\]]+\]\s*/g, '') } : item
+  ));
   if (!list.length) return '';
   return `<div class="dt-insights">${list.map(item => `<div class="dt-insight tone-${item.tone}"><div class="dti-head"><span>${item.icon}</span><strong>${escapeHtml(item.title)}</strong></div><p>${escapeHtml(item.detail)}</p></div>`).join('')}</div>`;
 }

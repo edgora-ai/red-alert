@@ -333,8 +333,9 @@ export function collectSuperTimers(world, en = false, binds = DEFAULT_KEYBINDS) 
     const ss = String(cdSec % 60).padStart(2, '0');
     const wepName = isNuke ? (en ? 'Tactical Nuke' : '战术核导弹') : (en ? 'Ion Cannon' : '天基离子炮');
     const prefix = hostile ? (en ? 'Enemy ' : '敌方') : (mine ? '' : (en ? 'Allied ' : '友军'));
+    const isMob = typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile');
     const clock = ready
-      ? (mine ? (en ? `READY [${swK}]` : `就绪 [${swK}]`) : (en ? 'READY!' : '已就绪!'))
+      ? (mine ? (isMob ? (en ? 'READY' : '就绪') : (en ? `READY [${swK}]` : `就绪 [${swK}]`)) : (en ? 'READY!' : '已就绪!'))
       : `${mm}:${ss}`;
     out.push({
       side: s, isNuke, hostile, mine, ready, urgent, cdSec,

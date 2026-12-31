@@ -10,7 +10,7 @@ import { canUnitGarrison, canUnitEmbark } from '../sim/garrison.js';
 import { isHijackableChassis, canHijackTarget } from '../sim/tricks.js';
 import { resolveSmartIntent } from '../sim/tacticalUx.js';
 import { isEn } from '../i18n/i18n.js';
-import { isHarvester, isCommandHub, isEngineer, isVehicleProducer, isRefinery, canOverchargeTarget, classifyUnitVoice, pickGroupVoiceClass } from '../data/entityTraits.js';
+import { isHarvester, isCommandHub, isEngineer, isVehicleProducer, isRefinery, canOverchargeTarget, classifyUnitVoice, pickGroupVoiceClass, UNIT_FLY_Y, BUILDING_TOP_Y } from '../data/entityTraits.js';
 import * as sel from "./selectionShortcuts.js";
 import { onKey as routeHotkey } from "./hotkeyRouter.js";
 import { createControlGroupManager, computeCameraPanWorldDelta } from "../engine/rtsSelectionInput.js";
@@ -121,7 +121,7 @@ export class Input {
     this.cv.removeEventListener('touchmove', this._onTm);
     this.cv.removeEventListener('touchend', this._onTe);
     this.cv.removeEventListener('touchcancel', this._onTc);
-    if (this.longTimer) { clearTimeout(this.longTimer); this.longTimer = null; }
+    this.cancelTouch();
     window.removeEventListener('mousemove', this._onPanMove);
     window.removeEventListener('mouseup', this._onPanUp);
     window.removeEventListener('mousemove', this._onMove);
@@ -205,7 +205,45 @@ export class Input {
     return visibleToPlayer(w, building) ? building : null;
   }
 
-  // 3D 透视世界坐标 → 画布像素投影（彻底修复斜视角 yaw!=0 框选漏兵与空军错位）
+  // 移动端真 3D 屏幕空间触控拾取（精准命中高空飞艇/航母与缩放后的 1×1 炮塔，有选中部队时优先锁敌防误清编队）
+  pickAtScreen(px, py, { minPx = 28, preferHostile = false } = {}) {
+    const w = this.world;
+    if (!w) return null;
+    const probe = this.projectEntityToScreen({ x: this.cam?.x ?? 0, y: this.cam?.y ?? 0, kind: 'unit', type: 'rifle' });
+    if (!probe) {
+      const t = this.s2t(px, py);
+      return this.pickAt(t.x, t.y, 1.85);
+    }
+    const me = w.localSide;
+    const vw = this.renderer?.vw || this.cv?.clientWidth || 800;
+    const pxPerTile = Math.max(8, vw / Math.max(10, (this.cam?.dist || 28) * 1.15));
+    let bestHostile = null, bestHostileScore = Infinity;
+    let bestAny = null, bestAnyScore = Infinity;
+    for (const e of w.entities.values()) {
+      if (e.dead || !visibleToPlayer(w, e)) continue;
+      const p = this.projectEntityToScreen(e);
+      if (!p || !p.visible) continue;
+      const d = Math.hypot(p.x - px, p.y - py);
+      let r;
+      if (e.kind === 'unit') {
+        const big = ['falcon', 'titan', 'apoc', 'kirov', 'carrier', 'gunship'].includes(e.type);
+        r = Math.max(big ? minPx + 8 : minPx, (big ? 1.15 : 0.72) * pxPerTile);
+      } else {
+        const def = BUILDINGS[e.type];
+        const span = def ? Math.max(def.w || 1, def.h || 1) : 1;
+        r = Math.max(minPx + 4, span * 0.58 * pxPerTile);
+      }
+      if (d > r) continue;
+      const score = d + (e.kind === 'building' ? 6 : 0);
+      const isHostile = w.hostile(me, e.side) || (e.kind === 'building' && BUILDINGS[e.type]?.explosiveTrap);
+      if (isHostile && score < bestHostileScore) { bestHostileScore = score; bestHostile = e; }
+      if (score < bestAnyScore) { bestAnyScore = score; bestAny = e; }
+    }
+    if (preferHostile && bestHostile) return bestHostile;
+    return bestAny;
+  }
+
+  // 3D 透视世界坐标 → 画布像素投影（真实采用 UNIT_FLY_Y / BUILDING_TOP_Y 修复斜视角框选漏兵与高空单位点选错位）
   projectEntityToScreen(entity) {
     const ren = this.renderer;
     if (!ren || !entity) return null;
@@ -213,7 +251,12 @@ export class Input {
     const vh = ren.vh || this.cv?.clientHeight || 0;
     if (!(vw > 0 && vh > 0)) return null;
     const gY = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(entity.x, entity.y)) : 0;
-    const altY = entity.kind === 'unit' && UNITS[entity.type]?.fly ? gY + 2.4 : gY + 0.35;
+    let altY = gY + 0.35;
+    if (entity.kind === 'unit' && UNITS[entity.type]?.fly) {
+      altY = gY + (UNIT_FLY_Y[entity.type] ?? 2.0);
+    } else if (entity.kind === 'building') {
+      altY = gY + Math.min(1.6, (BUILDING_TOP_Y[entity.type] ?? 1.0) * 0.42);
+    }
     if (typeof ren.worldToScreen === 'function') {
       return ren.worldToScreen(entity.x, altY, entity.y);
     }
@@ -222,6 +265,30 @@ export class Input {
       return camCtrl.worldToScreen(entity.x, altY, entity.y, vw, vh, ren.cam3);
     }
     return null;
+  }
+
+  deploySelected() {
+    const w = this.world;
+    if (!w || w.observing || w.replaying || w.winner) return false;
+    const me = w.localSide;
+    const uIds = this.selectedUnits().map(u => u.id);
+    const bIds = this.selectedBuildings().map(b => b.id);
+    const ids = [...uIds, ...bIds];
+    if (!ids.length) return false;
+    const ok = w.issueCommand(me, { type: 'deploy', ids });
+    // MCV ↔ 建造厂展开/收车自动无缝接管选区
+    if (ok) {
+      const nextSel = new Set();
+      for (const id of this.game.selection) {
+        const e = w.entities.get(id);
+        if (e && !e.dead) { nextSel.add(id); continue; }
+        for (const cand of w.entities.values()) {
+          if (!cand.dead && cand.side === me && (cand._unpackedFrom === id || cand._repackedFrom === id)) nextSel.add(cand.id);
+        }
+      }
+      if (nextSel.size) this.game.selection = nextSel;
+    }
+    return ok;
   }
 
   setTouchMode(mode, { lock = false } = {}) {
@@ -459,17 +526,23 @@ export class Input {
         w.issueCommand(me, { type: 'build', tx: t.x, ty: t.y });
         return;
       }
-      // A 攻击移动模式（Shift=排队追加，不退出模式）；点到具体敌人=点名攻击（经典 RTS 手感）
+      // A 攻击移动模式（Shift=排队追加，不退出模式）；点到具体敌人=点名攻击；点完整桥=炸桥；选中生产建筑=设攻移集结点
       if (this.attackMove) {
-        const ids = this.selectedUnits().map(u => u.id);
+        const units = this.selectedUnits();
+        const ids = units.map(u => u.id);
         if (ids.length) {
-          const foe = this.pickAt(t.x, t.y);
+          const foe = e._touch ? this.pickAtScreen(px, py, { preferHostile: true }) : this.pickAt(t.x, t.y);
+          const br = !foe ? bridgeAt(w, t.x, t.y, 0.7) : null;
           if (foe && !w.allied(me, foe.side)) {
             w.issueCommand(me, { type: 'attack', ids, targetId: foe.id, queued: e.shiftKey });
+          } else if (br && br.destructible && !br.broken && units.some(u => u.weapon)) {
+            w.issueCommand(me, { type: 'attackBridge', ids, bridgeId: br.id, queued: e.shiftKey });
           } else {
             w.issueCommand(me, { type: 'attackmove', ids, x: t.x, y: t.y, queued: e.shiftKey });
           }
           this.game.markers.push({ x: t.x, y: t.y, type: 'attack', ttl: 30, max: 30 });
+        } else {
+          this.rightCommand(t.x, t.y, e.shiftKey);
         }
         if (!e.shiftKey) { this.attackMove = false; this.updateCursorState(); }
         return;
@@ -631,17 +704,17 @@ export class Input {
     return false;
   }
 
-  rightCommand(wx, wy, queued = false, matchSpeed = false) {
+  rightCommand(wx, wy, queued = false, matchSpeed = false, explicitTarget = null) {
     const w = this.world, me = w.localSide;
-    if (w.observing || w.replaying) return;
+    if (w.observing || w.replaying) return false;
     const units = this.selectedUnits();
     const buildings = this.selectedBuildings();
-    if (!units.length && !buildings.length) return;
+    if (!units.length && !buildings.length) return false;
 
-    // 只选中建筑：V112 防御塔右键敌军/易爆油罐手动锁定集火；生产建筑右键批量设集结点
+    // 只选中建筑：V112 防御塔右键敌军/易爆油罐手动锁定集火；兵营/车厂/机场设集结点（排除建造厂）
     if (!units.length && buildings.length) {
       let set = 0;
-      const rallyTarget = this.pickAt(wx, wy);
+      const rallyTarget = explicitTarget || this.pickAt(wx, wy);
       const turrets = buildings.filter(b => b.weapon);
       const isHostileTarget = rallyTarget && !rallyTarget.dead
         && (w.hostile(me, rallyTarget.side) || (rallyTarget.kind === 'building' && BUILDINGS[rallyTarget.type]?.explosiveTrap));
@@ -650,14 +723,14 @@ export class Input {
         if (locked) {
           this.game.markers.push({ x: rallyTarget.x, y: rallyTarget.y, type: 'attack', ttl: 30, max: 30 });
           if (this.attackMove) { this.attackMove = false; this.updateCursorState(); }
-          return;
+          return true;
         }
       }
       const followUnit = rallyTarget && rallyTarget.kind === 'unit' && !rallyTarget.dead && w.allied(me, rallyTarget.side) ? rallyTarget : null;
       const isOreRally = !followUnit && w.tileAt(Math.floor(wx), Math.floor(wy)) === T.ORE;
       const isAssault = !!(queued || this.attackMove || followUnit);
       for (const b of buildings) {
-        if (BUILDINGS[b.type]?.produces) {
+        if (BUILDINGS[b.type]?.produces && !isCommandHub(b)) {
           w.issueCommand(me, {
             type: 'rally',
             id: b.id,
@@ -674,12 +747,13 @@ export class Input {
         const markerType = (followUnit || isOreRally) ? 'special' : (isAssault ? 'attack' : 'move');
         this.game.markers.push({ x: followUnit ? followUnit.x : wx, y: followUnit ? followUnit.y : wy, type: markerType, ttl: 30, max: 30 });
         if (this.attackMove) { this.attackMove = false; this.updateCursorState(); }
-        return;
+        return true;
       }
+      return false;
     }
-    if (!units.length) return;
+    if (!units.length) return false;
     const ids = units.map(u => u.id);
-    const target = this.pickAt(wx, wy);
+    const target = explicitTarget || this.pickAt(wx, wy);
 
     // 巡逻模式：右键定第二点
     if (this.patrolMode && units.some(u => !isHarvester(u))) {
@@ -1037,8 +1111,8 @@ export class Input {
         inBox = entity => entity.x >= x0 && entity.x <= x1 && entity.y >= y0 && entity.y <= y1;
       }
       let units = this.world.unitsOf(me).filter(inBox);
-      // 框到混合部队：只留战斗单位（矿车/MCV 不参战，避免一波 A 把经济送掉）
-      const combat = units.filter(u => u.weapon);
+      // 框到混合部队：保留战斗单位与工程师（仅滤除矿车/MCV，避免一波 A 把经济送掉又不丢工程师）
+      const combat = units.filter(u => u.weapon || isEngineer(u));
       if (combat.length && combat.length < units.length) units = combat;
       let ids = units.map(u => u.id);
       // V116: 若框内无己方单位但包含己方防御炮塔，自动框选防御塔集群以便快速右键集火！

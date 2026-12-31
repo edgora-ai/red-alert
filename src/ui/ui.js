@@ -641,7 +641,10 @@ export class UI {
     this.el.pause.setAttribute('aria-pressed', String(this.game.paused));
     const gs = this.el.gameState;
     if (this.game.paused) {
-      gs.textContent = isEn() ? `⏸ PAUSED (${keyLabel(binds, 'pause')})` : `⏸ 已暂停（${keyLabel(binds, 'pause')} 继续）`;
+      const isMob = typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile');
+      gs.textContent = isMob
+        ? (isEn() ? '⏸ PAUSED · TAP' : '⏸ 已暂停 · 轻点继续')
+        : (isEn() ? `⏸ PAUSED (${keyLabel(binds, 'pause')})` : `⏸ 已暂停（${keyLabel(binds, 'pause')} 继续）`);
       gs.className = 'badge warn show';
     } else if (this.game.SPEEDS[this.game.speedIdx] !== 1) {
       gs.textContent = `⏩ ${this.game.SPEEDS[this.game.speedIdx]}x`;

@@ -547,10 +547,17 @@ export class Sound {
   }
 
   setSuspended(paused) {
+    const want = !!paused;
+    if (want) {
+      this._stopActiveVoice?.();
+      try { typeof speechSynthesis !== 'undefined' && speechSynthesis.cancel?.(); } catch { /* noop */ }
+    }
     if (!this.ctx) return;
-    if (paused && this.ctx.state === 'running' && typeof this.ctx.suspend === 'function') {
+    if (this._suspendTarget === want && ((want && this.ctx.state === 'suspended') || (!want && this.ctx.state === 'running'))) return;
+    this._suspendTarget = want;
+    if (want && this.ctx.state === 'running' && typeof this.ctx.suspend === 'function') {
       this.ctx.suspend().catch?.(() => {});
-    } else if (!paused && this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
+    } else if (!want && this.ctx.state !== 'running' && this.ctx.state !== 'closed' && typeof this.ctx.resume === 'function') {
       this.ctx.resume().catch?.(() => {});
     }
   }

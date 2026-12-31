@@ -10,8 +10,20 @@ android {
         applicationId = "com.futurewar.redalert"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0-perf"
+        versionCode = (System.getenv("VERSION_CODE")?.toIntOrNull() ?: 2)
+        versionName = (System.getenv("VERSION_NAME") ?: "1.1.0-perf")
+    }
+
+    signingConfigs {
+        val storePath = System.getenv("RELEASE_STORE_FILE")
+        if (!storePath.isNullOrBlank() && file(storePath).exists()) {
+            create("release") {
+                storeFile = file(storePath)
+                storePassword = System.getenv("RELEASE_STORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS") ?: ""
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD") ?: ""
+            }
+        }
     }
 
     buildTypes {
@@ -20,7 +32,7 @@ android {
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 
@@ -30,7 +42,7 @@ android {
     }
 
     androidResources {
-        noCompress += listOf("glb", "ogg", "mp3", "wav")
+        noCompress += listOf("glb", "ogg", "mp3", "wav", "woff2")
     }
 
     packaging {

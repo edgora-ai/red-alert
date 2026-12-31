@@ -5,6 +5,7 @@ import { getBiome } from './terrain.js';
 import { falcon, animateFalcon } from './falcon.js';
 import { buildUnitModel } from './models.js';
 import { buildHeroTitan, buildHeroApoc, buildHeroKirov, buildHeroCarrier, isHeroSharedTexture } from './heroModels.js';
+import { resolveQualityTier, resolveEffectiveQuality } from '../platform/runtime.js';
 
 const MAP_PREVIEW_CACHE = new Map();
 
@@ -448,24 +449,27 @@ function createHangarAtmosphere() {
 export function showDeployment() {
   document.querySelectorAll('.map-btn').forEach(btn => renderTacticalMapPreview(btn.querySelector('canvas'), btn.dataset.map));
   const bg = document.getElementById('skyline'), canvas = document.getElementById('hangar');
-  const gl = canvas.getContext('webgl2', { antialias: true, alpha: true });
+  const q = resolveEffectiveQuality(resolveQualityTier());
+  const isMob = !!q.mobileOptimized;
+  const gl = canvas.getContext('webgl2', { antialias: !isMob, alpha: true, powerPreference: isMob ? 'low-power' : 'high-performance' });
   if (!gl) { landscape(bg); return; }
-  const renderer = new THREE.WebGLRenderer({ canvas, context: gl, alpha: true, antialias: true });
+  const renderer = new THREE.WebGLRenderer({ canvas, context: gl, alpha: true, antialias: !isMob });
   renderer.debug.checkShaderErrors = false;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, isMob ? Math.min(q.dprCap || 1.25, 1.35) : 1.5));
+  renderer.shadowMap.enabled = !!q.shadows;
+  renderer.shadowMap.type = q.shadowFast ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(31, 1, .1, 40);
-  const envRT = createStudioEnv(renderer);
+  let envRT = createStudioEnv(renderer);
   scene.environment = envRT.texture;
   scene.add(new THREE.HemisphereLight(0xd4e8fa, 0x263952, 1.05));
   const key = new THREE.DirectionalLight(0xfff0d4, 3.05), rim = new THREE.DirectionalLight(0x60d2ff, 4.4);
   const fill = new THREE.DirectionalLight(0x8bb6dc, 0.85);
   key.position.set(2.4, 4.4, -2.2); rim.position.set(-2.4, 1.6, 3.0); fill.position.set(1.6, 1.2, 2.8);
-  key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
+  key.castShadow = !!q.shadows;
+  const shSz = isMob ? Math.min(q.shadowSize || 512, 512) : 1024;
+  key.shadow.mapSize.set(shSz, shSz);
   key.shadow.camera.left = key.shadow.camera.bottom = -3.0;
   key.shadow.camera.right = key.shadow.camera.top = 3.0;
   key.shadow.camera.near = 0.5;
@@ -538,13 +542,14 @@ export function showDeployment() {
   let activeKind = 'falcon', activeFaction = 'player';
   buildShowcase(activeKind, activeFaction);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let frame = 0, cursor = 0, last = 0, closed = false;
+  let frame = 0, cursor = 0, last = 0, closed = false, contextLost = false;
   const draw = now => {
     if (closed) return;
     if (!still) {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(draw);
     }
+    if (contextLost || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;
     if (now - last < 32 && now) return;
     last = now;
     const t = now / 1000;
@@ -617,9 +622,22 @@ export function showDeployment() {
     cursor = e.clientX / innerWidth - .5;
   };
   const onUp = () => { dragging = false; };
+  const onCtxLost = e => { e?.preventDefault?.(); contextLost = true; };
+  const onCtxRestored = () => {
+    contextLost = false;
+    try {
+      envRT?.dispose?.();
+      envRT = createStudioEnv(renderer);
+      scene.environment = envRT.texture;
+      if (key.shadow?.map) { key.shadow.map.dispose(); key.shadow.map = null; }
+      renderer.shadowMap.needsUpdate = true;
+      resize();
+    } catch (_) { /* noop */ }
+  };
   const resize = () => {
     landscape(bg);
     const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!(w > 0 && h > 0)) return;
     renderer.setSize(w, h, false); camera.aspect = w / h;
     const d = Math.max(5.5, 7.65 / camera.aspect);
     const center = new THREE.Vector3(-.37, .67, -.07);
@@ -630,7 +648,10 @@ export function showDeployment() {
   window.addEventListener('pointerdown', onDown);
   window.addEventListener('pointermove', aim);
   window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
   window.addEventListener('resize', resize);
+  canvas.addEventListener('webglcontextlost', onCtxLost, false);
+  canvas.addEventListener('webglcontextrestored', onCtxRestored, false);
   resize();
   const close = () => {
     if (closed) return;
@@ -638,14 +659,20 @@ export function showDeployment() {
     window.removeEventListener('pointerdown', onDown);
     window.removeEventListener('pointermove', aim);
     window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
     window.removeEventListener('resize', resize);
+    canvas.removeEventListener('webglcontextlost', onCtxLost);
+    canvas.removeEventListener('webglcontextrestored', onCtxRestored);
     cancelAnimationFrame(frame);
     frame = 0;
     disposeHangarModel(model);
     disposeHangarModel(turntable);
     atmos.traverse(o => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
+    key.shadow?.map?.dispose?.();
     envRT?.dispose();
+    try { renderer.forceContextLoss?.(); } catch (_) { /* noop */ }
     renderer.dispose();
+    if (canvas.parentNode) canvas.parentNode.replaceChild(canvas.cloneNode(false), canvas);
   };
   close.setFaction = faction => {
     if (closed) return;

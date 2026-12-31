@@ -205,16 +205,27 @@ export function buildTechTreeHtml({ faction = 'player', world = null, side = nul
     return `<div class="tt-col"><div class="tt-col-head">${en ? col.en : col.zh}</div><div class="tt-col-list">${cards}</div></div>`;
   }).join('');
 
+  const isMob = typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile');
   const tip = sameFaction
-    ? (en ? 'Hover any node for live stats & build time · Click READY/ONLINE to queue · Shift+Click units for ×5 batch · Click LOCKED to jump prereq · F6/ESC close'
-          : '悬停任意节点查看属性与实时造时 · 点击「●/✓」排产 · Shift+点击单位直排 ×5（保持面板开启）· 点击「🔒」跳前置 · F6/ESC 关闭')
-    : (en ? 'Hover any node to inspect rival specs · Switch back to your faction to quick-queue production · Press F6 or ESC to close'
-          : '悬停节点检视敌对阵营完整参数 · 切回己方阵营可直接点击排产 · 按 F6 或 ESC 关闭');
+    ? (isMob
+      ? (en ? 'Tap READY/ONLINE to queue · Tap LOCKED to highlight prereq in Build Drawer'
+            : '轻点「●/✓」立即排产 · 轻点「🔒」自动打开抽屉并高亮前置建筑')
+      : (en ? 'Hover any node for live stats & build time · Click READY/ONLINE to queue · Shift+Click units for ×5 batch · Click LOCKED to jump prereq · F6/ESC close'
+            : '悬停任意节点查看属性与实时造时 · 点击「●/✓」排产 · Shift+点击单位直排 ×5（保持面板开启）· 点击「🔒」跳前置 · F6/ESC 关闭'))
+    : (isMob
+      ? (en ? 'Inspect rival specs · Switch back to your faction to quick-queue production'
+            : '检视敌对阵营完整参数 · 切回己方阵营即可轻点排产')
+      : (en ? 'Hover any node to inspect rival specs · Switch back to your faction to quick-queue production · Press F6 or ESC to close'
+            : '悬停节点检视敌对阵营完整参数 · 切回己方阵营可直接点击排产 · 按 F6 或 ESC 关闭'));
+
+  const cleanRole = isMob ? (s => s.replace(/\s*\[[WV]\]/g, '')) : (s => s);
+  const finalCols = isMob ? colsHtml.replace(/\s*\[[WV]\]/g, '') : colsHtml;
+  void cleanRole;
 
   return `<div class="tt-card faction-${f}">
     <div class="tt-head-bar">
       <div class="tt-title-wrap">
-        <span class="tt-kicker">${en ? 'TACTICAL BLUEPRINT · F6' : '战区科技蓝图 · F6'}</span>
+        <span class="tt-kicker">${isMob ? (en ? 'TACTICAL BLUEPRINT' : '战区科技蓝图') : (en ? 'TACTICAL BLUEPRINT · F6' : '战区科技蓝图 · F6')}</span>
         <h2>${fLabel}</h2>
       </div>
       <div class="tt-controls">
@@ -222,11 +233,11 @@ export function buildTechTreeHtml({ faction = 'player', world = null, side = nul
           <button type="button" class="tt-ftab${f === 'player' ? ' active' : ''}" data-tt-faction="player">${en ? 'ALLIES' : '蓝军'}</button>
           <button type="button" class="tt-ftab${f === 'enemy' ? ' active' : ''}" data-tt-faction="enemy">${en ? 'SOVIET' : '红军'}</button>
         </div>
-        <button type="button" id="ttOpenManualBtn" class="tt-sub-btn">${en ? '📖 MANUAL (F1)' : '📖 手册 (F1)'}</button>
+        <button type="button" id="ttOpenManualBtn" class="tt-sub-btn">${isMob ? (en ? '📖 GUIDE' : '📖 指南') : (en ? '📖 MANUAL (F1)' : '📖 手册 (F1)')}</button>
         <button type="button" id="closeTechTree" class="help-key">${en ? 'CLOSE ×' : '关闭 ×'}</button>
       </div>
     </div>
-    <div class="tt-grid">${colsHtml}</div>
+    <div class="tt-grid">${finalCols}</div>
     <div class="tt-foot">${tip}</div>
   </div>`;
 }

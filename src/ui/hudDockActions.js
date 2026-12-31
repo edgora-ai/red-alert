@@ -28,9 +28,10 @@ export function syncKeybindLabels(ui) {
   if (ui.el.dockForceFireLabel) ui.el.dockForceFireLabel.innerHTML = `${en ? 'BOMB' : '炮击'}<kbd>Alt+G</kbd>`;
   if (ui.el.dockRetreatLabel) ui.el.dockRetreatLabel.innerHTML = `${en ? 'REPAIR' : '伤撤'}<kbd>Alt+R</kbd>`;
   if (ui.el.slowMoBanner) {
-    ui.el.slowMoBanner.textContent = en
-      ? '⏱ 0.25× TACTICAL SLOW-MO (PRESS ` TO EXIT)'
-      : '⏱ 0.25× 战术子弹时间（按 ` 退出）';
+    const isMob = typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile');
+    ui.el.slowMoBanner.textContent = isMob
+      ? (en ? '⏱ 0.25× TACTICAL SLOW-MO · TAP TO RESUME' : '⏱ 0.25× 战术减速 · 轻点恢复')
+      : (en ? '⏱ 0.25× TACTICAL SLOW-MO (PRESS ` TO EXIT)' : '⏱ 0.25× 战术子弹时间（按 ` 退出）');
   }
   if (ui.el.dockProLabel) ui.el.dockProLabel.textContent = en ? (ui.proHud ? 'MICRO ◂' : 'MICRO ▸') : (ui.proHud ? '微操 ◂' : '微操 ▸');
   const pwMap = en
@@ -232,7 +233,8 @@ export function layoutTopLeftHud(doc) {
     y += h + s.gap;
   }
 
-  let rightY = rightBannerFloor;
+  const isMob = !!doc.body?.classList?.contains?.('is-mobile');
+  let rightY = isMob ? Math.max(rightBannerFloor, 144) : rightBannerFloor;
   if (alertStripEl && !alertStripEl.hidden && alertStripEl.style) {
     setStyleIfChanged(alertStripEl, 'top', `${rightY}px`);
     tops.alertStrip = rightY;

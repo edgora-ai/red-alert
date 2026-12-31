@@ -18,7 +18,7 @@ import { StrategicIconOverlay } from './strategicIcons.js';
 import { getBiome, createTerrainField, createWorldFog, updateWorldFog, disposeWorldFog, buildTerrainSystem, buildWaterSurface, waitTerrainAssets } from './terrain.js';
 import { preloadModels } from './assetLoader.js';
 import { getQualityPreset, resolveEffectiveQuality, resolveQualityTier } from '../data/platformSettings.js';
-import { applyMobileRenderProfile } from './mobilePerf.js';
+import { applyMobileRenderProfile, scheduleIconRDispose } from './mobilePerf.js';
 import { contactTexture, scorchTexture, moltenTexture, trackTexture, headlightTexture, radarSweepTexture, reticleTexture, createOfflineBoltTexture, createRepairWrenchTexture, createStanceBadgeTexture, createExposedEyeTexture } from '../engine/proceduralTextures.js';
 import { computeBattleDamageTrailSpec, buildSuperStrikeTelegraphSpec, computeBuildingPowerAlertSpec, computeBuildingRepairHaloSpec, computeOverclockAuraSpec, computeFuelDepotHazardSpec, computeHeroUltReadySpec, computeGarrisonFortressSpec, computeDebuffVisualSpec, computeUpgradeAuraSpec, computeParachuteDropPose, isFriendlyStealthExposed, computeIronCurtainVisualSpec, createBurningPatchState, computeHarvesterOreFillState, resolveUnitStanceBadge, SUPER_AFTERMATH_CONFIG, createSuperAftermathState, DOWNWASH_AIRCRAFT, computeAircraftDownwashSpec, SEARCHLIGHT_TURRET_TYPES, resolveSearchlightColor } from '../data/indicatorSpecs.js';
 import { createRendererGeoPool, getOverlayGeos } from './entityIndicators.js';
@@ -814,6 +814,7 @@ export class Renderer {
       for (const c of this.world.craters) this.spawnScorch(c.x, c.y, Math.min(3.4, c.r * 1.45), false);
     }
     this.scenic?.rebuild(this.world, this.terrainField, this.worldFog?.uniforms, this.terrainEnvUniforms);
+    if (this.renderer?.shadowMap?.enabled) this.renderer.shadowMap.needsUpdate = true;
   }
 
   setTimeOfDay(tod, pinned = true) { this.scenic?.setTimeOfDay(tod, pinned); }
@@ -1121,10 +1122,12 @@ export class Renderer {
     this.iconCam.lookAt(0, span * 0.24, 0);
     this.iconScene.add(model);
     this.iconR.render(this.iconScene, this.iconCam);
-    const url = this.iconR.domElement.toDataURL();
+    const lost = !!this.iconR.getContext?.()?.isContextLost?.();
+    const url = lost ? '' : this.iconR.domElement.toDataURL();
     this.iconScene.remove(model);
     this.disposeModel(model);
-    this.iconCache.set(key, url);
+    if (url) this.iconCache.set(key, url);
+    scheduleIconRDispose(this);
     return url;
   }
 
@@ -1134,7 +1137,7 @@ export class Renderer {
     if (this.contextLost) return;
     this.contextLost = true;
     if (this.game) {
-      this.game._pausedBeforeGlLoss = !!this.game.paused;
+      this.game._pausedBeforeGlLoss = !!(this.game.paused && !this.game._bgAutoPaused);
       this.game.paused = true;
     }
     const banner = typeof document !== 'undefined' ? document.getElementById('glContextBanner') : null;
@@ -1146,27 +1149,23 @@ export class Renderer {
     const banner = typeof document !== 'undefined' ? document.getElementById('glContextBanner') : null;
     if (banner) banner.hidden = true;
     if (this.game && this.game._pausedBeforeGlLoss !== undefined) {
-      this.game.paused = this.game._pausedBeforeGlLoss;
+      this.game.paused = !!this.game._pausedBeforeGlLoss || !!this.game._bgAutoPaused;
       delete this.game._pausedBeforeGlLoss;
     }
-    // Rebuild GPU-only PMREM environment render targets invalidated by WebGL context loss
-    if (this._envCache instanceof Map) {
-      for (const rt of this._envCache.values()) rt?.dispose?.();
-      this._envCache.clear();
-    } else {
-      this._envCache = new Map();
-    }
+    // Rebuild GPU-only PMREM environment & shadow FBOs invalidated by WebGL context loss
+    if (this._envCache instanceof Map) { for (const rt of this._envCache.values()) rt?.dispose?.(); this._envCache.clear(); }
+    else this._envCache = new Map();
+    if (this.sun?.shadow?.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
     if (this.scene) this.scene.environment = null;
     this._envTod = null;
-    if (!this.lowfx && this.quality?.envMap !== false) {
-      try { this.buildEnvironment(this.scenic?.tod || 'day'); } catch (_) { /* noop */ }
-    }
+    if (!this.lowfx && this.quality?.envMap !== false) { try { this.buildEnvironment(this.scenic?.tod || 'day'); } catch (_) {} }
     if (this.worldFog?.tex) this.worldFog.tex.needsUpdate = true;
     if (this.terrainSplat?.tex) this.terrainSplat.tex.needsUpdate = true;
     if (this.buildZoneTex) this.buildZoneTex.needsUpdate = true;
     if (this.renderer?.shadowMap) this.renderer.shadowMap.needsUpdate = true;
     this.lastFogTick = -1;
-    try { this.resize?.(); } catch (_) { /* noop */ }
+    try { this.resize?.(); } catch (_) {}
+    if (!(this.cv?.clientWidth > 0) && typeof requestAnimationFrame === 'function') requestAnimationFrame(() => this.resize?.());
   }
 
   destroy() {
@@ -1306,6 +1305,7 @@ export class Renderer {
       for (const tex of this._livingIconTexCache.values()) tex?.dispose?.();
       this._livingIconTexCache.clear();
     }
+    if (this._iconDisposeTimer) { clearTimeout(this._iconDisposeTimer); this._iconDisposeTimer = null; }
     if (this.iconR) {
       try { this.iconR.forceContextLoss?.(); this.iconR.dispose?.(); } catch (_) { /* noop */ }
       this.iconR = null;
@@ -1426,7 +1426,7 @@ export class Renderer {
     if (q.envMap && !this.scene.environment) this.updateEnvironmentForTod(this.scenic?.tod || 'day');
     if (!q.envMap && this.scene.environment) this.scene.environment = null;
     if (this.cloudMesh) this.cloudMesh.visible = q.clouds;
-    this.particles?.setBudgetFactor(q.particleBudget);
+    if (this.particles) { this.particles.budget = q.particleBudget; this.particles.setBudgetFactor(1); }
     this.postfx?.setQuality(q.postfx, q.msaa);
     this.resize();
   }

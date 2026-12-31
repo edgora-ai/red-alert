@@ -138,19 +138,31 @@ test('Android: stepThermalFpsGovernor downscales under thermal throttling and re
   }
   assert.equal(shadowUpdates, 3, 'shadowMap should refresh every 2 frames');
 
-  // Feed 3 low-FPS windows (45 frames @ 32 FPS each) -> should step dynLevel up to 3
+  // Feed 3 low-FPS windows spaced past the 5s anti-thrash cooldown -> should step dynLevel up to 3
   mockRen.frameDt = 1 / 32;
-  for (let i = 0; i < 45 * 3; i++) stepThermalFpsGovernor(mockRen);
+  let simMs = 10000;
+  for (let w = 0; w < 3; w++) {
+    for (let i = 0; i < 52; i++) {
+      simMs += 31;
+      stepThermalFpsGovernor(mockRen, simMs);
+    }
+    simMs += 5500;
+  }
   assert.equal(mockRen.dynLevel, 3);
   assert.ok(pr <= 0.86, `expected downscaled pixelRatio <= 0.86, got ${pr}`);
-  assert.equal(mockRen.sun.castShadow, false, 'level 3 disables shadows on hot mobile GPU');
-  assert.ok(particleBudget < 0.35, `expected reduced particle budget, got ${particleBudget}`);
+  assert.equal(mockRen.renderer.shadowMap.enabled, true, 'must keep shadowMap.enabled true to avoid mid-battle shader recompile freeze');
+  assert.equal(mockRen._shadowSkipFrames, 6, 'level 3 widens shadow cadence to 6-frame stride on hot mobile GPU');
+  assert.ok(particleBudget <= 0.42, `expected reduced dynamic particle factor <= 0.42, got ${particleBudget}`);
 
-  // Feed 3 sustained high-FPS windows (45 frames @ 60 FPS each) -> should step dynLevel back down from 3 to 2
+  // Feed 4 sustained high-FPS windows past the 12s upgrade cooldown (1 to flush partial slow window + 3 clean 60fps windows)
   mockRen.frameDt = 1 / 60;
-  for (let i = 0; i < 45 * 3; i++) stepThermalFpsGovernor(mockRen);
-  assert.equal(mockRen.dynLevel, 2, 'should recover one quality tier after 3 high-FPS windows');
-  assert.equal(mockRen.sun.castShadow, true, 'shadows re-enabled when recovering to level 2');
+  simMs += 13000;
+  for (let i = 0; i < 45 * 4 + 10; i++) {
+    simMs += 16;
+    stepThermalFpsGovernor(mockRen, simMs);
+  }
+  assert.equal(mockRen.dynLevel, 2, 'should recover one quality tier after 3 high-FPS windows + cooldown');
+  assert.equal(mockRen._shadowSkipFrames, 4, 'shadow cadence tightens back to 4 frames when recovering to level 2');
 });
 
 // 4. Native Android Bridge haptics & wake-lock
@@ -391,6 +403,82 @@ test('Android: 1-finger pan swipe glides with exponential inertia and minimap to
   mm.destroy();
 });
 
+// 6d. Round 2 Hardening: Screen-Space Air/Hostile Touch Pick, Pinch Keep-Aim, 2->1 Handoff & Hold-No-Drag Safety
+test('Android: Screen-space touch pick hits high-altitude carrier & prefers hostile over melee ally; pinch keeps powerTarget & hands off cleanly', async () => {
+  const { world, renderer, game, input } = createInputHarness(0.45);
+  const ally = world.addUnit('player', 'cheetah', 48, 48);
+  const foe = world.addUnit('enemy', 'tyrant', 48.7, 48.2);
+  const carrier = world.addUnit('enemy', 'carrier', 52, 48);
+  world.updateFog?.();
+
+  // High-altitude carrier (flyY=2.8) dead-center tap MUST pick carrier via 3D screen-space projection
+  const carrierPt = renderer.worldToScreen(carrier.x, 2.8, carrier.y);
+  const pickedAir = input.pickAtScreen(carrierPt.x, carrierPt.y, { minPx: 28, preferHostile: true });
+  assert.equal(pickedAir?.id, carrier.id, 'dead-center tap on high-altitude carrier must pick it');
+
+  // With ally selected, tapping near melee enemy prioritizes enemy over adjacent friendly unit
+  game.selection.add(ally.id);
+  const foePt = renderer.worldToScreen(foe.x, 0.35, foe.y);
+  input.onTouchStart({ preventDefault() {}, touches: [{ clientX: foePt.x, clientY: foePt.y }] });
+  input.onTouchEnd({ preventDefault() {}, type: 'touchend', changedTouches: [{ clientX: foePt.x, clientY: foePt.y }] });
+  assert.equal(game.selection.has(ally.id), true, 'focus-fire tap must NOT wipe selected squad');
+  assert.equal(ally.targetId, foe.id, 'focus-fire tap must lock enemy target');
+
+  // Pinch-zoom while powerTarget is active MUST NOT clear powerTarget, and lifting 1 finger hands off to 1-finger pan
+  game.powerTarget = { id: 'emp', radius: 6 };
+  input.onTouchStart({ preventDefault() {}, touches: [{ clientX: 380, clientY: 200 }, { clientX: 520, clientY: 200 }] });
+  assert.ok(game.powerTarget, '2-finger pinch must preserve active powerTarget');
+  assert.ok(input.pinch, '2-finger touch must initialize pinch');
+  input.onTouchEnd({ preventDefault() {}, type: 'touchend', touches: [{ clientX: 380, clientY: 200 }], changedTouches: [{ clientX: 520, clientY: 200 }] });
+  assert.equal(input.pinch, null, 'lifting 1 of 2 fingers clears pinch');
+  assert.ok(input.touchPan, 'lifting 1 of 2 fingers hands off smoothly to 1-finger touchPan');
+  game.powerTarget = null;
+
+  // Holding 220..480ms without dragging exits cleanly without issuing a stray Move order
+  const orderBefore = ally.order?.type;
+  const gPt = renderer.worldToScreen(44, 0.35, 44);
+  input.onTouchStart({ preventDefault() {}, touches: [{ clientX: gPt.x, clientY: gPt.y }] });
+  await new Promise(r => setTimeout(r, 260));
+  input.onTouchEnd({ preventDefault() {}, type: 'touchend', changedTouches: [{ clientX: gPt.x, clientY: gPt.y }] });
+  assert.equal(ally.order?.type, orderBefore, 'hold-armed release without drag must not issue unintended ground Move');
+  input.destroy();
+});
+
+// 6e. Thermal FPS Governor Stability: Never Toggles ShadowMap Shaders Mid-Battle & Respects Pause/Cooldown
+test('Android: stepThermalFpsGovernor skips while paused and never toggles shadowMap.enabled dynamically on mobile', () => {
+  let dynFactor = 1;
+  let postfxEnabled = true;
+  const ren = {
+    _mobileOptimized: true,
+    _baseShadowSkip: 2,
+    _shadowSkipFrames: 2,
+    dynLevel: 0,
+    fpsAcc: 0,
+    fpsN: 0,
+    frameDt: 1 / 30,
+    game: { paused: true },
+    quality: { dprCap: 1.35, shadows: true, postfx: true, particleBudget: 0.78, ambientStride: 1 },
+    particles: { setBudgetFactor(f) { dynFactor = f; } },
+    postfx: { setQuality(on) { postfxEnabled = on; } },
+    renderer: {
+      shadowMap: { enabled: true, autoUpdate: false, needsUpdate: false },
+      _dpr: 1.35,
+      getPixelRatio() { return this._dpr; },
+      setPixelRatio(v) { this._dpr = v; },
+    },
+    resize() {},
+  };
+  for (let i = 0; i < 60; i++) stepThermalFpsGovernor(ren);
+  assert.equal(ren.dynLevel, 0, 'paused frames must never trigger thermal scaling');
+
+  ren.game.paused = false;
+  for (let i = 0; i < 50; i++) stepThermalFpsGovernor(ren);
+  assert.equal(ren.dynLevel, 1, 'slow 30fps mobile frames should step to dynLevel 1');
+  assert.equal(postfxEnabled, false, 'mobile High must shed heavy PostFX at dynLevel 1');
+  assert.equal(ren.renderer.shadowMap.enabled, true, 'must NEVER toggle shadowMap.enabled mid-battle');
+  assert.ok(dynFactor > 0.7 && dynFactor < 0.85, `expected pure dyn multiplier ~0.78, got ${dynFactor}`);
+});
+
 // 7. Native Kotlin Android Project Integrity
 test('Android: Native Android project files, WebViewAssetLoader, AndroidNative bridge & manifest exist', () => {
   const required = [
@@ -422,6 +510,10 @@ test('Android: Native Android project files, WebViewAssetLoader, AndroidNative b
   assert.match(kt, /RENDERER_PRIORITY_IMPORTANT/);
   assert.match(kt, /addJavascriptInterface\(AndroidNativeBridge\(\), "AndroidNative"\)/);
   assert.match(kt, /__onAndroidBack/);
+  assert.match(kt, /__onAndroidLifecycle/);
+  assert.match(kt, /textZoom = 100/);
+  assert.match(kt, /onRenderProcessGone/);
+  assert.match(kt, /DisplayListener/);
   assert.match(kt, /getDeviceProfile/);
   assert.match(kt, /setKeepScreenOn/);
 });

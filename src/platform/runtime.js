@@ -158,7 +158,7 @@ export function resolveEffectiveQuality(tier, platform = null) {
   };
 }
 
-const HAPTIC_MS = { light: 12, tap: 10, select: 16, command: 22, heavy: 36, boom: 48, alert: 60 };
+const HAPTIC_MS = { light: 12, tap: 10, select: 16, command: 22, heavy: 36, boom: 48, warning: 40, alert: 60, victory: 45 };
 
 export function triggerHaptic(kind = 'light', win = typeof window !== 'undefined' ? window : null) {
   if (!win) return false;
@@ -169,7 +169,9 @@ export function triggerHaptic(kind = 'light', win = typeof window !== 'undefined
     }
     if (typeof win.navigator?.vibrate === 'function') {
       const ms = HAPTIC_MS[kind] ?? 14;
-      win.navigator.vibrate(kind === 'alert' ? [22, 35, 35] : ms);
+      const pattern = (kind === 'alert' || kind === 'warning') ? [22, 35, 35]
+        : (kind === 'victory' ? [22, 35, 28, 45, 50] : ms);
+      win.navigator.vibrate(pattern);
       return true;
     }
   } catch { /* ignore */ }
