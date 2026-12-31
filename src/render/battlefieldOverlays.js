@@ -3,7 +3,7 @@
 
 import * as THREE from '../../vendor/three.module.min.js';
 import { hasFullVision } from '../sim/visibility.js';
-import { collectSuperChargeSpireSpecs, collectSupportTetherSpecs } from '../ui/tacticalUx.js';
+import { collectSuperChargeSpireSpecs, collectSupportTetherSpecs } from '../sim/tacticalUx.js';
 import { createSuperAftermathState, createBurningPatchState } from '../data/indicatorSpecs.js';
 import { getOverlayGeos } from './entityIndicators.js';
 

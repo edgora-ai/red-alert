@@ -7,7 +7,7 @@ import {
 } from '../config.js';
 import { SIDE_COLORS } from '../data/sidePalette.js';
 import { canCastPower } from '../sim/powers.js';
-import { evaluateSquadMatchup, computePlacementSynergy } from './tacticalUx.js';
+import { evaluateSquadMatchup, computePlacementSynergy } from '../sim/tacticalUx.js';
 import { isEn, locHeroSkill, locItemName } from '../i18n/i18n.js';
 import { entityOnHighGround, unitInCraterCover } from '../sim/terrainOps.js';
 import { ACE_AURA_RULES, isInspiredByAce, hasCombinedArmsSupport } from '../sim/combatTactics.js';

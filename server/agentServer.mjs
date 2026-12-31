@@ -118,7 +118,7 @@ export function createAgentArenaServer({
       }
     },
     onMatchUpdate(room) {
-      if (room?.status === 'deleted') {
+      if (room?.status === ROOM_STATUS.DELETED) {
         for (const c of wsClients) {
           if (c.matchId === room.id) {
             c.matchId = null;
@@ -503,14 +503,14 @@ export function createAgentArenaServer({
               const ticks = Math.max(1, Math.min(600, Math.floor(Number(body.ticks) || 60)));
               manager.controlMatch(matchId, { action: 'step', ticks });
             } else {
-              if (room.status === 'waiting') manager.startMatchRoom(matchId);
+              if (room.status === ROOM_STATUS.WAITING) manager.startMatchRoom(matchId);
               const ms = Math.max(150, Math.min(10000, Math.round((Number(body.seconds) || 2) * 1000)));
               const deadline = Date.now() + ms;
               let aborted = false;
               const onClose = () => { if (!res.writableEnded) aborted = true; };
               res.once('close', onClose);
               try {
-                while (!aborted && Date.now() < deadline && !room.match.world.winner && room.status !== 'ended' && room.status !== 'deleted') {
+                while (!aborted && Date.now() < deadline && !room.match.world.winner && room.status !== ROOM_STATUS.ENDED && room.status !== ROOM_STATUS.DELETED) {
                   await new Promise(r => setTimeout(r, Math.min(120, Math.max(10, deadline - Date.now()))));
                 }
               } finally {

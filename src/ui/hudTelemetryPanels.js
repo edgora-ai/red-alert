@@ -1,7 +1,7 @@
 // Red Alert L4 HUD Theater Telemetry & Strip Panels (Alerts, Advisor, Hover Card, Super Timers, Caster, Ticker, Prod Strip, Aim Banner)
 // Acyclic sibling module re-exported by hudPanels.js.
 
-import { computeCounterAdvisor } from './tacticalUx.js';
+import { computeCounterAdvisor } from '../sim/tacticalUx.js';
 import { escapeHtml as esc } from './html.js';
 import { isEn } from '../i18n/i18n.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../input/keybinds.js';

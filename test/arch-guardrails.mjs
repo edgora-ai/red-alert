@@ -194,7 +194,9 @@ test('ARCH-2: Strict orchestrator & universal 2,000-LOC modularity ceiling acros
     'src/sim/lockstep.js': 90,
     'src/audio/audio.js': 1100,
     'src/input/input.js': 1350,
-    'src/ui/tacticalUx.js': 860,
+    'src/sim/tacticalUx.js': 860,
+    'src/meta/progression.js': 660,
+    'src/data/platformSettings.js': 80,
     'src/sim/ai.js': 860,
     'src/ui/hudBindings.js': 980,
     'src/ui/hudPanels.js': 750,
@@ -221,7 +223,7 @@ test('ARCH-2: Strict orchestrator & universal 2,000-LOC modularity ceiling acros
   }
 
   const GLOBAL_MODULE_MAX = 2000;
-  for (const full of walkJs('src', { recursive: true })) {
+  for (const full of walkJs('src', { recursive: true, excludeDirs: ['src/tests'] })) {
     const lines = fs.readFileSync(full, 'utf8').split('\n').length;
     assert.ok(lines <= GLOBAL_MODULE_MAX, `${full} exceeded universal 2,000-LOC modularity ceiling (${lines})`);
   }
@@ -238,7 +240,7 @@ test('ARCH-3: Hardcoded entity .type === ratchet ceilings enforce capability-dri
     'src/sim/aiTactics.js': 9,
     'src/sim/aiTacticalScorers.js': 6,
     'src/input/input.js': 0,
-    'src/ui/tacticalUx.js': 14,
+    'src/sim/tacticalUx.js': 14,
     'src/ui/ui.js': 1,
     'src/ui/hudPanels.js': 24,
     'src/ui/hudDockPanels.js': 12,
@@ -283,13 +285,14 @@ test('ARCH-6: Strict 5-Layer & L4 Domain Directory DAG — zero root sprawl, tra
   const layerRules = [
     { dir: SIM_DIR, forbid: [/\/render\//, /\/render3d\//, /vendor\/three/, /\/ui\//, /\/input\//, /\/audio\//, /\/i18n\//, /\/app\//, /(?:^|\/)main\.js$/, /(?:^|\/)audio(Synth)?\.js$/, /(?:^|\/)(voice|sfx)Catalog\.js$/, /(?:^|\/)i18n(Catalog)?\.js$/] },
     { dir: NET_DIR, forbid: [/\/render\//, /\/render3d\//, /vendor\/three/, /\/ui\//, /\/input\//, /\/audio\//, /\/i18n\//, /\/app\//, /(?:^|\/)main\.js$/, /(?:^|\/)audio(Synth)?\.js$/, /(?:^|\/)i18n(Catalog)?\.js$/, /(?:^|\/)config\.js$/, /\/sim\//, /\/data\//] },
-    { dir: DATA_DIR, forbid: [/\/sim\//, /\/render\//, /\/render3d\//, /vendor\/three/, /\/ui\//, /\/input\//, /\/audio\//, /\/app\//, /\/i18n\//, /(?:^|\/)main\.js$/, /(?:^|\/)renderer\.js$/, /(?:^|\/)ui\.js$/, /(?:^|\/)audio(Synth)?\.js$/] },
-    { dir: 'src/ui', forbid: [/\/render\//, /\/render3d\//, /vendor\/three/, /\/audio\//, /(?:^|\/)main\.js$/] },
-    { dir: 'src/input', forbid: [/\/render\//, /\/render3d\//, /vendor\/three/, /\/audio\//, /(?:^|\/)main\.js$/] },
+    { dir: DATA_DIR, forbid: [/\/sim\//, /\/meta\//, /\/render\//, /\/render3d\//, /vendor\/three/, /\/ui\//, /\/input\//, /\/audio\//, /\/app\//, /\/i18n\//, /(?:^|\/)main\.js$/, /(?:^|\/)renderer\.js$/, /(?:^|\/)ui\.js$/, /(?:^|\/)audio(Synth)?\.js$/] },
+    { dir: 'src/meta', forbid: [/\/render\//, /\/render3d\//, /vendor\/three/, /\/ui\//, /\/input\//, /\/audio\//, /\/app\//, /\/i18n\//, /(?:^|\/)main\.js$/] },
+    { dir: 'src/ui', forbid: [/\/render\//, /\/render3d\//, /vendor\/three/, /\/audio\//, /\/app\//, /(?:^|\/)main\.js$/] },
+    { dir: 'src/input', forbid: [/\/render\//, /\/render3d\//, /vendor\/three/, /\/audio\//, /\/ui\//, /\/app\//, /(?:^|\/)main\.js$/] },
     { dir: 'src/app', forbid: [/\/render\//, /\/render3d\//, /vendor\/three/, /\/audio\//, /(?:^|\/)main\.js$/] },
-    { dir: 'src/render', forbid: [/\/input\//, /\/audio\//, /(?:^|\/)main\.js$/] },
-    { dir: 'src/audio', forbid: [/\/sim\//, /\/render\//, /\/render3d\//, /vendor\/three/, /\/ui\//, /\/input\//, /\/i18n\//, /\/app\//, /(?:^|\/)main\.js$/] },
-    { dir: 'src/i18n', forbid: [/\/sim\//, /\/render\//, /\/render3d\//, /vendor\/three/, /\/ui\//, /\/input\//, /\/audio\//, /\/app\//, /(?:^|\/)main\.js$/] },
+    { dir: 'src/render', forbid: [/\/input\//, /\/audio\//, /\/ui\//, /\/app\//, /(?:^|\/)main\.js$/] },
+    { dir: 'src/audio', forbid: [/\/sim\//, /\/meta\//, /\/render\//, /\/render3d\//, /vendor\/three/, /\/ui\//, /\/input\//, /\/i18n\//, /\/app\//, /(?:^|\/)main\.js$/] },
+    { dir: 'src/i18n', forbid: [/\/sim\//, /\/meta\//, /\/render\//, /\/render3d\//, /vendor\/three/, /\/ui\//, /\/input\//, /\/audio\//, /\/app\//, /(?:^|\/)main\.js$/] },
   ];
   for (const { dir, forbid } of layerRules) {
     for (const full of walkJs(dir, { recursive: true })) {
@@ -302,7 +305,7 @@ test('ARCH-6: Strict 5-Layer & L4 Domain Directory DAG — zero root sprawl, tra
     }
   }
   // Enforce TRANSITIVE Three.js isolation across all non-3D domains (zero indirect vendor/three pull-in)
-  const non3dDirs = [PLATFORM_DIR, NET_DIR, SIM_DIR, DATA_DIR, 'src/ui', 'src/input', 'src/app', 'src/audio', 'src/i18n'];
+  const non3dDirs = [PLATFORM_DIR, NET_DIR, SIM_DIR, DATA_DIR, 'src/meta', 'src/ui', 'src/input', 'src/app', 'src/audio', 'src/i18n'];
   const importCache = new Map();
   const depsOf = (file) => {
     if (!importCache.has(file)) {
@@ -423,17 +426,30 @@ test('ARCH-7: Formal System Interface Contracts & Authentic Red Alert L1/L2 Migr
   assert.ok(audioReg.listTypes().length >= 55, `AudioEventRegistry should expose >=55 Red Alert events, got ${audioReg.listTypes().length}`);
 });
 
-test('ARCH-8: Strict Acyclic ESM Import Graph — ZERO circular dependencies across entire src/**/*.{js,mjs}', () => {
-  const allFiles = walkJs('src', { recursive: true });
+test('ARCH-8: Strict Acyclic ESM Import Graph (File-Level & Directory-Level) — ZERO circular dependencies across entire src/**/*.{js,mjs}', () => {
+  const allFiles = walkJs('src', { recursive: true, excludeDirs: ['src/tests'] });
   const graph = new Map();
+  const dirGraph = new Map();
+  const domainOf = (f) => {
+    const segs = path.normalize(f).split(path.sep);
+    if (segs.length === 2 && segs[1] === 'config.js') return 'src/data';
+    if (segs.length === 2 && segs[1] === 'main.js') return 'src/app';
+    return segs.slice(0, 2).join('/');
+  };
   for (const file of allFiles) {
     const src = fs.readFileSync(file, 'utf8');
     const deps = [];
+    const fromDom = domainOf(file);
+    if (!dirGraph.has(fromDom)) dirGraph.set(fromDom, new Set());
     for (const spec of extractImports(src)) {
       if (!spec.startsWith('.')) continue;
       const target = path.normalize(path.join(path.dirname(file), spec));
       assert.equal(fs.existsSync(target), true, `Broken relative ESM import in ${file}: "${spec}" -> ${target} does not exist`);
       deps.push(target);
+      if (target.startsWith('src' + path.sep)) {
+        const toDom = domainOf(target);
+        if (toDom !== fromDom) dirGraph.get(fromDom).add(toDom);
+      }
     }
     graph.set(file, deps);
   }
@@ -461,6 +477,30 @@ test('ARCH-8: Strict Acyclic ESM Import Graph — ZERO circular dependencies acr
     if (!state.get(file)) dfs(file);
   }
   assert.deepEqual(cycles, [], `Detected circular ESM dependencies:\n${cycles.join('\n')}`);
+
+  // Enforce strict directory-level acyclicity across all src/ domains!
+  const dState = new Map();
+  const dStack = [];
+  const dirCycles = [];
+  function dfsDir(dom) {
+    dState.set(dom, 1);
+    dStack.push(dom);
+    for (const next of dirGraph.get(dom) || []) {
+      const st = dState.get(next) || 0;
+      if (st === 1) {
+        const idx = dStack.indexOf(next);
+        dirCycles.push([...dStack.slice(idx), next].join(' -> '));
+      } else if (st === 0) {
+        dfsDir(next);
+      }
+    }
+    dStack.pop();
+    dState.set(dom, 2);
+  }
+  for (const dom of dirGraph.keys()) {
+    if (!dState.get(dom)) dfsDir(dom);
+  }
+  assert.deepEqual(dirCycles, [], `Detected directory-level cycles in src/:\n${dirCycles.join('\n')}`);
 });
 
 test('ARCH-9: Playable 2nd 3D RTS (examples/dune-rts/) exercises full 5-layer stack with ZERO Red Alert imports, bit-exact L1 replay & 2-peer Lockstep', () => {
@@ -1433,7 +1473,7 @@ test('ARCH-12: Commercial GPU Draw-Call Budget, Vertex-Color Coalescing & Instan
 
 test('ARCH-13: Authoritative Backend server/ Domain DAG, Acyclicity, 1,100-LOC Ceiling, Single WS Gateway & Sim Broadcast Purity', () => {
   const SERVER_DIR = 'server';
-  const serverFiles = walkJs(SERVER_DIR, { recursive: true });
+  const serverFiles = walkJs(SERVER_DIR, { recursive: true, excludeDirs: ['server/tests'] });
   assert.ok(serverFiles.length >= 20, `expected >=20 modular backend files under server/, found ${serverFiles.length}`);
 
   // 1) Universal 1,100-LOC modularity ceiling across 100% of server/**/*.mjs
@@ -1476,11 +1516,16 @@ test('ARCH-13: Authoritative Backend server/ Domain DAG, Acyclicity, 1,100-LOC C
     }
     graph.set(full, resolvedLocal);
 
-    // Single RFC 6455 WebSocket implementation law (zero duplicated framing outside server/shared/wsFrame.mjs)
+    // Single RFC 6455 WebSocket implementation law & canonical state enum law
     if (full !== path.normalize('server/shared/wsFrame.mjs')) {
       const clean = stripComments(src);
       assert.equal(/function\s+attachWebSocket\s*\(/.test(clean), false, `${full} duplicates attachWebSocket (must import server/shared/wsFrame.mjs)`);
       assert.equal(clean.includes('258EAFA5-E914-47DA-95CA-C5AB0DC85B11'), false, `${full} duplicates WS_MAGIC (must import server/shared/wsFrame.mjs)`);
+    }
+    if (full !== path.normalize('server/shared/states.mjs') && full !== path.normalize('server/lanServer.mjs')) {
+      const clean = stripComments(src);
+      assert.equal(/\bstatus\s*[!=]==?\s*['"](waiting|running|ended|deleted)['"]/.test(clean), false, `${full} uses bare RoomStatus string (must import ROOM_STATUS from server/shared/states.mjs)`);
+      assert.equal(/\b(?:phase|directorPhase)\s*(?:\|\||[!=]==?)\s*['"](CALM|TENSION|CLASH|CLIMAX)['"]/.test(clean), false, `${full} uses bare DirectorPhase string (must import DIRECTOR_PHASE from server/shared/states.mjs)`);
     }
   }
 

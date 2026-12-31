@@ -1,7 +1,7 @@
 // M6 纯静态 Web 生产构建脚本（零外部打包依赖，产物 dist/ 可直接部署静态托管或供 Tauri/Electron 封装 Steam）
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, relative, resolve, sep as pathSep } from 'node:path';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const DIST = join(ROOT, 'dist');
@@ -35,7 +35,7 @@ export function buildDist({ root = ROOT, dist = DIST, quiet = false } = {}) {
     if (!existsSync(src)) throw new Error(`缺少必需资源目录: ${dir}`);
     cpSync(src, join(dist, dir), {
       recursive: true,
-      filter: p => !p.endsWith('.DS_Store') && !p.endsWith('kernel.yaml') && !p.endsWith('KERNEL.md'),
+      filter: p => !p.endsWith('.DS_Store') && !p.endsWith('kernel.yaml') && !p.endsWith('KERNEL.md') && !p.includes(`${pathSep}tests${pathSep}`) && !p.endsWith(`${pathSep}tests`),
     });
   }
 

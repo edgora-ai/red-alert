@@ -18,6 +18,7 @@ import {
 } from './anchorSkills.mjs';
 import { moderateAnchorOutput } from '../shared/anchorGuardrails.mjs';
 import { triggerDirectorHighlight } from '../arena/arenaDirector.mjs';
+import { ROOM_STATUS } from '../shared/states.mjs';
 
 const LLM_TIMEOUT_MS = 7500;
 const EXTERNAL_YIELD_MS = 65000;
@@ -448,7 +449,7 @@ export function createBuiltinAnchorAgent({
   }
 
   async function castBeatForRoom(room, { wakeReason = 'STORYLINE_BEAT', force = false } = {}) {
-    if (!room || room.status === 'deleted') return null;
+    if (!room || room.status === ROOM_STATUS.DELETED) return null;
     if (!force && isExternalDeskActive(room)) return { yielded: true, reason: 'external_anchor_active' };
 
     const brief = manager.getBroadcastBrief(room.id);
@@ -491,7 +492,7 @@ export function createBuiltinAnchorAgent({
             ...prompt,
             llmStreamFn,
             onBeat: (beat, idx) => {
-              if (room.status === 'deleted' || (!force && isExternalDeskActive(room))) return;
+              if (room.status === ROOM_STATUS.DELETED || (!force && isExternalDeskActive(room))) return;
               const mod = moderateAnchorOutput([beat], { seed: matchMem.exchangeCount + idx });
               const safeBeat = mod.lines[0];
               if (mod.filtered) { filteredOutputs++; wasFiltered = true; }
@@ -541,7 +542,7 @@ export function createBuiltinAnchorAgent({
     if (!output?.lines?.length && !earlyDispatchedLines.length) return null;
 
     // Re-check external anchor yield after async LLM call
-    if (!force && (room.status === 'deleted' || isExternalDeskActive(room))) {
+    if (!force && (room.status === ROOM_STATUS.DELETED || isExternalDeskActive(room))) {
       return { yielded: true, reason: 'external_anchor_active' };
     }
 
@@ -622,7 +623,7 @@ export function createBuiltinAnchorAgent({
     while (runningLoop && isEnabled) {
       try {
         const room = manager?.getActiveLiveRoom?.();
-        if (!room || room.status === 'deleted' || room.stepMode) {
+        if (!room || room.status === ROOM_STATUS.DELETED || room.stepMode) {
           await new Promise(r => { const t = setTimeout(r, 1500); t.unref?.(); });
           continue;
         }
@@ -632,7 +633,7 @@ export function createBuiltinAnchorAgent({
         }
 
         // Distill ended match memory once even if outro already played
-        if (room.match?.world?.winner || room.status === 'ended') {
+        if (room.match?.world?.winner || room.status === ROOM_STATUS.ENDED) {
           const matchMem = memoryStore.getMatchMemory(room.id);
           if (!matchMem.outroDone) {
             await castBeatForRoom(room, { wakeReason: 'MATCH_END' });
@@ -644,7 +645,7 @@ export function createBuiltinAnchorAgent({
           continue;
         }
 
-        if (room.status !== 'running' || room.paused || isExternalDeskActive(room)) {
+        if (room.status !== ROOM_STATUS.RUNNING || room.paused || isExternalDeskActive(room)) {
           await new Promise(r => { const t = setTimeout(r, 1500); t.unref?.(); });
           continue;
         }

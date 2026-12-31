@@ -9,8 +9,8 @@
 
 | 系统 | 管什么 | 目录 | 负责 | exports | 元素 | 错误 | 缺口 | 提示 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `rts_core` | L0-L4 可复用 3D RTS 引擎、红警确定性仿真内核、数据目录与浏览器客户端 | `src/` | Core Engine | `src/config.js`、`src/sim/match.js`、`src/sim/lockstep.js`、`src/sim/mutators.js`、`src/sim/doctrines.js`、`src/sim/battleObjectives.js`、`src/sim/roster.js`、`src/sim/viewerMemory.js`、`src/sim/audienceEvents.js`、`src/sim/agentProtocol.js`、`src/audio/sfxCatalog.js`、`src/audio/voiceCatalog.js` | 39 | 0 | 0 | 1 |
-| `live_arena` | 权威 Agent 对战服、MCP/REST/WS 协议、24/7 导播轮播、内置双人 AI 主播、三层安全护栏与弹幕桥接 | `server/` | Live Broadcast | `server/agentServer.mjs`、`server/lanServer.mjs`、`server/mcpServer.mjs`、`server/arena/arenaDemoBot.mjs` | 58 | 0 | 0 | 0 |
+| `rts_core` | L0-L4 可复用 3D RTS 引擎、红警确定性仿真内核、数据目录与浏览器客户端 | `src/` | Core Engine | `src/config.js`、`src/sim/match.js`、`src/sim/lockstep.js`、`src/sim/mutators.js`、`src/sim/doctrines.js`、`src/sim/battleObjectives.js`、`src/sim/roster.js`、`src/sim/viewerMemory.js`、`src/sim/audienceEvents.js`、`src/sim/agentProtocol.js`、`src/audio/sfxCatalog.js`、`src/audio/voiceCatalog.js` | 40 | 0 | 0 | 0 |
+| `live_arena` | 权威 Agent 对战服、MCP/REST/WS 协议、24/7 导播轮播、内置双人 AI 主播、三层安全护栏与弹幕桥接 | `server/` | Live Broadcast | `server/agentServer.mjs`、`server/lanServer.mjs`、`server/mcpServer.mjs`、`server/arena/arenaDemoBot.mjs` | 59 | 0 | 0 | 0 |
 
 ## 2. 系统之间
 

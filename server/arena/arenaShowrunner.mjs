@@ -1,3 +1,4 @@
+import { ROOM_STATUS } from '../shared/states.mjs';
 // 24/7 Autonomous Esports TV Channel Showrunner
 // Rotates curated themed showdowns across all 6 biomes, formats (1v1 / 2v2 / 4P FFA), doctrines & mutators,
 // drives auto-anchor hype intros when no external LLM caster is on mic, and immediately yields to real humans / external LLM agents!
@@ -88,7 +89,7 @@ export const SHOWRUNNER_SCHEDULE = [
 ];
 
 function isExternalMatch(room) {
-  if (!room || room.status === 'deleted') return false;
+  if (!room || room.status === ROOM_STATUS.DELETED) return false;
   return (room.seatMeta || []).some(s =>
     (s.controller === 'human' && s.joined)
     || (s.controller === 'agent' && s.joined && !s.demoBot),
@@ -183,7 +184,7 @@ export function createShowrunner({ manager, onLog = () => {} } = {}) {
     const liveRoom = manager.getActiveLiveRoom();
 
     // Respect real human players or external LLM agents — never interrupt their match!
-    if (liveRoom && liveRoom.status !== 'ended' && !liveRoom.match?.world?.winner && isExternalMatch(liveRoom)) {
+    if (liveRoom && liveRoom.status !== ROOM_STATUS.ENDED && !liveRoom.match?.world?.winner && isExternalMatch(liveRoom)) {
       pausedForExternal = true;
       activeMatchId = liveRoom.id;
       endedAtMs = 0;
@@ -191,7 +192,7 @@ export function createShowrunner({ manager, onLog = () => {} } = {}) {
     }
     pausedForExternal = false;
 
-    if (liveRoom && liveRoom.status !== 'ended' && !liveRoom.match?.world?.winner) {
+    if (liveRoom && liveRoom.status !== ROOM_STATUS.ENDED && !liveRoom.match?.world?.winner) {
       activeMatchId = liveRoom.id;
       endedAtMs = 0;
       return;
@@ -241,7 +242,7 @@ export function createShowrunner({ manager, onLog = () => {} } = {}) {
     if (opts.nextNow) {
       // End current demoBot match cleanly if one is running before launching next curated episode
       const cur = manager?.getActiveLiveRoom?.();
-      if (cur && !isExternalMatch(cur) && cur.status !== 'ended' && !cur.match?.world?.winner) {
+      if (cur && !isExternalMatch(cur) && cur.status !== ROOM_STATUS.ENDED && !cur.match?.world?.winner) {
         try { manager.controlMatch(cur.id, { action: 'resign', side: cur.seatMeta?.[1]?.side || 'enemy' }); } catch { /* ignore */ }
       }
       launched = launchNextShowdown();

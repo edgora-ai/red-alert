@@ -7,6 +7,7 @@ import https from 'node:https';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { CONNECT_STATE } from '../shared/states.mjs';
 
 export const BILI_OP = {
   HEARTBEAT: 2,
@@ -161,7 +162,7 @@ export function createBiliLiveConnector({ onEvents = () => {}, onStatus = () => 
   let backoffMs = 3000;
   let targetRoomId = null;
   let targetCookie = '';
-  let state = 'disconnected'; // 'disconnected' | 'connecting' | 'connected' | 'reconnecting'
+  let state = CONNECT_STATE.DISCONNECTED; // 'disconnected' | 'connecting' | 'connected' | 'reconnecting'
   let realRoomId = null;
   let popularity = 0;
   let receivedEvents = 0;
@@ -192,12 +193,12 @@ export function createBiliLiveConnector({ onEvents = () => {}, onStatus = () => 
   async function openConnection(myEpoch) {
     if (myEpoch !== epoch || !targetRoomId) return;
     if (typeof WebSocketImpl !== 'function') {
-      state = 'disconnected';
+      state = CONNECT_STATE.DISCONNECTED;
       lastError = 'WebSocket runtime unavailable in this Node version';
       emitStatus();
       return;
     }
-    state = 'connecting';
+    state = CONNECT_STATE.CONNECTING;
     lastError = null;
     emitStatus();
 
@@ -243,7 +244,7 @@ export function createBiliLiveConnector({ onEvents = () => {}, onStatus = () => 
         const batch = [];
         for (const pkt of packets) {
           if (pkt.op === BILI_OP.AUTH_REPLY) {
-            state = 'connected';
+            state = CONNECT_STATE.CONNECTED;
             emitStatus();
           } else if (pkt.op === BILI_OP.HEARTBEAT_REPLY) {
             popularity = pkt.popularity || popularity;
@@ -267,7 +268,7 @@ export function createBiliLiveConnector({ onEvents = () => {}, onStatus = () => 
       sock.onclose = () => {
         if (myEpoch !== epoch) return;
         closeSocket();
-        state = 'reconnecting';
+        state = CONNECT_STATE.RECONNECTING;
         emitStatus();
         reconnectTimer = setTimeout(() => {
           reconnectTimer = null;
@@ -279,7 +280,7 @@ export function createBiliLiveConnector({ onEvents = () => {}, onStatus = () => 
     } catch (err) {
       if (myEpoch !== epoch) return;
       lastError = err?.message || String(err);
-      state = 'reconnecting';
+      state = CONNECT_STATE.RECONNECTING;
       emitStatus();
       reconnectTimer = setTimeout(() => {
         reconnectTimer = null;
@@ -313,7 +314,7 @@ export function createBiliLiveConnector({ onEvents = () => {}, onStatus = () => 
     targetRoomId = null;
     realRoomId = null;
     targetCookie = '';
-    state = 'disconnected';
+    state = CONNECT_STATE.DISCONNECTED;
     lastError = null;
     emitStatus();
     return status();
@@ -321,7 +322,7 @@ export function createBiliLiveConnector({ onEvents = () => {}, onStatus = () => 
 
   function status() {
     return {
-      connected: state === 'connected',
+      connected: state === CONNECT_STATE.CONNECTED,
       state,
       roomId: targetRoomId,
       realRoomId,

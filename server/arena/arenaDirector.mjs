@@ -4,7 +4,7 @@
 
 import { TICK_RATE, UNITS, WEAPONS } from '../../src/config.js';
 import { describeSector } from './broadcastCaster.mjs';
-import { DIRECTOR_PHASE } from '../shared/states.mjs';
+import { DIRECTOR_PHASE, ROOM_STATUS } from '../shared/states.mjs';
 
 export { DIRECTOR_PHASE };
 
@@ -81,7 +81,7 @@ export function createBroadcastDirectorState(room) {
   return {
     hypeScore: 16,
     peakHypeScore: 16,
-    directorPhase: 'CALM', // 'CALM' | 'TENSION' | 'CLASH' | 'CLIMAX'
+    directorPhase: DIRECTOR_PHASE.CALM, // 'CALM' | 'TENSION' | 'CLASH' | 'CLIMAX'
     spotlight: null,
     storyline: null,
     recentKills: [],       // rolling 8s kill records
@@ -127,10 +127,10 @@ export function formatHighlightChapters(highlightReel = [], lang = 'zh') {
 }
 
 function phaseForHype(score) {
-  if (score >= 82) return 'CLIMAX';
-  if (score >= 60) return 'CLASH';
-  if (score >= 34) return 'TENSION';
-  return 'CALM';
+  if (score >= 82) return DIRECTOR_PHASE.CLIMAX;
+  if (score >= 60) return DIRECTOR_PHASE.CLASH;
+  if (score >= 34) return DIRECTOR_PHASE.TENSION;
+  return DIRECTOR_PHASE.CALM;
 }
 
 function seatLabel(room, side) {
@@ -311,8 +311,8 @@ export function flushDirectorWaiters(room, reason = 'S_TIER_HIGHLIGHT') {
 export function waitForDirectorBeat(room, { maxSec = 7.5, sinceSeq = null, leadSec = 4.2, signal = null } = {}) {
   const dir = room?.director;
   const w = room?.match?.world;
-  if (!dir || !w || room.status === 'deleted') {
-    return Promise.resolve({ wakeReason: room?.status === 'deleted' ? 'ROOM_CLOSED' : 'IMMEDIATE', waitedMs: 0 });
+  if (!dir || !w || room.status === ROOM_STATUS.DELETED) {
+    return Promise.resolve({ wakeReason: room?.status === ROOM_STATUS.DELETED ? 'ROOM_CLOSED' : 'IMMEDIATE', waitedMs: 0 });
   }
   if (signal?.aborted) return Promise.resolve({ wakeReason: 'ABORTED', waitedMs: 0 });
   const cappedMs = Math.max(800, Math.min(16000, Math.round((Number(maxSec) || 7.5) * 1000)));
@@ -328,7 +328,7 @@ export function waitForDirectorBeat(room, { maxSec = 7.5, sinceSeq = null, leadS
   };
 
   // Match end always wakes immediately
-  if (w.winner || room.status === 'ended') {
+  if (w.winner || room.status === ROOM_STATUS.ENDED) {
     return Promise.resolve({ wakeReason: 'MATCH_END', waitedMs: 0 });
   }
   // Unseen S-tier highlight wakes immediately ONLY once current speech is within pipeline lead time (prevents 4-6 sentence pileups!)
@@ -375,11 +375,11 @@ export function waitForDirectorBeat(room, { maxSec = 7.5, sinceSeq = null, leadS
     signal?.addEventListener?.('abort', onAbort, { once: true });
     pollTimer = setInterval(() => {
       const now = Date.now();
-      if (room.status === 'deleted') {
+      if (room.status === ROOM_STATUS.DELETED) {
         finish('ROOM_CLOSED');
         return;
       }
-      if (w.winner || room.status === 'ended') {
+      if (w.winner || room.status === ROOM_STATUS.ENDED) {
         finish('MATCH_END');
         return;
       }
@@ -391,13 +391,13 @@ export function waitForDirectorBeat(room, { maxSec = 7.5, sinceSeq = null, leadS
       // Smooth calm/tension beat once playback is within target pre-roll window
       const elapsed = now - startMs;
       if (elapsed >= calmTargetMs && isPlaybackClearForLead(now)) {
-        finish(dir.directorPhase === 'CLASH' || dir.directorPhase === 'CLIMAX' ? 'CLASH_PULSE' : 'STORYLINE_BEAT');
+        finish(dir.directorPhase === DIRECTOR_PHASE.CLASH || dir.directorPhase === DIRECTOR_PHASE.CLIMAX ? 'CLASH_PULSE' : 'STORYLINE_BEAT');
       }
     }, 200);
     pollTimer.unref?.();
 
     timeoutTimer = setTimeout(() => {
-      finish(dir.directorPhase === 'CLASH' || dir.directorPhase === 'CLIMAX' ? 'CLASH_PULSE' : 'STORYLINE_BEAT');
+      finish(dir.directorPhase === DIRECTOR_PHASE.CLASH || dir.directorPhase === DIRECTOR_PHASE.CLIMAX ? 'CLASH_PULSE' : 'STORYLINE_BEAT');
     }, cappedMs);
     timeoutTimer.unref?.();
   });

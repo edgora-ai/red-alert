@@ -3,7 +3,7 @@
 
 import { T, ECON, BUILDINGS, UNITS, UPGRADES, TICK_RATE, buildTicks } from '../config.js';
 import { visibleToPlayer, hasFullVision } from '../sim/visibility.js';
-import { collectSuperChargeSpireSpecs } from './tacticalUx.js';
+import { collectSuperChargeSpireSpecs } from '../sim/tacticalUx.js';
 import { isEn, locItemName } from '../i18n/i18n.js';
 
 export const AIR_FLAGSHIPS = new Set(['kirov', 'carrier', 'gunship']);

@@ -3,6 +3,7 @@
 // and auto-binds to the currently active live broadcast match across endless map rotations (`?live=1`).
 
 import { resolveUnitAlias } from '../../src/sim/viewerMemory.js';
+import { ROOM_STATUS } from '../shared/states.mjs';
 
 const NEGATION_ZH_RE = /(?:别|不要|别再|千万别|不想|不是|不)(?:押|买|投|挺|支持|喜欢|爱|看)?$/;
 const NEGATION_EN_RE = /\b(?:don'?t|do\s+not|never|not|no)\s+(?:bet|pick|predict|like|love|want)?\s*$/i;
@@ -234,8 +235,8 @@ export function resolveActiveLiveMatch(manager) {
   const list = manager?.listMatches?.() || [];
   if (!list.length) return null;
   const byTimeDesc = [...list].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-  return byTimeDesc.find(m => m.status === 'running')
-    || byTimeDesc.find(m => m.status === 'waiting')
+  return byTimeDesc.find(m => m.status === ROOM_STATUS.RUNNING)
+    || byTimeDesc.find(m => m.status === ROOM_STATUS.WAITING)
     || byTimeDesc[0]
     || null;
 }
@@ -260,7 +261,7 @@ export function createLivePlatformBridge() {
               return active ? manager.getMatchRoom(active.id) : null;
             })());
 
-    if (!targetMatch || targetMatch.status === 'deleted') {
+    if (!targetMatch || targetMatch.status === ROOM_STATUS.DELETED) {
       return { ok: false, error: 'No active live match available for danmaku bridge', ingested: 0 };
     }
 

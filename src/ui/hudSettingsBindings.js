@@ -4,7 +4,7 @@
 import { DIFFS, HERO_SKILLS } from '../config.js';
 import { applyColorblindPalette } from '../data/sidePalette.js';
 import { factionPowers } from '../sim/powers.js';
-import { getQualityPreset, loadUserSettings, resolveQualityTier, saveUserSettings } from '../app/platformSettings.js';
+import { getQualityPreset, loadUserSettings, resolveQualityTier, saveUserSettings } from '../data/platformSettings.js';
 import { createStorageAdapter } from '../platform/storage.js';
 import { isEn } from '../i18n/i18n.js';
 import { DEFAULT_KEYBINDS, keyLabel } from '../input/keybinds.js';

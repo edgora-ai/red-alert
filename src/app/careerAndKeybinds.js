@@ -12,7 +12,7 @@ import {
   unlockOrEquipKeystone, purchaseMeritUnlock,
   loadCampaignProfile, resetCampaignProfile,
   exportCommanderProfile, importCommanderProfile,
-} from './progression.js';
+} from '../meta/progression.js';
 import { escapeHtml } from '../ui/html.js';
 import { copyToClipboard } from '../platform/runtime.js';
 import { portraitSvg } from '../ui/drama.js';
