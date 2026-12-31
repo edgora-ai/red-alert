@@ -24,7 +24,7 @@ const MOBILE_ONBOARD_ZH = {
   ],
   cast_skill: [
     '③ 支援技能与英雄大招',
-    '选中部队后底部浮现专属微操与技能槽，轻点卫星扫描、电磁脉冲或英雄大招掌控团战！',
+    '右侧常驻悬浮「支援技能 / 战术狂热」按钮，微操部队的同时一指释放扫描、EMP 或英雄大招掌控团战！',
     '支援技能免费冷却循环，团战前先手收益极高',
   ],
   surge_finish: [
@@ -37,17 +37,17 @@ const MOBILE_ONBOARD_ZH = {
 const MOBILE_ONBOARD_EN = {
   select_move: [
     '1. Pan & Multi-Select',
-    'Swipe 1 finger to pan, pinch to zoom; tap Screen/Army or hold 0.2s & drag to box-select, then tap enemy or ground to attack/move.',
-    'Double-tap a unit for all same-type on screen · Toggle +Add for multi-tap',
+    'Swipe 1 finger to pan, pinch to zoom; tap VIEW/ARMY or hold 0.2s & drag to box-select, then tap enemy or ground to attack/move.',
+    'Double-tap a unit for all same-type on screen · Toggle +ADD for multi-tap',
   ],
   produce_build: [
     '2. Build & Expand',
-    'Tap the bottom-right Build button to open the slide-over drawer; when a building finishes, tap green terrain to place it.',
-    'Enable Auto-Adjutant in the ⚙ menu to automate power & harvesters',
+    'Tap the bottom-right Build button to open the slide-over drawer; when a building finishes, tap green terrain or ⚡ Auto-Place.',
+    'Tap 🤖 in the top bar anytime to automate power & harvesters',
   ],
   cast_skill: [
     '3. Tactical Powers & Ultimates',
-    'Tap glowing Commander Power or Hero Ultimate pills along the bottom to turn the battle!',
+    'Tap glowing Commander Power pills on the right edge or Hero ULT at the bottom to turn the battle!',
     'Powers recharge for free — open fights with Recon Scan or EMP',
   ],
   surge_finish: [

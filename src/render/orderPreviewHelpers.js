@@ -171,9 +171,10 @@ export function syncMarkers(ren) {
       : marker.type === 'special' ? 0xffd65c
       : 0x7ee787;
     const gy = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(marker.x, marker.y)) : 0;
+    const mobMul = (ren._mobileOptimized || (ren.vh > 0 && ren.vh < 460)) ? 1.45 : 1;
     ring.visible = true;
     ring.position.set(marker.x, gy + 0.07, marker.y);
-    ring.scale.setScalar(0.5 + (1 - alpha) * 1.6);
+    ring.scale.setScalar((0.5 + (1 - alpha) * 1.6) * mobMul);
     ring.material.color.setHex(colorHex);
     ring.material.opacity = alpha;
     if (ring.userData.pin) {

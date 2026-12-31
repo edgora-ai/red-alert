@@ -77,6 +77,9 @@ export function createLobbyShell(app) {
       app.renderer?.destroy?.();
       app.renderer = null;
       game.renderer = null;
+      delete game._pausedBeforeGlLoss;
+      game._bgAutoPaused = false;
+      app.drama?.setRenderer?.(null);
       app.drama?.reset?.();
       app.techTree?.close?.();
       app.match = null;
@@ -105,7 +108,7 @@ export function createLobbyShell(app) {
         'replayBar', 'survivalHUD', 'tacticalPicker', 'modulePicker', 'cmdDock', 'riftHUD',
         'swTimers', 'bossBar', 'aceSquadBar', 'battleTicker', 'casterBar', 'alertStrip',
         'eventPill', 'groupBar', 'hoverCard', 'aimBanner', 'alertBanner', 'advisorPill',
-        'lanHudBadge', 'doctrineWrap', 'battleRoster', 'pingWheel', 'arenaHud', 'arenaLiveCaption',
+        'lanHudBadge', 'doctrineWrap', 'battleRoster', 'pingWheel', 'arenaHud', 'arenaLiveCaption', 'glContextBanner',
       ]) {
         const el = document.getElementById(id);
         if (el) el.hidden = true;

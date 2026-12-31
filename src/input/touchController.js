@@ -155,6 +155,21 @@ function handleSmartTouchTap(inp, px, py, { selectOnly = false } = {}) {
   if (picked && !w.allied(me, picked.side)) {
     inp.lastClick = null;
     if (hasSel && !selectOnly) {
+      // 中立建筑（非易爆油罐）：仅工程兵占领或步兵进驻堡垒时触发特技反馈，否则当空地移动避免假红圈空点
+      const isNeutralNonTrap = picked.side === 'neutral' && !BUILDINGS[picked.type]?.explosiveTrap;
+      if (isNeutralNonTrap) {
+        const canCap = selUnits.some(u => UNITS[u.type]?.capture) && picked.kind === 'building';
+        const canGar = (BUILDINGS[picked.type]?.garrisonCap || 0) > 0 && selUnits.some(u => canUnitGarrison(u, picked));
+        if (canCap || canGar) {
+          inp.rightCommand(picked.x, picked.y, false, false, picked);
+          spawnTouchRipple(px, py, 'special');
+          triggerHaptic('command');
+        } else {
+          const ok = inp.rightCommand(t.x, t.y, false);
+          if (ok !== false) { spawnTouchRipple(px, py, 'move'); triggerHaptic('tap'); }
+        }
+        return;
+      }
       const ok = inp.rightCommand(picked.x, picked.y, false, false, picked);
       if (ok !== false) {
         spawnTouchRipple(px, py, 'attack');
@@ -256,12 +271,13 @@ export function onTouchStart(inp, e) {
   inp.game.userPlay = true;
   const targeting = inp.game.blinkTarget || inp.game.novaTarget || inp.game.powerTarget || inp.superTarget
     || inp.attackMove || inp.patrolMode || inp.reverseMode || inp.forceFireMode;
+  const { px, py } = inp.canvasPos(finger);
   let build = null;
   const me = inp.world.localSide;
   if (!targeting && inp.world.sides[me]?.placing) {
-    build = inp.world.sides[me].placing;
+    // 经典模式全图拖动放建筑；星核模式尊重建造半径（圈外可照常点选/指挥部队）
+    if (!inp.world.rift || inp.placingAt(inp.s2t(px, py))) build = inp.world.sides[me].placing;
   }
-  const { px, py } = inp.canvasPos(finger);
   const mode = targeting || build ? 'target' : inp.touchMode;
   inp.touchTap = {
     x, y, px, py, mode,
@@ -469,7 +485,7 @@ export function onTouchEnd(inp, e) {
   const point = { button: 0, clientX, clientY, _touch: true };
   if (tap.mode === 'target') {
     if (typeof document.elementFromPoint === 'function' && document.elementFromPoint(clientX, clientY) !== inp.cv) {
-      cancelTouch(inp);
+      cancelTouch(inp, { keepAim: true });
     } else if (tap.build) {
       const off = offsetPlacementFinger(inp, finger);
       const { px, py } = inp.canvasPos(off);
@@ -479,14 +495,13 @@ export function onTouchEnd(inp, e) {
         const ok = inp.world.issueCommand(me, { type: 'build', tx: t.x, ty: t.y });
         if (ok) {
           spawnTouchRipple(px, py, 'special');
-          triggerHaptic('command');
+          triggerHaptic('heavy');
         } else {
           spawnTouchRipple(px, py, 'attack');
           triggerHaptic('warning');
         }
       }
     } else if (tap.moved) {
-      // 瞄准态单指拖动仅滑动地图找目标，离手带惯性，不误放超武/技能
       if (pan?.moved && (performance.now() - (pan.lastT || 0)) < 110) {
         const sp = Math.hypot(pan.vx || 0, pan.vy || 0);
         if (sp > 1.4) {
@@ -494,11 +509,16 @@ export function onTouchEnd(inp, e) {
           inp._touchInertia = { vx: pan.vx * cap, vy: pan.vy * cap };
         }
       }
-    } else if ((!tap.blink || inp.game.blinkTarget) && (!tap.nova || inp.game.novaTarget)) {
-      const { px, py } = inp.canvasPos(point);
-      inp.onDown(point);
-      spawnTouchRipple(px, py, 'attack');
-      triggerHaptic('command');
+    } else {
+      const stillAiming = !!(inp.game.blinkTarget || inp.game.novaTarget || inp.game.powerTarget || inp.superTarget
+        || inp.attackMove || inp.patrolMode || inp.reverseMode || inp.forceFireMode);
+      if (stillAiming && (!tap.blink || inp.game.blinkTarget) && (!tap.nova || inp.game.novaTarget)) {
+        const { px, py } = inp.canvasPos(point);
+        inp.onDown(point);
+        inp.dragStart = null;
+        spawnTouchRipple(px, py, 'attack');
+        triggerHaptic('command');
+      }
     }
     return;
   }
