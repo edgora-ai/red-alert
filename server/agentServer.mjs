@@ -21,6 +21,7 @@ import { createBiliLiveConnector } from './live/biliLiveConnector.mjs';
 import { createPersistentAnchorMemoryStore } from './anchor/anchorMemoryStore.mjs';
 import { createBuiltinAnchorAgent } from './anchor/anchorAgent.mjs';
 import { getLanAddresses, attachWebSocket, writeWebSocketHandshake, readJsonBody, sendJson } from './shared/wsFrame.mjs';
+import { isLoopbackAddress, isAllowedCorsOrigin, buildCorsHeaders, isRequestWriteAuthorized } from './shared/httpSecurity.mjs';
 import { ROOM_STATUS } from './shared/states.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -50,7 +51,7 @@ const MAX_WS_CLIENTS = 128;
 
 export function createAgentArenaServer({
   port = 8090,
-  host = '0.0.0.0',
+  host = process.env.ARENA_HOST || '127.0.0.1',
   rootDir = ROOT_DIR,
   silent = false,
   viewerStorePath = path.join(ROOT_DIR, 'data', 'arena-viewers.json'),
@@ -63,9 +64,10 @@ export function createAgentArenaServer({
   builtinAnchorEnabled = process.env.ANCHOR_BUILTIN !== '0',
   anchorLlmCallFn = null,
   anchorLlmStreamFn = null,
+  maxActiveMatches = 12,
 } = {}) {
   let boundPort = port;
-  const wsClients = new Set(); // { ws, matchId, side, claimedHumanSide }
+  const wsClients = new Set(); // { ws, matchId, side, claimedHumanSide, canWrite, msgCount, msgWindowAt }
   const ipRateBuckets = new Map();
   const rootAbs = path.resolve(rootDir);
   const persistedViewers = createPersistentViewerStore(viewerStorePath);
@@ -74,8 +76,12 @@ export function createAgentArenaServer({
   const ttsService = createArenaTtsService({ enabled: ttsEnabled, synthFn: ttsSynthFn });
   const liveBridge = createLivePlatformBridge();
 
-  function checkRateLimit(req, limit = 60, windowMs = 10000) {
-    const ip = String(req.socket?.remoteAddress || 'local');
+  function replyJson(req, res, status, data) {
+    return sendJson(res, status, data, { req, corsHeaders: buildCorsHeaders(req) });
+  }
+
+  function checkRateLimit(req, limit = 60, windowMs = 10000, bucketKey = 'global') {
+    const ip = `${bucketKey}:${String(req.socket?.remoteAddress || 'local')}`;
     const now = Date.now();
     let b = ipRateBuckets.get(ip);
     if (!b || now >= b.resetAt) {
@@ -88,11 +94,11 @@ export function createAgentArenaServer({
   }
 
   function isBridgeAuthorized(req) {
-    if (!bridgeToken) return true;
-    const hdr = String(req.headers['x-bridge-token'] || '');
-    const auth = String(req.headers.authorization || '');
-    const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-    return hdr === bridgeToken || bearer === bridgeToken;
+    return isRequestWriteAuthorized(req, { bridgeToken, admin: true });
+  }
+
+  function isPlayWriteAuthorized(req) {
+    return isRequestWriteAuthorized(req, { bridgeToken, admin: false });
   }
 
   const manager = createArenaManager({
@@ -100,6 +106,7 @@ export function createAgentArenaServer({
     viewerStore: persistedViewers.store,
     leaderboardStore: persistedLeaderboard.store,
     ttsService,
+    maxActiveMatches,
     onPersistViewers: () => persistedViewers.scheduleSave(),
     onFlushViewers: () => persistedViewers.flushNow(),
     onPersistLeaderboard: () => persistedLeaderboard.scheduleSave(),
@@ -179,7 +186,7 @@ export function createAgentArenaServer({
           'Content-Type': MIME[ext] || 'application/octet-stream',
           'Cache-Control': 'no-cache, no-store, must-revalidate',
           'X-Content-Type-Options': 'nosniff',
-          'Access-Control-Allow-Origin': '*',
+          ...buildCorsHeaders(req),
         });
         fs.createReadStream(realPath).pipe(res);
       });
@@ -220,19 +227,28 @@ export function createAgentArenaServer({
 
     try {
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Bridge-Token, Mcp-Session-Id, Accept',
-      });
+      if (req.headers.origin && !isAllowedCorsOrigin(req.headers.origin, req.headers.host)) {
+        res.writeHead(403, { Vary: 'Origin' });
+        res.end();
+        return;
+      }
+      res.writeHead(204, buildCorsHeaders(req));
       res.end();
       return;
+    }
+
+    // Origin CSRF Guard for all cross-origin write requests on /mcp and /api/arena/*
+    if ((req.method === 'POST' || req.method === 'DELETE' || req.method === 'PUT' || req.method === 'PATCH')
+      && (pathname === '/mcp' || pathname.startsWith('/api/arena/'))) {
+      if (req.headers.origin && !isAllowedCorsOrigin(req.headers.origin, req.headers.host)) {
+        return replyJson(req, res, 403, { ok: false, error: 'Forbidden cross-origin write request' });
+      }
     }
 
     // ---------- Streamable HTTP MCP Endpoint (/mcp) ----------
     if (pathname === '/mcp') {
       if (req.method === 'GET') {
-        return sendJson(res, 200, {
+        return replyJson(req, res, 200, {
           name: 'future-war-red-alert-arena',
           protocolVersion: MCP_PROTOCOL_VERSION,
           transport: 'streamable-http',
@@ -241,6 +257,7 @@ export function createAgentArenaServer({
         });
       }
       if (req.method === 'POST') {
+        if (!isPlayWriteAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized MCP access (loopback or X-Bridge-Token required)' });
         try {
           const body = await readJsonBody(req);
           if (Array.isArray(body)) {
@@ -249,18 +266,18 @@ export function createAgentArenaServer({
               const reply = await handleMcpJsonRpc(manager, item);
               if (reply !== null) out.push(reply);
             }
-            if (!out.length) { res.writeHead(202); res.end(); return; }
-            return sendJson(res, 200, out);
+            if (!out.length) { res.writeHead(202, buildCorsHeaders(req)); res.end(); return; }
+            return replyJson(req, res, 200, out);
           }
           const reply = await handleMcpJsonRpc(manager, body);
           if (reply === null) {
-            res.writeHead(202, { 'Access-Control-Allow-Origin': '*' });
+            res.writeHead(202, buildCorsHeaders(req));
             res.end();
             return;
           }
-          return sendJson(res, 200, reply);
+          return replyJson(req, res, 200, reply);
         } catch (err) {
-          return sendJson(res, 400, {
+          return replyJson(req, res, 400, {
             jsonrpc: '2.0',
             id: null,
             error: { code: -32700, message: err.message || 'Parse error' },
@@ -275,21 +292,21 @@ export function createAgentArenaServer({
         const mTts = pathname.match(/^\/api\/arena\/tts\/([a-f0-9]+)$/);
         if (mTts && req.method === 'GET') {
           const clip = ttsService.getClip(mTts[1]);
-          if (!clip) return sendJson(res, 404, { error: 'TTS clip expired or not found' });
+          if (!clip) return replyJson(req, res, 404, { error: 'TTS clip expired or not found' });
           const safeMime = SAFE_AUDIO_MIME_RE.test(String(clip.contentType || '')) ? clip.contentType : 'audio/wav';
           res.writeHead(200, {
             'Content-Type': safeMime,
             'Content-Length': clip.buffer.length,
             'Cache-Control': 'private, max-age=120',
             'X-Content-Type-Options': 'nosniff',
-            'Access-Control-Allow-Origin': '*',
+            ...buildCorsHeaders(req),
           });
           res.end(clip.buffer);
           return;
         }
 
         if (pathname === '/api/arena/health' && req.method === 'GET') {
-          return sendJson(res, 200, {
+          return replyJson(req, res, 200, {
             ok: true,
             service: 'future-war-agent-arena',
             port: boundPort,
@@ -320,25 +337,25 @@ export function createAgentArenaServer({
         }
 
         if (pathname === '/api/arena/anchor/config' && req.method === 'GET') {
-          return sendJson(res, 200, { ok: true, ...anchorAgent.status() });
+          return replyJson(req, res, 200, { ok: true, ...anchorAgent.status() });
         }
 
         if (pathname === '/api/arena/anchor/config' && req.method === 'POST') {
-          if (!isBridgeAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'Unauthorized anchor config token' });
+          if (!isBridgeAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized anchor config token' });
           const body = await readJsonBody(req);
-          return sendJson(res, 200, { ok: true, ...anchorAgent.configure(body) });
+          return replyJson(req, res, 200, { ok: true, ...anchorAgent.configure(body) });
         }
 
         if (pathname === '/api/arena/anchor/skills' && req.method === 'GET') {
-          return sendJson(res, 200, { ok: true, skills: anchorAgent.getSkills() });
+          return replyJson(req, res, 200, { ok: true, skills: anchorAgent.getSkills() });
         }
 
         if (pathname === '/api/arena/anchor/memory' && req.method === 'GET') {
-          return sendJson(res, 200, { ok: true, memory: anchorAgent.getMemory() });
+          return replyJson(req, res, 200, { ok: true, memory: anchorAgent.getMemory() });
         }
 
         if (pathname === '/api/arena/anchor/memory' && req.method === 'POST') {
-          if (!isBridgeAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'Unauthorized anchor memory token' });
+          if (!isBridgeAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized anchor memory token' });
           const body = await readJsonBody(req);
           let entry = null;
           if (body.kind === 'commander' && body.name) {
@@ -356,56 +373,58 @@ export function createAgentArenaServer({
             });
           }
           persistedAnchorMemory.flushNow();
-          return sendJson(res, 200, { ok: true, entry, memory: anchorAgent.getMemory() });
+          return replyJson(req, res, 200, { ok: true, entry, memory: anchorAgent.getMemory() });
         }
 
         if (pathname === '/api/arena/anchor/trigger' && req.method === 'POST') {
+          if (!isPlayWriteAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized anchor trigger' });
+          if (!checkRateLimit(req, 20, 10000, 'anchor_trigger')) return replyJson(req, res, 429, { ok: false, error: 'Anchor trigger rate limit exceeded' });
           const body = await readJsonBody(req);
           const room = body.matchId ? manager.getMatchRoom(body.matchId) : manager.getActiveLiveRoom();
-          if (!room) return sendJson(res, 404, { ok: false, error: 'No active match for anchor trigger' });
+          if (!room) return replyJson(req, res, 404, { ok: false, error: 'No active match for anchor trigger' });
           const out = await anchorAgent.castBeatForRoom(room, {
             wakeReason: body.wakeReason || 'STORYLINE_BEAT',
             force: body.force !== false,
           });
-          return sendJson(res, 200, { ok: !!out?.ok, ...out, anchorAgent: anchorAgent.status() });
+          return replyJson(req, res, 200, { ok: !!out?.ok, ...out, anchorAgent: anchorAgent.status() });
         }
 
         if (pathname === '/api/arena/leaderboard' && req.method === 'GET') {
           const limit = Math.max(1, Math.min(50, Number(url.searchParams.get('limit')) || 16));
-          return sendJson(res, 200, { ok: true, ...manager.getLeaderboard({ limit }) });
+          return replyJson(req, res, 200, { ok: true, ...manager.getLeaderboard({ limit }) });
         }
 
         if (pathname === '/api/arena/channel' && req.method === 'GET') {
-          return sendJson(res, 200, { ok: true, ...showrunner.status() });
+          return replyJson(req, res, 200, { ok: true, ...showrunner.status() });
         }
 
         if (pathname === '/api/arena/channel' && req.method === 'POST') {
-          if (!isBridgeAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'Unauthorized channel control token' });
+          if (!isBridgeAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized channel control token' });
           const body = await readJsonBody(req);
-          return sendJson(res, 200, { ok: true, ...showrunner.configure(body) });
+          return replyJson(req, res, 200, { ok: true, ...showrunner.configure(body) });
         }
 
         if (pathname === '/api/arena/bridge/bilibili' && req.method === 'GET') {
-          return sendJson(res, 200, { ok: true, ...biliConnector.status() });
+          return replyJson(req, res, 200, { ok: true, ...biliConnector.status() });
         }
 
         if (pathname === '/api/arena/bridge/bilibili' && req.method === 'POST') {
-          if (!isBridgeAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'Unauthorized bridge token' });
+          if (!isBridgeAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized bridge token' });
           const body = await readJsonBody(req);
           if (body.action === 'disconnect' || body.disconnect) {
-            return sendJson(res, 200, { ok: true, ...biliConnector.disconnect() });
+            return replyJson(req, res, 200, { ok: true, ...biliConnector.disconnect() });
           }
-          return sendJson(res, 200, { ok: true, ...biliConnector.connect({ roomId: body.roomId, cookie: body.cookie || '' }) });
+          return replyJson(req, res, 200, { ok: true, ...biliConnector.connect({ roomId: body.roomId, cookie: body.cookie || '' }) });
         }
 
         if (pathname === '/api/arena/bridge/bilibili' && req.method === 'DELETE') {
-          if (!isBridgeAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'Unauthorized bridge token' });
-          return sendJson(res, 200, { ok: true, ...biliConnector.disconnect() });
+          if (!isBridgeAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized bridge token' });
+          return replyJson(req, res, 200, { ok: true, ...biliConnector.disconnect() });
         }
 
         if (pathname === '/api/arena/live/current' && req.method === 'GET') {
           const cur = resolveActiveLiveMatch(manager);
-          return sendJson(res, 200, {
+          return replyJson(req, res, 200, {
             ok: true,
             matchId: cur?.id || null,
             match: cur || null,
@@ -414,44 +433,48 @@ export function createAgentArenaServer({
         }
 
         if (pathname === '/api/arena/bridge/ingest' && req.method === 'POST') {
-          if (!isBridgeAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'Unauthorized bridge token' });
-          if (!checkRateLimit(req, 90, 10000)) return sendJson(res, 429, { ok: false, error: 'Bridge rate limit exceeded' });
+          if (!isBridgeAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized bridge token' });
+          if (!checkRateLimit(req, 90, 10000, 'bridge_ingest')) return replyJson(req, res, 429, { ok: false, error: 'Bridge rate limit exceeded' });
           const body = await readJsonBody(req);
           const out = liveBridge.ingest(manager, body);
-          return sendJson(res, out.ok ? 200 : 404, out);
+          return replyJson(req, res, out.ok ? 200 : 404, out);
         }
 
         if (pathname === '/api/arena/catalog' && req.method === 'GET') {
-          return sendJson(res, 200, manager.getCatalog());
+          return replyJson(req, res, 200, manager.getCatalog());
         }
 
         if (pathname === '/api/arena/viewers' && req.method === 'GET') {
           const sortBy = url.searchParams.get('sort') || 'loyalty';
           const limit = Math.max(1, Math.min(100, Number(url.searchParams.get('limit')) || 30));
-          return sendJson(res, 200, manager.listViewers({ sortBy, limit }));
+          return replyJson(req, res, 200, manager.listViewers({ sortBy, limit }));
         }
 
         if (pathname === '/api/arena/viewers' && req.method === 'POST') {
+          if (!isPlayWriteAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized viewer update' });
+          if (!checkRateLimit(req, 30, 10000, 'viewers')) return replyJson(req, res, 429, { ok: false, error: 'Viewer update rate limit exceeded' });
           const body = await readJsonBody(req);
-          return sendJson(res, 200, manager.updateViewer(body));
+          return replyJson(req, res, 200, manager.updateViewer(body));
         }
 
         const mViewer = pathname.match(/^\/api\/arena\/viewers\/(.+)$/);
         if (mViewer && req.method === 'GET') {
           const vid = decodeURIComponent(mViewer[1]);
           const profile = manager.getViewer(vid);
-          if (!profile) return sendJson(res, 404, { error: `Viewer "${vid}" not found` });
-          return sendJson(res, 200, { profile });
+          if (!profile) return replyJson(req, res, 404, { error: `Viewer "${vid}" not found` });
+          return replyJson(req, res, 200, { profile });
         }
 
         if (pathname === '/api/arena/matches' && req.method === 'GET') {
-          return sendJson(res, 200, { matches: manager.listMatches() });
+          return replyJson(req, res, 200, { matches: manager.listMatches() });
         }
 
         if (pathname === '/api/arena/matches' && req.method === 'POST') {
+          if (!isPlayWriteAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized match creation' });
+          if (!checkRateLimit(req, 20, 10000, 'create_match')) return replyJson(req, res, 429, { ok: false, error: 'Match creation rate limit exceeded' });
           const body = await readJsonBody(req);
           const room = manager.createMatchRoom(body);
-          return sendJson(res, 201, manager.serializeMatchSummary(room));
+          return replyJson(req, res, 201, manager.serializeMatchSummary(room));
         }
 
         const mMatch = pathname.match(/^\/api\/arena\/matches\/([A-Za-z0-9_-]+)(?:\/([A-Za-z0-9_-]+))?$/);
@@ -461,44 +484,58 @@ export function createAgentArenaServer({
 
           if (!sub && req.method === 'GET') {
             const room = manager.getMatchRoom(matchId);
-            if (!room) return sendJson(res, 404, { error: `Match "${matchId}" not found` });
-            return sendJson(res, 200, manager.serializeMatchSummary(room));
+            if (!room) return replyJson(req, res, 404, { error: `Match "${matchId}" not found` });
+            return replyJson(req, res, 200, manager.serializeMatchSummary(room));
           }
 
           if (!sub && req.method === 'DELETE') {
-            return sendJson(res, 200, manager.controlMatch(matchId, { action: 'delete' }));
+            if (!isPlayWriteAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized match delete' });
+            return replyJson(req, res, 200, manager.controlMatch(matchId, { action: 'delete' }));
           }
 
           if (sub === 'join' && req.method === 'POST') {
+            if (!isPlayWriteAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized match join' });
             const body = await readJsonBody(req);
-            return sendJson(res, 200, manager.joinSeat(matchId, body));
+            return replyJson(req, res, 200, manager.joinSeat(matchId, body));
           }
 
           if (sub === 'start' && req.method === 'POST') {
-            return sendJson(res, 200, manager.startMatchRoom(matchId));
+            if (!isPlayWriteAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized match start' });
+            return replyJson(req, res, 200, manager.startMatchRoom(matchId));
           }
 
           if (sub === 'control' && req.method === 'POST') {
+            if (!isPlayWriteAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized match control' });
             const body = await readJsonBody(req);
-            return sendJson(res, 200, manager.controlMatch(matchId, body));
+            return replyJson(req, res, 200, manager.controlMatch(matchId, body));
           }
 
           if (sub === 'observe' && req.method === 'GET') {
             const side = url.searchParams.get('side');
             const fullVision = url.searchParams.get('fullVision') === '1' || url.searchParams.get('fullVision') === 'true';
-            return sendJson(res, 200, manager.observe(matchId, { side, fullVision }));
+            return replyJson(req, res, 200, manager.observe(matchId, { side, fullVision }));
           }
 
           if ((sub === 'act' || sub === 'actions') && req.method === 'POST') {
             const body = await readJsonBody(req);
-            return sendJson(res, 200, manager.submitActions(matchId, body));
+            const seatForAct = manager.getMatchRoom(matchId)?.seatBySide?.get(body.side);
+            const hasSeatToken = !!(seatForAct?.token && body.token && body.token === seatForAct.token);
+            if (!isPlayWriteAuthorized(req) && !hasSeatToken) {
+              return replyJson(req, res, 401, { ok: false, error: 'Unauthorized action submission' });
+            }
+            return replyJson(req, res, 200, manager.submitActions(matchId, body));
           }
 
           if (sub === 'wait' && req.method === 'POST') {
             const body = await readJsonBody(req);
             const room = manager.getMatchRoom(matchId);
-            if (!room) return sendJson(res, 404, { error: `Match "${matchId}" not found` });
+            if (!room) return replyJson(req, res, 404, { error: `Match "${matchId}" not found` });
             const side = body.side || url.searchParams.get('side') || 'player';
+            const seatForWait = room.seatBySide.get(side);
+            const hasSeatToken = !!(seatForWait?.token && body.token && body.token === seatForWait.token);
+            if ((room.stepMode || room.status === ROOM_STATUS.WAITING) && !isPlayWriteAuthorized(req) && !hasSeatToken) {
+              return replyJson(req, res, 401, { ok: false, error: 'Unauthorized match step/start' });
+            }
             if (room.stepMode) {
               const ticks = Math.max(1, Math.min(600, Math.floor(Number(body.ticks) || 60)));
               manager.controlMatch(matchId, { action: 'step', ticks });
@@ -517,19 +554,20 @@ export function createAgentArenaServer({
                 res.off('close', onClose);
               }
               if (aborted) return;
-              if (room.status === ROOM_STATUS.DELETED) return sendJson(res, 410, { error: `Match "${matchId}" deleted` });
+              if (room.status === ROOM_STATUS.DELETED) return replyJson(req, res, 410, { error: `Match "${matchId}" deleted` });
             }
-            return sendJson(res, 200, manager.observe(matchId, { side }));
+            return replyJson(req, res, 200, manager.observe(matchId, { side }));
           }
 
           if (sub === 'audience' && req.method === 'GET') {
-            return sendJson(res, 200, manager.getAudienceState(matchId));
+            return replyJson(req, res, 200, manager.getAudienceState(matchId));
           }
 
           if (sub === 'audience' && req.method === 'POST') {
-            if (!checkRateLimit(req, 60, 10000)) return sendJson(res, 429, { ok: false, error: 'Audience rate limit exceeded' });
+            if (!isPlayWriteAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized audience event' });
+            if (!checkRateLimit(req, 60, 10000, 'audience')) return replyJson(req, res, 429, { ok: false, error: 'Audience rate limit exceeded' });
             const body = await readJsonBody(req);
-            return sendJson(res, 200, manager.sendAudienceEvent(matchId, body));
+            return replyJson(req, res, 200, manager.sendAudienceEvent(matchId, body));
           }
 
           if (sub === 'anchor' && req.method === 'GET') {
@@ -544,12 +582,12 @@ export function createAgentArenaServer({
               try {
                 const out = await manager.waitForAnchorBeat(matchId, { maxSec: waitSec, sinceSeq, leadSec, signal: ac.signal });
                 if (ac.signal.aborted) return;
-                return sendJson(res, out?.deleted ? 410 : 200, out);
+                return replyJson(req, res, out?.deleted ? 410 : 200, out);
               } finally {
                 res.off('close', onClose);
               }
             }
-            return sendJson(res, 200, manager.getBroadcastBrief(matchId));
+            return replyJson(req, res, 200, manager.getBroadcastBrief(matchId));
           }
 
           if (sub === 'anchor-wait' && req.method === 'POST') {
@@ -566,31 +604,32 @@ export function createAgentArenaServer({
                 signal: ac.signal,
               });
               if (ac.signal.aborted) return;
-              return sendJson(res, out?.deleted ? 410 : 200, out);
+              return replyJson(req, res, out?.deleted ? 410 : 200, out);
             } finally {
               res.off('close', onClose);
             }
           }
 
           if (sub === 'anchor' && req.method === 'POST') {
+            if (!isPlayWriteAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized anchor speak' });
             const body = await readJsonBody(req);
-            return sendJson(res, 200, manager.speakAnchor(matchId, body));
+            return replyJson(req, res, 200, manager.speakAnchor(matchId, body));
           }
 
           if (sub === 'highlights' && req.method === 'GET') {
-            return sendJson(res, 200, { ok: true, ...manager.getHighlightReel(matchId) });
+            return replyJson(req, res, 200, { ok: true, ...manager.getHighlightReel(matchId) });
           }
 
           if (sub === 'log' && req.method === 'GET') {
             const sync = manager.buildSyncPayload(matchId);
-            if (!sync) return sendJson(res, 404, { error: `Match "${matchId}" not found` });
-            return sendJson(res, 200, sync);
+            if (!sync) return replyJson(req, res, 404, { error: `Match "${matchId}" not found` });
+            return replyJson(req, res, 200, sync);
           }
         }
 
-        return sendJson(res, 404, { error: `Unknown API route: ${req.method} ${pathname}` });
+        return replyJson(req, res, 404, { error: `Unknown API route: ${req.method} ${pathname}` });
       } catch (err) {
-        return sendJson(res, Number(err?.statusCode) || 400, { error: err.message || String(err) });
+        return replyJson(req, res, Number(err?.statusCode) || 400, { error: err.message || String(err) });
       }
     }
 
@@ -602,7 +641,7 @@ export function createAgentArenaServer({
     res.writeHead(405);
     res.end('Method Not Allowed');
     } catch (outerErr) {
-      sendJson(res, Number(outerErr?.statusCode) || 500, { error: outerErr?.message || 'Internal Server Error' });
+      replyJson(req, res, Number(outerErr?.statusCode) || 500, { error: outerErr?.message || 'Internal Server Error' });
     }
   });
 
@@ -618,14 +657,34 @@ export function createAgentArenaServer({
         socket.destroy();
         return;
       }
+      if (req.headers.origin && !isAllowedCorsOrigin(req.headers.origin, req.headers.host)) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
       const key = req.headers['sec-websocket-key'];
       if (!key) {
         socket.destroy();
         return;
       }
+      const wsCanWrite = isRequestWriteAuthorized(req, { bridgeToken, admin: false, urlObj: url });
       writeWebSocketHandshake(socket, key);
 
-      const client = { ws: null, matchId: null, side: null, claimedHumanSide: null };
+      const client = { ws: null, matchId: null, side: null, claimedHumanSide: null, canWrite: wsCanWrite, msgCount: 0, msgWindowAt: Date.now() };
+      const allowWsWrite = () => {
+        if (!client.canWrite) {
+          client.ws.sendJson({ type: 'arena_error', code: 'UNAUTHORIZED', message: 'Unauthorized WebSocket write (loopback or ?token= required)' });
+          return false;
+        }
+        const now = Date.now();
+        if (now - client.msgWindowAt >= 10000) { client.msgCount = 0; client.msgWindowAt = now; }
+        client.msgCount++;
+        if (client.msgCount > 60) {
+          client.ws.sendJson({ type: 'arena_error', code: 'RATE_LIMITED', message: 'WebSocket write rate limit exceeded' });
+          return false;
+        }
+        return true;
+      };
       client.ws = attachWebSocket(
         socket,
         msg => {
@@ -644,12 +703,19 @@ export function createAgentArenaServer({
             client.side = null;
             client.claimedHumanSide = null;
             if (msg.side && msg.claimHuman) {
-              const seat = room.seatBySide.get(msg.side);
-              if (seat && seat.controller === 'human') {
-                seat.joined = true;
-                if (msg.name) seat.agentName = String(msg.name).replace(/[<>"'&]/g, '').trim().slice(0, 24) || seat.agentName;
-                client.side = seat.side;
-                client.claimedHumanSide = seat.side;
+              if (!client.canWrite) {
+                client.ws.sendJson({ type: 'arena_error', code: 'UNAUTHORIZED', message: 'Human seat claim requires loopback or valid token' });
+              } else {
+                const seat = room.seatBySide.get(msg.side);
+                const alreadyOwned = seat && [...wsClients].some(c => c !== client && c.matchId === room.id && c.claimedHumanSide === seat.side);
+                if (alreadyOwned) {
+                  client.ws.sendJson({ type: 'arena_error', code: 'SEAT_TAKEN', message: `Human seat "${seat.side}" is already claimed by another active player` });
+                } else if (seat && seat.controller === 'human') {
+                  seat.joined = true;
+                  if (msg.name) seat.agentName = String(msg.name).replace(/[<>"'&]/g, '').trim().slice(0, 24) || seat.agentName;
+                  client.side = seat.side;
+                  client.claimedHumanSide = seat.side;
+                }
               }
             }
             client.ws.sendJson(manager.buildSyncPayload(room.id));
@@ -671,6 +737,7 @@ export function createAgentArenaServer({
             return;
           }
           if (msg.type === 'arena_control' && client.matchId) {
+            if (!allowWsWrite()) return;
             try {
               manager.controlMatch(client.matchId, msg);
             } catch (err) {
@@ -679,6 +746,7 @@ export function createAgentArenaServer({
             return;
           }
           if (msg.type === 'audience_event' && client.matchId) {
+            if (!allowWsWrite()) return;
             try {
               const res = manager.sendAudienceEvent(client.matchId, msg.payload || msg);
               client.ws.sendJson({ type: 'audience_ack', ...res });
@@ -719,8 +787,12 @@ export function createAgentArenaServer({
           if (builtinAnchorEnabled) anchorAgent.start();
           if (!silent) {
             const ips = getLanAddresses();
-            console.log(`\n🤖 Red Alert Agent Arena Server listening on http://localhost:${boundPort}`);
-            if (ips.length) console.log(`   LAN:      http://${ips[0]}:${boundPort}`);
+            const isPublicBind = !isLoopbackAddress(host);
+            console.log(`\n🤖 Red Alert Agent Arena Server listening on http://${isPublicBind ? 'localhost' : host}:${boundPort} (bind=${host})`);
+            if (isPublicBind && ips.length) console.log(`   LAN:      http://${ips[0]}:${boundPort}`);
+            if (isPublicBind && !bridgeToken) {
+              console.log('   ⚠ Security: Bound to non-loopback without ARENA_BRIDGE_TOKEN — remote write endpoints will return 401!');
+            }
             console.log(`   REST API: http://localhost:${boundPort}/api/arena/matches`);
             console.log(`   MCP HTTP: http://localhost:${boundPort}/mcp`);
             console.log(`   WS Live:  ws://localhost:${boundPort}/ws/arena`);
@@ -748,10 +820,13 @@ export function createAgentArenaServer({
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 if (isMain) {
-  const numArg = process.argv.slice(2).find(a => /^\d+$/.test(a));
+  const args = process.argv.slice(2);
+  const numArg = args.find(a => /^\d+$/.test(a));
   const port = Number(numArg || process.env.PORT || 8090);
-  const autoChannel = process.argv.includes('--channel') || process.env.ARENA_AUTO_CHANNEL === '1';
-  const srv = createAgentArenaServer({ port, autoChannel });
+  const hostIdx = args.indexOf('--host');
+  const host = (hostIdx >= 0 && args[hostIdx + 1]) ? args[hostIdx + 1] : (process.env.ARENA_HOST || '127.0.0.1');
+  const autoChannel = args.includes('--channel') || process.env.ARENA_AUTO_CHANNEL === '1';
+  const srv = createAgentArenaServer({ port, host, autoChannel });
   const shutdown = () => { srv.close().finally(() => process.exit(0)); };
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);

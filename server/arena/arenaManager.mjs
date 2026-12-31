@@ -101,8 +101,9 @@ import { decideDemoBotActions } from './arenaDemoBot.mjs';
 import { MCP_PROTOCOL_VERSION, MCP_TOOLS, callMcpTool, handleMcpJsonRpc } from './arenaMcp.mjs';
 import { ROOM_STATUS } from '../shared/states.mjs';
 
-export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAnchorVoice = null, ttsService = null, baseUrlProvider = null, viewerStore = null, onPersistViewers = null, onFlushViewers = null, leaderboardStore = null, onPersistLeaderboard = null, onFlushLeaderboard = null } = {}) {
+export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAnchorVoice = null, ttsService = null, baseUrlProvider = null, viewerStore = null, onPersistViewers = null, onFlushViewers = null, leaderboardStore = null, onPersistLeaderboard = null, onFlushLeaderboard = null, maxActiveMatches = 12 } = {}) {
   const matches = new Map();
+  const activeMatchCap = Math.max(1, Math.min(128, Math.floor(Number(maxActiveMatches) || 12)));
   const activeViewerStore = viewerStore || createViewerMemoryStore();
   const activeLeaderboardStore = leaderboardStore || createLeaderboardStore();
 
@@ -446,6 +447,12 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
   }
 
   function createMatchRoom(opts = {}) {
+    const activeCount = [...matches.values()].filter(r => r.status === ROOM_STATUS.WAITING || r.status === ROOM_STATUS.RUNNING).length;
+    if (activeCount >= activeMatchCap) {
+      const err = new Error(`Active match limit reached (${activeMatchCap})`);
+      err.statusCode = 429;
+      throw err;
+    }
     const preset = ['human_vs_agent', 'agent_vs_agent', 'agent_vs_ai', 'coop_2v2', 'ffa_4p', 'human_ffa_4p'].includes(opts.preset)
       ? opts.preset
       : 'agent_vs_agent';

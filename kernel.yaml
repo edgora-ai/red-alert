@@ -63,13 +63,18 @@ log:
     change: 建立双系统内核地图（rts_core + live_arena）并完成 server/ 后端分层与 ARCH-13 护栏落地
     why: 将 9.2 万行单仓清晰划界为可复用 RTS 引擎系统与直播演播室系统，防止后端上帝文件与隐式状态漂移
     affected: []
+  - date: "2026-12-31"
+    change: 安全加固（默认 127.0.0.1 绑定、双层写鉴权、Origin-CSRF/CORS 收紧、活跃房间上限、WS 防劫持、出站 SSRF 防护与观众记忆上限）+ 自动发现测试入口 scripts/run-tests.mjs 接入全部内核验收用例；登记 K4 拆分观察名单（src/render/equipmentModels.js、server/arena/arenaManager.mjs）
+    why: 闭环多角色深审安全与测试工程发现，防止远端未授权写/跨站攻击/房间耗尽与测试漏跑，同时提前追踪接近行数红线的热文件
+    affected: []
 
 check:
   view: compact
   ignore: [examples/, scripts/, test/, server.py, sw.js]
   commands:
     - {name: 架构护栏 ARCH-1..13, run: node --test test/arch-guardrails.mjs}
-    - {name: 直播与主播回归 LS-1..13, run: node --test test/livestream-audience-memory.mjs}
+    - {name: 内核可执行验收用例, run: npm run test:acceptance}
+    - {name: 直播与主播回归 LS-1..14, run: node --test test/livestream-audience-memory.mjs}
     - {name: 商业质量严格审计, run: node .agents/skills/ai-game-forge/scripts/audit_game_quality.mjs --strict}
   loop:
     max_rounds: 2

@@ -227,8 +227,8 @@ export function formatViewerBadge(profile, en = false) {
   return parts.join('·');
 }
 
-export function createViewerMemoryStore(initial = null) {
-  const MAX_PROFILES = 3000;
+export function createViewerMemoryStore(initial = null, { maxProfiles = 2000 } = {}) {
+  const MAX_PROFILES = Math.max(8, Math.floor(Number(maxProfiles) || 2000));
   const MAX_RIVALS = 32;
   const profiles = new Map();
 
@@ -258,6 +258,7 @@ export function createViewerMemoryStore(initial = null) {
         rivals: { ...(raw.rivals || {}) },
       };
       recomputeDerived(merged);
+      evictIfOverCap();
       profiles.set(merged.viewerId, merged);
     }
   }

@@ -1,0 +1,164 @@
+// Zero-Dependency HTTP, CORS, Origin-CSRF, Loopback Auth & Outbound SSRF Guardrails
+// Shared by `server/agentServer.mjs` and `server/anchor/anchorAgent.mjs`.
+
+import net from 'node:net';
+
+export function isLoopbackAddress(rawAddr) {
+  const addr = String(rawAddr || '').trim().toLowerCase();
+  if (!addr) return false;
+  if (addr === '127.0.0.1' || addr === '::1' || addr === 'localhost' || addr === '::ffff:127.0.0.1') return true;
+  if (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(addr)) return true;
+  if (/^::ffff:127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(addr)) return true;
+  return false;
+}
+
+export function isAllowedCorsOrigin(origin, reqHost = '', { extraOrigins = process.env.ARENA_ALLOWED_ORIGINS || '' } = {}) {
+  const orig = String(origin || '').trim();
+  if (!orig) return true; // Non-browser / same-origin non-CORS request
+  if (orig === 'null') return false; // Sandboxed iframe / file:// origin blocked for write/CORS
+  let parsed;
+  try {
+    parsed = new URL(orig);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+
+  // Same host as request's Host header
+  const cleanReqHost = String(reqHost || '').trim().toLowerCase();
+  if (cleanReqHost && parsed.host.toLowerCase() === cleanReqHost) return true;
+
+  // Loopback browser dev/OBS origins (localhost / 127.0.0.1 / [::1])
+  const hostNoBracket = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (isLoopbackAddress(hostNoBracket)) return true;
+
+  // Explicit operator allowlist (comma-separated origins)
+  const extras = String(extraOrigins || '')
+    .split(',')
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (extras.includes(orig.toLowerCase()) || extras.includes(parsed.origin.toLowerCase())) return true;
+
+  return false;
+}
+
+export function buildCorsHeaders(req, { extraOrigins } = {}) {
+  const origin = String(req?.headers?.origin || '').trim();
+  const base = {
+    Vary: 'Origin',
+    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Bridge-Token, Mcp-Session-Id, Accept',
+  };
+  if (origin && isAllowedCorsOrigin(origin, req?.headers?.host, { extraOrigins })) {
+    base['Access-Control-Allow-Origin'] = origin;
+  }
+  return base;
+}
+
+export function extractAuthToken(req, urlObj = null) {
+  const hdr = String(req?.headers?.['x-bridge-token'] || '').trim();
+  if (hdr) return hdr;
+  const auth = String(req?.headers?.authorization || '').trim();
+  if (auth.startsWith('Bearer ')) return auth.slice(7).trim();
+  const qTok = urlObj?.searchParams?.get?.('token');
+  if (qTok) return String(qTok).trim();
+  return '';
+}
+
+// Two-tier write authorization:
+//   - admin=true  (/channel, /anchor/config, /anchor/memory, /bridge/*):
+//       if bridgeToken configured -> ALWAYS require valid token (even from loopback)
+//       if bridgeToken unset      -> ONLY allow loopback remoteAddress
+//   - admin=false (match creation/control/delete, /anchor/trigger, /viewers, /mcp, WS writes):
+//       if valid bridgeToken supplied -> allow
+//       else allow ONLY loopback remoteAddress (non-loopback remote clients -> 401!)
+export function isRequestWriteAuthorized(req, { bridgeToken = null, admin = false, urlObj = null } = {}) {
+  const supplied = extractAuthToken(req, urlObj);
+  const hasValidToken = !!(bridgeToken && supplied && supplied === bridgeToken);
+  if (hasValidToken) return true;
+  if (admin && bridgeToken) return false;
+  return isLoopbackAddress(req?.socket?.remoteAddress);
+}
+
+function isBlockedSsrfHost(rawHostname, allowedHostsSet) {
+  const host = String(rawHostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return 'Empty hostname';
+  if (allowedHostsSet.has(host)) return null;
+
+  // Block cloud metadata FQDNs explicitly
+  if (
+    host === 'metadata.google.internal'
+    || host === 'metadata.goog'
+    || host === 'metadata.azure.internal'
+    || host === 'instance-data'
+  ) {
+    return `Blocked cloud metadata host "${host}"`;
+  }
+
+  // Block decimal / hex / octal single-integer IP obfuscation (e.g., http://2852039166/ -> 169.254.169.254)
+  if (/^(?:0x[0-9a-f]+|\d+)$/i.test(host)) {
+    return `Blocked obfuscated numeric IP host "${host}"`;
+  }
+
+  // Normalize IPv4-mapped IPv6 addresses like ::ffff:169.254.169.254 or ::ffff:a9fe:a9fe
+  let ipv4 = null;
+  if (net.isIPv4(host)) {
+    ipv4 = host;
+  } else if (host.startsWith('::ffff:')) {
+    const tail = host.slice(7);
+    if (net.isIPv4(tail)) {
+      ipv4 = tail;
+    } else {
+      const mHex = tail.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+      if (mHex) {
+        const hi = parseInt(mHex[1], 16);
+        const lo = parseInt(mHex[2], 16);
+        ipv4 = `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
+      }
+    }
+  }
+
+  if (ipv4) {
+    const [a, b] = ipv4.split('.').map(Number);
+    // Block unspecified 0.0.0.0/8 & cloud metadata / link-local 169.254.0.0/16 & CGNAT metadata 100.100.100.200 (Alibaba)
+    if (a === 0) return `Blocked unspecified IP "${ipv4}"`;
+    if (a === 169 && b === 254) return `Blocked link-local / cloud metadata IP "${ipv4}"`;
+    if (ipv4 === '100.100.100.200') return `Blocked cloud metadata IP "${ipv4}"`;
+    return null;
+  }
+
+  if (net.isIPv6(host)) {
+    if (host === '::' || host === '0:0:0:0:0:0:0:0') return `Blocked unspecified IPv6 "${host}"`;
+    if (/^fe[89ab][0-9a-f]:/i.test(host)) return `Blocked link-local IPv6 "${host}"`;
+    return null;
+  }
+
+  return null;
+}
+
+// Validates outbound LLM baseUrl against SSRF metadata/link-local targets while preserving public APIs & LAN Ollama/vLLM.
+export function validateOutboundLlmUrl(rawUrl, { allowedHosts = process.env.ANCHOR_ALLOWED_HOSTS || '' } = {}) {
+  const str = String(rawUrl || '').trim();
+  if (!str) return { ok: true, url: '' };
+  let parsed;
+  try {
+    parsed = new URL(str);
+  } catch {
+    return { ok: false, error: 'Invalid LLM baseUrl format' };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { ok: false, error: `Unsupported LLM URL protocol: ${parsed.protocol}` };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: 'LLM baseUrl must not embed credentials' };
+  }
+  const allowSet = new Set(
+    String(allowedHosts || '')
+      .split(/[,，\s]+/)
+      .map(s => s.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  const blockReason = isBlockedSsrfHost(parsed.hostname, allowSet);
+  if (blockReason) return { ok: false, error: blockReason };
+  return { ok: true, url: str };
+}

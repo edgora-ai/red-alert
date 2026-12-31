@@ -167,16 +167,24 @@ export function readJsonBody(req, maxBytes = 512 * 1024, timeoutMs = 10000) {
   });
 }
 
-export function sendJson(res, status, data) {
+export function sendJson(res, status, data, { req = null, corsHeaders = null } = {}) {
   if (!res || res.writableEnded || res.destroyed) return;
   const body = JSON.stringify(data);
-  res.writeHead(status, {
+  const headers = {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
-    'Access-Control-Allow-Origin': '*',
+    Vary: 'Origin',
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Bridge-Token, Mcp-Session-Id, Accept',
-  });
+    ...(corsHeaders || {}),
+  };
+  if (req && !headers['Access-Control-Allow-Origin']) {
+    const orig = String(req.headers?.origin || '').trim();
+    if (orig && /^(?:https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?)$/i.test(orig)) {
+      headers['Access-Control-Allow-Origin'] = orig;
+    }
+  }
+  res.writeHead(status, headers);
   res.end(body);
 }

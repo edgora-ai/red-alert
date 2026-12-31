@@ -17,6 +17,7 @@ import {
   composeSkillFallbackExchange,
 } from './anchorSkills.mjs';
 import { moderateAnchorOutput } from '../shared/anchorGuardrails.mjs';
+import { validateOutboundLlmUrl } from '../shared/httpSecurity.mjs';
 import { triggerDirectorHighlight } from '../arena/arenaDirector.mjs';
 import { ROOM_STATUS } from '../shared/states.mjs';
 
@@ -102,6 +103,8 @@ function postJsonDirect(urlStr, { headers = {}, body = {}, timeoutMs = LLM_TIMEO
 }
 
 async function postJsonSmart(urlStr, opts) {
+  const check = validateOutboundLlmUrl(urlStr);
+  if (!check.ok) throw Object.assign(new Error(check.error), { statusCode: 400 });
   let host = '';
   try { host = new URL(urlStr).hostname; } catch { /* ignore */ }
   if (isLanHostname(host) || typeof fetch !== 'function') {
@@ -211,6 +214,8 @@ async function streamConfiguredLlm({ provider, baseUrl, apiKey, model, systemPro
   }
   const cleanBase = String(baseUrl || '').trim().replace(/\/+$/, '');
   if (!cleanBase || !model || (provider !== 'openai' && provider !== 'anthropic')) return null;
+  const check = validateOutboundLlmUrl(cleanBase);
+  if (!check.ok) throw Object.assign(new Error(check.error), { statusCode: 400 });
 
   const isAnthropic = provider === 'anthropic';
   const url = isAnthropic
@@ -687,7 +692,12 @@ export function createBuiltinAnchorAgent({
   function configure(next = {}) {
     if (typeof next.enabled === 'boolean') isEnabled = next.enabled;
     if (next.provider && ['openai', 'anthropic', 'gemini'].includes(next.provider)) cfg.provider = next.provider;
-    if (typeof next.baseUrl === 'string') cfg.baseUrl = next.baseUrl.trim().slice(0, 240);
+    if (typeof next.baseUrl === 'string') {
+      const candidate = next.baseUrl.trim().slice(0, 240);
+      const check = validateOutboundLlmUrl(candidate);
+      if (!check.ok) throw Object.assign(new Error(check.error), { statusCode: 400 });
+      cfg.baseUrl = check.url;
+    }
     if (typeof next.apiKey === 'string') cfg.apiKey = next.apiKey.trim().slice(0, 240);
     if (typeof next.model === 'string') cfg.model = next.model.trim().slice(0, 100);
     if (next.lang === 'en' || next.lang === 'zh') cfg.lang = next.lang;
