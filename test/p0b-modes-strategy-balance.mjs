@@ -6,7 +6,7 @@ import { presetSeats } from '../src/sim/roster.js';
 import { fire } from '../src/sim/combat.js';
 import { encodeReplayCode, decodeReplayCode, REPLAY_VERSION } from '../src/sim/replay.js';
 import { SUB_FACTIONS } from '../src/sim/doctrines.js';
-import { createArenaManager, decideDemoBotActions } from '../scripts/arena-core.mjs';
+import { createArenaManager, decideDemoBotActions } from '../server/arena/arenaManager.mjs';
 
 test('P0-B.1: True Blitz accelerates production, mining & objective/crate tempo for ALL seats + fast->blitz alias safety', () => {
   assert.equal(resolveModeKey('fast'), 'blitz');

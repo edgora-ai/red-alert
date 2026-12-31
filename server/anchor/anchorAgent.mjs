@@ -15,9 +15,9 @@ import {
   buildAnchorStreamingPrompt,
   parseStreamAnchorLine,
   composeSkillFallbackExchange,
-} from './anchor-skills.mjs';
-import { moderateAnchorOutput } from './anchor-guardrails.mjs';
-import { triggerDirectorHighlight } from './arena-director.mjs';
+} from './anchorSkills.mjs';
+import { moderateAnchorOutput } from '../shared/anchorGuardrails.mjs';
+import { triggerDirectorHighlight } from '../arena/arenaDirector.mjs';
 
 const LLM_TIMEOUT_MS = 7500;
 const EXTERNAL_YIELD_MS = 65000;

@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { createViewerMemoryStore } from '../src/sim/viewerMemory.js';
+import { createViewerMemoryStore } from '../../src/sim/viewerMemory.js';
 
 export function createPersistentViewerStore(filePath = null) {
   let initial = null;

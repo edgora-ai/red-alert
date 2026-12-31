@@ -3,7 +3,7 @@
 // Demonstrates how ANY external AI / LLM / Python / Node agent connects via REST API (`join` -> `observe` -> `act`).
 // Usage: node scripts/agent-bot-demo.mjs <matchId> [--url http://127.0.0.1:8090] [--side enemy] [--name "External-Bot"]
 
-import { decideDemoBotActions } from './arena-core.mjs';
+import { decideDemoBotActions } from '../server/arena/arenaDemoBot.mjs';
 
 function parseArgs(argv) {
   const out = { matchId: null, url: 'http://127.0.0.1:8090', side: null, name: 'External-API-Bot', intervalMs: 1200 };

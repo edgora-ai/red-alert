@@ -2,8 +2,11 @@
 // Server-only presentation/telemetry layer (NEVER touches deterministic src/sim/ state!).
 // Gives the LLM Casting Desk event-driven sub-second wakeups + ONE clear storyline focus + live stadium hype!
 
-import { TICK_RATE, UNITS, WEAPONS } from '../src/config.js';
-import { describeSector } from '../src/sim/broadcastCaster.js';
+import { TICK_RATE, UNITS, WEAPONS } from '../../src/config.js';
+import { describeSector } from './broadcastCaster.mjs';
+import { DIRECTOR_PHASE } from '../shared/states.mjs';
+
+export { DIRECTOR_PHASE };
 
 const HERO_TYPES = new Set(['vanguard', 'volkov', 'titan', 'apoc', 'kirov']);
 

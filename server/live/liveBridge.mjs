@@ -2,7 +2,7 @@
 // Parses real platform JSON events + natural Chinese/English viewer commands into Arena Audience actions,
 // and auto-binds to the currently active live broadcast match across endless map rotations (`?live=1`).
 
-import { resolveUnitAlias } from '../src/sim/viewerMemory.js';
+import { resolveUnitAlias } from '../../src/sim/viewerMemory.js';
 
 const NEGATION_ZH_RE = /(?:别|不要|别再|千万别|不想|不是|不)(?:押|买|投|挺|支持|喜欢|爱|看)?$/;
 const NEGATION_EN_RE = /\b(?:don'?t|do\s+not|never|not|no)\s+(?:bet|pick|predict|like|love|want)?\s*$/i;

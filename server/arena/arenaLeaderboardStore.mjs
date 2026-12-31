@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { UNITS } from '../src/config.js';
+import { UNITS } from '../../src/config.js';
 
 const BASE_ELO = 1500;
 const MAX_COMMANDERS = 256;

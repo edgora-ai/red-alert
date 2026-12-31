@@ -3,7 +3,6 @@
 
 import { BUILDINGS, TICK_RATE } from '../config.js';
 import { getDoctrineProtocol } from './doctrineProtocols.js';
-import { EN_ITEMS } from '../i18n/i18nCatalog.js';
 import { createAlertRegistry } from '../engine/alertRegistry.js';
 import {
   isHarvester,
@@ -238,7 +237,7 @@ export const RED_ALERT_ALERT_REGISTRY = createAlertRegistry({ maxSlots: 3 })
       const me = world.localSide;
       const readyItem = !world.rift && world.sides?.[me]?.placing;
       if (!readyItem || !BUILDINGS[readyItem]) return null;
-      const bName = en ? (EN_ITEMS[readyItem] || BUILDINGS[readyItem].name) : BUILDINGS[readyItem].name;
+      const bName = en ? (BUILDINGS[readyItem].nameEn || BUILDINGS[readyItem].name) : BUILDINGS[readyItem].name;
       return {
         kind: 'readyBuild',
         tone: 'ok',

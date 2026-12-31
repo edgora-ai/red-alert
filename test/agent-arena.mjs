@@ -13,8 +13,8 @@ import {
   observeWorldForSide,
   executeAgentActions,
 } from '../src/sim/agentProtocol.js';
-import { createAgentArenaServer } from '../scripts/agent-server.mjs';
-import { buildArenaPresetSeats } from '../scripts/arena-core.mjs';
+import { createAgentArenaServer } from '../server/agentServer.mjs';
+import { buildArenaPresetSeats } from '../server/arena/arenaManager.mjs';
 
 function makeDuelSeats() {
   return buildArenaPresetSeats('agent_vs_agent').map(s => ({
@@ -879,7 +879,7 @@ test('ARENA-13: Gunship [W] Plasma Broadside ultimate, 25-kill Climax Milestones
   const { CLIMAX_TACTICAL_CHOICES, offerTacticalChoice, pickTacticalChoice } = await import('../src/sim/rewards.js');
   const { buildHoverCardData, collectSelectionStatusBadges } = await import('../src/ui/hudSelectors.js');
   const { EN_HERO_SKILLS, EN_SURVIVAL_PERKS, translateZhToEn } = await import('../src/i18n/i18nCatalog.js');
-  const { decideDemoBotActions } = await import('../scripts/arena-core.mjs');
+  const { decideDemoBotActions } = await import('../server/arena/arenaManager.mjs');
 
   const seats = makeDuelSeats();
   const m = createMatch({ seed: 202913, map: 'plains', mode: GAME_MODES.classic, seats, allowMultiHuman: true, spectate: true });
@@ -965,7 +965,7 @@ test('ARENA-13: Gunship [W] Plasma Broadside ultimate, 25-kill Climax Milestones
 });
 
 test('ARENA-14: Sub-Faction Doctrines & Protocols in Arena, Prototype Drop Zone, proto_war Mutator, Wrecks & Drop-Zone HUD Pill', async () => {
-  const { createArenaManager, decideDemoBotActions } = await import('../scripts/arena-core.mjs');
+  const { createArenaManager, decideDemoBotActions } = await import('../server/arena/arenaManager.mjs');
   const { spawnDropZoneObjective } = await import('../src/sim/battleObjectives.js');
   const { spawnSalvageWreck } = await import('../src/sim/environment.js');
   const { collectTheaterEventPill } = await import('../src/ui/hudSelectors.js');
@@ -1062,7 +1062,7 @@ test('ARENA-14: Sub-Faction Doctrines & Protocols in Arena, Prototype Drop Zone,
 });
 
 test('ARENA-15: Last-Stand Overdrive, Storm Front Mutator, Weather/LastStand Telemetry, Smart Demo Bot Choices & 1-Click Rematch/Swap', async () => {
-  const { createArenaManager, decideDemoBotActions } = await import('../scripts/arena-core.mjs');
+  const { createArenaManager, decideDemoBotActions } = await import('../server/arena/arenaManager.mjs');
   const { applyDamage } = await import('../src/sim/combat.js');
   const { translateZhToEn } = await import('../src/i18n/i18nCatalog.js');
   const { CLIMAX_TACTICAL_CHOICES } = await import('../src/sim/rewards.js');
@@ -1173,7 +1173,7 @@ test('ARENA-15: Last-Stand Overdrive, Storm Front Mutator, Weather/LastStand Tel
 });
 
 test('ARENA-16: Ace Mania Mutator, Flagship Slayer Bounty & Telemetry, Engineer Landmark Capture & Rematch Series Scoreboard', async () => {
-  const { createArenaManager, decideDemoBotActions } = await import('../scripts/arena-core.mjs');
+  const { createArenaManager, decideDemoBotActions } = await import('../server/arena/arenaManager.mjs');
   const { computeAceBounty, awardAceBounty } = await import('../src/sim/tricks.js');
   const { translateZhToEn } = await import('../src/i18n/i18nCatalog.js');
 
@@ -1304,7 +1304,7 @@ test('ARENA-17: Full 13-Mutator Title Screen Parity, Chaos Skirmish Button & Cra
 
 test('ARENA-18: Drop-Zone 10s Pre-Spawn Countdown, Bot VIP Retreat & Midfield Staging, Gunship 3D Showcase & Spectator Hotkeys', async () => {
   const fs = await import('node:fs');
-  const { decideDemoBotActions } = await import('../scripts/arena-core.mjs');
+  const { decideDemoBotActions } = await import('../server/arena/arenaManager.mjs');
   const { collectTheaterEventPill } = await import('../src/ui/hudSelectors.js');
   const { SUB_FACTIONS } = await import('../src/sim/doctrines.js');
 
@@ -1361,7 +1361,7 @@ test('ARENA-18: Drop-Zone 10s Pre-Spawn Countdown, Bot VIP Retreat & Midfield St
 });
 
 test('ARENA-19: Classic RA2 Sell Survivors, 5th Orbital Recharge Drop Zone & 4-Way Agent Battle Royale (ffa_4p / human_ffa_4p)', async () => {
-  const { createArenaManager } = await import('../scripts/arena-core.mjs');
+  const { createArenaManager } = await import('../server/arena/arenaManager.mjs');
   const { spawnDropZoneObjective } = await import('../src/sim/battleObjectives.js');
   const { translateZhToEn } = await import('../src/i18n/i18nCatalog.js');
   const { applySubFactionDoctrine } = await import('../src/sim/doctrines.js');
@@ -1444,7 +1444,7 @@ test('ARENA-19: Classic RA2 Sell Survivors, 5th Orbital Recharge Drop Zone & 4-W
 
 test('ARENA-20: Esports Play-by-Play Event Cards, 4P FFA Caster Bar Top-2 Leaders, Multi-Corner Bot AI, Kill-Streak Ace Bounty & Curated Showdowns', async () => {
   const fs = await import('node:fs');
-  const { createArenaManager, decideDemoBotActions } = await import('../scripts/arena-core.mjs');
+  const { createArenaManager, decideDemoBotActions } = await import('../server/arena/arenaManager.mjs');
   const { collectCasterSummary } = await import('../src/ui/hudSelectors.js');
   const { computeAceBounty, awardAceBounty } = await import('../src/sim/tricks.js');
   const { spawnDropZoneObjective } = await import('../src/sim/battleObjectives.js');
@@ -1554,7 +1554,7 @@ test('ARENA-20: Esports Play-by-Play Event Cards, 4P FFA Caster Bar Top-2 Leader
 });
 
 test('ARENA-21: LLM build-item Forgiveness, Vanguard Shield & Aegis Buff, Ace Kill-Spree Cards & #swTimers/#casterBar Zero-Overlap', async () => {
-  const { createArenaManager } = await import('../scripts/arena-core.mjs');
+  const { createArenaManager } = await import('../server/arena/arenaManager.mjs');
   const { normalizeAgentAction } = await import('../src/sim/agentProtocol.js');
   const { applySubFactionDoctrine, castDoctrineProtocol } = await import('../src/sim/doctrines.js');
   const { translateZhToEn } = await import('../src/i18n/i18nCatalog.js');
@@ -1647,7 +1647,7 @@ test('ARENA-22: HDR PostFX NaN/Inf Black-Box Guard, Explosion Atlas Clipping, #o
   const overlayZ = Number(styleCss.match(/#overlay\s*\{[^}]*z-index:\s*(\d+)/)?.[1] || 0);
   const arenaZ = Number(battleCss.match(/#arenaHud\s*\{[^}]*z-index:\s*(\d+)/)?.[1] || 0);
   assert.ok(overlayZ > arenaZ && overlayZ >= 45, `#overlay z-index (${overlayZ}) must strictly exceed #arenaHud (${arenaZ})`);
-  const acSrc = fs.readFileSync('src/app/arenaController.js', 'utf8');
+  const acSrc = fs.readFileSync('src/app/arenaController.js', 'utf8') + fs.readFileSync('src/app/arenaHudRenderer.js', 'utf8');
   assert.ok(acSrc.includes('isDebriefOverlayOpen') && acSrc.includes('arenaDebriefRematch'), 'arenaController hides #arenaHud on debrief & injects Rematch controls');
 
   // 3) Case-insensitive & camelCase command normalization (attackMove, superStrike, unitSkill, doctrineProtocol, etc.)
@@ -1690,7 +1690,7 @@ test('ARENA-22: HDR PostFX NaN/Inf Black-Box Guard, Explosion Atlas Clipping, #o
 
 test('ARENA-23: Livestream Broadcast Mode, Auto-Next Map Rotation, Endgame Satellite Sweep, Thinking Indicator & Realistic Military PBR Guard', async () => {
   const fs = await import('node:fs');
-  const { createArenaManager } = await import('../scripts/arena-core.mjs');
+  const { createArenaManager } = await import('../server/arena/arenaManager.mjs');
   const { buildCadTank, buildCadVanguard } = await import('../src/render/equipmentModels.js');
   const { buildHeroApoc, buildHeroGunship, buildHeroTitan } = await import('../src/render/heroModels.js');
 
@@ -1794,7 +1794,7 @@ test('ARENA-24: Vehicle-Lane Base Placement, Anti-Clack Audio Culling, Distinct 
   const { BIOMES } = await import('../src/data/biomePalettes.js');
   const { makePinkNoiseBuffer, makeWhiteNoiseBuffer } = await import('../src/engine/audioMixer.js');
   const { Sound } = await import('../src/audio/audio.js');
-  const { createBroadcastCasterState, evaluateBroadcastBeats } = await import('../src/sim/broadcastCaster.js');
+  const { createBroadcastCasterState, evaluateBroadcastBeats } = await import('../server/arena/broadcastCaster.mjs');
 
   // 1) Smart Vehicle-Lane Placement on tight urban map keeps driving aisles between War Factory and neighbors
   const seats = makeDuelSeats();
@@ -1896,7 +1896,9 @@ test('ARENA-24: Vehicle-Lane Base Placement, Anti-Clack Audio Culling, Distinct 
   const revBeats = evaluateBroadcastBeats(w, casterState, { nameOf });
   assert.ok(revBeats.some(b => b.tag === 'CLUTCH REVERSAL' && Math.hypot(b.x - 48, b.y - 48) < 4), 'Caster detects low-HP Clutch Reversal with exact hero coordinates');
 
-  // 4d) Director Camera Sync wiring in arenaController.js
-  const acSrc = fs.readFileSync('src/app/arenaController.js', 'utf8');
-  assert.ok(acSrc.includes('syncDirectorCameraToBeat') && acSrc.includes('alc-cam-sync'), 'arenaController locks Auto-Cam directly onto narrated caster beats');
+  // 4d) Director Camera Sync wiring across arenaController + arenaBroadcastCam + arenaHudRenderer
+  const acSrc = fs.readFileSync('src/app/arenaController.js', 'utf8')
+    + fs.readFileSync('src/app/arenaBroadcastCam.js', 'utf8')
+    + fs.readFileSync('src/app/arenaHudRenderer.js', 'utf8');
+  assert.ok(acSrc.includes('syncToBeat') && acSrc.includes('alc-cam-sync'), 'arenaController locks Auto-Cam directly onto narrated caster beats');
 });
