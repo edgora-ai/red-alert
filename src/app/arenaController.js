@@ -115,6 +115,28 @@ export function createArenaController(app) {
     },
     onAnchorSpeak: payload => (client && matchId ? client.speakAnchor(matchId, payload) : Promise.resolve({ ok: false, error: 'Offline' })),
     onFetchViewers: () => (client ? client.listViewers('loyalty', 16) : Promise.resolve({ viewers: [] })),
+    onFetchHealth: () => (client ? client.health() : Promise.resolve(null)),
+    onChannelControl: body => {
+      const origin = (lastBaseUrl || '').replace(/\/$/, '');
+      return fetch(`${origin}/api/arena/channel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then(r => r.json());
+    },
+    onBiliConnect: roomId => {
+      const origin = (lastBaseUrl || '').replace(/\/$/, '');
+      return fetch(`${origin}/api/arena/bridge/bilibili`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomId }),
+      }).then(r => r.json());
+    },
+    onBiliDisconnect: () => {
+      const origin = (lastBaseUrl || '').replace(/\/$/, '');
+      return fetch(`${origin}/api/arena/bridge/bilibili`, { method: 'DELETE' }).then(r => r.json());
+    },
+    onCopyChapters: text => copyToClipboard(text),
     onConsoleToggle: () => renderHudHeader(),
     onRematch: swap => triggerRematch(!!swap),
     onCancelAutoNext: () => {
@@ -1094,6 +1116,7 @@ export function createArenaController(app) {
         map: sync.config?.map,
         seatMeta,
         series: seriesInfo,
+        season: lastAudience?.season || null,
       });
     }
     if (lastAudience) {

@@ -100,9 +100,27 @@ export function createBroadcastDirectorState(room) {
     lastStinger: null,     // { seq, kind, intensity, x, y, tick }
     danmakuSeq: 0,
     danmakuFeed: [],       // last 28 bullets
+    highlightReel: [],     // timestamped S-tier highlights for Show Recap & YouTube/Bilibili chapters
     waiters: new Set(),    // pending long-poll resolvers for LLM casting desk
     matchEndSignaled: false,
   };
+}
+
+function fmtHighlightClock(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+export function formatHighlightChapters(highlightReel = [], lang = 'zh') {
+  const en = lang === 'en';
+  const lines = [en ? '00:00 🎬 Match Kickoff' : '00:00 🎬 开局交锋'];
+  for (const h of highlightReel || []) {
+    if (!h) continue;
+    const clock = h.clock || fmtHighlightClock(h.timeSec || 0);
+    const title = en ? (h.titleEn || h.titleZh) : (h.titleZh || h.titleEn);
+    if (title) lines.push(`${clock} ${title}`);
+  }
+  return lines.join('\n');
 }
 
 function phaseForHype(score) {
@@ -230,6 +248,30 @@ export function triggerDirectorHighlight(room, ev = {}) {
     subtitleEn: spotlight.subtitleEn,
     ...(fx !== undefined && fy !== undefined ? { x: fx, y: fy } : {}),
   };
+
+  if (urgency >= 4) {
+    dir.highlightReel ??= [];
+    const tSec = Math.round((w.tickCount / TICK_RATE) * 10) / 10;
+    const lastSame = dir.highlightReel.findLast?.(h => h.kind === spotlight.kind)
+      || [...dir.highlightReel].reverse().find(h => h.kind === spotlight.kind);
+    if (!lastSame || (tSec - lastSame.timeSec) >= 3) {
+      dir.highlightReel.push({
+        seq: dir.urgentSeq,
+        timeSec: tSec,
+        clock: fmtHighlightClock(tSec),
+        kind: spotlight.kind,
+        urgency,
+        hypeScore: dir.hypeScore,
+        titleZh: spotlight.titleZh,
+        titleEn: spotlight.titleEn,
+        subtitleZh: spotlight.subtitleZh,
+        subtitleEn: spotlight.subtitleEn,
+        side: spotlight.side,
+        ...(fx !== undefined && fy !== undefined ? { x: fx, y: fy } : {}),
+      });
+      if (dir.highlightReel.length > 24) dir.highlightReel.shift();
+    }
+  }
 
   if (ev.stinger !== false && urgency >= 4) {
     dir.lastStinger = {
@@ -882,6 +924,7 @@ export function serializeDirectorState(room) {
     lastUrgentEvent: dir.lastUrgentEvent,
     stinger: dir.lastStinger,
     danmaku: dir.danmakuFeed.slice(-14),
+    highlightReel: (dir.highlightReel || []).slice(-16),
     seatTape: dir.seatTape || [],
   };
 }

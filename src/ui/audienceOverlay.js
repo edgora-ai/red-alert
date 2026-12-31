@@ -18,7 +18,7 @@ function clampNum(v, lo = 0, hi = 1e9) {
   return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.round(n))) : lo;
 }
 
-export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBridgeIngest, onAnchorSpeak, onFetchViewers, onConsoleToggle, onRematch, onCancelAutoNext } = {}) {
+export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBridgeIngest, onAnchorSpeak, onFetchViewers, onFetchHealth, onChannelControl, onBiliConnect, onBiliDisconnect, onCopyChapters, onConsoleToggle, onRematch, onCancelAutoNext } = {}) {
   const winBarEl = typeof document !== 'undefined' ? document.getElementById('broadcastWinBar') : null;
   const vipEl = typeof document !== 'undefined' ? document.getElementById('audienceVipToast') : null;
   const pollEl = typeof document !== 'undefined' ? document.getElementById('audiencePollCard') : null;
@@ -39,6 +39,9 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
   let statusMsg = '';
   let autoNextRemainSec = 0;
   let recapDismissed = false;
+  let channelEnabled = false;
+  let biliRoomId = '';
+  let biliState = 'disconnected';
   const sigs = { winBar: '', vip: '', poll: '', taunt: '', recap: '' };
 
   function defaultPresetUser(en) {
@@ -57,14 +60,36 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
   }
 
   async function refreshViewers() {
-    if (!onFetchViewers) return;
-    try {
-      const res = await onFetchViewers();
-      if (Array.isArray(res?.viewers)) {
-        cachedViewers = res.viewers;
-        renderViewerList();
-      }
-    } catch { /* ignore */ }
+    if (onFetchViewers) {
+      try {
+        const res = await onFetchViewers();
+        if (Array.isArray(res?.viewers)) {
+          cachedViewers = res.viewers;
+          renderViewerList();
+        }
+      } catch { /* ignore */ }
+    }
+    if (onFetchHealth) {
+      try {
+        const h = await onFetchHealth();
+        if (h?.channel) channelEnabled = !!h.channel.enabled;
+        if (h?.bridge?.bilibili) {
+          biliState = h.bridge.bilibili.state || 'disconnected';
+          if (h.bridge.bilibili.roomId) biliRoomId = String(h.bridge.bilibili.roomId);
+        }
+        const chBtn = consoleEl?.querySelector('#audChannelToggle');
+        if (chBtn) {
+          const en = isEn();
+          chBtn.classList.toggle('is-on', channelEnabled);
+          chBtn.textContent = channelEnabled ? (en ? '📺 24/7 Channel: ON' : '📺 24/7 频道：开') : (en ? '📺 24/7 Channel: OFF' : '📺 24/7 频道：关');
+        }
+        const bSt = consoleEl?.querySelector('#audBiliState');
+        if (bSt) {
+          const en = isEn();
+          bSt.textContent = biliState === 'connected' ? (en ? 'LIVE' : '已接入') : biliState === 'connecting' ? (en ? 'SYNC…' : '连接中') : (en ? 'OFF' : '未连');
+        }
+      } catch { /* ignore */ }
+    }
   }
 
   async function fire(payload, okHint) {
@@ -283,27 +308,54 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
     const fansHtml = r.topFollowers?.length
       ? `<div class="asr-fans"><span class="asr-k">💖 ${en ? 'ACTIVE FOLLOWERS & TASTES' : '本场关注者画像'}</span><div class="asr-chips">${r.topFollowers.map(f => `<span class="asr-chip">@${esc(f.name)} · ${esc(en ? f.badgeEn : f.badgeZh)}</span>`).join('')}</div></div>`
       : '';
+    const eloDeltas = Array.isArray(r.elo?.deltas) ? r.elo.deltas : [];
+    const eloHtml = eloDeltas.length
+      ? `<div class="asr-elo-row"><span class="asr-k">📈 ${en ? 'SEASON ELO' : '赛季排位变化'}</span><div class="asr-chips">${eloDeltas.slice(0, 4).map(d => {
+        const sign = d.delta >= 0 ? '+' : '';
+        const cls = d.delta >= 0 ? 'is-up' : 'is-down';
+        const st = d.streak >= 2 ? (en ? ` 🔥${d.streak}W` : ` 🔥${d.streak}连胜`) : '';
+        return `<span class="asr-elo-chip ${cls}">${esc(d.name)} <b>${clampNum(d.after, 0, 5000)}</b> (${sign}${Math.round(Number(d.delta) || 0)})${st}</span>`;
+      }).join('')}</div></div>`
+      : '';
+    const highlights = Array.isArray(r.highlightReel) ? r.highlightReel.filter(h => h.kind !== 'match_end').slice(-3) : [];
+    const hlHtml = highlights.length
+      ? `<div class="asr-highlights"><span class="asr-k">🎬 ${en ? 'HIGHLIGHT REEL' : '本场高光时刻'}</span><div class="asr-hl-list">${highlights.map(h => `<span><code>${esc(h.clock || '00:00')}</code> ${esc(en ? (h.titleEn || h.titleZh) : (h.titleZh || h.titleEn))}</span>`).join('')}</div></div>`
+      : '';
+    const hasChapters = !!(en ? r.chaptersEn : r.chaptersZh);
     const autoNextHtml = autoNextRemainSec > 0
       ? `<span class="arena-autonext-pill">⏭ ${en ? `Next match in ${autoNextRemainSec}s` : `${autoNextRemainSec}s 后自动开下一局`}<button type="button" class="arena-autonext-cancel" id="asrCancelAutoNext">${en ? 'Cancel' : '取消'}</button></span>`
       : '';
     const actionsHtml = `<div class="asr-actions">`
       + `${autoNextHtml}`
       + `<button type="button" class="asr-btn is-stats" id="asrShowStats">📊 ${en ? 'Full Stats' : '完整战报'}</button>`
+      + (hasChapters ? `<button type="button" class="asr-btn is-chapters" id="asrCopyChapters">📋 ${en ? 'Copy Chapters' : '复制高光轴'}</button>` : '')
       + `<button type="button" class="asr-btn" data-recap-rematch="same">🔄 ${en ? 'Instant Rematch' : '原配置再来一局'}</button>`
       + `<button type="button" class="asr-btn is-swap" data-recap-rematch="swap">🔀 ${en ? 'Swap Sides' : '互换阵营再战'}</button>`
       + `</div>`;
 
     recapEl.hidden = false;
     recapEl.innerHTML = `<div class="asr-title">📺 ${en ? `SHOW RECAP · ${winSafe} WINS!` : `直播间赛后节目单 · ${winSafe} 获胜！`}</div>`
+      + eloHtml
       + mvpHtml
       + `<div class="asr-row"><span class="asr-k">💥 ${en ? 'BLUNDER OF THE MATCH' : '本场战犯时刻'}</span><span>${esc(en ? r.blunderEn : r.blunderZh)}</span></div>`
       + `<div class="asr-row is-quote"><span class="asr-k">🎙 ${esc(r.loserName)} ${en ? '(LOSER INTERVIEW)' : '（败者嘴硬采访）'}</span><em>${esc(en ? r.loserQuoteEn : r.loserQuoteZh)}</em></div>`
       + predHtml
+      + hlHtml
       + fansHtml
       + actionsHtml;
 
     const cancelAutoBtn = recapEl.querySelector('#asrCancelAutoNext');
     if (cancelAutoBtn) cancelAutoBtn.onclick = () => onCancelAutoNext?.();
+    const copyChapBtn = recapEl.querySelector('#asrCopyChapters');
+    if (copyChapBtn) {
+      copyChapBtn.onclick = async () => {
+        const text = en ? r.chaptersEn : r.chaptersZh;
+        if (text && onCopyChapters) {
+          await onCopyChapters(text);
+          copyChapBtn.textContent = en ? '✔ Copied!' : '✔ 已复制时间轴';
+        }
+      };
+    }
     const statsBtn = recapEl.querySelector('#asrShowStats');
     if (statsBtn) {
       statsBtn.onclick = () => {
@@ -368,6 +420,16 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
       + `<button type="button" data-act="anchorCohost">🎙🎧 ${en ? 'Duo Banter Test' : '双人接梗互怼'}</button>`
       + `<button type="button" data-act="bridgeDemo">📡 ${en ? 'Simulate Bili/Douyin' : '模拟B站/抖音弹幕'}</button>`
       + `</div>`
+      + `<div class="acd-tv-row">`
+      + `<button type="button" id="audChannelToggle" class="${channelEnabled ? 'is-on' : ''}">${channelEnabled ? (en ? '📺 24/7 Channel: ON' : '📺 24/7 频道：开') : (en ? '📺 24/7 Channel: OFF' : '📺 24/7 频道：关')}</button>`
+      + `<button type="button" id="audChannelNext">⏭ ${en ? 'Next Show' : '切下场主题赛'}</button>`
+      + `</div>`
+      + `<div class="acd-bili-row">`
+      + `<input id="audBiliRoomInp" type="text" inputmode="numeric" value="${esc(biliRoomId)}" placeholder="${en ? 'Bilibili Room ID' : 'B站直播间号 (直连弹幕)'}" />`
+      + `<button type="button" id="audBiliConnectBtn">🔗 ${en ? 'Connect' : '直连'}</button>`
+      + `<button type="button" id="audBiliDisconnectBtn">✕</button>`
+      + `<span id="audBiliState" class="acd-bili-state">${biliState === 'connected' ? (en ? 'LIVE' : '已接入') : (en ? 'OFF' : '未连')}</span>`
+      + `</div>`
       + `<div class="acd-bridge-box">`
       + `<div><b>📺 ${en ? 'Permanent OBS URL' : 'OBS 永久直播源'}</b><code>${esc((typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : `${getBaseUrl()}/`))}?live=1&amp;broadcast=1&amp;autonext=1</code></div>`
       + `<div><b>📡 ${en ? 'Danmaku Webhook' : 'B站/抖音/Webhook 接入'}</b><code>POST ${esc((getBaseUrl() || (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/$/, ''))}/api/arena/bridge/ingest</code></div>`
@@ -389,6 +451,59 @@ export function createAudienceOverlay({ getBaseUrl = () => '', onSendEvent, onBr
     const tInp = consoleEl.querySelector('#audTextInp');
     if (uInp) uInp.oninput = () => { customUser = uInp.value; };
     if (tInp) tInp.oninput = () => { customText = tInp.value; };
+
+    const chToggleBtn = consoleEl.querySelector('#audChannelToggle');
+    if (chToggleBtn && onChannelControl) {
+      chToggleBtn.onclick = async () => {
+        const curEn = isEn();
+        try {
+          const res = await onChannelControl({ enabled: !channelEnabled });
+          channelEnabled = !!res?.enabled;
+          setStatus(channelEnabled ? (curEn ? '📺 24/7 Autonomous TV Channel ON!' : '📺 24/7 全自动演播频道已启动！') : (curEn ? '📺 24/7 Channel paused' : '📺 24/7 自动频道已暂停'));
+          refreshViewers();
+        } catch (err) { setStatus(`⚠ ${err?.message || 'Error'}`); }
+      };
+    }
+    const chNextBtn = consoleEl.querySelector('#audChannelNext');
+    if (chNextBtn && onChannelControl) {
+      chNextBtn.onclick = async () => {
+        const curEn = isEn();
+        try {
+          const res = await onChannelControl({ enabled: true, nextNow: true });
+          channelEnabled = !!res?.enabled;
+          setStatus(curEn ? `⏭ Launched next show: ${res?.currentEpisode?.titleEn || ''}` : `⏭ 已切入下一场：${res?.currentEpisode?.titleZh || ''}`);
+          refreshViewers();
+        } catch (err) { setStatus(`⚠ ${err?.message || 'Error'}`); }
+      };
+    }
+    const bInp = consoleEl.querySelector('#audBiliRoomInp');
+    if (bInp) bInp.oninput = () => { biliRoomId = bInp.value.replace(/[^0-9]/g, '').slice(0, 12); bInp.value = biliRoomId; };
+    const bConnBtn = consoleEl.querySelector('#audBiliConnectBtn');
+    if (bConnBtn && onBiliConnect) {
+      bConnBtn.onclick = async () => {
+        const curEn = isEn();
+        const rid = Number(biliRoomId);
+        if (!rid) { setStatus(curEn ? '⚠ Enter a Bilibili Room ID' : '⚠ 请输入有效的 B 站房间号'); return; }
+        try {
+          const res = await onBiliConnect(rid);
+          biliState = res?.state || 'connecting';
+          setStatus(curEn ? `📡 Connecting Bilibili room #${rid}…` : `📡 正在直连 B 站直播间 #${rid} 弹幕…`);
+          refreshViewers();
+        } catch (err) { setStatus(`⚠ ${err?.message || 'Error'}`); }
+      };
+    }
+    const bDiscBtn = consoleEl.querySelector('#audBiliDisconnectBtn');
+    if (bDiscBtn && onBiliDisconnect) {
+      bDiscBtn.onclick = async () => {
+        const curEn = isEn();
+        try {
+          await onBiliDisconnect();
+          biliState = 'disconnected';
+          setStatus(curEn ? '📡 Disconnected Bilibili collector' : '📡 已断开 B 站弹幕直连');
+          refreshViewers();
+        } catch (err) { setStatus(`⚠ ${err?.message || 'Error'}`); }
+      };
+    }
 
     for (const btn of consoleEl.querySelectorAll('button[data-preset]')) {
       btn.onclick = () => {

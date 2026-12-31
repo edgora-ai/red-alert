@@ -26,7 +26,9 @@ import {
   tickBroadcastDirector,
   waitForDirectorBeat,
   flushDirectorWaiters,
+  formatHighlightChapters,
 } from './arena-director.mjs';
+import { createLeaderboardStore } from './arena-leaderboard-store.mjs';
 import {
   getAgentCatalog,
   observeWorldForSide,
@@ -473,9 +475,10 @@ export function decideDemoBotActions(obs, mem = {}) {
   return { thought, thoughtZh, actions };
 }
 
-export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAnchorVoice = null, ttsService = null, baseUrlProvider = null, viewerStore = null, onPersistViewers = null, onFlushViewers = null } = {}) {
+export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAnchorVoice = null, ttsService = null, baseUrlProvider = null, viewerStore = null, onPersistViewers = null, onFlushViewers = null, leaderboardStore = null, onPersistLeaderboard = null, onFlushLeaderboard = null } = {}) {
   const matches = new Map();
   const activeViewerStore = viewerStore || createViewerMemoryStore();
+  const activeLeaderboardStore = leaderboardStore || createLeaderboardStore();
 
   function getBaseUrl() {
     return baseUrlProvider ? baseUrlProvider() : 'http://127.0.0.1:8090';
@@ -630,6 +633,9 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
       viewerStore: activeViewerStore,
       persistSchedule: onPersistViewers,
       persistFlush: onFlushViewers,
+      leaderboardStore: activeLeaderboardStore,
+      onPersistLeaderboard,
+      onFlushLeaderboard,
       ttsService,
       onAnchorVoice,
       submitRawCommand,
@@ -666,7 +672,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
       effectiveSpeed: room.effectiveSpeed ?? room.speed,
       winner: w.winner || null,
       series: room.series || { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } },
-      audience: serializeAudienceState(room, activeViewerStore),
+      audience: serializeAudienceState(room, activeViewerStore, activeLeaderboardStore),
       seats: room.seatMeta.map(s => ({
         side: s.side,
         agentName: s.agentName,
@@ -1042,7 +1048,8 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     seat.joined = true;
     seat.demoBot = true;
     seat.demoMem = {};
-    seat.agentName = name || (seat.faction === 'enemy' ? 'Red-API-Bot' : 'Blue-API-Bot');
+    const cleanName = typeof name === 'object' && name ? (name.name || name.agentName || '') : name;
+    seat.agentName = String(cleanName || '').replace(/[<>"'&]/g, '').trim().slice(0, 28) || (seat.faction === 'enemy' ? 'Red-API-Bot' : 'Blue-API-Bot');
     seat.nextDemoTick = room.match.world.tickCount + 12;
     recordThought(room, seat.side, `🤖 ${seat.agentName} online (Rule-Based Demo Bot)`, '', '', `🤖 ${seat.agentName} 已上线（内置规则示例 Bot）`);
     emitBundle(room, true);
@@ -1294,7 +1301,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
       hash: computeWorldHash(w),
       winner: w.winner || null,
       series: room.series || { gameNo: 1, winsByTeam: { 1: 0, 2: 0 } },
-      audience: serializeAudienceState(room, activeViewerStore),
+      audience: serializeAudienceState(room, activeViewerStore, activeLeaderboardStore),
       seats: room.seatMeta.map(s => ({
         side: s.side,
         slot: s.slot,
@@ -1324,13 +1331,13 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
   function getAudienceState(matchId) {
     const room = getMatchRoom(matchId);
     if (!room) throw new Error(`Match "${matchId}" not found`);
-    return serializeAudienceState(room, activeViewerStore);
+    return serializeAudienceState(room, activeViewerStore, activeLeaderboardStore);
   }
 
   function getBroadcastBrief(matchId) {
     const room = getMatchRoom(matchId);
     if (!room) throw new Error(`Match "${matchId}" not found`);
-    return buildBroadcastBrief(room, activeViewerStore);
+    return buildBroadcastBrief(room, activeViewerStore, activeLeaderboardStore);
   }
 
   async function waitForAnchorBeat(matchId, opts = {}) {
@@ -1340,8 +1347,25 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     if (room.status === 'deleted' || !matches.has(room.id)) {
       return { deleted: true, wakeReason: 'ROOM_CLOSED', waitedMs: wake.waitedMs };
     }
-    const brief = buildBroadcastBrief(room, activeViewerStore);
+    const brief = buildBroadcastBrief(room, activeViewerStore, activeLeaderboardStore);
     return { ...brief, ...wake };
+  }
+
+  function getHighlightReel(matchId) {
+    const room = getMatchRoom(matchId);
+    if (!room) throw new Error(`Match "${matchId}" not found`);
+    const reel = (room.director?.highlightReel || []).slice();
+    return {
+      matchId: room.id,
+      map: room.config?.map || 'standard',
+      highlights: reel,
+      chaptersZh: formatHighlightChapters(reel, 'zh'),
+      chaptersEn: formatHighlightChapters(reel, 'en'),
+    };
+  }
+
+  function getLeaderboard(opts = {}) {
+    return activeLeaderboardStore.getLeaderboard(opts);
   }
 
   function speakAnchor(matchId, payload = {}) {
@@ -1378,6 +1402,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     }
     matches.clear();
     onFlushViewers?.();
+    onFlushLeaderboard?.();
   }
 
   return {
@@ -1400,9 +1425,12 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     getBroadcastBrief,
     waitForAnchorBeat,
     speakAnchor,
+    getHighlightReel,
+    getLeaderboard,
     listViewers,
     getViewer,
     updateViewer,
+    leaderboardStore: activeLeaderboardStore,
     viewerStore: activeViewerStore,
     destroyAll,
     getCatalog: getAgentCatalog,
@@ -1555,6 +1583,16 @@ export const MCP_TOOLS = [
       },
     },
   },
+  {
+    name: 'arena_get_leaderboard',
+    description: 'Get persistent Season ELO standings, commander win streaks, head-to-head rivalries, all-time MVP Hall of Fame, and recent match results.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        limit: { type: 'number', description: 'Max commanders to return (default 16).' },
+      },
+    },
+  },
 ];
 
 export async function callMcpTool(manager, name, args = {}) {
@@ -1619,6 +1657,8 @@ export async function callMcpTool(manager, name, args = {}) {
       return manager.getBroadcastBrief(args.matchId);
     case 'arena_anchor_speak':
       return manager.speakAnchor(args.matchId, args);
+    case 'arena_get_leaderboard':
+      return manager.getLeaderboard({ limit: Math.max(1, Math.min(50, Number(args.limit) || 16)) });
     default:
       throw new Error(`Unknown MCP tool "${name}"`);
   }

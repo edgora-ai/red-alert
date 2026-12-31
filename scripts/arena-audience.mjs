@@ -6,7 +6,7 @@ import { pickPollOptions } from '../src/sim/audienceEvents.js';
 import { normalizeViewerId, formatViewerBadge } from '../src/sim/viewerMemory.js';
 import { computeLiveWinProb, buildBroadcastShowRecap, pickCommanderTaunt, describeSector } from '../src/sim/broadcastCaster.js';
 import { ANCHOR_PERSONAS, sanitizeSpeechText, stripCosyVoiceTags } from './arena-tts.mjs';
-import { serializeDirectorState, pushDanmakuBullet, triggerDirectorHighlight, emitDanmakuBurst } from './arena-director.mjs';
+import { serializeDirectorState, pushDanmakuBullet, triggerDirectorHighlight, emitDanmakuBurst, formatHighlightChapters } from './arena-director.mjs';
 
 const POLL_FIRST_TICK = 65 * TICK_RATE;
 const POLL_INTERVAL_TICKS = 90 * TICK_RATE;
@@ -244,7 +244,7 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
   return isExchange ? { primary: entries[0], entries, exchangeId } : entries[0];
 }
 
-export function buildBroadcastBrief(room, viewerStore) {
+export function buildBroadcastBrief(room, viewerStore, leaderboardStore = null) {
   const aud = room?.audience;
   const w = room?.match?.world;
   if (!aud || !w) return null;
@@ -422,6 +422,7 @@ export function buildBroadcastBrief(room, viewerStore) {
     },
     director,
     directorGuidance,
+    season: leaderboardStore?.buildMatchPreview?.(room.seatMeta) || null,
     winProb: aud.winProb,
     tacticalInsights,
     seats,
@@ -1040,7 +1041,7 @@ function castPollVote(room, poll, { viewerId, name, platform, choice, now }, vie
 }
 
 export function settleRoomAudienceOnMatchEnd(room, ctx) {
-  const { viewerStore, persistFlush } = ctx;
+  const { viewerStore, persistFlush, leaderboardStore, onFlushLeaderboard } = ctx;
   const aud = room.audience;
   const w = room.match.world;
   if (!aud || !w?.winner || aud.settled) return aud?.showRecap || null;
@@ -1080,12 +1081,58 @@ export function settleRoomAudienceOnMatchEnd(room, ctx) {
       predictionStreak: p.predictionStreak || 0,
     }));
 
-  aud.showRecap = buildBroadcastShowRecap(w, room.seatMeta, {
+  const recap = buildBroadcastShowRecap(w, room.seatMeta, {
     mvpUnit,
     predResult,
     topFollowers: activeProfiles,
     roomPulse: viewerStore.getRoomTastePulse([...aud.activeViewers]),
   });
+
+  const highlightReel = (room.director?.highlightReel || []).slice(-16);
+  const topHighlight = highlightReel.find(h => h.kind !== 'match_end' && h.urgency >= 5) || highlightReel[0] || null;
+  const durationSec = Math.round((w.tickCount || 0) / TICK_RATE);
+
+  let eloResult = null;
+  if (leaderboardStore) {
+    const mvpSeat = mvpUnit?.side ? room.seatBySide.get(mvpUnit.side) : null;
+    eloResult = leaderboardStore.recordMatchResult({
+      matchId: room.id,
+      map: w.mapType || room.config?.map || 'standard',
+      modeKey: room.config?.modeKey || 'classic',
+      durationSec,
+      winner: w.winner,
+      seats: (room.seatMeta || []).map(s => ({
+        side: s.side,
+        name: s.agentName || s.side,
+        team: s.team ?? (s.faction === 'enemy' ? 2 : 1),
+        doctrine: s.doctrine || null,
+        won: !!(isWinningSide && isWinningSide(s.side)),
+        draw: w.winner === 'draw',
+        kills: w.stats?.[s.side]?.kills || 0,
+      })),
+      mvp: recap.mvp
+        ? {
+            unitType: recap.mvp.type || mvpUnit?.type || 'unit',
+            nameZh: recap.mvp.nameZh,
+            nameEn: recap.mvp.nameEn,
+            kills: recap.mvp.kills,
+            side: mvpUnit?.side || null,
+            commander: mvpSeat?.agentName || mvpUnit?.side || 'Commander',
+            viewerName: recap.mvp.viewerName || null,
+          }
+        : null,
+      topHighlight,
+    });
+    onFlushLeaderboard?.();
+  }
+
+  aud.showRecap = {
+    ...recap,
+    elo: eloResult,
+    highlightReel: highlightReel.slice(-8),
+    chaptersZh: formatHighlightChapters(highlightReel, 'zh'),
+    chaptersEn: formatHighlightChapters(highlightReel, 'en'),
+  };
   emitAnchorLine(room, {
     speaker: 'lead',
     mood: 'epic',
@@ -1139,7 +1186,7 @@ function serializePoll(poll, curTick) {
   };
 }
 
-export function serializeAudienceState(room, viewerStore) {
+export function serializeAudienceState(room, viewerStore, leaderboardStore = null) {
   const aud = room.audience;
   if (!aud) return null;
   const w = room.match.world;
@@ -1163,6 +1210,7 @@ export function serializeAudienceState(room, viewerStore) {
     fanEnergy: { ...aud.fanEnergy },
     roomPulse: viewerStore.getRoomTastePulse([...aud.activeViewers]),
     topFans,
+    season: leaderboardStore?.buildMatchPreview?.(room.seatMeta) || null,
     liveViewerChat: (aud.liveViewerChat || []).slice(-4),
     activeTaunt: aud.activeTaunt,
     vipToast: aud.vipToast,

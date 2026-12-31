@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { GAME_MODES, TICK_RATE, UNITS } from '../src/config.js';
 import { createMatch } from '../src/sim/match.js';
 import {
@@ -13,6 +14,7 @@ import {
   normalizeViewerId,
 } from '../src/sim/viewerMemory.js';
 import { createPersistentViewerStore } from '../scripts/arena-viewers-store.mjs';
+import { createPersistentLeaderboardStore } from '../scripts/arena-leaderboard-store.mjs';
 import { AUDIENCE_MUTATORS, pickPollOptions } from '../src/sim/audienceEvents.js';
 import {
   computeLiveWinProb,
@@ -22,8 +24,9 @@ import {
 import { createArenaManager, callMcpTool } from '../scripts/arena-core.mjs';
 import { createAgentArenaServer } from '../scripts/agent-server.mjs';
 import { createArenaTtsService, sanitizeSpeechText, stripCosyVoiceTags, ANCHOR_PERSONAS } from '../scripts/arena-tts.mjs';
-import { triggerDirectorHighlight } from '../scripts/arena-director.mjs';
+import { triggerDirectorHighlight, formatHighlightChapters } from '../scripts/arena-director.mjs';
 import { normalizePlatformEvent, detectSideFromText } from '../scripts/live-bridge.mjs';
+import { BILI_OP, encodeBiliPacket, decodeBiliPackets } from '../scripts/bili-live-connector.mjs';
 import { createBroadcastAtmosphere } from '../src/ui/broadcastAtmosphere.js';
 import { Sound } from '../src/audio/audio.js';
 import { observeWorldForSide, executeAgentActions } from '../src/sim/agentProtocol.js';
@@ -904,5 +907,143 @@ test('LS-10: Wave-4 Multi-Role Audit Hardening — Security, Bridge Regex/Bili, 
     assert.equal(authBridge.status, 200, 'Authorized bridge ingest succeeds');
   } finally {
     await srv.close();
+  }
+});
+
+test('LS-11: Persistent Season ELO & Rivalry Dynasty, Auto Highlight Chapters, 24/7 TV Showrunner & Native Bilibili Binary Packet Codec', async () => {
+  // 1) Persistent Season ELO, Head-to-Head Rivalries & Hall-of-Fame across disk reload
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ra-elo-'));
+  const lbPath = path.join(tmpDir, 'leaderboard.json');
+  try {
+    const p1 = createPersistentLeaderboardStore(lbPath);
+    const res1 = p1.store.recordMatchResult({
+      matchId: 'M001',
+      map: 'river',
+      modeKey: 'blitz',
+      durationSec: 215,
+      winner: 'player',
+      seats: [
+        { side: 'player', name: '蓝军·光棱统帅', team: 1, doctrine: 'prism_corps', won: true, kills: 18 },
+        { side: 'enemy', name: '红军·铁幕重装', team: 2, doctrine: 'iron_tide', won: false, kills: 11 },
+      ],
+      mvp: { unitType: 'prism', nameZh: '光棱坦克', nameEn: 'Prism Tank', kills: 9, commander: '蓝军·光棱统帅', viewerName: '阿伟' },
+    });
+    assert.equal(res1.deltas[0].before, 1500);
+    assert.equal(res1.deltas[0].after, 1516, 'Equal-ELO 1v1 victory awards +16 ELO');
+    assert.equal(res1.deltas[1].after, 1484, 'Equal-ELO 1v1 defeat deducts -16 ELO');
+    assert.equal(res1.rivalryAfter.leftWins, 1);
+    assert.equal(res1.newHallOfFameRecord, true);
+    p1.flushNow();
+
+    // Reload from disk and verify continuity
+    const p2 = createPersistentLeaderboardStore(lbPath);
+    const lb = p2.store.getLeaderboard();
+    assert.equal(lb.totalMatches, 1);
+    assert.equal(lb.standings[0].name, '蓝军·光棱统帅');
+    assert.equal(lb.standings[0].elo, 1516);
+    assert.equal(lb.standings[0].streak, 1);
+    assert.equal(lb.hallOfFame[0].viewerName, '阿伟');
+    assert.equal(lb.rivalries[0].winsA + lb.rivalries[0].winsB, 1);
+
+    // 2) Native Bilibili Live Room Binary Codec (raw JSON, zlib protover=2 multi-frame, brotli protover=3, heartbeat & auth)
+    const dm1 = { cmd: 'DANMU_MSG', info: [[], '红军加油', [10086, '阿伟']] };
+    const dm2 = { cmd: 'INTERACT_WORD', data: { uname: '真粉', uid: 20002, msg_type: 2 } };
+    const pktRaw = encodeBiliPacket(BILI_OP.MESSAGE, dm1, 1);
+    const decodedRaw = decodeBiliPackets(pktRaw);
+    assert.equal(decodedRaw.length, 1);
+    assert.equal(decodedRaw[0].data.cmd, 'DANMU_MSG');
+
+    const innerConcat = Buffer.concat([encodeBiliPacket(BILI_OP.MESSAGE, dm1, 0), encodeBiliPacket(BILI_OP.MESSAGE, dm2, 0)]);
+    const pktZlib = encodeBiliPacket(BILI_OP.MESSAGE, zlib.deflateSync(innerConcat), 2);
+    const decodedZlib = decodeBiliPackets(pktZlib);
+    assert.equal(decodedZlib.length, 2, 'Zlib protover=2 unpacks concatenated inner frames');
+    assert.equal(decodedZlib[1].data.cmd, 'INTERACT_WORD');
+
+    const pktBrotli = encodeBiliPacket(BILI_OP.MESSAGE, zlib.brotliCompressSync(innerConcat), 3);
+    const decodedBrotli = decodeBiliPackets(pktBrotli);
+    assert.equal(decodedBrotli.length, 2, 'Brotli protover=3 unpacks concatenated inner frames');
+
+    const popBuf = Buffer.alloc(4);
+    popBuf.writeUInt32BE(98765, 0);
+    const decodedPop = decodeBiliPackets(encodeBiliPacket(BILI_OP.HEARTBEAT_REPLY, popBuf, 1));
+    assert.equal(decodedPop[0].popularity, 98765, 'Heartbeat reply parses live room popularity');
+
+    // 3) Full Server Integration: 24/7 Showrunner, Highlight Chapters, Season ELO REST & MCP, Bilibili API Auth Guard
+    const srv = createAgentArenaServer({
+      port: 0,
+      host: '127.0.0.1',
+      silent: true,
+      viewerStorePath: null,
+      leaderboardStorePath: lbPath,
+      ttsEnabled: false,
+      bridgeToken: 'tv-secret',
+    });
+    const { port } = await srv.start();
+    try {
+      const base = `http://127.0.0.1:${port}`;
+      // Channel control requires auth token when configured
+      assert.equal((await fetch(`${base}/api/arena/channel`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true }) })).status, 401);
+      assert.equal((await fetch(`${base}/api/arena/bridge/bilibili`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ roomId: 12345 }) })).status, 401);
+
+      // Start 24/7 Autonomous Showrunner -> launches Episode 1 on 'river' immediately!
+      const chOn = await (await fetch(`${base}/api/arena/channel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Bridge-Token': 'tv-secret' },
+        body: JSON.stringify({ enabled: true, intermissionSec: 12 }),
+      })).json();
+      assert.equal(chOn.ok, true);
+      assert.equal(chOn.enabled, true);
+      assert.ok(chOn.activeMatchId, 'Showrunner automatically launches Episode 1');
+      assert.equal(chOn.currentEpisode?.map, 'river');
+
+      // Trigger a highlight and inspect /highlights + formatted chapters
+      const room1 = srv.manager.getMatchRoom(chOn.activeMatchId);
+      triggerDirectorHighlight(room1, {
+        kind: 'big_clash',
+        urgency: 5,
+        hypeBoost: 30,
+        titleZh: '⚔ 双河渡口决战爆发！',
+        titleEn: '⚔ TWIN RIVERS CLASH!',
+        x: 48,
+        y: 48,
+      });
+      const hlRes = await (await fetch(`${base}/api/arena/matches/${room1.id}/highlights`)).json();
+      assert.equal(hlRes.ok, true);
+      assert.ok(hlRes.highlights.length >= 1);
+      assert.ok(hlRes.chaptersZh.includes('00:00 🎬 开局交锋') && hlRes.chaptersZh.includes('双河渡口决战爆发'));
+      assert.ok(hlRes.chaptersEn.includes('00:00 🎬 Match Kickoff') && hlRes.chaptersEn.includes('TWIN RIVERS CLASH'));
+
+      // Rotate to Episode 2 via nextNow (resigns Ep1 -> updates Season ELO -> launches Arctic Citadel!)
+      const chNext = await (await fetch(`${base}/api/arena/channel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Bridge-Token': 'tv-secret' },
+        body: JSON.stringify({ enabled: true, nextNow: true }),
+      })).json();
+      assert.equal(chNext.currentEpisode?.map, 'arctic', 'nextNow rotates schedule cleanly to Episode 2 (Arctic)');
+      assert.notEqual(chNext.activeMatchId, room1.id);
+
+      // Verify Episode 1 resignation recorded Season ELO & showRecap.elo + chapters
+      const aud1 = srv.manager.getAudienceState(room1.id);
+      assert.ok(aud1.showRecap?.elo?.deltas?.length >= 2, 'Show Recap embeds live ELO deltas');
+      assert.ok(aud1.showRecap?.chaptersZh?.includes('双河渡口决战爆发'), 'Show Recap embeds copy-ready chapters');
+
+      // REST /api/arena/leaderboard & MCP arena_get_leaderboard reflect cumulative season matches (2 total now!)
+      const lbRes = await (await fetch(`${base}/api/arena/leaderboard`)).json();
+      assert.equal(lbRes.ok, true);
+      assert.equal(lbRes.totalMatches, 2);
+      assert.ok(lbRes.standings[0].elo > 1516, '2-match win streak climbs ELO further');
+      const mcpLb = await callMcpTool(srv.manager, 'arena_get_leaderboard', { limit: 8 });
+      assert.equal(mcpLb.totalMatches, 2);
+
+      // Health reports channel + bilibili + seasonStandings
+      const health = await (await fetch(`${base}/api/arena/health`)).json();
+      assert.equal(health.channel.enabled, true);
+      assert.equal(health.bridge.bilibili.state, 'disconnected');
+      assert.ok(health.seasonStandings.length >= 2);
+    } finally {
+      await srv.close();
+    }
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
   }
 });
