@@ -25,6 +25,7 @@ export const CONNECT_STATE = Object.freeze({
   DISCONNECTED: 'disconnected',
   CONNECTING: 'connecting',
   CONNECTED: 'connected',
+  RECONNECTING: 'reconnecting',
   ERROR: 'error',
 });
 

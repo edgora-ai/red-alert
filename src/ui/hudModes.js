@@ -8,7 +8,7 @@ import { scoreTeams, resultTable, computeMatchRank, debriefCrestSvg } from './sc
 import { CAMPAIGN_MISSIONS, CAMPAIGN_ORDER } from '../sim/campaign.js';
 import { dict, isEn, locItemName, locModule, locSurvivalPerk, locText } from '../i18n/i18n.js';
 import { SURVIVAL_PERK_MAP, SURVIVAL_SETS, computeSurvivalSets, summarizeSurvivalWave } from '../sim/survival.js';
-import { loadCareer, upgradeTalent, computeNearMissGoals } from '../app/progression.js';
+import { loadCareer, upgradeTalent, computeNearMissGoals } from '../meta/progression.js';
 import { evaluateDailyParMedal } from '../sim/daily.js';
 import { formatSurvivalWaveIntel } from "./hudSelectors.js";
 

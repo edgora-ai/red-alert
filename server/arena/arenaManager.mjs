@@ -270,7 +270,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
   }
 
   function isSeatThinking(room, s, nowMs) {
-    if (room.status !== 'running' || room.paused || room.match.world.winner) return false;
+    if (room.status !== ROOM_STATUS.RUNNING || room.paused || room.match.world.winner) return false;
     if (s.controller !== 'agent' || !s.joined || s.demoBot) return false;
     if (room.match.world.eliminated?.has(s.side)) return false;
     const idleMs = nowMs - (s.lastActWallMs || room.startedAtMs || nowMs);
@@ -314,7 +314,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
   }
 
   function runDemoBotsIfDue(room) {
-    if (room.status !== 'running' || room.paused) return;
+    if (room.status !== ROOM_STATUS.RUNNING || room.paused) return;
     const w = room.match.world;
     if (w.winner) return;
     for (const seat of room.seatMeta) {
@@ -360,7 +360,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     const audCtx = makeAudienceCtx();
     for (let i = 0; i < steps; i++) {
       if (w.winner) {
-        room.status = 'ended';
+        room.status = ROOM_STATUS.ENDED;
         recordSeriesWinIfEnded(room);
         break;
       }
@@ -369,7 +369,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
       tickRoomAudience(room, audCtx);
       tickBroadcastDirector(room);
       if (w.winner) {
-        room.status = 'ended';
+        room.status = ROOM_STATUS.ENDED;
         recordSeriesWinIfEnded(room);
         break;
       }
@@ -406,12 +406,12 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
 
   function startLoop(room) {
     stopLoop(room);
-    if (room.stepMode || room.status !== 'running') return;
+    if (room.stepMode || room.status !== ROOM_STATUS.RUNNING) return;
     room.lastStepMs = Date.now();
     room.startedAtMs = room.startedAtMs || room.lastStepMs;
     room.tickAccum = 0;
     room.loopTimer = setInterval(() => {
-      if (room.status !== 'running') {
+      if (room.status !== ROOM_STATUS.RUNNING) {
         stopLoop(room);
         return;
       }
@@ -429,8 +429,8 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
         }
       }
       const w = room.match.world;
-      if (w.winner && room.status !== 'ended') {
-        room.status = 'ended';
+      if (w.winner && room.status !== ROOM_STATUS.ENDED) {
+        room.status = ROOM_STATUS.ENDED;
         recordSeriesWinIfEnded(room);
         emitBundle(room, true);
         onMatchUpdate?.(room);
@@ -538,7 +538,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
       id,
       title: String(opts.title || `${preset.replace(/_/g, ' ').toUpperCase()} · ${map}`).slice(0, 60),
       preset,
-      status: 'waiting',
+      status: ROOM_STATUS.WAITING,
       paused: false,
       speed,
       effectiveSpeed: speed,
@@ -573,12 +573,12 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     room.director = createBroadcastDirectorState(room);
 
     // Auto-prune old ended rooms in 24/7 broadcast rotation so memory stays bounded!
-    const endedRooms = [...matches.values()].filter(r => r.status === 'ended').sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    const endedRooms = [...matches.values()].filter(r => r.status === ROOM_STATUS.ENDED).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
     while (endedRooms.length >= 6) {
       const old = endedRooms.shift();
       if (old) {
         stopLoop(old);
-        old.status = 'deleted';
+        old.status = ROOM_STATUS.DELETED;
         flushDirectorWaiters(old, 'ROOM_CLOSED');
         matches.delete(old.id);
       }
@@ -614,17 +614,17 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
   }
 
   function getActiveLiveRoom() {
-    const rooms = [...matches.values()].filter(r => r.status !== 'deleted').sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-    return rooms.find(r => r.status === 'running')
-      || rooms.find(r => r.status === 'waiting')
+    const rooms = [...matches.values()].filter(r => r.status !== ROOM_STATUS.DELETED).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    return rooms.find(r => r.status === ROOM_STATUS.RUNNING)
+      || rooms.find(r => r.status === ROOM_STATUS.WAITING)
       || rooms[0]
       || null;
   }
 
   function joinSeat(matchId, { side = null, agentName = null, name = null, controller = 'agent', token = null } = {}) {
     const room = getMatchRoom(matchId);
-    if (!room || room.status === 'deleted') throw new Error(`Match "${matchId}" not found`);
-    if (room.status === 'ended' || room.match.world.winner) throw new Error(`Match "${room.id}" already ended`);
+    if (!room || room.status === ROOM_STATUS.DELETED) throw new Error(`Match "${matchId}" not found`);
+    if (room.status === ROOM_STATUS.ENDED || room.match.world.winner) throw new Error(`Match "${room.id}" already ended`);
     let seat = null;
     if (side) {
       seat = room.seatBySide.get(side);
@@ -686,8 +686,8 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
   function startMatchRoom(matchId) {
     const room = getMatchRoom(matchId);
     if (!room) throw new Error(`Match "${matchId}" not found`);
-    if (room.status === 'ended') return serializeMatchSummary(room);
-    room.status = 'running';
+    if (room.status === ROOM_STATUS.ENDED) return serializeMatchSummary(room);
+    room.status = ROOM_STATUS.RUNNING;
     room.paused = false;
     emitBundle(room, true);
     startLoop(room);
@@ -723,7 +723,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     }
 
     const w = room.match.world;
-    if (w.winner || room.status === 'ended' || room.status === 'deleted') {
+    if (w.winner || room.status === ROOM_STATUS.ENDED || room.status === ROOM_STATUS.DELETED) {
       return {
         matchId: room.id,
         side,
@@ -737,7 +737,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
         summary: '',
       };
     }
-    if (room.status === 'waiting') {
+    if (room.status === ROOM_STATUS.WAITING) {
       // Auto-start if an agent starts sending actions to a waiting match
       startMatchRoom(room.id);
     }
@@ -812,7 +812,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
       return serializeMatchSummary(room);
     }
     if (action === 'resume') {
-      if (room.status === 'waiting') startMatchRoom(matchId);
+      if (room.status === ROOM_STATUS.WAITING) startMatchRoom(matchId);
       room.paused = false;
       emitBundle(room, true);
       onMatchUpdate?.(room);
@@ -826,7 +826,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
       return serializeMatchSummary(room);
     }
     if (action === 'step') {
-      if (room.status === 'waiting') room.status = 'running';
+      if (room.status === ROOM_STATUS.WAITING) room.status = ROOM_STATUS.RUNNING;
       advanceTicks(room, Math.max(1, Math.min(600, Math.floor(Number(ticks) || 30))));
       emitBundle(room, true);
       onMatchUpdate?.(room);
@@ -899,7 +899,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     }
     if (action === 'delete') {
       stopLoop(room);
-      room.status = 'deleted';
+      room.status = ROOM_STATUS.DELETED;
       flushDirectorWaiters(room, 'ROOM_CLOSED');
       matches.delete(room.id);
       onMatchUpdate?.(room);
@@ -968,9 +968,9 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
 
   async function waitForAnchorBeat(matchId, opts = {}) {
     const room = getMatchRoom(matchId);
-    if (!room || room.status === 'deleted') return { deleted: true, wakeReason: 'ROOM_CLOSED', waitedMs: 0 };
+    if (!room || room.status === ROOM_STATUS.DELETED) return { deleted: true, wakeReason: 'ROOM_CLOSED', waitedMs: 0 };
     const wake = await waitForDirectorBeat(room, opts);
-    if (room.status === 'deleted' || !matches.has(room.id)) {
+    if (room.status === ROOM_STATUS.DELETED || !matches.has(room.id)) {
       return { deleted: true, wakeReason: 'ROOM_CLOSED', waitedMs: wake.waitedMs };
     }
     const brief = buildBroadcastBrief(room, activeViewerStore, activeLeaderboardStore);

@@ -7,7 +7,7 @@ import { factionDoctrines, getDoctrine, defaultDoctrineForFaction } from '../sim
 import { parseMutatorsParam, formatMutatorIcons, buildSeedShareQuery } from '../sim/mutators.js';
 import { setupLobby, describeSeats } from '../ui/lobby.js';
 import { describeMode } from '../ui/ui.js';
-import { toggleFullscreen } from './platformSettings.js';
+import { toggleFullscreen } from '../data/platformSettings.js';
 import { copyToClipboard } from '../platform/runtime.js';
 import { dict, getLang, isEn } from '../i18n/i18n.js';
 import { loadLobbyPrefs } from './lobbyPrefs.js';

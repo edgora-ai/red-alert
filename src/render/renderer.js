@@ -17,7 +17,7 @@ import { Particles } from '../engine/render3d/particles.js';
 import { StrategicIconOverlay } from './strategicIcons.js';
 import { getBiome, createTerrainField, createWorldFog, updateWorldFog, disposeWorldFog, buildTerrainSystem, buildWaterSurface, waitTerrainAssets } from './terrain.js';
 import { preloadModels } from './assetLoader.js';
-import { getQualityPreset, resolveQualityTier } from '../app/platformSettings.js';
+import { getQualityPreset, resolveQualityTier } from '../data/platformSettings.js';
 import { contactTexture, scorchTexture, moltenTexture, trackTexture, headlightTexture, radarSweepTexture, reticleTexture, createOfflineBoltTexture, createRepairWrenchTexture, createStanceBadgeTexture, createExposedEyeTexture } from '../engine/proceduralTextures.js';
 import { computeBattleDamageTrailSpec, buildSuperStrikeTelegraphSpec, computeBuildingPowerAlertSpec, computeBuildingRepairHaloSpec, computeOverclockAuraSpec, computeFuelDepotHazardSpec, computeHeroUltReadySpec, computeGarrisonFortressSpec, computeDebuffVisualSpec, computeUpgradeAuraSpec, computeParachuteDropPose, isFriendlyStealthExposed, computeIronCurtainVisualSpec, createBurningPatchState, computeHarvesterOreFillState, resolveUnitStanceBadge, SUPER_AFTERMATH_CONFIG, createSuperAftermathState, DOWNWASH_AIRCRAFT, computeAircraftDownwashSpec, SEARCHLIGHT_TURRET_TYPES, resolveSearchlightColor } from '../data/indicatorSpecs.js';
 import { createRendererGeoPool, getOverlayGeos } from './entityIndicators.js';

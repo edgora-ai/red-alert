@@ -3,6 +3,7 @@
 // Layer-2 untrusted chat isolation, SSE 3-line streaming prompt protocol, Broadcast Action Tools & offline Skill+Memory brain!
 
 import { wrapUntrustedChatForPrompt } from '../shared/anchorGuardrails.mjs';
+import { DIRECTOR_PHASE } from '../shared/states.mjs';
 
 export const ANCHOR_SKILLS = [
   {
@@ -124,7 +125,7 @@ function pickFreshViewerChat(brief, matchMem, nowSec) {
 export function routeAnchorSkills(brief, matchMem, longMem, { wakeReason = 'STORYLINE_BEAT', enabledSkills = null, jinxBackfire = null, attentionPick = null } = {}) {
   const allow = (id) => (!enabledSkills || enabledSkills.has(id)) && !!ANCHOR_SKILL_MAP[id];
   const nowSec = Number(brief?.match?.timeSec) || 0;
-  const phase = brief?.director?.directorPhase || 'CALM';
+  const phase = brief?.director?.directorPhase || DIRECTOR_PHASE.CALM;
   const urgent = brief?.director?.lastUrgentEvent || null;
   const storyline = brief?.director?.storyline || null;
   const freshChat = attentionPick?.topMessage || pickFreshViewerChat(brief, matchMem, nowSec);
@@ -158,14 +159,14 @@ export function routeAnchorSkills(brief, matchMem, longMem, { wakeReason = 'STOR
   // 2) Live Jinx Backfire -> Instant Karma Callback!
   if (jinxBackfire && allow('karma_callback')) {
     add('karma_callback');
-    if (phase === 'CLASH' || phase === 'CLIMAX') add('play_by_play');
+    if (phase === DIRECTOR_PHASE.CLASH || phase === DIRECTOR_PHASE.CLIMAX) add('play_by_play');
     else add('duo_banter');
     topics.push(`jinx_backfire:${jinxBackfire.side}`);
-    return { skills: picked, topics, focus, freshChat, jinxBackfire, priority: 4, slowMo: phase === 'CLIMAX' };
+    return { skills: picked, topics, focus, freshChat, jinxBackfire, priority: 4, slowMo: phase === DIRECTOR_PHASE.CLIMAX };
   }
 
   // 3) S-Tier Highlight / CLASH / CLIMAX -> High-Tempo Play-by-Play
-  const isHotEvent = wakeReason === 'S_TIER_HIGHLIGHT' || phase === 'CLIMAX' || phase === 'CLASH';
+  const isHotEvent = wakeReason === 'S_TIER_HIGHLIGHT' || phase === DIRECTOR_PHASE.CLIMAX || phase === DIRECTOR_PHASE.CLASH;
   if (isHotEvent && allow('play_by_play')) {
     add('play_by_play');
     if (urgent?.kind === 'fan_drop' || urgent?.kind === 'fan_grudge' || freshChat) {
@@ -176,7 +177,7 @@ export function routeAnchorSkills(brief, matchMem, longMem, { wakeReason = 'STOR
     const uKind = urgent?.kind || phase;
     topics.push(`event:${uKind}`);
     const wantSlowMo = ['hero_down', 'base_siege', 'base_race', 'super_fired', 'comeback'].includes(urgent?.kind);
-    return { skills: picked, topics, focus, freshChat, jinxBackfire: null, priority: phase === 'CLIMAX' ? 4 : 3, slowMo: wantSlowMo };
+    return { skills: picked, topics, focus, freshChat, jinxBackfire: null, priority: phase === DIRECTOR_PHASE.CLIMAX ? 4 : 3, slowMo: wantSlowMo };
   }
 
   // 4) Opening 0-35s -> Season ELO & Rivalry Framing

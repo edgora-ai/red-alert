@@ -8,7 +8,7 @@ import { bridgeAt } from '../sim/terrainOps.js';
 import { computeFormationSlots } from '../sim/formation.js';
 import { canUnitGarrison, canUnitEmbark } from '../sim/garrison.js';
 import { isHijackableChassis, canHijackTarget } from '../sim/tricks.js';
-import { resolveSmartIntent } from '../ui/tacticalUx.js';
+import { resolveSmartIntent } from '../sim/tacticalUx.js';
 import { isEn } from '../i18n/i18n.js';
 import { isHarvester, isCommandHub, isEngineer, isVehicleProducer, isRefinery, canOverchargeTarget, classifyUnitVoice, pickGroupVoiceClass } from '../data/entityTraits.js';
 import * as sel from "./selectionShortcuts.js";

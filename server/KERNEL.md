@@ -1,7 +1,7 @@
 # 系统内核：live_arena
 
 > **由 `kernel.yaml` 生成（内核元模型 v2），不要手改。** 改内核就改 `kernel.yaml`，再运行 `python3 .kernel-map/bin/kernel_model.py render --write`。
-> **状态：** 草案 · 2026-12-31 · 元素 58 · 待决问题 0 · 未经人确认 0
+> **状态：** 草案 · 2026-12-31 · 元素 59 · 待决问题 0 · 未经人确认 0
 > **给 AI：** 紧凑版：每一行都是硬约束，用编号引用；肉体可自由实现，其余只能提议修改；代码要和锚点配对。
 
 ## 0. 维度
@@ -98,15 +98,15 @@ _（无）_
 | `coolDirectorPhase()` | 交战间歇或团战收尾后将导播情绪回落至平缓叙事阶段 | ArenaRoom | DirectorPhase: CLIMAX→CALM；DirectorPhase: CLASH→CALM；DirectorPhase: TENSION→CALM | — | — | arena | `arena/arenaDirector.mjs::tickBroadcastDirector` |
 | `ingestViewerChat()` | 归一化 B站/抖音弹幕，执行 L1 Prompt 注入与违规词拦截后进入加权注意力队列 | ArenaRoom | — | I2 | bili_live_ws | live | `live/liveBridge.mjs::createLivePlatformBridge` |
 | `castAnchorBeat()` | 按战局路由 7 项解说技能、注入认知记忆，经 SSE 逐行推流或技能大脑生成台词并经 L3 输出护栏送入语音合成 | ArenaRoom, AnchorMemory | 改 AnchorMemory.episodesCast | I3 | anchor_llm, cosyvoice_tts | anchor | `anchor/anchorAgent.mjs::createBuiltinAnchorAgent` |
-| `rotateEpisode()` | 24/7 Showrunner 按轮播剧单创建并启动下一张地图与对阵组合 | ArenaRoom | [编排]；编排 createArenaRoom → startArenaRoom | — | — | arena | `arena/arenaShowrunner.mjs::createShowrunner` |
-| `reflectMatchMemory()` | 对局结束后自动提炼高阶战局复盘洞察，以双时态标签更新指挥官档案并持久化至 v2 记忆库 | ArenaRoom, AnchorMemory | 改 AnchorMemory.reflectionsCount | — | — | anchor | `anchor/anchorMemoryStore.mjs::createPersistentAnchorMemoryStore` |
+| `rotateEpisode()` | 24/7 Showrunner 按轮播剧单创建并启动下一张地图与对阵组合 | ArenaRoom | [编排]；编排 createArenaRoom → startArenaRoom | — | — | arena | `arena/arenaShowrunner.mjs::launchNextShowdown` |
+| `reflectMatchMemory()` | 对局结束后自动提炼高阶战局复盘洞察，以双时态标签更新指挥官档案并持久化至 v2 记忆库 | ArenaRoom, AnchorMemory | 改 AnchorMemory.reflectionsCount | — | — | anchor | `anchor/anchorMemoryStore.mjs::reflectOnMatch` |
 
 ### 自动触发
 
 | 动作 | 什么时候 | 一致性 | 执行者 |
 | --- | --- | --- | --- |
 | `rotateEpisode` | 进入 RoomStatus.ended 满 15s | 定时、等待，或事后执行（最终一致） | showrunner |
-| `reflectMatchMemory` | endArenaRoom 成功后 | 定时、等待，或事后执行（最终一致） | showrunner |
+| `reflectMatchMemory` | endArenaRoom 成功后 | 定时、等待，或事后执行（最终一致） | anchor_loop |
 
 ### K5 规则
 
@@ -122,7 +122,8 @@ _（无）_
 | --- | --- | --- | --- |
 | `external_agent` | external | 通过 MCP 或 REST API 操控战场席位的外部大模型或脚本 | createArenaRoom, startArenaRoom, submitAgentTurn, endArenaRoom, deleteArenaRoom |
 | `live_viewer` | human | 通过 B站、抖音或演播控台发送弹幕、押宝、打赏空投的观众 | ingestViewerChat, castAnchorBeat |
-| `showrunner` | system | 无人值守定时轮换节目单与触发赛后记忆反思的系统进程 | createArenaRoom, startArenaRoom, endArenaRoom, deleteArenaRoom, escalateDirectorPhase, coolDirectorPhase, castAnchorBeat, rotateEpisode, reflectMatchMemory |
+| `showrunner` | system | 无人值守定时轮换节目单的系统进程 | createArenaRoom, startArenaRoom, endArenaRoom, deleteArenaRoom, escalateDirectorPhase, coolDirectorPhase, castAnchorBeat, rotateEpisode |
+| `anchor_loop` | system | 监听高光长轮询并自动驱动流式解说与赛后记忆反思的系统进程 | reflectMatchMemory |
 
 ### K7 一致性与并发
 

@@ -6,6 +6,7 @@ import { formatViewerBadge } from '../../src/sim/viewerMemory.js';
 import { describeSector } from './broadcastCaster.mjs';
 import { ANCHOR_PERSONAS } from './arenaTts.mjs';
 import { serializeDirectorState } from './arenaDirector.mjs';
+import { DIRECTOR_PHASE } from '../shared/states.mjs';
 
 const LLM_ANCHOR_LEASE_MS = 65000;
 
@@ -240,12 +241,12 @@ export function buildBroadcastBrief(room, viewerStore, leaderboardStore = null) 
   const suggestedNextSpeaker = lastSpeaker === 'lead' ? 'cohost' : 'lead';
 
   const director = serializeDirectorState(room);
-  const phase = director?.directorPhase || 'CALM';
-  const directorGuidance = phase === 'CLIMAX'
+  const phase = director?.directorPhase || DIRECTOR_PHASE.CALM;
+  const directorGuidance = phase === DIRECTOR_PHASE.CLIMAX
     ? 'CLIMAX_ALL_OUT: Use mood="hype" or "epic", ultra-punchy 10-16 Chinese chars per beat, set focus:{x,y} to spotlight, react LIVE to the clash/siege!'
-    : phase === 'CLASH'
+    : phase === DIRECTOR_PHASE.CLASH
       ? 'CLASH_RAPID_FIRE: Use mood="hype", fast 12-18 chars play-by-play focused on ONE star unit or clash, set focus:{x,y} to spotlight!'
-      : phase === 'TENSION'
+      : phase === DIRECTOR_PHASE.TENSION
         ? 'TENSION_FORESHADOW: Build suspense BEFORE the clash hits — highlight the single storyline risk (air gap / superweapon / raid), avoid listing stats!'
         : 'CALM_STORYLINE: Relaxed conversational banter (mood="calm" or "roast"), pick ONE storyline or bold prediction ("毒奶"), never read a building checklist!';
 

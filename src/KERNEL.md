@@ -1,7 +1,7 @@
 # 系统内核：rts_core
 
 > **由 `kernel.yaml` 生成（内核元模型 v2），不要手改。** 改内核就改 `kernel.yaml`，再运行 `python3 .kernel-map/bin/kernel_model.py render --write`。
-> **状态：** 草案 · 2026-12-31 · 元素 39 · 待决问题 0 · 未经人确认 0
+> **状态：** 草案 · 2026-12-31 · 元素 40 · 待决问题 0 · 未经人确认 0
 > **给 AI：** 紧凑版：每一行都是硬约束，用编号引用；肉体可自由实现，其余只能提议修改；代码要和锚点配对。
 
 ## 0. 维度
@@ -55,14 +55,15 @@ _（无）_
 | `platform` | 内核 | L0 平台适配层（统一存储网关、画质分级、全屏与剪贴板） | `platform/` | （不依赖任何模块） |
 | `net` | 共享件 | L0/L1 纯联机传输层（LAN WS、WebRTC P2P、Arena 客户端） | `net/` | （不依赖任何模块） |
 | `engine` | 内核 | L1/L2 可复用 RTS 引擎底座与 render3d 3D 渲染工具箱 | `engine/` | （不依赖任何模块） |
-| `data` | 内核 | L3 声明式游戏数据目录（单位/建筑/模式/能力特征/告警规则/音频规则） | `data/`, `config.js` | engine |
+| `data` | 内核 | L3 声明式游戏数据目录（单位/建筑/模式/能力特征/告警规则/音频规则/平台配置绑定） | `data/`, `config.js` | platform, engine |
 | `i18n` | 共享件 | L4 中英双语词典与运行时本地化 | `i18n/` | engine, data |
-| `sim` | 内核 | L4 确定性红警战局仿真内核与 Agent 迷雾协议 | `sim/` | platform, engine, data |
-| `render` | 树枝 | L4 3D WebGL 战场渲染层（Three.js 场景/模型/特效/地形/合批） | `render/` | platform, engine, data, sim, i18n, ui, app |
+| `sim` | 内核 | L4 确定性红警战局仿真内核、战术查询引擎与 Agent 迷雾协议 | `sim/` | platform, engine, data |
+| `meta` | 树枝 | L4 生涯进度、军功天赋树与每日挑战持久化元系统（零 DOM / 零 Three.js） | `meta/` | platform, sim |
+| `render` | 树枝 | L4 3D WebGL 战场渲染层（Three.js 场景/模型/特效/地形/合批） | `render/` | platform, engine, data, sim, i18n |
 | `audio` | 树枝 | L4 WebAudio 混音器、合成器与离线音效/语音目录 | `audio/` | platform, engine, data |
-| `input` | 树枝 | L4 键鼠触控输入、编队快捷键与热键路由 | `input/` | platform, engine, data, sim, i18n, ui |
-| `ui` | 树枝 | L4 纯 DOM 与 2D Canvas 界面层（HUD/小地图/大厅/弹幕与主播台） | `ui/` | platform, net, engine, data, sim, input, i18n, app |
-| `app` | 树枝 | L4 应用壳层控制器（Arena 同步/回放/存读档/生涯/组合根 main.js） | `app/`, `main.js` | platform, net, engine, data, sim, render, audio, input, ui, i18n |
+| `input` | 树枝 | L4 键鼠触控输入、编队快捷键与热键路由 | `input/` | platform, engine, data, sim, i18n |
+| `ui` | 树枝 | L4 纯 DOM 与 2D Canvas 界面层（HUD/小地图/大厅/弹幕与主播台） | `ui/` | platform, net, engine, data, sim, meta, input, i18n |
+| `app` | 树枝 | L4 应用壳层控制器（Arena 同步/回放/存读档/生涯/组合根 main.js） | `app/`, `main.js` | platform, net, engine, data, sim, meta, render, audio, input, ui, i18n |
 
 ## 3. 动词：系统怎么变
 
@@ -159,7 +160,7 @@ _（无）_
 
 ## 6. 肉体（可以整块重新生成）
 
-只要满足以上各节，下面这些模块的内部实现由 AI 决定；验收看行为，不审实现：`render`（render/）、`audio`（audio/）、`input`（input/）、`ui`（ui/）、`app`（app/, main.js）。
+只要满足以上各节，下面这些模块的内部实现由 AI 决定；验收看行为，不审实现：`meta`（meta/）、`render`（render/）、`audio`（audio/）、`input`（input/）、`ui`（ui/）、`app`（app/, main.js）。
 
 共享件，可以重写，但影响面大，改接口要先提议：`net`、`i18n`。
 

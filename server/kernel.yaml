@@ -180,7 +180,7 @@ machine:
       - {from: ended, to: deleted, by: deleteArenaRoom}
     writes_in: [arena/arenaManager.mjs, arena/arenaAudience.mjs]
     scope: [arena/, anchor/, agentServer.mjs]
-    literals: warn
+    literals: forbid
     anchor: arena/arenaManager.mjs::ROOM_STATUS
     source: code
     at: [shared/states.mjs:4]
@@ -203,7 +203,7 @@ machine:
       - {from: CLASH, to: CALM, by: coolDirectorPhase}
       - {from: TENSION, to: CALM, by: coolDirectorPhase}
     writes_in: [arena/arenaDirector.mjs]
-    literals: warn
+    literals: forbid
     anchor: arena/arenaDirector.mjs::DIRECTOR_PHASE
     source: code
     at: [shared/states.mjs:17]
@@ -227,11 +227,19 @@ role:
 
   showrunner:
     term: 24/7 自动导播
-    def: 无人值守定时轮换节目单与触发赛后记忆反思的系统进程
+    def: 无人值守定时轮换节目单的系统进程
     kind: system
-    anchor: arena/arenaShowrunner.mjs::createShowrunner
+    anchor: arena/arenaShowrunner.mjs::step
     source: code
-    at: [arena/arenaShowrunner.mjs:1]
+    at: [arena/arenaShowrunner.mjs:180]
+
+  anchor_loop:
+    term: 内置主播自治循环
+    def: 监听高光长轮询并自动驱动流式解说与赛后记忆反思的系统进程
+    kind: system
+    anchor: anchor/anchorAgent.mjs::runLoop
+    source: code
+    at: [anchor/anchorAgent.mjs:620]
 
 action:
   createArenaRoom:
@@ -365,9 +373,9 @@ action:
       - {enters: RoomStatus.ended, after: 15s, mode: later}
     atomic: false
     idempotent_by: natural
-    anchor: arena/arenaShowrunner.mjs::createShowrunner
+    anchor: arena/arenaShowrunner.mjs::launchNextShowdown
     source: code
-    at: [arena/arenaShowrunner.mjs:1]
+    at: [arena/arenaShowrunner.mjs:103]
 
   reflectMatchMemory:
     term: 赛后认知反思沉淀
@@ -375,14 +383,14 @@ action:
     module: anchor
     on: [ArenaRoom, AnchorMemory]
     writes: [AnchorMemory.reflectionsCount]
-    actors: [showrunner]
+    actors: [anchor_loop]
     triggers:
       - {done: endArenaRoom, mode: later}
     atomic: true
     idempotent_by: natural
-    anchor: anchor/anchorMemoryStore.mjs::createPersistentAnchorMemoryStore
+    anchor: anchor/anchorMemoryStore.mjs::reflectOnMatch
     source: code
-    at: [anchor/anchorMemoryStore.mjs:1]
+    at: [anchor/anchorMemoryStore.mjs:459]
 
 rule:
   I1:

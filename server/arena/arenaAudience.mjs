@@ -9,6 +9,7 @@ import { ANCHOR_PERSONAS, sanitizeSpeechText, stripCosyVoiceTags } from './arena
 import { pushDanmakuBullet, triggerDirectorHighlight, emitDanmakuBurst, formatHighlightChapters } from './arenaDirector.mjs';
 import { createDanmakuAttentionQueue, inspectViewerChat } from '../shared/anchorGuardrails.mjs';
 import { buildBroadcastBrief, serializeAudienceState, computePredictionTally, serializePoll } from './broadcastBrief.mjs';
+import { ROOM_STATUS } from '../shared/states.mjs';
 
 const POLL_FIRST_TICK = 65 * TICK_RATE;
 const POLL_INTERVAL_TICKS = 90 * TICK_RATE;
@@ -235,7 +236,7 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
       let playbackTailMs = priority >= 4 ? Date.now() : prevTailMs;
       for (let i = 0; i < tasks.length; i++) {
         const ready = await tasks[i];
-        if (!ready || ready._dropped || room.status === 'deleted') continue;
+        if (!ready || ready._dropped || room.status === ROOM_STATUS.DELETED) continue;
         const tReady = Date.now();
         if (priority < 4 && (tReady - ready.createdAt) > 9500) continue;
         const durSec = Math.max(1.2, ready.estSpeakSec || 2.6);
