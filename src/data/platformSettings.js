@@ -6,12 +6,16 @@ import {
   detectPlatform,
   getQualityPreset,
   resolveQualityTier as resolvePlatformQuality,
+  resolveEffectiveQuality,
+  triggerHaptic,
+  setKeepScreenOn,
+  shareNative,
   createSettingsStore,
   isFullscreen,
   toggleFullscreen,
 } from '../platform/index.js';
 
-export { QUALITY_PRESETS, detectPlatform, getQualityPreset, isFullscreen, toggleFullscreen };
+export { QUALITY_PRESETS, detectPlatform, getQualityPreset, resolveEffectiveQuality, triggerHaptic, setKeepScreenOn, shareNative, isFullscreen, toggleFullscreen };
 
 const SETTINGS_STORE = createSettingsStore({
   key: 'fw-settings-v1',

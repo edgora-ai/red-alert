@@ -1,0 +1,330 @@
+// Android High-Performance Edition Regression & Contract Test
+// Verifies:
+// 1) Platform & AndroidNative bridge detection + deviceProfile parsing
+// 2) Mobile tile-GPU quality profile resolution (keeping QUALITY_PRESETS keys intact)
+// 3) Bi-directional thermal FPS governor (downscale under pressure + recovery + half-rate shadows)
+// 4) Native haptic & wake-lock bridge delegation
+// 5) 3D perspective screen-space drag-box selection & onScreen() at rotated yaw
+// 6) Mobile touch RTS controls (1-finger pan, instant tap-attack/move, one-shot box auto-return, lock mode)
+// 7) Native Kotlin Android project structural & Manifest/Gradle integrity
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as THREE from '../vendor/three.module.min.js';
+import {
+  QUALITY_PRESETS,
+  detectPlatform,
+  resolveQualityTier,
+  resolveEffectiveQuality,
+  triggerHaptic,
+  setKeepScreenOn,
+} from '../src/platform/runtime.js';
+import {
+  applyMobileRenderProfile,
+  maybeTickShadowMap,
+  stepThermalFpsGovernor,
+} from '../src/render/mobilePerf.js';
+import { RtsCameraController } from '../src/engine/render3d/rtsCamera.js';
+import { createMatch } from '../src/sim/match.js';
+import { Input } from '../src/input/input.js';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+// 1. Platform & Native Android Bridge Detection
+test('Android: detectPlatform identifies AndroidNative WebView & parses deviceProfile', () => {
+  const mockWin = {
+    navigator: {
+      userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 FutureWarAndroid/1.0',
+      maxTouchPoints: 5,
+      hardwareConcurrency: 8,
+      deviceMemory: 8,
+    },
+    innerWidth: 915,
+    innerHeight: 412,
+    AndroidNative: {
+      getDeviceProfile: () => JSON.stringify({
+        sdkInt: 34, cpuCores: 8, totalMemMb: 8192, isLowRamDevice: false,
+        refreshRate: 120, model: 'Pixel 8', safeLeft: 32, safeRight: 0,
+      }),
+    },
+  };
+  const p = detectPlatform(mockWin);
+  assert.equal(p.isAndroid, true);
+  assert.equal(p.isNativeAndroid, true);
+  assert.equal(p.isMobile, true);
+  assert.equal(p.runtime, 'android');
+  assert.equal(p.deviceProfile.sdkInt, 34);
+  assert.equal(p.deviceProfile.totalMemMb, 8192);
+  assert.equal(p.deviceProfile.safeLeft, 32);
+  assert.equal(resolveQualityTier({ platform: p }), 'medium');
+});
+
+// 2. QUALITY_PRESETS keys unchanged & resolveEffectiveQuality tile-GPU profiles
+test('Android: resolveEffectiveQuality applies mobile tile-GPU budgets without changing desktop presets', () => {
+  assert.deepEqual(Object.keys(QUALITY_PRESETS), ['high', 'medium', 'low']);
+
+  const desktopMed = resolveEffectiveQuality('medium', { isMobile: false, isAndroid: false });
+  assert.equal(desktopMed.postfx, true);
+  assert.equal(desktopMed.msaa, 2);
+  assert.equal(desktopMed.shadowSize, 1024);
+  assert.equal(desktopMed.mobileOptimized, false);
+
+  const mobileMed = resolveEffectiveQuality('medium', {
+    isMobile: true, isAndroid: true, deviceProfile: { totalMemMb: 8192, isLowRamDevice: false },
+  });
+  assert.equal(mobileMed.mobileOptimized, true);
+  assert.equal(mobileMed.postfx, false);
+  assert.equal(mobileMed.msaa, 0);
+  assert.equal(mobileMed.dprCap, 1.25);
+  assert.equal(mobileMed.shadowSize, 512);
+  assert.equal(mobileMed.shadowSkipFrames, 2);
+  assert.equal(mobileMed.shadowFast, true);
+  assert.equal(mobileMed.clouds, false);
+  assert.equal(mobileMed.ambientStride, 2);
+  assert.equal(mobileMed.minimapHz, 15);
+
+  const mobileLowRam = resolveEffectiveQuality('medium', {
+    isMobile: true, isAndroid: true, deviceProfile: { totalMemMb: 3800, isLowRamDevice: false },
+  });
+  assert.equal(mobileLowRam.shadows, false);
+  assert.equal(mobileLowRam.dprCap, 1.0);
+  assert.equal(mobileLowRam.envMap, false);
+  assert.equal(mobileLowRam.minimapHz, 10);
+
+  const mobileHigh = resolveEffectiveQuality('high', { isMobile: true, isAndroid: true });
+  assert.equal(mobileHigh.msaa, 0);
+  assert.equal(mobileHigh.dprCap, 1.5);
+  assert.equal(mobileHigh.shadowSize, 1024);
+  assert.equal(mobileHigh.shadowSkipFrames, 2);
+});
+
+// 3. Bi-directional thermal FPS governor & half-rate shadow scheduling
+test('Android: stepThermalFpsGovernor downscales under thermal throttling and recovers when FPS rebounds', () => {
+  let pr = 1.25;
+  let shadowUpdates = 0;
+  let particleBudget = 0.55;
+  const mockRen = {
+    quality: resolveEffectiveQuality('medium', { isMobile: true, isAndroid: true }),
+    lowfx: false,
+    renderer: {
+      shadowMap: { enabled: true, autoUpdate: true, needsUpdate: false, type: THREE.PCFSoftShadowMap },
+      setPixelRatio(v) { pr = v; },
+      getPixelRatio() { return pr; },
+    },
+    sun: { castShadow: true },
+    particles: { setBudgetFactor(b) { particleBudget = b; } },
+    postfx: { setQuality() {} },
+    resize() {},
+    dynLevel: 0,
+    fpsAcc: 0,
+    fpsN: 0,
+    frameDt: 1 / 60,
+  };
+  applyMobileRenderProfile(mockRen);
+  assert.equal(mockRen.renderer.shadowMap.autoUpdate, false);
+  assert.equal(mockRen.renderer.shadowMap.type, THREE.PCFShadowMap);
+  assert.equal(mockRen._shadowSkipFrames, 2);
+
+  // Verify half-rate shadow update scheduling (every 2 frames)
+  for (let i = 0; i < 6; i++) {
+    mockRen.renderer.shadowMap.needsUpdate = false;
+    maybeTickShadowMap(mockRen);
+    if (mockRen.renderer.shadowMap.needsUpdate) shadowUpdates++;
+  }
+  assert.equal(shadowUpdates, 3, 'shadowMap should refresh every 2 frames');
+
+  // Feed 3 low-FPS windows (45 frames @ 32 FPS each) -> should step dynLevel up to 3
+  mockRen.frameDt = 1 / 32;
+  for (let i = 0; i < 45 * 3; i++) stepThermalFpsGovernor(mockRen);
+  assert.equal(mockRen.dynLevel, 3);
+  assert.ok(pr <= 0.86, `expected downscaled pixelRatio <= 0.86, got ${pr}`);
+  assert.equal(mockRen.sun.castShadow, false, 'level 3 disables shadows on hot mobile GPU');
+  assert.ok(particleBudget < 0.35, `expected reduced particle budget, got ${particleBudget}`);
+
+  // Feed 3 sustained high-FPS windows (45 frames @ 60 FPS each) -> should step dynLevel back down from 3 to 2
+  mockRen.frameDt = 1 / 60;
+  for (let i = 0; i < 45 * 3; i++) stepThermalFpsGovernor(mockRen);
+  assert.equal(mockRen.dynLevel, 2, 'should recover one quality tier after 3 high-FPS windows');
+  assert.equal(mockRen.sun.castShadow, true, 'shadows re-enabled when recovering to level 2');
+});
+
+// 4. Native Android Bridge haptics & wake-lock
+test('Android: triggerHaptic & setKeepScreenOn delegate cleanly to AndroidNative', () => {
+  const calls = [];
+  const win = {
+    AndroidNative: {
+      vibrate: kind => calls.push(['vibrate', kind]),
+      setKeepScreenOn: on => calls.push(['wake', !!on]),
+    },
+  };
+  assert.equal(triggerHaptic('command', win), true);
+  assert.equal(triggerHaptic('victory', win), true);
+  assert.equal(setKeepScreenOn(true, win), true);
+  assert.equal(setKeepScreenOn(false, win), true);
+  assert.deepEqual(calls, [
+    ['vibrate', 'command'],
+    ['vibrate', 'victory'],
+    ['wake', true],
+    ['wake', false],
+  ]);
+});
+
+// Helper: minimal DOM/Canvas harness for Input testing with real Three.js RtsCameraController
+function createInputHarness(yaw = 0.45) {
+  const listeners = new Map();
+  const makeTarget = () => ({
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    removeEventListener(type) { listeners.delete(type); },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 900, height: 420 }),
+    classList: { toggle() {} },
+    clientWidth: 900,
+    clientHeight: 420,
+  });
+  const canvas = makeTarget();
+  globalThis.document ??= {
+    getElementById: () => null,
+    elementFromPoint: () => canvas,
+  };
+  globalThis.window ??= {
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() {},
+  };
+
+  const built = createMatch({ seed: 101, map: 'plains' });
+  const world = built.world;
+  const camera = { x: 48, y: 48, dist: 24, yaw };
+  const cam3 = new THREE.PerspectiveCamera(45, 900 / 420, 0.1, 400);
+  const camCtrl = new RtsCameraController(cam3, camera);
+  camCtrl.snap(camera, { syncCamera: true });
+  cam3.updateMatrixWorld(true);
+
+  const renderer = {
+    vw: 900,
+    vh: 420,
+    cam3,
+    camCtrl,
+    screenToTile: (px, py, c = cam3) => camCtrl.screenToWorld(px, py, 900, 420, { groundY: 0, camera: c }),
+    worldToScreen: (wx, wy, wz) => camCtrl.worldToScreen(wx, wy, wz, 900, 420, cam3),
+    cancelCameraFocus() {},
+    snapCamera() { camCtrl.snap(camera, { syncCamera: true }); cam3.updateMatrixWorld(true); },
+  };
+  const game = { world, selection: new Set(), markers: [], selectBox: null, mouseTile: null, started: true, paused: false };
+  const sound = { unlock() {}, play() {} };
+  const input = new Input(game, canvas, world, camera, sound, renderer);
+  return { world, camera, renderer, game, input, canvas };
+}
+
+// 5. 3D Screen-Space Drag-Box Accuracy at Rotated Camera Yaw
+test('Android: 3D screen-space drag-box selects 100% of units inside box at yaw=0.45 and excludes outside', () => {
+  const { world, renderer, game, input } = createInputHarness(0.45);
+  // Spawn 4 player tanks around camera center (48, 48)
+  const uIn1 = world.addUnit('player', 'cheetah', 48, 48);
+  const uIn2 = world.addUnit('player', 'cheetah', 51, 47);
+  const uOut1 = world.addUnit('player', 'cheetah', 39, 48);
+  const uOut2 = world.addUnit('player', 'cheetah', 56, 56);
+
+  const p1 = renderer.worldToScreen(uIn1.x, 0.35, uIn1.y);
+  const p2 = renderer.worldToScreen(uIn2.x, 0.35, uIn2.y);
+  const x0 = Math.min(p1.x, p2.x) - 18;
+  const y0 = Math.min(p1.y, p2.y) - 18;
+  const x1 = Math.max(p1.x, p2.x) + 18;
+  const y1 = Math.max(p1.y, p2.y) + 18;
+
+  input.dragStart = { x: x0, y: y0, shift: false };
+  game.selectBox = { x0, y0, x1, y1 };
+  input.onUp({ button: 0, clientX: x1, clientY: y1 });
+
+  assert.equal(game.selection.has(uIn1.id), true, 'uIn1 inside rotated screen box must be selected');
+  assert.equal(game.selection.has(uIn2.id), true, 'uIn2 inside rotated screen box must be selected');
+  assert.equal(game.selection.has(uOut1.id), false, 'uOut1 outside box must NOT be selected');
+  assert.equal(game.selection.has(uOut2.id), false, 'uOut2 outside box must NOT be selected');
+  input.destroy();
+});
+
+// 6. Phone-Native Touch RTS Controls (1-finger pan, instant tap-attack/move, one-shot box auto-return)
+test('Android: Touch pan mode pans camera on 1-finger drag and executes instant tap-select / tap-attack / box auto-return', () => {
+  const { world, camera, renderer, game, input } = createInputHarness(0.45);
+  assert.equal(input.touchMode, 'pan');
+
+  // A) 1-finger drag in pan mode moves camera smoothly
+  const camX0 = camera.x, camY0 = camera.y;
+  input.onTouchStart({ preventDefault() {}, touches: [{ clientX: 450, clientY: 210 }] });
+  input.onTouchMove({ preventDefault() {}, touches: [{ clientX: 540, clientY: 250 }] });
+  input.onTouchEnd({ preventDefault() {}, type: 'touchend', changedTouches: [{ clientX: 540, clientY: 250 }] });
+  assert.ok(Math.hypot(camera.x - camX0, camera.y - camY0) > 1.0, '1-finger drag in pan mode should pan camera');
+
+  // Reset camera & spawn friendly + visible enemy
+  camera.x = 48; camera.y = 48;
+  renderer.snapCamera();
+  const ally = world.addUnit('player', 'cheetah', 48, 48);
+  const foe = world.addUnit('enemy', 'tyrant', 51, 48);
+  world.updateFog?.();
+
+  // B) Quick tap friendly selects it
+  const allyPt = renderer.worldToScreen(ally.x, 0.35, ally.y);
+  input.onTouchStart({ preventDefault() {}, touches: [{ clientX: allyPt.x, clientY: allyPt.y }] });
+  input.onTouchEnd({ preventDefault() {}, type: 'touchend', changedTouches: [{ clientX: allyPt.x, clientY: allyPt.y }] });
+  assert.equal(game.selection.has(ally.id), true, 'tap on friendly should select it');
+
+  // C) Quick tap visible enemy issues INSTANT attack command (no 500ms wait)
+  const foePt = renderer.worldToScreen(foe.x, 0.35, foe.y);
+  input.onTouchStart({ preventDefault() {}, touches: [{ clientX: foePt.x, clientY: foePt.y }] });
+  input.onTouchEnd({ preventDefault() {}, type: 'touchend', changedTouches: [{ clientX: foePt.x, clientY: foePt.y }] });
+  assert.equal(ally.targetId, foe.id, 'tap on enemy with selected unit must issue instant attack');
+
+  // D) One-shot box mode selects squad then auto-returns to pan mode
+  input.setTouchMode('box', { lock: false });
+  assert.equal(input.touchMode, 'box');
+  input.onTouchStart({ preventDefault() {}, touches: [{ clientX: allyPt.x - 40, clientY: allyPt.y - 40 }] });
+  input.onTouchMove({ preventDefault() {}, touches: [{ clientX: allyPt.x + 40, clientY: allyPt.y + 40 }] });
+  input.onTouchEnd({ preventDefault() {}, type: 'touchend', changedTouches: [{ clientX: allyPt.x + 40, clientY: allyPt.y + 40 }] });
+  assert.equal(game.selection.has(ally.id), true, 'box drag must select ally');
+  assert.equal(input.touchMode, 'pan', 'one-shot box mode must auto-return to pan after selecting');
+
+  // E) Locked box mode stays in box mode after selection
+  input.setTouchMode('box', { lock: true });
+  input.onTouchStart({ preventDefault() {}, touches: [{ clientX: allyPt.x - 40, clientY: allyPt.y - 40 }] });
+  input.onTouchMove({ preventDefault() {}, touches: [{ clientX: allyPt.x + 40, clientY: allyPt.y + 40 }] });
+  input.onTouchEnd({ preventDefault() {}, type: 'touchend', changedTouches: [{ clientX: allyPt.x + 40, clientY: allyPt.y + 40 }] });
+  assert.equal(input.touchMode, 'box', 'locked box mode should remain active');
+  input.destroy();
+});
+
+// 7. Native Kotlin Android Project Integrity
+test('Android: Native Android project files, WebViewAssetLoader, AndroidNative bridge & manifest exist', () => {
+  const required = [
+    'android/settings.gradle.kts',
+    'android/build.gradle.kts',
+    'android/gradle.properties',
+    'android/app/build.gradle.kts',
+    'android/app/src/main/AndroidManifest.xml',
+    'android/app/src/main/java/com/futurewar/redalert/MainActivity.kt',
+    'android/app/src/main/res/values/strings.xml',
+    'android/app/src/main/res/values/styles.xml',
+    'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml',
+    'css/mobile.css',
+    'src/app/mobileShell.js',
+    'src/render/mobilePerf.js',
+    'scripts/build-android.mjs',
+    'scripts/serve-android-apk.mjs',
+  ];
+  for (const rel of required) {
+    assert.ok(existsSync(join(ROOT, rel)), `missing required Android artifact: ${rel}`);
+  }
+  const manifest = readFileSync(join(ROOT, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
+  assert.match(manifest, /sensorLandscape/);
+  assert.match(manifest, /android:hardwareAccelerated="true"/);
+  assert.match(manifest, /android\.permission\.VIBRATE/);
+
+  const kt = readFileSync(join(ROOT, 'android/app/src/main/java/com/futurewar/redalert/MainActivity.kt'), 'utf8');
+  assert.match(kt, /WebViewAssetLoader/);
+  assert.match(kt, /RENDERER_PRIORITY_IMPORTANT/);
+  assert.match(kt, /addJavascriptInterface\(AndroidNativeBridge\(\), "AndroidNative"\)/);
+  assert.match(kt, /__onAndroidBack/);
+  assert.match(kt, /getDeviceProfile/);
+  assert.match(kt, /setKeepScreenOn/);
+});

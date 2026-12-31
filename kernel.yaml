@@ -70,7 +70,7 @@ log:
 
 check:
   view: compact
-  ignore: [examples/, scripts/, test/, server.py, sw.js]
+  ignore: [examples/, scripts/, test/, android/, release/, server.py, sw.js]
   commands:
     - {name: 架构护栏 ARCH-1..13, run: node --test test/arch-guardrails.mjs}
     - {name: 内核可执行验收用例, run: npm run test:acceptance}

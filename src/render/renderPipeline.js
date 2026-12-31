@@ -2,6 +2,7 @@
 // Formalizes the per-frame WebGL sync & presentation phases into named, toggleable, profilable systems.
 
 import { createSystemPipeline } from '../engine/systemPipeline.js';
+import { maybeTickShadowMap, stepThermalFpsGovernor } from './mobilePerf.js';
 
 export const RENDER_PHASES = Object.freeze([
   'camera',
@@ -76,17 +77,23 @@ export function createRenderPipeline() {
       phase: 'overlays',
       order: 20,
       run: ({ renderer: r }) => {
-        r.syncAmbient();
-        r.syncSkyBirds();
-        r.scenic?.update(r.animDt, r.animTime);
-        r.flock?.update(
-          r.animDt,
-          r.animTime,
-          (x, z) => Math.max(-0.20, r.terrainField ? r.terrainField.heightAt(x, z) : 0),
-        );
-        r.casings?.update(r.animDt);
-        r.waterRipples?.update(r.animDt);
-        r.trackBatch?.updateAging(r.animDt);
+        const stride = Math.max(1, r._ambientStride || 1);
+        const seq = (r._ambFrameSeq = ((r._ambFrameSeq || 0) + 1) % 60000);
+        const doAmbient = stride <= 1 || (seq % stride === 0);
+        if (doAmbient) {
+          const ambDt = r.animDt * stride;
+          r.syncAmbient();
+          if (!r._mobileOptimized || stride <= 1) r.syncSkyBirds();
+          r.scenic?.update(ambDt, r.animTime);
+          r.flock?.update(
+            ambDt,
+            r.animTime,
+            (x, z) => Math.max(-0.20, r.terrainField ? r.terrainField.heightAt(x, z) : 0),
+          );
+          r.casings?.update(ambDt);
+          r.waterRipples?.update(ambDt);
+          r.trackBatch?.updateAging(ambDt);
+        }
         r.particles.update(r.animDt);
       },
     },
@@ -95,24 +102,7 @@ export function createRenderPipeline() {
       phase: 'post_sync',
       order: 10,
       run: ({ renderer: r }) => {
-        r.fpsAcc = (r.fpsAcc ?? 0) + r.frameDt;
-        if (++r.fpsN >= 45) {
-          const fps = r.fpsN / Math.max(0.001, r.fpsAcc);
-          r.fps = Math.round(fps);
-          r.fpsAcc = 0;
-          r.fpsN = 0;
-          if (fps < 38 && !r.lowfx && (r.dynLevel ?? 0) < 2) {
-            r.dynLevel = (r.dynLevel ?? 0) + 1;
-            const factor = r.quality.particleBudget * (r.dynLevel === 1 ? 0.65 : 0.4);
-            r.particles.setBudgetFactor(factor);
-            const targetDpr = Math.min(window.devicePixelRatio || 1, r.dynLevel === 1 ? Math.min(r.quality.dprCap, 1.25) : 1);
-            if (r.renderer.getPixelRatio() > targetDpr + 0.05) {
-              r.renderer.setPixelRatio(targetDpr);
-              r.postfx?.setQuality?.(r.quality.postfx, r.dynLevel === 1 ? Math.min(r.quality.msaa, 2) : 0);
-              r.resize();
-            }
-          }
-        }
+        stepThermalFpsGovernor(r);
         const obsSide = (r.world.spectating || r.world.replaying) ? (r.world.observerVision || null) : null;
         const obsChanged = obsSide !== (r._lastObsVision ?? null);
         const noFogChanged = !!r.world.noFog !== !!r._lastNoFog;
@@ -152,6 +142,7 @@ export function createRenderPipeline() {
       phase: 'present',
       order: 10,
       run: ({ renderer: r, now }) => {
+        maybeTickShadowMap(r);
         const rt = r.postfx.begin();
         r.renderer.setRenderTarget(rt);
         r.renderer.render(r.scene, r.cam3);

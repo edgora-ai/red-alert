@@ -31,6 +31,8 @@ export {
   flashEntity,
 } from './entityLifecycle.js';
 
+const _tmpJetPos = new THREE.Vector3();
+
 export function syncEntities(ren) {
   const w = ren.world;
   const now = performance.now();
@@ -73,7 +75,7 @@ export function syncEntities(ren) {
         hideEntityOverlays(rec);
         if (rec.buildFx?.group) rec.buildFx.group.visible = false;
         const rig = ren.constructRigs?.rigs?.get?.(e.id);
-        if (rig?.group) rig.group.visible = false;
+        if (rig) rig.visible = false;
         if (rec.statusBadge) rec.statusBadge.visible = false;
         rec.health = rec.hitTime = rec.shownChip = rec.visX = undefined;
       }
@@ -182,7 +184,7 @@ export function syncEntities(ren) {
       if (dt && e.path && (rec.jetTimer = (rec.jetTimer || 0) - dt) <= 0) {
         rec.jetTimer = .044;
         for (const z of [-.47, .47]) {
-          const p = ud.airframe.body.localToWorld(new THREE.Vector3(-1.3, .15, z));
+          const p = ud.airframe.body.localToWorld(_tmpJetPos.set(-1.3, .15, z));
           ren.particles.spawn({ x: p.x, y: p.y, z: p.z, life: .28, size: .23, sizeEnd: .04,
             col0: 0xffffff, col1: PAINT_HEX[rec.paint], alpha: .9 });
         }

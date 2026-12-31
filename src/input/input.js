@@ -14,6 +14,7 @@ import { isHarvester, isCommandHub, isEngineer, isVehicleProducer, isRefinery, c
 import * as sel from "./selectionShortcuts.js";
 import { onKey as routeHotkey } from "./hotkeyRouter.js";
 import { createControlGroupManager, computeCameraPanWorldDelta } from "../engine/rtsSelectionInput.js";
+import * as touch from "./touchController.js";
 
 export {
   collectDistinctAlerts,
@@ -42,6 +43,9 @@ export class Input {
     this.dragStart = null;
     this.rightDrag = null;
     this.pingDrag = null;
+    this.touchMode = 'pan';       // 触控默认单指滑屏 + 轻点直攻/直移；切换 'box' 后单指拉框选兵并自动回切
+    this.touchBoxLocked = false;
+    this.onTouchModeChange = null;
     this.mouse = game.blinkPointer = { x: 0, y: 0, inside: false };
     this.selboxEl = document.getElementById('selbox');
     this.pingWheelEl = document.getElementById('pingWheel');
@@ -183,19 +187,50 @@ export class Input {
       .filter(e => e && e.kind === 'building' && e.side === me && !e.dead);
   }
 
-  // 拾取：优先最近的单位，其次建筑
-  pickAt(wx, wy) {
+  // 拾取：优先最近的单位，其次建筑（radiusMul > 1 用于触控防误触扩圈）
+  pickAt(wx, wy, radiusMul = 1) {
     let unit = null, bestD = Infinity;
     const w = this.world;
     for (const u of w.entities.values()) {
       if (u.kind !== 'unit' || !visibleToPlayer(w, u)) continue;
       const d = Math.hypot(u.x - wx, u.y - wy);
-      const pickR = ['falcon', 'titan', 'apoc', 'kirov', 'carrier'].includes(u.type) ? 1.15 : .65;
+      const baseR = ['falcon', 'titan', 'apoc', 'kirov', 'carrier'].includes(u.type) ? 1.15 : .65;
+      const pickR = baseR * radiusMul;
       if (d < bestD && d < pickR) { bestD = d; unit = u; }
     }
     if (unit) return unit;
     const building = w.buildingAt(Math.floor(wx), Math.floor(wy));
     return visibleToPlayer(w, building) ? building : null;
+  }
+
+  // 3D 透视世界坐标 → 画布像素投影（彻底修复斜视角 yaw!=0 框选漏兵与空军错位）
+  projectEntityToScreen(entity) {
+    const ren = this.renderer;
+    if (!ren || !entity) return null;
+    const vw = ren.vw || this.cv?.clientWidth || 0;
+    const vh = ren.vh || this.cv?.clientHeight || 0;
+    if (!(vw > 0 && vh > 0)) return null;
+    const gY = ren.terrainField ? Math.max(0, ren.terrainField.heightAt(entity.x, entity.y)) : 0;
+    const altY = entity.kind === 'unit' && UNITS[entity.type]?.fly ? gY + 2.4 : gY + 0.35;
+    if (typeof ren.worldToScreen === 'function') {
+      return ren.worldToScreen(entity.x, altY, entity.y);
+    }
+    const camCtrl = ren.camCtrl || ren._ensureCamCtrl?.();
+    if (camCtrl && typeof camCtrl.worldToScreen === 'function' && ren.cam3) {
+      return camCtrl.worldToScreen(entity.x, altY, entity.y, vw, vh, ren.cam3);
+    }
+    return null;
+  }
+
+  setTouchMode(mode, { lock = false } = {}) {
+    const next = mode === 'box' ? 'box' : 'pan';
+    this.touchMode = next;
+    this.touchBoxLocked = next === 'box' ? !!lock : false;
+    this.onTouchModeChange?.(this.touchMode, this.touchBoxLocked);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('fw:touchmode', { detail: { mode: this.touchMode, locked: this.touchBoxLocked } }));
+    }
+    return this.touchMode;
   }
 
   // V199: 统一清空全部瞄准态，杜绝 A/R/U/Alt+G/V/F2–F4 叠加残留污染下一次左键点击
@@ -951,22 +986,32 @@ export class Input {
     this.dragStart = null;
     if (this.selboxEl) if (this.selboxEl) this.selboxEl.style.display = 'none';
 
-    if (box) { // 框选玩家单位（屏幕四角反投影到地面）
-      const a = this.s2t(Math.min(box.x0, box.x1), Math.min(box.y0, box.y1));
-      const b = this.s2t(Math.max(box.x0, box.x1), Math.max(box.y0, box.y1));
-      const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x);
-      const y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+    if (box) { // 框选玩家单位（优先真 3D 屏幕投影精确命中，兼容任意相机偏航与飞行单位；无 3D 相机时退化四角地面包络）
+      const bx0 = Math.min(box.x0, box.x1), bx1 = Math.max(box.x0, box.x1);
+      const by0 = Math.min(box.y0, box.y1), by1 = Math.max(box.y0, box.y1);
+      const pad = 8;
       const me = this.world.localSide;
-      let units = this.world.unitsOf(me)
-        .filter(u => u.x >= x0 && u.x <= x1 && u.y >= y0 && u.y <= y1);
+      const probe = this.projectEntityToScreen({ x: this.cam?.x ?? 0, y: this.cam?.y ?? 0, kind: 'unit', type: 'rifle' });
+      let inBox;
+      if (probe) {
+        inBox = entity => {
+          const p = this.projectEntityToScreen(entity);
+          return !!(p && p.visible && p.x >= bx0 - pad && p.x <= bx1 + pad && p.y >= by0 - pad && p.y <= by1 + pad);
+        };
+      } else {
+        const c00 = this.s2t(bx0, by0), c10 = this.s2t(bx1, by0), c01 = this.s2t(bx0, by1), c11 = this.s2t(bx1, by1);
+        const x0 = Math.min(c00.x, c10.x, c01.x, c11.x), x1 = Math.max(c00.x, c10.x, c01.x, c11.x);
+        const y0 = Math.min(c00.y, c10.y, c01.y, c11.y), y1 = Math.max(c00.y, c10.y, c01.y, c11.y);
+        inBox = entity => entity.x >= x0 && entity.x <= x1 && entity.y >= y0 && entity.y <= y1;
+      }
+      let units = this.world.unitsOf(me).filter(inBox);
       // 框到混合部队：只留战斗单位（矿车/MCV 不参战，避免一波 A 把经济送掉）
       const combat = units.filter(u => u.weapon);
       if (combat.length && combat.length < units.length) units = combat;
       let ids = units.map(u => u.id);
       // V116: 若框内无己方单位但包含己方防御炮塔，自动框选防御塔集群以便快速右键集火！
       if (!ids.length) {
-        const turrets = this.world.buildingsOf(me)
-          .filter(b => b.weapon && b.x >= x0 && b.x <= x1 && b.y >= y0 && b.y <= y1);
+        const turrets = this.world.buildingsOf(me).filter(b => b.weapon && inBox(b));
         ids = turrets.map(b => b.id);
       }
       if (!shift) this.game.selection.clear();
@@ -1038,9 +1083,13 @@ export class Input {
     }
   }
 
-  // 单位是否在当前视口内（世界坐标包围盒近似）
+  // 单位是否在当前视口内（优先 3D 屏幕投影，退化四角世界包络）
   onScreen(u) {
     if (!this.renderer) return false;
+    const p = this.projectEntityToScreen(u);
+    if (p) {
+      return !!(p.visible && p.x >= -12 && p.x <= this.renderer.vw + 12 && p.y >= -12 && p.y <= this.renderer.vh + 12);
+    }
     const a = this.s2t(0, 0), b = this.s2t(this.renderer.vw, this.renderer.vh);
     if (!this._viewBox || this._viewBoxT !== performance.now()) {
       this._viewBox = { x0: Math.min(a.x, b.x) - 1, x1: Math.max(a.x, b.x) + 1, y0: Math.min(a.y, b.y) - 1, y1: Math.max(a.y, b.y) + 1 };
@@ -1050,111 +1099,12 @@ export class Input {
     return u.x >= v.x0 && u.x <= v.x1 && u.y >= v.y0 && u.y <= v.y1;
   }
 
-  // ---------- 触控：点选 / 拖拽框选 / 长按下令 / 双指缩放+拖屏 ----------
-  cancelTouch() {
-    clearTimeout(this.longTimer);
-    this.touchTap = this.dragStart = this.pinch = null;
-    this.game.selectBox = this.game.mouseTile = null;
-    this.mouse.inside = false;
-    if (this.selboxEl) this.selboxEl.style.display = 'none';
-    if (this.game.blinkTarget) this.setBlink(false);
-    if (this.game.novaTarget) this.setNova(false);
-    if (this.game.powerTarget) this.setPowerTarget(null);
-  }
-
-  pinchPoints([a, b]) {
-    const rect = this.cv.getBoundingClientRect();
-    return {
-      x: (a.clientX + b.clientX) / 2 - rect.left,
-      y: (a.clientY + b.clientY) / 2 - rect.top,
-      d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
-    };
-  }
-
-  onTouchStart(e) {
-    e.preventDefault();
-    this.sound.unlock();
-    if (e.touches.length >= 2) {
-      this.cancelTouch();
-      if (!this.renderer) return;
-      const { x, y, d } = this.pinchPoints(e.touches);
-      this.pinch = {
-        d0: d, dist0: this.cam.dist, cx: this.cam.x, cy: this.cam.y,
-        anchor: this.s2t(x, y), camera: this.renderer.cam3.clone(),
-      };
-      return;
-    }
-    if (this.world.observing || this.world.replaying) return;
-    this.game.userPlay = true;
-    const finger = e.touches[0];
-    const { clientX: x, clientY: y } = finger;
-    // 第一指也可能是双指手势的开头，落点类命令只能在松手时执行。
-    const targeting = this.game.blinkTarget || this.game.novaTarget || this.game.powerTarget || this.superTarget || this.attackMove || this.patrolMode || this.reverseMode || this.forceFireMode;
-    let build = null;
-    const me = this.world.localSide;
-    if (!targeting && this.world.sides[me]?.placing) {
-      const { px, py } = this.canvasPos(finger);
-      if (this.placingAt(this.s2t(px, py))) build = this.world.sides[me].placing;
-    }
-    this.touchTap = { x, y, targeting: targeting || build, build, blink: this.game.blinkTarget, nova: this.game.novaTarget };
-    if (this.touchTap.targeting) {
-      this.onMove(finger);
-      return;
-    }
-    this.onDown({ button: 0, clientX: x, clientY: y });
-    this.longTimer = setTimeout(() => {
-      this.longTimer = null;
-      const { px, py } = this.canvasPos(finger);
-      const t = this.s2t(px, py);
-      this.cancelTouch();
-      if (!this.world.winner && this.renderer) this.rightCommand(t.x, t.y, false);
-    }, 500);
-  }
-
-  onTouchMove(e) {
-    e.preventDefault();
-    if (this.pinch && e.touches.length >= 2) {
-      // 同一手势内始终用起始投影，避免连续 move 在两帧之间累积缩放和位移。
-      const { x, y, d } = this.pinchPoints(e.touches);
-      const { d0, dist0, cx, cy, anchor, camera } = this.pinch;
-      const point = this.renderer.screenToTile(x, y, camera);
-      this.cam.dist = Math.min(70, Math.max(10, dist0 * d0 / Math.max(1, d)));
-      const k = this.cam.dist / dist0;
-      this.clampCam(anchor.x - (point.x - cx) * k, anchor.y - (point.y - cy) * k);
-      this.renderer?.cancelCameraFocus?.();
-      this.renderer?.snapCamera?.();
-      this.game.userCam = true;
-      return;
-    }
-    const tap = this.touchTap, finger = e.touches[0];
-    if (!tap || e.touches.length !== 1) return;
-    if (tap.targeting || this.game.selectBox || Math.abs(finger.clientX - tap.x) + Math.abs(finger.clientY - tap.y) > 10) {
-      clearTimeout(this.longTimer);
-      this.onMove(finger);
-    }
-  }
-
-  onTouchEnd(e) {
-    e.preventDefault();
-    const tap = this.touchTap, finger = e.changedTouches[0];
-    if (e.type === 'touchcancel' || !tap || !finger || this.world.winner) {
-      this.cancelTouch();
-      return;
-    }
-    clearTimeout(this.longTimer);
-    this.touchTap = null;
-    this.mouse.inside = false;
-    this.game.mouseTile = null;
-    const { clientX, clientY } = finger;
-    const point = { button: 0, clientX, clientY };
-    if (tap.targeting) {
-      if (document.elementFromPoint(clientX, clientY) !== this.cv) this.cancelTouch();
-      else if (tap.build) {
-        const { px, py } = this.canvasPos(point);
-        if (tap.build === this.world.sides[this.world.localSide]?.placing && this.placingAt(this.s2t(px, py))) this.onDown(point);
-      } else if ((!tap.blink || this.game.blinkTarget) && (!tap.nova || this.game.novaTarget)) this.onDown(point);
-    } else this.onUp(point);
-  }
+  // ---------- 移动端原生触控 RTS（委托给 touchController.js） ----------
+  cancelTouch() { return touch.cancelTouch(this); }
+  pinchPoints(touches) { return touch.pinchPoints(this, touches); }
+  onTouchStart(e) { return touch.onTouchStart(this, e); }
+  onTouchMove(e) { return touch.onTouchMove(this, e); }
+  onTouchEnd(e) { return touch.onTouchEnd(this, e); }
 
   onWheel(e) {
     e.preventDefault();

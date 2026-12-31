@@ -38,6 +38,7 @@ import { createCareerController, createKeybindsController } from './app/careerAn
 import { createReplayController } from './app/replayController.js';
 import { createArenaController } from './app/arenaController.js';
 import { createLobbyShell } from './app/lobbyShell.js';
+import { createMobileShell } from './app/mobileShell.js';
 
 const GLOBAL_SOUND_EVENTS = new Set([
   'superLaunch', 'superHit', 'siren', 'underAttack', 'bossAlert', 'bossPhase', 'bossInterrupt', 'kirovAlert',
@@ -563,6 +564,7 @@ app.career = createCareerController(app);
 app.keybinds = createKeybindsController(app);
 app.replay = createReplayController(app);
 app.arena = createArenaController(app);
+app.mobileShell = createMobileShell(app);
 app.arenaLobby = setupArenaLobby({
   onEnterMatch: opts => { app.sound?.unlock?.(); app.arena.joinMatch(opts); },
 });

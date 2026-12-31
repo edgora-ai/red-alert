@@ -955,6 +955,18 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setAria('profileCodeInput', '指挥官档案备份码', 'Commander profile backup code');
   setAria('closeKeybinds', '关闭快捷键设置', 'Close keybindings');
   setAria('seatCount', '参战席位', 'Match seat count');
+  const setMt = (id, zhLbl, enLbl, zhTip, enTip) => {
+    const el = doc.getElementById(id);
+    if (!el) return;
+    setText(el.querySelector('.mt-lbl'), enMode ? enLbl : zhLbl);
+    el.title = enMode ? enTip : zhTip;
+  };
+  setMt('mtBoxBtn', '框选', 'BOX', '框选部队（双击锁定连续框选）', 'Box-select units (double-tap to lock)');
+  setMt('mtArmyBtn', '全军', 'ARMY', '全选作战部队（双击聚焦主力）', 'Select all combat units (double-tap to focus)');
+  setMt('mtAttackBtn', '攻移', 'A-MV', '攻击移动', 'Attack-Move');
+  setMt('mtRetreatBtn', '撤修', 'HEAL', '一键伤兵倒车撤修', 'Retreat wounded units to repair');
+  setMt('mtBaseBtn', '基地', 'BASE', '定位主基地与建造厂', 'Jump to Construction Yard');
+  setMt('mtStopBtn', '取消', 'CLR', '取消瞄准 / 清除选中', 'Cancel targeting / clear selection');
 
   // #rosterDialog static controls
   setText(doc.getElementById('rosterTitle'), enMode ? 'Roster & Teams' : '席位与组队');

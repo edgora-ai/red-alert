@@ -1,0 +1,350 @@
+/* ==========================================================================
+   Future War — Android & Mobile High-Performance Touch Ergonomics (css/mobile.css)
+   Safe-area insets, zero-overlap landscape HUD, sticky Lobby Start, scrollable Settings,
+   and left-thumb tactical bar. Desktop styling stays 100% untouched.
+   ========================================================================== */
+
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+}
+
+/* Always allow settings panel to scroll cleanly above all battlefield HUD overlays */
+#topbar {
+  position: relative;
+  z-index: 95;
+}
+
+#settings {
+  max-height: calc(100dvh - 54px - var(--sat) - var(--sab));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  z-index: 96;
+}
+
+/* Left-thumb tactical action rail (visible only on mobile/Android during active match) */
+#mobileTacBar {
+  position: absolute;
+  left: max(6px, var(--sal));
+  top: 8px;
+  z-index: 28;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 4px;
+  background: rgba(8, 18, 28, 0.78);
+  border: 1px solid rgba(102, 212, 255, 0.34);
+  border-radius: 10px;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: auto;
+}
+
+#mobileTacBar[hidden] {
+  display: none !important;
+}
+
+#mobileTacBar .mt-btn {
+  position: relative;
+  width: 46px;
+  height: 42px;
+  padding: 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border-radius: 7px;
+  border: 1px solid rgba(124, 196, 232, 0.34);
+  background: linear-gradient(180deg, rgba(24, 44, 62, 0.90), rgba(11, 22, 34, 0.94));
+  color: #dff4ff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 90ms ease, border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
+}
+
+#mobileTacBar .mt-btn:active {
+  transform: scale(0.93);
+}
+
+#mobileTacBar .mt-ico {
+  font-size: 14px;
+  line-height: 1;
+}
+
+#mobileTacBar .mt-lbl {
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+#mobileTacBar .mt-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: #17a8e0;
+  color: #04131e;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+#mobileTacBar .mt-badge:empty {
+  display: none;
+}
+
+#mobileTacBar .mt-btn.active {
+  border-color: #66f2ff;
+  background: linear-gradient(180deg, rgba(26, 98, 126, 0.95), rgba(14, 52, 74, 0.95));
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(72, 230, 255, 0.45);
+}
+
+#mobileTacBar .mt-btn.locked {
+  border-color: #ffd059;
+  box-shadow: 0 0 12px rgba(255, 208, 89, 0.55);
+}
+
+#mobileTacBar .mt-btn#mtAttackBtn.active {
+  border-color: #ff7a59;
+  background: linear-gradient(180deg, rgba(132, 42, 28, 0.95), rgba(74, 22, 16, 0.95));
+  box-shadow: 0 0 10px rgba(255, 108, 72, 0.5);
+}
+
+#mobileTacBar .mt-btn.pulse {
+  border-color: #ffb84d;
+  animation: mtPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes mtPulse {
+  0%, 100% { box-shadow: 0 0 0 rgba(255, 184, 77, 0); }
+  50% { box-shadow: 0 0 11px rgba(255, 184, 77, 0.65); }
+}
+
+/* Mobile & Android touch ergonomics */
+body.is-mobile,
+body.is-android {
+  overscroll-behavior: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body.is-mobile #game,
+body.is-android #game {
+  touch-action: none;
+}
+
+body.is-mobile #topbar,
+body.is-android #topbar {
+  padding-left: max(8px, var(--sal));
+  padding-right: max(8px, var(--sar));
+  padding-top: var(--sat);
+  height: calc(36px + var(--sat));
+}
+
+body.is-mobile #main,
+body.is-android #main {
+  height: calc(100dvh - 36px - var(--sat));
+}
+
+body.is-mobile #sidebar,
+body.is-android #sidebar {
+  padding-right: max(5px, var(--sar));
+  padding-bottom: max(4px, var(--sab));
+}
+
+/* Hide desktop hotkey badges on touch screens for spacious labels */
+body.is-mobile #cmdDock kbd,
+body.is-mobile #sidebar kbd,
+body.is-mobile .tab kbd,
+body.is-mobile #deck kbd,
+body.is-android #cmdDock kbd,
+body.is-android #sidebar kbd,
+body.is-android .tab kbd,
+body.is-android #deck kbd {
+  display: none !important;
+}
+
+/* Clear left-thumb rail: shift EVA Comms, Onboarding Card & Ace Bar strictly right of #mobileTacBar */
+body.is-mobile #evaComms,
+body.is-android #evaComms {
+  left: calc(max(6px, var(--sal)) + 60px) !important;
+  top: 8px !important;
+  max-width: min(300px, calc(100% - 88px - var(--sal))) !important;
+  padding: 6px 9px !important;
+  gap: 8px !important;
+}
+
+body.is-mobile #evaPortrait,
+body.is-android #evaPortrait {
+  width: 34px !important;
+  height: 34px !important;
+}
+
+body.is-mobile #evaComms b,
+body.is-android #evaComms b {
+  font-size: 12px !important;
+}
+
+body.is-mobile #evaComms p,
+body.is-android #evaComms p {
+  font-size: 10.5px !important;
+  line-height: 1.35 !important;
+}
+
+body.is-mobile #onboardCard,
+body.is-android #onboardCard {
+  left: auto !important;
+  right: 8px !important;
+  top: 8px !important;
+  bottom: auto !important;
+  width: min(230px, calc(100% - 110px)) !important;
+  padding: 6px 9px !important;
+  font-size: 10.5px !important;
+}
+
+body.is-mobile #onboardCard p,
+body.is-android #onboardCard p {
+  font-size: 10.5px !important;
+  margin: 2px 0 !important;
+  line-height: 1.35 !important;
+}
+
+body.is-mobile #aceSquadBar,
+body.is-android #aceSquadBar {
+  left: calc(max(6px, var(--sal)) + 60px) !important;
+}
+
+/* Keep bottom command dock centered cleanly clear of left-thumb rail */
+body.is-mobile #cmdDock,
+body.is-android #cmdDock {
+  left: calc(max(6px, var(--sal)) + 60px) !important;
+  right: 8px !important;
+  transform: none !important;
+  width: auto !important;
+  max-width: none !important;
+  bottom: max(4px, var(--sab)) !important;
+  padding: 3px 6px !important;
+  gap: 4px !important;
+  justify-content: flex-start;
+}
+
+body.is-mobile #dockSel,
+body.is-android #dockSel {
+  display: none !important;
+}
+
+body.is-mobile #groupBar,
+body.is-android #groupBar {
+  bottom: calc(max(4px, var(--sab)) + 48px) !important;
+}
+
+/* Lobby: keep Start Battle sticky and 1-tap reachable even on 390px landscape screens */
+body.is-mobile #start,
+body.is-android #start {
+  padding-left: var(--sal);
+  padding-right: var(--sar);
+  padding-top: var(--sat);
+  padding-bottom: var(--sab);
+  overflow: hidden;
+}
+
+body.is-mobile .briefing,
+body.is-android .briefing {
+  max-height: calc(100dvh - 10px - var(--sat) - var(--sab));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 4px;
+}
+
+body.is-mobile #startBtn,
+body.is-android #startBtn {
+  position: sticky;
+  bottom: 0;
+  z-index: 6;
+  margin-top: 8px;
+  box-shadow: 0 -6px 18px rgba(7, 17, 28, 0.92), 0 6px 20px rgba(255, 108, 48, 0.35);
+}
+
+body.is-mobile .lobby-tools,
+body.is-android .lobby-tools {
+  gap: 4px;
+  top: max(6px, var(--sat));
+  right: max(6px, var(--sar));
+}
+
+body.is-mobile .lobby-tools button,
+body.is-android .lobby-tools button {
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+/* Landscape phone ultra-compact comfort (e.g. 844x390, 915x412) */
+@media (max-height: 460px) and (pointer: coarse), (max-height: 460px) and (hover: none), (max-height: 460px) {
+  body.is-mobile #mobileTacBar,
+  body.is-android #mobileTacBar {
+    top: 6px;
+    gap: 4px;
+    padding: 4px;
+  }
+  body.is-mobile #mobileTacBar .mt-btn,
+  body.is-android #mobileTacBar .mt-btn {
+    width: 44px;
+    height: 36px;
+  }
+  body.is-mobile #mobileTacBar .mt-ico,
+  body.is-android #mobileTacBar .mt-ico {
+    font-size: 13px;
+  }
+  body.is-mobile #mobileTacBar .mt-lbl,
+  body.is-android #mobileTacBar .mt-lbl {
+    font-size: 8.5px;
+  }
+  body.is-mobile #topbar,
+  body.is-android #topbar {
+    height: calc(34px + var(--sat));
+    gap: 5px;
+  }
+  body.is-mobile #main,
+  body.is-android #main {
+    height: calc(100dvh - 34px - var(--sat));
+  }
+  body.is-mobile #sidebar,
+  body.is-android #sidebar {
+    width: 152px;
+  }
+  body.is-mobile #minimap,
+  body.is-android #minimap {
+    width: 108px !important;
+    height: 108px !important;
+  }
+  body.is-mobile .dock-cmds button,
+  body.is-android .dock-cmds button {
+    min-width: 44px;
+    height: 38px;
+  }
+  body.is-mobile .dock-powers button,
+  body.is-android .dock-powers button {
+    min-width: 66px;
+    height: 38px;
+  }
+}

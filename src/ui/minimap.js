@@ -141,7 +141,11 @@ export class Minimap {
   update(renderer) {
     this.frame++;
     const hasFocusPing = (this.focusPings?.length || 0) > 0;
-    const cadence = this.core.dragging ? 1 : hasFocusPing ? 2 : (this.world.rift ? 3 : 10);
+    const minCadence = renderer?._minimapHz ? Math.max(1, Math.round(60 / renderer._minimapHz)) : 0;
+    const idleCadence = this.world.rift
+      ? Math.max(3, minCadence)
+      : (renderer?._mobileOptimized ? Math.max(10, minCadence * 2) : 10);
+    const cadence = this.core.dragging ? 1 : hasFocusPing ? Math.max(2, Math.min(4, minCadence || 2)) : idleCadence;
     if (this.frame !== 1 && this.frame % cadence !== 0) return;
     if (this.cv?.classList) {
       this.cv.classList.toggle('aiming', !!(this.game?.superTargeting || this.game?.powerTarget || this.game?.aimCursor));

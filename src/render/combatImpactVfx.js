@@ -276,38 +276,59 @@ export function createMachRingPool(scene, count = 28) {
   return { pool, geo, cursor: 0 };
 }
 
+let _empDomeMatPool = null;
+let _empDomeCursor = 0;
+let _empDomeGeo = null;
+
+function acquireEmpDomeMat() {
+  if (!_empDomeMatPool) {
+    _empDomeMatPool = Array.from({ length: 4 }, () => {
+      const m = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+        uniforms: { uAlpha: { value: 0.9 }, uPhase: { value: 0 } },
+        vertexShader: /* glsl */`
+          varying vec3 vNormal; varying vec3 vView; varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            vView = -mv.xyz;
+            vNormal = normalize(normalMatrix * normal);
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: /* glsl */`
+          uniform float uAlpha; uniform float uPhase;
+          varying vec3 vNormal; varying vec3 vView; varying vec2 vUv;
+          void main() {
+            float ndv = abs(dot(normalize(vNormal), normalize(vView)));
+            float fresnel = pow(1.0 - ndv, 2.2);
+            float scan = pow(0.5 + 0.5 * sin(vUv.y * 46.0 - uPhase * 12.0), 4.0) * 0.45;
+            float grid = pow(0.5 + 0.5 * sin(vUv.x * 75.0) * sin(vUv.y * 38.0), 6.0) * 0.35;
+            float glow = clamp(fresnel * 1.15 + scan * (0.35 + fresnel) + grid * fresnel, 0.0, 1.0);
+            vec3 col = mix(vec3(0.18, 0.78, 1.0), vec3(0.86, 0.99, 1.0), fresnel * 0.75 + scan * 0.4);
+            gl_FragColor = vec4(col * 1.25, glow * uAlpha * 0.82);
+          }
+        `,
+      });
+      m.userData.shared = true;
+      return m;
+    });
+  }
+  const mat = _empDomeMatPool[_empDomeCursor++ % _empDomeMatPool.length];
+  mat.uniforms.uAlpha.value = 0.9;
+  mat.uniforms.uPhase.value = 0;
+  return mat;
+}
+
 export function buildEmpDomeAndTendrils(renderer, x, y, r) {
   const g = new THREE.Group();
-  // 商业级 GLSL 菲涅尔电磁脉冲穹顶（中心通透、边缘炽亮青蓝电磁扫描波纹，彻底告别生硬三角线框！）
-  const domeMat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-    uniforms: { uAlpha: { value: 0.9 }, uPhase: { value: 0 } },
-    vertexShader: /* glsl */`
-      varying vec3 vNormal; varying vec3 vView; varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vView = -mv.xyz;
-        vNormal = normalize(normalMatrix * normal);
-        gl_Position = projectionMatrix * mv;
-      }
-    `,
-    fragmentShader: /* glsl */`
-      uniform float uAlpha; uniform float uPhase;
-      varying vec3 vNormal; varying vec3 vView; varying vec2 vUv;
-      void main() {
-        float ndv = abs(dot(normalize(vNormal), normalize(vView)));
-        float fresnel = pow(1.0 - ndv, 2.2);
-        float scan = pow(0.5 + 0.5 * sin(vUv.y * 46.0 - uPhase * 12.0), 4.0) * 0.45;
-        float grid = pow(0.5 + 0.5 * sin(vUv.x * 75.0) * sin(vUv.y * 38.0), 6.0) * 0.35;
-        float glow = clamp(fresnel * 1.15 + scan * (0.35 + fresnel) + grid * fresnel, 0.0, 1.0);
-        vec3 col = mix(vec3(0.18, 0.78, 1.0), vec3(0.86, 0.99, 1.0), fresnel * 0.75 + scan * 0.4);
-        gl_FragColor = vec4(col * 1.25, glow * uAlpha * 0.82);
-      }
-    `,
-  });
+  const domeMat = acquireEmpDomeMat();
+  if (!_empDomeGeo) {
+    _empDomeGeo = new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.52);
+    _empDomeGeo.userData.shared = true;
+  }
   const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(1, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.52),
+    _empDomeGeo,
     domeMat,
   );
   dome.userData.baseO = 0.92;
@@ -523,62 +544,95 @@ export function buildMaterialHitMesh(renderer, f) {
   return g;
 }
 
+const _promoteVeilMatPool = [];
+let _promoteVeilCursor = 0;
+let _promoteGeos = null;
+
+function _acquirePromoteVeilMat(isAce) {
+  let mat = _promoteVeilMatPool[_promoteVeilCursor % 6];
+  if (!mat) {
+    mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uColor: { value: new THREE.Color(0.32, 0.90, 1.0) },
+        uAlpha: { value: 1.0 },
+        uPhase: { value: 0.0 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vNormal;
+        varying vec3 vView;
+        void main() {
+          vUv = uv;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vNormal = normalize(normalMatrix * normal);
+          vView = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        uniform float uAlpha;
+        uniform float uPhase;
+        varying vec2 vUv;
+        varying vec3 vNormal;
+        varying vec3 vView;
+        void main() {
+          float vFade = smoothstep(0.0, 0.14, vUv.y) * pow(1.0 - vUv.y, 1.9);
+          float ndv = abs(dot(normalize(vNormal), normalize(vView)));
+          float edge = pow(1.0 - ndv, 1.65) * 0.85 + 0.18;
+          float bands = 0.65 + 0.35 * sin(vUv.y * 28.0 - uPhase * 10.0);
+          float stripes = 0.72 + 0.28 * cos(vUv.x * 50.265);
+          vec3 c = mix(uColor, vec3(1.0, 0.98, 0.88), pow(1.0 - vUv.y, 3.0) * 0.55);
+          gl_FragColor = vec4(c * 0.95, vFade * edge * bands * stripes * uAlpha * 0.44);
+        }
+      `,
+    });
+    mat.userData.shared = true;
+    _promoteVeilMatPool.push(mat);
+  }
+  _promoteVeilCursor = (_promoteVeilCursor + 1) % 6;
+  if (isAce) mat.uniforms.uColor.value.setRGB(1.0, 0.80, 0.24);
+  else mat.uniforms.uColor.value.setRGB(0.32, 0.90, 1.0);
+  mat.uniforms.uAlpha.value = 1.0;
+  mat.uniforms.uPhase.value = 0.0;
+  return mat;
+}
+
+function _getPromoteGeos() {
+  if (!_promoteGeos) {
+    const mk = g => { g.userData.shared = true; return g; };
+    _promoteGeos = {
+      veilVet: mk(new THREE.CylinderGeometry(0.38, 0.54, 2.5, 24, 1, true)),
+      veilAce: mk(new THREE.CylinderGeometry(0.50, 0.72, 3.2, 24, 1, true)),
+      ring1Vet: mk(new THREE.TorusGeometry(0.58, 0.024, 8, 28)),
+      ring1Ace: mk(new THREE.TorusGeometry(0.74, 0.024, 8, 28)),
+      ring2Vet: mk(new THREE.TorusGeometry(0.42, 0.018, 6, 24)),
+      ring2Ace: mk(new THREE.TorusGeometry(0.54, 0.018, 6, 24)),
+      starVet: mk(new THREE.OctahedronGeometry(0.16, 0)),
+      starAce: mk(new THREE.OctahedronGeometry(0.22, 0)),
+    };
+  }
+  return _promoteGeos;
+}
+
 export function buildPromotePillar(x, y, level = 1, baseY = 0) {
   const g = new THREE.Group();
   const isAce = level >= 2;
   const col = isAce ? 0xffd24a : 0x62eeff;
-  const rgb = isAce ? new THREE.Color(1.0, 0.80, 0.24) : new THREE.Color(0.32, 0.90, 1.0);
-  // 精细渐隐能量光幕（顶部/底部平滑消隐，带上升扫描能带，绝非刺眼实心黄柱）
-  const veilMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    uniforms: {
-      uColor: { value: rgb },
-      uAlpha: { value: 1.0 },
-      uPhase: { value: 0.0 },
-    },
-    vertexShader: `
-      varying vec2 vUv;
-      varying vec3 vNormal;
-      varying vec3 vView;
-      void main() {
-        vUv = uv;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vNormal = normalize(normalMatrix * normal);
-        vView = normalize(-mv.xyz);
-        gl_Position = projectionMatrix * mv;
-      }
-    `,
-    fragmentShader: `
-      uniform vec3 uColor;
-      uniform float uAlpha;
-      uniform float uPhase;
-      varying vec2 vUv;
-      varying vec3 vNormal;
-      varying vec3 vView;
-      void main() {
-        float vFade = smoothstep(0.0, 0.14, vUv.y) * pow(1.0 - vUv.y, 1.9);
-        float ndv = abs(dot(normalize(vNormal), normalize(vView)));
-        float edge = pow(1.0 - ndv, 1.65) * 0.85 + 0.18;
-        float bands = 0.65 + 0.35 * sin(vUv.y * 28.0 - uPhase * 10.0);
-        float stripes = 0.72 + 0.28 * cos(vUv.x * 50.265);
-        vec3 c = mix(uColor, vec3(1.0, 0.98, 0.88), pow(1.0 - vUv.y, 3.0) * 0.55);
-        gl_FragColor = vec4(c * 0.95, vFade * edge * bands * stripes * uAlpha * 0.44);
-      }
-    `,
-  });
+  // 精细渐隐能量光幕（复用 ShaderMaterial 池与共享几何，避免移动端团战升级触发 GLSL 编译卡顿）
+  const veilMat = _acquirePromoteVeilMat(isAce);
+  const geos = _getPromoteGeos();
   const h = isAce ? 3.2 : 2.5;
-  const veil = new THREE.Mesh(
-    new THREE.CylinderGeometry(isAce ? 0.50 : 0.38, isAce ? 0.72 : 0.54, h, 24, 1, true),
-    veilMat,
-  );
+  const veil = new THREE.Mesh(isAce ? geos.veilAce : geos.veilVet, veilMat);
   veil.position.y = h * 0.5;
   veil.userData.veilMat = veilMat;
 
   const ring1 = new THREE.Mesh(
-    new THREE.TorusGeometry(isAce ? 0.74 : 0.58, 0.024, 8, 28),
+    isAce ? geos.ring1Ace : geos.ring1Vet,
     new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.86, blending: THREE.AdditiveBlending, depthWrite: false }),
   );
   ring1.rotation.x = Math.PI / 2;
@@ -587,7 +641,7 @@ export function buildPromotePillar(x, y, level = 1, baseY = 0) {
   ring1.userData.isRing = 1;
 
   const ring2 = new THREE.Mesh(
-    new THREE.TorusGeometry(isAce ? 0.54 : 0.42, 0.018, 6, 24),
+    isAce ? geos.ring2Ace : geos.ring2Vet,
     new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false }),
   );
   ring2.rotation.x = Math.PI / 2;
@@ -596,7 +650,7 @@ export function buildPromotePillar(x, y, level = 1, baseY = 0) {
   ring2.userData.isRing = 2;
 
   const star = new THREE.Mesh(
-    new THREE.OctahedronGeometry(isAce ? 0.22 : 0.16, 0),
+    isAce ? geos.starAce : geos.starVet,
     new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.94, blending: THREE.AdditiveBlending, depthWrite: false }),
   );
   star.position.y = 1.45;
