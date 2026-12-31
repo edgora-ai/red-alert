@@ -54,7 +54,7 @@ _（无）_
 
 | 模块 | 层 | 负责 | 路径 | 可以依赖（白名单） |
 | --- | --- | --- | --- | --- |
-| `shared` | 内核 | 服务端公共原语（RFC 6455 WS 帧封装、JSON HTTP 工具、规范状态枚举、三层直播安全护栏与加权弹幕队列） | `shared/` | （不依赖任何模块） |
+| `shared` | 内核 | 服务端公共原语（RFC 6455 WS 帧封装、JSON HTTP 工具、规范状态枚举、HTTP/CORS/Origin-CSRF/SSRF 安全护栏、三层直播安全护栏与加权弹幕队列） | `shared/` | （不依赖任何模块） |
 | `live` | 树枝 | 外部直播平台弹幕适配层（B站原生二进制 WS 采集器 + 多平台通用桥接） | `live/` | shared, arena |
 | `arena` | 内核 | 权威对战房间调度、DemoBot、MCP 协议、观众互动、导播状态机、TTS 与赛季榜持久化 | `arena/` | shared |
 | `anchor` | 内核 | 内置双人 AI 主播大脑（7 项技能路由、双时态认知记忆、赛后反思与 SSE 逐行推流） | `anchor/` | shared, arena |
@@ -181,7 +181,7 @@ _（无）_
 
 | 编号 | 指标 | 阈值 | 约束谁 | 怎么测 |
 | --- | --- | --- | --- | --- |
-| N1 | 服务端静态安全与代码模块化红线 | 静态文件严格白名单（scripts/server/.env 一律 403），全部 server/*.mjs <= 1100 行且 0 环路 | arena_http_api | `agentServer.mjs` |
+| N1 | 服务端安全边界与代码模块化红线 | 默认仅绑 127.0.0.1、严格静态白名单与 Origin-CSRF/CORS/SSRF 防护、活跃房间上限防耗尽，全部 server/*.mjs <= 1100 行且 0 环路 | arena_http_api | `agentServer.mjs`, `shared/httpSecurity.mjs` |
 
 ## 5. 证据：怎么知道它是对的
 

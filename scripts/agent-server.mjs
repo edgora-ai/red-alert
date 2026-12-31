@@ -10,10 +10,13 @@ export { createAgentArenaServer };
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 if (isMain) {
-  const numArg = process.argv.slice(2).find(a => /^\d+$/.test(a));
+  const args = process.argv.slice(2);
+  const numArg = args.find(a => /^\d+$/.test(a));
   const port = Number(numArg || process.env.PORT || 8090);
-  const autoChannel = process.argv.includes('--channel') || process.env.ARENA_AUTO_CHANNEL === '1';
-  const srv = createAgentArenaServer({ port, autoChannel });
+  const hostIdx = args.indexOf('--host');
+  const host = (hostIdx >= 0 && args[hostIdx + 1]) ? args[hostIdx + 1] : (process.env.ARENA_HOST || '127.0.0.1');
+  const autoChannel = args.includes('--channel') || process.env.ARENA_AUTO_CHANNEL === '1';
+  const srv = createAgentArenaServer({ port, host, autoChannel });
   const shutdown = () => { srv.close().finally(() => process.exit(0)); };
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);

@@ -9,7 +9,7 @@ kernel:
     - 绝不在 REST 响应或健康检查中回显原始 LLM API Key 或未经过滤的注入弹幕
   status: draft
   date: "2026-12-31"
-  guard: [shared/states.mjs, shared/anchorGuardrails.mjs]
+  guard: [shared/states.mjs, shared/anchorGuardrails.mjs, shared/httpSecurity.mjs]
 
 scenario:
   S1:
@@ -44,13 +44,13 @@ scenario:
 
 module:
   shared:
-    def: 服务端公共原语（RFC 6455 WS 帧封装、JSON HTTP 工具、规范状态枚举、三层直播安全护栏与加权弹幕队列）
+    def: 服务端公共原语（RFC 6455 WS 帧封装、JSON HTTP 工具、规范状态枚举、HTTP/CORS/Origin-CSRF/SSRF 安全护栏、三层直播安全护栏与加权弹幕队列）
     kind: kernel
     paths: [shared/]
     depends_on: []
-    why: 全后端唯一 WS 帧实现、状态枚举与安全护栏真相源，彻底消除 arena 与 anchor 之间的域级双向耦合
+    why: 全后端唯一 WS 帧实现、状态枚举与 HTTP/直播安全护栏真相源，彻底消除 arena 与 anchor 之间的域级双向耦合
     source: code
-    at: [shared/wsFrame.mjs:1, shared/states.mjs:1, shared/anchorGuardrails.mjs:1]
+    at: [shared/wsFrame.mjs:1, shared/states.mjs:1, shared/httpSecurity.mjs:1, shared/anchorGuardrails.mjs:1]
 
   live:
     def: 外部直播平台弹幕适配层（B站原生二进制 WS 采集器 + 多平台通用桥接）
@@ -104,7 +104,7 @@ value:
     const: 128
     anchor: agentServer.mjs::MAX_WS_CLIENTS
     source: code
-    at: [agentServer.mjs:100]
+    at: [agentServer.mjs:51]
 
   RoomId:
     term: 对局房号
@@ -548,11 +548,11 @@ contract:
 quality:
   N1:
     target: [arena_http_api]
-    metric: 服务端静态安全与代码模块化红线
-    threshold: 静态文件严格白名单（scripts/server/.env 一律 403），全部 server/*.mjs <= 1100 行且 0 环路
-    measured_by: [agentServer.mjs]
+    metric: 服务端安全边界与代码模块化红线
+    threshold: 默认仅绑 127.0.0.1、严格静态白名单与 Origin-CSRF/CORS/SSRF 防护、活跃房间上限防耗尽，全部 server/*.mjs <= 1100 行且 0 环路
+    measured_by: [agentServer.mjs, shared/httpSecurity.mjs]
     source: code
-    at: [agentServer.mjs:100]
+    at: [agentServer.mjs:51, shared/httpSecurity.mjs:1]
 
 example:
   E1:

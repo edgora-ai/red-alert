@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -37,6 +39,12 @@ import {
   moderateAnchorOutput,
   createDanmakuAttentionQueue,
 } from '../server/shared/anchorGuardrails.mjs';
+import {
+  isLoopbackAddress,
+  isAllowedCorsOrigin,
+  isRequestWriteAuthorized,
+  validateOutboundLlmUrl,
+} from '../server/shared/httpSecurity.mjs';
 import { renderAnchorAvatarSvg } from '../src/ui/anchorAvatar.js';
 import { createBroadcastAtmosphere } from '../src/ui/broadcastAtmosphere.js';
 import { Sound } from '../src/audio/audio.js';
@@ -1397,4 +1405,317 @@ test('LS-13: Neuro-v2 3-Layer Safety Guardrails, Weighted Danmaku Attention & Bu
   assert.ok(leadSvg.startsWith('<svg') && leadSvg.includes('av-mouth-open') && leadSvg.includes('av-eyes'));
   assert.ok(cohostSvg.startsWith('<svg') && cohostSvg.includes('av-mouth-open') && cohostSvg.includes('#5ce8ff'));
   assert.ok(!/[\u4e00-\u9fff]/.test(leadSvg + cohostSvg), 'Animated SVG avatars contain zero CJK characters');
+});
+
+function openRawWsClient(port, { origin = null, query = '' } = {}) {
+  return new Promise((resolve, reject) => {
+    const key = crypto.randomBytes(16).toString('base64');
+    const socket = net.connect(port, '127.0.0.1');
+    let headerBuf = '';
+    let upgraded = false;
+    let frameBuf = Buffer.alloc(0);
+    const messages = [];
+    const waiters = [];
+
+    const parseFrames = () => {
+      while (frameBuf.length >= 2) {
+        const opcode = frameBuf[0] & 0x0f;
+        let len = frameBuf[1] & 0x7f;
+        let off = 2;
+        if (len === 126) {
+          if (frameBuf.length < 4) return;
+          len = frameBuf.readUInt16BE(2);
+          off = 4;
+        } else if (len === 127) {
+          if (frameBuf.length < 10) return;
+          len = Number(frameBuf.readBigUInt64BE(2));
+          off = 10;
+        }
+        if (frameBuf.length < off + len) return;
+        const payload = frameBuf.subarray(off, off + len);
+        frameBuf = frameBuf.subarray(off + len);
+        if (opcode === 0x1) {
+          try {
+            const msg = JSON.parse(payload.toString('utf8'));
+            messages.push(msg);
+            while (waiters.length) {
+              const w = waiters[0];
+              if (w.pred(msg)) { waiters.shift(); w.resolve(msg); }
+              else break;
+            }
+          } catch { /* ignore */ }
+        }
+      }
+    };
+
+    const sendJson = obj => {
+      const data = Buffer.from(JSON.stringify(obj), 'utf8');
+      const mask = crypto.randomBytes(4);
+      let hdr;
+      if (data.length < 126) {
+        hdr = Buffer.alloc(6);
+        hdr[0] = 0x81;
+        hdr[1] = 0x80 | data.length;
+        mask.copy(hdr, 2);
+      } else {
+        hdr = Buffer.alloc(8);
+        hdr[0] = 0x81;
+        hdr[1] = 0x80 | 126;
+        hdr.writeUInt16BE(data.length, 2);
+        mask.copy(hdr, 4);
+      }
+      const masked = Buffer.alloc(data.length);
+      for (let i = 0; i < data.length; i++) masked[i] = data[i] ^ mask[i & 3];
+      socket.write(Buffer.concat([hdr, masked]));
+    };
+
+    const waitFor = (pred, timeoutMs = 2000) => {
+      const existing = messages.find(pred);
+      if (existing) return Promise.resolve(existing);
+      return new Promise((res, rej) => {
+        const t = setTimeout(() => rej(new Error('WS waitFor timeout')), timeoutMs);
+        waiters.push({
+          pred,
+          resolve: m => { clearTimeout(t); res(m); },
+        });
+      });
+    };
+
+    socket.on('connect', () => {
+      const lines = [
+        `GET /ws/arena${query} HTTP/1.1`,
+        `Host: 127.0.0.1:${port}`,
+        'Upgrade: websocket',
+        'Connection: Upgrade',
+        `Sec-WebSocket-Key: ${key}`,
+        'Sec-WebSocket-Version: 13',
+      ];
+      if (origin) lines.push(`Origin: ${origin}`);
+      socket.write(lines.join('\r\n') + '\r\n\r\n');
+    });
+
+    socket.on('data', chunk => {
+      if (!upgraded) {
+        headerBuf += chunk.toString('latin1');
+        const idx = headerBuf.indexOf('\r\n\r\n');
+        if (idx === -1) return;
+        const head = headerBuf.slice(0, idx);
+        const rest = Buffer.from(headerBuf.slice(idx + 4), 'latin1');
+        if (!head.startsWith('HTTP/1.1 101')) {
+          socket.destroy();
+          resolve({ statusLine: head.split('\r\n')[0], upgraded: false, close: () => socket.destroy() });
+          return;
+        }
+        upgraded = true;
+        frameBuf = rest;
+        parseFrames();
+        resolve({ statusLine: head.split('\r\n')[0], upgraded: true, sendJson, waitFor, messages, close: () => socket.destroy() });
+      } else {
+        frameBuf = Buffer.concat([frameBuf, chunk]);
+        parseFrames();
+      }
+    });
+
+    socket.on('error', err => {
+      if (!upgraded) reject(err);
+    });
+  });
+}
+
+test('LS-14: Security Hardening — Default Loopback Bind, Origin-CSRF/CORS Lock, 2-Tier Auth, Active Room Cap, WS Anti-Hijack, SSRF & Viewer Cap', async () => {
+  // 1) Pure unit tests for loopback, CORS origin allowlist, 2-tier write auth & outbound SSRF guard
+  assert.equal(isLoopbackAddress('127.0.0.1'), true);
+  assert.equal(isLoopbackAddress('::1'), true);
+  assert.equal(isLoopbackAddress('::ffff:127.0.0.1'), true);
+  assert.equal(isLoopbackAddress('198.51.100.7'), false);
+  assert.equal(isLoopbackAddress('192.168.4.12'), false);
+  assert.equal(isLoopbackAddress('0.0.0.0'), false);
+
+  assert.equal(isAllowedCorsOrigin('', 'localhost:8787'), true);
+  assert.equal(isAllowedCorsOrigin('null', 'localhost:8787'), false);
+  assert.equal(isAllowedCorsOrigin('http://localhost:8787', 'localhost:8787'), true);
+  assert.equal(isAllowedCorsOrigin('http://127.0.0.1:5173', 'localhost:8787'), true);
+  assert.equal(isAllowedCorsOrigin('http://192.168.4.10:8787', '192.168.4.10:8787'), true);
+  assert.equal(isAllowedCorsOrigin('https://evil.example', 'localhost:8787'), false);
+  assert.equal(isAllowedCorsOrigin('https://studio.example', 'localhost:8787', { extraOrigins: 'https://studio.example' }), true);
+
+  const remoteReqNoTok = { socket: { remoteAddress: '198.51.100.7' }, headers: {} };
+  const remoteReqWithTok = { socket: { remoteAddress: '198.51.100.7' }, headers: { 'x-bridge-token': 'tok-123' } };
+  const localReqNoTok = { socket: { remoteAddress: '127.0.0.1' }, headers: {} };
+  assert.equal(isRequestWriteAuthorized(remoteReqNoTok, { bridgeToken: 'tok-123', admin: false }), false);
+  assert.equal(isRequestWriteAuthorized(remoteReqNoTok, { bridgeToken: null, admin: false }), false);
+  assert.equal(isRequestWriteAuthorized(remoteReqWithTok, { bridgeToken: 'tok-123', admin: false }), true);
+  assert.equal(isRequestWriteAuthorized(remoteReqWithTok, { bridgeToken: 'tok-123', admin: true }), true);
+  assert.equal(isRequestWriteAuthorized(localReqNoTok, { bridgeToken: 'tok-123', admin: true }), false);
+  assert.equal(isRequestWriteAuthorized(localReqNoTok, { bridgeToken: 'tok-123', admin: false }), true);
+
+  assert.equal(validateOutboundLlmUrl('http://169.254.169.254/latest/meta-data').ok, false);
+  assert.equal(validateOutboundLlmUrl('http://[::ffff:169.254.169.254]/v1').ok, false);
+  assert.equal(validateOutboundLlmUrl('http://[::ffff:a9fe:a9fe]/v1').ok, false);
+  assert.equal(validateOutboundLlmUrl('http://0.0.0.0:11434/v1').ok, false);
+  assert.equal(validateOutboundLlmUrl('http://metadata.google.internal/computeMetadata').ok, false);
+  assert.equal(validateOutboundLlmUrl('http://100.100.100.200/latest').ok, false);
+  assert.equal(validateOutboundLlmUrl('http://2852039166/v1').ok, false);
+  assert.equal(validateOutboundLlmUrl('http://[fe80::1]/v1').ok, false);
+  assert.equal(validateOutboundLlmUrl('http://user:pass@api.deepseek.com/v1').ok, false);
+  assert.equal(validateOutboundLlmUrl('file:///etc/passwd').ok, false);
+  assert.equal(validateOutboundLlmUrl('https://api.deepseek.com/v1').ok, true);
+  assert.equal(validateOutboundLlmUrl('http://192.168.4.12:11434/v1').ok, true);
+  assert.equal(validateOutboundLlmUrl('http://127.0.0.1:11434/v1').ok, true);
+  assert.equal(validateOutboundLlmUrl('http://169.254.169.254/v1', { allowedHosts: '169.254.169.254' }).ok, true);
+
+  // 2) ViewerMemory global cap (ensure + hydrate evict lowest-value non-followed profiles while keeping VIPs)
+  const vCapStore = createViewerMemoryStore(null, { maxProfiles: 10 });
+  vCapStore.recordFollow({ viewerId: 'vip1', name: '尊贵老粉', platform: 'bili', now: 100 });
+  for (let i = 0; i < 14; i++) {
+    vCapStore.ensure({ viewerId: `u${i}`, name: `路人${i}`, platform: 'bili', now: 200 + i });
+  }
+  assert.equal(vCapStore.list().length, 10, 'ensure() caps viewer profile table at maxProfiles');
+  assert.ok(vCapStore.get('bili:vip1')?.followed, 'Eviction preserves followed VIP profiles');
+
+  const bigSnap = { version: 1, viewers: [
+    { viewerId: 'bili:vip2', name: '老粉二号', platform: 'bili', followed: true, loyaltyPoints: 80, lastSeenAt: 500 },
+  ] };
+  for (let i = 0; i < 15; i++) {
+    bigSnap.viewers.push({ viewerId: `bili:h${i}`, name: `导入${i}`, platform: 'bili', followed: false, loyaltyPoints: i, lastSeenAt: 100 + i });
+  }
+  const hydratedStore = createViewerMemoryStore(bigSnap, { maxProfiles: 10 });
+  assert.equal(hydratedStore.list().length, 10, 'hydrate() enforces maxProfiles cap on oversized snapshot');
+  assert.ok(hydratedStore.get('bili:vip2')?.followed, 'hydrate() retains followed VIP profiles under cap');
+
+  // 3) Live server security: default 127.0.0.1 bind, Origin-CSRF 403, no '*' CORS, SSRF 400, room cap 429 & WS anti-hijack
+  const prevHostEnv = process.env.ARENA_HOST;
+  delete process.env.ARENA_HOST;
+  const srv = createAgentArenaServer({
+    port: 0,
+    silent: true,
+    viewerStorePath: null,
+    leaderboardStorePath: null,
+    anchorMemoryPath: null,
+    ttsEnabled: false,
+    builtinAnchorEnabled: false,
+    maxActiveMatches: 3,
+  });
+  let started;
+  try {
+    started = await srv.start();
+    assert.equal(started.host, '127.0.0.1', 'Server defaults to 127.0.0.1 loopback bind when ARENA_HOST is unset');
+    const base = `http://127.0.0.1:${started.port}`;
+
+    // No wildcard CORS on GET /health; echoed only for allowed loopback/same-origin
+    const hPlain = await fetch(`${base}/api/arena/health`);
+    assert.equal(hPlain.status, 200);
+    assert.notEqual(hPlain.headers.get('access-control-allow-origin'), '*', 'Never emit wildcard Access-Control-Allow-Origin: *');
+    assert.equal(hPlain.headers.get('vary'), 'Origin');
+
+    const hLocalOrig = await fetch(`${base}/api/arena/health`, { headers: { Origin: 'http://localhost:3000' } });
+    assert.equal(hLocalOrig.headers.get('access-control-allow-origin'), 'http://localhost:3000');
+
+    // Disallowed cross-origin preflight & writes rejected with 403
+    const optEvil = await fetch(`${base}/api/arena/matches`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example' },
+    });
+    assert.equal(optEvil.status, 403);
+    assert.equal(optEvil.headers.get('access-control-allow-origin'), null);
+
+    const postEvilMatch = await fetch(`${base}/api/arena/matches`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body: JSON.stringify({ preset: 'agent_vs_agent', stepMode: true }),
+    });
+    assert.equal(postEvilMatch.status, 403, 'Cross-origin POST /matches from disallowed Origin rejected with 403');
+
+    const postEvilChan = await fetch(`${base}/api/arena/channel`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body: JSON.stringify({ enabled: true }),
+    });
+    assert.equal(postEvilChan.status, 403, 'Cross-origin POST /channel from disallowed Origin rejected with 403');
+
+    // Outbound SSRF check on /anchor/config
+    const ssrfRes = await fetch(`${base}/api/arena/anchor/config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ baseUrl: 'http://169.254.169.254/latest/meta-data' }),
+    });
+    assert.equal(ssrfRes.status, 400, 'Cloud metadata baseUrl rejected with 400');
+
+    const lanOllamaRes = await fetch(`${base}/api/arena/anchor/config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'ollama', baseUrl: 'http://192.168.4.12:11434/v1', model: 'qwen2.5:14b' }),
+    });
+    assert.equal(lanOllamaRes.status, 200, 'LAN Ollama baseUrl remains allowed');
+
+    // Active match room cap (maxActiveMatches = 3 -> 4th returns 429; deleting 1 frees slot)
+    const r1 = await (await fetch(`${base}/api/arena/matches`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset: 'human_vs_agent', stepMode: true }),
+    })).json();
+    const r2Res = await fetch(`${base}/api/arena/matches`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset: 'agent_vs_agent', stepMode: true }),
+    });
+    const r3Res = await fetch(`${base}/api/arena/matches`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset: 'agent_vs_agent', stepMode: true }),
+    });
+    assert.equal(r2Res.status, 201);
+    assert.equal(r3Res.status, 201);
+    const r2 = await r2Res.json();
+
+    const r4Res = await fetch(`${base}/api/arena/matches`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset: 'agent_vs_agent', stepMode: true }),
+    });
+    assert.equal(r4Res.status, 429, '4th active match rejected with 429 when maxActiveMatches=3');
+
+    // Deleting r2 frees one active match slot
+    const delRes = await fetch(`${base}/api/arena/matches/${r2.id}`, { method: 'DELETE' });
+    assert.equal(delRes.status, 200);
+    const r4Retry = await fetch(`${base}/api/arena/matches`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset: 'agent_vs_agent', stepMode: true }),
+    });
+    assert.equal(r4Retry.status, 201, 'Deleting an active room re-opens a match slot');
+
+    // WebSocket /ws/arena: disallowed Origin -> 403; human seat anti-hijack -> SEAT_TAKEN
+    const wsEvil = await openRawWsClient(started.port, { origin: 'https://evil.example' });
+    assert.equal(wsEvil.upgraded, false);
+    assert.ok(wsEvil.statusLine.includes('403'), 'Disallowed Origin rejected during WS upgrade with 403');
+    wsEvil.close();
+
+    const wsA = await openRawWsClient(started.port, { origin: `http://127.0.0.1:${started.port}` });
+    const wsB = await openRawWsClient(started.port, { origin: `http://127.0.0.1:${started.port}` });
+    try {
+      assert.equal(wsA.upgraded, true);
+      assert.equal(wsB.upgraded, true);
+      await wsA.waitFor(m => m.type === 'arena_welcome');
+      await wsB.waitFor(m => m.type === 'arena_welcome');
+
+      wsA.sendJson({ type: 'subscribe', matchId: r1.id, side: 'player', claimHuman: true, name: 'RealHuman' });
+      const syncA = await wsA.waitFor(m => m.type === 'arena_sync');
+      assert.equal(syncA.matchId, r1.id);
+
+      wsB.sendJson({ type: 'subscribe', matchId: r1.id, side: 'player', claimHuman: true, name: 'Hijacker' });
+      const errB = await wsB.waitFor(m => m.type === 'arena_error' && m.code === 'SEAT_TAKEN');
+      assert.equal(errB.code, 'SEAT_TAKEN', 'Second client cannot hijack already-claimed human seat');
+
+      wsB.sendJson({ type: 'arena_cmd', cmd: { type: 'chat', text: 'hijack' } });
+      const cmdErr = await wsB.waitFor(m => m.type === 'arena_error' && /Human seat claim required/i.test(m.message));
+      assert.ok(cmdErr, 'Unclaimed spectator cannot inject arena_cmd into human seat');
+    } finally {
+      wsA.close();
+      wsB.close();
+    }
+  } finally {
+    if (prevHostEnv !== undefined) process.env.ARENA_HOST = prevHostEnv;
+    await srv.close();
+  }
 });
