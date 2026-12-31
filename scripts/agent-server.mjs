@@ -224,6 +224,7 @@ export function createAgentArenaServer({
   autoChannel = false,
   builtinAnchorEnabled = process.env.ANCHOR_BUILTIN !== '0',
   anchorLlmCallFn = null,
+  anchorLlmStreamFn = null,
 } = {}) {
   let boundPort = port;
   const wsClients = new Set(); // { ws, matchId, side, claimedHumanSide }
@@ -364,6 +365,7 @@ export function createAgentArenaServer({
     onFlushMemory: () => persistedAnchorMemory.flushNow(),
     enabled: builtinAnchorEnabled,
     llmCallFn: anchorLlmCallFn,
+    llmStreamFn: anchorLlmStreamFn,
     onLog: msg => { if (!silent) console.log(msg); },
   });
 
@@ -465,6 +467,7 @@ export function createAgentArenaServer({
               const snap = persistedAnchorMemory.store.getSnapshot();
               return {
                 episodesCast: snap.episodesCast,
+                reflectionsCount: snap.reflectionsCount || 0,
                 jinxPlanted: snap.jinxLedger.totalPlanted,
                 jinxBackfired: snap.jinxLedger.backfired,
                 backfireRatePct: snap.jinxLedger.backfireRatePct,

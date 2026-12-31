@@ -7,6 +7,7 @@ import { normalizeViewerId, formatViewerBadge } from '../src/sim/viewerMemory.js
 import { computeLiveWinProb, buildBroadcastShowRecap, pickCommanderTaunt, describeSector } from '../src/sim/broadcastCaster.js';
 import { ANCHOR_PERSONAS, sanitizeSpeechText, stripCosyVoiceTags } from './arena-tts.mjs';
 import { serializeDirectorState, pushDanmakuBullet, triggerDirectorHighlight, emitDanmakuBurst, formatHighlightChapters } from './arena-director.mjs';
+import { createDanmakuAttentionQueue, inspectViewerChat } from './anchor-guardrails.mjs';
 
 const POLL_FIRST_TICK = 65 * TICK_RATE;
 const POLL_INTERVAL_TICKS = 90 * TICK_RATE;
@@ -53,6 +54,7 @@ export function createRoomAudienceState(room) {
     viewerCheerAt: new Map(),
     viewerChatLoyaltyAt: new Map(),
     viewerDropAt: new Map(),
+    attentionQueue: createDanmakuAttentionQueue(),
     bestMvpRecord: null,    // preserves fallen ace MVP record even if killed in final siege
     settled: false,
     showRecap: null,
@@ -92,12 +94,15 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
     aud.lastLlmAnchorAt = nowMs;
   }
 
-  // Support BOTH atomic 2-beat ping-pong banter (`lines: [{ speaker, mood, textZh }, ...]`) AND single punchy line!
+  // Support BOTH atomic 2-beat ping-pong banter (`lines: [...]`) AND streamed paired beats sharing `payload.exchangeId`!
   const rawBeats = Array.isArray(payload.lines) && payload.lines.length
     ? payload.lines.slice(0, 2)
     : [payload];
   const isExchange = rawBeats.length > 1;
-  const exchangeId = isExchange ? `ex-${room.id}-${aud.seq + 1}` : null;
+  const exchangeId = payload.exchangeId
+    ? String(payload.exchangeId).slice(0, 48)
+    : (isExchange ? `ex-${room.id}-${aud.seq + 1}` : null);
+  const baseOrderIndex = Number.isInteger(payload.orderIndex) ? payload.orderIndex : 0;
   const maxChars = isExchange ? 36 : 46;
 
   const fx = Number.isFinite(Number(payload.focus?.x ?? payload.x)) ? Math.round(Number(payload.focus?.x ?? payload.x) * 10) / 10 : undefined;
@@ -151,7 +156,7 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
       slowMo: i === 0 && !!payload.slowMo,
       source,
       exchangeId,
-      orderIndex: i,
+      orderIndex: baseOrderIndex + i,
       estSpeakSec,
       ...(fx !== undefined && fy !== undefined ? { x: fx, y: fy } : {}),
       clipId: null,
@@ -799,21 +804,35 @@ export function handleAudienceEvent(room, payload = {}, ctx) {
       pushAudienceFeed(aud, { kind: 'pref', viewerId, name: res.profile.name, zh, en, tick: w.tickCount });
     }
     if (safeText) {
-      if (!res.changed.length) {
-        pushAudienceFeed(aud, { kind: 'chat', viewerId, name: res.profile.name, zh: `@${res.profile.name}: ${safeText.slice(0, 48)}`, en: `@${res.profile.name}: ${safeText.slice(0, 48)}`, tick: w.tickCount });
-      }
-      pushDanmakuBullet(room, { textZh: safeText.slice(0, 42), textEn: safeText.slice(0, 48), style: 'vip', user: res.profile.name });
-      aud.liveViewerChat ??= [];
-      aud.liveViewerChat.push({
-        seq: aud.seq,
+      const guard = inspectViewerChat(safeText);
+      aud.attentionQueue?.push?.({
         user: res.profile.name,
+        text: safeText,
         platform,
-        text: safeText.slice(0, 48),
-        badgeZh: formatViewerBadge(res.profile, false),
+        giftValue: Number(payload.giftValue) || 0,
+        loyaltyLevel: res.profile.loyaltyLevel || 1,
+        predictionStreak: res.profile.predictionStreak || 0,
+        followed: !!res.profile.followed,
         favoriteUnit: res.profile.favoriteUnit ? (UNITS[res.profile.favoriteUnit]?.name || res.profile.favoriteUnit) : null,
-        tick: w.tickCount,
+        now,
       });
-      if (aud.liveViewerChat.length > 8) aud.liveViewerChat.shift();
+      if (guard.safe) {
+        if (!res.changed.length) {
+          pushAudienceFeed(aud, { kind: 'chat', viewerId, name: res.profile.name, zh: `@${res.profile.name}: ${guard.sanitizedText.slice(0, 48)}`, en: `@${res.profile.name}: ${guard.sanitizedText.slice(0, 48)}`, tick: w.tickCount });
+        }
+        pushDanmakuBullet(room, { textZh: guard.sanitizedText.slice(0, 42), textEn: guard.sanitizedText.slice(0, 48), style: 'vip', user: res.profile.name });
+        aud.liveViewerChat ??= [];
+        aud.liveViewerChat.push({
+          seq: aud.seq,
+          user: res.profile.name,
+          platform,
+          text: guard.sanitizedText.slice(0, 48),
+          badgeZh: formatViewerBadge(res.profile, false),
+          favoriteUnit: res.profile.favoriteUnit ? (UNITS[res.profile.favoriteUnit]?.name || res.profile.favoriteUnit) : null,
+          tick: w.tickCount,
+        });
+        if (aud.liveViewerChat.length > 8) aud.liveViewerChat.shift();
+      }
     }
     // Natural danmaku shortcuts: "1"/"2"/"3" votes on active poll!
     const trimmed = safeText.trim();
@@ -966,18 +985,32 @@ export function handleAudienceEvent(room, payload = {}, ctx) {
     trackActiveViewer(aud, viewerId);
     const cheerText = String(payload.text || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 48);
     if (cheerText) {
-      pushDanmakuBullet(room, { textZh: cheerText, textEn: cheerText, style: 'vip', user: p0.name });
-      aud.liveViewerChat ??= [];
-      aud.liveViewerChat.push({
-        seq: aud.seq,
+      const guard = inspectViewerChat(cheerText);
+      aud.attentionQueue?.push?.({
         user: p0.name,
-        platform,
         text: cheerText,
-        badgeZh: formatViewerBadge(p0, false),
+        platform,
+        giftValue: Number(payload.giftValue) || 0,
+        loyaltyLevel: p0.loyaltyLevel || 1,
+        predictionStreak: p0.predictionStreak || 0,
+        followed: !!p0.followed,
         favoriteUnit: p0.favoriteUnit ? (UNITS[p0.favoriteUnit]?.name || p0.favoriteUnit) : null,
-        tick: w.tickCount,
+        now,
       });
-      if (aud.liveViewerChat.length > 8) aud.liveViewerChat.shift();
+      if (guard.safe) {
+        pushDanmakuBullet(room, { textZh: guard.sanitizedText, textEn: guard.sanitizedText, style: 'vip', user: p0.name });
+        aud.liveViewerChat ??= [];
+        aud.liveViewerChat.push({
+          seq: aud.seq,
+          user: p0.name,
+          platform,
+          text: guard.sanitizedText,
+          badgeZh: formatViewerBadge(p0, false),
+          favoriteUnit: p0.favoriteUnit ? (UNITS[p0.favoriteUnit]?.name || p0.favoriteUnit) : null,
+          tick: w.tickCount,
+        });
+        if (aud.liveViewerChat.length > 8) aud.liveViewerChat.shift();
+      }
     }
     let triggered = false;
     if (aud.fanEnergy[side] >= 100) {
@@ -1222,6 +1255,7 @@ export function serializeAudienceState(room, viewerStore, leaderboardStore = nul
     topFans,
     season: leaderboardStore?.buildMatchPreview?.(room.seatMeta) || null,
     liveViewerChat: (aud.liveViewerChat || []).slice(-4),
+    attentionStats: aud.attentionQueue?.stats?.() || null,
     activeTaunt: aud.activeTaunt,
     vipToast: aud.vipToast,
     activeAnchorLine: aud.activeAnchorLine,

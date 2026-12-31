@@ -6,6 +6,7 @@
 
 import { escapeHtml as esc } from './html.js';
 import { isEn } from '../i18n/i18n.js';
+import { renderAnchorAvatarSvg, updateAnchorAvatarAnimation } from './anchorAvatar.js';
 
 const MAX_PLAYED_IDS = 120;
 const MAX_QUEUE = 3;
@@ -67,6 +68,7 @@ export function createAnchorStudio({
   let analyser = null;
   let analyserBuf = null;
   let synthPulsePhase = 0;
+  let blinkClock = 0;
   let baseUrl = '';
   let lastRenderSig = '';
   let pendingUnlockEntry = null;
@@ -514,7 +516,7 @@ export function createAnchorStudio({
           : `<span class="asc-voice-pill">${en ? 'DUO' : '双人搭档'}</span>`;
 
     cardEl.innerHTML = `<div class="asc-avatar">`
-      + `<span class="asc-ico">${esc(e.icon || '🎙')}</span>`
+      + `${renderAnchorAvatarSvg(e.speaker || 'lead', e.mood || 'calm')}`
       + `<span class="asc-ring" aria-hidden="true"></span>`
       + `</div>`
       + `<div class="asc-main">`
@@ -535,8 +537,9 @@ export function createAnchorStudio({
 
   function updateWaveform(dt) {
     if (!cardEl || cardEl.hidden) return;
+    blinkClock = (blinkClock + dt) % 3.6;
+    const blinkClosed = blinkClock > 3.46;
     const bars = cardEl.querySelectorAll('.asc-bar');
-    if (!bars.length) return;
     let level = 0;
     if (speaking) synthPulsePhase += dt * 14;
     if (speaking && analyser && analyserBuf && currentSource) {
@@ -550,6 +553,8 @@ export function createAnchorStudio({
     } else if (speaking) {
       level = 0.35 + 0.45 * Math.abs(Math.sin(synthPulsePhase));
     }
+    updateAnchorAvatarAnimation(cardEl, { level, speaking, blinkClosed });
+    if (!bars.length) return;
     for (let i = 0; i < bars.length; i++) {
       const wave = speaking
         ? Math.max(0.18, Math.min(1, level * (0.65 + 0.55 * Math.sin(synthPulsePhase * 1.1 + i * 1.15))))
