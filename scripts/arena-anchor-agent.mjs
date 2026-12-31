@@ -12,8 +12,12 @@ import {
   ANCHOR_SKILL_MAP,
   routeAnchorSkills,
   buildAnchorLlmPrompt,
+  buildAnchorStreamingPrompt,
+  parseStreamAnchorLine,
   composeSkillFallbackExchange,
 } from './anchor-skills.mjs';
+import { moderateAnchorOutput } from './anchor-guardrails.mjs';
+import { triggerDirectorHighlight } from './arena-director.mjs';
 
 const LLM_TIMEOUT_MS = 7500;
 const EXTERNAL_YIELD_MS = 65000;
@@ -198,6 +202,151 @@ async function callConfiguredLlm({ provider, baseUrl, apiKey, model, systemPromp
   return extractAnchorJson(text);
 }
 
+// Low-latency SSE line-streaming caller for OpenAI-Compatible & Anthropic endpoints!
+// Fires `onBeat(beat, idx)` the millisecond Line 1 arrives so `.12` CosyVoice3 starts synthesizing Beat 0 while Beat 1 streams!
+async function streamConfiguredLlm({ provider, baseUrl, apiKey, model, systemPrompt, userPrompt, onBeat, llmStreamFn = null }) {
+  if (typeof llmStreamFn === 'function') {
+    return llmStreamFn({ provider, baseUrl, model, systemPrompt, userPrompt, onBeat });
+  }
+  const cleanBase = String(baseUrl || '').trim().replace(/\/+$/, '');
+  if (!cleanBase || !model || (provider !== 'openai' && provider !== 'anthropic')) return null;
+
+  const isAnthropic = provider === 'anthropic';
+  const url = isAnthropic
+    ? (cleanBase.endsWith('/messages') ? cleanBase : `${cleanBase}/v1/messages`)
+    : (cleanBase.endsWith('/chat/completions') ? cleanBase : (cleanBase.endsWith('/v1') ? `${cleanBase}/chat/completions` : `${cleanBase}/v1/chat/completions`));
+
+  const headers = isAnthropic
+    ? { 'Content-Type': 'application/json', 'x-api-key': apiKey || '', 'anthropic-version': '2023-06-01' }
+    : { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) };
+
+  const body = isAnthropic
+    ? { model, max_tokens: 340, temperature: 0.78, stream: true, system: systemPrompt, messages: [{ role: 'user', content: userPrompt }] }
+    : { model, max_tokens: 340, temperature: 0.78, stream: true, messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }] };
+
+  const beats = [];
+  let meta = {};
+  let rawFull = '';
+  let lineBuf = '';
+  let sseBuf = '';
+
+  const flushCompleteLines = () => {
+    let nl;
+    while ((nl = lineBuf.indexOf('\n')) >= 0) {
+      const line = lineBuf.slice(0, nl).trim();
+      lineBuf = lineBuf.slice(nl + 1);
+      const parsed = parseStreamAnchorLine(line);
+      if (parsed?.kind === 'beat' && beats.length < 2) {
+        const idx = beats.length;
+        beats.push(parsed.beat);
+        try { onBeat?.(parsed.beat, idx); } catch { /* ignore */ }
+      } else if (parsed?.kind === 'meta') {
+        meta = { ...meta, ...parsed.meta };
+      }
+    }
+  };
+
+  const handleDeltaText = (delta) => {
+    if (!delta) return;
+    rawFull += delta;
+    lineBuf += delta;
+    flushCompleteLines();
+  };
+
+  const parseSseText = (chunkStr) => {
+    sseBuf += chunkStr;
+    let sep;
+    while ((sep = sseBuf.indexOf('\n')) >= 0) {
+      const row = sseBuf.slice(0, sep).trim();
+      sseBuf = sseBuf.slice(sep + 1);
+      if (!row.startsWith('data:')) continue;
+      const dataStr = row.slice(5).trim();
+      if (!dataStr || dataStr === '[DONE]') continue;
+      try {
+        const j = JSON.parse(dataStr);
+        if (isAnthropic) {
+          if (j.type === 'content_block_delta' && j.delta?.text) handleDeltaText(j.delta.text);
+        } else {
+          const delta = j.choices?.[0]?.delta?.content;
+          if (delta) handleDeltaText(delta);
+        }
+      } catch { /* ignore partial SSE keepalives */ }
+    }
+  };
+
+  let host = '';
+  try { host = new URL(url).hostname; } catch { /* ignore */ }
+
+  if (isLanHostname(host) || typeof fetch !== 'function') {
+    await new Promise((resolve, reject) => {
+      const parsedUrl = new URL(url);
+      const payload = Buffer.from(JSON.stringify(body), 'utf8');
+      const mod = parsedUrl.protocol === 'https:' ? https : http;
+      let settled = false;
+      let deadline = null;
+      const done = (err) => {
+        if (settled) return;
+        settled = true;
+        if (deadline) clearTimeout(deadline);
+        if (err) reject(err);
+        else resolve();
+      };
+      const req = mod.request(
+        {
+          protocol: parsedUrl.protocol,
+          hostname: parsedUrl.hostname,
+          port: parsedUrl.port || (parsedUrl.protocol === 'https:' ? 443 : 80),
+          path: `${parsedUrl.pathname}${parsedUrl.search}`,
+          method: 'POST',
+          headers: { ...headers, 'Content-Length': String(payload.length) },
+          timeout: LLM_TIMEOUT_MS,
+        },
+        res => {
+          if ((res.statusCode || 0) < 200 || (res.statusCode || 0) >= 300) {
+            res.resume();
+            done(new Error(`LLM stream HTTP ${res.statusCode}`));
+            return;
+          }
+          res.setEncoding('utf8');
+          res.on('data', parseSseText);
+          res.on('error', done);
+          res.on('end', () => done(null));
+        },
+      );
+      deadline = setTimeout(() => req.destroy(new Error(`LLM stream timeout (${LLM_TIMEOUT_MS}ms)`)), LLM_TIMEOUT_MS + 500);
+      deadline.unref?.();
+      req.on('timeout', () => req.destroy(new Error('LLM stream socket timeout')));
+      req.on('error', done);
+      req.write(payload);
+      req.end();
+    });
+  } else {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(LLM_TIMEOUT_MS + 500),
+    });
+    if (!res.ok || !res.body) throw new Error(`LLM stream HTTP ${res.status}`);
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      parseSseText(dec.decode(value, { stream: true }));
+    }
+  }
+
+  // Flush final trailing line
+  if (lineBuf.trim()) {
+    lineBuf += '\n';
+    flushCompleteLines();
+  }
+  if (beats.length) return { ...meta, lines: beats, streamed: true };
+  // Graceful fallback if the LLM replied with raw JSON instead of BEAT| lines
+  return extractAnchorJson(rawFull);
+}
+
 export function createBuiltinAnchorAgent({
   manager,
   memoryStore,
@@ -209,7 +358,9 @@ export function createBuiltinAnchorAgent({
   apiKey = process.env.ANCHOR_LLM_KEY || '',
   model = process.env.ANCHOR_LLM_MODEL || '',
   lang = 'zh',
+  streaming = true,
   llmCallFn = null,
+  llmStreamFn = null,
   onLog = () => {},
 } = {}) {
   let isEnabled = !!enabled;
@@ -219,6 +370,7 @@ export function createBuiltinAnchorAgent({
     apiKey: String(apiKey || '').trim(),
     model: String(model || '').trim(),
     lang: lang === 'en' ? 'en' : 'zh',
+    streaming: streaming !== false,
   };
   const enabledSkills = new Set(ANCHOR_SKILLS.map(s => s.id));
 
@@ -233,15 +385,66 @@ export function createBuiltinAnchorAgent({
   let llmSuccesses = 0;
   let fallbackCalls = 0;
   let linesSpoken = 0;
+  let streamedBeats = 0;
+  let filteredOutputs = 0;
+  let toolsExecuted = 0;
+  let lastPollToolAt = 0;
 
   function hasRealLlmConfig() {
-    if (typeof llmCallFn === 'function') return true;
+    if (typeof llmCallFn === 'function' || typeof llmStreamFn === 'function') return true;
     return !!(cfg.baseUrl && cfg.model && (cfg.apiKey || isLanHostname((() => { try { return new URL(cfg.baseUrl).hostname; } catch { return ''; } })())));
   }
 
   function isExternalDeskActive(room) {
     const lastExt = room?.audience?.lastExternalAnchorAt || 0;
     return (Date.now() - lastExt) < EXTERNAL_YIELD_MS;
+  }
+
+  function executeBroadcastTool(room, tool, brief) {
+    if (!tool || typeof tool !== 'object' || !tool.name) return null;
+    const tName = String(tool.name).trim();
+    const now = Date.now();
+    if (tName === 'open_poll') {
+      if ((now - lastPollToolAt) < 60000 || brief?.audience?.activePoll || brief?.match?.winner) return null;
+      lastPollToolAt = now;
+      const dur = Math.max(10, Math.min(25, Math.round(Number(tool.durationSec) || 15)));
+      const res = manager.sendAudienceEvent(room.id, { type: 'openPoll', durationSec: dur });
+      if (res?.ok) { toolsExecuted++; return { tool: 'open_poll', ok: true }; }
+      return null;
+    }
+    if (tName === 'core_memory_update') {
+      const target = String(tool.target || 'moment');
+      const map = brief?.match?.map || 'standard';
+      if (target === 'commander' && tool.nameVal) {
+        memoryStore.addCommanderNote(tool.nameVal, tool.note || '', { tag: tool.tag || null, matchId: room.id, map, importance: 8 });
+      } else if (target === 'commander' && tool.entity) {
+        memoryStore.addCommanderNote(tool.entity, tool.note || '', { tag: tool.tag || null, matchId: room.id, map, importance: 8 });
+      } else if (target === 'fan' && (tool.entity || tool.user)) {
+        memoryStore.addFanNote(tool.entity || tool.user, tool.note || '');
+      } else if (tool.note) {
+        memoryStore.addLegendaryMoment({ matchId: room.id, map, kind: 'core_memory', summaryZh: tool.note, importance: 8, timeSec: brief?.match?.timeSec || 0 });
+      } else {
+        return null;
+      }
+      toolsExecuted++;
+      onPersistMemory?.();
+      return { tool: 'core_memory_update', ok: true };
+    }
+    if (tName === 'pin_callout' && Number.isFinite(Number(tool.x)) && Number.isFinite(Number(tool.y))) {
+      triggerDirectorHighlight(room, {
+        kind: 'anchor_pin',
+        urgency: 4,
+        hypeBoost: 12,
+        titleZh: String(tool.titleZh || '🎯 主播战术标注').slice(0, 32),
+        titleEn: String(tool.titleEn || '🎯 ANCHOR CALLOUT').slice(0, 40),
+        x: Number(tool.x),
+        y: Number(tool.y),
+        stinger: false,
+      });
+      toolsExecuted++;
+      return { tool: 'pin_callout', ok: true };
+    }
+    return null;
   }
 
   async function castBeatForRoom(room, { wakeReason = 'STORYLINE_BEAT', force = false } = {}) {
@@ -258,78 +461,142 @@ export function createBuiltinAnchorAgent({
       matchMem.outroDone = true;
     }
 
+    // Pull highest-attention viewer chat & viral crowd chants from the weighted Attention Queue!
+    const attentionPick = room.audience?.attentionQueue?.pickTop?.({
+      shoutedFans: matchMem.shoutedFans,
+      nowSec: brief.match?.timeSec || 0,
+    }) || null;
+
     // Audit active jinx flags against live battlefield state BEFORE routing skills!
     const jinxBackfire = memoryStore.evaluateJinxOutcomes(room.id, brief);
-    const routed = routeAnchorSkills(brief, matchMem, memoryStore, { wakeReason, enabledSkills, jinxBackfire });
+    const routed = routeAnchorSkills(brief, matchMem, memoryStore, { wakeReason, enabledSkills, jinxBackfire, attentionPick });
     if (routed.skills.some(s => s.id === 'rivalry_narrative')) matchMem.introDone = true;
 
     const memoryCtx = memoryStore.buildMemoryContext(room.id, brief);
     let output = null;
     let usedLlm = false;
+    let streamedAlready = false;
+    let wasFiltered = false;
+    const streamExchangeId = `sex-${room.id}-${Date.now()}-${matchMem.exchangeCount + 1}`;
+    const earlyDispatchedLines = [];
 
     if (hasRealLlmConfig()) {
       llmCalls++;
+      const canStream = cfg.streaming && (typeof llmStreamFn === 'function' || (!llmCallFn && (cfg.provider === 'openai' || cfg.provider === 'anthropic')));
       try {
-        const prompt = buildAnchorLlmPrompt({ brief, memoryCtx, routed, lang: cfg.lang });
-        const parsed = await callConfiguredLlm({ ...cfg, ...prompt, llmCallFn });
-        if (parsed?.lines?.length) {
-          output = parsed;
-          usedLlm = true;
-          llmSuccesses++;
-          lastError = null;
+        if (canStream) {
+          const prompt = buildAnchorStreamingPrompt({ brief, memoryCtx, routed, lang: cfg.lang });
+          const parsed = await streamConfiguredLlm({
+            ...cfg,
+            ...prompt,
+            llmStreamFn,
+            onBeat: (beat, idx) => {
+              if (room.status === 'deleted' || (!force && isExternalDeskActive(room))) return;
+              const mod = moderateAnchorOutput([beat], { seed: matchMem.exchangeCount + idx });
+              const safeBeat = mod.lines[0];
+              if (mod.filtered) { filteredOutputs++; wasFiltered = true; }
+              if (!safeBeat) return;
+              streamedBeats++;
+              streamedAlready = true;
+              earlyDispatchedLines.push(safeBeat);
+              manager.speakAnchor(room.id, {
+                source: 'builtin_anchor',
+                exchangeId: streamExchangeId,
+                orderIndex: idx,
+                priority: routed.priority || 2,
+                slowMo: idx === 0 && !!routed.slowMo,
+                tagZh: mod.filtered ? mod.tagZh : `🎙 ${routed.skills[0]?.nameZh || '内置演播室'}`,
+                tagEn: mod.filtered ? mod.tagEn : `🎙 ${routed.skills[0]?.nameEn || 'ANCHOR STUDIO'}`,
+                ...(routed.focus ? { focus: routed.focus } : {}),
+                ...safeBeat,
+              });
+            },
+          });
+          if (parsed?.lines?.length) {
+            output = parsed;
+            usedLlm = true;
+            llmSuccesses++;
+            lastError = null;
+          }
+        } else {
+          const prompt = buildAnchorLlmPrompt({ brief, memoryCtx, routed, lang: cfg.lang });
+          const parsed = await callConfiguredLlm({ ...cfg, ...prompt, llmCallFn });
+          if (parsed?.lines?.length) {
+            output = parsed;
+            usedLlm = true;
+            llmSuccesses++;
+            lastError = null;
+          }
         }
       } catch (err) {
         lastError = err?.message || String(err);
       }
     }
 
-    if (!output) {
+    if (!output && !streamedAlready) {
       fallbackCalls++;
       output = composeSkillFallbackExchange({ brief, memoryCtx, routed, matchMem });
     }
 
-    if (!output?.lines?.length) return null;
+    if (!output?.lines?.length && !earlyDispatchedLines.length) return null;
 
     // Re-check external anchor yield after async LLM call
     if (!force && (room.status === 'deleted' || isExternalDeskActive(room))) {
       return { yielded: true, reason: 'external_anchor_active' };
     }
 
-    const focus = output.focus && Number.isFinite(Number(output.focus.x)) && Number.isFinite(Number(output.focus.y))
-      ? { x: Number(output.focus.x), y: Number(output.focus.y) }
-      : routed.focus;
+    let finalLines = earlyDispatchedLines;
+    let speakOk = streamedAlready && earlyDispatchedLines.length > 0;
 
-    const speakRes = manager.speakAnchor(room.id, {
-      source: 'builtin_anchor',
-      priority: Math.max(routed.priority || 2, Number(output.priority) || 2),
-      slowMo: !!(output.slowMo ?? routed.slowMo),
-      tagZh: output.tagZh || `🎙 ${routed.skills[0]?.nameZh || '内置演播室'}`,
-      tagEn: output.tagEn || `🎙 ${routed.skills[0]?.nameEn || 'ANCHOR STUDIO'}`,
-      ...(focus ? { focus } : {}),
-      lines: output.lines.slice(0, 2),
-    });
+    if (!streamedAlready && output?.lines?.length) {
+      // Layer-3 Post-Moderation Output Gate (catches TOS/prompt-leak before CosyVoice3 TTS!)
+      const mod = moderateAnchorOutput(output.lines.slice(0, 2), { seed: matchMem.exchangeCount });
+      if (mod.filtered) {
+        filteredOutputs++;
+        wasFiltered = true;
+      }
+      finalLines = mod.lines;
+      const focus = output.focus && Number.isFinite(Number(output.focus.x)) && Number.isFinite(Number(output.focus.y))
+        ? { x: Number(output.focus.x), y: Number(output.focus.y) }
+        : routed.focus;
 
-    if (speakRes?.ok) {
-      linesSpoken += output.lines.slice(0, 2).length;
+      const speakRes = manager.speakAnchor(room.id, {
+        source: 'builtin_anchor',
+        priority: Math.max(routed.priority || 2, Number(output.priority) || 2),
+        slowMo: !!(output.slowMo ?? routed.slowMo),
+        tagZh: mod.filtered ? mod.tagZh : (output.tagZh || `🎙 ${routed.skills[0]?.nameZh || '内置演播室'}`),
+        tagEn: mod.filtered ? mod.tagEn : (output.tagEn || `🎙 ${routed.skills[0]?.nameEn || 'ANCHOR STUDIO'}`),
+        ...(focus ? { focus } : {}),
+        lines: finalLines,
+      });
+      speakOk = !!speakRes?.ok;
+    }
+
+    // Execute optional whitelisted Broadcast Action Tool (open_poll / core_memory_update / pin_callout)
+    const toolResult = !wasFiltered && output?.tool ? executeBroadcastTool(room, output.tool, brief) : null;
+
+    if (speakOk) {
+      linesSpoken += finalLines.length;
       lastSkillUsed = routed.skills.map(s => s.id);
       lastEngineUsed = usedLlm ? `llm:${cfg.model || 'custom'}` : 'skill-brain';
 
       // Commit short-term & long-term memory updates!
       memoryStore.recordExchange(room.id, {
-        lines: output.lines.slice(0, 2),
+        lines: finalLines,
         skillIds: lastSkillUsed,
         topics: routed.topics,
-        storyArc: output.storyArc || null,
-        jinxFlag: output.jinxFlag || null,
-        memoryNote: output.memoryNote || null,
-        commanderNote: output.commanderNote || null,
-        fanShoutouts: output.fanShoutouts || (routed.freshChat ? [{ name: routed.freshChat.user, note: routed.freshChat.text }] : []),
+        storyArc: output?.storyArc || null,
+        jinxFlag: wasFiltered ? null : (output?.jinxFlag || null),
+        memoryNote: wasFiltered ? null : (output?.memoryNote || null),
+        commanderNote: wasFiltered ? null : (output?.commanderNote || null),
+        fanShoutouts: output?.fanShoutouts || (routed.freshChat ? [{ name: routed.freshChat.user, note: routed.freshChat.text }] : []),
         timeSec: brief.match?.timeSec || 0,
         winProbSides: brief.winProb?.sides || {},
         map: brief.match?.map || 'standard',
       });
       if (brief.match?.winner) {
         memoryStore.distillMatchEnd(room.id, brief);
+        await memoryStore.reflectOnMatch(room.id, brief);
         onFlushMemory?.();
       } else {
         onPersistMemory?.();
@@ -337,11 +604,15 @@ export function createBuiltinAnchorAgent({
     }
 
     return {
-      ok: !!speakRes?.ok,
+      ok: speakOk,
       usedLlm,
+      streamed: streamedAlready,
+      filtered: wasFiltered,
+      toolResult,
       skills: routed.skills.map(s => s.id),
       jinxBackfire: !!jinxBackfire,
-      lines: output.lines.slice(0, 2),
+      hotCluster: routed.hotCluster || null,
+      lines: finalLines,
     };
   }
 
@@ -419,6 +690,7 @@ export function createBuiltinAnchorAgent({
     if (typeof next.apiKey === 'string') cfg.apiKey = next.apiKey.trim().slice(0, 240);
     if (typeof next.model === 'string') cfg.model = next.model.trim().slice(0, 100);
     if (next.lang === 'en' || next.lang === 'zh') cfg.lang = next.lang;
+    if (typeof next.streaming === 'boolean') cfg.streaming = next.streaming;
     if (Array.isArray(next.enabledSkills)) {
       enabledSkills.clear();
       for (const id of next.enabledSkills) {
@@ -449,7 +721,8 @@ export function createBuiltinAnchorAgent({
       activeMatchId,
       lastSkillUsed,
       lastEngineUsed,
-      stats: { llmCalls, llmSuccesses, fallbackCalls, linesSpoken },
+      streaming: cfg.streaming,
+      stats: { llmCalls, llmSuccesses, fallbackCalls, linesSpoken, streamedBeats, filteredOutputs, toolsExecuted },
       lastError,
     };
   }

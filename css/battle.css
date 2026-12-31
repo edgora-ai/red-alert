@@ -3375,11 +3375,12 @@ body.arena-broadcast #arenaHud {
   box-shadow: 0 10px 32px rgba(0, 0, 0, 0.62), 0 0 26px rgba(255, 132, 52, 0.45);
 }
 .asc-avatar {
-  position: relative; flex: none; width: 44px; height: 44px; border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
+  position: relative; flex: none; width: 46px; height: 46px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; overflow: visible;
   background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--anchor-col, #ff8a3d) 36%, #14263c), rgba(8, 18, 30, 0.95));
   border: 2px solid var(--anchor-col, #ff8a3d);
 }
+.asc-svg-avatar { display: block; width: 42px; height: 42px; border-radius: 50%; position: relative; z-index: 1; }
 .asc-ico { font-size: 20px; position: relative; z-index: 1; }
 .asc-ring {
   position: absolute; inset: -4px; border-radius: 50%;
