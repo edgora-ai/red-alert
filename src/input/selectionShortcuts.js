@@ -367,13 +367,13 @@ export function cycleDamagedBuilding(inp, autoRepair = false) {
   return target;
 }
 
-// V217 一键剥离伤兵撤修（优先剥离当前选区残血单位并保留健康主力；若当前选区无伤兵则召回全图残血部队）
-export function peelWoundedRetreat(inp, ratio = 0.55) {
+// V217 一键剥离伤兵撤修（优先剥离当前选区残血单位并保留健康主力；若当前选区无伤兵则召回全图残血部队；selectionOnly 时严格只处理选中单位）
+export function peelWoundedRetreat(inp, ratio = 0.55, { selectionOnly = false } = {}) {
   if (!inp.world || inp.world.observing || inp.world.replaying || inp.world.winner) return 0;
   const selUnits = inp.selectedUnits();
   let wounded = selUnits.filter(u => u.maxHp > 0 && u.hp <= u.maxHp * ratio);
   const fromSelection = wounded.length > 0;
-  if (!fromSelection) {
+  if (!fromSelection && !selectionOnly) {
     wounded = inp.world.unitsOf(inp.world.localSide)
       .filter(u => !u.dead && u.maxHp > 0 && u.hp <= u.maxHp * ratio);
   }

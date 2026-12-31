@@ -15,6 +15,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
@@ -151,7 +152,13 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                view.post { runCatching { view.reload() } }
+                runOnUiThread {
+                    runCatching {
+                        (view.parent as? ViewGroup)?.removeView(view)
+                        view.destroy()
+                    }
+                    if (!isFinishing && !isDestroyed) recreate()
+                }
                 return true
             }
         }

@@ -357,8 +357,9 @@ export function syncEntityFocusTargetLock(ren, w, e, rec, focusTargets, groundY,
     const lockY = (e.kind === 'unit' && UNITS[e.type]?.fly) ? Math.max(groundY + 0.12, gy - 0.08) : (groundY + 0.072);
     rec.targetLock.position.set(e.x, lockY, e.y);
     rec.targetLock.rotation.y = -ren.animTime * 1.25;
+    const isMobRead = !!(ren._mobileOptimized || (ren.vh > 0 && ren.vh < 460));
     const pulse = 0.5 + 0.5 * Math.sin(ren.animTime * 8.5);
-    const lockSc = 0.97 + pulse * 0.075;
+    const lockSc = (0.97 + pulse * 0.075) * (isMobRead ? 1.18 : 1);
     rec.targetLock.scale.set(lockSc, 1, lockSc);
     rec.targetLock.userData.arcMat.opacity = 0.72 + pulse * 0.26;
     rec.targetLock.userData.tickMat.opacity = 0.76 + pulse * 0.24;

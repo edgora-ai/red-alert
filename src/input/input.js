@@ -205,18 +205,16 @@ export class Input {
     return visibleToPlayer(w, building) ? building : null;
   }
 
-  // 移动端真 3D 屏幕空间触控拾取（精准命中高空飞艇/航母与缩放后的 1×1 炮塔，有选中部队时优先锁敌防误清编队）
+  // 移动端真 3D 屏幕空间触控拾取（精准命中高空飞艇/航母与 1×1 炮塔，远焦防误吸敌，混战优先锁敌防误清编队）
   pickAtScreen(px, py, { minPx = 28, preferHostile = false } = {}) {
     const w = this.world;
     if (!w) return null;
     const probe = this.projectEntityToScreen({ x: this.cam?.x ?? 0, y: this.cam?.y ?? 0, kind: 'unit', type: 'rifle' });
-    if (!probe) {
-      const t = this.s2t(px, py);
-      return this.pickAt(t.x, t.y, 1.85);
-    }
+    if (!probe) { const t = this.s2t(px, py); return this.pickAt(t.x, t.y, 1.85); }
     const me = w.localSide;
     const vw = this.renderer?.vw || this.cv?.clientWidth || 800;
     const pxPerTile = Math.max(8, vw / Math.max(10, (this.cam?.dist || 28) * 1.15));
+    const effMin = Math.min(minPx, Math.max(14, pxPerTile * 1.35));
     let bestHostile = null, bestHostileScore = Infinity;
     let bestAny = null, bestAnyScore = Infinity;
     for (const e of w.entities.values()) {
@@ -227,11 +225,11 @@ export class Input {
       let r;
       if (e.kind === 'unit') {
         const big = ['falcon', 'titan', 'apoc', 'kirov', 'carrier', 'gunship'].includes(e.type);
-        r = Math.max(big ? minPx + 8 : minPx, (big ? 1.15 : 0.72) * pxPerTile);
+        r = Math.max(big ? effMin + 6 : effMin, (big ? 1.15 : 0.72) * pxPerTile);
       } else {
         const def = BUILDINGS[e.type];
         const span = def ? Math.max(def.w || 1, def.h || 1) : 1;
-        r = Math.max(minPx + 4, span * 0.58 * pxPerTile);
+        r = Math.max(effMin + 3, span * 0.58 * pxPerTile);
       }
       if (d > r) continue;
       const score = d + (e.kind === 'building' ? 6 : 0);
@@ -239,7 +237,7 @@ export class Input {
       if (isHostile && score < bestHostileScore) { bestHostileScore = score; bestHostile = e; }
       if (score < bestAnyScore) { bestAnyScore = score; bestAny = e; }
     }
-    if (preferHostile && bestHostile) return bestHostile;
+    if (preferHostile && bestHostile && bestHostileScore <= bestAnyScore + 14) return bestHostile;
     return bestAny;
   }
 
@@ -267,17 +265,17 @@ export class Input {
     return null;
   }
 
-  deploySelected() {
+  deploySelected(explicitIds = null) {
     const w = this.world;
     if (!w || w.observing || w.replaying || w.winner) return false;
     const me = w.localSide;
-    const uIds = this.selectedUnits().map(u => u.id);
-    const bIds = this.selectedBuildings().map(b => b.id);
-    const ids = [...uIds, ...bIds];
+    const ids = Array.isArray(explicitIds) && explicitIds.length
+      ? explicitIds
+      : [...this.selectedUnits().map(u => u.id), ...this.selectedBuildings().map(b => b.id)];
     if (!ids.length) return false;
     const ok = w.issueCommand(me, { type: 'deploy', ids });
-    // MCV ↔ 建造厂展开/收车自动无缝接管选区
-    if (ok) {
+    // MCV ↔ 建造厂展开/收车自动无缝接管选区（cmdDeploy 返回 undefined，按 ok !== false 触发）
+    if (ok !== false) {
       const nextSel = new Set();
       for (const id of this.game.selection) {
         const e = w.entities.get(id);
@@ -288,7 +286,7 @@ export class Input {
       }
       if (nextSel.size) this.game.selection = nextSel;
     }
-    return ok;
+    return ok !== false;
   }
 
   setTouchMode(mode, { lock = false } = {}) {
@@ -1261,7 +1259,7 @@ export class Input {
   selectDefenseTurrets(issuesOnly = false, panCamera = false) { return sel.selectDefenseTurrets(this, issuesOnly, panCamera); }
   cycleBaseYards(panCamera = true, selectAll = false) { return sel.cycleBaseYards(this, panCamera, selectAll); }
   cycleDamagedBuilding(autoRepair = false) { return sel.cycleDamagedBuilding(this, autoRepair); }
-  peelWoundedRetreat(ratio = 0.55) { return sel.peelWoundedRetreat(this, ratio); }
+  peelWoundedRetreat(ratio = 0.55, opts) { return sel.peelWoundedRetreat(this, ratio, opts); }
   bindControlGroup(digit, opts = {}) { return sel.bindControlGroup(this, digit, opts); }
   autoAssignReinforcement(unitId, followId) { return sel.autoAssignReinforcement(this, unitId, followId); }
   selectControlGroup(k, forceFocus = false) { return sel.selectControlGroup(this, k, forceFocus); }

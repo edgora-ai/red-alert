@@ -84,7 +84,7 @@ export class Renderer {
     this.assetsReady = Promise.all([
       waitTerrainAssets(),
       preloadModels().then(count => {
-        if (count > 0) this.upgradeLoadedGlbEntities();
+        if (!this._destroyed && count > 0) this.upgradeLoadedGlbEntities();
         return count;
       }),
     ]);
@@ -1015,7 +1015,7 @@ export class Renderer {
 
   snapCamera() {
     const ctrl = this._ensureCamCtrl();
-    this.viewCam = ctrl.snap(this.cam);
+    this.viewCam = ctrl.snap(this.cam, { syncCamera: true });
     this._snapCam = false;
   }
 
@@ -1169,6 +1169,7 @@ export class Renderer {
   }
 
   destroy() {
+    this._destroyed = true;
     const dom = this.cv || this.renderer?.domElement;
     if (dom) {
       if (this._onContextLost) dom.removeEventListener('webglcontextlost', this._onContextLost);
@@ -1241,16 +1242,12 @@ export class Renderer {
       this.cloudMesh = this.cloudMat = null;
     }
     if (this.ghostRoot) {
-      this.ensureGhostModel?.(null);
-      this.scene?.remove?.(this.ghostRoot);
-      this.ghostRoot = null;
+      this.ensureGhostModel?.(null); this.disposeModel?.(this.ghostRoot); this.scene?.remove?.(this.ghostRoot);
+      this.ghostHoloMat?.dispose?.(); this.ghostRoot = this.ghostHoloMat = null;
     }
     if (this.buildZonePlane) {
-      this.scene?.remove?.(this.buildZonePlane);
-      this.buildZonePlane.geometry?.dispose?.();
-      this.buildZonePlane.material?.dispose?.();
-      this.buildZoneTex?.dispose?.();
-      this.buildZonePlane = this.buildZoneTex = this.buildZoneCv = null;
+      this.scene?.remove?.(this.buildZonePlane); this.buildZonePlane.geometry?.dispose?.(); this.buildZonePlane.material?.dispose?.();
+      this.buildZoneTex?.dispose?.(); this.buildZonePlane = this.buildZoneTex = this.buildZoneCv = null;
     }
     if (this.worldFog) {
       disposeWorldFog(this.worldFog);
@@ -1272,7 +1269,9 @@ export class Renderer {
     this.waterRipples?.dispose?.();
     this.wrecksMgr?.dispose?.();
     this.constructRigs?.reset?.();
-    this.floatText?.reset?.();
+    this.floatText?.dispose?.();
+    if (this.skyBirds?.length) { this.skyBirds.forEach(b => { this.scene?.remove?.(b.group); this.disposeModel?.(b.group); }); this.skyBirds = []; }
+    this.sun?.shadow?.map?.dispose?.();
     this.strategicIcons?.reset?.();
     this.particles?.dispose?.();
     this.particles = null;
@@ -1312,7 +1311,8 @@ export class Renderer {
       this.iconScene = null;
       this.iconCam = null;
     }
-    try { this.renderer?.dispose?.(); } catch (_) { /* noop */ }
+    try { this.renderer?.forceContextLoss?.(); this.renderer?.dispose?.(); } catch (_) { /* noop */ }
+    if (dom?.parentNode) dom.parentNode.replaceChild(dom.cloneNode(false), dom);
   }
 
   // ---------- 主渲染 ----------

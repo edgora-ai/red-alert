@@ -221,18 +221,19 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
     }
   } else if (yard) {
     camera.x = yard.x + (yard.x < 48 ? 4 : -4); camera.y = yard.y + (yard.y < 48 ? 3 : -3);
-    camera.dist = (world.observing || isReplay) ? 28 : 21; camera.yaw = 0.45;
+    camera.dist = (world.observing || isReplay || app.mobileShell?.isTouchUi) ? 28 : 21; camera.yaw = 0.45;
   }
 
+  const liveCanvas = (typeof document !== 'undefined' && document.getElementById('game')) || canvas;
   try {
     if (app.renderer) app.renderer.setWorld(world);
-    else app.renderer = new Renderer(canvas, world, camera, game);
+    else app.renderer = new Renderer(liveCanvas, world, camera, game);
     if (app.renderer) app.renderer.sound = app.sound;
     if (app.sound) app.sound.humanSide = world.localSide;
     const todParam = params.get('tod') || world.dailyChallenge?.tod || mission?.tod;
-    if (todParam) app.renderer.setTimeOfDay(todParam, !!params.get('tod'));
+    if (todParam) app.renderer?.setTimeOfDay?.(todParam, !!params.get('tod'));
     const weatherParam = params.get('weather') || world.dailyChallenge?.weather || mission?.weather;
-    if (weatherParam) app.renderer.setWeather(weatherParam, !!params.get('weather'));
+    if (weatherParam) app.renderer?.setWeather?.(weatherParam, !!params.get('weather'));
   } catch (e) { showFatal(e.message); console.error(e); }
 
   try {
@@ -244,7 +245,7 @@ function bindWorldSubsystems(targetMatch, { restored = null, mission = null, mod
     app.stopDemo = null;
     app.input?.destroy();
     app.ui?.destroy();
-    app.input = new Input(game, canvas, world, camera, app.sound, app.renderer);
+    app.input = new Input(game, liveCanvas, world, camera, app.sound, app.renderer);
     app.ui = new UI(game, world, app.sound, app.renderer, app.input);
     if (!app.drama) app.drama = new DramaHUD(app.renderer);
     else { app.drama.setRenderer(app.renderer); app.drama.reset(); }
@@ -747,6 +748,7 @@ if (typeof window !== 'undefined' && !isHeadless) {
     if (wasLocked) {
       s.unlock?.();
       if (s.ctx?.state === 'suspended') {
+        s._suspendTarget = false;
         s.ctx.resume?.().then(() => app.arena?.syncAudioUi?.()).catch(() => {});
       }
       if (s.musicPaused && app.world && !app.world.winner) {
@@ -916,6 +918,7 @@ function boot() {
           }
           const musicTheme = game._musicTheme;
           sound.drain(visibleEvents, camera);
+          app.mobileShell?.onSimEvents?.(visibleEvents, world);
           sound.update(dt, {
             mapType: world.mapType,
             tod: renderer?.scenic?.tod || 'day',

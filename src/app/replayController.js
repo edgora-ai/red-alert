@@ -334,6 +334,7 @@ export function createReplayController(app) {
 
   return {
     getSpeed: () => REPLAY_SPEEDS[replaySpeedIdx],
+    cycleSpeed: () => { replaySpeedIdx = (replaySpeedIdx + 1) % REPLAY_SPEEDS.length; syncReplayBar(); },
     seekReplayTo,
     syncReplayBar,
     renderReplayMarkers,

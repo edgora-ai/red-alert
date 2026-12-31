@@ -362,6 +362,8 @@ test('Android: sanitizeMobilePrompt strips desktop mouse & keyboard hints in ZH 
   assert.ok(!en1.includes('B/N/C/K'), `expected EN hotkey stripped, got: ${en1}`);
   const en2 = sanitizeMobilePrompt('Click terrain to place (right-click cancel)', true);
   assert.ok(!/right-click/i.test(en2), `expected EN right-click replaced, got: ${en2}`);
+  const en3 = sanitizeMobilePrompt('⚔ Selected all 10 combat units (double-press to focus)', true);
+  assert.equal(en3, '⚔ Selected all 10 combat units (double-tap to focus)', `must NOT mangle "press to" into "Surgeo": ${en3}`);
 });
 
 // 6c. Commercial Touch Physics: Pan Inertia Glide & Minimap Touch-to-Cast
@@ -441,6 +443,26 @@ test('Android: Screen-space touch pick hits high-altitude carrier & prefers host
   await new Promise(r => setTimeout(r, 260));
   input.onTouchEnd({ preventDefault() {}, type: 'touchend', changedTouches: [{ clientX: gPt.x, clientY: gPt.y }] });
   assert.equal(ally.order?.type, orderBefore, 'hold-armed release without drag must not issue unintended ground Move');
+
+  // Round 3: peelWoundedRetreat with selectionOnly=true must NEVER hijack offscreen wounded units
+  const offscreenWounded = world.addUnit('player', 'cheetah', 20, 20);
+  offscreenWounded.hp = Math.floor(offscreenWounded.maxHp * 0.3);
+  ally.hp = ally.maxHp;
+  game.selection.clear();
+  game.selection.add(ally.id);
+  const peeledCount = input.peelWoundedRetreat(0.6, { selectionOnly: true });
+  assert.equal(peeledCount, 0, 'selectionOnly=true must ignore offscreen wounded units');
+  assert.equal(offscreenWounded.order?.type, 'idle', 'offscreen unit must not be ordered when selectionOnly=true');
+  assert.equal(game.selection.has(ally.id), true, 'active selection must remain intact');
+
+  // Round 3: deploySelected hands off selection from MCV -> newly unpacked Yard even when cmdDeploy returns undefined
+  const mcv = world.addUnit('player', 'mcv', 44, 44);
+  game.selection.clear();
+  game.selection.add(mcv.id);
+  input.deploySelected([mcv.id]);
+  const unpackedYard = [...game.selection].map(id => world.entities.get(id)).find(e => e && e.kind === 'building' && e.type === 'yard');
+  assert.ok(unpackedYard, 'deploySelected must automatically migrate selection from MCV to unpacked Construction Yard');
+
   input.destroy();
 });
 

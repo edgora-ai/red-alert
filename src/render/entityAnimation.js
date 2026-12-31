@@ -427,12 +427,13 @@ export function syncEntitySelectionAndStack(ren, w, e, rec, ud, dt, groundY, now
       rec.ring = ring;
       ren.scene.add(ring);
     }
+    const isMobRead = !!(ren._mobileOptimized || (ren.vh > 0 && ren.vh < 460));
     const pulse = 1 + Math.sin(now / 180 + e.id) * 0.04;
     const rx = rec.group.position.x, rz = rec.group.position.z;
-    rec.ring.scale.setScalar(rec.r * pulse);
+    rec.ring.scale.setScalar(rec.r * pulse * (isMobRead ? 1.18 : 1));
     rec.ring.position.set(rx, groundY + 0.06, rz);
     if (ren.reticleTex) rec.ring.rotation.z = ren.animTime * 0.45 + e.id;
-    rec.ring.material.opacity = 0.82 + Math.sin(now / 180 + e.id) * 0.16;
+    rec.ring.material.opacity = (isMobRead ? 0.90 : 0.82) + Math.sin(now / 180 + e.id) * (isMobRead ? 0.10 : 0.16);
     rec.ring.visible = true;
   } else if (rec.ring) {
     rec.ring.visible = false;

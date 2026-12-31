@@ -190,8 +190,11 @@ export function syncEntityHud(renderer, rec, e, w, sel, dt, groundY, ud) {
       rec.health = hp;
       const elapsed = renderer.animTime - (rec.hitTime ?? -1);
       rec.shownChip = elapsed < 0.52 ? hp + Math.max(0, (rec.chip ?? hp) - hp) * Math.min(1, (0.52 - elapsed) / 0.38) : hp;
-      const barW = e.kind === 'building' ? Math.min(2.4, Math.max(1.25, (e.w || 2) * 0.62)) : (heavyBar ? 1.24 : 0.96);
-      const barH = e.kind === 'building' ? 0.17 : 0.135;
+      const mobRead = (renderer._mobileOptimized || (renderer.vh > 0 && renderer.vh < 460))
+        ? Math.min(1.85, Math.max(1.22, ((renderer.viewCam?.dist ?? renderer.cam?.dist ?? 28) * 0.044)))
+        : 1;
+      const barW = (e.kind === 'building' ? Math.min(2.4, Math.max(1.25, (e.w || 2) * 0.62)) : (heavyBar ? 1.24 : 0.96)) * (mobRead > 1 ? Math.min(1.32, 1 + (mobRead - 1) * 0.45) : 1);
+      const barH = (e.kind === 'building' ? 0.17 : 0.135) * (mobRead > 1 ? Math.min(1.9, mobRead * 1.12) : 1);
       if (rec.bar && !rec.bar.isInstancedBar) {
         rec.group.remove(rec.bar);
         rec.bar.material?.dispose?.();

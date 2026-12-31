@@ -199,13 +199,20 @@ export function syncHelpers(ren) {
     ren.hoverRangeRing.visible = false;
   }
 
-  // PR #45 多建筑并行 3D 战术集结旗杆信标（支持同时选中兵营+车厂等全部产线，抛物线贴地弧线 + 飘扬战术三角旗 + 落点发光环）
+  // PR #45 多建筑并行 3D 战术集结旗杆信标（支持同时选中兵营+车厂等全部产线；移动端展开步兵/载具抽屉时同步预览集结点）
   const rallyProds = [];
   if (game.selection?.size) {
     for (const id of game.selection) {
       const e = w.entities.get(id);
       if (e?.kind === 'building' && !e.dead && e.side === w.localSide && e.rally) rallyProds.push(e);
       if (rallyProds.length >= 8) break;
+    }
+  }
+  const mobDrawerOpen = typeof document !== 'undefined' && document.body?.classList?.contains('mobile-drawer-open');
+  if (!rallyProds.length && mobDrawerOpen && !w.observing) {
+    for (const b of w.buildingsOf(w.localSide)) {
+      if (!b.dead && b.rally && (b.type === 'barracks' || b.type === 'factory')) rallyProds.push(b);
+      if (rallyProds.length >= 4) break;
     }
   }
   ren.rallyPool ??= [];
@@ -278,6 +285,8 @@ export function syncHelpers(ren) {
     slot.ringMat.color.setHex(rCol);
     slot.line.visible = slot.beacon.visible = true;
     slot.beacon.position.set(rx, groundAtH(rx, ry), ry);
+    const mobBeaconMul = (ren._mobileOptimized || (ren.vh > 0 && ren.vh < 460)) ? 1.4 : 1;
+    slot.beacon.scale.setScalar(mobBeaconMul);
     slot.flag.rotation.y = ren.animTime * 0.45 + Math.sin(ren.animTime * 4.8 + i * 1.4) * 0.28;
     const rPulse = 0.92 + 0.16 * (0.5 + 0.5 * Math.sin(ren.animTime * 5.2 + i));
     slot.ring.scale.setScalar(rPulse);

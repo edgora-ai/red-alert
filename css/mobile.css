@@ -103,17 +103,24 @@
   z-index: 36;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 10px 5px 12px;
+  gap: 6px;
+  padding: 5px 8px 5px 11px;
+  max-width: calc(100% - 216px);
   border-radius: 99px;
-  background: rgba(8, 22, 36, 0.88);
+  background: rgba(8, 22, 36, 0.90);
   border: 1px solid rgba(102, 242, 255, 0.58);
   color: #eef9ff;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
   pointer-events: auto;
+}
+
+#mobileModeText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 #mobileModeBanner[hidden] { display: none !important; }
@@ -195,17 +202,66 @@
 
 #mobileAlertJumpBtn[hidden] { display: none !important; }
 
-/* Always-accessible Floating Commander Powers / Surge / Doctrine Dock */
+/* 1-Tap Camera Yaw Reset & Zoom Cycle hugging left bezel of top-right radar (100% clear of #survivalHUD on 640px!) */
+#mobileCamResetBtn,
+#mobileZoomBtn {
+  position: absolute;
+  top: 74px;
+  right: calc(max(6px, var(--sar)) + 88px);
+  z-index: 25;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid rgba(116, 202, 238, 0.52);
+  background: rgba(9, 22, 36, 0.92);
+  color: #e6f6ff;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.48);
+  pointer-events: auto;
+}
+
+#mobileCamResetBtn { top: 44px; border-color: #ffd059; }
+#mobileCamResetBtn[hidden], #mobileZoomBtn[hidden], #mobileEngBtn[hidden] { display: none !important; }
+
+#mobileEngBtn {
+  position: absolute;
+  left: calc(max(6px, var(--sal)) + 60px);
+  bottom: calc(max(8px, var(--sab)) + 4px);
+  z-index: 27;
+  padding: 5px 9px;
+  border-radius: 99px;
+  border: 1px solid rgba(94, 242, 168, 0.58);
+  background: rgba(12, 46, 36, 0.88);
+  color: #d9fff0;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
+  pointer-events: auto;
+}
+
+/* Always-accessible Floating Commander Powers / Surge / Doctrine Dock (lifts cleanly above #mobileUnitFilters when mixed squad selected!) */
 #mobilePowerDock {
   position: absolute;
-  right: max(8px, var(--sar));
-  bottom: calc(max(8px, var(--sab)) + 106px);
+  right: calc(max(8px, var(--sar)) + 90px);
+  bottom: calc(max(8px, var(--sab)) + 52px);
   z-index: 31;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 5px;
+  max-width: min(260px, calc(100% - 170px));
   pointer-events: auto;
+}
+
+body.is-mobile:has(#mobileUnitFilters:not([hidden])) #mobilePowerDock,
+body.is-android:has(#mobileUnitFilters:not([hidden])) #mobilePowerDock {
+  bottom: calc(max(8px, var(--sab)) + 84px);
 }
 
 #mobilePowerDock[hidden] { display: none !important; }
@@ -499,14 +555,16 @@
 /* ==================== Unit-Type Quick Filter Chips ==================== */
 #mobileUnitFilters {
   position: absolute;
-  left: 50%;
+  left: calc(max(6px, var(--sal)) + 60px);
+  right: calc(max(8px, var(--sar)) + 90px);
   bottom: calc(max(6px, var(--sab)) + 48px);
-  transform: translateX(-50%);
+  width: fit-content;
+  max-width: calc(100% - 154px);
+  margin: 0 auto;
   z-index: 29;
   display: flex;
   align-items: center;
   gap: 5px;
-  max-width: calc(100% - 170px);
   overflow-x: auto;
   scrollbar-width: none;
   pointer-events: auto;
@@ -534,23 +592,25 @@
   color: #fff;
 }
 
-/* ==================== Contextual Bottom Command Pill Bar ==================== */
+/* ==================== Contextual Bottom Command Pill Bar (exact safe lane between Left Rail & Build FAB!) ==================== */
 #mobileCmdBar {
   position: absolute;
-  left: 50%;
+  left: calc(max(6px, var(--sal)) + 60px);
+  right: calc(max(8px, var(--sar)) + 90px);
   bottom: max(6px, var(--sab));
-  transform: translateX(-50%);
+  width: fit-content;
+  max-width: calc(100% - 154px);
+  margin: 0 auto;
   z-index: 30;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 6px;
-  max-width: calc(100% - 160px);
+  gap: 4px;
+  padding: 4px 5px;
   overflow-x: auto;
   scrollbar-width: none;
   border-radius: 13px;
-  background: rgba(8, 18, 28, 0.78);
-  border: 1px solid rgba(102, 212, 255, 0.32);
+  background: rgba(8, 18, 28, 0.82);
+  border: 1px solid rgba(102, 212, 255, 0.34);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
@@ -558,6 +618,15 @@
 }
 
 #mobileCmdBar[hidden] { display: none !important; }
+
+.mcmd-btn.clear {
+  position: sticky;
+  right: 0;
+  min-width: 38px;
+  border-color: rgba(160, 190, 212, 0.45);
+  background: rgba(18, 30, 44, 0.96);
+  box-shadow: -6px 0 10px rgba(8, 18, 28, 0.9);
+}
 
 .mcmd-btn {
   flex: none;
@@ -661,6 +730,10 @@
   background: rgba(16, 56, 82, 0.95);
 }
 
+.mfab-main.need-build {
+  animation: mtPulse 1.4s ease-in-out infinite;
+}
+
 .mfab-prog-svg {
   position: absolute;
   inset: -3px;
@@ -727,22 +800,30 @@ body.is-android #game {
   touch-action: none;
 }
 
-/* Slim 30px translucent topbar: ONLY credits, power, ticker, pause & gear */
+/* Slim 30px translucent topbar: Credits, Power, Ticker, 1-tap Slow-Mo/Auto-Macro, Pause & Gear */
 body.is-mobile #topbar,
 body.is-android #topbar {
   padding-left: max(8px, var(--sal));
   padding-right: max(8px, var(--sar));
   padding-top: var(--sat);
   height: calc(30px + var(--sat));
-  gap: 8px;
-  background: rgba(8, 16, 26, 0.84);
+  gap: 6px;
+  background: rgba(8, 16, 26, 0.86);
+}
+
+body.is-mobile #autoMacroBtn,
+body.is-android #autoMacroBtn,
+body.is-mobile #slowMoBtn,
+body.is-android #slowMoBtn {
+  padding: 2px 6px !important;
+  font-size: 10.5px !important;
+  min-width: 30px;
+  height: 24px;
 }
 
 body.is-mobile #scoreBtn,
 body.is-mobile #techTreeBtn,
 body.is-mobile #homeBtn,
-body.is-mobile #autoMacroBtn,
-body.is-mobile #slowMoBtn,
 body.is-mobile #fsBtn,
 body.is-mobile #diffBadge,
 body.is-mobile #killsBadge,
@@ -753,8 +834,6 @@ body.is-mobile #powerBar,
 body.is-android #scoreBtn,
 body.is-android #techTreeBtn,
 body.is-android #homeBtn,
-body.is-android #autoMacroBtn,
-body.is-android #slowMoBtn,
 body.is-android #fsBtn,
 body.is-android #diffBadge,
 body.is-android #killsBadge,
@@ -824,6 +903,47 @@ body.is-android #alertBanner {
   z-index: 37 !important;
 }
 
+body.is-mobile.survival-mode #alertBanner,
+body.is-android.survival-mode #alertBanner {
+  top: 52px !important;
+}
+
+body.is-mobile.mobile-banner-active #alertBanner,
+body.is-android.mobile-banner-active #alertBanner,
+body.is-mobile.mobile-banner-active #slowMoBanner,
+body.is-android.mobile-banner-active #slowMoBanner {
+  top: 44px !important;
+}
+
+body.is-mobile #dramaBanner,
+body.is-android #dramaBanner {
+  top: 8px !important;
+  z-index: 34 !important;
+  max-width: min(330px, calc(100% - 190px)) !important;
+  background: rgba(8, 20, 34, 0.94) !important;
+}
+
+body.is-mobile.survival-mode #dramaBanner,
+body.is-android.survival-mode #dramaBanner {
+  top: 58px !important;
+}
+
+body.is-mobile:has(#alertBanner[style*="block"]) #dramaBanner,
+body.is-android:has(#alertBanner[style*="block"]) #dramaBanner {
+  display: none !important;
+}
+
+body.is-mobile:has(#tacticalPicker:not([hidden])) #mobileCmdBar,
+body.is-android:has(#tacticalPicker:not([hidden])) #mobileCmdBar,
+body.is-mobile:has(#tacticalPicker:not([hidden])) #mobileUnitFilters,
+body.is-android:has(#tacticalPicker:not([hidden])) #mobileUnitFilters {
+  display: none !important;
+}
+
+body.is-native-android #arenaBtn {
+  display: none !important;
+}
+
 /* Hide all desktop hotkey <kbd> badges on phones */
 body.is-mobile kbd,
 body.is-android kbd {
@@ -837,10 +957,10 @@ body.is-android #sidebar {
   top: calc(30px + var(--sat)) !important;
   right: 0 !important;
   bottom: 0 !important;
-  width: min(244px, 72vw) !important;
+  width: min(262px, 76vw) !important;
   z-index: 44 !important;
-  padding: 6px max(8px, var(--sar)) max(8px, var(--sab)) 8px !important;
-  background: rgba(9, 20, 32, 0.94) !important;
+  padding: 5px max(7px, var(--sar)) max(6px, var(--sab)) 7px !important;
+  background: rgba(9, 20, 32, 0.95) !important;
   border-left: 1px solid rgba(102, 212, 255, 0.36) !important;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -849,8 +969,22 @@ body.is-android #sidebar {
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
   display: flex !important;
   flex-direction: column !important;
-  gap: 6px !important;
+  gap: 4px !important;
   overflow-y: auto;
+}
+
+/* Reclaim +83px inside mobile Build Drawer (Powers/Doctrine live in #mobilePowerDock; Super lives on #mobileFabSuper!) */
+body.is-mobile #sidebar #doctrineWrap,
+body.is-android #sidebar #doctrineWrap,
+body.is-mobile #sidebar #superWrap,
+body.is-android #sidebar #superWrap {
+  display: none !important;
+}
+
+body.is-mobile #tabs .tab,
+body.is-android #tabs .tab {
+  padding: 4px 2px !important;
+  font-size: 11px !important;
 }
 
 body.is-mobile.mobile-drawer-open #sidebar,
@@ -935,25 +1069,67 @@ body.is-android #buildgrid {
   grid-auto-flow: row !important;
   grid-template-rows: auto !important;
   grid-auto-columns: auto !important;
-  gap: 6px !important;
+  gap: 5px !important;
   overflow-x: hidden !important;
   overflow-y: auto !important;
   flex: 1 1 auto;
 }
 
-body.is-mobile .bbtn img,
-body.is-android .bbtn img {
+body.is-mobile #buildgrid .bbtn,
+body.is-android #buildgrid .bbtn {
+  padding: 3px 4px 4px !important;
+  min-height: 56px;
+}
+
+body.is-mobile #buildgrid .bbtn img,
+body.is-android #buildgrid .bbtn img {
+  width: 44px !important;
+  height: 29px !important;
+  margin-bottom: 1px !important;
   pointer-events: none;
   -webkit-user-drag: none;
 }
 
-/* Keep compact cross-tab #prodStrip visible inside open Build Drawer on mobile */
+body.is-mobile #buildgrid .bbtn .bname,
+body.is-android #buildgrid .bbtn .bname {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10.5px !important;
+}
+
+body.is-mobile #buildgrid .bbtn .bcost,
+body.is-android #buildgrid .bbtn .bcost {
+  font-size: 10px !important;
+}
+
+body.is-mobile #buildgrid .bbtn .bpow,
+body.is-android #buildgrid .bbtn .bpow {
+  display: block !important;
+  font-size: 8.5px !important;
+}
+
+body.is-mobile #buildgrid .bbtn .block,
+body.is-android #buildgrid .bbtn .block {
+  min-height: 0 !important;
+  font-size: 9px !important;
+}
+
+/* Keep compact cross-tab #prodStrip readable & horizontally scrollable inside open Build Drawer */
 body.is-mobile.mobile-drawer-open #prodStrip:not([hidden]),
 body.is-android.mobile-drawer-open #prodStrip:not([hidden]) {
   display: flex !important;
   overflow-x: auto;
   scrollbar-width: none;
+  gap: 4px;
   flex: none;
+}
+
+body.is-mobile.mobile-drawer-open #prodStrip .ps-pill,
+body.is-android.mobile-drawer-open #prodStrip .ps-pill {
+  flex: 0 0 auto !important;
+  min-width: 96px;
+  padding: 3px 6px !important;
 }
 
 body.is-mobile #selinfo,
@@ -1063,6 +1239,12 @@ body.is-android #onboardCard small {
   display: none !important;
 }
 
+body.is-mobile.mobile-onboard-bottom #onboardCard,
+body.is-android.mobile-onboard-bottom #onboardCard {
+  top: auto !important;
+  bottom: 56px !important;
+}
+
 body.is-mobile.mobile-top-busy #onboardCard,
 body.is-android.mobile-top-busy #onboardCard {
   display: none !important;
@@ -1100,7 +1282,20 @@ body.is-mobile #evaComms p,
 body.is-android #evaComms p { font-size: 10px !important; line-height: 1.3 !important; }
 
 body.is-mobile #aceSquadBar,
-body.is-android #aceSquadBar,
+body.is-android #aceSquadBar {
+  left: calc(max(6px, var(--sal)) + 60px) !important;
+  width: 156px !important;
+  max-width: 156px !important;
+}
+
+body.is-mobile #aceSquadBar .ace-ult,
+body.is-android #aceSquadBar .ace-ult,
+body.is-mobile #aceSquadBar .ace-retreat,
+body.is-android #aceSquadBar .ace-retreat {
+  min-width: 34px !important;
+  min-height: 34px !important;
+}
+
 body.is-mobile #campaignObj,
 body.is-android #campaignObj,
 body.is-mobile #campaignBonus,
@@ -1111,6 +1306,17 @@ body.is-mobile #battleTicker,
 body.is-android #battleTicker {
   left: calc(max(6px, var(--sal)) + 60px) !important;
   max-width: min(260px, calc(100% - 190px)) !important;
+}
+
+@media (orientation: portrait) {
+  body.is-mobile #evaComms,
+  body.is-android #evaComms,
+  body.is-mobile #campaignObj,
+  body.is-android #campaignObj,
+  body.is-mobile #swTimers,
+  body.is-android #swTimers {
+    max-width: calc(100% - 120px) !important;
+  }
 }
 
 body.is-mobile #battleTicker,
@@ -1134,7 +1340,7 @@ body.is-android .briefing {
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  padding-bottom: 4px;
+  padding-bottom: 10px;
 }
 
 body.is-mobile #startBtn,
@@ -1143,7 +1349,7 @@ body.is-android #startBtn {
   bottom: 0;
   z-index: 6;
   margin-top: 8px;
-  box-shadow: 0 -6px 18px rgba(7, 17, 28, 0.92), 0 6px 20px rgba(255, 108, 48, 0.35);
+  box-shadow: 0 -10px 18px rgba(7, 17, 28, 0.96), 0 6px 20px rgba(255, 108, 48, 0.35);
 }
 
 body.is-mobile .lobby-tools,
@@ -1218,6 +1424,24 @@ body.is-android .lobby-tools button {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  body.is-mobile .modes-hero .mode-btn,
+  body.is-android .modes-hero .mode-btn {
+    padding: 4px 3px !important;
+  }
+  body.is-mobile .modes-hero .mode-btn strong,
+  body.is-android .modes-hero .mode-btn strong,
+  body.is-mobile .modes-hero .mode-btn b,
+  body.is-android .modes-hero .mode-btn b {
+    font-size: 11px !important;
+    white-space: nowrap;
+  }
+  body.is-mobile .mcmd-btn,
+  body.is-android .mcmd-btn {
+    height: 34px;
+    padding: 0 6px;
+    font-size: 10.5px;
+    gap: 3px;
   }
   body.is-mobile #rpBadge,
   body.is-android #rpBadge {
