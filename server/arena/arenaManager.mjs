@@ -447,11 +447,15 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
   }
 
   function createMatchRoom(opts = {}) {
+    const staleBefore = Date.now() - 20 * 60 * 1000;
+    for (const r of [...matches.values()]) {
+      if (r.status === ROOM_STATUS.WAITING && (r.createdAt || 0) < staleBefore) {
+        stopLoop(r); r.status = ROOM_STATUS.DELETED; flushDirectorWaiters(r, 'ROOM_CLOSED'); matches.delete(r.id);
+      }
+    }
     const activeCount = [...matches.values()].filter(r => r.status === ROOM_STATUS.WAITING || r.status === ROOM_STATUS.RUNNING).length;
     if (activeCount >= activeMatchCap) {
-      const err = new Error(`Active match limit reached (${activeMatchCap})`);
-      err.statusCode = 429;
-      throw err;
+      throw Object.assign(new Error(`Active match limit reached (${activeMatchCap})`), { statusCode: 429 });
     }
     const preset = ['human_vs_agent', 'agent_vs_agent', 'agent_vs_ai', 'coop_2v2', 'ffa_4p', 'human_ffa_4p'].includes(opts.preset)
       ? opts.preset
@@ -630,7 +634,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
 
   function joinSeat(matchId, { side = null, agentName = null, name = null, controller = 'agent', token = null } = {}) {
     const room = getMatchRoom(matchId);
-    if (!room || room.status === ROOM_STATUS.DELETED) throw new Error(`Match "${matchId}" not found`);
+    if (!room || room.status === ROOM_STATUS.DELETED) throw Object.assign(new Error(`Match "${matchId}" not found`), { statusCode: 404 });
     if (room.status === ROOM_STATUS.ENDED || room.match.world.winner) throw new Error(`Match "${room.id}" already ended`);
     let seat = null;
     if (side) {
@@ -653,6 +657,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     const keepExisting = seat.agentName && !/^(?:Agent \(|Waiting for Agent|Blue Agent|Red Agent|Ally Agent)/i.test(seat.agentName) && seat.agentName !== 'External Agent' ? seat.agentName : '';
     seat.agentName = (providedName || keepExisting || 'External Agent').slice(0, 32);
     seat.token = makeToken();
+    seat.lastActWallMs = Date.now();
     recordThought(room, seat.side, `${seat.agentName} connected to seat [${seat.side}]`, '', '', `${seat.agentName} 已接入 [${seat.side}] 席位`);
     emitBundle(room, true);
     onMatchUpdate?.(room);
@@ -704,9 +709,11 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
 
   function observe(matchId, { side = null, fullVision = false } = {}) {
     const room = getMatchRoom(matchId);
-    if (!room) throw new Error(`Match "${matchId}" not found`);
+    if (!room) throw Object.assign(new Error(`Match "${matchId}" not found`), { statusCode: 404 });
     const w = room.match.world;
     const targetSide = side && w.sides[side] ? side : room.seatMeta[0].side;
+    const obsSeat = room.seatBySide.get(targetSide);
+    if (obsSeat && obsSeat.controller === 'agent' && !obsSeat.demoBot && !obsSeat.lastActWallMs) obsSeat.lastActWallMs = Date.now();
     const obs = observeWorldForSide(w, targetSide, { fullVision: !!fullVision });
     return {
       matchId: room.id,
@@ -721,12 +728,12 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
 
   function submitActions(matchId, { side, token = null, actions = [], thought = '', thoughtZh = '', advanceTicks: reqAdvance = 0, deferBroadcast = false } = {}) {
     const room = getMatchRoom(matchId);
-    if (!room) throw new Error(`Match "${matchId}" not found`);
+    if (!room) throw Object.assign(new Error(`Match "${matchId}" not found`), { statusCode: 404 });
     const seat = room.seatBySide.get(side);
-    if (!seat) throw new Error(`Unknown side "${side}"`);
+    if (!seat) throw Object.assign(new Error(`Unknown side "${side}"`), { statusCode: 404 });
     if (seat.role === 'ai') throw new Error(`Seat "${side}" is controlled by Built-in AI`);
     if (seat.joined && seat.token && !seat.demoBot && token !== seat.token) {
-      throw new Error('Invalid or missing seat token');
+      throw Object.assign(new Error('Invalid or missing seat token'), { statusCode: 401 });
     }
 
     const w = room.match.world;
@@ -808,11 +815,12 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
 
   function controlMatch(matchId, { action, speed, ticks = 30, side = null, agentName = null, swapFactions = false, rotateMap = false } = {}) {
     const room = getMatchRoom(matchId);
-    if (!room) throw new Error(`Match "${matchId}" not found`);
+    if (!room) throw Object.assign(new Error(`Match "${matchId}" not found`), { statusCode: 404 });
     const w = room.match.world;
 
     if (action === 'start') return startMatchRoom(matchId);
     if (action === 'pause') {
+      if (!room.paused) room.pausedAtMs = Date.now();
       room.paused = true;
       emitBundle(room, true);
       onMatchUpdate?.(room);
@@ -820,6 +828,11 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     }
     if (action === 'resume') {
       if (room.status === ROOM_STATUS.WAITING) startMatchRoom(matchId);
+      if (room.paused && room.pausedAtMs) {
+        const pausedDelta = Math.max(0, Date.now() - room.pausedAtMs);
+        for (const s of room.seatMeta) if (s.lastActWallMs) s.lastActWallMs += pausedDelta;
+      }
+      room.pausedAtMs = 0;
       room.paused = false;
       emitBundle(room, true);
       onMatchUpdate?.(room);

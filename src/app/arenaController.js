@@ -68,6 +68,8 @@ export function createArenaController(app) {
   let serverHashAtTick = new Map();
   let tickAccum = 0;
   let syncOk = true;
+  let wsConnected = false;
+  let serverChannelEnabled = false;
   let serverPaused = false;
   let serverSpeed = 1;
   let effectiveSpeed = 1;
@@ -231,6 +233,11 @@ export function createArenaController(app) {
 
   function startAutoNextCountdown() {
     if (!autoNext || seatSide || rematchBusy || autoNextTimer) return;
+    // In 24/7 Live Channel mode when server Showrunner is active, let Showrunner launch the curated next episode cleanly!
+    if (liveMode && serverChannelEnabled) {
+      audienceOverlay.setAutoNext?.(14);
+      return;
+    }
     autoNextRemainSec = 15;
     audienceOverlay.setAutoNext?.(autoNextRemainSec);
     syncDebriefBar(true);
@@ -747,7 +754,10 @@ export function createArenaController(app) {
       side: seatSide,
       claimHuman: !!seatSide,
       name,
-      onSync: handleSync,
+      onSync: payload => {
+        wsConnected = true;
+        handleSync(payload);
+      },
       onBundle: handleBundle,
       onAnchorVoice: msg => {
         if (!active || seatSide || !msg?.entry) return;
@@ -761,7 +771,8 @@ export function createArenaController(app) {
         renderHudHeader();
       },
       onClose: () => {
-        if (active && app.world && !app.world.winner) {
+        wsConnected = false;
+        if (active && (!app.world || !app.world.winner)) {
           syncOk = false;
           renderHudHeader();
         }
@@ -889,11 +900,14 @@ export function createArenaController(app) {
         if (!liveMode || myEpoch !== liveEpoch) return;
         if (res.ok) {
           const data = await res.json();
+          if (typeof data?.channelEnabled === 'boolean') serverChannelEnabled = data.channelEnabled;
+          const remoteStatus = data?.match?.status ?? data?.status ?? null;
           const currentEnded = serverStatus === 'ended' || !!app.world?.winner;
           const needSwitch = !active
             || !syncOk
-            || (data?.matchId && data.matchId !== matchId && (currentEnded || data.status === 'running' || data.status === 'waiting'));
-          if (data?.matchId && needSwitch && (!active || data.matchId !== matchId || !syncOk)) {
+            || !wsConnected
+            || (data?.matchId && data.matchId !== matchId && (currentEnded || remoteStatus === 'running' || remoteStatus === 'waiting'));
+          if (data?.matchId && needSwitch && (!active || data.matchId !== matchId || !syncOk || !wsConnected)) {
             app.sound?.unlock?.();
             const ov = typeof document !== 'undefined' ? document.getElementById('overlay') : null;
             if (ov) ov.classList.add('hidden');

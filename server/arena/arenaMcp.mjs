@@ -211,9 +211,10 @@ export async function callMcpTool(manager, name, args = {}) {
         if (room.status === ROOM_STATUS.WAITING) manager.startMatchRoom(args.matchId);
         const ms = Math.max(100, Math.min(10000, Math.round((Number(args.seconds) || 2) * 1000)));
         const deadline = Date.now() + ms;
-        while (Date.now() < deadline && !room.match.world.winner && room.status !== ROOM_STATUS.ENDED) {
+        while (Date.now() < deadline && !room.match.world.winner && room.status !== ROOM_STATUS.ENDED && room.status !== ROOM_STATUS.DELETED) {
           await new Promise(resolve => setTimeout(resolve, Math.min(120, Math.max(10, deadline - Date.now()))));
         }
+        if (room.status === ROOM_STATUS.DELETED) throw new Error(`Match "${args.matchId}" deleted`);
       }
       return manager.observe(args.matchId, { side: args.side });
     }
@@ -231,18 +232,20 @@ export async function callMcpTool(manager, name, args = {}) {
 }
 
 export async function handleMcpJsonRpc(manager, rpc) {
-  if (!rpc || typeof rpc !== 'object' || rpc.jsonrpc !== '2.0') {
+  if (!rpc || typeof rpc !== 'object' || rpc.jsonrpc !== '2.0' || typeof rpc.method !== 'string' || !rpc.method) {
     return {
       jsonrpc: '2.0',
       id: rpc?.id ?? null,
       error: { code: -32600, message: 'Invalid JSON-RPC 2.0 request' },
     };
   }
+  const hasId = Object.hasOwn(rpc, 'id');
   const { id, method, params } = rpc;
-  // Notifications have no id and expect no response body
-  if (method === 'notifications/initialized' || (method?.startsWith('notifications/') && id === undefined)) {
+  // JSON-RPC 2.0 notifications omit `id` and expect no response body
+  if (method === 'notifications/initialized' || (!hasId && method.startsWith('notifications/'))) {
     return null;
   }
+  if (!hasId) return null;
   try {
     if (method === 'initialize') {
       return {

@@ -19,8 +19,8 @@ const execFileAsync = promisify(execFile);
 const MAX_CLIPS = 72;
 const MAX_TEXT_LEN = 64;
 const MAX_CONCURRENT = 2;
-const SYNTH_TIMEOUT_MS = 10500;
-const COSYVOICE_TIMEOUT_MS = 9000;
+const SYNTH_TIMEOUT_MS = 7500;
+const COSYVOICE_TIMEOUT_MS = 4200;
 const DEFAULT_COSYVOICE_URL = 'http://192.168.4.12:50000';
 const SAFE_TTS_AUDIO_MIME_RE = /^audio\/(wav|x-wav|wave|mpeg|mp3|ogg|webm|flac|aiff)$/i;
 
@@ -422,10 +422,8 @@ export function createArenaTtsService({
             }
           } catch {
             cosyFailures++;
-            if (cosyFailures >= 2) {
-              cosyReady = false;
-              cosyProbedAt = Date.now();
-            }
+            cosyReady = false;
+            cosyProbedAt = Date.now();
           }
         }
         // 2) Secondary: Edge Neural TTS — automatic failover whenever CosyVoice3 is unavailable or failed this line!

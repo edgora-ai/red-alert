@@ -17,7 +17,7 @@ import {
   composeSkillFallbackExchange,
 } from './anchorSkills.mjs';
 import { moderateAnchorOutput } from '../shared/anchorGuardrails.mjs';
-import { validateOutboundLlmUrl } from '../shared/httpSecurity.mjs';
+import { validateOutboundLlmUrl, validateOutboundLlmUrlWithDns } from '../shared/httpSecurity.mjs';
 import { triggerDirectorHighlight } from '../arena/arenaDirector.mjs';
 import { ROOM_STATUS } from '../shared/states.mjs';
 
@@ -103,7 +103,7 @@ function postJsonDirect(urlStr, { headers = {}, body = {}, timeoutMs = LLM_TIMEO
 }
 
 async function postJsonSmart(urlStr, opts) {
-  const check = validateOutboundLlmUrl(urlStr);
+  const check = await validateOutboundLlmUrlWithDns(urlStr);
   if (!check.ok) throw Object.assign(new Error(check.error), { statusCode: 400 });
   let host = '';
   try { host = new URL(urlStr).hostname; } catch { /* ignore */ }
@@ -114,6 +114,7 @@ async function postJsonSmart(urlStr, opts) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
     body: JSON.stringify(opts.body || {}),
+    redirect: 'error',
     signal: AbortSignal.timeout(opts.timeoutMs || LLM_TIMEOUT_MS),
   });
   const text = await res.text();
@@ -214,7 +215,7 @@ async function streamConfiguredLlm({ provider, baseUrl, apiKey, model, systemPro
   }
   const cleanBase = String(baseUrl || '').trim().replace(/\/+$/, '');
   if (!cleanBase || !model || (provider !== 'openai' && provider !== 'anthropic')) return null;
-  const check = validateOutboundLlmUrl(cleanBase);
+  const check = await validateOutboundLlmUrlWithDns(cleanBase);
   if (!check.ok) throw Object.assign(new Error(check.error), { statusCode: 400 });
 
   const isAnthropic = provider === 'anthropic';
@@ -230,11 +231,13 @@ async function streamConfiguredLlm({ provider, baseUrl, apiKey, model, systemPro
     ? { model, max_tokens: 340, temperature: 0.78, stream: true, system: systemPrompt, messages: [{ role: 'user', content: userPrompt }] }
     : { model, max_tokens: 340, temperature: 0.78, stream: true, messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }] };
 
+  const MAX_SSE_BYTES = 256 * 1024;
   const beats = [];
   let meta = {};
   let rawFull = '';
   let lineBuf = '';
   let sseBuf = '';
+  let totalSseBytes = 0;
 
   const flushCompleteLines = () => {
     let nl;
@@ -242,25 +245,35 @@ async function streamConfiguredLlm({ provider, baseUrl, apiKey, model, systemPro
       const line = lineBuf.slice(0, nl).trim();
       lineBuf = lineBuf.slice(nl + 1);
       const parsed = parseStreamAnchorLine(line);
-      if (parsed?.kind === 'beat' && beats.length < 2) {
+      if (parsed?.kind === 'meta') {
+        meta = { ...meta, ...parsed.meta };
+      } else if (parsed?.kind === 'beat' && beats.length < 2) {
         const idx = beats.length;
         beats.push(parsed.beat);
-        try { onBeat?.(parsed.beat, idx); } catch { /* ignore */ }
-      } else if (parsed?.kind === 'meta') {
-        meta = { ...meta, ...parsed.meta };
+        try { onBeat?.(parsed.beat, idx, meta); } catch { /* ignore */ }
       }
     }
   };
 
   const handleDeltaText = (delta) => {
     if (!delta) return;
+    if (rawFull.length + delta.length > MAX_SSE_BYTES) {
+      throw new Error('LLM stream text exceeded max size');
+    }
     rawFull += delta;
     lineBuf += delta;
     flushCompleteLines();
   };
 
   const parseSseText = (chunkStr) => {
+    totalSseBytes += Buffer.byteLength(chunkStr, 'utf8');
+    if (totalSseBytes > MAX_SSE_BYTES) {
+      throw new Error('LLM SSE stream exceeded max size');
+    }
     sseBuf += chunkStr;
+    if (sseBuf.length > 64 * 1024) {
+      throw new Error('LLM SSE line exceeded max buffer');
+    }
     let sep;
     while ((sep = sseBuf.indexOf('\n')) >= 0) {
       const row = sseBuf.slice(0, sep).trim();
@@ -276,7 +289,10 @@ async function streamConfiguredLlm({ provider, baseUrl, apiKey, model, systemPro
           const delta = j.choices?.[0]?.delta?.content;
           if (delta) handleDeltaText(delta);
         }
-      } catch { /* ignore partial SSE keepalives */ }
+      } catch (err) {
+        if (/exceeded max/i.test(err?.message || '')) throw err;
+        /* ignore partial SSE keepalives */
+      }
     }
   };
 
@@ -314,7 +330,9 @@ async function streamConfiguredLlm({ provider, baseUrl, apiKey, model, systemPro
             return;
           }
           res.setEncoding('utf8');
-          res.on('data', parseSseText);
+          res.on('data', chunk => {
+            try { parseSseText(chunk); } catch (err) { req.destroy(err); }
+          });
           res.on('error', done);
           res.on('end', () => done(null));
         },
@@ -331,15 +349,20 @@ async function streamConfiguredLlm({ provider, baseUrl, apiKey, model, systemPro
       method: 'POST',
       headers,
       body: JSON.stringify(body),
+      redirect: 'error',
       signal: AbortSignal.timeout(LLM_TIMEOUT_MS + 500),
     });
     if (!res.ok || !res.body) throw new Error(`LLM stream HTTP ${res.status}`);
     const reader = res.body.getReader();
     const dec = new TextDecoder();
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      parseSseText(dec.decode(value, { stream: true }));
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        parseSseText(dec.decode(value, { stream: true }));
+      }
+    } finally {
+      try { reader.cancel(); } catch { /* ignore */ }
     }
   }
 
@@ -496,24 +519,48 @@ export function createBuiltinAnchorAgent({
             ...cfg,
             ...prompt,
             llmStreamFn,
-            onBeat: (beat, idx) => {
+            onBeat: (beat, idx, streamMeta = null) => {
               if (room.status === ROOM_STATUS.DELETED || (!force && isExternalDeskActive(room))) return;
+              if (wasFiltered) return;
               const mod = moderateAnchorOutput([beat], { seed: matchMem.exchangeCount + idx });
+              if (mod.filtered) {
+                filteredOutputs++;
+                wasFiltered = true;
+                const safeLines = mod.lines.filter(Boolean);
+                if (!safeLines.length) return;
+                streamedBeats += safeLines.length;
+                streamedAlready = true;
+                earlyDispatchedLines.push(...safeLines);
+                manager.speakAnchor(room.id, {
+                  source: 'builtin_anchor',
+                  exchangeId: streamExchangeId,
+                  orderIndex: idx,
+                  priority: routed.priority || 2,
+                  tagZh: mod.tagZh,
+                  tagEn: mod.tagEn,
+                  lines: safeLines,
+                });
+                return;
+              }
               const safeBeat = mod.lines[0];
-              if (mod.filtered) { filteredOutputs++; wasFiltered = true; }
               if (!safeBeat) return;
               streamedBeats++;
               streamedAlready = true;
               earlyDispatchedLines.push(safeBeat);
+              const effFocus = (streamMeta?.focus && Number.isFinite(streamMeta.focus.x) && Number.isFinite(streamMeta.focus.y))
+                ? streamMeta.focus
+                : routed.focus;
+              const effPriority = Number.isFinite(Number(streamMeta?.priority)) ? Math.max(1, Math.min(5, Number(streamMeta.priority))) : (routed.priority || 2);
+              const effSlowMo = idx === 0 && !!(streamMeta?.slowMo ?? routed.slowMo);
               manager.speakAnchor(room.id, {
                 source: 'builtin_anchor',
                 exchangeId: streamExchangeId,
                 orderIndex: idx,
-                priority: routed.priority || 2,
-                slowMo: idx === 0 && !!routed.slowMo,
-                tagZh: mod.filtered ? mod.tagZh : `🎙 ${routed.skills[0]?.nameZh || '内置演播室'}`,
-                tagEn: mod.filtered ? mod.tagEn : `🎙 ${routed.skills[0]?.nameEn || 'ANCHOR STUDIO'}`,
-                ...(routed.focus ? { focus: routed.focus } : {}),
+                priority: effPriority,
+                slowMo: effSlowMo,
+                tagZh: streamMeta?.tagZh || `🎙 ${routed.skills[0]?.nameZh || '内置演播室'}`,
+                tagEn: streamMeta?.tagEn || `🎙 ${routed.skills[0]?.nameEn || 'ANCHOR STUDIO'}`,
+                ...(effFocus ? { focus: effFocus } : {}),
                 ...safeBeat,
               });
             },

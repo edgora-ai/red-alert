@@ -85,7 +85,14 @@ export function createAgentArenaServer({
     const now = Date.now();
     let b = ipRateBuckets.get(ip);
     if (!b || now >= b.resetAt) {
-      if (ipRateBuckets.size > 1000) ipRateBuckets.clear();
+      if (ipRateBuckets.size > 1000) {
+        for (const [k, v] of ipRateBuckets) {
+          if (now >= v.resetAt) ipRateBuckets.delete(k);
+        }
+        if (ipRateBuckets.size > 1000) {
+          ipRateBuckets.delete(ipRateBuckets.keys().next().value);
+        }
+      }
       b = { count: 0, resetAt: now + windowMs };
       ipRateBuckets.set(ip, b);
     }
@@ -258,11 +265,15 @@ export function createAgentArenaServer({
       }
       if (req.method === 'POST') {
         if (!isPlayWriteAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized MCP access (loopback or X-Bridge-Token required)' });
+        if (!checkRateLimit(req, 120, 10000, 'mcp')) return replyJson(req, res, 429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'MCP rate limit exceeded' } });
         try {
           const body = await readJsonBody(req);
           if (Array.isArray(body)) {
+            if (!body.length) {
+              return replyJson(req, res, 400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request: empty batch' } });
+            }
             const out = [];
-            for (const item of body) {
+            for (const item of body.slice(0, 32)) {
               const reply = await handleMcpJsonRpc(manager, item);
               if (reply !== null) out.push(reply);
             }
@@ -342,6 +353,7 @@ export function createAgentArenaServer({
 
         if (pathname === '/api/arena/anchor/config' && req.method === 'POST') {
           if (!isBridgeAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized anchor config token' });
+          if (!checkRateLimit(req, 20, 10000, 'anchor_config')) return replyJson(req, res, 429, { ok: false, error: 'Anchor config rate limit exceeded' });
           const body = await readJsonBody(req);
           return replyJson(req, res, 200, { ok: true, ...anchorAgent.configure(body) });
         }
@@ -424,9 +436,12 @@ export function createAgentArenaServer({
 
         if (pathname === '/api/arena/live/current' && req.method === 'GET') {
           const cur = resolveActiveLiveMatch(manager);
+          const chStatus = showrunner.status();
           return replyJson(req, res, 200, {
             ok: true,
             matchId: cur?.id || null,
+            status: cur?.status || null,
+            channelEnabled: !!chStatus.enabled,
             match: cur || null,
             bridge: liveBridge.stats(manager),
           });
@@ -506,17 +521,21 @@ export function createAgentArenaServer({
 
           if (sub === 'control' && req.method === 'POST') {
             if (!isPlayWriteAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized match control' });
+            if (!checkRateLimit(req, 60, 10000, 'match_control')) return replyJson(req, res, 429, { ok: false, error: 'Match control rate limit exceeded' });
             const body = await readJsonBody(req);
             return replyJson(req, res, 200, manager.controlMatch(matchId, body));
           }
 
           if (sub === 'observe' && req.method === 'GET') {
             const side = url.searchParams.get('side');
-            const fullVision = url.searchParams.get('fullVision') === '1' || url.searchParams.get('fullVision') === 'true';
-            return replyJson(req, res, 200, manager.observe(matchId, { side, fullVision }));
+            const reqFull = url.searchParams.get('fullVision') === '1' || url.searchParams.get('fullVision') === 'true';
+            const room = manager.getMatchRoom(matchId);
+            const allowFull = reqFull && (isPlayWriteAuthorized(req) || room?.status === ROOM_STATUS.ENDED);
+            return replyJson(req, res, 200, manager.observe(matchId, { side, fullVision: allowFull }));
           }
 
           if ((sub === 'act' || sub === 'actions') && req.method === 'POST') {
+            if (!checkRateLimit(req, 120, 10000, 'match_act')) return replyJson(req, res, 429, { ok: false, error: 'Action rate limit exceeded' });
             const body = await readJsonBody(req);
             const seatForAct = manager.getMatchRoom(matchId)?.seatBySide?.get(body.side);
             const hasSeatToken = !!(seatForAct?.token && body.token && body.token === seatForAct.token);
@@ -527,6 +546,7 @@ export function createAgentArenaServer({
           }
 
           if (sub === 'wait' && req.method === 'POST') {
+            if (!checkRateLimit(req, 60, 10000, 'match_wait')) return replyJson(req, res, 429, { ok: false, error: 'Wait rate limit exceeded' });
             const body = await readJsonBody(req);
             const room = manager.getMatchRoom(matchId);
             if (!room) return replyJson(req, res, 404, { error: `Match "${matchId}" not found` });
@@ -576,6 +596,10 @@ export function createAgentArenaServer({
             const sinceSeq = rawSince !== null && rawSince !== '' ? Number(rawSince) : null;
             const leadSec = Number(url.searchParams.get('leadSec') || 4.2);
             if (waitSec > 0) {
+              if (!isPlayWriteAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized anchor long-poll' });
+              if (!checkRateLimit(req, 30, 10000, 'anchor_wait')) return replyJson(req, res, 429, { ok: false, error: 'Anchor wait rate limit exceeded' });
+              const waitRoom = manager.getMatchRoom(matchId);
+              if ((waitRoom?.director?.waiters?.size || 0) >= 16) return replyJson(req, res, 429, { ok: false, error: 'Too many concurrent anchor waiters' });
               const ac = new AbortController();
               const onClose = () => { if (!res.writableEnded) ac.abort(); };
               res.once('close', onClose);
@@ -591,6 +615,10 @@ export function createAgentArenaServer({
           }
 
           if (sub === 'anchor-wait' && req.method === 'POST') {
+            if (!isPlayWriteAuthorized(req)) return replyJson(req, res, 401, { ok: false, error: 'Unauthorized anchor long-poll' });
+            if (!checkRateLimit(req, 30, 10000, 'anchor_wait')) return replyJson(req, res, 429, { ok: false, error: 'Anchor wait rate limit exceeded' });
+            const waitRoom = manager.getMatchRoom(matchId);
+            if ((waitRoom?.director?.waiters?.size || 0) >= 16) return replyJson(req, res, 429, { ok: false, error: 'Too many concurrent anchor waiters' });
             const body = await readJsonBody(req);
             const sinceSeq = body.sinceSeq !== undefined && body.sinceSeq !== null && body.sinceSeq !== '' ? Number(body.sinceSeq) : null;
             const ac = new AbortController();

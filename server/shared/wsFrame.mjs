@@ -31,12 +31,34 @@ export function writeWebSocketHandshake(socket, secWebSocketKey) {
 }
 
 // Minimal RFC 6455 JSON WebSocket wrapper (zero npm deps)
-export function attachWebSocket(socket, onMessage, onClose, { maxPayloadBytes = 4 * 1024 * 1024 } = {}) {
+export function attachWebSocket(
+  socket,
+  onMessage,
+  onClose,
+  { maxPayloadBytes = 1024 * 1024, maxWriteBufferBytes = 4 * 1024 * 1024 } = {},
+) {
   let buf = Buffer.alloc(0);
-  let closed = false;
+  let fragChunks = null;
+  let fragBytes = 0;
+  let closing = false;
+  let cleanedUp = false;
 
-  const sendFrame = (opcode, payloadBuf) => {
-    if (closed || socket.destroyed) return;
+  const cleanup = () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    closing = true;
+    buf = Buffer.alloc(0);
+    fragChunks = null;
+    fragBytes = 0;
+    onClose?.();
+  };
+
+  const sendFrame = (opcode, payloadBuf, { allowDuringClose = false } = {}) => {
+    if ((closing && !allowDuringClose) || cleanedUp || socket.destroyed) return;
+    if (!allowDuringClose && (socket.writableLength || 0) > maxWriteBufferBytes) {
+      api.close({ forceDestroy: true });
+      return;
+    }
     const len = payloadBuf.length;
     let header;
     if (len < 126) {
@@ -59,25 +81,40 @@ export function attachWebSocket(socket, onMessage, onClose, { maxPayloadBytes = 
     sendJson(obj) {
       sendFrame(0x1, Buffer.from(JSON.stringify(obj), 'utf8'));
     },
-    close() {
-      if (closed) return;
-      closed = true;
-      sendFrame(0x8, Buffer.alloc(0));
-      try { socket.end(); } catch { /* ignore */ }
+    close({ forceDestroy = false } = {}) {
+      if (closing) {
+        if (forceDestroy) {
+          try { socket.destroy(); } catch { /* ignore */ }
+          cleanup();
+        }
+        return;
+      }
+      closing = true;
+      buf = Buffer.alloc(0);
+      fragChunks = null;
+      fragBytes = 0;
+      if (!forceDestroy && !socket.destroyed) {
+        sendFrame(0x8, Buffer.alloc(0), { allowDuringClose: true });
+      }
+      try {
+        if (forceDestroy) socket.destroy();
+        else socket.end();
+      } catch { /* ignore */ }
+      cleanup();
     },
   };
 
-  const cleanup = () => {
-    if (closed) return;
-    closed = true;
-    onClose?.();
-  };
-
   socket.on('data', chunk => {
+    if (closing || cleanedUp) return;
+    if (buf.length + chunk.length > maxPayloadBytes + 14) {
+      api.close({ forceDestroy: true });
+      return;
+    }
     buf = Buffer.concat([buf, chunk]);
     while (buf.length >= 2) {
       const b0 = buf[0];
       const b1 = buf[1];
+      const fin = (b0 & 0x80) !== 0;
       const opcode = b0 & 0x0f;
       const masked = (b1 & 0x80) !== 0;
       let payloadLen = b1 & 0x7f;
@@ -91,7 +128,10 @@ export function attachWebSocket(socket, onMessage, onClose, { maxPayloadBytes = 
         payloadLen = Number(buf.readBigUInt64BE(2));
         offset = 10;
       }
-      if (payloadLen > maxPayloadBytes) { api.close(); return; }
+      if (!Number.isFinite(payloadLen) || payloadLen < 0 || payloadLen > maxPayloadBytes) {
+        api.close({ forceDestroy: true });
+        return;
+      }
       const maskLen = masked ? 4 : 0;
       if (buf.length < offset + maskLen + payloadLen) return;
 
@@ -104,18 +144,43 @@ export function attachWebSocket(socket, onMessage, onClose, { maxPayloadBytes = 
       }
 
       if (opcode === 0x8) {
-        cleanup();
-        try { socket.end(); } catch { /* ignore */ }
+        api.close({ forceDestroy: true });
         return;
       }
       if (opcode === 0x9) {
         sendFrame(0xA, payload);
         continue;
       }
-      if (opcode === 0x1) {
-        try {
-          onMessage?.(JSON.parse(payload.toString('utf8')));
-        } catch { /* ignore invalid json */ }
+      if (opcode === 0xA) continue;
+      if (opcode === 0x1 || opcode === 0x0) {
+        let fullPayload = null;
+        if (opcode === 0x1) {
+          if (fin) {
+            fragChunks = null;
+            fragBytes = 0;
+            fullPayload = payload;
+          } else {
+            fragChunks = [payload];
+            fragBytes = payload.length;
+          }
+        } else if (fragChunks) {
+          fragBytes += payload.length;
+          if (fragBytes > maxPayloadBytes) {
+            api.close({ forceDestroy: true });
+            return;
+          }
+          fragChunks.push(payload);
+          if (fin) {
+            fullPayload = Buffer.concat(fragChunks);
+            fragChunks = null;
+            fragBytes = 0;
+          }
+        }
+        if (fullPayload) {
+          try {
+            onMessage?.(JSON.parse(fullPayload.toString('utf8')));
+          } catch { /* ignore invalid json */ }
+        }
       }
     }
   });

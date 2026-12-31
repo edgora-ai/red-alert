@@ -176,10 +176,11 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
   if (!entries.length) return null;
 
   // Capture prior playback tail BEFORE making our own synchronous reservation (prevents +4.7s double-counting!)
+  const isStreamFollowUp = baseOrderIndex > 0 && entries.length === 1;
   const prevTailMs = priority >= 4 ? nowMs : Math.max(nowMs, aud.anchorBusyUntilMs || 0);
   const totalSpeakSec = entries.reduce((sum, e) => sum + (e.estSpeakSec || 2.5), 0) + (entries.length > 1 ? 0.25 : 0);
-  const synthLeadSec = (ttsService && payload.tts !== false) ? 2.4 : 0;
-  aud.anchorBusyUntilMs = prevTailMs + Math.round((totalSpeakSec + synthLeadSec + 0.5) * 1000);
+  const synthLeadSec = (!isStreamFollowUp && ttsService && payload.tts !== false) ? 2.0 : 0;
+  aud.anchorBusyUntilMs = prevTailMs + Math.round((totalSpeakSec + synthLeadSec + (isStreamFollowUp ? 0.14 : 0.45)) * 1000);
 
   // Crowd reacts with playful danmaku when 老孙/阿岚 drop a jinx/roast or laugh!
   if ((source === 'llm' || source === 'builtin_anchor') && room.director) {
@@ -233,15 +234,17 @@ export function emitAnchorLine(room, payload = {}, { ttsService = null, onAnchor
     });
 
     aud._voiceChain = (aud._voiceChain || Promise.resolve()).then(async () => {
-      let playbackTailMs = priority >= 4 ? Date.now() : prevTailMs;
+      let playbackTailMs = priority >= 4 ? Date.now() : (isStreamFollowUp ? Math.max(Date.now(), aud._lastVoiceTailMs || prevTailMs) : prevTailMs);
       for (let i = 0; i < tasks.length; i++) {
         const ready = await tasks[i];
         if (!ready || ready._dropped || room.status === ROOM_STATUS.DELETED) continue;
         const tReady = Date.now();
-        if (priority < 4 && (tReady - ready.createdAt) > 9500) continue;
+        if (priority < 4 && (tReady - ready.createdAt) > 12000) continue;
         const durSec = Math.max(1.2, ready.estSpeakSec || 2.6);
-        const clipMs = Math.round((durSec + (i === 0 && tasks.length > 1 ? 0.14 : 0.7)) * 1000);
+        const gapSec = (i === 0 && (tasks.length > 1 || isStreamFollowUp)) ? 0.14 : 0.65;
+        const clipMs = Math.round((durSec + gapSec) * 1000);
         playbackTailMs = Math.max(tReady, playbackTailMs) + clipMs;
+        aud._lastVoiceTailMs = playbackTailMs;
         aud.anchorBusyUntilMs = playbackTailMs;
         ready.expiresAtTick = w.tickCount + Math.round((durSec + 3.2) * TICK_RATE);
         aud.activeAnchorLine = ready;
@@ -265,6 +268,14 @@ function trackActiveViewer(aud, viewerId) {
   if (!aud.activeViewers.has(viewerId) && aud.activeViewers.size < MAX_ROOM_VIEWERS) {
     aud.activeViewers.add(viewerId);
   }
+}
+
+function setCappedViewerTs(map, key, ts) {
+  if (!map) return;
+  if (!map.has(key) && map.size >= MAX_ROOM_VIEWERS) {
+    map.delete(map.keys().next().value);
+  }
+  map.set(key, ts);
 }
 
 function pushAudienceFeed(aud, entry) {
@@ -573,7 +584,7 @@ export function handleAudienceEvent(room, payload = {}, ctx) {
     const reqSide = payload.side === 'neutral' ? 'neutral' : validSide(room, payload.side);
     const lastChatLoy = aud.viewerChatLoyaltyAt?.get(viewerId) || 0;
     const allowLoyalty = (now - lastChatLoy) >= VIEWER_CHAT_LOYALTY_CD_MS;
-    if (allowLoyalty) aud.viewerChatLoyaltyAt?.set(viewerId, now);
+    if (allowLoyalty) setCappedViewerTs(aud.viewerChatLoyaltyAt, viewerId, now);
     const res = viewerStore.recordPreference({
       viewerId, name, platform,
       text: safeText,
@@ -715,7 +726,7 @@ export function handleAudienceEvent(room, payload = {}, ctx) {
     if (!ok) {
       return { ok: false, type, error: 'Audience drop on cooldown or unit cap reached for this side' };
     }
-    aud.viewerDropAt?.set(viewerId, now);
+    setCappedViewerTs(aud.viewerDropAt, viewerId, now);
     const rec = viewerStore.recordUnitDrop({
       viewerId, name: p0.name, platform,
       side: resolved.side,
@@ -763,7 +774,7 @@ export function handleAudienceEvent(room, payload = {}, ctx) {
     if ((now - lastCheerAt) < VIEWER_CHEER_CD_MS) {
       return { ok: false, type, rateLimited: true, error: 'Cheer cooldown active (12s per viewer)' };
     }
-    aud.viewerCheerAt?.set(viewerId, now);
+    setCappedViewerTs(aud.viewerCheerAt, viewerId, now);
     const p0 = viewerStore.ensure({ viewerId, name, platform, now });
     const reqSide = validSide(room, payload.side);
     const prefSide = (p0.favoriteFaction === 'player' || p0.favoriteFaction === 'enemy') ? validSide(room, p0.favoriteFaction) : null;
