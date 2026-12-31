@@ -15,8 +15,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createArenaManager, handleMcpJsonRpc, MCP_TOOLS, MCP_PROTOCOL_VERSION } from './arena-core.mjs';
 import { createPersistentViewerStore } from './arena-viewers-store.mjs';
+import { createPersistentLeaderboardStore } from './arena-leaderboard-store.mjs';
 import { createArenaTtsService } from './arena-tts.mjs';
 import { createLivePlatformBridge, resolveActiveLiveMatch } from './live-bridge.mjs';
+import { createShowrunner } from './arena-showrunner.mjs';
+import { createBiliLiveConnector } from './bili-live-connector.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WS_MAGIC = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -211,15 +214,18 @@ export function createAgentArenaServer({
   rootDir = ROOT_DIR,
   silent = false,
   viewerStorePath = path.join(ROOT_DIR, 'data', 'arena-viewers.json'),
+  leaderboardStorePath = path.join(ROOT_DIR, 'data', 'arena-leaderboard.json'),
   ttsEnabled = true,
   ttsSynthFn = null,
   bridgeToken = process.env.ARENA_BRIDGE_TOKEN || null,
+  autoChannel = false,
 } = {}) {
   let boundPort = port;
   const wsClients = new Set(); // { ws, matchId, side, claimedHumanSide }
   const ipRateBuckets = new Map();
   const rootAbs = path.resolve(rootDir);
   const persistedViewers = createPersistentViewerStore(viewerStorePath);
+  const persistedLeaderboard = createPersistentLeaderboardStore(leaderboardStorePath);
   const ttsService = createArenaTtsService({ enabled: ttsEnabled, synthFn: ttsSynthFn });
   const liveBridge = createLivePlatformBridge();
 
@@ -247,9 +253,12 @@ export function createAgentArenaServer({
   const manager = createArenaManager({
     baseUrlProvider: () => `http://localhost:${boundPort}`,
     viewerStore: persistedViewers.store,
+    leaderboardStore: persistedLeaderboard.store,
     ttsService,
     onPersistViewers: () => persistedViewers.scheduleSave(),
     onFlushViewers: () => persistedViewers.flushNow(),
+    onPersistLeaderboard: () => persistedLeaderboard.scheduleSave(),
+    onFlushLeaderboard: () => persistedLeaderboard.flushNow(),
     onAnchorVoice(room, entry) {
       if (room.status === 'deleted') return;
       const msg = { type: 'anchor_voice', matchId: room.id, entry };
@@ -331,6 +340,17 @@ export function createAgentArenaServer({
       });
     });
   }
+
+  const showrunner = createShowrunner({
+    manager,
+    onLog: msg => { if (!silent) console.log(msg); },
+  });
+  const biliConnector = createBiliLiveConnector({
+    onEvents: events => liveBridge.ingest(manager, { events }),
+    onStatus: st => {
+      if (!silent && st.roomId) console.log(`[bili-live] room=${st.realRoomId || st.roomId} state=${st.state}`);
+    },
+  });
 
   const server = http.createServer(async (req, res) => {
     let url;
@@ -424,8 +444,43 @@ export function createAgentArenaServer({
             bridgeEndpoint: `http://localhost:${boundPort}/api/arena/bridge/ingest`,
             activeMatches: manager.listMatches().length,
             tts: ttsService.stats(),
-            bridge: liveBridge.stats(manager),
+            channel: showrunner.status(),
+            seasonStandings: persistedLeaderboard.store.getStandings(3),
+            bridge: { ...liveBridge.stats(manager), bilibili: biliConnector.status() },
           });
+        }
+
+        if (pathname === '/api/arena/leaderboard' && req.method === 'GET') {
+          const limit = Math.max(1, Math.min(50, Number(url.searchParams.get('limit')) || 16));
+          return sendJson(res, 200, { ok: true, ...manager.getLeaderboard({ limit }) });
+        }
+
+        if (pathname === '/api/arena/channel' && req.method === 'GET') {
+          return sendJson(res, 200, { ok: true, ...showrunner.status() });
+        }
+
+        if (pathname === '/api/arena/channel' && req.method === 'POST') {
+          if (!isBridgeAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'Unauthorized channel control token' });
+          const body = await readJsonBody(req);
+          return sendJson(res, 200, { ok: true, ...showrunner.configure(body) });
+        }
+
+        if (pathname === '/api/arena/bridge/bilibili' && req.method === 'GET') {
+          return sendJson(res, 200, { ok: true, ...biliConnector.status() });
+        }
+
+        if (pathname === '/api/arena/bridge/bilibili' && req.method === 'POST') {
+          if (!isBridgeAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'Unauthorized bridge token' });
+          const body = await readJsonBody(req);
+          if (body.action === 'disconnect' || body.disconnect) {
+            return sendJson(res, 200, { ok: true, ...biliConnector.disconnect() });
+          }
+          return sendJson(res, 200, { ok: true, ...biliConnector.connect({ roomId: body.roomId, cookie: body.cookie || '' }) });
+        }
+
+        if (pathname === '/api/arena/bridge/bilibili' && req.method === 'DELETE') {
+          if (!isBridgeAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'Unauthorized bridge token' });
+          return sendJson(res, 200, { ok: true, ...biliConnector.disconnect() });
         }
 
         if (pathname === '/api/arena/live/current' && req.method === 'GET') {
@@ -602,6 +657,10 @@ export function createAgentArenaServer({
             return sendJson(res, 200, manager.speakAnchor(matchId, body));
           }
 
+          if (sub === 'highlights' && req.method === 'GET') {
+            return sendJson(res, 200, { ok: true, ...manager.getHighlightReel(matchId) });
+          }
+
           if (sub === 'log' && req.method === 'GET') {
             const sync = manager.buildSyncPayload(matchId);
             if (!sync) return sendJson(res, 404, { error: `Match "${matchId}" not found` });
@@ -732,27 +791,34 @@ export function createAgentArenaServer({
   return {
     server,
     manager,
+    showrunner,
+    biliConnector,
     start() {
       return new Promise((resolve, reject) => {
         server.once('error', reject);
         server.listen(port, host, () => {
           const addr = server.address();
           boundPort = typeof addr === 'object' && addr ? addr.port : port;
+          if (autoChannel) showrunner.configure({ enabled: true });
           if (!silent) {
             const ips = getLanAddresses();
             console.log(`\n🤖 Red Alert Agent Arena Server listening on http://localhost:${boundPort}`);
             if (ips.length) console.log(`   LAN:      http://${ips[0]}:${boundPort}`);
             console.log(`   REST API: http://localhost:${boundPort}/api/arena/matches`);
             console.log(`   MCP HTTP: http://localhost:${boundPort}/mcp`);
-            console.log(`   WS Live:  ws://localhost:${boundPort}/ws/arena\n`);
+            console.log(`   WS Live:  ws://localhost:${boundPort}/ws/arena`);
+            console.log(`   OBS Live: http://localhost:${boundPort}/?live=1&broadcast=1&autonext=1${autoChannel ? ' (24/7 AUTO-CHANNEL ON)' : ''}\n`);
           }
           resolve({ port: boundPort, host });
         });
       });
     },
     close() {
-      manager.tts?.clear?.();
+      showrunner.stop();
+      biliConnector.disconnect();
+      ttsService.clear?.();
       manager.destroyAll();
+      persistedLeaderboard.flushNow();
       for (const c of wsClients) c.ws.close();
       wsClients.clear();
       server.closeAllConnections?.();
@@ -763,8 +829,10 @@ export function createAgentArenaServer({
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 if (isMain) {
-  const port = Number(process.argv[2] || process.env.PORT || 8090);
-  const srv = createAgentArenaServer({ port });
+  const numArg = process.argv.slice(2).find(a => /^\d+$/.test(a));
+  const port = Number(numArg || process.env.PORT || 8090);
+  const autoChannel = process.argv.includes('--channel') || process.env.ARENA_AUTO_CHANNEL === '1';
+  const srv = createAgentArenaServer({ port, autoChannel });
   const shutdown = () => { srv.close().finally(() => process.exit(0)); };
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);

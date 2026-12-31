@@ -142,6 +142,14 @@ export function createBroadcastAtmosphere({
       }).join(' · ');
       slides.push(en ? `🏆 TOP FANS: ${topLine}` : `🏆 直播间老粉榜：${topLine}`);
     }
+    const standings = Array.isArray(aud.season?.topStandings) ? aud.season.topStandings : [];
+    if (standings.length) {
+      const stLine = standings.map(s => {
+        const stStr = s.streak >= 2 ? (en ? ` 🔥${s.streak}W` : ` 🔥${s.streak}连胜`) : '';
+        return `#${s.rank} ${s.name} ${s.elo}${stStr}`;
+      }).join(' · ');
+      slides.push(en ? `👑 SEASON ELO: ${stLine}` : `👑 赛季指挥官榜：${stLine}`);
+    }
     const pulse = aud.roomPulse;
     if (pulse && pulse.totalKnown > 0) {
       slides.push(en
@@ -390,7 +398,7 @@ export function createBroadcastAtmosphere({
       // while fresh matches (seq=0) still fire their very first live stinger (seq=1)!
       lastStingerSeq = Number(aud?.director?.stinger?.seq) || 0;
     },
-    showMatchIntro({ matchId, map, seatMeta = [], series = null } = {}) {
+    showMatchIntro({ matchId, map, seatMeta = [], series = null, season = null } = {}) {
       if (!active || !introEl || seatMeta.length < 2) return;
       const sig = `${matchId}|${seatMeta.map(s => s.agentName).join(':')}`;
       if (sig === introMatchSig) return;
@@ -409,6 +417,17 @@ export function createBroadcastAtmosphere({
       };
       const lDoc = docName(l?.doctrine);
       const rDoc = docName(r?.doctrine);
+      const riv = season?.rivalry || null;
+      const fmtElo = (elo, rec, streak) => {
+        if (!Number.isFinite(elo)) return '';
+        const st = streak >= 2 ? (en ? ` · 🔥${streak}W` : ` · 🔥${streak}连胜`) : '';
+        return `ELO ${Math.round(elo)}${rec ? ` · ${rec}` : ''}${st}`;
+      };
+      const lElo = riv ? fmtElo(riv.leftElo, riv.leftRecord, riv.leftStreak) : '';
+      const rElo = riv ? fmtElo(riv.rightElo, riv.rightRecord, riv.rightStreak) : '';
+      const h2hHtml = riv?.h2h?.total > 0
+        ? `<div class="bvi-h2h">⚔ ${en ? `HEAD-TO-HEAD ${riv.h2h.leftWins}–${riv.h2h.rightWins}` : `赛季交锋 ${riv.h2h.leftWins}–${riv.h2h.rightWins}`}</div>`
+        : '';
       const gameNo = Number(series?.gameNo) || 1;
       const w1 = Number(series?.winsByTeam?.[1] || 0);
       const w2 = Number(series?.winsByTeam?.[2] || 0);
@@ -420,10 +439,10 @@ export function createBroadcastAtmosphere({
         + `<span class="bvi-series">${en ? `GAME ${gameNo}` : `第 ${gameNo} 局`} · ${w1}–${w2}</span>`
         + `</div>`
         + `<div class="bvi-duel">`
-        + `<div class="bvi-side is-left" style="--side-col:${lCol}"><b>${esc(l.agentName || l.side)}</b>${lDoc ? `<small>${esc(lDoc)}</small>` : ''}</div>`
+        + `<div class="bvi-side is-left" style="--side-col:${lCol}"><b>${esc(l.agentName || l.side)}</b>${lDoc ? `<small>${esc(lDoc)}</small>` : ''}${lElo ? `<span class="bvi-elo">${esc(lElo)}</span>` : ''}</div>`
         + `<span class="bvi-vs">VS</span>`
-        + `<div class="bvi-side is-right" style="--side-col:${rCol}"><b>${esc(r.agentName || r.side)}</b>${rDoc ? `<small>${esc(rDoc)}</small>` : ''}</div>`
-        + `</div>`;
+        + `<div class="bvi-side is-right" style="--side-col:${rCol}"><b>${esc(r.agentName || r.side)}</b>${rDoc ? `<small>${esc(rDoc)}</small>` : ''}${rElo ? `<span class="bvi-elo">${esc(rElo)}</span>` : ''}</div>`
+        + `</div>${h2hHtml}`;
     },
     tick(dt) {
       if (!active) return;
