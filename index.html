@@ -468,6 +468,13 @@ window.addEventListener('error', () => {
     <button id="fsBtn" title="全屏切换">⛶</button>
     <button id="gearBtn" title="画质与音频设置">⚙</button>
     <div id="settings" class="hidden">
+      <div id="mobileQuickMenu" hidden aria-label="Mobile Quick Tools">
+        <button id="mqRosterBtn" type="button" class="q-btn">📊 战况</button>
+        <button id="mqTechBtn" type="button" class="q-btn">🌳 科技树</button>
+        <button id="mqMacroBtn" type="button" class="q-btn">🤖 副官</button>
+        <button id="mqSlowBtn" type="button" class="q-btn">⏱ 0.25×</button>
+        <button id="mqHelpBtn" type="button" class="q-btn">📖 触控指南</button>
+      </div>
       <div class="set-head" data-i18n="setQuality">画质预设</div>
       <div class="quality-row" role="group" aria-label="画质档位">
         <button type="button" class="q-btn" data-quality="high">高画质</button>
@@ -756,14 +763,30 @@ window.addEventListener('error', () => {
         </div>
       </div>
       <div id="selbox"></div>
-      <div id="mobileTacBar" hidden aria-label="Mobile Tactical Bar">
-        <button id="mtBoxBtn" type="button" class="mt-btn" title="框选部队（双击锁定连续框选）"><span class="mt-ico">▢</span><span class="mt-lbl">框选</span></button>
-        <button id="mtArmyBtn" type="button" class="mt-btn" title="全选作战部队（双击聚焦主力）"><span class="mt-ico">⚔</span><span class="mt-lbl">全军</span><i id="mtArmyCount" class="mt-badge"></i></button>
-        <button id="mtAttackBtn" type="button" class="mt-btn" title="攻击移动"><span class="mt-ico">🎯</span><span class="mt-lbl">攻移</span></button>
-        <button id="mtRetreatBtn" type="button" class="mt-btn" title="一键伤兵倒车撤修"><span class="mt-ico">🛡</span><span class="mt-lbl">撤修</span></button>
-        <button id="mtBaseBtn" type="button" class="mt-btn" title="定位主基地与建造厂"><span class="mt-ico">🏠</span><span class="mt-lbl">基地</span></button>
-        <button id="mtStopBtn" type="button" class="mt-btn" title="取消瞄准 / 清除选中"><span class="mt-ico">✕</span><span class="mt-lbl">取消</span></button>
+      <div id="touchHoldRing" hidden aria-hidden="true"></div>
+      <div id="touchRipple" hidden aria-hidden="true"></div>
+      <div id="mobileModeBanner" hidden aria-live="polite">
+        <span id="mobileModeText"></span>
+        <button id="mobileModeCancelBtn" type="button">✕ 退出</button>
       </div>
+      <div id="mobileTacBar" hidden aria-label="Mobile Multi-Select Rail">
+        <button id="mtScreenBtn" type="button" class="mt-btn" title="选中屏内全部作战部队"><span class="mt-ico">📺</span><span class="mt-lbl">屏内</span><i id="mtScreenCount" class="mt-badge"></i></button>
+        <button id="mtArmyBtn" type="button" class="mt-btn" title="选中全图作战部队（双击聚焦主力）"><span class="mt-ico">⚔</span><span class="mt-lbl">全军</span><i id="mtArmyCount" class="mt-badge"></i></button>
+        <button id="mtBoxBtn" type="button" class="mt-btn" title="切换框选模式（双击锁定；也可直接长按 0.2s 拖动框选）"><span class="mt-ico">▢</span><span class="mt-lbl">框选</span></button>
+        <button id="mtAddBtn" type="button" class="mt-btn" title="开启后连续点选或拉框会累加部队而不清空"><span class="mt-ico">＋</span><span class="mt-lbl">加选</span></button>
+      </div>
+      <div id="mobileUnitFilters" hidden aria-label="Selected Unit Type Filter"></div>
+      <div id="mobileCmdBar" hidden aria-label="Mobile Contextual Action Bar"></div>
+      <div id="mobileFabWrap" hidden aria-label="Mobile Base and Build Controls">
+        <button id="mobileFabSuper" type="button" class="mfab-pill mfab-super" hidden>⚡ 超武</button>
+        <button id="mobileFabBase" type="button" class="mfab-pill" title="定位主基地">🏠 基地</button>
+        <button id="mobileFabBuild" type="button" class="mfab-main" title="展开建造与生产抽屉">
+          <span class="mfab-ico">🏗</span>
+          <span id="mobileFabBuildLbl">建造</span>
+          <i id="mobileFabBadge" class="mfab-badge"></i>
+        </button>
+      </div>
+      <div id="mobileDrawerScrim" hidden aria-hidden="true"></div>
       <div id="pingWheel" hidden aria-hidden="true">
         <div class="pw-ring"></div>
         <div class="pw-core">📡</div>
@@ -780,6 +803,10 @@ window.addEventListener('error', () => {
       <div id="alertBanner">⚠ 遭到攻击</div>
     </div>
     <div id="sidebar">
+      <div id="mobileDrawerHead" hidden>
+        <span id="mobileDrawerTitle">🏗 建造与生产</span>
+        <button id="mobileDrawerClose" type="button" aria-label="Close build drawer">✕ 收起</button>
+      </div>
       <section id="battleRoster" hidden aria-label="战况列表"></section>
       <div id="tabs">
         <button class="tab active" data-tab="buildings">建筑<kbd>B</kbd></button>

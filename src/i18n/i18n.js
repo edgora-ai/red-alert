@@ -961,12 +961,19 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
     setText(el.querySelector('.mt-lbl'), enMode ? enLbl : zhLbl);
     el.title = enMode ? enTip : zhTip;
   };
-  setMt('mtBoxBtn', '框选', 'BOX', '框选部队（双击锁定连续框选）', 'Box-select units (double-tap to lock)');
-  setMt('mtArmyBtn', '全军', 'ARMY', '全选作战部队（双击聚焦主力）', 'Select all combat units (double-tap to focus)');
-  setMt('mtAttackBtn', '攻移', 'A-MV', '攻击移动', 'Attack-Move');
-  setMt('mtRetreatBtn', '撤修', 'HEAL', '一键伤兵倒车撤修', 'Retreat wounded units to repair');
-  setMt('mtBaseBtn', '基地', 'BASE', '定位主基地与建造厂', 'Jump to Construction Yard');
-  setMt('mtStopBtn', '取消', 'CLR', '取消瞄准 / 清除选中', 'Cancel targeting / clear selection');
+  setMt('mtScreenBtn', '屏内', 'VIEW', '选中屏内全部作战部队', 'Select all combat units on screen');
+  setMt('mtArmyBtn', '全军', 'ARMY', '选中全图作战部队（双击聚焦主力）', 'Select all combat units (double-tap to focus)');
+  setMt('mtBoxBtn', '框选', 'BOX', '切换框选模式（双击锁定；也可直接长按 0.2s 拖动框选）', 'Toggle Box-Select (double-tap to lock; or hold 0.2s & drag)');
+  setMt('mtAddBtn', '加选', '+ADD', '开启后连续点选或拉框会累加部队而不清空', 'Additive multi-select mode');
+  setText(doc.getElementById('mobileFabBuildLbl'), enMode ? 'Build' : '建造');
+  setText(doc.getElementById('mobileFabBase'), enMode ? '🏠 Base' : '🏠 基地');
+  setText(doc.getElementById('mobileDrawerTitle'), enMode ? '🏗 Build & Train' : '🏗 建造与生产');
+  setText(doc.getElementById('mobileDrawerClose'), enMode ? '✕ Hide' : '✕ 收起');
+  setText(doc.getElementById('mobileModeCancelBtn'), enMode ? '✕ Cancel' : '✕ 取消');
+  setText(doc.getElementById('mqRosterBtn'), enMode ? '📊 Status' : '📊 战况');
+  setText(doc.getElementById('mqTechBtn'), enMode ? '🌳 Tech Tree' : '🌳 科技树');
+  setText(doc.getElementById('mqMacroBtn'), enMode ? '🤖 Auto' : '🤖 副官');
+  setText(doc.getElementById('mqHelpBtn'), enMode ? '📖 Touch Guide' : '📖 触控指南');
 
   // #rosterDialog static controls
   setText(doc.getElementById('rosterTitle'), enMode ? 'Roster & Teams' : '席位与组队');

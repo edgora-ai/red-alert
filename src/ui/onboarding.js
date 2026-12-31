@@ -2,8 +2,60 @@
 
 import { dict, isEn } from '../i18n/i18n.js';
 import { createStorageAdapter } from '../platform/storage.js';
+import { detectPlatform } from '../platform/runtime.js';
 
 const ONBOARD_KEY = 'fw-onboard-v1';
+
+function isTouchDeviceUi() {
+  if (typeof document !== 'undefined' && document.body?.classList?.contains('is-mobile')) return true;
+  try { return !!detectPlatform().isMobile; } catch { return false; }
+}
+
+const MOBILE_ONBOARD_ZH = {
+  select_move: [
+    '① 滑屏与群选调兵',
+    '单指滑屏、双指缩放；点左侧「屏内 / 全军」或长按 0.2s 拖动即可自由框选，轻点敌军/空地立刻进攻或移动。',
+    '双击单位全选同屏同类 · 点「+加选」可连续点选多支部队',
+  ],
+  produce_build: [
+    '② 一指建造扩军',
+    '点右下角「建造」展开悬浮抽屉，造电厂、兵营或坦克；建筑完工后抽屉自动收起，轻点绿地放置。',
+    '随时可在顶部 ⚙ 菜单开启「副官」自动补电补矿',
+  ],
+  cast_skill: [
+    '③ 支援技能与英雄大招',
+    '选中部队后底部浮现专属微操与技能槽，轻点卫星扫描、电磁脉冲或英雄大招掌控团战！',
+    '支援技能免费冷却循环，团战前先手收益极高',
+  ],
+  surge_finish: [
+    '④ 连杀充能 · 战术狂热',
+    '击毁敌军充能「战术狂热」，满格亮起后轻点激活 10 秒全军超频爆发！',
+    '特训完成奖励：+$300 战区启动经费',
+  ],
+};
+
+const MOBILE_ONBOARD_EN = {
+  select_move: [
+    '1. Pan & Multi-Select',
+    'Swipe 1 finger to pan, pinch to zoom; tap Screen/Army or hold 0.2s & drag to box-select, then tap enemy or ground to attack/move.',
+    'Double-tap a unit for all same-type on screen · Toggle +Add for multi-tap',
+  ],
+  produce_build: [
+    '2. Build & Expand',
+    'Tap the bottom-right Build button to open the slide-over drawer; when a building finishes, tap green terrain to place it.',
+    'Enable Auto-Adjutant in the ⚙ menu to automate power & harvesters',
+  ],
+  cast_skill: [
+    '3. Tactical Powers & Ultimates',
+    'Tap glowing Commander Power or Hero Ultimate pills along the bottom to turn the battle!',
+    'Powers recharge for free — open fights with Recon Scan or EMP',
+  ],
+  surge_finish: [
+    '4. Killstreaks & Tactical Surge',
+    'Destroy enemies to charge Tactical Surge, then tap it when lit for a 10s army-wide overdrive!',
+    'Training Reward: +$300 starting credits',
+  ],
+};
 
 export const ONBOARD_STEPS = [
   {
@@ -139,46 +191,48 @@ export class OnboardingCoach {
     const isRift = !!this.world?.rift;
     const isPrologue = this.world?.campaignState?.missionId === 'first_contact';
     const isEnLang = isEn();
+    const isTouch = isTouchDeviceUi();
     this.clearHighlight();
     if (this.card) this.card.hidden = false;
     if (this.stepEl) this.stepEl.textContent = d.onboardHeader(this.index + 1, ONBOARD_STEPS.length);
-    if (this.titleEl) this.titleEl.textContent = loc ? loc[0] : step.title;
-    let descTxt = loc ? loc[1] : step.desc;
-    let hintTxt = loc ? loc[2] : step.hint;
-    if (isPrologue && step.id === 'produce_build') {
+    const mobileCopy = isTouch ? (isEnLang ? MOBILE_ONBOARD_EN : MOBILE_ONBOARD_ZH)[step.id] : null;
+    if (this.titleEl) this.titleEl.textContent = mobileCopy ? mobileCopy[0] : (loc ? loc[0] : step.title);
+    let descTxt = mobileCopy ? mobileCopy[1] : (loc ? loc[1] : step.desc);
+    let hintTxt = mobileCopy ? mobileCopy[2] : (loc ? loc[2] : step.hint);
+    if (!isTouch && isPrologue && step.id === 'produce_build') {
       hintTxt = isEnLang
         ? 'Tip: Flamers clear enemy bunkers · Engineers repair/hijack EMP or <35% HP vehicles · [L] auto-places ready buildings'
         : '实战技巧：喷火兵专清地堡 · 工程师右键瘫痪/残血敌坦可直接劫持 · 就绪建筑按 L 一键部署';
-    } else if (isPrologue && step.id === 'cast_skill') {
+    } else if (!isTouch && isPrologue && step.id === 'cast_skill') {
       descTxt = isEnLang
         ? 'Select your Vanguard hero and press [W] for Prism Nova, or press [F2] / click bottom powers to swing the fight!'
         : '选中光棱指挥官按 [W] 释放「光棱新星」，或按 [F2] / 点击底部技能栏释放卫星扫描与支援技能！';
     }
     if (isRift && step.id === 'select_move') {
-      descTxt = isEnLang
-        ? 'Press [J] to select your Falcon hero or [U] to rally ground troops straight into the glowing Star Rift zone (+1 pt/s).'
-        : '按 [J] 选中「白隼」原型指挥机，或按 [U] 一键调动地面部队抢占当前星核圈（独占每秒 +1 分）！';
-      hintTxt = isEnLang
-        ? 'Keys: [Z] Phase Blink · [W] Aegis Field · [Space]+Drag / Middle-Drag Pan'
-        : '核心热键：[Z] 相位折跃 · [W] 神盾力场 · 滚轮缩放 · 空格+左键拖拽移屏';
+      descTxt = isTouch
+        ? (isEnLang ? 'Tap Falcon or Rally on the bottom deck to send ground units into the glowing Star Rift (+1 pt/s)!' : '轻点底部「白隼」或「集结」调动地面部队抢占当前星核圈（独占每秒 +1 分）！')
+        : (isEnLang ? 'Press [J] to select your Falcon hero or [U] to rally ground troops straight into the glowing Star Rift zone (+1 pt/s).' : '按 [J] 选中「白隼」原型指挥机，或按 [U] 一键调动地面部队抢占当前星核圈（独占每秒 +1 分）！');
+      hintTxt = isTouch
+        ? (isEnLang ? 'Swipe to pan · Pinch to zoom · Hold 0.2s & drag to box-select' : '单指滑屏 · 双指缩放 · 长按 0.2s 拖动自由框选')
+        : (isEnLang ? 'Keys: [Z] Phase Blink · [W] Aegis Field · [Space]+Drag / Middle-Drag Pan' : '核心热键：[Z] 相位折跃 · [W] 神盾力场 · 滚轮缩放 · 空格+左键拖拽移屏');
     } else if (isRift && step.id === 'produce_build') {
-      descTxt = isEnLang
-        ? 'Press [U] to rally your ground army into the active Star Rift (+1 pt/s), while queuing tanks & buildings in the right dock.'
-        : '按 [U] 一键调动地面主力抢占当前星核圈（+1 分/秒），同时在右侧建造栏补电厂/兵营扩军。';
-      hintTxt = isEnLang
-        ? 'Keys: [J] Select Falcon · [U] Rally to Rift · [L] Auto-deploy ready building'
-        : '快捷键：[J] 选中白隼指挥机 · [U] 集结抢核 · [L] 一键部署就绪建筑';
+      descTxt = isTouch
+        ? (isEnLang ? 'Tap Rally to contest the Star Rift while opening the bottom-right Build drawer to train tanks.' : '轻点底部「集结」抢占星核，同时点右下角「建造」抽屉补电厂与兵营扩军。')
+        : (isEnLang ? 'Press [U] to rally your ground army into the active Star Rift (+1 pt/s), while queuing tanks & buildings in the right dock.' : '按 [U] 一键调动地面主力抢占当前星核圈（+1 分/秒），同时在右侧建造栏补电厂/兵营扩军。');
+      hintTxt = isTouch
+        ? (isEnLang ? 'Tap a ready building to auto-close the drawer and place it on green terrain' : '建筑就绪后抽屉自动收起，直接轻点绿地放置')
+        : (isEnLang ? 'Keys: [J] Select Falcon · [U] Rally to Rift · [L] Auto-deploy ready building' : '快捷键：[J] 选中白隼指挥机 · [U] 集结抢核 · [L] 一键部署就绪建筑');
     } else if (isRift && step.id === 'cast_skill') {
-      descTxt = isEnLang
-        ? 'Pilot your Falcon hero: press [Z] for Phase Blink (tap again for Echo Slash!) or [W] to activate Aegis Field and absorb damage.'
-        : '操控「白隼」指挥机：按 [Z] 相位折跃切入（4s 内再按触发回斩！），或按 [W] 开启神盾力场吸伤反爆！';
-      hintTxt = isEnLang
-        ? 'Collect glowing Star Orbs & reach Lv2/Lv4 to draft Falcon modules with [F2/F3/F4]'
-        : '拾取战场星核球并在 65s/140s 触发白隼模块三选一（[F2/F3/F4]）';
+      descTxt = isTouch
+        ? (isEnLang ? 'Tap Blink or Aegis Field on the bottom deck to dive, absorb damage, and trigger Echo Slash!' : '轻点底部「折跃」拖动瞄准切入，或点「力场」吸伤反爆（力场内回溯触发金色回斩）！')
+        : (isEnLang ? 'Pilot your Falcon hero: press [Z] for Phase Blink (tap again for Echo Slash!) or [W] to activate Aegis Field and absorb damage.' : '操控「白隼」指挥机：按 [Z] 相位折跃切入（4s 内再按触发回斩！），或按 [W] 开启神盾力场吸伤反爆！');
+      hintTxt = isTouch
+        ? (isEnLang ? 'Pick up glowing Star Orbs & tap upgrade cards as they pop up' : '拾取战场星核球并在弹窗出现时直接点选模块升级')
+        : (isEnLang ? 'Collect glowing Star Orbs & reach Lv2/Lv4 to draft Falcon modules with [F2/F3/F4]' : '拾取战场星核球并在 65s/140s 触发白隼模块三选一（[F2/F3/F4]）');
     } else if (isRift && step.id === 'surge_finish') {
-      descTxt = isEnLang
-        ? 'Score eliminations to charge Star Nova to 100%, then press [Tab] to unleash a devastating AoE stun & allied heal!'
-        : '击毁敌军或占领星核将「星穹裂变」充能至 100%，按 Tab 选点释放大范围瘫痪与友军急救！';
+      descTxt = isTouch
+        ? (isEnLang ? 'Score eliminations to charge Star Nova to 100%, then tap Nova and drag to stun enemies & heal allies!' : '击毁敌军或占核将「星穹裂变」充能至 100%，轻点「裂变」选点引爆大范围瘫痪与友军急救！')
+        : (isEnLang ? 'Score eliminations to charge Star Nova to 100%, then press [Tab] to unleash a devastating AoE stun & allied heal!' : '击毁敌军或占领星核将「星穹裂变」充能至 100%，按 Tab 选点释放大范围瘫痪与友军急救！');
       hintTxt = isEnLang
         ? 'Training reward: +$300 war chest bonus'
         : '特训完成奖励：+$300 战区启动经费';
@@ -188,7 +242,8 @@ export class OnboardingCoach {
     if (this.barEl) this.barEl.style.width = `${((this.index + 1) / ONBOARD_STEPS.length) * 100}%`;
     if (this.doneBtn) this.doneBtn.hidden = this.index < ONBOARD_STEPS.length - 1;
     if (step.target && typeof document !== 'undefined') {
-      const sel = (isRift && (step.target === '#cmdPowers' || step.target === '#surgeBtn')) ? '#deck' : step.target;
+      let sel = (isRift && (step.target === '#cmdPowers' || step.target === '#surgeBtn')) ? '#deck' : step.target;
+      if (isTouch && step.target === '#buildgrid') sel = '#mobileFabBuild';
       const el = document.querySelector(sel);
       if (el && !el.hidden) {
         el.classList.add('onboard-pulse');
