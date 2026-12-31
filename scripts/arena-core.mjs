@@ -499,6 +499,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
       title: match.title,
       preset: match.preset,
       status: match.status,
+      createdAt: match.createdAt || 0,
       paused: match.paused,
       speed: match.speed,
       effectiveSpeed: match.effectiveSpeed ?? match.speed,
@@ -939,6 +940,18 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     room.audience = createRoomAudienceState(room);
     room.director = createBroadcastDirectorState(room);
 
+    // Auto-prune old ended rooms in 24/7 broadcast rotation so memory stays bounded!
+    const endedRooms = [...matches.values()].filter(r => r.status === 'ended').sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    while (endedRooms.length >= 6) {
+      const old = endedRooms.shift();
+      if (old) {
+        stopLoop(old);
+        old.status = 'deleted';
+        flushDirectorWaiters(old, 'ROOM_CLOSED');
+        matches.delete(old.id);
+      }
+    }
+
     matches.set(id, room);
 
     if (opts.demoBots) {
@@ -968,25 +981,37 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     return [...matches.values()].map(serializeMatchSummary);
   }
 
-  function joinSeat(matchId, { side = null, agentName = null, name = null, controller = 'agent' } = {}) {
+  function getActiveLiveRoom() {
+    const rooms = [...matches.values()].filter(r => r.status !== 'deleted').sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    return rooms.find(r => r.status === 'running')
+      || rooms.find(r => r.status === 'waiting')
+      || rooms[0]
+      || null;
+  }
+
+  function joinSeat(matchId, { side = null, agentName = null, name = null, controller = 'agent', token = null } = {}) {
     const room = getMatchRoom(matchId);
-    if (!room) throw new Error(`Match "${matchId}" not found`);
+    if (!room || room.status === 'deleted') throw new Error(`Match "${matchId}" not found`);
+    if (room.status === 'ended' || room.match.world.winner) throw new Error(`Match "${room.id}" already ended`);
     let seat = null;
     if (side) {
       seat = room.seatBySide.get(side);
       if (!seat) throw new Error(`Seat "${side}" not found in match ${room.id}`);
       if (seat.role === 'ai') throw new Error(`Seat "${side}" is controlled by Built-in AI`);
+      if (seat.joined && !seat.demoBot && token !== seat.token) {
+        throw new Error(`Seat "${side}" is already claimed by another commander`);
+      }
     } else {
       seat = room.seatMeta.find(s => s.controller === controller && !s.joined)
         || room.seatMeta.find(s => s.role === 'human' && !s.joined)
-        || room.seatMeta.find(s => s.controller === 'agent');
+        || room.seatMeta.find(s => s.controller === 'agent' && s.demoBot);
     }
     if (!seat) throw new Error(`No open agent/human seats available in match ${room.id}`);
     seat.joined = true;
     seat.demoBot = false;
     seat.controller = controller === 'human' ? 'human' : 'agent';
-    const providedName = String(agentName || name || '').trim();
-    const keepExisting = seat.agentName && !/^Agent \(/i.test(seat.agentName) && seat.agentName !== 'External Agent' ? seat.agentName : '';
+    const providedName = String(agentName || name || '').replace(/[<>"'&]/g, '').trim();
+    const keepExisting = seat.agentName && !/^(?:Agent \(|Waiting for Agent|Blue Agent|Red Agent|Ally Agent)/i.test(seat.agentName) && seat.agentName !== 'External Agent' ? seat.agentName : '';
     seat.agentName = (providedName || keepExisting || 'External Agent').slice(0, 32);
     seat.token = makeToken();
     recordThought(room, seat.side, `${seat.agentName} connected to seat [${seat.side}]`, '', '', `${seat.agentName} 已接入 [${seat.side}] 席位`);
@@ -1065,6 +1090,20 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     }
 
     const w = room.match.world;
+    if (w.winner || room.status === 'ended' || room.status === 'deleted') {
+      return {
+        matchId: room.id,
+        side,
+        tick: w.tickCount,
+        winner: w.winner || null,
+        ok: false,
+        error: 'Match already ended',
+        appliedCount: 0,
+        appliedCommands: [],
+        rejected: [],
+        summary: '',
+      };
+    }
     if (room.status === 'waiting') {
       // Auto-start if an agent starts sending actions to a waiting match
       startMatchRoom(room.id);
@@ -1183,7 +1222,8 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
           agentName: s.demoBot ? undefined : s.agentName,
         };
       });
-      const hadDemoBots = room.seatMeta.some(s => s.demoBot);
+      const demoBotSides = new Set(room.seatMeta.filter(s => s.demoBot).map(s => s.side));
+      const hasExternalAgent = room.seatMeta.some(s => s.controller === 'agent' && !s.demoBot);
       const mapOrder = ['plains', 'urban', 'river', 'arctic', 'maze', 'standard'];
       const curIdx = mapOrder.indexOf(room.config.map);
       const nextMap = rotateMap
@@ -1203,12 +1243,16 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
         doctrines: hadDoctrines ? 'random' : null,
         series: { gameNo: prevSeries.gameNo + 1, winsByTeam: { ...prevSeries.winsByTeam } },
         seats: nextSeats,
-        demoBots: hadDemoBots,
+        demoBots: false,
         audienceEnabled: room.audienceEnabled,
         suddenDeath: room.suddenDeathEnabled,
-        autoStart: !room.stepMode,
+        autoStart: !room.stepMode && !hasExternalAgent,
         title: room.title,
       });
+      // Re-attach Demo Bots ONLY to seats that were Demo Bots (never overwrite external LLM seats!)
+      for (const s of nextRoom.seatMeta) {
+        if (demoBotSides.has(s.side)) attachDemoBot(nextRoom.id, s.side);
+      }
       return serializeMatchSummary(nextRoom);
     }
     if (action === 'resign' && side && w.sides[side]) {
@@ -1222,7 +1266,10 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
     }
     if (action === 'delete') {
       stopLoop(room);
+      room.status = 'deleted';
+      flushDirectorWaiters(room, 'ROOM_CLOSED');
       matches.delete(room.id);
+      onMatchUpdate?.(room);
       return { deleted: true, id: room.id };
     }
     throw new Error(`Unknown control action "${action}"`);
@@ -1288,8 +1335,11 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
 
   async function waitForAnchorBeat(matchId, opts = {}) {
     const room = getMatchRoom(matchId);
-    if (!room) throw new Error(`Match "${matchId}" not found`);
+    if (!room || room.status === 'deleted') return { deleted: true, wakeReason: 'ROOM_CLOSED', waitedMs: 0 };
     const wake = await waitForDirectorBeat(room, opts);
+    if (room.status === 'deleted' || !matches.has(room.id)) {
+      return { deleted: true, wakeReason: 'ROOM_CLOSED', waitedMs: wake.waitedMs };
+    }
     const brief = buildBroadcastBrief(room, activeViewerStore);
     return { ...brief, ...wake };
   }
@@ -1333,6 +1383,7 @@ export function createArenaManager({ onBundle = null, onMatchUpdate = null, onAn
   return {
     createMatchRoom,
     getMatchRoom,
+    getActiveLiveRoom,
     listMatches,
     serializeMatchSummary,
     joinSeat,
@@ -1515,7 +1566,7 @@ export async function callMcpTool(manager, name, args = {}) {
     case 'arena_create_match': {
       const room = manager.createMatchRoom({
         preset: args.preset || 'agent_vs_agent',
-        map: args.map || 'standard',
+        map: args.map ?? args.mapId ?? 'standard',
         modeKey: args.modeKey || 'classic',
         seed: args.seed,
         fund: args.fund,

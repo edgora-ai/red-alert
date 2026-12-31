@@ -30,6 +30,7 @@ export function createBroadcastAtmosphere({
   const vigEl = typeof document !== 'undefined' ? document.getElementById('broadcastHypeVignette') : null;
   const dmEl = typeof document !== 'undefined' ? document.getElementById('broadcastDanmakuLayer') : null;
   const introEl = typeof document !== 'undefined' ? document.getElementById('broadcastVsIntro') : null;
+  const tickerEl = typeof document !== 'undefined' ? document.getElementById('broadcastChannelTicker') : null;
 
   let active = false;
   let danmakuEnabled = true;
@@ -39,12 +40,29 @@ export function createBroadcastAtmosphere({
   let lastVigTier = '';
   let laneCursor = 0;
   let lastCrowdMs = 0;
+  let lastVipChimeMs = 0;
   let introTtlSec = 0;
   let introMatchSig = '';
+  let tickerClock = 0;
+  let lastTickerSig = '';
+  let lastAudSnap = null;
   let cachedNoiseCtx = null;
   let cachedNoiseBuf = null;
-  let crowdBusGain = null;
+  let crowdBusCtx = null;
+  let crowdBus = null;
   const seenDanmaku = new Set();
+
+  function ensureCrowdBus(sound) {
+    const ctx = sound?.ctx;
+    if (!ctx || typeof ctx.createGain !== 'function') return null;
+    if (crowdBusCtx === ctx && crowdBus) return crowdBus;
+    if (crowdBus) { try { crowdBus.disconnect(); } catch { /* ignore */ } }
+    crowdBusCtx = ctx;
+    crowdBus = ctx.createGain();
+    crowdBus.gain.value = anchorSpeaking ? 0.42 : 1.0;
+    crowdBus.connect(sound.master || ctx.destination);
+    return crowdBus;
+  }
 
   function markSeenDanmaku(id) {
     seenDanmaku.add(id);
@@ -73,7 +91,70 @@ export function createBroadcastAtmosphere({
   }
 
   function canPlayAudio(sound) {
-    return !!(active && sound && !sound.settings?.muted && sound.ctx && sound.ctx.state === 'running');
+    return !!(active && sound && !sound.settings?.muted && (sound.settings?.sfx ?? 0.85) > 0.001 && sound.ctx && sound.ctx.state === 'running');
+  }
+
+  function playVipChime() {
+    const sound = getSound();
+    if (!canPlayAudio(sound)) return;
+    const nowMs = Date.now();
+    if (nowMs - lastVipChimeMs < 3600) return;
+    lastVipChimeMs = nowMs;
+    const ctx = sound.ctx;
+    if (typeof ctx.createOscillator !== 'function' || typeof ctx.createGain !== 'function') return;
+    try {
+      const dest = sound.master || ctx.destination;
+      const t = ctx.currentTime;
+      const sfxVol = Math.max(0, Math.min(1, sound.settings?.sfx ?? 0.85));
+      if (sfxVol <= 0.001) return;
+      const mul = (anchorSpeaking ? 0.38 : 0.72) * sfxVol;
+      for (const [idx, freq] of [880, 1318.5].entries()) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t + idx * 0.065);
+        g.gain.setValueAtTime(0.0001, t + idx * 0.065);
+        g.gain.linearRampToValueAtTime(0.055 * mul, t + idx * 0.065 + 0.014);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + idx * 0.065 + 0.28);
+        osc.connect(g).connect(dest);
+        osc.start(t + idx * 0.065);
+        osc.stop(t + idx * 0.065 + 0.30);
+      }
+    } catch { /* ignore */ }
+  }
+
+  function renderChannelTicker(aud) {
+    if (!tickerEl) return;
+    if (!active || !aud || aud.showRecap) {
+      if (!tickerEl.hidden) { tickerEl.hidden = true; lastTickerSig = ''; }
+      return;
+    }
+    const en = isEn();
+    const slides = [];
+    slides.push(en
+      ? '🎮 CHAT COMMANDS: "bet blue/red" · "1/2/3" twist vote · "cheer" war chest · "drop prism" signature unit'
+      : '🎮 弹幕玩法：发「押蓝/押红」押宝 · 扣「1/2/3」投天灾 · 发「加油」充能 · 发「空投光棱」冠名出兵');
+    const fans = Array.isArray(aud.topFans) ? aud.topFans : [];
+    if (fans.length) {
+      const topLine = fans.map(f => {
+        const streak = f.predictionStreak > 0 ? (en ? ` ${f.predictionStreak}W` : ` ${f.predictionStreak}连红`) : '';
+        return `@${f.name}${streak} (${en ? f.badgeEn : f.badgeZh})`;
+      }).join(' · ');
+      slides.push(en ? `🏆 TOP FANS: ${topLine}` : `🏆 直播间老粉榜：${topLine}`);
+    }
+    const pulse = aud.roomPulse;
+    if (pulse && pulse.totalKnown > 0) {
+      slides.push(en
+        ? `💖 FOLLOWER MEMORY: ${pulse.totalKnown} profiles saved · Blue ${pulse.blueShare}% · Chaos ${pulse.chaosRatio}%`
+        : `💖 关注喜好记忆：已记住 ${pulse.totalKnown} 位观众 · 蓝粉 ${pulse.blueShare}% · 整活偏好 ${pulse.chaosRatio}%`);
+    }
+    const idx = Math.floor(tickerClock / 7.5) % slides.length;
+    const text = slides[idx];
+    const sig = `${en}|${idx}|${text}`;
+    if (sig === lastTickerSig) return;
+    lastTickerSig = sig;
+    tickerEl.hidden = false;
+    tickerEl.textContent = text;
   }
 
   function playCrowdSwell(intensity = 0.7, durSec = 2.6) {
@@ -86,7 +167,8 @@ export function createBroadcastAtmosphere({
     if (typeof ctx.createBufferSource !== 'function' || typeof ctx.createBiquadFilter !== 'function') return;
 
     try {
-      const dest = sound.master || ctx.destination;
+      const bus = ensureCrowdBus(sound);
+      if (!bus) return;
       const t = ctx.currentTime;
       const src = ctx.createBufferSource();
       src.buffer = ensureNoiseBuffer(ctx);
@@ -100,18 +182,20 @@ export function createBroadcastAtmosphere({
       f3.type = 'bandpass'; f3.frequency.setValueAtTime(2400, t); f3.Q.value = 1.8;
 
       const env = ctx.createGain();
-      const sfxVol = Math.max(0.15, Math.min(1, sound.settings?.sfx ?? 0.85));
-      const duckMul = anchorSpeaking ? 0.45 : 1.0;
-      const peak = Math.min(0.24, 0.10 + intensity * 0.11) * sfxVol * duckMul;
+      const sfxVol = Math.max(0, Math.min(1, sound.settings?.sfx ?? 0.85));
+      if (sfxVol <= 0.001) return;
+      const peak = Math.min(0.24, 0.10 + intensity * 0.11) * sfxVol;
       env.gain.setValueAtTime(0.0001, t);
       env.gain.linearRampToValueAtTime(peak, t + 0.42);
       env.gain.setValueAtTime(peak * 0.88, t + durSec * 0.55);
       env.gain.exponentialRampToValueAtTime(0.0001, t + durSec);
 
-      crowdBusGain = env;
       src.connect(f1); src.connect(f2); src.connect(f3);
       f1.connect(env); f2.connect(env); f3.connect(env);
-      env.connect(dest);
+      env.connect(bus);
+      src.onended = () => {
+        try { src.disconnect(); f1.disconnect(); f2.disconnect(); f3.disconnect(); env.disconnect(); } catch { /* ignore */ }
+      };
       src.start(t);
       src.stop(t + durSec + 0.05);
     } catch { /* ignore */ }
@@ -126,7 +210,8 @@ export function createBroadcastAtmosphere({
     try {
       const dest = sound.master || ctx.destination;
       const t = ctx.currentTime;
-      const sfxVol = Math.max(0.15, Math.min(1, sound.settings?.sfx ?? 0.85));
+      const sfxVol = Math.max(0, Math.min(1, sound.settings?.sfx ?? 0.85));
+      if (sfxVol <= 0.001) return;
       const duckMul = anchorSpeaking ? 0.62 : 1.0;
       const vol = sfxVol * duckMul;
 
@@ -253,15 +338,18 @@ export function createBroadcastAtmosphere({
 
     const lane = laneCursor % DANMAKU_LANES;
     laneCursor++;
-    const topPct = 16 + lane * 4.8 + ((b.seq % 3) * 0.6);
+    // Lanes positioned at 29%..46% viewport height so bullets glide cleanly beneath Win-Prob & Spotlight HUD!
+    const topPct = 29 + lane * 4.5 + ((b.seq % 3) * 0.5);
     const durSec = b.style === 'vip' ? 9.5 : b.style === 'hype' ? 7.4 : 8.6;
 
     const el = document.createElement('div');
     el.className = `bdm-item is-${b.style || 'normal'}`;
     el.style.top = `${topPct.toFixed(1)}%`;
     el.style.animationDuration = `${durSec.toFixed(1)}s`;
-    if (b.style === 'vip' && b.user) {
-      el.innerHTML = `<span class="bdm-user">@${esc(b.user)}</span>${esc(text)}`;
+    const displayUser = en ? (b.userEn || b.user) : b.user;
+    if (b.style === 'vip' && displayUser) {
+      el.innerHTML = `<span class="bdm-user">@${esc(displayUser)}</span>${esc(text)}`;
+      playVipChime();
     } else {
       el.textContent = text;
     }
@@ -282,16 +370,25 @@ export function createBroadcastAtmosphere({
         lastStingerSeq = 0;
         introTtlSec = 0;
         introMatchSig = '';
+        tickerClock = 0;
+        lastTickerSig = '';
+        lastAudSnap = null;
         seenDanmaku.clear();
-        getSound()?.setBroadcastHype?.(0, 'CALM');
+        getSound()?.resetBroadcastHype?.();
         onSpotlight3D?.(null);
         if (spotEl) spotEl.hidden = true;
         if (vigEl) vigEl.hidden = true;
         if (introEl) introEl.hidden = true;
+        if (tickerEl) tickerEl.hidden = true;
         if (dmEl) { dmEl.hidden = true; dmEl.innerHTML = ''; }
       } else if (dmEl) {
         dmEl.hidden = !danmakuEnabled;
       }
+    },
+    syncInitial(aud) {
+      // Seed stinger cursor from initial snapshot so late joiners skip stale historical stingers
+      // while fresh matches (seq=0) still fire their very first live stinger (seq=1)!
+      lastStingerSeq = Number(aud?.director?.stinger?.seq) || 0;
     },
     showMatchIntro({ matchId, map, seatMeta = [], series = null } = {}) {
       if (!active || !introEl || seatMeta.length < 2) return;
@@ -308,7 +405,7 @@ export function createBroadcastAtmosphere({
       const rCol = PAINTS[r?.color]?.color || '#ff5545';
       const docName = (d) => {
         const spec = d && SUB_FACTIONS[d];
-        return spec ? (en ? (spec.enName || spec.id) : (spec.name || spec.id)) : '';
+        return spec ? (en ? (spec.nameEn || spec.enName || spec.id) : (spec.nameZh || spec.name || spec.id)) : '';
       };
       const lDoc = docName(l?.doctrine);
       const rDoc = docName(r?.doctrine);
@@ -320,7 +417,7 @@ export function createBroadcastAtmosphere({
       introEl.innerHTML = `<div class="bvi-top">`
         + `<span class="bvi-badge">📺 ${en ? 'LIVE ESPORTS BROADCAST' : '红警电竞直播 · LIVE'}</span>`
         + `<span class="bvi-map">🗺 ${esc(mapLabel)}</span>`
-        + `<span class="bvi-series">GAME ${gameNo} · ${w1}–${w2}</span>`
+        + `<span class="bvi-series">${en ? `GAME ${gameNo}` : `第 ${gameNo} 局`} · ${w1}–${w2}</span>`
         + `</div>`
         + `<div class="bvi-duel">`
         + `<div class="bvi-side is-left" style="--side-col:${lCol}"><b>${esc(l.agentName || l.side)}</b>${lDoc ? `<small>${esc(lDoc)}</small>` : ''}</div>`
@@ -329,7 +426,10 @@ export function createBroadcastAtmosphere({
         + `</div>`;
     },
     tick(dt) {
-      if (!active || introTtlSec <= 0 || !introEl) return;
+      if (!active) return;
+      tickerClock += dt;
+      if (lastAudSnap) renderChannelTicker(lastAudSnap);
+      if (introTtlSec <= 0 || !introEl) return;
       introTtlSec = Math.max(0, introTtlSec - dt);
       if (introTtlSec <= 0.7) introEl.classList.add('is-fading');
       if (introTtlSec <= 0) introEl.hidden = true;
@@ -337,9 +437,13 @@ export function createBroadcastAtmosphere({
     setAnchorSpeaking(speaking) {
       anchorSpeaking = !!speaking;
       const ctx = getSound()?.ctx;
-      if (crowdBusGain && ctx) {
+      if (crowdBus && ctx && crowdBusCtx === ctx) {
         try {
-          crowdBusGain.gain.setTargetAtTime(speaking ? 0.04 : 0.11, ctx.currentTime, 0.12);
+          const t = ctx.currentTime;
+          const cur = crowdBus.gain.value;
+          crowdBus.gain.cancelScheduledValues(t);
+          crowdBus.gain.setValueAtTime(cur, t);
+          crowdBus.gain.linearRampToValueAtTime(anchorSpeaking ? 0.42 : 1.0, t + 0.14);
         } catch { /* ignore */ }
       }
     },
@@ -356,10 +460,12 @@ export function createBroadcastAtmosphere({
     },
     update(aud) {
       if (!active || !aud) return;
+      lastAudSnap = aud;
       const dir = aud.director;
       const hideForRecap = !!aud.showRecap;
       renderSpotlight(dir, hideForRecap);
       renderVignette(dir, hideForRecap);
+      renderChannelTicker(aud);
       // Drive adaptive BGM energy + 3D in-world spotlight beacon!
       if (dir && !hideForRecap) {
         getSound()?.setBroadcastHype?.(dir.hypeScore || 0, dir.directorPhase || 'CALM');
@@ -377,10 +483,8 @@ export function createBroadcastAtmosphere({
         onSpotlight3D?.(null);
       }
       if (dir?.stinger && dir.stinger.seq > lastStingerSeq) {
-        // Skip playing stale historical stingers on initial page load
-        const wasZero = lastStingerSeq === 0;
         lastStingerSeq = dir.stinger.seq;
-        if (!wasZero && !hideForRecap) {
+        if (!hideForRecap) {
           playStinger(dir.stinger.kind, dir.stinger.intensity);
         }
       }
@@ -397,10 +501,16 @@ export function createBroadcastAtmosphere({
     },
     refreshLanguage(aud) {
       lastSpotSig = '';
+      lastTickerSig = '';
       if (aud) this.update(aud);
     },
     destroy() {
       this.setActive(false);
+      if (crowdBus) { try { crowdBus.disconnect(); } catch { /* ignore */ } }
+      crowdBus = null;
+      crowdBusCtx = null;
+      cachedNoiseCtx = null;
+      cachedNoiseBuf = null;
     },
   };
 }

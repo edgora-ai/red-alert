@@ -616,11 +616,14 @@ const lanCodeParam = params.get('lan');
 const lanWsParam = params.get('ws');
 const p2pParam = params.get('p2p');
 const arenaMatchParam = params.get('arena');
+const arenaLiveParam = params.get('live') === '1' || params.get('live') === 'true';
 const arenaSeatParam = params.get('seat') || 'spectator';
 const arenaUrlParam = params.get('arenaUrl');
-const arenaBroadcastParam = params.get('broadcast') === '1' || params.get('broadcast') === 'true';
-const arenaAutoNextParam = params.get('autonext') === '1' || params.get('autonext') === 'true';
-if (arenaMatchParam && !isHeadless && !isDemo) {
+const arenaBroadcastParam = params.has('broadcast') ? (params.get('broadcast') === '1' || params.get('broadcast') === 'true') : arenaLiveParam;
+const arenaAutoNextParam = params.has('autonext') ? (params.get('autonext') === '1' || params.get('autonext') === 'true') : arenaLiveParam;
+if (arenaLiveParam && !isHeadless && !isDemo) {
+  setTimeout(() => app.arena?.joinLiveChannel?.({ broadcast: arenaBroadcastParam, autoNext: arenaAutoNextParam, ...(arenaUrlParam ? { baseUrl: arenaUrlParam } : {}) }), 150);
+} else if (arenaMatchParam && !isHeadless && !isDemo) {
   setTimeout(() => {
     app.sound?.unlock?.();
     app.arena?.joinMatch({
@@ -691,7 +694,7 @@ startBtn.onclick = e => {
 };
 
 if (isHeadless || isDemo) startBtn.click();
-else if (!arenaMatchParam) {
+else if (!arenaMatchParam && !arenaLiveParam) {
   try {
     app.closeDeployment = showDeployment();
     const humanSeat = app.lobbyShell.lobby.seats.find(seat => seat.role === 'human') ?? app.lobbyShell.lobby.seats[0];

@@ -316,9 +316,43 @@ export class Sound {
     return true;
   }
 
+  _cancelAndHold(param, t) {
+    if (!param) return;
+    if (typeof param.cancelAndHoldAtTime === 'function') {
+      param.cancelAndHoldAtTime(t);
+    } else {
+      param.cancelScheduledValues(t);
+      if (typeof param.setValueAtTime === 'function') param.setValueAtTime(param.value, t);
+    }
+  }
+
+  releaseDuck(recoverSec = 0.28) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this._duckHoldUntil = t;
+    this._duckUntil = t + recoverSec;
+    if (!this.musicPaused && this.musicBus?.gain) {
+      this._cancelAndHold(this.musicBus.gain, t);
+      this.musicBus.gain.setTargetAtTime(this.musicBase ?? 0.2, t, recoverSec);
+    }
+    if (this.ambienceBus?.gain) {
+      this._cancelAndHold(this.ambienceBus.gain, t);
+      this.ambienceBus.gain.setTargetAtTime(this.ambienceBase ?? 0.5, t, recoverSec);
+    }
+  }
+
   setAnchorDucking(active) {
-    this.anchorDucking = !!active;
-    if (this.anchorDucking) this._stopActiveVoice();
+    const next = !!active;
+    const changed = this.anchorDucking !== next;
+    this.anchorDucking = next;
+    if (next) this._stopActiveVoice();
+    if (this.ctx && this.sfxBus?.gain) {
+      const t = this.ctx.currentTime;
+      const base = this.sfxBase ?? (this.settings.sfx * this.settings.sfx);
+      this._cancelAndHold(this.sfxBus.gain, t);
+      this.sfxBus.gain.setTargetAtTime(next ? base * 0.58 : base, t, next ? 0.05 : 0.14);
+    }
+    if (changed && !next) this.releaseDuck(0.28);
   }
 
   // Adaptive BGM intensity driven by live Broadcast Director hype phase (CALM -> TENSION -> CLASH -> CLIMAX)
@@ -334,10 +368,26 @@ export class Sound {
           : 0;
     if (this.musicFilter?.frequency && !this.tacticalSlow && this.ctx) {
       const targetFreq = phase === 'CLIMAX' ? 6200 : phase === 'CLASH' ? 4600 : phase === 'TENSION' ? 3200 : 2400;
+      if (this._lastBroadcastFilterFreq !== targetFreq) {
+        this._lastBroadcastFilterFreq = targetFreq;
+        if (typeof this.musicFilter.frequency.setTargetAtTime === 'function') {
+          this.musicFilter.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.35);
+        } else {
+          this.musicFilter.frequency.value = targetFreq;
+        }
+      }
+    }
+  }
+
+  resetBroadcastHype() {
+    this.broadcastPhase = 'CALM';
+    this.broadcastHypeFloor = 0;
+    this._lastBroadcastFilterFreq = null;
+    if (this.musicFilter?.frequency && !this.tacticalSlow && this.ctx) {
       if (typeof this.musicFilter.frequency.setTargetAtTime === 'function') {
-        this.musicFilter.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.35);
+        this.musicFilter.frequency.setTargetAtTime(22000, this.ctx.currentTime, 0.25);
       } else {
-        this.musicFilter.frequency.value = targetFreq;
+        this.musicFilter.frequency.value = 22000;
       }
     }
   }
@@ -375,6 +425,7 @@ export class Sound {
       const requestedAt = now;
       this.loadVoice(id, lang).then(buf => {
         if (!buf || !this.voiceEnabled || this.settings.muted) return;
+        if (this.anchorDucking && (!urgent || (spec?.priority || 1) < 3)) return;
         const doneAt = performance.now();
         if (doneAt - requestedAt > 850) return; // 避免延迟过长产生滞后播报，且绝不消耗冷却
         if (!urgent && doneAt - (this.voiceLast[cat] ?? -Infinity) < catGap) return;
@@ -452,7 +503,9 @@ export class Sound {
     }
     if (!this.ctx) return;
     this.master.gain.value = this.settings.muted ? 0 : 1;
-    this.sfxBus.gain.value = this.settings.sfx * this.settings.sfx;
+    this.sfxBase = this.settings.sfx * this.settings.sfx;
+    this.sfxBus.gain.cancelScheduledValues(this.ctx.currentTime);
+    this.sfxBus.gain.value = this.anchorDucking ? this.sfxBase * 0.58 : this.sfxBase;
     if (this.voiceBus) {
       this.voiceBus.gain.value = this.voiceEnabled ? Math.min(1.12, Math.sqrt(Math.max(0, this.settings.sfx)) * 0.95) : 0;
     }
@@ -483,11 +536,11 @@ export class Sound {
     this._duckHoldUntil = effHoldUntil;
     this._duckRecoverSec = effRecover;
     if (!this.musicPaused) {
-      this.musicBus.gain.cancelScheduledValues(t);
+      this._cancelAndHold(this.musicBus.gain, t);
       this.musicBus.gain.setTargetAtTime(this.musicBase * effMusicMul, t, 0.02);
       this.musicBus.gain.setTargetAtTime(this.musicBase, effHoldUntil, effRecover);
     }
-    this.ambienceBus.gain.cancelScheduledValues(t);
+    this._cancelAndHold(this.ambienceBus.gain, t);
     this.ambienceBus.gain.setTargetAtTime((this.ambienceBase ?? 0.5) * effAmbMul, t, 0.03);
     this.ambienceBus.gain.setTargetAtTime(this.ambienceBase ?? 0.5, effHoldUntil, effRecover * 0.8);
     this._duckUntil = Math.max(this._duckUntil || 0, effHoldUntil + effRecover * 0.8);

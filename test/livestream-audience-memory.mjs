@@ -10,6 +10,7 @@ import {
   parseDanmakuPreferences,
   formatViewerBadge,
   adaptUnitForFaction,
+  normalizeViewerId,
 } from '../src/sim/viewerMemory.js';
 import { createPersistentViewerStore } from '../scripts/arena-viewers-store.mjs';
 import { AUDIENCE_MUTATORS, pickPollOptions } from '../src/sim/audienceEvents.js';
@@ -22,8 +23,11 @@ import { createArenaManager, callMcpTool } from '../scripts/arena-core.mjs';
 import { createAgentArenaServer } from '../scripts/agent-server.mjs';
 import { createArenaTtsService, sanitizeSpeechText, stripCosyVoiceTags, ANCHOR_PERSONAS } from '../scripts/arena-tts.mjs';
 import { triggerDirectorHighlight } from '../scripts/arena-director.mjs';
+import { normalizePlatformEvent, detectSideFromText } from '../scripts/live-bridge.mjs';
 import { createBroadcastAtmosphere } from '../src/ui/broadcastAtmosphere.js';
 import { Sound } from '../src/audio/audio.js';
+import { observeWorldForSide, executeAgentActions } from '../src/sim/agentProtocol.js';
+import { setBroadcastSpotlight, syncBroadcastSpotlightBeacon } from '../src/render/battlefieldOverlays.js';
 
 test('LS-1: Persistent Viewer Memory learns faction, favorite unit, chaos style, loyalty, streaks & grudges across reloads', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ra-viewers-'));
@@ -198,10 +202,10 @@ test('LS-3: Win-Prob Comeback detector, 45s Instant Karma, full Arena Audience l
   const closed = mgr.sendAudienceEvent(room.id, { type: 'closePoll' });
   assert.equal(closed.result.resolved, true);
 
-  // Cheer until fan energy triggers support (5 cheers * 22 >= 100)
+  // Cheer until fan energy triggers support (8 distinct viewers cheering reaches 100%, while single-viewer spam is cooldown-limited!)
   let supportTriggered = false;
-  for (let i = 0; i < 6; i++) {
-    const ch = mgr.sendAudienceEvent(room.id, { type: 'cheer', user: '阿伟', platform: 'bili', side: 'player' });
+  for (let i = 0; i < 8; i++) {
+    const ch = mgr.sendAudienceEvent(room.id, { type: 'cheer', user: i === 0 ? '阿伟' : `粉丝${i}`, platform: 'bili', side: 'player' });
     if (ch.triggered) supportTriggered = true;
   }
   assert.equal(supportTriggered, true, 'Fan energy reaching 100% triggers deterministic audienceSupport');
@@ -211,7 +215,7 @@ test('LS-3: Win-Prob Comeback detector, 45s Instant Karma, full Arena Audience l
   const audEnd = mgr.getAudienceState(room.id);
   assert.ok(audEnd.showRecap, 'Match end produces Broadcast Show Recap');
   assert.equal(audEnd.showRecap.topPredictor?.name, '阿伟');
-  assert.equal(audEnd.showRecap.topFollowers.length, 1);
+  assert.ok(audEnd.showRecap.topFollowers.length >= 1 && audEnd.showRecap.topFollowers[0]?.name === '阿伟');
   mgr.destroyAll();
 
   // 3) Live ephemeral HTTP REST server check (/api/arena/matches/:id/audience & /api/arena/viewers)
@@ -297,14 +301,14 @@ test('LS-4: Blind-review P0/P1 hardening — prototype safety, cross-platform UI
 
     // Cheer fills fanEnergy -> triggers support on 1st fill -> 2nd fill during 22s cooldown preserves fanEnergy (doesn't wipe to 0)
     let firstTrig = false;
-    for (let i = 0; i < 6; i++) {
-      const ch = mgr.sendAudienceEvent(room.id, { type: 'cheer', user: '阿伟', platform: 'bili', side: 'enemy' });
+    for (let i = 0; i < 8; i++) {
+      const ch = mgr.sendAudienceEvent(room.id, { type: 'cheer', user: `红粉A${i}`, platform: 'bili', side: 'enemy' });
       if (ch.triggered) firstTrig = true;
     }
     assert.equal(firstTrig, true);
     let secondTrig = false;
-    for (let i = 0; i < 6; i++) {
-      const ch = mgr.sendAudienceEvent(room.id, { type: 'cheer', user: '阿伟', platform: 'bili', side: 'enemy' });
+    for (let i = 0; i < 8; i++) {
+      const ch = mgr.sendAudienceEvent(room.id, { type: 'cheer', user: `红粉B${i}`, platform: 'bili', side: 'enemy' });
       if (ch.triggered) secondTrig = true;
     }
     assert.equal(secondTrig, false, 'Support cooldown prevents immediate 2nd trigger');
@@ -677,5 +681,228 @@ test('LS-8: mapId Biome Alias, Objective Heist / Superweapon Launch Director Hoo
     assert.equal(spot3d, null, 'Destroy clears 3D spotlight beacon');
   } finally {
     mgr.destroyAll();
+  }
+});
+
+test('LS-9: Live Platform Danmaku Bridge (Bilibili/Douyin/Webhook), /live/current Auto-Bind, liveViewerChat & topFans Ticker', async () => {
+  const srv = createAgentArenaServer({
+    port: 0,
+    host: '127.0.0.1',
+    silent: true,
+    viewerStorePath: null,
+    ttsEnabled: false,
+  });
+  const { port } = await srv.start();
+  try {
+    const base = `http://127.0.0.1:${port}`;
+    // 1) Before any match exists, /live/current returns matchId: null cleanly
+    const emptyLive = await (await fetch(`${base}/api/arena/live/current`)).json();
+    assert.equal(emptyLive.ok, true);
+    assert.equal(emptyLive.matchId, null);
+
+    // 2) Create & start a match on Twin Rivers ('river')
+    const created = await (await fetch(`${base}/api/arena/matches`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset: 'agent_vs_agent', mapId: 'river', stepMode: true }),
+    })).json();
+    await fetch(`${base}/api/arena/matches/${created.id}/start`, { method: 'POST' });
+
+    const liveCur = await (await fetch(`${base}/api/arena/live/current`)).json();
+    assert.equal(liveCur.matchId, created.id, '/api/arena/live/current resolves active running match');
+
+    // 3) Ingest mixed Bilibili OpenBLive + Douyin + Gift + Natural Chinese commands WITHOUT specifying matchId!
+    const ingestRes = await (await fetch(`${base}/api/arena/bridge/ingest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        events: [
+          { cmd: 'LIVE_OPEN_PLATFORM_DM', data: { uname: '阿伟', uid: '10086', msg: '押蓝' } },
+          { cmd: 'INTERACT_WORD', data: { uname: '老张', uid: '20001' } },
+          { cmd: 'SEND_GIFT', data: { uname: '阿伟', uid: '10086', gift_name: '光棱空投', price: 1000 } },
+          { platform: 'douyin', event: 'chat', user: '小橘猫', userId: 'dy-77', content: '加油 蓝军冲啊！这波必胜' },
+          { platform: 'douyin', event: 'chat', user: '雪原老炮', userId: 'dy-88', content: '老孙快看中桥要打大团了！' },
+        ],
+      }),
+    })).json();
+
+    assert.equal(ingestRes.ok, true);
+    assert.equal(ingestRes.matchId, created.id);
+    assert.equal(ingestRes.ingested, 5);
+
+    // 4) Verify predictions, fan energy, liveViewerChat (for Anchors!), golden VIP danmaku & topFans ticker!
+    const brief = await (await fetch(`${base}/api/arena/matches/${created.id}/anchor`)).json();
+    assert.equal(brief.audience.predictions.player, 1, 'Bilibili "押蓝" locked Blue prediction');
+    assert.ok(brief.audience.fanEnergy.player > 0, 'Douyin "加油 蓝军冲啊" charged Blue fan energy');
+    assert.ok(brief.audience.liveViewerChat.some(c => c.user === '雪原老炮' && c.text.includes('中桥')), 'Real viewer chat exposed in broadcastBrief for Anchor shoutouts');
+
+    const aud = await (await fetch(`${base}/api/arena/matches/${created.id}/audience`)).json();
+    assert.ok(Array.isArray(aud.topFans) && aud.topFans.length >= 2, 'topFans leaderboard populated for Channel Ticker');
+    assert.ok(aud.director.danmaku.some(b => b.style === 'vip' && b.user === '雪原老炮'), 'Bridge chat spawns golden VIP danmaku bullet');
+
+    const health = await (await fetch(`${base}/api/arena/health`)).json();
+    assert.ok(health.obsLiveUrl.includes('?live=1&broadcast=1&autonext=1'));
+    assert.equal(health.bridge.totalIngested, 5);
+    assert.equal(health.bridge.byPlatform.bili, 3);
+    assert.equal(health.bridge.byPlatform.douyin, 2);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('LS-10: Wave-4 Multi-Role Audit Hardening — Security, Bridge Regex/Bili, Anti-Spam, Director Accuracy, Agent Aliases, 3D Spotlight & Audio Reset', async () => {
+  // 1) Cross-platform UID hijack defense, masked uid="0", legacy profile migration & XSS sanitization
+  assert.equal(normalizeViewerId('bili:10086', 'Attacker', 'web'), 'web:bili_10086', 'Web client cannot forge bili: prefix');
+  assert.equal(normalizeViewerId('0', '匿名老铁', 'bili'), 'bili:匿名老铁', 'Bilibili masked uid=0 falls back to username');
+  const vStore = createViewerMemoryStore();
+  vStore.recordFollow({ name: '阿伟', platform: 'bili', now: 100 });
+  const migrated = vStore.ensure({ viewerId: '10086', name: '阿伟', platform: 'bili', now: 200 });
+  assert.equal(migrated.viewerId, 'bili:10086', 'Legacy name-keyed profile migrates cleanly when numeric UID arrives');
+  assert.equal(migrated.followed, true, 'Migration preserves follower status');
+  assert.equal(vStore.list().length, 1, 'Migration avoids splitting duplicate profiles');
+  const xssProf = vStore.ensure({ viewerId: 'xss1', name: '<img src=x onerror=alert(1)>老黑', platform: 'bili', now: 300 });
+  assert.ok(!xssProf.name.includes('<') && !xssProf.name.includes('>'), 'HTML angle brackets stripped from viewer names');
+
+  // 2) Live Bridge Chinese side detection (\b fix), negation guards, Bilibili INTERACT_WORD msg_type & silver gift filter
+  assert.equal(detectSideFromText('红军加油！'), 'enemy', 'Chinese 红军加油 accurately routes to enemy');
+  assert.equal(detectSideFromText('蓝军冲啊'), 'player', 'Chinese 蓝军冲啊 accurately routes to player');
+  assert.equal(detectSideFromText('别押蓝'), null, 'Negated bet is ignored');
+  assert.equal(detectSideFromText('炸红军老家'), null, 'Attack target phrase does not invert allegiance');
+  const enterEvt = normalizePlatformEvent({ cmd: 'INTERACT_WORD', data: { uname: '路人甲', uid: '3001', msg_type: 1 } });
+  assert.equal(enterEvt?.kind, 'enter', 'Bilibili room entry (msg_type=1) is lightweight enter, not follow');
+  const followEvt = normalizePlatformEvent({ cmd: 'INTERACT_WORD', data: { uname: '真粉乙', uid: '3002', msg_type: 2 } });
+  assert.equal(followEvt?.kind, 'follow', 'Bilibili follow (msg_type=2) parses as follow');
+  assert.equal(normalizePlatformEvent({ cmd: 'SEND_GIFT', data: { uname: '白嫖', uid: '3003', coin_type: 'silver', price: 100 } }), null, 'Free silver gifts ignored');
+  const scEvt = normalizePlatformEvent({ cmd: 'SUPER_CHAT_MESSAGE', data: { user_info: { uname: '金主', uid: '3004' }, price: 30, message: '红军加油' } });
+  assert.equal(scEvt?.giftValue, 300, 'SuperChat RMB yuan scales to giftValue (10pts/RMB, never /100)');
+
+  // 3) Early T3 flagship anti-grief downgrade + per-viewer cheer cooldown + Director derrick/ground-aurora accuracy
+  const mgr = createArenaManager({ ttsEnabled: false });
+  try {
+    const older = mgr.createMatchRoom({ preset: 'agent_vs_agent', map: 'standard', modeKey: 'blitz', seed: 9401, stepMode: true });
+    await new Promise(r => setTimeout(r, 8));
+    const newer = mgr.createMatchRoom({ preset: 'agent_vs_agent', map: 'river', modeKey: 'blitz', seed: 9402, stepMode: true });
+    mgr.startMatchRoom(older.id);
+    mgr.startMatchRoom(newer.id);
+    assert.equal(mgr.getActiveLiveRoom()?.id, newer.id, 'getActiveLiveRoom selects newest running match, not oldest');
+
+    const room = mgr.getMatchRoom(newer.id);
+    const w = room.match.world;
+    // Early free drop requesting T3 flagship 'carrier' at t=0 downgrades to T2 'prism'
+    const dropRes = mgr.sendAudienceEvent(room.id, { type: 'drop', user: '新手', platform: 'bili', side: 'player', unitType: 'carrier', giftValue: 1 });
+    assert.equal(dropRes.ok, true);
+    const droppedUnits = w.unitsOf('player').filter(u => u.viewerOwner?.name === '新手');
+    assert.equal(droppedUnits.length, 1);
+    assert.equal(droppedUnits[0].type, 'prism', 'Early low-gift T3 flagship drop safely downgrades to T2 signature unit');
+
+    // Per-viewer cheer cooldown blocks rapid 0ms spam
+    const c1 = mgr.sendAudienceEvent(room.id, { type: 'cheer', user: '刷屏哥', platform: 'bili', side: 'player' });
+    const c2 = mgr.sendAudienceEvent(room.id, { type: 'cheer', user: '刷屏哥', platform: 'bili', side: 'player' });
+    assert.equal(c1.ok, true);
+    assert.equal(c2.rateLimited, true, 'Rapid repeat cheer from same viewer is cooldown-blocked');
+
+    // Director counts real 'derrick' (not 'oil') and does NOT classify ground 'aurora' as flying AIR_SHOCK
+    const ownYard = w.buildingsOf('player').find(b => b.type === 'yard');
+    w.addBuilding('player', 'derrick', Math.max(4, ownYard.tx - 4), Math.max(4, ownYard.ty));
+    w.addUnit('player', 'aurora', ownYard.x + 2, ownYard.y + 2);
+    mgr.advanceTicks(room, 16);
+    const aud = mgr.getAudienceState(room.id);
+    const pTape = aud.director.seatTape.find(t => t.side === 'player');
+    assert.ok((pTape?.oilDerricks || 0) >= 1, 'Director seatTape accurately counts derrick buildings');
+    assert.notEqual(aud.director.storyline?.arc, 'AIR_SHOCK', 'Ground Aurora tank never triggers false AIR_SHOCK');
+
+    // Agent API aliases (chooseReward, tacticalSurge, toggleLoop, uppercase item) + advisories + actionHint
+    w.credits.player = 5000;
+    w.rewardsBySide.player.surge = 100;
+    w.rewardsBySide.player.pendingChoice = {
+      title: 'Test Choice',
+      options: [{ id: 'war_chest', name: 'War Chest', desc: 'Test' }],
+    };
+    const obs = observeWorldForSide(w, 'player');
+    assert.equal(obs.rewards.pendingChoice.actionHint?.type, 'pickChoice');
+    assert.ok(obs.advisories?.some(a => a.code === 'FLOATING_CASH'), 'Advisories flag high floating cash');
+    assert.ok(obs.advisories?.some(a => a.code === 'PENDING_REWARD_CHOICE'), 'Advisories flag pending reward choice');
+    assert.ok(obs.advisories?.some(a => a.code === 'SURGE_READY'), 'Advisories flag ready tactical surge');
+
+    const actRes = executeAgentActions(w, 'player', [
+      { type: 'chooseReward', option: 'war_chest' },
+      { type: 'tacticalSurge' },
+      { type: 'produce', item: 'RIFLE' },
+    ]);
+    assert.equal(actRes.results[0].type, 'pickChoice', 'chooseReward alias maps to pickChoice');
+    assert.equal(actRes.results[0].ok, true, 'chooseReward executes real reward choice');
+    assert.equal(actRes.results[1].ok, true, 'tacticalSurge alias triggers surge');
+    assert.equal(actRes.results[1].type, 'surge');
+
+    // Deleting room immediately wakes long-poll anchor waiter with ROOM_CLOSED
+    const waiterP = mgr.waitForAnchorBeat(room.id, { maxSec: 10 });
+    mgr.controlMatch(room.id, { action: 'delete' });
+    const wakeOut = await waiterP;
+    assert.equal(wakeOut.deleted, true);
+    assert.equal(wakeOut.wakeReason, 'ROOM_CLOSED');
+  } finally {
+    mgr.destroyAll();
+  }
+
+  // 4) 3D Spotlight beacon dead-unit (0,0) teleport guard
+  const fakeRen = { _spotlightRig: { g: { visible: true, position: { set() {} } } } };
+  setBroadcastSpotlight(fakeRen, { unitId: 999999, x: null, y: null, kind: 'ace_spree', phase: 'CLASH' });
+  syncBroadcastSpotlightBeacon(fakeRen, { entities: new Map(), spectating: true, localSide: 'player' });
+  assert.equal(fakeRen._spotlightRig.g.visible, false, 'Dead/missing tracked unit hides 3D spotlight instead of snapping to (0,0)');
+
+  // 5) TTS [laughter] tag preservation on truncation & Sound.resetBroadcastHype() 22000Hz restore
+  const trunc = sanitizeSpeechText('[laughter]这是一句故意写得非常非常长的测试台词用来验证截断以后笑声标签不会丢失而且结尾会在标点处整齐收口，不会切碎标签！', 28, { preserveCosyTags: true });
+  assert.ok(trunc.includes('[laughter]'), 'Truncation preserves leading [laughter] tag');
+  const snd = new Sound();
+  snd.ctx = { currentTime: 1 };
+  snd.musicFilter = { frequency: { value: 22000 } };
+  snd.setBroadcastHype(90, 'CLIMAX');
+  assert.equal(snd.musicFilter.frequency.value, 6200);
+  snd.resetBroadcastHype();
+  assert.equal(snd.musicFilter.frequency.value, 22000, 'resetBroadcastHype restores full-spectrum 22kHz BGM');
+
+  // 6) Live HTTP security: malformed URL (no crash), dotfile/scripts 403 block, nosniff header & ARENA_BRIDGE_TOKEN auth
+  const srv = createAgentArenaServer({
+    port: 0,
+    host: '127.0.0.1',
+    silent: true,
+    viewerStorePath: null,
+    ttsEnabled: false,
+    bridgeToken: 'secret-wave4',
+  });
+  const { port } = await srv.start();
+  try {
+    const base = `http://127.0.0.1:${port}`;
+    const badUrl = await fetch(`${base}/%E0%A4%A`);
+    assert.equal(badUrl.status, 400, 'Malformed URI encoding returns 400 without crashing server');
+    const healthAfter = await fetch(`${base}/api/arena/health`);
+    assert.equal(healthAfter.status, 200, 'Server remains healthy after malformed URI');
+
+    assert.equal((await fetch(`${base}/.env`)).status, 403, 'Dotfiles blocked with 403');
+    assert.equal((await fetch(`${base}/scripts/agent-server.mjs`)).status, 403, 'Server source files blocked with 403');
+    assert.equal((await fetch(`${base}/package.json`)).status, 403, 'Non-allowlisted root files blocked with 403');
+    const idxRes = await fetch(`${base}/index.html`);
+    assert.equal(idxRes.status, 200);
+    assert.equal(idxRes.headers.get('x-content-type-options'), 'nosniff');
+
+    const unauthBridge = await fetch(`${base}/api/arena/bridge/ingest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ events: [] }),
+    });
+    assert.equal(unauthBridge.status, 401, 'Bridge ingest requires X-Bridge-Token when configured');
+    await fetch(`${base}/api/arena/matches`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset: 'agent_vs_agent', stepMode: true }),
+    });
+    const authBridge = await fetch(`${base}/api/arena/bridge/ingest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Bridge-Token': 'secret-wave4' },
+      body: JSON.stringify({ events: [] }),
+    });
+    assert.equal(authBridge.status, 200, 'Authorized bridge ingest succeeds');
+  } finally {
+    await srv.close();
   }
 });

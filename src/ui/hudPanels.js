@@ -4,6 +4,7 @@
 import { UNITS, BUILDINGS, UPGRADES, UNIT_SKILLS, HERO_SKILLS, TICK_RATE } from '../config.js';
 import { SIDE_COLORS } from '../data/sidePalette.js';
 import { portraitSvg } from './drama.js';
+import { escapeHtml as esc } from './html.js';
 import { isEn, locArmor, locHeroSkill, locItemName, locStance } from '../i18n/i18n.js';
 import { cargoUsed } from '../sim/garrison.js';
 import { unitServiceRecord } from '../data/unitIdentity.js';
@@ -23,7 +24,6 @@ import {
   buildPassengerChips,
 } from './hudSelectors.js';
 import { defOfItem } from './hudTooltips.js';
-import { escapeHtml as esc } from './html.js';
 import { createHudPanelRegistry } from '../engine/hudController.js';
 
 export { updateBuildGrid, updateGroupBar, updateDock } from './hudDockPanels.js';
@@ -231,16 +231,16 @@ export function updateSelInfo(ui) {
     if (e.kind === 'unit' && e.oq?.length) html += en ? `${sep}Queue×${e.oq.length} (Shift)` : `　队列×${e.oq.length}（Shift 追加）`;
     if (e.kind === 'unit') {
       const persona = unitPersona(e, ui.world);
-      const pName = persona ? (en ? persona.en : persona.zh) : '';
-      const pBio = persona ? (en ? persona.bioEn : persona.bioZh) : '';
+      const pName = persona ? esc(en ? persona.en : persona.zh) : '';
+      const pBio = persona ? esc(en ? persona.bioEn : persona.bioZh) : '';
       const portrait = portraitSvg(persona?.portrait || 'armor');
       const miracle = e.miracleMedal ? `<span class="sel-tag-miracle">✦ ${en ? 'Miracle' : '死里逃生'}</span>` : '';
       const bond = e.bondPartner
-        ? `<div class="sel-bond">${en ? 'Buddy: ' : '并肩战友：'}<b>${en ? e.bondPartner.nameEn : e.bondPartner.nameZh}</b>${e.bondPartner.kia ? `<em class="kia">${en ? 'KIA' : '已殉职'}</em>` : ''}</div>`
+        ? `<div class="sel-bond">${en ? 'Buddy: ' : '并肩战友：'}<b>${esc(en ? e.bondPartner.nameEn : e.bondPartner.nameZh)}</b>${e.bondPartner.kia ? `<em class="kia">${en ? 'KIA' : '已殉职'}</em>` : ''}</div>`
         : '';
       const mems = (e.memories || []).slice(-2);
       const memHtml = mems.length
-        ? `<ul class="sel-mems">${mems.map(m => `<li><b>${m.clock}</b><span>${en ? m.en : m.zh}</span></li>`).join('')}</ul>`
+        ? `<ul class="sel-mems">${mems.map(m => `<li><b>${esc(m.clock)}</b><span>${esc(en ? m.en : m.zh)}</span></li>`).join('')}</ul>`
         : (pBio ? `<div class="sel-bio">“${pBio}”</div>` : '');
       const vetP = unitVetProgress(e, en);
       const xpHtml = vetP

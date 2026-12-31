@@ -18,13 +18,14 @@ const execFileAsync = promisify(execFile);
 
 const MAX_CLIPS = 72;
 const MAX_TEXT_LEN = 64;
-const MAX_CONCURRENT = 4;
+const MAX_CONCURRENT = 2;
 const SYNTH_TIMEOUT_MS = 10500;
-const COSYVOICE_TIMEOUT_MS = 20000;
+const COSYVOICE_TIMEOUT_MS = 9000;
 const DEFAULT_COSYVOICE_URL = 'http://192.168.4.12:50000';
+const SAFE_TTS_AUDIO_MIME_RE = /^audio\/(wav|x-wav|wave|mpeg|mp3|ogg|webm|flac|aiff)$/i;
 
 // Direct TCP HTTP/HTTPS helper immune to HTTP_PROXY/ALL_PROXY env vars for LAN GPU servers (e.g. 192.168.4.12:50000)
-function directHttpRequest(urlStr, { method = 'GET', headers = {}, body = null, timeoutMs = 5000 } = {}) {
+function directHttpRequest(urlStr, { method = 'GET', headers = {}, body = null, timeoutMs = 5000, maxBytes = 2 * 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
     let parsed;
     try {
@@ -33,12 +34,25 @@ function directHttpRequest(urlStr, { method = 'GET', headers = {}, body = null, 
       reject(err);
       return;
     }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      reject(new Error(`Unsupported protocol: ${parsed.protocol}`));
+      return;
+    }
     const mod = parsed.protocol === 'https:' ? https : http;
     const payload = body == null ? null : (Buffer.isBuffer(body) ? body : Buffer.from(String(body), 'utf8'));
     const reqHeaders = { ...headers };
     if (payload && !reqHeaders['Content-Length'] && !reqHeaders['content-length']) {
       reqHeaders['Content-Length'] = String(payload.length);
     }
+    let settled = false;
+    let deadlineTimer = null;
+    const settle = (err, val) => {
+      if (settled) return;
+      settled = true;
+      if (deadlineTimer) clearTimeout(deadlineTimer);
+      if (err) reject(err);
+      else resolve(val);
+    };
     const req = mod.request(
       {
         protocol: parsed.protocol,
@@ -51,9 +65,18 @@ function directHttpRequest(urlStr, { method = 'GET', headers = {}, body = null, 
       },
       res => {
         const chunks = [];
-        res.on('data', chunk => chunks.push(chunk));
+        let totalBytes = 0;
+        res.on('data', chunk => {
+          totalBytes += chunk.length;
+          if (totalBytes > maxBytes) {
+            req.destroy(new Error(`HTTP response exceeded ${maxBytes} bytes`));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('error', err => settle(err));
         res.on('end', () => {
-          resolve({
+          settle(null, {
             status: res.statusCode || 0,
             ok: (res.statusCode || 0) >= 200 && (res.statusCode || 0) < 300,
             headers: res.headers || {},
@@ -62,10 +85,14 @@ function directHttpRequest(urlStr, { method = 'GET', headers = {}, body = null, 
         });
       },
     );
+    deadlineTimer = setTimeout(() => {
+      req.destroy(new Error(`HTTP deadline exceeded (${timeoutMs}ms)`));
+    }, Math.max(500, timeoutMs + 250));
+    deadlineTimer.unref?.();
     req.on('timeout', () => {
       req.destroy(new Error(`HTTP timeout after ${timeoutMs}ms`));
     });
-    req.on('error', reject);
+    req.on('error', err => settle(err));
     if (payload) req.write(payload);
     req.end();
   });
@@ -164,11 +191,36 @@ export function sanitizeSpeechText(raw, maxLen = MAX_TEXT_LEN, { preserveCosyTag
   let clean = str.replace(/\s+/g, ' ').trim();
   const visibleLen = stripCosyVoiceTags(clean).length;
   if (visibleLen > maxLen) {
-    // Truncate cleanly at sentence punctuation without cutting a [laughter] tag in half
-    const stripped = stripCosyVoiceTags(clean);
-    const slice = stripped.slice(0, maxLen);
-    const punct = Math.max(slice.lastIndexOf('！'), slice.lastIndexOf('。'), slice.lastIndexOf('？'), slice.lastIndexOf('，'), slice.lastIndexOf('!'), slice.lastIndexOf('.'));
-    clean = (punct >= Math.floor(maxLen * 0.55) ? slice.slice(0, punct + 1) : slice).trim();
+    if (preserveCosyTags) {
+      // Truncate cleanly on visible characters while preserving earlier [laughter]/[breath] vocal tags intact
+      const tokens = clean.split(/(\[(?:laughter|breath)\])/gi);
+      let out = '';
+      let visCount = 0;
+      for (const tok of tokens) {
+        if (!tok) continue;
+        if (/^\[(?:laughter|breath)\]$/i.test(tok)) {
+          if (visCount < maxLen) out += tok;
+          continue;
+        }
+        const rem = maxLen - visCount;
+        if (rem <= 0) break;
+        if (tok.length <= rem) {
+          out += tok;
+          visCount += tok.length;
+        } else {
+          const piece = tok.slice(0, rem);
+          const punct = Math.max(piece.lastIndexOf('！'), piece.lastIndexOf('。'), piece.lastIndexOf('？'), piece.lastIndexOf('，'), piece.lastIndexOf('!'), piece.lastIndexOf('.'));
+          out += (punct >= Math.floor(rem * 0.45) ? piece.slice(0, punct + 1) : piece);
+          visCount = maxLen;
+          break;
+        }
+      }
+      clean = out.replace(/(?:\[(?:laughter|breath)\]\s*)+$/gi, '').trim();
+    } else {
+      const slice = clean.slice(0, maxLen);
+      const punct = Math.max(slice.lastIndexOf('！'), slice.lastIndexOf('。'), slice.lastIndexOf('？'), slice.lastIndexOf('，'), slice.lastIndexOf('!'), slice.lastIndexOf('.'));
+      clean = (punct >= Math.floor(maxLen * 0.55) ? slice.slice(0, punct + 1) : slice).trim();
+    }
   }
   return clean;
 }
@@ -205,11 +257,14 @@ async function synthViaCosyVoice(text, { speaker, mood, lang, instruct }, baseUr
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text, speaker, mood, lang, ...(instruct ? { instruct } : {}) }),
     timeoutMs: COSYVOICE_TIMEOUT_MS,
+    maxBytes: 2 * 1024 * 1024,
   });
   if (!res.ok) return null;
   const buf = res.body;
   if (!buf || buf.length < 512) return null;
-  const contentType = String(res.headers['content-type'] || 'audio/wav');
+  const rawMime = String(res.headers['content-type'] || 'audio/wav').split(';')[0].trim().toLowerCase();
+  if (!SAFE_TTS_AUDIO_MIME_RE.test(rawMime)) return null;
+  const contentType = rawMime;
   const hdrDur = Number(res.headers['x-duration-sec']);
   const durationSec = Number.isFinite(hdrDur) && hdrDur > 0.2 ? hdrDur : Math.max(1.2, buf.length / 48000);
   return { buffer: buf, contentType, engine: 'cosyvoice3', durationSec };
@@ -279,30 +334,36 @@ export function createArenaTtsService({
   let cosyReady = false;
   let cosyProbedAt = 0;
   let cosyFailures = 0;
-  let cosySuccesses = 0;
-  let edgeSuccesses = 0;
+  let inFlightProbe = null;
   let edgeConsecutiveFailures = 0;
+  let edgeFailedAt = 0;
 
   async function ensureCosyReady() {
     if (!cosyUrl) return false;
     const now = Date.now();
-    if (cosyReady && cosyFailures < 3) return true;
+    if (cosyReady && cosyFailures < 2) return true;
+    if (inFlightProbe) return inFlightProbe;
     // Re-probe at most every 25s if offline so LAN requests never stall when .12 is off!
     if (now - cosyProbedAt < 25000) return false;
     cosyProbedAt = now;
-    try {
-      const r = await directHttpRequest(`${cosyUrl}/health`, { timeoutMs: 1200 });
-      if (r.ok) {
-        const j = JSON.parse(r.body.toString('utf8'));
-        if (j?.ok) {
-          cosyReady = true;
-          cosyFailures = 0;
-          return true;
+    inFlightProbe = (async () => {
+      try {
+        const r = await directHttpRequest(`${cosyUrl}/health`, { timeoutMs: 1400, maxBytes: 64 * 1024 });
+        if (r.ok) {
+          const j = JSON.parse(r.body.toString('utf8'));
+          if (j?.ok) {
+            cosyReady = true;
+            cosyFailures = 0;
+            return true;
+          }
         }
-      }
-    } catch { /* unreachable — silently fall through to edge-tts */ }
-    cosyReady = false;
-    return false;
+      } catch { /* unreachable — silently fall through to edge-tts */ }
+      cosyReady = false;
+      return false;
+    })().finally(() => {
+      inFlightProbe = null;
+    });
+    return inFlightProbe;
   }
 
   // Non-blocking startup probe so `/api/arena/health` reports `cosyvoice3` immediately when .12 is online!
@@ -315,7 +376,7 @@ export function createArenaTtsService({
       const oldestId = clips.keys().next().value;
       const old = clips.get(oldestId);
       clips.delete(oldestId);
-      if (old?.key) textKeyToId.delete(old.key);
+      if (old?.key && textKeyToId.get(old.key) === oldestId) textKeyToId.delete(old.key);
     }
     const durationSec = Number.isFinite(result.durationSec) ? result.durationSec : Math.max(1.4, result.buffer.length / 6000);
     clips.set(clipId, { ...result, durationSec, key, createdAt: Date.now() });
@@ -335,6 +396,9 @@ export function createArenaTtsService({
       const existingId = textKeyToId.get(key);
       if (existingId && clips.has(existingId)) {
         const hit = clips.get(existingId);
+        // True LRU refresh on cache hit
+        clips.delete(existingId);
+        clips.set(existingId, hit);
         job.resolve({ clipId: existingId, contentType: hit.contentType, engine: hit.engine, durationSec: hit.durationSec, cached: true });
         return;
       }
@@ -348,32 +412,42 @@ export function createArenaTtsService({
           try {
             result = await synthViaCosyVoice(job.text, { speaker: persona.id, mood: job.mood, lang, instruct: job.instruct || null }, cosyUrl);
             if (result) {
-              cosySuccesses++;
               cosyFailures = 0;
             } else {
               cosyFailures++;
+              if (cosyFailures >= 2) {
+                cosyReady = false;
+                cosyProbedAt = Date.now();
+              }
             }
           } catch {
             cosyFailures++;
-            if (cosyFailures >= 3) cosyReady = false;
+            if (cosyFailures >= 2) {
+              cosyReady = false;
+              cosyProbedAt = Date.now();
+            }
           }
         }
-        // 2) Secondary: Edge Neural TTS (only if CosyVoice3 wasn't active or failed completely)
-        if (!result && edgeRunner && edgeConsecutiveFailures < 4 && cosySuccesses === 0) {
+        // 2) Secondary: Edge Neural TTS — automatic failover whenever CosyVoice3 is unavailable or failed this line!
+        const edgeCooldownDone = edgeConsecutiveFailures >= 4 && (Date.now() - edgeFailedAt >= 45000);
+        if (edgeCooldownDone) edgeConsecutiveFailures = 0;
+        if (!result && edgeRunner && edgeConsecutiveFailures < 4) {
           for (let attempt = 0; attempt < 2 && !result; attempt++) {
             try {
               result = await synthViaEdgeTts(job.text, { voice, rate: prosody.rate, volume: prosody.volume }, edgeRunner);
               if (result) {
-                edgeSuccesses++;
                 edgeConsecutiveFailures = 0;
               }
             } catch {
-              if (attempt === 1) edgeConsecutiveFailures++;
+              if (attempt === 1) {
+                edgeConsecutiveFailures++;
+                edgeFailedAt = Date.now();
+              }
             }
           }
         }
-        // 3) Tertiary: macOS `say` (only if neither CosyVoice3 nor edge-tts worked)
-        if (!result && cosySuccesses === 0 && edgeSuccesses === 0) {
+        // 3) Tertiary: macOS `say` (last-resort local audio if both CosyVoice3 and edge-tts failed)
+        if (!result && process.platform === 'darwin') {
           try {
             result = await synthViaMacSay(job.text, { macVoice, macRate: prosody.macRate });
           } catch { /* client WebSpeech fallback */ }
@@ -401,11 +475,12 @@ export function createArenaTtsService({
   }
 
   function synthesize({ text, speaker = 'lead', mood = 'calm', lang = 'zh', instruct = null } = {}) {
-    const clean = sanitizeSpeechText(text, MAX_TEXT_LEN, { preserveCosyTags: true });
+    const maxLen = lang === 'en' ? 96 : MAX_TEXT_LEN;
+    const clean = sanitizeSpeechText(text, maxLen, { preserveCosyTags: true });
     if (!clean || (!enabled && !synthFn)) return Promise.resolve(null);
     if (queue.length >= 6) {
       const dropped = queue.shift();
-      dropped?.resolve(null);
+      dropped?.resolve({ dropped: true });
     }
     return new Promise(resolve => {
       queue.push({ text: clean, speaker, mood, lang, instruct: instruct ? String(instruct).trim().slice(0, 120) : null, resolve });
@@ -416,15 +491,28 @@ export function createArenaTtsService({
   function getClip(clipId) {
     if (!clipId || typeof clipId !== 'string') return null;
     const hit = clips.get(clipId);
-    return hit ? { buffer: hit.buffer, contentType: hit.contentType, engine: hit.engine, durationSec: hit.durationSec } : null;
+    if (!hit) return null;
+    clips.delete(clipId);
+    clips.set(clipId, hit);
+    return { buffer: hit.buffer, contentType: hit.contentType, engine: hit.engine, durationSec: hit.durationSec };
+  }
+
+  function clear() {
+    while (queue.length) {
+      const dropped = queue.shift();
+      dropped?.resolve({ dropped: true });
+    }
+    clips.clear();
+    textKeyToId.clear();
   }
 
   function stats() {
+    const edgeAvailable = !!(edgeRunner && (edgeConsecutiveFailures < 4 || (Date.now() - edgeFailedAt >= 45000)));
     const engine = synthFn
       ? 'custom'
       : cosyReady
         ? 'cosyvoice3'
-        : (edgeRunner && edgeConsecutiveFailures < 4 ? 'edge-tts' : (process.platform === 'darwin' ? 'mac-say' : 'browser-fallback'));
+        : (edgeAvailable ? 'edge-tts' : (process.platform === 'darwin' ? 'mac-say' : 'browser-fallback'));
     return {
       enabled: !!(enabled || synthFn),
       engine,
@@ -439,6 +527,7 @@ export function createArenaTtsService({
   return {
     synthesize,
     getClip,
+    clear,
     stats,
   };
 }

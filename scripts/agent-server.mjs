@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { createArenaManager, handleMcpJsonRpc, MCP_TOOLS, MCP_PROTOCOL_VERSION } from './arena-core.mjs';
 import { createPersistentViewerStore } from './arena-viewers-store.mjs';
 import { createArenaTtsService } from './arena-tts.mjs';
+import { createLivePlatformBridge, resolveActiveLiveMatch } from './live-bridge.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WS_MAGIC = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -143,43 +144,66 @@ function attachWebSocket(socket, onMessage, onClose) {
   return api;
 }
 
-function readJsonBody(req, maxBytes = 512 * 1024) {
+function readJsonBody(req, maxBytes = 512 * 1024, timeoutMs = 10000) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
+    let settled = false;
+    const done = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn(val);
+    };
+    const timer = setTimeout(() => {
+      done(reject, Object.assign(new Error('Request body read timeout'), { statusCode: 408 }));
+      try { req.destroy(); } catch { /* ignore */ }
+    }, timeoutMs);
+    timer.unref?.();
     req.on('data', chunk => {
+      if (settled) return;
       total += chunk.length;
       if (total > maxBytes) {
-        reject(new Error('Request body too large'));
-        req.destroy();
+        done(reject, Object.assign(new Error('Request body too large'), { statusCode: 413 }));
+        req.pause();
         return;
       }
       chunks.push(chunk);
     });
     req.on('end', () => {
+      if (settled) return;
       const raw = Buffer.concat(chunks).toString('utf8').trim();
-      if (!raw) return resolve({});
+      if (!raw) return done(resolve, {});
       try {
-        resolve(JSON.parse(raw));
+        done(resolve, JSON.parse(raw));
       } catch {
-        reject(new Error('Invalid JSON body'));
+        done(reject, Object.assign(new Error('Invalid JSON body'), { statusCode: 400 }));
       }
     });
-    req.on('error', reject);
+    req.on('aborted', () => done(reject, Object.assign(new Error('Request aborted'), { statusCode: 499 })));
+    req.on('close', () => { if (!req.complete) done(reject, Object.assign(new Error('Connection closed'), { statusCode: 499 })); });
+    req.on('error', err => done(reject, err));
   });
 }
 
 function sendJson(res, status, data) {
+  if (!res || res.writableEnded || res.destroyed) return;
   const body = JSON.stringify(data);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, Mcp-Session-Id, Accept',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Bridge-Token, Mcp-Session-Id, Accept',
   });
   res.end(body);
 }
+
+const PUBLIC_STATIC_PREFIXES = ['/src/', '/assets/', '/css/', '/vendor/', '/dist/'];
+const PUBLIC_STATIC_FILES = new Set(['/index.html', '/manifest.webmanifest', '/favicon.ico', '/favicon.svg', '/sw.js']);
+const SAFE_AUDIO_MIME_RE = /^audio\/(wav|x-wav|mpeg|mp3|ogg|webm|aiff|x-aiff)(?:;.*)?$/i;
+const MAX_WS_CLIENTS = 128;
 
 export function createAgentArenaServer({
   port = 8090,
@@ -189,11 +213,36 @@ export function createAgentArenaServer({
   viewerStorePath = path.join(ROOT_DIR, 'data', 'arena-viewers.json'),
   ttsEnabled = true,
   ttsSynthFn = null,
+  bridgeToken = process.env.ARENA_BRIDGE_TOKEN || null,
 } = {}) {
   let boundPort = port;
-  const wsClients = new Set(); // { ws, matchId, side }
+  const wsClients = new Set(); // { ws, matchId, side, claimedHumanSide }
+  const ipRateBuckets = new Map();
+  const rootAbs = path.resolve(rootDir);
   const persistedViewers = createPersistentViewerStore(viewerStorePath);
   const ttsService = createArenaTtsService({ enabled: ttsEnabled, synthFn: ttsSynthFn });
+  const liveBridge = createLivePlatformBridge();
+
+  function checkRateLimit(req, limit = 60, windowMs = 10000) {
+    const ip = String(req.socket?.remoteAddress || 'local');
+    const now = Date.now();
+    let b = ipRateBuckets.get(ip);
+    if (!b || now >= b.resetAt) {
+      if (ipRateBuckets.size > 1000) ipRateBuckets.clear();
+      b = { count: 0, resetAt: now + windowMs };
+      ipRateBuckets.set(ip, b);
+    }
+    b.count++;
+    return b.count <= limit;
+  }
+
+  function isBridgeAuthorized(req) {
+    if (!bridgeToken) return true;
+    const hdr = String(req.headers['x-bridge-token'] || '');
+    const auth = String(req.headers.authorization || '');
+    const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+    return hdr === bridgeToken || bearer === bridgeToken;
+  }
 
   const manager = createArenaManager({
     baseUrlProvider: () => `http://localhost:${boundPort}`,
@@ -202,17 +251,29 @@ export function createAgentArenaServer({
     onPersistViewers: () => persistedViewers.scheduleSave(),
     onFlushViewers: () => persistedViewers.flushNow(),
     onAnchorVoice(room, entry) {
+      if (room.status === 'deleted') return;
       const msg = { type: 'anchor_voice', matchId: room.id, entry };
       for (const c of wsClients) {
         if (c.matchId === room.id) c.ws.sendJson(msg);
       }
     },
     onBundle(room, bundle) {
+      if (room.status === 'deleted') return;
       for (const c of wsClients) {
         if (c.matchId === room.id) c.ws.sendJson(bundle);
       }
     },
-    onMatchUpdate() {
+    onMatchUpdate(room) {
+      if (room?.status === 'deleted') {
+        for (const c of wsClients) {
+          if (c.matchId === room.id) {
+            c.matchId = null;
+            c.side = null;
+            c.claimedHumanSide = null;
+            c.ws.sendJson({ type: 'arena_error', message: `Match "${room.id}" was closed` });
+          }
+        }
+      }
       const listMsg = { type: 'arena_matches', matches: manager.listMatches() };
       for (const c of wsClients) {
         if (!c.matchId) c.ws.sendJson(listMsg);
@@ -221,38 +282,73 @@ export function createAgentArenaServer({
   });
 
   function serveStatic(req, res, pathname) {
-    const cleanPath = pathname === '/' ? '/index.html' : decodeURIComponent(pathname);
-    const resolved = path.resolve(rootDir, '.' + cleanPath);
-    if (!resolved.startsWith(path.resolve(rootDir))) {
+    let decoded;
+    try {
+      decoded = pathname === '/' ? '/index.html' : decodeURIComponent(pathname);
+    } catch {
+      res.writeHead(400);
+      res.end('Bad Request');
+      return;
+    }
+    const normWebPath = path.posix.normalize(decoded);
+    if (normWebPath.split('/').some(seg => seg.startsWith('.'))) {
       res.writeHead(403);
       res.end('Forbidden');
       return;
     }
-    fs.stat(resolved, (err, stat) => {
-      if (err || !stat.isFile()) {
-        res.writeHead(404);
-        res.end('Not Found');
+    const allowed = PUBLIC_STATIC_FILES.has(normWebPath) || PUBLIC_STATIC_PREFIXES.some(p => normWebPath.startsWith(p));
+    if (!allowed) {
+      res.writeHead(403);
+      res.end('Forbidden');
+      return;
+    }
+    const resolved = path.resolve(rootAbs, '.' + normWebPath);
+    if (resolved !== rootAbs && !resolved.startsWith(rootAbs + path.sep)) {
+      res.writeHead(403);
+      res.end('Forbidden');
+      return;
+    }
+    fs.realpath(resolved, (rpErr, realPath) => {
+      if (rpErr || (realPath !== rootAbs && !realPath.startsWith(rootAbs + path.sep))) {
+        res.writeHead(rpErr?.code === 'ENOENT' ? 404 : 403);
+        res.end(rpErr?.code === 'ENOENT' ? 'Not Found' : 'Forbidden');
         return;
       }
-      const ext = path.extname(resolved).toLowerCase();
-      res.writeHead(200, {
-        'Content-Type': MIME[ext] || 'application/octet-stream',
-        'Cache-Control': 'no-cache, no-store, must-revalidate',
-        'Access-Control-Allow-Origin': '*',
+      fs.stat(realPath, (err, stat) => {
+        if (err || !stat.isFile()) {
+          res.writeHead(404);
+          res.end('Not Found');
+          return;
+        }
+        const ext = path.extname(realPath).toLowerCase();
+        res.writeHead(200, {
+          'Content-Type': MIME[ext] || 'application/octet-stream',
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          'X-Content-Type-Options': 'nosniff',
+          'Access-Control-Allow-Origin': '*',
+        });
+        fs.createReadStream(realPath).pipe(res);
       });
-      fs.createReadStream(resolved).pipe(res);
     });
   }
 
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url || '/', `http://${req.headers.host || `localhost:${boundPort}`}`);
+    let url;
+    try {
+      url = new URL(req.url || '/', `http://${req.headers.host || `localhost:${boundPort}`}`);
+    } catch {
+      res.writeHead(400);
+      res.end('Bad Request');
+      return;
+    }
     const pathname = url.pathname;
 
+    try {
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization, Mcp-Session-Id, Accept',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Bridge-Token, Mcp-Session-Id, Accept',
       });
       res.end();
       return;
@@ -305,10 +401,12 @@ export function createAgentArenaServer({
         if (mTts && req.method === 'GET') {
           const clip = ttsService.getClip(mTts[1]);
           if (!clip) return sendJson(res, 404, { error: 'TTS clip expired or not found' });
+          const safeMime = SAFE_AUDIO_MIME_RE.test(String(clip.contentType || '')) ? clip.contentType : 'audio/wav';
           res.writeHead(200, {
-            'Content-Type': clip.contentType || 'audio/mpeg',
+            'Content-Type': safeMime,
             'Content-Length': clip.buffer.length,
             'Cache-Control': 'private, max-age=120',
+            'X-Content-Type-Options': 'nosniff',
             'Access-Control-Allow-Origin': '*',
           });
           res.end(clip.buffer);
@@ -322,9 +420,30 @@ export function createAgentArenaServer({
             port: boundPort,
             mcpEndpoint: `http://localhost:${boundPort}/mcp`,
             wsEndpoint: `ws://localhost:${boundPort}/ws/arena`,
+            obsLiveUrl: `http://localhost:${boundPort}/?live=1&broadcast=1&autonext=1`,
+            bridgeEndpoint: `http://localhost:${boundPort}/api/arena/bridge/ingest`,
             activeMatches: manager.listMatches().length,
             tts: ttsService.stats(),
+            bridge: liveBridge.stats(manager),
           });
+        }
+
+        if (pathname === '/api/arena/live/current' && req.method === 'GET') {
+          const cur = resolveActiveLiveMatch(manager);
+          return sendJson(res, 200, {
+            ok: true,
+            matchId: cur?.id || null,
+            match: cur || null,
+            bridge: liveBridge.stats(manager),
+          });
+        }
+
+        if (pathname === '/api/arena/bridge/ingest' && req.method === 'POST') {
+          if (!isBridgeAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'Unauthorized bridge token' });
+          if (!checkRateLimit(req, 90, 10000)) return sendJson(res, 429, { ok: false, error: 'Bridge rate limit exceeded' });
+          const body = await readJsonBody(req);
+          const out = liveBridge.ingest(manager, body);
+          return sendJson(res, out.ok ? 200 : 404, out);
         }
 
         if (pathname === '/api/arena/catalog' && req.method === 'GET') {
@@ -412,9 +531,18 @@ export function createAgentArenaServer({
               if (room.status === 'waiting') manager.startMatchRoom(matchId);
               const ms = Math.max(150, Math.min(10000, Math.round((Number(body.seconds) || 2) * 1000)));
               const deadline = Date.now() + ms;
-              while (Date.now() < deadline && !room.match.world.winner && room.status !== 'ended') {
-                await new Promise(r => setTimeout(r, Math.min(120, Math.max(10, deadline - Date.now()))));
+              let aborted = false;
+              const onClose = () => { if (!res.writableEnded) aborted = true; };
+              res.once('close', onClose);
+              try {
+                while (!aborted && Date.now() < deadline && !room.match.world.winner && room.status !== 'ended' && room.status !== 'deleted') {
+                  await new Promise(r => setTimeout(r, Math.min(120, Math.max(10, deadline - Date.now()))));
+                }
+              } finally {
+                res.off('close', onClose);
               }
+              if (aborted) return;
+              if (room.status === 'deleted') return sendJson(res, 410, { error: `Match "${matchId}" deleted` });
             }
             return sendJson(res, 200, manager.observe(matchId, { side }));
           }
@@ -424,6 +552,7 @@ export function createAgentArenaServer({
           }
 
           if (sub === 'audience' && req.method === 'POST') {
+            if (!checkRateLimit(req, 60, 10000)) return sendJson(res, 429, { ok: false, error: 'Audience rate limit exceeded' });
             const body = await readJsonBody(req);
             return sendJson(res, 200, manager.sendAudienceEvent(matchId, body));
           }
@@ -434,7 +563,16 @@ export function createAgentArenaServer({
             const sinceSeq = rawSince !== null && rawSince !== '' ? Number(rawSince) : null;
             const leadSec = Number(url.searchParams.get('leadSec') || 4.2);
             if (waitSec > 0) {
-              return sendJson(res, 200, await manager.waitForAnchorBeat(matchId, { maxSec: waitSec, sinceSeq, leadSec }));
+              const ac = new AbortController();
+              const onClose = () => { if (!res.writableEnded) ac.abort(); };
+              res.once('close', onClose);
+              try {
+                const out = await manager.waitForAnchorBeat(matchId, { maxSec: waitSec, sinceSeq, leadSec, signal: ac.signal });
+                if (ac.signal.aborted) return;
+                return sendJson(res, out?.deleted ? 410 : 200, out);
+              } finally {
+                res.off('close', onClose);
+              }
             }
             return sendJson(res, 200, manager.getBroadcastBrief(matchId));
           }
@@ -442,11 +580,21 @@ export function createAgentArenaServer({
           if (sub === 'anchor-wait' && req.method === 'POST') {
             const body = await readJsonBody(req);
             const sinceSeq = body.sinceSeq !== undefined && body.sinceSeq !== null && body.sinceSeq !== '' ? Number(body.sinceSeq) : null;
-            return sendJson(res, 200, await manager.waitForAnchorBeat(matchId, {
-              maxSec: Number(body.maxSec ?? body.waitSec ?? body.seconds ?? 7.5),
-              sinceSeq,
-              leadSec: Number(body.leadSec || 4.2),
-            }));
+            const ac = new AbortController();
+            const onClose = () => { if (!res.writableEnded) ac.abort(); };
+            res.once('close', onClose);
+            try {
+              const out = await manager.waitForAnchorBeat(matchId, {
+                maxSec: Number(body.maxSec ?? body.waitSec ?? body.seconds ?? 7.5),
+                sinceSeq,
+                leadSec: Number(body.leadSec || 4.2),
+                signal: ac.signal,
+              });
+              if (ac.signal.aborted) return;
+              return sendJson(res, out?.deleted ? 410 : 200, out);
+            } finally {
+              res.off('close', onClose);
+            }
           }
 
           if (sub === 'anchor' && req.method === 'POST') {
@@ -463,7 +611,7 @@ export function createAgentArenaServer({
 
         return sendJson(res, 404, { error: `Unknown API route: ${req.method} ${pathname}` });
       } catch (err) {
-        return sendJson(res, 400, { error: err.message || String(err) });
+        return sendJson(res, Number(err?.statusCode) || 400, { error: err.message || String(err) });
       }
     }
 
@@ -474,91 +622,111 @@ export function createAgentArenaServer({
 
     res.writeHead(405);
     res.end('Method Not Allowed');
+    } catch (outerErr) {
+      sendJson(res, Number(outerErr?.statusCode) || 500, { error: outerErr?.message || 'Internal Server Error' });
+    }
   });
 
   // ---------- WebSocket Upgrade (/ws/arena) ----------
   server.on('upgrade', (req, socket) => {
-    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-    if (url.pathname !== '/ws/arena') {
-      socket.destroy();
-      return;
-    }
-    const key = req.headers['sec-websocket-key'];
-    if (!key) {
-      socket.destroy();
-      return;
-    }
-    const accept = crypto.createHash('sha1').update(key + WS_MAGIC).digest('base64');
-    socket.write(
-      'HTTP/1.1 101 Switching Protocols\r\n'
-      + 'Upgrade: websocket\r\n'
-      + 'Connection: Upgrade\r\n'
-      + `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
-    );
+    try {
+      if (wsClients.size >= MAX_WS_CLIENTS) {
+        socket.destroy();
+        return;
+      }
+      const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+      if (url.pathname !== '/ws/arena') {
+        socket.destroy();
+        return;
+      }
+      const key = req.headers['sec-websocket-key'];
+      if (!key) {
+        socket.destroy();
+        return;
+      }
+      const accept = crypto.createHash('sha1').update(key + WS_MAGIC).digest('base64');
+      socket.write(
+        'HTTP/1.1 101 Switching Protocols\r\n'
+        + 'Upgrade: websocket\r\n'
+        + 'Connection: Upgrade\r\n'
+        + `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
+      );
 
-    const client = { ws: null, matchId: null, side: null };
-    client.ws = attachWebSocket(
-      socket,
-      msg => {
-        if (!msg || typeof msg !== 'object') return;
-        if (msg.type === 'ping') {
-          client.ws.sendJson({ type: 'pong', t: msg.t });
-          return;
-        }
-        if (msg.type === 'subscribe') {
-          const room = manager.getMatchRoom(msg.matchId);
-          if (!room) {
-            client.ws.sendJson({ type: 'arena_error', message: `Match "${msg.matchId}" not found` });
+      const client = { ws: null, matchId: null, side: null, claimedHumanSide: null };
+      client.ws = attachWebSocket(
+        socket,
+        msg => {
+          if (!msg || typeof msg !== 'object') return;
+          if (msg.type === 'ping') {
+            client.ws.sendJson({ type: 'pong', t: msg.t });
             return;
           }
-          client.matchId = room.id;
-          client.side = msg.side || null;
-          if (msg.side && msg.claimHuman) {
-            const seat = room.seatBySide.get(msg.side);
-            if (seat && seat.controller === 'human') {
-              seat.joined = true;
-              if (msg.name) seat.agentName = String(msg.name).slice(0, 24);
+          if (msg.type === 'subscribe') {
+            const room = manager.getMatchRoom(msg.matchId);
+            if (!room) {
+              client.ws.sendJson({ type: 'arena_error', message: `Match "${msg.matchId}" not found` });
+              return;
             }
-          }
-          client.ws.sendJson(manager.buildSyncPayload(room.id));
-          return;
-        }
-        if (msg.type === 'arena_cmd' && client.matchId && msg.cmd) {
-          const SERVER_ONLY_CMDS = new Set(['audienceDrop', 'audienceMutator', 'audienceSupport', 'suddenDeath']);
-          if (SERVER_ONLY_CMDS.has(msg.cmd.type)) {
-            client.ws.sendJson({ type: 'arena_error', message: `Command "${msg.cmd.type}" is server-managed` });
+            client.matchId = room.id;
+            client.side = null;
+            client.claimedHumanSide = null;
+            if (msg.side && msg.claimHuman) {
+              const seat = room.seatBySide.get(msg.side);
+              if (seat && seat.controller === 'human') {
+                seat.joined = true;
+                if (msg.name) seat.agentName = String(msg.name).replace(/[<>"'&]/g, '').trim().slice(0, 24) || seat.agentName;
+                client.side = seat.side;
+                client.claimedHumanSide = seat.side;
+              }
+            }
+            client.ws.sendJson(manager.buildSyncPayload(room.id));
             return;
           }
-          if (client.side) manager.submitRawCommand(client.matchId, client.side, msg.cmd);
-          return;
-        }
-        if (msg.type === 'arena_control' && client.matchId) {
-          try {
-            manager.controlMatch(client.matchId, msg);
-          } catch (err) {
-            client.ws.sendJson({ type: 'arena_error', message: err.message });
+          if (msg.type === 'arena_cmd' && client.matchId && msg.cmd) {
+            const SERVER_ONLY_CMDS = new Set(['audienceDrop', 'audienceMutator', 'audienceSupport', 'suddenDeath']);
+            if (SERVER_ONLY_CMDS.has(msg.cmd.type)) {
+              client.ws.sendJson({ type: 'arena_error', message: `Command "${msg.cmd.type}" is server-managed` });
+              return;
+            }
+            const room = manager.getMatchRoom(client.matchId);
+            const seat = room && client.claimedHumanSide ? room.seatBySide.get(client.claimedHumanSide) : null;
+            if (!seat || seat.controller !== 'human') {
+              client.ws.sendJson({ type: 'arena_error', message: 'Human seat claim required for arena_cmd' });
+              return;
+            }
+            manager.submitRawCommand(client.matchId, seat.side, msg.cmd);
+            return;
           }
-          return;
-        }
-        if (msg.type === 'audience_event' && client.matchId) {
-          try {
-            const res = manager.sendAudienceEvent(client.matchId, msg.payload || msg);
-            client.ws.sendJson({ type: 'audience_ack', ...res });
-          } catch (err) {
-            client.ws.sendJson({ type: 'arena_error', message: err.message });
+          if (msg.type === 'arena_control' && client.matchId) {
+            try {
+              manager.controlMatch(client.matchId, msg);
+            } catch (err) {
+              client.ws.sendJson({ type: 'arena_error', message: err.message });
+            }
+            return;
           }
-          return;
-        }
-        if (msg.type === 'list_matches') {
-          client.ws.sendJson({ type: 'arena_matches', matches: manager.listMatches() });
-        }
-      },
-      () => {
-        wsClients.delete(client);
-      },
-    );
-    wsClients.add(client);
-    client.ws.sendJson({ type: 'arena_welcome', matches: manager.listMatches() });
+          if (msg.type === 'audience_event' && client.matchId) {
+            try {
+              const res = manager.sendAudienceEvent(client.matchId, msg.payload || msg);
+              client.ws.sendJson({ type: 'audience_ack', ...res });
+            } catch (err) {
+              client.ws.sendJson({ type: 'arena_error', message: err.message });
+            }
+            return;
+          }
+          if (msg.type === 'list_matches') {
+            client.ws.sendJson({ type: 'arena_matches', matches: manager.listMatches() });
+          }
+        },
+        () => {
+          wsClients.delete(client);
+        },
+      );
+      wsClients.add(client);
+      client.ws.sendJson({ type: 'arena_welcome', matches: manager.listMatches() });
+    } catch {
+      try { socket.destroy(); } catch { /* ignore */ }
+    }
   });
 
   return {
@@ -583,6 +751,7 @@ export function createAgentArenaServer({
       });
     },
     close() {
+      manager.tts?.clear?.();
       manager.destroyAll();
       for (const c of wsClients) c.ws.close();
       wsClients.clear();
