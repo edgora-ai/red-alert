@@ -1305,11 +1305,13 @@ check('阵营门：玩家无法生产空天航母、AI 无法生产浮空炮艇'
 {
   const { readFileSync } = await import('node:fs');
   const inputJs40 = readFileSync('src/input/input.js', 'utf8');
+  const touchJs40 = readFileSync('src/input/touchController.js', 'utf8');
   const css40 = readFileSync('css/style.css', 'utf8');
   check('触控事件接线（start/move/end/cancel）',
     inputJs40.includes("addEventListener('touchstart'") && inputJs40.includes("addEventListener('touchmove'")
     && inputJs40.includes("addEventListener('touchend'") && inputJs40.includes("addEventListener('touchcancel'"));
-  check('触控长按=右键命令（500ms）', inputJs40.includes('500') && inputJs40.includes('this.rightCommand(t.x, t.y, false)'));
+  check('触控长按=右键命令（长按触发战术下令）',
+    (touchJs40.includes('longTimer') && touchJs40.includes('rightCommand(')));
   const { Input } = await import('../src/input/input.js');
   const { Renderer } = await import('../src/render/renderer.js');
   const { PerspectiveCamera, Raycaster, Object3D } = await import('../vendor/three.module.min.js');

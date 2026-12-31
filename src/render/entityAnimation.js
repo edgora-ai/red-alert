@@ -9,6 +9,8 @@ import { computeHarvesterOreFillState } from '../data/indicatorSpecs.js';
 import { syncUnitTacticalRings, syncEntityIronCurtain } from './entityIndicators.js';
 import { syncEntityHud } from './entityHud.js';
 
+const _tmpStackPos = new THREE.Vector3();
+
 export function syncEntityEquipmentAndParticles(ren, w, e, rec, ud, dt, groundY, gy, bldOffline, onWater, entitySpecs) {
   // M5 空降演出：伞兵/补给增援自高空张伞缓降，落地收伞
   if (e.kind === 'unit' && e.drop > 0) {
@@ -349,7 +351,7 @@ export function syncEntityEquipmentAndParticles(ren, w, e, rec, ud, dt, groundY,
   if (ud.smokeStacks && (rec.smokeT -= dt) <= 0) {
     rec.smokeT = 0.28 + Math.random() * 0.2;
     for (const s of ud.smokeStacks) {
-      const p = rec.group.localToWorld(new THREE.Vector3(s.x, s.y, s.z));
+      const p = rec.group.localToWorld(_tmpStackPos.set(s.x, s.y, s.z));
       ren.particles.chimney(p.x, p.y, p.z);
     }
   }

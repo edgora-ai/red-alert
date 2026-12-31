@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07111c">
 <title>未来战争 Future War</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="css/battle.css">
 <link rel="stylesheet" href="css/skirmish.css">
 <link rel="stylesheet" href="css/drama.css">
+<link rel="stylesheet" href="css/mobile.css">
 <script>
 // 错误采集器：异常写入 #errlog 和标题（便于无头验证与调试）
 window.__errors = [];
@@ -755,6 +756,14 @@ window.addEventListener('error', () => {
         </div>
       </div>
       <div id="selbox"></div>
+      <div id="mobileTacBar" hidden aria-label="Mobile Tactical Bar">
+        <button id="mtBoxBtn" type="button" class="mt-btn" title="框选部队（双击锁定连续框选）"><span class="mt-ico">▢</span><span class="mt-lbl">框选</span></button>
+        <button id="mtArmyBtn" type="button" class="mt-btn" title="全选作战部队（双击聚焦主力）"><span class="mt-ico">⚔</span><span class="mt-lbl">全军</span><i id="mtArmyCount" class="mt-badge"></i></button>
+        <button id="mtAttackBtn" type="button" class="mt-btn" title="攻击移动"><span class="mt-ico">🎯</span><span class="mt-lbl">攻移</span></button>
+        <button id="mtRetreatBtn" type="button" class="mt-btn" title="一键伤兵倒车撤修"><span class="mt-ico">🛡</span><span class="mt-lbl">撤修</span></button>
+        <button id="mtBaseBtn" type="button" class="mt-btn" title="定位主基地与建造厂"><span class="mt-ico">🏠</span><span class="mt-lbl">基地</span></button>
+        <button id="mtStopBtn" type="button" class="mt-btn" title="取消瞄准 / 清除选中"><span class="mt-ico">✕</span><span class="mt-lbl">取消</span></button>
+      </div>
       <div id="pingWheel" hidden aria-hidden="true">
         <div class="pw-ring"></div>
         <div class="pw-core">📡</div>

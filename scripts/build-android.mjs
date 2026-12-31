@@ -1,0 +1,286 @@
+#!/usr/bin/env node
+// One-command Future War Android High-Performance APK Builder
+// Usage:
+//   node scripts/build-android.mjs              (build signed debug APK -> release/FutureWar-Android.apk)
+//   node scripts/build-android.mjs --release    (build release APK -> release/FutureWar-Android.apk)
+//   node scripts/build-android.mjs --install    (build + adb install -r + launch on USB Android device)
+//   node scripts/build-android.mjs --sync-only  (sync dist/ -> android/app/src/main/assets/www/ only)
+
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  cpSync, existsSync, lstatSync, mkdirSync, readFileSync,
+  realpathSync, rmSync, statSync, writeFileSync,
+} from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const DIST = join(ROOT, 'dist');
+const ANDROID_DIR = join(ROOT, 'android');
+const WWW_DIR = join(ANDROID_DIR, 'app', 'src', 'main', 'assets', 'www');
+const RELEASE_DIR = join(ROOT, 'release');
+const OUT_APK = join(RELEASE_DIR, 'FutureWar-Android.apk');
+const CACHE_ROOT = join(homedir(), '.cache', 'futurewar-android');
+
+const args = new Set(process.argv.slice(2));
+const isRelease = args.has('--release');
+const shouldInstall = args.has('--install');
+const syncOnly = args.has('--sync-only');
+
+function isValidDir(p) {
+  if (!p) return false;
+  try {
+    return statSync(realpathSync(p)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function run(cmd, cmdArgs, opts = {}) {
+  const res = spawnSync(cmd, cmdArgs, {
+    stdio: 'inherit',
+    ...opts,
+  });
+  if (res.error) throw res.error;
+  if (res.status !== 0) {
+    throw new Error(`Command failed (${res.status}): ${cmd} ${cmdArgs.join(' ')}`);
+  }
+  return res;
+}
+
+function resolveJava17() {
+  const candidates = [
+    process.env.JAVA_17_HOME,
+    '/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home',
+    '/opt/homebrew/opt/openjdk@17',
+    '/usr/local/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home',
+    '/usr/local/opt/openjdk@17',
+  ].filter(Boolean);
+  for (const c of candidates) {
+    if (existsSync(join(c, 'bin', 'java'))) return c;
+  }
+  try {
+    const out = spawnSync('/usr/libexec/java_home', ['-v', '17'], { encoding: 'utf8' });
+    if (out.status === 0 && out.stdout.trim() && existsSync(join(out.stdout.trim(), 'bin', 'java'))) {
+      return out.stdout.trim();
+    }
+  } catch { /* ignore */ }
+  if (process.env.JAVA_HOME && existsSync(join(process.env.JAVA_HOME, 'bin', 'java'))) {
+    return process.env.JAVA_HOME;
+  }
+  return null;
+}
+
+function resolveGradleUserHome() {
+  if (process.env.GRADLE_USER_HOME && isValidDir(process.env.GRADLE_USER_HOME)) {
+    return process.env.GRADLE_USER_HOME;
+  }
+  const defaultGradle = join(homedir(), '.gradle');
+  const defaultCaches = join(defaultGradle, 'caches');
+  let brokenSymlink = false;
+  try {
+    const lst = lstatSync(defaultCaches);
+    if (lst.isSymbolicLink() && !isValidDir(defaultCaches)) brokenSymlink = true;
+  } catch { /* caches dir may not exist yet */ }
+  if (!brokenSymlink && isValidDir(defaultGradle)) return defaultGradle;
+  const fallback = join(CACHE_ROOT, 'gradle');
+  mkdirSync(fallback, { recursive: true });
+  return fallback;
+}
+
+function resolveAndroidUserHome() {
+  if (process.env.ANDROID_USER_HOME && isValidDir(process.env.ANDROID_USER_HOME)) {
+    return process.env.ANDROID_USER_HOME;
+  }
+  const defaultAndroid = join(homedir(), '.android');
+  const defaultCache = join(defaultAndroid, 'cache');
+  let broken = false;
+  try {
+    const lst = lstatSync(defaultAndroid);
+    if (lst.isSymbolicLink() && !isValidDir(defaultAndroid)) broken = true;
+  } catch { /* ignore */ }
+  try {
+    const lst = lstatSync(defaultCache);
+    if (lst.isSymbolicLink() && !isValidDir(defaultCache)) broken = true;
+  } catch { /* ignore */ }
+  if (!broken && isValidDir(defaultAndroid)) return defaultAndroid;
+  const fallback = join(CACHE_ROOT, 'android-home');
+  mkdirSync(join(fallback, 'cache'), { recursive: true });
+  return fallback;
+}
+
+function resolveSdkRoot() {
+  const candidates = [
+    process.env.ANDROID_HOME,
+    process.env.ANDROID_SDK_ROOT,
+    join(homedir(), 'Library', 'Android', 'sdk'),
+    join(homedir(), 'Android', 'Sdk'),
+  ].filter(Boolean);
+  for (const c of candidates) {
+    if (isValidDir(c) && existsSync(join(c, 'platforms', 'android-35'))) return c;
+  }
+  const fallback = join(CACHE_ROOT, 'sdk');
+  mkdirSync(fallback, { recursive: true });
+  return fallback;
+}
+
+function findExecutable(names, extraPaths = []) {
+  for (const p of extraPaths) {
+    if (existsSync(p)) return p;
+  }
+  for (const name of names) {
+    const res = spawnSync('which', [name], { encoding: 'utf8' });
+    if (res.status === 0 && res.stdout.trim()) return res.stdout.trim();
+  }
+  return null;
+}
+
+function parseProxy() {
+  // dl.google.com & repo1.maven.org are fastest direct on local networks; opt in via ANDROID_USE_PROXY=1
+  if (process.env.ANDROID_USE_PROXY !== '1') return null;
+  const raw = process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy || '';
+  if (!raw) return null;
+  try {
+    const u = new URL(raw.includes('://') ? raw : `http://${raw}`);
+    if (!u.hostname || !u.port) return null;
+    return {
+      proto: u.protocol.startsWith('socks') ? 'socks' : 'http',
+      host: u.hostname,
+      port: u.port,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function ensureSdkPackages(sdkRoot, env, proxy) {
+  const hasPlatform = existsSync(join(sdkRoot, 'platforms', 'android-35', 'android.jar'));
+  const hasBuildTools = existsSync(join(sdkRoot, 'build-tools', '35.0.0', 'aapt2'));
+  if (hasPlatform && hasBuildTools) return;
+
+  const sdkmanager = findExecutable(['sdkmanager'], [
+    join(sdkRoot, 'cmdline-tools', 'latest', 'bin', 'sdkmanager'),
+    '/opt/homebrew/bin/sdkmanager',
+    '/opt/homebrew/share/android-commandlinetools/cmdline-tools/latest/bin/sdkmanager',
+    '/usr/local/bin/sdkmanager',
+  ]);
+  if (!sdkmanager) {
+    throw new Error('Android SDK 35 未安装且未找到 sdkmanager。请先执行: brew install --cask android-commandlinetools');
+  }
+  const proxyArgs = proxy ? [`--proxy=${proxy.proto}`, `--proxy_host=${proxy.host}`, `--proxy_port=${proxy.port}`] : [];
+  rmSync(join(sdkRoot, '.temp'), { recursive: true, force: true });
+  console.log(`[android] Provisioning minimal Android 35 SDK into ${sdkRoot}${proxy ? ` (via ${proxy.host}:${proxy.port})` : ' (direct)'} ...`);
+  const lic = spawnSync(sdkmanager, [`--sdk_root=${sdkRoot}`, ...proxyArgs, '--licenses'], {
+    input: 'y\n'.repeat(32),
+    stdio: ['pipe', 'inherit', 'inherit'],
+    env,
+  });
+  if (lic.error) throw lic.error;
+  run(sdkmanager, [
+    `--sdk_root=${sdkRoot}`,
+    ...proxyArgs,
+    'platform-tools',
+    'platforms;android-35',
+    'build-tools;35.0.0',
+  ], { env });
+}
+
+function resolveGradleBin() {
+  const sysGradle = findExecutable(['gradle'], ['/opt/homebrew/bin/gradle', '/usr/local/bin/gradle']);
+  if (sysGradle) return sysGradle;
+  const gradlew = join(ANDROID_DIR, 'gradlew');
+  if (existsSync(gradlew)) return gradlew;
+  throw new Error('未找到 gradle 命令，请先安装: brew install gradle');
+}
+
+console.log('[android] Step 1/4: Building offline web bundle (dist/)...');
+run(process.execPath, [join(ROOT, 'scripts', 'build.mjs')], { cwd: ROOT });
+
+console.log('[android] Step 2/4: Syncing dist/ -> android/app/src/main/assets/www/ ...');
+rmSync(WWW_DIR, { recursive: true, force: true });
+mkdirSync(WWW_DIR, { recursive: true });
+cpSync(DIST, WWW_DIR, { recursive: true });
+
+if (syncOnly) {
+  console.log(`[android] Sync complete: ${WWW_DIR}`);
+  process.exit(0);
+}
+
+const javaHome = resolveJava17();
+if (!javaHome) {
+  throw new Error('未检测到 JDK 17。请安装: brew install openjdk@17');
+}
+const gradleUserHome = resolveGradleUserHome();
+const androidUserHome = resolveAndroidUserHome();
+const sdkRoot = resolveSdkRoot();
+
+const proxy = parseProxy();
+const gradleProxyArgs = proxy && proxy.proto === 'http'
+  ? [
+    `-Dhttp.proxyHost=${proxy.host}`,
+    `-Dhttp.proxyPort=${proxy.port}`,
+    `-Dhttps.proxyHost=${proxy.host}`,
+    `-Dhttps.proxyPort=${proxy.port}`,
+  ]
+  : [];
+
+const buildEnv = {
+  ...process.env,
+  JAVA_HOME: javaHome,
+  ANDROID_HOME: sdkRoot,
+  ANDROID_SDK_ROOT: sdkRoot,
+  ANDROID_USER_HOME: androidUserHome,
+  GRADLE_USER_HOME: gradleUserHome,
+  GRADLE_OPTS: [process.env.GRADLE_OPTS || '', ...gradleProxyArgs].filter(Boolean).join(' '),
+  PATH: `${join(javaHome, 'bin')}:${join(sdkRoot, 'platform-tools')}:${process.env.PATH || ''}`,
+};
+delete buildEnv.ANDROID_SDK_HOME;
+delete buildEnv.ANDROID_PREFS_ROOT;
+
+console.log(`[android] Toolchain: JAVA_HOME=${javaHome}`);
+console.log(`[android] Toolchain: ANDROID_HOME=${sdkRoot}`);
+console.log(`[android] Toolchain: ANDROID_USER_HOME=${androidUserHome}`);
+console.log(`[android] Toolchain: GRADLE_USER_HOME=${gradleUserHome}`);
+if (proxy) console.log(`[android] Proxy:     ${proxy.proto}://${proxy.host}:${proxy.port}`);
+
+ensureSdkPackages(sdkRoot, buildEnv, proxy);
+writeFileSync(join(ANDROID_DIR, 'local.properties'), `sdk.dir=${sdkRoot.replace(/\\/g, '\\\\')}\n`);
+
+const gradleCmd = resolveGradleBin();
+const task = isRelease ? ':app:assembleRelease' : ':app:assembleDebug';
+console.log(`[android] Step 3/4: Compiling signed Android APK (${task} via ${gradleCmd})...`);
+run(gradleCmd, [task, '--no-daemon', ...gradleProxyArgs], { cwd: ANDROID_DIR, env: buildEnv });
+
+const builtApk = isRelease
+  ? join(ANDROID_DIR, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk')
+  : join(ANDROID_DIR, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
+
+if (!existsSync(builtApk)) {
+  throw new Error(`APK 输出未找到: ${builtApk}`);
+}
+
+mkdirSync(RELEASE_DIR, { recursive: true });
+cpSync(builtApk, OUT_APK);
+
+const bytes = readFileSync(OUT_APK);
+const sha256 = createHash('sha256').update(bytes).digest('hex');
+const sizeMb = (bytes.length / (1024 * 1024)).toFixed(2);
+
+console.log('[android] Step 4/4: APK ready!');
+console.log(`  APK:    ${OUT_APK}`);
+console.log(`  Size:   ${sizeMb} MB (${bytes.length} bytes)`);
+console.log(`  SHA256: ${sha256}`);
+console.log('');
+console.log('Install on Android phone:');
+console.log('  1) Wi-Fi (no cable): npm run android:serve  -> open URL on phone to download & install');
+console.log(`  2) USB adb:          adb install -r "${OUT_APK}"`);
+
+if (shouldInstall) {
+  const adb = findExecutable(['adb'], [join(sdkRoot, 'platform-tools', 'adb'), '/opt/homebrew/bin/adb']);
+  if (!adb) throw new Error('未找到 adb 命令');
+  console.log('[android] Installing APK onto connected USB Android device...');
+  run(adb, ['install', '-r', OUT_APK], { env: buildEnv });
+  run(adb, ['shell', 'monkey', '-p', 'com.futurewar.redalert', '-c', 'android.intent.category.LAUNCHER', '1'], { env: buildEnv });
+}

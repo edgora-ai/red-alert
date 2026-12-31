@@ -4,3 +4,11 @@ dist/
 data/arena-viewers.json
 data/arena-leaderboard.json
 data/arena-anchor-memory.json
+release/
+android/.gradle/
+android/local.properties
+android/gradlew
+android/gradlew.bat
+android/gradle/wrapper/gradle-wrapper.jar
+android/app/build/
+android/app/src/main/assets/www/

@@ -17,7 +17,8 @@ import { Particles } from '../engine/render3d/particles.js';
 import { StrategicIconOverlay } from './strategicIcons.js';
 import { getBiome, createTerrainField, createWorldFog, updateWorldFog, disposeWorldFog, buildTerrainSystem, buildWaterSurface, waitTerrainAssets } from './terrain.js';
 import { preloadModels } from './assetLoader.js';
-import { getQualityPreset, resolveQualityTier } from '../data/platformSettings.js';
+import { getQualityPreset, resolveEffectiveQuality, resolveQualityTier } from '../data/platformSettings.js';
+import { applyMobileRenderProfile } from './mobilePerf.js';
 import { contactTexture, scorchTexture, moltenTexture, trackTexture, headlightTexture, radarSweepTexture, reticleTexture, createOfflineBoltTexture, createRepairWrenchTexture, createStanceBadgeTexture, createExposedEyeTexture } from '../engine/proceduralTextures.js';
 import { computeBattleDamageTrailSpec, buildSuperStrikeTelegraphSpec, computeBuildingPowerAlertSpec, computeBuildingRepairHaloSpec, computeOverclockAuraSpec, computeFuelDepotHazardSpec, computeHeroUltReadySpec, computeGarrisonFortressSpec, computeDebuffVisualSpec, computeUpgradeAuraSpec, computeParachuteDropPose, isFriendlyStealthExposed, computeIronCurtainVisualSpec, createBurningPatchState, computeHarvesterOreFillState, resolveUnitStanceBadge, SUPER_AFTERMATH_CONFIG, createSuperAftermathState, DOWNWASH_AIRCRAFT, computeAircraftDownwashSpec, SEARCHLIGHT_TURRET_TYPES, resolveSearchlightColor } from '../data/indicatorSpecs.js';
 import { createRendererGeoPool, getOverlayGeos } from './entityIndicators.js';
@@ -99,22 +100,17 @@ export class Renderer {
     }        // 相机震动能量
     this.trailMap = new Map(); // 弹道对象 → 上一帧位置（烟迹用）
 
-    // M6 高/中/低三档画质与性能自适应（?lowfx / ?quality= 优先，其次用户存档与硬件自动分级）
+    // M6 高/中/低三档画质与安卓移动 GPU 自适应
     this.qualityTier = resolveQualityTier();
-    this.quality = getQualityPreset(this.qualityTier);
-    const lowfx = !this.quality.postfx;
-    this.lowfx = lowfx;
+    this.quality = resolveEffectiveQuality(this.qualityTier);
+    this.lowfx = !this.quality.postfx;
     this.fps = 60;
-    this.renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: !this.quality.postfx && this.quality.msaa > 0,
-      powerPreference: 'high-performance',
-    });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.quality.postfx && this.quality.msaa > 0, powerPreference: 'high-performance' });
     this.renderer.debug.checkShaderErrors = false;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.dprCap));
     this.renderer.shadowMap.enabled = this.quality.shadows;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.NoToneMapping; // 色调映射在后处理里做 ACES
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    applyMobileRenderProfile(this);
     // V114: WebGL 上下文丢失/恢复守护（自动暂停战局并展示恢复横幅，恢复后无缝续播）
     this.contextLost = false;
     this._onContextLost = e => this.handleContextLost(e);
@@ -1410,13 +1406,14 @@ export class Renderer {
   setBroadcastSpotlight(spec) { return setBroadcastSpotlightImpl(this, spec); }
   // M6 运行时无刷新切换高/中/低画质档位（立即更新 DPR、阴影、后处理 MSAA、云影与粒子预算）
   setQuality(tier) {
-    const q = getQualityPreset(tier);
+    const q = resolveEffectiveQuality(tier);
     this.qualityTier = q.id;
     this.quality = q;
     this.lowfx = !q.postfx;
     this.dynLevel = 0;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dprCap));
     this.renderer.shadowMap.enabled = q.shadows;
+    applyMobileRenderProfile(this);
     if (this.sun) {
       this.sun.castShadow = q.shadows;
       if (this.sun.shadow.mapSize.x !== q.shadowSize) {
