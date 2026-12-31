@@ -225,9 +225,10 @@ export function createMinimapCore({
   const onTouchStart = e => {
     if (!e.touches?.length) return;
     e.preventDefault?.();
-    dragging = true;
     const t = e.touches[0];
     const p = toWorld(t.clientX, t.clientY);
+    if (onLeftAction && onLeftAction(p.x, p.y, { shift: false, alt: false, ctrl: false })) return;
+    dragging = true;
     onPan?.(p.x, p.y);
   };
   const onTouchMove = e => {

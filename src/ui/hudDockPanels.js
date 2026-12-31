@@ -38,6 +38,7 @@ export function updateBuildGrid(ui) {
     button.querySelector('.block').textContent = label;
     button.querySelector('.bcost').style.color = world.credits[me] < defOfItem(item).cost ? 'var(--red)' : '';
     const count = counts.get(item) ?? 0;
+    button.classList.toggle('has-queue', count > 0);
     const badge = button.querySelector('.bcount');
     badge.style.display = count ? 'block' : 'none';
     badge.textContent = !count ? '' : hs === 'hold' ? `⏸${count}` : hs === 'offline' ? `⏻${count}` : count;

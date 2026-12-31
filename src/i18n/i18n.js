@@ -969,7 +969,9 @@ export function applyDomLanguage(lang = currentLang, doc = typeof document !== '
   setText(doc.getElementById('mobileFabBase'), enMode ? '🏠 Base' : '🏠 基地');
   setText(doc.getElementById('mobileDrawerTitle'), enMode ? '🏗 Build & Train' : '🏗 建造与生产');
   setText(doc.getElementById('mobileDrawerClose'), enMode ? '✕ Hide' : '✕ 收起');
+  setText(doc.getElementById('mobileModeAutoBtn'), enMode ? '⚡ Auto-Place' : '⚡ 就近自动放');
   setText(doc.getElementById('mobileModeCancelBtn'), enMode ? '✕ Cancel' : '✕ 取消');
+  setText(doc.getElementById('mobileAlertJumpBtn'), enMode ? '⚠ Alert' : '⚠ 战况');
   setText(doc.getElementById('mqRosterBtn'), enMode ? '📊 Status' : '📊 战况');
   setText(doc.getElementById('mqTechBtn'), enMode ? '🌳 Tech Tree' : '🌳 科技树');
   setText(doc.getElementById('mqMacroBtn'), enMode ? '🤖 Auto' : '🤖 副官');

@@ -127,6 +127,153 @@
   cursor: pointer;
 }
 
+#mobileModeAutoBtn {
+  padding: 3px 10px;
+  border-radius: 99px;
+  border: 1px solid rgba(107, 255, 184, 0.72);
+  background: linear-gradient(135deg, rgba(24, 152, 94, 0.94), rgba(14, 102, 64, 0.95));
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 0 10px rgba(94, 242, 168, 0.4);
+}
+
+#mobileModeAutoBtn[hidden] { display: none !important; }
+
+/* Live drag-box selected unit count bubble */
+#selboxCount {
+  position: absolute;
+  transform: translateX(-50%);
+  z-index: 44;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: rgba(8, 22, 36, 0.92);
+  border: 1px solid rgba(102, 242, 255, 0.68);
+  color: #c8f4ff;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+}
+
+#selboxCount.has-units {
+  background: rgba(16, 86, 114, 0.95);
+  border-color: #66f2ff;
+  color: #fff;
+}
+
+#selboxCount[hidden] { display: none !important; }
+
+/* Floating Hotspot Alert Jump Button neatly tucked right below top-right radar */
+#mobileAlertJumpBtn {
+  position: absolute;
+  top: 108px;
+  right: max(8px, var(--sar));
+  z-index: 26;
+  padding: 5px 10px;
+  border-radius: 99px;
+  border: 1px solid rgba(255, 198, 76, 0.72);
+  background: rgba(46, 28, 10, 0.90);
+  color: #ffe39b;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.48);
+  pointer-events: auto;
+}
+
+#mobileAlertJumpBtn.urgent {
+  border-color: #ff6c52;
+  background: linear-gradient(135deg, rgba(166, 36, 24, 0.94), rgba(112, 20, 14, 0.94));
+  color: #fff;
+  animation: mtPulse 1.1s ease-in-out infinite;
+}
+
+#mobileAlertJumpBtn[hidden] { display: none !important; }
+
+/* Compact 3-Slot Thumb Control Groups (1 / 2 / 3) */
+.mt-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 4px;
+  margin-top: 1px;
+  border-top: 1px solid rgba(102, 212, 255, 0.22);
+  align-items: center;
+}
+
+.mg-slot {
+  position: relative;
+  width: 34px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid rgba(124, 196, 232, 0.26);
+  background: rgba(12, 24, 38, 0.72);
+  color: #7ea3be;
+  font-size: 11px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 80ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.mg-slot:active { transform: scale(0.9); }
+.mg-slot.populated { color: #e4f6ff; border-color: rgba(102, 212, 255, 0.52); background: rgba(20, 48, 72, 0.9); }
+.mg-slot.active { border-color: #66f2ff; background: rgba(24, 102, 134, 0.95); color: #fff; box-shadow: 0 0 8px rgba(72, 230, 255, 0.5); }
+.mg-slot.just-bound { border-color: #5ef2a8; box-shadow: 0 0 12px rgba(94, 242, 168, 0.8); }
+.mg-slot.alert { border-color: #ff6248; animation: mtPulse 0.9s ease-in-out infinite; }
+.mg-slot i {
+  position: absolute;
+  top: -4px;
+  right: -5px;
+  min-width: 14px;
+  height: 13px;
+  padding: 0 2px;
+  border-radius: 7px;
+  background: #ffd059;
+  color: #141004;
+  font-style: normal;
+  font-size: 8.5px;
+  font-weight: 900;
+  line-height: 13px;
+  text-align: center;
+}
+.mg-slot i:empty { display: none; }
+
+/* Mobile Build Card Long-Press Unit Spec Popup */
+#mobileUnitInfoPop {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 60;
+  width: min(300px, 84vw);
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(9, 20, 34, 0.96);
+  border: 1px solid rgba(102, 242, 255, 0.55);
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.72);
+  color: #e6f6ff;
+  pointer-events: auto;
+}
+
+#mobileUnitInfoPop[hidden] { display: none !important; }
+.mui-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.mui-head b { font-size: 14px; color: #fff; }
+.mui-head button { width: 28px; height: 28px; border-radius: 8px; border: 1px solid rgba(124, 196, 232, 0.35); background: rgba(24, 48, 70, 0.9); color: #dff4ff; cursor: pointer; }
+.mui-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 10px; font-size: 11.5px; color: #9fc4dd; margin-bottom: 8px; }
+.mui-stats b { color: #fff; margin-left: 3px; }
+.mui-desc { margin: 0 0 10px; font-size: 11.5px; line-height: 1.45; color: #b9dcf2; }
+.mui-acts { display: flex; gap: 8px; }
+.mui-acts button { flex: 1; padding: 8px 10px; border-radius: 9px; font-size: 12px; font-weight: 800; cursor: pointer; border: 1px solid transparent; }
+.mui-build { background: linear-gradient(135deg, #21a66a, #157a4c); color: #fff; border-color: rgba(107, 255, 184, 0.55); }
+.mui-cancel { background: rgba(154, 42, 30, 0.92); color: #fff; border-color: rgba(255, 134, 108, 0.55); }
+
 /* ==================== Left-Thumb 4-Button Multi-Select Rail ==================== */
 #mobileTacBar {
   position: absolute;
@@ -298,6 +445,7 @@
 .mcmd-btn.ready { border-color: #5ef2a8; background: linear-gradient(180deg, rgba(22, 106, 76, 0.92), rgba(12, 62, 46, 0.94)); color: #fff; }
 .mcmd-btn.dim { opacity: 0.62; }
 .mcmd-btn.clear { min-width: 38px; border-color: rgba(160, 190, 212, 0.35); background: rgba(28, 40, 54, 0.85); }
+.mcmd-btn.idle-pill { border-color: #ffd059; background: rgba(82, 58, 14, 0.9); color: #fff3c4; }
 .mcmd-btn.pulse { border-color: #ffb84d; animation: mtPulse 1.3s ease-in-out infinite; }
 
 @keyframes mtPulse {
@@ -371,6 +519,29 @@
 .mfab-main.open {
   border-color: #66f2ff;
   background: rgba(16, 56, 82, 0.95);
+}
+
+.mfab-prog-svg {
+  position: absolute;
+  inset: -3px;
+  width: calc(100% + 6px);
+  height: calc(100% + 6px);
+  pointer-events: none;
+}
+
+.mfab-prog-svg rect {
+  fill: none;
+  stroke: #66f2ff;
+  stroke-width: 3.2;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  stroke-linecap: round;
+  opacity: 0;
+  transition: stroke-dashoffset 180ms linear, opacity 160ms ease;
+}
+
+.mfab-main.has-ready .mfab-prog-svg rect {
+  stroke: #6bffb8;
 }
 
 .mfab-badge {
@@ -466,11 +637,15 @@ body.is-android #canvasWrap {
   flex: 1 1 100%;
 }
 
-/* Hide desktop 11-button #cmdDock & #groupBar on mobile (replaced by sleek contextual #mobileCmdBar) */
+/* Hide desktop 11-button #cmdDock, #groupBar, #aimBanner & #alertStrip on mobile (replaced by touch-native HUD) */
 body.is-mobile #cmdDock,
 body.is-mobile #groupBar,
+body.is-mobile #aimBanner,
+body.is-mobile #alertStrip,
 body.is-android #cmdDock,
-body.is-android #groupBar {
+body.is-android #groupBar,
+body.is-android #aimBanner,
+body.is-android #alertStrip {
   display: none !important;
 }
 
@@ -520,6 +695,53 @@ body.is-android.mobile-drawer-open #sidebar {
 }
 
 #mobileDrawerHead[hidden] { display: none !important; }
+
+.mdh-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mdh-batch {
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(124, 196, 232, 0.42);
+  background: rgba(20, 42, 62, 0.92);
+  color: #cfefff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.mdh-batch.active {
+  border-color: #ffd059;
+  background: rgba(146, 98, 18, 0.94);
+  color: #fff;
+  box-shadow: 0 0 8px rgba(255, 208, 89, 0.45);
+}
+
+/* Per-card touch cancel chip (hidden on desktop; visible on mobile when card has queued items) */
+.bbtn .bcancel { display: none; }
+body.is-mobile .bbtn.has-queue .bcancel,
+body.is-android .bbtn.has-queue .bcancel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 24px;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(176, 38, 28, 0.92);
+  border: 1px solid rgba(255, 146, 124, 0.72);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1;
+  z-index: 4;
+  cursor: pointer;
+}
 
 #mobileDrawerClose {
   padding: 4px 10px;
@@ -649,9 +871,12 @@ body.is-android #onboardCard small {
 
 body.is-mobile.mobile-top-busy #onboardCard,
 body.is-android.mobile-top-busy #onboardCard {
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 160ms ease;
+  display: none !important;
+}
+
+body.is-mobile.mobile-banner-active #evaComms,
+body.is-android.mobile-banner-active #evaComms {
+  display: none !important;
 }
 
 body.is-mobile #evaComms,
@@ -737,9 +962,91 @@ body.is-android .lobby-tools button {
   body.is-android .craft-stats {
     display: none !important;
   }
+  body.is-mobile #mobileTacBar,
+  body.is-android #mobileTacBar {
+    gap: 4px;
+    padding: 3px;
+  }
   body.is-mobile #mobileTacBar .mt-btn,
   body.is-android #mobileTacBar .mt-btn {
-    width: 44px;
-    height: 40px;
+    width: 42px;
+    height: 36px;
   }
+  body.is-mobile #mobileTacBar .mt-ico,
+  body.is-android #mobileTacBar .mt-ico {
+    font-size: 13px;
+  }
+  body.is-mobile #mobileTacBar .mt-lbl,
+  body.is-android #mobileTacBar .mt-lbl {
+    font-size: 8.5px;
+  }
+  body.is-mobile .mg-slot,
+  body.is-android .mg-slot {
+    width: 32px;
+    height: 22px;
+    font-size: 10px;
+  }
+}
+
+/* ==================== Multi-Mode & Modal 390px Landscape Ergonomics ==================== */
+body.is-mobile #hangar,
+body.is-android #hangar {
+  touch-action: none;
+}
+
+/* Star Rift: keep #deck cleanly centered & clear of left rail and bottom-right Build FAB */
+body.is-mobile.mobile-rift-mode #deck,
+body.is-android.mobile-rift-mode #deck {
+  left: 50% !important;
+  bottom: max(4px, var(--sab)) !important;
+  max-width: calc(100% - 176px) !important;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+body.is-mobile.mobile-rift-mode #quickBuild,
+body.is-android.mobile-rift-mode #quickBuild {
+  left: calc(max(6px, var(--sal)) + 60px) !important;
+  bottom: 58px !important;
+}
+
+/* Survival HUD & 3-Choice Roguelike / Module Pickers on 390px landscape */
+body.is-mobile #survivalHUD,
+body.is-android #survivalHUD {
+  top: 4px !important;
+  padding: 3px 8px !important;
+  font-size: 11px !important;
+}
+
+body.is-mobile #tacticalPicker,
+body.is-android #tacticalPicker,
+body.is-mobile #modulePicker,
+body.is-android #modulePicker {
+  max-width: calc(100% - 130px) !important;
+  max-height: calc(100dvh - 80px);
+  overflow-x: auto;
+}
+
+/* Post-Match Debrief, Tech Tree & Dialogs: always 100% scrollable on short phones */
+body.is-mobile #overlay,
+body.is-android #overlay {
+  padding: max(8px, var(--sat)) max(10px, var(--sar)) max(8px, var(--sab)) max(10px, var(--sal)) !important;
+  overflow-y: auto !important;
+  align-items: flex-start !important;
+}
+
+body.is-mobile .debrief-card,
+body.is-android .debrief-card {
+  max-height: none !important;
+  margin: auto 0;
+}
+
+body.is-mobile #techTreePanel,
+body.is-android #techTreePanel,
+body.is-mobile dialog,
+body.is-android dialog {
+  max-height: calc(100dvh - 14px - var(--sat) - var(--sab)) !important;
+  max-width: calc(100vw - 16px - var(--sal) - var(--sar)) !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
 }

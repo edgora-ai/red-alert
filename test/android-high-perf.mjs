@@ -31,6 +31,7 @@ import { RtsCameraController } from '../src/engine/render3d/rtsCamera.js';
 import { createMatch } from '../src/sim/match.js';
 import { Input } from '../src/input/input.js';
 import { sanitizeMobilePrompt } from '../src/app/mobileShell.js';
+import { createMinimapCore } from '../src/engine/minimapCore.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -349,6 +350,45 @@ test('Android: sanitizeMobilePrompt strips desktop mouse & keyboard hints in ZH 
   assert.ok(!en1.includes('B/N/C/K'), `expected EN hotkey stripped, got: ${en1}`);
   const en2 = sanitizeMobilePrompt('Click terrain to place (right-click cancel)', true);
   assert.ok(!/right-click/i.test(en2), `expected EN right-click replaced, got: ${en2}`);
+});
+
+// 6c. Commercial Touch Physics: Pan Inertia Glide & Minimap Touch-to-Cast
+test('Android: 1-finger pan swipe glides with exponential inertia and minimap touch triggers leftAction when aiming', () => {
+  const { camera, input } = createInputHarness(0.45);
+  input.onTouchStart({ preventDefault() {}, touches: [{ clientX: 400, clientY: 200 }] });
+  input.onTouchMove({ preventDefault() {}, touches: [{ clientX: 560, clientY: 250 }] });
+  input.onTouchEnd({ preventDefault() {}, type: 'touchend', changedTouches: [{ clientX: 560, clientY: 250 }] });
+  assert.ok(input._touchInertia && Math.hypot(input._touchInertia.vx, input._touchInertia.vy) > 1.4, 'fast swipe should seed camera inertia');
+
+  const xBeforeGlide = camera.x;
+  const yBeforeGlide = camera.y;
+  input.updateCamera(0.032);
+  const glideDist = Math.hypot(camera.x - xBeforeGlide, camera.y - yBeforeGlide);
+  assert.ok(glideDist > 0.05, `inertia should glide camera smoothly, moved ${glideDist}`);
+  // Stepping several frames decays inertia to null
+  for (let i = 0; i < 40; i++) input.updateCamera(0.032);
+  assert.equal(input._touchInertia, null, 'inertia should damp cleanly to rest');
+  input.destroy();
+
+  // Minimap touch routes to onLeftAction (Superweapon / Power / A-Move) before panning
+  let panCount = 0;
+  let castCoord = null;
+  const handlers = {};
+  const fakeCv = {
+    width: 100, height: 100,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }),
+    addEventListener(ev, fn) { handlers[ev] = fn; },
+    removeEventListener() {},
+  };
+  const mm = createMinimapCore({
+    canvas: fakeCv, worldW: 96, worldH: 96,
+    onPan: () => { panCount++; },
+    onLeftAction: (x, y) => { castCoord = { x, y }; return true; },
+  });
+  handlers.touchstart({ preventDefault() {}, touches: [{ clientX: 50, clientY: 25 }] });
+  assert.ok(castCoord && Math.abs(castCoord.x - 48) < 1 && Math.abs(castCoord.y - 24) < 1, 'minimap touch must trigger aiming cast');
+  assert.equal(panCount, 0, 'minimap touch cast should not pan camera');
+  mm.destroy();
 });
 
 // 7. Native Kotlin Android Project Integrity
