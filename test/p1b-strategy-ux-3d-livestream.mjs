@@ -10,7 +10,7 @@ import { updateTurretOvercharge } from '../src/sim/tricks.js';
 import { collapseBridge } from '../src/sim/terrainOps.js';
 import { enterGarrison, evacuateGarrison } from '../src/sim/garrison.js';
 import { getAgentCatalog, observeWorldForSide } from '../src/sim/agentProtocol.js';
-import { createArenaManager, decideDemoBotActions } from '../scripts/arena-core.mjs';
+import { createArenaManager, decideDemoBotActions } from '../server/arena/arenaManager.mjs';
 import { classifyStrategicRole } from '../src/render/strategicIcons.js';
 import { applyDailyChallengeToWorld } from '../src/sim/daily.js';
 import { buildSurvivalWaveRoster } from '../src/sim/survival.js';

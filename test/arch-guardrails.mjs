@@ -204,6 +204,16 @@ test('ARCH-2: Strict orchestrator & universal 2,000-LOC modularity ceiling acros
     'src/render/worldScenery.js': 960,
     'src/ui/minimap.js': 980,
     'src/render/terrain.js': 920,
+    'src/app/arenaController.js': 980,
+    'src/app/arenaBroadcastCam.js': 260,
+    'src/app/arenaHudRenderer.js': 520,
+    'src/sim/agentProtocol.js': 1400,
+    'src/render/equipmentModels.js': 1850,
+    'src/render/scenicWorld.js': 1350,
+    'src/ui/hudSelectors.js': 1200,
+    'src/ui/scoreboard.js': 1100,
+    'src/ui/audienceOverlay.js': 850,
+    'src/ui/anchorStudio.js': 750,
   };
   for (const [file, maxLines] of Object.entries(orchestratorCeilings)) {
     const lines = fs.readFileSync(file, 'utf8').split('\n').length;
@@ -273,7 +283,7 @@ test('ARCH-6: Strict 5-Layer & L4 Domain Directory DAG — zero root sprawl, tra
   const layerRules = [
     { dir: SIM_DIR, forbid: [/\/render\//, /\/render3d\//, /vendor\/three/, /\/ui\//, /\/input\//, /\/audio\//, /\/i18n\//, /\/app\//, /(?:^|\/)main\.js$/, /(?:^|\/)audio(Synth)?\.js$/, /(?:^|\/)(voice|sfx)Catalog\.js$/, /(?:^|\/)i18n(Catalog)?\.js$/] },
     { dir: NET_DIR, forbid: [/\/render\//, /\/render3d\//, /vendor\/three/, /\/ui\//, /\/input\//, /\/audio\//, /\/i18n\//, /\/app\//, /(?:^|\/)main\.js$/, /(?:^|\/)audio(Synth)?\.js$/, /(?:^|\/)i18n(Catalog)?\.js$/, /(?:^|\/)config\.js$/, /\/sim\//, /\/data\//] },
-    { dir: DATA_DIR, forbid: [/\/sim\//, /\/render\//, /\/render3d\//, /vendor\/three/, /\/ui\//, /\/input\//, /\/audio\//, /\/app\//, /\/i18n\/i18n\.js$/, /(?:^|\/)main\.js$/, /(?:^|\/)renderer\.js$/, /(?:^|\/)ui\.js$/, /(?:^|\/)audio(Synth)?\.js$/] },
+    { dir: DATA_DIR, forbid: [/\/sim\//, /\/render\//, /\/render3d\//, /vendor\/three/, /\/ui\//, /\/input\//, /\/audio\//, /\/app\//, /\/i18n\//, /(?:^|\/)main\.js$/, /(?:^|\/)renderer\.js$/, /(?:^|\/)ui\.js$/, /(?:^|\/)audio(Synth)?\.js$/] },
     { dir: 'src/ui', forbid: [/\/render\//, /\/render3d\//, /vendor\/three/, /\/audio\//, /(?:^|\/)main\.js$/] },
     { dir: 'src/input', forbid: [/\/render\//, /\/render3d\//, /vendor\/three/, /\/audio\//, /(?:^|\/)main\.js$/] },
     { dir: 'src/app', forbid: [/\/render\//, /\/render3d\//, /vendor\/three/, /\/audio\//, /(?:^|\/)main\.js$/] },
@@ -1419,4 +1429,83 @@ test('ARCH-12: Commercial GPU Draw-Call Budget, Vertex-Color Coalescing & Instan
   gruntW.killEntity(g1);
   assert.equal(g2.bondPartner.kia, true, 'Bonded partner KIA flag must still update');
   assert.equal(gruntW.events.some(e => e.type === 'characterComms'), false, 'Lv0 grunt death must NOT spam melodramatic comrade-fallen EVA radio popups');
+});
+
+test('ARCH-13: Authoritative Backend server/ Domain DAG, Acyclicity, 1,100-LOC Ceiling, Single WS Gateway & Sim Broadcast Purity', () => {
+  const SERVER_DIR = 'server';
+  const serverFiles = walkJs(SERVER_DIR, { recursive: true });
+  assert.ok(serverFiles.length >= 20, `expected >=20 modular backend files under server/, found ${serverFiles.length}`);
+
+  // 1) Universal 1,100-LOC modularity ceiling across 100% of server/**/*.mjs
+  const SERVER_LOC_CEILING = 1100;
+  for (const full of serverFiles) {
+    const lines = fs.readFileSync(full, 'utf8').split('\n').length;
+    assert.ok(lines <= SERVER_LOC_CEILING, `${full} exceeded server/ 1,100-LOC modularity ceiling (${lines})`);
+  }
+
+  // 2) Strict backend domain DAG + ZERO browser-only src/* imports
+  const forbidBrowser = [/\/render\//, /\/render3d\//, /\/ui\//, /\/input\//, /\/audio\//, /\/app\//, /\/i18n\//, /vendor\/three/];
+  const domainForbids = [
+    { prefix: path.normalize('server/shared'), forbid: [/\/arena\//, /\/anchor\//, /\/live\//, /\/src\//, /agentServer\.mjs$/, /lanServer\.mjs$/] },
+    { prefix: path.normalize('server/live'), forbid: [/\/anchor\//, /\/arena\//, /agentServer\.mjs$/, /lanServer\.mjs$/] },
+    { prefix: path.normalize('server/anchor'), forbid: [/\/live\//, /agentServer\.mjs$/, /lanServer\.mjs$/] },
+    { prefix: path.normalize('server/arena'), forbid: [/\/live\//, /\/anchor\//, /agentServer\.mjs$/, /lanServer\.mjs$/] },
+  ];
+
+  const graph = new Map();
+  for (const full of serverFiles) {
+    const src = fs.readFileSync(full, 'utf8');
+    const imps = extractImports(src);
+    const resolvedLocal = [];
+    for (const imp of imps) {
+      for (const re of forbidBrowser) {
+        assert.equal(re.test(imp), false, `${full} violates server isolation: imports browser module "${imp}"`);
+      }
+      for (const { prefix, forbid } of domainForbids) {
+        if (full.startsWith(prefix + path.sep)) {
+          for (const re of forbid) {
+            assert.equal(re.test(imp), false, `${full} violates server/ domain DAG: imports "${imp}"`);
+          }
+        }
+      }
+      if (imp.startsWith('.')) {
+        const target = path.normalize(path.join(path.dirname(full), imp));
+        assert.ok(fs.existsSync(target), `${full} has broken relative import "${imp}" -> ${target}`);
+        if (target.startsWith(path.normalize(SERVER_DIR) + path.sep)) resolvedLocal.push(target);
+      }
+    }
+    graph.set(full, resolvedLocal);
+
+    // Single RFC 6455 WebSocket implementation law (zero duplicated framing outside server/shared/wsFrame.mjs)
+    if (full !== path.normalize('server/shared/wsFrame.mjs')) {
+      const clean = stripComments(src);
+      assert.equal(/function\s+attachWebSocket\s*\(/.test(clean), false, `${full} duplicates attachWebSocket (must import server/shared/wsFrame.mjs)`);
+      assert.equal(clean.includes('258EAFA5-E914-47DA-95CA-C5AB0DC85B11'), false, `${full} duplicates WS_MAGIC (must import server/shared/wsFrame.mjs)`);
+    }
+  }
+
+  // 3) Strictly acyclic ESM graph across server/**/*.mjs
+  const visiting = new Set();
+  const visited = new Set();
+  function dfs(node, trail) {
+    visiting.add(node);
+    for (const next of graph.get(node) || []) {
+      if (visiting.has(next)) {
+        assert.fail(`Circular ESM dependency in server/: ${[...trail, next].join(' -> ')}`);
+      }
+      if (!visited.has(next)) dfs(next, [...trail, next]);
+    }
+    visiting.delete(node);
+    visited.add(node);
+  }
+  for (const node of graph.keys()) {
+    if (!visited.has(node)) dfs(node, [node]);
+  }
+
+  // 4) Pure sim boundary & thin CLI launchers in scripts/
+  assert.equal(fs.existsSync('src/sim/broadcastCaster.js'), false, 'broadcastCaster must live in server/arena/, not src/sim/');
+  for (const launcher of ['scripts/agent-server.mjs', 'scripts/lan-server.mjs', 'scripts/mcp-server.mjs']) {
+    const lines = fs.readFileSync(launcher, 'utf8').split('\n').length;
+    assert.ok(lines <= 40, `CLI launcher ${launcher} must stay thin (<=40 LOC), got ${lines}`);
+  }
 });

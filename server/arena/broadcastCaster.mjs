@@ -3,8 +3,8 @@
 // with exact world coordinates (x, y) & camera hold durations so Broadcast Auto-Cam and TV Lower-Third
 // commentary stay 100% locked onto the same on-screen action. Zero Math.random / Date.now / DOM / Three.js.
 
-import { UNITS, BUILDINGS, TICK_RATE } from '../config.js';
-import { OBJECTIVE_REWARDS } from './battleObjectives.js';
+import { UNITS, BUILDINGS, TICK_RATE } from '../../src/config.js';
+import { OBJECTIVE_REWARDS } from '../../src/sim/battleObjectives.js';
 
 const FLAGSHIP_SET = new Set(['titan', 'apoc', 'kirov', 'carrier', 'gunship', 'vanguard', 'volkov']);
 const TECH_BUILDINGS = new Set(['radar', 'npower', 'super', 'factory', 'refinery']);

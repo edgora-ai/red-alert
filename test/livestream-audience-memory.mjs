@@ -13,29 +13,30 @@ import {
   adaptUnitForFaction,
   normalizeViewerId,
 } from '../src/sim/viewerMemory.js';
-import { createPersistentViewerStore } from '../scripts/arena-viewers-store.mjs';
-import { createPersistentLeaderboardStore } from '../scripts/arena-leaderboard-store.mjs';
+import { createPersistentViewerStore } from '../server/arena/arenaViewersStore.mjs';
+import { createPersistentLeaderboardStore } from '../server/arena/arenaLeaderboardStore.mjs';
 import { AUDIENCE_MUTATORS, pickPollOptions } from '../src/sim/audienceEvents.js';
 import {
   computeLiveWinProb,
   createBroadcastCasterState,
   evaluateBroadcastBeats,
-} from '../src/sim/broadcastCaster.js';
-import { createArenaManager, callMcpTool } from '../scripts/arena-core.mjs';
-import { createAgentArenaServer } from '../scripts/agent-server.mjs';
-import { createArenaTtsService, sanitizeSpeechText, stripCosyVoiceTags, ANCHOR_PERSONAS } from '../scripts/arena-tts.mjs';
-import { triggerDirectorHighlight, formatHighlightChapters } from '../scripts/arena-director.mjs';
-import { normalizePlatformEvent, detectSideFromText } from '../scripts/live-bridge.mjs';
-import { BILI_OP, encodeBiliPacket, decodeBiliPackets } from '../scripts/bili-live-connector.mjs';
-import { createPersistentAnchorMemoryStore } from '../scripts/anchor-memory-store.mjs';
-import { ANCHOR_SKILLS, routeAnchorSkills, buildAnchorLlmPrompt, parseStreamAnchorLine } from '../scripts/anchor-skills.mjs';
-import { extractAnchorJson } from '../scripts/arena-anchor-agent.mjs';
+} from '../server/arena/broadcastCaster.mjs';
+import { createArenaManager } from '../server/arena/arenaManager.mjs';
+import { callMcpTool } from '../server/arena/arenaMcp.mjs';
+import { createAgentArenaServer } from '../server/agentServer.mjs';
+import { createArenaTtsService, sanitizeSpeechText, stripCosyVoiceTags, ANCHOR_PERSONAS } from '../server/arena/arenaTts.mjs';
+import { triggerDirectorHighlight, formatHighlightChapters } from '../server/arena/arenaDirector.mjs';
+import { normalizePlatformEvent, detectSideFromText } from '../server/live/liveBridge.mjs';
+import { BILI_OP, encodeBiliPacket, decodeBiliPackets } from '../server/live/biliLiveConnector.mjs';
+import { createPersistentAnchorMemoryStore } from '../server/anchor/anchorMemoryStore.mjs';
+import { ANCHOR_SKILLS, routeAnchorSkills, buildAnchorLlmPrompt, parseStreamAnchorLine } from '../server/anchor/anchorSkills.mjs';
+import { extractAnchorJson } from '../server/anchor/anchorAgent.mjs';
 import {
   inspectViewerChat,
   wrapUntrustedChatForPrompt,
   moderateAnchorOutput,
   createDanmakuAttentionQueue,
-} from '../scripts/anchor-guardrails.mjs';
+} from '../server/shared/anchorGuardrails.mjs';
 import { renderAnchorAvatarSvg } from '../src/ui/anchorAvatar.js';
 import { createBroadcastAtmosphere } from '../src/ui/broadcastAtmosphere.js';
 import { Sound } from '../src/audio/audio.js';
@@ -892,7 +893,8 @@ test('LS-10: Wave-4 Multi-Role Audit Hardening — Security, Bridge Regex/Bili, 
     assert.equal(healthAfter.status, 200, 'Server remains healthy after malformed URI');
 
     assert.equal((await fetch(`${base}/.env`)).status, 403, 'Dotfiles blocked with 403');
-    assert.equal((await fetch(`${base}/scripts/agent-server.mjs`)).status, 403, 'Server source files blocked with 403');
+    assert.equal((await fetch(`${base}/scripts/agent-server.mjs`)).status, 403, 'Script files blocked with 403');
+    assert.equal((await fetch(`${base}/server/agentServer.mjs`)).status, 403, 'Server source files blocked with 403');
     assert.equal((await fetch(`${base}/package.json`)).status, 403, 'Non-allowlisted root files blocked with 403');
     const idxRes = await fetch(`${base}/index.html`);
     assert.equal(idxRes.status, 200);

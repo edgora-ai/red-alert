@@ -13,6 +13,8 @@
 ```bash
 npm start          # 单机开发模式：python3 server.py（端口 8000）
 npm run lan        # 局域网联机主机：同端口 HTTP + WebSocket 锁步服（端口 8080，支持 2～8 席真人 + AI 机器人混编）
+npm run arena      # 权威 Agent 对战与 24/7 AI 直播演播室服（端口 8090，含 REST / MCP / WS / OBS ?live=1 / 内置双人 AI 主播）
+npm run mcp        # Stdio MCP 进程（接入外部 Claude/Codex/LLM Agent 实时参赛）
 npm run build      # 生产构建：输出自包含静态包 dist/（含离线 PWA 缓存与体积审计）
 npm run preview:dist # 本地验收 dist/ 生产包（http://127.0.0.1:4173/）
 ```
@@ -187,9 +189,12 @@ src/ui/           L4 纯 DOM / 2D Canvas 界面层：HUD/建造栏/大厅/科技
 src/input/        L4 键鼠触控输入/编队快捷键/热键路由与自定义键位
 src/audio/        L4 WebAudio 混音器/合成器/音效与语音目录
 src/i18n/         L4 中英双语词典与运行时本地化
-src/app/          L4 应用壳层控制器（大厅/存读档/回放/生涯与键位/演示模式/平台设置）
+src/app/          L4 应用壳层控制器（大厅/存读档/回放/Arena 同步与播控镜头/生涯/演示模式）
 src/main.js       应用组合根入口
+server/           权威后端与 24/7 直播演播室（shared 公共 WS·状态·三层护栏 / arena 对战·导播·TTS·赛季榜 / anchor 内置双人主播·技能·认知记忆 / live B站·抖音弹幕桥）
+scripts/          薄 CLI 启动器（agent-server/lan-server/mcp-server）与离线构建/素材工具
+kernel.yaml       双系统声明式内核地图（rts_core + live_arena，生成 KERNEL.md）
 examples/dune-rts 独立 3D 沙丘 RTS 引擎跨游戏复用验证样板
 vendor/           three.js r160（本地化）
-test/             664 项单测、11 项架构护栏（arch-guardrails.mjs）与多场景 E2E
+test/             737 项单测、13 项架构护栏（arch-guardrails.mjs）、LS-1..13 与 ARENA-1..24 回归
 ```

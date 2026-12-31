@@ -2,7 +2,7 @@
 // Equips the built-in Casting Desk (老孙 × 阿岚) with 7 specialized esports commentary skills,
 // Layer-2 untrusted chat isolation, SSE 3-line streaming prompt protocol, Broadcast Action Tools & offline Skill+Memory brain!
 
-import { wrapUntrustedChatForPrompt } from './anchor-guardrails.mjs';
+import { wrapUntrustedChatForPrompt } from '../shared/anchorGuardrails.mjs';
 
 export const ANCHOR_SKILLS = [
   {

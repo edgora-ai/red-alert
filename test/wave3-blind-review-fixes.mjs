@@ -12,7 +12,7 @@ import { enterGarrison, evacuateGarrison } from '../src/sim/garrison.js';
 import { applySurvivalPerk, onSurvivalKill } from '../src/sim/survival.js';
 import { deployCarriedVeterans } from '../src/sim/campaignCarry.js';
 import { normalizeAgentAction, observeWorldForSide } from '../src/sim/agentProtocol.js';
-import { decideDemoBotActions } from '../scripts/arena-core.mjs';
+import { decideDemoBotActions } from '../server/arena/arenaDemoBot.mjs';
 import { contestRift, castRiftSkill } from '../src/sim/rift.js';
 import { refreshAiIntel } from '../src/sim/visibility.js';
 import { translateZhToEn } from '../src/i18n/i18nCatalog.js';

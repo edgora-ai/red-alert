@@ -1,0 +1,54 @@
+# 系统地图：future-war-red-alert
+
+> **由 `kernel.yaml` 生成（内核元模型 v2 · 系统地图），不要手改。** 改地图就改 `kernel.yaml`，再运行 `python3 .kernel-map/bin/kernel_model.py render --write`。
+> **零依赖离线 3D 红警风格 RTS 引擎与 24/7 AI Agent 对战直播演播室平台：支持单机/局域网/P2P 锁步对战，以及外部 MCP/REST Agent 参赛、内置双人 AI 主播实时解说与观众弹幕互动。**
+> **刻意不做：** 不引入重型前端构建打包器或云端强依赖后端数据库（保持离线纯静态 dist/ <= 8MB 与本地原子 JSON 持久层）；不允许 L1/L2 可复用引擎层（src/engine）耦合任何红警实体字面量或直播业务逻辑；不允许直播演播室后端代码（server/）混入浏览器 3D 渲染、UI 或 DOM 依赖
+> **怎么读：** 先读这一页，再读你要改的那个系统目录里的 KERNEL.md；系统之间只经下面的契约来往，不直接引用对方的代码（exports 除外）。
+
+## 1. 系统
+
+| 系统 | 管什么 | 目录 | 负责 | exports | 元素 | 错误 | 缺口 | 提示 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `rts_core` | L0-L4 可复用 3D RTS 引擎、红警确定性仿真内核、数据目录与浏览器客户端 | `src/` | Core Engine | `src/config.js`、`src/sim/match.js`、`src/sim/lockstep.js`、`src/sim/mutators.js`、`src/sim/doctrines.js`、`src/sim/battleObjectives.js`、`src/sim/roster.js`、`src/sim/viewerMemory.js`、`src/sim/audienceEvents.js`、`src/sim/agentProtocol.js`、`src/audio/sfxCatalog.js`、`src/audio/voiceCatalog.js` | 39 | 0 | 0 | 1 |
+| `live_arena` | 权威 Agent 对战服、MCP/REST/WS 协议、24/7 导播轮播、内置双人 AI 主播、三层安全护栏与弹幕桥接 | `server/` | Live Broadcast | `server/agentServer.mjs`、`server/lanServer.mjs`、`server/mcpServer.mjs`、`server/arena/arenaDemoBot.mjs` | 58 | 0 | 0 | 0 |
+
+## 2. 系统之间
+
+实线：同步调用（调用方 → 提供方，标契约）；虚线：事件（发出方 → 订阅方）。
+
+```mermaid
+flowchart LR
+  n0["rts_core"]
+  n1["live_arena"]
+  n1 -->|"sim_kernel_api"| n0
+```
+
+## 3. 跨系统的契约
+
+| 提供方 | 契约 | 形式 | 兼容 | 使用方 |
+| --- | --- | --- | --- | --- |
+| `rts_core` | `sim_kernel_api` | lib | additive | live_arena（调用） |
+
+## 4. 地图的发现
+
+_（无）_
+
+## 5. 决定
+
+### 待决问题
+
+| 编号 | 问题 | 选项与后果 | 影响 |
+| --- | --- | --- | --- |
+| Q2 | 是否在 CI / git pre-commit 强制启用 kernel-map 对齐检查钩子？ | A 先与现有 ARCH-1..13 并行试跑（scope: changed），经人确认内核状态后切为 confirmed 全量拦截 · B 立即全量拦截所有改动 | — |
+
+### 已做的决定
+
+| 编号 | 问题 | 选择 | 理由 | 影响 | 日期 |
+| --- | --- | --- | --- | --- | --- |
+| Q1 | 浏览器与服务端共享的观众记忆模型（src/sim/viewerMemory.js）未来是否应独立下沉到共享包？ | A：保持现状：作为 rts_core 的显式 export 供前端 HUD 与 live_arena 复用（零打包重复） | 浏览器构建只打包 src/，当前作为显式导出既保住 dist/ 零构建工具链，又以 ARCH-13 与系统地图锁死边界 | — | 2026-12-31 |
+
+## 6. 变更记录
+
+| 日期 | 改了什么 | 为什么 | 受影响 |
+| --- | --- | --- | --- |
+| 2026-12-31 | 建立双系统内核地图（rts_core + live_arena）并完成 server/ 后端分层与 ARCH-13 护栏落地 | 将 9.2 万行单仓清晰划界为可复用 RTS 引擎系统与直播演播室系统，防止后端上帝文件与隐式状态漂移 |  |
